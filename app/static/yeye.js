@@ -1,6 +1,6 @@
 // YeYe홈 앱의 홈 탭 (/yeye/): 근무표·가계부 요약 (서버 /api/ledger/home, 가계부 로그인)
 // - 근무표: 사람마다 오늘·내일, '처음 보일 사람'(근무표 설정 > 이 휴대폰, localStorage duty_home_person)의 오늘부터 7일
-// - 가계부: 이번 달 지출·수입, 내 확인 대기함 건수, 최근 기록 3건 (달과 상관없이, 누르면 가계부에서 그 기록)
+// - 가계부: 이번 달 총합(수입 − 지출)·지출·수입, 내 확인 대기함 건수, 최근 기록 3건 (달과 상관없이, 누르면 가계부에서 그 기록)
 // - 오늘 일정: 앱 안에서 근무표 설정의 휴대폰 캘린더를 켰으면 근무 카드 아래에 (LedgerApp.calendarEvents, 서버로는 안 보냄)
 // - 불러오지 못하면(연결 끊김 등) 이 기기에 둔 마지막 답(localStorage home_cache)을 흐리게 보이고 '다시 시도', 인터넷이 되면 저절로
 // - 카드를 누르면 그 페이지로 (앱은 그 탭으로 바꿈). 앱이 홈 탭을 다시 보일 때 window.homeRefresh()로 새로
@@ -177,17 +177,19 @@
     }
 
     function renderLedger(l) {
-        $('ledger-title').textContent = '이번 달 지출';
+        // 가계부 맨 위 요약과 같게: 총합(수입 − 지출)을 크게 — 남으면 파랑 +, 모자라면 빨강(− 기호 없이), 0원이면 검정. 아래 줄은 지출(빨강)·수입(파랑 +)
+        $('ledger-title').textContent = '이번 달 총합';
         const pct = l.income ? Math.min(100, Math.round(l.expense / l.income * 100)) : l.expense ? 100 : 0;
-        $('ledger-body').innerHTML = `<div class="spend">${won(l.expense)}<small>원</small></div>
-            <div class="bar"><i style="width:${pct}%"></i></div><div class="sub">수입 <b class="in">${won(l.income)}원</b> · 남음 <b>${won(l.income - l.expense)}원</b></div>`;
+        const total = l.income - l.expense;
+        $('ledger-body').innerHTML = `<div class="spend${total > 0 ? ' in' : total < 0 ? ' ex' : ''}">${total > 0 ? '+' : ''}${won(Math.abs(total))}<small>원</small></div>
+            <div class="bar"><i style="width:${pct}%"></i></div><div class="sub">지출 <b class="ex">${won(l.expense)}원</b> · 수입 <b class="in">${l.income ? '+' : ''}${won(l.income)}원</b></div>`;
         $('inbox-n').textContent = l.inbox || '';
         st.inboxN = l.inbox;
         // 최근 기록: 날짜(오늘·어제·11/22) · 분류 · 쓴 사람, 누르면 가계부에서 그 기록 (내 기록은 고치기)
         $('recent-body').innerHTML = l.recent.length ? l.recent.map(r => `<div class="rc go" data-go="/ledger/?entry=${Number(r.id) || 0}&day=${esc(r.used_on)}" role="link" tabindex="0">
                 <span class="ci" style="background:${mix(r.color || '#888780', true, 0.84)}">${esc(iconOf(r.icon, r.category))}</span>
                 <span class="m">${esc(r.memo)}<small>${dayLabel(r.used_on)} · ${esc(r.category)}${r.who ? ` · ${esc(r.who)}` : ''}</small></span>
-                <span class="a${r.kind === 'income' ? ' in' : ''}">${r.kind === 'income' ? '+' : '−'}${won(r.amount)}</span></div>`).join('')
+                <span class="a ${r.kind === 'income' ? 'in' : 'ex'}">${r.kind === 'income' ? '+' : ''}${won(r.amount)}</span></div>`).join('')
             : '<p class="none">아직 기록이 없어요</p>';
     }
     function dayLabel(s) {

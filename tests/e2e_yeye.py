@@ -1,4 +1,4 @@
-"""YeYe홈 홈 화면(/yeye/): 인사 · 카드(오늘 근무·이번 달 지출·확인할 결제·최근 내역) → 카드 순서 바꾸기(이 기기에 저장, 바꾸는 중엔 눌러도 이동 안 함)
+"""YeYe홈 홈 화면(/yeye/): 인사 · 카드(오늘 근무·이번 달 총합·확인할 결제·최근 내역) → 카드 순서 바꾸기(이 기기에 저장, 바꾸는 중엔 눌러도 이동 안 함)
 → 아래 메뉴(홈·설정, 설정 = 전체 설정) → 휴대폰 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -44,7 +44,9 @@ try:
     # 인사 · 카드 (확인할 결제가 없으면 그 카드는 숨김) · 아래 메뉴
     assert vis('app') and '안녕하세요, 임기범님' in txt('greet-name') and txt('greet-date').endswith('요일')
     assert order() == ['duty', 'spend', 'recent'], order()
-    assert txt('ledger-body').startswith('5,600원') and '☕' in txt('recent-body') and '스타벅스' in txt('recent-body')
+    assert txt('ledger-title') == '이번 달 총합' and txt('ledger-body').startswith('5,600원') and '지출 5,600원' in txt('ledger-body')
+    assert js("return document.querySelector('#ledger-body .spend').classList.contains('ex')") and '−' not in txt('recent-body')
+    assert '☕' in txt('recent-body') and '스타벅스' in txt('recent-body')
     assert vis('hnav') and [b.strip() for b in js("return [...document.querySelectorAll('#hnav [data-hv]')].map(b => b.textContent)")] == ['홈', '설정']
     assert js("return document.querySelector('#hnav .on').dataset.hv") == 'home'
     assert not js("return !!document.getElementById('set-open')")      # 위의 '전체 설정' 단추는 없음 (아래 메뉴로)

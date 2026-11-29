@@ -46,14 +46,15 @@ button:disabled { opacity: .6; }
 .big-duty .nx { margin-left: auto; font-size: 12px; color: var(--muted); }
 .others { margin-top: 10px; padding-top: 4px; border-top: 1px solid var(--divider); }
 .others .who:first-child { padding-top: 6px; border-top: 0; }
-/* 이번 달 지출 크게 */
+/* 이번 달 총합 크게 (남으면 파랑, 모자라면 빨강 — 가계부와 같은 색) */
 .spend { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
 .spend small { font-size: 16px; margin-left: 2px; }
 .bar { height: 6px; margin: 10px 0 6px; border-radius: 3px; background: #E5E7EB; overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 3px; background: #E24B4A; }
 .sub { font-size: 12.5px; color: var(--muted); }
 .sub b { color: var(--text); font-variant-numeric: tabular-nums; }
-.sub b.in { color: #185FA5; }
+.sub b.in, .spend.in { color: #185FA5; }
+.sub b.ex, .spend.ex { color: #A32D2D; }
 /* 설정의 줄 (이름 · 상태 · ›) */
 .srow { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; min-height: 48px; padding: 8px 0; border: 0; border-top: 1px solid var(--divider); border-radius: 0;
     background: none; color: var(--text); text-align: left; font-size: 14px; cursor: pointer; }
@@ -132,3 +133,4 @@ html:not(.in-app) .in-app-only { display: none !important; }
 #app.is-stale #cards { opacity: .72; }
 .rc .a { font-variant-numeric: tabular-nums; }
 .rc .a.in { color: #185FA5; }
+.rc .a.ex { color: #A32D2D; }
