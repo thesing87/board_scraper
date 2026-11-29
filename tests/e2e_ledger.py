@@ -101,7 +101,7 @@ try:
     assert vis('fab') and not vis('sheet-wrap') and vis('pane-list') and not vis('totals') and not vis('pane-ana')
     assert js("const b = document.getElementById('fab').getBoundingClientRect(), i = document.querySelector('#fab svg').getBoundingClientRect();"
               "return Math.abs((b.top + b.bottom) / 2 - (i.top + i.bottom) / 2) < 1 && Math.abs((b.left + b.right) / 2 - (i.left + i.right) / 2) < 1")   # ＋는 정가운데
-    assert txt('period') == f'{date.today().year}년 {date.today().month}월' and txt('m-ex-label') == '이번 달 지출'
+    assert txt('period') == f'{date.today().year}년 {date.today().month}월' and txt('m-label') == '이번 달 총합'
     font = lambda sel: js(f"return getComputedStyle(document.querySelector('{sel}')).fontSize")
     assert font('body') == '14px' and font('.hero-amt') == '30px'      # PC
     # 보기: 달력·분석을 누르면 그 칸만
@@ -174,7 +174,7 @@ try:
     e = entries()
     assert len(e) == 1 and e[0]['amount'] == 42000 and e[0]['memo'] == '이마트 장보기' and e[0]['used_on'] == TODAY
     assert not vis('sheet-wrap')
-    assert txt('m-ex') == '42,000원' and rows() == 1 and txt('m-in') == '0원' and txt('m-left') == '−42,000원'
+    assert txt('m-ex') == '42,000원' and rows() == 1 and txt('m-in') == '0원' and txt('m-total') == '42,000원' and js("return document.querySelector('#m-total span').className") == 'minus'
     assert js("return document.getElementById('m-bar').style.width") == '100%'   # 수입 없이 지출만
     # 금액 없이 저장하면 안내
     sheet()
@@ -264,8 +264,8 @@ try:
     assert not vis('memo-dd')                                   # 수입 쪽 메모는 아직 없음
     typ('amount', '3200000'); typ('memo', '11월 월급')
     click('#save'); time.sleep(1.2)
-    assert txt('m-in') == '3,200,000원' and txt('m-ex') == '57,000원' and txt('m-left') == '3,143,000원'
-    assert js("return document.getElementById('m-left').className") == '' and js("return document.getElementById('m-bar').style.width") == '2%'
+    assert txt('m-in') == '+3,200,000원' and txt('m-ex') == '57,000원' and txt('m-total') == '+3,143,000원'
+    assert js("return document.querySelector('#m-total span').className") == 'plus' and js("return document.getElementById('m-bar').style.width") == '2%'
     first = js("return document.querySelector('#list [data-entry]').textContent.replace(/\\s+/g, ' ')")
     assert '급여' in first and '+3,200,000원' in first, first
     assert '+3,143,000원' in txt('list')      # 날짜 머리줄: 그날 합계
@@ -292,17 +292,17 @@ try:
     assert js("return [...document.querySelectorAll('#list .it .ci')].length") == rows()
     # 합계(일별 달력): 오늘 칸에 수입·지출, 누르면 그날 기록만, 다시 누르면 이 달
     cell = js(f"return document.querySelector('#cal [data-day=\"{TODAY}\"]').textContent.replace(/\\s+/g, ' ').trim()")
-    assert '+320만' in cell and '−5.7만' in cell, cell
+    assert '+320만' in cell and '5.7만' in cell and '−' not in cell, cell
     view('cal')
     click(f'#cal [data-day="{TODAY}"]'); time.sleep(.3)      # 그날 내역으로
-    assert '이날' in txt('m-ex-label') and js(f"return document.querySelector('#cal [data-day=\"{TODAY}\"]').classList.contains('sel')")
+    assert '이날' in txt('m-label') and js(f"return document.querySelector('#cal [data-day=\"{TODAY}\"]').classList.contains('sel')")
     assert vis('pane-list') and txt('period').startswith(f'{_t.month}월 {_t.day}일 (')
     click('#period'); time.sleep(.3)                          # 기간을 누르면 이 달 전체
-    assert '이번 달' in txt('m-ex-label')
+    assert '이번 달' in txt('m-label')
     # 합계(월별): 올해 수입·지출·합계, 달마다 표, 달을 누르면 그 달로
     view('cal')
     click('#tot-seg [data-tot="month"]'); time.sleep(1.2)
-    assert vis('tot-month') and not vis('tot-day') and txt('y-in') == '+3,200,000원' and txt('y-ex') == '−57,000원'
+    assert vis('tot-month') and not vis('tot-day') and txt('y-in') == '+3,200,000원' and txt('y-ex') == '57,000원'
     month_no = int(TODAY[5:7])
     assert js(f"return document.querySelector('#mtable tr.cur').textContent.replace(/\\s+/g, ' ').trim()").startswith(f'{month_no}월'), txt('mtable')
     assert '+3,143,000원' in js("return document.querySelector('#mtable tr.sum').textContent")
@@ -310,7 +310,7 @@ try:
     assert txt('y-in') == '+0원' and '–' not in txt('y-label')
     click('#y-next'); time.sleep(1)
     js("document.querySelector('#mtable tr.cur').click()"); time.sleep(1)
-    assert vis('tot-day') and '이번 달' in txt('m-ex-label')
+    assert vis('tot-day') and '이번 달' in txt('m-label')
     view('list')
     print('INCOME OK')
 
@@ -421,7 +421,7 @@ try:
     # 지우기 확인 창에 지울 기록 내용 (날짜·메모·소비형태·금액·쓴 사람), 취소하면 그대로
     js("window.__asked = []; window.confirm = m => { window.__asked.push(m); return false; }"); click('#edit-delete'); time.sleep(.5)
     asked = js("return window.__asked[0]")
-    assert asked.startswith('이 기록을 지울까요?') and '사료' in asked and '−16,000원' in asked and '되돌릴 수 없어요' in asked, asked
+    assert asked.startswith('이 기록을 지울까요?') and '사료' in asked and '16,000원' in asked and '−' not in asked and '되돌릴 수 없어요' in asked, asked
     assert len(entries()) == 3
     js("window.confirm = () => true"); click('#edit-delete'); time.sleep(1.2)
     assert [x['amount'] for x in entries()] == [42000, 3200000]
@@ -450,7 +450,7 @@ try:
     jieun = js("return [...document.querySelectorAll('#people [data-who]')].find(b => b.textContent.includes('지은')).dataset.who")
     tap('css selector', f'#people [data-who="{jieun}"]'); time.sleep(.3)
     assert js(f"return document.querySelector('#people [data-who=\"{jieun}\"]').classList.contains('on')")
-    assert txt('m-ex') == '5,600원' and '지은' in txt('m-ex-label') and rows() == 1
+    assert txt('m-ex') == '5,600원' and '지은' in txt('m-label') and rows() == 1
     click('#people [data-who="0"]'); time.sleep(.3)
     # 기록 칸은 쓴 사람의 색, 사람마다 다름
     colrows = js("return [...document.querySelectorAll('#list .it')].map(b => [b.textContent.includes('지은'), getComputedStyle(b).backgroundColor])")
@@ -465,7 +465,7 @@ try:
     # 일별(달력의 날짜): 오늘 기록, 하루 앞으로 가면 없음, 기간을 누르면 이 달
     view('cal'); click(f'#cal [data-day="{TODAY}"]'); time.sleep(.3)
     t = date.today()
-    assert txt('period').startswith(f'{t.month}월 {t.day}일 (') and rows() == 3 and '이날' in txt('m-ex-label')
+    assert txt('period').startswith(f'{t.month}월 {t.day}일 (') and rows() == 3 and '이날' in txt('m-label')
     click('#prev'); time.sleep(1)
     assert rows() == 0 and '기록이 없어요' in txt('list')
     click('#period'); time.sleep(.3)
@@ -680,7 +680,7 @@ try:
     assert not vis('set-view') and js("return location.hash") == ''
     # 앱(1.30)의 좌우 밀기·끌어내려 새로고침: 맨 위 빈 곳은 둘 다, 내 기록 줄 위는 탭 넘기기 안 됨, 창이 열리면 둘 다 안 됨
     js("window.scrollTo(0, 0)"); time.sleep(.2)
-    g = js("const r = document.getElementById('m-ex').getBoundingClientRect(); return window.appGesture(r.left + 2, r.top + r.height / 2)")
+    g = js("const r = document.getElementById('m-total').getBoundingClientRect(); return window.appGesture(r.left + 2, r.top + r.height / 2)")
     assert g == 'hv', g
     mine = js("const e = document.querySelector('#list .it.mine'); if (!e) return null; e.scrollIntoView({block: 'center'}); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]")
     if mine:   # 내 기록 줄 위에서도 양쪽으로 탭 넘기기 (밀어서 지우기 없앰)

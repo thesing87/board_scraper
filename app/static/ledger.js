@@ -340,11 +340,11 @@
         const inSum = sumOf('income'), exSum = sumOf('expense'), left = inSum - exSum;
         const whoName = st.who ? nameOf(st.who) : '';
         const when = st.mode === 'range' ? '이 기간' : st.mode === 'day' ? '이날' : ym(st.day) === ym(new Date()) ? '이번 달' : `${st.day.getMonth() + 1}월`;
-        $('m-ex-label').textContent = `${when} 지출${whoName ? ` · ${whoName}` : ''}`;
-        $('m-in').textContent = won(inSum);
+        // 총합(수입 − 지출)을 크게: 남으면 파랑 +, 모자라면 빨강(기호 없이), 0원이면 검정
+        $('m-label').textContent = `${when} 총합${whoName ? ` · ${whoName}` : ''}`;
+        $('m-total').innerHTML = signed(left);
         $('m-ex').textContent = won(exSum);
-        $('m-left').textContent = `${left < 0 ? '−' : ''}${won(Math.abs(left))}`;
-        $('m-left').className = left < 0 ? 'minus' : '';
+        $('m-in').textContent = `${inSum ? '+' : ''}${won(inSum)}`;
         // 수입 대비 지출 막대 (수입이 없으면 지출이 있을 때 가득)
         $('m-bar').style.width = `${inSum ? Math.min(100, Math.round(exSum / inSum * 100)) : exSum ? 100 : 0}%`;
         // 지난달과 비교 (달로 볼 때만): 지출 합계 차이
@@ -412,7 +412,8 @@
         $('donut').innerHTML = svg;
     }
 
-    const signed = n => `<span class="${n < 0 ? 'minus' : n > 0 ? 'plus' : ''}">${n < 0 ? '−' : n > 0 ? '+' : ''}${won(Math.abs(n))}</span>`;
+    // 합계 금액: 남으면 파랑 +, 모자라면 빨강(가계부 숫자엔 − 기호를 쓰지 않음, 색으로만), 0이면 검정
+    const signed = n => `<span class="${n < 0 ? 'minus' : n > 0 ? 'plus' : ''}">${n > 0 ? '+' : ''}${won(Math.abs(n))}</span>`;
     // 이름: 작은 사람 색 동그라미 첫 글자 + 이름 (기록 줄 아래쪽 작은 줄)
     function whoTag(id) {
         return `<span class="who-tag">${avatarOf(id, nameOf(id))}${esc(nameOf(id))}</span>`;
@@ -445,7 +446,7 @@
             const key = `${y}-${pad(m + 1)}-${pad(d)}`, s = sums[key] || { in: 0, ex: 0 };
             const cls = ['dc', s.in || s.ex ? '' : 'none', key === today ? 'today' : '', key === selected ? 'sel' : ''].filter(Boolean).join(' ');
             html += `<button type="button" class="${cls}" data-day="${key}" title="${m + 1}월 ${d}일${s.in ? ` 수입 ${won(s.in)}` : ''}${s.ex ? ` 지출 ${won(s.ex)}` : ''}">
-                <span class="n">${d}</span>${s.in ? `<span class="v plus">+${shortWon(s.in)}</span>` : ''}${s.ex ? `<span class="v minus">−${shortWon(s.ex)}</span>` : ''}
+                <span class="n">${d}</span>${s.in ? `<span class="v plus">+${shortWon(s.in)}</span>` : ''}${s.ex ? `<span class="v minus">${shortWon(s.ex)}</span>` : ''}
                 ${s.ex ? `<span class="heat" style="width:${Math.max(12, Math.round(s.ex / maxEx * 100))}%"></span>` : ''}</button>`;
         }
         $('cal').innerHTML = html;
@@ -467,7 +468,7 @@
         const yIn = months.reduce((s, x) => s + x.in, 0), yEx = months.reduce((s, x) => s + x.ex, 0);
         $('y-in-label').textContent = `${st.year === new Date().getFullYear() ? '올해' : `${st.year}년`} 수입${st.who ? ` · ${nameOf(st.who)}` : ''}`;
         $('y-in').textContent = `+${won(yIn)}`;
-        $('y-ex').textContent = `−${won(yEx)}`;
+        $('y-ex').textContent = won(yEx);
         $('y-net').innerHTML = signed(yIn - yEx);
         const curM = st.day.getFullYear() === st.year ? st.day.getMonth() : -1;
         const max = Math.max(1, ...months.map(x => Math.max(x.in, x.ex)));
@@ -485,9 +486,9 @@
         let rows = '';
         months.forEach((x, i) => {
             if (!x.in && !x.ex) return;
-            rows += `<tr class="row${i === curM ? ' cur' : ''}" data-month="${i + 1}"><td>${i + 1}월</td><td class="plus">+${won(x.in)}</td><td class="minus">−${won(x.ex)}</td><td>${signed(x.in - x.ex)}</td></tr>`;
+            rows += `<tr class="row${i === curM ? ' cur' : ''}" data-month="${i + 1}"><td>${i + 1}월</td><td class="plus">+${won(x.in)}</td><td class="minus">${won(x.ex)}</td><td>${signed(x.in - x.ex)}</td></tr>`;
         });
-        rows += `<tr class="sum"><td>${st.year === new Date().getFullYear() ? '올해' : `${st.year}년`}</td><td class="plus">+${won(yIn)}</td><td class="minus">−${won(yEx)}</td><td>${signed(yIn - yEx)}</td></tr>`;
+        rows += `<tr class="sum"><td>${st.year === new Date().getFullYear() ? '올해' : `${st.year}년`}</td><td class="plus">+${won(yIn)}</td><td class="minus">${won(yEx)}</td><td>${signed(yIn - yEx)}</td></tr>`;
         $('mtable').innerHTML = yd ? rows : '<tr><td colspan="4" class="hint">불러오는 중</td></tr>';
     }
     $('tot-seg').addEventListener('click', e => {
@@ -546,7 +547,7 @@
             <div class="it u${mine ? ' mine' : ''}${st.editId === e.id ? ' editing' : ''}" data-entry="${e.id}" style="${userTint(e.user_id)}"${mine ? ' role="button" tabindex="0"' : ''}>
             ${catIcon(c)}<span class="txt"><span class="memo${e.memo ? '' : ' no-memo'}">${hl(e.memo || c.name)}</span>
             <span class="line2">${day}${e.recurring_id ? '<span class="rp-mark" title="매달 반복">🔁</span>' : ''}<span class="cat">${hl(c.name)}</span><span class="sep">·</span>${whoTag(e.user_id)}</span></span>
-            ${thumbHtml(e)}<span class="amt ${income ? 'plus' : 'minus'}">${income ? '+' : '−'}${won(e.amount)}</span></div></div>`;
+            ${thumbHtml(e)}<span class="amt ${income ? 'plus' : 'minus'}">${income ? '+' : ''}${won(e.amount)}</span></div></div>`;
     }
     // 사진이 있는 기록: 첫 사진 썸네일 (+남은 장 수). 누르면 크게 보기
     const photoUrl = (id, thumb) => `/api/ledger/photo/${id}${thumb ? '_t' : ''}.jpg`;
@@ -787,7 +788,7 @@
             const next = r.paused ? '<span class="rec-paused">멈춤</span>' : `다음 ${md(r.next_on)}`;
             return `<div class="rec-row${r.paused ? ' paused' : ''}${st.recOpen === r.id ? ' open' : ''}" data-rec="${r.id}"${mine ? ' role="button" tabindex="0"' : ''}>
                 ${catIcon(c)}<span class="n"><b>${esc(r.memo || c.name)}</b><small>매월 ${r.day}일 · ${esc(c.name)} · ${esc(nameOf(r.user_id))} · ${next}</small></span>
-                <span class="amt ${income ? 'plus' : 'minus'}">${income ? '+' : '−'}${won(r.amount)}</span></div>`
+                <span class="amt ${income ? 'plus' : 'minus'}">${income ? '+' : ''}${won(r.amount)}</span></div>`
                 + (st.recOpen === r.id && mine ? recEditHtml(r) : '');
         }).join('');
     }
@@ -1067,7 +1068,7 @@
         if (e) {
             const c = catOf(e.category_id), income = c.kind === 'income';
             detail = `\n\n${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}\n`
-                + `${c.name} · ${income ? '+' : '−'}${won(e.amount)} · ${nameOf(e.user_id)}\n\n지우면 되돌릴 수 없어요.`;
+                + `${c.name} · ${income ? '+' : ''}${won(e.amount)} · ${nameOf(e.user_id)}\n\n지우면 되돌릴 수 없어요.`;
         }
         if (!window.confirm('이 기록을 지울까요?' + detail)) return false;
         const { status, data } = await post('/api/ledger/entry', { action: 'delete', id });
@@ -1682,7 +1683,7 @@
             const row = `<div class="ib-row" data-ib-toggle role="button" tabindex="0" aria-expanded="${open}">
                 ${c ? catIcon(c) : `<span class="ci none" aria-hidden="true">${x.cancel ? '↩' : '?'}</span>`}
                 <span class="ib-m"><span class="shop">${esc(shop || '가게 이름 없음')}</span><small>${day} ${esc(x.used_time)} · ${esc(x.card || '카드')}${c ? ` · ${esc(c.name)}` : ''}</small></span>
-                <span class="amt${x.cancel ? ' cancel' : ''}">${x.cancel ? '취소 ' : '−'}${won(x.amount)}</span>
+                <span class="amt${x.cancel ? ' cancel' : ''}">${x.cancel ? '취소 ' : ''}${won(x.amount)}</span>
                 <button type="button" class="ib-ok" data-ib-ok aria-label="${x.cancel ? '취소 확정' : '확정'}"${!x.cancel && cat == null ? ' disabled' : ''}>✓</button>
                 <button type="button" class="ib-x" data-ib-del aria-label="버리기">✕</button></div>`;
             // 접힌 채로도 분류는 바로 고를 수 있게: 분류가 없으면 줄 아래에 분류 한 줄 (옆으로 밀기)
@@ -1995,7 +1996,7 @@
         const d = st.day, when = st.mode === 'range' ? rangeText(st.range) : st.mode === 'day' ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getMonth() + 1}월`;
         $('cd-ico').innerHTML = catIcon(c);
         $('cd-title').textContent = `${c.name} · ${when}${st.who ? ` · ${nameOf(st.who)}` : ''}`;
-        $('cd-total').textContent = `${income ? '+' : '−'}${won(total)}`;
+        $('cd-total').textContent = `${income ? '+' : ''}${won(total)}`;
         $('cd-total').className = `cd-total ${income ? 'plus' : 'minus'}`;
         // 지난달 (이번 달이면 같은 날까지) 그 분류와 차이 — 분석의 ▲▼와 같은 기준
         const prev = prevScope();

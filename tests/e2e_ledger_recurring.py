@@ -163,7 +163,7 @@ try:
     assert not vis('cd-wrap')
     click(f'#legend [data-cd="{life}"]'); time.sleep(.4)
     assert vis('cd-wrap') and '생활' in txt('cd-title') and f'{T.month}월' in txt('cd-title'), txt('cd-title')
-    assert txt('cd-total') == '−77,000원' and '3건' in txt('cd-stat') and '평균 25,667원' in txt('cd-stat') and '가장 큼 60,000원' in txt('cd-stat'), txt('cd-stat')
+    assert txt('cd-total') == '77,000원' and '3건' in txt('cd-stat') and '평균 25,667원' in txt('cd-stat') and '가장 큼 60,000원' in txt('cd-stat'), txt('cd-stat')
     assert 'N' in txt('cd-cmp') and '없던 분류' in txt('cd-cmp'), txt('cd-cmp')
     assert js("return [...document.querySelectorAll('#cd-list .memo')].map(e => e.textContent)") == ['XX 보험', '다이소', '세제']   # 큰 것부터
     import calendar

@@ -58,7 +58,7 @@
         <div id="app" hidden>
             <!-- 앱 안에서 열었는데 아직 연결 전이면: 한 줄 안내 (누르면 설정 > 결제 알림 연결) -->
             <div class="app-hint" id="app-hint" hidden><span>휴대폰 앱이 아직 연결되지 않았어요</span><button type="button" class="small primary" id="app-hint-btn">연결하기</button></div>
-            <!-- 맨 위 요약: ‹ 기간 › · 지출(크게) · 수입·남음(작게) · 수입 대비 지출 막대. 일별일 때 기간을 누르면 이 달로 -->
+            <!-- 맨 위 요약: ‹ 기간 › · 총합(수입 − 지출, 크게: 남으면 파랑 +, 모자라면 빨강 기호 없이) · 지출·수입(작게) · 수입 대비 지출 막대. 일별일 때 기간을 누르면 이 달로 -->
             <section class="hero" id="hero">
                 <div class="period">
                     <button type="button" class="icon" id="prev" aria-label="이전">‹</button>
@@ -66,9 +66,9 @@
                     <button type="button" class="icon" id="next" aria-label="다음">›</button>
                     <button type="button" class="range-x" id="range-x" hidden>월로 ✕</button>
                 </div>
-                <div class="hero-label" id="m-ex-label">이번 달 지출</div>
-                <div class="hero-amt" id="m-ex">–</div>
-                <div class="hero-sub"><span><span id="m-in-label">수입</span> <b class="plus" id="m-in">–</b></span><span>남음 <b id="m-left">–</b></span></div>
+                <div class="hero-label" id="m-label">이번 달 총합</div>
+                <div class="hero-amt" id="m-total">–</div>
+                <div class="hero-sub"><span>지출 <b class="minus" id="m-ex">–</b></span><span>수입 <b class="plus" id="m-in">–</b></span></div>
                 <div class="hero-bar" aria-hidden="true"><i id="m-bar"></i></div>
                 <!-- 지난달과 비교: 이번 달이면 지난달 같은 날까지, 지난 달이면 그 전달 전체와 -->
                 <div class="hero-cmp" id="m-cmp" hidden></div>
