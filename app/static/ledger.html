@@ -64,6 +64,7 @@
                     <button type="button" class="icon" id="prev" aria-label="이전">‹</button>
                     <button type="button" class="period-label" id="period"></button>
                     <button type="button" class="icon" id="next" aria-label="다음">›</button>
+                    <button type="button" class="range-x" id="range-x" hidden>월로 ✕</button>
                 </div>
                 <div class="hero-label" id="m-ex-label">이번 달 지출</div>
                 <div class="hero-amt" id="m-ex">–</div>
@@ -101,7 +102,8 @@
             <!-- 내역: 날짜별 묶음 (머리줄에 그날 합계), 줄을 누르면 고치기 (지우기도 고치기 창에서) -->
             <section class="pane" data-pane="list" id="pane-list">
                 <!-- 모두·지출·수입: 달력·분석처럼 사람 칩 아랫줄 -->
-                <div class="pane-head"><div class="seg small" id="type-seg"><button type="button" data-type="all">모두</button><button type="button" data-type="expense">지출</button><button type="button" data-type="income">수입</button></div></div>
+                <div class="pane-head"><div class="seg small" id="type-seg"><button type="button" data-type="all">모두</button><button type="button" data-type="expense">지출</button><button type="button" data-type="income">수입</button></div>
+                    <button type="button" class="xl-btn" id="export" title="지금 보는 기간·사람·구분 그대로 엑셀 파일로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span id="export-label">엑셀</span></button></div>
                 <div id="list"></div>
             </section>
             <!-- 달력: 일별(이 달 달력, 날짜를 누르면 그날 내역)·월별(올해 달마다, 달을 누르면 그 달) -->
@@ -199,6 +201,20 @@
                     <div class="cd-stat" id="cd-stat"></div>
                     <div class="cd-chart" id="cd-chart"><div class="cd-days" id="cd-days"></div><div class="cd-axis" id="cd-axis"></div></div>
                     <div class="cd-list" id="cd-list"></div>
+                </div>
+            </div>
+            <!-- 기간 고르기 (맨 위 '2026년 11월'을 누르면): 빠른 버튼 · 시작일–끝일 → 그 기간의 내역·분석. 꼭 한 달이면 그 달 보기로 -->
+            <div class="sheet-wrap" id="rg-wrap" hidden>
+                <div class="sheet rg" id="rg" role="dialog" aria-modal="true" aria-labelledby="rg-title">
+                    <div class="cd-head"><b id="rg-title">기간</b><button type="button" class="icon" id="rg-close" aria-label="닫기">✕</button></div>
+                    <div class="rg-quick" id="rg-quick">
+                        <button type="button" data-rg="this">이번 달</button><button type="button" data-rg="last">지난달</button><button type="button" data-rg="3m">최근 3개월</button>
+                        <button type="button" data-rg="6m">최근 6개월</button><button type="button" data-rg="year">올해</button><button type="button" data-rg="lastyear">작년</button>
+                    </div>
+                    <div class="rg-dates"><input type="date" id="rg-from" aria-label="시작일"><span>–</span><input type="date" id="rg-to" aria-label="끝일"></div>
+                    <p class="hint" id="rg-info"></p>
+                    <p class="msg" id="rg-msg" role="alert"></p>
+                    <button type="button" class="save wide" id="rg-ok">이 기간 보기</button>
                 </div>
             </div>
             <!-- 사진 크게 보기 (내역의 썸네일·입력 창의 사진을 누르면) -->

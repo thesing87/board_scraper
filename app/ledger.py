@@ -36,6 +36,8 @@ AMOUNT_MAX = 10 ** 10
 MEMO_LIMIT = 1000   # 메모 자동완성용: 지금까지 쓴 메모(최근 순, 메모마다 마지막에 쓴 분류)
 SEARCH_LIMIT = 300  # 모든 달 검색: 최근 것부터 이만큼까지
 SEARCH_Q_MAX = 40
+RANGE_MAX_DAYS = 3660   # 원하는 기간 보기·엑셀: 10년까지
+EXPORT_TTL = 600        # 엑셀 받기 주소: 만든 뒤 10분 (앱에서는 바깥 브라우저가 받으므로 로그인 쿠키 대신 주소 자체가 열쇠)
 PBKDF2_ROUNDS = 120_000
 PHOTO_DIR = os.path.join(OUTPUT_DIR, 'ledger_photos')
 PHOTO_MAX = 3                      # 기록마다
@@ -230,15 +232,34 @@ def _month_range(month):
     return month, f'{month}-01', f'{month}-99'
 
 
-def state(month):
-    """그 달의 기록(모두의 것), 소비형태, 함께 쓰는 사람, 최근 메모(소비형태와 함께), 매달 반복 결제"""
-    month, start, end = _month_range(month)
+def _date_range(start, end):
+    """원하는 기간 'YYYY-MM-DD' 둘 → (시작, 끝) (거꾸로면 바꿈). 날짜가 아니거나 RANGE_MAX_DAYS보다 길면 None"""
+    try:
+        a, b = (datetime.strptime(str(v or ''), '%Y-%m-%d').date() for v in (start, end))
+    except ValueError:
+        return None
+    if a > b:
+        a, b = b, a
+    if (b - a).days + 1 > RANGE_MAX_DAYS or a.year < 2000 or b.year > 2100:
+        return None
+    return a.isoformat(), b.isoformat()
+
+
+def state(month, start=None, end=None):
+    """그 달의 기록(모두의 것), 소비형태, 함께 쓰는 사람, 최근 메모(소비형태와 함께), 매달 반복 결제.
+    start·end('YYYY-MM-DD')가 맞으면 그 기간(양 끝 포함)의 기록 — 이때 지난달 비교는 없음(prev.entries 빈 목록)"""
+    rng = _date_range(start, end) if start or end else None
+    if rng:
+        month, (start, end) = rng[1][:7], rng
+        end_excl = (date.fromisoformat(end) + timedelta(days=1)).isoformat()
+    else:
+        month, start, end_excl = _month_range(month)
     run_recurring()
     with _db() as conn, conn:
         _ensure_admin(conn)
         _seed_categories(conn)
         entries = conn.execute("""SELECT id, user_id, amount, used_on, category_id, memo, created_at, recurring_id FROM ledger_entries
-                                  WHERE used_on >= ? AND used_on < ? ORDER BY used_on DESC, id DESC""", (start, end)).fetchall()
+                                  WHERE used_on >= ? AND used_on < ? ORDER BY used_on DESC, id DESC""", (start, end_excl)).fetchall()
         cats = conn.execute("SELECT id, name, color, kind, icon FROM ledger_categories ORDER BY position, id").fetchall()
         members = conn.execute("""SELECT id, name, is_admin FROM ledger_users
                                   WHERE status = 'approved' OR id IN (SELECT DISTINCT user_id FROM ledger_entries)
@@ -248,11 +269,12 @@ def state(month):
         # 지난달과 비교 (요약·분석): 지난달 기록은 사람·분류·날짜·금액만 (사람 거르기·같은 날까지 합계는 화면에서)
         y, m = int(month[:4]), int(month[5:7])
         prev = f'{y - 1}-12' if m == 1 else f'{y}-{m - 1:02d}'
-        prev_rows = conn.execute("""SELECT user_id, category_id, used_on, amount FROM ledger_entries
+        prev_rows = [] if rng else conn.execute("""SELECT user_id, category_id, used_on, amount FROM ledger_entries
                                     WHERE used_on >= ? AND used_on < ?""", (f'{prev}-01', f'{prev}-99')).fetchall()
         entries = _with_photos(conn, entries)
         recurring = _recurring_list(conn)
     return {'month': month,
+            'range': {'from': rng[0], 'to': rng[1]} if rng else None,
             'recurring': recurring,
             'entries': entries,
             'prev': {'month': prev, 'entries': [dict(r) for r in prev_rows]},
@@ -1005,3 +1027,86 @@ def delete_rule(rule_id):
     with _db() as conn, conn:
         if not conn.execute("DELETE FROM ledger_rules WHERE id = ?", (rule_id,)).rowcount:
             raise LedgerError('없는 규칙이에요.')
+
+
+# ==========================================
+# 엑셀로 내보내기: 화면이 지금 보는 기간·사람·모두/지출/수입 그대로
+# ==========================================
+_exports = {}
+_exports_lock = threading.Lock()
+
+
+def create_export(start, end, who=0, kind='all'):
+    """받기 주소에 쓸 열쇠. 기간이 맞지 않으면 LedgerError"""
+    rng = _date_range(start, end)
+    if not rng:
+        raise LedgerError(f'기간을 다시 골라 주세요 (최대 {RANGE_MAX_DAYS // 366}년)')
+    who = who if type(who) is int and who > 0 else 0
+    kind = kind if kind in KINDS else 'all'
+    token = secrets.token_urlsafe(18)
+    now = datetime.now().timestamp()
+    with _exports_lock:
+        for k in [k for k, v in _exports.items() if v['until'] < now]:
+            del _exports[k]
+        _exports[token] = {'until': now + EXPORT_TTL, 'from': rng[0], 'to': rng[1], 'who': who, 'kind': kind}
+    return token
+
+
+def export_file(token):
+    """열쇠가 맞으면 (파일 이름, .xlsx 내용), 없거나 지났으면 None (EXPORT_TTL 동안은 여러 번 받아도 됨)"""
+    with _exports_lock:
+        job = _exports.get(str(token or ''))
+    if not job or job['until'] < datetime.now().timestamp():
+        return None
+    return export_xlsx(job['from'], job['to'], job['who'], job['kind'])
+
+
+def export_xlsx(start, end, who=0, kind='all'):
+    """시트 '내역'(날짜 최근 것부터: 날짜·구분·분류·금액·메모·쓴 사람·반복, 아래에 지출·수입 합계와 남음)과
+    '분류별'(지출·수입마다 분류·건수·합계·비율, 큰 것부터). 금액은 숫자 칸"""
+    import xlsx_lite
+    from xlsx_lite import Cell
+    with _db() as conn:
+        where, args = ['e.used_on >= ?', 'e.used_on <= ?'], [start, end]
+        if who:
+            where.append('e.user_id = ?')
+            args.append(who)
+        if kind != 'all':
+            where.append('c.kind = ?')
+            args.append(kind)
+        rows = conn.execute(f"""SELECT e.used_on, c.kind, c.name AS category, e.amount, e.memo, COALESCE(u.name, '') AS who,
+                                       e.recurring_id
+                                FROM ledger_entries e JOIN ledger_categories c ON c.id = e.category_id
+                                LEFT JOIN ledger_users u ON u.id = e.user_id
+                                WHERE {' AND '.join(where)} ORDER BY e.used_on DESC, e.id DESC""", args).fetchall()
+        who_name = (conn.execute("SELECT name FROM ledger_users WHERE id = ?", (who,)).fetchone() or [''])[0] if who else ''
+    label = {'expense': '지출', 'income': '수입'}
+    lines = [['날짜', '구분', '분류', '금액', '메모', '쓴 사람', '반복']]
+    sums = {'expense': 0, 'income': 0}
+    by_cat = {}
+    for r in rows:
+        k = r['kind'] if r['kind'] in KINDS else 'expense'
+        sums[k] += r['amount']
+        c = by_cat.setdefault((k, r['category']), [0, 0])
+        c[0] += 1
+        c[1] += r['amount']
+        lines.append([date.fromisoformat(r['used_on']), label[k], r['category'], Cell(r['amount'], 'money'),
+                      r['memo'], r['who'], '매달' if r['recurring_id'] else None])
+    lines.append([])
+    kinds = [kind] if kind != 'all' else list(KINDS)
+    for k in kinds:
+        lines.append([None, None, Cell(f'{label[k]} 합계', 'bold'), Cell(sums[k], 'money_bold')])
+    if kind == 'all':
+        lines.append([None, None, Cell('남음 (수입 − 지출)', 'bold'), Cell(sums['income'] - sums['expense'], 'money_bold')])
+    lines.append([None, None, '기간', f'{start} ~ {end}'])
+    if who_name:
+        lines.append([None, None, '사람', who_name])
+    cats = [['구분', '분류', '건수', '합계', '비율']]
+    for k in kinds:
+        items = sorted(((name, n, total) for (kk, name), (n, total) in by_cat.items() if kk == k), key=lambda x: -x[2])
+        for name, n, total in items:
+            cats.append([label[k], name, n, Cell(total, 'money'), Cell(round(total / sums[k], 4) if sums[k] else 0, 'pct')])
+    data = xlsx_lite.build([('내역', [12, 7, 12, 13, 30, 10, 7], lines), ('분류별', [7, 14, 7, 13, 8], cats)])
+    tail = ''.join(f'_{x}' for x in (who_name, label.get(kind, '')) if x)
+    name = f'가계부_{start}' + (f'_{end}' if end != start else '') + f'{tail}.xlsx'
+    return re.sub(r'[\/:*?"<>|]', '', name), data

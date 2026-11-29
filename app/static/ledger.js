@@ -54,7 +54,8 @@
     if (touch) document.documentElement.classList.add('touch');
 
     const st = {
-        me: null, data: null, mode: 'month', day: new Date(), who: 0,
+        // mode: month(st.day의 달)·day(그날)·range(원하는 기간 st.range {from, to}, 'YYYY-MM-DD' 양 끝 포함)
+        me: null, data: null, mode: 'month', day: new Date(), who: 0, range: null,
         // kind: 입력 중인 쪽(expense·income), sels: 쪽마다 고른 분류, type: 기록 거르기(all·expense·income), ana: 분석할 쪽
         kind: 'expense', sels: { expense: null, income: null }, type: 'all', ana: 'expense',
         // 합계 구역: totView(day: 이 달 달력·month: 올해 달마다), year·yearData(서버의 올해 합계)
@@ -173,7 +174,7 @@
     }
 
     async function load() {
-        const { status, data } = await get(`/api/ledger/state?month=${ym(st.day)}`);
+        const { status, data } = await get(st.mode === 'range' ? `/api/ledger/state?from=${st.range.from}&to=${st.range.to}` : `/api/ledger/state?month=${ym(st.day)}`);
         if (status === 401) { showAuth('login'); return; }
         if (status !== 200) { $('entry-msg').textContent = '불러오지 못했어요. 잠시 뒤 다시 해 주세요.'; return; }
         st.data = data;
@@ -224,7 +225,10 @@
     // ==========================================
     // 화면 그리기
     // ==========================================
-    function inPeriod(e) { return st.mode === 'day' ? e.used_on === ymd(st.day) : e.used_on.slice(0, 7) === ym(st.day); }
+    function inPeriod(e) {
+        if (st.mode === 'range') return e.used_on >= st.range.from && e.used_on <= st.range.to;
+        return st.mode === 'day' ? e.used_on === ymd(st.day) : e.used_on.slice(0, 7) === ym(st.day);
+    }
     // 기간·사람으로 거른 기록 (요약·분석은 이것으로), 기록 목록은 여기에 지출·수입 거르기까지
     function scoped() { return st.data.entries.filter(e => inPeriod(e) && (!st.who || e.user_id === st.who)); }
     function shown() { return scoped().filter(e => st.type === 'all' || kindOf(e) === st.type); }
@@ -253,6 +257,8 @@
         if (inboxOpen()) closeInbox();
         if (b.dataset.view === 'set') { if (!$('app').classList.contains('settings-open')) openSettings(); else if (st.setTab) setBack(); return; }
         if ($('app').classList.contains('settings-open')) closeSettings();
+        // 달력은 한 달 모양이라 기간으로 보던 중이면 그 기간 끝 달로
+        if (b.dataset.view === 'cal' && st.mode === 'range') { st.view = 'cal'; window.scrollTo(0, 0); exitRange(); return; }
         if (st.view !== b.dataset.view) window.scrollTo(0, 0);
         st.view = b.dataset.view;
         st.dayFrom = null;
@@ -316,10 +322,12 @@
         $('ana-seg').querySelectorAll('[data-ana]').forEach(b => b.classList.toggle('on', b.dataset.ana === st.ana));
         const d = st.day;
         // 기간: 월별 '2026년 11월', 일별(달력에서 날짜를 누름) '11월 23일 (일)' — 누르면 이 달 전체로
-        $('period').textContent = st.mode === 'day'
+        $('period').textContent = st.mode === 'range' ? rangeText(st.range) : st.mode === 'day'
             ? `${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})`
             : `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
         $('period').classList.toggle('day', st.mode === 'day');
+        $('period').classList.toggle('range', st.mode === 'range');
+        $('range-x').hidden = st.mode !== 'range';
         const members = st.data.members;
         if (st.who && !members.some(m => m.id === st.who)) st.who = 0;
         $('people').innerHTML = `<button type="button" class="pp all${!st.who ? ' on' : ''}" data-who="0">전체</button>`
@@ -331,7 +339,7 @@
         const sumOf = kind => scope.filter(e => kindOf(e) === kind).reduce((t, e) => t + e.amount, 0);
         const inSum = sumOf('income'), exSum = sumOf('expense'), left = inSum - exSum;
         const whoName = st.who ? nameOf(st.who) : '';
-        const when = st.mode === 'day' ? '이날' : ym(st.day) === ym(new Date()) ? '이번 달' : `${st.day.getMonth() + 1}월`;
+        const when = st.mode === 'range' ? '이 기간' : st.mode === 'day' ? '이날' : ym(st.day) === ym(new Date()) ? '이번 달' : `${st.day.getMonth() + 1}월`;
         $('m-ex-label').textContent = `${when} 지출${whoName ? ` · ${whoName}` : ''}`;
         $('m-in').textContent = won(inSum);
         $('m-ex').textContent = won(exSum);
@@ -523,7 +531,9 @@
             const items = list.filter(e => e.used_on === day);
             const net = items.reduce((t, e) => t + (kindOf(e) === 'income' ? e.amount : -e.amount), 0);
             const [y, m, dd] = day.split('-').map(Number);
-            const head = `<div class="dayh"><b>${dd}일 ${'일월화수목금토'[new Date(y, m - 1, dd).getDay()]}요일</b><span class="net">${signed(net)}</span></div>`;
+            // 기간으로 볼 때는 여러 달이라 '11월 28일', 해가 다르면 '2025년 12월 31일'
+            const md = st.mode !== 'range' ? '' : `${y !== new Date().getFullYear() ? `${y}년 ` : ''}${m}월 `;
+            const head = `<div class="dayh"><b>${md}${dd}일 ${'일월화수목금토'[new Date(y, m - 1, dd).getDay()]}요일</b><span class="net">${signed(net)}</span></div>`;
             return head + items.map(e => rowHtml(e)).join('');
         }).join('');
     }
@@ -1346,6 +1356,7 @@
     // 거르기·기록 누르기
     // ==========================================
     function moveDay(delta) {
+        if (st.mode === 'range') { shiftRange(delta); return; }
         const before = ym(st.day);
         if (st.mode === 'day') st.day.setDate(st.day.getDate() + delta);
         else st.day = new Date(st.day.getFullYear(), st.day.getMonth() + delta, 1);
@@ -1354,7 +1365,136 @@
     $('prev').addEventListener('click', () => moveDay(-1));
     $('next').addEventListener('click', () => moveDay(1));
     // 일별(달력에서 날짜를 누른 때)이면 기간을 눌러 이 달 전체로
-    $('period').addEventListener('click', () => { if (st.mode === 'day') { st.mode = 'month'; render(); } });
+    // 그 밖에는 기간 고르기 창
+    $('period').addEventListener('click', () => { if (st.mode === 'day') { st.mode = 'month'; render(); } else openRange(); });
+    $('range-x').addEventListener('click', () => exitRange());
+
+    // ---- 원하는 기간 (st.mode 'range'): 기간 창에서 빠른 버튼(바로 보기) 또는 시작일–끝일 + '이 기간 보기'.
+    // 꼭 한 달(1일–말일)이면 그 달 보기로(지난달 비교·달력 그대로). ‹ ›는 같은 길이만큼(달 단위면 그 달 수만큼) 옮김
+    const parseYmd = v => { const [y, m, d] = v.split('-').map(Number); return new Date(y, m - 1, d); };
+    const DAY_MS = 86400000, RANGE_MAX_DAYS = 3660;
+    const daysOf = r => Math.round((parseYmd(r.to) - parseYmd(r.from)) / DAY_MS) + 1;
+    // 1일부터 말일까지면 몇 달인지, 아니면 0
+    function wholeMonths(r) {
+        const a = parseYmd(r.from), b = parseYmd(r.to);
+        if (a.getDate() !== 1 || b.getDate() !== new Date(b.getFullYear(), b.getMonth() + 1, 0).getDate()) return 0;
+        return (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + 1;
+    }
+    // '9월 1일 – 11월 29일', 달 단위면 '9–11월', 한 해 전체면 '2025년', 올해가 아닌 날이 끼면 '25.12.1 – 26.2.28'
+    function rangeText(r) {
+        const a = parseYmd(r.from), b = parseYmd(r.to), now = new Date().getFullYear(), months = wholeMonths(r);
+        if (months === 12 && a.getMonth() === 0) return `${a.getFullYear()}년`;
+        if (months && a.getFullYear() === b.getFullYear()) return `${a.getFullYear() === now ? '' : `${a.getFullYear()}년 `}${a.getMonth() + 1}–${b.getMonth() + 1}월`;
+        if (r.from === r.to) return `${a.getFullYear() === now ? '' : `${a.getFullYear()}년 `}${a.getMonth() + 1}월 ${a.getDate()}일`;
+        const yr = a.getFullYear() !== now || b.getFullYear() !== now;
+        const one = d => yr ? `${String(d.getFullYear()).slice(2)}.${d.getMonth() + 1}.${d.getDate()}` : `${d.getMonth() + 1}월 ${d.getDate()}일`;
+        return `${one(a)} – ${one(b)}`;
+    }
+    function presetRange(key) {
+        const t = new Date(), y = t.getFullYear(), m = t.getMonth(), today = ymd(t);
+        const first = (yy, mm) => ymd(new Date(yy, mm, 1)), last = (yy, mm) => ymd(new Date(yy, mm + 1, 0));
+        return ({
+            this: { from: first(y, m), to: last(y, m) }, last: { from: first(y, m - 1), to: last(y, m - 1) },
+            '3m': { from: first(y, m - 2), to: today }, '6m': { from: first(y, m - 5), to: today },
+            year: { from: `${y}-01-01`, to: today }, lastyear: { from: `${y - 1}-01-01`, to: `${y - 1}-12-31` },
+        })[key];
+    }
+    function rangeInputs() {
+        let from = $('rg-from').value, to = $('rg-to').value;
+        if (from && to && from > to) [from, to] = [to, from];
+        return { from, to };
+    }
+    function renderRangeSheet() {
+        const r = rangeInputs();
+        $('rg-quick').querySelectorAll('[data-rg]').forEach(b => {
+            const p = presetRange(b.dataset.rg);
+            b.classList.toggle('on', p.from === r.from && p.to === r.to);
+        });
+        $('rg-info').textContent = r.from && r.to ? `${daysOf(r).toLocaleString('ko-KR')}일 · 날짜를 직접 고쳐도 돼요` : '시작일과 끝일을 골라 주세요';
+        $('rg-msg').textContent = '';
+    }
+    function openRange() {
+        const y = st.day.getFullYear(), m = st.day.getMonth();
+        const r = st.mode === 'range' ? st.range : { from: ymd(new Date(y, m, 1)), to: ymd(new Date(y, m + 1, 0)) };
+        $('rg-from').value = r.from;
+        $('rg-to').value = r.to;
+        renderRangeSheet();
+        $('rg-wrap').hidden = false;
+        document.documentElement.classList.add('sheet-open');
+    }
+    function closeRange() {
+        $('rg-wrap').hidden = true;
+        if ($('sheet-wrap').hidden && $('cd-wrap').hidden) document.documentElement.classList.remove('sheet-open');
+    }
+    function setRange(r) {
+        closeCatDetail();
+        st.dayFrom = null;
+        if (wholeMonths(r) === 1) {
+            const a = parseYmd(r.from);
+            st.mode = 'month'; st.range = null; st.day = new Date(a.getFullYear(), a.getMonth(), 1);
+        } else {
+            st.mode = 'range'; st.range = { from: r.from, to: r.to }; st.day = parseYmd(r.to);
+        }
+        load();
+    }
+    function applyRange(r) {
+        if (!r.from || !r.to) { $('rg-msg').textContent = '시작일과 끝일을 골라 주세요'; return; }
+        if (daysOf(r) > RANGE_MAX_DAYS) { $('rg-msg').textContent = '10년까지 볼 수 있어요'; return; }
+        closeRange();
+        window.scrollTo(0, 0);
+        setRange(r);
+    }
+    function exitRange() {
+        const to = st.range ? parseYmd(st.range.to) : st.day;
+        st.mode = 'month'; st.range = null; st.day = new Date(to.getFullYear(), to.getMonth(), 1);
+        closeCatDetail();
+        load();
+    }
+    function shiftRange(delta) {
+        const r = st.range, months = wholeMonths(r), a = parseYmd(r.from);
+        if (months) {
+            const s = new Date(a.getFullYear(), a.getMonth() + months * delta, 1);
+            setRange({ from: ymd(s), to: ymd(new Date(s.getFullYear(), s.getMonth() + months, 0)) });
+        } else {
+            const n = daysOf(r) * delta, b = parseYmd(r.to);
+            setRange({ from: ymd(new Date(a.getFullYear(), a.getMonth(), a.getDate() + n)), to: ymd(new Date(b.getFullYear(), b.getMonth(), b.getDate() + n)) });
+        }
+    }
+    $('rg-quick').addEventListener('click', e => { const b = e.target.closest('[data-rg]'); if (b) applyRange(presetRange(b.dataset.rg)); });
+    ['rg-from', 'rg-to'].forEach(id => $(id).addEventListener('change', renderRangeSheet));
+    $('rg-ok').addEventListener('click', () => applyRange(rangeInputs()));
+    $('rg-close').addEventListener('click', closeRange);
+    $('rg-wrap').addEventListener('click', e => { if (e.target === $('rg-wrap')) closeRange(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('rg-wrap').hidden) closeRange(); });
+
+    // ---- 엑셀로 내보내기: 지금 보는 기간(달·그날·원하는 기간)·사람·모두/지출/수입 그대로. 서버가 10분짜리 받기 주소를 주면 그 주소로
+    // (앱에서는 받기를 바깥 브라우저가 하므로 로그인 쿠키 대신 주소가 열쇠)
+    function exportBounds() {
+        if (st.mode === 'range') return st.range;
+        if (st.mode === 'day') { const d = ymd(st.day); return { from: d, to: d }; }
+        const y = st.day.getFullYear(), m = st.day.getMonth();
+        return { from: ymd(new Date(y, m, 1)), to: ymd(new Date(y, m + 1, 0)) };
+    }
+    $('export').addEventListener('click', async () => {
+        const btn = $('export');
+        if (btn.disabled) return;
+        btn.disabled = true;
+        $('export-label').textContent = '만드는 중';
+        let res = { status: 0, data: {} };
+        try {
+            const r = exportBounds();
+            res = await post('/api/ledger/export', { from: r.from, to: r.to, who: st.who || 0, type: st.type });
+        } catch (e) { /* 연결 끊김 */ }
+        btn.disabled = false;
+        $('export-label').textContent = '엑셀';
+        if (res.status === 401) { showAuth('login'); return; }
+        if (res.status !== 200 || !res.data.url) { window.alert(res.status ? msgOf(res.data) : '연결이 끊겼어요. 잠시 뒤 다시 해 주세요.'); return; }
+        const a = document.createElement('a');
+        a.href = res.data.url;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+    });
     function setKind(kind) {
         if (st.kind === kind) return;
         st.kind = kind;
@@ -1852,7 +1992,7 @@
             .sort((a, b) => b.amount - a.amount || (a.used_on < b.used_on ? 1 : a.used_on > b.used_on ? -1 : b.id - a.id));
         if (!items.length) { closeCatDetail(); return; }
         const total = items.reduce((t, e) => t + e.amount, 0);
-        const d = st.day, when = st.mode === 'day' ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getMonth() + 1}월`;
+        const d = st.day, when = st.mode === 'range' ? rangeText(st.range) : st.mode === 'day' ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getMonth() + 1}월`;
         $('cd-ico').innerHTML = catIcon(c);
         $('cd-title').textContent = `${c.name} · ${when}${st.who ? ` · ${nameOf(st.who)}` : ''}`;
         $('cd-total').textContent = `${income ? '+' : '−'}${won(total)}`;
@@ -1905,11 +2045,12 @@
     // ---- 앱의 뒤로가기: 열려 있는 것을 하나 닫으면 true (닫을 게 없으면 false → 앱이 '한 번 더 누르면 종료' 안내)
     // 앱(1.30부터)이 좌우 밀기·끌어내려 새로고침 전에 물음 (nav.js의 appGesture): 무언가 열려 있으면 true
     window.appBusy = () => !$('pv').hidden || $('app').classList.contains('settings-open') || !$('memo-dd').hidden
-        || !$('addbox').hidden || !$('sheet-wrap').hidden || !$('cd-wrap').hidden;
+        || !$('addbox').hidden || !$('sheet-wrap').hidden || !$('cd-wrap').hidden || !$('rg-wrap').hidden;
     window.ledgerBack = () => {
         if (!$('pv').hidden) { closeViewer(); return true; }
         if (!$('memo-dd').hidden) { $('memo-dd').hidden = true; return true; }
         if (!$('addbox').hidden) { $('addbox').hidden = true; return true; }
+        if (!$('rg-wrap').hidden) { closeRange(); return true; }
         if (!$('cd-wrap').hidden && $('sheet-wrap').hidden) { closeCatDetail(); return true; }
         // 입력·고치기 창: 펼친 분류 목록·수정 이력부터 접고, 그다음 창을 닫음
         if (!$('sheet-wrap').hidden) {
@@ -1947,8 +2088,9 @@
         }
         // 아래 메뉴의 달력·분석 탭 → 내역 탭 (첫 탭에서만 앱이 홈 탭으로)
         if (st.view !== 'list') { st.view = 'list'; window.scrollTo(0, 0); renderViews(); return true; }
-        // 하루 보기 → 그 달 보기
+        // 하루 보기 → 그 달 보기, 기간 보기 → 그 기간 끝 달
         if (st.mode === 'day') { st.mode = 'month'; render(); return true; }
+        if (st.mode === 'range') { exitRange(); return true; }
         return false;
     };
     // ==========================================

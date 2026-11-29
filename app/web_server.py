@@ -694,6 +694,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/ledger/rule': ('_handle_ledger_rule', '가계부 가게 규칙 처리'),
         '/api/ledger/recurring': ('_handle_ledger_recurring', '가계부 반복 결제 처리'),
         '/api/ledger/hook-key': ('_handle_ledger_hook_key', '가계부 연결 키 처리'),
+        '/api/ledger/export': ('_handle_ledger_export', '가계부 엑셀 내보내기'),
         '/api/ledger/duty': ('_handle_duty', '근무표 처리'),
     }
 
@@ -1355,14 +1356,27 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         return bool(ADMIN_PASSWORD) and (hmac.compare_digest(given, ADMIN_PASSWORD.encode('utf-8'))
                                          or hmac.compare_digest(given, ADMIN_TOKEN.encode('utf-8')))
 
+    LEDGER_EXPORT_RE = re.compile(r'/api/ledger/export/([A-Za-z0-9_-]{16,40})\.xlsx')
+
     def _handle_ledger_get(self, pure_path, query):
+        # 엑셀 받기: 주소의 열쇠가 곧 허락 (앱에서는 바깥 브라우저가 받아 로그인 쿠키가 없음). 10분 동안만
+        match = self.LEDGER_EXPORT_RE.fullmatch(pure_path)
+        if match:
+            made = ledger.export_file(match.group(1))
+            if not made:
+                self._send_body(410, '받기 주소가 지났어요. 가계부에서 엑셀을 다시 눌러 주세요.'.encode('utf-8'), 'text/plain; charset=utf-8')
+                return
+            name, data = made
+            self._send_body(200, data, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                            {'Content-Disposition': f"attachment; filename*=UTF-8''{quote(name)}"})
+            return
         user = self._ledger_user()
         if not user:
             return
         if pure_path == '/api/ledger/me':
             self._send_data(200, {'user': user})
         elif pure_path == '/api/ledger/state':
-            self._send_data(200, {'user': user, **ledger.state(query.get('month', [''])[0])})
+            self._send_data(200, {'user': user, **ledger.state(query.get('month', [''])[0], query.get('from', [''])[0], query.get('to', [''])[0])})
         elif pure_path == '/api/ledger/inbox':
             self._send_data(200, {'items': ledger.inbox(user), 'rules': ledger.rules(), 'discarded': ledger.discarded(user), 'hook': ledger.hook_info(user),
                                   'hook_base': self._site_base() + self.LEDGER_HOOK_PREFIX, 'app': ledger_app.info()})
@@ -1711,6 +1725,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._ledger_reply(lambda: (ledger.delete_rule(b['id']), {'rules': ledger.rules()})[1])
         else:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
+
+    def _handle_ledger_export(self):
+        """엑셀 받기 주소 만들기 {from, to, who(0이면 모두), type(all·expense·income)} → {url} (EXPORT_TTL 동안)"""
+        user = self._ledger_user()
+        if not user:
+            return
+        b = self._body
+        self._ledger_reply(lambda: {'url': f"/api/ledger/export/{ledger.create_export(b.get('from'), b.get('to'), b.get('who'), b.get('type'))}.xlsx"})
 
     def _handle_ledger_hook_key(self):
         """내 연결 키 새로 만들기 (예전 키는 더 못 씀). 키가 든 주소는 이 답에서만 한 번 보여 줌"""
