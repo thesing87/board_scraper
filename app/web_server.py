@@ -1201,6 +1201,19 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             annotated = video_convert.annotate({'videos': found})['videos']
             self._send_data(200, {'videos': [{'path': v['path'], 'name': v['name'], 'folder': v['folder']}
                                              for v in annotated if v['converted'] or not v['convert']]})
+        elif pure_path == '/api/videos/all':
+            # 모든 영상 보기: 폴더 전체를 정렬해 한 쪽씩 (sort: name·added·views·watched·size, dir: asc·desc)
+            sort = query.get('sort', ['name'])[0]
+            try:
+                offset = int(query.get('offset', ['0'])[0])
+                limit = int(query.get('limit', ['60'])[0])
+            except ValueError:
+                self._send_json(400, False, '❌ 잘못된 요청입니다.')
+                return
+            if sort not in videos.SORTS:
+                sort = 'name'
+            found, total = videos.sorted_all(sort, query.get('dir', [''])[0] == 'desc', offset, limit)
+            self._send_data(200, {'videos': video_convert.annotate({'videos': found})['videos'], 'total': total, 'offset': max(0, offset)})
         elif pure_path == '/api/videos/latest':
             # 최근에 들어온 영상 (목록 맨 위 '최근 추가')
             self._send_data(200, {'videos': video_convert.annotate({'videos': videos.latest()})['videos']})

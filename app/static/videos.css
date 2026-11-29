@@ -37,6 +37,34 @@ body.is-playing { overflow: hidden; }
 .vtab svg { width: 14px; height: 14px; }
 #fav-count:not(:empty) { margin-left: 2px; font-variant-numeric: tabular-nums; }
 .star-on { fill: #F59E0B; stroke: none; }
+/* 정렬 (폴더 위치 줄 오른쪽, 랜덤 재생 옆) */
+.crumbs-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+.sort-wrap { position: relative; }
+.sort-btn { height: 32px; padding: 0 9px 0 10px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 999px;
+    background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.sort-btn:hover, .sort-btn[aria-expanded="true"] { border-color: #C4B5FD; background: #F5F3FF; }
+.sort-btn svg { width: 15px; height: 15px; color: var(--muted); }
+.sort-btn .sort-caret { width: 14px; height: 14px; }
+.sort-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 180px; padding: 6px; border-radius: 12px; background: var(--surface);
+    border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(17, 24, 39, .12); }
+.sort-menu-head { padding: 6px 10px 4px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.sort-menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--divider); }
+.sort-menu button { width: 100%; height: 34px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; border: 0; border-radius: 8px;
+    background: transparent; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.sort-menu button:hover { background: var(--divider); }
+.sort-menu button[aria-checked="true"] { color: #6D28D9; font-weight: 700; background: #F5F3FF; }
+.sort-menu button[aria-checked="true"]::after { content: '✓'; }
+@media (max-width: 520px) {
+    .crumbs-row { flex-wrap: wrap; }
+    .crumbs-actions { margin-left: auto; }
+    .sort-btn .sort-text { max-width: 6.5em; overflow: hidden; text-overflow: ellipsis; }
+}
+/* 모든 영상: 더 보기 */
+.more-row { display: flex; justify-content: center; margin-top: 18px; }
+.more-load { height: 38px; padding: 0 20px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text);
+    font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.more-load:hover { border-color: #C4B5FD; }
+.more-load:disabled { opacity: .6; cursor: default; }
 .fav-title { margin: 0; padding: 4px 0; font-size: 15px; font-weight: 700; }
 /* 썸네일 왼쪽 위 별: 누르면 즐겨찾기 넣고 빼기 (영상은 열지 않음) */
 .fav-star { position: absolute; left: 5px; top: 5px; z-index: 1; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;

@@ -122,10 +122,106 @@
     const scrollMemory = {};
     let currentDir = '';
     let currentList = [];
-    // 즐겨찾기 보기(#fav) 중인지, 즐겨찾기한 영상 경로 (서버가 목록마다 favorite으로 알려 줌)
-    let viewFav = false;
+    // 즐겨찾기 보기(#fav)·모든 영상(#all) 중인지, 즐겨찾기한 영상 경로 (서버가 목록마다 favorite으로 알려 줌)
+    let viewFav = false, viewAll = false;
     const favs = new Set();
-    const scrollKey = () => viewFav ? '\u0000fav' : currentDir;
+    const scrollKey = () => viewFav ? '\u0000fav' : viewAll ? '\u0000all' : currentDir;
+
+    // ==========================================
+    // 정렬: 이름·최근 추가·많이 본·최근 본·파일 크기 + 방향. 이 기기에 저장, 폴더 안과 모든 영상에 같게.
+    // 폴더 안은 받은 목록을 여기서 정렬, 모든 영상은 서버가 정렬(/api/videos/all). 같은 값끼리는 이름순
+    // ==========================================
+    const SORT_KEY = 'videos_sort';
+    const SORTS = [['name', '이름순'], ['added', '최근 추가순'], ['views', '많이 본 순'], ['watched', '최근 본 순'], ['size', '파일 크기순']];
+    // 기준마다 처음 방향 (이름은 가나다, 나머지는 큰·새 것부터)
+    const defaultDir = key => key === 'name' ? 'asc' : 'desc';
+    let sortBy = { key: 'name', dir: 'asc' };
+    try {
+        const saved = JSON.parse(storageGet(SORT_KEY, 'null'));
+        if (saved && SORTS.some(([k]) => k === saved.key) && ['asc', 'desc'].includes(saved.dir)) sortBy = saved;
+    } catch (e) { /* 처음 */ }
+    const nameCmp = (a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true, sensitivity: 'base' });
+    const watchedAt = v => (v.progress && v.progress.updated_at) || '';
+    function sortVideos(list) {
+        const sign = sortBy.dir === 'desc' ? -1 : 1;
+        const val = { added: v => v.added || 0, views: v => v.views || 0, size: v => v.size || 0, watched: watchedAt }[sortBy.key];
+        return list.slice().sort((a, b) => {
+            if (!val) return sign * nameCmp(a, b);
+            const x = val(a), y = val(b);
+            return (x < y ? -sign : x > y ? sign : 0) || nameCmp(a, b);
+        });
+    }
+    // 정렬 기준에 맞는 영상 아래 줄 (폴더 안: 크기 기준, 모든 영상: 폴더 기준)
+    function sortSub(v, base) {
+        if (sortBy.key === 'added' && v.added) return `${base} · ${fmtAgo(v.added)}`;
+        if (sortBy.key === 'watched' && watchedAt(v)) return `${base} · ${fmtAgo(Date.parse(watchedAt(v).replace(' ', 'T')) / 1000)} 봄`;
+        if (sortBy.key === 'size' && base !== fmtSize(v.size)) return `${base} · ${fmtSize(v.size)}`;
+        return base;
+    }
+    function sortLabel() {
+        const name = SORTS.find(([k]) => k === sortBy.key)[1];
+        return sortBy.dir === defaultDir(sortBy.key) ? name : `${name} (거꾸로)`;
+    }
+    function dirLabels(key) {
+        return key === 'name' ? [['asc', '가나다순'], ['desc', '역순']]
+            : key === 'size' ? [['desc', '큰 것부터'], ['asc', '작은 것부터']]
+            : key === 'views' ? [['desc', '많은 것부터'], ['asc', '적은 것부터']]
+            : [['desc', '최근 것부터'], ['asc', '오래된 것부터']];
+    }
+    function renderSortMenus() {
+        document.querySelectorAll('.sort-wrap').forEach(wrap => {
+            wrap.querySelector('.sort-text').textContent = sortLabel();
+            wrap.querySelector('.sort-menu').innerHTML = '<div class="sort-menu-head">정렬 기준</div>'
+                + SORTS.map(([k, label]) => `<button type="button" role="menuitemradio" data-sort="${k}" aria-checked="${k === sortBy.key}">${label}</button>`).join('')
+                + '<hr><div class="sort-menu-head">방향</div>'
+                + dirLabels(sortBy.key).map(([d, label]) => `<button type="button" role="menuitemradio" data-dir="${d}" aria-checked="${d === sortBy.dir}">${label}</button>`).join('');
+        });
+    }
+    function closeSortMenus(except) {
+        document.querySelectorAll('.sort-wrap').forEach(wrap => {
+            if (wrap === except) return;
+            wrap.querySelector('.sort-menu').hidden = true;
+            wrap.querySelector('.sort-btn').setAttribute('aria-expanded', 'false');
+        });
+    }
+    document.addEventListener('click', e => {
+        const btn = e.target.closest('.sort-btn');
+        if (btn) {
+            const wrap = btn.closest('.sort-wrap');
+            const menu = wrap.querySelector('.sort-menu');
+            closeSortMenus(wrap);
+            menu.hidden = !menu.hidden;
+            btn.setAttribute('aria-expanded', String(!menu.hidden));
+            return;
+        }
+        const opt = e.target.closest('.sort-menu button');
+        if (opt) {
+            if (opt.dataset.sort) sortBy = { key: opt.dataset.sort, dir: opt.dataset.sort === sortBy.key ? sortBy.dir : defaultDir(opt.dataset.sort) };
+            if (opt.dataset.dir) sortBy = { key: sortBy.key, dir: opt.dataset.dir };
+            storageSet(SORT_KEY, JSON.stringify(sortBy));
+            renderSortMenus();
+            // 기준을 고르면 방향을 고를 수 있게 열어 둠, 방향을 고르면 닫음
+            if (opt.dataset.dir) closeSortMenus();
+            applySort();
+            return;
+        }
+        if (!e.target.closest('.sort-wrap')) closeSortMenus();
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSortMenus(); });
+    window.addEventListener('storage', e => {
+        if (e.key !== SORT_KEY) return;
+        try { const v = JSON.parse(e.newValue); if (v && v.key) { sortBy = v; renderSortMenus(); applySort(); } } catch (err) { /* 무시 */ }
+    });
+    // 정렬을 바꾸면 지금 보는 화면에 바로
+    function applySort() {
+        if (!$('player').hidden || $('content').hidden) return;
+        if (viewAll) loadAll(true);
+        else if (!viewFav) renderDirVideos();
+    }
+    function renderDirVideos() {
+        currentList = sortVideos(currentList);
+        $('videos').innerHTML = currentList.map(v => videoTile(v, sortSub(v, fmtSize(v.size)))).join('');
+    }
     const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"></path></svg>';
     function noteFavs(list) {
         (list || []).forEach(v => { if (v.favorite) favs.add(v.path); else if (v.favorite === false) favs.delete(v.path); });
@@ -246,8 +342,9 @@
 
     function setSearchMode(on) {
         $('search-results').hidden = !on;
-        $('library-view').hidden = on || viewFav;
+        $('library-view').hidden = on || viewFav || viewAll;
         $('fav-view').hidden = on || !viewFav;
+        $('all-view').hidden = on || !viewAll;
         $('vsearch-clear').hidden = !$('vsearch-input').value;
     }
 
@@ -341,19 +438,21 @@
         $('content').hidden = false;
         document.title = data.name ? `${data.name} · 동영상` : '동영상';
         viewFav = false;
+        viewAll = false;
         renderTabs();
         noteFavs(data.videos);
         noteFavs(data.recent);
         renderFavCount(data.favorite_count);
         renderCrumbs(data.path);
         renderRandomButton();
+        renderSortMenus();
         currentList = data.videos;
         const recent = data.recent || [];
         $('recent').hidden = !recent.length;
         $('recent-list').innerHTML = recent.map(recentTile).join('');
         $('folders').innerHTML = data.dirs.map(folderTile).join('');
         if (data.dirs.length) loadSamples(data.path);
-        $('videos').innerHTML = data.videos.map(v => videoTile(v)).join('');
+        renderDirVideos();
         $('latest').hidden = true;
         if (!data.path) loadLatest();
         const popular = data.popular || [];
@@ -372,7 +471,8 @@
     // 즐겨찾기 보기(#fav)는 모든 폴더의 즐겨찾기를 최근에 넣은 것부터, 랜덤은 즐겨찾기만
     // ==========================================
     function renderTabs() {
-        $('tab-all').setAttribute('aria-selected', String(!viewFav));
+        $('tab-all').setAttribute('aria-selected', String(!viewFav && !viewAll));
+        $('tab-every').setAttribute('aria-selected', String(viewAll));
         $('tab-fav').setAttribute('aria-selected', String(viewFav));
         // '전체'를 누르면 보던 폴더로
         $('tab-all').setAttribute('href', dirHref(currentDir));
@@ -399,6 +499,7 @@
         $('content').hidden = false;
         document.title = '즐겨찾기 · 동영상';
         viewFav = true;
+        viewAll = false;
         renderTabs();
         noteFavs(data.videos);
         renderFavCount(data.videos.length);
@@ -411,8 +512,67 @@
         window.scrollTo(0, scrollMemory[scrollKey()] || 0);
     }
 
+    // 모든 영상: 서버가 정렬해 ALL_PAGE개씩. reset이면 처음부터 (정렬을 바꾸거나 처음 열 때)
+    const ALL_PAGE = 60;
+    const allState = { items: [], total: 0, seq: 0 };
+    async function loadAll(reset) {
+        const seq = ++allState.seq;
+        const offset = reset ? 0 : allState.items.length;
+        $('all-more').disabled = true;
+        if (!reset) $('all-more').textContent = '불러오는 중…';
+        let data;
+        try {
+            data = await api(`/api/videos/all?sort=${sortBy.key}&dir=${sortBy.dir}&offset=${offset}&limit=${ALL_PAGE}`);
+        } catch (e) {
+            if (e instanceof LoginNeeded) { showLogin(); return; }
+            if (seq === allState.seq) { $('all-more').disabled = false; $('all-more').hidden = false; $('all-more').textContent = '불러오지 못했습니다. 다시 시도'; }
+            return;
+        }
+        if (seq !== allState.seq || !viewAll || !data) return;
+        noteFavs(data.videos);
+        allState.items = reset ? data.videos : allState.items.concat(data.videos);
+        allState.total = data.total;
+        const html = data.videos.map(v => videoTile(v, sortSub(v, v.folder || '전체'))).join('');
+        if (reset) $('all-list').innerHTML = html; else $('all-list').insertAdjacentHTML('beforeend', html);
+        $('all-title').textContent = `모든 영상 ${data.total.toLocaleString()}개`;
+        $('all-empty').hidden = !!data.total;
+        $('all-random-btn').hidden = !data.total;
+        const more = allState.items.length < data.total;
+        $('all-more').hidden = !more;
+        $('all-more').disabled = false;
+        $('all-more').textContent = `더 보기 (${allState.items.length.toLocaleString()} / ${data.total.toLocaleString()})`;
+        if (reset && !allState.restoring) window.scrollTo(0, 0);
+    }
+    $('all-more').addEventListener('click', () => loadAll(false));
+
+    async function showAllVideos() {
+        closePlayerView();
+        try { await player.pendingSave; } catch (e) { /* 무시 */ }
+        $('login').hidden = true;
+        $('notice').hidden = true;
+        $('content').hidden = false;
+        document.title = '모든 영상 · 동영상';
+        const was = viewAll;
+        viewAll = true;
+        viewFav = false;
+        renderTabs();
+        renderSortMenus();
+        if ($('vsearch-input').value.trim()) runSearch(); else setSearchMode(false);
+        // 영상을 보고 돌아오면 보던 만큼 다시 받아 그 자리로
+        const keep = was || scrollMemory[scrollKey()] ? Math.max(ALL_PAGE, allState.items.length) : ALL_PAGE;
+        allState.restoring = true;
+        await loadAll(true);
+        while (viewAll && allState.items.length < Math.min(keep, allState.total)) {
+            const before = allState.items.length;
+            await loadAll(false);
+            if (allState.items.length === before) break;
+        }
+        allState.restoring = false;
+        if (viewAll) window.scrollTo(0, scrollMemory[scrollKey()] || 0);
+    }
+
     // 탭을 누르면 검색을 끝내고 그 화면으로
-    ['tab-all', 'tab-fav'].forEach(id => $(id).addEventListener('click', () => {
+    ['tab-all', 'tab-every', 'tab-fav'].forEach(id => $(id).addEventListener('click', () => {
         if (!$('vsearch-input').value) return;
         $('vsearch-input').value = '';
         clearTimeout(searchTimer);
@@ -656,17 +816,17 @@
 
     // fav: 즐겨찾기만 (폴더와 상관없이)
     async function startRandom(fav) {
-        const btn = $(fav ? 'fav-random-btn' : 'random-btn');
-        const text = $(fav ? 'fav-random-text' : 'random-text');
+        const btn = $(fav ? 'fav-random-btn' : viewAll ? 'all-random-btn' : 'random-btn');
+        const text = $(fav ? 'fav-random-text' : viewAll ? 'all-random-text' : 'random-text');
         btn.disabled = true;
         let data = null;
-        try { data = await api(fav ? '/api/videos/random?fav=1' : `/api/videos/random?p=${enc(currentDir)}`); } catch (e) {
+        try { data = await api(fav ? '/api/videos/random?fav=1' : `/api/videos/random?p=${enc(viewAll ? '' : currentDir)}`); } catch (e) {
             if (e instanceof LoginNeeded) { showLogin(); return; }
         } finally { btn.disabled = false; }
         const list = (data && data.videos) || [];
         if (!list.length) {
             text.textContent = '재생할 영상이 없습니다';
-            setTimeout(() => { if (fav) text.textContent = '즐겨찾기 랜덤 재생'; else renderRandomButton(); }, 2000);
+            setTimeout(() => { if (fav) text.textContent = '즐겨찾기 랜덤 재생'; else if (viewAll) text.textContent = '전체 랜덤 재생'; else renderRandomButton(); }, 2000);
             return;
         }
         const order = shuffled(list);
@@ -677,6 +837,7 @@
     }
     $('random-btn').addEventListener('click', () => startRandom(false));
     $('fav-random-btn').addEventListener('click', () => startRandom(true));
+    $('all-random-btn').addEventListener('click', () => startRandom(false));
 
     function nextVideo() {
         if (random && random.on) return randomNext();
@@ -980,7 +1141,7 @@
         // 쿠키가 없으면 먼저 받아 둠 (영상 요청은 401을 알 수 없으므로)
         try {
             const probe = await api(`/api/videos/list?p=${enc(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')}`);
-            if (probe && probe.videos) { currentList = probe.videos; noteFavs(probe.videos); renderFavCount(probe.favorite_count); }
+            if (probe && probe.videos) { currentList = sortVideos(probe.videos); noteFavs(probe.videos); renderFavCount(probe.favorite_count); }
         } catch (e) {
             if (e instanceof LoginNeeded) { showLogin(); return; }
         }
@@ -1201,7 +1362,7 @@
         const folder = player.path && player.path.includes('/') ? player.path.slice(0, player.path.lastIndexOf('/')) : currentDir;
         if (history.state && history.state.fromList) history.back();
         // 즐겨찾기 보기에서 열었으면(다음 영상으로 넘어가 뒤로 가기 기록이 없어도) 즐겨찾기 보기로
-        else location.replace(viewFav ? '#fav' : dirHref(folder));
+        else location.replace(viewFav ? '#fav' : viewAll ? '#all' : dirHref(folder));
     }
     $('player-close').addEventListener('click', closePlayer);
     // ← / →: 어느 영상이든 정한 초씩 (크롬 기본 재생기는 재생바에 초점이 있으면 영상 길이에 비례해 건너뛰어 영상마다 달랐음).
@@ -1296,6 +1457,8 @@
             openPlayer(params.get('v'));
         } else if (params.has('fav')) {
             showFavorites();
+        } else if (params.has('all')) {
+            showAllVideos();
         } else {
             currentDir = params.get('d') || '';
             showLibrary(currentDir);

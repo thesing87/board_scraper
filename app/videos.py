@@ -103,8 +103,9 @@ def list_dir(rel):
                 dirs.append({'name': entry.name, 'path': _join(rel, entry.name)})
             elif entry.is_file() and is_video(entry.name):
                 stem = os.path.splitext(entry.name)[0].lower()
+                st = entry.stat()
                 videos.append({'name': os.path.splitext(entry.name)[0], 'path': _join(rel, entry.name),
-                               'ext': _ext(entry.name)[1:], 'size': entry.stat().st_size,
+                               'ext': _ext(entry.name)[1:], 'size': st.st_size, 'added': max(st.st_ctime, st.st_mtime),
                                'playable': _ext(entry.name) in PLAYABLE_TYPES,
                                'subtitle': any(stem + ext in names for ext in SUBTITLE_EXTS)})
         except OSError:
@@ -208,6 +209,37 @@ def under(rel):
     if full is None or not os.path.isdir(full):
         return None
     return [_public(v) for v in all_videos() if not rel or v['folder'] == rel or v['folder'].startswith(rel + '/')]
+
+
+# 모든 영상 정렬: 이름·최근 추가·많이 본·최근 본·파일 크기. 같으면 이름순
+SORTS = ('name', 'added', 'views', 'watched', 'size')
+ALL_PAGE_MAX = 200
+
+
+def sorted_all(sort='name', desc=False, offset=0, limit=60):
+    """동영상 폴더 전체를 정렬해 한 쪽만. (영상들, 전체 개수)"""
+    items = sorted(all_videos(), key=lambda v: natural_key(v['name']))
+    if sort == 'name':
+        if desc:
+            items.reverse()
+    else:
+        if sort == 'views':
+            with _db() as conn:
+                counts = {r['path']: r['count'] for r in conn.execute("SELECT path, count FROM video_views").fetchall()}
+            key = lambda v: counts.get(v['path'], 0)
+        elif sort == 'watched':
+            with _db() as conn:
+                seen = {r['path']: r['updated_at'] for r in conn.execute("SELECT path, updated_at FROM video_progress").fetchall()}
+            key = lambda v: seen.get(v['path'], '')
+        elif sort == 'added':
+            key = lambda v: v['added']
+        else:
+            key = lambda v: v['size']
+        # 같은 값끼리는 이름순 그대로 (파이썬 정렬은 reverse여도 같은 값의 순서를 지킴)
+        items = sorted(items, key=key, reverse=desc)
+    offset = max(0, offset)
+    page = [_public(v) for v in items[offset:offset + max(1, min(limit, ALL_PAGE_MAX))]]
+    return _with_progress(page), len(items)
 
 
 def latest(limit=LATEST_LIMIT):

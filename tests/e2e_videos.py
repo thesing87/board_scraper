@@ -165,6 +165,20 @@ assert {v['name']: v['views'] for v in req(f'/api/videos/list?p={q("드라마")}
 assert [(v['name'], v['views']) for v in req('/api/videos/list?p=')[1]['popular']] == [('02화', 3), ('a', 1)]
 assert 'popular' not in req(f'/api/videos/list?p={q("드라마")}')[1]
 assert req(f'/api/videos/search?q={q("02")}')[1]['videos'][0]['views'] == 3
+# ---- 모든 영상 정렬: 이름(가나다·역순)·많이 본·크기, 한 쪽씩
+names = lambda r: [v['name'] for v in r[1]['videos']]
+r = req('/api/videos/all?sort=name&offset=0&limit=100')
+assert names(r)[:5] == ['01화', '02화', '03화', '04화', '05화'] and 'a' in names(r) and r[1]['total'] == len(names(r)), names(r)
+total_all = r[1]['total']
+assert names(req('/api/videos/all?sort=name&dir=desc&limit=100'))[-1] == '01화'
+assert names(req('/api/videos/all?sort=views&dir=desc&limit=2')) == ['02화', 'a']          # 3회, 1회
+assert names(req('/api/videos/all?sort=views&dir=asc&limit=100'))[-2:] == ['a', '02화']
+page2 = req('/api/videos/all?sort=name&offset=2&limit=2')[1]
+assert [v['name'] for v in page2['videos']] == ['03화', '04화'] and page2['total'] == total_all and page2['offset'] == 2
+sizes = [v['size'] for v in req('/api/videos/all?sort=size&dir=desc&limit=100')[1]['videos']]
+assert sizes == sorted(sizes, reverse=True)
+assert req(f'/api/videos/all?sort={q("없음")}')[0] == 200 and req('/api/videos/all?offset=x')[0] == 400
+assert 'added' in req(f'/api/videos/list?p={q("드라마")}')[1]['videos'][0]
 print('API OK')
 
 # ---- 화면
@@ -482,6 +496,48 @@ try:
     assert js("return document.getElementById('fav-view').hidden")
     d.find_element(By.ID, 'tab-all').click(); time.sleep(1.5)
     assert js("return document.getElementById('vsearch-input').value") == '' and not js("return document.getElementById('library-view').hidden")
+    # ---- 정렬: 폴더 안 영상을 많이 본 순으로 (이 기기에 저장), 방향 바꾸기, 모든 영상 탭
+    d.get(BASE + '/videos/#d=' + q('드라마')); time.sleep(1.5)
+    tile_names = lambda sel: js(f"return [...document.querySelectorAll('{sel} .tile-name')].map(e => e.textContent)")
+    assert tile_names('#videos') == ['01화', '02화', '03화', '04화', '05화']
+    assert js("return document.querySelector('#library-view .sort-text').textContent") == '이름순'
+    js("document.querySelector('#library-view .sort-btn').click()"); time.sleep(.3)
+    assert not js("return document.querySelector('#library-view .sort-menu').hidden")
+    js("document.querySelector('#library-view .sort-menu [data-sort=views]').click()"); time.sleep(.3)
+    assert tile_names('#videos')[0] == '02화' and js("return document.querySelector('#library-view .sort-text').textContent") == '많이 본 순'
+    assert js("return JSON.parse(localStorage.getItem('videos_sort'))") == {'key': 'views', 'dir': 'desc'}
+    js("document.querySelector('#library-view .sort-menu [data-dir=asc]').click()"); time.sleep(.3)
+    assert tile_names('#videos')[-1] == '02화' and js("return document.querySelector('#library-view .sort-menu').hidden")
+    assert '거꾸로' in js("return document.querySelector('#library-view .sort-text').textContent")
+    # 최근 추가순: 아래 줄에 들어온 때
+    js("document.querySelector('#library-view .sort-btn').click(); document.querySelector('#library-view .sort-menu [data-sort=added]').click()"); time.sleep(.3)
+    assert '전' in js("return document.querySelector('#videos .tile-sub').textContent")
+    # 새로 열어도 그대로, 재생 화면의 다음도 정렬 순서로
+    js("document.querySelector('#library-view .sort-menu [data-sort=views]').click()"); time.sleep(.3)
+    d.get(BASE + '/videos/#d=' + q('드라마')); time.sleep(1.5)
+    assert tile_names('#videos')[0] == '02화'
+    js("document.querySelector('#videos .tile').click()"); time.sleep(2.5)
+    assert js("return document.getElementById('player-title').textContent") == '02화'
+    assert js("return document.getElementById('next-name').textContent") == '다음 · 01화', js("return document.getElementById('next-name').textContent")
+    js("document.getElementById('player-close').click()"); time.sleep(1.5)
+    # 모든 영상 탭: 모든 폴더 영상을 같은 정렬로, 아래 줄에 폴더
+    d.find_element(By.ID, 'tab-every').click(); time.sleep(1.5)
+    assert js("return location.hash") == '#all' and not js("return document.getElementById('all-view').hidden") and js("return document.getElementById('library-view').hidden")
+    assert js("return document.getElementById('tab-every').getAttribute('aria-selected')") == 'true'
+    # 02화 3회, 01화·a 1회 (같으면 이름순)
+    assert tile_names('#all-list')[:3] == ['02화', '01화', 'a'], tile_names('#all-list')
+    assert js("return document.querySelectorAll('#all-list .tile-sub')[2].textContent").startswith('짧은/하위')
+    assert js("return document.getElementById('all-title').textContent") == f'모든 영상 {total_all}개'
+    assert js("return document.getElementById('all-more').hidden")        # 60개보다 적음
+    js("document.querySelector('#all-view .sort-btn').click(); document.querySelector('#all-view .sort-menu [data-sort=name]').click()"); time.sleep(1.2)
+    assert tile_names('#all-list')[:2] == ['01화', '02화']
+    # 영상을 열고 닫으면 모든 영상으로
+    js("document.querySelectorAll('#all-list .tile')[1].click()"); time.sleep(2.5)
+    js("document.getElementById('player-close').click()"); time.sleep(1.5)
+    assert js("return location.hash") == '#all' and not js("return document.getElementById('all-view').hidden")
+    # 모든 영상에서 랜덤은 전체
+    assert js("return document.getElementById('all-random-text').textContent") == '전체 랜덤 재생'
+    js("localStorage.removeItem('videos_sort')")
     # 비어 있으면 안내
     for v in req('/api/videos/favorites')[1]['videos']:
         req('/api/videos/favorite', {'path': v['path'], 'on': False})
