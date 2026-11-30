@@ -189,6 +189,8 @@ apple, sam, kk = items['toss-AAPL'], items['toss-005930'], items[f'm-{kakao}']
 assert apple['name'] == '애플' and apple['broker'] == '토스증권' and apple['currency'] == 'USD'   # 한글 이름은 종목 정보에서
 assert round(apple['value_krw']) == round(1157 * 1390) and round(apple['pl_krw']) == round(167 * 1390) and round(apple['day_krw'], 1) == round(6.9 * 1390, 1)
 assert sam['value_krw'] == 868800 and sam['day_krw'] == -7000 and abs(sam['pl_rate'] - 52800 / 816000) < 1e-9
+# 오늘 등락률은 토스의 dailyProfitLoss.rate(원금 대비)가 아니라 어제 평가금액 대비 (= 주가 등락률)
+assert abs(sam['day_rate'] - (-7000 / (868800 + 7000))) < 1e-12 and abs(apple['day_rate'] - 6.9 / (1157 - 6.9)) < 1e-12
 assert kk['source'] == 'manual' and kk['price'] == 38900 and kk['value_krw'] == 778000 and kk['pl_krw'] == -182000
 assert kk['day_krw'] == 20 * (38900 - 38440) and abs(kk['day_rate'] - (38900 - 38440) / 38440) < 1e-9
 t = r['totals']
