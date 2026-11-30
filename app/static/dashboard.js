@@ -491,15 +491,95 @@ async function loadSystem() {
 }
 
 // ==========================================
+// 주식 (관리자 기기에서만): 총 평가금액·오늘·총 수익, 오늘 많이 움직인 종목 3개 (/api/ledger/stocks, stocks.py).
+// 주식 API는 가계부 로그인(쿠키)이라, 없으면 관리자 로그인 키로 가계부 관리자 계정에 한 번 로그인하고 다시 받음
+// ==========================================
+const STOCK_MOVERS = 3;
+const won = n => `${num(Math.round(Math.abs(n)))}원`;
+const stockSign = n => Math.round(n) > 0 ? '+' : Math.round(n) < 0 ? '−' : '';
+const stockPct = r => `${Math.round(r * 1000) > 0 ? '+' : Math.round(r * 1000) < 0 ? '−' : ''}${Math.abs(r * 100).toFixed(1)}%`;
+const stockCls = n => n > 0 ? 'is-up' : n < 0 ? 'is-down' : '';
+const stockPrice = (n, cur) => cur === 'USD' ? `$${Math.abs(n).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : won(n);
+
+function setStocksVisible(on) {
+    const card = $('card-stocks');
+    if (card.hidden === !on) return;
+    card.hidden = !on;
+    applyLayout();
+}
+
+async function stocksFetch() {
+    const get = () => fetch('/api/ledger/stocks', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    let res = await get();
+    if (res.status === 401) {
+        const login = await fetch('/api/ledger/session', {
+            method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'login', password: adminToken() })
+        });
+        if (!login.ok) return { status: 401 };
+        res = await get();
+    }
+    return { status: res.status, data: res.ok ? await res.json() : null };
+}
+
+async function loadStocks() {
+    setStocksVisible(!!adminToken());
+    if (!adminToken()) return;
+    let r;
+    try { r = await stocksFetch(); } catch (e) { r = { status: 0 }; }
+    if (r.status === 401 || r.status === 403) { setStocksVisible(false); return; }
+    if (r.status !== 200) {
+        $('stocks-sub').textContent = '잠시 후 다시 확인합니다';
+        return;
+    }
+    const d = r.data, items = d.items || [];
+    if (!d.configured) {
+        $('stocks-sub').textContent = '토스증권 키가 없어요';
+        $('stocks-body').innerHTML = '<span class="empty">토스증권 API 키를 넣으면 보여요</span>';
+        return;
+    }
+    // 머리 줄: 가진 계좌 · 기준 시각 · 장 중/장 마감
+    const brokers = [...new Set(items.map(i => i.broker))].sort((a, b) => (b === '토스증권') - (a === '토스증권'))
+        .map(b => b.replace(/증권$/, '') || b);
+    const open = d.market_open || {};
+    const live = items.some(i => open[i.country]);
+    $('stocks-sub').textContent = [brokers.join(' · '), `${d.updated_at.slice(11, 16)} 기준`, live ? '장 중' : '장 마감'].filter(Boolean).join(' · ');
+    if (!items.length) {
+        $('stocks-body').innerHTML = '<span class="empty">열어서 종목을 넣어 주세요</span>';
+        return;
+    }
+    const t = d.totals;
+    // 오늘 많이 움직인 종목: 같은 종목은 증권사가 달라도 한 번만 (평가금액이 큰 쪽으로 이동)
+    const bySymbol = new Map();
+    items.filter(i => i.price != null && i.day_rate != null).forEach(i => {
+        const k = `${i.country}:${i.symbol}`, prev = bySymbol.get(k);
+        if (!prev || i.value_krw > prev.value_krw) bySymbol.set(k, i);
+    });
+    const movers = [...bySymbol.values()].sort((a, b) => Math.abs(b.day_rate) - Math.abs(a.day_rate)).slice(0, STOCK_MOVERS);
+    $('stocks-body').innerHTML = `<div class="stk">
+        <span class="stk-label">총 평가금액</span>
+        <span class="stk-big">${won(t.value)}</span>
+        <span class="stk-line">오늘 <b class="${stockCls(Math.round(t.day))}">${stockSign(t.day)}${won(t.day)} (${stockPct(t.day_rate)})</b></span>
+        <span class="stk-line">총 수익 <b class="${stockCls(Math.round(t.pl))}">${stockSign(t.pl)}${won(t.pl)} (${stockPct(t.pl_rate)})</b></span>
+        ${d.errors && d.errors.length ? `<span class="stk-err">${esc(d.errors[0])}</span>` : ''}
+        ${movers.length ? `<span class="stk-label stk-movers-title">오늘 많이 움직인 종목</span>
+        <span class="stk-movers">${movers.map(i => `<a class="stk-mover" href="/stocks/#${encodeURIComponent(i.key)}">
+            <span class="stk-name">${esc(i.name)}</span>
+            <span class="stk-price">${stockPrice(i.price, i.currency)}<span class="stk-chip ${stockCls(i.day_rate) || 'is-flat'}">${stockPct(i.day_rate)}</span></span></a>`).join('')}</span>` : ''}
+    </div>`;
+}
+
+// ==========================================
 // 카드 배치 편집 (이동·크기). 화면 크기가 기기마다 달라 이 기기에만 저장
 // ==========================================
 const LAYOUT_KEY = 'dashboard_layout_v1';
 const COLUMNS = 12;
 const MIN_COLUMNS = 3;
 const DEFAULT_LAYOUT = [{ id: 'card-board', w: 7, h: null }, { id: 'card-ev', w: 5, h: null }, { id: 'card-benefit', w: 5, h: null },
-                        { id: 'card-system', w: 7, h: null },
+                        { id: 'card-stocks', w: 7, h: null }, { id: 'card-system', w: 7, h: null },
                         { id: 'card-stats', w: 7, h: null }, { id: 'card-apt', w: 5, h: null }, { id: 'card-popular', w: 12, h: null },
                         { id: 'card-games', w: 5, h: null }, { id: 'card-fmlinks', w: 7, h: null }];
+const NEW_CARDS = ['card-stocks'];
 const MIN_HEIGHT = 120, MAX_HEIGHT = 1200, HEIGHT_STEP = 10;
 const narrowScreen = window.matchMedia('(max-width: 820px)');
 const grid = $('dash-grid');
@@ -522,7 +602,14 @@ function loadLayout() {
         list.push({ id: c.id, w: Number.isInteger(c.w) ? clamp(c.w, MIN_COLUMNS, COLUMNS) : base.w,
                     h: Number.isFinite(c.h) ? clamp(c.h, MIN_HEIGHT, MAX_HEIGHT) : null });
     });
-    return list.concat(defaultLayout().filter(c => !used.has(c.id)));
+    // 나중에 생긴 카드(NEW_CARDS)는 저장한 배치가 있어도 기본 배치에서 바로 앞 카드 뒤에, 나머지 빠진 카드는 맨 뒤에
+    defaultLayout().filter(c => !used.has(c.id)).forEach(c => {
+        const at = DEFAULT_LAYOUT.findIndex(d => d.id === c.id);
+        const prev = NEW_CARDS.includes(c.id) && DEFAULT_LAYOUT.slice(0, at).reverse().find(d => list.some(x => x.id === d.id));
+        if (prev) list.splice(list.findIndex(x => x.id === prev.id) + 1, 0, c);
+        else list.push(c);
+    });
+    return list;
 }
 
 let layout = loadLayout();
@@ -771,7 +858,7 @@ function renderGames() {
 // 카드 내용을 새로 그린 뒤에는 최소 높이(내용 높이)가 달라질 수 있어 높이를 다시 맞춤
 function loadAll() {
     renderGames();
-    return Promise.all([loadBoard(), loadBenefit(), loadSystem(), loadPopular(), loadApt()]).then(applyLayout);
+    return Promise.all([loadBoard(), loadBenefit(), loadStocks(), loadSystem(), loadPopular(), loadApt()]).then(applyLayout);
 }
 
 renderClock();

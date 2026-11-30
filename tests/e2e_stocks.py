@@ -198,6 +198,38 @@ try:
     d.save_screenshot(os.path.join(SHOTS, '4_yeye.png'))
     click('#stock-card'); time.sleep(2)
     assert js("return location.pathname") == '/stocks/' and vis('list-view')
+
+    # ---- 대시보드 주식 카드 (관리자 기기): 가계부 로그인이 없어도 관리자 키로 로그인해 보임,
+    # 머리 줄은 계좌 · 기준 시각 · 장 중, 합계, 오늘 많이 움직인 종목 3개(같은 종목은 한 번), 누르면 그 종목
+    d.delete_all_cookies()
+    d.get(BASE + '/')
+    wait(lambda: vis('card-stocks') and '총 평가금액' in txt('stocks-body'))
+    total = f"{round(stocks.state()['totals']['value']):,}원"
+    assert txt('stocks-sub').endswith('기준 · 장 중') and txt('stocks-sub').startswith('토스 · 키움'), txt('stocks-sub')
+    assert total in txt('stocks-body') and '오늘 +' in txt('stocks-body') and '총 수익' in txt('stocks-body'), txt('stocks-body')
+    movers = js("return [...document.querySelectorAll('#stocks-body .stk-mover')].map(a => [a.querySelector('.stk-name').textContent, a.querySelector('.stk-chip').textContent, a.getAttribute('href')])")
+    rates = sorted(((abs(i['day_rate']), i['name']) for i in stocks.state()['items'] if i['day_rate'] is not None), reverse=True)
+    assert [m[0] for m in movers] == [n for _, n in rates[:3]], (movers, rates)
+    assert all(m[2].startswith('/stocks/#') for m in movers)
+    # 기본 배치에서 카드 혜택 바로 다음
+    order = js("return [...document.querySelectorAll('#dash-grid > .card')].sort((a, b) => +a.style.order - +b.style.order).map(c => c.id)")
+    assert order.index('card-stocks') == order.index('card-benefit') + 1, order
+    # 예전에 저장한 배치가 있어도 카드 혜택 다음에 끼어듦
+    js("localStorage.setItem('dashboard_layout_v1', JSON.stringify([{id: 'card-ev', w: 5, h: null}, {id: 'card-benefit', w: 5, h: null}, {id: 'card-board', w: 7, h: null}]))")
+    d.get(BASE + '/')
+    wait(lambda: vis('card-stocks'))
+    order = js("return [...document.querySelectorAll('#dash-grid > .card')].sort((a, b) => +a.style.order - +b.style.order).map(c => c.id)")
+    assert order[:4] == ['card-ev', 'card-benefit', 'card-stocks', 'card-board'], order
+    assert js("return document.documentElement.scrollWidth <= innerWidth")
+    js("document.getElementById('card-stocks').scrollIntoView()"); time.sleep(.3)
+    d.save_screenshot(os.path.join(SHOTS, '5_dashboard.png'))
+    click('#stocks-body .stk-mover'); time.sleep(2)
+    assert js("return location.pathname") == '/stocks/' and vis('detail-view')
+    # 관리자 키가 없는 기기에서는 카드 없음
+    js("localStorage.removeItem('admin_token')")
+    d.delete_all_cookies()
+    d.get(BASE + '/'); time.sleep(2)
+    assert not vis('card-stocks')
     print('E2E STOCKS OK')
 finally:
     d.quit()

@@ -54,6 +54,26 @@ a { color: inherit; text-decoration: none; }
 .card-icon.is-apt { background: var(--ev-weak); color: var(--ev); }
 .card-icon.is-games { background: #FDF0E1; color: #B45309; }
 .card-icon.is-system { background: #EEF2F7; color: #334155; }
+.card-icon.is-stocks { background: #FBEAE9; color: #C8463D; }
+/* 주식 카드: 주식 관례대로 오름·수익 빨강, 내림·손실 파랑 */
+.stk { display: flex; flex-direction: column; min-width: 0; }
+.stk-label { font-size: 12px; color: var(--muted); }
+.stk-big { margin: 2px 0 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.4px; font-variant-numeric: tabular-nums; }
+.stk-line { font-size: 13px; color: var(--muted); margin-top: 1px; }
+.stk-line b { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.stk-line b.is-up, .stk-chip.is-up { color: #C81E1E; }
+.stk-line b.is-down, .stk-chip.is-down { color: #1D4ED8; }
+.stk-err { margin-top: 6px; font-size: 12px; color: #B42318; }
+.stk-movers-title { margin-top: 12px; margin-bottom: 2px; }
+.stk-movers { display: flex; flex-direction: column; }
+.stk-mover { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--divider); }
+.stk-mover:hover .stk-name { color: var(--accent); }
+.stk-name { min-width: 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stk-price { white-space: nowrap; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stk-chip { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 5px; font-size: 12px; font-weight: 700; vertical-align: 1px; }
+.stk-chip.is-up { background: #FDECEC; }
+.stk-chip.is-down { background: #E6EEFC; }
+.stk-chip.is-flat { background: var(--surface-muted); color: var(--muted); }
 .card-sub.is-bad { color: var(--bad); font-weight: 700; }
 /* NAS 상태 */
 .sys-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }
