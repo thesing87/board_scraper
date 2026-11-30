@@ -45,10 +45,11 @@ try:
     assert js("return window.stocksAuto()") == {'open': True, 'scheduled': True}
     assert keys()[0] == 'toss-AAPL' and len(keys()) == 3, keys()                  # 평가금액순
     manual = js("return document.querySelector('#rows .row.manual').textContent.replace(/\\s+/g, ' ')")
-    assert '카카오' in manual and '직접 입력' in manual and '38,900원 +1.2% · 20주 · 키움' in manual and '−182,000 (−19.0%)' in manual, manual
+    assert '카카오' in manual and '직접 입력' in manual and '38,900원 +1.2% 평단 48,000원 · 20주 · 키움' in manual and '−182,000 (−19.0%)' in manual, manual
     # 아랫줄 맨 앞은 현재가와 오늘 등락률 (해외는 달러)
+    # 둘째 줄은 현재가와 오늘 등락률, 셋째 줄은 평단 · 수량 · 증권사 (해외는 달러)
     small = js("return [...document.querySelectorAll('#rows .row .n small')].map(s => s.textContent)")
-    assert small[0] == '$231.40 +0.6% · 5주 · 토스' and small[1] == '72,400원 −0.8% · 12주 · 토스', small
+    assert small[:4] == ['$231.40 +0.6%', '평단 $198.00 · 5주 · 토스', '72,400원 −0.8%', '평단 68,000원 · 12주 · 토스'], small
     assert js("return document.querySelector('#rows .row .n small span').classList.contains('up')")
     assert js("return document.querySelector('#rows .row.manual .v small').classList.contains('down')")
     assert '예수금' in txt('cash') and '132,400원' in txt('cash')
