@@ -71,6 +71,24 @@ def _day(items):
     return day, (day / (value - day) if value - day else 0.0)
 
 
+def _by_stock(items):
+    """같은 종목(국가·종목 코드)끼리 묶음. 묶음 안은 평가금액이 큰 보유분부터"""
+    groups = {}
+    for i in items:
+        groups.setdefault((i['country'], i['symbol']), []).append(i)
+    return [sorted(g, key=lambda i: -i['value_krw']) for g in groups.values()]
+
+
+def _merge(g):
+    """한 종목의 여러 보유분을 알림용 하나로: 현재가·등락률은 가장 큰 보유분, 평가·수익은 합침, 증권사 표시는 빼고"""
+    top = g[0]
+    if len(g) == 1:
+        return top
+    value, purchase = sum(i['value_krw'] for i in g), sum(i['purchase_krw'] for i in g)
+    return {**top, 'source': 'merged', 'value_krw': value, 'pl_krw': value - purchase,
+            'pl_rate': (value - purchase) / purchase if purchase else 0.0}
+
+
 def _url(key=''):
     base = re.sub(r'/[^/]*\.html?$', '', (DDNS_URL or '').strip().split('#')[0].split('?')[0]).rstrip('/')
     if not base.startswith(('http://', 'https://')):
@@ -235,16 +253,21 @@ def tick(now=None, send=None):
         sent['close:KR'] = today
 
     live = [i for i in items if open_.get(i['country']) and i['price'] is not None]
-    # ---- 급등락 (종목): 넘은 가장 높은 단계만 보내고 그 아래 단계도 보낸 것으로
-    for i in live:
-        if i['day_rate'] is None:
-            continue
-        pct, sign = abs(i['day_rate'] * 100), ('up' if i['day_rate'] > 0 else 'down')
+    # ---- 급등락 (종목): 같은 종목은 증권사가 달라도 한 번만 (등락률은 평가금액이 가장 큰 보유분, 평가·수익은 합침).
+    # 넘은 가장 높은 단계만 보내고 그 아래 단계도 보낸 것으로
+    for g in _by_stock([i for i in live if i['day_rate'] is not None]):
+        top = g[0]
+        pct, sign = abs(top['day_rate'] * 100), ('up' if top['day_rate'] > 0 else 'down')
         passed = [lv for lv in MOVE_LEVELS if pct >= lv]
-        if passed and sent.get(f"move:{i['key']}:{sign}:{passed[-1]}") != today:
-            fire(f"move:{i['key']}:{sign}:{passed[-1]}", build_move(i, passed[-1], many), i['key'])
-            for lv in passed[:-1]:
-                sent[f"move:{i['key']}:{sign}:{lv}"] = today
+        if not passed:
+            continue
+        base = f"move:{top['country']}:{top['symbol']}:{sign}"
+        # 예전(보유분마다) 기록으로 오늘 이미 보낸 것도 보낸 것으로
+        done = lambda lv: sent.get(f'{base}:{lv}') == today or any(sent.get(f"move:{i['key']}:{sign}:{lv}") == today for i in g)
+        if not done(passed[-1]):
+            fire(f'{base}:{passed[-1]}', build_move(_merge(g), passed[-1], many), top['key'])
+        for lv in passed:
+            sent[f'{base}:{lv}'] = today
     # ---- 급등락 (전체): 열린 장이 있을 때만
     if live:
         t = s['totals']

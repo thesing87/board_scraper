@@ -17,7 +17,8 @@ at = lambda d, h, m=0: datetime(2026, 11, d, h, m, tzinfo=K)   # 2026-11-30 월,
 def item(key, name, country, price, avg, qty, prev, source='toss', broker='토스증권'):
     fx = 1390 if country == 'US' else 1
     value, purchase, day = price * qty * fx, avg * qty * fx, (price - prev) * qty * fx
-    return {'key': key, 'name': name, 'country': country, 'currency': 'USD' if country == 'US' else 'KRW', 'source': source, 'broker': broker,
+    return {'key': key, 'symbol': key.split('-', 1)[1], 'name': name, 'country': country, 'currency': 'USD' if country == 'US' else 'KRW',
+            'source': source, 'broker': broker,
             'price': price, 'avg_price': avg, 'quantity': qty, 'value_krw': value, 'purchase_krw': purchase, 'pl_krw': value - purchase,
             'pl_rate': (value - purchase) / purchase, 'day_krw': day, 'day_rate': day / (value - day)}
 
@@ -136,6 +137,30 @@ assert len(out) == 1 and out[0].startswith('☀️ 아침 수익 현황 · 12/1 
 assert [r['day'] for r in stocks.history()] == ['2026-11-30', '2026-12-01']   # 다음 날은 새 줄
 saved = stock_alerts._load()
 assert saved['sent']['morning'] == '2026-12-01' and saved['avg']['toss-005930'] == 'above'
+
+# ---- 같은 종목을 두 계좌에 가졌으면(토스 + 직접 입력) 급등락은 한 번만: 등락률은 큰 보유분, 평가·수익은 합침, 증권사 표시 없음
+dup = [item('toss-005930', '삼성전자', 'KR', 190000, 272000, 26, 180000),
+       item('m-7', '삼성전자', 'KR', 190000, 150000, 100, 180500, 'manual', 'KB증권'),
+       item('toss-TSLA', '테슬라', 'US', 400.0, 379.77, 0.935, 399.0)]
+dup[1]['symbol'] = '005930'
+stocks.state = lambda: {'configured': True, 'errors': [], 'items': dup, 'totals': totals(dup), 'cash': {'KRW': 0}, 'rate': 1390}
+fake['open'] = {'KR': True, 'US': False}
+sent.clear()
+out = tick(datetime(2026, 12, 2, 10, 0, tzinfo=K))
+moves = [t for t in out if t.startswith('🚀 삼성전자')]
+assert len(moves) == 1, out
+value = (190000 * 26) + (190000 * 100)
+pl = value - (272000 * 26 + 150000 * 100)
+assert f'오늘 <b>+{dup[1]["day_rate"] * 100:.1f}%</b>' in moves[0], moves[0]        # 큰 보유분(KB 100주)의 등락률
+assert f'평가 {value:,}원' in moves[0] and f'총 수익 +{pl:,}원' in moves[0] and '(KB)' not in moves[0], moves[0]
+assert [k for t, k in sent if t.startswith('🚀 삼성전자')] == ['m-7']             # '주식 보기'는 큰 보유분 상세로
+assert not any(t.startswith('🚀 삼성전자') for t in tick(datetime(2026, 12, 2, 10, 1, tzinfo=K)))   # 같은 날 다시 안 보냄
+# 배포 전(보유분마다 기록하던 때)에 오늘 이미 보낸 것은 다시 안 보냄
+st_saved = stock_alerts._load()
+st_saved['sent'] = {k: v for k, v in st_saved['sent'].items() if not k.startswith('move:KR:005930')}
+st_saved['sent']['move:toss-005930:up:5'] = '2026-12-02'
+stock_alerts._save(st_saved, '2026-12-02')
+assert not any(t.startswith('🚀 삼성전자') for t in tick(datetime(2026, 12, 2, 10, 3, tzinfo=K)))
 
 # ---- 키가 없으면 아무것도 안 함
 stocks.configured = lambda: False
