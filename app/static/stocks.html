@@ -56,19 +56,24 @@
                 <button type="button" class="w-open" id="w-open" hidden><span>비중 보기 <small id="w-top"></small></span><span class="chev">›</span></button>
             </section>
             <section class="sec">
+                <!-- 필터는 늘 두 줄: 위는 국내·해외 + 보기 버튼(오른쪽 끝), 아래는 계좌·정렬 (폭에 따라 꺾이는 자리가 바뀌지 않게) -->
                 <div class="filters">
-                    <div class="chips" id="chips"></div>
-                    <select id="acct" aria-label="계좌"></select>
-                    <select id="sort" aria-label="정렬">
-                        <option value="value">평가금액순</option>
-                        <option value="pl_rate">수익률순</option>
-                        <option value="day_rate">오늘 등락순</option>
-                        <option value="name">이름순</option>
-                    </select>
-                    <!-- 보기: 한 줄씩(자세히) · 두 줄(한 줄에 종목 둘) · 세 줄(셋). 이 기기에 기억 (stocks_view) -->
-                    <span class="view-tg" id="view" role="group" aria-label="보기">
-                        <button type="button" data-v="list" aria-label="한 줄씩" title="한 줄씩"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 4h10M3 8h10M3 12h10"/></svg></button><button type="button" data-v="grid" aria-label="두 줄" title="두 줄"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></button><button type="button" data-v="grid3" aria-label="세 줄" title="세 줄"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="1.5" y="3" width="3.6" height="3.6" rx=".8"/><rect x="6.2" y="3" width="3.6" height="3.6" rx=".8"/><rect x="10.9" y="3" width="3.6" height="3.6" rx=".8"/><rect x="1.5" y="9.4" width="3.6" height="3.6" rx=".8"/><rect x="6.2" y="9.4" width="3.6" height="3.6" rx=".8"/><rect x="10.9" y="9.4" width="3.6" height="3.6" rx=".8"/></svg></button>
-                    </span>
+                    <div class="f-row">
+                        <div class="chips" id="chips"></div>
+                        <!-- 보기: 한 줄씩(자세히) · 두 줄(한 줄에 종목 둘) · 세 줄(셋). 이 기기에 기억 (stocks_view) -->
+                        <span class="view-tg" id="view" role="group" aria-label="보기">
+                            <button type="button" data-v="list" aria-label="한 줄씩" title="한 줄씩"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 4h10M3 8h10M3 12h10"/></svg></button><button type="button" data-v="grid" aria-label="두 줄" title="두 줄"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></button><button type="button" data-v="grid3" aria-label="세 줄" title="세 줄"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="1.5" y="3" width="3.6" height="3.6" rx=".8"/><rect x="6.2" y="3" width="3.6" height="3.6" rx=".8"/><rect x="10.9" y="3" width="3.6" height="3.6" rx=".8"/><rect x="1.5" y="9.4" width="3.6" height="3.6" rx=".8"/><rect x="6.2" y="9.4" width="3.6" height="3.6" rx=".8"/><rect x="10.9" y="9.4" width="3.6" height="3.6" rx=".8"/></svg></button>
+                        </span>
+                    </div>
+                    <div class="f-row f-sub">
+                        <select id="acct" aria-label="계좌"></select>
+                        <select id="sort" aria-label="정렬">
+                            <option value="value">평가금액순</option>
+                            <option value="pl_rate">수익률순</option>
+                            <option value="day_rate">오늘 등락순</option>
+                            <option value="name">이름순</option>
+                        </select>
+                    </div>
                 </div>
                 <div id="rows"></div>
                 <div class="cash" id="cash" hidden></div>

@@ -110,6 +110,12 @@ try:
     assert [k.split('-')[0] for k in keys()] and js("return [...document.querySelectorAll('#rows .row b')].map(b => b.firstChild.textContent)") == ['삼성전자', '애플', '카카오']
     js("const s = document.getElementById('sort'); s.value = 'value'; s.dispatchEvent(new Event('change'))")
     assert js("return localStorage.getItem('stocks_sort')") == 'value'
+    # 필터는 늘 두 줄: 위는 국내·해외 칩 + 보기 버튼(오른쪽 끝), 아래는 계좌·정렬 — 휴대폰 폭(375)에서도
+    for w in (375, 420):
+        d.set_window_size(w, 900); time.sleep(.3)
+        top = lambda sel: js("return Math.round(document.querySelector(arguments[0]).getBoundingClientRect().top)", sel)
+        assert top('#view') == top('#chips') < top('#sort') == top('#acct'), (w, top('#view'), top('#chips'), top('#sort'))
+        assert js("const v = document.getElementById('view').getBoundingClientRect(), r = document.getElementById('rows').getBoundingClientRect(); return Math.abs(v.right - r.right) < 2")
     # 두 줄 보기: 한 줄에 종목 둘 (카드: 이름 · 현재가 · 평가 · 수익률), 이 기기에 기억, 눌러서 상세로
     order = keys()
     click('#view [data-v="grid"]'); time.sleep(.2)
