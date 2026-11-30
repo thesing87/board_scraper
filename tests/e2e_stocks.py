@@ -204,17 +204,11 @@ try:
     click('#add-open'); time.sleep(.3)
     assert js("return document.documentElement.scrollWidth <= innerWidth")
 
-    # ---- YeYe홈 주식 카드: 총 평가금액·오늘·총 수익, 누르면 주식 화면
+    # ---- YeYe홈에는 주식 카드가 없음 (주식은 대시보드·주식 화면에서만)
     d.get(BASE + '/yeye/')
-    wait(lambda: vis('stock-card') and '오늘' in txt('stock-body'))
-    assert vis('stock-card'), txt('stock-body')
-    body = txt('stock-body')
-    total = f"{round(stocks.state()['totals']['value']):,}원"
-    assert body.startswith(total) and '오늘' in body and '총 수익' in body, (body, total)
-    assert js("return [...document.querySelectorAll('#cards [data-card]')].filter(c => !c.hidden).map(c => c.dataset.card)")[:3] == ['duty', 'spend', 'stocks']
-    d.save_screenshot(os.path.join(SHOTS, '4_yeye.png'))
-    click('#stock-card'); time.sleep(2)
-    assert js("return location.pathname") == '/stocks/' and vis('list-view')
+    wait(lambda: vis('app'))
+    assert not js("return !!document.getElementById('stock-card')")
+    assert 'stocks' not in js("return [...document.querySelectorAll('#cards [data-card]')].map(c => c.dataset.card)")
 
     # ---- 대시보드 주식 카드 (관리자 기기): 가계부 로그인이 없어도 관리자 키로 로그인해 보임,
     # 머리 줄은 계좌 · 기준 시각 · 장 중, 합계, 오늘 많이 움직인 종목 3개(같은 종목은 한 번), 누르면 그 종목
