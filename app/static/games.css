@@ -6,6 +6,9 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; -webkit-text-size-adjust: 100%; }
 a { color: inherit; text-decoration: none; }
+/* YeYe홈 앱 안(게임 탭): 사이트 제목 줄·바로가기 숨김 (다른 탭과 같음) */
+.in-app .site-top { display: none !important; }
+
 .games { max-width: 1120px; margin: 0 auto; padding: 20px 24px 40px; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
 .game { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 16px; border-radius: 16px;
     background: var(--surface); border: 1px solid var(--border); transition: border-color .15s, transform .15s, box-shadow .15s; }

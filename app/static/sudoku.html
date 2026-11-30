@@ -27,6 +27,9 @@
         <nav class="site-nav" data-current="games"></nav>
     </header>
 
+    <!-- YeYe홈 앱 안(게임 탭)에서만: 사이트 제목 줄 대신 게임 목록으로 돌아가는 한 줄 -->
+    <div class="app-back"><a class="app-back-btn" href="/games/">‹ 게임</a><b>스도쿠</b></div>
+
     <main class="sd">
         <!-- 위: 난이도·실수·시간·일시정지·소리 -->
         <div class="sd-bar">
@@ -50,7 +53,7 @@
 
         <div class="sd-play">
             <!-- 보드: 종이 카드 위 9×9 (sudoku.js가 칸을 만듦) -->
-            <div class="paper">
+            <div class="paper" data-own-swipe>
                 <div class="board" id="board" role="grid" aria-label="스도쿠 보드"></div>
                 <div class="paused" id="paused" hidden>
                     <p>일시정지</p>
@@ -81,7 +84,7 @@
                         <span>힌트</span>
                     </button>
                 </div>
-                <div class="pad" id="pad" aria-label="숫자 (길게 누르면 고정)">
+                <div class="pad" id="pad" data-own-swipe aria-label="숫자 (길게 누르면 고정)">
                     <button type="button" class="pad-btn" data-d="1">1<span class="pad-left"></span></button>
                     <button type="button" class="pad-btn" data-d="2">2<span class="pad-left"></span></button>
                     <button type="button" class="pad-btn" data-d="3">3<span class="pad-left"></span></button>

@@ -38,14 +38,15 @@ import android.widget.Toast;
  * 위쪽 줄의 '설정'은 보고 있는 탭의 설정: 홈 → 전체 설정(앱 파일·버전·로그아웃), 가계부·근무표 → 그 페이지의 설정 화면.
  * 주소는 고정 (strings.xml의 site_url).
  * 페이지는 window.LedgerApp(Bridge)로 이 앱을 알아보고, 가계부의 '이 휴대폰 앱에 연결'을 누르면 연결 주소를 넘겨줌.
- * 다른 주소의 링크는 브라우저로 엶 (앱 안에는 홈·가계부·근무표만)
+ * 다른 주소의 링크는 브라우저로 엶 (앱 안에는 홈·가계부·근무표·게임만)
+ * 1.36부터: 네 번째 탭 '게임'(/games/ 게임 목록, 스도쿠도 이 탭 안에서). 기록은 그 휴대폰에만 (로그인 없음)
  * 1.30부터: 좌우로 빠르게 밀면 옆 탭으로 (홈 · 가계부 · 근무표 순서), 페이지 맨 위에서 아래로 끌어 놓으면 그 탭을 새로 읽음.
  * 손가락을 댈 때 페이지의 window.appGesture(x, y)에 물어 봄 (창이 열렸거나 자기 밀기가 있는 곳이면 하지 않음)
  */
 public class MainActivity extends Activity implements Updater.Host {
     private static final int PICK_FILE = 1, PICK_PHOTO = 2;
-    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2;
-    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/"};
+    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3;
+    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/"};
     /** 이 탭으로 열기 (근무표 위젯을 누름) */
     static final String EXTRA_TAB = "tab";
     /** 근무표에서 이 날짜(yyyy-MM-dd)를 열기, 그 사람 근무표로 (한 달 위젯에서 날짜를 누름, 1.25부터) */
@@ -56,22 +57,22 @@ public class MainActivity extends Activity implements Updater.Host {
     private Store store;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;                     // 지금 보이는 탭의 웹 화면
-    private final WebView[] webs = new WebView[3];
-    private final String[] loaded = {"", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
+    private final WebView[] webs = new WebView[PATHS.length];
+    private final String[] loaded = {"", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
     // 앱이 탭에 새 페이지를 엶(홈 카드 → 가계부 그 기록 등): 다 읽으면 그 탭의 이전 기록을 지워, 뒤로가기가
     // 예전 가계부 페이지 전체로 돌아가지 않고 페이지 안의 열린 것을 닫은 뒤 홈 탭으로 감
-    private final boolean[] freshLoad = new boolean[3];
+    private final boolean[] freshLoad = new boolean[PATHS.length];
     private int tab = -1;
-    private final TextView[] tabLabels = new TextView[3];
-    private final ImageView[] tabIcons = new ImageView[3];
-    private final View[] tabLines = new View[3];
+    private final TextView[] tabLabels = new TextView[PATHS.length];
+    private final ImageView[] tabIcons = new ImageView[PATHS.length];
+    private final View[] tabLines = new View[PATHS.length];
     private TextView banner;
     private FrameLayout pages;
     /** 끌어내려 새로고침 표시 (흰 동그라미 + 새로고침 아이콘) */
     private FrameLayout pullDot;
     private ImageView pullIcon;
     private android.animation.ObjectAnimator pullSpin;
-    private static final int[] ORDER = {TAB_HOME, TAB_LEDGER, TAB_DUTY};   // 위쪽 탭 순서 (좌우로 밀 때)
+    private static final int[] ORDER = {TAB_HOME, TAB_LEDGER, TAB_DUTY, TAB_GAME};   // 위쪽 탭 순서 (좌우로 밀 때)
     private static final int PULL_GO = 72;   // 표시가 이만큼(dp) 내려온 뒤 놓으면 새로고침
     private float downX, downY;
     private long downAt;
@@ -222,7 +223,7 @@ public class MainActivity extends Activity implements Updater.Host {
             reloadPages = false;
             loadedSite = site;
             pageOrigin = Store.origin(site);
-            for (int k = 0; k < 3; k++) loaded[k] = "";
+            for (int k = 0; k < PATHS.length; k++) loaded[k] = "";
             load(TAB_LEDGER, null);
             if (tab != TAB_LEDGER) load(tab, null);
         }
@@ -243,7 +244,7 @@ public class MainActivity extends Activity implements Updater.Host {
 
     /**
      * 뒤로가기: 페이지에 열린 것(설정·고치기·색 고르기·메모 목록 등)이 있으면 그것부터 닫고,
-     * 가계부·근무표 탭이면 홈 탭으로 (앱이 탭에 새 페이지를 열면 그 탭의 이전 기록은 지우므로 예전 페이지로 돌아가지 않음), 홈 탭이면 '한 번 더 누르면 종료' 안내
+     * 게임 탭에서 스도쿠를 보고 있으면 게임 목록으로, 가계부·근무표·게임 탭이면 홈 탭으로 (앱이 탭에 새 페이지를 열면 그 탭의 이전 기록은 지우므로 예전 페이지로 돌아가지 않음), 홈 탭이면 '한 번 더 누르면 종료' 안내
      * → 2초 안에 한 번 더 누르면 앱을 뒤로 보냄 (다시 열면 보던 화면 그대로)
      */
     private long backAt;
@@ -254,6 +255,11 @@ public class MainActivity extends Activity implements Updater.Host {
             if (r != null && r.contains("closed")) return;
             if (web.canGoBack()) {
                 web.goBack();
+                return;
+            }
+            // 게임 탭: 홈 카드로 바로 연 스도쿠 등은 뒤로 가면 게임 목록부터
+            if (tab == TAB_GAME && !onFirstPage(TAB_GAME)) {
+                load(TAB_GAME, null);
                 return;
             }
             if (tab != TAB_HOME) {
@@ -292,7 +298,7 @@ public class MainActivity extends Activity implements Updater.Host {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(getColor(R.color.bg));
 
-        // ---- 위쪽 한 줄: 탭(홈 | 가계부 | 근무표, 아이콘 위·이름 아래, 고른 탭은 검정 + 검정 밑줄, 나머지는 회색)
+        // ---- 위쪽 한 줄: 탭(홈 | 가계부 | 근무표 | 게임, 아이콘 위·이름 아래, 고른 탭은 검정 + 검정 밑줄, 나머지는 회색)
         // 흰 바탕, 아래에 옅은 선. 제목·새로고침 버튼은 없음 (새로고침은 페이지 맨 위에서 끌어내리기)
         // (설정은 각 페이지의 아래 메뉴에, 이 휴대폰의 것도 홈 > 설정. 페이지를 못 열면 위 안내 줄을 눌러 앱 설정)
         LinearLayout bar = new LinearLayout(this);
@@ -302,6 +308,7 @@ public class MainActivity extends Activity implements Updater.Host {
         bar.addView(tabButton(TAB_HOME, "홈", R.drawable.ic_tab_home), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
         bar.addView(tabButton(TAB_LEDGER, "가계부", R.drawable.ic_tab_ledger), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
         bar.addView(tabButton(TAB_DUTY, "근무표", R.drawable.ic_tab_duty), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
+        bar.addView(tabButton(TAB_GAME, "게임", R.drawable.ic_tab_game), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
         View barLine = new View(this);
         barLine.setBackgroundColor(getColor(R.color.bar_line));
@@ -324,7 +331,7 @@ public class MainActivity extends Activity implements Updater.Host {
         // ---- 탭마다 웹 화면 하나 (로그인 쿠키는 함께 씀)
         CookieManager.getInstance().setAcceptCookie(true);
         pages = new FrameLayout(this);
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < PATHS.length; k++) {
             webs[k] = newWeb();
             webs[k].setVisibility(View.GONE);
             pages.addView(webs[k], new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -398,8 +405,9 @@ public class MainActivity extends Activity implements Updater.Host {
         tabLines[which] = line;
         f.setContentDescription(label);
         f.setOnClickListener(v -> {
-            // 보고 있는 탭을 다시 누르면 그 페이지 맨 위로
-            if (tab == which) web.evaluateJavascript("window.scrollTo({top: 0, behavior: 'smooth'})", null);
+            // 보고 있는 탭을 다시 누르면 그 페이지 맨 위로 (게임 탭에서 스도쿠 등을 보고 있으면 게임 목록으로)
+            if (tab == which && which == TAB_GAME && !onFirstPage(TAB_GAME)) load(TAB_GAME, null);
+            else if (tab == which) web.evaluateJavascript("window.scrollTo({top: 0, behavior: 'smooth'})", null);
             else selectTab(which);
         });
         tabIcons[which] = i;
@@ -612,13 +620,13 @@ public class MainActivity extends Activity implements Updater.Host {
 
     /** 탭 바꾸기: 떠나는 페이지에 알리고(근무표 고치기 끝), 그 탭의 웹 화면을 보임 (처음 볼 때 엶) */
     private void selectTab(int which) {
-        if (which != TAB_LEDGER && which != TAB_DUTY) which = TAB_HOME;
+        if (which < 0 || which >= PATHS.length) which = TAB_HOME;
         if (tab == which) return;
         if (tab >= 0) webs[tab].evaluateJavascript("window.appTabHidden && window.appTabHidden()", null);
         stopRefresh();
         tab = which;
         web = webs[tab];
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < PATHS.length; k++) {
             webs[k].setVisibility(k == tab ? View.VISIBLE : View.GONE);
             int color = getColor(k == tab ? R.color.ink : R.color.tab_dim);   // 고른 탭은 검정 + 밑줄, 나머지는 회색
             tabIcons[k].setColorFilter(color);
@@ -672,10 +680,18 @@ public class MainActivity extends Activity implements Updater.Host {
         return Store.origin(u.toString()).equals(Store.origin(loadedSite));
     }
 
+    /** 그 탭이 첫 페이지(게임 탭이면 게임 목록)를 보고 있는지 */
+    private boolean onFirstPage(int which) {
+        String url = webs[which].getUrl();
+        if (url == null) return true;
+        String path = Uri.parse(url).getPath();
+        return path == null || path.equals(PATHS[which]) || path.equals(PATHS[which].substring(0, PATHS[which].length() - 1));
+    }
+
     /** 주소가 어느 탭의 페이지인지 (-1: 앱의 페이지가 아님) */
     private static int tabOf(Uri u) {
         String path = u.getPath() == null ? "" : u.getPath();
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < PATHS.length; k++) {
             String p = PATHS[k];
             if (path.equals(p.substring(0, p.length() - 1)) || path.startsWith(p)) return k;
         }
@@ -701,8 +717,8 @@ public class MainActivity extends Activity implements Updater.Host {
             int target = tabOf(u);
             if (target < 0) {
                 if ((u.getPath() == null ? "" : u.getPath()).startsWith("/api/ledger/")) return false;
-                // 앱에서는 홈·가계부·근무표만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
-                toast("앱에서는 가계부·근무표만 볼 수 있어요");
+                // 앱에서는 홈·가계부·근무표·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
+                toast("앱에서는 가계부·근무표·게임만 볼 수 있어요");
                 return true;
             }
             if (view == webs[target]) return false;
@@ -710,7 +726,8 @@ public class MainActivity extends Activity implements Updater.Host {
             boolean inbox = target == TAB_LEDGER && "inbox".equals(u.getFragment());
             if (inbox && !loaded[TAB_LEDGER].isEmpty()) {
                 webs[TAB_LEDGER].evaluateJavascript("window.appShowInbox && window.appShowInbox()", null);
-            } else if (inbox || loaded[target].isEmpty() || u.getQuery() != null) {
+            } else if (inbox || loaded[target].isEmpty() || u.getQuery() != null
+                    || (target == TAB_GAME && !u.toString().equals(webs[target].getUrl()))) {   // 홈의 스도쿠 카드 → 게임 탭에 스도쿠
                 load(target, u.toString());
             }
             selectTab(target);
@@ -724,7 +741,7 @@ public class MainActivity extends Activity implements Updater.Host {
 
         @Override
         public void onPageFinished(WebView view, String url) {
-            for (int k = 0; k < 3; k++) if (webs[k] == view && freshLoad[k]) { freshLoad[k] = false; view.clearHistory(); }
+            for (int k = 0; k < PATHS.length; k++) if (webs[k] == view && freshLoad[k]) { freshLoad[k] = false; view.clearHistory(); }
             if (view == web) stopRefresh();
             showBanner();
             DutyPush.sync(MainActivity.this);
@@ -739,7 +756,7 @@ public class MainActivity extends Activity implements Updater.Host {
         public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
             if (!req.isForMainFrame()) return;
             // 못 연 탭은 다음에 그 탭을 볼 때 다시 엶 (앱을 켤 때 인터넷이 잠깐 끊겼던 경우 등)
-            for (int k = 0; k < 3; k++) if (webs[k] == view) loaded[k] = "";
+            for (int k = 0; k < PATHS.length; k++) if (webs[k] == view) loaded[k] = "";
             if (view == web) {
                 stopRefresh();
                 loadFailed = true;
@@ -902,7 +919,7 @@ public class MainActivity extends Activity implements Updater.Host {
             if (!fromLedger()) return;
             ui.post(() -> {
                 CookieManager.getInstance().flush();
-                for (int k = 0; k < 3; k++) if (k != tab && !loaded[k].isEmpty()) webs[k].reload();
+                for (int k = 0; k < PATHS.length; k++) if (k != tab && !loaded[k].isEmpty()) webs[k].reload();
             });
         }
 

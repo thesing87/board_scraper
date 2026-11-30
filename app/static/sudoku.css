@@ -33,6 +33,13 @@ body {
 button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .site-top .back-link { display: flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 8px; color: var(--muted); }
 
+/* YeYe홈 앱 안(게임 탭): 사이트 제목 줄·바로가기는 숨기고 '‹ 게임' 한 줄 */
+.app-back { display: none; }
+.in-app .site-top { display: none !important; }
+.in-app .app-back { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.app-back-btn { height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink-soft); font-size: 13px; text-decoration: none; display: flex; align-items: center; }
+.app-back b { font-size: 15px; }
+
 .sd { max-width: 980px; margin: 0 auto; padding: 16px 20px calc(env(safe-area-inset-bottom) + 28px); }
 
 /* 위 줄 */

@@ -26,6 +26,7 @@
     };
 
     if (!document.getElementById('game-sudoku')) return;
+    if (window.LedgerApp) document.documentElement.classList.add('in-app');
     const s = window.sudokuSummary();
     document.getElementById('sudoku-status').textContent = s.status;
     document.getElementById('sudoku-records').textContent = [s.records, s.won ? `완성 ${s.won}판` : ''].filter(Boolean).join(' · ');

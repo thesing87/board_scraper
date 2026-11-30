@@ -515,6 +515,9 @@ setInterval(() => {
     }
     ui.lastTick = now;
 }, 1000);
+// YeYe홈 앱(게임 탭)에서 다른 탭으로 옮기면 화면이 숨기만 해서 visibilitychange가 오지 않음: 앱이 알려 줄 때 멈추고 저장
+if (window.LedgerApp) document.documentElement.classList.add('in-app');
+window.appTabHidden = () => { if (game && game.status === 'playing') { setPaused(true); save(); } };
 document.addEventListener('visibilitychange', () => {
     if (document.hidden && game && game.status === 'playing') { setPaused(true); save(); }
 });

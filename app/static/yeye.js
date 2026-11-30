@@ -26,7 +26,7 @@
     if (inApp) document.documentElement.classList.add('in-app');
     const st = { me: null, app: null, ordering: false };
     // 카드 순서 (이 기기, localStorage home_cards: 'duty,spend,inbox,recent')
-    const CARDS = ['duty', 'spend', 'inbox', 'recent'], ORDER_KEY = 'home_cards';
+    const CARDS = ['duty', 'spend', 'inbox', 'recent', 'sudoku'], ORDER_KEY = 'home_cards';
     // 예전 주식 카드가 남긴 값 정리 (주식은 대시보드·주식 화면에서만)
     try { localStorage.removeItem('home_stocks'); } catch (e) { /* 저장 불가 */ }
     function cardOrder() {
@@ -126,6 +126,7 @@
         applyOrder();
         renderDuty(data.duty);
         renderLedger(data.ledger);
+        renderGame();
         renderOrdering();
         renderSettings();
     }
@@ -211,11 +212,22 @@
     // ==========================================
     // 카드 순서 바꾸기: ⋮⋮를 끌어 옮기고 '완료' (놓을 때마다 이 기기에 저장)
     // ==========================================
+    // 하던 스도쿠 판 (이 기기에 저장된 것). 판이 없거나 games.js를 못 읽었으면 카드를 숨김
+    function renderGame() {
+        let s = null;
+        try { s = window.sudokuSummary ? window.sudokuSummary() : null; } catch (e) { s = null; }
+        st.gamePlaying = !!(s && s.playing);
+        if (!st.gamePlaying) return;
+        $('game-status').textContent = s.status.replace(/^이어서 하기 · /, '');
+        $('game-bar').style.width = `${Math.round(s.progress * 100)}%`;
+        $('game-rec').textContent = s.records;
+    }
     function renderOrdering() {
         $('app').classList.toggle('ordering', st.ordering);
         $('order-bar').hidden = !st.ordering;
         $('order-btn').hidden = st.ordering;
         $('inbox-card').hidden = !st.ordering && !st.inboxN;   // 확인할 결제가 없으면 숨김 (순서 바꿀 때는 보임)
+        $('game-card').hidden = !st.ordering && !st.gamePlaying;   // 하던 스도쿠 판이 없으면 숨김 (순서 바꿀 때는 보임)
     }
     $('order-btn').addEventListener('click', () => { st.ordering = true; renderOrdering(); });
     $('order-done').addEventListener('click', () => { saveOrder(); st.ordering = false; renderOrdering(); });

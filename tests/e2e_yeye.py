@@ -66,11 +66,27 @@ try:
     click('#ledger-card'); time.sleep(.3)
     assert js("return location.pathname") == '/yeye/'
     js("window.homeMoveCard('inbox', 0)")
-    assert order() == ['inbox', 'duty', 'spend', 'recent'] and js("return localStorage.getItem('home_cards')") == 'inbox,duty,spend,recent'
+    # 순서 바꾸는 중엔 숨은 카드(하던 스도쿠 판이 없을 때의 스도쿠)도 보임
+    assert order() == ['inbox', 'duty', 'spend', 'recent', 'sudoku'] and js("return localStorage.getItem('home_cards')") == 'inbox,duty,spend,recent,sudoku'
     click('#order-done'); time.sleep(.2)
     assert not vis('order-bar') and vis('order-btn') and vis('duty-body')
     d.refresh(); time.sleep(2)
     assert order() == ['inbox', 'duty', 'spend', 'recent'], order()     # 다시 열어도 그 순서
+    # ---- 하던 스도쿠 판이 있으면 스도쿠 카드 (보통 · 시간 · 채움, 진행 막대), 누르면 스도쿠로
+    js("localStorage.setItem('sudoku_state_v1', JSON.stringify({status: 'playing', diff: 'medium', elapsed: 462000, mistakes: 1,"
+       " puzzle: Array(81).fill(0).map((_, i) => i % 2 ? 1 : 0), solution: Array(81).fill(1), values: Array(81).fill(0).map((_, i) => i < 20 ? 1 : 0)}))")
+    js("localStorage.setItem('sudoku_stats_v1', JSON.stringify({medium: {best: 680000, won: 2}}))")
+    d.refresh(); time.sleep(2)
+    assert order() == ['inbox', 'duty', 'spend', 'recent', 'sudoku'], order()
+    assert txt('game-status') == '보통 · 07:42 · 24% 채움' and txt('game-rec') == '최고 기록 보통 11:20', (txt('game-status'), txt('game-rec'))
+    assert js("return document.getElementById('game-bar').style.width") == '24%'
+    click('#game-card'); time.sleep(1.5)
+    assert js("return location.pathname") == '/games/sudoku/'
+    d.back(); time.sleep(1.5)
+    js("localStorage.removeItem('sudoku_state_v1')")
+    d.refresh(); time.sleep(2)
+    assert order() == ['inbox', 'duty', 'spend', 'recent'], order()
+    print('GAME CARD OK')
     # 앱의 뒤로가기: 순서 바꾸는 중이면 그것부터 끝냄
     click('#order-btn'); time.sleep(.2)
     assert js('return window.ledgerBack()') is True and not vis('order-bar')

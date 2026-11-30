@@ -134,3 +134,14 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .rc .a { font-variant-numeric: tabular-nums; }
 .rc .a.in { color: #185FA5; }
 .rc .a.ex { color: #A32D2D; }
+
+/* 하던 스도쿠 판 카드 (게임 목록의 그림·색과 맞춤) */
+.game-card { border-color: #D8CBB0; }
+.game-mini { display: flex; gap: 12px; align-items: center; }
+.game-mini svg { width: 44px; height: 44px; flex: 0 0 auto; }
+.game-mini-info { flex: 1; min-width: 0; }
+.game-mini-status { font-size: 13px; font-weight: 700; color: #1F4E9C; }
+.game-mini-bar { height: 4px; border-radius: 2px; background: #E9E3D6; overflow: hidden; margin-top: 6px; }
+.game-mini-bar i { display: block; height: 100%; width: 0; background: #1F4E9C; }
+.game-mini-rec { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.game-mini-rec:empty { display: none; }

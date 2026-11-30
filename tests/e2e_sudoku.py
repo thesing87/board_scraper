@@ -222,6 +222,27 @@ try:
         assert abs((r[0] + r[1]) / 2 - js("return document.querySelector('.paper').parentElement.getBoundingClientRect().left + document.querySelector('.paper').parentElement.getBoundingClientRect().width / 2") if w < 860 else 0) < 3 or w >= 860
         assert js("return document.documentElement.scrollWidth <= innerWidth"), (w, h)
     print('LAYOUT OK')
+
+    # ---- YeYe홈 앱 안(게임 탭, window.LedgerApp 흉내): 사이트 제목 줄 대신 '‹ 게임' 한 줄, 보드·숫자판 위에서는 좌우 밀기로 탭이 안 넘어감,
+    # 앱이 다른 탭으로 옮기면(appTabHidden) 멈추고 저장. 게임 목록도 제목 줄을 숨김
+    d.set_window_size(390, 760); time.sleep(.4)
+    d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': "window.LedgerApp = {version: () => '1.36'};"})
+    d.get(BASE + '/games/'); time.sleep(1.2)
+    assert js("return document.documentElement.classList.contains('in-app') && document.querySelector('.site-top').offsetHeight === 0")
+    assert js("return document.getElementById('game-sudoku').offsetHeight > 0")
+    js("document.getElementById('game-sudoku').click()"); time.sleep(1.5)
+    assert js("return location.pathname") == '/games/sudoku/'
+    assert js("return document.querySelector('.site-top').offsetHeight === 0 && document.querySelector('.app-back').offsetHeight > 0")
+    gest = lambda sel: js("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return window.appGesture(r.left + r.width / 2, r.top + r.height / 2)", sel)
+    assert 'h' not in gest('#board') and 'h' not in gest('#pad') and 'h' in gest('.app-back'), (gest('#board'), gest('#pad'), gest('.app-back'))
+    js("setPaused(false); ui.lastTick = performance.now()")
+    js("window.appTabHidden()")
+    assert js("return ui.paused") and js("return JSON.parse(localStorage.getItem('sudoku_state_v1')).status") == 'playing'
+    r = js("const r = document.getElementById('board').getBoundingClientRect(); return [r.right, r.bottom, innerWidth, innerHeight]")
+    assert r[0] <= r[2] and r[1] <= r[3] + 1, r
+    js("document.querySelector('.app-back-btn').click()"); time.sleep(1.2)
+    assert js("return location.pathname") == '/games/'
+    print('IN APP OK')
 finally:
     d.quit()
     srv.shutdown()
