@@ -130,6 +130,12 @@ class Session:
             return ok({'candles': page, 'nextBefore': str(start + len(page)) if start + len(page) < len(days) else None})
         if path == '/api/v1/stocks/all':
             return ok(TOSS['universe'].get(params['market'], []))
+        if path == '/api/v1/market-calendar/KR':   # 국내는 지금 정규장 중
+            reg = {'startTime': (now - timedelta(hours=1)).isoformat(), 'endTime': (now + timedelta(hours=1)).isoformat()}
+            return ok({'today': {'date': now.date().isoformat(), 'integrated': {'regularMarket': reg}}, 'previousBusinessDay': None})
+        if path == '/api/v1/market-calendar/US':   # 미국은 휴장
+            return ok({'today': {'date': now.date().isoformat(), 'regularMarket': None}, 'previousBusinessDay': {'regularMarket': {
+                'startTime': (now - timedelta(days=1, hours=2)).isoformat(), 'endTime': (now - timedelta(days=1)).isoformat()}}})
         if path == '/api/v1/transactions':
             assert params['transactionTypes'] == 'BUY,SELL'
             return ok({'transactions': TOSS['tx'], 'nextCursor': None, 'hasNext': False})
@@ -189,6 +195,18 @@ t = r['totals']
 assert round(t['value']) == round(868800 + 1157 * 1390 + 778000) and round(t['pl']) == round(52800 + 167 * 1390 - 182000) and t['count'] == 3
 assert abs(t['day'] - (-7000 + 6.9 * 1390 + 9200)) < 1e-6 and abs(t['day_rate'] - t['day'] / (t['value'] - t['day'])) < 1e-12
 assert r['cash'] == {'KRW': 132400, 'USD': 0}
+assert r['market_open'] == {'KR': True, 'US': False}, r['market_open']   # 화면은 열린 장의 종목이 있으면 30초마다 새로
+
+# ---- 장 운영 정보를 못 받으면 평일 고정 시간으로 어림 (국내 9:00~15:30, 미국 23:30~다음 날 6:00 KST)
+K = stocks.KST
+rough = lambda *a: (stocks._rough_open(datetime(*a, tzinfo=K), 'KR'), stocks._rough_open(datetime(*a, tzinfo=K), 'US'))
+assert rough(2026, 11, 30, 10, 0) == (True, False)      # 월 10:00
+assert rough(2026, 11, 30, 15, 30) == (False, False)    # 월 15:30 (끝)
+assert rough(2026, 11, 30, 23, 40) == (False, True)     # 월 23:40
+assert rough(2026, 12, 5, 3, 0) == (False, True)        # 토 3:00 (미국 금요일 장)
+assert rough(2026, 12, 6, 23, 40) == (False, False)     # 일 23:40
+assert rough(2026, 11, 30, 3, 0) == (False, False)      # 월 3:00 (미국 일요일)
+assert not stocks._in_session(datetime.now().astimezone(), {'integrated': None}, 'KR')
 assert fake['tokens'] == 1 and [p for p, _ in log].count('/api/v1/accounts') == 1   # 토큰·계좌는 받아 둔 것
 
 # ---- 잠깐은 기억한 것으로 (잔고를 다시 부르지 않음), refresh=1이면 새로

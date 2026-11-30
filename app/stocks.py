@@ -13,7 +13,7 @@ import os
 import re
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import requests
 from config import log_msg, short_err, OUTPUT_DIR, TOSS_CLIENT_ID, TOSS_CLIENT_SECRET
@@ -22,8 +22,9 @@ from storage import _db, _now
 API = 'https://openapi.tossinvest.com'
 TIMEOUT = 15
 TOKEN_MARGIN = 300               # 토큰 만료 이만큼(초) 전에 새로 받음
-HOLDINGS_TTL = 30
-PRICES_TTL = 30
+HOLDINGS_TTL = 20               # 화면이 장 중에 30초마다 새로 고침 → 그때마다 새 값이 되게 그보다 짧게
+PRICES_TTL = 20
+CALENDAR_TTL = 600              # 장 운영 시간 (휴장일 포함)
 RATE_TTL = 60
 PREV_TTL = 600                   # 직접 넣은 종목의 전날 종가
 CANDLES_TTL = 600
@@ -44,6 +45,7 @@ TX_PAGES = 5                     # 거래 내역은 최근 것부터 100건씩 �
 # 차트 기간: (봉 단위, 봉 수). 1일은 분봉을 이어 받아 마지막 거래 시간대만
 RANGES = {'1d': ('1m', 600), '1w': ('1d', 6), '1m': ('1d', 23), '3m': ('1d', 66), '1y': ('1d', 250), 'all': ('1d', 2000)}
 CHART_POINTS = 300               # 화면에 보낼 점 수 (넘으면 고르게 솎음)
+KST = timezone(timedelta(hours=9))
 
 
 class StockError(ValueError):
@@ -203,6 +205,44 @@ def prev_close(symbol):
         candles = res.get('candles') or []
         return _num(candles[1].get('closePrice'), None) if len(candles) > 1 else None
     return _cached(('prev', symbol), PREV_TTL, fetch)
+
+
+def market_open(now=None):
+    """지금 정규장이 열려 있는지 {'KR': bool, 'US': bool}. 토스 장 운영 정보(휴장일 반영)로, 못 받으면 평일 고정 시간으로 어림
+    (국내 9:00~15:30, 미국 23:30~6:00 KST — 서머타임이면 실제는 한 시간 이르지만 어림일 뿐)"""
+    now = now or datetime.now().astimezone()
+    out = {}
+    for country in ('KR', 'US'):
+        try:
+            cal = _cached(('calendar', country, now.strftime('%Y-%m-%d %H')), CALENDAR_TTL,
+                          lambda c=country: _call(f'/api/v1/market-calendar/{c}') or {})
+            out[country] = any(_in_session(now, day, country) for day in (cal.get('today'), cal.get('previousBusinessDay')))
+        except Exception as e:
+            log_msg(f"[주식] 장 운영 정보 조회 실패 ({country}): {short_err(e)}", "DEBUG")
+            out[country] = _rough_open(now, country)
+    return out
+
+
+def _in_session(now, day, country):
+    """그날의 정규장 안인지 (국내는 통합 모드의 regularMarket, 미국은 regularMarket — 자정을 넘는 날은 전날 것으로 확인)"""
+    if not day:
+        return False
+    session = ((day.get('integrated') or {}).get('regularMarket') if country == 'KR' else day.get('regularMarket')) or None
+    if not session:
+        return False
+    try:
+        return datetime.fromisoformat(session['startTime']) <= now < datetime.fromisoformat(session['endTime'])
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _rough_open(now, country):
+    kst = now.astimezone(KST)
+    minutes = kst.hour * 60 + kst.minute
+    if country == 'KR':
+        return kst.weekday() < 5 and 9 * 60 <= minutes < 15 * 60 + 30
+    # 미국: 한국 시각 월~금 23:30부터 다음 날 6:00까지 (화~토 새벽)
+    return (kst.weekday() < 5 and minutes >= 23 * 60 + 30) or (1 <= kst.weekday() <= 5 and minutes < 6 * 60)
 
 
 def quote(symbol):
@@ -391,7 +431,7 @@ def _finish(item, rate):
 
 def state():
     """주식 화면 전체: 종목(토스·직접 입력), 합계, 예수금(토스), 환율, 오류"""
-    out = {'configured': configured(), 'items': [], 'errors': [], 'cash': None, 'rate': None,
+    out = {'configured': configured(), 'items': [], 'errors': [], 'cash': None, 'rate': None, 'market_open': {'KR': False, 'US': False},
            'updated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
     rows = manual_rows()
     if not configured():
@@ -405,6 +445,8 @@ def state():
     except Exception as e:
         out['errors'].append(explain(e))
     out['rate'] = rate
+    # 화면이 정규장이 열린 동안만 30초마다 새로 고침
+    out['market_open'] = market_open()
     fx = rate or 0.0
     # 토스증권
     try:

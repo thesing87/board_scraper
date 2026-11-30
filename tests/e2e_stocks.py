@@ -40,10 +40,16 @@ try:
     d.get(BASE + '/stocks/'); time.sleep(2)
     wait(lambda: vis('list-view') and keys())
     assert vis('list-view') and not vis('setup') and not vis('auth')
-    assert txt('sum-value').endswith('원') and txt('updated').endswith('기준')
+    # 국내 정규장 중(가짜)이고 국내 종목이 있으니 30초마다 새로 고침
+    assert txt('sum-value').endswith('원') and txt('updated').endswith('기준 · 30초마다'), txt('updated')
+    assert js("return window.stocksAuto()") == {'open': True, 'scheduled': True}
     assert keys()[0] == 'toss-AAPL' and len(keys()) == 3, keys()                  # 평가금액순
     manual = js("return document.querySelector('#rows .row.manual').textContent.replace(/\\s+/g, ' ')")
-    assert '카카오' in manual and '직접 입력' in manual and '키움' in manual and '−182,000 (−19.0%)' in manual, manual
+    assert '카카오' in manual and '직접 입력' in manual and '38,900원 +1.2% · 20주 · 키움' in manual and '−182,000 (−19.0%)' in manual, manual
+    # 아랫줄 맨 앞은 현재가와 오늘 등락률 (해외는 달러)
+    small = js("return [...document.querySelectorAll('#rows .row .n small')].map(s => s.textContent)")
+    assert small[0] == '$231.40 +0.6% · 5주 · 토스' and small[1] == '72,400원 −0.8% · 12주 · 토스', small
+    assert js("return document.querySelector('#rows .row .n small span').classList.contains('up')")
     assert js("return document.querySelector('#rows .row.manual .v small').classList.contains('down')")
     assert '예수금' in txt('cash') and '132,400원' in txt('cash')
     assert js("return [...document.querySelectorAll('#chips button')].map(b => b.textContent)") == ['전체 3', '국내 2', '해외 1'] and vis('acct')

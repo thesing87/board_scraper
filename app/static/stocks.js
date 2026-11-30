@@ -79,16 +79,51 @@
         load(false);
     }
 
-    async function load(refresh) {
-        $('updated').textContent = '불러오는 중…';
+    // auto: 저절로 새로 고침 (글자를 '불러오는 중'으로 바꾸지 않고, 상세를 보는 중이면 숫자만 바꾸고 차트는 그대로)
+    async function load(refresh, auto) {
+        clearTimeout(autoTimer);
+        if (!auto) $('updated').textContent = '불러오는 중…';
         const { status, data } = await req('/api/ledger/stocks' + (refresh ? '?refresh=1' : ''));
         if (status === 401) { $('auth').hidden = false; $('list-view').hidden = $('detail-view').hidden = true; return; }
         if (status === 403) { $('denied').hidden = false; return; }
-        if (status !== 200) { $('updated').textContent = ''; $('errors').textContent = msgOf(data); route(); return; }
+        if (status !== 200) {
+            if (!auto || !st.data) { $('updated').textContent = ''; $('errors').textContent = msgOf(data); route(); }
+            scheduleAuto();
+            return;
+        }
         st.data = data;
-        route();
+        st.loadedAt = Date.now();
+        const detailOpen = st.detail && !$('detail-view').hidden;
+        const fresh = detailOpen && (data.items || []).find(i => i.key === st.detail.key);
+        if (auto && fresh) {
+            st.detail.item = fresh;
+            renderDetail();
+        } else {
+            route();
+        }
+        scheduleAuto();
     }
     $('refresh').addEventListener('click', () => load(true));
+
+    // ---- 저절로 새로 고침: 가진 종목의 정규장(국내·미국)이 열린 동안 30초마다. 장이 닫혀 있으면 5분마다 열렸는지만 확인.
+    // 화면이 안 보이는 동안(다른 앱·탭)은 멈추고, 다시 보이면 바로 새로
+    const AUTO_MS = 30000, CLOSED_MS = 300000;
+    let autoTimer = null;
+    const marketOpen = () => {
+        const d = st.data, open = (d && d.market_open) || {};
+        return !!(d && d.configured && (d.items || []).some(i => open[i.country]));
+    };
+    function scheduleAuto() {
+        clearTimeout(autoTimer);
+        if (!st.data || !st.data.configured || document.visibilityState !== 'visible') return;
+        autoTimer = setTimeout(() => load(false, true), marketOpen() ? AUTO_MS : CLOSED_MS);
+    }
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible') { clearTimeout(autoTimer); return; }
+        if (!st.data) return;
+        if (Date.now() - (st.loadedAt || 0) >= AUTO_MS) load(false, true); else scheduleAuto();
+    });
+    window.stocksAuto = () => ({ open: marketOpen(), scheduled: autoTimer != null });   // 시험용
 
     // ---- 보기 전환 (# 없음: 목록, #toss-…·#m-…: 상세). 뒤로가기로 목록에 돌아옴
     function route() {
@@ -122,7 +157,7 @@
         if (!d) return;
         $('setup').hidden = d.configured;
         const t = new Date(d.updated_at.replace(' ', 'T'));
-        $('updated').textContent = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')} 기준`;
+        $('updated').textContent = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')} 기준${marketOpen() ? ' · 30초마다' : ''}`;
         $('errors').textContent = [...new Set(d.errors || [])].join(' · ');
         const all = d.items || [];
         // 계좌 고르기: 모든 계좌 + 가진 증권사 (토스 먼저)
@@ -148,13 +183,14 @@
         items.sort((a, b) => { const x = by(a), y = by(b); return typeof x === 'string' ? x.localeCompare(y, 'ko') : x - y; });
         const many = brokers.length > 1;
         $('rows').innerHTML = items.length ? items.map(i => {
-            const day = i.day_rate == null ? '' : ` · 오늘 <span class="${cls(i.day_rate)}">${pct(i.day_rate)}</span>`;
+            // 아랫줄 맨 앞에 현재가와 오늘 등락률 ('$231.40 +0.6% · 5주 · 토스')
+            const now = i.price == null ? '' : `${money(i.price, i.currency)}${i.day_rate == null ? '' : ` <span class="${cls(i.day_rate)}">${pct(i.day_rate)}</span>`} · `;
             const right = i.price == null
                 ? `<small class="muted">현재가 없음</small>`
                 : `<small class="${cls(Math.round(i.pl_krw))}">${snum(i.pl_krw)} (${pct(i.pl_rate)})</small>`;
             return `<div class="row${i.source === 'manual' ? ' manual' : ''}" data-key="${esc(i.key)}" role="link" tabindex="0">
                 <div class="n"><b>${esc(i.name)}${i.source === 'manual' ? '<span class="tag">직접 입력</span>' : ''}</b>
-                    <small>${qty(i.quantity)}주${many ? ` · ${esc(short(i.broker))}` : ''}${day}</small></div>
+                    <small>${now}${qty(i.quantity)}주${many ? ` · ${esc(short(i.broker))}` : ''}</small></div>
                 <div class="v">${won(i.value_krw)}${right}</div></div>`;
         }).join('') : `<p class="none">${all.length ? '이 조건의 종목이 없어요' : '아직 종목이 없어요'}</p>`;
         // 예수금 (토스만): 원화, 달러가 있으면 달러도
