@@ -45,18 +45,19 @@ try:
     assert js("return window.stocksAuto()") == {'open': True, 'scheduled': True}
     assert keys()[0] == 'toss-AAPL' and len(keys()) == 3, keys()                  # 평가금액순
     manual = js("return document.querySelector('#rows .row.manual').textContent.replace(/\\s+/g, ' ')")
-    assert '카카오' in manual and '직접 입력' in manual and '38,900원 +1.2% 평단 48,000원 · 20주 · 키움' in manual and '−182,000 (−19.0%)' in manual, manual
-    # 둘째 줄은 현재가(크고 굵게, 라벨 없음)와 오늘 등락률 칩, 셋째 줄은 평단 · 수량 · 증권사 (해외는 달러)
+    assert '카카오' in manual and '직접 입력' in manual and '38,900원 +' in manual and '원+1.2% 평단 48,000원 · 20주 · 키움' in manual and '−182,000 (−19.0%)' in manual, manual
+    # 둘째 줄은 현재가(크고 굵게, 라벨 없음)와 오늘 오른 단가(한 주당)·등락률 칩, 셋째 줄은 평단 · 수량 · 증권사 (해외는 달러)
     px = js("return [...document.querySelectorAll('#rows .row .n .px')].map(s => s.textContent)")
-    assert px[:2] == ['$231.40 +0.6%', '72,400원 −0.8%'], px
+    assert px[0] == '$231.40 +$1.38+0.6%' and px[1].startswith('72,400원 −') and px[1].endswith('원−0.8%'), px
+    assert js("return [...document.querySelectorAll('#rows .row .n .px .d-unit')].map(e => e.classList.contains('up') ? 'up' : 'down')") == ['up', 'down', 'up']
     small = js("return [...document.querySelectorAll('#rows .row .n small')].map(s => s.textContent)")
     assert small[:2] == ['평단 $198.00 · 5주 · 토스', '평단 68,000원 · 12주 · 토스'], small
     assert js("return getComputedStyle(document.querySelector('#rows .row .n .px')).fontSize") == '15px'
     assert js("return [...document.querySelectorAll('#rows .row .chip-rate')].map(c => c.classList.contains('up') ? 'up' : 'down')") == ['up', 'down', 'up']
     assert js("return getComputedStyle(document.querySelector('#rows .chip-rate.up')).backgroundColor") != 'rgba(0, 0, 0, 0)'
-    # 오른쪽은 라벨: 평가 · 수익
+    # 오른쪽은 라벨: 평가 · 오늘(오늘 손익) · 수익
     right = js("return document.querySelector('#rows .row .v').textContent.replace(/\\s+/g, ' ').trim()")
-    assert right == '평가 1,608,230원수익 +232,130 (+16.9%)', right
+    assert right.startswith('평가 1,608,230원오늘 +') and right.endswith('수익 +232,130 (+16.9%)'), right
     # ---- 비중: 목록엔 얇은 막대와 '비중 보기 · 1위 n%' 줄만, 원그래프는 들어가야 보임 (#weight)
     total = 1608230 + 868800 + 778000
     assert not vis('weight-view') and vis('w-bar') and js("return document.querySelectorAll('#w-bar i').length") == 3
@@ -94,7 +95,7 @@ try:
     # 주소로 바로 들어와도 비중 화면, '‹ 목록'은 목록으로
     d.get(BASE + '/stocks/#weight'); wait(lambda: vis('weight-view'))
     click('#w-back'); wait(lambda: vis('list-view'))
-    assert js("return document.querySelector('#rows .row.manual .v small').classList.contains('down')")
+    assert js("return document.querySelector('#rows .row.manual .v small:last-child').classList.contains('down')")
     assert '예수금' in txt('cash') and '132,400원' in txt('cash')
     assert js("return [...document.querySelectorAll('#chips button')].map(b => b.textContent)") == ['전체 3', '국내 2', '해외 1'] and vis('acct')
     d.save_screenshot(os.path.join(SHOTS, '1_list.png'))
@@ -116,9 +117,10 @@ try:
     assert js("return localStorage.getItem('stocks_view')") == 'grid' and js("return document.querySelector('#view [data-v=\"grid\"]').classList.contains('on')")
     tops = js("return [...document.querySelectorAll('#rows .row.tile')].map(r => Math.round(r.getBoundingClientRect().top))")
     assert len(tops) == 3 and tops[0] == tops[1] != tops[2]
-    assert js("return document.querySelectorAll('#rows .row.tile .meta div').length") == 9 and '평단' not in txt('rows')
+    assert js("return document.querySelectorAll('#rows .row.tile .meta div').length") == 12 and '평단' not in txt('rows')
     apple = js("return document.querySelector('#rows .row.tile[data-key=\"toss-AAPL\"] .meta').textContent.replace(/\\s+/g, ' ').trim()")
-    assert '수익 +' in apple and '원 수익률 +' in apple, apple
+    assert apple.startswith('평가 1,608,230원 오늘 +') and '수익 +' in apple and '원 수익률 +' in apple, apple
+    assert js("return document.querySelector('#rows .row.tile[data-key=\"toss-AAPL\"] .dl').textContent") == '+$1.38+0.6%'
     d.save_screenshot(os.path.join(SHOTS, 'list_grid.png'))
     d.refresh(); wait(lambda: js("return document.querySelectorAll('#rows .row.tile').length") == 3)
     click('#rows .row.tile[data-key="toss-AAPL"]'); wait(lambda: vis('detail-view'))
@@ -143,7 +145,7 @@ try:
     assert js("return document.querySelectorAll('#chart polyline').length") == 1 and '내 평단 $198.00' in txt('chart')   # 점선 = 평균 단가
     assert js("return document.querySelector('#ranges .on').dataset.r") == '3m'
     hold = flat('d-hold')
-    assert '보유수량5주' in hold and '평균단가$198.00' in hold and '비중' in hold and '3종목중1위' in hold, hold
+    assert '오늘수익+' in hold and '오늘1주당+$1.38(+0.6%)·1,918원' in hold and '보유수량5주' in hold and '평균단가$198.00' in hold and '비중' in hold and '3종목중1위' in hold, hold
     assert vis('d-tx-sec') and '구매2주' in flat('d-tx') and '주당$205.10' in flat('d-tx') and '2026.10.14.' in flat('d-tx'), flat('d-tx')
     assert not vis('d-actions') and '환율 1,390원' in txt('d-foot')
     d.save_screenshot(os.path.join(SHOTS, '2_detail.png'))

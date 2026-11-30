@@ -162,6 +162,10 @@
         const day = items.reduce((s, i) => s + (i.day_krw || 0), 0);
         return { value, pl: value - purchase, pl_rate: purchase ? (value - purchase) / purchase : 0, day, day_rate: value - day ? day / (value - day) : 0 };
     }
+    // 오늘 한 주당 등락: 등락률로 (전날 종가 = 현재가 / (1 + 등락률)). 상세는 전날 종가가 있으면 그것으로
+    function dayUnit(i) {
+        return i.price == null || i.day_rate == null ? null : i.price - i.price / (1 + i.day_rate);
+    }
     function renderList() {
         const d = st.data;
         if (!d) return;
@@ -198,17 +202,22 @@
         $('view').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === view));
         $('rows').innerHTML = items.length ? items.map(i => {
             // 숫자 앞에 흐린 작은 라벨 (평단·평가·수익). 현재가는 크고 굵게 (크기로 알 수 있어 라벨 없음),
-            // 오늘 등락률은 빨강·파랑 바탕 칩 ('$231.40 [+0.6%]'), 셋째 줄: 평단 · 수량 · 증권사 ('평단 $198.00 · 5주 · 토스')
+            // 오늘 오른 단가(한 주당, 색 글자)와 등락률 칩 ('$231.40 +$1.38 [+0.6%]'), 셋째 줄: 평단 · 수량 · 증권사 ('평단 $198.00 · 5주 · 토스')
+            // 오른쪽: 평가 · 오늘(오늘 손익) · 수익
             const k = label => `<span class="k">${label}</span> `;
             const chip = r => `<span class="chip-rate ${r > 0 ? 'up' : r < 0 ? 'down' : 'flat'}">${pct(r)}</span>`;
-            const now = i.price == null ? '현재가 없음' : `${money(i.price, i.currency)}${i.day_rate == null ? '' : ` ${chip(i.day_rate)}`}`;
+            const unit = dayUnit(i), dayKrw = i.price == null ? null : i.day_krw;
+            const unitTxt = unit == null ? '' : `<span class="d-unit ${cls(unit)}">${smoney(unit, i.currency)}</span>`;
+            const now = i.price == null ? '현재가 없음' : `${money(i.price, i.currency)}${i.day_rate == null ? '' : ` ${unitTxt}${chip(i.day_rate)}`}`;
             const right = i.price == null
                 ? ''   // '현재가 없음'은 왼쪽 둘째 줄에
-                : `<small class="${cls(Math.round(i.pl_krw))}">${k('수익')}${snum(i.pl_krw)} (${pct(i.pl_rate)})</small>`;
+                : `${dayKrw == null ? '' : `<small class="${cls(Math.round(dayKrw))}">${k('오늘')}${snum(dayKrw)}</small>`}<small class="${cls(Math.round(i.pl_krw))}">${k('수익')}${snum(i.pl_krw)} (${pct(i.pl_rate)})</small>`;
             if (grid) return `<div class="row tile${i.source === 'manual' ? ' manual' : ''}" data-key="${esc(i.key)}" role="link" tabindex="0">
                 <b class="nm">${esc(i.name)}${i.source === 'manual' && !three ? '<span class="tag">직접 입력</span>' : ''}</b>
-                <div class="px${i.price == null ? ' none-px' : ''}">${now}</div>
+                <div class="px${i.price == null ? ' none-px' : ''}">${i.price == null ? now : money(i.price, i.currency)}</div>
+                ${i.price == null || i.day_rate == null ? '' : `<div class="dl">${unitTxt}${chip(i.day_rate)}</div>`}
                 <div class="meta"><div>${k('평가')}<span>${won(i.value_krw)}</span></div>
+                    <div>${k('오늘')}${dayKrw == null ? '<span>–</span>' : `<span class="${cls(Math.round(dayKrw))}">${swon(dayKrw)}</span>`}</div>
                     <div>${k('수익')}${i.price == null ? '<span>–</span>' : `<span class="${cls(Math.round(i.pl_krw))}">${swon(i.pl_krw)}</span>`}</div>
                     <div>${k('수익률')}${i.price == null ? '<span>–</span>' : `<span class="${cls(Math.round(i.pl_krw))}">${pct(i.pl_rate)}</span>`}</div></div></div>`;
             return `<div class="row${i.source === 'manual' ? ' manual' : ''}" data-key="${esc(i.key)}" role="link" tabindex="0">
@@ -370,7 +379,7 @@
         // 오늘 등락 (한 주당): 전날 종가가 있으면 그것으로, 없으면 등락률로
         let change = null;
         if (i.price != null && x && x.prev_close) change = i.price - x.prev_close;
-        else if (i.price != null && i.day_rate != null) change = i.price - i.price / (1 + i.day_rate);
+        else change = dayUnit(i);
         const r = x && x.prev_close ? change / x.prev_close : i.day_rate;
         const krw = cur === 'USD' && rate && i.price != null ? `<span class="lbl">${won(i.price * rate)} · </span>` : '';
         $('d-change').innerHTML = change == null ? krw.replace(' · ', '') : `${krw}<span class="${cls(r)}">오늘 ${smoney(change, cur)} (${pct(r || 0)})</span>`;
@@ -378,7 +387,11 @@
         const avgKrw = cur === 'USD' && rate ? ` <small>· ${won(i.avg_price * rate)}</small>` : '';
         const rows = [
             kv('평가금액', `<b>${won(i.value_krw)}</b>`),
+            kv('오늘 수익', i.price == null || i.day_krw == null ? '–'
+                : `<span class="${cls(Math.round(i.day_krw))}">${swon(i.day_krw)} (${pct(i.value_krw - i.day_krw ? i.day_krw / (i.value_krw - i.day_krw) : 0)})</span>`),
             kv('총 수익', i.price == null ? '–' : `<span class="${cls(Math.round(i.pl_krw))}">${swon(i.pl_krw)} (${pct(i.pl_rate)})</span>`),
+            kv('오늘 1주당', change == null ? '–'
+                : `<span class="${cls(r)}">${smoney(change, cur)} (${pct(r || 0)})</span>${cur === 'USD' && rate ? ` <small>· ${won(change * rate)}</small>` : ''}`),
             kv('보유 수량', `${qty(i.quantity)}주`),
             kv('평균 단가', `${money(i.avg_price, cur)}${avgKrw}`),
             kv('투자 원금', won(i.purchase_krw)),
