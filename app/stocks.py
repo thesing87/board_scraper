@@ -473,9 +473,17 @@ def state():
         for it in h.get('items') or []:
             last = _num(it.get('lastPrice'), None)
             mv, pl, day = it.get('marketValue') or {}, it.get('profitLoss') or {}, it.get('dailyProfitLoss') or {}
-            # 토스의 일간 손익률(dailyProfitLoss.rate)은 '오늘 손익 ÷ 투자 원금'이라 주가 등락률과 다름
-            # (예: 7.2% 오른 종목이 원금 대비로는 3.8%). 화면은 현재가 옆에 쓰므로 어제 평가금액 대비로 다시 계산
+            # 오늘 등락률(= 주가 등락률)은 전날 종가로 — 직접 넣은 종목·상세 화면과 같은 기준이고, 오늘 사고판 수량에 흔들리지 않음.
+            # 토스 일간 손익(dailyProfitLoss)은 기준가가 정규장 종가와 조금 다를 수 있음 (삼성전자 179,100 vs 종가 179,400 — 장 마감 뒤 거래 종가로 보임)
+            # 손익률(dailyProfitLoss.rate)은 '오늘 손익 ÷ 투자 원금'이라 등락률이 아님. 전날 종가를 못 받으면 어제 평가금액 대비로 어림
+            # 오늘 손익 금액은 토스 값 그대로 (오늘 산 주식까지 반영된 실제 손익)
             value, day_amount = _num(mv.get('amount')), _num(day.get('amount'))
+            prev = None
+            try:
+                prev = prev_close(it['symbol']) if last else None
+            except Exception as e:
+                log_msg(f"[주식] 전날 종가 조회 실패 ({it['symbol']}): {short_err(e)}", "DEBUG")
+            day_rate = (last - prev) / prev if prev else day_amount / (value - day_amount) if value - day_amount else 0.0
             out['items'].append(_finish({
                 'key': 'toss-' + it['symbol'], 'source': 'toss', 'broker': '토스증권', 'id': None,
                 'symbol': it['symbol'], 'name': names.get(it['symbol']) or it.get('name') or it['symbol'],
@@ -483,7 +491,7 @@ def state():
                 'currency': it.get('currency') or 'KRW', 'quantity': _num(it.get('quantity')),
                 'price': last, 'avg_price': _num(it.get('averagePurchasePrice')),
                 'value': value, 'purchase': _num(mv.get('purchaseAmount')),
-                'day': day_amount, 'day_rate': day_amount / (value - day_amount) if value - day_amount else 0.0, 'memo': '',
+                'day': day_amount, 'day_rate': day_rate, 'memo': '',
             }, fx))
         out['cash'] = _toss_cash()
     except Exception as e:
