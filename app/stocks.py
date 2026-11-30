@@ -527,6 +527,31 @@ def _totals(items):
             'day': day, 'day_rate': day / before if before else 0.0, 'count': len(items)}
 
 
+def record_history(s, now=None):
+    """자산 추이: 오늘(한국 날짜) 줄을 지금 값으로 저장 (그날 마지막 값이 남음). 종목이 없거나 오류가 있으면 남기지 않음
+    (잔고를 못 받은 날 0원으로 남지 않게). 주식 알림 작업이 토스를 확인할 때마다(장 중 1분마다·아침 8시·장 마감) 부름"""
+    if not s.get('configured') or s.get('errors') or not s.get('items'):
+        return False
+    now = (now or datetime.now().astimezone()).astimezone(KST)
+    t = s['totals']
+    items = [{'key': i['key'], 'name': i['name'], 'value': round(i['value_krw']), 'pl': round(i['pl_krw'])} for i in s['items']]
+    cash = (s.get('cash') or {}).get('KRW')
+    with _db() as conn, conn:
+        conn.execute("INSERT INTO stock_history(day, value, purchase, pl, day_pl, cash, rate, items_json, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                     "ON CONFLICT(day) DO UPDATE SET value = excluded.value, purchase = excluded.purchase, pl = excluded.pl, "
+                     "day_pl = excluded.day_pl, cash = excluded.cash, rate = excluded.rate, items_json = excluded.items_json, updated_at = excluded.updated_at",
+                     (now.strftime('%Y-%m-%d'), round(t['value']), round(t['purchase']), round(t['pl']), round(t['day']), cash, s.get('rate'),
+                      json.dumps(items, ensure_ascii=False), _now()))
+    return True
+
+
+def history(days=3660):
+    """자산 추이 [{day, value, purchase, pl, day_pl, cash}] (오래된 것부터)"""
+    since = (datetime.now(KST) - timedelta(days=days)).strftime('%Y-%m-%d')
+    with _db() as conn:
+        return [dict(r) for r in conn.execute("SELECT day, value, purchase, pl, day_pl, cash FROM stock_history WHERE day >= ? ORDER BY day", (since,))]
+
+
 def summary():
     """YeYe홈 카드: 합계만"""
     s = state()

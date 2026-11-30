@@ -505,6 +505,20 @@ def _create_schema(conn):
 
         -- 주식 (stocks.py): 토스증권이 아닌 다른 증권사의 보유 주식을 직접 넣은 것. 현재가는 토스증권 API로 받음.
         -- symbol: 국내 6자리 종목코드·미국 티커, currency: KRW·USD, avg_price: 그 통화의 평균 단가
+        -- 주식 자산 추이: 하루 한 줄 (그날 마지막으로 본 값으로 덮어씀, day는 한국 날짜 'YYYY-MM-DD').
+        -- 금액은 원화 환산, cash는 토스 예수금(원화), items_json은 종목별 [{key, name, value, pl}] (나중에 종목별·비중 추이용)
+        CREATE TABLE IF NOT EXISTS stock_history (
+            day        TEXT PRIMARY KEY,
+            value      REAL NOT NULL,
+            purchase   REAL NOT NULL,
+            pl         REAL NOT NULL,
+            day_pl     REAL NOT NULL,
+            cash       REAL,
+            rate       REAL,
+            items_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS stock_manual (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
             broker     TEXT NOT NULL,

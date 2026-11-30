@@ -35,8 +35,8 @@ def state():
              item('toss-TSLA', '테슬라', 'US', PRICES['tsla'][0], 379.77, 0.935, PRICES['tsla'][1]),
              item('m-1', '카카오', 'KR', PRICES['kk'][0], 48000, 20, PRICES['kk'][1], 'manual', '키움증권')]
     if fake['errors'] == 'all':
-        return {'errors': ['토스증권이 이 서버의 요청을 막았어요. 허용 IP에 NAS 공인 IP가 있는지 확인해 주세요.'], 'items': [], 'totals': totals(items[:1])}
-    return {'errors': list(fake['errors']), 'items': items, 'totals': totals(items)}
+        return {'configured': True, 'errors': ['토스증권이 이 서버의 요청을 막았어요. 허용 IP에 NAS 공인 IP가 있는지 확인해 주세요.'], 'items': [], 'totals': totals(items[:1])}
+    return {'configured': True, 'errors': list(fake['errors']), 'items': items, 'totals': totals(items), 'cash': {'KRW': 135494.0}, 'rate': 1390}
 
 def sessions(country, now):
     d = now.date()
@@ -103,6 +103,17 @@ assert '🔺 SK하이닉스 +10.5%' in out[0] and '🔻 카카오(키움) −1.1
 assert tick(at(30, 15, 50)) == []
 assert tick(at(30, 18, 0)) == []      # 마감 2시간이 지나면 다시 확인도 안 함
 
+# ---- 자산 추이: 토스를 확인할 때마다 오늘 줄을 지금 값으로 (그날 마지막 값)
+rows = stocks.history()
+assert [r['day'] for r in rows] == ['2026-11-30'], rows
+last = state()
+assert rows[0]['value'] == round(last['totals']['value']) and rows[0]['pl'] == round(last['totals']['pl']) and rows[0]['cash'] == 135494, rows
+assert rows[0]['day_pl'] == round(last['totals']['day'])
+import json as _json
+with storage._db() as conn:
+    saved_items = _json.loads(conn.execute("SELECT items_json FROM stock_history WHERE day = '2026-11-30'").fetchone()[0])
+assert [x['key'] for x in saved_items] == ['toss-000660', 'toss-005930', 'toss-TSLA', 'm-1'] and saved_items[3]['name'] == '카카오'
+
 # ---- 연결 오류: 3번 잇달아면 한 번, 다시 받으면 '다시 받아요'
 fake['open'] = {'KR': True, 'US': False}
 fake['errors'] = 'all'
@@ -113,6 +124,8 @@ assert tick(at(30, 11, 3)) == []
 fake['errors'] = []
 out = tick(at(30, 11, 4))
 assert out[0] == '✅ 주식 시세를 다시 받아요', out
+# 오류인 동안은 자산 추이를 덮어쓰지 않음 (0원으로 남지 않게)
+assert stocks.history()[0]['value'] == round(state()['totals']['value'])
 assert '✅' not in ''.join(tick(at(30, 11, 5)))
 
 # ---- 다음 날: 아침 알림 다시, 급등락도 그날 처음이면 다시 (재시작해도 DB에 남은 기록으로)
@@ -120,6 +133,7 @@ fake['open'] = {'KR': False, 'US': False}
 assert tick(at(30, 23, 0)) == []
 out = stock_alerts.tick(datetime(2026, 12, 1, 8, 0, tzinfo=K), send=lambda t, k='': None)
 assert len(out) == 1 and out[0].startswith('☀️ 아침 수익 현황 · 12/1 (화)'), out
+assert [r['day'] for r in stocks.history()] == ['2026-11-30', '2026-12-01']   # 다음 날은 새 줄
 saved = stock_alerts._load()
 assert saved['sent']['morning'] == '2026-12-01' and saved['avg']['toss-005930'] == 'above'
 

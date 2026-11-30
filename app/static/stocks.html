@@ -52,6 +52,14 @@
                 <div class="line"><span class="lbl">오늘</span> <b id="sum-day"></b></div>
                 <p class="msg" id="errors" role="alert"></p>
             </section>
+            <!-- 비중 원그래프: 종목(같은 종목은 증권사가 달라도 합침)·국내/해외·증권사. 4위까지 따로, 나머지는 기타 -->
+            <section class="sec weight" id="weight-sec" hidden>
+                <div class="w-head"><b>비중</b><div class="w-modes" id="w-modes">
+                    <button type="button" data-w="item">종목</button><button type="button" data-w="country">국내·해외</button><button type="button" data-w="broker">증권사</button>
+                </div></div>
+                <div class="w-body"><div class="w-pie" id="w-pie"></div><div class="w-legend" id="w-legend"></div></div>
+                <p class="foot left" id="w-note"></p>
+            </section>
             <section class="sec">
                 <div class="filters">
                     <div class="chips" id="chips"></div>

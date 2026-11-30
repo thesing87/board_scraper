@@ -46,14 +46,37 @@ try:
     assert keys()[0] == 'toss-AAPL' and len(keys()) == 3, keys()                  # 평가금액순
     manual = js("return document.querySelector('#rows .row.manual').textContent.replace(/\\s+/g, ' ')")
     assert '카카오' in manual and '직접 입력' in manual and '38,900원 +1.2% 평단 48,000원 · 20주 · 키움' in manual and '−182,000 (−19.0%)' in manual, manual
-    # 아랫줄 맨 앞은 현재가와 오늘 등락률 (해외는 달러)
-    # 둘째 줄은 현재가와 오늘 등락률, 셋째 줄은 평단 · 수량 · 증권사 (해외는 달러)
+    # 둘째 줄은 현재가(크고 굵게, 라벨 없음)와 오늘 등락률 칩, 셋째 줄은 평단 · 수량 · 증권사 (해외는 달러)
+    px = js("return [...document.querySelectorAll('#rows .row .n .px')].map(s => s.textContent)")
+    assert px[:2] == ['$231.40 +0.6%', '72,400원 −0.8%'], px
     small = js("return [...document.querySelectorAll('#rows .row .n small')].map(s => s.textContent)")
-    assert small[:4] == ['현재가 $231.40 +0.6%', '평단 $198.00 · 5주 · 토스', '현재가 72,400원 −0.8%', '평단 68,000원 · 12주 · 토스'], small
-    # 오른쪽도 라벨: 평가 · 수익
-    right = js("return document.querySelector('#rows .row .v').textContent.replace(/\s+/g, ' ').trim()")
+    assert small[:2] == ['평단 $198.00 · 5주 · 토스', '평단 68,000원 · 12주 · 토스'], small
+    assert js("return getComputedStyle(document.querySelector('#rows .row .n .px')).fontSize") == '15px'
+    assert js("return [...document.querySelectorAll('#rows .row .chip-rate')].map(c => c.classList.contains('up') ? 'up' : 'down')") == ['up', 'down', 'up']
+    assert js("return getComputedStyle(document.querySelector('#rows .chip-rate.up')).backgroundColor") != 'rgba(0, 0, 0, 0)'
+    # 오른쪽은 라벨: 평가 · 수익
+    right = js("return document.querySelector('#rows .row .v').textContent.replace(/\\s+/g, ' ').trim()")
     assert right == '평가 1,608,230원수익 +232,130 (+16.9%)', right
-    assert js("return document.querySelector('#rows .row .n small span:not(.k)').classList.contains('up')")
+    # ---- 비중 원그래프: 종목(4위까지 따로) · 국내/해외 · 증권사, 누르면 그 종목
+    assert vis('weight-sec') and js("return document.querySelectorAll('#w-pie circle[data-i]').length") == 3
+    legend = js("return [...document.querySelectorAll('#w-legend .w-row')].map(r => r.textContent.replace(/\\s+/g, ' ').trim())")
+    total = 1608230 + 868800 + 778000
+    assert legend == [f'애플{1608230 / total * 100:.1f}%', f'삼성전자{868800 / total * 100:.1f}%', f'카카오{778000 / total * 100:.1f}%'], legend
+    assert '3종목' in txt('w-pie') and f'{round(total / 10000):,}만' in txt('w-pie'), txt('w-pie')
+    click('#w-modes [data-w="country"]'); time.sleep(.2)
+    assert js("return [...document.querySelectorAll('#w-legend .w-row span')].map(s => s.textContent)") == ['국내', '해외']
+    click('#w-modes [data-w="broker"]'); time.sleep(.2)
+    assert js("return [...document.querySelectorAll('#w-legend .w-row span')].map(s => s.textContent)") == ['토스증권', '키움증권']
+    assert js("return localStorage.getItem('stocks_weight')") == 'broker'
+    click('#w-modes [data-w="item"]'); time.sleep(.2)
+    assert js("return localStorage.getItem('stocks_weight')") is None
+    # 해외만 고르면 비중도 해외만
+    click('#chips [data-c="US"]'); time.sleep(.2)
+    assert js("return [...document.querySelectorAll('#w-legend .w-row span')].map(s => s.textContent)") == ['애플']
+    click('#chips [data-c="all"]'); time.sleep(.2)
+    click('#w-legend .w-row[data-i="2"]'); time.sleep(.5)
+    assert js("return location.hash") == '#m-1' or js("return location.hash").startswith('#m-'), js("return location.hash")
+    d.back(); wait(lambda: vis('list-view'))
     assert js("return document.querySelector('#rows .row.manual .v small').classList.contains('down')")
     assert '예수금' in txt('cash') and '132,400원' in txt('cash')
     assert js("return [...document.querySelectorAll('#chips button')].map(b => b.textContent)") == ['전체 3', '국내 2', '해외 1'] and vis('acct')
@@ -82,6 +105,23 @@ try:
     assert '보유수량5주' in hold and '평균단가$198.00' in hold and '비중' in hold and '3종목중1위' in hold, hold
     assert vis('d-tx-sec') and '구매2주' in flat('d-tx') and '주당$205.10' in flat('d-tx') and '2026.10.14.' in flat('d-tx'), flat('d-tx')
     assert not vis('d-actions') and '환율 1,390원' in txt('d-foot')
+    d.save_screenshot(os.path.join(SHOTS, '2_detail.png'))
+    # ---- 차트를 짚으면(마우스를 올리면): 세로선·말풍선(날짜 · 가격), 맨 위가 그날 가격·날짜·평단 대비. 나가면 다시 현재가
+    from selenium.webdriver import ActionChains
+    chart = d.find_element('id', 'chart')
+    w = chart.size['width']
+    ActionChains(d).move_to_element_with_offset(chart, -w // 2 + 2, 0).perform(); time.sleep(.3)   # 맨 왼쪽 = 가장 오래된 날
+    assert js("return document.getElementById('cross').getAttribute('display')") != 'none'
+    tip = js("return document.getElementById('cross-text').textContent")
+    assert tip.endswith('· $265.00'), tip                       # 가짜 3달 차트의 가장 오래된 점 (265)
+    assert txt('d-price') == '$265.00' and '종가' in txt('d-change') and '평단 대비 +33.8%' in txt('d-change'), (txt('d-price'), txt('d-change'))
+    ActionChains(d).move_to_element_with_offset(chart, w // 2 - 2, 0).perform(); time.sleep(.3)    # 맨 오른쪽 = 마지막 날
+    assert js("return document.getElementById('cross-text').textContent").endswith('· $200.00')
+    assert float(js("return document.getElementById('cross-fade').getAttribute('width')")) < 3
+    ActionChains(d).move_to_element_with_offset(chart, -w // 6, 0).perform(); time.sleep(.3)
+    d.save_screenshot(os.path.join(SHOTS, '2b_cross.png'))
+    ActionChains(d).move_to_element(d.find_element('id', 'd-name')).perform(); time.sleep(.3)
+    assert js("return document.getElementById('cross').getAttribute('display')") == 'none' and txt('d-price') == '$231.40' and '오늘' in txt('d-change')
     d.save_screenshot(os.path.join(SHOTS, '2_detail.png'))
     click('#ranges [data-r="1d"]')
     wait(lambda: ':' in (js("const t = document.querySelector('#chart svg text:last-of-type'); return t ? t.textContent : ''") or ''))

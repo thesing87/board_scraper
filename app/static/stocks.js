@@ -20,6 +20,7 @@
         acct: storageGet('stocks_acct', ''),            // '' = 모든 계좌, 아니면 증권사 이름
         sort: storageGet('stocks_sort', 'value'),
         range: storageGet('stocks_range', '3m'),
+        weight: storageGet('stocks_weight', 'item'),    // 비중 원그래프: item · country · broker
         editing: null,                                  // 고치는 중인 직접 입력 종목 (없으면 추가)
         picked: null,                                   // 추가 창에서 고른 종목 {symbol, name, market_label, currency, price}
     };
@@ -97,7 +98,7 @@
         const fresh = detailOpen && (data.items || []).find(i => i.key === st.detail.key);
         if (auto && fresh) {
             st.detail.item = fresh;
-            renderDetail();
+            if (!st.crossing) renderDetail();   // 차트를 짚는 중이면 맨 위 숫자를 그대로 (손을 떼면 새 값으로)
         } else {
             route();
         }
@@ -183,19 +184,21 @@
         items.sort((a, b) => { const x = by(a), y = by(b); return typeof x === 'string' ? x.localeCompare(y, 'ko') : x - y; });
         const many = brokers.length > 1;
         $('rows').innerHTML = items.length ? items.map(i => {
-            // 숫자마다 앞에 흐린 작은 라벨 (현재가·평단·평가·수익)
-            // 둘째 줄: 현재가와 오늘 등락률 ('현재가 $231.40 +0.6%'), 셋째 줄: 평단 · 수량 · 증권사 ('평단 $198.00 · 5주 · 토스')
+            // 숫자 앞에 흐린 작은 라벨 (평단·평가·수익). 현재가는 크고 굵게 (크기로 알 수 있어 라벨 없음),
+            // 오늘 등락률은 빨강·파랑 바탕 칩 ('$231.40 [+0.6%]'), 셋째 줄: 평단 · 수량 · 증권사 ('평단 $198.00 · 5주 · 토스')
             const k = label => `<span class="k">${label}</span> `;
-            const now = i.price == null ? '현재가 없음' : `${k('현재가')}${money(i.price, i.currency)}${i.day_rate == null ? '' : ` <span class="${cls(i.day_rate)}">${pct(i.day_rate)}</span>`}`;
+            const chip = r => `<span class="chip-rate ${r > 0 ? 'up' : r < 0 ? 'down' : 'flat'}">${pct(r)}</span>`;
+            const now = i.price == null ? '현재가 없음' : `${money(i.price, i.currency)}${i.day_rate == null ? '' : ` ${chip(i.day_rate)}`}`;
             const right = i.price == null
                 ? ''   // '현재가 없음'은 왼쪽 둘째 줄에
                 : `<small class="${cls(Math.round(i.pl_krw))}">${k('수익')}${snum(i.pl_krw)} (${pct(i.pl_rate)})</small>`;
             return `<div class="row${i.source === 'manual' ? ' manual' : ''}" data-key="${esc(i.key)}" role="link" tabindex="0">
                 <div class="n"><b>${esc(i.name)}${i.source === 'manual' ? '<span class="tag">직접 입력</span>' : ''}</b>
-                    <small class="px">${now}</small>
+                    <div class="px${i.price == null ? ' none-px' : ''}">${now}</div>
                     <small>${k('평단')}${money(i.avg_price, i.currency)} · ${qty(i.quantity)}주${many ? ` · ${esc(short(i.broker))}` : ''}</small></div>
                 <div class="v">${k('평가')}${won(i.value_krw)}${right}</div></div>`;
         }).join('') : `<p class="none">${all.length ? '이 조건의 종목이 없어요' : '아직 종목이 없어요'}</p>`;
+        renderWeight(filtered(), many);
         // 예수금 (토스만): 원화, 달러가 있으면 달러도
         const cash = d.cash, showCash = cash && (!st.acct || st.acct === '토스증권') && st.country === 'all';
         $('cash').hidden = !showCash;
@@ -204,6 +207,71 @@
             $('cash').innerHTML = `<span class="lbl">예수금${many ? ' <small>· 토스</small>' : ''}</span><span>${parts.join(' · ') || '–'}</span>`;
         }
     }
+    // ---- 비중 원그래프: 지금 거른 종목(국내/해외·계좌)으로. 종목은 같은 종목을 증권사가 달라도 합침, 4위까지 따로 나머지는 기타
+    const PIE_COLORS = ['#1D9E75', '#7F77DD', '#EF9F27', '#D4537E', '#378ADD'], PIE_REST = '#B4B2A9', PIE_TOP = 4;
+    const man = n => `${fmt(Math.round(n / 10000))}만`;
+    function renderWeight(items, many) {
+        const sec = $('weight-sec');
+        sec.hidden = !st.data.configured || !items.length;
+        if (sec.hidden) return;
+        const mode = ['item', 'country', 'broker'].includes(st.weight) ? st.weight : 'item';
+        [...$('w-modes').children].forEach(b => b.classList.toggle('on', b.dataset.w === mode));
+        $('w-modes').querySelector('[data-w="broker"]').hidden = !many;
+        const groups = new Map();
+        for (const i of items) {
+            const id = mode === 'item' ? `${i.country}:${i.symbol}` : mode === 'country' ? i.country : i.broker;
+            const label = mode === 'item' ? i.name : mode === 'country' ? (i.country === 'US' ? '해외' : '국내') : i.broker;
+            const g = groups.get(id) || { label, value: 0, items: [] };
+            g.value += i.value_krw;
+            g.items.push(i);
+            groups.set(id, g);
+        }
+        let list = [...groups.values()].filter(g => g.value > 0).sort((a, b) => b.value - a.value);
+        const total = list.reduce((s, g) => s + g.value, 0);
+        if (list.length > PIE_TOP + 1) {
+            const rest = list.slice(PIE_TOP);
+            list = [...list.slice(0, PIE_TOP), { label: `기타 ${rest.length}${mode === 'broker' ? '곳' : '종목'}`, value: rest.reduce((s, g) => s + g.value, 0), items: [], rest: true }];
+        }
+        list.forEach((g, n) => { g.color = g.rest ? PIE_REST : PIE_COLORS[n % PIE_COLORS.length]; });
+        st.pie = list;
+        // 도넛: 반지름 40, 둘레를 비율만큼 나눠 칠함
+        const C = 2 * Math.PI * 40;
+        let acc = 0;
+        const arcs = total ? list.map((g, n) => {
+            const len = g.value / total * C;
+            const arc = `<circle cx="50" cy="50" r="40" stroke="${g.color}" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-acc).toFixed(2)}" data-i="${n}"/>`;
+            acc += len;
+            return arc;
+        }).join('') : '';
+        $('w-pie').innerHTML = `<svg viewBox="0 0 100 100" role="img" aria-label="비중 원그래프">
+            <g transform="rotate(-90 50 50)" fill="none" stroke-width="16">${arcs}</g>
+            <text x="50" y="46" text-anchor="middle" font-size="9" fill="#5F6673">${items.length}종목</text>
+            <text x="50" y="60" text-anchor="middle" font-size="11.5" font-weight="700" fill="#111827">${man(total)}</text></svg>`;
+        $('w-legend').innerHTML = list.map((g, n) => `<button type="button" class="w-row" data-i="${n}"${g.rest || mode !== 'item' ? ' disabled' : ''}>
+            <i style="background:${g.color}"></i><span>${esc(g.label)}</span><b>${(total ? g.value / total * 100 : 0).toFixed(1)}%</b></button>`).join('');
+        const merged = mode === 'item' && [...groups.values()].some(g => new Set(g.items.map(i => i.broker)).size > 1);
+        $('w-note').textContent = merged ? '같은 종목은 증권사가 달라도 합쳐서 · 누르면 그 종목' : mode === 'item' ? '누르면 그 종목' : '';
+    }
+    // 종목 비중의 조각·줄을 누르면 그 종목 상세 (증권사가 여럿이면 평가금액이 큰 쪽)
+    function openPie(e) {
+        const el = e.target.closest('[data-i]');
+        if (!el || st.weight !== 'item' && st.weight) return;
+        const g = (st.pie || [])[Number(el.dataset.i)];
+        if (!g || g.rest || !g.items.length) return;
+        const top = [...g.items].sort((a, b) => b.value_krw - a.value_krw)[0];
+        history.pushState({ fromList: 1 }, '', '#' + encodeURIComponent(top.key));
+        route();
+    }
+    $('w-pie').addEventListener('click', openPie);
+    $('w-legend').addEventListener('click', openPie);
+    $('w-modes').addEventListener('click', e => {
+        const b = e.target.closest('[data-w]');
+        if (!b) return;
+        st.weight = b.dataset.w;
+        storageSet('stocks_weight', st.weight === 'item' ? '' : st.weight);
+        renderWeight(filtered(), (new Set(((st.data && st.data.items) || []).map(i => i.broker))).size > 1);
+    });
+
     $('chips').addEventListener('click', e => {
         const b = e.target.closest('[data-c]');
         if (!b) return;
@@ -336,9 +404,70 @@
             <polyline fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${line}"/>
             <circle cx="${x(points.length - 1)}" cy="${y(vals[vals.length - 1])}" r="3" fill="${color}"/>
             <text x="1" y="${H - 4}" font-size="11" fill="#8B919C">${label(points[0][0])}</text>
-            <text x="${W - 1}" y="${H - 4}" text-anchor="end" font-size="11" fill="#8B919C">${label(points[points.length - 1][0])}</text></svg>`;
+            <text x="${W - 1}" y="${H - 4}" text-anchor="end" font-size="11" fill="#8B919C">${label(points[points.length - 1][0])}</text>
+            <g id="cross" display="none" pointer-events="none">
+                <rect id="cross-fade" y="0" height="${H - bottom + 2}" fill="#FFFFFF" fill-opacity="0.6"/>
+                <line id="cross-line" y1="${top - 4}" y2="${H - bottom + 2}" stroke="#5F6673" stroke-width="1"/>
+                <circle id="cross-dot" r="4.5" fill="${color}" stroke="#FFFFFF" stroke-width="2"/>
+                <rect id="cross-tip" y="0" height="20" rx="5" fill="#111827"/>
+                <text id="cross-text" y="14" text-anchor="middle" font-size="11" fill="#FFFFFF"></text>
+            </g></svg>`;
         $('chart-note').hidden = !showAvg;
+        st.chart = { points, x, y, W, range, cur };
+        st.crossing = false;
     }
+
+    // ---- 차트를 짚으면(손가락·마우스) 그날 날짜·가격: 세로선·점·말풍선, 짚은 곳 뒤는 흐리게, 맨 위 큰 숫자도 그날 가격으로.
+    // 손가락을 떼거나 마우스가 나가면 다시 현재가
+    const WD = '일월화수목금토';
+    function crossLabel(s, range, long) {
+        const d = new Date(s), hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        if (range === '1d') return hm;
+        const thisYear = d.getFullYear() === new Date().getFullYear();
+        if (!long) return `${thisYear ? '' : `${String(d.getFullYear()).slice(2)}/`}${d.getMonth() + 1}/${d.getDate()}`;
+        return `${thisYear ? '' : `${d.getFullYear()}년 `}${d.getMonth() + 1}월 ${d.getDate()}일 (${WD[d.getDay()]})`;
+    }
+    function showCross(e) {
+        const c = st.chart, svg = $('chart').querySelector('svg');
+        if (!c || !svg || !st.detail) return;
+        const box = svg.getBoundingClientRect();
+        const n = c.points.length - 1;
+        const idx = Math.max(0, Math.min(n, Math.round((e.clientX - box.left) / box.width * n)));
+        const [ts, price] = c.points[idx];
+        const px = c.x(idx), py = c.y(price);
+        $('cross').setAttribute('display', '');
+        $('cross-fade').setAttribute('x', px);
+        $('cross-fade').setAttribute('width', Math.max(0, c.W - px));
+        ['x1', 'x2'].forEach(a => $('cross-line').setAttribute(a, px));
+        $('cross-dot').setAttribute('cx', px);
+        $('cross-dot').setAttribute('cy', py);
+        const text = $('cross-text');
+        text.textContent = `${crossLabel(ts, c.range, false)} · ${money(price, c.cur)}`;
+        const w = text.getComputedTextLength() + 16;
+        const cx = Math.max(w / 2, Math.min(c.W - w / 2, px));
+        text.setAttribute('x', cx);
+        $('cross-tip').setAttribute('x', cx - w / 2);
+        $('cross-tip').setAttribute('width', w);
+        // 맨 위: 그날 가격 · 날짜 · 평단 대비
+        const avg = st.detail.item.avg_price;
+        $('d-price').textContent = money(price, c.cur);
+        const vs = avg > 0 ? (price - avg) / avg : null;
+        $('d-change').innerHTML = `<span class="lbl">${crossLabel(ts, c.range, true)}${c.range === '1d' ? '' : ' 종가'}${vs == null ? '' : ' · '}</span>`
+            + (vs == null ? '' : `<span class="${cls(vs)}">평단 대비 ${pct(vs)}</span>`);
+        st.crossing = true;
+    }
+    function hideCross() {
+        if (!st.crossing) return;
+        st.crossing = false;
+        const g = $('cross');
+        if (g) g.setAttribute('display', 'none');
+        if (st.detail) renderDetail();
+    }
+    $('chart').addEventListener('pointerdown', showCross);
+    $('chart').addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || st.crossing) showCross(e); });
+    $('chart').addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') hideCross(); });
+    $('chart').addEventListener('pointercancel', hideCross);
+    $('chart').addEventListener('pointerleave', hideCross);
     let resizeTimer = null;
     window.addEventListener('resize', () => {
         clearTimeout(resizeTimer);

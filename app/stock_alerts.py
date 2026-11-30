@@ -6,6 +6,7 @@
 - 평단 돌파: 장이 열린 동안 현재가가 평균 단가를 넘어서거나(본전 회복) 아래로 내려가면. 평단 근처에서 오르내릴 때
   여러 번 오지 않게 ±0.3%를 넘어야 바뀐 것으로 보고, 같은 쪽은 하루 한 번
 - 연결 오류: 토스에서 시세를 3번 잇달아 못 받으면 하루 한 번, 다시 받으면 '다시 받아요' 한 번
+- 토스를 확인할 때마다 자산 추이(stock_history)의 오늘 줄도 지금 값으로 저장 (stocks.record_history)
 - 보낸 것·평단 위치는 DB meta(stock_alerts)에 둠 (재시작해도 같은 알림을 다시 보내지 않게). 일주일 지난 기록은 지움
 """
 import html
@@ -205,6 +206,11 @@ def tick(now=None, send=None):
         return out
 
     s = stocks.state()
+    # ---- 자산 추이: 오늘 줄을 지금 값으로 (그날 마지막 값이 남음)
+    try:
+        stocks.record_history(s, now)
+    except Exception as e:
+        log_msg(f"[주식 알림] 자산 추이 저장 실패: {short_err(e)}", "WARN")
     # ---- 연결 오류: 잇달아 못 받으면 하루 한 번, 다시 받으면 한 번
     if s['errors']:
         st['err'] += 1
