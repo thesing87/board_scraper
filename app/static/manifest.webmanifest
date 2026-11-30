@@ -1,7 +1,7 @@
 {
-  "name": "키워드 모니터",
-  "short_name": "키워드 모니터",
-  "description": "에펨코리아·디시인사이드 키워드 글 모아보기",
+  "name": "내 대시보드",
+  "short_name": "내 대시보드",
+  "description": "키워드 글·실거래가·가계부·주식을 한곳에서 보는 개인 대시보드",
   "lang": "ko",
   "start_url": "/",
   "scope": "/",
