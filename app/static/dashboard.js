@@ -555,7 +555,8 @@ async function loadStocks() {
         const k = `${i.country}:${i.symbol}`, prev = bySymbol.get(k);
         if (!prev || i.value_krw > prev.value_krw) bySymbol.set(k, i);
     });
-    const movers = [...bySymbol.values()].sort((a, b) => Math.abs(b.day_rate) - Math.abs(a.day_rate)).slice(0, STOCK_MOVERS);
+    // 모두 그려 두고 fitStockMovers가 카드 크기에 맞춰 보일 줄 수를 정함
+    const movers = [...bySymbol.values()].sort((a, b) => Math.abs(b.day_rate) - Math.abs(a.day_rate));
     $('stocks-body').innerHTML = `<div class="stk">
         <span class="stk-label">총 평가금액</span>
         <span class="stk-big">${won(t.value)}</span>
@@ -565,8 +566,32 @@ async function loadStocks() {
         ${movers.length ? `<span class="stk-label stk-movers-title">오늘 많이 움직인 종목</span>
         <span class="stk-movers">${movers.map(i => `<a class="stk-mover" href="/stocks/#${encodeURIComponent(i.key)}">
             <span class="stk-name">${esc(i.name)}</span>
-            <span class="stk-price">${stockPrice(i.price, i.currency)}<span class="stk-chip ${stockCls(i.day_rate) || 'is-flat'}">${stockPct(i.day_rate)}</span></span></a>`).join('')}</span>` : ''}
+            <span class="stk-price">${stockPrice(i.price, i.currency)}<span class="stk-chip ${stockCls(i.day_rate) || 'is-flat'}">${stockPct(i.day_rate)}</span></span></a>`).join('')}
+        <span class="stk-more" id="stk-more"></span></span>` : ''}
     </div>`;
+    fitStockMovers();
+}
+
+// 오늘 많이 움직인 종목: 카드 높이를 정하지 않았으면 3개, 편집에서 카드를 키웠으면 남는 자리만큼 더 (키워드 게시판 카드와 같은 방식).
+// 다 보이지 않으면 맨 아래 '외 n종목 · 늘리면 더 보여요'
+function fitStockMovers() {
+    const card = $('card-stocks'), body = $('stocks-body');
+    const rows = [...body.querySelectorAll('.stk-mover')], more = $('stk-more');
+    if (!rows.length || !more) return;
+    const shown = n => {
+        rows.forEach((r, i) => { r.hidden = i >= n; });
+        const rest = rows.length - Math.min(n, rows.length);
+        more.hidden = !rest;
+        more.textContent = rest ? `외 ${rest}종목 · 늘리면 더 보여요` : '';
+    };
+    let n = Math.min(STOCK_MOVERS, rows.length);
+    shown(n);
+    if (!card.style.height) return;
+    while (n < rows.length) {
+        shown(n + 1);
+        if (body.scrollHeight > body.clientHeight) { shown(n); break; }
+        n += 1;
+    }
 }
 
 // ==========================================
@@ -633,9 +658,11 @@ function contentHeight(card) {
     const fixed = card.style.height;
     card.style.height = '';
     if (card.id === 'card-board') fitBoardPosts();
+    if (card.id === 'card-stocks') fitStockMovers();
     const height = Math.ceil(card.getBoundingClientRect().height);
     card.style.height = fixed;
     if (card.id === 'card-board') fitBoardPosts();
+    if (card.id === 'card-stocks') fitStockMovers();
     return height;
 }
 
@@ -653,6 +680,7 @@ function applyLayout() {
         card.style.height = `${Math.max(c.h, contentHeight(card))}px`;
     });
     fitBoardPosts();
+    fitStockMovers();
     syncRowSpans();
     grid.classList.add('is-ready');
 }
@@ -834,6 +862,8 @@ new ResizeObserver(syncRowSpans).observe(grid);
 DEFAULT_LAYOUT.forEach(({ id }) => new ResizeObserver(syncRowSpans).observe(cardOf(id)));
 // 키워드 게시판 카드 크기가 바뀌면(편집에서 늘리고 줄임, 화면 너비) 최근 수집한 글 수를 다시 맞춤
 new ResizeObserver(() => fitBoardPosts()).observe(cardOf('card-board'));
+// 주식 카드도 크기가 바뀌면 오늘 많이 움직인 종목 줄 수를 다시 맞춤
+new ResizeObserver(() => fitStockMovers()).observe(cardOf('card-stocks'));
 narrowScreen.addEventListener('change', applyLayout);
 
 // ==========================================

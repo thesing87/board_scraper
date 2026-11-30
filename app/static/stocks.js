@@ -126,20 +126,28 @@
     });
     window.stocksAuto = () => ({ open: marketOpen(), scheduled: autoTimer != null });   // 시험용
 
-    // ---- 보기 전환 (# 없음: 목록, #toss-…·#m-…: 상세). 뒤로가기로 목록에 돌아옴
+    // ---- 보기 전환 (# 없음: 목록, #weight: 비중, #toss-…·#m-…: 상세). 뒤로가기로 앞 화면에 돌아옴
     function route() {
         const key = decodeURIComponent(location.hash.slice(1));
+        if (key === 'weight' && st.data) { showWeight(); return; }
         if (key && st.data) { showDetail(key); return; }
-        $('detail-view').hidden = true;
+        $('detail-view').hidden = $('weight-view').hidden = true;
         $('list-view').hidden = false;
         renderList();
     }
     window.addEventListener('hashchange', () => { if (st.me && st.me.admin) route(); });
-    $('back').addEventListener('click', () => {
+    // 목록에서 들어왔으면 뒤로가기, 주소로 바로 들어왔으면 목록으로
+    function goBack() {
         if (history.state && history.state.fromList) { history.back(); return; }
         history.replaceState(null, '', location.pathname);
         route();
-    });
+    }
+    $('back').addEventListener('click', goBack);
+    $('w-back').addEventListener('click', goBack);
+    function go(hash) {
+        history.pushState({ fromList: 1 }, '', '#' + encodeURIComponent(hash));
+        route();
+    }
 
     // ==========================================
     // 목록
@@ -198,7 +206,7 @@
                     <small>${k('평단')}${money(i.avg_price, i.currency)} · ${qty(i.quantity)}주${many ? ` · ${esc(short(i.broker))}` : ''}</small></div>
                 <div class="v">${k('평가')}${won(i.value_krw)}${right}</div></div>`;
         }).join('') : `<p class="none">${all.length ? '이 조건의 종목이 없어요' : '아직 종목이 없어요'}</p>`;
-        renderWeight(filtered(), many);
+        renderWeightBar(filtered());
         // 예수금 (토스만): 원화, 달러가 있으면 달러도
         const cash = d.cash, showCash = cash && (!st.acct || st.acct === '토스증권') && st.country === 'all';
         $('cash').hidden = !showCash;
@@ -210,13 +218,9 @@
     // ---- 비중 원그래프: 지금 거른 종목(국내/해외·계좌)으로. 종목은 같은 종목을 증권사가 달라도 합침, 4위까지 따로 나머지는 기타
     const PIE_COLORS = ['#1D9E75', '#7F77DD', '#EF9F27', '#D4537E', '#378ADD'], PIE_REST = '#B4B2A9', PIE_TOP = 4;
     const man = n => `${fmt(Math.round(n / 10000))}만`;
-    function renderWeight(items, many) {
-        const sec = $('weight-sec');
-        sec.hidden = !st.data.configured || !items.length;
-        if (sec.hidden) return;
-        const mode = ['item', 'country', 'broker'].includes(st.weight) ? st.weight : 'item';
-        [...$('w-modes').children].forEach(b => b.classList.toggle('on', b.dataset.w === mode));
-        $('w-modes').querySelector('[data-w="broker"]').hidden = !many;
+    const manyBrokers = () => new Set(((st.data && st.data.items) || []).map(i => i.broker)).size > 1;
+    // 묶음: [{label, value, items, color, rest}] (큰 것부터, 4위까지 + 기타), total, groups(합치기 전 전체)
+    function weightGroups(items, mode) {
         const groups = new Map();
         for (const i of items) {
             const id = mode === 'item' ? `${i.country}:${i.symbol}` : mode === 'country' ? i.country : i.broker;
@@ -233,6 +237,38 @@
             list = [...list.slice(0, PIE_TOP), { label: `기타 ${rest.length}${mode === 'broker' ? '곳' : '종목'}`, value: rest.reduce((s, g) => s + g.value, 0), items: [], rest: true }];
         }
         list.forEach((g, n) => { g.color = g.rest ? PIE_REST : PIE_COLORS[n % PIE_COLORS.length]; });
+        return { list, total, groups };
+    }
+    // 목록 합계 카드: 종목 비중 얇은 막대 + '비중 보기 · 1위 종목 n%' (누르면 비중 화면)
+    function renderWeightBar(items) {
+        const on = !!(st.data.configured && items.length);
+        $('w-bar').hidden = $('w-open').hidden = !on;
+        if (!on) return;
+        const { list, total } = weightGroups(items, 'item');
+        if (!total) { $('w-bar').hidden = $('w-open').hidden = true; return; }
+        $('w-bar').innerHTML = list.map(g => `<i style="width:${(g.value / total * 100).toFixed(2)}%;background:${g.color}"></i>`).join('');
+        $('w-top').textContent = `· ${list[0].label} ${Math.round(list[0].value / total * 100)}%`;
+    }
+    $('w-open').addEventListener('click', () => go('weight'));
+
+    function showWeight() {
+        $('list-view').hidden = $('detail-view').hidden = true;
+        $('weight-view').hidden = false;
+        renderWeight(filtered(), manyBrokers());
+    }
+    function renderWeight(items, many) {
+        const mode = ['item', 'country', 'broker'].includes(st.weight) ? st.weight : 'item';
+        [...$('w-modes').children].forEach(b => b.classList.toggle('on', b.dataset.w === mode));
+        $('w-modes').querySelector('[data-w="broker"]').hidden = !many;
+        // 목록에서 고른 국내/해외·계좌가 있으면 제목 옆에
+        $('w-scope').textContent = [st.country === 'KR' ? '국내' : st.country === 'US' ? '해외' : '', st.acct].filter(Boolean).join(' · ');
+        if (!items.length) {
+            $('w-pie').innerHTML = '';
+            $('w-legend').innerHTML = '<p class="none">종목이 없어요</p>';
+            $('w-note').textContent = '';
+            return;
+        }
+        const { list, total, groups } = weightGroups(items, mode);
         st.pie = list;
         // 도넛: 반지름 40, 둘레를 비율만큼 나눠 칠함
         const C = 2 * Math.PI * 40;
@@ -259,8 +295,7 @@
         const g = (st.pie || [])[Number(el.dataset.i)];
         if (!g || g.rest || !g.items.length) return;
         const top = [...g.items].sort((a, b) => b.value_krw - a.value_krw)[0];
-        history.pushState({ fromList: 1 }, '', '#' + encodeURIComponent(top.key));
-        route();
+        go(top.key);
     }
     $('w-pie').addEventListener('click', openPie);
     $('w-legend').addEventListener('click', openPie);
@@ -269,7 +304,7 @@
         if (!b) return;
         st.weight = b.dataset.w;
         storageSet('stocks_weight', st.weight === 'item' ? '' : st.weight);
-        renderWeight(filtered(), (new Set(((st.data && st.data.items) || []).map(i => i.broker))).size > 1);
+        renderWeight(filtered(), manyBrokers());
     });
 
     $('chips').addEventListener('click', e => {
@@ -296,7 +331,7 @@
     function showDetail(key) {
         const item = (st.data.items || []).find(i => i.key === key);
         if (!item) { history.replaceState(null, '', location.pathname); route(); return; }
-        $('list-view').hidden = true;
+        $('list-view').hidden = $('weight-view').hidden = true;
         $('detail-view').hidden = false;
         window.scrollTo(0, 0);
         st.detail = { key, item, extra: null };

@@ -57,10 +57,16 @@ try:
     # 오른쪽은 라벨: 평가 · 수익
     right = js("return document.querySelector('#rows .row .v').textContent.replace(/\\s+/g, ' ').trim()")
     assert right == '평가 1,608,230원수익 +232,130 (+16.9%)', right
-    # ---- 비중 원그래프: 종목(4위까지 따로) · 국내/해외 · 증권사, 누르면 그 종목
+    # ---- 비중: 목록엔 얇은 막대와 '비중 보기 · 1위 n%' 줄만, 원그래프는 들어가야 보임 (#weight)
+    total = 1608230 + 868800 + 778000
+    assert not vis('weight-view') and vis('w-bar') and js("return document.querySelectorAll('#w-bar i').length") == 3
+    assert txt('w-open') == f'비중 보기 · 애플 {round(1608230 / total * 100)}%›', txt('w-open')
+    click('#w-open')
+    wait(lambda: vis('weight-view'))
+    assert not vis('list-view') and js("return location.hash") == '#weight'
+    # 원그래프: 종목(4위까지 따로) · 국내/해외 · 증권사, 누르면 그 종목
     assert vis('weight-sec') and js("return document.querySelectorAll('#w-pie circle[data-i]').length") == 3
     legend = js("return [...document.querySelectorAll('#w-legend .w-row')].map(r => r.textContent.replace(/\\s+/g, ' ').trim())")
-    total = 1608230 + 868800 + 778000
     assert legend == [f'애플{1608230 / total * 100:.1f}%', f'삼성전자{868800 / total * 100:.1f}%', f'카카오{778000 / total * 100:.1f}%'], legend
     assert '3종목' in txt('w-pie') and f'{round(total / 10000):,}만' in txt('w-pie'), txt('w-pie')
     click('#w-modes [data-w="country"]'); time.sleep(.2)
@@ -70,13 +76,24 @@ try:
     assert js("return localStorage.getItem('stocks_weight')") == 'broker'
     click('#w-modes [data-w="item"]'); time.sleep(.2)
     assert js("return localStorage.getItem('stocks_weight')") is None
-    # 해외만 고르면 비중도 해외만
+    d.save_screenshot(os.path.join(SHOTS, '1b_weight.png'))
+    # 원그래프 종목을 누르면 그 종목 상세, 뒤로가면 비중, 또 뒤로가면 목록
+    click('#w-legend .w-row[data-i="2"]')
+    wait(lambda: vis('detail-view'))
+    assert js("return location.hash").startswith('#m-'), js("return location.hash")
+    d.back(); wait(lambda: vis('weight-view'))
+    click('#w-back'); wait(lambda: vis('list-view'))
+    assert js("return location.hash") == ''
+    # 목록에서 해외만 고르면 비중 화면도 해외만 (제목 옆에 '해외')
     click('#chips [data-c="US"]'); time.sleep(.2)
-    assert js("return [...document.querySelectorAll('#w-legend .w-row span')].map(s => s.textContent)") == ['애플']
-    click('#chips [data-c="all"]'); time.sleep(.2)
-    click('#w-legend .w-row[data-i="2"]'); time.sleep(.5)
-    assert js("return location.hash") == '#m-1' or js("return location.hash").startswith('#m-'), js("return location.hash")
+    assert js("return document.querySelectorAll('#w-bar i').length") == 1
+    click('#w-open'); wait(lambda: vis('weight-view'))
+    assert js("return [...document.querySelectorAll('#w-legend .w-row span')].map(s => s.textContent)") == ['애플'] and txt('w-scope') == '해외'
     d.back(); wait(lambda: vis('list-view'))
+    click('#chips [data-c="all"]'); time.sleep(.2)
+    # 주소로 바로 들어와도 비중 화면, '‹ 목록'은 목록으로
+    d.get(BASE + '/stocks/#weight'); wait(lambda: vis('weight-view'))
+    click('#w-back'); wait(lambda: vis('list-view'))
     assert js("return document.querySelector('#rows .row.manual .v small').classList.contains('down')")
     assert '예수금' in txt('cash') and '132,400원' in txt('cash')
     assert js("return [...document.querySelectorAll('#chips button')].map(b => b.textContent)") == ['전체 3', '국내 2', '해외 1'] and vis('acct')
@@ -201,16 +218,42 @@ try:
 
     # ---- 대시보드 주식 카드 (관리자 기기): 가계부 로그인이 없어도 관리자 키로 로그인해 보임,
     # 머리 줄은 계좌 · 기준 시각 · 장 중, 합계, 오늘 많이 움직인 종목 3개(같은 종목은 한 번), 누르면 그 종목
+    # 종목을 둘 더 (키움 SK하이닉스, 엔비디아) → 움직인 종목 5개
+    T.TOSS['info'].update({'000660': {'symbol': '000660', 'name': 'SK하이닉스', 'market': 'KOSPI', 'currency': 'KRW'},
+                           'NVDA': {'symbol': 'NVDA', 'name': '엔비디아', 'market': 'NASDAQ', 'currency': 'USD'}})
+    T.TOSS['prices'].update({'000660': '1191000', 'NVDA': '150.49'})
+    T.TOSS['prev'].update({'000660': '1111000', 'NVDA': '149.30'})
+    for sym, q, a in (('000660', 2, 1500000), ('NVDA', 3, 120)):
+        assert T.call('/api/ledger/stocks', {'action': 'add', 'broker': '키움증권', 'symbol': sym, 'quantity': q, 'avg_price': a}, T.admin)[0] == 200
+    stocks.clear_cache()
     d.delete_all_cookies()
     d.get(BASE + '/')
     wait(lambda: vis('card-stocks') and '총 평가금액' in txt('stocks-body'))
     total = f"{round(stocks.state()['totals']['value']):,}원"
     assert txt('stocks-sub').endswith('기준 · 장 중') and txt('stocks-sub').startswith('토스 · 키움'), txt('stocks-sub')
     assert total in txt('stocks-body') and '오늘 +' in txt('stocks-body') and '총 수익' in txt('stocks-body'), txt('stocks-body')
-    movers = js("return [...document.querySelectorAll('#stocks-body .stk-mover')].map(a => [a.querySelector('.stk-name').textContent, a.querySelector('.stk-chip').textContent, a.getAttribute('href')])")
+    shown_movers = lambda: js("return [...document.querySelectorAll('#stocks-body .stk-mover')].filter(a => !a.hidden).map(a => [a.querySelector('.stk-name').textContent, a.querySelector('.stk-chip').textContent, a.getAttribute('href')])")
+    movers = shown_movers()
     rates = sorted(((abs(i['day_rate']), i['name']) for i in stocks.state()['items'] if i['day_rate'] is not None), reverse=True)
-    assert [m[0] for m in movers] == [n for _, n in rates[:3]], (movers, rates)
+    assert len(rates) == 5 and [m[0] for m in movers] == [n for _, n in rates[:3]], (movers, rates)
     assert all(m[2].startswith('/stocks/#') for m in movers)
+    # 기본 크기는 3개 + '외 2종목 · 늘리면 더 보여요'
+    assert vis('stk-more') and txt('stk-more') == '외 2종목 · 늘리면 더 보여요', txt('stk-more')
+    # 편집에서 키운 크기(이 기기에 저장된 높이)면 들어가는 만큼 더 — 넉넉하면 5개 모두, '외' 줄 없음
+    js("localStorage.setItem('dashboard_layout_v1', JSON.stringify([{id: 'card-stocks', w: 12, h: 900}]))")
+    d.get(BASE + '/')
+    wait(lambda: vis('card-stocks') and len(shown_movers()) == 5)
+    assert not vis('stk-more')
+    # 조금만 키우면 그만큼만 (3개보다 많고 5개보다 적게), 내용이 카드 밖으로 넘치지 않음
+    base_h = js("const c = document.getElementById('card-stocks'); c.style.height = ''; fitStockMovers(); return Math.ceil(c.getBoundingClientRect().height)")
+    js(f"localStorage.setItem('dashboard_layout_v1', JSON.stringify([{{id: 'card-stocks', w: 12, h: {base_h + 45}}}]))")
+    d.get(BASE + '/')
+    wait(lambda: vis('card-stocks') and len(shown_movers()) == 4)
+    assert txt('stk-more') == '외 1종목 · 늘리면 더 보여요'
+    assert js("const b = document.getElementById('stocks-body'); return b.scrollHeight <= b.clientHeight")
+    js("localStorage.removeItem('dashboard_layout_v1')")
+    d.get(BASE + '/')
+    wait(lambda: vis('card-stocks') and len(shown_movers()) == 3)
     # 기본 배치에서 카드 혜택 바로 다음
     order = js("return [...document.querySelectorAll('#dash-grid > .card')].sort((a, b) => +a.style.order - +b.style.order).map(c => c.id)")
     assert order.index('card-stocks') == order.index('card-benefit') + 1, order

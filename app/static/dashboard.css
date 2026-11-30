@@ -68,6 +68,8 @@ a { color: inherit; text-decoration: none; }
 .stk-movers { display: flex; flex-direction: column; }
 .stk-mover { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--divider); }
 .stk-mover:hover .stk-name { color: var(--accent); }
+.stk-mover[hidden], .stk-more[hidden] { display: none; }
+.stk-more { padding-top: 7px; border-top: 1px solid var(--divider); font-size: 12px; color: var(--faint); }
 .stk-name { min-width: 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stk-price { white-space: nowrap; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stk-chip { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 5px; font-size: 12px; font-weight: 700; vertical-align: 1px; }

@@ -51,14 +51,9 @@
                 <div class="line"><span class="lbl">총 수익</span> <b id="sum-pl"></b></div>
                 <div class="line"><span class="lbl">오늘</span> <b id="sum-day"></b></div>
                 <p class="msg" id="errors" role="alert"></p>
-            </section>
-            <!-- 비중 원그래프: 종목(같은 종목은 증권사가 달라도 합침)·국내/해외·증권사. 4위까지 따로, 나머지는 기타 -->
-            <section class="sec weight" id="weight-sec" hidden>
-                <div class="w-head"><b>비중</b><div class="w-modes" id="w-modes">
-                    <button type="button" data-w="item">종목</button><button type="button" data-w="country">국내·해외</button><button type="button" data-w="broker">증권사</button>
-                </div></div>
-                <div class="w-body"><div class="w-pie" id="w-pie"></div><div class="w-legend" id="w-legend"></div></div>
-                <p class="foot left" id="w-note"></p>
+                <!-- 비중: 얇은 막대와 '비중 보기' 한 줄만, 누르면 비중 화면(#weight) -->
+                <div class="w-bar" id="w-bar" aria-hidden="true" hidden></div>
+                <button type="button" class="w-open" id="w-open" hidden><span>비중 보기 <small id="w-top"></small></span><span class="chev">›</span></button>
             </section>
             <section class="sec">
                 <div class="filters">
@@ -75,6 +70,19 @@
                 <div class="cash" id="cash" hidden></div>
                 <button type="button" class="add-btn" id="add-open">＋ 다른 증권사 주식 추가</button>
                 <p class="foot">조회만 해요 · 주문은 토스증권 앱에서</p>
+            </section>
+        </div>
+
+        <!-- 비중 화면 (#weight): 종목(같은 종목은 증권사가 달라도 합침)·국내/해외·증권사. 4위까지 따로, 나머지는 기타.
+             목록에서 고른 국내/해외·계좌 그대로 -->
+        <div id="weight-view" hidden>
+            <button type="button" class="back" id="w-back">‹ 목록</button>
+            <section class="sec weight" id="weight-sec">
+                <div class="w-head"><b>비중 <small id="w-scope"></small></b><div class="w-modes" id="w-modes">
+                    <button type="button" data-w="item">종목</button><button type="button" data-w="country">국내·해외</button><button type="button" data-w="broker">증권사</button>
+                </div></div>
+                <div class="w-body"><div class="w-pie" id="w-pie"></div><div class="w-legend" id="w-legend"></div></div>
+                <p class="foot left" id="w-note"></p>
             </section>
         </div>
 
