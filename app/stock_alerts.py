@@ -1,6 +1,8 @@
 """주식 텔레그램 알림 (키워드 알림과 같은 대화방). 웹서버 안에서 1분마다 따로 돎 (web_server.run_api_server)
 
-- 아침 8시: 지금 수익 현황 (총 평가·총 수익, 지난밤 미국장 결과, 종목별 수익률) — 매일, 8시대에 한 번
+- 아침 8시: 지금 수익 현황 (어제 하루, 총 평가·총 수익, 종목별 수익률) — 매일, 8시대에 한 번
+  어제 하루 = 어제 국내장(장 중·마감 때 남긴 국내 종목 오늘 손익) + 지난밤 미국장(아침에 받은 토스 값)과 많이 오르내린 종목.
+  어제 장이 없었으면 오늘 국내장이 열리는 날(월요일·연휴 뒤)만 지난 거래일 것을, 아니면(일요일 등) 빼고 보냄
 - 국내장 마감: 정규장이 끝나고 10분 뒤 국내 종목의 오늘 결과 (휴장일엔 없음, 토스 장 운영 정보). 미국장 결과는 아침 8시 알림에
 - 급등락: 장이 열린 동안 종목이 오늘 ±5%·±10%, 전체가 ±3%·±6%를 넘으면 단계마다 하루 한 번
 - 평단 돌파: 장이 열린 동안 현재가가 평균 단가를 넘어서거나(본전 회복) 아래로 내려가면. 평단 근처에서 오르내릴 때
@@ -29,6 +31,7 @@ TOTAL_LEVELS = (3, 6)                    # 전체 오늘 등락 %
 AVG_BAND = 0.003                         # 평단 위·아래를 바꿔 보는 폭
 ERROR_STREAK = 3
 MORNING_ITEMS = 10
+MOVERS = 3                               # 어제 하루의 오른·내린 종목 수
 META_KEY = 'stock_alerts'
 KEEP_DAYS = 7
 WD = '월화수목금토일'
@@ -99,14 +102,91 @@ def _url(key=''):
 # ==========================================
 # 알림 글
 # ==========================================
-def build_morning(s, now, us_closed_recently):
+def _kr_snapshot(items, today):
+    """국내 종목의 오늘 손익을 남겨 둠 (다음 날 아침 '어제 하루'에 씀). 장 중·마감 때마다 덮어써서 마지막 값이 남음"""
+    keep = ('country', 'symbol', 'name', 'broker', 'source', 'value_krw', 'day_krw', 'day_rate')
+    kr = [{k: i[k] for k in keep} for i in items if i['country'] == 'KR' and i['day_krw'] is not None]
+    return {'day': today, 'items': kr} if kr else None
+
+
+def last_sessions(now):
+    """마지막으로 끝난 정규장의 한국 날짜 {'KR': date, 'US': date}(미국은 장이 시작한 날)와 오늘 국내장이 열리는지.
+    장 운영 정보를 못 받으면 평일로 어림"""
+    out, kr_today = {}, None
+    for country in ('KR', 'US'):
+        try:
+            ss = stocks.sessions(country, now)
+            done = [start for start, end in ss if end <= now]
+            out[country] = max(done).astimezone(stocks.KST).date() if done else None
+            if country == 'KR':
+                kr_today = any(start.astimezone(stocks.KST).date() == now.date() for start, _ in ss)
+        except Exception as e:
+            log_msg(f"[주식 알림] 장 운영 정보 확인 실패 ({country}): {short_err(e)}", "DEBUG")
+            d = now.date() - timedelta(days=1)
+            while d.weekday() >= 5:
+                d -= timedelta(days=1)
+            out[country] = d
+    if kr_today is None:
+        kr_today = now.weekday() < 5
+    return out, kr_today
+
+
+def build_yesterday(items, kr_day, now, last, kr_today, many):
+    """아침 알림의 '어제 하루' 줄들 (없으면 []). 어제 장이 없었으면 오늘 국내장이 열리는 날만 지난 거래일 것을"""
+    days = [d for d in last.values() if d]
+    if not days:
+        return []
+    d = max(days)
+    yesterday = now.date() - timedelta(days=1)
+    if (d != yesterday and not kr_today) or (now.date() - d).days > 7:
+        return []
+    wd = WD[d.weekday()]
+    used, rows = [], []
+    if any(i['country'] == 'KR' for i in items):
+        if last.get('KR') != d:
+            rows.append('🇰🇷 국내장 휴장')
+        elif kr_day and kr_day.get('day') == d.strftime('%Y-%m-%d') and kr_day.get('items'):
+            day, rate = _day(kr_day['items'])
+            rows.append(f'🇰🇷 국내장 {_swon(day)} ({_pct(rate)})')
+            used += kr_day['items']
+    us = [i for i in items if i['country'] == 'US']
+    if us:
+        us = [i for i in us if i['day_krw'] is not None]
+        if last.get('US') != d:
+            rows.append('🇺🇸 미국장 휴장')
+        elif us:
+            day, rate = _day(us)
+            label = '지난밤 미국장' if d == yesterday else f'{wd}요일 밤 미국장'
+            rows.append(f'🇺🇸 {label} {_swon(day)} ({_pct(rate)})')
+            used += us
+    if not used:
+        return []
+    day, rate = _day(used)
+    title = f'어제 {d.month}/{d.day} ({wd})' if d == yesterday else f'지난 {wd}요일 {d.month}/{d.day}'
+    lines = [f'<b>📅 {title}  {_swon(day)} ({_pct(rate)})</b>'] + rows
+    # 같은 종목(증권사 여럿)은 하나로: 등락률은 평가금액이 큰 보유분
+    tops = [(g[0], html.escape(g[0]['name']) if len(g) > 1 else _name(g[0], many))
+            for g in _by_stock([i for i in used if i['day_rate'] is not None])]
+    ranked = sorted(tops, key=lambda x: -x[0]['day_rate'])
+    ups = [x for x in ranked if round(x[0]['day_rate'] * 100, 1) > 0][:MOVERS]
+    downs = [x for x in reversed(ranked) if round(x[0]['day_rate'] * 100, 1) < 0][:MOVERS]
+    if ups:
+        lines.append('▲ ' + ' · '.join(f"{n} {_pct(i['day_rate'])}" for i, n in ups))
+    if downs:
+        lines.append('▼ ' + ' · '.join(f"{n} {_pct(i['day_rate'])}" for i, n in downs))
+    return lines
+
+
+def build_morning(s, now, us_closed_recently, yesterday=()):
     t, items = s['totals'], sorted(s['items'], key=lambda i: -i['value_krw'])
     many = len({i['broker'] for i in items}) > 1
-    lines = [f"☀️ 아침 수익 현황 · {now.month}/{now.day} ({WD[now.weekday()]}) {now:%H:%M}", '',
-             f"총 평가 <b>{_won(t['value'])}</b>",
-             f"총 수익 <b>{_swon(t['pl'])} ({_pct(t['pl_rate'])})</b>"]
+    lines = [f"☀️ 아침 수익 현황 · {now.month}/{now.day} ({WD[now.weekday()]}) {now:%H:%M}", '']
+    if yesterday:
+        lines += list(yesterday) + ['']
+    lines += [f"총 평가 <b>{_won(t['value'])}</b>",
+              f"총 수익 <b>{_swon(t['pl'])} ({_pct(t['pl_rate'])})</b>"]
     us = [i for i in items if i['country'] == 'US' and i['day_krw'] is not None]
-    if us_closed_recently and us:
+    if not yesterday and us_closed_recently and us:
         day, rate = _day(us)
         lines.append(f"🇺🇸 지난밤 미국장 {_swon(day)} ({_pct(rate)})")
     if items:
@@ -245,8 +325,19 @@ def tick(now=None, send=None):
 
     items = s['items']
     many = len({i['broker'] for i in items}) > 1
+    # ---- 국내 종목 오늘 손익을 남겨 둠 (장 중·마감 때, 다음 날 아침 '어제 하루'에)
+    if open_.get('KR') or close_due:
+        snap = _kr_snapshot(items, today)
+        if snap:
+            st['kr_day'] = snap
     if morning_due:
-        fire('morning', build_morning(s, now, us_closed_recently))
+        try:
+            last, kr_today = last_sessions(now)
+            yday = build_yesterday(items, st.get('kr_day'), now, last, kr_today, many)
+        except Exception as e:
+            log_msg(f"[주식 알림] 어제 하루 계산 실패: {short_err(e)}", "WARN")
+            yday = []
+        fire('morning', build_morning(s, now, us_closed_recently, yday))
     if close_due and any(i['country'] == 'KR' for i in items):
         fire('close:KR', build_close(s, now))
     elif close_due:

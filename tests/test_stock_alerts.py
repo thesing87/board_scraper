@@ -39,12 +39,22 @@ def state():
         return {'configured': True, 'errors': ['토스증권이 이 서버의 요청을 막았어요. 허용 IP에 NAS 공인 IP가 있는지 확인해 주세요.'], 'items': [], 'totals': totals(items[:1])}
     return {'configured': True, 'errors': list(fake['errors']), 'items': items, 'totals': totals(items), 'cash': {'KRW': 135494.0}, 'rate': 1390}
 
+KR_HOLIDAYS = set()
+
 def sessions(country, now):
-    d = now.date()
-    if country == 'KR':
-        return [(datetime(d.year, d.month, d.day, 9, tzinfo=K), datetime(d.year, d.month, d.day, 15, 30, tzinfo=K))]
-    start = datetime(d.year, d.month, d.day, 23, 30, tzinfo=K) - timedelta(days=1)   # 어젯밤 23:30 ~ 오늘 6:00
-    return [(start, start + timedelta(hours=6, minutes=30))]
+    """토스 장 운영 정보처럼 전 영업일·오늘의 정규장. 국내 9:00~15:30, 미국은 한국 시각 그날 23:30 ~ 다음 날 6:00 (미국 날짜 = 한국 날짜 - 1)"""
+    def open_day(d):
+        return d.weekday() < 5 and not (country == 'KR' and d in KR_HOLIDAYS)
+    def session(d):
+        if country == 'KR':
+            return (datetime(d.year, d.month, d.day, 9, tzinfo=K), datetime(d.year, d.month, d.day, 15, 30, tzinfo=K))
+        start = datetime(d.year, d.month, d.day, 23, 30, tzinfo=K)
+        return (start, start + timedelta(hours=6, minutes=30))
+    today = now.date() - timedelta(days=1 if country == 'US' else 0)
+    prev = today - timedelta(days=1)
+    while not open_day(prev):
+        prev -= timedelta(days=1)
+    return [session(prev)] + ([session(today)] if open_day(today) else [])
 
 stocks.configured = lambda: True
 stocks.state = state
@@ -59,8 +69,12 @@ assert tick(at(30, 7, 59)) == [] and fake['calls'] == 0
 # ---- 아침 8시: 하루 한 번, 지난밤 미국장 결과(6시 마감), 종목별 수익률 (증권사가 여럿이라 직접 넣은 건 증권사도)
 out = tick(at(30, 8, 0))
 assert len(out) == 1 and out[0].startswith('☀️ 아침 수익 현황 · 11/30 (월) 08:00'), out
-assert '총 평가 <b>' in out[0] and '총 수익 <b>−' in out[0] and '🇺🇸 지난밤 미국장 +' in out[0] and '카카오(키움)' in out[0], out[0]
-assert out[0].index('SK하이닉스') < out[0].index('테슬라')   # 평가금액순
+assert '총 평가 <b>' in out[0] and '총 수익 <b>−' in out[0] and '카카오(키움)' in out[0], out[0]
+# 월요일: 어제(일)는 장이 없어 지난 금요일 것. 금요일 국내 손익은 남긴 게 없어(서버가 막 켜짐) 미국장만
+assert '<b>📅 지난 금요일 11/27  +' in out[0] and '🇺🇸 금요일 밤 미국장 +' in out[0] and '🇰🇷' not in out[0], out[0]
+assert '▲ 테슬라 +5.2%' in out[0] and '▼' not in out[0] and out[0].index('📅') < out[0].index('총 평가'), out[0]
+listed = out[0].split('종목별 수익률')[1]
+assert listed.index('SK하이닉스') < listed.index('테슬라')   # 평가금액순
 assert tick(at(30, 8, 30)) == [] and tick(at(30, 9, 0)) == []   # 같은 날 다시 안 보냄 (장도 닫힘)
 
 # ---- 국내장 중: SK하이닉스 +7.1% → 5% 알림, 전체 +3% 넘음 → 전체 알림, 평단은 처음이라 위치만
@@ -137,6 +151,28 @@ assert len(out) == 1 and out[0].startswith('☀️ 아침 수익 현황 · 12/1 
 assert [r['day'] for r in stocks.history()] == ['2026-11-30', '2026-12-01']   # 다음 날은 새 줄
 saved = stock_alerts._load()
 assert saved['sent']['morning'] == '2026-12-01' and saved['avg']['toss-005930'] == 'above'
+# 어제 하루: 어제 국내장(장 중에 마지막으로 남긴 값) + 지난밤 미국장, 오른 것·내린 것
+y = out[0]
+assert saved['kr_day']['day'] == '2026-11-30' and [x['symbol'] for x in saved['kr_day']['items']] == ['000660', '005930', '1'], saved['kr_day']
+kr = saved['kr_day']['items']
+kr_day = sum(x['day_krw'] for x in kr)
+assert f"🇰🇷 국내장 +{round(kr_day):,}원" in y and '🇺🇸 지난밤 미국장 +' in y, y
+assert y.startswith('☀️ 아침 수익 현황 · 12/1 (화) 08:00\n\n<b>📅 어제 11/30 (월)  +'), y
+assert '▲ SK하이닉스 +10.5% · 테슬라 +5.2% · 삼성전자 +3.7%' in y and '▼ 카카오(키움) −1.1%' in y, y
+assert y.count('미국장') == 1   # 예전 '지난밤 미국장' 줄은 묶음 안으로
+
+# 토요일: 어제(금) 국내장 마감 + 금요일 밤 미국장 / 일요일: 토요일에 보냈으니 묶음 없음
+assert any(t.startswith('📊 국내장 마감 · 12/4 (금)') for t in tick(datetime(2026, 12, 4, 15, 40, tzinfo=K)))
+out = tick(datetime(2026, 12, 5, 8, 0, tzinfo=K))
+assert '<b>📅 어제 12/4 (금)  +' in out[0] and '🇰🇷 국내장 +' in out[0] and '🇺🇸 지난밤 미국장 +' in out[0], out[0]
+out = tick(datetime(2026, 12, 6, 8, 0, tzinfo=K))
+assert '📅' not in out[0] and '미국장' not in out[0], out[0]
+# 국내 휴장일(12/7 월) 다음 날: 국내는 휴장, 미국장만
+KR_HOLIDAYS.add(datetime(2026, 12, 7).date())
+out = tick(datetime(2026, 12, 8, 8, 0, tzinfo=K))
+assert '<b>📅 어제 12/7 (월)  +' in out[0] and '🇰🇷 국내장 휴장' in out[0] and '🇺🇸 지난밤 미국장 +' in out[0], out[0]
+assert '▲ 테슬라 +5.2%' in out[0] and 'SK하이닉스 +' not in out[0].split('총 평가')[0], out[0]
+KR_HOLIDAYS.clear()
 
 # ---- 같은 종목을 두 계좌에 가졌으면(토스 + 직접 입력) 급등락은 한 번만: 등락률은 큰 보유분, 평가·수익은 합침, 증권사 표시 없음
 dup = [item('toss-005930', '삼성전자', 'KR', 190000, 272000, 26, 180000),
