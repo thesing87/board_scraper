@@ -208,8 +208,8 @@
             if (grid) return `<div class="row tile${i.source === 'manual' ? ' manual' : ''}" data-key="${esc(i.key)}" role="link" tabindex="0">
                 <b class="nm">${esc(i.name)}${i.source === 'manual' && !three ? '<span class="tag">직접 입력</span>' : ''}</b>
                 <div class="px${i.price == null ? ' none-px' : ''}">${now}</div>
-                <div class="meta"><div>${k('평가')}<span>${three ? fmt(Math.round(i.value_krw)) : won(i.value_krw)}</span></div>
-                    <div>${k('수익')}${i.price == null ? '<span>–</span>' : `<span class="${cls(Math.round(i.pl_krw))}">${three ? snum(i.pl_krw) : swon(i.pl_krw)}</span>`}</div>
+                <div class="meta"><div>${k('평가')}<span>${won(i.value_krw)}</span></div>
+                    <div>${k('수익')}${i.price == null ? '<span>–</span>' : `<span class="${cls(Math.round(i.pl_krw))}">${swon(i.pl_krw)}</span>`}</div>
                     <div>${k('수익률')}${i.price == null ? '<span>–</span>' : `<span class="${cls(Math.round(i.pl_krw))}">${pct(i.pl_rate)}</span>`}</div></div></div>`;
             return `<div class="row${i.source === 'manual' ? ' manual' : ''}" data-key="${esc(i.key)}" role="link" tabindex="0">
                 <div class="n"><b>${esc(i.name)}${i.source === 'manual' ? '<span class="tag">직접 입력</span>' : ''}</b>

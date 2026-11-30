@@ -123,12 +123,12 @@ try:
     d.refresh(); wait(lambda: js("return document.querySelectorAll('#rows .row.tile').length") == 3)
     click('#rows .row.tile[data-key="toss-AAPL"]'); wait(lambda: vis('detail-view'))
     click('#back'); wait(lambda: vis('list-view'))
-    # 세 줄 보기: 한 줄에 셋, 등락 칩은 현재가 아래, 평가·수익은 '원' 없이 전체 금액, '직접 입력' 글자 없음
+    # 세 줄 보기: 한 줄에 셋, 등락 칩은 현재가 아래, 평가·수익은 전체 금액, '직접 입력' 글자 없음
     click('#view [data-v="grid3"]'); time.sleep(.2)
     assert js("return localStorage.getItem('stocks_view')") == 'grid3' and keys() == order
     tops = js("return [...document.querySelectorAll('#rows .row.tile')].map(r => Math.round(r.getBoundingClientRect().top))")
     assert len(set(tops)) == 1
-    assert '1,608,230' in txt('rows') and '만' not in txt('rows') and js("return [...document.querySelectorAll('#rows .row.tile .meta div:nth-child(-n+2) span:last-child')].every(e => /^[+−]?[0-9,]+$/.test(e.textContent))") and '직접 입력' not in txt('rows') and js("return document.querySelector('#rows .row.tile.manual') !== null")
+    assert '1,608,230원' in txt('rows') and '만' not in txt('rows') and js("return [...document.querySelectorAll('#rows .row.tile .meta div:nth-child(-n+2) span:last-child')].every(e => /^[+−]?[0-9,]+원$/.test(e.textContent))") and '직접 입력' not in txt('rows') and js("return document.querySelector('#rows .row.tile.manual') !== null")
     assert js("return [...document.querySelectorAll('#rows .row.tile .px, #rows .row.tile .nm, #rows .row.tile .meta div')].every(e => e.scrollWidth <= e.clientWidth)")
     d.save_screenshot(os.path.join(SHOTS, 'list_grid3.png'))
     click('#view [data-v="list"]'); time.sleep(.2)

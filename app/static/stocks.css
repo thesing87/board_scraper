@@ -105,7 +105,7 @@ code { font-size: 12px; background: var(--soft); padding: 1px 4px; border-radius
 /* 두 줄 보기: 한 줄에 종목 둘. 카드에는 이름 · 현재가와 오늘 등락 · 평가 · 수익 · 수익률만 (평단·수량·증권사는 상세에서) */
 #rows.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 8px; border-top: 1px solid var(--divider); }
 #rows.grid .none { grid-column: 1 / -1; border-top: 0; }
-/* 세 줄 보기: 칸이 좁아 등락 칩은 현재가 아래 줄, 평가·수익은 '원' 없이 전체 금액(긴 금액이면 라벨이 줄어듦), '직접 입력' 글자 없이 파란 바탕만 */
+/* 세 줄 보기: 칸이 좁아 등락 칩은 현재가 아래 줄, 평가·수익은 전체 금액(긴 금액이면 라벨이 줄어듦), '직접 입력' 글자 없이 파란 바탕만 */
 #rows.grid.three { grid-template-columns: repeat(3, 1fr); gap: 6px; }
 #rows.three .row.tile { padding: 8px 7px; border-radius: 9px; }
 #rows.three .row.tile .nm { font-size: 12.5px; }
