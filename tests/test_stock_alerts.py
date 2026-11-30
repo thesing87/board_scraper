@@ -1,0 +1,130 @@
+"""주식 텔레그램 알림 (stock_alerts.tick): 시각·시세를 정해 두고 한 번씩 확인
+- 아침 8시 수익 현황(하루 한 번, 지난밤 미국장) · 국내장 마감 10분 뒤 · 급등락(종목 ±5·10%, 전체 ±3·6%, 단계마다 하루 한 번)
+- 평단 돌파(±0.3% 넘어야, 같은 쪽 하루 한 번, 처음엔 위치만) · 연결 오류 3번 잇달아면 한 번, 다시 받으면 한 번
+- 장이 닫혀 있고 8시도 마감도 아니면 토스를 부르지 않음 · 키가 없으면 아무것도 안 함"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: F401  (경로)
+import tempfile, copy
+from datetime import datetime, timedelta
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', DDNS_URL='https://example.test')
+import storage, stocks, stock_alerts
+
+storage.init_db()
+K = stocks.KST
+at = lambda d, h, m=0: datetime(2026, 11, d, h, m, tzinfo=K)   # 2026-11-30 월, 12-01 화
+
+def item(key, name, country, price, avg, qty, prev, source='toss', broker='토스증권'):
+    fx = 1390 if country == 'US' else 1
+    value, purchase, day = price * qty * fx, avg * qty * fx, (price - prev) * qty * fx
+    return {'key': key, 'name': name, 'country': country, 'currency': 'USD' if country == 'US' else 'KRW', 'source': source, 'broker': broker,
+            'price': price, 'avg_price': avg, 'quantity': qty, 'value_krw': value, 'purchase_krw': purchase, 'pl_krw': value - purchase,
+            'pl_rate': (value - purchase) / purchase, 'day_krw': day, 'day_rate': day / (value - day)}
+
+def totals(items):
+    v = sum(i['value_krw'] for i in items); p = sum(i['purchase_krw'] for i in items); d = sum(i['day_krw'] for i in items)
+    return {'value': v, 'purchase': p, 'pl': v - p, 'pl_rate': (v - p) / p, 'day': d, 'day_rate': d / (v - d), 'count': len(items)}
+
+PRICES = {'sk': (1191000, 1112000), 'sam': (184800, 179400), 'tsla': (400.0, 380.14), 'kk': (38900, 38440)}
+fake = {'errors': [], 'calls': 0, 'open': {'KR': False, 'US': False}}
+
+def state():
+    fake['calls'] += 1
+    items = [item('toss-000660', 'SK하이닉스', 'KR', *PRICES['sk'][:1], 2140750, 4, PRICES['sk'][1]),
+             item('toss-005930', '삼성전자', 'KR', PRICES['sam'][0], 185000, 26, PRICES['sam'][1]),
+             item('toss-TSLA', '테슬라', 'US', PRICES['tsla'][0], 379.77, 0.935, PRICES['tsla'][1]),
+             item('m-1', '카카오', 'KR', PRICES['kk'][0], 48000, 20, PRICES['kk'][1], 'manual', '키움증권')]
+    if fake['errors'] == 'all':
+        return {'errors': ['토스증권이 이 서버의 요청을 막았어요. 허용 IP에 NAS 공인 IP가 있는지 확인해 주세요.'], 'items': [], 'totals': totals(items[:1])}
+    return {'errors': list(fake['errors']), 'items': items, 'totals': totals(items)}
+
+def sessions(country, now):
+    d = now.date()
+    if country == 'KR':
+        return [(datetime(d.year, d.month, d.day, 9, tzinfo=K), datetime(d.year, d.month, d.day, 15, 30, tzinfo=K))]
+    start = datetime(d.year, d.month, d.day, 23, 30, tzinfo=K) - timedelta(days=1)   # 어젯밤 23:30 ~ 오늘 6:00
+    return [(start, start + timedelta(hours=6, minutes=30))]
+
+stocks.configured = lambda: True
+stocks.state = state
+stocks.sessions = sessions
+stocks.market_open = lambda now: dict(fake['open'])
+sent = []
+tick = lambda now: stock_alerts.tick(now, send=lambda text, key='': sent.append((text, key)))
+
+# ---- 장이 닫혀 있고 8시 전이면 토스를 부르지 않음
+assert tick(at(30, 7, 59)) == [] and fake['calls'] == 0
+
+# ---- 아침 8시: 하루 한 번, 지난밤 미국장 결과(6시 마감), 종목별 수익률 (증권사가 여럿이라 직접 넣은 건 증권사도)
+out = tick(at(30, 8, 0))
+assert len(out) == 1 and out[0].startswith('☀️ 아침 수익 현황 · 11/30 (월) 08:00'), out
+assert '총 평가 <b>' in out[0] and '총 수익 <b>−' in out[0] and '🇺🇸 지난밤 미국장 +' in out[0] and '카카오(키움)' in out[0], out[0]
+assert out[0].index('SK하이닉스') < out[0].index('테슬라')   # 평가금액순
+assert tick(at(30, 8, 30)) == [] and tick(at(30, 9, 0)) == []   # 같은 날 다시 안 보냄 (장도 닫힘)
+
+# ---- 국내장 중: SK하이닉스 +7.1% → 5% 알림, 전체 +3% 넘음 → 전체 알림, 평단은 처음이라 위치만
+fake['open'] = {'KR': True, 'US': False}
+out = tick(at(30, 9, 5))
+assert len(out) == 2, out
+assert out[0].startswith('🚀 SK하이닉스 오늘 <b>+7.1%</b> (+5% 넘음)') and '현재가 1,191,000원' in out[0], out[0]
+assert out[1].startswith('🚀 내 주식 전체 오늘 <b>+') and '(+3% 넘음)' in out[1], out[1]
+assert sent[-2][1] == 'toss-000660' and sent[-1][1] == ''        # 종목 알림은 그 종목 상세로 가는 단추
+assert tick(at(30, 9, 6)) == []
+# 테슬라는 +5.2%지만 미국장이 닫혀 있어 알림 없음
+assert not any('테슬라' in t for t, _ in sent[1:])
+
+# ---- +10.5%가 되면 10% 알림 한 번 (전체도 +6%를 넘어 전체 알림 한 번 더)
+PRICES['sk'] = (1229000, 1112000)
+out = tick(at(30, 10, 0))
+assert len(out) == 2 and '+10.5%' in out[0] and '(+10% 넘음)' in out[0] and '(+6% 넘음)' in out[1], out
+assert tick(at(30, 10, 1)) == []
+
+# ---- 평단 돌파: 삼성전자 평단 185,000 — 위로(±0.3% 넘어야), 근처에선 그대로, 아래로, 다시 위로는 같은 날 안 보냄
+PRICES['sam'] = (185300, 179400)       # +0.16%: 아직 아래로 봄
+assert tick(at(30, 10, 2)) == []
+PRICES['sam'] = (185600, 179400)       # +0.32%
+out = tick(at(30, 10, 3))
+assert len(out) == 1 and out[0].startswith('🎉 삼성전자 평단 회복') and '현재가 <b>185,600원</b> ≥ 평균 단가 185,000원' in out[0], out
+PRICES['sam'] = (184900, 179400)       # 평단 바로 아래지만 폭 안: 그대로
+assert tick(at(30, 10, 4)) == []
+PRICES['sam'] = (184400, 179400)
+out = tick(at(30, 10, 5))
+assert len(out) == 1 and out[0].startswith('⚠️ 삼성전자 평단 아래로') and '&lt;' in out[0], out
+PRICES['sam'] = (186000, 179400)
+assert tick(at(30, 10, 6)) == []       # 오늘 이미 '회복'을 보냄
+
+# ---- 국내장 마감: 15:30 끝 → 15:40에 한 번 (국내 종목만, 오른 것·내린 것)
+fake['open'] = {'KR': False, 'US': False}
+assert tick(at(30, 15, 35)) == []
+PRICES['kk'] = (38000, 38440)
+out = tick(at(30, 15, 40))
+assert len(out) == 1 and out[0].startswith('📊 국내장 마감 · 11/30 (월)') and '국내 종목 오늘 <b>+' in out[0], out
+assert '🔺 SK하이닉스 +10.5%' in out[0] and '🔻 카카오(키움) −1.1%' in out[0] and '테슬라' not in out[0], out[0]
+assert tick(at(30, 15, 50)) == []
+assert tick(at(30, 18, 0)) == []      # 마감 2시간이 지나면 다시 확인도 안 함
+
+# ---- 연결 오류: 3번 잇달아면 한 번, 다시 받으면 '다시 받아요'
+fake['open'] = {'KR': True, 'US': False}
+fake['errors'] = 'all'
+assert tick(at(30, 11, 0)) == [] and tick(at(30, 11, 1)) == []
+out = tick(at(30, 11, 2))
+assert len(out) == 1 and out[0].startswith('⚠️ 주식 시세를 못 받고 있어요') and '허용 IP' in out[0], out
+assert tick(at(30, 11, 3)) == []
+fake['errors'] = []
+out = tick(at(30, 11, 4))
+assert out[0] == '✅ 주식 시세를 다시 받아요', out
+assert '✅' not in ''.join(tick(at(30, 11, 5)))
+
+# ---- 다음 날: 아침 알림 다시, 급등락도 그날 처음이면 다시 (재시작해도 DB에 남은 기록으로)
+fake['open'] = {'KR': False, 'US': False}
+assert tick(at(30, 23, 0)) == []
+out = stock_alerts.tick(datetime(2026, 12, 1, 8, 0, tzinfo=K), send=lambda t, k='': None)
+assert len(out) == 1 and out[0].startswith('☀️ 아침 수익 현황 · 12/1 (화)'), out
+saved = stock_alerts._load()
+assert saved['sent']['morning'] == '2026-12-01' and saved['avg']['toss-005930'] == 'above'
+
+# ---- 키가 없으면 아무것도 안 함
+stocks.configured = lambda: False
+assert stock_alerts.tick(datetime(2026, 12, 1, 8, 10, tzinfo=K), send=lambda t, k='': None) == []
+assert stock_alerts._url('m-1') == 'https://example.test/stocks/#m-1'
+print('STOCK ALERTS OK')

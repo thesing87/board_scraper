@@ -92,6 +92,7 @@ import ledger_app
 import duty
 import duty_push
 import stocks
+import stock_alerts
 import ledger_push
 import apt_trades
 import fm_digest
@@ -2412,6 +2413,7 @@ def run_api_server():
     fm_digest.start()
     duty_push.start()
     ledger_push.start()
+    stock_alerts.start()
     threading.Thread(target=_ledger_recurring_loop, daemon=True).start()
     if COLLECTOR_STALL_MINUTES:
         threading.Thread(target=_watch_collector, daemon=True).start()

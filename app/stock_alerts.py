@@ -1,0 +1,284 @@
+"""주식 텔레그램 알림 (키워드 알림과 같은 대화방). 웹서버 안에서 1분마다 따로 돎 (web_server.run_api_server)
+
+- 아침 8시: 지금 수익 현황 (총 평가·총 수익, 지난밤 미국장 결과, 종목별 수익률) — 매일, 8시대에 한 번
+- 국내장 마감: 정규장이 끝나고 10분 뒤 국내 종목의 오늘 결과 (휴장일엔 없음, 토스 장 운영 정보). 미국장 결과는 아침 8시 알림에
+- 급등락: 장이 열린 동안 종목이 오늘 ±5%·±10%, 전체가 ±3%·±6%를 넘으면 단계마다 하루 한 번
+- 평단 돌파: 장이 열린 동안 현재가가 평균 단가를 넘어서거나(본전 회복) 아래로 내려가면. 평단 근처에서 오르내릴 때
+  여러 번 오지 않게 ±0.3%를 넘어야 바뀐 것으로 보고, 같은 쪽은 하루 한 번
+- 연결 오류: 토스에서 시세를 3번 잇달아 못 받으면 하루 한 번, 다시 받으면 '다시 받아요' 한 번
+- 보낸 것·평단 위치는 DB meta(stock_alerts)에 둠 (재시작해도 같은 알림을 다시 보내지 않게). 일주일 지난 기록은 지움
+"""
+import html
+import json
+import re
+import threading
+import time
+from datetime import datetime, timedelta
+
+import stocks
+from config import log_msg, short_err, DDNS_URL
+from storage import _db, _get_meta, _set_meta
+
+CHECK_SECONDS = 60
+MORNING_HOUR = 8
+CLOSE_DELAY = timedelta(minutes=10)      # 국내 정규장 끝나고 이만큼 뒤 (마지막 체결가가 자리 잡게)
+CLOSE_WINDOW = timedelta(hours=2)        # 그 뒤 이 안에만 (서버가 오래 꺼져 있었으면 늦은 마감 알림은 안 보냄)
+MOVE_LEVELS = (5, 10)                    # 종목 오늘 등락 %
+TOTAL_LEVELS = (3, 6)                    # 전체 오늘 등락 %
+AVG_BAND = 0.003                         # 평단 위·아래를 바꿔 보는 폭
+ERROR_STREAK = 3
+MORNING_ITEMS = 10
+META_KEY = 'stock_alerts'
+KEEP_DAYS = 7
+WD = '월화수목금토일'
+MINUS = '−'
+
+
+# ==========================================
+# 숫자
+# ==========================================
+def _won(n):
+    return f'{round(abs(n)):,}원'
+
+
+def _sign(n, digits=0):
+    r = round(n, digits)
+    return '+' if r > 0 else MINUS if r < 0 else ''
+
+
+def _swon(n):
+    return f'{_sign(n)}{_won(n)}'
+
+
+def _pct(r):
+    return f'{_sign(r * 100, 1)}{abs(r * 100):.1f}%'
+
+
+def _price(n, cur):
+    return f'${abs(n):,.2f}' if cur == 'USD' else _won(n)
+
+
+def _name(i, many):
+    """종목 이름 (증권사가 여럿이면 직접 넣은 것은 증권사도)"""
+    name = html.escape(i['name'])
+    return f"{name}({html.escape(re.sub('증권$', '', i['broker']))})" if many and i['source'] == 'manual' else name
+
+
+def _day(items):
+    day = sum(i['day_krw'] or 0 for i in items)
+    value = sum(i['value_krw'] for i in items)
+    return day, (day / (value - day) if value - day else 0.0)
+
+
+def _url(key=''):
+    base = re.sub(r'/[^/]*\.html?$', '', (DDNS_URL or '').strip().split('#')[0].split('?')[0]).rstrip('/')
+    if not base.startswith(('http://', 'https://')):
+        return ''
+    return f'{base}/stocks/' + (f'#{key}' if key else '')
+
+
+# ==========================================
+# 알림 글
+# ==========================================
+def build_morning(s, now, us_closed_recently):
+    t, items = s['totals'], sorted(s['items'], key=lambda i: -i['value_krw'])
+    many = len({i['broker'] for i in items}) > 1
+    lines = [f"☀️ 아침 수익 현황 · {now.month}/{now.day} ({WD[now.weekday()]}) {now:%H:%M}", '',
+             f"총 평가 <b>{_won(t['value'])}</b>",
+             f"총 수익 <b>{_swon(t['pl'])} ({_pct(t['pl_rate'])})</b>"]
+    us = [i for i in items if i['country'] == 'US' and i['day_krw'] is not None]
+    if us_closed_recently and us:
+        day, rate = _day(us)
+        lines.append(f"🇺🇸 지난밤 미국장 {_swon(day)} ({_pct(rate)})")
+    if items:
+        lines += ['', '<b>종목별 수익률</b>']
+        lines += [f"· {_name(i, many)} {_won(i['value_krw'])} · {_pct(i['pl_rate']) if i['price'] is not None else '현재가 없음'}"
+                  for i in items[:MORNING_ITEMS]]
+        if len(items) > MORNING_ITEMS:
+            lines.append(f'외 {len(items) - MORNING_ITEMS}종목')
+    return '\n'.join(lines)
+
+
+def build_close(s, now):
+    kr = [i for i in s['items'] if i['country'] == 'KR' and i['day_krw'] is not None]
+    many = len({i['broker'] for i in s['items']}) > 1
+    day, rate = _day(kr)
+    t = s['totals']
+    lines = [f"📊 국내장 마감 · {now.month}/{now.day} ({WD[now.weekday()]})", '',
+             f"국내 종목 오늘 <b>{_swon(day)} ({_pct(rate)})</b>"]
+    ranked = sorted(kr, key=lambda i: -(i['day_rate'] or 0))
+    ups = [i for i in ranked if (i['day_rate'] or 0) > 0][:3]
+    downs = [i for i in reversed(ranked) if (i['day_rate'] or 0) < 0][:3]
+    if ups:
+        lines.append('🔺 ' + ' · '.join(f"{_name(i, many)} {_pct(i['day_rate'])}" for i in ups))
+    if downs:
+        lines.append('🔻 ' + ' · '.join(f"{_name(i, many)} {_pct(i['day_rate'])}" for i in downs))
+    lines += ['', f"전체 평가 {_won(t['value'])} · 총 수익 {_swon(t['pl'])} ({_pct(t['pl_rate'])})"]
+    return '\n'.join(lines)
+
+
+def build_move(i, level, many):
+    up = i['day_rate'] > 0
+    return (f"{'🚀' if up else '📉'} {_name(i, many)} 오늘 <b>{_pct(i['day_rate'])}</b> ({'+' if up else MINUS}{level}% 넘음)\n"
+            f"현재가 {_price(i['price'], i['currency'])} · 평가 {_won(i['value_krw'])}\n"
+            f"총 수익 {_swon(i['pl_krw'])} ({_pct(i['pl_rate'])})")
+
+
+def build_total_move(s, level):
+    t = s['totals']
+    up = t['day_rate'] > 0
+    return (f"{'🚀' if up else '📉'} 내 주식 전체 오늘 <b>{_swon(t['day'])} ({_pct(t['day_rate'])})</b> ({'+' if up else MINUS}{level}% 넘음)\n"
+            f"총 평가 {_won(t['value'])} · 총 수익 {_swon(t['pl'])} ({_pct(t['pl_rate'])})")
+
+
+def build_avg(i, side, many):
+    price, avg, cur = _price(i['price'], i['currency']), _price(i['avg_price'], i['currency']), i['currency']
+    if side == 'above':
+        return (f"🎉 {_name(i, many)} 평단 회복\n현재가 <b>{price}</b> ≥ 평균 단가 {avg}\n"
+                f"총 수익 {_swon(i['pl_krw'])} ({_pct(i['pl_rate'])})")
+    return (f"⚠️ {_name(i, many)} 평단 아래로\n현재가 <b>{price}</b> &lt; 평균 단가 {avg}\n"
+            f"총 수익 {_swon(i['pl_krw'])} ({_pct(i['pl_rate'])})")
+
+
+# ==========================================
+# 한 번 확인 (1분마다)
+# ==========================================
+def _load():
+    with _db() as conn:
+        raw = _get_meta(conn, META_KEY)
+    try:
+        st = json.loads(raw) if raw else {}
+    except ValueError:
+        st = {}
+    st.setdefault('sent', {})
+    st.setdefault('avg', {})
+    st.setdefault('err', 0)
+    return st
+
+
+def _save(st, today):
+    oldest = (datetime.strptime(today, '%Y-%m-%d') - timedelta(days=KEEP_DAYS)).strftime('%Y-%m-%d')
+    st['sent'] = {k: v for k, v in st['sent'].items() if v >= oldest}
+    with _db() as conn, conn:
+        _set_meta(conn, META_KEY, json.dumps(st, ensure_ascii=False))
+
+
+def _default_send(text, key=''):
+    from notifier import _send_html, _configured
+    if not _configured():
+        return False
+    url = _url(key)
+    base = {"parse_mode": "HTML"}
+    if url:
+        base["reply_markup"] = {"inline_keyboard": [[{"text": "📈 주식 보기", "url": url}]]}
+    return _send_html(base, text, "주식 알림")
+
+
+def tick(now=None, send=None):
+    """한 번 확인하고 보낼 알림을 보냄. 보낸 글 목록 반환 (시험용)"""
+    if not stocks.configured():
+        return []
+    send = send or _default_send
+    now = (now or datetime.now().astimezone()).astimezone(stocks.KST)
+    today = now.strftime('%Y-%m-%d')
+    st = _load()
+    sent = st['sent']
+    out = []
+
+    def fire(key, text, link=''):
+        send(text, link)
+        sent[key] = today
+        out.append(text)
+
+    morning_due = now.hour == MORNING_HOUR and sent.get('morning') != today
+    close_due = False
+    us_closed_recently = False
+    try:
+        open_ = stocks.market_open(now)
+        kr_close = [end for _, end in stocks.sessions('KR', now) if end.astimezone(stocks.KST).date() == now.date()]
+        close_due = bool(kr_close) and kr_close[-1] + CLOSE_DELAY <= now < kr_close[-1] + CLOSE_WINDOW and sent.get('close:KR') != today
+        us_closed_recently = any(now - timedelta(hours=12) <= end <= now for _, end in stocks.sessions('US', now))
+    except Exception as e:
+        log_msg(f"[주식 알림] 장 운영 정보 확인 실패: {short_err(e)}", "DEBUG")
+        open_ = {c: stocks._rough_open(now, c) for c in ('KR', 'US')}
+    if not (morning_due or close_due or any(open_.values())):
+        return out
+
+    s = stocks.state()
+    # ---- 연결 오류: 잇달아 못 받으면 하루 한 번, 다시 받으면 한 번
+    if s['errors']:
+        st['err'] += 1
+        if st['err'] >= ERROR_STREAK and sent.get('error') != today:
+            fire('error', f"⚠️ 주식 시세를 못 받고 있어요\n{html.escape(s['errors'][0])}")
+            st['err_alerted'] = True
+        _save(st, today)
+        if not s['items']:
+            return out
+    elif st['err'] or st.get('err_alerted'):
+        if st.get('err_alerted'):
+            fire('recovered', '✅ 주식 시세를 다시 받아요')
+        st['err'], st['err_alerted'] = 0, False
+
+    items = s['items']
+    many = len({i['broker'] for i in items}) > 1
+    if morning_due:
+        fire('morning', build_morning(s, now, us_closed_recently))
+    if close_due and any(i['country'] == 'KR' for i in items):
+        fire('close:KR', build_close(s, now))
+    elif close_due:
+        sent['close:KR'] = today
+
+    live = [i for i in items if open_.get(i['country']) and i['price'] is not None]
+    # ---- 급등락 (종목): 넘은 가장 높은 단계만 보내고 그 아래 단계도 보낸 것으로
+    for i in live:
+        if i['day_rate'] is None:
+            continue
+        pct, sign = abs(i['day_rate'] * 100), ('up' if i['day_rate'] > 0 else 'down')
+        passed = [lv for lv in MOVE_LEVELS if pct >= lv]
+        if passed and sent.get(f"move:{i['key']}:{sign}:{passed[-1]}") != today:
+            fire(f"move:{i['key']}:{sign}:{passed[-1]}", build_move(i, passed[-1], many), i['key'])
+            for lv in passed[:-1]:
+                sent[f"move:{i['key']}:{sign}:{lv}"] = today
+    # ---- 급등락 (전체): 열린 장이 있을 때만
+    if live:
+        t = s['totals']
+        pct, sign = abs(t['day_rate'] * 100), ('up' if t['day_rate'] > 0 else 'down')
+        passed = [lv for lv in TOTAL_LEVELS if pct >= lv]
+        if passed and sent.get(f'move:total:{sign}:{passed[-1]}') != today:
+            fire(f'move:total:{sign}:{passed[-1]}', build_total_move(s, passed[-1]))
+            for lv in passed[:-1]:
+                sent[f'move:total:{sign}:{lv}'] = today
+    # ---- 평단 돌파: 처음 보는 종목은 위치만 기억
+    for i in live:
+        if not i['avg_price']:
+            continue
+        before = st['avg'].get(i['key'])
+        side = 'above' if i['price'] >= i['avg_price'] * (1 + AVG_BAND) else 'below' if i['price'] <= i['avg_price'] * (1 - AVG_BAND) else before
+        if side is None:
+            side = 'above' if i['price'] >= i['avg_price'] else 'below'
+        if before and side != before and sent.get(f"avg:{i['key']}:{side}") != today:
+            fire(f"avg:{i['key']}:{side}", build_avg(i, side, many), i['key'])
+        st['avg'][i['key']] = side
+    _save(st, today)
+    return out
+
+
+# ==========================================
+# 1분마다
+# ==========================================
+def _run():
+    while True:
+        try:
+            for text in tick():
+                log_msg(f"[주식 알림] 보냄: {text.splitlines()[0]}")
+        except Exception as e:
+            log_msg(f"[주식 알림] 확인 실패: {short_err(e)}", "WARN")
+        time.sleep(CHECK_SECONDS)
+
+
+def start():
+    if not stocks.configured():
+        log_msg("[주식 알림] 토스증권 키가 없어 알림을 끔")
+        return
+    threading.Thread(target=_run, daemon=True).start()
+    log_msg(f"[주식 알림] 시작 ({CHECK_SECONDS}초마다)")

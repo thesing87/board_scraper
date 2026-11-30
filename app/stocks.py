@@ -214,26 +214,40 @@ def market_open(now=None):
     out = {}
     for country in ('KR', 'US'):
         try:
-            cal = _cached(('calendar', country, now.strftime('%Y-%m-%d %H')), CALENDAR_TTL,
-                          lambda c=country: _call(f'/api/v1/market-calendar/{c}') or {})
-            out[country] = any(_in_session(now, day, country) for day in (cal.get('today'), cal.get('previousBusinessDay')))
+            out[country] = any(start <= now < end for start, end in sessions(country, now))
         except Exception as e:
             log_msg(f"[주식] 장 운영 정보 조회 실패 ({country}): {short_err(e)}", "DEBUG")
             out[country] = _rough_open(now, country)
     return out
 
 
-def _in_session(now, day, country):
-    """그날의 정규장 안인지 (국내는 통합 모드의 regularMarket, 미국은 regularMarket — 자정을 넘는 날은 전날 것으로 확인)"""
+def sessions(country, now=None):
+    """토스 장 운영 정보의 정규장 [(시작, 끝)] — 전 영업일·오늘 (미국은 자정을 넘으므로 전날 것도 봐야 함). 휴장일은 빠짐"""
+    now = now or datetime.now().astimezone()
+    cal = _cached(('calendar', country, now.strftime('%Y-%m-%d %H')), CALENDAR_TTL,
+                  lambda: _call(f'/api/v1/market-calendar/{country}') or {})
+    out = []
+    for day in (cal.get('previousBusinessDay'), cal.get('today')):
+        session = _regular(day, country)
+        if session:
+            out.append(session)
+    return out
+
+
+def _regular(day, country):
+    """그날의 정규장 (시작, 끝). 국내는 통합 모드의 regularMarket, 미국은 regularMarket. 없으면 None"""
     if not day:
-        return False
+        return None
     session = ((day.get('integrated') or {}).get('regularMarket') if country == 'KR' else day.get('regularMarket')) or None
-    if not session:
-        return False
     try:
-        return datetime.fromisoformat(session['startTime']) <= now < datetime.fromisoformat(session['endTime'])
+        return datetime.fromisoformat(session['startTime']), datetime.fromisoformat(session['endTime'])
     except (KeyError, TypeError, ValueError):
-        return False
+        return None
+
+
+def _in_session(now, day, country):
+    session = _regular(day, country)
+    return bool(session) and session[0] <= now < session[1]
 
 
 def _rough_open(now, country):
