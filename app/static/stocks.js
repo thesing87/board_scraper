@@ -183,16 +183,18 @@
         items.sort((a, b) => { const x = by(a), y = by(b); return typeof x === 'string' ? x.localeCompare(y, 'ko') : x - y; });
         const many = brokers.length > 1;
         $('rows').innerHTML = items.length ? items.map(i => {
-            // 둘째 줄: 현재가와 오늘 등락률 ('$231.40 +0.6%'), 셋째 줄: 평단 · 수량 · 증권사 ('평단 $198.00 · 5주 · 토스')
-            const now = i.price == null ? '현재가 없음' : `${money(i.price, i.currency)}${i.day_rate == null ? '' : ` <span class="${cls(i.day_rate)}">${pct(i.day_rate)}</span>`}`;
+            // 숫자마다 앞에 흐린 작은 라벨 (현재가·평단·평가·수익)
+            // 둘째 줄: 현재가와 오늘 등락률 ('현재가 $231.40 +0.6%'), 셋째 줄: 평단 · 수량 · 증권사 ('평단 $198.00 · 5주 · 토스')
+            const k = label => `<span class="k">${label}</span> `;
+            const now = i.price == null ? '현재가 없음' : `${k('현재가')}${money(i.price, i.currency)}${i.day_rate == null ? '' : ` <span class="${cls(i.day_rate)}">${pct(i.day_rate)}</span>`}`;
             const right = i.price == null
                 ? ''   // '현재가 없음'은 왼쪽 둘째 줄에
-                : `<small class="${cls(Math.round(i.pl_krw))}">${snum(i.pl_krw)} (${pct(i.pl_rate)})</small>`;
+                : `<small class="${cls(Math.round(i.pl_krw))}">${k('수익')}${snum(i.pl_krw)} (${pct(i.pl_rate)})</small>`;
             return `<div class="row${i.source === 'manual' ? ' manual' : ''}" data-key="${esc(i.key)}" role="link" tabindex="0">
                 <div class="n"><b>${esc(i.name)}${i.source === 'manual' ? '<span class="tag">직접 입력</span>' : ''}</b>
                     <small class="px">${now}</small>
-                    <small>평단 ${money(i.avg_price, i.currency)} · ${qty(i.quantity)}주${many ? ` · ${esc(short(i.broker))}` : ''}</small></div>
-                <div class="v">${won(i.value_krw)}${right}</div></div>`;
+                    <small>${k('평단')}${money(i.avg_price, i.currency)} · ${qty(i.quantity)}주${many ? ` · ${esc(short(i.broker))}` : ''}</small></div>
+                <div class="v">${k('평가')}${won(i.value_krw)}${right}</div></div>`;
         }).join('') : `<p class="none">${all.length ? '이 조건의 종목이 없어요' : '아직 종목이 없어요'}</p>`;
         // 예수금 (토스만): 원화, 달러가 있으면 달러도
         const cash = d.cash, showCash = cash && (!st.acct || st.acct === '토스증권') && st.country === 'all';

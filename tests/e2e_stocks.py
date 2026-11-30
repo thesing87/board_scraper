@@ -49,8 +49,11 @@ try:
     # 아랫줄 맨 앞은 현재가와 오늘 등락률 (해외는 달러)
     # 둘째 줄은 현재가와 오늘 등락률, 셋째 줄은 평단 · 수량 · 증권사 (해외는 달러)
     small = js("return [...document.querySelectorAll('#rows .row .n small')].map(s => s.textContent)")
-    assert small[:4] == ['$231.40 +0.6%', '평단 $198.00 · 5주 · 토스', '72,400원 −0.8%', '평단 68,000원 · 12주 · 토스'], small
-    assert js("return document.querySelector('#rows .row .n small span').classList.contains('up')")
+    assert small[:4] == ['현재가 $231.40 +0.6%', '평단 $198.00 · 5주 · 토스', '현재가 72,400원 −0.8%', '평단 68,000원 · 12주 · 토스'], small
+    # 오른쪽도 라벨: 평가 · 수익
+    right = js("return document.querySelector('#rows .row .v').textContent.replace(/\s+/g, ' ').trim()")
+    assert right == '평가 1,608,230원수익 +232,130 (+16.9%)', right
+    assert js("return document.querySelector('#rows .row .n small span:not(.k)').classList.contains('up')")
     assert js("return document.querySelector('#rows .row.manual .v small').classList.contains('down')")
     assert '예수금' in txt('cash') and '132,400원' in txt('cash')
     assert js("return [...document.querySelectorAll('#chips button')].map(b => b.textContent)") == ['전체 3', '국내 2', '해외 1'] and vis('acct')
