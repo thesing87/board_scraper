@@ -38,7 +38,7 @@
     const money = (n, cur) => cur === 'USD' ? usd(n) : won(n);
     const smoney = (n, cur) => `${sign(cur === 'USD' ? Math.round(n * 100) : Math.round(n))}${money(n, cur)}`;
     const qty = n => fmt(n, Number.isInteger(n) ? 0 : Math.min(4, String(n).split('.')[1]?.length || 0));
-    const man1 = n => { const m = Math.abs(n) / 10000; return `${m >= 1000 ? fmt(Math.round(m)) : fmt(m, 1)}만`; };   // 세 줄 보기의 평가금액 (306.1만)
+    const man1 = n => { const m = Math.abs(n) / 10000; return `${m >= 1000 ? fmt(Math.round(m)) : fmt(m, 1)}만`; };   // 세 줄 보기의 평가·수익 금액 (306.1만)
     const short = b => String(b || '').replace(/증권$/, '') || b;
     const parseNum = s => { const v = Number(String(s || '').replace(/[,\s원$]/g, '')); return Number.isFinite(v) ? v : NaN; };
 
@@ -210,7 +210,8 @@
                 <b class="nm">${esc(i.name)}${i.source === 'manual' && !three ? '<span class="tag">직접 입력</span>' : ''}</b>
                 <div class="px${i.price == null ? ' none-px' : ''}">${now}</div>
                 <div class="meta"><div>${k('평가')}<span>${three ? man1(i.value_krw) : won(i.value_krw)}</span></div>
-                    <div>${k('수익')}${i.price == null ? '<span>–</span>' : `<span class="${cls(Math.round(i.pl_krw))}">${pct(i.pl_rate)}</span>`}</div></div></div>`;
+                    <div>${k('수익')}${i.price == null ? '<span>–</span>' : `<span class="${cls(Math.round(i.pl_krw))}">${three ? sign(Math.round(i.pl_krw)) + man1(i.pl_krw) : swon(i.pl_krw)}</span>`}</div>
+                    <div>${k('수익률')}${i.price == null ? '<span>–</span>' : `<span class="${cls(Math.round(i.pl_krw))}">${pct(i.pl_rate)}</span>`}</div></div></div>`;
             return `<div class="row${i.source === 'manual' ? ' manual' : ''}" data-key="${esc(i.key)}" role="link" tabindex="0">
                 <div class="n"><b>${esc(i.name)}${i.source === 'manual' ? '<span class="tag">직접 입력</span>' : ''}</b>
                     <div class="px${i.price == null ? ' none-px' : ''}">${now}</div>

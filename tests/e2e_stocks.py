@@ -116,7 +116,9 @@ try:
     assert js("return localStorage.getItem('stocks_view')") == 'grid' and js("return document.querySelector('#view [data-v=\"grid\"]').classList.contains('on')")
     tops = js("return [...document.querySelectorAll('#rows .row.tile')].map(r => Math.round(r.getBoundingClientRect().top))")
     assert len(tops) == 3 and tops[0] == tops[1] != tops[2]
-    assert js("return document.querySelectorAll('#rows .row.tile .meta div').length") == 6 and '평단' not in txt('rows')
+    assert js("return document.querySelectorAll('#rows .row.tile .meta div').length") == 9 and '평단' not in txt('rows')
+    apple = js("return document.querySelector('#rows .row.tile[data-key=\"toss-AAPL\"] .meta').textContent.replace(/\\s+/g, ' ').trim()")
+    assert '수익 +' in apple and '원 수익률 +' in apple, apple
     d.save_screenshot(os.path.join(SHOTS, 'list_grid.png'))
     d.refresh(); wait(lambda: js("return document.querySelectorAll('#rows .row.tile').length") == 3)
     click('#rows .row.tile[data-key="toss-AAPL"]'); wait(lambda: vis('detail-view'))
@@ -126,8 +128,8 @@ try:
     assert js("return localStorage.getItem('stocks_view')") == 'grid3' and keys() == order
     tops = js("return [...document.querySelectorAll('#rows .row.tile')].map(r => Math.round(r.getBoundingClientRect().top))")
     assert len(set(tops)) == 1
-    assert '160.8만' in txt('rows') and '직접 입력' not in txt('rows') and js("return document.querySelector('#rows .row.tile.manual') !== null")
-    assert js("return [...document.querySelectorAll('#rows .row.tile .px, #rows .row.tile .nm')].every(e => e.scrollWidth <= e.clientWidth)")
+    assert '160.8만' in txt('rows') and js("return [...document.querySelectorAll('#rows .row.tile .meta div:nth-child(2) span:last-child')].every(e => /만$/.test(e.textContent))") and '직접 입력' not in txt('rows') and js("return document.querySelector('#rows .row.tile.manual') !== null")
+    assert js("return [...document.querySelectorAll('#rows .row.tile .px, #rows .row.tile .nm, #rows .row.tile .meta div')].every(e => e.scrollWidth <= e.clientWidth)")
     d.save_screenshot(os.path.join(SHOTS, 'list_grid3.png'))
     click('#view [data-v="list"]'); time.sleep(.2)
     assert not js("return document.getElementById('rows').classList.contains('grid')") and js("return localStorage.getItem('stocks_view')") is None
