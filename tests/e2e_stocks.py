@@ -109,6 +109,28 @@ try:
     assert [k.split('-')[0] for k in keys()] and js("return [...document.querySelectorAll('#rows .row b')].map(b => b.firstChild.textContent)") == ['삼성전자', '애플', '카카오']
     js("const s = document.getElementById('sort'); s.value = 'value'; s.dispatchEvent(new Event('change'))")
     assert js("return localStorage.getItem('stocks_sort')") == 'value'
+    # 두 줄 보기: 한 줄에 종목 둘 (카드: 이름 · 현재가 · 평가 · 수익률), 이 기기에 기억, 눌러서 상세로
+    order = keys()
+    click('#view [data-v="grid"]'); time.sleep(.2)
+    assert js("return document.getElementById('rows').classList.contains('grid')") and keys() == order
+    assert js("return localStorage.getItem('stocks_view')") == 'grid' and js("return document.querySelector('#view [data-v=\"grid\"]').classList.contains('on')")
+    tops = js("return [...document.querySelectorAll('#rows .row.tile')].map(r => Math.round(r.getBoundingClientRect().top))")
+    assert len(tops) == 3 and tops[0] == tops[1] != tops[2]
+    assert js("return document.querySelectorAll('#rows .row.tile .meta div').length") == 6 and '평단' not in txt('rows')
+    d.save_screenshot(os.path.join(SHOTS, 'list_grid.png'))
+    d.refresh(); wait(lambda: js("return document.querySelectorAll('#rows .row.tile').length") == 3)
+    click('#rows .row.tile[data-key="toss-AAPL"]'); wait(lambda: vis('detail-view'))
+    click('#back'); wait(lambda: vis('list-view'))
+    # 세 줄 보기: 한 줄에 셋, 등락 칩은 현재가 아래, 평가는 만원 단위, '직접 입력' 글자 없음
+    click('#view [data-v="grid3"]'); time.sleep(.2)
+    assert js("return localStorage.getItem('stocks_view')") == 'grid3' and keys() == order
+    tops = js("return [...document.querySelectorAll('#rows .row.tile')].map(r => Math.round(r.getBoundingClientRect().top))")
+    assert len(set(tops)) == 1
+    assert '160.8만' in txt('rows') and '직접 입력' not in txt('rows') and js("return document.querySelector('#rows .row.tile.manual') !== null")
+    assert js("return [...document.querySelectorAll('#rows .row.tile .px, #rows .row.tile .nm')].every(e => e.scrollWidth <= e.clientWidth)")
+    d.save_screenshot(os.path.join(SHOTS, 'list_grid3.png'))
+    click('#view [data-v="list"]'); time.sleep(.2)
+    assert not js("return document.getElementById('rows').classList.contains('grid')") and js("return localStorage.getItem('stocks_view')") is None
 
     # ---- 상세 (토스 종목): 달러 현재가 · 원화 · 오늘 등락 · 차트 · 내 보유 · 거래 내역
     click('#rows .row[data-key="toss-AAPL"]')

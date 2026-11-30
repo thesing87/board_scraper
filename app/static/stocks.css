@@ -97,6 +97,34 @@ code { font-size: 12px; background: var(--soft); padding: 1px 4px; border-radius
 .row .k { font-size: 11px; color: var(--faint); font-weight: 400; }
 .row .v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .row .v small { display: block; margin-top: 2px; font-size: 12px; }
+/* 보기 버튼 (정렬 옆): 한 줄씩 · 두 줄 · 세 줄 */
+.view-tg { display: inline-flex; height: 28px; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.view-tg button { width: 28px; height: 26px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--faint); display: grid; place-items: center; }
+.view-tg button.on { background: var(--soft); color: var(--text); }
+.view-tg svg { width: 14px; height: 14px; }
+/* 두 줄 보기: 한 줄에 종목 둘. 카드에는 이름 · 현재가와 오늘 등락 · 평가 · 수익률만 (평단·수량·증권사는 상세에서) */
+#rows.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 8px; border-top: 1px solid var(--divider); }
+#rows.grid .none { grid-column: 1 / -1; border-top: 0; }
+/* 세 줄 보기: 칸이 좁아 등락 칩은 현재가 아래 줄, 평가는 만원 단위, '직접 입력' 글자 없이 파란 바탕만 */
+#rows.grid.three { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+#rows.three .row.tile { padding: 8px 7px; border-radius: 9px; }
+#rows.three .row.tile .nm { font-size: 12.5px; }
+#rows.three .row.tile .px { margin-top: 2px; font-size: 14px; letter-spacing: -0.3px; }
+#rows.three .row.tile .px .chip-rate { display: table; margin: 3px 0 0; }
+#rows.three .row.tile .meta { margin-top: 6px; padding-top: 5px; font-size: 11.5px; }
+#rows.three .row.tile .meta div { gap: 2px; }
+#rows.three .row.tile .k { font-size: 10.5px; }
+.row.tile { display: block; min-width: 0; margin: 0; padding: 9px 10px 10px; border: 1px solid var(--divider); border-radius: 10px; }
+.row.tile.manual { border-color: transparent; }
+.row.tile .nm { display: block; font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.tile .nm .tag { font-size: 10px; padding: 0 4px; margin-left: 3px; vertical-align: 1px; }
+.row.tile .px { margin-top: 3px; font-size: 15px; font-weight: 700; letter-spacing: -0.2px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.tile .px.none-px { font-size: 12px; font-weight: 400; color: var(--muted); }
+.row.tile .chip-rate { font-size: 11px; padding: 0 5px; }
+.row.tile .meta { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--divider); font-size: 12px; font-variant-numeric: tabular-nums; }
+.row.tile.manual .meta { border-top-color: #DCE5F8; }
+.row.tile .meta div { display: flex; justify-content: space-between; gap: 4px; white-space: nowrap; }
+.row.tile .meta div + div { margin-top: 2px; }
 .none { color: var(--faint); font-size: 13px; padding: 14px 0 6px; text-align: center; border-top: 1px solid var(--divider); }
 .cash { display: flex; justify-content: space-between; padding: 11px 0 2px; border-top: 1px solid var(--divider); font-variant-numeric: tabular-nums; }
 .cash .lbl small { font-size: 11px; color: var(--faint); }

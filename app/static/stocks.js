@@ -19,6 +19,7 @@
         country: storageGet('stocks_country', 'all'),   // all · KR · US
         acct: storageGet('stocks_acct', ''),            // '' = 모든 계좌, 아니면 증권사 이름
         sort: storageGet('stocks_sort', 'value'),
+        view: storageGet('stocks_view', 'list'),          // 목록 보기: list(한 줄씩) · grid(한 줄에 종목 둘) · grid3(셋)
         range: storageGet('stocks_range', '3m'),
         weight: storageGet('stocks_weight', 'item'),    // 비중 원그래프: item · country · broker
         editing: null,                                  // 고치는 중인 직접 입력 종목 (없으면 추가)
@@ -37,6 +38,7 @@
     const money = (n, cur) => cur === 'USD' ? usd(n) : won(n);
     const smoney = (n, cur) => `${sign(cur === 'USD' ? Math.round(n * 100) : Math.round(n))}${money(n, cur)}`;
     const qty = n => fmt(n, Number.isInteger(n) ? 0 : Math.min(4, String(n).split('.')[1]?.length || 0));
+    const man1 = n => { const m = Math.abs(n) / 10000; return `${m >= 1000 ? fmt(Math.round(m)) : fmt(m, 1)}만`; };   // 세 줄 보기의 평가금액 (306.1만)
     const short = b => String(b || '').replace(/증권$/, '') || b;
     const parseNum = s => { const v = Number(String(s || '').replace(/[,\s원$]/g, '')); return Number.isFinite(v) ? v : NaN; };
 
@@ -191,6 +193,10 @@
         const by = key[st.sort] || key.value;
         items.sort((a, b) => { const x = by(a), y = by(b); return typeof x === 'string' ? x.localeCompare(y, 'ko') : x - y; });
         const many = brokers.length > 1;
+        const view = ['grid', 'grid3'].includes(st.view) ? st.view : 'list', grid = view !== 'list', three = view === 'grid3';
+        $('rows').classList.toggle('grid', grid);
+        $('rows').classList.toggle('three', three);
+        $('view').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === view));
         $('rows').innerHTML = items.length ? items.map(i => {
             // 숫자 앞에 흐린 작은 라벨 (평단·평가·수익). 현재가는 크고 굵게 (크기로 알 수 있어 라벨 없음),
             // 오늘 등락률은 빨강·파랑 바탕 칩 ('$231.40 [+0.6%]'), 셋째 줄: 평단 · 수량 · 증권사 ('평단 $198.00 · 5주 · 토스')
@@ -200,6 +206,11 @@
             const right = i.price == null
                 ? ''   // '현재가 없음'은 왼쪽 둘째 줄에
                 : `<small class="${cls(Math.round(i.pl_krw))}">${k('수익')}${snum(i.pl_krw)} (${pct(i.pl_rate)})</small>`;
+            if (grid) return `<div class="row tile${i.source === 'manual' ? ' manual' : ''}" data-key="${esc(i.key)}" role="link" tabindex="0">
+                <b class="nm">${esc(i.name)}${i.source === 'manual' && !three ? '<span class="tag">직접 입력</span>' : ''}</b>
+                <div class="px${i.price == null ? ' none-px' : ''}">${now}</div>
+                <div class="meta"><div>${k('평가')}<span>${three ? man1(i.value_krw) : won(i.value_krw)}</span></div>
+                    <div>${k('수익')}${i.price == null ? '<span>–</span>' : `<span class="${cls(Math.round(i.pl_krw))}">${pct(i.pl_rate)}</span>`}</div></div></div>`;
             return `<div class="row${i.source === 'manual' ? ' manual' : ''}" data-key="${esc(i.key)}" role="link" tabindex="0">
                 <div class="n"><b>${esc(i.name)}${i.source === 'manual' ? '<span class="tag">직접 입력</span>' : ''}</b>
                     <div class="px${i.price == null ? ' none-px' : ''}">${now}</div>
@@ -315,6 +326,13 @@
         renderList();
     });
     $('acct').addEventListener('change', () => { st.acct = $('acct').value; storageSet('stocks_acct', st.acct); renderList(); });
+    $('view').addEventListener('click', e => {
+        const b = e.target.closest('button[data-v]');
+        if (!b || b.dataset.v === st.view) return;
+        st.view = b.dataset.v;
+        storageSet('stocks_view', st.view === 'list' ? '' : st.view);
+        renderList();
+    });
     $('sort').addEventListener('change', () => { st.sort = $('sort').value; storageSet('stocks_sort', st.sort); renderList(); });
     function openRow(e) {
         const row = e.target.closest('.row[data-key]');
