@@ -1,0 +1,426 @@
+// 주식: 토스증권 보유 주식(조회만)과 다른 증권사 주식(직접 입력)을 모아 봄 (서버 stocks.py, API /api/ledger/stocks)
+// - 가계부 계정 중 관리자만. 관리자 기기는 대시보드 로그인 키로 자동 로그인
+// - 목록(#) → 종목을 누르면 상세(#toss-AAPL, #m-12): 현재가·차트(1일~전체, 점선은 평균 단가)·내 보유·거래 내역(토스)
+// - 직접 넣은 종목은 상세에서 고치기·지우기. 현재가·차트는 토스 API에서 받음
+// - 색은 주식 관례: 오름·수익 빨강 +, 내림·손실 파랑 −
+'use strict';
+
+(function () {
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const storageGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
+    const storageSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { /* 저장 불가 */ } };
+    const MINUS = '−';
+    const BROKERS = ['키움증권', '미래에셋증권', '삼성증권', '한국투자증권', 'NH투자증권', 'KB증권', '신한투자증권', '카카오페이증권', '하나증권', '대신증권', 'LS증권', '메리츠증권'];
+    if (window.LedgerApp) document.documentElement.classList.add('in-app');
+
+    const st = {
+        me: null, data: null, detail: null,
+        country: storageGet('stocks_country', 'all'),   // all · KR · US
+        acct: storageGet('stocks_acct', ''),            // '' = 모든 계좌, 아니면 증권사 이름
+        sort: storageGet('stocks_sort', 'value'),
+        range: storageGet('stocks_range', '3m'),
+        editing: null,                                  // 고치는 중인 직접 입력 종목 (없으면 추가)
+        picked: null,                                   // 추가 창에서 고른 종목 {symbol, name, market_label, currency, price}
+    };
+
+    // ---- 숫자
+    const fmt = (n, d = 0) => Number(n || 0).toLocaleString('ko-KR', { minimumFractionDigits: d, maximumFractionDigits: d });
+    const won = n => `${fmt(Math.round(Math.abs(n)))}원`;
+    const cls = n => n > 0 ? 'up' : n < 0 ? 'down' : '';
+    const sign = n => n > 0 ? '+' : n < 0 ? MINUS : '';
+    const swon = n => `${sign(Math.round(n))}${won(n)}`;
+    const snum = n => `${sign(Math.round(n))}${fmt(Math.round(Math.abs(n)))}`;
+    const pct = r => `${sign(Math.round(r * 1000))}${Math.abs(r * 100).toFixed(1)}%`;
+    const usd = n => `$${fmt(Math.abs(n), 2)}`;
+    const money = (n, cur) => cur === 'USD' ? usd(n) : won(n);
+    const smoney = (n, cur) => `${sign(cur === 'USD' ? Math.round(n * 100) : Math.round(n))}${money(n, cur)}`;
+    const qty = n => fmt(n, Number.isInteger(n) ? 0 : Math.min(4, String(n).split('.')[1]?.length || 0));
+    const short = b => String(b || '').replace(/증권$/, '') || b;
+    const parseNum = s => { const v = Number(String(s || '').replace(/[,\s원$]/g, '')); return Number.isFinite(v) ? v : NaN; };
+
+    // ---- 서버
+    async function req(url, body) {
+        let res;
+        try {
+            res = await fetch(url, body ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+                : { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        } catch (e) { return { status: 0, data: { message: '연결이 안 돼요. 인터넷을 확인해 주세요.' } }; }
+        let data = {};
+        try { data = await res.json(); } catch (e) { /* 본문 없음 */ }
+        return { status: res.status, data };
+    }
+    const msgOf = d => String((d && d.message) || '처리하지 못했어요.').replace(/^❌\s*/, '');
+
+    // ---- 로그인
+    $('login-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const name = $('login-name').value.trim(), password = $('login-pw').value;
+        if (!name || !password) { $('auth-msg').textContent = '이름과 비밀번호를 넣어 주세요.'; return; }
+        const { status, data } = await req('/api/ledger/session', { action: 'login', name, password });
+        if (status !== 200) { $('auth-msg').textContent = msgOf(data); return; }
+        $('login-pw').value = '';
+        storageSet('ledger_user', data.user.name);
+        start(data.user);
+    });
+    async function boot() {
+        let { status, data } = await req('/api/ledger/me');
+        if (status !== 200) {
+            const token = storageGet('admin_token', '');
+            if (token) ({ status, data } = await req('/api/ledger/session', { action: 'login', password: token }));
+        }
+        if (status === 200) { start(data.user); return; }
+        $('auth').hidden = false;
+    }
+    function start(user) {
+        st.me = user;
+        $('auth').hidden = true;
+        if (!user.admin) { $('denied').hidden = false; return; }
+        load(false);
+    }
+
+    async function load(refresh) {
+        $('updated').textContent = '불러오는 중…';
+        const { status, data } = await req('/api/ledger/stocks' + (refresh ? '?refresh=1' : ''));
+        if (status === 401) { $('auth').hidden = false; $('list-view').hidden = $('detail-view').hidden = true; return; }
+        if (status === 403) { $('denied').hidden = false; return; }
+        if (status !== 200) { $('updated').textContent = ''; $('errors').textContent = msgOf(data); route(); return; }
+        st.data = data;
+        route();
+    }
+    $('refresh').addEventListener('click', () => load(true));
+
+    // ---- 보기 전환 (# 없음: 목록, #toss-…·#m-…: 상세). 뒤로가기로 목록에 돌아옴
+    function route() {
+        const key = decodeURIComponent(location.hash.slice(1));
+        if (key && st.data) { showDetail(key); return; }
+        $('detail-view').hidden = true;
+        $('list-view').hidden = false;
+        renderList();
+    }
+    window.addEventListener('hashchange', () => { if (st.me && st.me.admin) route(); });
+    $('back').addEventListener('click', () => {
+        if (history.state && history.state.fromList) { history.back(); return; }
+        history.replaceState(null, '', location.pathname);
+        route();
+    });
+
+    // ==========================================
+    // 목록
+    // ==========================================
+    function filtered() {
+        const items = (st.data && st.data.items) || [];
+        return items.filter(i => (st.country === 'all' || i.country === st.country) && (!st.acct || i.broker === st.acct));
+    }
+    function totals(items) {
+        const value = items.reduce((s, i) => s + i.value_krw, 0), purchase = items.reduce((s, i) => s + i.purchase_krw, 0);
+        const day = items.reduce((s, i) => s + (i.day_krw || 0), 0);
+        return { value, pl: value - purchase, pl_rate: purchase ? (value - purchase) / purchase : 0, day, day_rate: value - day ? day / (value - day) : 0 };
+    }
+    function renderList() {
+        const d = st.data;
+        if (!d) return;
+        $('setup').hidden = d.configured;
+        const t = new Date(d.updated_at.replace(' ', 'T'));
+        $('updated').textContent = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')} 기준`;
+        $('errors').textContent = [...new Set(d.errors || [])].join(' · ');
+        const all = d.items || [];
+        // 계좌 고르기: 모든 계좌 + 가진 증권사 (토스 먼저)
+        const brokers = [...new Set(all.map(i => i.broker))].sort((a, b) => (b === '토스증권') - (a === '토스증권') || a.localeCompare(b, 'ko'));
+        if (st.acct && !brokers.includes(st.acct)) st.acct = '';
+        $('acct').innerHTML = `<option value="">모든 계좌</option>` + brokers.map(b => `<option value="${esc(b)}"${b === st.acct ? ' selected' : ''}>${esc(b)}</option>`).join('');
+        $('acct').hidden = brokers.length < 2;
+        $('sort').value = st.sort;
+        const inAcct = all.filter(i => !st.acct || i.broker === st.acct);
+        const n = c => inAcct.filter(i => c === 'all' || i.country === c).length;
+        $('chips').innerHTML = [['all', '전체'], ['KR', '국내'], ['US', '해외']].map(([k, label]) =>
+            `<button type="button" data-c="${k}" class="${k === st.country ? 'on' : ''}">${label} ${n(k)}</button>`).join('');
+        const items = filtered();
+        const sum = totals(items);
+        const known = d.configured;
+        $('sum-value').textContent = known ? won(sum.value) : '–';
+        $('sum-pl').className = cls(Math.round(sum.pl));
+        $('sum-pl').textContent = known && items.length ? `${swon(sum.pl)} (${pct(sum.pl_rate)})` : '–';
+        $('sum-day').className = cls(Math.round(sum.day));
+        $('sum-day').textContent = known && items.length ? `${swon(sum.day)} (${pct(sum.day_rate)})` : '–';
+        const key = { value: i => -i.value_krw, pl_rate: i => -i.pl_rate, day_rate: i => -(i.day_rate ?? -1e9), name: i => i.name };
+        const by = key[st.sort] || key.value;
+        items.sort((a, b) => { const x = by(a), y = by(b); return typeof x === 'string' ? x.localeCompare(y, 'ko') : x - y; });
+        const many = brokers.length > 1;
+        $('rows').innerHTML = items.length ? items.map(i => {
+            const day = i.day_rate == null ? '' : ` · 오늘 <span class="${cls(i.day_rate)}">${pct(i.day_rate)}</span>`;
+            const right = i.price == null
+                ? `<small class="muted">현재가 없음</small>`
+                : `<small class="${cls(Math.round(i.pl_krw))}">${snum(i.pl_krw)} (${pct(i.pl_rate)})</small>`;
+            return `<div class="row${i.source === 'manual' ? ' manual' : ''}" data-key="${esc(i.key)}" role="link" tabindex="0">
+                <div class="n"><b>${esc(i.name)}${i.source === 'manual' ? '<span class="tag">직접 입력</span>' : ''}</b>
+                    <small>${qty(i.quantity)}주${many ? ` · ${esc(short(i.broker))}` : ''}${day}</small></div>
+                <div class="v">${won(i.value_krw)}${right}</div></div>`;
+        }).join('') : `<p class="none">${all.length ? '이 조건의 종목이 없어요' : '아직 종목이 없어요'}</p>`;
+        // 예수금 (토스만): 원화, 달러가 있으면 달러도
+        const cash = d.cash, showCash = cash && (!st.acct || st.acct === '토스증권') && st.country === 'all';
+        $('cash').hidden = !showCash;
+        if (showCash) {
+            const parts = [cash.KRW != null ? won(cash.KRW) : '', cash.USD ? usd(cash.USD) : ''].filter(Boolean);
+            $('cash').innerHTML = `<span class="lbl">예수금${many ? ' <small>· 토스</small>' : ''}</span><span>${parts.join(' · ') || '–'}</span>`;
+        }
+    }
+    $('chips').addEventListener('click', e => {
+        const b = e.target.closest('[data-c]');
+        if (!b) return;
+        st.country = b.dataset.c;
+        storageSet('stocks_country', st.country === 'all' ? '' : st.country);
+        renderList();
+    });
+    $('acct').addEventListener('change', () => { st.acct = $('acct').value; storageSet('stocks_acct', st.acct); renderList(); });
+    $('sort').addEventListener('change', () => { st.sort = $('sort').value; storageSet('stocks_sort', st.sort); renderList(); });
+    function openRow(e) {
+        const row = e.target.closest('.row[data-key]');
+        if (!row || (e.type === 'keydown' && e.key !== 'Enter')) return;
+        history.pushState({ fromList: 1 }, '', '#' + encodeURIComponent(row.dataset.key));
+        route();
+    }
+    $('rows').addEventListener('click', openRow);
+    $('rows').addEventListener('keydown', openRow);
+
+    // ==========================================
+    // 상세
+    // ==========================================
+    function showDetail(key) {
+        const item = (st.data.items || []).find(i => i.key === key);
+        if (!item) { history.replaceState(null, '', location.pathname); route(); return; }
+        $('list-view').hidden = true;
+        $('detail-view').hidden = false;
+        window.scrollTo(0, 0);
+        st.detail = { key, item, extra: null };
+        renderDetail();
+        loadChart();
+        req('/api/ledger/stocks/detail?key=' + encodeURIComponent(key)).then(({ status, data }) => {
+            if (!st.detail || st.detail.key !== key) return;
+            if (status === 200) { st.detail.item = data.item; st.detail.extra = data; renderDetail(); }
+        });
+    }
+    function renderDetail() {
+        const { item: i, extra: x } = st.detail;
+        const rate = (x && x.rate) || st.data.rate;
+        const cur = i.currency;
+        $('d-name').textContent = i.name;
+        $('d-sub').textContent = [i.symbol, x && x.market_label].filter(Boolean).join(' · ');
+        $('d-price').textContent = i.price == null ? '현재가 없음' : money(i.price, cur);
+        // 오늘 등락 (한 주당): 전날 종가가 있으면 그것으로, 없으면 등락률로
+        let change = null;
+        if (i.price != null && x && x.prev_close) change = i.price - x.prev_close;
+        else if (i.price != null && i.day_rate != null) change = i.price - i.price / (1 + i.day_rate);
+        const r = x && x.prev_close ? change / x.prev_close : i.day_rate;
+        const krw = cur === 'USD' && rate && i.price != null ? `<span class="lbl">${won(i.price * rate)} · </span>` : '';
+        $('d-change').innerHTML = change == null ? krw.replace(' · ', '') : `${krw}<span class="${cls(r)}">오늘 ${smoney(change, cur)} (${pct(r || 0)})</span>`;
+        const kv = (k, v) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`;
+        const avgKrw = cur === 'USD' && rate ? ` <small>· ${won(i.avg_price * rate)}</small>` : '';
+        const rows = [
+            kv('평가금액', `<b>${won(i.value_krw)}</b>`),
+            kv('총 수익', i.price == null ? '–' : `<span class="${cls(Math.round(i.pl_krw))}">${swon(i.pl_krw)} (${pct(i.pl_rate)})</span>`),
+            kv('보유 수량', `${qty(i.quantity)}주`),
+            kv('평균 단가', `${money(i.avg_price, cur)}${avgKrw}`),
+            kv('투자 원금', won(i.purchase_krw)),
+        ];
+        if (x && x.count > 1) rows.push(kv('비중', `${Math.round(x.weight * 100)}% <small>· ${x.count}종목 중 ${x.rank}위</small>`));
+        if (i.source === 'manual' && i.memo) rows.push(kv('메모', esc(i.memo)));
+        $('d-hold').innerHTML = rows.join('');
+        $('d-tag').hidden = i.source !== 'manual';
+        $('d-tag').textContent = `직접 입력 · ${i.broker}`;
+        $('d-actions').hidden = i.source !== 'manual';
+        // 거래 내역 (토스만)
+        $('d-tx-sec').hidden = i.source !== 'toss';
+        if (i.source === 'toss') {
+            const tx = x ? x.transactions : null;
+            $('d-tx').innerHTML = !x ? '<p class="none">불러오는 중…</p>'
+                : x.tx_error ? `<p class="none">${esc(x.tx_error)}</p>`
+                : !tx.length ? '<p class="none">최근 거래 내역이 없어요</p>'
+                : tx.map(t => {
+                    const [y, m, d] = String(t.date || '').split('-').map(Number);
+                    const total = t.amount != null ? money(t.amount, t.currency) : '';
+                    return `<div class="tx"><div>${t.type === 'BUY' ? '구매' : '판매'} ${qty(t.quantity)}주${t.canceled ? ' (취소)' : ''}
+                        <small>${y ? `${y}. ${m}. ${d}.` : ''}${t.settled ? '' : ' · 결제 전'}</small></div>
+                        <div class="v">${total}${t.price != null ? `<small>주당 ${money(t.price, t.currency)}</small>` : ''}</div></div>`;
+                }).join('');
+        }
+        const t = new Date(st.data.updated_at.replace(' ', 'T'));
+        const hm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+        $('d-foot').textContent = (cur === 'USD' && rate ? `환율 ${fmt(Math.round(rate * 10) / 10, 1).replace(/\.0$/, '')}원 · ` : '') + `${hm} 기준`;
+        [...$('ranges').children].forEach(b => b.classList.toggle('on', b.dataset.r === st.range));
+    }
+    $('ranges').addEventListener('click', e => {
+        const b = e.target.closest('[data-r]');
+        if (!b || !st.detail) return;
+        st.range = b.dataset.r;
+        storageSet('stocks_range', st.range);
+        [...$('ranges').children].forEach(x => x.classList.toggle('on', x === b));
+        loadChart();
+    });
+
+    async function loadChart() {
+        const key = st.detail.key, symbol = st.detail.item.symbol, range = st.range;
+        $('chart').innerHTML = '<div class="empty">차트를 불러오는 중…</div>';
+        const { status, data } = await req(`/api/ledger/stocks/candles?symbol=${encodeURIComponent(symbol)}&range=${range}`);
+        if (!st.detail || st.detail.key !== key || st.range !== range) return;
+        if (status !== 200) { $('chart').innerHTML = `<div class="empty">${esc(msgOf(data))}</div>`; return; }
+        drawChart(data.points || [], range);
+    }
+    function drawChart(points, range) {
+        const box = $('chart');
+        if (points.length < 2) { box.innerHTML = '<div class="empty">차트 자료가 없어요</div>'; return; }
+        const W = Math.max(200, box.clientWidth), H = box.clientHeight || 170, top = 14, bottom = 20;
+        const avg = st.detail.item.avg_price;
+        const vals = points.map(p => p[1]);
+        let lo = Math.min(...vals), hi = Math.max(...vals);
+        // 평균 단가가 그림 범위에서 너무 멀지 않으면 함께 보이게
+        const span = hi - lo || hi * 0.02 || 1;
+        const showAvg = avg > 0 && avg > lo - span && avg < hi + span;
+        if (showAvg) { lo = Math.min(lo, avg); hi = Math.max(hi, avg); }
+        const pad = (hi - lo || span) * 0.06;
+        lo -= pad; hi += pad;
+        const x = i => (i / (points.length - 1)) * W;
+        const y = v => top + (1 - (v - lo) / (hi - lo)) * (H - top - bottom);
+        const up = vals[vals.length - 1] >= vals[0];
+        const color = getComputedStyle(document.documentElement).getPropertyValue(up ? '--up' : '--down').trim();
+        const line = points.map((p, i) => `${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ');
+        const label = s => {
+            const d = new Date(s);
+            if (range === '1d') return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+            return range === 'all' || range === '1y' ? `${d.getFullYear()}. ${d.getMonth() + 1}.` : `${d.getMonth() + 1}월 ${d.getDate()}일`;
+        };
+        const cur = st.detail.item.currency;
+        const ay = showAvg ? y(avg) : 0;
+        box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="가격 그래프">
+            ${showAvg ? `<line x1="0" y1="${ay}" x2="${W}" y2="${ay}" stroke="#9AA0AA" stroke-width="1" stroke-dasharray="4 4"/>
+            <text x="${W - 2}" y="${ay - 5}" text-anchor="end" font-size="11" fill="#5F6673">내 평단 ${money(avg, cur)}</text>` : ''}
+            <polyline fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${line}"/>
+            <circle cx="${x(points.length - 1)}" cy="${y(vals[vals.length - 1])}" r="3" fill="${color}"/>
+            <text x="1" y="${H - 4}" font-size="11" fill="#8B919C">${label(points[0][0])}</text>
+            <text x="${W - 1}" y="${H - 4}" text-anchor="end" font-size="11" fill="#8B919C">${label(points[points.length - 1][0])}</text></svg>`;
+        $('chart-note').hidden = !showAvg;
+    }
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => { if (st.detail && !$('detail-view').hidden) loadChart(); }, 300);
+    });
+
+    $('d-edit').addEventListener('click', () => openSheet(st.detail.item));
+    $('d-del').addEventListener('click', async () => {
+        const i = st.detail.item;
+        if (!confirm(`${i.name} (${i.broker})을 지울까요?`)) return;
+        const { status, data } = await req('/api/ledger/stocks', { action: 'delete', id: i.id });
+        if (status !== 200) { alert(msgOf(data)); return; }
+        history.replaceState(null, '', location.pathname);
+        load(true);
+    });
+
+    // ==========================================
+    // 직접 추가·고치기 창
+    // ==========================================
+    function openSheet(item) {
+        st.editing = item || null;
+        st.picked = item ? { symbol: item.symbol, name: item.name, market_label: '', currency: item.currency, price: item.price } : null;
+        $('m-title').textContent = item ? '직접 넣은 주식 고치기' : '주식 직접 추가';
+        $('m-save').textContent = item ? '저장' : '추가';
+        const used = [...new Set(((st.data && st.data.items) || []).filter(i => i.source === 'manual').map(i => i.broker))];
+        $('brokers').innerHTML = [...new Set([...used, ...BROKERS])].map(b => `<option value="${esc(b)}">`).join('');
+        $('m-broker').value = item ? item.broker : (used[0] || '');
+        $('m-qty').value = item ? String(item.quantity) : '';
+        $('m-avg').value = item ? String(item.avg_price) : '';
+        $('m-memo').value = item ? item.memo : '';
+        $('m-q').value = '';
+        $('m-results').innerHTML = '';
+        $('m-msg').textContent = '';
+        $('m-repick').hidden = !!item;
+        showPicked();
+        $('sheet').hidden = false;
+        if (!item) {
+            // 종목 목록을 미리 받아 둠 (처음 한 번은 몇 초)
+            req('/api/ledger/stocks/search?q=');
+            setTimeout(() => ($('m-broker').value ? $('m-q') : $('m-broker')).focus(), 50);
+        }
+    }
+    function closeSheet() { $('sheet').hidden = true; st.editing = st.picked = null; }
+    $('add-open').addEventListener('click', () => openSheet(null));
+    $('m-close').addEventListener('click', closeSheet);
+    $('m-cancel').addEventListener('click', closeSheet);
+    $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeSheet(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sheet').hidden) closeSheet(); });
+
+    function showPicked() {
+        const p = st.picked;
+        $('m-picked').hidden = !p;
+        $('m-search-box').hidden = !!p;
+        if (p) {
+            $('m-picked-name').innerHTML = `${esc(p.name)} <small>${esc([p.symbol, p.market_label].filter(Boolean).join(' · '))}</small>`
+                + (p.price != null ? ` <small>· ${money(p.price, p.currency)}</small>` : '');
+        }
+        $('m-cur').textContent = p && p.currency === 'USD' ? '$' : '원';
+        preview();
+    }
+    $('m-repick').addEventListener('click', () => { st.picked = null; showPicked(); $('m-q').focus(); });
+
+    let searchTimer = null, searchSeq = 0;
+    $('m-q').addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        const q = $('m-q').value.trim();
+        if (!q) { $('m-results').innerHTML = ''; return; }
+        searchTimer = setTimeout(async () => {
+            const seq = ++searchSeq;
+            const slow = setTimeout(() => { if (seq === searchSeq) $('m-results').innerHTML = '<p class="none">종목 목록을 받는 중… (처음 한 번은 몇 초 걸려요)</p>'; }, 600);
+            const { status, data } = await req('/api/ledger/stocks/search?q=' + encodeURIComponent(q));
+            clearTimeout(slow);
+            if (seq !== searchSeq) return;
+            if (status !== 200) { $('m-results').innerHTML = `<p class="none">${esc(msgOf(data))}</p>`; return; }
+            st.results = data.items;
+            $('m-results').innerHTML = data.items.length ? data.items.map((s, i) =>
+                `<button type="button" data-i="${i}"><span>${esc(s.name)}</span><small>${esc(s.symbol)} · ${esc(s.market_label)}</small></button>`).join('')
+                : '<p class="none">찾는 종목이 없어요</p>';
+        }, 250);
+    });
+    $('m-results').addEventListener('click', async e => {
+        const b = e.target.closest('[data-i]');
+        if (!b) return;
+        const s = st.results[Number(b.dataset.i)];
+        st.picked = { ...s, price: null };
+        $('m-msg').textContent = '';
+        showPicked();
+        $('m-qty').focus();
+        const { status, data } = await req('/api/ledger/stocks/quote?symbol=' + encodeURIComponent(s.symbol));
+        if (status === 200 && st.picked && st.picked.symbol === s.symbol) { st.picked.price = data.price; showPicked(); }
+    });
+    ['m-qty', 'm-avg'].forEach(id => $(id).addEventListener('input', preview));
+    function preview() {
+        const p = st.picked, q = parseNum($('m-qty').value), a = parseNum($('m-avg').value);
+        const ok = p && p.price != null && q > 0;
+        $('m-preview').hidden = !ok;
+        if (!ok) return;
+        const rate = p.currency === 'USD' ? (st.data && st.data.rate) || 0 : 1;
+        const value = q * p.price * rate;
+        let html = `지금 평가금액 <b>${won(value)}</b>`;
+        if (a > 0) {
+            const pl = value - q * a * rate;
+            html += ` · <span class="${cls(Math.round(pl))}">${swon(pl)} (${pct(pl / (q * a * rate))})</span>`;
+        }
+        $('m-preview').innerHTML = html;
+    }
+    $('m-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const broker = $('m-broker').value.trim(), quantity = parseNum($('m-qty').value), avg = parseNum($('m-avg').value);
+        const fail = m => { $('m-msg').textContent = m; };
+        if (!broker) return fail('증권사를 넣어 주세요.');
+        if (!st.picked) return fail('종목을 골라 주세요.');
+        if (!(quantity > 0)) return fail('수량을 넣어 주세요.');
+        if (!(avg > 0)) return fail('평균 단가를 넣어 주세요.');
+        const body = { broker, quantity, avg_price: avg, memo: $('m-memo').value.trim() };
+        const editing = st.editing;
+        const { status, data } = await req('/api/ledger/stocks', editing ? { action: 'update', id: editing.id, ...body } : { action: 'add', symbol: st.picked.symbol, ...body });
+        if (status !== 200) return fail(msgOf(data));
+        closeSheet();
+        await load(true);
+    });
+
+    boot();
+})();

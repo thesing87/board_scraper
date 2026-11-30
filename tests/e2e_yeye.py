@@ -66,7 +66,7 @@ try:
     click('#ledger-card'); time.sleep(.3)
     assert js("return location.pathname") == '/yeye/'
     js("window.homeMoveCard('inbox', 0)")
-    assert order() == ['inbox', 'duty', 'spend', 'recent'] and js("return localStorage.getItem('home_cards')") == 'inbox,duty,spend,recent'
+    assert order() == ['inbox', 'duty', 'spend', 'recent'] and js("return localStorage.getItem('home_cards')") == 'inbox,duty,spend,stocks,recent'
     click('#order-done'); time.sleep(.2)
     assert not vis('order-bar') and vis('order-btn') and vis('duty-body')
     d.refresh(); time.sleep(2)

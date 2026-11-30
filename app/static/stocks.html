@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>주식</title>
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23C8463D'/%3E%3Cpath d='M7 21l6-6 4 4 8-8' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#F4F5F7">
+    <link rel="stylesheet" href="/stocks.css">
+    <link rel="stylesheet" href="/nav.css">
+    <script src="/nav.js" defer></script>
+    <script src="/stocks.js" defer></script>
+</head>
+<body>
+    <!-- 주식: 토스증권 잔고(조회만) + 다른 증권사 주식 직접 입력. 가계부 계정 중 관리자만 (stocks.py, /api/ledger/stocks) -->
+    <header class="site-top" data-no-share>
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <span class="site-top-mark" style="background:#C8463D" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"></path><path d="M15 7h6v6"></path></svg></span>
+                <h1>주식</h1>
+            </div>
+        </div>
+        <nav class="site-nav" data-current="stocks"></nav>
+    </header>
+
+    <main class="page">
+        <section class="sec auth" id="auth" hidden>
+            <form id="login-form" autocomplete="on">
+                <b class="auth-title">가계부 관리자 계정으로 로그인</b>
+                <input id="login-name" name="username" autocomplete="username" placeholder="이름" maxlength="20">
+                <input id="login-pw" type="password" autocomplete="current-password" placeholder="비밀번호">
+                <button type="submit" class="primary">로그인</button>
+            </form>
+            <p class="msg" id="auth-msg" role="alert"></p>
+        </section>
+        <section class="sec" id="denied" hidden><b>관리자만 볼 수 있어요</b><p class="hint">주식 화면은 관리자 계정에서만 열려요.</p></section>
+
+        <!-- 목록 -->
+        <div id="list-view" hidden>
+            <section class="sec setup" id="setup" hidden>
+                <b>토스증권 API 키를 넣어 주세요</b>
+                <p class="hint">토스증권 PC 웹 → 설정 → Open API에서 키를 받고, 허용 IP에 NAS 공인 IP를 넣은 뒤 NAS의 .env에
+                    <code>TOSS_CLIENT_ID</code>·<code>TOSS_CLIENT_SECRET</code>을 넣고 다시 시작하면 보여요. 키가 없으면 직접 넣은 종목도 현재가를 못 받아요.</p>
+            </section>
+            <section class="sec sum">
+                <div class="sum-top"><span class="lbl">총 평가금액</span><button type="button" class="link-btn" id="refresh"><span id="updated"></span> ↻</button></div>
+                <div class="big" id="sum-value">–</div>
+                <div class="line"><span class="lbl">총 수익</span> <b id="sum-pl"></b></div>
+                <div class="line"><span class="lbl">오늘</span> <b id="sum-day"></b></div>
+                <p class="msg" id="errors" role="alert"></p>
+            </section>
+            <section class="sec">
+                <div class="filters">
+                    <div class="chips" id="chips"></div>
+                    <select id="acct" aria-label="계좌"></select>
+                    <select id="sort" aria-label="정렬">
+                        <option value="value">평가금액순</option>
+                        <option value="pl_rate">수익률순</option>
+                        <option value="day_rate">오늘 등락순</option>
+                        <option value="name">이름순</option>
+                    </select>
+                </div>
+                <div id="rows"></div>
+                <div class="cash" id="cash" hidden></div>
+                <button type="button" class="add-btn" id="add-open">＋ 다른 증권사 주식 추가</button>
+                <p class="foot">조회만 해요 · 주문은 토스증권 앱에서</p>
+            </section>
+        </div>
+
+        <!-- 상세 -->
+        <div id="detail-view" hidden>
+            <button type="button" class="back" id="back">‹ 목록</button>
+            <section class="sec">
+                <div class="d-title"><b id="d-name"></b><span id="d-sub"></span></div>
+                <div class="big" id="d-price"></div>
+                <div class="line" id="d-change"></div>
+                <div class="chart" id="chart"></div>
+                <div class="ranges" id="ranges">
+                    <button type="button" data-r="1d">1일</button><button type="button" data-r="1w">1주</button><button type="button" data-r="1m">1달</button>
+                    <button type="button" data-r="3m">3달</button><button type="button" data-r="1y">1년</button><button type="button" data-r="all">전체</button>
+                </div>
+                <p class="foot left" id="chart-note">차트의 점선은 내 평균 단가</p>
+            </section>
+            <section class="sec">
+                <div class="sec-title">내 보유 <span class="tag" id="d-tag" hidden></span></div>
+                <div id="d-hold"></div>
+                <div class="d-actions" id="d-actions" hidden>
+                    <button type="button" id="d-edit">고치기</button><button type="button" class="danger" id="d-del">지우기</button>
+                </div>
+            </section>
+            <section class="sec" id="d-tx-sec" hidden>
+                <div class="sec-title">거래 내역</div>
+                <div id="d-tx"></div>
+            </section>
+            <p class="foot" id="d-foot"></p>
+        </div>
+
+        <!-- 직접 추가·고치기 창 -->
+        <div class="sheet-bg" id="sheet" hidden>
+            <form class="sheet" id="m-form" autocomplete="off">
+                <div class="sheet-head"><b id="m-title">주식 직접 추가</b><button type="button" class="x" id="m-close" aria-label="닫기">✕</button></div>
+                <label>증권사</label>
+                <input id="m-broker" list="brokers" maxlength="20" placeholder="키움증권">
+                <datalist id="brokers"></datalist>
+                <label>종목</label>
+                <div class="pick" id="m-picked" hidden><span id="m-picked-name"></span><button type="button" class="link" id="m-repick">바꾸기</button></div>
+                <div id="m-search-box">
+                    <input id="m-q" placeholder="이름이나 종목 코드 (삼성전자, AAPL)" maxlength="30">
+                    <div class="results" id="m-results"></div>
+                </div>
+                <div class="two">
+                    <div><label>수량</label><div class="unit"><input id="m-qty" inputmode="decimal" placeholder="0"><span>주</span></div></div>
+                    <div><label>평균 단가</label><div class="unit"><input id="m-avg" inputmode="decimal" placeholder="0"><span id="m-cur">원</span></div></div>
+                </div>
+                <label>메모 (안 써도 돼요)</label>
+                <input id="m-memo" maxlength="30" placeholder="ISA 계좌">
+                <div class="preview" id="m-preview" hidden></div>
+                <p class="msg" id="m-msg" role="alert"></p>
+                <div class="sheet-btns"><button type="button" id="m-cancel">취소</button><button type="submit" class="primary" id="m-save">추가</button></div>
+            </form>
+        </div>
+    </main>
+</body>
+</html>

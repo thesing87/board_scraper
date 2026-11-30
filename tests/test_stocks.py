@@ -1,0 +1,265 @@
+"""주식 (stocks.py, /api/ledger/stocks): 가계부 관리자만, 토스증권 API는 가짜로 바꿔 시험
+- 토스 보유 주식 + 직접 넣은 종목(현재가·전날 종가는 토스) → 원화 환산·합계·오늘 등락
+- 직접 입력 더하기·고치기·지우기와 거절, 종목 찾기, 차트(1일은 마지막 거래 시간대만, 많으면 솎음), 상세(거래 내역은 그 종목만)
+- 토큰: 받아 둔 것을 다시 쓰고, 401이면 한 번만 새로 받음 · 429는 쉬고 다시 · 403은 허용 IP 안내"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: F401  (경로)
+import tempfile, threading, socket, json, urllib.request, urllib.error
+from datetime import datetime, timedelta
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범',
+                  TOSS_CLIENT_ID='', TOSS_CLIENT_SECRET='')
+for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
+    os.environ[name] = ''
+import storage, web_server, ledger, stocks
+
+storage.init_db()
+import time, types
+stocks.time = types.SimpleNamespace(time=time.time, sleep=lambda s: None)   # 429·종목 목록 간격은 기다리지 않음 (stocks.py 안에서만)
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = f'http://127.0.0.1:{port}'
+
+
+def call(path, body=None, cookie=''):
+    r = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None,
+                               method='POST' if body is not None else 'GET',
+                               headers={'Content-Type': 'application/json', 'Cookie': cookie})
+    try:
+        with urllib.request.urlopen(r) as res:
+            return res.status, json.loads(res.read())
+    except urllib.error.HTTPError as e:
+        data = e.read()
+        return e.code, (json.loads(data) if data else {})
+
+
+def login(name, password):
+    r = urllib.request.Request(BASE + '/api/ledger/session', data=json.dumps({'action': 'login', 'name': name, 'password': password}).encode(),
+                               method='POST', headers={'Content-Type': 'application/json'})
+    with urllib.request.urlopen(r) as res:
+        return (res.headers.get('Set-Cookie') or '').split(';')[0]
+
+
+# ---- 가짜 토스증권
+class Res:
+    def __init__(self, status, body, headers=None):
+        self.status_code, self._body, self.headers = status, body, headers or {}
+
+    def json(self):
+        return self._body
+
+
+ok = lambda result: Res(200, {'result': result})
+err = lambda status, code: Res(status, {'error': {'requestId': 'x', 'code': code, 'message': ''}})
+now = datetime.now().astimezone()
+minute_candles = [{'timestamp': (now - timedelta(minutes=i)).isoformat(), 'closePrice': str(100 + i % 7), 'currency': 'KRW'} for i in range(150)] \
+    + [{'timestamp': (now - timedelta(hours=20, minutes=i)).isoformat(), 'closePrice': '90', 'currency': 'KRW'} for i in range(50)]
+TOSS = {
+    'holdings': {'items': [
+        {'symbol': '005930', 'name': '삼성전자', 'marketCountry': 'KR', 'currency': 'KRW', 'quantity': '12', 'lastPrice': '72400',
+         'averagePurchasePrice': '68000', 'marketValue': {'purchaseAmount': '816000', 'amount': '868800'},
+         'profitLoss': {'amount': '52800', 'rate': '0.0647'}, 'dailyProfitLoss': {'amount': '-7000', 'rate': '-0.0080'}},
+        {'symbol': 'AAPL', 'name': 'Apple Inc.', 'marketCountry': 'US', 'currency': 'USD', 'quantity': '5', 'lastPrice': '231.40',
+         'averagePurchasePrice': '198', 'marketValue': {'purchaseAmount': '990', 'amount': '1157'},
+         'profitLoss': {'amount': '167', 'rate': '0.1687'}, 'dailyProfitLoss': {'amount': '6.9', 'rate': '0.0060'}}]},
+    'info': {'005930': {'symbol': '005930', 'name': '삼성전자', 'market': 'KOSPI', 'currency': 'KRW'},
+             'AAPL': {'symbol': 'AAPL', 'name': '애플', 'market': 'NASDAQ', 'currency': 'USD'},
+             '035720': {'symbol': '035720', 'name': '카카오', 'market': 'KOSPI', 'currency': 'KRW'}},
+    'prices': {'035720': '38900', 'AAPL': '231.40'},
+    'prev': {'035720': '38440', 'AAPL': '230.02', '005930': '73000'},
+    'universe': {'KOSPI': [{'symbol': '035720', 'name': '카카오', 'securityType': 'STOCK'}, {'symbol': '005930', 'name': '삼성전자', 'securityType': 'STOCK'},
+                           {'symbol': '005935', 'name': '삼성전자우', 'securityType': 'STOCK'}],
+                 'NASDAQ': [{'symbol': 'AAPL', 'name': '애플', 'securityType': 'STOCK'}]},
+    'tx': [{'transactionType': 'BUY', 'symbol': 'AAPL', 'currency': 'USD', 'quantity': '2', 'filledPrice': '205.10', 'amount': '410.20',
+            'settlementDate': '2026-10-14', 'settled': True, 'isCancellation': False},
+           {'transactionType': 'BUY', 'symbol': '005930', 'currency': 'KRW', 'quantity': '12', 'filledPrice': '68000', 'amount': '816000',
+            'settlementDate': '2026-09-01', 'settled': True, 'isCancellation': False},
+           {'transactionType': 'DIVIDEND', 'symbol': 'AAPL', 'currency': 'USD', 'quantity': None, 'filledPrice': None, 'amount': '1.2',
+            'settlementDate': '2026-08-15', 'settled': True, 'isCancellation': False}],
+}
+log = []
+fake = {'tokens': 0, 'valid': None, 'fail_next': None}
+
+
+class Session:
+    def post(self, url, data=None, timeout=None):
+        assert url.endswith('/oauth2/token') and data['grant_type'] == 'client_credentials' and data['client_id'] == 'cid'
+        fake['tokens'] += 1
+        fake['valid'] = f"t{fake['tokens']}"
+        return Res(200, {'access_token': fake['valid'], 'token_type': 'Bearer', 'expires_in': 86400})
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        path = url.split('openapi.tossinvest.com')[1]
+        params = params or {}
+        log.append((path, dict(params)))
+        assert '/orders' not in path and '/conditional-orders' not in path   # 주문 API는 부르지 않음
+        if fake['fail_next']:
+            r, fake['fail_next'] = fake['fail_next'], None
+            return r
+        if headers.get('Authorization') != 'Bearer ' + str(fake['valid']):
+            return err(401, 'token-revoked')
+        acct = headers.get('X-Tossinvest-Account')
+        if path == '/api/v1/accounts':
+            return ok([{'accountNo': '1', 'accountSeq': 7, 'accountType': 'BROKERAGE'}])
+        if path in ('/api/v1/holdings', '/api/v1/buying-power', '/api/v1/transactions'):
+            assert acct == '7', (path, acct)
+        if path == '/api/v1/holdings':
+            return ok(TOSS['holdings'])
+        if path == '/api/v1/buying-power':
+            return ok({'currency': params['currency'], 'cashBuyingPower': '132400' if params['currency'] == 'KRW' else '0'})
+        if path == '/api/v1/exchange-rate':
+            return ok({'rate': '1395', 'midRate': '1390'})
+        if path == '/api/v1/stocks':
+            return ok([TOSS['info'][s] for s in params['symbols'].split(',') if s in TOSS['info']])
+        if path == '/api/v1/prices':
+            return ok([{'symbol': s, 'lastPrice': TOSS['prices'][s], 'currency': 'KRW'} for s in params['symbols'].split(',') if s in TOSS['prices']])
+        if path == '/api/v1/candles':
+            if params['interval'] == '1d' and params['count'] == 2:
+                p = TOSS['prev'].get(params['symbol'])
+                return ok({'candles': [{'closePrice': '1'}, {'closePrice': p}] if p else [], 'nextBefore': None})
+            if params['interval'] == '1m':
+                start = 0 if 'before' not in params else int(params['before'])
+                page = minute_candles[start:start + params['count']]
+                return ok({'candles': page, 'nextBefore': str(start + len(page)) if start + len(page) < len(minute_candles) else None})
+            days = [{'timestamp': (now - timedelta(days=i)).isoformat(), 'closePrice': str(200 + i), 'currency': 'USD'} for i in range(1200)]
+            start = int(params.get('before') or 0)
+            page = days[start:start + params['count']]
+            return ok({'candles': page, 'nextBefore': str(start + len(page)) if start + len(page) < len(days) else None})
+        if path == '/api/v1/stocks/all':
+            return ok(TOSS['universe'].get(params['market'], []))
+        if path == '/api/v1/transactions':
+            assert params['transactionTypes'] == 'BUY,SELL'
+            return ok({'transactions': TOSS['tx'], 'nextCursor': None, 'hasNext': False})
+        raise AssertionError(path)
+
+
+stocks._session = Session()
+
+# ---- 로그인 없으면 401, 관리자가 아니면 403, 페이지는 열림
+assert call('/api/ledger/stocks')[0] == 401 and call('/api/ledger/stocks', {'action': 'add'})[0] == 401
+with urllib.request.urlopen(BASE + '/stocks/') as res:
+    assert res.status == 200 and '주식' in res.read().decode()
+admin = login('임기범', 'Secr3t!')
+ledger.signup('지은', 'pw1234')
+ledger.approve(next(p['id'] for p in ledger.people()['pending'] if p['name'] == '지은'))
+member = login('지은', 'pw1234')
+assert call('/api/ledger/stocks', cookie=member)[0] == 403 and call('/api/ledger/stocks/summary', cookie=member)[0] == 403
+assert call('/api/ledger/stocks', {'action': 'delete', 'id': 1}, member)[0] == 403
+
+# ---- 키가 없으면: 설정 안내, 토스를 부르지 않음, 직접 넣기도 거절(현재가·종목 확인을 못 함)
+code, r = call('/api/ledger/stocks', cookie=admin)
+assert code == 200 and r['configured'] is False and r['items'] == [] and not log, r
+code, r = call('/api/ledger/stocks', {'action': 'add', 'broker': '키움증권', 'symbol': '035720', 'quantity': 20, 'avg_price': 48000}, admin)
+assert code == 400 and 'API 키' in r['message'], r
+assert call('/api/ledger/stocks/summary', cookie=admin)[1]['configured'] is False
+
+stocks.TOSS_CLIENT_ID, stocks.TOSS_CLIENT_SECRET = 'cid', 'secret'
+
+# ---- 직접 넣기: 거절 이유, 잘 넣으면 이름·시장·통화는 토스에서
+bad = [({'broker': '', 'symbol': '035720', 'quantity': 1, 'avg_price': 1}, '증권사'), ({'broker': '키움증권', 'symbol': '', 'quantity': 1, 'avg_price': 1}, '종목'),
+       ({'broker': '키움증권', 'symbol': '035720', 'quantity': 0, 'avg_price': 1}, '수량'), ({'broker': '키움증권', 'symbol': '035720', 'quantity': 1, 'avg_price': '1'}, '평균 단가'),
+       ({'broker': '키움증권', 'symbol': 'ZZZZ', 'quantity': 1, 'avg_price': 1}, '찾을 수 없는'), ({'broker': '키움증권', 'symbol': '035720', 'quantity': True, 'avg_price': 1}, '수량'),
+       ({'broker': '키움증권', 'symbol': '035720', 'quantity': 1, 'avg_price': 1, 'memo': 'x' * 31}, '메모')]
+for body, word in bad:
+    code, r = call('/api/ledger/stocks', {'action': 'add', **body}, admin)
+    assert code == 400 and word in r['message'], (body, r)
+assert call('/api/ledger/stocks', {'action': 'nope'}, admin)[0] == 400
+code, r = call('/api/ledger/stocks', {'action': 'add', 'broker': ' 키움증권 ', 'symbol': '035720', 'quantity': 20, 'avg_price': 48000, 'memo': 'ISA 계좌'}, admin)
+assert code == 200, r
+kakao = r['id']
+row = stocks.manual_rows()[0]
+assert (row['broker'], row['name'], row['market'], row['currency'], row['quantity'], row['avg_price'], row['memo']) == ('키움증권', '카카오', 'KOSPI', 'KRW', 20, 48000, 'ISA 계좌')
+assert fake['tokens'] == 1
+
+# ---- 모아 보기: 토스 2종목 + 직접 1종목, 원화 환산(매매기준율 1390), 예수금, 합계
+code, r = call('/api/ledger/stocks?refresh=1', cookie=admin)
+assert code == 200 and r['configured'] and r['rate'] == 1390 and not r['errors'], r
+items = {i['key']: i for i in r['items']}
+assert set(items) == {'toss-005930', 'toss-AAPL', f'm-{kakao}'}
+apple, sam, kk = items['toss-AAPL'], items['toss-005930'], items[f'm-{kakao}']
+assert apple['name'] == '애플' and apple['broker'] == '토스증권' and apple['currency'] == 'USD'   # 한글 이름은 종목 정보에서
+assert round(apple['value_krw']) == round(1157 * 1390) and round(apple['pl_krw']) == round(167 * 1390) and round(apple['day_krw'], 1) == round(6.9 * 1390, 1)
+assert sam['value_krw'] == 868800 and sam['day_krw'] == -7000 and abs(sam['pl_rate'] - 52800 / 816000) < 1e-9
+assert kk['source'] == 'manual' and kk['price'] == 38900 and kk['value_krw'] == 778000 and kk['pl_krw'] == -182000
+assert kk['day_krw'] == 20 * (38900 - 38440) and abs(kk['day_rate'] - (38900 - 38440) / 38440) < 1e-9
+t = r['totals']
+assert round(t['value']) == round(868800 + 1157 * 1390 + 778000) and round(t['pl']) == round(52800 + 167 * 1390 - 182000) and t['count'] == 3
+assert abs(t['day'] - (-7000 + 6.9 * 1390 + 9200)) < 1e-6 and abs(t['day_rate'] - t['day'] / (t['value'] - t['day'])) < 1e-12
+assert r['cash'] == {'KRW': 132400, 'USD': 0}
+assert fake['tokens'] == 1 and [p for p, _ in log].count('/api/v1/accounts') == 1   # 토큰·계좌는 받아 둔 것
+
+# ---- 잠깐은 기억한 것으로 (잔고를 다시 부르지 않음), refresh=1이면 새로
+n = len(log)
+call('/api/ledger/stocks', cookie=admin)
+assert len(log) == n
+call('/api/ledger/stocks?refresh=1', cookie=admin)
+assert len(log) > n
+
+# ---- YeYe홈 카드용 합계
+code, s = call('/api/ledger/stocks/summary', cookie=admin)
+assert code == 200 and s['configured'] and round(s['totals']['value']) == round(t['value']) and 'items' not in s
+
+# ---- 고치기·지우기
+code, r = call('/api/ledger/stocks', {'action': 'update', 'id': kakao, 'broker': '미래에셋증권', 'quantity': 25.5, 'avg_price': 47000, 'memo': ''}, admin)
+assert code == 200, r
+row = stocks.manual_rows()[0]
+assert (row['broker'], row['quantity'], row['avg_price'], row['memo'], row['symbol']) == ('미래에셋증권', 25.5, 47000, '', '035720')
+assert call('/api/ledger/stocks', {'action': 'update', 'id': 999, 'broker': 'x', 'quantity': 1, 'avg_price': 1}, admin)[0] == 400
+assert call('/api/ledger/stocks', {'action': 'update', 'id': str(kakao), 'broker': 'x', 'quantity': 1, 'avg_price': 1}, admin)[0] == 400
+
+# ---- 상세: 거래 내역은 그 종목의 매수·매도만, 비중·순위, 직접 넣은 것은 거래 내역 없음
+code, dt = call('/api/ledger/stocks/detail?key=toss-AAPL&refresh=1', cookie=admin)
+assert code == 200 and dt['market_label'] == '나스닥' and dt['prev_close'] == 230.02, dt
+assert [(x['type'], x['quantity'], x['price'], x['date']) for x in dt['transactions']] == [('BUY', 2, 205.1, '2026-10-14')]
+assert dt['count'] == 3 and dt['rank'] == 1 and 0 < dt['weight'] < 1
+code, dt = call(f'/api/ledger/stocks/detail?key=m-{kakao}', cookie=admin)
+assert code == 200 and dt['transactions'] == [] and dt['item']['broker'] == '미래에셋증권'
+assert call('/api/ledger/stocks/detail?key=toss-ZZZ', cookie=admin)[0] == 400
+
+# ---- 차트: 오래된 것부터, 1일은 마지막 거래 시간대(2시간 넘게 빈 곳 앞)만, 전체는 솎아서 300점
+code, c = call('/api/ledger/stocks/candles?symbol=005930&range=1d', cookie=admin)
+assert code == 200 and len(c['points']) == 150 and c['points'][0][0] < c['points'][-1][0], len(c['points'])
+code, c = call('/api/ledger/stocks/candles?symbol=AAPL&range=3m', cookie=admin)
+assert code == 200 and len(c['points']) == 66 and c['points'][-1][1] == 200 and c['currency'] == 'USD'
+code, c = call('/api/ledger/stocks/candles?symbol=AAPL&range=all', cookie=admin)
+assert code == 200 and len(c['points']) == stocks.CHART_POINTS and c['points'][-1][1] == 200 and c['points'][0][1] == 1399
+assert call('/api/ledger/stocks/candles?symbol=../x&range=1d', cookie=admin)[0] == 400
+
+# ---- 종목 찾기: 코드·이름, 보통주가 우선주보다 앞, 시장 이름, 목록은 파일에 둬서 다시 받지 않음
+code, f = call('/api/ledger/stocks/search?q=' + urllib.parse.quote('삼성'), cookie=admin)
+assert code == 200 and [x['symbol'] for x in f['items']] == ['005930', '005935'] and f['items'][0]['market_label'] == '코스피', f
+assert [x['symbol'] for x in call('/api/ledger/stocks/search?q=aapl', cookie=admin)[1]['items']] == ['AAPL']
+assert call('/api/ledger/stocks/search?q=aapl', cookie=admin)[1]['items'][0]['currency'] == 'USD'
+assert os.path.exists(stocks.UNIVERSE_FILE)
+n = [p for p, _ in log].count('/api/v1/stocks/all')
+stocks._universe.update(at=0.0, items=None)    # 메모리를 비워도 파일에서
+call('/api/ledger/stocks/search?q=' + urllib.parse.quote('카카오'), cookie=admin)
+assert [p for p, _ in log].count('/api/v1/stocks/all') == n
+code, q = call('/api/ledger/stocks/quote?symbol=035720', cookie=admin)
+assert code == 200 and q['price'] == 38900
+
+# ---- 토큰이 무효가 되면(다른 곳에서 새로 받음) 한 번만 새로 받아 다시 · 429는 쉬고 다시 · 403은 허용 IP 안내
+stocks.clear_cache()
+fake['valid'] = 'other'
+code, r = call('/api/ledger/stocks', cookie=admin)
+assert code == 200 and not r['errors'] and fake['tokens'] == 2, (r, fake)
+stocks.clear_cache()
+fake['fail_next'] = Res(429, {'error': {'code': 'too-many-requests'}}, {'Retry-After': '1'})
+code, r = call('/api/ledger/stocks', cookie=admin)
+assert code == 200 and not r['errors'], r
+stocks.clear_cache()
+fake['fail_next'] = err(403, 'forbidden-ip')
+code, r = call('/api/ledger/stocks', cookie=admin)
+assert code == 200 and any('허용 IP' in e for e in r['errors']), r
+stocks.clear_cache()
+fake['fail_next'] = err(403, 'forbidden-ip')
+code, r = call('/api/ledger/stocks/candles?symbol=AAPL&range=1y', cookie=admin)
+assert code == 502 and '허용 IP' in r['message'], r
+
+# ---- 지우기
+assert call('/api/ledger/stocks', {'action': 'delete', 'id': kakao}, admin)[0] == 200 and stocks.manual_rows() == []
+assert call('/api/ledger/stocks', {'action': 'delete', 'id': kakao}, admin)[0] == 400
+print('STOCKS OK')

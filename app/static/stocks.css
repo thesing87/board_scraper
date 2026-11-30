@@ -1,0 +1,113 @@
+/* 주식. 색·글꼴은 가계부와 맞춤. 주식은 관례대로 오름·수익은 빨강(+), 내림·손실은 파랑(−) */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4; --soft: #F3F4F6;
+    --text: #111827; --muted: #5F6673; --faint: #8B919C; --bad: #DC2626; --green: #0F6E56;
+    --up: #C8302B; --down: #1D5FD1; --hl: #EEF3FE;
+    --brand: #111111;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; -webkit-text-size-adjust: 100%; }
+input, button, select { font: inherit; color: inherit; }
+input { height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); min-width: 0; width: 100%; }
+input:focus { outline: 2px solid #9DB8F2; outline-offset: -1px; }
+button { height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
+button.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+button.danger { color: var(--bad); }
+button.link, .link-btn { height: auto; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; }
+button.link { text-decoration: underline; }
+code { font-size: 12px; background: var(--soft); padding: 1px 4px; border-radius: 4px; }
+
+.page { max-width: 720px; margin: 0 auto; padding: 12px 16px calc(env(safe-area-inset-bottom) + 40px); }
+.in-app .site-nav, .in-app .site-top { display: none !important; }
+.sec { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 13px 14px; margin-bottom: 10px; }
+.sec-title { font-weight: 700; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+.hint { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+.msg { margin: 8px 0 0; font-size: 13px; color: var(--bad); }
+.msg:empty { display: none; }
+.foot { margin: 10px 0 0; font-size: 11.5px; color: var(--faint); text-align: center; }
+.foot.left { text-align: left; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.tag { font-size: 11px; font-weight: 400; padding: 1px 6px; border-radius: 4px; background: var(--soft); color: var(--muted); white-space: nowrap; }
+
+.auth form { display: grid; gap: 8px; }
+.setup { background: #FFF8E6; border-color: #F3DFA8; }
+
+/* 맨 위 합계 */
+.sum .sum-top { display: flex; justify-content: space-between; align-items: center; }
+.lbl { font-size: 13px; color: var(--muted); }
+.big { font-size: 26px; font-weight: 700; letter-spacing: -0.3px; margin: 4px 0 6px; font-variant-numeric: tabular-nums; }
+.line { font-size: 13.5px; margin-top: 2px; }
+.line b { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* 거르기 줄 */
+.filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.chips { display: flex; gap: 6px; margin-right: auto; }
+.chips button { height: 28px; padding: 0 11px; border-radius: 999px; font-size: 12.5px; color: var(--muted); }
+.chips button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.filters select { height: 28px; border: 0; background: none; color: var(--muted); font-size: 12.5px; padding: 0 2px; cursor: pointer; max-width: 120px; }
+
+/* 종목 줄 */
+.row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 6px; margin: 0 -6px; border-top: 1px solid var(--divider);
+    cursor: pointer; border-radius: 6px; }
+.row:active { background: var(--soft); }
+.row.manual { background: var(--hl); border-top-color: transparent; margin-top: 1px; }
+.row .n { min-width: 0; }
+.row .n b { font-weight: 600; }
+.row .n b .tag { margin-left: 4px; vertical-align: 1px; }
+.row .n small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.row .v small { display: block; margin-top: 2px; font-size: 12px; }
+.none { color: var(--faint); font-size: 13px; padding: 14px 0 6px; text-align: center; border-top: 1px solid var(--divider); }
+.cash { display: flex; justify-content: space-between; padding: 11px 0 2px; border-top: 1px solid var(--divider); font-variant-numeric: tabular-nums; }
+.cash .lbl small { font-size: 11px; color: var(--faint); }
+.add-btn { display: block; width: 100%; margin-top: 10px; border: 0; background: none; color: var(--down); font-size: 13.5px; font-weight: 600; }
+
+/* 상세 */
+.back { height: 32px; margin-bottom: 8px; font-size: 13px; }
+.d-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.d-title b { font-size: 17px; }
+.d-title span { font-size: 12px; color: var(--muted); }
+.chart { margin: 12px 0 6px; height: 170px; position: relative; }
+.chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.chart .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 13px; }
+.ranges { display: flex; justify-content: space-between; gap: 4px; }
+.ranges button { flex: 1; height: 30px; padding: 0; border: 0; background: none; border-radius: 999px; font-size: 12.5px; color: var(--muted); }
+.ranges button.on { background: var(--soft); color: var(--text); font-weight: 700; }
+.kv { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid var(--divider); font-variant-numeric: tabular-nums; }
+.kv:first-child { border-top: 0; }
+.kv > span:first-child { color: var(--muted); }
+.kv small { color: var(--muted); }
+.d-actions { display: flex; gap: 8px; margin-top: 10px; }
+.d-actions button { flex: 1; }
+.tx { display: flex; justify-content: space-between; padding: 9px 0; border-top: 1px solid var(--divider); font-variant-numeric: tabular-nums; }
+.tx:first-of-type { border-top: 0; }
+.tx small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.tx .v { text-align: right; }
+
+/* 추가·고치기 창 (아래에서 올라오는 판) */
+.sheet-bg { position: fixed; inset: 0; z-index: 50; background: rgba(17, 24, 39, .42); display: flex; align-items: flex-end; justify-content: center; }
+.sheet { width: 100%; max-width: 520px; max-height: 92vh; overflow: auto; background: var(--surface); border-radius: 16px 16px 0 0;
+    padding: 14px 16px calc(env(safe-area-inset-bottom) + 16px); }
+@media (min-width: 600px) { .sheet-bg { align-items: center; } .sheet { border-radius: 16px; } }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.sheet-head b { font-size: 16px; }
+.sheet .x { border: 0; background: none; font-size: 16px; color: var(--muted); padding: 0 4px; }
+.sheet label { display: block; margin: 12px 0 5px; font-size: 12.5px; color: var(--muted); }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; }
+.unit { position: relative; }
+.unit input { padding-right: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+.unit span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 13px; }
+.results { margin-top: 4px; max-height: 220px; overflow: auto; }
+.results button { display: flex; justify-content: space-between; width: 100%; height: auto; min-height: 40px; padding: 8px 6px; border: 0; border-top: 1px solid var(--divider);
+    border-radius: 0; background: none; text-align: left; }
+.results button:first-child { border-top: 0; }
+.results button small { color: var(--muted); font-size: 12px; }
+.results .none { border: 0; padding: 10px 0; }
+.pick { display: flex; justify-content: space-between; align-items: center; height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; }
+.pick small { color: var(--muted); font-size: 12px; margin-left: 4px; }
+.preview { margin-top: 12px; padding: 9px 10px; background: var(--soft); border-radius: 8px; font-size: 13px; }
+.sheet-btns { display: flex; gap: 8px; margin-top: 14px; }
+.sheet-btns button { flex: 1; height: 42px; }

@@ -91,6 +91,7 @@ import ledger
 import ledger_app
 import duty
 import duty_push
+import stocks
 import ledger_push
 import apt_trades
 import fm_digest
@@ -204,6 +205,10 @@ STATIC_FILES = {
     '/yeye/': ('yeye.html', 'text/html; charset=utf-8'),
     '/yeye.js': ('yeye.js', 'application/javascript; charset=utf-8'),
     '/yeye.css': ('yeye.css', 'text/css; charset=utf-8'),
+    # 주식 (토스증권 잔고 + 다른 증권사 직접 입력, 가계부 관리자만)
+    '/stocks/': ('stocks.html', 'text/html; charset=utf-8'),
+    '/stocks.js': ('stocks.js', 'application/javascript; charset=utf-8'),
+    '/stocks.css': ('stocks.css', 'text/css; charset=utf-8'),
     # 모든 페이지 공통 바로가기 메뉴
     '/nav.js': ('nav.js', 'application/javascript; charset=utf-8'),
     '/nav.css': ('nav.css', 'text/css; charset=utf-8'),
@@ -484,7 +489,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         try:
             if pure_path in STATIC_FILES:
                 self._serve_static(*STATIC_FILES[pure_path])
-            elif pure_path in ('/board', '/ev', '/card', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos'):
+            elif pure_path in ('/board', '/ev', '/card', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
             elif pure_path in ('/index.html/board', '/index.html/board/'):
@@ -696,6 +701,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/ledger/hook-key': ('_handle_ledger_hook_key', '가계부 연결 키 처리'),
         '/api/ledger/export': ('_handle_ledger_export', '가계부 엑셀 내보내기'),
         '/api/ledger/duty': ('_handle_duty', '근무표 처리'),
+        '/api/ledger/stocks': ('_handle_stocks', '주식 처리'),
     }
 
     def do_POST(self):
@@ -1409,6 +1415,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             person = query.get('person', [''])[0]
             self._send_data(200, {'user': user, 'duty': duty.summary(int(person) if person.isdigit() else None),
                                   'ledger': self._ledger_summary(user), 'app': ledger_app.info()})
+        elif pure_path.startswith('/api/ledger/stocks'):
+            self._handle_stocks_get(user, pure_path, query)
         elif pure_path == '/api/ledger/duty':
             # 근무표: 그 달(month)·고른 사람(person)의 근무와 사람들·근무 종류
             person = query.get('person', [''])[0]
@@ -1745,6 +1753,58 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         key = ledger.create_hook_key(user)
         log_msg(f"[가계부] 연결 키 새로 만듦: {user['name']}")
         self._send_data(200, {'success': True, 'url': self._site_base() + self.LEDGER_HOOK_PREFIX + key, 'hook': ledger.hook_info(user)})
+
+    def _stocks_reply(self, fn):
+        """stocks 함수를 부르고, 거절 이유(StockError)는 400, 토스 오류는 502로 (화면에 보일 말과 함께)"""
+        try:
+            result = fn()
+        except stocks.StockError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        except (stocks.TossError, requests.RequestException) as e:
+            log_msg(f"[주식] 토스증권 요청 실패: {short_err(e)}", "WARN")
+            self._send_json(502, False, f'❌ {stocks.explain(e)}')
+            return
+        self._send_data(200, {'success': True, **(result or {})})
+
+    def _handle_stocks_get(self, user, pure_path, query):
+        """주식 (가계부 관리자만): /api/ledger/stocks (전체) · /summary (YeYe홈 카드) · /detail?key= · /candles?symbol=&range= · /search?q="""
+        if not user['admin']:
+            self._send_json(403, False, '❌ 관리자만 볼 수 있어요.')
+            return
+        q = lambda k: query.get(k, [''])[0]
+        if query.get('refresh', [''])[0] == '1':
+            stocks.clear_cache()
+        if pure_path == '/api/ledger/stocks':
+            self._stocks_reply(stocks.state)
+        elif pure_path == '/api/ledger/stocks/summary':
+            self._stocks_reply(stocks.summary)
+        elif pure_path == '/api/ledger/stocks/detail':
+            self._stocks_reply(lambda: stocks.detail(q('key')))
+        elif pure_path == '/api/ledger/stocks/candles':
+            self._stocks_reply(lambda: stocks.candles(q('symbol'), q('range')))
+        elif pure_path == '/api/ledger/stocks/search':
+            self._stocks_reply(lambda: {'items': stocks.search(q('q'))})
+        elif pure_path == '/api/ledger/stocks/quote':
+            self._stocks_reply(lambda: stocks.quote(q('symbol')))
+        else:
+            self._send_json(404, False, '❌ 없는 요청입니다.')
+
+    def _handle_stocks(self):
+        """주식 직접 입력 (가계부 관리자만): {action: add {broker, symbol, quantity, avg_price, memo} · update {id, broker, quantity, avg_price, memo}
+        · delete {id}}"""
+        user = self._ledger_user()
+        if not user:
+            return
+        if not user['admin']:
+            self._send_json(403, False, '❌ 관리자만 쓸 수 있어요.')
+            return
+        params = self._body
+        fn = {'add': stocks.manual_add, 'update': stocks.manual_update, 'delete': stocks.manual_delete}.get(params.get('action'))
+        if not fn:
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        self._stocks_reply(lambda: fn(params))
 
     def _handle_duty(self):
         """근무표 (duty.py, 멤버 누구나): {action: set, person_id, days: {날짜: 종류 id|null}}
