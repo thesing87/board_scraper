@@ -49,6 +49,10 @@ button:disabled { opacity: .6; }
 /* 이번 달 총합 크게 (남으면 파랑, 모자라면 빨강 — 가계부와 같은 색) */
 .spend { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
 .spend small { font-size: 16px; margin-left: 2px; }
+/* 주식 카드: 주식 관례대로 오름 빨강·내림 파랑 */
+#stock-card .spend { margin-bottom: 6px; }
+.sub b.st-up { color: #C8302B; }
+.sub b.st-down { color: #1D5FD1; }
 .bar { height: 6px; margin: 10px 0 6px; border-radius: 3px; background: #E5E7EB; overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 3px; background: #E24B4A; }
 .sub { font-size: 12.5px; color: var(--muted); }

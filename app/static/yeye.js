@@ -28,9 +28,7 @@
     const st = { me: null, app: null, ordering: false };
     // 카드 순서 (이 기기, localStorage home_cards: 'duty,spend,inbox,recent')
     // 메모 카드는 맨 앞 (저장한 순서가 있어도 새 카드라 맨 위에 들어감)
-    const CARDS = ['memo', 'duty', 'spend', 'inbox', 'recent', 'sudoku'], ORDER_KEY = 'home_cards';
-    // 예전 주식 카드가 남긴 값 정리 (주식은 대시보드·주식 화면에서만)
-    try { localStorage.removeItem('home_stocks'); } catch (e) { /* 저장 불가 */ }
+    const CARDS = ['memo', 'duty', 'spend', 'stocks', 'inbox', 'recent', 'sudoku'], ORDER_KEY = 'home_cards';
     function cardOrder() {
         const order = [...new Set(storageGet(ORDER_KEY, '').split(',').filter(k => CARDS.includes(k)))];
         // 저장한 순서에 없는 카드(나중에 생긴 카드)는 기본 순서에서 바로 앞 카드 뒤에
@@ -133,6 +131,7 @@
         renderLedger(data.ledger);
         renderMemo(data.memo);
         renderGame();
+        loadStocks(!!staleAt);
         renderOrdering();
         renderSettings();
     }
@@ -207,6 +206,33 @@
                 <span class="a ${r.kind === 'income' ? 'in' : 'ex'}">${r.kind === 'income' ? '+' : ''}${won(r.amount)}</span></div>`).join('')
             : '<p class="none">아직 기록이 없어요</p>';
     }
+    // 주식 카드 (관리자만): 홈을 그린 뒤 따로 받음 (토스증권을 기다리느라 홈이 늦지 않게). 마지막 답을 먼저 보임
+    const STOCK_CACHE = 'home_stocks';
+    async function loadStocks(stale) {
+        if (!st.me || !st.me.admin) { $('stock-card').hidden = true; return; }
+        let last = null;
+        try { last = JSON.parse(localStorage.getItem(STOCK_CACHE) || 'null'); } catch (e) { last = null; }
+        if (last) renderStocks(last);
+        if (stale) return;
+        const { status, data } = await req('/api/ledger/stocks/summary');
+        if (status !== 200) return;
+        try { localStorage.setItem(STOCK_CACHE, JSON.stringify(data)); } catch (e) { /* 저장 불가 */ }
+        renderStocks(data);
+    }
+    function renderStocks(s) {
+        const t = s.totals || {};
+        // 키도 없고 직접 넣은 종목도 없으면 카드를 숨김
+        $('stock-card').hidden = !s.configured && !t.count;
+        const cl = n => Math.round(n) > 0 ? 'st-up' : Math.round(n) < 0 ? 'st-down' : '';
+        const sg = n => Math.round(n) > 0 ? '+' : Math.round(n) < 0 ? '−' : '';
+        const pc = r => `${sg(r * 1000)}${Math.abs(r * 100).toFixed(1)}%`;
+        if (!s.configured) { $('stock-body').innerHTML = '<p class="none">토스증권 API 키를 넣으면 현재가가 보여요</p>'; return; }
+        $('stock-body').innerHTML = `<div class="spend">${won(t.value || 0)}<small>원</small></div>
+            <div class="sub">오늘 <b class="${cl(t.day)}">${sg(t.day)}${won(Math.abs(t.day || 0))}원 (${pc(t.day_rate || 0)})</b></div>
+            <div class="sub">총 수익 <b class="${cl(t.pl)}">${sg(t.pl)}${won(Math.abs(t.pl || 0))}원 (${pc(t.pl_rate || 0)})</b></div>`
+            + (s.errors && s.errors.length ? `<p class="none">${esc(s.errors[0])}</p>` : '');
+    }
+
     function dayLabel(s) {
         if (!s) return '';
         const d = parse(s), t = new Date();

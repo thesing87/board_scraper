@@ -66,8 +66,8 @@ try:
     click('#ledger-card'); time.sleep(.3)
     assert js("return location.pathname") == '/yeye/'
     js("window.homeMoveCard('inbox', 0)")
-    # 순서 바꾸는 중엔 숨은 카드(메모가 없을 때의 메모, 하던 스도쿠 판이 없을 때의 스도쿠)도 보임
-    assert order() == ['inbox', 'memo', 'duty', 'spend', 'recent', 'sudoku'] and js("return localStorage.getItem('home_cards')") == 'inbox,memo,duty,spend,recent,sudoku', order()
+    # 순서 바꾸는 중엔 숨은 카드(메모가 없을 때의 메모, 하던 스도쿠 판이 없을 때의 스도쿠)도 보임 (주식은 관리자만이라 안 보임)
+    assert order() == ['inbox', 'memo', 'duty', 'spend', 'recent', 'sudoku'] and js("return localStorage.getItem('home_cards')") == 'inbox,memo,duty,spend,stocks,recent,sudoku', order()
     click('#order-done'); time.sleep(.2)
     assert not vis('order-bar') and vis('order-btn') and vis('duty-body')
     d.refresh(); time.sleep(2)
