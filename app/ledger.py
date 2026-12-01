@@ -420,9 +420,15 @@ def edit_entry(user, entry_id, amount, used_on, category_id, memo, repeat_day=No
             _log_change(conn, entry_id, user['id'], before, after)
 
 
-def delete_entry(user, entry_id):
+def delete_entry(user, entry_id, with_recurring=False):
+    """기록 지우기. with_recurring이면 이 기록이 이어진 반복 결제도 지움 (그 반복이 넣은 다른 달 기록은 그대로, 반복 표시만 없어짐)"""
     with _db() as conn, conn:
         _own_entry(conn, user, entry_id)
+        rec_id = conn.execute("SELECT recurring_id FROM ledger_entries WHERE id = ?", (entry_id,)).fetchone()[0]
+        if with_recurring and rec_id is not None:
+            _own_recurring(conn, user, rec_id)
+            conn.execute("UPDATE ledger_entries SET recurring_id = NULL WHERE recurring_id = ?", (rec_id,))
+            conn.execute("DELETE FROM ledger_recurring WHERE id = ?", (rec_id,))
         before = _snapshot(conn, entry_id)
         photos = [r['id'] for r in conn.execute("SELECT id FROM ledger_photos WHERE entry_id = ?", (entry_id,))]
         conn.execute("DELETE FROM ledger_entries WHERE id = ?", (entry_id,))
@@ -636,8 +642,10 @@ def _start_recurring(conn, entry_id, day):
 
 
 def _recurring_list(conn):
-    return [dict(r) for r in conn.execute("""SELECT id, user_id, amount, category_id, memo, day, next_on, paused FROM ledger_recurring
-                                             ORDER BY paused, day, id""")]
+    """entries: 그 반복으로 이어진 기록 수 (화면이 기록을 지울 때 반복도 지울지 기본값을 정함)"""
+    return [dict(r) for r in conn.execute("""SELECT r.id, r.user_id, r.amount, r.category_id, r.memo, r.day, r.next_on, r.paused,
+                                                    (SELECT COUNT(*) FROM ledger_entries e WHERE e.recurring_id = r.id) AS entries
+                                             FROM ledger_recurring r ORDER BY r.paused, r.day, r.id""")]
 
 
 def recurring_list():

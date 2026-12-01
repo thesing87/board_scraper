@@ -184,6 +184,49 @@ try:
     assert not vis('cd-wrap') and not js("return document.documentElement.classList.contains('sheet-open')")
     click('#views [data-view="list"]'); time.sleep(.2)
 
+    # ---- 같은 반복 결제 알림: 금액·날·메모가 같은 반복이 있으면 저장 전에 물음 ('기록만 넣기'·'반복도 만들기')
+    def add_tkd():
+        click('#fab'); time.sleep(.3); click('#rp-check'); time.sleep(.1)
+        typ('amount', '170000'); typ('memo', '태권도'); js("document.getElementById('memo-dd').hidden = true")
+        click('#save'); time.sleep(1.2)
+    add_tkd()
+    tkd = [r for r in recs() if r['memo'] == '태권도']
+    assert len(tkd) == 1 and not vis('ask-wrap')
+    n = len(entries())
+    add_tkd()
+    assert vis('ask-wrap') and txt('ask-title') == '같은 반복 결제가 이미 있어요' and '태권도' in txt('ask-entry') and txt('ask-yes') == '기록만 넣기'
+    shot('8_dup_ask')
+    click('#ask-yes'); time.sleep(1.2)
+    assert not vis('ask-wrap') and not vis('sheet-wrap') and len(entries()) == n + 1 and entries()[-1]['recurring_id'] is None
+    assert len([r for r in recs() if r['memo'] == '태권도']) == 1
+    plain = entries()[-1]['id']
+    add_tkd()
+    click('#ask-no'); time.sleep(1.2)
+    tkd = [r for r in recs() if r['memo'] == '태권도']
+    assert len(tkd) == 2 and entries()[-1]['recurring_id'] == tkd[1]['id']
+    # ---- 반복과 이어진 기록 지우기: 그 반복의 기록이 하나뿐이면 '반복 결제도 지우기'가 기본
+    dup = entries()[-1]['id']
+    click(f'[data-entry="{dup}"]'); time.sleep(.5); click('#edit-delete'); time.sleep(.3)
+    assert vis('ask-wrap') and txt('ask-title') == '이 기록을 지울까요?' and '매달' in txt('ask-entry')
+    assert js("return document.querySelector('#ask-opts input:checked').value") == 'rec' and '반복 결제도 지우기' in txt('ask-opts')
+    shot('9_delete_only')
+    click('#ask-yes'); time.sleep(1.2)
+    assert not vis('sheet-wrap') and [r['id'] for r in recs() if r['memo'] == '태권도'] == [tkd[0]['id']] and dup not in [e['id'] for e in entries()]
+    # 여러 달 이어진 반복이면 '이 기록만'이 기본, Esc·뒤로가기는 아무것도 지우지 않고 묻는 창만 닫음
+    with storage._db() as conn:
+        conn.execute("UPDATE ledger_entries SET recurring_id = ? WHERE id = ?", (tkd[0]['id'], plain)); conn.commit()
+    js("location.reload()"); time.sleep(2)
+    click(f'[data-entry="{plain}"]'); time.sleep(.5); click('#edit-delete'); time.sleep(.3)
+    assert js("return document.querySelector('#ask-opts input:checked').value") == 'one' and '반복 결제도 그만두기' in txt('ask-opts')
+    shot('9b_delete_many')
+    js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))"); time.sleep(.2)
+    assert not vis('ask-wrap') and vis('sheet-wrap') and plain in [e['id'] for e in entries()]
+    click('#edit-delete'); time.sleep(.3)
+    assert js("return window.appBusy()") and js("return window.ledgerBack()") is True and not vis('ask-wrap') and vis('sheet-wrap')
+    click('#edit-delete'); time.sleep(.3); click('#ask-yes'); time.sleep(1.2)
+    assert plain not in [e['id'] for e in entries()] and [r for r in recs() if r['id'] == tkd[0]['id']]
+    click('#views [data-view="list"]'); time.sleep(.2)
+
     # ---- 휴대폰: 넘침 없음 (입력 창·설정)
     d.set_window_size(390, 844); time.sleep(.4)
     click('#fab'); time.sleep(.3); click('#rp-check'); time.sleep(.2)
@@ -223,10 +266,11 @@ try:
     assert js("const e = document.querySelector('.rec-ed'); return e.scrollWidth <= e.clientWidth + 1")
     shot('7_mobile_settings')
     # 지우기: 기록은 그대로
-    n = len(entries())
+    n, before = len(entries()), {r['id'] for r in recs()}
     js("window.confirm = () => true")
     click('[data-rec-del]'); time.sleep(1)
-    assert len(recs()) == 1 and len(entries()) == n and entries()[0]['recurring_id'] is None
+    gone = before - {r['id'] for r in recs()}
+    assert len(gone) == 1 and len(entries()) == n and not [e for e in entries() if e['recurring_id'] in gone]
     print('LEDGER RECURRING UI OK')
 finally:
     d.quit()

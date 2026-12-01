@@ -1549,7 +1549,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_ledger_entry(self):
         """{action: add|edit|delete, id, amount, used_on, category_id, memo, repeat_day, apply_future}.
-        repeat_day(1~31): 이 기록으로 매달 반복 결제 만들기, apply_future: 반복이 넣은 기록을 고칠 때 반복도 같이"""
+        repeat_day(1~31): 이 기록으로 매달 반복 결제 만들기, with_recurring: 지울 때 이어진 반복 결제도, apply_future: 반복이 넣은 기록을 고칠 때 반복도 같이"""
         user = self._ledger_user()
         if not user:
             return
@@ -1561,7 +1561,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._ledger_reply(lambda: ledger.edit_entry(user, b['id'], b.get('amount'), b.get('used_on'), b.get('category_id'), b.get('memo'),
                                                          b.get('repeat_day'), b.get('apply_future') is True))
         elif action == 'delete' and type(b.get('id')) is int:
-            self._ledger_reply(lambda: ledger.delete_entry(user, b['id']))
+            self._ledger_reply(lambda: ledger.delete_entry(user, b['id'], b.get('with_recurring') is True))
         else:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
 

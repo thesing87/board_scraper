@@ -712,6 +712,20 @@
         const body = { amount, used_on: $('used-on').value || ymd(new Date()), category_id: selected(), memo: $('memo').value.trim() };
         const editing = st.editId != null;
         if (!$('rp-new').hidden && $('rp-check').checked) body.repeat_day = Number($('rp-day').value);
+        // 금액·날(매월 N일)·메모가 같은 반복 결제가 이미 있으면 새로 만들기 전에 물음 (같은 기록을 두 번 넣어 반복이 둘 생기는 것을 막음)
+        if (body.repeat_day != null) {
+            const dup = ((st.data && st.data.recurring) || []).find(r => r.amount === body.amount && r.day === body.repeat_day && (r.memo || '') === body.memo);
+            if (dup) {
+                const r = await ask({
+                    title: '같은 반복 결제가 이미 있어요',
+                    entry: `<b>${esc(dup.memo || catOf(dup.category_id).name)} · 매달 ${dup.day}일</b><span class="rp">🔁</span>`
+                        + `<br><span class="sub">${esc(catOf(dup.category_id).name)} · ${won(dup.amount)} · ${dup.paused ? '멈춤' : `다음 ${md(dup.next_on)}`}</span>`,
+                    hint: '기록만 넣고 반복은 새로 만들지 않을까요?', note: true, no: '반복도 만들기', yes: '기록만 넣기',
+                });
+                if (!r) return;
+                if (r.btn === 'yes') delete body.repeat_day;
+            }
+        }
         // 반복이 넣은 기록: 금액·분류·메모를 바꿨고 '다음 달부터도'면 반복도 같이 (날짜만 바꾼 것은 그 달만)
         const o = st.rpOrig;
         if (editing && !$('rp-linked').hidden && $('rp-future').checked && o
@@ -1069,18 +1083,79 @@
     async function deleteEntry(id) {
         // 지울 기록을 확인 창에 보여 줌: 날짜 · 메모(없으면 소비형태) / 소비형태 · 금액 · 쓴 사람
         const e = st.data.entries.find(x => x.id === id) || (st.search && st.search.entries.find(x => x.id === id));
-        let detail = '';
-        if (e) {
-            const c = catOf(e.category_id), income = c.kind === 'income';
-            detail = `\n\n${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}\n`
-                + `${c.name} · ${income ? '+' : ''}${won(e.amount)} · ${nameOf(e.user_id)}\n\n지우면 되돌릴 수 없어요.`;
+        const rec = e && e.recurring_id ? recOf(e.recurring_id) : null;
+        let withRec = false;
+        if (rec) {
+            // 반복 결제와 이어진 기록: 반복도 지울지 고름. 그 반복의 기록이 이것 하나뿐이면(막 만들고 지우는 것) 반복도 지우기가 기본
+            const only = (rec.entries || 0) <= 1, nx = md(rec.next_on);
+            const r = await ask({
+                title: '이 기록을 지울까요?', entry: entryCard(e, rec),
+                opts: [
+                    { v: 'one', t: '이 기록만 지우기', d: rec.paused ? '반복 결제는 멈춘 채로 남아요.' : `반복 결제는 그대로, ${nx}에 또 들어가요.` },
+                    { v: 'rec', t: only ? '반복 결제도 지우기' : '반복 결제도 그만두기',
+                      d: (rec.paused ? '멈춰 둔 반복 결제도 없어져요.' : `${nx}부터 더 들어가지 않아요.`) + (only ? '' : ' 지난 기록은 남아요.') },
+                ],
+                def: only ? 'rec' : 'one', hint: '지우면 되돌릴 수 없어요.', no: '취소', yes: '지우기', danger: true,
+            });
+            if (!r || r.btn !== 'yes') return false;
+            withRec = r.choice === 'rec';
+        } else {
+            let detail = '';
+            if (e) {
+                const c = catOf(e.category_id), income = c.kind === 'income';
+                detail = `
+
+${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
+`
+                    + `${c.name} · ${income ? '+' : ''}${won(e.amount)} · ${nameOf(e.user_id)}
+
+지우면 되돌릴 수 없어요.`;
+            }
+            if (!window.confirm('이 기록을 지울까요?' + detail)) return false;
         }
-        if (!window.confirm('이 기록을 지울까요?' + detail)) return false;
-        const { status, data } = await post('/api/ledger/entry', { action: 'delete', id });
+        const { status, data } = await post('/api/ledger/entry', withRec ? { action: 'delete', id, with_recurring: true } : { action: 'delete', id });
         if (status !== 200) { const m = msgOf(data); if (!$('sheet-wrap').hidden) $('entry-msg').textContent = m; else window.alert(m); return false; }
         await load();
         return true;
     }
+    function entryCard(e, rec) {
+        const c = catOf(e.category_id), income = c.kind === 'income';
+        return `<b>${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${esc(e.memo || c.name)}</b>`
+            + (rec ? `<span class="rp">🔁 매달 ${rec.day}일</span>` : '')
+            + `<br><span class="sub">${esc(c.name)} · ${income ? '+' : ''}${won(e.amount)} · ${esc(nameOf(e.user_id))}</span>`;
+    }
+
+    // ---- 묻는 창: ask({title, entry(html), opts:[{v,t,d}], def, hint, note, no, yes, danger}) → {btn: 'yes'|'no', choice} 또는 null(닫음)
+    let askDone = null;
+    function ask(o) {
+        if (askDone) askDone(null);
+        $('ask-title').textContent = o.title;
+        $('ask-entry').innerHTML = o.entry || '';
+        $('ask-entry').hidden = !o.entry;
+        $('ask-opts').innerHTML = (o.opts || []).map(x => `<label class="ask-opt"><input type="radio" name="ask-opt" value="${x.v}"${x.v === o.def ? ' checked' : ''}>`
+            + `<span><div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div></span></label>`).join('');
+        $('ask-hint').textContent = o.hint || '';
+        $('ask-hint').classList.toggle('note', !!o.note);
+        $('ask-no').textContent = o.no;
+        $('ask-yes').textContent = o.yes;
+        $('ask-yes').className = o.danger ? 'del' : 'primary';
+        $('ask-wrap').hidden = false;
+        document.documentElement.classList.add('sheet-open');
+        $('ask-yes').focus();
+        return new Promise(res => { askDone = res; });
+    }
+    function closeAsk(btn) {
+        if (!askDone) return;
+        const done = askDone, c = document.querySelector('#ask-opts input:checked');
+        askDone = null;
+        $('ask-wrap').hidden = true;
+        if ($('sheet-wrap').hidden && $('cd-wrap').hidden && $('rg-wrap').hidden) document.documentElement.classList.remove('sheet-open');
+        done(btn ? { btn, choice: c ? c.value : null } : null);
+    }
+    $('ask-yes').addEventListener('click', () => closeAsk('yes'));
+    $('ask-no').addEventListener('click', () => closeAsk('no'));
+    $('ask-wrap').addEventListener('click', e => { if (e.target === $('ask-wrap')) closeAsk(null); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('ask-wrap').hidden) { e.stopImmediatePropagation(); closeAsk(null); } }, true);
 
     // ==========================================
     // 소비형태: 고르기·추가·색과 이름 바꾸기
@@ -2100,9 +2175,10 @@
 
     // ---- 앱의 뒤로가기: 열려 있는 것을 하나 닫으면 true (닫을 게 없으면 false → 앱이 '한 번 더 누르면 종료' 안내)
     // 앱(1.30부터)이 좌우 밀기·끌어내려 새로고침 전에 물음 (nav.js의 appGesture): 무언가 열려 있으면 true
-    window.appBusy = () => !$('pv').hidden || $('app').classList.contains('settings-open') || !$('memo-dd').hidden
+    window.appBusy = () => !$('ask-wrap').hidden || !$('pv').hidden || $('app').classList.contains('settings-open') || !$('memo-dd').hidden
         || !$('addbox').hidden || !$('sheet-wrap').hidden || !$('cd-wrap').hidden || !$('rg-wrap').hidden;
     window.ledgerBack = () => {
+        if (!$('ask-wrap').hidden) { closeAsk(null); return true; }
         if (!$('pv').hidden) { closeViewer(); return true; }
         if (!$('memo-dd').hidden) { $('memo-dd').hidden = true; return true; }
         if (!$('addbox').hidden) { $('addbox').hidden = true; return true; }

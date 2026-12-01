@@ -217,6 +217,16 @@
                     <button type="button" class="save wide" id="rg-ok">이 기간 보기</button>
                 </div>
             </div>
+            <!-- 반복 결제와 이어진 기록을 지울 때(반복도 지울지 고름)·같은 반복을 또 만들려 할 때 묻는 창 (입력 창 위에 뜸) -->
+            <div class="sheet-wrap ask-wrap" id="ask-wrap" hidden>
+                <div class="sheet ask" id="ask" role="alertdialog" aria-modal="true" aria-labelledby="ask-title">
+                    <b class="ask-title" id="ask-title"></b>
+                    <div class="ask-entry" id="ask-entry"></div>
+                    <div class="ask-opts" id="ask-opts"></div>
+                    <p class="ask-hint" id="ask-hint"></p>
+                    <div class="ask-btns"><button type="button" id="ask-no"></button><button type="button" id="ask-yes"></button></div>
+                </div>
+            </div>
             <!-- 사진 크게 보기 (내역의 썸네일·입력 창의 사진을 누르면) -->
             <div class="pv" id="pv" role="dialog" aria-modal="true" aria-label="사진" hidden>
                 <img id="pv-img" alt="">

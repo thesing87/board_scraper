@@ -181,5 +181,21 @@ call('/api/ledger/entry', {'action': 'edit', 'id': r['id'], 'amount': 12000, 'us
 water = next(x for x in state()['recurring'] if x['memo'] == '정수기')
 assert water['next_on'] == '2027-07-03' and next(e for e in state('2027-06')['entries'] if e['id'] == r['id'])['recurring_id'] == water['id']
 assert call('/api/ledger/recurring', {'action': 'nope', 'id': water['id']}, cookie=user)[0] == 400
+
+# ==== 기록 지우기: with_recurring이면 이어진 반복도 지움 (다른 달 기록은 반복 표시만 없어짐), 아니면 반복은 그대로. 목록의 entries는 이어진 기록 수
+assert next(x for x in state()['recurring'] if x['id'] == water['id'])['entries'] == 1
+code, r2 = call('/api/ledger/entry', {'action': 'add', 'amount': 170000, 'used_on': '2027-06-02', 'category_id': food, 'memo': '태권도', 'repeat_day': 2}, cookie=user)
+tkd = next(x for x in state()['recurring'] if x['memo'] == '태권도')
+TODAY[0] = D(2027, 7, 3)
+ledger.run_recurring()
+july = next(e for e in state('2027-07')['entries'] if e['recurring_id'] == tkd['id'])
+assert next(x for x in state()['recurring'] if x['id'] == tkd['id'])['entries'] == 2
+assert call('/api/ledger/entry', {'action': 'delete', 'id': july['id']}, cookie=user)[0] == 200            # 이 기록만
+assert [x for x in state()['recurring'] if x['id'] == tkd['id']][0]['entries'] == 1
+assert call('/api/ledger/entry', {'action': 'delete', 'id': r2['id'], 'with_recurring': True}, cookie=other)[0] == 400   # 남의 것
+assert call('/api/ledger/entry', {'action': 'delete', 'id': r2['id'], 'with_recurring': True}, cookie=user)[0] == 200
+assert not [x for x in state()['recurring'] if x['id'] == tkd['id']] and not [e for e in state('2027-06')['entries'] if e['id'] == r2['id']]
+code, r3 = call('/api/ledger/entry', {'action': 'add', 'amount': 5000, 'used_on': '2027-07-03', 'category_id': food, 'memo': '정수기 필터'}, cookie=user)
+assert call('/api/ledger/entry', {'action': 'delete', 'id': r3['id'], 'with_recurring': True}, cookie=user)[0] == 200   # 반복 없는 기록은 그냥 지움
 srv.shutdown()
 print('OK')
