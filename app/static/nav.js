@@ -2,6 +2,7 @@
 // 페이지마다 모양이 다르지 않도록 화면 폭으로만 정함
 //  - 넓은 화면: 작은 버튼 한 줄 (지금 페이지는 파랑)
 //  - 휴대폰: 아이콘 + 짧은 이름 아홉 칸 한 줄
+//  - YeYe홈 앱 탭과 같은 화면(홈·주식·가계부·근무표·메모·게임)은 맨 뒤 'YeYe홈' 묶음으로 따로
 'use strict';
 
 (function () {
@@ -14,27 +15,30 @@
         { key: 'popular', href: '/board/#popular', label: '인기글', short: '인기글', color: '#C2410C', icon: '<path d="M12 3c.5 3 4 5.2 4 9.5a4 4 0 0 1-8 0c0-1.8.8-3 2-4 .2 1.7 1 2.6 2 2.8-.3-3 .2-5.6 0-8.3z"></path>' },
         { key: 'apt', href: '/apt/', label: '실거래가', short: '실거래', color: '#993556', icon: '<rect x="5" y="3" width="14" height="18" rx="1.5"></rect><path d="M9 7h1.5M13.5 7H15M9 11h1.5M13.5 11H15M9 15h1.5M13.5 15H15"></path>' },
         { key: 'card', adminOnly: true, href: '/card/', label: '카드', short: '카드', color: '#534AB7', icon: '<rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 10h18"></path>' },
-        // YeYe홈(근무표·가계부 요약, 아래 메뉴 '설정' = 앱 파일·로그아웃): 가계부와 같은 기기에서만
-        { key: 'yeye', ledger: true, href: '/yeye/', label: 'YeYe홈', short: 'YeYe홈', color: '#0F6E56', icon: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path>' },
-        // 가계부: 관리자 기기와 가계부에 로그인한 기기(ledger.js가 localStorage ledger_user를 남김)에서만
-        { key: 'ledger', ledger: true, href: '/ledger/', label: '가계부', short: '가계부', color: '#1D9E75', icon: '<rect x="3" y="6" width="18" height="13" rx="3"></rect><path d="M3 10h13a2 2 0 0 1 0 4h-1"></path>' },
-        // 근무표: 가계부와 같은 계정이라 가계부와 같은 기기에서만
-        { key: 'duty', ledger: true, href: '/duty/', label: '근무표', short: '근무표', color: '#D4537E', icon: '<rect x="3.5" y="5" width="17" height="15" rx="2"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path>' },
-        // 메모: 가계부와 같은 계정이라 가계부와 같은 기기에서만
-        { key: 'memo', ledger: true, href: '/memo/', label: '메모', short: '메모', color: '#B48A00', icon: '<path d="M5 3h10l4 4v14H5z"></path><path d="M15 3v4h4M8.5 12h7M8.5 16h5"></path>' },
-        // 주식: 관리자 기기에서만 (서버도 가계부 관리자 계정만 허락)
-        { key: 'stocks', adminOnly: true, href: '/stocks/', label: '주식', short: '주식', color: '#C8463D', icon: '<path d="M3 17l6-6 4 4 8-8"></path><path d="M15 7h6v6"></path>' },
         { key: 'ev', href: '/ev/', label: '유지비', short: '유지비', color: '#0F6E56', icon: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"></path>' },
-        { key: 'games', href: '/games/', label: '게임', short: '게임', color: '#B45309', icon: '<rect x="2.5" y="7" width="19" height="11" rx="5.5"></rect><path d="M7 11v3M5.5 12.5h3M15.5 11.5h.01M17.5 13.8h.01"></path>' },
         { key: 'comics', adminOnly: true, href: '/comics/', label: '만화', short: '만화', color: '#BE185D', icon: '<path d="M3 5.5C5.5 4.5 8.5 4.5 12 6c3.5-1.5 6.5-1.5 9-.5v13c-2.5-1-5.5-1-9 .5-3.5-1.5-6.5-1.5-9-.5z"></path><path d="M12 6v13.5"></path>' },
         { key: 'videos', adminOnly: true, secret: true, href: '/videos/', label: '동영상', short: '동영상', color: '#7C3AED', icon: '<rect x="3" y="5" width="18" height="14" rx="2.5"></rect><path d="M10 9.5v5l4.5-2.5z"></path>' },
         { key: 'stats', href: '/stats/', label: '통계', short: '통계', color: '#5F5E5A', icon: '<path d="M5 20v-8M12 20V5M19 20v-5"></path>' },
+        // ---- 여기부터 YeYe홈 앱(안드로이드)의 탭과 같은 화면 (app: true). 앱 탭 순서대로 두고, 바로가기 줄에서는 'YeYe홈' 묶음으로 맨 뒤에 모음
+        // YeYe홈(근무표·가계부 요약, 아래 메뉴 '설정' = 앱 파일·로그아웃): 가계부와 같은 기기에서만
+        { key: 'yeye', app: true, ledger: true, href: '/yeye/', label: '홈', short: '홈', title: 'YeYe홈', color: '#0F6E56', icon: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path>' },
+        // 주식: 관리자 기기에서만 (서버도 가계부 관리자 계정만 허락)
+        { key: 'stocks', app: true, adminOnly: true, href: '/stocks/', label: '주식', short: '주식', color: '#C8463D', icon: '<path d="M3 17l6-6 4 4 8-8"></path><path d="M15 7h6v6"></path>' },
+        // 가계부: 관리자 기기와 가계부에 로그인한 기기(ledger.js가 localStorage ledger_user를 남김)에서만
+        { key: 'ledger', app: true, ledger: true, href: '/ledger/', label: '가계부', short: '가계부', color: '#1D9E75', icon: '<rect x="3" y="6" width="18" height="13" rx="3"></rect><path d="M3 10h13a2 2 0 0 1 0 4h-1"></path>' },
+        // 근무표: 가계부와 같은 계정이라 가계부와 같은 기기에서만
+        { key: 'duty', app: true, ledger: true, href: '/duty/', label: '근무표', short: '근무표', color: '#D4537E', icon: '<rect x="3.5" y="5" width="17" height="15" rx="2"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path>' },
+        // 메모: 가계부와 같은 계정이라 가계부와 같은 기기에서만
+        { key: 'memo', app: true, ledger: true, href: '/memo/', label: '메모', short: '메모', color: '#B48A00', icon: '<path d="M5 3h10l4 4v14H5z"></path><path d="M15 3v4h4M8.5 12h7M8.5 16h5"></path>' },
+        // 게임: 로그인 없이 어느 기기에서나 (기록은 그 기기에만)
+        { key: 'games', app: true, href: '/games/', label: '게임', short: '게임', color: '#B45309', icon: '<rect x="2.5" y="7" width="19" height="11" rx="5.5"></rect><path d="M7 11v3M5.5 12.5h3M15.5 11.5h.01M17.5 13.8h.01"></path>' },
     ];
     const narrow = window.matchMedia('(max-width: 820px)');
 
     function itemHtml(item, current) {
         const on = item.key === current;
-        return `<a class="site-nav-item${on ? ' is-current' : ''}" href="${item.href}" data-nav="${item.key}"${on ? ' aria-current="page"' : ''} style="--nav-color:${item.color}">`
+        return `<a class="site-nav-item${on ? ' is-current' : ''}" href="${item.href}" data-nav="${item.key}"${on ? ' aria-current="page"' : ''}`
+            + `${item.title ? ` title="${item.title}" aria-label="${item.title}"` : ''} style="--nav-color:${item.color}">`
             + svg(item.icon)
             + `<span class="site-nav-long">${item.label}</span><span class="site-nav-short">${item.short}</span>`
             + `<span class="site-nav-badge" data-badge="${item.key}" hidden></span></a>`;
@@ -58,9 +62,17 @@
         try { ledgerUser = !!localStorage.getItem('ledger_user'); } catch (e) { ledgerUser = false; }
         const shown = ITEMS.filter(item => item.key === current
             || (item.ledger ? admin || ledgerUser : (!item.adminOnly || admin) && (!item.secret || revealed)));
-        // 휴대폰: 한 줄에 최대 8칸 (칸이 너무 좁아지지 않게), 넘으면 아랫줄 왼쪽부터
-        nav.style.setProperty('--nav-cols', Math.min(shown.length, NAV_MAX_COLS));
-        const items = shown.map(item => itemHtml(item, current)).join('');
+        // YeYe홈 앱 탭과 같은 화면은 맨 뒤에 'YeYe홈' 묶음으로 (넓은 화면: 초록 띠, 휴대폰: 아랫줄 초록 줄).
+        // 이 기기에서 보이는 게 하나뿐이면(게임만) 묶지 않고 다른 항목과 같이 둠
+        const app = shown.filter(item => item.app);
+        const grouped = app.length >= 2;
+        const plain = grouped ? shown.filter(item => !item.app) : shown;
+        // 휴대폰: 한 줄에 최대 8칸 (칸이 너무 좁아지지 않게), 넘으면 아랫줄 왼쪽부터. 묶음은 그 아래 따로 한 줄
+        nav.style.setProperty('--nav-cols', Math.min(plain.length, NAV_MAX_COLS));
+        nav.style.setProperty('--nav-app-cols', app.length);
+        const items = plain.map(item => itemHtml(item, current)).join('')
+            + (grouped ? `<span class="site-nav-group" role="group" aria-label="YeYe홈 앱"><span class="site-nav-group-label" aria-hidden="true">YeYe홈</span>`
+                + `<span class="site-nav-group-items">${app.map(item => itemHtml(item, current)).join('')}</span></span>` : '');
         nav.setAttribute('aria-label', '바로가기');
         nav.innerHTML = items;
         const compact = () => nav.classList.toggle('is-compact', narrow.matches);

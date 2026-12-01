@@ -23,7 +23,11 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 PAGES = {'/': 'home', '/card/': 'card', '/apt/': 'apt', '/stats/': 'stats', '/ev/': 'ev', '/board/': 'board', '/games/': 'games', '/games/sudoku/': 'games', '/comics/': 'comics', '/yeye/': 'yeye', '/ledger/': 'ledger', '/duty/': 'duty', '/memo/': 'memo', '/stocks/': 'stocks'}
 ADMIN_ONLY = ('card', 'yeye', 'ledger', 'duty', 'memo', 'stocks', 'comics', 'videos')
-KEYS = ['home', 'board', 'popular', 'apt', 'card', 'yeye', 'ledger', 'duty', 'memo', 'stocks', 'ev', 'games', 'comics', 'videos', 'stats']
+KEYS = ['home', 'board', 'popular', 'apt', 'card', 'ev', 'comics', 'videos', 'stats', 'yeye', 'stocks', 'ledger', 'duty', 'memo', 'games']
+# YeYe홈 앱 탭과 같은 화면: 맨 뒤 'YeYe홈' 묶음 (이 기기에서 둘 이상 보일 때만 묶음)
+APP = ('yeye', 'stocks', 'ledger', 'duty', 'memo', 'games')
+PLAIN = ".site-nav [data-nav]:not(.site-nav-group *)"
+GROUPED = ".site-nav-group [data-nav]"
 o = Options()
 for a in ['--headless=new', '--window-size=1280,900']:
     o.add_argument(a)
@@ -43,8 +47,16 @@ try:
             assert js("return document.documentElement.scrollWidth <= innerWidth"), (path, width)
             compact = js("return document.querySelector('.site-nav').classList.contains('is-compact')")
             assert compact == (width < 820), (path, width)
-            tops = js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => Math.round(a.getBoundingClientRect().top))")
+            # 묶음 밖 항목은 한 줄, 묶음 안 항목도 한 줄. 넓은 화면은 묶음이 같은 줄 맨 뒤, 휴대폰은 그 아랫줄
+            tops = js(f"return [...document.querySelectorAll('{PLAIN}')].map(a => Math.round(a.getBoundingClientRect().top))")
             assert len(set(tops)) == 1, (path, width, tops)
+            grouped = js(f"return [...document.querySelectorAll('{GROUPED}')].map(a => a.dataset.nav)")
+            app = [k for k in expected if k in APP]
+            assert grouped == (app if len(app) >= 2 else []), (path, grouped)
+            if grouped:
+                gtops = js(f"return [...document.querySelectorAll('{GROUPED}')].map(a => Math.round(a.getBoundingClientRect().top))")
+                assert len(set(gtops)) == 1, (path, width, gtops)
+                assert (gtops[0] > tops[0] + 20) == compact, (path, width, tops, gtops)
             # 버튼 크기·글자도 페이지마다 같아야 함
             shapes.add(js("const a=document.querySelector('.site-nav [data-nav=ev]'), r=a.getBoundingClientRect(), s=getComputedStyle(a);"
                           " return [Math.round(r.height), s.fontSize, s.borderRadius, a.closest('.is-compact') ? 0 : Math.round(r.width)].join('|')"))
@@ -66,11 +78,14 @@ try:
     assert js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)") == KEYS
     assert js("return document.querySelector('.site-nav [data-nav=videos]').classList.contains('is-revealed')")
     cols = js("return getComputedStyle(document.querySelector('.site-nav')).gridTemplateColumns.split(' ').length")
-    assert cols == min(len(KEYS), 8), cols                              # 한 줄 최대 8칸
-    # 8개를 넘으면 아랫줄 왼쪽부터 (11개 → 8 + 3)
-    tops = js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => Math.round(a.getBoundingClientRect().top))")
-    lefts = js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => Math.round(a.getBoundingClientRect().left))")
+    plain = [k for k in KEYS if k not in APP]
+    assert cols == min(len(plain), 8), cols                             # 한 줄 최대 8칸 (YeYe홈 묶음은 따로)
+    # 8개를 넘으면 아랫줄 왼쪽부터 (9개 → 8 + 1), YeYe홈 묶음 여섯 칸은 그 아래 한 줄
+    tops = js(f"return [...document.querySelectorAll('{PLAIN}')].map(a => Math.round(a.getBoundingClientRect().top))")
+    lefts = js(f"return [...document.querySelectorAll('{PLAIN}')].map(a => Math.round(a.getBoundingClientRect().left))")
     assert len(set(tops[:8])) == 1 and tops[8] > tops[0] and len(set(tops[8:])) == 1 and lefts[8] == lefts[0], (tops, lefts)
+    gtops = js(f"return [...document.querySelectorAll('{GROUPED}')].map(a => Math.round(a.getBoundingClientRect().top))")
+    assert len(gtops) == len(APP) and len(set(gtops)) == 1 and gtops[0] > tops[8], gtops
     assert js("return Math.round(document.querySelector('.site-nav [data-nav]').getBoundingClientRect().width)") >= 40   # 누르기 좋은 폭
     # 다른 페이지로 가면 숨겨지고, 대시보드를 다시 열어도(새로고침) 숨겨짐
     d.get(BASE + '/stats/'); time.sleep(1)
