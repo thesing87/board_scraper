@@ -17,10 +17,11 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * 메모 알림의 단추 (1.37부터): '확인'(읽음), '1시간 뒤 다시', '내일 아침'(다음 아침 8시).
+ * 알림바 고정 메모의 '알림바에서 내리기'(1.38부터, 이 휴대폰에서만 — 서버로는 안 보냄).
  * 다시 알림은 누른 사람에게만 (서버 memo.py의 snooze). 앱을 열지 않고 가계부 로그인 쿠키로 서버에 알림
  */
 public class MemoAction extends BroadcastReceiver {
-    static final String READ = "read", HOUR = "hour", MORNING = "morning";
+    static final String READ = "read", HOUR = "hour", MORNING = "morning", UNPIN = "unpin";
     private static final String EXTRA_MEMO = "memo", EXTRA_WHAT = "what";
     static final String TAG = "memo";
 
@@ -28,7 +29,7 @@ public class MemoAction extends BroadcastReceiver {
     static PendingIntent pending(Context c, int memoId, String what) {
         Intent i = new Intent(c, MemoAction.class).setAction("kr.home.ledgernotify.MEMO_" + what)
                 .putExtra(EXTRA_MEMO, memoId).putExtra(EXTRA_WHAT, what);
-        int code = memoId * 4 + (READ.equals(what) ? 1 : HOUR.equals(what) ? 2 : 3);
+        int code = memoId * 4 + (READ.equals(what) ? 1 : HOUR.equals(what) ? 2 : MORNING.equals(what) ? 3 : 0);
         return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
@@ -37,6 +38,10 @@ public class MemoAction extends BroadcastReceiver {
         int memoId = intent.getIntExtra(EXTRA_MEMO, 0);
         String what = intent.getStringExtra(EXTRA_WHAT);
         if (memoId <= 0 || what == null) return;
+        if (UNPIN.equals(what)) {
+            BarMemos.pin(c, memoId, false, null, null);
+            return;
+        }
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm != null) nm.cancel(TAG, memoId);
         Context app = c.getApplicationContext();

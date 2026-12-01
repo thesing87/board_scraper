@@ -42,6 +42,7 @@ import android.widget.Toast;
  * 1.36부터: 네 번째 탭 '게임'(/games/ 게임 목록, 스도쿠도 이 탭 안에서). 기록은 그 휴대폰에만 (로그인 없음)
  * 1.37부터: 근무표와 게임 사이에 '메모' 탭(/memo/). 안 읽은 메모 수를 탭에 빨간 수로 (페이지가 setMemoBadge),
  * 메모 알림을 누르면 메모 탭에서 그 메모 (window.appOpenMemo)
+ * 1.38부터: 메모를 이 휴대폰 알림바에 고정 (BarMemos, 페이지가 setBarPin·barPinned·refreshBar). 앱을 열 때 다시 띄우고 새로 읽음
  * 1.30부터: 좌우로 빠르게 밀면 옆 탭으로 (홈 · 가계부 · 근무표 순서), 페이지 맨 위에서 아래로 끌어 놓으면 그 탭을 새로 읽음.
  * 손가락을 댈 때 페이지의 window.appGesture(x, y)에 물어 봄 (창이 열렸거나 자기 밀기가 있는 곳이면 하지 않음)
  */
@@ -262,6 +263,8 @@ public class MainActivity extends Activity implements Updater.Host {
         }
         if (Updater.autoDue(updateNeedsPermission)) checkUpdate(true);
         DutyPush.sync(this);
+        BarMemos.showAll(this);     // 밀어서 지운 고정 메모도 다시 (안드로이드 14부터는 지울 수 있음)
+        BarMemos.refresh(this);
         showBanner();
     }
 
@@ -1044,6 +1047,34 @@ public class MainActivity extends Activity implements Updater.Host {
             if (!fromLedger() || type == null || !type.matches("alarm|new|done") || on == store.memoOn(type)) return;
             store.setMemoOn(type, on);
             pushChanged(on);
+        }
+
+        /** 알림바에 고정한 메모 id들 (1.38부터): JSON 배열 */
+        @JavascriptInterface
+        public String barPinned() {
+            if (!fromLedger()) return "[]";
+            return new org.json.JSONArray(BarMemos.ids(MainActivity.this)).toString();
+        }
+
+        /** 메모를 알림바에 고정·내리기. 고정할 때 알림 권한이 없으면 물음 */
+        @JavascriptInterface
+        public void setBarPin(int id, boolean on, String title, String body) {
+            if (!fromLedger() || id <= 0) return;
+            BarMemos.pin(MainActivity.this, id, on, title, body);
+            if (on) {
+                BarMemos.refresh(MainActivity.this);
+                if (!Notifier.allowed(MainActivity.this)) ui.post(() -> {
+                    if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 3);
+                    else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                });
+            }
+        }
+
+        /** 메모 화면이 메모를 바꿈(체크·고치기·끝냄·지우기): 고정 메모 내용을 서버에서 새로 */
+        @JavascriptInterface
+        public void refreshBar() {
+            if (!fromLedger()) return;
+            BarMemos.refresh(MainActivity.this);
         }
 
         /** 안 읽은 메모 수 (메모·홈 페이지가 알려 줌): 메모 탭의 빨간 수 */

@@ -47,6 +47,7 @@ public class DutyPush extends FirebaseMessagingService {
     public void onMessageReceived(RemoteMessage m) {
         if (KIND_MEMO.equals(m.getData().get(EXTRA_KIND))) {
             showMemo(this, m);
+            BarMemos.refresh(this);     // 알림바 고정 메모 내용도 새로 (1.38부터)
             return;
         }
         boolean ledger = KIND_LEDGER.equals(m.getData().get(EXTRA_KIND));

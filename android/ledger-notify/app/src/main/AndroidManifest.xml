@@ -90,6 +90,16 @@
             android:name=".MemoAction"
             android:exported="false" />
 
+        <!-- 휴대폰을 켰거나 앱이 새 버전으로 바뀜: 알림바 고정 메모를 다시 띄움 (1.38부터) -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- 업데이트 설치 결과 (확인 창 띄우기) -->
         <receiver
             android:name=".InstallReceiver"

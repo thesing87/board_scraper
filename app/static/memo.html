@@ -126,10 +126,14 @@
 
                 <div class="lbl">알림</div>
                 <div class="seg" id="sh-quick"></div>
+                <!-- 날짜는 한 줄 전체 (휴대폰 폭에서 잘리지 않게, 요일까지), 시각·반복은 아랫줄 -->
                 <div class="when" id="sh-when" hidden>
-                    <input type="date" id="sh-date" aria-label="알림 날짜">
-                    <input type="time" id="sh-time" aria-label="알림 시각">
-                    <select id="sh-repeat" aria-label="반복"><option value="">한 번</option><option value="day">매일</option><option value="week">매주</option><option value="month">매달</option></select>
+                    <label class="date-box"><span id="sh-date-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+                        <input type="date" id="sh-date" aria-label="알림 날짜"></label>
+                    <div class="when2">
+                        <input type="time" id="sh-time" aria-label="알림 시각">
+                        <select id="sh-repeat" aria-label="반복"><option value="">한 번</option><option value="day">매일</option><option value="week">매주</option><option value="month">매달</option></select>
+                    </div>
                 </div>
 
                 <label class="tglrow"><span>맨 위에 고정<small>비번·주소처럼 늘 볼 메모</small></span><input type="checkbox" class="tgl" id="sh-pin"></label>

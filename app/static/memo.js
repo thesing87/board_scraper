@@ -5,6 +5,7 @@
 // - 쓰기·고치기 창: 글/체크리스트, 사진 4장(휴대폰에서 줄여 저장 뒤 올림), 받는 사람(안 고르면 모두), 알림(빠른 칩·날짜·시각·반복), 고정
 // - 지난 메모(#past), 설정(#settings: 이 휴대폰 알림(앱 1.37부터), 지난 메모 보관 일수(모두 함께), 홈 카드 보이기(이 기기))
 // - 앱에 안 읽은 수를 알림 (LedgerApp.setMemoBadge, 위쪽 탭의 빨간 수)
+// - 알림바 고정 (앱 1.38부터, 이 휴대폰에만): 메모 열기의 '알림바' → LedgerApp.setBarPin, 메모를 다시 읽을 때마다 refreshBar로 내용도 새로
 'use strict';
 
 (function () {
@@ -88,6 +89,8 @@
         $('list-msg').textContent = '';
         st.me = data.user;
         st.data = data;
+        // 고정 메모가 있으면 앱이 서버에서 새로 읽어 알림바 내용을 바꿈 (체크·고치기·끝냄 뒤에도 이 load를 거침)
+        try { if (canBar && barIds().size) app.refreshBar(); } catch (e) { /* 예전 앱 */ }
         $('auth').hidden = true;
         $('app').hidden = false;
         badge();
@@ -103,6 +106,20 @@
     function badge() {
         const n = st.data.memos.filter(m => !m.read).length;
         try { if (app && app.setMemoBadge) app.setMemoBadge(n); } catch (e) { /* 예전 앱 */ }
+    }
+    // 알림바에 고정한 메모 (이 휴대폰, 앱 1.38부터). 예전 앱·브라우저면 빈 것
+    const canBar = !!(app && app.setBarPin);
+    function barIds() {
+        try { return canBar ? new Set(JSON.parse(app.barPinned())) : new Set(); } catch (e) { return new Set(); }
+    }
+    function barText(m) {
+        if (m.kind === 'check') {
+            const left = m.items.filter(i => i.checked_by == null);
+            return [`${m.title || '체크리스트'} · ${m.items.length - left.length}/${m.items.length}`, left.map(i => `☐ ${i.text}`).join(' · ')];
+        }
+        if (m.title) return [m.title, m.body];
+        const [first, ...rest] = m.body.trim().split(/\n/);
+        return [first || '메모', rest.join('\n').trim()];
     }
     const findMemo = id => (st.data ? st.data.memos : []).find(m => m.id === id) || (st.past || []).find(m => m.id === id);
 
@@ -234,6 +251,7 @@
         const chips = [];
         if (past) chips.push(`<span class="chip done">${m.done_by ? `${m.done_by === st.me.id ? '내가' : esc(nameOf(m.done_by)) + '님이'} 끝냄` : '울림'} ${shortTime(m.done_at)}</span>`);
         else if (m.remind_at) chips.push(`<span class="chip alarm${soon(m.remind_at) ? ' soon' : ''}">🔔 ${whenLabel(m.remind_at)}${untilLabel(m.remind_at) ? ` · ${untilLabel(m.remind_at)}` : ''}</span>`);
+        if (!past && barIds().has(m.id)) chips.push('<span class="chip alarm">📌 알림바</span>');
         if (!past && m.snooze) chips.push(`<span class="chip alarm">⏰ 나에게 ${whenLabel(m.snooze)}</span>`);
         if (m.repeat) chips.push(`<span class="chip rep">${REPEAT[m.repeat]}</span>`);
         if (m.kind === 'check') chips.push(`<span class="chip chk">☑ ${m.items.filter(i => i.checked_by != null).length}/${m.items.length}</span>`);
@@ -383,6 +401,7 @@
     // ==========================================
     const ICON = {
         pin: '<svg viewBox="0 0 24 24"><path d="M12 17v5M5 10l7-7 7 7-4 1-3 6-3-6z"/></svg>',
+        bar: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M8 6h4"/></svg>',
         bell: '<svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
         done: '<svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>',
         undo: '<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>',
@@ -412,6 +431,7 @@
         const rows = [];
         if (past) rows.push(['', `<b>${m.done_by ? `${m.done_by === st.me.id ? '내가' : esc(nameOf(m.done_by)) + '님이'} 끝냄` : '울림'} · ${shortTime(m.done_at)}</b>`, '지난 메모']);
         rows.push(['알림', m.remind_at ? `<b>🔔 ${whenLabel(m.remind_at)}${m.repeat ? ` · ${REPEAT[m.repeat]}` : ''}</b>` : '<b>없음</b>']);
+        if (!past && barIds().has(m.id)) rows.push(['알림바', '<b class="bar-on">이 휴대폰에 고정 중</b>']);
         if (m.snooze) rows.push(['나에게 다시 알림', `<b>${whenLabel(m.snooze)}<button type="button" class="x" id="unsnooze">취소</button></b>`]);
         const others = (m.private ? m.to : st.data.members.map(x => x.id)).filter(u => u !== m.user_id);
         if (m.mine && others.length) {
@@ -422,6 +442,7 @@
         const btn = (k, label, icon, cls) => `<button type="button" data-d="${k}"${cls ? ` class="${cls}"` : ''}>${icon}${label}</button>`;
         $('detail-acts').innerHTML = [
             btn('pin', m.pinned ? '고정 풀기' : '고정', ICON.pin, m.pinned ? 'on' : ''),
+            canBar && !past ? btn('bar', '알림바', ICON.bar, barIds().has(m.id) ? 'on' : '') : '',
             past ? '' : btn('snooze', '다시 알림', ICON.bell),
             past ? btn('undone', '다시 꺼내기', ICON.undo) : btn('done', '끝냄', ICON.done),
             m.can_edit ? btn('edit', '고치기', ICON.edit) : '',
@@ -447,6 +468,15 @@
         let r;
         if (k === 'pin') r = await act('pin', m.id, { pinned: !m.pinned });
         else if (k === 'snooze') { $('snooze-row').hidden = !$('snooze-row').hidden; return; }
+        else if (k === 'bar') {
+            const on = !barIds().has(m.id), [title, body] = barText(m);
+            try { app.setBarPin(m.id, on, title, body); } catch (e) { /* 예전 앱 */ }
+            renderDetail();
+            $('detail-msg').classList.add('ok');
+            $('detail-msg').textContent = on ? '알림바에 고정했어요 (이 휴대폰)' : '알림바에서 내렸어요';
+            setTimeout(() => { $('detail-msg').textContent = ''; $('detail-msg').classList.remove('ok'); }, 2000);
+            return;
+        }
         else if (k === 'done') { r = await act('done', m.id); if (r.status === 200) { await load(); back(); return; } }
         else if (k === 'undone') r = await act('undone', m.id);
         else if (k === 'edit') { openSheet(m); return; }
@@ -622,6 +652,8 @@
         if (ed.remind) {
             $('sh-date').value = ed.remind.slice(0, 10);
             $('sh-time').value = ed.remind.slice(11, 16);
+            const d = parseWhen(ed.remind);
+            $('sh-date-label').textContent = `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. (${WD[d.getDay()]})`;
         }
         $('sh-repeat').value = ed.repeat || '';
     }
@@ -644,6 +676,11 @@
         renderQuick();
     };
     $('sh-date').addEventListener('change', whenChanged);
+    // 날짜 칸 어디를 눌러도 날짜 고르기 창 (투명한 칸을 못 누른 경우)
+    document.querySelector('.date-box').addEventListener('click', e => {
+        if (e.target === $('sh-date')) return;
+        try { $('sh-date').showPicker(); } catch (err) { $('sh-date').focus(); }
+    });
     $('sh-time').addEventListener('change', whenChanged);
     $('sh-repeat').addEventListener('change', () => { st.edit.repeat = $('sh-repeat').value; });
 

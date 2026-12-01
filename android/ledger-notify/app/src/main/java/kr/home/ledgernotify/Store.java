@@ -72,6 +72,15 @@ final class Store {
     boolean memoOn(String type) { return p.getBoolean("memo_push_" + type, true); }
     void setMemoOn(String type, boolean on) { p.edit().putBoolean("memo_push_" + type, on).apply(); }
     boolean memoPushOn() { return memoOn("alarm") || memoOn("new") || memoOn("done"); }
+    /** 알림바 고정 메모 (1.38부터, BarMemos): {메모 id: {t: 제목, b: 내용}} 마지막으로 알던 내용 */
+    org.json.JSONObject barMemos() {
+        try {
+            return new org.json.JSONObject(p.getString("bar_memos", "{}"));
+        } catch (org.json.JSONException e) {
+            return new org.json.JSONObject();
+        }
+    }
+    void setBarMemos(org.json.JSONObject v) { p.edit().putString("bar_memos", v.toString()).apply(); }
     /** 근무표·가계부 변경 알림·메모 알림 중 하나라도 켜져 있으면 서버에 토큰을 등록해 둠 */
     boolean anyPushOn() { return dutyPushOn() || ledgerPushOn() || memoPushOn(); }
     /** 서버에 마지막으로 등록한 토큰·로그인 (같으면 다시 안 보냄) */

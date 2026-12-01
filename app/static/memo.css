@@ -175,9 +175,14 @@ textarea { width: 100%; height: 110px; resize: vertical; border: 1px solid var(-
 .sg i { width: 8px; height: 8px; border-radius: 50%; }
 .note { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
 .note:empty { display: none; }
-.when { display: flex; gap: 6px; margin-top: 8px; }
-.when input, .when select { flex: 1 1 0; height: 40px; border: 1.5px solid var(--brand); border-radius: 10px; font-weight: 700; padding: 0 6px; }
-.when select { flex: .8 1 0; }
+.when { margin-top: 8px; }
+.date-box { position: relative; display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 10px; border: 1.5px solid var(--brand); border-radius: 10px;
+    background: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
+.date-box svg { width: 18px; height: 18px; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; flex: 0 0 auto; }
+/* 진짜 날짜 칸은 위에 투명하게 덮어 둠 (누르면 휴대폰 날짜 고르기 창) */
+.date-box input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: pointer; }
+.when2 { display: flex; gap: 6px; margin-top: 6px; }
+.when2 input, .when2 select { flex: 1 1 0; min-width: 0; height: 40px; border: 1.5px solid var(--brand); border-radius: 10px; font-weight: 700; padding: 0 8px; }
 .tglrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--divider); font-size: 14px; cursor: pointer; }
 .tglrow small { display: block; font-size: 11.5px; color: var(--muted); }
 .save { width: 100%; margin-top: 12px; height: 46px; border: 0; border-radius: 10px; background: var(--brand); color: #fff; font-weight: 700; font-size: 15px; }
@@ -192,3 +197,4 @@ textarea { width: 100%; height: 110px; resize: vertical; border: 1px solid var(-
 .pv-go.prev { left: 0; border-radius: 0 10px 10px 0; }
 .pv-go.next { right: 0; border-radius: 10px 0 0 10px; }
 .pv-n { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 16px); left: 0; right: 0; text-align: center; color: #fff; font-size: 13px; }
+.info .bar-on { color: #B48A00; }
