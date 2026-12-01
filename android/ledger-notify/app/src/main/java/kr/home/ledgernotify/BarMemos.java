@@ -24,7 +24,8 @@ import java.util.List;
  * 알림바 고정 메모 (1.38부터): 메모 탭에서 '알림바'를 누른 메모를 이 휴대폰 알림바에 늘 떠 있게 (밀어도 안 지워지는 알림, 안드로이드 14부터는 지워질 수 있음).
  * 고정한 메모 id와 마지막 내용은 이 휴대폰에만 (Store.barMemos). 내용은 서버(/api/ledger/memo)에서 다시 읽어 바꿈:
  * 앱을 열 때·메모 화면이 바꿀 때·메모 알림이 올 때. 다 끝냈거나 지웠거나 더는 볼 수 없는 메모는 저절로 내림.
- * 휴대폰을 껐다 켜면(BootReceiver) 마지막 내용으로 다시 띄운 뒤 새로 읽음. 지워진 알림도 앱을 열 때 다시 띄움
+ * 휴대폰을 껐다 켜면(BootReceiver) 마지막 내용으로 다시 띄운 뒤 새로 읽음. 지워진 알림도 앱을 열 때 다시 띄움.
+ * 1.39부터 위쪽 줄에 시각: 나에게 다시 알림(⏰) → 알림 시각(🔔, 반복이면 '매주' 등) → 없으면 쓴 시각
  */
 final class BarMemos {
     static final String CHANNEL = "memo_bar", TAG = "memo_bar";
@@ -120,14 +121,41 @@ final class BarMemos {
                 if (left.length() > 0) left.append(" · ");
                 left.append("☐ ").append(it.optString("text"));
             }
-            return new JSONObject().put("t", (title.isEmpty() ? "체크리스트" : title) + " · " + done + "/" + n).put("b", left.toString());
+            return new JSONObject().put("t", (title.isEmpty() ? "체크리스트" : title) + " · " + done + "/" + n).put("b", left.toString()).put("s", when(m));
         }
         if (title.isEmpty()) {
             String[] lines = body.trim().split("\n", 2);
             title = lines[0];
             body = lines.length > 1 ? lines[1].trim() : "";
         }
-        return new JSONObject().put("t", title.isEmpty() ? "메모" : title).put("b", body);
+        return new JSONObject().put("t", title.isEmpty() ? "메모" : title).put("b", body).put("s", when(m));
+    }
+
+    /** 위쪽 줄의 시각: 나에게 다시 알림 → 알림 시각(+반복) → 쓴 시각 */
+    private static String when(JSONObject m) {
+        String snooze = m.isNull("snooze") ? "" : m.optString("snooze"), remind = m.isNull("remind_at") ? "" : m.optString("remind_at");
+        if (!snooze.isEmpty()) return "⏰ " + label(snooze) + " 다시";
+        if (!remind.isEmpty()) {
+            String rep = m.optString("repeat", "");
+            String r = "day".equals(rep) ? " · 매일" : "week".equals(rep) ? " · 매주" : "month".equals(rep) ? " · 매달" : "";
+            return "🔔 " + label(remind) + r;
+        }
+        String made = m.optString("created_at", "");
+        if (made.length() >= 16) return Integer.parseInt(made.substring(5, 7)) + "/" + Integer.parseInt(made.substring(8, 10)) + " " + made.substring(11, 16) + " 작성";
+        return "";
+    }
+
+    /** 'yyyy-MM-dd HH:mm' → 오늘·내일 18:00, 이번 주는 요일, 그 밖은 12/20 (지난 날짜도 날짜로) */
+    static String label(String s) {
+        try {
+            java.time.LocalDateTime t = java.time.LocalDateTime.parse(s.substring(0, 16).replace(' ', 'T'));
+            long days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), t.toLocalDate());
+            String day = days == 0 ? "오늘" : days == 1 ? "내일" : days > 1 && days < 7 ? "일월화수목금토".charAt(t.getDayOfWeek().getValue() % 7) + ""
+                    : t.getMonthValue() + "/" + t.getDayOfMonth();
+            return day + " " + s.substring(11, 16);
+        } catch (Exception e) {
+            return s;
+        }
     }
 
     private static void show(Context c, int id, JSONObject v) {
@@ -147,7 +175,7 @@ final class BarMemos {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
-                .setSubText("고정 메모")
+                .setSubText(v.optString("s", "").isEmpty() ? "고정 메모" : "고정 메모 · " + v.optString("s"))
                 .addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_notify), "알림바에서 내리기",
                         MemoAction.pending(c, id, MemoAction.UNPIN)).build());
         if (!body.isEmpty()) b.setContentText(body.replace('\n', ' ')).setStyle(new Notification.BigTextStyle().bigText(body));

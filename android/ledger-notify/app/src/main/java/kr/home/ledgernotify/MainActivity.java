@@ -264,7 +264,7 @@ public class MainActivity extends Activity implements Updater.Host {
         if (Updater.autoDue(updateNeedsPermission)) checkUpdate(true);
         DutyPush.sync(this);
         BarMemos.showAll(this);     // 밀어서 지운 고정 메모도 다시 (안드로이드 14부터는 지울 수 있음)
-        BarMemos.refresh(this);
+        BarMemos.refresh(this);   // 시각 표시(오늘·내일)도 새로
         showBanner();
     }
 
