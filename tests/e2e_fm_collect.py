@@ -1,4 +1,4 @@
-"""FM키워드 줄 1.10.0 게시판 모아보기: 게시판(묶음) 이름을 누르면(휴대폰은 칩 맨 앞 '모아보기') 그 게시판 모든 키워드의
+"""FM키워드 줄 1.10.0~1.10.2 게시판 모아보기 (1.10.1: 직접 닫기 전까지 다른 화면에서도 계속 열려 있음, 1.10.2: 휴대폰은 다른 화면에서 접힌 한 줄로): 게시판(묶음) 이름을 누르면(휴대폰은 칩 맨 앞 '모아보기') 그 게시판 모든 키워드의
 안 읽은 새 글을 한 목록으로. 제목은 키워드 줄이 검색 결과에서 보낸 것(fm_found)을 /api/fm-found로 받음 (에펨코리아에 요청하지 않음).
 같은 글은 한 줄에 키워드 꼬리표를 모두, 최신순·키워드별, 글을 열면 읽음·글 화면 이전·다음이 이 목록 순서·'목록'으로 돌아오면 다시 열림,
 모두 읽음, 안 열어 본 키워드 안내. 에펨코리아에는 접속하지 않도록 로컬 페이지에서 GM_* 함수를 흉내 내어 시험"""
@@ -37,7 +37,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.0' in script
+assert '// @version      1.10.2' in script
 
 # 서버: 기준보다 큰 찾은 글 제목 (읽음은 줄이 거름), 없는 게시판은 404
 with urllib.request.urlopen(f'{BASE}/api/fm-found?group={car}') as r:
@@ -102,6 +102,8 @@ try:
     js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))"); time.sleep(.2)
     assert not js(f"return {R}.querySelector('.collect')")
     js("window.scrollTo(0, 0)"); time.sleep(.3)
+    page('mid=car')                                  # 1.10.1: 닫았으면 다음 화면에서도 닫힘
+    assert not js(f"return {R}.querySelector('.collect')")
     # 키워드별: 키워드 순서대로, 같은 글은 두 키워드 아래 모두
     js(f"[...{R}.querySelectorAll('.gname')].find(e => e.textContent === '자동차').click()"); time.sleep(1)
     js(f"{R}.querySelector('[data-cmode=\"kw\"]').click()"); time.sleep(.2)
@@ -115,8 +117,10 @@ try:
     with storage._db() as conn:
         read = json.loads(conn.execute("SELECT read_ids FROM fm_seen WHERE board = 'car' AND keyword = '투싼'").fetchone()[0])
     assert N + 3 in read, read
-    # 글 화면: 이전·다음이 모아보기 순서 (2/3 · 자동차 모아보기), 다음 새 글, 목록으로 돌아가면 다시 열림
+    # 글 화면: 닫기 전까지 모아보기가 계속 열려 있음(1.10.1, 방금 읽은 글은 빠짐), 이전·다음이 모아보기 순서 (2/3 · 자동차 모아보기), 다음 새 글
     page('x=1', before=f"history.replaceState(null, '', '/{N + 3}');")
+    assert head() == '자동차 새 글 2', head()
+    assert [r[0] for r in rows()] == [N + 5, N + 2], rows()
     pos = js(f"return {R}.querySelector('.pnav .ppos').textContent.replace(/\\s+/g, ' ').trim()")
     assert pos == '2/3 · 자동차 모아보기', pos
     assert js(f"return {R}.querySelector('[data-pnav=\"next\"]').title") == '쏘렌토 시승기 (단축키 j)'
@@ -133,18 +137,36 @@ try:
     assert seen_max('투싼') == N + 5 and seen_max('쏘렌토') == N + 5, (seen_max('투싼'), seen_max('쏘렌토'))
     print('COLLECT PC OK')
 
-    # 휴대폰: 칩 맨 앞 '모아보기 N', 누르면 줄 위로 올라오는 창, 뒤를 누르면 닫힘
+    # 휴대폰: 칩 맨 앞 '모아보기 N', 누르면 줄 위로 올라오는 창, 뒤를 누르면 닫힘.
+    # 1.10.2: 화면이 바뀌어 다시 열 때는 키워드 줄 위 한 줄로 접힌 채(뒤 어둡게 없음, 다음 읽을 글), 누르면 펼침·▾로 다시 접기
     storage.fm_seen_found('car', '쏘렌토', [N + 7], {N + 7: '쏘렌토 하이브리드 출고'})
     d.set_window_size(390, 844); time.sleep(.3)
-    page('mid=car&search_target=title_content&search_keyword=%ED%88%AC%EC%8B%BC')
+    page('mid=car&search_target=title_content&search_keyword=%ED%88%AC%EC%8B%BC')   # PC에서 열어 둔 것이 이 기기 기억이라 그대로
+    mini = lambda: js(f"const m = {R}.querySelector('.bar.bottom .cmini'); return m ? m.textContent.replace(/\s+/g, ' ').trim() : ''")
+    assert mini() == '자동차1다음: 쏘렌토 하이브리드 출고 ▴✕', mini()
+    assert not js(f"return {R}.querySelector('.cdim, .clist')")
+    pad = js(f"return [parseFloat(getComputedStyle(document.documentElement).paddingBottom), {R}.querySelector('.bar').getBoundingClientRect().height + {R}.querySelector('.cmini').getBoundingClientRect().height]")
+    assert abs(pad[0] - pad[1]) < 1, pad   # 접힌 줄만큼 아래 여백
+    js(f"{R}.querySelector('.cmini .cnx').click()"); time.sleep(.3)                # 누르면 펼침
+    assert js(f"return !!{R}.querySelector('.clist') && !!{R}.querySelector('.cdim') && !{R}.querySelector('.cmini')")
+    js(f"{R}.querySelector('[data-cfold]').click()"); time.sleep(.2)              # ▾로 접기
+    assert mini().startswith('자동차1다음'), mini()
+    js(f"{R}.querySelector('.chips .mall').click()"); time.sleep(.3)             # 접혀 있을 때 칩은 펼치기
+    assert js(f"return !!{R}.querySelector('.clist')")
+    js(f"{R}.querySelector('.cdim').click()"); time.sleep(.2)
+    assert not js(f"return {R}.querySelector('.collect, .cdim')")
     assert js(f"return {R}.querySelector('.chips .mall').textContent") == '모아보기1'
-    js(f"{R}.querySelector('.chips .mall').click()"); time.sleep(1)
-    assert js(f"return !!{R}.querySelector('.bar.bottom .collect') && !!{R}.querySelector('.cdim')")
+    js(f"{R}.querySelector('.chips .mall').click()"); time.sleep(1)               # 칩으로 직접 열면 펼친 채
+    assert js(f"return !!{R}.querySelector('.bar.bottom .collect .clist') && !!{R}.querySelector('.cdim')")
     assert rows() == [[N + 7, '쏘렌토 하이브리드 출고', ['쏘렌토'], False]], rows()
     box = js(f"const r = {R}.querySelector('.collect').getBoundingClientRect(), b = {R}.querySelector('.bar').getBoundingClientRect(); return [r.left, document.documentElement.clientWidth - r.right, Math.round(r.bottom - b.top)]")
     assert box[0] == 0 and box[1] == 0 and abs(box[2]) <= 1, box
     assert js("return document.documentElement.scrollWidth <= innerWidth")
-    js(f"{R}.querySelector('.cdim').click()"); time.sleep(.2)
+    page('mid=car')                                                              # 다음 화면: 접힌 채, ✕로 닫으면 닫힌 채 기억
+    assert mini().startswith('자동차1다음'), mini()
+    js(f"{R}.querySelector('.cmini [data-cclose]').click()"); time.sleep(.2)
+    assert not js(f"return {R}.querySelector('.collect, .cdim')")
+    page('mid=car&search_target=title_content&search_keyword=%ED%88%AC%EC%8B%BC')
     assert not js(f"return {R}.querySelector('.collect, .cdim')")
     print('COLLECT MOBILE OK')
     severe = [m['message'][:200] for m in d.get_log('browser') if m['level'] == 'SEVERE' and 'fm-link' not in m['message']
