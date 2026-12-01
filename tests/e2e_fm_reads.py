@@ -32,7 +32,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.9' in script
+assert '// @version      1.10.12' in script
 
 SHIM = """
 const realMatch = window.matchMedia.bind(window);
@@ -60,7 +60,7 @@ def page(query, before=''):
         if d.current_url.startswith(BASE):
             break
     js("document.body.innerHTML = '<div style=\"height:300px\">에펨코리아 화면</div>'")
-    js(SHIM + before + script)
+    js(SHIM + f"localStorage.setItem('gm_fm_bar_open', '[{car}]');" + before + script)
     for _ in range(30):
         if js("const h = document.getElementById('keyword-monitor-fm-bar'); return !!(h && h.shadowRoot.querySelector('.bar'))"):
             break
@@ -68,7 +68,6 @@ def page(query, before=''):
     time.sleep(0.8)
 def badge():
     # 자동차 묶음을 펼친 줄에서 투싼 칩의 '새 N'
-    js(f"if (!{R}.querySelector('a.chip[data-keyword=\"투싼\"]')) {R}.querySelector('[data-toggle=\"{car}\"]').click()")
     return js(f"const b = {R}.querySelector('a.chip[data-keyword=\"투싼\"] .newb'); return b ? b.textContent : ''")
 try:
     page('mid=car')

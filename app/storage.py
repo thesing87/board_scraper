@@ -1276,7 +1276,9 @@ def fm_seen_found(board, keyword, ids, titles=None):
         fresh = {int(i) for i in ids if int(i) > row['seen_max']}
         found = sorted(set(json.loads(row['found_ids'] or '[]')) | fresh)[-MAX_FM_READ_IDS:]
         conn.execute("UPDATE fm_seen SET found_ids = ?, updated_at = ? WHERE board = ? AND keyword = ?", (json.dumps(found), _now(), board, keyword))
-        conn.executemany("INSERT OR IGNORE INTO fm_found(board, keyword, post_no, title, found_at) VALUES(?, ?, ?, ?, ?)",
+        # 이미 있는 글은 그대로 두되, 제목이 비어 있던 글은 이번에 받은 제목으로 채움 (모아보기에 '글 번호'만 보이지 않게)
+        conn.executemany("INSERT INTO fm_found(board, keyword, post_no, title, found_at) VALUES(?, ?, ?, ?, ?) "
+                         "ON CONFLICT(board, keyword, post_no) DO UPDATE SET title = excluded.title WHERE fm_found.title = '' AND excluded.title != ''",
                          [(board, keyword, no, str((titles or {}).get(no, ''))[:FM_TITLE_MAX], _now()) for no in sorted(fresh)])
         return found
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.10.9
+// @version      1.10.12
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -227,11 +227,11 @@
         .top .bignext .bp { font-size: 11px; }
         /* 묶음 이름: 누르면 그 게시판 새 글 모아보기 (PC는 ▸·▾ 화살표만 펼치기·접기) */
         .gname { cursor: pointer; border-radius: 4px; }
-        .gname:hover, .box[data-gcollect]:hover .gname { text-decoration: underline; }
-        .box[data-gcollect] { cursor: pointer; gap: 0; }
-        .garr { padding: 1px 4px 1px 2px; border-radius: 4px; }
-        .garr:hover { background: #FAECE7; }
-        .two .box.open .garr:hover { background: #993C1D; }
+        /* 묶음 상자는 키워드 칩처럼 캡슐 하나 (안쪽 글자는 따로 눌리지 않음) */
+        button.box { font: inherit; cursor: pointer; color: #712B13; font-size: 12px; font-weight: 700; white-space: nowrap; flex-wrap: nowrap; padding: 3px 10px; }
+        button.box:hover { background: #FFF6F2; }
+        .two button.box.open:hover { background: #993C1D; }
+        .two button.box.open { color: #fff; }
         .pnav { display: inline-flex; align-items: center; gap: 4px; padding-right: 10px; margin-right: 2px; border-right: 1px solid #F0997B; }
         .bottom .pnav { border-right: 0; padding-right: 0; }
         .side .pnav button, .side .pnav a { border: 1px solid #F0997B; border-radius: 7px; background: #fff; color: #712B13; font-weight: 700; padding: 3px 8px; line-height: 1.2; }
@@ -681,7 +681,7 @@
             if (!collect || collect.groupId !== groupId) return;
             const info = {};
             (data.posts || []).forEach(p => { if (!info[p.no]) info[p.no] = p; });
-            collect.info = Object.assign({}, collect.info || {}, info);
+            collect.info = Object.assign({}, collect.info || {}, Object.fromEntries(Object.entries(info).filter(([, p]) => p.title || !(collect.info || {})[p.no])));
             collect.error = '';
             collect.fetched = true;
             saveInfo(groupId, collect.info);
@@ -708,14 +708,16 @@
         });
         if (!added) return;
         collect.posts.sort((a, b) => b.no - a.no);
-        // 새로 더한 글의 제목
+        // 새로 더한 글의 제목 (받기 전에는 '글 번호' 대신 '제목 받는 중…')
         const id = collect.groupId;
+        collect.fetched = false;
         request('GET', `/api/fm-found?group=${id}`).then(data => {
             if (!collect || collect.groupId !== id || !collect.info) return;
-            (data.posts || []).forEach(p => { if (!collect.info[p.no]) collect.info[p.no] = p; });
+            (data.posts || []).forEach(p => { if (!collect.info[p.no] || !collect.info[p.no].title) collect.info[p.no] = p; });
+            collect.fetched = true;
             saveInfo(id, collect.info);
             render();
-        }, () => {});
+        }, () => { if (collect && collect.groupId === id) { collect.fetched = true; render(); } });
     }
     // PC 왼쪽 옆 창 폭: 화면 가운데 본문의 왼쪽 여백만큼 (가장 바깥의 화면보다 좁은 칸의 왼쪽 끝 - 8px), 280~520px.
     // 여백이 280px보다 좁으면(pcNarrow) 다른 화면에서는 접힌 한 줄로, 펼치면 280px로 본문을 덮음
@@ -775,7 +777,7 @@
         const row = p => {
             const info = collect.info && collect.info[p.no];
             const first = linkOf(p.links[0]);
-            const title = info && info.title ? info.title : collect.fetched ? `글 ${p.no}` : '제목 받는 중…';
+            const title = info && info.title ? info.title : collect.fetched ? `(제목 없음) 글 ${p.no}` : '제목 받는 중…';
             const tags = p.links.map(k => linkOf(k)).filter(Boolean).map(l => `<span class="ckw">${esc(l.keyword)}</span>`).join('');
             const meta = [first ? first.board_name : '', info && info.found_at ? `${agoText(info.found_at)} 확인` : ''].filter(Boolean).join(' · ');
             return `<a class="cpost${collectRead(g, p) ? ' read' : ''}" href="${esc(postUrl(p.no))}" data-cpost="${p.no}"><span class="cd"></span>`
@@ -795,7 +797,7 @@
             // 접힌 줄(휴대폰, PC 좁은 화면): 게시판 이름·남은 새 글·다음에 읽을 글 (누르면 펼침, ✕는 닫기)
             const next = collectOrder(g).find(p => !collectRead(g, p));
             const info = next && collect.info && collect.info[next.no];
-            const nextText = !next ? '새 글 없음' : `다음: ${info && info.title ? info.title : collect.fetched ? `글 ${next.no}` : '제목 받는 중…'}`;
+            const nextText = !next ? '새 글 없음' : `다음: ${info && info.title ? info.title : collect.fetched ? `(제목 없음) 글 ${next.no}` : '제목 받는 중…'}`;
             return `<div class="collect cmini" data-cexpand role="button" aria-label="${esc(g.name)} 새 글 모아보기 펼치기">
                 <b>${esc(g.name)}</b>${left ? `<span class="newb">${left}</span>` : ''}<span class="cnx">${esc(nextText)}</span>
                 <span class="cup">${MOBILE ? '▴' : '▾'}</span><button class="clink" data-cclose aria-label="닫기">✕</button></div>`;
@@ -866,8 +868,8 @@
                 // 두 줄: 윗줄은 묶음 이름이 늘 같은 자리 (펼친 묶음만 진하게), 아랫줄은 펼친 묶음의 키워드 칩.
                 // 예전에는 펼친 묶음이 이름 줄 가운데에 큰 상자로 끼어 앞뒤 묶음이 위아래로 갈라졌음
                 const open = openIds();
-                // 상자는 화살표(펼치기·접기)만 빼고 이름·숫자·빈 곳 어디를 눌러도 모아보기 (1.10.7)
-                const boxes = groups.map(g => `<span class="box${open.has(g.id) ? ' open' : ''}" data-gcollect="${g.id}" title="${esc(g.name)} 새 글 모아보기"><button class="gh garr" data-toggle="${g.id}" aria-expanded="${open.has(g.id)}" title="키워드 ${open.has(g.id) ? '접기' : '펼치기'}">${open.has(g.id) ? '▾' : '▸'}</button><button class="gh"><span class="gname">${esc(g.name)}</span> ${countHtml(g)}</button></span>`).join('');
+                // 상자는 캡슐 하나: 누르면 모아보기·키워드 줄 펼침·첫 키워드로 (1.10.12, 화살표는 펼친 표시만)
+                const boxes = groups.map(g => `<button class="box${open.has(g.id) ? ' open' : ''}" data-gcollect="${g.id}" aria-expanded="${open.has(g.id)}" title="${esc(g.name)} 새 글 모아보기">${open.has(g.id) ? '▾' : '▸'} <span class="gname">${esc(g.name)}</span> ${countHtml(g)}</button>`).join('');
                 const og = groups.find(g => open.has(g.id));
                 const crow = og ? `<div class="chips crow">${og.links.map(l => chipHtml(og, l)).join('')}</div>` : '';
                 html = `<div class="bar top two"><div class="head"><span class="title">FM키워드</span><a class="kmlink" href="${SITE}/board/#fm" target="_blank" rel="noopener">키워드 모니터 ↗</a></div>
@@ -977,6 +979,9 @@
             // PC: 모아보기를 열면 그 묶음의 키워드 줄도 펼침 (1.10.8)
             if (!MOBILE) { openTouched = true; GM_setValue(KEY_OPEN, [id]); }
             openCollect(id);
+            // PC: 그 묶음의 첫 키워드 검색으로 (이미 그 묶음 검색을 보고 있으면 그대로). 모아보기는 새 화면에서도 열려 있음 (1.10.11)
+            const og = groups.find(g => g.id === id);
+            if (!MOBILE && og && !og.links.some(isCurrent)) openFirst(id);
             return;
         }
         const cpost = e.target.closest('[data-cpost]');

@@ -38,4 +38,12 @@ assert BASE + 1000 + 699 in read and BASE + 1000 not in read   # 찾은 적 없�
 # 찾은 글의 읽음만으로 넘치면 그중 오래된 것부터
 assert storage._trim_fm_read_ids(list(range(600)), range(600)) == list(range(100, 600))
 assert storage._trim_fm_read_ids([5, 3, 3], []) == [3, 5]
+# 제목 없이 저장된 글은 나중에 받은 제목으로 채우고, 이미 있는 제목은 그대로
+storage.fm_seen_init('car', '제목', 100)
+storage.fm_seen_found('car', '제목', [101, 102], {102: '처음 제목'})
+storage.fm_seen_found('car', '제목', [101, 102], {101: '나중 제목', 102: '바뀐 제목'})
+storage.fm_seen_found('car', '제목', [101], {})
+with storage._db() as conn:
+    got = dict(conn.execute("SELECT post_no, title FROM fm_found WHERE board = 'car' AND keyword = '제목'").fetchall())
+assert got == {101: '나중 제목', 102: '처음 제목'}, got
 print('ok')

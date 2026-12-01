@@ -28,7 +28,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.9' in script
+assert '// @version      1.10.12' in script
 
 SHIM = """
 const realMatch = window.matchMedia.bind(window);
@@ -114,7 +114,9 @@ def run(mobile):
                 conn.execute("UPDATE fm_links SET last_opened = NULL WHERE keyword = '쏘렌토'")
             page('mid=car&search_keyword=' + urllib.parse.quote('아이오닉'))
             d.execute_cdp_cmd('Network.setBlockedURLs', {'urls': ['*fmkorea.com*', '*/api/fm-link']})
-            js(f"{R}.querySelector('a.chip[data-keyword=\"쏘렌토\"]') || {R}.querySelector('[data-toggle=\"{car}\"]').click()")
+            if not js(f"return {R}.querySelector('a.chip[data-keyword=\"쏘렌토\"]')"):   # 자동차 묶음 펼침 (기억값으로)
+                js(f"localStorage.setItem('gm_fm_bar_open', '[{car}]')")
+                page('mid=car&search_keyword=' + urllib.parse.quote('아이오닉'))
             # 누른 때와 화면을 떠나기 시작한 때를 이 페이지의 저장소에 남김
             js("window.addEventListener('beforeunload', () => localStorage.setItem('t_leave', Date.now()));"
                f"localStorage.setItem('t_click', Date.now()); setTimeout(() => {R}.querySelector('a.chip[data-keyword=\"쏘렌토\"]').click(), 0)")

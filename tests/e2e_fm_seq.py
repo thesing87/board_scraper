@@ -29,7 +29,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.9' in script
+assert '// @version      1.10.12' in script
 order = [(l['board'], l['keyword']) for g in web_server.json.loads(urllib.request.urlopen(BASE + '/api/fm-links').read())['groups'] for l in g['links']]
 assert len(order) == 3, order
 
@@ -118,13 +118,14 @@ try:
     assert went_to(*order[2]), d.current_url
     # 묶음 이름(1.10.0): 이름을 누르면 그 게시판 모아보기가 열리고, 그 아래 '첫 키워드부터 차례로'가 첫 키워드로. ▸ 화살표 쪽은 펼치기·접기 (이동 없음)
     page(search_query(*order[2]))                              # gpt 보는 중: AI 묶음이 펼쳐져 있음
-    js(f"{R}.querySelector('.box:not(.open) .gname').click()"); time.sleep(.3)  # 접힌 자동차 묶음의 이름
-    assert d.current_url.startswith(BASE) and js(f"return {R}.querySelector('.collect .chd b').textContent.startsWith('자동차 새 글')")
+    # 1.10.11: 이름(상자)을 누르면 모아보기를 열고 그 묶음 첫 키워드 검색으로 바로 (모아보기는 새 화면에서도 열림)
+    js(f"{R}.querySelector('.box:not(.open) .gname').click()")  # 접힌 자동차 묶음의 이름
+    assert went_to(*order[0]), d.current_url
+    page(search_query(*order[0]))
+    assert js(f"return {R}.querySelector('.collect .chd b').textContent.startsWith('자동차 새 글')")
     js(f"{R}.querySelector('.collect [data-gfirst]').click()")
     assert went_to(*order[0]), d.current_url
-    page(search_query(*order[2]))
-    js(f"{R}.querySelector('.box:not(.open) [data-toggle]').click()"); time.sleep(.3)
-    assert d.current_url.startswith(BASE) and js(f"return {R}.querySelector('.box.open .gname').textContent") == '자동차'
+    js(f"localStorage.removeItem('gm_fm_bar_collect_open')")
     print('SEQ PC OK')
 
     # 휴대폰: ‹ n/전체 ›·오늘 진행·다음 ▶ 없음, 큰 다음 단추만

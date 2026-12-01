@@ -93,12 +93,19 @@ try:
     got = chips(d)
     assert got[0][0].startswith('테슬라') and got[0][1] and not got[0][2] and got[1][0].startswith('모델y') and got[1][2], got
     assert '지금 보는 중' in got[0][0] and float(d.execute_script("return document.documentElement.style.paddingTop")[:-2]) > 20
-    # 묶음은 하나만: AI를 펼치면 테슬라는 접힘 (기억)
-    d.execute_script("arguments[0].click()", bar(d, f'[data-toggle="{ai}"]')); time.sleep(0.2)
-    got = (boxes(), chips(d), d.execute_script("return localStorage.getItem('gm_fm_bar_open')"))
-    assert [b[1] for b in got[0]] == [False, True] and len(got[1]) == 1 and got[1][0][0].startswith('gpt') and got[2] == f'[{ai}]', got
+    # 묶음은 하나만 (1.10.12 캡슐): AI 상자를 누르면 AI를 펼치고(테슬라는 접힘, 기억) 첫 키워드 검색으로
+    d.execute_script("arguments[0].click()", bar(d, f'[data-gcollect="{ai}"]'))
+    for _ in range(20):
+        if 'is_keyword=gpt' in d.current_url:
+            break
+        time.sleep(0.25)
+    assert 'is_keyword=gpt' in d.current_url, d.current_url
     page(d, 'mid=car&search_keyword=x')
-    assert [b[1] for b in boxes()] == [False, True]
+    assert d.execute_script("return localStorage.getItem('gm_fm_bar_open')") == f'[{ai}]'
+    d.execute_script("localStorage.removeItem('gm_fm_bar_collect_open')")
+    page(d, 'mid=car&search_keyword=x')
+    got = (boxes(), chips(d))
+    assert [b[1] for b in got[0]] == [False, True] and len(got[1]) == 1 and got[1][0][0].startswith('gpt'), got
     # 누르면 연 시각을 남기고 같은 탭에서 그 검색으로 이동 (에펨코리아 요청은 막아 둬서 주소만 확인)
     d.execute_script("arguments[0].click()", bar(d, 'a.chip'))
     for _ in range(20):
@@ -120,7 +127,6 @@ try:
     d.execute_script("document.body.innerHTML = '<div>에펨코리아</div>'")
     d.execute_script(SHIM.replace('window.GM_xmlhttpRequest = o =>', 'window.GM_xmlhttpRequest = o => null; window.unusedXhr = o =>') + script)
     assert bar(d, '.bar') and bar(d, '.box'), '기억한 목록으로 그리지 않음'
-    d.execute_script("arguments[0].click()", bar(d, f'[data-toggle="{ai}"]')) if not bar(d, f'.box.open [data-toggle="{ai}"]') else None
     time.sleep(0.2)
     assert any('방금 전' in c[0] for c in chips(d)), chips(d)
     # PC도 스크롤하면 얇은 한 줄(묶음 이름만)로, 위로 올리면 원래대로. 얇은 줄의 이름을 누르면 그 묶음을 펼친 원래 줄
@@ -136,7 +142,7 @@ try:
     d.execute_script("window.scrollTo(0, 1200)"); time.sleep(0.4)
     assert bar(d, '.compact')
     d.execute_script("arguments[0].click()", bar(d, f'[data-cgroup="{tesla}"]')); time.sleep(0.3)
-    assert not bar(d, '.compact') and bar(d, f'.box.open [data-toggle="{tesla}"]')
+    assert not bar(d, '.compact') and bar(d, f'.box.open[data-gcollect="{tesla}"]')
     d.execute_script("window.scrollTo(0, 0)"); time.sleep(0.4)
     assert not bar(d, '.compact')
     print('PC OK')
@@ -212,16 +218,17 @@ try:
     # 다른 키워드를 보는 중에도 키워드 줄에 '새 2'가 계속 보이고, '다음 ▶'은 새 글이 남은 키워드부터
     page(d, 'mid=car&search_keyword=x')
     def ensure_open():
-        if not bar(d, f'.box.open [data-toggle="{tesla}"]'):
-            d.execute_script("arguments[0].click()", bar(d, f'[data-toggle="{tesla}"]')); time.sleep(0.2)
+        # 펼친 묶음은 기억값으로 (상자를 누르면 첫 키워드로 넘어가므로)
+        if not bar(d, f'.box.open[data-gcollect="{tesla}"]'):
+            d.execute_script("localStorage.setItem('gm_fm_bar_open', arguments[0])", f'[{tesla}]')
+            page(d, 'mid=car&search_keyword=x')
     ensure_open()
     tesla_chip = lambda: d.execute_script("const a = [...document.getElementById('keyword-monitor-fm-bar').shadowRoot.querySelectorAll('a.chip')]"
                                           ".find(a => a.dataset.keyword === '테슬라'); const b = a && a.querySelector('.newb'); return b ? b.textContent : null")
     assert tesla_chip() == '새 2', tesla_chip()
     # 묶음을 접어도 묶음 이름 옆에 합계
-    d.execute_script("arguments[0].click()", bar(d, f'[data-toggle="{tesla}"]')); time.sleep(0.2)
-    assert '새 2' in d.execute_script("return arguments[0].textContent", bar(d, f'[data-gcollect="{tesla}"]'))
-    d.execute_script("arguments[0].click()", bar(d, f'[data-toggle="{tesla}"]')); time.sleep(0.2)
+    d.execute_script("localStorage.setItem('gm_fm_bar_open', '[]')"); page(d, 'mid=car&search_keyword=x')
+    assert not bar(d, '.box.open') and '새 2' in d.execute_script("return arguments[0].textContent", bar(d, f'[data-gcollect="{tesla}"]'))
     d.execute_script("localStorage.clear()")                                                       # 다른 기기에서도 같은 숫자 (서버)
     page(d, 'mid=car&search_keyword=x')
     ensure_open()
@@ -269,10 +276,6 @@ try:
     visit(TESLA, [109, 108, 107])
     assert new_rows() == []
     assert not d.execute_script("return document.querySelector('.kmfm-note, .kmfm-line')")      # 다 읽었으면 안내 줄도 없음
-    # 펼친 묶음을 다시 누르면 모두 접힘
-    d.execute_script("arguments[0].click()", bar(d, f'[data-toggle="{tesla}"]')); time.sleep(0.2)
-    assert not bar(d, '.box.open')
-    d.execute_script("arguments[0].click()", bar(d, f'[data-toggle="{tesla}"]')); time.sleep(0.2)
     # ] 단축키 (단추는 없앰): 오늘 안 본 것 중 가장 오래 안 본 것으로 이동 (시험에서는 이동 대신 주소만 확인)
     d.execute_script("document.dispatchEvent(new KeyboardEvent('keydown', {key: ']', bubbles: true}))")
     for _ in range(20):

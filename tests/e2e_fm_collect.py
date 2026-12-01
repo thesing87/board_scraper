@@ -1,4 +1,4 @@
-"""FM키워드 줄 1.10.0~1.10.4 게시판 모아보기 (1.10.3: PC는 왼쪽 옆 창, 1.10.4: 그 폭은 본문 왼쪽 여백만큼, 1.10.9: 글을 눌러도 펼친 모아보기는 펼친 채, 1.10.8: 모아보기를 열면 키워드 줄도 펼침, 1.10.7: 상자는 화살표 빼고 어디를 눌러도, 1.10.6: 제목을 이 기기에 기억해 다시 열 때 바로, 1.10.5: 여백이 280px 미만이면 다른 화면에서 줄 아래 접힌 한 줄로, 1.10.1: 직접 닫기 전까지 다른 화면에서도 계속 열려 있음, 1.10.2: 휴대폰은 다른 화면에서 접힌 한 줄로): 게시판(묶음) 이름을 누르면(휴대폰은 칩 맨 앞 '모아보기') 그 게시판 모든 키워드의
+"""FM키워드 줄 1.10.0~1.10.4 게시판 모아보기 (1.10.3: PC는 왼쪽 옆 창, 1.10.4: 그 폭은 본문 왼쪽 여백만큼, 1.10.11: 상자를 누르면 첫 키워드 검색으로·제목 없는 글, 1.10.9: 글을 눌러도 펼친 모아보기는 펼친 채, 1.10.8: 모아보기를 열면 키워드 줄도 펼침, 1.10.7: 상자는 화살표 빼고 어디를 눌러도, 1.10.6: 제목을 이 기기에 기억해 다시 열 때 바로, 1.10.5: 여백이 280px 미만이면 다른 화면에서 줄 아래 접힌 한 줄로, 1.10.1: 직접 닫기 전까지 다른 화면에서도 계속 열려 있음, 1.10.2: 휴대폰은 다른 화면에서 접힌 한 줄로): 게시판(묶음) 이름을 누르면(휴대폰은 칩 맨 앞 '모아보기') 그 게시판 모든 키워드의
 안 읽은 새 글을 한 목록으로. 제목은 키워드 줄이 검색 결과에서 보낸 것(fm_found)을 /api/fm-found로 받음 (에펨코리아에 요청하지 않음).
 같은 글은 한 줄에 키워드 꼬리표를 모두, 최신순·키워드별, 글을 열면 읽음·글 화면 이전·다음이 이 목록 순서·'목록'으로 돌아오면 다시 열림,
 모두 읽음, 안 열어 본 키워드 안내. 에펨코리아에는 접속하지 않도록 로컬 페이지에서 GM_* 함수를 흉내 내어 시험"""
@@ -37,7 +37,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.9' in script
+assert '// @version      1.10.12' in script
 
 # 서버: 기준보다 큰 찾은 글 제목 (읽음은 줄이 거름), 없는 게시판은 404
 with urllib.request.urlopen(f'{BASE}/api/fm-found?group={car}') as r:
@@ -88,22 +88,24 @@ def seen_max(kw):
         return conn.execute("SELECT seen_max FROM fm_seen WHERE board = 'car' AND keyword = ?", (kw,)).fetchone()[0]
 try:
     # PC: 묶음 이름을 누르면 모아보기 (최신순, 같은 글은 한 줄에 키워드 둘)
+    # 1.10.11: 다른 화면에서 게시판 상자를 누르면 모아보기를 열고 첫 키워드(투싼) 검색으로 바로
     page('mid=car')
     js(f"[...{R}.querySelectorAll('.gname')].find(e => e.textContent === '자동차').click()"); time.sleep(1)
+    assert 'search_keyword=%ED%88%AC%EC%8B%BC' in d.current_url, d.current_url
+    page('mid=car&search_target=title_content&search_keyword=%ED%88%AC%EC%8B%BC')                                     # 그 묶음 검색을 보고 있으면 이동 없이 모아보기만
     assert head() == '자동차 새 글 3', head()
     assert rows() == [[N + 5, '투싼 vs 쏘렌토', ['투싼', '쏘렌토'], False], [N + 3, '투싼 연비', ['투싼'], False],
                       [N + 2, '쏘렌토 시승기', ['쏘렌토'], False]], rows()
     assert '키워드 3개 중 2개에서' in js(f"return {R}.querySelector('.collect .csub').textContent")
     foot = js(f"return [...{R}.querySelectorAll('.collect .cfoot a.chip')].map(a => a.textContent)")
     assert foot == ['싼타페'], foot
-    # 1.10.7: 화살표는 펼치기·접기만(모아보기 그대로), 숫자·상자 빈 곳을 눌러도 모아보기 (열려 있으면 닫기)
-    js(f"{R}.querySelector('.box[data-gcollect=\"{car}\"] [data-toggle]').click()"); time.sleep(.2)
-    assert head() == '자동차 새 글 3'
+    # 1.10.12: 상자는 캡슐 하나(안쪽 단추 없음), 숫자·화살표 어디를 눌러도 모아보기 (열려 있으면 닫기)
+    assert not js(f"return {R}.querySelector('.box [data-toggle], .box button')")
     js(f"{R}.querySelector('.box[data-gcollect=\"{car}\"] .cnt').click()"); time.sleep(.2)
     assert not js(f"return {R}.querySelector('.collect')")
     js(f"{R}.querySelector('.box[data-gcollect=\"{car}\"]').click()"); time.sleep(1)
     assert head() == '자동차 새 글 3'
-    js(f"{R}.querySelector('.box[data-gcollect=\"{car}\"] [data-toggle]').click()"); time.sleep(.2)   # 키워드 접고
+    js(f"localStorage.setItem('gm_fm_bar_open', '[]')")                                        # 키워드를 접어 둔 채
     js(f"{R}.querySelector('.box[data-gcollect=\"{car}\"] .cnt').click()"); time.sleep(.2)        # 닫았다가
     js(f"{R}.querySelector('.box[data-gcollect=\"{car}\"]').click()"); time.sleep(1)              # 다시 열면 키워드 줄도 펼침
     assert head() == '자동차 새 글 3' and js(f"return !!{R}.querySelector('.box.open[data-gcollect=\"{car}\"]') && !!{R}.querySelector('.crow a.chip')")
@@ -127,7 +129,7 @@ try:
     js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))"); time.sleep(.2)
     assert not js(f"return {R}.querySelector('.collect')")
     js("window.scrollTo(0, 0)"); time.sleep(.3)
-    page('mid=car')                                  # 1.10.1: 닫았으면 다음 화면에서도 닫힘
+    page('mid=car&search_target=title_content&search_keyword=%ED%88%AC%EC%8B%BC')                                     # 1.10.1: 닫았으면 다음 화면에서도 닫힘
     assert not js(f"return {R}.querySelector('.collect')")
     # 키워드별: 키워드 순서대로, 같은 글은 두 키워드 아래 모두
     js(f"[...{R}.querySelectorAll('.gname')].find(e => e.textContent === '자동차').click()"); time.sleep(1)
