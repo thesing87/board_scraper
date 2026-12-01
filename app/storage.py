@@ -1278,6 +1278,23 @@ def fm_seen_found(board, keyword, ids, titles=None):
 FM_TITLE_MAX = 120
 FM_FOUND_KEEP_DAYS = 8
 
+def fm_group_found(group_id):
+    """FM키워드 줄의 게시판 모아보기: 그 게시판 바로가기마다 기준(seen_max)보다 큰 찾은 새 글의 제목
+    [{board, keyword, no, title, found_at}] (최신순). 읽음은 줄이 가진 상태로 거름. 없는 게시판이면 None"""
+    with _db() as conn:
+        if not conn.execute("SELECT 1 FROM keyword_groups WHERE id = ?", (group_id,)).fetchone():
+            return None
+        seen = _fm_seen_state(conn)
+        out = []
+        for l in _group_fm_links(conn, group_id):
+            seen_max = seen.get((l['board'], l['keyword']), (None, [], []))[0]
+            if seen_max is None:
+                continue
+            out += [{'board': l['board'], 'keyword': l['keyword'], 'no': r['post_no'], 'title': r['title'], 'found_at': r['found_at']}
+                    for r in conn.execute("SELECT post_no, title, found_at FROM fm_found WHERE board = ? AND keyword = ? AND post_no > ?",
+                                          (l['board'], l['keyword'], seen_max))]
+        return sorted(out, key=lambda x: -x['no'])
+
 def fm_digest(since):
     """FM키워드 하루 요약: since 이후 FM키워드 줄이 찾은 새 글을 FM키워드 카드 순서대로.
     [{name, links: [{board, keyword, found, unread, titles: [{no, title}] (안 읽은 글, 최신순)}]}] (찾은 글이 없는 키워드·카드는 뺌).

@@ -1,0 +1,155 @@
+"""FM키워드 줄 1.10.0 게시판 모아보기: 게시판(묶음) 이름을 누르면(휴대폰은 칩 맨 앞 '모아보기') 그 게시판 모든 키워드의
+안 읽은 새 글을 한 목록으로. 제목은 키워드 줄이 검색 결과에서 보낸 것(fm_found)을 /api/fm-found로 받음 (에펨코리아에 요청하지 않음).
+같은 글은 한 줄에 키워드 꼬리표를 모두, 최신순·키워드별, 글을 열면 읽음·글 화면 이전·다음이 이 목록 순서·'목록'으로 돌아오면 다시 열림,
+모두 읽음, 안 열어 본 키워드 안내. 에펨코리아에는 접속하지 않도록 로컬 페이지에서 GM_* 함수를 흉내 내어 시험"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: F401  (경로)
+import tempfile, threading, time, json, socket, urllib.request, urllib.error
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
+for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
+    os.environ[name] = ''
+import storage, web_server
+from selenium.webdriver import Chrome
+from selenium.webdriver.chrome.options import Options
+
+storage.init_db()
+B = 'dc:car_new1'
+storage.add_category(B)
+storage.set_category_checked(B, True, page_name='자동차 갤러리')
+car, _ = storage.save_group(None, '자동차', [{'board': B, 'keyword': '차'}],
+                            fm_links=[{'board': 'car', 'keyword': '투싼'}, {'board': 'car', 'keyword': '쏘렌토'},
+                                      {'board': 'car', 'keyword': '싼타페'}])
+other, _ = storage.save_group(None, '게임', [{'board': B, 'keyword': '겜'}], fm_links=[{'board': 'game', 'keyword': '젤다'}])
+N = 9000000000
+storage.fm_seen_init('car', '투싼', N)
+storage.fm_seen_found('car', '투싼', [N + 1, N + 3, N + 5], {N + 1: '투싼 하이브리드 후기', N + 3: '투싼 연비', N + 5: '투싼 vs 쏘렌토'})
+storage.fm_seen_init('car', '쏘렌토', N)
+storage.fm_seen_found('car', '쏘렌토', [N + 2, N + 5], {N + 2: '쏘렌토 시승기', N + 5: '투싼 vs 쏘렌토'})
+storage.fm_seen_read(N + 1)                 # 이미 읽은 글은 목록에 없음
+# 싼타페는 한 번도 안 열어 봄 (기준 없음)
+
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = f'http://127.0.0.1:{port}'
+with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
+    script = r.read().decode('utf-8')
+assert '// @version      1.10.0' in script
+
+# 서버: 기준보다 큰 찾은 글 제목 (읽음은 줄이 거름), 없는 게시판은 404
+with urllib.request.urlopen(f'{BASE}/api/fm-found?group={car}') as r:
+    found = json.loads(r.read())['posts']
+assert [(p['keyword'], p['no']) for p in found] == [('투싼', N + 5), ('쏘렌토', N + 5), ('투싼', N + 3), ('쏘렌토', N + 2), ('투싼', N + 1)], found
+assert found[0]['title'] == '투싼 vs 쏘렌토' and found[0]['found_at']
+try:
+    urllib.request.urlopen(f'{BASE}/api/fm-found?group=99999')
+    raise AssertionError('없는 게시판')
+except urllib.error.HTTPError as e:
+    assert e.code == 404
+
+SHIM = """
+const realMatch = window.matchMedia.bind(window);
+window.matchMedia = q => q.includes('pointer') ? { matches: false } : realMatch(q);
+window.GM_getValue = (k, d) => { const v = localStorage.getItem('gm_' + k); return v === null ? d : JSON.parse(v); };
+window.GM_setValue = (k, v) => localStorage.setItem('gm_' + k, JSON.stringify(v));
+window.GM_xmlhttpRequest = o => fetch(o.url, { method: o.method, headers: o.headers, body: o.data, keepalive: true })
+    .then(r => r.text().then(t => o.onload({ status: r.status, responseText: t }))).catch(e => o.onerror(e));
+"""
+o = Options()
+for a in ['--headless=new', '--window-size=1280,900']:
+    o.add_argument(a)
+d = Chrome(options=o)
+d.execute_cdp_cmd('Network.enable', {})
+d.execute_cdp_cmd('Network.setBlockedURLs', {'urls': ['*fmkorea.com*']})
+js = d.execute_script
+R = "document.getElementById('keyword-monitor-fm-bar').shadowRoot"
+def page(query, before=''):
+    for _ in range(3):
+        d.get(BASE + '/api/fm-links?' + query); time.sleep(0.5)
+        if d.current_url.startswith(BASE):
+            break
+    js("document.body.innerHTML = '<div style=\"height:3000px\">에펨코리아 화면</div>'")
+    js(SHIM + before + script)
+    for _ in range(30):
+        if js("const h = document.getElementById('keyword-monitor-fm-bar'); return !!(h && h.shadowRoot.querySelector('.bar'))"):
+            break
+        time.sleep(0.2)
+    time.sleep(0.8)
+def rows():
+    return js(f"""return [...{R}.querySelectorAll('.collect a.cpost')].map(a => [Number(a.dataset.cpost), a.querySelector('.ctt').textContent,
+                  [...a.querySelectorAll('.ckw')].map(k => k.textContent), a.classList.contains('read')])""")
+def head():
+    return js(f"return {R}.querySelector('.collect .chd b').textContent")
+def seen_max(kw):
+    with storage._db() as conn:
+        return conn.execute("SELECT seen_max FROM fm_seen WHERE board = 'car' AND keyword = ?", (kw,)).fetchone()[0]
+try:
+    # PC: 묶음 이름을 누르면 모아보기 (최신순, 같은 글은 한 줄에 키워드 둘)
+    page('mid=car')
+    js(f"[...{R}.querySelectorAll('.gname')].find(e => e.textContent === '자동차').click()"); time.sleep(1)
+    assert head() == '자동차 새 글 3', head()
+    assert rows() == [[N + 5, '투싼 vs 쏘렌토', ['투싼', '쏘렌토'], False], [N + 3, '투싼 연비', ['투싼'], False],
+                      [N + 2, '쏘렌토 시승기', ['쏘렌토'], False]], rows()
+    assert '키워드 3개 중 2개에서' in js(f"return {R}.querySelector('.collect .csub').textContent")
+    foot = js(f"return [...{R}.querySelectorAll('.collect .cfoot a.chip')].map(a => a.textContent)")
+    assert foot == ['싼타페'], foot
+    # 창이 열려 있는 동안 스크롤해도 얇은 줄로 바뀌지 않음, Esc로 닫힘
+    js("window.scrollTo(0, 400)"); time.sleep(.3); js("window.scrollTo(0, 800)"); time.sleep(.3)
+    assert js(f"return !!{R}.querySelector('.collect') && !{R}.querySelector('.bar.compact')")
+    js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))"); time.sleep(.2)
+    assert not js(f"return {R}.querySelector('.collect')")
+    js("window.scrollTo(0, 0)"); time.sleep(.3)
+    # 키워드별: 키워드 순서대로, 같은 글은 두 키워드 아래 모두
+    js(f"[...{R}.querySelectorAll('.gname')].find(e => e.textContent === '자동차').click()"); time.sleep(1)
+    js(f"{R}.querySelector('[data-cmode=\"kw\"]').click()"); time.sleep(.2)
+    secs = js(f"return [...{R}.querySelectorAll('.collect .csec')].map(e => e.textContent)")
+    assert secs == ['투싼 · 새 2', '쏘렌토 · 새 2'], secs
+    assert [r[0] for r in rows()] == [N + 5, N + 3, N + 5, N + 2], rows()
+    js(f"{R}.querySelector('[data-cmode=\"new\"]').click()"); time.sleep(.2)
+    # 글을 누르면 읽음 + 그 글로 (이 목록 순서를 이전·다음으로 기억)
+    js(f"{R}.querySelector('a.cpost[data-cpost=\"{N + 3}\"]').click()"); time.sleep(1)
+    assert d.current_url == f'{BASE}/{N + 3}', d.current_url
+    with storage._db() as conn:
+        read = json.loads(conn.execute("SELECT read_ids FROM fm_seen WHERE board = 'car' AND keyword = '투싼'").fetchone()[0])
+    assert N + 3 in read, read
+    # 글 화면: 이전·다음이 모아보기 순서 (2/3 · 자동차 모아보기), 다음 새 글, 목록으로 돌아가면 다시 열림
+    page('x=1', before=f"history.replaceState(null, '', '/{N + 3}');")
+    pos = js(f"return {R}.querySelector('.pnav .ppos').textContent.replace(/\\s+/g, ' ').trim()")
+    assert pos == '2/3 · 자동차 모아보기', pos
+    assert js(f"return {R}.querySelector('[data-pnav=\"next\"]').title") == '쏘렌토 시승기 (단축키 j)'
+    assert js(f"return {R}.querySelector('[data-pnav=\"new\"]').title").startswith('쏘렌토 시승기')
+    js(f"{R}.querySelector('[data-pnav=\"list\"]').click()"); time.sleep(1)
+    assert d.current_url.startswith(BASE + '/api/fm-links?mid=car'), d.current_url
+    page('mid=car')
+    assert head() == '자동차 새 글 2', head()
+    assert [r[0] for r in rows()] == [N + 5, N + 2], rows()   # 다시 열면 읽은 글은 빠짐
+    # 모두 읽음: 키워드마다 기준이 찾아 둔 가장 큰 번호로
+    js(f"{R}.querySelector('[data-creadall]').click()"); time.sleep(1)
+    assert head() == '자동차 새 글 0', head()
+    assert all(r[3] for r in rows()), rows()
+    assert seen_max('투싼') == N + 5 and seen_max('쏘렌토') == N + 5, (seen_max('투싼'), seen_max('쏘렌토'))
+    print('COLLECT PC OK')
+
+    # 휴대폰: 칩 맨 앞 '모아보기 N', 누르면 줄 위로 올라오는 창, 뒤를 누르면 닫힘
+    storage.fm_seen_found('car', '쏘렌토', [N + 7], {N + 7: '쏘렌토 하이브리드 출고'})
+    d.set_window_size(390, 844); time.sleep(.3)
+    page('mid=car&search_target=title_content&search_keyword=%ED%88%AC%EC%8B%BC')
+    assert js(f"return {R}.querySelector('.chips .mall').textContent") == '모아보기1'
+    js(f"{R}.querySelector('.chips .mall').click()"); time.sleep(1)
+    assert js(f"return !!{R}.querySelector('.bar.bottom .collect') && !!{R}.querySelector('.cdim')")
+    assert rows() == [[N + 7, '쏘렌토 하이브리드 출고', ['쏘렌토'], False]], rows()
+    box = js(f"const r = {R}.querySelector('.collect').getBoundingClientRect(), b = {R}.querySelector('.bar').getBoundingClientRect(); return [r.left, document.documentElement.clientWidth - r.right, Math.round(r.bottom - b.top)]")
+    assert box[0] == 0 and box[1] == 0 and abs(box[2]) <= 1, box
+    assert js("return document.documentElement.scrollWidth <= innerWidth")
+    js(f"{R}.querySelector('.cdim').click()"); time.sleep(.2)
+    assert not js(f"return {R}.querySelector('.collect, .cdim')")
+    print('COLLECT MOBILE OK')
+    severe = [m['message'][:200] for m in d.get_log('browser') if m['level'] == 'SEVERE' and 'fm-link' not in m['message']
+              and 'fmkorea' not in m['message'] and 'favicon' not in m['message'] and f'/{N}' not in m['message'] and 'chrome-error' not in m['message']]
+    assert not severe, severe
+finally:
+    d.quit()
+print('ALL OK')

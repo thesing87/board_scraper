@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.9.1
+// @version      1.10.0
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -21,7 +21,7 @@
     'use strict';
     const SITE = '__SITE__';
     // 헤더의 @version을 그대로 읽음 (따로 적으면 어긋나므로). 읽지 못할 때만 아래 값을 씀
-    const VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '1.9.1';
+    const VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '1.10.0';
     // 오류로 멈추면 키워드 모니터 서버 기록에 한 줄 남김 (화면마다 한 번, 원인을 찾으려고. 에펨코리아 화면 내용은 보내지 않음)
     let reported = false;
     function reportError(where, err) {
@@ -225,7 +225,7 @@
         .top .bignext .arw { font-size: 22px; order: 3; }
         .top .bignext .bn { font-size: 13px; }
         .top .bignext .bp { font-size: 11px; }
-        /* 묶음 이름: 누르면 그 묶음의 첫 키워드로 (PC는 ▸·▾ 화살표만 펼치기·접기) */
+        /* 묶음 이름: 누르면 그 게시판 새 글 모아보기 (PC는 ▸·▾ 화살표만 펼치기·접기) */
         .gname { cursor: pointer; border-radius: 4px; }
         .gname:hover { text-decoration: underline; }
         .pnav { display: inline-flex; align-items: center; gap: 4px; padding-right: 10px; margin-right: 2px; border-right: 1px solid #F0997B; }
@@ -242,6 +242,40 @@
         .arcok { font-size: 12px; color: #27500A; background: #EAF3DE; border-radius: 6px; padding: 3px 8px; }
         .arcerr { font-size: 12px; color: #A32D2D; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
         .picker .x { position: absolute; top: 6px; right: 8px; border: 0; background: none; color: #993C1D; cursor: pointer; font-size: 14px; }
+        /* 게시판 모아보기: PC는 줄 아래로 펼치는 창, 휴대폰은 줄 위로 올라오는 창 */
+        .collect { position: absolute; background: #fff; color: #4A1B0C; border: 1px solid #F0997B; border-radius: 10px; box-shadow: 0 6px 20px rgba(74, 27, 12, .18);
+            display: flex; flex-direction: column; overflow: hidden; text-align: left; }
+        .top .collect { top: calc(100% + 4px); left: 12px; width: 680px; max-width: calc(100vw - 24px); max-height: min(70vh, 640px); }
+        .bottom .collect { bottom: 100%; left: 0; right: 0; border-radius: 14px 14px 0 0; border-bottom: 0; max-height: 65vh; box-shadow: 0 -6px 20px rgba(74, 27, 12, .18); }
+        .cdim { position: fixed; inset: 0; background: rgba(74, 27, 12, .25); z-index: 2147482999; }
+        .chd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; background: #FFF6F2; border-bottom: 1px solid #F5C4B3; flex: 0 0 auto; }
+        .chd b { font-size: 14px; color: #712B13; }
+        .chd .csub { font-size: 12px; color: #993C1D; }
+        .cseg { display: inline-flex; border: 1px solid #F0997B; border-radius: 7px; overflow: hidden; margin-left: auto; }
+        .cseg button { border: 0; background: #fff; color: #993C1D; padding: 3px 9px; font-size: 12px; cursor: pointer; }
+        .cseg button.on { background: #993C1D; color: #fff; }
+        .clink { border: 0; background: none; color: #993C1D; font-size: 12px; padding: 2px; cursor: pointer; }
+        .clist { overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; }
+        a.cpost { display: flex; gap: 8px; align-items: flex-start; padding: 7px 10px; border-bottom: 1px solid #FAECE7; color: #4A1B0C; text-decoration: none; }
+        a.cpost:hover { background: #FFF6F2; }
+        .cpost .cd { width: 7px; height: 7px; border-radius: 50%; background: #185FA5; margin-top: 6px; flex: 0 0 auto; }
+        a.cpost.read { opacity: .45; }
+        .cpost.read .cd { background: transparent; }
+        .cpost .ct { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+        .cpost .ctt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .bottom .cpost .ctt { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+        .cpost .cm { font-size: 11px; color: #993C1D; margin-top: 1px; }
+        .ckw { display: inline-block; background: #FAECE7; color: #712B13; border-radius: 999px; padding: 0 6px; font-size: 11px; margin-right: 4px; }
+        .csec { font-size: 11px; font-weight: 700; color: #993C1D; padding: 6px 10px 2px; background: #FFFAF8; }
+        .cempty { padding: 16px 10px; color: #993C1D; text-align: center; }
+        .cerr { padding: 4px 10px; font-size: 12px; color: #A32D2D; }
+        .cfoot { padding: 8px 10px; font-size: 12px; color: #993C1D; background: #FFFAF8; border-top: 1px solid #FAECE7; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; flex: 0 0 auto; }
+        .cfoot a.chip { padding: 1px 8px; border-radius: 999px; border-color: #EF9F27; font-size: 11px; }
+        .cfoot .cfirst { margin-left: auto; }
+        .mall { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #185FA5; background: #E6F1FB; color: #0C447C; border-radius: 999px;
+            padding: 5px 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+        .mall.on { background: #185FA5; color: #fff; }
+        .mall.on .newb { background: #fff; color: #185FA5; }
     `;
 
     const currentGroup = () => groups.find(g => g.links.some(isCurrent));
@@ -330,6 +364,11 @@
         const withNew = list.filter(x => unreadOf(x.l) || moreOf(x.l)).sort((a, b) => unreadOf(b.l) - unreadOf(a.l) || a.i - b.i);
         if (withNew.length) return withNew[0];
         return list.filter(x => !openedToday(x.l)).sort((a, b) => key(a) - key(b) || a.i - b.i)[0] || null;
+    }
+    // 휴대폰: 키워드 칩 맨 앞의 '모아보기' (안 읽은 새 글 수, 같은 글은 한 번)
+    function mallHtml(g) {
+        const n = groupNewPosts(g).size;
+        return `<button class="mall${collect && collect.groupId === g.id ? ' on' : ''}" data-gcollect="${g.id}">모아보기${n ? `<span class="newb">${n}</span>` : ''}</button>`;
     }
     const chipHtml = (g, l) => {
         const unread = unreadOf(l), more = moreOf(l);
@@ -493,12 +532,22 @@
     }
     const trail = loadTrail();
     const trailIndex = () => (trail && pagePostNo ? trail.posts.findIndex(p => p.no === pagePostNo) : -1);
+    // 그 목록의 키워드 (모아보기 목록이면 지금 글이 걸린 키워드)
     function trailLink() {
-        return trail ? allLinks().map(x => x.l).find(l => l.board === trail.board && l.keyword === trail.keyword) : null;
+        if (!trail) return null;
+        const p = trail.collect ? trail.posts[trailIndex()] : trail;
+        return p ? allLinks().map(x => x.l).find(l => l.board === p.board && l.keyword === p.keyword) : null;
     }
+    // 아직 안 읽은 새 글인지 (어느 키워드에서든)
+    const unreadNo = no => allLinks().some(({ l }) => l.seen_max != null && no > l.seen_max
+        && (l.found_ids || []).includes(no) && !(l.read_ids || []).includes(no));
     // 이 글 뒤로(없으면 앞에서부터) 아직 안 읽은 새 글
     function nextNewPost() {
         const i = trailIndex(), l = trailLink();
+        if (i >= 0 && trail.collect) {
+            const fresh = p => p.no !== pagePostNo && unreadNo(p.no);
+            return trail.posts.slice(i + 1).find(fresh) || trail.posts.slice(0, i).find(fresh) || null;
+        }
         if (i < 0 || !l || l.seen_max == null) return null;
         const read = new Set(l.read_ids || []);
         const isNew = p => p.no > l.seen_max && !read.has(p.no) && p.no !== pagePostNo;
@@ -522,25 +571,32 @@
         if (i < 0) return '';
         const n = trail.posts.length, prev = trail.posts[i - 1], next = trail.posts[i + 1], fresh = nextNewPost();
         const tip = (p, key) => p ? ` title="${esc(p.title)}${MOBILE ? '' : ` (단축키 ${key})`}"` : '';
+        // 모아보기 목록은 다음 쪽이 없음
         const nextBtn = next
             ? `<button data-pnav="next"${tip(next, 'j')}>다음 ▶</button>`
+            : trail.collect ? '<button data-pnav="next" disabled>다음 ▶</button>'
             : `<button data-pnav="nextpage" title="다음 쪽 검색 결과${MOBILE ? '' : ' (단축키 j)'}">다음 쪽 ▶</button>`;
+        const where = trail.collect ? `${trail.keyword}` : `'${trail.keyword}' 검색 결과`;
         return `<span class="pnav">
             <button data-pnav="prev"${tip(prev, 'k')} ${prev ? '' : 'disabled'}>◀${MOBILE ? '' : ' 이전'}</button>
-            <span class="ppos" title="'${esc(trail.keyword)}' 검색 결과"><b>${i + 1}/${n}</b>${MOBILE ? '' : ` · ${esc(trail.keyword)}`}</span>
+            <span class="ppos" title="${esc(where)}"><b>${i + 1}/${n}</b>${MOBILE ? '' : ` · ${esc(trail.keyword)}`}</span>
             ${nextBtn}
             ${fresh ? `<button class="pnew" data-pnav="new"${tip(fresh, 'n')}>새 글 ▶▶</button>` : ''}
-            <button data-pnav="list" title="검색 결과로${MOBILE ? '' : ' (단축키 u)'}">목록</button></span>`;
+            <button data-pnav="list" title="${trail.collect ? '모아보기로' : '검색 결과로'}${MOBILE ? '' : ' (단축키 u)'}">목록</button></span>`;
     }
     function goTrail(action) {
         const i = trailIndex();
         if (i < 0) return false;
         let url = '';
         if (action === 'prev' && trail.posts[i - 1]) url = trail.posts[i - 1].href;
-        else if (action === 'next') url = trail.posts[i + 1] ? trail.posts[i + 1].href : pageUrl(1);
-        else if (action === 'nextpage') url = pageUrl(1);
+        else if (action === 'next') url = trail.posts[i + 1] ? trail.posts[i + 1].href : trail.collect ? '' : pageUrl(1);
+        else if (action === 'nextpage' && !trail.collect) url = pageUrl(1);
         else if (action === 'new') { const p = nextNewPost(); url = p ? p.href : ''; }
-        else if (action === 'list') url = trail.url;
+        else if (action === 'list') {
+            // 모아보기에서 연 글이면 연 화면으로 돌아가 모아보기를 다시 엶
+            if (trail.collect) GM_setValue(KEY_COLLECT_REOPEN, trail.collect);
+            url = trail.url;
+        }
         if (!url) return false;
         location.href = url;
         return true;
@@ -556,6 +612,127 @@
     }
 
     const countHtml = g => `<span class="cnt">${g.links.length}${groupUnread(g) ? ` · <span class="newg">새 ${groupUnread(g)}</span>` : ''}${staleCount(g) ? ` · 오래 안 봄 <b>${staleCount(g)}</b>` : ''}</span>`;
+
+    // ---------- 게시판 모아보기 ----------
+    // 게시판(묶음) 이름을 누르면(휴대폰은 키워드 칩 맨 앞 '모아보기') 그 게시판 모든 키워드의 안 읽은 새 글을 한 목록으로.
+    // 키워드마다 검색 결과 화면에서 확인해 둔 새 글(found_ids)과 그때 보낸 제목(서버 fm_found)만 씀: 에펨코리아에 따로 요청하지 않음.
+    // 연 때의 목록을 그대로 두고 읽은 글은 흐리게. 글을 열면 글 화면의 이전·다음이 이 목록 순서로
+    const KEY_COLLECT_MODE = 'fm_bar_collect_mode';      // 'new' 최신순 · 'kw' 키워드별 (이 기기에만)
+    const KEY_COLLECT_REOPEN = 'fm_bar_collect_reopen';  // 글 화면의 '목록'으로 돌아가면 다시 열 게시판 ID
+    let collect = null;   // {groupId, posts: [{no, links: [키]}] 최신순, info: {글 번호: {title, found_at}} | null(받는 중), error}
+    const linkKey = l => l.board + '\u001f' + l.keyword;
+    const postUrl = no => `${location.origin}/${no}`;
+    // 그 게시판의 안 읽은 새 글 {글 번호: [그 글이 새 글인 키워드들]} (한 글이 여러 키워드에 걸리면 한 번만)
+    function groupNewPosts(g) {
+        const m = new Map();
+        g.links.forEach(l => {
+            if (l.seen_max == null) return;
+            const read = new Set(l.read_ids || []);
+            (l.found_ids || []).forEach(no => {
+                if (no <= l.seen_max || read.has(no)) return;
+                if (!m.has(no)) m.set(no, []);
+                m.get(no).push(l);
+            });
+        });
+        return m;
+    }
+    // 그 글을 이제 읽었는지 (걸린 키워드 모두에서 기준 이하이거나 읽은 글)
+    function collectRead(g, p) {
+        return p.links.every(k => {
+            const l = g.links.find(x => linkKey(x) === k);
+            return !l || l.seen_max == null || p.no <= l.seen_max || (l.read_ids || []).includes(p.no);
+        });
+    }
+    function openCollect(groupId) {
+        const g = groups.find(x => x.id === groupId);
+        if (!g) return;
+        const posts = [...groupNewPosts(g)].map(([no, links]) => ({ no, links: links.map(linkKey) })).sort((a, b) => b.no - a.no);
+        collect = { groupId, posts, info: null, error: '' };
+        render();
+        request('GET', `/api/fm-found?group=${groupId}`).then(data => {
+            if (!collect || collect.groupId !== groupId) return;
+            const info = {};
+            (data.posts || []).forEach(p => { if (!info[p.no]) info[p.no] = p; });
+            collect.info = info;
+            render();
+        }, () => {
+            if (!collect || collect.groupId !== groupId) return;
+            collect.info = {};
+            collect.error = '제목을 받지 못했습니다';
+            render();
+        });
+    }
+    function closeCollect() { if (collect) { collect = null; render(); } }
+    // 지금 보이는 순서 (키워드별이면 키워드 순서대로 처음 나온 자리)
+    function collectSections(g) {
+        if (GM_getValue(KEY_COLLECT_MODE, 'new') !== 'kw') return [{ link: null, posts: collect.posts }];
+        return g.links.map(l => ({ link: l, posts: collect.posts.filter(p => p.links.includes(linkKey(l))) })).filter(s => s.posts.length);
+    }
+    function collectOrder(g) {
+        const seen = new Set();
+        return collectSections(g).flatMap(s => s.posts).filter(p => !seen.has(p.no) && seen.add(p.no));
+    }
+    function collectHtml() {
+        if (!collect) return '';
+        const g = groups.find(x => x.id === collect.groupId);
+        if (!g) return '';
+        const mode = GM_getValue(KEY_COLLECT_MODE, 'new');
+        const left = collect.posts.filter(p => !collectRead(g, p)).length;
+        const used = g.links.filter(l => collect.posts.some(p => p.links.includes(linkKey(l)))).length;
+        const linkOf = k => g.links.find(l => linkKey(l) === k);
+        const row = p => {
+            const info = collect.info && collect.info[p.no];
+            const first = linkOf(p.links[0]);
+            const title = info && info.title ? info.title : collect.info ? `글 ${p.no}` : '제목 받는 중…';
+            const tags = p.links.map(k => linkOf(k)).filter(Boolean).map(l => `<span class="ckw">${esc(l.keyword)}</span>`).join('');
+            const meta = [first ? first.board_name : '', info && info.found_at ? `${agoText(info.found_at)} 확인` : ''].filter(Boolean).join(' · ');
+            return `<a class="cpost${collectRead(g, p) ? ' read' : ''}" href="${esc(postUrl(p.no))}" data-cpost="${p.no}"><span class="cd"></span>`
+                + `<span class="ct"><span class="ctt">${esc(title)}</span><span class="cm">${tags}${esc(meta)}</span></span></a>`;
+        };
+        const sections = collectSections(g);
+        const list = !collect.posts.length ? '<div class="cempty">안 읽은 새 글이 없습니다</div>'
+            : sections.map(s => (s.link ? `<div class="csec">${esc(s.link.keyword)} · 새 ${s.posts.filter(p => !collectRead(g, p)).length}</div>` : '')
+                + s.posts.map(row).join('')).join('');
+        // 새 글을 다 알 수 없는 키워드: 한 번도 안 열었거나(기준이 없음) 한 쪽이 모두 새 글이라 다음 쪽에 더 있을 수 있음
+        const unsure = g.links.filter(l => l.seen_max == null || moreOf(l));
+        const foot = (unsure.length ? `<span>열어 봐야 새 글을 아는 키워드:</span>${unsure.map(l =>
+            `<a class="chip" href="${esc(searchUrl(l.board, l.keyword))}" data-board="${esc(l.board)}" data-keyword="${esc(l.keyword)}" data-group="${g.id}"`
+            + ` title="${l.seen_max == null ? '아직 안 열어 봄' : '다음 쪽에도 새 글이 더 있을 수 있음'}">${esc(l.keyword)}${l.seen_max == null ? '' : '+'}</a>`).join('')}` : '')
+            + `<button class="clink cfirst" data-gfirst="${g.id}">첫 키워드부터 차례로 ▸</button>`;
+        return `<div class="collect" role="dialog" aria-label="${esc(g.name)} 새 글 모아보기">
+            <div class="chd"><b>${esc(g.name)} 새 글 ${left}</b>${MOBILE ? '' : `<span class="csub">키워드 ${g.links.length}개 중 ${used}개에서</span>`}
+                <span class="cseg"><button class="${mode === 'kw' ? '' : 'on'}" data-cmode="new">최신순</button><button class="${mode === 'kw' ? 'on' : ''}" data-cmode="kw">키워드별</button></span>
+                ${left ? '<button class="clink" data-creadall>모두 읽음</button>' : ''}<button class="clink" data-cclose aria-label="닫기">✕</button></div>
+            ${collect.error ? `<div class="cerr">${esc(collect.error)}</div>` : ''}
+            <div class="clist">${list}</div>
+            <div class="cfoot">${foot}</div></div>`;
+    }
+    // 모두 읽음: 그 게시판 키워드마다 기준을 찾아 둔 가장 큰 새 글 번호로 (다음 쪽 안내는 그대로)
+    function collectReadAll() {
+        const g = collect && groups.find(x => x.id === collect.groupId);
+        if (!g) return;
+        g.links.forEach(l => {
+            if (l.seen_max == null || !unreadOf(l)) return;
+            const top = Math.max(...l.found_ids);
+            l.seen_max = top;
+            l.read_ids = (l.read_ids || []).filter(no => no > top);
+            l.found_ids = (l.found_ids || []).filter(no => no > top);
+            request('POST', '/api/fm-link', { action: 'read_all', board: l.board, keyword: l.keyword, max: top }).catch(() => {});
+        });
+        saveCache();
+        markNewPosts();
+    }
+    // 모아보기에서 연 글: 글 화면의 이전·다음이 이 목록 순서로 가게 기억
+    function saveCollectTrail() {
+        const g = groups.find(x => x.id === collect.groupId);
+        if (!g) return;
+        const posts = collectOrder(g).map(p => {
+            const l = g.links.find(x => linkKey(x) === p.links[0]) || {};
+            const info = collect.info && collect.info[p.no];
+            return { no: p.no, href: postUrl(p.no), title: (info && info.title) || `글 ${p.no}`, board: l.board, keyword: l.keyword };
+        });
+        GM_setValue(KEY_TRAIL, { board: '', keyword: `${g.name} 모아보기`, collect: g.id, url: location.href, at: Date.now(), posts });
+    }
 
     function render(message) {
         try { renderBar(message); } catch (err) { reportError('render', err); }
@@ -578,17 +755,17 @@
                 const names = groups.map(g => `<button class="gp${picked === g ? ' on' : ''}" data-mgroup="${g.id}">${esc(g.name)}${groupUnread(g) ? `<span class="newg">새 ${groupUnread(g)}</span>` : `<span class="cnt">${g.links.length}</span>`}</button>`).join('');
                 const big = bigNextHtml();
                 html = `<div class="bar bottom${big ? ' has-big' : ''}"><div class="main"><div class="head"><span class="title">FM키워드</span>${side}</div>
-                    <div class="groups">${names}</div>${picked ? `<div class="chips">${picked.links.map(l => chipHtml(picked, l)).join('')}</div>` : ''}</div>${big}</div>`;
+                    <div class="groups">${names}</div>${picked ? `<div class="chips">${mallHtml(picked)}${picked.links.map(l => chipHtml(picked, l)).join('')}</div>` : ''}</div>${big}</div>`;
             } else if (compact) {
                 // 얇은 줄: 묶음 이름만 (누르면 그 묶음을 펼친 원래 줄로)
                 const cur = currentGroup();
-                const names = groups.map(g => `<button class="gh${cur === g ? ' cur' : ''}" data-cgroup="${g.id}">▸ <span class="gname" data-gfirst="${g.id}" title="${esc(g.name)}의 첫 키워드로">${esc(g.name)}</span>${groupUnread(g) ? '<span class="dot" title="안 읽은 새 글"></span>' : ''}</button>`).join('');
+                const names = groups.map(g => `<button class="gh${cur === g ? ' cur' : ''}" data-cgroup="${g.id}">▸ <span class="gname" data-gcollect="${g.id}" title="${esc(g.name)} 새 글 모아보기">${esc(g.name)}</span>${groupUnread(g) ? '<span class="dot" title="안 읽은 새 글"></span>' : ''}</button>`).join('');
                 html = `<div class="bar top compact"><span class="title">FM키워드</span><div class="names">${names}</div>${side}</div>`;
             } else {
                 // 두 줄: 윗줄은 묶음 이름이 늘 같은 자리 (펼친 묶음만 진하게), 아랫줄은 펼친 묶음의 키워드 칩.
                 // 예전에는 펼친 묶음이 이름 줄 가운데에 큰 상자로 끼어 앞뒤 묶음이 위아래로 갈라졌음
                 const open = openIds();
-                const boxes = groups.map(g => `<span class="box${open.has(g.id) ? ' open' : ''}"><button class="gh" data-toggle="${g.id}" aria-expanded="${open.has(g.id)}">${open.has(g.id) ? '▾' : '▸'} <span class="gname" data-gfirst="${g.id}" title="${esc(g.name)}의 첫 키워드로">${esc(g.name)}</span> ${countHtml(g)}</button></span>`).join('');
+                const boxes = groups.map(g => `<span class="box${open.has(g.id) ? ' open' : ''}"><button class="gh" data-toggle="${g.id}" aria-expanded="${open.has(g.id)}">${open.has(g.id) ? '▾' : '▸'} <span class="gname" data-gcollect="${g.id}" title="${esc(g.name)} 새 글 모아보기">${esc(g.name)}</span> ${countHtml(g)}</button></span>`).join('');
                 const og = groups.find(g => open.has(g.id));
                 const crow = og ? `<div class="chips crow">${og.links.map(l => chipHtml(og, l)).join('')}</div>` : '';
                 html = `<div class="bar top two"><div class="head"><span class="title">FM키워드</span><a class="kmlink" href="${SITE}/board/#fm" target="_blank" rel="noopener">키워드 모니터 ↗</a></div>
@@ -597,7 +774,14 @@
         }
         if (!message && !folded && !(compact && !MOBILE) && canAdd()) html = html.replace(/<\/div>$/, pickerHtml() + '</div>');
         if (!message && !folded && !(compact && !MOBILE) && archiveOpen) html = html.replace(/<\/div>$/, archivePickerHtml() + '</div>');
+        // 모아보기: PC는 줄 아래로 펼치는 창, 휴대폰은 줄 위로 올라오는 창 (뒤를 어둡게, 누르면 닫힘)
+        const showCollect = !message && !folded && !(compact && !MOBILE) && !!collect;
+        if (showCollect) html = (MOBILE ? '<div class="cdim" data-cclose></div>' : '') + html.replace(/<\/div>$/, collectHtml() + '</div>');
+        // 다시 그려도 모아보기 목록의 스크롤 자리는 그대로
+        const oldList = root.querySelector('.clist'), listTop = oldList ? oldList.scrollTop : 0;
         root.innerHTML = `<style>${CSS}</style>${html}`;
+        const newList = root.querySelector('.clist');
+        if (newList && listTop) newList.scrollTop = listTop;
         if (!host.isConnected) return;
         // 에펨코리아 화면의 맨 위·맨 아래가 줄에 가리지 않게 그만큼 여백.
         // 얇은 줄일 때는 여백을 그대로 둠: 스크롤 중에 여백이 바뀌면 보고 있던 글이 위아래로 덜컹거림 (맨 위는 원래 줄이 덮음)
@@ -643,6 +827,7 @@
             if (e.ctrlKey || e.metaKey || e.altKey || !groups.length) return;
             const t = (e.composedPath && e.composedPath()[0]) || e.target;
             if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+            if (e.key === 'Escape' && collect) { e.preventDefault(); closeCollect(); return; }
             if (e.key === ']') { e.preventDefault(); goNext(); }
             else if (e.key === '.' || e.key === ',') { e.preventDefault(); goSeq(e.key === '.' ? 1 : -1); }
             else if ('jknu'.includes(e.key) && e.key.length === 1 && trailIndex() >= 0) {
@@ -675,7 +860,33 @@
         if (e.target.closest('[data-arcclose]')) { archiveOpen = false; archive.error = ''; render(); return; }
         const addto = e.target.closest('[data-addto]');
         if (addto) { addTo(Number(addto.dataset.addto)); return; }
-        // 묶음 이름: 그 묶음의 첫 키워드로 (PC. 화살표·숫자 쪽을 누르면 아래처럼 펼치기·접기)
+        // 묶음 이름(PC)·모아보기 칩(휴대폰): 그 게시판 새 글 모아보기 (열려 있으면 닫기). PC 화살표·숫자 쪽을 누르면 아래처럼 펼치기·접기
+        const gcol = e.target.closest('[data-gcollect]');
+        if (gcol) {
+            const id = Number(gcol.dataset.gcollect);
+            if (collect && collect.groupId === id) { closeCollect(); return; }
+            compact = false;
+            lastY = window.scrollY;
+            openCollect(id);
+            return;
+        }
+        const cpost = e.target.closest('[data-cpost]');
+        if (cpost) {
+            // 모아보기의 글: 이전·다음 목록을 기억하고 읽음으로 (새 탭으로 열면 이 화면은 그대로)
+            const no = Number(cpost.dataset.cpost);
+            saveCollectTrail();
+            if (e.ctrlKey || e.metaKey || e.shiftKey) { setTimeout(() => markRead(no), 0); return; }
+            e.preventDefault();
+            const url = cpost.href;
+            markRead(no);
+            location.href = url;
+            return;
+        }
+        const cmode = e.target.closest('[data-cmode]');
+        if (cmode) { GM_setValue(KEY_COLLECT_MODE, cmode.dataset.cmode); render(); const l = root.querySelector('.clist'); if (l) l.scrollTop = 0; return; }
+        if (e.target.closest('[data-creadall]')) { collectReadAll(); return; }
+        if (e.target.closest('[data-cclose]')) { closeCollect(); return; }
+        // 첫 키워드부터 차례로 (모아보기 아래)
         const gfirst = e.target.closest('[data-gfirst]');
         if (gfirst && openFirst(Number(gfirst.dataset.gfirst))) return;
         const toggle = e.target.closest('[data-toggle]');
@@ -714,6 +925,11 @@
         if (e.target.closest('[data-unfold]')) { GM_setValue(KEY_FOLDED, false); render(); }
     });
 
+    // 모아보기 글을 가운데 버튼으로 새 탭에 열어도 읽음
+    root.addEventListener('auxclick', e => {
+        const cpost = e.button === 1 && e.target.closest('[data-cpost]');
+        if (cpost) { saveCollectTrail(); const no = Number(cpost.dataset.cpost); setTimeout(() => markRead(no), 0); }
+    });
     root.addEventListener('input', e => {
         if (e.target.matches('[data-addpwd]')) typedPwd = e.target.value;
         if (e.target.matches('[data-arcpwd]')) archivePwd = e.target.value;
@@ -724,6 +940,7 @@
     if (!MOBILE) {
         window.addEventListener('scroll', () => {
             if (!groups.length || GM_getValue(KEY_FOLDED, false)) return;
+            if (collect) { lastY = window.scrollY; return; }
             const y = window.scrollY;
             let next = compact;
             if (y <= 0) next = false;
@@ -738,6 +955,7 @@
         window.addEventListener('scroll', () => {
             const bar = root.querySelector('.bar');
             if (!bar) return;
+            if (collect) { lastY = window.scrollY; return; }
             const y = window.scrollY;
             const atEdge = y <= 0 || window.innerHeight + y >= document.documentElement.scrollHeight - 2;
             if (atEdge) bar.classList.remove('gone');
@@ -931,6 +1149,9 @@
         if (marked || !groups.length || document.readyState === 'loading') return;
         marked = true;
         markNewPosts();
+        // 모아보기에서 연 글의 '목록'으로 돌아왔으면 모아보기를 다시 엶
+        const reopen = GM_getValue(KEY_COLLECT_REOPEN, 0);
+        if (reopen) { GM_setValue(KEY_COLLECT_REOPEN, 0); if (groups.some(g => g.id === reopen)) openCollect(reopen); }
     }
     document.addEventListener('DOMContentLoaded', tryMark, { once: true });
     tryMark();

@@ -35,6 +35,7 @@ from storage import (
     init_db,
     add_fm_link,
     fm_links_by_group,
+    fm_group_found,
     fm_seen_init,
     fm_seen_found,
     fm_seen_read,
@@ -554,6 +555,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path == '/api/fm-links':
                 # 에펨코리아 화면의 FM키워드 줄(설치한 스크립트)이 가져가는 키워드 목록
                 self._send_data(200, {'groups': fm_links_by_group()})
+            elif pure_path == '/api/fm-found':
+                # FM키워드 줄의 게시판 모아보기: 그 게시판 키워드들이 찾은 새 글 제목 (줄이 검색 결과 화면에서 보낸 것)
+                group = (query.get('group') or [''])[0]
+                found = fm_group_found(int(group)) if group.isdigit() and len(group) < 10 else None
+                if found is None:
+                    self._send_json(404, False, '❌ 존재하지 않는 게시판입니다.')
+                else:
+                    self._send_data(200, {'success': True, 'posts': found})
             elif pure_path == '/api/fm-archive':
                 # FM키워드 줄의 보관 단추: 이 글을 보관했는지 (글 번호만 받음)
                 no = (query.get('no') or [''])[0]
