@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.10.15
+// @version      1.10.16
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -401,10 +401,15 @@
             <span class="kw">${esc(l.keyword)}${unread || more ? `<span class="newb"${more ? ' title="다음 쪽에도 새 글이 더 있을 수 있음"' : ''}>${MOBILE ? '' : '새 '}${newText(unread, more)}</span>` : ''}</span>${MOBILE ? '' : `<small>${esc(isCurrent(l) ? '지금 보는 중' : agoText(l.last_opened))}</small>`}</a>`;
     };
     // 전체 키워드를 차례대로 (카드 순서 → 카드 안 순서, 끝에서는 처음으로). 지금 보는 검색이 목록에 없으면 다음은 첫 키워드, 이전은 마지막
+    // 1.10.16: 검색이 아닌 화면(모아보기에서 연 글 등)에서는 마지막으로 본 키워드 다음부터 (예전에는 1번으로 돌아감)
+    const KEY_SEQ_LAST = 'fm_bar_seq_last';
+    function seqKey(g, l) { return `${g.id}|${l.board}|${l.keyword}`; }
     function seqTarget(delta) {
         const all = allLinks();
         if (!all.length) return null;
-        const i = all.findIndex(x => isCurrent(x.l));
+        let i = all.findIndex(x => isCurrent(x.l));
+        if (i >= 0) GM_setValue(KEY_SEQ_LAST, seqKey(all[i].g, all[i].l));
+        else if (!currentKeyword) { const last = GM_getValue(KEY_SEQ_LAST, ''); i = all.findIndex(x => seqKey(x.g, x.l) === last); }
         if (i < 0) return delta > 0 ? all[0] : all[all.length - 1];
         return all[(i + delta + all.length) % all.length];
     }
@@ -933,6 +938,7 @@
     }
     // 같은 탭에서 그 검색으로 바로 넘어감 (서버 답을 기다리지 않음). 새 화면에서 바로 '방금 전'으로 보이게 기억해 둔 목록에도 반영
     function openLink(group, link) {
+        GM_setValue(KEY_SEQ_LAST, seqKey(group, link));
         link.last_opened = nowText();
         GM_setValue(KEY_CACHE, JSON.stringify(groups));
         const item = { group_id: group.id, board: link.board, keyword: link.keyword, at: link.last_opened };
