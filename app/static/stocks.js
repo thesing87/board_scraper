@@ -1068,7 +1068,7 @@
         $('wl-rows').innerHTML = items.length ? items.map(i => {
             const chip = i.day_rate == null ? '' : `<span class="chip-rate ${i.day_rate > 0 ? 'up' : i.day_rate < 0 ? 'down' : 'flat'}">${pct(i.day_rate)}</span>`;
             const open = ((st.watch.market_open || {})[i.country]);
-            return `<div class="wrow" data-sort="${esc(i.symbol)}"><div class="row" data-sym="${esc(i.symbol)}" role="link" tabindex="0">
+            return `<div class="wrow" data-sort="${esc(i.symbol)}" data-own-swipe="left"><div class="row" data-sym="${esc(i.symbol)}" role="link" tabindex="0">
                 <div class="n">${mine ? '<span class="grip" aria-label="끌어서 순서 바꾸기">⋮⋮</span>' : ''}<div><b>${esc(i.name)}${heldOf(i.symbol) ? '<span class="tag hold">보유</span>' : ''}</b>
                     <small>${esc(i.symbol)} · ${esc(i.market_label || (i.country === 'US' ? '미국' : '국내'))}${i.country === 'US' && !open ? ' · 어제 밤' : ''}</small></div></div>
                 ${sparkSvg(i.spark, i.day_rate, 56, 22, 'spark')}
@@ -1162,6 +1162,9 @@
             grip.addEventListener('pointercancel', up);
         });
     }
+    // YeYe홈 앱(1.40부터 '주식' 탭): 추가 창이 열렸거나 '빼기'가 드러난 줄이 있으면 앱의 탭 넘기기·새로고침을 하지 않음 (nav.js appGesture)
+    window.appBusy = () => !$('sheet').hidden || !!document.querySelector('#wl-rows .wrow.open');
+    window.appTabHidden = () => $('wl-rows').querySelectorAll('.wrow.open').forEach(w => w.classList.remove('open'));
     sortable($('wl-rows'), async order => {
         const before = st.watch.items;
         st.watch.items = order.map(s => before.find(i => i.symbol === s)).filter(Boolean);

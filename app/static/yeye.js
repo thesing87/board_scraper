@@ -100,6 +100,7 @@
                 if ((await req('/api/ledger/session', { action: 'login', password: token })).status === 200) { load(); return; }
             }
             st.me = null;
+            try { if (window.LedgerApp && window.LedgerApp.setStocksTab) window.LedgerApp.setStocksTab(false); } catch (e) { /* 예전 앱 */ }
             $('app').hidden = $('set-view').hidden = $('hnav').hidden = true;
             $('auth').hidden = false;
             return;
@@ -120,6 +121,8 @@
         $('auth').hidden = true;
         st.me = data.user;
         st.app = data.app;
+        // 앱 위쪽 '주식' 탭은 가계부 관리자에게만 (앱 1.40부터, LedgerApp.setStocksTab)
+        try { if (window.LedgerApp && window.LedgerApp.setStocksTab) window.LedgerApp.setStocksTab(!!st.me.admin); } catch (e) { /* 예전 앱 */ }
         $('hnav').hidden = false;
         showSettings(location.hash === '#settings');
         const now = new Date();

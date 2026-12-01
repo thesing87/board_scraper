@@ -43,13 +43,15 @@ import android.widget.Toast;
  * 1.37부터: 근무표와 게임 사이에 '메모' 탭(/memo/). 안 읽은 메모 수를 탭에 빨간 수로 (페이지가 setMemoBadge),
  * 메모 알림을 누르면 메모 탭에서 그 메모 (window.appOpenMemo)
  * 1.38부터: 메모를 이 휴대폰 알림바에 고정 (BarMemos, 페이지가 setBarPin·barPinned·refreshBar). 앱을 열 때 다시 띄우고 새로 읽음
+ * 1.40부터: 홈과 가계부 사이에 '주식' 탭(/stocks/). 가계부 관리자로 로그인했을 때만 보임 (홈 페이지가 setStocksTab으로 알려 줌,
+ * 이 휴대폰에 기억). 위쪽 탭은 보이는 탭끼리 폭을 똑같이 나눔
  * 1.30부터: 좌우로 빠르게 밀면 옆 탭으로 (홈 · 가계부 · 근무표 순서), 페이지 맨 위에서 아래로 끌어 놓으면 그 탭을 새로 읽음.
  * 손가락을 댈 때 페이지의 window.appGesture(x, y)에 물어 봄 (창이 열렸거나 자기 밀기가 있는 곳이면 하지 않음)
  */
 public class MainActivity extends Activity implements Updater.Host {
     private static final int PICK_FILE = 1, PICK_PHOTO = 2;
-    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3, TAB_MEMO = 4;
-    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/", "/memo/"};
+    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3, TAB_MEMO = 4, TAB_STOCK = 5;
+    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/", "/memo/", "/stocks/"};
     /** 이 탭으로 열기 (근무표 위젯을 누름) */
     static final String EXTRA_TAB = "tab";
     /** 근무표에서 이 날짜(yyyy-MM-dd)를 열기, 그 사람 근무표로 (한 달 위젯에서 날짜를 누름, 1.25부터) */
@@ -61,7 +63,7 @@ public class MainActivity extends Activity implements Updater.Host {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;                     // 지금 보이는 탭의 웹 화면
     private final WebView[] webs = new WebView[PATHS.length];
-    private final String[] loaded = {"", "", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
+    private final String[] loaded = {"", "", "", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
     // 앱이 탭에 새 페이지를 엶(홈 카드 → 가계부 그 기록 등): 다 읽으면 그 탭의 이전 기록을 지워, 뒤로가기가
     // 예전 가계부 페이지 전체로 돌아가지 않고 페이지 안의 열린 것을 닫은 뒤 홈 탭으로 감
     private final boolean[] freshLoad = new boolean[PATHS.length];
@@ -76,7 +78,8 @@ public class MainActivity extends Activity implements Updater.Host {
     private FrameLayout pullDot;
     private ImageView pullIcon;
     private android.animation.ObjectAnimator pullSpin;
-    private static final int[] ORDER = {TAB_HOME, TAB_LEDGER, TAB_DUTY, TAB_MEMO, TAB_GAME};   // 위쪽 탭 순서 (좌우로 밀 때)
+    private static final int[] ORDER = {TAB_HOME, TAB_STOCK, TAB_LEDGER, TAB_DUTY, TAB_MEMO, TAB_GAME};   // 위쪽 탭 순서 (좌우로 밀 때, 숨긴 주식 탭은 건너뜀)
+    private View stockTab;   // 위쪽 '주식' 탭 (관리자만)
     private static final int PULL_GO = 72;   // 표시가 이만큼(dp) 내려온 뒤 놓으면 새로고침
     private float downX, downY;
     private long downAt;
@@ -334,18 +337,22 @@ public class MainActivity extends Activity implements Updater.Host {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(getColor(R.color.bg));
 
-        // ---- 위쪽 한 줄: 탭(홈 | 가계부 | 근무표 | 메모 | 게임, 아이콘 위·이름 아래, 고른 탭은 검정 + 검정 밑줄, 나머지는 회색)
+        // ---- 위쪽 한 줄: 탭(홈 | 주식(관리자만) | 가계부 | 근무표 | 메모 | 게임, 아이콘 위·이름 아래, 고른 탭은 검정 + 검정 밑줄, 나머지는 회색)
+        // 보이는 탭끼리 폭을 똑같이 나눔 (여섯 칸이면 칸마다 고정 폭으로는 넘침)
         // 흰 바탕, 아래에 옅은 선. 제목·새로고침 버튼은 없음 (새로고침은 페이지 맨 위에서 끌어내리기)
         // (설정은 각 페이지의 아래 메뉴에, 이 휴대폰의 것도 홈 > 설정. 페이지를 못 열면 위 안내 줄을 눌러 앱 설정)
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(getColor(R.color.bar));
         bar.setPadding(dp(8), 0, dp(8), 0);
-        bar.addView(tabButton(TAB_HOME, "홈", R.drawable.ic_tab_home), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
-        bar.addView(tabButton(TAB_LEDGER, "가계부", R.drawable.ic_tab_ledger), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
-        bar.addView(tabButton(TAB_DUTY, "근무표", R.drawable.ic_tab_duty), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
-        bar.addView(tabButton(TAB_MEMO, "메모", R.drawable.ic_tab_memo), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
-        bar.addView(tabButton(TAB_GAME, "게임", R.drawable.ic_tab_game), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
+        bar.addView(tabButton(TAB_HOME, "홈", R.drawable.ic_tab_home), tabParams());
+        stockTab = tabButton(TAB_STOCK, "주식", R.drawable.ic_tab_stock);
+        stockTab.setVisibility(store.stocksTab() ? View.VISIBLE : View.GONE);
+        bar.addView(stockTab, tabParams());
+        bar.addView(tabButton(TAB_LEDGER, "가계부", R.drawable.ic_tab_ledger), tabParams());
+        bar.addView(tabButton(TAB_DUTY, "근무표", R.drawable.ic_tab_duty), tabParams());
+        bar.addView(tabButton(TAB_MEMO, "메모", R.drawable.ic_tab_memo), tabParams());
+        bar.addView(tabButton(TAB_GAME, "게임", R.drawable.ic_tab_game), tabParams());
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
         View barLine = new View(this);
         barLine.setBackgroundColor(getColor(R.color.bar_line));
@@ -414,6 +421,18 @@ public class MainActivity extends Activity implements Updater.Host {
             }
         });
         return w;
+    }
+
+    private LinearLayout.LayoutParams tabParams() {
+        return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+    }
+
+    /** 주식 탭 보이기·숨기기 (홈 페이지가 관리자인지 알려 줌). 숨기는데 주식 탭을 보고 있었으면 홈으로 */
+    private void showStocksTab(boolean on) {
+        if (store.stocksTab() != on) store.setStocksTab(on);
+        if (stockTab == null) return;
+        stockTab.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on && tab == TAB_STOCK) selectTab(TAB_HOME);
     }
 
     /** 위쪽 탭 하나: 아이콘 위·이름 아래 (페이지들의 아래 메뉴와 같은 모양), 고른 탭은 아래에 검정 밑줄 */
@@ -577,6 +596,7 @@ public class MainActivity extends Activity implements Updater.Host {
         int i = 0;
         for (int k = 0; k < ORDER.length; k++) if (ORDER[k] == tab) i = k;
         int j = i + step;
+        if (j >= 0 && j < ORDER.length && ORDER[j] == TAB_STOCK && !store.stocksTab()) j += step;   // 숨긴 주식 탭은 건너뜀
         return j < 0 || j >= ORDER.length ? -1 : ORDER[j];
     }
 
@@ -676,7 +696,7 @@ public class MainActivity extends Activity implements Updater.Host {
 
     /** 탭 바꾸기: 떠나는 페이지에 알리고(근무표 고치기 끝), 그 탭의 웹 화면을 보임 (처음 볼 때 엶) */
     private void selectTab(int which) {
-        if (which < 0 || which >= PATHS.length) which = TAB_HOME;
+        if (which < 0 || which >= PATHS.length || (which == TAB_STOCK && !store.stocksTab())) which = TAB_HOME;
         if (tab == which) return;
         if (tab >= 0) webs[tab].evaluateJavascript("window.appTabHidden && window.appTabHidden()", null);
         stopRefresh();
@@ -773,11 +793,15 @@ public class MainActivity extends Activity implements Updater.Host {
             int target = tabOf(u);
             if (target < 0) {
                 if ((u.getPath() == null ? "" : u.getPath()).startsWith("/api/ledger/")) return false;
-                // 앱에서는 홈·가계부·근무표·메모·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
-                toast("앱에서는 가계부·근무표·메모·게임만 볼 수 있어요");
+                // 앱에서는 홈·가계부·근무표·메모·주식·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
+                toast("앱에서는 가계부·근무표·메모·주식·게임만 볼 수 있어요");
                 return true;
             }
             if (view == webs[target]) return false;
+            if (target == TAB_STOCK && !store.stocksTab()) {
+                toast("주식은 가계부 관리자만 볼 수 있어요");
+                return true;
+            }
             // 다른 탭의 페이지(홈 카드, 근무표 로그인 화면의 '가계부에서 가입' 등)는 그 탭에서
             boolean inbox = target == TAB_LEDGER && "inbox".equals(u.getFragment());
             if (inbox && !loaded[TAB_LEDGER].isEmpty()) {
@@ -1078,6 +1102,13 @@ public class MainActivity extends Activity implements Updater.Host {
         }
 
         /** 안 읽은 메모 수 (메모·홈 페이지가 알려 줌): 메모 탭의 빨간 수 */
+        /** 홈 페이지: 가계부 관리자로 로그인했으면 위쪽 '주식' 탭을 보임 (1.40부터) */
+        @JavascriptInterface
+        public void setStocksTab(boolean on) {
+            if (!fromLedger()) return;
+            ui.post(() -> showStocksTab(on));
+        }
+
         @JavascriptInterface
         public void setMemoBadge(int n) {
             if (!fromLedger()) return;

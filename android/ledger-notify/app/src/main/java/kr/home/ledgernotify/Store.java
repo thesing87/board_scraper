@@ -49,6 +49,9 @@ final class Store {
     void setEnabled(boolean on) { p.edit().putBoolean("enabled", on).apply(); }
 
     // ---------- 금액 인식 알림: 확인 대기함에 넣으면 알림 (처음엔 켜짐), 못 보낸 것도 알림 (처음엔 꺼짐), 알림 권한을 물어봤는지
+    /** 위쪽 '주식' 탭을 보일지 (가계부 관리자로 로그인했을 때, 홈 페이지가 알려 줌 — 1.40부터) */
+    boolean stocksTab() { return p.getBoolean("stocks_tab", false); }
+    void setStocksTab(boolean on) { p.edit().putBoolean("stocks_tab", on).apply(); }
     boolean alertOn() { return p.getBoolean("alert", true); }
     void setAlertOn(boolean on) { p.edit().putBoolean("alert", on).apply(); }
     boolean alertPendingOn() { return p.getBoolean("alert_pending", false); }
