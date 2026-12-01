@@ -1723,13 +1723,21 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, 'app': app})
 
     def _handle_ledger_inbox(self):
-        """{action: update|confirm|confirm_all|discard|restore|test, id, category_id, amount, merchant, used_on}. restore는 버린 알림을 되살림"""
+        """{action: update|confirm|confirm_all|discard|restore|test, id, category_id, amount, merchant, used_on, view}. restore는 버린 알림을 되살림.
+        답은 대기함·규칙, 버린 알림은 버리기·되살리기 때만 (버튼마다 답을 작게). 확정은 view({month} 또는 {from, to})를 주면
+        그 화면의 기록(state)도 함께 (확정 뒤 가계부 화면을 따로 다시 받지 않게)"""
         user = self._ledger_user()
         if not user:
             return
         b, action, item = self._body, self._body.get('action'), self._body.get('id')
+        view = b.get('view') if isinstance(b.get('view'), dict) else None
         def done(extra=None):
-            return {**(extra or {}), 'items': ledger.inbox(user), 'rules': ledger.rules(), 'discarded': ledger.discarded(user)}
+            out = {**(extra or {}), 'items': ledger.inbox(user), 'rules': ledger.rules()}
+            if action in ('discard', 'restore'):
+                out['discarded'] = ledger.discarded(user)
+            if view is not None and action in ('confirm', 'confirm_all'):
+                out['state'] = {'user': user, **ledger.state(str(view.get('month') or ''), str(view.get('from') or ''), str(view.get('to') or ''))}
+            return out
         if action == 'confirm_all':
             self._ledger_reply(lambda: done({'confirmed': ledger.confirm_all(user)}))
         elif action == 'test':

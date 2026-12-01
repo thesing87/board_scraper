@@ -177,6 +177,11 @@
         const { status, data } = await get(st.mode === 'range' ? `/api/ledger/state?from=${st.range.from}&to=${st.range.to}` : `/api/ledger/state?month=${ym(st.day)}`);
         if (status === 401) { showAuth('login'); return; }
         if (status !== 200) { $('entry-msg').textContent = '불러오지 못했어요. 잠시 뒤 다시 해 주세요.'; return; }
+        applyState(data);
+    }
+    // 지금 보는 화면(달 또는 기간): 결제를 확정할 때 함께 보내 확정 답에 이 화면의 기록을 받아 옴
+    const viewNow = () => (st.mode === 'range' ? { from: st.range.from, to: st.range.to } : { month: ym(st.day) });
+    function applyState(data) {
         st.data = data;
         st.loadedAt = Date.now();
         if (st.totView === 'month') loadYear();
@@ -1558,9 +1563,21 @@
     // ==========================================
     // 결제 알림 자동 기록: 확인 대기함·내 휴대폰 연결·가게 이름 규칙
     // ==========================================
+    // 확정·버리기는 누르자마자 줄을 숨기고(ibGone) 서버 답은 뒤에서. 답이 늦게 오거나 순서가 바뀌어도 예전 목록으로 되돌아가지 않게
+    // 요청마다 번호(ibSeq)를 매겨 마지막으로 그린 것(ibShown)보다 앞선 답은 그리지 않음.
+    // ibGone: id → 0(서버에 보내는 중) 또는 끝났을 때의 번호 (그 뒤에 보낸 요청의 답이 오면 더 숨길 필요 없음)
+    let ibSeq = 0, ibShown = 0;
+    const ibGone = new Map(), ibKeep = {}, ibDiscarding = {};
+    function ibAccept(seq) {
+        if (seq < ibShown) return false;
+        ibShown = seq;
+        for (const [id, s] of ibGone) if (s && seq > s) ibGone.delete(id);
+        return true;
+    }
     async function loadInbox() {
+        const seq = ++ibSeq;
         const { status, data } = await get('/api/ledger/inbox');
-        if (status !== 200) return;
+        if (status !== 200 || !ibAccept(seq)) return;
         st.inbox = data.items; st.rules = data.rules; st.hook = data.hook; st.hookBase = data.hook_base; st.discarded = data.discarded || [];
         renderApp(data.app);
         renderInbox(); renderAuto();
@@ -1608,7 +1625,7 @@
             return;
         }
         const b = e.target.closest('[data-restore]');
-        if (b) await inboxPost({ action: 'restore', id: Number(b.dataset.restore) });
+        if (b && await inboxPost({ action: 'restore', id: Number(b.dataset.restore) })) { ibGone.delete(Number(b.dataset.restore)); renderInbox(); }
     });
     // 버린 직후 5초 동안 '되돌리기'
     let undoTimer = null;
@@ -1622,7 +1639,9 @@
     $('undo-btn').addEventListener('click', async () => {
         clearTimeout(undoTimer);
         $('undo').hidden = true;
-        await inboxPost({ action: 'restore', id: Number($('undo').dataset.id) });
+        const id = Number($('undo').dataset.id);
+        if (ibDiscarding[id]) await ibDiscarding[id];   // 버리기를 아직 보내는 중이면 끝난 뒤에 되살림
+        if (await inboxPost({ action: 'restore', id })) { ibGone.delete(id); renderInbox(); }
     });
 
     // 대기함 항목은 늘 고치는 모드: 금액·가게·날짜 칸이 열려 있고, 칸을 벗어나면 바로 저장, 확정하면 고친 값으로 기록.
@@ -1643,11 +1662,13 @@
     }
     function renderInbox() {
         renderTrash();
-        const items = st.inbox || [];
-        // 다시 그려도 그대로 둘 것: 저장 전인 칸 값, 새 분류 이름, 커서가 있던 칸
+        const items = (st.inbox || []).filter(x => !ibGone.has(x.id));
+        // 다시 그려도 그대로 둘 것: 저장 전인 칸 값(확정이 거절돼 다시 보일 때는 숨기기 전에 적어 둔 값), 새 분류 이름, 커서가 있던 칸
         const typed = {};
         items.forEach(x => {
-            if (st.ibDirty[x.id] && ibField(x.id, 'amount')) typed[x.id] = { amount: ibField(x.id, 'amount').value, merchant: ibField(x.id, 'merchant').value, used_on: ibField(x.id, 'date').value };
+            if (!st.ibDirty[x.id]) return;
+            if (ibField(x.id, 'amount')) typed[x.id] = { amount: ibField(x.id, 'amount').value, merchant: ibField(x.id, 'merchant').value, used_on: ibField(x.id, 'date').value };
+            else if (ibKeep[x.id]) typed[x.id] = ibKeep[x.id];
         });
         if (st.newCatFor != null && $('nb-name')) st.newCat.name = $('nb-name').value;
         if (st.newCatFor != null && !items.some(x => x.id === st.newCatFor)) st.newCatFor = null;
@@ -1719,16 +1740,54 @@
     }
     async function inboxPost(body) {
         $('inbox-msg').textContent = '';
-        const { status, data } = await post('/api/ledger/inbox', body);
+        const seq = ++ibSeq;
+        let res;
+        try { res = await post('/api/ledger/inbox', body); } catch (e) { res = { status: 0, data: { message: '연결이 안 돼요. 잠시 뒤 다시 해 주세요.' } }; }
+        const { status, data } = res;
         if (status !== 200) { $('inbox-msg').textContent = msgOf(data); return null; }
-        applyInbox(data);
+        if (ibAccept(seq)) applyInbox(data);
         return data;
     }
-    /** 칸을 벗어날 때: 바뀐 금액·가게·날짜를 바로 저장 (extra: 함께 바꿀 분류) */
+    /** 칸을 벗어날 때: 바뀐 금액·가게·날짜를 바로 저장 (extra: 함께 바꿀 분류). 저장했으면 true */
     async function saveIbFields(id, extra) {
         const item = (st.inbox || []).find(x => x.id === id), v = ibValues(id);
-        if (!item || (!ibChanged(item, v) && !extra)) { delete st.ibDirty[id]; return; }
-        if (await inboxPost({ action: 'update', id, ...(ibChanged(item, v) ? v : {}), ...(extra || {}) })) delete st.ibDirty[id];
+        if (!item || (!ibChanged(item, v) && !extra)) { delete st.ibDirty[id]; return true; }
+        if (!await inboxPost({ action: 'update', id, ...(ibChanged(item, v) ? v : {}), ...(extra || {}) })) return false;
+        delete st.ibDirty[id];
+        return true;
+    }
+    /** ✓ 확정: 줄을 바로 숨기고 보냄. 답에 지금 화면의 기록이 함께 와서 목록·합계도 한 번에. 거절되면 줄을 그대로 되돌림 */
+    async function confirmIb(item) {
+        const id = item.id, v = item.cancel ? null : ibValues(id), wasOpen = st.ibOpen.has(id);
+        if (st.ibDirty[id] && ibField(id, 'amount')) ibKeep[id] = { amount: ibField(id, 'amount').value, merchant: ibField(id, 'merchant').value, used_on: ibField(id, 'date').value };
+        ibGone.set(id, 0); st.ibOpen.delete(id); renderInbox();
+        const data = await inboxPost({ action: 'confirm', id, ...(ibChanged(item, v) ? v : {}), view: viewNow() });
+        if (!data) { ibGone.delete(id); if (wasOpen) st.ibOpen.add(id); renderInbox(); return; }
+        ibGone.set(id, ibSeq); delete st.ibDirty[id]; delete ibKeep[id];
+        renderInbox();
+        if (data.state) applyState(data.state); else load();
+    }
+    /** ✕ 버리기: 줄을 바로 숨기고 '되돌리기'도 바로. 거절되면 되돌림 */
+    function discardIb(item) {
+        const id = item.id, wasOpen = st.ibOpen.has(id);
+        ibGone.set(id, 0); st.ibOpen.delete(id); renderInbox();
+        showUndo(item);
+        const p = ibDiscarding[id] = inboxPost({ action: 'discard', id }).then(data => {
+            delete ibDiscarding[id];
+            if (!data) { ibGone.delete(id); if (wasOpen) st.ibOpen.add(id); clearTimeout(undoTimer); $('undo').hidden = true; renderInbox(); return; }
+            ibGone.set(id, ibSeq); delete st.ibDirty[id];
+            renderInbox();
+        });
+        return p;
+    }
+    /** 분류 칩: 바로 고른 것으로 보이고 저장은 뒤에서. 거절되면 원래 분류로 */
+    async function pickIbCat(item, catId) {
+        const before = item.category_id;
+        item.category_id = catId; renderInbox();
+        if (!await saveIbFields(item.id, { category_id: catId })) {
+            const now = (st.inbox || []).find(x => x.id === item.id);
+            if (now && now.category_id === catId) { now.category_id = before; renderInbox(); }
+        }
     }
     async function createIbCategory(id) {
         const name = $('nb-name').value.trim();
@@ -1769,14 +1828,10 @@
         if (e.target.closest('[data-nb-cancel]')) { st.newCatFor = null; renderInbox(); return; }
         if (e.target.closest('[data-nb-save]')) { await createIbCategory(id); return; }
         const chip = e.target.closest('[data-ib-cat]');
-        if (chip) { await saveIbFields(id, { category_id: Number(chip.dataset.ibCat) }); return; }
-        if (e.target.closest('[data-ib-ok]')) {
-            // 고친 금액·가게·날짜도 함께 (서버가 고친 뒤 확정)
-            const v = item.cancel ? null : ibValues(id);
-            if (await inboxPost({ action: 'confirm', id, ...(ibChanged(item, v) ? v : {}) })) { delete st.ibDirty[id]; st.ibOpen.delete(id); load(); }
-            return;
-        }
-        if (e.target.closest('[data-ib-del]')) { if (await inboxPost({ action: 'discard', id })) { delete st.ibDirty[id]; st.ibOpen.delete(id); showUndo(item); } return; }
+        if (chip) { await pickIbCat(item, Number(chip.dataset.ibCat)); return; }
+        // 확정은 고친 금액·가게·날짜도 함께 (서버가 고친 뒤 확정)
+        if (e.target.closest('[data-ib-ok]')) { await confirmIb(item); return; }
+        if (e.target.closest('[data-ib-del]')) { await discardIb(item); return; }
         // 줄(가게·금액)을 누르면 펼치고 접기 (칸 값은 접기 전에 저장)
         if (e.target.closest('[data-ib-toggle]')) {
             if (st.ibOpen.has(id)) { await saveIbFields(id); st.ibOpen.delete(id); } else st.ibOpen.add(id);
@@ -1851,8 +1906,8 @@
         e.target.value = v ? Number(v).toLocaleString('ko-KR') : '';
     });
     $('inbox-all').addEventListener('click', async () => {
-        const data = await inboxPost({ action: 'confirm_all' });
-        if (data) { $('inbox-msg').textContent = data.confirmed ? '' : '분류를 고른 결제가 없어요'; load(); }
+        const data = await inboxPost({ action: 'confirm_all', view: viewNow() });
+        if (data) { $('inbox-msg').textContent = data.confirmed ? '' : '분류를 고른 결제가 없어요'; if (data.state) applyState(data.state); else load(); }
     });
 
     // ---- YeYe홈 앱 안에서 열었을 때 (앱이 window.LedgerApp을 넣어 줌)

@@ -12,6 +12,14 @@ from datetime import date, datetime
 
 CARD_NAMES = ['삼성', 'KB국민', '국민', '신한', '현대', '롯데', '우리', '하나', 'NH농협', '농협', 'BC', '비씨', '씨티', 'IBK기업', '기업',
               '카카오뱅크', '카카오페이', '토스', '케이뱅크', 'SC제일', '수협', '광주', '전북', '제주', '부산', '대구', '경남']
+# 가게 이름에도 흔한 낱말 ('씨유 현대하이웨이셀프점'·'국민상회'): 뒤에 카드·페이·은행·카드 번호가 붙을 때만 카드로
+#  (아니면 카드를 잘못 알고 가게 이름에서 그 낱말까지 지움)
+CARD_STRICT = {'현대', '롯데', '우리', '하나', '국민', '농협', '기업', '씨티', '토스', '수협', '광주', '전북', '제주', '부산', '대구', '경남'}
+CARD_AFTER_RE = re.compile(r'\s*(?:은행|\d|\*|\()')
+# 알림에 섞여 오는 보이지 않는 글자 (네이버페이의 왼쪽→오른쪽 표시 등): 가게 이름 앞에 붙어 남음
+INVISIBLE_RE = re.compile('[​-‏‪-‮⁦-⁩﻿]')
+# 계좌 번호 '302-****-7906-81'
+ACCOUNT_RE = re.compile(r'\d{2,}(?:-[\d*]+){2,}')
 AMOUNT_RE = re.compile(r'(?<![\d,])(\d{1,3}(?:,\d{3})+|\d+)\s*원')
 DATE_TIME_RE = re.compile(r'(?<!\d)(\d{1,2})[/.-](\d{1,2})(?:\s*\([월화수목금토일]\))?\s*(\d{1,2}):(\d{2})(?!\d)')
 DATE_RE = re.compile(r'(?<!\d)(\d{1,2})/(\d{1,2})(?!\d)')
@@ -22,25 +30,30 @@ CANCEL_RE = re.compile(r'취소(?!\s*(?:할|해|하|수수료|가능|규정|기�
 # 금액 바로 앞에 이 낱말이 있으면 결제 금액이 아님 (누적 사용액 등)
 NOT_PAY_BEFORE = ('누적', '잔액', '한도', '잔여', '총', '합계', '포인트', '캐시백', '할인', '수수료', '최대', '적립')
 # 결제 알림이 아닌 것: 광고, 카드 대금 출금, 결제 예정, 할인 받은 내역 (결제 알림은 따로 옴)
-NOT_NOTICE_WORDS = ('(광고)', '결제대금', '출금완료', '출금되었', '결제예정', '결제 예정', '할인내역')
+NOT_NOTICE_WORDS = ('(광고)', '결제대금', '출금완료', '출금되었', '결제예정', '결제 예정', '할인내역', '결제일할인', '소멸')
 # 카드 결제 알림은 짧음. 이보다 긴 글은 예약·혜택·할인 안내문 (금액·'결제' 낱말이 섞여 있어도)
 NOTICE_MAX = 300
 # 가게가 아닌 조각
 NOISE_RE = re.compile(
     r'\[[^\]]*\]|\([^)]*\d[^)]*\)|(?:승인|결제|사용|입출금|출금|취소|환불|체크|일시불|이용|안내|알림|완료|해외|국내|온라인|체크카드|신용카드|Web발신)'
-    r'|\d+\s*개월|할부\s*\d*\s*(?:개월)?|누적\s*[\d,]+\s*원?|잔액\s*[\d,]+\s*원?|한도\s*[\d,]+\s*원?|[￦₩]?\s*[\d,]+\s*원|[￦₩]'
+    r'|\d+\s*개월|할부\s*\d*\s*(?:개월)?|누적\S*\s*[\d,]*\s*원?|잔액\s*[\d,]+\s*원?|한도\s*[\d,]+\s*원?|[￦₩]?\s*[\d,]+\s*원|[￦₩]'
+    r'|신용|금액'
     r'|\d{1,2}[/.-]\d{1,2}(?:\s*\([월화수목금토일]\))?|\d{1,2}:\d{2}|[가-힣]\*[가-힣*]*\s*님?|님')
 # '사용처 지자체세입금' · '이용처 : 스타벅스' 처럼 이름표가 붙은 가게 (하나카드 등)
 LABEL_RE = re.compile(r'(?:사용처|이용처|가맹점명?|상호명?)\s*[:：]?\s*([^\n]+)')
-# '주식회사 케이에프씨코리아에서 결제했어요' (삼성월렛·페이 알림)
-WHERE_RE = re.compile(r'([^\s,.]+(?:\s[^\s,.]+)?)에서\s*(?:결제|사용|이용|승인)')
+# 'OO에서 결제' (삼성월렛·페이 알림). 금액이 사이에 와도: '미림식당에서 25,000원 결제되었습니다'(네이버페이),
+# '수평적관계에서 4,300원이 결제'(온누리상품권). 줄 처음부터 잡고 앞의 군더더기는 WHERE_CUT_RE로 자름
+WHERE_RE = re.compile(r'([^\n]+?)에서\s*(?:[\d,]+\s*원[이을]?\s*)?(?:결제|사용|이용|승인)')
+# '삼성월렛 포인트 7,706원을 사용하여 주식회사 케이에프씨코리아' → 마지막 조각, '임기범님, 수평적관계' → '수평적관계'
+WHERE_CUT_RE = re.compile(r'[,.!]|[\d,]+\s*원\S*|하여|해서')
 COMPANY_RE = re.compile(r'^\s*(?:\(주\)|㈜|주식회사)\s*|\s*(?:\(주\)|㈜|주식회사)\s*$')
 
 
 def _card(text):
     for name in CARD_NAMES:
-        m = re.search(re.escape(name) + r'\s*(?:카드|체크카드|페이|뱅크)?', text)
-        if m:
+        for m in re.finditer(re.escape(name) + r'\s*(?:카드|체크카드|페이|뱅크)?', text):
+            if name in CARD_STRICT and m.group(0) == name and not CARD_AFTER_RE.match(text, m.end()):
+                continue
             label = name if name not in ('국민', '농협', '비씨', '기업') else {'국민': 'KB국민', '농협': 'NH농협', '비씨': 'BC', '기업': 'IBK기업'}[name]
             return label + ('카드' if '카드' not in label and '페이' not in m.group(0) and '뱅크' not in m.group(0) else '')
     return ''
@@ -49,7 +62,9 @@ def _card(text):
 def _amount(text):
     for m in AMOUNT_RE.finditer(text):
         before = text[max(0, m.start() - 6):m.start()]
-        if any(w in before for w in NOT_PAY_BEFORE) or before.rstrip().endswith('-'):   # '(-4,900원 할인)'
+        # '누적이용금액 998,812원'처럼 낱말이 길어도 누적, '(-4,900원 할인)'은 할인 ('(결제취소) -39,500원'은 결제 금액)
+        if any(w in before for w in NOT_PAY_BEFORE) or re.search(r'누적\S*\s*$', text[max(0, m.start() - 12):m.start()]) \
+                or re.search(r'\(\s*-\s*$', before):
             continue
         # 처음 나온 결제 금액이 0원이면 낸 돈이 없음 (할인으로 0원인 정기결제)
         return int(m.group(1).replace(',', '')) or None
@@ -110,15 +125,17 @@ def _merchant(text, card):
     for regex in (LABEL_RE, WHERE_RE):
         m = regex.search(text)
         if m:
-            name = re.sub(r'\s+', ' ', m.group(1)).strip(' -·:,.')
+            name = m.group(1) if regex is LABEL_RE else WHERE_CUT_RE.split(m.group(1))[-1]
+            name = re.sub(r'\s+', ' ', name).strip(' -·:,.')
             if len(re.findall(r'[가-힣A-Za-z]', name)) >= 2:
                 return _company(name)[:40]
     return _company(_merchant_pieces(text, card) or card)
 
 
 def _merchant_pieces(text, card):
-    # 줄·세로줄로 나눔 ('/'는 날짜 11/25에도 쓰여 나누지 않음)
-    pieces = [p.strip() for p in re.split(r'[\n|│]+', text) if p.strip()]
+    # 줄·세로줄·앞뒤가 띄어진 ' / '로 나눔 ('11/25' 같은 날짜의 '/'는 그대로). 계좌 번호는 미리 지움
+    text = ACCOUNT_RE.sub(' ', text)
+    pieces = [p.strip() for p in re.split(r'[\n|│]+|\s/\s', text) if p.strip()]
     cands = []
     for p in pieces:
         rest = p
@@ -138,7 +155,7 @@ def _merchant_pieces(text, card):
 def parse(text, now=None):
     """결제 알림 글 → {amount, merchant, card, used_on, time, cancel} 또는 결제 알림이 아니면 None"""
     now = now or datetime.now()
-    text = (text or '').replace('\r', '\n').strip()[:2000]
+    text = INVISIBLE_RE.sub('', (text or '').replace('\r', '\n')).strip()[:2000]
     if not text:
         return None
     amount = _amount(text)

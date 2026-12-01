@@ -618,6 +618,36 @@ try:
     with storage._db() as conn:
         food = conn.execute("SELECT id FROM ledger_categories WHERE name = '식비'").fetchone()[0]
     assert not vis('inbox-sec') and entries()[-1]['amount'] == 7700 and entries()[-1]['category_id'] == food
+    # 망이 느려도 누르자마자 반영: 분류 칩은 바로 고른 것으로, ✓는 줄이 바로 사라지고 답에 함께 온 기록으로 목록까지 (state를 따로 받지 않음)
+    assert send(f'[삼성카드] {md} 18:30 2,200원 일시불 동네빵집') == 200
+    js("document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(1.2)
+    js("window.__f0 = window.fetch; window.__gets = 0; window.fetch = (u, o) => { if (String(u).includes('/api/ledger/state')) window.__gets++;"
+       " return o && o.method === 'POST' && String(u).includes('/api/ledger/inbox') ? new Promise(r => setTimeout(r, 1200)).then(() => window.__f0(u, o)) : window.__f0(u, o); }")
+    click(f'#inbox [data-ib-cat="{food}"]'); time.sleep(.15)
+    assert not js("return document.querySelector('#inbox [data-ib-ok]').disabled") and '식비' in js("return document.querySelector('#inbox .ib-m small').textContent")
+    time.sleep(1.5)
+    click('#inbox [data-ib-ok]'); time.sleep(.15)
+    assert not vis('inbox-sec')                                         # 답을 기다리지 않고 바로
+    time.sleep(1.6)
+    assert entries()[-1]['amount'] == 2200 and '동네빵집' in txt('list') and js("return window.__gets") == 0
+    # 서버가 거절하면 줄이 그대로 돌아오고 까닭을 보여 줌
+    assert send(f'[삼성카드] {md} 18:35 1,100원 일시불 동네빵집') == 200
+    js("document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(1.2)
+    js("window.fetch = (u, o) => o && o.method === 'POST' && String(u).includes('/api/ledger/inbox') && o.body.includes('confirm')"
+       " ? Promise.resolve(new Response(JSON.stringify({success: false, message: '❌ 시험 거절'}), {status: 400})) : window.__f0(u, o)")
+    click('#inbox [data-ib-ok]'); time.sleep(.5)
+    assert vis('inbox-sec') and '동네빵집' in txt('inbox') and '시험 거절' in txt('inbox-msg'), txt('inbox-msg')
+    # 버리고 바로 되돌리기 (버리기를 아직 보내는 중이어도): 끝나면 대기함에 그대로
+    js("window.fetch = (u, o) => o && o.method === 'POST' && String(u).includes('/api/ledger/inbox') ? new Promise(r => setTimeout(r, 800)).then(() => window.__f0(u, o)) : window.__f0(u, o)")
+    click('#inbox [data-ib-del]'); time.sleep(.15)
+    assert not vis('inbox-sec') and vis('undo')
+    click('#undo-btn'); time.sleep(2.5)
+    assert vis('inbox-sec') and '동네빵집' in txt('inbox') and js("return document.getElementById('tab-trash-n').hidden")
+    js("window.fetch = window.__f0")
+    with storage._db() as conn, conn:                                    # 아래 버리기 시험에 섞이지 않게 치움
+        conn.execute("DELETE FROM ledger_inbox WHERE merchant = '동네빵집'")
+    js("document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(1.2)
+    assert not vis('inbox-sec')
     # 버리기 → 5초 '되돌리기' → 대기함으로, 다시 버리면 '버린 알림 1 ›' 목록에서 되살리기
     assert send(f'[삼성카드] {md} 18:40 3,300원 일시불 편의점') == 200
     js("document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(1.2)
