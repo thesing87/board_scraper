@@ -1,4 +1,4 @@
-"""FM키워드 줄 1.10.0~1.10.4 게시판 모아보기 (1.10.3: PC는 왼쪽 옆 창, 1.10.4: 그 폭은 본문 왼쪽 여백만큼, 1.10.1: 직접 닫기 전까지 다른 화면에서도 계속 열려 있음, 1.10.2: 휴대폰은 다른 화면에서 접힌 한 줄로): 게시판(묶음) 이름을 누르면(휴대폰은 칩 맨 앞 '모아보기') 그 게시판 모든 키워드의
+"""FM키워드 줄 1.10.0~1.10.4 게시판 모아보기 (1.10.3: PC는 왼쪽 옆 창, 1.10.4: 그 폭은 본문 왼쪽 여백만큼, 1.10.6: 제목을 이 기기에 기억해 다시 열 때 바로, 1.10.5: 여백이 280px 미만이면 다른 화면에서 줄 아래 접힌 한 줄로, 1.10.1: 직접 닫기 전까지 다른 화면에서도 계속 열려 있음, 1.10.2: 휴대폰은 다른 화면에서 접힌 한 줄로): 게시판(묶음) 이름을 누르면(휴대폰은 칩 맨 앞 '모아보기') 그 게시판 모든 키워드의
 안 읽은 새 글을 한 목록으로. 제목은 키워드 줄이 검색 결과에서 보낸 것(fm_found)을 /api/fm-found로 받음 (에펨코리아에 요청하지 않음).
 같은 글은 한 줄에 키워드 꼬리표를 모두, 최신순·키워드별, 글을 열면 읽음·글 화면 이전·다음이 이 목록 순서·'목록'으로 돌아오면 다시 열림,
 모두 읽음, 안 열어 본 키워드 안내. 에펨코리아에는 접속하지 않도록 로컬 페이지에서 GM_* 함수를 흉내 내어 시험"""
@@ -37,7 +37,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.4' in script
+assert '// @version      1.10.6' in script
 
 # 서버: 기준보다 큰 찾은 글 제목 (읽음은 줄이 거름), 없는 게시판은 404
 with urllib.request.urlopen(f'{BASE}/api/fm-found?group={car}') as r:
@@ -135,10 +135,29 @@ try:
     page('x=1', before=f"history.replaceState(null, '', '/{N + 3}');")
     assert head() == '자동차 새 글 2', head()
     assert [r[0] for r in rows()] == [N + 5, N + 2], rows()
+    # 1.10.6: 제목을 받는 요청이 안 끝나도(서버가 느려도) 기억해 둔 제목을 바로 보여 줌
+    page('x=1', before=f"history.replaceState(null, '', '/{N + 3}');" + """const gx = window.GM_xmlhttpRequest;
+        window.GM_xmlhttpRequest = o => o.url.includes('/api/fm-found') ? undefined : gx(o);""")
+    assert [r[:2] for r in rows()] == [[N + 5, '투싼 vs 쏘렌토'], [N + 2, '쏘렌토 시승기']], rows()
+    page('x=1', before=f"history.replaceState(null, '', '/{N + 3}');")
     pos = js(f"return {R}.querySelector('.pnav .ppos').textContent.replace(/\\s+/g, ' ').trim()")
     assert pos == '2/3 · 자동차 모아보기', pos
     assert js(f"return {R}.querySelector('[data-pnav=\"next\"]').title") == '쏘렌토 시승기 (단축키 j)'
     assert js(f"return {R}.querySelector('[data-pnav=\"new\"]').title").startswith('쏘렌토 시승기')
+    # 1.10.5 좁은 PC(본문 왼쪽 여백 280px 미만): 다른 화면에서는 줄 바로 아래 왼쪽 접힌 한 줄, 누르면 펼침·▴로 접기, 여백이 생기면 펼친 옆 창
+    fake = lambda w: f"""let c = document.getElementById('fakewrap'); if (!c) {{ c = document.createElement('div'); c.id = 'fakewrap';
+        c.style.cssText = 'position:fixed;top:0;bottom:0;left:50%;background:#eee;z-index:1'; document.body.appendChild(c); }}
+        c.style.width = (innerWidth - 2 * {w}) + 'px'; c.style.marginLeft = -(innerWidth / 2 - {w}) + 'px';"""
+    page('x=1', before=f"history.replaceState(null, '', '/{N + 3}');" + fake(100))
+    m = js(f"const m = {R}.querySelector('.bar.top .cmini'), b = {R}.querySelector('.bar').getBoundingClientRect(); if (!m) return null; const r = m.getBoundingClientRect(); return [m.textContent.replace(/\s+/g, ' ').trim(), r.left, Math.round(r.top - b.bottom), r.height < 50]")
+    assert m and m[0].startswith('자동차') and '다음: 투싼 vs 쏘렌토' in m[0] and m[1] == 0 and abs(m[2]) <= 1 and m[3], m
+    assert not js(f"return {R}.querySelector('.clist, .cdim')")
+    js(f"{R}.querySelector('.cmini').click()"); time.sleep(.2)
+    assert js(f"return !!{R}.querySelector('.clist') && !{R}.querySelector('.cmini') && Math.round({R}.querySelector('.collect').getBoundingClientRect().width) === 280")
+    js(f"{R}.querySelector('[data-cfold]').click()"); time.sleep(.2)
+    assert js(f"return !!{R}.querySelector('.cmini') && !{R}.querySelector('.clist')")
+    js(fake(400) + "window.dispatchEvent(new Event('resize'));"); time.sleep(.2)
+    assert js(f"return !!{R}.querySelector('.clist') && !{R}.querySelector('.cmini, [data-cfold]')")
     js(f"{R}.querySelector('[data-pnav=\"list\"]').click()"); time.sleep(1)
     assert d.current_url.startswith(BASE + '/api/fm-links?mid=car'), d.current_url
     page('mid=car')

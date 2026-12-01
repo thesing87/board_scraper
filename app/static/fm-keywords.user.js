@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.10.4
+// @version      1.10.6
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -276,6 +276,10 @@
         .cfoot .cfirst { margin-left: auto; }
         .bottom .collect.cmini { left: 8px; right: 8px; flex-direction: row; align-items: center; gap: 8px; padding: 7px 12px; background: #FFF6F2;
             border-radius: 12px 12px 0 0; box-shadow: none; max-height: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        /* PC 좁은 화면(본문 왼쪽 여백 280px 미만): 줄 바로 아래 왼쪽에 접힌 한 줄 */
+        .top .collect.cmini { top: 100%; left: 0; width: auto; max-width: min(460px, calc(100vw - 24px)); height: auto; flex-direction: row; align-items: center; gap: 8px;
+            padding: 6px 12px; background: #FFF6F2; border-top: 0; border-left: 0; border-radius: 0 0 10px 0; box-shadow: 2px 3px 10px rgba(74, 27, 12, .12); cursor: pointer; }
+        .top .cmini .cup { order: 0; }
         .cmini b { color: #712B13; white-space: nowrap; }
         .cmini .cnx { flex: 1 1 auto; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .cmini .cup { color: #993C1D; }
@@ -623,6 +627,17 @@
     const KEY_COLLECT_MODE = 'fm_bar_collect_mode';      // 'new' 최신순 · 'kw' 키워드별 (이 기기에만)
     // 열어 둔 모아보기의 게시판 ID (0이면 닫힘): 직접 닫기 전까지 다른 화면으로 넘어가도 계속 열어 둠 (이 기기에만)
     const KEY_COLLECT_OPEN = 'fm_bar_collect_open';
+    // 모아보기 제목을 이 기기에 기억 ({groupId, info}): 글을 열 때마다 '제목 받는 중…'을 기다리지 않게 바로 보여 주고 뒤에서 새로 받음
+    const KEY_COLLECT_INFO = 'fm_bar_collect_info';
+    function cachedInfo(groupId) {
+        try { const c = JSON.parse(GM_getValue(KEY_COLLECT_INFO, '') || 'null'); return c && c.groupId === groupId ? c.info : null; } catch (e) { return null; }
+    }
+    function saveInfo(groupId, info) {
+        // 지금 목록에 있는 글만 남김 (기억이 끝없이 커지지 않게)
+        const keep = {};
+        if (collect) collect.posts.forEach(p => { if (info[p.no]) keep[p.no] = info[p.no]; });
+        try { GM_setValue(KEY_COLLECT_INFO, JSON.stringify({ groupId, info: keep })); } catch (e) { /* 기억 못 해도 그대로 */ }
+    }
     let collect = null;   // {groupId, posts: [{no, links: [키]}] 최신순, info: {글 번호: {title, found_at}} | null(받는 중), error}
     const linkKey = l => l.board + '\u001f' + l.keyword;
     const postUrl = no => `${location.origin}/${no}`;
@@ -647,24 +662,28 @@
             return !l || l.seen_max == null || p.no <= l.seen_max || (l.read_ids || []).includes(p.no);
         });
     }
-    // mini: 휴대폰에서 접힌 채(키워드 줄 위 한 줄)로 엶 (화면이 바뀌어 다시 열 때)
+    // mini: 접힌 채로 엶 (화면이 바뀌어 다시 열 때) — 휴대폰은 키워드 줄 위 한 줄, PC는 좁은 화면일 때만 줄 아래 한 줄
     function openCollect(groupId, mini = false) {
         const g = groups.find(x => x.id === groupId);
         if (!g) return;
         const posts = [...groupNewPosts(g)].map(([no, links]) => ({ no, links: links.map(linkKey) })).sort((a, b) => b.no - a.no);
-        collect = { groupId, posts, info: null, error: '', mini: MOBILE && mini };
+        collect = { groupId, posts, info: cachedInfo(groupId), error: '', mini: mini && (MOBILE || pcNarrow()), restored: mini };
         GM_setValue(KEY_COLLECT_OPEN, groupId);
         render();
         request('GET', `/api/fm-found?group=${groupId}`).then(data => {
             if (!collect || collect.groupId !== groupId) return;
             const info = {};
             (data.posts || []).forEach(p => { if (!info[p.no]) info[p.no] = p; });
-            collect.info = info;
+            collect.info = Object.assign({}, collect.info || {}, info);
+            collect.error = '';
+            collect.fetched = true;
+            saveInfo(groupId, collect.info);
             render();
         }, () => {
             if (!collect || collect.groupId !== groupId) return;
-            collect.info = {};
-            collect.error = '제목을 받지 못했습니다';
+            // 기억해 둔 제목이 있으면 그대로 보여 줌
+            collect.fetched = true;
+            if (!collect.info) { collect.info = {}; collect.error = '제목을 받지 못했습니다'; }
             render();
         });
     }
@@ -687,12 +706,16 @@
         request('GET', `/api/fm-found?group=${id}`).then(data => {
             if (!collect || collect.groupId !== id || !collect.info) return;
             (data.posts || []).forEach(p => { if (!collect.info[p.no]) collect.info[p.no] = p; });
+            saveInfo(id, collect.info);
             render();
         }, () => {});
     }
     // PC 왼쪽 옆 창 폭: 화면 가운데 본문의 왼쪽 여백만큼 (가장 바깥의 화면보다 좁은 칸의 왼쪽 끝 - 8px), 280~520px.
-    // 여백이 280px보다 좁으면 280px로 본문을 조금 덮음
-    function sideWidth(barBottom) {
+    // 여백이 280px보다 좁으면(pcNarrow) 다른 화면에서는 접힌 한 줄로, 펼치면 280px로 본문을 덮음
+    const barBottom = () => { const b = root.querySelector('.bar'); return b ? b.getBoundingClientRect().bottom : 44; };
+    const pcNarrow = () => !MOBILE && sideRoom(barBottom()) < 280;
+    function sideWidth(bottom) { return Math.round(Math.max(280, Math.min(520, sideRoom(bottom) || 280))); }
+    function sideRoom(barBottom) {
         let el = document.elementFromPoint(innerWidth / 2, Math.min(innerHeight - 1, barBottom + 80));
         let left = 0;
         while (el && el !== document.body && el !== document.documentElement) {
@@ -702,12 +725,22 @@
             }
             el = el.parentElement;
         }
-        return Math.round(Math.max(280, Math.min(520, left - 8)));
+        // 본문을 아직 못 찾음(문서를 다 읽기 전): 좁다고 보지 않음 (읽은 뒤 다시 잼)
+        return left ? left - 8 : NaN;
     }
     // 창 크기를 바꾸면 여백도 바뀌므로 다시 잼
-    window.addEventListener('resize', () => {
+    const fitSide = () => {
         const bar = root.querySelector('.bar');
-        if (!MOBILE && bar && root.querySelector('.collect')) bar.style.setProperty('--fmside-w', sideWidth(bar.getBoundingClientRect().bottom) + 'px');
+        if (MOBILE || !bar || !collect) return;
+        // 넓혀서 여백이 생기면 접힌 줄을 늘 펼친 옆 창으로
+        if (collect.mini && !pcNarrow()) { collect.mini = false; render(); return; }
+        if (root.querySelector('.collect')) bar.style.setProperty('--fmside-w', sideWidth(bar.getBoundingClientRect().bottom) + 'px');
+    };
+    window.addEventListener('resize', fitSide);
+    // 문서를 다 읽은 뒤 본문 자리가 정해지면 다시 잼 (좁으면 다른 화면에서 다시 연 창을 접힌 줄로)
+    window.addEventListener('load', () => {
+        if (!MOBILE && collect && !collect.mini && collect.restored && pcNarrow()) { collect.mini = true; render(); }
+        fitSide();
     });
     function closeCollect() { GM_setValue(KEY_COLLECT_OPEN, 0); if (collect) { collect = null; render(); } }
     // 기억해 둔 모아보기를 다시 엶 (그 게시판이 없어졌으면 잊음). 다른 화면에서 닫았으면 이 화면도 닫음
@@ -736,7 +769,7 @@
         const row = p => {
             const info = collect.info && collect.info[p.no];
             const first = linkOf(p.links[0]);
-            const title = info && info.title ? info.title : collect.info ? `글 ${p.no}` : '제목 받는 중…';
+            const title = info && info.title ? info.title : collect.fetched ? `글 ${p.no}` : '제목 받는 중…';
             const tags = p.links.map(k => linkOf(k)).filter(Boolean).map(l => `<span class="ckw">${esc(l.keyword)}</span>`).join('');
             const meta = [first ? first.board_name : '', info && info.found_at ? `${agoText(info.found_at)} 확인` : ''].filter(Boolean).join(' · ');
             return `<a class="cpost${collectRead(g, p) ? ' read' : ''}" href="${esc(postUrl(p.no))}" data-cpost="${p.no}"><span class="cd"></span>`
@@ -753,18 +786,18 @@
             + ` title="${l.seen_max == null ? '아직 안 열어 봄' : '다음 쪽에도 새 글이 더 있을 수 있음'}">${esc(l.keyword)}${l.seen_max == null ? '' : '+'}</a>`).join('')}` : '')
             + `<button class="clink cfirst" data-gfirst="${g.id}">첫 키워드부터 차례로 ▸</button>`;
         if (collect.mini) {
-            // 휴대폰 접힌 줄: 게시판 이름·남은 새 글·다음에 읽을 글 (누르면 펼침, ✕는 닫기)
+            // 접힌 줄(휴대폰, PC 좁은 화면): 게시판 이름·남은 새 글·다음에 읽을 글 (누르면 펼침, ✕는 닫기)
             const next = collectOrder(g).find(p => !collectRead(g, p));
             const info = next && collect.info && collect.info[next.no];
-            const nextText = !next ? '새 글 없음' : `다음: ${info && info.title ? info.title : collect.info ? `글 ${next.no}` : '제목 받는 중…'}`;
+            const nextText = !next ? '새 글 없음' : `다음: ${info && info.title ? info.title : collect.fetched ? `글 ${next.no}` : '제목 받는 중…'}`;
             return `<div class="collect cmini" data-cexpand role="button" aria-label="${esc(g.name)} 새 글 모아보기 펼치기">
                 <b>${esc(g.name)}</b>${left ? `<span class="newb">${left}</span>` : ''}<span class="cnx">${esc(nextText)}</span>
-                <span class="cup">▴</span><button class="clink" data-cclose aria-label="닫기">✕</button></div>`;
+                <span class="cup">${MOBILE ? '▴' : '▾'}</span><button class="clink" data-cclose aria-label="닫기">✕</button></div>`;
         }
         return `<div class="collect" role="dialog" aria-label="${esc(g.name)} 새 글 모아보기">
             <div class="chd"><b>${esc(g.name)} 새 글 ${left}</b>${MOBILE ? '' : `<span class="csub">키워드 ${g.links.length}개 중 ${used}개에서</span>`}
                 <span class="cseg"><button class="${mode === 'kw' ? '' : 'on'}" data-cmode="new">최신순</button><button class="${mode === 'kw' ? 'on' : ''}" data-cmode="kw">키워드별</button></span>
-                ${left ? '<button class="clink" data-creadall>모두 읽음</button>' : ''}${MOBILE ? '<button class="clink" data-cfold aria-label="접기">▾</button>' : ''}<button class="clink" data-cclose aria-label="닫기">✕</button></div>
+                ${left ? '<button class="clink" data-creadall>모두 읽음</button>' : ''}${MOBILE ? '<button class="clink" data-cfold aria-label="접기">▾</button>' : pcNarrow() ? '<button class="clink" data-cfold aria-label="접기">▴</button>' : ''}<button class="clink" data-cclose aria-label="닫기">✕</button></div>
             ${collect.error ? `<div class="cerr">${esc(collect.error)}</div>` : ''}
             <div class="clist">${list}</div>
             <div class="cfoot">${foot}</div></div>`;
