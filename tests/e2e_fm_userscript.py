@@ -202,9 +202,9 @@ try:
     d.execute_script("localStorage.clear()")
     visit(TESLA, [105, 104, 103])
     assert not d.execute_script("return document.querySelectorAll('.kmfm-new').length")          # 처음은 비교할 기록이 없음
-    # 1.8.0: 오늘 진행·다음 ▶·‹ n/전체 › 단추는 없음, 키워드 모니터 링크는 제목 아래, 접기는 화살표만
+    # 1.8.0: 오늘 진행·다음 ▶·‹ n/전체 › 단추는 없음, 제목·키워드 모니터 링크는 없음(1.10.13), 접기는 화살표만
     assert not bar(d, '.prog') and not bar(d, '[data-next]') and not bar(d, '.knav')
-    assert bar(d, '.head .kmlink') and d.execute_script("return arguments[0].textContent.trim()", bar(d, '[data-fold]')) == '▲'
+    assert not bar(d, '.head') and not bar(d, '.kmlink') and d.execute_script("return arguments[0].textContent.trim()", bar(d, '[data-fold]')) == '▲'
     N = 9000000000
     seen = lambda: (lambda r: (r[0], json.loads(r[1])) if r else None)(
         storage._db().__enter__().execute("SELECT seen_max, read_ids FROM fm_seen WHERE board = 'car' AND keyword = '테슬라'").fetchone())

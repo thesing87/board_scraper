@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.10.12
+// @version      1.10.13
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -165,7 +165,7 @@
         .rows { display: flex; flex-direction: column; gap: 5px; flex: 1 1 auto; min-width: 0; }
         .rows .crow { padding-top: 5px; border-top: 1px dashed #F0997B; }
         .two .side { padding-top: 2px; }
-        .top.two .bignext { align-self: flex-start; margin: 0 -6px 0 2px; }
+        .top.two .bignext { align-self: stretch; margin: -2px 2px -2px -6px; }   /* 1.10.13: 맨 왼쪽, 상자 줄+칩 줄 높이 */
         .side .fold { font-size: 12px; line-height: 1; padding: 5px 7px; border-radius: 6px; }
         .side .fold:hover { background: #fff; }
         .two .box.open { background: #712B13; border-color: #712B13; }
@@ -872,8 +872,9 @@
                 const boxes = groups.map(g => `<button class="box${open.has(g.id) ? ' open' : ''}" data-gcollect="${g.id}" aria-expanded="${open.has(g.id)}" title="${esc(g.name)} 새 글 모아보기">${open.has(g.id) ? '▾' : '▸'} <span class="gname">${esc(g.name)}</span> ${countHtml(g)}</button>`).join('');
                 const og = groups.find(g => open.has(g.id));
                 const crow = og ? `<div class="chips crow">${og.links.map(l => chipHtml(og, l)).join('')}</div>` : '';
-                html = `<div class="bar top two"><div class="head"><span class="title">FM키워드</span><a class="kmlink" href="${SITE}/board/#fm" target="_blank" rel="noopener">키워드 모니터 ↗</a></div>
-                    <div class="rows"><div class="boxes">${boxes}</div>${crow}</div>${side}${bigNextHtml()}</div>`;
+                // 1.10.13: 'FM키워드' 제목·키워드 모니터 링크를 빼고 그 자리(맨 왼쪽)에 큰 다음 키워드 단추
+                html = `<div class="bar top two">${bigNextHtml()}
+                    <div class="rows"><div class="boxes">${boxes}</div>${crow}</div>${side}</div>`;
             }
         }
         if (!message && !folded && !(compact && !MOBILE) && canAdd()) html = html.replace(/<\/div>$/, pickerHtml() + '</div>');

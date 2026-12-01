@@ -29,7 +29,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.12' in script
+assert '// @version      1.10.13' in script
 order = [(l['board'], l['keyword']) for g in web_server.json.loads(urllib.request.urlopen(BASE + '/api/fm-links').read())['groups'] for l in g['links']]
 assert len(order) == 3, order
 
@@ -87,9 +87,9 @@ try:
     assert big_label() == '›쏘렌토2/3', big_label()
     assert '쏘렌토' in js(f"return {R}.querySelector('[data-seq=\"1\"]').title")
     assert not js(f"return {R}.querySelector('.knav, [data-seq=\"-1\"], .prog, [data-next]')")   # 이전·오늘 진행·다음 ▶ 단추는 없음
-    # PC: 다음 키워드는 윗줄 오른쪽 끝의 큰 단추 하나 (작은 ‹ 옆의 ›는 없음), 다음 키워드 이름·순번
+    # PC: 다음 키워드는 줄 맨 왼쪽의 큰 단추 하나 (1.10.13) (작은 ‹ 옆의 ›는 없음), 다음 키워드 이름·순번
     big = js(f"""const b = {R}.querySelector('.bar.top .bignext'), r = b.getBoundingClientRect();
-                 return [b.textContent.replace(/\\s+/g, ' ').trim(), Math.round(innerWidth - r.right), Math.round(r.height),
+                 return [b.textContent.replace(/\\s+/g, ' ').trim(), Math.round(r.left), Math.round(r.height),
                          {R}.querySelectorAll('[data-seq=\"1\"]').length]""")
     assert big[0].replace(' ', '') == '›쏘렌토2/3' and big[1] <= 12 and big[2] >= 30 and big[3] == 1, big
     js(f"{R}.querySelector('[data-seq=\"1\"]').click()")
