@@ -109,7 +109,7 @@
         <div class="sheet-wrap" id="sheet-wrap" hidden>
             <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-title">
                 <div class="grab"></div>
-                <div class="sh-top"><button type="button" class="link-btn" id="sh-cancel">취소</button><b id="sh-title">새 메모</b><span class="sh-sp"></span></div>
+                <div class="sh-top"><button type="button" class="link-btn" id="sh-cancel">취소</button><b id="sh-title">새 메모</b><button type="button" class="save" id="sh-save">저장</button></div>
                 <div class="kind" id="sh-kind"><button type="button" data-kind="text">글</button><button type="button" data-kind="check">☑ 체크리스트</button></div>
                 <div id="sh-text-box"><textarea id="sh-body" maxlength="2000" placeholder="메모를 써 주세요"></textarea></div>
                 <div id="sh-check-box" hidden>
@@ -120,11 +120,20 @@
                 <input type="file" id="photo-file" accept="image/*" multiple hidden>
                 <p class="msg wait" id="photo-msg"></p>
 
+                <!-- 받는 사람·시간·고정: 칩 한 줄로 접어 두고 누른 것만 그 아래에 펼침 (정해 둔 칩은 노랑) -->
+                <div class="opts" id="sh-opts">
+                    <button type="button" class="oc" id="opt-to" data-opt="to"></button>
+                    <button type="button" class="oc" id="opt-when" data-opt="when"></button>
+                    <button type="button" class="oc" id="opt-pin" aria-label="맨 위에 고정"></button>
+                    <input type="checkbox" id="sh-pin" hidden>
+                </div>
+                <div class="opt-panel" id="pn-to" hidden>
                 <div class="lbl">받는 사람 <small>안 고르면 모두</small></div>
                 <div class="seg" id="sh-to"></div>
                 <div class="note" id="sh-to-note"></div>
-
-                <div class="lbl">알림</div>
+                </div>
+                <div class="opt-panel" id="pn-when" hidden>
+                <div class="lbl">시간 <small>이 메모를 할 때</small></div>
                 <div class="seg" id="sh-quick"></div>
                 <!-- 날짜는 한 줄 전체 (휴대폰 폭에서 잘리지 않게, 요일까지), 시각·반복은 아랫줄 -->
                 <div class="when" id="sh-when" hidden>
@@ -135,10 +144,19 @@
                         <select id="sh-repeat" aria-label="반복"><option value="">한 번</option><option value="day">매일</option><option value="week">매주</option><option value="month">매달</option></select>
                     </div>
                 </div>
-
-                <label class="tglrow"><span>맨 위에 고정<small>비번·주소처럼 늘 볼 메모</small></span><input type="checkbox" class="tgl" id="sh-pin"></label>
+                <!-- 알림: 시간보다 몇 분 먼저 (여럿), 시간이 없으면 숨김 -->
+                <div id="sh-alert-box" hidden>
+                    <div class="lbl">알림 <small>여러 개 고를 수 있음</small></div>
+                    <div class="seg" id="sh-alerts"></div>
+                    <div class="alert-cust" id="sh-alert-cust" hidden>
+                        <input type="number" id="sh-alert-n" min="1" max="999" value="2" inputmode="numeric" aria-label="얼마나 먼저">
+                        <select id="sh-alert-u" aria-label="단위"><option value="1">분</option><option value="60" selected>시간</option><option value="1440">일</option></select>
+                        <span>전</span><button type="button" class="primary" id="sh-alert-add">넣기</button>
+                    </div>
+                    <div class="alert-hint" id="sh-alert-hint"></div>
+                </div>
+                </div>
                 <p class="msg" id="sh-msg" role="alert"></p>
-                <button type="button" class="save" id="sh-save">저장</button>
             </div>
         </div>
 

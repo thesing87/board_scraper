@@ -241,7 +241,7 @@
         $('memo-body').innerHTML = mm.memos.map(m => {
             const text = m.kind === 'check' ? (m.title || '체크리스트') : (m.title || m.body.split(/\n/)[0]);
             const chips = [];
-            if (m.remind_at) { const w = memoWhen(m.remind_at); chips.push(`<span class="mchip alarm${w.soon ? ' soon' : ''}">🔔 ${esc(w.text)}</span>`); }
+            if (m.remind_at) { const w = memoWhen(m.remind_at); chips.push(`<span class="mchip alarm${w.soon ? ' soon' : ''}">🕒 ${esc(w.text)}</span>`); }
             if (m.kind === 'check') chips.push(`<span class="mchip chk">☑ ${m.checked}/${m.items}</span>`);
             if (m.private) chips.push(`<span class="mchip to">🔒 ${m.user_id === st.me.id ? (m.to.length === 1 && m.to[0] === st.me.id ? '나만' : '받는 사람만') : '나에게'}</span>`);
             else chips.push(`<span class="mchip">모두${m.pinned ? ' · 고정' : ''}</span>`);

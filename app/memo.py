@@ -2,8 +2,9 @@
 
 - 받는 사람(to)을 안 고르면 모두가 보고, 고르면(private) 그 사람들과 쓴 사람만 봄 (관리자도 못 봄)
 - 글 메모(text)와 체크리스트(check). 체크·고정·끝냄·다시 꺼내기는 볼 수 있는 사람 누구나, 고치기·지우기·사진은 쓴 사람과 관리자만
-- 알림 시각(remind_at)이 되면 받는 사람(모두에게 쓴 메모면 모두) 휴대폰에 알림. 반복(day·week·month)이면 다음 시각으로,
-  한 번짜리 글 메모는 울리면 '지난 메모'로 (체크리스트는 다 체크할 때까지 남음)
+- 시간(remind_at, 이 메모를 할 때)과 알림(alerts, 그 시간보다 몇 분 먼저 알릴지 여럿, ''이면 알림 없음, 기본 '0' 정시).
+  알릴 때가 되면 받는 사람(모두에게 쓴 메모면 모두) 휴대폰에 알림. 시간이 지나면 반복(day·week·month)은 다음 시각으로,
+  한 번짜리 글 메모는 '지난 메모'로 (체크리스트는 다 체크할 때까지 남음). fired_at은 마지막으로 보낸 알릴 때
 - 받는 사람을 고른 메모는 저장하면 그 사람들에게 바로 '새 메모' 알림. 체크리스트를 다른 사람이 다 끝내면 쓴 사람에게 알림
 - '1시간 뒤 다시'·'내일 아침'(snooze)은 누른 사람에게만 다시 울림 (memo_snoozes)
 - 지난 메모(done_at)는 keep_days(기본 30일, 0이면 안 지움)가 지나면 저절로 지움 (고정한 것은 빼고)
@@ -39,6 +40,8 @@ CHECK_SECONDS = 15
 CHANNEL = 'memo'
 OLD_APP_CHANNEL = 'duty_change'      # 예전 앱(1.36까지)엔 메모 채널이 없어 근무표 채널로
 LABEL = '메모 알림'
+ALERTS_MAX = 5
+ALERT_MAX_MINUTES = 30 * 24 * 60
 WHEN_RE = re.compile(r'^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$')
 
 
@@ -55,12 +58,47 @@ def _when(value):
     if value in (None, ''):
         return None
     if not isinstance(value, str) or not WHEN_RE.fullmatch(value):
-        raise MemoError('알림 시각이 올바르지 않아요.')
+        raise MemoError('시간이 올바르지 않아요.')
     try:
         datetime.strptime(value, '%Y-%m-%d %H:%M')
     except ValueError:
-        raise MemoError('알림 시각이 올바르지 않아요.')
+        raise MemoError('시간이 올바르지 않아요.')
     return value
+
+
+def _alerts(value):
+    """알림(몇 분 전들) → 정렬한 int 목록. 문자열 '0,30'·목록 모두 받음, None이면 정시. 틀리면 MemoError"""
+    if value is None:
+        return [0]
+    if isinstance(value, str):
+        value = [v for v in value.split(',') if v.strip()]
+    if not isinstance(value, list) or len(value) > ALERTS_MAX:
+        raise MemoError(f'알림은 {ALERTS_MAX}개까지 정할 수 있어요.')
+    out = set()
+    for v in value:
+        if isinstance(v, bool):
+            raise MemoError('알림이 올바르지 않아요.')
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            raise MemoError('알림이 올바르지 않아요.')
+        if not 0 <= n <= ALERT_MAX_MINUTES:
+            raise MemoError('알림은 30일 전까지 정할 수 있어요.')
+        out.add(n)
+    return sorted(out)
+
+
+def _alert_times(remind, alerts):
+    """알릴 때들 (이른 것부터) [('YYYY-MM-DD HH:MM', 몇 분 전)]"""
+    t = datetime.strptime(remind, '%Y-%m-%d %H:%M')
+    return sorted(((t - timedelta(minutes=a)).strftime('%Y-%m-%d %H:%M'), a) for a in _alerts(alerts))
+
+
+def _before_label(minutes):
+    """90 → '1시간 30분', 1440 → '1일'"""
+    d, rest = divmod(minutes, 1440)
+    h, m = divmod(rest, 60)
+    return ' '.join(x for x in (f'{d}일' if d else '', f'{h}시간' if h else '', f'{m}분' if m else '') if x) or '정시'
 
 
 def _next_time(when, repeat):
@@ -137,6 +175,7 @@ def _full(conn, rows, user):
         f"SELECT memo_id, remind_at FROM memo_snoozes WHERE user_id = ? AND memo_id IN ({q})", [user['id'], *ids])}
     for m in memos:
         m['private'], m['pinned'] = bool(m['private']), bool(m['pinned'])
+        m['alerts'] = _alerts(m.get('alerts'))
         m['to'] = sorted(to.get(m['id'], []))
         m['items'] = items.get(m['id'], [])
         m['photos'] = photos.get(m['id'], [])
@@ -197,7 +236,7 @@ def home(user, limit=3):
     memos.sort(key=rank)
     shown = [{'id': m['id'], 'kind': m['kind'], 'title': m['title'], 'body': m['body'][:200], 'user_id': m['user_id'],
               'who': members.get(m['user_id'], ''), 'private': m['private'], 'to': m['to'], 'pinned': m['pinned'],
-              'remind_at': m['remind_at'], 'repeat': m['repeat'], 'read': m['read'], 'created_at': m['created_at'],
+              'remind_at': m['remind_at'], 'repeat': m['repeat'], 'alerts': m['alerts'], 'read': m['read'], 'created_at': m['created_at'],
               'items': len(m['items']), 'checked': sum(1 for i in m['items'] if i['checked_by'] is not None),
               'photos': len(m['photos'])} for m in memos[:limit]]
     # members: 사람 색 순서 (메모 탭과 같게)
@@ -246,16 +285,17 @@ def _values(conn, user, b, editing=None):
     if repeat not in REPEATS:
         raise MemoError('반복이 올바르지 않아요.')
     if repeat and not remind:
-        raise MemoError('반복하려면 알림 시각을 정해 주세요.')
+        raise MemoError('반복하려면 시간을 정해 주세요.')
+    alerts = ','.join(map(str, _alerts(b.get('alerts')))) if remind else '0'
     # 지난 시각: 반복이면 다음 시각으로 넘기고, 한 번짜리는 거절 (고칠 때 그대로 둔 시각은 괜찮음)
     now = _now_min()
     if remind and remind < now and not (editing and editing['remind_at'] == remind):
         if not repeat:
-            raise MemoError('알림 시각이 이미 지났어요.')
+            raise MemoError('시간이 이미 지났어요.')
         while remind < now:
             remind = _next_time(remind, repeat)
     return {'kind': kind, 'title': title, 'body': body, 'items': items, 'to': to, 'private': 1 if to else 0,
-            'remind_at': remind, 'repeat': repeat, 'pinned': 1 if b.get('pinned') else 0}
+            'remind_at': remind, 'repeat': repeat, 'alerts': alerts, 'pinned': 1 if b.get('pinned') else 0}
 
 
 def _summary(conn, memo_id, row):
@@ -289,21 +329,30 @@ def _when_label(when):
     return f"{t.month}/{t.day}({'월화수목금토일'[t.weekday()]}) {when[11:]}"
 
 
+def _fired_from(remind, alerts, now_s=None):
+    """새로 정한 시간: 이미 지나간 알릴 때는 보내지 않게 (예: 2시간 뒤 시간에 '하루 전') 그 가운데 마지막 때"""
+    if not remind:
+        return None
+    now_s = now_s or _now_min()
+    past = [t for t, _ in _alert_times(remind, alerts) if t < now_s]
+    return past[-1] if past else None
+
+
 def add(user, b):
     """새 메모 → id. 받는 사람을 고른 메모는 받는 사람(쓴 사람 빼고)에게 '새 메모' 알림"""
     now = _now()
     with _db() as conn, conn:
         v = _values(conn, user, b)
-        memo_id = conn.execute("""INSERT INTO memos(user_id, kind, title, body, private, pinned, remind_at, repeat, created_at, updated_at)
-                                  VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        memo_id = conn.execute("""INSERT INTO memos(user_id, kind, title, body, private, pinned, remind_at, repeat, alerts, fired_at,
+                                  created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                                (user['id'], v['kind'], v['title'], v['body'], v['private'], v['pinned'], v['remind_at'], v['repeat'],
-                                now, now)).lastrowid
+                                v['alerts'], _fired_from(v['remind_at'], v['alerts']), now, now)).lastrowid
         _save_to_items(conn, memo_id, v)
         conn.execute("INSERT INTO memo_reads(memo_id, user_id, read_at) VALUES(?, ?, ?)", (memo_id, user['id'], now))
         if v['private']:
             row = conn.execute("SELECT * FROM memos WHERE id = ?", (memo_id,)).fetchone()
             others = [u for u in v['to'] if u != user['id']]
-            when = f"\n🔔 {_when_label(v['remind_at'])} 알림" if v['remind_at'] else ''
+            when = f"\n🕒 {_when_label(v['remind_at'])}" if v['remind_at'] else ''
             _queue(conn, memo_id, others, f"{user['name']}님이 메모를 남겼어요 🔒", f"{_heading(row)}" + (
                 f"\n{_summary(conn, memo_id, row)}" if row['kind'] == 'check' or row['title'] else '') + when, 'new')
     return memo_id
@@ -332,10 +381,12 @@ def edit(user, memo_id, b):
         row = _own(conn, user, memo_id)
         v = _values(conn, user, b, editing=row)
         before = {r['user_id'] for r in conn.execute("SELECT user_id FROM memo_to WHERE memo_id = ?", (memo_id,))}
-        fired = row['fired_at'] if row['remind_at'] == v['remind_at'] else None
-        conn.execute("""UPDATE memos SET kind = ?, title = ?, body = ?, private = ?, pinned = ?, remind_at = ?, repeat = ?, fired_at = ?,
-                        updated_at = ? WHERE id = ?""",
-                     (v['kind'], v['title'], v['body'], v['private'], v['pinned'], v['remind_at'], v['repeat'], fired, _now(), memo_id))
+        same = row['remind_at'] == v['remind_at'] and row['alerts'] == v['alerts']
+        fired = row['fired_at'] if same else _fired_from(v['remind_at'], v['alerts'])
+        conn.execute("""UPDATE memos SET kind = ?, title = ?, body = ?, private = ?, pinned = ?, remind_at = ?, repeat = ?, alerts = ?,
+                        fired_at = ?, updated_at = ? WHERE id = ?""",
+                     (v['kind'], v['title'], v['body'], v['private'], v['pinned'], v['remind_at'], v['repeat'], v['alerts'], fired,
+                      _now(), memo_id))
         _save_to_items(conn, memo_id, v)
         new_to = [u for u in v['to'] if u not in before and u != user['id']]
         if new_to:
@@ -512,21 +563,31 @@ def due(now=None):
     now_s = _now_min(now)
     out = []
     with _db() as conn, conn:
-        for row in conn.execute("""SELECT * FROM memos WHERE done_at IS NULL AND remind_at IS NOT NULL AND remind_at <= ?
-                                   AND (fired_at IS NULL OR fired_at < remind_at)""", (now_s,)).fetchall():
-            who = _name(conn, row['user_id'])
-            out.append({'memo_id': row['id'], 'user_ids': _audience(conn, row), 'title': f"🔔 {_heading(row)}",
-                        'body': (_summary(conn, row['id'], row) if row['kind'] == 'check' or row['title'] else '')
-                                + (f"\n{who}님 메모" if who else ''), 'kind': 'alarm'})
-            if row['repeat']:
+        for row in conn.execute("SELECT * FROM memos WHERE done_at IS NULL AND remind_at IS NOT NULL").fetchall():
+            fired = row['fired_at']
+            ready = [(t, a) for t, a in _alert_times(row['remind_at'], row['alerts']) if t <= now_s and (not fired or t > fired)]
+            if ready:
+                t, a = ready[-1]     # 한꺼번에 여럿이면 가장 늦은 것 하나만
+                fired = t
+                who = _name(conn, row['user_id'])
+                lines = [f"{_before_label(a)} 뒤 · 🕒 {_when_label(row['remind_at'])}" if a else '',
+                         _summary(conn, row['id'], row) if row['kind'] == 'check' or row['title'] else '', f"{who}님 메모" if who else '']
+                out.append({'memo_id': row['id'], 'user_ids': _audience(conn, row), 'title': f"🔔 {_heading(row)}",
+                            'body': '\n'.join(x for x in lines if x), 'kind': 'alarm'})
+            if row['remind_at'] > now_s:
+                if fired != row['fired_at']:
+                    conn.execute("UPDATE memos SET fired_at = ? WHERE id = ?", (fired, row['id']))
+            elif row['repeat']:
+                # 시간이 지남: 다음 시각으로 (그 사이 이미 지나간 알릴 때는 건너뜀)
                 nxt = row['remind_at']
                 while nxt <= now_s:
                     nxt = _next_time(nxt, row['repeat'])
-                conn.execute("UPDATE memos SET remind_at = ?, fired_at = ? WHERE id = ?", (nxt, row['remind_at'], row['id']))
+                conn.execute("UPDATE memos SET remind_at = ?, fired_at = ? WHERE id = ?",
+                             (nxt, _fired_from(nxt, row['alerts'], now_s) or fired, row['id']))
             elif row['kind'] == 'text':
-                conn.execute("UPDATE memos SET fired_at = remind_at, done_at = ? WHERE id = ?", (_now(), row['id']))
-            else:
-                conn.execute("UPDATE memos SET fired_at = remind_at WHERE id = ?", (row['id'],))
+                conn.execute("UPDATE memos SET fired_at = ?, done_at = ? WHERE id = ?", (fired, _now(), row['id']))
+            elif fired != row['fired_at']:
+                conn.execute("UPDATE memos SET fired_at = ? WHERE id = ?", (fired, row['id']))
         for s in conn.execute("SELECT memo_id, user_id FROM memo_snoozes WHERE remind_at <= ?", (now_s,)).fetchall():
             row = conn.execute("SELECT * FROM memos WHERE id = ?", (s['memo_id'],)).fetchone()
             who = _name(conn, row['user_id'])

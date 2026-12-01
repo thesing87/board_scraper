@@ -70,6 +70,16 @@
     }
     const shortTime = s => s ? `${+s.slice(5, 7)}/${+s.slice(8, 10)} ${s.slice(11, 16)}` : '';
     const REPEAT = { day: '매일', week: '매주', month: '매달' };
+    // 알림: 시간보다 몇 분 먼저 (0은 정시)
+    const ALERT_PRESETS = [0, 10, 30, 60, 180, 1440], ALERTS_MAX = 5;
+    function beforeLabel(min) {
+        if (!min) return '정시';
+        const d = Math.floor(min / 1440), h = Math.floor(min % 1440 / 60), mm = min % 60;
+        return [d ? `${d}일` : '', h ? `${h}시간` : '', mm ? `${mm}분` : ''].filter(Boolean).join(' ') + ' 전';
+    }
+    // 목록·자세히의 알림 꼬리: 정시만이면 없음, 알림 없음은 🔕
+    const alertsLabel = m => !m.alerts || !m.alerts.length ? '🔕 알림 없음'
+        : m.alerts.length === 1 && !m.alerts[0] ? '' : '🔔 ' + [...m.alerts].sort((a, b) => b - a).map(beforeLabel).join(', ');
 
     // ---------- 불러오기
     async function load() {
@@ -220,7 +230,7 @@
     // 목록
     // ==========================================
     const toMe = m => m.private && m.to.includes(st.me.id) && !m.mine;
-    const FILTERS = [['all', '전체', () => true], ['me', '나에게', toMe], ['alarm', '알림', m => !!(m.remind_at || m.snooze)], ['mine', '내가 쓴', m => m.mine]];
+    const FILTERS = [['all', '전체', () => true], ['me', '나에게', toMe], ['alarm', '예정', m => !!(m.remind_at || m.snooze)], ['mine', '내가 쓴', m => m.mine]];
     function matches(m, q) {
         if (!q) return true;
         const text = [m.title, m.body, ...m.items.map(i => i.text)].join('\n').toLowerCase().replace(/\s+/g, '');
@@ -243,21 +253,27 @@
             .sort((a, b) => (a.read - b.read) || String(a.snooze || a.remind_at || '9').localeCompare(String(b.snooze || b.remind_at || '9')) || b.id - a.id);
         const rest = list.filter(m => !pinned.includes(m) && !hot.includes(m));
         let html = pinned.map(cardHtml).join('');
-        if (hot.length) html += `<div class="sect">새 메모·알림 예정</div>` + hot.map(cardHtml).join('');
+        if (hot.length) html += `<div class="sect">새 메모 · 다가오는 일</div>` + hot.map(cardHtml).join('');
         if (rest.length) html += (pinned.length || hot.length ? '<div class="sect">그 밖</div>' : '') + rest.map(cardHtml).join('');
         $('memos').innerHTML = html;
     }
     function metaHtml(m, past) {
         const chips = [];
-        if (past) chips.push(`<span class="chip done">${m.done_by ? `${m.done_by === st.me.id ? '내가' : esc(nameOf(m.done_by)) + '님이'} 끝냄` : '울림'} ${shortTime(m.done_at)}</span>`);
-        else if (m.remind_at) chips.push(`<span class="chip alarm${soon(m.remind_at) ? ' soon' : ''}">🔔 ${whenLabel(m.remind_at)}${untilLabel(m.remind_at) ? ` · ${untilLabel(m.remind_at)}` : ''}</span>`);
-        if (!past && barIds().has(m.id)) chips.push('<span class="chip alarm">📌 알림바</span>');
-        if (!past && m.snooze) chips.push(`<span class="chip alarm">⏰ 나에게 ${whenLabel(m.snooze)}</span>`);
-        if (m.repeat) chips.push(`<span class="chip rep">${REPEAT[m.repeat]}</span>`);
-        if (m.kind === 'check') chips.push(`<span class="chip chk">☑ ${m.items.filter(i => i.checked_by != null).length}/${m.items.length}</span>`);
-        if (m.photos.length && m.kind === 'check') chips.push(`<span class="chip pic">🖼 ${m.photos.length}</span>`);
-        chips.push(toChip(m));
-        return chips.join('') + readHtml(m);
+        // 한 줄 요약: 시간(노랑) | 반복·알림 수·알림바·다시 알림 | 체크·사진 | 받는 사람(고른 메모만). 읽음은 열었을 때
+        const groups = [];
+        if (past) groups.push(`<span class="mt done">${m.done_by ? `${m.done_by === st.me.id ? '내가' : esc(nameOf(m.done_by)) + '님이'} 끝냄` : '시간 지남'} ${shortTime(m.done_at)}</span>`);
+        else if (m.remind_at) groups.push(`<span class="mt when${soon(m.remind_at) ? ' soon' : ''}">🕒 ${whenLabel(m.remind_at)}${untilLabel(m.remind_at) ? ` · ${untilLabel(m.remind_at)}` : ''}</span>`);
+        const a = [];
+        if (m.repeat) a.push(REPEAT[m.repeat]);
+        if (!past && m.remind_at && m.alerts) a.push(!m.alerts.length ? '🔕' : m.alerts.length === 1 && !m.alerts[0] ? '' : `🔔${m.alerts.length}`);
+        if (!past && barIds().has(m.id)) a.push('📌 알림바');
+        if (!past && m.snooze) a.push(`⏰ 나에게 ${whenLabel(m.snooze)}`);
+        const b = [];
+        if (m.kind === 'check') b.push(`☑ ${m.items.filter(i => i.checked_by != null).length}/${m.items.length}`);
+        if (m.photos.length && m.kind === 'check') b.push(`🖼${m.photos.length}`);
+        for (const g of [a.filter(Boolean), b]) if (g.length) groups.push(`<span class="mt">${g.join(' · ')}</span>`);
+        if (m.private) groups.push(toChip(m));
+        return groups.join('<span class="mt-sp">|</span>') + (!m.mine && !m.read ? '<span class="read">누르면 읽음</span>' : '');
     }
     function toChip(m) {
         if (!m.private) return '<span class="chip all">모두</span>';
@@ -429,8 +445,9 @@
         }
         if (m.photos.length) html += `<div class="pics">${m.photos.map((p, i) => `<button type="button" class="thumb" data-pv="${i}"><img src="${photoUrl(p, true)}" alt="사진 ${i + 1}"></button>`).join('')}</div>`;
         const rows = [];
-        if (past) rows.push(['', `<b>${m.done_by ? `${m.done_by === st.me.id ? '내가' : esc(nameOf(m.done_by)) + '님이'} 끝냄` : '울림'} · ${shortTime(m.done_at)}</b>`, '지난 메모']);
-        rows.push(['알림', m.remind_at ? `<b>🔔 ${whenLabel(m.remind_at)}${m.repeat ? ` · ${REPEAT[m.repeat]}` : ''}</b>` : '<b>없음</b>']);
+        if (past) rows.push(['', `<b>${m.done_by ? `${m.done_by === st.me.id ? '내가' : esc(nameOf(m.done_by)) + '님이'} 끝냄` : '시간 지남'} · ${shortTime(m.done_at)}</b>`, '지난 메모']);
+        rows.push(['시간', m.remind_at ? `<b>🕒 ${whenLabel(m.remind_at)}${m.repeat ? ` · ${REPEAT[m.repeat]}` : ''}</b>` : '<b>없음</b>']);
+        if (m.remind_at) rows.push(['알림', `<b>${alertsLabel(m) || '🔔 정시'}</b>`]);
         if (!past && barIds().has(m.id)) rows.push(['알림바', '<b class="bar-on">이 휴대폰에 고정 중</b>']);
         if (m.snooze) rows.push(['나에게 다시 알림', `<b>${whenLabel(m.snooze)}<button type="button" class="x" id="unsnooze">취소</button></b>`]);
         const others = (m.private ? m.to : st.data.members.map(x => x.id)).filter(u => u !== m.user_id);
@@ -526,13 +543,16 @@
         st.edit = {
             id: m ? m.id : null, kind: m ? m.kind : 'text', to: m ? [...m.to] : [], remind: m ? m.remind_at : null, repeat: m ? m.repeat : '',
             photos: m ? m.photos.map(id => ({ id })) : [], removed: [], custom: !!(m && m.remind_at),
+            alerts: m && m.alerts ? [...m.alerts] : [0],
         };
+        $('sh-alert-cust').hidden = true;
         $('sh-title').textContent = m ? '메모 고치기' : '새 메모';
         $('sh-body').value = m && m.kind === 'text' ? m.body : '';
         $('sh-title-in').value = m ? m.title : '';
         st.edit.items = m && m.kind === 'check' ? m.items.map(i => ({ id: i.id, text: i.text, checked: i.checked_by != null })) : [{ text: '' }];
         if (m && m.kind === 'text' && m.title) $('sh-body').value = `${m.title}\n${m.body}`.trim();
         $('sh-pin').checked = !!(m && m.pinned);
+        st.edit.open = null;
         $('sh-msg').textContent = '';
         $('photo-msg').textContent = '';
         $('sh-save').disabled = false;
@@ -567,6 +587,37 @@
             : `🔒 ${others.map(nameOf).join('·')}${others.length === ed.to.length ? '와 나' : ', 나'}만 볼 수 있어요.${ed.id ? '' : ` 저장하면 ${others.map(nameOf).join('·')}에게 바로 '새 메모' 알림이 가요.`}`;
         renderQuick();
     }
+    // 받는 사람·시간·고정 칩: 정한 내용을 칩에, 누르면 그 아래 펼침 (하나만)
+    function renderOpts() {
+        const ed = st.edit;
+        if (!ed) return;
+        const toLabel = !ed.to.length ? '👥 모두' : '🔒 ' + ed.to.map(u => u === st.me.id ? '나' : esc(nameOf(u))).join('·');
+        let when = '🕒 시간';
+        if (ed.remind) {
+            when = `🕒 ${whenLabel(ed.remind)}${ed.repeat ? ` · ${REPEAT[ed.repeat]}` : ''}`;
+            if (!ed.alerts.length) when += ' · 🔕';
+            else if (!(ed.alerts.length === 1 && !ed.alerts[0])) when += ` · 🔔 ${[...ed.alerts].sort((x, y) => y - x).map(beforeLabel).join(', ')}`;
+        }
+        const set = (id, html, on, open) => {
+            const b = $(id);
+            b.innerHTML = html + (open ? ' ▴' : '');
+            b.classList.toggle('set', on && !open);
+            b.classList.toggle('open', !!open);
+            b.setAttribute('aria-expanded', open ? 'true' : 'false');
+        };
+        set('opt-to', toLabel, ed.to.length > 0, ed.open === 'to');
+        set('opt-when', when, !!ed.remind, ed.open === 'when');
+        set('opt-pin', $('sh-pin').checked ? '📌 고정' : '📌', $('sh-pin').checked, false);
+        $('pn-to').hidden = ed.open !== 'to';
+        $('pn-when').hidden = ed.open !== 'when';
+    }
+    $('sh-opts').addEventListener('click', e => {
+        const b = e.target.closest('.oc');
+        if (!b || !st.edit) return;
+        if (b.id === 'opt-pin') $('sh-pin').checked = !$('sh-pin').checked;
+        else st.edit.open = st.edit.open === b.dataset.opt ? null : b.dataset.opt;
+        renderOpts();
+    });
     $('sh-kind').addEventListener('click', e => {
         const b = e.target.closest('[data-kind]');
         if (!b || !st.edit) return;
@@ -656,7 +707,51 @@
             $('sh-date-label').textContent = `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. (${WD[d.getDay()]})`;
         }
         $('sh-repeat').value = ed.repeat || '';
+        renderAlerts();
     }
+    // ---------- 알림: 알림 없음·정시·10분 전…·직접 (여럿), 실제로 알릴 때를 아래에
+    function renderAlerts() {
+        const ed = st.edit;
+        $('sh-alert-box').hidden = !ed.remind;
+        renderOpts();
+        if (!ed.remind) return;
+        const own = ed.alerts.filter(a => !ALERT_PRESETS.includes(a));
+        $('sh-alerts').innerHTML = `<button type="button" class="sg${ed.alerts.length ? '' : ' on'}" data-al="none">알림 없음</button>`
+            + ALERT_PRESETS.map(a => `<button type="button" class="sg${ed.alerts.includes(a) ? ' on' : ''}" data-al="${a}">${beforeLabel(a)}</button>`).join('')
+            + own.map(a => `<button type="button" class="sg on" data-al="${a}" aria-label="${beforeLabel(a)} 빼기">${beforeLabel(a)} ✕</button>`).join('')
+            + `<button type="button" class="sg${$('sh-alert-cust').hidden ? '' : ' on'}" data-al="custom">직접…</button>`;
+        const t = parseWhen(ed.remind).getTime(), now = Date.now();
+        const times = [...ed.alerts].sort((a, b) => b - a).map(a => t - a * 60000).filter(x => x >= now - 60000);
+        $('sh-alert-hint').textContent = !ed.alerts.length ? '' : times.length
+            ? `🔔 ${times.map(x => whenLabel(whenStr(new Date(x)))).join(', ')}에 알림` + (times.length < ed.alerts.length ? ' (이미 지난 때는 건너뜀)' : '')
+            : '고른 알림은 모두 이미 지났어요';
+    }
+    $('sh-alerts').addEventListener('click', e => {
+        const b = e.target.closest('[data-al]');
+        if (!b) return;
+        const ed = st.edit, k = b.dataset.al;
+        if (k === 'none') ed.alerts = [];
+        else if (k === 'custom') $('sh-alert-cust').hidden = !$('sh-alert-cust').hidden;
+        else {
+            const a = Number(k);
+            if (ed.alerts.includes(a)) ed.alerts = ed.alerts.filter(x => x !== a);
+            else if (ed.alerts.length < ALERTS_MAX) ed.alerts = [...ed.alerts, a];
+            else { $('sh-msg').textContent = `알림은 ${ALERTS_MAX}개까지 정할 수 있어요.`; return; }
+        }
+        $('sh-msg').textContent = '';
+        renderAlerts();
+    });
+    $('sh-alert-add').addEventListener('click', () => {
+        const ed = st.edit, n = Math.round(Number($('sh-alert-n').value)), a = n * Number($('sh-alert-u').value);
+        if (!(n >= 1) || a > 30 * 1440) { $('sh-msg').textContent = '알림은 1분 전부터 30일 전까지 정할 수 있어요.'; return; }
+        if (!ed.alerts.includes(a)) {
+            if (ed.alerts.length >= ALERTS_MAX) { $('sh-msg').textContent = `알림은 ${ALERTS_MAX}개까지 정할 수 있어요.`; return; }
+            ed.alerts = [...ed.alerts, a];
+        }
+        $('sh-msg').textContent = '';
+        $('sh-alert-cust').hidden = true;
+        renderAlerts();
+    });
     $('sh-quick').addEventListener('click', e => {
         const b = e.target.closest('[data-q]');
         if (!b) return;
@@ -760,7 +855,7 @@
     $('sh-save').addEventListener('click', async () => {
         const ed = st.edit;
         if (!ed || ed.busy) return;
-        const body = { kind: ed.kind, to: ed.to, remind_at: ed.remind, repeat: ed.remind ? ed.repeat : '', pinned: $('sh-pin').checked };
+        const body = { kind: ed.kind, to: ed.to, remind_at: ed.remind, repeat: ed.remind ? ed.repeat : '', alerts: ed.alerts, pinned: $('sh-pin').checked };
         if (ed.kind === 'text') { body.body = $('sh-body').value; body.title = ''; }
         else {
             body.title = $('sh-title-in').value;
@@ -777,6 +872,7 @@
             $('sh-save').disabled = false;
             $('sh-save').textContent = '저장';
             $('sh-msg').textContent = msgOf(data);
+            $('sh-msg').scrollIntoView({ block: 'nearest' });
             return;
         }
         const id = ed.id || data.id;

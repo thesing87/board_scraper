@@ -80,7 +80,7 @@ assert shop not in ids(call('/api/ledger/memo', cookie=guest)[1])
 assert call('/api/ledger/memo', {'action': 'check', 'id': shop, 'item_id': m['items'][0]['id']}, guest)[0] == 400   # 못 보면 못 건드림
 out = memo.due()
 assert len(out) == 1 and out[0]['kind'] == 'new' and out[0]['user_ids'] == [U['예예']] and '임기범님이 메모를 남겼어요' in out[0]['title'], out
-assert '☐ 우유 · ☐ 계란' in out[0]['body'] and '알림' in out[0]['body'], out
+assert '☐ 우유 · ☐ 계란' in out[0]['body'] and '🕒' in out[0]['body'], out
 assert memo.due() == []     # 보낸 것은 비움
 
 # ---- 홈 카드: 예예에게 안 읽은 것 1, 맨 위
@@ -144,6 +144,26 @@ assert once not in ids(st) and weekly in ids(st)
 w = next(x for x in st['memos'] if x['id'] == weekly)
 assert w['remind_at'] == (datetime.strptime(later(minutes=5), '%Y-%m-%d %H:%M') + timedelta(days=7)).strftime('%Y-%m-%d %H:%M'), w
 assert memo._next_time('2026-01-31 08:00', 'month') == '2026-02-28 08:00' and memo._next_time('2026-12-15 08:00', 'month') == '2027-01-15 08:00'
+
+# ---- 알림(먼저 알리기): 시간보다 몇 분 먼저 여러 번, 이미 지난 알릴 때(하루 전)는 안 보냄, 알림 없음은 조용히 지난 메모로
+code, r = call('/api/ledger/memo', {'action': 'add', 'body': '치과', 'remind_at': later(hours=3), 'alerts': [0, 60, 1440, 60]}, admin)
+assert code == 200, r
+early = r['id']
+code, r = call('/api/ledger/memo', {'action': 'add', 'body': '조용히', 'remind_at': later(hours=3), 'alerts': []}, admin)
+quiet = r['id']
+st = call('/api/ledger/memo', cookie=admin)[1]
+assert next(x for x in st['memos'] if x['id'] == early)['alerts'] == [0, 60, 1440] and next(x for x in st['memos'] if x['id'] == quiet)['alerts'] == []
+memo.due()
+assert memo.due(datetime.now() + timedelta(minutes=30)) == []          # 하루 전은 이미 지남
+out = [o for o in memo.due(datetime.now() + timedelta(hours=2, minutes=1)) if o['memo_id'] != shop]   # 장보기도 이때
+assert [o['memo_id'] for o in out] == [early] and out[0]['body'].startswith('1시간 뒤 · 🕒'), out
+assert memo.due(datetime.now() + timedelta(hours=2, minutes=2)) == []
+out = memo.due(datetime.now() + timedelta(hours=3, minutes=1))
+assert [o['memo_id'] for o in out] == [early] and '뒤 ·' not in out[0]['body'], out
+assert {early, quiet} & set(ids(call('/api/ledger/memo', cookie=admin)[1])) == set()   # 둘 다 지난 메모로
+for bad in ({'alerts': [-1]}, {'alerts': [99999]}, {'alerts': 'x'}, {'alerts': [1, 2, 3, 4, 5, 6]}):
+    assert call('/api/ledger/memo', {'action': 'add', 'body': 'a', 'remind_at': later(hours=1), **bad}, admin)[0] == 400, bad
+assert memo._before_label(90) == '1시간 30분' and memo._before_label(1440) == '1일'
 
 # ---- 다시 알림: 누른 사람에게만
 code, r = call('/api/ledger/memo', {'action': 'snooze', 'id': weekly, 'minutes': 60}, yeye)

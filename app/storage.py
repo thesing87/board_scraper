@@ -462,6 +462,7 @@ def _create_schema(conn):
             pinned     INTEGER NOT NULL DEFAULT 0,
             remind_at  TEXT,
             repeat     TEXT NOT NULL DEFAULT '',
+            alerts     TEXT NOT NULL DEFAULT '0',
             fired_at   TEXT,
             done_at    TEXT,
             done_by    INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL,
@@ -722,6 +723,10 @@ def _add_missing_columns(conn):
             # 휴대폰 알림 종류 (앱 1.14부터 고름). 그전 앱은 근무표만
             conn.execute(f"ALTER TABLE duty_push_tokens ADD COLUMN {name} INTEGER NOT NULL DEFAULT {default}")
             log_msg(f"[DB] duty_push_tokens.{name} 컬럼 추가")
+    if 'alerts' not in {row['name'] for row in conn.execute("PRAGMA table_info(memos)")}:
+        # 메모 알림: 시간(remind_at)보다 몇 분 먼저 알릴지 ('0,30', ''이면 알림 없음). 그전 메모는 정시
+        conn.execute("ALTER TABLE memos ADD COLUMN alerts TEXT NOT NULL DEFAULT '0'")
+        log_msg("[DB] memos.alerts 컬럼 추가")
     if 'found_ids' not in {row['name'] for row in conn.execute("PRAGMA table_info(fm_seen)")}:
         conn.execute("ALTER TABLE fm_seen ADD COLUMN found_ids TEXT NOT NULL DEFAULT '[]'")
         log_msg("[DB] fm_seen.found_ids 컬럼 추가")

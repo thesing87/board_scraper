@@ -1,4 +1,4 @@
-"""메모 화면(/memo/): 목록(고정 → 새 메모·알림 예정 → 그 밖, 거르기·찾기) → 쓰기 창(글·체크리스트, 받는 사람, 알림 칩·반복, 고정) →
+"""메모 화면(/memo/): 목록(고정 → 새 메모 · 다가오는 일 → 그 밖, 거르기·찾기) → 쓰기 창(저장은 위, 받는 사람·시간·고정 칩을 펼쳐 고름, 알림(몇 분 전)) →
 메모 열기(읽음·체크·다시 알림·끝냄·지우기) → 지난 메모 → 설정(앱 안: 메모 알림 세 가지, 보관 일수, 홈 카드) → 휴대폰 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -46,7 +46,7 @@ try:
     assert vis('app') and vis('list-view') and vis('mnav')
     # ---- 목록: 고정 → 새 메모(안 읽은 것) → 그 밖, 체크리스트는 4개까지 + 'n개 더'
     assert cards() == [pin, shop, old], cards()
-    assert '나에게1' in txt('filters') and '새 메모·알림 예정' in txt('memos') and '…1개 더' in txt('memos')
+    assert '나에게1' in txt('filters') and '새 메모 · 다가오는 일' in txt('memos') and '예정' in txt('filters') and '…1개 더' in txt('memos')
     assert js(f"return document.querySelector('.sw[data-id=\"{shop}\"] .memo').classList.contains('unread')")
     click('#filters [data-f="me"]'); time.sleep(.2)
     assert cards() == [shop]
@@ -61,7 +61,7 @@ try:
     # ---- 열기: 읽음이 되고, 뒤로 가면 목록
     click(f'.sw[data-id="{shop}"] .memo'); time.sleep(1)
     assert vis('detail-view') and js("return location.hash") == f'#m{shop}' and '🔒 나에게' in txt('detail-to'), txt('detail-to')
-    assert '퇴근길 장보기' in txt('detail') and '알림없음' in txt('detail') and '고치기' in txt('detail-acts')   # 관리자는 고칠 수 있음
+    assert '퇴근길 장보기' in txt('detail') and '시간없음' in txt('detail') and '고치기' in txt('detail-acts')   # 관리자는 고칠 수 있음
     time.sleep(.5)
     with storage._db() as conn:
         assert conn.execute("SELECT 1 FROM memo_reads WHERE memo_id = ? AND user_id = ?", (shop, me['id'])).fetchone()
@@ -80,23 +80,42 @@ try:
     for i, t in enumerate(['사과', '휴지']):
         js(f"const e = document.querySelector('#sh-items [data-item=\"{i}\"]'); e.value = '{t}'; e.dispatchEvent(new Event('input', {{bubbles: true}}))")
     assert js("return document.querySelectorAll('#sh-items input').length") == 3
+    # 저장은 맨 위, 받는 사람·시간·고정은 접힌 칩 → 누른 것만 펼침
+    assert js("return document.getElementById('sh-save').closest('.sh-top') !== null") and not vis('pn-to') and not vis('pn-when')
+    assert txt('opt-to') == '👥 모두' and txt('opt-when') == '🕒 시간', (txt('opt-to'), txt('opt-when'))
+    click('#opt-to'); time.sleep(.1)
+    assert vis('pn-to') and not vis('pn-when')
     click(f'#sh-to [data-to="{yy["id"]}"]'); time.sleep(.1)
     assert '예예와 나만 볼 수 있어요' in txt('sh-to-note') and "'새 메모' 알림" in txt('sh-to-note'), txt('sh-to-note')
+    click('#opt-when'); time.sleep(.1)
+    assert vis('pn-when') and not vis('pn-to') and '🔒 예예' in txt('opt-to') and js("return document.getElementById('opt-to').classList.contains('set')")
     click('#sh-quick [data-q="m8"]'); time.sleep(.1)
     assert vis('sh-when')
     # 날짜는 한 줄 전체에 요일까지 (휴대폰에서 잘리지 않게), 시각·반복은 아랫줄
     assert js(r"return /^\d{4}\. \d{1,2}\. \d{1,2}\. \([일월화수목금토]\)$/.test(document.getElementById('sh-date-label').textContent)"), txt('sh-date-label')
     assert js("return document.querySelector('.date-box').offsetWidth > document.getElementById('sh-time').offsetWidth * 1.8")
     js("const r = document.getElementById('sh-repeat'); r.value = 'week'; r.dispatchEvent(new Event('change'))")
-    click('#sh-pin'); click('#sh-save'); time.sleep(1.5)
+    # 알림: 시간을 정하면 보이고 기본은 정시. 30분 전을 더하고, 직접 2시간 전을 넣고, 정시는 뺌 → 알릴 때 안내
+    assert vis('sh-alert-box') and js("return [...document.querySelectorAll('#sh-alerts .sg.on')].map(b => b.textContent)") == ['정시']
+    click('#sh-alerts [data-al="30"]'); click('#sh-alerts [data-al="custom"]'); time.sleep(.1)
+    assert vis('sh-alert-cust')
+    js("document.getElementById('sh-alert-n').value = '2'; document.getElementById('sh-alert-u').value = '60'")
+    click('#sh-alert-add'); click('#sh-alerts [data-al="0"]'); time.sleep(.1)
+    assert js("return [...document.querySelectorAll('#sh-alerts .sg.on')].map(b => b.textContent)") == ['30분 전', '2시간 전 ✕'], txt('sh-alerts')
+    assert '06:00' in txt('sh-alert-hint') and '07:30' in txt('sh-alert-hint'), txt('sh-alert-hint')
+    assert '🔔 2시간 전, 30분 전' in txt('opt-when') and '매주' in txt('opt-when'), txt('opt-when')
+    click('#opt-pin'); time.sleep(.1)
+    assert txt('opt-pin') == '📌 고정'
+    click('#sh-save'); time.sleep(1.5)
     assert not vis('sheet-wrap')
     with storage._db() as conn:
         m = conn.execute("SELECT * FROM memos WHERE title = '주말 장보기'").fetchone()
-        assert m and m['kind'] == 'check' and m['private'] == 1 and m['pinned'] == 1 and m['repeat'] == 'week' and m['remind_at'].endswith(' 08:00'), dict(m)
+        assert m and m['kind'] == 'check' and m['private'] == 1 and m['pinned'] == 1 and m['repeat'] == 'week' and m['remind_at'].endswith(' 08:00') and m['alerts'] == '30,120', dict(m)
         assert [r[0] for r in conn.execute("SELECT text FROM memo_items WHERE memo_id = ? ORDER BY position", (m['id'],))] == ['사과', '휴지']
     weekend = m['id']
     assert cards()[:2] == [pin, weekend] or cards()[:2] == [weekend, pin], cards()
     assert '매주' in js(f"return document.querySelector('.sw[data-id=\"{weekend}\"]').textContent")
+    assert '🔔2' in js(f"return document.querySelector('.sw[data-id=\"{weekend}\"]').textContent")
     # 빈 글은 거절
     click('#add-btn'); click('#sh-save'); time.sleep(.8)
     assert vis('sheet-wrap') and '메모 내용을 써 주세요' in txt('sh-msg')
