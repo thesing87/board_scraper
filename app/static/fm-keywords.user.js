@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.10.2
+// @version      1.10.4
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -245,7 +245,9 @@
         /* 게시판 모아보기: PC는 줄 아래로 펼치는 창, 휴대폰은 줄 위로 올라오는 창 */
         .collect { position: absolute; background: #fff; color: #4A1B0C; border: 1px solid #F0997B; border-radius: 10px; box-shadow: 0 6px 20px rgba(74, 27, 12, .18);
             display: flex; flex-direction: column; overflow: hidden; text-align: left; }
-        .top .collect { top: calc(100% + 4px); left: 12px; width: 680px; max-width: calc(100vw - 24px); max-height: min(70vh, 640px); }
+        /* PC: 왼쪽 옆 창 — 줄 바로 아래부터 화면 끝까지, 본문(가운데)을 가리지 않게 (--fmbar-h는 줄 높이, --fmside-w는 본문 왼쪽 여백에 맞춘 폭) */
+        .top .collect { top: 100%; left: 0; width: var(--fmside-w, 340px); max-width: calc(100vw - 24px); height: calc(100vh - var(--fmbar-h, 44px));
+            border-radius: 0; border-left: 0; border-bottom: 0; box-shadow: 4px 0 16px rgba(74, 27, 12, .12); }
         .bottom .collect { bottom: 100%; left: 0; right: 0; border-radius: 14px 14px 0 0; border-bottom: 0; max-height: 65vh; box-shadow: 0 -6px 20px rgba(74, 27, 12, .18); }
         .cdim { position: fixed; inset: 0; background: rgba(74, 27, 12, .25); z-index: 2147482999; }
         .chd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; background: #FFF6F2; border-bottom: 1px solid #F5C4B3; flex: 0 0 auto; }
@@ -688,6 +690,25 @@
             render();
         }, () => {});
     }
+    // PC 왼쪽 옆 창 폭: 화면 가운데 본문의 왼쪽 여백만큼 (가장 바깥의 화면보다 좁은 칸의 왼쪽 끝 - 8px), 280~520px.
+    // 여백이 280px보다 좁으면 280px로 본문을 조금 덮음
+    function sideWidth(barBottom) {
+        let el = document.elementFromPoint(innerWidth / 2, Math.min(innerHeight - 1, barBottom + 80));
+        let left = 0;
+        while (el && el !== document.body && el !== document.documentElement) {
+            if (el !== host) {
+                const r = el.getBoundingClientRect();
+                if (r.width < innerWidth * 0.96 && r.width > 200) left = r.left;
+            }
+            el = el.parentElement;
+        }
+        return Math.round(Math.max(280, Math.min(520, left - 8)));
+    }
+    // 창 크기를 바꾸면 여백도 바뀌므로 다시 잼
+    window.addEventListener('resize', () => {
+        const bar = root.querySelector('.bar');
+        if (!MOBILE && bar && root.querySelector('.collect')) bar.style.setProperty('--fmside-w', sideWidth(bar.getBoundingClientRect().bottom) + 'px');
+    });
     function closeCollect() { GM_setValue(KEY_COLLECT_OPEN, 0); if (collect) { collect = null; render(); } }
     // 기억해 둔 모아보기를 다시 엶 (그 게시판이 없어졌으면 잊음). 다른 화면에서 닫았으면 이 화면도 닫음
     function restoreCollect() {
@@ -815,7 +836,7 @@
         }
         if (!message && !folded && !(compact && !MOBILE) && canAdd()) html = html.replace(/<\/div>$/, pickerHtml() + '</div>');
         if (!message && !folded && !(compact && !MOBILE) && archiveOpen) html = html.replace(/<\/div>$/, archivePickerHtml() + '</div>');
-        // 모아보기: PC는 줄 아래로 펼치는 창, 휴대폰은 줄 위로 올라오는 창 (뒤를 어둡게, 누르면 닫힘)
+        // 모아보기: PC는 줄 아래 왼쪽 옆 창(뒤 어둡게 없음), 휴대폰은 줄 위로 올라오는 창 (뒤를 어둡게, 누르면 닫힘)
         const showCollect = !message && !folded && !(compact && !MOBILE) && !!collect;
         if (showCollect) html = (MOBILE && !collect.mini ? '<div class="cdim" data-cclose></div>' : '') + html.replace(/<\/div>$/, collectHtml() + '</div>');
         // 다시 그려도 모아보기 목록의 스크롤 자리는 그대로
@@ -828,6 +849,10 @@
         // 얇은 줄일 때는 여백을 그대로 둠: 스크롤 중에 여백이 바뀌면 보고 있던 글이 위아래로 덜컹거림 (맨 위는 원래 줄이 덮음)
         if (compact && !MOBILE && !message) return;
         const bar = root.querySelector('.bar');
+        if (!MOBILE) {
+            bar.style.setProperty('--fmbar-h', bar.getBoundingClientRect().height + 'px');
+            if (root.querySelector('.collect')) bar.style.setProperty('--fmside-w', sideWidth(bar.getBoundingClientRect().bottom) + 'px');
+        }
         const mini = root.querySelector('.cmini');
         const height = bar.getBoundingClientRect().height + (mini ? mini.getBoundingClientRect().height : 0);
         document.documentElement.style.setProperty(MOBILE ? 'padding-bottom' : 'padding-top', height + 'px', 'important');

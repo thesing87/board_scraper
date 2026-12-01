@@ -1,4 +1,4 @@
-"""FM키워드 줄 1.10.0~1.10.2 게시판 모아보기 (1.10.1: 직접 닫기 전까지 다른 화면에서도 계속 열려 있음, 1.10.2: 휴대폰은 다른 화면에서 접힌 한 줄로): 게시판(묶음) 이름을 누르면(휴대폰은 칩 맨 앞 '모아보기') 그 게시판 모든 키워드의
+"""FM키워드 줄 1.10.0~1.10.4 게시판 모아보기 (1.10.3: PC는 왼쪽 옆 창, 1.10.4: 그 폭은 본문 왼쪽 여백만큼, 1.10.1: 직접 닫기 전까지 다른 화면에서도 계속 열려 있음, 1.10.2: 휴대폰은 다른 화면에서 접힌 한 줄로): 게시판(묶음) 이름을 누르면(휴대폰은 칩 맨 앞 '모아보기') 그 게시판 모든 키워드의
 안 읽은 새 글을 한 목록으로. 제목은 키워드 줄이 검색 결과에서 보낸 것(fm_found)을 /api/fm-found로 받음 (에펨코리아에 요청하지 않음).
 같은 글은 한 줄에 키워드 꼬리표를 모두, 최신순·키워드별, 글을 열면 읽음·글 화면 이전·다음이 이 목록 순서·'목록'으로 돌아오면 다시 열림,
 모두 읽음, 안 열어 본 키워드 안내. 에펨코리아에는 접속하지 않도록 로컬 페이지에서 GM_* 함수를 흉내 내어 시험"""
@@ -37,7 +37,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.2' in script
+assert '// @version      1.10.4' in script
 
 # 서버: 기준보다 큰 찾은 글 제목 (읽음은 줄이 거름), 없는 게시판은 404
 with urllib.request.urlopen(f'{BASE}/api/fm-found?group={car}') as r:
@@ -96,6 +96,20 @@ try:
     assert '키워드 3개 중 2개에서' in js(f"return {R}.querySelector('.collect .csub').textContent")
     foot = js(f"return [...{R}.querySelectorAll('.collect .cfoot a.chip')].map(a => a.textContent)")
     assert foot == ['싼타페'], foot
+    # 1.10.3 PC: 줄 바로 아래 왼쪽 옆 창, 화면 아래 끝까지, 뒤 어둡게 없음
+    side = js(f"const r = {R}.querySelector('.collect').getBoundingClientRect(), b = {R}.querySelector('.bar').getBoundingClientRect(); return [r.left, r.width, Math.round(r.top - b.bottom), Math.round(innerHeight - r.bottom)]")
+    assert side[0] == 0 and 280 <= side[1] <= 520 and abs(side[2]) <= 1 and abs(side[3]) <= 1, side
+    # 1.10.4: 가운데 본문의 왼쪽 여백에 맞춘 폭 (창 크기를 바꾸면 다시 잼), 280~520px
+    iw = js("return innerWidth")
+    for w in [x for x in (200, 400, 600) if iw - 2 * x > 220]:
+        got = js(f"""let c = document.getElementById('fakewrap'); if (!c) {{ c = document.createElement('div'); c.id = 'fakewrap';
+            c.style.cssText = 'position:fixed;top:0;bottom:0;left:50%;background:#eee;z-index:1'; document.body.appendChild(c); }}
+            c.style.width = (innerWidth - 2 * {w}) + 'px'; c.style.marginLeft = -(innerWidth / 2 - {w}) + 'px';
+            window.dispatchEvent(new Event('resize'));
+            return [Math.round({R}.querySelector('.collect').getBoundingClientRect().width), c.getBoundingClientRect().left]""")
+        assert abs(got[0] - max(280, min(520, got[1] - 8))) <= 1, (w, got)
+    js("document.getElementById('fakewrap').remove()")
+    assert not js(f"return {R}.querySelector('.cdim')")
     # 창이 열려 있는 동안 스크롤해도 얇은 줄로 바뀌지 않음, Esc로 닫힘
     js("window.scrollTo(0, 400)"); time.sleep(.3); js("window.scrollTo(0, 800)"); time.sleep(.3)
     assert js(f"return !!{R}.querySelector('.collect') && !{R}.querySelector('.bar.compact')")
