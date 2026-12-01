@@ -228,8 +228,26 @@ try:
     wait(lambda: vis('list-view') and len(keys()) == 3)
     assert vis('list-view') and len(keys()) == 3 and all(r['symbol'] != '005930' for r in stocks.manual_rows())
 
+    # ---- 자산 추이: 목록의 '자산 추이 보기' → 그래프·달력·월별, 어림 구간(기록 전) 표시, 날짜를 누르면 그날 내용, 뒤로 목록
+    stocks.record_history(stocks.state())
+    d.get(BASE + '/stocks/')
+    wait(lambda: vis('t-open') and '3개월' in txt('t-top'))
+    click('#t-open')
+    wait(lambda: vis('trend-view') and js("return !!document.querySelector('#t-chart svg')"))
+    assert '전은 어림' in txt('t-legend') and txt('t-range-lbl') == '3개월 동안', txt('t-legend')
+    click('#t-prev')    # 앞 달은 어림한 날들 (≈)
+    assert js("return document.querySelectorAll('#t-cal .cell.est').length") > 0 and not js("return document.getElementById('t-calnote').hidden")
+    cell = js("const c = [...document.querySelectorAll('#t-cal .cell[data-k]')][2]; c.click(); return c.dataset.k")
+    assert js("return document.querySelector('#t-cal .cell.sel').dataset.k") == cell and '어림' in txt('t-day') and '평가금액' in txt('t-day')
+    assert js("return document.querySelectorAll('#t-months .mrow').length") == 12 and '올해' in txt('t-ysum')
+    click('#t-ranges [data-r="1y"]'); click('#t-modes [data-m="pl"]')
+    assert txt('t-range-lbl') == '1년 동안' and '총 수익' in txt('t-legend')
+    d.save_screenshot(os.path.join(SHOTS, '4b_trend.png'))
+    click('#t-back')
+    wait(lambda: vis('list-view'))
+
     # ---- 휴대폰 폭: 가로로 넘치지 않음 (목록·상세·추가 창)
-    for path in ('/stocks/', '/stocks/#toss-AAPL'):
+    for path in ('/stocks/', '/stocks/#toss-AAPL', '/stocks/#trend'):
         d.get(BASE + path); time.sleep(2)
         assert js("return document.documentElement.scrollWidth <= innerWidth"), path
     d.get(BASE + '/stocks/'); time.sleep(1.5)

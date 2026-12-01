@@ -1769,7 +1769,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, **(result or {})})
 
     def _handle_stocks_get(self, user, pure_path, query):
-        """주식 (가계부 관리자만): /api/ledger/stocks (전체) · /summary (YeYe홈 카드) · /detail?key= · /candles?symbol=&range= · /search?q="""
+        """주식 (가계부 관리자만): /api/ledger/stocks (전체) · /summary (YeYe홈 카드) · /history (자산 추이) · /detail?key= · /candles?symbol=&range= · /search?q="""
         if not user['admin']:
             self._send_json(403, False, '❌ 관리자만 볼 수 있어요.')
             return
@@ -1780,6 +1780,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._stocks_reply(stocks.state)
         elif pure_path == '/api/ledger/stocks/summary':
             self._stocks_reply(stocks.summary)
+        elif pure_path == '/api/ledger/stocks/history':
+            self._stocks_reply(stocks.history_view)
         elif pure_path == '/api/ledger/stocks/detail':
             self._stocks_reply(lambda: stocks.detail(q('key')))
         elif pure_path == '/api/ledger/stocks/candles':

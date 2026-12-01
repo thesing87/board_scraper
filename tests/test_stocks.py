@@ -267,6 +267,25 @@ assert [p for p, _ in log].count('/api/v1/stocks/all') == n
 code, q = call('/api/ledger/stocks/quote?symbol=035720', cookie=admin)
 assert code == 200 and q['price'] == 38900
 
+# ---- 자산 추이: 첫 기록 전 1년은 지금 수량 × 그날 종가로 어림(한 번만 만들어 둠), 하루 손익은 앞 줄과의 총 수익 차이, 그날 오른·내린 종목
+stocks.clear_cache()
+today = datetime.now(stocks.KST).strftime('%Y-%m-%d')
+assert stocks.record_history(stocks.state())
+code, h = call('/api/ledger/stocks/history', cookie=admin)
+assert code == 200 and h['record_start'] == today, h.get('record_start')
+days_ = h['days']
+est = [d for d in days_ if d['est']]
+assert len(est) == stocks.EST_DAYS and not days_[-1]['est'] and days_[-1]['day'] == today, (len(est), days_[-1])
+assert all(d['day'] < today for d in est) and [d['day'] for d in days_] == sorted(d['day'] for d in days_)
+assert days_[0]['dpl'] is None and all(d['dpl'] == d['pl'] - p['pl'] for p, d in zip(days_, days_[1:]))
+assert len({d['purchase'] for d in est}) == 1   # 원금은 그대로
+# 가짜 종가는 하루 지날 때마다 1씩 내려감(오늘 200, 어제 201…) → 어림 구간은 날마다 모두 내림
+assert all(d['dpl'] < 0 and d['down'] and not d['up'] for d in est[1:]), est[1]
+assert est[-1]['down'][0][0] in ('삼성전자', '애플', '카카오'), est[-1]
+n = [p for p, _ in log].count('/api/v1/candles')
+assert call('/api/ledger/stocks/history', cookie=admin)[1]['days'] == days_
+assert [p for p, _ in log].count('/api/v1/candles') == n                  # 어림은 다시 만들지 않음
+
 # ---- 토큰이 무효가 되면(다른 곳에서 새로 받음) 한 번만 새로 받아 다시 · 429는 쉬고 다시 · 403은 허용 IP 안내
 stocks.clear_cache()
 fake['valid'] = 'other'

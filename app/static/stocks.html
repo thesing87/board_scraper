@@ -54,6 +54,8 @@
                 <!-- 비중: 얇은 막대와 '비중 보기' 한 줄만, 누르면 비중 화면(#weight) -->
                 <div class="w-bar" id="w-bar" aria-hidden="true" hidden></div>
                 <button type="button" class="w-open" id="w-open" hidden><span>비중 보기 <small id="w-top"></small></span><span class="chev">›</span></button>
+                <!-- 자산 추이: 누르면 자산 추이 화면(#trend). 옆에 최근 3개월 손익 -->
+                <button type="button" class="w-open" id="t-open" hidden><span>자산 추이 보기 <small id="t-top"></small></span><span class="chev">›</span></button>
             </section>
             <section class="sec">
                 <!-- 필터는 늘 두 줄: 위는 국내·해외 + 보기 버튼(오른쪽 끝), 아래는 계좌·정렬 (폭에 따라 꺾이는 자리가 바뀌지 않게) -->
@@ -93,6 +95,38 @@
                 <div class="w-body"><div class="w-pie" id="w-pie"></div><div class="w-legend" id="w-legend"></div></div>
                 <p class="foot left" id="w-note"></p>
             </section>
+        </div>
+
+        <!-- 자산 추이 (#trend): 날마다 남긴 기록(stock_history), 첫 기록 전 1년은 지금 수량 × 그날 종가로 어림(흐린 선·≈).
+             모든 계좌·국내외 합계 (목록의 필터는 안 걸림) -->
+        <div id="trend-view" hidden>
+            <button type="button" class="back" id="t-back">‹ 목록</button>
+            <section class="sec">
+                <div class="w-head"><b>자산 추이</b><div class="w-modes" id="t-modes">
+                    <button type="button" data-m="value">평가금액</button><button type="button" data-m="pl">수익</button>
+                </div></div>
+                <div class="big" id="t-big">–</div>
+                <div class="line"><span class="lbl" id="t-range-lbl"></span> <b id="t-change"></b></div>
+                <div class="chart t-chart" id="t-chart"></div>
+                <div class="t-legend" id="t-legend"></div>
+                <div class="ranges" id="t-ranges">
+                    <button type="button" data-r="1m">1개월</button><button type="button" data-r="3m">3개월</button><button type="button" data-r="6m">6개월</button><button type="button" data-r="1y">1년</button><button type="button" data-r="all">전체</button>
+                </div>
+            </section>
+            <section class="sec" id="t-cal-sec">
+                <div class="cal-head"><b>손익 달력 <small>만 원</small></b>
+                    <div class="cal-nav"><button type="button" id="t-prev" aria-label="앞 달">‹</button><b id="t-mon"></b><button type="button" id="t-next" aria-label="다음 달">›</button></div></div>
+                <div class="cal-sum" id="t-calsum"></div>
+                <div class="cal" id="t-cal"></div>
+                <div class="cal-est" id="t-calnote" hidden>≈ 표시는 기록 전이라 어림한 날</div>
+                <div class="t-day" id="t-day"></div>
+            </section>
+            <section class="sec">
+                <div class="w-head"><b>월별 손익</b><span class="lbl" id="t-ysum"></span></div>
+                <div class="months" id="t-months"></div>
+                <p class="foot left">하루 손익 = 그날 끝 총 수익 − 전날 끝 총 수익 (사고판 돈은 빼고 셈). 토요일에는 금요일 밤 미국장이 들어가요.</p>
+            </section>
+            <p class="foot" id="t-foot"></p>
         </div>
 
         <!-- 상세 -->

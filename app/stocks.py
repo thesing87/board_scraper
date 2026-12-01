@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 from config import log_msg, short_err, OUTPUT_DIR, TOSS_CLIENT_ID, TOSS_CLIENT_SECRET
-from storage import _db, _now
+from storage import _db, _now, _get_meta, _set_meta
 
 API = 'https://openapi.tossinvest.com'
 TIMEOUT = 15
@@ -45,6 +45,10 @@ TX_PAGES = 5                     # 거래 내역은 최근 것부터 100건씩 �
 # 차트 기간: (봉 단위, 봉 수). 1일은 분봉을 이어 받아 마지막 거래 시간대만
 RANGES = {'1d': ('1m', 600), '1w': ('1d', 6), '1m': ('1d', 23), '3m': ('1d', 66), '1y': ('1d', 250), 'all': ('1d', 2000)}
 CHART_POINTS = 300               # 화면에 보낼 점 수 (넘으면 고르게 솎음)
+EST_DAYS = 365                   # 자산 추이: 첫 기록 전 이만큼을 어림
+EST_META = 'stock_history_est_until'
+EST_RETRY = 600                  # 어림을 못 만들었으면 이만큼(초) 뒤 다시
+MOVERS = 3                       # 자산 추이 하루의 오른·내린 종목 수
 KST = timezone(timedelta(hours=9))
 
 
@@ -558,6 +562,134 @@ def history(days=3660):
     since = (datetime.now(KST) - timedelta(days=days)).strftime('%Y-%m-%d')
     with _db() as conn:
         return [dict(r) for r in conn.execute("SELECT day, value, purchase, pl, day_pl, cash FROM stock_history WHERE day >= ? ORDER BY day", (since,))]
+
+
+def _daily_closes(symbol, since):
+    """일봉 종가 {시장 날짜 'YYYY-MM-DD': 종가} (since 날부터)"""
+    got, before = [], None
+    while True:
+        params = {'symbol': symbol, 'interval': '1d', 'count': 200}
+        if before:
+            params['before'] = before
+        res = _call('/api/v1/candles', params) or {}
+        page = res.get('candles') or []
+        got += page
+        before = res.get('nextBefore')
+        if not page or not before or str(page[-1].get('timestamp') or '')[:10] < since:
+            break
+    out = {}
+    for c in got:
+        day, close = str(c.get('timestamp') or '')[:10], _num(c.get('closePrice'), None)
+        if day >= since and close:
+            out[day] = close
+    return out
+
+
+def estimate_history(s, until):
+    """기록 전 어림: until(첫 기록 날, 한국 날짜) 전 EST_DAYS일을 지금 보유 수량 × 그날 종가로. 원금은 지금 그대로(그동안 사고판 적 없다고 봄),
+    원화 환산은 지금 환율. 한국 날짜 D의 값 = 국내 D 종가 + 미국 D-1(미국 날짜) 종가 — 자산 추이 기록처럼 그날 끝(미국장은 새벽에 끝남) 기준.
+    종가가 있는 날만 한 줄 (주말·휴장일은 없음). 현재가가 없는 종목은 평균 단가 그대로"""
+    end = datetime.strptime(until, '%Y-%m-%d')
+    start = (end - timedelta(days=EST_DAYS)).strftime('%Y-%m-%d')
+    since = (end - timedelta(days=EST_DAYS + 10)).strftime('%Y-%m-%d')   # 첫날 앞 종가도 (그 전날과 비교하게)
+    series = []
+    for i in s['items']:
+        if i['price'] is None or not i['quantity']:
+            series.append((i, {}))
+            continue
+        closes = _daily_closes(i['symbol'], since)
+        if i['country'] == 'US':
+            closes = {(datetime.strptime(d, '%Y-%m-%d') + timedelta(days=1)).strftime('%Y-%m-%d'): v for d, v in closes.items()}
+        series.append((i, closes))
+    days = sorted({d for _, c in series for d in c if d < until})
+    last = {}
+    rows = []
+    for d in days:
+        for n, (_, c) in enumerate(series):
+            if d in c:
+                last[n] = c[d]
+        if d < start:
+            continue
+        items, value = [], 0.0
+        for n, (i, c) in enumerate(series):
+            fx = i['value_krw'] / i['value'] if i['value'] else 1.0
+            # 종가가 아직 없는 날(상장 전 등)은 지금 값 그대로
+            v = i['quantity'] * last[n] * fx if n in last else i['value_krw']
+            value += v
+            items.append({'key': i['key'], 'name': i['name'], 'value': round(v), 'pl': round(v - i['purchase_krw'])})
+        purchase = sum(i['purchase_krw'] for i in s['items'])
+        rows.append((d, round(value), round(purchase), round(value - purchase), json.dumps(items, ensure_ascii=False)))
+    with _db() as conn, conn:
+        conn.execute("DELETE FROM stock_history_est")
+        conn.executemany("INSERT INTO stock_history_est(day, value, purchase, pl, items_json) VALUES(?, ?, ?, ?, ?)", rows)
+        _set_meta(conn, EST_META, until)
+    return len(rows)
+
+
+_est_failed = {'at': 0.0}
+
+
+def _ensure_estimate(until):
+    """어림이 아직 없으면 (첫 기록 날이 바뀌었으면) 만듦. 토스를 못 받으면 잠시 뒤 다시"""
+    with _db() as conn:
+        done = _get_meta(conn, EST_META)
+    if done == until or time.time() - _est_failed['at'] < EST_RETRY:
+        return
+    try:
+        s = state()
+        if s['errors'] or not s['items']:
+            raise TossError(0, 'state', '; '.join(s['errors']) or '종목 없음')
+        n = estimate_history(s, until)
+        log_msg(f"[주식] 자산 추이 어림 {n}일 ({until} 전)", "INFO")
+    except Exception as e:
+        _est_failed['at'] = time.time()
+        log_msg(f"[주식] 자산 추이 어림 실패: {short_err(e)}", "WARN")
+
+
+def _movers(items, prev):
+    """그날 종목별 등락 (전날과의 수익 차이 ÷ 전날 평가). 같은 이름은 합침. ([[이름, 등락]] 오른 것, 내린 것)"""
+    before = {}
+    for p in prev:
+        before[p['key']] = p
+    by_name = {}
+    for i in items:
+        p = before.get(i['key'])
+        if not p or not p['value']:
+            continue
+        g = by_name.setdefault(i['name'], [0.0, 0.0])
+        g[0] += i['pl'] - p['pl']
+        g[1] += p['value']
+    rates = sorted(((name, d / v) for name, (d, v) in by_name.items() if v), key=lambda x: -x[1])
+    ups = [[n, round(r, 5)] for n, r in rates if round(r * 1000) > 0][:MOVERS]
+    downs = [[n, round(r, 5)] for n, r in reversed(rates) if round(r * 1000) < 0][:MOVERS]
+    return ups, downs
+
+
+def history_view(now=None):
+    """자산 추이 화면: 하루 한 줄 [{day, value, purchase, pl, dpl, est, up, down}] (오래된 것부터).
+    첫 기록 전은 어림(est). 하루 손익(dpl) = 그날 총 수익 − 앞 줄 총 수익 (사고판 돈은 원금과 함께 움직여 빠짐)"""
+    now = (now or datetime.now().astimezone()).astimezone(KST)
+    with _db() as conn:
+        real = [dict(r) for r in conn.execute("SELECT day, value, purchase, pl, items_json FROM stock_history ORDER BY day")]
+    first = real[0]['day'] if real else now.strftime('%Y-%m-%d')
+    if configured():
+        _ensure_estimate(first)
+    with _db() as conn:
+        est = [dict(r) for r in conn.execute("SELECT day, value, purchase, pl, items_json FROM stock_history_est WHERE day < ? ORDER BY day", (first,))]
+    out, prev = [], None
+    for r, is_est in [(r, True) for r in est] + [(r, False) for r in real]:
+        try:
+            items = json.loads(r['items_json'] or '[]')
+        except ValueError:
+            items = []
+        row = {'day': r['day'], 'value': round(r['value']), 'purchase': round(r['purchase']), 'pl': round(r['pl']), 'est': is_est,
+               'dpl': None, 'up': [], 'down': []}
+        if prev:
+            row['dpl'] = row['pl'] - prev[0]['pl']
+            row['up'], row['down'] = _movers(items, prev[1])
+        out.append(row)
+        prev = (row, items)
+    return {'days': out, 'record_start': first if real else None}
 
 
 def summary():

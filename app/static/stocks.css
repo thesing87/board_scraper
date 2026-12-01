@@ -185,3 +185,53 @@ code { font-size: 12px; background: var(--soft); padding: 1px 4px; border-radius
 .preview { margin-top: 12px; padding: 9px 10px; background: var(--soft); border-radius: 8px; font-size: 13px; }
 .sheet-btns { display: flex; gap: 8px; margin-top: 14px; }
 .sheet-btns button { flex: 1; height: 42px; }
+
+/* 자산 추이 (#trend): 그래프(첫 기록 전 어림 구간은 흐린 선, 기록 시작에 주황 점선) · 손익 달력 · 월별 */
+.t-chart { margin-top: 14px; }
+.t-tip { position: absolute; top: -8px; transform: translateX(-50%); background: var(--text); color: #fff; font-size: 11.5px; padding: 4px 8px;
+    border-radius: 6px; white-space: nowrap; line-height: 1.4; pointer-events: none; z-index: 1; }
+.t-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--muted); margin: 2px 0 8px; }
+.t-legend i { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--text); vertical-align: middle; margin-right: 4px; }
+.t-legend i.dash { border-top: 2px dashed var(--faint); }
+.t-legend i.faint { opacity: .38; }
+.t-legend .est { margin-left: auto; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; }
+.cal-head > b { font-size: 15px; }
+.cal-head > b small { font-size: 11.5px; font-weight: 400; color: var(--faint); margin-left: 2px; }
+.cal-nav { display: flex; align-items: center; gap: 2px; }
+.cal-nav button { width: 30px; height: 30px; padding: 0; border: 0; background: none; font-size: 18px; color: var(--muted); }
+.cal-nav button:disabled { opacity: .3; cursor: default; }
+.cal-nav b { font-size: 14.5px; min-width: 92px; text-align: center; }
+.cal-sum { font-size: 13px; margin: 6px 0 8px; }
+.cal-sum b { font-variant-numeric: tabular-nums; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.cal .wd { font-size: 11px; color: var(--faint); text-align: center; padding-bottom: 2px; }
+.cal .wd.sun { color: #D46A6A; }
+.cal .wd.sat { color: #6A8FD4; }
+.cell { height: 46px; border-radius: 8px; padding: 4px 1px 0; display: flex; flex-direction: column; align-items: center; gap: 2px; border: 1.5px solid transparent;
+    background: none; font: inherit; color: inherit; cursor: pointer; min-width: 0; }
+.cell .d { color: var(--muted); font-size: 11px; }
+.cell .v { font-size: 10.5px; font-weight: 600; letter-spacing: -0.3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cell.off { cursor: default; }
+.cell.off .d { color: #C3C7CE; }
+.cell.sel { border-color: var(--text); }
+.cell.today .d { color: var(--text); font-weight: 700; }
+.cell.est .v::before { content: '≈'; font-weight: 400; margin-right: 1px; opacity: .7; }
+.cal-est { font-size: 11.5px; color: var(--faint); margin-top: 6px; }
+.t-day:not(:empty) { border-top: 1px solid var(--divider); margin-top: 10px; padding-top: 10px; }
+.t-day .day-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.t-day .day-top b { font-size: 14px; }
+.t-day .day-top .amt { font-weight: 700; font-variant-numeric: tabular-nums; }
+.t-day .kv { padding: 5px 0; font-size: 13px; }
+.est-tag { font-size: 11px; font-weight: 400; padding: 1px 6px; border-radius: 4px; background: #FFF6D6; color: #B45309; margin-left: 4px; }
+.movers { margin-top: 6px; display: grid; gap: 4px; }
+.mv { display: flex; justify-content: space-between; font-size: 13px; }
+.mv span:last-child { font-variant-numeric: tabular-nums; font-weight: 600; }
+.months { display: grid; gap: 2px; margin-top: 8px; }
+.mrow { display: grid; grid-template-columns: 58px 1fr 104px; align-items: center; gap: 8px; height: auto; padding: 4px 0; border: 0; border-radius: 0;
+    background: none; font-size: 13px; text-align: left; }
+.mrow .bar { height: 10px; position: relative; }
+.mrow .bar::before { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; border-left: 1px solid var(--border); }
+.mrow .bar i { position: absolute; top: 0; height: 100%; border-radius: 3px; }
+.mrow .amt { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.mrow .m-est { font-size: 10.5px; color: var(--faint); margin-left: 2px; }

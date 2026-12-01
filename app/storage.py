@@ -519,6 +519,15 @@ def _create_schema(conn):
             updated_at TEXT NOT NULL
         );
 
+        -- 기록 전 어림 (stocks.estimate_history): 첫 기록 날(until) 전 1년, 지금 보유 수량 × 그날 종가. 모양은 stock_history와 같음
+        CREATE TABLE IF NOT EXISTS stock_history_est (
+            day        TEXT PRIMARY KEY,
+            value      REAL NOT NULL,
+            purchase   REAL NOT NULL,
+            pl         REAL NOT NULL,
+            items_json TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS stock_manual (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
             broker     TEXT NOT NULL,
