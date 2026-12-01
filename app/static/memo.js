@@ -676,9 +676,10 @@
         renderQuick();
     };
     $('sh-date').addEventListener('change', whenChanged);
-    // 날짜 칸 어디를 눌러도 날짜 고르기 창 (투명한 칸을 못 누른 경우)
+    // 날짜 칸 어디를 눌러도 날짜 고르기 창 — 투명한 칸이 상자를 덮고 있어 클릭은 늘 그 칸으로 오는데,
+    // PC 크롬은 칸 안 달력 아이콘을 눌러야만 열리므로 직접 엶 (휴대폰도 같은 창이 한 번만 열림)
     document.querySelector('.date-box').addEventListener('click', e => {
-        if (e.target === $('sh-date')) return;
+        e.preventDefault();
         try { $('sh-date').showPicker(); } catch (err) { $('sh-date').focus(); }
     });
     $('sh-time').addEventListener('change', whenChanged);
