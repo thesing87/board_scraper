@@ -85,6 +85,11 @@
             </intent-filter>
         </activity>
 
+        <!-- 메모 알림의 단추: 확인 · 1시간 뒤 다시 · 내일 아침 (1.37부터) -->
+        <receiver
+            android:name=".MemoAction"
+            android:exported="false" />
+
         <!-- 업데이트 설치 결과 (확인 창 띄우기) -->
         <receiver
             android:name=".InstallReceiver"

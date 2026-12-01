@@ -40,13 +40,15 @@ import android.widget.Toast;
  * 페이지는 window.LedgerApp(Bridge)로 이 앱을 알아보고, 가계부의 '이 휴대폰 앱에 연결'을 누르면 연결 주소를 넘겨줌.
  * 다른 주소의 링크는 브라우저로 엶 (앱 안에는 홈·가계부·근무표·게임만)
  * 1.36부터: 네 번째 탭 '게임'(/games/ 게임 목록, 스도쿠도 이 탭 안에서). 기록은 그 휴대폰에만 (로그인 없음)
+ * 1.37부터: 근무표와 게임 사이에 '메모' 탭(/memo/). 안 읽은 메모 수를 탭에 빨간 수로 (페이지가 setMemoBadge),
+ * 메모 알림을 누르면 메모 탭에서 그 메모 (window.appOpenMemo)
  * 1.30부터: 좌우로 빠르게 밀면 옆 탭으로 (홈 · 가계부 · 근무표 순서), 페이지 맨 위에서 아래로 끌어 놓으면 그 탭을 새로 읽음.
  * 손가락을 댈 때 페이지의 window.appGesture(x, y)에 물어 봄 (창이 열렸거나 자기 밀기가 있는 곳이면 하지 않음)
  */
 public class MainActivity extends Activity implements Updater.Host {
     private static final int PICK_FILE = 1, PICK_PHOTO = 2;
-    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3;
-    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/"};
+    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3, TAB_MEMO = 4;
+    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/", "/memo/"};
     /** 이 탭으로 열기 (근무표 위젯을 누름) */
     static final String EXTRA_TAB = "tab";
     /** 근무표에서 이 날짜(yyyy-MM-dd)를 열기, 그 사람 근무표로 (한 달 위젯에서 날짜를 누름, 1.25부터) */
@@ -58,7 +60,7 @@ public class MainActivity extends Activity implements Updater.Host {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;                     // 지금 보이는 탭의 웹 화면
     private final WebView[] webs = new WebView[PATHS.length];
-    private final String[] loaded = {"", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
+    private final String[] loaded = {"", "", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
     // 앱이 탭에 새 페이지를 엶(홈 카드 → 가계부 그 기록 등): 다 읽으면 그 탭의 이전 기록을 지워, 뒤로가기가
     // 예전 가계부 페이지 전체로 돌아가지 않고 페이지 안의 열린 것을 닫은 뒤 홈 탭으로 감
     private final boolean[] freshLoad = new boolean[PATHS.length];
@@ -67,12 +69,13 @@ public class MainActivity extends Activity implements Updater.Host {
     private final ImageView[] tabIcons = new ImageView[PATHS.length];
     private final View[] tabLines = new View[PATHS.length];
     private TextView banner;
+    private TextView memoBadge;              // 메모 탭의 안 읽은 수
     private FrameLayout pages;
     /** 끌어내려 새로고침 표시 (흰 동그라미 + 새로고침 아이콘) */
     private FrameLayout pullDot;
     private ImageView pullIcon;
     private android.animation.ObjectAnimator pullSpin;
-    private static final int[] ORDER = {TAB_HOME, TAB_LEDGER, TAB_DUTY, TAB_GAME};   // 위쪽 탭 순서 (좌우로 밀 때)
+    private static final int[] ORDER = {TAB_HOME, TAB_LEDGER, TAB_DUTY, TAB_MEMO, TAB_GAME};   // 위쪽 탭 순서 (좌우로 밀 때)
     private static final int PULL_GO = 72;   // 표시가 이만큼(dp) 내려온 뒤 놓으면 새로고침
     private float downX, downY;
     private long downAt;
@@ -95,8 +98,10 @@ public class MainActivity extends Activity implements Updater.Host {
         setContentView(build());
         openInbox = getIntent().getBooleanExtra(Notifier.EXTRA_INBOX, false);
         takeDutyDay(getIntent());
-        // 홈부터 (금액 인식 알림·가계부 변경 알림을 눌러 열면 가계부, 근무표 위젯·근무표 변경 알림을 눌러 열면 근무표)
-        selectTab(openInbox || isLedgerPush(getIntent()) ? TAB_LEDGER : isDutyPush(getIntent()) ? TAB_DUTY : getIntent().getIntExtra(EXTRA_TAB, TAB_HOME));
+        takeMemo(getIntent());
+        // 홈부터 (금액 인식 알림·가계부 변경 알림을 눌러 열면 가계부, 근무표 위젯·근무표 변경 알림을 눌러 열면 근무표, 메모 알림이면 메모)
+        selectTab(openInbox || isLedgerPush(getIntent()) ? TAB_LEDGER : isDutyPush(getIntent()) ? TAB_DUTY
+                : isMemoPush(getIntent()) ? TAB_MEMO : getIntent().getIntExtra(EXTRA_TAB, TAB_HOME));
         DutyPush.ensureChannel(this);
         // 금액 인식 알림을 띄우려면 (안드로이드 13 이상) 알림 권한: 알림 읽기 권한을 켠 뒤 처음 한 번만 물음
         if (android.os.Build.VERSION.SDK_INT >= 33 && store.alertOn() && !Notifier.allowed(this)
@@ -114,6 +119,30 @@ public class MainActivity extends Activity implements Updater.Host {
     /** 앱이 뒤에 있을 때 시스템이 띄운 근무표 변경 알림을 누름 (FCM 데이터가 extras로 옴) */
     private static boolean isDutyPush(Intent i) {
         return DutyPush.KIND_DUTY.equals(i.getStringExtra(DutyPush.EXTRA_KIND));
+    }
+
+    /** 메모 알림을 누름 (1.37부터) */
+    private static boolean isMemoPush(Intent i) {
+        return DutyPush.KIND_MEMO.equals(i.getStringExtra(DutyPush.EXTRA_KIND));
+    }
+
+    /** 알림에서 누른 메모 (메모 페이지가 준비되면 그 메모를 엶) */
+    private String memoToOpen;
+    private boolean memoLoaded;
+
+    private void takeMemo(Intent i) {
+        if (!isMemoPush(i)) return;
+        String id = i.getStringExtra(DutyPush.EXTRA_MEMO);
+        memoToOpen = id != null && id.matches("\\d{1,12}") && !id.equals("0") ? id : null;
+        i.removeExtra(DutyPush.EXTRA_MEMO);
+    }
+
+    private void openMemo() {
+        if (memoToOpen == null) return;
+        String js = "(function t(n){if(window.appOpenMemo){window.appOpenMemo(" + memoToOpen + ");}"
+                + "else if(n>0){setTimeout(function(){t(n-1);},300);}})(30)";
+        memoToOpen = null;
+        webs[TAB_MEMO].evaluateJavascript(js, null);
     }
 
     /** 가계부 변경 알림을 누름 (1.14부터) */
@@ -135,6 +164,10 @@ public class MainActivity extends Activity implements Updater.Host {
         } else if (isDutyPush(intent)) {
             selectTab(TAB_DUTY);
             webs[TAB_DUTY].reload();
+        } else if (isMemoPush(intent)) {
+            takeMemo(intent);
+            selectTab(TAB_MEMO);
+            if (memoLoaded) openMemo();
         } else if (isLedgerPush(intent) && !loadedSite.isEmpty()) {
             selectTab(TAB_LEDGER);
             webs[TAB_LEDGER].reload();
@@ -298,7 +331,7 @@ public class MainActivity extends Activity implements Updater.Host {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(getColor(R.color.bg));
 
-        // ---- 위쪽 한 줄: 탭(홈 | 가계부 | 근무표 | 게임, 아이콘 위·이름 아래, 고른 탭은 검정 + 검정 밑줄, 나머지는 회색)
+        // ---- 위쪽 한 줄: 탭(홈 | 가계부 | 근무표 | 메모 | 게임, 아이콘 위·이름 아래, 고른 탭은 검정 + 검정 밑줄, 나머지는 회색)
         // 흰 바탕, 아래에 옅은 선. 제목·새로고침 버튼은 없음 (새로고침은 페이지 맨 위에서 끌어내리기)
         // (설정은 각 페이지의 아래 메뉴에, 이 휴대폰의 것도 홈 > 설정. 페이지를 못 열면 위 안내 줄을 눌러 앱 설정)
         LinearLayout bar = new LinearLayout(this);
@@ -308,6 +341,7 @@ public class MainActivity extends Activity implements Updater.Host {
         bar.addView(tabButton(TAB_HOME, "홈", R.drawable.ic_tab_home), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
         bar.addView(tabButton(TAB_LEDGER, "가계부", R.drawable.ic_tab_ledger), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
         bar.addView(tabButton(TAB_DUTY, "근무표", R.drawable.ic_tab_duty), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
+        bar.addView(tabButton(TAB_MEMO, "메모", R.drawable.ic_tab_memo), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
         bar.addView(tabButton(TAB_GAME, "게임", R.drawable.ic_tab_game), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
         View barLine = new View(this);
@@ -404,6 +438,25 @@ public class MainActivity extends Activity implements Updater.Host {
         f.addView(line, lp);
         tabLines[which] = line;
         f.setContentDescription(label);
+        if (which == TAB_MEMO) {
+            // 안 읽은 메모 수: 아이콘 오른쪽 위 빨간 동그라미 (없으면 숨김)
+            memoBadge = new TextView(this);
+            memoBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            memoBadge.setTextColor(0xFFFFFFFF);
+            memoBadge.setTypeface(Typeface.DEFAULT_BOLD);
+            memoBadge.setGravity(Gravity.CENTER);
+            memoBadge.setPadding(dp(4), 0, dp(4), 0);
+            GradientDrawable red = new GradientDrawable();
+            red.setColor(0xFFDC2626);
+            red.setCornerRadius(dp(8));
+            memoBadge.setBackground(red);
+            memoBadge.setMinWidth(dp(16));
+            memoBadge.setVisibility(View.GONE);
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(16), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            bp.topMargin = dp(5);
+            bp.leftMargin = dp(22);
+            f.addView(memoBadge, bp);
+        }
         f.setOnClickListener(v -> {
             // 보고 있는 탭을 다시 누르면 그 페이지 맨 위로 (게임 탭에서 스도쿠 등을 보고 있으면 게임 목록으로)
             if (tab == which && which == TAB_GAME && !onFirstPage(TAB_GAME)) load(TAB_GAME, null);
@@ -717,8 +770,8 @@ public class MainActivity extends Activity implements Updater.Host {
             int target = tabOf(u);
             if (target < 0) {
                 if ((u.getPath() == null ? "" : u.getPath()).startsWith("/api/ledger/")) return false;
-                // 앱에서는 홈·가계부·근무표·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
-                toast("앱에서는 가계부·근무표·게임만 볼 수 있어요");
+                // 앱에서는 홈·가계부·근무표·메모·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
+                toast("앱에서는 가계부·근무표·메모·게임만 볼 수 있어요");
                 return true;
             }
             if (view == webs[target]) return false;
@@ -749,6 +802,10 @@ public class MainActivity extends Activity implements Updater.Host {
             if (view == webs[TAB_DUTY]) {
                 dutyLoaded = true;
                 openDutyDay();
+            }
+            if (view == webs[TAB_MEMO]) {
+                memoLoaded = true;
+                openMemo();
             }
         }
 
@@ -947,6 +1004,10 @@ public class MainActivity extends Activity implements Updater.Host {
                         .put("connected", !store.url().isEmpty())
                         .put("dutyPush", DutyPush.available(MainActivity.this) ? store.dutyPushOn() : null)
                         .put("ledgerPush", DutyPush.available(MainActivity.this) ? store.ledgerPushOn() : null)
+                        .put("memoPush", DutyPush.available(MainActivity.this) ? store.memoPushOn() : null)
+                        .put("memoAlarm", store.memoOn("alarm"))
+                        .put("memoNew", store.memoOn("new"))
+                        .put("memoDone", store.memoOn("done"))
                         .put("notifyAllowed", Notifier.allowed(MainActivity.this))
                         .toString();
             } catch (org.json.JSONException e) {
@@ -975,6 +1036,25 @@ public class MainActivity extends Activity implements Updater.Host {
             if (!fromLedger() || on == store.ledgerPushOn()) return;
             store.setLedgerPushOn(on);
             pushChanged(on);
+        }
+
+        /** 메모 설정의 알림 켜고 끄기 (1.37부터): type alarm·new·done */
+        @JavascriptInterface
+        public void setMemoPushOn(String type, boolean on) {
+            if (!fromLedger() || type == null || !type.matches("alarm|new|done") || on == store.memoOn(type)) return;
+            store.setMemoOn(type, on);
+            pushChanged(on);
+        }
+
+        /** 안 읽은 메모 수 (메모·홈 페이지가 알려 줌): 메모 탭의 빨간 수 */
+        @JavascriptInterface
+        public void setMemoBadge(int n) {
+            if (!fromLedger()) return;
+            ui.post(() -> {
+                if (memoBadge == null) return;
+                memoBadge.setText(n > 99 ? "99+" : String.valueOf(n));
+                memoBadge.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
+            });
         }
 
         /** 켜거나 끈 것을 서버에 알리고, 켰는데 알림 권한이 없으면 물음 */

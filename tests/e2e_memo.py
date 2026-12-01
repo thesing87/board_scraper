@@ -1,0 +1,156 @@
+"""메모 화면(/memo/): 목록(고정 → 새 메모·알림 예정 → 그 밖, 거르기·찾기) → 쓰기 창(글·체크리스트, 받는 사람, 알림 칩·반복, 고정) →
+메모 열기(읽음·체크·다시 알림·끝냄·지우기) → 지난 메모 → 설정(앱 안: 메모 알림 세 가지, 보관 일수, 홈 카드) → 휴대폰 넘침 없음"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: F401  (경로)
+import tempfile, threading, socket, time
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
+    os.environ[name] = ''
+import storage, web_server, ledger, memo
+from selenium.webdriver import Chrome
+from selenium.webdriver.chrome.options import Options
+
+storage.init_db()
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+BASE = f'http://127.0.0.1:{port}'
+srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+ledger.people()
+ledger.signup('예예', 'pw1234')
+ledger.approve(next(p['id'] for p in ledger.people()['pending'] if p['name'] == '예예'))
+with storage._db() as conn:
+    U = {r['name']: {'id': r['id'], 'name': r['name'], 'admin': bool(r['is_admin'])} for r in conn.execute("SELECT * FROM ledger_users")}
+me, yy = U['임기범'], U['예예']
+
+o = Options()
+for a in ['--headless=new', '--window-size=420,900']:
+    o.add_argument(a)
+d = Chrome(options=o)
+js = d.execute_script
+vis = lambda i: js(f"const e = document.getElementById('{i}'); return !!e && !e.hidden && e.offsetHeight > 0")
+txt = lambda i: js(f"return document.getElementById('{i}').textContent.replace(/\\s+/g, ' ').trim()")
+click = lambda sel: js("document.querySelector(arguments[0]).click()", sel)
+cards = lambda: js("return [...document.querySelectorAll('#memos .sw')].map(s => Number(s.dataset.id))")
+try:
+    d.get(BASE + '/memo/'); time.sleep(1.5)
+    assert vis('auth') and not vis('app')
+    js("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
+    pin = memo.add(yy, {'body': '와이파이 비번 1234', 'pinned': True})
+    shop = memo.add(yy, {'kind': 'check', 'title': '퇴근길 장보기', 'items': ['우유', '계란', '대파', '두부', '휴지'], 'to': [me['id']]})
+    old = memo.add(me, {'body': '그냥 메모'})
+    d.refresh(); time.sleep(2)
+    assert vis('app') and vis('list-view') and vis('mnav')
+    # ---- 목록: 고정 → 새 메모(안 읽은 것) → 그 밖, 체크리스트는 4개까지 + 'n개 더'
+    assert cards() == [pin, shop, old], cards()
+    assert '나에게1' in txt('filters') and '새 메모·알림 예정' in txt('memos') and '…1개 더' in txt('memos')
+    assert js(f"return document.querySelector('.sw[data-id=\"{shop}\"] .memo').classList.contains('unread')")
+    click('#filters [data-f="me"]'); time.sleep(.2)
+    assert cards() == [shop]
+    click('#filters [data-f="all"]'); click('#search-btn'); js("const s = document.getElementById('search'); s.value = '두부'; s.dispatchEvent(new Event('input'))"); time.sleep(.2)
+    assert cards() == [shop]
+    click('#search-x'); time.sleep(.2)
+    assert cards() == [pin, shop, old]
+    # ---- 목록에서 바로 체크 (누가 했는지)
+    click(f'.sw[data-id="{shop}"] [data-check]'); time.sleep(1)
+    with storage._db() as conn:
+        assert conn.execute("SELECT checked_by FROM memo_items WHERE memo_id = ? ORDER BY position LIMIT 1", (shop,)).fetchone()[0] == me['id']
+    # ---- 열기: 읽음이 되고, 뒤로 가면 목록
+    click(f'.sw[data-id="{shop}"] .memo'); time.sleep(1)
+    assert vis('detail-view') and js("return location.hash") == f'#m{shop}' and '🔒 나에게' in txt('detail-to'), txt('detail-to')
+    assert '퇴근길 장보기' in txt('detail') and '알림없음' in txt('detail') and '고치기' in txt('detail-acts')   # 관리자는 고칠 수 있음
+    time.sleep(.5)
+    with storage._db() as conn:
+        assert conn.execute("SELECT 1 FROM memo_reads WHERE memo_id = ? AND user_id = ?", (shop, me['id'])).fetchone()
+    # 다시 알림 (나에게만): 1시간 뒤
+    click('#detail-acts [data-d="snooze"]'); time.sleep(.2)
+    assert vis('snooze-row')
+    click('#snooze-row [data-snooze="60"]'); time.sleep(1)
+    assert '나에게 다시 알림' in txt('detail') and not vis('snooze-row'), txt('detail')
+    assert js('return window.ledgerBack()') is True; time.sleep(.5)
+    assert vis('list-view') and js("return location.hash") == ''
+    # ---- 쓰기: 체크리스트 + 받는 사람(예예) + 내일 8시 + 매주 + 고정
+    click('#add-btn'); time.sleep(.3)
+    assert vis('sheet-wrap') and js('return window.appBusy()')
+    click('#sh-kind [data-kind="check"]')
+    js("document.getElementById('sh-title-in').value = '주말 장보기'")
+    for i, t in enumerate(['사과', '휴지']):
+        js(f"const e = document.querySelector('#sh-items [data-item=\"{i}\"]'); e.value = '{t}'; e.dispatchEvent(new Event('input', {{bubbles: true}}))")
+    assert js("return document.querySelectorAll('#sh-items input').length") == 3
+    click(f'#sh-to [data-to="{yy["id"]}"]'); time.sleep(.1)
+    assert '예예와 나만 볼 수 있어요' in txt('sh-to-note') and "'새 메모' 알림" in txt('sh-to-note'), txt('sh-to-note')
+    click('#sh-quick [data-q="m8"]'); time.sleep(.1)
+    assert vis('sh-when')
+    js("const r = document.getElementById('sh-repeat'); r.value = 'week'; r.dispatchEvent(new Event('change'))")
+    click('#sh-pin'); click('#sh-save'); time.sleep(1.5)
+    assert not vis('sheet-wrap')
+    with storage._db() as conn:
+        m = conn.execute("SELECT * FROM memos WHERE title = '주말 장보기'").fetchone()
+        assert m and m['kind'] == 'check' and m['private'] == 1 and m['pinned'] == 1 and m['repeat'] == 'week' and m['remind_at'].endswith(' 08:00'), dict(m)
+        assert [r[0] for r in conn.execute("SELECT text FROM memo_items WHERE memo_id = ? ORDER BY position", (m['id'],))] == ['사과', '휴지']
+    weekend = m['id']
+    assert cards()[:2] == [pin, weekend] or cards()[:2] == [weekend, pin], cards()
+    assert '매주' in js(f"return document.querySelector('.sw[data-id=\"{weekend}\"]').textContent")
+    # 빈 글은 거절
+    click('#add-btn'); click('#sh-save'); time.sleep(.8)
+    assert vis('sheet-wrap') and '메모 내용을 써 주세요' in txt('sh-msg')
+    assert js('return window.ledgerBack()') is True and not vis('sheet-wrap')
+    # ---- 고치기: 글 메모를 바꿈
+    click(f'.sw[data-id="{old}"] .memo'); time.sleep(.6)
+    click('#detail-acts [data-d="edit"]'); time.sleep(.3)
+    assert vis('sheet-wrap') and txt('sh-title') == '메모 고치기' and js("return document.getElementById('sh-body').value") == '그냥 메모'
+    js("document.getElementById('sh-body').value = '고친 메모'"); click('#sh-save'); time.sleep(1.2)
+    assert '고친 메모' in txt('detail')
+    # ---- 끝냄 → 지난 메모, 다시 꺼내기
+    click('#detail-acts [data-d="done"]'); time.sleep(1.2)
+    assert vis('list-view') and old not in cards()
+    click('#mnav [data-mv="past"]'); time.sleep(1)
+    assert vis('past-view') and '고친 메모' in txt('past') and '내가 끝냄' in txt('past'), txt('past')
+    click(f'#past .sw[data-id="{old}"] .memo'); time.sleep(.6)
+    assert vis('detail-view') and '다시 꺼내기' in txt('detail-acts')
+    click('#detail-acts [data-d="undone"]'); time.sleep(1)
+    assert '끝냄' in txt('detail-acts')
+    # ---- 밀어서 나온 단추로 지우기 (확인 창은 받아들임)
+    js("window.confirm = () => true")
+    js("history.replaceState(null, '', location.pathname); window.dispatchEvent(new PopStateEvent('popstate'))"); time.sleep(.5)
+    js(f"const s = document.querySelector('.sw[data-id=\"{old}\"]'); s.classList.add('open'); s.querySelector('[data-act=\"del\"]').click()"); time.sleep(1.2)
+    assert old not in cards()
+    # 남의 메모에는 지우기 단추가 없음 (예예가 쓴 고정 메모: 관리자는 있음 → 예예로 확인은 API 시험에서)
+    # ---- 설정 (브라우저): 휴대폰 알림 안내, 보관 일수, 홈 카드
+    click('#mnav [data-mv="set"]'); time.sleep(.5)
+    assert vis('set-view') and vis('push-web') and not vis('push-card') and js("return document.getElementById('keep-days').value") == '30'
+    js("const k = document.getElementById('keep-days'); k.value = '90'; k.dispatchEvent(new Event('change'))"); time.sleep(.8)
+    with storage._db() as conn:
+        assert storage._get_meta(conn, 'memo_keep_days') == '90'
+    click('#home-card'); time.sleep(.1)
+    assert js("return localStorage.getItem('home_memo_hidden')") == '1'
+    click('#home-card')
+    print('MEMO PAGE OK')
+
+    # ---- 앱 안 (YeYe홈 1.37 흉내): 메모 알림 세 가지, 안 읽은 수를 앱에 알림, 알림을 누르면 그 메모
+    d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': "window.__calls = []; window.__p = {memoPush: true, memoAlarm: true, memoNew: false, memoDone: true, notifyAllowed: true}; "
+        "window.LedgerApp = {version: () => '1.37', phoneState: () => JSON.stringify(window.__p), "
+        "setMemoPushOn: (k, v) => { window.__calls.push(k + ':' + v); }, setMemoBadge: n => window.__calls.push('badge:' + n), loggedIn: () => {}};"})
+    memo.add(yy, {'body': '새로 온 메모', 'to': [me['id']]})
+    d.get(BASE + '/stats/'); time.sleep(.5)
+    d.get(BASE + '/memo/#settings'); time.sleep(2)
+    assert not js("return document.querySelector('.site-top').offsetHeight > 0")
+    assert vis('push-card') and not vis('push-web')
+    assert js("return [document.getElementById('ps-alarm').checked, document.getElementById('ps-new').checked, document.getElementById('ps-done').checked]") == [True, False, True]
+    click('#ps-new'); time.sleep(.4)
+    assert 'new:true' in js("return window.__calls") and 'badge:2' in js("return window.__calls"), js("return window.__calls")
+    js("window.appOpenMemo(arguments[0])", shop); time.sleep(1)
+    assert vis('detail-view') and js("return location.hash") == f'#m{shop}'
+    # ---- 휴대폰 폭: 넘침 없음
+    d.set_window_size(375, 812); time.sleep(.3)
+    js("history.replaceState(null, '', location.pathname); window.dispatchEvent(new PopStateEvent('popstate'))"); time.sleep(.5)
+    assert js("return document.documentElement.scrollWidth <= window.innerWidth"), '가로 넘침'
+    click('#add-btn'); time.sleep(.3)
+    assert js("return document.querySelector('.sheet').scrollWidth <= document.querySelector('.sheet').clientWidth"), '쓰기 창 가로 넘침'
+    print('MEMO APP OK')
+finally:
+    d.quit()
+    srv.shutdown()

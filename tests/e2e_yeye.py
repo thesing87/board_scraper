@@ -66,8 +66,8 @@ try:
     click('#ledger-card'); time.sleep(.3)
     assert js("return location.pathname") == '/yeye/'
     js("window.homeMoveCard('inbox', 0)")
-    # 순서 바꾸는 중엔 숨은 카드(하던 스도쿠 판이 없을 때의 스도쿠)도 보임
-    assert order() == ['inbox', 'duty', 'spend', 'recent', 'sudoku'] and js("return localStorage.getItem('home_cards')") == 'inbox,duty,spend,recent,sudoku'
+    # 순서 바꾸는 중엔 숨은 카드(메모가 없을 때의 메모, 하던 스도쿠 판이 없을 때의 스도쿠)도 보임
+    assert order() == ['inbox', 'memo', 'duty', 'spend', 'recent', 'sudoku'] and js("return localStorage.getItem('home_cards')") == 'inbox,memo,duty,spend,recent,sudoku', order()
     click('#order-done'); time.sleep(.2)
     assert not vis('order-bar') and vis('order-btn') and vis('duty-body')
     d.refresh(); time.sleep(2)
@@ -87,6 +87,32 @@ try:
     d.refresh(); time.sleep(2)
     assert order() == ['inbox', 'duty', 'spend', 'recent'], order()
     print('GAME CARD OK')
+    # ---- 메모가 있으면 메모 카드 (저장한 순서에서 메모 자리, 받은 새 메모는 굵게 · '새 n'), 줄을 누르면 메모 탭에서 그 메모
+    import memo
+    ledger.signup('예예', 'pw1234')
+    ledger.approve(next(p['id'] for p in ledger.people()['pending'] if p['name'] == '예예'))
+    with storage._db() as conn:
+        yy = dict(conn.execute("SELECT id, name FROM ledger_users WHERE name = '예예'").fetchone())
+    me = {'id': admin['id'], 'name': admin['name'], 'admin': True}
+    mid = memo.add({**yy, 'admin': False}, {'kind': 'check', 'title': '퇴근길 장보기', 'items': ['우유', '계란'], 'to': [me['id']]})
+    memo.add(me, {'body': '나만 보는 메모', 'to': [me['id']]})
+    d.refresh(); time.sleep(2)
+    assert order() == ['inbox', 'memo', 'duty', 'spend', 'recent'], order()
+    assert txt('memo-new') == '새 1' and '퇴근길 장보기' in txt('memo-body') and '☑ 0/2' in txt('memo-body') and '🔒 나에게' in txt('memo-body'), txt('memo-body')
+    assert js("return document.querySelector('#memo-body .mrow p').classList.contains('new')")
+    click('#memo-body .mrow'); time.sleep(2)
+    assert js("return location.pathname + location.hash") == f'/memo/#m{mid}' and vis('detail-view') and '퇴근길 장보기' in txt('detail'), js("return location.href")
+    js("history.back()"); time.sleep(.6)
+    assert js("return location.pathname + location.hash") == '/memo/' and vis('list-view')     # 메모 탭의 뒤로: 목록
+    d.get(BASE + '/yeye/'); time.sleep(2)
+    assert js("return document.getElementById('memo-new').hidden"), '열어 본 메모는 읽음'
+    js("localStorage.setItem('home_memo_hidden', '1')"); d.refresh(); time.sleep(2)
+    assert order() == ['inbox', 'duty', 'spend', 'recent'], order()     # 메모 설정에서 끈 기기
+    js("localStorage.removeItem('home_memo_hidden')")
+    with storage._db() as conn, conn:
+        conn.execute("DELETE FROM memos")
+    d.refresh(); time.sleep(2)
+    print('MEMO CARD OK')
     # 앱의 뒤로가기: 순서 바꾸는 중이면 그것부터 끝냄
     click('#order-btn'); time.sleep(.2)
     assert js('return window.ledgerBack()') is True and not vis('order-bar')

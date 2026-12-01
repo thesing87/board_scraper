@@ -20,6 +20,8 @@
         { key: 'ledger', ledger: true, href: '/ledger/', label: '가계부', short: '가계부', color: '#1D9E75', icon: '<rect x="3" y="6" width="18" height="13" rx="3"></rect><path d="M3 10h13a2 2 0 0 1 0 4h-1"></path>' },
         // 근무표: 가계부와 같은 계정이라 가계부와 같은 기기에서만
         { key: 'duty', ledger: true, href: '/duty/', label: '근무표', short: '근무표', color: '#D4537E', icon: '<rect x="3.5" y="5" width="17" height="15" rx="2"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path>' },
+        // 메모: 가계부와 같은 계정이라 가계부와 같은 기기에서만
+        { key: 'memo', ledger: true, href: '/memo/', label: '메모', short: '메모', color: '#B48A00', icon: '<path d="M5 3h10l4 4v14H5z"></path><path d="M15 3v4h4M8.5 12h7M8.5 16h5"></path>' },
         // 주식: 관리자 기기에서만 (서버도 가계부 관리자 계정만 허락)
         { key: 'stocks', adminOnly: true, href: '/stocks/', label: '주식', short: '주식', color: '#C8463D', icon: '<path d="M3 17l6-6 4 4 8-8"></path><path d="M15 7h6v6"></path>' },
         { key: 'ev', href: '/ev/', label: '유지비', short: '유지비', color: '#0F6E56', icon: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"></path>' },

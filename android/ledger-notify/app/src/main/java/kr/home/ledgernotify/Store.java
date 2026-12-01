@@ -68,8 +68,12 @@ final class Store {
         if (shown) s.remove(id); else s.add(id);
         p.edit().putStringSet("calendar_hidden", s).apply();
     }
-    /** 근무표·가계부 변경 알림 중 하나라도 켜져 있으면 서버에 토큰을 등록해 둠 */
-    boolean anyPushOn() { return dutyPushOn() || ledgerPushOn(); }
+    /** 메모 알림 (1.37부터, FCM, DutyPush): type alarm(정한 시각·다시 알림)·new(나에게 온 새 메모)·done(내 체크리스트를 다 끝냄), 처음엔 모두 켜짐 */
+    boolean memoOn(String type) { return p.getBoolean("memo_push_" + type, true); }
+    void setMemoOn(String type, boolean on) { p.edit().putBoolean("memo_push_" + type, on).apply(); }
+    boolean memoPushOn() { return memoOn("alarm") || memoOn("new") || memoOn("done"); }
+    /** 근무표·가계부 변경 알림·메모 알림 중 하나라도 켜져 있으면 서버에 토큰을 등록해 둠 */
+    boolean anyPushOn() { return dutyPushOn() || ledgerPushOn() || memoPushOn(); }
     /** 서버에 마지막으로 등록한 토큰·로그인 (같으면 다시 안 보냄) */
     String pushSent() { return p.getString("push_sent", ""); }
     long pushSentAt() { return p.getLong("push_sent_at", 0); }

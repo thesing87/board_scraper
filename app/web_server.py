@@ -94,6 +94,7 @@ import duty_push
 import stocks
 import stock_alerts
 import ledger_push
+import memo
 import apt_trades
 import fm_digest
 from fm_archive import parse_archive
@@ -109,7 +110,7 @@ from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
 MAX_BODY_BYTES = 10 * 1024
 # 주소마다 더 큰 본문을 받는 곳: FM키워드 줄이 찾은 새 글 제목(found)을 보내는 바로가기 요청, 보고 있던 글 화면을 보내는 보관
-MAX_BODY_BYTES_BY_PATH = {'/api/fm-link': 64 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
+MAX_BODY_BYTES_BY_PATH = {'/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
 MAX_READ_IDS = 500
 MAX_QUERY_LENGTH = 50
 MAX_GROUP_NAME_LENGTH = 30
@@ -202,6 +203,10 @@ STATIC_FILES = {
     '/duty/': ('duty.html', 'text/html; charset=utf-8'),
     '/duty.js': ('duty.js', 'application/javascript; charset=utf-8'),
     '/duty.css': ('duty.css', 'text/css; charset=utf-8'),
+    # 메모 (가계부 계정, YeYe홈 앱의 메모 탭)
+    '/memo/': ('memo.html', 'text/html; charset=utf-8'),
+    '/memo.js': ('memo.js', 'application/javascript; charset=utf-8'),
+    '/memo.css': ('memo.css', 'text/css; charset=utf-8'),
     # YeYe홈 앱의 홈 탭: 가계부·근무표 요약 (가계부 로그인)
     '/yeye/': ('yeye.html', 'text/html; charset=utf-8'),
     '/yeye.js': ('yeye.js', 'application/javascript; charset=utf-8'),
@@ -702,6 +707,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/ledger/hook-key': ('_handle_ledger_hook_key', '가계부 연결 키 처리'),
         '/api/ledger/export': ('_handle_ledger_export', '가계부 엑셀 내보내기'),
         '/api/ledger/duty': ('_handle_duty', '근무표 처리'),
+        '/api/ledger/memo': ('_handle_memo', '메모 처리'),
         '/api/ledger/stocks': ('_handle_stocks', '주식 처리'),
     }
 
@@ -720,9 +726,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._send_json(500, False, '❌ 처리하지 못했습니다.')
             return
         # 가계부 사진 붙이기: 본문이 썸네일 JPEG 다음에 큰 JPEG를 이어 붙인 것 (X-Thumb-Size: 썸네일 바이트 수)
-        if pure_path == '/api/ledger/photo-upload':
+        if pure_path in ('/api/ledger/photo-upload', '/api/ledger/memo-photo-upload'):
             try:
-                self._handle_ledger_photo_upload()
+                if pure_path == '/api/ledger/memo-photo-upload':
+                    self._handle_memo_photo_upload()
+                else:
+                    self._handle_ledger_photo_upload()
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
             except Exception as e:
@@ -1415,7 +1424,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             # 앱 홈 탭: 근무표 요약(사람마다 오늘·내일, 고른 사람의 이번 주)과 가계부 이번 달 요약
             person = query.get('person', [''])[0]
             self._send_data(200, {'user': user, 'duty': duty.summary(int(person) if person.isdigit() else None),
-                                  'ledger': self._ledger_summary(user), 'app': ledger_app.info()})
+                                  'ledger': self._ledger_summary(user), 'memo': memo.home(user), 'app': ledger_app.info()})
+        elif pure_path == '/api/ledger/memo':
+            # 메모 탭: 지금 메모(또는 view=past 지난 메모)·사람들
+            self._send_data(200, {'user': user, **memo.state(user, query.get('view', [''])[0] == 'past')})
+        elif self.MEMO_PHOTO_RE.fullmatch(pure_path):
+            self._send_memo_photo(user, self.MEMO_PHOTO_RE.fullmatch(pure_path))
         elif pure_path.startswith('/api/ledger/stocks'):
             self._handle_stocks_get(user, pure_path, query)
         elif pure_path == '/api/ledger/duty':
@@ -1427,6 +1441,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     # 가계부 사진: /api/ledger/photo/{id}.jpg (큰 것)·{id}_t.jpg (썸네일). 지운 사진이 사본으로 남지 않게 늘 확인(ETag)
     LEDGER_PHOTO_RE = re.compile(r'/api/ledger/photo/(\d{1,12})(_t)?\.jpg')
+    # 메모 사진: /api/ledger/memo-photo/{id}.jpg·{id}_t.jpg (그 메모를 볼 수 있는 사람만)
+    MEMO_PHOTO_RE = re.compile(r'/api/ledger/memo-photo/(\d{1,12})(_t)?\.jpg')
+
+    def _send_memo_photo(self, user, match):
+        photo_id, thumb = int(match.group(1)), bool(match.group(2))
+        path = memo.photo_path(photo_id, thumb)
+        if not memo.photo_visible(user, photo_id) or not os.path.isfile(path):
+            self._send_json(404, False, '❌ 없는 사진입니다.')
+            return
+        self._send_photo_file(path, f'm{photo_id}{"t" if thumb else ""}')
 
     def _send_ledger_photo(self, match):
         photo_id, thumb = int(match.group(1)), bool(match.group(2))
@@ -1434,9 +1458,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if not ledger.photo_exists(photo_id) or not os.path.isfile(path):
             self._send_json(404, False, '❌ 없는 사진입니다.')
             return
+        self._send_photo_file(path, f'p{photo_id}{"t" if thumb else ""}')
+
+    def _send_photo_file(self, path, tag):
         # 휴대폰이 사본을 두되 쓸 때마다 확인 (지운 사진이 사본으로 남아 보이지 않게). 그대로면 304로 다시 받지 않음
         st = os.stat(path)
-        etag = f'"p{photo_id}{"t" if thumb else ""}-{st.st_size}-{int(st.st_mtime)}"'
+        etag = f'"{tag}-{st.st_size}-{int(st.st_mtime)}"'
         if (self.headers.get('If-None-Match') or '').strip() == etag:
             self.send_response(304)
             self.send_header('ETag', etag)
@@ -1831,8 +1858,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             'type-save': (True, lambda: duty.save_types(b.get('types'))),
             # 휴대폰 앱(YeYe홈): 근무표 변경 알림을 받을 FCM 토큰 등록·지움 (duty_push.py)
             # duty·ledger(앱 1.14부터): 근무표·가계부 변경 알림을 받을지. 없으면(예전 앱) 근무표만
+            # memo(앱 1.37부터): 메모 알림을 받을지. 없으면(예전 앱) 시스템 알림으로 받음
             'push-token': (isinstance(b.get('token'), str), lambda: {'registered': duty_push.register(
-                self._ledger_token(), b['token'], b.get('duty', True) is not False, b.get('ledger') is True)}),
+                self._ledger_token(), b['token'], b.get('duty', True) is not False, b.get('ledger') is True,
+                (b.get('memo') is True) if 'memo' in b else None)}),
             'push-token-delete': (isinstance(b.get('token'), str), lambda: duty_push.unregister(b['token'])),
         }
         ok, fn = handlers.get(action, (False, None))
@@ -1845,6 +1874,72 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_data(400, {'success': False, 'message': f'❌ {e}', **({'row': e.row} if hasattr(e, 'row') else {})})
             return
         self._send_data(200, {'success': True, **(result or {})})
+
+    def _handle_memo(self):
+        """메모 (memo.py): {action: add|edit {kind, title, body, items:[{id?, text}], to:[사람 id], remind_at, repeat, pinned}
+        · delete|pin {pinned}|done|undone|read|check {item_id, checked}|snooze {minutes | at('YYYY-MM-DD HH:MM'|'morning')}|unsnooze
+        · photo-delete {id: 사진 id} · keep {days} (지난 메모 보관 일수, 0·7·30·90)}. id = 메모 id"""
+        user = self._ledger_user()
+        if not user:
+            return
+        b, action = self._body, self._body.get('action')
+        mid = b.get('id')
+        handlers = {
+            'add': lambda: {'id': memo.add(user, b)},
+            'edit': lambda: memo.edit(user, mid, b),
+            'delete': lambda: memo.delete(user, mid),
+            'pin': lambda: memo.set_pinned(user, mid, b.get('pinned') is not False),
+            'done': lambda: memo.set_done(user, mid, True),
+            'undone': lambda: memo.set_done(user, mid, False),
+            'read': lambda: memo.mark_read(user, mid),
+            'check': lambda: memo.check(user, mid, b.get('item_id'), b.get('checked') is not False),
+            'snooze': lambda: memo.snooze(user, mid, b.get('minutes'), b.get('at')),
+            'unsnooze': lambda: memo.cancel_snooze(user, mid),
+            'photo-delete': lambda: memo.photo_delete(user, mid),
+            'keep': lambda: memo.set_keep_days(b.get('days')),
+        }
+        fn = handlers.get(action)
+        if not fn:
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        try:
+            result = fn()
+        except memo.MemoError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        self._send_data(200, {'success': True, **(result or {})})
+
+    def _handle_memo_photo_upload(self):
+        """?memo=메모 id, 본문 = 썸네일 JPEG + 큰 JPEG (X-Thumb-Size). 쓴 사람·관리자만"""
+        user = self._ledger_user()
+        if not user:
+            return
+        mid = parse_qs(urlparse(self.path).query).get('memo', [''])[0]
+        length = int(self.headers.get('Content-Length') or 0)
+        thumb_size = int(self.headers.get('X-Thumb-Size') or 0)
+        if not mid.isdigit() or not 0 < thumb_size < length:
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        if length > memo.PHOTO_BYTES + memo.THUMB_BYTES:
+            self._send_json(413, False, '❌ 사진이 너무 큽니다.')
+            return
+        chunks, left = [], length
+        while left > 0:
+            chunk = self.rfile.read(min(self.STREAM_CHUNK, left))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            left -= len(chunk)
+        if left:
+            self._send_json(400, False, '❌ 사진을 끝까지 받지 못했습니다.')
+            return
+        data = b''.join(chunks)
+        try:
+            photo_id = memo.photo_add(user, int(mid), data[thumb_size:], data[:thumb_size])
+        except memo.MemoError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        self._send_data(200, {'success': True, 'id': photo_id})
 
     def _handle_ledger_admin(self):
         """관리자만: {action: approve|reject|revoke, user_id}"""
@@ -2415,6 +2510,7 @@ def run_api_server():
     fm_digest.start()
     duty_push.start()
     ledger_push.start()
+    memo.start()
     stock_alerts.start()
     threading.Thread(target=_ledger_recurring_loop, daemon=True).start()
     if COLLECTOR_STALL_MINUTES:

@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.Icon;
 
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
@@ -22,11 +23,15 @@ import java.nio.charset.StandardCharsets;
  * 근무표·가계부 변경 알림 (FCM): 누가 근무표나 가계부 기록을 고치면 서버(duty_push.py·ledger_push.py)가 고친 사람을 뺀 모두에게 보냄.
  * 이 휴대폰의 FCM 토큰을 가계부 로그인과 함께, 어떤 알림을 받을지(duty·ledger)와 함께 서버에 등록해 둠 (로그아웃하면 서버에서 함께 지워짐).
  * 앱이 뒤에 있을 때는 시스템이 알림을 띄우고(채널 duty_change·ledger_change), 앱이 앞에 있을 때는 여기서 띄움.
- * 누르면 근무표 탭·가계부 탭
+ * 누르면 근무표 탭·가계부 탭.
+ * 1.37부터 메모 알림(memo.py): 데이터만 오는 알림(제목·내용도 data에)을 여기서 띄우고, 정한 시각 알림에는 '확인 · 1시간 뒤 다시 · 내일 아침' 단추(MemoAction).
+ * 종류(type: alarm·new·done)마다 이 휴대폰에서 켜고 끔. 누르면 메모 탭에서 그 메모
  */
 public class DutyPush extends FirebaseMessagingService {
-    static final String CHANNEL = "duty_change", LEDGER_CHANNEL = "ledger_change";
-    static final String KIND_DUTY = "duty", KIND_LEDGER = "ledger";
+    static final String CHANNEL = "duty_change", LEDGER_CHANNEL = "ledger_change", MEMO_CHANNEL = "memo";
+    static final String KIND_DUTY = "duty", KIND_LEDGER = "ledger", KIND_MEMO = "memo";
+    /** 메모 알림의 메모 id (알림을 누르면 MainActivity에 extras로 옴) */
+    static final String EXTRA_MEMO = "memo_id";
     /** 알림 데이터 (시스템이 띄운 알림을 누르면 MainActivity에 그대로 extras로 옴) */
     static final String EXTRA_KIND = "kind";
     private static final long RESYNC_MS = 24L * 3600 * 1000;
@@ -40,6 +45,10 @@ public class DutyPush extends FirebaseMessagingService {
 
     @Override
     public void onMessageReceived(RemoteMessage m) {
+        if (KIND_MEMO.equals(m.getData().get(EXTRA_KIND))) {
+            showMemo(this, m);
+            return;
+        }
         boolean ledger = KIND_LEDGER.equals(m.getData().get(EXTRA_KIND));
         Store s = new Store(this);
         if (ledger ? !s.ledgerPushOn() : !s.dutyPushOn()) return;
@@ -66,6 +75,49 @@ public class DutyPush extends FirebaseMessagingService {
         if (!ledger) DutyWidgets.refreshAll(this);
     }
 
+    /** 메모 알림: 이 종류를 켰을 때만. 정한 시각 알림이면 단추 셋. 같은 메모의 알림은 하나로 (새것이 바꿈) */
+    private static void showMemo(Context c, RemoteMessage m) {
+        java.util.Map<String, String> d = m.getData();
+        String type = d.get("type") == null ? "alarm" : d.get("type");
+        if (!new Store(c).memoOn(type) || !Notifier.allowed(c)) return;
+        String title = d.get("title"), body = d.get("body");
+        RemoteMessage.Notification n = m.getNotification();
+        if (title == null && n != null) {   // 예전 방식(시스템 알림)으로 왔는데 앱이 앞에 있을 때
+            title = n.getTitle();
+            body = n.getBody();
+        }
+        if (title == null) return;
+        if (body == null) body = "";
+        int memoId = 0;
+        try {
+            memoId = Integer.parseInt(String.valueOf(d.get(EXTRA_MEMO)));
+        } catch (NumberFormatException ignored) {
+        }
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        ensureChannel(c);
+        int id = memoId > 0 ? memoId : (int) (System.currentTimeMillis() & 0x7fffffff);
+        Intent open = new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_MEMO)
+                .putExtra(EXTRA_KIND, KIND_MEMO).putExtra(EXTRA_MEMO, String.valueOf(memoId))
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent pi = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder b = new Notification.Builder(c, MEMO_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle(title)
+                .setContentText(body.replace('\n', ' '))
+                .setStyle(new Notification.BigTextStyle().bigText(body))
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setShowWhen(true);
+        if ("alarm".equals(type) && memoId > 0) {
+            Icon icon = Icon.createWithResource(c, R.drawable.ic_notify);
+            b.addAction(new Notification.Action.Builder(icon, "확인", MemoAction.pending(c, memoId, MemoAction.READ)).build());
+            b.addAction(new Notification.Action.Builder(icon, "1시간 뒤 다시", MemoAction.pending(c, memoId, MemoAction.HOUR)).build());
+            b.addAction(new Notification.Action.Builder(icon, "내일 아침", MemoAction.pending(c, memoId, MemoAction.MORNING)).build());
+        }
+        nm.notify(MemoAction.TAG, id, b.build());
+    }
+
     /** 알림 채널 (앱을 켤 때 만들어 둠: 앱이 뒤에 있을 때 시스템이 이 채널로 띄움) */
     static void ensureChannel(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -78,6 +130,11 @@ public class DutyPush extends FirebaseMessagingService {
         if (nm.getNotificationChannel(LEDGER_CHANNEL) == null) {
             NotificationChannel ch = new NotificationChannel(LEDGER_CHANNEL, "가계부 변경 알림", NotificationManager.IMPORTANCE_HIGH);
             ch.setDescription("다른 사람이 가계부에 기록을 넣거나 고치거나 지우면 알려 줘요");
+            nm.createNotificationChannel(ch);
+        }
+        if (nm.getNotificationChannel(MEMO_CHANNEL) == null) {
+            NotificationChannel ch = new NotificationChannel(MEMO_CHANNEL, "메모 알림", NotificationManager.IMPORTANCE_HIGH);
+            ch.setDescription("정한 시각의 메모, 나에게 온 새 메모, 다 끝낸 체크리스트를 알려 줘요");
             nm.createNotificationChannel(ch);
         }
     }
@@ -98,7 +155,7 @@ public class DutyPush extends FirebaseMessagingService {
         if (!s.anyPushOn() || DutyWidgets.cookie(app) == null || !available(app)) return;
         FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> {
             String key = token + "|" + Integer.toHexString(String.valueOf(DutyWidgets.cookie(app)).hashCode())
-                    + "|" + s.dutyPushOn() + "|" + s.ledgerPushOn();
+                    + "|" + s.dutyPushOn() + "|" + s.ledgerPushOn() + "|" + s.memoPushOn();
             if (key.equals(s.pushSent()) && System.currentTimeMillis() - s.pushSentAt() < RESYNC_MS) return;
             new Thread(() -> {
                 if (post(app, "push-token", token)) s.setPushSent(key);
@@ -121,7 +178,7 @@ public class DutyPush extends FirebaseMessagingService {
                 new Thread(() -> post(app, "push-token-delete", token)).start());
     }
 
-    /** /api/ledger/duty {action, token, duty, ledger}. 서버가 받았으면 true */
+    /** /api/ledger/duty {action, token, duty, ledger, memo}. 서버가 받았으면 true */
     private static boolean post(Context c, String action, String token) {
         String origin = Store.origin(new Store(c).site());
         String cookie = DutyWidgets.cookie(c);
@@ -137,7 +194,8 @@ public class DutyPush extends FirebaseMessagingService {
             con.setRequestProperty("Cookie", cookie);
             Store s = new Store(c);
             byte[] body = new JSONObject().put("action", action).put("token", token)
-                    .put("duty", s.dutyPushOn()).put("ledger", s.ledgerPushOn()).toString().getBytes(StandardCharsets.UTF_8);
+                    .put("duty", s.dutyPushOn()).put("ledger", s.ledgerPushOn()).put("memo", s.memoPushOn())
+                    .toString().getBytes(StandardCharsets.UTF_8);
             con.setFixedLengthStreamingMode(body.length);
             con.getOutputStream().write(body);
             return con.getResponseCode() == 200;

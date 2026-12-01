@@ -1,0 +1,830 @@
+// 메모 (/memo/, YeYe홈 앱의 '메모' 탭): 서버 memo.py (/api/ledger/memo, 가계부 로그인)
+// - 목록: 거르기(전체·나에게·알림·내가 쓴)·찾기, 고정 → 새 메모·알림 예정 → 그 밖. 체크리스트는 목록에서 바로 체크
+//   왼쪽으로 밀면 고정·끝냄·지우기(지우기는 쓴 사람·관리자만)
+// - 메모 열기(?open=id 또는 앱이 window.appOpenMemo): 열면 읽음. 체크·사진 크게·고정·다시 알림(나에게만)·끝냄·고치기·지우기
+// - 쓰기·고치기 창: 글/체크리스트, 사진 4장(휴대폰에서 줄여 저장 뒤 올림), 받는 사람(안 고르면 모두), 알림(빠른 칩·날짜·시각·반복), 고정
+// - 지난 메모(#past), 설정(#settings: 이 휴대폰 알림(앱 1.37부터), 지난 메모 보관 일수(모두 함께), 홈 카드 보이기(이 기기))
+// - 앱에 안 읽은 수를 알림 (LedgerApp.setMemoBadge, 위쪽 탭의 빨간 수)
+'use strict';
+
+(function () {
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const pad = n => String(n).padStart(2, '0');
+    const WD = '일월화수목금토';
+    const app = window.LedgerApp || null;
+    if (app) document.documentElement.classList.add('in-app');
+    const storageGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
+    const storageSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* 저장 불가 */ } };
+    const st = { me: null, data: null, past: null, filter: 'all', q: '', view: 'list', openId: null, edit: null };
+    // 사람 색 (가계부의 사람 순서와 같은 차례)
+    const COLORS = ['#7F77DD', '#1D9E75', '#EF9F27', '#378ADD', '#D4537E', '#639922', '#D85A30'];
+    const memberIndex = id => { const i = (st.data ? st.data.members : []).findIndex(m => m.id === id); return i < 0 ? (id || 0) : i; };
+    const colorOf = id => COLORS[memberIndex(id) % COLORS.length];
+    const nameOf = id => { const m = (st.data ? st.data.members : []).find(x => x.id === id); return m ? m.name : '?'; };
+    const whoHtml = (id, extra) => `<span class="who"><i style="background:${colorOf(id)}"></i>${id === st.me.id ? '나' : esc(nameOf(id))}${extra ? ` · ${esc(extra)}` : ''}</span>`;
+    const photoUrl = (id, thumb) => `/api/ledger/memo-photo/${id}${thumb ? '_t' : ''}.jpg`;
+
+    async function req(url, body) {
+        let res;
+        try {
+            res = await fetch(url, body ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+                : { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        } catch (e) { return { status: 0, data: { message: '연결이 끊겼어요.' } }; }
+        let data = {};
+        try { data = await res.json(); } catch (e) { /* 본문 없음 */ }
+        return { status: res.status, data };
+    }
+    const msgOf = d => String((d && d.message) || '처리하지 못했어요.').replace(/^❌\s*/, '');
+    const act = (action, id, more) => req('/api/ledger/memo', { action, id, ...(more || {}) });
+
+    // ---------- 시각 표시
+    const parseWhen = s => { const [d, t] = s.split(' '); const [y, m, dd] = d.split('-').map(Number); const [hh, mm] = t.split(':').map(Number); return new Date(y, m - 1, dd, hh, mm); };
+    const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const whenStr = d => `${ymd(d)} ${hm(d)}`;
+    function whenLabel(s) {
+        const d = parseWhen(s), t = new Date(), day0 = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+        const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - day0) / 86400000);
+        const day = diff === 0 ? '오늘' : diff === 1 ? '내일' : diff > 1 && diff < 7 ? WD[d.getDay()] : `${d.getMonth() + 1}/${d.getDate()}`;
+        return `${day} ${hm(d)}`;
+    }
+    function untilLabel(s) {
+        const min = Math.round((parseWhen(s) - new Date()) / 60000);
+        if (min < 0) return '';
+        if (min < 60) return `${Math.max(1, min)}분 뒤`;
+        if (min < 24 * 60) return `${Math.round(min / 60)}시간 뒤`;
+        return '';
+    }
+    const soon = s => s && parseWhen(s) - new Date() < 24 * 3600 * 1000;
+    function agoLabel(s) {
+        if (!s) return '';
+        const d = new Date(s.replace(' ', 'T')), min = Math.round((new Date() - d) / 60000);
+        if (min < 1) return '방금';
+        if (min < 60) return `${min}분 전`;
+        const t = new Date(), y = new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1);
+        if (d.toDateString() === t.toDateString()) return `${Math.floor(min / 60)}시간 전`;
+        if (d.toDateString() === y.toDateString()) return '어제';
+        return d.getFullYear() === t.getFullYear() ? `${d.getMonth() + 1}/${d.getDate()}` : `${String(d.getFullYear()).slice(2)}/${d.getMonth() + 1}/${d.getDate()}`;
+    }
+    const shortTime = s => s ? `${+s.slice(5, 7)}/${+s.slice(8, 10)} ${s.slice(11, 16)}` : '';
+    const REPEAT = { day: '매일', week: '매주', month: '매달' };
+
+    // ---------- 불러오기
+    async function load() {
+        const { status, data } = await req('/api/ledger/memo');
+        if (status === 401) {
+            const token = storageGet('admin_token', '');
+            if (token && !load.triedToken) {
+                load.triedToken = true;
+                if ((await req('/api/ledger/session', { action: 'login', password: token })).status === 200) { load(); return; }
+            }
+            st.me = null;
+            $('app').hidden = true;
+            $('auth').hidden = false;
+            return;
+        }
+        if (status !== 200) { $('list-msg').textContent = status ? '불러오지 못했어요 · 잠시 뒤 다시 해 주세요' : '연결이 안 돼요 · 인터넷을 확인해 주세요'; return; }
+        $('list-msg').textContent = '';
+        st.me = data.user;
+        st.data = data;
+        $('auth').hidden = true;
+        $('app').hidden = false;
+        badge();
+        handleOpenParam();
+        render();
+        if (st.view === 'past') loadPast();
+    }
+    async function loadPast() {
+        const { status, data } = await req('/api/ledger/memo?view=past');
+        if (status === 200) { st.past = data.memos; renderPast(); }
+    }
+    window.memoRefresh = load;
+    function badge() {
+        const n = st.data.memos.filter(m => !m.read).length;
+        try { if (app && app.setMemoBadge) app.setMemoBadge(n); } catch (e) { /* 예전 앱 */ }
+    }
+    const findMemo = id => (st.data ? st.data.memos : []).find(m => m.id === id) || (st.past || []).find(m => m.id === id);
+
+    // ---------- 로그인
+    $('login-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const name = $('login-name').value.trim(), password = $('login-pw').value;
+        if (!name || !password) { $('auth-msg').textContent = '이름과 비밀번호를 넣어 주세요.'; return; }
+        const { status, data } = await req('/api/ledger/session', { action: 'login', name, password });
+        if (status !== 200) { $('auth-msg').textContent = msgOf(data); return; }
+        $('login-pw').value = '';
+        storageSet('ledger_user', data.user.name);
+        try { if (app && app.loggedIn) app.loggedIn(); } catch (err) { /* 예전 앱 */ }
+        load();
+    });
+
+    // ==========================================
+    // 보기 바꾸기: 목록 · 지난 메모(#past) · 설정(#settings) · 메모 열기(#m아이디)
+    // ==========================================
+    function viewFromHash() {
+        const h = location.hash;
+        if (h === '#past') return { view: 'past' };
+        if (h === '#settings') return { view: 'set' };
+        const m = /^#m(\d+)$/.exec(h);
+        if (m) return { view: 'detail', id: Number(m[1]) };
+        return { view: 'list' };
+    }
+    function go(hash) {
+        if (location.hash === hash) return;
+        history.pushState({ memo: 1 }, '', hash || (location.pathname + location.search));
+        applyHash();
+    }
+    function back() {
+        if ((history.state || {}).memo) history.back();
+        else { history.replaceState(null, '', location.pathname); applyHash(); }
+    }
+    function applyHash() {
+        const v = viewFromHash();
+        closeSwipes();
+        st.view = v.view;
+        st.openId = v.id || null;
+        if (v.view === 'detail' && st.data && !findMemo(v.id)) { st.view = 'list'; st.openId = null; }
+        if (st.view === 'past' && !st.past) loadPast();
+        render();
+        window.scrollTo(0, 0);
+    }
+    window.addEventListener('popstate', () => { if (st.me) applyHash(); });
+    $('mnav').addEventListener('click', e => {
+        const b = e.target.closest('[data-mv]');
+        if (!b) return;
+        const to = { list: '', past: '#past', set: '#settings' }[b.dataset.mv];
+        if (b.dataset.mv === 'list' && st.view === 'list') { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+        if (b.dataset.mv === 'past') loadPast();
+        if (to) { if (st.view === 'list') go(to); else { history.replaceState({ memo: 1 }, '', to); applyHash(); } }
+        else back();
+    });
+    // ?open=아이디 (홈 카드에서): 그 메모를 열고 주소에서 뺌
+    function handleOpenParam() {
+        const p = new URLSearchParams(location.search), id = Number(p.get('open'));
+        if (!id) { applyHashSilently(); return; }
+        history.replaceState(null, '', location.pathname);
+        if (findMemo(id)) { history.pushState({ memo: 1 }, '', `#m${id}`); }
+        applyHashSilently();
+    }
+    function applyHashSilently() {
+        const v = viewFromHash();
+        st.view = v.view;
+        st.openId = v.id || null;
+        if (v.view === 'detail' && !findMemo(v.id)) { st.view = 'list'; st.openId = null; }
+    }
+    // 앱이 부름: 알림을 눌러 이 메모 열기
+    window.appOpenMemo = async id => {
+        id = Number(id);
+        if (!st.data || !findMemo(id)) await load();
+        if (!findMemo(id)) { await loadPast(); }
+        if (!findMemo(id)) return;
+        closeSheet(true);
+        if (st.view === 'detail') history.replaceState({ memo: 1 }, '', `#m${id}`); else history.pushState({ memo: 1 }, '', `#m${id}`);
+        applyHash();
+    };
+
+    function render() {
+        if (!st.me || !st.data) return;
+        const v = st.view;
+        $('list-view').hidden = v !== 'list';
+        $('past-view').hidden = v !== 'past';
+        $('set-view').hidden = v !== 'set';
+        $('detail-view').hidden = v !== 'detail';
+        const nv = v === 'detail' ? 'list' : v;
+        document.querySelectorAll('#mnav [data-mv]').forEach(b => b.classList.toggle('on', b.dataset.mv === nv));
+        if (v === 'list') renderList();
+        else if (v === 'past') renderPast();
+        else if (v === 'set') renderSettings();
+        else if (v === 'detail') renderDetail();
+    }
+
+    // ==========================================
+    // 목록
+    // ==========================================
+    const toMe = m => m.private && m.to.includes(st.me.id) && !m.mine;
+    const FILTERS = [['all', '전체', () => true], ['me', '나에게', toMe], ['alarm', '알림', m => !!(m.remind_at || m.snooze)], ['mine', '내가 쓴', m => m.mine]];
+    function matches(m, q) {
+        if (!q) return true;
+        const text = [m.title, m.body, ...m.items.map(i => i.text)].join('\n').toLowerCase().replace(/\s+/g, '');
+        return text.includes(q.toLowerCase().replace(/\s+/g, ''));
+    }
+    function renderList() {
+        const all = st.data.memos;
+        $('filters').innerHTML = FILTERS.map(([k, label, fn]) => {
+            const n = all.filter(fn).length;
+            return `<button type="button" class="f${st.filter === k ? ' on' : ''}" data-f="${k}">${label}${n ? `<span class="n">${n}</span>` : ''}</button>`;
+        }).join('');
+        const fn = FILTERS.find(f => f[0] === st.filter)[2];
+        const list = all.filter(m => fn(m) && matches(m, st.q));
+        if (!list.length) {
+            $('memos').innerHTML = `<p class="none">${st.q ? '찾는 메모가 없어요' : all.length ? '여기에 맞는 메모가 없어요' : '아직 메모가 없어요 · 아래 ＋ 메모로 써 보세요'}</p>`;
+            return;
+        }
+        const pinned = list.filter(m => m.pinned);
+        const hot = list.filter(m => !m.pinned && (!m.read || m.remind_at || m.snooze))
+            .sort((a, b) => (a.read - b.read) || String(a.snooze || a.remind_at || '9').localeCompare(String(b.snooze || b.remind_at || '9')) || b.id - a.id);
+        const rest = list.filter(m => !pinned.includes(m) && !hot.includes(m));
+        let html = pinned.map(cardHtml).join('');
+        if (hot.length) html += `<div class="sect">새 메모·알림 예정</div>` + hot.map(cardHtml).join('');
+        if (rest.length) html += (pinned.length || hot.length ? '<div class="sect">그 밖</div>' : '') + rest.map(cardHtml).join('');
+        $('memos').innerHTML = html;
+    }
+    function metaHtml(m, past) {
+        const chips = [];
+        if (past) chips.push(`<span class="chip done">${m.done_by ? `${m.done_by === st.me.id ? '내가' : esc(nameOf(m.done_by)) + '님이'} 끝냄` : '울림'} ${shortTime(m.done_at)}</span>`);
+        else if (m.remind_at) chips.push(`<span class="chip alarm${soon(m.remind_at) ? ' soon' : ''}">🔔 ${whenLabel(m.remind_at)}${untilLabel(m.remind_at) ? ` · ${untilLabel(m.remind_at)}` : ''}</span>`);
+        if (!past && m.snooze) chips.push(`<span class="chip alarm">⏰ 나에게 ${whenLabel(m.snooze)}</span>`);
+        if (m.repeat) chips.push(`<span class="chip rep">${REPEAT[m.repeat]}</span>`);
+        if (m.kind === 'check') chips.push(`<span class="chip chk">☑ ${m.items.filter(i => i.checked_by != null).length}/${m.items.length}</span>`);
+        if (m.photos.length && m.kind === 'check') chips.push(`<span class="chip pic">🖼 ${m.photos.length}</span>`);
+        chips.push(toChip(m));
+        return chips.join('') + readHtml(m);
+    }
+    function toChip(m) {
+        if (!m.private) return '<span class="chip all">모두</span>';
+        if (m.to.length === 1 && m.to[0] === st.me.id) return `<span class="chip to me">🔒 ${m.mine ? '나만' : '나에게'}</span>`;
+        if (!m.mine && m.to.includes(st.me.id)) return `<span class="chip to me">🔒 나에게${m.to.length > 1 ? ` 외 ${m.to.length - 1}` : ''}</span>`;
+        return `<span class="chip to">🔒 ${m.to.filter(u => u !== st.me.id).map(u => esc(nameOf(u))).join('·')}${m.to.includes(st.me.id) ? '·나' : ''}에게</span>`;
+    }
+    // 받은 사람이 읽었는지 (내가 쓴 메모만): 받는 사람을 고른 메모는 그 사람들, 모두면 읽은 사람
+    function readHtml(m) {
+        if (!m.mine) return m.read ? '' : '<span class="read">누르면 읽음</span>';
+        const others = (m.private ? m.to : st.data.members.map(x => x.id)).filter(u => u !== st.me.id);
+        const done = others.filter(u => m.reads[String(u)]);
+        if (!others.length) return '';
+        if (done.length === others.length) return `<span class="read ok">${others.length === 1 ? esc(nameOf(others[0])) + ' ' : ''}읽음 ✓</span>`;
+        return done.length ? `<span class="read">${done.map(u => esc(nameOf(u))).join('·')} 읽음</span>` : '<span class="read">안 읽음</span>';
+    }
+    const CL_SHOWN = 4;
+    function checklistHtml(m, all) {
+        const items = all ? m.items : m.items.slice(0, CL_SHOWN);
+        return `<ul class="cl">${items.map(i => `<li class="${i.checked_by != null ? 'on' : ''}"><button type="button" class="cb${i.checked_by != null ? ' on' : ''}" data-check="${m.id}:${i.id}" aria-label="${esc(i.text)} ${i.checked_by != null ? '체크 풀기' : '체크'}">${i.checked_by != null ? '✓' : ''}</button><span class="it">${esc(i.text)}</span>${i.checked_by != null ? `<small>${i.checked_by === st.me.id ? '나' : esc(nameOf(i.checked_by))}${all ? ' ' + shortTime(i.checked_at).slice(-5) : ''}</small>` : ''}</li>`).join('')}`
+            + (!all && m.items.length > CL_SHOWN ? `<li class="more">…${m.items.length - CL_SHOWN}개 더</li>` : '') + '</ul>';
+    }
+    function cardHtml(m, past) {
+        const thumb = m.photos.length && m.kind === 'text' ? `<span class="thumb"><img src="${photoUrl(m.photos[0], true)}" alt="" loading="lazy">${m.photos.length > 1 ? `<span class="n">${m.photos.length}</span>` : ''}</span>` : '';
+        const body = m.kind === 'check' ? `${m.title ? `<p class="t">${esc(m.title)}</p>` : ''}${checklistHtml(m, false)}` : `${m.title ? `<p class="t">${esc(m.title)}</p>` : ''}<p>${esc(m.body)}</p>`;
+        const acts = past === true ? '' : `<div class="acts"><button type="button" class="a-pin" data-act="pin">📌<br>${m.pinned ? '고정 풀기' : '고정'}</button>`
+            + `<button type="button" class="a-done" data-act="done">✓<br>끝냄</button>${m.can_edit ? '<button type="button" class="a-del" data-act="del">🗑<br>지우기</button>' : ''}</div>`;
+        return `<div class="sw" data-id="${m.id}" data-own-swipe="left">${acts}
+            <div class="memo${m.pinned && past !== true ? ' pin' : ''}${!m.read ? ' unread' : ''}" style="--u:${colorOf(m.user_id)}" role="button" tabindex="0">
+            <div class="top">${whoHtml(m.user_id)}${m.pinned && past !== true ? '<span>📌</span>' : ''}<span class="tm">${agoLabel(m.created_at)}</span></div>
+            <div class="row2"><div class="tx">${body}</div>${thumb}</div>
+            <div class="meta">${metaHtml(m, past === true)}</div></div></div>`;
+    }
+    $('filters').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { st.filter = b.dataset.f; renderList(); } });
+    $('search-btn').addEventListener('click', () => { $('search-box').hidden = !$('search-box').hidden; if (!$('search-box').hidden) $('search').focus(); });
+    $('search').addEventListener('input', () => { st.q = $('search').value.trim(); renderList(); });
+    $('search-x').addEventListener('click', () => { $('search').value = ''; st.q = ''; $('search-box').hidden = true; renderList(); });
+
+    // 목록·지난 메모에서: 체크 / 밀어서 나온 단추 / 칸을 누르면 열기
+    async function onListClick(e) {
+        const cb = e.target.closest('[data-check]');
+        if (cb) { e.stopPropagation(); const [mid, iid] = cb.dataset.check.split(':').map(Number); toggleCheck(mid, iid); return; }
+        const sw = e.target.closest('.sw');
+        if (!sw) return;
+        const id = Number(sw.dataset.id), a = e.target.closest('[data-act]');
+        if (a) { closeSwipes(); swipeAction(id, a.dataset.act); return; }
+        if (sw.classList.contains('open')) { closeSwipes(); return; }
+        if (swipeMoved) return;
+        go(`#m${id}`);
+    }
+    $('memos').addEventListener('click', onListClick);
+    $('past').addEventListener('click', onListClick);
+
+    async function swipeAction(id, kind) {
+        const m = findMemo(id);
+        if (!m) return;
+        let r;
+        if (kind === 'pin') r = await act('pin', id, { pinned: !m.pinned });
+        else if (kind === 'done') r = await act('done', id);
+        else if (kind === 'del') {
+            if (!confirm(`이 메모를 지울까요?\n${m.title || m.body.slice(0, 40) || '체크리스트'}`)) return;
+            r = await act('delete', id);
+        }
+        if (r && r.status !== 200) { $('list-msg').textContent = msgOf(r.data); return; }
+        await load();
+    }
+    async function toggleCheck(mid, iid) {
+        const m = findMemo(mid);
+        const item = m && m.items.find(i => i.id === iid);
+        if (!item) return;
+        const checked = item.checked_by == null;
+        // 바로 그림 (답을 기다리지 않음), 틀리면 다시 읽음
+        item.checked_by = checked ? st.me.id : null;
+        item.checked_at = checked ? whenStr(new Date()) + ':00' : null;
+        render();
+        const { status, data } = await act('check', mid, { item_id: iid, checked });
+        if (status !== 200) { $(st.view === 'detail' ? 'detail-msg' : 'list-msg').textContent = msgOf(data); }
+        if (data && data.done) {
+            const el = $(st.view === 'detail' ? 'detail-msg' : 'list-msg');
+            el.classList.add('ok');
+            el.textContent = '다 끝냈어요 · 지난 메모로 옮겼어요';
+            setTimeout(() => { el.textContent = ''; el.classList.remove('ok'); }, 2500);
+        }
+        await load();
+        if (st.view === 'past') loadPast();
+    }
+
+    // ---------- 왼쪽으로 밀기 (휴대폰): 단추 셋(또는 둘)이 나옴, 다른 곳을 누르면 닫힘
+    let swipe = null, swipeMoved = false;
+    function closeSwipes(except) {
+        document.querySelectorAll('.sw.open').forEach(s => { if (s !== except) { s.classList.remove('open'); s.querySelector('.memo').style.transform = ''; } });
+    }
+    const actsWidth = sw => (sw.querySelector('.acts') ? sw.querySelector('.acts').offsetWidth : 0);
+    document.addEventListener('touchstart', e => {
+        const sw = e.target.closest('.sw');
+        if (!sw || !sw.querySelector('.acts') || e.target.closest('[data-check]')) { if (!e.target.closest('.sw.open')) closeSwipes(); return; }
+        swipe = { sw, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, on: false, base: sw.classList.contains('open') ? -actsWidth(sw) : 0 };
+        swipeMoved = false;
+    }, { passive: true });
+    document.addEventListener('touchmove', e => {
+        if (!swipe) return;
+        const dx = e.touches[0].clientX - swipe.x, dy = e.touches[0].clientY - swipe.y;
+        if (!swipe.on) {
+            if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; }
+            if (Math.abs(dx) < 10) return;
+            if (dx > 0 && !swipe.base) { swipe = null; return; }   // 닫힌 칸을 오른쪽으로: 앱의 탭 넘기기
+            swipe.on = true;
+            closeSwipes(swipe.sw);
+            swipe.sw.classList.add('moving');
+        }
+        swipeMoved = true;
+        const w = actsWidth(swipe.sw);
+        swipe.dx = Math.max(-w - 20, Math.min(0, swipe.base + dx));
+        swipe.sw.querySelector('.memo').style.transform = `translateX(${swipe.dx}px)`;
+    }, { passive: true });
+    document.addEventListener('touchend', () => {
+        if (!swipe) return;
+        const s = swipe;
+        swipe = null;
+        if (!s.on) return;
+        s.sw.classList.remove('moving');
+        const w = actsWidth(s.sw), open = s.dx < -w / 2;
+        s.sw.classList.toggle('open', open);
+        s.sw.querySelector('.memo').style.transform = open ? `translateX(${-w}px)` : '';
+        setTimeout(() => { swipeMoved = false; }, 50);
+    });
+
+    // ==========================================
+    // 지난 메모
+    // ==========================================
+    function renderPast() {
+        if (st.view !== 'past') return;
+        const days = st.data.keep_days;
+        $('past-hint').textContent = days ? `끝냈거나 울린 메모예요. ${days}일이 지나면 저절로 지워요 (고정한 건 빼고).` : '끝냈거나 울린 메모예요.';
+        if (!st.past) { $('past').innerHTML = '<p class="none">불러오는 중…</p>'; return; }
+        $('past').innerHTML = st.past.length ? st.past.map(m => cardHtml(m, true)).join('') : '<p class="none">지난 메모가 없어요</p>';
+    }
+
+    // ==========================================
+    // 메모 열기
+    // ==========================================
+    const ICON = {
+        pin: '<svg viewBox="0 0 24 24"><path d="M12 17v5M5 10l7-7 7 7-4 1-3 6-3-6z"/></svg>',
+        bell: '<svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
+        done: '<svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>',
+        undo: '<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>',
+        edit: '<svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg>',
+        del: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+    };
+    let readSent = {};
+    function renderDetail() {
+        const m = findMemo(st.openId);
+        if (!m) { st.view = 'list'; render(); return; }
+        if (!m.read && !readSent[m.id]) {
+            readSent[m.id] = true;
+            m.read = true;
+            act('read', m.id).then(() => { badge(); });
+            badge();
+        }
+        const past = !!m.done_at;
+        $('detail-to').innerHTML = toChip(m);
+        const checked = m.items.filter(i => i.checked_by != null).length;
+        let html = `${whoHtml(m.user_id, shortTime(m.created_at))}`;
+        if (m.kind === 'check') {
+            html += `${m.title ? `<h3>${esc(m.title)}</h3>` : ''}<div class="prog"><i style="width:${m.items.length ? Math.round(checked / m.items.length * 100) : 0}%"></i></div>${checklistHtml(m, true)}`;
+        } else {
+            html += `${m.title ? `<h3>${esc(m.title)}</h3>` : ''}<div class="body">${esc(m.body)}</div>`;
+        }
+        if (m.photos.length) html += `<div class="pics">${m.photos.map((p, i) => `<button type="button" class="thumb" data-pv="${i}"><img src="${photoUrl(p, true)}" alt="사진 ${i + 1}"></button>`).join('')}</div>`;
+        const rows = [];
+        if (past) rows.push(['', `<b>${m.done_by ? `${m.done_by === st.me.id ? '내가' : esc(nameOf(m.done_by)) + '님이'} 끝냄` : '울림'} · ${shortTime(m.done_at)}</b>`, '지난 메모']);
+        rows.push(['알림', m.remind_at ? `<b>🔔 ${whenLabel(m.remind_at)}${m.repeat ? ` · ${REPEAT[m.repeat]}` : ''}</b>` : '<b>없음</b>']);
+        if (m.snooze) rows.push(['나에게 다시 알림', `<b>${whenLabel(m.snooze)}<button type="button" class="x" id="unsnooze">취소</button></b>`]);
+        const others = (m.private ? m.to : st.data.members.map(x => x.id)).filter(u => u !== m.user_id);
+        if (m.mine && others.length) {
+            rows.push(['읽음', `<b>${others.map(u => m.reads[String(u)] ? `<span class="ok">${esc(nameOf(u))} ${shortTime(m.reads[String(u)])} ✓</span>` : `${esc(nameOf(u))} 안 읽음`).join('<br>')}</b>`]);
+        }
+        html += `<div class="info">${rows.map(r => `<div><span>${r[2] || r[0]}</span>${r[1]}</div>`).join('')}</div>`;
+        $('detail').innerHTML = html;
+        const btn = (k, label, icon, cls) => `<button type="button" data-d="${k}"${cls ? ` class="${cls}"` : ''}>${icon}${label}</button>`;
+        $('detail-acts').innerHTML = [
+            btn('pin', m.pinned ? '고정 풀기' : '고정', ICON.pin, m.pinned ? 'on' : ''),
+            past ? '' : btn('snooze', '다시 알림', ICON.bell),
+            past ? btn('undone', '다시 꺼내기', ICON.undo) : btn('done', '끝냄', ICON.done),
+            m.can_edit ? btn('edit', '고치기', ICON.edit) : '',
+            m.can_edit ? btn('del', '지우기', ICON.del, 'del') : '',
+        ].join('');
+        if (!$('snooze-row').dataset.for || Number($('snooze-row').dataset.for) !== m.id) $('snooze-row').hidden = true;
+        $('snooze-row').dataset.for = m.id;
+        $('detail-msg').textContent = '';
+    }
+    $('detail-back').addEventListener('click', back);
+    $('detail').addEventListener('click', async e => {
+        const cb = e.target.closest('[data-check]');
+        if (cb) { const [mid, iid] = cb.dataset.check.split(':').map(Number); toggleCheck(mid, iid); return; }
+        const pv = e.target.closest('[data-pv]');
+        if (pv) { const m = findMemo(st.openId); openViewer(m.photos.map(p => photoUrl(p, false)), Number(pv.dataset.pv)); return; }
+        if (e.target.closest('#unsnooze')) { await act('unsnooze', st.openId); await load(); }
+    });
+    $('detail-acts').addEventListener('click', async e => {
+        const b = e.target.closest('[data-d]');
+        if (!b) return;
+        const m = findMemo(st.openId), k = b.dataset.d;
+        if (!m) return;
+        let r;
+        if (k === 'pin') r = await act('pin', m.id, { pinned: !m.pinned });
+        else if (k === 'snooze') { $('snooze-row').hidden = !$('snooze-row').hidden; return; }
+        else if (k === 'done') { r = await act('done', m.id); if (r.status === 200) { await load(); back(); return; } }
+        else if (k === 'undone') r = await act('undone', m.id);
+        else if (k === 'edit') { openSheet(m); return; }
+        else if (k === 'del') {
+            if (!confirm('이 메모를 지울까요? 되돌릴 수 없어요.')) return;
+            r = await act('delete', m.id);
+            if (r.status === 200) { await load(); if (st.past) loadPast(); back(); return; }
+        }
+        if (r && r.status !== 200) { $('detail-msg').textContent = msgOf(r.data); return; }
+        await load();
+        if (st.past) await loadPast();
+        render();
+    });
+    $('snooze-row').addEventListener('click', async e => {
+        const b = e.target.closest('[data-snooze]');
+        if (!b) return;
+        const v = b.dataset.snooze;
+        const { status, data } = await act('snooze', st.openId, v === 'morning' ? { at: 'morning' } : { minutes: Number(v) });
+        if (status !== 200) { $('detail-msg').textContent = msgOf(data); return; }
+        $('snooze-row').hidden = true;
+        await load();
+    });
+
+    // ---------- 사진 크게 보기
+    let pv = { urls: [], i: 0 };
+    function openViewer(urls, i) {
+        if (!urls.length) return;
+        pv = { urls, i };
+        showViewer();
+        $('pv').hidden = false;
+    }
+    function showViewer() {
+        $('pv-img').src = pv.urls[pv.i];
+        $('pv-n').textContent = pv.urls.length > 1 ? `${pv.i + 1} / ${pv.urls.length}` : '';
+        $('pv-prev').hidden = $('pv-next').hidden = pv.urls.length < 2;
+    }
+    const closeViewer = () => { $('pv').hidden = true; $('pv-img').removeAttribute('src'); };
+    $('pv-close').addEventListener('click', closeViewer);
+    $('pv-prev').addEventListener('click', () => { pv.i = (pv.i - 1 + pv.urls.length) % pv.urls.length; showViewer(); });
+    $('pv-next').addEventListener('click', () => { pv.i = (pv.i + 1) % pv.urls.length; showViewer(); });
+
+    // ==========================================
+    // 쓰기·고치기 창
+    // ==========================================
+    const PHOTO_MAX = 4;
+    function openSheet(m) {
+        st.edit = {
+            id: m ? m.id : null, kind: m ? m.kind : 'text', to: m ? [...m.to] : [], remind: m ? m.remind_at : null, repeat: m ? m.repeat : '',
+            photos: m ? m.photos.map(id => ({ id })) : [], removed: [], custom: !!(m && m.remind_at),
+        };
+        $('sh-title').textContent = m ? '메모 고치기' : '새 메모';
+        $('sh-body').value = m && m.kind === 'text' ? m.body : '';
+        $('sh-title-in').value = m ? m.title : '';
+        st.edit.items = m && m.kind === 'check' ? m.items.map(i => ({ id: i.id, text: i.text, checked: i.checked_by != null })) : [{ text: '' }];
+        if (m && m.kind === 'text' && m.title) $('sh-body').value = `${m.title}\n${m.body}`.trim();
+        $('sh-pin').checked = !!(m && m.pinned);
+        $('sh-msg').textContent = '';
+        $('photo-msg').textContent = '';
+        $('sh-save').disabled = false;
+        $('sh-save').textContent = '저장';
+        renderSheet();
+        $('sheet-wrap').hidden = false;
+        if (!m) setTimeout(() => $('sh-body').focus(), 50);
+    }
+    function closeSheet(force) {
+        if ($('sheet-wrap').hidden) return;
+        if (!force && st.edit && st.edit.busy) return;
+        $('sheet-wrap').hidden = true;
+        if (st.edit) st.edit.photos.forEach(p => { if (p.url) URL.revokeObjectURL(p.url); });
+        st.edit = null;
+    }
+    $('add-btn').addEventListener('click', () => openSheet(null));
+    $('sh-cancel').addEventListener('click', () => closeSheet());
+    $('sheet-wrap').addEventListener('click', e => { if (e.target === $('sheet-wrap')) closeSheet(); });
+    function renderSheet() {
+        const ed = st.edit;
+        document.querySelectorAll('#sh-kind [data-kind]').forEach(b => b.classList.toggle('on', b.dataset.kind === ed.kind));
+        $('sh-text-box').hidden = ed.kind !== 'text';
+        $('sh-check-box').hidden = ed.kind !== 'check';
+        renderItems();
+        renderSheetPhotos();
+        // 받는 사람: 모두 + 사람마다 (나는 '나')
+        const members = st.data.members;
+        $('sh-to').innerHTML = `<button type="button" class="sg${ed.to.length ? '' : ' on'}" data-to="all">모두</button>`
+            + members.map(u => `<button type="button" class="sg${ed.to.includes(u.id) ? ' on' : ''}" data-to="${u.id}"><i style="background:${colorOf(u.id)}"></i>${u.id === st.me.id ? '나' : esc(u.name)}</button>`).join('');
+        const others = ed.to.filter(u => u !== st.me.id);
+        $('sh-to-note').textContent = !ed.to.length ? '' : !others.length ? '🔒 나만 볼 수 있어요.'
+            : `🔒 ${others.map(nameOf).join('·')}${others.length === ed.to.length ? '와 나' : ', 나'}만 볼 수 있어요.${ed.id ? '' : ` 저장하면 ${others.map(nameOf).join('·')}에게 바로 '새 메모' 알림이 가요.`}`;
+        renderQuick();
+    }
+    $('sh-kind').addEventListener('click', e => {
+        const b = e.target.closest('[data-kind]');
+        if (!b || !st.edit) return;
+        const ed = st.edit;
+        if (b.dataset.kind === ed.kind) return;
+        // 글 ↔ 체크리스트: 쓴 것을 옮겨 줌 (글의 줄 → 항목, 항목 → 줄)
+        if (b.dataset.kind === 'check') {
+            const lines = $('sh-body').value.split('\n').map(s => s.replace(/^[-•☐☑\s]+/, '').trim()).filter(Boolean);
+            if (lines.length > 1 && !$('sh-title-in').value) $('sh-title-in').value = '';
+            if (lines.length) ed.items = lines.map(text => ({ text }));
+        } else {
+            const lines = ed.items.map(i => i.text.trim()).filter(Boolean);
+            if (lines.length && !$('sh-body').value.trim()) $('sh-body').value = [$('sh-title-in').value.trim(), ...lines].filter(Boolean).join('\n');
+        }
+        ed.kind = b.dataset.kind;
+        renderSheet();
+    });
+    function renderItems() {
+        const ed = st.edit;
+        if (!ed.items.length || ed.items[ed.items.length - 1].text.trim()) ed.items.push({ text: '' });
+        $('sh-items').innerHTML = ed.items.map((it, i) => `<div class="row"><span class="cb${it.checked ? ' on' : ''}">${it.checked ? '✓' : ''}</span>`
+            + `<input data-item="${i}" value="${esc(it.text)}" maxlength="80" placeholder="${i === ed.items.length - 1 ? '＋ 항목 (엔터로 다음 줄)' : ''}" enterkeyhint="next">`
+            + (i < ed.items.length - 1 ? `<button type="button" class="x" data-item-x="${i}" aria-label="항목 빼기">✕</button>` : '') + '</div>').join('');
+    }
+    $('sh-items').addEventListener('input', e => {
+        const inp = e.target.closest('[data-item]');
+        if (!inp) return;
+        const i = Number(inp.dataset.item), ed = st.edit;
+        ed.items[i].text = inp.value;
+        if (i === ed.items.length - 1 && inp.value.trim()) {
+            // 마지막 칸에 쓰기 시작하면 아래에 빈 칸 하나 더 (지금 칸은 그대로 두고 덧붙임)
+            ed.items.push({ text: '' });
+            const row = document.createElement('div');
+            row.className = 'row';
+            row.innerHTML = `<span class="cb"></span><input data-item="${i + 1}" maxlength="80" placeholder="＋ 항목 (엔터로 다음 줄)" enterkeyhint="next">`;
+            inp.placeholder = '';
+            inp.insertAdjacentHTML('afterend', `<button type="button" class="x" data-item-x="${i}" aria-label="항목 빼기">✕</button>`);
+            $('sh-items').appendChild(row);
+        }
+    });
+    $('sh-items').addEventListener('keydown', e => {
+        const inp = e.target.closest('[data-item]');
+        if (!inp || e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        const next = $('sh-items').querySelector(`[data-item="${Number(inp.dataset.item) + 1}"]`);
+        if (next) next.focus();
+    });
+    $('sh-items').addEventListener('click', e => {
+        const x = e.target.closest('[data-item-x]');
+        if (!x) return;
+        st.edit.items.splice(Number(x.dataset.itemX), 1);
+        renderItems();
+    });
+    $('sh-to').addEventListener('click', e => {
+        const b = e.target.closest('[data-to]');
+        if (!b) return;
+        const ed = st.edit;
+        if (b.dataset.to === 'all') ed.to = [];
+        else {
+            const id = Number(b.dataset.to);
+            ed.to = ed.to.includes(id) ? ed.to.filter(u => u !== id) : [...ed.to, id];
+        }
+        renderSheet();
+    });
+
+    // ---------- 알림: 빠른 칩(없음·1시간 뒤·오늘 18시·내일 8시) 또는 날짜·시각 직접, 반복
+    function quickChoices() {
+        const now = new Date(), out = [['none', '없음', null]];
+        const h1 = new Date(now.getTime() + 3600 * 1000);
+        h1.setSeconds(0, 0);
+        out.push(['h1', '1시간 뒤', whenStr(h1)]);
+        const t18 = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 18, 0);
+        if (t18 - now > 10 * 60 * 1000) out.push(['t18', '오늘 18시', whenStr(t18)]);
+        out.push(['m8', '내일 8시', whenStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 8, 0))]);
+        out.push(['custom', '직접', null]);
+        return out;
+    }
+    function renderQuick() {
+        const ed = st.edit, chs = quickChoices();
+        const pick = !ed.remind ? 'none' : ed.custom ? 'custom' : (chs.find(c => c[2] === ed.remind) || ['custom'])[0];
+        $('sh-quick').innerHTML = chs.map(([k, label]) => `<button type="button" class="sg${k === pick ? ' on' : ''}" data-q="${k}">${label}</button>`).join('');
+        $('sh-when').hidden = !ed.remind;
+        if (ed.remind) {
+            $('sh-date').value = ed.remind.slice(0, 10);
+            $('sh-time').value = ed.remind.slice(11, 16);
+        }
+        $('sh-repeat').value = ed.repeat || '';
+    }
+    $('sh-quick').addEventListener('click', e => {
+        const b = e.target.closest('[data-q]');
+        if (!b) return;
+        const ed = st.edit, c = quickChoices().find(x => x[0] === b.dataset.q);
+        if (c[0] === 'none') { ed.remind = null; ed.repeat = ''; ed.custom = false; }
+        else if (c[0] === 'custom') {
+            ed.custom = true;
+            if (!ed.remind) { const t = new Date(Date.now() + 3600 * 1000); t.setMinutes(0, 0, 0); ed.remind = whenStr(t); }
+        } else { ed.remind = c[2]; ed.custom = false; }
+        renderQuick();
+    });
+    const whenChanged = () => {
+        const ed = st.edit;
+        if (!$('sh-date').value || !$('sh-time').value) return;
+        ed.remind = `${$('sh-date').value} ${$('sh-time').value.slice(0, 5)}`;
+        ed.custom = true;
+        renderQuick();
+    };
+    $('sh-date').addEventListener('change', whenChanged);
+    $('sh-time').addEventListener('change', whenChanged);
+    $('sh-repeat').addEventListener('change', () => { st.edit.repeat = $('sh-repeat').value; });
+
+    // ---------- 사진 (가계부와 같이: 휴대폰에서 큰 것 긴 쪽 1600px·썸네일 240px JPEG로 줄여, 저장한 뒤 올림)
+    function renderSheetPhotos() {
+        const ed = st.edit;
+        $('sh-photos').innerHTML = ed.photos.map((p, i) => p.pending ? '<span class="ph-wait" role="img" aria-label="사진 준비 중">⏳</span>'
+            : `<span class="ph-wrap"><span class="thumb"><img src="${p.url || photoUrl(p.id, true)}" alt=""></span><button type="button" class="ph-x" data-ph-del="${i}" aria-label="사진 ${i + 1} 빼기">✕</button></span>`).join('')
+            + (ed.photos.length < PHOTO_MAX ? `<button type="button" class="addpic" id="ph-add" aria-label="사진 붙이기"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M9 6l1.5-2h3L15 6"/></svg>사진</button>` : '');
+    }
+    $('sh-photos').addEventListener('click', e => {
+        if (e.target.closest('#ph-add')) { $('photo-file').click(); return; }
+        const del = e.target.closest('[data-ph-del]');
+        if (!del) return;
+        const [p] = st.edit.photos.splice(Number(del.dataset.phDel), 1);
+        if (p.id) st.edit.removed.push(p.id); else if (p.url) URL.revokeObjectURL(p.url);
+        renderSheetPhotos();
+    });
+    function loadByImg(file) {
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(file), img = new Image();
+            img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+            img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode')); };
+            img.src = url;
+        });
+    }
+    async function loadImage(file) {
+        try { return await loadByImg(file); } catch (err) {
+            if (!window.createImageBitmap) throw err;
+            return await createImageBitmap(file, { imageOrientation: 'from-image' });
+        }
+    }
+    function shrink(img, max, quality) {
+        const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        const s = Math.min(1, max / Math.max(w, h));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * s));
+        c.height = Math.max(1, Math.round(h * s));
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        return new Promise(resolve => c.toBlob(resolve, 'image/jpeg', quality));
+    }
+    $('photo-file').addEventListener('change', () => {
+        const files = [...$('photo-file').files];
+        $('photo-file').value = '';
+        const ed = st.edit;
+        if (!files.length || !ed) return;
+        const room = PHOTO_MAX - ed.photos.length;
+        const slots = files.slice(0, Math.max(0, room)).map(f => ({ pending: true, file: f }));
+        ed.photos.push(...slots);
+        renderSheetPhotos();
+        $('photo-msg').textContent = slots.length ? '사진 준비 중…' : '';
+        let note = files.length > room ? `사진은 ${PHOTO_MAX}장까지 붙일 수 있어요.` : '';
+        ed.busyPhotos = (async () => {
+            for (const slot of slots) {
+                try {
+                    const img = await loadImage(slot.file);
+                    const [full, thumb] = await Promise.all([shrink(img, 1600, 0.82), shrink(img, 240, 0.75)]);
+                    if (!full || !thumb) throw new Error('encode');
+                    Object.assign(slot, { pending: false, file: null, full, thumb, url: URL.createObjectURL(full) });
+                } catch (err) {
+                    ed.photos.splice(ed.photos.indexOf(slot), 1);
+                    note = '이 사진은 열 수 없어요. 다른 사진을 골라 주세요.';
+                }
+                if (st.edit === ed) renderSheetPhotos();
+            }
+            if (st.edit === ed) $('photo-msg').textContent = note;
+        })();
+    });
+    // 앱(YeYe홈)이 사진을 넘긴 뒤 다시 그림
+    window.appPhotosArrived = () => { if (st.edit) renderSheetPhotos(); };
+
+    // ---------- 저장
+    $('sh-save').addEventListener('click', async () => {
+        const ed = st.edit;
+        if (!ed || ed.busy) return;
+        const body = { kind: ed.kind, to: ed.to, remind_at: ed.remind, repeat: ed.remind ? ed.repeat : '', pinned: $('sh-pin').checked };
+        if (ed.kind === 'text') { body.body = $('sh-body').value; body.title = ''; }
+        else {
+            body.title = $('sh-title-in').value;
+            body.items = ed.items.filter(i => i.text.trim()).map(i => (i.id ? { id: i.id, text: i.text } : { text: i.text }));
+        }
+        ed.busy = true;
+        $('sh-save').disabled = true;
+        $('sh-msg').textContent = '';
+        if (ed.busyPhotos) { $('sh-save').textContent = '사진 준비 중…'; await ed.busyPhotos; }
+        $('sh-save').textContent = '저장 중…';
+        const { status, data } = await act(ed.id ? 'edit' : 'add', ed.id, body);
+        if (status !== 200) {
+            ed.busy = false;
+            $('sh-save').disabled = false;
+            $('sh-save').textContent = '저장';
+            $('sh-msg').textContent = msgOf(data);
+            return;
+        }
+        const id = ed.id || data.id;
+        const failed = await savePhotos(id, ed);
+        ed.busy = false;
+        closeSheet(true);
+        await load();
+        if (failed) { $(st.view === 'detail' ? 'detail-msg' : 'list-msg').textContent = failed; }
+    });
+    async function savePhotos(id, ed) {
+        let failed = '';
+        for (const pid of ed.removed) {
+            const { status, data } = await act('photo-delete', pid);
+            if (status !== 200) failed = `사진을 빼지 못했어요: ${msgOf(data)}`;
+        }
+        const adds = ed.photos.filter(p => !p.id && !p.pending);
+        for (let i = 0; i < adds.length; i++) {
+            $('sh-save').textContent = `사진 올리는 중… ${i + 1}/${adds.length}`;
+            try {
+                const res = await fetch(`/api/ledger/memo-photo-upload?memo=${id}`, {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/octet-stream', 'X-Thumb-Size': String(adds[i].thumb.size) },
+                    body: new Blob([adds[i].thumb, adds[i].full]),
+                });
+                if (res.status !== 200) { let d = {}; try { d = await res.json(); } catch (e) { /* 본문 없음 */ } failed = `사진을 올리지 못했어요: ${msgOf(d)}`; }
+            } catch (err) { failed = '사진을 올리지 못했어요 (연결이 끊겼어요).'; }
+        }
+        return failed;
+    }
+
+    // ==========================================
+    // 설정
+    // ==========================================
+    function phoneState() {
+        try { return app && app.phoneState ? JSON.parse(app.phoneState()) : null; } catch (e) { return null; }
+    }
+    function renderSettings() {
+        const s = phoneState();
+        const has = !!(s && s.memoPush != null);
+        $('push-card').hidden = !has;
+        $('push-web').hidden = !!app;
+        if (has) {
+            $('ps-alarm').checked = !!s.memoAlarm;
+            $('ps-new').checked = !!s.memoNew;
+            $('ps-done').checked = !!s.memoDone;
+            const off = s.memoPush && !s.notifyAllowed;
+            $('ps-alarm-s').textContent = off ? '휴대폰 알림 권한이 꺼져 있어요 · 껐다 켜면 물어봐요' : '정한 시각이 되면 알려 줘요';
+            $('ps-alarm-s').className = off ? 'bad' : '';
+        } else if (app) {
+            // 예전 앱: 알림 칸 대신 안내
+            $('push-web').hidden = false;
+            $('push-web').querySelector('.hint').textContent = '앱을 새 버전으로 바꾸면 여기서 메모 알림을 켜고 끌 수 있어요. (지금은 근무표 변경 알림과 함께 와요)';
+        }
+        $('keep-days').value = String(st.data.keep_days);
+        $('past-n').textContent = st.data.past_count ? `${st.data.past_count}개` : '';
+        $('home-card').checked = storageGet('home_memo_hidden', '') !== '1';
+    }
+    [['ps-alarm', 'alarm'], ['ps-new', 'new'], ['ps-done', 'done']].forEach(([id, kind]) => $(id).addEventListener('change', e => {
+        try { app.setMemoPushOn(kind, e.target.checked); } catch (err) { /* 예전 앱 */ }
+        setTimeout(renderSettings, 300);
+    }));
+    $('keep-days').addEventListener('change', async () => {
+        const { status, data } = await act('keep', null, { days: Number($('keep-days').value) });
+        $('set-msg').classList.toggle('ok', status === 200);
+        $('set-msg').textContent = status === 200 ? '저장했어요' : msgOf(data);
+        setTimeout(() => { $('set-msg').textContent = ''; }, 2000);
+        if (status === 200) st.data.keep_days = Number($('keep-days').value);
+    });
+    $('go-past').addEventListener('click', () => { history.replaceState({ memo: 1 }, '', '#past'); applyHash(); });
+    $('home-card').addEventListener('change', e => storageSet('home_memo_hidden', e.target.checked ? null : '1'));
+
+    // ==========================================
+    // 앱(YeYe홈)과
+    // ==========================================
+    window.appBusy = () => !$('sheet-wrap').hidden || !$('pv').hidden || !!document.querySelector('.sw.open');
+    window.ledgerBack = () => {
+        if (!$('pv').hidden) { closeViewer(); return true; }
+        if (!$('sheet-wrap').hidden) { closeSheet(); return true; }
+        if (document.querySelector('.sw.open')) { closeSwipes(); return true; }
+        if (!$('search-box').hidden) { $('search-x').click(); return true; }
+        if (st.view !== 'list') { back(); return true; }
+        return false;
+    };
+    window.appTabHidden = () => closeSwipes();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !st.edit) load(); });
+    // 시각 표시(몇 분 뒤)가 맞게 1분마다 다시 그림
+    setInterval(() => { if (st.me && !st.edit && st.view === 'list') renderList(); }, 60000);
+    load();
+})();

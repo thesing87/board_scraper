@@ -1,4 +1,5 @@
-// YeYe홈 앱의 홈 탭 (/yeye/): 근무표·가계부 요약 (서버 /api/ledger/home, 가계부 로그인)
+// YeYe홈 앱의 홈 탭 (/yeye/): 메모·근무표·가계부 요약 (서버 /api/ledger/home, 가계부 로그인)
+// - 메모: 나에게 온 새 메모·곧 울릴 알림·고정 3개 (memo.home), 앱 위쪽 '메모' 탭의 빨간 수도 여기서 알림 (LedgerApp.setMemoBadge)
 // - 근무표: 사람마다 오늘·내일, '처음 보일 사람'(근무표 설정 > 이 휴대폰, localStorage duty_home_person)의 오늘부터 7일
 // - 가계부: 이번 달 총합(수입 − 지출)·지출·수입, 내 확인 대기함 건수, 최근 기록 3건 (달과 상관없이, 누르면 가계부에서 그 기록)
 // - 오늘 일정: 앱 안에서 근무표 설정의 휴대폰 캘린더를 켰으면 근무 카드 아래에 (LedgerApp.calendarEvents, 서버로는 안 보냄)
@@ -26,7 +27,8 @@
     if (inApp) document.documentElement.classList.add('in-app');
     const st = { me: null, app: null, ordering: false };
     // 카드 순서 (이 기기, localStorage home_cards: 'duty,spend,inbox,recent')
-    const CARDS = ['duty', 'spend', 'inbox', 'recent', 'sudoku'], ORDER_KEY = 'home_cards';
+    // 메모 카드는 맨 앞 (저장한 순서가 있어도 새 카드라 맨 위에 들어감)
+    const CARDS = ['memo', 'duty', 'spend', 'inbox', 'recent', 'sudoku'], ORDER_KEY = 'home_cards';
     // 예전 주식 카드가 남긴 값 정리 (주식은 대시보드·주식 화면에서만)
     try { localStorage.removeItem('home_stocks'); } catch (e) { /* 저장 불가 */ }
     function cardOrder() {
@@ -126,6 +128,7 @@
         applyOrder();
         renderDuty(data.duty);
         renderLedger(data.ledger);
+        renderMemo(data.memo);
         renderGame();
         renderOrdering();
         renderSettings();
@@ -210,6 +213,42 @@
     }
 
     // ==========================================
+    // 메모: 나에게 온 안 읽은 것 → 곧 울릴 알림 → 고정 순 3개 (서버가 고름). 줄을 누르면 메모 탭에서 그 메모
+    // ==========================================
+    const MEMO_COLORS = ['#7F77DD', '#1D9E75', '#EF9F27', '#378ADD', '#D4537E', '#639922', '#D85A30'];
+    const MEMO_WD = '일월화수목금토';
+    function memoWhen(s) {
+        const [d, t] = s.split(' '), [y, m, dd] = d.split('-').map(Number), when = new Date(y, m - 1, dd, ...t.split(':').map(Number));
+        const now = new Date(), day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const diff = Math.round((new Date(y, m - 1, dd) - day0) / 86400000);
+        const day = diff === 0 ? '오늘' : diff === 1 ? '내일' : diff > 1 && diff < 7 ? MEMO_WD[when.getDay()] : `${m}/${dd}`;
+        const min = Math.round((when - now) / 60000);
+        const left = min >= 0 && min < 60 ? ` · ${Math.max(1, min)}분 뒤` : min >= 60 && min < 1440 ? ` · ${Math.round(min / 60)}시간 뒤` : '';
+        return { text: `${day} ${t}${left}`, soon: min < 1440 };
+    }
+    function renderMemo(mm) {
+        st.memoShown = !!(mm && mm.total);
+        try { if (window.LedgerApp && window.LedgerApp.setMemoBadge) window.LedgerApp.setMemoBadge(mm ? mm.unread : 0); } catch (e) { /* 예전 앱 */ }
+        if (!mm) return;
+        $('memo-new').hidden = !mm.unread;
+        $('memo-new').textContent = `새 ${mm.unread}`;
+        $('memo-card').classList.toggle('has-new', !!mm.unread);
+        const ids = mm.members || [];
+        const color = id => MEMO_COLORS[(ids.includes(id) ? ids.indexOf(id) : id || 0) % MEMO_COLORS.length];
+        $('memo-body').innerHTML = mm.memos.map(m => {
+            const text = m.kind === 'check' ? (m.title || '체크리스트') : (m.title || m.body.split(/\n/)[0]);
+            const chips = [];
+            if (m.remind_at) { const w = memoWhen(m.remind_at); chips.push(`<span class="mchip alarm${w.soon ? ' soon' : ''}">🔔 ${esc(w.text)}</span>`); }
+            if (m.kind === 'check') chips.push(`<span class="mchip chk">☑ ${m.checked}/${m.items}</span>`);
+            if (m.private) chips.push(`<span class="mchip to">🔒 ${m.user_id === st.me.id ? (m.to.length === 1 && m.to[0] === st.me.id ? '나만' : '받는 사람만') : '나에게'}</span>`);
+            else chips.push(`<span class="mchip">모두${m.pinned ? ' · 고정' : ''}</span>`);
+            return `<div class="mrow" data-go="/memo/?open=${Number(m.id) || 0}" role="link" tabindex="0"><span class="mbar" style="background:${color(m.user_id)}"></span>
+                <div class="t"><p class="${m.read ? '' : 'new'}">${m.pinned ? '📌 ' : ''}${esc(text)}${m.photos ? ' 🖼' : ''}</p>
+                <div class="meta"><span class="mwho"><i style="background:${color(m.user_id)}"></i>${m.user_id === st.me.id ? '나' : esc(m.who)}${m.read ? '' : ` · ${esc(dayLabel(m.created_at.slice(0, 10)))}`}</span>${chips.join('')}</div></div></div>`;
+        }).join('') || '<p class="none">메모가 없어요</p>';
+    }
+
+    // ==========================================
     // 카드 순서 바꾸기: ⋮⋮를 끌어 옮기고 '완료' (놓을 때마다 이 기기에 저장)
     // ==========================================
     // 하던 스도쿠 판 (이 기기에 저장된 것). 판이 없거나 games.js를 못 읽었으면 카드를 숨김
@@ -228,6 +267,8 @@
         $('order-btn').hidden = st.ordering;
         $('inbox-card').hidden = !st.ordering && !st.inboxN;   // 확인할 결제가 없으면 숨김 (순서 바꿀 때는 보임)
         $('game-card').hidden = !st.ordering && !st.gamePlaying;   // 하던 스도쿠 판이 없으면 숨김 (순서 바꿀 때는 보임)
+        // 메모가 없으면 숨김 (순서 바꿀 때는 보임), 메모 설정에서 끈 기기는 늘 숨김
+        $('memo-card').hidden = storageGet('home_memo_hidden', '') === '1' || (!st.ordering && !st.memoShown);
     }
     $('order-btn').addEventListener('click', () => { st.ordering = true; renderOrdering(); });
     $('order-done').addEventListener('click', () => { saveOrder(); st.ordering = false; renderOrdering(); });

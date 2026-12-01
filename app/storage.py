@@ -450,6 +450,71 @@ def _create_schema(conn):
         );
         CREATE INDEX IF NOT EXISTS idx_ledger_photos_entry ON ledger_photos(entry_id);
 
+        -- 메모 (memo.py, /memo/): 가계부 계정으로 함께 씀. private=1이면 받는 사람(memo_to)과 쓴 사람만 봄.
+        -- remind_at('YYYY-MM-DD HH:MM')에 알림, repeat(day·week·month)이면 울린 뒤 다음 시각으로. done_at이 있으면 '지난 메모'
+        CREATE TABLE IF NOT EXISTS memos (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL,
+            kind       TEXT NOT NULL DEFAULT 'text',
+            title      TEXT NOT NULL DEFAULT '',
+            body       TEXT NOT NULL DEFAULT '',
+            private    INTEGER NOT NULL DEFAULT 0,
+            pinned     INTEGER NOT NULL DEFAULT 0,
+            remind_at  TEXT,
+            repeat     TEXT NOT NULL DEFAULT '',
+            fired_at   TEXT,
+            done_at    TEXT,
+            done_by    INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS memo_to (
+            memo_id INTEGER NOT NULL REFERENCES memos(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            PRIMARY KEY (memo_id, user_id)
+        );
+        -- 체크리스트 항목 (checked_by: 체크한 사람, 없으면 안 함)
+        CREATE TABLE IF NOT EXISTS memo_items (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            memo_id    INTEGER NOT NULL REFERENCES memos(id) ON DELETE CASCADE,
+            text       TEXT NOT NULL,
+            position   INTEGER NOT NULL DEFAULT 0,
+            checked_by INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL,
+            checked_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_memo_items_memo ON memo_items(memo_id);
+        CREATE TABLE IF NOT EXISTS memo_reads (
+            memo_id INTEGER NOT NULL REFERENCES memos(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            read_at TEXT NOT NULL,
+            PRIMARY KEY (memo_id, user_id)
+        );
+        -- '1시간 뒤 다시'·'내일 아침': 그 사람에게만 remind_at에 다시 알림
+        CREATE TABLE IF NOT EXISTS memo_snoozes (
+            memo_id   INTEGER NOT NULL REFERENCES memos(id) ON DELETE CASCADE,
+            user_id   INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            remind_at TEXT NOT NULL,
+            PRIMARY KEY (memo_id, user_id)
+        );
+        -- 메모 사진 (파일은 OUTPUT_DIR/memo_photos/{id}.jpg·{id}_t.jpg, 메모를 지우면 함께 지움)
+        CREATE TABLE IF NOT EXISTS memo_photos (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            memo_id    INTEGER NOT NULL REFERENCES memos(id) ON DELETE CASCADE,
+            user_id    INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_memo_photos_memo ON memo_photos(memo_id);
+        -- 보낼 휴대폰 알림 (새 메모·체크리스트를 다 끝냄). 알림 스레드가 보내고 지움
+        CREATE TABLE IF NOT EXISTS memo_outbox (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            memo_id    INTEGER NOT NULL,
+            user_ids   TEXT NOT NULL,
+            title      TEXT NOT NULL,
+            body       TEXT NOT NULL,
+            kind       TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS comic_progress (
             path       TEXT PRIMARY KEY,
             page       INTEGER NOT NULL,
@@ -638,7 +703,8 @@ def _add_missing_columns(conn):
         conn.execute("ALTER TABLE ledger_categories ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense'")
         log_msg("[DB] ledger_categories.kind 컬럼 추가")
     push_columns = {row['name'] for row in conn.execute("PRAGMA table_info(duty_push_tokens)")}
-    for name, default in (('duty', 1), ('ledger', 0)):
+    # memo: 0 끔, 1 켬(앱 1.37부터, 데이터 알림을 앱이 띄움), 2 예전 앱(1.36까지, 시스템이 띄우는 알림으로 보냄)
+    for name, default in (('duty', 1), ('ledger', 0), ('memo', 2)):
         if name not in push_columns:
             # 휴대폰 알림 종류 (앱 1.14부터 고름). 그전 앱은 근무표만
             conn.execute(f"ALTER TABLE duty_push_tokens ADD COLUMN {name} INTEGER NOT NULL DEFAULT {default}")
