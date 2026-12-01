@@ -37,7 +37,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.13' in script
+assert '// @version      1.10.15' in script
 
 # 서버: 기준보다 큰 찾은 글 제목 (읽음은 줄이 거름), 없는 게시판은 404
 with urllib.request.urlopen(f'{BASE}/api/fm-found?group={car}') as r:

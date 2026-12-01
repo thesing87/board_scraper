@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.10.13
+// @version      1.10.15
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -165,7 +165,15 @@
         .rows { display: flex; flex-direction: column; gap: 5px; flex: 1 1 auto; min-width: 0; }
         .rows .crow { padding-top: 5px; border-top: 1px dashed #F0997B; }
         .two .side { padding-top: 2px; }
-        .top.two .bignext { align-self: stretch; margin: -2px 2px -2px -6px; }   /* 1.10.13: 맨 왼쪽, 상자 줄+칩 줄 높이 */
+        .top.two .bignext { align-self: flex-start; margin: -2px 2px -2px -6px; }   /* 1.10.13: 맨 왼쪽 */
+        /* 1.10.14: 늘 같은 크기 150×56. 이름은 가운데 두 줄까지(넘으면 …), 오른쪽 좁은 칸에 › 위·순번 아래 */
+        .top.two .bignext { width: 150px; height: 56px; max-width: none; box-sizing: border-box; padding: 0 8px 0 10px;
+            display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr 1fr; column-gap: 6px; row-gap: 0; }
+        .top.two .bignext .bn { grid-column: 1; grid-row: 1 / 3; align-self: center; text-align: center; font-size: 13px; line-height: 1.25;
+            white-space: normal; word-break: keep-all; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        .top.two .bignext .arw, .top.two .bignext .bp { grid-column: 2; padding-left: 6px; border-left: 1px solid rgba(255, 255, 255, .25); text-align: center; }
+        .top.two .bignext .arw { grid-row: 1; align-self: end; font-size: 20px; padding-top: 6px; }
+        .top.two .bignext .bp { grid-row: 2; align-self: start; padding-bottom: 6px; }
         .side .fold { font-size: 12px; line-height: 1; padding: 5px 7px; border-radius: 6px; }
         .side .fold:hover { background: #fff; }
         .two .box.open { background: #712B13; border-color: #712B13; }
@@ -400,7 +408,17 @@
         if (i < 0) return delta > 0 ? all[0] : all[all.length - 1];
         return all[(i + delta + all.length) % all.length];
     }
-    function goSeq(delta) { const t = seqTarget(delta); if (t) openLink(t.g, t.l); }
+    // PC (1.10.15): 그 키워드 묶음의 모아보기를 열고 키워드 줄도 그 묶음으로 펼친 채 검색으로 (이미 그 묶음 모아보기면 그대로)
+    function goSeq(delta) {
+        const t = seqTarget(delta);
+        if (!t) return;
+        if (!MOBILE) {
+            openTouched = true; GM_setValue(KEY_OPEN, [t.g.id]);
+            if (!collect || collect.groupId !== t.g.id) openCollect(t.g.id);
+            else if (collect.mini) setCollectMini(false);
+        }
+        openLink(t.g, t.l);
+    }
     // 큰 다음 키워드 단추: 전체 키워드를 차례대로 (휴대폰 아랫줄, PC 윗줄. PC 얇은 줄에서는 없음, 단축키 . , 는 그대로)
     const showBig = () => allLinks().length >= 2 && (MOBILE || !compact);
     function bigNextHtml() {

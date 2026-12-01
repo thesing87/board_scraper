@@ -29,7 +29,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.13' in script
+assert '// @version      1.10.15' in script
 order = [(l['board'], l['keyword']) for g in web_server.json.loads(urllib.request.urlopen(BASE + '/api/fm-links').read())['groups'] for l in g['links']]
 assert len(order) == 3, order
 
@@ -87,18 +87,23 @@ try:
     assert big_label() == '›쏘렌토2/3', big_label()
     assert '쏘렌토' in js(f"return {R}.querySelector('[data-seq=\"1\"]').title")
     assert not js(f"return {R}.querySelector('.knav, [data-seq=\"-1\"], .prog, [data-next]')")   # 이전·오늘 진행·다음 ▶ 단추는 없음
-    # PC: 다음 키워드는 줄 맨 왼쪽의 큰 단추 하나 (1.10.13) (작은 ‹ 옆의 ›는 없음), 다음 키워드 이름·순번
+    # PC: 다음 키워드는 줄 맨 왼쪽의 큰 단추 하나 (1.10.13) (작은 ‹ 옆의 ›는 없음), 다음 키워드 이름·순번, 크기는 늘 150×56 (1.10.14)
     big = js(f"""const b = {R}.querySelector('.bar.top .bignext'), r = b.getBoundingClientRect();
-                 return [b.textContent.replace(/\\s+/g, ' ').trim(), Math.round(r.left), Math.round(r.height),
+                 return [b.textContent.replace(/\\s+/g, ' ').trim(), Math.round(r.left), Math.round(r.height), Math.round(r.width),
                          {R}.querySelectorAll('[data-seq=\"1\"]').length]""")
-    assert big[0].replace(' ', '') == '›쏘렌토2/3' and big[1] <= 12 and big[2] >= 30 and big[3] == 1, big
+    assert big[0].replace(' ', '') == '›쏘렌토2/3' and big[1] <= 12 and big[2] == 56 and big[3] == 150 and big[4] == 1, big
     js(f"{R}.querySelector('[data-seq=\"1\"]').click()")
     assert went_to(*order[1]), d.current_url
     # 두 번째(쏘렌토)에서 단축키 . → 다음 카드의 gpt, , → 투싼
     page(search_query(*order[1]))
     assert big_label() == '›gpt3/3', big_label()
+    assert js(f"const r = {R}.querySelector('.bar.top .bignext').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]") == [150, 56]   # 이름이 달라도 같은 크기
     js("document.dispatchEvent(new KeyboardEvent('keydown', {key: '.', bubbles: true}))")
     assert went_to(*order[2]), d.current_url
+    # 1.10.15: 다음 키워드로 넘어가면 그 키워드 묶음(AI) 모아보기가 열리고 키워드 줄도 그 묶음으로 펼침
+    page(search_query(*order[2]))
+    assert js(f"return !!{R}.querySelector('.collect') && !!{R}.querySelector('.box.open[data-gcollect=\"{ai}\"]') && {R}.querySelectorAll('.box.open').length === 1")
+    assert js("return localStorage.getItem('gm_fm_bar_collect_open')") == str(ai)
     page(search_query(*order[1]))
     js("document.dispatchEvent(new KeyboardEvent('keydown', {key: ',', bubbles: true}))")
     assert went_to(*order[0]), d.current_url
