@@ -87,7 +87,7 @@ try:
     assert d.execute_script("const b = arguments[0].getBoundingClientRect(); return [Math.round(b.top), getComputedStyle(arguments[0]).position]", bar(d, '.bar')) == [0, 'fixed']
     # 묶음 상자: 지금 보는 검색의 묶음(테슬라)만 펼침, 나머지는 이름·개수
     boxes = lambda: d.execute_script("return [...document.getElementById('keyword-monitor-fm-bar').shadowRoot.querySelectorAll('.box')]"
-                                     ".map(b => [b.querySelector('.gh').textContent.replace(/\\s+/g, ' ').trim(), b.classList.contains('open')])")
+                                     ".map(b => [b.textContent.replace(/([▾▸])/, '$1 ').replace(/\\s+/g, ' ').trim(), b.classList.contains('open')])")
     got = boxes()
     assert got[0][0].startswith('▾ 테슬라') and got[0][1] and got[1] == ['▸ AI 1', False], got
     got = chips(d)
@@ -220,7 +220,7 @@ try:
     assert tesla_chip() == '새 2', tesla_chip()
     # 묶음을 접어도 묶음 이름 옆에 합계
     d.execute_script("arguments[0].click()", bar(d, f'[data-toggle="{tesla}"]')); time.sleep(0.2)
-    assert '새 2' in d.execute_script("return arguments[0].textContent", bar(d, f'[data-toggle="{tesla}"]'))
+    assert '새 2' in d.execute_script("return arguments[0].textContent", bar(d, f'[data-gcollect="{tesla}"]'))
     d.execute_script("arguments[0].click()", bar(d, f'[data-toggle="{tesla}"]')); time.sleep(0.2)
     d.execute_script("localStorage.clear()")                                                       # 다른 기기에서도 같은 숫자 (서버)
     page(d, 'mid=car&search_keyword=x')

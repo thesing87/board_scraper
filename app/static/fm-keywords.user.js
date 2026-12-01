@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.10.6
+// @version      1.10.7
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -227,7 +227,11 @@
         .top .bignext .bp { font-size: 11px; }
         /* 묶음 이름: 누르면 그 게시판 새 글 모아보기 (PC는 ▸·▾ 화살표만 펼치기·접기) */
         .gname { cursor: pointer; border-radius: 4px; }
-        .gname:hover { text-decoration: underline; }
+        .gname:hover, .box[data-gcollect]:hover .gname { text-decoration: underline; }
+        .box[data-gcollect] { cursor: pointer; gap: 0; }
+        .garr { padding: 1px 4px 1px 2px; border-radius: 4px; }
+        .garr:hover { background: #FAECE7; }
+        .two .box.open .garr:hover { background: #993C1D; }
         .pnav { display: inline-flex; align-items: center; gap: 4px; padding-right: 10px; margin-right: 2px; border-right: 1px solid #F0997B; }
         .bottom .pnav { border-right: 0; padding-right: 0; }
         .side .pnav button, .side .pnav a { border: 1px solid #F0997B; border-radius: 7px; background: #fff; color: #712B13; font-weight: 700; padding: 3px 8px; line-height: 1.2; }
@@ -860,7 +864,8 @@
                 // 두 줄: 윗줄은 묶음 이름이 늘 같은 자리 (펼친 묶음만 진하게), 아랫줄은 펼친 묶음의 키워드 칩.
                 // 예전에는 펼친 묶음이 이름 줄 가운데에 큰 상자로 끼어 앞뒤 묶음이 위아래로 갈라졌음
                 const open = openIds();
-                const boxes = groups.map(g => `<span class="box${open.has(g.id) ? ' open' : ''}"><button class="gh" data-toggle="${g.id}" aria-expanded="${open.has(g.id)}">${open.has(g.id) ? '▾' : '▸'} <span class="gname" data-gcollect="${g.id}" title="${esc(g.name)} 새 글 모아보기">${esc(g.name)}</span> ${countHtml(g)}</button></span>`).join('');
+                // 상자는 화살표(펼치기·접기)만 빼고 이름·숫자·빈 곳 어디를 눌러도 모아보기 (1.10.7)
+                const boxes = groups.map(g => `<span class="box${open.has(g.id) ? ' open' : ''}" data-gcollect="${g.id}" title="${esc(g.name)} 새 글 모아보기"><button class="gh garr" data-toggle="${g.id}" aria-expanded="${open.has(g.id)}" title="키워드 ${open.has(g.id) ? '접기' : '펼치기'}">${open.has(g.id) ? '▾' : '▸'}</button><button class="gh"><span class="gname">${esc(g.name)}</span> ${countHtml(g)}</button></span>`).join('');
                 const og = groups.find(g => open.has(g.id));
                 const crow = og ? `<div class="chips crow">${og.links.map(l => chipHtml(og, l)).join('')}</div>` : '';
                 html = `<div class="bar top two"><div class="head"><span class="title">FM키워드</span><a class="kmlink" href="${SITE}/board/#fm" target="_blank" rel="noopener">키워드 모니터 ↗</a></div>
@@ -962,7 +967,7 @@
         if (addto) { addTo(Number(addto.dataset.addto)); return; }
         // 묶음 이름(PC)·모아보기 칩(휴대폰): 그 게시판 새 글 모아보기 (열려 있으면 닫기). PC 화살표·숫자 쪽을 누르면 아래처럼 펼치기·접기
         const gcol = e.target.closest('[data-gcollect]');
-        if (gcol) {
+        if (gcol && !e.target.closest('[data-toggle]')) {
             const id = Number(gcol.dataset.gcollect);
             if (collect && collect.groupId === id) { if (collect.mini) { collect.mini = false; render(); } else closeCollect(); return; }
             compact = false;
