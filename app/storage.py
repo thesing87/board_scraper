@@ -606,6 +606,19 @@ def _create_schema(conn):
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
+
+        -- 주식 관심 종목 (가계부 관리자마다, pos 순서)
+        CREATE TABLE IF NOT EXISTS stock_watch (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL,
+            symbol     TEXT NOT NULL,
+            name       TEXT NOT NULL,
+            market     TEXT NOT NULL DEFAULT '',
+            currency   TEXT NOT NULL,
+            pos        INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            UNIQUE(user_id, symbol)
+        );
     """)
 
 def _now():

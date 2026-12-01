@@ -304,6 +304,116 @@ fake['fail_next'] = err(403, 'forbidden-ip')
 code, r = call('/api/ledger/stocks/candles?symbol=AAPL&range=1y', cookie=admin)
 assert code == 502 and '허용 IP' in r['message'], r
 
+# ---- 관심 종목: 관리자마다, 넣기·빼기·순서, 현재가·전날 종가·등락률·작은 그래프. 회원은 못 씀
+stocks.clear_cache()
+TOSS['info']['NVDA'] = {'symbol': 'NVDA', 'name': '엔비디아', 'market': 'NASDAQ', 'currency': 'USD'}
+TOSS['prices']['NVDA'], TOSS['prev']['NVDA'] = '138.25', '139.70'
+assert call('/api/ledger/stocks/watch', cookie=member)[0] == 403
+assert call('/api/ledger/stocks', {'action': 'watch-add', 'symbol': 'NVDA'}, member)[0] == 403
+assert call('/api/ledger/stocks/watch', cookie=admin)[1]['items'] == []
+for body, word in [({'symbol': ''}, '종목'), ({'symbol': 'ZZZZ'}, '찾을 수 없는'), ({'symbol': 'a b'}, '종목')]:
+    code, r = call('/api/ledger/stocks', {'action': 'watch-add', **body}, admin)
+    assert code == 400 and word in r['message'], (body, r)
+for sym in ('NVDA', '035720', 'nvda'):   # 같은 종목은 한 번만 (소문자도)
+    code, r = call('/api/ledger/stocks', {'action': 'watch-add', 'symbol': sym}, admin)
+    assert code == 200, r
+assert r['symbols'] == ['NVDA', '035720'], r
+code, w = call('/api/ledger/stocks/watch', cookie=admin)
+assert code == 200 and [i['symbol'] for i in w['items']] == ['NVDA', '035720'], w
+nv = w['items'][0]
+assert nv['name'] == '엔비디아' and nv['country'] == 'US' and nv['market_label'] == '나스닥' and nv['price'] == 138.25 and nv['prev'] == 139.70, nv
+assert abs(nv['day_rate'] - (138.25 - 139.70) / 139.70) < 1e-9 and len(nv['spark']) >= 2, nv
+assert call('/api/ledger/stocks', {'action': 'watch-order', 'symbols': ['035720', 'NVDA']}, admin)[1]['symbols'] == ['035720', 'NVDA']
+assert call('/api/ledger/stocks', {'action': 'watch-order', 'symbols': 'x'}, admin)[0] == 400
+assert [i['symbol'] for i in call('/api/ledger/stocks/watch', cookie=admin)[1]['items']] == ['035720', 'NVDA']
+assert {w['symbol'] for w in stocks.watch_all()} == {'035720', 'NVDA'}
+# 다른 관리자(지은을 관리자로)는 자기 관심 종목만
+with storage._db() as conn, conn:
+    conn.execute("UPDATE ledger_users SET is_admin = 1 WHERE name = '지은'")
+assert call('/api/ledger/stocks/watch', cookie=member)[1]['items'] == []
+call('/api/ledger/stocks', {'action': 'watch-add', 'symbol': 'NVDA'}, member)
+assert [w['symbol'] for w in stocks.watch_all()].count('NVDA') == 1      # 알림용은 같은 종목 하나
+with storage._db() as conn, conn:
+    conn.execute("UPDATE ledger_users SET is_admin = 0 WHERE name = '지은'")
+# 상세 (갖고 있지 않은 종목): 현재가·전날 종가·52주
+code, dd = call('/api/ledger/stocks/watch/detail?symbol=NVDA', cookie=admin)
+assert code == 200 and dd['name'] == '엔비디아' and dd['price'] == 138.25 and dd['prev'] == 139.70 and dd['currency'] == 'USD', dd
+assert call('/api/ledger/stocks/watch/detail?symbol=ZZZZ', cookie=admin)[0] == 400
+# 찾기 + 현재가 (관심 탭)
+code, r = call('/api/ledger/stocks/search?price=1&q=' + urllib.request.quote('카카오'), cookie=admin)
+assert code == 200 and r['items'][0]['symbol'] == '035720' and r['items'][0]['price'] == 38900, r
+assert call('/api/ledger/stocks', {'action': 'watch-remove', 'symbol': 'NVDA'}, admin)[1]['symbols'] == ['035720']
+
+# ---- 알림 설정: 처음 값, 바꾼 칸만 저장, 잘못된 값은 거절 (회원은 못 바꿈)
+import stock_alerts, stock_market
+code, s = call('/api/ledger/stocks/settings', cookie=admin)
+assert code == 200 and s['alerts'] == stock_alerts.DEFAULTS and s['telegram'] is False, s
+assert call('/api/ledger/stocks', {'action': 'settings', 'alerts': {'on': False}}, member)[0] == 403
+code, r = call('/api/ledger/stocks', {'action': 'settings', 'alerts': {'move_levels': [10, 3], 'morning_hour': 7, 'quiet': True}}, admin)
+assert code == 200 and r['alerts']['move_levels'] == [3, 10] and r['alerts']['morning_hour'] == 7 and r['alerts']['quiet'], r
+assert stock_alerts.settings()['move_levels'] == [3, 10] and stock_alerts.settings()['watch_levels'] == [5, 10]
+for change in ({'move_levels': []}, {'move_levels': [3, 5, 10]}, {'move_levels': [4]}, {'total_levels': [5]}, {'morning_hour': 6},
+               {'on': 1}, {'nope': True}, {'quiet_from': 24}, {'quiet_from': 7}):
+    assert call('/api/ledger/stocks', {'action': 'settings', 'alerts': change}, admin)[0] == 400, change
+assert call('/api/ledger/stocks', {'action': 'settings', 'alerts': 'x'}, admin)[0] == 400
+code, r = call('/api/ledger/stocks', {'action': 'test-alert'}, admin)
+assert code == 400 and '텔레그램' in r['message'], r
+stock_alerts.save_settings({'alerts': dict(stock_alerts.DEFAULTS)})
+
+# ---- 시장 지표 (네이버 증권 시세, 가짜): 여섯 개, 내림은 −, 못 받은 것은 그 칸만 '못 받았어요', 지표 차트 (미국 지수는 1일 없음)
+NAVER = {
+    'm.stock.naver.com/api/index/KOSPI/basic': {'closePrice': '5,309.55', 'compareToPreviousClosePrice': '88.38', 'fluctuationsRatio': '1.69',
+                                                'compareToPreviousPrice': {'name': 'RISING'}, 'marketStatus': 'OPEN', 'localTradedAt': '2026-12-01T13:22:39+09:00'},
+    'm.stock.naver.com/api/index/KOSDAQ/basic': {'closePrice': '739.78', 'compareToPreviousClosePrice': '3.23', 'fluctuationsRatio': '0.44',
+                                                 'compareToPreviousPrice': {'name': 'FALLING'}, 'marketStatus': 'OPEN'},
+    'api.stock.naver.com/index/.IXIC/basic': {'closePrice': '24,479.21', 'compareToPreviousClosePrice': '349.71', 'fluctuationsRatio': '1.45',
+                                              'compareToPreviousPrice': {'name': 'RISING'}, 'marketStatus': 'CLOSE'},
+    'productDetail:FX_USDKRW': {'result': {'closePrice': '1,324.50', 'fluctuations': '-2.50', 'fluctuationsRatio': '-0.19',
+                                           'fluctuationsType': {'name': 'FALLING'}, 'marketStatus': 'OPEN'}},
+    'productDetail:FX_JPYKRW': {'result': {'closePrice': '829.45', 'fluctuations': '-1.90', 'fluctuationsRatio': '-0.23',
+                                           'fluctuationsType': {'name': 'FALLING'}, 'marketStatus': 'OPEN'}},
+}
+naver_log = []
+
+
+def naver_get(url, params=None):
+    naver_log.append(url)
+    params = params or {}
+    if 'productDetail' in url:
+        return NAVER['productDetail:' + params['reutersCode']]
+    if 'pricesByPeriod' in url:
+        return {'result': {'priceInfos': [{'localDate': f'202611{d:02d}', 'closePrice': 1300 + d} for d in range(1, 29)]}}
+    if url.endswith('/day'):
+        return [{'localDate': f'202611{d:02d}', 'closePrice': 5000 + d} for d in range(1, 29)]
+    if url.endswith('/minute'):
+        return [{'localDateTime': f'20261130{h:02d}0000', 'currentPrice': 5200 + h} for h in (9, 10)] \
+            + [{'localDateTime': f'20261201{h:02d}{m:02d}00', 'currentPrice': 5300 + m} for h in (9, 10) for m in range(0, 60, 10)]
+    key = url.split('://')[1]
+    if key not in NAVER:
+        raise stock_market.requests.HTTPError('404')   # S&P 500은 못 받음
+    return NAVER[key]
+
+
+stock_market._get = naver_get
+stock_market.clear_cache()
+code, m = call('/api/ledger/stocks/markets', cookie=admin)
+assert code == 200 and [i['id'] for i in m['items']] == ['KOSPI', 'KOSDAQ', 'USDKRW', 'IXIC', 'INX', 'JPYKRW'], m
+by = {i['id']: i for i in m['items']}
+assert by['KOSPI']['price'] == 5309.55 and by['KOSPI']['change'] == 88.38 and abs(by['KOSPI']['rate'] - 0.0169) < 1e-9 and by['KOSPI']['open'], by['KOSPI']
+assert by['KOSDAQ']['change'] == -3.23 and by['KOSDAQ']['rate'] < 0 and by['USDKRW']['change'] == -2.5 and by['USDKRW']['kind'] == 'fx'
+assert not by['IXIC']['open'] and by['INX']['price'] is None and by['INX']['error'] and len(by['KOSPI']['spark']) == 28
+n = len(naver_log)
+call('/api/ledger/stocks/markets', cookie=admin)
+assert len(naver_log) == n + 1          # 1분 안에는 다시 안 받음 (못 받은 S&P 500만 다시)
+code, c = call('/api/ledger/stocks/market?id=KOSPI&range=1d', cookie=admin)
+assert code == 200 and c['range'] == '1d' and len(c['points']) == 12 and c['points'][0][0].startswith('2026-12-01T09:00'), c   # 마지막 거래일만
+code, c = call('/api/ledger/stocks/market?id=IXIC&range=1d', cookie=admin)
+assert code == 200 and c['range'] == '3m' and '1d' not in c['ranges'] and c['points'], c
+code, c = call('/api/ledger/stocks/market?id=USDKRW&range=1y', cookie=admin)
+assert code == 200 and c['points'][0] == ['2026-11-01T00:00:00+09:00', 1301], c
+assert call('/api/ledger/stocks/market?id=NOPE&range=1d', cookie=admin)[0] == 400
+assert call('/api/ledger/stocks/markets', cookie=member)[0] == 403
+
 # ---- 지우기
 assert call('/api/ledger/stocks', {'action': 'delete', 'id': kakao}, admin)[0] == 200 and stocks.manual_rows() == []
 assert call('/api/ledger/stocks', {'action': 'delete', 'id': kakao}, admin)[0] == 400

@@ -1,4 +1,5 @@
-"""주식 화면(/stocks/): 목록(합계·국내/해외·계좌·정렬·예수금) → 종목 상세(현재가·차트 기간·내 보유·거래 내역) →
+"""주식 화면(/stocks/): 아래 메뉴(내 주식·관심·자산 추이·비중·설정) · 맨 위 시장 지표 줄 →
+목록(합계·국내/해외·계좌·정렬·예수금) → 종목 상세(현재가·차트 기간·내 보유·거래 내역) →
 다른 증권사 주식 직접 추가(찾기·고르기·미리 보기) → 상세에서 고치기·지우기 → YeYe홈 주식 카드 → 휴대폰 넘침 없음.
 토스증권 API는 test_stocks.py의 가짜를 씀"""
 import os, sys
@@ -58,13 +59,15 @@ try:
     # 오른쪽은 라벨: 평가 · 오늘(오늘 손익) · 수익
     right = js("return document.querySelector('#rows .row .v').textContent.replace(/\\s+/g, ' ').trim()")
     assert right.startswith('평가 1,608,230원오늘 +') and right.endswith('수익 +232,130 (+16.9%)'), right
-    # ---- 비중: 목록엔 얇은 막대와 '비중 보기 · 1위 n%' 줄만, 원그래프는 들어가야 보임 (#weight)
+    # ---- 비중: 목록엔 얇은 막대만, 누르거나 아래 메뉴 '비중'이면 원그래프 (#weight)
     total = 1608230 + 868800 + 778000
     assert not vis('weight-view') and vis('w-bar') and js("return document.querySelectorAll('#w-bar i').length") == 3
-    assert txt('w-open') == f'비중 보기 · 애플 {round(1608230 / total * 100)}%›', txt('w-open')
-    click('#w-open')
+    assert js("return document.getElementById('w-bar').title") == f'비중 보기 · 애플 {round(1608230 / total * 100)}%'
+    assert vis('tabbar') and js("return document.querySelector('#tabbar .on').dataset.tab") == 'my'
+    click('#w-bar')
     wait(lambda: vis('weight-view'))
-    assert not vis('list-view') and js("return location.hash") == '#weight'
+    assert not vis('list-view') and js("return location.hash") == '#weight' and js("return document.querySelector('#tabbar .on').dataset.tab") == 'weight'
+    assert not vis('mkt')   # 시장 지표 줄은 내 주식·관심 탭에만
     # 원그래프: 종목(4위까지 따로) · 국내/해외 · 증권사, 누르면 그 종목
     assert vis('weight-sec') and js("return document.querySelectorAll('#w-pie circle[data-i]').length") == 3
     legend = js("return [...document.querySelectorAll('#w-legend .w-row')].map(r => r.textContent.replace(/\\s+/g, ' ').trim())")
@@ -83,18 +86,21 @@ try:
     wait(lambda: vis('detail-view'))
     assert js("return location.hash").startswith('#m-'), js("return location.hash")
     d.back(); wait(lambda: vis('weight-view'))
-    click('#w-back'); wait(lambda: vis('list-view'))
-    assert js("return location.hash") == ''
+    click('#tabbar [data-tab="my"]'); wait(lambda: vis('list-view'))
+    assert js("return location.hash") == '' and vis('mkt')
     # 목록에서 해외만 고르면 비중 화면도 해외만 (제목 옆에 '해외')
     click('#chips [data-c="US"]'); time.sleep(.2)
     assert js("return document.querySelectorAll('#w-bar i').length") == 1
-    click('#w-open'); wait(lambda: vis('weight-view'))
+    click('#tabbar [data-tab="weight"]'); wait(lambda: vis('weight-view'))
     assert js("return [...document.querySelectorAll('#w-legend .w-row span')].map(s => s.textContent)") == ['애플'] and txt('w-scope') == '해외'
-    d.back(); wait(lambda: vis('list-view'))
+    click('#tabbar [data-tab="my"]'); wait(lambda: vis('list-view'))
     click('#chips [data-c="all"]'); time.sleep(.2)
-    # 주소로 바로 들어와도 비중 화면, '‹ 목록'은 목록으로
+    # 주소로 바로 들어와도 비중 탭, 마지막에 본 탭을 기억해 처음 열면 그 탭
     d.get(BASE + '/stocks/#weight'); wait(lambda: vis('weight-view'))
-    click('#w-back'); wait(lambda: vis('list-view'))
+    assert js("return localStorage.getItem('stocks_tab')") == 'weight'
+    d.get(BASE + '/stocks/'); wait(lambda: vis('weight-view'))
+    assert js("return location.hash") == '#weight'
+    click('#tabbar [data-tab="my"]'); wait(lambda: vis('list-view'))
     assert js("return document.querySelector('#rows .row.manual .v small:last-child').classList.contains('down')")
     assert '예수금' in txt('cash') and '132,400원' in txt('cash')
     assert js("return [...document.querySelectorAll('#chips button')].map(b => b.textContent)") == ['전체 3', '국내 2', '해외 1'] and vis('acct')
@@ -228,11 +234,11 @@ try:
     wait(lambda: vis('list-view') and len(keys()) == 3)
     assert vis('list-view') and len(keys()) == 3 and all(r['symbol'] != '005930' for r in stocks.manual_rows())
 
-    # ---- 자산 추이: 목록의 '자산 추이 보기' → 그래프·달력·월별, 어림 구간(기록 전) 표시, 날짜를 누르면 그날 내용, 뒤로 목록
+    # ---- 자산 추이: 아래 메뉴 '자산 추이' → 그래프·달력·월별, 어림 구간(기록 전) 표시, 날짜를 누르면 그날 내용
     stocks.record_history(stocks.state())
     d.get(BASE + '/stocks/')
-    wait(lambda: vis('t-open') and '3개월' in txt('t-top'))
-    click('#t-open')
+    wait(lambda: vis('list-view') and keys())
+    click('#tabbar [data-tab="trend"]')
     wait(lambda: vis('trend-view') and js("return !!document.querySelector('#t-chart svg')"))
     assert '전은 어림' in txt('t-legend') and txt('t-range-lbl') == '3개월 동안', txt('t-legend')
     click('#t-prev')    # 앞 달은 어림한 날들 (≈)
@@ -243,11 +249,109 @@ try:
     click('#t-ranges [data-r="1y"]'); click('#t-modes [data-m="pl"]')
     assert txt('t-range-lbl') == '1년 동안' and '총 수익' in txt('t-legend')
     d.save_screenshot(os.path.join(SHOTS, '4b_trend.png'))
-    click('#t-back')
+    click('#tabbar [data-tab="my"]')
     wait(lambda: vis('list-view'))
 
+    # ---- 시장 지표 줄 (가짜 네이버 시세, test_stocks): 여섯 개, 못 받은 S&P 500은 '못 받았어요', 누르면 지표 상세
+    wait(lambda: js("return document.querySelectorAll('#mkt .mk').length") == 6)
+    mk = js("return [...document.querySelectorAll('#mkt .mk')].map(b => b.querySelector('.t').textContent + '|' + b.querySelector('.p').textContent + '|' + b.querySelector('.c').textContent)")
+    assert mk[0] == '코스피|5,309.55|▲ 88.38 +1.69%' and mk[1].endswith('▼ 3.23 −0.44%') and mk[2].startswith('원/달러|1,324.50'), mk
+    assert '못 받았어요' in mk[4] and js("return document.querySelectorAll('#mkt .mk[data-id=\"KOSPI\"] polyline').length") == 1
+    click('#mkt .mk[data-id="KOSPI"]')
+    wait(lambda: vis('detail-view') and js("return !!document.querySelector('#chart polyline')"))
+    assert js("return location.hash") == '#i-KOSPI' and txt('d-name') == '코스피' and txt('d-price') == '5,309.55' and '▲ 88.38 (+1.69%)' in txt('d-change')
+    assert not vis('d-hold-sec') and not vis('d-star') and vis('d-others-sec') and '원/달러' in txt('d-others') and not vis('mkt')
+    click('#ranges [data-r="1d"]')
+    wait(lambda: ':' in (js("const t = document.querySelector('#chart svg text:last-of-type'); return t ? t.textContent : ''") or ''))   # 1일은 분 단위
+    assert js("return localStorage.getItem('stocks_irange')") == '1d'
+    click('#d-others [data-id="IXIC"]')
+    wait(lambda: txt('d-name') == '나스닥' and js("return document.querySelector('#ranges [data-r=\"1d\"]').hidden"))
+    assert js("return document.querySelector('#ranges .on').dataset.r") == '3m' and '미국 지수 · 마감' == txt('d-sub')
+    d.save_screenshot(os.path.join(SHOTS, '6_index.png'))
+    click('#back'); wait(lambda: vis('list-view'))
+
+    # ---- 관심 탭: 찾기 → ☆ → 관심 종목 줄(보유 꼬리표·작은 그래프), 되돌리기, 갖고 있지 않은 종목 상세, 빼기
+    T.call('/api/ledger/stocks', {'action': 'watch-add', 'symbol': 'NVDA'}, T.admin)
+    click('#tabbar [data-tab="watch"]')
+    wait(lambda: vis('watch-view') and js("return document.querySelectorAll('#wl-rows .wrow').length") == 2)
+    assert vis('mkt') and js("return [...document.querySelectorAll('#wl-rows .row')].map(r => r.dataset.sym)") == ['035720', 'NVDA']
+    assert '보유' in js("return document.querySelector('#wl-rows .row[data-sym=\"035720\"]').textContent") and '$138.25' in txt('wl-rows')
+    assert js("return document.querySelectorAll('#wl-rows .spark polyline').length") == 2 and '±5%·±10%' in txt('wl-foot')
+    js("document.getElementById('wf-q').focus()"); time.sleep(.2)
+    assert vis('wf-sec') and not vis('wl-sec') and vis('wf-cancel') and not vis('mkt')
+    js("const q = document.getElementById('wf-q'); q.value = '애플'; q.dispatchEvent(new Event('input'))")
+    wait(lambda: js("return !!document.querySelector('#wf-results [data-star=\"AAPL\"]')"))
+    assert '$231.40' in txt('wf-results') and txt('wf-results').count('보유') == 1
+    click('#wf-results [data-star="AAPL"]')
+    wait(lambda: js("return document.querySelector('#wf-results [data-star=\"AAPL\"]').textContent") == '★' and vis('toast'))
+    assert txt('toast-text') == '애플을 관심 종목에 넣었어요' and [r['symbol'] for r in stocks._watch_rows(1)][-1] == 'AAPL'
+    click('#toast-undo')
+    wait(lambda: 'AAPL' not in [r['symbol'] for r in stocks._watch_rows(1)])
+    click('#wf-results [data-star="AAPL"]')
+    wait(lambda: 'AAPL' in [r['symbol'] for r in stocks._watch_rows(1)])
+    click('#wf-cancel'); time.sleep(.3)
+    wait(lambda: js("return document.querySelectorAll('#wl-rows .wrow').length") == 3)
+    d.save_screenshot(os.path.join(SHOTS, '7_watch.png'))
+    # 갖고 있지 않은 종목 → 관심 종목 상세: ★, 시세 요약, '내 보유' 대신 추가 단추
+    click('#wl-rows .row[data-sym="NVDA"]')
+    wait(lambda: vis('detail-view') and '52주 최고' in txt('d-quote'))
+    assert js("return location.hash") == '#w-NVDA' and txt('d-name') == '엔비디아' and txt('d-price') == '$138.25' and txt('d-star') == '★'
+    assert vis('d-nohold') and not vis('d-actions') and '전일종가$139.70' in flat('d-quote'), flat('d-quote')
+    d.save_screenshot(os.path.join(SHOTS, '7b_watch_detail.png'))
+    click('#d-star'); wait(lambda: txt('d-star') == '☆')
+    assert 'NVDA' not in [r['symbol'] for r in stocks._watch_rows(1)]
+    click('#d-star'); wait(lambda: txt('d-star') == '★')
+    # 가진 종목은 보유 상세 (제목 옆 ★)
+    click('#back'); wait(lambda: vis('watch-view'))
+    click('#wl-rows .row[data-sym="035720"]')
+    wait(lambda: vis('detail-view') and vis('d-hold-sec'))
+    assert js("return location.hash").startswith('#m-') and txt('d-star') == '★' and not vis('d-quote-sec')
+    click('#back'); wait(lambda: vis('watch-view'))
+    # 오늘 등락순, 왼쪽으로 밀면 '빼기'
+    js("const s = document.getElementById('wl-sort'); s.value = 'day_rate'; s.dispatchEvent(new Event('change'))"); time.sleep(.2)
+    assert js("return localStorage.getItem('stocks_wsort')") == 'day_rate' and not js("return !!document.querySelector('#wl-rows .grip')")
+    js("const s = document.getElementById('wl-sort'); s.value = 'mine'; s.dispatchEvent(new Event('change'))"); time.sleep(.2)
+    js("document.querySelector('#wl-rows .wrow:last-child').classList.add('open')")
+    click('#wl-rows .wrow:last-child .del')
+    wait(lambda: js("return document.querySelectorAll('#wl-rows .wrow').length") == 2)
+    assert js("return document.documentElement.scrollWidth <= innerWidth")
+
+    # ---- 설정 탭: 알림 켜고 끄기·기준(두 개까지)·아침 시각·밤에는 조용히, 시장 지표 끄기, 금액 가리기, 연결
+    import stock_alerts
+    click('#tabbar [data-tab="settings"]')
+    wait(lambda: vis('settings-view') and js("return !!document.querySelector('#s-alerts .sw[data-k=\"on\"]')"))
+    assert '연결됨' in txt('s-conn') and not vis('setup-help') and '텔레그램이 아직 연결되지 않아' in txt('s-alerts')
+    click('#s-alerts .sw[data-k="avg"]')
+    wait(lambda: stock_alerts.settings()['avg'] is False)
+    click('#s-alerts [data-lv="watch_levels"][data-v="3"]')
+    wait(lambda: stock_alerts.settings()['watch_levels'] == [3, 10])     # 셋째를 고르면 먼저 고른 5%가 빠짐
+    click('#s-alerts [data-hour="9"]')
+    wait(lambda: stock_alerts.settings()['morning_hour'] == 9)
+    click('#s-alerts .sw[data-k="quiet"]')
+    wait(lambda: stock_alerts.settings()['quiet'] is True)
+    js("const s = document.getElementById('q-from'); s.value = '22'; s.dispatchEvent(new Event('change', {bubbles: true}))")
+    wait(lambda: stock_alerts.settings()['quiet_from'] == 22)
+    js("const s = document.getElementById('q-to'); s.value = '22'; s.dispatchEvent(new Event('change', {bubbles: true}))")   # 시작과 같으면 거절, 되돌림
+    wait(lambda: '같아요' in txt('s-msg'))
+    assert stock_alerts.settings()['quiet_to'] == 7 and js("return document.getElementById('q-to').value") == '7'
+    click('#s-alerts .sw[data-k="on"]')
+    wait(lambda: stock_alerts.settings()['on'] is False and js("return document.querySelectorAll('#s-alerts .set-row.dim').length") > 5)
+    d.save_screenshot(os.path.join(SHOTS, '8_settings.png'))
+    stock_alerts.save_settings({'alerts': dict(stock_alerts.DEFAULTS)})
+    # 시장 지표 끄기 (이 기기에만)
+    click('#s-mk .sw[data-id="JPYKRW"]'); time.sleep(.2)
+    assert js("return JSON.parse(localStorage.getItem('stocks_mk')).off") == ['JPYKRW']
+    # 금액 가리기 · 해외 주식 달러로
+    click('#s-view .sw[data-k="mask"]'); click('#s-view [data-usd="1"]')
+    click('#tabbar [data-tab="my"]'); wait(lambda: vis('list-view'))
+    assert js("return document.querySelectorAll('#mkt .mk').length") == 5
+    assert txt('sum-value') == '●●●원' and vis('reveal') and '평가 $●●●' in js("return document.querySelector('#rows .row[data-key=\"toss-AAPL\"] .v').textContent")
+    click('#reveal'); time.sleep(.2)
+    assert txt('sum-value').replace(',', '').rstrip('원').isdigit() and '평가 $1,157.00' in js("return document.querySelector('#rows .row[data-key=\"toss-AAPL\"] .v').textContent")
+    js("localStorage.removeItem('stocks_mask'); localStorage.removeItem('stocks_usd'); localStorage.removeItem('stocks_mk')")
+
     # ---- 휴대폰 폭: 가로로 넘치지 않음 (목록·상세·추가 창)
-    for path in ('/stocks/', '/stocks/#toss-AAPL', '/stocks/#trend'):
+    for path in ('/stocks/', '/stocks/#toss-AAPL', '/stocks/#trend', '/stocks/#watch', '/stocks/#settings', '/stocks/#i-KOSPI', '/stocks/#w-NVDA'):
         d.get(BASE + path); time.sleep(2)
         assert js("return document.documentElement.scrollWidth <= innerWidth"), path
     d.get(BASE + '/stocks/'); time.sleep(1.5)

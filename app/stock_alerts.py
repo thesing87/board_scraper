@@ -33,9 +33,89 @@ ERROR_STREAK = 3
 MORNING_ITEMS = 10
 MOVERS = 3                               # 어제 하루의 오른·내린 종목 수
 META_KEY = 'stock_alerts'
+SETTINGS_KEY = 'stock_alert_settings'
+# 알림 설정 (설정 탭, 텔레그램 대화방이 하나라 관리자 모두가 같이 씀). 처음 값은 예전에 고정이던 값 그대로
+DEFAULTS = {'on': True, 'morning': True, 'morning_hour': MORNING_HOUR, 'close': True,
+            'move': True, 'move_levels': list(MOVE_LEVELS), 'watch': True, 'watch_levels': [5, 10],
+            'total': True, 'total_levels': list(TOTAL_LEVELS), 'avg': True, 'error': True,
+            'quiet': False, 'quiet_from': 23, 'quiet_to': 7}
+LEVEL_CHOICES = {'move_levels': (3, 5, 10, 15), 'watch_levels': (3, 5, 10, 15), 'total_levels': (2, 3, 6, 10)}
+MORNING_HOURS = (7, 8, 9)
+SWITCHES = ('on', 'morning', 'close', 'move', 'watch', 'total', 'avg', 'error', 'quiet')
 KEEP_DAYS = 7
 WD = '월화수목금토일'
 MINUS = '−'
+
+
+# ==========================================
+# 설정
+# ==========================================
+def settings():
+    with _db() as conn:
+        raw = _get_meta(conn, SETTINGS_KEY)
+    try:
+        saved = json.loads(raw) if raw else {}
+    except ValueError:
+        saved = {}
+    out = {**DEFAULTS, **{k: v for k, v in (saved or {}).items() if k in DEFAULTS}}
+    return out
+
+
+def save_settings(params):
+    """바꾼 칸만 받아 맞는지 보고 저장. 저장한 전체를 돌려줌"""
+    new = params.get('alerts')
+    if not isinstance(new, dict):
+        raise stocks.StockError('잘못된 요청입니다.')
+    cur = settings()
+    for k, v in new.items():
+        if k in SWITCHES:
+            if not isinstance(v, bool):
+                raise stocks.StockError('잘못된 요청입니다.')
+            cur[k] = v
+        elif k in LEVEL_CHOICES:
+            if not isinstance(v, list) or not 1 <= len(set(v)) <= 2 or any(type(x) is not int or x not in LEVEL_CHOICES[k] for x in v):
+                raise stocks.StockError('기준은 한두 개를 골라 주세요.')
+            cur[k] = sorted(set(v))
+        elif k == 'morning_hour':
+            if type(v) is not int or v not in MORNING_HOURS:
+                raise stocks.StockError('아침 알림 시각을 다시 골라 주세요.')
+            cur[k] = v
+        elif k in ('quiet_from', 'quiet_to'):
+            if type(v) is not int or not 0 <= v <= 23:
+                raise stocks.StockError('시간을 다시 골라 주세요.')
+            cur[k] = v
+        else:
+            raise stocks.StockError('잘못된 요청입니다.')
+    if cur['quiet_from'] == cur['quiet_to']:
+        raise stocks.StockError('조용히 할 시작과 끝 시각이 같아요.')
+    with _db() as conn, conn:
+        _set_meta(conn, SETTINGS_KEY, json.dumps(cur, ensure_ascii=False))
+    return cur
+
+
+def quiet_now(cfg, now):
+    """지금이 '밤에는 조용히' 시간인지 (끝 시각은 빼고, 자정을 넘을 수 있음)"""
+    if not cfg.get('quiet'):
+        return False
+    a, b, h = cfg['quiet_from'], cfg['quiet_to'], now.hour
+    return a <= h < b if a < b else h >= a or h < b
+
+
+def send_test():
+    from notifier import _configured
+    if not _configured():
+        raise stocks.StockError('텔레그램이 아직 연결되지 않았어요.')
+    if not _default_send('🔔 주식 알림 시험이에요. 이 대화방으로 주식 알림이 와요.'):
+        raise stocks.StockError('텔레그램으로 보내지 못했어요. 잠시 뒤 다시 해 주세요.')
+    return {}
+
+
+def telegram_ready():
+    try:
+        from notifier import _configured
+        return bool(_configured())
+    except Exception:
+        return False
 
 
 # ==========================================
@@ -262,12 +342,14 @@ def _save(st, today):
         _set_meta(conn, META_KEY, json.dumps(st, ensure_ascii=False))
 
 
-def _default_send(text, key=''):
+def _default_send(text, key='', silent=False):
     from notifier import _send_html, _configured
     if not _configured():
         return False
     url = _url(key)
     base = {"parse_mode": "HTML"}
+    if silent:
+        base["disable_notification"] = True
     if url:
         base["reply_markup"] = {"inline_keyboard": [[{"text": "📈 주식 보기", "url": url}]]}
     return _send_html(base, text, "주식 알림")
@@ -283,13 +365,22 @@ def tick(now=None, send=None):
     st = _load()
     sent = st['sent']
     out = []
+    cfg = settings()
+    quiet = quiet_now(cfg, now)
 
-    def fire(key, text, link=''):
-        send(text, link)
+    def fire(key, text, link='', kind=''):
+        """kind 알림이 꺼져 있으면 보내지 않고 보낸 것으로만 (다시 켜도 그날 지난 것은 안 옴)"""
         sent[key] = today
+        if not cfg['on'] or (kind and not cfg.get(kind)):
+            return
+        # 아침 현황·장 마감은 정한 시각에 오는 것이라 조용히 하지 않음
+        if quiet and kind not in ('morning', 'close'):
+            send(text, link, silent=True)
+        else:
+            send(text, link)
         out.append(text)
 
-    morning_due = now.hour == MORNING_HOUR and sent.get('morning') != today
+    morning_due = now.hour == cfg['morning_hour'] and sent.get('morning') != today
     close_due = False
     us_closed_recently = False
     try:
@@ -313,14 +404,14 @@ def tick(now=None, send=None):
     if s['errors']:
         st['err'] += 1
         if st['err'] >= ERROR_STREAK and sent.get('error') != today:
-            fire('error', f"⚠️ 주식 시세를 못 받고 있어요\n{html.escape(s['errors'][0])}")
+            fire('error', f"⚠️ 주식 시세를 못 받고 있어요\n{html.escape(s['errors'][0])}", kind='error')
             st['err_alerted'] = True
         _save(st, today)
         if not s['items']:
             return out
     elif st['err'] or st.get('err_alerted'):
         if st.get('err_alerted'):
-            fire('recovered', '✅ 주식 시세를 다시 받아요')
+            fire('recovered', '✅ 주식 시세를 다시 받아요', kind='error')
         st['err'], st['err_alerted'] = 0, False
 
     items = s['items']
@@ -337,9 +428,9 @@ def tick(now=None, send=None):
         except Exception as e:
             log_msg(f"[주식 알림] 어제 하루 계산 실패: {short_err(e)}", "WARN")
             yday = []
-        fire('morning', build_morning(s, now, us_closed_recently, yday))
+        fire('morning', build_morning(s, now, us_closed_recently, yday), kind='morning')
     if close_due and any(i['country'] == 'KR' for i in items):
-        fire('close:KR', build_close(s, now))
+        fire('close:KR', build_close(s, now), kind='close')
     elif close_due:
         sent['close:KR'] = today
 
@@ -349,23 +440,23 @@ def tick(now=None, send=None):
     for g in _by_stock([i for i in live if i['day_rate'] is not None]):
         top = g[0]
         pct, sign = abs(top['day_rate'] * 100), ('up' if top['day_rate'] > 0 else 'down')
-        passed = [lv for lv in MOVE_LEVELS if pct >= lv]
+        passed = [lv for lv in cfg['move_levels'] if pct >= lv]
         if not passed:
             continue
         base = f"move:{top['country']}:{top['symbol']}:{sign}"
         # 예전(보유분마다) 기록으로 오늘 이미 보낸 것도 보낸 것으로
         done = lambda lv: sent.get(f'{base}:{lv}') == today or any(sent.get(f"move:{i['key']}:{sign}:{lv}") == today for i in g)
         if not done(passed[-1]):
-            fire(f'{base}:{passed[-1]}', build_move(_merge(g), passed[-1], many), top['key'])
+            fire(f'{base}:{passed[-1]}', build_move(_merge(g), passed[-1], many), top['key'], 'move')
         for lv in passed:
             sent[f'{base}:{lv}'] = today
     # ---- 급등락 (전체): 열린 장이 있을 때만
     if live:
         t = s['totals']
         pct, sign = abs(t['day_rate'] * 100), ('up' if t['day_rate'] > 0 else 'down')
-        passed = [lv for lv in TOTAL_LEVELS if pct >= lv]
+        passed = [lv for lv in cfg['total_levels'] if pct >= lv]
         if passed and sent.get(f'move:total:{sign}:{passed[-1]}') != today:
-            fire(f'move:total:{sign}:{passed[-1]}', build_total_move(s, passed[-1]))
+            fire(f'move:total:{sign}:{passed[-1]}', build_total_move(s, passed[-1]), kind='total')
             for lv in passed[:-1]:
                 sent[f'move:total:{sign}:{lv}'] = today
     # ---- 평단 돌파: 처음 보는 종목은 위치만 기억
@@ -377,10 +468,47 @@ def tick(now=None, send=None):
         if side is None:
             side = 'above' if i['price'] >= i['avg_price'] else 'below'
         if before and side != before and sent.get(f"avg:{i['key']}:{side}") != today:
-            fire(f"avg:{i['key']}:{side}", build_avg(i, side, many), i['key'])
+            fire(f"avg:{i['key']}:{side}", build_avg(i, side, many), i['key'], 'avg')
         st['avg'][i['key']] = side
+    # ---- 급등락 (관심 종목): 보유 종목 급등락을 켜 두었으면 가진 종목은 그 알림 하나만
+    if cfg['on'] and cfg['watch']:
+        held = {(i['country'], i['symbol']) for i in items} if cfg['move'] else set()
+        try:
+            _watch_moves(cfg, open_, held, sent, today, fire)
+        except Exception as e:
+            log_msg(f"[주식 알림] 관심 종목 확인 실패: {short_err(e)}", "WARN")
     _save(st, today)
     return out
+
+
+def build_watch_move(w, level):
+    up = w['day_rate'] > 0
+    return (f"⭐ <b>관심</b> {html.escape(w['name'])} 오늘 <b>{_pct(w['day_rate'])}</b> ({'+' if up else MINUS}{level}% 넘음)\n"
+            f"현재가 {_price(w['price'], w['currency'])} · 전날 {_price(w['prev'], w['currency'])}")
+
+
+def _watch_moves(cfg, open_, held, sent, today, fire):
+    """모든 관리자의 관심 종목 중 장이 열린 것. 넘은 가장 높은 단계만 보내고 그 아래 단계도 보낸 것으로"""
+    country = lambda w: 'US' if w['currency'] == 'USD' else 'KR'
+    watch = [w for w in stocks.watch_all() if open_.get(country(w)) and (country(w), w['symbol']) not in held]
+    if not watch:
+        return
+    now_prices = stocks.prices([w['symbol'] for w in watch])
+    for w in watch:
+        price, prev = now_prices.get(w['symbol']), stocks.prev_close(w['symbol'])
+        if not price or not prev:
+            continue
+        rate = (price - prev) / prev
+        pct, sign = abs(rate * 100), ('up' if rate > 0 else 'down')
+        passed = [lv for lv in cfg['watch_levels'] if pct >= lv]
+        if not passed:
+            continue
+        base = f"watch:{country(w)}:{w['symbol']}:{sign}"
+        if sent.get(f'{base}:{passed[-1]}') != today:
+            fire(f'{base}:{passed[-1]}', build_watch_move({**w, 'price': price, 'prev': prev, 'day_rate': rate}, passed[-1]),
+                 'w-' + w['symbol'], 'watch')
+        for lv in passed:
+            sent[f'{base}:{lv}'] = today
 
 
 # ==========================================

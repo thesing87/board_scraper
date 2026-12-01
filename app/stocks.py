@@ -418,6 +418,155 @@ def manual_delete(params):
 
 
 # ==========================================
+# 관심 종목 (가계부 관리자마다)
+# ==========================================
+WATCH_MAX = 50
+SPARK_POINTS = 24
+
+
+def _watch_rows(user_id):
+    with _db() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM stock_watch WHERE user_id = ? ORDER BY pos, id", (user_id,))]
+
+
+def watch_all():
+    """모든 관리자의 관심 종목 (같은 종목은 하나) — 급등락 알림용 [{symbol, name, currency, market}]"""
+    with _db() as conn:
+        rows = conn.execute("SELECT symbol, MIN(name) AS name, MIN(currency) AS currency, MIN(market) AS market FROM stock_watch GROUP BY symbol").fetchall()
+    return [dict(r) for r in rows]
+
+
+def _symbol(params):
+    symbol = str(params.get('symbol') or '').strip().upper()
+    if not SYMBOL_RE.fullmatch(symbol):
+        raise StockError('종목을 골라 주세요.')
+    return symbol
+
+
+def watch_add(user, params):
+    symbol = _symbol(params)
+    rows = _watch_rows(user['id'])
+    if any(r['symbol'] == symbol for r in rows):
+        return {'symbols': [r['symbol'] for r in rows]}
+    if len(rows) >= WATCH_MAX:
+        raise StockError(f'관심 종목은 {WATCH_MAX}개까지 넣을 수 있어요.')
+    info = stock_info([symbol]).get(symbol)
+    if not info:
+        raise StockError('토스증권에서 찾을 수 없는 종목이에요.')
+    with _db() as conn, conn:
+        conn.execute("INSERT OR IGNORE INTO stock_watch(user_id, symbol, name, market, currency, pos, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)",
+                     (user['id'], symbol, info.get('name') or symbol, info.get('market') or '', info.get('currency') or 'KRW',
+                      max([r['pos'] for r in rows], default=-1) + 1, _now()))
+    return {'symbols': [r['symbol'] for r in _watch_rows(user['id'])]}
+
+
+def watch_remove(user, params):
+    symbol = _symbol(params)
+    with _db() as conn, conn:
+        conn.execute("DELETE FROM stock_watch WHERE user_id = ? AND symbol = ?", (user['id'], symbol))
+    return {'symbols': [r['symbol'] for r in _watch_rows(user['id'])]}
+
+
+def watch_order(user, params):
+    """symbols 순서대로 (목록에 없는 것은 뒤에 그대로)"""
+    order = params.get('symbols')
+    if not isinstance(order, list):
+        raise StockError('잘못된 요청입니다.')
+    order = [str(s).strip().upper() for s in order][:WATCH_MAX * 2]
+    rows = _watch_rows(user['id'])
+    rank = {s: n for n, s in enumerate(order)}
+    rows.sort(key=lambda r: (rank.get(r['symbol'], len(order)), r['pos']))
+    with _db() as conn, conn:
+        conn.executemany("UPDATE stock_watch SET pos = ? WHERE id = ?", [(n, r['id']) for n, r in enumerate(rows)])
+    return {'symbols': [r['symbol'] for r in rows]}
+
+
+def _spark(symbol):
+    """최근 한 달 종가 (작은 그래프)"""
+    pts = [p[1] for p in candles(symbol, '1m')['points']]
+    if len(pts) > SPARK_POINTS:
+        step = len(pts) / SPARK_POINTS
+        pts = [pts[int(i * step)] for i in range(SPARK_POINTS - 1)] + [pts[-1]]
+    return pts
+
+
+def watch_list(user):
+    """관심 탭: [{symbol, name, market, market_label, currency, country, price, prev, change, day_rate, spark}] (정한 순서)"""
+    rows = _watch_rows(user['id'])
+    out = {'items': [], 'errors': [], 'market_open': {'KR': False, 'US': False}}
+    if not rows:
+        return out
+    now_prices = {}
+    if configured():
+        try:
+            now_prices = prices([r['symbol'] for r in rows])
+        except Exception as e:
+            out['errors'].append(explain(e))
+        try:
+            out['market_open'] = market_open()
+        except Exception as e:
+            log_msg(f"[주식] 장 운영 정보 조회 실패: {short_err(e)}", "DEBUG")
+    for r in rows:
+        price, prev, spark = now_prices.get(r['symbol']), None, []
+        if configured():
+            try:
+                prev = prev_close(r['symbol'])
+            except Exception as e:
+                log_msg(f"[주식] 전날 종가 조회 실패 ({r['symbol']}): {short_err(e)}", "DEBUG")
+            try:
+                spark = _spark(r['symbol'])
+            except Exception as e:
+                log_msg(f"[주식] 관심 종목 그래프 조회 실패 ({r['symbol']}): {short_err(e)}", "DEBUG")
+        out['items'].append({
+            'symbol': r['symbol'], 'name': r['name'], 'market': r['market'], 'market_label': MARKET_LABEL.get(r['market'], r['market']),
+            'currency': r['currency'], 'country': 'US' if r['currency'] == 'USD' else 'KR',
+            'price': price, 'prev': prev, 'change': price - prev if price and prev else None,
+            'day_rate': (price - prev) / prev if price and prev else None, 'spark': spark})
+    return out
+
+
+def watch_detail(symbol):
+    """갖고 있지 않은 종목의 상세: 현재가·전날 종가·오늘 시가·고가·저가·52주 최고/최저"""
+    symbol = _symbol({'symbol': symbol})
+    info = stock_info([symbol]).get(symbol)
+    if not info:
+        raise StockError('토스증권에서 찾을 수 없는 종목이에요.')
+    price = prices([symbol]).get(symbol)
+    prev = None
+    try:
+        prev = prev_close(symbol)
+    except Exception as e:
+        log_msg(f"[주식] 전날 종가 조회 실패 ({symbol}): {short_err(e)}", "DEBUG")
+
+    def fetch():
+        res = _call('/api/v1/candles', {'symbol': symbol, 'interval': '1d', 'count': 200}) or {}
+        return res.get('candles') or []
+    days = _cached(('year', symbol), CANDLES_TTL, fetch)
+    today = days[0] if days else {}
+    highs = [v for v in (_num(c.get('highPrice'), None) for c in days) if v]
+    lows = [v for v in (_num(c.get('lowPrice'), None) for c in days) if v]
+    market = info.get('market') or ''
+    return {'symbol': symbol, 'name': info.get('name') or symbol, 'market': market, 'market_label': MARKET_LABEL.get(market, market),
+            'currency': info.get('currency') or 'KRW', 'country': 'US' if info.get('currency') == 'USD' else 'KR',
+            'price': price, 'prev': prev, 'change': price - prev if price and prev else None,
+            'day_rate': (price - prev) / prev if price and prev else None,
+            'open': _num(today.get('openPrice'), None), 'high': _num(today.get('highPrice'), None), 'low': _num(today.get('lowPrice'), None),
+            'high52': max(highs) if highs else None, 'low52': min(lows) if lows else None}
+
+
+def search_with_prices(q):
+    """종목 찾기 + 현재가 (관심 탭 찾기 칸)"""
+    items = search(q)
+    if items and configured():
+        try:
+            now = prices([i['symbol'] for i in items])
+            items = [{**i, 'price': now.get(i['symbol'])} for i in items]
+        except Exception as e:
+            log_msg(f"[주식] 찾기 현재가 조회 실패: {short_err(e)}", "DEBUG")
+    return items
+
+
+# ==========================================
 # 모아 보기
 # ==========================================
 def _toss_holdings():

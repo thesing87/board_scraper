@@ -198,6 +198,59 @@ st_saved['sent']['move:toss-005930:up:5'] = '2026-12-02'
 stock_alerts._save(st_saved, '2026-12-02')
 assert not any(t.startswith('🚀 삼성전자') for t in tick(datetime(2026, 12, 2, 10, 3, tzinfo=K)))
 
+# ---- 관심 종목 급등락: 장이 열린 것만, 단계마다 하루 한 번(넘은 가장 높은 단계만), 가진 종목은 보유 알림 하나만
+WATCH = [{'symbol': 'NVDA', 'name': '엔비디아', 'currency': 'USD', 'market': 'NASDAQ'},
+         {'symbol': '035420', 'name': 'NAVER', 'currency': 'KRW', 'market': 'KOSPI'},
+         {'symbol': '005930', 'name': '삼성전자', 'currency': 'KRW', 'market': 'KOSPI'}]   # 삼성전자는 가진 종목
+WPRICE = {'NVDA': (150.0, 136.0), '035420': (233000.0, 211000.0), '005930': (200000.0, 180000.0)}
+stocks.watch_all = lambda: list(WATCH)
+stocks.prices = lambda syms: {s: WPRICE[s][0] for s in syms}
+stocks.prev_close = lambda s: WPRICE[s][1]
+fake['open'] = {'KR': True, 'US': False}
+sent.clear()
+out = tick(datetime(2026, 12, 3, 10, 0, tzinfo=K))
+w = [t for t in out if t.startswith('⭐')]
+assert len(w) == 1 and w[0].startswith('⭐ <b>관심</b> NAVER 오늘 <b>+10.4%</b> (+10% 넘음)'), out   # 미국장은 닫힘, 삼성전자는 보유 알림만
+assert '현재가 233,000원 · 전날 211,000원' in w[0] and [k for t, k in sent if t.startswith('⭐')] == ['w-035420'], w
+assert not any(t.startswith('⭐') for t in tick(datetime(2026, 12, 3, 10, 1, tzinfo=K)))   # 같은 날 다시 안 보냄 (5%도 보낸 것으로)
+fake['open'] = {'KR': False, 'US': True}
+out = tick(datetime(2026, 12, 3, 23, 40, tzinfo=K))
+assert [t.split('(')[0] for t in out if t.startswith('⭐')] == ['⭐ <b>관심</b> 엔비디아 오늘 <b>+10.3%</b> '], out
+assert '현재가 $150.00 · 전날 $136.00' in [t for t in out if t.startswith('⭐')][0]
+
+# ---- 알림 설정: 끈 알림은 안 옴, 기준·아침 시각을 바꾸면 그대로, 밤에는 조용히(소리 없이), 전체를 끄면 아무것도 (자산 추이는 그대로 남김)
+silent = []
+tick_s = lambda now: stock_alerts.tick(now, send=lambda text, key='', silent=False: (sent.append((text, key)), silent and silent_log.append(text)))
+silent_log = silent
+# 보유 종목 급등락을 끄면 가진 종목도 관심 종목 알림으로
+stock_alerts.save_settings({'alerts': {'move': False, 'watch_levels': [3, 5]}})
+fake['open'] = {'KR': True, 'US': False}
+out = tick_s(datetime(2026, 12, 4, 10, 0, tzinfo=K))
+assert not any(t.startswith(('🚀', '📉')) and '내 주식 전체' not in t for t in out), out
+assert any(t.startswith('⭐ <b>관심</b> 삼성전자 오늘 <b>+11.1%</b> (+5% 넘음)') for t in out), out   # 기준 3·5 → 5% 단계
+assert any(t.startswith('⭐ <b>관심</b> NAVER') for t in out)
+# 아침 시각 9시: 8시엔 안 오고 9시에
+stock_alerts.save_settings({'alerts': {'morning_hour': 9}})
+fake['open'] = {'KR': False, 'US': False}
+assert not any(t.startswith('☀️') for t in tick_s(datetime(2026, 12, 5, 8, 0, tzinfo=K)))
+assert any(t.startswith('☀️') for t in tick_s(datetime(2026, 12, 5, 9, 0, tzinfo=K)))
+# 밤에는 조용히 (23~7시): 급등락은 소리 없이, 아침 현황은 그대로
+stock_alerts.save_settings({'alerts': {'quiet': True, 'move': True}})
+fake['open'] = {'KR': False, 'US': True}
+silent.clear()
+out = tick_s(datetime(2026, 12, 5, 23, 45, tzinfo=K))
+assert out and silent == out, (out, silent)
+assert stock_alerts.quiet_now({'quiet': True, 'quiet_from': 23, 'quiet_to': 7}, datetime(2026, 12, 5, 6, 59, tzinfo=K))
+assert not stock_alerts.quiet_now({'quiet': True, 'quiet_from': 23, 'quiet_to': 7}, datetime(2026, 12, 5, 7, 0, tzinfo=K))
+assert stock_alerts.quiet_now({'quiet': True, 'quiet_from': 1, 'quiet_to': 5}, datetime(2026, 12, 5, 3, 0, tzinfo=K))
+# 전체를 끄면 아무것도 안 보내지만 토스 확인·자산 추이는 그대로
+stock_alerts.save_settings({'alerts': {'on': False}})
+fake['open'] = {'KR': True, 'US': True}
+assert tick_s(datetime(2026, 12, 6, 10, 0, tzinfo=K)) == []
+with storage._db() as conn:
+    assert conn.execute("SELECT 1 FROM stock_history WHERE day = '2026-12-06'").fetchone()   # 자산 추이는 남김
+stock_alerts.save_settings({'alerts': dict(stock_alerts.DEFAULTS)})
+
 # ---- 키가 없으면 아무것도 안 함
 stocks.configured = lambda: False
 assert stock_alerts.tick(datetime(2026, 12, 1, 8, 10, tzinfo=K), send=lambda t, k='': None) == []

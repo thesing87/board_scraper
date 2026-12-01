@@ -93,6 +93,7 @@ import duty
 import duty_push
 import stocks
 import stock_alerts
+import stock_market
 import ledger_push
 import memo
 import apt_trades
@@ -1794,7 +1795,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         """stocks 함수를 부르고, 거절 이유(StockError)는 400, 토스 오류는 502로 (화면에 보일 말과 함께)"""
         try:
             result = fn()
-        except stocks.StockError as e:
+        except (stocks.StockError, stock_market.MarketError) as e:
             self._send_json(400, False, f'❌ {e}')
             return
         except (stocks.TossError, requests.RequestException) as e:
@@ -1811,7 +1812,19 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         q = lambda k: query.get(k, [''])[0]
         if query.get('refresh', [''])[0] == '1':
             stocks.clear_cache()
-        if pure_path == '/api/ledger/stocks':
+            stock_market.clear_cache()
+        if pure_path == '/api/ledger/stocks/markets':
+            self._stocks_reply(stock_market.markets)
+        elif pure_path == '/api/ledger/stocks/market':
+            self._stocks_reply(lambda: stock_market.candles(q('id'), q('range')))
+        elif pure_path == '/api/ledger/stocks/watch':
+            self._stocks_reply(lambda: stocks.watch_list(user))
+        elif pure_path == '/api/ledger/stocks/watch/detail':
+            self._stocks_reply(lambda: stocks.watch_detail(q('symbol')))
+        elif pure_path == '/api/ledger/stocks/settings':
+            self._stocks_reply(lambda: {'alerts': stock_alerts.settings(), 'telegram': stock_alerts.telegram_ready(),
+                                        'configured': stocks.configured()})
+        elif pure_path == '/api/ledger/stocks':
             self._stocks_reply(stocks.state)
         elif pure_path == '/api/ledger/stocks/summary':
             self._stocks_reply(stocks.summary)
@@ -1822,7 +1835,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         elif pure_path == '/api/ledger/stocks/candles':
             self._stocks_reply(lambda: stocks.candles(q('symbol'), q('range')))
         elif pure_path == '/api/ledger/stocks/search':
-            self._stocks_reply(lambda: {'items': stocks.search(q('q'))})
+            self._stocks_reply(lambda: {'items': stocks.search_with_prices(q('q')) if q('price') == '1' else stocks.search(q('q'))})
         elif pure_path == '/api/ledger/stocks/quote':
             self._stocks_reply(lambda: stocks.quote(q('symbol')))
         else:
@@ -1838,7 +1851,11 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(403, False, '❌ 관리자만 쓸 수 있어요.')
             return
         params = self._body
-        fn = {'add': stocks.manual_add, 'update': stocks.manual_update, 'delete': stocks.manual_delete}.get(params.get('action'))
+        fn = {'add': stocks.manual_add, 'update': stocks.manual_update, 'delete': stocks.manual_delete,
+              'watch-add': lambda p: stocks.watch_add(user, p), 'watch-remove': lambda p: stocks.watch_remove(user, p),
+              'watch-order': lambda p: stocks.watch_order(user, p),
+              'settings': lambda p: {'alerts': stock_alerts.save_settings(p)}, 'test-alert': lambda p: stock_alerts.send_test(),
+              }.get(params.get('action'))
         if not fn:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
             return
