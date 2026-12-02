@@ -40,6 +40,8 @@ import java.util.Map;
  * - 새로: 3시간마다(위젯 설정), 자정 조금 뒤(알람), 앱에서 근무표를 고쳤을 때(DutyWidgets.refreshAll)
  * - 휴대폰 캘린더 일정 (1.18부터): 근무표 설정 > 구글 캘린더를 켰으면 앱 달력처럼 일정 이름도 (PhoneCalendar, 숨긴 캘린더는 빼고).
  *   캘린더가 바뀌면 CalendarWatch가 곧 다시 그림
+ * - 공휴일 (1.41부터): 서버 응답의 holidays(공공데이터포털 특일 정보, 서버 holidays.py) — 한 달 위젯은 빨간 날짜 + 옅은 분홍 칸 +
+ *   근무 배지 아래 첫 줄에 이름, 작은 위젯은 오늘이면 날짜 뒤에 이름·다음 사흘은 요일을 빨갛게
  * - 누르면 앱의 근무표 탭
  */
 final class DutyWidgets {
@@ -48,6 +50,7 @@ final class DutyWidgets {
     private static final String WD = "일월화수목금토";
     private static final int GREEN = 0xFF0F6E56, TEXT = 0xFF111827, MUTED = 0xFF5F6673, FAINT = 0xFF8B919C;
     private static final int SUN = 0xFFD85A30, SAT = 0xFF378ADD;
+    private static final int HOL_BG = 0xFFFFF1EC;   // 공휴일 칸 바탕 (근무표 페이지와 같은 옅은 분홍)
 
     private DutyWidgets() {}
 
@@ -362,6 +365,8 @@ final class DutyWidgets {
         final String month, today, personName;
         final Map<Integer, Type> types = new HashMap<>();
         final Map<String, Integer> days = new HashMap<>();
+        /** 공휴일 {날짜: 이름}·{날짜: 칸에 쓸 짧은 이름} (그 달 + 오늘부터 나흘, 예전 서버면 비어 있음) */
+        final Map<String, String> holName = new HashMap<>(), holShort = new HashMap<>();
 
         Roster(JSONObject d) {
             month = d.optString("month");
@@ -386,6 +391,16 @@ final class DutyWidgets {
                 if (ps.optJSONObject(i).optInt("id") == d.optInt("person_id")) name = ps.optJSONObject(i).optString("name");
             }
             personName = name;
+            JSONObject hs = d.optJSONObject("holidays");
+            if (hs != null) {
+                for (java.util.Iterator<String> it = hs.keys(); it.hasNext(); ) {
+                    String day = it.next();
+                    JSONObject o = hs.optJSONObject(day);
+                    if (o == null) continue;
+                    holName.put(day, o.optString("name"));
+                    holShort.put(day, o.optString("short", o.optString("name")));
+                }
+            }
             for (String key : new String[]{"days", "near"}) {
                 JSONObject m = d.optJSONObject(key);
                 if (m == null) continue;
@@ -819,7 +834,8 @@ final class DutyWidgets {
                 RectF cell = cells[day];
                 Type t = r.at(key);
                 boolean today = key.equals(r.today);
-                int numColor = col == 0 ? SUN : col == 6 ? SAT : MUTED;
+                String hol = r.holShort.get(key);
+                int numColor = hol != null || col == 0 ? SUN : col == 6 ? SAT : MUTED;
                 List<Ev> singles = new ArrayList<>();
                 for (Ev e : r.eventsAt(key)) if (!e.multi()) singles.add(e);
                 int lanes = 0, overHidden = 0;
@@ -831,12 +847,23 @@ final class DutyWidgets {
                     if (laneSlot(laneH, week, g.lane) + laneHeight(laneH, week, g.lane) > fit) overHidden++;
                 }
                 if (roomy) {
+                    if (hol != null) {
+                        // 배경을 투명하게 한 위젯에서도 보이게 너무 옅어지지는 않게
+                        fill.setColor((Math.max(bgAlpha, 170) << 24) | (HOL_BG & 0xFFFFFF));
+                        cv.drawRoundRect(cell, 5, 5, fill);
+                    }
                     textAt(String.valueOf(day), cell.centerX(), cell.top + 15, 15, today ? GREEN : numColor, true, Paint.Align.CENTER);
                     if (t != null) badge(t, cell.centerX(), cell.top + 17 + bh / 2, bh, cell.width() - 2, Math.min(15, bh - 4));
                     if (fit > 0) {
                         // 띠 줄 다음부터 하루 일정: 이름이 잘리면 두 줄까지 (자리가 한 줄뿐이면 한 줄로 줄임)
                         int slot = Math.min(fit, laneSlot(laneH, week, lanes)), shown = 0;
                         float tw = cell.width() - 4 - 4;
+                        // 공휴일 이름: 일정보다 먼저 한 줄 (빨간 글자, 가운데)
+                        if (hol != null && slot < fit) {
+                            float ly = cell.top + evTop + slot * (EV_LINE + EV_GAP);
+                            textAt(fit(hol, EV_TEXT, cell.width() - 4), cell.centerX(), ly + EV_LINE - EV_BASE, EV_TEXT, SUN, true, Paint.Align.CENTER);
+                            slot++;
+                        }
                         for (Ev e : singles) {
                             if (slot >= fit) break;
                             List<String> lines = wrap(e.title, EV_TEXT, tw, Math.min(2, fit - slot));
@@ -861,7 +888,7 @@ final class DutyWidgets {
                     text.setTypeface(Typeface.DEFAULT_BOLD);
                     Paint.FontMetrics fm = text.getFontMetrics();
                     textAt(String.valueOf(day), cell.centerX(), cell.centerY() - (fm.ascent + fm.descent) / 2, 14,
-                            t != null ? mix(t.color, 0xFF000000, 0.5f) : today ? GREEN : numColor, true, Paint.Align.CENTER);
+                            hol != null ? SUN : t != null ? mix(t.color, 0xFF000000, 0.5f) : today ? GREEN : numColor, true, Paint.Align.CENTER);
                     eventBar(singles, cell, cell.bottom - (anyMulti ? 5 : 2));
                 }
                 if (today) {
@@ -940,7 +967,8 @@ final class DutyWidgets {
             Type t = r.at(r.today);
             int wd = weekday(r.today);
             String[] p = r.today.split("-");
-            String label = "오늘 " + Integer.parseInt(p[1]) + "/" + Integer.parseInt(p[2]) + " (" + WD.charAt(wd) + ")" + (r.personName.isEmpty() ? "" : " · " + r.personName);
+            String date = "오늘 " + Integer.parseInt(p[1]) + "/" + Integer.parseInt(p[2]) + " (" + WD.charAt(wd) + ")";
+            String label = date + (r.personName.isEmpty() ? "" : " · " + r.personName);
             boolean side = w >= 160;
             float leftW = side ? w - pad * 2 - 68 : w - pad * 2;
             float mid = h / 2;
@@ -966,7 +994,7 @@ final class DutyWidgets {
                     lastRows.set(lastRows.size() - 1, fit(lastRows.get(lastRows.size() - 1), 13, leftW - 9 - moreW));
                 }
                 float top = (h - (42 + used * 16)) / 2;
-                textAt(fit(label, 13, leftW), pad, top + 13, 13, MUTED, false, Paint.Align.LEFT);
+                todayLabel(r, date, label, pad, top + 13, leftW);
                 if (t == null) {
                     textAt("근무 없음", pad, top + 35, 18, FAINT, false, Paint.Align.LEFT);
                 } else {
@@ -990,7 +1018,7 @@ final class DutyWidgets {
             }
             boolean withEv = !evs.isEmpty();
             float up = withEv ? 9 : 0;     // 오늘 일정 줄 자리만큼 위로
-            textAt(fit(label, 13, leftW), pad, mid - 15 - up, 13, MUTED, false, Paint.Align.LEFT);
+            todayLabel(r, date, label, pad, mid - 15 - up, leftW);
             if (t == null) {
                 textAt("근무 없음", pad, mid + 7 - up, 18, FAINT, false, Paint.Align.LEFT);
             } else if (withEv) {
@@ -1005,6 +1033,32 @@ final class DutyWidgets {
             nextDays(r, pad, mid, side);
         }
 
+        /** 작은 위젯 맨 위 '오늘 12/25 (금) 성탄절 · 예예' — 공휴일이면 이름을 빨갛게 (자리가 모자라면 사람 이름부터 뺌) */
+        void todayLabel(Roster r, String date, String label, float x, float y, float maxW) {
+            String hol = r.holName.get(r.today);
+            if (hol == null) {
+                textAt(fit(label, 13, maxW), x, y, 13, MUTED, false, Paint.Align.LEFT);
+                return;
+            }
+            hol = r.holShort.containsKey(r.today) && !r.holShort.get(r.today).isEmpty() ? r.holShort.get(r.today) : hol;
+            String person = r.personName.isEmpty() ? "" : " · " + r.personName;
+            text.setTypeface(Typeface.DEFAULT);
+            text.setTextSize(13);
+            float dw = text.measureText(date + " ");
+            text.setTypeface(Typeface.DEFAULT_BOLD);
+            float hw = text.measureText(hol);
+            text.setTypeface(Typeface.DEFAULT);
+            if (dw + hw > maxW) {
+                // 이름이 다 안 들어가면(작은 위젯) 이름은 빼고 날짜를 빨갛게 — 잘린 이름이 오른쪽 '내일'과 겹쳤음
+                textAt(fit(date, 13, maxW), x, y, 13, SUN, true, Paint.Align.LEFT);
+                return;
+            }
+            if (dw + hw + text.measureText(person) > maxW) person = "";
+            float nx = x + textAt(date + " ", x, y, 13, MUTED, false, Paint.Align.LEFT);
+            nx += textAt(hol, nx, y, 13, SUN, true, Paint.Align.LEFT);
+            if (!person.isEmpty()) textAt(person, nx, y, 13, MUTED, false, Paint.Align.LEFT);
+        }
+
         /** 작은 위젯 오른쪽: 내일부터 사흘(높이가 낮으면 이틀) 근무 */
         void nextDays(Roster r, float pad, float mid, boolean side) {
             if (!side) return;
@@ -1014,7 +1068,8 @@ final class DutyWidgets {
                 String day = addDays(r.today, i);
                 Type nt = r.at(day);
                 float cy = y0 + rowH * (i - 1) + rowH / 2;
-                textAt(i == 1 ? "내일" : String.valueOf(WD.charAt(weekday(day))), w - pad - 40, cy + 4.8f, 13, FAINT, false, Paint.Align.RIGHT);
+                boolean hol = r.holName.containsKey(day);
+                textAt(i == 1 ? "내일" : String.valueOf(WD.charAt(weekday(day))), w - pad - 40, cy + 4.8f, 13, hol ? SUN : FAINT, hol, Paint.Align.RIGHT);
                 if (nt != null) badge(nt, w - pad - 18, cy, rowH - 3, 36, 13);
                 else textAt("–", w - pad - 18, cy + 4.8f, 13, FAINT, false, Paint.Align.CENTER);
             }
