@@ -3,7 +3,9 @@
 // - 녹음 중(앱): 시간·소리 크기 막대·다음 곡·지금 곡 제목·일시정지·녹음 끝·이번 녹음 곡 목록. 녹음은 앱(KaraokeRecorder)이 하고
 //   페이지는 LedgerApp.karaokeState()를 읽어 그림 (녹음 중에는 0.15초마다, 아니면 2초마다 — 올리기 진행)
 // - 듣기(#s-id, 즐겨찾기 곡은 #s-id-곡id): 녹음 파일 하나를 곡 경계대로. 파형(서버가 0.5초마다 계산)·10초·이전/다음 곡,
-//   곡을 누르면 그 곡부터, 길게 누르거나 ⋯이면 제목·즐겨찾기·시작 자리 옮기기·앞 곡과 합치기·내려받기. '여기서 나누기'는 지금 재생 위치에서 새 곡
+//   곡을 누르면 그 곡부터. 재생 위치에서 '여기서 곡 나누기'·'구간 빼기'. 빼낸 구간(잡담 등)은 재생·곡 길이·내려받기에서 건너뜀
+// - 편집(#e-id): 위에 붙은 재생 줄 · 곡마다 제목 칸·★·✂(곡 전체 빼기) · 곡 사이 경계 줄(경계 옮기기 창·합치기) · 빼낸 구간 줄(고치기·되살리기)
+//   · 조용한 구간 추천 · 최근에 부른 곡 칩. 고치면 몇 초 동안 '되돌리기'(고치기 전 곡·구간을 restore로)
 // - 내려받기는 10분짜리 열쇠 주소(앱에서는 바깥 브라우저가 받음), 공유는 앱이 받아 공유 창(LedgerApp.karaokeShare)
 'use strict';
 
@@ -142,13 +144,13 @@
         const sessions = st.list ? st.list.sessions : [];
         let html = uploads.map(localRow).join('');
         html += sessions.map(s => `<button type="button" class="row" data-s="${s.id}">${dtHtml(s.started_at)}<div class="grow"><b>${esc(nameOf(s))}</b>`
-            + `<div class="sub">${s.songs}곡 · ${minutes(s.duration)} · ${mb(s.size)}</div></div>`
+            + `<div class="sub">${s.songs}곡 · ${minutes(s.duration - (s.cut || 0))} · ${mb(s.size)}</div></div>`
             + (s.status === 'processing' ? '<span class="pill wait">정리 중</span>' : s.favorites ? STAR : CHEV) + '</button>').join('');
         $('sessions').innerHTML = html || `<p class="none">${canRec ? '아직 녹음이 없어요 · 노래방에서 녹음 시작을 눌러 보세요' : '아직 녹음이 없어요'}</p>`;
         const favs = st.list ? st.list.favorites : [];
         $('fav-wrap').hidden = !favs.length;
         $('favs').innerHTML = favs.map(f => `<button type="button" class="row" data-fav="${f.session_id}-${f.id}">${STAR}<div class="grow"><b>${esc(f.title || `${f.n}번째 곡`)}</b>`
-            + `<div class="sub">${esc(f.session_title || dayName(f.started_at))} · ${clock(f.end - f.start)}</div></div>${PLAY}</button>`).join('');
+            + `<div class="sub">${esc(f.session_title || dayName(f.started_at))} · ${clock(f.length != null ? f.length : f.end - f.start)}</div></div>${PLAY}</button>`).join('');
     }
     $('sessions').addEventListener('click', e => {
         const up = e.target.closest('[data-up]');
@@ -224,21 +226,60 @@
     $('rec-songs').addEventListener('click', e => { const row = e.target.closest('[data-i]'); if (row) askRecTitle(+row.dataset.i); });
 
     // ==========================================
-    // 듣기
+    // 듣기 · 편집 공통: 빼낸 구간을 뺀 곡 시간
     // ==========================================
     const audio = $('audio');
+    const SVG_STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
+    const SVG_CUT = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8 8l12 10M8 16L20 6"/></svg>';
+    const SVG_SPK = '<svg viewBox="0 0 24 24" aria-hidden="true" style="width:14px;height:14px;fill:#fff;stroke:#fff"><path d="M4 10v4h4l5 4V6L8 10z"/></svg>';
+    const LABELS = ['', '잡담', '마이크 테스트', '조용한 구간', '노래 고르기'];
+    const clockT = t => { t = Math.max(0, t || 0); return `${Math.floor(t / 60)}:${pad(Math.floor(t % 60))}.${Math.floor(t * 10 % 10)}`; };
+    const round1 = t => Math.round(t * 10) / 10;
+    const cutsOf = () => (st.s ? st.s.cuts : []);
+    const dur = () => (st.s ? st.s.session.duration : 0);
+    // [a, b]에서 빼낸 구간을 뺀 조각들
+    function segs(a, b) {
+        const out = [];
+        let pos = a;
+        for (const c of cutsOf()) {
+            if (c.end <= pos || c.start >= b) continue;
+            if (c.start > pos) out.push([pos, c.start]);
+            pos = Math.max(pos, c.end);
+        }
+        if (pos < b) out.push([pos, b]);
+        return out;
+    }
+    const cutAt = t => cutsOf().find(c => t >= c.start - 0.01 && t < c.end - 0.05);
+    // 곡 안에서 빼낸 구간을 뺀 시간 ↔ 녹음 파일의 시각
+    function effOf(g, t) {
+        let e = 0;
+        for (const [a, b] of segs(g.start, g.end)) { if (t <= a) break; e += Math.min(t, b) - a; }
+        return e;
+    }
+    function rawOf(g, e) {
+        const sg = segs(g.start, g.end);
+        for (const [a, b] of sg) { if (e <= b - a) return a + e; e -= b - a; }
+        return sg.length ? sg[sg.length - 1][1] : g.start;
+    }
+    const songAt = t => { const items = st.s.items; let i = 0; while (i + 1 < items.length && items[i + 1].start <= t + 0.05) i++; return i; };
+    const cur = () => st.s && st.s.items[Math.max(0, st.songIdx)];
+    const songName = g => g.title || `${g.n}번째 곡`;
+    const snap = () => ({ items: st.s.items.map(g => ({ id: g.id, start: g.start, title: g.title, favorite: g.favorite })),
+        cuts: st.s.cuts.map(c => ({ start: c.start, end: c.end, label: c.label })) });
+
     async function openSession(id, songId) {
         if (!st.s || st.s.session.id !== id) {
             audio.pause();
-            st.s = null; st.peaks = null; st.songIdx = -1;
-            $('s-title').textContent = ''; $('s-meta').textContent = ''; $('songs').innerHTML = ''; $('wave').innerHTML = '';
+            st.s = null; st.peaks = null; st.songIdx = -1; st.lastTitle = null;
+            ['s-title', 's-meta', 'e-title'].forEach(k => { $(k).textContent = ''; });
+            $('songs').innerHTML = ''; $('wave').innerHTML = ''; $('edit-rows').innerHTML = '';
             const { status, data } = await req(`/api/ledger/karaoke/session?id=${id}`);
-            if (status !== 200) { $('s-msg').textContent = msgOf(data); return; }
+            if (status !== 200) { $(st.view === 'edit' ? 'e-msg' : 's-msg').textContent = msgOf(data); return; }
             st.s = data;
             audio.src = `/api/ledger/karaoke/audio/${id}`;
             loadPeaks(id);
         }
-        $('s-msg').textContent = '';
+        $('s-msg').textContent = ''; $('e-msg').textContent = '';
         renderSession();
         const song = songId ? st.s.items.find(x => x.id === songId) : null;
         if (song) playFrom(song.start);
@@ -248,37 +289,50 @@
         const { status, data } = await req(`/api/ledger/karaoke/peaks?id=${id}`);
         if (status === 200 && st.s && st.s.session.id === id) { st.peaks = data; drawWave(true); }
     }
+    // 고친 뒤 서버가 준 녹음으로 다시 그림 (듣던 자리는 그대로)
+    function applyData(data) {
+        st.s = { ...st.s, session: data.session, items: data.items, cuts: data.cuts || [], suggest: data.suggest || [], recent: data.recent || [] };
+        st.songIdx = -1;
+        renderSession();
+        setSong(songAt(audio.currentTime));
+    }
     function renderSession() {
         const s = st.s.session;
         $('s-title').textContent = nameOf(s);
-        $('s-meta').textContent = `${whenFull(s.started_at)} · ${st.s.items.length}곡 · ${minutes(s.duration)}`;
+        $('e-title').textContent = nameOf(s);
+        $('s-meta').textContent = `${whenFull(s.started_at)} · ${st.s.items.length}곡 · 노래 ${minutes(s.duration - (s.cut || 0))}${s.cut ? ` (빼낸 구간 ${minutes(s.cut)})` : ''}`;
         $('p-wait').hidden = s.status !== 'processing';
-        $('songs').innerHTML = st.s.items.map((g, i) => `<div class="song${i === st.songIdx ? ' now' : ''}" data-g="${i}"><span class="n">${g.n}</span>`
-            + `<span class="t${g.title ? '' : ' empty'}">${esc(g.title || '제목 없음 · 눌러서 넣기')}</span>${g.favorite ? STAR : ''}`
-            + `<span class="tm">${clock(g.end - g.start)}</span><button type="button" class="more" data-more="${i}" aria-label="고치기">⋯</button></div>`).join('');
+        // 곡 목록: 곡과 빼낸 구간을 시각 순서로
+        const rows = st.s.items.map((g, i) => ({ t: g.start, html: `<div class="song${i === st.songIdx ? ' now' : ''}" data-g="${i}"><span class="n">${g.n}</span>`
+            + `<span class="t${g.title ? '' : ' empty'}">${esc(g.title || '제목 없음')}</span>${g.favorite ? STAR : ''}<span class="tm">${clock(g.length)}</span></div>` }));
+        cutsOf().forEach(c => rows.push({ t: c.start + 0.001, html: `<div class="gap-row"><span>✂ 빼낸 구간 ${clock(c.end - c.start)}${c.label ? ` · ${esc(c.label)}` : ''}</span><span class="ln"></span></div>` }));
+        rows.sort((a, b) => a.t - b.t);
+        $('songs').innerHTML = rows.map(r => r.html).join('');
         renderPlayer();
+        if (st.view === 'edit') renderEdit();
     }
-    const songAt = t => { const items = st.s.items; let i = 0; while (i + 1 < items.length && items[i + 1].start <= t + 0.05) i++; return i; };
-    const cur = () => st.s && st.s.items[Math.max(0, st.songIdx)];
     function setSong(i) {
         if (!st.s) return;
         i = Math.max(0, Math.min(st.s.items.length - 1, i));
         if (i === st.songIdx) return;
         st.songIdx = i;
-        [...$('songs').children].forEach((el, k) => el.classList.toggle('now', k === i));
+        $('songs').querySelectorAll('.song').forEach(el => el.classList.toggle('now', +el.dataset.g === i));
+        markPlaying();
         renderPlayer();
         drawWave(true);
     }
     function renderPlayer() {
         const g = cur();
         if (!g) return;
-        $('p-title').textContent = g.title || `${g.n}번째 곡`;
+        $('p-title').textContent = songName(g);
         $('p-star').classList.toggle('on', g.favorite);
         $('p-star').setAttribute('aria-pressed', g.favorite ? 'true' : 'false');
-        $('p-len').textContent = clock(g.end - g.start);
+        $('p-len').textContent = clock(g.length);
+        $('m-now').textContent = `${g.n} · ${g.title || '제목 없음'}`;
         updateProgress();
     }
     const WAVE_N = () => Math.max(40, Math.min(160, Math.floor($('wave').clientWidth / 4) || 80));
+    // 지금 곡의 파형 (빼낸 구간을 뺀 시간으로 고르게)
     function drawWave(rebuild) {
         const g = cur();
         if (!g) return;
@@ -287,8 +341,8 @@
             const p = st.peaks && st.peaks.peaks && st.peaks.peaks.length ? st.peaks : null;
             const vals = [];
             for (let k = 0; k < n; k++) {
-                if (!p) { vals.push(8); continue; }
-                const a = Math.floor((g.start + (g.end - g.start) * k / n) / p.step), b = Math.max(a + 1, Math.floor((g.start + (g.end - g.start) * (k + 1) / n) / p.step));
+                if (!p || g.length <= 0) { vals.push(8); continue; }
+                const a = Math.floor(rawOf(g, g.length * k / n) / p.step), b = Math.max(a + 1, Math.floor(rawOf(g, g.length * (k + 1) / n) / p.step));
                 let m = 0;
                 for (let j = a; j < b && j < p.peaks.length; j++) m = Math.max(m, p.peaks[j]);
                 vals.push(Math.max(6, m));
@@ -301,37 +355,79 @@
     function updateProgress() {
         const g = cur();
         if (!g) return;
-        const t = Math.max(0, Math.min(g.end - g.start, audio.currentTime - g.start));
-        $('p-cur').textContent = clock(t);
-        const bars = $('wave').children, upto = Math.round(t / Math.max(0.1, g.end - g.start) * bars.length);
+        const e = Math.max(0, Math.min(g.length, effOf(g, audio.currentTime)));
+        $('p-cur').textContent = clock(e);
+        $('m-time').textContent = `${clock(e)} / ${clock(g.length)}`;
+        $('m-bar').style.width = `${g.length > 0 ? e / g.length * 100 : 0}%`;
+        const bars = $('wave').children, upto = Math.round(e / Math.max(0.1, g.length) * bars.length);
         for (let k = 0; k < bars.length; k++) bars[k].classList.toggle('p', k < upto);
     }
+    // 재생: 빼낸 구간은 건너뜀. 경계·구간 창의 들어보기(st.preview)는 그 창이 정한 대로
     function playFrom(t) {
-        if (audio.readyState < 1) { st.pendingSeek = t; } else audio.currentTime = t;
+        const c = cutAt(t);
+        if (c) t = c.end;
+        st.preview = null;
+        seekTo(t);
         setSong(songAt(t));
         updateProgress();
         audio.play().catch(() => { /* 사용자가 누르기 전 */ });
     }
+    function seekTo(t) { if (audio.readyState < 1) st.pendingSeek = t; else audio.currentTime = t; }
+    function tick() {
+        if (!st.s) return;
+        const t = audio.currentTime;
+        if (st.preview) {
+            const p = st.preview;
+            if (p.jumpAt != null && t >= p.jumpAt && t < p.jumpTo) { audio.currentTime = p.jumpTo; return; }
+            if (t >= p.until) { audio.pause(); st.preview = null; }
+        } else if (!audio.paused) {
+            const c = cutAt(t);
+            if (c) { if (c.end >= dur() - 0.2) audio.pause(); else audio.currentTime = c.end; return; }
+        }
+        const i = songAt(t);
+        if (i !== st.songIdx) setSong(i); else updateProgress();
+    }
     audio.addEventListener('loadedmetadata', () => { if (st.pendingSeek != null) { audio.currentTime = st.pendingSeek; st.pendingSeek = null; } });
-    audio.addEventListener('timeupdate', () => { if (!st.s) return; const i = songAt(audio.currentTime); if (i !== st.songIdx) setSong(i); else updateProgress(); });
-    const setPlayIcon = () => { $('p-play-i').innerHTML = audio.paused ? '<path d="M8 5l11 7-11 7z"/>' : '<path d="M8 5v14M16 5v14"/>'; $('p-play').setAttribute('aria-label', audio.paused ? '재생' : '일시정지'); };
+    audio.addEventListener('timeupdate', tick);
+    let tickTimer = null;
+    function setPlayIcon() {
+        const icon = audio.paused ? '<path d="M8 5l11 7-11 7z"/>' : '<path d="M8 5v14M16 5v14"/>';
+        $('p-play-i').innerHTML = icon; $('m-play-i').innerHTML = icon;
+        ['p-play', 'm-play'].forEach(k => $(k).setAttribute('aria-label', audio.paused ? '재생' : '일시정지'));
+        clearInterval(tickTimer);
+        if (!audio.paused) tickTimer = setInterval(tick, 100);   // 빼낸 구간을 정확히 건너뛰게 자주
+        markPlaying();
+    }
     audio.addEventListener('play', setPlayIcon);
     audio.addEventListener('pause', setPlayIcon);
-    audio.addEventListener('error', () => { if (st.s) $('s-msg').textContent = '녹음 파일을 열지 못했어요'; });
-    $('p-play').addEventListener('click', () => {
+    audio.addEventListener('error', () => { if (st.s) $(st.view === 'edit' ? 'e-msg' : 's-msg').textContent = '녹음 파일을 열지 못했어요'; });
+    function togglePlay() {
         if (!audio.paused) { audio.pause(); return; }
+        st.preview = null;
         const g = cur();
         if (g && (audio.currentTime < g.start - 0.5 || audio.currentTime >= g.end - 0.2)) playFrom(g.start);
         else audio.play().catch(() => { $('s-msg').textContent = '재생하지 못했어요'; });
-    });
-    const seekBy = d => { const t = Math.max(0, Math.min((st.s ? st.s.session.duration : 0) - 0.2, audio.currentTime + d)); playFrom(t); };
+    }
+    function seekBy(d) {
+        let t = Math.max(0, Math.min(dur() - 0.2, audio.currentTime + d));
+        for (let c = cutAt(t), k = 0; c && k < 20; c = cutAt(t), k++) t = d < 0 ? Math.max(0, c.start - 0.1) : c.end;
+        st.preview = null;
+        seekTo(t);
+        setSong(songAt(t));
+        updateProgress();
+        if (audio.paused) audio.play().catch(() => {});
+    }
+    $('p-play').addEventListener('click', togglePlay);
+    $('m-play').addEventListener('click', togglePlay);
     $('p-back10').addEventListener('click', () => seekBy(-10));
     $('p-fwd10').addEventListener('click', () => seekBy(10));
+    $('m-back10').addEventListener('click', () => seekBy(-10));
+    $('m-fwd10').addEventListener('click', () => seekBy(10));
     $('p-prev').addEventListener('click', () => {
         const g = cur();
         if (!g) return;
         // 곡 앞부분(3초 안)이면 앞 곡으로, 아니면 이 곡 처음으로
-        const i = audio.currentTime - g.start < 3 ? Math.max(0, st.songIdx - 1) : st.songIdx;
+        const i = effOf(g, audio.currentTime) < 3 ? Math.max(0, st.songIdx - 1) : st.songIdx;
         playFrom(st.s.items[i].start);
     });
     $('p-next').addEventListener('click', () => { if (st.s && st.songIdx + 1 < st.s.items.length) playFrom(st.s.items[st.songIdx + 1].start); });
@@ -340,8 +436,8 @@
         const g = cur(), rect = $('wave').getBoundingClientRect();
         if (!g || !rect.width) return;
         const f = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-        const t = g.start + (g.end - g.start) * f;
-        if (audio.readyState < 1) st.pendingSeek = t; else audio.currentTime = Math.min(t, g.end - 0.1);
+        st.preview = null;
+        seekTo(Math.min(rawOf(g, g.length * f), g.end - 0.1));
         updateProgress();
     }
     $('wave').addEventListener('pointerdown', e => { waveSeek(e); $('wave').setPointerCapture(e.pointerId); waveSeek.drag = true; });
@@ -349,88 +445,322 @@
     $('wave').addEventListener('pointerup', () => { waveSeek.drag = false; if (audio.paused) audio.play().catch(() => {}); });
     $('wave').addEventListener('pointercancel', () => { waveSeek.drag = false; });
     window.addEventListener('resize', () => { if (st.view === 'session') drawWave(true); });
-
-    // 곡 줄: 누르면 그 곡부터, 길게 누르거나 ⋯이면 고치기
-    let pressTimer = null, pressed = false;
-    $('songs').addEventListener('pointerdown', e => {
-        const row = e.target.closest('[data-g]');
-        if (!row || e.target.closest('[data-more]')) return;
-        pressed = false;
-        clearTimeout(pressTimer);
-        pressTimer = setTimeout(() => { pressed = true; songSheet(+row.dataset.g); }, 550);
-    });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => $('songs').addEventListener(t, () => clearTimeout(pressTimer)));
-    $('songs').addEventListener('contextmenu', e => e.preventDefault());
+    // 곡 줄을 누르면 그 곡부터
     $('songs').addEventListener('click', e => {
-        const more = e.target.closest('[data-more]');
-        if (more) { songSheet(+more.dataset.more); return; }
         const row = e.target.closest('[data-g]');
-        if (!row || pressed) { pressed = false; return; }
-        const g = st.s.items[+row.dataset.g];
-        if (!g.title) { songSheet(+row.dataset.g, true); return; }
-        playFrom(g.start);
+        if (row) playFrom(st.s.items[+row.dataset.g].start);
     });
 
-    async function songAct(action, more) {
-        const { status, data } = await act(action, more);
-        if (status !== 200) { $('sheet-wrap').hidden ? ($('s-msg').textContent = msgOf(data)) : ($('sheet-msg').textContent = msgOf(data)); return false; }
-        const keepT = audio.currentTime;
-        st.s = { session: data.session, items: data.items };
-        st.songIdx = -1;
-        renderSession();
-        setSong(songAt(keepT));
+    // ==========================================
+    // 고치기 (되돌리기 알림)
+    // ==========================================
+    function showMsg(text) {
+        $(!$('sheet-wrap').hidden ? 'sheet-msg' : st.view === 'edit' ? 'e-msg' : 's-msg').textContent = text;
+    }
+    async function edit(action, params, msg) {
+        const before = snap(), sid = st.s.session.id;
+        const { status, data } = await act(action, params);
+        if (status !== 200) { showMsg(msgOf(data)); return false; }
+        if (!st.s || st.s.session.id !== sid) return true;
+        $('s-msg').textContent = ''; $('e-msg').textContent = '';
+        applyData(data);
+        if (msg) toast(msg, { id: sid, ...before });
         return true;
     }
-    function songSheet(i, titleFirst) {
-        const g = st.s.items[i];
-        const t = audio.currentTime, inside = t > g.start + 1 && t < g.end - 1;
-        openSheet(`${g.n}번째 곡 · ${clock(g.end - g.start)}`,
-            `<div class="field"><input id="t-in" maxlength="60" placeholder="곡 제목" value="${esc(g.title)}"><button type="button" class="primary" id="t-ok">저장</button></div>`
-            + `<button type="button" class="opt" data-o="play">▶ 이 곡 듣기</button>`
-            + `<button type="button" class="opt" data-o="fav">${g.favorite ? '★ 즐겨찾기에서 빼기' : '☆ 즐겨찾기'}</button>`
-            + (i > 0 ? `<button type="button" class="opt" data-o="start">⇤ 시작을 지금 재생 위치로<small>${clock(t)}</small></button>` : '')
-            + (inside ? `<button type="button" class="opt" data-o="split">✂ 지금 재생 위치에서 나누기<small>${clock(t)}</small></button>` : '')
-            + (i > 0 ? `<button type="button" class="opt" data-o="merge">⇡ 앞 곡과 합치기</button>` : '')
-            + `<button type="button" class="opt" data-o="dl">⇩ 이 곡 내려받기</button>`
-            + (canRec ? `<button type="button" class="opt" data-o="share">↗ 이 곡 공유</button>` : ''));
-        const save = async () => { if (await songAct('song-title', { song: g.id, title: $('t-in').value.trim() })) closeSheet(); };
-        $('t-ok').addEventListener('click', save);
-        $('t-in').addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
-        if (titleFirst) setTimeout(() => $('t-in').focus(), 50);
-        $('sheet-body').addEventListener('click', async e => {
-            const o = e.target.closest('[data-o]');
-            if (!o) return;
-            const what = o.dataset.o;
-            if (what === 'play') { closeSheet(); playFrom(g.start); }
-            else if (what === 'fav') { if (await songAct('song-fav', { song: g.id, on: !g.favorite })) closeSheet(); }
-            else if (what === 'start') { if (await songAct('song-start', { song: g.id, start: Math.round(t * 10) / 10 })) closeSheet(); }
-            else if (what === 'split') { if (await songAct('split', { id: st.s.session.id, at: Math.round(t * 10) / 10 })) closeSheet(); }
-            else if (what === 'merge') { if (await songAct('merge', { song: g.id })) closeSheet(); }
-            else if (what === 'dl') { closeSheet(); download({ song: g.id }); }
-            else if (what === 'share') { closeSheet(); share(g); }
+    let toastTimer = null, toastUndo = null;
+    function toast(text, undo) {
+        $('toast-text').textContent = text;
+        $('toast-undo').hidden = !undo;
+        toastUndo = undo || null;
+        $('toast').hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { $('toast').hidden = true; toastUndo = null; }, undo ? 7000 : 2500);
+    }
+    $('toast-undo').addEventListener('click', async () => {
+        const undo = toastUndo;
+        $('toast').hidden = true;
+        if (!undo) return;
+        const { status, data } = await act('restore', undo);
+        if (status !== 200) { showMsg(msgOf(data)); return; }
+        if (st.s && st.s.session.id === undo.id) applyData(data);
+        toast('되돌렸어요');
+    });
+    // 재생 위치에서 바로: 여기서 곡 나누기 · 구간 빼기 · 경계를 여기로 (듣기 화면 단추와 편집 재생 줄 칩)
+    document.addEventListener('click', e => {
+        const b = e.target.closest('[data-tool]');
+        if (!b || !st.s) return;
+        const t = round1(audio.currentTime);
+        if (b.dataset.tool === 'split') edit('split', { id: st.s.session.id, at: t }, `${clock(t)}에서 곡을 나눴어요`);
+        else if (b.dataset.tool === 'cut') cutSheet({ start: t, end: Math.min(dur(), t + 15) });
+        else if (b.dataset.tool === 'here') {
+            // 가장 가까운 경계(첫 곡 시작 빼고)를 지금 자리로
+            const items = st.s.items;
+            let best = -1;
+            for (let i = 1; i < items.length; i++) if (best < 0 || Math.abs(items[i].start - t) < Math.abs(items[best].start - t)) best = i;
+            if (best < 0) { showMsg('옮길 경계가 없어요 · 먼저 곡을 나눠 주세요'); return; }
+            edit('song-start', { song: items[best].id, start: t }, `${best}번 → ${best + 1}번 경계를 ${clock(t)}로 옮겼어요`);
+        }
+    });
+    $('p-star').addEventListener('click', () => { const g = cur(); if (g) edit('song-fav', { song: g.id, on: !g.favorite }); });
+
+    // ==========================================
+    // 편집 화면
+    // ==========================================
+    function markPlaying() {
+        if (st.view !== 'edit') return;
+        $('edit-rows').querySelectorAll('.erow').forEach(row => {
+            const i = +row.dataset.i, on = i === st.songIdx, no = row.querySelector('.no');
+            row.classList.toggle('play', on);
+            no.innerHTML = on && !audio.paused ? SVG_SPK : String(st.s.items[i].n);
         });
     }
-    $('p-star').addEventListener('click', () => { const g = cur(); if (g) songAct('song-fav', { song: g.id, on: !g.favorite }); });
-    $('split-btn').addEventListener('click', () => {
-        if (!st.s) return;
-        const t = Math.round(audio.currentTime * 10) / 10;
-        openSheet('여기서 나누기', `<p class="sub">지금 재생 위치 ${clock(t)}에서 새 곡을 시작해요. 곡이 바뀐 자리에서 멈춘 뒤 눌러 주세요.</p>`
-            + `<div class="field"><button type="button" class="grow" data-x>그만두기</button><button type="button" class="primary grow" id="split-ok">나누기</button></div>`);
-        $('sheet-body').querySelector('[data-x]').addEventListener('click', closeSheet);
-        $('split-ok').addEventListener('click', async () => { if (await songAct('split', { id: st.s.session.id, at: t })) closeSheet(); });
+    function renderEdit() {
+        const items = st.s.items, cuts = cutsOf();
+        // 제목만 바뀌었으면 다시 그리지 않음 (입력 중인 칸이 그대로 남게)
+        const sig = JSON.stringify([items.map(g => [g.id, g.start, g.length, g.favorite]), cuts, st.s.suggest]);
+        if (renderEdit.sig !== sig || !$('edit-rows').children.length) {
+            renderEdit.sig = sig;
+            const focusId = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.title : null;
+            let html = '';
+            items.forEach((g, i) => {
+                html += `<div class="erow" data-i="${i}"><button type="button" class="no" data-play="${i}" aria-label="${g.n}번 곡 처음부터">${g.n}</button>`
+                    + `<input data-title="${g.id}" value="${esc(g.title)}" placeholder="곡 제목" maxlength="60" enterkeyhint="done">`
+                    + `<span class="len">${clock(g.length)}</span>`
+                    + `<button type="button" class="ic${g.favorite ? ' on' : ''}" data-fav="${g.id}" aria-label="즐겨찾기" aria-pressed="${g.favorite}">${SVG_STAR}</button>`
+                    + `<button type="button" class="ic del" data-rm="${g.id}" aria-label="${g.n}번 곡 전체 빼기">${SVG_CUT}</button></div>`;
+                cuts.filter(c => c.start >= g.start && c.start < g.end).forEach(c => {
+                    html += `<div class="cutrow"><span class="grow">✂ 빼낸 구간 ${clock(c.start)}–${clock(c.end)} (${clock(c.end - c.start)})${c.label ? ` · ${esc(c.label)}` : ''}</span>`
+                        + `<button type="button" class="chip" data-cutfix="${c.id}">고치기</button><button type="button" class="chip" data-cutback="${c.id}">되살리기</button></div>`;
+                });
+                const next = items[i + 1];
+                if (next) html += `<div class="ebnd"><span class="t">${clock(next.start)}</span><span class="ln"></span>`
+                    + `<button type="button" class="chip" data-bnd="${i + 1}">경계 옮기기</button><button type="button" class="chip red" data-merge="${next.id}">합치기</button></div>`;
+            });
+            $('edit-rows').innerHTML = html;
+            if (focusId) { const el = $('edit-rows').querySelector(`[data-title="${focusId}"]`); if (el) el.focus(); }
+        } else {
+            $('edit-rows').querySelectorAll('[data-title]').forEach(el => {
+                const g = items.find(x => String(x.id) === el.dataset.title);
+                if (g && el !== document.activeElement) el.value = g.title;
+            });
+        }
+        const sg = st.s.suggest || [];
+        $('sugg').hidden = !sg.length;
+        $('sugg-text').textContent = `곡 사이 조용한 구간 ${sg.length}곳 (${minutes(sg.reduce((n, x) => n + x.end - x.start, 0))})`;
+        renderRecent();
+        markPlaying();
+    }
+    // 최근에 부른 곡: 누르면 고르던 곡(없으면 제목 없는 첫 곡)의 제목으로
+    function recentTarget() {
+        const items = st.s.items;
+        const last = items.find(g => g.id === st.lastTitle);
+        return last || items.find(g => !g.title) || null;
+    }
+    function renderRecent() {
+        const list = (st.s.recent || []), target = recentTarget();
+        $('recent-wrap').hidden = !list.length;
+        $('recent-hint').textContent = target ? `최근에 부른 곡 · 누르면 ${target.n}번 제목으로` : '최근에 부른 곡';
+        $('recent').innerHTML = list.map(t => `<button type="button" class="chip" data-recent="${esc(t)}">${esc(t)}</button>`).join('');
+    }
+    $('edit-rows').addEventListener('focusin', e => {
+        const el = e.target.closest('[data-title]');
+        if (el) { st.lastTitle = +el.dataset.title; renderRecent(); }
     });
+    $('edit-rows').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-title]')) e.target.blur(); });
+    $('edit-rows').addEventListener('change', e => {
+        const el = e.target.closest('[data-title]');
+        if (!el) return;
+        const g = st.s.items.find(x => String(x.id) === el.dataset.title);
+        if (g && el.value.trim() !== g.title) edit('song-title', { song: g.id, title: el.value.trim() });
+    });
+    $('edit-rows').addEventListener('click', e => {
+        const t = e.target.closest('button');
+        if (!t) return;
+        const d = t.dataset, g = id => st.s.items.find(x => x.id === +id);
+        if (d.play != null) playFrom(st.s.items[+d.play].start);
+        else if (d.fav) edit('song-fav', { song: +d.fav, on: !g(d.fav).favorite });
+        else if (d.rm) edit('song-remove', { song: +d.rm }, `${g(d.rm).n}번 곡을 뺐어요`);
+        else if (d.merge) edit('merge', { song: +d.merge }, `${g(d.merge).n}번 곡을 앞 곡과 합쳤어요`);
+        else if (d.bnd) boundarySheet(+d.bnd);
+        else if (d.cutback) edit('cut-remove', { cut: +d.cutback }, '구간을 되살렸어요');
+        else if (d.cutfix) { const c = cutsOf().find(x => x.id === +d.cutfix); if (c) cutSheet({ start: c.start, end: c.end, cut: c }); }
+    });
+    $('recent').addEventListener('click', e => {
+        const b = e.target.closest('[data-recent]'), target = recentTarget();
+        if (!b || !target) return;
+        st.lastTitle = target.id;
+        edit('song-title', { song: target.id, title: b.dataset.recent }, `${target.n}번 제목을 '${b.dataset.recent}'(으)로 넣었어요`);
+    });
+    $('sugg-go').addEventListener('click', suggestSheet);
+    $('s-edit').addEventListener('click', () => { if (st.s) go(`#e-${st.s.session.id}`); });
+    const backToListen = () => { if (st.s) go(`#s-${st.s.session.id}`); };
+    $('e-back').addEventListener('click', backToListen);
+    $('e-done').addEventListener('click', backToListen);
+
+    // ==========================================
+    // 확대 파형 (경계·구간 창): 정한 시간 범위의 막대
+    // ==========================================
+    const ZOOM_N = 60;
+    function zoomBars(w0, w1) {
+        const p = st.peaks && st.peaks.peaks && st.peaks.peaks.length ? st.peaks : null;
+        let html = '';
+        for (let k = 0; k < ZOOM_N; k++) {
+            const a = w0 + (w1 - w0) * k / ZOOM_N, b = w0 + (w1 - w0) * (k + 1) / ZOOM_N;
+            let m = 8;
+            if (p) { m = 0; for (let j = Math.floor(a / p.step); j < Math.max(Math.floor(a / p.step) + 1, Math.floor(b / p.step)) && j < p.peaks.length; j++) m = Math.max(m, p.peaks[j]); }
+            html += `<i style="height:${Math.max(5, m)}%"></i>`;
+        }
+        return html;
+    }
+    const pct = (t, w0, w1) => `${Math.max(0, Math.min(100, (t - w0) / (w1 - w0) * 100))}%`;
+    // 가장 조용한 자리 (파형이 없으면 null)
+    function quietest(a, b) {
+        const p = st.peaks && st.peaks.peaks;
+        if (!p || !p.length || b - a < 1) return null;
+        let best = null;
+        for (let j = Math.ceil(a / st.peaks.step); j * st.peaks.step <= b && j < p.length; j++) if (best == null || p[j] < p[best]) best = j;
+        return best == null ? null : round1((best + 0.5) * st.peaks.step);
+    }
+    function zoomDrag(zoom, onPick) {
+        const at = e => { const r = zoom.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+        zoom.addEventListener('pointerdown', e => { zoom.setPointerCapture(e.pointerId); zoomDrag.drag = true; onPick(at(e), true); });
+        zoom.addEventListener('pointermove', e => { if (zoomDrag.drag) onPick(at(e), false); });
+        ['pointerup', 'pointercancel'].forEach(t => zoom.addEventListener(t, () => { zoomDrag.drag = false; }));
+    }
+    function preview(from, until, jumpAt, jumpTo) {
+        st.preview = { until, jumpAt, jumpTo };
+        seekTo(Math.max(0, from));
+        audio.play().catch(() => {});
+    }
+
+    // 경계 고치기: 앞 곡 끝 ↔ 이 곡 시작 (앞뒤 15초를 크게)
+    function boundarySheet(i) {
+        const items = st.s.items, g = items[i], prev = items[i - 1];
+        if (!g || !prev) return;
+        const lo = prev.start + 1, hi = g.end - 1;
+        let val = g.start;
+        const w0 = Math.max(0, val - 15), w1 = Math.min(dur(), val + 15);
+        const q = quietest(Math.max(lo, w0), Math.min(hi, w1));
+        openSheet(`${prev.n}번 → ${g.n}번 곡 경계`,
+            `<p class="sub">빨간 선을 끌어 곡이 바뀌는 자리에 맞춰요 · 앞뒤 15초</p>`
+            + `<div class="zoom" id="zoom" data-own-swipe>${zoomBars(w0, w1)}<span class="side-a" id="z-side"></span><span class="line" id="z-line"></span></div>`
+            + `<div class="zl"><span>${prev.n}번 ${esc(songName(prev))} 끝</span><b id="z-val"></b><span>${g.n}번 ${esc(songName(g))} 시작</span></div>`
+            + `<div class="nud"><button type="button" data-d="-1">−1초</button><button type="button" data-d="-0.2">−0.2초</button><button type="button" data-d="0.2">+0.2초</button><button type="button" data-d="1">+1초</button></div>`
+            + `<button type="button" class="wide" id="z-listen">🎧 경계 앞뒤 들어보기 (3초씩)</button>`
+            + `<button type="button" class="wide primary" id="z-save">이 자리로 저장</button>`
+            + (q != null ? `<p class="hint-line">조용한 곳으로 맞추기 · <button type="button" class="link-btn" id="z-rec" style="color:#1D4ED8">${clockT(q)} 추천</button></p>` : ''));
+        const show = () => {
+            $('z-line').style.left = pct(val, w0, w1);
+            $('z-side').style.width = pct(val, w0, w1);
+            $('z-val').textContent = clockT(val);
+        };
+        const set = v => { val = round1(Math.max(lo, Math.min(hi, v))); show(); };
+        show();
+        zoomDrag($('zoom'), f => set(w0 + (w1 - w0) * f));
+        $('sheet-body').querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => set(val + +b.dataset.d)));
+        $('z-listen').addEventListener('click', () => preview(val - 3, val + 3));
+        if (q != null) $('z-rec').addEventListener('click', () => set(q));
+        $('z-save').addEventListener('click', async () => {
+            if (Math.abs(val - g.start) < 0.05) { closeSheet(); return; }
+            if (await edit('song-start', { song: g.id, start: val }, `${prev.n}번 → ${g.n}번 경계를 ${clockT(val)}로 옮겼어요`)) closeSheet();
+        });
+    }
+
+    // 구간 빼기 (새로 · 고치기): 두 손잡이로 범위, 뺀 채로 이어 들어보기
+    function cutSheet(o) {
+        let a = round1(o.start), b = round1(Math.max(o.end, o.start + 0.5)), sel = 'a';
+        const d = dur();
+        const w0 = Math.max(0, a - 10), w1 = Math.min(d, Math.max(b + 10, w0 + 30));
+        const others = cutsOf().filter(c => !o.cut || c.id !== o.cut.id).filter(c => c.end > w0 && c.start < w1);
+        openSheet(o.cut ? '빼낸 구간 고치기' : '구간 빼기',
+            `<p class="sub">양쪽 빨간 손잡이를 끌어 뺄 곳을 정해요 · 원본은 그대로라 언제든 되살릴 수 있어요</p>`
+            + `<div class="zoom" id="zoom" data-own-swipe>${zoomBars(w0, w1)}`
+            + others.map(c => `<span class="exist" style="left:${pct(c.start, w0, w1)};right:calc(100% - ${pct(c.end, w0, w1)})"></span>`).join('')
+            + `<span class="range" id="z-range"></span><span class="line" id="z-a"></span><span class="line" id="z-b"></span></div>`
+            + `<div class="zl"><span>시작 <b id="z-av"></b></span><span id="z-len"></span><span>끝 <b id="z-bv"></b></span></div>`
+            + `<div class="seg"><button type="button" data-sel="a">시작 조정</button><button type="button" data-sel="b">끝 조정</button></div>`
+            + `<div class="nud"><button type="button" data-d="-1">−1초</button><button type="button" data-d="-0.2">−0.2초</button><button type="button" data-d="0.2">+0.2초</button><button type="button" data-d="1">+1초</button></div>`
+            + `<button type="button" class="wide" id="z-listen">🎧 뺀 채로 이어 들어보기</button>`
+            + `<div class="field" style="margin-top:8px"><select id="z-label" aria-label="구간 이름">${LABELS.map(l => `<option value="${esc(l)}"${(o.cut ? o.cut.label : '') === l ? ' selected' : ''}>${l ? `이름: ${esc(l)}` : '이름 없음'}</option>`).join('')}`
+            + (o.cut && o.cut.label && !LABELS.includes(o.cut.label) ? `<option value="${esc(o.cut.label)}" selected>이름: ${esc(o.cut.label)}</option>` : '')
+            + `</select><button type="button" class="primary grow bad-btn" id="z-save" style="background:#B91C1C;border-color:#B91C1C">${o.cut ? '저장' : '이 구간 빼기'}</button></div>`
+            + (o.cut ? `<button type="button" class="wide" id="z-back">되살리기 (빼지 않기)</button>` : ''));
+        const show = () => {
+            $('z-a').style.left = pct(a, w0, w1); $('z-b').style.left = pct(b, w0, w1);
+            $('z-range').style.left = pct(a, w0, w1); $('z-range').style.right = `calc(100% - ${pct(b, w0, w1)})`;
+            $('z-av').textContent = clockT(a); $('z-bv').textContent = clockT(b);
+            $('z-len').textContent = `${clock(b - a)} 빼기`;
+            $('z-a').classList.toggle('sel', sel === 'a'); $('z-b').classList.toggle('sel', sel === 'b');
+            $('sheet-body').querySelectorAll('[data-sel]').forEach(x => x.classList.toggle('on', x.dataset.sel === sel));
+        };
+        const set = (which, v) => {
+            if (which === 'a') a = round1(Math.max(0, Math.min(b - 0.5, v)));
+            else b = round1(Math.min(d, Math.max(a + 0.5, v)));
+            show();
+        };
+        show();
+        zoomDrag($('zoom'), (f, start) => {
+            const t = w0 + (w1 - w0) * f;
+            if (start) sel = Math.abs(t - a) <= Math.abs(t - b) ? 'a' : 'b';
+            set(sel, t);
+        });
+        $('sheet-body').querySelectorAll('[data-sel]').forEach(x => x.addEventListener('click', () => { sel = x.dataset.sel; show(); }));
+        $('sheet-body').querySelectorAll('[data-d]').forEach(x => x.addEventListener('click', () => set(sel, (sel === 'a' ? a : b) + +x.dataset.d)));
+        $('z-listen').addEventListener('click', () => preview(a - 3, b + 3, a, b));
+        $('z-save').addEventListener('click', async () => {
+            const label = $('z-label').value, msg = `${clock(b - a)} 구간을 뺐어요`;
+            const ok = o.cut ? await edit('cut-update', { cut: o.cut.id, start: a, end: b, label }, '빼낸 구간을 고쳤어요')
+                : await edit('cut-add', { id: st.s.session.id, start: a, end: b, label }, msg);
+            if (ok) { st.preview = null; closeSheet(); }
+        });
+        if (o.cut) $('z-back').addEventListener('click', async () => { if (await edit('cut-remove', { cut: o.cut.id }, '구간을 되살렸어요')) closeSheet(); });
+    }
+
+    // 조용한 구간 추천: 하나씩 들어보고 빼거나, 모두 빼기
+    function suggestSheet() {
+        const sg = st.s.suggest || [];
+        if (!sg.length) return;
+        openSheet(`조용한 구간 ${sg.length}곳`, `<p class="sub">곡 사이 소리가 작은 곳이에요. 들어보고 노래가 아니면 빼 주세요.</p>`
+            + sg.map((x, k) => `<div class="srow"><span class="grow">${clock(x.start)}–${clock(x.end)} (${clock(x.end - x.start)})</span>`
+                + `<button type="button" class="small" data-hear="${k}">들어보기</button><button type="button" class="small" data-take="${k}" style="color:#B91C1C">빼기</button></div>`).join('')
+            + `<button type="button" class="wide primary" id="sg-all">모두 빼기 (${minutes(sg.reduce((n, x) => n + x.end - x.start, 0))})</button>`);
+        $('sheet-body').addEventListener('click', async e => {
+            const b = e.target.closest('button');
+            if (!b) return;
+            if (b.dataset.hear != null) { const x = sg[+b.dataset.hear]; preview(x.start, x.start + 6); }
+            else if (b.dataset.take != null) {
+                const x = sg[+b.dataset.take];
+                if (await edit('cut-add', { id: st.s.session.id, start: x.start, end: x.end, label: '조용한 구간' }, `${clock(x.end - x.start)} 구간을 뺐어요`)) {
+                    if ((st.s.suggest || []).length) suggestSheet(); else closeSheet();
+                }
+            } else if (b.id === 'sg-all') {
+                const before = snap(), sid = st.s.session.id;
+                let data = null;
+                for (const x of sg) {
+                    const r = await act('cut-add', { id: sid, start: x.start, end: x.end, label: '조용한 구간' });
+                    if (r.status !== 200) { $('sheet-msg').textContent = msgOf(r.data); break; }
+                    data = r.data;
+                }
+                if (data && st.s && st.s.session.id === sid) {
+                    applyData(data);
+                    toast(`조용한 구간 ${sg.length}곳을 뺐어요`, { id: sid, ...before });
+                    closeSheet();
+                }
+            }
+        });
+    }
 
     async function download(what) {
-        $('s-msg').textContent = '';
+        showMsg('');
         const { status, data } = await act('link', what);
-        if (status !== 200) { $('s-msg').textContent = msgOf(data); return; }
+        if (status !== 200) { showMsg(msgOf(data)); return; }
         location.href = data.url;   // 열쇠 주소 (앱에서는 바깥 브라우저가 받음)
     }
     async function share(g) {
         $('s-msg').textContent = '';
         const { status, data } = await act('link', { song: g.id });
         if (status !== 200) { $('s-msg').textContent = msgOf(data); return; }
-        try { app.karaokeShare(location.origin + data.url, `${g.title || `${g.n}번째 곡`}.m4a`); $('s-msg').className = 'msg ok'; $('s-msg').textContent = '공유할 파일을 받는 중이에요…'; setTimeout(() => { $('s-msg').className = 'msg'; $('s-msg').textContent = ''; }, 4000); }
+        try { app.karaokeShare(location.origin + data.url, `${songName(g)}.m4a`); toast('공유할 파일을 받는 중이에요…'); }
         catch (e) { $('s-msg').textContent = '앱을 새 버전으로 바꿔 주세요'; }
     }
     $('dl-song').addEventListener('click', () => { const g = cur(); if (g) download({ song: g.id }); });
@@ -446,7 +776,7 @@
         $('n-ok').addEventListener('click', async () => {
             const { status, data } = await act('rename', { id: s.id, title: $('n-in').value.trim() });
             if (status !== 200) { $('sheet-msg').textContent = msgOf(data); return; }
-            st.s.session = data.session; renderSession(); closeSheet(); load();
+            applyData(data); closeSheet(); load();
         });
         $('sheet-body').addEventListener('click', e => {
             const o = e.target.closest('[data-o]');
@@ -478,35 +808,41 @@
         $('sheet-msg').textContent = '';
         $('sheet-wrap').hidden = false;
     }
-    function closeSheet() { $('sheet-wrap').hidden = true; }
+    function closeSheet() {
+        $('sheet-wrap').hidden = true;
+        if (st.preview) { st.preview = null; audio.pause(); }   // 창의 들어보기는 창을 닫으면 멈춤
+    }
     $('sheet-x').addEventListener('click', closeSheet);
     $('sheet-wrap').addEventListener('click', e => { if (e.target === $('sheet-wrap')) closeSheet(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sheet-wrap').hidden) closeSheet(); });
 
     // ==========================================
-    // 화면 옮기기 (#rec · #s-id · #s-id-곡id)
+    // 화면 옮기기 (#rec · #s-id · #s-id-곡id · #e-id 편집)
     // ==========================================
     function go(hash) { history.pushState(null, '', hash || location.pathname); applyHash(); }
     function applyHash() {
         const h = location.hash;
-        const m = h.match(/^#s-(\d+)(?:-(\d+))?$/);
+        const m = h.match(/^#([se])-(\d+)(?:-(\d+))?$/);
         const recording = st.rec && st.rec.recording;
-        st.view = recording && (h === '#rec' || !m) ? 'rec' : m ? 'session' : 'list';
+        st.view = recording && (h === '#rec' || !m) ? 'rec' : m ? (m[1] === 'e' ? 'edit' : 'session') : 'list';
         $('list-view').hidden = st.view !== 'list';
         $('rec-view').hidden = st.view !== 'rec';
         $('session-view').hidden = st.view !== 'session';
+        $('edit-view').hidden = st.view !== 'edit';
+        $('toast').hidden = true;
         if (st.view === 'list') { renderList(); if (load.routed) load(); }   // 듣기에서 고친 것(즐겨찾기·곡 수)을 새로
         else if (st.view === 'rec') { renderRec.sig = ''; renderRec(); }
-        else openSession(+m[1], m[2] ? +m[2] : null);
+        else { renderEdit.sig = ''; openSession(+m[2], m[3] ? +m[3] : null); }
         window.scrollTo(0, 0);
     }
     window.addEventListener('popstate', applyHash);
-    $('s-back').addEventListener('click', () => { if (history.state === null && document.referrer === '') go(''); else history.back(); });
+    $('s-back').addEventListener('click', () => go(''));
 
     // 앱(YeYe홈)과
-    window.appBusy = () => !$('sheet-wrap').hidden || !!waveSeek.drag;
+    window.appBusy = () => !$('sheet-wrap').hidden || !!waveSeek.drag || !!zoomDrag.drag;
     window.ledgerBack = () => {
         if (!$('sheet-wrap').hidden) { closeSheet(); return true; }
+        if (st.view === 'edit') { go(`#s-${st.s ? st.s.session.id : ''}`); return true; }
         if (st.view === 'session') { go(''); return true; }
         return false;
     };

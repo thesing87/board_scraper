@@ -650,6 +650,15 @@ def _create_schema(conn):
             fav_at     TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_karaoke_songs_session ON karaoke_songs(session_id);
+        -- 빼낸 구간 (잡담·마이크 테스트 등): 원본은 그대로, 재생·곡 길이·곡 내려받기에서만 건너뜀
+        CREATE TABLE IF NOT EXISTS karaoke_cuts (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL,
+            start      REAL NOT NULL,
+            end        REAL NOT NULL,
+            label      TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_karaoke_cuts_session ON karaoke_cuts(session_id);
     """)
 
 def _now():

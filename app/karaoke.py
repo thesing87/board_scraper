@@ -10,6 +10,7 @@
 - 표는 storage.py 스키마(karaoke_sessions·karaoke_songs)
 """
 import array
+import hashlib
 import json
 import os
 import re
@@ -366,19 +367,82 @@ def cleanup(now=None):
 # ==========================================
 # 보기
 # ==========================================
-def _songs(conn, session_id, duration):
+def _cuts(conn, session_id):
+    return [{'id': r['id'], 'start': r['start'], 'end': r['end'], 'label': r['label']}
+            for r in conn.execute("SELECT * FROM karaoke_cuts WHERE session_id = ? ORDER BY start", (session_id,))]
+
+
+def segments(start, end, cuts):
+    """[start, end]에서 빼낸 구간을 뺀 남은 조각들 [(a, b), ...]"""
+    out, pos = [], start
+    for c in sorted(cuts, key=lambda c: c['start']):
+        if c['end'] <= pos or c['start'] >= end:
+            continue
+        if c['start'] > pos:
+            out.append((pos, c['start']))
+        pos = max(pos, c['end'])
+    if pos < end:
+        out.append((pos, end))
+    return out
+
+
+def _length(start, end, cuts):
+    return round(sum(b - a for a, b in segments(start, end, cuts)), 2)
+
+
+def _songs(conn, session_id, duration, cuts=None):
+    cuts = _cuts(conn, session_id) if cuts is None else cuts
     rows = conn.execute("SELECT id, start, title, favorite FROM karaoke_songs WHERE session_id = ? ORDER BY start", (session_id,)).fetchall()
     out = []
     for i, r in enumerate(rows):
         end = rows[i + 1]['start'] if i + 1 < len(rows) else duration
-        out.append({'id': r['id'], 'n': i + 1, 'start': r['start'], 'end': end, 'title': r['title'], 'favorite': bool(r['favorite'])})
+        out.append({'id': r['id'], 'n': i + 1, 'start': r['start'], 'end': end, 'length': _length(r['start'], end, cuts),
+                    'title': r['title'], 'favorite': bool(r['favorite'])})
     return out
 
 
 def _brief(conn, r):
     counts = conn.execute("SELECT COUNT(*) AS n, SUM(favorite) AS f FROM karaoke_songs WHERE session_id = ?", (r['id'],)).fetchone()
+    cut = round(r['duration'] - _length(0, r['duration'], _cuts(conn, r['id'])), 2)
     return {'id': r['id'], 'title': r['title'], 'started_at': r['started_at'], 'duration': r['duration'], 'size': r['size'],
-            'status': r['status'], 'songs': counts['n'] or 0, 'favorites': counts['f'] or 0}
+            'status': r['status'], 'songs': counts['n'] or 0, 'favorites': counts['f'] or 0, 'cut': cut}
+
+
+SUGGEST_MIN_SECONDS = 20
+
+
+def suggestions(peak_data, cuts, songs=None):
+    """조용한 구간 추천: 파형이 녹음의 큰 소리(위 10%)의 1/5보다 작은 채로 20초 넘게 이어진 곳 (앞뒤 1초는 남김).
+    이미 빼낸 구간과 겹치면 뺌"""
+    p, step = peak_data.get('peaks') or [], peak_data.get('step') or PEAK_STEP
+    if len(p) < SUGGEST_MIN_SECONDS / step:
+        return []
+    loud = sorted(p)[int(len(p) * 0.9)]
+    limit = max(3, loud * 0.2)
+    out, run = [], None
+    for i, v in enumerate(p + [limit + 1]):
+        if v <= limit:
+            run = i if run is None else run
+        elif run is not None:
+            a, b = run * step + 1, i * step - 1
+            if b - a >= SUGGEST_MIN_SECONDS - 2 and not any(c['start'] < b and c['end'] > a for c in cuts):
+                out.append({'start': round(a, 1), 'end': round(b, 1)})
+            run = None
+    return out
+
+
+def recent_titles(conn, limit=12):
+    """최근에 부른 곡 제목 (편집 화면 칩): 최근 녹음부터, 같은 제목은 한 번"""
+    seen, out = set(), []
+    for r in conn.execute("""SELECT g.title FROM karaoke_songs g JOIN karaoke_sessions s ON s.id = g.session_id
+                             WHERE g.title != '' ORDER BY s.started_at DESC, g.start DESC LIMIT 500"""):
+        key = r['title'].lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(r['title'])
+            if len(out) >= limit:
+                break
+    return out
 
 
 def state():
@@ -392,8 +456,10 @@ def state():
                                  WHERE g.favorite = 1 AND s.status != 'uploading' ORDER BY g.fav_at DESC, g.id DESC"""):
             nxt = conn.execute("SELECT MIN(start) FROM karaoke_songs WHERE session_id = ? AND start > ?", (r['session_id'], r['start'])).fetchone()[0]
             n = conn.execute("SELECT COUNT(*) FROM karaoke_songs WHERE session_id = ? AND start <= ?", (r['session_id'], r['start'])).fetchone()[0]
-            favs.append({'id': r['id'], 'session_id': r['session_id'], 'n': n, 'title': r['title'], 'start': r['start'],
-                         'end': nxt if nxt is not None else r['duration'], 'session_title': r['s_title'], 'started_at': r['started_at']})
+            end = nxt if nxt is not None else r['duration']
+            favs.append({'id': r['id'], 'session_id': r['session_id'], 'n': n, 'title': r['title'], 'start': r['start'], 'end': end,
+                         'length': _length(r['start'], end, _cuts(conn, r['session_id'])),
+                         'session_title': r['s_title'], 'started_at': r['started_at']})
     return {'sessions': sessions, 'favorites': favs, 'ffmpeg': bool(_ffmpeg())}
 
 
@@ -402,7 +468,9 @@ def session(session_id):
         r = _session(conn, session_id)
         if r['status'] == 'uploading':
             raise KaraokeError('아직 올리는 중이에요.')
-        return {'session': {**_brief(conn, r), 'ext': r['ext']}, 'items': _songs(conn, r['id'], r['duration'])}
+        cuts = _cuts(conn, r['id'])
+        return {'session': {**_brief(conn, r), 'ext': r['ext']}, 'items': _songs(conn, r['id'], r['duration'], cuts), 'cuts': cuts,
+                'suggest': suggestions(peaks(r['id']), cuts), 'recent': recent_titles(conn)}
 
 
 def peaks(session_id):
@@ -437,7 +505,11 @@ def song_file(song_id):
         if not g:
             raise KaraokeError('없는 곡이에요.')
         r = _session(conn, g['session_id'])
-        song = next(s for s in _songs(conn, r['id'], r['duration']) if s['id'] == g['id'])
+        cuts = _cuts(conn, r['id'])
+        song = next(s for s in _songs(conn, r['id'], r['duration'], cuts) if s['id'] == g['id'])
+    parts = segments(song['start'], song['end'], cuts)
+    if not parts:
+        raise KaraokeError('이 곡은 모두 빼낸 구간이에요.')
     src = audio_file(r['id'])
     if not src:
         raise KaraokeError('녹음 파일이 없어요.')
@@ -445,12 +517,28 @@ def song_file(song_id):
     if not ffmpeg:
         raise KaraokeError('서버에 ffmpeg가 없어 곡을 자를 수 없어요.')
     os.makedirs(CUT_DIR, exist_ok=True)
-    dst = os.path.join(CUT_DIR, f"{g['id']}_{song['start']:.2f}_{song['end']:.2f}.m4a")
+    key = '_'.join(f'{a:.2f}-{b:.2f}' for a, b in parts)
+    dst = os.path.join(CUT_DIR, f"{g['id']}_{hashlib.sha1(key.encode()).hexdigest()[:12]}.m4a")
     if not os.path.isfile(dst):
         tmp = dst + '.tmp.m4a'
-        done = subprocess.run([ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-y', '-ss', f"{song['start']:.2f}",
-                               '-to', f"{song['end']:.2f}", '-i', src[0], '-c', 'copy', '-movflags', '+faststart', tmp],
-                              capture_output=True, timeout=300)
+        listing = None
+        if len(parts) == 1:
+            cmd = [ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-y', '-ss', f"{parts[0][0]:.2f}", '-to', f"{parts[0][1]:.2f}",
+                   '-i', src[0], '-c', 'copy', '-movflags', '+faststart', tmp]
+        else:
+            # 빼낸 구간을 건너뛰고 이어 붙임 (같은 파일의 여러 조각, 다시 압축하지 않음)
+            listing = dst + '.txt'
+            path = src[0].replace("'", "'\\''")
+            with open(listing, 'w', encoding='utf-8') as f:
+                for a, b in parts:
+                    f.write(f"file '{path}'\ninpoint {a:.2f}\noutpoint {b:.2f}\n")
+            cmd = [ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listing,
+                   '-c', 'copy', '-movflags', '+faststart', tmp]
+        try:
+            done = subprocess.run(cmd, capture_output=True, timeout=300)
+        finally:
+            if listing and os.path.exists(listing):
+                os.remove(listing)
         if done.returncode != 0 or not os.path.isfile(tmp):
             raise KaraokeError('곡을 자르지 못했어요.')
         os.replace(tmp, dst)
@@ -515,6 +603,7 @@ def act(user, params):
             r = _session(conn, sid)
             song_ids = [x['id'] for x in conn.execute("SELECT id FROM karaoke_songs WHERE session_id = ?", (sid,))]
             conn.execute("DELETE FROM karaoke_songs WHERE session_id = ?", (sid,))
+            conn.execute("DELETE FROM karaoke_cuts WHERE session_id = ?", (sid,))
             conn.execute("DELETE FROM karaoke_sessions WHERE id = ?", (sid,))
         for p in {audio_path(sid, 'aac'), audio_path(sid, 'm4a'), audio_path(sid, r['ext']), peaks_path(sid), part_path(r['client_id'])}:
             try:
@@ -524,6 +613,8 @@ def act(user, params):
         _remove_cuts(song_ids)
         log_msg(f"[노래] 녹음 지움: {sid} by {user['name']}")
         return state()
+    if action in ('cut-add', 'cut-update', 'cut-remove', 'restore'):
+        return _cut_act(action, params)
     if action == 'split':
         # 지금 재생 위치(at)에서 새 곡 시작
         sid, at = _int(params.get('id')), _seconds(params.get('at'))
@@ -557,6 +648,21 @@ def act(user, params):
             if at - prev < MIN_SONG_SECONDS or at > (nxt if nxt is not None else r['duration']) - MIN_SONG_SECONDS:
                 raise KaraokeError('앞뒤 곡 사이에서만 옮길 수 있어요.')
             conn.execute("UPDATE karaoke_songs SET start = ? WHERE id = ?", (at, gid))
+        elif action == 'song-remove':
+            # 곡 전체를 빼낸 구간으로 (노래가 아니었을 때): 그 범위를 빼고 경계는 없앰. 첫 곡이면 다음 곡이 첫 곡 자리를 이어받음
+            rows = conn.execute("SELECT * FROM karaoke_songs WHERE session_id = ? ORDER BY start", (sid,)).fetchall()
+            if len(rows) < 2:
+                raise KaraokeError('곡이 하나뿐이라 뺄 수 없어요. 구간 빼기를 써 주세요.')
+            i = next(k for k, x in enumerate(rows) if x['id'] == gid)
+            end = rows[i + 1]['start'] if i + 1 < len(rows) else r['duration']
+            _add_cut(conn, sid, g['start'], end, _title(params.get('label'), CUT_LABEL_MAX))
+            if i == 0:
+                nxt = rows[1]
+                conn.execute("UPDATE karaoke_songs SET title = ?, favorite = ?, fav_at = ? WHERE id = ?",
+                             (nxt['title'], nxt['favorite'], nxt['fav_at'], gid))
+                conn.execute("DELETE FROM karaoke_songs WHERE id = ?", (nxt['id'],))
+            else:
+                conn.execute("DELETE FROM karaoke_songs WHERE id = ?", (gid,))
         elif action == 'merge':
             # 이 곡을 앞 곡에 붙임 (경계를 없앰). 제목은 앞 곡 것, 앞 곡에 제목이 없으면 이 곡 것
             if g['start'] == 0:
@@ -569,6 +675,75 @@ def act(user, params):
             conn.execute("DELETE FROM karaoke_songs WHERE id = ?", (gid,))
         else:
             raise KaraokeError('알 수 없는 요청이에요.')
+    return session(sid)
+
+
+CUT_LABEL_MAX = 20
+
+
+def _add_cut(conn, sid, start, end, label):
+    """빼낸 구간 더하기: 겹치거나 맞닿은 구간은 하나로 (이름은 있는 것)"""
+    for c in conn.execute("SELECT * FROM karaoke_cuts WHERE session_id = ? AND start <= ? AND end >= ?", (sid, end, start)).fetchall():
+        start, end = min(start, c['start']), max(end, c['end'])
+        label = label or c['label']
+        conn.execute("DELETE FROM karaoke_cuts WHERE id = ?", (c['id'],))
+    conn.execute("INSERT INTO karaoke_cuts(session_id, start, end, label) VALUES(?, ?, ?, ?)", (sid, start, end, label))
+
+
+def _range(r, params):
+    start, end = _seconds(params.get('start')), _seconds(params.get('end'))
+    end = min(end, r['duration'])
+    if end - start < 0.5:
+        raise KaraokeError('뺄 구간이 너무 짧아요.')
+    return start, end
+
+
+def _cut_act(action, params):
+    """빼낸 구간: cut-add {id, start, end, label} · cut-update {cut, start, end, label} · cut-remove {cut} (되살리기)
+    · restore {id, items: [{id, start, title, favorite}], cuts: [{start, end, label}]} (되돌리기: 고치기 전 그대로)"""
+    with _db() as conn, conn:
+        if action == 'cut-add':
+            sid = _int(params.get('id'))
+            r = _session(conn, sid)
+            start, end = _range(r, params)
+            _add_cut(conn, sid, start, end, _title(params.get('label'), CUT_LABEL_MAX))
+        elif action == 'restore':
+            sid = _int(params.get('id'))
+            r = _session(conn, sid)
+            items, cuts = params.get('items'), params.get('cuts')
+            if not isinstance(items, list) or not items or not isinstance(cuts, list) or len(items) > SONGS_MAX or len(cuts) > SONGS_MAX:
+                raise KaraokeError('되돌리지 못했어요.')
+            fav = {x['id']: x['fav_at'] for x in conn.execute("SELECT id, fav_at FROM karaoke_songs WHERE session_id = ?", (sid,))}
+            other = {x['id'] for x in conn.execute("SELECT id FROM karaoke_songs WHERE session_id != ?", (sid,))}
+            conn.execute("DELETE FROM karaoke_songs WHERE session_id = ?", (sid,))
+            conn.execute("DELETE FROM karaoke_cuts WHERE session_id = ?", (sid,))
+            used = set()
+            for it in items:
+                if not isinstance(it, dict):
+                    continue
+                keep = it.get('id') if isinstance(it.get('id'), int) and it.get('id') not in other and it.get('id') not in used else None
+                used.add(keep)
+                on = bool(it.get('favorite'))
+                conn.execute("INSERT INTO karaoke_songs(id, session_id, start, title, favorite, fav_at) VALUES(?, ?, ?, ?, ?, ?)",
+                             (keep, sid, _seconds(it.get('start', 0)), _title(it.get('title'), SONG_TITLE_MAX), int(on),
+                              (fav.get(keep) or _now()) if on else None))
+            if not conn.execute("SELECT 1 FROM karaoke_songs WHERE session_id = ? AND start = 0", (sid,)).fetchone():
+                conn.execute("UPDATE karaoke_songs SET start = 0 WHERE id = (SELECT id FROM karaoke_songs WHERE session_id = ? ORDER BY start LIMIT 1)", (sid,))
+            for c in cuts:
+                if isinstance(c, dict):
+                    a, b = _range(r, c)
+                    _add_cut(conn, sid, a, b, _title(c.get('label'), CUT_LABEL_MAX))
+        else:
+            cid = _int(params.get('cut'))
+            c = conn.execute("SELECT * FROM karaoke_cuts WHERE id = ?", (cid,)).fetchone()
+            if not c:
+                raise KaraokeError('없는 구간이에요.')
+            sid = c['session_id']
+            r = _session(conn, sid)
+            conn.execute("DELETE FROM karaoke_cuts WHERE id = ?", (cid,))
+            if action == 'cut-update':
+                start, end = _range(r, params)
+                _add_cut(conn, sid, start, end, _title(params.get('label', c['label']), CUT_LABEL_MAX))
     return session(sid)
 
 

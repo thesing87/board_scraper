@@ -44,7 +44,7 @@ os.replace(karaoke.audio_path(sid, 'aac'), karaoke.audio_path(sid, 'wav'))
 with storage._db() as conn, conn:
     conn.execute("UPDATE karaoke_sessions SET ext = 'wav' WHERE id = ?", (sid,))
 with open(karaoke.peaks_path(sid), 'w') as f:
-    json.dump({'step': 0.5, 'peaks': [(i * 7) % 100 for i in range(140)]}, f)
+    json.dump({'step': 0.5, 'peaks': [2 if 50 <= i < 100 else 20 + (i * 7) % 80 for i in range(140)]}, f)   # 25~50초 조용함
 
 o = Options()
 for a in ['--headless=new', '--window-size=420,900', '--autoplay-policy=no-user-gesture-required']:
@@ -86,8 +86,8 @@ try:
     click('#sessions [data-s]')
     wait(lambda: vis('session-view') and len(songs()) == 3)
     assert js("return location.hash") == f'#s-{sid}'
-    assert txt('s-title') == '11월 29일 녹음' and txt('s-meta') == '11월 29일 (일) 19:20 · 3곡 · 1분', txt('s-meta')
-    assert songs() == ['밤양갱|0:20', '제목 없음 · 눌러서 넣기|0:20', 'Hype Boy|0:30'], songs()
+    assert txt('s-title') == '11월 29일 녹음' and txt('s-meta') == '11월 29일 (일) 19:20 · 3곡 · 노래 1분', txt('s-meta')
+    assert songs() == ['밤양갱|0:20', '제목 없음|0:20', 'Hype Boy|0:30'], songs()
     assert txt('p-title') == '밤양갱' and txt('p-len') == '0:20' and now_row() == 0
     wait(lambda: js("return document.querySelectorAll('#wave i').length") >= 40 and not js("return document.getElementById('wave').classList.contains('flat')"))
     # 곡을 누르면 그 곡부터
@@ -112,52 +112,114 @@ try:
     ActionChains(d).move_by_offset(0, 0).perform()
     ActionChains(d).move_to_element_with_offset(d.find_element('id', 'wave'), -r[2] / 2 + r[2] * 0.75, 0).click().perform()
     wait(lambda: 34 < cur_t() < 36.5)
+    # 재생바를 눌러도 휴대폰의 파란 눌림 표시·글자 고르기가 안 생김
+    assert js("const s = getComputedStyle(document.getElementById('wave')); return [s.webkitTapHighlightColor, s.userSelect]") == ['rgba(0, 0, 0, 0)', 'none']
     js("document.getElementById('audio').pause()")
     d.save_screenshot(os.path.join(SHOTS, '2-session.png'))
 
-    # ---- 제목 없는 곡을 누르면 제목 넣는 창
-    click('#songs [data-g="1"]')
-    wait(lambda: vis('sheet-wrap'))
-    assert txt('sheet-title') == '2번째 곡 · 0:20', txt('sheet-title')
-    wait(lambda: js("return document.activeElement.id") == 't-in')
-    js("document.getElementById('t-in').value = '좋은 날'")
-    click('#t-ok')
-    wait(lambda: not vis('sheet-wrap') and songs()[1] == '좋은 날|0:20')
-    assert karaoke.session(sid)['items'][1]['title'] == '좋은 날'
-    # 즐겨찾기 (재생 칸 별) → 곡 줄에 별
-    js("document.getElementById('audio').currentTime = 45"); time.sleep(.3)
-    wait(lambda: now_row() == 2)
-    click('#p-star')
-    wait(lambda: js("return document.getElementById('p-star').classList.contains('on')"))
-    assert js("return !!document.querySelector('#songs [data-g=\"2\"] .star-i')")
-    # 여기서 나누기 (55초) → 곡 넷
-    js("document.getElementById('audio').currentTime = 55"); time.sleep(.3)
-    click('#split-btn')
-    wait(lambda: vis('sheet-wrap'))
-    assert '0:55' in txt('sheet-body')
-    click('#split-ok')
-    wait(lambda: len(songs()) == 4)
-    assert songs()[2:] == ['Hype Boy|0:15', '제목 없음 · 눌러서 넣기|0:15'], songs()
-    # ⋯ → 앞 곡과 합치기 (곡 셋, Hype Boy 다시 30초)
-    click('#songs [data-more="3"]')
-    wait(lambda: vis('sheet-wrap'))
-    opts = js("return [...document.querySelectorAll('#sheet-body .opt')].map(b => b.dataset.o)")
-    assert opts == ['play', 'fav', 'start', 'merge', 'dl'], opts                       # 재생 위치가 이 곡 시작이라 나누기 없음, 앱이 아니라 공유 없음
-    click('#sheet-body [data-o="merge"]')
-    wait(lambda: len(songs()) == 3 and not vis('sheet-wrap'))
-    assert songs()[2] == 'Hype Boy|0:30'
-    # 첫 곡 ⋯ 에는 시작 옮기기·합치기 없음
-    click('#songs [data-more="0"]'); wait(lambda: vis('sheet-wrap'))
-    assert js("return [...document.querySelectorAll('#sheet-body .opt')].map(b => b.dataset.o)") == ['play', 'fav', 'dl']
-    click('#sheet-x'); wait(lambda: not vis('sheet-wrap'))
-    # 길게 누르면 고치기 창
-    from selenium.webdriver.common.actions.action_builder import ActionBuilder
-    ActionChains(d).click_and_hold(d.find_element('css selector', '#songs [data-g="1"] .t')).pause(0.8).release().perform()
-    wait(lambda: vis('sheet-wrap'))
-    assert txt('sheet-title').startswith('2번째 곡') and js("return document.getElementById('t-in').value") == '좋은 날'
-    js("document.getElementById('sheet-wrap').click()"); wait(lambda: not vis('sheet-wrap'))
+    # ==========================================
+    # 편집 화면: 위에 붙은 재생 줄 · 제목 칸 · 경계 · 빼기 · 되돌리기
+    # ==========================================
+    ids = [i['id'] for i in karaoke.session(sid)['items']]
+    rows_n = lambda: js("return document.querySelectorAll('#edit-rows .erow').length")
+    click('#s-edit')
+    wait(lambda: vis('edit-view') and rows_n() == 3)
+    assert js("return location.hash") == f'#e-{sid}' and not vis('session-view')
+    assert js("return getComputedStyle(document.getElementById('mini')).position") == 'sticky'
+    # 재생 줄은 듣던 자리 그대로 (2번째 곡 35초쯤)
+    assert txt('m-now') == '2 · 제목 없음' and txt('m-time').endswith('/ 0:20'), txt('m-time')
+    assert js("return document.querySelector('#edit-rows .erow.play').dataset.i") == '1'
+    assert js("return [...document.querySelectorAll('#edit-rows .ebnd .t')].map(e => e.textContent)") == ['0:20', '0:40']
+    assert js("return document.querySelectorAll('#edit-rows .cutrow').length") == 0
+    assert vis('sugg') and txt('sugg-text') == '곡 사이 조용한 구간 1곳 (1분)', txt('sugg-text')
     assert no_overflow()
-    d.save_screenshot(os.path.join(SHOTS, '3-edited.png'))
+    # 제목 칸에 바로 입력 (바뀌면 저장)
+    js("const i = document.querySelector(`[data-title='${arguments[0]}']`); i.focus(); i.value = '좋은 날'; i.dispatchEvent(new Event('change', {bubbles: true}))", ids[1])
+    wait(lambda: karaoke.session(sid)['items'][1]['title'] == '좋은 날')
+    wait(lambda: txt('m-now') == '2 · 좋은 날')
+    # 최근에 부른 곡: 마지막으로 고른 칸(2번)으로
+    wait(lambda: vis('recent-wrap'))
+    assert js("return [...document.querySelectorAll('#recent .chip')].map(c => c.textContent)") == ['Hype Boy', '좋은 날', '밤양갱']
+    assert txt('recent-hint') == '최근에 부른 곡 · 누르면 2번 제목으로'
+    # 즐겨찾기 ★
+    click(f'[data-fav="{ids[2]}"]')
+    wait(lambda: js("return document.querySelector(`[data-fav='${arguments[0]}']`).classList.contains('on')", ids[2]))
+    # 재생 줄 '여기서 나누기' (55초) → 곡 넷 → 되돌리기 → 곡 셋 (곡 번호·즐겨찾기 그대로)
+    js("document.getElementById('audio').currentTime = 55"); time.sleep(.3)
+    click('.chips [data-tool="split"]')
+    wait(lambda: rows_n() == 4 and vis('toast'))
+    assert txt('toast-text') == '0:55에서 곡을 나눴어요'
+    d.save_screenshot(os.path.join(SHOTS, '3-edit.png'))
+    click('#toast-undo')
+    wait(lambda: rows_n() == 3 and txt('toast-text') == '되돌렸어요')
+    assert [(i['id'], i['start'], i['title'], i['favorite']) for i in karaoke.session(sid)['items']] == [
+        (ids[0], 0, '밤양갱', False), (ids[1], 20, '좋은 날', False), (ids[2], 40, 'Hype Boy', True)]
+    # 경계 옮기기 창: 2번 → 3번 (0:40), +1초 −0.2초 → 0:40.8, 들어보기는 3초 앞부터
+    click('[data-bnd="2"]'); wait(lambda: vis('sheet-wrap'))
+    assert txt('sheet-title') == '2번 → 3번 곡 경계' and txt('z-val') == '0:40.0'
+    assert js("return document.querySelectorAll('#zoom i').length") == 60
+    click('#sheet-body [data-d="1"]'); click('#sheet-body [data-d="-0.2"]')
+    assert txt('z-val') == '0:40.8'
+    click('#z-listen')
+    wait(lambda: 37.5 < cur_t() < 42 and not js("return document.getElementById('audio').paused"))
+    click('#z-save')
+    wait(lambda: not vis('sheet-wrap') and karaoke.session(sid)['items'][2]['start'] == 40.8)
+    assert txt('toast-text') == '2번 → 3번 경계를 0:40.8로 옮겼어요' and js("return document.getElementById('audio').paused")
+    # 경계를 여기로: 가장 가까운 경계를 재생 위치(39초)로
+    js("document.getElementById('audio').currentTime = 39"); time.sleep(.3)
+    click('.chips [data-tool="here"]')
+    wait(lambda: karaoke.session(sid)['items'][2]['start'] == 39)
+    # 구간 빼기: 재생 위치(10초)부터 15초 → 끝을 1초 당겨 24초, 이름 잡담
+    js("document.getElementById('audio').currentTime = 10"); time.sleep(.3)
+    click('.chips [data-tool="cut"]'); wait(lambda: vis('sheet-wrap'))
+    assert txt('sheet-title') == '구간 빼기' and txt('z-av') == '0:10.0' and txt('z-bv') == '0:25.0' and txt('z-len') == '0:15 빼기'
+    click('#sheet-body [data-sel="b"]'); click('#sheet-body [data-d="-1"]')
+    assert txt('z-bv') == '0:24.0'
+    click('#z-listen')   # 뺀 채로 이어 들어보기: 7초부터 → 10초에 24초로 건너뜀
+    wait(lambda: cur_t() >= 24 and not js("return document.getElementById('audio').paused"), 8)
+    js("document.getElementById('z-label').value = '잡담'")
+    click('#z-save')
+    wait(lambda: not vis('sheet-wrap') and len(karaoke.session(sid)['cuts']) == 1)
+    s = karaoke.session(sid)
+    assert [(c['start'], c['end'], c['label']) for c in s['cuts']] == [(10, 24, '잡담')]
+    assert [i['length'] for i in s['items']] == [10, 15, 31], s['items']
+    assert txt('toast-text') == '0:14 구간을 뺐어요'
+    assert js("return [...document.querySelectorAll('#edit-rows .cutrow .grow')].map(e => e.textContent)") == ['✂ 빼낸 구간 0:10–0:24 (0:14) · 잡담']
+    assert js("return [...document.querySelectorAll('#edit-rows .erow .len')].map(e => e.textContent)") == ['0:10', '0:15', '0:31']
+    # 조용한 구간 추천 → 살펴보기 → 모두 빼기 → 되돌리기
+    click('#sugg-go'); wait(lambda: vis('sheet-wrap'))
+    assert txt('sheet-title') == '조용한 구간 1곳' and '0:26–0:49 (0:23)' in txt('sheet-body'), txt('sheet-body')
+    click('#sg-all')
+    wait(lambda: not vis('sheet-wrap') and len(karaoke.session(sid)['cuts']) == 2)
+    assert not vis('sugg') and txt('toast-text') == '조용한 구간 1곳을 뺐어요'
+    click('#toast-undo'); wait(lambda: len(karaoke.session(sid)['cuts']) == 1)
+    # 곡 전체 빼기 (2번 곡) → 빼낸 구간이 이어져 하나로, 곡 둘
+    click(f'[data-rm="{ids[1]}"]')
+    wait(lambda: len(karaoke.session(sid)['items']) == 2)
+    assert [(c['start'], c['end']) for c in karaoke.session(sid)['cuts']] == [(10, 39)]
+    wait(lambda: rows_n() == 2 and txt('toast-text') == '2번 곡을 뺐어요')
+    # 빼낸 구간 되살리기 → 되돌리기
+    click('#edit-rows [data-cutback]')
+    wait(lambda: karaoke.session(sid)['cuts'] == [])
+    click('#toast-undo'); wait(lambda: len(karaoke.session(sid)['cuts']) == 1)
+    assert no_overflow()
+    d.save_screenshot(os.path.join(SHOTS, '4-edit-cuts.png'))
+
+    # ---- 완료 → 듣기: 빼낸 구간 줄, 곡 길이는 뺀 만큼, 재생할 때 건너뜀
+    click('#e-done')
+    wait(lambda: vis('session-view') and len(songs()) == 2)
+    assert songs() == ['밤양갱|0:10', 'Hype Boy|0:31'], songs()
+    assert js("return [...document.querySelectorAll('#songs .gap-row')].map(e => e.textContent.trim())") == ['✂ 빼낸 구간 0:29 · 잡담']
+    assert txt('s-meta') == '11월 29일 (일) 19:20 · 2곡 · 노래 1분 (빼낸 구간 1분)', txt('s-meta')
+    js("document.getElementById('audio').currentTime = 9; document.getElementById('audio').play()")
+    wait(lambda: cur_t() > 39.2 and now_row() == 1, 6)
+    js("document.getElementById('audio').pause()")
+    # 듣기 화면의 '여기서 곡 나누기' → 되돌리기
+    js("document.getElementById('audio').currentTime = 50"); time.sleep(.3)
+    click('.tools [data-tool="split"]')
+    wait(lambda: len(songs()) == 3 and vis('toast'))
+    click('#toast-undo'); wait(lambda: len(songs()) == 2)
+    d.save_screenshot(os.path.join(SHOTS, '5-listen-cuts.png'))
 
     # ---- 곡 내려받기: 열쇠 주소로 옮김
     js("window.__go = null; const real = Object.getOwnPropertyDescriptor(window, 'location');")
@@ -170,10 +232,10 @@ try:
     # ---- 목록: 즐겨찾기 곡, 누르면 그 곡부터
     click('#s-back')
     wait(lambda: vis('list-view') and vis('fav-wrap'))
-    assert js("return [...document.querySelectorAll('#favs .row')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())") == ['Hype Boy 11월 29일 녹음 · 0:30']
+    assert js("return [...document.querySelectorAll('#favs .row')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())") == ['Hype Boy 11월 29일 녹음 · 0:31']
     assert js("return !!document.querySelector('#sessions .row .star-i')")
     click('#favs [data-fav]')
-    wait(lambda: vis('session-view') and now_row() == 2 and cur_t() >= 40)
+    wait(lambda: vis('session-view') and now_row() == 1 and cur_t() >= 39)
     js("document.getElementById('audio').pause()")
 
     # ---- 녹음 메뉴: 이름 바꾸기 → 지우기

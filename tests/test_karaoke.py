@@ -134,6 +134,44 @@ st, s, _ = act(action='merge', song=ids[1])                                     
 assert [(i['n'], i['start'], i['title']) for i in s['items']] == [(1, 0, '밤양갱'), (2, 30.2, 'Hype Boy')]
 assert act(action='song-title', song=99999, title='x')[0] == 400 and act(action='nope', song=ids[0])[0] == 400
 
+# ---- 빼낸 구간: 곡 길이에서 빠짐, 겹치면 하나로, 고치기·되살리기, 곡 전체 빼기, 되돌리기(restore)
+st, s, _ = act(action='cut-add', id=sid, start=10, end=20, label='잡담')
+assert st == 200 and [(c['start'], c['end'], c['label']) for c in s['cuts']] == [(10, 20, '잡담')], s
+assert [(i['start'], i['end'], i['length']) for i in s['items']] == [(0, 30.2, 20.2), (30.2, 64, 33.8)]
+assert s['session']['cut'] == 10
+st, s, _ = act(action='cut-add', id=sid, start=18, end=25)                      # 겹침 → 10~25 하나로, 이름은 있던 것
+assert [(c['start'], c['end'], c['label']) for c in s['cuts']] == [(10, 25, '잡담')]
+cut_id = s['cuts'][0]['id']
+assert act(action='cut-add', id=sid, start=5, end=5.2)[0] == 400               # 너무 짧음
+st, s, _ = act(action='cut-update', cut=cut_id, start=12, end=22, label='마이크 테스트')
+assert [(c['start'], c['end'], c['label']) for c in s['cuts']] == [(12, 22, '마이크 테스트')]
+assert call('/api/ledger/karaoke', cookie=admin)[1]['sessions'][0]['cut'] == 10
+assert call('/api/ledger/karaoke', cookie=admin)[1]['favorites'][0]['length'] == 33.8
+before = {'items': [{'id': i['id'], 'start': i['start'], 'title': i['title'], 'favorite': i['favorite']} for i in s['items']],
+          'cuts': [{'start': c['start'], 'end': c['end'], 'label': c['label']} for c in s['cuts']]}
+st, s, _ = act(action='cut-remove', cut=s['cuts'][0]['id'])                    # 되살리기
+assert s['cuts'] == [] and s['session']['cut'] == 0
+st, s, _ = act(action='split', id=sid, at=50)
+st, s, _ = act(action='song-title', song=s['items'][2]['id'], title='앵콜')
+st, s, _ = act(action='song-remove', song=s['items'][1]['id'])                 # 가운데 곡 빼기: 30.2~50 빼고 경계 없앰
+assert [(i['start'], i['end'], i['title'], i['length']) for i in s['items']] == [(0, 50, '밤양갱', 30.2), (50, 64, '앵콜', 14)], s['items']
+assert [(c['start'], c['end']) for c in s['cuts']] == [(30.2, 50)]
+first = s['items'][0]['id']
+st, s, _ = act(action='song-remove', song=first)                               # 첫 곡 빼기: 다음 곡이 첫 곡 자리로
+assert [(i['id'], i['start'], i['title']) for i in s['items']] == [(first, 0, '앵콜')] and [(c['start'], c['end']) for c in s['cuts']] == [(0, 50)]
+assert act(action='song-remove', song=first)[0] == 400                         # 하나뿐
+st, s, _ = act(action='restore', id=sid, **before)                             # 되돌리기: 고치기 전 그대로 (곡 번호도)
+assert [(i['id'], i['start'], i['title'], i['favorite']) for i in s['items']] == [(b['id'], b['start'], b['title'], b['favorite']) for b in before['items']]
+assert [(c['start'], c['end'], c['label']) for c in s['cuts']] == [(12, 22, '마이크 테스트')]
+assert act(action='restore', id=sid, items=[], cuts=[])[0] == 400
+assert s['recent'] == ['Hype Boy', '밤양갱'], s['recent']                        # 최근에 부른 곡 (최근 녹음·뒤 곡부터)
+# 조용한 구간 추천: 위 10% 큰 소리의 1/5 아래로 20초 넘게 (앞뒤 1초 남김), 이미 뺀 곳과 겹치면 뺌
+loud = [80] * 100
+pk = {'step': 0.5, 'peaks': loud + [5] * 60 + loud + [2] * 30 + loud + [4] * 50}
+assert karaoke.suggestions(pk, []) == [{'start': 51.0, 'end': 79.0}, {'start': 196.0, 'end': 219.0}], karaoke.suggestions(pk, [])
+assert karaoke.suggestions(pk, [{'start': 60, 'end': 70}]) == [{'start': 196.0, 'end': 219.0}]
+assert karaoke.segments(0, 10, [{'start': 2, 'end': 3}, {'start': 2.5, 'end': 4}, {'start': 9, 'end': 12}]) == [(0, 2), (4, 9)]
+
 # ---- 열쇠 주소: 녹음 전체는 바로, 곡은 ffmpeg가 없으면 이유
 st, b, _ = act(action='link', id=sid)
 assert st == 200 and b['url'].startswith('/api/ledger/karaoke-dl/'), b
