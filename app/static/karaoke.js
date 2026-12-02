@@ -3,7 +3,7 @@
 // - 녹음 중(앱): 시간·소리 크기 막대·다음 곡·지금 곡 제목·일시정지·녹음 끝·이번 녹음 곡 목록. 녹음은 앱(KaraokeRecorder)이 하고
 //   페이지는 LedgerApp.karaokeState()를 읽어 그림 (녹음 중에는 0.15초마다, 아니면 2초마다 — 올리기 진행)
 // - 듣기(#s-id, 즐겨찾기 곡은 #s-id-곡id): 녹음 파일 하나를 곡 경계대로. 파형(서버가 0.5초마다 계산)·10초·이전/다음 곡,
-//   곡을 누르면 그 곡부터. 재생 위치에서 '여기서 곡 나누기'·'구간 빼기'. 빼낸 구간(잡담 등)은 재생·곡 길이·내려받기에서 건너뜀
+//   곡을 누르면 그 곡부터. 듣기만 (고치기는 '편집'). 빼낸 구간(잡담 등)은 재생·곡 길이·내려받기에서 건너뜀
 // - 편집(#e-id): 위에 붙은 재생 줄 · 곡마다 제목 칸·★·✂(곡 전체 빼기) · 곡 사이 경계 줄(경계 옮기기 창·합치기) · 빼낸 구간 줄(고치기·되살리기)
 //   · 조용한 구간 추천 · 최근에 부른 곡 칩. 고치면 몇 초 동안 '되돌리기'(고치기 전 곡·구간을 restore로)
 // - 내려받기는 10분짜리 열쇠 주소(앱에서는 바깥 브라우저가 받음), 공유는 앱이 받아 공유 창(LedgerApp.karaokeShare)
@@ -328,7 +328,6 @@
         $('p-star').classList.toggle('on', g.favorite);
         $('p-star').setAttribute('aria-pressed', g.favorite ? 'true' : 'false');
         $('p-len').textContent = clock(g.length);
-        $('m-now').textContent = `${g.n} · ${g.title || '제목 없음'}`;
         updateProgress();
     }
     const WAVE_N = () => Math.max(40, Math.min(160, Math.floor($('wave').clientWidth / 4) || 80));
@@ -357,8 +356,6 @@
         if (!g) return;
         const e = Math.max(0, Math.min(g.length, effOf(g, audio.currentTime)));
         $('p-cur').textContent = clock(e);
-        $('m-time').textContent = `${clock(e)} / ${clock(g.length)}`;
-        $('m-bar').style.width = `${g.length > 0 ? e / g.length * 100 : 0}%`;
         const bars = $('wave').children, upto = Math.round(e / Math.max(0.1, g.length) * bars.length);
         for (let k = 0; k < bars.length; k++) bars[k].classList.toggle('p', k < upto);
     }
@@ -392,8 +389,8 @@
     let tickTimer = null;
     function setPlayIcon() {
         const icon = audio.paused ? '<path d="M8 5l11 7-11 7z"/>' : '<path d="M8 5v14M16 5v14"/>';
-        $('p-play-i').innerHTML = icon; $('m-play-i').innerHTML = icon;
-        ['p-play', 'm-play'].forEach(k => $(k).setAttribute('aria-label', audio.paused ? '재생' : '일시정지'));
+        $('p-play-i').innerHTML = icon;
+        $('p-play').setAttribute('aria-label', audio.paused ? '재생' : '일시정지');
         clearInterval(tickTimer);
         if (!audio.paused) tickTimer = setInterval(tick, 100);   // 빼낸 구간을 정확히 건너뛰게 자주
         markPlaying();
@@ -418,11 +415,8 @@
         if (audio.paused) audio.play().catch(() => {});
     }
     $('p-play').addEventListener('click', togglePlay);
-    $('m-play').addEventListener('click', togglePlay);
     $('p-back10').addEventListener('click', () => seekBy(-10));
     $('p-fwd10').addEventListener('click', () => seekBy(10));
-    $('m-back10').addEventListener('click', () => seekBy(-10));
-    $('m-fwd10').addEventListener('click', () => seekBy(10));
     $('p-prev').addEventListener('click', () => {
         const g = cur();
         if (!g) return;
@@ -442,9 +436,10 @@
     }
     $('wave').addEventListener('pointerdown', e => { waveSeek(e); $('wave').setPointerCapture(e.pointerId); waveSeek.drag = true; });
     $('wave').addEventListener('pointermove', e => { if (waveSeek.drag) waveSeek(e); });
-    $('wave').addEventListener('pointerup', () => { waveSeek.drag = false; if (audio.paused) audio.play().catch(() => {}); });
+    // 놓아도 재생을 시작하지 않음 (멈춰 있으면 자리만 옮김, 재생 중이면 그 자리부터 계속)
+    $('wave').addEventListener('pointerup', () => { waveSeek.drag = false; });
     $('wave').addEventListener('pointercancel', () => { waveSeek.drag = false; });
-    window.addEventListener('resize', () => { if (st.view === 'session') drawWave(true); });
+    window.addEventListener('resize', () => { if (st.view === 'session' || st.view === 'edit') drawWave(true); });
     // 곡 줄을 누르면 그 곡부터
     $('songs').addEventListener('click', e => {
         const row = e.target.closest('[data-g]');
@@ -485,7 +480,7 @@
         if (st.s && st.s.session.id === undo.id) applyData(data);
         toast('되돌렸어요');
     });
-    // 재생 위치에서 바로: 여기서 곡 나누기 · 구간 빼기 · 경계를 여기로 (듣기 화면 단추와 편집 재생 줄 칩)
+    // 재생 위치에서 바로: 여기서 나누기 · 구간 빼기 · 경계를 여기로 (편집 화면 재생 칸 아래 칩)
     document.addEventListener('click', e => {
         const b = e.target.closest('[data-tool]');
         if (!b || !st.s) return;
@@ -830,6 +825,10 @@
         $('session-view').hidden = st.view !== 'session';
         $('edit-view').hidden = st.view !== 'edit';
         $('toast').hidden = true;
+        // 재생 칸은 하나: 편집 화면이면 위쪽 고정 자리로, 아니면 듣기 화면으로 옮김 (폭이 달라 파형은 다시 그림)
+        const home = st.view === 'edit' ? $('player-edit') : $('player-home');
+        if ($('player').previousElementSibling !== home) home.after($('player'));
+        if (st.s && (st.view === 'edit' || st.view === 'session')) requestAnimationFrame(() => drawWave(true));
         if (st.view === 'list') { renderList(); if (load.routed) load(); }   // 듣기에서 고친 것(즐겨찾기·곡 수)을 새로
         else if (st.view === 'rec') { renderRec.sig = ''; renderRec(); }
         else { renderEdit.sig = ''; openSession(+m[2], m[3] ? +m[3] : null); }

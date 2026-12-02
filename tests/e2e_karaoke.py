@@ -80,6 +80,9 @@ try:
     rows = js("return [...document.querySelectorAll('#sessions .row')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())")
     assert rows == ['29 11월 일 11월 29일 녹음 3곡 · 1분 · 1MB'], rows
     assert not vis('fav-wrap')
+    # 앱이 물을 때(appGesture): 목록에서는 좌우로 밀면 옆 탭으로, 듣기·편집 화면에서는 안 넘어감 ('h' 없음)
+    gesture = lambda i: js("const r = document.getElementById(arguments[0]).getBoundingClientRect(); return window.appGesture(r.left + 20, r.top + 10)", i)
+    assert 'h' in gesture('sessions'), gesture('sessions')
     d.save_screenshot(os.path.join(SHOTS, '1-list.png'))
 
     # ---- 듣기: 제목·곡·파형
@@ -88,6 +91,7 @@ try:
     assert js("return location.hash") == f'#s-{sid}'
     assert txt('s-title') == '11월 29일 녹음' and txt('s-meta') == '11월 29일 (일) 19:20 · 3곡 · 노래 1분', txt('s-meta')
     assert songs() == ['밤양갱|0:20', '제목 없음|0:20', 'Hype Boy|0:30'], songs()
+    assert 'h' not in gesture('songs') and 'h' not in gesture('player') and 'h' not in gesture('wave'), gesture('songs')
     assert txt('p-title') == '밤양갱' and txt('p-len') == '0:20' and now_row() == 0
     wait(lambda: js("return document.querySelectorAll('#wave i').length") >= 40 and not js("return document.getElementById('wave').classList.contains('flat')"))
     # 곡을 누르면 그 곡부터
@@ -112,6 +116,9 @@ try:
     ActionChains(d).move_by_offset(0, 0).perform()
     ActionChains(d).move_to_element_with_offset(d.find_element('id', 'wave'), -r[2] / 2 + r[2] * 0.75, 0).click().perform()
     wait(lambda: 34 < cur_t() < 36.5)
+    # 멈춘 채 재생바를 누르면 자리만 옮기고 재생은 시작하지 않음
+    time.sleep(.6)
+    assert js("return document.getElementById('audio').paused") and 34 < cur_t() < 36.5, cur_t()
     # 재생바를 눌러도 휴대폰의 파란 눌림 표시·글자 고르기가 안 생김
     assert js("const s = getComputedStyle(document.getElementById('wave')); return [s.webkitTapHighlightColor, s.userSelect]") == ['rgba(0, 0, 0, 0)', 'none']
     js("document.getElementById('audio').pause()")
@@ -126,8 +133,12 @@ try:
     wait(lambda: vis('edit-view') and rows_n() == 3)
     assert js("return location.hash") == f'#e-{sid}' and not vis('session-view')
     assert js("return getComputedStyle(document.getElementById('mini')).position") == 'sticky'
-    # 재생 줄은 듣던 자리 그대로 (2번째 곡 35초쯤)
-    assert txt('m-now') == '2 · 제목 없음' and txt('m-time').endswith('/ 0:20'), txt('m-time')
+    assert 'h' not in gesture('edit-rows') and 'h' not in gesture('mini'), gesture('edit-rows')
+    # 위에 붙은 재생 칸은 듣기 화면과 같은 칸 (제목·별·파형·시간·다섯 단추), 듣던 자리 그대로 (2번째 곡 35초쯤)
+    assert js("return document.getElementById('mini').contains(document.getElementById('player'))") and vis('wave') and vis('p-prev') and vis('p-next')
+    assert txt('p-title') == '2번째 곡' and txt('p-len') == '0:20' and 14 < cur_t() < 17.5 + 20, cur_t()
+    assert not vis('player-home') and vis('wave')
+    assert js("return document.querySelectorAll('#wave i').length") >= 40
     assert js("return document.querySelector('#edit-rows .erow.play').dataset.i") == '1'
     assert js("return [...document.querySelectorAll('#edit-rows .ebnd .t')].map(e => e.textContent)") == ['0:20', '0:40']
     assert js("return document.querySelectorAll('#edit-rows .cutrow').length") == 0
@@ -136,7 +147,7 @@ try:
     # 제목 칸에 바로 입력 (바뀌면 저장)
     js("const i = document.querySelector(`[data-title='${arguments[0]}']`); i.focus(); i.value = '좋은 날'; i.dispatchEvent(new Event('change', {bubbles: true}))", ids[1])
     wait(lambda: karaoke.session(sid)['items'][1]['title'] == '좋은 날')
-    wait(lambda: txt('m-now') == '2 · 좋은 날')
+    wait(lambda: txt('p-title') == '좋은 날')
     # 최근에 부른 곡: 마지막으로 고른 칸(2번)으로
     wait(lambda: vis('recent-wrap'))
     assert js("return [...document.querySelectorAll('#recent .chip')].map(c => c.textContent)") == ['Hype Boy', '좋은 날', '밤양갱']
@@ -206,19 +217,22 @@ try:
     d.save_screenshot(os.path.join(SHOTS, '4-edit-cuts.png'))
 
     # ---- 완료 → 듣기: 빼낸 구간 줄, 곡 길이는 뺀 만큼, 재생할 때 건너뜀
+    # 편집 화면 재생 칸의 파형을 눌러도 재생은 시작하지 않음
+    js("document.getElementById('audio').pause()")
+    ActionChains(d).move_to_element_with_offset(d.find_element('id', 'wave'), 0, 0).click().perform()
+    time.sleep(.5)
+    assert js("return document.getElementById('audio').paused")
     click('#e-done')
     wait(lambda: vis('session-view') and len(songs()) == 2)
+    assert js("return document.getElementById('session-view').contains(document.getElementById('player'))") and vis('player')
     assert songs() == ['밤양갱|0:10', 'Hype Boy|0:31'], songs()
     assert js("return [...document.querySelectorAll('#songs .gap-row')].map(e => e.textContent.trim())") == ['✂ 빼낸 구간 0:29 · 잡담']
     assert txt('s-meta') == '11월 29일 (일) 19:20 · 2곡 · 노래 1분 (빼낸 구간 1분)', txt('s-meta')
     js("document.getElementById('audio').currentTime = 9; document.getElementById('audio').play()")
     wait(lambda: cur_t() > 39.2 and now_row() == 1, 6)
     js("document.getElementById('audio').pause()")
-    # 듣기 화면의 '여기서 곡 나누기' → 되돌리기
-    js("document.getElementById('audio').currentTime = 50"); time.sleep(.3)
-    click('.tools [data-tool="split"]')
-    wait(lambda: len(songs()) == 3 and vis('toast'))
-    click('#toast-undo'); wait(lambda: len(songs()) == 2)
+    # 듣기 화면에는 고치는 단추가 없음 (편집 단추만)
+    assert not js("return !!document.querySelector('#session-view [data-tool]')") and vis('s-edit')
     d.save_screenshot(os.path.join(SHOTS, '5-listen-cuts.png'))
 
     # ---- 곡 내려받기: 열쇠 주소로 옮김

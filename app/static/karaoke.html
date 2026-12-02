@@ -41,6 +41,8 @@
         </section>
 
         <div id="app" hidden>
+            <!-- 녹음 파일 재생: 재생 칸을 듣기·편집 화면 사이로 옮겨도 끊기지 않게 칸 밖에 둠 -->
+            <audio id="audio" preload="metadata"></audio>
             <!-- 목록: 녹음 시작(앱) · 녹음 기록(올리는 중 포함) · 즐겨찾기 곡 -->
             <div id="list-view">
                 <section class="card start-card">
@@ -76,14 +78,17 @@
                 <div id="rec-songs"></div>
             </div>
 
-            <!-- 녹음 듣기: 재생(파형·10초·이전/다음 곡) · 여기서 곡 나누기·구간 빼기 · 곡 목록(누르면 그 곡부터, 빼낸 구간은 흐린 줄) -->
-            <div id="session-view" hidden>
+            <!-- 듣기·편집 화면은 data-own-swipe: 앱에서 좌우로 밀어도 옆 탭으로 넘어가지 않음 (파형·창을 만지다 넘어가던 것) -->
+            <!-- 녹음 듣기 (듣기만, 고치기는 '편집'): 재생(파형·10초·이전/다음 곡) · 곡 목록(누르면 그 곡부터, 빼낸 구간은 흐린 줄) -->
+            <div id="session-view" data-own-swipe hidden>
                 <div class="s-head">
                     <button type="button" class="ibtn" id="s-back" aria-label="목록으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
                     <div class="grow"><b id="s-title"></b><div class="sub" id="s-meta"></div></div>
                     <button type="button" class="pill-btn" id="s-edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>편집</button>
                     <button type="button" class="ibtn" id="s-menu" aria-label="녹음 메뉴"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="12" cy="19" r="1.3"/></svg></button>
                 </div>
+                <div id="player-home"></div>
+                <!-- 재생 칸: 듣기 화면과 편집 화면(위에 고정)이 같은 칸을 씀 (화면을 옮길 때 이 칸을 옮김) -->
                 <section class="card player" id="player">
                     <div class="p-title"><b id="p-title"></b><button type="button" class="star" id="p-star" aria-label="즐겨찾기"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button></div>
                     <div class="wave" id="wave" data-own-swipe></div>
@@ -95,12 +100,7 @@
                         <button type="button" class="cbtn" id="p-fwd10" aria-label="10초 앞으로"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4"/></svg><small>10</small></button>
                         <button type="button" class="cbtn" id="p-next" aria-label="다음 곡"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></svg></button>
                     </div>
-                    <div class="tools">
-                        <button type="button" class="tool" data-tool="split"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8 8l12 10M8 16L20 6"/></svg>여기서 곡 나누기</button>
-                        <button type="button" class="tool red" data-tool="cut"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H5v14h3M16 5h3v14h-3M10 12h4"/></svg>구간 빼기</button>
-                    </div>
                     <p class="sub center" id="p-wait" hidden>파일을 정리하는 중이에요 · 조금 뒤 파형이 보여요</p>
-                    <audio id="audio" preload="metadata"></audio>
                 </section>
                 <div class="sect">곡 목록 · 빼낸 구간은 건너뛰고 재생해요</div>
                 <div id="songs"></div>
@@ -111,27 +111,21 @@
                 <p class="msg" id="s-msg" role="alert"></p>
             </div>
 
-            <!-- 편집: 위에 붙은 재생 줄(재생·10초·지금 곡·여기서 나누기·구간 빼기·경계를 여기로) · 조용한 구간 추천 ·
+            <!-- 편집: 위에 붙은 재생 칸(듣기 화면과 같은 칸) + 여기서 나누기·구간 빼기·경계를 여기로 · 조용한 구간 추천 ·
                  곡마다 제목 칸·★·✂(곡 전체 빼기) · 곡 사이 경계 줄(경계 옮기기·합치기) · 빼낸 구간 줄(고치기·되살리기) · 최근에 부른 곡 -->
-            <div id="edit-view" hidden>
+            <div id="edit-view" data-own-swipe hidden>
                 <div class="mini" id="mini">
                     <div class="s-head">
                         <button type="button" class="ibtn" id="e-back" aria-label="듣기로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
                         <div class="grow"><b id="e-title"></b><div class="sub">편집 중 · 고친 것은 바로 저장돼요</div></div>
                         <button type="button" class="pill-btn on" id="e-done"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>완료</button>
                     </div>
-                    <div class="mini-row">
-                        <button type="button" class="pp sm" id="m-play" aria-label="재생"><svg viewBox="0 0 24 24" id="m-play-i"><path d="M8 5l11 7-11 7z"/></svg></button>
-                        <button type="button" class="cbtn" id="m-back10" aria-label="10초 뒤로"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg><small>10</small></button>
-                        <button type="button" class="cbtn" id="m-fwd10" aria-label="10초 앞으로"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4"/></svg><small>10</small></button>
-                        <div class="grow"><b class="m-now" id="m-now"></b><div class="sub" id="m-time"></div></div>
-                    </div>
+                    <div id="player-edit"></div>
                     <div class="chips">
                         <button type="button" class="chip" data-tool="split">✂ 여기서 나누기</button>
                         <button type="button" class="chip red" data-tool="cut">구간 빼기</button>
                         <button type="button" class="chip" data-tool="here">경계를 여기로</button>
                     </div>
-                    <div class="m-bar"><i id="m-bar"></i></div>
                 </div>
                 <div class="sugg" id="sugg" hidden><span class="grow" id="sugg-text"></span><button type="button" class="chip blue" id="sugg-go">살펴보기</button></div>
                 <div id="edit-rows"></div>
