@@ -29,7 +29,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.16' in script
+assert '// @version      1.10.17' in script
 order = [(l['board'], l['keyword']) for g in web_server.json.loads(urllib.request.urlopen(BASE + '/api/fm-links').read())['groups'] for l in g['links']]
 assert len(order) == 3, order
 
@@ -146,8 +146,36 @@ try:
     big = js(f"""const b = {R}.querySelector('.bar.bottom.has-big .bignext'), r = b.getBoundingClientRect();
                  return [b.textContent.replace(/\\s+/g, ' ').trim(), Math.round(innerWidth - r.right), Math.round(r.width), Math.round(r.height)]""")
     assert big[0].replace(' ', '') == '›gpt3/3' and big[1] <= 14 and big[2] >= 56 and big[3] >= 56, big
+    # 1.10.17: 다른 묶음(AI)으로 넘어가면 그 묶음 모아보기가 접힌 한 줄로 따라오고 아랫줄도 그 묶음
+    if js(f"return !!{R}.querySelector('.collect [data-cclose]')"):
+        js(f"{R}.querySelector('.collect [data-cclose]').click()"); time.sleep(.2)
     js(f"{R}.querySelector('.bignext').click()")
     assert went_to(*order[2]), d.current_url
+    page(search_query(*order[2]))
+    assert js(f"return {R}.querySelector('.bar.bottom .cmini b').textContent") == 'AI', js(f"return {R}.querySelector('.cmini') && {R}.querySelector('.cmini').textContent")
+    assert not js(f"return {R}.querySelector('.cdim, .clist')")
+    assert js(f"return {R}.querySelector('.gp.on').textContent").startswith('AI')
+    # 닫아 두었어도 다른 묶음(자동차)으로 넘어가면 그 묶음 모아보기로
+    js(f"{R}.querySelector('.cmini [data-cclose]').click()"); time.sleep(.2)
+    js(f"{R}.querySelector('.bignext').click()")
+    assert went_to(*order[0]), d.current_url
+    page(search_query(*order[0]))
+    assert js("return localStorage.getItem('gm_fm_bar_collect_open')") == str(car)
+    assert js(f"return {R}.querySelector('.cmini b').textContent") == '자동차'
+    # 같은 묶음 안에서 넘어가도 모아보기는 그 묶음 그대로 (PC처럼 닫아 두었으면 다시 접힌 줄로)
+    js(f"{R}.querySelector('.cmini [data-cclose]').click()"); time.sleep(.2)
+    js(f"{R}.querySelector('.bignext').click()")
+    assert went_to(*order[1]), d.current_url
+    page(search_query(*order[1]))
+    assert js(f"return {R}.querySelector('.cmini b').textContent") == '자동차'
+    # 묶음 이름(1.10.17): PC 상자처럼 누르면 모아보기를 펼치고 첫 키워드로 — 새 화면에서도 펼친 채 ('모아보기' 칩은 없음)
+    js(f"{R}.querySelector('.cmini [data-cclose]').click()"); time.sleep(.2)
+    assert not js(f"return {R}.querySelector('.chips .mall, .collect')")
+    js(f"[...{R}.querySelectorAll('.gp')].find(b => b.textContent.startsWith('AI')).click()")
+    assert went_to(*order[2]), d.current_url
+    page(search_query(*order[2]))
+    assert js(f"return !!{R}.querySelector('.bar.bottom .collect .clist') && !{R}.querySelector('.cmini')")
+    assert js(f"return {R}.querySelector('.collect .chd b').textContent").startswith('AI 새 글')
     print('SEQ MOBILE OK')
 finally:
     d.quit()

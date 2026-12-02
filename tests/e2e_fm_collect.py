@@ -37,7 +37,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.16' in script
+assert '// @version      1.10.17' in script
 
 # 서버: 기준보다 큰 찾은 글 제목 (읽음은 줄이 거름), 없는 게시판은 404
 with urllib.request.urlopen(f'{BASE}/api/fm-found?group={car}') as r:
@@ -188,7 +188,7 @@ try:
     assert seen_max('투싼') == N + 5 and seen_max('쏘렌토') == N + 5, (seen_max('투싼'), seen_max('쏘렌토'))
     print('COLLECT PC OK')
 
-    # 휴대폰: 칩 맨 앞 '모아보기 N', 누르면 줄 위로 올라오는 창, 뒤를 누르면 닫힘.
+    # 휴대폰: 묶음 이름(1.10.17, 예전에는 칩 맨 앞 '모아보기 N')을 누르면 줄 위로 올라오는 창, 뒤를 누르면 닫힘.
     # 1.10.2: 화면이 바뀌어 다시 열 때는 키워드 줄 위 한 줄로 접힌 채(뒤 어둡게 없음, 다음 읽을 글), 누르면 펼침·▾로 다시 접기
     storage.fm_seen_found('car', '쏘렌토', [N + 7], {N + 7: '쏘렌토 하이브리드 출고'})
     d.set_window_size(390, 844); time.sleep(.3)
@@ -202,12 +202,13 @@ try:
     assert js(f"return !!{R}.querySelector('.clist') && !!{R}.querySelector('.cdim') && !{R}.querySelector('.cmini')")
     js(f"{R}.querySelector('[data-cfold]').click()"); time.sleep(.2)              # ▾로 접기
     assert mini().startswith('자동차1다음'), mini()
-    js(f"{R}.querySelector('.chips .mall').click()"); time.sleep(.3)             # 접혀 있을 때 칩은 펼치기
+    gp = f"[...{R}.querySelectorAll('.gp')].find(b => b.textContent.startsWith('자동차'))"   # 1.10.17: 묶음 이름이 모아보기 단추 ('모아보기' 칩은 없음)
+    assert not js(f"return {R}.querySelector('.chips .mall')")
+    js(f"{gp}.click()"); time.sleep(.3)                                          # 접혀 있을 때 묶음 이름은 펼치기
     assert js(f"return !!{R}.querySelector('.clist')")
     js(f"{R}.querySelector('.cdim').click()"); time.sleep(.2)
     assert not js(f"return {R}.querySelector('.collect, .cdim')")
-    assert js(f"return {R}.querySelector('.chips .mall').textContent") == '모아보기1'
-    js(f"{R}.querySelector('.chips .mall').click()"); time.sleep(1)               # 칩으로 직접 열면 펼친 채
+    js(f"{gp}.click()"); time.sleep(1)                                           # 지금 보는 묶음이면 이동 없이 펼친 채
     assert js(f"return !!{R}.querySelector('.bar.bottom .collect .clist') && !!{R}.querySelector('.cdim')")
     assert rows() == [[N + 7, '쏘렌토 하이브리드 출고', ['쏘렌토'], False]], rows()
     box = js(f"const r = {R}.querySelector('.collect').getBoundingClientRect(), b = {R}.querySelector('.bar').getBoundingClientRect(); return [r.left, document.documentElement.clientWidth - r.right, Math.round(r.bottom - b.top)]")

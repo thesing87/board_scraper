@@ -154,21 +154,23 @@ try:
     assert rect[0] == 0 and rect[1] > 40, rect
     got = chips(d)
     assert [c[0] for c in got] == ['테슬라', '모델y'] and got[1][1], got
-    # 윗줄 묶음 이름: 지금 보는 검색이 든 묶음(테슬라)을 누르면 아랫줄 접힘·펼침
+    # 윗줄 묶음 이름 (1.10.17): 지금 보는 검색이 든 묶음(테슬라)을 누르면 이동 없이 모아보기, 다시 누르면 닫힘 (아랫줄은 그대로)
     names = lambda: d.execute_script("return [...document.getElementById('keyword-monitor-fm-bar').shadowRoot.querySelectorAll('.gp')].map(b => [b.textContent.trim(), b.classList.contains('on')])")
     assert names() == [['테슬라2', True], ['AI1', False]], names()
-    d.execute_script("arguments[0].click()", bar(d, f'[data-mgroup="{tesla}"]')); time.sleep(0.2)
-    assert chips(d) == [] and not any(n[1] for n in names())
-    d.execute_script("arguments[0].click()", bar(d, f'[data-mgroup="{tesla}"]')); time.sleep(0.2)
-    assert len(chips(d)) == 2
-    # 다른 묶음(AI)을 누르면 그 묶음의 첫 키워드(gpt)로 바로 (1.7.1)
-    d.execute_script("arguments[0].click()", bar(d, f'[data-mgroup="{ai}"]'))
+    d.execute_script("arguments[0].click()", bar(d, f'.gp[data-gcollect="{tesla}"]')); time.sleep(0.3)
+    assert bar(d, '.collect .clist') and 'mid=car' in d.current_url, d.current_url
+    d.execute_script("arguments[0].click()", bar(d, f'.gp[data-gcollect="{tesla}"]')); time.sleep(0.2)
+    assert not bar(d, '.collect') and len(chips(d)) == 2
+    # 다른 묶음(AI)을 누르면 그 묶음 모아보기와 함께 첫 키워드(gpt)로 바로 (1.7.1)
+    d.execute_script("arguments[0].click()", bar(d, f'.gp[data-gcollect="{ai}"]'))
     for _ in range(20):
         if 'is_keyword=gpt' in d.current_url:
             break
         time.sleep(0.25)
     assert 'is_keyword=gpt' in d.current_url, d.current_url
     page(d, 'mid=car&search_keyword=%EB%AA%A8%EB%8D%B8y', tall=True)
+    if bar(d, '.collect [data-cclose]'):                                # 따라온 AI 모아보기를 닫음 (열려 있으면 줄이 숨지 않음)
+        d.execute_script("arguments[0].click()", bar(d, '.collect [data-cclose]')); time.sleep(0.2)
     gone = lambda: d.execute_script("return arguments[0].classList.contains('gone')", bar(d, '.bar'))
     d.execute_script("window.scrollTo(0, 600)"); time.sleep(0.4)
     assert gone()
@@ -237,14 +239,14 @@ try:
     d.set_window_size(390, 844); time.sleep(0.3)
     page(d, 'mid=car&search_keyword=x')
     # 아랫줄을 테슬라 묶음으로 (다른 묶음 이름을 누르면 그 묶음의 첫 키워드로 넘어가므로 기억해 둔 값으로 고름)
-    if not bar(d, f'.gp.on[data-mgroup="{tesla}"]'):
+    if not bar(d, f'.gp.on[data-gcollect="{tesla}"]'):
         d.execute_script("localStorage.setItem('gm_fm_bar_mobile_group', JSON.stringify(arguments[0]))", tesla)
         page(d, 'mid=car&search_keyword=x')
     time.sleep(0.2)
     pos = d.execute_script("const b = document.getElementById('keyword-monitor-fm-bar').shadowRoot.querySelector('a.chip .newb'); const c = b.closest('a').getBoundingClientRect(), r = b.getBoundingClientRect();"
                            " return [getComputedStyle(b).position, r.top >= c.top, r.right <= c.right, b.textContent]")
     assert pos == ['static', True, True, '2'], pos
-    assert '새 2' in d.execute_script("return arguments[0].textContent", bar(d, f'[data-mgroup="{tesla}"]'))
+    assert '새 2' in d.execute_script("return arguments[0].textContent", bar(d, f'.gp[data-gcollect="{tesla}"]'))
     d.set_window_size(1280, 900)
     visit(TESLA, [108, 107, 105, 104])
     # 글을 누르면 그 글만 읽음 (누르기 전까지는 계속 새 글). 이동할 주소는 로컬로 바꿔 둠

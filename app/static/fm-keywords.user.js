@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.10.16
+// @version      1.10.17
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -295,10 +295,6 @@
         .cmini b { color: #712B13; white-space: nowrap; }
         .cmini .cnx { flex: 1 1 auto; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .cmini .cup { color: #993C1D; }
-        .mall { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #185FA5; background: #E6F1FB; color: #0C447C; border-radius: 999px;
-            padding: 5px 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
-        .mall.on { background: #185FA5; color: #fff; }
-        .mall.on .newb { background: #fff; color: #185FA5; }
     `;
 
     const currentGroup = () => groups.find(g => g.links.some(isCurrent));
@@ -314,11 +310,10 @@
         if (currentGroup() && !openTouched) return new Set([currentGroup().id]);
         return new Set(saved);
     }
-    // 휴대폰: 아랫줄에 보일 묶음 = 지금 보는 검색의 묶음 → 기억한 묶음 → 첫 묶음 (0이면 아랫줄 접힘)
+    // 휴대폰: 아랫줄에 보일 묶음 = 지금 보는 검색의 묶음 → 기억한 묶음 → 첫 묶음 (1.10.17부터 아랫줄 접기는 없음, 예전에 접어 둔 0은 첫 묶음으로)
     let mobileTouched = false;
     function mobileGroupId() {
         const saved = GM_getValue(KEY_MOBILE, null);
-        if (saved === 0) return 0;
         if (!mobileTouched && currentGroup()) return currentGroup().id;
         return groups.some(g => g.id === saved) ? saved : groups[0].id;
     }
@@ -388,11 +383,6 @@
         if (withNew.length) return withNew[0];
         return list.filter(x => !openedToday(x.l)).sort((a, b) => key(a) - key(b) || a.i - b.i)[0] || null;
     }
-    // 휴대폰: 키워드 칩 맨 앞의 '모아보기' (안 읽은 새 글 수, 같은 글은 한 번)
-    function mallHtml(g) {
-        const n = groupNewPosts(g).size;
-        return `<button class="mall${collect && collect.groupId === g.id ? ' on' : ''}" data-gcollect="${g.id}">모아보기${n ? `<span class="newb">${n}</span>` : ''}</button>`;
-    }
     const chipHtml = (g, l) => {
         const unread = unreadOf(l), more = moreOf(l);
         return `
@@ -414,6 +404,7 @@
         return all[(i + delta + all.length) % all.length];
     }
     // PC (1.10.15): 그 키워드 묶음의 모아보기를 열고 키워드 줄도 그 묶음으로 펼친 채 검색으로 (이미 그 묶음 모아보기면 그대로)
+    // 휴대폰 (1.10.17): 그 묶음의 모아보기를 접힌 한 줄로 열고 아랫줄도 그 묶음으로 (이미 그 묶음 모아보기면 그대로)
     function goSeq(delta) {
         const t = seqTarget(delta);
         if (!t) return;
@@ -421,6 +412,9 @@
             openTouched = true; GM_setValue(KEY_OPEN, [t.g.id]);
             if (!collect || collect.groupId !== t.g.id) openCollect(t.g.id);
             else if (collect.mini) setCollectMini(false);
+        } else {
+            mobileTouched = true; GM_setValue(KEY_MOBILE, t.g.id);
+            if (!collect || collect.groupId !== t.g.id) openCollect(t.g.id, true);
         }
         openLink(t.g, t.l);
     }
@@ -658,6 +652,8 @@
     const KEY_COLLECT_INFO = 'fm_bar_collect_info';
     // PC 좁은 화면에서 직접 접어 둔 모아보기 (1.10.9: 글을 열어도 펼친 창은 펼친 채, 접어 둔 것만 접힌 채로 다시 엶)
     const KEY_COLLECT_PCMINI = 'fm_bar_collect_pcmini';
+    // 휴대폰: 묶음 이름으로 모아보기를 열고 다른 화면으로 넘어가면 새 화면에서도 펼친 채로 (한 번만)
+    const KEY_COLLECT_EXPAND = 'fm_bar_collect_expand';
     function setCollectMini(v) { collect.mini = v; if (!MOBILE) GM_setValue(KEY_COLLECT_PCMINI, v); render(); }
     function cachedInfo(groupId) {
         try { const c = JSON.parse(GM_getValue(KEY_COLLECT_INFO, '') || 'null'); return c && c.groupId === groupId ? c.info : null; } catch (e) { return null; }
@@ -778,7 +774,9 @@
     function restoreCollect() {
         const id = GM_getValue(KEY_COLLECT_OPEN, 0);
         if (!id) { if (collect) { collect = null; render(); } return; }
-        if (groups.some(g => g.id === id)) openCollect(id, true); else GM_setValue(KEY_COLLECT_OPEN, 0);
+        const expand = GM_getValue(KEY_COLLECT_EXPAND, 0) === id;
+        if (expand) GM_setValue(KEY_COLLECT_EXPAND, 0);
+        if (groups.some(g => g.id === id)) openCollect(id, !expand); else GM_setValue(KEY_COLLECT_OPEN, 0);
     }
     // 지금 보이는 순서 (키워드별이면 키워드 순서대로 처음 나온 자리)
     function collectSections(g) {
@@ -876,12 +874,12 @@
                 ? `<button class="add" data-add title="지금 보는 검색을 FM키워드에 추가">+ ${MOBILE ? '추가' : `'${esc(currentKeyword)}' 추가`}</button>` : '';
             const side = `<span class="side">${postNavHtml()}${archiveHtml()}${addBtn}<button class="fold" data-fold title="키워드 줄 ${MOBILE ? '숨기기' : '접기'}" aria-label="키워드 줄 ${MOBILE ? '숨기기' : '접기'}">${MOBILE ? '▼' : '▲'}</button></span>`;
             if (MOBILE) {
-                // 윗줄: 묶음 이름 (누르면 아랫줄이 그 묶음으로, 같은 것을 다시 누르면 아랫줄 접힘), 아랫줄: 고른 묶음의 키워드
+                // 윗줄: 묶음 이름 (1.10.17: PC 게시판 상자처럼 누르면 모아보기·아랫줄 그 묶음·첫 키워드로), 아랫줄: 고른 묶음의 키워드
                 const picked = groups.find(g => g.id === mobileGroupId());
-                const names = groups.map(g => `<button class="gp${picked === g ? ' on' : ''}" data-mgroup="${g.id}">${esc(g.name)}${groupUnread(g) ? `<span class="newg">새 ${groupUnread(g)}</span>` : `<span class="cnt">${g.links.length}</span>`}</button>`).join('');
+                const names = groups.map(g => `<button class="gp${picked === g ? ' on' : ''}" data-gcollect="${g.id}" title="${esc(g.name)} 새 글 모아보기">${esc(g.name)}${groupUnread(g) ? `<span class="newg">새 ${groupUnread(g)}</span>` : `<span class="cnt">${g.links.length}</span>`}</button>`).join('');
                 const big = bigNextHtml();
                 html = `<div class="bar bottom${big ? ' has-big' : ''}"><div class="main"><div class="head"><span class="title">FM키워드</span>${side}</div>
-                    <div class="groups">${names}</div>${picked ? `<div class="chips">${mallHtml(picked)}${picked.links.map(l => chipHtml(picked, l)).join('')}</div>` : ''}</div>${big}</div>`;
+                    <div class="groups">${names}</div>${picked ? `<div class="chips">${picked.links.map(l => chipHtml(picked, l)).join('')}</div>` : ''}</div>${big}</div>`;
             } else if (compact) {
                 // 얇은 줄: 묶음 이름만 (누르면 그 묶음을 펼친 원래 줄로)
                 const cur = currentGroup();
@@ -1001,12 +999,13 @@
             if (collect && collect.groupId === id) { if (collect.mini) setCollectMini(false); else closeCollect(); return; }
             compact = false;
             lastY = window.scrollY;
-            // PC: 모아보기를 열면 그 묶음의 키워드 줄도 펼침 (1.10.8)
+            // 모아보기를 열면 그 묶음의 키워드 줄도 펼침 (PC 1.10.8, 휴대폰 1.10.17은 아랫줄을 그 묶음으로)
             if (!MOBILE) { openTouched = true; GM_setValue(KEY_OPEN, [id]); }
+            else { mobileTouched = true; GM_setValue(KEY_MOBILE, id); }
             openCollect(id);
-            // PC: 그 묶음의 첫 키워드 검색으로 (이미 그 묶음 검색을 보고 있으면 그대로). 모아보기는 새 화면에서도 열려 있음 (1.10.11)
+            // 그 묶음의 첫 키워드 검색으로 (이미 그 묶음 검색을 보고 있으면 그대로). 모아보기는 새 화면에서도 열려 있음 (1.10.11, 휴대폰은 펼친 채)
             const og = groups.find(g => g.id === id);
-            if (!MOBILE && og && !og.links.some(isCurrent)) openFirst(id);
+            if (og && !og.links.some(isCurrent)) { if (MOBILE) GM_setValue(KEY_COLLECT_EXPAND, id); openFirst(id); }
             return;
         }
         const cpost = e.target.closest('[data-cpost]');
@@ -1048,19 +1047,6 @@
             compact = false;
             lastY = window.scrollY;
             render();
-            return;
-        }
-        const mgroup = e.target.closest('[data-mgroup]');
-        if (mgroup) {
-            const id = Number(mgroup.dataset.mgroup);
-            // 휴대폰: 다른 묶음을 누르면 그 묶음의 첫 키워드로. 지금 보는 검색이 든 묶음을 누르면 아랫줄 접기·펴기
-            if (!(currentGroup() && currentGroup().id === id) && openFirst(id)) return;
-            const shown = mobileGroupId();
-            mobileTouched = true;
-            GM_setValue(KEY_MOBILE, shown === id ? 0 : id);
-            render();
-            const on = root.querySelector('.gp.on');
-            if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
             return;
         }
         if (e.target.closest('[data-fold]')) { GM_setValue(KEY_FOLDED, true); render(); return; }
