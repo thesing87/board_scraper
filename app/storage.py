@@ -625,6 +625,31 @@ def _create_schema(conn):
             created_at TEXT NOT NULL,
             UNIQUE(user_id, symbol)
         );
+
+        -- 노래 녹음 (karaoke.py, /karaoke/, 가계부 관리자만): 한 번 갈 때(세션) 끊지 않고 녹음한 파일 하나와 곡 경계(start, 초).
+        -- client_id는 휴대폰이 녹음마다 만든 이름 (끊긴 올리기를 이어서 받을 때). status: uploading → processing → ready
+        CREATE TABLE IF NOT EXISTS karaoke_sessions (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            client_id  TEXT NOT NULL UNIQUE,
+            user_id    INTEGER NOT NULL,
+            title      TEXT NOT NULL DEFAULT '',
+            started_at TEXT NOT NULL,
+            duration   REAL NOT NULL DEFAULT 0,
+            size       INTEGER NOT NULL DEFAULT 0,
+            status     TEXT NOT NULL DEFAULT 'uploading',
+            ext        TEXT NOT NULL DEFAULT 'aac',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS karaoke_songs (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL,
+            start      REAL NOT NULL,
+            title      TEXT NOT NULL DEFAULT '',
+            favorite   INTEGER NOT NULL DEFAULT 0,
+            fav_at     TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_karaoke_songs_session ON karaoke_songs(session_id);
     """)
 
 def _now():

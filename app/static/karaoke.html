@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>노래</title>
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23DC2626'/%3E%3Crect x='12.5' y='6' width='7' height='12' rx='3.5' fill='none' stroke='white' stroke-width='2.4'/%3E%3Cpath d='M9 15a7 7 0 0 0 14 0M16 22v4' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#F4F5F7">
+    <link rel="stylesheet" href="/karaoke.css">
+    <link rel="stylesheet" href="/nav.css">
+    <script src="/nav.js" defer></script>
+    <script src="/karaoke.js" defer></script>
+</head>
+<body>
+    <!-- 노래 녹음: YeYe홈 앱(1.42부터)이 노래방에서 녹음해 올린 것을 듣기 (karaoke.py, 가계부 관리자만) -->
+    <header class="site-top" data-no-share>
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <span class="site-top-mark" style="background:#DC2626" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"></path></svg></span>
+                <h1>노래</h1>
+            </div>
+        </div>
+        <nav class="site-nav" data-current="karaoke"></nav>
+    </header>
+
+    <main class="page">
+        <section class="card auth" id="auth" hidden>
+            <form id="login-form" autocomplete="on">
+                <b>가계부 관리자로 로그인</b>
+                <input id="login-name" name="username" autocomplete="username" placeholder="이름" maxlength="20">
+                <input id="login-pw" type="password" autocomplete="current-password" placeholder="비밀번호">
+                <button type="submit" class="primary">로그인</button>
+            </form>
+            <p class="msg" id="auth-msg" role="alert"></p>
+        </section>
+        <section class="card auth" id="denied" hidden>
+            <b>노래 녹음은 가계부 관리자만 볼 수 있어요.</b>
+        </section>
+
+        <div id="app" hidden>
+            <!-- 목록: 녹음 시작(앱) · 녹음 기록(올리는 중 포함) · 즐겨찾기 곡 -->
+            <div id="list-view">
+                <section class="card start-card">
+                    <button type="button" class="rec-btn in-app-only" id="rec-start"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>녹음 시작</button>
+                    <p class="sub center in-app-only" id="rec-sub">화면을 꺼도 계속 녹음돼요</p>
+                    <p class="sub center web-only">녹음은 휴대폰 YeYe홈 앱의 '노래' 탭에서 할 수 있어요</p>
+                    <p class="msg center" id="rec-msg" role="alert"></p>
+                </section>
+                <div class="sect">녹음 기록</div>
+                <div id="sessions"></div>
+                <p class="msg" id="list-msg" role="alert"></p>
+                <div id="fav-wrap" hidden>
+                    <div class="sect">즐겨찾기 곡</div>
+                    <div id="favs"></div>
+                </div>
+            </div>
+
+            <!-- 녹음 중 (앱): 시간·소리 크기·다음 곡·제목·일시정지·녹음 끝·이번 녹음 곡 목록 -->
+            <div id="rec-view" hidden>
+                <section class="card">
+                    <div class="rec-top"><span class="rec-dot" id="rec-state">녹음 중</span><span id="rec-count"></span></div>
+                    <div class="big" id="rec-time">00:00:00</div>
+                    <div class="meter" id="meter" aria-hidden="true"></div>
+                    <p class="sub center" id="meter-hint">빨간 칸이 자주 뜨면 휴대폰을 스피커에서 멀리</p>
+                </section>
+                <button type="button" class="next-btn" id="rec-next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l9 7-9 7zM18 5v14"/></svg>다음 곡</button>
+                <div class="btn3">
+                    <button type="button" id="rec-title">지금 곡 제목</button>
+                    <button type="button" id="rec-pause">일시정지</button>
+                    <button type="button" class="stop" id="rec-stop">녹음 끝</button>
+                </div>
+                <div class="sect">이번 녹음</div>
+                <div id="rec-songs"></div>
+            </div>
+
+            <!-- 녹음 듣기: 재생(파형·10초·이전/다음 곡) · 곡 목록 (누르면 재생, 길게 누르거나 ⋯이면 고치기) -->
+            <div id="session-view" hidden>
+                <div class="s-head">
+                    <button type="button" class="ibtn" id="s-back" aria-label="목록으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+                    <div class="grow"><b id="s-title"></b><div class="sub" id="s-meta"></div></div>
+                    <button type="button" class="ibtn" id="s-menu" aria-label="녹음 메뉴"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="12" cy="19" r="1.3"/></svg></button>
+                </div>
+                <section class="card player" id="player">
+                    <div class="p-title"><b id="p-title"></b><button type="button" class="star" id="p-star" aria-label="즐겨찾기"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button></div>
+                    <div class="wave" id="wave" data-own-swipe></div>
+                    <div class="p-times"><span id="p-cur">0:00</span><span id="p-len">0:00</span></div>
+                    <div class="controls">
+                        <button type="button" class="cbtn" id="p-prev" aria-label="이전 곡"><svg viewBox="0 0 24 24"><path d="M19 5l-9 7 9 7zM6 5v14"/></svg></button>
+                        <button type="button" class="cbtn" id="p-back10" aria-label="10초 뒤로"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg><small>10</small></button>
+                        <button type="button" class="pp" id="p-play" aria-label="재생"><svg viewBox="0 0 24 24" id="p-play-i"><path d="M8 5l11 7-11 7z"/></svg></button>
+                        <button type="button" class="cbtn" id="p-fwd10" aria-label="10초 앞으로"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4"/></svg><small>10</small></button>
+                        <button type="button" class="cbtn" id="p-next" aria-label="다음 곡"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></svg></button>
+                    </div>
+                    <p class="sub center" id="p-wait" hidden>파일을 정리하는 중이에요 · 조금 뒤 파형이 보여요</p>
+                    <audio id="audio" preload="metadata"></audio>
+                </section>
+                <div class="sect sect-row"><span>곡 목록 · 길게 누르면 제목·경계 고치기</span><button type="button" class="link-btn" id="split-btn">✂ 여기서 나누기</button></div>
+                <div id="songs"></div>
+                <div class="two">
+                    <button type="button" id="dl-song"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>곡 내려받기</button>
+                    <button type="button" id="share-song" class="in-app-only"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>공유</button>
+                </div>
+                <p class="msg" id="s-msg" role="alert"></p>
+            </div>
+        </div>
+    </main>
+
+    <!-- 아래에서 올라오는 창: 곡 고치기 · 녹음 메뉴 · 제목 넣기 -->
+    <div class="sheet-wrap" id="sheet-wrap" hidden>
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+            <div class="sheet-head"><b id="sheet-title"></b><button type="button" class="ibtn" id="sheet-x" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+            <div id="sheet-body"></div>
+            <p class="msg" id="sheet-msg" role="alert"></p>
+        </div>
+    </div>
+</body>
+</html>

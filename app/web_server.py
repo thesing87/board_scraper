@@ -98,6 +98,7 @@ import stock_alerts
 import stock_market
 import ledger_push
 import memo
+import karaoke
 import apt_trades
 import fm_digest
 from fm_archive import parse_archive
@@ -113,7 +114,7 @@ from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
 MAX_BODY_BYTES = 10 * 1024
 # 주소마다 더 큰 본문을 받는 곳: FM키워드 줄이 찾은 새 글 제목(found)을 보내는 바로가기 요청, 보고 있던 글 화면을 보내는 보관
-MAX_BODY_BYTES_BY_PATH = {'/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
+MAX_BODY_BYTES_BY_PATH = {'/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
 MAX_READ_IDS = 500
 MAX_QUERY_LENGTH = 50
 MAX_GROUP_NAME_LENGTH = 30
@@ -223,6 +224,10 @@ STATIC_FILES = {
     '/stocks/': ('stocks.html', 'text/html; charset=utf-8'),
     '/stocks.js': ('stocks.js', 'application/javascript; charset=utf-8'),
     '/stocks.css': ('stocks.css', 'text/css; charset=utf-8'),
+    # 노래 녹음 (휴대폰 앱이 녹음해 올린 것을 듣기, 가계부 관리자만)
+    '/karaoke/': ('karaoke.html', 'text/html; charset=utf-8'),
+    '/karaoke.js': ('karaoke.js', 'application/javascript; charset=utf-8'),
+    '/karaoke.css': ('karaoke.css', 'text/css; charset=utf-8'),
     # 모든 페이지 공통 바로가기 메뉴
     '/nav.js': ('nav.js', 'application/javascript; charset=utf-8'),
     '/nav.css': ('nav.css', 'text/css; charset=utf-8'),
@@ -503,7 +508,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         try:
             if pure_path in STATIC_FILES:
                 self._serve_static(*STATIC_FILES[pure_path])
-            elif pure_path in ('/board', '/ev', '/card', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks'):
+            elif pure_path in ('/board', '/ev', '/card', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks', '/karaoke'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
             elif pure_path in ('/index.html/board', '/index.html/board/'):
@@ -728,6 +733,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/ledger/duty': ('_handle_duty', '근무표 처리'),
         '/api/ledger/memo': ('_handle_memo', '메모 처리'),
         '/api/ledger/stocks': ('_handle_stocks', '주식 처리'),
+        '/api/ledger/karaoke': ('_handle_karaoke', '노래 녹음 처리'),
     }
 
     def do_POST(self):
@@ -755,6 +761,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 pass
             except Exception as e:
                 log_msg(f"[API] 가계부 사진 올리기 오류: {short_err(e)}", "ERROR")
+                self._send_json(500, False, '❌ 처리하지 못했습니다.')
+            return
+        # 노래 녹음 올리기: 본문이 녹음 파일 조각 그대로
+        if pure_path == '/api/ledger/karaoke-upload':
+            try:
+                self._handle_karaoke_upload()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+            except Exception as e:
+                log_msg(f"[API] 노래 녹음 올리기 오류: {short_err(e)}", "ERROR")
                 self._send_json(500, False, '❌ 처리하지 못했습니다.')
             return
         if pure_path.startswith(self.LEDGER_HOOK_PREFIX):
@@ -1405,6 +1421,11 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_body(200, data, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                             {'Content-Disposition': f"attachment; filename*=UTF-8''{quote(name)}"})
             return
+        # 노래 녹음 내려받기: 앱 안에서 누르면 바깥 브라우저가 받아 쿠키가 없으므로 10분짜리 열쇠 주소로
+        match = self.KARAOKE_DL_RE.fullmatch(pure_path)
+        if match:
+            self._send_karaoke_download(match.group(1))
+            return
         user = self._ledger_user()
         if not user:
             return
@@ -1451,6 +1472,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_memo_photo(user, self.MEMO_PHOTO_RE.fullmatch(pure_path))
         elif pure_path.startswith('/api/ledger/stocks'):
             self._handle_stocks_get(user, pure_path, query)
+        elif pure_path == '/api/ledger/karaoke' or pure_path.startswith('/api/ledger/karaoke/'):
+            self._handle_karaoke_get(user, pure_path, query)
         elif pure_path == '/api/ledger/duty':
             # 근무표: 그 달(month)·고른 사람(person)의 근무와 사람들·근무 종류
             person = query.get('person', [''])[0]
@@ -1951,6 +1974,92 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(400, False, f'❌ {e}')
             return
         self._send_data(200, {'success': True, **(result or {})})
+
+    # ==========================================
+    # 노래 녹음 (karaoke.py, 가계부 관리자만)
+    # ==========================================
+    KARAOKE_AUDIO_RE = re.compile(r'/api/ledger/karaoke/audio/(\d{1,12})')
+    KARAOKE_DL_RE = re.compile(r'/api/ledger/karaoke-dl/([A-Za-z0-9_-]{16,40})')
+
+    def _karaoke_reply(self, fn):
+        try:
+            result = fn()
+        except karaoke.KaraokeError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        self._send_data(200, {'success': True, **(result or {})})
+
+    def _handle_karaoke_get(self, user, pure_path, query):
+        """/api/ledger/karaoke (목록) · /session?id= · /peaks?id= (파형) · /audio/{id} (녹음 파일, 건너뛰기 되게 Range)"""
+        if not user['admin']:
+            self._send_json(403, False, '❌ 관리자만 볼 수 있습니다.')
+            return
+        q = lambda k: query.get(k, [''])[0]
+        audio = self.KARAOKE_AUDIO_RE.fullmatch(pure_path)
+        if audio:
+            found = karaoke.audio_file(int(audio.group(1)))
+            if not found:
+                self._send_json(404, False, '❌ 없는 녹음입니다.')
+                return
+            self._stream_file(found[0], karaoke.content_type(found[1]))
+        elif pure_path == '/api/ledger/karaoke':
+            self._karaoke_reply(karaoke.state)
+        elif pure_path == '/api/ledger/karaoke/session' and q('id').isdigit():
+            self._karaoke_reply(lambda: karaoke.session(int(q('id'))))
+        elif pure_path == '/api/ledger/karaoke/peaks' and q('id').isdigit():
+            body = json.dumps(karaoke.peaks(int(q('id'))), separators=(',', ':')).encode('utf-8')
+            self._send_body(200, body, 'application/json; charset=utf-8', cache_control=REVALIDATE, etag=_etag(body))
+        else:
+            self._send_json(404, False, '❌ 없는 요청입니다.')
+
+    def _handle_karaoke(self):
+        user = self._ledger_user()
+        if not user:
+            return
+        if not user['admin']:
+            self._send_json(403, False, '❌ 관리자만 쓸 수 있습니다.')
+            return
+        self._karaoke_reply(lambda: karaoke.act(user, self._body))
+
+    def _handle_karaoke_upload(self):
+        """?client=녹음 이름&offset=이 조각이 들어갈 자리, 본문 = 녹음 파일 조각. 답은 서버가 받은 바이트 수(received).
+        자리가 맞지 않으면 409와 받은 수 (휴대폰이 거기서부터 다시)"""
+        user = self._ledger_user()
+        if not user:
+            return
+        if not user['admin']:
+            self._send_json(403, False, '❌ 관리자만 올릴 수 있습니다.')
+            return
+        q = parse_qs(urlparse(self.path).query)
+        client, offset = q.get('client', [''])[0], q.get('offset', [''])[0]
+        length = int(self.headers.get('Content-Length') or 0)
+        if not offset.isdigit():
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        try:
+            ok, received = karaoke.write_chunk(client, int(offset), length, self.rfile.read)
+        except karaoke.KaraokeError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        self._send_data(200 if ok else 409, {'success': ok, 'received': received})
+
+    def _send_karaoke_download(self, key):
+        target = karaoke.link_target(key)
+        if not target:
+            self._send_body(410, '받기 주소가 지났어요. 노래 화면에서 다시 눌러 주세요.'.encode('utf-8'), 'text/plain; charset=utf-8')
+            return
+        kind, item = target
+        try:
+            if kind == 'song':
+                path, name = karaoke.song_file(item)
+                self._stream_file(path, 'audio/mp4', download=True, filename=name)
+                return
+            found = karaoke.audio_file(item)
+            if not found:
+                raise karaoke.KaraokeError('녹음 파일이 없어요.')
+            self._stream_file(found[0], karaoke.content_type(found[1]), download=True, filename=karaoke.session_download_name(item))
+        except karaoke.KaraokeError as e:
+            self._send_body(404, str(e).encode('utf-8'), 'text/plain; charset=utf-8')
 
     def _handle_memo_photo_upload(self):
         """?memo=메모 id, 본문 = 썸네일 JPEG + 큰 JPEG (X-Thumb-Size). 쓴 사람·관리자만"""
@@ -2589,6 +2698,7 @@ def run_api_server():
     holidays.start()
     ledger_push.start()
     memo.start()
+    karaoke.start()
     stock_alerts.start()
     threading.Thread(target=_ledger_recurring_loop, daemon=True).start()
     if COLLECTOR_STALL_MINUTES:

@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 근무표 달력에 휴대폰 캘린더(구글 캘린더 등) 일정 보이기 (읽기만, 근무표 설정에서 켤 때 물음) -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- 노래 탭의 노래방 녹음 (1.42부터, 녹음 시작을 누를 때 물음). 화면이 꺼져도 녹음하도록 마이크 포그라운드 서비스 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <!-- 집 NAS를 http 주소로 쓰는 경우가 있어 평문 연결도 허용 -->
     <application
@@ -131,6 +135,20 @@
             android:name=".CalendarWatch"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- 노래 녹음 (1.42부터): 녹음하는 동안 알림바에 떠 있는 서비스, 끝난 녹음을 NAS로 올리는 작업, 곡 공유 -->
+        <service
+            android:name=".KaraokeRecorder"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+        <service
+            android:name=".KaraokeUpload"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <provider
+            android:name=".SongProvider"
+            android:authorities="${applicationId}.songs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <!-- 가계부 사진 붙이기: 앱이 JPEG로 바꾼 사진을 앱 안 화면에 넘김 (PhotoPick·PhotoProvider) -->
         <provider
             android:name=".PhotoProvider"

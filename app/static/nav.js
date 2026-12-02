@@ -30,6 +30,8 @@
         { key: 'duty', app: true, ledger: true, href: '/duty/', label: '근무표', short: '근무표', color: '#D4537E', icon: '<rect x="3.5" y="5" width="17" height="15" rx="2"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path>' },
         // 메모: 가계부와 같은 계정이라 가계부와 같은 기기에서만
         { key: 'memo', app: true, ledger: true, href: '/memo/', label: '메모', short: '메모', color: '#B48A00', icon: '<path d="M5 3h10l4 4v14H5z"></path><path d="M15 3v4h4M8.5 12h7M8.5 16h5"></path>' },
+        // 노래 녹음: 관리자 기기에서만 (서버도 가계부 관리자 계정만 허락, 녹음은 앱에서)
+        { key: 'karaoke', app: true, adminOnly: true, href: '/karaoke/', label: '노래', short: '노래', color: '#DC2626', icon: '<rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"></path>' },
         // 게임: 로그인 없이 어느 기기에서나 (기록은 그 기기에만)
         { key: 'games', app: true, href: '/games/', label: '게임', short: '게임', color: '#B45309', icon: '<rect x="2.5" y="7" width="19" height="11" rx="5.5"></rect><path d="M7 11v3M5.5 12.5h3M15.5 11.5h.01M17.5 13.8h.01"></path>' },
     ];

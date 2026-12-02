@@ -45,13 +45,15 @@ import android.widget.Toast;
  * 1.38부터: 메모를 이 휴대폰 알림바에 고정 (BarMemos, 페이지가 setBarPin·barPinned·refreshBar). 앱을 열 때 다시 띄우고 새로 읽음
  * 1.40부터: 홈과 가계부 사이에 '주식' 탭(/stocks/). 가계부 관리자로 로그인했을 때만 보임 (홈 페이지가 setStocksTab으로 알려 줌,
  * 이 휴대폰에 기억). 위쪽 탭은 보이는 탭끼리 폭을 똑같이 나눔
+ * 1.42부터: 메모와 게임 사이에 '노래' 탭(/karaoke/, 주식처럼 관리자만). 노래방 녹음은 KaraokeRecorder(화면이 꺼져도 녹음),
+ * 올리기는 KaraokeUpload, 페이지는 karaokeState·karaokeStart… 로 부름
  * 1.30부터: 좌우로 빠르게 밀면 옆 탭으로 (홈 · 가계부 · 근무표 순서), 페이지 맨 위에서 아래로 끌어 놓으면 그 탭을 새로 읽음.
  * 손가락을 댈 때 페이지의 window.appGesture(x, y)에 물어 봄 (창이 열렸거나 자기 밀기가 있는 곳이면 하지 않음)
  */
 public class MainActivity extends Activity implements Updater.Host {
     private static final int PICK_FILE = 1, PICK_PHOTO = 2;
-    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3, TAB_MEMO = 4, TAB_STOCK = 5;
-    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/", "/memo/", "/stocks/"};
+    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3, TAB_MEMO = 4, TAB_STOCK = 5, TAB_SONG = 6;
+    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/", "/memo/", "/stocks/", "/karaoke/"};
     /** 이 탭으로 열기 (근무표 위젯을 누름) */
     static final String EXTRA_TAB = "tab";
     /** 근무표에서 이 날짜(yyyy-MM-dd)를 열기, 그 사람 근무표로 (한 달 위젯에서 날짜를 누름, 1.25부터) */
@@ -63,7 +65,7 @@ public class MainActivity extends Activity implements Updater.Host {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;                     // 지금 보이는 탭의 웹 화면
     private final WebView[] webs = new WebView[PATHS.length];
-    private final String[] loaded = {"", "", "", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
+    private final String[] loaded = {"", "", "", "", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
     // 앱이 탭에 새 페이지를 엶(홈 카드 → 가계부 그 기록 등): 다 읽으면 그 탭의 이전 기록을 지워, 뒤로가기가
     // 예전 가계부 페이지 전체로 돌아가지 않고 페이지 안의 열린 것을 닫은 뒤 홈 탭으로 감
     private final boolean[] freshLoad = new boolean[PATHS.length];
@@ -78,8 +80,8 @@ public class MainActivity extends Activity implements Updater.Host {
     private FrameLayout pullDot;
     private ImageView pullIcon;
     private android.animation.ObjectAnimator pullSpin;
-    private static final int[] ORDER = {TAB_HOME, TAB_STOCK, TAB_LEDGER, TAB_DUTY, TAB_MEMO, TAB_GAME};   // 위쪽 탭 순서 (좌우로 밀 때, 숨긴 주식 탭은 건너뜀)
-    private View stockTab;   // 위쪽 '주식' 탭 (관리자만)
+    private static final int[] ORDER = {TAB_HOME, TAB_STOCK, TAB_LEDGER, TAB_DUTY, TAB_MEMO, TAB_SONG, TAB_GAME};   // 위쪽 탭 순서 (좌우로 밀 때, 숨긴 주식·노래 탭은 건너뜀)
+    private View stockTab, songTab;   // 위쪽 '주식'·'노래' 탭 (관리자만)
     private static final int PULL_GO = 72;   // 표시가 이만큼(dp) 내려온 뒤 놓으면 새로고침
     private float downX, downY;
     private long downAt;
@@ -208,6 +210,15 @@ public class MainActivity extends Activity implements Updater.Host {
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
         showBanner();
+        if (code == ASK_MIC) {
+            boolean ok = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (ok) startKaraoke();
+            else if (!shouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO)) {
+                // '다시 묻지 않음': 앱 정보 화면에서 켜게 함
+                toast("권한 → 마이크에서 허용해 주세요");
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            }
+        }
         if (code == ASK_CALENDAR) {
             boolean ok = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
             // '다시 묻지 않음'이라 창이 안 뜸: 앱 정보 화면에서 켜게 함
@@ -220,7 +231,61 @@ public class MainActivity extends Activity implements Updater.Host {
         }
     }
 
-    private static final int ASK_CALENDAR = 4;
+    private static final int ASK_CALENDAR = 4, ASK_MIC = 6;
+
+    /** 노래 녹음 시작: 마이크 권한(과 알림 권한)이 없으면 먼저 물음 (허락하면 onRequestPermissionsResult에서 다시) */
+    private void startKaraoke() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            java.util.List<String> ask = new java.util.ArrayList<>();
+            ask.add(android.Manifest.permission.RECORD_AUDIO);
+            if (android.os.Build.VERSION.SDK_INT >= 33 && !Notifier.allowed(this)) ask.add(android.Manifest.permission.POST_NOTIFICATIONS);
+            requestPermissions(ask.toArray(new String[0]), ASK_MIC);
+            return;
+        }
+        if (!KaraokeRecorder.isRecording()) KaraokeRecorder.start(this);
+    }
+
+    /** 노래 공유: 열쇠 주소의 곡을 캐시에 받아 공유 창 (따로 스레드에서) */
+    private void shareSong(String url, String name) {
+        new Thread(() -> {
+            java.io.File dir = SongProvider.dir(this);
+            java.io.File[] old = dir.listFiles();
+            if (old != null) for (java.io.File f : old) //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            String safe = name.replaceAll("[\\\\/:*?\"<>|]+", "_").trim();
+            if (!safe.endsWith(".m4a")) safe += ".m4a";
+            if (safe.startsWith(".")) safe = "곡" + safe;
+            java.io.File out = new java.io.File(dir, safe);
+            java.net.HttpURLConnection con = null;
+            try {
+                con = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                con.setConnectTimeout(10000);
+                con.setReadTimeout(60000);
+                if (con.getResponseCode() != 200) throw new java.io.IOException("HTTP " + con.getResponseCode());
+                try (java.io.InputStream in = con.getInputStream(); java.io.OutputStream o = new java.io.FileOutputStream(out)) {
+                    byte[] b = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(b)) > 0) o.write(b, 0, n);
+                }
+            } catch (Exception e) {
+                ui.post(() -> toast("곡을 받지 못했어요"));
+                return;
+            } finally {
+                if (con != null) con.disconnect();
+            }
+            Uri uri = SongProvider.uriFor(this, out);
+            ui.post(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND).setType("audio/mp4").putExtra(Intent.EXTRA_STREAM, uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(android.content.ClipData.newRawUri("", uri));
+                try {
+                    startActivity(Intent.createChooser(send, "곡 공유").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                } catch (ActivityNotFoundException e) {
+                    toast("공유할 앱이 없어요");
+                }
+            });
+        }, "song-share").start();
+    }
     private long askedCalendarAt;
 
     /** 캘린더 읽기 권한 묻기 (바로 답이 오면 '다시 묻지 않음'이라 창이 안 뜬 것) */
@@ -352,6 +417,9 @@ public class MainActivity extends Activity implements Updater.Host {
         bar.addView(tabButton(TAB_LEDGER, "가계부", R.drawable.ic_tab_ledger), tabParams());
         bar.addView(tabButton(TAB_DUTY, "근무표", R.drawable.ic_tab_duty), tabParams());
         bar.addView(tabButton(TAB_MEMO, "메모", R.drawable.ic_tab_memo), tabParams());
+        songTab = tabButton(TAB_SONG, "노래", R.drawable.ic_tab_song);
+        songTab.setVisibility(store.stocksTab() ? View.VISIBLE : View.GONE);
+        bar.addView(songTab, tabParams());
         bar.addView(tabButton(TAB_GAME, "게임", R.drawable.ic_tab_game), tabParams());
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
         View barLine = new View(this);
@@ -427,12 +495,18 @@ public class MainActivity extends Activity implements Updater.Host {
         return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
     }
 
-    /** 주식 탭 보이기·숨기기 (홈 페이지가 관리자인지 알려 줌). 숨기는데 주식 탭을 보고 있었으면 홈으로 */
+    /** 주식·노래 탭 보이기·숨기기 (홈 페이지가 관리자인지 알려 줌). 숨기는데 그 탭을 보고 있었으면 홈으로 */
     private void showStocksTab(boolean on) {
         if (store.stocksTab() != on) store.setStocksTab(on);
         if (stockTab == null) return;
         stockTab.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (!on && tab == TAB_STOCK) selectTab(TAB_HOME);
+        songTab.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on && adminTab(tab)) selectTab(TAB_HOME);
+    }
+
+    /** 관리자만 보이는 탭 (주식·노래) */
+    private static boolean adminTab(int which) {
+        return which == TAB_STOCK || which == TAB_SONG;
     }
 
     /** 위쪽 탭 하나: 아이콘 위·이름 아래 (페이지들의 아래 메뉴와 같은 모양), 고른 탭은 아래에 검정 밑줄 */
@@ -596,7 +670,7 @@ public class MainActivity extends Activity implements Updater.Host {
         int i = 0;
         for (int k = 0; k < ORDER.length; k++) if (ORDER[k] == tab) i = k;
         int j = i + step;
-        if (j >= 0 && j < ORDER.length && ORDER[j] == TAB_STOCK && !store.stocksTab()) j += step;   // 숨긴 주식 탭은 건너뜀
+        if (j >= 0 && j < ORDER.length && adminTab(ORDER[j]) && !store.stocksTab()) j += step;   // 숨긴 주식·노래 탭은 건너뜀
         return j < 0 || j >= ORDER.length ? -1 : ORDER[j];
     }
 
@@ -696,7 +770,7 @@ public class MainActivity extends Activity implements Updater.Host {
 
     /** 탭 바꾸기: 떠나는 페이지에 알리고(근무표 고치기 끝), 그 탭의 웹 화면을 보임 (처음 볼 때 엶) */
     private void selectTab(int which) {
-        if (which < 0 || which >= PATHS.length || (which == TAB_STOCK && !store.stocksTab())) which = TAB_HOME;
+        if (which < 0 || which >= PATHS.length || (adminTab(which) && !store.stocksTab())) which = TAB_HOME;
         if (tab == which) return;
         if (tab >= 0) webs[tab].evaluateJavascript("window.appTabHidden && window.appTabHidden()", null);
         stopRefresh();
@@ -794,12 +868,12 @@ public class MainActivity extends Activity implements Updater.Host {
             if (target < 0) {
                 if ((u.getPath() == null ? "" : u.getPath()).startsWith("/api/ledger/")) return false;
                 // 앱에서는 홈·가계부·근무표·메모·주식·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
-                toast("앱에서는 가계부·근무표·메모·주식·게임만 볼 수 있어요");
+                toast("앱에서는 가계부·근무표·메모·주식·노래·게임만 볼 수 있어요");
                 return true;
             }
             if (view == webs[target]) return false;
-            if (target == TAB_STOCK && !store.stocksTab()) {
-                toast("주식은 가계부 관리자만 볼 수 있어요");
+            if (adminTab(target) && !store.stocksTab()) {
+                toast((target == TAB_SONG ? "노래" : "주식") + "는 가계부 관리자만 볼 수 있어요");
                 return true;
             }
             // 다른 탭의 페이지(홈 카드, 근무표 로그인 화면의 '가계부에서 가입' 등)는 그 탭에서
@@ -1107,6 +1181,67 @@ public class MainActivity extends Activity implements Updater.Host {
         public void setStocksTab(boolean on) {
             if (!fromLedger()) return;
             ui.post(() -> showStocksTab(on));
+        }
+
+        // ---- 노래 녹음 (1.42부터, 노래 탭)
+        /** {recording, paused, elapsed, amp, songs, error, uploads, free, bytesPerHour} */
+        @JavascriptInterface
+        public String karaokeState() {
+            if (!fromLedger()) return "{}";
+            try {
+                return KaraokeRecorder.state().put("uploads", KaraokeUpload.uploads(MainActivity.this))
+                        .put("free", KaraokeUpload.dir(MainActivity.this).getUsableSpace())
+                        .put("bytesPerHour", KaraokeRecorder.BYTES_PER_HOUR).toString();
+            } catch (org.json.JSONException e) {
+                return "{}";
+            }
+        }
+
+        /** 녹음 시작: "ok" 시작함 · "perm" 권한을 묻는 중 (허락하면 시작) */
+        @JavascriptInterface
+        public String karaokeStart() {
+            if (!fromLedger() || !store.stocksTab()) return "관리자만 녹음할 수 있어요";
+            boolean perm = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            ui.post(MainActivity.this::startKaraoke);
+            return perm ? "ok" : "perm";
+        }
+
+        @JavascriptInterface
+        public void karaokeNext() {
+            if (fromLedger()) KaraokeRecorder.next();
+        }
+
+        @JavascriptInterface
+        public void karaokePause(boolean on) {
+            if (fromLedger()) KaraokeRecorder.pause(on);
+        }
+
+        @JavascriptInterface
+        public void karaokeTitle(int index, String title) {
+            if (fromLedger()) KaraokeRecorder.setTitle(index, title);
+        }
+
+        @JavascriptInterface
+        public void karaokeStop() {
+            if (fromLedger()) KaraokeRecorder.stop(MainActivity.this);
+        }
+
+        /** 올리기를 Wi-Fi를 기다리지 않고 지금 (어떤 연결이든) */
+        @JavascriptInterface
+        public void karaokeUploadNow() {
+            if (!fromLedger()) return;
+            CookieManager.getInstance().flush();
+            KaraokeUpload.schedule(MainActivity.this, true);
+        }
+
+        /** 곡 공유: 같은 가계부 주소의 열쇠 주소(/api/ledger/karaoke-dl/…)만 */
+        @JavascriptInterface
+        public void karaokeShare(String url, String name) {
+            if (!fromLedger() || url == null || !url.startsWith(pageOrigin + "/api/ledger/karaoke-dl/")) return;
+            ui.post(() -> {
+                toast("곡을 받는 중이에요…");
+                shareSong(url, name == null || name.trim().isEmpty() ? "곡.m4a" : name.trim());
+            });
         }
 
         @JavascriptInterface

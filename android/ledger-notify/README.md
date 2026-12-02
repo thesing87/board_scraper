@@ -44,6 +44,18 @@
 
 가계부 사진 붙이기 (1.28부터): 앱 안 가계부에서 📷로 사진을 고르면 앱이 직접 열어(HEIC·큰 사진도) 긴 쪽 2000px JPEG로 바꿔 넘김 (`PhotoPick`·`PhotoProvider`, 캐시의 `photo_pick`, 한 시간 지난 것은 지움). 못 바꾼 사진은 그대로 넘겨 페이지가 형식·크기와 함께 '열 수 없어요'. 1.29부터 바꾸는 동안 맨 위 진행 막대와 '사진 준비 중…', 넘긴 뒤 페이지를 다시 그림(`appPhotosArrived`, 앱 안 화면이 사진을 받고도 그대로이던 것).
 
+## 노래 탭 (1.42부터, 관리자만)
+
+- 메모와 게임 사이 '노래' 탭(`/karaoke/`, 서버 `app/karaoke.py`). 주식 탭처럼 가계부 관리자로 로그인했을 때만 보임 (홈 페이지의 `setStocksTab`)
+- 녹음(`KaraokeRecorder`): 마이크 포그라운드 서비스라 화면이 꺼져도 계속. AAC(ADTS) 48kHz 모노 128kbps(1시간 약 58MB), 녹음 중 앱이 죽어도 그때까지는 남음.
+  마이크는 UNPROCESSED(되는 휴대폰) → CAMCORDER → MIC 순서 (통화용 MIC는 큰 소리를 자동으로 줄여 음악이 뭉개짐). 처음 녹음 시작 때 마이크 권한을 물음
+- '다음 곡'은 녹음을 끊지 않고 곡이 바뀐 자리(초)만 표시. 알림바에 녹음 시간과 '다음 곡 · 일시정지(계속 녹음) · 녹음 끝'
+- 녹음은 앱 저장소 `files/karaoke/`에 `.aac`와 곁 파일 `.json`(시작 시각·곡 경계·제목·상태)
+- 올리기(`KaraokeUpload`, JobScheduler): 녹음이 끝나면 Wi-Fi일 때 2MB씩 이어 올림(끊기면 서버가 받은 곳부터), 다 올라가면 휴대폰 파일은 지움.
+  노래 탭의 '지금 올리기'는 어떤 연결이든. 로그인은 앱 안 화면의 가계부 쿠키
+- 곡 공유: 서버가 곡을 잘라 준 10분짜리 열쇠 주소를 앱이 받아(`SongProvider`) 공유 창으로
+- 페이지가 부르는 것: `karaokeState`(녹음 중·소리 크기·곡·올리기 목록·남은 공간) · `karaokeStart` · `karaokeNext` · `karaokePause` · `karaokeTitle` · `karaokeStop` · `karaokeUploadNow` · `karaokeShare`
+
 ## 가계부·근무표 탭 (1.6부터, 앱 이름 YeYe가계부 → YeYe홈)
 
 아래쪽 탭으로 가계부(`/ledger/`)와 근무표(`/duty/`, 서버 `app/duty.py`)를 오감. 탭마다 웹 화면을 따로 둬서 오가도 보던 곳이 그대로이고,

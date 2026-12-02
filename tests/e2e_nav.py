@@ -21,11 +21,11 @@ BASE = f'http://127.0.0.1:{port}'
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-PAGES = {'/': 'home', '/card/': 'card', '/apt/': 'apt', '/stats/': 'stats', '/ev/': 'ev', '/board/': 'board', '/games/': 'games', '/games/sudoku/': 'games', '/comics/': 'comics', '/yeye/': 'yeye', '/ledger/': 'ledger', '/duty/': 'duty', '/memo/': 'memo', '/stocks/': 'stocks'}
-ADMIN_ONLY = ('card', 'yeye', 'ledger', 'duty', 'memo', 'stocks', 'comics', 'videos')
-KEYS = ['home', 'board', 'popular', 'apt', 'card', 'ev', 'comics', 'videos', 'stats', 'yeye', 'stocks', 'ledger', 'duty', 'memo', 'games']
+PAGES = {'/': 'home', '/card/': 'card', '/apt/': 'apt', '/stats/': 'stats', '/ev/': 'ev', '/board/': 'board', '/games/': 'games', '/games/sudoku/': 'games', '/comics/': 'comics', '/yeye/': 'yeye', '/ledger/': 'ledger', '/duty/': 'duty', '/memo/': 'memo', '/stocks/': 'stocks', '/karaoke/': 'karaoke'}
+ADMIN_ONLY = ('card', 'yeye', 'ledger', 'duty', 'memo', 'stocks', 'karaoke', 'comics', 'videos')
+KEYS = ['home', 'board', 'popular', 'apt', 'card', 'ev', 'comics', 'videos', 'stats', 'yeye', 'stocks', 'ledger', 'duty', 'memo', 'karaoke', 'games']
 # YeYe홈 앱 탭과 같은 화면: 맨 뒤 'YeYe홈' 묶음 (이 기기에서 둘 이상 보일 때만 묶음)
-APP = ('yeye', 'stocks', 'ledger', 'duty', 'memo', 'games')
+APP = ('yeye', 'stocks', 'ledger', 'duty', 'memo', 'karaoke', 'games')
 PLAIN = ".site-nav [data-nav]:not(.site-nav-group *)"
 GROUPED = ".site-nav-group [data-nav]"
 o = Options()
