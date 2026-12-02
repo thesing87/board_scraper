@@ -27,24 +27,30 @@ with storage._db() as conn:
 SHOTS = shot_dir('karaoke')
 
 # ---- 녹음 하나 (브라우저가 재생할 수 있게 WAV로 바꿔 둠: 70초, 곡 셋)
-CL = 'rec-20261129-1920-ab12'
-karaoke.begin(admin, {'client': CL, 'started_at': '2026-11-29 19:20:05'})
-os.makedirs(karaoke.DIR, exist_ok=True)
-with wave.open(karaoke.part_path(CL), 'wb') as w:
-    w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
-    w.writeframes(b''.join(struct.pack('<h', int(8000 * math.sin(i / 8))) for i in range(8000 * 70)))
-size = os.path.getsize(karaoke.part_path(CL))
-sid = karaoke.finish(admin, {'client': CL, 'size': size, 'duration': 70, 'songs': [{'at': 0, 'title': '밤양갱'}, {'at': 20, 'title': ''}, {'at': 40, 'title': 'Hype Boy'}]})['id']
-for _ in range(50):
-    if karaoke.session(sid)['session']['status'] == 'ready':
-        break
-    time.sleep(.1)
 karaoke.TYPES['wav'] = 'audio/wav'
-os.replace(karaoke.audio_path(sid, 'aac'), karaoke.audio_path(sid, 'wav'))
-with storage._db() as conn, conn:
-    conn.execute("UPDATE karaoke_sessions SET ext = 'wav' WHERE id = ?", (sid,))
-with open(karaoke.peaks_path(sid), 'w') as f:
-    json.dump({'step': 0.5, 'peaks': [2 if 50 <= i < 100 else 20 + (i * 7) % 80 for i in range(140)]}, f)   # 25~50초 조용함
+
+
+def make_session(cl):
+    karaoke.begin(admin, {'client': cl, 'started_at': '2026-11-29 19:20:05'})
+    os.makedirs(karaoke.DIR, exist_ok=True)
+    with wave.open(karaoke.part_path(cl), 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+        w.writeframes(b''.join(struct.pack('<h', int(8000 * math.sin(i / 8))) for i in range(8000 * 70)))
+    size = os.path.getsize(karaoke.part_path(cl))
+    new = karaoke.finish(admin, {'client': cl, 'size': size, 'duration': 70, 'songs': [{'at': 0, 'title': '밤양갱'}, {'at': 20, 'title': ''}, {'at': 40, 'title': 'Hype Boy'}]})['id']
+    for _ in range(50):
+        if karaoke.session(new)['session']['status'] == 'ready':
+            break
+        time.sleep(.1)
+    os.replace(karaoke.audio_path(new, 'aac'), karaoke.audio_path(new, 'wav'))
+    with storage._db() as conn, conn:
+        conn.execute("UPDATE karaoke_sessions SET ext = 'wav' WHERE id = ?", (new,))
+    with open(karaoke.peaks_path(new), 'w') as f:
+        json.dump({'step': 0.5, 'peaks': [2 if 50 <= i < 100 else 20 + (i * 7) % 80 for i in range(140)]}, f)   # 25~50초 조용함
+    return new
+
+
+sid = make_session('rec-20261129-1920-ab12')
 
 o = Options()
 for a in ['--headless=new', '--window-size=420,900', '--autoplay-policy=no-user-gesture-required']:
@@ -184,6 +190,9 @@ try:
     js("document.getElementById('audio').currentTime = 10"); time.sleep(.3)
     click('.chips [data-tool="cut"]'); wait(lambda: vis('sheet-wrap'))
     assert txt('sheet-title') == '구간 빼기' and txt('z-av') == '0:10.0' and txt('z-bv') == '0:25.0' and txt('z-len') == '0:15 빼기'
+    # 확대 파형은 화면 양끝에서 떨어져 있음 (휴대폰 화면 끝 '뒤로' 밀기와 겹치지 않게)
+    edge = js("const r = document.getElementById('zoom').getBoundingClientRect(); return [r.left, window.innerWidth - r.right]")
+    assert min(edge) >= 40, edge
     click('#sheet-body [data-sel="b"]'); click('#sheet-body [data-d="-1"]')
     assert txt('z-bv') == '0:24.0'
     click('#z-listen')   # 뺀 채로 이어 들어보기: 7초부터 → 10초에 24초로 건너뜀
@@ -228,8 +237,22 @@ try:
     assert songs() == ['밤양갱|0:10', 'Hype Boy|0:31'], songs()
     assert js("return [...document.querySelectorAll('#songs .gap-row')].map(e => e.textContent.trim())") == ['✂ 빼낸 구간 0:29 · 잡담']
     assert txt('s-meta') == '11월 29일 (일) 19:20 · 2곡 · 노래 1분 (빼낸 구간 1분)', txt('s-meta')
-    js("document.getElementById('audio').currentTime = 9; document.getElementById('audio').play()")
-    wait(lambda: cur_t() > 39.2 and now_row() == 1, 6)
+    # 한 곡만 재생: 1번 곡(0~39초, 10~39초는 빼낸 구간)은 10초에서 멈추고 2번 곡으로 넘어가지 않음
+    paused = lambda: js("return document.getElementById('audio').paused")
+    js("document.getElementById('audio').currentTime = 8; document.getElementById('audio').play()")
+    wait(lambda: paused() and 9.8 < cur_t() < 10.05, 6)
+    time.sleep(.5)
+    assert paused() and now_row() == 0 and txt('p-cur') == '0:09', (cur_t(), txt('p-cur'))
+    # 멈춘 곡 끝에서 재생을 누르면 그 곡 처음부터
+    click('#p-play')
+    wait(lambda: cur_t() < 2 and now_row() == 0 and not paused())
+    js("document.getElementById('audio').pause()")
+    # 마지막 곡을 끝까지(녹음 끝) 들은 뒤 재생 → 그 곡(2번) 처음부터
+    js("document.getElementById('audio').currentTime = 69; document.getElementById('audio').play()")
+    wait(lambda: paused() and cur_t() > 69.5, 6)
+    assert now_row() == 1
+    click('#p-play')
+    wait(lambda: 39 <= cur_t() < 41.5 and now_row() == 1 and not paused())
     js("document.getElementById('audio').pause()")
     # 듣기 화면에는 고치는 단추가 없음 (편집 단추만)
     assert not js("return !!document.querySelector('#session-view [data-tool]')") and vis('s-edit')
@@ -268,7 +291,7 @@ try:
     # 앱 안 (가짜 LedgerApp): 녹음 시작 → 녹음 중 → 녹음 끝 → 올리는 중
     # ==========================================
     d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': """
-        window.__k = { recording: sessionStorage.getItem('k_rec') === '1', paused: false, elapsed: 0, songs: [{ at: 0, title: '' }], calls: [], uploads: [] };
+        window.__k = { media: [], recording: sessionStorage.getItem('k_rec') === '1', paused: false, elapsed: 0, songs: [{ at: 0, title: '' }], calls: [], uploads: [] };
         window.LedgerApp = {
             karaokeState: () => { const k = window.__k; return JSON.stringify({ recording: k.recording, paused: k.paused, elapsed: k.elapsed,
                 amp: k.recording ? 33000 : 0, songs: k.songs, uploads: k.uploads, free: 58e6 * 41.5, bytesPerHour: 58e6 }); },
@@ -280,6 +303,7 @@ try:
                 k.uploads = [{ client: 'rec-x', started_at: '2026-12-03 21:04:31', title: '', size: 74e6, sent: 46.6e6, duration: 3120, songs: k.songs.length, state: 'up', error: '', unmetered: true }]; },
             karaokeUploadNow: () => window.__k.calls.push('upload'),
             karaokeShare: () => window.__k.calls.push('share'),
+            karaokeMedia: j => { window.__k.media.push(j === 'null' ? null : JSON.parse(j)); },
         };"""})
     d.get(BASE + '/karaoke/')
     wait(lambda: vis('rec-start'))
@@ -330,6 +354,43 @@ try:
     assert js("return window.__k.calls.slice(-1)[0]") == 'upload'
     assert no_overflow()
     d.save_screenshot(os.path.join(SHOTS, '5-uploading.png'))
+    # ---- 휴대폰 재생 컨트롤러 (앱 1.43): 재생 상태를 알리고, 컨트롤러 단추(window.karaokeMediaCmd)로 조작
+    sid2 = make_session('rec-20261129-1920-cd34')
+    d.get(BASE + f'/karaoke/#s-{sid2}')
+    wait(lambda: vis('session-view') and len(songs()) == 3)
+    media = lambda: js("return window.__k.media.slice(-1)[0]")
+    assert js("return window.__k.media[0]") is None                 # 페이지를 열면 지난 컨트롤러를 닫음
+    click('#p-play')
+    wait(lambda: (media() or {}).get('playing') is True)
+    m = media()
+    assert m['title'] == '1 · 밤양갱' and m['artist'] == '11월 29일 녹음' and m['duration'] == 20 and 0 <= m['position'] < 2, m
+    js("window.karaokeMediaCmd('pause', 0)")
+    wait(lambda: js("return document.getElementById('audio').paused") and media()['playing'] is False)
+    js("window.karaokeMediaCmd('next', 0)")
+    wait(lambda: now_row() == 1 and media()['playing'] is True and media()['title'] == '2 · 2번째 곡')
+    js("window.karaokeMediaCmd('seek', 12.5)")
+    wait(lambda: 32 < cur_t() < 33.2 and 12 < media()['position'] < 13.5)
+    js("window.karaokeMediaCmd('back', 0)")
+    wait(lambda: 22 < cur_t() < 24)
+    js("window.karaokeMediaCmd('prev', 0)")                             # 곡 앞부분(3초 안)이면 앞 곡으로
+    wait(lambda: cur_t() < 1.5 and now_row() == 0 and media()['title'] == '1 · 밤양갱')
+    js("window.karaokeMediaCmd('pause', 0)")
+    js("window.karaokeMediaCmd('play', 0)")
+    wait(lambda: not js("return document.getElementById('audio').paused") and media()['playing'] is True)
+    js("window.karaokeMediaCmd('pause', 0)")
+    # 곡 끝에서 멈추면 지금 곡은 그대로 (다음 곡 시작과 붙어 있어도) → 재생은 그 곡 처음부터
+    js("document.getElementById('audio').currentTime = 18.5"); time.sleep(.3)
+    js("window.karaokeMediaCmd('play', 0)")
+    wait(lambda: js("return document.getElementById('audio').paused") and cur_t() > 19.5, 6)
+    time.sleep(.4)
+    assert now_row() == 0 and media()['title'] == '1 · 밤양갱' and media()['playing'] is False, (now_row(), media())
+    js("window.karaokeMediaCmd('play', 0)")
+    wait(lambda: cur_t() < 2 and now_row() == 0)
+    js("window.karaokeMediaCmd('pause', 0)")
+    # 녹음을 지우면 컨트롤러도 닫음
+    click('#s-menu'); wait(lambda: vis('sheet-wrap'))
+    click('#sheet-body [data-o="del"]'); click('#del-ok')
+    wait(lambda: vis('list-view') and media() is None)
     # 녹음 중에 다시 열면 바로 녹음 중 화면
     js("sessionStorage.setItem('k_rec', '1')")
     d.get(BASE + '/karaoke/')

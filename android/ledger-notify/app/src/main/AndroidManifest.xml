@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- 노래 재생 컨트롤러 (1.43부터): 재생 중 화면을 꺼도 계속 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- 집 NAS를 http 주소로 쓰는 경우가 있어 평문 연결도 허용 -->
     <application
@@ -140,6 +142,11 @@
             android:name=".KaraokeRecorder"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <!-- 노래 재생 컨트롤러 (1.43부터): 알림바·잠금 화면 미디어 카드, 이어폰 단추 -->
+        <service
+            android:name=".KaraokePlayer"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <service
             android:name=".KaraokeUpload"
             android:exported="false"

@@ -54,6 +54,12 @@
 - 올리기(`KaraokeUpload`, JobScheduler): 녹음이 끝나면 Wi-Fi일 때 2MB씩 이어 올림(끊기면 서버가 받은 곳부터), 다 올라가면 휴대폰 파일은 지움.
   노래 탭의 '지금 올리기'는 어떤 연결이든. 로그인은 앱 안 화면의 가계부 쿠키
 - 곡 공유: 서버가 곡을 잘라 준 10분짜리 열쇠 주소를 앱이 받아(`SongProvider`) 공유 창으로
+- 재생 컨트롤러 (1.43부터, `KaraokePlayer`): 노래 탭에서 재생하면 휴대폰 기본 미디어 카드(알림바·잠금 화면)와 이어폰·블루투스 단추.
+  소리는 웹 화면(`<audio>`)이 내고, 페이지가 `karaokeMedia(상태 JSON)`로 재생 중·곡 이름·녹음 이름·곡 안 위치·곡 길이를 알리면
+  MediaSession·MediaStyle 알림(이전 곡 · 10초 뒤로 · 재생/일시정지 · 10초 앞으로 · 다음 곡)으로 보이고, 누른 단추는 `window.karaokeMediaCmd(cmd, arg)`로 넘김.
+  재생 중과 멈춘 뒤 10분은 미디어 재생 포그라운드 서비스 (멈추자마자 풀면 1분 뒤 시스템이 끝내 잠금 화면 카드가 사라졌음), 그 뒤 알림만 남아 밀어서 닫음.
+  재생 중이면 앱을 떠나도 노래 탭 웹 화면은 `onPause`하지 않음 (화면을 끄거나 다른 앱으로 가도 계속). 앱 화면이 없어지면(onDestroy) 컨트롤러도 끝
+  - 에뮬레이터에서 단추 확인은 `adb shell cmd media_session dispatch play|pause|next|previous` (실제 이어폰 단추와 같은 길). `input keyevent`는 앱 창으로 가서 앱이 뒤에 있으면 안 닿음
 - 페이지가 부르는 것: `karaokeState`(녹음 중·소리 크기·곡·올리기 목록·남은 공간) · `karaokeStart` · `karaokeNext` · `karaokePause` · `karaokeTitle` · `karaokeStop` · `karaokeUploadNow` · `karaokeShare`
 
 ## 가계부·근무표 탭 (1.6부터, 앱 이름 YeYe가계부 → YeYe홈)

@@ -47,6 +47,8 @@ import android.widget.Toast;
  * 이 휴대폰에 기억). 위쪽 탭은 보이는 탭끼리 폭을 똑같이 나눔
  * 1.42부터: 메모와 게임 사이에 '노래' 탭(/karaoke/, 주식처럼 관리자만). 노래방 녹음은 KaraokeRecorder(화면이 꺼져도 녹음),
  * 올리기는 KaraokeUpload, 페이지는 karaokeState·karaokeStart… 로 부름
+ * 1.43부터: 노래 재생 컨트롤러(KaraokePlayer, 알림바·잠금 화면·이어폰 단추). 페이지가 karaokeMedia로 재생 상태를 알리고,
+ * 누른 단추는 window.karaokeMediaCmd로 넘김. 재생 중에는 앱을 떠나도 노래 탭 화면을 멈추지 않음
  * 1.30부터: 좌우로 빠르게 밀면 옆 탭으로 (홈 · 가계부 · 근무표 순서), 페이지 맨 위에서 아래로 끌어 놓으면 그 탭을 새로 읽음.
  * 손가락을 댈 때 페이지의 window.appGesture(x, y)에 물어 봄 (창이 열렸거나 자기 밀기가 있는 곳이면 하지 않음)
  */
@@ -109,6 +111,9 @@ public class MainActivity extends Activity implements Updater.Host {
         selectTab(openInbox || isLedgerPush(getIntent()) ? TAB_LEDGER : isDutyPush(getIntent()) ? TAB_DUTY
                 : isMemoPush(getIntent()) ? TAB_MEMO : getIntent().getIntExtra(EXTRA_TAB, TAB_HOME));
         DutyPush.ensureChannel(this);
+        // 노래 재생 컨트롤러의 단추 → 노래 탭 페이지
+        KaraokePlayer.listener = (cmd, arg) -> ui.post(() -> webs[TAB_SONG].evaluateJavascript(
+                "window.karaokeMediaCmd && window.karaokeMediaCmd('" + cmd + "', " + arg + ")", null));
         // 금액 인식 알림을 띄우려면 (안드로이드 13 이상) 알림 권한: 알림 읽기 권한을 켠 뒤 처음 한 번만 물음
         if (android.os.Build.VERSION.SDK_INT >= 33 && store.alertOn() && !Notifier.allowed(this)
                 && !store.askedNotifyPermission() && SettingsActivity.hasAccess(this)) {
@@ -337,10 +342,19 @@ public class MainActivity extends Activity implements Updater.Host {
     }
 
     @Override
+    protected void onDestroy() {
+        // 앱 화면이 없어지면 소리도 없어지므로 재생 컨트롤러도 끝
+        KaraokePlayer.listener = null;
+        KaraokePlayer.stop(this);
+        super.onDestroy();
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         Updater.paused(this);
-        for (WebView w : webs) w.onPause();
+        // 노래를 재생 중이면 노래 탭 화면은 멈추지 않음 (화면을 꺼도·다른 앱으로 가도 계속 재생)
+        for (int k = 0; k < webs.length; k++) if (!(k == TAB_SONG && KaraokePlayer.isPlaying())) webs[k].onPause();
         CookieManager.getInstance().flush();   // 가계부 로그인 쿠키를 바로 저장
         // 앱에서 로그인했거나 근무표를 봤으면 위젯도 새로 (위젯이 있을 때만)
         if (DutyWidgets.any(this)) DutyWidgets.refreshAll(this);
@@ -1224,6 +1238,20 @@ public class MainActivity extends Activity implements Updater.Host {
         @JavascriptInterface
         public void karaokeStop() {
             if (fromLedger()) KaraokeRecorder.stop(MainActivity.this);
+        }
+
+        /** 노래 재생 상태 (1.43부터): {playing, title, artist, position, duration} → 알림바·잠금 화면 컨트롤러. null이면 끝 */
+        @JavascriptInterface
+        public void karaokeMedia(String json) {
+            if (!fromLedger()) return;
+            if (json == null || json.isEmpty() || "null".equals(json)) {
+                KaraokePlayer.stop(MainActivity.this);
+                return;
+            }
+            try {
+                KaraokePlayer.update(MainActivity.this, new org.json.JSONObject(json));
+            } catch (org.json.JSONException ignored) {
+            }
         }
 
         /** 올리기를 Wi-Fi를 기다리지 않고 지금 (어떤 연결이든) */

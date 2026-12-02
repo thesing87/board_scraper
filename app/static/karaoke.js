@@ -3,9 +3,10 @@
 // - 녹음 중(앱): 시간·소리 크기 막대·다음 곡·지금 곡 제목·일시정지·녹음 끝·이번 녹음 곡 목록. 녹음은 앱(KaraokeRecorder)이 하고
 //   페이지는 LedgerApp.karaokeState()를 읽어 그림 (녹음 중에는 0.15초마다, 아니면 2초마다 — 올리기 진행)
 // - 듣기(#s-id, 즐겨찾기 곡은 #s-id-곡id): 녹음 파일 하나를 곡 경계대로. 파형(서버가 0.5초마다 계산)·10초·이전/다음 곡,
-//   곡을 누르면 그 곡부터. 듣기만 (고치기는 '편집'). 빼낸 구간(잡담 등)은 재생·곡 길이·내려받기에서 건너뜀
+//   곡을 누르면 그 곡부터, 한 곡이 끝나면 멈춤(다시 누르면 그 곡 처음부터). 듣기만 (고치기는 '편집'). 빼낸 구간(잡담 등)은 재생·곡 길이·내려받기에서 건너뜀
 // - 편집(#e-id): 위에 붙은 재생 줄 · 곡마다 제목 칸·★·✂(곡 전체 빼기) · 곡 사이 경계 줄(경계 옮기기 창·합치기) · 빼낸 구간 줄(고치기·되살리기)
 //   · 조용한 구간 추천 · 최근에 부른 곡 칩. 고치면 몇 초 동안 '되돌리기'(고치기 전 곡·구간을 restore로)
+// - 앱 1.43부터 휴대폰 재생 컨트롤러(알림바·잠금 화면·이어폰 단추): LedgerApp.karaokeMedia로 상태, window.karaokeMediaCmd로 단추
 // - 내려받기는 10분짜리 열쇠 주소(앱에서는 바깥 브라우저가 받음), 공유는 앱이 받아 공유 창(LedgerApp.karaokeShare)
 'use strict';
 
@@ -261,6 +262,8 @@
         for (const [a, b] of sg) { if (e <= b - a) return a + e; e -= b - a; }
         return sg.length ? sg[sg.length - 1][1] : g.start;
     }
+    // 곡이 끝나는 자리 (끝부분이 빼낸 구간이면 그 앞)
+    const songEnd = g => { const sg = segs(g.start, g.end); return sg.length ? sg[sg.length - 1][1] : g.start; };
     const songAt = t => { const items = st.s.items; let i = 0; while (i + 1 < items.length && items[i + 1].start <= t + 0.05) i++; return i; };
     const cur = () => st.s && st.s.items[Math.max(0, st.songIdx)];
     const songName = g => g.title || `${g.n}번째 곡`;
@@ -324,6 +327,7 @@
     function renderPlayer() {
         const g = cur();
         if (!g) return;
+        if (typeof mediaSync === 'function') setTimeout(mediaSync, 0);   // 곡·제목이 바뀌면 컨트롤러에도
         $('p-title').textContent = songName(g);
         $('p-star').classList.toggle('on', g.favorite);
         $('p-star').setAttribute('aria-pressed', g.favorite ? 'true' : 'false');
@@ -378,6 +382,10 @@
             if (p.jumpAt != null && t >= p.jumpAt && t < p.jumpTo) { audio.currentTime = p.jumpTo; return; }
             if (t >= p.until) { audio.pause(); st.preview = null; }
         } else if (!audio.paused) {
+            // 한 곡만: 지금 곡이 끝나면(끝이 빼낸 구간이면 그 앞에서) 멈추고 그 곡 끝에 둠 → 재생을 누르면 그 곡 처음부터
+            const g = cur(), end = g ? songEnd(g) : dur();
+            // 끝을 막 지난 때만 (다른 곡으로 옮긴 경우는 아래에서 지금 곡을 바꿈)
+            if (g && t >= end - 0.06 && t < end + 0.6) { audio.pause(); audio.currentTime = Math.max(g.start, end - 0.15); updateProgress(); return; }   // 경계에 너무 붙으면 다음 곡으로 보여서 조금 앞
             const c = cutAt(t);
             if (c) { if (c.end >= dur() - 0.2) audio.pause(); else audio.currentTime = c.end; return; }
         }
@@ -392,17 +400,47 @@
         $('p-play-i').innerHTML = icon;
         $('p-play').setAttribute('aria-label', audio.paused ? '재생' : '일시정지');
         clearInterval(tickTimer);
-        if (!audio.paused) tickTimer = setInterval(tick, 100);   // 빼낸 구간을 정확히 건너뛰게 자주
+        if (!audio.paused) tickTimer = setInterval(tick, 50);   // 빼낸 구간 건너뛰기·곡 끝에서 멈추기를 정확히 (다음 곡이 들리지 않게) 자주
         markPlaying();
     }
     audio.addEventListener('play', setPlayIcon);
     audio.addEventListener('pause', setPlayIcon);
+
+    // ---- 휴대폰 재생 컨트롤러 (앱 1.43부터, 알림바·잠금 화면·이어폰 단추): 재생 상태를 알리고 누른 단추를 받음
+    const canMedia = !!(app && app.karaokeMedia);
+    function mediaSync() {
+        if (!canMedia) return;
+        const g = cur();
+        try {
+            if (!st.s || !g || !audio.src) { app.karaokeMedia('null'); return; }
+            app.karaokeMedia(JSON.stringify({ playing: !audio.paused, title: `${g.n} · ${songName(g)}`, artist: nameOf(st.s.session),
+                position: Math.max(0, Math.min(g.length, effOf(g, audio.currentTime))), duration: g.length }));
+        } catch (e) { /* 예전 앱 */ }
+    }
+    ['play', 'pause', 'seeked', 'ended'].forEach(t => audio.addEventListener(t, mediaSync));
+    window.karaokeMediaCmd = (cmd, arg) => {
+        if (!st.s) return;
+        if (cmd === 'play') { if (audio.paused) togglePlay(); }
+        else if (cmd === 'pause') audio.pause();
+        else if (cmd === 'next') $('p-next').click();
+        else if (cmd === 'prev') $('p-prev').click();
+        else if (cmd === 'fwd') seekBy(10);
+        else if (cmd === 'back') seekBy(-10);
+        else if (cmd === 'seek') {
+            // 컨트롤러의 진행바는 지금 곡 안 시간 (빼낸 구간을 뺀)
+            const g = cur();
+            if (g) { st.preview = null; seekTo(Math.min(rawOf(g, Math.max(0, +arg || 0)), songEnd(g) - 0.1)); updateProgress(); }
+        }
+        mediaSync();
+    };
+    try { if (canMedia) app.karaokeMedia('null'); } catch (e) { /* 예전 앱 */ }   // 페이지를 다시 읽었으면 지난 컨트롤러는 닫음
     audio.addEventListener('error', () => { if (st.s) $(st.view === 'edit' ? 'e-msg' : 's-msg').textContent = '녹음 파일을 열지 못했어요'; });
     function togglePlay() {
         if (!audio.paused) { audio.pause(); return; }
         st.preview = null;
-        const g = cur();
-        if (g && (audio.currentTime < g.start - 0.5 || audio.currentTime >= g.end - 0.2)) playFrom(g.start);
+        const g = cur(), t = audio.currentTime;
+        // 곡 끝까지 들었으면(녹음 끝 포함) 그 곡 처음부터
+        if (g && (audio.ended || t < g.start - 0.5 || t >= songEnd(g) - 0.3)) playFrom(g.start);
         else audio.play().catch(() => { $('s-msg').textContent = '재생하지 못했어요'; });
     }
     function seekBy(d) {
@@ -784,7 +822,7 @@
                 $('del-ok').addEventListener('click', async () => {
                     const { status, data } = await act('delete', { id: s.id });
                     if (status !== 200) { $('sheet-msg').textContent = msgOf(data); return; }
-                    closeSheet(); audio.pause(); audio.removeAttribute('src'); st.s = null;
+                    closeSheet(); audio.pause(); audio.removeAttribute('src'); st.s = null; mediaSync();
                     st.list = { ...st.list, sessions: data.sessions, favorites: data.favorites };
                     go('');
                 });
