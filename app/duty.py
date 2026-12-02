@@ -9,6 +9,7 @@ import re
 from datetime import date, timedelta
 
 from storage import _db, _now, _get_meta, _set_meta
+import holidays
 
 PERSON_NAME_MAX = 20
 TYPE_CODE_MAX = 4
@@ -75,8 +76,12 @@ def state(month, person_id=None, today=None):
                 """SELECT c.day, c.type_id, c.changed_at, COALESCE(u.name, '') AS who FROM duty_changes c
                    LEFT JOIN ledger_users u ON u.id = c.user_id WHERE c.person_id = ? ORDER BY c.id DESC LIMIT ?""",
                 (pid, CHANGES_SHOWN))]
+    # 공휴일: 그 달과 오늘부터 며칠 (위쪽 내일·모레·글피). {날짜: {name, short(달력 칸에 쓸 짧은 이름)}}
+    hol = {**holidays.between(f'{month}-01', f'{month}-31'),
+           **holidays.between(today.isoformat(), (today + timedelta(days=NEAR_DAYS - 1)).isoformat())}
     return {'month': month, 'today': today.isoformat(), 'people': people, 'types': types,
-            'person_id': pid, 'days': days, 'near': near, 'changes': changes}
+            'person_id': pid, 'days': days, 'near': near, 'changes': changes,
+            'holidays': {d: {'name': n, 'short': holidays.short_name(n)} for d, n in sorted(hol.items())}}
 
 
 def summary(person_id=None, today=None):

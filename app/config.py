@@ -101,6 +101,9 @@ CARD_MAIL_FOLDER = (os.environ.get('CARD_MAIL_FOLDER') or 'INBOX').strip()
 APT_API_KEY = (os.environ.get('APT_API_KEY') or '').strip()
 APT_SYNC_HOURS = max(1, int(os.environ.get('APT_SYNC_HOURS', 6)))
 APT_BACKFILL_MONTHS = max(3, int(os.environ.get('APT_BACKFILL_MONTHS', 36)))
+# 공휴일 (app/holidays.py, 근무표 달력): 공공데이터포털 '한국천문연구원_특일 정보' 인증키. 공공데이터포털 키는 계정마다 하나라
+# 따로 없으면 APT_API_KEY를 씀 (특일 정보 활용 신청은 따로 해야 함)
+HOLIDAY_API_KEY = (os.environ.get('HOLIDAY_API_KEY') or '').strip() or APT_API_KEY
 # 주식 (app/stocks.py, /stocks/): 토스증권 Open API 키 (토스증권 PC 웹 → 설정 → Open API에서 발급, NAS 공인 IP를 허용 IP에 등록).
 # 없으면 주식 화면이 설정 안내만 보여 줌. 조회만 하고 주문 API는 부르지 않음
 TOSS_CLIENT_ID = (os.environ.get('TOSS_CLIENT_ID') or '').strip()

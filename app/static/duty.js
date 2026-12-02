@@ -143,6 +143,8 @@
         return t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span>` : '<span class="badge blank">–</span>';
     }
     const timeOf = t => (t.start_time ? `${t.start_time}–${t.end_time}` : '');
+    // 공휴일 {name, short} (서버가 공공데이터포털 특일 정보에서 받아 둔 것, holidays.py). 아직 못 받은 해는 없음
+    const holOf = day => (st.data.holidays || {})[day];
 
     function render() {
         const d = st.data;
@@ -193,7 +195,8 @@
         const big = t ? `${esc(t.name)}${timeOf(t) ? `<span class="time">${timeOf(t)}</span>` : ''}` : '<span class="none">아직 안 넣었어요</span>';
         const next = [1, 2, 3].map(n => {
             const day = addDays(d.today, n);
-            return `<div>${n === 1 ? '내일' : WD[parse(day).getDay()]}${badge(d.near[day])}</div>`;
+            const h = holOf(day);
+            return `<div${h ? ` class="hol" title="${esc(h.name)}"` : ''}>${n === 1 ? '내일' : WD[parse(day).getDay()]}${badge(d.near[day])}</div>`;
         }).join('');
         $('today').innerHTML = `<div class="main"><div class="lbl">${esc(person ? person.name : '')} · 오늘 ${short(d.today)}</div>
             <div class="big" ${t ? `style="color:${mix(t.color, false, 0.4)}"` : ''}>${big}</div></div><div class="next">${next}</div>`;
@@ -219,9 +222,9 @@
             const key = `${st.month}-${pad(day)}`, wd = (first + day - 1) % 7, tid = d.days[key];
             if (tid != null) counts[tid] = (counts[tid] || 0) + 1;
             const t = typeOf(tid);
-            const evs = (st.cal && st.cal[key]) || [];
-            html += `<div class="day${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}${key === d.today ? ' today' : ''}${st.cal && key === selDay() ? ' sel' : ''}" data-day="${key}" role="button" aria-label="${m}월 ${day}일${t ? ' ' + esc(t.name) : ''}${evs.length ? ` 일정 ${evs.length}개` : ''}">
-                <span class="n">${day}</span>${t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span>` : st.cal ? '<span class="badge ph">&nbsp;</span>' : ''}${st.cal ? evCell(key, day, max, Math.floor((first + day - 1) / 7)) : ''}</div>`;
+            const evs = (st.cal && st.cal[key]) || [], h = holOf(key);
+            html += `<div class="day${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}${h ? ' hol' : ''}${key === d.today ? ' today' : ''}${st.cal && key === selDay() ? ' sel' : ''}" data-day="${key}" role="button" aria-label="${m}월 ${day}일${h ? ' ' + esc(h.name) : ''}${t ? ' ' + esc(t.name) : ''}${evs.length ? ` 일정 ${evs.length}개` : ''}">
+                <span class="n">${day}</span>${h ? `<span class="hn" title="${esc(h.name)}">${esc(h.short)}</span>` : ''}${t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span>` : st.cal ? '<span class="badge ph">&nbsp;</span>' : ''}${st.cal ? evCell(key, day, max, Math.floor((first + day - 1) / 7)) : ''}</div>`;
         }
         $('cal').innerHTML = html;
         $('cal').classList.toggle('has-ev', !!st.cal);   // 캘린더 일정 이름 서너 줄 자리만큼 칸을 높게
@@ -229,6 +232,15 @@
         placeBars();
         $('counts').innerHTML = d.types.filter(t => counts[t.id]).map(t => `<span>${esc(t.name)}<b>${counts[t.id]}</b></span>`).join('')
             || '<span>이 달은 아직 넣은 근무가 없어요</span>';
+        const runs = [];
+        for (const [day, h] of Object.entries(d.holidays || {}).filter(([k]) => k.startsWith(st.month)).sort()) {
+            const prev = runs[runs.length - 1];
+            if (prev && prev.name === h.name && addDays(prev.last, 1) === day) prev.last = day;
+            else runs.push({ first: day, last: day, name: h.name });
+        }
+        const span = r => (r.first === r.last ? short(r.first) : `${short(r.first)}~${parse(r.last).getDate()} (${WD[parse(r.last).getDay()]})`);
+        $('hols').innerHTML = runs.length ? `<b>공휴일</b>${runs.map(r => `<span>${span(r)} ${esc(r.name)}</span>`).join('')}` : '';
+        $('hols').hidden = !runs.length;
     }
 
     // ==========================================
@@ -372,7 +384,9 @@
         sec.hidden = !st.cal || !day || st.editing || st.dview !== 'cal' || !(st.data.people || []).length;
         if (sec.hidden) return;
         const t = typeOf(st.data.days[day]), list = st.cal[day] || [];
+        const h = holOf(day);
         sec.innerHTML = `<div class="day-head"><b>${short(day)}${day === st.data.today ? ' · 오늘' : ''}</b>`
+            + (h ? `<span class="hl">${esc(h.name)}</span>` : '')
             + (t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span><span class="tn">${esc(t.name)}${timeOf(t) ? ' ' + timeOf(t) : ''}</span>` : '')
             + '</div>'
             + (list.length ? list.map(e => `<div class="ev"><i style="background:${esc(e.color)}"></i><span class="tm">${evTime(e, day)}</span><span class="tt">${esc(e.title)}</span></div>`).join('')

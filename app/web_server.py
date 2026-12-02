@@ -92,6 +92,7 @@ import ledger
 import ledger_app
 import duty
 import duty_push
+import holidays
 import stocks
 import stock_alerts
 import stock_market
@@ -2543,6 +2544,7 @@ def run_api_server():
     apt_trades.start()
     fm_digest.start()
     duty_push.start()
+    holidays.start()
     ledger_push.start()
     memo.start()
     stock_alerts.start()

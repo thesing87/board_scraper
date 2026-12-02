@@ -420,6 +420,11 @@ def _create_schema(conn):
             user_id    INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL,
             changed_at TEXT NOT NULL
         );
+        -- 공휴일 (holidays.py가 공공데이터포털 특일 정보에서 받아 해마다 통째로 바꿈). 근무표 달력에 보임
+        CREATE TABLE IF NOT EXISTS holidays (
+            day  TEXT PRIMARY KEY,
+            name TEXT NOT NULL
+        );
         -- 근무표가 바뀌면 FCM으로 알림을 받을 휴대폰 (duty_push.py). 로그인한 기기에 묶여 있어 로그아웃하거나
         -- 허락이 취소되면 함께 지워짐
         -- duty·ledger: 근무표 변경 알림·가계부 변경 알림(ledger_push.py)을 받을지. 예전 앱(1.13까지)은 근무표만
