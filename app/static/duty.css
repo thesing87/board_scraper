@@ -96,7 +96,7 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .cal .day:hover { border-color: #CBD0D8; }
 .cal .day.sun .n { color: #D85A30; } .cal .day.sat .n { color: #378ADD; }
 .cal .day.today { border: 2px solid var(--brand); padding-top: 3px; }
-/* 공휴일 (holidays.py): 빨간 숫자 + 숫자 아래 작은 이름, 바탕은 아주 옅게. 칸 높이는 그대로라 사이를 좁힘 */
+/* 공휴일 (holidays.py): 빨간 숫자 + 근무 배지 아래 작은 이름(위젯과 같은 순서), 바탕은 아주 옅게. 칸 높이는 그대로라 사이를 좁힘 */
 .cal .day.hol { background: #FFF7F4; gap: 1px; }
 .cal .day.hol .n { color: #D85A30; font-weight: 700; }
 .cal .day .hn { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 9px; line-height: 11px; color: #D85A30; }

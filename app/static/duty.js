@@ -224,7 +224,7 @@
             const t = typeOf(tid);
             const evs = (st.cal && st.cal[key]) || [], h = holOf(key);
             html += `<div class="day${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}${h ? ' hol' : ''}${key === d.today ? ' today' : ''}${st.cal && key === selDay() ? ' sel' : ''}" data-day="${key}" role="button" aria-label="${m}월 ${day}일${h ? ' ' + esc(h.name) : ''}${t ? ' ' + esc(t.name) : ''}${evs.length ? ` 일정 ${evs.length}개` : ''}">
-                <span class="n">${day}</span>${h ? `<span class="hn" title="${esc(h.name)}">${esc(h.short)}</span>` : ''}${t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span>` : st.cal ? '<span class="badge ph">&nbsp;</span>' : ''}${st.cal ? evCell(key, day, max, Math.floor((first + day - 1) / 7)) : ''}</div>`;
+                <span class="n">${day}</span>${t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span>` : st.cal ? '<span class="badge ph">&nbsp;</span>' : ''}${h ? `<span class="hn" title="${esc(h.name)}">${esc(h.short)}</span>` : ''}${st.cal ? evCell(key, day, max, Math.floor((first + day - 1) / 7)) : ''}</div>`;
         }
         $('cal').innerHTML = html;
         $('cal').classList.toggle('has-ev', !!st.cal);   // 캘린더 일정 이름 서너 줄 자리만큼 칸을 높게

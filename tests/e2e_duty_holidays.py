@@ -1,4 +1,4 @@
-"""근무표 화면의 공휴일 (holidays.py가 받아 둔 것): 빨간 숫자 + 숫자 아래 짧은 이름(칸 밖으로 안 넘침), 달력 아래 이 달 공휴일 한 줄
+"""근무표 화면의 공휴일 (holidays.py가 받아 둔 것): 빨간 숫자 + 근무 배지 아래 짧은 이름(위젯과 같은 순서, 칸 밖으로 안 넘침), 달력 아래 이 달 공휴일 한 줄
 (이어진 같은 이름은 묶음), 위쪽 내일·모레·글피의 공휴일은 빨갛게, 공휴일 없는 달은 그 줄이 없음. PC·휴대폰 폭"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -57,6 +57,8 @@ def check(tag):
     assert js(f"return getComputedStyle(document.querySelector('{cell(H1)} .n')).color") == 'rgb(216, 90, 48)'
     assert js(f"return document.querySelector('{cell(H1)} .hn').textContent") == '설날'
     assert js(f"return document.querySelector('{cell(H3)} .hn').textContent") == '대체휴일'
+    # 순서: 날짜 → 근무 배지 → 공휴일 이름 (홈 화면 위젯과 같음)
+    assert js(f"return [...document.querySelector('{cell(H1)}').children].map(e => e.className)") == ['n', 'badge', 'hn']
     assert js(f"return document.querySelector('{cell(H3)} .hn').title") == '대체공휴일(설날)'
     assert '대체공휴일(설날)' in js(f"return document.querySelector('{cell(H3)}').getAttribute('aria-label')")
     assert not js(f"return document.querySelector('{cell(M + '-12')}').classList.contains('hol')")
