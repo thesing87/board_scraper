@@ -114,42 +114,87 @@ def fetch_month(lawd_cd, deal_ym, get=requests.get):
         time.sleep(REQUEST_GAP)
     return trades
 
-# 지역의 단지 목록은 한 번 만들면 이 시간 동안 다시 받지 않음 (지역을 고를 때마다 12개월을 다시 받지 않게)
+# 지역의 거래(최근 SEARCH_MONTHS개월)는 한 번 받으면 이 시간 동안 다시 받지 않음: 단지 고르기 목록과
+# 등록 없이 찾아보기(단지 하나의 거래)가 같은 자료를 씀. 메모리를 너무 쓰지 않게 최근에 쓴 지역 REGION_CACHE_MAX곳만
 COMPLEX_CACHE_SECONDS = 24 * 3600
-_complex_cache = {}
+REGION_CACHE_MAX = 12
+_region_cache = {}            # lawd_cd -> (받은 시각, 거래 목록, 단지 목록)
 _complex_lock = threading.Lock()
+_region_locks = {}            # 같은 지역을 동시에 두 번 받지 않게
+
+def region_cached(lawd_cd):
+    """그 지역의 거래를 받아 둬서 바로 줄 수 있는지 (찾아보기의 요청 수 제한은 새로 받을 때만)"""
+    with _complex_lock:
+        cached = _region_cache.get(lawd_cd)
+        return bool(cached) and time.time() - cached[0] < COMPLEX_CACHE_SECONDS
+
+def _region(lawd_cd, fetch=None):
+    """(받은 시각, 거래 목록, 단지 목록): 받아 둔 것이 있으면 그것, 없으면 SEARCH_MONTHS개월을 받음"""
+    with _complex_lock:
+        lock = _region_locks.setdefault(lawd_cd, threading.Lock())
+    with lock:
+        with _complex_lock:
+            cached = _region_cache.get(lawd_cd)
+            if cached and time.time() - cached[0] < COMPLEX_CACHE_SECONDS:
+                _region_cache[lawd_cd] = _region_cache.pop(lawd_cd)      # 최근에 쓴 지역을 뒤로 (오래 안 쓴 것부터 버림)
+                return cached
+        trades = _fetch_months(lawd_cd, fetch)
+        complexes = sorted(_summarize(trades, '', None), key=lambda e: (e['name'], e['umd']))
+        entry = (time.time(), trades, complexes)
+        with _complex_lock:
+            _region_cache.pop(lawd_cd, None)
+            _region_cache[lawd_cd] = entry
+            while len(_region_cache) > REGION_CACHE_MAX:
+                _region_cache.pop(next(iter(_region_cache)))
+        return entry
 
 def region_complexes(lawd_cd, fetch=None):
-    """관리 화면의 단지 고르기: 그 시군구에서 최근 SEARCH_MONTHS개월 동안 거래된 모든 단지 (이름 순).
-    받아 둔 목록은 COMPLEX_CACHE_SECONDS 동안 다시 씀"""
-    with _complex_lock:
-        cached = _complex_cache.get(lawd_cd)
-        if cached and time.time() - cached[0] < COMPLEX_CACHE_SECONDS:
-            return cached[1]
-    results = sorted(search_complexes(lawd_cd, '', fetch, limit=None), key=lambda e: (e['name'], e['umd']))
-    with _complex_lock:
-        _complex_cache[lawd_cd] = (time.time(), results)
-    return results
+    """단지 고르기: 그 시군구에서 최근 SEARCH_MONTHS개월 동안 거래된 모든 단지 (이름 순).
+    받아 둔 거래는 COMPLEX_CACHE_SECONDS 동안 다시 씀"""
+    return _region(lawd_cd, fetch)[2]
+
+def complex_detail(lawd_cd, apt_seq, fetch=None):
+    """등록 없이 찾아보기: 그 지역에 받아 둔 거래 중 단지 하나의 모든 거래(최근 계약 순)와 면적별 거래 수.
+    관심 단지 상세(apt_store.watch_detail)와 같은 모양. 그 단지 거래가 없으면 None"""
+    fetched_at, trades, _ = _region(lawd_cd, fetch)
+    mine = sorted((t for t in trades if t['apt_seq'] == apt_seq), key=lambda t: (t['deal_date'], t['floor']), reverse=True)
+    if not mine:
+        return None
+    areas = {}
+    for t in mine:
+        areas[int(round(t['area']))] = areas.get(int(round(t['area'])), 0) + 1
+    return {'lawd_cd': lawd_cd, 'apt_seq': apt_seq, 'name': mine[0]['apt_name'], 'umd': mine[0]['umd_name'],
+            'build_year': next((t['build_year'] for t in mine if t['build_year']), None),
+            'fetched_at': datetime.fromtimestamp(fetched_at).strftime('%Y-%m-%d %H:%M'),
+            'areas': [{'area': a, 'count': c} for a, c in sorted(areas.items())],
+            'trades': [{'date': t['deal_date'], 'area': t['area'], 'floor': t['floor'], 'amount': t['amount'],
+                        'canceled': bool(t['canceled']), 'dealing': t['dealing'], 'is_new': False} for t in mine]}
+
+def _fetch_months(lawd_cd, fetch=None):
+    fetch = fetch or fetch_month
+    with ThreadPoolExecutor(max_workers=SEARCH_WORKERS) as pool:
+        months = list(pool.map(lambda ym: fetch(lawd_cd, ym), month_list(SEARCH_MONTHS)))
+    return [t for trades in months for t in trades]
 
 def search_complexes(lawd_cd, name, fetch=None, limit=SEARCH_LIMIT):
     """그 시군구에서 이름에 name이 들어간 단지 (최근 SEARCH_MONTHS개월 거래 기준, 거래가 많은 순 limit개. name이 비면 모든 단지).
     [{'apt_seq', 'name', 'umd', 'build_year', 'areas': [전용면적 ㎡ 반올림], 'count', 'last_amount', 'last_date'}]"""
-    fetch = fetch or fetch_month
+    return _summarize(_fetch_months(lawd_cd, fetch), name, limit)
+
+def _summarize(trades, name, limit):
+    """거래 목록을 단지별로 묶음 (이름에 name이 들어간 단지만, 취소된 거래 제외, 거래가 많은 순 limit개)"""
     needle = ''.join(name.split()).casefold()
     found = {}
-    with ThreadPoolExecutor(max_workers=SEARCH_WORKERS) as pool:
-        months = list(pool.map(lambda ym: fetch(lawd_cd, ym), month_list(SEARCH_MONTHS)))
-    for trades in months:
-        for t in trades:
-            if needle not in ''.join(t['apt_name'].split()).casefold() or t['canceled']:
-                continue
-            entry = found.setdefault(t['apt_seq'], {'apt_seq': t['apt_seq'], 'name': t['apt_name'], 'umd': t['umd_name'],
-                                                    'build_year': t['build_year'], 'areas': set(), 'count': 0,
-                                                    'last_amount': t['amount'], 'last_date': t['deal_date']})
-            entry['areas'].add(int(round(t['area'])))
-            entry['count'] += 1
-            if t['deal_date'] > entry['last_date']:
-                entry['last_amount'], entry['last_date'] = t['amount'], t['deal_date']
+    for t in trades:
+        if needle not in ''.join(t['apt_name'].split()).casefold() or t['canceled']:
+            continue
+        entry = found.setdefault(t['apt_seq'], {'apt_seq': t['apt_seq'], 'name': t['apt_name'], 'umd': t['umd_name'],
+                                                'build_year': t['build_year'], 'areas': set(), 'count': 0,
+                                                'last_amount': t['amount'], 'last_date': t['deal_date']})
+        entry['areas'].add(int(round(t['area'])))
+        entry['count'] += 1
+        if t['deal_date'] > entry['last_date']:
+            entry['last_amount'], entry['last_date'] = t['amount'], t['deal_date']
     results = sorted(found.values(), key=lambda e: (-e['count'], e['name']))[:limit]
     return [{**e, 'areas': sorted(e['areas'])} for e in results]
 

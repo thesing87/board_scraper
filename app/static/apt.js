@@ -1,15 +1,17 @@
 'use strict';
 
-// 아파트 실거래가 화면: 관심 단지 목록(#없음) → 단지를 누르면 상세(#w-관심단지ID). 관리는 관리자 로그인 뒤.
-// 금액은 서버가 만원 단위로 줌
+// 아파트 실거래가 화면: 단지 찾아보기(누구나, #find-지역코드-단지) + 관심 단지 목록(#없음) → 단지를 누르면 상세(#w-관심단지ID).
+// 관심 단지 추가·삭제·알림은 관리자 로그인 뒤. 금액은 서버가 만원 단위로 줌
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ADMIN_TOKEN_KEY = 'admin_token';   // 키워드 게시판과 같은 로그인 키를 함께 씀
 const PERIODS = [{ months: 12, label: '1년' }, { months: 24, label: '2년' }, { months: 0, label: '전체' }];
 
-// results: 단지 고르기 목록에서 고른 단지(하나, 등록할 면적 칩을 보여 줌)
-// region: 고른 지역 {code, label}, complexes: 그 지역의 단지 목록 (최근 3년 거래)
-const view = { data: null, detail: null, area: null, months: 24, managing: false, results: [], region: null, complexes: [] };
+// lookup: 단지 찾아보기 (등록하지 않음). region: 고른 지역 {code, label}, complexes: 그 지역의 단지 목록 (최근 3년 거래),
+// seq: 고른 단지, data: 그 단지의 거래(/api/apt/lookup), area: 보는 면적(null = 모든 면적),
+// addArea: 추가할 면적 칩('' = 모든 면적, '84' 등, null = 안 고름), showAll: 거래 목록을 모두 펼침
+const view = { data: null, detail: null, area: null, months: 24, managing: false,
+               lookup: { region: null, complexes: [], seq: '', data: null, area: null, addArea: null, showAll: false, loading: false, addMsg: '' } };
 
 function token() { try { return localStorage.getItem(ADMIN_TOKEN_KEY) || ''; } catch (e) { return ''; } }
 function setToken(value) { try { value ? localStorage.setItem(ADMIN_TOKEN_KEY, value) : localStorage.removeItem(ADMIN_TOKEN_KEY); } catch (e) { /* 저장 불가 */ } }
@@ -36,7 +38,7 @@ async function getJSON(url) {
 async function postApt(body) {
     const res = await fetch('/api/apt', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                                           body: JSON.stringify({ ...body, password: token() }) });
-    if (res.status === 401) { setToken(''); renderManage(); }
+    if (res.status === 401) { setToken(''); renderManage(); renderLookup(); }
     return res.json();
 }
 
@@ -90,7 +92,7 @@ function rangeHtml(w) {
 function renderList() {
     const watches = view.data.watches;
     if (!watches.length) {
-        $('list-view').innerHTML = '<div class="empty">등록한 단지가 없습니다.<br>오른쪽 위 \'관리\'에서 단지를 찾아 등록해 주세요.</div>';
+        $('list-view').innerHTML = '<div class="empty">관심 단지가 없습니다.<br>위 \'단지 찾아보기\'에서 단지를 고른 뒤 \'관심 단지로 추가\'를 눌러 주세요.</div>';
         return;
     }
     $('list-view').innerHTML = watches.map(w => `
@@ -115,12 +117,12 @@ function detailTrades() {
     return view.detail.trades.filter(t => view.area == null || Math.round(t.area) === view.area);
 }
 
-function drawChart(trades) {
-    const el = $('chart');
+// 거래가 추이 그래프를 el에 그림. period: 최근 몇 개월 (0 = 전체)
+function drawChart(el, trades, period) {
     const valid = trades.filter(t => !t.canceled);
     let shown = valid;
-    if (view.months) {
-        const from = new Date(); from.setMonth(from.getMonth() - view.months);
+    if (period) {
+        const from = new Date(); from.setMonth(from.getMonth() - period);
         const cut = from.toISOString().slice(0, 10);
         shown = valid.filter(t => t.date >= cut);
     }
@@ -186,22 +188,19 @@ function recordGain(latest, valid) {
     return others.length && latest.amount > Math.max(...others) ? latest.amount - Math.max(...others) : 0;
 }
 
-function renderDetail() {
-    const d = view.detail;
-    const trades = detailTrades();
-    const valid = trades.filter(t => !t.canceled);
+// 면적 칩 (상세는 data-area, 찾아보기는 data-larea)
+function areaChipsHtml(d, current, attr) {
+    return [{ area: null, count: d.trades.length }, ...d.areas].map(a => `
+        <button type="button" class="chip" ${attr}="${a.area == null ? '' : a.area}" aria-pressed="${a.area === current}">${a.area == null ? '모든 면적' : a.area + '㎡'}<small>${a.count}</small></button>`).join('');
+}
+// 최근 거래가(직전 대비·신고가)와 면적·층·계약일, 최고가·최저가·최근 1년 칸. valid: 취소 빼고 최근 계약 순 (하나 이상)
+function headlineHtml(d, valid) {
     const latest = valid[0], prev = valid[1];
     const peak = valid.reduce((best, t) => (!best || t.amount > best.amount ? t : best), null);
     const low = valid.reduce((best, t) => (!best || t.amount < best.amount ? t : best), null);
     const yearAgo = new Date(); yearAgo.setFullYear(yearAgo.getFullYear() - 1);
     const lastYear = valid.filter(t => t.date >= yearAgo.toISOString().slice(0, 10));
-    const areaChips = [{ area: null, count: d.trades.length }, ...d.areas].map(a => `
-        <button type="button" class="chip" data-area="${a.area == null ? '' : a.area}" aria-pressed="${a.area === view.area}">${a.area == null ? '모든 면적' : a.area + '㎡'}<small>${a.count}</small></button>`).join('');
-    $('page-title').textContent = d.name;
-    $('detail-view').innerHTML = `
-        <section class="panel">
-            <div class="chips" role="group" aria-label="전용면적">${areaChips}</div>
-            ${latest ? `
+    return `
             <div class="headline" style="margin-top:14px">
                 <span class="big">${money(latest.amount)}</span>
                 ${prev ? deltaHtml(latest.amount - prev.amount, ' (직전 거래 대비)') : ''}
@@ -212,7 +211,27 @@ function renderDetail() {
                 <div class="tile"><span class="tile-label">최고가</span><span class="tile-value">${money(peak.amount)}</span><span class="tile-note">${peak.date} · ${peak.floor}층</span></div>
                 <div class="tile"><span class="tile-label">최저가</span><span class="tile-value">${money(low.amount)}</span><span class="tile-note">${low.date} · ${low.floor}층</span></div>
                 <div class="tile"><span class="tile-label">최근 1년 거래</span><span class="tile-value">${lastYear.length}건</span><span class="tile-note">${lastYear.length ? '평균 ' + money(Math.round(lastYear.reduce((s, t) => s + t.amount, 0) / lastYear.length)) : '거래 없음'}</span></div>
-            </div>` : `<div class="empty">${d.synced ? '이 면적의 거래가 없습니다.' : '지난 거래를 받아 오는 중입니다. 잠시 뒤 다시 열어 주세요.'}</div>`}
+            </div>`;
+}
+function tradeTableHtml(trades) {
+    return `<div class="table-wrap"><table>
+                <thead><tr><th>계약일</th><th class="num">면적</th><th class="num">층</th><th class="num">거래 금액</th><th></th></tr></thead>
+                <tbody>${trades.map(t => `<tr class="${t.canceled ? 'is-canceled' : ''}">
+                    <td>${t.date}</td><td class="num">${t.area}㎡</td><td class="num">${t.floor}</td><td class="num amount">${money(t.amount)}</td>
+                    <td class="note">${t.canceled ? '계약 해제' : t.is_new ? '<span class="new-tag">새 거래</span>' : esc(t.dealing === '직거래' ? '직거래' : '')}</td></tr>`).join('')}</tbody>
+            </table></div>`;
+}
+
+function renderDetail() {
+    const d = view.detail;
+    const trades = detailTrades();
+    const valid = trades.filter(t => !t.canceled);
+    const latest = valid[0];
+    $('page-title').textContent = d.name;
+    $('detail-view').innerHTML = `
+        <section class="panel">
+            <div class="chips" role="group" aria-label="전용면적">${areaChipsHtml(d, view.area, 'data-area')}</div>
+            ${latest ? headlineHtml(d, valid) : `<div class="empty">${d.synced ? '이 면적의 거래가 없습니다.' : '지난 거래를 받아 오는 중입니다. 잠시 뒤 다시 열어 주세요.'}</div>`}
         </section>
         ${latest ? `<section class="panel">
             <div class="panel-head"><h2>거래가 추이</h2>
@@ -223,18 +242,14 @@ function renderDetail() {
         </section>` : ''}
         <section class="panel">
             <div class="panel-head"><h2>거래 목록</h2><span class="status">${trades.length}건</span></div>
-            ${trades.length ? `<div class="table-wrap"><table>
-                <thead><tr><th>계약일</th><th class="num">면적</th><th class="num">층</th><th class="num">거래 금액</th><th></th></tr></thead>
-                <tbody>${trades.map(t => `<tr class="${t.canceled ? 'is-canceled' : ''}">
-                    <td>${t.date}</td><td class="num">${t.area}㎡</td><td class="num">${t.floor}</td><td class="num amount">${money(t.amount)}</td>
-                    <td class="note">${t.canceled ? '계약 해제' : t.is_new ? '<span class="new-tag">새 거래</span>' : esc(t.dealing === '직거래' ? '직거래' : '')}</td></tr>`).join('')}</tbody>
-            </table></div>` : '<div class="empty">거래가 없습니다.</div>'}
+            ${trades.length ? tradeTableHtml(trades) : '<div class="empty">거래가 없습니다.</div>'}
         </section>`;
-    if (latest) drawChart(trades);
+    if (latest) drawChart($('chart'), trades, view.months);
 }
 
 async function openDetail(id) {
     $('list-view').hidden = true;
+    $('lookup').hidden = true;
     $('manage-view').hidden = true;
     $('manage-btn').hidden = true;
     $('detail-view').hidden = false;
@@ -257,6 +272,7 @@ function openList() {
     $('page-title').textContent = '아파트 실거래가';
     $('detail-view').hidden = true;
     $('list-view').hidden = false;
+    $('lookup').hidden = false;
     $('manage-btn').hidden = false;
     $('manage-view').hidden = !view.managing;
     $('back-link').setAttribute('href', '/');
@@ -265,8 +281,10 @@ function openList() {
 
 function route() {
     const match = /^#w-(\d+)$/.exec(location.hash);
-    if (match) openDetail(match[1]);
-    else openList();
+    const find = /^#find-(\d{5})(?:-(.+))?$/.exec(location.hash);
+    if (match) { openDetail(match[1]); return; }
+    openList();
+    if (find) restoreLookup(find[1], find[2] ? decodeURIComponent(find[2]) : '');
 }
 
 // ---------- 관리 ----------
@@ -281,13 +299,6 @@ function renderManage() {
             <label class="check"><input type="checkbox" data-alert="${w.id}" ${w.alert ? 'checked' : ''}> 새 거래 알림</label>
             <button type="button" class="btn-text" data-delete="${w.id}" data-name="${esc(w.name)}">삭제</button>
         </div>`).join('') : '<div class="empty">등록한 단지가 없습니다.</div>';
-    $('search-results').innerHTML = view.results.map((r, i) => `
-        <div class="result">
-            <div class="result-name">${esc(r.name)}</div>
-            <div class="result-meta">${esc(r.umd)}${r.build_year ? ` · ${r.build_year}년 준공` : ''} · 최근 3년 거래 ${r.count}건 · 최근 ${money(r.last_amount)} (${r.last_date})</div>
-            <div class="chips">${r.areas.map(a => `<button type="button" class="chip" data-add="${i}" data-area="${a}">${a}㎡ 등록</button>`).join('')}
-                <button type="button" class="chip" data-add="${i}" data-area="">모든 면적 등록</button></div>
-        </div>`).join('');
 }
 
 async function load() {
@@ -300,6 +311,7 @@ async function load() {
     renderStatus();
     renderList();
     renderManage();
+    renderLookup();
 }
 
 $('list-view').addEventListener('click', e => {
@@ -318,17 +330,22 @@ $('manage-btn').addEventListener('click', () => {
     $('manage-view').hidden = !view.managing;
     renderManage();
 });
+// 관리자 로그인 (관리 칸과 찾아보기의 '로그인하고 추가'가 함께 씀). 실패하면 Error
+async function login(password) {
+    const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({ password }) });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message || '로그인하지 못했습니다.');
+    setToken(data.token);
+    renderManage();
+}
 $('login-form').addEventListener('submit', async e => {
     e.preventDefault();
     $('login-msg').textContent = '';
     try {
-        const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                                body: JSON.stringify({ password: $('login-pwd').value }) });
-        const data = await res.json();
-        if (!data.success) throw new Error(data.message || '로그인하지 못했습니다.');
-        setToken(data.token);
+        await login($('login-pwd').value);
         $('login-pwd').value = '';
-        renderManage();
+        renderLookup();
     } catch (err) {
         $('login-msg').textContent = err.message || '로그인하지 못했습니다.';
     }
@@ -384,61 +401,213 @@ function placeRegionList() {
 }
 if (window.visualViewport) window.visualViewport.addEventListener('resize', () => placeRegionList());
 window.addEventListener('resize', () => placeRegionList());
-async function pickRegion(region) {
+// ---------- 단지 찾아보기: 지역 → 단지 → 그 단지의 거래 (누구나, 등록하지 않음). 관심 단지로 추가만 관리자 로그인 ----------
+const L = view.lookup;
+const LOOKUP_ROWS = 3;   // 거래 목록은 처음에 최근 몇 건만 ('모두 보기'로 펼침)
+
+// 주소에 남겨 새로고침·뒤로가기 해도 다시 열리게 (방문 기록은 늘리지 않음)
+function setFindHash() {
+    const hash = L.region ? `#find-${L.region.code}${L.seq ? '-' + encodeURIComponent(L.seq) : ''}` : '';
+    if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
+}
+async function getLookup(params) {
+    const res = await fetch('/api/apt/lookup?' + new URLSearchParams(params), { headers: { 'Accept': 'application/json' } });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.message || '실거래가를 받아 오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+    return data;
+}
+// 지역을 고르면 그 지역의 단지 목록을 받음. seq를 주면 받은 뒤 그 단지를 엶 (주소에서 되살릴 때)
+async function pickRegion(region, seq) {
     const input = $('region-input');
-    view.region = { code: region[0], label: regionLabel(region) };
-    input.value = view.region.label;
+    L.region = { code: region[0], label: regionLabel(region) };
+    input.value = L.region.label;
     input.classList.add('is-picked');
     regionMatches = [];
     renderRegionList();
-    view.results = [];
-    view.complexes = [];
+    Object.assign(L, { complexes: [], seq: seq || '', data: null, loading: true, addMsg: '' });
     $('complex-filter').value = '';
-    $('complex-box').hidden = false;
-    $('complex-select').innerHTML = '<option>단지 목록을 불러오는 중… (처음엔 10~20초 걸려요)</option>';
-    $('complex-select').disabled = true;
     $('search-msg').textContent = '';
-    renderManage();
-    const code = view.region.code;
-    try {
-        const data = await postApt({ action: 'complexes', lawd_cd: code });
-        if (!view.region || view.region.code !== code) return;   // 그 사이 다른 지역을 고름
-        if (!data.success) throw new Error(data.message);
-        view.complexes = data.results.map(r => ({ ...r, lawd_cd: code }));
-        if (!view.complexes.length) $('search-msg').textContent = '이 지역에서 최근 3년 동안 거래된 아파트가 없습니다.';
-    } catch (err) {
-        $('search-msg').textContent = err.message || '단지 목록을 받아 오지 못했습니다. 잠시 후 다시 시도해 주세요.';
-    }
+    setFindHash();
     renderComplexSelect();
+    renderLookup();
+    const code = L.region.code;
+    try {
+        const data = await getLookup({ lawd_cd: code });
+        if (!L.region || L.region.code !== code) return;   // 그 사이 다른 지역을 고름
+        L.complexes = data.results;
+        if (!L.complexes.length) $('search-msg').textContent = '이 지역에서 최근 3년 동안 거래된 아파트가 없습니다.';
+    } catch (err) {
+        if (!L.region || L.region.code !== code) return;
+        $('search-msg').textContent = err.message;
+        L.seq = '';
+        setFindHash();
+    }
+    L.loading = false;
+    renderComplexSelect();
+    if (L.seq) pickComplex(L.seq);
+    else renderLookup();
 }
 function renderComplexSelect() {
     const q = squash($('complex-filter').value);
-    const shown = view.complexes.filter(c => !q || squash(c.name + c.umd).includes(q));
+    const shown = L.complexes.filter(c => !q || squash(c.name + c.umd).includes(q));
     const select = $('complex-select');
-    select.disabled = !view.complexes.length;
-    const picked = view.results[0];
-    select.innerHTML = `<option value="">${view.complexes.length ? `단지 고르기 (${shown.length}곳)` : '단지 없음'}</option>`
-        + shown.map(c => `<option value="${esc(c.apt_seq)}" ${picked && picked.apt_seq === c.apt_seq ? 'selected' : ''}>${esc(c.name)} · ${esc(c.umd)} (3년 ${c.count}건)</option>`).join('');
+    select.disabled = !L.complexes.length;
+    $('complex-filter').hidden = !L.complexes.length;
+    const first = L.loading && !L.complexes.length ? '단지 목록을 불러오는 중…'
+        : L.complexes.length ? `단지 고르기 (${shown.length}곳)` : L.region ? '단지 없음' : '단지 고르기';
+    select.innerHTML = `<option value="">${first}</option>`
+        + shown.map(c => `<option value="${esc(c.apt_seq)}" ${L.seq === c.apt_seq ? 'selected' : ''}>${esc(c.name)} · ${esc(c.umd)} (3년 ${c.count}건)</option>`).join('');
     // 거른 결과가 하나뿐이면 바로 고름
-    if (q && shown.length === 1 && (!picked || picked.apt_seq !== shown[0].apt_seq)) {
+    if (q && shown.length === 1 && L.seq !== shown[0].apt_seq) {
         select.value = shown[0].apt_seq;
         pickComplex(shown[0].apt_seq);
     }
 }
-function pickComplex(seq) {
-    const c = view.complexes.find(x => x.apt_seq === seq);
-    view.results = c ? [c] : [];
-    renderManage();
+async function pickComplex(seq) {
+    Object.assign(L, { seq, data: null, showAll: false, addMsg: '', loading: !!seq });
+    setFindHash();
+    renderLookup();
+    if (!seq) return;
+    const code = L.region.code;
+    try {
+        const data = await getLookup({ lawd_cd: code, apt_seq: seq });
+        if (L.seq !== seq || !L.region || L.region.code !== code) return;
+        L.data = data;
+        // 거래가 가장 많은 면적으로 시작하고, 추가할 면적도 그 면적으로 (이미 관심 단지면 고르지 않음)
+        const top = data.areas.reduce((best, a) => (!best || a.count > best.count ? a : best), null);
+        L.area = top ? top.area : null;
+        followArea();
+        $('search-msg').textContent = '';
+    } catch (err) {
+        if (L.seq !== seq) return;
+        $('search-msg').textContent = err.message;
+    }
+    L.loading = false;
+    renderLookup();
 }
+function closeLookup() {
+    Object.assign(L, { seq: '', data: null, addMsg: '', loading: false });
+    $('complex-select').value = '';
+    setFindHash();
+    renderLookup();
+}
+// 주소(#find-지역-단지)에서 되살림: 이미 같은 것을 보고 있으면 그대로
+function restoreLookup(code, seq) {
+    if (L.region && L.region.code === code && (L.complexes.length || L.loading)) {
+        if (L.seq !== seq) { $('complex-select').value = seq; pickComplex(seq); }
+        return;
+    }
+    pickRegion(APT_REGIONS.find(r => r[0] === code) || [code, '지역 코드', code], seq);
+}
+function lookupTrades() {
+    return L.data ? L.data.trades.filter(t => L.area == null || Math.round(t.area) === L.area) : [];
+}
+// 이 단지를 이미 관심 단지로 등록했는지 (면적마다 하나씩 등록할 수 있음)
+function lookupWatches() {
+    return view.data && L.region ? view.data.watches.filter(w => w.lawd_cd === L.region.code && w.apt_seq === L.seq) : [];
+}
+// 추가할 수 있는 면적: '' = 모든 면적, '84' 등 (이미 등록한 면적은 뺌)
+function addOptions() {
+    const taken = new Set(lookupWatches().map(w => w.area == null ? '' : String(w.area)));
+    return ['', ...L.data.areas.map(a => String(a.area))].filter(a => !taken.has(a));
+}
+function followArea() {
+    const want = L.area == null ? '' : String(L.area);
+    L.addArea = addOptions().includes(want) ? want : null;
+}
+const addLabel = a => (a === '' ? '모든 면적' : a + '㎡');
+function addBarHtml() {
+    const watches = lookupWatches(), options = addOptions();
+    const head = watches.length
+        ? `<div class="add-head">✓ ${watches.map(w => areaLabel(w.area)).join(', ')}로 관심 단지에 있어요</div>
+           <a class="btn-ghost" href="#w-${watches[0].id}">관심 단지 상세로 가기 ›</a>
+           ${options.length ? '<p class="hint">다른 면적으로 하나 더 추가할 수 있습니다.</p>' : ''}`
+        : '<div class="add-head">＋ 관심 단지로 추가</div>';
+    if (!options.length) return `<div class="addbar is-done">${head}</div>`;
+    const action = L.addArea == null ? '<p class="hint">추가할 면적을 골라 주세요.</p>'
+        : token() ? `<button type="button" class="btn-add" data-addnow>${addLabel(L.addArea)}로 관심 단지에 추가</button>`
+        : `<form class="row-form add-login" data-addlogin>
+               <input type="password" id="add-pwd" autocomplete="current-password" placeholder="관리자 암호" aria-label="관리자 암호">
+               <button type="submit" class="btn-add">로그인하고 추가</button></form>
+           <p class="hint">추가·삭제만 관리자 암호가 필요합니다. 찾아보기는 누구나 됩니다.</p>`;
+    return `<div class="addbar${watches.length ? ' is-done' : ''}">${head}
+        <div class="chips" role="group" aria-label="추가할 면적">${options.map(a => `
+            <button type="button" class="chip" data-addarea="${a}" aria-pressed="${a === L.addArea}">${addLabel(a)}</button>`).join('')}</div>
+        ${action}${L.addMsg ? `<p class="form-msg" role="alert">${esc(L.addMsg)}</p>` : ''}</div>`;
+}
+function renderLookup() {
+    const el = $('lookup-view');
+    if (!L.region || (!L.seq && !L.loading)) { el.innerHTML = ''; return; }
+    if (L.loading) {
+        el.innerHTML = `<div class="lookup-loading" aria-busy="true"><div class="skeleton is-line"></div><div class="skeleton is-line is-short"></div>
+            <p class="hint">${L.complexes.length ? '그 단지의 거래를 꺼내는 중입니다.'
+                : '이 지역의 3년 거래를 받는 중입니다. 처음 고른 지역은 10~20초 걸리고, 한 번 받은 지역은 하루 동안 바로 열립니다.'}</p></div>`;
+        return;
+    }
+    if (!L.data) { el.innerHTML = ''; return; }
+    const d = L.data, trades = lookupTrades(), valid = trades.filter(t => !t.canceled);
+    el.innerHTML = `
+        <div class="lookup-head"><b class="lookup-name">${esc(d.name)}</b><span class="lookup-tag">찾아본 단지</span>
+            <button type="button" class="btn-text lookup-close" data-close>✕ 닫기</button></div>
+        <div class="chips lookup-areas" role="group" aria-label="전용면적">${areaChipsHtml(d, L.area, 'data-larea')}</div>
+        ${valid.length ? headlineHtml(d, valid) + `
+            <div class="chart lookup-chart" id="lookup-chart"></div>
+            <div class="chart-legend"><span><i></i>거래 한 건</span><span><i class="is-latest"></i>가장 최근 거래</span><span><i class="is-line"></i>월 평균</span></div>`
+            : '<div class="empty">이 면적은 최근 3년 동안 거래가 없습니다.</div>'}
+        ${trades.length ? `<div class="lookup-table">${tradeTableHtml(L.showAll ? trades : trades.slice(0, LOOKUP_ROWS))}</div>
+            ${trades.length > LOOKUP_ROWS ? `<button type="button" class="more-btn" data-showall>${L.showAll ? '접기' : `거래 ${trades.length}건 모두 보기`}</button>` : ''}` : ''}
+        ${addBarHtml()}`;
+    if (valid.length) drawChart($('lookup-chart'), trades, 0);
+}
+async function addLookup() {
+    const d = L.data;
+    const data = await postApt({ action: 'add', lawd_cd: L.region.code, apt_seq: L.seq, name: d.name, umd: d.umd || '',
+                                 area: L.addArea === '' ? null : Number(L.addArea) });
+    if (!data.success) { L.addMsg = data.message || '추가하지 못했습니다.'; renderLookup(); return; }
+    // 추가하면 찾아보기를 닫고, 관심 단지 목록에서 새 줄을 잠깐 표시
+    closeLookup();
+    await load();
+    const row = document.querySelector(`#list-view [data-watch="${data.id}"]`);
+    if (row) {
+        row.classList.add('is-added');
+        row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        setTimeout(() => row.classList.remove('is-added'), 2500);
+    }
+    setTimeout(load, 8000);   // 지난 거래를 받아 온 뒤 다시
+}
+$('lookup-view').addEventListener('click', async e => {
+    const chip = e.target.closest('[data-larea]');
+    const addChip = e.target.closest('[data-addarea]');
+    const addNow = e.target.closest('[data-addnow]');
+    if (e.target.closest('[data-close]')) closeLookup();
+    else if (chip) { L.area = chip.dataset.larea === '' ? null : Number(chip.dataset.larea); followArea(); renderLookup(); }
+    else if (addChip) { L.addArea = addChip.dataset.addarea; L.addMsg = ''; renderLookup(); }
+    else if (e.target.closest('[data-showall]')) { L.showAll = !L.showAll; renderLookup(); }
+    else if (addNow) { addNow.disabled = true; await addLookup(); }
+});
+$('lookup-view').addEventListener('submit', async e => {
+    if (!e.target.matches('[data-addlogin]')) return;
+    e.preventDefault();
+    e.target.querySelector('button').disabled = true;
+    try {
+        await login($('add-pwd').value);
+    } catch (err) {
+        L.addMsg = err.message || '로그인하지 못했습니다.';
+        renderLookup();
+        return;
+    }
+    await addLookup();
+});
 $('region-input').addEventListener('input', e => {
     e.target.classList.remove('is-picked');
-    view.region = null;
-    $('complex-box').hidden = true;
-    view.results = [];
+    Object.assign(L, { region: null, complexes: [], seq: '', data: null, loading: false, addMsg: '' });
+    $('search-msg').textContent = '';
+    setFindHash();
+    renderComplexSelect();
+    renderLookup();
     regionMatches = matchRegions(e.target.value);
     regionActive = regionMatches.length ? 0 : -1;
     renderRegionList();
-    renderManage();
 });
 $('region-input').addEventListener('focus', e => {
     if (!e.target.classList.contains('is-picked')) { regionMatches = matchRegions(e.target.value); renderRegionList(); }
@@ -475,20 +644,8 @@ $('region-input').addEventListener('blur', () => setTimeout(closeRegionList, 150
 $('complex-filter').addEventListener('input', renderComplexSelect);
 $('complex-select').addEventListener('change', e => pickComplex(e.target.value));
 $('manage-view').addEventListener('click', async e => {
-    const add = e.target.closest('[data-add]');
     const del = e.target.closest('[data-delete]');
-    if (add) {
-        const r = view.results[Number(add.dataset.add)];
-        const data = await postApt({ action: 'add', lawd_cd: r.lawd_cd, apt_seq: r.apt_seq, name: r.name, umd: r.umd,
-                                     area: add.dataset.area === '' ? null : Number(add.dataset.area) });
-        $('search-msg').textContent = data.success ? '' : data.message || '등록하지 못했습니다.';
-        if (data.success) {
-            view.results = [];
-            $('complex-select').value = '';
-            await load();
-            setTimeout(load, 8000);
-        }
-    } else if (del) {
+    if (del) {
         if (!window.confirm(`'${del.dataset.name}'을(를) 삭제할까요? 모아 둔 거래도 함께 지워집니다.`)) return;
         const data = await postApt({ action: 'delete', id: Number(del.dataset.delete) });
         if (!data.success && data.message) window.alert(data.message);
@@ -504,7 +661,10 @@ window.addEventListener('hashchange', route);
 let resizeTimer = null;
 window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (view.detail && $('chart')) drawChart(detailTrades()); }, 150);
+    resizeTimer = setTimeout(() => {
+        if (view.detail && $('chart')) drawChart($('chart'), detailTrades(), view.months);
+        else if ($('lookup-chart')) drawChart($('lookup-chart'), lookupTrades(), 0);
+    }, 150);
 });
 
 load().then(route);

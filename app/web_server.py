@@ -134,6 +134,11 @@ MAX_CARD_AMOUNT = 10000000
 MAX_APT_WATCHES = 30
 MAX_APT_NAME_LENGTH = 40
 APT_AREA_RANGE = (10, 400)
+# 실거래가 찾아보기(로그인 없이): 접속자마다 이 시간(초) 동안 새로 받는 지역 수 상한 (받아 둔 지역은 상관없음)
+APT_LOOKUP_WINDOW = 600
+APT_LOOKUP_LIMIT = 6
+apt_lookup_log = {}
+apt_lookup_lock = threading.Lock()
 POSTS_PER_PAGE = 10
 # 에펨코리아 바로가기: 게시판마다 최대 개수, 게시판 mid (숫자만인 값은 글 번호라 제외. ''은 사이트 전체 검색)
 MAX_FM_LINKS = 30
@@ -521,6 +526,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                     self._send_data(404, {'found': False})
                 else:
                     self._send_data(200, detail)
+            elif pure_path == '/api/apt/lookup':
+                # 등록 없이 찾아보기 (누구나): lawd_cd만 있으면 그 지역의 단지 목록, apt_seq도 있으면 그 단지의 모든 거래
+                self._handle_apt_lookup(query.get('lawd_cd', [''])[0].strip(), query.get('apt_seq', [''])[0])
             elif pure_path == '/api/popular':
                 # 게시판별 인기글: 최근 하루·일주일·한 달 동안 수집한 글 중 게시판마다 추천+댓글이 많은 글
                 # (키워드 게시판의 '인기글' 보기는 5개, 메인 대시보드 카드는 3개). group·folder가 있으면 그 게시판·묶음만
@@ -2261,6 +2269,40 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(200, True, '저장했습니다.')
         else:
             self._send_json(400, False, '❌ 존재하지 않는 항목입니다.')
+
+    def _handle_apt_lookup(self, lawd_cd, apt_seq):
+        """실거래가 찾아보기 (로그인 없이): 지역 거래는 apt_trades가 하루 동안 보관해 두고 씀.
+        새 지역을 받는 것은 실거래가 API를 수십 번 부르므로 접속자마다 APT_LOOKUP_WINDOW초에 APT_LOOKUP_LIMIT곳까지"""
+        if not re.fullmatch(r'\d{5}', lawd_cd) or len(apt_seq) > 80:
+            self._send_json(400, False, '❌ 지역 코드는 숫자 5자리로 넣어 주세요.')
+            return
+        if not apt_trades.configured():
+            self._send_json(400, False, '❌ 서버에 실거래가 인증키(APT_API_KEY)가 설정되지 않았습니다.')
+            return
+        if not apt_trades.region_cached(lawd_cd):
+            ip = client_ip(self.client_address[0], self.headers)
+            now = time.time()
+            with apt_lookup_lock:
+                recent = [t for t in apt_lookup_log.get(ip, []) if now - t < APT_LOOKUP_WINDOW]
+                if len(recent) >= APT_LOOKUP_LIMIT:
+                    apt_lookup_log[ip] = recent
+                    self._send_json(429, False, f'❌ 새 지역을 너무 자주 불렀습니다. {APT_LOOKUP_WINDOW // 60}분쯤 뒤에 다시 해 주세요.')
+                    return
+                apt_lookup_log[ip] = recent + [now]
+                for key in [k for k, v in apt_lookup_log.items() if not v or now - v[-1] >= APT_LOOKUP_WINDOW]:
+                    apt_lookup_log.pop(key, None)
+        try:
+            if apt_seq:
+                detail = apt_trades.complex_detail(lawd_cd, apt_seq)
+                if detail is None:
+                    self._send_json(404, False, '❌ 이 지역에서 최근 3년 동안 그 단지의 거래를 찾지 못했습니다.')
+                    return
+                self._send_data(200, {'success': True, **detail})
+            else:
+                self._send_data(200, {'success': True, 'results': apt_trades.region_complexes(lawd_cd)})
+        except (apt_trades.AptApiError, requests.RequestException) as e:
+            log_msg(f"[실거래] 찾아보기 실패: {short_err(e)}", "WARN")
+            self._send_json(502, False, f'❌ 실거래가 서버에서 받아오지 못했습니다: {short_err(e, 80)}')
 
     def _handle_apt(self):
         """아파트 실거래가 관심 단지 관리 (관리자 암호 필요): 단지 찾기·등록·삭제·알림 켜기끄기"""

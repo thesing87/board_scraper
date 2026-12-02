@@ -175,3 +175,37 @@ td.note { color: var(--faint); font-size: 12px; }
 /* 상단 바의 뒤로 버튼: 단지 상세에서만 (목록에서는 바로가기 메뉴의 홈과 같아 숨김) */
 .site-top .back-link { width: 32px; height: 32px; }
 .site-top .back-link[href="/"] { display: none; }
+
+/* 단지 찾아보기 (누구나): 지역 | 단지 한 줄, 고르면 그 단지의 거래와 '관심 단지로 추가' */
+.lookup-title { display: flex; align-items: baseline; gap: 8px; }
+.lookup-title small { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--faint); }
+.lookup-pick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 8px; }
+.lookup-pick #complex-select { width: 100%; height: 40px; }
+.lookup-pick #complex-select:disabled { color: var(--faint); background: var(--surface-muted); }
+.lookup #complex-filter { display: block; width: 100%; height: 36px; margin-top: 8px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9px;
+    background: var(--surface); color: var(--text); font-size: 13px; }
+#lookup-view:not(:empty) { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--divider); }
+.lookup-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lookup-name { font-size: 17px; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lookup-tag { flex: 0 0 auto; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--accent-weak); color: var(--accent); }
+.lookup-close { margin-left: auto; flex: 0 0 auto; color: var(--faint); font-weight: 500; }
+.lookup-areas { margin-top: 10px; }
+.lookup-chart { margin-top: 12px; }
+.lookup-table { margin-top: 12px; }
+.lookup-table .table-wrap { max-height: none; }
+.more-btn { display: block; width: 100%; margin-top: 6px; padding: 8px; border: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 700; cursor: pointer; }
+.skeleton.is-line { height: 12px; margin: 8px 0; }
+.skeleton.is-short { width: 70%; }
+.addbar { margin-top: 14px; padding: 12px; border-radius: 12px; background: var(--apt-weak); border: 1px solid #BFE6D8; display: flex; flex-direction: column; gap: 8px; }
+.addbar.is-done { background: var(--surface-muted); border-color: var(--border); }
+.add-head { font-size: 13px; font-weight: 800; color: #0B6B53; }
+.addbar.is-done .add-head { color: var(--text-2); }
+.addbar .hint { margin: 0; }
+.addbar .chip[aria-pressed="true"] { border-color: var(--apt); background: var(--apt); color: #fff; }
+.btn-add { height: 40px; padding: 0 16px; border: 0; border-radius: 9px; background: var(--apt); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
+.btn-add:disabled { opacity: .6; cursor: default; }
+.add-login .btn-add { flex: 0 0 auto; }
+.btn-ghost { display: flex; align-items: center; justify-content: center; height: 38px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface);
+    color: var(--text-2); font-size: 13px; font-weight: 700; }
+/* 막 추가한 관심 단지 줄 */
+.watch-row.is-added { background: var(--apt-weak); border-radius: 10px; transition: background .6s; }

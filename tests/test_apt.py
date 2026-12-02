@@ -167,6 +167,29 @@ code, body = post({'action': 'complexes', 'lawd_cd': '11680', **P})
 assert code == 200 and [r['name'] for r in body['results']] == ['다른단지', '드문단지', '예시아파트'] and len(calls) == apt_trades.SEARCH_MONTHS == 36, (body, len(calls))
 assert post({'action': 'complexes', 'lawd_cd': '11680', **P})[0] == 200 and len(calls) == 36   # 받아 둔 목록을 다시 씀
 assert post({'action': 'complexes', 'lawd_cd': '116', **P})[0] == 400
+# 등록 없이 찾아보기 (로그인 없이): 받아 둔 지역 거래에서 단지 목록·단지 하나의 거래를 꺼냄 (다시 받지 않음)
+code, body = get('/api/apt/lookup?lawd_cd=11680')
+assert code == 200 and [r['name'] for r in body['results']] == ['다른단지', '드문단지', '예시아파트'] and len(calls) == 36, (code, body)
+code, body = get('/api/apt/lookup?lawd_cd=11680&apt_seq=11680-1')
+assert code == 200 and body['name'] == '예시아파트' and body['umd'] == '역삼동' and body['build_year'] == 2005 and len(calls) == 36, body
+assert body['areas'] == [{'area': 60, 'count': 2}, {'area': 85, 'count': 4}] and len(body['trades']) == 6, body
+assert body['trades'][0]['date'] == day(0, 1) and [t['canceled'] for t in body['trades']].count(True) == 1 and body['fetched_at']
+assert [t['date'] for t in body['trades']] == sorted((t['date'] for t in body['trades']), reverse=True)
+assert get('/api/apt/lookup?lawd_cd=11680&apt_seq=nope')[0] == 404
+assert get('/api/apt/lookup?lawd_cd=116')[0] == 400 and get('/api/apt/lookup')[0] == 400
+# 새 지역을 받는 것은 접속자마다 제한 (받아 둔 지역은 제한 없음)
+web_server.apt_lookup_log.clear()
+fresh = [f'{n:05d}' for n in range(90001, 90001 + web_server.APT_LOOKUP_LIMIT + 1)]
+for region in fresh[:-1]:
+    assert get(f'/api/apt/lookup?lawd_cd={region}')[0] == 200, region
+code, body = get(f'/api/apt/lookup?lawd_cd={fresh[-1]}')
+assert code == 429 and '너무 자주' in body['message'], (code, body)
+assert get('/api/apt/lookup?lawd_cd=11680&apt_seq=11680-1')[0] == 200     # 받아 둔 지역은 그대로
+assert get(f'/api/apt/lookup?lawd_cd={fresh[0]}')[0] == 200
+web_server.apt_lookup_log.clear()
+# 받아 둔 지역은 REGION_CACHE_MAX곳까지 (오래 안 쓴 지역부터 버림)
+assert len(apt_trades._region_cache) <= apt_trades.REGION_CACHE_MAX
+print('APT LOOKUP OK')
 # 화면의 지역 목록: 코드 5자리, 바뀐 지역 코드 반영
 regions = open(os.path.join(ROOT, 'app', 'static', 'apt-regions.js'), encoding='utf-8').read()
 import re
