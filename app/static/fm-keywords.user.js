@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.10.19
+// @version      1.10.20
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -769,6 +769,11 @@
         if (root.querySelector('.collect')) bar.style.setProperty('--fmside-w', sideWidth(bar.getBoundingClientRect().bottom) + 'px');
     };
     window.addEventListener('resize', fitSide);
+    // 좁은 PC: 펼친 모아보기 밖(에펨코리아 화면)을 누르면 접힌 한 줄로 (1.10.20). 키워드 줄은 제 할 일이 있어 빼고, 누른 것은 그대로 동작
+    document.addEventListener('click', e => {
+        if (MOBILE || !collect || collect.mini || e.composedPath().includes(host) || !pcNarrow()) return;
+        setCollectMini(true);
+    }, true);
     // 문서를 다 읽은 뒤 본문 자리가 정해지면 다시 잼
     window.addEventListener('load', () => {
         fitSide();
