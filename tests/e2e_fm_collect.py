@@ -37,7 +37,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.17' in script
+assert '// @version      1.10.18' in script
 
 # 서버: 기준보다 큰 찾은 글 제목 (읽음은 줄이 거름), 없는 게시판은 404
 with urllib.request.urlopen(f'{BASE}/api/fm-found?group={car}') as r:
@@ -157,25 +157,36 @@ try:
     assert pos == '2/3 · 자동차 모아보기', pos
     assert js(f"return {R}.querySelector('[data-pnav=\"next\"]').title") == '쏘렌토 시승기 (단축키 j)'
     assert js(f"return {R}.querySelector('[data-pnav=\"new\"]').title").startswith('쏘렌토 시승기')
-    # 좁은 PC(본문 왼쪽 여백 280px 미만), 1.10.9: 글을 열어도 펼친 창은 펼친 채(280px). ▴로 접어 두면 다른 화면에서도 줄 바로 아래 왼쪽 접힌 한 줄,
-    # 누르면 펼침(다음 화면도 펼친 채), 여백이 생기면 펼친 옆 창
+    # 좁은 PC(본문 왼쪽 여백 280px 미만), 1.10.18: 휴대폰처럼 다른 화면에서는 늘 줄 바로 아래 왼쪽 접힌 한 줄(펼쳐 두었어도),
+    # 누르면 280px로 펼침, ▴로 다시 접기, 여백이 생기면 펼친 옆 창, 다시 좁아지면 접힌 줄
     fake = lambda w: f"""let c = document.getElementById('fakewrap'); if (!c) {{ c = document.createElement('div'); c.id = 'fakewrap';
         c.style.cssText = 'position:fixed;top:0;bottom:0;left:50%;background:#eee;z-index:1'; document.body.appendChild(c); }}
         c.style.width = (innerWidth - 2 * {w}) + 'px'; c.style.marginLeft = -(innerWidth / 2 - {w}) + 'px';"""
+    expanded280 = f"return !!{R}.querySelector('.clist') && !{R}.querySelector('.cmini, .cdim') && Math.round({R}.querySelector('.collect').getBoundingClientRect().width) === 280"
+    minirow = f"const m = {R}.querySelector('.bar.top .cmini'), b = {R}.querySelector('.bar').getBoundingClientRect(); if (!m) return null; const r = m.getBoundingClientRect(); return [m.textContent.replace(/\s+/g, ' ').trim(), r.left, Math.round(r.top - b.bottom), r.height < 50]"
+    def is_mini():
+        m = js(minirow)
+        assert m and m[0].startswith('자동차') and '다음: 투싼 vs 쏘렌토' in m[0] and m[1] == 0 and abs(m[2]) <= 1 and m[3], m
+        assert not js(f"return {R}.querySelector('.clist, .cdim')")
     page('x=1', before=f"history.replaceState(null, '', '/{N + 3}');" + fake(100))
-    assert js(f"return !!{R}.querySelector('.clist') && !{R}.querySelector('.cmini, .cdim') && Math.round({R}.querySelector('.collect').getBoundingClientRect().width) === 280")
-    js(f"{R}.querySelector('[data-cfold]').click()"); time.sleep(.2)
-    page('x=1', before=f"history.replaceState(null, '', '/{N + 3}');" + fake(100))
-    m = js(f"const m = {R}.querySelector('.bar.top .cmini'), b = {R}.querySelector('.bar').getBoundingClientRect(); if (!m) return null; const r = m.getBoundingClientRect(); return [m.textContent.replace(/\s+/g, ' ').trim(), r.left, Math.round(r.top - b.bottom), r.height < 50]")
-    assert m and m[0].startswith('자동차') and '다음: 투싼 vs 쏘렌토' in m[0] and m[1] == 0 and abs(m[2]) <= 1 and m[3], m
-    assert not js(f"return {R}.querySelector('.clist, .cdim')")
+    is_mini()
     js(f"{R}.querySelector('.cmini').click()"); time.sleep(.2)
-    assert js(f"return !!{R}.querySelector('.clist') && !{R}.querySelector('.cmini, .cdim') && Math.round({R}.querySelector('.collect').getBoundingClientRect().width) === 280")
-    page('x=1', before=f"history.replaceState(null, '', '/{N + 3}');" + fake(100))
-    assert js(f"return !!{R}.querySelector('.clist') && !{R}.querySelector('.cmini, .cdim') && Math.round({R}.querySelector('.collect').getBoundingClientRect().width) === 280")
-    js(f"{R}.querySelector('[data-cfold]').click()"); time.sleep(.2)
+    assert js(expanded280)
+    page('x=1', before=f"history.replaceState(null, '', '/{N + 3}');" + fake(100))   # 펼쳐 두었어도 다음 화면은 접힌 채
+    is_mini()
+    js(f"{R}.querySelector('.cmini').click()"); time.sleep(.2)
+    js(f"{R}.querySelector('[data-cfold]').click()"); time.sleep(.2)                     # ▴로 접기
+    is_mini()
     js(fake(400) + "window.dispatchEvent(new Event('resize'));"); time.sleep(.2)
     assert js(f"return !!{R}.querySelector('.clist') && !{R}.querySelector('.cmini, [data-cfold]')")
+    js(fake(100) + "window.dispatchEvent(new Event('resize'));"); time.sleep(.2)        # 다시 좁아지면 접힌 줄
+    is_mini()
+    # 본문 자리를 나중에야 알게 되어도(문서를 다 읽은 뒤) 접힌 줄로
+    page('x=1', before=f"history.replaceState(null, '', '/{N + 3}');")
+    assert js(f"return !!{R}.querySelector('.clist')")
+    js(fake(100) + "window.dispatchEvent(new Event('load'));"); time.sleep(.2)
+    is_mini()
+    js(fake(400) + "window.dispatchEvent(new Event('resize'));"); time.sleep(.2)
     js(f"{R}.querySelector('[data-pnav=\"list\"]').click()"); time.sleep(1)
     assert d.current_url.startswith(BASE + '/api/fm-links?mid=car'), d.current_url
     page('mid=car')

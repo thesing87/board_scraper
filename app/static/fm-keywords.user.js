@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.10.17
+// @version      1.10.18
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -650,11 +650,10 @@
     const KEY_COLLECT_OPEN = 'fm_bar_collect_open';
     // 모아보기 제목을 이 기기에 기억 ({groupId, info}): 글을 열 때마다 '제목 받는 중…'을 기다리지 않게 바로 보여 주고 뒤에서 새로 받음
     const KEY_COLLECT_INFO = 'fm_bar_collect_info';
-    // PC 좁은 화면에서 직접 접어 둔 모아보기 (1.10.9: 글을 열어도 펼친 창은 펼친 채, 접어 둔 것만 접힌 채로 다시 엶)
-    const KEY_COLLECT_PCMINI = 'fm_bar_collect_pcmini';
-    // 휴대폰: 묶음 이름으로 모아보기를 열고 다른 화면으로 넘어가면 새 화면에서도 펼친 채로 (한 번만)
+    // 휴대폰·좁은 PC: 묶음 이름으로 모아보기를 열고 다른 화면으로 넘어가면 새 화면에서도 펼친 채로 (한 번만)
     const KEY_COLLECT_EXPAND = 'fm_bar_collect_expand';
-    function setCollectMini(v) { collect.mini = v; if (!MOBILE) GM_setValue(KEY_COLLECT_PCMINI, v); render(); }
+    // wantMini: 이 화면에서 접어 둘 모아보기 (PC는 좁을 때만 실제로 접힘. 넓어지면 펼치고 다시 좁아지면 접음)
+    function setCollectMini(v) { collect.mini = collect.wantMini = v; render(); }
     function cachedInfo(groupId) {
         try { const c = JSON.parse(GM_getValue(KEY_COLLECT_INFO, '') || 'null'); return c && c.groupId === groupId ? c.info : null; } catch (e) { return null; }
     }
@@ -689,11 +688,12 @@
         });
     }
     // mini: 접힌 채로 엶 (화면이 바뀌어 다시 열 때) — 휴대폰은 키워드 줄 위 한 줄, PC는 좁은 화면일 때만 줄 아래 한 줄
+    // (1.10.18: 좁은 PC도 휴대폰처럼 늘 접힌 채. 예전에는 펼친 창이 다음 화면에서도 펼친 채라 본문을 가렸음)
     function openCollect(groupId, mini = false) {
         const g = groups.find(x => x.id === groupId);
         if (!g) return;
         const posts = [...groupNewPosts(g)].map(([no, links]) => ({ no, links: links.map(linkKey) })).sort((a, b) => b.no - a.no);
-        collect = { groupId, posts, info: cachedInfo(groupId), error: '', mini: mini && (MOBILE || (pcNarrow() && GM_getValue(KEY_COLLECT_PCMINI, false))) };
+        collect = { groupId, posts, info: cachedInfo(groupId), error: '', wantMini: mini, mini: mini && (MOBILE || pcNarrow()) };
         GM_setValue(KEY_COLLECT_OPEN, groupId);
         render();
         request('GET', `/api/fm-found?group=${groupId}`).then(data => {
@@ -760,8 +760,9 @@
     const fitSide = () => {
         const bar = root.querySelector('.bar');
         if (MOBILE || !bar || !collect) return;
-        // 넓혀서 여백이 생기면 접힌 줄을 늘 펼친 옆 창으로
+        // 넓혀서 여백이 생기면 접힌 줄을 늘 펼친 옆 창으로, 다시 좁아지면(또는 문서를 다 읽고 나서야 좁은 걸 알면) 접힌 줄로
         if (collect.mini && !pcNarrow()) { collect.mini = false; render(); return; }
+        if (!collect.mini && collect.wantMini && pcNarrow()) { collect.mini = true; render(); return; }
         if (root.querySelector('.collect')) bar.style.setProperty('--fmside-w', sideWidth(bar.getBoundingClientRect().bottom) + 'px');
     };
     window.addEventListener('resize', fitSide);
@@ -1003,9 +1004,9 @@
             if (!MOBILE) { openTouched = true; GM_setValue(KEY_OPEN, [id]); }
             else { mobileTouched = true; GM_setValue(KEY_MOBILE, id); }
             openCollect(id);
-            // 그 묶음의 첫 키워드 검색으로 (이미 그 묶음 검색을 보고 있으면 그대로). 모아보기는 새 화면에서도 열려 있음 (1.10.11, 휴대폰은 펼친 채)
+            // 그 묶음의 첫 키워드 검색으로 (이미 그 묶음 검색을 보고 있으면 그대로). 모아보기는 새 화면에서도 열려 있음 (1.10.11, 휴대폰·좁은 PC는 펼친 채)
             const og = groups.find(g => g.id === id);
-            if (og && !og.links.some(isCurrent)) { if (MOBILE) GM_setValue(KEY_COLLECT_EXPAND, id); openFirst(id); }
+            if (og && !og.links.some(isCurrent)) { GM_setValue(KEY_COLLECT_EXPAND, id); openFirst(id); }
             return;
         }
         const cpost = e.target.closest('[data-cpost]');
