@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.10.18
+// @version      1.10.19
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -739,10 +739,13 @@
         }, () => { if (collect && collect.groupId === id) { collect.fetched = true; render(); } });
     }
     // PC 왼쪽 옆 창 폭: 화면 가운데 본문의 왼쪽 여백만큼 (가장 바깥의 화면보다 좁은 칸의 왼쪽 끝 - 8px), 280~520px.
-    // 여백이 280px보다 좁으면(pcNarrow) 다른 화면에서는 접힌 한 줄로, 펼치면 280px로 본문을 덮음
+    // 여백이 280px보다 좁으면(pcNarrow) 다른 화면에서는 접힌 한 줄로, 펼치면 어차피 본문을 덮으니 가장 넓게(520px, 1.10.19. 예전에는 280px)
     const barBottom = () => { const b = root.querySelector('.bar'); return b ? b.getBoundingClientRect().bottom : 44; };
     const pcNarrow = () => !MOBILE && sideRoom(barBottom()) < 280;
-    function sideWidth(bottom) { return Math.round(Math.max(280, Math.min(520, sideRoom(bottom) || 280))); }
+    function sideWidth(bottom) {
+        const room = sideRoom(bottom);
+        return room < 280 ? 520 : Math.round(Math.min(520, room || 280));
+    }
     function sideRoom(barBottom) {
         let el = document.elementFromPoint(innerWidth / 2, Math.min(innerHeight - 1, barBottom + 80));
         let left = 0;
