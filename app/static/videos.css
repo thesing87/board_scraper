@@ -82,6 +82,20 @@ body.is-playing { overflow: hidden; }
 .random-btn:hover { background: #6D28D9; }
 .random-btn:disabled { opacity: .6; cursor: default; }
 .random-btn svg { width: 16px; height: 16px; }
+/* 랜덤 단추 + ▾ (모두 섞기 / 안 본 영상만) */
+.random-split { position: relative; flex: 0 0 auto; display: inline-flex; }
+.random-split > .random-btn:first-child { border-radius: 999px 0 0 999px; padding-right: 10px; }
+.random-split > .random-more { border-radius: 0 999px 999px 0; padding: 0 9px 0 8px; border-left: 1px solid rgba(255,255,255,.35); }
+.random-more[aria-expanded="true"] { background: #5B21B6; }
+.random-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 236px; padding: 6px; border-radius: 12px; background: #fff;
+    box-shadow: 0 10px 30px -8px rgba(0,0,0,.35); }
+.random-menu button { width: 100%; display: flex; gap: 9px; align-items: flex-start; padding: 9px 10px; border: 0; border-radius: 8px; background: none;
+    font: inherit; font-size: 13.5px; color: var(--text); text-align: left; cursor: pointer; }
+.random-menu button:hover:not(:disabled) { background: #F5F3FF; }
+.random-menu button:disabled { opacity: .45; cursor: default; }
+.random-menu svg { width: 17px; height: 17px; flex: 0 0 auto; margin-top: 1px; color: var(--vid); }
+.random-menu small { display: block; margin-top: 1px; color: var(--muted); font-size: 12px; }
+.random-menu-wait { padding: 9px 10px; font-size: 13px; color: var(--muted); }
 .crumbs a { padding: 4px 6px; border-radius: 6px; color: var(--muted); }
 .crumbs a:hover { background: var(--divider); color: var(--text); }
 .crumbs .sep { color: #B6BBC4; }
@@ -155,6 +169,9 @@ body.is-playing { overflow: hidden; }
 /* 즐겨찾기 랜덤: 섞기 아이콘 대신 별 */
 .random-chip .chip-star, .random-chip.is-fav svg:not(.chip-star) { display: none; }
 .random-chip.is-fav .chip-star { display: inline; }
+.random-chip .chip-eye { display: none; }
+.random-chip.is-unseen svg:not(.chip-eye) { display: none; }
+.random-chip.is-unseen .chip-eye { display: inline; }
 .random-chip.is-fav[aria-pressed="false"] .chip-star { fill: #A1A1AA; }
 /* 재생 화면 위쪽 줄의 즐겨찾기 별 */
 .fav-btn svg { fill: none; stroke: #fff; }

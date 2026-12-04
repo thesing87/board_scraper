@@ -1253,8 +1253,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             if found is None:
                 self._send_data(404, {'found': False})
                 return
-            annotated = video_convert.annotate({'videos': found})['videos']
-            self._send_data(200, {'videos': [{'path': v['path'], 'name': v['name'], 'folder': v['folder']}
+            # seen: 한 번이라도 재생한 영상(조회수나 이어 보기 기록이 있음) — 화면의 '안 본 영상만' 랜덤이 뺌
+            annotated = video_convert.annotate({'videos': videos._with_progress(found)})['videos']
+            self._send_data(200, {'videos': [{'path': v['path'], 'name': v['name'], 'folder': v['folder'],
+                                              'seen': bool(v.get('views') or v.get('progress'))}
                                              for v in annotated if v['converted'] or not v['convert']]})
         elif pure_path == '/api/videos/all':
             # 모든 영상 보기: 폴더 전체를 정렬해 한 쪽씩 (sort: name·added·views·watched·size, dir: asc·desc)

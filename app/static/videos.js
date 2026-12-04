@@ -759,7 +759,8 @@
     // 랜덤 재생: 폴더(하위 폴더 포함, 맨 위면 전체)에서 바로 재생되는 영상을 누를 때마다 새로 섞어 차례로.
     // 다 돌면 다시 섞어 이어 감(같은 영상이 바로 이어지지 않게). 이전은 방금 본 영상. 목록으로 돌아가면 끝
     // ==========================================
-    let random = null;  // { base: [{path,name,folder}], order: 섞은 순서(다 돌면 이어 붙임), pos: 지금 위치, on: 켜졌는지, fav: 즐겨찾기만인지 }
+    // unseen: 한 번도 재생 안 한 영상만 — 한 바퀴 돌면 끝(다시 섞지 않음)
+    let random = null;  // { base: [{path,name,folder,seen}], order: 섞은 순서(다 돌면 이어 붙임), pos: 지금 위치, on: 켜졌는지, fav: 즐겨찾기만인지, unseen }
 
     function shuffled(list) {
         const a = list.slice();
@@ -772,6 +773,7 @@
 
     function randomNext() {
         if (random.pos >= random.order.length - 1) {
+            if (random.unseen) return null;
             const more = shuffled(random.base);
             const cur = random.order[random.pos];
             if (more.length > 1 && cur && more[0].path === cur.path) more.push(more.shift());
@@ -794,9 +796,10 @@
         $('random-from').hidden = !(random && random.on);
         if (!random) return;
         const total = random.base.length;
-        const what = random.fav ? '즐겨찾기 랜덤' : '랜덤';
-        $('random-chip-text').textContent = random.on ? `랜덤 ${(random.pos % total) + 1} / ${total.toLocaleString()}` : '랜덤 끔';
-        chip.classList.toggle('is-fav', !!random.fav);
+        const what = random.unseen ? '안 본 것 랜덤' : random.fav ? '즐겨찾기 랜덤' : '랜덤';
+        $('random-chip-text').textContent = random.on ? `${random.unseen ? '안 본 것 랜덤' : '랜덤'} ${(random.pos % total) + 1} / ${total.toLocaleString()}` : `${random.unseen ? '안 본 것 랜덤' : '랜덤'} 끔`;
+        chip.classList.toggle('is-fav', !!random.fav && !random.unseen);
+        chip.classList.toggle('is-unseen', !!random.unseen);
         chip.setAttribute('aria-pressed', String(random.on));
         chip.title = random.on ? `${what} 재생 끄기 (같은 폴더 순서로)` : `${what} 재생 다시 켜기`;
         const cur = random.order[random.pos];
@@ -814,23 +817,35 @@
         $('random-text').textContent = currentDir ? '이 폴더 랜덤 재생' : '전체 랜덤 재생';
     }
 
-    // fav: 즐겨찾기만 (폴더와 상관없이)
-    async function startRandom(fav) {
+    // 랜덤에 쓸 영상 목록 (fav: 즐겨찾기만, 아니면 지금 폴더·모든 영상). 로그인이 필요하면 null
+    async function fetchRandomList(fav) {
+        try {
+            const data = await api(fav ? '/api/videos/random?fav=1' : `/api/videos/random?p=${enc(viewAll ? '' : currentDir)}`);
+            return (data && data.videos) || [];
+        } catch (e) {
+            if (e instanceof LoginNeeded) { showLogin(); return null; }
+            return [];
+        }
+    }
+
+    // fav: 즐겨찾기만 (폴더와 상관없이), unseen: 한 번도 재생 안 한 영상만, list: 이미 받아 둔 목록
+    async function startRandom(fav, unseen, list) {
         const btn = $(fav ? 'fav-random-btn' : viewAll ? 'all-random-btn' : 'random-btn');
         const text = $(fav ? 'fav-random-text' : viewAll ? 'all-random-text' : 'random-text');
-        btn.disabled = true;
-        let data = null;
-        try { data = await api(fav ? '/api/videos/random?fav=1' : `/api/videos/random?p=${enc(viewAll ? '' : currentDir)}`); } catch (e) {
-            if (e instanceof LoginNeeded) { showLogin(); return; }
-        } finally { btn.disabled = false; }
-        const list = (data && data.videos) || [];
+        if (!list) {
+            btn.disabled = true;
+            list = await fetchRandomList(fav);
+            btn.disabled = false;
+            if (list === null) return;
+        }
+        if (unseen) list = list.filter(v => !v.seen);
         if (!list.length) {
-            text.textContent = '재생할 영상이 없습니다';
+            text.textContent = unseen ? '안 본 영상이 없어요' : '재생할 영상이 없습니다';
             setTimeout(() => { if (fav) text.textContent = '즐겨찾기 랜덤 재생'; else if (viewAll) text.textContent = '전체 랜덤 재생'; else renderRandomButton(); }, 2000);
             return;
         }
         const order = shuffled(list);
-        random = { base: list, order, pos: 0, on: true, fav };
+        random = { base: list, order, pos: 0, on: true, fav, unseen: !!unseen };
         scrollMemory[scrollKey()] = window.scrollY;
         history.pushState({ fromList: true }, '', videoHref(order[0].path));
         route();
@@ -838,6 +853,61 @@
     $('random-btn').addEventListener('click', () => startRandom(false));
     $('fav-random-btn').addEventListener('click', () => startRandom(true));
     $('all-random-btn').addEventListener('click', () => startRandom(false));
+
+    // 랜덤 단추 옆 ▾: 누르면 '모두 섞어 재생' / '안 본 영상만' (개수는 열 때 받아 옴)
+    const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.8 8.4 2 12 2 12s4 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"></path></svg>';
+    const SHUFFLE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"></path></svg>';
+    function closeRandomMenus() {
+        document.querySelectorAll('.random-menu').forEach(m => { m.hidden = true; });
+        document.querySelectorAll('.random-more').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    }
+    [['random-btn', false], ['all-random-btn', false], ['fav-random-btn', true]].forEach(([id, fav]) => {
+        const btn = $(id);
+        const wrap = document.createElement('span');
+        wrap.className = 'random-split';
+        btn.parentNode.insertBefore(wrap, btn);
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'random-btn random-more';
+        more.id = id.replace('-btn', '-more');
+        more.title = '랜덤 재생 고르기';
+        more.setAttribute('aria-haspopup', 'true');
+        more.setAttribute('aria-expanded', 'false');
+        more.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>';
+        const menu = document.createElement('div');
+        menu.className = 'random-menu';
+        menu.setAttribute('role', 'menu');
+        menu.hidden = true;
+        wrap.append(btn, more, menu);
+        // 숨김은 원래 단추를 따라감 (즐겨찾기·모든 영상이 비면 단추를 숨김)
+        new MutationObserver(() => { wrap.hidden = btn.hidden; }).observe(btn, { attributes: true, attributeFilter: ['hidden'] });
+        wrap.hidden = btn.hidden;
+        let list = null;
+        more.addEventListener('click', async e => {
+            e.stopPropagation();
+            if (!menu.hidden) { closeRandomMenus(); return; }
+            closeRandomMenus();
+            more.setAttribute('aria-expanded', 'true');
+            menu.hidden = false;
+            menu.innerHTML = '<div class="random-menu-wait">세는 중…</div>';
+            list = await fetchRandomList(fav);
+            if (list === null) { closeRandomMenus(); return; }
+            if (menu.hidden) return;
+            const all = list.length, unseen = list.filter(v => !v.seen).length;
+            const where = fav ? '즐겨찾기' : viewAll || !currentDir ? '전체' : '이 폴더';
+            menu.innerHTML = `<button type="button" role="menuitem" data-unseen="0"${all ? '' : ' disabled'}>${SHUFFLE}<span>모두 섞어 재생<small>${where} 영상 ${all.toLocaleString()}개</small></span></button>`
+                + `<button type="button" role="menuitem" data-unseen="1"${unseen ? '' : ' disabled'}>${EYE_OFF}<span><b>안 본 영상만</b><small>${unseen ? `한 번도 재생 안 한 ${unseen.toLocaleString()}개` : '안 본 영상이 없어요'}</small></span></button>`;
+        });
+        menu.addEventListener('click', e => {
+            const item = e.target.closest('button[data-unseen]');
+            if (!item || item.disabled) return;
+            e.stopPropagation();
+            closeRandomMenus();
+            startRandom(fav, item.dataset.unseen === '1', list);
+        });
+    });
+    document.addEventListener('click', e => { if (!e.target.closest('.random-split')) closeRandomMenus(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeRandomMenus(); });
 
     function nextVideo() {
         if (random && random.on) return randomNext();
@@ -853,7 +923,7 @@
 
     // 영상 위 양옆의 이전·다음 버튼: 같은 폴더에서 재생할 수 있는 앞·뒤 영상 (없으면 흐리게, 이름은 버튼 아래)
     function updateNavButtons() {
-        const nextLabel = random && random.on ? (random.fav ? '즐겨찾기 랜덤 다음' : '랜덤 다음') : '다음';
+        const nextLabel = random && random.on ? (random.unseen ? '안 본 것 랜덤 다음' : random.fav ? '즐겨찾기 랜덤 다음' : '랜덤 다음') : '다음';
         [['prev-btn', 'prev-name', prevVideo(), '이전'], ['next-nav-btn', 'next-name', nextVideo(), nextLabel]].forEach(([id, nameId, v, label]) => {
             const btn = $(id);
             btn.disabled = !v;

@@ -440,6 +440,27 @@ try:
     # 목록으로 돌아가면 랜덤 끝
     js("document.getElementById('player-close').click()"); time.sleep(1.5)
     assert js("return document.getElementById('player').hidden") and chip() is None
+    # ---- 안 본 영상만 랜덤: ▾ 메뉴에 개수, 고르면 조회수·이어 보기 기록이 없는 영상만 한 바퀴 (다 돌면 '다음' 없음)
+    rl = req(f'/api/videos/random?p={q("드라마")}')[1]['videos']
+    unseen = {v['path'] for v in rl if not v['seen']}
+    assert unseen and '드라마/02화.mp4' not in unseen and '드라마/01화.mp4' not in unseen, rl
+    js("document.getElementById('random-more').click()"); time.sleep(1.5)
+    items = js("return [...document.querySelectorAll('#random-btn ~ .random-menu button')].map(b => [b.textContent, b.disabled])")
+    assert items[0] == [f'모두 섞어 재생이 폴더 영상 {len(rl)}개', False], items
+    assert items[1] == ([f'안 본 영상만한 번도 재생 안 한 {len(unseen)}개', False] if unseen else ['안 본 영상만안 본 영상이 없어요', True]), items
+    js("document.body.click()"); time.sleep(.2)
+    assert js("return document.querySelector('#random-btn ~ .random-menu').hidden")
+    if unseen:
+        js("document.getElementById('random-more').click()"); time.sleep(1.5)
+        js("document.querySelector('#random-btn ~ .random-menu [data-unseen=\"1\"]').click()"); time.sleep(2.5)
+        assert chip() == f'안 본 것 랜덤 1 / {len(unseen)}', chip()
+        assert js("return document.getElementById('random-chip').classList.contains('is-unseen')")
+        assert js("return decodeURIComponent(location.hash)").split('v=')[-1] in unseen
+        for i in range(2, len(unseen) + 1):
+            js("document.getElementById('next-nav-btn').click()"); time.sleep(2.5)
+            assert chip() == f'안 본 것 랜덤 {i} / {len(unseen)}', chip()
+        assert js("return document.getElementById('next-nav-btn').disabled")
+        js("document.getElementById('player-close').click()"); time.sleep(1.5)
     # 맨 위 폴더에서는 '전체 랜덤 재생'
     d.get(BASE + '/videos/#'); time.sleep(1.5)
     assert js("return document.getElementById('random-text').textContent") == '전체 랜덤 재생'

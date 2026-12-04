@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>안 본 영상만 랜덤 재생 시안</title>
+<style>
+:root{--bg:#F4F5F7;--border:#E5E7EB;--text:#111827;--muted:#5F6673;--divider:#F1F2F4;--vid:#7C3AED}
+*{box-sizing:border-box}
+body{margin:0;background:#e9e9ec;font-family:'Noto Sans KR',system-ui,"Malgun Gothic",sans-serif;color:var(--text);padding:16px}
+h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:26px 0 6px}
+p.d{font-size:13px;color:var(--muted);margin:0 0 12px;line-height:1.6;max-width:780px}
+.wrap{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.ph{width:380px;max-width:100%;background:var(--bg);border-radius:18px;overflow:hidden;box-shadow:0 6px 20px -8px rgba(0,0,0,.3)}
+.cap{font-size:12px;font-weight:700;padding:8px 12px;background:#fff;border-bottom:1px solid var(--divider)}
+.cap.old{color:#a33}.cap.new{color:#1a7a3a}
+.in{padding:12px;min-height:250px;position:relative}
+.row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.crumbs{font-size:13px;color:var(--muted)}.crumbs b{color:var(--text)}
+.acts{display:flex;gap:6px;align-items:center}
+.sort{height:32px;padding:0 10px;border:1px solid var(--border);border-radius:999px;background:#fff;font-size:13px;display:inline-flex;align-items:center}
+.rb{height:32px;padding:0 13px 0 11px;display:inline-flex;align-items:center;gap:5px;border:0;border-radius:999px;background:var(--vid);color:#fff;font-size:13px;font-weight:700;white-space:nowrap}
+.rb svg{width:16px;height:16px}
+.split{display:inline-flex}.split .rb:first-child{border-radius:999px 0 0 999px;padding-right:10px}
+.split .car{border-radius:0 999px 999px 0;padding:0 8px;border-left:1px solid rgba(255,255,255,.35)}
+.split .car.open{background:#5B21B6}
+.menu{position:absolute;right:12px;top:52px;background:#fff;border-radius:12px;box-shadow:0 10px 30px -8px rgba(0,0,0,.35);padding:6px;width:230px;z-index:3}
+.mi{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border-radius:8px;font-size:13.5px}
+.mi:hover,.mi.hl{background:#F5F3FF}
+.mi svg{width:17px;height:17px;flex:0 0 auto;color:var(--vid);margin-top:1px}
+.mi small{display:block;color:var(--muted);font-size:12px;margin-top:1px}
+.mi.off{opacity:.45}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.card{background:#fff;border-radius:10px;overflow:hidden;font-size:12px}
+.th{height:62px;background:#c9c3dc;position:relative}
+.tag{position:absolute;right:5px;bottom:5px;background:rgba(0,0,0,.65);color:#fff;font-size:10.5px;padding:1px 5px;border-radius:4px}
+.tag.new{background:var(--vid)}
+.card div.t{padding:5px 7px}
+/* player */
+.pl{background:#000;height:250px;position:relative;color:#fff}
+.top{display:flex;gap:6px;padding:10px;align-items:center}
+.x{width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.12);display:grid;place-items:center}
+.chip{height:32px;padding:0 11px 0 9px;display:inline-flex;align-items:center;gap:4px;border-radius:999px;background:var(--vid);font-size:13px;font-weight:700}
+.chip svg{width:15px;height:15px}
+.from{position:absolute;left:12px;bottom:60px;background:rgba(0,0,0,.6);color:#C4C7CF;font-size:12px;padding:3px 8px;border-radius:6px}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:110px;background:rgba(255,255,255,.95);color:#111;font-size:13px;padding:8px 12px;border-radius:10px;white-space:nowrap}
+.bar{position:absolute;left:12px;right:12px;bottom:28px;height:4px;background:rgba(255,255,255,.25);border-radius:2px}.bar i{display:block;width:30%;height:100%;background:var(--vid)}
+.note{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.55}
+ul{font-size:13px;line-height:1.7;max-width:780px;padding-left:18px}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><symbol id="sh" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.8 8.4 2 12 2 12s4 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+<symbol id="cv" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></symbol></svg>
+
+<h1>동영상 · 한 번도 안 본 영상만 랜덤 재생</h1>
+<p class="d">'랜덤 재생' 단추 오른쪽에 ▾를 붙여, 누르면 <b>모두 섞기</b> / <b>안 본 영상만</b>을 고릅니다. 단추 본체는 지금처럼 바로 전체 랜덤. 폴더 보기·모든 영상·즐겨찾기 세 곳 모두 같은 모양입니다.</p>
+
+<h2>1. 목록 위 단추</h2>
+<div class="wrap">
+  <div class="ph"><div class="cap old">지금</div><div class="in">
+    <div class="row"><div class="crumbs">전체 › <b>드라마</b></div><div class="acts"><span class="sort">이름순</span><span class="rb"><svg><use href="#sh"/></svg>이 폴더 랜덤 재생</span></div></div>
+    <div class="grid"><div class="card"><div class="th"><span class="tag">다 봄</span></div><div class="t">1화</div></div><div class="card"><div class="th"><span class="tag">12:03 / 45:10</span></div><div class="t">2화</div></div><div class="card"><div class="th"></div><div class="t">3화</div></div><div class="card"><div class="th"></div><div class="t">4화</div></div></div>
+  </div></div>
+  <div class="ph"><div class="cap new">바뀜 · ▾를 누른 모습</div><div class="in">
+    <div class="row"><div class="crumbs">전체 › <b>드라마</b></div><div class="acts"><span class="sort">이름순</span><span class="split"><span class="rb"><svg><use href="#sh"/></svg>이 폴더 랜덤 재생</span><span class="rb car open"><svg><use href="#cv"/></svg></span></span></div></div>
+    <div class="menu">
+      <div class="mi"><svg><use href="#sh"/></svg><div>모두 섞어 재생<small>이 폴더 영상 48개</small></div></div>
+      <div class="mi hl"><svg><use href="#eye"/></svg><div><b>안 본 영상만</b><small>한 번도 재생 안 한 31개</small></div></div>
+    </div>
+    <div class="grid" style="opacity:.5"><div class="card"><div class="th"><span class="tag">다 봄</span></div><div class="t">1화</div></div><div class="card"><div class="th"><span class="tag">12:03 / 45:10</span></div><div class="t">2화</div></div><div class="card"><div class="th"></div><div class="t">3화</div></div><div class="card"><div class="th"></div><div class="t">4화</div></div></div>
+  </div></div>
+</div>
+<p class="d" style="margin-top:10px">안 본 영상이 하나도 없으면 그 줄은 흐리게 '안 본 영상이 없어요'로 바뀌고 눌리지 않습니다.</p>
+
+<h2>2. 재생 화면</h2>
+<div class="wrap">
+  <div class="ph"><div class="cap new">안 본 영상만 랜덤 재생 중</div>
+    <div class="pl"><div class="top"><span class="x">✕</span><span class="chip"><svg><use href="#eye"/></svg>안 본 것 랜덤 3 / 31</span></div>
+      <div class="from">폴더: 드라마 / 시즌2</div><div class="bar"><i></i></div></div></div>
+  <div class="ph"><div class="cap new">다 돌았을 때</div>
+    <div class="pl"><div class="top"><span class="x">✕</span><span class="chip"><svg><use href="#eye"/></svg>안 본 것 랜덤 31 / 31</span></div>
+      <div class="toast">안 본 영상을 다 틀었어요 · 재생이 끝나면 멈춰요</div><div class="bar"><i style="width:92%"></i></div></div></div>
+</div>
+<ul>
+  <li><b>'안 본 영상'</b> = 조회수 0이고 이어 보기 기록도 없는 영상 (썸네일에 '다 봄'·'12:03 / 45:10' 꼬리표가 없는 것). 섞는 순간의 목록으로 고정.</li>
+  <li>재생 칩은 섞기 아이콘 대신 눈 아이콘, 글자 '안 본 것 랜덤 n / 전체'. 칩을 누르면 지금처럼 끄기/다시 켜기.</li>
+  <li>보통 랜덤은 다 돌면 새로 섞어 이어 붙이지만, 안 본 것 랜덤은 한 바퀴 돌면 끝 (이미 본 게 되니까). 마지막 영상에서 '다음' 단추는 숨김.</li>
+  <li>▾ 메뉴에서 마지막에 고른 것은 기억하지 않음 — 단추 본체는 늘 '모두 섞기'.</li>
+</ul>
+</body></html>
