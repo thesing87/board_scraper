@@ -43,6 +43,7 @@ import android.widget.Toast;
  * 1.37부터: 근무표와 게임 사이에 '메모' 탭(/memo/). 안 읽은 메모 수를 탭에 빨간 수로 (페이지가 setMemoBadge),
  * 메모 알림을 누르면 메모 탭에서 그 메모 (window.appOpenMemo)
  * 1.38부터: 메모를 이 휴대폰 알림바에 고정 (BarMemos, 페이지가 setBarPin·barPinned·refreshBar). 앱을 열 때 다시 띄우고 새로 읽음
+ * 1.48부터: 알림바 고정이 모두에게 (서버의 메모 bar, 페이지가 barShared로 알아봄)
  * 1.40부터: 홈과 가계부 사이에 '주식' 탭(/stocks/). 가계부 관리자로 로그인했을 때만 보임 (홈 페이지가 setStocksTab으로 알려 줌,
  * 이 휴대폰에 기억). 위쪽 탭은 보이는 탭끼리 폭을 똑같이 나눔
  * 1.42부터: 메모와 게임 사이에 '노래' 탭(/karaoke/, 주식처럼 관리자만). 노래방 녹음은 KaraokeRecorder(화면이 꺼져도 녹음),
@@ -1183,13 +1184,18 @@ public class MainActivity extends Activity implements Updater.Host {
             return new org.json.JSONArray(BarMemos.ids(MainActivity.this)).toString();
         }
 
-        /** 메모를 알림바에 고정·내리기. 고정할 때 알림 권한이 없으면 물음 */
+        /** 1.48부터 알림바 고정이 모두에게 (서버의 bar를 따름): 페이지가 이것으로 알아봄 */
+        @JavascriptInterface
+        public boolean barShared() {
+            return true;
+        }
+
+        /** 페이지가 서버에 알림바 고정·내리기를 보낸 뒤: 바로 띄우거나 내리고 서버에서 새로 읽음. 고정할 때 알림 권한이 없으면 물음 */
         @JavascriptInterface
         public void setBarPin(int id, boolean on, String title, String body) {
             if (!fromLedger() || id <= 0) return;
             BarMemos.pin(MainActivity.this, id, on, title, body);
             if (on) {
-                BarMemos.refresh(MainActivity.this);
                 if (!Notifier.allowed(MainActivity.this)) ui.post(() -> {
                     if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 3);
                     else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));

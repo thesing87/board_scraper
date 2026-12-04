@@ -46,7 +46,8 @@ public class DutyPush extends FirebaseMessagingService {
     @Override
     public void onMessageReceived(RemoteMessage m) {
         if (KIND_MEMO.equals(m.getData().get(EXTRA_KIND))) {
-            showMemo(this, m);
+            // type bar (1.48부터): 누가 알림바 고정을 바꿨거나 고정 메모가 바뀜 → 알림 없이 알림바만 새로
+            if (!"bar".equals(m.getData().get("type"))) showMemo(this, m);
             BarMemos.refresh(this);     // 알림바 고정 메모 내용도 새로 (1.38부터)
             return;
         }
@@ -156,7 +157,7 @@ public class DutyPush extends FirebaseMessagingService {
         if (!s.anyPushOn() || DutyWidgets.cookie(app) == null || !available(app)) return;
         FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> {
             String key = token + "|" + Integer.toHexString(String.valueOf(DutyWidgets.cookie(app)).hashCode())
-                    + "|" + s.dutyPushOn() + "|" + s.ledgerPushOn() + "|" + s.memoPushOn();
+                    + "|" + s.dutyPushOn() + "|" + s.ledgerPushOn() + "|" + s.memoPushOn() + "|bar";
             if (key.equals(s.pushSent()) && System.currentTimeMillis() - s.pushSentAt() < RESYNC_MS) return;
             new Thread(() -> {
                 if (post(app, "push-token", token)) s.setPushSent(key);
@@ -179,7 +180,7 @@ public class DutyPush extends FirebaseMessagingService {
                 new Thread(() -> post(app, "push-token-delete", token)).start());
     }
 
-    /** /api/ledger/duty {action, token, duty, ledger, memo}. 서버가 받았으면 true */
+    /** /api/ledger/duty {action, token, duty, ledger, memo, bar}. 서버가 받았으면 true */
     private static boolean post(Context c, String action, String token) {
         String origin = Store.origin(new Store(c).site());
         String cookie = DutyWidgets.cookie(c);
@@ -196,6 +197,7 @@ public class DutyPush extends FirebaseMessagingService {
             Store s = new Store(c);
             byte[] body = new JSONObject().put("action", action).put("token", token)
                     .put("duty", s.dutyPushOn()).put("ledger", s.ledgerPushOn()).put("memo", s.memoPushOn())
+                    .put("bar", true)     // 1.48부터 알림바 새로 읽기 알림(type bar)을 받을 수 있음
                     .toString().getBytes(StandardCharsets.UTF_8);
             con.setFixedLengthStreamingMode(body.length);
             con.getOutputStream().write(body);

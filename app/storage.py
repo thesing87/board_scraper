@@ -465,6 +465,8 @@ def _create_schema(conn):
             body       TEXT NOT NULL DEFAULT '',
             private    INTEGER NOT NULL DEFAULT 0,
             pinned     INTEGER NOT NULL DEFAULT 0,
+            bar        INTEGER NOT NULL DEFAULT 0,
+            bar_by     INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL,
             remind_at  TEXT,
             repeat     TEXT NOT NULL DEFAULT '',
             alerts     TEXT NOT NULL DEFAULT '0',
@@ -757,7 +759,8 @@ def _add_missing_columns(conn):
         log_msg("[DB] ledger_categories.kind 컬럼 추가")
     push_columns = {row['name'] for row in conn.execute("PRAGMA table_info(duty_push_tokens)")}
     # memo: 0 끔, 1 켬(앱 1.37부터, 데이터 알림을 앱이 띄움), 2 예전 앱(1.36까지, 시스템이 띄우는 알림으로 보냄)
-    for name, default in (('duty', 1), ('ledger', 0), ('memo', 2)):
+    # bar: 메모 알림바 고정을 새로 읽으라는 데이터 알림을 받을지 (앱 1.48부터 1, 예전 앱은 빈 알림을 띄워 0)
+    for name, default in (('duty', 1), ('ledger', 0), ('memo', 2), ('bar', 0)):
         if name not in push_columns:
             # 휴대폰 알림 종류 (앱 1.14부터 고름). 그전 앱은 근무표만
             conn.execute(f"ALTER TABLE duty_push_tokens ADD COLUMN {name} INTEGER NOT NULL DEFAULT {default}")
@@ -766,6 +769,12 @@ def _add_missing_columns(conn):
         # 메모 알림: 시간(remind_at)보다 몇 분 먼저 알릴지 ('0,30', ''이면 알림 없음). 그전 메모는 정시
         conn.execute("ALTER TABLE memos ADD COLUMN alerts TEXT NOT NULL DEFAULT '0'")
         log_msg("[DB] memos.alerts 컬럼 추가")
+    memo_columns = {row['name'] for row in conn.execute("PRAGMA table_info(memos)")}
+    if 'bar' not in memo_columns:
+        # 알림바 고정 (모두에게): 켠 메모는 볼 수 있는 사람 모두의 휴대폰 알림바에 (앱 1.48부터). bar_by: 고정한 사람
+        conn.execute("ALTER TABLE memos ADD COLUMN bar INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE memos ADD COLUMN bar_by INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL")
+        log_msg("[DB] memos.bar·bar_by 컬럼 추가")
     if 'found_ids' not in {row['name'] for row in conn.execute("PRAGMA table_info(fm_seen)")}:
         conn.execute("ALTER TABLE fm_seen ADD COLUMN found_ids TEXT NOT NULL DEFAULT '[]'")
         log_msg("[DB] fm_seen.found_ids 컬럼 추가")

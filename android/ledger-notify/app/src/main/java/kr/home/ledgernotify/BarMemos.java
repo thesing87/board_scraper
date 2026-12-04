@@ -26,6 +26,9 @@ import java.util.List;
  * 앱을 열 때·메모 화면이 바꿀 때·메모 알림이 올 때. 다 끝냈거나 지웠거나 더는 볼 수 없는 메모는 저절로 내림.
  * 휴대폰을 껐다 켜면(BootReceiver) 마지막 내용으로 다시 띄운 뒤 새로 읽음. 지워진 알림도 앱을 열 때 다시 띄움.
  * 1.39부터 위쪽 줄에 시각: 나에게 다시 알림(⏰) → 알림 시각(🔔, 반복이면 '매주' 등) → 없으면 쓴 시각
+ * 1.48부터 모두에게: 고정 여부는 서버의 메모(bar)를 따름. 누가 고정하면 그 메모를 볼 수 있는 사람 모두의 알림바에 뜨고,
+ * '모두에게서 내리기'는 서버로 보내 모두의 알림바에서 내림. 서버가 고정이 바뀔 때 소리 없는 데이터 알림(type bar)을 보내면 새로 읽음.
+ * 1.47까지 이 휴대폰에만 고정했던 것(Store.barLegacy)은 처음 새로 읽을 때 한 번 서버로 올려 모두의 고정으로
  */
 final class BarMemos {
     static final String CHANNEL = "memo_bar", TAG = "memo_bar";
@@ -46,7 +49,7 @@ final class BarMemos {
         return out;
     }
 
-    /** 고정하기·내리기. 고정하면 바로 자리만 띄우고(내용은 페이지가 준 것) 서버에서 새로 읽음 */
+    /** 페이지가 서버에 고정·내리기를 보낸 뒤: 바로 자리만 띄우거나 내리고(내용은 페이지가 준 것) 서버에서 새로 읽음 */
     static void pin(Context c, int id, boolean on, String title, String body) {
         Store s = new Store(c);
         JSONObject all = s.barMemos();
@@ -58,6 +61,22 @@ final class BarMemos {
         s.setBarMemos(all);
         if (on) show(c, id, all.optJSONObject(String.valueOf(id)));
         else cancel(c, id);
+        refresh(c);
+    }
+
+    /** 알림의 '모두에게서 내리기': 서버에서 고정을 풀고(모두의 알림바에서 내려감) 여기서도 내림. 서버에 못 알리면 false (그대로 둠) */
+    static boolean unpinAll(Context c, int id) {
+        try {
+            if (!MemoAction.post(c, new JSONObject().put("action", "bar").put("id", id).put("on", false))) return false;
+        } catch (Exception e) {
+            return false;
+        }
+        Store s = new Store(c);
+        JSONObject all = s.barMemos();
+        all.remove(String.valueOf(id));
+        s.setBarMemos(all);
+        cancel(c, id);
+        return true;
     }
 
     /** 마지막으로 알던 내용으로 모두 다시 띄움 (지워진 알림도) */
@@ -73,18 +92,25 @@ final class BarMemos {
         }
     }
 
-    /** 서버에서 새로 읽어 내용을 바꾸고, 지금 메모에 없는 것은 내림 (따로 스레드에서) */
+    /** 서버에서 새로 읽어 모두에게 고정된(bar) 지금 메모를 띄우고 내용을 바꾸며, 고정이 풀렸거나 끝낸 것은 내림 (따로 스레드에서) */
     static void refresh(Context c) {
         Context app = c.getApplicationContext();
-        if (ids(app).isEmpty()) return;
+        new Store(app).barLegacy();     // 1.47까지 이 휴대폰에만 고정했던 것을 먼저 기억 (아래에서 barMemos를 덮기 전에)
         new Thread(() -> {
+            Store s = new Store(app);
+            JSONArray legacy = s.barLegacy();
+            if (legacy.length() > 0) {
+                try {
+                    if (MemoAction.post(app, new JSONObject().put("action", "bar-many").put("ids", legacy))) s.clearBarLegacy();
+                } catch (Exception ignored) {
+                }
+            }
             JSONArray memos = fetch(app);
             if (memos == null) return;
-            Store s = new Store(app);
             JSONObject all = s.barMemos(), next = new JSONObject();
             for (int i = 0; i < memos.length(); i++) {
                 JSONObject m = memos.optJSONObject(i);
-                if (m == null || !all.has(String.valueOf(m.optInt("id")))) continue;
+                if (m == null || !m.optBoolean("bar")) continue;
                 try {
                     next.put(String.valueOf(m.optInt("id")), content(m));
                 } catch (Exception ignored) {
@@ -176,7 +202,7 @@ final class BarMemos {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setSubText(v.optString("s", "").isEmpty() ? "고정 메모" : "고정 메모 · " + v.optString("s"))
-                .addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_notify), "알림바에서 내리기",
+                .addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_notify), "모두에게서 내리기",
                         MemoAction.pending(c, id, MemoAction.UNPIN)).build());
         if (!body.isEmpty()) b.setContentText(body.replace('\n', ' ')).setStyle(new Notification.BigTextStyle().bigText(body));
         nm.notify(TAG, id, b.build());
@@ -191,7 +217,7 @@ final class BarMemos {
     static void ensureChannel(NotificationManager nm) {
         if (nm.getNotificationChannel(CHANNEL) != null) return;
         NotificationChannel ch = new NotificationChannel(CHANNEL, "알림바 고정 메모", NotificationManager.IMPORTANCE_LOW);
-        ch.setDescription("메모 탭에서 '알림바'를 누른 메모를 알림바에 늘 띄워 둬요");
+        ch.setDescription("메모 탭에서 누군가 '알림바'를 누른 메모를 알림바에 늘 띄워 둬요");
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
     }

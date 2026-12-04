@@ -202,6 +202,68 @@ assert call('/api/ledger/duty', {'action': 'push-token', 'token': 'tok-old', 'du
 assert [m['tokens'] for m in memo.messages([{'memo_id': 5, 'user_ids': [U['임기범']], 'title': 't', 'body': 'b', 'kind': 'alarm'}])
         if m.get('data_only')] == [['tok-old']]
 
+# ---- 알림바 고정 (모두에게, 앱 1.48): 볼 수 있는 사람 누구나 켜고 끔, 볼 수 있는 사람 모두에게 소리 없는 'bar' 알림 (1.48 기기만)
+memo.due()
+assert duty_push.register(tok(yeye), 'tok-new', True, False, True, True)      # 1.48 (bar)
+assert duty_push.register(tok(guest), 'tok-off', True, False, False, True)    # 메모 알림을 꺼도 알림바는 맞춤
+code, r = call('/api/ledger/memo', {'action': 'add', 'body': '예예에게만', 'to': [U['예예']]}, admin)
+secret = r['id']
+assert call('/api/ledger/memo', {'action': 'bar', 'id': secret}, guest)[0] == 400                 # 못 보면 못 켬
+assert call('/api/ledger/memo', {'action': 'bar', 'id': secret, 'on': True}, yeye)[0] == 200
+m = next(x for x in call('/api/ledger/memo', cookie=admin)[1]['memos'] if x['id'] == secret)
+assert m['bar'] is True and m['bar_by'] == U['예예'], m
+out = memo.due()
+bars = [x for x in out if x['kind'] == 'bar']
+assert len(bars) == 1 and set(bars[0]['user_ids']) == {U['예예'], U['임기범']}, out           # 받는 사람과 쓴 사람만
+msgs = memo.messages(out)
+bm = [x for x in msgs if x['data'].get('type') == 'bar']
+assert len(bm) == 1 and bm[0]['tokens'] == ['tok-new'] and bm[0]['data_only'], msgs            # 예전 앱(tok-old)엔 안 보냄
+assert duty_push._payload('tok-new', bm[0])['message']['data']['type'] == 'bar'
+call('/api/ledger/memo', {'action': 'bar', 'id': secret, 'on': True}, admin)                   # 이미 켜졌으면 다시 안 보냄
+assert memo.due() == []
+# 모두에게 쓴 메모: 모두에게 (1.48 기기 둘), 여러 메모가 바뀌어도 기기마다 한 번
+code, r = call('/api/ledger/memo', {'action': 'add', 'kind': 'check', 'title': '청소', 'items': ['방', '욕실']}, admin)
+clean = r['id']
+assert call('/api/ledger/memo', {'action': 'bar', 'id': clean, 'on': True}, guest)[0] == 200
+assert call('/api/ledger/memo', {'action': 'edit', 'id': secret, 'body': '예예에게만 (고침)', 'to': [U['예예']]}, admin)[0] == 200
+bm = [x for x in memo.messages(memo.due()) if x['data'].get('type') == 'bar']
+assert len(bm) == 1 and sorted(bm[0]['tokens']) == ['tok-new', 'tok-off'], bm
+# 체크하면 알림바도 새로, 다 끝내면 고정이 풀림
+items = next(x for x in call('/api/ledger/memo', cookie=guest)[1]['memos'] if x['id'] == clean)['items']
+call('/api/ledger/memo', {'action': 'check', 'id': clean, 'item_id': items[0]['id']}, guest)
+assert [x['kind'] for x in memo.due()] == ['bar']
+call('/api/ledger/memo', {'action': 'check', 'id': clean, 'item_id': items[1]['id']}, guest)
+assert 'bar' in [x['kind'] for x in memo.due()]
+with storage._db() as conn:
+    assert conn.execute("SELECT bar, bar_by FROM memos WHERE id = ?", (clean,)).fetchone()[:] == (0, None)
+assert call('/api/ledger/memo', {'action': 'bar', 'id': clean, 'on': True}, guest)[0] == 400       # 지난 메모는 못 켬
+# 받는 사람에서 빠진 사람에게도 알림 (그 휴대폰 알림바에서 내려가게)
+call('/api/ledger/memo', {'action': 'edit', 'id': secret, 'body': '이제 손님에게', 'to': [U['손님']]}, admin)
+assert set(next(x for x in memo.due() if x['kind'] == 'bar')['user_ids']) == {U['예예'], U['임기범'], U['손님']}
+# 끄기 → 내려가게 알림, 지우면 알림
+assert call('/api/ledger/memo', {'action': 'bar', 'id': secret, 'on': False}, guest)[0] == 200
+assert next(x for x in call('/api/ledger/memo', cookie=admin)[1]['memos'] if x['id'] == secret)['bar'] is False
+assert [x['kind'] for x in memo.due()] == ['bar']
+call('/api/ledger/memo', {'action': 'bar', 'id': secret, 'on': True}, admin); memo.due()
+assert call('/api/ledger/memo', {'action': 'delete', 'id': secret}, admin)[0] == 200
+assert [x['kind'] for x in memo.due()] == ['bar']
+# 예전 앱이 이 휴대폰에만 고정했던 것 올리기: 볼 수 있고 지금인 것만
+code, r = call('/api/ledger/memo', {'action': 'add', 'body': '관리자만', 'to': [U['임기범']]}, admin)
+only_admin = r['id']
+code, r = call('/api/ledger/memo', {'action': 'bar-many', 'ids': [wifi, only_admin, clean, 99999, 'x']}, yeye)
+assert code == 200 and r['ids'] == [wifi], r
+assert call('/api/ledger/memo', {'action': 'bar-many', 'ids': 'x'}, yeye)[0] == 400
+call('/api/ledger/memo', {'action': 'bar', 'id': wifi, 'on': False}, yeye)
+call('/api/ledger/memo', {'action': 'delete', 'id': only_admin}, admin)
+memo.due()
+# 예전 앱이 다시 토큰을 등록하면 bar 없음
+assert duty_push.register(tok(yeye), 'tok-new', True, False, True)
+with storage._db() as conn:
+    assert conn.execute("SELECT bar FROM duty_push_tokens WHERE token = 'tok-new'").fetchone()[0] == 0
+assert call('/api/ledger/duty', {'action': 'push-token', 'token': 'tok-new', 'duty': True, 'ledger': False, 'memo': True, 'bar': True}, yeye)[0] == 200
+with storage._db() as conn:
+    assert conn.execute("SELECT bar FROM duty_push_tokens WHERE token = 'tok-new'").fetchone()[0] == 1
+
 # ---- 사진: 쓴 사람만 붙이고, 볼 수 있는 사람만 받음
 jpeg = b'\xff\xd8\xff\xe0' + b'0' * 200
 

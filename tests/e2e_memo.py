@@ -156,7 +156,7 @@ try:
     d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': "window.__calls = []; window.__p = {memoPush: true, memoAlarm: true, memoNew: false, memoDone: true, notifyAllowed: true}; "
         "window.LedgerApp = {version: () => '1.37', phoneState: () => JSON.stringify(window.__p), "
         "setMemoPushOn: (k, v) => { window.__calls.push(k + ':' + v); }, setMemoBadge: n => window.__calls.push('badge:' + n), loggedIn: () => {}, "
-        "barPinned: () => JSON.stringify(JSON.parse(sessionStorage.getItem('bar') || '[]')), refreshBar: () => window.__calls.push('refresh'), "
+        "barPinned: () => JSON.stringify(JSON.parse(sessionStorage.getItem('bar') || '[]')), refreshBar: () => window.__calls.push('refresh'), barShared: () => true, "
         "setBarPin: (id, on, t, b) => { let a = JSON.parse(sessionStorage.getItem('bar') || '[]').filter(x => x !== id); if (on) a.push(id); "
         "sessionStorage.setItem('bar', JSON.stringify(a)); window.__calls.push('bar:' + id + ':' + on + ':' + t + ':' + b); }};"})
     memo.add(yy, {'body': '새로 온 메모', 'to': [me['id']]})
@@ -169,19 +169,25 @@ try:
     assert 'new:true' in js("return window.__calls") and 'badge:2' in js("return window.__calls"), js("return window.__calls")
     js("window.appOpenMemo(arguments[0])", shop); time.sleep(1)
     assert vis('detail-view') and js("return location.hash") == f'#m{shop}'
-    # ---- 알림바 고정 (1.38): 단추 → 앱에 제목(체크/전체)·남은 항목, 열기 화면과 목록에 표시, 다시 누르면 내림
+    # ---- 알림바 고정 (모두에게, 1.48): 단추 → 서버에 고정 + 앱에 제목(체크/전체)·남은 항목, 열기 화면과 목록에 표시, 다시 누르면 내림
+    assert 'refresh' in js("return window.__calls"), js("return window.__calls")      # 1.48은 고정한 것이 없어도 서버에 맞춤
     js("window.__calls = []")
-    click('#detail-acts [data-d="bar"]'); time.sleep(.3)
+    click('#detail-acts [data-d="bar"]'); time.sleep(1)
     calls = js("return window.__calls")
     assert any(c.startswith(f'bar:{shop}:true:퇴근길 장보기 · 1/5:☐ 계란 · ☐ 대파') for c in calls), calls
-    assert '이 휴대폰에 고정 중' in txt('detail') and js("return document.querySelector('#detail-acts [data-d=\"bar\"]').classList.contains('on')")
+    assert '모두의 알림바에 고정 중 · 내가 고정' in txt('detail') and js("return document.querySelector('#detail-acts [data-d=\"bar\"]').classList.contains('on')")
+    assert '모두의 알림바에 고정했어요' in txt('detail-msg')
+    with storage._db() as conn:
+        assert conn.execute("SELECT bar, bar_by FROM memos WHERE id = ?", (shop,)).fetchone()[:] == (1, me['id'])
     d.refresh(); time.sleep(2)
     assert 'refresh' in js("return window.__calls"), js("return window.__calls")      # 다시 읽으면 앱도 새로
     js("history.replaceState(null, '', location.pathname); window.dispatchEvent(new PopStateEvent('popstate'))"); time.sleep(.5)
     assert '📌 알림바' in js(f"return document.querySelector('.sw[data-id=\"{shop}\"]').textContent")
     js("window.appOpenMemo(arguments[0])", shop); time.sleep(1)
-    click('#detail-acts [data-d="bar"]'); time.sleep(.3)
+    click('#detail-acts [data-d="bar"]'); time.sleep(1)
     assert js("return sessionStorage.getItem('bar')") == '[]' and '고정 중' not in txt('detail')
+    with storage._db() as conn:
+        assert conn.execute("SELECT bar FROM memos WHERE id = ?", (shop,)).fetchone()[0] == 0
     # ---- 휴대폰 폭: 넘침 없음
     d.set_window_size(375, 812); time.sleep(.3)
     js("history.replaceState(null, '', location.pathname); window.dispatchEvent(new PopStateEvent('popstate'))"); time.sleep(.5)

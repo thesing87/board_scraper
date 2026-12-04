@@ -78,7 +78,8 @@ final class Store {
     boolean memoOn(String type) { return p.getBoolean("memo_push_" + type, true); }
     void setMemoOn(String type, boolean on) { p.edit().putBoolean("memo_push_" + type, on).apply(); }
     boolean memoPushOn() { return memoOn("alarm") || memoOn("new") || memoOn("done"); }
-    /** 알림바 고정 메모 (1.38부터, BarMemos): {메모 id: {t: 제목, b: 내용}} 마지막으로 알던 내용 */
+    /** 알림바 고정 메모 (1.38부터, BarMemos): {메모 id: {t: 제목, b: 내용, s: 시각}} 마지막으로 알던 내용.
+     *  1.47까지는 이 휴대폰에서 고정한 것, 1.48부터는 서버에서 모두에게 고정된 것 (bar) */
     org.json.JSONObject barMemos() {
         try {
             return new org.json.JSONObject(p.getString("bar_memos", "{}"));
@@ -86,7 +87,27 @@ final class Store {
             return new org.json.JSONObject();
         }
     }
-    void setBarMemos(org.json.JSONObject v) { p.edit().putString("bar_memos", v.toString()).apply(); }
+    void setBarMemos(org.json.JSONObject v) { p.edit().putString("bar_memos", v.toString()).commit(); }
+    /** 1.47까지 이 휴대폰에만 고정했던 메모 id들 (1.48이 처음 한 번 서버로 올려 모두의 고정으로). 처음 부르면 그때의 barMemos로 정함 */
+    org.json.JSONArray barLegacy() {
+        if (!p.contains("bar_legacy")) {
+            org.json.JSONArray ids = new org.json.JSONArray();
+            java.util.Iterator<String> it = barMemos().keys();
+            while (it.hasNext()) {
+                try {
+                    ids.put(Integer.parseInt(it.next()));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            p.edit().putString("bar_legacy", ids.toString()).commit();
+        }
+        try {
+            return new org.json.JSONArray(p.getString("bar_legacy", "[]"));
+        } catch (org.json.JSONException e) {
+            return new org.json.JSONArray();
+        }
+    }
+    void clearBarLegacy() { p.edit().putString("bar_legacy", "[]").commit(); }
     /** 근무표·가계부 변경 알림·메모 알림 중 하나라도 켜져 있으면 서버에 토큰을 등록해 둠 */
     boolean anyPushOn() { return dutyPushOn() || ledgerPushOn() || memoPushOn(); }
     /** 서버에 마지막으로 등록한 토큰·로그인 (같으면 다시 안 보냄) */

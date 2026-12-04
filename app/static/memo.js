@@ -5,7 +5,8 @@
 // - 쓰기·고치기 창: 글/체크리스트, 사진 4장(휴대폰에서 줄여 저장 뒤 올림), 받는 사람(안 고르면 모두), 알림(빠른 칩·날짜·시각·반복), 고정
 // - 지난 메모(#past), 설정(#settings: 이 휴대폰 알림(앱 1.37부터), 지난 메모 보관 일수(모두 함께), 홈 카드 보이기(이 기기))
 // - 앱에 안 읽은 수를 알림 (LedgerApp.setMemoBadge, 위쪽 탭의 빨간 수)
-// - 알림바 고정 (앱 1.38부터, 이 휴대폰에만): 메모 열기의 '알림바' → LedgerApp.setBarPin, 메모를 다시 읽을 때마다 refreshBar로 내용도 새로
+// - 알림바 고정 (모두에게, 서버 memos.bar): 메모 열기의 '알림바' → action bar. 볼 수 있는 사람 모두의 휴대폰 알림바에 (앱 1.48부터).
+//   앱에는 LedgerApp.setBarPin으로 바로 띄우게 하고(예전 앱 1.38~1.47은 누른 이 휴대폰에만), 메모를 다시 읽을 때마다 refreshBar로 서버에 맞춤
 'use strict';
 
 (function () {
@@ -99,8 +100,10 @@
         $('list-msg').textContent = '';
         st.me = data.user;
         st.data = data;
-        // 고정 메모가 있으면 앱이 서버에서 새로 읽어 알림바 내용을 바꿈 (체크·고치기·끝냄 뒤에도 이 load를 거침)
-        try { if (canBar && barIds().size) app.refreshBar(); } catch (e) { /* 예전 앱 */ }
+        // 앱이 서버에서 새로 읽어 알림바를 맞춤 (체크·고치기·끝냄 뒤에도 이 load를 거침)
+        try {
+            if (barShared || (canBar && barIds().size)) app.refreshBar();
+        } catch (e) { /* 예전 앱 */ }
         $('auth').hidden = true;
         $('app').hidden = false;
         badge();
@@ -117,8 +120,8 @@
         const n = st.data.memos.filter(m => !m.read).length;
         try { if (app && app.setMemoBadge) app.setMemoBadge(n); } catch (e) { /* 예전 앱 */ }
     }
-    // 알림바에 고정한 메모 (이 휴대폰, 앱 1.38부터). 예전 앱·브라우저면 빈 것
-    const canBar = !!(app && app.setBarPin);
+    // 예전 앱(1.38~1.47)이 이 휴대폰에만 고정한 메모. 브라우저면 빈 것. 앱 1.48부터는 서버의 m.bar를 따름(barShared)
+    const canBar = !!(app && app.setBarPin), barShared = !!(app && app.barShared);
     function barIds() {
         try { return canBar ? new Set(JSON.parse(app.barPinned())) : new Set(); } catch (e) { return new Set(); }
     }
@@ -266,7 +269,7 @@
         const a = [];
         if (m.repeat) a.push(REPEAT[m.repeat]);
         if (!past && m.remind_at && m.alerts) a.push(!m.alerts.length ? '🔕' : m.alerts.length === 1 && !m.alerts[0] ? '' : `🔔${m.alerts.length}`);
-        if (!past && barIds().has(m.id)) a.push('📌 알림바');
+        if (!past && m.bar) a.push('📌 알림바');
         if (!past && m.snooze) a.push(`⏰ 나에게 ${whenLabel(m.snooze)}`);
         const b = [];
         if (m.kind === 'check') b.push(`☑ ${m.items.filter(i => i.checked_by != null).length}/${m.items.length}`);
@@ -448,7 +451,10 @@
         if (past) rows.push(['', `<b>${m.done_by ? `${m.done_by === st.me.id ? '내가' : esc(nameOf(m.done_by)) + '님이'} 끝냄` : '시간 지남'} · ${shortTime(m.done_at)}</b>`, '지난 메모']);
         rows.push(['시간', m.remind_at ? `<b>🕒 ${whenLabel(m.remind_at)}${m.repeat ? ` · ${REPEAT[m.repeat]}` : ''}</b>` : '<b>없음</b>']);
         if (m.remind_at) rows.push(['알림', `<b>${alertsLabel(m) || '🔔 정시'}</b>`]);
-        if (!past && barIds().has(m.id)) rows.push(['알림바', '<b class="bar-on">이 휴대폰에 고정 중</b>']);
+        if (!past && m.bar) {
+            const by = m.bar_by ? ` · ${m.bar_by === st.me.id ? '내가' : esc(nameOf(m.bar_by)) + '님이'} 고정` : '';
+            rows.push(['알림바', `<b class="bar-on">모두의 알림바에 고정 중${by}</b>`]);
+        }
         if (m.snooze) rows.push(['나에게 다시 알림', `<b>${whenLabel(m.snooze)}<button type="button" class="x" id="unsnooze">취소</button></b>`]);
         const others = (m.private ? m.to : st.data.members.map(x => x.id)).filter(u => u !== m.user_id);
         if (m.mine && others.length) {
@@ -459,7 +465,7 @@
         const btn = (k, label, icon, cls) => `<button type="button" data-d="${k}"${cls ? ` class="${cls}"` : ''}>${icon}${label}</button>`;
         $('detail-acts').innerHTML = [
             btn('pin', m.pinned ? '고정 풀기' : '고정', ICON.pin, m.pinned ? 'on' : ''),
-            canBar && !past ? btn('bar', '알림바', ICON.bar, barIds().has(m.id) ? 'on' : '') : '',
+            past ? '' : btn('bar', '알림바', ICON.bar, m.bar ? 'on' : ''),
             past ? '' : btn('snooze', '다시 알림', ICON.bell),
             past ? btn('undone', '다시 꺼내기', ICON.undo) : btn('done', '끝냄', ICON.done),
             m.can_edit ? btn('edit', '고치기', ICON.edit) : '',
@@ -486,13 +492,18 @@
         if (k === 'pin') r = await act('pin', m.id, { pinned: !m.pinned });
         else if (k === 'snooze') { $('snooze-row').hidden = !$('snooze-row').hidden; return; }
         else if (k === 'bar') {
-            const on = !barIds().has(m.id), [title, body] = barText(m);
-            try { app.setBarPin(m.id, on, title, body); } catch (e) { /* 예전 앱 */ }
-            renderDetail();
-            $('detail-msg').classList.add('ok');
-            $('detail-msg').textContent = on ? '알림바에 고정했어요 (이 휴대폰)' : '알림바에서 내렸어요';
-            setTimeout(() => { $('detail-msg').textContent = ''; $('detail-msg').classList.remove('ok'); }, 2000);
-            return;
+            const on = !m.bar;
+            r = await act('bar', m.id, { on });
+            if (r.status === 200) {
+                // 앱: 바로 띄우거나 내림 (알림 권한도 물음). 예전 앱은 서버를 따르지 않아 누른 이 휴대폰에만
+                if (canBar) { try { const [title, body] = barText(m); app.setBarPin(m.id, on, title, body); } catch (e) { /* 예전 앱 */ } }
+                await load();
+                render();
+                $('detail-msg').classList.add('ok');
+                $('detail-msg').textContent = on ? '모두의 알림바에 고정했어요' : '모두의 알림바에서 내렸어요';
+                setTimeout(() => { $('detail-msg').textContent = ''; $('detail-msg').classList.remove('ok'); }, 2000);
+                return;
+            }
         }
         else if (k === 'done') { r = await act('done', m.id); if (r.status === 200) { await load(); back(); return; } }
         else if (k === 'undone') r = await act('undone', m.id);

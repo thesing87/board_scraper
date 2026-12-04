@@ -35,20 +35,22 @@ _TOKEN_RE = re.compile(r'^[A-Za-z0-9_:\-.]+$')
 # ==========================================
 # 토큰 (휴대폰)
 # ==========================================
-def register(session_token, fcm_token, duty=True, ledger=False, memo=None):
+def register(session_token, fcm_token, duty=True, ledger=False, memo=None, bar=False):
     """로그인한 기기의 FCM 토큰을 등록 (같은 토큰이 다른 로그인으로 오면 옮김). 올바르면 True.
     duty·ledger: 근무표·가계부 변경 알림을 받을지 (앱 1.14부터 보냄, 그전 앱은 근무표만).
-    memo: 메모 알림을 받을지 (앱 1.37부터 보냄). None이면 예전 앱 → 2 (시스템이 띄우는 알림으로 보냄, memo.py)"""
+    memo: 메모 알림을 받을지 (앱 1.37부터 보냄). None이면 예전 앱 → 2 (시스템이 띄우는 알림으로 보냄, memo.py)
+    bar: 알림바 고정 메모를 새로 읽으라는 데이터 알림을 받을 수 있는 앱인지 (1.48부터 보냄)"""
     fcm_token = str(fcm_token or '').strip()
     if not session_token or not fcm_token or len(fcm_token) > TOKEN_MAX or not _TOKEN_RE.fullmatch(fcm_token):
         return False
     with _db() as conn, conn:
         if not conn.execute("SELECT 1 FROM ledger_sessions WHERE token_hash = ?", (_token_hash(session_token),)).fetchone():
             return False
-        conn.execute("""INSERT INTO duty_push_tokens(token, session_hash, updated_at, duty, ledger, memo) VALUES(?, ?, ?, ?, ?, ?)
+        conn.execute("""INSERT INTO duty_push_tokens(token, session_hash, updated_at, duty, ledger, memo, bar) VALUES(?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(token) DO UPDATE SET session_hash = excluded.session_hash, updated_at = excluded.updated_at,
-                                                         duty = excluded.duty, ledger = excluded.ledger, memo = excluded.memo""",
-                     (fcm_token, _token_hash(session_token), _now(), int(bool(duty)), int(bool(ledger)), 2 if memo is None else int(bool(memo))))
+                                                         duty = excluded.duty, ledger = excluded.ledger, memo = excluded.memo, bar = excluded.bar""",
+                     (fcm_token, _token_hash(session_token), _now(), int(bool(duty)), int(bool(ledger)), 2 if memo is None else int(bool(memo)),
+                      int(bool(bar))))
     return True
 
 
