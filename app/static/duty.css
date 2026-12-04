@@ -138,6 +138,40 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .day-sec .ev i { flex: none; width: 8px; height: 8px; border-radius: 50%; align-self: center; }
 .day-sec .ev .tm { flex: none; min-width: 74px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .day-sec .ev .tt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* 일정 넣기·고치기 (앱 1.44부터): 고른 날 칸의 '＋ 일정', 일정 줄을 누르면 고치기 */
+.day-sec .day-head .ev-add { margin-left: auto; flex: none; font-weight: 700; }
+.day-sec .ev[data-ev] { cursor: pointer; }
+.day-sec .ev[data-ev]:active { background: var(--soft); }
+.day-sec .ev .go { flex: none; align-self: center; color: var(--faint); font-size: 16px; line-height: 1; }
+.day-sec .ev .rep { margin-left: 4px; font-size: 11px; color: var(--faint); }
+.sheet-wrap { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-end; justify-content: center; background: rgba(17, 24, 39, .45); }
+.sheet { width: 100%; max-width: 560px; max-height: 94vh; overflow-y: auto; background: #fff; border-radius: 18px 18px 0 0; padding: 12px 16px calc(env(safe-area-inset-bottom) + 16px); }
+.sh-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.sh-top b { font-size: 16px; }
+.sh-top .x { width: 34px; padding: 0; border: 0; background: none; font-size: 16px; color: var(--muted); }
+.ev-sheet .ev-name { width: 100%; height: 42px; font-size: 16px; font-weight: 700; margin-bottom: 10px; }
+.ev-sheet .kind { display: grid; grid-template-columns: 1fr 1fr; background: var(--soft); border-radius: 10px; padding: 3px; }
+.ev-sheet .kind button { height: 32px; border: 0; border-radius: 8px; background: none; font-size: 13px; color: var(--muted); }
+.ev-sheet .kind button.on { background: #fff; color: var(--text); font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.ev-sheet .lbl { font-size: 12px; color: var(--muted); margin: 12px 0 5px; display: flex; justify-content: space-between; }
+.ev-sheet .lbl small { color: var(--faint); }
+.ev-sheet .when { display: flex; gap: 6px; }
+.ev-sheet .when input[type=date] { flex: 1; }
+.ev-sheet .when input[type=time] { width: 116px; }
+.ev-sheet.all-day .when input[type=time] { display: none; }
+.ev-sheet .ev-cal { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; }
+.ev-sheet .ev-cal i { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.ev-sheet .ev-cal select { flex: 1; min-width: 0; height: 36px; border: 0; background: none; font-size: 14px; outline: none; }
+.ev-sheet .ev-wide { width: 100%; margin-bottom: 6px; }
+.ev-sheet textarea { display: block; width: 100%; resize: vertical; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 14px; line-height: 1.45; }
+.ev-sheet .sh-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.ev-sheet .sh-foot .primary { margin-left: auto; height: 42px; min-width: 110px; border-radius: 10px; font-size: 15px; }
+.ev-ro .ro-when { margin: 2px 0 10px; font-size: 13px; color: var(--muted); }
+.ev-ro .ro-why { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-size: 13px; line-height: 1.5; }
+.ev-ro .ro-cal { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+.ev-ro .ro-cal i { width: 10px; height: 10px; border-radius: 50%; }
+.ev-ro .ro-title { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.ev-ro button { width: 100%; height: 42px; border-radius: 10px; }
 .gcal-on { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 4px 0; }
 .gcal-on input, .gcal-row input { width: 18px; height: 18px; margin: 0; }
 .gcal-acc { margin-top: 10px; font-size: 12px; color: var(--faint); overflow-wrap: anywhere; }

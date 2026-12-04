@@ -1,0 +1,165 @@
+"""근무표에서 휴대폰 캘린더 일정 넣기·고치기·지우기 (YeYe홈 앱 1.44, 가짜 window.LedgerApp):
+고른 날 칸의 '＋ 일정' → 창(제목 없음·끝이 앞이면 막음, 시작을 옮기면 끝도 같이) → 저장하면 쓰기 권한을 묻고 허락하면 이어서 저장
+→ 일정을 누르면 고치기(종일·다른 캘린더) → 반복 일정은 보기만 + 캘린더 앱에서 열기 → 지우기 → 달력 칸 길게 누르기
+→ 뒤로가기(ledgerBack)로 창 닫기 → 휴대폰 폭 → 예전 앱(calendarSave 없음)은 '＋ 일정' 없음"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: F401  (경로)
+import tempfile, threading, socket, time, json
+from datetime import date
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
+    os.environ[name] = ''
+import storage, web_server
+from selenium.webdriver import Chrome
+from selenium.webdriver.chrome.options import Options
+
+storage.init_db()
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+BASE = f'http://127.0.0.1:{port}'
+srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+TODAY = date.today()
+T = TODAY.isoformat()
+OTHER = T[:8] + ('02' if TODAY.day == 1 else '01')      # 이 달의 다른 날 (길게 누르기)
+SHOTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_shots')
+
+FAKE = """
+window.__write = false; window.__calls = []; window.confirm = () => true;
+window.__ev = [
+  {id: '1', calId: '10', day: '%(T)s', endDay: '%(T)s', allDay: false, start: '10:00', end: '11:00', title: '치과', color: '#378ADD', begin: 1, recurring: false, editable: true, location: '', desc: ''},
+  {id: '2', calId: '10', day: '%(T)s', endDay: '%(T)s', allDay: false, start: '19:00', end: '20:00', title: '운동', color: '#D4537E', begin: 2, recurring: true, editable: true, location: '', desc: ''},
+];
+window.LedgerApp = {
+  version: () => '1.44', loggedIn() {}, dutyChanged() {}, setCalendarOn() {}, setCalendarShown() {}, askCalendar() {},
+  calendarState: () => JSON.stringify({on: true, allowed: true, write: window.__write, calendars: [
+    {id: '11', name: '가족', account: 'me@gmail.com', color: '#1D9E75', shown: true, writable: true},
+    {id: '10', name: 'me@gmail.com', account: 'me@gmail.com', color: '#378ADD', shown: true, writable: true},
+    {id: '12', name: '대한민국의 휴일', account: 'me@gmail.com', color: '#D85A30', shown: true, writable: false},
+    {id: '13', name: '숨긴 캘린더', account: 'me@gmail.com', color: '#888780', shown: false, writable: true}]}),
+  calendarEvents: (f, t) => JSON.stringify(window.__ev.filter(e => e.endDay >= f && e.day <= t)),
+  calendarSave: j => {
+    const b = JSON.parse(j); window.__calls.push(['save', b]);
+    if (!window.__write) return JSON.stringify({error: 'perm'});
+    if (b.id) { const e = window.__ev.find(x => x.id === b.id); Object.assign(e, b); if (b.allDay) { delete e.start; delete e.end; } }
+    else window.__ev.push({...b, id: String(100 + window.__ev.length), color: '#378ADD', begin: 3, recurring: false, editable: true});
+    return JSON.stringify({ok: true, id: '9'});
+  },
+  calendarDelete: id => { window.__calls.push(['del', id]); window.__ev = window.__ev.filter(e => e.id !== id); return '{"ok":true}'; },
+  askCalendarWrite: () => { window.__calls.push(['ask']); setTimeout(() => { window.__write = true; window.appCalendarChanged(); }, 150); },
+  calendarOpen: (id, b) => window.__calls.push(['open', id, b]),
+};
+""" % {'T': T}
+
+o = Options()
+for a in ['--headless=new', '--window-size=1280,900']:
+    o.add_argument(a)
+d = Chrome(options=o)
+js = d.execute_script
+vis = lambda i: js(f"const e = document.getElementById('{i}'); return !!e && !e.hidden && e.offsetHeight > 0")
+txt = lambda i: js(f"return document.getElementById('{i}').textContent.replace(/\\s+/g, ' ').trim()")
+val = lambda i: js(f"return document.getElementById('{i}').value")
+def setv(i, v, ev='change'):
+    js(f"const e = document.getElementById(arguments[0]); e.value = arguments[1]; e.dispatchEvent(new Event('input', {{bubbles: true}})); e.dispatchEvent(new Event('{ev}', {{bubbles: true}}))", i, v)
+def click(sel):
+    js("document.querySelector(arguments[0]).click()", sel)
+calls = lambda: js("return window.__calls")
+day_rows = lambda: js("return [...document.querySelectorAll('#day-sec .ev')].map(e => e.querySelector('.tt').textContent)")
+def ev_row(title):
+    js("[...document.querySelectorAll('#day-sec .ev')].find(e => e.querySelector('.tt').textContent.startsWith(arguments[0])).click()", title)
+try:
+    # 관리자 기기로 로그인, 사람 하나
+    d.get(BASE + '/stats/'); time.sleep(.5)
+    js("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
+    d.get(BASE + '/duty/'); time.sleep(1.2)
+    js("return fetch('/api/ledger/duty', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'person-add', name: '예예'})})"); time.sleep(.5)
+    d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': FAKE})
+    d.get(BASE + '/duty/'); time.sleep(1.5)
+    assert vis('roster') and vis('day-sec'), txt('day-sec') if vis('day-sec') else 'no day-sec'
+    assert day_rows() == ['치과', '운동· 반복'], day_rows()
+    assert js("return !!document.getElementById('ev-add')") and not vis('ev-wrap')
+
+    # ---- ＋ 일정: 오늘로 새 일정 창, 쓸 수 있고 달력에 보이는 캘린더만 (기본은 계정 이름 캘린더)
+    click('#ev-add'); time.sleep(.3)
+    assert vis('ev-wrap') and txt('ev-title') == '일정 넣기' and not vis('ev-del') and vis('ev-t1')
+    assert val('ev-d1') == T and val('ev-d2') == T
+    assert js("return [...document.getElementById('ev-cal').options].map(o => o.value)") == ['11', '10'] and val('ev-cal') == '10'
+    assert js("return window.appBusy()") is True
+    click('#ev-save'); time.sleep(.2)
+    assert '제목' in txt('ev-msg') and calls() == []
+    setv('ev-name', '회식', 'input')
+    setv('ev-t1', '18:00'); time.sleep(.1)
+    setv('ev-t2', '19:00')
+    setv('ev-t1', '18:30'); time.sleep(.1)                      # 시작을 옮기면 끝도 같이 (한 시간 그대로)
+    assert val('ev-t2') == '19:30', val('ev-t2')
+    setv('ev-t2', '17:00'); click('#ev-save'); time.sleep(.2)
+    assert '끝이 시작보다' in txt('ev-msg') and calls() == []
+    setv('ev-t2', '21:00'); setv('ev-loc', '을지로', 'input')
+    # 저장 → 쓰기 권한 없음 → 물음 → 허락하면 이어서 저장, 창 닫힘
+    click('#ev-save'); time.sleep(.1)
+    assert '권한' in txt('ev-msg') and vis('ev-wrap')
+    time.sleep(.6)
+    c = calls()
+    assert [x[0] for x in c] == ['save', 'ask', 'save'], c
+    assert c[2][1] == {'calId': '10', 'title': '회식', 'allDay': False, 'day': T, 'endDay': T, 'start': '18:30', 'end': '21:00', 'location': '을지로', 'desc': ''}, c[2][1]
+    assert not vis('ev-wrap') and '회식' in day_rows() and js("return localStorage.getItem('duty_ev_cal')") == '10'
+    assert js(f"return document.querySelector('#cal [data-day=\"{T}\"]').textContent").count('회식') == 1
+
+    # ---- 고치기: 치과 → 종일 + 가족 캘린더
+    js("window.__calls = []")
+    ev_row('치과'); time.sleep(.3)
+    assert txt('ev-title') == '일정 고치기' and vis('ev-del') and val('ev-name') == '치과' and val('ev-t1') == '10:00' and val('ev-cal') == '10'
+    click('#ev-kind [data-allday="1"]'); time.sleep(.1)
+    assert not vis('ev-t1') and js("return document.querySelector('#ev-kind .on').dataset.allday") == '1'
+    setv('ev-cal', '11'); click('#ev-save'); time.sleep(.3)
+    b = calls()[0][1]
+    assert b['id'] == '1' and b['allDay'] is True and b['calId'] == '11' and 'start' not in b, b
+    assert not vis('ev-wrap') and '종일' in js("return [...document.querySelectorAll('#day-sec .ev')].find(e => e.textContent.includes('치과')).textContent")
+
+    # ---- 반복 일정은 보기만 + 캘린더 앱에서 열기
+    ev_row('운동'); time.sleep(.3)
+    assert vis('ev-ro') and not vis('ev-form') and '반복 일정' in txt('ev-ro')
+    click('#ev-open'); time.sleep(.2)
+    assert calls()[-1] == ['open', '2', '2'] and not vis('ev-wrap')
+
+    # ---- 지우기 (확인 후)
+    ev_row('치과'); time.sleep(.3)
+    click('#ev-del'); time.sleep(.3)
+    assert calls()[-1] == ['del', '1'] and not vis('ev-wrap') and '치과' not in ' '.join(day_rows())
+
+    # ---- 달력 칸 길게 누르기 → 그날로 새 일정, 뒤의 click은 무시. 뒤로가기는 창부터 닫음
+    pt = "const c = document.querySelector(`#cal [data-day=\"${arguments[0]}\"]`), r = c.getBoundingClientRect();" \
+         "c.dispatchEvent(new PointerEvent(arguments[1], {bubbles: true, clientX: r.left + 5, clientY: r.top + 5, pointerType: 'touch', isPrimary: true}));"
+    js(pt, OTHER, 'pointerdown'); time.sleep(.8)
+    js(pt, OTHER, 'pointerup'); js("document.querySelector(`#cal [data-day=\"${arguments[0]}\"]`).click()", OTHER)
+    assert vis('ev-wrap') and val('ev-d1') == OTHER and val('ev-t1') == '09:00' and val('ev-t2') == '10:00', (val('ev-d1'), val('ev-t1'))
+    assert js("return document.querySelector('#cal .day.sel').dataset.day") == OTHER
+    assert js("return window.ledgerBack()") is True and not vis('ev-wrap') and js("return window.appBusy()") is False
+    # 짧게 누르면 창 없이 그 날만 고름
+    js(pt, T, 'pointerdown'); time.sleep(.1); js(pt, T, 'pointerup'); js(f"document.querySelector('#cal [data-day=\"{T}\"]').click()"); time.sleep(.7)
+    assert not vis('ev-wrap') and js("return document.querySelector('#cal .day.sel').dataset.day") == T
+    # 고치는 중에는 길게 눌러도 창 없음
+    click('#edit-fab'); js(pt, OTHER, 'pointerdown'); time.sleep(.8); js(pt, OTHER, 'pointerup')
+    assert not vis('ev-wrap')
+    js("window.ledgerBack()")
+
+    # ---- 휴대폰 폭: 창이 화면 안, 넘침 없음
+    d.set_window_size(400, 860); time.sleep(.5)
+    click('#ev-add'); time.sleep(.3)
+    assert js("const r = document.querySelector('.ev-sheet').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 1")
+    assert js("const r = document.getElementById('ev-save').getBoundingClientRect(); return r.bottom <= innerHeight && r.right <= innerWidth")
+    assert js("return document.documentElement.scrollWidth <= window.innerWidth")
+    os.makedirs(SHOTS, exist_ok=True)
+    d.save_screenshot(os.path.join(SHOTS, 'duty_event_sheet.png'))
+    click('#ev-close'); time.sleep(.2)
+    d.save_screenshot(os.path.join(SHOTS, 'duty_event_day.png'))
+    assert not vis('ev-wrap')
+
+    # ---- 예전 앱(1.43, calendarSave 없음): '＋ 일정' 없고 일정 줄도 그냥 글
+    js("delete window.LedgerApp.calendarSave; window.appCalendarChanged()"); time.sleep(.3)
+    assert not js("return !!document.getElementById('ev-add')") and not js("return !!document.querySelector('#day-sec [data-ev]')")
+    print('DUTY EVENTS E2E OK')
+finally:
+    d.quit()

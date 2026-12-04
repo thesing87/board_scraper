@@ -234,9 +234,18 @@ public class MainActivity extends Activity implements Updater.Host {
             }
             calendarChanged();
         }
+        if (code == ASK_CALENDAR_WRITE) {
+            // 허락하면 페이지가 기다리던 저장을 다시 함 (appCalendarChanged에서 calendarState().write를 봄)
+            if (!PhoneCalendar.canWrite(this) && System.currentTimeMillis() - askedCalendarAt < 500
+                    && !shouldShowRequestPermissionRationale(android.Manifest.permission.WRITE_CALENDAR)) {
+                toast("권한 → 캘린더에서 허용해 주세요");
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            }
+            calendarChanged();
+        }
     }
 
-    private static final int ASK_CALENDAR = 4, ASK_MIC = 6;
+    private static final int ASK_CALENDAR = 4, ASK_MIC = 6, ASK_CALENDAR_WRITE = 7;
 
     /** 노래 녹음 시작: 마이크 권한(과 알림 권한)이 없으면 먼저 물음 (허락하면 onRequestPermissionsResult에서 다시) */
     private void startKaraoke() {
@@ -297,6 +306,12 @@ public class MainActivity extends Activity implements Updater.Host {
     private void askCalendar() {
         askedCalendarAt = System.currentTimeMillis();
         requestPermissions(new String[]{android.Manifest.permission.READ_CALENDAR}, ASK_CALENDAR);
+    }
+
+    /** 캘린더 쓰기 권한 묻기 (근무표에서 일정을 처음 저장할 때, 1.44부터) */
+    private void askCalendarWrite() {
+        askedCalendarAt = System.currentTimeMillis();
+        requestPermissions(new String[]{android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR}, ASK_CALENDAR_WRITE);
     }
 
     /** 근무표 페이지에 캘린더 설정·권한이 바뀌었다고 알림 (일정을 새로 읽음) */
@@ -1298,6 +1313,7 @@ public class MainActivity extends Activity implements Updater.Host {
             try {
                 return new org.json.JSONObject().put("on", store.calendarOn())
                         .put("allowed", PhoneCalendar.allowed(MainActivity.this))
+                        .put("write", PhoneCalendar.canWrite(MainActivity.this))
                         .put("calendars", PhoneCalendar.calendars(MainActivity.this, store.calendarHidden())).toString();
             } catch (org.json.JSONException e) {
                 return "{}";
@@ -1338,6 +1354,55 @@ public class MainActivity extends Activity implements Updater.Host {
             } catch (org.json.JSONException e) {
                 return "null";
             }
+        }
+
+        // ---- 근무표에서 일정 넣기·고치기·지우기 (1.44부터, PhoneCalendar.save·delete)
+        /** json: {id?, calId, title, allDay, day, endDay, start, end, location, desc} → {ok, id} · {error:"perm"} · {error} */
+        @JavascriptInterface
+        public String calendarSave(String json) {
+            if (!fromLedger()) return "{\"error\":\"처리하지 못했어요\"}";
+            try {
+                return PhoneCalendar.save(MainActivity.this, new org.json.JSONObject(json));
+            } catch (org.json.JSONException e) {
+                return "{\"error\":\"처리하지 못했어요\"}";
+            }
+        }
+
+        @JavascriptInterface
+        public String calendarDelete(String id) {
+            if (!fromLedger()) return "{\"error\":\"처리하지 못했어요\"}";
+            try {
+                return PhoneCalendar.delete(MainActivity.this, Long.parseLong(id));
+            } catch (NumberFormatException e) {
+                return "{\"error\":\"처리하지 못했어요\"}";
+            }
+        }
+
+        /** 쓰기 권한 묻기 (허락·거절 뒤 appCalendarChanged) */
+        @JavascriptInterface
+        public void askCalendarWrite() {
+            if (!fromLedger()) return;
+            ui.post(MainActivity.this::askCalendarWrite);
+        }
+
+        /** 캘린더 앱에서 그 일정 열기 (반복 일정·읽기 전용 일정). begin: 그날 반복의 시작 시각(ms) */
+        @JavascriptInterface
+        public void calendarOpen(String id, String begin) {
+            if (!fromLedger()) return;
+            ui.post(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, android.content.ContentUris.withAppendedId(
+                            android.provider.CalendarContract.Events.CONTENT_URI, Long.parseLong(id)));
+                    try {
+                        long b = Long.parseLong(begin);
+                        if (b > 0) i.putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, b);
+                    } catch (NumberFormatException ignored) {
+                    }
+                    startActivity(i);
+                } catch (ActivityNotFoundException | NumberFormatException e) {
+                    toast("일정을 열 캘린더 앱이 없어요");
+                }
+            });
         }
 
         @JavascriptInterface

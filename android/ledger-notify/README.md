@@ -141,6 +141,12 @@
   페이지의 일정 칸 높이는 px로 막지 않고 줄 수(line-clamp)와 `lh`로만 정함 — 휴대폰 글자 크기를 키우면 px 높이에서 둘째 줄 아래가 잘렸음
 - 설정에서 캘린더마다 보이기·숨기기 (휴대폰 캘린더 앱에서 숨긴 캘린더는 목록에서 뺌). 반복 일정은 날마다
 - 페이지는 `LedgerApp.calendarState()`·`calendarEvents(from, to)`·`setCalendarOn`·`setCalendarShown`·`askCalendar`를 부르고, 앱은 권한·설정이 바뀌거나 앱으로 돌아오면 `window.appCalendarChanged()`를 부름. 브라우저·예전 앱(1.15까지)에서는 아무것도 안 바뀜
+- 일정 넣기·고치기·지우기 (1.44부터, `WRITE_CALENDAR`): 근무표 달력 아래 고른 날 칸의 '＋ 일정'·달력 칸 길게 누르기로 넣고, 일정 줄을 누르면 고치기·지우기.
+  창에서 제목·종일/시간·시작·끝·캘린더(쓸 수 있고 달력에 보이는 것만, 처음엔 계정 이름 캘린더, 다음엔 마지막에 고른 것)·장소·메모.
+  `LedgerApp.calendarSave(json)`·`calendarDelete(id)` → `PhoneCalendar.save`·`delete`가 `CalendarContract.Events`에 바로 씀 (구글 캘린더면 동기화돼 다른 기기에도).
+  쓰기 권한이 없으면 `{error:'perm'}` → 페이지가 `askCalendarWrite()` → 허락하면 `appCalendarChanged`에서 `calendarState().write`를 보고 이어서 저장.
+  반복 일정(RRULE·RDATE·예외)과 읽기 전용 캘린더의 일정은 고치지 않고 보기만 + '캘린더 앱에서 열기'(`calendarOpen(id, begin)`), 앱도 한 번 더 막음.
+  캘린더를 바꿔 고치면 새 캘린더에 넣고 원래 것을 지움. 일정 응답에 `id`·`calId`·`begin`·`recurring`·`editable`·`location`·`desc`를 더함. 예전 앱은 '＋ 일정' 없음
 
 ## 앱 화면 (1.2부터)
 

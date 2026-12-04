@@ -384,14 +384,233 @@
         sec.hidden = !st.cal || !day || st.editing || st.dview !== 'cal' || !(st.data.people || []).length;
         if (sec.hidden) return;
         const t = typeOf(st.data.days[day]), list = st.cal[day] || [];
-        const h = holOf(day);
+        const h = holOf(day), w = canWriteEv();
         sec.innerHTML = `<div class="day-head"><b>${short(day)}${day === st.data.today ? ' · 오늘' : ''}</b>`
             + (h ? `<span class="hl">${esc(h.name)}</span>` : '')
             + (t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span><span class="tn">${esc(t.name)}${timeOf(t) ? ' ' + timeOf(t) : ''}</span>` : '')
+            + (w ? '<button type="button" class="small ev-add" id="ev-add">＋ 일정</button>' : '')
             + '</div>'
-            + (list.length ? list.map(e => `<div class="ev"><i style="background:${esc(e.color)}"></i><span class="tm">${evTime(e, day)}</span><span class="tt">${esc(e.title)}</span></div>`).join('')
-                : '<p class="hint">캘린더 일정이 없어요</p>');
+            + (list.length ? list.map((e, i) => `<div class="ev"${w && e.id ? ` data-ev="${i}" role="button" aria-label="${esc(e.title)} 일정 ${e.recurring || e.editable === false ? '보기' : '고치기'}"` : ''}><i style="background:${esc(e.color)}"></i><span class="tm">${evTime(e, day)}</span><span class="tt">${esc(e.title)}${e.recurring ? '<span class="rep">· 반복</span>' : ''}</span>${w && e.id ? '<span class="go" aria-hidden="true">›</span>' : ''}</div>`).join('')
+                : `<p class="hint">${w ? '캘린더 일정이 없어요 · 달력 칸을 길게 눌러도 일정을 넣을 수 있어요' : '캘린더 일정이 없어요'}</p>`);
     }
+    $('day-sec').addEventListener('click', e => {
+        const day = selDay();
+        if (!day || !canWriteEv()) return;
+        if (e.target.closest('#ev-add')) { openEv({ day }); return; }
+        const row = e.target.closest('[data-ev]');
+        const ev = row && (st.cal[day] || [])[Number(row.dataset.ev)];
+        if (ev) openEv({ day, ev });
+    });
+
+    // ==========================================
+    // 일정 넣기·고치기·지우기 (YeYe홈 앱 1.44부터): 휴대폰 캘린더에 바로 저장 (LedgerApp.calendarSave·calendarDelete).
+    // 반복 일정·고칠 수 없는 캘린더의 일정은 보기만 하고 캘린더 앱에서 열기. 처음 저장할 때 앱이 쓰기 권한을 물음 (허락하면 이어서 저장)
+    // ==========================================
+    const EV_CAL_KEY = 'duty_ev_cal';    // 마지막으로 고른 캘린더
+    const canWriteEv = () => !!st.cal && appHas('calendarSave');
+    const ev = { open: false, edit: null, allDay: false, wait: null, cals: [] };
+    const evDt = (d, t) => { const [h, m] = (t || '00:00').split(':').map(Number); const x = parse(d); x.setHours(h, m); return x.getTime(); };
+    const hm = ms => { const x = new Date(ms); return `${pad(x.getHours())}:${pad(x.getMinutes())}`; };
+    function evCalendars() {
+        let s = null;
+        try { s = JSON.parse(window.LedgerApp.calendarState()); } catch (e) { s = null; }
+        const all = ((s && s.calendars) || []).filter(c => c.writable !== false);
+        // 달력에 보이는 캘린더부터 (숨긴 캘린더에 넣으면 달력에 안 보임). 보이는 것이 없으면 쓸 수 있는 모두
+        const shown = all.filter(c => c.shown);
+        return shown.length ? shown : all;
+    }
+    function evRenderCals(want) {
+        const cals = ev.cals;
+        const last = storageGet(EV_CAL_KEY, '');
+        const pick = [want, last].find(id => id && cals.some(c => c.id === id))
+            || (cals.find(c => c.name === c.account) || cals[0] || {}).id || '';   // 구글 계정의 기본 캘린더(이름이 계정)
+        $('ev-cal').innerHTML = cals.length ? cals.map(c => `<option value="${esc(c.id)}"${c.id === pick ? ' selected' : ''}>${esc(c.name)}${c.account && c.account !== c.name ? ` · ${esc(c.account)}` : ''}</option>`).join('')
+            : '<option value="">(일정을 넣을 수 있는 캘린더가 없어요)</option>';
+        evDot();
+    }
+    function evDot() {
+        const c = ev.cals.find(x => x.id === $('ev-cal').value);
+        $('ev-cal-dot').style.background = c ? c.color : 'transparent';
+    }
+    function evKind(allDay) {
+        ev.allDay = allDay;
+        document.querySelectorAll('#ev-kind [data-allday]').forEach(b => b.classList.toggle('on', (b.dataset.allday === '1') === allDay));
+        document.querySelector('.ev-sheet').classList.toggle('all-day', allDay);
+    }
+    // o: {day} 새 일정, {day, ev} 고치기 (반복·읽기 전용이면 보기만)
+    function openEv(o) {
+        const e = o.ev || null;
+        ev.edit = e;
+        ev.wait = null;
+        ev.open = true;
+        $('ev-msg').textContent = '';
+        $('ev-wrap').hidden = false;
+        if (e && (e.recurring || e.editable === false)) { evReadOnly(e); return; }
+        $('ev-form').hidden = false;
+        $('ev-ro').hidden = true;
+        $('ev-title').textContent = e ? '일정 고치기' : '일정 넣기';
+        $('ev-del').hidden = !e;
+        ev.cals = evCalendars();
+        evRenderCals(e && e.calId);
+        if (e) {
+            $('ev-name').value = e.title === '(제목 없음)' ? '' : e.title;
+            evKind(!!e.allDay);
+            $('ev-d1').value = e.day; $('ev-d2').value = e.endDay;
+            $('ev-t1').value = e.start || '09:00'; $('ev-t2').value = e.end || '10:00';
+            $('ev-loc').value = e.location || ''; $('ev-desc').value = e.desc || '';
+        } else {
+            // 오늘이면 다음 정시, 다른 날은 9시부터 한 시간
+            const now = new Date(), today = o.day === st.data.today;
+            const s = today ? Math.min(now.getHours() + 1, 23) * 60 : 9 * 60;
+            $('ev-name').value = '';
+            evKind(false);
+            $('ev-d1').value = $('ev-d2').value = o.day;
+            $('ev-t1').value = fromMin(s); $('ev-t2').value = fromMin(Math.min(s + 60, 23 * 60 + 59));
+            $('ev-loc').value = $('ev-desc').value = '';
+        }
+        ev.start = evDt($('ev-d1').value, $('ev-t1').value);
+        if (!e) setTimeout(() => $('ev-name').focus(), 50);
+    }
+    function evReadOnly(e) {
+        $('ev-form').hidden = true;
+        $('ev-ro').hidden = false;
+        $('ev-title').textContent = '일정';
+        const cal = (evCalendarsAll().find(c => c.id === e.calId) || {});
+        $('ev-ro').innerHTML = `<div class="ro-title">${esc(e.title)}</div>
+            <div class="ro-when">${e.day === e.endDay ? short(e.day) : `${short(e.day)} ~ ${short(e.endDay)}`} · ${e.allDay ? '종일' : `${e.start}–${e.end}`}${e.location ? ` · ${esc(e.location)}` : ''}</div>
+            ${cal.name ? `<div class="ro-cal"><i style="background:${esc(cal.color)}"></i>${esc(cal.name)}</div>` : ''}
+            <p class="ro-why">${e.recurring ? '반복 일정이라 근무표에서는 고칠 수 없어요. 이 날만 고칠지 모두 고칠지는 캘린더 앱에서 정해 주세요.' : '이 캘린더의 일정은 고칠 수 없어요.'}</p>
+            ${appHas('calendarOpen') ? '<button type="button" id="ev-open">캘린더 앱에서 열기</button>' : ''}`;
+    }
+    function evCalendarsAll() {
+        try { return (JSON.parse(window.LedgerApp.calendarState()).calendars || []); } catch (e) { return []; }
+    }
+    function closeEv() {
+        ev.open = false;
+        ev.wait = null;
+        ev.edit = null;
+        $('ev-wrap').hidden = true;
+        document.activeElement && document.activeElement.blur && document.activeElement.blur();
+    }
+    // 시작을 옮기면 끝도 같은 만큼 (길이 그대로)
+    function evStartMoved() {
+        const s = evDt($('ev-d1').value, ev.allDay ? '00:00' : $('ev-t1').value);
+        if (!$('ev-d1').value || Number.isNaN(s)) return;
+        const prev = ev.start;
+        ev.start = s;
+        if (prev == null || Number.isNaN(prev) || !$('ev-d2').value) return;
+        const end = evDt($('ev-d2').value, $('ev-t2').value) + (s - prev);
+        if (Number.isNaN(end)) return;
+        const d = new Date(end);
+        $('ev-d2').value = ymd(d);
+        if (!ev.allDay) $('ev-t2').value = hm(end);
+    }
+    $('ev-d1').addEventListener('change', evStartMoved);
+    $('ev-t1').addEventListener('change', evStartMoved);
+    $('ev-kind').addEventListener('click', e => {
+        const b = e.target.closest('[data-allday]');
+        if (b) { evKind(b.dataset.allday === '1'); ev.start = evDt($('ev-d1').value, ev.allDay ? '00:00' : $('ev-t1').value); }
+    });
+    $('ev-cal').addEventListener('change', evDot);
+    $('ev-close').addEventListener('click', closeEv);
+    $('ev-wrap').addEventListener('click', e => {
+        if (e.target === $('ev-wrap')) closeEv();   // 바깥(어두운 곳)을 누르면 닫음
+        if (e.target.id === 'ev-open' && ev.edit) { try { window.LedgerApp.calendarOpen(ev.edit.id, String(ev.edit.begin || 0)); } catch (err) { /* 예전 앱 */ } closeEv(); }
+    });
+    ['ev-name', 'ev-d1', 'ev-d2', 'ev-t1', 'ev-t2'].forEach(id => $(id).addEventListener('input', () => { $('ev-msg').textContent = ''; }));
+    $('ev-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+
+    function evBody() {
+        const title = $('ev-name').value.trim(), d1 = $('ev-d1').value, d2 = $('ev-d2').value, t1 = $('ev-t1').value, t2 = $('ev-t2').value;
+        if (!title) return { err: '제목을 넣어 주세요.', focus: 'ev-name' };
+        if (!d1 || !d2 || (!ev.allDay && (!t1 || !t2))) return { err: '날짜와 시간을 넣어 주세요.' };
+        if (ev.allDay ? d2 < d1 : evDt(d2, t2) <= evDt(d1, t1)) return { err: '끝이 시작보다 늦어야 해요.', focus: 'ev-d2' };
+        if (!$('ev-cal').value) return { err: '일정을 넣을 수 있는 캘린더가 없어요. 휴대폰 설정 > 계정에서 구글 캘린더 동기화를 켜 주세요.' };
+        return {
+            body: {
+                ...(ev.edit ? { id: ev.edit.id } : {}), calId: $('ev-cal').value, title, allDay: ev.allDay,
+                day: d1, endDay: d2, ...(ev.allDay ? {} : { start: t1, end: t2 }),
+                location: $('ev-loc').value.trim(), desc: $('ev-desc').value.trim(),
+            },
+        };
+    }
+    // 앱의 답 {ok} · {error:'perm'} · {error}
+    function evAnswer(raw, what) {
+        let r = null;
+        try { r = JSON.parse(raw); } catch (e) { r = null; }
+        if (r && r.ok) return r;
+        if (r && r.error === 'perm') {
+            // 쓰기 권한을 물음 → 허락하면 appCalendarChanged에서 이어서
+            ev.wait = what;
+            $('ev-msg').textContent = '캘린더에 저장하려면 권한을 허용해 주세요.';
+            try { window.LedgerApp.askCalendarWrite(); } catch (e) { /* 예전 앱 */ }
+            return null;
+        }
+        $('ev-msg').textContent = (r && r.error) || '처리하지 못했어요.';
+        if (r && /없어졌/.test(r.error)) { loadEvents(); renderCal(); renderDay(); }
+        return null;
+    }
+    function evDone(day) {
+        closeEv();
+        if (day && !day.startsWith(st.month)) { st.month = day.slice(0, 7); st.sel = day; load(); return; }
+        if (day) st.sel = day;
+        loadEvents();
+        renderCal();
+        renderDay();
+    }
+    function saveEv() {
+        const { err, focus, body } = evBody();
+        if (err) { $('ev-msg').textContent = err; if (focus) $(focus).focus(); return; }
+        $('ev-msg').textContent = '';
+        let raw = null;
+        try { raw = window.LedgerApp.calendarSave(JSON.stringify(body)); } catch (e) { raw = null; }
+        if (!evAnswer(raw, 'save')) return;
+        storageSet(EV_CAL_KEY, body.calId);
+        evDone(body.day);
+    }
+    function deleteEv(asked) {
+        const e = ev.edit;
+        if (!e) return;
+        if (!asked && !confirm(`'${e.title}' 일정을 지울까요? 휴대폰 캘린더(구글 캘린더)에서도 지워져요.`)) return;
+        let raw = null;
+        try { raw = window.LedgerApp.calendarDelete(e.id); } catch (err) { raw = null; }
+        if (!evAnswer(raw, 'delete')) return;
+        evDone(selDay());
+    }
+    $('ev-save').addEventListener('click', saveEv);
+    $('ev-del').addEventListener('click', () => deleteEv(false));
+    // 권한을 허락하고 돌아오면 기다리던 저장·지우기를 이어서 (appCalendarChanged가 부름)
+    function evPermBack() {
+        if (!ev.open || !ev.wait) return;
+        let s = null;
+        try { s = JSON.parse(window.LedgerApp.calendarState()); } catch (e) { s = null; }
+        if (!s || !s.write) return;
+        const what = ev.wait;
+        ev.wait = null;
+        if (what === 'save') saveEv(); else deleteEv(true);
+    }
+
+    // 달력 칸을 길게 누르면 그날로 새 일정 (고치는 중이 아닐 때). 길게 누른 뒤의 click은 무시
+    let lp = null;
+    $('cal').addEventListener('pointerdown', e => {
+        lp = null;
+        if (st.editing || !canWriteEv() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        const cell = e.target.closest('[data-day]');
+        if (!cell) return;
+        const day = cell.dataset.day, me = { x: e.clientX, y: e.clientY, fired: false };
+        me.t = setTimeout(() => {
+            me.fired = true;
+            st.sel = day;
+            renderCal(); renderDay();
+            try { if (navigator.vibrate) navigator.vibrate(15); } catch (err) { /* 진동 없음 */ }
+            openEv({ day });
+        }, 550);
+        lp = me;
+    });
+    const lpStop = () => { if (lp) clearTimeout(lp.t); };
+    $('cal').addEventListener('pointermove', e => { if (lp && !lp.fired && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) lpStop(); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => $('cal').addEventListener(t, lpStop));
+    $('cal').addEventListener('contextmenu', e => { if (canWriteEv() && !st.editing) e.preventDefault(); });
     // 근무표 설정 > 구글 캘린더 (앱 안에서만)
     function renderGcal() {
         const inApp = !!window.LedgerApp;
@@ -413,7 +632,9 @@
                 return `${head}<label class="gcal-row"><input type="checkbox" data-gcal="${esc(c.id)}"${c.shown ? ' checked' : ''}><i style="background:${esc(c.color)}"></i>${esc(c.name)}</label>`;
             }).join('');
         }
-        html += '<p class="hint">휴대폰에 연결된 계정의 캘린더를 읽기만 하고 서버로 보내지 않아요. 그래서 이 휴대폰에서만 보여요.</p>';
+        html += appHas('calendarSave')
+            ? '<p class="hint">휴대폰에 연결된 계정의 캘린더를 읽고, 근무표에서 넣은 일정은 그 캘린더(구글 캘린더 등)에 저장해요. 서버로는 보내지 않아서 근무표에서는 이 휴대폰에서만 보여요.</p>'
+            : '<p class="hint">휴대폰에 연결된 계정의 캘린더를 읽기만 하고 서버로 보내지 않아요. 그래서 이 휴대폰에서만 보여요.</p>';
         $('gcal-body').innerHTML = html;
     }
     $('gcal-body').addEventListener('change', e => {
@@ -431,6 +652,7 @@
         loadEvents();
         if ((st.data.people || []).length) { renderCal(); renderDay(); }
         renderGcal();
+        evPermBack();
     };
 
     function renderBrush() {
@@ -524,6 +746,7 @@
     $('cal').addEventListener('click', e => {
         const cell = e.target.closest('[data-day]');
         if (!cell) return;
+        if (lp && lp.fired) { lp = null; return; }   // 길게 눌러 일정 창을 연 뒤의 click
         if (!st.editing) {
             // 캘린더를 켰으면 그날 일정을 아래에 (근무를 바꾸려면 연필 단추)
             if (st.cal) { st.sel = cell.dataset.day; $('cal-msg').textContent = ''; renderCal(); renderDay(); return; }
@@ -849,8 +1072,9 @@
     // ==========================================
     // 앱의 뒤로가기 (YeYe홈 앱이 부름): 열린 것을 하나씩 닫고, 닫을 게 없으면 false
     // ==========================================
-    window.appBusy = () => !$('set-view').hidden || !!st.adding || !!st.editing;   // 앱(1.30부터)의 좌우 밀기·새로고침을 막음
+    window.appBusy = () => !$('set-view').hidden || !!st.adding || !!st.editing || ev.open;   // 앱(1.30부터)의 좌우 밀기·새로고침을 막음
     window.ledgerBack = () => {
+        if (ev.open) { closeEv(); return true; }
         if (!$('set-view').hidden) { if (okToLeave()) closeSettings(); return true; }
         if (st.adding) { openAdd(false); return true; }
         if (st.editing) { setEditing(false); return true; }
@@ -859,7 +1083,7 @@
         return false;
     };
     // 앱(YeYe홈)이 부름: 위쪽 '설정' → 근무표 설정, 다른 탭으로 감 → 고치기 끝
-    window.appOpenSettings = () => { if (!st.me) return false; flush(); openSettings(); return true; };
+    window.appOpenSettings = () => { if (!st.me) return false; if (ev.open) closeEv(); flush(); openSettings(); return true; };
     window.appTabHidden = () => { if (st.editing) setEditing(false); else flush(); };
     // 앱(1.25부터)이 부름: 한 달 위젯에서 날짜를 누름 → 그 사람·그 달로 가서 그날을 고름 (아래에 그날 근무·일정)
     window.appOpenDay = async (day, person) => {
@@ -867,6 +1091,7 @@
         // 앱을 막 열었으면 로그인·처음 읽기가 끝날 때까지 잠깐 기다림 (그 뒤에 그 날짜로)
         for (let i = 0; i < 40 && !(st.me && st.data); i++) await new Promise(r => setTimeout(r, 250));
         if (!st.me || !st.data) return false;
+        if (ev.open) closeEv();
         if (!$('set-view').hidden) closeSettings();
         if (st.editing) setEditing(false);
         await flush();

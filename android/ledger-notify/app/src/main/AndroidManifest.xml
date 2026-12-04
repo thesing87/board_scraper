@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 근무표 달력에 휴대폰 캘린더(구글 캘린더 등) 일정 보이기 (읽기만, 근무표 설정에서 켤 때 물음) -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- 근무표에서 일정 넣기·고치기·지우기 (1.44부터, 처음 저장할 때 물음) -->
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <!-- 노래 탭의 노래방 녹음 (1.42부터, 녹음 시작을 누를 때 물음). 화면이 꺼져도 녹음하도록 마이크 포그라운드 서비스 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
