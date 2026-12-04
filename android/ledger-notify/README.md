@@ -147,6 +147,8 @@
   쓰기 권한이 없으면 `{error:'perm'}` → 페이지가 `askCalendarWrite()` → 허락하면 `appCalendarChanged`에서 `calendarState().write`를 보고 이어서 저장.
   반복 일정(RRULE·RDATE·예외)과 읽기 전용 캘린더의 일정은 고치지 않고 보기만 + '캘린더 앱에서 열기'(`calendarOpen(id, begin)`), 앱도 한 번 더 막음.
   캘린더를 바꿔 고치면 새 캘린더에 넣고 원래 것을 지움. 일정 응답에 `id`·`calId`·`begin`·`recurring`·`editable`·`location`·`desc`를 더함. 예전 앱은 '＋ 일정' 없음
+- 1.45: 앱에서 막 넣은 일정은 동기화 전까지 `STATUS`가 NULL이라 `STATUS != 취소` 조건에서 빠져 바로 안 보였음 → 읽을 때 `STATUS IS NULL OR != 취소`, 넣을 때 `STATUS_CONFIRMED`.
+  종일 일정은 하루짜리도 여러 날 일정처럼 색을 채운 띠로 (페이지 `isBar`, 한 달 위젯 `Ev.multi()`). 시간 일정만 칸 안 옅은 줄
 
 ## 앱 화면 (1.2부터)
 

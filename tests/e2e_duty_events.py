@@ -117,6 +117,13 @@ try:
     b = calls()[0][1]
     assert b['id'] == '1' and b['allDay'] is True and b['calId'] == '11' and 'start' not in b, b
     assert not vis('ev-wrap') and '종일' in js("return [...document.querySelectorAll('#day-sec .ev')].find(e => e.textContent.includes('치과')).textContent")
+    # 하루짜리 종일 일정도 여러 날 일정처럼 색을 채운 띠 (칸 안 옅은 줄이 아님), 시간 일정은 칸 안 줄 그대로
+    bars = js("return [...document.querySelectorAll('#cal .evbar')].map(b => [b.textContent, b.classList.contains('head') && b.classList.contains('tail'), getComputedStyle(b).backgroundColor])")
+    assert any(t == '치과' and ends for t, ends, _ in bars), bars
+    assert js(f"return [...document.querySelectorAll('#cal [data-day=\"{T}\"] .evc:not(.sp)')].map(c => c.textContent)") == ['18:30회식', '19:00운동'], \
+        js(f"return [...document.querySelectorAll('#cal [data-day=\"{T}\"] .evc:not(.sp)')].map(c => c.textContent)")
+    bar = js("const b = [...document.querySelectorAll('#cal .evbar')].find(b => b.textContent === '치과'), c = document.querySelector(`#cal [data-day=\"${arguments[0]}\"]`).getBoundingClientRect(), r = b.getBoundingClientRect(); return [r.left >= c.left, r.right <= c.right, r.top >= c.top, r.bottom <= c.bottom]", T)
+    assert all(bar), bar                                                # 그 날 칸 안에
 
     # ---- 반복 일정은 보기만 + 캘린더 앱에서 열기
     ev_row('운동'); time.sleep(.3)

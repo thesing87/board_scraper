@@ -91,7 +91,9 @@ final class PhoneCalendar {
                 CalendarContract.Instances.ORIGINAL_ID, CalendarContract.Instances.CALENDAR_ACCESS_LEVEL,
                 CalendarContract.Instances.EVENT_LOCATION, CalendarContract.Instances.DESCRIPTION};
         try (Cursor q = c.getContentResolver().query(b.build(), cols,
-                CalendarContract.Instances.VISIBLE + "=1 AND " + CalendarContract.Instances.STATUS + "!=" + CalendarContract.Instances.STATUS_CANCELED,
+                // 상태가 빈(NULL) 일정도: 앱에서 막 넣은 일정은 동기화 전까지 STATUS가 비어 있어 '!= 취소'만으로는 빠졌음 (1.45)
+                CalendarContract.Instances.VISIBLE + "=1 AND (" + CalendarContract.Instances.STATUS + " IS NULL OR "
+                        + CalendarContract.Instances.STATUS + "!=" + CalendarContract.Instances.STATUS_CANCELED + ")",
                 null, CalendarContract.Instances.BEGIN)) {
             while (q != null && q.moveToNext()) {
                 if (hidden.contains(String.valueOf(q.getLong(4)))) continue;
@@ -213,6 +215,7 @@ final class PhoneCalendar {
                 // 다른 캘린더로: 새로 넣은 뒤 원래 것을 지움
             }
             v.put(CalendarContract.Events.CALENDAR_ID, calId);
+            v.put(CalendarContract.Events.STATUS, CalendarContract.Events.STATUS_CONFIRMED);   // 상태를 비워 두면 동기화 전까지 일정 목록에서 빠졌음 (1.45)
             Uri u = r.insert(CalendarContract.Events.CONTENT_URI, v);
             if (u == null) return err("저장하지 못했어요");
             if (id > 0) r.delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id), null, null);

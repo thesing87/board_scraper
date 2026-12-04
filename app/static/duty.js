@@ -268,14 +268,16 @@
     // 칸 안 일정 줄 수: 휴대폰 3줄, 넓은 화면 4줄 (여러 날 일정 띠도 한 줄씩 차지)
     const evMax = () => (window.matchMedia('(max-width: 560px)').matches ? 3 : 4);
 
+    // 색을 채운 띠로 그릴 일정: 여러 날 일정과 종일 일정 (하루짜리 종일 일정도). 나머지(시간 일정)는 칸 안 옅은 줄
+    const isBar = e => e.day !== e.endDay || !!e.allDay;
     /**
-     * 여러 날 일정을 주마다 조각 내어 줄(lane)을 정함 (삼성 달력처럼): 먼저 시작한 것, 같으면 긴 것부터 위 줄.
+     * 띠 일정(여러 날·종일)을 주마다 조각 내어 줄(lane)을 정함 (삼성 달력처럼): 먼저 시작한 것, 같으면 긴 것부터 위 줄.
      * 같은 일정은 그 주 안에서 늘 같은 줄. 반환: [{e, a, b, lane, head, tail}] (a~b는 이 달의 날짜 숫자)
      */
     function weekSegments(first, last) {
         const from = `${st.month}-01`, to = `${st.month}-${pad(last)}`;
         const seen = new Set(), multi = [];
-        for (const k of Object.keys(st.cal)) for (const e of st.cal[k]) if (e.day !== e.endDay && !seen.has(e)) { seen.add(e); multi.push(e); }
+        for (const k of Object.keys(st.cal)) for (const e of st.cal[k]) if (isBar(e) && !seen.has(e)) { seen.add(e); multi.push(e); }
         multi.sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0) || (x.endDay > y.endDay ? -1 : x.endDay < y.endDay ? 1 : 0));
         const num = v => Number(v.slice(8)), used = {}, segs = [];
         for (const e of multi) {
@@ -295,7 +297,7 @@
     // 칸 안 일정: 여러 날 일정 띠 자리(빈 줄, 이름이 두 줄인 띠는 두 줄) 다음에 하루 일정 이름 (캘린더 색 띠), 넘치면 +n.
     // 줄 수(max)는 한 줄짜리 기준 — 두 줄짜리 띠는 두 칸을 씀. 시간 있는 일정은 시작 시각을 앞에 (휴대폰처럼 칸이 좁으면 CSS가 시각을 숨김)
     function evCell(key, day, max, week) {
-        const singles = (st.cal[key] || []).filter(e => e.day === e.endDay);
+        const singles = (st.cal[key] || []).filter(e => !isBar(e));
         const over = (st.segs || []).filter(g => g.a <= day && day <= g.b);
         const lanes = over.reduce((n, g) => Math.max(n, g.lane + 1), 0);
         let used = 0, spacers = '', shownLanes = 0;

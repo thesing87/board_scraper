@@ -464,9 +464,9 @@ final class DutyWidgets {
         boolean allDay;
         int color;
 
-        /** 이틀 이상 이어지는 일정 (한 달 위젯에서는 칸을 가로지르는 띠) */
+        /** 색을 채운 띠로 그릴 일정: 이틀 이상 이어지는 일정과 종일 일정(하루짜리도, 1.45부터). 한 달 위젯에서는 칸을 가로지르는 띠 */
         boolean multi() {
-            return !day.equals(endDay);
+            return !day.equals(endDay) || allDay;
         }
     }
 
