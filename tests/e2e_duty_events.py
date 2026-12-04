@@ -96,6 +96,26 @@ try:
     click('#ev-close'); time.sleep(.2)
     click(f'#cal [data-day="{T}"]'); time.sleep(.3)
     assert not vis('ev-wrap') and '한 번 더 누르면' not in txt('day-sec')
+    # 일정이 있는 날을 한 번 더 누르면 일정 넣기 대신 그날 팝업 (근무·일정, 일정을 누르면 고치기, ＋ 일정 넣기)
+    pop_rows = lambda: js("return [...document.querySelectorAll('#dp .ev')].map(e => e.querySelector('.tt').textContent)")
+    click(f'#cal [data-day="{T}"]'); time.sleep(.3)
+    assert vis('dp-wrap') and not vis('ev-wrap') and pop_rows() == ['치과', '운동· 반복'], pop_rows()
+    assert txt('dp').startswith(f'{m}/{dd}') and '오늘' in txt('dp') and vis('dp-add') and js("return window.appBusy()") is True
+    assert js("return window.ledgerBack()") is True and not vis('dp-wrap') and js("return window.appBusy()") is False
+    click(f'#cal [data-day="{T}"]'); time.sleep(.3)
+    js("[...document.querySelectorAll('#dp .ev')].find(e => e.textContent.includes('치과')).click()"); time.sleep(.3)
+    assert not vis('dp-wrap') and vis('ev-wrap') and txt('ev-title') == '일정 고치기' and val('ev-name') == '치과'
+    click('#ev-close'); time.sleep(.2)
+    click(f'#cal [data-day="{T}"]'); time.sleep(.3)
+    click('#dp-add'); time.sleep(.3)
+    assert not vis('dp-wrap') and vis('ev-wrap') and txt('ev-title') == '일정 넣기' and val('ev-d1') == T
+    click('#ev-close'); time.sleep(.2)
+    click(f'#cal [data-day="{T}"]'); time.sleep(.3)
+    click('#dp-wrap'); time.sleep(.2)                                  # 바깥을 누르면 닫힘
+    assert not vis('dp-wrap')
+    click(f'#cal [data-day="{T}"]'); time.sleep(.3)
+    click('#dp-close'); time.sleep(.2)
+    assert not vis('dp-wrap') and js("return document.querySelector('#cal .day.sel').dataset.day") == T
     # 근무를 고치는 중·고친 기록에서는 ＋ 없음 (고치는 중엔 날짜를 눌러도 일정 창 없음)
     click('#dnav [data-dv="edit"]'); time.sleep(.2)
     assert not vis('ev-fab') and not vis('ev-fab-tag')
@@ -188,6 +208,11 @@ try:
     click('#ev-close'); time.sleep(.2)
     d.save_screenshot(os.path.join(SHOTS, 'duty_event_day.png'))
     assert not vis('ev-wrap')
+    # 날짜 팝업도 화면 안 (오늘은 이미 고른 날 → 한 번 더)
+    click(f'#cal [data-day="{T}"]'); time.sleep(.3)
+    assert vis('dp-wrap') and js("const r = document.getElementById('dp').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight")
+    d.save_screenshot(os.path.join(SHOTS, 'duty_event_pop.png'))
+    js("window.ledgerBack()"); time.sleep(.2)
 
     # ---- 예전 앱(1.43, calendarSave 없음): '＋ 일정' 없고 일정 줄도 그냥 글
     js("delete window.LedgerApp.calendarSave; window.appCalendarChanged()"); time.sleep(.3)

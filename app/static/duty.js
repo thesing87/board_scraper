@@ -183,6 +183,7 @@
         if (b.dataset.dv === 'set') { if ($('set-view').hidden) { await flush(); openSettings(); } return; }
         if (!$('set-view').hidden && !okToLeave()) return;
         if (ev.open) closeEv();
+        if (dp.day) closeDayPop();
         const editing = b.dataset.dv === 'edit';
         if (!$('set-view').hidden) closeSettings();
         if (st.dview !== (editing ? 'cal' : b.dataset.dv)) window.scrollTo(0, 0);
@@ -394,21 +395,51 @@
         $('ev-fab').setAttribute('aria-label', `${d.getMonth() + 1}월 ${d.getDate()}일 일정 넣기`);
     }
     $('ev-fab').addEventListener('click', () => { if (canWriteEv()) openEv({ day: evFabDay() }); });
+    // 고른 날 칸·날짜 팝업의 일정 한 줄 (w: 일정을 고칠 수 있는 앱 → 누르면 고치기)
+    const evRow = (e, i, day, w) => `<div class="ev"${w && e.id ? ` data-ev="${i}" role="button" aria-label="${esc(e.title)} 일정 ${e.recurring || e.editable === false ? '보기' : '고치기'}"` : ''}><i style="background:${esc(e.color)}"></i><span class="tm">${evTime(e, day)}</span><span class="tt">${esc(e.title)}${e.recurring ? '<span class="rep">· 반복</span>' : ''}</span>${w && e.id ? '<span class="go" aria-hidden="true">›</span>' : ''}</div>`;
+    const dayHead = (day, t, h) => `<b>${short(day)}${day === st.data.today ? ' · 오늘' : ''}</b>`
+        + (h ? `<span class="hl">${esc(h.name)}</span>` : '')
+        + (t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span><span class="tn">${esc(t.name)}${timeOf(t) ? ' ' + timeOf(t) : ''}</span>` : '');
+
+    // 날짜 팝업: 일정이 있는 날을 한 번 더 누르면 그날 근무·공휴일·일정 (위젯의 날짜 창처럼). 일정을 누르면 고치기, '＋ 일정 넣기'
+    const dp = { day: '' };
+    function openDayPop(day) {
+        const list = st.cal[day] || [], w = canWriteEv();
+        dp.day = day;
+        $('dp').innerHTML = `<div class="day-head">${dayHead(day, typeOf(st.data.days[day]), holOf(day))}<button type="button" class="x" id="dp-close" aria-label="닫기">✕</button></div>`
+            + (list.length ? list.map((e, i) => evRow(e, i, day, w)).join('') : '<p class="hint">캘린더 일정이 없어요</p>')
+            + (w ? '<button type="button" class="primary dp-add" id="dp-add">＋ 일정 넣기</button>' : '');
+        $('dp-wrap').hidden = false;
+    }
+    function closeDayPop() {
+        dp.day = '';
+        $('dp-wrap').hidden = true;
+    }
+    $('dp-wrap').addEventListener('click', e => {
+        const day = dp.day;
+        if (e.target === $('dp-wrap') || e.target.closest('#dp-close')) { closeDayPop(); return; }   // 바깥(어두운 곳)·✕
+        if (!day || !canWriteEv()) return;
+        if (e.target.closest('#dp-add')) { closeDayPop(); openEv({ day }); return; }
+        const row = e.target.closest('[data-ev]');
+        const x = row && (st.cal[day] || [])[Number(row.dataset.ev)];
+        if (x) { closeDayPop(); openEv({ day, ev: x }); }
+    });
+
     function renderDay() {
         renderEvFab();
+        // 팝업이 열려 있으면 새 일정·근무로 다시 그림 (캘린더가 바뀜 등), 볼 수 없는 화면이 되면 닫음
+        if (dp.day) { if (st.cal && st.data && !st.editing && st.dview === 'cal') openDayPop(dp.day); else closeDayPop(); }
         const sec = $('day-sec'), day = selDay();
         sec.hidden = !st.cal || !day || st.editing || st.dview !== 'cal' || !(st.data.people || []).length;
         if (sec.hidden) return;
         const t = typeOf(st.data.days[day]), list = st.cal[day] || [];
         const h = holOf(day), w = canWriteEv();
-        sec.innerHTML = `<div class="day-head"><b>${short(day)}${day === st.data.today ? ' · 오늘' : ''}</b>`
-            + (h ? `<span class="hl">${esc(h.name)}</span>` : '')
-            + (t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span><span class="tn">${esc(t.name)}${timeOf(t) ? ' ' + timeOf(t) : ''}</span>` : '')
-            + (w ? '<button type="button" class="small ev-add" id="ev-add">＋ 일정</button>' : '')
+        sec.innerHTML = `<div class="day-head">${dayHead(day, t, h)}`
+            + (w ?'<button type="button" class="small ev-add" id="ev-add">＋ 일정</button>' : '')
             + '</div>'
             // 처음 날짜를 골랐을 때 한 번 더 누르기 안내 (한 번 써 보면 안 보임)
-            + (w && st.sel === day && !storageGet(EV_TIP_KEY, '') ? '<p class="tip">같은 날짜를 한 번 더 누르면 바로 일정을 넣어요</p>' : '')
-            + (list.length ? list.map((e, i) => `<div class="ev"${w && e.id ? ` data-ev="${i}" role="button" aria-label="${esc(e.title)} 일정 ${e.recurring || e.editable === false ? '보기' : '고치기'}"` : ''}><i style="background:${esc(e.color)}"></i><span class="tm">${evTime(e, day)}</span><span class="tt">${esc(e.title)}${e.recurring ? '<span class="rep">· 반복</span>' : ''}</span>${w && e.id ? '<span class="go" aria-hidden="true">›</span>' : ''}</div>`).join('')
+            + (w && st.sel === day && !storageGet(EV_TIP_KEY, '') ? '<p class="tip">같은 날짜를 한 번 더 누르면 일정을 넣어요 (일정이 있는 날은 그날 일정 창)</p>' : '')
+            + (list.length ? list.map((e, i) => evRow(e, i, day, w)).join('')
                 : '<p class="hint">캘린더 일정이 없어요</p>');
     }
     $('day-sec').addEventListener('click', e => {
@@ -765,9 +796,11 @@
         if (!cell) return;
         if (lp && lp.fired) { lp = null; return; }   // 길게 눌러 일정 창을 연 뒤의 click
         if (!st.editing) {
-            // 캘린더를 켰으면 그날 일정을 아래에. 이미 고른 날을 한 번 더 누르면 그날로 새 일정 (근무를 바꾸려면 아래 메뉴 '근무 입력')
+            // 캘린더를 켰으면 그날 일정을 아래에. 이미 고른 날을 한 번 더 누르면: 일정이 있으면 그날 팝업, 없으면 그날로 새 일정
+            // (근무를 바꾸려면 아래 메뉴 '근무 입력')
             if (st.cal) {
                 const day = cell.dataset.day;
+                if (st.sel === day && (st.cal[day] || []).length) { storageSet(EV_TIP_KEY, '1'); openDayPop(day); return; }
                 if (st.sel === day && canWriteEv()) { storageSet(EV_TIP_KEY, '1'); openEv({ day }); return; }
                 st.sel = day; $('cal-msg').textContent = ''; renderCal(); renderDay(); return;
             }
@@ -1094,9 +1127,10 @@
     // ==========================================
     // 앱의 뒤로가기 (YeYe홈 앱이 부름): 열린 것을 하나씩 닫고, 닫을 게 없으면 false
     // ==========================================
-    window.appBusy = () => !$('set-view').hidden || !!st.adding || !!st.editing || ev.open;   // 앱(1.30부터)의 좌우 밀기·새로고침을 막음
+    window.appBusy = () => !$('set-view').hidden || !!st.adding || !!st.editing || ev.open || !!dp.day;   // 앱(1.30부터)의 좌우 밀기·새로고침을 막음
     window.ledgerBack = () => {
         if (ev.open) { closeEv(); return true; }
+        if (dp.day) { closeDayPop(); return true; }
         if (!$('set-view').hidden) { if (okToLeave()) closeSettings(); return true; }
         if (st.adding) { openAdd(false); return true; }
         if (st.editing) { setEditing(false); return true; }
@@ -1105,7 +1139,7 @@
         return false;
     };
     // 앱(YeYe홈)이 부름: 위쪽 '설정' → 근무표 설정, 다른 탭으로 감 → 고치기 끝
-    window.appOpenSettings = () => { if (!st.me) return false; if (ev.open) closeEv(); flush(); openSettings(); return true; };
+    window.appOpenSettings = () => { if (!st.me) return false; if (ev.open) closeEv(); if (dp.day) closeDayPop(); flush(); openSettings(); return true; };
     window.appTabHidden = () => { if (st.editing) setEditing(false); else flush(); };
     // 앱(1.25부터)이 부름: 한 달 위젯에서 날짜를 누름 → 그 사람·그 달로 가서 그날을 고름 (아래에 그날 근무·일정)
     window.appOpenDay = async (day, person) => {
@@ -1114,6 +1148,7 @@
         for (let i = 0; i < 40 && !(st.me && st.data); i++) await new Promise(r => setTimeout(r, 250));
         if (!st.me || !st.data) return false;
         if (ev.open) closeEv();
+        if (dp.day) closeDayPop();
         if (!$('set-view').hidden) closeSettings();
         if (st.editing) setEditing(false);
         await flush();
