@@ -4,7 +4,7 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
-import tempfile, threading, socket, json, time, urllib.request, urllib.error
+import tempfile, threading, socket, json, time, urllib.request, urllib.error, urllib.parse
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
@@ -165,6 +165,21 @@ assert [(i['id'], i['start'], i['title'], i['favorite']) for i in s['items']] ==
 assert [(c['start'], c['end'], c['label']) for c in s['cuts']] == [(12, 22, '마이크 테스트')]
 assert act(action='restore', id=sid, items=[], cuts=[])[0] == 400
 assert s['recent'] == ['Hype Boy', '밤양갱'], s['recent']                        # 최근에 부른 곡 (최근 녹음·뒤 곡부터)
+# 노래 찾기: 곡 제목·녹음 이름, 대소문자·띄어쓰기는 가리지 않음, 관리자만
+st, f, _ = call('/api/ledger/karaoke/search?q=' + urllib.parse.quote('hypeb OY'), cookie=admin)
+assert st == 200 and [g['title'] for g in f['songs']] == ['Hype Boy'] and f['sessions'] == [], f
+st, f, _ = call('/api/ledger/karaoke/search?q=' + urllib.parse.quote('밤 양'), cookie=admin)
+assert [(g['session_id'], g['n'], g['title'], g['length'], g['favorite']) for g in f['songs']] == [(sid, 1, '밤양갱', 20.2, False)]   # 길이는 뺀 구간 빼고, f
+st, f, _ = call('/api/ledger/karaoke/search?q=' + urllib.parse.quote('회식'), cookie=admin)
+assert [x['id'] for x in f['sessions']] == [sid] and f['sessions'][0]['songs'] >= 1, f
+f = call('/api/ledger/karaoke/search?q=%20', cookie=admin)[1]
+assert f['songs'] == [] and f['sessions'] == [] and f['q'] == '', f
+assert call('/api/ledger/karaoke/search?q=zzz', cookie=admin)[1]['songs'] == []
+assert call('/api/ledger/karaoke/search?q=a', cookie=yeye)[0] == 403
+# 전체 랜덤 재생 후보: 준비된 녹음의 곡 (빼낸 구간을 뺀 길이 3초 넘는 것)
+lst = call('/api/ledger/karaoke', cookie=admin)[1]
+assert {(x['s'], x['t']) for x in lst['songs'] if x['s'] == sid} == {(sid, g['title']) for g in s['items']}, lst['songs']
+assert all(set(x) == {'id', 's', 't', 'f'} for x in lst['songs'])
 # 조용한 구간 추천: 위 10% 큰 소리의 1/5 아래로 20초 넘게 (앞뒤 1초 남김), 이미 뺀 곳과 겹치면 뺌
 loud = [80] * 100
 pk = {'step': 0.5, 'peaks': loud + [5] * 60 + loud + [2] * 30 + loud + [4] * 50}

@@ -135,6 +135,82 @@ try:
     wait(lambda: not vis('rn-in') and first() == '29 일 11월 29일 일요일 저녁 7:20 3곡 · 1분')
     assert karaoke.session(sid)['session']['title'] == ''
     d.save_screenshot(os.path.join(SHOTS, '1-list.png'))
+    # ---- 노래 찾기: 치는 대로 곡·녹음 이름, 찾은 글자 노랑, 띄어쓰기·대소문자 무시, 곡을 누르면 그 곡부터
+    hits = lambda: js("return [...document.querySelectorAll('#search-res .row')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())")
+    d.find_element('id', 'q').send_keys('hypeb')
+    wait(lambda: len(hits()) == 1)
+    assert not vis('list-main') and vis('q-clear') and vis('search-res')
+    assert hits() == ['3 Hype Boy 11월 29일 일 · 0:30']   # 이름 없는 녹음은 날짜 한 번만, hits()
+    assert js("return document.querySelector('#search-res mark').textContent") == 'Hype B'
+    assert txt('search-res').startswith('곡 1개 · 1번의 녹음'), txt('search-res')
+    assert no_overflow()
+    d.save_screenshot(os.path.join(SHOTS, '1c-search.png'))
+    karaoke.act(admin, {'action': 'rename', 'id': sid, 'title': '밤 노래방'})
+    js("const q = document.getElementById('q'); q.value = '밤'; q.dispatchEvent(new Event('input', {bubbles: true}))")
+    wait(lambda: len(hits()) == 2)                                                          # 곡 '밤양갱' + 녹음 이름 '밤 노래방'
+    assert hits()[0].startswith('1 밤양갱') and '녹음 이름 1개' in txt('search-res'), hits()
+    js("const q = document.getElementById('q'); q.value = '없는노래'; q.dispatchEvent(new Event('input', {bubbles: true}))")
+    wait(lambda: '노래나 녹음이 없어요' in txt('search-res'))
+    assert js("return window.ledgerBack()") is True and vis('list-main') and not vis('search-res')   # 뒤로 = 찾기 끝
+    assert js("return document.getElementById('q').value") == '' and js("return window.ledgerBack()") is False
+    d.find_element('id', 'q').send_keys('HYPE')
+    wait(lambda: len(hits()) == 1)
+    click('#search-res [data-hit]')
+    wait(lambda: vis('session-view') and txt('p-title') == 'Hype Boy')
+    assert js("return location.hash") == f'#s-{sid}-' + str(karaoke.session(sid)['items'][2]['id'])
+    js("history.back()")
+    wait(lambda: vis('list-view') and vis('search-res') and len(hits()) == 1)                # 돌아오면 찾던 그대로
+    click('#q-clear')
+    wait(lambda: vis('list-main') and not vis('search-res'))
+    karaoke.act(admin, {'action': 'rename', 'id': sid, 'title': ''})
+    js("document.getElementById('audio').pause()")
+    d.get(BASE + '/karaoke/')
+    wait(lambda: vis('app') and len(js("return document.querySelectorAll('#sessions .row')")) == 1)
+    # ---- 전체 랜덤 재생: 두 녹음의 곡을 섞어 이어서, ▾로 고르기, 곡 끝·⏭은 다음 랜덤 곡(다른 녹음이면 그 녹음을 엶), 한 바퀴면 멈춤
+    sid2 = make_session('rec-20261129-2000-cd34')
+    d.get(BASE + '/karaoke/')
+    wait(lambda: vis('shuf') and txt('shuf-n') == '6곡')
+    click('#shuf-menu'); wait(lambda: vis('sheet-wrap'))
+    opts = js("return [...document.querySelectorAll('#sheet-body [data-shuf]')].map(b => b.innerText.replace(/\\s+/g, ' ').trim() + (b.disabled ? '(x)' : ''))")
+    assert opts == ['모든 곡 섞기 6곡', '즐겨찾기 곡만 0곡(x)', '제목 있는 곡만 4곡'], opts
+    click('#sheet-body [data-shuf="titled"]')
+    shuf = lambda: js("return window.karaokeShuffle()")
+    items = {g['id']: (x, g) for x in (sid, sid2) for g in karaoke.session(x)['items']}
+    def at_pos(n):
+        sh = shuf()
+        x, g = items[sh['ids'][n]]
+        return sh['pos'] == n and vis('session-view') and js("return location.hash") == f'#s-{x}-{g["id"]}' and txt('p-title') == g['title']             and not js("return document.getElementById('audio').paused")
+    wait(lambda: shuf() and at_pos(0))
+    assert len(shuf()['ids']) == 4 and all(items[i][1]['title'] for i in shuf()['ids'])
+    assert txt('shuf-pos') == '제목 있는 곡 랜덤 1 / 4' and vis('shuf-bar') and txt('p-nextup').startswith('다음: ' + items[shuf()['ids'][1]][1]['title'])
+    d.save_screenshot(os.path.join(SHOTS, '1d-shuffle.png'))
+    hist = js("return history.length")
+    time.sleep(.8); click('#p-next')
+    wait(lambda: at_pos(1))
+    assert js("return history.length") == hist                                         # 곡을 옮겨도 화면 기록은 늘지 않음 (뒤로 = 목록)
+    g = items[shuf()['ids'][1]][1]
+    time.sleep(.8); js("document.getElementById('audio').currentTime = arguments[0]", g['end'] - 0.6)   # 곡 끝 → 다음 랜덤 곡
+    wait(lambda: at_pos(2))
+    time.sleep(.8); js("window.karaokeMediaCmd('next', 0)")                            # 휴대폰 컨트롤러 ⏭도 같은 순서
+    wait(lambda: at_pos(3) and txt('p-nextup') == '마지막 곡이에요')
+    time.sleep(.8); click('#p-prev')                                                    # 곡 앞부분 ⏮ = 랜덤 순서의 앞 곡
+    wait(lambda: at_pos(2))
+    time.sleep(.8); click('#p-next'); wait(lambda: at_pos(3))
+    time.sleep(.8); click('#p-next')                                                    # 한 바퀴 → 멈춤
+    wait(lambda: shuf() is None and not vis('shuf-bar') and '랜덤 재생 4곡을 다 들었어요' in txt('s-msg'))
+    assert js("return document.getElementById('audio').paused")
+    # 모든 곡 → 랜덤 끄기, 다시 켜고 뒤로 = 목록·랜덤 끝
+    click('#s-back'); wait(lambda: vis('list-view'))
+    click('#shuf-go'); wait(lambda: shuf() and at_pos(0) and txt('shuf-pos') == '모든 곡 랜덤 1 / 6')
+    click('#shuf-off'); wait(lambda: shuf() is None and not vis('shuf-bar') and not vis('p-nextup'))
+    click('#s-back'); wait(lambda: vis('list-view'))
+    click('#shuf-go'); wait(lambda: shuf() and vis('session-view'))
+    assert js("return window.ledgerBack()") is True
+    wait(lambda: vis('list-view') and shuf() is None)
+    js("document.getElementById('audio').pause()")
+    karaoke.act(admin, {'action': 'delete', 'id': sid2})
+    d.get(BASE + '/karaoke/')
+    wait(lambda: vis('app') and len(js("return document.querySelectorAll('#sessions .row')")) == 1)
 
     # ---- 듣기: 제목·곡·파형
     click('#sessions [data-s]')

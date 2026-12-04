@@ -682,6 +682,9 @@ def recent_titles(conn, limit=12):
     return out
 
 
+SHUFFLE_MIN_SECONDS = 3
+
+
 def state():
     """목록: 녹음(최근부터, 올리는 중인 것은 빼고)·즐겨찾기 곡. 폴더를 훑은 지 1분이 지났으면 뒤에서 다시"""
     if MUSIC_DIR and time.time() - _scan_state['at'] > 60:
@@ -700,7 +703,46 @@ def state():
             favs.append({'id': r['id'], 'session_id': r['session_id'], 'n': n, 'title': r['title'], 'start': r['start'], 'end': end,
                          'length': _length(r['start'], end, _cuts(conn, r['session_id'])),
                          'session_title': r['s_title'], 'started_at': r['started_at']})
-    return {'sessions': sessions, 'favorites': favs, 'ffmpeg': bool(_ffmpeg())}
+        # 전체 랜덤 재생 후보: 준비된 녹음의 곡 (빼낸 구간을 뺀 길이가 3초 넘는 것) — {id, s: 녹음, t: 제목, f: ★}
+        songs_all = []
+        for r in conn.execute("SELECT id, duration FROM karaoke_sessions WHERE status = 'ready' ORDER BY started_at DESC, id DESC"):
+            songs_all += [{'id': g['id'], 's': r['id'], 't': g['title'], 'f': g['favorite']}
+                          for g in _songs(conn, r['id'], r['duration']) if g['length'] > SHUFFLE_MIN_SECONDS]
+    return {'sessions': sessions, 'favorites': favs, 'songs': songs_all, 'ffmpeg': bool(_ffmpeg())}
+
+
+SEARCH_LIMIT = 100
+
+
+def _norm(text):
+    """찾기용: 대소문자·띄어쓰기를 가리지 않음"""
+    return ''.join((text or '').lower().split())
+
+
+def search(q):
+    """노래 찾기: 곡 제목(앱·폴더 녹음 모두)과 녹음 이름. 최근 녹음부터, 곡은 100개까지"""
+    key = _norm(q)[:40]
+    if not key:
+        return {'q': '', 'songs': [], 'sessions': [], 'more': False}
+    songs, sessions, more = [], [], False
+    with _db() as conn:
+        for r in conn.execute("SELECT * FROM karaoke_sessions WHERE status != 'uploading' ORDER BY started_at DESC, id DESC"):
+            if key in _norm(r['title']):
+                sessions.append(_brief(conn, r))
+            if more:
+                continue
+            titles = conn.execute("SELECT title FROM karaoke_songs WHERE session_id = ? AND title != ''", (r['id'],)).fetchall()
+            if not any(key in _norm(t['title']) for t in titles):
+                continue
+            for g in _songs(conn, r['id'], r['duration']):
+                if key not in _norm(g['title']):
+                    continue
+                if len(songs) >= SEARCH_LIMIT:
+                    more = True
+                    break
+                songs.append({'id': g['id'], 'session_id': r['id'], 'n': g['n'], 'title': g['title'], 'length': g['length'],
+                              'favorite': g['favorite'], 'session_title': r['title'], 'started_at': r['started_at'], 'kind': r['kind']})
+    return {'q': q, 'songs': songs, 'sessions': sessions, 'more': more}
 
 
 def session(session_id):

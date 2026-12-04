@@ -2036,7 +2036,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, **(result or {})})
 
     def _handle_karaoke_get(self, user, pure_path, query):
-        """/api/ledger/karaoke (목록) · /session?id= · /peaks?id= (파형) · /audio/{id} (녹음 파일, 건너뛰기 되게 Range) · /file/{곡 id} (폴더 곡 파일)"""
+        """/api/ledger/karaoke (목록) · /session?id= · /search?q= (노래 찾기) · /peaks?id= (파형) · /audio/{id} (녹음 파일, 건너뛰기 되게 Range) · /file/{곡 id} (폴더 곡 파일)"""
         if not user['admin']:
             self._send_json(403, False, '❌ 관리자만 볼 수 있습니다.')
             return
@@ -2060,6 +2060,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._karaoke_reply(karaoke.state)
         elif pure_path == '/api/ledger/karaoke/session' and q('id').isdigit():
             self._karaoke_reply(lambda: karaoke.session(int(q('id'))))
+        elif pure_path == '/api/ledger/karaoke/search':
+            self._karaoke_reply(lambda: karaoke.search(q('q')))
         elif pure_path == '/api/ledger/karaoke/peaks' and q('id').isdigit():
             body = json.dumps(karaoke.peaks(int(q('id'))), separators=(',', ':')).encode('utf-8')
             self._send_body(200, body, 'application/json; charset=utf-8', cache_control=REVALIDATE, etag=_etag(body))
