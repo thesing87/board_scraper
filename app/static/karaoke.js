@@ -158,7 +158,39 @@
             + (u.state !== 'up' ? `<div class="acts"><button type="button" class="small" data-up="${esc(u.client)}">지금 올리기</button></div>` : '')
             + `</div>${pill}</div>`;
     }
-    function renderList() {
+    // 목록에서 바로 이름 바꾸기: 연필을 누르면 그 줄이 입력 칸 (저장·그만두기·이름 지우기), 다른 줄은 흐리게
+    function renameRow(s) {
+        return `<div class="row ed" data-rn-row="${s.id}">${dtHtml(s.started_at)}<div class="grow">`
+            + `<input id="rn-in" maxlength="40" placeholder="코인노래방 · 홍대" value="${esc(s.title)}" enterkeyhint="done" aria-label="녹음 이름">`
+            + `<div class="rn-btns"><button type="button" class="small primary" data-rn-save>✓ 저장</button><button type="button" class="small" data-rn-cancel>그만두기</button>`
+            + (s.title ? `<button type="button" class="small" data-rn-clear>이름 지우기</button>` : '') + `</div>`
+            + `<p class="rn-hint">비우면 날짜로 보여요 · Enter 저장</p><p class="msg" id="rn-msg" role="alert"></p></div></div>`;
+    }
+    function startRename(id) {
+        st.renaming = id;
+        renderList(true);
+        const i = $('rn-in');
+        if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+    }
+    function stopRename() {
+        if (st.renaming == null) return;
+        st.renaming = null;
+        renderList(true);
+    }
+    async function saveRename(title) {
+        const id = st.renaming;
+        if (id == null) return;
+        const { status, data } = await act('rename', { id, title });
+        if (status !== 200) { if ($('rn-msg')) $('rn-msg').textContent = msgOf(data); return; }
+        const s = st.list && st.list.sessions.find(x => x.id === id);
+        if (s) s.title = data.session.title;
+        if (st.s && st.s.session.id === id) st.s.session.title = data.session.title;
+        st.renaming = null;
+        renderList(true);
+    }
+
+    function renderList(force) {
+        if (!force && st.renaming != null && $('rn-in')) return;   // 이름을 쓰는 중에는 다시 그리지 않음 (올리기 진행·새로 읽기)
         renderStart();
         const uploads = (st.rec && st.rec.uploads) || [];
         const sessions = st.list ? st.list.sessions : [];
@@ -171,22 +203,43 @@
             const mk = monthKey(s.started_at), head = mk !== lastMonth
                 ? `<div class="mh" data-month="${mk}"><b>${monthName(s.started_at)}</b><span>${months[mk].n}번 · ${months[mk].songs}곡</span></div>` : '';
             lastMonth = mk;
-            return head + `<button type="button" class="row" data-s="${s.id}">${dtHtml(s.started_at)}<div class="grow">${rowHead(s.started_at, s.title)}`
+            if (s.id === st.renaming) return head + renameRow(s);
+            return head + `<div class="row" data-s="${s.id}" role="link" tabindex="0">${dtHtml(s.started_at)}<div class="grow">${rowHead(s.started_at, s.title)}`
                 + `<div class="sub">${s.title ? `${dayLong(s.started_at)} · ` : ''}${s.songs}곡 · ${minutes(s.duration - (s.cut || 0))}${s.kind === 'folder' ? '<span class="tag">폴더</span>' : ''}</div></div>`
-                + (s.status === 'processing' ? '<span class="pill wait">정리 중</span>' : s.favorites ? STAR : CHEV) + '</button>';
+                + `<button type="button" class="pen" data-rn="${s.id}" aria-label="이름 바꾸기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>`
+                + (s.status === 'processing' ? '<span class="pill wait">정리 중</span>' : s.favorites ? STAR : CHEV) + '</div>';
         }).join('');
         $('sessions').innerHTML = html || `<p class="none">${canRec ? '아직 녹음이 없어요 · 노래방에서 녹음 시작을 눌러 보세요' : '아직 녹음이 없어요'}</p>`;
+        $('sessions').classList.toggle('renaming', st.renaming != null);
         const favs = st.list ? st.list.favorites : [];
         $('fav-wrap').hidden = !favs.length;
         $('favs').innerHTML = favs.map(f => `<button type="button" class="row" data-fav="${f.session_id}-${f.id}">${STAR}<div class="grow"><b>${esc(f.title || `${f.n}번째 곡`)}</b>`
             + `<div class="sub">${esc(f.session_title || dayName(f.started_at))} · ${clock(f.length != null ? f.length : f.end - f.start)}</div></div>${PLAY}</button>`).join('');
     }
     $('sessions').addEventListener('click', e => {
+        if (st.renaming != null) {
+            if (e.target.closest('[data-rn-save]')) saveRename($('rn-in').value.trim());
+            else if (e.target.closest('[data-rn-clear]')) saveRename('');
+            else if (e.target.closest('[data-rn-cancel]') || !e.target.closest('.ed')) stopRename();
+            return;
+        }
         const up = e.target.closest('[data-up]');
         if (up) { try { app.karaokeUploadNow(); } catch (err) { /* 예전 앱 */ } up.disabled = true; up.textContent = '올리는 중…'; return; }
+        const pen = e.target.closest('[data-rn]');
+        if (pen) { startRename(+pen.dataset.rn); return; }
         const row = e.target.closest('[data-s]');
         if (row) go(`#s-${row.dataset.s}`);
     });
+    $('sessions').addEventListener('keydown', e => {
+        if (e.target.id === 'rn-in') {
+            if (e.key === 'Enter') { e.preventDefault(); saveRename(e.target.value.trim()); }
+            else if (e.key === 'Escape') stopRename();
+        } else if (e.key === 'Enter' && e.target.matches('[data-s]')) go(`#s-${e.target.dataset.s}`);
+    });
+    // 이름을 쓰는 중 목록 바깥(녹음 시작 칸·즐겨찾기 등)을 누르면 그만둠
+    document.addEventListener('pointerdown', e => {
+        if (st.renaming != null && st.view === 'list' && !e.target.closest('.ed')) stopRename();
+    }, true);
     $('favs').addEventListener('click', e => {
         const row = e.target.closest('[data-fav]');
         if (row) go(`#s-${row.dataset.fav}`);
@@ -982,9 +1035,10 @@
     $('s-back').addEventListener('click', () => go(''));
 
     // 앱(YeYe홈)과
-    window.appBusy = () => !$('sheet-wrap').hidden || !!waveSeek.drag || !!zoomDrag.drag;
+    window.appBusy = () => !$('sheet-wrap').hidden || !!waveSeek.drag || !!zoomDrag.drag || st.renaming != null;
     window.ledgerBack = () => {
         if (!$('sheet-wrap').hidden) { closeSheet(); return true; }
+        if (st.renaming != null) { stopRename(); return true; }
         if (st.view === 'edit') { go(`#s-${st.s ? st.s.session.id : ''}`); return true; }
         if (st.view === 'session') { go(''); return true; }
         return false;

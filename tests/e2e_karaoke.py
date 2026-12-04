@@ -14,6 +14,8 @@ for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
 import storage, web_server, ledger, karaoke
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.common.action_chains import ActionChains
 
 karaoke._ffmpeg = lambda: None
 
@@ -103,6 +105,35 @@ try:
     # 앱이 물을 때(appGesture): 좌우로 밀어 탭 넘기기는 없음 ('h' 없음), 맨 위에서는 새로고침
     gesture = lambda i: js("const r = document.getElementById(arguments[0]).getBoundingClientRect(); return window.appGesture(r.left + 20, r.top + 10)", i)
     assert gesture('sessions') == 'v', gesture('sessions')
+    # ---- 목록에서 바로 이름 바꾸기: 연필 → 그 줄이 입력 칸, Enter 저장, 이름 지우기, Esc·바깥은 그만두기
+    first = lambda: js("return document.querySelector('#sessions .row').innerText.replace(/\\s+/g, ' ').trim()")
+    click('#sessions [data-rn]')
+    wait(lambda: vis('rn-in') and js("return document.activeElement.id") == 'rn-in')
+    assert js("return document.getElementById('sessions').classList.contains('renaming')") and js("return window.appBusy()")
+    assert gesture('sessions') == ''                                                   # 쓰는 동안은 새로고침도 안 됨
+    assert js("return document.querySelectorAll('#sessions [data-rn-clear]').length") == 0     # 아직 이름이 없음
+    js("const i = document.getElementById('rn-in'); i.value = '코인노래방 · 홍대'")
+    d.save_screenshot(os.path.join(SHOTS, '1b-rename.png'))
+    d.find_element('id', 'rn-in').send_keys(Keys.ENTER)
+    wait(lambda: not vis('rn-in') and first().startswith('29 일 코인노래방 · 홍대'))
+    assert first() == '29 일 코인노래방 · 홍대 11월 29일 일요일 · 3곡 · 1분', first()
+    assert karaoke.session(sid)['session']['title'] == '코인노래방 · 홍대'
+    # Esc는 그만두기 (바뀌지 않음)
+    click('#sessions [data-rn]'); wait(lambda: vis('rn-in'))
+    assert js("return document.getElementById('rn-in').value") == '코인노래방 · 홍대'
+    js("document.getElementById('rn-in').value = '바뀌면 안 됨'")
+    d.find_element('id', 'rn-in').send_keys(Keys.ESCAPE)
+    wait(lambda: not vis('rn-in'))
+    assert karaoke.session(sid)['session']['title'] == '코인노래방 · 홍대' and gesture('sessions') == 'v'
+    # 바깥(녹음 안내 칸)을 눌러도 그만두기
+    click('#sessions [data-rn]'); wait(lambda: vis('rn-in'))
+    ActionChains(d).move_to_element(d.find_element('css selector', '.start-card')).click().perform()
+    wait(lambda: not vis('rn-in'))
+    # 이름 지우기 → 다시 날짜로
+    click('#sessions [data-rn]'); wait(lambda: vis('rn-in'))
+    click('#sessions [data-rn-clear]')
+    wait(lambda: not vis('rn-in') and first() == '29 일 11월 29일 일요일 저녁 7:20 3곡 · 1분')
+    assert karaoke.session(sid)['session']['title'] == ''
     d.save_screenshot(os.path.join(SHOTS, '1-list.png'))
 
     # ---- 듣기: 제목·곡·파형

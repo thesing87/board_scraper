@@ -239,3 +239,14 @@ html:not(.in-app) .two { grid-template-columns: 1fr; }
 .row b.d small { font-weight: 400; font-size: 12px; color: var(--faint); margin-left: 2px; }
 .row .sub { margin-top: 3px; }
 .tag { display: inline-block; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: var(--soft); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
+
+/* 목록에서 바로 이름 바꾸기: 줄마다 연필, 바꾸는 줄은 입력 칸, 다른 줄은 흐리게 (누를 수 없음) */
+.row .pen { width: 36px; height: 36px; padding: 0; border: 0; background: none; display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    border-radius: 8px; color: var(--faint); -webkit-tap-highlight-color: transparent; }
+.row .pen svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.row .pen:active { background: var(--soft); }
+.row.ed { cursor: default; border-color: var(--brand); box-shadow: 0 0 0 2px var(--border); align-items: flex-start; }
+.row.ed input { height: 38px; font-size: 14px; border-color: var(--brand); }
+.rn-btns { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.rn-hint { margin: 5px 0 0; font-size: 11px; color: var(--faint); }
+#sessions.renaming .row:not(.ed), #sessions.renaming .mh { opacity: .45; }
