@@ -87,6 +87,16 @@ final class DutyWidgets {
         return prefs(c).getInt("default_person", 0);
     }
 
+    /** 위젯이 마지막으로 받은 근무표 답 (없으면 null). 위젯 일정 창이 그날 근무·공휴일을 보임 (1.46부터) */
+    static JSONObject cached(Context c, int id) {
+        String s = prefs(c).getString("c_" + id, null);
+        try {
+            return s == null ? null : new JSONObject(s);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     static void forget(Context c, int[] ids) {
         SharedPreferences.Editor e = prefs(c).edit();
         for (int id : ids) e.remove("p_" + id).remove("c_" + id).remove("e_" + id).remove("v_" + id).remove("a_" + id);
@@ -295,7 +305,8 @@ final class DutyWidgets {
                 v.setOnClickPendingIntent(R.id.duty_nav_next, navIntent(c, id, 1));
                 v.setOnClickPendingIntent(R.id.duty_nav_back, navIntent(c, id, 0));
             }
-            // 날짜마다 누를 자리 (1.25부터): 그 날짜를 앱 근무표에서 (그 사람·그 달로 가서 그날을 고름). 빈 칸은 그냥 앱 열기
+            // 날짜마다 누를 자리 (1.25부터): 그 날짜를 앱 근무표에서 (그 사람·그 달로 가서 그날을 고름). 빈 칸은 그냥 앱 열기.
+            // 1.46부터는 홈 화면 위 작은 창(WidgetEventActivity)에서 그날 근무·일정을 보고 바로 일정을 넣음 (캘린더를 꺼 두었으면 창이 곧바로 앱을 엶)
             boolean grid = p.gridMonth != null;
             v.setViewVisibility(R.id.duty_days, grid ? android.view.View.VISIBLE : android.view.View.GONE);
             if (grid) {
@@ -311,10 +322,10 @@ final class DutyWidgets {
                             continue;
                         }
                         String key = String.format(Locale.ROOT, "%s-%02d", p.gridMonth, day);
-                        Intent at = new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_DUTY)
-                                .putExtra(MainActivity.EXTRA_DAY, key).putExtra(MainActivity.EXTRA_PERSON, person)
+                        Intent at = new Intent(c, WidgetEventActivity.class)
+                                .putExtra(MainActivity.EXTRA_DAY, key).putExtra(MainActivity.EXTRA_PERSON, person).putExtra(EXTRA_ID, id)
                                 .setData(android.net.Uri.parse("duty-day://" + id + "/" + key))   // 날짜마다 다른 PendingIntent
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
                         v.setOnClickPendingIntent(cell, PendingIntent.getActivity(c, 0, at, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
                     }
                 }

@@ -83,6 +83,16 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/duty_widget_today" />
         </receiver>
+        <!-- 한 달 위젯의 날짜를 누르면 홈 화면 위 작은 창: 그날 근무·일정, 바로 일정 넣기 (1.46부터). 앱과 따로 떠서 앱 화면은 그대로 -->
+        <activity
+            android:name=".WidgetEventActivity"
+            android:exported="false"
+            android:label="일정"
+            android:taskAffinity="kr.home.ledgernotify.widgetevent"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
+
         <activity
             android:name=".DutyWidgetConfig"
             android:exported="true"

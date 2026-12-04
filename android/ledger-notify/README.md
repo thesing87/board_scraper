@@ -149,6 +149,11 @@
   캘린더를 바꿔 고치면 새 캘린더에 넣고 원래 것을 지움. 일정 응답에 `id`·`calId`·`begin`·`recurring`·`editable`·`location`·`desc`를 더함. 예전 앱은 '＋ 일정' 없음
 - 1.45: 앱에서 막 넣은 일정은 동기화 전까지 `STATUS`가 NULL이라 `STATUS != 취소` 조건에서 빠져 바로 안 보였음 → 읽을 때 `STATUS IS NULL OR != 취소`, 넣을 때 `STATUS_CONFIRMED`.
   종일 일정은 하루짜리도 여러 날 일정처럼 색을 채운 띠로 (페이지 `isBar`, 한 달 위젯 `Ev.multi()`). 시간 일정만 칸 안 옅은 줄
+- 위젯에서 일정 넣기 (1.46부터, `WidgetEventActivity`): 한 달 위젯의 날짜를 누르면 홈 화면 위 작은 창(대화상자 테마, 앱과 다른 task라 앱 화면은 그대로).
+  그날 근무(위젯이 받아 둔 답 `DutyWidgets.cached`)·공휴일·일정 목록, 일정이나 '앱에서 열기'를 누르면 예전처럼 앱 근무표의 그날.
+  '＋ 일정 넣기'는 같은 창에서 제목·종일/시간·시작·끝(시작을 옮기면 끝도 같이)·캘린더·장소 → `PhoneCalendar.save`, 쓰기 권한은 여기서 묻고 허락하면 이어서 저장,
+  저장하면 `DutyWidgets.redrawAll`로 위젯을 바로 다시 그리고 닫음. 캘린더를 꺼 두었거나 읽기 권한이 없으면 창 없이 곧바로 앱의 그날.
+  마지막으로 넣은 캘린더는 `Store.lastCalendar`(저장할 때마다)에 두고 근무표 페이지도 `calendarState().last`로 먼저 고름
 
 ## 앱 화면 (1.2부터)
 

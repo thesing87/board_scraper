@@ -1314,6 +1314,7 @@ public class MainActivity extends Activity implements Updater.Host {
                 return new org.json.JSONObject().put("on", store.calendarOn())
                         .put("allowed", PhoneCalendar.allowed(MainActivity.this))
                         .put("write", PhoneCalendar.canWrite(MainActivity.this))
+                        .put("last", store.lastCalendar())
                         .put("calendars", PhoneCalendar.calendars(MainActivity.this, store.calendarHidden())).toString();
             } catch (org.json.JSONException e) {
                 return "{}";

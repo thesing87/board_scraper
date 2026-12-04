@@ -210,6 +210,7 @@ final class PhoneCalendar {
                 if (old[2] == 0) return err("이 캘린더의 일정은 고칠 수 없어요");
                 if (old[0] == calId) {
                     r.update(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id), v, null, null);
+                    new Store(c).setLastCalendar(String.valueOf(calId));
                     return new JSONObject().put("ok", true).put("id", String.valueOf(id)).toString();
                 }
                 // 다른 캘린더로: 새로 넣은 뒤 원래 것을 지움
@@ -219,6 +220,7 @@ final class PhoneCalendar {
             Uri u = r.insert(CalendarContract.Events.CONTENT_URI, v);
             if (u == null) return err("저장하지 못했어요");
             if (id > 0) r.delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id), null, null);
+            new Store(c).setLastCalendar(String.valueOf(calId));
             return new JSONObject().put("ok", true).put("id", String.valueOf(ContentUris.parseId(u))).toString();
         } catch (SecurityException ex) {
             return err("perm");

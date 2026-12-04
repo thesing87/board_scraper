@@ -71,6 +71,9 @@ final class Store {
         if (shown) s.remove(id); else s.add(id);
         p.edit().putStringSet("calendar_hidden", s).apply();
     }
+    /** 마지막으로 일정을 넣은 캘린더 id (1.46부터, 근무표·위젯 일정 창이 함께 씀) */
+    String lastCalendar() { return p.getString("ev_cal_last", ""); }
+    void setLastCalendar(String id) { p.edit().putString("ev_cal_last", id).apply(); }
     /** 메모 알림 (1.37부터, FCM, DutyPush): type alarm(정한 시각·다시 알림)·new(나에게 온 새 메모)·done(내 체크리스트를 다 끝냄), 처음엔 모두 켜짐 */
     boolean memoOn(String type) { return p.getBoolean("memo_push_" + type, true); }
     void setMemoOn(String type, boolean on) { p.edit().putBoolean("memo_push_" + type, on).apply(); }

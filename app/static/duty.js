@@ -433,6 +433,7 @@
     function evCalendars() {
         let s = null;
         try { s = JSON.parse(window.LedgerApp.calendarState()); } catch (e) { s = null; }
+        ev.appLast = (s && s.last) || '';   // 앱이 기억한 마지막 캘린더 (1.46부터, 위젯 일정 창에서 넣은 것도)
         const all = ((s && s.calendars) || []).filter(c => c.writable !== false);
         // 달력에 보이는 캘린더부터 (숨긴 캘린더에 넣으면 달력에 안 보임). 보이는 것이 없으면 쓸 수 있는 모두
         const shown = all.filter(c => c.shown);
@@ -441,7 +442,7 @@
     function evRenderCals(want) {
         const cals = ev.cals;
         const last = storageGet(EV_CAL_KEY, '');
-        const pick = [want, last].find(id => id && cals.some(c => c.id === id))
+        const pick = [want, ev.appLast, last].find(id => id && cals.some(c => c.id === id))
             || (cals.find(c => c.name === c.account) || cals[0] || {}).id || '';   // 구글 계정의 기본 캘린더(이름이 계정)
         $('ev-cal').innerHTML = cals.length ? cals.map(c => `<option value="${esc(c.id)}"${c.id === pick ? ' selected' : ''}>${esc(c.name)}${c.account && c.account !== c.name ? ` · ${esc(c.account)}` : ''}</option>`).join('')
             : '<option value="">(일정을 넣을 수 있는 캘린더가 없어요)</option>';
