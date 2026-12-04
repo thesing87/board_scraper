@@ -78,9 +78,8 @@
                 <div id="rec-songs"></div>
             </div>
 
-            <!-- 듣기·편집 화면은 data-own-swipe: 앱에서 좌우로 밀어도 옆 탭으로 넘어가지 않음 (파형·창을 만지다 넘어가던 것) -->
             <!-- 녹음 듣기 (듣기만, 고치기는 '편집'): 재생(파형·10초·이전/다음 곡) · 곡 목록(누르면 그 곡부터, 빼낸 구간은 흐린 줄) -->
-            <div id="session-view" data-own-swipe hidden>
+            <div id="session-view" hidden>
                 <div class="s-head">
                     <button type="button" class="ibtn" id="s-back" aria-label="목록으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
                     <div class="grow"><b id="s-title"></b><div class="sub" id="s-meta"></div></div>
@@ -91,7 +90,7 @@
                 <!-- 재생 칸: 듣기 화면과 편집 화면(위에 고정)이 같은 칸을 씀 (화면을 옮길 때 이 칸을 옮김) -->
                 <section class="card player" id="player">
                     <div class="p-title"><b id="p-title"></b><button type="button" class="star" id="p-star" aria-label="즐겨찾기"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button></div>
-                    <div class="wave" id="wave" data-own-swipe></div>
+                    <div class="wave" id="wave"></div>
                     <div class="p-times"><span id="p-cur">0:00</span><span id="p-len">0:00</span></div>
                     <div class="controls">
                         <button type="button" class="cbtn" id="p-prev" aria-label="이전 곡"><svg viewBox="0 0 24 24"><path d="M19 5l-9 7 9 7zM6 5v14"/></svg></button>
@@ -113,7 +112,7 @@
 
             <!-- 편집: 위에 붙은 재생 칸(듣기 화면과 같은 칸) + 여기서 나누기·구간 빼기·경계를 여기로 · 조용한 구간 추천 ·
                  곡마다 제목 칸·★·✂(곡 전체 빼기) · 곡 사이 경계 줄(경계 옮기기·합치기) · 빼낸 구간 줄(고치기·되살리기) · 최근에 부른 곡 -->
-            <div id="edit-view" data-own-swipe hidden>
+            <div id="edit-view" hidden>
                 <div class="mini" id="mini">
                     <div class="s-head">
                         <button type="button" class="ibtn" id="e-back" aria-label="듣기로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>

@@ -86,9 +86,9 @@ try:
     rows = js("return [...document.querySelectorAll('#sessions .row')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())")
     assert rows == ['29 11월 일 11월 29일 녹음 3곡 · 1분 · 1MB'], rows
     assert not vis('fav-wrap')
-    # 앱이 물을 때(appGesture): 목록에서는 좌우로 밀면 옆 탭으로, 듣기·편집 화면에서는 안 넘어감 ('h' 없음)
+    # 앱이 물을 때(appGesture): 좌우로 밀어 탭 넘기기는 없음 ('h' 없음), 맨 위에서는 새로고침
     gesture = lambda i: js("const r = document.getElementById(arguments[0]).getBoundingClientRect(); return window.appGesture(r.left + 20, r.top + 10)", i)
-    assert 'h' in gesture('sessions'), gesture('sessions')
+    assert gesture('sessions') == 'v', gesture('sessions')
     d.save_screenshot(os.path.join(SHOTS, '1-list.png'))
 
     # ---- 듣기: 제목·곡·파형

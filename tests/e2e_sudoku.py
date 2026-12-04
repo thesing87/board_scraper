@@ -234,7 +234,7 @@ try:
     assert js("return location.pathname") == '/games/sudoku/'
     assert js("return document.querySelector('.site-top').offsetHeight === 0 && document.querySelector('.app-back').offsetHeight > 0")
     gest = lambda sel: js("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return window.appGesture(r.left + r.width / 2, r.top + r.height / 2)", sel)
-    assert 'h' not in gest('#board') and 'h' not in gest('#pad') and 'h' in gest('.app-back'), (gest('#board'), gest('#pad'), gest('.app-back'))
+    assert all('h' not in gest(s) and 'r' not in gest(s) for s in ('#board', '#pad', '.app-back')), (gest('#board'), gest('#pad'), gest('.app-back'))   # 탭 넘기기 없음 (1.50)
     js("setPaused(false); ui.lastTick = performance.now()")
     js("window.appTabHidden()")
     assert js("return ui.paused") and js("return JSON.parse(localStorage.getItem('sudoku_state_v1')).status") == 'playing'

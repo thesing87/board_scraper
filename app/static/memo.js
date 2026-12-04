@@ -305,7 +305,7 @@
         const body = m.kind === 'check' ? `${m.title ? `<p class="t">${esc(m.title)}</p>` : ''}${checklistHtml(m, false)}` : `${m.title ? `<p class="t">${esc(m.title)}</p>` : ''}<p>${esc(m.body)}</p>`;
         const acts = past === true ? '' : `<div class="acts"><button type="button" class="a-pin" data-act="pin">📌<br>${m.pinned ? '고정 풀기' : '고정'}</button>`
             + `<button type="button" class="a-done" data-act="done">✓<br>끝냄</button>${m.can_edit ? '<button type="button" class="a-del" data-act="del">🗑<br>지우기</button>' : ''}</div>`;
-        return `<div class="sw" data-id="${m.id}" data-own-swipe="left">${acts}
+        return `<div class="sw" data-id="${m.id}">${acts}
             <div class="memo${m.pinned && past !== true ? ' pin' : ''}${!m.read ? ' unread' : ''}" style="--u:${colorOf(m.user_id)}" role="button" tabindex="0">
             <div class="top">${whoHtml(m.user_id)}${m.pinned && past !== true ? '<span>📌</span>' : ''}<span class="tm">${agoLabel(m.created_at)}</span></div>
             <div class="row2"><div class="tx">${body}</div>${thumb}</div>
@@ -383,7 +383,7 @@
         if (!swipe.on) {
             if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; }
             if (Math.abs(dx) < 10) return;
-            if (dx > 0 && !swipe.base) { swipe = null; return; }   // 닫힌 칸을 오른쪽으로: 앱의 탭 넘기기
+            if (dx > 0 && !swipe.base) { swipe = null; return; }   // 닫힌 칸을 오른쪽으로: 아무것도 안 함
             swipe.on = true;
             closeSwipes(swipe.sw);
             swipe.sw.classList.add('moving');

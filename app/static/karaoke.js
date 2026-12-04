@@ -676,7 +676,7 @@
         const q = quietest(Math.max(lo, w0), Math.min(hi, w1));
         openSheet(`${prev.n}번 → ${g.n}번 곡 경계`,
             `<p class="sub">빨간 선을 끌어 곡이 바뀌는 자리에 맞춰요 · 앞뒤 15초</p>`
-            + `<div class="zoom" id="zoom" data-own-swipe>${zoomBars(w0, w1)}<span class="side-a" id="z-side"></span><span class="line" id="z-line"></span></div>`
+            + `<div class="zoom" id="zoom">${zoomBars(w0, w1)}<span class="side-a" id="z-side"></span><span class="line" id="z-line"></span></div>`
             + `<div class="zl"><span>${prev.n}번 ${esc(songName(prev))} 끝</span><b id="z-val"></b><span>${g.n}번 ${esc(songName(g))} 시작</span></div>`
             + `<div class="nud"><button type="button" data-d="-1">−1초</button><button type="button" data-d="-0.2">−0.2초</button><button type="button" data-d="0.2">+0.2초</button><button type="button" data-d="1">+1초</button></div>`
             + `<button type="button" class="wide" id="z-listen">🎧 경계 앞뒤 들어보기 (3초씩)</button>`
@@ -707,7 +707,7 @@
         const others = cutsOf().filter(c => !o.cut || c.id !== o.cut.id).filter(c => c.end > w0 && c.start < w1);
         openSheet(o.cut ? '빼낸 구간 고치기' : '구간 빼기',
             `<p class="sub">양쪽 빨간 손잡이를 끌어 뺄 곳을 정해요 · 원본은 그대로라 언제든 되살릴 수 있어요</p>`
-            + `<div class="zoom" id="zoom" data-own-swipe>${zoomBars(w0, w1)}`
+            + `<div class="zoom" id="zoom">${zoomBars(w0, w1)}`
             + others.map(c => `<span class="exist" style="left:${pct(c.start, w0, w1)};right:calc(100% - ${pct(c.end, w0, w1)})"></span>`).join('')
             + `<span class="range" id="z-range"></span><span class="line" id="z-a"></span><span class="line" id="z-b"></span></div>`
             + `<div class="zl"><span>시작 <b id="z-av"></b></span><span id="z-len"></span><span>끝 <b id="z-bv"></b></span></div>`

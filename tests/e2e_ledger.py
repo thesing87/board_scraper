@@ -708,16 +708,10 @@ try:
     assert vis('set-home') and js("return location.hash") == '#settings'
     assert js('return window.ledgerBack()') is True; time.sleep(.5)                          # 목록 → 메인
     assert not vis('set-view') and js("return location.hash") == ''
-    # 앱(1.30)의 좌우 밀기·끌어내려 새로고침: 맨 위 빈 곳은 둘 다, 내 기록 줄 위는 탭 넘기기 안 됨, 창이 열리면 둘 다 안 됨
+    # 앱의 끌어내려 새로고침: 맨 위 빈 곳은 'v', 좌우로 밀어 탭 넘기기는 없음(1.50), 창이 열리면 안 됨
     js("window.scrollTo(0, 0)"); time.sleep(.2)
     g = js("const r = document.getElementById('m-total').getBoundingClientRect(); return window.appGesture(r.left + 2, r.top + r.height / 2)")
-    assert g == 'hv', g
-    mine = js("const e = document.querySelector('#list .it.mine'); if (!e) return null; e.scrollIntoView({block: 'center'}); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]")
-    if mine:   # 내 기록 줄 위에서도 양쪽으로 탭 넘기기 (밀어서 지우기 없앰)
-        g = js("return window.appGesture(arguments[0], arguments[1])", *mine)
-        assert g.startswith('h'), g
-    g = js("const r = document.getElementById('people').getBoundingClientRect(); const p = document.getElementById('people'); return p.scrollWidth > p.clientWidth + 1 ? window.appGesture(r.left + 5, r.top + r.height / 2) : 'skip'")
-    assert g == 'skip' or 'h' not in g, g
+    assert g == 'v', g
     js("window.scrollTo(0, 0)")
     click('#fab'); time.sleep(.2)
     assert js("return window.appGesture(100, 300)") == ''
