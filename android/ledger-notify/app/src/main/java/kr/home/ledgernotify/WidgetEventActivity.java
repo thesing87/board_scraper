@@ -2,6 +2,7 @@ package kr.home.ledgernotify;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.content.Intent;
@@ -39,9 +40,11 @@ import java.util.Locale;
 
 /**
  * 한 달 위젯의 날짜를 누르면 홈 화면 위에 뜨는 작은 창 (1.46부터).
- * - 처음: 그날 근무(위젯이 받아 둔 답)·공휴일·휴대폰 캘린더 일정. 일정이나 '앱에서 열기'를 누르면 앱 근무표의 그날 (고치기·지우기는 거기서)
- * - '＋ 일정 넣기': 같은 창에서 제목·종일/시간·시작·끝·캘린더·장소 → PhoneCalendar.save (근무표 페이지와 같은 길),
+ * - 처음: 그날 근무(위젯이 받아 둔 답)·공휴일·휴대폰 캘린더 일정. '앱에서 열기'를 누르면 앱 근무표의 그날
+ * - '＋ 일정 넣기': 같은 창에서 제목·종일/시간·시작·끝·캘린더·장소·메모 → PhoneCalendar.save (근무표 페이지와 같은 길),
  *   쓰기 권한이 없으면 여기서 묻고 허락하면 이어서 저장, 저장하면 위젯을 바로 다시 그리고 닫음
+ * - 일정을 누르면 같은 창에서 고치기 (1.47부터): 내용이 채워진 칸 + 지우기(한 번 물음)·저장, 끝나면 그날 목록으로 (위젯도 다시 그림).
+ *   '‹'·뒤로가기는 목록으로. 반복 일정·고칠 수 없는 캘린더의 일정은 예전처럼 앱의 그날로
  * - 근무표 설정에서 캘린더를 꺼 두었거나 읽기 권한이 없으면 창 없이 곧바로 앱의 그날 (1.45까지와 같음)
  */
 public class WidgetEventActivity extends Activity {
@@ -56,13 +59,15 @@ public class WidgetEventActivity extends Activity {
     private LinearLayout box;
 
     // 일정 넣기 칸
-    private EditText title, place;
+    private EditText title, place, memo;
     private TextView d1v, d2v, t1v, t2v, kindAll, kindTime, msg;
     private Spinner calSpin;
     private final List<JSONObject> cals = new ArrayList<>();
     private boolean allDay;
     private String d1, d2, t1, t2;
     private long askedAt;
+    private JSONObject editing;          // 고치는 일정 (새 일정이면 null)
+    private boolean inForm, askDelete;   // 넣기·고치기 화면인지, 권한을 물은 뒤 이어서 할 일이 지우기인지
 
     @Override
     protected void onCreate(Bundle b) {
@@ -95,6 +100,9 @@ public class WidgetEventActivity extends Activity {
     // 그날 근무·일정
     // ==========================================
     private void showDay() {
+        inForm = false;
+        editing = null;
+        hideKeyboard();
         box.removeAllViews();
         LinearLayout head = row();
         head.addView(text(label(day), 18, TEXT, true));
@@ -142,7 +150,14 @@ public class WidgetEventActivity extends Activity {
             r.addView(text(evTime(e), 12, MUTED, false), new LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT));
             TextView tt = text(e.optString("title") + (e.optBoolean("recurring") ? " · 반복" : ""), 14, TEXT, false);
             r.addView(tt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            r.setOnClickListener(v -> openApp());   // 고치기·지우기는 앱의 근무표에서
+            // 고칠 수 있는 일정은 이 창에서 고치기, 반복·읽기 전용은 앱의 그날로
+            boolean canEdit = !e.optString("id").isEmpty() && !e.optBoolean("recurring") && e.optBoolean("editable", true);
+            if (canEdit) {
+                TextView go = text("›", 18, FAINT, false);
+                go.setPadding(dp(6), 0, 0, 0);
+                r.addView(go);
+            }
+            r.setOnClickListener(v -> { if (canEdit) showForm(e); else openApp(); });
             evs.addView(r);
         }
         if (list.isEmpty()) {
@@ -159,7 +174,7 @@ public class WidgetEventActivity extends Activity {
         btns.addView(app);
         btns.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         TextView add = button("＋ 일정 넣기", POP, INK, false);
-        add.setOnClickListener(v -> showForm());
+        add.setOnClickListener(v -> showForm(null));
         btns.addView(add);
         box.addView(btns);
     }
@@ -204,12 +219,21 @@ public class WidgetEventActivity extends Activity {
     }
 
     // ==========================================
-    // 일정 넣기
+    // 일정 넣기·고치기 (e: 고칠 일정, null이면 새 일정)
     // ==========================================
-    private void showForm() {
+    private void showForm(JSONObject e) {
+        inForm = true;
+        editing = e;
         box.removeAllViews();
         LinearLayout head = row();
-        head.addView(text(label(day) + " 일정 넣기", 17, TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (e != null) {
+            TextView back = text("‹", 22, MUTED, false);
+            back.setGravity(Gravity.CENTER);
+            back.setContentDescription("그날 일정으로");
+            back.setOnClickListener(v -> showDay());
+            head.addView(back, new LinearLayout.LayoutParams(dp(30), dp(36)));
+        }
+        head.addView(text(e != null ? "일정 고치기" : label(day) + " 일정 넣기", 17, TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         head.addView(closeButton());
         box.addView(head);
 
@@ -250,9 +274,16 @@ public class WidgetEventActivity extends Activity {
         } catch (Exception ignored) { /* 없음 */ }
         for (JSONObject c : writable) if (c.optBoolean("shown", true)) cals.add(c);
         if (cals.isEmpty()) cals.addAll(writable);
+        // 고치는 일정의 캘린더가 목록에 없으면 (달력에서 숨긴 캘린더) 그것도 넣음
+        String evCal = e == null ? "" : e.optString("calId");
+        if (!evCal.isEmpty()) {
+            boolean has = false;
+            for (JSONObject c : cals) has |= c.optString("id").equals(evCal);
+            for (JSONObject c : writable) if (!has && c.optString("id").equals(evCal)) { cals.add(c); has = true; }
+        }
         List<String> names = new ArrayList<>();
         int sel = -1, primary = -1;
-        String last = store.lastCalendar();
+        String last = evCal.isEmpty() ? store.lastCalendar() : evCal;
         for (int i = 0; i < cals.size(); i++) {
             JSONObject c = cals.get(i);
             String n = c.optString("name"), acc = c.optString("account");
@@ -273,12 +304,24 @@ public class WidgetEventActivity extends Activity {
 
         place = field("장소 (안 써도 돼요)");
         box.addView(place, gap(10));
+        memo = field("메모 (안 써도 돼요)");
+        memo.setSingleLine(false);
+        memo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        memo.setMinLines(2);
+        memo.setMaxLines(5);
+        memo.setGravity(Gravity.TOP | Gravity.START);
+        box.addView(memo, gap(8));
 
         msg = text("", 13, BAD, false);
         msg.setVisibility(View.GONE);
         box.addView(msg, gap(8));
 
         LinearLayout btns = row();
+        if (e != null) {
+            TextView del = button("지우기", Color.WHITE, BAD, true);
+            del.setOnClickListener(v -> confirmDelete());
+            btns.addView(del);
+        }
         btns.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         TextView save = button("저장", INK, Color.WHITE, false);
         save.setMinWidth(dp(110));
@@ -286,6 +329,18 @@ public class WidgetEventActivity extends Activity {
         btns.addView(save);
         box.addView(btns, gap(14));
 
+        if (e != null) {
+            // 고치기: 그 일정의 값 그대로 (키보드는 띄우지 않음)
+            title.setText(e.optString("title"));
+            place.setText(e.optString("location"));
+            memo.setText(e.optString("desc"));
+            d1 = e.optString("day", day);
+            d2 = e.optString("endDay", d1);
+            t1 = e.optString("start", "09:00");
+            t2 = e.optString("end", "10:00");
+            setAllDay(e.optBoolean("allDay"));
+            return;
+        }
         // 처음 값: 오늘이면 다음 정시, 다른 날은 9시부터 한 시간
         Calendar now = Calendar.getInstance();
         boolean today = day.equals(new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(now.getTime()));
@@ -360,20 +415,24 @@ public class WidgetEventActivity extends Activity {
         try {
             JSONObject o = new JSONObject().put("calId", cals.get(Math.max(0, calSpin.getSelectedItemPosition())).optString("id"))
                     .put("title", name).put("allDay", allDay).put("day", d1).put("endDay", d2)
-                    .put("location", place.getText().toString().trim()).put("desc", "");
+                    .put("location", place.getText().toString().trim()).put("desc", memo.getText().toString().trim());
             if (!allDay) o.put("start", t1).put("end", t2);
+            if (editing != null) o.put("id", editing.optString("id"));
             JSONObject r = new JSONObject(PhoneCalendar.save(this, o));
             if (r.optBoolean("ok")) {
+                redrawWidgets();
+                if (editing != null) {   // 고치기: 그날 목록으로 (바뀐 내용)
+                    Toast.makeText(this, "일정을 고쳤어요", Toast.LENGTH_SHORT).show();
+                    showDay();
+                    return;
+                }
                 Toast.makeText(this, "일정을 넣었어요", Toast.LENGTH_SHORT).show();
-                android.content.Context app = getApplicationContext();
-                new Thread(() -> DutyWidgets.redrawAll(app)).start();
                 finish();
                 return;
             }
             if ("perm".equals(r.optString("error"))) {
                 fail("캘린더에 저장하려면 권한을 허용해 주세요.");
-                askedAt = System.currentTimeMillis();
-                requestPermissions(new String[]{Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR}, ASK_WRITE);
+                askWrite(false);
                 return;
             }
             fail(r.optString("error", "저장하지 못했어요."));
@@ -382,11 +441,66 @@ public class WidgetEventActivity extends Activity {
         }
     }
 
+    private void confirmDelete() {
+        if (editing == null) return;
+        new AlertDialog.Builder(this)
+                .setMessage("'" + editing.optString("title") + "' 일정을 지울까요?")
+                .setNegativeButton("취소", null)
+                .setPositiveButton("지우기", (dlg, w) -> delete())
+                .show();
+    }
+
+    private void delete() {
+        if (editing == null) return;
+        try {
+            JSONObject r = new JSONObject(PhoneCalendar.delete(this, Long.parseLong(editing.optString("id"))));
+            if (r.optBoolean("ok")) {
+                redrawWidgets();
+                Toast.makeText(this, "일정을 지웠어요", Toast.LENGTH_SHORT).show();
+                showDay();
+                return;
+            }
+            if ("perm".equals(r.optString("error"))) {
+                fail("캘린더에서 지우려면 권한을 허용해 주세요.");
+                askWrite(true);
+                return;
+            }
+            fail(r.optString("error", "지우지 못했어요."));
+        } catch (Exception e) {
+            fail("지우지 못했어요.");
+        }
+    }
+
+    /** 캘린더 쓰기 권한을 물음. 허락하면 이어서 저장(또는 지우기) */
+    private void askWrite(boolean forDelete) {
+        askDelete = forDelete;
+        askedAt = System.currentTimeMillis();
+        requestPermissions(new String[]{Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR}, ASK_WRITE);
+    }
+
+    private void redrawWidgets() {
+        android.content.Context app = getApplicationContext();
+        new Thread(() -> DutyWidgets.redrawAll(app)).start();
+    }
+
+    private void hideKeyboard() {
+        View f = getCurrentFocus();
+        InputMethodManager im = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (f != null && im != null) im.hideSoftInputFromWindow(f.getWindowToken(), 0);
+    }
+
+    /** 뒤로가기: 넣기·고치기 화면이면 그날 목록으로, 목록이면 닫음 */
+    @Override
+    public void onBackPressed() {
+        if (inForm) { showDay(); return; }
+        super.onBackPressed();
+    }
+
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
-        if (code != ASK_WRITE) return;
-        if (PhoneCalendar.canWrite(this)) { save(); return; }
+        if (code != ASK_WRITE || !inForm) return;
+        if (PhoneCalendar.canWrite(this)) { if (askDelete) delete(); else save(); return; }
         // '다시 묻지 않음'이라 창이 안 뜸: 앱 정보 화면에서 켜게 함
         if (System.currentTimeMillis() - askedAt < 500 && !shouldShowRequestPermissionRationale(Manifest.permission.WRITE_CALENDAR)) {
             Toast.makeText(this, "권한 → 캘린더에서 허용해 주세요", Toast.LENGTH_LONG).show();
