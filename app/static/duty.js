@@ -163,31 +163,33 @@
         renderChanges();
         renderDView();
     }
-    // 아래 메뉴 (설정이 열려 있으면 '설정'), 달력에서만 ✎
+    // 아래 메뉴 (설정이 열려 있으면 '설정', 근무를 고치는 중이면 '근무 입력')
     function renderDView() {
-        const set = !$('set-view').hidden, v = set ? 'set' : st.dview, cal = st.dview === 'cal';
+        const set = !$('set-view').hidden, v = set ? 'set' : st.editing ? 'edit' : st.dview, cal = st.dview === 'cal';
         document.querySelectorAll('#dnav [data-dv]').forEach(b => {
             b.classList.toggle('on', b.dataset.dv === v);
             if (b.dataset.dv === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
         });
+        // 사람이 없으면 '근무 입력' 없음
+        document.querySelector('#dnav [data-dv="edit"]').hidden = !st.data || !(st.data.people || []).length;
         $('today').hidden = $('cal-sec').hidden = !cal;
         $('changes-sec').hidden = cal;
-        $('edit-fab').hidden = !cal || set || !st.data || !(st.data.people || []).length;
         if (!cal) $('brush-sec').hidden = true;
-        if (st.data) renderDay();
+        if (st.data) renderDay(); else renderEvFab();
     }
     $('dnav').addEventListener('click', async e => {
         const b = e.target.closest('[data-dv]');
         if (!b) return;
         if (b.dataset.dv === 'set') { if ($('set-view').hidden) { await flush(); openSettings(); } return; }
         if (!$('set-view').hidden && !okToLeave()) return;
-        if (st.editing) setEditing(false);
+        if (ev.open) closeEv();
+        const editing = b.dataset.dv === 'edit';
         if (!$('set-view').hidden) closeSettings();
-        if (st.dview !== b.dataset.dv) window.scrollTo(0, 0);
-        st.dview = b.dataset.dv;
+        if (st.dview !== (editing ? 'cal' : b.dataset.dv)) window.scrollTo(0, 0);
+        st.dview = editing ? 'cal' : b.dataset.dv;
+        if (st.editing !== editing) setEditing(editing);
         if (st.data) { renderBrush(); renderDView(); }
     });
-    $('edit-fab').addEventListener('click', () => setEditing(!st.editing));
 
     function renderToday() {
         const d = st.data, person = d.people.find(p => p.id === st.personId);
@@ -381,7 +383,19 @@
     }
     // 아래 일정 칸에 보일 날: 누른 날, 없으면 오늘 (오늘이 이 달일 때)
     const selDay = () => (st.sel && st.sel.startsWith(st.month) ? st.sel : st.data.today.startsWith(st.month) ? st.data.today : null);
+    // 오른쪽 아래 ＋ 일정 넣기: 달력 화면에서 앱의 캘린더를 켰을 때만 (근무를 고치는 중·설정·고친 기록에서는 숨김). 옆 꼬리표는 넣을 날
+    const evFabDay = () => selDay() || `${st.month}-01`;
+    function renderEvFab() {
+        const show = !!st.data && !!(st.data.people || []).length && $('set-view').hidden && st.dview === 'cal' && !st.editing && canWriteEv();
+        $('ev-fab').hidden = $('ev-fab-tag').hidden = !show;
+        if (!show) return;
+        const d = parse(evFabDay());
+        $('ev-fab-tag').textContent = `${d.getMonth() + 1}/${d.getDate()} 일정 넣기`;
+        $('ev-fab').setAttribute('aria-label', `${d.getMonth() + 1}월 ${d.getDate()}일 일정 넣기`);
+    }
+    $('ev-fab').addEventListener('click', () => { if (canWriteEv()) openEv({ day: evFabDay() }); });
     function renderDay() {
+        renderEvFab();
         const sec = $('day-sec'), day = selDay();
         sec.hidden = !st.cal || !day || st.editing || st.dview !== 'cal' || !(st.data.people || []).length;
         if (sec.hidden) return;
@@ -392,8 +406,10 @@
             + (t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span><span class="tn">${esc(t.name)}${timeOf(t) ? ' ' + timeOf(t) : ''}</span>` : '')
             + (w ? '<button type="button" class="small ev-add" id="ev-add">＋ 일정</button>' : '')
             + '</div>'
+            // 처음 날짜를 골랐을 때 한 번 더 누르기 안내 (한 번 써 보면 안 보임)
+            + (w && st.sel === day && !storageGet(EV_TIP_KEY, '') ? '<p class="tip">같은 날짜를 한 번 더 누르면 바로 일정을 넣어요</p>' : '')
             + (list.length ? list.map((e, i) => `<div class="ev"${w && e.id ? ` data-ev="${i}" role="button" aria-label="${esc(e.title)} 일정 ${e.recurring || e.editable === false ? '보기' : '고치기'}"` : ''}><i style="background:${esc(e.color)}"></i><span class="tm">${evTime(e, day)}</span><span class="tt">${esc(e.title)}${e.recurring ? '<span class="rep">· 반복</span>' : ''}</span>${w && e.id ? '<span class="go" aria-hidden="true">›</span>' : ''}</div>`).join('')
-                : `<p class="hint">${w ? '캘린더 일정이 없어요 · 달력 칸을 길게 눌러도 일정을 넣을 수 있어요' : '캘린더 일정이 없어요'}</p>`);
+                : '<p class="hint">캘린더 일정이 없어요</p>');
     }
     $('day-sec').addEventListener('click', e => {
         const day = selDay();
@@ -409,6 +425,7 @@
     // 반복 일정·고칠 수 없는 캘린더의 일정은 보기만 하고 캘린더 앱에서 열기. 처음 저장할 때 앱이 쓰기 권한을 물음 (허락하면 이어서 저장)
     // ==========================================
     const EV_CAL_KEY = 'duty_ev_cal';    // 마지막으로 고른 캘린더
+    const EV_TIP_KEY = 'duty_ev_tip';    // '한 번 더 누르면 일정 넣기'를 써 봄 (안내 숨김)
     const canWriteEv = () => !!st.cal && appHas('calendarSave');
     const ev = { open: false, edit: null, allDay: false, wait: null, cals: [] };
     const evDt = (d, t) => { const [h, m] = (t || '00:00').split(':').map(Number); const x = parse(d); x.setHours(h, m); return x.getTime(); };
@@ -662,9 +679,6 @@
         $('cal-sec').classList.toggle('editing', st.editing);
         $('brush-sec').hidden = !st.editing || st.dview !== 'cal';
         $('edit-btn').textContent = st.editing ? '완료' : '고치기';
-        $('edit-fab').innerHTML = st.editing ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
-        $('edit-fab').setAttribute('aria-label', st.editing ? '고치기 끝' : '고치기');
-        $('edit-fab').classList.toggle('editing', st.editing);
         $('edit-label').textContent = st.editing ? `고치는 중 · ${person ? person.name : ''}` : '달력';
         $('brush').innerHTML = st.data.types.map(t => `<button type="button" data-brush="${t.id}" class="${st.brush === t.id ? 'on' : ''}" style="${badgeStyle(t.color)}" title="${esc(t.name)} ${timeOf(t)}">${esc(t.code)}</button>`).join('')
             + `<button type="button" data-brush="clear" class="clear${st.brush === 'clear' ? ' on' : ''}">지우기</button>`;
@@ -750,9 +764,13 @@
         if (!cell) return;
         if (lp && lp.fired) { lp = null; return; }   // 길게 눌러 일정 창을 연 뒤의 click
         if (!st.editing) {
-            // 캘린더를 켰으면 그날 일정을 아래에 (근무를 바꾸려면 연필 단추)
-            if (st.cal) { st.sel = cell.dataset.day; $('cal-msg').textContent = ''; renderCal(); renderDay(); return; }
-            $('cal-msg').textContent = '근무를 바꾸려면 오른쪽 아래 연필 단추를 눌러 주세요.';
+            // 캘린더를 켰으면 그날 일정을 아래에. 이미 고른 날을 한 번 더 누르면 그날로 새 일정 (근무를 바꾸려면 아래 메뉴 '근무 입력')
+            if (st.cal) {
+                const day = cell.dataset.day;
+                if (st.sel === day && canWriteEv()) { storageSet(EV_TIP_KEY, '1'); openEv({ day }); return; }
+                st.sel = day; $('cal-msg').textContent = ''; renderCal(); renderDay(); return;
+            }
+            $('cal-msg').textContent = "근무를 바꾸려면 아래 메뉴의 '근무 입력'을 눌러 주세요.";
             return;
         }
         if (!st.brush) { $('cal-msg').textContent = '아래에서 넣을 근무를 먼저 골라 주세요.'; return; }
@@ -782,9 +800,10 @@
         if (!on) { st.brush = null; st.undo = []; flush(); }
         $('cal-msg').textContent = '';
         renderBrush();
-        if (st.data && (st.data.people || []).length) renderDay();
+        if (st.data && (st.data.people || []).length) renderDView();
     }
     $('edit-btn').addEventListener('click', () => setEditing(!st.editing));
+    $('edit-done').addEventListener('click', () => setEditing(false));
 
     // 달 넘기기
     async function goMonth(n) {

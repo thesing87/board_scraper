@@ -66,7 +66,7 @@
                     <!-- 보여줄 사람: 달력 바로 위 ('＋ 사람'을 누르면 이름 칸이 칩 바로 아래에) -->
                     <div class="people" id="people"></div>
 
-                    <!-- 평소엔 보기만, '고치기'를 눌러야 근무를 넣음 (완료·뒤로가기·다른 탭으로 가면 끝) -->
+                    <!-- 평소엔 보기만, 아래 메뉴 '근무 입력'을 눌러야 근무를 넣음 (완료·뒤로가기·다른 탭으로 가면 끝) -->
                     <section class="sec cal-sec" id="cal-sec">
                         <div class="edit-bar">
                             <span id="edit-label">달력</span>
@@ -89,7 +89,7 @@
                     <section class="sec day-sec" id="day-sec" hidden></section>
 
                     <section class="sec brush-sec" id="brush-sec" hidden>
-                        <div class="brush-head"><span id="brush-hint">근무를 고르고 날짜를 누르면 들어가요</span><button type="button" class="link" id="undo" hidden>되돌리기</button></div>
+                        <div class="brush-head"><span id="brush-hint">근무를 고르고 날짜를 누르면 들어가요</span><button type="button" class="link" id="undo" hidden>되돌리기</button><button type="button" class="small primary" id="edit-done">완료</button></div>
                         <div class="brush" id="brush"></div>
                     </section>
                     <p class="msg" id="cal-msg" role="alert"></p>
@@ -97,12 +97,13 @@
                     <section class="sec changes-sec" id="changes-sec" hidden>
                         <div id="changes"></div>
                     </section>
-                    <!-- 고치기: 오른쪽 아래 ✎ (고치는 중엔 ✓ = 완료) -->
-                    <button type="button" class="fab" id="edit-fab" aria-label="고치기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>
+                    <!-- 일정 넣기: 오른쪽 아래 ＋ (앱에서 캘린더를 켰을 때만, 고른 날로). 근무 고치기는 아래 메뉴 '근무 입력' -->
+                    <span class="fab-tag" id="ev-fab-tag" hidden></span>
+                    <button type="button" class="fab ev-fab" id="ev-fab" aria-label="일정 넣기" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
                 </div>
             </div>
-            <!-- 아래 메뉴: 달력 · 고친 기록 · 설정 (tabbar.css, 홈·가계부와 같은 모양) -->
-            <nav class="tabbar" id="dnav" aria-label="아래 메뉴"><div class="tabbar-in"><button type="button" data-dv="cal"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>달력</span></button><button type="button" data-dv="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span>고친 기록</span></button><button type="button" data-dv="set"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>설정</span></button></div></nav>
+            <!-- 아래 메뉴: 달력 · 근무 입력(누르면 고치는 중, 완료·달력·뒤로가기로 끝) · 고친 기록 · 설정 (tabbar.css, 홈·가계부와 같은 모양) -->
+            <nav class="tabbar" id="dnav" aria-label="아래 메뉴"><div class="tabbar-in"><button type="button" data-dv="cal"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>달력</span></button><button type="button" data-dv="edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>근무 입력</span></button><button type="button" data-dv="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span>고친 기록</span></button><button type="button" data-dv="set"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>설정</span></button></div></nav>
 
             <!-- 일정 넣기·고치기 (YeYe홈 앱 1.44부터, 휴대폰 캘린더에 저장): 고른 날 칸의 '＋ 일정'·일정 누르기·달력 칸 길게 누르기 -->
             <div class="sheet-wrap" id="ev-wrap" hidden>

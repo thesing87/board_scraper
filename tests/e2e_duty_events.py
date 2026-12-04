@@ -81,6 +81,31 @@ try:
     assert day_rows() == ['치과', '운동· 반복'], day_rows()
     assert js("return !!document.getElementById('ev-add')") and not vis('ev-wrap')
 
+    # ---- 오른쪽 아래 ＋(일정 넣기): 꼬리표에 넣을 날, 누르면 그날로 창. 근무 고치기는 아래 메뉴 '근무 입력'
+    m, dd = TODAY.month, TODAY.day
+    od = int(OTHER[8:])
+    assert vis('ev-fab') and txt('ev-fab-tag') == f'{m}/{dd} 일정 넣기' and not js("return !!document.getElementById('edit-fab')")
+    click('#ev-fab'); time.sleep(.3)
+    assert vis('ev-wrap') and val('ev-d1') == T
+    click('#ev-close'); time.sleep(.2)
+    # 날짜를 누르면 고르기만 (안내 한 줄), 같은 날을 한 번 더 누르면 창. 한 번 써 보면 안내는 안 보임
+    click(f'#cal [data-day="{OTHER}"]'); time.sleep(.3)
+    assert not vis('ev-wrap') and txt('ev-fab-tag') == f'{m}/{od} 일정 넣기' and '한 번 더 누르면' in txt('day-sec')
+    click(f'#cal [data-day="{OTHER}"]'); time.sleep(.3)
+    assert vis('ev-wrap') and val('ev-d1') == OTHER
+    click('#ev-close'); time.sleep(.2)
+    click(f'#cal [data-day="{T}"]'); time.sleep(.3)
+    assert not vis('ev-wrap') and '한 번 더 누르면' not in txt('day-sec')
+    # 근무를 고치는 중·고친 기록에서는 ＋ 없음 (고치는 중엔 날짜를 눌러도 일정 창 없음)
+    click('#dnav [data-dv="edit"]'); time.sleep(.2)
+    assert not vis('ev-fab') and not vis('ev-fab-tag')
+    click(f'#cal [data-day="{T}"]'); time.sleep(.2)
+    assert not vis('ev-wrap')
+    click('#dnav [data-dv="history"]'); time.sleep(.2)
+    assert not vis('ev-fab')
+    click('#dnav [data-dv="cal"]'); time.sleep(.3)
+    assert vis('ev-fab') and day_rows() == ['치과', '운동· 반복'], day_rows()
+
     # ---- ＋ 일정: 오늘로 새 일정 창, 쓸 수 있고 달력에 보이는 캘린더만 (기본은 계정 이름 캘린더)
     click('#ev-add'); time.sleep(.3)
     assert vis('ev-wrap') and txt('ev-title') == '일정 넣기' and not vis('ev-del') and vis('ev-t1')
@@ -148,7 +173,7 @@ try:
     js(pt, T, 'pointerdown'); time.sleep(.1); js(pt, T, 'pointerup'); js(f"document.querySelector('#cal [data-day=\"{T}\"]').click()"); time.sleep(.7)
     assert not vis('ev-wrap') and js("return document.querySelector('#cal .day.sel').dataset.day") == T
     # 고치는 중에는 길게 눌러도 창 없음
-    click('#edit-fab'); js(pt, OTHER, 'pointerdown'); time.sleep(.8); js(pt, OTHER, 'pointerup')
+    click('#dnav [data-dv="edit"]'); js(pt, OTHER, 'pointerdown'); time.sleep(.8); js(pt, OTHER, 'pointerup')
     assert not vis('ev-wrap')
     js("window.ledgerBack()")
 

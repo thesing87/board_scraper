@@ -56,9 +56,10 @@ try:
     assert 'duty' in js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
     # 머리줄에 '전체 설정' 없음 (홈의 아래 메뉴 '설정'으로). 아래 메뉴: 달력·고친 기록·설정 (맨 아래 고정)
     assert not js("return !!document.getElementById('all-set')")
-    assert vis('dnav') and [b.strip() for b in js("return [...document.querySelectorAll('#dnav [data-dv]')].map(b => b.textContent)")] == ['달력', '고친 기록', '설정']
+    assert vis('dnav') and [b.strip() for b in js("return [...document.querySelectorAll('#dnav [data-dv]')].map(b => b.textContent)")] == ['달력', '근무 입력', '고친 기록', '설정']
     assert js("const r = document.getElementById('dnav').getBoundingClientRect(); return Math.round(r.bottom) === innerHeight")
-    assert js("return document.querySelector('#dnav .on').dataset.dv") == 'cal' and not vis('edit-fab')   # 사람이 없으면 ✎ 없음
+    assert js("return document.querySelector('#dnav .on').dataset.dv") == 'cal' and not js("return document.querySelector('#dnav [data-dv=edit]').offsetHeight > 0")   # 사람이 없으면 '근무 입력' 없음
+    assert not vis('ev-fab')                                             # 브라우저(앱 캘린더 없음)는 ＋ 일정 없음
 
     # ---- 사람 더하기 (빈 이름은 막음)
     click('#first-person'); time.sleep(.2)
@@ -77,17 +78,18 @@ try:
     assert js("return document.querySelectorAll('#cal [data-day]').length") == int((date(TODAY.year + TODAY.month // 12, TODAY.month % 12 + 1, 1) - timedelta(days=1)).day)
     assert js(f"return document.querySelector('{cell(T)}').classList.contains('today')")
 
-    # ---- 평소엔 보기만: 날짜를 눌러도 안 바뀌고 근무 고르기 줄도 없음 → 오른쪽 아래 ✎
-    fab = lambda: js("return document.getElementById('edit-fab').getAttribute('aria-label')")
-    assert not vis('brush-sec') and vis('edit-fab') and fab() == '고치기' and js("return !!document.querySelector('#edit-fab svg')")
-    # 아이콘은 단추 정가운데 (글자 기준선 때문에 처지지 않게)
-    assert js("const b = document.getElementById('edit-fab').getBoundingClientRect(), i = document.querySelector('#edit-fab svg').getBoundingClientRect();"
-              "return Math.abs((b.top + b.bottom) / 2 - (i.top + i.bottom) / 2) < 1 && Math.abs((b.left + b.right) / 2 - (i.left + i.right) / 2) < 1")
+    # ---- 평소엔 보기만: 날짜를 눌러도 안 바뀌고 근무 고르기 줄도 없음 → 아래 메뉴 '근무 입력'
+    on = lambda: js("return document.querySelector('#dnav .on').dataset.dv")
+    assert not vis('brush-sec') and js("return document.querySelector('#dnav [data-dv=edit]').offsetHeight > 0")
     click(cell(T)); time.sleep(.2)
-    assert '연필 단추' in txt('cal-msg') and days() == {}
-    click('#edit-fab'); time.sleep(.2)
-    assert vis('brush-sec') and fab() == '고치기 끝' and txt('edit-btn') == '완료' and '고치는 중 · 예예' in txt('edit-label')
+    assert '근무 입력' in txt('cal-msg') and days() == {}
+    click('#dnav [data-dv="edit"]'); time.sleep(.2)
+    assert vis('brush-sec') and on() == 'edit' and vis('edit-btn') and txt('edit-btn') == '완료' and vis('edit-done') and '고치는 중 · 예예' in txt('edit-label')
     assert js("return document.getElementById('cal-sec').classList.contains('editing')")
+    # 완료(칠하기 칸)로 끝 → 다시 '근무 입력'
+    click('#edit-done'); time.sleep(.2)
+    assert not vis('brush-sec') and on() == 'cal'
+    click('#dnav [data-dv="edit"]'); time.sleep(.2)
     # 근무를 안 고르고 날짜를 누르면 안내, 고르면 바로 들어가고 잠깐 뒤 저장
     click(cell(T)); time.sleep(.2)
     assert '먼저 골라' in txt('cal-msg') and days() == {}
@@ -104,10 +106,10 @@ try:
     # 아래 메뉴 '고친 기록': 달력·✎ 대신 고친 기록 (고치는 중이면 끝냄), '달력'으로 돌아옴
     assert not vis('changes-sec')
     click('#dnav [data-dv="history"]'); time.sleep(.3)
-    assert vis('changes-sec') and '지은' in txt('changes') and not vis('cal-sec') and not vis('edit-fab') and not vis('brush-sec')
+    assert vis('changes-sec') and '지은' in txt('changes') and not vis('cal-sec') and not vis('brush-sec') and on() == 'history'
     click('#dnav [data-dv="cal"]'); time.sleep(.3)
     assert vis('cal-sec') and not vis('changes-sec') and not vis('brush-sec')
-    click('#edit-fab'); time.sleep(.2)
+    click('#dnav [data-dv="edit"]'); time.sleep(.2)
     # 같은 근무로 다시 누르면 지움, 되돌리기로 되살림
     brush('E'); click(cell(T)); time.sleep(1.2)
     assert T not in days() and vis('undo')
@@ -120,7 +122,7 @@ try:
     d2.execute_script("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
     d2.get(BASE + '/duty/'); time.sleep(1.5)
     assert d2.execute_script("return document.getElementById('who-me').textContent") == '임기범'
-    d2.execute_script("document.getElementById('edit-btn').click()")
+    d2.execute_script("document.querySelector('#dnav [data-dv=edit]').click()")
     d2.execute_script("[...document.querySelectorAll('#brush [data-brush]')].find(b => b.textContent === 'OFF').click()")
     d2.execute_script(f"document.querySelector('{cell(T)}').click()"); time.sleep(1.5)
     d2.quit()
@@ -229,16 +231,16 @@ try:
     # 뒤로가기: 설정 닫기 → 고치기 끝 → 닫을 것 없음
     assert js('return window.ledgerBack()') is True; time.sleep(.8)
     assert not vis('set-view') and txt('people').startswith('예예쌤') and '교육' in txt('brush')
-    click('#edit-fab'); time.sleep(.2)                                  # (위에서 새로고침해 고치기가 끝났으므로 다시)
+    click('#dnav [data-dv="edit"]'); time.sleep(.2)                     # (위에서 새로고침해 고치기가 끝났으므로 다시)
     brush('D')
-    assert js('return window.ledgerBack()') is True and not vis('brush-sec') and txt('edit-btn') == '고치기'
+    assert js('return window.ledgerBack()') is True and not vis('brush-sec') and on() == 'cal'
     assert js('return window.ledgerBack()') is False
     # '고친 기록' 보기 → 뒤로가기로 달력 (페이지는 그대로)
     click('#dnav [data-dv="history"]'); time.sleep(.3)
     assert js('return window.ledgerBack()') is True and vis('cal-sec') and not vis('changes-sec')
     assert js('return window.ledgerBack()') is False
     # 앱의 다른 탭으로 가면(appTabHidden) 고치기 끝, 앱의 위쪽 '설정'(appOpenSettings)은 근무표 설정을 엶
-    click('#edit-btn'); js('window.appTabHidden()')
+    click('#dnav [data-dv="edit"]'); js('window.appTabHidden()')
     assert not vis('brush-sec')
     assert js('return window.appOpenSettings()') is True; time.sleep(.4)
     assert vis('set-view'); js('window.ledgerBack()'); time.sleep(.6)
