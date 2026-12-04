@@ -2022,6 +2022,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     # 노래 녹음 (karaoke.py, 가계부 관리자만)
     # ==========================================
     KARAOKE_AUDIO_RE = re.compile(r'/api/ledger/karaoke/audio/(\d{1,12})')
+    KARAOKE_FILE_RE = re.compile(r'/api/ledger/karaoke/file/(\d{1,12})')
     KARAOKE_DL_RE = re.compile(r'/api/ledger/karaoke-dl/([A-Za-z0-9_-]{16,40})')
 
     def _karaoke_reply(self, fn):
@@ -2033,13 +2034,21 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, **(result or {})})
 
     def _handle_karaoke_get(self, user, pure_path, query):
-        """/api/ledger/karaoke (목록) · /session?id= · /peaks?id= (파형) · /audio/{id} (녹음 파일, 건너뛰기 되게 Range)"""
+        """/api/ledger/karaoke (목록) · /session?id= · /peaks?id= (파형) · /audio/{id} (녹음 파일, 건너뛰기 되게 Range) · /file/{곡 id} (폴더 곡 파일)"""
         if not user['admin']:
             self._send_json(403, False, '❌ 관리자만 볼 수 있습니다.')
             return
         q = lambda k: query.get(k, [''])[0]
         audio = self.KARAOKE_AUDIO_RE.fullmatch(pure_path)
-        if audio:
+        song_file = self.KARAOKE_FILE_RE.fullmatch(pure_path)
+        if song_file:
+            # 폴더 녹음의 곡 파일 (NAS music/녹음)
+            found = karaoke.folder_file(int(song_file.group(1)))
+            if not found:
+                self._send_json(404, False, '❌ 없는 곡 파일입니다.')
+                return
+            self._stream_file(found[0], karaoke.content_type(found[1]))
+        elif audio:
             found = karaoke.audio_file(int(audio.group(1)))
             if not found:
                 self._send_json(404, False, '❌ 없는 녹음입니다.')

@@ -674,6 +674,13 @@ def _create_schema(conn):
             label      TEXT NOT NULL DEFAULT ''
         );
         CREATE INDEX IF NOT EXISTS idx_karaoke_cuts_session ON karaoke_cuts(session_id);
+        -- 노래 녹음을 NAS music/녹음 폴더에 곡마다 만들어 둔 파일 (karaoke.py export): 곡을 고치면 다시 만듦, 곡이 없어지면 지움
+        CREATE TABLE IF NOT EXISTS karaoke_exports (
+            song_id    INTEGER PRIMARY KEY,
+            session_id INTEGER NOT NULL,
+            file       TEXT NOT NULL,
+            key        TEXT NOT NULL DEFAULT ''
+        );
     """)
 
 def _now():
@@ -756,6 +763,14 @@ def _migrate_legacy_files(conn):
 
 def _add_missing_columns(conn):
     """이미 만들어진 DB에 나중에 추가된 컬럼을 보충"""
+    # 노래 녹음: kind 'app'(앱으로 녹음) · 'folder'(music/녹음 폴더의 파일을 날짜별로 묶음), 폴더 곡의 파일 이름·길이·바뀜 표시
+    karaoke_cols = {row['name'] for row in conn.execute("PRAGMA table_info(karaoke_sessions)")}
+    if karaoke_cols and 'kind' not in karaoke_cols:
+        conn.execute("ALTER TABLE karaoke_sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'app'")
+    song_cols = {row['name'] for row in conn.execute("PRAGMA table_info(karaoke_songs)")}
+    for name, ddl in (('file', "TEXT NOT NULL DEFAULT ''"), ('dur', 'REAL NOT NULL DEFAULT 0'), ('fkey', "TEXT NOT NULL DEFAULT ''")):
+        if song_cols and name not in song_cols:
+            conn.execute(f"ALTER TABLE karaoke_songs ADD COLUMN {name} {ddl}")
     if 'icon' not in {row['name'] for row in conn.execute("PRAGMA table_info(ledger_categories)")}:
         conn.execute("ALTER TABLE ledger_categories ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
         log_msg("[DB] ledger_categories.icon 컬럼 추가")

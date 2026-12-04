@@ -7,6 +7,8 @@
 // - 편집(#e-id): 위에 붙은 재생 줄 · 곡마다 제목 칸·★·✂(곡 전체 빼기) · 곡 사이 경계 줄(경계 옮기기 창·합치기) · 빼낸 구간 줄(고치기·되살리기)
 //   · 조용한 구간 추천 · 최근에 부른 곡 칩. 고치면 몇 초 동안 '되돌리기'(고치기 전 곡·구간을 restore로)
 // - 앱 1.43부터 휴대폰 재생 컨트롤러(알림바·잠금 화면·이어폰 단추): LedgerApp.karaokeMedia로 상태, window.karaokeMediaCmd로 단추
+// - 폴더 녹음(NAS music/녹음의 '날짜 제목' 파일을 날짜별로): 곡마다 파일이 따로 (재생 위치 = 곡 시작 + 그 파일 안 시간).
+//   편집은 제목(= 파일 이름)·★만, 녹음 메뉴에 지우기·전체 내려받기 없음
 // - 내려받기는 10분짜리 열쇠 주소(앱에서는 바깥 브라우저가 받음), 공유는 앱이 받아 공유 창(LedgerApp.karaokeShare)
 'use strict';
 
@@ -145,7 +147,7 @@
         const sessions = st.list ? st.list.sessions : [];
         let html = uploads.map(localRow).join('');
         html += sessions.map(s => `<button type="button" class="row" data-s="${s.id}">${dtHtml(s.started_at)}<div class="grow"><b>${esc(nameOf(s))}</b>`
-            + `<div class="sub">${s.songs}곡 · ${minutes(s.duration - (s.cut || 0))} · ${mb(s.size)}</div></div>`
+            + `<div class="sub">${s.kind === 'folder' ? '폴더 · ' : ''}${s.songs}곡 · ${minutes(s.duration - (s.cut || 0))} · ${mb(s.size)}</div></div>`
             + (s.status === 'processing' ? '<span class="pill wait">정리 중</span>' : s.favorites ? STAR : CHEV) + '</button>').join('');
         $('sessions').innerHTML = html || `<p class="none">${canRec ? '아직 녹음이 없어요 · 노래방에서 녹음 시작을 눌러 보세요' : '아직 녹음이 없어요'}</p>`;
         const favs = st.list ? st.list.favorites : [];
@@ -270,6 +272,28 @@
     const snap = () => ({ items: st.s.items.map(g => ({ id: g.id, start: g.start, title: g.title, favorite: g.favorite })),
         cuts: st.s.cuts.map(c => ({ start: c.start, end: c.end, label: c.label })) });
 
+    // 폴더 녹음(NAS music/녹음): 곡마다 파일(src)이 따로 → 녹음 안 시간 = 그 곡 시작 + 그 파일 안 시간
+    const isFolder = () => !!(st.s && st.s.session.kind === 'folder');
+    let loadedSong = -1;   // 폴더 녹음에서 지금 audio에 올린 곡
+    function nowT() {
+        if (!isFolder()) return audio.currentTime;
+        const g = st.s.items[loadedSong];
+        return g ? g.start + audio.currentTime : 0;
+    }
+    function setT(t) {
+        if (!isFolder()) { if (audio.readyState < 1) st.pendingSeek = t; else audio.currentTime = t; return; }
+        const i = songAt(t), g = st.s.items[i];
+        if (i !== loadedSong || !audio.getAttribute('src')) {
+            const was = !audio.paused;
+            loadedSong = i;
+            st.pendingSeek = Math.max(0, t - g.start);
+            audio.src = g.src;
+            if (was) audio.play().catch(() => {});
+            return;
+        }
+        if (audio.readyState < 1) st.pendingSeek = t - g.start; else audio.currentTime = Math.max(0, t - g.start);
+    }
+
     async function openSession(id, songId) {
         if (!st.s || st.s.session.id !== id) {
             audio.pause();
@@ -279,7 +303,9 @@
             const { status, data } = await req(`/api/ledger/karaoke/session?id=${id}`);
             if (status !== 200) { $(st.view === 'edit' ? 'e-msg' : 's-msg').textContent = msgOf(data); return; }
             st.s = data;
-            audio.src = `/api/ledger/karaoke/audio/${id}`;
+            loadedSong = -1;
+            if (isFolder()) { audio.removeAttribute('src'); audio.load(); }   // 곡을 고르면 그 곡 파일을 올림
+            else audio.src = `/api/ledger/karaoke/audio/${id}`;
             loadPeaks(id);
         }
         $('s-msg').textContent = ''; $('e-msg').textContent = '';
@@ -297,13 +323,13 @@
         st.s = { ...st.s, session: data.session, items: data.items, cuts: data.cuts || [], suggest: data.suggest || [], recent: data.recent || [] };
         st.songIdx = -1;
         renderSession();
-        setSong(songAt(audio.currentTime));
+        setSong(isFolder() && loadedSong >= 0 ? loadedSong : songAt(nowT()));
     }
     function renderSession() {
         const s = st.s.session;
         $('s-title').textContent = nameOf(s);
         $('e-title').textContent = nameOf(s);
-        $('s-meta').textContent = `${whenFull(s.started_at)} · ${st.s.items.length}곡 · 노래 ${minutes(s.duration - (s.cut || 0))}${s.cut ? ` (빼낸 구간 ${minutes(s.cut)})` : ''}`;
+        $('s-meta').textContent = `${whenFull(s.started_at)} · ${s.kind === 'folder' ? '폴더 · ' : ''}${st.s.items.length}곡 · 노래 ${minutes(s.duration - (s.cut || 0))}${s.cut ? ` (빼낸 구간 ${minutes(s.cut)})` : ''}`;
         $('p-wait').hidden = s.status !== 'processing';
         // 곡 목록: 곡과 빼낸 구간을 시각 순서로
         const rows = st.s.items.map((g, i) => ({ t: g.start, html: `<div class="song${i === st.songIdx ? ' now' : ''}" data-g="${i}"><span class="n">${g.n}</span>`
@@ -358,7 +384,7 @@
     function updateProgress() {
         const g = cur();
         if (!g) return;
-        const e = Math.max(0, Math.min(g.length, effOf(g, audio.currentTime)));
+        const e = Math.max(0, Math.min(g.length, effOf(g, nowT())));
         $('p-cur').textContent = clock(e);
         const bars = $('wave').children, upto = Math.round(e / Math.max(0.1, g.length) * bars.length);
         for (let k = 0; k < bars.length; k++) bars[k].classList.toggle('p', k < upto);
@@ -373,23 +399,23 @@
         updateProgress();
         audio.play().catch(() => { /* 사용자가 누르기 전 */ });
     }
-    function seekTo(t) { if (audio.readyState < 1) st.pendingSeek = t; else audio.currentTime = t; }
+    function seekTo(t) { setT(t); }
     function tick() {
         if (!st.s) return;
-        const t = audio.currentTime;
+        const t = nowT();
         if (st.preview) {
             const p = st.preview;
-            if (p.jumpAt != null && t >= p.jumpAt && t < p.jumpTo) { audio.currentTime = p.jumpTo; return; }
+            if (p.jumpAt != null && t >= p.jumpAt && t < p.jumpTo) { setT(p.jumpTo); return; }
             if (t >= p.until) { audio.pause(); st.preview = null; }
         } else if (!audio.paused) {
             // 한 곡만: 지금 곡이 끝나면(끝이 빼낸 구간이면 그 앞에서) 멈추고 그 곡 끝에 둠 → 재생을 누르면 그 곡 처음부터
             const g = cur(), end = g ? songEnd(g) : dur();
             // 끝을 막 지난 때만 (다른 곡으로 옮긴 경우는 아래에서 지금 곡을 바꿈)
-            if (g && t >= end - 0.06 && t < end + 0.6) { audio.pause(); audio.currentTime = Math.max(g.start, end - 0.15); updateProgress(); return; }   // 경계에 너무 붙으면 다음 곡으로 보여서 조금 앞
+            if (g && t >= end - 0.06 && t < end + 0.6) { audio.pause(); setT(Math.max(g.start, end - 0.15)); updateProgress(); return; }   // 경계에 너무 붙으면 다음 곡으로 보여서 조금 앞
             const c = cutAt(t);
-            if (c) { if (c.end >= dur() - 0.2) audio.pause(); else audio.currentTime = c.end; return; }
+            if (c) { if (c.end >= dur() - 0.2) audio.pause(); else setT(c.end); return; }
         }
-        const i = songAt(t);
+        const i = isFolder() ? Math.max(0, loadedSong) : songAt(t);   // 폴더 녹음은 올린 곡 파일이 지금 곡
         if (i !== st.songIdx) setSong(i); else updateProgress();
     }
     audio.addEventListener('loadedmetadata', () => { if (st.pendingSeek != null) { audio.currentTime = st.pendingSeek; st.pendingSeek = null; } });
@@ -412,9 +438,9 @@
         if (!canMedia) return;
         const g = cur();
         try {
-            if (!st.s || !g || !audio.src) { app.karaokeMedia('null'); return; }
+            if (!st.s || !g || !audio.getAttribute('src')) { app.karaokeMedia('null'); return; }
             app.karaokeMedia(JSON.stringify({ playing: !audio.paused, title: `${g.n} · ${songName(g)}`, artist: nameOf(st.s.session),
-                position: Math.max(0, Math.min(g.length, effOf(g, audio.currentTime))), duration: g.length }));
+                position: Math.max(0, Math.min(g.length, effOf(g, nowT()))), duration: g.length }));
         } catch (e) { /* 예전 앱 */ }
     }
     ['play', 'pause', 'seeked', 'ended'].forEach(t => audio.addEventListener(t, mediaSync));
@@ -438,13 +464,13 @@
     function togglePlay() {
         if (!audio.paused) { audio.pause(); return; }
         st.preview = null;
-        const g = cur(), t = audio.currentTime;
+        const g = cur(), t = nowT();
         // 곡 끝까지 들었으면(녹음 끝 포함) 그 곡 처음부터
-        if (g && (audio.ended || t < g.start - 0.5 || t >= songEnd(g) - 0.3)) playFrom(g.start);
+        if (g && (audio.ended || !audio.getAttribute('src') || t < g.start - 0.5 || t >= songEnd(g) - 0.3)) playFrom(g.start);
         else audio.play().catch(() => { $('s-msg').textContent = '재생하지 못했어요'; });
     }
     function seekBy(d) {
-        let t = Math.max(0, Math.min(dur() - 0.2, audio.currentTime + d));
+        let t = Math.max(0, Math.min(dur() - 0.2, nowT() + d));
         for (let c = cutAt(t), k = 0; c && k < 20; c = cutAt(t), k++) t = d < 0 ? Math.max(0, c.start - 0.1) : c.end;
         st.preview = null;
         seekTo(t);
@@ -459,7 +485,7 @@
         const g = cur();
         if (!g) return;
         // 곡 앞부분(3초 안)이면 앞 곡으로, 아니면 이 곡 처음으로
-        const i = effOf(g, audio.currentTime) < 3 ? Math.max(0, st.songIdx - 1) : st.songIdx;
+        const i = effOf(g, nowT()) < 3 ? Math.max(0, st.songIdx - 1) : st.songIdx;
         playFrom(st.s.items[i].start);
     });
     $('p-next').addEventListener('click', () => { if (st.s && st.songIdx + 1 < st.s.items.length) playFrom(st.s.items[st.songIdx + 1].start); });
@@ -522,7 +548,7 @@
     document.addEventListener('click', e => {
         const b = e.target.closest('[data-tool]');
         if (!b || !st.s) return;
-        const t = round1(audio.currentTime);
+        const t = round1(nowT());
         if (b.dataset.tool === 'split') edit('split', { id: st.s.session.id, at: t }, `${clock(t)}에서 곡을 나눴어요`);
         else if (b.dataset.tool === 'cut') cutSheet({ start: t, end: Math.min(dur(), t + 15) });
         else if (b.dataset.tool === 'here') {
@@ -550,23 +576,25 @@
     function renderEdit() {
         const items = st.s.items, cuts = cutsOf();
         // 제목만 바뀌었으면 다시 그리지 않음 (입력 중인 칸이 그대로 남게)
-        const sig = JSON.stringify([items.map(g => [g.id, g.start, g.length, g.favorite]), cuts, st.s.suggest]);
+        const folder = isFolder();
+        $('edit-view').classList.toggle('folder', folder);   // 폴더 녹음: 나누기·빼기 칩과 경계·빼기 줄을 숨김 (CSS)
+        const sig = JSON.stringify([items.map(g => [g.id, g.start, g.length, g.favorite]), cuts, st.s.suggest, folder]);
         if (renderEdit.sig !== sig || !$('edit-rows').children.length) {
             renderEdit.sig = sig;
             const focusId = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.title : null;
             let html = '';
             items.forEach((g, i) => {
                 html += `<div class="erow" data-i="${i}"><button type="button" class="no" data-play="${i}" aria-label="${g.n}번 곡 처음부터">${g.n}</button>`
-                    + `<input data-title="${g.id}" value="${esc(g.title)}" placeholder="곡 제목" maxlength="60" enterkeyhint="done">`
+                    + `<input data-title="${g.id}" value="${esc(g.title)}" placeholder="${folder ? '곡 제목 (파일 이름)' : '곡 제목'}" maxlength="60" enterkeyhint="done">`
                     + `<span class="len">${clock(g.length)}</span>`
                     + `<button type="button" class="ic${g.favorite ? ' on' : ''}" data-fav="${g.id}" aria-label="즐겨찾기" aria-pressed="${g.favorite}">${SVG_STAR}</button>`
-                    + `<button type="button" class="ic del" data-rm="${g.id}" aria-label="${g.n}번 곡 전체 빼기">${SVG_CUT}</button></div>`;
+                    + (folder ? '' : `<button type="button" class="ic del" data-rm="${g.id}" aria-label="${g.n}번 곡 전체 빼기">${SVG_CUT}</button>`) + '</div>';
                 cuts.filter(c => c.start >= g.start && c.start < g.end).forEach(c => {
                     html += `<div class="cutrow"><span class="grow">✂ 빼낸 구간 ${clock(c.start)}–${clock(c.end)} (${clock(c.end - c.start)})${c.label ? ` · ${esc(c.label)}` : ''}</span>`
                         + `<button type="button" class="chip" data-cutfix="${c.id}">고치기</button><button type="button" class="chip" data-cutback="${c.id}">되살리기</button></div>`;
                 });
                 const next = items[i + 1];
-                if (next) html += `<div class="ebnd"><span class="t">${clock(next.start)}</span><span class="ln"></span>`
+                if (next && !folder) html += `<div class="ebnd"><span class="t">${clock(next.start)}</span><span class="ln"></span>`
                     + `<button type="button" class="chip" data-bnd="${i + 1}">경계 옮기기</button><button type="button" class="chip red" data-merge="${next.id}">합치기</button></div>`;
             });
             $('edit-rows').innerHTML = html;
@@ -577,7 +605,7 @@
                 if (g && el !== document.activeElement) el.value = g.title;
             });
         }
-        const sg = st.s.suggest || [];
+        const sg = isFolder() ? [] : st.s.suggest || [];
         $('sugg').hidden = !sg.length;
         $('sugg-text').textContent = `곡 사이 조용한 구간 ${sg.length}곳 (${minutes(sg.reduce((n, x) => n + x.end - x.start, 0))})`;
         renderRecent();
@@ -804,8 +832,9 @@
         const s = st.s && st.s.session;
         if (!s) return;
         openSheet(nameOf(s), `<div class="field"><input id="n-in" maxlength="40" placeholder="코인노래방 · 홍대" value="${esc(s.title)}"><button type="button" class="primary" id="n-ok">이름 저장</button></div>`
-            + `<button type="button" class="opt" data-o="dl">⇩ 녹음 전체 내려받기<small>${mb(s.size)}</small></button>`
-            + `<button type="button" class="opt bad" data-o="del">녹음 지우기</button>`);
+            + (s.kind === 'folder' ? `<p class="sub">NAS music/녹음 폴더의 파일 ${st.s.items.length}개예요. 곡 제목을 고치면 파일 이름도 바뀌어요. 파일 지우기는 폴더에서 해 주세요.</p>`
+                : `<button type="button" class="opt" data-o="dl">⇩ 녹음 전체 내려받기<small>${mb(s.size)}</small></button>`
+                + `<button type="button" class="opt bad" data-o="del">녹음 지우기</button>`));
         $('n-ok').addEventListener('click', async () => {
             const { status, data } = await act('rename', { id: s.id, title: $('n-in').value.trim() });
             if (status !== 200) { $('sheet-msg').textContent = msgOf(data); return; }
@@ -822,7 +851,7 @@
                 $('del-ok').addEventListener('click', async () => {
                     const { status, data } = await act('delete', { id: s.id });
                     if (status !== 200) { $('sheet-msg').textContent = msgOf(data); return; }
-                    closeSheet(); audio.pause(); audio.removeAttribute('src'); st.s = null; mediaSync();
+                    closeSheet(); audio.pause(); audio.removeAttribute('src'); st.s = null; loadedSong = -1; mediaSync();
                     st.list = { ...st.list, sessions: data.sessions, favorites: data.favorites };
                     go('');
                 });

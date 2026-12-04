@@ -7,7 +7,12 @@
   ffmpeg가 없으면 .aac 그대로, 파형 없이
 - 곡은 경계(start)만 저장하고 파일은 자르지 않음 (경계를 고쳐도 바로). 곡 내려받기·공유 때만 ffmpeg로 잘라 cut/에 잠깐 둠
 - 앱 안에서 내려받기는 바깥 브라우저가 받으므로(로그인 쿠키 없음) 10분짜리 열쇠 주소(link)로
-- 표는 storage.py 스키마(karaoke_sessions·karaoke_songs)
+- NAS music/녹음 폴더 (KARAOKE_MUSIC_DIR, 컨테이너에 쓰기로 연결):
+  · 앱으로 녹음한 것은 원본 한 덩어리를 작업 폴더(output/karaoke)에 두고, 곡마다 '날짜 제목.m4a'를 이 폴더에 만들어 둠 (export).
+    곡 제목·경계·빼낸 구간을 고치면 그 곡 파일을 다시 만들고, 없어진 곡의 파일은 지움 (karaoke_exports)
+  · 폴더에 원래 있던(또는 직접 넣은) 파일은 '날짜 제목' 이름으로 날짜별로 묶어 kind='folder' 녹음으로 보임 (scan, 10분마다).
+    곡마다 파일이 따로라 재생은 곡 파일로, 곡 나누기·빼기는 없음. 곡 제목을 고치면 파일 이름도 바꿈. 지우기는 앱에서 하지 않음
+- 표는 storage.py 스키마(karaoke_sessions·karaoke_songs·karaoke_cuts·karaoke_exports)
 """
 import array
 import hashlib
@@ -39,7 +44,11 @@ PEAK_RATE = 4000                      # 파형 계산용으로 낮춘 표본 수
 LINK_SECONDS = 600
 CUT_KEEP_SECONDS = 24 * 3600
 STALE_UPLOAD_DAYS = 14                # 이만큼 아무것도 안 온 올리다 만 녹음은 지움
-TYPES = {'m4a': 'audio/mp4', 'aac': 'audio/aac'}
+TYPES = {'m4a': 'audio/mp4', 'aac': 'audio/aac', 'mp3': 'audio/mpeg', 'wav': 'audio/wav', 'ogg': 'audio/ogg', 'flac': 'audio/flac'}
+MUSIC_DIR = os.environ.get('KARAOKE_MUSIC_DIR', '')     # NAS music/녹음 (비어 있으면 폴더 기능 없음)
+SCAN_SECONDS = 600
+FOLDER_NAME_RE = re.compile(r'^(\d{4}-\d{2}-\d{2})\s*(.*)$')
+FOLDER_ONLY = '폴더에서 가져온 녹음은 곡마다 파일이 따로라 곡 나누기·빼기를 할 수 없어요.'
 
 
 class KaraokeError(ValueError):
@@ -60,6 +69,18 @@ def audio_path(session_id, ext):
 
 def peaks_path(session_id):
     return os.path.join(DIR, f'{int(session_id)}.peaks.json')
+
+
+def song_peaks_path(song_id):
+    return os.path.join(DIR, f'song-{int(song_id)}.peaks.json')
+
+
+def music_path(name):
+    return os.path.join(MUSIC_DIR, name)
+
+
+def _safe_name(text):
+    return re.sub(r'\s+', ' ', re.sub(r'[\\/:*?"<>|\x00-\x1f]+', '_', text)).strip().strip('.') or '노래'
 
 
 def content_type(ext):
@@ -229,11 +250,13 @@ _work_event = threading.Event()
 _worker = None
 
 
-def _queue_work(session_id):
+def _queue_work(session_id, kind='process'):
+    """뒤에서 할 일: process(m4a·파형) · export(폴더에 곡 파일) · peaks(폴더 곡 파형) · scan(폴더 훑기)"""
     global _worker
+    item = (kind, session_id)
     with _work_lock:
-        if session_id not in _work_queue:
-            _work_queue.append(session_id)
+        if item not in _work_queue:
+            _work_queue.append(item)
         if _worker is None or not _worker.is_alive():
             _worker = threading.Thread(target=_work_loop, name='karaoke', daemon=True)
             _worker.start()
@@ -243,19 +266,30 @@ def _queue_work(session_id):
 def _work_loop():
     while True:
         with _work_lock:
-            session_id = _work_queue.pop(0) if _work_queue else None
-            if session_id is None:
+            item = _work_queue.pop(0) if _work_queue else None
+            if item is None:
                 _work_event.clear()
-        if session_id is None:
-            if not _work_event.wait(3600):
-                return
+        if item is None:
+            # 할 일이 없으면 10분마다 폴더를 다시 훑음 (폴더가 있을 때만)
+            if not _work_event.wait(SCAN_SECONDS) and MUSIC_DIR:
+                _queue_work(0, 'scan')
             continue
+        kind, num = item
         try:
-            process(session_id)
+            if kind == 'process':
+                process(num)
+                _queue_work(num, 'export')
+            elif kind == 'export':
+                export(num)
+            elif kind == 'peaks':
+                song_peaks(num)
+            elif kind == 'scan':
+                scan()
         except Exception as e:
-            log_msg(f"[노래] 녹음 {session_id} 처리 실패: {short_err(e)}", "WARN")
-            with _db() as conn, conn:
-                conn.execute("UPDATE karaoke_sessions SET status = 'ready' WHERE id = ? AND status = 'processing'", (session_id,))
+            log_msg(f"[노래] {kind} {num} 실패: {short_err(e)}", "WARN")
+            if kind == 'process':
+                with _db() as conn, conn:
+                    conn.execute("UPDATE karaoke_sessions SET status = 'ready' WHERE id = ? AND status = 'processing'", (num,))
 
 
 def _probe_duration(ffmpeg, path):
@@ -327,6 +361,199 @@ def process(session_id):
     log_msg(f"[노래] 녹음 {session_id} 준비됨 ({ext}, {duration:.0f}초)")
 
 
+# ==========================================
+# NAS music/녹음 폴더
+# ==========================================
+def _cut_file(ffmpeg, src, parts, dst):
+    """원본의 조각들(빼낸 구간을 뺀)을 이어 dst로 (다시 압축하지 않음). 실패하면 KaraokeError"""
+    tmp = os.path.join(os.path.dirname(dst), '.' + os.path.basename(dst) + '.tmp.m4a')   # 점으로 시작: 폴더 훑기에서 빠짐
+    listing = None
+    if len(parts) == 1:
+        cmd = [ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-y', '-ss', f"{parts[0][0]:.2f}", '-to', f"{parts[0][1]:.2f}",
+               '-i', src, '-c', 'copy', '-movflags', '+faststart', tmp]
+    else:
+        listing = tmp + '.txt'
+        path = src.replace("'", "'\\''")
+        with open(listing, 'w', encoding='utf-8') as f:
+            for a, b in parts:
+                f.write(f"file '{path}'\ninpoint {a:.2f}\noutpoint {b:.2f}\n")
+        cmd = [ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listing,
+               '-c', 'copy', '-movflags', '+faststart', tmp]
+    try:
+        done = subprocess.run(cmd, capture_output=True, timeout=300)
+    finally:
+        if listing and os.path.exists(listing):
+            os.remove(listing)
+    if done.returncode != 0 or not os.path.isfile(tmp):
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise KaraokeError('곡을 자르지 못했어요.')
+    os.replace(tmp, dst)
+
+
+def _song_clock(started_at, offset):
+    """곡이 시작한 시각 HHMMSS (제목 없는 곡의 파일 이름)"""
+    try:
+        t = datetime.strptime(started_at[:16], '%Y-%m-%d %H:%M').timestamp() + offset
+        return datetime.fromtimestamp(t).strftime('%H%M%S')
+    except ValueError:
+        return '000000'
+
+
+def export(session_id):
+    """앱 녹음을 곡마다 music/녹음/'날짜 제목.m4a'로. 바뀐 곡만 다시 만들고 없어진 곡의 파일은 지움"""
+    if not MUSIC_DIR or not os.path.isdir(MUSIC_DIR):
+        return
+    ffmpeg = _ffmpeg()
+    with _db() as conn:
+        r = conn.execute("SELECT * FROM karaoke_sessions WHERE id = ?", (int(session_id),)).fetchone()
+        old = {x['song_id']: dict(x) for x in conn.execute("SELECT * FROM karaoke_exports WHERE session_id = ?", (int(session_id),))}
+        if not r or r['kind'] != 'app' or r['status'] != 'ready':
+            want = []
+        else:
+            cuts = _cuts(conn, r['id'])
+            want = _songs(conn, r['id'], r['duration'], cuts)
+            for g in want:
+                g['parts'] = segments(g['start'], g['end'], cuts)
+    src = audio_file(session_id) if want else None
+    if want and (not src or not ffmpeg):
+        return   # ffmpeg가 없거나 원본이 없으면 그대로 둠 (다음에 다시)
+    date = r['started_at'][:10] if r else ''
+    keep = set()
+    taken = {e['file'] for e in old.values()}
+    for g in want:
+        if not g['parts']:
+            continue   # 모두 빼낸 곡: 파일 없음
+        base = _safe_name(f"{date} {g['title'] or '노래 ' + _song_clock(r['started_at'], g['start'])}")
+        key = hashlib.sha1(('|'.join(f'{a:.2f}-{b:.2f}' for a, b in g['parts']) + '|' + src[0]).encode()).hexdigest()[:16]
+        e = old.get(g['id'])
+        name = e['file'] if e and e['file'].rsplit('.', 1)[0] in (base,) or (e and re.fullmatch(re.escape(base) + r' \(\d+\)\.m4a', e['file'])) else None
+        if not name:
+            # 새 이름: 폴더에 같은 이름의 다른 파일이 있으면 (2), (3)…
+            name, k = f'{base}.m4a', 2
+            while (os.path.exists(music_path(name)) or name in taken) and not (e and e['file'] == name):
+                name, k = f'{base} ({k}).m4a', k + 1
+        keep.add(g['id'])
+        if e and e['file'] == name and e['key'] == key and os.path.isfile(music_path(name)):
+            continue
+        _cut_file(ffmpeg, src[0], g['parts'], music_path(name))
+        if e and e['file'] != name and os.path.isfile(music_path(e['file'])):
+            os.remove(music_path(e['file']))
+        taken.add(name)
+        with _db() as conn, conn:
+            conn.execute("INSERT INTO karaoke_exports(song_id, session_id, file, key) VALUES(?, ?, ?, ?) "
+                         "ON CONFLICT(song_id) DO UPDATE SET file = excluded.file, key = excluded.key, session_id = excluded.session_id",
+                         (g['id'], int(session_id), name, key))
+    for song_id, e in old.items():
+        if song_id in keep:
+            continue
+        try:
+            os.remove(music_path(e['file']))
+        except OSError:
+            pass
+        with _db() as conn, conn:
+            conn.execute("DELETE FROM karaoke_exports WHERE song_id = ?", (song_id,))
+
+
+def _probe(path):
+    ffmpeg = _ffmpeg()
+    return round(_probe_duration(ffmpeg, path), 2) if ffmpeg else 0.0
+
+
+def scan():
+    """music/녹음의 파일(앱이 만든 곡 파일은 빼고)을 '날짜 제목' 이름의 날짜별로 묶어 kind='folder' 녹음으로.
+    새 파일·바뀐 파일은 길이를 읽고 파형을 맡김, 없어진 파일의 곡·빈 녹음은 지움. 즐겨찾기는 파일 이름으로 이어짐"""
+    if not MUSIC_DIR or not os.path.isdir(MUSIC_DIR):
+        return
+    with _db() as conn:
+        exported = {r['file'] for r in conn.execute("SELECT file FROM karaoke_exports")}
+        known = {r['file']: dict(r) for r in conn.execute(
+            "SELECT g.* FROM karaoke_songs g JOIN karaoke_sessions s ON s.id = g.session_id WHERE s.kind = 'folder'")}
+    groups = {}
+    for name in os.listdir(MUSIC_DIR):
+        full = music_path(name)
+        ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
+        if name.startswith(('.', '@', '#')) or name in exported or ext not in TYPES or not os.path.isfile(full):
+            continue
+        st = os.stat(full)
+        stem = name.rsplit('.', 1)[0]
+        m = FOLDER_NAME_RE.match(stem)
+        date, title = (m.group(1), m.group(2).strip()) if m else (datetime.fromtimestamp(st.st_mtime).strftime('%Y-%m-%d'), stem)
+        groups.setdefault(date, []).append({'file': name, 'title': title[:SONG_TITLE_MAX], 'mtime': st.st_mtime,
+                                            'fkey': f'{st.st_size}:{int(st.st_mtime)}'})
+    now = _now()
+    seen_sessions = set()
+    for date, files in groups.items():
+        files.sort(key=lambda f: (f['mtime'], f['file']))
+        first = datetime.fromtimestamp(files[0]['mtime'])
+        started = f"{date} {first.strftime('%H:%M') if first.strftime('%Y-%m-%d') == date else '00:00'}"
+        for f in files:
+            k = known.get(f['file'])
+            f['dur'] = k['dur'] if k and k['fkey'] == f['fkey'] and k['dur'] > 0 else _probe(music_path(f['file']))
+        client = f'folder-{date}'
+        with _db() as conn, conn:
+            row = conn.execute("SELECT * FROM karaoke_sessions WHERE client_id = ?", (client,)).fetchone()
+            if not row:
+                conn.execute("INSERT INTO karaoke_sessions(client_id, user_id, title, started_at, status, ext, kind, created_at, updated_at) "
+                             "VALUES(?, 0, '', ?, 'ready', '', 'folder', ?, ?)", (client, started, now, now))
+                row = conn.execute("SELECT * FROM karaoke_sessions WHERE client_id = ?", (client,)).fetchone()
+            sid = row['id']
+            seen_sessions.add(sid)
+            have = {r['file']: dict(r) for r in conn.execute("SELECT * FROM karaoke_songs WHERE session_id = ?", (sid,))}
+            pos, total, size = 0.0, 0.0, 0
+            for f in files:
+                h = have.pop(f['file'], None)
+                if h:
+                    conn.execute("UPDATE karaoke_songs SET start = ?, dur = ?, fkey = ?, title = ? WHERE id = ?",
+                                 (round(pos, 2), f['dur'], f['fkey'], f['title'], h['id']))
+                    if h['fkey'] != f['fkey']:
+                        _queue_work(h['id'], 'peaks')
+                else:
+                    gid = conn.execute("INSERT INTO karaoke_songs(session_id, start, title, file, dur, fkey) VALUES(?, ?, ?, ?, ?, ?)",
+                                       (sid, round(pos, 2), f['title'], f['file'], f['dur'], f['fkey'])).lastrowid
+                    _queue_work(gid, 'peaks')
+                pos += f['dur']
+                size += int(f['fkey'].split(':')[0])
+            for h in have.values():
+                conn.execute("DELETE FROM karaoke_songs WHERE id = ?", (h['id'],))
+            conn.execute("UPDATE karaoke_sessions SET started_at = ?, duration = ?, size = ?, updated_at = ? WHERE id = ?",
+                         (started, round(pos, 2), size, now, sid))
+    with _db() as conn, conn:
+        for r in conn.execute("SELECT id FROM karaoke_sessions WHERE kind = 'folder'").fetchall():
+            if r['id'] not in seen_sessions:
+                conn.execute("DELETE FROM karaoke_songs WHERE session_id = ?", (r['id'],))
+                conn.execute("DELETE FROM karaoke_sessions WHERE id = ?", (r['id'],))
+    _scan_state['at'] = time.time()
+
+
+_scan_state = {'at': 0.0}
+
+
+def song_peaks(song_id):
+    """폴더 곡 하나의 파형 (song-ID.peaks.json)"""
+    ffmpeg = _ffmpeg()
+    with _db() as conn:
+        g = conn.execute("SELECT * FROM karaoke_songs WHERE id = ?", (int(song_id),)).fetchone()
+    if not ffmpeg or not g or not g['file'] or not os.path.isfile(music_path(g['file'])):
+        return
+    os.makedirs(DIR, exist_ok=True)
+    data = compute_peaks(ffmpeg, music_path(g['file']))
+    with open(song_peaks_path(song_id) + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump({'step': PEAK_STEP, 'peaks': data}, f, separators=(',', ':'))
+    os.replace(song_peaks_path(song_id) + '.tmp', song_peaks_path(song_id))
+
+
+def folder_file(song_id):
+    """폴더 곡의 파일 (경로, 확장자) 또는 None"""
+    with _db() as conn:
+        g = conn.execute("SELECT g.file FROM karaoke_songs g JOIN karaoke_sessions s ON s.id = g.session_id "
+                         "WHERE g.id = ? AND s.kind = 'folder'", (int(song_id),)).fetchone()
+    if not g or not g['file'] or not MUSIC_DIR:
+        return None
+    p = music_path(g['file'])
+    return (p, g['file'].rsplit('.', 1)[-1].lower()) if os.path.isfile(p) else None
+
+
 def start():
     """웹서버 시작 때: 처리하다 멈춘 녹음을 다시, 올리다 만 지 오래된 녹음과 지난 자른 파일 정리"""
     def run():
@@ -336,6 +563,12 @@ def start():
             for sid in pending:
                 _queue_work(sid)
             cleanup()
+            if MUSIC_DIR:
+                _queue_work(0, 'scan')
+                # 폴더에 아직 곡 파일을 안 만든 앱 녹음 (폴더를 연결하기 전에 받은 것 등)
+                with _db() as conn:
+                    for r in conn.execute("SELECT id FROM karaoke_sessions WHERE kind = 'app' AND status = 'ready'"):
+                        _queue_work(r['id'], 'export')
         except Exception as e:
             log_msg(f"[노래] 시작 정리 실패: {short_err(e)}", "WARN")
     threading.Thread(target=run, name='karaoke-start', daemon=True).start()
@@ -392,12 +625,16 @@ def _length(start, end, cuts):
 
 def _songs(conn, session_id, duration, cuts=None):
     cuts = _cuts(conn, session_id) if cuts is None else cuts
-    rows = conn.execute("SELECT id, start, title, favorite FROM karaoke_songs WHERE session_id = ? ORDER BY start", (session_id,)).fetchall()
+    rows = conn.execute("SELECT id, start, title, favorite, file FROM karaoke_songs WHERE session_id = ? ORDER BY start", (session_id,)).fetchall()
+    folder = bool(rows) and bool(rows[0]['file'])
     out = []
     for i, r in enumerate(rows):
         end = rows[i + 1]['start'] if i + 1 < len(rows) else duration
-        out.append({'id': r['id'], 'n': i + 1, 'start': r['start'], 'end': end, 'length': _length(r['start'], end, cuts),
-                    'title': r['title'], 'favorite': bool(r['favorite'])})
+        item = {'id': r['id'], 'n': i + 1, 'start': r['start'], 'end': end, 'length': _length(r['start'], end, cuts),
+                'title': r['title'], 'favorite': bool(r['favorite'])}
+        if folder:
+            item['src'] = f"/api/ledger/karaoke/file/{r['id']}"   # 폴더 곡: 곡마다 파일
+        out.append(item)
     return out
 
 
@@ -405,7 +642,7 @@ def _brief(conn, r):
     counts = conn.execute("SELECT COUNT(*) AS n, SUM(favorite) AS f FROM karaoke_songs WHERE session_id = ?", (r['id'],)).fetchone()
     cut = round(r['duration'] - _length(0, r['duration'], _cuts(conn, r['id'])), 2)
     return {'id': r['id'], 'title': r['title'], 'started_at': r['started_at'], 'duration': r['duration'], 'size': r['size'],
-            'status': r['status'], 'songs': counts['n'] or 0, 'favorites': counts['f'] or 0, 'cut': cut}
+            'status': r['status'], 'songs': counts['n'] or 0, 'favorites': counts['f'] or 0, 'cut': cut, 'kind': r['kind']}
 
 
 SUGGEST_MIN_SECONDS = 20
@@ -446,7 +683,10 @@ def recent_titles(conn, limit=12):
 
 
 def state():
-    """목록: 녹음(최근부터, 올리는 중인 것은 빼고)·즐겨찾기 곡"""
+    """목록: 녹음(최근부터, 올리는 중인 것은 빼고)·즐겨찾기 곡. 폴더를 훑은 지 1분이 지났으면 뒤에서 다시"""
+    if MUSIC_DIR and time.time() - _scan_state['at'] > 60:
+        _scan_state['at'] = time.time()
+        _queue_work(0, 'scan')
     with _db() as conn:
         sessions = [_brief(conn, r) for r in conn.execute(
             "SELECT * FROM karaoke_sessions WHERE status != 'uploading' ORDER BY started_at DESC, id DESC")]
@@ -473,12 +713,28 @@ def session(session_id):
                 'suggest': suggestions(peaks(r['id']), cuts), 'recent': recent_titles(conn)}
 
 
-def peaks(session_id):
+def _read_peaks(path):
     try:
-        with open(peaks_path(session_id), encoding='utf-8') as f:
+        with open(path, encoding='utf-8') as f:
             return json.load(f)
     except (OSError, ValueError):
-        return {'step': PEAK_STEP, 'peaks': []}
+        return None
+
+
+def peaks(session_id):
+    """녹음의 파형. 폴더 녹음은 곡마다 파형을 이어 붙임 (아직 없는 곡은 0, 곡 길이에 맞춰 자르거나 채움)"""
+    with _db() as conn:
+        r = conn.execute("SELECT kind FROM karaoke_sessions WHERE id = ?", (int(session_id),)).fetchone()
+        songs = [dict(g) for g in conn.execute("SELECT id, dur FROM karaoke_songs WHERE session_id = ? ORDER BY start", (int(session_id),))] \
+            if r and r['kind'] == 'folder' else None
+    if songs is None:
+        return _read_peaks(peaks_path(session_id)) or {'step': PEAK_STEP, 'peaks': []}
+    out = []
+    for g in songs:
+        n = int(round(g['dur'] / PEAK_STEP))
+        p = (_read_peaks(song_peaks_path(g['id'])) or {}).get('peaks') or []
+        out += (p + [0] * n)[:n]
+    return {'step': PEAK_STEP, 'peaks': out if any(out) else []}
 
 
 def audio_file(session_id):
@@ -499,7 +755,10 @@ def _file_name(started_at, title, song=None):
 
 
 def song_file(song_id):
-    """곡 하나를 잘라 둔 파일 (경로, 받을 이름). ffmpeg가 없으면 KaraokeError"""
+    """곡 하나를 잘라 둔 파일 (경로, 받을 이름). ffmpeg가 없으면 KaraokeError. 폴더 곡은 그 파일 그대로"""
+    found = folder_file(song_id)
+    if found:
+        return found[0], os.path.basename(found[0])
     with _db() as conn:
         g = conn.execute("SELECT * FROM karaoke_songs WHERE id = ?", (int(song_id),)).fetchone()
         if not g:
@@ -520,28 +779,7 @@ def song_file(song_id):
     key = '_'.join(f'{a:.2f}-{b:.2f}' for a, b in parts)
     dst = os.path.join(CUT_DIR, f"{g['id']}_{hashlib.sha1(key.encode()).hexdigest()[:12]}.m4a")
     if not os.path.isfile(dst):
-        tmp = dst + '.tmp.m4a'
-        listing = None
-        if len(parts) == 1:
-            cmd = [ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-y', '-ss', f"{parts[0][0]:.2f}", '-to', f"{parts[0][1]:.2f}",
-                   '-i', src[0], '-c', 'copy', '-movflags', '+faststart', tmp]
-        else:
-            # 빼낸 구간을 건너뛰고 이어 붙임 (같은 파일의 여러 조각, 다시 압축하지 않음)
-            listing = dst + '.txt'
-            path = src[0].replace("'", "'\\''")
-            with open(listing, 'w', encoding='utf-8') as f:
-                for a, b in parts:
-                    f.write(f"file '{path}'\ninpoint {a:.2f}\noutpoint {b:.2f}\n")
-            cmd = [ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listing,
-                   '-c', 'copy', '-movflags', '+faststart', tmp]
-        try:
-            done = subprocess.run(cmd, capture_output=True, timeout=300)
-        finally:
-            if listing and os.path.exists(listing):
-                os.remove(listing)
-        if done.returncode != 0 or not os.path.isfile(tmp):
-            raise KaraokeError('곡을 자르지 못했어요.')
-        os.replace(tmp, dst)
+        _cut_file(ffmpeg, src[0], parts, dst)   # 빼낸 구간을 건너뛰고 이어 붙임 (다시 압축하지 않음)
     return dst, _file_name(r['started_at'], r['title'], song) + '.m4a'
 
 
@@ -578,7 +816,39 @@ def session_download_name(session_id):
 # 고치기
 # ==========================================
 def act(user, params):
-    """{action: rename|song-title|song-fav|song-start|split|merge|delete|link, ...}"""
+    """{action: rename|song-title|song-fav|song-start|split|merge|delete|link, ...}. 앱 녹음을 고치면 폴더의 곡 파일도 다시"""
+    out = _act(user, params)
+    sid = out.get('session', {}).get('id') if isinstance(out, dict) else None
+    if sid and out['session'].get('kind') == 'app' and params.get('action') not in ('link', 'song-fav', 'rename'):
+        _queue_work(sid, 'export')
+    return out
+
+
+def _folder_guard(conn, sid, action):
+    r = _session(conn, sid)
+    if r['kind'] == 'folder' and action not in ('rename', 'song-title', 'song-fav', 'link'):
+        raise KaraokeError(FOLDER_ONLY if action != 'delete' else '폴더에서 가져온 녹음은 앱에서 지우지 않아요. 파일은 NAS의 music/녹음 폴더에서 지워 주세요.')
+    return r
+
+
+def _rename_folder_file(conn, g, title):
+    """폴더 곡 제목 = 파일 이름 ('날짜 제목.확장자')"""
+    if not title:
+        raise KaraokeError('폴더 곡은 제목(파일 이름)이 있어야 해요.')
+    old = g['file']
+    stem, ext = old.rsplit('.', 1)
+    m = FOLDER_NAME_RE.match(stem)
+    date = m.group(1) if m else None
+    new = _safe_name(f'{date} {title}' if date else title) + '.' + ext
+    if new == old:
+        return
+    if os.path.exists(music_path(new)):
+        raise KaraokeError('같은 이름의 파일이 이미 있어요.')
+    os.rename(music_path(old), music_path(new))
+    conn.execute("UPDATE karaoke_songs SET file = ? WHERE id = ?", (new, g['id']))
+
+
+def _act(user, params):
     action = params.get('action')
     if action == 'begin':
         return begin(user, params)
@@ -588,6 +858,9 @@ def act(user, params):
         if params.get('song'):
             song_file(params['song'])   # 미리 잘라 둠 (안 되면 여기서 이유)
             return {'url': f"/api/ledger/karaoke-dl/{make_link('song', params['song'])}"}
+        with _db() as conn:
+            if _session(conn, _int(params.get('id')))['kind'] == 'folder':
+                raise KaraokeError('폴더 녹음은 곡마다 내려받아 주세요.')
         if not audio_file(_int(params.get('id'))):
             raise KaraokeError('녹음 파일이 없어요.')
         return {'url': f"/api/ledger/karaoke-dl/{make_link('session', params['id'])}"}
@@ -600,7 +873,7 @@ def act(user, params):
     if action == 'delete':
         sid = _int(params.get('id'))
         with _db() as conn, conn:
-            r = _session(conn, sid)
+            r = _folder_guard(conn, sid, action)
             song_ids = [x['id'] for x in conn.execute("SELECT id FROM karaoke_songs WHERE session_id = ?", (sid,))]
             conn.execute("DELETE FROM karaoke_songs WHERE session_id = ?", (sid,))
             conn.execute("DELETE FROM karaoke_cuts WHERE session_id = ?", (sid,))
@@ -611,6 +884,7 @@ def act(user, params):
             except OSError:
                 pass
         _remove_cuts(song_ids)
+        _queue_work(sid, 'export')   # 폴더에 만든 곡 파일도 지움 (녹음이 없으면 모두)
         log_msg(f"[노래] 녹음 지움: {sid} by {user['name']}")
         return state()
     if action in ('cut-add', 'cut-update', 'cut-remove', 'restore'):
@@ -619,7 +893,7 @@ def act(user, params):
         # 지금 재생 위치(at)에서 새 곡 시작
         sid, at = _int(params.get('id')), _seconds(params.get('at'))
         with _db() as conn, conn:
-            r = _session(conn, sid)
+            r = _folder_guard(conn, sid, action)
             starts = [x['start'] for x in conn.execute("SELECT start FROM karaoke_songs WHERE session_id = ?", (sid,))]
             if at >= r['duration'] - MIN_SONG_SECONDS or any(abs(at - s) < MIN_SONG_SECONDS for s in starts):
                 raise KaraokeError('곡 경계와 너무 가까워요.')
@@ -632,9 +906,12 @@ def act(user, params):
         if not g:
             raise KaraokeError('없는 곡이에요.')
         sid = g['session_id']
-        r = _session(conn, sid)
+        r = _folder_guard(conn, sid, action)
         if action == 'song-title':
-            conn.execute("UPDATE karaoke_songs SET title = ? WHERE id = ?", (_title(params.get('title'), SONG_TITLE_MAX), gid))
+            title = _title(params.get('title'), SONG_TITLE_MAX)
+            if r['kind'] == 'folder':
+                _rename_folder_file(conn, g, title)
+            conn.execute("UPDATE karaoke_songs SET title = ? WHERE id = ?", (title, gid))
         elif action == 'song-fav':
             on = bool(params.get('on'))
             conn.execute("UPDATE karaoke_songs SET favorite = ?, fav_at = ? WHERE id = ?", (int(on), _now() if on else None, gid))
@@ -704,12 +981,12 @@ def _cut_act(action, params):
     with _db() as conn, conn:
         if action == 'cut-add':
             sid = _int(params.get('id'))
-            r = _session(conn, sid)
+            r = _folder_guard(conn, sid, action)
             start, end = _range(r, params)
             _add_cut(conn, sid, start, end, _title(params.get('label'), CUT_LABEL_MAX))
         elif action == 'restore':
             sid = _int(params.get('id'))
-            r = _session(conn, sid)
+            r = _folder_guard(conn, sid, action)
             items, cuts = params.get('items'), params.get('cuts')
             if not isinstance(items, list) or not items or not isinstance(cuts, list) or len(items) > SONGS_MAX or len(cuts) > SONGS_MAX:
                 raise KaraokeError('되돌리지 못했어요.')

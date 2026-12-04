@@ -82,9 +82,11 @@ services:
       # 수집기와 같은 로그 파일을 함께 순환시키지 않도록 웹서버 전체 로그는 output/logs/web-debug.log
       - DEBUG_LOG_NAME=web-debug.log
       - WEB_PORT=8082
+      # 노래 녹음: NAS music/녹음 폴더 (아래 /music_rec, 앱 녹음의 곡 파일을 만들고 원래 있던 파일을 날짜별로 보임)
+      - KARAOKE_MUSIC_DIR=/music_rec
     cpu_shares: 1024
     # 만화 폴더(/volume2/books)는 시놀로지 공유 폴더 권한(ACL)상 administrators 그룹(gid 101)만 읽을 수 있어 이 그룹을 더함.
-    # 컨테이너가 보는 NAS 폴더는 아래 세 개뿐이고 만화 폴더는 읽기 전용
+    # 컨테이너가 보는 NAS 폴더는 아래 네 개뿐 (만화·동영상은 읽기 전용, 노래 녹음 폴더만 쓰기)
     group_add:
       - "101"
     restart: unless-stopped
@@ -95,6 +97,8 @@ services:
       - ${COMICS_HOST_DIR:-/volume2/docker/fmkorea-scraper/comics}:/comics:ro
       # 동영상(/videos/)이 읽는 동영상 폴더 (읽기 전용). NAS 폴더는 compose.env의 VIDEOS_HOST_DIR로 바꿀 수 있음
       - ${VIDEOS_HOST_DIR:-/volume1/video}:/videos:ro
+      # 노래 녹음 폴더 (쓰기도 함: 앱 녹음의 곡 파일·폴더 곡 제목을 고치면 파일 이름). NAS 폴더는 compose.env의 KARAOKE_MUSIC_HOST_DIR
+      - ${KARAOKE_MUSIC_HOST_DIR:-/volume2/music/녹음}:/music_rec
     deploy:
       resources:
         limits:

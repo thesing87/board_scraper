@@ -6,7 +6,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
 from common import shot_dir
 import tempfile, threading, socket, time, json, math, struct, wave
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+MUSIC = tempfile.mkdtemp()   # NAS music/녹음 대신
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범',
+                  KARAOKE_MUSIC_DIR=MUSIC)
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, ledger, karaoke
@@ -14,6 +16,14 @@ from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
 karaoke._ffmpeg = lambda: None
+
+
+def _wav_seconds(path):
+    with wave.open(path) as w:
+        return round(w.getnframes() / w.getframerate(), 2)
+
+
+karaoke._probe = _wav_seconds   # 폴더 파일 길이 (ffmpeg 대신)
 storage.init_db()
 with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
@@ -286,6 +296,53 @@ try:
     click('#del-ok')
     wait(lambda: vis('list-view') and '아직 녹음이 없어요' in txt('sessions'))
     assert not vis('fav-wrap') and not os.path.exists(karaoke.audio_path(sid, 'wav'))
+
+    # ==========================================
+    # 폴더 녹음 (NAS music/녹음의 '날짜 제목' 파일, 곡마다 파일): 목록·곡 파일로 재생·곡 끝에서 멈춤·편집은 제목·★만
+    # ==========================================
+    for name, secs, mt in [('2026-10-06 jsbar.wav', 6, 1791290880), ('2026-10-06 rain.wav', 5, 1791291480)]:
+        with wave.open(os.path.join(MUSIC, name), 'wb') as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+            w.writeframes(b''.join(struct.pack('<h', int(6000 * math.sin(i / 6))) for i in range(8000 * secs)))
+        os.utime(os.path.join(MUSIC, name), (mt, mt))
+    karaoke.scan()
+    d.get(BASE + '/karaoke/')
+    wait(lambda: '폴더 · 2곡' in txt('sessions'))
+    click('#sessions [data-s]')
+    wait(lambda: vis('session-view') and len(songs()) == 2)
+    assert songs() == ['jsbar|0:06', 'rain|0:05'] and txt('s-meta').endswith('폴더 · 2곡 · 노래 1분'), (songs(), txt('s-meta'))
+    # 2번 곡을 누르면 그 곡 파일로 재생, 곡 끝에서 멈춤 (다음 곡이 없어도)
+    click('#songs [data-g="1"]')
+    wait(lambda: js("return document.getElementById('audio').getAttribute('src') || ''").startswith('/api/ledger/karaoke/file/') and now_row() == 1)
+    wait(lambda: js("return document.getElementById('audio').paused") and txt('p-cur') in ('0:04', '0:05'), 10)
+    assert now_row() == 1 and txt('p-title') == 'rain'
+    # 이전 곡: 곡 뒷부분이면 그 곡 처음, 한 번 더(3초 안)면 1번 곡 파일로 바뀌어 처음부터
+    click('#p-prev')
+    wait(lambda: now_row() == 1 and not js("return document.getElementById('audio').paused") and txt('p-cur') == '0:00')
+    click('#p-prev')
+    wait(lambda: now_row() == 0 and not js("return document.getElementById('audio').paused"))
+    first_id = karaoke.session(karaoke.state()['sessions'][0]['id'])['items'][0]['id']
+    wait(lambda: js("return document.getElementById('audio').getAttribute('src').split('/').pop()") == str(first_id))   # 1번 곡 파일
+    assert txt('p-title') == 'jsbar'
+    js("document.getElementById('audio').pause()")
+    # 편집: 제목 칸·★만 (나누기·빼기 칩·경계 줄·✂ 없음), 제목을 고치면 파일 이름도
+    click('#s-edit')
+    wait(lambda: vis('edit-view') and js("return document.querySelectorAll('#edit-rows .erow').length") == 2)
+    assert not vis('sugg') and js("return getComputedStyle(document.querySelector('#edit-view .chips')).display") == 'none'
+    assert js("return document.querySelectorAll('#edit-rows .ebnd, #edit-rows [data-rm]').length") == 0
+    fid = karaoke.session(karaoke.state()['sessions'][0]['id'])['items'][1]['id']
+    js("const i = document.querySelector(`[data-title='${arguments[0]}']`); i.focus(); i.value = '레인'; i.dispatchEvent(new Event('change', {bubbles: true}))", fid)
+    wait(lambda: os.path.exists(os.path.join(MUSIC, '2026-10-06 레인.wav')))
+    assert not os.path.exists(os.path.join(MUSIC, '2026-10-06 rain.wav'))
+    click('#e-done'); wait(lambda: vis('session-view') and songs()[1] == '레인|0:05')
+    # 녹음 메뉴: 이름만 (지우기·전체 내려받기 없음)
+    click('#s-menu'); wait(lambda: vis('sheet-wrap'))
+    assert js("return document.querySelectorAll('#sheet-body [data-o]').length") == 0 and 'music/녹음' in txt('sheet-body')
+    click('#sheet-x')
+    d.save_screenshot(os.path.join(SHOTS, '6-folder.png'))
+    for name in os.listdir(MUSIC):
+        os.remove(os.path.join(MUSIC, name))
+    karaoke.scan()
 
     # ==========================================
     # 앱 안 (가짜 LedgerApp): 녹음 시작 → 녹음 중 → 녹음 끝 → 올리는 중

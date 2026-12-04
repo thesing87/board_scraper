@@ -204,3 +204,6 @@ html:not(.in-app) .two { grid-template-columns: 1fr; }
     background: #111; color: #fff; border-radius: 12px; padding: 8px 8px 8px 14px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
 .toast span { flex: 1; min-width: 0; }
 .toast button { height: 32px; border: 0; background: none; color: #93C5FD; font-weight: 700; padding: 0 8px; }
+
+/* 폴더 녹음(NAS music/녹음, 곡마다 파일)의 편집: 제목·★만 (나누기·빼기·경계 줄 숨김) */
+#edit-view.folder .chips, #edit-view.folder .ebnd, #edit-view.folder .cutrow, #edit-view.folder .sugg { display: none !important; }
