@@ -94,7 +94,11 @@ try:
     # 브라우저: 녹음 단추 없이 안내, 녹음 줄 하나, 즐겨찾기 없음
     assert not vis('rec-start') and '앱의 \'노래\' 탭' in js("return document.querySelector('.web-only').textContent")
     rows = js("return [...document.querySelectorAll('#sessions .row')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())")
-    assert rows == ['29 11월 일 11월 29일 녹음 3곡 · 1분 · 1MB'], rows
+    assert rows == ['29 일 11월 29일 일요일 저녁 7:20 3곡 · 1분'], rows
+    # 달마다 머리줄, 날짜 칸은 숫자 + 요일 (일요일은 빨강)
+    assert js("return [...document.querySelectorAll('#sessions .mh')].map(e => e.innerText.replace(/\\s+/g, ' ').trim())") == ['2026년 11월 1번 · 3곡']
+    assert js("return document.querySelector('#sessions .row .day').classList.contains('sun')")
+    assert js("return getComputedStyle(document.querySelector('#sessions .row .day b')).fontSize") == '21px'
     assert not vis('fav-wrap')
     # 앱이 물을 때(appGesture): 좌우로 밀어 탭 넘기기는 없음 ('h' 없음), 맨 위에서는 새로고침
     gesture = lambda i: js("const r = document.getElementById(arguments[0]).getBoundingClientRect(); return window.appGesture(r.left + 20, r.top + 10)", i)
@@ -324,7 +328,7 @@ try:
         os.utime(os.path.join(MUSIC, name), (mt, mt))
     karaoke.scan()
     d.get(BASE + '/karaoke/')
-    wait(lambda: '폴더 · 2곡' in txt('sessions'))
+    wait(lambda: '2곡 · 1분폴더' in txt('sessions'))   # 폴더 녹음은 '폴더' 꼬리표
     click('#sessions [data-s]')
     wait(lambda: vis('session-view') and len(songs()) == 2)
     assert songs() == ['jsbar|0:06', 'rain|0:05'] and txt('s-meta').endswith('폴더 · 2곡 · 노래 1분'), (songs(), txt('s-meta'))
@@ -418,7 +422,7 @@ try:
     click('#stop-ok')
     wait(lambda: vis('list-view') and js("return document.querySelectorAll('#sessions .local').length") == 1)
     local = js("return document.querySelector('#sessions .local').innerText.replace(/\\s+/g, ' ').trim()")
-    assert local == '3 12월 목 12월 3일 녹음 2곡 · 52분 · 74MB 올리는 중 62%', local
+    assert local == '3 목 12월 3일 목요일 밤 9:04 2곡 · 52분 · 74MB 올리는 중 62%', local
     assert js("return window.__k.calls") == ['start', 'next', 'title:1:사건의 지평선', 'title:0:밤양갱', 'pause:true', 'pause:false', 'stop']
     # 못 올린 녹음: 까닭과 '지금 올리기'
     js("window.__k.uploads[0].state = 'error'; window.__k.uploads[0].error = '연결이 끊겨 다음에 이어서 올려요'")

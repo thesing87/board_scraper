@@ -52,10 +52,26 @@
     const parseDay = s => new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
     const dayName = s => `${+s.slice(5, 7)}월 ${+s.slice(8, 10)}일 녹음`;
     const nameOf = s => s.title || dayName(s.started_at);
+    // 녹음 기록의 날짜: 왼쪽 칸은 날짜 숫자 크게 + 요일(토 파랑·일 빨강), 첫 줄은 '12월 3일 목요일 밤 9:04'
     function dtHtml(started) {
-        const d = parseDay(started);
-        return `<div class="dt"><b>${d.getDate()}</b><span>${d.getMonth() + 1}월 ${WD[d.getDay()]}</span></div>`;
+        const d = parseDay(started), w = d.getDay();
+        return `<div class="day${w === 6 ? ' sat' : w === 0 ? ' sun' : ''}"><b>${d.getDate()}</b><span>${WD[w]}</span></div>`;
     }
+    const dayLong = s => { const d = parseDay(s); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${WD[d.getDay()]}요일`; };
+    // 시각은 '밤 9:04' (폴더 녹음처럼 시각을 모르면 00:00 → 빼고)
+    function timeWord(s) {
+        const hh = +s.slice(11, 13), mm = s.slice(14, 16);
+        if (!s.slice(11, 16) || (hh === 0 && mm === '00')) return '';
+        const part = hh < 6 ? '새벽' : hh < 11 ? '아침' : hh < 17 ? '낮' : hh < 20 ? '저녁' : '밤';
+        return `${part} ${hh % 12 || 12}:${mm}`;
+    }
+    // 첫 줄: 이름이 있으면 이름(날짜는 둘째 줄), 없으면 날짜 + 시각
+    function rowHead(started, title) {
+        return title ? `<b class="d">${esc(title)}</b>`
+            : `<b class="d">${dayLong(started)}${timeWord(started) ? ` <small>${timeWord(started)}</small>` : ''}</b>`;
+    }
+    const monthKey = s => s.slice(0, 7);
+    const monthName = s => `${s.slice(0, 4)}년 ${+s.slice(5, 7)}월`;
     const whenFull = s => { const d = parseDay(s); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WD[d.getDay()]}) ${s.slice(11, 16)}`; };
 
     // ==========================================
@@ -136,8 +152,8 @@
         const pill = u.state === 'error' ? `<span class="pill bad">못 올림</span>`
             : u.state === 'up' ? `<span class="pill">올리는 중 ${pct}%</span>`
                 : `<span class="pill wait">${u.unmetered === false ? 'Wi-Fi 기다림' : '올릴 차례'}</span>`;
-        const sub = [`${(u.songs || 0)}곡`, minutes(u.duration), mb(u.size || 0)].join(' · ');
-        return `<div class="row local" data-client="${esc(u.client)}">${dtHtml(u.started_at)}<div class="grow"><b>${esc(u.title || dayName(u.started_at))}</b>`
+        const sub = [...(u.title ? [dayLong(u.started_at)] : []), `${(u.songs || 0)}곡`, minutes(u.duration), mb(u.size || 0)].join(' · ');
+        return `<div class="row local" data-client="${esc(u.client)}">${dtHtml(u.started_at)}<div class="grow">${rowHead(u.started_at, u.title)}`
             + `<div class="sub">${sub}${u.error ? ` · ${esc(u.error)}` : ''}</div>`
             + (u.state !== 'up' ? `<div class="acts"><button type="button" class="small" data-up="${esc(u.client)}">지금 올리기</button></div>` : '')
             + `</div>${pill}</div>`;
@@ -147,9 +163,18 @@
         const uploads = (st.rec && st.rec.uploads) || [];
         const sessions = st.list ? st.list.sessions : [];
         let html = uploads.map(localRow).join('');
-        html += sessions.map(s => `<button type="button" class="row" data-s="${s.id}">${dtHtml(s.started_at)}<div class="grow"><b>${esc(nameOf(s))}</b>`
-            + `<div class="sub">${s.kind === 'folder' ? '폴더 · ' : ''}${s.songs}곡 · ${minutes(s.duration - (s.cut || 0))} · ${mb(s.size)}</div></div>`
-            + (s.status === 'processing' ? '<span class="pill wait">정리 중</span>' : s.favorites ? STAR : CHEV) + '</button>').join('');
+        // 달마다 머리줄 ('2026년 12월 · 2번 · 18곡'), 녹음 줄은 날짜를 크게
+        const months = {};
+        sessions.forEach(s => { const m = months[monthKey(s.started_at)] = months[monthKey(s.started_at)] || { n: 0, songs: 0 }; m.n++; m.songs += s.songs; });
+        let lastMonth = '';
+        html += sessions.map(s => {
+            const mk = monthKey(s.started_at), head = mk !== lastMonth
+                ? `<div class="mh" data-month="${mk}"><b>${monthName(s.started_at)}</b><span>${months[mk].n}번 · ${months[mk].songs}곡</span></div>` : '';
+            lastMonth = mk;
+            return head + `<button type="button" class="row" data-s="${s.id}">${dtHtml(s.started_at)}<div class="grow">${rowHead(s.started_at, s.title)}`
+                + `<div class="sub">${s.title ? `${dayLong(s.started_at)} · ` : ''}${s.songs}곡 · ${minutes(s.duration - (s.cut || 0))}${s.kind === 'folder' ? '<span class="tag">폴더</span>' : ''}</div></div>`
+                + (s.status === 'processing' ? '<span class="pill wait">정리 중</span>' : s.favorites ? STAR : CHEV) + '</button>';
+        }).join('');
         $('sessions').innerHTML = html || `<p class="none">${canRec ? '아직 녹음이 없어요 · 노래방에서 녹음 시작을 눌러 보세요' : '아직 녹음이 없어요'}</p>`;
         const favs = st.list ? st.list.favorites : [];
         $('fav-wrap').hidden = !favs.length;

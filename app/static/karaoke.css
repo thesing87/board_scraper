@@ -223,3 +223,19 @@ html:not(.in-app) .two { grid-template-columns: 1fr; }
 .vol .pct { width: 44px; text-align: right; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
 .vol .pct.boost { color: var(--rec); }
 .mini .player .vol { margin-top: 6px; padding-top: 4px; }
+
+/* 녹음 기록: 달마다 머리줄, 날짜 칸(숫자 크게 + 요일, 토 파랑·일 빨강), 첫 줄은 굵은 날짜 + 시각 */
+.mh { display: flex; align-items: baseline; gap: 8px; margin: 16px 2px 8px; }
+.mh b { font-size: 16px; font-weight: 700; }
+.mh span { font-size: 12px; color: var(--faint); }
+#sessions > .mh:first-child { margin-top: 4px; }
+.day { width: 48px; height: 48px; border-radius: 12px; background: var(--soft); display: flex; flex-direction: column; align-items: center; justify-content: center;
+    flex: 0 0 auto; line-height: 1.05; }
+.day b { font-size: 21px; font-weight: 700; display: block; }
+.day span { font-size: 11.5px; color: var(--muted); }
+.day.sat span { color: #1D4ED8; }
+.day.sun span { color: var(--rec); }
+.row b.d { font-size: 15px; font-weight: 700; }
+.row b.d small { font-weight: 400; font-size: 12px; color: var(--faint); margin-left: 2px; }
+.row .sub { margin-top: 3px; }
+.tag { display: inline-block; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: var(--soft); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
