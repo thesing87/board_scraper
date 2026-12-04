@@ -21,6 +21,7 @@
     const canRec = !!(app && app.karaokeState);
     if (canRec) document.documentElement.classList.add('in-app');
     const storageGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
+    const storageSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* 저장 불가 */ } };
     const STAR = '<svg class="star-i" viewBox="0 0 24 24" aria-label="즐겨찾기"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
     const CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
     const PLAY = '<svg class="play-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';
@@ -418,6 +419,57 @@
         const i = isFolder() ? Math.max(0, loadedSong) : songAt(t);   // 폴더 녹음은 올린 곡 파일이 지금 곡
         if (i !== st.songIdx) setSong(i); else updateProgress();
     }
+    // ---- 볼륨 (0~200%, 이 기기에 기억): 100% 아래는 audio.volume, 100%를 넘기면 그때부터 Web Audio의 GainNode로 키움
+    //      (한 번 GainNode로 보내면 되돌릴 수 없어 그 뒤로는 gain만 바꿈). 휴대폰 볼륨 단추는 휴대폰 전체 소리 그대로
+    const vol = { level: Math.max(0, Math.min(200, Number(storageGet('karaoke_vol', '100')) || 0)), muted: storageGet('karaoke_mute', '') === '1', ctx: null, gain: null };
+    if (!Number.isFinite(vol.level)) vol.level = 100;
+    function boostGraph() {
+        if (vol.gain) return true;
+        try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            vol.ctx = new AC();
+            vol.gain = vol.ctx.createGain();
+            vol.ctx.createMediaElementSource(audio).connect(vol.gain);
+            vol.gain.connect(vol.ctx.destination);
+            return true;
+        } catch (e) { vol.gain = null; return false; }   // Web Audio를 못 쓰면 100%까지만
+    }
+    function applyVolume() {
+        const v = vol.muted ? 0 : vol.level;
+        if (v > 100 && !vol.gain) boostGraph();
+        if (vol.gain) {
+            audio.volume = 1;
+            vol.gain.gain.value = v / 100;
+            if (vol.ctx.state === 'suspended') vol.ctx.resume().catch(() => {});
+        } else audio.volume = Math.min(1, v / 100);
+        const r = $('v-range');
+        r.value = String(vol.level);
+        r.style.setProperty('--va', `${Math.min(vol.level, 100) / 2}%`);
+        r.style.setProperty('--vb', `${vol.level / 2}%`);
+        $('v-pct').textContent = vol.muted ? '끔' : `${vol.level}%`;
+        $('v-pct').classList.toggle('boost', !vol.muted && vol.level > 100);
+        $('v-mute').classList.toggle('off', vol.muted || vol.level === 0);
+        $('v-mute').setAttribute('aria-pressed', vol.muted ? 'true' : 'false');
+        $('v-mute').setAttribute('aria-label', vol.muted ? '소리 켜기' : '음소거');
+        $('v-icon').innerHTML = vol.muted || vol.level === 0 ? '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/>'
+            : '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6"/>' + (vol.level > 60 ? '<path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/>' : '');
+    }
+    $('v-range').addEventListener('input', e => {
+        vol.level = Math.max(0, Math.min(200, Number(e.target.value) || 0));
+        vol.muted = false;
+        storageSet('karaoke_vol', String(vol.level)); storageSet('karaoke_mute', null);
+        applyVolume();
+    });
+    $('v-mute').addEventListener('click', () => {
+        vol.muted = !vol.muted;
+        if (!vol.muted && vol.level === 0) vol.level = 100;   // 0에서 켜면 원래 크기로
+        storageSet('karaoke_mute', vol.muted ? '1' : null); storageSet('karaoke_vol', String(vol.level));
+        applyVolume();
+    });
+    audio.addEventListener('play', () => { if (vol.ctx && vol.ctx.state === 'suspended') vol.ctx.resume().catch(() => {}); });
+    window.karaokeVolume = () => ({ level: vol.level, muted: vol.muted, element: audio.volume, gain: vol.gain ? vol.gain.gain.value : null });
+    applyVolume();
+
     audio.addEventListener('loadedmetadata', () => { if (st.pendingSeek != null) { audio.currentTime = st.pendingSeek; st.pendingSeek = null; } });
     audio.addEventListener('timeupdate', tick);
     let tickTimer = null;

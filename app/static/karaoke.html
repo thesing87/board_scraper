@@ -99,6 +99,12 @@
                         <button type="button" class="cbtn" id="p-fwd10" aria-label="10초 앞으로"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4"/></svg><small>10</small></button>
                         <button type="button" class="cbtn" id="p-next" aria-label="다음 곡"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></svg></button>
                     </div>
+                    <!-- 볼륨: 스피커 = 음소거, 0~200% (100%를 넘으면 소리를 키움), 이 기기에 기억 -->
+                    <div class="vol">
+                        <button type="button" class="spk" id="v-mute" aria-label="음소거" aria-pressed="false"><svg viewBox="0 0 24 24" id="v-icon"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
+                        <div class="vtrack"><input type="range" id="v-range" min="0" max="200" step="5" value="100" aria-label="볼륨"></div>
+                        <span class="pct" id="v-pct">100%</span>
+                    </div>
                     <p class="sub center" id="p-wait" hidden>파일을 정리하는 중이에요 · 조금 뒤 파형이 보여요</p>
                 </section>
                 <div class="sect">곡 목록 · 빼낸 구간은 건너뛰고 재생해요</div>

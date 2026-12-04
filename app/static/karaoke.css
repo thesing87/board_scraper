@@ -207,3 +207,19 @@ html:not(.in-app) .two { grid-template-columns: 1fr; }
 
 /* 폴더 녹음(NAS music/녹음, 곡마다 파일)의 편집: 제목·★만 (나누기·빼기·경계 줄 숨김) */
 #edit-view.folder .chips, #edit-view.folder .ebnd, #edit-view.folder .cutrow, #edit-view.folder .sugg { display: none !important; }
+
+/* 재생 칸 볼륨 줄: 막대는 0~200%, 가운데 눈금이 100%, 100%를 넘는 부분(소리를 키움)은 빨강 */
+.vol { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider); }
+.vol .spk { width: 34px; height: 34px; padding: 0; border: 0; background: none; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.vol .spk svg { width: 20px; height: 20px; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vol .spk.off svg { stroke: var(--faint); }
+.vtrack { position: relative; flex: 1; display: flex; align-items: center; height: 34px; }
+.vtrack::after { content: ''; position: absolute; left: 50%; top: 11px; width: 1.5px; height: 12px; background: var(--dim); pointer-events: none; }
+.vtrack input { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; margin: 0; padding: 0; border: 0; border-radius: 2px; touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+    background: linear-gradient(to right, var(--brand) 0 var(--va, 50%), var(--rec) var(--va, 50%) var(--vb, 50%), var(--border) var(--vb, 50%) 100%); }
+.vtrack input::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 2px solid var(--brand); position: relative; z-index: 1; }
+.vtrack input::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 2px solid var(--brand); }
+.vol .pct { width: 44px; text-align: right; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+.vol .pct.boost { color: var(--rec); }
+.mini .player .vol { margin-top: 6px; padding-top: 4px; }

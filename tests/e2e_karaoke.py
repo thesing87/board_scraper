@@ -110,6 +110,23 @@ try:
     assert 'h' not in gesture('songs') and 'h' not in gesture('player') and 'h' not in gesture('wave'), gesture('songs')
     assert txt('p-title') == '밤양갱' and txt('p-len') == '0:20' and now_row() == 0
     wait(lambda: js("return document.querySelectorAll('#wave i').length") >= 40 and not js("return document.getElementById('wave').classList.contains('flat')"))
+    # ---- 볼륨: 100% 아래는 audio.volume, 넘기면 GainNode로 키움, 스피커 = 음소거, 이 기기에 기억
+    vset = lambda v: js("const r = document.getElementById('v-range'); r.value = arguments[0]; r.dispatchEvent(new Event('input', {bubbles: true}))", v)
+    vstate = lambda: js("return window.karaokeVolume()")
+    assert vstate() == {'level': 100, 'muted': False, 'element': 1, 'gain': None} and txt('v-pct') == '100%'
+    vset(50)
+    assert vstate()['element'] == 0.5 and vstate()['gain'] is None and txt('v-pct') == '50%'
+    vset(150)
+    assert vstate()['element'] == 1 and abs(vstate()['gain'] - 1.5) < 1e-6 and txt('v-pct') == '150%'
+    assert js("return document.getElementById('v-pct').classList.contains('boost')")
+    vset(80)
+    assert vstate()['element'] == 1 and abs(vstate()['gain'] - 0.8) < 1e-6      # 한 번 키운 뒤로는 gain으로
+    click('#v-mute')
+    assert vstate()['gain'] == 0 and vstate()['muted'] and txt('v-pct') == '끔'
+    click('#v-mute')
+    assert abs(vstate()['gain'] - 0.8) < 1e-6 and txt('v-pct') == '80%'
+    assert js("return localStorage.getItem('karaoke_vol')") == '80'
+    vset(100)
     # 곡을 누르면 그 곡부터
     click('#songs [data-g="2"]')
     wait(lambda: cur_t() >= 40 and now_row() == 2)
