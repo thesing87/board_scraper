@@ -504,6 +504,12 @@ def _create_schema(conn):
             remind_at TEXT NOT NULL,
             PRIMARY KEY (memo_id, user_id)
         );
+        -- 알림바 '나에게만' 고정 (앱 1.49부터): 그 사람 휴대폰 알림바에만. 모두에게 고정은 memos.bar
+        CREATE TABLE IF NOT EXISTS memo_bar_users (
+            memo_id INTEGER NOT NULL REFERENCES memos(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            PRIMARY KEY (memo_id, user_id)
+        );
         -- 메모 사진 (파일은 OUTPUT_DIR/memo_photos/{id}.jpg·{id}_t.jpg, 메모를 지우면 함께 지움)
         CREATE TABLE IF NOT EXISTS memo_photos (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,

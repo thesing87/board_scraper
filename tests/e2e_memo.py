@@ -172,7 +172,9 @@ try:
     # ---- 알림바 고정 (모두에게, 1.48): 단추 → 서버에 고정 + 앱에 제목(체크/전체)·남은 항목, 열기 화면과 목록에 표시, 다시 누르면 내림
     assert 'refresh' in js("return window.__calls"), js("return window.__calls")      # 1.48은 고정한 것이 없어도 서버에 맞춤
     js("window.__calls = []")
-    click('#detail-acts [data-d="bar"]'); time.sleep(1)
+    click('#detail-acts [data-d="bar"]'); time.sleep(.3)
+    assert vis('bar-row') and not js("return window.__calls").count('bar')      # 먼저 모두에게·나에게만 고름
+    click('#bar-row [data-bar="all"]'); time.sleep(1)
     calls = js("return window.__calls")
     assert any(c.startswith(f'bar:{shop}:true:퇴근길 장보기 · 1/5:☐ 계란 · ☐ 대파') for c in calls), calls
     assert '모두의 알림바에 고정 중 · 내가 고정' in txt('detail') and js("return document.querySelector('#detail-acts [data-d=\"bar\"]').classList.contains('on')")
@@ -184,10 +186,23 @@ try:
     js("history.replaceState(null, '', location.pathname); window.dispatchEvent(new PopStateEvent('popstate'))"); time.sleep(.5)
     assert '📌 알림바' in js(f"return document.querySelector('.sw[data-id=\"{shop}\"]').textContent")
     js("window.appOpenMemo(arguments[0])", shop); time.sleep(1)
-    click('#detail-acts [data-d="bar"]'); time.sleep(1)
-    assert js("return sessionStorage.getItem('bar')") == '[]' and '고정 중' not in txt('detail')
+    click('#detail-acts [data-d="bar"]'); time.sleep(1)     # 고정한 것은 바로 내림
+    assert js("return sessionStorage.getItem('bar')") == '[]' and '고정 중' not in txt('detail') and not vis('bar-row')
     with storage._db() as conn:
         assert conn.execute("SELECT bar FROM memos WHERE id = ?", (shop,)).fetchone()[0] == 0
+    # 나에게만
+    click('#detail-acts [data-d="bar"]'); time.sleep(.3)
+    click('#bar-row [data-bar="me"]'); time.sleep(1)
+    assert '내 알림바에만 고정 중' in txt('detail') and '내 알림바에 고정했어요' in txt('detail-msg') and not vis('bar-row')
+    assert js("return sessionStorage.getItem('bar')") == f'[{shop}]'
+    with storage._db() as conn:
+        assert conn.execute("SELECT bar FROM memos WHERE id = ?", (shop,)).fetchone()[0] == 0
+        assert conn.execute("SELECT user_id FROM memo_bar_users WHERE memo_id = ?", (shop,)).fetchone()[0] == me['id']
+    assert not next(x for x in memo.state(yy)['memos'] if x['id'] == shop)['bar']      # 쓴 사람(예예)에게는 안 뜸
+    click('#detail-acts [data-d="bar"]'); time.sleep(1)
+    assert '고정 중' not in txt('detail') and '내 알림바에서 내렸어요' in txt('detail-msg')
+    with storage._db() as conn:
+        assert not conn.execute("SELECT 1 FROM memo_bar_users WHERE memo_id = ?", (shop,)).fetchone()
     # ---- 휴대폰 폭: 넘침 없음
     d.set_window_size(375, 812); time.sleep(.3)
     js("history.replaceState(null, '', location.pathname); window.dispatchEvent(new PopStateEvent('popstate'))"); time.sleep(.5)

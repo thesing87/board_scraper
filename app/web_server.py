@@ -1944,7 +1944,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_memo(self):
         """메모 (memo.py): {action: add|edit {kind, title, body, items:[{id?, text}], to:[사람 id], remind_at, repeat, pinned}
-        · delete|pin {pinned}|bar {on} (모두의 알림바에 고정)|bar-many {ids} (예전 앱이 이 휴대폰에만 고정했던 것 올리기)|done|undone|read|check {item_id, checked}|snooze {minutes | at('YYYY-MM-DD HH:MM'|'morning')}|unsnooze
+        · delete|pin {pinned}|bar {on, scope: all(모두에게)|me(나에게만)} (알림바에 고정)|bar-many {ids} (예전 앱이 이 휴대폰에만 고정했던 것 올리기)|done|undone|read|check {item_id, checked}|snooze {minutes | at('YYYY-MM-DD HH:MM'|'morning')}|unsnooze
         · photo-delete {id: 사진 id} · keep {days} (지난 메모 보관 일수, 0·7·30·90)}. id = 메모 id"""
         user = self._ledger_user()
         if not user:
@@ -1956,7 +1956,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             'edit': lambda: memo.edit(user, mid, b),
             'delete': lambda: memo.delete(user, mid),
             'pin': lambda: memo.set_pinned(user, mid, b.get('pinned') is not False),
-            'bar': lambda: memo.set_bar(user, mid, b.get('on') is not False),
+            'bar': lambda: memo.set_bar(user, mid, b.get('on') is not False, b.get('scope')),
             'bar-many': lambda: memo.bar_many(user, b.get('ids')),
             'done': lambda: memo.set_done(user, mid, True),
             'undone': lambda: memo.set_done(user, mid, False),

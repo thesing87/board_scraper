@@ -256,6 +256,48 @@ assert call('/api/ledger/memo', {'action': 'bar-many', 'ids': 'x'}, yeye)[0] == 
 call('/api/ledger/memo', {'action': 'bar', 'id': wifi, 'on': False}, yeye)
 call('/api/ledger/memo', {'action': 'delete', 'id': only_admin}, admin)
 memo.due()
+# ---- 나에게만 고정 (scope me, 앱 1.49): 나에게만 보이고, 알림도 나에게만
+assert duty_push.register(tok(admin), 'tok-adm', True, False, True, True)
+code, r = call('/api/ledger/memo', {'action': 'add', 'body': '모두 보는 메모'}, admin)
+solo = r['id']
+memo.due()
+assert call('/api/ledger/memo', {'action': 'bar', 'id': solo, 'on': True, 'scope': 'me'}, yeye)[0] == 200
+mm = lambda c: next(x for x in call('/api/ledger/memo', cookie=c)[1]['memos'] if x['id'] == solo)
+m = mm(yeye)
+assert m['bar'] and m['bar_mine'] and not m['bar_all'], m
+assert not mm(admin)['bar'] and not mm(guest)['bar']
+out = memo.due()
+assert [(x['kind'], x['user_ids']) for x in out] == [('bar', [U['예예']])], out
+assert [x['tokens'] for x in memo.messages(out)] == [['tok-new']]
+call('/api/ledger/memo', {'action': 'bar', 'id': solo, 'on': True, 'scope': 'me'}, yeye)      # 이미 → 알림 없음
+assert memo.due() == []
+# 고치면 나에게만 고정한 사람에게만 새로
+call('/api/ledger/memo', {'action': 'edit', 'id': solo, 'body': '모두 보는 메모 (고침)'}, admin)
+assert [(x['kind'], x['user_ids']) for x in memo.due()] == [('bar', [U['예예']])]
+# 다른 사람이 모두에게 고정해도 나에게만은 남고, 모두에게서 내리면 내 것은 그대로 (그 사람 것만 풀림)
+call('/api/ledger/memo', {'action': 'bar', 'id': solo, 'on': True, 'scope': 'all'}, guest)
+assert mm(admin)['bar_all'] and mm(yeye)['bar_mine'] and set(memo.due()[0]['user_ids']) == set(U.values())
+call('/api/ledger/memo', {'action': 'bar', 'id': solo, 'on': False, 'scope': 'all'}, guest)
+assert not mm(admin)['bar'] and mm(yeye)['bar'] and mm(yeye)['bar_mine']
+memo.due()
+# 1.48 앱의 알림 단추(scope 없음): 모두에게 고정이 아니면 내 것만 내림
+assert call('/api/ledger/memo', {'action': 'bar', 'id': solo, 'on': False}, yeye)[0] == 200
+assert not mm(yeye)['bar'] and [(x['kind'], x['user_ids']) for x in memo.due()] == [('bar', [U['예예']])]
+# 나에게만 고정 뒤 받는 사람에서 빠지면 풀림, 끝내면 풀림
+call('/api/ledger/memo', {'action': 'bar', 'id': solo, 'on': True, 'scope': 'me'}, guest)
+call('/api/ledger/memo', {'action': 'edit', 'id': solo, 'body': '이제 관리자만', 'to': [U['임기범']]}, admin)
+assert U['손님'] in memo.due()[0]['user_ids']
+with storage._db() as conn:
+    assert not conn.execute("SELECT 1 FROM memo_bar_users WHERE memo_id = ?", (solo,)).fetchone()
+call('/api/ledger/memo', {'action': 'bar', 'id': solo, 'on': True, 'scope': 'me'}, admin)
+memo.due()
+call('/api/ledger/memo', {'action': 'done', 'id': solo}, admin)
+assert [(x['kind'], x['user_ids']) for x in memo.due()] == [('bar', [U['임기범']])]
+with storage._db() as conn:
+    assert not conn.execute("SELECT 1 FROM memo_bar_users WHERE memo_id = ?", (solo,)).fetchone()
+assert call('/api/ledger/memo', {'action': 'bar', 'id': solo, 'on': True, 'scope': 'me'}, admin)[0] == 400
+call('/api/ledger/memo', {'action': 'delete', 'id': solo}, admin)
+memo.due()
 # 예전 앱이 다시 토큰을 등록하면 bar 없음
 assert duty_push.register(tok(yeye), 'tok-new', True, False, True)
 with storage._db() as conn:

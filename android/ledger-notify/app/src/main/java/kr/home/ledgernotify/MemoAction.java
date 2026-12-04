@@ -17,7 +17,8 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * 메모 알림의 단추 (1.37부터): '확인'(읽음), '1시간 뒤 다시', '내일 아침'(다음 아침 8시).
- * 알림바 고정 메모의 '모두에게서 내리기'(1.38부터, 1.48부터는 서버로 보내 모두의 알림바에서 내림).
+ * 알림바 고정 메모의 '모두에게서 내리기'(1.38부터, 1.48부터는 서버로 보내 모두의 알림바에서 내림),
+ * 1.49부터 나에게만 고정한 메모는 '알림바에서 내리기'(서버에서 내 것만 내림).
  * 다시 알림은 누른 사람에게만 (서버 memo.py의 snooze). 앱을 열지 않고 가계부 로그인 쿠키로 서버에 알림
  */
 public class MemoAction extends BroadcastReceiver {
@@ -42,9 +43,10 @@ public class MemoAction extends BroadcastReceiver {
             Context app = c.getApplicationContext();
             PendingResult done = goAsync();
             new Thread(() -> {
-                boolean ok = BarMemos.unpinAll(app, memoId);
+                boolean all = BarMemos.forAll(app, memoId);
+                boolean ok = BarMemos.unpin(app, memoId, all);
                 new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app,
-                        ok ? "모두의 알림바에서 내렸어요" : "서버에 알리지 못했어요 — 앱의 메모에서 내려 주세요", Toast.LENGTH_SHORT).show());
+                        ok ? (all ? "모두의 알림바에서 내렸어요" : "알림바에서 내렸어요") : "서버에 알리지 못했어요 — 앱의 메모에서 내려 주세요", Toast.LENGTH_SHORT).show());
                 done.finish();
             }, "memo-unpin").start();
             return;

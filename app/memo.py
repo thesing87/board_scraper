@@ -10,7 +10,9 @@
 - 지난 메모(done_at)는 keep_days(기본 30일, 0이면 안 지움)가 지나면 저절로 지움 (고정한 것은 빼고)
 - 알림바 고정(bar, 앱 1.48부터): 볼 수 있는 사람 누구나 켜고 끄며, 켠 메모는 볼 수 있는 사람 모두의 휴대폰 알림바에 늘 떠 있음.
   켜고 끄거나 고정한 메모가 바뀌면(고치기·체크·끝냄·지움) 그 사람들 휴대폰에 소리 없는 데이터 알림(type 'bar')을 보내 앱이 새로 읽게 함.
-  끝내거나 시간이 지나 지난 메모가 되면 고정도 풂
+  끝내거나 시간이 지나 지난 메모가 되면 고정도 풂.
+  앱 1.49부터 '나에게만'(scope 'me', memo_bar_users)도: 그 사람 휴대폰에만, 알림도 그 사람에게만. 화면에 주는 bar는 내 알림바에 뜨는지
+  (모두에게 bar_all 또는 나에게만 bar_mine) — 그래서 1.48 앱도 나에게만 고정한 것을 띄움
 - 휴대폰 토큰·FCM 보내기는 duty_push.py의 것을 같이 씀. 앱 1.37부터는 데이터 알림(앱이 단추를 붙여 띄움), 그전 앱은 시스템 알림
 """
 import calendar
@@ -163,9 +165,21 @@ def _viewers(conn, row):
     return out
 
 
-def _bar_ping(conn, row, extra=()):
-    """알림바에 고정한 메모가 바뀜: 볼 수 있는 사람(과 extra) 휴대폰이 알림바를 새로 읽게 (소리 없는 데이터 알림)"""
-    _queue(conn, row['id'], _viewers(conn, row) | set(extra), '', '', 'bar')
+def _bar_users(conn, memo_id):
+    """그 메모를 '나에게만' 고정한 사람 id"""
+    return {r['user_id'] for r in conn.execute("SELECT user_id FROM memo_bar_users WHERE memo_id = ?", (memo_id,))}
+
+
+def _barred(conn, row):
+    """누구의 알림바에라도 고정돼 있는지 (모두에게 또는 누군가 나에게만)"""
+    return bool(row['bar']) or bool(_bar_users(conn, row['id']))
+
+
+def _bar_ping(conn, row, extra=(), everyone=None):
+    """알림바에 고정한 메모가 바뀜: 그 메모가 알림바에 뜨는 사람(모두에게 고정이면 볼 수 있는 사람, 나에게만 고정한 사람)과 extra의
+    휴대폰이 알림바를 새로 읽게 (소리 없는 데이터 알림). everyone: 모두에게 고정으로 칠지 (없으면 row['bar'])"""
+    users = (_viewers(conn, row) if (row['bar'] if everyone is None else everyone) else set()) | _bar_users(conn, row['id']) | set(extra)
+    _queue(conn, row['id'], users, '', '', 'bar')
 
 
 # ==========================================
@@ -189,8 +203,12 @@ def _full(conn, rows, user):
         reads.setdefault(r['memo_id'], {})[str(r['user_id'])] = r['read_at']
     snoozes = {r['memo_id']: r['remind_at'] for r in conn.execute(
         f"SELECT memo_id, remind_at FROM memo_snoozes WHERE user_id = ? AND memo_id IN ({q})", [user['id'], *ids])}
+    bar_mine = {r['memo_id'] for r in conn.execute(f"SELECT memo_id FROM memo_bar_users WHERE user_id = ? AND memo_id IN ({q})", [user['id'], *ids])}
     for m in memos:
-        m['private'], m['pinned'], m['bar'] = bool(m['private']), bool(m['pinned']), bool(m['bar'])
+        m['private'], m['pinned'] = bool(m['private']), bool(m['pinned'])
+        # bar: 내 알림바에 뜨는지 (모두에게 bar_all 또는 나에게만 bar_mine)
+        m['bar_all'], m['bar_mine'] = bool(m['bar']), m['id'] in bar_mine
+        m['bar'] = m['bar_all'] or m['bar_mine']
         m['alerts'] = _alerts(m.get('alerts'))
         m['to'] = sorted(to.get(m['id'], []))
         m['items'] = items.get(m['id'], [])
@@ -397,7 +415,8 @@ def edit(user, memo_id, b):
         row = _own(conn, user, memo_id)
         v = _values(conn, user, b, editing=row)
         before = {r['user_id'] for r in conn.execute("SELECT user_id FROM memo_to WHERE memo_id = ?", (memo_id,))}
-        seen_before = _viewers(conn, row)
+        seen_before = _viewers(conn, row) if row['bar'] else set()
+        barred = _barred(conn, row)
         same = row['remind_at'] == v['remind_at'] and row['alerts'] == v['alerts']
         fired = row['fired_at'] if same else _fired_from(v['remind_at'], v['alerts'])
         conn.execute("""UPDATE memos SET kind = ?, title = ?, body = ?, private = ?, pinned = ?, remind_at = ?, repeat = ?, alerts = ?,
@@ -409,15 +428,19 @@ def edit(user, memo_id, b):
         if new_to:
             fresh = conn.execute("SELECT * FROM memos WHERE id = ?", (memo_id,)).fetchone()
             _queue(conn, memo_id, new_to, f"{user['name']}님이 메모를 남겼어요 🔒", _heading(fresh), 'new')
-        if row['bar']:
-            # 내용이 바뀌고, 받는 사람에서 빠진 사람 알림바에서는 내려가게
-            _bar_ping(conn, conn.execute("SELECT * FROM memos WHERE id = ?", (memo_id,)).fetchone(), seen_before)
+        if barred:
+            # 내용이 바뀌고, 받는 사람에서 빠진 사람 알림바에서는 내려가게 (나에게만 고정했어도 이제 못 보면 풂)
+            fresh = conn.execute("SELECT * FROM memos WHERE id = ?", (memo_id,)).fetchone()
+            mine = _bar_users(conn, memo_id)
+            gone = mine - _viewers(conn, fresh)
+            conn.executemany("DELETE FROM memo_bar_users WHERE memo_id = ? AND user_id = ?", [(memo_id, u) for u in gone])
+            _bar_ping(conn, fresh, seen_before | mine)
 
 
 def delete(user, memo_id):
     with _db() as conn, conn:
         row = _own(conn, user, memo_id)
-        if row['bar']:
+        if _barred(conn, row):
             _bar_ping(conn, row)
         photo_ids = [r['id'] for r in conn.execute("SELECT id FROM memo_photos WHERE memo_id = ?", (memo_id,))]
         conn.execute("DELETE FROM memos WHERE id = ?", (memo_id,))
@@ -432,17 +455,34 @@ def set_pinned(user, memo_id, pinned):
         conn.execute("INSERT OR IGNORE INTO memo_reads(memo_id, user_id, read_at) VALUES(?, ?, ?)", (memo_id, user['id'], _now()))
 
 
-def set_bar(user, memo_id, on):
-    """알림바 고정 켜기·끄기 (볼 수 있는 사람 누구나, 지금 메모만): 볼 수 있는 사람 모두의 휴대폰 알림바에 띄우거나 내림"""
+def set_bar(user, memo_id, on, scope=None):
+    """알림바 고정 켜기·끄기 (볼 수 있는 사람 누구나, 지금 메모만).
+    scope 'all': 볼 수 있는 사람 모두의 휴대폰 알림바에 띄우거나 모두에게서 내림 (나에게만 고정한 것도 함께 풂)
+    scope 'me': 내 휴대폰 알림바에만 띄우거나 내림 (앱 1.49부터)
+    없으면(1.48 앱의 알림 단추 등): 켤 때는 모두에게, 끌 때는 모두에게 고정이면 모두에게서, 아니면 내 것만"""
+    scope = scope if scope in ('all', 'me') else None
     with _db() as conn, conn:
         row = _get(conn, user, memo_id)
         if on and row['done_at']:
             raise MemoError('지난 메모는 알림바에 고정할 수 없어요.')
-        if bool(row['bar']) == bool(on):
-            return
-        conn.execute("UPDATE memos SET bar = ?, bar_by = ? WHERE id = ?", (1 if on else 0, user['id'] if on else None, memo_id))
+        mine = bool(conn.execute("SELECT 1 FROM memo_bar_users WHERE memo_id = ? AND user_id = ?", (memo_id, user['id'])).fetchone())
+        me_only = scope == 'me' or (scope is None and not on and not row['bar'])
+        if me_only:
+            if on == mine or (on and row['bar']):
+                return
+            if on:
+                conn.execute("INSERT INTO memo_bar_users(memo_id, user_id) VALUES(?, ?)", (memo_id, user['id']))
+            else:
+                conn.execute("DELETE FROM memo_bar_users WHERE memo_id = ? AND user_id = ?", (memo_id, user['id']))
+            _queue(conn, memo_id, [user['id']], '', '', 'bar')
+        else:
+            if (bool(row['bar']) == bool(on)) and not (not on and mine):
+                return
+            if bool(row['bar']) != bool(on):
+                conn.execute("UPDATE memos SET bar = ?, bar_by = ? WHERE id = ?", (1 if on else 0, user['id'] if on else None, memo_id))
+            conn.execute("DELETE FROM memo_bar_users WHERE memo_id = ? AND user_id = ?", (memo_id, user['id']))
+            _bar_ping(conn, row, [user['id']], everyone=True)
         conn.execute("INSERT OR IGNORE INTO memo_reads(memo_id, user_id, read_at) VALUES(?, ?, ?)", (memo_id, user['id'], _now()))
-        _bar_ping(conn, row)
 
 
 def bar_many(user, ids):
@@ -467,10 +507,12 @@ def bar_many(user, ids):
 
 
 def _unbar(conn, row):
-    """지난 메모가 됨: 알림바 고정도 풀고 내려가게"""
-    if row['bar']:
+    """지난 메모가 됨: 알림바 고정(모두에게·나에게만)도 풀고 내려가게"""
+    mine = _bar_users(conn, row['id'])
+    if row['bar'] or mine:
         conn.execute("UPDATE memos SET bar = 0, bar_by = NULL WHERE id = ?", (row['id'],))
-        _bar_ping(conn, row)
+        conn.execute("DELETE FROM memo_bar_users WHERE memo_id = ?", (row['id'],))
+        _bar_ping(conn, row, mine)
 
 
 def set_done(user, memo_id, done):
@@ -510,7 +552,7 @@ def check(user, memo_id, item_id, checked):
             if not done and row['done_at'] is not None and row['done_by'] is not None:
                 # 다 끝낸 것을 하나 풀면 다시 지금 메모로
                 conn.execute("UPDATE memos SET done_at = NULL, done_by = NULL WHERE id = ?", (memo_id,))
-            if row['bar']:
+            if _barred(conn, row):
                 _bar_ping(conn, row)     # 알림바의 체크 수·남은 항목
     return {'done': done}
 

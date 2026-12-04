@@ -5,7 +5,8 @@
 // - 쓰기·고치기 창: 글/체크리스트, 사진 4장(휴대폰에서 줄여 저장 뒤 올림), 받는 사람(안 고르면 모두), 알림(빠른 칩·날짜·시각·반복), 고정
 // - 지난 메모(#past), 설정(#settings: 이 휴대폰 알림(앱 1.37부터), 지난 메모 보관 일수(모두 함께), 홈 카드 보이기(이 기기))
 // - 앱에 안 읽은 수를 알림 (LedgerApp.setMemoBadge, 위쪽 탭의 빨간 수)
-// - 알림바 고정 (모두에게, 서버 memos.bar): 메모 열기의 '알림바' → action bar. 볼 수 있는 사람 모두의 휴대폰 알림바에 (앱 1.48부터).
+// - 알림바 고정 (서버): 메모 열기의 '알림바' → 고르는 줄(#bar-row) '모두에게'(볼 수 있는 사람 모두의 휴대폰, 앱 1.48부터) ·
+//   '나에게만'(내 휴대폰들만) → action bar {scope}. 고정한 것을 다시 누르면 바로 내림 (모두에게 고정은 모두에게서)
 //   앱에는 LedgerApp.setBarPin으로 바로 띄우게 하고(예전 앱 1.38~1.47은 누른 이 휴대폰에만), 메모를 다시 읽을 때마다 refreshBar로 서버에 맞춤
 'use strict';
 
@@ -451,10 +452,10 @@
         if (past) rows.push(['', `<b>${m.done_by ? `${m.done_by === st.me.id ? '내가' : esc(nameOf(m.done_by)) + '님이'} 끝냄` : '시간 지남'} · ${shortTime(m.done_at)}</b>`, '지난 메모']);
         rows.push(['시간', m.remind_at ? `<b>🕒 ${whenLabel(m.remind_at)}${m.repeat ? ` · ${REPEAT[m.repeat]}` : ''}</b>` : '<b>없음</b>']);
         if (m.remind_at) rows.push(['알림', `<b>${alertsLabel(m) || '🔔 정시'}</b>`]);
-        if (!past && m.bar) {
+        if (!past && m.bar_all) {
             const by = m.bar_by ? ` · ${m.bar_by === st.me.id ? '내가' : esc(nameOf(m.bar_by)) + '님이'} 고정` : '';
             rows.push(['알림바', `<b class="bar-on">모두의 알림바에 고정 중${by}</b>`]);
-        }
+        } else if (!past && m.bar) rows.push(['알림바', '<b class="bar-on">내 알림바에만 고정 중</b>']);
         if (m.snooze) rows.push(['나에게 다시 알림', `<b>${whenLabel(m.snooze)}<button type="button" class="x" id="unsnooze">취소</button></b>`]);
         const others = (m.private ? m.to : st.data.members.map(x => x.id)).filter(u => u !== m.user_id);
         if (m.mine && others.length) {
@@ -473,6 +474,8 @@
         ].join('');
         if (!$('snooze-row').dataset.for || Number($('snooze-row').dataset.for) !== m.id) $('snooze-row').hidden = true;
         $('snooze-row').dataset.for = m.id;
+        if (m.bar || past || Number($('bar-row').dataset.for) !== m.id) $('bar-row').hidden = true;
+        $('bar-row').dataset.for = m.id;
         $('detail-msg').textContent = '';
     }
     $('detail-back').addEventListener('click', back);
@@ -490,20 +493,13 @@
         if (!m) return;
         let r;
         if (k === 'pin') r = await act('pin', m.id, { pinned: !m.pinned });
-        else if (k === 'snooze') { $('snooze-row').hidden = !$('snooze-row').hidden; return; }
+        else if (k === 'snooze') { $('bar-row').hidden = true; $('snooze-row').hidden = !$('snooze-row').hidden; return; }
         else if (k === 'bar') {
-            const on = !m.bar;
-            r = await act('bar', m.id, { on });
-            if (r.status === 200) {
-                // 앱: 바로 띄우거나 내림 (알림 권한도 물음). 예전 앱은 서버를 따르지 않아 누른 이 휴대폰에만
-                if (canBar) { try { const [title, body] = barText(m); app.setBarPin(m.id, on, title, body); } catch (e) { /* 예전 앱 */ } }
-                await load();
-                render();
-                $('detail-msg').classList.add('ok');
-                $('detail-msg').textContent = on ? '모두의 알림바에 고정했어요' : '모두의 알림바에서 내렸어요';
-                setTimeout(() => { $('detail-msg').textContent = ''; $('detail-msg').classList.remove('ok'); }, 2000);
-                return;
-            }
+            // 고정한 것은 바로 내림, 아니면 모두에게·나에게만 고르는 줄
+            if (m.bar) { setBar(m, false, m.bar_all ? 'all' : 'me'); return; }
+            $('snooze-row').hidden = true;
+            $('bar-row').hidden = !$('bar-row').hidden;
+            return;
         }
         else if (k === 'done') { r = await act('done', m.id); if (r.status === 200) { await load(); back(); return; } }
         else if (k === 'undone') r = await act('undone', m.id);
@@ -517,6 +513,24 @@
         await load();
         if (st.past) await loadPast();
         render();
+    });
+    async function setBar(m, on, scope) {
+        const r = await act('bar', m.id, { on, scope });
+        if (r.status !== 200) { $('detail-msg').textContent = msgOf(r.data); return; }
+        // 앱: 바로 띄우거나 내림 (알림 권한도 물음). 예전 앱은 서버를 따르지 않아 누른 이 휴대폰에만
+        if (canBar) { try { const [title, body] = barText(m); app.setBarPin(m.id, on, title, body); } catch (e) { /* 예전 앱 */ } }
+        $('bar-row').hidden = true;
+        await load();
+        render();
+        const where = scope === 'all' ? '모두의 알림바' : '내 알림바';
+        $('detail-msg').classList.add('ok');
+        $('detail-msg').textContent = on ? `${where}에 고정했어요` : `${where}에서 내렸어요`;
+        clearTimeout(setBar.t);     // 바로 앞 안내의 지우기가 이 안내를 지우지 않게
+        setBar.t = setTimeout(() => { $('detail-msg').textContent = ''; $('detail-msg').classList.remove('ok'); }, 2000);
+    }
+    $('bar-row').addEventListener('click', e => {
+        const b = e.target.closest('[data-bar]'), m = findMemo(st.openId);
+        if (b && m) setBar(m, true, b.dataset.bar);
     });
     $('snooze-row').addEventListener('click', async e => {
         const b = e.target.closest('[data-snooze]');

@@ -29,6 +29,8 @@ import java.util.List;
  * 1.48부터 모두에게: 고정 여부는 서버의 메모(bar)를 따름. 누가 고정하면 그 메모를 볼 수 있는 사람 모두의 알림바에 뜨고,
  * '모두에게서 내리기'는 서버로 보내 모두의 알림바에서 내림. 서버가 고정이 바뀔 때 소리 없는 데이터 알림(type bar)을 보내면 새로 읽음.
  * 1.47까지 이 휴대폰에만 고정했던 것(Store.barLegacy)은 처음 새로 읽을 때 한 번 서버로 올려 모두의 고정으로
+ * 1.49부터 '나에게만' 고정(서버 bar_mine, 내 휴대폰들에만)도: 알림 단추가 '알림바에서 내리기'(내 것만), 모두에게 고정은 '모두에게서 내리기'.
+ * 내용의 a: 모두에게 고정인지
  */
 final class BarMemos {
     static final String CHANNEL = "memo_bar", TAG = "memo_bar";
@@ -64,10 +66,16 @@ final class BarMemos {
         refresh(c);
     }
 
-    /** 알림의 '모두에게서 내리기': 서버에서 고정을 풀고(모두의 알림바에서 내려감) 여기서도 내림. 서버에 못 알리면 false (그대로 둠) */
-    static boolean unpinAll(Context c, int id) {
+    /** 이 고정 메모가 모두에게 고정인지 (마지막으로 알던 것, 모르면 모두에게로) */
+    static boolean forAll(Context c, int id) {
+        JSONObject v = new Store(c).barMemos().optJSONObject(String.valueOf(id));
+        return v == null || v.optBoolean("a", true);
+    }
+
+    /** 알림의 '모두에게서 내리기'·'알림바에서 내리기'(나에게만 고정): 서버에서 고정을 풀고 여기서도 내림. 서버에 못 알리면 false (그대로 둠) */
+    static boolean unpin(Context c, int id, boolean forAll) {
         try {
-            if (!MemoAction.post(c, new JSONObject().put("action", "bar").put("id", id).put("on", false))) return false;
+            if (!MemoAction.post(c, new JSONObject().put("action", "bar").put("id", id).put("on", false).put("scope", forAll ? "all" : "me"))) return false;
         } catch (Exception e) {
             return false;
         }
@@ -147,14 +155,15 @@ final class BarMemos {
                 if (left.length() > 0) left.append(" · ");
                 left.append("☐ ").append(it.optString("text"));
             }
-            return new JSONObject().put("t", (title.isEmpty() ? "체크리스트" : title) + " · " + done + "/" + n).put("b", left.toString()).put("s", when(m));
+            return new JSONObject().put("t", (title.isEmpty() ? "체크리스트" : title) + " · " + done + "/" + n).put("b", left.toString()).put("s", when(m))
+                    .put("a", m.optBoolean("bar_all", true));
         }
         if (title.isEmpty()) {
             String[] lines = body.trim().split("\n", 2);
             title = lines[0];
             body = lines.length > 1 ? lines[1].trim() : "";
         }
-        return new JSONObject().put("t", title.isEmpty() ? "메모" : title).put("b", body).put("s", when(m));
+        return new JSONObject().put("t", title.isEmpty() ? "메모" : title).put("b", body).put("s", when(m)).put("a", m.optBoolean("bar_all", true));
     }
 
     /** 위쪽 줄의 시각: 나에게 다시 알림 → 알림 시각(+반복) → 쓴 시각 */
@@ -194,6 +203,8 @@ final class BarMemos {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pi = PendingIntent.getActivity(c, 900000 + id, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String body = v.optString("b", "");
+        boolean all = v.optBoolean("a", true);
+        String kind = all ? "고정 메모" : "내 고정 메모";
         Notification.Builder b = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle(v.optString("t", "메모"))
@@ -201,8 +212,8 @@ final class BarMemos {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
-                .setSubText(v.optString("s", "").isEmpty() ? "고정 메모" : "고정 메모 · " + v.optString("s"))
-                .addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_notify), "모두에게서 내리기",
+                .setSubText(v.optString("s", "").isEmpty() ? kind : kind + " · " + v.optString("s"))
+                .addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_notify), all ? "모두에게서 내리기" : "알림바에서 내리기",
                         MemoAction.pending(c, id, MemoAction.UNPIN)).build());
         if (!body.isEmpty()) b.setContentText(body.replace('\n', ' ')).setStyle(new Notification.BigTextStyle().bigText(body));
         nm.notify(TAG, id, b.build());
