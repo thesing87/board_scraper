@@ -401,7 +401,7 @@
         + (h ? `<span class="hl">${esc(h.name)}</span>` : '')
         + (t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span><span class="tn">${esc(t.name)}${timeOf(t) ? ' ' + timeOf(t) : ''}</span>` : '');
 
-    // 날짜 팝업: 일정이 있는 날을 한 번 더 누르면 그날 근무·공휴일·일정 (위젯의 날짜 창처럼). 일정을 누르면 고치기, '＋ 일정 넣기'
+    // 날짜 팝업: 일정이 있는 날을 누르면 바로 그날 근무·공휴일·일정 (위젯의 날짜 창처럼). 일정을 누르면 고치기, '＋ 일정 넣기'
     const dp = { day: '' };
     function openDayPop(day) {
         const list = st.cal[day] || [], w = canWriteEv();
@@ -438,7 +438,7 @@
             + (w ?'<button type="button" class="small ev-add" id="ev-add">＋ 일정</button>' : '')
             + '</div>'
             // 처음 날짜를 골랐을 때 한 번 더 누르기 안내 (한 번 써 보면 안 보임)
-            + (w && st.sel === day && !storageGet(EV_TIP_KEY, '') ? '<p class="tip">같은 날짜를 한 번 더 누르면 일정을 넣어요 (일정이 있는 날은 그날 일정 창)</p>' : '')
+            + (w && st.sel === day && !storageGet(EV_TIP_KEY, '') ? '<p class="tip">같은 날짜를 한 번 더 누르면 바로 일정을 넣어요</p>' : '')
             + (list.length ? list.map((e, i) => evRow(e, i, day, w)).join('')
                 : '<p class="hint">캘린더 일정이 없어요</p>');
     }
@@ -796,11 +796,14 @@
         if (!cell) return;
         if (lp && lp.fired) { lp = null; return; }   // 길게 눌러 일정 창을 연 뒤의 click
         if (!st.editing) {
-            // 캘린더를 켰으면 그날 일정을 아래에. 이미 고른 날을 한 번 더 누르면: 일정이 있으면 그날 팝업, 없으면 그날로 새 일정
+            // 캘린더를 켰으면: 일정이 있는 날은 누르면 바로 그날 팝업. 없는 날은 고르기만 (아래에 그날), 한 번 더 누르면 그날로 새 일정
             // (근무를 바꾸려면 아래 메뉴 '근무 입력')
             if (st.cal) {
                 const day = cell.dataset.day;
-                if (st.sel === day && (st.cal[day] || []).length) { storageSet(EV_TIP_KEY, '1'); openDayPop(day); return; }
+                if ((st.cal[day] || []).length) {
+                    if (st.sel !== day) { st.sel = day; $('cal-msg').textContent = ''; renderCal(); renderDay(); }
+                    openDayPop(day); return;
+                }
                 if (st.sel === day && canWriteEv()) { storageSet(EV_TIP_KEY, '1'); openEv({ day }); return; }
                 st.sel = day; $('cal-msg').textContent = ''; renderCal(); renderDay(); return;
             }

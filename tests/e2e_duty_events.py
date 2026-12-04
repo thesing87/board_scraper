@@ -94,11 +94,10 @@ try:
     click(f'#cal [data-day="{OTHER}"]'); time.sleep(.3)
     assert vis('ev-wrap') and val('ev-d1') == OTHER
     click('#ev-close'); time.sleep(.2)
-    click(f'#cal [data-day="{T}"]'); time.sleep(.3)
-    assert not vis('ev-wrap') and '한 번 더 누르면' not in txt('day-sec')
-    # 일정이 있는 날을 한 번 더 누르면 일정 넣기 대신 그날 팝업 (근무·일정, 일정을 누르면 고치기, ＋ 일정 넣기)
+    # 일정이 있는 날은 누르면 바로 그날 팝업 (근무·일정, 일정을 누르면 고치기, ＋ 일정 넣기). 그날이 골라지고 안내는 안 보임
     pop_rows = lambda: js("return [...document.querySelectorAll('#dp .ev')].map(e => e.querySelector('.tt').textContent)")
     click(f'#cal [data-day="{T}"]'); time.sleep(.3)
+    assert js("return document.querySelector('#cal .day.sel').dataset.day") == T and '한 번 더 누르면' not in txt('day-sec')
     assert vis('dp-wrap') and not vis('ev-wrap') and pop_rows() == ['치과', '운동· 반복'], pop_rows()
     assert txt('dp').startswith(f'{m}/{dd}') and '오늘' in txt('dp') and vis('dp-add') and js("return window.appBusy()") is True
     assert js("return window.ledgerBack()") is True and not vis('dp-wrap') and js("return window.appBusy()") is False
@@ -189,9 +188,10 @@ try:
     assert vis('ev-wrap') and val('ev-d1') == OTHER and val('ev-t1') == '09:00' and val('ev-t2') == '10:00', (val('ev-d1'), val('ev-t1'))
     assert js("return document.querySelector('#cal .day.sel').dataset.day") == OTHER
     assert js("return window.ledgerBack()") is True and not vis('ev-wrap') and js("return window.appBusy()") is False
-    # 짧게 누르면 창 없이 그 날만 고름
+    # 짧게 누르면 일정 넣기 창 없이 (일정이 있는 날이라 그날 팝업)
     js(pt, T, 'pointerdown'); time.sleep(.1); js(pt, T, 'pointerup'); js(f"document.querySelector('#cal [data-day=\"{T}\"]').click()"); time.sleep(.7)
-    assert not vis('ev-wrap') and js("return document.querySelector('#cal .day.sel').dataset.day") == T
+    assert not vis('ev-wrap') and vis('dp-wrap') and js("return document.querySelector('#cal .day.sel').dataset.day") == T
+    click('#dp-close'); time.sleep(.2)
     # 고치는 중에는 길게 눌러도 창 없음
     click('#dnav [data-dv="edit"]'); js(pt, OTHER, 'pointerdown'); time.sleep(.8); js(pt, OTHER, 'pointerup')
     assert not vis('ev-wrap')
@@ -208,7 +208,7 @@ try:
     click('#ev-close'); time.sleep(.2)
     d.save_screenshot(os.path.join(SHOTS, 'duty_event_day.png'))
     assert not vis('ev-wrap')
-    # 날짜 팝업도 화면 안 (오늘은 이미 고른 날 → 한 번 더)
+    # 날짜 팝업도 화면 안
     click(f'#cal [data-day="{T}"]'); time.sleep(.3)
     assert vis('dp-wrap') and js("const r = document.getElementById('dp').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight")
     d.save_screenshot(os.path.join(SHOTS, 'duty_event_pop.png'))
