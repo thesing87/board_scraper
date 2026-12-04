@@ -864,7 +864,7 @@
         openEntry();
     });
 
-    // ---------- 사진: 휴대폰에서 줄여(큰 것 긴 쪽 1600px·썸네일 240px JPEG) 저장할 때 올림
+    // ---------- 사진: 원본 그대로에 휴대폰에서 만든 보기용(1600px)·썸네일(240px) JPEG를 더해 저장할 때 올림 (photo-kit.js)
     const PHOTO_MAX = 3;
     function setPhotos(items) {
         st.ph.items.forEach(p => { if (p.url) URL.revokeObjectURL(p.url); });
@@ -899,58 +899,31 @@
             openViewer(ready.map(p => photoSrc(p, false)), Math.max(0, at));
         }
     });
-    // 사진 열기: <img>로, 안 되면 createImageBitmap으로 (둘 다 안 되면 HEIC처럼 이 브라우저가 못 여는 형식)
-    function loadByImg(file) {
-        return new Promise((resolve, reject) => {
-            const url = URL.createObjectURL(file), img = new Image();
-            img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-            img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode')); };
-            img.src = url;
-        });
-    }
-    async function loadImage(file) {
-        try { return await loadByImg(file); } catch (err) {
-            if (!window.createImageBitmap) throw err;
-            return await createImageBitmap(file, { imageOrientation: 'from-image' });
-        }
-    }
     const sizeOf = s => s >= 1048576 ? `${(s / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(s / 1024))}KB`;
-    function shrink(img, max, quality) {
-        const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
-        const s = Math.min(1, max / Math.max(w, h));
-        const c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(w * s));
-        c.height = Math.max(1, Math.round(h * s));
-        const g = c.getContext('2d');
-        g.fillStyle = '#fff';
-        g.fillRect(0, 0, c.width, c.height);
-        g.drawImage(img, 0, 0, c.width, c.height);
-        return new Promise(resolve => c.toBlob(resolve, 'image/jpeg', quality));
-    }
     function photoNote(text, wait) {
         $('photo-msg').textContent = text;
         $('photo-msg').classList.toggle('wait', !!wait);
     }
-    // 받은 사진: 먼저 ⏳ 자리를 그리고 '사진 준비 중…', 줄인 것이 되면 그 자리에 썸네일. 그사이 창을 닫으면 버림
+    // 받은 사진: 먼저 ⏳ 자리를 그리고 '사진 준비 중…', 썸네일·보기용이 되면 그 자리에 썸네일. 그사이 창을 닫으면 버림
+    // (앱 1.51부터는 원본과 함께 화면이 못 여는 형식의 미리보기가 오므로 PhotoKit.group으로 한 장씩 묶음)
     $('photo-file').addEventListener('change', () => {
-        const files = [...$('photo-file').files];
+        const picked = PhotoKit.group([...$('photo-file').files]);
         $('photo-file').value = '';
         photoNote('');
-        if (!files.length) return;
+        if (!picked.length) return;
         const ph = st.ph, room = PHOTO_MAX - ph.items.length;
-        const slots = files.slice(0, Math.max(0, room)).map(f => ({ pending: true, file: f }));
+        const slots = picked.slice(0, Math.max(0, room)).map(g => ({ pending: true, src: g }));
         ph.items.push(...slots);
         renderPhotos();
-        let note = files.length > room ? `사진은 ${PHOTO_MAX}장까지 붙일 수 있어요.` : '';
+        let note = picked.length > room ? `사진은 ${PHOTO_MAX}장까지 붙일 수 있어요.` : '';
         if (slots.length) photoNote('사진 준비 중…', true);
         ph.busy = (async () => {
             for (const slot of slots) {
-                const f = slot.file;
+                const f = slot.src.file;
                 try {
-                    const img = await loadImage(f);
-                    const [full, thumb] = await Promise.all([shrink(img, 1600, 0.82), shrink(img, 240, 0.75)]);
-                    if (!full || !thumb) throw new Error('encode');
-                    Object.assign(slot, { pending: false, file: null, full, thumb, url: URL.createObjectURL(full) });
+                    const made = await PhotoKit.make(slot.src);
+                    if (made.big) note = `원본이 ${sizeOf(f.size)}라 너무 커서(${sizeOf(PhotoKit.ORIG_MAX)}까지) 줄인 사진만 올려요.`;
+                    Object.assign(slot, made, { pending: false, src: null, url: URL.createObjectURL(made.full) });
                 } catch (err) {
                     ph.items.splice(ph.items.indexOf(slot), 1);
                     // 무엇을 받았는지 함께 (안 될 때 알려 주시면 원인을 찾기 쉬움)
@@ -975,11 +948,7 @@
         for (let i = 0; i < adds.length; i++) {
             $('save').textContent = `사진 올리는 중… ${i + 1}/${adds.length}`;
             try {
-                const res = await fetch(`/api/ledger/photo-upload?entry=${entryId}`, {
-                    method: 'POST', credentials: 'same-origin',
-                    headers: { 'Content-Type': 'application/octet-stream', 'X-Thumb-Size': String(adds[i].thumb.size) },
-                    body: new Blob([adds[i].thumb, adds[i].full]),
-                });
+                const res = await PhotoKit.upload(`/api/ledger/photo-upload?entry=${entryId}`, adds[i]);
                 if (res.status !== 200) { let d = {}; try { d = await res.json(); } catch (e) { /* 본문 없음 */ } failed = `사진을 올리지 못했어요: ${msgOf(d)}`; }
             } catch (err) {
                 failed = '사진을 올리지 못했어요 (연결이 끊겼어요).';
@@ -988,8 +957,13 @@
         return failed;
     }
 
-    // ---------- 사진 크게 보기
+    // ---------- 사진 크게 보기: 확대(두 손가락·두 번 탭·휠, 확대하면 원본으로)·원본 받기 (photo-kit.js)
     let pv = { urls: [], i: 0 };
+    // 서버 사진의 원본 주소 (저장 전 사진은 없음)
+    const origOf = u => { const m = /^\/api\/ledger\/photo\/(\d+)\.jpg/.exec(u); return m ? `/api/ledger/photo/${m[1]}_o.jpg` : null; };
+    const zoom = PhotoKit.zoomer($('pv'), $('pv-img'), {
+        onSwipe: d => viewerGo(d), canSwipe: () => pv.urls.length > 1, onBackdrop: () => closeViewer(),
+    });
     function openViewer(urls, i) {
         if (!urls.length) return;
         pv = { urls, i };
@@ -999,8 +973,10 @@
     function showViewer() {
         $('pv-img').hidden = false;
         // 서버 사진은 열 때마다 새로 (같은 화면에서 전에 본 사진이 지워졌어도 남은 사본이 뜨지 않게)
-        const u = pv.urls[pv.i];
-        $('pv-img').src = u.startsWith('/api/') ? `${u}?v=${Date.now()}` : u;
+        const u = pv.urls[pv.i], o = origOf(u), v = Date.now();
+        $('pv-img').src = u.startsWith('/api/') ? `${u}?v=${v}` : u;
+        zoom.reset(o ? `${o}?v=${v}` : null);
+        $('pv-dl').hidden = !o;
         $('pv-n').textContent = pv.urls.length > 1 ? `${pv.i + 1} / ${pv.urls.length}` : '';
         $('pv-prev').hidden = $('pv-next').hidden = pv.urls.length < 2;
     }
@@ -1017,20 +993,16 @@
     $('pv-close').addEventListener('click', closeViewer);
     $('pv-prev').addEventListener('click', () => viewerGo(-1));
     $('pv-next').addEventListener('click', () => viewerGo(1));
-    $('pv').addEventListener('click', e => { if (e.target === $('pv')) closeViewer(); });
+    $('pv-dl').addEventListener('click', () => {
+        const o = origOf(pv.urls[pv.i]);
+        const msg = o && PhotoKit.download(`${o}?dl=1`);
+        if (msg) $('pv-n').textContent = msg;
+    });
     document.addEventListener('keydown', e => {
         if ($('pv').hidden) return;
         if (e.key === 'Escape') closeViewer();
         else if (e.key === 'ArrowLeft') viewerGo(-1);
         else if (e.key === 'ArrowRight') viewerGo(1);
-    });
-    let pvTouch = null;
-    $('pv').addEventListener('touchstart', e => { pvTouch = e.touches[0].clientX; }, { passive: true });
-    $('pv').addEventListener('touchend', e => {
-        if (pvTouch == null || pv.urls.length < 2) return;
-        const dx = e.changedTouches[0].clientX - pvTouch;
-        pvTouch = null;
-        if (Math.abs(dx) > 50) viewerGo(dx < 0 ? 1 : -1);
     });
 
     // ---------- 수정 이력 (고치기 창)

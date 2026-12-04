@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
-from urllib.parse import urlparse, parse_qs, quote
+from urllib.parse import urlparse, parse_qs, quote, unquote
 
 from config import (
     log_msg,
@@ -90,6 +90,7 @@ import video_convert
 import system_status
 import ledger
 import ledger_app
+import photo_store
 import duty
 import duty_push
 import holidays
@@ -230,6 +231,8 @@ STATIC_FILES = {
     '/karaoke.css': ('karaoke.css', 'text/css; charset=utf-8'),
     # 모든 페이지 공통 바로가기 메뉴
     '/nav.js': ('nav.js', 'application/javascript; charset=utf-8'),
+    # 가계부·메모 사진 (원본 올리기·크게 보기 확대·받기)
+    '/photo-kit.js': ('photo-kit.js', 'application/javascript; charset=utf-8'),
     '/nav.css': ('nav.css', 'text/css; charset=utf-8'),
     '/tabbar.css': ('tabbar.css', 'text/css; charset=utf-8'),
     # 카드 혜택 한도
@@ -1459,7 +1462,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             entry = query.get('entry', [''])[0]
             self._send_data(200, {'history': ledger.history(int(entry)) if entry.isdigit() else []})
         elif self.LEDGER_PHOTO_RE.fullmatch(pure_path):
-            self._send_ledger_photo(self.LEDGER_PHOTO_RE.fullmatch(pure_path))
+            self._send_ledger_photo(self.LEDGER_PHOTO_RE.fullmatch(pure_path), query)
         elif pure_path == '/api/ledger/home':
             # 앱 홈 탭: 근무표 요약(사람마다 오늘·내일, 고른 사람의 이번 주)과 가계부 이번 달 요약
             person = query.get('person', [''])[0]
@@ -1469,7 +1472,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             # 메모 탭: 지금 메모(또는 view=past 지난 메모)·사람들
             self._send_data(200, {'user': user, **memo.state(user, query.get('view', [''])[0] == 'past')})
         elif self.MEMO_PHOTO_RE.fullmatch(pure_path):
-            self._send_memo_photo(user, self.MEMO_PHOTO_RE.fullmatch(pure_path))
+            self._send_memo_photo(user, self.MEMO_PHOTO_RE.fullmatch(pure_path), query)
         elif pure_path.startswith('/api/ledger/stocks'):
             self._handle_stocks_get(user, pure_path, query)
         elif pure_path == '/api/ledger/karaoke' or pure_path.startswith('/api/ledger/karaoke/'):
@@ -1481,48 +1484,70 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         else:
             self._send_json(404, False, '❌ 없는 요청입니다.')
 
-    # 가계부 사진: /api/ledger/photo/{id}.jpg (큰 것)·{id}_t.jpg (썸네일). 지운 사진이 사본으로 남지 않게 늘 확인(ETag)
-    LEDGER_PHOTO_RE = re.compile(r'/api/ledger/photo/(\d{1,12})(_t)?\.jpg')
-    # 메모 사진: /api/ledger/memo-photo/{id}.jpg·{id}_t.jpg (그 메모를 볼 수 있는 사람만)
-    MEMO_PHOTO_RE = re.compile(r'/api/ledger/memo-photo/(\d{1,12})(_t)?\.jpg')
+    # 가계부 사진: /api/ledger/photo/{id}.jpg (보기용)·{id}_t.jpg (썸네일)·{id}_o.jpg (원본, 없으면 보기용. ?dl=1이면 원래 이름으로 받기).
+    # 지운 사진이 사본으로 남지 않게 늘 확인(ETag)
+    LEDGER_PHOTO_RE = re.compile(r'/api/ledger/photo/(\d{1,12})(_t|_o)?\.jpg')
+    # 메모 사진: /api/ledger/memo-photo/{id}.jpg·{id}_t.jpg·{id}_o.jpg (그 메모를 볼 수 있는 사람만)
+    MEMO_PHOTO_RE = re.compile(r'/api/ledger/memo-photo/(\d{1,12})(_t|_o)?\.jpg')
 
-    def _send_memo_photo(self, user, match):
-        photo_id, thumb = int(match.group(1)), bool(match.group(2))
-        path = memo.photo_path(photo_id, thumb)
-        if not memo.photo_visible(user, photo_id) or not os.path.isfile(path):
+    def _send_memo_photo(self, user, match, query):
+        photo_id, kind = int(match.group(1)), match.group(2)
+        if not memo.photo_visible(user, photo_id):
             self._send_json(404, False, '❌ 없는 사진입니다.')
             return
-        self._send_photo_file(path, f'm{photo_id}{"t" if thumb else ""}')
+        self._send_photo(memo.photo_path, memo.photo_original, photo_id, kind, f'm{photo_id}', query)
 
-    def _send_ledger_photo(self, match):
-        photo_id, thumb = int(match.group(1)), bool(match.group(2))
-        path = ledger.photo_path(photo_id, thumb)
-        if not ledger.photo_exists(photo_id) or not os.path.isfile(path):
+    def _send_ledger_photo(self, match, query):
+        photo_id, kind = int(match.group(1)), match.group(2)
+        if not ledger.photo_exists(photo_id):
             self._send_json(404, False, '❌ 없는 사진입니다.')
             return
-        self._send_photo_file(path, f'p{photo_id}{"t" if thumb else ""}')
+        self._send_photo(ledger.photo_path, ledger.photo_original, photo_id, kind, f'p{photo_id}', query)
 
-    def _send_photo_file(self, path, tag):
+    def _send_photo(self, path_of, original_of, photo_id, kind, tag, query):
+        """kind: None 보기용·'_t' 썸네일·'_o' 원본 (원본이 없는 예전 사진은 보기용, 받기면 원래 이름으로)"""
+        if kind == '_o':
+            found = original_of(photo_id)
+            path, ctype, name = found if found else ('', '', '')
+            tag += 'o'
+        else:
+            path, ctype, name = path_of(photo_id, kind == '_t'), 'image/jpeg', ''
+            tag += 't' if kind else ''
+        if not path or not os.path.isfile(path):
+            self._send_json(404, False, '❌ 없는 사진입니다.')
+            return
+        disposition = None
+        if name and query.get('dl', [''])[0] == '1':
+            ascii_name = re.sub(r'[^A-Za-z0-9._-]', '_', name)
+            disposition = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
+        self._send_photo_file(path, tag, ctype, disposition)
+
+    def _send_photo_file(self, path, tag, ctype='image/jpeg', disposition=None):
         # 휴대폰이 사본을 두되 쓸 때마다 확인 (지운 사진이 사본으로 남아 보이지 않게). 그대로면 304로 다시 받지 않음
         st = os.stat(path)
         etag = f'"{tag}-{st.st_size}-{int(st.st_mtime)}"'
-        if (self.headers.get('If-None-Match') or '').strip() == etag:
+        if not disposition and (self.headers.get('If-None-Match') or '').strip() == etag:
             self.send_response(304)
             self.send_header('ETag', etag)
             self.send_header('Cache-Control', 'private, no-cache')
             self.end_headers()
             return
-        with open(path, 'rb') as f:
-            data = f.read()
         self.send_response(200)
-        self.send_header('Content-Type', 'image/jpeg')
-        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(st.st_size))
         self.send_header('ETag', etag)
         self.send_header('Cache-Control', 'private, no-cache')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
+        if disposition:
+            self.send_header('Content-Disposition', disposition)
         self.end_headers()
-        self.wfile.write(data)
+        with open(path, 'rb') as f:
+            while True:
+                chunk = f.read(self.STREAM_CHUNK)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
 
     @staticmethod
     def _ledger_summary(user):
@@ -1631,20 +1656,19 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         else:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
 
-    def _handle_ledger_photo_upload(self):
-        """?entry=기록 id, 본문 = 썸네일 JPEG + 큰 JPEG (X-Thumb-Size). 쓴 사람·관리자만"""
-        user = self._ledger_user()
-        if not user:
-            return
-        entry = parse_qs(urlparse(self.path).query).get('entry', [''])[0]
+    def _read_photo_upload(self, view_max, thumb_max):
+        """사진 올리기 본문 읽기 → (썸네일, 보기용, 원본 또는 None, 원본 이름, 원본 형식). 잘못되면 답을 보내고 None.
+        본문 = 썸네일 JPEG + 보기용 JPEG (+ 원본 파일 그대로). X-Thumb-Size·X-View-Size: 앞의 두 조각 바이트 수,
+        X-Orig-Name(encodeURIComponent)·X-Orig-Type: 원본의 이름·형식. X-View-Size가 없으면 원본 없이 두 조각 (예전 화면)"""
         length = int(self.headers.get('Content-Length') or 0)
         thumb_size = int(self.headers.get('X-Thumb-Size') or 0)
-        if not entry.isdigit() or not 0 < thumb_size < length:
+        view_size = int(self.headers.get('X-View-Size') or 0) or length - thumb_size
+        if not 0 < thumb_size < length or not 0 < view_size <= length - thumb_size:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
-            return
-        if length > ledger.PHOTO_BYTES + ledger.THUMB_BYTES:
+            return None
+        if thumb_size > thumb_max or view_size > view_max or length - thumb_size - view_size > photo_store.ORIG_BYTES:
             self._send_json(413, False, '❌ 사진이 너무 큽니다.')
-            return
+            return None
         chunks, left = [], length
         while left > 0:
             chunk = self.rfile.read(min(self.STREAM_CHUNK, left))
@@ -1654,9 +1678,25 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             left -= len(chunk)
         if left:
             self._send_json(400, False, '❌ 사진을 끝까지 받지 못했습니다.')
-            return
+            return None
         data = b''.join(chunks)
-        self._ledger_reply(lambda: {'id': ledger.photo_add(user, int(entry), data[thumb_size:], data[:thumb_size])})
+        original = data[thumb_size + view_size:] or None
+        return (data[:thumb_size], data[thumb_size:thumb_size + view_size], original,
+                unquote(self.headers.get('X-Orig-Name') or ''), self.headers.get('X-Orig-Type') or '')
+
+    def _handle_ledger_photo_upload(self):
+        """?entry=기록 id, 본문은 _read_photo_upload. 쓴 사람·관리자만"""
+        user = self._ledger_user()
+        if not user:
+            return
+        entry = parse_qs(urlparse(self.path).query).get('entry', [''])[0]
+        if not entry.isdigit():
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        got = self._read_photo_upload(ledger.PHOTO_BYTES, ledger.THUMB_BYTES)
+        if got:
+            thumb, view, original, name, mime = got
+            self._ledger_reply(lambda: {'id': ledger.photo_add(user, int(entry), view, thumb, original, name, mime)})
 
     def _handle_ledger_category(self):
         """{action: add|edit|delete|reorder(ids: 보일 순서), id, name, color, icon(이모지, edit에서 없으면 그대로), kind(add: expense·income)} (분류는 로그인한 사람 누구나)"""
@@ -2065,32 +2105,20 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_body(404, str(e).encode('utf-8'), 'text/plain; charset=utf-8')
 
     def _handle_memo_photo_upload(self):
-        """?memo=메모 id, 본문 = 썸네일 JPEG + 큰 JPEG (X-Thumb-Size). 쓴 사람·관리자만"""
+        """?memo=메모 id, 본문은 _read_photo_upload. 쓴 사람·관리자만"""
         user = self._ledger_user()
         if not user:
             return
         mid = parse_qs(urlparse(self.path).query).get('memo', [''])[0]
-        length = int(self.headers.get('Content-Length') or 0)
-        thumb_size = int(self.headers.get('X-Thumb-Size') or 0)
-        if not mid.isdigit() or not 0 < thumb_size < length:
+        if not mid.isdigit():
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
             return
-        if length > memo.PHOTO_BYTES + memo.THUMB_BYTES:
-            self._send_json(413, False, '❌ 사진이 너무 큽니다.')
+        got = self._read_photo_upload(memo.PHOTO_BYTES, memo.THUMB_BYTES)
+        if not got:
             return
-        chunks, left = [], length
-        while left > 0:
-            chunk = self.rfile.read(min(self.STREAM_CHUNK, left))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            left -= len(chunk)
-        if left:
-            self._send_json(400, False, '❌ 사진을 끝까지 받지 못했습니다.')
-            return
-        data = b''.join(chunks)
+        thumb, view, original, name, mime = got
         try:
-            photo_id = memo.photo_add(user, int(mid), data[thumb_size:], data[:thumb_size])
+            photo_id = memo.photo_add(user, int(mid), view, thumb, original, name, mime)
         except memo.MemoError as e:
             self._send_json(400, False, f'❌ {e}')
             return

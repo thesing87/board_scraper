@@ -7,7 +7,7 @@ import tempfile, threading, socket, time
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server, ledger, memo
+import storage, web_server, ledger, memo, photo_store
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
@@ -126,6 +126,33 @@ try:
     assert vis('sheet-wrap') and txt('sh-title') == '메모 고치기' and js("return document.getElementById('sh-body').value") == '그냥 메모'
     js("document.getElementById('sh-body').value = '고친 메모'"); click('#sh-save'); time.sleep(1.2)
     assert '고친 메모' in txt('detail')
+    # ---- 사진: 앱(1.51)처럼 원본 + 바로 뒤 미리보기('….yeyeview.jpg')를 넘기면 한 장으로, 미리보기로 보기용을 만들고 원본은 그대로 올림
+    click('#detail-acts [data-d="edit"]'); time.sleep(.3)
+    d.execute_async_script("""const done = arguments[arguments.length - 1];
+        const mk = (w, h, type, name) => new Promise(r => { const c = document.createElement('canvas'); c.width = w; c.height = h;
+            const g = c.getContext('2d'); g.fillStyle = '#3a6'; g.fillRect(0, 0, w, h); c.toBlob(b => r(new File([b], name, { type })), type); });
+        Promise.all([mk(600, 200, 'image/png', '원본.png'), mk(300, 100, 'image/jpeg', '1_0.yeyeview.jpg')]).then(files => {
+            const dt = new DataTransfer(); files.forEach(f => dt.items.add(f)); const i = document.getElementById('photo-file');
+            i.files = dt.files; i.dispatchEvent(new Event('change')); setTimeout(done, 1500); });""")
+    assert js("return document.querySelectorAll('#sh-photos .ph-wrap').length") == 1, txt('sh-photos')
+    click('#sh-save'); time.sleep(2)
+    with storage._db() as conn:
+        p = conn.execute("SELECT id, orig_name, orig_type, orig_size FROM memo_photos WHERE memo_id = ?", (old,)).fetchone()
+    assert p and p['orig_name'] == '원본.png' and p['orig_type'] == 'image/png', dict(p or {})
+    with open(photo_store.orig_path(memo.PHOTO_DIR, p['id']), 'rb') as f:
+        assert len(f.read()) == p['orig_size']
+    click('#detail [data-pv="0"]'); time.sleep(.8)
+    assert vis('pv') and vis('pv-dl') and js("return document.getElementById('pv-img').naturalWidth") == 300   # 보기용 (미리보기에서)
+    js("""const r = document.getElementById('pv').getBoundingClientRect();
+        document.getElementById('pv').dispatchEvent(new WheelEvent('wheel', { deltaY: -500, clientX: r.width / 2, clientY: r.height / 2, bubbles: true, cancelable: true }))""")
+    time.sleep(1)
+    assert js("return document.getElementById('pv-img').src").endswith(f"/api/ledger/memo-photo/{p['id']}_o.jpg")
+    assert js("return document.getElementById('pv-img').naturalWidth") == 600   # 확대하면 원본
+    js("window.LedgerApp = { download: u => { window.__dl = u; } }"); click('#pv-dl')
+    assert js("return window.__dl").endswith(f"/api/ledger/memo-photo/{p['id']}_o.jpg?dl=1")
+    js("delete window.LedgerApp")
+    js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))"); time.sleep(.2)
+    assert not vis('pv')
     # ---- 끝냄 → 지난 메모, 다시 꺼내기
     click('#detail-acts [data-d="done"]'); time.sleep(1.2)
     assert vis('list-view') and old not in cards()

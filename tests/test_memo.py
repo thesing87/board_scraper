@@ -4,12 +4,12 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
-import tempfile, threading, socket, json, urllib.request, urllib.error
+import tempfile, threading, socket, json, urllib.request, urllib.error, urllib.parse
 from datetime import date, datetime, timedelta
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server, ledger, memo, duty_push
+import storage, web_server, ledger, memo, duty_push, photo_store
 
 storage.init_db()
 with socket.socket() as s:
@@ -330,9 +330,65 @@ for c, ok in ((admin, 200), (yeye, 200), (guest, 200)):   # 손님도 이제 받
             assert res.status == ok and res.read() == jpeg
     except urllib.error.HTTPError as e:
         assert e.code == ok
+
+
+# 원본 함께 (썸네일 + 보기용 + 원본 그대로, X-View-Size·X-Orig-Name·X-Orig-Type): _o.jpg가 원본, ?dl=1이면 원래 이름으로 받기
+def upload_orig(mid, cookie, orig, name, mime):
+    r = urllib.request.Request(f'{BASE}/api/ledger/memo-photo-upload?memo={mid}', data=jpeg + jpeg + orig, method='POST',
+                               headers={'Content-Type': 'application/octet-stream', 'X-Thumb-Size': str(len(jpeg)), 'X-View-Size': str(len(jpeg)),
+                                        'X-Orig-Name': urllib.parse.quote(name), 'X-Orig-Type': mime, 'Cookie': cookie})
+    try:
+        with urllib.request.urlopen(r) as res:
+            return res.status, json.loads(res.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b'{}')
+
+
+def fetch(path, cookie):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f'{BASE}{path}', headers={'Cookie': cookie})) as res:
+            return res.status, res.headers, res.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, b''
+
+
+heic = b'\x00\x00\x00\x18ftypheic' + bytes(range(256)) * 40
+code, r = upload_orig(shop, admin, heic, '여름/사진.HEIC', 'image/heic')
+assert code == 200, r
+orig_photo = r['id']
+with storage._db() as conn:
+    assert tuple(conn.execute("SELECT orig_name, orig_type, orig_size FROM memo_photos WHERE id = ?", (orig_photo,)).fetchone()) == ('여름_사진.HEIC', 'image/heic', len(heic))
+st, h, body = fetch(f'/api/ledger/memo-photo/{orig_photo}_o.jpg', yeye)
+assert st == 200 and body == heic and h['Content-Type'] == 'image/heic' and not h.get('Content-Disposition')
+st, h, body = fetch(f'/api/ledger/memo-photo/{orig_photo}_o.jpg?dl=1', yeye)
+assert st == 200 and body == heic and h['Content-Disposition'].startswith('attachment;'), h['Content-Disposition']
+assert "filename*=UTF-8''" + urllib.parse.quote('여름_사진.HEIC') in h['Content-Disposition']
+assert fetch(f'/api/ledger/memo-photo/{orig_photo}.jpg', yeye)[2] == jpeg   # 보기용은 그대로
+# 원본이 없는 예전 사진: 보기용 JPEG를 '메모사진-{id}.jpg'로
+st, h, body = fetch(f'/api/ledger/memo-photo/{photo}_o.jpg?dl=1', yeye)
+assert st == 200 and body == jpeg and h['Content-Type'] == 'image/jpeg' and urllib.parse.quote(f'메모사진-{photo}.jpg') in h['Content-Disposition']
+# 이미지가 아닌 형식은 내려받기로만 (페이지에서 열리지 않게)
+code, r = upload_orig(shop, admin, b'<svg xmlns="http://www.w3.org/2000/svg"></svg>', 'x.svg', 'image/svg+xml')
+assert code == 200
+assert fetch(f'/api/ledger/memo-photo/{r["id"]}_o.jpg', yeye)[1]['Content-Type'] == 'application/octet-stream'
+assert call('/api/ledger/memo', {'action': 'photo-delete', 'id': r['id']}, admin)[0] == 200
+# 너무 큰 원본은 받지 않음
+big = urllib.request.Request(f'{BASE}/api/ledger/memo-photo-upload?memo={shop}', data=b'', method='POST',
+                             headers={'X-Thumb-Size': '10', 'X-View-Size': '10', 'Content-Length': str(20 + photo_store.ORIG_BYTES + 1), 'Cookie': admin})
+try:
+    urllib.request.urlopen(big)
+    assert False, '너무 큰 원본을 받음'
+except urllib.error.HTTPError as e:
+    assert e.code == 413
+except (ConnectionError, urllib.error.URLError):
+    pass   # 서버가 본문을 읽지 않고 답한 뒤 끊음
+assert call('/api/ledger/memo', {'action': 'photo-delete', 'id': orig_photo}, admin)[0] == 200
+assert not os.path.exists(photo_store.orig_path(memo.PHOTO_DIR, orig_photo)) and not os.path.exists(memo.photo_path(orig_photo))
+
 code, r = call('/api/ledger/memo', {'action': 'add', 'body': '나만', 'to': [U['임기범']]}, admin)
 mine = r['id']
-code, r = upload(mine, admin)
+code, r = upload_orig(mine, admin, heic, 'a.heic', 'image/heic')
+assert fetch(f'/api/ledger/memo-photo/{r["id"]}_o.jpg', yeye)[0] == 404   # 남의 개인 메모 원본도 못 받음
 try:
     urllib.request.urlopen(urllib.request.Request(f'{BASE}/api/ledger/memo-photo/{r["id"]}.jpg', headers={'Cookie': yeye}))
     assert False, '남의 개인 메모 사진을 받음'
@@ -340,7 +396,7 @@ except urllib.error.HTTPError as e:
     assert e.code == 404
 assert mine not in ids(call('/api/ledger/memo', cookie=yeye)[1])
 assert call('/api/ledger/memo', {'action': 'delete', 'id': mine}, admin)[0] == 200
-assert not os.path.exists(memo.photo_path(r['id']))
+assert not os.path.exists(memo.photo_path(r['id'])) and not os.path.exists(photo_store.orig_path(memo.PHOTO_DIR, r['id']))
 
 # ---- 지난 메모 정리: 보관 일수가 지난 것(고정 빼고) 지움, 0이면 안 지움
 assert call('/api/ledger/memo', {'action': 'keep', 'days': 5}, admin)[0] == 400

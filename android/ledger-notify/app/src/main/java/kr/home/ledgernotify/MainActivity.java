@@ -233,6 +233,13 @@ public class MainActivity extends Activity implements Updater.Host {
             }
             calendarChanged();
         }
+        if (code == ASK_STORAGE) {
+            String url = pendingPhotoUrl;
+            pendingPhotoUrl = null;
+            boolean ok = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (ok && url != null) savePhoto(url);
+            else if (!ok) toast("저장 권한이 없어 사진을 받지 못했어요");
+        }
         if (code == ASK_CALENDAR_WRITE) {
             // 허락하면 페이지가 기다리던 저장을 다시 함 (appCalendarChanged에서 calendarState().write를 봄)
             if (!PhoneCalendar.canWrite(this) && System.currentTimeMillis() - askedCalendarAt < 500
@@ -244,7 +251,8 @@ public class MainActivity extends Activity implements Updater.Host {
         }
     }
 
-    private static final int ASK_CALENDAR = 4, ASK_MIC = 6, ASK_CALENDAR_WRITE = 7;
+    private static final int ASK_CALENDAR = 4, ASK_MIC = 6, ASK_CALENDAR_WRITE = 7, ASK_STORAGE = 8;
+    private String pendingPhotoUrl;   // 8.x·9에서 저장소 권한을 물은 뒤 이어서 받을 사진
 
     /** 노래 녹음 시작: 마이크 권한(과 알림 권한)이 없으면 먼저 물음 (허락하면 onRequestPermissionsResult에서 다시) */
     private void startKaraoke() {
@@ -300,6 +308,33 @@ public class MainActivity extends Activity implements Updater.Host {
         }, "song-share").start();
     }
     private long askedCalendarAt;
+
+    /** 가계부·메모 사진 받기인지 (같은 가계부 주소의 /api/ledger/photo/·memo-photo/) */
+    private boolean photoUrl(String url) {
+        return url != null && !pageOrigin.isEmpty()
+                && (url.startsWith(pageOrigin + "/api/ledger/photo/") || url.startsWith(pageOrigin + "/api/ledger/memo-photo/"));
+    }
+
+    /** 사진 원본을 앱 안 화면의 로그인 그대로 받아 휴대폰 '다운로드' 폴더에 (1.51부터, PhotoSave) */
+    private void savePhoto(String url) {
+        if (android.os.Build.VERSION.SDK_INT < 29 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingPhotoUrl = url;
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, ASK_STORAGE);
+            return;
+        }
+        String cookie = CookieManager.getInstance().getCookie(url);
+        String ua = web != null ? web.getSettings().getUserAgentString() : null;
+        toast("사진을 받는 중이에요…");
+        new Thread(() -> {
+            try {
+                String name = PhotoSave.save(this, url, cookie, ua);
+                ui.post(() -> toast("다운로드 폴더에 저장했어요: " + name));
+            } catch (Exception e) {
+                ui.post(() -> toast("사진을 받지 못했어요"));
+            }
+        }, "photo-save").start();
+    }
 
     /** 캘린더 읽기 권한 묻기 (바로 답이 오면 '다시 묻지 않음'이라 창이 안 뜬 것) */
     private void askCalendar() {
@@ -512,6 +547,9 @@ public class MainActivity extends Activity implements Updater.Host {
                 // 앱 안에서는 받지 않고 바로 새 버전 확인·설치
                 toast("새 버전을 확인할게요");
                 checkUpdate(false);
+            } else if (photoUrl(url)) {
+                // 사진 원본은 바깥 브라우저(로그인 안 됨) 대신 앱이 받음
+                savePhoto(url);
             } else {
                 openOutside(Uri.parse(url));
             }
@@ -899,7 +937,7 @@ public class MainActivity extends Activity implements Updater.Host {
             progress.setVisibility(View.VISIBLE);
             toast("사진 준비 중…");
             new Thread(() -> {
-                Uri[] out = PhotoPick.toJpegs(this, picked);
+                Uri[] out = PhotoPick.withPreviews(this, picked);
                 ui.post(() -> {
                     progress.setIndeterminate(false);
                     progress.setVisibility(View.GONE);
@@ -1183,6 +1221,13 @@ public class MainActivity extends Activity implements Updater.Host {
             if (!fromLedger()) return;
             CookieManager.getInstance().flush();
             KaraokeUpload.schedule(MainActivity.this, true);
+        }
+
+        /** 사진 원본 받기 (1.51부터, 크게 보기의 ⬇): 같은 가계부 주소의 사진만 */
+        @JavascriptInterface
+        public void download(String url) {
+            if (!fromLedger() || !photoUrl(url)) return;
+            ui.post(() -> savePhoto(url));
         }
 
         /** 곡 공유: 같은 가계부 주소의 열쇠 주소(/api/ledger/karaoke-dl/…)만 */

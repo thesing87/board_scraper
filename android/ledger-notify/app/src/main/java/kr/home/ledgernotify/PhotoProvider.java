@@ -12,7 +12,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 
 /**
- * PhotoPick이 JPEG로 바꾼 사진(캐시의 photo_pick 폴더)을 앱 안 화면(WebView)의 파일 고르기에 content:// 주소로 넘김.
+ * PhotoPick이 만든 미리보기 JPEG(캐시의 photo_pick 폴더)를 앱 안 화면(WebView)의 파일 고르기에 content:// 주소로 넘김.
  * 밖으로 열지 않음 (exported=false), 읽기만
  */
 public class PhotoProvider extends ContentProvider {
@@ -22,7 +22,7 @@ public class PhotoProvider extends ContentProvider {
 
     private File fileOf(Uri u) throws FileNotFoundException {
         String name = u.getLastPathSegment();
-        if (name == null || !name.matches("[0-9_]+\\.jpg")) throw new FileNotFoundException(String.valueOf(u));
+        if (name == null || !name.matches("[0-9_]+(\\.yeyeview)?\\.jpg")) throw new FileNotFoundException(String.valueOf(u));
         File f = new File(new File(getContext().getCacheDir(), PhotoPick.DIR), name);
         if (!f.isFile()) throw new FileNotFoundException(String.valueOf(u));
         return f;

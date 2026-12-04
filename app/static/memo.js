@@ -542,8 +542,12 @@
         await load();
     });
 
-    // ---------- 사진 크게 보기
+    // ---------- 사진 크게 보기: 확대(두 손가락·두 번 탭·휠, 확대하면 원본으로)·좌우로 넘기기·원본 받기 (photo-kit.js)
     let pv = { urls: [], i: 0 };
+    const origOf = u => { const m = /^\/api\/ledger\/memo-photo\/(\d+)\.jpg/.exec(u); return m ? `/api/ledger/memo-photo/${m[1]}_o.jpg` : null; };
+    const zoom = PhotoKit.zoomer($('pv'), $('pv-img'), {
+        onSwipe: d => viewerGo(d), canSwipe: () => pv.urls.length > 1, onBackdrop: () => closeViewer(),
+    });
     function openViewer(urls, i) {
         if (!urls.length) return;
         pv = { urls, i };
@@ -551,14 +555,29 @@
         $('pv').hidden = false;
     }
     function showViewer() {
-        $('pv-img').src = pv.urls[pv.i];
+        const u = pv.urls[pv.i], o = origOf(u);
+        $('pv-img').src = u;
+        zoom.reset(o);
+        $('pv-dl').hidden = !o;
         $('pv-n').textContent = pv.urls.length > 1 ? `${pv.i + 1} / ${pv.urls.length}` : '';
         $('pv-prev').hidden = $('pv-next').hidden = pv.urls.length < 2;
     }
+    const viewerGo = d => { pv.i = (pv.i + d + pv.urls.length) % pv.urls.length; showViewer(); };
     const closeViewer = () => { $('pv').hidden = true; $('pv-img').removeAttribute('src'); };
     $('pv-close').addEventListener('click', closeViewer);
-    $('pv-prev').addEventListener('click', () => { pv.i = (pv.i - 1 + pv.urls.length) % pv.urls.length; showViewer(); });
-    $('pv-next').addEventListener('click', () => { pv.i = (pv.i + 1) % pv.urls.length; showViewer(); });
+    $('pv-prev').addEventListener('click', () => viewerGo(-1));
+    $('pv-next').addEventListener('click', () => viewerGo(1));
+    $('pv-dl').addEventListener('click', () => {
+        const o = origOf(pv.urls[pv.i]);
+        const msg = o && PhotoKit.download(`${o}?dl=1`);
+        if (msg) $('pv-n').textContent = msg;
+    });
+    document.addEventListener('keydown', e => {
+        if ($('pv').hidden) return;
+        if (e.key === 'Escape') closeViewer();
+        else if (e.key === 'ArrowLeft') viewerGo(-1);
+        else if (e.key === 'ArrowRight') viewerGo(1);
+    });
 
     // ==========================================
     // 쓰기·고치기 창
@@ -805,7 +824,7 @@
     $('sh-time').addEventListener('change', whenChanged);
     $('sh-repeat').addEventListener('change', () => { st.edit.repeat = $('sh-repeat').value; });
 
-    // ---------- 사진 (가계부와 같이: 휴대폰에서 큰 것 긴 쪽 1600px·썸네일 240px JPEG로 줄여, 저장한 뒤 올림)
+    // ---------- 사진 (가계부와 같이: 원본 그대로에 휴대폰에서 만든 보기용 1600px·썸네일 240px JPEG를 더해, 저장한 뒤 올림. photo-kit.js)
     function renderSheetPhotos() {
         const ed = st.edit;
         $('sh-photos').innerHTML = ed.photos.map((p, i) => p.pending ? '<span class="ph-wait" role="img" aria-label="사진 준비 중">⏳</span>'
@@ -820,53 +839,28 @@
         if (p.id) st.edit.removed.push(p.id); else if (p.url) URL.revokeObjectURL(p.url);
         renderSheetPhotos();
     });
-    function loadByImg(file) {
-        return new Promise((resolve, reject) => {
-            const url = URL.createObjectURL(file), img = new Image();
-            img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-            img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode')); };
-            img.src = url;
-        });
-    }
-    async function loadImage(file) {
-        try { return await loadByImg(file); } catch (err) {
-            if (!window.createImageBitmap) throw err;
-            return await createImageBitmap(file, { imageOrientation: 'from-image' });
-        }
-    }
-    function shrink(img, max, quality) {
-        const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
-        const s = Math.min(1, max / Math.max(w, h));
-        const c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(w * s));
-        c.height = Math.max(1, Math.round(h * s));
-        const g = c.getContext('2d');
-        g.fillStyle = '#fff';
-        g.fillRect(0, 0, c.width, c.height);
-        g.drawImage(img, 0, 0, c.width, c.height);
-        return new Promise(resolve => c.toBlob(resolve, 'image/jpeg', quality));
-    }
+    const sizeOf = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`;
     $('photo-file').addEventListener('change', () => {
-        const files = [...$('photo-file').files];
+        const picked = PhotoKit.group([...$('photo-file').files]);
         $('photo-file').value = '';
         const ed = st.edit;
-        if (!files.length || !ed) return;
+        if (!picked.length || !ed) return;
         const room = PHOTO_MAX - ed.photos.length;
-        const slots = files.slice(0, Math.max(0, room)).map(f => ({ pending: true, file: f }));
+        const slots = picked.slice(0, Math.max(0, room)).map(g => ({ pending: true, src: g }));
         ed.photos.push(...slots);
         renderSheetPhotos();
         $('photo-msg').textContent = slots.length ? '사진 준비 중…' : '';
-        let note = files.length > room ? `사진은 ${PHOTO_MAX}장까지 붙일 수 있어요.` : '';
+        let note = picked.length > room ? `사진은 ${PHOTO_MAX}장까지 붙일 수 있어요.` : '';
         ed.busyPhotos = (async () => {
             for (const slot of slots) {
+                const f = slot.src.file;
                 try {
-                    const img = await loadImage(slot.file);
-                    const [full, thumb] = await Promise.all([shrink(img, 1600, 0.82), shrink(img, 240, 0.75)]);
-                    if (!full || !thumb) throw new Error('encode');
-                    Object.assign(slot, { pending: false, file: null, full, thumb, url: URL.createObjectURL(full) });
+                    const made = await PhotoKit.make(slot.src);
+                    if (made.big) note = `원본이 ${sizeOf(f.size)}라 너무 커서(${sizeOf(PhotoKit.ORIG_MAX)}까지) 줄인 사진만 올려요.`;
+                    Object.assign(slot, made, { pending: false, src: null, url: URL.createObjectURL(made.full) });
                 } catch (err) {
                     ed.photos.splice(ed.photos.indexOf(slot), 1);
-                    note = '이 사진은 열 수 없어요. 다른 사진을 골라 주세요.';
+                    note = `이 사진은 열 수 없어요 (${f.type || '형식 모름'} · ${sizeOf(f.size || 0)}). 다른 사진을 골라 주세요.`;
                 }
                 if (st.edit === ed) renderSheetPhotos();
             }
@@ -917,11 +911,7 @@
         for (let i = 0; i < adds.length; i++) {
             $('sh-save').textContent = `사진 올리는 중… ${i + 1}/${adds.length}`;
             try {
-                const res = await fetch(`/api/ledger/memo-photo-upload?memo=${id}`, {
-                    method: 'POST', credentials: 'same-origin',
-                    headers: { 'Content-Type': 'application/octet-stream', 'X-Thumb-Size': String(adds[i].thumb.size) },
-                    body: new Blob([adds[i].thumb, adds[i].full]),
-                });
+                const res = await PhotoKit.upload(`/api/ledger/memo-photo-upload?memo=${id}`, adds[i]);
                 if (res.status !== 200) { let d = {}; try { d = await res.json(); } catch (e) { /* 본문 없음 */ } failed = `사진을 올리지 못했어요: ${msgOf(d)}`; }
             } catch (err) { failed = '사진을 올리지 못했어요 (연결이 끊겼어요).'; }
         }

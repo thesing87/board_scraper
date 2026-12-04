@@ -25,6 +25,7 @@ from datetime import date, datetime, timedelta
 
 from config import OUTPUT_DIR, log_msg, short_err
 from storage import _db, _now, _get_meta, _set_meta
+import photo_store
 
 TITLE_MAX = 60
 BODY_MAX = 2000
@@ -610,34 +611,27 @@ def _is_jpeg(data):
 
 
 def _remove_photo_files(photo_id):
-    for thumb in (False, True):
-        try:
-            os.remove(photo_path(photo_id, thumb))
-        except FileNotFoundError:
-            pass
+    photo_store.remove_files([photo_path(photo_id), photo_path(photo_id, True), photo_store.orig_path(PHOTO_DIR, photo_id)])
 
 
-def photo_add(user, memo_id, photo, thumb):
+def photo_add(user, memo_id, photo, thumb, original=None, orig_name='', orig_type=''):
+    """메모에 사진 하나 (photo·thumb: 보기용·썸네일 JPEG, original: 원본 파일 그대로, photo_store.py) → 사진 id"""
     if not _is_jpeg(photo) or not _is_jpeg(thumb):
         raise MemoError('사진(JPEG)이 아니에요.')
-    if len(photo) > PHOTO_BYTES or len(thumb) > THUMB_BYTES:
+    if len(photo) > PHOTO_BYTES or len(thumb) > THUMB_BYTES or (original and len(original) > photo_store.ORIG_BYTES):
         raise MemoError('사진이 너무 커요.')
     os.makedirs(PHOTO_DIR, exist_ok=True)
     with _db() as conn, conn:
         _own(conn, user, memo_id)
         if conn.execute("SELECT COUNT(*) FROM memo_photos WHERE memo_id = ?", (memo_id,)).fetchone()[0] >= PHOTO_MAX:
             raise MemoError(f'사진은 {PHOTO_MAX}장까지 붙일 수 있어요.')
-        photo_id = conn.execute("INSERT INTO memo_photos(memo_id, user_id, created_at) VALUES(?, ?, ?)",
-                                (memo_id, user['id'], _now())).lastrowid
-        try:
-            for data, is_thumb in ((photo, False), (thumb, True)):
-                path = photo_path(photo_id, is_thumb)
-                with open(path + '.tmp', 'wb') as f:
-                    f.write(data)
-                os.replace(path + '.tmp', path)
-        except OSError:
-            _remove_photo_files(photo_id)
-            raise
+        orig = (photo_store.clean_name(orig_name), photo_store.clean_type(orig_type), len(original)) if original else (None, None, None)
+        photo_id = conn.execute("INSERT INTO memo_photos(memo_id, user_id, created_at, orig_name, orig_type, orig_size) VALUES(?, ?, ?, ?, ?, ?)",
+                                (memo_id, user['id'], _now(), *orig)).lastrowid
+        files = [(photo_path(photo_id), photo), (photo_path(photo_id, True), thumb)]
+        if original:
+            files.append((photo_store.orig_path(PHOTO_DIR, photo_id), original))
+        photo_store.write_files(files)
         return photo_id
 
 
@@ -662,6 +656,18 @@ def photo_visible(user, photo_id):
         except MemoError:
             return False
         return True
+
+
+def photo_original(photo_id):
+    """받기·확대용: (경로, 형식, 받을 이름). 원본이 없는 예전 사진은 보기용 JPEG (볼 수 있는지는 photo_visible로 먼저)"""
+    with _db() as conn:
+        row = conn.execute("SELECT orig_name, orig_type FROM memo_photos WHERE id = ?", (photo_id,)).fetchone()
+    if not row:
+        return None
+    path = photo_store.orig_path(PHOTO_DIR, photo_id)
+    if row['orig_type'] and os.path.isfile(path):
+        return path, row['orig_type'], photo_store.download_name(row['orig_name'], row['orig_type'], f'메모사진-{int(photo_id)}')
+    return photo_path(photo_id), 'image/jpeg', f'메모사진-{int(photo_id)}.jpg'
 
 
 # ==========================================

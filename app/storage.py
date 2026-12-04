@@ -446,12 +446,16 @@ def _create_schema(conn):
             changed_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_ledger_changes_entry ON ledger_changes(entry_id);
-        -- 가계부 기록에 붙인 사진 (파일은 OUTPUT_DIR/ledger_photos/{id}.jpg·{id}_t.jpg, 기록을 지우면 함께 지움)
+        -- 가계부 기록에 붙인 사진 (파일은 OUTPUT_DIR/ledger_photos/{id}.jpg·{id}_t.jpg·{id}_o(원본), 기록을 지우면 함께 지움)
+        -- orig_*: 원본의 이름·형식·바이트 (photo_store.py, 원본이 없는 예전 사진은 NULL)
         CREATE TABLE IF NOT EXISTS ledger_photos (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
             entry_id   INTEGER NOT NULL REFERENCES ledger_entries(id) ON DELETE CASCADE,
             user_id    INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            orig_name  TEXT,
+            orig_type  TEXT,
+            orig_size  INTEGER
         );
         CREATE INDEX IF NOT EXISTS idx_ledger_photos_entry ON ledger_photos(entry_id);
 
@@ -510,12 +514,15 @@ def _create_schema(conn):
             user_id INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
             PRIMARY KEY (memo_id, user_id)
         );
-        -- 메모 사진 (파일은 OUTPUT_DIR/memo_photos/{id}.jpg·{id}_t.jpg, 메모를 지우면 함께 지움)
+        -- 메모 사진 (파일은 OUTPUT_DIR/memo_photos/{id}.jpg·{id}_t.jpg·{id}_o(원본), 메모를 지우면 함께 지움, orig_*는 ledger_photos와 같음)
         CREATE TABLE IF NOT EXISTS memo_photos (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
             memo_id    INTEGER NOT NULL REFERENCES memos(id) ON DELETE CASCADE,
             user_id    INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            orig_name  TEXT,
+            orig_type  TEXT,
+            orig_size  INTEGER
         );
         CREATE INDEX IF NOT EXISTS idx_memo_photos_memo ON memo_photos(memo_id);
         -- 보낼 휴대폰 알림 (새 메모·체크리스트를 다 끝냄). 알림 스레드가 보내고 지움
@@ -781,6 +788,13 @@ def _add_missing_columns(conn):
         conn.execute("ALTER TABLE memos ADD COLUMN bar INTEGER NOT NULL DEFAULT 0")
         conn.execute("ALTER TABLE memos ADD COLUMN bar_by INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL")
         log_msg("[DB] memos.bar·bar_by 컬럼 추가")
+    for table in ('ledger_photos', 'memo_photos'):
+        if 'orig_name' not in {row['name'] for row in conn.execute(f"PRAGMA table_info({table})")}:
+            # 사진 원본 (photo_store.py): 그전 사진은 원본이 없어 NULL
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN orig_name TEXT")
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN orig_type TEXT")
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN orig_size INTEGER")
+            log_msg(f"[DB] {table}.orig_name·orig_type·orig_size 컬럼 추가")
     if 'found_ids' not in {row['name'] for row in conn.execute("PRAGMA table_info(fm_seen)")}:
         conn.execute("ALTER TABLE fm_seen ADD COLUMN found_ids TEXT NOT NULL DEFAULT '[]'")
         log_msg("[DB] fm_seen.found_ids 컬럼 추가")

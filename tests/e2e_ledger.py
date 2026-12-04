@@ -10,7 +10,7 @@ from datetime import date
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server, ledger
+import storage, web_server, ledger, photo_store
 from selenium.webdriver import Chrome
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.options import Options
@@ -355,6 +355,14 @@ try:
         photo_ids = [r[0] for r in conn.execute("SELECT id FROM ledger_photos WHERE entry_id = ? ORDER BY id", (feed_id,))]
     assert len(photo_ids) == 2 and not vis('sheet-wrap')
     assert all(os.path.isfile(ledger.photo_path(p, t)) for p in photo_ids for t in (False, True))
+    # 원본은 줄이지 않고 그대로 (PNG 그대로, 이름·형식·크기)
+    with storage._db() as conn:
+        origs = [tuple(r) for r in conn.execute("SELECT orig_name, orig_type, orig_size FROM ledger_photos WHERE entry_id = ? ORDER BY id", (feed_id,))]
+    assert [o[:2] for o in origs] == [('p1.png', 'image/png'), ('p2.png', 'image/png')], origs
+    for pid, o in zip(photo_ids, origs):
+        with open(photo_store.orig_path(ledger.PHOTO_DIR, pid), 'rb') as f:
+            data = f.read()
+        assert data[:4] == bytes([0x89]) + b'PNG' and len(data) == o[2]
     age_changes(False)
     with open(ledger.photo_path(photo_ids[0], True), 'rb') as f:
         assert f.read(3) == b'\xff\xd8\xff'   # 휴대폰에서 JPEG로 줄여 올림
@@ -365,9 +373,47 @@ try:
     js(f"{thumb}.click()"); time.sleep(.8)
     assert vis('pv') and not vis('sheet-wrap') and txt('pv-n') == '1 / 2'
     assert js("return document.getElementById('pv-img').naturalWidth") == 400
-    click('#pv-next'); time.sleep(.6)
+    assert vis('pv-dl') and '_o.jpg' not in js("return document.getElementById('pv-img').src")
+    # 확대: 휠로 키우면 원본(_o.jpg)으로 바꿔 띄움, 두 번 탭하면 원래대로, 확대 안 했을 때 좌우로 밀면 다음 사진
+    pointer = """const [type, x, y, id] = arguments, pv = document.getElementById('pv');
+        pv.dispatchEvent(new PointerEvent(type, { pointerId: id || 1, clientX: x, clientY: y, bubbles: true, isPrimary: (id || 1) === 1 }));"""
+    cx, cy = js("const r = document.getElementById('pv').getBoundingClientRect(); return [r.width / 2, r.height / 2]")
+    js("document.getElementById('pv').dispatchEvent(new WheelEvent('wheel', { deltaY: -500, clientX: arguments[0], clientY: arguments[1], bubbles: true, cancelable: true }))", cx, cy)
+    time.sleep(1)
+    assert 'scale(' in js("return document.getElementById('pv-img').style.transform")
+    assert js("return document.getElementById('pv-img').src").split('?')[0].endswith(f'/api/ledger/photo/{photo_ids[0]}_o.jpg')
+    assert js("return document.getElementById('pv-img').naturalWidth") == 400 and vis('pv-img')
+    for _ in range(2):
+        js(pointer, 'pointerdown', cx, cy); js(pointer, 'pointerup', cx, cy); time.sleep(.05)
+    assert js("return document.getElementById('pv-img').style.transform") == ''
+    time.sleep(.5)
+    for _ in range(2):
+        js(pointer, 'pointerdown', cx, cy); js(pointer, 'pointerup', cx, cy); time.sleep(.05)
+    assert 'scale(2.5)' in js("return document.getElementById('pv-img').style.transform")
+    # 확대한 채로 밀면 사진을 옮길 뿐 넘어가지 않음
+    js(pointer, 'pointerdown', cx, cy); js(pointer, 'pointermove', cx - 200, cy); js(pointer, 'pointerup', cx - 200, cy)
+    assert txt('pv-n') == '1 / 2' and 'translate(' in js("return document.getElementById('pv-img').style.transform")
+    # 두 손가락으로 오므리면 원래 크기까지
+    js(pointer, 'pointerdown', cx - 100, cy, 1); js(pointer, 'pointerdown', cx + 100, cy, 2)
+    js(pointer, 'pointermove', cx - 10, cy, 1); js(pointer, 'pointermove', cx + 10, cy, 2)
+    js(pointer, 'pointerup', cx - 10, cy, 1); js(pointer, 'pointerup', cx + 10, cy, 2)
+    assert js("return document.getElementById('pv-img').style.transform") == '' and txt('pv-n') == '1 / 2'
+    time.sleep(.5)
+    js(pointer, 'pointerdown', cx + 100, cy); js(pointer, 'pointermove', cx - 100, cy); js(pointer, 'pointerup', cx - 100, cy)
+    time.sleep(.6)
     assert txt('pv-n') == '2 / 2' and js("return document.getElementById('pv-img').naturalWidth") == 800
-    click('#pv-close'); time.sleep(.2)
+    assert js("return document.getElementById('pv-img').style.transform") == ''
+    # 받기: 앱(1.51부터)은 LedgerApp.download로, 브라우저는 원래 이름으로 받는 주소
+    js("window.LedgerApp = { download: u => { window.__dl = u; } }")
+    click('#pv-dl')
+    assert js("return window.__dl") == f'{BASE}/api/ledger/photo/{photo_ids[1]}_o.jpg?dl=1', js("return window.__dl")
+    js("delete window.LedgerApp")
+    dl = """const done = arguments[arguments.length - 1];
+        fetch(`/api/ledger/photo/${arguments[0]}_o.jpg?dl=1`).then(r => r.arrayBuffer().then(b => done([r.status, r.headers.get('Content-Type'), r.headers.get('Content-Disposition'), b.byteLength])));"""
+    st_, ctype, disp, size = d.execute_async_script(dl, photo_ids[1])
+    assert st_ == 200 and ctype == 'image/png' and disp.startswith('attachment;') and 'p2.png' in disp and size == origs[1][2], (st_, ctype, disp, size)
+    # 사진 밖(검은 곳)을 탭하면 닫힘
+    js(pointer, 'pointerdown', cx, 5); js(pointer, 'pointerup', cx, 5); time.sleep(.6)
     assert not vis('pv')
     # 다른 것은 사진으로 받지 않음, 남의 것이 아니어도 없는 기록에는 못 붙임
     bad = """const done = arguments[arguments.length - 1];
@@ -383,6 +429,7 @@ try:
     with storage._db() as conn:
         assert [r[0] for r in conn.execute("SELECT id FROM ledger_photos WHERE entry_id = ?", (feed_id,))] == photo_ids[1:]
     assert not os.path.exists(ledger.photo_path(photo_ids[0])) and not os.path.exists(ledger.photo_path(photo_ids[0], True))
+    assert not os.path.exists(photo_store.orig_path(ledger.PHOTO_DIR, photo_ids[0]))
     assert js(f"return {thumb}.textContent") == ''
     js(pick); time.sleep(1)
     hist = txt('hist-list')
@@ -429,6 +476,7 @@ try:
     with storage._db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM ledger_photos").fetchone()[0] == 0
     assert not os.path.exists(ledger.photo_path(photo_ids[1])) and not os.path.exists(ledger.photo_path(photo_ids[1], True))
+    assert not os.path.exists(photo_store.orig_path(ledger.PHOTO_DIR, photo_ids[1]))
     print('EDIT OK')
 
     # ---- 지은으로 로그인: 관리자 칸 없음, 남의 기록은 못 고침, 거르기

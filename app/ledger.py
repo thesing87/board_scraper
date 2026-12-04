@@ -8,8 +8,8 @@
   기록이 지출인지 수입인지는 그 분류의 kind(expense·income)로 정함
 - 기록을 넣거나·고치거나·지우면(대기함 확정 포함, 사진을 붙이거나 빼도) ledger_changes에 남김 → 고친 사람을 뺀 모두의
   휴대폰에 알림 (ledger_push.py), 고치기 창의 '수정 이력' (history)
-- 기록마다 사진 PHOTO_MAX장까지 (photo_add·photo_delete). 화면이 휴대폰에서 줄인 JPEG(큰 것·썸네일)를 올리고
-  OUTPUT_DIR/ledger_photos/{id}.jpg·{id}_t.jpg에 둠. 사진도 쓴 사람과 관리자만 붙이거나 뺄 수 있음
+- 기록마다 사진 PHOTO_MAX장까지 (photo_add·photo_delete). 화면이 휴대폰에서 줄인 JPEG(보기용·썸네일)와 원본 파일을 올리고
+  OUTPUT_DIR/ledger_photos/{id}.jpg·{id}_t.jpg·{id}_o(원본, photo_store.py)에 둠. 사진도 쓴 사람과 관리자만 붙이거나 뺄 수 있음
 - 매달 반복 결제(자동이체·월급 등, ledger_recurring): 매월 그날(그 달에 없으면 말일) 같은 금액·분류·메모로 기록을 바로 넣음
   (run_recurring: 화면을 열 때와 웹서버가 10분마다, 서버가 꺼져 있던 달도 채움, 한 달에 한 번만). 만든 기록은 recurring_id로 이어지고
   반복을 만든 사람의 기록으로 들어감. 고치기·멈추기·지우기는 만든 사람과 관리자만, 지워도 이미 넣은 기록은 그대로
@@ -26,6 +26,7 @@ from datetime import date, datetime, timedelta
 
 from config import LEDGER_ADMIN_NAME, OUTPUT_DIR
 from storage import _db, _now, _get_meta, _set_meta
+import photo_store
 
 NAME_MAX = 20
 PASSWORD_MIN = 4
@@ -41,7 +42,7 @@ EXPORT_TTL = 600        # 엑셀 받기 주소: 만든 뒤 10분 (앱에서는 �
 PBKDF2_ROUNDS = 120_000
 PHOTO_DIR = os.path.join(OUTPUT_DIR, 'ledger_photos')
 PHOTO_MAX = 3                      # 기록마다
-PHOTO_BYTES = 4 * 1024 * 1024      # 큰 사진 (화면이 긴 쪽 1600px로 줄여 보냄)
+PHOTO_BYTES = 4 * 1024 * 1024      # 보기용 사진 (화면이 긴 쪽 1600px로 줄여 보냄). 원본은 photo_store.ORIG_BYTES
 THUMB_BYTES = 300 * 1024           # 썸네일 (긴 쪽 240px)
 HISTORY_LIMIT = 100                # 수정 이력: 최근 것부터
 HISTORY_MERGE_SECONDS = 30         # 같은 사람이 이만큼 안에 잇달아 바꾼 것은 이력 한 줄로 (저장 한 번 = 기록 + 사진들)
@@ -473,18 +474,14 @@ def _is_jpeg(data):
 
 
 def _remove_photo_files(photo_id):
-    for thumb in (False, True):
-        try:
-            os.remove(photo_path(photo_id, thumb))
-        except FileNotFoundError:
-            pass
+    photo_store.remove_files([photo_path(photo_id), photo_path(photo_id, True), photo_store.orig_path(PHOTO_DIR, photo_id)])
 
 
-def photo_add(user, entry_id, photo, thumb):
-    """기록에 사진 하나 붙임 (photo·thumb: JPEG 바이트) → 사진 id"""
+def photo_add(user, entry_id, photo, thumb, original=None, orig_name='', orig_type=''):
+    """기록에 사진 하나 붙임 (photo·thumb: 보기용·썸네일 JPEG 바이트, original: 원본 파일 바이트 그대로) → 사진 id"""
     if not _is_jpeg(photo) or not _is_jpeg(thumb):
         raise LedgerError('사진(JPEG)이 아니에요.')
-    if len(photo) > PHOTO_BYTES or len(thumb) > THUMB_BYTES:
+    if len(photo) > PHOTO_BYTES or len(thumb) > THUMB_BYTES or (original and len(original) > photo_store.ORIG_BYTES):
         raise LedgerError('사진이 너무 커요.')
     os.makedirs(PHOTO_DIR, exist_ok=True)
     with _db() as conn, conn:
@@ -492,17 +489,13 @@ def photo_add(user, entry_id, photo, thumb):
         if conn.execute("SELECT COUNT(*) FROM ledger_photos WHERE entry_id = ?", (entry_id,)).fetchone()[0] >= PHOTO_MAX:
             raise LedgerError(f'사진은 {PHOTO_MAX}장까지 붙일 수 있어요.')
         before = _snapshot(conn, entry_id)
-        photo_id = conn.execute("INSERT INTO ledger_photos(entry_id, user_id, created_at) VALUES(?, ?, ?)",
-                                (entry_id, user['id'], _now())).lastrowid
-        try:
-            for data, is_thumb in ((photo, False), (thumb, True)):
-                path = photo_path(photo_id, is_thumb)
-                with open(path + '.tmp', 'wb') as f:
-                    f.write(data)
-                os.replace(path + '.tmp', path)
-        except OSError:
-            _remove_photo_files(photo_id)
-            raise
+        orig = (photo_store.clean_name(orig_name), photo_store.clean_type(orig_type), len(original)) if original else (None, None, None)
+        photo_id = conn.execute("INSERT INTO ledger_photos(entry_id, user_id, created_at, orig_name, orig_type, orig_size) VALUES(?, ?, ?, ?, ?, ?)",
+                                (entry_id, user['id'], _now(), *orig)).lastrowid
+        files = [(photo_path(photo_id), photo), (photo_path(photo_id, True), thumb)]
+        if original:
+            files.append((photo_store.orig_path(PHOTO_DIR, photo_id), original))
+        photo_store.write_files(files)
         conn.execute("UPDATE ledger_entries SET updated_at = ? WHERE id = ?", (_now(), entry_id))
         _log_change(conn, entry_id, user['id'], before, _snapshot(conn, entry_id))
         return photo_id
@@ -524,6 +517,18 @@ def photo_delete(user, photo_id):
 def photo_exists(photo_id):
     with _db() as conn:
         return bool(conn.execute("SELECT 1 FROM ledger_photos WHERE id = ?", (photo_id,)).fetchone())
+
+
+def photo_original(photo_id):
+    """받기·확대용: (경로, 형식, 받을 이름). 원본이 없는 예전 사진은 보기용 JPEG. 없는 사진이면 None"""
+    with _db() as conn:
+        row = conn.execute("SELECT orig_name, orig_type FROM ledger_photos WHERE id = ?", (photo_id,)).fetchone()
+    if not row:
+        return None
+    path = photo_store.orig_path(PHOTO_DIR, photo_id)
+    if row['orig_type'] and os.path.isfile(path):
+        return path, row['orig_type'], photo_store.download_name(row['orig_name'], row['orig_type'], f'가계부사진-{int(photo_id)}')
+    return photo_path(photo_id), 'image/jpeg', f'가계부사진-{int(photo_id)}.jpg'
 
 
 def _category_values(name, color):

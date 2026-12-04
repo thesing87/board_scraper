@@ -205,10 +205,13 @@ textarea { width: 100%; height: 110px; resize: vertical; border: 1px solid var(-
 .save:disabled { opacity: .6; }
 
 /* 사진 크게 보기 */
-.pv { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .92); }
-.pv img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.pv { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .92); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* 화면을 채우고 사진은 그 안에 맞춤: 확대(photo-kit.js)는 transform으로, 원본으로 바꿔도 크기가 그대로 */
+.pv img { width: 100%; height: 100%; object-fit: contain; transform-origin: center; -webkit-user-drag: none; }
 .pv button { position: absolute; border: 0; background: rgba(255, 255, 255, .15); color: #fff; }
 .pv-x { top: calc(env(safe-area-inset-top) + 12px); right: 12px; width: 40px; height: 40px; border-radius: 50%; font-size: 18px; }
+.pv-dl { top: calc(env(safe-area-inset-top) + 12px); right: 62px; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.pv-dl svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .pv-go { top: 50%; transform: translateY(-50%); width: 44px; height: 64px; font-size: 30px; }
 .pv-go.prev { left: 0; border-radius: 0 10px 10px 0; }
 .pv-go.next { right: 0; border-radius: 10px 0 0 10px; }

@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <!-- 노래 탭의 노래방 녹음 (1.42부터, 녹음 시작을 누를 때 물음). 화면이 꺼져도 녹음하도록 마이크 포그라운드 서비스 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 사진 원본을 '다운로드'에 저장 (8.x·9만, 10부터는 권한 없이 MediaStore) -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- 노래 재생 컨트롤러 (1.43부터): 재생 중 화면을 꺼도 계속 -->

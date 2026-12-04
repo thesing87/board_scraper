@@ -19,14 +19,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 가계부 사진 붙이기 (1.28부터): 페이지의 <input type=file accept=image/*>로 사진을 고르면, 고른 사진을 앱이 직접 열어
- * 긴 쪽 MAX_SIDE px JPEG로 바꿔 캐시 폴더에 두고 그 파일을 페이지에 넘김.
+ * 가계부·메모 사진 붙이기 (1.28부터): 페이지의 <input type=file accept=image/*>로 사진을 고르면
+ * 1.51부터는 고른 원본을 그대로 넘기고(페이지가 원본 그대로 올림), 사진마다 바로 뒤에 앱이 직접 연
+ * 미리보기(긴 쪽 MAX_SIDE px JPEG, 이름 '….yeyeview.jpg')를 붙임. 페이지는 미리보기로 썸네일·보기용을 만듦 (photo-kit.js).
  * 앱 안 화면(WebView)은 HEIC(삼성 '고효율 사진')나 아주 큰 사진을 열지 못하지만 안드로이드는 열 수 있음.
- * 바꾸지 못한 사진은 받은 그대로 넘겨 페이지가 '열 수 없어요'와 형식을 알려 줌
+ * 미리보기를 못 만든 사진은 원본만 넘겨 페이지가 직접 열어 봄 (못 열면 '열 수 없어요'와 형식)
  */
 final class PhotoPick {
-    private static final int MAX_SIDE = 2000;   // 페이지가 다시 1600px로 줄임
+    private static final int MAX_SIDE = 2000;   // 페이지가 다시 1600px(보기용)·240px(썸네일)로 줄임
     static final String DIR = "photo_pick";
+    static final String PREVIEW_SUFFIX = ".yeyeview.jpg";   // 페이지(photo-kit.js)가 바로 앞 사진의 미리보기로 알아봄
 
     private PhotoPick() { }
 
@@ -58,30 +60,30 @@ final class PhotoPick {
         return out;
     }
 
-    /** 사진마다 JPEG로 바꾼 파일 주소 (못 바꾸면 원래 주소). 오래 걸릴 수 있어 일하는 스레드에서 부름 */
-    static Uri[] toJpegs(Context c, List<Uri> in) {
+    /** 사진마다 원본 주소, 그 뒤에 미리보기 JPEG 주소 (못 만들면 원본만). 오래 걸릴 수 있어 일하는 스레드에서 부름 */
+    static Uri[] withPreviews(Context c, List<Uri> in) {
         File dir = new File(c.getCacheDir(), DIR);
         if (!dir.isDirectory()) dir.mkdirs();
         File[] old = dir.listFiles();
         long now = System.currentTimeMillis();
         if (old != null) for (File f : old) if (now - f.lastModified() > 3600_000L) f.delete();   // 한 시간 지난 것은 지움
-        Uri[] out = new Uri[in.size()];
+        List<Uri> out = new ArrayList<>();
         for (int k = 0; k < in.size(); k++) {
             Uri u = in.get(k);
-            out[k] = u;
+            out.add(u);
             try {
                 Bitmap b = decode(c, u);
                 if (b == null) continue;
-                File f = new File(dir, now + "_" + k + ".jpg");
+                File f = new File(dir, now + "_" + k + PREVIEW_SUFFIX);
                 try (OutputStream os = new FileOutputStream(f)) {
-                    if (b.compress(Bitmap.CompressFormat.JPEG, 88, os)) out[k] = PhotoProvider.uriFor(c, f);
+                    if (b.compress(Bitmap.CompressFormat.JPEG, 88, os)) out.add(PhotoProvider.uriFor(c, f));
                 }
                 b.recycle();
             } catch (Exception | OutOfMemoryError e) {
-                // 받은 그대로 넘김
+                // 원본만 넘김
             }
         }
-        return out;
+        return out.toArray(new Uri[0]);
     }
 
     private static Bitmap decode(Context c, Uri u) throws Exception {
