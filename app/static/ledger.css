@@ -635,9 +635,23 @@ button.wide { width: 100%; height: 44px; margin-bottom: 10px; border-radius: 12p
 .rec-ed .msg:empty { display: none; }
 /* 확인할 결제: 같은 반복 결제가 있음 */
 .ib-rp { margin: -4px 10px 8px 56px; font-size: 12px; color: #0C447C; }
+/* 같은 결제로 묶은 알림: 줄 아래 파란 한 줄 (반복 결제 줄과 같은 자리), 펼치면 받은 알림 목록 */
+.ib-mg { margin: -4px 10px 8px 56px; font-size: 12px; color: #0C447C; }
+.ib-rp + .ib-mg { margin-top: -6px; }
+.ib .src { margin-top: 10px; }
+.ib .src-h { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.ib .src-i { padding: 7px 8px; border-radius: 8px; background: var(--soft); margin-bottom: 5px; }
+.ib .src-t { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.ib .src-t .base { padding: 0 6px; border-radius: 999px; background: #E6F1FB; color: #0C447C; font-size: 10.5px; font-weight: 600; line-height: 17px; }
+.ib .src-t .time { margin-left: auto; font-weight: 400; color: var(--faint); font-size: 11px; }
+.ib .src-i p { margin: 3px 0 0; font-size: 11px; color: var(--faint); white-space: pre-wrap; word-break: break-all; line-height: 1.45; }
+.ib .src-a { display: flex; gap: 12px; margin-top: 5px; }
+.ib .src-a button { height: auto; padding: 0; border: 0; background: none; font-size: 12px; color: #0C447C; }
+.ib.flash { animation: ibflash 1.6s ease-out; }
+@keyframes ibflash { 0%, 40% { box-shadow: 0 0 0 2px #378ADD; } 100% { box-shadow: 0 0 0 2px transparent; } }
 @media (max-width: 480px) {
     .rp { font-size: 13px; }
-    .rec-row .n small, .ib-rp { font-size: 11px; }
+    .rec-row .n small, .ib-rp, .ib-mg { font-size: 11px; }
 }
 
 /* 원하는 기간: 맨 위 기간 글자를 누르면 기간 창, 기간을 정하면 파란 글자 + '월로 ✕' */

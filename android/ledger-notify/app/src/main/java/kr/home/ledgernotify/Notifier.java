@@ -42,20 +42,53 @@ final class Notifier {
         return nm != null && nm.areNotificationsEnabled();
     }
 
-    /** 확인 대기함에 넣음: item = 서버가 답한 {amount, merchant, card, cancel, category} */
+    /** 확인 대기함에 넣음: item = 서버가 답한 {inbox_id, amount, merchant, card, cancel, category} */
     static void saved(Context c, int id, JSONObject item) {
-        if (!new Store(c).alertOn() || item == null) return;
+        Store s = new Store(c);
+        s.rememberNotice(item == null ? 0 : item.optLong("inbox_id"), id);
+        if (!s.alertOn() || item == null) return;
+        show(c, id, title(item), body(item, null), false);
+    }
+
+    /**
+     * 같은 결제의 다른 곳 알림과 묶음 (1.52부터): 새로 띄우지 않고 그 결제의 알림이 아직 떠 있으면 고침
+     * (카드사 알림이 뒤에 왔으면 카드사 내용으로 + '🔗 네이버페이 알림과 같은 결제라 하나로'). 이미 지운 알림은 다시 띄우지 않음
+     */
+    static void merged(Context c, int id, JSONObject item) {
+        Store s = new Store(c);
+        long inbox = item.optLong("inbox_id");
+        int shown = s.noticeFor(inbox);
+        if (shown == 0) shown = id;
+        s.rememberNotice(inbox, shown);
+        if (!s.alertOn() || !isShowing(c, shown)) return;
+        org.json.JSONArray m = item.optJSONArray("merged");
+        List<String> names = new ArrayList<>();
+        for (int i = 0; m != null && i < m.length(); i++) if (!names.contains(m.optString(i))) names.add(m.optString(i));
+        show(c, shown, title(item), body(item, names.isEmpty() ? null : "🔗 " + String.join("·", names) + " 알림과 같은 결제라 하나로"), true);
+    }
+
+    private static boolean isShowing(Context c, int id) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return false;
+        for (android.service.notification.StatusBarNotification n : nm.getActiveNotifications()) if (n.getId() == id) return true;
+        return false;
+    }
+
+    private static String title(JSONObject item) {
         boolean cancel = item.optBoolean("cancel");
         String merchant = item.optString("merchant", "").trim();
         if ("null".equals(merchant)) merchant = "";
-        String title = (cancel ? "취소 −" : "") + won(item.optLong("amount")) + (merchant.isEmpty() ? "" : " · " + merchant);
+        return (cancel ? "취소 −" : "") + won(item.optLong("amount")) + (merchant.isEmpty() ? "" : " · " + merchant);
+    }
+
+    private static String body(JSONObject item, String extra) {
         List<String> parts = new ArrayList<>();
         String card = clean(item.optString("card", ""));
         if (!card.isEmpty()) parts.add(card);
         parts.add("확인 대기함에 넣음");
         String category = clean(item.optString("category", ""));
         if (!category.isEmpty()) parts.add("분류: " + category);
-        show(c, id, title, String.join(" · ", parts));
+        return String.join(" · ", parts) + (extra == null ? "" : "\n" + extra);
     }
 
     /** 금액은 알아봤지만 아직 못 보냄 (인터넷이 안 될 때) */
@@ -64,7 +97,7 @@ final class Notifier {
         if (!s.alertOn() || !s.alertPendingOn()) return;
         Matcher m = AMOUNT.matcher(text == null ? "" : text);
         String amount = m.find() ? m.group(1) + "원" : "결제";
-        show(c, id, amount + " 인식 · 아직 못 보냄", "인터넷이 연결되면 확인 대기함으로 보냅니다");
+        show(c, id, amount + " 인식 · 아직 못 보냄", "인터넷이 연결되면 확인 대기함으로 보냅니다", false);
     }
 
     /** 같은 결제의 알림 번호 (줄에 넣은 시각으로). 요약 알림 번호(1)와 겹치지 않게 */
@@ -73,7 +106,8 @@ final class Notifier {
         return id <= SUMMARY_ID ? id + 2 : id;
     }
 
-    private static void show(Context c, int id, String title, String body) {
+    /** quiet: 이미 떠 있는 알림을 고칠 때 (소리·팝업 없이) */
+    private static void show(Context c, int id, String title, String body, boolean quiet) {
         if (!allowed(c)) return;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
@@ -83,6 +117,7 @@ final class Notifier {
                 .setContentText(body)
                 .setStyle(new Notification.BigTextStyle().bigText(body))
                 .setGroup(GROUP)
+                .setOnlyAlertOnce(quiet)
                 .build());
         // 여러 건이 몰리면 하나로 묶음 ('가계부 결제 3건')
         int count = 0;

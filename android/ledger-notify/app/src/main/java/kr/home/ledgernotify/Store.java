@@ -228,6 +228,32 @@ final class Store {
         }
     }
 
+    // ---------- 확인 대기함 결제(서버 inbox_id)마다 띄운 금액 인식 알림 번호 (같은 결제로 묶이면 그 알림을 고침, 1.52부터)
+    void rememberNotice(long inboxId, int notifyId) {
+        if (inboxId <= 0) return;
+        synchronized (LOCK) {
+            JSONArray old = arr("notice_ids"), keep = new JSONArray();
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject r = old.optJSONObject(i);
+                if (r != null && r.optLong("i") != inboxId) keep.put(r);
+            }
+            try { keep.put(new JSONObject().put("i", inboxId).put("n", notifyId)); } catch (JSONException ignored) { }
+            put("notice_ids", tail(keep, 40));
+        }
+    }
+
+    /** 그 결제에 띄웠던 알림 번호 (없으면 0) */
+    int noticeFor(long inboxId) {
+        synchronized (LOCK) {
+            JSONArray a = arr("notice_ids");
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject r = a.optJSONObject(i);
+                if (r != null && r.optLong("i") == inboxId) return r.optInt("n");
+            }
+            return 0;
+        }
+    }
+
     // ---------- 보낼 알림 줄
     void enqueue(String app, String text) {
         synchronized (LOCK) {

@@ -696,6 +696,27 @@ try:
         conn.execute("DELETE FROM ledger_inbox WHERE merchant = '동네빵집'")
     js("document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(1.2)
     assert not vis('inbox-sec')
+    # 같은 결제 묶기: 네이버페이·카드사 알림이 같은 금액으로 오면 한 줄 + 파란 '묶었어요' 줄, 펼치면 받은 알림 2개,
+    # '따로 나누기' → 두 줄(새 줄은 파란 테두리)·되돌리기 → 다시 한 줄
+    assert send('‎네이버페이\n‎동네식당에서 8,800원 결제되었습니다. (결제 수단: 카드 간편결제)') == 200
+    assert send(f'[삼성카드] {md} 19:00 8,800원 일시불 동네식당') == 200
+    js("document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(1.2)
+    rows = lambda: js("return document.querySelectorAll('#inbox [data-item]').length")
+    assert rows() == 1 and txt('inbox-count') == '1' and '삼성카드' in js("return document.querySelector('#inbox .ib-m small').textContent")
+    assert js("return document.querySelector('#inbox .ib-mg').textContent.trim()") == '🔗 네이버페이 알림도 같은 결제라 묶었어요'
+    click('#inbox [data-ib-toggle]'); time.sleep(.3)
+    assert '받은 알림 2개' in txt('inbox') and js("return document.querySelectorAll('#inbox .src-i').length") == 2
+    assert js("return document.querySelector('#inbox .src-t .base').closest('.src-t').textContent").startswith('삼성카드이 내용으로')
+    assert not js("return !!document.querySelector('#inbox .ib .raw')")          # 원문 칸 자리에 받은 알림 목록
+    click('#inbox [data-ib-split]'); time.sleep(1)
+    assert rows() == 2 and vis('undo') and '네이버페이 알림을 따로 나눴어요' in txt('undo-msg')
+    assert js("return document.querySelectorAll('#inbox .ib.flash').length") == 1 and not js("return !!document.querySelector('#inbox .ib-mg')")
+    click('#undo-btn'); time.sleep(1)
+    assert rows() == 1 and js("return !!document.querySelector('#inbox .ib-mg')") and '삼성카드' in js("return document.querySelector('#inbox .ib-m small').textContent")
+    with storage._db() as conn, conn:
+        conn.execute("DELETE FROM ledger_inbox WHERE amount = 8800")
+    js("document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(1.2)
+    assert not vis('inbox-sec')
     # 버리기 → 5초 '되돌리기' → 대기함으로, 다시 버리면 '버린 알림 1 ›' 목록에서 되살리기
     assert send(f'[삼성카드] {md} 18:40 3,300원 일시불 편의점') == 200
     js("document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(1.2)

@@ -73,7 +73,7 @@ final class Sender {
         JSONObject item;
         while ((item = s.peek()) != null) {
             String app = item.optString("app"), text = item.optString("text");
-            Result r = post(s.url(), text);
+            Result r = post(s.url(), text, app);
             int id = Notifier.idFor(item.optLong("t"));
             if (r.retry) {
                 scheduleRetry(c);
@@ -84,7 +84,8 @@ final class Sender {
             }
             s.dropFirst();
             s.log(app, text, r.message, r.ok);
-            if (r.item != null) Notifier.saved(c, id, r.item);
+            if (r.item != null && r.merged) Notifier.merged(c, id, r.item);
+            else if (r.item != null) Notifier.saved(c, id, r.item);
         }
         return true;
     }
@@ -92,12 +93,16 @@ final class Sender {
     static final class Result {
         final boolean ok, retry;
         final String message;
-        final JSONObject item;   // 확인 대기함에 넣은 내용 (서버가 답했을 때만: 금액·가게·카드·취소·분류)
-        Result(boolean ok, boolean retry, String message) { this(ok, retry, message, null); }
-        Result(boolean ok, boolean retry, String message, JSONObject item) { this.ok = ok; this.retry = retry; this.message = message; this.item = item; }
+        final JSONObject item;   // 확인 대기함에 넣은 내용 (서버가 답했을 때만: inbox_id·금액·가게·카드·취소·분류, 묶였으면 merged·sources)
+        final boolean merged;    // 같은 결제의 다른 알림(네이버페이·카드사 등)과 묶음 (1.52부터)
+        Result(boolean ok, boolean retry, String message) { this(ok, retry, message, null, false); }
+        Result(boolean ok, boolean retry, String message, JSONObject item, boolean merged) {
+            this.ok = ok; this.retry = retry; this.message = message; this.item = item; this.merged = merged;
+        }
     }
 
-    static Result post(String url, String text) {
+    /** 알림 글과 보낸 앱 이름을 JSON으로 (앱 이름은 서버가 같은 결제를 묶을 때 '보낸 곳'으로, 1.52부터) */
+    static Result post(String url, String text, String app) {
         if (url.isEmpty()) return new Result(false, false, "연결 주소가 없음");
         HttpURLConnection con = null;
         try {
@@ -106,8 +111,8 @@ final class Sender {
             con.setReadTimeout(15000);
             con.setRequestMethod("POST");
             con.setDoOutput(true);
-            con.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
-            byte[] body = text.getBytes(StandardCharsets.UTF_8);
+            con.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            byte[] body = new JSONObject().put("text", text).put("app", app == null ? "" : app).toString().getBytes(StandardCharsets.UTF_8);
             con.setFixedLengthStreamingMode(body.length);
             try (OutputStream o = con.getOutputStream()) { o.write(body); }
             int code = con.getResponseCode();
@@ -119,7 +124,14 @@ final class Sender {
                     case "saved": {
                         JSONObject item = json.optJSONObject("item");
                         String what = item == null ? "" : " (" + (item.optBoolean("cancel") ? "취소 " : "") + Notifier.won(item.optLong("amount")) + ")";
-                        return new Result(true, false, "확인 대기함에 넣음" + what, item);
+                        return new Result(true, false, "확인 대기함에 넣음" + what, item, false);
+                    }
+                    case "merged": {
+                        JSONObject item = json.optJSONObject("item");
+                        org.json.JSONArray src = item == null ? null : item.optJSONArray("sources");
+                        StringBuilder names = new StringBuilder();
+                        for (int i = 0; src != null && i < src.length(); i++) names.append(i > 0 ? " + " : "").append(src.optString(i));
+                        return new Result(true, false, "같은 결제로 묶음" + (names.length() > 0 ? " (" + names + ")" : ""), item, true);
                     }
                     case "duplicate": return new Result(true, false, "같은 알림이 이미 있어 넘김");
                     case "ignored": return new Result(true, false, "결제 알림이 아니라고 서버가 넘김");

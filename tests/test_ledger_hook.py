@@ -130,7 +130,7 @@ assert call(hook, raw=pay, ctype='text/plain')[1]['result'] == 'duplicate'      
 assert call(hook, raw='배터리가 부족합니다', ctype='text/plain')[1]['result'] == 'ignored'
 # 넣으면 넣은 내용도 답함 (앱의 '금액 인식 알림'), 넣지 않았으면 없음
 reply = call(hook, {'text': f'KB국민카드 승인 13,900원 {md} 21:03 쿠팡이츠'})[1]                         # JSON 본문
-assert reply['result'] == 'saved' and reply['item'] == {'amount': 13900, 'merchant': '쿠팡이츠', 'card': reply['item']['card'],
+assert reply['result'] == 'saved' and reply['item'] == {'inbox_id': reply['item']['inbox_id'], 'amount': 13900, 'merchant': '쿠팡이츠', 'card': reply['item']['card'],
                                                         'cancel': False, 'category': None}, reply
 assert reply['item']['card'] and 'item' not in call(hook, raw=pay, ctype='text/plain')[1]
 assert call(hook, raw='text=' + urllib.request.quote(f'신한카드 승인 42,000원 {md} 19:20 이마트 성수점'),
@@ -235,6 +235,91 @@ entries = call(f'/api/ledger/state?month={month}', cookie=user)[1]['entries']
 assert any(e['amount'] == 18000 and e['category_id'] == cats['쇼핑'] for e in entries), entries
 assert call('/api/ledger/inbox', {'action': 'confirm', 'id': data['items'][0]['id']}, cookie=user)[0] == 400   # 분류 없으면 거절
 call('/api/ledger/inbox', {'action': 'discard', 'id': data['items'][0]['id']}, cookie=user)
+
+# ---- 같은 결제 묶기: 네이버페이·카드사처럼 다른 곳에서 같은 금액이 5분 안에 오면 한 줄로 (카드사 내용 우선)
+NPAY = '\u200e네이버페이\n\u200e투썸플레이스 경주감포항점에서 39,500원 결제되었습니다. (결제 수단: 카드 간편결제)'
+SAMSUNG = f'(결제) 39,500원\n투썸플레이스경주감포항점 / 신용(일시불,5*2*) / {today.month}.{today.day} 13:50 / 누적이용금액 1,003,312원'
+reply = call(hook, raw=NPAY, ctype='text/plain')[1]                                   # 네이버페이가 먼저
+assert reply['result'] == 'saved' and reply['item']['merchant'] == '투썸플레이스 경주감포항점', reply
+twosome = reply['item']['inbox_id']
+# 먼저 분류를 고르고 가게 이름을 고쳐 둠 → 카드사 알림이 와도 그대로
+call('/api/ledger/inbox', {'action': 'update', 'id': twosome, 'category_id': cats['카페']}, cookie=user)
+reply = call(hook, {'text': SAMSUNG, 'app': '삼성카드'})[1]
+assert reply['result'] == 'merged' and reply['item']['inbox_id'] == twosome, reply
+assert (reply['item']['card'], reply['item']['merchant'], reply['item']['category']) == ('삼성카드', '투썸플레이스경주감포항점', '카페'), reply
+assert reply['item']['merged'] == ['네이버페이'] and reply['item']['sources'] == ['네이버페이', '삼성카드'], reply
+items = call('/api/ledger/inbox', cookie=user)[1]['items']
+x = next(i for i in items if i['amount'] == 39500)
+assert len([i for i in items if i['amount'] == 39500]) == 1 and x['id'] == twosome and x['used_time'] == '13:50', items
+assert x['merged'] == ['네이버페이'] and [(n['source'], n['base']) for n in x['notices']] == [('네이버페이', False), ('삼성카드', True)], x
+assert x['notices'][0]['raw'] == NPAY and len(x['notices'][1]['time']) == 8
+samsung_id = x['notices'][1]['id']
+# 묶인 알림은 따로 확정·버리기 못 함
+assert call('/api/ledger/inbox', {'action': 'confirm', 'id': samsung_id}, cookie=user)[0] == 400
+# 같은 곳에서 같은 금액이 또 오면 따로 (커피 두 잔 따로 결제), 결제·취소가 다르면 따로
+assert call(hook, {'text': SAMSUNG.replace('13:50', '13:51'), 'app': '삼성카드'})[1]['result'] == 'saved'
+assert call(hook, raw=NPAY.replace('결제되었습니다', '결제 취소되었습니다'), ctype='text/plain')[1]['result'] == 'saved'
+items = call('/api/ledger/inbox', cookie=user)[1]['items']
+assert len([i for i in items if i['amount'] == 39500]) == 3, items
+for i in items:
+    if i['amount'] == 39500 and i['id'] != twosome:
+        call('/api/ledger/inbox', {'action': 'discard', 'id': i['id']}, cookie=user)
+# '이 내용으로': 네이버페이 내용으로 바꿨다가 다시 카드사로
+data = call('/api/ledger/inbox', {'action': 'use', 'id': twosome, 'notice': twosome}, cookie=user)[1]
+x = next(i for i in data['items'] if i['id'] == twosome)
+assert (x['merchant'], x['card'], x['category_id']) == ('투썸플레이스 경주감포항점', '', cats['카페']) and x['notices'][0]['base'], x
+data = call('/api/ledger/inbox', {'action': 'use', 'id': twosome, 'notice': samsung_id}, cookie=user)[1]
+x = next(i for i in data['items'] if i['id'] == twosome)
+assert (x['merchant'], x['card'], x['merged']) == ('투썸플레이스경주감포항점', '삼성카드', ['네이버페이']), x
+assert call('/api/ledger/inbox', {'action': 'use', 'id': twosome, 'notice': 99999}, cookie=user)[0] == 400
+# 따로 나누기: 카드사 알림이 제 줄로, 대표는 네이버페이 내용으로 돌아감. 되돌리기(merge base)로 다시 묶음
+data = call('/api/ledger/inbox', {'action': 'split', 'id': samsung_id}, cookie=user)[1]
+mine = sorted((i['id'], i['merchant'], i['card'], i['merged']) for i in data['items'] if i['amount'] == 39500)
+assert mine == [(twosome, '투썸플레이스 경주감포항점', '', []), (samsung_id, '투썸플레이스경주감포항점', '삼성카드', [])], mine
+assert call('/api/ledger/inbox', {'action': 'split', 'id': samsung_id}, cookie=user)[0] == 400                # 이미 나눔
+assert call('/api/ledger/inbox', {'action': 'merge', 'id': samsung_id, 'into': samsung_id}, cookie=user)[0] == 400
+data = call('/api/ledger/inbox', {'action': 'merge', 'id': samsung_id, 'into': twosome, 'base': True}, cookie=user)[1]
+x = [i for i in data['items'] if i['amount'] == 39500]
+assert len(x) == 1 and (x[0]['card'], x[0]['merged']) == ('삼성카드', ['네이버페이']), x
+# 줄의 대표 알림(먼저 온 네이버페이)을 나누면 카드사 알림이 줄을 이어받음 (고른 분류·카드사 내용 그대로), 네이버페이는 제 내용으로
+data = call('/api/ledger/inbox', {'action': 'split', 'id': twosome}, cookie=user)[1]
+mine = {i['id']: i for i in data['items'] if i['amount'] == 39500}
+assert set(mine) == {twosome, samsung_id}, mine
+assert (mine[samsung_id]['card'], mine[samsung_id]['merchant'], mine[samsung_id]['category_id'], mine[samsung_id]['merged']) ==     ('삼성카드', '투썸플레이스경주감포항점', cats['카페'], []), mine
+assert (mine[twosome]['card'], mine[twosome]['merchant'], mine[twosome]['category_id']) == ('', '투썸플레이스 경주감포항점', None), mine
+data = call('/api/ledger/inbox', {'action': 'merge', 'id': twosome, 'into': samsung_id}, cookie=user)[1]
+x = [i for i in data['items'] if i['amount'] == 39500]
+assert len(x) == 1 and x[0]['id'] == samsung_id and x[0]['merged'] == ['네이버페이'] and x[0]['notices'][1]['base'], x
+twosome, samsung_id = samsung_id, twosome      # 이제 카드사 알림이 줄의 대표
+# 버리기·되살리기는 묶인 알림도 함께, 버린 알림 목록에는 한 줄
+data = call('/api/ledger/inbox', {'action': 'discard', 'id': twosome}, cookie=user)[1]
+assert twosome in [d['id'] for d in data['discarded']] and samsung_id not in [d['id'] for d in data['discarded']] and not any(i['amount'] == 39500 for i in data['items']), data
+reply = call(hook, raw=NPAY.replace('결제 수단', '결제수단'), ctype='text/plain')[1]                     # 버린 결제와는 묶지 않음
+assert reply['result'] == 'saved', reply
+call('/api/ledger/inbox', {'action': 'discard', 'id': reply['item']['inbox_id']}, cookie=user)
+data = call('/api/ledger/inbox', {'action': 'restore', 'id': twosome}, cookie=user)[1]
+assert next(i for i in data['items'] if i['id'] == twosome)['merged'] == ['네이버페이']
+# 확정하면 기록은 하나, 묶인 알림도 대기함에서 사라짐
+before = len(call(f'/api/ledger/state?month={month}', cookie=user)[1]['entries'])
+data = call('/api/ledger/inbox', {'action': 'confirm', 'id': twosome}, cookie=user)[1]
+entries = call(f'/api/ledger/state?month={month}', cookie=user)[1]['entries']
+assert len(entries) == before + 1 and any(e['amount'] == 39500 and e['memo'] == '투썸플레이스경주감포항점' for e in entries), entries
+with storage._db() as conn:
+    assert not conn.execute("SELECT 1 FROM ledger_inbox WHERE id = ? OR merged_into = ?", (twosome, twosome)).fetchone()
+# 카드사가 먼저 오면 카드사 내용 그대로, 세 곳이면 다른 둘 모두. 5분 넘게 지나면 묶지 않음
+assert call(hook, raw=f'[신한카드] 승인 4,300원 {md} 12:02 수평적관계', ctype='text/plain')[1]['result'] == 'saved'
+assert call(hook, raw='[디지털온누리상품권]\n지은님, 수평적관계에서 4,300원이 결제되었습니다.', ctype='text/plain')[1]['result'] == 'merged'
+reply = call(hook, raw='\u200e네이버페이\n\u200e수평적관계에서 4,300원 결제되었습니다.', ctype='text/plain')[1]
+assert reply['result'] == 'merged' and reply['item']['card'] == '신한카드' and reply['item']['merged'] == ['온누리상품권', '네이버페이'], reply
+x = next(i for i in call('/api/ledger/inbox', cookie=user)[1]['items'] if i['amount'] == 4300)
+call('/api/ledger/inbox', {'action': 'discard', 'id': x['id']}, cookie=user)
+assert call(hook, raw=f'[신한카드] 승인 7,700원 {md} 12:10 늦은가게', ctype='text/plain')[1]['result'] == 'saved'
+with storage._db() as conn, conn:
+    conn.execute("UPDATE ledger_inbox SET created_at = datetime(created_at, '-6 minutes') WHERE amount = 7700")
+reply = call(hook, raw='\u200e네이버페이\n\u200e늦은가게에서 7,700원 결제되었습니다.', ctype='text/plain')[1]
+assert reply['result'] == 'saved', reply
+for i in call('/api/ledger/inbox', cookie=user)[1]['items']:
+    call('/api/ledger/inbox', {'action': 'discard', 'id': i['id']}, cookie=user)
 
 # ---- 시험 알림, 연결 주소 새로 만들면 예전 주소는 못 씀
 code, data = call('/api/ledger/inbox', {'action': 'test'}, cookie=user)

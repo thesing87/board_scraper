@@ -1731,16 +1731,17 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(413, False, '❌ 알림 글이 너무 깁니다.')
             return
         raw = self.rfile.read(length).decode('utf-8', 'replace') if length > 0 else ''
-        text = raw
+        text, app = raw, ''
         try:
             body = json.loads(raw) if raw.lstrip().startswith('{') else None
             if isinstance(body, dict):
                 text = str(body.get('text') or body.get('message') or '')
+                app = str(body.get('app') or '')   # 알림을 보낸 앱 이름 (YeYe홈 앱 1.52부터)
         except ValueError:
             pass
         if text.startswith('text=') and 'application/x-www-form-urlencoded' in (self.headers.get('Content-Type') or ''):
             text = parse_qs(text).get('text', [''])[0]
-        found = ledger.receive_hook_detail(key.strip('/'), text)
+        found = ledger.receive_hook_detail(key.strip('/'), text, app)
         if found is None:
             _record_auth_failure(ip)
             log_msg(f"[가계부] 모르는 연결 키로 알림: {ip}", "WARN")
@@ -1807,7 +1808,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, 'app': app})
 
     def _handle_ledger_inbox(self):
-        """{action: update|confirm|confirm_all|discard|restore|test, id, category_id, amount, merchant, used_on, view}. restore는 버린 알림을 되살림.
+        """{action: update|confirm|confirm_all|discard|restore|test|split|merge|use, id, category_id, amount, merchant, used_on, view}.
+        restore는 버린 알림을 되살림. 같은 결제로 묶인 알림: split {id: 묶인 알림}은 따로 나누기, merge {id, into, base}는 다시 묶기,
+        use {id: 결제, notice: 받은 알림}은 '이 내용으로'.
         답은 대기함·규칙, 버린 알림은 버리기·되살리기 때만 (버튼마다 답을 작게). 확정은 view({month} 또는 {from, to})를 주면
         그 화면의 기록(state)도 함께 (확정 뒤 가계부 화면을 따로 다시 받지 않게)"""
         user = self._ledger_user()
@@ -1828,6 +1831,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._ledger_reply(lambda: (ledger.send_test_notice(user), done())[1])
         elif action == 'restore' and type(item) is int:
             self._ledger_reply(lambda: (ledger.restore_item(user, item), done())[1])
+        elif action == 'split' and type(item) is int:
+            self._ledger_reply(lambda: (ledger.split_notice(user, item), done())[1])
+        elif action == 'merge' and type(item) is int and type(b.get('into')) is int:
+            self._ledger_reply(lambda: (ledger.merge_notice(user, item, b['into'], bool(b.get('base'))), done())[1])
+        elif action == 'use' and type(item) is int and type(b.get('notice')) is int:
+            self._ledger_reply(lambda: (ledger.use_notice(user, item, b['notice']), done())[1])
         elif action in ('update', 'confirm', 'discard') and type(item) is int:
             def run():
                 if action == 'update' or any(k in b for k in ('category_id', 'amount', 'merchant', 'used_on')):

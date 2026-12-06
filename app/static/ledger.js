@@ -1674,21 +1674,28 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const b = e.target.closest('[data-restore]');
         if (b && await inboxPost({ action: 'restore', id: Number(b.dataset.restore) })) { ibGone.delete(Number(b.dataset.restore)); renderInbox(); }
     });
-    // 버린 직후 5초 동안 '되돌리기'
-    let undoTimer = null;
-    function showUndo(item) {
+    // 버린 직후·따로 나눈 직후 5초 동안 '되돌리기' (undoAction: 누르면 할 일)
+    let undoTimer = null, undoAction = null;
+    function showUndoMsg(msg, action) {
         clearTimeout(undoTimer);
-        $('undo-msg').textContent = `'${item.merchant || '가게 이름 없음'} ${won(item.amount)}'을 버렸어요`;
-        $('undo').dataset.id = item.id;
+        $('undo-msg').textContent = msg;
+        undoAction = action;
         $('undo').hidden = false;
-        undoTimer = setTimeout(() => { $('undo').hidden = true; }, 5000);
+        undoTimer = setTimeout(() => { $('undo').hidden = true; undoAction = null; }, 5000);
+    }
+    function showUndo(item) {
+        const id = item.id;
+        showUndoMsg(`'${item.merchant || '가게 이름 없음'} ${won(item.amount)}'을 버렸어요`, async () => {
+            if (ibDiscarding[id]) await ibDiscarding[id];   // 버리기를 아직 보내는 중이면 끝난 뒤에 되살림
+            if (await inboxPost({ action: 'restore', id })) { ibGone.delete(id); renderInbox(); }
+        });
     }
     $('undo-btn').addEventListener('click', async () => {
         clearTimeout(undoTimer);
         $('undo').hidden = true;
-        const id = Number($('undo').dataset.id);
-        if (ibDiscarding[id]) await ibDiscarding[id];   // 버리기를 아직 보내는 중이면 끝난 뒤에 되살림
-        if (await inboxPost({ action: 'restore', id })) { ibGone.delete(id); renderInbox(); }
+        const action = undoAction;
+        undoAction = null;
+        if (action) await action();
     });
 
     // 대기함 항목은 늘 고치는 모드: 금액·가게·날짜 칸이 열려 있고, 칸을 벗어나면 바로 저장, 확정하면 고친 값으로 기록.
@@ -1747,7 +1754,8 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             // 금액이 비슷한(10%·1,000원 안) 반복 결제가 앞뒤 3일 안에 있음 (알림 이름이 달라도): 두 번 기록하지 않게 버리기 쉽게. 금액이 다르면 차이도
             const rr = !x.cancel && x.recurring;
             const rpDiff = rr && rr.diff ? ` · ${won(Math.abs(rr.diff))} ${rr.diff > 0 ? '더 나옴' : '덜 나옴'}` : '';
-            const rp = rr ? `<div class="ib-rp">🔁 ${md(rr.used_on)}에 '${esc(rr.memo || '반복 결제')}'(으)로 ${rr.done ? '이미 기록됨' : '기록될 예정'}${rpDiff} · 버려도 돼요</div>` : '';
+            const rp = (rr ? `<div class="ib-rp">🔁 ${md(rr.used_on)}에 '${esc(rr.memo || '반복 결제')}'(으)로 ${rr.done ? '이미 기록됨' : '기록될 예정'}${rpDiff} · 버려도 돼요</div>` : '')
+                + mergedLine(x);
             const row = `<div class="ib-row" data-ib-toggle role="button" tabindex="0" aria-expanded="${open}">
                 ${c ? catIcon(c) : `<span class="ci none" aria-hidden="true">${x.cancel ? '↩' : '?'}</span>`}
                 <span class="ib-m"><span class="shop">${esc(shop || '가게 이름 없음')}</span><small>${day} ${esc(x.used_time)} · ${esc(x.card || '카드')}${c ? ` · ${esc(c.name)}` : ''}</small></span>
@@ -1757,7 +1765,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             // 접힌 채로도 분류는 바로 고를 수 있게: 분류가 없으면 줄 아래에 분류 한 줄 (옆으로 밀기)
             const quick = !x.cancel && cat == null ? `<div class="ib-quick">${expenseCats().map(c => `<span class="chip" data-ib-cat="${c.id}"
                 style="background:${chipBg(c.color)};color:${chipFg(c.color)}">${esc(iconOf(c))} ${esc(c.name)}</span>`).join('')}</div>` : '';
-            if (!open) return `<div class="ib" data-item="${x.id}">${row}${rp}${quick}</div>`;
+            if (!open) return `<div class="ib${ibFlash === x.id ? ' flash' : ''}" data-item="${x.id}">${row}${rp}${quick}</div>`;
             // 금액·가게 칸 오른쪽 X: 한 번에 지우고 바로 입력 (글자가 있을 때만 보임). 휴대폰은 윗줄 금액·날짜, 아랫줄 가게 한 줄 전부
             const fields = x.cancel ? '' : `<div class="edit">
                 <span class="clr-wrap e-amt"><input id="ib-amount-${x.id}" data-f="amount" inputmode="numeric" value="${esc(t ? t.amount : x.amount.toLocaleString('ko-KR'))}" placeholder="금액" aria-label="금액">
@@ -1780,10 +1788,44 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             const btns = (canRule ? `<button type="button" class="small" data-ib-rule>"${esc(suggestPattern(shop))}"는 늘 ${esc(catOf(cat).name)}</button>` : '')
                 + (canIgnore ? '<button type="button" class="small" data-ib-ignore>이런 알림 안 받기</button>' : '');
             return `<div class="ib open" data-item="${x.id}">${row}${rp}<div class="body">
-                ${note}${fields}${chips}${newCat}<span class="raw">${esc(x.raw)}</span>
+                ${note}${fields}${chips}${newCat}${(x.notices || []).length ? noticesHtml(x) : `<span class="raw">${esc(x.raw)}</span>`}
                 ${btns ? `<div class="btns">${btns}</div>` : ''}</div></div>`;
         }).join('');
         if (focus && $(focus)) $(focus).focus();
+    }
+    // 같은 결제로 묶인 알림 (서버가 네이버페이·카드사 알림처럼 같은 금액이 5분 안에 다른 곳에서 오면 한 줄로 묶음):
+    // 줄 아래 파란 한 줄, 펼치면 원문 칸 자리에 받은 알림 모두 ('이 내용으로'·'따로 나누기')
+    function mergedLine(x) {
+        const m = x.merged || [];
+        if (!m.length) return '';
+        const names = [...new Set(m)].map(esc).join('·');
+        return `<div class="ib-mg">🔗 ${names} 알림${m.length > 1 ? ` ${m.length}개` : ''}도 같은 결제라 묶었어요</div>`;
+    }
+    function noticesHtml(x) {
+        return `<div class="src"><div class="src-h">받은 알림 ${x.notices.length}개</div>${x.notices.map(n => `<div class="src-i">
+            <div class="src-t">${esc(n.source)}${n.base ? '<span class="base">이 내용으로</span>' : ''}<span class="time">${esc(n.time)}</span></div>
+            <p>${esc(n.raw)}</p>
+            ${n.base ? '' : `<div class="src-a"><button type="button" data-ib-use="${n.id}">이 내용으로</button><button type="button" data-ib-split="${n.id}">따로 나누기</button></div>`}
+            </div>`).join('')}</div>`;
+    }
+    // 따로 나눈 알림의 새 줄을 잠깐 파란 테두리로
+    let ibFlash = null, ibFlashTimer = null;
+    async function splitNotice(item, noticeId) {
+        const n = (item.notices || []).find(v => v.id === noticeId);
+        // 줄의 대표 알림을 나누면 서버가 대표 내용으로 쓰던 알림(없으면 다음으로 받은 알림)에 줄을 넘김 → 되돌리기는 그 줄로
+        const others = (item.notices || []).filter(v => v.id !== noticeId);
+        const into = noticeId === item.id ? (others.find(v => v.base) || others[0] || {}).id : item.id;
+        if (!n || into == null) return;
+        if (noticeId === item.id && st.ibOpen.delete(item.id)) st.ibOpen.add(into);
+        if (!await inboxPost({ action: 'split', id: noticeId })) return;
+        clearTimeout(ibFlashTimer);
+        ibFlash = noticeId;
+        renderInbox();
+        ibFlashTimer = setTimeout(() => { ibFlash = null; renderInbox(); }, 1600);
+        showUndoMsg(`${n.source} 알림을 따로 나눴어요`, async () => {
+            ibFlash = null;
+            await inboxPost({ action: 'merge', id: noticeId, into, base: n.base });
+        });
     }
     async function inboxPost(body) {
         $('inbox-msg').textContent = '';
@@ -1863,6 +1905,10 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const id = Number(box.dataset.item), item = st.inbox.find(x => x.id === id);
         if (!item) return;
         if (e.target.closest('[data-ib-ignore]')) { try { window.LedgerApp.pickIgnore(item.raw); } catch (err) { /* 예전 앱 */ } return; }
+        const use = e.target.closest('[data-ib-use]');
+        if (use) { await saveIbFields(id); delete st.ibDirty[id]; await inboxPost({ action: 'use', id, notice: Number(use.dataset.ibUse) }); return; }
+        const split = e.target.closest('[data-ib-split]');
+        if (split) { await saveIbFields(id); await splitNotice(item, Number(split.dataset.ibSplit)); return; }
         const sw = e.target.closest('[data-nb-color]');
         if (sw) { st.newCat.color = sw.dataset.nbColor; st.newCat.msg = ''; renderInbox(); return; }
         if (e.target.closest('[data-nb-open]')) {
