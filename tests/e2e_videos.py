@@ -450,6 +450,7 @@ try:
     assert items[1] == ([f'안 본 영상만한 번도 재생 안 한 {len(unseen)}개', False] if unseen else ['안 본 영상만안 본 영상이 없어요', True]), items
     js("document.body.click()"); time.sleep(.2)
     assert js("return document.querySelector('#random-btn ~ .random-menu').hidden")
+    skipped = []
     if unseen:
         js("document.getElementById('random-more').click()"); time.sleep(1.5)
         js("document.querySelector('#random-btn ~ .random-menu [data-unseen=\"1\"]').click()"); time.sleep(2.5)
@@ -457,9 +458,14 @@ try:
         assert js("return document.getElementById('random-chip').classList.contains('is-unseen')")
         assert js("return decodeURIComponent(location.hash)").split('v=')[-1] in unseen
         for i in range(2, len(unseen) + 1):
+            skipped.append(js("return decodeURIComponent(location.hash)").split('v=')[-1])
             js("document.getElementById('next-nav-btn').click()"); time.sleep(2.5)
             assert chip() == f'안 본 것 랜덤 {i} / {len(unseen)}', chip()
         assert js("return document.getElementById('next-nav-btn').disabled")
+        # 10초 안 되게 보고 '다음'으로 넘긴 영상은 본 것(조회 1회)으로 — 마지막(아직 보는 중)은 그대로 안 본 것
+        last = js("return decodeURIComponent(location.hash)").split('v=')[-1]
+        seen_now = {v['path']: v['seen'] for v in req(f'/api/videos/random?p={q("드라마")}')[1]['videos']}
+        assert all(seen_now[p] for p in skipped) and not seen_now[last], (skipped, last, seen_now)
         js("document.getElementById('player-close').click()"); time.sleep(1.5)
     # 맨 위 폴더에서는 '전체 랜덤 재생'
     d.get(BASE + '/videos/#'); time.sleep(1.5)
@@ -545,9 +551,10 @@ try:
     d.find_element(By.ID, 'tab-every').click(); time.sleep(1.5)
     assert js("return location.hash") == '#all' and not js("return document.getElementById('all-view').hidden") and js("return document.getElementById('library-view').hidden")
     assert js("return document.getElementById('tab-every').getAttribute('aria-selected')") == 'true'
-    # 02화 3회, 01화·a 1회 (같으면 이름순)
-    assert tile_names('#all-list')[:3] == ['02화', '01화', 'a'], tile_names('#all-list')
-    assert js("return document.querySelectorAll('#all-list .tile-sub')[2].textContent").startswith('짧은/하위')
+    # 02화 3회, 01화·a·안 본 것 랜덤에서 넘긴 영상 1회 (같으면 이름순)
+    once = sorted(['01화', 'a'] + [p.rsplit('/', 1)[-1].rsplit('.', 1)[0] for p in skipped])
+    assert tile_names('#all-list')[:1 + len(once)] == ['02화'] + once, tile_names('#all-list')
+    assert js(f"return document.querySelectorAll('#all-list .tile-sub')[{1 + once.index('a')}].textContent").startswith('짧은/하위')
     assert js("return document.getElementById('all-title').textContent") == f'모든 영상 {total_all}개'
     assert js("return document.getElementById('all-more').hidden")        # 60개보다 적음
     js("document.querySelector('#all-view .sort-btn').click(); document.querySelector('#all-view .sort-menu [data-sort=name]').click()"); time.sleep(1.2)

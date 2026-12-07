@@ -1146,15 +1146,24 @@
         const next = nextVideo();
         if (!next) return false;
         player.autoFrom = next.path;
-        goTo(next.path);
+        goToNext(next.path);
         return true;
     }
 
     function goTo(path) {
         if (path) location.replace(videoHref(path));
     }
+    // '안 본 것 랜덤'에서 다음으로 넘기면 지금 영상은 10초를 안 봤어도 본 것으로 (조회 1회 → 다음 '안 본 영상만'에서 빠짐)
+    function goToNext(path) {
+        if (!path) return;
+        if (random && random.on && random.unseen && player.path && !player.viewSent) {
+            player.viewSent = true;
+            postJson('/api/videos/view', { path: player.path }, true).catch(() => {});
+        }
+        goTo(path);
+    }
     $('prev-btn').addEventListener('click', () => goTo($('prev-btn').dataset.path));
-    $('next-nav-btn').addEventListener('click', () => goTo($('next-nav-btn').dataset.path));
+    $('next-nav-btn').addEventListener('click', () => goToNext($('next-nav-btn').dataset.path));
 
     function renderFavButton() {
         const on = !!player.path && favs.has(player.path);
@@ -1502,7 +1511,7 @@
         // Shift+← / Shift+→: 이전·다음 영상 (화살표만 누르면 브라우저가 앞뒤로 건너뜀)
         if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
             const btn = $(e.key === 'ArrowLeft' ? 'prev-btn' : 'next-nav-btn');
-            if (!btn.disabled) { e.preventDefault(); goTo(btn.dataset.path); }
+            if (!btn.disabled) { e.preventDefault(); (e.key === 'ArrowRight' ? goToNext : goTo)(btn.dataset.path); }
         }
     });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveProgress(true); });
