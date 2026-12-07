@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YeYe홈 주식 카드 시안</title>
+<style>
+:root{--bg:#F4F5F7;--card:#fff;--line:#E5E7EB;--text:#1F2937;--muted:#6B7280}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Malgun Gothic",sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px}
+h2{font-size:15px;margin:0 0 4px}.note{font-size:12.5px;color:var(--muted);margin:0 0 12px}
+.phone{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.card{background:var(--card);border-radius:14px;padding:14px 16px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.head{display:flex;align-items:center;gap:6px;margin-bottom:6px}.head b{flex:1}.more{font-size:12.5px;color:var(--muted)}.drag{color:#C4C8CE}
+.spend{font-size:28px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums}.spend small{font-size:16px;margin-left:2px}
+.sub{font-size:12.5px;color:var(--muted)}.up{color:#C8302B}.down{color:#1D5FD1}
+.new{outline:2px solid #F5C542;outline-offset:2px}
+.dim{opacity:.45}
+ul{list-style:none;margin:10px 0 0;padding:10px 0 0;border-top:1px solid var(--line)}li{display:flex;justify-content:space-between;font-size:13px;padding:3px 0}
+</style></head><body>
+<div class="wrap">
+<section>
+<h2>A안 · 예전 카드 그대로 되살리기 (추천)</h2>
+<p class="note">'이번 달 지출' 아래. 관리자 기기에서만, 토스 키나 직접 넣은 종목이 있을 때만 보임. 누르면 주식 화면. 순서 바꾸기·끄기 가능.</p>
+<div class="phone">
+  <div class="card dim"><div class="head"><b>이번 달 지출</b><span class="drag">⋮⋮</span></div><div class="spend">1,284,000<small>원</small></div></div>
+  <div class="card new"><div class="head"><b>주식</b><span class="more">보기 ›</span><span class="drag">⋮⋮</span></div>
+    <div class="spend">23,415,800<small>원</small></div>
+    <div class="sub">오늘 <b class="up">+182,400 (+0.79%)</b> · 총 수익 <b class="up">+2,031,500 (+9.5%)</b></div></div>
+  <div class="card dim"><div class="head"><b>확인할 결제 2</b><span class="more">보기 ›</span></div></div>
+</div>
+</section>
+<section>
+<h2>B안 · 대시보드 주식 카드처럼</h2>
+<p class="note">A안에 '오늘 많이 움직인 종목 3개'를 더함. 카드가 조금 길어짐.</p>
+<div class="phone">
+  <div class="card dim"><div class="head"><b>이번 달 지출</b><span class="drag">⋮⋮</span></div><div class="spend">1,284,000<small>원</small></div></div>
+  <div class="card new"><div class="head"><b>주식</b><span class="more">보기 ›</span><span class="drag">⋮⋮</span></div>
+    <div class="spend">23,415,800<small>원</small></div>
+    <div class="sub">오늘 <b class="up">+182,400 (+0.79%)</b> · 총 수익 <b class="up">+2,031,500 (+9.5%)</b></div>
+    <ul><li><span>엔비디아</span><b class="up">+3.12%</b></li><li><span>삼성전자</span><b class="down">−1.85%</b></li><li><span>테슬라</span><b class="up">+1.40%</b></li></ul></div>
+  <div class="card dim"><div class="head"><b>확인할 결제 2</b><span class="more">보기 ›</span></div></div>
+</div>
+</section>
+</div></body></html>

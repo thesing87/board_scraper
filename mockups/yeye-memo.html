@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YeYe홈 메모 시안</title>
+<style>
+/* YeYe홈 위쪽 탭에 '메모'(근무표와 게임 사이). 색·글꼴은 yeye.css(흰 카드, 검정 버튼, 노랑 포인트)와 tabbar.css에 맞춤 */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4; --soft: #F3F4F6;
+    --text: #111827; --muted: #5F6673; --faint: #8B919C; --dim: #9CA3AF;
+    --ink: #111111; --brand-soft: #FFF3C4; --brand-line: #E0B400; --pop: #FFD43B;
+    --me: #2F6FD6; --you: #D6497A; --green: #0F6E56;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #E6E8EC; color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+.phones { display: flex; flex-wrap: wrap; gap: 28px; justify-content: center; align-items: flex-start; }
+.shot { display: flex; flex-direction: column; gap: 10px; align-items: center; max-width: 100%; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; max-width: 360px; }
+.cap small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+
+.phone { width: 360px; max-width: 100%; height: 740px; border-radius: 34px; background: #111; padding: 10px; box-shadow: 0 20px 40px -20px rgba(0,0,0,.45); }
+.screen { width: 100%; height: 100%; border-radius: 26px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column; position: relative; }
+.status { height: 26px; background: #fff; font-size: 11px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; color: #333; flex: 0 0 auto; }
+
+/* 앱 위쪽 탭: 홈 · 가계부 · 근무표 · 메모 · 게임 */
+.tabs { display: grid; grid-template-columns: repeat(5, 1fr); background: #fff; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+.tab { height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--dim); font-size: 11px; position: relative; }
+.tab svg, .bb svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tab.on { color: var(--ink); font-weight: 700; }
+.tab.on::after { content: ''; position: absolute; bottom: 0; left: 50%; width: 36px; height: 3px; margin-left: -18px; background: var(--ink); }
+.tab .dot { position: absolute; top: 6px; left: calc(50% + 7px); min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: #DC2626; color: #fff; font-size: 9.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.tab.new-tab { color: var(--ink); }
+.tab.new-tab::before { content: ''; position: absolute; inset: 4px 3px; border: 1.5px dashed #D97706; border-radius: 8px; }
+
+.body { flex: 1; overflow: hidden; padding: 12px; position: relative; }
+/* 아래 메뉴 (tabbar.css) */
+.bottom { display: flex; background: #fff; border-top: 1px solid var(--border); flex: 0 0 auto; }
+.bb { flex: 1; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--muted); font-size: 11px; }
+.bb.on { color: var(--ink); font-weight: 700; }
+.bb.on svg { stroke-width: 2.4; }
+
+.greet { display: flex; flex-direction: column; gap: 2px; margin: 2px 2px 12px; }
+.greet span { font-size: 13px; color: var(--muted); }
+.greet b { font-size: 20px; }
+.card { background: var(--surface); border-radius: 14px; padding: 13px 14px; margin-bottom: 10px; }
+.card.ghost { opacity: .5; }
+.head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.head b { font-size: 13px; color: var(--muted); font-weight: 600; }
+.more { font-size: 12px; color: var(--ink); }
+.new-pill { font-size: 11px; font-weight: 700; color: #fff; background: #DC2626; border-radius: 999px; padding: 1px 7px; margin-left: 6px; }
+
+.who { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.who i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.me i { background: var(--me); } .you i { background: var(--you); }
+
+.mrow { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--divider); }
+.mrow:first-of-type { border-top: 0; padding-top: 0; }
+.mrow .bar { width: 3px; border-radius: 2px; flex: 0 0 auto; }
+.mrow .t { flex: 1; min-width: 0; }
+.mrow .t p { margin: 0; font-size: 14px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mrow .t p.new { font-weight: 700; }
+.mrow .meta { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 3px; align-items: center; }
+
+.chip { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.chip.alarm { background: var(--brand-soft); color: #6B4E00; }
+.chip.alarm.soon { background: var(--pop); color: #3D2C00; }
+.chip.done { background: var(--soft); color: var(--faint); font-weight: 400; }
+.chip.to { background: #FCE7EF; color: #8E2252; }
+.chip.to.me { background: #E3EDFC; color: #1D4E9E; }
+.chip.all { background: var(--soft); color: var(--muted); }
+.chip.rep { background: #EEEDFE; color: #3C3489; }
+.chip.chk { background: #E1F5EE; color: var(--green); }
+.chip.pic { background: var(--soft); color: var(--muted); }
+
+/* 메모 탭 */
+.ttl { display: flex; align-items: center; gap: 8px; margin: 0 2px 10px; }
+.ttl b { font-size: 18px; flex: 1; }
+.ibtn { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--border); background: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+.ibtn svg { width: 17px; height: 17px; fill: none; stroke: #5F6673; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.filters { display: flex; gap: 6px; margin-bottom: 10px; overflow: hidden; }
+.f { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: #fff; font-size: 12.5px; display: flex; align-items: center; white-space: nowrap; color: var(--muted); }
+.f.on { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 700; }
+.f .n { margin-left: 4px; font-size: 11px; opacity: .8; }
+.sect { font-size: 12px; color: var(--faint); margin: 12px 2px 6px; }
+.memo { background: #fff; border-radius: 14px; padding: 11px 13px; margin-bottom: 8px; position: relative; }
+.memo.pin { background: #FFFBEA; }
+.memo.unread { box-shadow: inset 0 0 0 1.5px var(--you); }
+.memo .top { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.memo .top .tm { margin-left: auto; font-size: 11.5px; color: var(--faint); }
+.memo p { margin: 0; font-size: 14px; line-height: 1.5; }
+.memo .meta { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; align-items: center; }
+.memo .read { margin-left: auto; font-size: 11.5px; color: var(--faint); }
+.memo .read.ok { color: var(--green); }
+.memo .row2 { display: flex; gap: 10px; }
+.memo .row2 .tx { flex: 1; min-width: 0; }
+.thumb { width: 52px; height: 52px; border-radius: 8px; flex: 0 0 auto; background: linear-gradient(135deg, #F7D9A8, #E7A86B 60%, #B9774A); position: relative; overflow: hidden; }
+.thumb::after { content: ''; position: absolute; left: 10px; top: 14px; width: 30px; height: 22px; border-radius: 4px; background: rgba(255,255,255,.75); }
+.thumb.b { background: linear-gradient(135deg, #CFE3F7, #8DB6E3); }
+.thumb .n { position: absolute; right: 3px; bottom: 3px; z-index: 1; font-size: 10px; color: #fff; background: rgba(0,0,0,.55); border-radius: 4px; padding: 0 4px; }
+.cl { margin: 4px 0 0; padding: 0; list-style: none; font-size: 13.5px; }
+.cl li { display: flex; align-items: center; gap: 7px; padding: 2px 0; }
+.cb { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #B8BDC6; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; }
+.cb.on { background: var(--green); border-color: var(--green); }
+.cl li.on span { color: var(--faint); text-decoration: line-through; }
+.cl li small { margin-left: auto; font-size: 11px; color: var(--faint); text-decoration: none; }
+.fab { position: absolute; right: 16px; bottom: 14px; height: 48px; padding: 0 18px 0 14px; border-radius: 999px; background: var(--ink); color: #fff; font-weight: 700; display: flex; align-items: center; gap: 6px; box-shadow: 0 8px 18px -8px rgba(0,0,0,.5); font-size: 14px; }
+.fab svg { width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; }
+.swipe { position: relative; margin-bottom: 8px; border-radius: 14px; overflow: hidden; background: #DC2626; }
+.swipe .acts { position: absolute; right: 0; top: 0; bottom: 0; display: flex; }
+.swipe .acts span { width: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; font-size: 11.5px; font-weight: 700; gap: 2px; }
+.swipe .acts .p { background: #B48A00; } .swipe .acts .r { background: #4B5563; } .swipe .acts .d { background: #DC2626; }
+.swipe .memo { margin: 0; transform: translateX(-162px); border-radius: 14px 0 0 14px; }
+
+/* 쓰기 창 */
+.dim { position: absolute; inset: 0; background: rgba(17,24,39,.45); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 18px 18px 0 0; padding: 6px 16px 12px; max-height: 97%; overflow: hidden; }
+.grab { width: 36px; height: 4px; border-radius: 2px; background: #D1D5DB; margin: 0 auto 8px; }
+.sh-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.sh-top b { font-size: 16px; }
+.sh-top span { font-size: 13px; color: var(--muted); }
+.kind { display: grid; grid-template-columns: 1fr 1fr; background: var(--soft); border-radius: 10px; padding: 3px; margin-bottom: 8px; }
+.kind span { height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--muted); }
+.kind span.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.inp { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 14.5px; }
+.inp.title { font-weight: 700; margin-bottom: 6px; }
+.items { border: 1px solid var(--border); border-radius: 10px; padding: 4px 10px; }
+.items div { display: flex; align-items: center; gap: 8px; height: 27px; font-size: 14px; border-top: 1px solid var(--divider); }
+.items div:first-child { border-top: 0; }
+.items div.add { color: var(--faint); }
+.items div .x { margin-left: auto; color: var(--dim); font-size: 13px; }
+.pics { display: flex; gap: 6px; margin-top: 8px; }
+.pics .thumb { width: 40px; height: 40px; }
+.addpic { width: 40px; height: 40px; border: 1.5px dashed #CBD0D8; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); gap: 1px; }
+.addpic svg { width: 18px; height: 18px; fill: none; stroke: #5F6673; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lbl { font-size: 12px; color: var(--muted); margin: 8px 0 4px; display: flex; justify-content: space-between; }
+.lbl small { color: var(--faint); }
+.seg { display: flex; gap: 5px; flex-wrap: wrap; }
+.sg { height: 32px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border); font-size: 12.5px; display: flex; align-items: center; gap: 5px; color: var(--text); }
+.sg.on { border-color: var(--ink); background: var(--ink); color: #fff; font-weight: 700; }
+.sg i { width: 8px; height: 8px; border-radius: 50%; }
+.sg.off { color: var(--faint); }
+.note { font-size: 11.5px; color: var(--muted); margin-top: 5px; line-height: 1.45; }
+.when { display: flex; gap: 6px; margin-top: 6px; }
+.when .box { flex: 1; height: 36px; border: 1.5px solid var(--ink); border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 13.5px; font-weight: 700; gap: 6px; }
+.when .box small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.tglrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--divider); font-size: 14px; }
+.tglrow small { display: block; font-size: 11.5px; color: var(--muted); }
+.tgl { width: 44px; height: 26px; border-radius: 13px; background: #D1D5DB; position: relative; flex: 0 0 auto; }
+.tgl::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+.tgl.on { background: var(--ink); }
+.tgl.on::after { left: 21px; }
+.save { margin-top: 8px; height: 42px; border-radius: 10px; background: var(--ink); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 15px; }
+
+/* 메모 열기 */
+.back-row { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.back { height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; font-size: 13px; display: flex; align-items: center; }
+.back-row .sp { flex: 1; }
+.dt { background: #fff; border-radius: 14px; padding: 14px; }
+.dt h3 { margin: 6px 0 4px; font-size: 17px; }
+.dt .cl { font-size: 15px; }
+.dt .cl li { padding: 6px 0; border-top: 1px solid var(--divider); }
+.dt .cl li:first-child { border-top: 0; }
+.dt .cl .cb { width: 20px; height: 20px; font-size: 13px; }
+.prog { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; margin: 4px 0 8px; }
+.prog i { display: block; height: 100%; width: 50%; background: var(--green); }
+.dt .pics .thumb { width: 72px; height: 72px; }
+.info { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider); font-size: 13px; }
+.info div { display: flex; justify-content: space-between; padding: 4px 0; color: var(--muted); }
+.info div b { color: var(--text); font-weight: 600; }
+.info .ok { color: var(--green); }
+.actrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+.actrow span { height: 52px; border-radius: 10px; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11.5px; color: var(--text); }
+.actrow span svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.actrow span.del { color: #DC2626; }
+
+/* 설정 */
+.srow { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--divider); font-size: 14px; }
+.card .head + .srow { border-top: 0; }
+.srow .n { flex: 1; min-width: 0; }
+.srow .n small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--muted); }
+.srow .v { font-size: 13px; color: var(--muted); }
+.srow .chev { color: var(--faint); font-size: 18px; }
+
+/* 휴대폰 알림 */
+.lock-scr { flex: 1; background: linear-gradient(170deg, #3A4256, #1E2331 70%); padding: 30px 12px 12px; color: #fff; display: flex; flex-direction: column; gap: 10px; }
+.clock { text-align: center; font-size: 54px; font-weight: 300; letter-spacing: -1px; }
+.date { text-align: center; font-size: 14px; opacity: .8; margin: -8px 0 16px; }
+.noti { background: rgba(255,255,255,.94); color: var(--text); border-radius: 18px; padding: 12px 14px; }
+.noti .app { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+.noti .app .ic { width: 18px; height: 18px; border-radius: 5px; background: var(--pop); display: flex; align-items: center; justify-content: center; }
+.noti .app .ic svg { width: 12px; height: 12px; fill: none; stroke: #111; stroke-width: 2.6; }
+.noti .app .t { margin-left: auto; }
+.noti b { display: block; margin-top: 6px; font-size: 14px; }
+.noti p { margin: 2px 0 0; font-size: 13.5px; line-height: 1.45; }
+.noti .acts { display: flex; gap: 18px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #E5E7EB; font-size: 13px; font-weight: 700; color: #1D4E9E; }
+.noti .big { display: flex; gap: 10px; margin-top: 8px; }
+.noti .big .thumb { width: 60px; height: 60px; }
+
+.notes { max-width: 900px; margin: 32px auto 0; background: #fff; border-radius: 14px; padding: 18px 22px; border: 1px solid var(--border); }
+.notes h2 { font-size: 15px; margin: 0 0 8px; }
+.notes ul { margin: 0 0 16px; padding-left: 18px; line-height: 1.75; font-size: 13.5px; color: #374151; }
+.notes ul:last-child { margin-bottom: 0; }
+.notes li b { color: var(--text); }
+@media (max-width: 420px) { .phone { height: 720px; } .wrap { padding: 16px 16px 40px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+    <h1>YeYe홈 · 메모 시안 (2차)</h1>
+    <p class="lead">앱 위쪽 탭을 <b>홈 · 가계부 · 근무표 · 메모 · 게임</b> 다섯 칸으로. 메모 탭에서 쓰기·고치기·고정·지우기·지난 메모·알림 설정까지 다 해요. 받는 사람을 고른 메모는 <b>그 사람과 쓴 사람만</b> 봐요(🔒). 글 메모와 <b>체크리스트</b> 메모, <b>사진</b>, 알림의 <b>'1시간 뒤 다시'</b>도 넣었어요.</p>
+
+    <div class="phones">
+        <!-- ① 메모 탭 목록 -->
+        <div class="shot">
+            <div class="phone"><div class="screen">
+                <div class="status"><span>9:41</span><span>● ▲ ▮</span></div>
+                <div class="tabs" data-on="3"></div>
+                <div class="body">
+                    <div class="ttl"><b>메모</b><span class="ibtn"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></span></div>
+                    <div class="filters">
+                        <span class="f on">전체<span class="n">8</span></span>
+                        <span class="f">나에게<span class="n">2</span></span>
+                        <span class="f">알림<span class="n">3</span></span>
+                        <span class="f">내가 쓴</span>
+                    </div>
+
+                    <div class="memo pin">
+                        <div class="top"><span class="who you"><i></i>예예</span><span>📌</span><span class="tm">11/12</span></div>
+                        <p>현관 비밀번호 바꿈 → 0712*</p>
+                        <div class="meta"><span class="chip all">모두</span></div>
+                    </div>
+
+                    <div class="sect">새 메모·알림 예정</div>
+                    <div class="memo unread">
+                        <div class="top"><span class="who you"><i></i>예예</span><span class="tm">10분 전</span></div>
+                        <p><b>퇴근길 장보기</b></p>
+                        <ul class="cl">
+                            <li class="on"><span class="cb on">✓</span><span>우유</span><small>예예</small></li>
+                            <li><span class="cb"></span><span>계란 한 판</span></li>
+                            <li><span class="cb"></span><span>대파</span></li>
+                            <li style="color:var(--faint);font-size:12px;padding-left:23px">…1개 더</li>
+                        </ul>
+                        <div class="meta"><span class="chip chk">☑ 1/4</span><span class="chip to me">🔒 나에게</span><span class="read">누르면 읽음</span></div>
+                    </div>
+                    <div class="memo">
+                        <div class="row2">
+                            <div class="tx">
+                                <div class="top"><span class="who me"><i></i>나</span><span class="tm">어제</span></div>
+                                <p>세탁기 필터 이 모델로 주문</p>
+                            </div>
+                            <span class="thumb b"><span class="n">2</span></span>
+                        </div>
+                        <div class="meta"><span class="chip alarm soon">🔔 오늘 18:00</span><span class="chip all">모두</span><span class="read ok">예예 읽음 ✓</span></div>
+                    </div>
+                    <span class="fab"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>메모</span>
+                </div>
+                <div class="bottom" data-bb="0"></div>
+            </div></div>
+            <div class="cap">① 메모 탭 · 목록<small>위쪽 탭 '메모'(주황 점선 = 새 자리, 빨간 수 = 안 읽은 메모)<br>고정 → 새 메모·알림 예정 → 그 밖 · 목록에서 바로 체크 가능</small></div>
+        </div>
+
+        <!-- ② 왼쪽으로 밀기 -->
+        <div class="shot">
+            <div class="phone"><div class="screen">
+                <div class="status"><span>9:41</span><span>● ▲ ▮</span></div>
+                <div class="tabs" data-on="3"></div>
+                <div class="body">
+                    <div class="ttl"><b>메모</b><span class="ibtn"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></span></div>
+                    <div class="filters">
+                        <span class="f">전체<span class="n">8</span></span>
+                        <span class="f">나에게<span class="n">2</span></span>
+                        <span class="f on">알림<span class="n">3</span></span>
+                        <span class="f">내가 쓴</span>
+                    </div>
+                    <div class="memo">
+                        <div class="top"><span class="who me"><i></i>나</span><span class="tm">어제</span></div>
+                        <p>세탁기 필터 이 모델로 주문</p>
+                        <div class="meta"><span class="chip alarm soon">🔔 오늘 18:00 · 8시간 뒤</span><span class="chip pic">🖼 2</span></div>
+                    </div>
+                    <div class="swipe">
+                        <div class="acts"><span class="p">📌<br>고정</span><span class="r">✓<br>끝냄</span><span class="d">🗑<br>지우기</span></div>
+                        <div class="memo">
+                            <div class="top"><span class="who me"><i></i>나</span><span class="tm">11/28</span></div>
+                            <p>분리수거 내놓기 (비닐·캔)</p>
+                            <div class="meta"><span class="chip alarm">🔔 수 21:00</span><span class="chip rep">매주</span></div>
+                        </div>
+                    </div>
+                    <div class="memo">
+                        <div class="top"><span class="who you"><i></i>예예</span><span class="tm">11/20</span></div>
+                        <p>정수기 필터 교체</p>
+                        <div class="meta"><span class="chip alarm">🔔 12/20 10:00</span><span class="chip rep">3달마다</span><span class="chip all">모두</span></div>
+                    </div>
+                    <div class="sect" style="margin-top:16px">끝냈거나 울린 한 번짜리 메모는 아래 '지난 메모'로 옮겨져요</div>
+                </div>
+                <div class="bottom" data-bb="0"></div>
+            </div></div>
+            <div class="cap">② 왼쪽으로 밀어 관리<small>고정 · 끝냄(지난 메모로) · 지우기<br>지우기는 쓴 사람만 (가계부처럼 관리자도)</small></div>
+        </div>
+
+        <!-- ③ 쓰기 (체크리스트 + 사진) -->
+        <div class="shot">
+            <div class="phone"><div class="screen">
+                <div class="status"><span>9:41</span><span>● ▲ ▮</span></div>
+                <div class="tabs" data-on="3"></div>
+                <div class="body" style="padding:0">
+                    <div class="dim"></div>
+                    <div class="sheet">
+                        <div class="grab"></div>
+                        <div class="sh-top"><span>취소</span><b>새 메모</b><span style="visibility:hidden">취소</span></div>
+                        <div class="kind"><span>글</span><span class="on">☑ 체크리스트</span></div>
+                        <div class="inp title">퇴근길 장보기</div>
+                        <div class="items">
+                            <div><span class="cb"></span>우유<span class="x">✕</span></div>
+                            <div><span class="cb"></span>계란 한 판<span class="x">✕</span></div>
+                            <div><span class="cb"></span>대파<span class="x">✕</span></div>
+                            <div class="add">＋ 항목 (엔터로 다음 줄)</div>
+                        </div>
+                        <div class="pics">
+                            <span class="thumb"></span>
+                            <span class="addpic"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M9 6l1.5-2h3L15 6"/></svg>사진</span>
+                        </div>
+
+                        <div class="lbl">받는 사람 <small>안 고르면 모두</small></div>
+                        <div class="seg">
+                            <span class="sg off">모두</span>
+                            <span class="sg on"><i style="background:var(--you)"></i>예예</span>
+                            <span class="sg"><i style="background:var(--me)"></i>나</span>
+                        </div>
+                        <div class="note">🔒 예예와 나만 봐요. 저장하면 예예에게 바로 '새 메모' 알림이 가요.</div>
+
+                        <div class="lbl">알림</div>
+                        <div class="seg">
+                            <span class="sg">없음</span><span class="sg">1시간 뒤</span><span class="sg on">오늘 18시</span><span class="sg">내일 8시</span>
+                        </div>
+                        <div class="when"><span class="box">12/1 (화)</span><span class="box">06:00 <small>오후</small></span><span class="box" style="flex:.8">한 번 ▾</span></div>
+
+                        <div class="tglrow"><span>맨 위에 고정</span><span class="tgl"></span></div>
+                        <div class="save">저장</div>
+                    </div>
+                </div>
+            </div></div>
+            <div class="cap">③ 쓰기 · 체크리스트와 사진<small>위에서 '글'·'체크리스트'를 고름 · 사진 4장까지 (가계부처럼 줄여서 올림)<br>반복: 한 번 · 매일 · 매주 · 매달 · 몇 달마다</small></div>
+        </div>
+
+        <!-- ④ 메모 열기 -->
+        <div class="shot">
+            <div class="phone"><div class="screen">
+                <div class="status"><span>9:41</span><span>● ▲ ▮</span></div>
+                <div class="tabs" data-on="3"></div>
+                <div class="body">
+                    <div class="back-row"><span class="back">‹ 메모</span><span class="sp"></span><span class="chip to">🔒 예예에게</span></div>
+                    <div class="dt">
+                        <span class="who me"><i></i>나 · 12/1 09:31</span>
+                        <h3>퇴근길 장보기</h3>
+                        <div class="prog"><i></i></div>
+                        <ul class="cl">
+                            <li class="on"><span class="cb on">✓</span><span>우유</span><small>예예 18:42</small></li>
+                            <li class="on"><span class="cb on">✓</span><span>계란 한 판</span><small>예예 18:43</small></li>
+                            <li><span class="cb"></span><span>대파</span></li>
+                            <li><span class="cb"></span><span>두부</span></li>
+                        </ul>
+                        <div class="pics"><span class="thumb"></span></div>
+                        <div class="info">
+                            <div><span>알림</span><b>🔔 오늘 18:00 · 울림</b></div>
+                            <div><span>다시 알림</span><b>예예 · 19:00</b></div>
+                            <div><span>읽음</span><b class="ok">예예 18:01 ✓</b></div>
+                        </div>
+                    </div>
+                    <div class="actrow">
+                        <span><svg viewBox="0 0 24 24"><path d="M12 17v5M5 10l7-7 7 7-4 1-3 6-3-6z"/></svg>고정</span>
+                        <span><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>알림 바꾸기</span>
+                        <span><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg>고치기</span>
+                        <span class="del"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>지우기</span>
+                    </div>
+                </div>
+                <div class="bottom" data-bb="0"></div>
+            </div></div>
+            <div class="cap">④ 메모 열기<small>체크는 볼 수 있는 사람 누구나 · 누가 언제 체크했는지 남음<br>다 체크하면 '끝냄'으로 지난 메모에 · 쓴 사람에게 '다 샀어요' 알림</small></div>
+        </div>
+
+        <!-- ⑤ 휴대폰 알림 -->
+        <div class="shot">
+            <div class="phone"><div class="screen">
+                <div class="status" style="background:#3A4256;color:#fff"><span>18:00</span><span>● ▲ ▮</span></div>
+                <div class="lock-scr">
+                    <div class="clock">18:00</div>
+                    <div class="date">12월 1일 화요일</div>
+                    <div class="noti">
+                        <div class="app"><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20H3z"/></svg></span>YeYe홈 · 메모 알림<span class="t">지금</span></div>
+                        <div class="big">
+                            <div style="flex:1;min-width:0">
+                                <b style="margin-top:0">🔔 퇴근길 장보기</b>
+                                <p>☐ 우유 · ☐ 계란 한 판 · ☐ 대파 · ☐ 두부</p>
+                                <p style="font-size:12px;color:var(--muted)">기범님 메모</p>
+                            </div>
+                            <span class="thumb"></span>
+                        </div>
+                        <div class="acts"><span>확인</span><span>1시간 뒤 다시</span><span style="font-weight:400;color:var(--muted)">내일 아침</span></div>
+                    </div>
+                    <div class="noti">
+                        <div class="app"><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20H3z"/></svg></span>YeYe홈 · 새 메모<span class="t">09:31</span></div>
+                        <b>기범님이 메모를 남겼어요 🔒</b>
+                        <p>퇴근길 장보기 (4개)<br><span style="color:var(--muted);font-size:12px">🔔 오늘 18:00 알림</span></p>
+                    </div>
+                </div>
+            </div></div>
+            <div class="cap">⑤ 휴대폰 알림 (예예 휴대폰)<small>위: 정한 시각 알림 (사진이 있으면 작게) · 아래: 받자마자 오는 알림<br>'1시간 뒤 다시'·'내일 아침'은 누른 사람에게만 다시 울림</small></div>
+        </div>
+
+        <!-- ⑥ 메모 설정 -->
+        <div class="shot">
+            <div class="phone"><div class="screen">
+                <div class="status"><span>9:41</span><span>● ▲ ▮</span></div>
+                <div class="tabs" data-on="3"></div>
+                <div class="body">
+                    <div class="ttl"><b>메모 설정</b></div>
+                    <div class="card">
+                        <div class="head"><b>알림 (이 휴대폰)</b></div>
+                        <div class="srow"><span class="n">메모 알림<small>정한 시각이 되면 알려 줘요</small></span><span class="tgl on"></span></div>
+                        <div class="srow"><span class="n">새 메모 알림<small>나에게 메모가 오면 바로</small></span><span class="tgl on"></span></div>
+                        <div class="srow"><span class="n">체크 알림<small>내 체크리스트를 다른 사람이 다 끝내면</small></span><span class="tgl on"></span></div>
+                        <div class="srow"><span class="n">'다시 알림' 버튼</span><span class="v">1시간 뒤 · 내일 8시</span><span class="chev">›</span></div>
+                    </div>
+                    <div class="card">
+                        <div class="head"><b>지난 메모</b></div>
+                        <div class="srow"><span class="n">끝냈거나 울린 메모<small>30일이 지나면 저절로 지워요 (고정한 건 빼고)</small></span><span class="v">30일</span><span class="chev">›</span></div>
+                        <div class="srow"><span class="n">지난 메모 보기</span><span class="v">14개</span><span class="chev">›</span></div>
+                    </div>
+                    <div class="card ghost">
+                        <div class="head"><b>홈 탭</b></div>
+                        <div class="srow"><span class="n">홈에 메모 카드 보이기</span><span class="tgl on"></span></div>
+                    </div>
+                </div>
+                <div class="bottom" data-bb="2"></div>
+            </div></div>
+            <div class="cap">⑥ 메모 탭 · 설정<small>메모 탭 아래 메뉴: 메모 · 지난 메모 · 설정 (가계부·근무표와 같은 모양)<br>알림 켜기는 휴대폰마다</small></div>
+        </div>
+    </div>
+
+    <div class="notes">
+        <h2>바뀐 점 (1차 시안 대비)</h2>
+        <ul>
+            <li><b>자리</b> 위쪽 탭 <b>홈 · 가계부 · 근무표 · 메모 · 게임</b>. 좌우로 밀어 넘기기도 이 순서. 홈 탭 아래 메뉴는 원래대로 홈 · 설정.</li>
+            <li><b>홈 탭 카드</b> 1차 시안의 메모 카드(새 메모·곧 울릴 알림·고정 3개)는 그대로 두고, 누르면 메모 탭으로 넘어가요. 메모 설정에서 끌 수 있어요.</li>
+            <li><b>받는 사람</b> 고르면 <b>그 사람과 쓴 사람만</b> 보고 알림도 그 사람에게만. 안 고르면 모두가 보고 모두에게 알림.</li>
+            <li><b>체크리스트</b> 볼 수 있는 사람 누구나 체크·해제, 누가 언제 했는지 표시. 다 끝나면 쓴 사람에게 알림, 메모는 지난 메모로.</li>
+            <li><b>사진</b> 메모마다 4장까지, 가계부 사진처럼 휴대폰에서 줄여 올림. 목록엔 작은 썸네일, 누르면 크게.</li>
+            <li><b>다시 알림</b> 알림의 '1시간 뒤 다시'·'내일 아침'은 누른 사람에게만 다시 울려요. 메모 열기의 '알림 바꾸기'는 모두의 알림 시각을 바꿔요.</li>
+            <li><b>관리</b> 목록에서 왼쪽으로 밀어 고정·끝냄·지우기, 메모를 열어 고치기. 고치기·지우기는 쓴 사람(과 관리자), 체크·고정·끝냄은 볼 수 있는 사람 누구나.</li>
+        </ul>
+        <h2>만들 때</h2>
+        <ul>
+            <li><b>YeYe홈 앱 새 버전</b>이 필요해요: 위쪽 탭 하나 추가, 메모 알림 종류, 알림의 '1시간 뒤 다시'·'내일 아침' 버튼. 올리면 다들 열 때 저절로 업데이트.</li>
+            <li><b>서버</b>: 메모 표(받는 사람·체크 항목·사진·알림 시각·반복·읽음), 정한 시각에 보내는 알림은 근무표·가계부 알림과 같은 방식.</li>
+        </ul>
+    </div>
+</div>
+<script>
+const TABS = [
+    ['홈', '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'],
+    ['가계부', '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h13a2 2 0 0 1 0 4h-1"/>'],
+    ['근무표', '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'],
+    ['메모', '<path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4M8.5 12h7M8.5 16h5"/>'],
+    ['게임', '<rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M7 11v3M5.5 12.5h3M15.5 11.5h.01M17.5 13.8h.01"/>'],
+];
+const BB = [
+    ['메모', '<path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4M8.5 12h7M8.5 16h5"/>'],
+    ['지난 메모', '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/>'],
+    ['설정', '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>'],
+];
+document.querySelectorAll('.tabs').forEach(el => {
+    const on = +el.dataset.on;
+    el.innerHTML = TABS.map(([l, i], k) => `<div class="tab${k === on ? ' on' : ''}${k === 3 ? ' new-tab' : ''}"><svg viewBox="0 0 24 24">${i}</svg>${l}${k === 3 && on !== 3 ? '<span class="dot">1</span>' : ''}</div>`).join('');
+});
+document.querySelectorAll('.bottom').forEach(el => {
+    const on = +el.dataset.bb;
+    el.innerHTML = BB.map(([l, i], k) => `<div class="bb${k === on ? ' on' : ''}"><svg viewBox="0 0 24 24">${i}</svg>${l}</div>`).join('');
+});
+</script>
+</body>
+</html>

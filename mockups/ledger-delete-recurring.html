@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>반복 기록 지우기 시안</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#F4F5F7;--surface:#FFFFFF;--border:#E5E7EB;--divider:#F1F2F4;--soft:#F3F4F6;
+  --text:#111827;--muted:#5F6673;--faint:#8B919C;--bad:#DC2626;--bad-bg:#FEF2F2;
+  --brand:#111111;--brand-soft:#FFF3C4;--brand-line:#E0B400;
+  --font:'Noto Sans KR',-apple-system,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);padding:24px 16px 48px}
+h1{font-size:20px;margin:0 0 6px}
+.lead{color:var(--muted);font-size:14px;margin:0 0 24px;line-height:1.6;max-width:760px}
+.row{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.case{flex:1 1 320px;max-width:380px}
+.case h2{font-size:15px;margin:0 0 4px}
+.case p.note{font-size:13px;color:var(--muted);margin:0 0 12px;line-height:1.55}
+.phone{position:relative;background:#2b2f36;border-radius:26px;padding:10px;height:600px}
+.screen{position:relative;height:100%;background:var(--bg);border-radius:18px;overflow:hidden}
+.screen .fake{padding:14px}
+.fake .bar{height:12px;background:var(--border);border-radius:6px;margin:10px 0}
+.fake .bar.s{width:60%}
+.dim{position:absolute;inset:0;background:rgba(17,24,39,.45);display:flex;align-items:flex-end}
+.dlg{background:var(--surface);width:100%;border-radius:18px 18px 0 0;padding:20px 18px 18px}
+.dlg h3{margin:0 0 12px;font-size:17px}
+.entry{background:var(--soft);border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.6}
+.entry b{font-weight:700}
+.entry .sub{color:var(--muted);font-size:13px}
+.rp{display:inline-block;font-size:12px;background:var(--brand-soft);border:1px solid var(--brand-line);border-radius:999px;padding:0 8px;margin-left:4px}
+.opts{margin:14px 0 6px;display:flex;flex-direction:column;gap:8px}
+.opt{display:flex;gap:10px;border:1.5px solid var(--border);border-radius:12px;padding:11px 12px;cursor:pointer}
+.opt input{margin:3px 0 0;accent-color:var(--brand)}
+.opt .t{font-size:14px;font-weight:500}
+.opt .d{font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.5}
+.opt:has(input:checked){border-color:var(--brand);background:#FAFAFA}
+.warn{font-size:12.5px;color:var(--faint);margin:8px 0 14px}
+.btns{display:flex;gap:8px}
+.btns button{flex:1;font:inherit;font-size:15px;padding:12px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
+.btns .del{background:var(--bad);border-color:var(--bad);color:#fff;font-weight:700}
+.hint{font-size:12.5px;color:var(--brand);background:var(--brand-soft);border-radius:8px;padding:6px 9px;margin-top:10px}
+.spec{margin-top:32px;max-width:760px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 18px;font-size:14px;line-height:1.7}
+.spec h2{font-size:15px;margin:0 0 6px}
+.spec ul{margin:0;padding-left:18px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#111418;--surface:#1B1F24;--border:#30353D;--divider:#262A30;--soft:#242930;
+  --text:#F3F4F6;--muted:#A3A9B3;--faint:#7D838D;--brand:#F3F4F6;--brand-soft:#3A3217;--brand-line:#8A6F00}
+  .opt:has(input:checked){background:#20252B}}
+:root[data-theme="dark"]{--bg:#111418;--surface:#1B1F24;--border:#30353D;--divider:#262A30;--soft:#242930;
+  --text:#F3F4F6;--muted:#A3A9B3;--faint:#7D838D;--brand:#F3F4F6;--brand-soft:#3A3217;--brand-line:#8A6F00}
+</style>
+</head>
+<body>
+<h1>반복 결제로 이어진 기록 지우기</h1>
+<p class="lead">🔁 표시가 있는 기록(반복 결제를 만든 기록이거나 반복 결제가 넣은 기록)을 지울 때는 브라우저 확인 창 대신 아래 창을 띄워서 <b>반복 결제는 어떻게 할지</b> 함께 고르게 합니다. 🔁가 없는 기록은 지금처럼 "이 기록을 지울까요?" 확인 창만 띄워요.</p>
+
+<div class="row">
+  <div class="case">
+    <h2>① 반복을 만든 기록 · 이 반복으로 들어간 기록은 이것 하나</h2>
+    <p class="note">이번 태권도 중복과 같은 경우예요. 반복을 막 만들고 지우는 것이라 <b>“반복 결제도 지우기”가 미리 골라져</b> 있어요.</p>
+    <div class="phone"><div class="screen">
+      <div class="fake"><div class="bar"></div><div class="bar s"></div><div class="bar"></div><div class="bar s"></div></div>
+      <div class="dim"><div class="dlg">
+        <h3>이 기록을 지울까요?</h3>
+        <div class="entry"><b>11월 2일 · 태권도</b><span class="rp">🔁 매달 2일</span><br><span class="sub">교육 · 170,000원 · 나</span></div>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="a"><span><div class="t">이 기록만 지우기</div><div class="d">반복 결제는 남아서 12월 2일에 또 들어가요.</div></span></label>
+          <label class="opt"><input type="radio" name="a" checked><span><div class="t">반복 결제도 지우기</div><div class="d">12월 2일부터 더 들어가지 않아요.</div></span></label>
+        </div>
+        <div class="warn">지우면 되돌릴 수 없어요.</div>
+        <div class="btns"><button>취소</button><button class="del">지우기</button></div>
+      </div></div>
+    </div></div>
+  </div>
+
+  <div class="case">
+    <h2>② 반복이 여러 달 이어진 기록</h2>
+    <p class="note">12월 2일에 반복으로 들어간 태권도를 지우는 경우. 한 달만 빼는 일이 많아서 <b>“이 기록만 지우기”가 기본</b>이에요.</p>
+    <div class="phone"><div class="screen">
+      <div class="fake"><div class="bar"></div><div class="bar s"></div><div class="bar"></div><div class="bar s"></div></div>
+      <div class="dim"><div class="dlg">
+        <h3>이 기록을 지울까요?</h3>
+        <div class="entry"><b>12월 2일 · 태권도</b><span class="rp">🔁 매달 2일</span><br><span class="sub">교육 · 170,000원 · 나</span></div>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="b" checked><span><div class="t">이 기록만 지우기</div><div class="d">반복 결제는 그대로, 1월 2일에 또 들어가요.</div></span></label>
+          <label class="opt"><input type="radio" name="b"><span><div class="t">반복 결제도 그만두기</div><div class="d">1월 2일부터 안 들어가요. 지난 기록(11월 2일)은 남아요.</div></span></label>
+        </div>
+        <div class="warn">지우면 되돌릴 수 없어요.</div>
+        <div class="btns"><button>취소</button><button class="del">지우기</button></div>
+      </div></div>
+    </div></div>
+  </div>
+
+  <div class="case">
+    <h2>③ 같은 반복이 이미 있을 때 (덤)</h2>
+    <p class="note">기록을 넣으며 “매달 반복”을 켤 때, 금액·날짜·메모가 같은 반복 결제가 이미 있으면 저장 전에 알려 줘요. 중복의 원인 자체를 막는 장치예요.</p>
+    <div class="phone"><div class="screen">
+      <div class="fake"><div class="bar"></div><div class="bar s"></div><div class="bar"></div><div class="bar s"></div></div>
+      <div class="dim"><div class="dlg">
+        <h3>같은 반복 결제가 이미 있어요</h3>
+        <div class="entry"><b>태권도 · 매달 2일</b><span class="rp">🔁</span><br><span class="sub">교육 · 170,000원 · 다음 12월 2일</span></div>
+        <div class="hint">기록만 넣고 반복은 새로 만들지 않을까요?</div>
+        <div class="warn"></div>
+        <div class="btns"><button>반복도 만들기</button><button class="del" style="background:var(--brand);border-color:var(--brand);color:var(--surface)">기록만 넣기</button></div>
+      </div></div>
+    </div></div>
+  </div>
+</div>
+
+<div class="spec">
+  <h2>동작 정리</h2>
+  <ul>
+    <li>🔁 기록을 지울 때만 이 창이 뜨고, 나머지 지우기는 지금 확인 창 그대로예요.</li>
+    <li>기본 선택: 그 반복으로 들어간 기록이 지우는 것 하나뿐이면 “반복도 지우기”, 아니면 “이 기록만”.</li>
+    <li>“반복도 지우기”를 고르면 기록 삭제와 반복 결제 삭제를 한 번에 처리해요. 다른 달 기록은 그대로 남아요.</li>
+    <li>③은 선택 사항이에요. ①·②만 해도 이번 같은 일은 지울 때 바로 정리돼요.</li>
+  </ul>
+</div>
+</body>
+</html>

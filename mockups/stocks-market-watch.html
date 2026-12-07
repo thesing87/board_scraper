@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>주식 시장 지표·관심 종목 시안</title>
+<style>
+/* 주식 화면(stocks.css)의 색·글꼴·카드 그대로. 오름 빨강(+), 내림 파랑(−) */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4; --soft: #F3F4F6;
+    --text: #111827; --muted: #5F6673; --faint: #8B919C; --brand: #C8463D;
+    --up: #C8302B; --down: #1D5FD1; --hl: #EEF3FE; --up-bg: #FDECEC; --down-bg: #E6EEFC;
+    --new: #B45309; --star: #F5A524;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #E6E8EC; color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1560px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.65; max-width: 980px; }
+.lead b { color: var(--text); }
+.phones { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; }
+.shot { display: flex; flex-direction: column; gap: 10px; align-items: center; width: 360px; max-width: 100%; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; }
+.cap small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+.phone { width: 100%; border-radius: 34px; background: #111; padding: 10px; box-shadow: 0 20px 40px -20px rgba(0,0,0,.45); }
+.screen { border-radius: 26px; overflow: hidden; background: var(--bg); padding: 12px 12px 18px; min-height: 680px; position: relative; }
+
+button { font: inherit; color: inherit; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
+.sec { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 13px 14px; margin-bottom: 10px; }
+.lbl { font-size: 13px; color: var(--muted); }
+.big { font-size: 26px; font-weight: 700; letter-spacing: -0.3px; margin: 4px 0 6px; font-variant-numeric: tabular-nums; }
+.line { font-size: 13.5px; margin-top: 2px; }
+.line b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.up { color: var(--up); } .down { color: var(--down); }
+.foot { margin: 10px 0 0; font-size: 11.5px; color: var(--faint); line-height: 1.55; }
+.back { height: 32px; margin-bottom: 8px; font-size: 13px; }
+.sum-top { display: flex; justify-content: space-between; align-items: center; }
+.link-btn { height: auto; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; }
+.ghost { opacity: .45; }
+.head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.head b { font-size: 15px; }
+.new { outline: 2px dashed #F2C14E; outline-offset: 3px; border-radius: 14px; }
+
+/* ── 시장 지표 줄: 가로로 밀리는 작은 카드 ── */
+.mkt { display: flex; gap: 6px; overflow-x: auto; margin: 0 -12px 10px; padding: 0 12px 2px; scrollbar-width: none; }
+.mkt::-webkit-scrollbar { display: none; }
+.mk { flex: 0 0 auto; width: 112px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px 7px; cursor: pointer; }
+.mk .t { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--muted); }
+.mk .t .dot { width: 6px; height: 6px; border-radius: 50%; background: #22A06B; }
+.mk .t .dot.off { background: #C3C7CE; }
+.mk .p { font-size: 15px; font-weight: 700; letter-spacing: -0.3px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.mk .c { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mk svg { display: block; width: 100%; height: 20px; margin-top: 3px; }
+.mk.fx { background: #FBFAF5; }
+
+/* ── 목록 줄 (stocks.css .row 그대로) ── */
+.row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 6px; margin: 0 -6px; border-top: 1px solid var(--divider); }
+.row .n { min-width: 0; }
+.row .n b { font-weight: 600; }
+.row .n small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.row .v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.row .v .pp { font-size: 15px; font-weight: 700; letter-spacing: -0.2px; }
+.row .v small { display: block; margin-top: 2px; font-size: 12px; }
+.chip-rate { display: inline-block; margin-left: 3px; padding: 1px 6px; border-radius: 5px; font-size: 12px; font-weight: 700; vertical-align: 1px; }
+.chip-rate.up { background: var(--up-bg); color: var(--up); }
+.chip-rate.down { background: var(--down-bg); color: var(--down); }
+.tag { font-size: 10.5px; font-weight: 400; padding: 1px 5px; border-radius: 4px; background: var(--soft); color: var(--muted); margin-left: 4px; vertical-align: 1px; }
+.tag.hold { background: #FFF6D6; color: var(--new); }
+.star { color: var(--star); }
+.star-btn { width: 34px; height: 34px; padding: 0; border: 0; background: none; font-size: 20px; line-height: 1; color: #C3C7CE; }
+.star-btn.on { color: var(--star); }
+.chips { display: flex; gap: 6px; }
+.chips button { height: 28px; padding: 0 11px; border-radius: 999px; font-size: 12.5px; color: var(--muted); }
+.chips button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.mini-btn { height: 28px; padding: 0 10px; font-size: 12.5px; border-radius: 999px; color: var(--muted); }
+.spark { width: 56px; height: 22px; flex: 0 0 56px; }
+.w-open { display: flex; justify-content: space-between; align-items: center; width: 100%; height: auto; margin-top: 10px; padding: 10px 0 0;
+    border: 0; border-top: 1px solid var(--divider); border-radius: 0; background: none; font-size: 14px; text-align: left; }
+.w-open small { font-size: 12px; color: var(--muted); }
+.w-open .chev { color: var(--faint); font-size: 18px; line-height: 1; }
+.rows-ghost { height: 150px; background: repeating-linear-gradient(180deg, var(--surface) 0 52px, var(--divider) 52px 53px); border-radius: 14px; border: 1px solid var(--border); }
+
+/* ── 찾기 창 ── */
+.sheet-bg { position: absolute; inset: 0; background: rgba(17,24,39,.42); display: flex; align-items: flex-end; }
+.sheet { width: 100%; background: var(--surface); border-radius: 16px 16px 0 0; padding: 14px 14px 18px; max-height: 92%; overflow: hidden; }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.sheet-head b { font-size: 16px; }
+.x { border: 0; background: none; font-size: 16px; color: var(--muted); padding: 0 4px; }
+.search { display: flex; align-items: center; gap: 6px; height: 40px; border: 1.5px solid var(--text); border-radius: 10px; padding: 0 10px; font-size: 14px; }
+.search .ph { color: var(--text); }
+.search .cur { width: 1.5px; height: 18px; background: var(--text); margin-left: -4px; }
+.res-head { font-size: 12px; color: var(--faint); margin: 12px 0 2px; }
+.res .row { padding: 9px 4px; margin: 0 -4px; }
+.res .row .v { display: flex; align-items: center; gap: 4px; }
+.res .row .v .pv { text-align: right; }
+.res .row .v .pv .pp { font-size: 14px; }
+.hl { background: #FFF3BF; border-radius: 2px; }
+.toast { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--text); color: #fff; font-size: 12.5px; padding: 8px 14px; border-radius: 999px; white-space: nowrap; }
+.toast u { color: #FFD666; text-decoration: none; margin-left: 8px; font-weight: 700; }
+
+/* ── 상세 ── */
+.d-title { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.d-title b { font-size: 17px; }
+.d-title span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.chart { margin: 10px 0 6px; height: 160px; position: relative; }
+.chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.ranges { display: flex; justify-content: space-between; gap: 4px; }
+.ranges button { flex: 1; height: 30px; padding: 0; border: 0; background: none; border-radius: 999px; font-size: 12.5px; color: var(--muted); }
+.ranges button.on { background: var(--soft); color: var(--text); font-weight: 700; }
+.kv { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; }
+.kv span:first-child { color: var(--muted); }
+.kv span:last-child { font-variant-numeric: tabular-nums; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.empty-hold { text-align: center; color: var(--muted); font-size: 13px; padding: 6px 0 2px; line-height: 1.6; }
+.empty-hold button { margin-top: 8px; height: 32px; font-size: 13px; }
+
+.notes { max-width: 1120px; margin: 32px auto 0; background: var(--surface); border-radius: 16px; padding: 18px 20px; line-height: 1.7; font-size: 13.5px; }
+.notes h2 { font-size: 15px; margin: 14px 0 6px; }
+.notes h2:first-child { margin-top: 0; }
+.notes ul { margin: 0; padding-left: 18px; }
+.notes .q { color: var(--new); font-weight: 700; }
+
+/* 아래 메뉴 (tabbar.css 그대로) */
+.screen.tb { padding-bottom: 72px; }
+.tabbar { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #E5E7EB; display: flex; }
+.tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 56px; padding: 0; border: 0; border-radius: 0; background: none; color: #5F6673; font-size: 11px; }
+.tabbar button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tabbar button.on { color: #111; font-weight: 700; }
+.tabbar button.on svg { stroke-width: 2.4; }
+.tabbar.new { outline-offset: -3px; border-radius: 0 0 26px 26px; }
+.find { display: flex; align-items: center; gap: 6px; height: 40px; border: 1px solid var(--border); border-radius: 10px; padding: 0 10px; font-size: 14px; color: var(--faint); background: var(--surface); margin-bottom: 10px; }
+.find.on { border: 1.5px solid var(--text); color: var(--text); }
+.grip { color: #C3C7CE; font-size: 14px; margin-right: 6px; letter-spacing: -2px; }
+.swipe { display: flex; margin: 0 -14px; overflow: hidden; }
+.swipe .row { flex: 0 0 100%; margin: 0; padding-left: 14px; padding-right: 14px; transform: translateX(-72px); background: #fff; }
+.swipe .del { flex: 0 0 72px; transform: translateX(-72px); background: #E5484D; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
+.tg { width: 100%; background: #DCE6EF; border-radius: 26px; padding: 14px 12px; min-height: 380px; }
+.bub { background: #fff; border-radius: 12px 12px 12px 4px; padding: 9px 12px; font-size: 13.5px; line-height: 1.55; margin-bottom: 10px; box-shadow: 0 1px 1px rgba(0,0,0,.08); }
+.bub .tm { display: block; text-align: right; font-size: 11px; color: var(--faint); margin-top: 2px; }
+.bub a { color: #2A7BC4; text-decoration: none; }
+
+/* 설정 (ledger.css .set-* 그대로) */
+.set-head { display: flex; align-items: center; gap: 10px; margin: 2px 2px 8px; font-size: 18px; font-weight: 700; }
+.set-cap { margin: 14px 4px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.set-cap:first-of-type { margin-top: 2px; }
+.set-grp { margin-bottom: 8px; border-radius: 14px; background: var(--surface); overflow: hidden; border: 1px solid var(--border); }
+.set-row { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 9px 14px; border-top: 1px solid var(--divider); font-size: 14px; }
+.set-row:first-child { border-top: 0; }
+.set-row .n { flex: 1; min-width: 0; }
+.set-row .n small { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.set-row .v { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.set-row .chev { color: var(--faint); font-size: 18px; }
+.set-row.sub { padding-left: 58px; min-height: 40px; background: #FAFAFB; }
+.set-row.dim { opacity: .45; }
+.sico { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 32px; height: 32px; border-radius: 9px; font-size: 17px; }
+.sw { flex: 0 0 auto; width: 44px; height: 26px; border-radius: 13px; background: #D1D5DB; position: relative; }
+.sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.sw.on { background: #22A06B; }
+.sw.on::after { left: 21px; }
+.lv { display: flex; gap: 4px; flex-wrap: wrap; }
+.lv span { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.lv span.on { background: var(--text); border-color: var(--text); color: #fff; font-weight: 700; }
+.ok { color: #22A06B; }
+.screen.scroll-cut { max-height: 900px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>주식 — 시장 지표 · 관심 종목 시안</h1>
+<p class="lead">주식 화면에 가계부·근무표와 같은 <b>아래 메뉴</b>(내 주식 · 관심 · 자산 추이 · 비중 · 설정)를 만들고, 관심 종목은 <b>관심</b> 탭에 둡니다. <b>시장 지표 줄</b>(코스피·코스닥·원/달러·나스닥·S&amp;P 500·원/100엔)은 내 주식·관심 탭 맨 위에 늘 보이고, <b>관심 종목도 급등락 알림</b>을 받아요. 노란 점선이 새로 생기거나 바뀌는 곳.</p>
+
+<div class="phones">
+
+<!-- ① 내 주식 탭 -->
+<div class="shot">
+<div class="cap">① 내 주식 탭<small>지금 목록 그대로 + 맨 위 시장 지표 줄 + 아래 메뉴. '비중 보기'·'자산 추이 보기' 줄은 메뉴로 옮겨 빠짐</small></div>
+<div class="phone"><div class="screen tb">
+    <div class="new" style="border-radius:12px;margin-bottom:10px"><div class="mkt" style="margin-bottom:0">
+        <div class="mk"><div class="t">코스피<i class="dot"></i></div><div class="p">2,684.32</div><div class="c up">▲ 18.40 +0.69%</div>
+            <svg viewBox="0 0 100 20" preserveAspectRatio="none"><polyline fill="none" stroke="#C8302B" stroke-width="1.6" points="0,15 10,14 20,16 30,12 40,13 50,10 60,11 70,8 80,9 90,6 100,5"/></svg></div>
+        <div class="mk"><div class="t">코스닥<i class="dot"></i></div><div class="p">742.18</div><div class="c down">▼ 3.05 −0.41%</div>
+            <svg viewBox="0 0 100 20" preserveAspectRatio="none"><polyline fill="none" stroke="#1D5FD1" stroke-width="1.6" points="0,6 10,7 20,5 30,9 40,8 50,11 60,10 70,12 80,13 90,12 100,14"/></svg></div>
+        <div class="mk fx"><div class="t">원/달러</div><div class="p">1,392.50</div><div class="c up">▲ 4.20 +0.30%</div>
+            <svg viewBox="0 0 100 20" preserveAspectRatio="none"><polyline fill="none" stroke="#C8302B" stroke-width="1.6" points="0,13 10,12 20,13 30,11 40,12 50,10 60,10 70,9 80,8 90,8 100,7"/></svg></div>
+        <div class="mk"><div class="t">나스닥<i class="dot off"></i></div><div class="p">19,240.11</div><div class="c up">▲ 0.84%</div>
+            <svg viewBox="0 0 100 20" preserveAspectRatio="none"><polyline fill="none" stroke="#C8302B" stroke-width="1.6" points="0,14 20,12 40,13 60,9 80,7 100,6"/></svg></div>
+    </div></div>
+    <section class="sec">
+        <div class="sum-top"><span class="lbl">총 평가금액</span><button class="link-btn">14:32 ↻</button></div>
+        <div class="big">48,215,300원</div>
+        <div class="line"><span class="lbl">총 수익</span> <b class="up">+5,120,400원 (+11.9%)</b></div>
+        <div class="line"><span class="lbl">오늘</span> <b class="up">+212,800원</b></div>
+        <div style="display:flex;height:8px;margin-top:12px;border-radius:4px;overflow:hidden"><i style="width:38%;background:#C8463D"></i><i style="width:24%;background:#E8915B"></i><i style="width:18%;background:#5B8DEF"></i><i style="width:20%;background:#C9CDD4"></i></div>
+    </section>
+    <section class="sec">
+        <div class="chips" style="margin-bottom:4px"><button class="on">전체</button><button>국내</button><button>해외</button></div>
+        <div class="row"><div class="n"><b>삼성전자</b><small>토스 · 120주</small></div><div class="v"><span class="pp">6,816,000원</span><small class="up">+812,400원 (+13.5%)</small></div></div>
+        <div class="row"><div class="n"><b>테슬라</b><small>토스 · 8주</small></div><div class="v"><span class="pp">4,120,300원</span><small class="down">−210,500원 (−4.9%)</small></div></div>
+        <div class="row ghost"><div class="n"><b>애플</b><small>키움증권 · 10주</small></div><div class="v"><span class="pp">3,402,900원</span><small class="up">+402,100원</small></div></div>
+    </section>
+    <nav class="tabbar new"><button class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>내 주식</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg><span>관심</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7 15l4-5 3 3 5-6"/></svg><span>자산 추이</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z"/></svg><span>비중</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>설정</span></button></nav>
+</div></div>
+</div>
+
+<!-- ② 관심 탭 -->
+<div class="shot">
+<div class="cap">② 관심 탭<small>찾기 칸 + 관심 종목 전체. ⋮⋮ 끌어서 순서, 왼쪽으로 밀어 빼기</small></div>
+<div class="phone"><div class="screen tb">
+    <div class="mkt">
+        <div class="mk"><div class="t">코스피<i class="dot"></i></div><div class="p">2,684.32</div><div class="c up">▲ 18.40 +0.69%</div>
+            <svg viewBox="0 0 100 20" preserveAspectRatio="none"><polyline fill="none" stroke="#C8302B" stroke-width="1.6" points="0,15 10,14 20,16 30,12 40,13 50,10 60,11 70,8 80,9 90,6 100,5"/></svg></div>
+        <div class="mk"><div class="t">코스닥<i class="dot"></i></div><div class="p">742.18</div><div class="c down">▼ 3.05 −0.41%</div>
+            <svg viewBox="0 0 100 20" preserveAspectRatio="none"><polyline fill="none" stroke="#1D5FD1" stroke-width="1.6" points="0,6 10,7 20,5 30,9 40,8 50,11 60,10 70,12 80,13 90,12 100,14"/></svg></div>
+        <div class="mk fx"><div class="t">원/달러</div><div class="p">1,392.50</div><div class="c up">▲ 4.20 +0.30%</div>
+            <svg viewBox="0 0 100 20" preserveAspectRatio="none"><polyline fill="none" stroke="#C8302B" stroke-width="1.6" points="0,13 10,12 20,13 30,11 40,12 50,10 60,10 70,9 80,8 90,8 100,7"/></svg></div>
+        <div class="mk"><div class="t">나스닥<i class="dot off"></i></div><div class="p">19,240.11</div><div class="c up">▲ 0.84%</div>
+            <svg viewBox="0 0 100 20" preserveAspectRatio="none"><polyline fill="none" stroke="#C8302B" stroke-width="1.6" points="0,14 20,12 40,13 60,9 80,7 100,6"/></svg></div>
+    </div>
+    <div class="find new">🔍 종목 찾아서 관심 종목에 넣기</div>
+    <section class="sec new">
+        <div class="head"><b><span class="star">★</span> 관심 종목 <small class="lbl">5</small></b><span class="lbl" style="font-size:12px">내가 정한 순서 ▾</span></div>
+        <div style="margin-top:6px"></div>
+        <div class="row"><div class="n"><b><span class="grip">⋮⋮</span>SK하이닉스</b><small>000660 · 코스피</small></div>
+        <svg class="spark" viewBox="0 0 56 22"><polyline fill="none" stroke="#C8302B" stroke-width="1.5" points="0,17 8,15 16,16 24,11 32,12 40,8 48,7 56,4"/></svg>
+        <div class="v"><span class="pp">198,400원</span><small><span class="chip-rate up">+3.12%</span></small></div></div>
+        <div class="row"><div class="n"><b><span class="grip">⋮⋮</span>엔비디아</b><small>NVDA · 나스닥 · 어제 밤</small></div>
+        <svg class="spark" viewBox="0 0 56 22"><polyline fill="none" stroke="#1D5FD1" stroke-width="1.5" points="0,5 8,6 16,8 24,7 32,11 40,12 48,14 56,15"/></svg>
+        <div class="v"><span class="pp">$138.25</span><small><span class="chip-rate down">−1.04%</span></small></div></div>
+        <div class="row"><div class="n"><b><span class="grip">⋮⋮</span>삼성전자</b><span class="tag hold">보유</span><small>005930 · 코스피</small></div>
+        <svg class="spark" viewBox="0 0 56 22"><polyline fill="none" stroke="#C8302B" stroke-width="1.5" points="0,14 8,13 16,15 24,12 32,12 40,10 48,11 56,9"/></svg>
+        <div class="v"><span class="pp">56,800원</span><small><span class="chip-rate up">+0.89%</span></small></div></div>
+        <div class="swipe"><div class="row"><div class="n"><b><span class="grip">⋮⋮</span>팔란티어</b><small>PLTR · 나스닥 · 어제 밤</small></div>
+            <svg class="spark" viewBox="0 0 56 22"><polyline fill="none" stroke="#1D5FD1" stroke-width="1.5" points="0,5 8,6 16,8 24,7 32,11 40,12 48,14 56,15"/></svg>
+            <div class="v"><span class="pp">$71.20</span><small><span class="chip-rate down">−2.31%</span></small></div></div><div class="del">빼기</div></div>
+        <div class="row"><div class="n"><b><span class="grip">⋮⋮</span>카카오</b><small>035720 · 코스피</small></div>
+        <svg class="spark" viewBox="0 0 56 22"><polyline fill="none" stroke="#C8302B" stroke-width="1.5" points="0,14 8,13 16,15 24,12 32,12 40,10 48,11 56,9"/></svg>
+        <div class="v"><span class="pp">41,350원</span><small><span class="chip-rate up">+0.24%</span></small></div></div>
+        <p class="foot" style="margin-top:6px">🔔 관심 종목도 오늘 ±5%·±10%를 넘으면 텔레그램으로 알려요</p>
+    </section>
+    <nav class="tabbar new"><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>내 주식</span></button><button class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg><span>관심</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7 15l4-5 3 3 5-6"/></svg><span>자산 추이</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z"/></svg><span>비중</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>설정</span></button></nav>
+</div></div>
+</div>
+
+<!-- ③ 찾기 -->
+<div class="shot">
+<div class="cap">③ 관심 탭에서 찾기<small>찾기 칸을 누르면 그 자리에서 결과. ☆를 누르면 바로 관심 종목에, 여러 개를 연달아</small></div>
+<div class="phone"><div class="screen tb">
+    <div class="find on">🔍 하이닉<i style="width:1.5px;height:18px;background:#111;margin-left:-4px"></i><span style="margin-left:auto;color:var(--muted);font-size:13px">취소</span></div>
+    <section class="sec">
+        <div class="res-head" style="margin-top:0">찾은 종목 · 국내·미국 전체</div>
+        <div class="res">
+            <div class="row"><div class="n"><b>SK<span class="hl">하이닉</span>스</b><small>000660 · 코스피</small></div>
+                <div class="v"><div class="pv"><span class="pp">198,400원</span><small class="up">+3.12%</small></div><button class="star-btn on" aria-label="관심 종목에서 빼기">★</button></div></div>
+            <div class="row"><div class="n"><b>SK<span class="hl">하이닉</span>스우</b><small>000665 · 코스피</small></div>
+                <div class="v"><div class="pv"><span class="pp">121,500원</span><small class="up">+1.84%</small></div><button class="star-btn" aria-label="관심 종목에 넣기">☆</button></div></div>
+            <div class="row"><div class="n"><b>KODEX SK<span class="hl">하이닉</span>스레버리지</b><small>국내 ETF</small></div>
+                <div class="v"><div class="pv"><span class="pp">15,230원</span><small class="up">+6.02%</small></div><button class="star-btn" aria-label="관심 종목에 넣기">☆</button></div></div>
+        </div>
+        <p class="foot">종목 이름을 누르면 상세(차트)</p>
+    </section>
+    <div class="toast" style="bottom:72px">SK하이닉스를 관심 종목에 넣었어요<u>되돌리기</u></div>
+    <nav class="tabbar"><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>내 주식</span></button><button class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg><span>관심</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7 15l4-5 3 3 5-6"/></svg><span>자산 추이</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z"/></svg><span>비중</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>설정</span></button></nav>
+</div></div>
+</div>
+<!-- ④ 관심 종목 상세 (보유 없음) -->
+<div class="shot">
+<div class="cap">④ 관심 종목 상세<small>지금 상세 화면 그대로, 제목 옆 ★. 갖고 있지 않으면 '내 보유' 대신 시세 요약</small></div>
+<div class="phone"><div class="screen tb">
+    <button class="back">‹ 목록</button>
+    <section class="sec">
+        <div class="d-title"><div><b>엔비디아</b><span>NVDA · 나스닥 · 관심 종목</span></div><button class="star-btn on" aria-label="관심 종목에서 빼기">★</button></div>
+        <div class="big">$138.25 <small class="lbl" style="font-size:13px;font-weight:400">≈ 192,510원</small></div>
+        <div class="line down"><b>▼ $1.45 (−1.04%)</b> <span class="lbl">어제 밤 종가</span></div>
+        <div class="chart"><svg viewBox="0 0 300 160" preserveAspectRatio="none">
+            <defs><linearGradient id="gd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1D5FD1" stop-opacity=".16"/><stop offset="1" stop-color="#1D5FD1" stop-opacity="0"/></linearGradient></defs>
+            <path d="M0,70 L20,62 40,74 60,58 80,50 100,64 120,44 140,40 160,52 180,36 200,30 220,46 240,58 260,62 280,72 300,78 L300,160 L0,160Z" fill="url(#gd)"/>
+            <polyline fill="none" stroke="#1D5FD1" stroke-width="2" points="0,70 20,62 40,74 60,58 80,50 100,64 120,44 140,40 160,52 180,36 200,30 220,46 240,58 260,62 280,72 300,78"/>
+        </svg></div>
+        <div class="ranges"><button>1일</button><button>1주</button><button class="on">1달</button><button>3달</button><button>1년</button><button>전체</button></div>
+    </section>
+    <section class="sec new">
+        <div class="head"><b style="font-size:14px">시세</b></div>
+        <div class="grid2" style="margin-top:4px">
+            <div class="kv"><span>시가</span><span>$139.10</span></div>
+            <div class="kv"><span>전일 종가</span><span>$139.70</span></div>
+            <div class="kv"><span>고가</span><span class="up">$140.02</span></div>
+            <div class="kv"><span>저가</span><span class="down">$137.40</span></div>
+            <div class="kv"><span>52주 최고</span><span>$152.89</span></div>
+            <div class="kv"><span>52주 최저</span><span>$86.62</span></div>
+        </div>
+    </section>
+    <section class="sec">
+        <div class="head"><b style="font-size:14px">내 보유</b></div>
+        <div class="empty-hold">갖고 있지 않은 종목이에요<br><button>＋ 다른 증권사 주식으로 추가</button></div>
+    </section>
+<nav class="tabbar"><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>내 주식</span></button><button class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg><span>관심</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7 15l4-5 3 3 5-6"/></svg><span>자산 추이</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z"/></svg><span>비중</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>설정</span></button></nav>
+</div></div>
+</div>
+
+<!-- ⑤ 지수 상세 -->
+<div class="shot">
+<div class="cap">⑤ 지수·환율 상세<small>맨 위 작은 카드를 누르면. 종목 상세와 같은 차트·기간</small></div>
+<div class="phone"><div class="screen tb">
+    <button class="back">‹ 목록</button>
+    <section class="sec">
+        <div class="d-title"><div><b>코스피</b><span>국내 지수 · 장 중 · 14:32</span></div></div>
+        <div class="big">2,684.32</div>
+        <div class="line up"><b>▲ 18.40 (+0.69%)</b> <span class="lbl">전날보다</span></div>
+        <div class="chart"><svg viewBox="0 0 300 160" preserveAspectRatio="none">
+            <defs><linearGradient id="gu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C8302B" stop-opacity=".14"/><stop offset="1" stop-color="#C8302B" stop-opacity="0"/></linearGradient></defs>
+            <line x1="0" y1="96" x2="300" y2="96" stroke="#8B919C" stroke-dasharray="3 3" stroke-width="1"/>
+            <path d="M0,96 L15,100 30,92 45,94 60,86 75,88 90,80 105,84 120,74 135,70 150,76 165,64 180,60 195,66 210,54 225,50 240,56 255,46 270,44 285,40 300,38 L300,160 L0,160Z" fill="url(#gu)"/>
+            <polyline fill="none" stroke="#C8302B" stroke-width="2" points="0,96 15,100 30,92 45,94 60,86 75,88 90,80 105,84 120,74 135,70 150,76 165,64 180,60 195,66 210,54 225,50 240,56 255,46 270,44 285,40 300,38"/>
+        </svg></div>
+        <div class="ranges"><button class="on">1일</button><button>1주</button><button>1달</button><button>3달</button><button>1년</button><button>전체</button></div>
+        <p class="foot">점선은 전날 종가</p>
+    </section>
+    <section class="sec">
+        <div class="head"><b style="font-size:14px">다른 지표</b></div>
+        <div class="row" style="margin-top:6px"><div class="n"><b>코스닥</b></div><div class="v"><span class="pp" style="font-size:14px">742.18</span> <span class="chip-rate down">−0.41%</span></div></div>
+        <div class="row"><div class="n"><b>나스닥</b><small>어제 밤 마감</small></div><div class="v"><span class="pp" style="font-size:14px">19,240.11</span> <span class="chip-rate up">+0.84%</span></div></div>
+        <div class="row"><div class="n"><b>S&amp;P 500</b><small>어제 밤 마감</small></div><div class="v"><span class="pp" style="font-size:14px">6,012.40</span> <span class="chip-rate up">+0.52%</span></div></div>
+        <div class="row"><div class="n"><b>원/달러</b><small>매매기준율</small></div><div class="v"><span class="pp" style="font-size:14px">1,392.50</span> <span class="chip-rate up">+0.30%</span></div></div>
+        <div class="row"><div class="n"><b>원/100엔</b></div><div class="v"><span class="pp" style="font-size:14px">928.71</span> <span class="chip-rate down">−0.12%</span></div></div>
+    </section>
+<nav class="tabbar"><button class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>내 주식</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg><span>관심</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7 15l4-5 3 3 5-6"/></svg><span>자산 추이</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z"/></svg><span>비중</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>설정</span></button></nav>
+</div></div>
+</div>
+
+
+<!-- ⑥ 텔레그램 -->
+<div class="shot">
+<div class="cap">⑥ 관심 종목 급등락 알림<small>보유 종목 알림과 같은 텔레그램 대화방, 같은 기준(±5%·±10%, 단계마다 하루 한 번)</small></div>
+<div class="phone"><div class="tg">
+    <div class="bub">⭐ <b>관심</b> SK하이닉스 오늘 <b>+5.4%</b> (+5% 넘음)<br>현재가 207,500원 · 전날 196,900원<br><a>주식 화면에서 보기</a><span class="tm">10:42</span></div>
+    <div class="bub">⭐ <b>관심</b> 팔란티어 오늘 <b>−10.2%</b> (−10% 넘음)<br>현재가 $63.90 · 전날 $71.20<br><a>주식 화면에서 보기</a><span class="tm">23:51</span></div>
+    <div class="bub" style="opacity:.6">🚀 삼성전자 오늘 <b>+5.1%</b> (+5% 넘음)<br>평가 7,160,000원 · 총 수익 +1,156,400원 (+19.3%)<span class="tm">13:05</span></div>
+    <p class="foot" style="text-align:center">흐린 것은 지금도 오는 보유 종목 알림 — 관심 종목에도 있는 보유 종목은 이것 하나만</p>
+</div></div>
+</div>
+
+
+<!-- ⑦ 설정: 알림 -->
+<div class="shot">
+<div class="cap">⑦ 설정 탭 — 알림<small>알림마다 켜고 끔, 급등락은 기준 %도 고름. 맨 위 '주식 알림'을 끄면 모두 멈춤</small></div>
+<div class="phone"><div class="screen tb">
+    <div class="set-head">설정</div>
+    <p class="set-cap">텔레그램 알림</p>
+    <div class="set-grp new">
+        <div class="set-row"><span class="sico" style="background:#E1F5EE">🔔</span><span class="n"><b>주식 알림</b><small>끄면 아래 알림이 모두 멈춰요</small></span><i class="sw on"></i></div>
+    </div>
+    <div class="set-grp new">
+        <div class="set-row"><span class="sico" style="background:#FAEEDA">☀️</span><span class="n">아침 수익 현황<small>어제 하루 · 총 수익 · 종목별</small></span><span class="v">8시</span><i class="sw on"></i></div>
+        <div class="set-row"><span class="sico" style="background:#E6F1FB">🏁</span><span class="n">국내장 마감 결과<small>장 끝나고 10분 뒤</small></span><i class="sw on"></i></div>
+        <div class="set-row"><span class="sico" style="background:#FDECEC">🚀</span><span class="n">보유 종목 급등락</span><i class="sw on"></i></div>
+        <div class="set-row sub"><span class="n" style="font-size:12.5px;color:var(--muted);flex:0 0 auto;white-space:nowrap">기준</span><div class="lv"><span class="">±3%</span><span class="on">±5%</span><span class="on">±10%</span><span class="">±15%</span></div></div>
+        <div class="set-row"><span class="sico" style="background:#FFF6D6">⭐</span><span class="n">관심 종목 급등락</span><i class="sw on"></i></div>
+        <div class="set-row sub"><span class="n" style="font-size:12.5px;color:var(--muted);flex:0 0 auto;white-space:nowrap">기준</span><div class="lv"><span class="">±3%</span><span class="on">±5%</span><span class="on">±10%</span><span class="">±15%</span></div></div>
+        <div class="set-row"><span class="sico" style="background:#EEEDFE">📊</span><span class="n">내 주식 전체 급등락</span><i class="sw on"></i></div>
+        <div class="set-row sub"><span class="n" style="font-size:12.5px;color:var(--muted);flex:0 0 auto;white-space:nowrap">기준</span><div class="lv"><span class="">±2%</span><span class="on">±3%</span><span class="on">±6%</span><span class="">±10%</span></div></div>
+        <div class="set-row"><span class="sico" style="background:#E1F5EE">⚖️</span><span class="n">평단 돌파<small>본전 회복 · 평단 아래로</small></span><i class="sw on"></i></div>
+        <div class="set-row"><span class="sico" style="background:#F1EFE8">⚠️</span><span class="n">연결 오류<small>토스에서 시세를 못 받을 때</small></span><i class="sw on"></i></div>
+    </div>
+    <div class="set-grp new">
+        <div class="set-row"><span class="sico" style="background:#E6F1FB">🌙</span><span class="n">밤에는 조용히<small>이 시간 급등락은 소리 없이 보내요 (미국장)</small></span><i class="sw"></i></div>
+        <div class="set-row sub dim"><span class="n" style="font-size:12.5px;color:var(--muted)">시간</span><span class="v">23:00 ~ 07:00</span></div>
+    </div>
+    <nav class="tabbar new"><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>내 주식</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg><span>관심</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7 15l4-5 3 3 5-6"/></svg><span>자산 추이</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z"/></svg><span>비중</span></button><button class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>설정</span></button></nav>
+</div></div>
+</div>
+
+<!-- ⑧ 설정: 화면·연결 -->
+<div class="shot">
+<div class="cap">⑧ 설정 탭 — 아래로 내리면<small>시장 지표 고르기·순서, 화면 설정(이 기기), 연결 상태와 시험 알림</small></div>
+<div class="phone"><div class="screen tb">
+    <p class="set-cap">시장 지표 <small style="font-weight:400">· ⋮⋮ 끌어서 순서</small></p>
+    <div class="set-grp new">
+        <div class="set-row"><span class="grip">⋮⋮</span><span class="n">코스피</span><i class="sw on"></i></div>
+        <div class="set-row"><span class="grip">⋮⋮</span><span class="n">코스닥</span><i class="sw on"></i></div>
+        <div class="set-row"><span class="grip">⋮⋮</span><span class="n">원/달러</span><i class="sw on"></i></div>
+        <div class="set-row"><span class="grip">⋮⋮</span><span class="n">나스닥</span><i class="sw on"></i></div>
+        <div class="set-row"><span class="grip">⋮⋮</span><span class="n">S&amp;P 500</span><i class="sw on"></i></div>
+        <div class="set-row"><span class="grip">⋮⋮</span><span class="n">원/100엔</span><i class="sw on"></i></div>
+    </div>
+    <p class="set-cap">화면 <small style="font-weight:400">· 이 기기에만</small></p>
+    <div class="set-grp new">
+        <div class="set-row"><span class="sico" style="background:#F1EFE8">🙈</span><span class="n">금액 가리기<small>평가금액·수익을 ●●●로, 누르면 잠깐 보임 (등락률은 보임)</small></span><i class="sw"></i></div>
+        <div class="set-row"><span class="sico" style="background:#E6F1FB">💱</span><span class="n">해외 주식 금액<small>목록·상세에서</small></span><div class="lv"><span class="on">원화</span><span class="">달러</span></div></div>
+        <div class="set-row"><span class="sico" style="background:#FAEEDA">📌</span><span class="n">처음 여는 탭</span><span class="v">마지막에 본 탭</span><span class="chev">›</span></div>
+    </div>
+    <p class="set-cap">연결</p>
+    <div class="set-grp new">
+        <div class="set-row"><span class="sico" style="background:#E1F5EE">🔗</span><span class="n">토스증권<small class="ok">연결됨 · 14:32에 받음</small></span></div>
+        <div class="set-row"><span class="sico" style="background:#EEEDFE">✈️</span><span class="n">시험 알림 보내기<small>텔레그램 대화방으로 한 통</small></span><span class="chev">›</span></div>
+    </div>
+    <nav class="tabbar"><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>내 주식</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg><span>관심</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7 15l4-5 3 3 5-6"/></svg><span>자산 추이</span></button><button class=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z"/></svg><span>비중</span></button><button class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>설정</span></button></nav>
+</div></div>
+</div>
+</div>
+
+<div class="notes">
+<h2>이렇게 움직여요</h2>
+<ul>
+<li><b>아래 메뉴</b>: 내 주식 · 관심 · 자산 추이 · 비중 · 설정. 가계부·근무표와 같은 모양(tabbar.css), 마지막에 본 탭을 이 기기에 기억. 지금 합계 카드의 '비중 보기'·'자산 추이 보기' 줄은 메뉴로 옮겨서 빠지고 비중 막대만 남김. 상세 화면에서도 메뉴는 그대로.</li>
+<li><b>시장 지표 줄</b>: 코스피 · 코스닥 · 원/달러 · 나스닥 · S&amp;P 500 · 원/100엔 (정해 주신 대로). 내 주식·관심 탭 맨 위에, 가로로 밀어서 봄. 초록 점 = 장 열림. 누르면 ⑤ 상세.</li>
+<li><b>관심 탭</b>: 찾기 칸을 누르면 그 자리에서 국내·미국 전체 종목을 찾고 ☆로 넣고 뺌. 목록은 내가 정한 순서(⋮⋮ 끌기)나 오늘 등락순, 왼쪽으로 밀면 빼기. 가진 종목이면 '보유' 꼬리표.</li>
+<li>관심 종목은 가계부 관리자 계정마다 서버에 저장 (어느 기기에서든 같게). 텔레그램 대화방은 하나라 급등락은 모든 관리자의 관심 종목을 합쳐서 확인.</li>
+<li><b>급등락 알림</b>: 장이 열린 동안 관심 종목이 오늘 ±5%·±10%를 넘으면 단계마다 하루 한 번, '⭐ 관심' 표시. 보유 종목이기도 하면 지금 오는 보유 알림 하나만.</li>
+<li><b>설정 탭 — 알림</b>: '주식 알림' 하나로 전체를 끄고 켜고, 아침 현황·장 마감·보유/관심/전체 급등락·평단 돌파·연결 오류를 하나씩. 급등락은 기준 %를 두 개까지 고름(처음엔 지금과 같은 값). 아침 현황은 시각(7·8·9시)을 고름.
+  텔레그램 대화방이 하나라 알림 설정은 <b>관리자 모두가 같이 씀</b>(서버에 저장).</li>
+<li><b>밤에는 조용히</b>(새로 제안): 켜면 정한 시간에 오는 알림은 텔레그램 '소리 없이'로 보냄 — 미국장 급등락이 새벽에 울리지 않게. 처음엔 꺼 둠.</li>
+<li><b>설정 탭 — 화면</b>(새로 제안): 시장 지표 6개를 켜고 끄고 순서 바꾸기, 금액 가리기(밖에서 열 때), 해외 주식을 원화/달러로, 처음 여는 탭. 이 기기에만 기억.</li>
+<li><b>연결</b>: 토스증권 연결 상태(지금 목록 위 '키를 넣어 주세요' 안내도 여기로), 시험 알림 보내기.</li>
+</ul>
+<h2>구현 전에 확인할 것</h2>
+<ul>
+<li>지수(코스피·나스닥 등)는 토스 Open API에 시세가 없을 수 있어요. 없으면 공개 시세(네이버 증권 등)에서 받아 1분씩 기억 — 구현할 때 먼저 확인.</li>
+</ul>
+</div>
+</div>
+</body>
+</html>

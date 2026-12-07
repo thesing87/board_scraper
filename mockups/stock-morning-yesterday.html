@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>아침 알림 어제 수익 시안</title>
+<style>
+/* 아침 8시 텔레그램 주식 알림(stock_alerts.build_morning)에 '어제 하루' 묶음을 더한 시안. 텔레그램 대화방 모양 */
+:root {
+    --bg: #E6E8EC; --chat: #CFE0C9; --bubble: #FFFFFF; --text: #111827; --muted: #5F6673; --faint: #8B919C;
+    --up: #D2342C; --down: #1E5FD1; --hl: #FFF6D6; --hl-line: #E7C65A; --new: #B45309;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --bg: #15171B; --chat: #0E1621; --bubble: #182533; --text: #E8EAED; --muted: #A2A8B3; --faint: #7D8590;
+        --up: #FF6B63; --down: #6EA2FF; --hl: #2A2A1C; --hl-line: #8C7A33; --new: #F0A35E;
+    }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.65; }
+.lead b { color: var(--text); }
+.shots { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; }
+.shot { width: 360px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; }
+.cap small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+
+.chat { background: var(--chat); border-radius: 22px; padding: 16px 12px; min-height: 120px; }
+.msg { background: var(--bubble); border-radius: 14px 14px 14px 4px; padding: 9px 12px 6px; max-width: 100%;
+       font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; word-break: keep-all; box-shadow: 0 1px 1px rgba(0,0,0,.08); }
+.msg .time { display: block; text-align: right; font-size: 11px; color: var(--faint); margin-top: 2px; }
+.msg .link { color: #2A7FD4; }
+.new { background: var(--hl); border-left: 3px solid var(--hl-line); margin: 0 -12px; padding: 0 9px; display: block; }
+.up { color: var(--up); } .down { color: var(--down); }
+/* 텔레그램은 글자색을 못 바꿈: 시안에서도 색은 빼고, 차이는 ▲▼ 기호로만 보이게 (아래 '색 없음' 설명) */
+.mono .up, .mono .down { color: inherit; }
+
+.notes { max-width: 1080px; margin: 32px auto 0; background: var(--bubble); border-radius: 16px; padding: 18px 20px; line-height: 1.7; font-size: 13.5px; }
+.notes h2 { font-size: 15px; margin: 0 0 8px; }
+.notes ul { margin: 0; padding-left: 18px; }
+.notes li { margin: 2px 0; }
+.notes .q { color: var(--new); font-weight: 700; }
+.legend { display: inline-block; width: 12px; height: 12px; background: var(--hl); border-left: 3px solid var(--hl-line); vertical-align: -1px; margin-right: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>아침 주식 알림 · 어제 하루 수익</h1>
+<p class="lead">
+아침 8시 알림 맨 위에 <b>어제 하루 얼마 벌었는지</b>를 한 묶음으로 넣는 시안입니다. <span class="legend"></span>노란 줄이 새로 들어가는 부분.<br>
+어제 하루 = <b>어제 국내장</b>(어제 마감 때 남긴 자산 추이) + <b>지난밤 미국장</b>(지금 토스 값). 원래 따로 있던 '🇺🇸 지난밤 미국장' 줄은 이 묶음 안으로 옮깁니다.
+</p>
+
+<div class="shots mono">
+
+  <!-- 1. 평일 아침 -->
+  <div class="shot">
+    <div class="cap">① 화~금요일 아침<small>어제 국내장 + 지난밤 미국장을 합쳐 한 줄, 아래에 나라별·많이 오르내린 종목</small></div>
+    <div class="chat"><div class="msg">☀️ 아침 수익 현황 · 12/2 (수) 08:00
+
+<span class="new"><b>📅 어제 12/1 (화)  <span class="up">+182,300원 (+1.5%)</span></b>
+🇰🇷 국내장 <span class="up">+137,300원 (+1.9%)</span>
+🇺🇸 지난밤 미국장 <span class="up">+45,000원 (+0.9%)</span>
+▲ SK하이닉스 +4.2% · 삼성전자 +2.8% · NVIDIA +2.1%
+▼ 테슬라 −1.8% · 카카오 −0.6%
+</span>
+총 평가 <b>12,481,900원</b>
+총 수익 <b>+1,204,350원 (+10.7%)</b>
+
+<b>종목별 수익률</b>
+· 삼성전자 3,582,000원 · +18.2%
+· SK하이닉스 2,410,500원 · +31.4%
+· NVIDIA 2,105,300원 · +44.9%
+· 테슬라 1,690,200원 · −6.3%
+· Apple 1,402,800원 · +8.1%
+· 카카오 1,291,100원 · −12.7%<span class="time">08:00</span></div></div>
+  </div>
+
+  <!-- 2. 월요일 -->
+  <div class="shot">
+    <div class="cap">② 월요일 아침<small>어제(일)는 장이 없어서 지난 거래일(금) 결과를 보여 줌. 제목에 날짜를 꼭 적음</small></div>
+    <div class="chat"><div class="msg">☀️ 아침 수익 현황 · 12/7 (월) 08:00
+
+<span class="new"><b>📅 지난 금요일 12/4  <span class="down">−96,400원 (−0.8%)</span></b>
+🇰🇷 국내장 <span class="down">−121,000원 (−1.6%)</span>
+🇺🇸 금요일 밤 미국장 <span class="up">+24,600원 (+0.5%)</span>
+▲ Apple +1.9% · NVIDIA +0.7%
+▼ 카카오 −3.4% · SK하이닉스 −2.2% · 삼성전자 −1.1%
+</span>
+총 평가 <b>12,302,700원</b>
+총 수익 <b>+1,025,150원 (+9.1%)</b>
+
+<b>종목별 수익률</b>
+· 삼성전자 3,512,000원 · +15.9%
+· …<span class="time">08:00</span></div></div>
+  </div>
+
+  <!-- 3. 휴장일·주말 -->
+  <div class="shot">
+    <div class="cap">③ 한쪽만 열렸던 날 · 일요일<small>국내 휴장일엔 미국장 줄만, 둘 다 쉰 다음 날(일요일)은 묶음 없이 지금처럼</small></div>
+    <div class="chat"><div class="msg">☀️ 아침 수익 현황 · 10/10 (토) 08:00
+
+<span class="new"><b>📅 어제 10/9 (금)  <span class="up">+38,200원 (+0.8%)</span></b>
+🇰🇷 국내장 휴장 (한글날)
+🇺🇸 지난밤 미국장 <span class="up">+38,200원 (+0.8%)</span>
+▲ NVIDIA +2.4% · Apple +0.3%
+▼ 테슬라 −0.9%
+</span>
+총 평가 <b>11,960,400원</b>
+총 수익 <b>+682,850원 (+6.1%)</b>
+…<span class="time">08:00</span></div>
+    <div class="msg" style="margin-top:12px">☀️ 아침 수익 현황 · 12/6 (일) 08:00
+
+총 평가 <b>12,302,700원</b>
+총 수익 <b>+1,025,150원 (+9.1%)</b>
+
+<b>종목별 수익률</b>
+· …<span class="time">08:00</span></div></div>
+  </div>
+
+</div>
+
+<div class="notes">
+  <h2>정할 것 · 동작</h2>
+  <ul>
+    <li><b>숫자 출처</b>: 국내는 어제 마감 뒤 저장된 자산 추이(stock_history)의 종목별 오늘 손익, 미국은 아침 8시에 받은 토스 값(지난밤 정규장 결과). 둘 다 이미 있는 값이라 새로 받아 올 것은 없음.</li>
+    <li><b>수익률</b>: 어제 손익 ÷ (어제 시작 평가금액). 나라별 줄도 같은 방식. 사고판 돈은 손익에 넣지 않음(토스 일간 손익 기준).</li>
+    <li><b>▲▼ 종목</b>: 어제 등락률 큰 순서로 오른 것·내린 것 각각 최대 3개. 같은 종목이 증권사 여럿이면 하나로.</li>
+    <li><b>색</b>: 텔레그램은 글자색을 못 바꿔서 시안도 색 없이. 오르내림은 +/− 부호와 ▲▼로만 구분.</li>
+    <li><b>월요일</b>: '어제' 대신 '지난 금요일 12/4', 미국은 '금요일 밤 미국장'. 연휴 뒤 첫날도 같은 식으로 마지막 거래일.</li>
+    <li><b>일요일</b>: 토요일 아침에 이미 금요일 결과를 보냈으니 묶음 없음 (같은 내용 두 번 안 보냄).</li>
+    <li><span class="q">정함</span> ▲▼ 종목 줄까지 넣음 (시안 그대로).</li>
+  </ul>
+</div>
+</div>
+</body>
+</html>

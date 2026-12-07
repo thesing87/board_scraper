@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>메모 시간·알림 시안</title>
+<style>
+:root{--brand:#111;--brand-soft:#FFF3C4;--muted:#666;--faint:#999;--divider:#eee}
+body{margin:0;background:#f2f2f2;font-family:system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#111;padding:16px}
+h1{font-size:17px;margin:0 0 4px}p.d{font-size:13px;color:var(--muted);margin:0 0 16px;line-height:1.5}
+.wrap{display:flex;flex-wrap:wrap;gap:20px}
+.phone{width:360px;max-width:100%;background:#fff;border-radius:18px;padding:14px 16px 18px;box-shadow:0 6px 20px -8px rgba(0,0,0,.25)}
+.cap{font-size:13px;font-weight:700;margin-bottom:8px}
+.lbl{font-size:12px;color:var(--muted);margin:12px 0 5px;display:flex;justify-content:space-between}
+.lbl small{color:var(--faint)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.sg{border:1.5px solid #ddd;background:#fff;border-radius:999px;padding:6px 11px;font-size:13px}
+.sg.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+.date-box{display:flex;justify-content:space-between;align-items:center;height:40px;padding:0 10px;border:1.5px solid var(--brand);border-radius:10px;font-weight:700;font-size:14px;margin-top:8px}
+.when2{display:flex;gap:6px;margin-top:6px}
+.when2 div{flex:1;height:40px;border:1.5px solid var(--brand);border-radius:10px;font-weight:700;display:flex;align-items:center;padding:0 8px;font-size:14px}
+.new{outline:2px dashed #E0B400;outline-offset:4px;border-radius:8px}
+.cust{display:flex;gap:6px;margin-top:6px}
+.cust div{height:36px;border:1.5px solid var(--brand);border-radius:10px;display:flex;align-items:center;padding:0 10px;font-weight:700;font-size:14px}
+.hint{font-size:12.5px;color:#6B4E00;background:var(--brand-soft);border-radius:8px;padding:6px 9px;margin-top:8px}
+.push{margin-top:14px;border:1px solid #ddd;border-radius:12px;padding:9px 11px;font-size:13px;background:#fafafa}
+.push b{display:block;margin-bottom:2px}
+</style></head><body>
+<h1>메모 시간·알림</h1>
+<p class="d">지금의 '알림' 칸은 <b>'시간'</b>(이 메모를 할 때)으로 이름을 바꾸고, 그 밑에 <b>'알림'</b>(그 시간보다 얼마나 먼저 알려 줄지)을 따로 둡니다. 점선 상자가 새로 생기는 부분.<br>시간을 정하면 알림은 기본 '정시'(지금과 같음). 시간이 없으면 알림 줄은 숨김. 반복 메모도 매번 같은 만큼 먼저 보냅니다.</p>
+<div class="wrap">
+
+<div class="phone"><div class="cap">① 고르는 모습</div>
+<div class="lbl">시간 <small>이 메모를 할 때</small></div>
+<div class="seg"><span class="sg">없음</span><span class="sg">오늘 저녁</span><span class="sg">내일 아침</span><span class="sg on">직접</span></div>
+<div class="date-box">2026. 12. 3. (목) <span>📅</span></div>
+<div class="when2"><div>오후 3:00</div><div>한 번 ▾</div></div>
+<div class="new">
+<div class="lbl">알림 <small>여러 개 고를 수 있음</small></div>
+<div class="seg"><span class="sg">알림 없음</span><span class="sg on">정시</span><span class="sg">10분 전</span><span class="sg on">30분 전</span><span class="sg">1시간 전</span><span class="sg">3시간 전</span><span class="sg">하루 전</span><span class="sg">직접…</span></div>
+<div class="hint">🔔 12/3 (목) 오후 2:30, 오후 3:00에 알림</div>
+</div>
+</div>
+
+<div class="phone"><div class="cap">② '직접…'을 누르면</div>
+<div class="lbl">알림 <small>여러 개 고를 수 있음</small></div>
+<div class="seg"><span class="sg">알림 없음</span><span class="sg">정시</span><span class="sg">10분 전</span><span class="sg">30분 전</span><span class="sg">1시간 전</span><span class="sg">3시간 전</span><span class="sg">하루 전</span><span class="sg on">2시간 전 ✕</span></div>
+<div class="cust new"><div>2</div><div>시간 ▾</div><div style="color:var(--muted)">전</div><div style="background:var(--brand);color:#fff">넣기</div></div>
+<div class="hint">🔔 12/3 (목) 오후 1:00에 알림</div>
+<div class="push"><b>📝 휴대폰 알림 (먼저 알릴 때)</b>퇴근길 장보기 · <span style="color:var(--muted)">2시간 뒤 (오후 3:00)</span></div>
+<div class="push"><b>📋 목록 칩</b><span class="sg" style="background:var(--brand-soft);border:0">🕒 12/3 오후 3:00 · 🔔 2시간 전</span></div>
+</div>
+
+</div>
+</body></html>

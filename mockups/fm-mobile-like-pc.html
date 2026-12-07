@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>휴대폰 FM키워드 PC처럼</title>
+<style>
+body { margin: 0; padding: 16px; background: #f4f4f4; font: 13px/1.4 "Malgun Gothic", sans-serif; color: #333; }
+h1 { font-size: 16px; margin: 0 0 4px; }
+h2 { font-size: 14px; margin: 26px 0 6px; }
+p.note { margin: 6px 0 0; color: #555; font-size: 12px; max-width: 760px; }
+.row { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+.cap { font-size: 12px; color: #666; margin: 0 0 4px; }
+.phone { width: 340px; height: 460px; border: 8px solid #222; border-radius: 26px; background: #fff; position: relative; overflow: hidden; }
+.page { padding: 10px; color: #999; font-size: 12px; }
+.page div { border-bottom: 1px solid #eee; padding: 7px 0; }
+.dim { position: absolute; inset: 0; background: rgba(0,0,0,.35); }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; background: #FAECE7; border-top: 1px solid #F0997B; padding: 6px 10px 8px; color: #4A1B0C;
+  display: grid; grid-template-columns: minmax(0,1fr) 64px; gap: 8px; }
+.head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 12px; font-weight: 700; color: #993C1D; }
+.head .sp { flex: 1; }
+.groups, .chips { display: flex; gap: 6px; overflow: hidden; white-space: nowrap; }
+.groups { margin-bottom: 6px; }
+.gp { border: 1px solid #F0997B; background: #fff; color: #712B13; border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 700; }
+.gp.on { background: #712B13; border-color: #712B13; color: #fff; }
+.gp .n { color: #185FA5; margin-left: 3px; }
+.gp.on .n { color: #B5D4F4; }
+.chip { border: 1px solid #F5C4B3; border-radius: 999px; background: #fff; padding: 5px 12px; font-size: 12px; }
+.chip.cur { background: #712B13; color: #fff; }
+.mall { border: 1px solid #185FA5; background: #E6F1FB; color: #0C447C; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; }
+.mall.on { background: #185FA5; color: #fff; }
+.big { border-radius: 12px; background: #993C1D; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 700; }
+.big .a { font-size: 24px; line-height: 1; }
+.big .b { font-size: 11px; max-width: 58px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.big .p { font-size: 10px; font-weight: 400; color: #F5C4B3; }
+.cmini { position: absolute; left: 8px; right: 8px; bottom: 122px; background: #FFF6F2; border: 1px solid #F0997B; border-radius: 12px 12px 0 0; padding: 7px 12px;
+  display: flex; gap: 8px; align-items: center; font-size: 12px; }
+.cmini b { color: #712B13; }
+.cmini .nb { background: #185FA5; color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; }
+.cmini .nx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 122px; background: #fff; border-radius: 14px 14px 0 0; max-height: 260px; overflow: hidden; box-shadow: 0 -6px 20px rgba(74,27,12,.18); }
+.sheet .hd { background: #FFF6F2; border-bottom: 1px solid #F5C4B3; padding: 8px 10px; display: flex; gap: 8px; font-size: 12px; }
+.sheet .hd b { color: #712B13; flex: 1; }
+.sheet .it { padding: 7px 10px; border-bottom: 1px solid #FAECE7; font-size: 12px; }
+.hl { outline: 3px dashed #185FA5; outline-offset: 2px; }
+.gone { opacity: .35; text-decoration: line-through; }
+.arrow { align-self: center; font-size: 28px; color: #993C1D; }
+table { border-collapse: collapse; margin-top: 8px; font-size: 12px; background: #fff; }
+td, th { border: 1px solid #ddd; padding: 6px 10px; text-align: left; vertical-align: top; }
+th { background: #FAECE7; }
+</style></head><body>
+<h1>휴대폰 FM키워드 줄 — PC와 같은 방식으로</h1>
+<p class="note">PC 1.10.12·1.10.15와 같은 생각을 휴대폰에도: <b>묶음 이름 = 모아보기 단추</b>, <b>큰 다음 키워드 단추를 누르면 그 묶음 모아보기도 같이 옮겨 감</b>. 아래쪽 줄 생김새(오른쪽 64px 큰 단추, 윗줄 묶음 · 아랫줄 칩)는 그대로 둡니다.</p>
+
+<h2>1. 큰 다음 키워드 단추 — 모아보기가 따라옴</h2>
+<div class="row">
+  <div><p class="cap">누르기 전: '축구' 모아보기(접힌 줄)를 보는 중, 다음은 '야구 · 김도영'</p>
+  <div class="phone"><div class="page"><div>손흥민 검색 결과 …</div><div>…</div><div>…</div></div>
+    <div class="cmini"><b>축구</b><span class="nb">3</span><span class="nx">다음: 손흥민 멀티골 하이라이트</span><span>▴</span><span>✕</span></div>
+    <div class="bar"><div><div class="head">FM키워드<span class="sp"></span>▼</div>
+      <div class="groups"><span class="gp on">축구<span class="n">3</span></span><span class="gp">야구<span class="n">2</span></span><span class="gp">게임</span></div>
+      <div class="chips"><span class="chip cur">손흥민</span><span class="chip">이강인</span><span class="chip">김민재</span></div></div>
+      <div class="big hl"><span class="a">›</span><span class="b">김도영</span><span class="p">4/9</span></div></div></div></div>
+  <div class="arrow">→</div>
+  <div><p class="cap">누른 뒤: '김도영' 검색 + <b>야구 모아보기(접힌 줄)</b> + 아랫줄도 야구</p>
+  <div class="phone"><div class="page"><div>김도영 검색 결과 …</div><div>…</div><div>…</div></div>
+    <div class="cmini hl"><b>야구</b><span class="nb">2</span><span class="nx">다음: 김도영 40-40 달성</span><span>▴</span><span>✕</span></div>
+    <div class="bar"><div><div class="head">FM키워드<span class="sp"></span>▼</div>
+      <div class="groups"><span class="gp">축구<span class="n">3</span></span><span class="gp on">야구<span class="n">2</span></span><span class="gp">게임</span></div>
+      <div class="chips"><span class="chip cur">김도영</span><span class="chip">류현진</span><span class="chip">오타니</span></div></div>
+      <div class="big"><span class="a">›</span><span class="b">류현진</span><span class="p">5/9</span></div></div></div></div>
+</div>
+<p class="note">지금은 키워드만 바뀌고 모아보기는 '축구' 그대로 남습니다. 바꾼 뒤에는 PC처럼 그 키워드의 묶음 모아보기로 바뀝니다. 휴대폰은 화면이 좁아 <b>접힌 한 줄</b>로 열고(지금 화면이 바뀔 때와 같음), 누르면 펼쳐집니다. 같은 묶음 안에서 넘어갈 때는 모아보기를 건드리지 않습니다. 모아보기를 닫아 둔 상태여도 큰 단추로 넘어가면 그 묶음 모아보기가 접힌 줄로 열립니다(PC와 같음).</p>
+
+<h2>2. 묶음 이름 = 모아보기 단추 ('모아보기' 칩은 뺌)</h2>
+<div class="row">
+  <div><p class="cap">지금: 묶음 이름은 키워드 이동·아랫줄 접기, 모아보기는 칩 줄 맨 앞 따로</p>
+  <div class="phone"><div class="page"><div>손흥민 검색 결과 …</div></div>
+    <div class="bar"><div><div class="head">FM키워드<span class="sp"></span>▼</div>
+      <div class="groups"><span class="gp on">축구<span class="n">3</span></span><span class="gp">야구<span class="n">2</span></span><span class="gp">게임</span></div>
+      <div class="chips"><span class="mall hl">모아보기 3</span><span class="chip cur">손흥민</span><span class="chip">이강인</span></div></div>
+      <div class="big"><span class="a">›</span><span class="b">김도영</span><span class="p">4/9</span></div></div></div></div>
+  <div class="arrow">→</div>
+  <div><p class="cap">바꾼 뒤: '야구'를 누르면 → 야구 모아보기 펼침 + 아랫줄 야구 + 첫 키워드로</p>
+  <div class="phone"><div class="page"><div>김도영 검색 결과 …</div></div><div class="dim"></div>
+    <div class="sheet"><div class="hd"><b>야구 새 글 2</b><span>최신순 · 키워드별</span><span>▾ ✕</span></div>
+      <div class="it">김도영 40-40 달성</div><div class="it">류현진 복귀전 6이닝 무실점</div></div>
+    <div class="bar"><div><div class="head">FM키워드<span class="sp"></span>▼</div>
+      <div class="groups"><span class="gp">축구<span class="n">3</span></span><span class="gp on hl">야구<span class="n">2</span></span><span class="gp">게임</span></div>
+      <div class="chips"><span class="chip cur">김도영</span><span class="chip">류현진</span><span class="chip">오타니</span></div></div>
+      <div class="big"><span class="a">›</span><span class="b">류현진</span><span class="p">5/9</span></div></div></div></div>
+</div>
+<p class="note">PC 게시판 상자처럼: 이미 그 묶음 검색을 보고 있으면 이동 없이 모아보기만 열고, 그 묶음 모아보기가 열려 있으면 펼치기(접힌 줄이면) / 닫기. 칩 줄 맨 앞의 파란 '모아보기' 칩은 묶음 이름과 겹치므로 뺍니다. 그 대신 '아랫줄 접기'(같은 묶음을 다시 눌러 칩 줄 숨기기)는 없어지고, 줄 전체 숨기기 ▼만 남습니다.</p>
+
+<h2>정리</h2>
+<table>
+<tr><th></th><th>지금 (휴대폰)</th><th>바꾼 뒤 (휴대폰)</th><th>PC</th></tr>
+<tr><td>큰 다음 단추 / 다른 묶음으로 넘어감</td><td>검색만 이동, 모아보기 그대로</td><td>검색 이동 + 그 묶음 모아보기(접힌 줄) + 아랫줄도 그 묶음</td><td>검색 이동 + 그 묶음 모아보기 + 키워드 줄 펼침</td></tr>
+<tr><td>묶음 이름 누름</td><td>그 묶음 첫 키워드로 / 아랫줄 접기·펴기</td><td>모아보기 펼침 + 아랫줄 그 묶음 + 첫 키워드로 (열려 있으면 닫기)</td><td>같음</td></tr>
+<tr><td>'모아보기' 칩</td><td>있음</td><td>없음</td><td>없음</td></tr>
+</table>
+</body></html>

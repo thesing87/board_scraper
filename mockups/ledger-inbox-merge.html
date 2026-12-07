@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>결제 알림 묶음 시안</title>
+<style>
+/* 가계부 화면(ledger.css)의 색·글꼴·확인할 결제 카드 그대로 */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4; --soft: #F3F4F6;
+    --text: #111827; --muted: #5F6673; --faint: #8B919C; --bad: #DC2626;
+    --brand: #111111; --brand-soft: #FFF3C4;
+    --link: #0C447C; --new: #B45309;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #E6E8EC; color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1560px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.65; max-width: 980px; }
+.lead b { color: var(--text); }
+.phones { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; }
+.shot { display: flex; flex-direction: column; gap: 10px; align-items: center; width: 360px; max-width: 100%; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; }
+.cap small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+.cap .tag { display: inline-block; margin-right: 4px; padding: 1px 7px; border-radius: 999px; font-size: 11px; background: #FDECEC; color: #A32D2D; }
+.cap .tag.ok { background: #E1F5EE; color: #085041; }
+.phone { width: 100%; border-radius: 34px; background: #111; padding: 10px; box-shadow: 0 20px 40px -20px rgba(0,0,0,.45); }
+.screen { border-radius: 26px; overflow: hidden; background: var(--bg); padding: 12px 12px 18px; min-height: 640px; }
+
+button { font: inherit; color: inherit; height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
+button.small { height: 30px; padding: 0 10px; font-size: 12px; }
+.set-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 18px; font-weight: 700; }
+.set-back { width: 36px; padding: 0; font-size: 18px; }
+.set-head b { color: #854F0B; }
+
+.inbox { margin-bottom: 14px; padding: 10px 10px 4px; border-radius: 16px; background: #FAEEDA; color: #633806; }
+.inbox-head { display: flex; align-items: center; gap: 8px; padding: 0 4px 8px; font-size: 14px; }
+.inbox-head span { flex: 1; font-weight: 700; visibility: hidden; }
+.link-btn { height: auto; padding: 0; border: 0; background: none; color: #633806; font-size: 12.5px; }
+
+.ib { margin-bottom: 6px; border-radius: 12px; background: var(--surface); color: var(--text); overflow: hidden; }
+.ib.dupe { box-shadow: inset 3px 0 0 #E24B4A; }
+.ib-row { display: flex; align-items: center; gap: 10px; padding: 9px 8px 9px 10px; }
+.ib-m { flex: 1; min-width: 0; }
+.ib-m .shop { display: block; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-m small { display: block; font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib .amt { font-size: 13px; font-weight: 700; color: #A32D2D; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ib-ok, .ib-x { flex: 0 0 auto; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; font-size: 16px; line-height: 34px; }
+.ib-ok { background: var(--brand-soft); color: var(--brand); font-weight: 700; }
+.ib-ok:disabled { background: var(--soft); color: var(--faint); }
+.ib-x { background: none; color: var(--faint); }
+.ci { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%; font-size: 18px; line-height: 1; }
+.ci.none { background: var(--soft); color: var(--muted); }
+.ib .body { padding: 0 10px 10px; border-top: 1px solid var(--divider); }
+.ib .note { display: block; margin-top: 8px; font-size: 11px; color: var(--muted); }
+.ib .note.rec { color: #0F6E56; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 11px; border: 1.5px solid transparent; }
+.chip.on { border-color: currentColor; font-weight: 700; }
+.chip .dot { width: 7px; height: 7px; border-radius: 50%; }
+.cats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.edit { display: grid; grid-template-columns: minmax(0, 1fr) 118px; grid-template-areas: 'amt date' 'shop shop'; gap: 6px; margin-top: 8px; }
+.edit div { height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; line-height: 32px; overflow: hidden; white-space: nowrap; }
+.edit .a { grid-area: amt; } .edit .d { grid-area: date; } .edit .s { grid-area: shop; }
+.ib .raw { display: block; margin-top: 8px; padding: 4px 7px; border-radius: 6px; background: var(--soft); font-size: 10px; color: var(--faint); white-space: pre-wrap; word-break: break-all; }
+.btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+/* 새로: 묶음 한 줄 (반복 결제 줄 .ib-rp와 같은 자리·크기) */
+.ib-mg { margin: -4px 10px 8px 56px; font-size: 11px; color: var(--link); }
+.ib-mg b { font-weight: 600; }
+/* 새로: 펼친 칸의 '받은 알림' 목록 (원문 칸 자리) */
+.src { margin-top: 10px; }
+.src-h { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+.src-i { padding: 7px 8px; border-radius: 8px; background: var(--soft); margin-bottom: 5px; }
+.src-t { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; }
+.src-t .base { padding: 0 6px; border-radius: 999px; background: #E6F1FB; color: var(--link); font-size: 10px; font-weight: 600; line-height: 17px; }
+.src-t .time { margin-left: auto; font-weight: 400; color: var(--faint); font-size: 10.5px; }
+.src-i p { margin: 3px 0 0; font-size: 10px; color: var(--faint); white-space: pre-wrap; word-break: break-all; line-height: 1.45; }
+.src-a { display: flex; gap: 10px; margin-top: 5px; }
+.src-a button { height: auto; padding: 0; border: 0; background: none; font-size: 11px; color: var(--link); }
+.flash { box-shadow: 0 0 0 2px #378ADD; }
+.toast { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #1F2329; color: #fff; font-size: 12.5px; }
+.toast button { margin-left: auto; height: auto; padding: 0; border: 0; background: none; color: #FFD43B; font-size: 12.5px; }
+
+/* 휴대폰 알림창 */
+.shade { background: #2A2D33; min-height: 640px; padding: 14px 10px; }
+.shade .clock { color: #fff; font-size: 26px; font-weight: 300; padding: 6px 8px 14px; }
+.shade .grp { color: #B8BCC4; font-size: 11.5px; padding: 0 8px 6px; }
+.nt { background: #F3F4F6; border-radius: 18px; padding: 11px 14px; margin-bottom: 6px; }
+.nt.bad { box-shadow: inset 3px 0 0 #E24B4A; }
+.nt-h { display: flex; gap: 6px; font-size: 11px; color: var(--muted); }
+.nt-h .ap { font-weight: 600; color: #3C3F45; }
+.nt-t { font-size: 13.5px; font-weight: 700; margin-top: 3px; }
+.nt-b { font-size: 12px; color: #3C3F45; margin-top: 2px; line-height: 1.45; }
+.nt-b em { font-style: normal; color: var(--link); }
+.divider { height: 1px; background: #444850; margin: 14px 4px; }
+.lbl-w { color: #9AA0AA; font-size: 11px; padding: 0 8px 6px; }
+
+.notes { max-width: 980px; margin: 28px auto 0; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 20px; font-size: 13px; line-height: 1.7; }
+.notes h2 { font-size: 15px; margin: 0 0 6px; }
+.notes ul { margin: 0; padding-left: 18px; }
+.notes li { margin: 3px 0; }
+.notes code { background: var(--soft); padding: 0 4px; border-radius: 4px; font-size: 12px; }
+@media (max-width: 420px) { .wrap { padding: 16px 16px 32px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+    <h1>결제 알림 묶음 시안 — 같은 결제가 두세 번 들어오지 않게</h1>
+    <p class="lead">결제 한 번에 <b>네이버페이·카드사·온누리상품권</b>처럼 여러 앱의 알림이 오면, <b>같은 사람·같은 금액·5분 안·보낸 앱이 다른 것</b>을 서버가 하나로 묶어요.
+        확인할 결제에는 <b>한 줄만</b> 남고, 묶인 알림은 줄 아래 파란 한 줄로 알려 줘요. 줄을 펼치면 받은 알림을 모두 볼 수 있고, 잘못 묶였으면 <b>따로 나누기</b>로 원래대로 돌려요.
+        아래 결제는 실제로 대기함에 두 번씩 들어왔던 11/28 결제예요.</p>
+
+    <div class="phones">
+        <!-- ① 지금 -->
+        <div class="shot">
+            <div class="cap"><span class="tag">지금</span>결제 확인 — 같은 결제가 두 줄씩<small>네이버페이 알림과 카드사 알림이 글이 달라 둘 다 들어옴.<br>하나는 손으로 ✕ 버려야 함</small></div>
+            <div class="phone"><div class="screen">
+                <div class="set-head"><button class="set-back">←</button><span>결제 확인 <b>4건</b></span></div>
+                <section class="inbox">
+                    <div class="inbox-head"><span>확인할 결제</span><button class="link-btn">모두 확정 ›</button></div>
+                    <div class="ib dupe"><div class="ib-row"><span class="ci" style="background:#FBEAF0">☕</span>
+                        <span class="ib-m"><span class="shop">투썸플레이스경주감포항점</span><small>11/28 13:50 · 삼성 · 카페</small></span>
+                        <span class="amt">39,500원</span><button class="ib-ok">✓</button><button class="ib-x">✕</button></div></div>
+                    <div class="ib dupe"><div class="ib-row"><span class="ci" style="background:#FBEAF0">☕</span>
+                        <span class="ib-m"><span class="shop">투썸플레이스 경주감포항점</span><small>11/28 13:50 · 카드 · 카페</small></span>
+                        <span class="amt">39,500원</span><button class="ib-ok">✓</button><button class="ib-x">✕</button></div></div>
+                    <div class="ib dupe"><div class="ib-row"><span class="ci" style="background:#FAEEDA">🍽</span>
+                        <span class="ib-m"><span class="shop">푸른바다회센타</span><small>11/28 13:26 · 삼성 · 외식</small></span>
+                        <span class="amt">160,000원</span><button class="ib-ok">✓</button><button class="ib-x">✕</button></div></div>
+                    <div class="ib dupe"><div class="ib-row"><span class="ci" style="background:#FAEEDA">🍽</span>
+                        <span class="ib-m"><span class="shop">푸른바다회센타</span><small>11/28 13:26 · 카드 · 외식</small></span>
+                        <span class="amt">160,000원</span><button class="ib-ok">✓</button><button class="ib-x">✕</button></div></div>
+                </section>
+            </div></div>
+        </div>
+
+        <!-- ② 바뀐 뒤: 접힘 -->
+        <div class="shot">
+            <div class="cap"><span class="tag ok">바뀐 뒤</span>결제 확인 — 결제마다 한 줄<small>카드사 알림 내용(카드·시각)을 기준으로,<br>묶인 알림은 줄 아래 파란 한 줄</small></div>
+            <div class="phone"><div class="screen">
+                <div class="set-head"><button class="set-back">←</button><span>결제 확인 <b>2건</b></span></div>
+                <section class="inbox">
+                    <div class="inbox-head"><span>확인할 결제</span><button class="link-btn">모두 확정 ›</button></div>
+                    <div class="ib"><div class="ib-row"><span class="ci" style="background:#FBEAF0">☕</span>
+                        <span class="ib-m"><span class="shop">투썸플레이스경주감포항점</span><small>11/28 13:50 · 삼성 · 카페</small></span>
+                        <span class="amt">39,500원</span><button class="ib-ok">✓</button><button class="ib-x">✕</button></div>
+                        <div class="ib-mg">🔗 <b>네이버페이</b> 알림도 같은 결제라 묶었어요</div></div>
+                    <div class="ib"><div class="ib-row"><span class="ci" style="background:#FAEEDA">🍽</span>
+                        <span class="ib-m"><span class="shop">푸른바다회센타</span><small>11/28 13:26 · 삼성 · 외식</small></span>
+                        <span class="amt">160,000원</span><button class="ib-ok">✓</button><button class="ib-x">✕</button></div>
+                        <div class="ib-mg">🔗 <b>네이버페이</b> 알림도 같은 결제라 묶었어요</div></div>
+                    <div class="ib"><div class="ib-row"><span class="ci" style="background:#E1F5EE">🛒</span>
+                        <span class="ib-m"><span class="shop">수평적관계</span><small>12/1 12:02 · 카드 · 식료품</small></span>
+                        <span class="amt">4,300원</span><button class="ib-ok">✓</button><button class="ib-x">✕</button></div>
+                        <div class="ib-mg">🔗 <b>디지털온누리상품권</b> 알림도 같은 결제라 묶었어요</div></div>
+                </section>
+                <p class="lead" style="font-size:11.5px;margin:0 4px">세 앱에서 오면 "🔗 <b>네이버페이·온누리상품권</b> 알림 2개도 같은 결제라 묶었어요"</p>
+            </div></div>
+        </div>
+
+        <!-- ③ 펼침 -->
+        <div class="shot">
+            <div class="cap"><span class="tag ok">바뀐 뒤</span>줄을 눌러 펼침<small>원문 칸 자리에 '받은 알림 2개'.<br>기준으로 쓴 알림에 '이 내용으로', 다른 알림은 따로 나누기</small></div>
+            <div class="phone"><div class="screen">
+                <div class="set-head"><button class="set-back">←</button><span>결제 확인 <b>2건</b></span></div>
+                <section class="inbox">
+                    <div class="inbox-head"><span>확인할 결제</span><button class="link-btn">모두 확정 ›</button></div>
+                    <div class="ib"><div class="ib-row"><span class="ci" style="background:#FBEAF0">☕</span>
+                        <span class="ib-m"><span class="shop">투썸플레이스경주감포항점</span><small>11/28 13:50 · 삼성 · 카페</small></span>
+                        <span class="amt">39,500원</span><button class="ib-ok">✓</button><button class="ib-x">✕</button></div>
+                        <div class="ib-mg">🔗 <b>네이버페이</b> 알림도 같은 결제라 묶었어요</div>
+                        <div class="body">
+                            <span class="note rec">추천 카페 · '투썸플레이스' 6번</span>
+                            <div class="edit"><div class="a">39,500</div><div class="d">2026-11-28</div><div class="s">투썸플레이스경주감포항점</div></div>
+                            <div class="cats"><span class="chip on" style="background:#FBEAF0;color:#993556"><span class="dot" style="background:#D4537E"></span>카페</span>
+                                <span class="chip" style="background:#FAEEDA;color:#854F0B"><span class="dot" style="background:#EF9F27"></span>외식</span>
+                                <span class="chip" style="background:#E1F5EE;color:#0F6E56"><span class="dot" style="background:#1D9E75"></span>식료품</span>
+                                <span class="chip" style="background:#E6F1FB;color:#185FA5"><span class="dot" style="background:#378ADD"></span>교통</span></div>
+                            <div class="src">
+                                <div class="src-h">받은 알림 2개</div>
+                                <div class="src-i"><div class="src-t">삼성카드 <span class="base">이 내용으로</span><span class="time">13:50:41</span></div>
+                                    <p>(결제) 39,500원
+투썸플레이스경주감포항점 / 신용(일시불,5*2*) / 11.28 13:50 / 누적이용금액 1,003,312원</p></div>
+                                <div class="src-i"><div class="src-t">네이버페이<span class="time">13:50:39</span></div>
+                                    <p>투썸플레이스 경주감포항점에서 39,500원 결제되었습니다. (결제 수단: 카드 간편결제)</p>
+                                    <div class="src-a"><button>이 내용으로</button><button>따로 나누기</button></div></div>
+                            </div>
+                            <div class="btns"><button class="small">"투썸플레이스"는 늘 카페</button><button class="small">이런 알림 안 받기</button></div>
+                        </div></div>
+                </section>
+            </div></div>
+        </div>
+
+        <!-- ④ 따로 나눈 뒤 -->
+        <div class="shot">
+            <div class="cap"><span class="tag ok">바뀐 뒤</span>따로 나누기를 누른 뒤<small>네이버페이 알림이 바로 아래 새 줄로 나옴 (잠깐 파란 테두리).<br>5초 안에 되돌리기 → 다시 묶음</small></div>
+            <div class="phone"><div class="screen">
+                <div class="set-head"><button class="set-back">←</button><span>결제 확인 <b>3건</b></span></div>
+                <section class="inbox">
+                    <div class="inbox-head"><span>확인할 결제</span><button class="link-btn">모두 확정 ›</button></div>
+                    <div class="ib"><div class="ib-row"><span class="ci" style="background:#FBEAF0">☕</span>
+                        <span class="ib-m"><span class="shop">투썸플레이스경주감포항점</span><small>11/28 13:50 · 삼성 · 카페</small></span>
+                        <span class="amt">39,500원</span><button class="ib-ok">✓</button><button class="ib-x">✕</button></div></div>
+                    <div class="ib flash"><div class="ib-row"><span class="ci" style="background:#FBEAF0">☕</span>
+                        <span class="ib-m"><span class="shop">투썸플레이스 경주감포항점</span><small>11/28 13:50 · 카드 · 카페</small></span>
+                        <span class="amt">39,500원</span><button class="ib-ok">✓</button><button class="ib-x">✕</button></div></div>
+                    <div class="ib"><div class="ib-row"><span class="ci" style="background:#FAEEDA">🍽</span>
+                        <span class="ib-m"><span class="shop">푸른바다회센타</span><small>11/28 13:26 · 삼성 · 외식</small></span>
+                        <span class="amt">160,000원</span><button class="ib-ok">✓</button><button class="ib-x">✕</button></div>
+                        <div class="ib-mg">🔗 <b>네이버페이</b> 알림도 같은 결제라 묶었어요</div></div>
+                </section>
+                <div class="toast">네이버페이 알림을 따로 나눴어요<button>되돌리기</button></div>
+            </div></div>
+        </div>
+
+        <!-- ⑤ 휴대폰 금액 인식 알림 -->
+        <div class="shot">
+            <div class="cap">휴대폰 알림창 — 금액 인식 알림<small>지금은 결제 하나에 두 개.<br>바뀐 뒤엔 하나만, 묶였다는 말을 덧붙여 고침</small></div>
+            <div class="phone"><div class="shade">
+                <div class="clock">13:50</div>
+                <div class="lbl-w">지금</div>
+                <div class="nt bad"><div class="nt-h"><span class="ap">가계부 알림</span>· 방금</div>
+                    <div class="nt-t">39,500원 · 투썸플레이스경주감포항점</div><div class="nt-b">삼성 · 확인 대기함에 넣음 · 분류: 카페</div></div>
+                <div class="nt bad"><div class="nt-h"><span class="ap">가계부 알림</span>· 방금</div>
+                    <div class="nt-t">39,500원 · 투썸플레이스 경주감포항점</div><div class="nt-b">확인 대기함에 넣음 · 분류: 카페</div></div>
+                <div class="divider"></div>
+                <div class="lbl-w">바뀐 뒤</div>
+                <div class="nt"><div class="nt-h"><span class="ap">가계부 알림</span>· 방금</div>
+                    <div class="nt-t">39,500원 · 투썸플레이스경주감포항점</div><div class="nt-b">삼성 · 확인 대기함에 넣음 · 분류: 카페<br><em>🔗 네이버페이 알림과 같은 결제라 하나로</em></div></div>
+                <p style="color:#9AA0AA;font-size:11px;line-height:1.55;margin:10px 8px 0">네이버페이 알림이 먼저 와서 알림이 이미 떠 있으면 새로 띄우지 않고 <b style="color:#D5D8DD">그 알림을 고쳐</b> 카드사 내용(삼성·시각)으로 바꿈</p>
+            </div></div>
+        </div>
+    </div>
+
+    <div class="notes">
+        <h2>묶는 규칙 (화면 밖)</h2>
+        <ul>
+            <li><b>같은 결제로 보는 것:</b> 같은 사람 · 같은 금액 · 결제·취소 구분이 같음 · <b>5분 안</b> · <b>보낸 앱이 다름</b>. 가게 이름은 보지 않음 (네이버페이와 카드사 가맹점 이름이 다를 때가 있어서)</li>
+            <li><b>묶지 않는 것:</b> 같은 앱에서 같은 금액이 또 온 것(커피 두 잔 따로 결제 등), 이미 확정했거나 버린 결제</li>
+            <li><b>기준 내용:</b> 카드사 알림 우선 (카드 이름·시각이 정확). 네이버페이가 먼저 왔다가 카드사가 뒤에 오면 카드·시각을 카드사 것으로 바꿈. 이미 고른 분류·고친 금액·가게는 그대로</li>
+            <li><b>이 내용으로:</b> 묶인 다른 알림의 가게·카드·시각으로 바꿔 씀 (펼친 칸에서)</li>
+            <li><b>앱:</b> 서버로 보낼 때 어느 앱 알림인지 함께 보냄. 예전 앱은 글 모양으로 짐작 (카드 이름·'신용(일시불)' → 카드사, '네이버페이'·'간편결제' → 페이)</li>
+            <li>앱의 보낸 기록에는 "같은 결제로 묶음 (네이버페이 + 삼성카드)"로 남김</li>
+        </ul>
+    </div>
+</div>
+</body>
+</html>

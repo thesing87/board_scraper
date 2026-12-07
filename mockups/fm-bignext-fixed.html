@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>다음 키워드 고정 크기</title>
+<style>
+body { margin: 0; padding: 16px; background: #f4f4f4; font: 13px/1.4 "Malgun Gothic", sans-serif; color: #333; }
+h1 { font-size: 16px; margin: 0; }
+h2 { font-size: 14px; margin: 24px 0 4px; }
+h3 { font-size: 12px; color: #666; margin: 12px 0 4px; font-weight: 400; }
+p.note { margin: 6px 0 0; color: #666; font-size: 12px; }
+.bar { display: flex; gap: 10px; align-items: flex-start; background: #FAECE7; border: 1px solid #F0997B; border-radius: 10px; padding: 6px 12px; color: #4A1B0C; }
+.rows { display: flex; flex-direction: column; gap: 5px; flex: 1 1 auto; min-width: 0; }
+.boxes, .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.crow { padding-top: 5px; border-top: 1px dashed #F0997B; }
+.box { border: 1px solid #F0997B; border-radius: 999px; background: #fff; color: #712B13; font-size: 12px; font-weight: 700; padding: 3px 10px; }
+.box.open { background: #993C1D; color: #fff; border-color: #993C1D; }
+.chip { border: 1px solid #F5C4B3; border-radius: 999px; background: #fff; padding: 3px 10px; font-size: 12px; }
+.chip.cur { background: #712B13; color: #fff; }
+.side { display: flex; gap: 4px; padding-top: 2px; font-size: 12px; color: #993C1D; }
+.bignext { border: 0; border-radius: 12px; background: #993C1D; color: #fff; font: inherit; font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 7px; padding: 0 12px; box-sizing: border-box; flex: 0 0 auto; margin: -2px 2px -2px -6px; }
+.bignext .bn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
+.bignext .bp { font-size: 11px; font-weight: 400; color: #F5C4B3; }
+.bignext .arw { font-size: 22px; line-height: 1; }
+.now .bignext { align-self: stretch; max-width: 220px; }
+.fix .bignext { width: 150px; height: 56px; align-self: flex-start; }
+.hl { outline: 3px dashed #185FA5; outline-offset: 3px; }
+</style></head><body>
+<h1>PC 다음 키워드 단추 — 크기 고정</h1>
+
+<h2>지금 — 키워드 이름 길이·줄 수에 따라 크기가 바뀜</h2>
+<div class="now">
+<h3>짧은 이름, 키워드 줄 펼침</h3>
+<div class="bar">
+  <button class="bignext"><span class="bn">gpt</span><span class="bp">3/9</span><span class="arw">›</span></button>
+  <div class="rows"><div class="boxes"><span class="box open">▾ 축구 3</span><span class="box">▸ 야구</span><span class="box">▸ 게임 1</span></div>
+  <div class="chips crow"><span class="chip cur">손흥민</span><span class="chip">이강인</span><span class="chip">gpt</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<h3>긴 이름, 키워드 줄 접힘 (한 줄 높이)</h3>
+<div class="bar">
+  <button class="bignext"><span class="bn">테슬라 모델Y 주니퍼</span><span class="bp">4/9</span><span class="arw">›</span></button>
+  <div class="rows"><div class="boxes"><span class="box">▸ 축구 3</span><span class="box">▸ 야구</span><span class="box">▸ 게임 1</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+</div>
+
+<h2>바꾼 뒤 — 늘 폭 150px · 높이 56px</h2>
+<div class="fix">
+<h3>짧은 이름, 키워드 줄 펼침</h3>
+<div class="bar">
+  <button class="bignext hl"><span class="bn">gpt</span><span class="bp">3/9</span><span class="arw">›</span></button>
+  <div class="rows"><div class="boxes"><span class="box open">▾ 축구 3</span><span class="box">▸ 야구</span><span class="box">▸ 게임 1</span></div>
+  <div class="chips crow"><span class="chip cur">손흥민</span><span class="chip">이강인</span><span class="chip">gpt</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<h3>긴 이름, 키워드 줄 접힘</h3>
+<div class="bar">
+  <button class="bignext hl"><span class="bn">테슬라 모델Y 주니퍼</span><span class="bp">4/9</span><span class="arw">›</span></button>
+  <div class="rows"><div class="boxes"><span class="box">▸ 축구 3</span><span class="box">▸ 야구</span><span class="box">▸ 게임 1</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<h3>키워드 칩이 많아 여러 줄</h3>
+<div class="bar">
+  <button class="bignext hl"><span class="bn">이강인</span><span class="bp">2/14</span><span class="arw">›</span></button>
+  <div class="rows"><div class="boxes"><span class="box open">▾ 축구 3</span><span class="box">▸ 야구</span><span class="box">▸ 게임 1</span></div>
+  <div class="chips crow"><span class="chip cur">손흥민</span><span class="chip">이강인</span><span class="chip">김민재</span><span class="chip">황희찬</span><span class="chip">조규성</span><span class="chip">이재성</span><span class="chip">황인범</span><span class="chip">설영우</span><span class="chip">오현규</span><span class="chip">배준호</span><span class="chip">양민혁</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<p class="note">폭·높이 고정, 긴 이름은 "…"으로 줄임(마우스를 올리면 전체 이름). 키워드 줄이 접히면 단추가 줄보다 조금 높아져 줄이 단추만큼 늘어나고, 칩이 여러 줄이면 단추는 위에 붙음.</p>
+</div>
+
+<style>
+.stk .bignext { width: 150px; height: 56px; align-self: flex-start; }
+.stk .bignext .tx { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; flex: 1 1 auto; gap: 1px; }
+.stk .bignext .bn { max-width: 100%; font-size: 14px; }
+.stk .bignext .bp { font-size: 11px; }
+</style>
+<h2>이름 위 · 순번 아래 (폭 150px · 높이 56px)</h2>
+<div class="stk">
+<h3>짧은 이름, 키워드 줄 펼침</h3>
+<div class="bar">
+  <button class="bignext hl"><span class="tx"><span class="bn">gpt</span><span class="bp">3/9</span></span><span class="arw">›</span></button>
+  <div class="rows"><div class="boxes"><span class="box open">▾ 축구 3</span><span class="box">▸ 야구</span><span class="box">▸ 게임 1</span></div>
+  <div class="chips crow"><span class="chip cur">손흥민</span><span class="chip">이강인</span><span class="chip">gpt</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<h3>긴 이름, 키워드 줄 접힘</h3>
+<div class="bar">
+  <button class="bignext hl"><span class="tx"><span class="bn">테슬라 모델Y 주니퍼</span><span class="bp">4/9</span></span><span class="arw">›</span></button>
+  <div class="rows"><div class="boxes"><span class="box">▸ 축구 3</span><span class="box">▸ 야구</span><span class="box">▸ 게임 1</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<p class="note">이름 칸이 넓어져 긴 이름도 더 많이 보임. 화살표는 오른쪽 가운데.</p>
+</div>
+
+<style>
+.c2 .bignext { width: 150px; height: 56px; align-self: flex-start; padding: 0 8px 0 10px; gap: 6px; }
+.c2 .bignext .bn { flex: 1 1 auto; min-width: 0; text-align: center; font-size: 13px; line-height: 1.25; white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.c2 .bignext .rt { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 0; padding-left: 6px; border-left: 1px solid rgba(255,255,255,.25); }
+.c2 .bignext .arw { font-size: 20px; }
+.c2 .bignext .bp { font-size: 11px; }
+</style>
+<h2>이름 가운데·두 줄까지 · 오른쪽에 순번 (폭 150px · 높이 56px)</h2>
+<div class="c2">
+<h3>짧은 이름</h3>
+<div class="bar">
+  <button class="bignext hl"><span class="bn">gpt</span><span class="rt"><span class="arw">›</span><span class="bp">3/9</span></span></button>
+  <div class="rows"><div class="boxes"><span class="box open">▾ 축구 3</span><span class="box">▸ 야구</span><span class="box">▸ 게임 1</span></div>
+  <div class="chips crow"><span class="chip cur">손흥민</span><span class="chip">이강인</span><span class="chip">gpt</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<h3>긴 이름 (두 줄)</h3>
+<div class="bar">
+  <button class="bignext hl"><span class="bn">테슬라 모델Y 주니퍼</span><span class="rt"><span class="arw">›</span><span class="bp">4/9</span></span></button>
+  <div class="rows"><div class="boxes"><span class="box">▸ 축구 3</span><span class="box">▸ 야구</span><span class="box">▸ 게임 1</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<h3>아주 긴 이름 (두 줄 넘으면 …)</h3>
+<div class="bar">
+  <button class="bignext hl"><span class="bn">아이오닉5 N 라인 페이스리프트 시승기</span><span class="rt"><span class="arw">›</span><span class="bp">12/14</span></span></button>
+  <div class="rows"><div class="boxes"><span class="box">▸ 축구 3</span><span class="box">▸ 야구</span><span class="box">▸ 게임 1</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<p class="note">이름은 가운데 정렬, 두 줄까지(넘으면 …). 오른쪽 좁은 칸에 › 와 순번을 위아래로.</p>
+</div>
+</body></html>

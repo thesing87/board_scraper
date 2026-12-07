@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>메모 쉽게 쓰기 시안</title>
+<style>
+:root{--brand:#111;--soft:#FFF3C4;--line:#E0B400;--muted:#666;--faint:#999;--bg:#F4F5F7;--div:#eee}
+*{box-sizing:border-box}
+body{margin:0;background:#e9e9ec;font-family:system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#111;padding:16px}
+h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:26px 0 6px}
+p.d{font-size:13px;color:var(--muted);margin:0 0 12px;line-height:1.55;max-width:760px}
+.wrap{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.ph{width:340px;max-width:100%;background:var(--bg);border-radius:20px;overflow:hidden;box-shadow:0 6px 20px -8px rgba(0,0,0,.3);position:relative}
+.cap{font-size:12px;font-weight:700;padding:8px 12px;background:#fff;border-bottom:1px solid var(--div)}
+.cap.old{color:#a33}.cap.new{color:#1a7a3a}
+.in{padding:10px 12px 14px}
+/* sheet */
+.sheet{background:#fff;border-radius:16px 16px 0 0;padding:10px 14px 16px;min-height:520px}
+.grab{width:36px;height:4px;border-radius:2px;background:#ddd;margin:0 auto 8px}
+.top{display:flex;align-items:center;justify-content:space-between;font-size:14px;margin-bottom:10px}
+.top b{font-size:15px}.lk{color:var(--muted)}
+.save{background:var(--brand);color:#fff;font-weight:700;border-radius:999px;padding:6px 14px;font-size:13px}
+.kind{display:flex;background:#f0f0f0;border-radius:10px;padding:3px;margin-bottom:8px}
+.kind span{flex:1;text-align:center;padding:6px;font-size:13px;border-radius:8px}.kind .on{background:#fff;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.ta{border:1.5px solid #ddd;border-radius:12px;height:110px;padding:10px;font-size:14px;color:#333}
+.lbl{font-size:12px;color:var(--muted);margin:12px 0 5px;display:flex;justify-content:space-between}.lbl small{color:var(--faint)}
+.seg{display:flex;flex-wrap:wrap;gap:5px}
+.sg{border:1.5px solid #ddd;background:#fff;border-radius:999px;padding:6px 10px;font-size:12.5px;white-space:nowrap}
+.sg.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+.box{border:1.5px solid var(--brand);border-radius:10px;height:36px;display:flex;align-items:center;padding:0 10px;font-weight:700;font-size:13px;margin-top:6px}
+.row2{display:flex;gap:6px}.row2 .box{flex:1}
+.tgl{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--div);margin-top:12px;padding-top:10px;font-size:13px}
+.bigsave{background:var(--brand);color:#fff;text-align:center;font-weight:700;border-radius:12px;padding:12px;margin-top:12px}
+.fold{opacity:.35}
+.scrollnote{font-size:11.5px;color:#a33;text-align:center;margin-top:6px}
+/* new option chips */
+.opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.oc{display:flex;align-items:center;gap:5px;border:1.5px solid #ddd;background:#fff;border-radius:10px;padding:7px 10px;font-size:13px}
+.oc.set{border-color:var(--line);background:var(--soft);font-weight:700}
+.oc.open{border-color:var(--brand);background:var(--brand);color:#fff;font-weight:700}
+.panel{border:1.5px solid var(--brand);border-radius:12px;padding:4px 10px 10px;margin-top:8px;background:#fff}
+.hint{font-size:12px;color:#6B4E00;background:var(--soft);border-radius:8px;padding:6px 9px;margin-top:8px}
+.tools{display:flex;gap:14px;margin-top:10px;font-size:13px;color:var(--muted)}
+/* list */
+.ttl{display:flex;justify-content:space-between;align-items:center;font-size:18px;font-weight:800;margin:2px 0 8px}
+.flt{display:flex;gap:5px;margin-bottom:8px;flex-wrap:wrap}
+.sect{font-size:12px;color:var(--muted);font-weight:700;margin:10px 2px 6px}
+.card{background:#fff;border-radius:14px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.card h4{margin:0 0 3px;font-size:14.5px;display:flex;gap:6px;align-items:center}
+.card .b{font-size:13px;color:#444;margin-bottom:6px}
+.dot{width:7px;height:7px;border-radius:50%;background:#e33;display:inline-block}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.ch{font-size:11.5px;border-radius:6px;padding:2px 6px;background:#f1f1f1;color:#444}
+.ch.al{background:var(--soft);color:#6B4E00}
+.meta{font-size:12px;color:var(--muted);display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.meta .t{color:#6B4E00;font-weight:700}.meta .sp{color:#ccc}
+.who{display:inline-flex;align-items:center;gap:3px}.who i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.fab{position:absolute;right:14px;bottom:14px;background:var(--brand);color:#fff;border-radius:999px;padding:10px 16px;font-weight:700;font-size:13px}
+.chg{font-size:12.5px;line-height:1.6;margin:10px 0 0;padding-left:18px;color:#333;max-width:340px}
+</style></head><body>
+<h1>메모 — 쓰기 쉽게 (시안)</h1>
+<p class="d">① 쓰기 창: 저장은 맨 위 오른쪽, 받는 사람·시간·고정은 본문 아래 칩 한 줄로 접어 두고 누른 것만 펼침. ② '알림'이 여러 뜻으로 쓰이던 이름 정리. ③ 목록 카드의 칩을 한 줄 요약으로. 서버는 바뀌지 않음.</p>
+
+<h2>① 쓰기 창</h2>
+<div class="wrap">
+
+<div class="ph"><div class="cap old">지금 — 시간까지 정하면 저장이 화면 밖</div>
+<div class="sheet"><div class="grab"></div>
+<div class="top"><span class="lk">취소</span><b>새 메모</b><span style="width:30px"></span></div>
+<div class="kind"><span class="on">글</span><span>☑ 체크리스트</span></div>
+<div class="ta">우유 사 오기</div>
+<div class="lbl">받는 사람 <small>안 고르면 모두</small></div>
+<div class="seg"><span class="sg on">모두</span><span class="sg">임기범</span><span class="sg">예예</span></div>
+<div class="lbl">시간 <small>이 메모를 할 때</small></div>
+<div class="seg"><span class="sg">없음</span><span class="sg">1시간 뒤</span><span class="sg on">오늘 18시</span><span class="sg">내일 8시</span><span class="sg">직접</span></div>
+<div class="box">2026. 12. 1. (화)</div>
+<div class="row2"><div class="box">오후 6:00</div><div class="box">한 번 ▾</div></div>
+<div class="lbl">알림</div>
+<div class="seg"><span class="sg">알림 없음</span><span class="sg on">정시</span><span class="sg">10분 전</span><span class="sg">30분 전</span><span class="sg">…</span></div>
+<div class="fold"><div class="tgl"><span>맨 위에 고정</span><span>⚪</span></div>
+<div class="bigsave">저장</div></div>
+<div class="scrollnote">↑ 휴대폰에선 여기까지 내려야 저장</div>
+</div></div>
+
+<div class="ph"><div class="cap new">바꾼 뒤 — 처음 열었을 때</div>
+<div class="sheet"><div class="grab"></div>
+<div class="top"><span class="lk">취소</span><b>새 메모</b><span class="save">저장</span></div>
+<div class="kind"><span class="on">글</span><span>☑ 체크리스트</span></div>
+<div class="ta" style="height:170px">우유 사 오기</div>
+<div class="opts">
+<span class="oc">👥 모두</span><span class="oc">🕒 시간</span><span class="oc">📌</span>
+</div>
+<div class="tools"><span>🖼 사진</span></div>
+<p class="d" style="margin-top:14px;font-size:12px">· 글만 쓰고 바로 저장 (아래로 내릴 일 없음)<br>· 칩은 아무것도 안 정했으면 흰색, 정하면 노랑</p>
+</div></div>
+
+<div class="ph"><div class="cap new">바꾼 뒤 — '🕒 시간'을 누르면 그 자리에 펼침</div>
+<div class="sheet"><div class="grab"></div>
+<div class="top"><span class="lk">취소</span><b>새 메모</b><span class="save">저장</span></div>
+<div class="kind"><span class="on">글</span><span>☑ 체크리스트</span></div>
+<div class="ta" style="height:70px">우유 사 오기</div>
+<div class="opts">
+<span class="oc">👥 모두</span><span class="oc open">🕒 오늘 18:00 · 🔔 30분 전 ▴</span><span class="oc">📌</span>
+</div>
+<div class="panel">
+<div class="lbl">시간</div>
+<div class="seg"><span class="sg">없음</span><span class="sg">1시간 뒤</span><span class="sg on">오늘 18시</span><span class="sg">내일 8시</span><span class="sg">직접</span></div>
+<div class="box">2026. 12. 1. (화)</div>
+<div class="row2"><div class="box">오후 6:00</div><div class="box">한 번 ▾</div></div>
+<div class="lbl">알림 <small>여러 개</small></div>
+<div class="seg"><span class="sg">없음</span><span class="sg">정시</span><span class="sg">10분 전</span><span class="sg on">30분 전</span><span class="sg">1시간 전</span><span class="sg">…</span></div>
+<div class="hint">🔔 오늘 17:30에 알림</div>
+</div>
+<div class="tools"><span>🖼 사진</span></div>
+</div></div>
+
+<div class="ph"><div class="cap new">바꾼 뒤 — 정해 둔 칩은 노랑 (접힌 채)</div>
+<div class="sheet"><div class="grab"></div>
+<div class="top"><span class="lk">취소</span><b>메모 고치기</b><span class="save">저장</span></div>
+<div class="kind"><span>글</span><span class="on">☑ 체크리스트</span></div>
+<div class="ta" style="height:150px">주말 장보기<br>☐ 사과<br>☐ 휴지<br>☐ ＋ 항목</div>
+<div class="opts">
+<span class="oc set">🔒 예예</span><span class="oc set">🕒 토 08:00 · 매주</span><span class="oc set">📌 고정</span>
+</div>
+<div class="tools"><span>🖼 사진 2</span></div>
+<p class="d" style="margin-top:14px;font-size:12px">· 받는 사람을 고르면 🔒 + 이름 ('예예와 나만 볼 수 있어요' 안내는 펼쳤을 때)<br>· 📌은 누르면 바로 켜고 끔 (펼치지 않음)</p>
+</div></div>
+</div>
+
+<h2>② 이름 정리</h2>
+<div class="wrap"><div class="ph" style="width:520px"><div class="in" style="font-size:13px;line-height:1.9">
+<table style="border-collapse:collapse;width:100%">
+<tr style="color:var(--muted);font-size:12px"><td>어디</td><td>지금</td><td>바꾼 뒤</td></tr>
+<tr><td>목록 거르기</td><td>전체 · 나에게 · <b>알림</b> · 내가 쓴</td><td>전체 · 나에게 · <b>예정</b> · 내가 쓴</td></tr>
+<tr><td>목록 묶음</td><td>새 메모·<b>알림 예정</b></td><td>새 메모 · <b>다가오는 일</b></td></tr>
+<tr><td>자세히</td><td>알림 / 알림바 / 나에게 다시 알림</td><td>시간 / 알림 / 알림바 / 나에게 다시 알림 (그대로)</td></tr>
+<tr><td>지난 메모</td><td>'울림'</td><td>'시간 지남'</td></tr>
+</table></div></div></div>
+
+<h2>③ 목록 카드</h2>
+<div class="wrap">
+<div class="ph" style="min-height:430px"><div class="cap old">지금 — 칩 여러 개</div><div class="in">
+<div class="ttl">메모 <span>🔍</span></div>
+<div class="flt"><span class="sg on">전체</span><span class="sg">나에게 1</span><span class="sg">알림</span><span class="sg">내가 쓴</span></div>
+<div class="sect">새 메모·알림 예정</div>
+<div class="card"><h4><span class="dot"></span>주말 장보기</h4><div class="b">☐ 사과 · ☐ 휴지</div>
+<div class="chips"><span class="ch al">🕒 토 08:00</span><span class="ch al">🔔 2시간 전, 30분 전</span><span class="ch">매주</span><span class="ch">☑ 0/2</span><span class="ch">🖼 2</span><span class="ch">🔒 예예</span><span class="ch">읽음 ✓</span></div></div>
+<div class="card"><h4>병원 예약</h4><div class="b">보험증 챙기기</div>
+<div class="chips"><span class="ch al">🕒 내일 10:00</span><span class="ch">👥 모두</span><span class="ch">임기범</span></div></div>
+<div class="fab">＋ 메모</div>
+</div></div>
+
+<div class="ph" style="min-height:430px"><div class="cap new">바꾼 뒤 — 한 줄 요약</div><div class="in">
+<div class="ttl">메모 <span>🔍</span></div>
+<div class="flt"><span class="sg on">전체</span><span class="sg">나에게 1</span><span class="sg">예정</span><span class="sg">내가 쓴</span></div>
+<div class="sect">새 메모 · 다가오는 일</div>
+<div class="card"><h4><span class="dot"></span>주말 장보기</h4><div class="b">☐ 사과 · ☐ 휴지</div>
+<div class="meta"><span class="t">🕒 토 08:00</span><span>· 매주 · 🔔2</span><span class="sp">|</span><span>☑ 0/2 · 🖼2</span><span class="sp">|</span><span class="who"><i style="background:#e85"></i>🔒 예예</span></div></div>
+<div class="card"><h4>병원 예약</h4><div class="b">보험증 챙기기</div>
+<div class="meta"><span class="t">🕒 내일 10:00</span><span class="sp">|</span><span class="who"><i style="background:#58e"></i>임기범</span></div></div>
+<div class="fab">＋ 메모</div>
+<ol class="chg" style="margin-top:70px">
+<li>시간(🕒)만 노랑 글씨로 눈에 띄게, 나머지는 회색 한 줄</li>
+<li>알림은 개수만 (🔔2) — 자세히는 열었을 때</li>
+<li>'모두' 메모는 쓴 사람만, 받는 사람을 고른 메모만 🔒</li>
+<li>읽음 ✓는 카드에서 빼고 자세히에만 (안 읽은 건 빨간 점)</li>
+</ol>
+</div></div>
+</div>
+</body></html>

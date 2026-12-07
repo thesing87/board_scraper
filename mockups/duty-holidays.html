@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>근무표 공휴일 시안</title>
+<style>
+:root{--brand:#111;--brand-soft:#FFF3C4;--muted:#5F6673;--faint:#8B919C;--divider:#F1F2F4;--border:#E5E7EB;--sun:#D85A30;--sat:#378ADD}
+*{box-sizing:border-box}
+body{margin:0;background:#F4F5F7;font-family:'Noto Sans KR',-apple-system,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;color:#111827;padding:16px}
+h1{font-size:17px;margin:0 0 4px}p.d{font-size:13px;color:var(--muted);margin:0 0 16px;line-height:1.6;max-width:760px}
+.wrap{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.phone{width:360px;max-width:100%;background:#F4F5F7;border:1px solid #ddd;border-radius:18px;padding:10px}
+.cap{font-size:13px;font-weight:700;margin:2px 4px 8px}
+.sec{background:#fff;border:1px solid var(--border);border-radius:14px;padding:10px 11px;margin-bottom:10px}
+.cal-sec{border:0}
+.cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.nav{width:36px;height:36px;border:1px solid var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px}
+.mon{font-size:16px;font-weight:700}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.wd{text-align:center;font-size:12px;color:var(--faint);padding-bottom:2px}.wd.sun{color:var(--sun)}.wd.sat{color:var(--sat)}
+.day{height:52px;padding:4px 2px 0;border:1px solid var(--divider);border-radius:8px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;color:var(--muted);min-width:0}
+.day.sun .n{color:var(--sun)}.day.sat .n{color:var(--sat)}
+.day.today{border:2px solid var(--brand);padding-top:3px}.day.today .n{color:var(--brand);font-weight:700}
+.pad{height:52px}
+.badge{display:inline-block;padding:2px 4px;border-radius:5px;font-size:11px;font-weight:700;line-height:1.45;max-width:100%;overflow:hidden;white-space:nowrap}
+.D{background:#FCECD4;color:#77500F}.E{background:#F6DDE5;color:#6A2A3F}.N{background:#DDDBF1;color:#2A255C}.OFF{background:#E7E7E6;color:#444}
+/* 새로 생기는 것: 공휴일 */
+.day.hol .n{color:var(--sun);font-weight:700}
+.day .hn{font-size:8.5px;line-height:10px;color:var(--sun);max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-top:-2px}
+.day.hol{background:#FFF7F4}
+.counts{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:10px;font-size:12px;color:var(--muted)}.counts b{color:#111;margin-left:3px}
+.hols{margin-top:8px;padding-top:8px;border-top:1px solid var(--divider);font-size:12px;color:var(--muted);line-height:1.7}
+.hols span{color:var(--sun);font-weight:700;margin-right:4px}
+.today-row{display:flex;gap:12px;align-items:center;padding:6px 4px 14px}
+.today-row .lbl{font-size:12px;color:var(--muted)}.today-row .big{font-size:24px;font-weight:700}
+.today-row .next{display:flex;gap:6px;margin-left:auto}
+.today-row .next div{text-align:center;font-size:11px;color:var(--muted);min-width:38px}
+.today-row .next .badge{display:block;margin-top:3px}
+.today-row .next .h{color:var(--sun);font-weight:700}
+.dayd .head{display:flex;align-items:center;gap:6px;font-size:14px}
+.dayd .hl{display:inline-block;font-size:11px;font-weight:700;color:var(--sun);background:#FDECE6;border-radius:5px;padding:1px 6px}
+.new{outline:2px dashed #E0B400;outline-offset:3px;border-radius:8px}
+.notes{max-width:760px;font-size:13px;line-height:1.7;color:#333;margin-top:18px;background:#fff;border-radius:12px;padding:12px 16px}
+.notes b{color:#111}
+</style></head><body>
+<h1>근무표 공휴일 표시</h1>
+<p class="d">지금은 일요일만 빨갛고 공휴일은 평일과 똑같이 보여요. 공휴일이면 <b>날짜 숫자를 빨갛게</b>, 숫자 아래에 <b>공휴일 이름을 작게</b>, 칸 바탕을 아주 옅은 분홍으로 둡니다. 근무 배지는 그대로 그 아래. 점선 상자가 새로 생기는 부분이에요. (예: 2026년 9월 · 추석 연휴 + 대체공휴일)</p>
+
+<div class="wrap">
+  <!-- 지금 -->
+  <div class="phone">
+    <div class="cap">지금</div>
+    <div class="sec cal-sec">
+      <div class="cal-head"><span class="nav">‹</span><span class="mon">2026년 9월</span><span class="nav">›</span></div>
+      <div class="cal" id="cal-before"></div>
+    </div>
+  </div>
+
+  <!-- 바뀐 뒤 -->
+  <div class="phone">
+    <div class="cap">바뀐 뒤</div>
+    <div class="today-row">
+      <div><div class="lbl">예예 · 오늘 9/23 (수)</div><div class="big" style="color:#77500F">데이</div></div>
+      <div class="next new"><div>내일<span class="badge OFF">OFF</span></div><div class="h">금<span class="badge OFF">OFF</span></div><div class="h">토<span class="badge D">D</span></div></div>
+    </div>
+    <div class="sec cal-sec">
+      <div class="cal-head"><span class="nav">‹</span><span class="mon">2026년 9월</span><span class="nav">›</span></div>
+      <div class="cal" id="cal-after"></div>
+      <div class="counts"><span>데이<b>8</b></span><span>이브닝<b>6</b></span><span>나이트<b>6</b></span><span>휴무<b>10</b></span></div>
+      <div class="hols new"><span>공휴일</span>9/24 (목)~26 (토) 추석 연휴 · 9/28 (월) 대체공휴일</div>
+    </div>
+    <div class="sec dayd new">
+      <div class="head"><b>9/25 (금)</b><span class="hl">추석</span><span class="badge OFF">OFF</span><span style="font-size:12px;color:var(--muted)">휴무</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <b>어디에 보이나</b><br>
+  · 달력 칸: 빨간 숫자 + 이름(칸이 좁으면 '대체공휴일'→'대체휴일'처럼 줄이고, 그래도 넘치면 …)<br>
+  · 달력 아래: 이 달 공휴일 한 줄 (공휴일이 없는 달은 이 줄 없음)<br>
+  · 맨 위 '오늘' 줄의 내일·모레·글피: 공휴일이면 요일 글자를 빨갛게<br>
+  · 날을 눌렀을 때 아래 칸(앱에서 캘린더 일정을 켰을 때): 날짜 옆에 공휴일 이름<br><br>
+  <b>공휴일 자료</b><br>
+  · 공공데이터포털 '한국천문연구원_특일 정보' API만 씁니다(예비 표 없음). 인증키는 서버 .env에.<br>
+  · 서버가 해마다 공휴일 목록을 받아 DB에 저장해 두고 하루 한 번 다시 받아요(임시공휴일도 따라옴). 근무표는 저장된 것만 읽어서 API가 멈춰도 마지막 목록은 그대로 보여요.<br>
+  · 아직 API에 올라오지 않은 해(보통 그 전해 중반쯤 올라옴)는 공휴일이 비어 보여요.<br>
+  · 안드로이드 앱 위젯(한 달 근무표)은 이번엔 그대로 두고, 원하면 따로 맞출게요.
+</div>
+
+<script>
+const days={1:'N',2:'N',3:'OFF',4:'OFF',5:'D',6:'D',7:'E',8:'E',9:'N',10:'N',11:'OFF',12:'OFF',13:'D',14:'D',15:'E',16:'E',17:'N',18:'N',19:'OFF',20:'OFF',21:'D',22:'D',23:'D',24:'OFF',25:'OFF',26:'D',27:'E',28:'E',29:'OFF',30:'OFF'};
+const hol={24:'추석 연휴',25:'추석',26:'추석 연휴',28:'대체휴일'};
+function draw(id,withHol){
+  let h=[...'일월화수목금토'].map((w,i)=>`<div class="wd${i===0?' sun':i===6?' sat':''}">${w}</div>`).join('');
+  const first=2; h+='<div class="pad"></div>'.repeat(first);
+  for(let d=1;d<=30;d++){const wd=(first+d-1)%7,H=withHol&&hol[d];
+    h+=`<div class="day${wd===0?' sun':wd===6?' sat':''}${d===23?' today':''}${H?' hol new':''}"><span class="n">${d}</span>${H?`<span class="hn">${H}</span>`:''}<span class="badge ${days[d]}">${days[d]}</span></div>`;}
+  document.getElementById(id).innerHTML=h;}
+draw('cal-before',false);draw('cal-after',true);
+</script>
+</body></html>

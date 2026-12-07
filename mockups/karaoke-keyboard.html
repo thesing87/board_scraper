@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>노래 키보드 재생 컨트롤 시안</title>
+<style>
+/* 노래 화면(karaoke.css)의 색·글꼴·재생 칸 그대로 */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F0F1F3; --soft: #F3F4F6;
+    --text: #111827; --muted: #5F6673; --faint: #8B919C; --brand: #111111; --rec: #DC2626; --star: #D97706; --blue: #1E40AF;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #E6E8EC; color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1500px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.7; max-width: 1000px; }
+.lead b { color: var(--text); }
+.shots { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; }
+.shot { display: flex; flex-direction: column; gap: 10px; width: 440px; max-width: 100%; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; }
+.cap small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+.win { border-radius: 12px; background: var(--bg); border: 1px solid #D1D5DB; box-shadow: 0 20px 40px -24px rgba(0,0,0,.4); overflow: hidden; position: relative; }
+.bar { height: 30px; background: #E5E7EB; display: flex; align-items: center; gap: 6px; padding: 0 12px; }
+.bar i { width: 10px; height: 10px; border-radius: 50%; background: #CBD5E1; }
+.page { padding: 14px; min-height: 520px; }
+
+button { font: inherit; color: inherit; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
+svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sub { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+.sect { font-size: 12px; color: var(--faint); margin: 14px 2px 6px; }
+.top { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.ibtn { width: 34px; height: 34px; padding: 0; border: 0; background: none; display: flex; align-items: center; justify-content: center; }
+.ibtn svg { width: 20px; height: 20px; }
+.grow { flex: 1; min-width: 0; }
+
+.p-title { display: flex; justify-content: space-between; align-items: center; }
+.p-title b { font-size: 15px; }
+.star { border: 0; background: none; padding: 0; width: 28px; height: 28px; }
+.star svg { width: 20px; height: 20px; color: var(--star); fill: var(--star); }
+.wwrap { position: relative; }
+.wave { display: flex; gap: 2px; align-items: center; height: 56px; margin: 10px 0 4px; }
+.wave i { flex: 1; background: #CBD5E1; border-radius: 1px; min-height: 3px; }
+.wave i.p { background: var(--brand); }
+.p-times { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.controls { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 8px 0 2px; }
+.cbtn { width: 40px; height: 40px; padding: 0; border: 0; background: none; position: relative; display: flex; align-items: center; justify-content: center; }
+.cbtn svg { width: 22px; height: 22px; }
+.cbtn small { position: absolute; font-size: 8.5px; font-weight: 700; top: 15px; }
+.cbtn.hit { background: var(--soft); border-radius: 50%; }
+.pp { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--brand); padding: 0; display: flex; align-items: center; justify-content: center; }
+.pp svg { width: 24px; height: 24px; fill: #fff; stroke: #fff; }
+.vol { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider); }
+.vol .spk { width: 34px; height: 34px; padding: 0; border: 0; background: none; display: flex; align-items: center; justify-content: center; }
+.vol .spk svg { width: 20px; height: 20px; }
+.vtrack { flex: 1; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--brand) 0 var(--v), #E5E7EB var(--v)); }
+.pct { width: 44px; text-align: right; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pct.boost { color: var(--rec); }
+
+/* 새로 붙는 것 1: 볼륨 줄 끝의 작은 키보드 단추 (마우스 쓰는 기기에서만) */
+.kbd-btn { width: 30px; height: 30px; padding: 0; border: 0; background: none; color: var(--faint); display: flex; align-items: center; justify-content: center; border-radius: 6px; }
+.kbd-btn svg { width: 19px; height: 19px; }
+.kbd-btn.hover { background: var(--soft); color: var(--text); }
+.tip { position: absolute; right: 6px; bottom: 44px; background: #111827; color: #fff; font-size: 11.5px; padding: 5px 9px; border-radius: 6px; white-space: nowrap; }
+
+/* 새로 붙는 것 2: 키를 누르면 파형 가운데에 잠깐 뜨는 표시 (0.8초 뒤 사라짐) */
+.flash { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(17,24,39,.86); color: #fff;
+    border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.flash svg { width: 15px; height: 15px; }
+.flash.red { background: rgba(185,28,28,.9); }
+
+/* 새로 붙는 것 3: 단축키 시트 (지금 화면의 아래 시트와 같은 모양) */
+.dim { position: absolute; inset: 30px 0 0; background: rgba(17,24,39,.35); display: flex; align-items: flex-end; justify-content: center; }
+.sheet { width: 100%; background: var(--surface); border-radius: 16px 16px 0 0; padding: 12px 16px 18px; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.sheet-head b { font-size: 15px; }
+.keys { width: 100%; border-collapse: collapse; }
+.keys td { padding: 7px 0; border-bottom: 1px solid var(--divider); font-size: 13.5px; vertical-align: middle; }
+.keys tr:last-child td { border-bottom: 0; }
+.keys td:first-child { width: 150px; }
+kbd { display: inline-block; min-width: 24px; height: 24px; line-height: 22px; padding: 0 6px; margin-right: 3px; border: 1px solid #D1D5DB; border-bottom-width: 2px;
+    border-radius: 5px; background: #F9FAFB; font: 700 12px var(--font); text-align: center; color: var(--text); }
+.keys .or { color: var(--faint); font-size: 11.5px; margin: 0 4px 0 1px; }
+.foot { margin: 10px 0 0; font-size: 11.5px; color: var(--faint); line-height: 1.55; }
+
+/* 편집 화면 위 고정 재생 칸 */
+.mini { background: var(--bg); border-bottom: 1px solid var(--border); margin: -14px -14px 10px; padding: 10px 14px; }
+.mini .card { margin: 0; padding: 8px 12px; }
+.mini .wave { height: 46px; margin: 6px 0 2px; }
+.mini .controls { margin: 4px 0 0; }
+.mini .vol { margin-top: 6px; padding-top: 4px; }
+.row { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; font-size: 13px; }
+.row input { flex: 1; height: 32px; border: 2px solid #3B82F6; border-radius: 6px; padding: 0 8px; font: inherit; }
+.row .t { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.note { background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.5; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>노래 · 키보드로 재생 컨트롤</h1>
+<p class="lead">
+PC 브라우저로 노래 녹음을 들을 때 <b>키보드로 재생·멈춤, 10초 앞뒤, 이전·다음 곡, 볼륨, 음소거</b>를 해요. 단추와 똑같이 움직여요(빼낸 구간 건너뛰기, 랜덤 재생 중이면 랜덤 순서의 앞뒤 곡).
+<b>듣기 화면과 편집 화면</b>에서 쓰고, 녹음 목록·찾기 칸·이름 쓰는 칸에서 글을 쓰는 중이거나 아래 시트가 열려 있으면 키를 가로채지 않아요.
+화면에는 ① 볼륨 줄 끝의 작은 <b>키보드 단추</b>(마우스 쓰는 기기에서만, 휴대폰 화면은 그대로) ② 키를 눌렀을 때 파형 위에 <b>잠깐 뜨는 표시</b> ③ 단추나 <kbd>?</kbd>로 여는 <b>단축키 시트</b>가 생겨요.
+</p>
+
+<div class="shots">
+
+<!-- 1. 듣기 화면: 키보드 단추 -->
+<div class="shot">
+<div class="cap">① 듣기 화면 · 볼륨 줄 끝 키보드 단추<small>마우스를 올리면 '단축키 (?)' — 휴대폰에서는 안 보여요</small></div>
+<div class="win"><div class="bar"><i></i><i></i><i></i></div><div class="page">
+    <div class="top">
+        <button class="ibtn"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div class="grow"><b>12월 6일 토 · 코인노래방</b><div class="sub">7곡 · 38분</div></div>
+    </div>
+    <section class="card player" style="position:relative">
+        <div class="p-title"><b>3 · 밤양갱</b><button class="star"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button></div>
+        <div class="wwrap"><div class="wave" data-w="0.38"></div></div>
+        <div class="p-times"><span>1:12</span><span>3:08</span></div>
+        <div class="controls">
+            <button class="cbtn"><svg viewBox="0 0 24 24"><path d="M19 5l-9 7 9 7zM6 5v14"/></svg></button>
+            <button class="cbtn"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg><small>10</small></button>
+            <button class="pp"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+            <button class="cbtn"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4"/></svg><small>10</small></button>
+            <button class="cbtn"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></svg></button>
+        </div>
+        <div class="vol">
+            <button class="spk"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
+            <div class="vtrack" style="--v:50%"></div>
+            <span class="pct">100%</span>
+            <button class="kbd-btn hover" aria-label="키보드 단축키"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7.5 14h9"/></svg></button>
+        </div>
+        <span class="tip">단축키 (?)</span>
+    </section>
+    <div class="sect">곡 목록 · 빼낸 구간은 건너뛰고 재생해요</div>
+    <div class="row"><span class="t">1</span><span class="grow">좋은 날</span><span class="t">3:51</span></div>
+    <div class="row"><span class="t">2</span><span class="grow">사건의 지평선</span><span class="t">4:40</span></div>
+    <div class="row" style="background:#F9FAFB;font-weight:700"><span class="t">3</span><span class="grow">밤양갱</span><span class="t">3:08</span></div>
+</div></div>
+</div>
+
+<!-- 2. 키를 눌렀을 때 표시 -->
+<div class="shot">
+<div class="cap">② 키를 누르면 파형 위에 잠깐 표시<small>0.8초 뒤 사라짐 · 같은 키를 잇달아 누르면 숫자만 바뀜</small></div>
+<div class="win"><div class="bar"><i></i><i></i><i></i></div><div class="page">
+    <section class="card player">
+        <div class="p-title"><b>3 · 밤양갱</b><button class="star"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button></div>
+        <div class="wwrap"><div class="wave" data-w="0.45"></div>
+            <span class="flash"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4"/></svg>10초 앞으로 <span style="opacity:.7;font-weight:400">→</span></span></div>
+        <div class="p-times"><span>1:22</span><span>3:08</span></div>
+        <div class="controls">
+            <button class="cbtn"><svg viewBox="0 0 24 24"><path d="M19 5l-9 7 9 7zM6 5v14"/></svg></button>
+            <button class="cbtn"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg><small>10</small></button>
+            <button class="pp"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+            <button class="cbtn hit"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4"/></svg><small>10</small></button>
+            <button class="cbtn"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></svg></button>
+        </div>
+        <div class="vol">
+            <button class="spk"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
+            <div class="vtrack" style="--v:50%"></div><span class="pct">100%</span>
+            <button class="kbd-btn"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7.5 14h9"/></svg></button>
+        </div>
+    </section>
+    <p class="sub" style="margin:2px 2px 8px">눌린 단추도 잠깐 회색 동그라미로 같이 표시돼요. 다른 표시들:</p>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;position:relative">
+        <span class="flash" style="position:static;transform:none"><svg viewBox="0 0 24 24" style="fill:#fff"><path d="M8 5v14M16 5v14"/></svg>일시정지</span>
+        <span class="flash" style="position:static;transform:none"><svg viewBox="0 0 24 24" style="fill:#fff"><path d="M8 5l11 7-11 7z"/></svg>재생</span>
+        <span class="flash" style="position:static;transform:none"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></svg>다음 곡 · 4 · 주저하는 연인들을 위해</span>
+        <span class="flash" style="position:static;transform:none"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>볼륨 80%</span>
+        <span class="flash red" style="position:static;transform:none"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>볼륨 130% · 키움</span>
+        <span class="flash" style="position:static;transform:none"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>소리 끔</span>
+        <span class="flash" style="position:static;transform:none">마지막 곡이에요</span>
+    </div>
+</div></div>
+</div>
+
+<!-- 3. 단축키 시트 -->
+<div class="shot">
+<div class="cap">③ 단축키 시트<small>키보드 단추나 <kbd style="height:18px;line-height:16px;min-width:18px;font-size:11px">?</kbd>로 열고 Esc·바깥으로 닫음</small></div>
+<div class="win"><div class="bar"><i></i><i></i><i></i></div><div class="page">
+    <section class="card player" style="opacity:.6">
+        <div class="p-title"><b>3 · 밤양갱</b></div>
+        <div class="wwrap"><div class="wave" data-w="0.38"></div></div>
+        <div class="controls"><button class="pp"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button></div>
+    </section>
+    <div class="dim"><div class="sheet">
+        <div class="sheet-head"><b>키보드 단축키</b><button class="ibtn"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <table class="keys">
+            <tr><td><kbd>Space</kbd><span class="or">또는</span><kbd>K</kbd></td><td>재생 · 일시정지</td></tr>
+            <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>10초 뒤로 · 앞으로</td></tr>
+            <tr><td><kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>이전 곡 · 다음 곡 <span class="sub" style="display:block">곡 앞 3초 안이면 앞 곡, 아니면 이 곡 처음 (⏮ 단추와 같게)</span></td></tr>
+            <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>볼륨 10%씩 (0~200%)</td></tr>
+            <tr><td><kbd>M</kbd></td><td>소리 끄기 · 켜기</td></tr>
+            <tr><td><kbd>Home</kbd></td><td>지금 곡 처음부터</td></tr>
+            <tr><td><kbd>?</kbd></td><td>이 목록</td></tr>
+        </table>
+        <p class="foot">글을 쓰는 칸에 있을 때는 키가 글로 들어가요. 바깥을 한 번 누르거나 Esc를 누른 뒤 쓰면 돼요.</p>
+    </div></div>
+</div></div>
+</div>
+
+<!-- 4. 편집 화면 -->
+<div class="shot">
+<div class="cap">④ 편집 화면에서도 · 글 쓰는 중이면 쉬어요<small>위에 고정된 재생 칸으로 똑같이 움직임</small></div>
+<div class="win"><div class="bar"><i></i><i></i><i></i></div><div class="page">
+    <div class="mini">
+        <div class="top" style="margin-bottom:6px">
+            <button class="ibtn"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <div class="grow"><b>12월 6일 토 · 코인노래방</b><div class="sub">편집 중 · 고친 것은 바로 저장돼요</div></div>
+        </div>
+        <section class="card player">
+            <div class="wwrap"><div class="wave" data-w="0.62"></div>
+                <span class="flash"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg>10초 뒤로</span></div>
+            <div class="controls">
+                <button class="cbtn"><svg viewBox="0 0 24 24"><path d="M19 5l-9 7 9 7zM6 5v14"/></svg></button>
+                <button class="cbtn hit"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg><small>10</small></button>
+                <button class="pp"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+                <button class="cbtn"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4"/></svg><small>10</small></button>
+                <button class="cbtn"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></svg></button>
+            </div>
+            <div class="vol">
+                <button class="spk"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
+                <div class="vtrack" style="--v:50%"></div><span class="pct">100%</span>
+                <button class="kbd-btn"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7.5 14h9"/></svg></button>
+            </div>
+        </section>
+    </div>
+    <div class="row"><span class="t">1</span><span class="grow">좋은 날</span><span class="t">0:00</span></div>
+    <div class="row"><span class="t">2</span><input value="사건의 지평"><span class="t">3:51</span></div>
+    <div class="row"><span class="t">3</span><span class="grow">밤양갱</span><span class="t">8:31</span></div>
+    <div class="note">곡 제목 칸에 쓰는 동안 <b>Space·←→</b>는 글자로 들어가요 (재생은 그대로). Enter나 바깥을 누르면 다시 단축키.</div>
+</div></div>
+</div>
+
+</div>
+</div>
+<script>
+// 파형 막대 그리기 (모양만)
+document.querySelectorAll('.wave').forEach(w => {
+    const n = 64, upto = Math.round(n * Number(w.dataset.w || 0));
+    let s = 7;
+    for (let k = 0; k < n; k++) {
+        s = (s * 9301 + 49297) % 233280;
+        const h = 12 + Math.round((s / 233280) * 70 * (0.6 + 0.4 * Math.sin(k / 5)));
+        const i = document.createElement('i');
+        i.style.height = Math.max(6, h) + '%';
+        if (k < upto) i.className = 'p';
+        w.appendChild(i);
+    }
+});
+</script>
+</body>
+</html>

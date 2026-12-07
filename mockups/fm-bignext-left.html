@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>다음 키워드 단추 왼쪽</title>
+<style>
+body { margin: 0; padding: 16px; background: #f4f4f4; font: 13px/1.4 "Malgun Gothic", sans-serif; color: #333; }
+h2 { font-size: 14px; margin: 22px 0 6px; }
+p.note { margin: 4px 0 0; color: #666; font-size: 12px; }
+.bar { display: flex; gap: 10px; align-items: flex-start; background: #FAECE7; border: 1px solid #F0997B; border-radius: 10px; padding: 6px 12px; color: #4A1B0C; }
+.head { display: flex; flex-direction: column; gap: 1px; padding-top: 3px; }
+.title { font-weight: 700; color: #712B13; }
+.kmlink { font-size: 11px; color: #993C1D; text-decoration: none; white-space: nowrap; }
+.rows { display: flex; flex-direction: column; gap: 5px; flex: 1 1 auto; min-width: 0; }
+.boxes, .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.crow { padding-top: 5px; border-top: 1px dashed #F0997B; }
+.box { border: 1px solid #F0997B; border-radius: 999px; background: #fff; color: #712B13; font-size: 12px; font-weight: 700; padding: 3px 10px; }
+.box.open { background: #993C1D; color: #fff; border-color: #993C1D; }
+.chip { border: 1px solid #F5C4B3; border-radius: 999px; background: #fff; padding: 3px 10px; font-size: 12px; }
+.chip.cur { background: #712B13; color: #fff; }
+.side { display: flex; gap: 4px; padding-top: 2px; font-size: 12px; color: #993C1D; }
+.bignext { border: 0; border-radius: 12px; background: #993C1D; color: #fff; font: inherit; font-weight: 700; display: flex; align-items: center; gap: 7px; padding: 4px 14px; max-width: 220px; align-self: flex-start; }
+.bignext .arw { font-size: 22px; line-height: 1; order: 3; }
+.bignext .bp { font-size: 11px; font-weight: 400; color: #F5C4B3; }
+.bignext.l .arw { order: 0; }
+.hl { outline: 3px dashed #185FA5; outline-offset: 3px; }
+</style></head><body>
+<h1 style="font-size:16px;margin:0">PC 키워드 줄 — 다음 키워드 단추 자리</h1>
+
+<h2>지금 (오른쪽 끝)</h2>
+<div class="bar">
+  <div class="head"><span class="title">FM키워드</span><a class="kmlink">키워드 모니터 ↗</a></div>
+  <div class="rows"><div class="boxes"><span class="box open">▾ 축구 <b>3</b></span><span class="box">▸ 야구</span><span class="box">▸ 게임 <b>1</b></span></div>
+  <div class="chips crow"><span class="chip cur">손흥민</span><span class="chip">이강인</span><span class="chip">김민재</span></div></div>
+  <div class="side">▴ ⚙</div>
+  <button class="bignext"><span class="arw">›</span><span>이강인</span><span class="bp">2/9</span></button>
+</div>
+
+<h2>A안 — 맨 왼쪽 (FM키워드 앞)</h2>
+<div class="bar">
+  <button class="bignext l hl"><span class="arw">›</span><span>이강인</span><span class="bp">2/9</span></button>
+  <div class="head"><span class="title">FM키워드</span><a class="kmlink">키워드 모니터 ↗</a></div>
+  <div class="rows"><div class="boxes"><span class="box open">▾ 축구 <b>3</b></span><span class="box">▸ 야구</span><span class="box">▸ 게임 <b>1</b></span></div>
+  <div class="chips crow"><span class="chip cur">손흥민</span><span class="chip">이강인</span><span class="chip">김민재</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<p class="note">화면 왼쪽 끝이라 마우스가 늘 같은 자리. 화살표를 앞으로.</p>
+
+<h2>B안 — FM키워드 바로 뒤 (게시판 상자 앞)</h2>
+<div class="bar">
+  <div class="head"><span class="title">FM키워드</span><a class="kmlink">키워드 모니터 ↗</a></div>
+  <button class="bignext l hl"><span class="arw">›</span><span>이강인</span><span class="bp">2/9</span></button>
+  <div class="rows"><div class="boxes"><span class="box open">▾ 축구 <b>3</b></span><span class="box">▸ 야구</span><span class="box">▸ 게임 <b>1</b></span></div>
+  <div class="chips crow"><span class="chip cur">손흥민</span><span class="chip">이강인</span><span class="chip">김민재</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<p class="note">제목은 그대로 맨 앞, 단추는 키워드들 바로 앞.</p>
+<h2>C안 — 맨 왼쪽에 단추만 (글자·링크 없음)</h2>
+<div class="bar">
+  <button class="bignext hl" style="align-self:stretch;max-height:none;padding:0 14px;font-size:13px"><span>이강인</span><span class="bp">2/9</span><span class="arw" style="font-size:22px">›</span></button>
+  <div class="rows"><div class="boxes"><span class="box open">▾ 축구 <b>3</b></span><span class="box">▸ 야구</span><span class="box">▸ 게임 <b>1</b></span></div>
+  <div class="chips crow"><span class="chip cur">손흥민</span><span class="chip">이강인</span><span class="chip">김민재</span></div></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<p class="note">FM키워드 글자·키워드 모니터 링크는 뺌. 맨 왼쪽에 다음 키워드 단추만, 높이는 게시판 상자 줄 + 키워드 칩 줄 전체에 맞춤.</p>
+<p class="note" style="margin-top:18px">휴대폰(아랫줄 오른쪽 엄지 자리)은 그대로 둡니다.</p>
+</body></html>

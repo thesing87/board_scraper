@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>주식 자산 추이 시안</title>
+<style>
+/* 주식 화면(stocks.css)의 색·글꼴·카드 그대로. 오름·수익 빨강(+), 내림·손실 파랑(−) */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4; --soft: #F3F4F6;
+    --text: #111827; --muted: #5F6673; --faint: #8B919C; --bad: #DC2626;
+    --up: #C8302B; --down: #1D5FD1; --hl: #EEF3FE; --up-bg: #FDECEC; --down-bg: #E6EEFC;
+    --new: #B45309;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #E6E8EC; color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1560px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.65; max-width: 980px; }
+.lead b { color: var(--text); }
+.phones { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; }
+.shot { display: flex; flex-direction: column; gap: 10px; align-items: center; width: 360px; max-width: 100%; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; }
+.cap small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+.phone { width: 100%; border-radius: 34px; background: #111; padding: 10px; box-shadow: 0 20px 40px -20px rgba(0,0,0,.45); }
+.screen { border-radius: 26px; overflow: hidden; background: var(--bg); padding: 12px 12px 18px; min-height: 640px; }
+
+button { font: inherit; color: inherit; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
+.sec { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 13px 14px; margin-bottom: 10px; }
+.lbl { font-size: 13px; color: var(--muted); }
+.big { font-size: 26px; font-weight: 700; letter-spacing: -0.3px; margin: 4px 0 6px; font-variant-numeric: tabular-nums; }
+.line { font-size: 13.5px; margin-top: 2px; }
+.line b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.up { color: var(--up); } .down { color: var(--down); }
+.foot { margin: 10px 0 0; font-size: 11.5px; color: var(--faint); line-height: 1.55; }
+.back { height: 32px; margin-bottom: 8px; font-size: 13px; }
+.sum-top { display: flex; justify-content: space-between; align-items: center; }
+.link-btn { height: auto; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; }
+
+/* 합계 카드 아래 '비중 보기'와 같은 모양의 줄 */
+.w-bar { display: flex; height: 8px; margin-top: 12px; border-radius: 4px; overflow: hidden; background: var(--soft); }
+.w-bar i { display: block; height: 100%; }
+.w-open { display: flex; justify-content: space-between; align-items: center; width: 100%; height: auto; margin-top: 10px; padding: 10px 0 0;
+    border: 0; border-top: 1px solid var(--divider); border-radius: 0; background: none; font-size: 14px; text-align: left; }
+.w-open small { font-size: 12px; color: var(--muted); }
+.w-open .chev { color: var(--faint); font-size: 18px; line-height: 1; }
+.new-row { background: linear-gradient(90deg, #FFF6D6, transparent); margin: 10px -14px 0; padding: 10px 14px 0; border-top: 1px solid var(--divider); }
+.new-row .w-open { margin: 0; padding: 0 0 2px; border: 0; }
+.ghost { opacity: .5; }
+.rows-ghost { height: 220px; background: repeating-linear-gradient(180deg, var(--surface) 0 52px, var(--divider) 52px 53px); border-radius: 14px; border: 1px solid var(--border); }
+
+/* 기간 칩 (상세 차트의 .ranges와 같게) */
+.ranges { display: flex; justify-content: space-between; gap: 4px; }
+.ranges button { flex: 1; height: 30px; padding: 0; border: 0; background: none; border-radius: 999px; font-size: 12.5px; color: var(--muted); }
+.ranges button.on { background: var(--soft); color: var(--text); font-weight: 700; }
+.modes { display: flex; gap: 2px; }
+.modes button { height: 26px; padding: 0 9px; border: 0; border-radius: 999px; background: none; font-size: 12px; color: var(--muted); }
+.modes button.on { background: var(--soft); color: var(--text); font-weight: 700; }
+.head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.head b { font-size: 15px; }
+
+.chart { margin: 10px 0 6px; height: 170px; position: relative; }
+.chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.tip { position: absolute; top: -4px; transform: translateX(-50%); background: var(--text); color: #fff; font-size: 11.5px; padding: 4px 8px; border-radius: 6px; white-space: nowrap; line-height: 1.4; pointer-events: none; }
+.legend { display: flex; gap: 12px; font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+.legend i { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--text); vertical-align: middle; margin-right: 4px; }
+.legend i.dash { border-top: 2px dashed var(--faint); }
+
+/* 손익 달력 */
+.cal-head { display: flex; align-items: center; justify-content: space-between; }
+.cal-nav { display: flex; align-items: center; gap: 4px; }
+.cal-nav button { width: 28px; height: 28px; padding: 0; border: 0; background: none; font-size: 18px; color: var(--muted); }
+.cal-nav b { font-size: 15px; min-width: 92px; text-align: center; }
+.cal-sum { font-size: 13px; margin: 6px 0 8px; }
+.cal-sum b { font-variant-numeric: tabular-nums; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.cal .wd { font-size: 11px; color: var(--faint); text-align: center; padding-bottom: 2px; }
+.cal .wd.sun { color: #D46A6A; } .cal .wd.sat { color: #6A8FD4; }
+.cell { height: 46px; border-radius: 8px; padding: 4px 3px 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; cursor: pointer; border: 1.5px solid transparent; }
+.cell .d { color: var(--muted); font-size: 11px; }
+.cell .v { font-size: 10.5px; font-weight: 600; letter-spacing: -0.3px; font-variant-numeric: tabular-nums; }
+.cell.off .d { color: #C3C7CE; }
+.cell.empty { cursor: default; }
+.cell.sel { border-color: var(--text); }
+.cell.today .d { color: var(--text); font-weight: 700; }
+/* 어림한 날: 숫자 앞에 ≈ (색은 그대로) */
+.cell.est .v::before { content: '≈'; font-weight: 400; margin-right: 1px; opacity: .7; }
+.cal-est { font-size: 11.5px; color: var(--faint); margin-top: 6px; }
+.tag { font-size: 11px; font-weight: 400; padding: 1px 6px; border-radius: 4px; background: #FFF6D6; color: var(--new); margin-left: 4px; }
+
+/* 고른 날 */
+.day { border-top: 1px solid var(--divider); margin-top: 10px; padding-top: 10px; }
+.day-top { display: flex; justify-content: space-between; align-items: baseline; }
+.day-top b { font-size: 14px; }
+.day-top .amt { font-weight: 700; font-variant-numeric: tabular-nums; }
+.kv { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; }
+.kv span:first-child { color: var(--muted); }
+.kv span:last-child { font-variant-numeric: tabular-nums; }
+.movers { margin-top: 6px; display: grid; gap: 4px; }
+.mv { display: flex; justify-content: space-between; font-size: 13px; }
+.mv span:last-child { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* 월별 */
+.months { display: grid; gap: 6px; margin-top: 8px; }
+.mrow { display: grid; grid-template-columns: 56px 1fr 96px; align-items: center; gap: 8px; font-size: 13px; }
+.mrow .bar { height: 10px; position: relative; }
+.mrow .bar::before { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; border-left: 1px solid var(--border); }
+.mrow .bar i { position: absolute; top: 0; height: 100%; border-radius: 3px; }
+.mrow .amt { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* 기록 초기 */
+.early { text-align: center; padding: 22px 10px 8px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.early b { color: var(--text); }
+.est-note { display: inline-block; font-size: 11px; color: var(--new); background: #FFF6D6; border-radius: 4px; padding: 1px 6px; margin-left: 4px; font-weight: 400; }
+
+.notes { max-width: 1120px; margin: 32px auto 0; background: var(--surface); border-radius: 16px; padding: 18px 20px; line-height: 1.7; font-size: 13.5px; }
+.notes h2 { font-size: 15px; margin: 14px 0 6px; }
+.notes h2:first-child { margin-top: 0; }
+.notes ul { margin: 0; padding-left: 18px; }
+.notes .q { color: var(--new); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>주식 · 자산 추이</h1>
+<p class="lead">
+날마다 쌓고 있는 자산 추이(stock_history: 하루 한 줄, 총 평가·원금·수익·종목별 값)를 보는 화면입니다.
+기록은 11/30부터라 <b>그 전 1년은 지금 보유 수량 × 그날 종가로 어림</b>해 채우고, 그래프에선 흐린 선·달력에선 ≈로 구분합니다.
+목록 맨 위 합계 카드에 <b>'자산 추이 보기'</b> 줄을 '비중 보기' 아래에 더하고, 누르면 비중 화면처럼 따로 열리는 화면(#trend)으로 갑니다.
+화면은 위에서부터 <b>추이 그래프 → 손익 달력(날짜를 누르면 그날 내용) → 월별 손익</b>. 그래프·기간·달력 넘기기·날짜 고르기는 이 시안에서도 눌러 볼 수 있어요.
+</p>
+
+<div class="phones">
+
+  <!-- ① 목록: 합계 카드에 줄 하나 -->
+  <div class="shot">
+    <div class="cap">① 목록 합계 카드<small>'비중 보기' 아래에 '자산 추이 보기' 한 줄. 옆에 최근 3개월 손익 (추이 화면 기본 기간과 같게)</small></div>
+    <div class="phone"><div class="screen">
+      <section class="sec">
+        <div class="sum-top"><span class="lbl">총 평가금액</span><button class="link-btn">08:42 ↻</button></div>
+        <div class="big">41,268,400원</div>
+        <div class="line"><span class="lbl">총 수익</span> <b id="e-pl"></b></div>
+        <div class="line"><span class="lbl">오늘</span> <b id="e-day"></b></div>
+        <div class="w-bar"><i style="width:31%;background:#3B6FD8"></i><i style="width:22%;background:#E0803A"></i><i style="width:17%;background:#2FA37F"></i><i style="width:12%;background:#9A6BD6"></i><i style="width:18%;background:#C3C7CE"></i></div>
+        <button class="w-open"><span>비중 보기 <small>삼성전자 31%</small></span><span class="chev">›</span></button>
+        <div class="new-row"><button class="w-open"><span>자산 추이 보기 <small>3개월 <span id="e-3m"></span></small></span><span class="chev">›</span></button></div>
+      </section>
+      <div class="rows-ghost ghost"></div>
+    </div></div>
+  </div>
+
+  <!-- ② 추이 화면 -->
+  <div class="shot">
+    <div class="cap">② 자산 추이 화면<small>평가금액(실선)과 투자 원금(점선), 사이가 수익. '수익'으로 바꾸면 수익금 한 줄. 아래는 손익 달력</small></div>
+    <div class="phone"><div class="screen">
+      <button class="back">‹ 목록</button>
+      <section class="sec">
+        <div class="head"><b>자산 추이</b><div class="modes" id="mode"><button data-m="value" class="on">평가금액</button><button data-m="pl">수익</button></div></div>
+        <div class="big" id="t-big">41,268,400원</div>
+        <div class="line"><span class="lbl" id="t-range-lbl">3개월 동안</span> <b id="t-change"></b></div>
+        <div class="chart" id="chart"></div>
+        <div class="legend" id="legend"><span><i></i>평가금액</span><span><i class="dash"></i>투자 원금</span></div>
+        <div class="ranges" id="ranges" style="margin-top:8px">
+          <button data-r="30">1개월</button><button data-r="91" class="on">3개월</button><button data-r="182">6개월</button><button data-r="365">1년</button><button data-r="9999">전체</button>
+        </div>
+      </section>
+      <section class="sec">
+        <div class="cal-head"><b style="font-size:15px">손익 달력 <small style="font-size:11.5px;font-weight:400;color:var(--faint)">만 원</small></b>
+          <div class="cal-nav"><button id="prev">‹</button><b id="mon"></b><button id="next">›</button></div></div>
+        <div class="cal-sum" id="cal-sum"></div>
+        <div class="cal" id="cal"></div>
+        <div class="cal-est">≈ 표시는 기록 전이라 어림한 날</div>
+        <div class="day" id="day"></div>
+      </section>
+    </div></div>
+  </div>
+
+  <!-- ③ 아래로 내리면: 월별 -->
+  <div class="shot">
+    <div class="cap">③ 더 내리면 월별 손익<small>달마다 손익 막대(가운데가 0). 달을 누르면 위 달력이 그 달로</small></div>
+    <div class="phone"><div class="screen">
+      <section class="sec">
+        <div class="head"><b>월별 손익</b><span class="lbl" id="y-sum"></span></div>
+        <div class="months" id="months"></div>
+        <p class="foot">하루 손익 = 그날 끝 총 수익 − 전날 끝 총 수익. 사고판 돈(원금 변화)은 빼고 셈.</p>
+      </section>
+    </div></div>
+  </div>
+
+</div>
+
+<div class="notes">
+  <h2>숫자 · 동작</h2>
+  <ul>
+    <li><b>그래프</b>: 하루 한 점(그날 마지막으로 저장된 값). 실선 = 총 평가금액, 점선 = 투자 원금(매입 금액 합). 손가락으로 짚으면 그날 평가·원금·수익. '수익'으로 바꾸면 총 수익 한 줄(0 기준선, 위 빨강·아래 파랑).</li>
+    <li><b>기간 동안 손익</b>: 기간 끝 총 수익 − 기간 시작 총 수익. 주식을 더 사서 평가금액이 늘어난 건 손익에 안 들어감.</li>
+    <li><b>손익 달력</b>: 칸마다 그날 손익을 만 원 단위 숫자로(+18.2, −9.6, 단위는 제목 옆에), 크기에 따라 배경이 진해짐. 주말·휴장일은 회색. 날짜를 누르면 아래에 그날 손익·평가·원금과 많이 오른·내린 종목 3개씩.</li>
+    <li><b>그날 종목</b>: 지금 기록(items_json)엔 종목별 평가·수익만 있어서, 종목별 그날 손익은 전날과의 수익 차이로 셈. 앞으로는 저장할 때 그날 등락률도 같이 넣음.</li>
+    <li><b>11/30 이전 어림</b>: 종목마다 일봉 종가 × 지금 수량을 더함, 원금은 지금 원금 그대로(그동안 사고판 적 없음). 기간은 최근 1년(1년 칩·전체가 같아짐). 처음 한 번 계산해서 저장해 두고, 실제 기록이 있는 날은 늘 실제 기록이 우선.
+      그래프는 기록 시작(11/30)에 주황 점선, 왼쪽은 흐린 선. 달력 칸은 숫자 앞에 ≈, 그날을 누르면 '어림' 표시.</li>
+    <li><b>미국 종목 환율</b>: 지금 쓰는 토스 환율 API는 오늘 환율만 줌. 지난 환율을 받을 길이 있으면 그날 환율, 없으면 지금 환율로 어림 (그러면 그날 손익에 환율 변화는 빠짐) — 구현하며 확인.</li>
+    <li><b>현재 모든 계좌·국내외 합계</b>. 목록에서 고른 계좌·국내/해외 필터는 이 화면엔 안 걸림 (기록이 합계로만 남아서).</li>
+  </ul>
+  <h2>정한 것</h2>
+  <ul>
+    <li><span class="q">정함</span> 기록 전 기간(11/30 이전)은 지금 수량 × 그날 종가로 어림해 채움 (사고판 적이 없어서).</li>
+    <li><span class="q">정함</span> YeYe홈 앱 홈 탭 주식 카드는 그대로 (기간 손익 줄 넣지 않음).</li>
+  </ul>
+</div>
+</div>
+
+<script>
+(function () {
+  // ---- 가짜 기록: 2025-12-02 ~ 2026-12-01, 평일만 값이 바뀜. 원금은 몇 번 더 사서 오름
+  const MINUS = '−';
+  const days = [];
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let purchase = 30500000, pl = 1200000;
+  const buys = {};   // 그동안 사고판 적 없음 → 원금은 그대로
+  const REC = '2026-11-30';   // 기록 시작. 이전은 어림 (지금 수량 × 그날 종가)
+  const start = new Date(2025, 11, 2), end = new Date(2026, 11, 1);
+  const kr = { '2026-01-01': 1, '2026-02-16': 1, '2026-02-17': 1, '2026-02-18': 1, '2026-03-02': 1, '2026-05-05': 1, '2026-05-25': 1, '2026-08-17': 1, '2026-09-24': 1, '2026-09-25': 1, '2026-10-05': 1, '2026-10-09': 1 };
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    const k = iso(d), wd = d.getDay(), open = wd > 0 && wd < 6 && !kr[k];
+    let dpl = 0;
+    if (open) dpl = Math.round(((rnd() - 0.445) * 0.024 + (d.getMonth() === 3 ? -0.006 : 0)) * (purchase + pl));
+    if (buys[k]) purchase += buys[k];
+    pl += dpl;
+    days.push({ day: k, date: new Date(d), open, value: purchase + pl, purchase, pl, dpl, est: k < REC });
+  }
+  // 마지막 날(오늘)은 목록 합계와 맞춤
+  const last = days[days.length - 1];
+  const fix = 41268400 - last.value;
+  days.forEach(d => { d.pl += fix; d.value += fix; });
+
+  const fmt = n => Math.round(Math.abs(n)).toLocaleString('ko-KR');
+  const sign = n => (Math.round(n) > 0 ? '+' : Math.round(n) < 0 ? MINUS : '');
+  const swon = n => `${sign(n)}${fmt(n)}원`;
+  const cls = n => (n > 0 ? 'up' : n < 0 ? 'down' : '');
+  const man = n => { const v = Math.abs(n) / 10000; return `${sign(n)}${v >= 100 ? Math.round(v) : v.toFixed(1)}`; };
+  const WD = '일월화수목금토';
+
+  // ---- 그래프
+  const st = { range: 91, mode: 'value', month: [2026, 10], sel: '2026-11-27' };
+  function chart() {
+    const pts = days.slice(-Math.min(st.range, days.length));
+    const W = 312, H = 170, pad = 10;
+    const ys = st.mode === 'value' ? pts.flatMap(p => [p.value, p.purchase]) : pts.map(p => p.pl).concat([0]);
+    let lo = Math.min(...ys), hi = Math.max(...ys); const sp = (hi - lo) * 0.08 || 1; lo -= sp; hi += sp;
+    const x = i => (i / (pts.length - 1)) * W, y = v => pad + (1 - (v - lo) / (hi - lo)) * (H - pad * 2);
+    const path = f => pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(f(p)).toFixed(1)}`).join('');
+    // 어림 구간(기록 시작 전)은 흐리게: 기록 시작 x에서 잘라 왼쪽은 흐린 선, 오른쪽은 진한 선
+    const ri = pts.findIndex(p => !p.est), bx = ri < 0 ? W : x(ri);
+    let svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs>
+      <clipPath id="ce"><rect x="-5" y="-5" width="${bx + 5}" height="${H + 10}"/></clipPath>
+      <clipPath id="cr"><rect x="${bx}" y="-5" width="${W - bx + 5}" height="${H + 10}"/></clipPath>
+      <clipPath id="ca"><rect x="-5" y="-5" width="${W + 10}" height="${y(0) + 5}"/></clipPath>
+      <clipPath id="cb"><rect x="-5" y="${y(0)}" width="${W + 10}" height="${H}"/></clipPath></defs>`;
+    const both = (d, stroke, extra = '') => ['ce', 'cr'].map(c => `<g clip-path="url(#${c})"><path d="${d}" fill="none" stroke="${stroke}" ${extra}
+        stroke-width="2" vector-effect="non-scaling-stroke" opacity="${c === 'ce' ? 0.38 : 1}"/></g>`).join('');
+    if (st.mode === 'value') {
+      const area = path(p => p.value) + pts.slice().reverse().map((p, j) => `L${x(pts.length - 1 - j).toFixed(1)},${y(p.purchase).toFixed(1)}`).join('') + 'Z';
+      svg += `<path d="${area}" fill="var(--up-bg)" opacity=".7"/>`;
+      svg += `<path d="${path(p => p.purchase)}" fill="none" stroke="var(--faint)" stroke-width="1.4" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>`;
+      svg += both(path(p => p.value), 'var(--text)');
+    } else {
+      svg += `<line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--border)" stroke-dasharray="3 3"/>`;
+      svg += `<g clip-path="url(#ca)">${both(path(p => p.pl), 'var(--up)')}</g><g clip-path="url(#cb)">${both(path(p => p.pl), 'var(--down)')}</g>`;
+    }
+    if (ri > 0) svg += `<line x1="${bx}" x2="${bx}" y1="0" y2="${H}" stroke="var(--new)" stroke-width="1" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>`;
+    // 짚은 점 (시안: 기간의 2/3 지점)
+    const pi = Math.round((pts.length - 1) * 0.66), p = pts[pi];
+    const py = y(st.mode === 'value' ? p.value : p.pl);
+    svg += `<line x1="${x(pi)}" x2="${x(pi)}" y1="0" y2="${H}" stroke="var(--faint)" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+    svg += `<circle cx="${x(pi)}" cy="${py}" r="3.5" fill="var(--surface)" stroke="var(--text)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+    const d = p.date;
+    const dl = `${d.getMonth() + 1}/${d.getDate()} (${WD[d.getDay()]})${p.est ? ' 어림' : ''}`;
+    const tip = st.mode === 'value'
+      ? `${dl} · 평가 ${fmt(p.value)}원<br>원금 ${fmt(p.purchase)}원 · 수익 ${swon(p.pl)}`
+      : `${dl} · 수익 ${swon(p.pl)} (${sign(p.pl)}${Math.abs(p.pl / p.purchase * 100).toFixed(1)}%)`;
+    document.getElementById('chart').innerHTML = svg + `<div class="tip" style="left:${(x(pi) / W * 100).toFixed(1)}%">${tip}</div>`;
+    const ch = pts[pts.length - 1].pl - pts[0].pl, base = pts[0].value;
+    document.getElementById('t-change').className = cls(ch);
+    document.getElementById('t-change').textContent = `${swon(ch)} (${sign(ch)}${Math.abs(ch / base * 100).toFixed(1)}%)`;
+    const lbl = { 30: '1개월', 91: '3개월', 182: '6개월', 365: '1년', 9999: '전체 기간' }[st.range];
+    document.getElementById('t-range-lbl').textContent = `${lbl} 동안`;
+    document.getElementById('t-big').textContent = st.mode === 'value' ? `${fmt(last.value)}원` : swon(last.pl);
+    document.getElementById('t-big').className = 'big ' + (st.mode === 'pl' ? cls(last.pl) : '');
+    const estLg = ri > 0 ? '<span style="margin-left:auto"><i style="opacity:.38"></i>11/30 전은 어림</span>' : '';
+    document.getElementById('legend').innerHTML = st.mode === 'value'
+      ? '<span><i></i>평가금액</span><span><i class="dash"></i>투자 원금</span>' + estLg
+      : '<span><i style="border-color:var(--up)"></i>총 수익</span><span><i class="dash"></i>0원</span>' + estLg;
+  }
+
+  // ---- 달력
+  const byDay = Object.fromEntries(days.map(d => [d.day, d]));
+  function bg(v, maxAbs) {
+    const a = Math.min(1, Math.abs(v) / maxAbs);
+    return v > 0 ? `rgba(200,48,43,${(0.08 + a * 0.32).toFixed(2)})` : v < 0 ? `rgba(29,95,209,${(0.08 + a * 0.32).toFixed(2)})` : 'transparent';
+  }
+  function cal(el, y, m, opts = {}) {
+    const first = new Date(y, m, 1), n = new Date(y, m + 1, 0).getDate();
+    let h = [...'일월화수목금토'].map((w, i) => `<div class="wd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</div>`).join('');
+    for (let i = 0; i < first.getDay(); i++) h += '<div></div>';
+    const inMonth = [];
+    for (let dd = 1; dd <= n; dd++) {
+      const k = `${y}-${String(m + 1).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+      const r = opts.only ? (opts.only[k] != null ? { open: true, dpl: opts.only[k] } : null) : byDay[k];
+      if (r && r.open) inMonth.push(r.dpl);
+    }
+    const maxAbs = Math.max(1, ...inMonth.map(Math.abs));
+    for (let dd = 1; dd <= n; dd++) {
+      const k = `${y}-${String(m + 1).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+      const r = opts.only ? (opts.only[k] != null ? { open: true, dpl: opts.only[k] } : null) : byDay[k];
+      const isToday = k === '2026-12-01';
+      if (!r) { h += `<div class="cell empty"><span class="d">${dd}</span></div>`; continue; }
+      if (!r.open) { h += `<div class="cell off"><span class="d">${dd}</span></div>`; continue; }
+      h += `<div class="cell ${st.sel === k && !opts.only ? 'sel' : ''} ${isToday ? 'today' : ''} ${r.est ? 'est' : ''}" data-k="${k}" style="background:${bg(r.dpl, maxAbs)}">
+              <span class="d">${dd}</span><span class="v ${cls(r.dpl)}">${man(r.dpl)}</span></div>`;
+    }
+    el.innerHTML = h;
+    return inMonth;
+  }
+  function renderCal() {
+    const [y, m] = st.month;
+    document.getElementById('mon').textContent = `${y}년 ${m + 1}월`;
+    const vals = cal(document.getElementById('cal'), y, m);
+    const tot = vals.reduce((a, b) => a + b, 0), upD = vals.filter(v => v > 0).length;
+    document.getElementById('cal-sum').innerHTML = `${m === 11 && y === 2026 ? '이번 달' : `${m + 1}월`} <b class="${cls(tot)}">${swon(tot)}</b> · 오른 날 ${upD}일 / 내린 날 ${vals.length - upD}일`;
+    document.querySelectorAll('#cal .cell[data-k]').forEach(c => c.onclick = () => { st.sel = c.dataset.k; renderCal(); });
+    renderDay();
+  }
+  const NAMES = ['삼성전자', 'SK하이닉스', 'NVIDIA', '테슬라', 'Apple', '카카오', '알파벳 A', 'KODEX 200'];
+  function renderDay() {
+    const r = byDay[st.sel];
+    const el = document.getElementById('day');
+    if (!r || !r.open) { el.innerHTML = ''; return; }
+    const d = r.date;
+    seed = Number(st.sel.replace(/-/g, '')) % 2147483647;
+    const moves = NAMES.map(n => [n, (rnd() - 0.5 + (r.dpl > 0 ? 0.12 : -0.12)) * 0.07]).sort((a, b) => b[1] - a[1]);
+    const ups = moves.filter(x => x[1] > 0).slice(0, 3), downs = moves.filter(x => x[1] < 0).reverse().slice(0, 3);
+    const pct = x => `${x > 0 ? '+' : MINUS}${Math.abs(x * 100).toFixed(1)}%`;
+    el.innerHTML = `<div class="day-top"><b>${d.getMonth() + 1}/${d.getDate()} (${WD[d.getDay()]})${r.est ? '<span class="tag">어림</span>' : ''}</b>
+        <span class="amt ${cls(r.dpl)}">${swon(r.dpl)} (${sign(r.dpl)}${Math.abs(r.dpl / (r.value - r.dpl) * 100).toFixed(1)}%)</span></div>
+      <div class="kv" style="margin-top:4px"><span>평가금액</span><span>${fmt(r.value)}원</span></div>
+      <div class="kv"><span>투자 원금</span><span>${fmt(r.purchase)}원</span></div>
+      <div class="kv"><span>총 수익</span><span class="${cls(r.pl)}">${swon(r.pl)}</span></div>
+      <div class="movers">${ups.map(x => `<div class="mv"><span>▲ ${x[0]}</span><span class="up">${pct(x[1])}</span></div>`).join('')}
+        ${downs.map(x => `<div class="mv"><span>▼ ${x[0]}</span><span class="down">${pct(x[1])}</span></div>`).join('')}</div>
+      ${r.est ? '<p class="foot" style="margin-top:8px">기록 전이라 지금 보유 수량 × 그날 종가로 셈 (미국 종목은 원화로 바꾸는 환율도 어림)</p>' : ''}`;
+  }
+
+  // ---- 월별
+  function months() {
+    const acc = {};
+    days.forEach(d => { const k = d.day.slice(0, 7); acc[k] = (acc[k] || 0) + d.dpl; });
+    const keys = Object.keys(acc).reverse().slice(0, 12);
+    const maxAbs = Math.max(...keys.map(k => Math.abs(acc[k])));
+    document.getElementById('months').innerHTML = keys.map(k => {
+      const v = acc[k], w = Math.abs(v) / maxAbs * 50;
+      const [yy, mm] = k.split('-');
+      const left = v >= 0 ? 50 : 50 - w;
+      return `<div class="mrow" style="cursor:pointer" data-k="${k}"><span>${Number(yy) !== 2026 ? yy.slice(2) + '년 ' : ''}${Number(mm)}월</span>
+        <div class="bar"><i style="left:${left}%;width:${w}%;background:var(--${v >= 0 ? 'up' : 'down'})"></i></div>
+        <span class="amt ${cls(v)}">${swon(v)}</span></div>`;
+    }).join('');
+    const ytd = Object.keys(acc).filter(k => k.startsWith('2026')).reduce((a, k) => a + acc[k], 0);
+    document.getElementById('y-sum').innerHTML = `올해 <b class="${cls(ytd)}">${swon(ytd)}</b>`;
+    document.querySelectorAll('#months .mrow').forEach(r => r.onclick = () => {
+      const [yy, mm] = r.dataset.k.split('-').map(Number); st.month = [yy, mm - 1]; renderCal();
+    });
+  }
+
+  document.querySelectorAll('#ranges button').forEach(b => b.onclick = () => {
+    st.range = Number(b.dataset.r); document.querySelectorAll('#ranges button').forEach(x => x.classList.toggle('on', x === b)); chart();
+  });
+  document.querySelectorAll('#mode button').forEach(b => b.onclick = () => {
+    st.mode = b.dataset.m; document.querySelectorAll('#mode button').forEach(x => x.classList.toggle('on', x === b)); chart();
+  });
+  document.getElementById('prev').onclick = () => { let [y, m] = st.month; m--; if (m < 0) { m = 11; y--; } if (y === 2025 && m < 11) return; st.month = [y, m]; renderCal(); };
+  document.getElementById('next').onclick = () => { let [y, m] = st.month; m++; if (m > 11) { m = 0; y++; } if (y > 2026 || (y === 2026 && m > 11)) return; st.month = [y, m]; renderCal(); };
+
+  chart(); renderCal(); months();
+  { const p = days.slice(-91), ch = p[p.length - 1].pl - p[0].pl, e = document.getElementById('e-3m'); e.className = cls(ch); e.textContent = swon(ch); }
+  { const r = (n, b) => `${swon(n)} (${sign(n)}${Math.abs(n / b * 100).toFixed(1)}%)`;
+    const a = document.getElementById('e-pl'), b = document.getElementById('e-day');
+    a.className = cls(last.pl); a.textContent = r(last.pl, last.purchase);
+    b.className = cls(last.dpl); b.textContent = r(last.dpl, last.value - last.dpl); }
+})();
+</script>
+</body>
+</html>

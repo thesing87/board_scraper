@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>FM 모아보기 PC 시안</title>
+<style>
+body{margin:0;background:#eee;font:13px/1.4 'Malgun Gothic',sans-serif;color:#4A1B0C}
+.tabs{display:flex;gap:6px;padding:10px 16px;background:#333}
+.tabs button{border:0;border-radius:8px;padding:6px 12px;cursor:pointer;background:#555;color:#fff;font:inherit}
+.tabs button.on{background:#F0997B;color:#4A1B0C;font-weight:700}
+.note{padding:8px 16px;background:#FFF6D6;font-size:12px}
+.screen{position:relative;height:720px;overflow:hidden;background:#f4f4f4}
+.bar{position:absolute;top:0;left:0;right:0;z-index:5;background:#FAECE7;border-bottom:1px solid #F0997B;padding:6px 12px;display:flex;gap:8px;align-items:center}
+.box{border:1px solid #F0997B;border-radius:10px;padding:3px 8px;background:#fff;display:flex;gap:6px;align-items:center}
+.box b{color:#712B13;font-size:12px}.chip{border:1px solid #F0997B;border-radius:12px;padding:2px 9px;background:#fff}
+.newb{background:#185FA5;color:#fff;font-size:10px;border-radius:999px;padding:0 5px;font-weight:700}
+.page{position:absolute;top:44px;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:16px;padding:20px}
+.article{width:760px;background:#fff;padding:20px;border:1px solid #ddd}
+.article h2{margin:0 0 10px;font-size:18px}.article p{color:#555;margin:0 0 10px}
+.ad{width:200px;background:#ddd;border:1px dashed #aaa;color:#888;display:flex;align-items:center;justify-content:center}
+.dim{position:absolute;inset:0;background:rgba(74,27,12,.25);z-index:3}
+.collect{position:absolute;z-index:4;background:#fff;border:1px solid #F0997B;border-radius:10px;box-shadow:0 6px 20px rgba(74,27,12,.18);display:flex;flex-direction:column;overflow:hidden}
+.chd{display:flex;gap:8px;align-items:center;padding:8px 10px;background:#FFF6F2;border-bottom:1px solid #F5C4B3}
+.chd b{font-size:14px;color:#712B13}.chd .sp{margin-left:auto;color:#993C1D;font-size:12px}
+.post{display:flex;gap:8px;padding:7px 10px;border-bottom:1px solid #FAECE7}
+.post i{width:7px;height:7px;border-radius:50%;background:#185FA5;margin-top:6px;flex:0 0 auto}
+.post.read{opacity:.45}.post.read i{background:transparent}
+.post .t{flex:1;min-width:0}.post .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.post small{color:#993C1D;font-size:11px}.kw{background:#FAECE7;border-radius:999px;padding:0 6px;font-size:11px;margin-right:4px}
+.post.cur{background:#FFF6F2;box-shadow:inset 3px 0 #993C1D}
+.mini{position:absolute;z-index:4;top:46px;left:12px;width:680px;display:flex;gap:10px;align-items:center;padding:6px 12px;background:#FFF6F2;border:1px solid #F0997B;border-radius:10px;cursor:pointer;box-shadow:0 3px 10px rgba(74,27,12,.12)}
+.mini .nx{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.lbl{position:absolute;z-index:9;right:12px;bottom:12px;background:#333;color:#fff;padding:4px 10px;border-radius:6px;font-size:12px}
+.v{display:none}.v.on{display:block}
+</style></head><body>
+<div class="tabs">
+<button data-v="0" class="on">현재 (문제)</button>
+<button data-v="1">1안 · 접힌 한 줄</button>
+<button data-v="1b">1안 · 펼친 상태</button>
+<button data-v="2">2안 · 오른쪽 옆 창</button>
+<button data-v="3">3안 · 작게</button>
+</div>
+<div class="note" id="note"></div>
+
+<template id="base">
+<div class="bar"><b style="color:#712B13">FM키워드</b>
+<div class="box"><b>자동차 ▾</b><span class="cnt" style="font-size:11px;color:#993C1D">새 글 <b style="color:#185FA5">5</b></span>
+<span class="chip">아이오닉 <span class="newb">2</span></span><span class="chip">EV6 <span class="newb">3</span></span><span class="chip">테슬라</span></div>
+<div class="box"><b>지름 ▸</b></div>
+<span style="margin-left:auto;color:#993C1D;font-size:12px">◂ 이전 · 2/5 · 다음 ▸</span></div>
+<div class="page"><div class="article"><h2>아이오닉6 1년 타 본 후기</h2>
+<p>본문 첫 줄 — 지금 읽고 있는 글입니다. 이 부분이 창에 가려지면 안 됩니다.</p>
+<p>전비는 겨울에 4km/kWh 정도, 여름엔 6 넘게 나옵니다. 충전은 집밥 기준…</p>
+<p>■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■</p><p>■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■</p>
+<div style="height:200px;background:#e8e8e8;display:flex;align-items:center;justify-content:center;color:#999">사진</div>
+<p>■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■</p></div><div class="ad">오른쪽 광고·사이드</div></div>
+</template>
+<template id="list">
+<div class="chd"><b>자동차 모아보기</b><span style="font-size:12px;color:#993C1D">새 글 5 · 읽음 1</span><span class="sp">최신순 | 키워드별 &nbsp; 모두 읽음 &nbsp; ✕</span></div>
+<div style="overflow:auto">
+<div class="post"><i></i><div class="t"><div>EV6 GT 중고 시세 많이 떨어졌네요</div><small><span class="kw">EV6</span>방금 · 자유</small></div></div>
+<div class="post read cur"><i></i><div class="t"><div>아이오닉6 1년 타 본 후기</div><small><span class="kw">아이오닉</span>12분 전 · 후기</small></div></div>
+<div class="post"><i></i><div class="t"><div>EV6 vs 아이오닉5 고민중입니다 조언 부탁드려요</div><small><span class="kw">EV6</span><span class="kw">아이오닉</span>30분 전</small></div></div>
+<div class="post"><i></i><div class="t"><div>EV6 겨울 주행거리 실측</div><small><span class="kw">EV6</span>1시간 전</small></div></div>
+<div class="post"><i></i><div class="t"><div>아이오닉 충전 카드 뭐 쓰세요</div><small><span class="kw">아이오닉</span>2시간 전</small></div></div>
+</div>
+</template>
+
+<div class="screen" id="screen"></div>
+
+<script>
+const notes={
+'0':'지금: 모아보기에서 글을 누르면 글 화면에서도 창이 펼쳐진 채(680px × 화면 70%) 다시 열리고 뒤가 어두워져 본문을 가림.',
+'1':'1안: 화면을 옮겨 다시 열 때는 키워드 줄 아래 한 줄로 접힘 (게시판·남은 새 글·다음 읽을 글·▾·✕). 뒤 어둡게 없음. 본문은 한 줄(약 30px)만 밀림/가림.',
+'1b':'1안 펼침: 접힌 줄이나 게시판 이름을 누르면 펼침. 펼쳐도 뒤 어둡게 없음, 지금 보는 글은 표시. ▴로 다시 접기. 바깥을 눌러도 접힘(닫히지 않음).',
+'2':'2안: 오른쪽 끝에 폭 320px, 키워드 줄 아래부터 화면 끝까지. 뒤 어둡게 없음. 넓은 모니터에선 가운데 본문을 안 가리지만 오른쪽 광고·사이드는 덮음. 폭이 좁으면(1280px 안팎) 본문 오른쪽도 조금 덮음.',
+'3':'3안: 지금 자리 그대로, 높이만 화면 40%(최대 320px)로 줄이고 뒤 어둡게 없앰. 제일 간단하지만 본문 위쪽은 여전히 가림.'};
+const S=document.getElementById('screen'),base=document.getElementById('base').innerHTML,list=document.getElementById('list').innerHTML;
+function show(v){
+ document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+ document.getElementById('note').textContent=notes[v];
+ let h=base;
+ if(v==='0')h+='<div class="dim"></div><div class="collect" style="top:46px;left:12px;width:680px;height:500px">'+list+'</div>';
+ if(v==='1')h+='<div class="mini" onclick="show(\'1b\')"><b style="color:#712B13">자동차 모아보기</b><span style="color:#185FA5;font-weight:700;font-size:12px">새 글 4</span><span class="nx">다음: EV6 vs 아이오닉5 고민중입니다 조언 부탁드려요</span><span style="color:#993C1D">▾ &nbsp; ✕</span></div>';
+ if(v==='1b')h+='<div class="collect" style="top:46px;left:12px;width:680px;max-height:500px">'+list.replace('✕','▴ &nbsp; ✕')+'</div>';
+ if(v==='2')h+='<div class="collect" style="top:45px;right:0;bottom:0;width:320px;border-radius:0;border-right:0;border-bottom:0">'+list.replace('최신순 | 키워드별 &nbsp; ','')+'</div>';
+ if(v==='3')h+='<div class="collect" style="top:46px;left:12px;width:680px;height:280px">'+list+'</div>';
+ S.innerHTML=h+'<div class="lbl">PC · 글 화면</div>';
+}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>show(b.dataset.v));
+show('0');
+</script></body></html>

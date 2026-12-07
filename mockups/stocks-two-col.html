@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>주식 목록 가로 두·세 줄 시안</title>
+<style>
+/* 주식. 색·글꼴은 가계부와 맞춤. 주식은 관례대로 오름·수익은 빨강(+), 내림·손실은 파랑(−) */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4; --soft: #F3F4F6;
+    --text: #111827; --muted: #5F6673; --faint: #8B919C; --bad: #DC2626; --green: #0F6E56;
+    --up: #C8302B; --down: #1D5FD1; --hl: #EEF3FE; --up-bg: #FDECEC; --down-bg: #E6EEFC;
+    --brand: #111111;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; -webkit-text-size-adjust: 100%; }
+input, button, select { font: inherit; color: inherit; }
+input { height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); min-width: 0; width: 100%; }
+input:focus { outline: 2px solid #9DB8F2; outline-offset: -1px; }
+button { height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
+button.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+button.danger { color: var(--bad); }
+button.link, .link-btn { height: auto; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; }
+button.link { text-decoration: underline; }
+code { font-size: 12px; background: var(--soft); padding: 1px 4px; border-radius: 4px; }
+
+.page { max-width: 720px; margin: 0 auto; padding: 12px 16px calc(env(safe-area-inset-bottom) + 40px); }
+.in-app .site-nav, .in-app .site-top { display: none !important; }
+.sec { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 13px 14px; margin-bottom: 10px; }
+.sec-title { font-weight: 700; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+.hint { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+.msg { margin: 8px 0 0; font-size: 13px; color: var(--bad); }
+.msg:empty { display: none; }
+.foot { margin: 10px 0 0; font-size: 11.5px; color: var(--faint); text-align: center; }
+.foot.left { text-align: left; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.tag { font-size: 11px; font-weight: 400; padding: 1px 6px; border-radius: 4px; background: var(--soft); color: var(--muted); white-space: nowrap; }
+
+.auth form { display: grid; gap: 8px; }
+.setup { background: #FFF8E6; border-color: #F3DFA8; }
+
+/* 맨 위 합계 */
+.sum .sum-top { display: flex; justify-content: space-between; align-items: center; }
+.lbl { font-size: 13px; color: var(--muted); }
+.big { font-size: 26px; font-weight: 700; letter-spacing: -0.3px; margin: 4px 0 6px; font-variant-numeric: tabular-nums; }
+.line { font-size: 13.5px; margin-top: 2px; }
+.line b { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* 합계 카드의 비중 막대와 '비중 보기' 줄 */
+.w-bar { display: flex; height: 8px; margin-top: 12px; border-radius: 4px; overflow: hidden; background: var(--soft); }
+.w-bar i { display: block; height: 100%; }
+.w-open { display: flex; justify-content: space-between; align-items: center; width: 100%; height: auto; margin-top: 10px; padding: 10px 0 0;
+    border: 0; border-top: 1px solid var(--divider); border-radius: 0; background: none; font-size: 14px; text-align: left; cursor: pointer; }
+.w-open small { font-size: 12px; color: var(--muted); }
+.w-open .chev { color: var(--faint); font-size: 18px; line-height: 1; }
+.w-head b small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+
+/* 비중 원그래프 */
+.w-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.w-modes { display: flex; gap: 2px; }
+.w-modes button { height: 26px; padding: 0 9px; border: 0; border-radius: 999px; background: none; font-size: 12px; color: var(--muted); }
+.w-modes button.on { background: var(--soft); color: var(--text); font-weight: 700; }
+.w-body { display: flex; align-items: center; gap: 16px; margin-top: 10px; }
+.w-pie { flex: none; width: 112px; height: 112px; }
+.w-pie svg { width: 100%; height: 100%; display: block; }
+.w-pie circle[data-i] { cursor: pointer; }
+.w-legend { flex: 1; min-width: 0; }
+.w-row { display: flex; align-items: center; gap: 7px; width: 100%; height: 26px; padding: 0 2px; border: 0; border-radius: 6px; background: none;
+    font-size: 13px; text-align: left; cursor: pointer; }
+.w-row:disabled { cursor: default; color: inherit; opacity: 1; }
+.w-row:not(:disabled):active { background: var(--soft); }
+.w-row i { flex: none; width: 9px; height: 9px; border-radius: 2px; }
+.w-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-row b { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* 거르기 줄 */
+.filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.chips { display: flex; gap: 6px; margin-right: auto; }
+.chips button { height: 28px; padding: 0 11px; border-radius: 999px; font-size: 12.5px; color: var(--muted); }
+.chips button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.filters select { height: 28px; border: 0; background: none; color: var(--muted); font-size: 12.5px; padding: 0 2px; cursor: pointer; max-width: 120px; }
+
+/* 종목 줄 */
+.row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 6px; margin: 0 -6px; border-top: 1px solid var(--divider);
+    cursor: pointer; border-radius: 6px; }
+.row:active { background: var(--soft); }
+.row.manual { background: var(--hl); border-top-color: transparent; margin-top: 1px; }
+.row .n { min-width: 0; }
+.row .n b { font-weight: 600; }
+.row .n b .tag { margin-left: 4px; vertical-align: 1px; }
+.row .n small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 현재가: 크고 굵게, 오늘 등락률은 색 바탕 칩 */
+.row .n .px { margin-top: 3px; font-size: 15px; font-weight: 700; letter-spacing: -0.2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row .n .px.none-px { font-size: 12px; font-weight: 400; color: var(--muted); }
+.chip-rate { display: inline-block; margin-left: 3px; padding: 1px 6px; border-radius: 5px; font-size: 12px; font-weight: 700; vertical-align: 1px; }
+.chip-rate.up { background: var(--up-bg); color: var(--up); }
+.chip-rate.down { background: var(--down-bg); color: var(--down); }
+.chip-rate.flat { background: var(--soft); color: var(--muted); }
+.row .n small { margin-top: 3px; }
+/* 숫자 앞 라벨 (현재가·평단·평가·수익): 흐리고 작게, 빨강·파랑 줄 안에서도 회색 */
+.row .k { font-size: 11px; color: var(--faint); font-weight: 400; }
+.row .v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.row .v small { display: block; margin-top: 2px; font-size: 12px; }
+.none { color: var(--faint); font-size: 13px; padding: 14px 0 6px; text-align: center; border-top: 1px solid var(--divider); }
+.cash { display: flex; justify-content: space-between; padding: 11px 0 2px; border-top: 1px solid var(--divider); font-variant-numeric: tabular-nums; }
+.cash .lbl small { font-size: 11px; color: var(--faint); }
+.add-btn { display: block; width: 100%; margin-top: 10px; border: 0; background: none; color: var(--down); font-size: 13.5px; font-weight: 600; }
+
+/* 상세 */
+.back { height: 32px; margin-bottom: 8px; font-size: 13px; }
+.d-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.d-title b { font-size: 17px; }
+.d-title span { font-size: 12px; color: var(--muted); }
+.chart { margin: 12px 0 6px; height: 170px; position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.chart .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 13px; }
+.ranges { display: flex; justify-content: space-between; gap: 4px; }
+.ranges button { flex: 1; height: 30px; padding: 0; border: 0; background: none; border-radius: 999px; font-size: 12.5px; color: var(--muted); }
+.ranges button.on { background: var(--soft); color: var(--text); font-weight: 700; }
+.kv { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid var(--divider); font-variant-numeric: tabular-nums; }
+.kv:first-child { border-top: 0; }
+.kv > span:first-child { color: var(--muted); }
+.kv small { color: var(--muted); }
+.d-actions { display: flex; gap: 8px; margin-top: 10px; }
+.d-actions button { flex: 1; }
+.tx { display: flex; justify-content: space-between; padding: 9px 0; border-top: 1px solid var(--divider); font-variant-numeric: tabular-nums; }
+.tx:first-of-type { border-top: 0; }
+.tx small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.tx .v { text-align: right; }
+
+/* 추가·고치기 창 (아래에서 올라오는 판) */
+.sheet-bg { position: fixed; inset: 0; z-index: 50; background: rgba(17, 24, 39, .42); display: flex; align-items: flex-end; justify-content: center; }
+.sheet { width: 100%; max-width: 520px; max-height: 92vh; overflow: auto; background: var(--surface); border-radius: 16px 16px 0 0;
+    padding: 14px 16px calc(env(safe-area-inset-bottom) + 16px); }
+@media (min-width: 600px) { .sheet-bg { align-items: center; } .sheet { border-radius: 16px; } }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.sheet-head b { font-size: 16px; }
+.sheet .x { border: 0; background: none; font-size: 16px; color: var(--muted); padding: 0 4px; }
+.sheet label { display: block; margin: 12px 0 5px; font-size: 12.5px; color: var(--muted); }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; }
+.unit { position: relative; }
+.unit input { padding-right: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+.unit span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 13px; }
+.results { margin-top: 4px; max-height: 220px; overflow: auto; }
+.results button { display: flex; justify-content: space-between; width: 100%; height: auto; min-height: 40px; padding: 8px 6px; border: 0; border-top: 1px solid var(--divider);
+    border-radius: 0; background: none; text-align: left; }
+.results button:first-child { border-top: 0; }
+.results button small { color: var(--muted); font-size: 12px; }
+.results .none { border: 0; padding: 10px 0; }
+.pick { display: flex; justify-content: space-between; align-items: center; height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; }
+.pick small { color: var(--muted); font-size: 12px; margin-left: 4px; }
+.preview { margin-top: 12px; padding: 9px 10px; background: var(--soft); border-radius: 8px; font-size: 13px; }
+.sheet-btns { display: flex; gap: 8px; margin-top: 14px; }
+.sheet-btns button { flex: 1; height: 42px; }
+
+</style>
+<style>
+  body { padding: 20px 16px 40px; }
+  .wrap { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
+  .phone { width: 375px; max-width: 100%; }
+  .phone > h2 { font-size: 14px; margin: 0 0 4px; }
+  .phone > p.desc { font-size: 12px; color: var(--muted); margin: 0 0 10px; line-height: 1.55; min-height: 56px; }
+  .phone .page { padding: 0; }
+  .intro { max-width: 1180px; margin: 0 auto 18px; font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .intro b { color: var(--text); }
+
+  /* ── 보기 바꾸기 버튼 (정렬 옆) ── */
+  .view-tg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; height: 26px; }
+  .view-tg button { height: 24px; width: 28px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--faint); display: grid; place-items: center; }
+  .view-tg button.on { background: var(--soft); color: var(--text); }
+  .view-tg svg { width: 14px; height: 14px; }
+  .new { outline: 2px dashed #E8A33D; outline-offset: 2px; border-radius: 8px; }
+
+  /* ── A: 2열 카드 ── */
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 8px; border-top: 1px solid var(--divider); }
+  .gc { border: 1px solid var(--divider); border-radius: 10px; padding: 9px 10px 10px; cursor: pointer; min-width: 0; background: var(--surface); }
+  .gc.manual { background: var(--hl); border-color: transparent; }
+  .gc .nm { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gc .nm .tag { font-size: 10px; padding: 0 4px; margin-left: 3px; vertical-align: 1px; }
+  .gc .px { margin-top: 3px; font-size: 15px; font-weight: 700; letter-spacing: -0.2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .gc .chip-rate { font-size: 11px; padding: 0 5px; }
+  .gc .meta { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--divider); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .gc .meta div { display: flex; justify-content: space-between; gap: 4px; white-space: nowrap; }
+  .gc .meta div + div { margin-top: 2px; }
+  .gc .k { font-size: 11px; color: var(--faint); }
+
+  /* ── C: 한 줄에 종목 셋 ── */
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding-top: 8px; border-top: 1px solid var(--divider); }
+  .g3 { border: 1px solid var(--divider); border-radius: 9px; padding: 8px 7px 8px; min-width: 0; cursor: pointer; font-variant-numeric: tabular-nums; }
+  .g3.manual { background: var(--hl); border-color: transparent; }
+  .g3 .nm { font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g3 .px { margin-top: 2px; font-size: 14px; font-weight: 700; letter-spacing: -0.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g3 .chip-rate { margin: 3px 0 0; font-size: 11px; padding: 0 5px; }
+  .g3 .meta { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--divider); font-size: 11.5px; }
+  .g3 .meta div { display: flex; justify-content: space-between; gap: 2px; white-space: nowrap; }
+  .g3 .k { font-size: 10.5px; color: var(--faint); }
+  .g3 .tagdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--down); margin-left: 3px; vertical-align: 2px; }
+
+  /* ── B: 한 종목을 두 줄로 ── */
+  .row2 { padding: 9px 6px; margin: 0 -6px; border-top: 1px solid var(--divider); cursor: pointer; border-radius: 6px; font-variant-numeric: tabular-nums; }
+  .row2.manual { background: var(--hl); border-top-color: transparent; margin-top: 1px; }
+  .row2 .l1, .row2 .l2 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; white-space: nowrap; }
+  .row2 .l1 b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .row2 .l1 .p { font-weight: 700; }
+  .row2 .l2 { margin-top: 2px; font-size: 12px; color: var(--muted); }
+  .row2 .k { font-size: 11px; color: var(--faint); }
+</style>
+</head>
+<body>
+<p class="intro"><b>주식 목록을 '가로 두 줄'로 보는 옵션 — 시안</b><br>
+정렬 옆에 작은 보기 버튼(<b>☰ 한 줄씩 / ▦ 두 줄</b>)을 두고, 고른 보기는 이 기기에 기억해요. 점선 테두리가 새로 생기는 부분이에요.
+'가로 두 줄'이 A(한 줄에 종목 둘)인지 B(종목 하나를 두 줄로 납작하게)인지 몰라서 둘 다 그렸어요. 비중·합계 카드와 상세 화면은 그대로예요.</p>
+
+<div class="wrap">
+
+<!-- 지금 -->
+<div class="phone">
+  <h2>지금</h2>
+  <p class="desc">종목마다 세 줄(이름 / 현재가·등락 / 평단·수량), 오른쪽에 평가·수익. 한 화면에 5~6종목.</p>
+  <div class="page"><section class="sec">
+    <div class="filters">
+      <div class="chips"><button class="on">전체 6</button><button>국내 3</button><button>해외 3</button></div>
+      <select><option>모든 계좌</option></select><select><option>평가금액순</option></select>
+    </div>
+    <div id="cur"></div>
+  </section></div>
+</div>
+
+<!-- A -->
+<div class="phone">
+  <h2>A. 한 줄에 종목 둘 (2열 카드)</h2>
+  <p class="desc">카드에는 이름 · 현재가와 오늘 등락 · 평가 · 수익만. 평단·수량·증권사는 카드를 눌러 상세에서. 한 화면에 8~10종목.</p>
+  <div class="page"><section class="sec">
+    <div class="filters">
+      <div class="chips"><button class="on">전체 6</button><button>국내 3</button><button>해외 3</button></div>
+      <select><option>모든 계좌</option></select><select><option>평가금액순</option></select>
+      <span class="view-tg new" id="tgA"></span>
+    </div>
+    <div class="grid" id="gridA"></div>
+  </section></div>
+</div>
+
+<!-- C -->
+<div class="phone">
+  <h2>C. 한 줄에 종목 셋 (3열 카드) — 새 질문</h2>
+  <p class="desc">폭이 좁아 등락 칩을 현재가 아래로 내리고, 평가는 '만원' 단위(160.8만), 수익은 수익률만. '직접 입력' 글자 대신 파란 바탕만. 한 화면에 12~15종목.</p>
+  <div class="page"><section class="sec">
+    <div class="filters">
+      <div class="chips"><button class="on">전체 6</button><button>국내 3</button><button>해외 3</button></div>
+      <select><option>모든 계좌</option></select><select><option>평가금액순</option></select>
+      <span class="view-tg new" id="tgC"></span>
+    </div>
+    <div class="grid3" id="gridC"></div>
+  </section></div>
+</div>
+
+<!-- B -->
+<div class="phone">
+  <h2>B. 종목 하나를 두 줄로</h2>
+  <p class="desc">첫 줄: 이름 ··· 현재가 [등락], 둘째 줄: 평가 ··· 수익(수익률). 평단·수량은 상세에서. 한 화면에 8종목쯤.</p>
+  <div class="page"><section class="sec">
+    <div class="filters">
+      <div class="chips"><button class="on">전체 6</button><button>국내 3</button><button>해외 3</button></div>
+      <select><option>모든 계좌</option></select><select><option>평가금액순</option></select>
+      <span class="view-tg new" id="tgB"></span>
+    </div>
+    <div id="rowsB"></div>
+  </section></div>
+</div>
+
+</div>
+
+<script>
+const S = [
+  { n: 'NVIDIA', p: '$182.40', r: 2.31, a: '$121.00', q: '12', b: '토스', v: '3,061,200원', pl: '+1,030,400', pr: 50.7 },
+  { n: '삼성전자', p: '71,800원', r: -1.24, a: '68,200원', q: '35', b: '토스', v: '2,513,000원', pl: '+126,000', pr: 5.3 },
+  { n: 'Apple', p: '$231.40', r: 0.61, a: '$198.00', q: '5', b: '토스', v: '1,619,800원', pl: '+233,800', pr: 16.9 },
+  { n: 'SK하이닉스', p: '198,500원', r: 3.92, a: '210,000원', q: '7', b: '키움', v: '1,389,500원', pl: '−80,500', pr: -5.5, m: 1 },
+  { n: 'Tesla', p: '$248.10', r: -2.87, a: '$262.30', q: '3', b: '토스', v: '1,041,600원', pl: '−59,600', pr: -5.4 },
+  { n: '카카오', p: '41,250원', r: 0, a: '52,000원', q: '20', b: '키움', v: '825,000원', pl: '−215,000', pr: -20.7, m: 1 },
+];
+const chip = r => `<span class="chip-rate ${r > 0 ? 'up' : r < 0 ? 'down' : 'flat'}">${r > 0 ? '+' : ''}${r.toFixed(1)}%</span>`;
+const c = x => x > 0 ? 'up' : x < 0 ? 'down' : '';
+const k = l => `<span class="k">${l}</span> `;
+const tag = s => s.m ? '<span class="tag">직접 입력</span>' : '';
+
+document.getElementById('cur').innerHTML = S.map(s => `<div class="row${s.m ? ' manual' : ''}">
+  <div class="n"><b>${s.n}${tag(s)}</b><div class="px">${s.p} ${chip(s.r)}</div>
+  <small>${k('평단')}${s.a} · ${s.q}주 · ${s.b}</small></div>
+  <div class="v">${k('평가')}${s.v}<small class="${c(s.pr)}">${k('수익')}${s.pl} (${s.pr > 0 ? '+' : ''}${s.pr}%)</small></div></div>`).join('');
+
+document.getElementById('gridA').innerHTML = S.map(s => `<div class="gc${s.m ? ' manual' : ''}">
+  <div class="nm">${s.n}${tag(s)}</div>
+  <div class="px">${s.p} ${chip(s.r)}</div>
+  <div class="meta"><div>${k('평가')}<span>${s.v.replace('원', '')}</span></div>
+  <div>${k('수익')}<span class="${c(s.pr)}">${s.pr > 0 ? '+' : ''}${s.pr}%</span></div></div></div>`).join('');
+
+document.getElementById('rowsB').innerHTML = S.map(s => `<div class="row2${s.m ? ' manual' : ''}">
+  <div class="l1"><b>${s.n}${tag(s)}</b><span class="p">${s.p} ${chip(s.r)}</span></div>
+  <div class="l2"><span>${k('평가')}${s.v}</span><span class="${c(s.pr)}">${s.pl} (${s.pr > 0 ? '+' : ''}${s.pr}%)</span></div></div>`).join('');
+
+const man = v => { const n = +v.replace(/[^0-9]/g, '') / 10000; return (n >= 1000 ? Math.round(n).toLocaleString() : n.toFixed(1)) + '만'; };
+document.getElementById('gridC').innerHTML = S.map(s => `<div class="g3${s.m ? ' manual' : ''}">
+  <div class="nm">${s.n}</div><div class="px">${s.p}</div>${chip(s.r)}
+  <div class="meta"><div>${k('평가')}<span>${man(s.v)}</span></div>
+  <div>${k('수익')}<span class="${c(s.pr)}">${s.pr > 0 ? '+' : ''}${s.pr}%</span></div></div></div>`).join('');
+
+const listIco = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 4h10M3 8h10M3 12h10"/></svg>';
+const gridIco = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>';
+const twoIco = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 4h10M3 6.5h6M3 10h10M3 12.5h6"/></svg>';
+document.getElementById('tgA').innerHTML = `<button title="한 줄씩">${listIco}</button><button class="on" title="두 줄">${gridIco}</button>`;
+const threeIco = '<svg viewBox="0 0 16 16" fill="currentColor"><rect x="1.5" y="3" width="3.6" height="3.6" rx=".8"/><rect x="6.2" y="3" width="3.6" height="3.6" rx=".8"/><rect x="10.9" y="3" width="3.6" height="3.6" rx=".8"/><rect x="1.5" y="9.4" width="3.6" height="3.6" rx=".8"/><rect x="6.2" y="9.4" width="3.6" height="3.6" rx=".8"/><rect x="10.9" y="9.4" width="3.6" height="3.6" rx=".8"/></svg>';
+document.getElementById('tgC').innerHTML = `<button title="한 줄씩">${listIco}</button><button title="두 줄">${gridIco}</button><button class="on" title="세 줄">${threeIco}</button>`;
+document.getElementById('tgB').innerHTML = `<button title="자세히">${listIco}</button><button class="on" title="두 줄로">${twoIco}</button>`;
+</script>
+</body>
+</html>

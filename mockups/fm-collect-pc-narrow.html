@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>FM 모아보기 좁은 PC 시안</title>
+<style>
+body{margin:0;background:#eee;font:13px/1.4 'Malgun Gothic',sans-serif;color:#4A1B0C}
+.tabs{display:flex;gap:6px;padding:10px 16px;background:#333;flex-wrap:wrap}
+.tabs button{border:0;border-radius:8px;padding:6px 12px;cursor:pointer;background:#555;color:#fff;font:inherit}
+.tabs button.on{background:#F0997B;color:#4A1B0C;font-weight:700}
+.note{padding:8px 16px;background:#FFF6D6;font-size:12px}
+.screen{position:relative;height:640px;overflow:hidden;background:#f4f4f4;margin:0 auto;border-left:2px solid #999;border-right:2px solid #999}
+.bar{position:absolute;top:0;left:0;right:0;z-index:5;background:#FAECE7;border-bottom:1px solid #F0997B;padding:6px 12px;display:flex;gap:8px;align-items:center;height:32px}
+.box{border:1px solid #F0997B;border-radius:10px;padding:3px 8px;background:#fff;display:flex;gap:6px;align-items:center}
+.box b{color:#712B13;font-size:12px}.chip{border:1px solid #F0997B;border-radius:12px;padding:2px 9px;background:#fff}
+.newb{background:#185FA5;color:#fff;font-size:10px;border-radius:999px;padding:0 5px;font-weight:700}
+.page{position:absolute;top:45px;left:0;right:0;bottom:0;display:flex;justify-content:center;padding:16px}
+.article{width:760px;max-width:100%;background:#fff;padding:20px;border:1px solid #ddd}
+.article h2{margin:0 0 10px;font-size:18px}.article p{color:#555;margin:0 0 10px}
+.collect{position:absolute;z-index:4;background:#fff;border:1px solid #F0997B;display:flex;flex-direction:column;overflow:hidden;box-shadow:4px 0 16px rgba(74,27,12,.12)}
+.chd{display:flex;gap:8px;align-items:center;padding:8px 10px;background:#FFF6F2;border-bottom:1px solid #F5C4B3}
+.chd b{font-size:14px;color:#712B13}.chd .sp{margin-left:auto;color:#993C1D;font-size:12px}
+.post{display:flex;gap:8px;padding:7px 10px;border-bottom:1px solid #FAECE7}
+.post i{width:7px;height:7px;border-radius:50%;background:#185FA5;margin-top:6px;flex:0 0 auto}
+.post.read{opacity:.45}.post .t{flex:1;min-width:0}.post .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.post small{color:#993C1D;font-size:11px}.kw{background:#FAECE7;border-radius:999px;padding:0 6px;font-size:11px;margin-right:4px}
+.mini{position:absolute;z-index:4;top:45px;left:0;display:flex;gap:10px;align-items:center;padding:6px 12px;background:#FFF6F2;border:1px solid #F0997B;border-top:0;border-left:0;border-radius:0 0 10px 0;cursor:pointer;box-shadow:2px 3px 10px rgba(74,27,12,.12);max-width:460px}
+.mini .nx{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.lbl{position:absolute;z-index:9;right:12px;bottom:12px;background:#333;color:#fff;padding:4px 10px;border-radius:6px;font-size:12px}
+</style></head><body>
+<div class="tabs">
+<button data-v="wide">넓은 화면 (지금처럼 옆 창)</button>
+<button data-v="mini" class="on">좁은 화면 · 접힌 한 줄</button>
+<button data-v="open">좁은 화면 · 펼친 상태</button>
+</div>
+<div class="note" id="note"></div>
+<div class="screen" id="screen"></div>
+<script>
+const base=`<div class="bar"><b style="color:#712B13">FM키워드</b><div class="box"><b>자동차 ▾</b><span class="chip">아이오닉 <span class="newb">2</span></span><span class="chip">EV6 <span class="newb">3</span></span></div><span style="margin-left:auto;color:#993C1D;font-size:12px">◂ 이전 · 2/5 · 다음 ▸</span></div>
+<div class="page"><div class="article"><h2>아이오닉6 1년 타 본 후기</h2><p>본문 첫 줄 — 지금 읽고 있는 글입니다.</p><p>전비는 겨울에 4km/kWh 정도, 여름엔 6 넘게 나옵니다…</p><p>■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■</p><div style="height:180px;background:#e8e8e8;display:flex;align-items:center;justify-content:center;color:#999">사진</div><p>■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■</p></div></div>`;
+const posts=`<div style="overflow:auto">
+<div class="post"><i></i><div class="t"><div>EV6 GT 중고 시세 많이 떨어졌네요</div><small><span class="kw">EV6</span>방금</small></div></div>
+<div class="post read"><i></i><div class="t"><div>아이오닉6 1년 타 본 후기</div><small><span class="kw">아이오닉</span>12분 전</small></div></div>
+<div class="post"><i></i><div class="t"><div>EV6 vs 아이오닉5 고민중입니다 조언 부탁드려요</div><small><span class="kw">EV6</span><span class="kw">아이오닉</span>30분 전</small></div></div>
+<div class="post"><i></i><div class="t"><div>EV6 겨울 주행거리 실측</div><small><span class="kw">EV6</span>1시간 전</small></div></div>
+<div class="post"><i></i><div class="t"><div>아이오닉 충전 카드 뭐 쓰세요</div><small><span class="kw">아이오닉</span>2시간 전</small></div></div></div>`;
+const notes={
+wide:'넓은 화면(본문 왼쪽 여백 280px 이상): 지금처럼 여백만큼의 왼쪽 옆 창, 늘 펼친 채.',
+mini:'좁은 화면(여백 280px 미만 — 옆 창이 본문을 덮게 될 때): 줄 바로 아래 왼쪽에 접힌 한 줄(게시판·남은 새 글·다음 읽을 글·▾·✕). 다른 글로 옮겨 가도 접힌 채로 열림. 본문은 이 한 줄 높이만큼만 가림. 누르면 펼침.',
+open:'펼친 상태: 접힌 줄이나 게시판 이름을 누르면 왼쪽 옆 창(280px)으로 펼침 — 이때는 본문을 덮음. ▴로 접기, 목록의 글을 누르면 그 글 화면에서는 다시 접힌 한 줄. 창을 넓혀 여백이 생기면 자동으로 늘 펼친 옆 창으로.'};
+function show(v){
+ document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+ document.getElementById('note').textContent=notes[v];
+ const S=document.getElementById('screen'); S.style.width=v==='wide'?'100%':'900px';
+ let h=base;
+ if(v==='wide')h+=`<div class="collect" style="top:45px;left:0;bottom:0;width:${Math.max(280,Math.min(520,(innerWidth-760)/2-8))}px"><div class="chd"><b>자동차 모아보기</b><span class="sp">✕</span></div>${posts}</div>`;
+ if(v==='mini')h+=`<div class="mini" onclick="show('open')"><b style="color:#712B13;white-space:nowrap">자동차 모아보기</b><span style="color:#185FA5;font-weight:700;font-size:12px;white-space:nowrap">새 글 4</span><span class="nx">다음: EV6 vs 아이오닉5 고민중입니다</span><span style="color:#993C1D;white-space:nowrap">▾ &nbsp;✕</span></div>`;
+ if(v==='open')h+=`<div class="collect" style="top:45px;left:0;bottom:0;width:280px"><div class="chd"><b>자동차 모아보기</b><span class="sp" style="cursor:pointer" onclick="show('mini')">▴ &nbsp;✕</span></div>${posts}</div>`;
+ S.innerHTML=h+`<div class="lbl">PC · ${v==='wide'?'넓은':'좁은(900px)'} 화면</div>`;
+}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>show(b.dataset.v));
+show('mini');
+</script></body></html>

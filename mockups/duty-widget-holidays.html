@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>근무표 위젯 공휴일 시안</title>
+<style>
+:root{--sun:#D85A30;--sat:#378ADD;--muted:#5F6673;--faint:#8B919C;--green:#0F6E56}
+*{box-sizing:border-box}
+body{margin:0;background:#F4F5F7;font-family:'Noto Sans KR',-apple-system,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;color:#111827;padding:16px}
+h1{font-size:17px;margin:0 0 4px}p.d{font-size:13px;color:var(--muted);margin:0 0 16px;line-height:1.6;max-width:780px}
+.wrap{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.home{background:linear-gradient(160deg,#5b6f8f,#2d3a52);border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.cap{font-size:13px;font-weight:700;color:#fff;margin:0 2px}
+.w{background:#fff;border-radius:18px;padding:10px}
+.mw{width:340px;height:330px;display:flex;flex-direction:column}
+.hd{display:flex;align-items:center;gap:6px;height:24px}
+.ar{width:22px;height:22px;border-radius:50%;background:#F3F4F6;color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:13px}
+.tt{font-size:16px;font-weight:700}
+.rt{margin-left:auto;font-size:14px;font-weight:700;color:var(--muted)}
+.rt .h{color:var(--sun)}
+.wds{display:grid;grid-template-columns:repeat(7,1fr);font-size:13px;color:var(--faint);text-align:center;margin:6px 0 2px}
+.wds .s{color:var(--sun)}.wds .t{color:var(--sat)}
+.g{flex:1;display:grid;grid-template-columns:repeat(7,1fr);grid-auto-rows:1fr;border-top:1px solid #1118271f}
+.c{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;padding:1px;border-bottom:1px solid #1118271f;min-width:0;overflow:hidden}
+.c .n{font-size:14px;font-weight:700;color:var(--muted);line-height:16px}
+.c.s .n{color:var(--sun)}.c.t .n{color:var(--sat)}
+.c.today{outline:1.6px solid var(--green);outline-offset:-2px;border-radius:5px}.c.today .n{color:var(--green)}
+.b{font-size:11px;font-weight:700;padding:1px 3px;border-radius:4px;line-height:15px;max-width:100%;overflow:hidden;white-space:nowrap}
+.D{background:#FCECD4;color:#77500F}.E{background:#F6DDE5;color:#6A2A3F}.N{background:#DDDBF1;color:#2A255C}.OFF{background:#E7E7E6;color:#444}
+/* 새로: 공휴일 */
+.c.hol{background:#FFF1EC;border-radius:5px}
+.c.hol .n{color:var(--sun)}
+.hl{align-self:stretch;font-size:10px;line-height:12px;color:var(--sun);font-weight:700;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.new{outline:2px dashed #E0B400!important;outline-offset:1px!important}
+/* 낮은 위젯: 칸에 근무 색, 날짜만 */
+.mw.low{height:200px}
+.low .c{justify-content:center}
+.low .c .n{font-size:14px}
+/* 작은 위젯 */
+.sw{width:260px;height:96px;display:flex;align-items:center;padding:10px}
+.sw .l{flex:1;min-width:0}
+.sw .lb{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw .lb .h{color:var(--sun);font-weight:700}
+.sw .nm{font-size:19px;font-weight:700;margin-top:3px}
+.sw .tm{font-size:13px;color:var(--muted)}
+.sw .nx{display:flex;flex-direction:column;gap:3px}
+.sw .nx div{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--faint);justify-content:flex-end}
+.sw .nx .h{color:var(--sun);font-weight:700}
+.sw .nx .b{min-width:34px;text-align:center}
+.notes{max-width:780px;font-size:13px;line-height:1.7;color:#333;margin-top:18px;background:#fff;border-radius:12px;padding:12px 16px}
+</style></head><body>
+<h1>근무표 위젯에 공휴일</h1>
+<p class="d">근무표 페이지와 같은 모양이에요. 공휴일이면 <b>날짜를 빨갛게</b> 하고 칸 바탕을 아주 옅은 분홍으로 깔아요. 칸에 자리가 있으면 근무 배지 아래 첫 줄에 <b>공휴일 이름</b>을 빨간 글자로 넣어요(캘린더 일정은 그 아래로 한 줄씩 밀림). 점선 상자가 새로 생기는 부분이에요. 예시는 2026년 12월, 25일 성탄절, 오늘이 12/24일 때예요.</p>
+
+<div class="wrap">
+  <div class="home">
+    <div class="cap">한 달 위젯 (보통 크기)</div>
+    <div class="w mw" id="m1"></div>
+    <div class="cap">한 달 위젯 (낮게 놓았을 때: 근무 색 칸 + 날짜만)</div>
+    <div class="w mw low" id="m2"></div>
+  </div>
+  <div class="home">
+    <div class="cap">작은 위젯 — 오늘이 12/24 (내일이 공휴일)</div>
+    <div class="w sw">
+      <div class="l"><div class="lb">오늘 12/24 (목) · 예예</div><div class="nm" style="color:#77500F">데이</div><div class="tm">07:00–15:00</div></div>
+      <div class="nx new"><div class="h">내일<span class="b OFF">OFF</span></div><div>토<span class="b D">D</span></div><div>일<span class="b E">E</span></div></div>
+    </div>
+    <div class="cap">작은 위젯 — 오늘이 공휴일</div>
+    <div class="w sw">
+      <div class="l"><div class="lb new">오늘 12/25 (금) <span class="h">성탄절</span> · 예예</div><div class="nm" style="color:#444">휴무</div></div>
+      <div class="nx"><div>내일<span class="b D">D</span></div><div>일<span class="b E">E</span></div><div>월<span class="b N">N</span></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <b>정리</b><br>
+  · 한 달 위젯: 공휴일 칸은 빨간 날짜 + 옅은 분홍 바탕. 칸 높이가 되면 근무 배지 아래에 이름(성탄절·설날·대체휴일 등, 넘치면 …). 낮은 위젯은 날짜 색만 빨갛게(근무 색 바탕은 그대로).<br>
+  · 한 달 위젯 맨 위 '오늘 D · 내일 OFF'는 그대로.<br>
+  · 작은 위젯: 오늘이 공휴일이면 날짜 뒤에 이름을 빨갛게, 오른쪽 다음 사흘은 공휴일이면 요일(내일)을 빨갛게.<br>
+  · 공휴일은 근무표가 받는 서버 응답에 이미 들어 있어서 서버는 손대지 않고 앱만 새 버전(1.41)으로 올려요. 앱을 업데이트해야 보여요.
+</div>
+
+<script>
+const days={1:'N',2:'N',3:'OFF',4:'OFF',5:'D',6:'D',7:'E',8:'E',9:'N',10:'N',11:'OFF',12:'OFF',13:'D',14:'D',15:'E',16:'E',17:'N',18:'N',19:'OFF',20:'OFF',21:'D',22:'D',23:'D',24:'D',25:'OFF',26:'D',27:'E',28:'E',29:'N',30:'N',31:'OFF'};
+const col={D:'#FCECD4',E:'#F6DDE5',N:'#DDDBF1',OFF:'#E7E7E6'};
+function head(){return `<div class="hd"><span class="ar">‹</span><span class="tt">12월 근무 · 예예</span><span class="ar">›</span><span class="rt">오늘 D · 내일 OFF</span></div><div class="wds">${[...'일월화수목금토'].map((w,i)=>`<span class="${i==0?'s':i==6?'t':''}">${w}</span>`).join('')}</div>`}
+function draw(id,low){
+  let h='';const first=2;h+='<div></div>'.repeat(first);
+  for(let d=1;d<=31;d++){const wd=(first+d-1)%7,H=d===25;
+    const cls=`c${wd==0?' s':wd==6?' t':''}${d===24?' today':''}${H?' hol new':''}`;
+    if(low)h+=`<div class="${cls}" style="background:${col[days[d]]}"><span class="n">${d}</span></div>`;
+    else h+=`<div class="${cls}"><span class="n">${d}</span><span class="b ${days[d]}">${days[d]}</span>${H?'<span class="hl">성탄절</span>':''}</div>`;}
+  document.getElementById(id).innerHTML=head()+`<div class="g">${h}</div>`;}
+draw('m1',false);draw('m2',true);
+</script>
+</body></html>
