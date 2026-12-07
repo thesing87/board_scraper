@@ -284,3 +284,26 @@ html:not(.in-app) .two { grid-template-columns: 1fr; }
 .shuf-bar button svg { width: 14px; height: 14px; }
 #p-nextup { margin: 8px 0 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sheet .opt:disabled { opacity: .45; }
+
+/* 키보드 단축키 (PC): 볼륨 줄 끝 단추는 마우스 쓰는 기기에서만, 키를 누르면 파형 위에 잠깐 표시, 눌린 단추도 잠깐 */
+.player { position: relative; }
+.vol .kbd-btn { display: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--faint); align-items: center; justify-content: center; flex: 0 0 auto; }
+.vol .kbd-btn svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (hover: hover) and (pointer: fine) { .vol .kbd-btn { display: flex; } .vol .kbd-btn:hover { background: var(--soft); color: var(--text); } }
+.kbd-flash { position: absolute; left: 50%; transform: translate(-50%, -50%); z-index: 5; pointer-events: none; max-width: calc(100% - 24px);
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px; background: rgba(17, 24, 39, .86); color: #fff;
+    font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; }
+.kbd-flash[hidden] { display: none; }
+.kbd-flash span { overflow: hidden; text-overflow: ellipsis; }
+.kbd-flash svg { width: 15px; height: 15px; flex: 0 0 auto; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.kbd-flash.red { background: rgba(185, 28, 28, .9); }
+.cbtn.kbd-hit { background: var(--soft); border-radius: 50%; }
+.pp.kbd-hit { box-shadow: 0 0 0 4px #D1D5DB; }
+.kbd-keys { width: 100%; border-collapse: collapse; }
+.kbd-keys td { padding: 7px 0; border-bottom: 1px solid var(--divider); font-size: 13.5px; vertical-align: middle; }
+.kbd-keys tr:last-child td { border-bottom: 0; }
+.kbd-keys td:first-child { width: 150px; white-space: nowrap; }
+.kbd-keys .sub { display: block; }
+.kbd-keys .or { color: var(--faint); font-size: 11.5px; margin: 0 4px 0 1px; }
+.kbd-keys kbd { display: inline-block; min-width: 24px; height: 24px; line-height: 22px; padding: 0 6px; margin-right: 3px; border: 1px solid #D1D5DB; border-bottom-width: 2px;
+    border-radius: 5px; background: #F9FAFB; font: 700 12px var(--font); text-align: center; color: var(--text); }

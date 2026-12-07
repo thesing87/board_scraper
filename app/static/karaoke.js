@@ -688,6 +688,95 @@
         if (st.s && st.songIdx + 1 < st.s.items.length) playFrom(st.s.items[st.songIdx + 1].start);
     });
 
+    // ---- 키보드 단축키 (PC): 듣기·편집 화면에서 단추와 똑같이. 글 쓰는 칸·아래 창·이름 바꾸기·파형 끌기 중에는 쉼
+    //      글자 키는 e.code로 (한글 입력 상태여도 K·M). 누르면 파형 위에 잠깐 표시, 눌린 단추도 잠깐 표시
+    const KBD_ICON = {
+        play: '<path d="M8 5l11 7-11 7z" fill="#fff"/>', pause: '<path d="M8 5v14M16 5v14"/>',
+        back: '<path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/>', fwd: '<path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4"/>',
+        prev: '<path d="M19 5l-9 7 9 7zM6 5v14"/>', next: '<path d="M5 5l9 7-9 7zM18 5v14"/>',
+        vol: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6"/>',
+        volHi: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/>',
+        mute: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/>',
+    };
+    function kbdFlash(icon, text, red) {
+        let el = $('kbd-flash');
+        if (!el) { el = document.createElement('div'); el.id = 'kbd-flash'; el.className = 'kbd-flash'; el.setAttribute('aria-live', 'polite'); $('player').appendChild(el); }
+        const w = $('wave');
+        el.style.top = `${w.offsetTop + w.offsetHeight / 2}px`;
+        el.innerHTML = (icon ? `<svg viewBox="0 0 24 24" aria-hidden="true">${KBD_ICON[icon]}</svg>` : '') + `<span></span>`;
+        el.lastChild.textContent = text;
+        el.classList.toggle('red', !!red);
+        el.hidden = false;
+        clearTimeout(kbdFlash.t);
+        kbdFlash.t = setTimeout(() => { el.hidden = true; }, 800);
+    }
+    function kbdHit(id) {
+        const b = $(id);
+        b.classList.add('kbd-hit');
+        clearTimeout(b._kbdT);
+        b._kbdT = setTimeout(() => b.classList.remove('kbd-hit'), 250);
+    }
+    function kbdHelp() {
+        const k = s => `<kbd>${s}</kbd>`;
+        openSheet('키보드 단축키', `<table class="kbd-keys">
+            <tr><td>${k('Space')}<span class="or">또는</span>${k('K')}</td><td>재생 · 일시정지</td></tr>
+            <tr><td>${k('←')} ${k('→')}</td><td>10초 뒤로 · 앞으로</td></tr>
+            <tr><td>${k('Shift')}+${k('←')} ${k('→')}</td><td>이전 곡 · 다음 곡<span class="sub">곡 앞 3초 안이면 앞 곡, 아니면 이 곡 처음</span></td></tr>
+            <tr><td>${k('↑')} ${k('↓')}</td><td>볼륨 10%씩 (0~200%)</td></tr>
+            <tr><td>${k('M')}</td><td>소리 끄기 · 켜기</td></tr>
+            <tr><td>${k('Home')}</td><td>지금 곡 처음부터</td></tr>
+            <tr><td>${k('?')}</td><td>이 목록</td></tr></table>
+            <p class="hint-line">글을 쓰는 칸에 있을 때는 키가 글로 들어가요. 바깥을 한 번 누르거나 Esc를 누른 뒤 쓰면 돼요.</p>`);
+    }
+    $('kbd-help').addEventListener('click', kbdHelp);
+    function kbdSkip(d) {
+        const before = st.s && st.s.session.id, idx = st.songIdx, shuf = !!st.shuffle;
+        $(d > 0 ? 'p-next' : 'p-prev').click();
+        kbdHit(d > 0 ? 'p-next' : 'p-prev');
+        const g = cur(), same = st.s && st.s.session.id === before;
+        const label = d > 0 ? '다음 곡' : '이전 곡';
+        if (same && g && st.songIdx !== idx) kbdFlash(d > 0 ? 'next' : 'prev', `${label} · ${g.n} · ${songName(g)}`);
+        else if (shuf || !same) kbdFlash(d > 0 ? 'next' : 'prev', label);
+        else if (d < 0) kbdFlash('prev', '곡 처음부터');
+        else kbdFlash('', '마지막 곡이에요');
+    }
+    document.addEventListener('keydown', e => {
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+        if ((st.view !== 'session' && st.view !== 'edit') || !st.s || !cur()) return;
+        if (!$('sheet-wrap').hidden || st.renaming != null || waveSeek.drag) return;
+        const t = e.target;
+        if (t && t.closest && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+        const code = e.code, key = e.key;
+        if (code === 'Space' || code === 'KeyK') {
+            const wasPaused = audio.paused;
+            togglePlay(); kbdHit('p-play');
+            kbdFlash(wasPaused ? 'play' : 'pause', wasPaused ? '재생' : '일시정지');
+        } else if ((key === 'ArrowLeft' || key === 'ArrowRight') && e.shiftKey) {
+            kbdSkip(key === 'ArrowRight' ? 1 : -1);
+        } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+            const f = key === 'ArrowRight';
+            seekBy(f ? 10 : -10); kbdHit(f ? 'p-fwd10' : 'p-back10');
+            kbdFlash(f ? 'fwd' : 'back', f ? '10초 앞으로' : '10초 뒤로');
+        } else if (key === 'ArrowUp' || key === 'ArrowDown') {
+            if (e.shiftKey) return;
+            vol.level = Math.max(0, Math.min(200, Math.round(vol.level / 10) * 10 + (key === 'ArrowUp' ? 10 : -10)));
+            vol.muted = false;
+            storageSet('karaoke_vol', String(vol.level)); storageSet('karaoke_mute', null);
+            applyVolume();
+            kbdFlash(vol.level === 0 ? 'mute' : vol.level > 60 ? 'volHi' : 'vol', `볼륨 ${vol.level}%${vol.level > 100 ? ' · 키움' : ''}`, vol.level > 100);
+        } else if (code === 'KeyM' && !e.shiftKey) {
+            $('v-mute').click();
+            kbdFlash(vol.muted ? 'mute' : 'volHi', vol.muted ? '소리 끔' : `소리 켬 · ${vol.level}%`);
+        } else if (key === 'Home' && !e.shiftKey) {
+            playFrom(cur().start); kbdHit('p-play');
+            kbdFlash('prev', '곡 처음부터');
+        } else if (key === '?' || (code === 'Slash' && e.shiftKey)) {
+            kbdHelp();
+        } else return;
+        e.preventDefault();
+    });
+    window.karaokeKbdFlash = () => { const el = $('kbd-flash'); return el && !el.hidden ? el.textContent : null; };
+
     // ---- 전체 랜덤 재생: 모든 녹음의 곡(목록이 준 songs)을 섞어 하나씩. 다른 녹음의 곡이면 그 녹음을 열고 그 곡부터
     //      (화면 기록은 바꿔치기라 뒤로 = 목록). 한 바퀴 돌면 멈춤. 목록·편집으로 가거나 '랜덤 끄기'면 끝
     const SHUF_MODES = { all: ['모든 곡', () => true], fav: ['즐겨찾기 곡', x => x.f], titled: ['제목 있는 곡', x => !!x.t] };
