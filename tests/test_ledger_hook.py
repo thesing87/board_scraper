@@ -320,6 +320,22 @@ reply = call(hook, raw='\u200e네이버페이\n\u200e늦은가게에서 7,700원
 assert reply['result'] == 'saved', reply
 for i in call('/api/ledger/inbox', cookie=user)[1]['items']:
     call('/api/ledger/inbox', {'action': 'discard', 'id': i['id']}, cookie=user)
+# 카드사 앱 알림과 같은 카드의 문자는 다른 곳 ('하나카드' + '하나카드 문자'): 묶음. 문자끼리 같은 금액은 따로
+HANA_APP = f'하나카드 승인 임*범님 12,300원 일시불 {md} 18:20 김밥천국'
+HANA_SMS = f'[Web발신]\n하나카드(1*2*)임*범님 {md} 18:20 일시불 12,300원 김밥천국 누적 300,000원'
+assert call(hook, {'text': HANA_APP, 'app': '하나카드'})[1]['result'] == 'saved'
+reply = call(hook, {'text': HANA_SMS, 'app': '메시지'})[1]
+assert reply['result'] == 'merged' and reply['item']['card'] == '하나카드' and reply['item']['sources'] == ['하나카드', '하나카드 문자'], reply
+assert call(hook, {'text': HANA_SMS.replace('누적 300,000원', '누적 312,300원'), 'app': '메시지'})[1]['result'] == 'saved'
+# 예전 앱 (앱 이름 없음)도 Web발신으로 문자를 알아봄, 문자가 먼저 와도 묶임
+assert call(hook, raw=HANA_SMS.replace('12,300', '4,500'), ctype='text/plain')[1]['result'] == 'saved'
+reply = call(hook, {'text': HANA_APP.replace('12,300', '4,500'), 'app': '하나카드'})[1]
+assert reply['result'] == 'merged' and reply['item']['sources'] == ['하나카드 문자', '하나카드'], reply
+# 글에 카드 이름이 없는 문자: 보낸 곳은 '카드사 문자', 카드는 비움
+reply = call(hook, {'text': f'(결제) 2,200원 {md} 18:30 편의점', 'app': 'Messages'})[1]
+assert reply['result'] == 'saved' and reply['item']['card'] == '', reply
+for i in call('/api/ledger/inbox', cookie=user)[1]['items']:
+    call('/api/ledger/inbox', {'action': 'discard', 'id': i['id']}, cookie=user)
 
 # ---- 시험 알림, 연결 주소 새로 만들면 예전 주소는 못 씀
 code, data = call('/api/ledger/inbox', {'action': 'test'}, cookie=user)

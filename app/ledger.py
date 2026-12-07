@@ -799,15 +799,38 @@ PAY_SOURCES = (('네이버페이', '네이버페이'), ('카카오페이', '카�
                ('온누리', '온누리상품권'), ('제로페이', '제로페이'), ('스마일페이', '스마일페이'), ('SSG페이', 'SSG페이'), ('쿠페이', '쿠페이'),
                ('삼성월렛', '삼성월렛'), ('삼성페이', '삼성페이'), ('간편결제', '간편결제'))
 SOURCE_MAX = 30
+# 문자로 온 결제 알림: 카드사 앱 알림과 같은 카드 이름이라도 다른 곳으로 ('하나카드' 앱 + '하나카드 문자'가 한 결제).
+# 보낸 앱 이름이 메시지 앱이거나 (앱 1.52부터) 글에 Web발신이 있으면 (예전 앱)
+SMS_APP_WORDS = ('메시지', '문자', 'message', 'sms', 'mms')
+SMS_TEXT_WORDS = ('web발신',)
+SMS_SUFFIX = ' 문자'
+
+
+def _is_sms(text, app=''):
+    app, text = str(app or '').casefold(), str(text or '').casefold().replace(' ', '')
+    return any(w in app for w in SMS_APP_WORDS) or any(w in text for w in SMS_TEXT_WORDS)
 
 
 def _source(text, parsed, app=''):
-    """보낸 곳 (화면에 보일 이름, 묶을 때 '다른 곳'인지 볼 때도): 페이 낱말 → 카드 이름 → 앱 이름 → '카드사'. (이름, 페이인지)"""
+    """보낸 곳 (화면에 보일 이름, 묶을 때 '다른 곳'인지 볼 때도): 페이 낱말 → 카드 이름 → 앱 이름 → '카드사',
+    문자로 왔으면 끝에 ' 문자' ('하나카드 문자'). (이름, 페이인지)"""
     for word, name in PAY_SOURCES:
         if word.casefold() in text.casefold():
             return name, True
-    app = ' '.join(str(app or '').split())[:SOURCE_MAX]
-    return parsed['card'] or app or '카드사', False
+    sms = _is_sms(text, app)
+    app = '' if sms else ' '.join(str(app or '').split())[:SOURCE_MAX]
+    name = parsed['card'] or app or '카드사'
+    return (name + SMS_SUFFIX if sms else name), False
+
+
+def _card_of_source(source):
+    """보낸 곳 이름에서 카드 이름 ('하나카드 문자' → '하나카드'), 카드가 아니면 ''"""
+    source = source or ''
+    if _is_pay(source):
+        return ''
+    if source.endswith(SMS_SUFFIX):
+        source = source[:-len(SMS_SUFFIX)]
+    return source if '카드' in source and source != '카드사' else ''
 
 
 def _is_pay(source):
@@ -825,8 +848,8 @@ def _own_content(row):
     if not parsed:
         return {'merchant': row['merchant'], 'card': row['card'], 'used_on': row['used_on'], 'time': row['used_time']}
     out = {k: parsed[k] for k in ('merchant', 'card', 'used_on', 'time')}
-    if not out['card'] and '카드' in (row['source'] or '') and not _is_pay(row['source']):
-        out['card'] = row['source']    # 받을 때처럼 보낸 앱 이름이 카드
+    if not out['card']:
+        out['card'] = _card_of_source(row['source'])    # 받을 때처럼 보낸 앱 이름이 카드
     return out
 
 
@@ -911,8 +934,8 @@ def receive_hook_detail(key, text, app=''):
             result = 'too_many'
         else:
             source, is_pay = _source(text, parsed, app)
-            if not parsed['card'] and not is_pay and '카드' in source:
-                parsed['card'] = source    # 글에 카드 이름이 없는 카드사 앱 알림 ('(결제) 39,500원 …'): 보낸 앱 이름이 카드
+            if not parsed['card'] and not is_pay and _card_of_source(source):
+                parsed['card'] = _card_of_source(source)    # 글에 카드 이름이 없는 카드사 앱 알림 ('(결제) 39,500원 …'): 보낸 앱 이름이 카드
             head = _merge_target(conn, user_id, parsed, source, now)
             if head:
                 notice_id = _store_notice(conn, user_id, text, parsed, source, head['id'])
