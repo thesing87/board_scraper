@@ -435,7 +435,7 @@
     async function openSession(id, songId) {
         if (!st.s || st.s.session.id !== id) {
             audio.pause();
-            st.s = null; st.peaks = null; st.songIdx = -1; st.lastTitle = null;
+            st.s = null; st.peaks = null; st.songIdx = -1; st.lastTitle = null; st.pendingSeek = null;
             ['s-title', 's-meta', 'e-title'].forEach(k => { $(k).textContent = ''; });
             $('songs').innerHTML = ''; $('wave').innerHTML = ''; $('edit-rows').innerHTML = '';
             const { status, data } = await req(`/api/ledger/karaoke/session?id=${id}`);
@@ -540,6 +540,7 @@
     function seekTo(t) { setT(t); }
     function tick() {
         if (!st.s) return;
+        if (st.pendingSeek != null) return;   // 새 파일이 아직 안 열려 옮길 자리를 기다리는 중: 0초를 보고 곡을 바꾸거나 '곡 끝'으로 착각하지 않게
         const t = nowT();
         if (st.preview) {
             const p = st.preview;
@@ -653,7 +654,7 @@
         mediaSync();
     };
     try { if (canMedia) app.karaokeMedia('null'); } catch (e) { /* 예전 앱 */ }   // 페이지를 다시 읽었으면 지난 컨트롤러는 닫음
-    audio.addEventListener('error', () => { if (st.s) $(st.view === 'edit' ? 'e-msg' : 's-msg').textContent = '녹음 파일을 열지 못했어요'; });
+    audio.addEventListener('error', () => { st.pendingSeek = null; if (st.s) $(st.view === 'edit' ? 'e-msg' : 's-msg').textContent = '녹음 파일을 열지 못했어요'; });
     function togglePlay() {
         if (!audio.paused) { audio.pause(); return; }
         st.preview = null;
@@ -798,7 +799,7 @@
         renderShuf();
         if (st.view === 'session' && st.s && st.s.session.id === it.s) {
             const g = st.s.items.find(x => x.id === it.id);
-            if (g) { playFrom(g.start); return; }
+            if (g) { history.replaceState(null, '', `#s-${it.s}-${it.id}`); playFrom(g.start); return; }   // 같은 녹음이어도 주소는 지금 곡으로
         }
         const hash = `#s-${it.s}-${it.id}`;
         if (st.view === 'session') history.replaceState(null, '', hash); else history.pushState(null, '', hash);

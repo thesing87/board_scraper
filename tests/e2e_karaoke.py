@@ -179,7 +179,7 @@ try:
     def at_pos(n):
         sh = shuf()
         x, g = items[sh['ids'][n]]
-        return sh['pos'] == n and vis('session-view') and js("return location.hash") == f'#s-{x}-{g["id"]}' and txt('p-title') == g['title']             and not js("return document.getElementById('audio').paused")
+        return sh['pos'] == n and vis('session-view') and js("return location.hash") == f'#s-{x}-{g["id"]}' and txt('p-title') == (g['title'] or f"{g['n']}번째 곡") and not js("return document.getElementById('audio').paused")
     wait(lambda: shuf() and at_pos(0))
     assert len(shuf()['ids']) == 4 and all(items[i][1]['title'] for i in shuf()['ids'])
     assert txt('shuf-pos') == '제목 있는 곡 랜덤 1 / 4' and vis('shuf-bar') and txt('p-nextup').startswith('다음: ' + items[shuf()['ids'][1]][1]['title'])
