@@ -29,7 +29,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.11.1' in script
+assert '// @version      1.11.2' in script
 
 SHIM = """
 const realMatch = window.matchMedia.bind(window);
@@ -85,7 +85,7 @@ def until(check, tries=30):
 note = lambda: js("const n = document.querySelector('.kmfm-note'); return n ? n.textContent.replace(/\\s+/g, ' ').trim() : ''")
 badge = lambda: js(f"const b = {R}.querySelector('a.chip .newb'); return b ? b.textContent : ''")
 side = lambda: js(f"const s = {R}.querySelector('.side'); return s ? s.textContent.replace(/\\s+/g, ' ').trim() : ''")
-# 1.11.1: 보관 단추는 글 본문 제목 줄(h1 맨 앞, 오른쪽으로 띄움)의 따로 감싼 칸
+# 1.11.2: 보관 단추는 글 본문 제목 줄(h1 맨 앞, 오른쪽으로 띄움)의 따로 감싼 칸
 A = "document.getElementById('keyword-monitor-fm-archive')"
 arc = lambda: js(f"const h = {A}; const w = h && h.shadowRoot.querySelector('.wrap'); return w ? w.textContent.replace(/\\s+/g, ' ').trim() : ''")
 arc_click = lambda sel: js(f"{A}.shadowRoot.querySelector('{sel}').click()")
@@ -146,7 +146,9 @@ try:
     assert js("return JSON.parse(localStorage.getItem('gm_fm_admin_password'))") == 'Secr3t!'
     status = storage.fm_archive_status(str(NO + 4))
     assert status['saved'] and status['comments'] == 2, status
-    total, posts = storage.query_all_posts(0, 10, group_id=GID, saved_only=True)
+    # 1.11.2: FM키워드 게시판에는 들어가지 않고 에펨 보관함에만 (원래 게시판으로 묶음)
+    assert storage.query_all_posts(0, 10, group_id=GID, saved_only=True)[0] == 0
+    total, posts = storage.query_fm_saved(0, 10)
     assert total == 1, total
     p = posts[0]
     assert (p['title'], p['author'], p['views'], p['votes'], p['link']) == (
@@ -155,11 +157,10 @@ try:
     body = ' '.join(p['content'])
     assert '<b>좋아요</b>' in body and 'script' not in body and 'https://image.fmkorea.com/files/attach/new/20261125/a.jpg' in body, body
     assert [(c['author'], c['depth']) for c in p['comments']] == [('갑', 0), ('을', 1)], p['comments']
-    assert not p['is_new'] and p['keywords'] == [{'board': 'car', 'keyword': '투싼'}], p
-    # 에펨 보관함에도 (게시판 이름은 창 제목에서)
-    total, saved = storage.query_fm_saved(0, 10)
-    assert total == 1 and saved[0]['fm_board'] == {'mid': 'car', 'name': '자동차'}, saved
-    assert storage.fm_saved_summary() == {'total': 1, 'boards': [{'name': '자동차', 'count': 1}]}
+    assert not p['is_new'] and 'keywords' not in p, p
+    # 게시판: 글 머리에 게시판 링크가 없는 화면이면 주소(mid)와 창 제목에서
+    assert p['fm_board'] == {'key': 'car', 'name': '자동차'}, p['fm_board']
+    assert storage.fm_saved_summary() == {'total': 1, 'boards': [{'key': 'car', 'name': '자동차', 'count': 1}]}
     # 다시 열면 '보관됨' (서버에 물어봄), 댓글 더하기로 새 댓글이 더해짐
     page(post_q(NO + 4), POST_BODY.replace('</ul>', '<li class="fdb_itm"><div class="meta"><a>병</a></div><div class="xe_content">새 댓글</div></li></ul>'))
     assert until(lambda: arc() == '✓ 보관됨 · 댓글 2댓글 더하기'), arc()
@@ -190,12 +191,12 @@ try:
     arc_click('[data-archive]')
     assert until(lambda: arc().startswith('✓ 보관됨 · 댓글 6')), arc()
     total, saved = storage.query_fm_saved(0, 10)
-    assert total == 2 and saved[0]['id'] == str(OTHER) and saved[0]['fm_board'] == {'mid': 'humor', 'name': '유머/움짤/이슈'}, saved
+    assert total == 2 and saved[0]['id'] == str(OTHER) and saved[0]['fm_board'] == {'key': 'humor', 'name': '유머/움짤/이슈'}, saved
     assert 'keywords' not in saved[0], saved[0]
     assert [(c['author'], c.get('best', False)) for c in saved[0]['comments']] == [
         ('베스트', True), ('갑', False), ('을', False), ('정', False), ('기', False), ('무', False)], saved[0]['comments']
     assert '셋째 쪽 댓글 (수정)' in ' '.join(saved[0]['comments'][3]['content'])
-    total, saved = storage.query_fm_saved(0, 10, '자동차')
+    total, saved = storage.query_fm_saved(0, 10, 'car')
     assert total == 1 and saved[0]['id'] == str(NO + 4)
     # 키워드에 걸리지 않은 보관 글도 글 정리(_DROP_UNLINKED_POSTS_SQL)에서 남음
     with storage._db() as conn, conn:
@@ -205,17 +206,26 @@ try:
     with urllib.request.urlopen(BASE + '/api/state') as r:
         st = json.loads(r.read())
     assert st['fm_saved']['total'] == 2, st['fm_saved']
-    with urllib.request.urlopen(BASE + '/api/posts?fm_saved=1&fm_board=' + urllib.parse.quote('유머/움짤/이슈')) as r:
+    with urllib.request.urlopen(BASE + '/api/posts?fm_saved=1&fm_board=humor') as r:
         data = json.loads(r.read())
     assert data['total'] == 1 and data['posts'][0]['id'] == str(OTHER), data
     print('ARCHIVE ANY OK')
 
-    # 1.11.1: 인기글(포텐 터짐) 주소 '/best/글번호'로 연 글에도 보관 단추
+    # 1.11.2: 인기글(포텐 터짐) 주소 '/best/글번호'로 연 글에도 보관 단추
     # (시험 서버에는 그런 주소가 없으므로 아무 화면을 연 뒤 주소만 바꿈)
     d.get(BASE + '/api/fm-links'); time.sleep(0.4)
     js(f"history.replaceState(null, '', '/best/{NO + 88}')")
-    inject(POST_BODY)
+    # 1.11.2: 글 머리의 원래 게시판 링크(a.mid)로 묶음 (창 제목·숨은 칸의 'best'가 아니라)
+    js("document.title = '코스프레 - 포텐 터짐 최신순 - 에펨코리아'")
+    inject(POST_BODY.replace('<h1>', '<a href="/best">포텐 터짐 최신순</a><a class="mid" href="/humor">유머/움짤/이슈</a><input type="hidden" name="mid" value="best"><h1>'))
     assert until(lambda: arc() == '보관'), arc()
+    arc_click('[data-archive]')
+    assert until(lambda: arc().startswith('✓ 보관됨')), arc()
+    total, saved = storage.query_fm_saved(0, 10)
+    # '모두'는 게시판별로 (가장 최근에 보관한 게시판부터), 그 안은 최근 보관 순
+    assert [(s['id'], s['fm_board']['key']) for s in saved] == [(str(NO + 88), 'humor'), (str(OTHER), 'humor'), (str(NO + 4), 'car')], saved
+    assert storage.fm_saved_summary()['boards'] == [{'key': 'humor', 'name': '유머/움짤/이슈', 'count': 2},
+                                                    {'key': 'car', 'name': '자동차', 'count': 1}]
     print('ARCHIVE BEST OK')
 
     # 휴대폰: 짧게 '✓ N'

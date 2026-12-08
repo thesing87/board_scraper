@@ -37,7 +37,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.11.1' in script
+assert '// @version      1.11.2' in script
 
 # 서버: 기준보다 큰 찾은 글 제목 (읽음은 줄이 거름), 없는 게시판은 404
 with urllib.request.urlopen(f'{BASE}/api/fm-found?group={car}') as r:
@@ -181,7 +181,7 @@ try:
     assert js(f"return !!{R}.querySelector('.clist') && !{R}.querySelector('.cmini, [data-cfold]')")
     js(fake(100) + "window.dispatchEvent(new Event('resize'));"); time.sleep(.2)        # 다시 좁아지면 접힌 줄
     is_mini()
-    # 1.11.1: 펼친 모아보기 안을 누르면 그대로, 밖(에펨코리아 화면)을 누르면 접힌 줄
+    # 1.11.2: 펼친 모아보기 안을 누르면 그대로, 밖(에펨코리아 화면)을 누르면 접힌 줄
     js(f"{R}.querySelector('.cmini').click()"); time.sleep(.2)
     js(f"{R}.querySelector('.collect .chd b').click()"); time.sleep(.2)
     assert js(expanded_max)

@@ -408,12 +408,12 @@ def build_posts_page(page, video_only, query='', group_id=None, unread_since=Non
                                deleted_only, image_only, saved_only, folder_id, popular, since)
     return {'page': page, 'total_pages': total_pages, 'total': total, 'posts': _decorate_posts(posts)}
 
-def build_fm_saved_page(page, board_name=None):
-    """에펨 보관함 한 페이지 (글 목록 응답과 같은 모양)"""
-    total, _ = query_fm_saved(0, 0, board_name)
+def build_fm_saved_page(page, board=None):
+    """에펨 보관함 한 페이지 (글 목록 응답과 같은 모양). board(묶는 게시판 키)가 있으면 그 게시판만"""
+    total, _ = query_fm_saved(0, 0, board)
     total_pages = max(1, -(-total // POSTS_PER_PAGE))
     page = min(max(1, page), total_pages)
-    _, posts = query_fm_saved((page - 1) * POSTS_PER_PAGE, POSTS_PER_PAGE, board_name)
+    _, posts = query_fm_saved((page - 1) * POSTS_PER_PAGE, POSTS_PER_PAGE, board)
     return {'page': page, 'total_pages': total_pages, 'total': total, 'posts': _decorate_posts(posts)}
 
 # 모아보기 한 페이지의 칸 수 (화면이 보냄: 데스크톱 이미지 12·동영상 6). 너무 크게 요청하면 이 값까지만
@@ -613,7 +613,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                     page = int(query.get('page', ['1'])[0])
                 except ValueError:
                     page = 1
-                self._send_data(200, build_fm_saved_page(page, query.get('fm_board', [''])[0].strip()[:60] or None))
+                board = query['fm_board'][0].strip()[:60] if 'fm_board' in query else None
+                if board == '-':      # 게시판을 모르는 글('기타')
+                    board = ''
+                self._send_data(200, build_fm_saved_page(page, board))
             elif pure_path == '/api/posts':
                 try:
                     page = int(query.get('page', ['1'])[0])
@@ -1105,8 +1108,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_fm_archive(self):
         """에펨코리아 글 화면의 보관 (관리자): {password, no, head_html, content_html, comments_html, page_title, mid, board_name,
-        board?, keyword?}. 사용자가 보고 있던 에펨코리아 글 화면의 내용을 보관함(에펨 보관함)에 담음. FM키워드 검색에서 연 글이면
-        board·keyword로 그 FM키워드에도 연결. 다시 보관하면 본문을 새로 고치고 지금 보이는 댓글을 더함. 서버는 에펨코리아에 요청하지 않음"""
+        board?, keyword?(예전 화면이 보내던 FM키워드, 게시판을 못 읽었을 때만 씀)}. 사용자가 보고 있던 에펨코리아 글 화면의 내용을
+        에펨 보관함에 담음 (키워드에는 연결하지 않고 원래 게시판으로 묶음). 다시 보관하면 본문을 새로 고치고 지금 보이는 댓글을 더함. 서버는 에펨코리아에 요청하지 않음"""
         params = self._body
         if not self._authorize(params.get('password', ''), 'FM키워드 글 보관'):
             return
@@ -1121,11 +1124,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         board_name = ' '.join(board_name.split())[:60]
         try:
             post = parse_archive(params)
-            first, comments = save_fm_archive(post, board.strip().lower() if keyword else None, keyword or None, mid, board_name)
+            # 원래 게시판을 못 읽은 예전 화면이면 FM키워드의 게시판으로 (키워드에는 연결하지 않음)
+            first, comments = save_fm_archive(post, mid or board.strip().lower(), board_name)
         except ValueError as ve:
             self._send_json(400, False, f'❌ {ve}')
             return
-        where = f"{board or '전체'}/{keyword}" if keyword else (board_name or mid or '에펨코리아')
+        where = board_name or mid or board or '에펨코리아'
         log_msg(f"[API] 에펨코리아 글 {'보관' if first else '다시 보관'}: #{post['id']} {where} "
                 f"(본문 {len(post['content'])}줄, 댓글 {comments}개)")
         self._send_data(200, {'success': True, 'first': first, **fm_archive_status(post['id'])})

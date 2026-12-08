@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.11.1
+// @version      1.11.2
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -481,15 +481,10 @@
     }
     // ---------- 글 보관 ----------
     // 글 화면에서 '보관': 보고 있는 화면의 제목·본문·댓글(지금 보이는 댓글 쪽)을 키워드 모니터에 보내 그 FM키워드 카드의 보관함에 담음.
-    // 원글이 지워져도 남음. 이미지·동영상은 주소만 (서버는 에펨코리아에 요청하지 않음). FM키워드 검색에서 연 글에서만
+    // 원글이 지워져도 남음. 이미지·동영상은 주소만 (서버는 에펨코리아에 요청하지 않음)
     let archive = { state: 'idle', comments: 0, error: '' };   // idle(확인 전)·none·busy·saved
     let archiveOpen = false, archivePwd = '';
-    // 1.11.0: 어느 글이든 보관 (FM키워드와 상관없이, 에펨 보관함). FM키워드 검색에서 연 글이면 그 키워드에도 연결
-    function archiveLink() {
-        if (!pagePostNo) return null;
-        const links = allLinks().map(x => x.l);
-        return links.find(isCurrent) || (trailIndex() >= 0 ? trailLink() : null) || null;
-    }
+    // 1.11.0: 어느 글이든 보관 (FM키워드와 상관없이, 에펨 보관함). 1.11.2: 키워드에는 연결하지 않고 원래 게시판으로 묶음
     // 보관 단추 자리: 글 본문 제목 줄(제목 h1의 오른쪽). 찾지 못하는 화면이면 키워드 줄에
     const titleSpot = () => pagePostNo ? document.querySelector('.rd_hd .top_area h1, .top_area h1') : null;
     let arcHost = null, arcRoot = null;
@@ -559,13 +554,25 @@
         try { renderArchive(); } catch (err) { reportError('archive', err); }
         if (!titleSpot()) render();
     }
-    // 지금 화면의 에펨코리아 게시판: mid(주소·화면의 숨은 칸)와 이름(창 제목 '글 제목 - 게시판 - 에펨코리아'의 가운데)
+    // 글이 있던 원래 에펨코리아 게시판 {mid, board_name}: 글 머리의 게시판 링크(a.mid, 예: '유머/움짤/이슈' → /humor).
+    // 포텐 터짐 같은 인기글에서 연 글도 원래 게시판으로 (1.11.2). 링크가 없는 화면이면 주소·창 제목에서 (인기글 모음은 빼고)
+    const POPULAR_MIDS = /^best\d*$/;
     function pageBoard() {
+        const okMid = m => /^(?![0-9]+$)[a-z0-9_]{1,40}$/.test(m) && !POPULAR_MIDS.test(m);
+        const link = document.querySelector('.rd_hd a.mid, .top_area a.mid');
+        if (link) {
+            const href = link.getAttribute('href') || '';
+            const m = (/[?&]mid=([a-z0-9_]+)/i.exec(href) || /^(?:https?:\/\/[^/]+)?\/([a-z0-9_]+)\/?(?:[?#]|$)/i.exec(href) || [])[1];
+            const mid = (m || '').toLowerCase();
+            const name = (link.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+            if (okMid(mid) || name) return { mid: okMid(mid) ? mid : '', board_name: name };
+        }
         const input = document.querySelector('input[name="mid"]');
         const mid = (params.get('mid') || (input && input.value) || '').toLowerCase();
+        if (!okMid(mid)) return { mid: '', board_name: '' };
         const parts = (document.title || '').split(' - ');
         const name = parts.length >= 3 && /에펨코리아/.test(parts[parts.length - 1]) ? parts[parts.length - 2].trim() : '';
-        return { mid: /^(?![0-9]+$)[a-z0-9_]{1,40}$/.test(mid) ? mid : '', board_name: name.slice(0, 60) };
+        return { mid, board_name: name.slice(0, 60) };
     }
     // 지금 화면에서 글 본문·머리(제목·작성자·조회 수 등)·댓글 목록의 HTML
     function collectPost() {
@@ -581,7 +588,6 @@
                  comments_html: comments ? comments.outerHTML : '', page_title: document.title, ...pageBoard() };
     }
     async function doArchive() {
-        const link = archiveLink();
         const password = GM_getValue(KEY_PWD, '') || archivePwd.trim();
         if (!pagePostNo || archive.state === 'busy') return;
         const focusPwd = () => { const r = titleSpot() ? arcRoot : root; const i = r && r.querySelector('[data-arcpwd]'); if (i) i.focus(); };
@@ -591,8 +597,8 @@
         const before = archive.state;
         archive = { ...archive, state: 'busy', error: '' };
         paintArchive();
-        const where = link ? { board: link.board, keyword: link.keyword } : {};
-        const { status, data } = await requestRaw('POST', '/api/fm-archive', { ...post, ...where, password });
+        // 키워드에는 연결하지 않음 (에펨 보관함에서 원래 게시판으로 묶음)
+        const { status, data } = await requestRaw('POST', '/api/fm-archive', { ...post, password });
         if (status === 200 && data.success) {
             GM_setValue(KEY_PWD, password);
             archivePwd = ''; archiveOpen = false;

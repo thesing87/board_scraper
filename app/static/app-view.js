@@ -217,7 +217,7 @@ function feedSubText(total) {
         return `${scope ? `'${esc(scope.name)}'에서` : '모든 게시판에서'} ${total}건`
             + (period && period.days ? ` · 최근 ${period.label}` : '') + (isPopular() ? ` · ${currentSort().label}` : '');
     }
-    if (isFmSavedView()) return `에펨코리아에서 보관한 글 ${total}개${app.fmSavedBoard ? ` · ${esc(app.fmSavedBoard)}` : ''} · 최근 보관 순`;
+    if (isFmSavedView()) return `에펨코리아에서 보관한 글 ${total}개${fmSavedBoardName() === null ? ' · 게시판별' : ''} · 최근 보관 순`;
     const summary = viewSummary(app.activeKey);
     if (!summary) return '';
     const unread = summary.unread_count;
@@ -258,7 +258,7 @@ function renderFeedSub() {
 // 검색 중이면 검색 결과, 아니면 '게시판|보기' (응답이 늦게 와서 다른 화면을 덮어쓰지 않게 비교용)
 function currentViewKey() {
     const search = `search:${app.searchQuery}|${searchScope() ? app.activeKey : ''}|${app.searchDays}`;
-    return (app.searchQuery ? search : app.activeKey + '|' + app.filter + (isFmSavedView() ? '|' + (app.fmSavedBoard || '') : '')) + '|' + currentSort().key;
+    return (app.searchQuery ? search : app.activeKey + '|' + app.filter + (isFmSavedView() ? '|' + fmSavedBoardKey() : '')) + '|' + currentSort().key;
 }
 
 // 지금 화면에 쓰는 정렬: 안 읽은 글(읽는 중 순서가 밀리지 않게)·새 댓글(최근 댓글 순) 보기는 항상 그 보기의 순서
@@ -307,7 +307,8 @@ async function loadPosts() {
         if (findFolder(app.activeKey)) params.set('folder', findFolder(app.activeKey).id);
         if (isFmSavedView()) {
             params.set('fm_saved', '1');
-            if (app.fmSavedBoard) params.set('fm_board', app.fmSavedBoard);
+            // 고른 게시판 (모두면 보내지 않음, 게시판을 모르는 '기타'는 '-')
+            if (fmSavedBoardKey() !== null) params.set('fm_board', fmSavedBoardKey() || '-');
         }
         if (app.filter === 'unread') params.set('unread_since', app.unreadSince || 'now');
     }
@@ -845,14 +846,33 @@ async function loadCommentPosts() {
     return { page, total_pages: totalPages, total, posts };
 }
 
-// 에펨 보관함의 게시판 탭: 모두 + 보관한 글이 있는 에펨코리아 게시판 (글 많은 순)
+// 에펨 보관함에서 고른 게시판 (원래 에펨코리아 게시판으로 묶은 키, '모두'면 null)과 그 이름.
+// 고른 게시판의 글이 모두 빠져 목록에서 없어졌으면 '모두'로
+function fmSavedBoardKey() {
+    const key = app.fmSavedBoard === undefined ? null : app.fmSavedBoard;
+    return key !== null && fmSavedSummary().boards.some(b => b.key === key) ? key : null;
+}
+function fmSavedBoardName() {
+    const key = fmSavedBoardKey();
+    const board = key === null ? null : fmSavedSummary().boards.find(b => b.key === key);
+    return board ? board.name : null;
+}
+// 에펨 보관함의 게시판 탭: 모두 + 보관한 글이 있는 원래 게시판 (가장 최근에 보관한 게시판부터)
 function renderFmSavedTabs() {
     const summary = fmSavedSummary();
     if (!summary.boards.length) return '';
-    const tab = (name, label, count) => `<button class="fm-saved-tab" data-action="fm-saved-board" data-board="${esc(name)}"
-        aria-pressed="${(app.fmSavedBoard || '') === name}">${esc(label)} <span class="fm-saved-count">${count}</span></button>`;
-    return `<div class="fm-saved-tabs" role="group" aria-label="에펨코리아 게시판">${tab('', '모두', summary.total)}${
-        summary.boards.map(b => tab(b.name, b.name, b.count)).join('')}</div>`;
+    const current = fmSavedBoardKey();
+    const tab = (key, label, count) => `<button class="fm-saved-tab" data-action="fm-saved-board" ${key === null ? 'data-all="1"' : `data-board="${esc(key)}"`}
+        aria-pressed="${current === key}">${esc(label)} <span class="fm-saved-count">${count}</span></button>`;
+    return `<div class="fm-saved-tabs" role="group" aria-label="에펨코리아 게시판">${tab(null, '모두', summary.total)}${
+        summary.boards.map(b => tab(b.key, b.name, b.count)).join('')}</div>`;
+}
+// '모두'에서 게시판이 바뀌는 곳마다 게시판 이름 (같은 게시판 글은 이어서 옴)
+function fmSavedSection(post, prev) {
+    if (!isFmSavedView() || fmSavedBoardKey() !== null || !post.fm_board) return '';
+    if (prev && prev.fm_board && prev.fm_board.key === post.fm_board.key) return '';
+    const board = fmSavedSummary().boards.find(b => b.key === post.fm_board.key);
+    return `<h2 class="fm-saved-sec">${esc(post.fm_board.name)}${board ? ` <span class="fm-saved-count">${board.count}</span>` : ''}</h2>`;
 }
 
 // 글 목록 응답(또는 지난 화면 캐시)을 피드로 그림
@@ -904,7 +924,8 @@ function renderFeed(data) {
     } else {
         let sawUnread = false;
         let dividerShown = false;
-        data.posts.forEach(post => {
+        data.posts.forEach((post, i) => {
+            body += fmSavedSection(post, data.posts[i - 1]);
             const isUnread = post.is_new && !post.read_at;
             // 안 읽은 새 글 다음부터는 이미 본 글이라는 구분선을 한 번만 표시
             if (!searching && !isPopular() && !isUnread && sawUnread && !dividerShown) {
@@ -918,7 +939,7 @@ function renderFeed(data) {
 
     // 제목: 게시판 이름, '모든 글'이 아닌 보기는 뒤에 보기 이름
     const title = searching ? `검색: ${esc(app.searchQuery)}`
-        : isFmSavedView() ? FM_SAVED_LABEL + (app.fmSavedBoard ? ` · ${esc(app.fmSavedBoard)}` : '')
+        : isFmSavedView() ? FM_SAVED_LABEL + (fmSavedBoardName() !== null ? ` · ${esc(fmSavedBoardName())}` : '')
         : (group ? (multiSite() ? groupTag(group) : '') + esc(group.name)
             : findFolder(app.activeKey) ? esc(findFolder(app.activeKey).name) : '전체')
           + (filter !== 'all' ? ` · ${filterLabel(filter)}` : '');

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>에펨 보관함 — 원래 게시판으로 묶기</title>
+<style>
+body { margin: 0; padding: 16px; background: #f4f4f4; font: 13px/1.4 "Malgun Gothic", sans-serif; color: #333; }
+h1 { font-size: 16px; margin: 0; }
+h2 { font-size: 14px; margin: 28px 0 4px; }
+h3 { font-size: 12px; color: #666; margin: 14px 0 4px; font-weight: 400; }
+p.note { margin: 6px 0 0; color: #666; font-size: 12px; }
+.hl { outline: 3px dashed #185FA5; outline-offset: 3px; }
+.cols { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+.col { flex: 1 1 380px; min-width: 0; }
+.km { background: #F4F5F7; border: 1px solid #E5E7EB; border-radius: 12px; padding: 14px; font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif; font-size: 14px; color: #111827; }
+.ft { font-size: 18px; font-weight: 800; }
+.sum { color: #5F6673; font-size: 12px; margin: 4px 0 8px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.tabs span { border: 1px solid #E5E7EB; background: #fff; border-radius: 999px; padding: 3px 11px; font-size: 12px; color: #374151; }
+.tabs span small { color: #5F6673; }
+.tabs span.on { background: #111827; color: #fff; border-color: #111827; }
+.tabs span.on small { color: #D1D5DB; }
+.sec { font-size: 12px; font-weight: 700; color: #712B13; margin: 12px 2px 6px; display: flex; gap: 6px; align-items: center; }
+.sec small { color: #5F6673; font-weight: 400; }
+.card { background: #fff; border: 1px solid #E5E7EB; border-radius: 14px; padding: 10px 14px; margin-bottom: 8px; }
+.card .t { font-weight: 700; }
+.card .m { font-size: 12px; color: #5F6673; margin-top: 4px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.chip { border-radius: 999px; padding: 0 7px; font-size: 11px; }
+.chip.b { background: #FAECE7; color: #712B13; }
+.chip.k { background: #EEF3FE; color: #1D4ED8; }
+.x { text-decoration: line-through; color: #A11D1D; }
+.fmhd { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 10px 14px; }
+.crumb { font-size: 12px; color: #888; display: flex; gap: 6px; }
+.crumb a { color: #555; text-decoration: none; }
+.crumb a.mid { font-weight: 700; color: #1D4ED8; }
+</style></head><body>
+<h1>에펨 보관함 — 키워드가 아닌 원래 게시판으로 묶기</h1>
+<p class="note">파란 점선이 바뀌는 곳.</p>
+
+<h2>1. 인기글(포텐 터짐)에서 보관한 글도 원래 게시판으로</h2>
+<div class="fmhd">
+  <div class="crumb"><a>포텐 터짐 최신순</a> › <a class="mid hl">유머/움짤/이슈</a> › <a>움짤</a></div>
+  <b>퀄리티 미친 '프래그마타' 코스프레</b>
+</div>
+<p class="note">에펨코리아 글 머리에 있는 원래 게시판 링크(파란 글씨)에서 이름을 읽음 → '포텐 터짐 최신순'이 아니라 <b>유머/움짤/이슈</b>로 묶임. 일반 게시판 글도 같은 자리에서 읽음.</p>
+
+<h2>2. 에펨 보관함 화면</h2>
+<div class="cols">
+<div class="col">
+<h3>지금</h3>
+<div class="km">
+  <div class="ft">에펨 보관함</div>
+  <div class="sum">에펨코리아에서 보관한 글 4개 · 최근 보관 순</div>
+  <div class="tabs"><span class="on">모두 <small>4</small></span><span>포텐 터짐 최신순 <small>1</small></span><span>유머/움짤/이슈 <small>1</small></span><span>자동차 <small>1</small></span></div>
+  <div class="card"><div class="t">퀄리티 미친 '프래그마타' 코스프레</div><div class="m"><span class="chip b">포텐 터짐 최신순</span></div></div>
+  <div class="card"><div class="t">자동차 고민되는데 추천해주실분 있나요?</div><div class="m"><span class="chip k">자동차 · 싼타페</span><span>(게시판 이름 없음 → 탭에 없음)</span></div></div>
+  <div class="card"><div class="t">오늘 퇴근길 노을 미쳤네요</div><div class="m"><span class="chip b">유머/움짤/이슈</span></div></div>
+  <div class="card"><div class="t">투싼 하이브리드 1년 타 본 후기</div><div class="m"><span class="chip b">자동차</span><span class="chip k">자동차 · 투싼</span></div></div>
+</div>
+</div>
+<div class="col">
+<h3>바꾼 뒤: '모두'는 게시판마다 묶어서, 키워드 표시 없음</h3>
+<div class="km">
+  <div class="ft">에펨 보관함</div>
+  <div class="sum">에펨코리아에서 보관한 글 4개 · 게시판별 · 최근 보관 순</div>
+  <div class="tabs hl"><span class="on">모두 <small>4</small></span><span>유머/움짤/이슈 <small>2</small></span><span>자동차 <small>2</small></span></div>
+  <div class="sec hl">유머/움짤/이슈 <small>2</small></div>
+  <div class="card"><div class="t">퀄리티 미친 '프래그마타' 코스프레</div><div class="m"><span>12월 9일 보관</span></div></div>
+  <div class="card"><div class="t">오늘 퇴근길 노을 미쳤네요</div><div class="m"><span>12월 9일 보관</span></div></div>
+  <div class="sec hl">자동차 <small>2</small></div>
+  <div class="card"><div class="t">자동차 고민되는데 추천해주실분 있나요?</div><div class="m"><span>12월 9일 보관</span></div></div>
+  <div class="card"><div class="t">투싼 하이브리드 1년 타 본 후기</div><div class="m"><span>12월 8일 보관</span></div></div>
+</div>
+<p class="note">게시판 순서는 가장 최근에 보관한 글이 있는 게시판부터. 게시판 탭을 누르면 그 게시판 글만(묶음 제목 없이).</p>
+</div>
+</div>
+
+<h2>3. 키워드 게시판(예: 자동차)에서는 빠짐</h2>
+<div class="cols">
+<div class="col">
+<div class="km">
+  <div class="ft">자동차 · 보관함</div>
+  <div class="card"><div class="t">팰리세이드 페리 시승기 <small style="color:#5F6673;font-weight:400">(디시 글, 별표로 보관)</small></div></div>
+  <div class="card hl"><div class="t x">투싼 하이브리드 1년 타 본 후기</div><div class="m"><span>에펨코리아에서 보관한 글 → 에펨 보관함에만</span></div></div>
+</div>
+</div>
+</div>
+<p class="note">에펨코리아에서 보관한 글은 FM키워드 게시판에 섞이지 않고 에펨 보관함에서만 보임. 이미 보관한 글(키워드로 들어가 있던 2개)도 옮김: 게시판 이름이 없던 글은 FM키워드의 게시판(car → 자동차)으로 채움.</p>
+</body></html>

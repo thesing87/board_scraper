@@ -1069,5 +1069,6 @@ body.viewer-open { overflow: hidden; }
 .fm-saved-tab[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: #fff; }
 .fm-saved-tab .fm-saved-count { color: var(--muted); margin-left: 2px; }
 .fm-saved-tab[aria-pressed="true"] .fm-saved-count { color: #D1D5DB; }
-.kw-chip.fm-board-chip { background: #FAECE7; color: #712B13; }
+.fm-saved-sec { font-size: 14px; font-weight: 800; color: #712B13; margin: 18px 2px 8px; display: flex; align-items: baseline; gap: 6px; }
+.fm-saved-sec .fm-saved-count { font-size: 12px; font-weight: 400; color: var(--muted); }
 #chip-row .chip.active svg { color: inherit; }
