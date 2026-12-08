@@ -41,6 +41,8 @@ from storage import (
     fm_seen_read,
     fm_seen_read_all,
     save_fm_archive,
+    fm_saved_summary,
+    query_fm_saved,
     fm_archive_status,
     remove_fm_link,
     reorder_fm_groups,
@@ -388,6 +390,8 @@ def build_state():
         'all': feed_summary(MAX_READ_IDS),
         # 사용자가 만든 게시판 (등록한 키워드의 글을 중복 없이 한 피드로)
         'groups': groups,
+        # 에펨 보관함 (에펨코리아 글 화면에서 보관한 글): 글 수와 에펨코리아 게시판별 글 수
+        'fm_saved': fm_saved_summary(),
         # 텔레그램: 보관한 글의 새 댓글 알림, 하루 요약을 보내는 시각
         'saved_comment_alert': saved_comment_alert(),
         'digest_hour': DIGEST_HOUR
@@ -402,6 +406,14 @@ def build_posts_page(page, video_only, query='', group_id=None, unread_since=Non
     page = min(max(1, page), total_pages)
     _, posts = query_all_posts((page - 1) * POSTS_PER_PAGE, POSTS_PER_PAGE, video_only, query, group_id, unread_since,
                                deleted_only, image_only, saved_only, folder_id, popular, since)
+    return {'page': page, 'total_pages': total_pages, 'total': total, 'posts': _decorate_posts(posts)}
+
+def build_fm_saved_page(page, board_name=None):
+    """에펨 보관함 한 페이지 (글 목록 응답과 같은 모양)"""
+    total, _ = query_fm_saved(0, 0, board_name)
+    total_pages = max(1, -(-total // POSTS_PER_PAGE))
+    page = min(max(1, page), total_pages)
+    _, posts = query_fm_saved((page - 1) * POSTS_PER_PAGE, POSTS_PER_PAGE, board_name)
     return {'page': page, 'total_pages': total_pages, 'total': total, 'posts': _decorate_posts(posts)}
 
 # 모아보기 한 페이지의 칸 수 (화면이 보냄: 데스크톱 이미지 12·동영상 6). 너무 크게 요청하면 이 값까지만
@@ -595,6 +607,13 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 # 새 댓글 모아보기: 화면을 연 때의 글 목록 중 한 페이지 분량을 그 순서대로
                 ids = [i for i in query['ids'][0].split(',') if is_post_id(i)][:POSTS_PER_PAGE]
                 self._send_data(200, {'posts': _decorate_posts(query_posts_by_ids(ids))})
+            elif pure_path == '/api/posts' and query.get('fm_saved', ['0'])[0] == '1':
+                # 에펨 보관함: 최근 보관 순, fm_board가 있으면 그 에펨코리아 게시판의 글만
+                try:
+                    page = int(query.get('page', ['1'])[0])
+                except ValueError:
+                    page = 1
+                self._send_data(200, build_fm_saved_page(page, query.get('fm_board', [''])[0].strip()[:60] or None))
             elif pure_path == '/api/posts':
                 try:
                     page = int(query.get('page', ['1'])[0])
@@ -1085,23 +1104,29 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_data(200, {'success': True, 'seen_max': fm_seen_read_all(board, keyword, top), 'read_ids': []})
 
     def _handle_fm_archive(self):
-        """FM키워드 줄의 보관 (관리자): {password, board, keyword, no, head_html, content_html, comments_html, page_title}.
-        사용자가 보고 있던 에펨코리아 글 화면의 내용을 그 FM키워드에 연결해 보관함에 담음. 서버는 에펨코리아에 요청하지 않음"""
+        """에펨코리아 글 화면의 보관 (관리자): {password, no, head_html, content_html, comments_html, page_title, mid, board_name,
+        board?, keyword?}. 사용자가 보고 있던 에펨코리아 글 화면의 내용을 보관함(에펨 보관함)에 담음. FM키워드 검색에서 연 글이면
+        board·keyword로 그 FM키워드에도 연결. 다시 보관하면 본문을 새로 고치고 지금 보이는 댓글을 더함. 서버는 에펨코리아에 요청하지 않음"""
         params = self._body
         if not self._authorize(params.get('password', ''), 'FM키워드 글 보관'):
             return
-        board, keyword = params.get('board'), params.get('keyword')
-        if (not isinstance(board, str) or not isinstance(keyword, str) or (board and not FM_MID_RE.fullmatch(board))
-                or not keyword.strip() or len(keyword) > MAX_KEYWORD_LENGTH):
+        board, keyword = params.get('board') or '', params.get('keyword') or ''
+        mid, board_name = params.get('mid') or '', params.get('board_name') or ''
+        if (not all(isinstance(v, str) for v in (board, keyword, mid, board_name)) or (board and not FM_MID_RE.fullmatch(board))
+                or (keyword and not keyword.strip()) or len(keyword) > MAX_KEYWORD_LENGTH
+                or (mid and not FM_MID_RE.fullmatch(mid)) or len(board_name) > 200):
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
             return
+        keyword = keyword.strip()
+        board_name = ' '.join(board_name.split())[:60]
         try:
             post = parse_archive(params)
-            first, comments = save_fm_archive(post, board.strip().lower(), keyword.strip())
+            first, comments = save_fm_archive(post, board.strip().lower() if keyword else None, keyword or None, mid, board_name)
         except ValueError as ve:
             self._send_json(400, False, f'❌ {ve}')
             return
-        log_msg(f"[API] FM키워드 글 {'보관' if first else '다시 보관'}: #{post['id']} {board or '전체'}/{keyword.strip()} "
+        where = f"{board or '전체'}/{keyword}" if keyword else (board_name or mid or '에펨코리아')
+        log_msg(f"[API] 에펨코리아 글 {'보관' if first else '다시 보관'}: #{post['id']} {where} "
                 f"(본문 {len(post['content'])}줄, 댓글 {comments}개)")
         self._send_data(200, {'success': True, 'first': first, **fm_archive_status(post['id'])})
 

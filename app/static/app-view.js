@@ -217,6 +217,7 @@ function feedSubText(total) {
         return `${scope ? `'${esc(scope.name)}'에서` : '모든 게시판에서'} ${total}건`
             + (period && period.days ? ` · 최근 ${period.label}` : '') + (isPopular() ? ` · ${currentSort().label}` : '');
     }
+    if (isFmSavedView()) return `에펨코리아에서 보관한 글 ${total}개${app.fmSavedBoard ? ` · ${esc(app.fmSavedBoard)}` : ''} · 최근 보관 순`;
     const summary = viewSummary(app.activeKey);
     if (!summary) return '';
     const unread = summary.unread_count;
@@ -257,11 +258,11 @@ function renderFeedSub() {
 // 검색 중이면 검색 결과, 아니면 '게시판|보기' (응답이 늦게 와서 다른 화면을 덮어쓰지 않게 비교용)
 function currentViewKey() {
     const search = `search:${app.searchQuery}|${searchScope() ? app.activeKey : ''}|${app.searchDays}`;
-    return (app.searchQuery ? search : app.activeKey + '|' + app.filter) + '|' + currentSort().key;
+    return (app.searchQuery ? search : app.activeKey + '|' + app.filter + (isFmSavedView() ? '|' + (app.fmSavedBoard || '') : '')) + '|' + currentSort().key;
 }
 
 // 지금 화면에 쓰는 정렬: 안 읽은 글(읽는 중 순서가 밀리지 않게)·새 댓글(최근 댓글 순) 보기는 항상 그 보기의 순서
-function sortable() { return !!app.searchQuery || !['unread', 'comments', 'popular'].includes(app.filter); }
+function sortable() { return !!app.searchQuery || (!isFmSavedView() && !['unread', 'comments', 'popular'].includes(app.filter)); }
 function currentSort() {
     return (sortable() && SORTS.find(s => s.key === app.sort)) || SORTS[0];
 }
@@ -304,6 +305,10 @@ async function loadPosts() {
     } else {
         if (group) params.set('group', group.id);
         if (findFolder(app.activeKey)) params.set('folder', findFolder(app.activeKey).id);
+        if (isFmSavedView()) {
+            params.set('fm_saved', '1');
+            if (app.fmSavedBoard) params.set('fm_board', app.fmSavedBoard);
+        }
         if (app.filter === 'unread') params.set('unread_since', app.unreadSince || 'now');
     }
 
@@ -840,6 +845,16 @@ async function loadCommentPosts() {
     return { page, total_pages: totalPages, total, posts };
 }
 
+// 에펨 보관함의 게시판 탭: 모두 + 보관한 글이 있는 에펨코리아 게시판 (글 많은 순)
+function renderFmSavedTabs() {
+    const summary = fmSavedSummary();
+    if (!summary.boards.length) return '';
+    const tab = (name, label, count) => `<button class="fm-saved-tab" data-action="fm-saved-board" data-board="${esc(name)}"
+        aria-pressed="${(app.fmSavedBoard || '') === name}">${esc(label)} <span class="fm-saved-count">${count}</span></button>`;
+    return `<div class="fm-saved-tabs" role="group" aria-label="에펨코리아 게시판">${tab('', '모두', summary.total)}${
+        summary.boards.map(b => tab(b.name, b.name, b.count)).join('')}</div>`;
+}
+
 // 글 목록 응답(또는 지난 화면 캐시)을 피드로 그림
 function renderFeed(data) {
     const feed = document.getElementById('feed');
@@ -881,6 +896,7 @@ function renderFeed(data) {
             : filter === 'video' ? '<div class="empty-card">동영상이 포함된 게시글이 없습니다.</div>'
             : filter === 'image' ? '<div class="empty-card">첨부 이미지가 있는 게시글이 없습니다.</div>'
             : filter === 'deleted' ? '<div class="empty-card">원문이 삭제된 글이 없습니다.</div>'
+            : isFmSavedView() ? '<div class="empty-card">보관한 에펨코리아 글이 없습니다. 에펨코리아 글 제목 옆 \'보관\' 단추를 누르면 본문과 댓글이 여기에 담깁니다.</div>'
             : filter === 'saved' ? '<div class="empty-card">보관한 글이 없습니다. 글 제목 옆 별표를 누르면 보관함에 담깁니다.</div>'
             : '<div class="empty-card">수집된 게시글이 없습니다. 새 글이 등록되면 이곳에 표시됩니다.</div>';
     } else if (isGalleryView()) {
@@ -902,6 +918,7 @@ function renderFeed(data) {
 
     // 제목: 게시판 이름, '모든 글'이 아닌 보기는 뒤에 보기 이름
     const title = searching ? `검색: ${esc(app.searchQuery)}`
+        : isFmSavedView() ? FM_SAVED_LABEL + (app.fmSavedBoard ? ` · ${esc(app.fmSavedBoard)}` : '')
         : (group ? (multiSite() ? groupTag(group) : '') + esc(group.name)
             : findFolder(app.activeKey) ? esc(findFolder(app.activeKey).name) : '전체')
           + (filter !== 'all' ? ` · ${filterLabel(filter)}` : '');
@@ -926,6 +943,7 @@ function renderFeed(data) {
                 </div>
                 <span class="feed-sub">${feedSubText(data.total)}</span>
                 ${searching ? renderSearchOptions() : ''}
+                ${isFmSavedView() ? renderFmSavedTabs() : ''}
             </div>
             <div class="feed-tools">
                 ${sortable() ? renderSortSelect() : ''}

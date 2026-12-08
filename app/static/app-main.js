@@ -255,6 +255,13 @@ document.addEventListener('click', (e) => {
         openBoard(ALL_KEY);
     } else if (action === 'open-fm') {
         openBoard(FM_KEY);
+    } else if (action === 'open-fm-saved') {
+        app.fmSavedBoard = '';
+        openBoard(FM_SAVED_KEY);
+    } else if (action === 'fm-saved-board') {
+        app.fmSavedBoard = el.dataset.board || '';
+        app.page = 1;
+        loadPosts();
     } else if (action === 'fm-sort') {
         storageSet(localStorage, FM_SORT_KEY, el.dataset.sort);
         renderFmKeywords();

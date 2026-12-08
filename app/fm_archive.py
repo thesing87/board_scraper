@@ -25,6 +25,7 @@ _VIDEO_TALL = ("width: 100% !important; max-width: 450px !important; aspect-rati
                "object-fit: contain; display: block;")
 _REPLY_ZERO_RE = re.compile(r'(?:margin-left|padding-left)\s*:\s*0(px|%|em)?(?![\d])')
 _INDENT_RE = re.compile(r'margin-left\s*:\s*([\d.]+)%')
+_COMMENT_ID_RE = re.compile(r'comment_(?:best_)?(\d{1,15})')
 
 
 class ArchiveError(ValueError):
@@ -132,9 +133,16 @@ def _parse_comments(soup):
             # 에펨코리아는 답글 한 단계마다 margin-left를 2%씩 늘림. 값이 없으면 1단
             indent = _INDENT_RE.search(style)
             depth = max(1, round(float(indent.group(1)) / 2)) if indent else 1
-        (best if 'comment_best' in classes else comments).append({
+        comment = {
             'author': _text(author.text if author else '') or '익명', 'date': _text(date.text if date else '', 40),
-            'votes': _text(votes.text if votes else '', 20) or '0', 'content': lines, 'is_reply': is_reply, 'depth': depth})
+            'votes': _text(votes.text if votes else '', 20) or '0', 'content': lines, 'is_reply': is_reply, 'depth': depth}
+        # 에펨코리아 댓글 번호 (<li id="comment_123">): 다시 보관할 때 같은 댓글을 찾아 다른 쪽 댓글과 합치려고
+        cid = _COMMENT_ID_RE.fullmatch(item.get('id') or '')
+        if cid:
+            comment['cid'] = cid.group(1)
+        if 'comment_best' in classes:
+            comment['best'] = True
+        (best if 'comment_best' in classes else comments).append(comment)
     return best, comments
 
 

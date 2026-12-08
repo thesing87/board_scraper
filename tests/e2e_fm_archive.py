@@ -4,7 +4,7 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
-import tempfile, threading, time, socket, urllib.request, urllib.parse
+import tempfile, threading, time, socket, json, urllib.request, urllib.parse
 from datetime import datetime
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
@@ -29,7 +29,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.10.20' in script
+assert '// @version      1.11.0' in script
 
 SHIM = """
 const realMatch = window.matchMedia.bind(window);
@@ -85,6 +85,10 @@ def until(check, tries=30):
 note = lambda: js("const n = document.querySelector('.kmfm-note'); return n ? n.textContent.replace(/\\s+/g, ' ').trim() : ''")
 badge = lambda: js(f"const b = {R}.querySelector('a.chip .newb'); return b ? b.textContent : ''")
 side = lambda: js(f"const s = {R}.querySelector('.side'); return s ? s.textContent.replace(/\\s+/g, ' ').trim() : ''")
+# 1.11.0: 보관 단추는 글 본문 제목 줄(h1 맨 앞, 오른쪽으로 띄움)의 따로 감싼 칸
+A = "document.getElementById('keyword-monitor-fm-archive')"
+arc = lambda: js(f"const h = {A}; const w = h && h.shadowRoot.querySelector('.wrap'); return w ? w.textContent.replace(/\\s+/g, ' ').trim() : ''")
+arc_click = lambda sel: js(f"{A}.shadowRoot.querySelector('{sel}').click()")
 
 POST_BODY = """
 <div class="rd_hd"><div class="board"><div class="top_area"><h1><span class="np_18px_span">투싼 하이브리드 후기</span></h1>
@@ -123,19 +127,22 @@ try:
     assert until(lambda: badge() == '새 4'), badge()
     print('OVERFLOW OK')
 
-    # 글 화면(검색에서 연 글): '보관' → 비밀번호 → 보관함에 있음
+    # 글 화면(검색에서 연 글): 제목 줄 '보관' → 비밀번호 → 보관됨 (키워드 줄에는 보관 단추 없음)
     page(post_q(NO + 4), POST_BODY)
-    assert until(lambda: '보관' in side()) and '보관함에 있음' not in side(), side()
-    js(f"{R}.querySelector('[data-archive]').click()")
-    assert until(lambda: js(f"return !!{R}.querySelector('[data-arcpwd]')"))
-    js(f"const i = {R}.querySelector('[data-arcpwd]'); i.value = 'wrong'; i.dispatchEvent(new Event('input', {{bubbles: true}}))")
-    js(f"{R}.querySelector('[data-arcgo]').click()")
-    assert until(lambda: '비밀번호가 맞지 않습니다' in js(f"return {R}.querySelector('.picker').textContent")), side()
+    assert until(lambda: arc() == '보관'), arc()
+    assert js(f"return {A}.parentElement.matches('.top_area h1')")
+    assert '보관' not in side(), side()
+    js("document.title = '투싼 하이브리드 후기 - 자동차 - 에펨코리아'")
+    arc_click('[data-archive]')
+    assert until(lambda: js(f"return !!{A}.shadowRoot.querySelector('[data-arcpwd]')"))
+    js(f"const i = {A}.shadowRoot.querySelector('[data-arcpwd]'); i.value = 'wrong'; i.dispatchEvent(new Event('input', {{bubbles: true}}))")
+    arc_click('[data-arcgo]')
+    assert until(lambda: '비밀번호가 맞지 않습니다' in js(f"return {A}.shadowRoot.querySelector('.picker').textContent")), arc()
     assert not storage.fm_archive_status(str(NO + 4))['saved']
-    js(f"const i = {R}.querySelector('[data-arcpwd]'); i.value = 'Secr3t!'; i.dispatchEvent(new Event('input', {{bubbles: true}}))")
-    js(f"{R}.querySelector('[data-arcgo]').click()")
-    assert until(lambda: '보관함에 있음 · 댓글 2' in side()), side()
-    assert not js(f"return !!{R}.querySelector('.picker')")
+    js(f"const i = {A}.shadowRoot.querySelector('[data-arcpwd]'); i.value = 'Secr3t!'; i.dispatchEvent(new Event('input', {{bubbles: true}}))")
+    arc_click('[data-arcgo]')
+    assert until(lambda: arc() == '✓ 보관됨 · 댓글 2댓글 더하기'), arc()
+    assert not js(f"return !!{A}.shadowRoot.querySelector('.picker')")
     assert js("return JSON.parse(localStorage.getItem('gm_fm_admin_password'))") == 'Secr3t!'
     status = storage.fm_archive_status(str(NO + 4))
     assert status['saved'] and status['comments'] == 2, status
@@ -144,27 +151,74 @@ try:
     p = posts[0]
     assert (p['title'], p['author'], p['views'], p['votes'], p['link']) == (
         '투싼 하이브리드 후기', '차덕후', '1204', '12', f'https://www.fmkorea.com/{NO + 4}'), p
+    assert 'keyword-monitor' not in p['title']
     body = ' '.join(p['content'])
     assert '<b>좋아요</b>' in body and 'script' not in body and 'https://image.fmkorea.com/files/attach/new/20261125/a.jpg' in body, body
     assert [(c['author'], c['depth']) for c in p['comments']] == [('갑', 0), ('을', 1)], p['comments']
     assert not p['is_new'] and p['keywords'] == [{'board': 'car', 'keyword': '투싼'}], p
-    # 다시 열면 '보관함에 있음' (서버에 물어봄), 다시 보관하면 댓글이 새로 고쳐짐
+    # 에펨 보관함에도 (게시판 이름은 창 제목에서)
+    total, saved = storage.query_fm_saved(0, 10)
+    assert total == 1 and saved[0]['fm_board'] == {'mid': 'car', 'name': '자동차'}, saved
+    assert storage.fm_saved_summary() == {'total': 1, 'boards': [{'name': '자동차', 'count': 1}]}
+    # 다시 열면 '보관됨' (서버에 물어봄), 댓글 더하기로 새 댓글이 더해짐
     page(post_q(NO + 4), POST_BODY.replace('</ul>', '<li class="fdb_itm"><div class="meta"><a>병</a></div><div class="xe_content">새 댓글</div></li></ul>'))
-    assert until(lambda: '보관함에 있음 · 댓글 2' in side()), side()
-    js(f"{R}.querySelector('[data-archive]').click()")
-    assert until(lambda: '보관함에 있음 · 댓글 3' in side()), side()
+    assert until(lambda: arc() == '✓ 보관됨 · 댓글 2댓글 더하기'), arc()
+    arc_click('[data-archive]')
+    assert until(lambda: arc().startswith('✓ 보관됨 · 댓글 3')), arc()
     assert storage.fm_archive_status(str(NO + 4))['comments'] == 3
-    # FM키워드 검색에서 연 글이 아니면 보관 단추 없음
-    page(f'mid=car&document_srl={NO + 77}', POST_BODY)
-    time.sleep(0.5)
-    assert '보관' not in side(), side()
     print('ARCHIVE PC OK')
 
-    # 휴대폰: 짧게 '보관됨'
+    # FM키워드에 없는 글(인기글 등)도 보관: 키워드 연결 없이 에펨 보관함에만. 댓글이 여러 쪽이면 '댓글 더하기'로 쪽마다 더함
+    OTHER = NO + 77
+    cm = lambda cid, who, text, extra='': (f'<li id="comment_{cid}" class="fdb_itm{extra}"><div class="meta"><a>{who}</a></div>'
+                                           f'<div class="comment-content"><div class="xe_content">{text}</div></div></li>')
+    other_body = lambda comments: POST_BODY.replace('투싼 하이브리드 후기', '오늘 퇴근길 노을').split('<div id="cmtPosition">')[0] + \
+        f'<div id="cmtPosition"><ul class="fdb_lst_ul">{comments}</ul></div>'
+    last_page = cm(901, '베스트', '배경화면 각', ' comment_best') + cm(950, '정', '셋째 쪽 댓글') + cm(951, '무', '답글이에요')
+    page(f'mid=humor&document_srl={OTHER}', other_body(last_page))
+    js("document.title = '오늘 퇴근길 노을 - 유머/움짤/이슈 - 에펨코리아'")
+    assert until(lambda: arc() == '보관'), arc()
+    arc_click('[data-archive]')
+    assert until(lambda: arc().startswith('✓ 보관됨 · 댓글 3')), arc()
+    # 앞 쪽 댓글을 열고 더함 (겹치는 댓글 없음 → 번호가 작으니 앞에), 베스트 댓글은 그대로
+    page(f'mid=humor&document_srl={OTHER}&cpage=1', other_body(cm(901, '갑', '첫 댓글') + cm(902, '을', '둘째 댓글')))
+    assert until(lambda: arc().startswith('✓ 보관됨 · 댓글 3')), arc()
+    arc_click('[data-archive]')
+    assert until(lambda: arc().startswith('✓ 보관됨 · 댓글 5')), arc()
+    # 마지막 쪽을 다시: 지워진 댓글(951)은 남고, 그 사이 달린 댓글(952)은 950 뒤에
+    page(f'mid=humor&document_srl={OTHER}', other_body(cm(901, '베스트', '배경화면 각', ' comment_best') + cm(950, '정', '셋째 쪽 댓글 (수정)') + cm(952, '기', '새로 달림')))
+    arc_click('[data-archive]')
+    assert until(lambda: arc().startswith('✓ 보관됨 · 댓글 6')), arc()
+    total, saved = storage.query_fm_saved(0, 10)
+    assert total == 2 and saved[0]['id'] == str(OTHER) and saved[0]['fm_board'] == {'mid': 'humor', 'name': '유머/움짤/이슈'}, saved
+    assert 'keywords' not in saved[0], saved[0]
+    assert [(c['author'], c.get('best', False)) for c in saved[0]['comments']] == [
+        ('베스트', True), ('갑', False), ('을', False), ('정', False), ('기', False), ('무', False)], saved[0]['comments']
+    assert '셋째 쪽 댓글 (수정)' in ' '.join(saved[0]['comments'][3]['content'])
+    total, saved = storage.query_fm_saved(0, 10, '자동차')
+    assert total == 1 and saved[0]['id'] == str(NO + 4)
+    # 키워드에 걸리지 않은 보관 글도 글 정리(_DROP_UNLINKED_POSTS_SQL)에서 남음
+    with storage._db() as conn, conn:
+        conn.execute(storage._DROP_UNLINKED_POSTS_SQL)
+    assert storage.fm_archive_status(str(OTHER))['saved']
+    # 대시보드 /api/state·/api/posts
+    with urllib.request.urlopen(BASE + '/api/state') as r:
+        st = json.loads(r.read())
+    assert st['fm_saved']['total'] == 2, st['fm_saved']
+    with urllib.request.urlopen(BASE + '/api/posts?fm_saved=1&fm_board=' + urllib.parse.quote('유머/움짤/이슈')) as r:
+        data = json.loads(r.read())
+    assert data['total'] == 1 and data['posts'][0]['id'] == str(OTHER), data
+    print('ARCHIVE ANY OK')
+
+    # 휴대폰: 짧게 '✓ N'
     d.set_window_size(390, 844); time.sleep(.3)
     page(post_q(NO + 4), POST_BODY)
-    assert until(lambda: '보관됨' in side()), side()
+    assert until(lambda: arc() == '✓ 3＋댓글'), arc()
     assert js("return document.documentElement.scrollWidth <= innerWidth")
+    # 제목 줄을 찾지 못하는 화면이면 키워드 줄에
+    page(post_q(NO + 4), POST_BODY.replace('<h1>', '<h2>').replace('</h1>', '</h2>'))
+    assert until(lambda: '✓ 3' in side()), side()
+    assert not js(f"return !!{A}")
     print('ARCHIVE MOBILE OK')
 
     # 하루 요약: 안 읽은 글(NO+5·NO+3·NO+2, NO+4는 열어서 읽음)

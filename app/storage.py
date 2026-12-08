@@ -185,6 +185,14 @@ def _create_schema(conn):
             PRIMARY KEY (board, keyword, post_no)
         );
         CREATE INDEX IF NOT EXISTS idx_fm_found_at ON fm_found(found_at);
+        -- 에펨코리아 글 화면의 '보관'으로 담은 글 (FM키워드와 상관없이 어느 글이든): 글이 있던 에펨코리아 게시판.
+        -- 이 표에 있는 글은 키워드 연결이 없어도 지우지 않음 (보관함에서 빼면 오래된 글 정리 때 지워짐). '에펨 보관함' 보기
+        CREATE TABLE IF NOT EXISTS fm_archived (
+            post_id      TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+            mid          TEXT NOT NULL DEFAULT '',   -- 에펨코리아 게시판 mid (예: humor)
+            board_name   TEXT NOT NULL DEFAULT '',   -- 글 화면 제목에 적힌 게시판 이름 (예: 유머/움짤/이슈)
+            archived_at  TEXT NOT NULL
+        );
         -- 키워드별 무시할 표현: 이 표현을 지운 뒤에도 키워드가 남아 있는 글만 모음 (예: '싼하'에 '투싼하')
         CREATE TABLE IF NOT EXISTS keyword_ignores (
             board    TEXT NOT NULL,
@@ -1202,10 +1210,14 @@ def _set_keyword_ignores(conn, board, keyword, phrases):
     for post_id in removed:
         conn.execute("DELETE FROM keyword_posts WHERE board = ? AND keyword = ? AND post_id = ?", (board, keyword, post_id))
     if removed:
-        conn.execute("DELETE FROM posts WHERE id NOT IN (SELECT post_id FROM keyword_posts)")
+        conn.execute(_DROP_UNLINKED_POSTS_SQL)
         conn.execute("DELETE FROM read_posts WHERE post_id NOT IN (SELECT id FROM posts)")
         log_msg(f"[DB] {board}/{keyword} 무시할 표현 적용: 이미 모은 글 {len(removed)}건 뺌")
     return len(removed)
+
+# 어느 키워드에도 걸리지 않은 글 지우기. 에펨코리아 글 화면에서 보관한 글(fm_archived)은 키워드 없이도 남김
+_DROP_UNLINKED_POSTS_SQL = ("DELETE FROM posts WHERE id NOT IN (SELECT post_id FROM keyword_posts) "
+                            "AND id NOT IN (SELECT post_id FROM fm_archived)")
 
 def _drop_orphan_keywords(conn):
     """어느 게시판에도 속하지 않게 된 키워드와 그 수집 데이터를 삭제하고 삭제한 (board, keyword) 목록 반환"""
@@ -1222,7 +1234,7 @@ def _drop_orphan_keywords(conn):
         conn.execute("DELETE FROM keyword_ignores WHERE board = ? AND keyword = ?", (board, keyword))
         conn.execute("DELETE FROM rejected_posts WHERE board = ? AND keyword = ?", (board, keyword))
     if orphans:
-        conn.execute("DELETE FROM posts WHERE id NOT IN (SELECT post_id FROM keyword_posts)")
+        conn.execute(_DROP_UNLINKED_POSTS_SQL)
         conn.execute("DELETE FROM read_posts WHERE post_id NOT IN (SELECT id FROM posts)")
     return orphans
 
@@ -2359,8 +2371,10 @@ def dashboard_summary(recent_limit=3):
     """메인 대시보드의 키워드 게시판 카드: 오늘(0시 이후) 처음 수집한 글 수, 최근 수집한 글(제목·게시판·추천·댓글·수집 시각·읽음)"""
     today = datetime.now().strftime('%Y-%m-%d 00:00:00')
     with _db() as conn:
-        today_count = conn.execute("SELECT COUNT(*) FROM posts WHERE created_at >= ?", (today,)).fetchone()[0]
-        rows = conn.execute("""
+        # 키워드로 모은 글만 (에펨코리아 글 화면에서 보관만 한 글은 수집한 글이 아님)
+        collected = "EXISTS (SELECT 1 FROM keyword_posts kp0 WHERE kp0.post_id = p.id)"
+        today_count = conn.execute(f"SELECT COUNT(*) FROM posts p WHERE p.created_at >= ? AND {collected}", (today,)).fetchone()[0]
+        rows = conn.execute(f"""
             SELECT p.id, p.title, p.votes, p.comment_count, p.created_at, rp.post_id IS NOT NULL AS is_read,
                    (SELECT g.name FROM keyword_posts kp
                     JOIN keyword_group_members gm ON gm.board = kp.board AND gm.keyword = kp.keyword
@@ -2368,7 +2382,7 @@ def dashboard_summary(recent_limit=3):
                     WHERE kp.post_id = p.id ORDER BY g.position, g.id LIMIT 1) AS group_name
             FROM posts p
             LEFT JOIN read_posts rp ON rp.post_id = p.id
-            WHERE p.is_deleted = 0
+            WHERE p.is_deleted = 0 AND {collected}
             ORDER BY p.created_at DESC, p.id DESC LIMIT ?
         """, (recent_limit,)).fetchall()
     return {'today_count': today_count,
@@ -2782,22 +2796,107 @@ def set_post_saved(post_id, saved):
             conn.execute("DELETE FROM saved_posts WHERE post_id = ?", (post_id,))
     return True
 
-def save_fm_archive(post, board, keyword):
-    """FM키워드 줄에서 보관한 에펨코리아 글 (보고 있던 화면에서 읽은 내용, fm_archive.parse_archive): 글을 저장하고
-    그 FM키워드(board, keyword)에 연결해 보관함에 담음. 바로가기가 든 게시판의 피드·보관함에 보임 (_feed_from).
-    이미 있는 글이면 내용·댓글을 새로 고침 (처음 본 댓글 시각은 이어 감). 없는 바로가기면 ValueError. (처음 보관인지, 댓글 수) 반환"""
+def _first_comment_no(comments):
+    """첫 댓글(답글이 아닌)의 에펨코리아 댓글 번호. 번호가 없으면 None"""
+    return next((c['cid'] for c in comments if c.get('cid') and not c.get('depth')), None)
+
+def _merge_archive_comments(old, new):
+    """다시 보관할 때 댓글 합치기: 지금 화면에 보이는 댓글(new)을 이미 저장한 댓글(old)에 더함. 저장한 댓글은 지우지 않음
+    (다른 쪽 댓글·그 사이 지워진 댓글도 남음). 같은 댓글(에펨코리아 댓글 번호 cid)은 새 내용으로 바꾸고,
+    새 댓글은 화면에서 바로 앞에 있던 댓글 뒤에 (앞 댓글이 없으면 처음 겹치는 댓글 앞에). 하나도 겹치지 않는 다른 쪽이면
+    첫 댓글 번호로 앞 쪽인지 뒤 쪽인지 정해 통째로 앞이나 뒤에. 베스트 댓글(같은 댓글을 맨 위에 한 번 더 보여 주는 것)은
+    새로 받은 것이 있으면 그것으로. 댓글 번호를 저장하지 않던 예전 보관은 새로 받은 댓글로 바꿈"""
+    if not any(c.get('cid') for c in old):
+        return list(new)
+    key = lambda c: str(c['cid']) if c.get('cid') else _comment_key(c)
+    best = [c for c in new if c.get('best')] or [c for c in old if c.get('best')]
+    out = [c for c in old if not c.get('best')]
+    fresh = [c for c in new if not c.get('best')]
+    stored = {key(c) for c in out}
+    known = [c for c in fresh if key(c) in stored]
+    if not known:
+        new_first, old_first = _first_comment_no(fresh), _first_comment_no(out)
+        before = new_first is not None and old_first is not None and int(new_first) < int(old_first)
+        return best + (fresh + out if before else out + fresh)
+    def index(k):
+        return next(i for i, c in enumerate(out) if key(c) == k)
+    last = None
+    for c in fresh:
+        k = key(c)
+        if k in stored:
+            out[index(k)] = c
+        elif last is None:
+            out.insert(index(key(known[0])), c)
+        else:
+            out.insert(index(last) + 1, c)
+        last = k
+    return best + out
+
+def save_fm_archive(post, board=None, keyword=None, mid='', board_name=''):
+    """에펨코리아 글 화면에서 보관한 글 (보고 있던 화면에서 읽은 내용, fm_archive.parse_archive): 글을 저장하고 보관함에 담음.
+    어느 글이든 '에펨 보관함'에 보이고(fm_archived, 게시판 mid·이름과 함께), FM키워드(board, keyword)에서 연 글이면
+    그 바로가기에도 연결해 바로가기가 든 게시판의 피드·보관함에도 보임 (_feed_from). keyword가 없으면 키워드 연결 없이.
+    이미 있는 글이면 본문을 새로 고치고 댓글은 더함 (_merge_archive_comments, 처음 본 댓글 시각은 이어 감).
+    없는 바로가기면 ValueError. (처음 보관인지, 저장한 댓글 수) 반환"""
     post_id = str(post['id'])
     with _db() as conn, conn:
-        if not conn.execute("SELECT 1 FROM fm_links WHERE board = ? AND keyword = ?", (board, keyword)).fetchone():
+        if keyword and not conn.execute("SELECT 1 FROM fm_links WHERE board = ? AND keyword = ?", (board or '', keyword)).fetchone():
             raise ValueError('FM키워드에 없는 검색입니다.')
         first = not conn.execute("SELECT 1 FROM saved_posts WHERE post_id = ?", (post_id,)).fetchone()
-        _upsert_post(conn, post)
-        # 이미 읽은 글이므로 새 글로 세지 않음
-        _link_keyword_post(conn, board, keyword, post_id, False)
+        old = conn.execute("SELECT comments_json FROM post_bodies WHERE post_id = ?", (post_id,)).fetchone()
+        comments = _merge_archive_comments(json.loads(old['comments_json'] or '[]'), post.get('comments', [])) if old \
+            else list(post.get('comments', []))
+        _upsert_post(conn, dict(post, comments=comments))
+        if keyword:
+            # 이미 읽은 글이므로 새 글로 세지 않음
+            _link_keyword_post(conn, board or '', keyword, post_id, False)
+        conn.execute("INSERT INTO fm_archived(post_id, mid, board_name, archived_at) VALUES(?, ?, ?, ?) "
+                     "ON CONFLICT(post_id) DO UPDATE SET mid = COALESCE(NULLIF(excluded.mid, ''), fm_archived.mid), "
+                     "board_name = COALESCE(NULLIF(excluded.board_name, ''), fm_archived.board_name)",
+                     (post_id, mid or '', board_name or '', _now()))
         conn.execute("INSERT OR IGNORE INTO saved_posts(post_id, saved_at) VALUES(?, ?)", (post_id, _now()))
         conn.execute("INSERT INTO read_posts(post_id, read_at, first_read_at) VALUES(?, ?, ?) "
                      "ON CONFLICT(post_id) DO UPDATE SET read_at = excluded.read_at", (post_id, _now(), _now()))
-        return first, len(post.get('comments', []))
+        return first, len(comments)
+
+# '에펨 보관함': 보관함에 담은 에펨코리아 글 (글 화면에서 보관한 글과, 예전에 모아 별표를 단 에펨코리아 글)
+_FM_SAVED_SQL = """
+    FROM saved_posts sp
+    JOIN posts p ON p.id = sp.post_id
+    LEFT JOIN fm_archived fa ON fa.post_id = p.id
+    WHERE (fa.post_id IS NOT NULL OR p.link LIKE 'https://www.fmkorea.com/%')
+"""
+
+def fm_saved_summary():
+    """에펨 보관함 요약: {'total', 'boards': [{'name', 'count'}] (글 많은 순, 이름 없는 게시판은 빼고)}"""
+    with _db() as conn:
+        total = conn.execute(f"SELECT COUNT(*) {_FM_SAVED_SQL}").fetchone()[0]
+        boards = [{'name': r['name'], 'count': r['n']} for r in conn.execute(f"""
+            SELECT fa.board_name AS name, COUNT(*) AS n {_FM_SAVED_SQL} AND fa.board_name != ''
+            GROUP BY fa.board_name ORDER BY n DESC, name
+        """)]
+    return {'total': total, 'boards': boards}
+
+def query_fm_saved(offset=0, limit=10, board_name=None):
+    """에펨 보관함의 글 (최근 보관 순). board_name이 있으면 그 에펨코리아 게시판의 글만. (전체 수, 글 목록)"""
+    cond, params = ('AND fa.board_name = ?', (board_name,)) if board_name else ('', ())
+    with _db() as conn:
+        total = conn.execute(f"SELECT COUNT(*) {_FM_SAVED_SQL} {cond}", params).fetchone()[0]
+        rows = conn.execute(f"""
+            SELECT p.*, b.videos_json, b.content_json, b.comments_json, rp.read_at, sp.saved_at, 0 AS is_new,
+                   fa.board_name AS fm_board_name, fa.mid AS fm_mid,
+                   (SELECT GROUP_CONCAT(kp.board || char(31) || kp.keyword, char(30)) FROM keyword_posts kp
+                    JOIN fm_links fl ON fl.board = kp.board AND fl.keyword = kp.keyword WHERE kp.post_id = p.id) AS keyword_links
+            {_FM_SAVED_SQL.replace('WHERE', 'JOIN post_bodies b ON b.post_id = p.id LEFT JOIN read_posts rp ON rp.post_id = p.id WHERE', 1)}
+            {cond}
+            ORDER BY sp.saved_at DESC, sp.rowid DESC LIMIT ? OFFSET ?
+        """, params + (limit, offset)).fetchall()
+    posts = []
+    for r in rows:
+        post = _row_to_post(r)
+        post['fm_board'] = {'mid': r['fm_mid'] or '', 'name': r['fm_board_name'] or ''}
+        posts.append(post)
+    return total, posts
 
 def fm_archive_status(post_id):
     """FM키워드 줄의 보관 단추 표시: {'saved', 'comments'(저장한 댓글 수), 'saved_at'}"""

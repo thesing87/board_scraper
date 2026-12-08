@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.10.20
+// @version      1.11.0
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -483,30 +483,88 @@
     // 원글이 지워져도 남음. 이미지·동영상은 주소만 (서버는 에펨코리아에 요청하지 않음). FM키워드 검색에서 연 글에서만
     let archive = { state: 'idle', comments: 0, error: '' };   // idle(확인 전)·none·busy·saved
     let archiveOpen = false, archivePwd = '';
+    // 1.11.0: 어느 글이든 보관 (FM키워드와 상관없이, 에펨 보관함). FM키워드 검색에서 연 글이면 그 키워드에도 연결
     function archiveLink() {
         if (!pagePostNo) return null;
         const links = allLinks().map(x => x.l);
         return links.find(isCurrent) || (trailIndex() >= 0 ? trailLink() : null) || null;
     }
-    function archiveHtml() {
-        if (!archiveLink() || archive.state === 'idle') return '';
-        const err = archive.error && !archiveOpen ? `<span class="arcerr">${esc(archive.error)}</span>` : '';
+    // 보관 단추 자리: 글 본문 제목 줄(제목 h1의 오른쪽). 찾지 못하는 화면이면 키워드 줄에
+    const titleSpot = () => pagePostNo ? document.querySelector('.rd_hd .top_area h1, .top_area h1') : null;
+    let arcHost = null, arcRoot = null;
+    // 보관 단추·상태 (키워드 줄과 제목 줄이 같은 모양)
+    function archiveButtonsHtml() {
         if (archive.state === 'busy') return '<button class="arc" disabled>보관 중…</button>';
         if (archive.state === 'saved') {
-            return `${err}<span class="arcok" title="키워드 모니터 보관함에 있음">${MOBILE ? '보관됨' : `보관함에 있음 · 댓글 ${archive.comments}`}</span>`
-                + `<button class="arc2" data-archive title="지금 화면의 댓글로 새로 고침">다시 보관</button>`;
+            return `<span class="arcok" title="키워드 모니터 에펨 보관함에 있음 · 저장한 댓글 ${archive.comments}개">${MOBILE ? `✓ ${archive.comments}` : `✓ 보관됨 · 댓글 ${archive.comments}`}</span>`
+                + `<button class="arc2" data-archive title="본문을 새로 고치고 지금 화면에 보이는 댓글을 더함 (앞에 저장한 댓글은 그대로)">${MOBILE ? '＋댓글' : '댓글 더하기'}</button>`;
         }
-        return `${err}<button class="arc" data-archive title="이 글을 키워드 모니터 보관함에 담기 (원글이 지워져도 남음)">보관</button>`;
+        return '<button class="arc" data-archive title="이 글의 본문과 보이는 댓글을 키워드 모니터 에펨 보관함에 담기 (원글이 지워져도 남음)">보관</button>';
+    }
+    function archiveHtml() {
+        if (!pagePostNo || archive.state === 'idle' || titleSpot()) return '';
+        const err = archive.error && !archiveOpen ? `<span class="arcerr">${esc(archive.error)}</span>` : '';
+        return err + archiveButtonsHtml();
     }
     function archivePickerHtml() {
         if (!archiveOpen) return '';
         return `<div class="picker" role="dialog" aria-label="글 보관">
             <button class="x" data-arcclose aria-label="닫기">✕</button>
-            <div class="ph">이 글을 <b>보관함</b>에 담으려면 관리자 비밀번호가 필요합니다</div>
+            <div class="ph">이 글을 <b>에펨 보관함</b>에 담으려면 관리자 비밀번호가 필요합니다</div>
             <input type="password" data-arcpwd placeholder="관리자 비밀번호 (처음 한 번만)" autocomplete="off" value="${esc(archivePwd)}">
             <button class="to best" data-arcgo>보관</button>
             ${archive.error ? `<div class="err">${esc(archive.error)}</div>` : ''}
         </div>`;
+    }
+    const ARC_CSS = `
+        :host { all: initial; float: right; position: relative; margin: 0 0 0 10px; font: 12px/1.3 "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+        .wrap { display: inline-flex; gap: 4px; align-items: center; }
+        button { font: inherit; cursor: pointer; }
+        .arc, .arc2 { border: 1px solid #185FA5; border-radius: 7px; background: #fff; color: #185FA5; font-weight: 700; padding: 3px 10px; line-height: 1.3; white-space: nowrap; }
+        .arc2 { border-color: #F0997B; color: #712B13; font-weight: 400; }
+        .arc:disabled { opacity: .6; cursor: default; }
+        .arcok { border: 1px solid #C0DD97; border-radius: 7px; background: #EAF3DE; color: #27500A; padding: 3px 9px; line-height: 1.3; white-space: nowrap; }
+        .arcerr { color: #A32D2D; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .picker { position: absolute; right: 0; top: calc(100% + 6px); z-index: 2147483001; width: 280px; max-width: calc(100vw - 24px); box-sizing: border-box;
+            background: #fff; color: #4A1B0C; border: 1px solid #F0997B; border-radius: 10px; box-shadow: 0 6px 20px rgba(74, 27, 12, .18);
+            padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; text-align: left; font-weight: 400; }
+        .picker .ph { color: #993C1D; } .picker .ph b { color: #4A1B0C; }
+        .picker input { font: inherit; font-size: 13px; border: 1px solid #F0997B; border-radius: 6px; padding: 5px 8px; outline-color: #993C1D; }
+        .picker .to { border: 1px solid #185FA5; border-radius: 7px; padding: 6px 9px; color: #0C447C; background: #E6F1FB; font-size: 13px; }
+        .picker .err { color: #A32D2D; }
+        .picker .x { position: absolute; top: 6px; right: 8px; border: 0; background: none; color: #993C1D; font-size: 14px; }`;
+    // 제목 줄의 보관 단추 그리기 (에펨코리아 화면 글꼴·스타일이 섞이지 않게 따로 감싼 칸)
+    function renderArchive() {
+        const spot = archive.state === 'idle' ? null : titleSpot();
+        if (!spot) { if (arcHost) arcHost.remove(); return; }
+        if (!arcHost) {
+            arcHost = document.createElement('span');
+            arcHost.id = 'keyword-monitor-fm-archive';
+            arcRoot = arcHost.attachShadow({ mode: 'open' });
+            arcRoot.addEventListener('click', e => {
+                e.preventDefault(); e.stopPropagation();
+                if (e.target.closest('[data-archive]') || e.target.closest('[data-arcgo]')) { doArchive(); return; }
+                if (e.target.closest('[data-arcclose]')) { archiveOpen = false; archive.error = ''; paintArchive(); }
+            });
+            arcRoot.addEventListener('input', e => { if (e.target.matches('[data-arcpwd]')) archivePwd = e.target.value; });
+            arcRoot.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && e.target.matches('[data-arcpwd]')) doArchive(); });
+        }
+        if (arcHost.parentNode !== spot) spot.insertBefore(arcHost, spot.firstChild);
+        const err = archive.error && !archiveOpen ? `<span class="arcerr" title="${esc(archive.error)}">${esc(archive.error)}</span>` : '';
+        arcRoot.innerHTML = `<style>${ARC_CSS}</style><span class="wrap">${err}${archiveButtonsHtml()}</span>${archivePickerHtml()}`;
+    }
+    // 보관 상태가 바뀌면: 제목 줄에 단추가 있으면 그것만, 없으면 키워드 줄을 다시 그림
+    function paintArchive() {
+        try { renderArchive(); } catch (err) { reportError('archive', err); }
+        if (!titleSpot()) render();
+    }
+    // 지금 화면의 에펨코리아 게시판: mid(주소·화면의 숨은 칸)와 이름(창 제목 '글 제목 - 게시판 - 에펨코리아'의 가운데)
+    function pageBoard() {
+        const input = document.querySelector('input[name="mid"]');
+        const mid = (params.get('mid') || (input && input.value) || '').toLowerCase();
+        const parts = (document.title || '').split(' - ');
+        const name = parts.length >= 3 && /에펨코리아/.test(parts[parts.length - 1]) ? parts[parts.length - 2].trim() : '';
+        return { mid: /^(?![0-9]+$)[a-z0-9_]{1,40}$/.test(mid) ? mid : '', board_name: name.slice(0, 60) };
     }
     // 지금 화면에서 글 본문·머리(제목·작성자·조회 수 등)·댓글 목록의 HTML
     function collectPost() {
@@ -516,20 +574,24 @@
         const top = document.querySelector('.top_area');
         const head = document.querySelector('.rd_hd') || (top && top.parentElement);
         const comments = document.querySelector('.fdb_lst_ul') || document.querySelector('ul#comment') || document.querySelector('.fdb_lst');
-        return { no: pagePostNo, head_html: head ? head.outerHTML : '', content_html: content.outerHTML,
-                 comments_html: comments ? comments.outerHTML : '', page_title: document.title };
+        // 보관 단추 칸은 빼고 보냄
+        const headHtml = head ? head.outerHTML.replace(/<span id="keyword-monitor-fm-archive"[^>]*><\/span>/, '') : '';
+        return { no: pagePostNo, head_html: headHtml, content_html: content.outerHTML,
+                 comments_html: comments ? comments.outerHTML : '', page_title: document.title, ...pageBoard() };
     }
     async function doArchive() {
         const link = archiveLink();
         const password = GM_getValue(KEY_PWD, '') || archivePwd.trim();
-        if (!link || archive.state === 'busy') return;
-        if (!password) { archiveOpen = true; archive.error = ''; render(); const i = root.querySelector('[data-arcpwd]'); if (i) i.focus(); return; }
+        if (!pagePostNo || archive.state === 'busy') return;
+        const focusPwd = () => { const r = titleSpot() ? arcRoot : root; const i = r && r.querySelector('[data-arcpwd]'); if (i) i.focus(); };
+        if (!password) { archiveOpen = true; archive.error = ''; paintArchive(); focusPwd(); return; }
         const post = collectPost();
-        if (!post) { archive.error = '글 본문을 찾지 못했습니다'; render(); return; }
+        if (!post) { archive.error = '글 본문을 찾지 못했습니다'; paintArchive(); return; }
         const before = archive.state;
         archive = { ...archive, state: 'busy', error: '' };
-        render();
-        const { status, data } = await requestRaw('POST', '/api/fm-archive', { ...post, board: link.board, keyword: link.keyword, password });
+        paintArchive();
+        const where = link ? { board: link.board, keyword: link.keyword } : {};
+        const { status, data } = await requestRaw('POST', '/api/fm-archive', { ...post, ...where, password });
         if (status === 200 && data.success) {
             GM_setValue(KEY_PWD, password);
             archivePwd = ''; archiveOpen = false;
@@ -540,18 +602,21 @@
                         error: status === 401 ? '비밀번호가 맞지 않습니다'
                             : (data.message || (status ? `보관하지 못했습니다 (${status})` : '키워드 모니터에 연결하지 못했습니다')).replace(/^❌\s*/, '') };
         }
-        render();
+        paintArchive();
+        if (archiveOpen) focusPwd();
     }
-    // 글 화면이면 이미 보관했는지 물어봄 (글 번호만 보냄)
+    // 글 화면이면 이미 보관했는지 물어봄 (글 번호만 보냄). 화면이 다 그려진 뒤 (제목 줄을 찾으려고)
     let archiveAsked = false;
     function askArchive() {
-        if (archiveAsked || !archiveLink()) return;
+        if (archiveAsked || !pagePostNo || document.readyState === 'loading') return;
         archiveAsked = true;
         request('GET', `/api/fm-archive?no=${pagePostNo}`).then(data => {
             archive = { state: data.saved ? 'saved' : 'none', comments: data.comments || 0, error: '' };
-            render();
-        }, () => { archive = { state: 'none', comments: 0, error: '' }; render(); });
+            paintArchive();
+        }, () => { archive = { state: 'none', comments: 0, error: '' }; paintArchive(); });
     }
+    document.addEventListener('DOMContentLoaded', askArchive, { once: true });
+    askArchive();
 
     // ---------- 검색 결과 이전·다음 글 ----------
     // 검색 결과 화면에서 본 목록(이미 화면에 떠 있는 것)을 순서대로 기억해 두고, 그 목록의 글을 열면 줄에 ◀ 이전 · n/전체 · 다음 ▶ ·
@@ -908,7 +973,7 @@
             }
         }
         if (!message && !folded && !(compact && !MOBILE) && canAdd()) html = html.replace(/<\/div>$/, pickerHtml() + '</div>');
-        if (!message && !folded && !(compact && !MOBILE) && archiveOpen) html = html.replace(/<\/div>$/, archivePickerHtml() + '</div>');
+        if (!message && !folded && !(compact && !MOBILE) && archiveOpen && !titleSpot()) html = html.replace(/<\/div>$/, archivePickerHtml() + '</div>');
         // 모아보기: PC는 줄 아래 왼쪽 옆 창(뒤 어둡게 없음), 휴대폰은 줄 위로 올라오는 창 (뒤를 어둡게, 누르면 닫힘)
         const showCollect = !message && !folded && !(compact && !MOBILE) && !!collect;
         if (showCollect) html = (MOBILE && !collect.mini ? '<div class="cdim" data-cclose></div>' : '') + html.replace(/<\/div>$/, collectHtml() + '</div>');
@@ -998,7 +1063,7 @@
         if (e.target.closest('[data-add]')) { addOpen = !addOpen; addError = ''; render(); const pwd = root.querySelector('[data-addpwd]'); if (pwd) pwd.focus(); return; }
         if (e.target.closest('[data-addclose]')) { addOpen = false; render(); return; }
         if (e.target.closest('[data-archive]') || e.target.closest('[data-arcgo]')) { doArchive(); return; }
-        if (e.target.closest('[data-arcclose]')) { archiveOpen = false; archive.error = ''; render(); return; }
+        if (e.target.closest('[data-arcclose]')) { archiveOpen = false; archive.error = ''; paintArchive(); return; }
         const addto = e.target.closest('[data-addto]');
         if (addto) { addTo(Number(addto.dataset.addto)); return; }
         // 묶음 이름(PC)·모아보기 칩(휴대폰): 그 게시판 새 글 모아보기 (열려 있으면 닫기). PC 화살표·숫자 쪽을 누르면 아래처럼 펼치기·접기

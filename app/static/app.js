@@ -10,6 +10,9 @@ const ALL_KEY = '__all__';            // 모든 게시판을 합친 통합 피�
 // 사이드바 맨 위 'FM키워드': 게시판마다 등록한 에펨코리아 검색 링크를 모아 보여 줌 (글 목록이 아님. 에펨코리아는 수집하지 않음)
 const FM_KEY = '__fm__';
 const FM_LABEL = 'FM키워드';
+// 사이드바 아래 '에펨 보관함': 에펨코리아 글 화면의 '보관'으로 담은 글 (FM키워드와 상관없이). 최근 보관 순, 에펨코리아 게시판별 탭
+const FM_SAVED_KEY = '__fmsaved__';
+const FM_SAVED_LABEL = '에펨 보관함';
 // 보기: 고른 게시판 안에서 어떤 글을 볼지 (하나만 고름). more: 보기 탭 끝 '더보기' 목록에 넣는 보기
 const FILTERS = [
     { key: 'all', label: '모든 글' },
@@ -158,7 +161,14 @@ function isAllView() { return app.activeKey === ALL_KEY; }
 // 묶음 (사이드바 묶음 제목: 묶음 안 모든 게시판을 합친 피드): 'folder:<묶음 ID>'
 function folderKey(folder) { return 'folder:' + folder.id; }
 function findFolder(key) { return app.state ? (app.state.folders || []).find(f => folderKey(f) === key) : null; }
-function isKnownView(key) { return key === ALL_KEY || key === FM_KEY || !!findGroup(key) || !!findFolder(key); }
+function isKnownView(key) { return key === ALL_KEY || key === FM_KEY || key === FM_SAVED_KEY || !!findGroup(key) || !!findFolder(key); }
+function isFmSavedView() { return app.activeKey === FM_SAVED_KEY && !app.searchQuery; }
+// 에펨 보관함 요약 (다른 게시판 요약과 같은 모양: 보관한 글만 있고 안 읽은 글·새 댓글은 세지 않음)
+function fmSavedSummary() {
+    const s = (app.state && app.state.fm_saved) || { total: 0, boards: [] };
+    return { total: s.total, saved_count: s.total, boards: s.boards, unread_count: 0, comment_count: 0, unread_ids: [], comment_ids: [],
+             video_count: 0, image_count: 0, deleted_count: 0 };
+}
 function isFmView() { return app.activeKey === FM_KEY && !app.searchQuery; }
 function fmLinkCount() { return (app.state ? app.state.groups || [] : []).reduce((n, g) => n + (g.fm_links || []).length, 0); }
 function isKnownFilter(key) { return FILTERS.some(f => f.key === key); }
@@ -166,6 +176,7 @@ function filterLabel(key) { return FILTERS.find(f => f.key === key).label; }
 
 // 게시판을 열 때의 기본 보기: 안 읽은 글이 있으면 안 읽은 글, 없고 새 댓글이 있으면 새 댓글, 둘 다 없으면 모든 글
 function defaultFilter(key) {
+    if (key === FM_SAVED_KEY) return 'saved';
     const summary = viewSummary(key);
     if (!summary) return 'all';
     if (summary.unread_count > 0) return 'unread';
@@ -177,6 +188,7 @@ function defaultFilter(key) {
 // (ID는 최신 일부만 오므로 개수는 *_count로 셈)
 function viewSummary(key) {
     if (!app.state) return null;
+    if (key === FM_SAVED_KEY) return fmSavedSummary();
     return key === ALL_KEY ? app.state.all : findGroup(key) || findFolder(key);
 }
 
@@ -412,6 +424,7 @@ function renderNavigation() {
     const current = viewSummary(app.activeKey) || app.state.all;
     const allActive = !searching && isAllView();
     const fmActive = isFmView();
+    const fmSavedActive = isFmSavedView();
     const isActive = g => !searching && groupKey(g) === app.activeKey;
     const filterActive = key => !searching && app.filter === key;
     const filterAttrs = key => `data-action="set-view" data-filter="${key}"`;
@@ -457,6 +470,8 @@ function renderNavigation() {
             ${navItem(`<span class="fm-nav-label">${ICONS.external}${FM_LABEL}</span>`, fmLinkCount() || '', 0, fmActive, 'data-action="open-fm"')}
             ${navItem('전체', '', app.state.all.unread_count, allActive, 'data-action="open-all"', app.state.all.comment_count)}
             ${groupList}
+            <div class="fm-saved-sep" aria-hidden="true"></div>
+            ${navItem(`<span class="fm-nav-label">${ICONS.star}${FM_SAVED_LABEL}</span>`, fmSavedSummary().total || '', 0, fmSavedActive, 'data-action="open-fm-saved"')}
         </nav>`;
 
     // 보기 탭: 데스크톱은 상단 바 가운데, 모바일은 상단 메뉴 아래 한 줄. 자주 쓰는 보기는 탭으로, 보관함·삭제됨은 끝의 '더보기' 목록으로.
@@ -483,11 +498,11 @@ function renderNavigation() {
             </span>`;
     };
     document.getElementById('view-bar-tabs').innerHTML = viewTabs('view-bar-tab', false);
-    document.getElementById('view-bar-tabs').hidden = fmActive;
+    document.getElementById('view-bar-tabs').hidden = fmActive || fmSavedActive;
 
     // 모바일: 위는 한 줄 보기 칸, 아래는 가로로 넘기는 게시판 칩 (맨 앞이 전체, 안 읽은 새 글은 파란 점·새 댓글은 주황 점)
     document.getElementById('view-tabs').innerHTML = viewTabs('view-tab', true);
-    document.getElementById('view-tabs').hidden = fmActive;
+    document.getElementById('view-tabs').hidden = fmActive || fmSavedActive;
     document.body.classList.toggle('fm-view', fmActive);
     const chip = (label, summary, active, attrs) => `
         <button class="chip ${active ? 'active' : ''}" ${attrs} ${active ? 'aria-current="true"' : ''}>
@@ -524,7 +539,8 @@ function renderNavigation() {
     document.getElementById('chip-row').innerHTML =
         chip(FM_LABEL, {}, fmActive, 'data-action="open-fm"') +
         chip('전체', app.state.all, allActive, 'data-action="open-all"') +
-        renderTop(groupChip, folderChips);
+        renderTop(groupChip, folderChips) +
+        chip(`${ICONS.star}${FM_SAVED_LABEL}`, {}, fmSavedActive, 'data-action="open-fm-saved"');
 }
 
 // '전체' 아래 맨 위 단계의 순서: 묶음 없는 게시판과 묶음을 한 줄로 섞어 position 순 (같으면 게시판 먼저).

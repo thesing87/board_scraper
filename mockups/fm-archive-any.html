@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>아무 글이나 보관 · 에펨 보관함</title>
+<style>
+body { margin: 0; padding: 16px; background: #f4f4f4; font: 13px/1.4 "Malgun Gothic", sans-serif; color: #333; }
+h1 { font-size: 16px; margin: 0; }
+h2 { font-size: 14px; margin: 28px 0 4px; }
+h3 { font-size: 12px; color: #666; margin: 14px 0 4px; font-weight: 400; }
+p.note { margin: 6px 0 0; color: #666; font-size: 12px; }
+.hl { outline: 3px dashed #185FA5; outline-offset: 3px; }
+
+/* FM키워드 줄 */
+.bar { display: flex; gap: 10px; align-items: center; background: #FAECE7; border: 1px solid #F0997B; border-radius: 10px; padding: 6px 12px; color: #4A1B0C; }
+.rows { display: flex; gap: 6px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
+.box { border: 1px solid #F0997B; border-radius: 999px; background: #fff; color: #712B13; font-size: 12px; font-weight: 700; padding: 3px 10px; }
+.side { display: flex; gap: 6px; align-items: center; font-size: 12px; color: #993C1D; }
+.arc, .arc2 { border: 1px solid #185FA5; border-radius: 7px; background: #fff; color: #185FA5; font: inherit; font-size: 12px; font-weight: 700; padding: 3px 9px; }
+.arc2 { border-color: #F0997B; color: #712B13; font-weight: 400; }
+.arcok { font-size: 12px; color: #27500A; background: #EAF3DE; border-radius: 6px; padding: 3px 8px; }
+.fake-post { background: #fff; border: 1px solid #ddd; border-radius: 0 0 8px 8px; border-top: 0; margin-top: -4px; padding: 12px 14px; color: #555; }
+.fake-post b { color: #222; font-size: 14px; }
+.fake-post .cm { margin-top: 8px; border-top: 1px solid #eee; padding-top: 6px; font-size: 12px; color: #777; }
+.wrap { max-width: 760px; }
+.mob { max-width: 380px; }
+.mob .bar { border-radius: 14px 14px 0 0; flex-wrap: wrap; }
+
+/* 키워드 모니터 */
+.km { background: #F4F5F7; border: 1px solid #E5E7EB; border-radius: 12px; display: flex; overflow: hidden; max-width: 900px; font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif; font-size: 14px; color: #111827; }
+.km nav { width: 190px; background: #fff; border-right: 1px solid #E5E7EB; padding: 12px 8px; flex: 0 0 auto; }
+.km nav div { padding: 7px 10px; border-radius: 8px; color: #374151; font-size: 13px; }
+.km nav div.on { background: #EEF3FE; color: #1D4ED8; font-weight: 700; }
+.km nav .sep { border-top: 1px solid #EEF0F3; margin: 8px 0; padding: 0; }
+.km nav small { float: right; color: #5F6673; }
+.km main { flex: 1 1 auto; padding: 14px; min-width: 0; }
+.km .sum { color: #5F6673; font-size: 12px; margin-bottom: 8px; }
+.tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.tabs span { border: 1px solid #E5E7EB; background: #fff; border-radius: 999px; padding: 3px 11px; font-size: 12px; color: #374151; }
+.tabs span.on { background: #111827; color: #fff; border-color: #111827; }
+.card { background: #fff; border: 1px solid #E5E7EB; border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; }
+.card .t { font-weight: 700; color: #111827; }
+.card .m { font-size: 12px; color: #5F6673; margin-top: 3px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.badge { background: #FAECE7; color: #712B13; border-radius: 999px; padding: 0 7px; font-size: 11px; }
+.badge.kw { background: #EEF3FE; color: #1D4ED8; }
+.badge.gone { background: #FDECEC; color: #A11D1D; }
+.star { color: #EAB308; }
+.detail { background: #fff; border: 1px solid #E5E7EB; border-radius: 14px; padding: 14px 16px; max-width: 620px; font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif; font-size: 14px; }
+.detail .t { font-size: 16px; font-weight: 700; }
+.detail .m { font-size: 12px; color: #5F6673; margin: 4px 0 10px; }
+.detail .body { line-height: 1.7; color: #1F2937; }
+.detail .img { background: #EEF0F3; border-radius: 8px; height: 110px; display: flex; align-items: center; justify-content: center; color: #5F6673; font-size: 12px; margin: 8px 0; }
+.detail .ch { margin-top: 14px; padding-top: 8px; border-top: 1px solid #F1F2F4; font-weight: 700; font-size: 13px; }
+.detail .c { padding: 7px 0; border-bottom: 1px solid #F1F2F4; font-size: 13px; }
+.detail .c .who { font-size: 12px; color: #5F6673; }
+.detail .c.best { background: #FFF8E6; margin: 0 -8px; padding: 7px 8px; border-radius: 8px; }
+.detail .c.re { padding-left: 22px; }
+</style></head><body>
+<h1>에펨코리아 아무 글이나 보관 · 에펨 보관함</h1>
+<p class="note">파란 점선이 바뀌는 곳. 저장되는 것: 본문 전체(글자·이미지·동영상 주소), 글 머리(제목·작성자·게시판·추천·조회), 지금 화면에 보이는 댓글 모두(베스트 댓글 포함).</p>
+
+<style>
+/* 에펨코리아 글 머리 흉내 */
+.fmpost { background: #fff; border: 1px solid #ddd; border-radius: 8px; overflow: hidden; margin-top: 6px; }
+.fmhd { padding: 12px 14px 10px; border-bottom: 1px solid #eee; }
+.fmtt { display: flex; align-items: flex-start; gap: 8px; }
+.fmtt h4 { margin: 0; font-size: 17px; color: #222; flex: 1 1 auto; min-width: 0; font-weight: 700; line-height: 1.4; }
+.fmmeta { display: flex; gap: 10px; color: #888; font-size: 12px; margin-top: 6px; flex-wrap: wrap; }
+.fmmeta .r { margin-left: auto; }
+.fmbody { padding: 12px 14px; color: #555; }
+.tarc { flex: 0 0 auto; margin-top: 1px; border: 1px solid #185FA5; border-radius: 7px; background: #fff; color: #185FA5; font: inherit; font-size: 12px; font-weight: 700; padding: 3px 10px; white-space: nowrap; cursor: pointer; }
+.tarc.ok { border-color: #C0DD97; background: #EAF3DE; color: #27500A; font-weight: 400; }
+.tarc.more { border-color: #F0997B; color: #712B13; font-weight: 400; }
+.tgrp { display: flex; gap: 4px; flex: 0 0 auto; margin-top: 1px; }
+.mob .fmtt h4 { font-size: 15px; }
+</style>
+<h2>1. 에펨코리아 글 화면 — 제목 줄 오른쪽에 '보관' (PC)</h2>
+<div class="wrap">
+<h3>보관 전</h3>
+<div class="bar">
+  <div class="rows"><span class="box">▸ 축구 3</span><span class="box">▸ 야구</span><span class="box">▸ 자동차 1</span></div>
+  <div class="side">▴ ⚙</div>
+</div>
+<div class="fmpost">
+  <div class="fmhd">
+    <div class="fmtt"><h4>오늘 퇴근길 노을 미쳤네요</h4><button class="tarc hl">보관</button></div>
+    <div class="fmmeta"><span>유머 게시판</span><span>닉네임123</span><span class="r">조회 4,210 · 추천 85 · 댓글 37</span></div>
+  </div>
+  <div class="fmbody">퇴근하는데 하늘이 이래서 차 세우고 찍었습니다 …</div>
+</div>
+
+<h3>누른 뒤 (처음 한 번만 관리자 비밀번호 — 단추 아래 작은 창)</h3>
+<div class="fmpost">
+  <div class="fmhd">
+    <div class="fmtt"><h4>오늘 퇴근길 노을 미쳤네요</h4>
+      <span class="tgrp hl"><span class="tarc ok">✓ 보관됨 · 댓글 37</span><button class="tarc more">댓글 더하기</button></span></div>
+    <div class="fmmeta"><span>유머 게시판</span><span>닉네임123</span><span class="r">조회 4,210 · 추천 85 · 댓글 37</span></div>
+  </div>
+</div>
+
+<h3>제목이 길어 두 줄일 때 — 단추는 첫 줄 오른쪽에 그대로</h3>
+<div class="fmpost">
+  <div class="fmhd">
+    <div class="fmtt"><h4>투싼 하이브리드 1년 타 본 후기 (장문 주의) 연비·승차감·고장 난 곳까지 다 정리해 봤습니다</h4><button class="tarc hl">보관</button></div>
+    <div class="fmmeta"><span>자동차 게시판</span><span>투싼오너</span><span class="r">조회 12,054 · 추천 210 · 댓글 54</span></div>
+  </div>
+</div>
+<p class="note">FM키워드 줄에는 보관 단추를 두지 않음(제목 줄 하나로). 댓글이 여러 쪽이면 다른 쪽을 열고 '댓글 더하기' → 앞에 저장한 댓글은 그대로 두고 새 댓글을 더함.</p>
+</div>
+
+<h2>2. 에펨코리아 글 화면 — 휴대폰</h2>
+<div class="mob">
+<h3>보관 전</h3>
+<div class="fmpost">
+  <div class="fmhd">
+    <div class="fmtt"><h4>오늘 퇴근길 노을 미쳤네요</h4><button class="tarc hl">보관</button></div>
+    <div class="fmmeta"><span>유머</span><span>닉네임123</span><span class="r">댓글 37</span></div>
+  </div>
+</div>
+<h3>보관한 뒤 (좁아서 짧게)</h3>
+<div class="fmpost">
+  <div class="fmhd">
+    <div class="fmtt"><h4>오늘 퇴근길 노을 미쳤네요</h4>
+      <span class="tgrp hl"><span class="tarc ok">✓ 37</span><button class="tarc more">＋댓글</button></span></div>
+    <div class="fmmeta"><span>유머</span><span>닉네임123</span><span class="r">댓글 37</span></div>
+  </div>
+</div>
+</div>
+
+<h2>3. 키워드 모니터 — 왼쪽에 '에펨 보관함'</h2>
+<div class="km">
+  <nav>
+    <div>전체 <small>128</small></div>
+    <div>축구</div>
+    <div>야구</div>
+    <div>자동차</div>
+    <div class="sep"></div>
+    <div class="on hl">⭐ 에펨 보관함 <small>24</small></div>
+  </nav>
+  <main>
+    <div class="sum">에펨코리아에서 보관한 글 24개 · 최근 보관 순</div>
+    <div class="tabs"><span class="on">모두</span><span>유머</span><span>축구</span><span>자동차</span><span>🔍 검색</span></div>
+    <div class="card"><div class="t">오늘 퇴근길 노을 미쳤네요</div>
+      <div class="m"><span class="badge">유머</span><span>댓글 37</span><span>12월 9일 18:42 보관</span></div></div>
+    <div class="card"><div class="t">손흥민 오늘 경기 평점 모음</div>
+      <div class="m"><span class="badge">축구</span><span class="badge kw">키워드: 손흥민</span><span>댓글 112</span><span>12월 8일 23:10 보관</span></div></div>
+    <div class="card"><div class="t">투싼 하이브리드 1년 타 본 후기 (장문)</div>
+      <div class="m"><span class="badge">자동차</span><span class="badge gone">원글 지워짐</span><span>댓글 54</span><span>12월 2일 보관</span></div></div>
+  </main>
+</div>
+<p class="note">FM키워드로 찾은 글은 지금처럼 그 키워드 게시판에도 보이고, 여기에도 모임. 원글이 지워졌는지는 서버가 확인하지 않음 — 다시 열어 본 화면에서 '삭제된 글'이 보이면 그때 표시.</p>
+
+<h2>4. 보관한 글 열기 — 본문·댓글 전체</h2>
+<div class="detail">
+  <div class="t">오늘 퇴근길 노을 미쳤네요</div>
+  <div class="m">유머 게시판 · 닉네임123 · 추천 85 · 조회 4,210 · 12월 9일 18:20 · <a href="#">에펨코리아에서 열기</a></div>
+  <div class="body">퇴근하는데 하늘이 이래서 차 세우고 찍었습니다<div class="img">이미지 (에펨코리아 주소로 보임)</div>폰카라 화질은 양해 부탁</div>
+  <div class="ch">댓글 37 · 보관할 때 보이던 댓글</div>
+  <div class="c best"><div class="who">🏆 베스트 · 노을장인</div>와 이건 배경화면 각</div>
+  <div class="c"><div class="who">퇴근하고싶다</div>어디인가요?</div>
+  <div class="c re"><div class="who">↳ 닉네임123</div>올림픽대로 반포 근처요</div>
+  <div class="c"><div class="who">…</div>(나머지 댓글)</div>
+</div>
+<p class="note">이미지·동영상은 주소만 저장하므로 원글이 지워지면 사진이 안 보일 수 있음(글자·댓글은 남음).</p>
+</body></html>

@@ -178,9 +178,11 @@ function renderPost(post, isUnread) {
     ].join('');
     // 통합 피드·검색·키워드가 여러 개인 게시판에서는 어느 키워드로 모인 글인지 표시
     const group = findGroup(app.activeKey);
-    const keywordTags = (post.keywords && (isAllView() || findFolder(app.activeKey) || app.searchQuery || (group && group.members.length > 1)))
+    const keywordTags = (post.keywords && (isAllView() || findFolder(app.activeKey) || app.searchQuery || isFmSavedView() || (group && group.members.length > 1)))
         ? post.keywords.map(k => `<span class="kw-chip">${multiSite() ? siteTag(boardSite(k.board)) : ''}${esc(k.board_name)} · ${esc(k.keyword)}</span>`).join('')
         : '';
+    // 에펨 보관함: 글이 있던 에펨코리아 게시판
+    const fmBoardTag = isFmSavedView() && post.fm_board && post.fm_board.name ? `<span class="kw-chip fm-board-chip">${esc(post.fm_board.name)}</span>` : '';
     const link = esc(safeLink(post.link));
     const star = `<button class="star-btn" data-action="toggle-saved" data-post-id="${esc(post.id)}" aria-pressed="${!!post.is_saved}"
         aria-label="${post.is_saved ? '보관함에서 빼기' : '보관함에 담기'}" title="${post.is_saved ? '보관함에서 빼기' : '보관함에 담기 (오래된 글 정리에서 빠짐)'}">${ICONS.star}</button>`;
@@ -191,7 +193,7 @@ function renderPost(post, isUnread) {
     return `
         <article class="${classes.join(' ')}" id="post-${esc(post.id)}">
             <div class="post-head">
-                ${badges || keywordTags ? `<div class="badges">${badges}${keywordTags}</div>` : ''}
+                ${badges || keywordTags || fmBoardTag ? `<div class="badges">${badges}${fmBoardTag}${keywordTags}</div>` : ''}
                 <div class="title-row">
                     <h2 class="post-title">${highlightTerms(post.title)}</h2>
                     <div class="title-actions">

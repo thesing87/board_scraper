@@ -1059,3 +1059,15 @@ body.viewer-open { overflow: hidden; }
     .mv-nav[data-step="-1"] { left: 6px; }
     .mv-nav[data-step="1"] { right: 6px; }
 }
+
+/* 에펨 보관함: 사이드바 구분선, 제목 아래 에펨코리아 게시판 탭, 글 카드의 게시판 표시 */
+.fm-saved-sep { border-top: 1px solid var(--border-soft); margin: 8px 6px; }
+#chip-row .chip svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 3px; color: #993C1D; }
+.fm-saved-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.fm-saved-tab { border: 1px solid var(--border); background: var(--surface); color: var(--text-2); border-radius: 999px; padding: 3px 11px;
+    font-size: 12px; cursor: pointer; }
+.fm-saved-tab[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: #fff; }
+.fm-saved-tab .fm-saved-count { color: var(--muted); margin-left: 2px; }
+.fm-saved-tab[aria-pressed="true"] .fm-saved-count { color: #D1D5DB; }
+.kw-chip.fm-board-chip { background: #FAECE7; color: #712B13; }
+#chip-row .chip.active svg { color: inherit; }
