@@ -2856,25 +2856,25 @@ def save_fm_archive(post, mid='', board_name=''):
 
 def _migrate_fm_archive_off_keywords(conn):
     """1회: 예전(1.10.x~1.11.1)에 FM키워드 검색에서 보관해 그 FM키워드에 연결했던 글을 키워드에서 떼어 에펨 보관함으로만.
-    게시판은 그 FM키워드의 게시판 mid로 채움 (이름은 보여 줄 때 _fm_board_names). 수집 키워드와 같은 (게시판, 키워드) 연결은 그대로"""
-    if _get_meta(conn, 'fm_archive_off_keywords'):
+    게시판은 그 FM키워드의 게시판 mid로 채움 (이름은 보여 줄 때 _fm_board_names).
+    예전 에펨코리아 수집 키워드와 같은 (게시판, 키워드)여도 보관할 때 처음 저장된 글(글을 만든 시각 = 보관 시각)이면 뗌.
+    수집해 둔 글을 나중에 보관한 것이면 그대로"""
+    if _get_meta(conn, 'fm_archive_off_keywords2'):
         return
     rows = conn.execute("""
-        SELECT kp.post_id, kp.board, sp.saved_at FROM keyword_posts kp
+        SELECT kp.post_id, kp.board, kp.keyword, sp.saved_at FROM keyword_posts kp
         JOIN fm_links fl ON fl.board = kp.board AND fl.keyword = kp.keyword
         JOIN saved_posts sp ON sp.post_id = kp.post_id
-        WHERE (kp.board, kp.keyword) NOT IN (SELECT board, keyword FROM keywords)
+        JOIN posts p ON p.id = kp.post_id
+        WHERE (kp.board, kp.keyword) NOT IN (SELECT board, keyword FROM keywords) OR p.created_at = sp.saved_at
     """).fetchall()
     for r in rows:
         conn.execute("INSERT INTO fm_archived(post_id, mid, board_name, archived_at) VALUES(?, ?, '', ?) "
                      "ON CONFLICT(post_id) DO UPDATE SET mid = COALESCE(NULLIF(fm_archived.mid, ''), excluded.mid)",
                      (r['post_id'], r['board'], r['saved_at']))
-    conn.execute("""
-        DELETE FROM keyword_posts WHERE post_id IN (SELECT post_id FROM fm_archived)
-            AND (board, keyword) IN (SELECT board, keyword FROM fm_links)
-            AND (board, keyword) NOT IN (SELECT board, keyword FROM keywords)
-    """)
-    _set_meta(conn, 'fm_archive_off_keywords', '1')
+        conn.execute("DELETE FROM keyword_posts WHERE board = ? AND keyword = ? AND post_id = ?",
+                     (r['board'], r['keyword'], r['post_id']))
+    _set_meta(conn, 'fm_archive_off_keywords2', '1')
     if rows:
         log_msg(f"[DB] 에펨코리아에서 보관한 글 {len(rows)}개를 FM키워드에서 떼어 에펨 보관함으로")
 
