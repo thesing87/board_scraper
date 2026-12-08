@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.11.0
+// @version      1.11.1
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -105,8 +105,9 @@
     const currentKeyword = (params.get('search_keyword') || params.get('is_keyword') || '').trim();
     const isCurrent = l => !!currentKeyword && l.keyword === currentKeyword && l.board === currentBoard;
     // 지금 보는 글 번호 (글 화면이 아니면 0). 검색 결과에서 연 글은 주소에 검색어가 붙어 있어도
+    // 1.11.1: 포텐 터짐 등 인기글은 '/best/글번호' 모양
     const postNumberOf = href => {
-        const m = /document_srl=(\d+)/.exec(href || '') || /^\/(\d{5,})(?:[?#]|$)/.exec((href || '').replace(/^https?:\/\/[^/]+/, ''));
+        const m = /document_srl=(\d+)/.exec(href || '') || /^\/(?:[a-z0-9_]+\/)?(\d{5,})(?:[?#]|$)/.exec((href || '').replace(/^https?:\/\/[^/]+/, ''));
         return m ? Number(m[1]) : 0;
     };
     const pagePostNo = postNumberOf(location.pathname + location.search) || Number(params.get('document_srl')) || 0;

@@ -29,7 +29,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.11.0' in script
+assert '// @version      1.11.1' in script
 
 SHIM = """
 const realMatch = window.matchMedia.bind(window);
@@ -85,7 +85,7 @@ def until(check, tries=30):
 note = lambda: js("const n = document.querySelector('.kmfm-note'); return n ? n.textContent.replace(/\\s+/g, ' ').trim() : ''")
 badge = lambda: js(f"const b = {R}.querySelector('a.chip .newb'); return b ? b.textContent : ''")
 side = lambda: js(f"const s = {R}.querySelector('.side'); return s ? s.textContent.replace(/\\s+/g, ' ').trim() : ''")
-# 1.11.0: 보관 단추는 글 본문 제목 줄(h1 맨 앞, 오른쪽으로 띄움)의 따로 감싼 칸
+# 1.11.1: 보관 단추는 글 본문 제목 줄(h1 맨 앞, 오른쪽으로 띄움)의 따로 감싼 칸
 A = "document.getElementById('keyword-monitor-fm-archive')"
 arc = lambda: js(f"const h = {A}; const w = h && h.shadowRoot.querySelector('.wrap'); return w ? w.textContent.replace(/\\s+/g, ' ').trim() : ''")
 arc_click = lambda sel: js(f"{A}.shadowRoot.querySelector('{sel}').click()")
@@ -209,6 +209,14 @@ try:
         data = json.loads(r.read())
     assert data['total'] == 1 and data['posts'][0]['id'] == str(OTHER), data
     print('ARCHIVE ANY OK')
+
+    # 1.11.1: 인기글(포텐 터짐) 주소 '/best/글번호'로 연 글에도 보관 단추
+    # (시험 서버에는 그런 주소가 없으므로 아무 화면을 연 뒤 주소만 바꿈)
+    d.get(BASE + '/api/fm-links'); time.sleep(0.4)
+    js(f"history.replaceState(null, '', '/best/{NO + 88}')")
+    inject(POST_BODY)
+    assert until(lambda: arc() == '보관'), arc()
+    print('ARCHIVE BEST OK')
 
     # 휴대폰: 짧게 '✓ N'
     d.set_window_size(390, 844); time.sleep(.3)
