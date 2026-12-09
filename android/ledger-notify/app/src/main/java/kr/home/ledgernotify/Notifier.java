@@ -67,6 +67,33 @@ final class Notifier {
         show(c, shown, title(item), body(item, names.isEmpty() ? null : "🔗 " + String.join("·", names) + " 알림과 같은 결제라 하나로"), true);
     }
 
+    /**
+     * 확인 대기함에서 확정하거나 버린 결제 (1.53부터, 서버의 데이터 알림 ids '12,13'): 그 결제에 띄운 금액 인식 알림을 지움.
+     * 묶음 알림('가계부 결제 N건')은 남은 수로 고치고, 하나도 안 남으면 지움
+     */
+    static void clearInbox(Context c, String ids) {
+        if (ids == null || ids.isEmpty()) return;
+        Store s = new Store(c);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        boolean any = false;
+        for (String part : ids.split(",")) {
+            long inbox;
+            try {
+                inbox = Long.parseLong(part.trim());
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            int shown = s.noticeFor(inbox);
+            if (shown == 0) continue;
+            s.forgetNotice(inbox);
+            if (nm != null && shown != SUMMARY_ID) {
+                nm.cancel(shown);
+                any = true;
+            }
+        }
+        if (any) updateSummary(c, nm, true);
+    }
+
     private static boolean isShowing(Context c, int id) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return false;
@@ -119,17 +146,30 @@ final class Notifier {
                 .setGroup(GROUP)
                 .setOnlyAlertOnce(quiet)
                 .build());
-        // 여러 건이 몰리면 하나로 묶음 ('가계부 결제 3건')
+        updateSummary(c, nm, false);
+    }
+
+    /** 여러 건이 몰리면 하나로 묶음 ('가계부 결제 3건'). afterClear: 알림을 지운 뒤 — 남은 수로 소리 없이 고치고, 다 지웠으면 묶음도 지움 */
+    private static void updateSummary(Context c, NotificationManager nm, boolean afterClear) {
+        if (nm == null) return;
         int count = 0;
+        boolean summary = false;
         for (android.service.notification.StatusBarNotification n : nm.getActiveNotifications()) {
-            if (n.getId() != SUMMARY_ID && GROUP.equals(n.getNotification().getGroup())) count++;
+            if (!GROUP.equals(n.getNotification().getGroup())) continue;
+            if (n.getId() == SUMMARY_ID) summary = true;
+            else count++;
         }
-        if (count >= 2) {
+        if (afterClear && count == 0) {
+            if (summary) nm.cancel(SUMMARY_ID);
+            return;
+        }
+        if (count >= 2 || (afterClear && summary)) {
             nm.notify(SUMMARY_ID, base(c)
                     .setContentTitle("가계부 결제 " + count + "건")
                     .setContentText("확인 대기함을 확인해 주세요")
                     .setGroup(GROUP)
                     .setGroupSummary(true)
+                    .setOnlyAlertOnce(afterClear)
                     .build());
         }
     }

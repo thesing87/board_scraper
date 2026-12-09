@@ -30,6 +30,8 @@ import java.nio.charset.StandardCharsets;
 public class DutyPush extends FirebaseMessagingService {
     static final String CHANNEL = "duty_change", LEDGER_CHANNEL = "ledger_change", MEMO_CHANNEL = "memo";
     static final String KIND_DUTY = "duty", KIND_LEDGER = "ledger", KIND_MEMO = "memo";
+    /** 1.53부터: 확인 대기함에서 확정·버린 결제 (data ids '12,13') → 그 결제에 띄운 금액 인식 알림을 지움 (ledger_push.inbox_done) */
+    static final String KIND_INBOX = "inbox";
     /** 메모 알림의 메모 id (알림을 누르면 MainActivity에 extras로 옴) */
     static final String EXTRA_MEMO = "memo_id";
     /** 알림 데이터 (시스템이 띄운 알림을 누르면 MainActivity에 그대로 extras로 옴) */
@@ -45,6 +47,10 @@ public class DutyPush extends FirebaseMessagingService {
 
     @Override
     public void onMessageReceived(RemoteMessage m) {
+        if (KIND_INBOX.equals(m.getData().get(EXTRA_KIND))) {
+            Notifier.clearInbox(this, m.getData().get("ids"));
+            return;
+        }
         if (KIND_MEMO.equals(m.getData().get(EXTRA_KIND))) {
             // type bar (1.48부터): 누가 알림바 고정을 바꿨거나 고정 메모가 바뀜 → 알림 없이 알림바만 새로
             if (!"bar".equals(m.getData().get("type"))) showMemo(this, m);

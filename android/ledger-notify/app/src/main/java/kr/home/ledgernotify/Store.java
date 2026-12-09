@@ -242,6 +242,18 @@ final class Store {
         }
     }
 
+    /** 확정·버린 결제는 잊음 */
+    void forgetNotice(long inboxId) {
+        synchronized (LOCK) {
+            JSONArray old = arr("notice_ids"), keep = new JSONArray();
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject r = old.optJSONObject(i);
+                if (r != null && r.optLong("i") != inboxId) keep.put(r);
+            }
+            put("notice_ids", keep);
+        }
+    }
+
     /** 그 결제에 띄웠던 알림 번호 (없으면 0) */
     int noticeFor(long inboxId) {
         synchronized (LOCK) {

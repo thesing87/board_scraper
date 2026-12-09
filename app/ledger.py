@@ -1099,26 +1099,44 @@ def _confirm_row(conn, row, history=None):
                                    VALUES(?, ?, ?, ?, ?, ?, ?)""", (row['user_id'], row['amount'], row['used_on'], category_id,
                                                                    row['merchant'][:MEMO_MAX], now, now)).lastrowid
         _log_change(conn, entry_id, row['user_id'], None, _snapshot(conn, entry_id))
+    ids = _group_ids(conn, row['id'])
     conn.execute("DELETE FROM ledger_inbox WHERE id = ? OR merged_into = ?", (row['id'], row['id']))
+    return ids
+
+
+def _group_ids(conn, item_id):
+    """대표 알림과 거기 묶인 알림의 id"""
+    return [r[0] for r in conn.execute("SELECT id FROM ledger_inbox WHERE id = ? OR merged_into = ?", (item_id, item_id))]
+
+
+def _inbox_done(user_id, ids):
+    """확정·버린 결제의 금액 인식 알림을 휴대폰에서 지우게 (ledger_push.inbox_done). 못 보내도 확정은 그대로"""
+    try:
+        import ledger_push      # ledger_push → duty_push → ledger 순으로 읽혀 여기서
+        ledger_push.inbox_done(user_id, ids)
+    except Exception:
+        pass
 
 
 def confirm_item(user, item_id):
     """확정: 결제는 기록으로(메모는 가게 이름), 취소는 맞는 기록을 지움"""
     with _db() as conn, conn:
-        _confirm_row(conn, _own_item(conn, user, item_id))
+        ids = _confirm_row(conn, _own_item(conn, user, item_id))
+    _inbox_done(user['id'], ids)
 
 
 def confirm_all(user):
     """분류가 정해진(지난 기록의 추천 포함) 결제와 지울 기록을 찾은 취소를 한꺼번에 확정. 확정한 수.
     추천은 확정을 시작할 때의 기록으로 (이번에 확정한 것이 뒤의 추천을 바꾸지 않게)"""
-    done = 0
+    done, ids = 0, []
     with _db() as conn, conn:
         history = _history_map(conn)
         for row in conn.execute("SELECT * FROM ledger_inbox WHERE user_id = ? AND discarded_at IS NULL AND merged_into IS NULL",
                                 (user['id'],)).fetchall():
             if (row['is_cancel'] and _cancel_match(conn, row)) or (not row['is_cancel'] and (row['category_id'] is not None or _suggest(history, row))):
-                _confirm_row(conn, row, history)
+                ids += _confirm_row(conn, row, history)
                 done += 1
+    _inbox_done(user['id'], ids)
     return done
 
 
@@ -1129,7 +1147,9 @@ def discard_item(user, item_id):
     """버리기: 대기함에서 빼되 DISCARD_KEEP_DAYS일 동안 보관 (되살릴 수 있게). 묶인 알림도 함께"""
     with _db() as conn, conn:
         _own_item(conn, user, item_id)
+        ids = _group_ids(conn, item_id)
         conn.execute("UPDATE ledger_inbox SET discarded_at = ? WHERE id = ? OR merged_into = ?", (_now(), item_id, item_id))
+    _inbox_done(user['id'], ids)
 
 
 def restore_item(user, item_id):

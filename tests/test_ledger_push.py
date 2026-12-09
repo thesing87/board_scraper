@@ -70,6 +70,8 @@ assert tokens_of('duty') == ['tok-admin', 'tok-minsu', 'tok-old'], tokens_of('du
 assert tokens_of('ledger') == ['tok-admin', 'tok-jieun', 'tok-minsu'], tokens_of('ledger')
 
 C = {c['name']: c['id'] for c in ledger.state('')['categories']}
+fired = []      # 대기함 알림 지우기 (ledger_push.inbox_done): 보내지 않고 모아 봄
+ledger_push._fire = lambda ms: fired.extend(ms)
 
 # ---- 처음 한 번은 지금까지를 보낸 것으로
 entry(jieun, action='add', amount=1000, used_on='2026-11-20', category_id=C['식비'], memo='')
@@ -123,6 +125,40 @@ item = call('/api/ledger/inbox', None, minsu)[1]['items'][0]
 assert call('/api/ledger/inbox', {'action': 'confirm', 'id': item['id']}, minsu)[0] == 200
 msgs = ledger_push.collect(later())
 assert len(msgs) == 1 and msgs[0]['body'].startswith('삭제 ') and '8,800원' in msgs[0]['body'], msgs
+
+# ---- 확정·버리기 하면 그 사람 휴대폰(알림 설정과 상관없이)에 '그 결제 알림 지우기' 데이터 알림 (앱 1.53부터)
+def cleared():
+    out = [(sorted(m['tokens']), m['data']) for m in fired]
+    fired.clear()
+    return out
+fired.clear()
+assert ledger.receive_hook(key, '[신한카드] 승인 5,500원 일시불 11/25 08:10 편의점') == 'saved'
+item = call('/api/ledger/inbox', None, minsu)[1]['items'][0]
+assert call('/api/ledger/inbox', {'action': 'confirm', 'id': item['id'], 'category_id': C['식비']}, minsu)[0] == 200
+assert cleared() == [(['tok-minsu'], {'kind': 'inbox', 'ids': str(item['id'])})], fired
+assert ledger.receive_hook(key, '[신한카드] 승인 7,700원 일시불 11/25 09:10 약국') == 'saved'
+item = call('/api/ledger/inbox', None, minsu)[1]['items'][0]
+assert call('/api/ledger/inbox', {'action': 'discard', 'id': item['id']}, minsu)[0] == 200
+assert cleared() == [(['tok-minsu'], {'kind': 'inbox', 'ids': str(item['id'])})], fired
+assert call('/api/ledger/inbox', {'action': 'restore', 'id': item['id']}, minsu)[0] == 200
+assert cleared() == []                                                  # 되살리기·고치기는 그대로
+# 같은 결제로 묶인 알림(네이버페이 + 카드사)은 함께, 모두 확정은 확정한 것 모두를 한 번에
+assert ledger.receive_hook(key, '[신한카드] 승인 3,300원 일시불 11/25 10:10 빵집') == 'saved'
+assert ledger.receive_hook(key, '[신한카드] 승인 3,300원 일시불 11/25 10:11 빵집') == 'saved'
+two = [x['id'] for x in call('/api/ledger/inbox', None, minsu)[1]['items'] if x['amount'] == 3300]
+assert call('/api/ledger/inbox', {'action': 'merge', 'id': two[0], 'into': two[1]}, minsu)[0] == 200
+items = call('/api/ledger/inbox', None, minsu)[1]['items']
+group = next(x for x in items if x['amount'] == 3300)
+assert len(group['notices']) == 2, group
+for x in items:
+    call('/api/ledger/inbox', {'action': 'update', 'id': x['id'], 'category_id': C['식비']}, minsu)
+assert call('/api/ledger/inbox', {'action': 'confirm_all'}, minsu)[1]['confirmed'] == 2
+ids = sorted([x['id'] for x in items if x['amount'] != 3300] + [n['id'] for n in group['notices']])
+assert cleared() == [(['tok-minsu'], {'kind': 'inbox', 'ids': ','.join(map(str, ids))})], fired
+# 휴대폰이 없는 사람은 보내지 않음
+ledger_push.inbox_done(999, [1])
+assert cleared() == []
+ledger_push.collect(later())      # 위 확정의 가계부 변경 알림은 여기서 보낸 것으로
 
 # ---- 많이 넣으면 '외 n건'
 for i in range(11):

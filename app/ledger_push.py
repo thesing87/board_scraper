@@ -7,6 +7,7 @@
 - 보낸 곳까지는 meta의 ledger_push_cursor(ledger_changes.id)로 기억함. 처음에는 예전 변경을 알리지 않고 지금부터
 - ledger_changes는 고치기 창의 '수정 이력'에도 써서 지우지 않음. 사진만 바뀐 것은 알리지 않음 (FIELDS만 비교)
 - 휴대폰 토큰·FCM 보내기는 duty_push.py의 것을 같이 씀
+- inbox_done: 확인 대기함에서 확정·버린 결제는 그 사람 휴대폰에 데이터 알림을 보내 금액 인식 알림을 지우게 함 (앱 1.53부터)
 """
 import json
 import threading
@@ -99,6 +100,35 @@ def collect(now=None):
         messages.append({'title': f"가계부 · {g['who'] or '?'}님", 'body': '\n'.join(shown), 'tokens': to,
                          'channel': CHANNEL, 'data': {'kind': 'ledger'}})
     return messages
+
+
+INBOX_LABEL = '대기함 알림 지우기'
+
+
+def inbox_done(user_id, inbox_ids):
+    """확인 대기함에서 확정·버린 결제(묶인 알림 포함 id들): 그 사람의 휴대폰 모두에 소리 없는 데이터 알림
+    {kind: 'inbox', ids: '12,13'}을 보내 앱(1.53부터)이 그 결제에 띄운 금액 인식 알림을 지우게 함.
+    알림 설정(근무표·가계부·메모)과 상관없이 토큰을 등록한 휴대폰이면. 예전 앱은 모르는 kind라 무시함.
+    보내기는 따로 스레드에서 (확정 답을 늦추지 않게)"""
+    ids = sorted({int(i) for i in inbox_ids or () if i})
+    if not ids:
+        return
+    with _db() as conn:
+        tokens = [r[0] for r in conn.execute(
+            """SELECT t.token FROM duty_push_tokens t JOIN ledger_sessions s ON s.token_hash = t.session_hash
+               WHERE s.user_id = ?""", (user_id,))]
+    if tokens:
+        _fire([{'title': '', 'body': '', 'tokens': sorted(set(tokens)), 'data_only': True,
+                'data': {'kind': 'inbox', 'ids': ','.join(map(str, ids))}}])
+
+
+def _fire(messages):
+    def run():
+        try:
+            duty_push.send(messages, INBOX_LABEL)
+        except Exception as e:
+            log_msg(f"[{INBOX_LABEL}] 오류: {short_err(e)}", "ERROR")
+    threading.Thread(target=run, daemon=True, name='inbox-done').start()
 
 
 def _loop():
