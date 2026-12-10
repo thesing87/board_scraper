@@ -21,11 +21,11 @@ BASE = f'http://127.0.0.1:{port}'
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-PAGES = {'/': 'home', '/card/': 'card', '/apt/': 'apt', '/stats/': 'stats', '/ev/': 'ev', '/board/': 'board', '/games/': 'games', '/games/sudoku/': 'games', '/comics/': 'comics', '/yeye/': 'yeye', '/ledger/': 'ledger', '/duty/': 'duty', '/memo/': 'memo', '/stocks/': 'stocks', '/karaoke/': 'karaoke'}
+PAGES = {'/': 'home', '/cards/': 'card', '/apt/': 'apt', '/stats/': 'stats', '/ev/': 'ev', '/board/': 'board', '/games/': 'games', '/games/sudoku/': 'games', '/comics/': 'comics', '/yeye/': 'yeye', '/ledger/': 'ledger', '/duty/': 'duty', '/memo/': 'memo', '/stocks/': 'stocks', '/karaoke/': 'karaoke'}
 ADMIN_ONLY = ('card', 'yeye', 'ledger', 'duty', 'memo', 'stocks', 'karaoke', 'comics', 'videos')
-KEYS = ['home', 'board', 'popular', 'apt', 'card', 'ev', 'comics', 'videos', 'stats', 'yeye', 'stocks', 'ledger', 'duty', 'memo', 'karaoke', 'games']
+KEYS = ['home', 'board', 'popular', 'apt', 'ev', 'comics', 'videos', 'stats', 'yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'karaoke', 'games']
 # YeYe홈 앱 탭과 같은 화면: 맨 뒤 'YeYe홈' 묶음 (이 기기에서 둘 이상 보일 때만 묶음)
-APP = ('yeye', 'stocks', 'ledger', 'duty', 'memo', 'karaoke', 'games')
+APP = ('yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'karaoke', 'games')
 PLAIN = ".site-nav [data-nav]:not(.site-nav-group *)"
 GROUPED = ".site-nav-group [data-nav]"
 o = Options()
@@ -80,12 +80,12 @@ try:
     cols = js("return getComputedStyle(document.querySelector('.site-nav')).gridTemplateColumns.split(' ').length")
     plain = [k for k in KEYS if k not in APP]
     assert cols == min(len(plain), 8), cols                             # 한 줄 최대 8칸 (YeYe홈 묶음은 따로)
-    # 8개를 넘으면 아랫줄 왼쪽부터 (9개 → 8 + 1), YeYe홈 묶음 여섯 칸은 그 아래 한 줄
+    # 8개면 한 줄 (카드가 YeYe홈 묶음으로 옮겨 8개), YeYe홈 묶음은 그 아래 한 줄
     tops = js(f"return [...document.querySelectorAll('{PLAIN}')].map(a => Math.round(a.getBoundingClientRect().top))")
     lefts = js(f"return [...document.querySelectorAll('{PLAIN}')].map(a => Math.round(a.getBoundingClientRect().left))")
-    assert len(set(tops[:8])) == 1 and tops[8] > tops[0] and len(set(tops[8:])) == 1 and lefts[8] == lefts[0], (tops, lefts)
+    assert len(tops) == 8 and len(set(tops)) == 1, (tops, lefts)
     gtops = js(f"return [...document.querySelectorAll('{GROUPED}')].map(a => Math.round(a.getBoundingClientRect().top))")
-    assert len(gtops) == len(APP) and len(set(gtops)) == 1 and gtops[0] > tops[8], gtops
+    assert len(gtops) == len(APP) and len(set(gtops)) == 1 and gtops[0] > tops[0], gtops
     assert js("return Math.round(document.querySelector('.site-nav [data-nav]').getBoundingClientRect().width)") >= 40   # 누르기 좋은 폭
     # 다른 페이지로 가면 숨겨지고, 대시보드를 다시 열어도(새로고침) 숨겨짐
     d.get(BASE + '/stats/'); time.sleep(1)

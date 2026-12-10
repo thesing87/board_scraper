@@ -5,9 +5,8 @@ NAS 상태 (대시보드 'NAS 상태' 카드, 관리자 전용): CPU·메모리�
 - CPU·메모리·부하·켜진 시간은 /proc에서 읽음. 컨테이너 안에서도 /proc/stat·meminfo·loadavg·uptime은 NAS 전체 값
 - 디스크는 웹서버 컨테이너에 연결된 폴더(output·동영상·만화)마다. 같은 디스크(볼륨)면 하나로 묶음
 - 컨테이너끼리는 서로를 볼 수 없으므로(도커 소켓을 열지 않음) 각자 남긴 기록의 시각으로 판단
-  수집기: runtime_status.json, 메일: card_mail_status(meta), 변환: convert_heartbeat(meta, video_worker.py가 1분마다)
+  수집기: runtime_status.json, 변환: convert_heartbeat(meta, video_worker.py가 1분마다)
 """
-import json
 import os
 import shutil
 import threading
@@ -22,7 +21,6 @@ CPU_SAMPLE_SECONDS = 0.4
 # 이만큼 소식이 없으면 멈춘 것으로 봄 (초)
 COLLECTOR_STALE = 15 * 60
 CONVERT_STALE = 5 * 60
-MAIL_STALE = 3 * 3600
 CONV_SIZE_TTL = 600
 # 남은 공간이 이만큼 안에서 같으면 같은 디스크 (재는 사이에 조금 바뀔 수 있음)
 SAME_DISK_SLACK = 1024 ** 3
@@ -114,17 +112,6 @@ def services():
     # 웹서버: 이 답을 하고 있으므로 살아 있음
     items.append({'key': 'web', 'name': '웹서버', 'age': 0, 'ok': True,
                   'detail': f"켜진 지 {_duration(time.time() - STARTED_AT)}"})
-    # 메일 감시
-    mail = {}
-    try:
-        mail = json.loads(get_meta('card_mail_status') or '{}')
-    except ValueError:
-        mail = {}
-    age = _age(mail.get('checked_at'), now)
-    state = mail.get('state')
-    items.append({'key': 'mail', 'name': '메일 감시', 'age': age,
-                  'ok': state == 'ok' and age is not None and age < MAIL_STALE if state != 'off' else None,
-                  'detail': {'ok': '카드 메일 확인 중', 'off': '꺼짐', 'error': mail.get('message') or '오류'}.get(state, '기록 없음')})
     # 동영상 변환 작업기
     age = _age(get_meta(CONVERT_HEARTBEAT_META), now)
     items.append({'key': 'convert', 'name': '동영상 변환', 'age': age, 'ok': age is not None and age < CONVERT_STALE,

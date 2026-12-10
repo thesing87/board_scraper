@@ -49,7 +49,7 @@ if [ -n "$REASON" ]; then
 else
     # 컨테이너마다 ID를 비교: 새로 만들어진 컨테이너는 이미 새 코드로 시작했고, 그대로인 컨테이너는 재시작해야 새 코드를 읽음
     # (예: .env만 바뀌면 한쪽만 새로 만들어지므로, 전부 아니면 전무로 판단하면 다른 쪽이 옛 코드로 계속 돎)
-    SERVICES='fmkorea-scraper fmkorea-web fmkorea-mail fmkorea-convert'
+    SERVICES='fmkorea-scraper fmkorea-web fmkorea-convert'
     # 그대로인 컨테이너 중 재시작할 것: update.sh가 넘긴 바뀐 파일(CHANGED_FILES)을 보고 고름. 없으면(restart 등) 모두
     #  - 화면(app/static)·테스트·배포 스크립트·문서만: 재시작하지 않음 (웹서버가 화면 파일을 요청마다 디스크에서 읽음)
     #  - 웹서버 코드(app/web_server.py)만: 웹서버만
@@ -62,13 +62,17 @@ else
             case "$f" in
                 app/static/*|tests/*|deploy/*|*.md) ;;
                 app/web_server.py) RESTART="$RESTART fmkorea-web" ;;
-                app/card_mail.py) RESTART="$RESTART fmkorea-mail" ;;
                 # 변환 작업기를 재시작하면 하던 변환을 처음부터 다시 하므로, 변환 코드가 바뀔 때만
                 app/video_convert.py|app/video_worker.py) RESTART="$RESTART fmkorea-web fmkorea-convert" ;;
                 app/video_fix.py|app/videos.py|app/storage.py|app/config.py) RESTART="$RESTART $SERVICES" ;;
-                app/*) RESTART="$RESTART fmkorea-scraper fmkorea-web fmkorea-mail" ;;
+                app/*) RESTART="$RESTART fmkorea-scraper fmkorea-web" ;;
             esac
         done
+    fi
+    # 카드 결제 메일 감시(fmkorea-mail)는 그만둠: 남아 있으면 멈추고 지움
+    if dk ps -aq -f name='^fmkorea-mail$' | grep -q .; then
+        echo '[정리] 그만둔 메일 감시 컨테이너(fmkorea-mail)를 지움'
+        dk rm -f fmkorea-mail >/dev/null 2>&1 || true
     fi
     BEFORE=$(for s in $SERVICES; do echo "$s=$(dk ps -q -f name="^$s\$")"; done)
     # docker-compose.yml·.env가 바뀌었으면 여기서 그 컨테이너를 새로 만듦 (재빌드 없음)

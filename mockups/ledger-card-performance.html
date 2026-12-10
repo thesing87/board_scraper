@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>카드 실적 시안</title>
+<style>
+/* 가계부 화면(ledger.css)의 색·글꼴 그대로 */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4; --soft: #F3F4F6;
+    --text: #111827; --muted: #5F6673; --faint: #8B919C; --bad: #DC2626;
+    --green: #0F6E56; --green-bg: #E1F5EE; --green-line: #5DCAA5; --green-text: #085041;
+    --brand: #111111; --brand-soft: #FFF3C4; --brand-line: #E0B400; --pop: #FFD43B;
+    --amber: #854F0B; --amber-bg: #FAEEDA;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #E6E8EC; color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1600px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 36px 0 6px; }
+.lead { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.7; max-width: 1040px; }
+.lead b { color: var(--text); }
+.lead ul { margin: 6px 0 0; padding-left: 18px; }
+.phones { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; }
+.shot { display: flex; flex-direction: column; gap: 10px; align-items: center; width: 360px; max-width: 100%; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; }
+.cap small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+.phone { width: 100%; border-radius: 34px; background: #111; padding: 10px; box-shadow: 0 20px 40px -20px rgba(0,0,0,.45); }
+.screen { position: relative; border-radius: 26px; overflow: hidden; background: var(--bg); min-height: 700px; display: flex; flex-direction: column; }
+.scroll { flex: 1; padding: 0 12px 14px; }
+
+/* 앱 위쪽 탭 (홈·가계부·근무표·메모·게임) */
+.apptabs { display: flex; gap: 2px; padding: 10px 10px 0; background: #fff; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.apptabs span { flex: 1; text-align: center; padding: 6px 0 9px; color: var(--muted); }
+.apptabs span.on { color: var(--text); font-weight: 700; box-shadow: inset 0 -2px 0 var(--brand); }
+
+button { font: inherit; color: inherit; height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
+button.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+button.small { height: 28px; padding: 0 10px; font-size: 12px; }
+input { font: inherit; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; min-width: 0; width: 100%; }
+
+.top { display: flex; align-items: center; gap: 8px; padding: 12px 2px 10px; }
+.top b { font-size: 17px; flex: 1; }
+.top .back { width: 34px; padding: 0; font-size: 18px; }
+.month { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
+.month i { font-style: normal; color: var(--faint); padding: 0 4px; }
+
+/* 아래 메뉴 (가계부 tabbar) */
+.tabbar { display: flex; border-top: 1px solid var(--border); background: #fff; padding: 6px 4px 10px; }
+.tabbar span { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10.5px; color: var(--faint); }
+.tabbar span svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tabbar span.on { color: var(--text); font-weight: 700; }
+.tabbar span.new::after { content: '새'; position: absolute; }
+
+/* 합계 줄 */
+.sum { display: flex; gap: 8px; margin-bottom: 10px; }
+.sum div { flex: 1; padding: 10px 12px; border-radius: 12px; background: #fff; border: 1px solid var(--border); }
+.sum small { display: block; font-size: 11px; color: var(--muted); }
+.sum b { font-size: 15px; font-variant-numeric: tabular-nums; }
+
+/* 카드 한 장 */
+.cc { margin-bottom: 10px; border-radius: 14px; background: #fff; border: 1px solid var(--border); overflow: hidden; }
+.cc-head { display: flex; align-items: center; gap: 10px; padding: 11px 12px 6px; }
+.chip { flex: 0 0 auto; width: 34px; height: 24px; border-radius: 5px; position: relative; }
+.chip::after { content: ''; position: absolute; left: 5px; top: 8px; width: 9px; height: 7px; border-radius: 2px; background: rgba(255,255,255,.75); }
+.cc-name { flex: 1; min-width: 0; }
+.cc-name b { display: block; font-size: 14px; }
+.cc-name small { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-used { text-align: right; }
+.cc-used b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+.cc-used small { font-size: 10.5px; color: var(--muted); }
+.cc-body { padding: 4px 12px 11px; }
+
+/* 금액별 실적 막대: 구간 눈금 */
+.bar { position: relative; height: 10px; margin: 18px 0 6px; border-radius: 999px; background: var(--soft); }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--pop); }
+.bar i.done { background: var(--green-line); }
+.bar .tick { position: absolute; top: -16px; transform: translateX(-50%); font-size: 10px; color: var(--muted); white-space: nowrap; }
+.bar .tick::after { content: ''; position: absolute; left: 50%; top: 14px; width: 1px; height: 12px; background: #9AA0AA; }
+.bar .tick.hit { color: var(--green-text); font-weight: 700; }
+.state { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.state .ok { color: var(--green-text); font-weight: 700; }
+.state .need { color: var(--amber); font-weight: 700; }
+.state .dim { color: var(--muted); margin-left: auto; }
+.pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
+.pill.ok { background: var(--green-bg); color: var(--green-text); }
+.pill.need { background: var(--amber-bg); color: var(--amber); }
+.pill.off { background: var(--soft); color: var(--muted); }
+
+/* 혜택별 줄 */
+.bf { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--divider); font-size: 12.5px; }
+.bf:first-child { border-top: 0; }
+.bf .ic { width: 24px; text-align: center; }
+.bf .t { flex: 1; min-width: 0; }
+.bf .t b { display: block; font-weight: 600; }
+.bf .t small { display: block; font-size: 10.5px; color: var(--muted); }
+.mini { height: 5px; margin-top: 4px; border-radius: 999px; background: var(--soft); position: relative; overflow: hidden; }
+.mini i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--pop); border-radius: 999px; }
+.mini i.done { background: var(--green-line); }
+.mini i.lim { background: #85B7EB; }
+
+/* 상세 */
+.box { margin-bottom: 10px; padding: 11px 12px; border-radius: 14px; background: #fff; border: 1px solid var(--border); }
+.box h3 { margin: 0 0 6px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.box h3 span { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted); }
+.big { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.big small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.pay { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--divider); font-size: 12.5px; }
+.pay .d { width: 38px; font-size: 11px; color: var(--muted); }
+.pay .m { flex: 1; min-width: 0; }
+.pay .m small { display: block; font-size: 10.5px; color: var(--muted); }
+.pay .a { font-weight: 700; font-variant-numeric: tabular-nums; }
+.pay.ex .m, .pay.ex .a { color: var(--faint); text-decoration: line-through; }
+.pay .tag { font-size: 10px; padding: 0 5px; border-radius: 4px; background: #E6F1FB; color: #0C447C; }
+.pay .tag.x { background: var(--soft); color: var(--muted); text-decoration: none; }
+.pay .wait { font-size: 10px; padding: 0 5px; border-radius: 4px; background: var(--amber-bg); color: var(--amber); }
+
+/* 설정 */
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 10px; background: var(--soft); margin: 4px 0 8px; }
+.seg span { text-align: center; padding: 6px 0; border-radius: 8px; font-size: 12.5px; color: var(--muted); }
+.seg span.on { background: #fff; color: var(--text); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.lbl { margin: 10px 0 4px; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.row { display: flex; gap: 6px; align-items: center; }
+.kw { display: flex; flex-wrap: wrap; gap: 5px; }
+.kw span { padding: 3px 8px; border-radius: 999px; background: var(--soft); font-size: 11.5px; }
+.kw span.add { background: none; border: 1px dashed var(--border); color: var(--muted); }
+.tier { padding: 9px 10px; margin-bottom: 6px; border-radius: 10px; border: 1px solid var(--border); background: #fff; }
+.tier-h { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; }
+.tier-h .amt { padding: 2px 8px; border-radius: 6px; background: var(--brand-soft); font-variant-numeric: tabular-nums; }
+.tier-h .x { margin-left: auto; color: var(--faint); font-weight: 400; }
+.tier ul { margin: 6px 0 0; padding-left: 16px; font-size: 11.5px; color: var(--muted); line-height: 1.6; }
+.tog { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 12.5px; border-top: 1px solid var(--divider); }
+.tog span { flex: 1; }
+.tog small { display: block; font-size: 10.5px; color: var(--muted); }
+.sw { width: 34px; height: 20px; border-radius: 999px; background: var(--brand); position: relative; flex: 0 0 auto; }
+.sw::after { content: ''; position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.sw.off { background: #D1D5DB; }
+.sw.off::after { right: auto; left: 2px; }
+.note { margin: 6px 0 0; font-size: 11px; color: var(--muted); line-height: 1.5; }
+.top .me { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--brand-soft); font-size: 11.5px; font-weight: 700; vertical-align: 2px; }
+.new-badge { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; background: #E24B4A; color: #fff; font-size: 9.5px; font-weight: 700; vertical-align: 2px; }
+
+/* 휴대폰 알림 */
+.lock { background: linear-gradient(160deg, #3B4252, #1F2430); padding: 40px 12px 14px; min-height: 700px; }
+.clock { text-align: center; color: #fff; font-size: 52px; font-weight: 300; margin-bottom: 26px; }
+.clock small { display: block; font-size: 13px; opacity: .8; }
+.nt { margin-bottom: 8px; padding: 10px 12px; border-radius: 16px; background: rgba(255,255,255,.93); font-size: 12.5px; }
+.nt-h { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+.nt-h i { width: 16px; height: 16px; border-radius: 4px; background: var(--pop); display: inline-block; }
+.nt-h em { margin-left: auto; font-style: normal; }
+.nt b { display: block; font-size: 13px; }
+.nt .l2 { margin-top: 3px; font-size: 12px; }
+.nt .prog { height: 5px; border-radius: 999px; background: #E5E7EB; margin-top: 6px; position: relative; overflow: hidden; }
+.nt .prog i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--pop); }
+.nt-act { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; font-weight: 700; color: #0C447C; }
+
+/* 홈 카드 */
+.hc { margin-bottom: 10px; padding: 12px; border-radius: 16px; background: #fff; border: 1px solid var(--border); }
+.hc-h { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+.hc-h span { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted); }
+.hc-r { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 12.5px; }
+.hc-r .n { width: 64px; font-weight: 600; }
+.hc-r .mini { flex: 1; margin: 0; height: 7px; }
+.hc-r .v { width: 82px; text-align: right; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.faded { opacity: .55; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>카드 실적 시안 — 앱 위쪽 '카드' 탭 (사람마다 따로)</h1>
+<div class="lead">
+    지금 따로 있는 <b>카드 혜택 한도</b>(/card/, 삼성카드 메일로 스타벅스·투썸 차감) 화면을 앱 <b>위쪽 탭에 따로</b>(홈·가계부·<b>카드</b>·근무표·메모·게임) 옮깁니다. 가계부와는 별개 화면이고, 결제 알림만 같이 씁니다.
+    휴대폰 앱이 이미 읽고 있는 <b>카드 결제 알림</b>(확인 대기함에 들어오는 것, 확정 전이어도)을 카드별로 모아 그 달 쓴 금액을 바로 셉니다.
+    <ul>
+        <li><b>실적 나누기 두 가지</b> — <b>금액별</b>: 30만·50만·100만처럼 구간을 정하고 구간마다 받는 혜택을 적음. <b>혜택별</b>: 혜택마다 필요한 실적·할인 가게·월 한도를 따로 정함(예전 스타벅스 한도는 여기로 옮김).</li>
+        <li>카드마다 <b>알림 속 카드 이름</b>(삼성카드, 삼성 taptap…)으로 결제를 그 카드에 붙이고, <b>실적에서 뺄 가게</b>(상품권·공과금 등)와 '혜택 받은 결제는 실적에서 빼기'를 고를 수 있음.</li>
+        <li>결제 알림이 오면 앱 알림에 <b>그 카드의 이번 달 실적</b>을 한 줄로 붙여서, 열지 않아도 얼마 남았는지 보임.</li>
+        <li><b>사람마다 따로 관리</b> — 로그인한 계정(가계부와 같은 계정)마다 카드 목록·실적 구간·혜택·뺄 가게·알림 설정이 모두 따로 저장됨.
+            내 휴대폰에서 읽은 결제만 내 카드에 세고, 다른 사람(관리자도)의 카드·결제는 보이지 않음. 같은 카드 상품이라도 각자 등록.</li>
+    </ul>
+</div>
+
+<div class="phones">
+
+<!-- ① 카드 목록 -->
+<div class="shot">
+<div class="cap">① 위쪽 '카드' 탭 (이번 달, 내 카드만)<small>카드마다 쓴 금액과 실적 막대. 금액별은 구간 눈금,<br>혜택별은 혜택마다 한 줄. 제목 옆은 로그인한 사람</small></div>
+<div class="phone"><div class="screen">
+    <div class="apptabs"><span>홈</span><span>가계부</span><span class="on">카드</span><span>근무표</span><span>메모</span><span>게임</span></div>
+    <div class="scroll">
+        <div class="top"><b>내 카드 <span class="me">예은</span></b><span class="month"><i>‹</i>12월<i>›</i></span><button class="small">＋ 카드</button></div>
+        <div class="sum">
+            <div><small>이번 달 카드 결제</small><b>1,284,300원</b></div>
+            <div><small>실적 채운 카드</small><b>2 / 3</b></div>
+        </div>
+
+        <div class="cc">
+            <div class="cc-head">
+                <span class="chip" style="background:#1D3A8A"></span>
+                <span class="cc-name"><b>삼성카드 taptap O</b><small>금액별 · 전월 실적 · 1일~말일</small></span>
+                <span class="cc-used"><b>412,800원</b><small>12건</small></span>
+            </div>
+            <div class="cc-body">
+                <div class="bar"><i class="done" style="width:41%"></i>
+                    <span class="tick hit" style="left:30%">30만</span><span class="tick" style="left:50%">50만</span><span class="tick" style="left:100%;transform:translateX(-100%)">100만</span></div>
+                <div class="state"><span class="pill ok">30만 ✓</span><span class="need">50만까지 87,200원</span><span class="dim">다음 달 혜택</span></div>
+            </div>
+        </div>
+
+        <div class="cc">
+            <div class="cc-head">
+                <span class="chip" style="background:#0F6E56"></span>
+                <span class="cc-name"><b>하나 원더카드</b><small>혜택별 · 전월 실적</small></span>
+                <span class="cc-used"><b>268,500원</b><small>9건</small></span>
+            </div>
+            <div class="cc-body">
+                <div class="bf"><span class="ic">☕</span><span class="t"><b>스타벅스·투썸 50%</b><small>실적 20만 ✓ · 할인 6,300 / 10,000원</small><div class="mini"><i class="lim" style="width:63%"></i></div></span><span class="pill ok">받는 중</span></div>
+                <div class="bf"><span class="ic">📱</span><span class="t"><b>통신비 1만원 할인</b><small>실적 268,500 / 300,000원</small><div class="mini"><i style="width:89%"></i></div></span><span class="pill need">31,500 남음</span></div>
+                <div class="bf"><span class="ic">🚌</span><span class="t"><b>대중교통 10%</b><small>실적 40만 · 131,500원 남음</small><div class="mini"><i style="width:67%"></i></div></span><span class="pill need">131,500</span></div>
+            </div>
+        </div>
+
+        <div class="cc">
+            <div class="cc-head">
+                <span class="chip" style="background:#A32D2D"></span>
+                <span class="cc-name"><b>현대카드 M</b><small>금액별 · 이번 달 실적</small></span>
+                <span class="cc-used"><b>603,000원</b><small>21건</small></span>
+            </div>
+            <div class="cc-body">
+                <div class="bar"><i class="done" style="width:100%"></i>
+                    <span class="tick hit" style="left:50%">50만</span><span class="tick" style="left:100%;transform:translateX(-100%)">100만</span></div>
+                <div class="state"><span class="pill ok">50만 ✓</span><span class="dim">100만까지 397,000원</span></div>
+            </div>
+        </div>
+        <p class="note">카드에 붙지 않은 결제 3건 (카드 이름 없음) — <u>골라서 붙이기</u></p>
+    </div>
+</div></div>
+</div>
+
+<!-- ② 카드 상세 -->
+<div class="shot">
+<div class="cap">② 카드를 누르면: 이번 달 결제<small>알림에서 읽은 결제를 날짜순으로. 줄을 누르면<br>'실적에서 빼기' / '다른 카드로 옮기기'</small></div>
+<div class="phone"><div class="screen">
+    <div class="apptabs"><span>홈</span><span>가계부</span><span class="on">카드</span><span>근무표</span><span>메모</span><span>게임</span></div>
+    <div class="scroll">
+        <div class="top"><button class="back">‹</button><b>삼성카드 taptap O</b><button class="small">설정</button></div>
+        <div class="box">
+            <h3>12월 실적 <span>12/1 ~ 12/31 · 남은 20일</span></h3>
+            <div class="big">412,800<small> 원 실적</small></div>
+            <div class="note" style="margin-top:2px">쓴 금액 431,800원 − 실적 제외 19,000원</div>
+            <div class="bar" style="margin-top:22px"><i class="done" style="width:41%"></i>
+                <span class="tick hit" style="left:30%">30만</span><span class="tick" style="left:50%">50만</span><span class="tick" style="left:100%;transform:translateX(-100%)">100만</span></div>
+            <div class="state"><span class="pill ok">30만 ✓</span><span class="need">50만까지 87,200원 · 하루 4,360원</span></div>
+        </div>
+        <div class="box">
+            <h3>다음 달 받는 혜택</h3>
+            <div class="bf"><span class="ic">✅</span><span class="t"><b>30만 이상</b><small>커피 30% · 편의점 5% · 통합 할인 월 1만원</small></span></div>
+            <div class="bf faded"><span class="ic">⬜</span><span class="t"><b>50만 이상</b><small>위 혜택 + 통신비 1.5만원 · 할인 월 2만원</small></span></div>
+            <div class="bf faded"><span class="ic">⬜</span><span class="t"><b>100만 이상</b><small>할인 월 4만원</small></span></div>
+        </div>
+        <div class="box">
+            <h3>결제 12건 <span>최근 순</span></h3>
+            <div class="pay"><span class="d">12/11<br>12:40</span><span class="m">김밥천국 역삼점<small>방금 · <span class="wait">확인 대기</span></small></span><span class="a">8,500</span></div>
+            <div class="pay"><span class="d">12/10</span><span class="m">스타벅스 강남R점<small><span class="tag">커피 30%</span></small></span><span class="a">6,100</span></div>
+            <div class="pay ex"><span class="d">12/09</span><span class="m">컬쳐랜드 상품권<small><span class="tag x">실적 제외 가게</span></small></span><span class="a">19,000</span></div>
+            <div class="pay"><span class="d">12/08</span><span class="m">쿠팡<small>&nbsp;</small></span><span class="a">54,300</span></div>
+            <div class="pay"><span class="d">12/07</span><span class="m">이마트 성수점<small>&nbsp;</small></span><span class="a">132,800</span></div>
+            <div class="pay" style="color:var(--bad)"><span class="d">12/05</span><span class="m">무신사 (취소)<small>취소는 실적에서 뺌</small></span><span class="a">−39,500</span></div>
+        </div>
+    </div>
+</div></div>
+</div>
+
+<!-- ③ 설정: 금액별 -->
+<div class="shot">
+<div class="cap">③ 카드 설정 · 금액별<small>구간마다 받는 혜택을 적어 둠 (적은 글은 표시만)</small></div>
+<div class="phone"><div class="screen">
+    <div class="apptabs"><span>홈</span><span>가계부</span><span class="on">카드</span><span>근무표</span><span>메모</span><span>게임</span></div>
+    <div class="scroll">
+        <div class="top"><button class="back">‹</button><b>카드 설정</b><button class="small primary">저장</button></div>
+        <p class="note" style="margin:-4px 2px 8px">🔒 예은 님만 보는 카드예요 · 설정도 예은 님 것만 바뀜</p>
+        <div class="box">
+            <div class="lbl" style="margin-top:0">카드 이름</div>
+            <div class="row"><span class="chip" style="background:#1D3A8A"></span><input value="삼성카드 taptap O"></div>
+            <div class="lbl">알림에서 이 카드로 볼 이름</div>
+            <div class="kw"><span>삼성카드</span><span>taptap</span><span>삼성 1234</span><span class="add">＋ 이름</span></div>
+            <p class="note">최근 알림에 나온 카드 이름: <u>삼성카드</u> · <u>하나카드</u> · <u>현대카드</u></p>
+            <div class="lbl">실적 기준</div>
+            <div class="seg"><span class="on">전월 실적</span><span>이번 달 실적</span></div>
+            <div class="row" style="font-size:12.5px">매달 <input value="1" style="width:46px;text-align:center"> 일부터 한 달</div>
+        </div>
+        <div class="box">
+            <div class="lbl" style="margin-top:0">실적 나누기</div>
+            <div class="seg"><span class="on">금액별</span><span>혜택별</span></div>
+            <div class="tier"><div class="tier-h"><span class="amt">30만원</span>이상<span class="x">✕</span></div><ul><li>커피 30% · 편의점 5%</li><li>통합 할인 월 1만원</li></ul></div>
+            <div class="tier"><div class="tier-h"><span class="amt">50만원</span>이상<span class="x">✕</span></div><ul><li>통신비 1.5만원</li><li>통합 할인 월 2만원</li></ul></div>
+            <div class="tier"><div class="tier-h"><span class="amt">100만원</span>이상<span class="x">✕</span></div><ul><li>통합 할인 월 4만원</li></ul></div>
+            <button class="small" style="width:100%">＋ 구간 더하기</button>
+        </div>
+        <div class="box">
+            <div class="lbl" style="margin-top:0">실적에서 뺄 가게</div>
+            <div class="kw"><span>상품권 ✕</span><span>컬쳐랜드 ✕</span><span>관리비 ✕</span><span class="add">＋ 가게</span></div>
+            <div class="tog"><span>취소한 결제는 빼기</span><i class="sw"></i></div>
+            <div class="tog"><span>혜택(할인) 받은 결제는 빼기<small>카드사 조건에 '할인받은 금액 제외'가 있을 때</small></span><i class="sw off"></i></div>
+        </div>
+    </div>
+</div></div>
+</div>
+
+<!-- ④ 설정: 혜택별 -->
+<div class="shot">
+<div class="cap">④ 카드 설정 · 혜택별<small>혜택마다 필요한 실적·가게·월 한도.<br>예전 /card/ 스타벅스 한도는 여기 한 줄로 옮겨짐</small></div>
+<div class="phone"><div class="screen">
+    <div class="apptabs"><span>홈</span><span>가계부</span><span class="on">카드</span><span>근무표</span><span>메모</span><span>게임</span></div>
+    <div class="scroll">
+        <div class="top"><button class="back">‹</button><b>하나 원더카드</b><button class="small primary">저장</button></div>
+        <div class="box">
+            <div class="lbl" style="margin-top:0">실적 나누기</div>
+            <div class="seg"><span>금액별</span><span class="on">혜택별</span></div>
+
+            <div class="tier">
+                <div class="tier-h">☕ 스타벅스·투썸 50%<span class="x">✕</span></div>
+                <div class="lbl">필요한 실적</div>
+                <div class="row"><input value="200,000"><span style="font-size:12px;white-space:nowrap">원 이상</span></div>
+                <div class="lbl">할인 가게</div>
+                <div class="kw"><span>스타벅스</span><span>투썸플레이스</span><span class="add">＋</span></div>
+                <div class="lbl">할인</div>
+                <div class="row"><input value="50"><span style="font-size:12px">%</span><input value="10,000"><span style="font-size:12px;white-space:nowrap">원/월 한도</span></div>
+            </div>
+            <div class="tier">
+                <div class="tier-h">📱 통신비 1만원 할인<span class="x">✕</span></div>
+                <ul style="list-style:none;padding:0"><li>실적 30만원 이상 · 가게: SKT 자동이체 · 1만원 고정</li></ul>
+            </div>
+            <div class="tier">
+                <div class="tier-h">🚌 대중교통 10%<span class="x">✕</span></div>
+                <ul style="list-style:none;padding:0"><li>실적 40만원 이상 · 가게: 티머니, 버스, 지하철 · 월 5천원</li></ul>
+            </div>
+            <button class="small" style="width:100%">＋ 혜택 더하기</button>
+            <p class="note">할인 가게에 맞는 결제는 할인 금액을 어림해 '할인 6,300 / 10,000원'처럼 한도를 셈. 실제 청구 할인과 다를 수 있음.</p>
+        </div>
+        <div class="box">
+            <div class="lbl" style="margin-top:0">삼성카드 결제 메일 (예전 /card/)</div>
+            <div class="tog"><span>메일로도 결제 읽기<small>알림과 같은 결제는 하나로 셈 (금액·시각)</small></span><i class="sw off"></i></div>
+        </div>
+    </div>
+</div></div>
+</div>
+
+<!-- ⑤ 알림·홈 -->
+<div class="shot">
+<div class="cap">⑤ 결제 알림에 실적 한 줄 · 홈 카드<small>알림을 읽자마자 그 카드 실적을 다시 세서<br>앱 알림에 붙임 (카드에 실적을 정했을 때만)</small></div>
+<div class="phone"><div class="screen lock">
+    <div class="clock">12:40<small>12월 11일 금요일</small></div>
+    <div class="nt">
+        <div class="nt-h"><i></i>YeYe홈 · 가계부<em>지금</em></div>
+        <b>김밥천국 역삼점 8,500원</b>
+        <div class="l2">삼성카드 · 이번 달 412,800원 — <b style="display:inline;color:#854F0B">50만까지 87,200원</b></div>
+        <div class="prog"><i style="width:82%"></i></div>
+        <div class="nt-act"><span>확정</span><span>버리기</span><span>카드 실적</span></div>
+    </div>
+    <div class="nt">
+        <div class="nt-h"><i></i>YeYe홈 · 가계부<em>2일 전</em></div>
+        <b>🎉 현대카드 M 이번 달 실적 50만원 채움</b>
+        <div class="l2">다음 목표 100만원까지 397,000원</div>
+    </div>
+    <div style="height:14px"></div>
+    <div class="hc">
+        <div class="hc-h">💳 이번 달 내 카드 실적<span>홈 탭 카드 · 누르면 카드 탭</span></div>
+        <div class="hc-r"><span class="n">삼성</span><div class="mini"><i style="width:82%"></i></div><span class="v">87,200 남음</span></div>
+        <div class="hc-r"><span class="n">하나</span><div class="mini"><i style="width:89%"></i></div><span class="v">31,500 남음</span></div>
+        <div class="hc-r"><span class="n">현대 M</span><div class="mini"><i class="done" style="width:100%"></i></div><span class="v" style="color:#085041;font-weight:700">채움 ✓</span></div>
+    </div>
+</div></div>
+</div>
+
+</div>
+
+<h2>정할 것 (시안 확인 때 함께 골라 주세요)</h2>
+<div class="lead">
+    <ul>
+        <li><b>어느 결제를 셀까</b> — 시안은 <b>확정 전 알림도 바로 셈</b>(대기함에 들어오자마자, 버리면 빠짐). 확정한 것만 세면 정확하지만 늦어짐.</li>
+        <li><b>예전 /card/ 화면</b> — 시안은 앱 카드 탭으로 옮긴 뒤 /card/ 주소는 카드 탭으로 보내고, 지난 차감 기록(지금은 사람 구분 없음)은 <b>관리자 한 사람의 카드</b> '스타벅스·투썸' 혜택 한도로 이어 붙임. 삼성카드 메일 읽기는 그 사람에게만, 알림과 겹치므로 기본 꺼 둠.</li>
+        <li><b>카드 탭이 보이는 사람</b> — 시안은 가계부 계정이 있는 모두에게 보이고, 카드를 하나도 안 만든 사람은 '＋ 카드 등록' 안내만. 앱 설정에서 각자 탭을 숨길 수 있게.</li>
+        <li><b>알림의 실적 한 줄</b>·<b>실적 채움 알림</b>·<b>홈 카드</b> — 셋 다 넣고 카드 탭 설정에서 사람마다 각각 끌 수 있게.</li>
+    </ul>
+</div>
+</div>
+</body>
+</html>

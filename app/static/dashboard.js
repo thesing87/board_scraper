@@ -315,13 +315,9 @@ function renderEv() {
 }
 
 // ==========================================
-// 카드 혜택 한도 카드 (소비 내역이라 로그인 키가 있는 기기에서만 조회)
+// 관리자 로그인 키 (이 기기에 기억)
 // ==========================================
 const ADMIN_TOKEN_KEY = 'admin_token';
-
-function renderBenefitMessage(text) {
-    $('benefit-body').innerHTML = `<span class="empty">${text}</span>`;
-}
 
 // ==========================================
 // 관리자 로그인·로그아웃: 키워드 게시판과 같은 로그인 키(localStorage admin_token)를 저장·삭제한 뒤
@@ -382,49 +378,6 @@ $('login-form').addEventListener('submit', async e => {
     }
 });
 renderAdminButton();
-
-// 카드 혜택은 관리자 기기에서만: 로그인 키가 없으면 카드를 통째로 숨김 (메뉴의 '카드'도 nav.js가 숨김)
-function setBenefitVisible(on) {
-    const card = $('card-benefit');
-    if (card.hidden === !on) return;
-    card.hidden = !on;
-    applyLayout();
-}
-
-async function loadBenefit() {
-    let token = '';
-    try { token = localStorage.getItem(ADMIN_TOKEN_KEY) || ''; } catch (e) { token = ''; }
-    setBenefitVisible(!!token);
-    if (!token) return;
-    try {
-        const res = await fetch('/api/card', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify({ action: 'list', password: token })
-        });
-        if (res.status === 401) {
-            // 틀린 키로 1분마다 다시 요청하면 잠길 수 있어 바로 지움
-            try { localStorage.removeItem(ADMIN_TOKEN_KEY); } catch (e) { /* 지우지 못해도 표시만 바꿈 */ }
-            setBenefitVisible(false);
-            return;
-        }
-        if (!res.ok) throw new Error(res.status);
-        const data = await res.json();
-        const total = data.items.reduce((sum, x) => sum + x.amount, 0);
-        const level = total >= data.limit ? 'is-over' : total >= data.limit * 0.8 ? 'is-warn' : '';
-        const left = total > data.limit ? `${num(total - data.limit)}원 초과`
-            : total === data.limit ? '한도 도달' : `남은 한도 ${num(data.limit - total)}원`;
-        $('benefit-sub').textContent = `삼성카드 ${+data.month.slice(5)}월`;
-        $('benefit-body').innerHTML = `<div>
-            <div class="benefit-main">
-                <span class="benefit-used">${num(total)}<small>/ ${num(data.limit)}원</small></span>
-                <span class="benefit-left ${total > data.limit ? 'is-over' : ''}">${left}</span>
-            </div>
-            <div class="benefit-bar ${level}"><i style="width:${Math.min(total / data.limit * 100, 100)}%"></i></div>
-        </div>`;
-    } catch (e) {
-        renderBenefitMessage('잠시 후 자동으로 다시 시도합니다');
-    }
-}
 
 // ==========================================
 // NAS 상태 (관리자 기기에서만): CPU·메모리·스왑·디스크, 컨테이너가 살아 있는지, 동영상 변환 (/api/system, system_status.py)
@@ -600,7 +553,7 @@ function fitStockMovers() {
 const LAYOUT_KEY = 'dashboard_layout_v1';
 const COLUMNS = 12;
 const MIN_COLUMNS = 3;
-const DEFAULT_LAYOUT = [{ id: 'card-board', w: 7, h: null }, { id: 'card-ev', w: 5, h: null }, { id: 'card-benefit', w: 5, h: null },
+const DEFAULT_LAYOUT = [{ id: 'card-board', w: 7, h: null }, { id: 'card-ev', w: 5, h: null }, 
                         { id: 'card-stocks', w: 7, h: null }, { id: 'card-system', w: 7, h: null },
                         { id: 'card-stats', w: 7, h: null }, { id: 'card-apt', w: 5, h: null }, { id: 'card-popular', w: 12, h: null },
                         { id: 'card-games', w: 5, h: null }, { id: 'card-fmlinks', w: 7, h: null }];
@@ -888,7 +841,7 @@ function renderGames() {
 // 카드 내용을 새로 그린 뒤에는 최소 높이(내용 높이)가 달라질 수 있어 높이를 다시 맞춤
 function loadAll() {
     renderGames();
-    return Promise.all([loadBoard(), loadBenefit(), loadStocks(), loadSystem(), loadPopular(), loadApt()]).then(applyLayout);
+    return Promise.all([loadBoard(), loadStocks(), loadSystem(), loadPopular(), loadApt()]).then(applyLayout);
 }
 
 renderClock();

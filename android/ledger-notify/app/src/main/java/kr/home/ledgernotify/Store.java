@@ -52,6 +52,9 @@ final class Store {
     /** 위쪽 '주식' 탭을 보일지 (가계부 관리자로 로그인했을 때, 홈 페이지가 알려 줌 — 1.40부터) */
     boolean stocksTab() { return p.getBoolean("stocks_tab", false); }
     void setStocksTab(boolean on) { p.edit().putBoolean("stocks_tab", on).apply(); }
+    /** 위쪽 '카드' 탭 (1.54부터, 처음엔 보임) */
+    boolean cardTab() { return p.getBoolean("card_tab", true); }
+    void setCardTab(boolean on) { p.edit().putBoolean("card_tab", on).apply(); }
     boolean alertOn() { return p.getBoolean("alert", true); }
     void setAlertOn(boolean on) { p.edit().putBoolean("alert", on).apply(); }
     boolean alertPendingOn() { return p.getBoolean("alert_pending", false); }

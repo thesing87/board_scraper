@@ -101,23 +101,16 @@ import stock_alerts
 import stock_market
 import ledger_push
 import memo
+import cards
 import karaoke
 import apt_trades
 import fm_digest
 from fm_archive import parse_archive
-from card_store import (
-    card_benefits,
-    add_card_benefit,
-    update_card_benefit,
-    delete_card_benefit,
-    add_card_keyword,
-    delete_card_keyword
-)
 from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
 MAX_BODY_BYTES = 10 * 1024
 # 주소마다 더 큰 본문을 받는 곳: FM키워드 줄이 찾은 새 글 제목(found)을 보내는 바로가기 요청, 보고 있던 글 화면을 보내는 보관
-MAX_BODY_BYTES_BY_PATH = {'/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
+MAX_BODY_BYTES_BY_PATH = {'/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
 MAX_READ_IDS = 500
 MAX_QUERY_LENGTH = 50
 MAX_GROUP_NAME_LENGTH = 30
@@ -130,10 +123,6 @@ MAX_SITE_NAME_LENGTH = 20
 MAX_SITE_SHORT_LENGTH = 4
 # 인기 글 알림 기준(추천+댓글 수)의 상한
 MAX_POPULAR_MIN = 100000
-# 카드 혜택: 한 달 혜택 한도(원), 사용처 이름 길이, 한 건 금액 상한
-CARD_BENEFIT_LIMIT = 30000
-MAX_CARD_PLACE_LENGTH = 30
-MAX_CARD_AMOUNT = 10000000
 # 아파트 실거래가: 관심 단지 수 상한, 단지 이름 길이, 볼 수 있는 전용면적 범위(㎡)
 MAX_APT_WATCHES = 30
 MAX_APT_NAME_LENGTH = 40
@@ -237,10 +226,10 @@ STATIC_FILES = {
     '/photo-kit.js': ('photo-kit.js', 'application/javascript; charset=utf-8'),
     '/nav.css': ('nav.css', 'text/css; charset=utf-8'),
     '/tabbar.css': ('tabbar.css', 'text/css; charset=utf-8'),
-    # 카드 혜택 한도
-    '/card/': ('card.html', 'text/html; charset=utf-8'),
-    '/card.js': ('card.js', 'application/javascript; charset=utf-8'),
-    '/card.css': ('card.css', 'text/css; charset=utf-8'),
+    # 카드 실적 (가계부 계정, YeYe홈 앱의 카드 탭). 예전 '카드 혜택 한도'(/card/)는 여기로 보냄
+    '/cards/': ('cards.html', 'text/html; charset=utf-8'),
+    '/cards.js': ('cards.js', 'application/javascript; charset=utf-8'),
+    '/cards.css': ('cards.css', 'text/css; charset=utf-8'),
     # 휴대폰 홈 화면에 앱처럼 추가할 때 쓰는 앱 정보와 아이콘
     '/manifest.webmanifest': ('manifest.webmanifest', 'application/manifest+json; charset=utf-8'),
     '/icon-192.png': ('icon-192.png', 'image/png'),
@@ -523,7 +512,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         try:
             if pure_path in STATIC_FILES:
                 self._serve_static(*STATIC_FILES[pure_path])
-            elif pure_path in ('/board', '/ev', '/card', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks', '/karaoke'):
+            elif pure_path in ('/card', '/card/'):
+                # 예전 '카드 혜택 한도' 화면 → 카드 실적
+                self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
+            elif pure_path in ('/board', '/ev', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks', '/karaoke'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
             elif pure_path in ('/index.html/board', '/index.html/board/'):
@@ -734,7 +726,6 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/fm-archive': ('_handle_fm_archive', 'FM키워드 글 보관'),
         '/api/site': ('_handle_site', '사이트 이름 처리'),
         '/api/login': ('_handle_login', '로그인 처리'),
-        '/api/card': ('_handle_card', '카드 혜택 처리'),
         '/api/ev': ('_handle_ev', '유지비 저장 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
         '/api/comics/session': ('_handle_comics_session', '만화 로그인 처리'),
@@ -757,6 +748,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/ledger/export': ('_handle_ledger_export', '가계부 엑셀 내보내기'),
         '/api/ledger/duty': ('_handle_duty', '근무표 처리'),
         '/api/ledger/memo': ('_handle_memo', '메모 처리'),
+        '/api/ledger/cards': ('_handle_cards', '카드 실적 처리'),
         '/api/ledger/stocks': ('_handle_stocks', '주식 처리'),
         '/api/ledger/karaoke': ('_handle_karaoke', '노래 녹음 처리'),
     }
@@ -1498,7 +1490,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             # 앱 홈 탭: 근무표 요약(사람마다 오늘·내일, 고른 사람의 이번 주)과 가계부 이번 달 요약
             person = query.get('person', [''])[0]
             self._send_data(200, {'user': user, 'duty': duty.summary(int(person) if person.isdigit() else None),
-                                  'ledger': self._ledger_summary(user), 'memo': memo.home(user), 'app': ledger_app.info()})
+                                  'ledger': self._ledger_summary(user), 'memo': memo.home(user), 'cards': cards.home(user),
+                                  'app': ledger_app.info()})
+        elif pure_path == '/api/ledger/cards':
+            # 카드 탭: 내 카드의 그 달 실적·결제 (month=YYYY-MM, 없으면 이번 달)
+            try:
+                self._send_data(200, {'user': user, **cards.state(user, query.get('month', [''])[0] or None)})
+            except cards.CardError as e:
+                self._send_json(400, False, f'❌ {e}')
         elif pure_path == '/api/ledger/memo':
             # 메모 탭: 지금 메모(또는 view=past 지난 메모)·사람들
             self._send_data(200, {'user': user, **memo.state(user, query.get('view', [''])[0] == 'past')})
@@ -2022,6 +2021,33 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         self._send_data(200, {'success': True, **(result or {})})
 
+    def _handle_cards(self):
+        """카드 실적 (cards.py, 내 카드만): {action: add {카드 설정} · edit {id, 카드 설정} · delete {id} · reorder {ids}
+        · assign {pay, card: 카드 id·0 카드 없음·null 알림 이름대로} · exclude {pay, excluded: true·false·null} · settings {line, goal, home}}"""
+        user = self._ledger_user()
+        if not user:
+            return
+        b, action = self._body, self._body.get('action')
+        handlers = {
+            'add': lambda: {'id': cards.add_card(user, b)},
+            'edit': lambda: cards.edit_card(user, b.get('id'), b),
+            'delete': lambda: cards.delete_card(user, b.get('id')),
+            'reorder': lambda: cards.reorder(user, b.get('ids')),
+            'assign': lambda: cards.assign(user, b.get('pay'), b.get('card')),
+            'exclude': lambda: cards.set_excluded(user, b.get('pay'), b.get('excluded')),
+            'settings': lambda: cards.set_settings(user, b),
+        }
+        fn = handlers.get(action)
+        if not fn:
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        try:
+            result = fn()
+        except cards.CardError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        self._send_data(200, {'success': True, **(result or {})})
+
     def _handle_memo(self):
         """메모 (memo.py): {action: add|edit {kind, title, body, items:[{id?, text}], to:[사람 id], remind_at, repeat, pinned}
         · delete|pin {pinned}|bar {on, scope: all(모두에게)|me(나에게만)} (알림바에 고정)|bar-many {ids} (예전 앱이 이 휴대폰에만 고정했던 것 올리기)|done|undone|read|check {item_id, checked}|snooze {minutes | at('YYYY-MM-DD HH:MM'|'morning')}|unsnooze
@@ -2353,20 +2379,6 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         comics.save_progress(path, page, pages)
         self._send_json(200, True, '저장했습니다.')
 
-    @staticmethod
-    def _card_date(value):
-        """'YYYY-MM-DD' 형식의 오늘까지 날짜면 그대로, 아니면 None"""
-        if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
-            return None
-        try:
-            return value if datetime.strptime(value, '%Y-%m-%d').date() <= datetime.now().date() else None
-        except ValueError:
-            return None
-
-    @staticmethod
-    def _card_amount(value):
-        return value if type(value) is int and 0 < value <= MAX_CARD_AMOUNT else None
-
     # 유지비 계산기 입력값: 이름 → 허용 범위 (화면의 입력 칸과 같은 이름)
     EV_PRESET_FIELDS = {'dist': (0, 100000), 'evEffIn': (0, 50), 'evPrice': (0, 5000), 'evLoss': (0, 95),
                         'iceEff': (0, 100), 'icePrice': (0, 10000)}
@@ -2406,60 +2418,6 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(400, False, f'❌ 조건은 {self.MAX_EV_PRESETS}개까지 저장할 수 있습니다. 쓰지 않는 조건을 지워 주세요.')
             return
         self._send_data(200, {'success': True, 'id': preset_id})
-
-    def _handle_card(self):
-        """카드 혜택 조회·등록·수정·삭제. 소비 내역이라 조회까지 모두 로그인 필요"""
-        params = self._body
-        if not self._authorize(params.get('password', ''), '카드 혜택'):
-            return
-        action = params.get('action')
-        if action == 'list':
-            month = params.get('month') or datetime.now().strftime('%Y-%m')
-            if not isinstance(month, str) or not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])', month):
-                self._send_json(400, False, '❌ 잘못된 요청입니다.')
-                return
-            self._send_data(200, {'success': True, 'month': month, 'limit': CARD_BENEFIT_LIMIT,
-                                  'today': datetime.now().strftime('%Y-%m-%d'),
-                                  'now': datetime.now().strftime('%Y-%m-%d %H:%M:%S'), **card_benefits(month)})
-            return
-        if action in ('keyword_add', 'keyword_delete'):
-            keyword = str(params.get('keyword') or '').strip()
-            if not keyword or len(keyword) > MAX_CARD_PLACE_LENGTH or any(ch in keyword for ch in '\r\n\t'):
-                self._send_json(400, False, f'❌ 가게 이름은 줄바꿈 없이 {MAX_CARD_PLACE_LENGTH}자 이하로 입력해 주세요.')
-                return
-            if action == 'keyword_add':
-                self._send_data(200, {'success': True, 'applied': add_card_keyword(keyword)})
-            elif delete_card_keyword(keyword):
-                self._send_json(200, True, '삭제했습니다.')
-            else:
-                self._send_json(400, False, '❌ 존재하지 않는 가게입니다.')
-            return
-        if action == 'delete':
-            ok = isinstance(params.get('id'), int) and delete_card_benefit(params['id'])
-        elif action in ('add', 'update'):
-            used_on = self._card_date(params.get('date'))
-            amount = self._card_amount(params.get('amount'))
-            if used_on is None:
-                self._send_json(400, False, '❌ 오늘까지의 날짜를 골라 주세요.')
-                return
-            if amount is None:
-                self._send_json(400, False, '❌ 결제 금액을 숫자로 입력해 주세요.')
-                return
-            if action == 'add':
-                place = str(params.get('place') or '').strip()
-                if not place or len(place) > MAX_CARD_PLACE_LENGTH or any(ch in place for ch in '\r\n\t'):
-                    self._send_json(400, False, f'❌ 사용처는 줄바꿈 없이 {MAX_CARD_PLACE_LENGTH}자 이하로 입력해 주세요.')
-                    return
-                self._send_data(200, {'success': True, 'id': add_card_benefit(used_on, place, amount)})
-                return
-            ok = isinstance(params.get('id'), int) and update_card_benefit(params['id'], used_on, amount)
-        else:
-            self._send_json(400, False, '❌ 지원하지 않는 작업입니다.')
-            return
-        if ok:
-            self._send_json(200, True, '저장했습니다.')
-        else:
-            self._send_json(400, False, '❌ 존재하지 않는 항목입니다.')
 
     def _handle_apt_lookup(self, lawd_cd, apt_seq):
         """실거래가 찾아보기 (로그인 없이): 지역 거래는 apt_trades가 하루 동안 보관해 두고 씀.

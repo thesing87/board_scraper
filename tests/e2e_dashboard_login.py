@@ -33,7 +33,7 @@ navs = lambda: js("return [...document.querySelectorAll('.site-nav [data-nav]')]
 visible = lambda i: js(f"const e = document.getElementById('{i}'); return !!e && !e.hidden && e.offsetHeight > 0")
 try:
     d.get(BASE + '/'); time.sleep(1.5)
-    assert not visible('card-benefit') and not visible('card-system') and 'card' not in navs() and 'comics' not in navs()
+    assert not visible('card-system') and 'card' not in navs() and 'comics' not in navs()
     assert js("return document.getElementById('admin-label').textContent") == '로그인'
     assert not visible('login-modal')
     js("document.getElementById('admin-btn').click()")
@@ -55,7 +55,7 @@ try:
     js("document.getElementById('login-password').value = 'Secr3t!'; document.getElementById('login-form').requestSubmit()"); time.sleep(2.5)
     assert js("return localStorage.getItem('admin_token')") == web_server.ADMIN_TOKEN
     assert 'card' in navs() and 'comics' in navs(), navs()
-    assert visible('card-benefit') and visible('card-system')
+    assert visible('card-system')
     body = js("return document.getElementById('system-body').textContent")
     assert 'CPU' in body and '메모리' in body and '디스크' in body and '수집기' in body and '동영상 변환' in body, body
     assert '켜진 지 2시간' in js("return document.getElementById('system-sub').textContent") or '확인 필요' in js("return document.getElementById('system-sub').textContent")
@@ -68,7 +68,7 @@ try:
     js("document.getElementById('admin-btn').click()")
     d.switch_to.alert.accept(); time.sleep(2)
     assert not js("return localStorage.getItem('admin_token')")
-    assert not visible('card-benefit') and not visible('card-system') and 'card' not in navs()
+    assert not visible('card-system') and 'card' not in navs()
     # 휴대폰: 아이콘 버튼, 넘침 없음
     d.set_window_size(390, 844); time.sleep(.5)
     assert js("return document.getElementById('admin-btn').getBoundingClientRect().width") < 40

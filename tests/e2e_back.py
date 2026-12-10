@@ -35,13 +35,13 @@ def menu(key):
     js(f"document.querySelector('.site-nav [data-nav={key}]').click()"); time.sleep(2)
 try:
     toast = lambda: js("const t = document.querySelector('.nav-toast'); return !!t && t.classList.contains('is-shown')")
-    # 메뉴의 '카드'는 관리자 기기에서만 보임: 관리자 로그인 키를 먼저 넣음 (그 뒤 data:로 기록을 새로 시작)
+    # 메뉴의 '만화'는 관리자 기기에서만 보임: 관리자 로그인 키를 먼저 넣음 (그 뒤 data:로 기록을 새로 시작)
     d.get(BASE + '/stats/'); js("localStorage.setItem('admin_token', 'Secr3t!')")
     d.get('data:,')
     d.get(BASE + '/'); time.sleep(1.5)
     # 홈이 아닌 페이지는 옮긴 순서대로 뒤로 가면 하나씩 이전 화면 (안내 없음)
     visited = []
-    for key, path in [('card', '/card/'), ('ev', '/ev/'), ('apt', '/apt/'), ('stats', '/stats/')]:
+    for key, path in [('comics', '/comics/'), ('ev', '/ev/'), ('apt', '/apt/'), ('stats', '/stats/')]:
         menu(key)
         assert d.current_url.startswith(BASE + path), (key, d.current_url)
         visited.append(path)
@@ -66,7 +66,7 @@ try:
     assert d.current_url == BASE + '/' and toast()
     # 안내 뒤 화면을 누르고 다른 페이지에 갔다가 뒤로 돌아와도, 홈에서 뒤로 1번은 안내만
     touch()
-    menu('card')
+    menu('comics')
     d.back(); time.sleep(1.5)
     assert d.current_url == BASE + '/' and not toast(), d.current_url
     d.back(); time.sleep(.8)
@@ -79,7 +79,7 @@ try:
 
     # 다른 페이지를 거쳐 메뉴로 홈에 와도, 홈에서 두 번이면 나감 (그 전 페이지로 가지 않고)
     d.get('data:,')
-    d.get(BASE + '/card/'); time.sleep(1.5)
+    d.get(BASE + '/comics/'); time.sleep(1.5)
     menu('ev')
     js("location.href = '/board/#post-901'"); time.sleep(2.5)
     menu('home')

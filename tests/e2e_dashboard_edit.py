@@ -25,8 +25,8 @@ for a in ['--headless=new', '--window-size=1280,1000']:
     o.add_argument(a)
 d = Chrome(options=o)
 js = d.execute_script
-IDS = ['card-board', 'card-ev', 'card-benefit']
-order = lambda: js("return ['card-board','card-ev','card-benefit'].sort((a,b)=>+document.getElementById(a).style.order - +document.getElementById(b).style.order)")
+IDS = ['card-board', 'card-ev', 'card-apt']
+order = lambda: js("return ['card-board','card-ev','card-apt'].sort((a,b)=>+document.getElementById(a).style.order - +document.getElementById(b).style.order)")
 rect = lambda i: js(f"const r=document.getElementById('{i}').getBoundingClientRect(); return [r.left,r.top,r.width,r.height]")
 def no_overlap():
     rs = [rect(i) for i in IDS]
@@ -59,7 +59,7 @@ try:
     # 끌어서 이동: 유지비 카드를 게시판 위로
     ActionChains(d).click_and_hold(el('#card-ev .card-grip')).move_to_element(el('#card-board')).move_by_offset(5, 5).release().perform()
     time.sleep(.4)
-    assert order() == ['card-ev', 'card-board', 'card-benefit'], order()
+    assert order() == ['card-ev', 'card-board', 'card-apt'], order()
     assert js("return document.getElementById('card-ev').style.transform") == ''
     no_overlap()
 
@@ -72,22 +72,23 @@ try:
     assert js("return document.getElementById('card-ev').style.height") == ''
     no_overlap()
     # 아래로 끌면 높이 고정, 내용은 카드 안에서 스크롤
-    before = rect('card-benefit')
-    ActionChains(d).click_and_hold(el('#card-benefit .card-resize')).move_by_offset(0, 120).release().perform()
+    before = rect('card-apt')
+    ActionChains(d).click_and_hold(el('#card-apt .card-resize')).move_by_offset(0, 120).release().perform()
     time.sleep(.4)
-    after = rect('card-benefit')
+    after = rect('card-apt')
     assert 100 < after[3] - before[3] < 140, (before, after)
     no_overlap()
     # 크게 줄여도 최소 크기는 지킴
-    ActionChains(d).click_and_hold(el('#card-benefit .card-resize')).move_by_offset(int(40 - after[0] - after[2]), int(40 - after[1] - after[3])).release().perform()
+    ActionChains(d).click_and_hold(el('#card-apt .card-resize')).move_by_offset(int(40 - after[0] - after[2]), int(40 - after[1] - after[3])).release().perform()
     time.sleep(.4)
-    small = rect('card-benefit')
+    small = rect('card-apt')
     assert small[3] >= 119 and small[2] > 200, small
     print('DRAG OK')
 
     # 방향키로도 이동
-    el('#card-benefit .card-grip').send_keys(Keys.ARROW_LEFT); time.sleep(.2)
-    assert order() == ['card-ev', 'card-benefit', 'card-board'], order()
+    for _ in range(4):   # 사이의 숨은 칸(주식·시스템)과 통계를 지나 게시판 앞으로
+        el('#card-apt .card-grip').send_keys(Keys.ARROW_LEFT); time.sleep(.2)
+    assert order() == ['card-ev', 'card-apt', 'card-board'], order()
 
     # 다시 열어도 유지
     saved = order(); saved_w = rect('card-ev')[2]
@@ -98,7 +99,7 @@ try:
     # 잘못 저장된 값이 있어도 동작
     js("localStorage.setItem('dashboard_layout_v1', '[{\"id\":\"없음\"},{\"id\":\"card-ev\",\"w\":99,\"h\":\"x\"},5]')")
     d.get(BASE + '/'); time.sleep(1.5)
-    assert order() == ['card-ev', 'card-board', 'card-benefit'] and rect('card-ev')[2] > 900
+    assert order() == ['card-ev', 'card-board', 'card-apt'] and rect('card-ev')[2] > 900
     print('SAVE OK')
 
     # 기본값

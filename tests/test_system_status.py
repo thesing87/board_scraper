@@ -49,16 +49,14 @@ now = datetime.now()
 runtime_status._status.update(started_at=fmt(now - timedelta(hours=2)), progress_at=fmt(now - timedelta(seconds=30)),
                               last_cycle={'finished_at': fmt(now - timedelta(minutes=1)), 'seconds': 26, 'new': 3}, block_streak=0)
 runtime_status._writer = True   # 이 프로세스의 상태를 그대로 씀 (파일 대신)
-storage.set_meta('card_mail_status', json.dumps({'state': 'ok', 'checked_at': fmt(now - timedelta(minutes=10))}))
 storage.set_meta('convert_heartbeat', fmt(now - timedelta(minutes=20)))
 svc = {s['key']: s for s in ss.services()}
 assert svc['collector']['ok'] and '새 글 3' in svc['collector']['detail'], svc['collector']
-assert svc['web']['ok'] and svc['mail']['ok']
+assert svc['web']['ok'] and 'mail' not in svc   # 카드 메일 감시는 그만둠
 assert svc['convert']['ok'] is False and svc['convert']['detail'] == '소식 없음'      # 20분째 소식 없음
 storage.set_meta('convert_heartbeat', fmt(now))
-storage.set_meta('card_mail_status', json.dumps({'state': 'off', 'checked_at': fmt(now)}))
 svc = {s['key']: s for s in ss.services()}
-assert svc['convert']['ok'] and svc['mail']['ok'] is None and svc['mail']['detail'] == '꺼짐'
+assert svc['convert']['ok']
 runtime_status._status.update(progress_at=fmt(now - timedelta(hours=1)), last_cycle={'finished_at': fmt(now - timedelta(hours=1))},
                               started_at=fmt(now - timedelta(hours=2)))
 assert {s['key']: s for s in ss.services()}['collector']['ok'] is False      # 한 시간째 움직이지 않음
@@ -109,6 +107,6 @@ def post(body):
 assert post({})[0] == 401
 web_server._clear_auth_failures('127.0.0.1')
 code, data = post({'password': web_server.ADMIN_TOKEN})
-assert code == 200 and data['memory']['total'] and data['conversion']['queued'] == 1 and len(data['services']) == 4, data
+assert code == 200 and data['memory']['total'] and data['conversion']['queued'] == 1 and len(data['services']) == 3, data
 srv.shutdown()
 print('SYSTEM STATUS OK')

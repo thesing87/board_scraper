@@ -23,6 +23,8 @@ import java.util.regex.Pattern;
  * 금액 인식 알림: 결제 알림을 가계부 확인 대기함에 넣으면 금액·가게를 휴대폰 알림으로 (설정에서 끔).
  * 인터넷이 안 돼 아직 못 보낸 결제도 알릴 수 있음 ('못 보낸 것도 알림', 처음엔 꺼짐). 같은 결제는 같은 알림 번호라
  * 나중에 보내지면 '못 보냄' 알림이 '넣음' 알림으로 바뀜. 누르면 앱의 가계부 확인 대기함이 열림
+ * 1.54부터: 카드 탭에 실적을 정한 카드의 결제면 서버가 준 실적 한 줄(item.perf.line)을 붙이고, 이 결제로 실적을 채웠으면
+ * (perf.reached) '🎉 … 실적 채움' 알림을 따로 띄움 (누르면 카드 탭)
  */
 final class Notifier {
     /** 1.15부터 중요도 '높음'(팝업). 채널 중요도는 만든 뒤 앱이 못 바꿔서 새 이름으로 만들고 옛 채널은 지움 */
@@ -47,7 +49,40 @@ final class Notifier {
         Store s = new Store(c);
         s.rememberNotice(item == null ? 0 : item.optLong("inbox_id"), id);
         if (!s.alertOn() || item == null) return;
-        show(c, id, title(item), body(item, null), false);
+        show(c, id, title(item), body(item, perfLine(item, null)), false);
+        reached(c, item);
+    }
+
+    /** 카드 실적 한 줄 (서버가 보낸 perf.line, 없으면 null). extra가 있으면 그 아래에 */
+    private static String perfLine(JSONObject item, String extra) {
+        JSONObject perf = item.optJSONObject("perf");
+        String line = perf == null ? "" : clean(perf.optString("line", ""));
+        if (line.isEmpty()) return extra;
+        return "💳 " + line + (extra == null ? "" : "\n" + extra);
+    }
+
+    /** 이 결제로 카드 실적을 채움: 따로 알림 (금액 인식 알림과 묶지 않음, 누르면 카드 탭) */
+    private static void reached(Context c, JSONObject item) {
+        JSONObject perf = item.optJSONObject("perf");
+        String text = perf == null ? "" : clean(perf.optString("reached", ""));
+        if (text.isEmpty() || !allowed(c)) return;
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        ensureChannel(nm);
+        int nl = text.indexOf(" · ");
+        String title = nl > 0 ? text.substring(0, nl) : text, body = nl > 0 ? text.substring(nl + 3) : "카드 탭에서 자세히 볼 수 있어요";
+        Intent open = new Intent(c, MainActivity.class)
+                .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_CARD)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent pi = PendingIntent.getActivity(c, 7, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        nm.notify(idFor(item.optLong("inbox_id") * 31 + 7), new Notification.Builder(c, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setShowWhen(true)
+                .build());
     }
 
     /**
@@ -64,7 +99,8 @@ final class Notifier {
         org.json.JSONArray m = item.optJSONArray("merged");
         List<String> names = new ArrayList<>();
         for (int i = 0; m != null && i < m.length(); i++) if (!names.contains(m.optString(i))) names.add(m.optString(i));
-        show(c, shown, title(item), body(item, names.isEmpty() ? null : "🔗 " + String.join("·", names) + " 알림과 같은 결제라 하나로"), true);
+        show(c, shown, title(item), body(item, perfLine(item, names.isEmpty() ? null : "🔗 " + String.join("·", names) + " 알림과 같은 결제라 하나로")), true);
+        reached(c, item);
     }
 
     /**

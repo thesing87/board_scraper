@@ -1,0 +1,497 @@
+// 카드 실적 (/cards/, YeYe홈 앱의 '카드' 탭): 서버 cards.py (/api/ledger/cards, 가계부 로그인, 내 카드만)
+// - 목록: 그 달 카드마다 실적·구간(금액별) 또는 혜택마다 한 줄(혜택별), 카드에 안 붙은 결제 수 → #loose
+// - 카드 하나(#c아이디): 그 달 실적·받는 혜택·결제 (결제를 누르면 실적에서 빼기·넣기, 다른 카드로 옮기기)
+// - 카드 설정(#new·#e아이디): 이름·색, 알림 속 카드 이름, 전월/이번 달 실적·시작일, 금액별 구간 또는 혜택별, 뺄 가게
+// - 설정(#settings): 결제 알림에 실적 한 줄·실적 채움 알림·홈 카드(사람마다 서버에), 카드 순서
+'use strict';
+
+(function () {
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const won = n => Math.round(n || 0).toLocaleString('ko-KR');
+    const short = n => n >= 10000 && n % 1000 === 0 ? `${n / 10000}만` : won(n);
+    const digits = v => { const s = String(v == null ? '' : v).replace(/[^\d]/g, ''); return s ? parseInt(s, 10) : 0; };
+    const md = s => `${+s.slice(5, 7)}/${+s.slice(8, 10)}`;
+    const app = window.LedgerApp || null;
+    if (app) document.documentElement.classList.add('in-app');
+    const storageSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* 저장 불가 */ } };
+    const storageGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
+    const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, openPay: null, busy: false };
+
+    async function req(url, body) {
+        let res;
+        try {
+            res = await fetch(url, body ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+                : { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        } catch (e) { return { status: 0, data: { message: '연결이 끊겼어요.' } }; }
+        let data = {};
+        try { data = await res.json(); } catch (e) { /* 본문 없음 */ }
+        return { status: res.status, data };
+    }
+    const msgOf = d => String((d && d.message) || '처리하지 못했어요.').replace(/^❌\s*/, '');
+    const act = body => req('/api/ledger/cards', body);
+
+    // ---------- 불러오기
+    async function load() {
+        const { status, data } = await req('/api/ledger/cards' + (st.month ? `?month=${st.month}` : ''));
+        if (status === 401) {
+            const token = storageGet('admin_token', '');
+            if (token && !load.triedToken) {
+                load.triedToken = true;
+                if ((await req('/api/ledger/session', { action: 'login', password: token })).status === 200) { load(); return; }
+            }
+            st.me = null;
+            $('app').hidden = true;
+            $('auth').hidden = false;
+            return;
+        }
+        if (status !== 200) { $('list-msg').textContent = status ? msgOf(data) : '연결이 안 돼요 · 인터넷을 확인해 주세요'; return; }
+        $('list-msg').textContent = '';
+        st.me = data.user;
+        st.data = data;
+        $('auth').hidden = true;
+        $('app').hidden = false;
+        applyHash(true);
+    }
+    window.cardsRefresh = load;
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && st.me && !st.draft) load(); });
+
+    $('login-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const name = $('login-name').value.trim(), password = $('login-pw').value;
+        if (!name || !password) { $('auth-msg').textContent = '이름과 비밀번호를 넣어 주세요.'; return; }
+        const { status, data } = await req('/api/ledger/session', { action: 'login', name, password });
+        if (status !== 200) { $('auth-msg').textContent = msgOf(data); return; }
+        $('login-pw').value = '';
+        storageSet('ledger_user', data.user.name);
+        try { if (app && app.loggedIn) app.loggedIn(); } catch (err) { /* 예전 앱 */ }
+        load();
+    });
+
+    // ==========================================
+    // 보기 바꾸기: 목록 · #c아이디 · #e아이디 · #new · #loose · #settings
+    // ==========================================
+    function viewFromHash() {
+        const h = location.hash;
+        if (h === '#settings') return { view: 'set' };
+        if (h === '#loose') return { view: 'loose' };
+        if (h === '#new') return { view: 'edit', id: null };
+        let m = /^#c(\d+)$/.exec(h);
+        if (m) return { view: 'detail', id: Number(m[1]) };
+        m = /^#e(\d+)$/.exec(h);
+        if (m) return { view: 'edit', id: Number(m[1]) };
+        return { view: 'list' };
+    }
+    function go(hash) {
+        if (location.hash === hash) return;
+        history.pushState({ cards: 1 }, '', hash);
+        applyHash();
+    }
+    function back() {
+        if ((history.state || {}).cards) history.back();
+        else { history.replaceState(null, '', location.pathname); applyHash(); }
+    }
+    const findCard = id => (st.data ? st.data.cards : []).find(c => c.id === id);
+    function applyHash(keepDraft) {
+        const v = viewFromHash();
+        if ((v.view === 'detail' || (v.view === 'edit' && v.id)) && !findCard(v.id)) { v.view = 'list'; v.id = null; }
+        const same = st.view === v.view && st.id === v.id;
+        st.view = v.view;
+        st.id = v.id || null;
+        if (st.view === 'edit' && !(keepDraft && same && st.draft)) st.draft = draftOf(findCard(st.id));
+        if (st.view !== 'edit') st.draft = null;
+        if (!same) { st.openPay = null; window.scrollTo(0, 0); }
+        render();
+    }
+    window.addEventListener('popstate', () => { if (st.me) applyHash(); });
+    document.addEventListener('click', e => { if (e.target.closest('[data-back]')) back(); });
+
+    function render() {
+        for (const v of ['list', 'detail', 'loose', 'edit', 'set']) $(`${v}-view`).hidden = st.view !== v;
+        if (st.view === 'list') renderList();
+        else if (st.view === 'detail') renderDetail();
+        else if (st.view === 'loose') renderLoose();
+        else if (st.view === 'edit') renderEdit();
+        else renderSet();
+    }
+
+    // ==========================================
+    // 실적 그리기 (목록·자세히가 함께 씀)
+    // ==========================================
+    const thisMonth = () => (st.data.today || '').slice(0, 7);
+    const isCurrent = () => !st.month;
+    function cardSub(c) {
+        const s = c.summary;
+        const mode = c.mode === 'amount' ? '금액별' : '혜택별';
+        const basis = c.basis === 'prev' ? '전월 실적' : '이번 달 실적';
+        const range = c.start_day === 1 ? '1일~말일' : `${md(s.start)}~${md(s.end)}`;
+        return `${mode} · ${basis} · ${range}`;
+    }
+    function amountBar(s) {
+        const top = Math.max(s.top, 1), pct = Math.min(1, s.perf / top) * 100;
+        const ticks = s.goals.map((g, i) => `<span class="tick${g <= s.perf ? ' hit' : ''}${i === s.goals.length - 1 ? ' end' : ''}" style="left:${g / top * 100}%">${short(g)}</span>`).join('');
+        return `<div class="bar"><i class="${s.reached.length ? 'done' : ''}" style="width:${pct}%"></i>${ticks}</div>`;
+    }
+    function amountState(c, extra) {
+        const s = c.summary;
+        const got = s.reached.length ? `<span class="pill ok">${short(s.reached[s.reached.length - 1])} ✓</span>` : '';
+        const need = s.next ? `<span class="need">${short(s.next)}까지 ${won(s.left)}원${extra && s.days_left ? ` · 하루 ${won(Math.ceil(s.left / s.days_left))}원` : ''}</span>`
+            : '<span class="pill ok">모두 채움</span>';
+        return `<div class="state">${got}${need}<span class="dim">${c.basis === 'prev' ? '다음 달 혜택' : '이번 달 혜택'}</span></div>`;
+    }
+    function benefitRows(c) {
+        const s = c.summary;
+        return (s.benefits || []).map(b => {
+            const parts = [];
+            if (b.min > 0) parts.push(b.met ? `실적 ${short(b.min)} ✓` : `실적 ${won(s.perf)} / ${won(b.min)}원`);
+            else parts.push('실적 조건 없음');
+            let lim = '';
+            if (b.shops && b.shops.length && (b.rate || b.fixed)) {
+                if (b.active) {
+                    parts.push(`할인 ${won(b.discount)}${b.limit ? ` / ${won(b.limit)}` : ''}원`);
+                    if (b.limit) lim = `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>`;
+                } else parts.push(c.basis === 'prev' ? '지난달 실적이 모자라 이번 달 할인 없음' : '실적을 채우면 할인');
+            }
+            const bar = b.min > 0 ? `<div class="mini"><i class="${b.met ? 'done' : ''}" style="width:${Math.min(100, s.perf / b.min * 100)}%"></i></div>` : '';
+            const pill = b.min <= 0 ? '' : b.met ? '<span class="pill ok">✓ 채움</span>' : `<span class="pill need">${won(b.left)} 남음</span>`;
+            return `<div class="bf"><span class="ic">${esc(b.icon || '🎁')}</span><span class="t"><b>${esc(b.name)}</b><small>${esc(parts.join(' · '))}</small>${bar}${lim}</span>${pill}</div>`;
+        }).join('');
+    }
+    function perfBody(c, extra) {
+        const s = c.summary;
+        if (!s.goals.length && !(c.mode === 'benefit' && c.benefits.length)) return '<div class="set-goal">실적 목표를 정하면 채웠는지 보여요 · 설정 ›</div>';
+        if (c.mode === 'amount') return amountBar(s) + amountState(c, extra);
+        return benefitRows(c);
+    }
+
+    // ==========================================
+    // 목록
+    // ==========================================
+    function renderList() {
+        const d = st.data, cards = d.cards;
+        $('me').textContent = st.me.name;
+        const m = d.month;
+        $('month-label').textContent = `${m.slice(0, 4) === thisMonth().slice(0, 4) ? '' : `${m.slice(2, 4)}년 `}${+m.slice(5)}월`;
+        $('next').disabled = isCurrent();
+        $('add-btn').hidden = !cards.length;
+        if (!cards.length) {
+            $('sum').innerHTML = '';
+            $('cards').innerHTML = `<div class="box empty"><b>카드를 더해 주세요</b><p class="hint">휴대폰이 읽은 카드 결제 알림으로 카드마다 이번 달 쓴 금액과 실적을 바로 세요.
+                실적 구간(30만·50만…)이나 혜택마다 필요한 실적을 정하면 채웠는지 보여요.</p>
+                ${d.card_names.length ? `<p class="hint">최근 알림에 나온 카드: ${d.card_names.map(esc).join(' · ')}</p>` : ''}
+                <button type="button" class="primary" data-new>＋ 카드 더하기</button></div>`;
+        } else {
+            const used = cards.reduce((a, c) => a + c.summary.used, 0);
+            const withGoal = cards.filter(c => c.summary.goals.length);
+            const filled = withGoal.filter(c => c.summary.reached.length).length;
+            $('sum').innerHTML = `<div><small>${isCurrent() ? '이번 달' : `${+m.slice(5)}월`} 카드 결제</small><b>${won(used)}원</b></div>`
+                + (withGoal.length ? `<div><small>실적 채운 카드</small><b>${filled} / ${withGoal.length}</b></div>` : '');
+            $('cards').innerHTML = cards.map(c => `<button type="button" class="cc" data-card="${c.id}">
+                <div class="cc-head"><span class="chip-ic" style="background:${esc(c.color)}"></span>
+                    <span class="cc-name"><b>${esc(c.name)}</b><small>${esc(cardSub(c))}</small></span>
+                    <span class="cc-used"><b>${won(c.summary.perf)}원</b><small>실적 · ${c.summary.count}건</small></span></div>
+                <div class="cc-body">${perfBody(c, false)}</div></button>`).join('');
+        }
+        const n = d.loose.length;
+        $('loose-note').innerHTML = n && cards.length ? `<p class="loose-note">카드에 안 붙은 결제 ${n}건 — <button type="button" id="go-loose">골라서 붙이기</button></p>` : '';
+    }
+    $('cards').addEventListener('click', e => {
+        const c = e.target.closest('[data-card]');
+        if (c) go(`#c${c.dataset.card}`);
+        if (e.target.closest('[data-new]')) go('#new');
+    });
+    $('loose-note').addEventListener('click', e => { if (e.target.closest('#go-loose')) go('#loose'); });
+    $('add-btn').addEventListener('click', () => go('#new'));
+    $('set-btn').addEventListener('click', () => go('#settings'));
+    function moveMonth(n) {
+        const [y, m] = st.data.month.split('-').map(Number);
+        const t = new Date(y, m - 1 + n, 1);
+        const key = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`;
+        st.month = key >= thisMonth() ? null : key;
+        load();
+    }
+    $('prev').addEventListener('click', () => moveMonth(-1));
+    $('next').addEventListener('click', () => moveMonth(1));
+
+    // ==========================================
+    // 카드 하나
+    // ==========================================
+    const effExcluded = p => p.excluded != null ? !!p.excluded : !!p.auto_excluded;
+    // here: 이 카드 (null이면 카드에 안 붙은 결제 — 고르는 칸을 늘 보임)
+    function payRow(p, cards, here) {
+        const tags = [];
+        if (p.pending) tags.push('<span class="tag wait">확인 대기</span>');
+        if (p.cancel) tags.push('<span class="tag x">취소</span>');
+        if (p.excluded === 1) tags.push('<span class="tag x">직접 뺌</span>');
+        else if (p.excluded === 0 && p.auto_excluded) tags.push('<span class="tag">직접 넣음</span>');
+        else if (p.auto_excluded) tags.push('<span class="tag x">실적 제외 가게</span>');
+        if (p.assigned != null) tags.push('<span class="tag">직접 고른 카드</span>');
+        const from = p.card || p.source || '';
+        const ex = here && effExcluded(p);
+        const row = `<button type="button" class="pay${ex ? ' ex' : ''}${p.cancel ? ' cancel' : ''}" data-pay="${p.id}">
+            <span class="d">${md(p.used_on)}${p.used_time ? `<br>${esc(p.used_time)}` : ''}</span>
+            <span class="m"><b>${esc(p.merchant || '(가게 이름 없음)')}</b><small>${tags.join('')}${esc(from)}</small></span>
+            <span class="a">${p.cancel ? '−' : ''}${won(p.amount)}</span></button>`;
+        if (here != null && st.openPay !== p.id) return row;
+        const opts = [`<option value="">${here ? '다른 카드로 옮기기' : '카드 고르기'}</option>`]
+            .concat(cards.filter(c => c.id !== here).map(c => `<option value="${c.id}">${esc(c.name)}</option>`))
+            .concat(here ? ['<option value="0">카드 없음 (실적에 안 셈)</option>'] : [])
+            .concat(p.assigned != null ? ['<option value="auto">알림 이름대로</option>'] : []);
+        const acts = [];
+        if (here) {
+            acts.push(`<button type="button" class="small" data-ex="${ex ? 'in' : 'out'}">${ex ? '실적에 넣기' : '실적에서 빼기'}</button>`);
+            if (p.excluded != null) acts.push('<button type="button" class="small" data-ex="auto">설정대로</button>');
+        }
+        acts.push(`<select data-move aria-label="카드">${opts.join('')}</select>`);
+        return row + `<div class="pay-acts" data-for="${p.id}">${acts.join('')}</div>`;
+    }
+    function renderDetail() {
+        const c = findCard(st.id), s = c.summary;
+        $('d-name').textContent = c.name;
+        const parts = [];
+        parts.push(`<div class="box"><h3>${+s.month.slice(5)}월 실적 <span>${md(s.start)} ~ ${md(s.end)}${s.days_left != null ? ` · 남은 ${s.days_left}일` : ''}</span></h3>
+            <div class="big">${won(s.perf)}<small> 원 실적</small></div>
+            <div class="note">쓴 금액 ${won(s.used)}원${s.excluded ? ` − 실적 제외 ${won(s.excluded)}원` : ''} · ${s.count}건</div>
+            ${c.mode === 'amount' && s.goals.length ? amountBar(s) + amountState(c, true) : ''}
+            ${!s.goals.length && !(c.mode === 'benefit' && c.benefits.length) ? '<p class="hint" style="margin-top:8px">실적 목표를 정하면 채웠는지 보여요. 위의 \'설정\'에서 정해 주세요.</p>' : ''}</div>`);
+        if (c.mode === 'amount' && s.tiers && s.tiers.length) {
+            const nowLine = c.basis === 'prev'
+                ? `<p class="note">지금 받는 혜택: 지난달 실적 ${won(s.prev_perf)}원 → ${(s.tiers.filter(t => t.active).pop() || {}).amount ? `${short(s.tiers.filter(t => t.active).pop().amount)} 구간` : '구간 없음'}</p>` : '';
+            parts.push(`<div class="box"><h3>${c.basis === 'prev' ? '다음 달 받는 혜택' : '이번 달 받는 혜택'}</h3>
+                ${s.tiers.map(t => `<div class="bf${t.met ? '' : ' faded'}"><span class="ic">${t.met ? '✅' : '⬜'}</span><span class="t"><b>${short(t.amount)}원 이상</b>${t.note ? `<small>${esc(t.note)}</small>` : ''}</span></div>`).join('')}
+                ${nowLine}</div>`);
+        }
+        if (c.mode === 'benefit' && c.benefits.length) {
+            parts.push(`<div class="box"><h3>혜택 <span>${c.basis === 'prev' ? `지난달 실적 ${won(s.prev_perf)}원` : '이번 달 실적 기준'}</span></h3>${benefitRows(c)}</div>`);
+        }
+        const pays = c.payments;
+        parts.push(`<div class="box"><h3>결제 ${pays.length}건 <span>누르면 빼기·옮기기</span></h3>
+            ${pays.length ? pays.map(p => payRow(p, st.data.cards, c.id)).join('') : '<p class="none">이 기간에 읽은 결제가 없어요</p>'}</div>`);
+        $('detail').innerHTML = parts.join('');
+    }
+    $('d-edit').addEventListener('click', () => go(`#e${st.id}`));
+    async function payAction(box, e) {
+        const row = e.target.closest('[data-pay]');
+        if (row) { st.openPay = st.openPay === Number(row.dataset.pay) ? null : Number(row.dataset.pay); render(); return; }
+        const acts = e.target.closest('[data-for]');
+        const ex = e.target.closest('[data-ex]');
+        if (acts && ex) {
+            const v = ex.dataset.ex;
+            st.openPay = null;
+            await send({ action: 'exclude', pay: Number(acts.dataset.for), excluded: v === 'auto' ? null : v === 'out' });
+        }
+    }
+    async function payMove(e) {
+        const sel = e.target.closest('[data-move]');
+        if (!sel || sel.value === '') return;
+        const pay = Number(sel.closest('[data-for]').dataset.for);
+        st.openPay = null;
+        await send({ action: 'assign', pay, card: sel.value === 'auto' ? null : Number(sel.value) });
+    }
+    $('detail').addEventListener('click', e => payAction($('detail'), e));
+    $('detail').addEventListener('change', payMove);
+    $('loose').addEventListener('click', e => payAction($('loose'), e));
+    $('loose').addEventListener('change', payMove);
+    async function send(body, msgId) {
+        if (st.busy) return false;
+        st.busy = true;
+        const { status, data } = await act(body);
+        st.busy = false;
+        const el = $(msgId || (st.view === 'detail' ? 'detail-msg' : st.view === 'set' ? 'set-msg' : 'list-msg'));
+        if (status !== 200) { el.textContent = msgOf(data); return false; }
+        el.textContent = '';
+        await load();
+        return data;
+    }
+
+    // ==========================================
+    // 카드에 안 붙은 결제
+    // ==========================================
+    function renderLoose() {
+        const pays = st.data.loose;
+        $('loose').innerHTML = pays.length ? `<div class="box">${pays.map(p => payRow(p, st.data.cards, null)).join('')}</div>`
+            : '<p class="none">이 달에는 없어요</p>';
+    }
+
+    // ==========================================
+    // 카드 설정 (더하기·고치기): 고치는 내용은 st.draft에 두고 저장할 때 보냄
+    // ==========================================
+    function draftOf(c) {
+        const colors = (st.data && st.data.colors) || ['#1D3A8A'];
+        if (!c) return { id: null, name: '', color: colors[(st.data ? st.data.cards.length : 0) % colors.length], aliases: [], basis: 'prev', start_day: 1,
+                         mode: 'amount', tiers: [], benefits: [], excludes: [], minus_cancel: true, skip_benefit: false };
+        return JSON.parse(JSON.stringify({ id: c.id, name: c.name, color: c.color, aliases: c.aliases, basis: c.basis, start_day: c.start_day, mode: c.mode,
+                                           tiers: c.tiers, benefits: c.benefits, excludes: c.excludes, minus_cancel: c.minus_cancel, skip_benefit: c.skip_benefit }));
+    }
+    function chipsHtml(list, key, placeholder) {
+        return list.map((w, i) => `<span class="c">${esc(w)}<button type="button" data-chip-x="${key}" data-i="${i}" aria-label="빼기">✕</button></span>`).join('')
+            + `<span class="add"><input data-chip-in="${key}" maxlength="20" placeholder="${esc(placeholder)}"><button type="button" data-chip-add="${key}">넣기</button></span>`;
+    }
+    // 칩 목록: 'aliases' · 'excludes' · 'shops:혜택 번호'
+    function chipList(key) {
+        const d = st.draft;
+        if (key.startsWith('shops:')) return d.benefits[Number(key.slice(6))].shops;
+        return d[key];
+    }
+    function renderEdit() {
+        const d = st.draft;
+        $('e-title').textContent = d.id ? '카드 설정' : '카드 더하기';
+        $('e-who').textContent = st.me.name;
+        $('e-delete').hidden = !d.id;
+        if (document.activeElement !== $('e-name')) $('e-name').value = d.name;
+        $('e-colors').innerHTML = st.data.colors.map(c => `<button type="button" data-color="${c}" class="${c === d.color ? 'on' : ''}" style="background:${c}" aria-label="색"></button>`).join('');
+        document.querySelector('[data-chips="aliases"]').innerHTML = chipsHtml(d.aliases, 'aliases', '예: 삼성카드');
+        document.querySelector('[data-chips="excludes"]').innerHTML = chipsHtml(d.excludes, 'excludes', '예: 상품권');
+        const sugg = st.data.card_names.filter(n => !d.aliases.includes(n));
+        $('e-sugg').innerHTML = sugg.length ? `최근 알림의 카드 이름: ${sugg.map(n => `<button type="button" data-sugg="${esc(n)}">＋ ${esc(n)}</button>`).join('')}` : '';
+        $('e-basis').querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === d.basis));
+        $('e-mode').querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === d.mode));
+        if (document.activeElement !== $('e-day')) $('e-day').value = d.start_day;
+        $('e-cancel').checked = d.minus_cancel;
+        $('e-skip').checked = d.skip_benefit;
+        $('e-tiers').hidden = d.mode !== 'amount';
+        $('e-benefits').hidden = d.mode !== 'benefit';
+        $('e-add-row').textContent = d.mode === 'amount' ? '＋ 구간 더하기' : '＋ 혜택 더하기';
+        $('e-tiers').innerHTML = d.tiers.length ? d.tiers.map((t, i) => `<div class="tier">
+            <div class="tier-h"><input class="amt" data-tier="${i}" data-f="amount" inputmode="numeric" value="${t.amount ? won(t.amount) : ''}" placeholder="300,000">원 이상
+                <button type="button" class="x" data-tier-x="${i}" aria-label="구간 빼기">✕</button></div>
+            <input class="note-in" data-tier="${i}" data-f="note" maxlength="80" value="${esc(t.note || '')}" placeholder="받는 혜택 (예: 커피 30% · 통합 할인 월 1만원)"></div>`).join('')
+            : '<p class="hint">카드사 안내의 실적 구간을 넣어 주세요. 예: 30만원 이상 · 50만원 이상</p>';
+        $('e-benefits').innerHTML = d.benefits.length ? d.benefits.map((b, i) => `<div class="tier">
+            <div class="tier-h"><input class="ic-in" data-ben="${i}" data-f="icon" maxlength="4" value="${esc(b.icon || '')}" placeholder="🎁">
+                <input data-ben="${i}" data-f="name" maxlength="20" value="${esc(b.name || '')}" placeholder="혜택 이름 (예: 스타벅스 50%)">
+                <button type="button" class="x" data-ben-x="${i}" aria-label="혜택 빼기">✕</button></div>
+            <div class="lbl">필요한 실적 <small>없으면 비워 두기</small></div>
+            <div class="row"><input data-ben="${i}" data-f="min" inputmode="numeric" value="${b.min ? won(b.min) : ''}" placeholder="300,000"><span class="small-t" style="white-space:nowrap">원 이상</span></div>
+            <div class="lbl">할인 가게 <small>할인 한도를 셀 때 (가게 이름에 이 글자가 있으면)</small></div>
+            <div class="chips">${chipsHtml(b.shops || [], `shops:${i}`, '예: 스타벅스')}</div>
+            <div class="grid3" style="margin-top:8px">
+                <label>할인율 %<input data-ben="${i}" data-f="rate" inputmode="decimal" value="${b.rate || ''}" placeholder="0"></label>
+                <label>고정 할인 원<input data-ben="${i}" data-f="fixed" inputmode="numeric" value="${b.fixed ? won(b.fixed) : ''}" placeholder="0"></label>
+                <label>월 한도 원<input data-ben="${i}" data-f="limit" inputmode="numeric" value="${b.limit ? won(b.limit) : ''}" placeholder="없음"></label>
+            </div></div>`).join('')
+            : '<p class="hint">혜택마다 필요한 실적을 넣어 주세요. 할인 가게와 월 한도를 넣으면 이번 달 할인을 어림해 한도를 세요.</p>';
+    }
+    const editView = $('edit-view');
+    editView.addEventListener('input', e => {
+        const d = st.draft, t = e.target;
+        if (t.id === 'e-name') d.name = t.value;
+        else if (t.id === 'e-day') d.start_day = digits(t.value);
+        else if (t.dataset.tier != null) {
+            const tier = d.tiers[Number(t.dataset.tier)];
+            tier[t.dataset.f] = t.dataset.f === 'amount' ? digits(t.value) : t.value;
+        } else if (t.dataset.ben != null) {
+            const b = d.benefits[Number(t.dataset.ben)], f = t.dataset.f;
+            b[f] = f === 'rate' ? (parseFloat(t.value.replace(/[^\d.]/g, '')) || 0) : ['min', 'fixed', 'limit'].includes(f) ? digits(t.value) : t.value;
+        }
+    });
+    // 금액 칸은 칸을 떠날 때 쉼표를 붙여 다시 보임
+    editView.addEventListener('focusout', e => {
+        const t = e.target;
+        if (t.matches('input[inputmode="numeric"]') && t.id !== 'e-day') t.value = digits(t.value) ? won(digits(t.value)) : '';
+    });
+    editView.addEventListener('change', e => {
+        if (e.target.id === 'e-cancel') st.draft.minus_cancel = e.target.checked;
+        if (e.target.id === 'e-skip') st.draft.skip_benefit = e.target.checked;
+    });
+    function addChip(key) {
+        const input = editView.querySelector(`[data-chip-in="${key}"]`);
+        const v = input.value.trim().replace(/\s+/g, ' ');
+        if (!v) { input.focus(); return; }
+        const list = chipList(key);
+        if (!list.includes(v)) list.push(v);
+        renderEdit();
+        const again = editView.querySelector(`[data-chip-in="${key}"]`);
+        if (again) again.focus();
+    }
+    editView.addEventListener('keydown', e => {
+        const k = e.target.dataset && e.target.dataset.chipIn;
+        if (k && e.key === 'Enter') { e.preventDefault(); addChip(k); }
+    });
+    editView.addEventListener('click', e => {
+        const d = st.draft, t = e.target;
+        const btn = t.closest('button');
+        if (!btn) return;
+        if (btn.dataset.color) { d.color = btn.dataset.color; renderEdit(); }
+        else if (btn.dataset.chipAdd) addChip(btn.dataset.chipAdd);
+        else if (btn.dataset.chipX) { chipList(btn.dataset.chipX).splice(Number(btn.dataset.i), 1); renderEdit(); }
+        else if (btn.dataset.sugg) { d.aliases.push(btn.dataset.sugg); if (!d.name.trim()) d.name = btn.dataset.sugg; renderEdit(); }
+        else if (btn.dataset.tierX) { d.tiers.splice(Number(btn.dataset.tierX), 1); renderEdit(); }
+        else if (btn.dataset.benX) { d.benefits.splice(Number(btn.dataset.benX), 1); renderEdit(); }
+        else if (btn.dataset.v && btn.closest('#e-basis')) { d.basis = btn.dataset.v; renderEdit(); }
+        else if (btn.dataset.v && btn.closest('#e-mode')) { d.mode = btn.dataset.v; renderEdit(); }
+        else if (btn.id === 'e-add-row') {
+            if (d.mode === 'amount') d.tiers.push({ amount: 0, note: '' });
+            else d.benefits.push({ name: '', icon: '', min: 0, shops: [], rate: 0, fixed: 0, limit: 0 });
+            renderEdit();
+            const ins = editView.querySelectorAll(d.mode === 'amount' ? '[data-tier][data-f="amount"]' : '[data-ben][data-f="name"]');
+            if (ins.length) ins[ins.length - 1].focus();
+        }
+    });
+    $('e-save').addEventListener('click', async () => {
+        const d = st.draft;
+        // 넣기를 누르지 않고 칸에 남긴 글자도 넣음
+        editView.querySelectorAll('[data-chip-in]').forEach(i => { const v = i.value.trim(); const l = chipList(i.dataset.chipIn); if (v && !l.includes(v)) l.push(v); });
+        const msg = $('edit-msg');
+        if (!d.name.trim()) { msg.textContent = '카드 이름을 넣어 주세요.'; return; }
+        if (!d.aliases.length) { msg.textContent = '알림에서 이 카드로 볼 이름을 하나 이상 넣어 주세요. (예: 삼성카드)'; return; }
+        const tiers = d.tiers.filter(t => t.amount > 0 || (t.note || '').trim());
+        if (tiers.some(t => !t.amount)) { msg.textContent = '구간 금액을 넣어 주세요.'; return; }
+        const benefits = d.benefits.filter(b => (b.name || '').trim() || b.min || b.shops.length);
+        if (benefits.some(b => !(b.name || '').trim())) { msg.textContent = '혜택 이름을 넣어 주세요.'; return; }
+        const body = { action: d.id ? 'edit' : 'add', id: d.id || undefined, name: d.name.trim(), color: d.color, aliases: d.aliases, basis: d.basis,
+                       start_day: d.start_day || 1, mode: d.mode, tiers, benefits, excludes: d.excludes, minus_cancel: d.minus_cancel, skip_benefit: d.skip_benefit };
+        $('e-save').disabled = true;
+        const { status, data } = await act(body);
+        $('e-save').disabled = false;
+        if (status !== 200) { msg.textContent = msgOf(data); return; }
+        msg.textContent = '';
+        const id = d.id || data.id;
+        st.draft = null;
+        history.replaceState({ cards: 1 }, '', `#c${id}`);
+        await load();
+    });
+    $('e-delete').addEventListener('click', async () => {
+        const d = st.draft;
+        if (!confirm(`'${d.name}' 카드를 지울까요?\n카드 설정만 지워지고 읽은 결제는 그대로 남아요.`)) return;
+        const { status, data } = await act({ action: 'delete', id: d.id });
+        if (status !== 200) { $('edit-msg').textContent = msgOf(data); return; }
+        st.draft = null;
+        history.replaceState(null, '', location.pathname);
+        await load();
+    });
+
+    // ==========================================
+    // 설정
+    // ==========================================
+    function renderSet() {
+        const s = st.data.settings;
+        document.querySelectorAll('[data-set]').forEach(i => { i.checked = !!s[i.dataset.set]; });
+        const cards = st.data.cards;
+        $('order-box').hidden = cards.length < 2;
+        $('order').innerHTML = cards.map((c, i) => `<div class="ord"><span class="chip-ic" style="background:${esc(c.color)}"></span><span class="n">${esc(c.name)}</span>
+            <button type="button" data-up="${i}" ${i ? '' : 'disabled'} aria-label="위로">↑</button><button type="button" data-down="${i}" ${i < cards.length - 1 ? '' : 'disabled'} aria-label="아래로">↓</button></div>`).join('');
+    }
+    $('set-view').addEventListener('change', e => {
+        const k = e.target.dataset.set;
+        if (k) send({ action: 'settings', [k]: e.target.checked });
+    });
+    $('order').addEventListener('click', e => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        const ids = st.data.cards.map(c => c.id);
+        const i = Number(b.dataset.up ?? b.dataset.down), j = b.dataset.up != null ? i - 1 : i + 1;
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+        send({ action: 'reorder', ids });
+    });
+
+    // 앱의 뒤로 단추: 목록이 아니면 한 단계 뒤로
+    window.appBusy = () => st.view === 'edit';
+    window.ledgerBack = () => {
+        if (st.openPay != null) { st.openPay = null; render(); return true; }
+        if (st.view !== 'list') { back(); return true; }
+        return false;
+    };
+
+    load();
+})();

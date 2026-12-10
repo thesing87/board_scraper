@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>카드</title>
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23534AB7'/%3E%3Crect x='7' y='10' width='18' height='12' rx='2' fill='white'/%3E%3Crect x='7' y='13' width='18' height='3' fill='%23534AB7'/%3E%3C/svg%3E">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#F4F5F7">
+    <link rel="stylesheet" href="/cards.css">
+    <link rel="stylesheet" href="/nav.css">
+    <script src="/nav.js" defer></script>
+    <script src="/cards.js" defer></script>
+</head>
+<body>
+    <!-- 카드 실적 (cards.py, /api/ledger/cards): 가계부 계정마다 내 카드만. 휴대폰이 읽은 카드 결제 알림으로 카드마다 실적을 셈 -->
+    <header class="site-top" data-no-share>
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <span class="site-top-mark" style="background:#534AB7" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 10h18"></path></svg></span>
+                <h1>카드</h1>
+            </div>
+        </div>
+        <nav class="site-nav" data-current="card"></nav>
+    </header>
+
+    <main class="page">
+        <section class="box auth" id="auth" hidden>
+            <form id="login-form" autocomplete="on">
+                <b>가계부 계정으로 로그인</b>
+                <input id="login-name" name="username" autocomplete="username" placeholder="이름" maxlength="20">
+                <input id="login-pw" type="password" autocomplete="current-password" placeholder="비밀번호">
+                <button type="submit" class="primary">로그인</button>
+                <p class="hint">처음이면 <a href="/ledger/">가계부</a>에서 가입을 요청해 주세요.</p>
+            </form>
+            <p class="msg" id="auth-msg" role="alert"></p>
+        </section>
+
+        <div id="app" hidden>
+            <!-- 카드 목록 (이번 달) -->
+            <div id="list-view">
+                <div class="top">
+                    <b>내 카드 <span class="me" id="me"></span></b>
+                    <span class="month"><button type="button" class="mbtn" id="prev" aria-label="이전 달">‹</button><span id="month-label"></span><button type="button" class="mbtn" id="next" aria-label="다음 달">›</button></span>
+                    <button type="button" class="ibtn" id="set-btn" aria-label="카드 설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
+                </div>
+                <div class="sum" id="sum"></div>
+                <div id="cards"></div>
+                <div id="loose-note"></div>
+                <button type="button" class="add-card" id="add-btn">＋ 카드 더하기</button>
+                <p class="msg" id="list-msg" role="alert"></p>
+            </div>
+
+            <!-- 카드 하나: 그 달 실적·혜택·결제 -->
+            <div id="detail-view" hidden>
+                <div class="top"><button type="button" class="back" data-back>‹</button><b id="d-name"></b><button type="button" class="small" id="d-edit">설정</button></div>
+                <div id="detail"></div>
+                <p class="msg" id="detail-msg" role="alert"></p>
+            </div>
+
+            <!-- 카드에 붙지 않은 결제 -->
+            <div id="loose-view" hidden>
+                <div class="top"><button type="button" class="back" data-back>‹</button><b>카드에 안 붙은 결제</b></div>
+                <p class="hint">알림에 카드 이름이 없거나 어느 카드의 이름과도 맞지 않은 결제예요. 카드를 고르면 그 카드 실적에 들어가요.
+                    자주 나오는 이름이면 카드 설정의 '알림 속 카드 이름'에 넣어 두세요.</p>
+                <div id="loose"></div>
+            </div>
+
+            <!-- 카드 설정 (더하기·고치기) -->
+            <div id="edit-view" hidden>
+                <div class="top"><button type="button" class="back" data-back>‹</button><b id="e-title">카드 더하기</b><button type="button" class="small primary" id="e-save">저장</button></div>
+                <p class="note lock">🔒 <span id="e-who"></span>님만 보는 카드예요</p>
+                <section class="box">
+                    <div class="lbl first">카드 이름</div>
+                    <input id="e-name" maxlength="20" placeholder="예: 삼성카드 taptap O">
+                    <div class="colors" id="e-colors"></div>
+                    <div class="lbl">알림에서 이 카드로 볼 이름 <small>알림의 카드 이름·보낸 곳·글에서 찾아요</small></div>
+                    <div class="chips" data-chips="aliases"></div>
+                    <div class="sugg" id="e-sugg"></div>
+                    <div class="lbl">실적 기준</div>
+                    <div class="seg" id="e-basis"><button type="button" data-v="prev">전월 실적</button><button type="button" data-v="this">이번 달 실적</button></div>
+                    <div class="row small-t">매달 <input id="e-day" class="num-s" inputmode="numeric" maxlength="2"> 일부터 한 달</div>
+                </section>
+                <section class="box">
+                    <div class="lbl first">실적 나누기</div>
+                    <div class="seg" id="e-mode"><button type="button" data-v="amount">금액별</button><button type="button" data-v="benefit">혜택별</button></div>
+                    <div id="e-tiers"></div>
+                    <div id="e-benefits"></div>
+                    <button type="button" class="small wide" id="e-add-row"></button>
+                </section>
+                <section class="box">
+                    <div class="lbl first">실적에서 뺄 가게 <small>가게 이름에 이 글자가 있으면</small></div>
+                    <div class="chips" data-chips="excludes"></div>
+                    <label class="tog"><span>취소한 결제는 실적에서 빼기</span><input type="checkbox" class="sw" id="e-cancel"></label>
+                    <label class="tog"><span>혜택 가게 결제는 실적에서 빼기<small>카드사 조건에 '할인받은 금액 제외'가 있을 때</small></span><input type="checkbox" class="sw" id="e-skip"></label>
+                </section>
+                <button type="button" class="danger wide" id="e-delete" hidden>이 카드 지우기</button>
+                <p class="msg" id="edit-msg" role="alert"></p>
+            </div>
+
+            <!-- 카드 탭 설정 -->
+            <div id="set-view" hidden>
+                <div class="top"><button type="button" class="back" data-back>‹</button><b>카드 설정</b></div>
+                <section class="box">
+                    <div class="lbl first">알림 <small>내 휴대폰에만 (금액 인식 알림을 켰을 때)</small></div>
+                    <label class="tog"><span>결제 알림에 카드 실적 한 줄<small>'삼성카드 · 이번 달 41만 원 — 50만까지 8.7만 원'</small></span><input type="checkbox" class="sw" data-set="line"></label>
+                    <label class="tog"><span>실적을 채우면 알림<small>구간·혜택 실적을 넘긴 결제에서 한 번</small></span><input type="checkbox" class="sw" data-set="goal"></label>
+                    <div class="lbl">홈</div>
+                    <label class="tog"><span>홈 탭에 '이번 달 카드 실적' 카드</span><input type="checkbox" class="sw" data-set="home"></label>
+                    <p class="hint in-app-only">위쪽 '카드' 탭은 홈 › 설정에서 숨길 수 있어요.</p>
+                </section>
+                <section class="box" id="order-box">
+                    <div class="lbl first">카드 순서 <small>알림 이름이 여러 카드에 맞으면 위의 카드로</small></div>
+                    <div id="order"></div>
+                </section>
+                <p class="msg" id="set-msg" role="alert"></p>
+            </div>
+        </div>
+    </main>
+</body>
+</html>

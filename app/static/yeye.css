@@ -167,3 +167,14 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .mchip.alarm.soon { background: var(--pop); color: #3D2C00; }
 .mchip.to { background: #E3EDFC; color: #1D4E9E; }
 .mchip.chk { background: #E1F5EE; color: var(--green); }
+
+/* 카드 실적: 카드마다 한 줄 (이름 · 막대 · 남은 금액) */
+.pc { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; }
+.pc .n { width: 92px; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pc .n i { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto; }
+.pc .pbar { flex: 1; height: 7px; border-radius: 999px; background: var(--soft); position: relative; overflow: hidden; }
+.pc .pbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: #FFD43B; }
+.pc .pbar i.done { background: #5DCAA5; }
+.pc .v { flex: 0 0 auto; min-width: 96px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc .v b { color: var(--text); }
+.pc .v b.ok { color: #085041; }

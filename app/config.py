@@ -92,10 +92,6 @@ INSECURE_ADMIN_PASSWORDS = {'', 'admin1234'}
 # 대시보드 포트가 프록시를 거치지 않고 인터넷에 열려 있으면 이 값을 켜지 말 것 (헤더를 꾸며 잠금을 피할 수 있음)
 TRUST_PROXY_HEADERS = os.environ.get('TRUST_PROXY_HEADERS', '0').strip() == '1'
 DDNS_URL = os.environ.get('DDNS_URL')
-# 카드 결제 메일을 읽을 네이버 계정 (app/card_mail.py). 비밀번호는 네이버 로그인 암호가 아닌 애플리케이션 비밀번호
-NAVER_MAIL_USER = (os.environ.get('NAVER_MAIL_USER') or '').strip()
-NAVER_MAIL_APP_PASSWORD = (os.environ.get('NAVER_MAIL_APP_PASSWORD') or '').strip()
-CARD_MAIL_FOLDER = (os.environ.get('CARD_MAIL_FOLDER') or 'INBOX').strip()
 # 아파트 실거래가 (app/apt_trades.py): 공공데이터포털에서 받은 '국토교통부 아파트 매매 실거래가 상세 자료' 인증키.
 # 없으면 수집하지 않음. 수집 간격(시간)과 처음 등록한 단지의 지난 거래를 채우는 개월 수
 APT_API_KEY = (os.environ.get('APT_API_KEY') or '').strip()

@@ -408,15 +408,15 @@ try:
     js("localStorage.removeItem('dashboard_layout_v1')")
     d.get(BASE + '/')
     wait(lambda: vis('card-stocks') and len(shown_movers()) == 3)
-    # 기본 배치에서 카드 혜택 바로 다음
+    # 기본 배치에서 유지비 바로 다음
     order = js("return [...document.querySelectorAll('#dash-grid > .card')].sort((a, b) => +a.style.order - +b.style.order).map(c => c.id)")
-    assert order.index('card-stocks') == order.index('card-benefit') + 1, order
-    # 예전에 저장한 배치가 있어도 카드 혜택 다음에 끼어듦
-    js("localStorage.setItem('dashboard_layout_v1', JSON.stringify([{id: 'card-ev', w: 5, h: null}, {id: 'card-benefit', w: 5, h: null}, {id: 'card-board', w: 7, h: null}]))")
+    assert order.index('card-stocks') == order.index('card-ev') + 1, order
+    # 예전에 저장한 배치가 있어도 유지비 다음에 끼어듦
+    js("localStorage.setItem('dashboard_layout_v1', JSON.stringify([{id: 'card-ev', w: 5, h: null}, {id: 'card-apt', w: 5, h: null}, {id: 'card-board', w: 7, h: null}]))")
     d.get(BASE + '/')
     wait(lambda: vis('card-stocks'))
     order = js("return [...document.querySelectorAll('#dash-grid > .card')].sort((a, b) => +a.style.order - +b.style.order).map(c => c.id)")
-    assert order[:4] == ['card-ev', 'card-benefit', 'card-stocks', 'card-board'], order
+    assert order[:4] == ['card-ev', 'card-stocks', 'card-apt', 'card-board'], order
     assert js("return document.documentElement.scrollWidth <= innerWidth")
     js("document.getElementById('card-stocks').scrollIntoView()"); time.sleep(.3)
     d.save_screenshot(os.path.join(SHOTS, '5_dashboard.png'))

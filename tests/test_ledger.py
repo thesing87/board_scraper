@@ -73,8 +73,8 @@ assert call('/api/ledger/admin', cookie=user)[0] == 404 and call('/api/ledger/ad
 assert login('홍길동', 'pw34')[0] == 401   # 거절된 요청은 지워짐
 web_server._clear_auth_failures('127.0.0.1')
 
-# ---- 지은은 가계부만: 다른 관리 기능(카드 등)은 쿠키로 열리지 않음
-assert call('/api/card', {'action': 'list', 'password': ''}, cookie=user)[0] == 401
+# ---- 지은은 가계부만: 다른 관리 기능(유지비 저장 등)은 쿠키로 열리지 않음
+assert call('/api/ev', {'action': 'list', 'password': ''}, cookie=user)[0] == 401
 web_server._clear_auth_failures('127.0.0.1')
 
 # ---- 소비형태: 처음 6개, 누구나 추가(색 필수)·바꾸기

@@ -28,7 +28,7 @@
     const st = { me: null, app: null, ordering: false };
     // 카드 순서 (이 기기, localStorage home_cards: 'duty,spend,inbox,recent')
     // 메모 카드는 맨 앞 (저장한 순서가 있어도 새 카드라 맨 위에 들어감)
-    const CARDS = ['memo', 'duty', 'spend', 'stocks', 'inbox', 'recent', 'sudoku'], ORDER_KEY = 'home_cards';
+    const CARDS = ['memo', 'duty', 'spend', 'cards', 'stocks', 'inbox', 'recent', 'sudoku'], ORDER_KEY = 'home_cards';
     function cardOrder() {
         const order = [...new Set(storageGet(ORDER_KEY, '').split(',').filter(k => CARDS.includes(k)))];
         // 저장한 순서에 없는 카드(나중에 생긴 카드)는 기본 순서에서 바로 앞 카드 뒤에
@@ -130,6 +130,7 @@
         renderDuty(data.duty);
         renderLedger(data.ledger);
         renderMemo(data.memo);
+        renderPerf(data.cards);
         renderGame();
         loadStocks(!!staleAt);
         renderOrdering();
@@ -278,6 +279,22 @@
     }
 
     // ==========================================
+    // 카드 실적: 내 카드마다 이번 기간 실적 막대 · 다음 목표까지 남은 금액 (서버 cards.home, 카드가 없거나 끄면 null)
+    // ==========================================
+    function renderPerf(pc) {
+        st.perfShown = !!(pc && pc.cards && pc.cards.length);
+        if (!st.perfShown) return;
+        const short = n => n >= 10000 && n % 1000 === 0 ? `${n / 10000}만` : won(n);
+        $('perf-body').innerHTML = pc.cards.map(c => {
+            const goal = c.next || c.top;
+            const pct = goal ? Math.min(100, c.perf / goal * 100) : 0;
+            const v = c.done ? '<b class="ok">채움 ✓</b>' : c.next ? `${short(c.next)}까지 <b>${won(c.left)}</b>` : `<b>${won(c.perf)}원</b>`;
+            return `<div class="pc"><span class="n"><i style="background:${esc(c.color)}"></i>${esc(c.name)}</span>
+                <span class="pbar"><i class="${c.done ? 'done' : ''}" style="width:${goal ? pct : 0}%"></i></span><span class="v">${v}</span></div>`;
+        }).join('');
+    }
+
+    // ==========================================
     // 카드 순서 바꾸기: ⋮⋮를 끌어 옮기고 '완료' (놓을 때마다 이 기기에 저장)
     // ==========================================
     // 하던 스도쿠 판 (이 기기에 저장된 것). 판이 없거나 games.js를 못 읽었으면 카드를 숨김
@@ -295,7 +312,8 @@
         $('order-bar').hidden = !st.ordering;
         $('order-btn').hidden = st.ordering;
         $('inbox-card').hidden = !st.ordering && !st.inboxN;   // 확인할 결제가 없으면 숨김 (순서 바꿀 때는 보임)
-        $('game-card').hidden = !st.ordering && !st.gamePlaying;   // 하던 스도쿠 판이 없으면 숨김 (순서 바꿀 때는 보임)
+        $('game-card').hidden = !st.ordering && !st.gamePlaying;
+        $('perf-card').hidden = !st.ordering && !st.perfShown;   // 카드 탭에 카드가 없으면 숨김 (순서 바꿀 때는 보임)   // 하던 스도쿠 판이 없으면 숨김 (순서 바꿀 때는 보임)
         // 메모가 없으면 숨김 (순서 바꿀 때는 보임), 메모 설정에서 끈 기기는 늘 숨김
         $('memo-card').hidden = storageGet('home_memo_hidden', '') === '1' || (!st.ordering && !st.memoShown);
     }
@@ -413,6 +431,11 @@
             $('ph-ledger-s').textContent = offL ? '휴대폰 알림 권한이 꺼져 있어요 · 껐다 켜면 물어봐요' : '다른 사람이 가계부 기록을 넣거나 고치거나 지우면 알려 줘요';
             $('ph-ledger-s').className = offL ? 'bad' : '';
         }
+        // 위쪽 '카드' 탭 보이기 (1.54부터)
+        let cardTab = null;
+        try { cardTab = window.LedgerApp.cardTab ? window.LedgerApp.cardTab() : null; } catch (e) { cardTab = null; }
+        $('tabs-card').hidden = cardTab == null;
+        if (cardTab != null) $('ph-cardtab').checked = !!cardTab;
         if ($('notify-card').hidden) return;
         $('ph-access-s').textContent = s.access ? `켜짐${s.battery ? ' · 배터리 제한 없음' : ' · 배터리 절약이 켜져 있어요'}` : '꺼짐 · 눌러서 켜 주세요';
         $('ph-access-s').className = s.access ? 'ok' : 'bad';
@@ -426,6 +449,9 @@
     });
     $('ph-ledger').addEventListener('change', e => {
         try { window.LedgerApp.setLedgerPushOn(e.target.checked); } catch (err) { /* 예전 앱 */ }
+    });
+    $('ph-cardtab').addEventListener('change', e => {
+        try { window.LedgerApp.setCardTab(e.target.checked); } catch (err) { /* 예전 앱 */ }
     });
     $('ph-duty').addEventListener('change', e => {
         try { window.LedgerApp.setDutyPushOn(e.target.checked); } catch (err) { /* 예전 앱 */ }

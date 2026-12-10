@@ -1,0 +1,502 @@
+"""카드 실적 (/cards/, YeYe홈 앱의 '카드' 탭): 휴대폰이 읽은 카드 결제 알림으로 카드마다 그 달 쓴 금액과 실적을 셈.
+표는 storage.py 스키마(cards·card_payments·card_settings)에 있고 같은 DB 파일을 씀.
+
+- 사람마다 따로: 가계부 계정마다 카드 목록·실적·설정이 따로이고, 내 휴대폰에서 읽은 결제만 내 카드에 셈 (관리자도 남의 것은 못 봄)
+- 결제는 가계부 확인 대기함에 들어오는 알림 (ledger_inbox)을 card_payments에 옮겨 둠 (sync_user). 확정해서 대기함에서 지워져도 남고,
+  버리면 빠지고(discarded) 되살리면 다시 셈. 같은 결제로 묶인 알림은 대표 알림 하나
+- 카드에 붙이기: 카드마다 '알림에서 이 카드로 볼 이름'(aliases). 먼저 알림의 카드 이름·보낸 곳에서, 없으면 알림 글 전체에서 찾고,
+  카드 순서대로 처음 맞는 카드. 결제마다 직접 다른 카드로 옮기거나(assigned, 0이면 카드 없음) 실적에서 빼거나 넣을 수 있음(excluded)
+- 실적 기간: 매달 start_day일부터 한 달. basis 'prev'(전월 실적: 이번 기간 실적이 다음 달 혜택) · 'this'(이번 달 실적)
+- 실적 나누기: mode 'amount'(금액별 구간 tiers [{amount, note}]) · 'benefit'(혜택별 benefits [{name, icon, min, shops, rate, fixed, limit}])
+- 실적 = 결제 합 − 취소(minus_cancel) − 실적에서 뺄 가게(excludes)·혜택 가게(skip_benefit)의 결제
+- 예전 '카드 혜택 한도'(/card/, 삼성카드 메일) 기록은 card_benefits 등에 그대로 두고 더 쓰지 않음
+"""
+import json
+import re
+from datetime import date, datetime, timedelta
+
+from storage import _db, _now
+
+NAME_MAX = 20
+ALIAS_MAX = 20
+ALIASES_MAX = 8
+CARDS_MAX = 20
+TIERS_MAX = 8
+BENEFITS_MAX = 12
+SHOPS_MAX = 12
+NOTE_MAX = 80
+AMOUNT_MAX = 10 ** 9
+RECENT_NAMES_DAYS = 90
+COLORS = ('#1D3A8A', '#0F6E56', '#A32D2D', '#534AB7', '#B45309', '#111827', '#D4537E', '#378ADD')
+COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
+MONTH_RE = re.compile(r'^\d{4}-\d{2}$')
+TEST_WORD = '가계부 연결 시험'   # ledger.TEST_NOTICE ('시험 알림 보내기')는 세지 않음
+SETTINGS = ('line', 'goal', 'home')   # 결제 알림에 실적 한 줄 · 실적 채움 알림 · 홈 카드
+
+
+class CardError(ValueError):
+    """사용자에게 그대로 보여 줄 거절 이유"""
+
+
+def _key(s):
+    """견줄 글자: 띄어쓰기를 빼고 대소문자 무시"""
+    return ''.join(str(s or '').split()).casefold()
+
+
+def _won(n):
+    return f'{n:,}원'
+
+
+def _short(n):
+    """30만 · 1.5만 · 8,000 (구간 표시용)"""
+    if n >= 10000 and n % 1000 == 0:
+        v = n / 10000
+        return f'{v:g}만'
+    return f'{n:,}'
+
+
+# ==========================================
+# 대기함 → 카드 결제 옮기기
+# ==========================================
+def sync_user(conn, user_id):
+    """그 사람의 대기함(대표 알림)을 card_payments에 맞춤. 묶여 대표가 아니게 된 알림의 결제는 지움.
+    대기함에서 확정해 지운 결제는 마지막 내용 그대로 남음 (그래서 확정 전에 불러야 함)"""
+    rows = conn.execute("SELECT * FROM ledger_inbox WHERE user_id = ? ORDER BY id", (user_id,)).fetchall()
+    kids = {}
+    for r in rows:
+        if r['merged_into'] is not None:
+            kids.setdefault(r['merged_into'], []).append(r)
+    for r in rows:
+        if r['merged_into'] is not None:
+            conn.execute("DELETE FROM card_payments WHERE inbox_id = ?", (r['id'],))
+            continue
+        group = [r] + kids.get(r['id'], [])
+        raw = '\n'.join(g['raw'] for g in group)
+        if TEST_WORD in raw:
+            continue
+        source = ' · '.join(dict.fromkeys(g['source'] for g in group if g['source']))
+        conn.execute("""INSERT INTO card_payments(user_id, inbox_id, amount, merchant, card, source, raw, used_on, used_time, is_cancel,
+                                                  discarded, created_at)
+                        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(inbox_id) DO UPDATE SET amount = excluded.amount, merchant = excluded.merchant, card = excluded.card,
+                            source = excluded.source, raw = excluded.raw, used_on = excluded.used_on, used_time = excluded.used_time,
+                            is_cancel = excluded.is_cancel, discarded = excluded.discarded""",
+                     (user_id, r['id'], r['amount'], r['merchant'], r['card'], source[:100], raw[:1000], r['used_on'], r['used_time'] or '',
+                      r['is_cancel'], 1 if r['discarded_at'] else 0, r['created_at']))
+
+
+def sync_all(conn):
+    """처음 한 번: 지금 대기함에 있는 결제를 모두 옮김 (그전에 확정한 결제는 대기함에 없어 셀 수 없음)"""
+    for r in conn.execute("SELECT DISTINCT user_id FROM ledger_inbox").fetchall():
+        sync_user(conn, r['user_id'])
+
+
+# ==========================================
+# 카드 · 실적 계산
+# ==========================================
+def _card_dict(r):
+    return {'id': r['id'], 'name': r['name'], 'color': r['color'], 'aliases': json.loads(r['aliases'] or '[]'),
+            'basis': r['basis'], 'start_day': r['start_day'], 'mode': r['mode'],
+            'tiers': json.loads(r['tiers'] or '[]'), 'benefits': json.loads(r['benefits'] or '[]'),
+            'excludes': json.loads(r['excludes'] or '[]'), 'minus_cancel': bool(r['minus_cancel']), 'skip_benefit': bool(r['skip_benefit'])}
+
+
+def _cards(conn, user_id):
+    return [_card_dict(r) for r in conn.execute("SELECT * FROM cards WHERE user_id = ? ORDER BY position, id", (user_id,))]
+
+
+def match_card(cards, pay):
+    """결제가 붙는 카드 id (없으면 None). 직접 고른 카드가 먼저 (0이면 카드 없음)"""
+    if pay['assigned'] is not None:
+        return pay['assigned'] if any(c['id'] == pay['assigned'] for c in cards) else None
+    head = _key(f"{pay['card']} {pay['source']}")
+    for text in (head, _key(pay['raw'])):
+        for c in cards:
+            if any(_key(a) and _key(a) in text for a in c['aliases']):
+                return c['id']
+    return None
+
+
+def _shop_hit(merchant, shops):
+    m = _key(merchant)
+    return bool(m) and any(_key(s) and _key(s) in m for s in shops)
+
+
+def _benefit_shops(card):
+    return [s for b in card['benefits'] for s in b.get('shops', [])]
+
+
+def auto_excluded(card, pay):
+    """설정으로 실적에서 빠지는 결제인지 (뺄 가게 · 혜택 가게를 빼기)"""
+    if _shop_hit(pay['merchant'], card['excludes']):
+        return True
+    return card['skip_benefit'] and _shop_hit(pay['merchant'], _benefit_shops(card))
+
+
+def is_excluded(card, pay):
+    if pay['excluded'] is not None:
+        return bool(pay['excluded'])
+    return auto_excluded(card, pay)
+
+
+def _shift_month(month, n):
+    y, m = int(month[:4]), int(month[5:7]) + n
+    y, m = y + (m - 1) // 12, (m - 1) % 12 + 1
+    return f'{y:04d}-{m:02d}'
+
+
+def period(card, month):
+    """그 달(YYYY-MM)의 실적 기간 [start, end) (date)"""
+    d = card['start_day']
+    start = date(int(month[:4]), int(month[5:7]), d)
+    nxt = _shift_month(month, 1)
+    return start, date(int(nxt[:4]), int(nxt[5:7]), d)
+
+
+def month_of(card, day):
+    """그날이 들어가는 실적 기간의 달"""
+    month = day.strftime('%Y-%m')
+    return month if day.day >= card['start_day'] else _shift_month(month, -1)
+
+
+def _signed(card, pay):
+    """실적에 더하는 금액 (취소는 빼기, minus_cancel이 꺼져 있으면 취소는 0)"""
+    if pay['is_cancel']:
+        return -pay['amount'] if card['minus_cancel'] else 0
+    return pay['amount']
+
+
+def _period_pays(card, pays, month):
+    start, end = period(card, month)
+    s, e = start.isoformat(), end.isoformat()
+    return [p for p in pays if s <= p['used_on'] < e]
+
+
+def perf_of(card, pays, month):
+    """그 달 기간의 (쓴 금액, 실적에서 뺀 금액, 실적). pays는 이 카드에 붙은 결제"""
+    used = excl = perf = 0
+    for p in _period_pays(card, pays, month):
+        used += -p['amount'] if p['is_cancel'] else p['amount']
+        v = _signed(card, p)
+        if is_excluded(card, p):
+            excl += v
+        else:
+            perf += v
+    return used, excl, max(0, perf)
+
+
+def _perf(card, pays, month):
+    return perf_of(card, pays, month)[2]
+
+
+def _goals(card):
+    """실적 목표 금액들 (작은 것부터, 0 뺌)"""
+    if card['mode'] == 'amount':
+        return sorted({t['amount'] for t in card['tiers'] if t['amount'] > 0})
+    return sorted({b['min'] for b in card['benefits'] if b.get('min', 0) > 0})
+
+
+def _discount(card, benefit, pays, month):
+    """혜택 가게 결제로 어림한 할인 (한도까지)"""
+    hits = [p for p in _period_pays(card, pays, month) if _shop_hit(p['merchant'], benefit.get('shops', []))]
+    total = sum((-1 if p['is_cancel'] else 1) * p['amount'] for p in hits) * benefit.get('rate', 0) / 100
+    if benefit.get('fixed') and any(not p['is_cancel'] for p in hits):
+        total += benefit['fixed']
+    total = max(0, int(total))
+    return min(total, benefit['limit']) if benefit.get('limit') else total, len(hits)
+
+
+def summary(card, pays, month, today):
+    """카드 한 장의 그 달 실적 요약"""
+    used, excl, perf = perf_of(card, pays, month)
+    start, end = period(card, month)
+    prev = _perf(card, pays, _shift_month(month, -1))
+    goals = _goals(card)
+    nxt = next((g for g in goals if g > perf), None)
+    out = {'month': month, 'start': start.isoformat(), 'end': (end - timedelta(days=1)).isoformat(),
+           'used': used, 'excluded': excl, 'perf': perf, 'prev_perf': prev, 'count': len(_period_pays(card, pays, month)),
+           'goals': goals, 'reached': [g for g in goals if g <= perf], 'next': nxt, 'left': (nxt - perf) if nxt else 0,
+           'top': goals[-1] if goals else 0, 'days_left': max(0, (end - today).days) if start <= today < end else None}
+    # 지금 받는 혜택의 기준 실적: 전월 실적이면 지난 기간, 이번 달 실적이면 이번 기간
+    active_perf = prev if card['basis'] == 'prev' else perf
+    if card['mode'] == 'amount':
+        out['tiers'] = [{**t, 'met': perf >= t['amount'], 'active': active_perf >= t['amount']}
+                        for t in sorted(card['tiers'], key=lambda t: t['amount'])]
+    else:
+        out['benefits'] = []
+        for b in card['benefits']:
+            active = active_perf >= b.get('min', 0)
+            disc, hits = _discount(card, b, pays, month) if b.get('shops') else (0, 0)
+            out['benefits'].append({**b, 'met': perf >= b.get('min', 0), 'left': max(0, b.get('min', 0) - perf),
+                                    'active': active, 'discount': disc if active else 0, 'hits': hits})
+    return out
+
+
+def _pay_dict(p):
+    return {k: p[k] for k in ('id', 'amount', 'merchant', 'card', 'source', 'used_on', 'used_time', 'assigned', 'excluded')} | {
+        'cancel': bool(p['is_cancel']), 'pending': p['inbox_id'] is not None and p['in_inbox']}
+
+
+def _pays(conn, user_id):
+    return conn.execute("""SELECT p.*, EXISTS(SELECT 1 FROM ledger_inbox i WHERE i.id = p.inbox_id) AS in_inbox FROM card_payments p
+                           WHERE p.user_id = ? AND p.discarded = 0 ORDER BY p.used_on DESC, p.used_time DESC, p.id DESC""",
+                        (user_id,)).fetchall()
+
+
+def _settings(conn, user_id):
+    r = conn.execute("SELECT * FROM card_settings WHERE user_id = ?", (user_id,)).fetchone()
+    return {k: bool(r[k]) if r else True for k in SETTINGS}
+
+
+def state(user, month=None):
+    """카드 탭: 내 카드마다 그 달 실적과 결제, 카드에 붙지 않은 결제, 알림에 나온 카드 이름, 설정"""
+    today = date.today()
+    if month and not MONTH_RE.fullmatch(month):
+        raise CardError('달이 올바르지 않아요.')
+    with _db() as conn:
+        cards = _cards(conn, user['id'])
+        pays = _pays(conn, user['id'])
+        settings = _settings(conn, user['id'])
+        since = (today - timedelta(days=RECENT_NAMES_DAYS)).isoformat()
+        names = [r['card'] for r in conn.execute("""SELECT card, MAX(used_on) AS last FROM card_payments
+                                                    WHERE user_id = ? AND card != '' AND used_on >= ? GROUP BY card ORDER BY last DESC""",
+                                                 (user['id'], since))]
+    month = month or today.strftime('%Y-%m')
+    by_card = {c['id']: [] for c in cards}
+    loose = []
+    for p in pays:
+        cid = match_card(cards, p)
+        (by_card[cid] if cid else loose).append(p)
+    out = []
+    for c in cards:
+        # 기간이 1일에 시작하지 않는 카드는 오늘이 든 기간을 '이번 달'로
+        m = month if month != today.strftime('%Y-%m') else month_of(c, today)
+        s = summary(c, by_card[c['id']], m, today)
+        out.append({**c, 'summary': s, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p)}
+                                                    for p in _period_pays(c, by_card[c['id']], m)]})
+    first, last = f'{month}-01', f'{_shift_month(month, 1)}-01'
+    return {'month': month, 'today': today.isoformat(), 'cards': out, 'settings': settings, 'card_names': names, 'colors': list(COLORS),
+            'loose': [_pay_dict(p) for p in loose if first <= p['used_on'] < last]}
+
+
+def home(user):
+    """홈 탭 카드: 실적을 정한 카드마다 이번 기간 실적·남은 금액 (홈 카드를 껐거나 카드가 없으면 None)"""
+    today = date.today()
+    with _db() as conn:
+        if not _settings(conn, user['id'])['home']:
+            return None
+        cards = _cards(conn, user['id'])
+        if not cards:
+            return None
+        pays = _pays(conn, user['id'])
+    items = []
+    for c in cards:
+        mine = [p for p in pays if match_card(cards, p) == c['id']]
+        s = summary(c, mine, month_of(c, today), today)
+        items.append({'id': c['id'], 'name': c['name'], 'color': c['color'], 'perf': s['perf'], 'next': s['next'], 'left': s['left'],
+                      'top': s['top'], 'done': bool(s['goals']) and s['next'] is None})
+    return {'cards': items}
+
+
+# ==========================================
+# 결제 알림에 붙일 실적 한 줄 (앱 1.54부터 금액 인식 알림에)
+# ==========================================
+def notice_line(user_id, inbox_id):
+    """대기함에 넣은 결제의 카드 실적: {card, line, ratio, reached} 또는 None (카드에 안 붙었거나 끔).
+    reached: 이 결제로 새로 채운 목표가 있으면 '🎉 …' (실적 채움 알림을 껐으면 '')"""
+    today = date.today()
+    with _db() as conn:
+        settings = _settings(conn, user_id)
+        if not settings['line'] and not settings['goal']:
+            return None
+        cards = _cards(conn, user_id)
+        if not cards:
+            return None
+        pays = _pays(conn, user_id)
+    pay = next((p for p in pays if p['inbox_id'] == inbox_id), None)
+    if not pay:
+        return None
+    cid = match_card(cards, pay)
+    if not cid:
+        return None
+    card = next(c for c in cards if c['id'] == cid)
+    mine = [p for p in pays if match_card(cards, p) == cid]
+    try:
+        month = month_of(card, date.fromisoformat(pay['used_on']))
+    except ValueError:
+        return None
+    s = summary(card, mine, month, today)
+    before = _perf(card, [p for p in mine if p['id'] != pay['id']], month)
+    label = '이번 달' if month == month_of(card, today) else f'{int(month[5:])}월'
+    if not s['goals']:
+        line = f"{card['name']} · {label} {_won(s['perf'])}"
+    elif s['next'] is None:
+        line = f"{card['name']} · {label} {_won(s['perf'])} — 실적 모두 채움 ✓"
+    else:
+        line = f"{card['name']} · {label} {_won(s['perf'])} — {_short(s['next'])}까지 {_won(s['left'])}"
+    new = [g for g in s['goals'] if before < g <= s['perf']]
+    reached = ''
+    if new and settings['goal']:
+        rest = f" · 다음 {_short(s['next'])}까지 {_won(s['left'])}" if s['next'] else ''
+        reached = f"🎉 {card['name']} {label} 실적 {_short(new[-1])}원 채움{rest}"
+    ratio = min(1.0, s['perf'] / s['next']) if s['next'] else (1.0 if s['goals'] else 0.0)
+    return {'card': card['name'], 'line': line if settings['line'] else '', 'ratio': round(ratio, 3), 'reached': reached}
+
+
+# ==========================================
+# 고치기
+# ==========================================
+def _text(v, limit, what):
+    s = ' '.join(str(v or '').split())
+    if len(s) > limit:
+        raise CardError(f'{what}은(는) {limit}자까지예요.')
+    return s
+
+
+def _amount(v, what='금액'):
+    if type(v) is not int or not 0 <= v <= AMOUNT_MAX:
+        raise CardError(f'{what}을 숫자로 넣어 주세요.')
+    return v
+
+
+def _words(v, limit, what):
+    if not isinstance(v, list):
+        raise CardError(f'{what}이 올바르지 않아요.')
+    out = []
+    for w in v:
+        w = _text(w, ALIAS_MAX, what)
+        if w and w not in out:
+            out.append(w)
+    if len(out) > limit:
+        raise CardError(f'{what}은 {limit}개까지예요.')
+    return out
+
+
+def _clean(b):
+    """카드 설정 본문 → 저장할 값 (틀리면 CardError)"""
+    name = _text(b.get('name'), NAME_MAX, '카드 이름')
+    if not name:
+        raise CardError('카드 이름을 넣어 주세요.')
+    color = b.get('color') or COLORS[0]
+    if not isinstance(color, str) or not COLOR_RE.fullmatch(color):
+        raise CardError('색이 올바르지 않아요.')
+    aliases = _words(b.get('aliases', []), ALIASES_MAX, '알림 속 카드 이름')
+    if not aliases:
+        raise CardError('알림에서 이 카드로 볼 이름을 하나 이상 넣어 주세요.')
+    basis = b.get('basis', 'prev')
+    mode = b.get('mode', 'amount')
+    start_day = b.get('start_day', 1)
+    if basis not in ('prev', 'this') or mode not in ('amount', 'benefit'):
+        raise CardError('잘못된 요청입니다.')
+    if type(start_day) is not int or not 1 <= start_day <= 28:
+        raise CardError('실적 기간 시작일은 1~28일이에요.')
+    tiers = []
+    for t in b.get('tiers') or []:
+        if not isinstance(t, dict):
+            raise CardError('구간이 올바르지 않아요.')
+        amount = _amount(t.get('amount'), '구간 금액')
+        if amount <= 0:
+            raise CardError('구간 금액을 넣어 주세요.')
+        tiers.append({'amount': amount, 'note': _text(t.get('note'), NOTE_MAX, '구간 혜택')})
+    if len(tiers) > TIERS_MAX:
+        raise CardError(f'구간은 {TIERS_MAX}개까지예요.')
+    if len({t['amount'] for t in tiers}) != len(tiers):
+        raise CardError('같은 금액의 구간이 있어요.')
+    benefits = []
+    for x in b.get('benefits') or []:
+        if not isinstance(x, dict):
+            raise CardError('혜택이 올바르지 않아요.')
+        bname = _text(x.get('name'), NAME_MAX, '혜택 이름')
+        if not bname:
+            raise CardError('혜택 이름을 넣어 주세요.')
+        rate = x.get('rate', 0)
+        if type(rate) not in (int, float) or not 0 <= rate <= 100:
+            raise CardError('할인율은 0~100%예요.')
+        benefits.append({'name': bname, 'icon': _text(x.get('icon'), 4, '아이콘'), 'min': _amount(x.get('min', 0), '필요한 실적'),
+                         'shops': _words(x.get('shops', []), SHOPS_MAX, '할인 가게'), 'rate': rate,
+                         'fixed': _amount(x.get('fixed', 0), '할인 금액'), 'limit': _amount(x.get('limit', 0), '월 한도'),
+                         'note': _text(x.get('note'), NOTE_MAX, '메모')})
+    if len(benefits) > BENEFITS_MAX:
+        raise CardError(f'혜택은 {BENEFITS_MAX}개까지예요.')
+    return {'name': name, 'color': color, 'aliases': json.dumps(aliases, ensure_ascii=False), 'basis': basis, 'start_day': start_day,
+            'mode': mode, 'tiers': json.dumps(sorted(tiers, key=lambda t: t['amount']), ensure_ascii=False),
+            'benefits': json.dumps(benefits, ensure_ascii=False),
+            'excludes': json.dumps(_words(b.get('excludes', []), SHOPS_MAX, '실적에서 뺄 가게'), ensure_ascii=False),
+            'minus_cancel': 0 if b.get('minus_cancel') is False else 1, 'skip_benefit': 1 if b.get('skip_benefit') is True else 0}
+
+
+def _own_card(conn, user, card_id):
+    if type(card_id) is not int or not conn.execute("SELECT 1 FROM cards WHERE id = ? AND user_id = ?", (card_id, user['id'])).fetchone():
+        raise CardError('없는 카드예요.')
+
+
+def add_card(user, b):
+    v = _clean(b)
+    with _db() as conn, conn:
+        if conn.execute("SELECT COUNT(*) FROM cards WHERE user_id = ?", (user['id'],)).fetchone()[0] >= CARDS_MAX:
+            raise CardError(f'카드는 {CARDS_MAX}장까지예요.')
+        pos = conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM cards WHERE user_id = ?", (user['id'],)).fetchone()[0]
+        now = _now()
+        cols = ', '.join(v)
+        return conn.execute(f"INSERT INTO cards(user_id, {cols}, position, created_at, updated_at) VALUES(?, {', '.join('?' * len(v))}, ?, ?, ?)",
+                            (user['id'], *v.values(), pos, now, now)).lastrowid
+
+
+def edit_card(user, card_id, b):
+    v = _clean(b)
+    with _db() as conn, conn:
+        _own_card(conn, user, card_id)
+        sets = ', '.join(f'{k} = ?' for k in v)
+        conn.execute(f"UPDATE cards SET {sets}, updated_at = ? WHERE id = ?", (*v.values(), _now(), card_id))
+
+
+def delete_card(user, card_id):
+    with _db() as conn, conn:
+        _own_card(conn, user, card_id)
+        conn.execute("DELETE FROM cards WHERE id = ?", (card_id,))
+        conn.execute("UPDATE card_payments SET assigned = NULL WHERE user_id = ? AND assigned = ?", (user['id'], card_id))
+
+
+def reorder(user, ids):
+    if not isinstance(ids, list) or not all(type(i) is int for i in ids):
+        raise CardError('잘못된 요청입니다.')
+    with _db() as conn, conn:
+        mine = {r['id'] for r in conn.execute("SELECT id FROM cards WHERE user_id = ?", (user['id'],))}
+        if set(ids) != mine or len(ids) != len(mine):
+            raise CardError('카드 목록이 바뀌었어요. 다시 열어 주세요.')
+        for pos, cid in enumerate(ids):
+            conn.execute("UPDATE cards SET position = ? WHERE id = ?", (pos, cid))
+
+
+def _own_pay(conn, user, pay_id):
+    if type(pay_id) is not int or not conn.execute("SELECT 1 FROM card_payments WHERE id = ? AND user_id = ?",
+                                                  (pay_id, user['id'])).fetchone():
+        raise CardError('없는 결제예요.')
+
+
+def assign(user, pay_id, card_id):
+    """결제를 다른 카드로 (card_id: 카드 id · 0 카드 없음 · None 알림 이름대로)"""
+    with _db() as conn, conn:
+        _own_pay(conn, user, pay_id)
+        if card_id not in (None, 0):
+            _own_card(conn, user, card_id)
+        conn.execute("UPDATE card_payments SET assigned = ? WHERE id = ?", (card_id, pay_id))
+
+
+def set_excluded(user, pay_id, excluded):
+    """실적에서 빼기(True)·넣기(False)·설정대로(None)"""
+    if excluded not in (True, False, None):
+        raise CardError('잘못된 요청입니다.')
+    with _db() as conn, conn:
+        _own_pay(conn, user, pay_id)
+        conn.execute("UPDATE card_payments SET excluded = ? WHERE id = ?", (None if excluded is None else int(excluded), pay_id))
+
+
+def set_settings(user, b):
+    with _db() as conn, conn:
+        cur = _settings(conn, user['id'])
+        new = {k: (b[k] is True) if k in b else cur[k] for k in SETTINGS}
+        conn.execute("""INSERT INTO card_settings(user_id, line, goal, home) VALUES(?, ?, ?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET line = excluded.line, goal = excluded.goal, home = excluded.home""",
+                     (user['id'], int(new['line']), int(new['goal']), int(new['home'])))
+    return {'settings': new}

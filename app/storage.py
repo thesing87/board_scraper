@@ -551,6 +551,54 @@ def _create_schema(conn):
             updated_at TEXT NOT NULL
         );
 
+        -- 카드 실적 (cards.py, /cards/): 가계부 계정마다 따로. aliases·tiers·benefits·excludes는 JSON
+        CREATE TABLE IF NOT EXISTS cards (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id      INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            name         TEXT NOT NULL,
+            color        TEXT NOT NULL DEFAULT '#1D3A8A',
+            aliases      TEXT NOT NULL DEFAULT '[]',   -- 알림에서 이 카드로 볼 이름
+            basis        TEXT NOT NULL DEFAULT 'prev', -- prev 전월 실적 · this 이번 달 실적
+            start_day    INTEGER NOT NULL DEFAULT 1,   -- 실적 기간: 매달 이날부터 한 달
+            mode         TEXT NOT NULL DEFAULT 'amount', -- amount 금액별 구간 · benefit 혜택별
+            tiers        TEXT NOT NULL DEFAULT '[]',
+            benefits     TEXT NOT NULL DEFAULT '[]',
+            excludes     TEXT NOT NULL DEFAULT '[]',   -- 실적에서 뺄 가게
+            minus_cancel INTEGER NOT NULL DEFAULT 1,   -- 취소는 실적에서 뺌
+            skip_benefit INTEGER NOT NULL DEFAULT 0,   -- 혜택 가게 결제는 실적에서 뺌
+            position     INTEGER NOT NULL DEFAULT 0,
+            created_at   TEXT NOT NULL,
+            updated_at   TEXT NOT NULL
+        );
+        -- 카드 결제: 가계부 확인 대기함의 대표 알림을 옮겨 둠 (확정해 대기함에서 지워져도 남음). assigned: 직접 고른 카드
+        -- (NULL 알림 이름대로, 0 카드 없음), excluded: 실적에서 빼기 (NULL 설정대로, 0 넣기, 1 빼기), discarded: 대기함에서 버림
+        CREATE TABLE IF NOT EXISTS card_payments (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            inbox_id   INTEGER UNIQUE,
+            amount     INTEGER NOT NULL,
+            merchant   TEXT NOT NULL DEFAULT '',
+            card       TEXT NOT NULL DEFAULT '',
+            source     TEXT NOT NULL DEFAULT '',
+            raw        TEXT NOT NULL DEFAULT '',
+            used_on    TEXT NOT NULL,
+            used_time  TEXT NOT NULL DEFAULT '',
+            is_cancel  INTEGER NOT NULL DEFAULT 0,
+            assigned   INTEGER,
+            excluded   INTEGER,
+            discarded  INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_card_payments_user ON card_payments(user_id, used_on);
+        -- 카드 탭 설정 (사람마다): 결제 알림에 실적 한 줄 · 실적 채움 알림 · 홈 카드
+        CREATE TABLE IF NOT EXISTS card_settings (
+            user_id INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
+            line    INTEGER NOT NULL DEFAULT 1,
+            goal    INTEGER NOT NULL DEFAULT 1,
+            home    INTEGER NOT NULL DEFAULT 1
+        );
+
+        -- (예전 '카드 혜택 한도' /card/의 기록. 메일 읽기는 그만두고 기록만 그대로 둠)
         -- 결제 안내 메일에서 읽은 결제. benefit_id가 비어 있으면 한도에서 차감하지 않은 결제
         CREATE TABLE IF NOT EXISTS card_mail_payments (
             approval_no TEXT PRIMARY KEY,
@@ -1047,9 +1095,11 @@ def init_db():
                 _migrate_site_folders(conn)
                 _migrate_top_order(conn)
                 _migrate_fm_archive_off_keywords(conn)
-                # 카드 혜택 저장소는 이 모듈을 쓰므로(card_store.py) 여기서는 필요할 때 불러옴
-                from card_store import seed_card_keywords
-                seed_card_keywords(conn)
+                # 카드 실적: 처음 한 번 지금 대기함의 결제를 옮겨 둠 (cards.py는 이 모듈을 써서 여기서 불러옴)
+                if not _get_meta(conn, 'card_payments_seeded'):
+                    from cards import sync_all
+                    sync_all(conn)
+                    _set_meta(conn, 'card_payments_seeded', 1)
         # 커밋이 끝난 뒤에만 기존 파일을 정리하여, 이전 도중 실패하면 다음 기동 시 다시 시도
         for path in migrated_files:
             _mark_legacy_migrated(path)

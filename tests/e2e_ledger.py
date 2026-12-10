@@ -519,7 +519,7 @@ try:
     click('#period'); time.sleep(.3)
     # 다른 페이지 메뉴에도 가계부 (이 기기는 가계부에 로그인)
     d.get(BASE + '/'); time.sleep(1)
-    assert 'ledger' in navs() and 'card' not in navs()
+    assert 'ledger' in navs() and 'card' in navs()   # 카드 실적은 가계부 계정이면 누구나
     print('MEMBER OK')
 
     # ---- 결제 알림 자동 기록: 연결 주소 만들기 → 알림 받기 → 대기함에서 분류 고르기 → 규칙 → 확정·취소

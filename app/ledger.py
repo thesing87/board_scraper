@@ -27,6 +27,7 @@ from datetime import date, datetime, timedelta
 from config import LEDGER_ADMIN_NAME, OUTPUT_DIR
 from storage import _db, _now, _get_meta, _set_meta
 import photo_store
+import cards
 
 NAME_MAX = 20
 PASSWORD_MIN = 4
@@ -960,7 +961,14 @@ def receive_hook_detail(key, text, app=''):
                 item['merged'] = [r['source'] for r in group if r['id'] != base]
                 item['sources'] = [r['source'] for r in group]
         conn.execute("UPDATE ledger_hook_keys SET last_used = ?, last_status = ? WHERE user_id = ?", (now, result, user_id))
-        return result, item
+        if item:
+            cards.sync_user(conn, user_id)
+    if item:
+        # 카드 탭에 실적을 정한 카드의 결제면 그 카드 실적 한 줄 (앱 1.54부터 금액 인식 알림에)
+        perf = cards.notice_line(user_id, item['inbox_id'])
+        if perf:
+            item['perf'] = perf
+    return result, item
 
 
 def send_test_notice(user):
@@ -1079,6 +1087,7 @@ def update_item(user, item_id, category_id=None, amount=None, merchant=None, use
             raise LedgerError('없는 분류예요.')
         conn.execute("UPDATE ledger_inbox SET amount = ?, merchant = ?, used_on = ?, category_id = ? WHERE id = ?",
                      (amount, merchant, used_on, category_id, item_id))
+        cards.sync_user(conn, user['id'])
 
 
 def _confirm_row(conn, row, history=None):
@@ -1100,6 +1109,7 @@ def _confirm_row(conn, row, history=None):
                                                                    row['merchant'][:MEMO_MAX], now, now)).lastrowid
         _log_change(conn, entry_id, row['user_id'], None, _snapshot(conn, entry_id))
     ids = _group_ids(conn, row['id'])
+    cards.sync_user(conn, row['user_id'])    # 카드 결제는 확정한 뒤에도 남김 (대기함에서 지우기 전에 마지막 내용으로)
     conn.execute("DELETE FROM ledger_inbox WHERE id = ? OR merged_into = ?", (row['id'], row['id']))
     return ids
 
@@ -1149,6 +1159,7 @@ def discard_item(user, item_id):
         _own_item(conn, user, item_id)
         ids = _group_ids(conn, item_id)
         conn.execute("UPDATE ledger_inbox SET discarded_at = ? WHERE id = ? OR merged_into = ?", (_now(), item_id, item_id))
+        cards.sync_user(conn, user['id'])
     _inbox_done(user['id'], ids)
 
 
@@ -1157,6 +1168,7 @@ def restore_item(user, item_id):
     with _db() as conn, conn:
         _own_item(conn, user, item_id, discarded=True)
         conn.execute("UPDATE ledger_inbox SET discarded_at = NULL WHERE id = ? OR merged_into = ?", (item_id, item_id))
+        cards.sync_user(conn, user['id'])
 
 
 def _own_notice(conn, user, notice_id):
@@ -1225,6 +1237,23 @@ def use_notice(user, item_id, notice_id):
             raise LedgerError('이 결제에 묶인 알림이 아니에요.')
         _apply_content(conn, head, {'merchant': row['merchant'], 'card': row['card'], 'used_on': row['used_on'],
                                     'time': row['used_time']}, notice_id, keep_edits=False)
+
+
+
+def _sync_cards_after(fn):
+    """나누기·묶기·내용 고르기 뒤에 카드 결제도 맞춤 (cards.sync_user)"""
+    def run(user, *args, **kwargs):
+        result = fn(user, *args, **kwargs)
+        with _db() as conn, conn:
+            cards.sync_user(conn, user['id'])
+        return result
+    run.__doc__ = fn.__doc__
+    return run
+
+
+split_notice = _sync_cards_after(split_notice)
+merge_notice = _sync_cards_after(merge_notice)
+use_notice = _sync_cards_after(use_notice)
 
 
 def discarded(user):

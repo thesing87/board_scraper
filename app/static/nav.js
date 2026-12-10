@@ -2,7 +2,7 @@
 // 페이지마다 모양이 다르지 않도록 화면 폭으로만 정함
 //  - 넓은 화면: 작은 버튼 한 줄 (지금 페이지는 파랑)
 //  - 휴대폰: 아이콘 + 짧은 이름 아홉 칸 한 줄
-//  - YeYe홈 앱 탭과 같은 화면(홈·주식·가계부·근무표·메모·게임)은 맨 뒤 'YeYe홈' 묶음으로 따로
+//  - YeYe홈 앱 탭과 같은 화면(홈·주식·가계부·카드·근무표·메모·노래·게임)은 맨 뒤 'YeYe홈' 묶음으로 따로
 'use strict';
 
 (function () {
@@ -14,7 +14,6 @@
         { key: 'board', href: '/board/#home', label: '게시판', short: '게시판', color: '#185FA5', icon: '<circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path>' },
         { key: 'popular', href: '/board/#popular', label: '인기글', short: '인기글', color: '#C2410C', icon: '<path d="M12 3c.5 3 4 5.2 4 9.5a4 4 0 0 1-8 0c0-1.8.8-3 2-4 .2 1.7 1 2.6 2 2.8-.3-3 .2-5.6 0-8.3z"></path>' },
         { key: 'apt', href: '/apt/', label: '실거래가', short: '실거래', color: '#993556', icon: '<rect x="5" y="3" width="14" height="18" rx="1.5"></rect><path d="M9 7h1.5M13.5 7H15M9 11h1.5M13.5 11H15M9 15h1.5M13.5 15H15"></path>' },
-        { key: 'card', adminOnly: true, href: '/card/', label: '카드', short: '카드', color: '#534AB7', icon: '<rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 10h18"></path>' },
         { key: 'ev', href: '/ev/', label: '유지비', short: '유지비', color: '#0F6E56', icon: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"></path>' },
         { key: 'comics', adminOnly: true, href: '/comics/', label: '만화', short: '만화', color: '#BE185D', icon: '<path d="M3 5.5C5.5 4.5 8.5 4.5 12 6c3.5-1.5 6.5-1.5 9-.5v13c-2.5-1-5.5-1-9 .5-3.5-1.5-6.5-1.5-9-.5z"></path><path d="M12 6v13.5"></path>' },
         { key: 'videos', adminOnly: true, secret: true, href: '/videos/', label: '동영상', short: '동영상', color: '#7C3AED', icon: '<rect x="3" y="5" width="18" height="14" rx="2.5"></rect><path d="M10 9.5v5l4.5-2.5z"></path>' },
@@ -26,6 +25,8 @@
         { key: 'stocks', app: true, adminOnly: true, href: '/stocks/', label: '주식', short: '주식', color: '#C8463D', icon: '<path d="M3 17l6-6 4 4 8-8"></path><path d="M15 7h6v6"></path>' },
         // 가계부: 관리자 기기와 가계부에 로그인한 기기(ledger.js가 localStorage ledger_user를 남김)에서만
         { key: 'ledger', app: true, ledger: true, href: '/ledger/', label: '가계부', short: '가계부', color: '#1D9E75', icon: '<rect x="3" y="6" width="18" height="13" rx="3"></rect><path d="M3 10h13a2 2 0 0 1 0 4h-1"></path>' },
+        // 카드 실적: 가계부 계정마다 내 카드만 (예전 '카드 혜택 한도' /card/는 여기로)
+        { key: 'card', app: true, ledger: true, href: '/cards/', label: '카드', short: '카드', color: '#534AB7', icon: '<rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 10h18"></path>' },
         // 근무표: 가계부와 같은 계정이라 가계부와 같은 기기에서만
         { key: 'duty', app: true, ledger: true, href: '/duty/', label: '근무표', short: '근무표', color: '#D4537E', icon: '<rect x="3.5" y="5" width="17" height="15" rx="2"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path>' },
         // 메모: 가계부와 같은 계정이라 가계부와 같은 기기에서만

@@ -63,6 +63,11 @@
                     <div class="head"><b>주식</b><span class="more">보기 ›</span><span class="drag" aria-hidden="true">⋮⋮</span></div>
                     <div id="stock-body"></div>
                 </div>
+                <!-- 카드 실적 (카드 탭): 내 카드마다 이번 기간 실적·다음 목표까지 (카드가 없거나 카드 설정에서 끄면 숨김) → /cards/ -->
+                <div class="card go" id="perf-card" data-card="cards" data-go="/cards/" role="link" tabindex="0" hidden>
+                    <div class="head"><b>이번 달 카드 실적</b><span class="more">보기 ›</span><span class="drag" aria-hidden="true">⋮⋮</span></div>
+                    <div id="perf-body"></div>
+                </div>
                 <div class="card go inbox-card" id="inbox-card" data-card="inbox" data-go="/ledger/#inbox" role="link" tabindex="0">
                     <div class="head"><b>확인할 결제 <span id="inbox-n"></span></b><span class="more">보기 ›</span><span class="drag" aria-hidden="true">⋮⋮</span></div>
                 </div>
@@ -113,6 +118,11 @@
                 <button type="button" class="srow" data-phone="ignore" id="ph-ignore"><span class="n">무시할 알림</span><span class="v" id="ph-ignore-n"></span><span class="chev">›</span></button>
                 <button type="button" class="srow" data-phone="apps" id="ph-apps"><span class="n">결제 알림을 보낸 앱</span><span class="chev">›</span></button>
                 <button type="button" class="srow" data-phone="logs" id="ph-logs"><span class="n">최근 알림</span><span class="chev">›</span></button>
+            </section>
+            <!-- 위쪽 탭 (앱 1.54부터): 카드 탭을 이 휴대폰에서 숨기기 -->
+            <section class="card in-app-only" id="tabs-card" hidden>
+                <div class="head"><b>위쪽 탭 (이 휴대폰)</b></div>
+                <label class="srow"><span class="n">카드 탭 보이기<small>카드마다 이번 달 실적을 보는 탭</small></span><input type="checkbox" class="tgl" id="ph-cardtab"></label>
             </section>
             <section class="card in-app-only" id="duty-push-card" hidden>
                 <div class="head"><b>근무표·가계부 변경 알림 (이 휴대폰)</b></div>

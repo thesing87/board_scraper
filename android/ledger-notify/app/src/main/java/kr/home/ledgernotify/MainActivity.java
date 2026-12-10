@@ -50,13 +50,15 @@ import android.widget.Toast;
  * 올리기는 KaraokeUpload, 페이지는 karaokeState·karaokeStart… 로 부름
  * 1.43부터: 노래 재생 컨트롤러(KaraokePlayer, 알림바·잠금 화면·이어폰 단추). 페이지가 karaokeMedia로 재생 상태를 알리고,
  * 누른 단추는 window.karaokeMediaCmd로 넘김. 재생 중에는 앱을 떠나도 노래 탭 화면을 멈추지 않음
+ * 1.54부터: 가계부와 근무표 사이에 '카드' 탭(/cards/, 카드마다 이번 달 실적). 가계부 계정이면 누구나, 홈 › 설정에서
+ * 이 휴대폰만 숨길 수 있음 (페이지가 cardTab·setCardTab)
  * 1.30부터: 페이지 맨 위에서 아래로 끌어 놓으면 그 탭을 새로 읽음. 손가락을 댈 때 페이지의 window.appGesture(x, y)에 물어 봄
  * (창이 열렸거나 안쪽 스크롤 칸이 내려가 있으면 하지 않음). 1.30~1.49의 좌우로 밀어 탭 넘기기는 1.50에서 뺌
  */
 public class MainActivity extends Activity implements Updater.Host {
     private static final int PICK_FILE = 1, PICK_PHOTO = 2;
-    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3, TAB_MEMO = 4, TAB_STOCK = 5, TAB_SONG = 6;
-    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/", "/memo/", "/stocks/", "/karaoke/"};
+    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3, TAB_MEMO = 4, TAB_STOCK = 5, TAB_SONG = 6, TAB_CARD = 7;
+    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/", "/memo/", "/stocks/", "/karaoke/", "/cards/"};
     /** 이 탭으로 열기 (근무표 위젯을 누름) */
     static final String EXTRA_TAB = "tab";
     /** 근무표에서 이 날짜(yyyy-MM-dd)를 열기, 그 사람 근무표로 (한 달 위젯에서 날짜를 누름, 1.25부터) */
@@ -68,7 +70,7 @@ public class MainActivity extends Activity implements Updater.Host {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;                     // 지금 보이는 탭의 웹 화면
     private final WebView[] webs = new WebView[PATHS.length];
-    private final String[] loaded = {"", "", "", "", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
+    private final String[] loaded = {"", "", "", "", "", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
     // 앱이 탭에 새 페이지를 엶(홈 카드 → 가계부 그 기록 등): 다 읽으면 그 탭의 이전 기록을 지워, 뒤로가기가
     // 예전 가계부 페이지 전체로 돌아가지 않고 페이지 안의 열린 것을 닫은 뒤 홈 탭으로 감
     private final boolean[] freshLoad = new boolean[PATHS.length];
@@ -84,6 +86,7 @@ public class MainActivity extends Activity implements Updater.Host {
     private ImageView pullIcon;
     private android.animation.ObjectAnimator pullSpin;
     private View stockTab, songTab;   // 위쪽 '주식'·'노래' 탭 (관리자만)
+    private View cardTab;             // 위쪽 '카드' 탭 (이 휴대폰에서 숨길 수 있음)
     private static final int PULL_GO = 72;   // 표시가 이만큼(dp) 내려온 뒤 놓으면 새로고침
     private float downX, downY;
     private volatile String gestureOk;       // 페이지의 답: 'v' 새로고침 가능 (아직 답이 없으면 null)
@@ -478,6 +481,9 @@ public class MainActivity extends Activity implements Updater.Host {
         stockTab.setVisibility(store.stocksTab() ? View.VISIBLE : View.GONE);
         bar.addView(stockTab, tabParams());
         bar.addView(tabButton(TAB_LEDGER, "가계부", R.drawable.ic_tab_ledger), tabParams());
+        cardTab = tabButton(TAB_CARD, "카드", R.drawable.ic_tab_card);
+        cardTab.setVisibility(store.cardTab() ? View.VISIBLE : View.GONE);
+        bar.addView(cardTab, tabParams());
         bar.addView(tabButton(TAB_DUTY, "근무표", R.drawable.ic_tab_duty), tabParams());
         bar.addView(tabButton(TAB_MEMO, "메모", R.drawable.ic_tab_memo), tabParams());
         songTab = tabButton(TAB_SONG, "노래", R.drawable.ic_tab_song);
@@ -568,6 +574,14 @@ public class MainActivity extends Activity implements Updater.Host {
         stockTab.setVisibility(on ? View.VISIBLE : View.GONE);
         songTab.setVisibility(on ? View.VISIBLE : View.GONE);
         if (!on && adminTab(tab)) selectTab(TAB_HOME);
+    }
+
+    /** 카드 탭 보이기·숨기기 (홈 › 설정). 숨기는데 그 탭을 보고 있었으면 홈으로 */
+    private void showCardTab(boolean on) {
+        if (store.cardTab() != on) store.setCardTab(on);
+        if (cardTab == null) return;
+        cardTab.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on && tab == TAB_CARD) selectTab(TAB_HOME);
     }
 
     /** 관리자만 보이는 탭 (주식·노래) */
@@ -740,7 +754,7 @@ public class MainActivity extends Activity implements Updater.Host {
 
     /** 탭 바꾸기: 떠나는 페이지에 알리고(근무표 고치기 끝), 그 탭의 웹 화면을 보임 (처음 볼 때 엶) */
     private void selectTab(int which) {
-        if (which < 0 || which >= PATHS.length || (adminTab(which) && !store.stocksTab())) which = TAB_HOME;
+        if (which < 0 || which >= PATHS.length || (adminTab(which) && !store.stocksTab()) || (which == TAB_CARD && !store.cardTab())) which = TAB_HOME;
         if (tab == which) return;
         if (tab >= 0) webs[tab].evaluateJavascript("window.appTabHidden && window.appTabHidden()", null);
         stopRefresh();
@@ -837,8 +851,8 @@ public class MainActivity extends Activity implements Updater.Host {
             int target = tabOf(u);
             if (target < 0) {
                 if ((u.getPath() == null ? "" : u.getPath()).startsWith("/api/ledger/")) return false;
-                // 앱에서는 홈·가계부·근무표·메모·주식·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
-                toast("앱에서는 가계부·근무표·메모·주식·노래·게임만 볼 수 있어요");
+                // 앱에서는 홈·가계부·카드·근무표·메모·주식·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
+                toast("앱에서는 가계부·카드·근무표·메모·주식·노래·게임만 볼 수 있어요");
                 return true;
             }
             if (view == webs[target]) return false;
@@ -846,6 +860,7 @@ public class MainActivity extends Activity implements Updater.Host {
                 toast((target == TAB_SONG ? "노래" : "주식") + "는 가계부 관리자만 볼 수 있어요");
                 return true;
             }
+            if (target == TAB_CARD && !store.cardTab()) showCardTab(true);   // 숨긴 카드 탭이라도 홈 카드 등에서 열면 다시 보임
             // 다른 탭의 페이지(홈 카드, 근무표 로그인 화면의 '가계부에서 가입' 등)는 그 탭에서
             boolean inbox = target == TAB_LEDGER && "inbox".equals(u.getFragment());
             if (inbox && !loaded[TAB_LEDGER].isEmpty()) {
@@ -1156,6 +1171,18 @@ public class MainActivity extends Activity implements Updater.Host {
         public void setStocksTab(boolean on) {
             if (!fromLedger()) return;
             ui.post(() -> showStocksTab(on));
+        }
+
+        /** 위쪽 '카드' 탭이 보이는지 (1.54부터, 홈 › 설정) */
+        @JavascriptInterface
+        public boolean cardTab() {
+            return store.cardTab();
+        }
+
+        @JavascriptInterface
+        public void setCardTab(boolean on) {
+            if (!fromLedger()) return;
+            ui.post(() -> showCardTab(on));
         }
 
         // ---- 노래 녹음 (1.42부터, 노래 탭)
