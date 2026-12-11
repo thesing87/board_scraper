@@ -1,5 +1,5 @@
 // 카드 실적 (/cards/, YeYe홈 앱의 '카드' 탭): 서버 cards.py (/api/ledger/cards, 가계부 로그인, 내 카드만)
-// - 목록: 그 달 카드마다 실적·구간 막대(구간이 있으면)와 혜택마다 한 줄(혜택이 있으면), 카드에 안 붙은 결제 수 → #loose
+// - 목록: 그 달 카드마다 실적 막대(구간·혜택에 필요한 실적이 눈금)와 '이번 달 할인' 상자(혜택이 있으면), 카드에 안 붙은 결제 수 → #loose
 // - 카드 하나(#c아이디): 그 달 실적·받는 혜택·결제 (결제를 누르면 실적에서 빼기·넣기, 다른 카드로 옮기기)
 // - 카드 설정(#new·#e아이디): 이름·색, 알림 속 카드 이름, 전월/이번 달 실적·시작일, 실적 구간과 혜택 (함께), 뺄 가게
 // - 금액 맞추기(카드 하나의 실적 상자): 카드사 앱의 '지금까지 쓴 금액'을 넣으면 그 기간 실적은 그 금액 + 넣은 뒤 결제,
@@ -142,29 +142,34 @@
             : '<span class="pill ok">모두 채움</span>';
         return `<div class="state">${got}${need}<span class="dim">${c.basis === 'prev' ? '다음 달 혜택' : '이번 달 혜택'}</span></div>`;
     }
-    // 혜택마다 실적(그 혜택에 필요한 실적)과 받은 할인(파란 상자)을 위아래로 나눠 보임
-    function benefitRows(c) {
-        const s = c.summary;
-        return (s.benefits || []).map(b => {
-            const perf = b.min > 0 ? `<div class="bx"><div class="by"><span>실적</span><span><b>${won(s.perf)}</b> / ${won(b.min)}원</span></div>
-                <div class="mini"><i class="${b.met ? 'done' : ''}" style="width:${Math.min(100, s.perf / b.min * 100)}%"></i></div></div>`
-                : '<small>실적 조건 없음</small>';
-            let disc = '';
-            if ((b.shops && b.shops.length && (b.rate || b.fixed)) || b.manual) {
-                if (b.active || b.manual) {
-                    disc = `<div class="bx disc"><div class="by"><span>받은 할인 ${b.manual ? '<span class="tag wait">직접 넣음</span>' : ''}</span><span><b>${won(b.discount)}</b>${b.limit ? ` / ${won(b.limit)}` : ''}원</span></div>
-                        ${b.limit ? `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>` : ''}</div>`;
-                } else disc = `<div class="bx disc"><div class="by">${c.basis === 'prev' ? '지난달 실적이 모자라 이번 달 할인 없음' : '실적을 채우면 할인'}</div></div>`;
-            }
-            const pill = b.min <= 0 ? '' : b.met ? '<span class="pill ok">✓ 채움</span>' : `<span class="pill need">${won(b.left)} 남음</span>`;
-            return `<div class="bf ben"><span class="ic">${esc(b.icon || '🎁')}</span><div class="t"><div class="bh"><b>${esc(b.name)}</b>${pill}</div>${perf}${disc}</div></div>`;
+    // 이번 달 할인: 혜택마다 받은 할인 막대를 한 상자에 (단계가 나뉜 혜택은 서버가 고른 shown 단계만, 합계도 그것만)
+    function discountBox(c) {
+        const s = c.summary, bens = (s.benefits || []).filter(b => b.shown);
+        if (!bens.length) return '';
+        const got = bens.filter(b => b.countable && (b.active || b.manual));
+        const sum = k => got.reduce((n, b) => n + b[k], 0);
+        const total = got.length ? `<span><b>${won(sum('discount'))}</b>${got.every(b => b.limit) ? ` / ${won(sum('limit'))}` : ''}원</span>` : '';
+        const rows = bens.map(b => {
+            const on = b.active || b.manual;
+            const v = !on ? (c.basis === 'prev' ? '지난달 실적 부족' : '실적 부족')
+                : !b.countable ? '받는 중' : `<b>${won(b.discount)}</b>${b.limit ? ` / ${won(b.limit)}` : ''}원`;
+            const bar = on && b.countable && b.limit ? `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>` : '';
+            return `<div class="dr"><div class="by"><span>${b.icon ? `${esc(b.icon)} ` : ''}${esc(b.name)}${b.manual ? ' <span class="tag wait">직접 넣음</span>' : ''}</span><span class="v">${v}</span></div>${bar}</div>`;
         }).join('');
+        const label = s.days_left != null ? '이번 달' : `${+s.month.slice(5)}월`;
+        return `<div class="disc-box"><div class="dh"><span>${label} 할인</span>${total}</div>${rows}</div>`;
+    }
+    // 실적 목표마다 받는 것: 구간에 적은 글, 없으면 그 실적이 필요한 혜택 이름
+    function goalList(c) {
+        const s = c.summary;
+        return s.goals.map(g => ({ amount: g, met: s.perf >= g,
+            note: (c.tiers.find(t => t.amount === g) || {}).note || c.benefits.filter(b => b.min === g).map(b => b.name).join(' · ') }));
     }
     function perfBody(c, extra) {
         const s = c.summary;
         if (!s.goals.length && !c.benefits.length) return '<div class="set-goal">실적 목표를 정하면 채웠는지 보여요 · 설정 ›</div>';
-        // 구간이 있으면 막대(혜택마다 필요한 실적도 눈금으로), 혜택이 있으면 혜택마다 한 줄
-        return (c.tiers.length && s.goals.length ? amountBar(s) + amountState(c, extra) : '') + benefitRows(c);
+        // 실적 막대(구간과 혜택마다 필요한 실적이 눈금), 그 아래 이번 달 할인을 한 상자에
+        return (s.goals.length ? amountBar(s) + amountState(c, extra) : '') + discountBox(c);
     }
 
     // ==========================================
@@ -271,18 +276,18 @@
         parts.push(`<div class="box"><h3>${+s.month.slice(5)}월 실적 <span>${md(s.start)} ~ ${md(s.end)}${s.days_left != null ? ` · 남은 ${s.days_left}일` : ''}</span></h3>
             <div class="big">${won(s.perf)}<small> 원 실적</small></div>
             ${s.manual ? '' : `<div class="note">쓴 금액 ${won(s.used)}원${s.excluded ? ` − 실적 제외 ${won(s.excluded)}원` : ''} · ${s.count}건</div>`}
-            ${c.tiers.length && s.goals.length ? amountBar(s) + amountState(c, true) : ''}
+            ${s.goals.length ? amountBar(s) + amountState(c, true) : ''}
             ${manualHtml(c)}
             ${!s.goals.length && !c.benefits.length ? '<p class="hint" style="margin-top:8px">실적 목표를 정하면 채웠는지 보여요. 위의 \'설정\'에서 정해 주세요.</p>' : ''}</div>`);
-        if (s.tiers && s.tiers.length) {
-            const nowLine = c.basis === 'prev'
+        if (s.goals.length) {
+            const nowLine = c.basis === 'prev' && s.tiers.length
                 ? `<p class="note">지금 받는 혜택: 지난달 실적 ${won(s.prev_perf)}원 → ${(s.tiers.filter(t => t.active).pop() || {}).amount ? `${short(s.tiers.filter(t => t.active).pop().amount)} 구간` : '구간 없음'}</p>` : '';
             parts.push(`<div class="box"><h3>${c.basis === 'prev' ? '다음 달 받는 혜택' : '이번 달 받는 혜택'}</h3>
-                ${s.tiers.map(t => `<div class="bf${t.met ? '' : ' faded'}"><span class="ic">${t.met ? '✅' : '⬜'}</span><span class="t"><b>${short(t.amount)}원 이상</b>${t.note ? `<small>${esc(t.note)}</small>` : ''}</span></div>`).join('')}
+                ${goalList(c).map(t => `<div class="bf${t.met ? '' : ' faded'}"><span class="ic">${t.met ? '✅' : '⬜'}</span><span class="t"><b>${short(t.amount)}원 이상</b>${t.note ? `<small>${esc(t.note)}</small>` : ''}</span></div>`).join('')}
                 ${nowLine}</div>`);
         }
         if (c.benefits.length) {
-            parts.push(`<div class="box"><h3>혜택 <span>${c.basis === 'prev' ? `지난달 실적 ${won(s.prev_perf)}원` : '이번 달 실적 기준'}</span></h3>${benefitRows(c)}</div>`);
+            parts.push(`<div class="box"><h3>혜택 <span>${c.basis === 'prev' ? `지난달 실적 ${won(s.prev_perf)}원` : '이번 달 실적 기준'}</span></h3>${discountBox(c)}</div>`);
         }
         const pays = c.payments;
         parts.push(`<div class="box"><h3>결제 ${pays.length}건 <span>누르면 빼기·옮기기</span></h3>
@@ -293,8 +298,8 @@
     function manualHtml(c) {
         const s = c.summary, m = s.manual, label = `${+s.month.slice(5)}월`;
         if (st.manualOpen) {
-            const bens = s.benefits || [];
-            const disc = bens.map((b, i) => `<label class="manual-ben" for="manual-disc-${i}">${esc(b.icon || '🎁')} ${esc(b.name)} 받은 할인</label>
+            const bens = s.benefits || [];   // 단계가 나뉜 혜택은 해당하는 단계만 (번호는 그대로)
+            const disc = bens.map((b, i) => !b.shown ? '' : `<label class="manual-ben" for="manual-disc-${i}">${esc(b.icon || '🎁')} ${esc(b.name)} 받은 할인</label>
                 <div class="manual-row"><input id="manual-disc-${i}" data-disc="${i}" inputmode="numeric" autocomplete="off" value="${b.manual ? won(b.manual.amount) : ''}" placeholder="${won(b.alert_discount)}"><span>원</span></div>`).join('');
             return `<form class="manual-in" id="manual-form"><b>${esc(c.name)} · ${label} ${bens.length ? '금액 맞추기' : '쓴 금액'}</b>
                 <p class="note">카드사 앱에 나온 이번 기간 이용금액(실적)${bens.length ? '과 혜택마다 받은 할인' : ''}을 넣어 주세요. 그 뒤 결제는 알림으로 더해요.</p>
@@ -459,8 +464,9 @@
                 <button type="button" class="x" data-ben-x="${i}" aria-label="혜택 빼기">✕</button></div>
             <div class="lbl">필요한 실적 <small>없으면 비워 두기</small></div>
             <div class="row"><input data-ben="${i}" data-f="min" inputmode="numeric" value="${b.min ? won(b.min) : ''}" placeholder="300,000"><span class="small-t" style="white-space:nowrap">원 이상</span></div>
-            <div class="lbl">할인 가게 <small>할인 한도를 셀 때 (가게 이름에 이 글자가 있으면)</small></div>
-            <div class="chips">${chipsHtml(b.shops || [], `shops:${i}`, '예: 스타벅스')}</div>
+            <label class="tog"><span>모든 가게에서 할인<small>이 카드로 결제하면 어디서나 할인될 때</small></span><input type="checkbox" class="sw" data-ben-all="${i}"${b.all ? ' checked' : ''}></label>
+            ${b.all ? '' : `<div class="lbl">할인 가게 <small>할인 한도를 셀 때 (가게 이름에 이 글자가 있으면)</small></div>
+            <div class="chips">${chipsHtml(b.shops || [], `shops:${i}`, '예: 스타벅스')}</div>`}
             <div class="grid3" style="margin-top:8px">
                 <label>할인율 %<input data-ben="${i}" data-f="rate" inputmode="decimal" value="${b.rate || ''}" placeholder="0"></label>
                 <label>고정 할인 원<input data-ben="${i}" data-f="fixed" inputmode="numeric" value="${b.fixed ? won(b.fixed) : ''}" placeholder="0"></label>
@@ -490,6 +496,7 @@
         if (e.target.id === 'e-cancel') st.draft.minus_cancel = e.target.checked;
         if (e.target.id === 'e-skip') st.draft.skip_benefit = e.target.checked;
         if (e.target.id === 'e-always') st.draft.count_always = e.target.checked;
+        if (e.target.dataset.benAll != null) { st.draft.benefits[Number(e.target.dataset.benAll)].all = e.target.checked; renderEdit(); }
     });
     function addChip(key) {
         const input = editView.querySelector(`[data-chip-in="${key}"]`);
@@ -519,7 +526,7 @@
         else if (btn.id === 'e-add-tier' || btn.id === 'e-add-ben') {
             const tier = btn.id === 'e-add-tier';
             if (tier) d.tiers.push({ amount: 0, note: '' });
-            else d.benefits.push({ name: '', icon: '', min: 0, shops: [], rate: 0, fixed: 0, limit: 0 });
+            else d.benefits.push({ name: '', icon: '', min: 0, shops: [], all: false, rate: 0, fixed: 0, limit: 0 });
             renderEdit();
             const ins = editView.querySelectorAll(tier ? '[data-tier][data-f="amount"]' : '[data-ben][data-f="name"]');
             if (ins.length) ins[ins.length - 1].focus();

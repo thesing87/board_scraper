@@ -1114,6 +1114,21 @@ def _merge_card_modes(conn):
     conn.execute("UPDATE cards SET tiers = '[]' WHERE mode = 'benefit'")
     _set_meta(conn, 'card_modes_merged', 1)
 
+def _card_benefit_all_shops(conn):
+    """혜택에 '모든 가게'가 생기며 한 번: 할인 가게에 그 카드 이름을 적어 둔 혜택(모든 결제에서 할인이라는 뜻)을 '모든 가게'로"""
+    if _get_meta(conn, 'card_benefit_all_shops'):
+        return
+    key = lambda v: ''.join(str(v).split()).lower()
+    for r in conn.execute("SELECT id, name, benefits FROM cards").fetchall():
+        benefits = json.loads(r['benefits'] or '[]')
+        hit = [b for b in benefits if any(key(s) == key(r['name']) for s in b.get('shops') or [])]
+        for b in hit:
+            b['all'], b['shops'] = True, [s for s in b['shops'] if key(s) != key(r['name'])]
+        if hit:
+            conn.execute("UPDATE cards SET benefits = ? WHERE id = ?", (json.dumps(benefits, ensure_ascii=False), r['id']))
+            log_msg(f"[DB] 카드 {r['name']}: 혜택 {len(hit)}개를 '모든 가게'로 바꿈")
+    _set_meta(conn, 'card_benefit_all_shops', 1)
+
 def init_db():
     """스키마 생성 및 최초 1회 기존 데이터 이전. 여러 번(여러 프로세스에서) 호출해도 안전"""
     global _initialized
@@ -1141,6 +1156,7 @@ def init_db():
                 _migrate_top_order(conn)
                 _migrate_fm_archive_off_keywords(conn)
                 _merge_card_modes(conn)
+                _card_benefit_all_shops(conn)
                 # 카드 실적: 처음 한 번 지금 대기함의 결제를 옮겨 둠 (cards.py는 이 모듈을 써서 여기서 불러옴)
                 if not _get_meta(conn, 'card_payments_seeded'):
                     from cards import sync_all

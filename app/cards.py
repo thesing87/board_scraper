@@ -9,6 +9,9 @@
 - 실적 기간: 매달 start_day일부터 한 달. basis 'prev'(전월 실적: 이번 기간 실적이 다음 달 혜택) · 'this'(이번 달 실적)
 - 실적 목표: 한 카드에 실적 구간 tiers [{amount, note}]와 혜택 benefits [{name, icon, min, shops, rate, fixed, limit}]를 함께 둠.
   목표 금액은 구간 금액과 혜택마다 필요한 실적을 모두 모은 것 (예전 mode 'amount'·'benefit' 칸은 남아 있지만 쓰지 않음)
+- 혜택의 할인 가게: 가게 이름에 든 글자(shops) 또는 모든 가게(all, 실적에서 뺄 가게·직접 뺀 결제는 할인도 안 셈)
+- 단계가 나뉜 혜택 (할인 대상이 같거나 숫자를 뺀 이름이 같은 혜택, _benefit_groups): 채운 단계 중 필요한 실적이 가장 높은 것만
+  shown (못 채웠으면 가장 낮은 것, 못 채워도 세는 카드는 맨 위). 할인 가게를 비운 단계는 같은 묶음의 것을 씀
 - 전월 실적을 못 채워도 혜택 세기 (count_always, 전월 실적 카드만): 지난 기간 실적과 상관없이 이번 기간 할인·남은 한도를 셈
 - 실적 = 결제 합 − 취소(minus_cancel) − 실적에서 뺄 가게(excludes)·혜택 가게(skip_benefit)의 결제
 - 직접 넣은 사용금액 (card_manual, 카드·실적 기간마다): 카드사 앱 금액처럼 '넣은 때까지 쓴 금액'. 그 기간 실적은 넣은 금액 + 넣은 뒤에
@@ -150,7 +153,34 @@ def _shop_hit(merchant, shops):
 
 
 def _benefit_shops(card):
-    return [s for b in card['benefits'] for s in b.get('shops', [])]
+    return [s for b in card['benefits'] if not b.get('all') for s in b.get('shops', [])]
+
+
+def _benefit_hit(card, benefit, pay):
+    """그 혜택의 할인을 받는 결제인지. 모든 가게 혜택은 실적에서 뺄 가게(excludes)와 직접 뺀 결제만 빼고 모두"""
+    if not benefit.get('all'):
+        return _shop_hit(pay['merchant'], benefit.get('shops', []))
+    if pay['excluded'] is not None:
+        return not pay['excluded']
+    return not _shop_hit(pay['merchant'], card['excludes'])
+
+
+def _same_benefit(a, b):
+    """단계만 다른 같은 혜택인지: 할인 대상이 같음. 한쪽이라도 대상을 비웠으면 숫자를 뺀 이름이 같음"""
+    ta, tb = ('*' if x.get('all') else frozenset(_key(s) for s in x.get('shops', [])) for x in (a, b))
+    if ta and tb:
+        return ta == tb
+    na, nb = (re.sub(r'[\W_]+', '', re.sub(r'\d[\d.,]*\s*(만|천)?\s*원?', '', x['name'])) for x in (a, b))
+    return bool(na) and na == nb
+
+
+def _benefit_groups(benefits):
+    """단계가 나뉜 혜택끼리 묶은 번호 목록들"""
+    groups = []
+    for i, b in enumerate(benefits):
+        hit = [g for g in groups if any(_same_benefit(benefits[j], b) for j in g)]
+        groups = [g for g in groups if g not in hit] + [sum(hit, []) + [i]]
+    return groups
 
 
 def auto_excluded(card, pay):
@@ -244,7 +274,7 @@ def discount_manual_of(card, month, name):
 def _discount(card, benefit, pays, month, manual=None):
     """(받은 할인, 혜택 가게 결제 수). 혜택 가게 결제로 어림한 할인 (한도까지).
     직접 넣은 받은 할인(manual)이 있으면 그 금액 + 넣은 뒤에 들어온 결제로 어림한 할인 (고정 할인은 넣기 전 결제가 없을 때만)"""
-    hits = [p for p in _period_pays(card, pays, month) if _shop_hit(p['merchant'], benefit.get('shops', []))]
+    hits = [p for p in _period_pays(card, pays, month) if _benefit_hit(card, benefit, p)]
     after = [p for p in hits if not in_manual(manual, p)]
     before = [p for p in hits if in_manual(manual, p)]
     total = sum((-1 if p['is_cancel'] else 1) * p['amount'] for p in after) * benefit.get('rate', 0) / 100
@@ -275,16 +305,30 @@ def summary(card, pays, month, today):
     out['tiers'] = [{**t, 'met': perf >= t['amount'], 'active': active_perf >= t['amount']}
                     for t in sorted(card['tiers'], key=lambda t: t['amount'])]
     out['benefits'] = []
-    for b in card['benefits']:
+    benefits = [dict(b) for b in card['benefits']]
+    shown = set()
+    always = card['basis'] == 'prev' and bool(card.get('count_always'))
+    for g in _benefit_groups(benefits):
+        mins = [benefits[i].get('min', 0) for i in g]
+        ok = mins if always else [m for m in mins if m <= active_perf]
+        top = max(ok) if ok else min(mins)
+        shown.update(i for i in g if benefits[i].get('min', 0) == top)
+        # 할인 가게를 비운 단계는 같은 묶음의 할인 대상을 씀
+        src = next((benefits[i] for i in g if benefits[i].get('all') or benefits[i].get('shops')), None)
+        for i in g:
+            if src and not benefits[i].get('all') and not benefits[i].get('shops'):
+                benefits[i].update(shops=src.get('shops', []), all=bool(src.get('all')))
+    for i, b in enumerate(benefits):
         # 전월 실적 카드에서 '못 채워도 혜택 세기'를 켜면 지난 기간 실적과 상관없이 셈
-        active = active_perf >= b.get('min', 0) or (card['basis'] == 'prev' and bool(card.get('count_always')))
+        active = active_perf >= b.get('min', 0) or always
         dm = discount_manual_of(card, month, b['name'])
         est, hits = _discount(card, b, pays, month)
         disc = _discount(card, b, pays, month, dm)[0] if dm else est
         # 직접 넣은 할인은 받은 것이므로 실적과 상관없이 보임 (실적이 모자라면 넣은 금액만)
-        shown = disc if active else (min(dm['amount'], b['limit']) if dm and b.get('limit') else dm['amount'] if dm else 0)
+        got = disc if active else (min(dm['amount'], b['limit']) if dm and b.get('limit') else dm['amount'] if dm else 0)
         out['benefits'].append({**b, 'met': perf >= b.get('min', 0), 'left': max(0, b.get('min', 0) - perf),
-                                'active': active, 'discount': shown, 'hits': hits, 'manual': dm,
+                                'active': active, 'discount': got, 'shown': i in shown,
+                                'countable': bool(dm or ((b.get('all') or b.get('shops')) and (b.get('rate') or b.get('fixed')))), 'hits': hits, 'manual': dm,
                                 'alert_discount': est if active else 0})
     return out
 
@@ -383,11 +427,11 @@ def state(user, month=None):
 
 
 def _home_benefits(s):
-    """홈에 보일 혜택 한도: 월 한도가 있고 할인을 셀 수 있는(할인 가게와 할인, 또는 직접 넣은 할인) 혜택만.
+    """홈에 보일 혜택 한도: 단계가 나뉜 혜택은 해당하는 단계만, 월 한도가 있고 할인을 셀 수 있는(할인 가게와 할인, 또는 직접 넣은 할인) 혜택만.
     active가 False면 실적이 모자라 지금 못 받는 혜택"""
     return [{'name': b['name'], 'limit': b['limit'], 'discount': b['discount'], 'left': max(0, b['limit'] - b['discount']),
              'active': bool(b['active'] or b['manual'])}
-            for b in s['benefits'] if b.get('limit') and (b['manual'] or (b.get('shops') and (b.get('rate') or b.get('fixed'))))]
+            for b in s['benefits'] if b['shown'] and b.get('limit') and b['countable']]
 
 
 def home(user):
@@ -523,7 +567,7 @@ def _clean(b):
         if type(rate) not in (int, float) or not 0 <= rate <= 100:
             raise CardError('할인율은 0~100%예요.')
         benefits.append({'name': bname, 'icon': _text(x.get('icon'), 4, '아이콘'), 'min': _amount(x.get('min', 0), '필요한 실적'),
-                         'shops': _words(x.get('shops', []), SHOPS_MAX, '할인 가게'), 'rate': rate,
+                         'shops': _words(x.get('shops', []), SHOPS_MAX, '할인 가게'), 'all': x.get('all') is True, 'rate': rate,
                          'fixed': _amount(x.get('fixed', 0), '할인 금액'), 'limit': _amount(x.get('limit', 0), '월 한도'),
                          'note': _text(x.get('note'), NOTE_MAX, '메모')})
     if len(benefits) > BENEFITS_MAX:
