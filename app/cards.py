@@ -9,6 +9,8 @@
 - 실적 기간: 매달 start_day일부터 한 달. basis 'prev'(전월 실적: 이번 기간 실적이 다음 달 혜택) · 'this'(이번 달 실적)
 - 실적 나누기: mode 'amount'(금액별 구간 tiers [{amount, note}]) · 'benefit'(혜택별 benefits [{name, icon, min, shops, rate, fixed, limit}])
 - 실적 = 결제 합 − 취소(minus_cancel) − 실적에서 뺄 가게(excludes)·혜택 가게(skip_benefit)의 결제
+- 직접 넣은 사용금액 (card_manual, 카드·실적 기간마다): 카드사 앱 금액처럼 '넣은 때까지 쓴 금액'. 그 기간 실적은 넣은 금액 + 넣은 뒤에
+  들어온(created_at) 결제의 실적이고, 넣기 전에 들어온 결제는 넣은 금액에 들어 있는 것으로 보고 더하지 않음. 지우면 알림대로
 - 지금 쓸 카드 (pick): 이번 기간에 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (같으면 남은 금액이 적은 카드)
 - 실적 마감 알림: 마감 DEADLINE_DAYS일 전부터 DEADLINE_HOUR시 넘어, 다음 실적까지 DEADLINE_LEFT원 이하 남은 카드를 내 휴대폰에
   한 번 (기간마다 카드마다 한 번, card_deadline_sent). '가계부 변경 알림'을 켠 휴대폰으로, 그 알림 칸(ledger_change)에
@@ -113,7 +115,13 @@ def _card_dict(r):
 
 
 def _cards(conn, user_id):
-    return [_card_dict(r) for r in conn.execute("SELECT * FROM cards WHERE user_id = ? ORDER BY position, id", (user_id,))]
+    cards = [_card_dict(r) for r in conn.execute("SELECT * FROM cards WHERE user_id = ? ORDER BY position, id", (user_id,))]
+    manual = {}
+    for r in conn.execute("SELECT m.* FROM card_manual m JOIN cards c ON c.id = m.card_id WHERE c.user_id = ?", (user_id,)):
+        manual.setdefault(r['card_id'], {})[r['period']] = {'amount': r['amount'], 'set_at': r['set_at']}
+    for c in cards:
+        c['manual'] = manual.get(c['id'], {})
+    return cards
 
 
 def match_card(cards, pay):
@@ -183,10 +191,25 @@ def _period_pays(card, pays, month):
     return [p for p in pays if s <= p['used_on'] < e]
 
 
+def manual_of(card, month):
+    """그 달 기간에 직접 넣은 사용금액 {amount, set_at} 또는 None"""
+    return card.get('manual', {}).get(period(card, month)[0].isoformat())
+
+
+def in_manual(manual, pay):
+    """넣은 금액에 이미 들어 있는 결제 (넣기 전에 들어온 결제)"""
+    return bool(manual) and (pay['created_at'] or '') <= manual['set_at']
+
+
 def perf_of(card, pays, month):
-    """그 달 기간의 (쓴 금액, 실적에서 뺀 금액, 실적). pays는 이 카드에 붙은 결제"""
-    used = excl = perf = 0
+    """그 달 기간의 (쓴 금액, 실적에서 뺀 금액, 실적). pays는 이 카드에 붙은 결제.
+    직접 넣은 금액이 있으면 그 금액(실적 그대로)에서 시작해 넣은 뒤에 들어온 결제만 더함"""
+    manual = manual_of(card, month)
+    used = perf = manual['amount'] if manual else 0
+    excl = 0
     for p in _period_pays(card, pays, month):
+        if in_manual(manual, p):
+            continue
         used += -p['amount'] if p['is_cancel'] else p['amount']
         v = _signed(card, p)
         if is_excluded(card, p):
@@ -224,7 +247,12 @@ def summary(card, pays, month, today):
     prev = _perf(card, pays, _shift_month(month, -1))
     goals = _goals(card)
     nxt = next((g for g in goals if g > perf), None)
-    out = {'month': month, 'start': start.isoformat(), 'end': (end - timedelta(days=1)).isoformat(),
+    manual = manual_of(card, month)
+    if manual:
+        after = [p for p in _period_pays(card, pays, month) if not in_manual(manual, p)]
+        manual = {**manual, 'after_count': len(after), 'after_perf': perf - manual['amount'],
+                  'alert_perf': perf_of({**card, 'manual': {}}, pays, month)[2]}
+    out = {'month': month, 'start': start.isoformat(), 'end': (end - timedelta(days=1)).isoformat(), 'manual': manual,
            'used': used, 'excluded': excl, 'perf': perf, 'prev_perf': prev, 'count': len(_period_pays(card, pays, month)),
            'goals': goals, 'reached': [g for g in goals if g <= perf], 'next': nxt, 'left': (nxt - perf) if nxt else 0,
            'top': goals[-1] if goals else 0, 'days_left': max(0, (end - today).days) if start <= today < end else None}
@@ -327,7 +355,8 @@ def state(user, month=None):
         # 기간이 1일에 시작하지 않는 카드는 오늘이 든 기간을 '이번 달'로
         m = month if not current else month_of(c, today)
         s = summary(c, by_card[c['id']], m, today)
-        out.append({**c, 'summary': s, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p)}
+        man = manual_of(c, m)
+        out.append({**c, 'summary': s, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p), 'in_manual': in_manual(man, p)}
                                                     for p in _period_pays(c, by_card[c['id']], m)]})
     first, last = f'{month}-01', f'{_shift_month(month, 1)}-01'
     return {'month': month, 'today': today.isoformat(), 'cards': out, 'settings': settings, 'card_names': names, 'colors': list(COLORS),
@@ -546,6 +575,26 @@ def set_excluded(user, pay_id, excluded):
     with _db() as conn, conn:
         _own_pay(conn, user, pay_id)
         conn.execute("UPDATE card_payments SET excluded = ? WHERE id = ?", (None if excluded is None else int(excluded), pay_id))
+
+
+def set_manual(user, card_id, month, amount):
+    """그 카드의 그 달(YYYY-MM) 실적 기간에 지금까지 쓴 금액을 직접 넣기 (amount None이면 지우고 알림대로)"""
+    if not isinstance(month, str) or not MONTH_RE.fullmatch(month) or not 1 <= int(month[5:]) <= 12:
+        raise CardError('달이 올바르지 않아요.')
+    if amount is not None:
+        _amount(amount, '쓴 금액')
+    with _db() as conn, conn:
+        _own_card(conn, user, card_id)
+        card = next(c for c in _cards(conn, user['id']) if c['id'] == card_id)
+        start = period(card, month)[0]
+        if start > date.today():
+            raise CardError('아직 시작하지 않은 기간이에요.')
+        if amount is None:
+            conn.execute("DELETE FROM card_manual WHERE card_id = ? AND period = ?", (card_id, start.isoformat()))
+        else:
+            conn.execute("""INSERT INTO card_manual(card_id, period, amount, set_at) VALUES(?, ?, ?, ?)
+                            ON CONFLICT(card_id, period) DO UPDATE SET amount = excluded.amount, set_at = excluded.set_at""",
+                         (card_id, start.isoformat(), amount, _now()))
 
 
 def set_settings(user, b):
