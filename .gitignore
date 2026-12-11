@@ -5,6 +5,11 @@
 output/
 # deploy_remote.sh가 이미지 재빌드 여부를 판단하려고 남기는 파일
 .build_hash
+# 자동 배포(deploy/auto_update.sh)의 기록·잠금, 마지막으로 배포가 끝난 커밋(update.sh)
+auto_update.log*
+.auto_update.lock/
+.auto_update_failed
+.deployed_commit
 # 시놀로지가 폴더마다 만드는 썸네일·색인 폴더
 @eaDir/
 # 화면 테스트 스크린샷

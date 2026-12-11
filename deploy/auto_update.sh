@@ -1,0 +1,139 @@
+#!/bin/sh
+# NAS 자동 배포: 시놀로지 작업 스케줄러가 몇 분마다 실행해, GitHub main이 바뀌었을 때만 update.sh로 배포
+#   sh /volume2/docker/fmkorea-scraper/deploy/auto_update.sh
+# 처음 한 번 설정 (이 파일이 NAS에 받아진 뒤, DSM 제어판 > 작업 스케줄러):
+#   생성 > 예약된 작업 > 사용자 정의 스크립트 / 사용자: NAS에 ssh로 접속하는 계정 (root 아님)
+#   일정: 매일, 빈도 5분마다 (첫 실행 00:00, 마지막 실행 23:55)
+#   작업 설정의 사용자 정의 스크립트: sh /volume2/docker/fmkorea-scraper/deploy/auto_update.sh
+# - 바뀐 게 없으면 아무것도 하지 않고 로그도 남기지 않음 (GitHub에 확인만 하므로 몇 초)
+# - 재시작·재빌드 판단은 PC의 deploy.ps1과 똑같이 update.sh·deploy_remote.sh가 함
+# - NAS가 이미 쓰는 읽기 전용 deploy key(setup_nas_git.sh)로 받기만 하므로 새 비밀값·열리는 포트 없음
+# - 기록: 프로젝트 폴더의 auto_update.log (배포·오류 때만, 1MB가 넘으면 auto_update.log.1로 넘김)
+# - 앞 실행이 아직 배포 중(재빌드는 10분 이상)이면 이번 실행은 건너뜀
+# - 배포가 실패하면 같은 커밋은 1시간 뒤에 다시 시도 (깨진 배포·재빌드를 5분마다 되풀이하지 않게).
+#   실패하면 종료 코드 1이라, 작업 스케줄러의 '비정상 종료 시에만 메일 보내기'를 켜 두면 메일로 알 수 있음
+# - 작업 스케줄러에서는 root가 아니라 PC가 ssh로 접속하는 그 계정으로 실행해야 함
+#   (GitHub 키가 그 계정 홈에 있고, 비밀번호 없는 sudo도 그 계정에 등록됨: setup_nas_sudo.ps1)
+# - PC에서 빌드하는 앱(APK) 올리기는 하지 않음. 앱 새 버전은 지금처럼 deploy.ps1이나 웹에서 올림
+BRANCH=main
+RETRY_AFTER=3600   # 실패한 같은 커밋을 다시 시도하기까지 기다리는 초
+
+# git pull이 이 파일 자체를 바꿀 수 있으므로, 전체를 함수로 읽어 들인 뒤 마지막 줄에서 실행
+main() {
+    PROJECT=$(cd "$(dirname "$0")/.." && pwd) || exit 1
+    cd "$PROJECT" || exit 1
+    LOG="$PROJECT/auto_update.log"
+    LOCK="$PROJECT/.auto_update.lock"
+    FAILED="$PROJECT/.auto_update_failed"
+    # 작업 스케줄러는 PATH가 짧을 수 있어 docker·git이 있는 곳을 뒤에 덧붙임
+    PATH="$PATH:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"
+    export PATH
+
+    if [ "$(id -u)" = "0" ]; then
+        log '[오류] root로 실행되었습니다. 작업 스케줄러의 사용자를 NAS에 ssh로 접속하는 계정으로 바꿔 주세요.'
+        exit 1
+    fi
+    # 작업 스케줄러가 HOME을 비워 두면 GitHub 키(~/.ssh)를 못 찾으므로 계정의 홈을 직접 찾음
+    if [ ! -f "$HOME/.ssh/config" ]; then
+        home=$(awk -F: -v u="$(id -un)" '$1 == u { print $6 }' /etc/passwd)
+        if [ -n "$home" ]; then HOME=$home; export HOME; fi
+    fi
+
+    # 겹침 방지: 잠금 폴더를 만든 실행만 진행. 남은 잠금의 주인이 이미 끝났으면(전원 꺼짐 등) 치우고 진행
+    if ! mkdir "$LOCK" 2>/dev/null; then
+        pid=$(cat "$LOCK/pid" 2>/dev/null)
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            exit 0
+        fi
+        rm -rf "$LOCK"
+        mkdir "$LOCK" 2>/dev/null || exit 0
+    fi
+    echo $$ > "$LOCK/pid"
+    trap 'rm -rf "$LOCK"' EXIT
+    trap 'exit 1' HUP INT TERM
+
+    if [ ! -d .git ]; then
+        log '[오류] 프로젝트 폴더가 git 저장소가 아닙니다. PC에서 deploy\setup_nas_git.ps1을 먼저 실행해 주세요.'
+        exit 1
+    fi
+
+    # 비밀번호를 물어야 하는 상황이면 기다리지 않고 바로 실패하게 함
+    GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=20'
+    export GIT_SSH_COMMAND
+    if ! out=$(limit 120 git fetch --quiet origin "$BRANCH" 2>&1); then
+        # 인터넷이 잠깐 끊긴 경우가 대부분이라 기록만 하고 다음 실행에 다시 확인 (메일이 5분마다 오지 않게 정상 종료)
+        log "[확인 실패] GitHub에서 main을 확인하지 못했습니다: $(echo "$out" | tail -n 1)"
+        exit 0
+    fi
+    remote=$(git rev-parse "origin/$BRANCH")
+    head=$(git rev-parse HEAD)
+    deployed=$(cat .deployed_commit 2>/dev/null)
+    # 처음 실행: 지금 코드가 이미 main과 같으면 PC에서 배포한 상태로 보고 기준만 남김
+    if [ -z "$deployed" ] && [ "$head" = "$remote" ]; then
+        echo "$head" > .deployed_commit
+        deployed=$head
+    fi
+    if [ "$remote" = "$head" ] && [ "$remote" = "$deployed" ]; then
+        rm -f "$FAILED"
+        exit 0
+    fi
+
+    # 같은 커밋 배포가 얼마 전에 실패했으면 조용히 기다림
+    if [ -f "$FAILED" ]; then
+        read -r failed_commit failed_at < "$FAILED"
+        now=$(date +%s)
+        if [ "$failed_commit" = "$remote" ] && [ $((now - ${failed_at:-0})) -lt "$RETRY_AFTER" ]; then
+            exit 0
+        fi
+    fi
+
+    rotate
+    if [ "$remote" != "$head" ]; then
+        arg=''
+        what="새 커밋 $(git log -1 --format='%h %s' "origin/$BRANCH")"
+    else
+        # 코드는 이미 받았는데 지난 배포가 중간에 실패한 경우: 받을 것이 없으니 재시작(필요하면 재빌드)만 다시
+        arg='restart'
+        what="지난 배포가 끝나지 않아 다시 배포 $(git log -1 --format='%h %s')"
+    fi
+    log "[자동 배포] $what"
+
+    if ! sudo -n /usr/local/bin/docker-compose version >/dev/null 2>&1; then
+        log '[오류] 비밀번호 없는 sudo가 설정되지 않아 배포하지 못했습니다. PC에서 deploy\setup_nas_sudo.ps1을 한 번 실행해 주세요.'
+        echo "$remote $(date +%s)" > "$FAILED"
+        exit 1
+    fi
+
+    # 재빌드는 10분 이상 걸리므로 넉넉히 2시간까지 기다림 (그 이상 멈춰 있으면 끊고 실패로 기록)
+    if limit 7200 sh deploy/update.sh $arg >> "$LOG" 2>&1; then
+        git rev-parse HEAD > .deployed_commit
+        rm -f "$FAILED"
+        log "[자동 배포] 끝 ($(git log -1 --format='%h'))"
+    else
+        echo "$remote $(date +%s)" > "$FAILED"
+        log "[자동 배포] 실패. 위 기록을 확인해 주세요. 같은 커밋은 $((RETRY_AFTER / 60))분 뒤에 다시 시도합니다."
+        exit 1
+    fi
+}
+
+log() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
+}
+
+rotate() {
+    if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1048576 ]; then
+        mv -f "$LOG" "$LOG.1"
+    fi
+}
+
+# timeout 명령이 있으면 시간 제한을 걸고, 없으면 그냥 실행
+limit() {
+    secs=$1; shift
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$secs" "$@"
+    else
+        "$@"
+    fi
+}
+
+main "$@"
