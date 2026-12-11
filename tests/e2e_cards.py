@@ -1,5 +1,5 @@
-"""카드 실적 화면(/cards/): 카드 없을 때 안내 → 카드 더하기(최근 알림의 카드 이름, 금액별 구간) → 목록(구간 막대·남은 금액) →
-카드 하나(결제 빼기·다른 카드로) → 혜택별 카드 → 카드에 안 붙은 결제 고르기 → 설정(알림·홈·순서) → 홈 탭의 카드 실적 → 휴대폰 넘침 없음"""
+"""카드 실적 화면(/cards/): 카드 없을 때 안내 → 카드 더하기(최근 알림의 카드 이름, 실적 구간) → 목록(구간 막대·남은 금액) →
+카드 하나(결제 빼기·다른 카드로) → 혜택만 넣은 카드 → 카드에 안 붙은 결제 고르기 → 설정(알림·홈·순서) → 홈 탭의 카드 실적 → 휴대폰 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
@@ -64,14 +64,14 @@ try:
     assert vis('list-view') and '카드를 더해 주세요' in txt('cards') and '삼성카드' in txt('cards') and '하나카드' in txt('cards'), txt('cards')
     assert txt('me') == '임기범' and not vis('add-btn')
     d.save_screenshot(os.path.join(SHOTS, '1-empty.png'))
-    # ---- 카드 더하기: 최근 알림 이름을 누르면 알림 이름·카드 이름, 금액별 구간 둘
+    # ---- 카드 더하기: 최근 알림 이름을 누르면 알림 이름·카드 이름, 실적 구간 둘
     click('[data-new]'); time.sleep(.4)
     assert vis('edit-view') and js("return location.hash") == '#new' and '임기범' in txt('e-who')
     click('#e-sugg [data-sugg="삼성카드"]'); time.sleep(.1)
     assert js("return document.getElementById('e-name').value") == '삼성카드' and '삼성카드' in txt('edit-view')
     typ('#e-name', '삼성 taptap O')
-    click('#e-add-row'); typ('[data-tier="0"][data-f="amount"]', '300000'); typ('[data-tier="0"][data-f="note"]', '커피 30% · 할인 월 1만원')
-    click('#e-add-row'); typ('[data-tier="1"][data-f="amount"]', '500000')
+    click('#e-add-tier'); typ('[data-tier="0"][data-f="amount"]', '300000'); typ('[data-tier="0"][data-f="note"]', '커피 30% · 할인 월 1만원')
+    click('#e-add-tier'); typ('[data-tier="1"][data-f="amount"]', '500000')
     assert js("return document.querySelector('[data-tier=\"0\"][data-f=\"amount\"]').value") == '300,000'
     js("const i = document.querySelector('[data-chip-in=\"excludes\"]'); i.value = '상품권'"); click('[data-chip-add="excludes"]')
     d.save_screenshot(os.path.join(SHOTS, '2-edit.png'))
@@ -94,14 +94,14 @@ try:
     d.back(); time.sleep(.6)
     assert vis('list-view') and '153,700원' in txt('cards') and '30만까지 146,300원' in txt('cards') and '다음 달 혜택' in txt('cards'), txt('cards')
     assert '카드에 안 붙은 결제 1건' in txt('loose-note')
-    # ---- 혜택별 카드
+    # ---- 혜택만 넣은 카드
     click('#add-btn'); time.sleep(.3)
     click('#e-sugg [data-sugg="하나카드"]'); typ('#e-name', '하나 원더')
-    click('#e-mode [data-v="benefit"]'); click('#e-basis [data-v="this"]')
-    click('#e-add-row'); typ('[data-ben="0"][data-f="icon"]', '🍙'); typ('[data-ben="0"][data-f="name"]', '분식 10%'); typ('[data-ben="0"][data-f="min"]', '5000')
+    click('#e-basis [data-v="this"]')
+    click('#e-add-ben'); typ('[data-ben="0"][data-f="icon"]', '🍙'); typ('[data-ben="0"][data-f="name"]', '분식 10%'); typ('[data-ben="0"][data-f="min"]', '5000')
     js("const i = document.querySelector('[data-chip-in=\"shops:0\"]'); i.value = '김밥'"); click('[data-chip-add="shops:0"]')
     typ('[data-ben="0"][data-f="rate"]', '10'); typ('[data-ben="0"][data-f="limit"]', '5000')
-    click('#e-add-row'); typ('[data-ben="1"][data-f="name"]', '통신비'); typ('[data-ben="1"][data-f="min"]', '300000')
+    click('#e-add-ben'); typ('[data-ben="1"][data-f="name"]', '통신비'); typ('[data-ben="1"][data-f="min"]', '300000')
     d.save_screenshot(os.path.join(SHOTS, '4-edit-benefit.png'))
     assert not overflow()
     click('#e-save'); time.sleep(1.2)

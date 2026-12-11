@@ -7,10 +7,12 @@
 - 카드에 붙이기: 카드마다 '알림에서 이 카드로 볼 이름'(aliases). 먼저 알림의 카드 이름·보낸 곳에서, 없으면 알림 글 전체에서 찾고,
   카드 순서대로 처음 맞는 카드. 결제마다 직접 다른 카드로 옮기거나(assigned, 0이면 카드 없음) 실적에서 빼거나 넣을 수 있음(excluded)
 - 실적 기간: 매달 start_day일부터 한 달. basis 'prev'(전월 실적: 이번 기간 실적이 다음 달 혜택) · 'this'(이번 달 실적)
-- 실적 나누기: mode 'amount'(금액별 구간 tiers [{amount, note}]) · 'benefit'(혜택별 benefits [{name, icon, min, shops, rate, fixed, limit}])
+- 실적 목표: 한 카드에 실적 구간 tiers [{amount, note}]와 혜택 benefits [{name, icon, min, shops, rate, fixed, limit}]를 함께 둠.
+  목표 금액은 구간 금액과 혜택마다 필요한 실적을 모두 모은 것 (예전 mode 'amount'·'benefit' 칸은 남아 있지만 쓰지 않음)
 - 실적 = 결제 합 − 취소(minus_cancel) − 실적에서 뺄 가게(excludes)·혜택 가게(skip_benefit)의 결제
 - 직접 넣은 사용금액 (card_manual, 카드·실적 기간마다): 카드사 앱 금액처럼 '넣은 때까지 쓴 금액'. 그 기간 실적은 넣은 금액 + 넣은 뒤에
   들어온(created_at) 결제의 실적이고, 넣기 전에 들어온 결제는 넣은 금액에 들어 있는 것으로 보고 더하지 않음. 지우면 알림대로
+- 직접 넣은 받은 할인 (card_benefit_manual, 카드·실적 기간·혜택 이름마다): 같은 방식으로 넣은 할인 + 넣은 뒤 결제로 어림한 할인 (한도까지)
 - 지금 쓸 카드 (pick): 이번 기간에 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (같으면 남은 금액이 적은 카드)
 - 실적 마감 알림: 마감 DEADLINE_DAYS일 전부터 DEADLINE_HOUR시 넘어, 다음 실적까지 DEADLINE_LEFT원 이하 남은 카드를 내 휴대폰에
   한 번 (기간마다 카드마다 한 번, card_deadline_sent). '가계부 변경 알림'을 켠 휴대폰으로, 그 알림 칸(ledger_change)에
@@ -119,8 +121,12 @@ def _cards(conn, user_id):
     manual = {}
     for r in conn.execute("SELECT m.* FROM card_manual m JOIN cards c ON c.id = m.card_id WHERE c.user_id = ?", (user_id,)):
         manual.setdefault(r['card_id'], {})[r['period']] = {'amount': r['amount'], 'set_at': r['set_at']}
+    disc = {}
+    for r in conn.execute("SELECT m.* FROM card_benefit_manual m JOIN cards c ON c.id = m.card_id WHERE c.user_id = ?", (user_id,)):
+        disc.setdefault(r['card_id'], {}).setdefault(r['period'], {})[r['name']] = {'amount': r['amount'], 'set_at': r['set_at']}
     for c in cards:
         c['manual'] = manual.get(c['id'], {})
+        c['benefit_manual'] = disc.get(c['id'], {})
     return cards
 
 
@@ -224,19 +230,25 @@ def _perf(card, pays, month):
 
 
 def _goals(card):
-    """실적 목표 금액들 (작은 것부터, 0 뺌)"""
-    if card['mode'] == 'amount':
-        return sorted({t['amount'] for t in card['tiers'] if t['amount'] > 0})
-    return sorted({b['min'] for b in card['benefits'] if b.get('min', 0) > 0})
+    """실적 목표 금액들 (작은 것부터, 0 뺌): 실적 구간 금액과 혜택마다 필요한 실적"""
+    return sorted({t['amount'] for t in card['tiers'] if t['amount'] > 0} | {b['min'] for b in card['benefits'] if b.get('min', 0) > 0})
 
 
-def _discount(card, benefit, pays, month):
-    """혜택 가게 결제로 어림한 할인 (한도까지)"""
+def discount_manual_of(card, month, name):
+    """그 달 기간에 그 혜택으로 받은 할인을 직접 넣은 값 {amount, set_at} 또는 None"""
+    return card.get('benefit_manual', {}).get(period(card, month)[0].isoformat(), {}).get(name)
+
+
+def _discount(card, benefit, pays, month, manual=None):
+    """(받은 할인, 혜택 가게 결제 수). 혜택 가게 결제로 어림한 할인 (한도까지).
+    직접 넣은 받은 할인(manual)이 있으면 그 금액 + 넣은 뒤에 들어온 결제로 어림한 할인 (고정 할인은 넣기 전 결제가 없을 때만)"""
     hits = [p for p in _period_pays(card, pays, month) if _shop_hit(p['merchant'], benefit.get('shops', []))]
-    total = sum((-1 if p['is_cancel'] else 1) * p['amount'] for p in hits) * benefit.get('rate', 0) / 100
-    if benefit.get('fixed') and any(not p['is_cancel'] for p in hits):
+    after = [p for p in hits if not in_manual(manual, p)]
+    before = [p for p in hits if in_manual(manual, p)]
+    total = sum((-1 if p['is_cancel'] else 1) * p['amount'] for p in after) * benefit.get('rate', 0) / 100
+    if benefit.get('fixed') and any(not p['is_cancel'] for p in after) and not any(not p['is_cancel'] for p in before):
         total += benefit['fixed']
-    total = max(0, int(total))
+    total = max(0, (manual['amount'] if manual else 0) + int(total))
     return min(total, benefit['limit']) if benefit.get('limit') else total, len(hits)
 
 
@@ -258,16 +270,19 @@ def summary(card, pays, month, today):
            'top': goals[-1] if goals else 0, 'days_left': max(0, (end - today).days) if start <= today < end else None}
     # 지금 받는 혜택의 기준 실적: 전월 실적이면 지난 기간, 이번 달 실적이면 이번 기간
     active_perf = prev if card['basis'] == 'prev' else perf
-    if card['mode'] == 'amount':
-        out['tiers'] = [{**t, 'met': perf >= t['amount'], 'active': active_perf >= t['amount']}
-                        for t in sorted(card['tiers'], key=lambda t: t['amount'])]
-    else:
-        out['benefits'] = []
-        for b in card['benefits']:
-            active = active_perf >= b.get('min', 0)
-            disc, hits = _discount(card, b, pays, month) if b.get('shops') else (0, 0)
-            out['benefits'].append({**b, 'met': perf >= b.get('min', 0), 'left': max(0, b.get('min', 0) - perf),
-                                    'active': active, 'discount': disc if active else 0, 'hits': hits})
+    out['tiers'] = [{**t, 'met': perf >= t['amount'], 'active': active_perf >= t['amount']}
+                    for t in sorted(card['tiers'], key=lambda t: t['amount'])]
+    out['benefits'] = []
+    for b in card['benefits']:
+        active = active_perf >= b.get('min', 0)
+        dm = discount_manual_of(card, month, b['name'])
+        est, hits = _discount(card, b, pays, month)
+        disc = _discount(card, b, pays, month, dm)[0] if dm else est
+        # 직접 넣은 할인은 받은 것이므로 실적과 상관없이 보임 (실적이 모자라면 넣은 금액만)
+        shown = disc if active else (min(dm['amount'], b['limit']) if dm and b.get('limit') else dm['amount'] if dm else 0)
+        out['benefits'].append({**b, 'met': perf >= b.get('min', 0), 'left': max(0, b.get('min', 0) - perf),
+                                'active': active, 'discount': shown, 'hits': hits, 'manual': dm,
+                                'alert_discount': est if active else 0})
     return out
 
 
@@ -281,10 +296,10 @@ def days_to_end(s):
 
 
 def goal_note(card, goal):
-    """그 실적을 채우면 받는 것 (금액별 구간 메모 또는 그 실적이 필요한 혜택 이름)"""
-    if card['mode'] == 'amount':
-        return next((t['note'] for t in card['tiers'] if t['amount'] == goal), '')
-    return ' · '.join(b['name'] for b in card['benefits'] if b.get('min', 0) == goal)
+    """그 실적을 채우면 받는 것 (그 금액 구간의 메모와 그 실적이 필요한 혜택 이름)"""
+    notes = [t['note'] for t in card['tiers'] if t['amount'] == goal and t['note']]
+    notes += [b['name'] for b in card['benefits'] if b.get('min', 0) == goal]
+    return ' · '.join(notes)
 
 
 def pick(items):
@@ -469,9 +484,8 @@ def _clean(b):
     if not aliases:
         raise CardError('알림에서 이 카드로 볼 이름을 하나 이상 넣어 주세요.')
     basis = b.get('basis', 'prev')
-    mode = b.get('mode', 'amount')
     start_day = b.get('start_day', 1)
-    if basis not in ('prev', 'this') or mode not in ('amount', 'benefit'):
+    if basis not in ('prev', 'this') or b.get('mode', 'amount') not in ('amount', 'benefit'):
         raise CardError('잘못된 요청입니다.')
     if type(start_day) is not int or not 1 <= start_day <= 28:
         raise CardError('실적 기간 시작일은 1~28일이에요.')
@@ -503,6 +517,10 @@ def _clean(b):
                          'note': _text(x.get('note'), NOTE_MAX, '메모')})
     if len(benefits) > BENEFITS_MAX:
         raise CardError(f'혜택은 {BENEFITS_MAX}개까지예요.')
+    if len({x['name'] for x in benefits}) != len(benefits):
+        raise CardError('같은 이름의 혜택이 있어요.')
+    # 예전 mode 칸: 이제 구간과 혜택을 함께 쓰므로 들어온 값과 상관없이 혜택만 있으면 'benefit', 아니면 'amount'로 남김
+    mode = 'benefit' if benefits and not tiers else 'amount'
     return {'name': name, 'color': color, 'aliases': json.dumps(aliases, ensure_ascii=False), 'basis': basis, 'start_day': start_day,
             'mode': mode, 'tiers': json.dumps(sorted(tiers, key=lambda t: t['amount']), ensure_ascii=False),
             'benefits': json.dumps(benefits, ensure_ascii=False),
@@ -577,24 +595,49 @@ def set_excluded(user, pay_id, excluded):
         conn.execute("UPDATE card_payments SET excluded = ? WHERE id = ?", (None if excluded is None else int(excluded), pay_id))
 
 
-def set_manual(user, card_id, month, amount):
-    """그 카드의 그 달(YYYY-MM) 실적 기간에 지금까지 쓴 금액을 직접 넣기 (amount None이면 지우고 알림대로)"""
+KEEP = object()   # set_manual: 쓴 금액은 그대로 두기
+
+
+def set_manual(user, card_id, month, amount=KEEP, discounts=None):
+    """그 카드의 그 달(YYYY-MM) 실적 기간에 지금까지 쓴 금액(amount)과 혜택마다 받은 할인(discounts {혜택 이름: 금액})을 직접 넣기.
+    None이면 지우고 알림대로, amount KEEP·discounts에 없는 혜택은 그대로"""
     if not isinstance(month, str) or not MONTH_RE.fullmatch(month) or not 1 <= int(month[5:]) <= 12:
         raise CardError('달이 올바르지 않아요.')
-    if amount is not None:
+    if amount is not KEEP and amount is not None:
         _amount(amount, '쓴 금액')
+    if discounts is not None:
+        if not isinstance(discounts, dict) or len(discounts) > BENEFITS_MAX:
+            raise CardError('잘못된 요청입니다.')
+        for v in discounts.values():
+            if v is not None:
+                _amount(v, '받은 할인')
+    if amount is KEEP and not discounts:
+        raise CardError('잘못된 요청입니다.')
     with _db() as conn, conn:
         _own_card(conn, user, card_id)
         card = next(c for c in _cards(conn, user['id']) if c['id'] == card_id)
-        start = period(card, month)[0]
-        if start > date.today():
+        start = period(card, month)[0].isoformat()
+        if start > date.today().isoformat():
             raise CardError('아직 시작하지 않은 기간이에요.')
+        names = {b['name'] for b in card['benefits']}
+        for name, v in (discounts or {}).items():
+            # 지우기는 지금 설정에 없는 이름도 (이름을 바꾸기 전에 넣은 할인)
+            if v is not None and name not in names:
+                raise CardError('없는 혜택이에요. 다시 열어 주세요.')
+        now = _now()
         if amount is None:
-            conn.execute("DELETE FROM card_manual WHERE card_id = ? AND period = ?", (card_id, start.isoformat()))
-        else:
+            conn.execute("DELETE FROM card_manual WHERE card_id = ? AND period = ?", (card_id, start))
+        elif amount is not KEEP:
             conn.execute("""INSERT INTO card_manual(card_id, period, amount, set_at) VALUES(?, ?, ?, ?)
                             ON CONFLICT(card_id, period) DO UPDATE SET amount = excluded.amount, set_at = excluded.set_at""",
-                         (card_id, start.isoformat(), amount, _now()))
+                         (card_id, start, amount, now))
+        for name, v in (discounts or {}).items():
+            if v is None:
+                conn.execute("DELETE FROM card_benefit_manual WHERE card_id = ? AND period = ? AND name = ?", (card_id, start, name))
+            else:
+                conn.execute("""INSERT INTO card_benefit_manual(card_id, period, name, amount, set_at) VALUES(?, ?, ?, ?, ?)
+                                ON CONFLICT(card_id, period, name) DO UPDATE SET amount = excluded.amount, set_at = excluded.set_at""",
+                             (card_id, start, name, v, now))
 
 
 def set_settings(user, b):

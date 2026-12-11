@@ -1,8 +1,9 @@
 // 카드 실적 (/cards/, YeYe홈 앱의 '카드' 탭): 서버 cards.py (/api/ledger/cards, 가계부 로그인, 내 카드만)
-// - 목록: 그 달 카드마다 실적·구간(금액별) 또는 혜택마다 한 줄(혜택별), 카드에 안 붙은 결제 수 → #loose
+// - 목록: 그 달 카드마다 실적·구간 막대(구간이 있으면)와 혜택마다 한 줄(혜택이 있으면), 카드에 안 붙은 결제 수 → #loose
 // - 카드 하나(#c아이디): 그 달 실적·받는 혜택·결제 (결제를 누르면 실적에서 빼기·넣기, 다른 카드로 옮기기)
-// - 카드 설정(#new·#e아이디): 이름·색, 알림 속 카드 이름, 전월/이번 달 실적·시작일, 금액별 구간 또는 혜택별, 뺄 가게
-// - 금액 맞추기(카드 하나의 실적 상자): 카드사 앱의 '지금까지 쓴 금액'을 넣으면 그 기간 실적은 그 금액 + 넣은 뒤 결제 (서버 cards.set_manual)
+// - 카드 설정(#new·#e아이디): 이름·색, 알림 속 카드 이름, 전월/이번 달 실적·시작일, 실적 구간과 혜택 (함께), 뺄 가게
+// - 금액 맞추기(카드 하나의 실적 상자): 카드사 앱의 '지금까지 쓴 금액'을 넣으면 그 기간 실적은 그 금액 + 넣은 뒤 결제,
+//   혜택마다 '받은 할인'을 넣으면 그 혜택 할인은 그 금액 + 넣은 뒤 결제로 어림한 할인 (서버 cards.set_manual)
 // - 목록 맨 위 '지금 쓸 카드'(이번 달만): 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (서버 cards.pick)
 // - 설정(#settings): 결제 알림에 실적 한 줄·실적 채움 알림·홈 카드·실적 마감 알림(사람마다 서버에), 카드 순서
 'use strict';
@@ -124,10 +125,10 @@
     const isCurrent = () => !st.month;
     function cardSub(c) {
         const s = c.summary;
-        const mode = c.mode === 'amount' ? '금액별' : '혜택별';
+        const what = [c.tiers.length ? `구간 ${c.tiers.length}` : '', c.benefits.length ? `혜택 ${c.benefits.length}` : ''].filter(Boolean);
         const basis = c.basis === 'prev' ? '전월 실적' : '이번 달 실적';
         const range = c.start_day === 1 ? '1일~말일' : `${md(s.start)}~${md(s.end)}`;
-        return `${mode} · ${basis} · ${range}`;
+        return [...what, basis, range].join(' · ');
     }
     function amountBar(s) {
         const top = Math.max(s.top, 1), pct = Math.min(1, s.perf / top) * 100;
@@ -148,22 +149,23 @@
             if (b.min > 0) parts.push(b.met ? `실적 ${short(b.min)} ✓` : `실적 ${won(s.perf)} / ${won(b.min)}원`);
             else parts.push('실적 조건 없음');
             let lim = '';
-            if (b.shops && b.shops.length && (b.rate || b.fixed)) {
-                if (b.active) {
-                    parts.push(`할인 ${won(b.discount)}${b.limit ? ` / ${won(b.limit)}` : ''}원`);
+            if ((b.shops && b.shops.length && (b.rate || b.fixed)) || b.manual) {
+                if (b.active || b.manual) {
+                    parts.push(`할인 ${won(b.discount)}${b.limit ? ` / ${won(b.limit)}` : ''}원${b.limit && b.discount < b.limit ? ` · 남은 한도 ${won(b.limit - b.discount)}원` : ''}`);
                     if (b.limit) lim = `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>`;
                 } else parts.push(c.basis === 'prev' ? '지난달 실적이 모자라 이번 달 할인 없음' : '실적을 채우면 할인');
             }
+            const tag = b.manual ? '<span class="tag wait">할인 직접 넣음</span>' : '';
             const bar = b.min > 0 ? `<div class="mini"><i class="${b.met ? 'done' : ''}" style="width:${Math.min(100, s.perf / b.min * 100)}%"></i></div>` : '';
             const pill = b.min <= 0 ? '' : b.met ? '<span class="pill ok">✓ 채움</span>' : `<span class="pill need">${won(b.left)} 남음</span>`;
-            return `<div class="bf"><span class="ic">${esc(b.icon || '🎁')}</span><span class="t"><b>${esc(b.name)}</b><small>${esc(parts.join(' · '))}</small>${bar}${lim}</span>${pill}</div>`;
+            return `<div class="bf"><span class="ic">${esc(b.icon || '🎁')}</span><span class="t"><b>${esc(b.name)}</b><small>${tag}${esc(parts.join(' · '))}</small>${bar}${lim}</span>${pill}</div>`;
         }).join('');
     }
     function perfBody(c, extra) {
         const s = c.summary;
-        if (!s.goals.length && !(c.mode === 'benefit' && c.benefits.length)) return '<div class="set-goal">실적 목표를 정하면 채웠는지 보여요 · 설정 ›</div>';
-        if (c.mode === 'amount') return amountBar(s) + amountState(c, extra);
-        return benefitRows(c);
+        if (!s.goals.length && !c.benefits.length) return '<div class="set-goal">실적 목표를 정하면 채웠는지 보여요 · 설정 ›</div>';
+        // 구간이 있으면 막대(혜택마다 필요한 실적도 눈금으로), 혜택이 있으면 혜택마다 한 줄
+        return (c.tiers.length && s.goals.length ? amountBar(s) + amountState(c, extra) : '') + benefitRows(c);
     }
 
     // ==========================================
@@ -270,17 +272,17 @@
         parts.push(`<div class="box"><h3>${+s.month.slice(5)}월 실적 <span>${md(s.start)} ~ ${md(s.end)}${s.days_left != null ? ` · 남은 ${s.days_left}일` : ''}</span></h3>
             <div class="big">${won(s.perf)}<small> 원 실적</small></div>
             ${s.manual ? '' : `<div class="note">쓴 금액 ${won(s.used)}원${s.excluded ? ` − 실적 제외 ${won(s.excluded)}원` : ''} · ${s.count}건</div>`}
-            ${c.mode === 'amount' && s.goals.length ? amountBar(s) + amountState(c, true) : ''}
+            ${c.tiers.length && s.goals.length ? amountBar(s) + amountState(c, true) : ''}
             ${manualHtml(c)}
-            ${!s.goals.length && !(c.mode === 'benefit' && c.benefits.length) ? '<p class="hint" style="margin-top:8px">실적 목표를 정하면 채웠는지 보여요. 위의 \'설정\'에서 정해 주세요.</p>' : ''}</div>`);
-        if (c.mode === 'amount' && s.tiers && s.tiers.length) {
+            ${!s.goals.length && !c.benefits.length ? '<p class="hint" style="margin-top:8px">실적 목표를 정하면 채웠는지 보여요. 위의 \'설정\'에서 정해 주세요.</p>' : ''}</div>`);
+        if (s.tiers && s.tiers.length) {
             const nowLine = c.basis === 'prev'
                 ? `<p class="note">지금 받는 혜택: 지난달 실적 ${won(s.prev_perf)}원 → ${(s.tiers.filter(t => t.active).pop() || {}).amount ? `${short(s.tiers.filter(t => t.active).pop().amount)} 구간` : '구간 없음'}</p>` : '';
             parts.push(`<div class="box"><h3>${c.basis === 'prev' ? '다음 달 받는 혜택' : '이번 달 받는 혜택'}</h3>
                 ${s.tiers.map(t => `<div class="bf${t.met ? '' : ' faded'}"><span class="ic">${t.met ? '✅' : '⬜'}</span><span class="t"><b>${short(t.amount)}원 이상</b>${t.note ? `<small>${esc(t.note)}</small>` : ''}</span></div>`).join('')}
                 ${nowLine}</div>`);
         }
-        if (c.mode === 'benefit' && c.benefits.length) {
+        if (c.benefits.length) {
             parts.push(`<div class="box"><h3>혜택 <span>${c.basis === 'prev' ? `지난달 실적 ${won(s.prev_perf)}원` : '이번 달 실적 기준'}</span></h3>${benefitRows(c)}</div>`);
         }
         const pays = c.payments;
@@ -292,10 +294,15 @@
     function manualHtml(c) {
         const s = c.summary, m = s.manual, label = `${+s.month.slice(5)}월`;
         if (st.manualOpen) {
-            return `<form class="manual-in" id="manual-form"><b>${esc(c.name)} · ${label} 쓴 금액</b>
-                <p class="note">카드사 앱에 나온 이번 기간 이용금액(실적)을 넣어 주세요. 그 뒤 결제는 알림으로 더해요.</p>
+            const bens = s.benefits || [];
+            const disc = bens.map((b, i) => `<label class="manual-ben" for="manual-disc-${i}">${esc(b.icon || '🎁')} ${esc(b.name)} 받은 할인</label>
+                <div class="manual-row"><input id="manual-disc-${i}" data-disc="${i}" inputmode="numeric" autocomplete="off" value="${b.manual ? won(b.manual.amount) : ''}" placeholder="${won(b.alert_discount)}"><span>원</span></div>`).join('');
+            return `<form class="manual-in" id="manual-form"><b>${esc(c.name)} · ${label} ${bens.length ? '금액 맞추기' : '쓴 금액'}</b>
+                <p class="note">카드사 앱에 나온 이번 기간 이용금액(실적)${bens.length ? '과 혜택마다 받은 할인' : ''}을 넣어 주세요. 그 뒤 결제는 알림으로 더해요.</p>
+                ${bens.length ? '<label class="manual-ben" for="manual-amt">쓴 금액 (실적)</label>' : ''}
                 <div class="manual-row"><input id="manual-amt" inputmode="numeric" autocomplete="off" value="${m ? won(m.amount) : ''}" placeholder="${won(m ? m.alert_perf : s.perf)}"><span>원</span></div>
                 <p class="note" id="manual-diff"></p>
+                ${disc}${bens.length ? '<p class="note">비워 두면 결제 알림으로 어림해요.</p>' : ''}
                 <div class="manual-acts"><button type="button" class="small" data-manual="cancel">취소</button><button type="submit" class="small primary">맞추기</button></div></form>`;
         }
         if (!m) return '<div class="manual-acts"><button type="button" class="small" data-manual="open">금액 맞추기</button></div>';
@@ -313,20 +320,37 @@
             : `알림으로 센 실적 ${won(base)}원보다 ${won(Math.abs(v - base))}원 ${v > base ? '많아요' : '적어요'}`;
     }
     $('detail').addEventListener('input', e => {
-        if (e.target.id !== 'manual-amt') return;
+        if (e.target.id !== 'manual-amt' && e.target.dataset.disc == null) return;
         const v = digits(e.target.value);
         e.target.value = e.target.value.trim() ? won(v) : '';
-        manualDiff();
+        if (e.target.id === 'manual-amt') manualDiff();
     });
     $('detail').addEventListener('submit', async e => {
         if (e.target.id !== 'manual-form') return;
         e.preventDefault();
-        const inp = $('manual-amt');
-        if (!inp.value.trim()) { $('detail-msg').textContent = '쓴 금액을 넣어 주세요.'; return; }
-        const c = findCard(st.id);
+        const c = findCard(st.id), s = c.summary, inp = $('manual-amt');
+        // 바뀐 칸만 보냄 (그대로 둔 칸은 넣은 때가 바뀌지 않게). 비운 칸은 지우고 알림대로
+        const body = { action: 'manual', id: c.id, month: s.month }, discounts = {};
+        const changed = (val, old) => val.trim() ? (!old || digits(val) !== old.amount ? digits(val) : undefined) : (old ? null : undefined);
+        const amt = changed(inp.value, s.manual);
+        if (amt !== undefined) body.amount = amt;
+        let any = !!inp.value.trim();
+        (s.benefits || []).forEach((b, i) => {
+            const el = $(`manual-disc-${i}`);
+            if (!el) return;
+            if (el.value.trim()) any = true;
+            const v = changed(el.value, b.manual);
+            if (v !== undefined) discounts[b.name] = v;
+        });
+        if (Object.keys(discounts).length) body.discounts = discounts;
+        if (!any && !s.manual && !Object.keys(discounts).length) {
+            $('detail-msg').textContent = (s.benefits || []).length ? '쓴 금액이나 받은 할인을 넣어 주세요.' : '쓴 금액을 넣어 주세요.';
+            return;
+        }
         st.manualOpen = false;
+        if (!('amount' in body) && !body.discounts) { $('detail-msg').textContent = ''; render(); return; }
         // 실패하면 칸을 그대로 두고 (넣은 숫자 유지) 메시지만
-        if (!(await send({ action: 'manual', id: c.id, month: c.summary.month, amount: digits(inp.value) }))) st.manualOpen = true;
+        if (!(await send(body))) st.manualOpen = true;
     });
     async function manualAction(e) {
         const b = e.target.closest('[data-manual]');
@@ -337,7 +361,11 @@
             $('detail-msg').textContent = '';
             render();
             if (st.manualOpen) { const inp = $('manual-amt'); manualDiff(); inp.focus(); inp.select(); }
-        } else if (v === 'clear') await send({ action: 'manual', id: c.id, month: c.summary.month, amount: null });
+        } else if (v === 'clear') {
+            const discounts = {};
+            (c.summary.benefits || []).forEach(b => { if (b.manual) discounts[b.name] = null; });
+            await send({ action: 'manual', id: c.id, month: c.summary.month, amount: null, ...(Object.keys(discounts).length ? { discounts } : {}) });
+        }
         return true;
     }
     $('d-edit').addEventListener('click', () => go(`#e${st.id}`));
@@ -390,7 +418,7 @@
     function draftOf(c) {
         const colors = (st.data && st.data.colors) || ['#1D3A8A'];
         if (!c) return { id: null, name: '', color: colors[(st.data ? st.data.cards.length : 0) % colors.length], aliases: [], basis: 'prev', start_day: 1,
-                         mode: 'amount', tiers: [], benefits: [], excludes: [], minus_cancel: true, skip_benefit: false };
+                         tiers: [], benefits: [], excludes: [], minus_cancel: true, skip_benefit: false };
         return JSON.parse(JSON.stringify({ id: c.id, name: c.name, color: c.color, aliases: c.aliases, basis: c.basis, start_day: c.start_day, mode: c.mode,
                                            tiers: c.tiers, benefits: c.benefits, excludes: c.excludes, minus_cancel: c.minus_cancel, skip_benefit: c.skip_benefit }));
     }
@@ -416,18 +444,14 @@
         const sugg = st.data.card_names.filter(n => !d.aliases.includes(n));
         $('e-sugg').innerHTML = sugg.length ? `최근 알림의 카드 이름: ${sugg.map(n => `<button type="button" data-sugg="${esc(n)}">＋ ${esc(n)}</button>`).join('')}` : '';
         $('e-basis').querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === d.basis));
-        $('e-mode').querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === d.mode));
         if (document.activeElement !== $('e-day')) $('e-day').value = d.start_day;
         $('e-cancel').checked = d.minus_cancel;
         $('e-skip').checked = d.skip_benefit;
-        $('e-tiers').hidden = d.mode !== 'amount';
-        $('e-benefits').hidden = d.mode !== 'benefit';
-        $('e-add-row').textContent = d.mode === 'amount' ? '＋ 구간 더하기' : '＋ 혜택 더하기';
         $('e-tiers').innerHTML = d.tiers.length ? d.tiers.map((t, i) => `<div class="tier">
             <div class="tier-h"><input class="amt" data-tier="${i}" data-f="amount" inputmode="numeric" value="${t.amount ? won(t.amount) : ''}" placeholder="300,000">원 이상
                 <button type="button" class="x" data-tier-x="${i}" aria-label="구간 빼기">✕</button></div>
             <input class="note-in" data-tier="${i}" data-f="note" maxlength="80" value="${esc(t.note || '')}" placeholder="받는 혜택 (예: 커피 30% · 통합 할인 월 1만원)"></div>`).join('')
-            : '<p class="hint">카드사 안내의 실적 구간을 넣어 주세요. 예: 30만원 이상 · 50만원 이상</p>';
+            : '<p class="hint">카드사 안내의 실적 구간이 있으면 넣어 주세요. 예: 30만원 이상 · 50만원 이상</p>';
         $('e-benefits').innerHTML = d.benefits.length ? d.benefits.map((b, i) => `<div class="tier">
             <div class="tier-h"><input class="ic-in" data-ben="${i}" data-f="icon" maxlength="4" value="${esc(b.icon || '')}" placeholder="🎁">
                 <input data-ben="${i}" data-f="name" maxlength="20" value="${esc(b.name || '')}" placeholder="혜택 이름 (예: 스타벅스 50%)">
@@ -441,7 +465,7 @@
                 <label>고정 할인 원<input data-ben="${i}" data-f="fixed" inputmode="numeric" value="${b.fixed ? won(b.fixed) : ''}" placeholder="0"></label>
                 <label>월 한도 원<input data-ben="${i}" data-f="limit" inputmode="numeric" value="${b.limit ? won(b.limit) : ''}" placeholder="없음"></label>
             </div></div>`).join('')
-            : '<p class="hint">혜택마다 필요한 실적을 넣어 주세요. 할인 가게와 월 한도를 넣으면 이번 달 할인을 어림해 한도를 세요.</p>';
+            : '<p class="hint">혜택마다 필요한 실적이 다르면 넣어 주세요. 할인 가게와 월 한도를 넣으면 이번 달 할인을 어림해 한도를 세요.</p>';
     }
     const editView = $('edit-view');
     editView.addEventListener('input', e => {
@@ -490,12 +514,12 @@
         else if (btn.dataset.tierX) { d.tiers.splice(Number(btn.dataset.tierX), 1); renderEdit(); }
         else if (btn.dataset.benX) { d.benefits.splice(Number(btn.dataset.benX), 1); renderEdit(); }
         else if (btn.dataset.v && btn.closest('#e-basis')) { d.basis = btn.dataset.v; renderEdit(); }
-        else if (btn.dataset.v && btn.closest('#e-mode')) { d.mode = btn.dataset.v; renderEdit(); }
-        else if (btn.id === 'e-add-row') {
-            if (d.mode === 'amount') d.tiers.push({ amount: 0, note: '' });
+        else if (btn.id === 'e-add-tier' || btn.id === 'e-add-ben') {
+            const tier = btn.id === 'e-add-tier';
+            if (tier) d.tiers.push({ amount: 0, note: '' });
             else d.benefits.push({ name: '', icon: '', min: 0, shops: [], rate: 0, fixed: 0, limit: 0 });
             renderEdit();
-            const ins = editView.querySelectorAll(d.mode === 'amount' ? '[data-tier][data-f="amount"]' : '[data-ben][data-f="name"]');
+            const ins = editView.querySelectorAll(tier ? '[data-tier][data-f="amount"]' : '[data-ben][data-f="name"]');
             if (ins.length) ins[ins.length - 1].focus();
         }
     });
@@ -510,8 +534,9 @@
         if (tiers.some(t => !t.amount)) { msg.textContent = '구간 금액을 넣어 주세요.'; return; }
         const benefits = d.benefits.filter(b => (b.name || '').trim() || b.min || b.shops.length);
         if (benefits.some(b => !(b.name || '').trim())) { msg.textContent = '혜택 이름을 넣어 주세요.'; return; }
+        if (new Set(benefits.map(b => b.name.trim())).size !== benefits.length) { msg.textContent = '같은 이름의 혜택이 있어요.'; return; }
         const body = { action: d.id ? 'edit' : 'add', id: d.id || undefined, name: d.name.trim(), color: d.color, aliases: d.aliases, basis: d.basis,
-                       start_day: d.start_day || 1, mode: d.mode, tiers, benefits, excludes: d.excludes, minus_cancel: d.minus_cancel, skip_benefit: d.skip_benefit };
+                       start_day: d.start_day || 1, mode: benefits.length && !tiers.length ? 'benefit' : 'amount', tiers, benefits, excludes: d.excludes, minus_cancel: d.minus_cancel, skip_benefit: d.skip_benefit };
         $('e-save').disabled = true;
         const { status, data } = await act(body);
         $('e-save').disabled = false;

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>카드 실적과 혜택 함께 넣기 시안</title>
+<meta name="claude:search" content="카드 실적 화면에서 실적 구간과 혜택을 한 카드에 함께 넣는 방법, 받은 할인 금액을 직접 넣는 방법을 휴대폰 화면 세 대로 견주는 시안이에요.">
+<style>
+/* VOICE: 이 앱의 예전 시안(mockups/)과 같은 담백한 휴대폰 화면 견주기
+   IDEA: 휴대폰 세 대를 나란히 놓고 안마다 '설정이나 입력 칸 → 카드 화면' 순서로 보여 줌
+   PICTURE: 실제 앱 색(흰 상자, 검정 버튼, 노랑 막대, 채운 것은 초록)으로 그린 화면
+   COLOUR and TYPE: 회색 바탕, 검정·노랑·초록, Noto Sans KR
+   LAYOUT: 위에 한 줄 설명, 아래 안 세 개가 줄 바꿈되며 나란히, 끝에 공통 규칙과 정할 것 */
+:root{color-scheme:light;--bg:#F2F3F5;--s:#fff;--b:#E5E7EB;--t:#111827;--m:#5F6673;--f:#8B919C;
+--g:#0F6E56;--gbg:#E1F5EE;--y:#FFD43B;--ysoft:#FFF3C4;--yline:#E0B400;--a:#854F0B;--abg:#FAEEDA}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--t);font:15px/1.55 'Noto Sans KR',-apple-system,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;padding:20px 16px 48px;overflow-x:clip}
+h1{font-size:22px;margin:0 0 6px;line-height:1.25}
+p.d{font-size:14px;color:var(--m);margin:0 0 6px;max-width:760px}
+p.ex{font-size:12.5px;color:var(--f);margin:0 0 18px}
+.wrap{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.opt{width:360px;max-width:100%}
+.opt h2{font-size:16px;margin:0 0 2px}
+.opt .why{font-size:13px;color:var(--m);margin:0 0 10px;min-height:40px}
+.best{display:inline-block;font-size:11.5px;font-weight:700;background:var(--t);color:#fff;border-radius:99px;padding:1px 8px;margin-left:4px;vertical-align:2px}
+.phone{background:var(--s);border-radius:20px;padding:14px 14px 16px;box-shadow:0 6px 20px -8px rgba(0,0,0,.25)}
+.cap{font-size:12px;font-weight:700;color:var(--m);margin:12px 0 6px}
+.cap:first-child{margin-top:0}
+.box{border:1px solid var(--b);border-radius:14px;padding:11px 12px;margin-bottom:8px}
+.row{display:flex;align-items:center;gap:9px}
+.chip{flex:0 0 auto;width:30px;height:21px;border-radius:5px;background:#1D3A8A}
+.nm{font-weight:700;font-size:14px}
+.sm{font-size:12.5px;color:var(--m)}
+.big{font-size:26px;font-weight:800;line-height:1.2;margin-top:2px}
+.big small{font-size:13px;font-weight:600;color:var(--m)}
+.bar{height:7px;background:#EEF0F2;border-radius:99px;overflow:hidden;margin:8px 0 4px}
+.bar i{display:block;height:100%;background:var(--y);border-radius:99px}
+.dd{margin-left:auto;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:99px;background:var(--abg);color:var(--a);white-space:nowrap}
+.btn{display:inline-block;border:1.5px solid var(--t);border-radius:9px;padding:3px 10px;font-size:12.5px;font-weight:700;background:#fff}
+.btn.p{background:var(--t);color:#fff}
+.sheet{border:1.5px solid var(--t);border-radius:14px;padding:11px 12px;margin-bottom:8px;background:#fff}
+.sheet b{font-size:14px}
+.inp{height:40px;border:1.5px solid var(--t);border-radius:10px;display:flex;align-items:center;justify-content:space-between;padding:0 11px;font-weight:800;font-size:17px;margin:7px 0}
+.inp span{font-size:13px;font-weight:600;color:var(--m)}
+.acts{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}
+.brk{font-size:12.5px;border-top:1px solid #F1F2F4;margin-top:8px;padding-top:7px}
+.brk div{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
+.brk .v{font-weight:700;white-space:nowrap}
+.pay{display:flex;gap:9px;align-items:center;padding:7px 0;border-top:1px solid #F1F2F4;font-size:13px}
+.pay:first-of-type{border-top:0}
+.pay .dt{flex:0 0 34px;font-size:11.5px;color:var(--f)}
+.pay .mm{flex:1}
+.pay .am{font-weight:700;white-space:nowrap}
+.pay.in{color:var(--f)}
+.pay.in .am{font-weight:500}
+.tag{display:inline-block;font-size:10.5px;font-weight:700;border-radius:5px;padding:0 5px;margin-right:4px;background:#EEF0F2;color:var(--m)}
+.tag.y{background:var(--ysoft);color:#6B4E00}
+.tag.g{background:var(--gbg);color:var(--g)}
+.tog{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;padding:6px 0}
+.sw{flex:0 0 38px;height:22px;border-radius:99px;background:var(--t);position:relative}
+.sw::after{content:'';position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:99px;background:#fff}
+.new{outline:2px dashed var(--yline);outline-offset:3px;border-radius:12px}
+.rule{font-size:12.5px;background:#F6F7F9;border-radius:10px;padding:8px 10px;margin-top:10px;color:#374151}
+.rule b{color:var(--t)}
+.good{color:var(--g);font-weight:700}
+.bad{color:#A32D2D;font-weight:700}
+.todo{max-width:1120px;margin-top:28px;background:var(--s);border-radius:16px;padding:16px 18px}
+.todo h2{font-size:16px;margin:0 0 8px}
+.todo li{margin:5px 0;font-size:14px}
+@media(max-width:600px){body{padding:16px 12px 40px}.opt .why{min-height:0}}
+.seg{display:flex;border:1.5px solid var(--t);border-radius:9px;overflow:hidden;font-size:12.5px;font-weight:700}
+.seg span{flex:1;text-align:center;padding:4px 0}.seg span.on{background:var(--t);color:#fff}
+.gone{text-decoration:line-through;color:var(--f)}
+.sec{font-size:12.5px;font-weight:800;margin:2px 0 6px}
+.ln{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:5px 0;border-top:1px solid #F1F2F4}
+.ln:first-of-type{border-top:0}
+.ln b{white-space:nowrap}
+.mini{height:5px;background:#EEF0F2;border-radius:99px;overflow:hidden;margin:3px 0 2px}
+.mini i{display:block;height:100%;background:#378ADD;border-radius:99px}
+.mini i.ok{background:#5DCAA5}
+.bi{display:flex;gap:8px;padding:6px 0;border-top:1px solid #F1F2F4;font-size:12.5px}
+.bi:first-of-type{border-top:0}
+.bi .t{flex:1}
+.bi small{display:block;color:var(--m);font-size:11.5px}
+.inp.s{height:32px;font-size:14px;margin:3px 0}
+</style></head><body>
+<h1>카드 실적과 혜택 함께 넣기 시안</h1>
+<p class="d">지금은 카드 설정에서 '금액별(실적 구간)'과 '혜택별' 중 하나만 고를 수 있어요. '둘 다 넣기'를 두 가지로 읽을 수 있어서 세 안으로 보여 드려요. 점선 상자가 새로 생기거나 바뀌는 곳이에요.</p>
+<p class="ex">숫자와 혜택은 예시예요 (삼성카드 taptap O, 이번 달 실적 412,000원).</p>
+<div class="wrap">
+
+<section class="opt">
+<h2>① 카드 설정에 실적 구간과 혜택을 함께 <span class="best">추천</span></h2>
+<p class="why">'금액별·혜택별' 고르는 칸을 없애고, 한 카드에 실적 구간(30만·50만)과 혜택(가게·할인율·한도)을 모두 넣어요.</p>
+<div class="phone">
+<div class="cap">카드 설정</div>
+<div class="box"><div class="sec">실적 나누기</div><div class="seg gone"><span class="on">금액별</span><span>혜택별</span></div><div class="sm" style="margin-top:4px">→ 이 칸은 없어져요</div></div>
+<div class="box new"><div class="sec">실적 구간</div>
+<div class="ln"><span>300,000원 이상</span><span class="sm">커피 30%</span></div>
+<div class="ln"><span>500,000원 이상</span><span class="sm">통신비 할인</span></div>
+<div class="sec" style="margin-top:10px">혜택</div>
+<div class="ln"><span>☕ 스타벅스 50% · 30만 이상</span><span class="sm">월 1만</span></div>
+<div class="ln"><span>📱 통신비 5천 원 · 50만 이상</span><span class="sm">고정</span></div></div>
+<div class="cap">카드 하나 화면</div>
+<div class="box"><div class="row"><span class="chip"></span><span class="nm">12월 실적 412,000원</span><span class="dd">50만까지 88,000</span></div>
+<div class="bar"><i style="width:82%"></i></div>
+<div class="bi new"><span>☕</span><span class="t"><b>스타벅스 50%</b><small>할인 6,200 / 10,000원</small><span class="mini"><i style="width:62%"></i></span></span><span class="dd ok">✓ 채움</span></div>
+<div class="bi new"><span>📱</span><span class="t"><b>통신비 5천 원</b><small>실적 412,000 / 500,000원</small><span class="mini"><i style="width:82%"></i></span></span><span class="dd">88,000 남음</span></div></div>
+<div class="rule"><span class="good">좋은 점:</span> 카드사 안내 그대로 한 번에 넣고, 구간 막대와 혜택 한도를 한 화면에서 봐요. 지금 카드 설정은 그대로 옮겨져요.<br><span class="bad">아쉬운 점:</span> 할인 금액은 지금처럼 결제 알림으로 어림한 값이에요.</div>
+</div></section>
+
+<section class="opt">
+<h2>② '금액 맞추기'에서 받은 혜택도 넣기</h2>
+<p class="why">실적 금액처럼, 카드사 앱에 나온 '이번 달 받은 할인'도 혜택마다 직접 넣어 남은 한도를 맞춰요.</p>
+<div class="phone">
+<div class="cap">카드 하나 화면 · 금액 맞추기</div>
+<div class="sheet new"><b>삼성카드 taptap O · 12월</b>
+<div class="sm" style="margin-top:6px">쓴 금액 (실적)</div><div class="inp s">412,000<span>원</span></div>
+<div class="sm" style="margin-top:6px">받은 할인 <span class="tag y">새로</span></div>
+<div class="ln"><span>☕ 스타벅스 50%</span><span class="inp s" style="width:120px">8,500<span>원</span></span></div>
+<div class="ln"><span>🛒 이마트 5%</span><span class="inp s" style="width:120px">3,000<span>원</span></span></div>
+<div class="acts"><span class="btn">취소</span><span class="btn p">맞추기</span></div></div>
+<div class="cap">맞춘 뒤</div>
+<div class="box">
+<div class="bi"><span>☕</span><span class="t"><b>스타벅스 50%</b><small>할인 8,500 / 10,000원 · 남은 한도 1,500원</small><span class="mini"><i style="width:85%"></i></span></span></div>
+<div class="bi"><span>🛒</span><span class="t"><b>이마트 5%</b><small>할인 3,000 / 5,000원 · 남은 한도 2,000원</small><span class="mini"><i style="width:60%"></i></span></span></div></div>
+<div class="rule"><span class="good">좋은 점:</span> 알림으로 어림한 할인이 틀릴 때 카드사 숫자로 맞출 수 있어요. 그 뒤 결제의 할인은 알림으로 더해요.<br><span class="bad">아쉬운 점:</span> 실적 구간과 혜택을 함께 쓰는 문제는 그대로예요 (혜택별 카드에서만).</div>
+</div></section>
+
+<section class="opt">
+<h2>③ ①과 ② 모두</h2>
+<p class="why">한 카드에 구간과 혜택을 함께 넣고, '금액 맞추기'에서 실적과 받은 할인을 함께 맞춰요.</p>
+<div class="phone">
+<div class="cap">카드 설정 (①과 같음)</div>
+<div class="box new"><div class="sec">실적 구간</div>
+<div class="ln"><span>300,000원 이상</span><span class="sm">커피 30%</span></div>
+<div class="ln"><span>500,000원 이상</span><span class="sm">통신비 할인</span></div>
+<div class="sec" style="margin-top:10px">혜택</div>
+<div class="ln"><span>☕ 스타벅스 50% · 30만 이상</span><span class="sm">월 1만</span></div></div>
+<div class="cap">금액 맞추기 (②와 같음)</div>
+<div class="sheet new"><div class="sm">쓴 금액 (실적)</div><div class="inp s">412,000<span>원</span></div>
+<div class="ln"><span>☕ 스타벅스 50% 받은 할인</span><span class="inp s" style="width:120px">8,500<span>원</span></span></div>
+<div class="acts"><span class="btn p">맞추기</span></div></div>
+<div class="rule"><span class="good">좋은 점:</span> 두 가지를 다 해결해요.<br><span class="bad">아쉬운 점:</span> 바뀌는 곳이 가장 많아요 (그래도 한 번에 만들 수 있어요).</div>
+</div></section>
+
+</div>
+<div class="todo">
+<h2>세 안 모두 같은 것</h2>
+<ul>
+<li>지금 넣어 두신 카드 설정과 맞춘 금액은 그대로 남아요.</li>
+<li>받은 할인을 넣는 칸(②·③)도 그 카드의 그 실적 기간에만 쓰고, 다음 기간엔 다시 알림으로 어림해요.</li>
+</ul>
+<h2 style="margin-top:14px">고르실 것</h2>
+<ul><li>①·②·③ 중 하나 (추천은 ①, 받은 할인까지 맞추고 싶으시면 ③).</li></ul>
+</div>
+</body></html>
