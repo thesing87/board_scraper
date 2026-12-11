@@ -186,3 +186,6 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .manual-brk > div:not(.manual-acts) { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
 .manual-brk b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pay.in .m b, .pay.in .a { color: var(--faint); }
+
+.manual-ben { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin-top: 10px; }
+.manual-ben + .manual-row { margin-top: 4px; }

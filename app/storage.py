@@ -606,6 +606,15 @@ def _create_schema(conn):
             set_at  TEXT NOT NULL,   -- 넣은 때 (card_payments.created_at과 같은 꼴)
             PRIMARY KEY (card_id, period)
         );
+        -- 직접 넣은 받은 할인 (카드·실적 기간·혜택 이름마다): 넣은 때(set_at)까지 그 혜택으로 받은 할인. 그 뒤 결제의 할인만 어림해 더함
+        CREATE TABLE IF NOT EXISTS card_benefit_manual (
+            card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+            period  TEXT NOT NULL,   -- 실적 기간 시작일 (YYYY-MM-DD)
+            name    TEXT NOT NULL,   -- 혜택 이름 (cards.benefits의 name)
+            amount  INTEGER NOT NULL,
+            set_at  TEXT NOT NULL,
+            PRIMARY KEY (card_id, period, name)
+        );
         -- 실적 마감 알림을 보낸 카드·실적 기간 (기간마다 한 번)
         CREATE TABLE IF NOT EXISTS card_deadline_sent (
             card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
@@ -1090,6 +1099,15 @@ def _init_process_lock():
         finally:
             fcntl.flock(lock_file, fcntl.LOCK_UN)
 
+def _merge_card_modes(conn):
+    """카드 설정의 '금액별·혜택별' 고르기를 없애며 한 번: 고르지 않은 쪽에 남아 있던(화면에 안 보이던) 구간·혜택을 비움.
+    그 뒤로는 한 카드에 실적 구간과 혜택을 함께 둠 (mode 칸은 예전 값 그대로 두고 쓰지 않음)"""
+    if _get_meta(conn, 'card_modes_merged'):
+        return
+    conn.execute("UPDATE cards SET benefits = '[]' WHERE mode = 'amount'")
+    conn.execute("UPDATE cards SET tiers = '[]' WHERE mode = 'benefit'")
+    _set_meta(conn, 'card_modes_merged', 1)
+
 def init_db():
     """스키마 생성 및 최초 1회 기존 데이터 이전. 여러 번(여러 프로세스에서) 호출해도 안전"""
     global _initialized
@@ -1116,6 +1134,7 @@ def init_db():
                 _migrate_site_folders(conn)
                 _migrate_top_order(conn)
                 _migrate_fm_archive_off_keywords(conn)
+                _merge_card_modes(conn)
                 # 카드 실적: 처음 한 번 지금 대기함의 결제를 옮겨 둠 (cards.py는 이 모듈을 써서 여기서 불러옴)
                 if not _get_meta(conn, 'card_payments_seeded'):
                     from cards import sync_all
