@@ -174,3 +174,15 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .ord:first-child { border-top: 0; }
 .ord span.n { flex: 1; }
 .ord button { width: 32px; height: 30px; padding: 0; }
+
+/* 금액 맞추기 (카드 하나의 실적 상자) */
+.manual-acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+.manual-in { margin-top: 12px; padding: 11px 12px; border: 1.5px solid var(--brand-line); border-radius: 12px; background: var(--brand-soft); }
+.manual-in .note { margin: 4px 0 0; }
+.manual-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.manual-row input { height: 42px; font-size: 18px; font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; background: var(--surface); }
+.manual-row span { font-size: 13px; color: var(--muted); }
+.manual-brk { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider); font-size: 12.5px; }
+.manual-brk > div:not(.manual-acts) { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.manual-brk b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pay.in .m b, .pay.in .a { color: var(--faint); }

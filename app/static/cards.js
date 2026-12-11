@@ -2,6 +2,7 @@
 // - 목록: 그 달 카드마다 실적·구간(금액별) 또는 혜택마다 한 줄(혜택별), 카드에 안 붙은 결제 수 → #loose
 // - 카드 하나(#c아이디): 그 달 실적·받는 혜택·결제 (결제를 누르면 실적에서 빼기·넣기, 다른 카드로 옮기기)
 // - 카드 설정(#new·#e아이디): 이름·색, 알림 속 카드 이름, 전월/이번 달 실적·시작일, 금액별 구간 또는 혜택별, 뺄 가게
+// - 금액 맞추기(카드 하나의 실적 상자): 카드사 앱의 '지금까지 쓴 금액'을 넣으면 그 기간 실적은 그 금액 + 넣은 뒤 결제 (서버 cards.set_manual)
 // - 목록 맨 위 '지금 쓸 카드'(이번 달만): 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (서버 cards.pick)
 // - 설정(#settings): 결제 알림에 실적 한 줄·실적 채움 알림·홈 카드·실적 마감 알림(사람마다 서버에), 카드 순서
 'use strict';
@@ -17,7 +18,7 @@
     if (app) document.documentElement.classList.add('in-app');
     const storageSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* 저장 불가 */ } };
     const storageGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
-    const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, openPay: null, busy: false };
+    const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, openPay: null, busy: false, manualOpen: false };
 
     async function req(url, body) {
         let res;
@@ -55,7 +56,7 @@
         applyHash(true);
     }
     window.cardsRefresh = load;
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && st.me && !st.draft) load(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && st.me && !st.draft && !st.manualOpen) load(); });
 
     $('login-form').addEventListener('submit', async e => {
         e.preventDefault();
@@ -101,7 +102,7 @@
         st.id = v.id || null;
         if (st.view === 'edit' && !(keepDraft && same && st.draft)) st.draft = draftOf(findCard(st.id));
         if (st.view !== 'edit') st.draft = null;
-        if (!same) { st.openPay = null; window.scrollTo(0, 0); }
+        if (!same) { st.openPay = null; st.manualOpen = false; window.scrollTo(0, 0); }
         render();
     }
     window.addEventListener('popstate', () => { if (st.me) applyHash(); });
@@ -190,7 +191,7 @@
             $('cards').innerHTML = cards.map(c => `<button type="button" class="cc" data-card="${c.id}">
                 <div class="cc-head"><span class="chip-ic" style="background:${esc(c.color)}"></span>
                     <span class="cc-name"><b>${esc(c.name)}</b><small>${esc(cardSub(c))}</small></span>
-                    <span class="cc-used"><b>${won(c.summary.perf)}원</b><small>실적 · ${c.summary.count}건</small></span></div>
+                    <span class="cc-used"><b>${won(c.summary.perf)}원</b><small>실적 · ${c.summary.manual ? '직접 맞춤' : `${c.summary.count}건`}</small></span></div>
                 <div class="cc-body">${perfBody(c, false)}</div></button>`).join('');
         }
         $('pick').innerHTML = pickHtml(d.pick);
@@ -242,9 +243,10 @@
         else if (p.excluded === 0 && p.auto_excluded) tags.push('<span class="tag">직접 넣음</span>');
         else if (p.auto_excluded) tags.push('<span class="tag x">실적 제외 가게</span>');
         if (p.assigned != null) tags.push('<span class="tag">직접 고른 카드</span>');
+        if (here && p.in_manual) tags.unshift('<span class="tag x">넣은 금액에 포함</span>');
         const from = p.card || p.source || '';
         const ex = here && effExcluded(p);
-        const row = `<button type="button" class="pay${ex ? ' ex' : ''}${p.cancel ? ' cancel' : ''}" data-pay="${p.id}">
+        const row = `<button type="button" class="pay${ex ? ' ex' : ''}${p.cancel ? ' cancel' : ''}${here && p.in_manual ? ' in' : ''}" data-pay="${p.id}">
             <span class="d">${md(p.used_on)}${p.used_time ? `<br>${esc(p.used_time)}` : ''}</span>
             <span class="m"><b>${esc(p.merchant || '(가게 이름 없음)')}</b><small>${tags.join('')}${esc(from)}</small></span>
             <span class="a">${p.cancel ? '−' : ''}${won(p.amount)}</span></button>`;
@@ -267,8 +269,9 @@
         const parts = [];
         parts.push(`<div class="box"><h3>${+s.month.slice(5)}월 실적 <span>${md(s.start)} ~ ${md(s.end)}${s.days_left != null ? ` · 남은 ${s.days_left}일` : ''}</span></h3>
             <div class="big">${won(s.perf)}<small> 원 실적</small></div>
-            <div class="note">쓴 금액 ${won(s.used)}원${s.excluded ? ` − 실적 제외 ${won(s.excluded)}원` : ''} · ${s.count}건</div>
+            ${s.manual ? '' : `<div class="note">쓴 금액 ${won(s.used)}원${s.excluded ? ` − 실적 제외 ${won(s.excluded)}원` : ''} · ${s.count}건</div>`}
             ${c.mode === 'amount' && s.goals.length ? amountBar(s) + amountState(c, true) : ''}
+            ${manualHtml(c)}
             ${!s.goals.length && !(c.mode === 'benefit' && c.benefits.length) ? '<p class="hint" style="margin-top:8px">실적 목표를 정하면 채웠는지 보여요. 위의 \'설정\'에서 정해 주세요.</p>' : ''}</div>`);
         if (c.mode === 'amount' && s.tiers && s.tiers.length) {
             const nowLine = c.basis === 'prev'
@@ -284,6 +287,58 @@
         parts.push(`<div class="box"><h3>결제 ${pays.length}건 <span>누르면 빼기·옮기기</span></h3>
             ${pays.length ? pays.map(p => payRow(p, st.data.cards, c.id)).join('') : '<p class="none">이 기간에 읽은 결제가 없어요</p>'}</div>`);
         $('detail').innerHTML = parts.join('');
+    }
+    // 금액 맞추기: 넣은 금액과 그 뒤 결제, 또는 넣는 칸
+    function manualHtml(c) {
+        const s = c.summary, m = s.manual, label = `${+s.month.slice(5)}월`;
+        if (st.manualOpen) {
+            return `<form class="manual-in" id="manual-form"><b>${esc(c.name)} · ${label} 쓴 금액</b>
+                <p class="note">카드사 앱에 나온 이번 기간 이용금액(실적)을 넣어 주세요. 그 뒤 결제는 알림으로 더해요.</p>
+                <div class="manual-row"><input id="manual-amt" inputmode="numeric" autocomplete="off" value="${m ? won(m.amount) : ''}" placeholder="${won(m ? m.alert_perf : s.perf)}"><span>원</span></div>
+                <p class="note" id="manual-diff"></p>
+                <div class="manual-acts"><button type="button" class="small" data-manual="cancel">취소</button><button type="submit" class="small primary">맞추기</button></div></form>`;
+        }
+        if (!m) return '<div class="manual-acts"><button type="button" class="small" data-manual="open">금액 맞추기</button></div>';
+        const at = `${md(m.set_at)} ${m.set_at.slice(11, 16)}`;
+        return `<div class="manual-brk"><div><span>직접 넣은 금액 <span class="tag wait">${at}</span></span><b>${won(m.amount)}원</b></div>
+            <div><span>그 뒤 결제 ${m.after_count}건</span><b>${m.after_perf < 0 ? '−' : '+'}${won(Math.abs(m.after_perf))}원</b></div>
+            <p class="note">알림으로만 세면 ${won(m.alert_perf)}원이에요.</p>
+            <div class="manual-acts"><button type="button" class="small" data-manual="open">고치기</button><button type="button" class="small" data-manual="clear">알림으로 되돌리기</button></div></div>`;
+    }
+    function manualDiff() {
+        const c = findCard(st.id), el = $('manual-diff'), inp = $('manual-amt');
+        if (!c || !el || !inp) return;
+        const base = c.summary.manual ? c.summary.manual.alert_perf : c.summary.perf, v = digits(inp.value);
+        el.textContent = !inp.value.trim() ? `알림으로 센 실적 ${won(base)}원` : v === base ? '알림으로 센 실적과 같아요'
+            : `알림으로 센 실적 ${won(base)}원보다 ${won(Math.abs(v - base))}원 ${v > base ? '많아요' : '적어요'}`;
+    }
+    $('detail').addEventListener('input', e => {
+        if (e.target.id !== 'manual-amt') return;
+        const v = digits(e.target.value);
+        e.target.value = e.target.value.trim() ? won(v) : '';
+        manualDiff();
+    });
+    $('detail').addEventListener('submit', async e => {
+        if (e.target.id !== 'manual-form') return;
+        e.preventDefault();
+        const inp = $('manual-amt');
+        if (!inp.value.trim()) { $('detail-msg').textContent = '쓴 금액을 넣어 주세요.'; return; }
+        const c = findCard(st.id);
+        st.manualOpen = false;
+        // 실패하면 칸을 그대로 두고 (넣은 숫자 유지) 메시지만
+        if (!(await send({ action: 'manual', id: c.id, month: c.summary.month, amount: digits(inp.value) }))) st.manualOpen = true;
+    });
+    async function manualAction(e) {
+        const b = e.target.closest('[data-manual]');
+        if (!b) return false;
+        const v = b.dataset.manual, c = findCard(st.id);
+        if (v === 'open' || v === 'cancel') {
+            st.manualOpen = v === 'open';
+            $('detail-msg').textContent = '';
+            render();
+            if (st.manualOpen) { const inp = $('manual-amt'); manualDiff(); inp.focus(); inp.select(); }
+        } else if (v === 'clear') await send({ action: 'manual', id: c.id, month: c.summary.month, amount: null });
+        return true;
     }
     $('d-edit').addEventListener('click', () => go(`#e${st.id}`));
     async function payAction(box, e) {
@@ -304,7 +359,7 @@
         st.openPay = null;
         await send({ action: 'assign', pay, card: sel.value === 'auto' ? null : Number(sel.value) });
     }
-    $('detail').addEventListener('click', e => payAction($('detail'), e));
+    $('detail').addEventListener('click', async e => { if (!(await manualAction(e))) payAction($('detail'), e); });
     $('detail').addEventListener('change', payMove);
     $('loose').addEventListener('click', e => payAction($('loose'), e));
     $('loose').addEventListener('change', payMove);

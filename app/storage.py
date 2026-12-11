@@ -598,6 +598,14 @@ def _create_schema(conn):
             home     INTEGER NOT NULL DEFAULT 1,
             deadline INTEGER NOT NULL DEFAULT 1   -- 실적 마감 알림 (마감 3일 전, 조금 모자랄 때)
         );
+        -- 직접 넣은 사용금액 (카드·실적 기간마다): 넣은 때(set_at)까지의 결제 대신 이 금액을 실적으로 쓰고, 그 뒤에 들어온 결제만 더함
+        CREATE TABLE IF NOT EXISTS card_manual (
+            card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+            period  TEXT NOT NULL,   -- 실적 기간 시작일 (YYYY-MM-DD)
+            amount  INTEGER NOT NULL,
+            set_at  TEXT NOT NULL,   -- 넣은 때 (card_payments.created_at과 같은 꼴)
+            PRIMARY KEY (card_id, period)
+        );
         -- 실적 마감 알림을 보낸 카드·실적 기간 (기간마다 한 번)
         CREATE TABLE IF NOT EXISTS card_deadline_sent (
             card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
