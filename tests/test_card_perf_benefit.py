@@ -116,7 +116,11 @@ assert (b['met'], b['left'], b['discount']) == (False, 157600, 0), b
 assert ben(c, 'SKT 5천원')['discount'] == 5000
 with storage._db() as conn:
     raw = next(x for x in cards._cards(conn, uid['지은']) if x['id'] == samsung)
-assert cards.goal_note(raw, 300000) == '커피 30% · 스타벅스 50%' and cards.goal_note(raw, 500000) == '통신비 · 통신비 할인'
+# 그 실적에 혜택이 있으면 혜택 이름만 (구간 메모와 겹쳐 두 번 나오지 않게), 혜택이 없으면 구간 메모
+assert cards.goal_note(raw, 300000) == '스타벅스 50%' and cards.goal_note(raw, 500000) == '통신비 할인'
+assert cards.goal_benefits(raw, 500000) == ['통신비 할인'] and cards.goal_benefits(raw, 400000) == []
+raw2 = dict(raw, benefits=[])
+assert cards.goal_benefits(raw2, 300000) == ['커피 30%'] and cards.goal_note(raw2, 500000) == '통신비'
 # 혜택마다 필요한 실적이 구간과 달라도 목표에 들어감
 lotte = add(jieun, name='롯데 LOCA', aliases=['롯데카드'], tiers=[{'amount': 300000, 'note': ''}],
             benefits=[{'name': '배달 10%', 'min': 200000, 'shops': ['배민'], 'rate': 10}])

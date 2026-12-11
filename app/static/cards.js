@@ -208,11 +208,13 @@
         if (!p) return '';
         const day = p.days === 0 ? '오늘 마감' : `D-${p.days}`;
         const pct = Math.min(100, p.perf / Math.max(p.next, 1) * 100);
-        const note = p.note ? ` · ${p.basis === 'prev' ? '다음 달' : '이번 달'} 혜택 ${esc(p.note)}` : '';
+        // 마감일은 D-n 표시로 보이니 문장에서 빼고, 혜택은 이름마다 꼬리표로
+        const bens = (p.benefits || []).map(n => `<em>${esc(n)}</em>`).join('');
         return `<button type="button" class="pick" data-card="${p.id}"><small>지금 쓸 카드</small>
             <span class="pick-head"><span class="chip-ic" style="background:${esc(p.color)}"></span><b>${esc(p.name)}</b><span class="pill need">${day}</span></span>
             <span class="pick-bar"><i style="width:${pct}%"></i></span>
-            <span class="pick-sub">${md(p.end)}까지 ${won(p.left)}원 더 쓰면 ${short(p.next)} 실적을 채워요${note}</span></button>`;
+            <span class="pick-main"><b>${won(p.left)}원</b> 더 쓰면 ${short(p.next)} 실적</span>
+            ${bens ? `<span class="pick-bens"><span>${p.basis === 'prev' ? '다음 달' : '이번 달'}</span>${bens}</span>` : ''}</button>`;
     }
     $('pick').addEventListener('click', e => {
         const c = e.target.closest('[data-card]');
