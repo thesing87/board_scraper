@@ -279,7 +279,7 @@
     }
 
     // ==========================================
-    // 카드 실적: 내 카드마다 이번 기간 실적 막대 · 다음 목표까지 남은 금액 (서버 cards.home, 카드가 없거나 끄면 null)
+    // 카드 실적: 내 카드마다 이번 기간 실적 막대 · 다음 목표까지 남은 금액, 그 아래 혜택마다 한도 막대 · 남은 한도 (서버 cards.home, 카드가 없거나 끄면 null)
     // ==========================================
     function renderPerf(pc) {
         st.perfShown = !!(pc && pc.cards && pc.cards.length);
@@ -289,8 +289,13 @@
             const goal = c.next || c.top;
             const pct = goal ? Math.min(100, c.perf / goal * 100) : 0;
             const v = c.done ? '<b class="ok">채움 ✓</b>' : c.next ? `${short(c.next)}까지 <b>${won(c.left)}</b>` : `<b>${won(c.perf)}원</b>`;
-            return `<div class="pc"><span class="n"><i style="background:${esc(c.color)}"></i>${esc(c.name)}</span>
-                <span class="pbar"><i class="${c.done ? 'done' : ''}" style="width:${goal ? pct : 0}%"></i></span><span class="v">${v}</span></div>`;
+            const bens = (c.benefits || []).map(b => {
+                const bv = !b.active ? '실적 부족' : b.left ? `한도 <b>${won(b.left)}원</b> 남음` : '한도 다 씀';
+                const w = b.active ? Math.min(100, b.discount / b.limit * 100) : 0;
+                return `<div class="pc ben"><span class="n">${esc(b.name)}</span><span class="pbar"><i class="${b.left ? '' : 'out'}" style="width:${w}%"></i></span><span class="v">${bv}</span></div>`;
+            }).join('');
+            return `<div class="pcg"><div class="pc"><span class="n"><i style="background:${esc(c.color)}"></i>${esc(c.name)}</span>
+                <span class="pbar"><i class="${c.done ? 'done' : ''}" style="width:${goal ? pct : 0}%"></i></span><span class="v">${v}</span></div>${bens}</div>`;
         }).join('');
     }
 

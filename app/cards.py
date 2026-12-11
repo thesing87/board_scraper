@@ -9,6 +9,7 @@
 - 실적 기간: 매달 start_day일부터 한 달. basis 'prev'(전월 실적: 이번 기간 실적이 다음 달 혜택) · 'this'(이번 달 실적)
 - 실적 목표: 한 카드에 실적 구간 tiers [{amount, note}]와 혜택 benefits [{name, icon, min, shops, rate, fixed, limit}]를 함께 둠.
   목표 금액은 구간 금액과 혜택마다 필요한 실적을 모두 모은 것 (예전 mode 'amount'·'benefit' 칸은 남아 있지만 쓰지 않음)
+- 전월 실적을 못 채워도 혜택 세기 (count_always, 전월 실적 카드만): 지난 기간 실적과 상관없이 이번 기간 할인·남은 한도를 셈
 - 실적 = 결제 합 − 취소(minus_cancel) − 실적에서 뺄 가게(excludes)·혜택 가게(skip_benefit)의 결제
 - 직접 넣은 사용금액 (card_manual, 카드·실적 기간마다): 카드사 앱 금액처럼 '넣은 때까지 쓴 금액'. 그 기간 실적은 넣은 금액 + 넣은 뒤에
   들어온(created_at) 결제의 실적이고, 넣기 전에 들어온 결제는 넣은 금액에 들어 있는 것으로 보고 더하지 않음. 지우면 알림대로
@@ -113,7 +114,8 @@ def _card_dict(r):
     return {'id': r['id'], 'name': r['name'], 'color': r['color'], 'aliases': json.loads(r['aliases'] or '[]'),
             'basis': r['basis'], 'start_day': r['start_day'], 'mode': r['mode'],
             'tiers': json.loads(r['tiers'] or '[]'), 'benefits': json.loads(r['benefits'] or '[]'),
-            'excludes': json.loads(r['excludes'] or '[]'), 'minus_cancel': bool(r['minus_cancel']), 'skip_benefit': bool(r['skip_benefit'])}
+            'excludes': json.loads(r['excludes'] or '[]'), 'minus_cancel': bool(r['minus_cancel']), 'skip_benefit': bool(r['skip_benefit']),
+            'count_always': bool(r['count_always'])}
 
 
 def _cards(conn, user_id):
@@ -274,7 +276,8 @@ def summary(card, pays, month, today):
                     for t in sorted(card['tiers'], key=lambda t: t['amount'])]
     out['benefits'] = []
     for b in card['benefits']:
-        active = active_perf >= b.get('min', 0)
+        # 전월 실적 카드에서 '못 채워도 혜택 세기'를 켜면 지난 기간 실적과 상관없이 셈
+        active = active_perf >= b.get('min', 0) or (card['basis'] == 'prev' and bool(card.get('count_always')))
         dm = discount_manual_of(card, month, b['name'])
         est, hits = _discount(card, b, pays, month)
         disc = _discount(card, b, pays, month, dm)[0] if dm else est
@@ -379,8 +382,16 @@ def state(user, month=None):
             'loose': [_pay_dict(p) for p in loose if first <= p['used_on'] < last]}
 
 
+def _home_benefits(s):
+    """홈에 보일 혜택 한도: 월 한도가 있고 할인을 셀 수 있는(할인 가게와 할인, 또는 직접 넣은 할인) 혜택만.
+    active가 False면 실적이 모자라 지금 못 받는 혜택"""
+    return [{'name': b['name'], 'limit': b['limit'], 'discount': b['discount'], 'left': max(0, b['limit'] - b['discount']),
+             'active': bool(b['active'] or b['manual'])}
+            for b in s['benefits'] if b.get('limit') and (b['manual'] or (b.get('shops') and (b.get('rate') or b.get('fixed'))))]
+
+
 def home(user):
-    """홈 탭 카드: 실적을 정한 카드마다 이번 기간 실적·남은 금액 (홈 카드를 껐거나 카드가 없으면 None)"""
+    """홈 탭 카드: 실적을 정한 카드마다 이번 기간 실적·남은 금액과 혜택별 남은 한도 (홈 카드를 껐거나 카드가 없으면 None)"""
     today = date.today()
     with _db() as conn:
         if not _settings(conn, user['id'])['home']:
@@ -394,7 +405,7 @@ def home(user):
         mine = [p for p in pays if match_card(cards, p) == c['id']]
         s = summary(c, mine, month_of(c, today), today)
         items.append({'id': c['id'], 'name': c['name'], 'color': c['color'], 'perf': s['perf'], 'next': s['next'], 'left': s['left'],
-                      'top': s['top'], 'done': bool(s['goals']) and s['next'] is None})
+                      'top': s['top'], 'done': bool(s['goals']) and s['next'] is None, 'benefits': _home_benefits(s)})
     return {'cards': items}
 
 
@@ -521,7 +532,9 @@ def _clean(b):
         raise CardError('같은 이름의 혜택이 있어요.')
     # 예전 mode 칸: 이제 구간과 혜택을 함께 쓰므로 들어온 값과 상관없이 혜택만 있으면 'benefit', 아니면 'amount'로 남김
     mode = 'benefit' if benefits and not tiers else 'amount'
-    return {'name': name, 'color': color, 'aliases': json.dumps(aliases, ensure_ascii=False), 'basis': basis, 'start_day': start_day,
+    # 전월 실적을 못 채워도 혜택 세기: 칸이 없는 요청(예전 화면)이면 저장된 값을 그대로 둠
+    extra = {'count_always': 1 if b['count_always'] is True else 0} if 'count_always' in b else {}
+    return {**extra, 'name': name, 'color': color, 'aliases': json.dumps(aliases, ensure_ascii=False), 'basis': basis, 'start_day': start_day,
             'mode': mode, 'tiers': json.dumps(sorted(tiers, key=lambda t: t['amount']), ensure_ascii=False),
             'benefits': json.dumps(benefits, ensure_ascii=False),
             'excludes': json.dumps(_words(b.get('excludes', []), SHOPS_MAX, '실적에서 뺄 가게'), ensure_ascii=False),

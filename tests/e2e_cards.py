@@ -133,6 +133,29 @@ try:
     d.get(BASE + '/yeye/'); time.sleep(2)
     assert vis('perf-card') and '하나 원더' in txt('perf-body') and '30만까지 137,800' in txt('perf-body'), txt('perf-body')
     d.save_screenshot(os.path.join(SHOTS, '8-home.png'))
+    # ---- 전월 실적 카드로 바꾸면 홈에 '실적 부족', '못 채워도 혜택 세기'를 켜면 남은 한도
+    with storage._db() as conn:
+        hid = conn.execute("SELECT id FROM cards WHERE name = '하나 원더'").fetchone()[0]
+        conn.execute("UPDATE card_payments SET assigned = NULL")
+        conn.commit()
+    for on in (False, True):
+        d.get(BASE + f'/cards/#e{hid}'); d.refresh(); time.sleep(1.2)
+        if not on:
+            assert not vis('e-always-row')      # 이번 달 실적 카드에는 없음
+            click('#e-basis [data-v="prev"]')
+        assert vis('e-always-row')
+        if on:
+            click('#e-always')
+        d.save_screenshot(os.path.join(SHOTS, f'9-always-{int(on)}.png'))
+        assert not overflow()
+        click('#e-save'); time.sleep(1.2)
+        d.get(BASE + '/yeye/'); time.sleep(2)
+        t = txt('perf-body')
+        assert '분식 10%' in t and ('한도 4,150원 남음' in t if on else '실적 부족' in t), t
+        assert '통신비' not in t                  # 한도 없는 혜택은 안 나옴
+        js("document.getElementById('perf-card').scrollIntoView({block: 'center'})")
+        d.save_screenshot(os.path.join(SHOTS, f'10-home-{int(on)}.png'))
+        assert not overflow()
     # ---- 예전 주소 /card/ → 카드
     d.get(BASE + '/card/'); time.sleep(1.2)
     assert d.current_url.endswith('/cards/') and vis('list-view')

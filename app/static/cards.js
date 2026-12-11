@@ -418,9 +418,9 @@
     function draftOf(c) {
         const colors = (st.data && st.data.colors) || ['#1D3A8A'];
         if (!c) return { id: null, name: '', color: colors[(st.data ? st.data.cards.length : 0) % colors.length], aliases: [], basis: 'prev', start_day: 1,
-                         tiers: [], benefits: [], excludes: [], minus_cancel: true, skip_benefit: false };
+                         tiers: [], benefits: [], excludes: [], minus_cancel: true, skip_benefit: false, count_always: false };
         return JSON.parse(JSON.stringify({ id: c.id, name: c.name, color: c.color, aliases: c.aliases, basis: c.basis, start_day: c.start_day, mode: c.mode,
-                                           tiers: c.tiers, benefits: c.benefits, excludes: c.excludes, minus_cancel: c.minus_cancel, skip_benefit: c.skip_benefit }));
+                                           tiers: c.tiers, benefits: c.benefits, excludes: c.excludes, minus_cancel: c.minus_cancel, skip_benefit: c.skip_benefit, count_always: c.count_always }));
     }
     function chipsHtml(list, key, placeholder) {
         return list.map((w, i) => `<span class="c">${esc(w)}<button type="button" data-chip-x="${key}" data-i="${i}" aria-label="빼기">✕</button></span>`).join('')
@@ -447,6 +447,8 @@
         if (document.activeElement !== $('e-day')) $('e-day').value = d.start_day;
         $('e-cancel').checked = d.minus_cancel;
         $('e-skip').checked = d.skip_benefit;
+        $('e-always').checked = d.count_always;
+        $('e-always-row').hidden = d.basis !== 'prev';   // 이번 달 실적 카드에는 없음
         $('e-tiers').innerHTML = d.tiers.length ? d.tiers.map((t, i) => `<div class="tier">
             <div class="tier-h"><input class="amt" data-tier="${i}" data-f="amount" inputmode="numeric" value="${t.amount ? won(t.amount) : ''}" placeholder="300,000">원 이상
                 <button type="button" class="x" data-tier-x="${i}" aria-label="구간 빼기">✕</button></div>
@@ -488,6 +490,7 @@
     editView.addEventListener('change', e => {
         if (e.target.id === 'e-cancel') st.draft.minus_cancel = e.target.checked;
         if (e.target.id === 'e-skip') st.draft.skip_benefit = e.target.checked;
+        if (e.target.id === 'e-always') st.draft.count_always = e.target.checked;
     });
     function addChip(key) {
         const input = editView.querySelector(`[data-chip-in="${key}"]`);
@@ -536,7 +539,7 @@
         if (benefits.some(b => !(b.name || '').trim())) { msg.textContent = '혜택 이름을 넣어 주세요.'; return; }
         if (new Set(benefits.map(b => b.name.trim())).size !== benefits.length) { msg.textContent = '같은 이름의 혜택이 있어요.'; return; }
         const body = { action: d.id ? 'edit' : 'add', id: d.id || undefined, name: d.name.trim(), color: d.color, aliases: d.aliases, basis: d.basis,
-                       start_day: d.start_day || 1, mode: benefits.length && !tiers.length ? 'benefit' : 'amount', tiers, benefits, excludes: d.excludes, minus_cancel: d.minus_cancel, skip_benefit: d.skip_benefit };
+                       start_day: d.start_day || 1, mode: benefits.length && !tiers.length ? 'benefit' : 'amount', tiers, benefits, excludes: d.excludes, minus_cancel: d.minus_cancel, skip_benefit: d.skip_benefit, count_always: d.count_always };
         $('e-save').disabled = true;
         const { status, data } = await act(body);
         $('e-save').disabled = false;

@@ -566,6 +566,7 @@ def _create_schema(conn):
             excludes     TEXT NOT NULL DEFAULT '[]',   -- 실적에서 뺄 가게
             minus_cancel INTEGER NOT NULL DEFAULT 1,   -- 취소는 실적에서 뺌
             skip_benefit INTEGER NOT NULL DEFAULT 0,   -- 혜택 가게 결제는 실적에서 뺌
+            count_always INTEGER NOT NULL DEFAULT 0,   -- 전월 실적을 못 채워도 혜택을 셈 (basis 'prev'만)
             position     INTEGER NOT NULL DEFAULT 0,
             created_at   TEXT NOT NULL,
             updated_at   TEXT NOT NULL
@@ -881,6 +882,11 @@ def _add_missing_columns(conn):
             # 휴대폰 알림 종류 (앱 1.14부터 고름). 그전 앱은 근무표만
             conn.execute(f"ALTER TABLE duty_push_tokens ADD COLUMN {name} INTEGER NOT NULL DEFAULT {default}")
             log_msg(f"[DB] duty_push_tokens.{name} 컬럼 추가")
+    card_cols = {row['name'] for row in conn.execute("PRAGMA table_info(cards)")}
+    if card_cols and 'count_always' not in card_cols:
+        # 전월 실적을 못 채워도 혜택 세기 (꺼진 채로 시작)
+        conn.execute("ALTER TABLE cards ADD COLUMN count_always INTEGER NOT NULL DEFAULT 0")
+        log_msg("[DB] cards.count_always 컬럼 추가")
     card_set_cols = {row['name'] for row in conn.execute("PRAGMA table_info(card_settings)")}
     if card_set_cols and 'deadline' not in card_set_cols:
         # 카드 실적 마감 알림 (켜 둔 채로 시작)
