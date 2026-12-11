@@ -2023,7 +2023,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_cards(self):
         """카드 실적 (cards.py, 내 카드만): {action: add {카드 설정} · edit {id, 카드 설정} · delete {id} · reorder {ids}
-        · assign {pay, card: 카드 id·0 카드 없음·null 알림 이름대로} · exclude {pay, excluded: true·false·null} · settings {line, goal, home}}"""
+        · assign {pay, card: 카드 id·0 카드 없음·null 알림 이름대로} · exclude {pay, excluded: true·false·null} · settings {line, goal, home, deadline}}"""
         user = self._ledger_user()
         if not user:
             return
@@ -2740,6 +2740,7 @@ def run_api_server():
     memo.start()
     karaoke.start()
     stock_alerts.start()
+    cards.start()
     threading.Thread(target=_ledger_recurring_loop, daemon=True).start()
     if COLLECTOR_STALL_MINUTES:
         threading.Thread(target=_watch_collector, daemon=True).start()

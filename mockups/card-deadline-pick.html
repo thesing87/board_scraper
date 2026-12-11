@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>카드 실적 마감 알림·결제 카드 추천 시안</title>
+<style>
+/* VOICE: 이 앱의 예전 시안(mockups/)과 같은 담백한 휴대폰 화면 견주기
+   IDEA: 휴대폰 세 대를 나란히 놓고 안마다 '알림 → 카드 탭/홈' 순서로 보여 줌
+   PICTURE: 실제 앱 색(흰 상자, 검정 버튼, 노랑 막대, 채운 것은 초록)으로 그린 화면
+   COLOUR and TYPE: 회색 바탕, 검정·노랑·초록, Noto Sans KR
+   LAYOUT: 위에 한 줄 설명, 아래 안 세 개가 줄 바꿈되며 나란히, 끝에 정할 것 */
+:root{color-scheme:light;--bg:#F2F3F5;--s:#fff;--b:#E5E7EB;--t:#111827;--m:#5F6673;--f:#8B919C;
+--g:#0F6E56;--gbg:#E1F5EE;--y:#FFD43B;--ysoft:#FFF3C4;--yline:#E0B400;--a:#854F0B;--abg:#FAEEDA}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--t);font:15px/1.55 'Noto Sans KR',-apple-system,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;padding:20px 16px 48px;overflow-x:clip}
+h1{font-size:22px;margin:0 0 6px;line-height:1.25}
+p.d{font-size:14px;color:var(--m);margin:0 0 6px;max-width:760px}
+p.ex{font-size:12.5px;color:var(--f);margin:0 0 18px}
+.wrap{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.opt{width:360px;max-width:100%}
+.opt h2{font-size:16px;margin:0 0 2px}
+.opt .why{font-size:13px;color:var(--m);margin:0 0 10px;min-height:40px}
+.phone{background:var(--s);border-radius:20px;padding:14px 14px 16px;box-shadow:0 6px 20px -8px rgba(0,0,0,.25)}
+.cap{font-size:12px;font-weight:700;color:var(--m);margin:12px 0 6px}
+.cap:first-child{margin-top:0}
+.push{border:1px solid #ddd;border-radius:14px;padding:9px 11px;font-size:13px;background:#FAFAFA;margin-bottom:6px}
+.push .app{font-size:11px;color:var(--f);display:flex;justify-content:space-between}
+.push b{display:block;margin:1px 0}
+.push .sub{color:var(--m)}
+.box{border:1px solid var(--b);border-radius:14px;padding:11px 12px;margin-bottom:8px}
+.reco{border:1.5px solid var(--yline);background:var(--ysoft)}
+.reco .k{font-size:11.5px;color:#6B4E00;font-weight:700}
+.row{display:flex;align-items:center;gap:9px}
+.chip{flex:0 0 auto;width:30px;height:21px;border-radius:5px}
+.nm{font-weight:700;font-size:14px}
+.sm{font-size:12.5px;color:var(--m)}
+.bar{height:7px;background:#EEF0F2;border-radius:99px;overflow:hidden;margin:7px 0 4px}
+.bar i{display:block;height:100%;background:var(--y);border-radius:99px}
+.bar i.ok{background:#5DCAA5}
+.dd{margin-left:auto;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:99px;background:var(--abg);color:var(--a);white-space:nowrap}
+.dd.ok{background:var(--gbg);color:var(--g)}
+.inp{height:38px;border:1.5px solid var(--t);border-radius:10px;display:flex;align-items:center;padding:0 10px;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 10px}
+.sg{border:1.5px solid #ddd;border-radius:99px;padding:4px 10px;font-size:12.5px}
+.sg.on{background:var(--t);border-color:var(--t);color:#fff;font-weight:700}
+ol.rank{list-style:none;margin:0;padding:0}
+ol.rank li{display:flex;gap:9px;padding:8px 0;border-top:1px solid #F1F2F4;font-size:13px}
+ol.rank li:first-child{border-top:0}
+ol.rank .n{flex:0 0 20px;height:20px;border-radius:99px;background:#EEF0F2;font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center}
+ol.rank li:first-child .n{background:var(--t);color:#fff}
+.new{outline:2px dashed var(--yline);outline-offset:3px;border-radius:12px}
+.rule{font-size:12.5px;background:#F6F7F9;border-radius:10px;padding:8px 10px;margin-top:10px;color:#374151}
+.rule b{color:var(--t)}
+.todo{max-width:1120px;margin-top:28px;background:var(--s);border-radius:16px;padding:16px 18px}
+.todo h2{font-size:16px;margin:0 0 8px}
+.todo li{margin:5px 0;font-size:14px}
+@media(max-width:600px){body{padding:16px 12px 40px}.opt .why{min-height:0}}
+</style></head><body>
+<h1>카드 실적 마감 알림 · 결제 카드 추천 시안</h1>
+<p class="d">카드 실적 기간이 끝나기 전에 '다음 구간까지 얼마 남았는지' 알려 주고, 어떤 카드로 결제하면 좋은지 보여 주는 세 가지 안이에요. 점선 상자가 새로 생기는 곳이에요. 알림은 내 휴대폰에만 가요.</p>
+<p class="ex">숫자와 카드는 예시예요 (오늘 12/11, 삼성카드 실적 기간 12/14까지).</p>
+
+<div class="wrap">
+
+<!-- ① 간단 -->
+<section class="opt">
+<h2>① 간단하게: 마감 3일 전 한 번 + '지금 쓸 카드'</h2>
+<p class="why">알림은 꼭 필요할 때 한 번만. 추천은 실적을 채우는 데만 집중해요.</p>
+<div class="phone">
+<div class="cap">휴대폰 알림 · 마감 3일 전 오전 9시</div>
+<div class="push new"><div class="app"><span>YeYe홈 · 카드</span><span>오전 9:00</span></div>
+<b>💳 카드 실적 마감 3일 전</b>삼성카드 taptap O · 50만까지 <b style="display:inline">3.8만 원</b> 남음 (12/14까지)</div>
+<div class="cap">카드 탭 맨 위</div>
+<div class="box reco new"><div class="k">지금 쓸 카드</div>
+<div class="row" style="margin-top:4px"><span class="chip" style="background:#1D3A8A"></span><span class="nm">삼성카드 taptap O</span><span class="dd">D-3</span></div>
+<div class="bar"><i style="width:92%"></i></div>
+<div class="sm">12/14까지 3.8만 원 더 쓰면 50만 구간이에요</div></div>
+<div class="box"><div class="row"><span class="chip" style="background:#0F6E56"></span><span class="nm">신한 Deep Dream</span><span class="dd ok">채움 ✓</span></div>
+<div class="bar"><i class="ok" style="width:100%"></i></div><div class="sm">31만 원 · 30만 채움</div></div>
+<div class="rule"><b>어떻게 고르나:</b> 아직 다음 구간을 못 채운 카드 중 마감이 가장 가까운 카드. 같으면 남은 금액이 적은 카드.<br><b>언제 알리나:</b> 남은 금액이 10만 원 이하일 때만.</div>
+</div>
+</section>
+
+<!-- ② 꼼꼼 -->
+<section class="opt">
+<h2>② 꼼꼼하게: 여러 번 알림 + 가게별 카드 순위</h2>
+<p class="why">가게를 고르면 할인 혜택을 먼저, 그다음 실적을 따져 카드 순서를 보여 줘요.</p>
+<div class="phone">
+<div class="cap">휴대폰 알림 · 마감 7일·3일·하루 전 저녁 8시</div>
+<div class="push new"><div class="app"><span>YeYe홈 · 카드</span><span>오후 8:00</span></div>
+<b>💳 삼성카드 실적 마감 3일 전</b>50만까지 3.8만 원 · <span class="sub">이번 주 결제는 삼성카드로</span></div>
+<div class="cap">카드 탭 맨 위</div>
+<div class="new" style="padding:2px">
+<div class="inp">스타벅스 <span style="margin-left:auto;color:var(--f);font-weight:400">어디서 결제해요?</span></div>
+<div class="chips"><span class="sg on">스타벅스</span><span class="sg">이마트</span><span class="sg">GS25</span><span class="sg">쿠팡</span></div>
+<div class="box" style="margin:0"><ol class="rank">
+<li><span class="n">1</span><div><b>신한 Deep Dream</b><div class="sm">스타벅스 50% 할인 · 이번 달 남은 한도 6,000원</div></div></li>
+<li><span class="n">2</span><div><b>삼성카드 taptap O</b><div class="sm">할인은 없지만 50만까지 3.8만 원 (D-3)</div></div></li>
+<li><span class="n">3</span><div><b>현대카드 ZERO</b><div class="sm">이 가게 혜택·실적 없음</div></div></li>
+</ol></div></div>
+<div class="rule"><b>어떻게 고르나:</b> ① 그 가게 혜택이 지금 받는 중이고 한도가 남은 카드 ② 실적이 모자라고 마감이 가까운 카드 ③ 나머지. 실적에서 빠지는 가게면 '실적 안 쌓여요'라고 표시.<br><b>언제 알리나:</b> 남은 금액이 있으면 매번.</div>
+</div>
+</section>
+
+<!-- ③ 결제 알림에 -->
+<section class="opt">
+<h2>③ 결제 알림에 붙이기: 새 알림은 최소로</h2>
+<p class="why">이미 오는 결제 알림 한 줄에 '다음엔 이 카드'를 붙이고, 홈 카드에도 보여 줘요.</p>
+<div class="phone">
+<div class="cap">지금 오는 결제 알림 (마감 주간에만 한 줄 더)</div>
+<div class="push"><div class="app"><span>YeYe홈 · 금액 인식</span><span>오후 12:41</span></div>
+<b>12,800원 · 김밥천국</b><span class="sub">신한 Deep Dream · 이번 달 31.2만 원 — 실적 모두 채움 ✓</span>
+<div class="new" style="margin-top:6px;padding:3px 5px">👉 남은 기간엔 삼성카드가 나아요 · 50만까지 3.8만 원 (D-3)</div></div>
+<div class="cap">휴대폰 알림 · 마감 3일 전 오전 9시 (한 번)</div>
+<div class="push new"><div class="app"><span>YeYe홈 · 카드</span><span>오전 9:00</span></div>
+<b>💳 삼성카드 실적 3.8만 원 남음</b><span class="sub">12/14까지 · 50만 구간</span></div>
+<div class="cap">홈 탭 '이번 달 카드 실적'</div>
+<div class="box"><div class="row"><b style="font-size:13.5px">이번 달 카드 실적</b><span class="dd new" style="outline-offset:2px">다음 결제: 삼성카드</span></div>
+<div class="row" style="margin-top:8px"><span class="chip" style="background:#1D3A8A"></span><span class="sm" style="flex:1">삼성카드 taptap O</span><span class="sm">46.2만 / 50만</span></div>
+<div class="bar"><i style="width:92%"></i></div>
+<div class="row"><span class="chip" style="background:#0F6E56"></span><span class="sm" style="flex:1">신한 Deep Dream</span><span class="sm" style="color:var(--g)">채움 ✓</span></div></div>
+<div class="rule"><b>어떻게 고르나:</b> ①과 같아요 (마감 가깝고 모자란 카드).<br><b>언제 알리나:</b> 결제한 카드가 이미 채웠거나 실적이 없는 카드일 때만 한 줄. 마감 알림은 3일 전 한 번.</div>
+</div>
+</section>
+
+</div>
+
+<div class="todo">
+<h2>함께 정할 것</h2>
+<ul>
+<li><b>'조금 모자랄 때'의 기준</b>: 시안은 남은 금액 <b>10만 원 이하</b>. 금액 대신 '목표의 20% 이하'로 할 수도 있어요.</li>
+<li><b>알림 시간</b>: 시안은 ①·③ 오전 9시, ② 저녁 8시. 원하시는 시간이 있으면 알려 주세요.</li>
+<li><b>휴대폰 앱</b>: 마감 알림을 지금 있는 '가계부 변경 알림' 칸으로 보내면 앱을 새로 깔지 않아도 돼요. 따로 '카드 알림' 칸(켜고 끄기 따로)을 두려면 앱 1.55가 필요해요.</li>
+<li><b>설정</b>: 카드 탭 › 설정에 '실적 마감 알림' 켜기·끄기를 더해요 (기본 켜짐).</li>
+</ul>
+</div>
+</body></html>
