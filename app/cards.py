@@ -9,12 +9,18 @@
 - 실적 기간: 매달 start_day일부터 한 달. basis 'prev'(전월 실적: 이번 기간 실적이 다음 달 혜택) · 'this'(이번 달 실적)
 - 실적 나누기: mode 'amount'(금액별 구간 tiers [{amount, note}]) · 'benefit'(혜택별 benefits [{name, icon, min, shops, rate, fixed, limit}])
 - 실적 = 결제 합 − 취소(minus_cancel) − 실적에서 뺄 가게(excludes)·혜택 가게(skip_benefit)의 결제
+- 지금 쓸 카드 (pick): 이번 기간에 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (같으면 남은 금액이 적은 카드)
+- 실적 마감 알림: 마감 DEADLINE_DAYS일 전부터 DEADLINE_HOUR시 넘어, 다음 실적까지 DEADLINE_LEFT원 이하 남은 카드를 내 휴대폰에
+  한 번 (기간마다 카드마다 한 번, card_deadline_sent). '가계부 변경 알림'을 켠 휴대폰으로, 그 알림 칸(ledger_change)에
 - 예전 '카드 혜택 한도'(/card/, 삼성카드 메일) 기록은 card_benefits 등에 그대로 두고 더 쓰지 않음
 """
 import json
 import re
+import threading
+import time
 from datetime import date, datetime, timedelta
 
+from config import log_msg, short_err
 from storage import _db, _now
 
 NAME_MAX = 20
@@ -31,7 +37,12 @@ COLORS = ('#1D3A8A', '#0F6E56', '#A32D2D', '#534AB7', '#B45309', '#111827', '#D4
 COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
 MONTH_RE = re.compile(r'^\d{4}-\d{2}$')
 TEST_WORD = '가계부 연결 시험'   # ledger.TEST_NOTICE ('시험 알림 보내기')는 세지 않음
-SETTINGS = ('line', 'goal', 'home')   # 결제 알림에 실적 한 줄 · 실적 채움 알림 · 홈 카드
+SETTINGS = ('line', 'goal', 'home', 'deadline')   # 결제 알림에 실적 한 줄 · 실적 채움 알림 · 홈 카드 · 실적 마감 알림
+DEADLINE_DAYS = 3          # 마감 며칠 전부터 알릴지 (마지막 날이 0일 전)
+DEADLINE_LEFT = 100000     # 다음 실적까지 이만큼 이하 남았을 때만
+DEADLINE_HOUR = 9          # 이 시각이 지나면 보냄
+DEADLINE_CHECK_SECONDS = 60
+DEADLINE_LABEL = '카드 실적 마감 알림'
 
 
 class CardError(ValueError):
@@ -232,6 +243,40 @@ def summary(card, pays, month, today):
     return out
 
 
+def _md(day):
+    return f'{day.month}/{day.day}'
+
+
+def days_to_end(s):
+    """이번 기간 마지막 날까지 남은 날 (마지막 날이면 0, 이번 기간이 아니면 None)"""
+    return None if s['days_left'] is None else s['days_left'] - 1
+
+
+def goal_note(card, goal):
+    """그 실적을 채우면 받는 것 (금액별 구간 메모 또는 그 실적이 필요한 혜택 이름)"""
+    if card['mode'] == 'amount':
+        return next((t['note'] for t in card['tiers'] if t['amount'] == goal), '')
+    return ' · '.join(b['name'] for b in card['benefits'] if b.get('min', 0) == goal)
+
+
+def pick(items):
+    """지금 쓸 카드: [(카드, 이번 기간 요약)] 중 아직 다음 실적을 못 채운 카드에서 마감이 가장 가깝고,
+    같으면 남은 금액이 적은 카드 (그래도 같으면 카드 순서). 없으면 None"""
+    best = None
+    for pos, (c, s) in enumerate(items):
+        d = days_to_end(s)
+        if not s['next'] or d is None:
+            continue
+        key = (d, s['left'], pos)
+        if best is None or key < best[0]:
+            best = (key, c, s)
+    if not best:
+        return None
+    _, c, s = best
+    return {'id': c['id'], 'name': c['name'], 'color': c['color'], 'perf': s['perf'], 'next': s['next'], 'left': s['left'],
+            'end': s['end'], 'days': days_to_end(s), 'note': goal_note(c, s['next']), 'basis': c['basis']}
+
+
 def _pay_dict(p):
     return {k: p[k] for k in ('id', 'amount', 'merchant', 'card', 'source', 'used_on', 'used_time', 'assigned', 'excluded')} | {
         'cancel': bool(p['is_cancel']), 'pending': p['inbox_id'] is not None and p['in_inbox']}
@@ -246,6 +291,15 @@ def _pays(conn, user_id):
 def _settings(conn, user_id):
     r = conn.execute("SELECT * FROM card_settings WHERE user_id = ?", (user_id,)).fetchone()
     return {k: bool(r[k]) if r else True for k in SETTINGS}
+
+
+def _current(cards, pays, today):
+    """[(카드, 오늘이 든 실적 기간의 요약)]"""
+    out = []
+    for c in cards:
+        mine = [p for p in pays if match_card(cards, p) == c['id']]
+        out.append((c, summary(c, mine, month_of(c, today), today)))
+    return out
 
 
 def state(user, month=None):
@@ -268,14 +322,16 @@ def state(user, month=None):
         cid = match_card(cards, p)
         (by_card[cid] if cid else loose).append(p)
     out = []
+    current = month == today.strftime('%Y-%m')
     for c in cards:
         # 기간이 1일에 시작하지 않는 카드는 오늘이 든 기간을 '이번 달'로
-        m = month if month != today.strftime('%Y-%m') else month_of(c, today)
+        m = month if not current else month_of(c, today)
         s = summary(c, by_card[c['id']], m, today)
         out.append({**c, 'summary': s, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p)}
                                                     for p in _period_pays(c, by_card[c['id']], m)]})
     first, last = f'{month}-01', f'{_shift_month(month, 1)}-01'
     return {'month': month, 'today': today.isoformat(), 'cards': out, 'settings': settings, 'card_names': names, 'colors': list(COLORS),
+            'pick': pick([(c, c['summary']) for c in out]) if current else None,
             'loose': [_pay_dict(p) for p in loose if first <= p['used_on'] < last]}
 
 
@@ -496,7 +552,75 @@ def set_settings(user, b):
     with _db() as conn, conn:
         cur = _settings(conn, user['id'])
         new = {k: (b[k] is True) if k in b else cur[k] for k in SETTINGS}
-        conn.execute("""INSERT INTO card_settings(user_id, line, goal, home) VALUES(?, ?, ?, ?)
-                        ON CONFLICT(user_id) DO UPDATE SET line = excluded.line, goal = excluded.goal, home = excluded.home""",
-                     (user['id'], int(new['line']), int(new['goal']), int(new['home'])))
+        conn.execute("""INSERT INTO card_settings(user_id, line, goal, home, deadline) VALUES(?, ?, ?, ?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET line = excluded.line, goal = excluded.goal, home = excluded.home,
+                                                           deadline = excluded.deadline""",
+                     (user['id'], int(new['line']), int(new['goal']), int(new['home']), int(new['deadline'])))
     return {'settings': new}
+
+
+# ==========================================
+# 실적 마감 알림 (휴대폰, FCM)
+# ==========================================
+def deadline_message(items):
+    """마감 알림 하나 {title, body}: [(카드, 요약)] (마감 가까운 것부터)"""
+    if len(items) == 1:
+        c, s = items[0]
+        d = days_to_end(s)
+        title = '💳 카드 실적 오늘 마감' if d == 0 else f'💳 카드 실적 마감 {d}일 전'
+        end = date.fromisoformat(s['end'])
+        return {'title': title, 'body': f"{c['name']} · {_short(s['next'])}까지 {_won(s['left'])} 남음 ({_md(end)}까지)"}
+    lines = [f"{c['name']} · {'오늘 마감' if days_to_end(s) == 0 else f'D-{days_to_end(s)}'} · {_short(s['next'])}까지 {_won(s['left'])}"
+             for c, s in items]
+    return {'title': '💳 카드 실적 마감이 다가와요', 'body': '\n'.join(lines)}
+
+
+def deadline_due(now=None):
+    """보낼 마감 알림 [{title, body, tokens, channel, data}]. 마감 DEADLINE_DAYS일 전부터, DEADLINE_HOUR시가 지나고,
+    다음 실적까지 DEADLINE_LEFT원 이하 남은 카드. 휴대폰이 있는 사람만, 돌려준 것은 보낸 것으로 기억함 (기간마다 한 번)"""
+    import duty_push   # duty_push → ledger → cards 순서로 불러서 여기서
+    now = now or datetime.now()
+    if now.hour < DEADLINE_HOUR:
+        return []
+    today = now.date()
+    messages = []
+    with _db() as conn, conn:
+        tokens = {}
+        for t, uid in duty_push.recipients(conn, 'ledger'):
+            tokens.setdefault(uid, []).append(t)
+        for uid in sorted(tokens):
+            if not _settings(conn, uid)['deadline']:
+                continue
+            cards = _cards(conn, uid)
+            if not cards:
+                continue
+            due = []
+            for c, s in _current(cards, _pays(conn, uid), today):
+                d = days_to_end(s)
+                if not s['next'] or d is None or d > DEADLINE_DAYS or not 0 < s['left'] <= DEADLINE_LEFT:
+                    continue
+                if conn.execute("SELECT 1 FROM card_deadline_sent WHERE card_id = ? AND period = ?", (c['id'], s['start'])).fetchone():
+                    continue
+                due.append((c, s))
+            if not due:
+                continue
+            for c, s in due:
+                conn.execute("INSERT OR IGNORE INTO card_deadline_sent(card_id, period, sent_at) VALUES(?, ?, ?)", (c['id'], s['start'], _now()))
+            due.sort(key=lambda x: (days_to_end(x[1]), x[1]['left']))
+            messages.append({**deadline_message(due), 'tokens': sorted(set(tokens[uid])), 'channel': 'ledger_change', 'data': {'kind': 'ledger'}})
+    return messages
+
+
+def _deadline_loop():
+    import duty_push
+    while True:
+        time.sleep(DEADLINE_CHECK_SECONDS)
+        try:
+            duty_push.send(deadline_due(), DEADLINE_LABEL)
+        except Exception as e:
+            log_msg(f"[{DEADLINE_LABEL}] 오류: {short_err(e)}", "ERROR")
+
+
+def start():
+    """웹서버가 켜질 때 한 번 (실적 마감 알림을 살피는 스레드)"""
+    threading.Thread(target=_deadline_loop, daemon=True, name='card-deadline').start()

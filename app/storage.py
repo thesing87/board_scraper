@@ -592,10 +592,18 @@ def _create_schema(conn):
         CREATE INDEX IF NOT EXISTS idx_card_payments_user ON card_payments(user_id, used_on);
         -- 카드 탭 설정 (사람마다): 결제 알림에 실적 한 줄 · 실적 채움 알림 · 홈 카드
         CREATE TABLE IF NOT EXISTS card_settings (
-            user_id INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
-            line    INTEGER NOT NULL DEFAULT 1,
-            goal    INTEGER NOT NULL DEFAULT 1,
-            home    INTEGER NOT NULL DEFAULT 1
+            user_id  INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
+            line     INTEGER NOT NULL DEFAULT 1,
+            goal     INTEGER NOT NULL DEFAULT 1,
+            home     INTEGER NOT NULL DEFAULT 1,
+            deadline INTEGER NOT NULL DEFAULT 1   -- 실적 마감 알림 (마감 3일 전, 조금 모자랄 때)
+        );
+        -- 실적 마감 알림을 보낸 카드·실적 기간 (기간마다 한 번)
+        CREATE TABLE IF NOT EXISTS card_deadline_sent (
+            card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+            period  TEXT NOT NULL,   -- 실적 기간 시작일 (YYYY-MM-DD)
+            sent_at TEXT NOT NULL,
+            PRIMARY KEY (card_id, period)
         );
 
         -- (예전 '카드 혜택 한도' /card/의 기록. 메일 읽기는 그만두고 기록만 그대로 둠)
@@ -856,6 +864,11 @@ def _add_missing_columns(conn):
             # 휴대폰 알림 종류 (앱 1.14부터 고름). 그전 앱은 근무표만
             conn.execute(f"ALTER TABLE duty_push_tokens ADD COLUMN {name} INTEGER NOT NULL DEFAULT {default}")
             log_msg(f"[DB] duty_push_tokens.{name} 컬럼 추가")
+    card_set_cols = {row['name'] for row in conn.execute("PRAGMA table_info(card_settings)")}
+    if card_set_cols and 'deadline' not in card_set_cols:
+        # 카드 실적 마감 알림 (켜 둔 채로 시작)
+        conn.execute("ALTER TABLE card_settings ADD COLUMN deadline INTEGER NOT NULL DEFAULT 1")
+        log_msg("[DB] card_settings.deadline 컬럼 추가")
     if 'alerts' not in {row['name'] for row in conn.execute("PRAGMA table_info(memos)")}:
         # 메모 알림: 시간(remind_at)보다 몇 분 먼저 알릴지 ('0,30', ''이면 알림 없음). 그전 메모는 정시
         conn.execute("ALTER TABLE memos ADD COLUMN alerts TEXT NOT NULL DEFAULT '0'")

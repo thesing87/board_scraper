@@ -2,7 +2,8 @@
 // - 목록: 그 달 카드마다 실적·구간(금액별) 또는 혜택마다 한 줄(혜택별), 카드에 안 붙은 결제 수 → #loose
 // - 카드 하나(#c아이디): 그 달 실적·받는 혜택·결제 (결제를 누르면 실적에서 빼기·넣기, 다른 카드로 옮기기)
 // - 카드 설정(#new·#e아이디): 이름·색, 알림 속 카드 이름, 전월/이번 달 실적·시작일, 금액별 구간 또는 혜택별, 뺄 가게
-// - 설정(#settings): 결제 알림에 실적 한 줄·실적 채움 알림·홈 카드(사람마다 서버에), 카드 순서
+// - 목록 맨 위 '지금 쓸 카드'(이번 달만): 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (서버 cards.pick)
+// - 설정(#settings): 결제 알림에 실적 한 줄·실적 채움 알림·홈 카드·실적 마감 알림(사람마다 서버에), 카드 순서
 'use strict';
 
 (function () {
@@ -192,9 +193,24 @@
                     <span class="cc-used"><b>${won(c.summary.perf)}원</b><small>실적 · ${c.summary.count}건</small></span></div>
                 <div class="cc-body">${perfBody(c, false)}</div></button>`).join('');
         }
+        $('pick').innerHTML = pickHtml(d.pick);
         const n = d.loose.length;
         $('loose-note').innerHTML = n && cards.length ? `<p class="loose-note">카드에 안 붙은 결제 ${n}건 — <button type="button" id="go-loose">골라서 붙이기</button></p>` : '';
     }
+    function pickHtml(p) {
+        if (!p) return '';
+        const day = p.days === 0 ? '오늘 마감' : `D-${p.days}`;
+        const pct = Math.min(100, p.perf / Math.max(p.next, 1) * 100);
+        const note = p.note ? ` · ${p.basis === 'prev' ? '다음 달' : '이번 달'} 혜택 ${esc(p.note)}` : '';
+        return `<button type="button" class="pick" data-card="${p.id}"><small>지금 쓸 카드</small>
+            <span class="pick-head"><span class="chip-ic" style="background:${esc(p.color)}"></span><b>${esc(p.name)}</b><span class="pill need">${day}</span></span>
+            <span class="pick-bar"><i style="width:${pct}%"></i></span>
+            <span class="pick-sub">${md(p.end)}까지 ${won(p.left)}원 더 쓰면 ${short(p.next)} 실적을 채워요${note}</span></button>`;
+    }
+    $('pick').addEventListener('click', e => {
+        const c = e.target.closest('[data-card]');
+        if (c) go(`#c${c.dataset.card}`);
+    });
     $('cards').addEventListener('click', e => {
         const c = e.target.closest('[data-card]');
         if (c) go(`#c${c.dataset.card}`);

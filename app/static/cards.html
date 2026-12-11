@@ -47,6 +47,7 @@
                     <button type="button" class="ibtn" id="set-btn" aria-label="카드 설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
                 </div>
                 <div class="sum" id="sum"></div>
+                <div id="pick"></div>
                 <div id="cards"></div>
                 <div id="loose-note"></div>
                 <button type="button" class="add-card" id="add-btn">＋ 카드 더하기</button>
@@ -107,6 +108,7 @@
                     <div class="lbl first">알림 <small>내 휴대폰에만 (금액 인식 알림을 켰을 때)</small></div>
                     <label class="tog"><span>결제 알림에 카드 실적 한 줄<small>'삼성카드 · 이번 달 41만 원 — 50만까지 8.7만 원'</small></span><input type="checkbox" class="sw" data-set="line"></label>
                     <label class="tog"><span>실적을 채우면 알림<small>구간·혜택 실적을 넘긴 결제에서 한 번</small></span><input type="checkbox" class="sw" data-set="goal"></label>
+                    <label class="tog"><span>실적 마감 알림<small>마감 3일 전부터, 다음 실적까지 10만 원 이하 남았을 때 아침 9시에 한 번 ('가계부 변경 알림'을 켠 휴대폰)</small></span><input type="checkbox" class="sw" data-set="deadline"></label>
                     <div class="lbl">홈</div>
                     <label class="tog"><span>홈 탭에 '이번 달 카드 실적' 카드</span><input type="checkbox" class="sw" data-set="home"></label>
                     <p class="hint in-app-only">위쪽 '카드' 탭은 홈 › 설정에서 숨길 수 있어요.</p>
