@@ -1,0 +1,189 @@
+"""NAS 자동 배포 (deploy/auto_update.sh): 임시 폴더에 GitHub 역할의 저장소와 NAS 프로젝트 폴더를 만들고,
+실제 auto_update.sh·update.sh를 그대로 실행해 확인. 컨테이너 재시작(deploy_remote.sh)과 sudo는 가짜로 바꿔 호출만 기록.
+- main이 그대로면 배포하지 않고 기록도 안 남김
+- main에 새 커밋이 오면 한 번 받아서 배포하고, 다음 실행에서는 다시 배포하지 않음
+- 배포가 실패하면 실패로 끝나고, 같은 커밋은 1시간 동안 다시 시도하지 않다가 그 뒤 재시작만 다시 함
+- 앞 실행이 아직 도는 중이면 건너뛰고, 끝난 실행이 남긴 잠금은 치우고 진행
+- NAS에서 코드를 직접 고쳐 둔 경우 덮어쓰지 않고 실패로 기록
+- GitHub에 연결이 안 되면 기록만 하고 정상 종료 (메일이 5분마다 가지 않게)
+sh·git이 없는 곳(윈도우 PC 등)에서는 건너뜀"""
+import os, sys, shutil, subprocess, tempfile, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SH, GIT = shutil.which('sh'), shutil.which('git')
+if not SH or not GIT or os.name == 'nt':
+    print('SKIP: sh·git이 없어 건너뜀')
+    sys.exit(0)
+
+tmp = tempfile.mkdtemp()
+origin = os.path.join(tmp, 'origin.git')
+seed = os.path.join(tmp, 'seed')
+nas = os.path.join(tmp, 'nas')
+stubs = os.path.join(tmp, 'stubs')
+calls = os.path.join(tmp, 'calls.txt')
+os.makedirs(stubs)
+
+env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t',
+           HOME=tmp, PATH=stubs + os.pathsep + os.environ.get('PATH', ''), CALLS=calls, DEPLOY_FAIL='')
+env.pop('GIT_SSH_COMMAND', None)
+
+
+def stub(name, body):
+    p = os.path.join(stubs, name)
+    with open(p, 'w', newline='\n') as f:
+        f.write('#!/bin/sh\n' + body)
+    os.chmod(p, 0o755)
+
+
+# 테스트 환경이 root여도 NAS 계정처럼 보이게, sudo는 비밀번호 없이 통과하는 것처럼
+stub('id', 'case "$1" in -u) echo 1026 ;; -un) echo tester ;; *) echo tester ;; esac\n')
+stub('sudo', 'exit 0\n')
+
+
+def git(cwd, *args):
+    return subprocess.run([GIT, *args], cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit(msg, path='app/a.py', text=None):
+    with open(os.path.join(seed, path), 'w', newline='\n') as f:
+        f.write(text if text is not None else msg + '\n')
+    git(seed, 'add', '-A')
+    git(seed, 'commit', '-qm', msg)
+    git(seed, 'push', '-q', 'origin', 'main')
+    return git(seed, 'rev-parse', 'HEAD')
+
+
+# GitHub 역할 저장소: 실제 배포 스크립트 + 호출만 기록하는 가짜 deploy_remote.sh
+git(tmp, 'init', '-q', '--bare', '-b', 'main', origin)
+git(tmp, 'clone', '-q', origin, seed)
+git(seed, 'checkout', '-q', '-b', 'main')
+os.makedirs(os.path.join(seed, 'deploy'))
+os.makedirs(os.path.join(seed, 'app'))
+for name in ('auto_update.sh', 'update.sh'):
+    shutil.copy(os.path.join(ROOT, 'deploy', name), os.path.join(seed, 'deploy', name))
+shutil.copy(os.path.join(ROOT, '.gitignore'), os.path.join(seed, '.gitignore'))
+with open(os.path.join(seed, 'deploy', 'deploy_remote.sh'), 'w', newline='\n') as f:
+    f.write('#!/bin/sh\necho "deploy arg=[$1] changed=[$CHANGED_FILES]" >> "$CALLS"\n'
+            'if [ -n "$DEPLOY_FAIL" ]; then echo "[오류] 가짜 배포 실패"; exit 1; fi\necho 가짜 배포 끝\n')
+first = commit('처음')
+git(tmp, 'clone', '-q', origin, nas)
+
+AUTO = os.path.join(nas, 'deploy', 'auto_update.sh')
+LOG = os.path.join(nas, 'auto_update.log')
+
+
+def run(**extra):
+    p = subprocess.run([SH, AUTO], env=dict(env, **extra), capture_output=True, text=True)
+    return p.returncode
+
+
+def deploys():
+    if not os.path.exists(calls):
+        return []
+    with open(calls) as f:
+        return f.read().splitlines()
+
+
+def logtext():
+    if not os.path.exists(LOG):
+        return ''
+    with open(LOG, encoding='utf-8') as f:
+        return f.read()
+
+
+def nas_file(name):
+    with open(os.path.join(nas, name)) as f:
+        return f.read().strip()
+
+
+# 1) 처음 실행, main 그대로: 배포 없음, 기록 없음, 지금 커밋을 배포된 것으로 남김
+assert run() == 0
+assert deploys() == [], deploys()
+assert logtext() == '', logtext()
+assert nas_file('.deployed_commit') == first
+assert not os.path.exists(os.path.join(nas, '.auto_update.lock')), '잠금이 남음'
+
+# 2) main에 새 커밋 → 한 번 받아서 배포, 바뀐 파일을 deploy_remote.sh에 넘김
+second = commit('둘째')
+assert run() == 0
+assert deploys() == ['deploy arg=[] changed=[app/a.py]'], deploys()
+assert git(nas, 'rev-parse', 'HEAD') == second
+assert nas_file('.deployed_commit') == second
+assert '[자동 배포] 새 커밋' in logtext() and '둘째' in logtext() and '[자동 배포] 끝' in logtext(), logtext()
+# 다음 실행은 아무것도 안 함
+before_log = logtext()
+assert run() == 0
+assert len(deploys()) == 1 and logtext() == before_log
+
+# 3) 배포 실패 → 종료 코드 1, 실패 기록. 1시간 안에는 다시 시도하지 않음
+third = commit('셋째')
+assert run(DEPLOY_FAIL='1') == 1
+assert len(deploys()) == 2
+assert '[자동 배포] 실패' in logtext()
+assert nas_file('.deployed_commit') == second, '실패했는데 배포된 것으로 남음'
+failed_file = os.path.join(nas, '.auto_update_failed')
+assert nas_file('.auto_update_failed').split()[0] == third
+assert run() == 0
+assert len(deploys()) == 2, '1시간 안에 다시 시도함'
+# 1시간이 지난 것처럼 → 코드는 이미 받았으므로 재시작만 다시
+with open(failed_file, 'w') as f:
+    f.write(f'{third} {int(time.time()) - 3601}\n')
+assert run() == 0
+assert deploys()[-1] == 'deploy arg=[restart] changed=[]', deploys()
+assert nas_file('.deployed_commit') == third
+assert not os.path.exists(failed_file)
+assert '지난 배포가 끝나지 않아 다시 배포' in logtext()
+
+# 4) 앞 실행이 아직 도는 중이면 건너뜀
+lock = os.path.join(nas, '.auto_update.lock')
+holder = subprocess.Popen(['sleep', '30'])
+os.makedirs(lock)
+with open(os.path.join(lock, 'pid'), 'w') as f:
+    f.write(str(holder.pid))
+fourth = commit('넷째')
+assert run() == 0
+assert len(deploys()) == 3, '다른 실행이 도는 중인데 배포함'
+assert os.path.isdir(lock), '남의 잠금을 지움'
+# 그 실행이 끝났는데 잠금만 남은 경우(전원 꺼짐 등) → 치우고 진행
+holder.kill()
+holder.wait()
+assert run() == 0
+assert len(deploys()) == 4 and nas_file('.deployed_commit') == fourth
+assert not os.path.exists(lock)
+
+# 5) NAS에서 코드를 직접 고쳐 둔 경우: 덮어쓰지 않고 실패
+with open(os.path.join(nas, 'app', 'a.py'), 'w') as f:
+    f.write('NAS에서 고침\n')
+commit('다섯째')
+assert run() == 1
+assert len(deploys()) == 4
+with open(os.path.join(nas, 'app', 'a.py')) as f:
+    assert f.read() == 'NAS에서 고침\n', 'NAS 변경을 덮어씀'
+assert 'GitHub 버전과 다르게' in logtext()
+subprocess.run([GIT, 'checkout', '--', '.'], cwd=nas, env=env, check=True)
+os.remove(failed_file)
+
+# 6) GitHub 연결 실패: 기록만 하고 정상 종료
+git(nas, 'remote', 'set-url', 'origin', os.path.join(tmp, '없는곳.git'))
+assert run() == 0
+assert '[확인 실패]' in logtext()
+assert len(deploys()) == 4
+git(nas, 'remote', 'set-url', 'origin', origin)
+
+# 7) PC에서 deploy.ps1로 배포해도(update.sh 직접 실행) 배포된 커밋이 남아, 자동 배포가 다시 하지 않음
+subprocess.run([SH, os.path.join(nas, 'deploy', 'update.sh')], env=env, check=True, capture_output=True)
+assert len(deploys()) == 5
+assert nas_file('.deployed_commit') == git(nas, 'rev-parse', 'HEAD')
+assert run() == 0
+assert len(deploys()) == 5
+
+# 8) root로 실행되면 바로 안내하고 실패
+stub('id', 'case "$1" in -u) echo 0 ;; *) echo root ;; esac\n')
+assert run() == 1
+assert 'root로 실행' in logtext()
+
+# 자동 배포의 기록 파일은 git에 섞이지 않음
+assert git(nas, 'status', '--porcelain') == '', git(nas, 'status', '--porcelain')
+
+shutil.rmtree(tmp, ignore_errors=True)
+print('OK: 자동 배포 8가지 상황')

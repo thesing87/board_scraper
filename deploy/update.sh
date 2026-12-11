@@ -3,6 +3,7 @@
 #   sh deploy/update.sh            새 커밋이 있으면 받고 재시작 (Dockerfile·requirements.txt가 바뀌었으면 재빌드)
 #   sh deploy/update.sh restart    새 커밋이 없어도 재시작
 #   sh deploy/update.sh rebuild    최신 코드를 받고 이미지를 강제로 재빌드
+# NAS 작업 스케줄러의 auto_update.sh가 main이 바뀌면 이 스크립트를 자동으로 실행 (설정 방법은 auto_update.sh 맨 위)
 # 처음 한 번은 setup_nas_git.ps1로 NAS 프로젝트 폴더를 git 저장소로 만들어야 함
 set -e
 BRANCH=main
@@ -44,6 +45,8 @@ main() {
         export CHANGED_FILES
     fi
     sh deploy/deploy_remote.sh "$1"
+    # 배포가 끝까지 된 커밋을 남겨, 자동 배포(auto_update.sh)가 같은 커밋을 다시 배포하지 않게 함
+    git rev-parse HEAD > .deployed_commit
 }
 
 main "$@"
