@@ -106,6 +106,18 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .mini i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--pop); border-radius: 999px; }
 .mini i.done { background: var(--green-line); }
 .mini i.lim { background: #85B7EB; }
+/* 혜택 하나: 이름·채움 표시 / 실적 막대 / 받은 할인(파란 상자) */
+.bf.ben { align-items: flex-start; padding: 10px 0; }
+.bf.ben .bh { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bf.ben .bh b { min-width: 0; overflow-wrap: anywhere; }
+.bf.ben .pill { flex: 0 0 auto; }
+.bf.ben .bx { margin-top: 8px; font-size: 12px; }
+.bf.ben .by { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bf.ben .by b { display: inline; color: var(--text); }
+.bf.ben .mini { height: 7px; }
+.bf.ben .bx.disc { padding: 8px 10px; border-radius: 8px; background: #EEF5FC; }
+.bf.ben .disc .mini { background: #DCE6F2; }
+.bf.ben .disc .mini i.lim { background: #378ADD; }
 
 /* 상세 */
 .big { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }

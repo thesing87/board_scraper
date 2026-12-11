@@ -142,23 +142,22 @@
             : '<span class="pill ok">모두 채움</span>';
         return `<div class="state">${got}${need}<span class="dim">${c.basis === 'prev' ? '다음 달 혜택' : '이번 달 혜택'}</span></div>`;
     }
+    // 혜택마다 실적(그 혜택에 필요한 실적)과 받은 할인(파란 상자)을 위아래로 나눠 보임
     function benefitRows(c) {
         const s = c.summary;
         return (s.benefits || []).map(b => {
-            const parts = [];
-            if (b.min > 0) parts.push(b.met ? `실적 ${short(b.min)} ✓` : `실적 ${won(s.perf)} / ${won(b.min)}원`);
-            else parts.push('실적 조건 없음');
-            let lim = '';
+            const perf = b.min > 0 ? `<div class="bx"><div class="by"><span>실적</span><span><b>${won(s.perf)}</b> / ${won(b.min)}원</span></div>
+                <div class="mini"><i class="${b.met ? 'done' : ''}" style="width:${Math.min(100, s.perf / b.min * 100)}%"></i></div></div>`
+                : '<small>실적 조건 없음</small>';
+            let disc = '';
             if ((b.shops && b.shops.length && (b.rate || b.fixed)) || b.manual) {
                 if (b.active || b.manual) {
-                    parts.push(`할인 ${won(b.discount)}${b.limit ? ` / ${won(b.limit)}` : ''}원${b.limit && b.discount < b.limit ? ` · 남은 한도 ${won(b.limit - b.discount)}원` : ''}`);
-                    if (b.limit) lim = `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>`;
-                } else parts.push(c.basis === 'prev' ? '지난달 실적이 모자라 이번 달 할인 없음' : '실적을 채우면 할인');
+                    disc = `<div class="bx disc"><div class="by"><span>받은 할인 ${b.manual ? '<span class="tag wait">직접 넣음</span>' : ''}</span><span><b>${won(b.discount)}</b>${b.limit ? ` / ${won(b.limit)}` : ''}원</span></div>
+                        ${b.limit ? `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>` : ''}</div>`;
+                } else disc = `<div class="bx disc"><div class="by">${c.basis === 'prev' ? '지난달 실적이 모자라 이번 달 할인 없음' : '실적을 채우면 할인'}</div></div>`;
             }
-            const tag = b.manual ? '<span class="tag wait">할인 직접 넣음</span>' : '';
-            const bar = b.min > 0 ? `<div class="mini"><i class="${b.met ? 'done' : ''}" style="width:${Math.min(100, s.perf / b.min * 100)}%"></i></div>` : '';
             const pill = b.min <= 0 ? '' : b.met ? '<span class="pill ok">✓ 채움</span>' : `<span class="pill need">${won(b.left)} 남음</span>`;
-            return `<div class="bf"><span class="ic">${esc(b.icon || '🎁')}</span><span class="t"><b>${esc(b.name)}</b><small>${tag}${esc(parts.join(' · '))}</small>${bar}${lim}</span>${pill}</div>`;
+            return `<div class="bf ben"><span class="ic">${esc(b.icon || '🎁')}</span><div class="t"><div class="bh"><b>${esc(b.name)}</b>${pill}</div>${perf}${disc}</div></div>`;
         }).join('');
     }
     function perfBody(c, extra) {

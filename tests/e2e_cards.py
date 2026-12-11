@@ -105,7 +105,7 @@ try:
     d.save_screenshot(os.path.join(SHOTS, '4-edit-benefit.png'))
     assert not overflow()
     click('#e-save'); time.sleep(1.2)
-    assert vis('detail-view') and '분식 10%' in txt('detail') and '할인 850 / 5,000원' in txt('detail') and '291,500 남음' in txt('detail'), txt('detail')
+    assert vis('detail-view') and '분식 10%' in txt('detail') and '850 / 5,000원' in txt('detail') and '받은 할인' in txt('detail') and '291,500 남음' in txt('detail'), txt('detail')
     d.save_screenshot(os.path.join(SHOTS, '5-detail-benefit.png'))
     d.back(); time.sleep(.6)
     assert '카드에 안 붙은' not in txt('loose-note')
