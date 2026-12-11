@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>지금 쓸 카드 문구 정리 시안</title>
+<meta name="claude:search" content="카드 실적 앱의 '지금 쓸 카드' 노란 상자 안내 문구를 정리하는 시안 페이지. 지금 모습과 세 가지 정리 방식을 휴대폰 화면 크기의 상자로 나란히 보여 주고, 추천 안을 표시해요. 모바일 앱 UI 목업, 디자인 시안 비교.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#F4F5F7,#15171b);--ink:light-dark(#111827,#eef0f3);--muted:light-dark(#5F6673,#a3a9b3);--card:light-dark(#fff,#1f2227);--line:light-dark(#E5E7EB,#33373e);
+--soft:#FFF3C4;--edge:#E0B400;--pop:#FFD43B;--brown:#6B4E00;--amber:#854F0B;--amber-bg:#FAEEDA}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Noto Sans KR',system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:28px 16px 48px}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.1;margin:0 0 10px;font-weight:800}
+.lead{max-width:68ch;margin:0 0 22px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}
+.opt{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
+.opt.rec{border:2px solid var(--edge)}
+.opt h2{font-size:18px;margin:0 0 2px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tag{font-size:12px;font-weight:700;background:var(--pop);color:#3a2a00;border-radius:999px;padding:1px 9px}
+.tag.now{background:var(--line);color:var(--ink)}
+.opt p{margin:0 0 12px;font-size:14px;color:var(--muted)}
+.opt ul{margin:12px 0 0;padding-left:18px;font-size:14px}
+.opt li{margin:3px 0}
+/* 앱 상자 (실제 앱과 같은 색·크기) */
+.phone{background:#F4F5F7;border-radius:14px;padding:10px;color:#111827}
+.pick{background:var(--soft);border:1.5px solid var(--edge);border-radius:14px;padding:10px 12px 11px}
+.pick small{display:block;font-size:11.5px;font-weight:700;color:var(--brown)}
+.head{display:flex;align-items:center;gap:9px;margin-top:4px}
+.head b{flex:1;font-size:14px}
+.chip{width:34px;height:24px;border-radius:5px;background:#1E3A8A;position:relative;flex:none}
+.chip::after{content:'';position:absolute;left:5px;top:8px;width:9px;height:7px;border-radius:2px;background:rgba(255,255,255,.75)}
+.pill{font-size:11.5px;font-weight:700;color:var(--amber);background:var(--amber-bg);border-radius:999px;padding:1px 8px}
+.bar{height:7px;margin:8px 0 6px;border-radius:999px;background:rgba(255,255,255,.8);overflow:hidden}
+.bar i{display:block;height:100%;width:82%;border-radius:999px;background:var(--pop)}
+.sub{font-size:12.5px;color:#5F6673;line-height:1.5}
+.big{font-size:14px;color:#111827}
+.big b{font-weight:800}
+.bens{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;align-items:center}
+.bens span{font-size:11.5px;color:#5F6673}
+.bens em{font-style:normal;font-size:11.5px;font-weight:500;background:rgba(255,255,255,.85);border:1px solid #F0D77A;border-radius:999px;padding:1px 8px;color:#3a2a00}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.row b{font-size:17px;font-weight:800}
+.why{margin-top:28px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+.why h2{font-size:20px;margin:0 0 8px}
+.why p{margin:6px 0;max-width:75ch}
+.cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin-top:12px}
+.cmp div{border-left:4px solid var(--pop);padding:6px 12px;background:light-dark(#FFFBEA,#2a261a);border-radius:6px;font-size:14px}
+.foot{font-size:13px;color:var(--muted);margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+<h1>'지금 쓸 카드' 문구, 이렇게 정리해 볼게요</h1>
+<p class="lead">지금은 같은 혜택이 두 번 나와요. 30만 구간에 적어 둔 메모("스타벅스 30% 할인, 쿠팡 5000원 할인")와, 30만이 필요한 혜택 이름("스타벅스 30% 할인", "쿠팡할인 5000")을 둘 다 붙이고 있어서예요. 세 안 모두 이 중복을 없애고, 아래 혜택 목록과 같은 이름(혜택 이름)을 써요. 구간 메모는 그 구간에 혜택이 하나도 없을 때만 보여요.</p>
+
+<div class="grid">
+<section class="opt">
+<h2>지금 <span class="tag now">바꾸기 전</span></h2>
+<p>한 문장에 가운데 점으로 계속 이어져요.</p>
+<div class="phone"><div class="pick"><small>지금 쓸 카드</small>
+<div class="head"><span class="chip"></span><b>삼성카드</b><span class="pill">D-19</span></div>
+<div class="bar"><i></i></div>
+<div class="sub">12/31까지 55,408원 더 쓰면 30만 실적을 채워요 · 다음 달 혜택 스타벅스 30% 할인, 쿠팡 5000원 할인 · 스타벅스 30% 할인 · 쿠팡할인 5000</div>
+</div></div>
+</section>
+
+<section class="opt rec">
+<h2>① 한 줄 + 혜택 꼬리표 <span class="tag">추천</span></h2>
+<p>남은 금액을 굵게 한 줄로, 혜택은 작은 꼬리표로 나눠요.</p>
+<div class="phone"><div class="pick"><small>지금 쓸 카드</small>
+<div class="head"><span class="chip"></span><b>삼성카드</b><span class="pill">D-19</span></div>
+<div class="bar"><i></i></div>
+<div class="big"><b>55,408원</b> 더 쓰면 30만 실적</div>
+<div class="bens"><span>다음 달</span><em>스타벅스 30% 할인</em><em>쿠팡할인 5000</em></div>
+</div></div>
+<ul><li>마감일은 D-19 표시가 있으니 문장에서 빼요.</li><li>혜택이 많으면 꼬리표가 줄을 바꿔 이어져요.</li></ul>
+</section>
+
+<section class="opt">
+<h2>② 숫자만</h2>
+<p>가장 짧게. 혜택은 카드를 누르면 보여요.</p>
+<div class="phone"><div class="pick"><small>지금 쓸 카드</small>
+<div class="head"><span class="chip"></span><b>삼성카드</b><span class="pill">D-19</span></div>
+<div class="bar"><i></i></div>
+<div class="row"><span class="sub">30만까지</span><b>55,408원</b></div>
+</div></div>
+<ul><li>아래 카드 목록의 '30만까지 55,408원'과 같은 모양이에요.</li><li>혜택은 상자에서 안 보여요.</li></ul>
+</section>
+
+<section class="opt">
+<h2>③ 두 줄 문장</h2>
+<p>지금 문장은 그대로 두고, 혜택만 다음 줄로 내려요.</p>
+<div class="phone"><div class="pick"><small>지금 쓸 카드</small>
+<div class="head"><span class="chip"></span><b>삼성카드</b><span class="pill">D-19</span></div>
+<div class="bar"><i></i></div>
+<div class="sub">12/31까지 55,408원 더 쓰면 30만 실적을 채워요<br>다음 달 혜택: 스타벅스 30% 할인, 쿠팡할인 5000</div>
+</div></div>
+<ul><li>바뀌는 게 가장 적어요.</li><li>여전히 글이 두 줄 가득이에요.</li></ul>
+</section>
+</div>
+
+<section class="why">
+<h2>쿠팡 5000과 10000이 다른 까닭</h2>
+<p>값이 틀린 건 아니고, 서로 다른 달을 말하고 있어요. 쿠팡 혜택이 실적 단계별로 둘(5000, 10000)로 나뉘어 있어서 그래요.</p>
+<div class="cmp">
+<div><b>노란 상자</b><br>이번 달 30만을 채우면 <b>다음 달</b>에 받는 단계 → 쿠팡할인 5000</div>
+<div><b>아래 '이번 달 할인'</b><br>지난달 실적으로 <b>이번 달</b> 받고 있는 단계 → 쿠팡할인 10000</div>
+</div>
+<p>헷갈리지 않게, 다음 달 단계가 이번 달보다 낮아지면 꼬리표에 "이번 달 10000"을 작게 붙일 수도 있어요. 원하시면 고르신 안에 같이 넣을게요.</p>
+</section>
+<p class="foot">금액과 혜택 이름은 보내 주신 화면에서 옮긴 예시예요.</p>
+</main>
+</body>
+</html>

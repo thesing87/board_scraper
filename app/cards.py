@@ -18,6 +18,7 @@
   들어온(created_at) 결제의 실적이고, 넣기 전에 들어온 결제는 넣은 금액에 들어 있는 것으로 보고 더하지 않음. 지우면 알림대로
 - 직접 넣은 받은 할인 (card_benefit_manual, 카드·실적 기간·혜택 이름마다): 같은 방식으로 넣은 할인 + 넣은 뒤 결제로 어림한 할인 (한도까지)
 - 지금 쓸 카드 (pick): 이번 기간에 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (같으면 남은 금액이 적은 카드)
+  그 실적을 채우면 받는 것(benefits)은 혜택 이름, 그 실적에 혜택이 없으면 구간 메모 (둘 다 붙이지 않음)
 - 실적 마감 알림: 마감 DEADLINE_DAYS일 전부터 DEADLINE_HOUR시 넘어, 다음 실적까지 DEADLINE_LEFT원 이하 남은 카드를 내 휴대폰에
   한 번 (기간마다 카드마다 한 번, card_deadline_sent). '가계부 변경 알림'을 켠 휴대폰으로, 그 알림 칸(ledger_change)에
 - 예전 '카드 혜택 한도'(/card/, 삼성카드 메일) 기록은 card_benefits 등에 그대로 두고 더 쓰지 않음
@@ -342,11 +343,17 @@ def days_to_end(s):
     return None if s['days_left'] is None else s['days_left'] - 1
 
 
+def goal_benefits(card, goal):
+    """그 실적을 채우면 받는 것 [이름]: 그 실적이 필요한 혜택 이름. 그런 혜택이 없을 때만 그 금액 구간의 메모
+    (구간 메모에 혜택을 다시 적어 둔 카드에서 같은 혜택이 두 번 나오지 않게)"""
+    names = [b['name'] for b in card['benefits'] if b.get('min', 0) == goal]
+    names = names or [t['note'] for t in card['tiers'] if t['amount'] == goal and t['note']]
+    return list(dict.fromkeys(names))
+
+
 def goal_note(card, goal):
-    """그 실적을 채우면 받는 것 (그 금액 구간의 메모와 그 실적이 필요한 혜택 이름)"""
-    notes = [t['note'] for t in card['tiers'] if t['amount'] == goal and t['note']]
-    notes += [b['name'] for b in card['benefits'] if b.get('min', 0) == goal]
-    return ' · '.join(notes)
+    """goal_benefits를 한 줄로"""
+    return ' · '.join(goal_benefits(card, goal))
 
 
 def pick(items):
@@ -364,7 +371,8 @@ def pick(items):
         return None
     _, c, s = best
     return {'id': c['id'], 'name': c['name'], 'color': c['color'], 'perf': s['perf'], 'next': s['next'], 'left': s['left'],
-            'end': s['end'], 'days': days_to_end(s), 'note': goal_note(c, s['next']), 'basis': c['basis']}
+            'end': s['end'], 'days': days_to_end(s), 'note': goal_note(c, s['next']), 'benefits': goal_benefits(c, s['next']),
+            'basis': c['basis']}
 
 
 def _pay_dict(p):
