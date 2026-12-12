@@ -23,6 +23,9 @@
   알림과 같은 결제(결제금액이 같고 날짜가 NOTICE_MATCH_DAYS일 안, 결제금액이 없으면 가게 이름)는 어림하지 않아 두 번 세지 않음.
   알림이 하나라도 온 혜택은 고정 할인을 어림하지 않음. 받은 할인 직접 넣기가 있으면 넣은 뒤에 온 알림만 더함.
   알림은 실제로 받은 할인이라 실적이 모자란 혜택에도 셈. 어느 혜택에도 안 맞는 알림은 '기타 할인'(other_discount)
+- 할인 받음 알림: 카드사 할인 알림이 오면 바로 내 휴대폰에 ('가계부 변경 알림'을 켠 휴대폰, 설정 discount로 끄기).
+  '💸 삼성카드 1,800원 할인 받음 / 스타벅스 6,000원 결제 · 스타벅스 30% / 이번 달 받은 할인 6,300 / 10,000원 · 3,700원 남음'.
+  카드 목록에는 카드마다 RECENT_DISCOUNT_DAYS일 안에 온 가장 최근 할인 알림 한 줄 (recent_discount, '새로'는 화면이 기억)
 - 지금 쓸 카드 (pick): 이번 기간에 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (같으면 남은 금액이 적은 카드)
   그 실적을 채우면 받는 것(benefits)은 혜택 이름, 그 실적에 혜택이 없으면 구간 메모 (둘 다 붙이지 않음)
 - 실적 마감 알림: 마감 DEADLINE_DAYS일 전부터 DEADLINE_HOUR시 넘어, 다음 실적까지 DEADLINE_LEFT원 이하 남은 카드를 내 휴대폰에
@@ -53,12 +56,14 @@ COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
 MONTH_RE = re.compile(r'^\d{4}-\d{2}$')
 NOTICE_MATCH_DAYS = 1      # 할인 알림과 결제 알림의 날짜가 이만큼 달라도 같은 결제로
 TEST_WORD = '가계부 연결 시험'   # ledger.TEST_NOTICE ('시험 알림 보내기')는 세지 않음
-SETTINGS = ('line', 'goal', 'home', 'deadline')   # 결제 알림에 실적 한 줄 · 실적 채움 알림 · 홈 카드 · 실적 마감 알림
+SETTINGS = ('line', 'goal', 'home', 'deadline', 'discount')   # 결제 알림에 실적 한 줄 · 실적 채움 알림 · 홈 카드 · 실적 마감 알림 · 할인 받음 알림
 DEADLINE_DAYS = 3          # 마감 며칠 전부터 알릴지 (마지막 날이 0일 전)
 DEADLINE_LEFT = 100000     # 다음 실적까지 이만큼 이하 남았을 때만
 DEADLINE_HOUR = 9          # 이 시각이 지나면 보냄
 DEADLINE_CHECK_SECONDS = 60
 DEADLINE_LABEL = '카드 실적 마감 알림'
+RECENT_DISCOUNT_DAYS = 3   # 카드 목록에 '받은 할인' 줄을 보일 기간 (알림이 온 때부터)
+DISCOUNT_LABEL = '카드 할인 받음 알림'
 
 
 class CardError(ValueError):
@@ -556,7 +561,7 @@ def state(user, month=None):
         s = summary(c, by_card[c['id']], m, today)
         man = manual_of(c, m)
         over = _over_limit_ids(c, by_card[c['id']], m)
-        out.append({**c, 'summary': s, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p) and p['id'] not in over,
+        out.append({**c, 'summary': s, 'recent_discount': recent_discount(c, today) if current else None, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p) and p['id'] not in over,
                                                                      'over_limit': p['id'] in over, 'in_manual': in_manual(man, p)}
                                                     for p in _period_pays(c, by_card[c['id']], m)]})
     first, last = f'{month}-01', f'{_shift_month(month, 1)}-01'
@@ -840,11 +845,97 @@ def set_settings(user, b):
     with _db() as conn, conn:
         cur = _settings(conn, user['id'])
         new = {k: (b[k] is True) if k in b else cur[k] for k in SETTINGS}
-        conn.execute("""INSERT INTO card_settings(user_id, line, goal, home, deadline) VALUES(?, ?, ?, ?, ?)
+        conn.execute("""INSERT INTO card_settings(user_id, line, goal, home, deadline, discount) VALUES(?, ?, ?, ?, ?, ?)
                         ON CONFLICT(user_id) DO UPDATE SET line = excluded.line, goal = excluded.goal, home = excluded.home,
-                                                           deadline = excluded.deadline""",
-                     (user['id'], int(new['line']), int(new['goal']), int(new['home']), int(new['deadline'])))
+                                                           deadline = excluded.deadline, discount = excluded.discount""",
+                     (user['id'], int(new['line']), int(new['goal']), int(new['home']), int(new['deadline']), int(new['discount'])))
     return {'settings': new}
+
+
+# ==========================================
+# 할인 받음 알림 (휴대폰, FCM) · 카드 목록의 '받은 할인' 줄
+# ==========================================
+def recent_discount(card, today):
+    """카드 목록에 보일 가장 최근 할인 알림 (RECENT_DISCOUNT_DAYS일 안에 온 것) 또는 None"""
+    since = (today - timedelta(days=RECENT_DISCOUNT_DAYS - 1)).isoformat()
+    recent = [n for n in card.get('notices', []) if (n['created_at'] or '')[:10] >= since]
+    if not recent:
+        return None
+    n = max(recent, key=lambda n: (n['created_at'] or '', n['id']))
+    return {'id': n['id'], 'amount': n['amount'], 'merchant': n['merchant'], 'used_on': n['used_on'],
+            'time': n['used_time'] or (n['created_at'] or '')[11:16], 'created_at': n['created_at']}
+
+
+def _notice_benefit(card, s, notice):
+    """할인 알림이 붙은 혜택 (요약의 보이는 단계, summary와 같이 가게를 정한 혜택 먼저) 또는 None (기타 할인)"""
+    pay = {'merchant': notice['merchant'], 'excluded': None}
+    shown = [b for b in s['benefits'] if b['shown']]
+    for all_shops in (False, True):
+        hit = next((b for b in shown if bool(b.get('all')) == all_shops and _benefit_hit(card, b, pay)), None)
+        if hit:
+            return hit
+    return None
+
+
+def discount_message(user_id, discount_id, today=None):
+    """할인 받음 알림 {title, body} (설정을 껐거나 알림이 없으면 None)"""
+    today = today or date.today()
+    with _db() as conn:
+        if not _settings(conn, user_id)['discount']:
+            return None
+        n = conn.execute("SELECT * FROM card_discounts WHERE id = ? AND user_id = ?", (discount_id, user_id)).fetchone()
+        if not n:
+            return None
+        n = dict(n)
+        cards = _cards(conn, user_id)
+        pays = _pays(conn, user_id)
+    paid = f" {_won(n['pay_amount'])} 결제" if n['pay_amount'] else ''
+    cid = match_card(cards, {'assigned': None, 'card': n['card'], 'source': n['source'], 'raw': n['raw']})
+    card = next((c for c in cards if c['id'] == cid), None)
+    if not card:
+        name = n['card'] or n['source']
+        return {'title': f"💸 {name + ' ' if name else ''}{_won(n['amount'])} 할인 받음", 'body': f"{n['merchant'] or '할인'}{paid}"}
+    try:
+        month = month_of(card, date.fromisoformat(n['used_on']))
+    except ValueError:
+        month = month_of(card, today)
+    mine = [p for p in pays if match_card(cards, p) == cid]
+    s = summary(card, mine, month, today)
+    label = '이번 달' if month == month_of(card, today) else f'{int(month[5:])}월'
+    b = _notice_benefit(card, s, n)
+    head = f"{n['merchant'] or '할인'}{paid}"
+    if b and b.get('limit'):
+        left = max(0, b['limit'] - b['discount'])
+        rest = f"{_won(left)} 남음" if left else '한도 다 채움'
+        line = f"{label} 받은 할인 {b['discount']:,} / {_won(b['limit'])} · {rest}"
+    elif b:
+        line = f"{label} 받은 할인 {_won(b['discount'])}"
+    else:
+        line = f"{label} 기타 할인 {_won(s['other_discount'])}"
+    return {'title': f"💸 {card['name']} {_won(n['amount'])} 할인 받음",
+            'body': f"{head} · {b['name'] if b else '기타 할인'}\n{line}"}
+
+
+def discount_due(user_id, discount_id, today=None):
+    """보낼 할인 받음 알림 [{title, body, tokens, channel, data}]: 그 사람의 '가계부 변경 알림'을 켠 휴대폰에"""
+    import duty_push   # duty_push → ledger → cards 순서로 불러서 여기서
+    with _db() as conn:
+        tokens = sorted({t for t, uid in duty_push.recipients(conn, 'ledger') if uid == user_id})
+    if not tokens:
+        return []
+    m = discount_message(user_id, discount_id, today)
+    return [{**m, 'tokens': tokens, 'channel': 'ledger_change', 'data': {'kind': 'ledger'}}] if m else []
+
+
+def discount_push(user_id, discount_id):
+    """할인 알림을 받은 때 (ledger.receive_hook_detail): 따로 스레드에서 보냄 (연결 주소 답을 늦추지 않게)"""
+    def run():
+        import duty_push
+        try:
+            duty_push.send(discount_due(user_id, discount_id), DISCOUNT_LABEL)
+        except Exception as e:
+            log_msg(f"[{DISCOUNT_LABEL}] 오류: {short_err(e)}", "ERROR")
+    threading.Thread(target=run, daemon=True, name='card-discount-push').start()
 
 
 # ==========================================

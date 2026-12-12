@@ -597,7 +597,8 @@ def _create_schema(conn):
             line     INTEGER NOT NULL DEFAULT 1,
             goal     INTEGER NOT NULL DEFAULT 1,
             home     INTEGER NOT NULL DEFAULT 1,
-            deadline INTEGER NOT NULL DEFAULT 1   -- 실적 마감 알림 (마감 3일 전, 조금 모자랄 때)
+            deadline INTEGER NOT NULL DEFAULT 1,  -- 실적 마감 알림 (마감 3일 전, 조금 모자랄 때)
+            discount INTEGER NOT NULL DEFAULT 1   -- 할인 받음 알림 (카드사 할인 알림이 오면 바로)
         );
         -- 직접 넣은 사용금액 (카드·실적 기간마다): 넣은 때(set_at)까지의 결제 대신 이 금액을 실적으로 쓰고, 그 뒤에 들어온 결제만 더함
         CREATE TABLE IF NOT EXISTS card_manual (
@@ -907,6 +908,10 @@ def _add_missing_columns(conn):
         # 카드 실적 마감 알림 (켜 둔 채로 시작)
         conn.execute("ALTER TABLE card_settings ADD COLUMN deadline INTEGER NOT NULL DEFAULT 1")
         log_msg("[DB] card_settings.deadline 컬럼 추가")
+    if card_set_cols and 'discount' not in card_set_cols:
+        # 할인 받음 알림 (켜 둔 채로 시작)
+        conn.execute("ALTER TABLE card_settings ADD COLUMN discount INTEGER NOT NULL DEFAULT 1")
+        log_msg("[DB] card_settings.discount 컬럼 추가")
     if 'alerts' not in {row['name'] for row in conn.execute("PRAGMA table_info(memos)")}:
         # 메모 알림: 시간(remind_at)보다 몇 분 먼저 알릴지 ('0,30', ''이면 알림 없음). 그전 메모는 정시
         conn.execute("ALTER TABLE memos ADD COLUMN alerts TEXT NOT NULL DEFAULT '0'")

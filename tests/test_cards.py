@@ -80,7 +80,7 @@ item = pay(hook_j, 100000, '이마트 성수점')
 assert 'perf' not in item, item          # 카드가 없으면 실적 한 줄 없음
 d = state(jieun)
 assert d['cards'] == [] and [p['merchant'] for p in d['loose']] == ['이마트 성수점'] and d['card_names'] == ['삼성카드'], d
-assert d['settings'] == {'line': True, 'goal': True, 'home': True, 'deadline': True}
+assert d['settings'] == {'line': True, 'goal': True, 'home': True, 'deadline': True, 'discount': True}
 
 # ---- 카드 더하기 (금액별): 이름·알림 이름 없으면 거절
 assert call('/api/ledger/cards', {'action': 'add', 'name': '', 'aliases': ['삼성카드']}, jieun)[0] == 400
@@ -193,7 +193,7 @@ assert call('/api/ledger/cards', {'action': 'add', 'name': 'x', 'aliases': ['x']
 h = call('/api/ledger/home', cookie=jieun)[1]['cards']
 assert [(x['name'], x['perf'], x['next'], x['left']) for x in h['cards']] == [('삼성 taptap', 305000, 500000, 195000), ('하나 원더', 39000, 300000, 261000)], h
 assert call('/api/ledger/home', cookie=minsu)[1]['cards'] is None
-assert call('/api/ledger/cards', {'action': 'settings', 'home': False, 'line': False}, jieun)[1]['settings'] == {'line': False, 'goal': True, 'home': False, 'deadline': True}
+assert call('/api/ledger/cards', {'action': 'settings', 'home': False, 'line': False}, jieun)[1]['settings'] == {'line': False, 'goal': True, 'home': False, 'deadline': True, 'discount': True}
 assert call('/api/ledger/home', cookie=jieun)[1]['cards'] is None
 item = pay(hook_j, 1000, '편의점')
 assert item['perf']['line'] == '' and item['perf']['card'] == '삼성 taptap', item     # 한 줄은 끄고 채움 알림만
