@@ -5,7 +5,9 @@
 // - 금액 맞추기(카드 하나의 실적 상자): 카드사 앱의 '지금까지 쓴 금액'을 넣으면 그 기간 실적은 그 금액 + 넣은 뒤 결제,
 //   혜택마다 '받은 할인'을 넣으면 그 혜택 할인은 그 금액 + 넣은 뒤 결제로 어림한 할인 (서버 cards.set_manual)
 // - 목록 맨 위 '지금 쓸 카드'(이번 달만): 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (서버 cards.pick)
-// - 설정(#settings): 결제 알림에 실적 한 줄·실적 채움 알림·홈 카드·실적 마감 알림(사람마다 서버에), 카드 순서
+// - 목록의 '받은 할인' 줄(이번 달만): 카드마다 3일 안에 온 가장 최근 카드사 할인 알림 (서버 recent_discount).
+//   그 카드를 열어 보기 전까지 '새로' (본 할인 알림 id를 이 기기 localStorage cards_seen_discount에 카드마다)
+// - 설정(#settings): 결제 알림에 실적 한 줄·실적 채움 알림·홈 카드·실적 마감 알림·할인 받음 알림(사람마다 서버에), 카드 순서
 'use strict';
 
 (function () {
@@ -19,6 +21,14 @@
     if (app) document.documentElement.classList.add('in-app');
     const storageSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* 저장 불가 */ } };
     const storageGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
+    // 카드마다 열어 본 가장 최근 할인 알림 id ('새로' 표시)
+    const seenDiscounts = () => { try { return JSON.parse(storageGet('cards_seen_discount', '{}')) || {}; } catch (e) { return {}; } };
+    function markDiscountSeen(c) {
+        const r = c && c.recent_discount, seen = seenDiscounts();
+        if (!r || (seen[c.id] || 0) >= r.id) return;
+        seen[c.id] = r.id;
+        storageSet('cards_seen_discount', JSON.stringify(seen));
+    }
     const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, openPay: null, busy: false, manualOpen: false };
 
     async function req(url, body) {
@@ -109,6 +119,18 @@
     window.addEventListener('popstate', () => { if (st.me) applyHash(); });
     document.addEventListener('click', e => { if (e.target.closest('[data-back]')) back(); });
 
+    // 목록의 '받은 할인' 줄: '1,800원 할인 받음 · 스타벅스 · 오늘 14:32' (안 본 것은 초록과 '새로')
+    function recentDiscount(c) {
+        const r = c.recent_discount;
+        if (!r) return '';
+        const fresh = r.id > (seenDiscounts()[c.id] || 0);
+        const today = st.data.today, yday = new Date(new Date(today + 'T00:00:00').getTime() - 864e5);
+        const ydayStr = `${yday.getFullYear()}-${String(yday.getMonth() + 1).padStart(2, '0')}-${String(yday.getDate()).padStart(2, '0')}`;
+        const when = r.used_on === today ? `오늘${r.time ? ` ${r.time}` : ''}` : r.used_on === ydayStr ? `어제${r.time ? ` ${r.time}` : ''}` : md(r.used_on);
+        const text = `${fresh ? '<b>' : ''}${won(r.amount)}원 할인 받음${fresh ? '</b>' : ''}${r.merchant ? ` · ${esc(r.merchant)}` : ''} · ${when}`;
+        return `<div class="got${fresh ? ' fresh' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>`
+            + `<span>${text}</span>${fresh ? '<span class="new">새로</span>' : ''}</div>`;
+    }
     function render() {
         for (const v of ['list', 'detail', 'loose', 'edit', 'set']) $(`${v}-view`).hidden = st.view !== v;
         if (st.view === 'list') renderList();
@@ -204,7 +226,7 @@
                 <div class="cc-head"><span class="chip-ic" style="background:${esc(c.color)}"></span>
                     <span class="cc-name"><b>${esc(c.name)}</b><small>${esc(cardSub(c))}</small></span>
                     <span class="cc-used"><b>${won(c.summary.perf)}원</b><small>실적 · ${c.summary.manual ? '직접 맞춤' : `${c.summary.count}건`}</small></span></div>
-                <div class="cc-body">${perfBody(c, false)}</div></button>`).join('');
+                ${recentDiscount(c)}<div class="cc-body">${perfBody(c, false)}</div></button>`).join('');
         }
         $('pick').innerHTML = pickHtml(d.pick);
         const n = d.loose.length;
@@ -280,6 +302,7 @@
     }
     function renderDetail() {
         const c = findCard(st.id), s = c.summary;
+        markDiscountSeen(c);
         $('d-name').textContent = c.name;
         const parts = [];
         parts.push(`<div class="box"><h3>${+s.month.slice(5)}월 실적 <span>${md(s.start)} ~ ${md(s.end)}${s.days_left != null ? ` · 남은 ${s.days_left}일` : ''}</span></h3>

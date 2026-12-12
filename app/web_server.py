@@ -2023,7 +2023,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_cards(self):
         """카드 실적 (cards.py, 내 카드만): {action: add {카드 설정} · edit {id, 카드 설정} · delete {id} · reorder {ids}
-        · assign {pay, card: 카드 id·0 카드 없음·null 알림 이름대로} · exclude {pay, excluded: true·false·null} · settings {line, goal, home, deadline}
+        · assign {pay, card: 카드 id·0 카드 없음·null 알림 이름대로} · exclude {pay, excluded: true·false·null} · settings {line, goal, home, deadline, discount}
         · manual {id, month: 실적 기간의 달 YYYY-MM, amount: 지금까지 쓴 금액 · null 지우고 알림대로 (없으면 그대로),
                   discounts: {혜택 이름: 받은 할인 · null 지우고 알림대로}}}"""
         user = self._ledger_user()

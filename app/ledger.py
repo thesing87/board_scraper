@@ -928,8 +928,9 @@ def receive_hook_detail(key, text, app=''):
         app_name = '' if _is_sms(text, app) else ' '.join(str(app or '').split())[:SOURCE_MAX]
         discount = parse_discount(text, card_hint=_card_of_source(app_name))
         parsed = None if discount else parse(text)
+        discount_id = None
         if discount:
-            result = _store_discount(conn, user_id, text, discount, app_name, now)
+            result, discount_id = _store_discount(conn, user_id, text, discount, app_name, now)
         elif not parsed:
             result = 'ignored'
         elif conn.execute("SELECT 1 FROM ledger_inbox WHERE user_id = ? AND raw = ? AND created_at >= datetime(?, ?)",
@@ -968,6 +969,8 @@ def receive_hook_detail(key, text, app=''):
         conn.execute("UPDATE ledger_hook_keys SET last_used = ?, last_status = ? WHERE user_id = ?", (now, result, user_id))
         if item:
             cards.sync_user(conn, user_id)
+    if discount_id:
+        cards.discount_push(user_id, discount_id)    # 할인 받음 알림 (내 휴대폰, 따로 스레드에서)
     if item:
         # 카드 탭에 실적을 정한 카드의 결제면 그 카드 실적 한 줄 (앱 1.54부터 금액 인식 알림에)
         perf = cards.notice_line(user_id, item['inbox_id'])
@@ -977,14 +980,14 @@ def receive_hook_detail(key, text, app=''):
 
 
 def _store_discount(conn, user_id, text, d, app_name, now):
-    """할인 알림을 card_discounts에: 'discount' 또는 같은 글이 HOOK_DUPLICATE_MINUTES분 안에 또 오면 'duplicate'"""
+    """할인 알림을 card_discounts에: ('discount', 넣은 id) 또는 같은 글이 HOOK_DUPLICATE_MINUTES분 안에 또 오면 ('duplicate', None)"""
     if conn.execute("SELECT 1 FROM card_discounts WHERE user_id = ? AND raw = ? AND created_at >= datetime(?, ?)",
                     (user_id, text[:500], now, f'-{HOOK_DUPLICATE_MINUTES} minutes')).fetchone():
-        return 'duplicate'
-    conn.execute("""INSERT INTO card_discounts(user_id, amount, pay_amount, merchant, card, source, raw, used_on, used_time, created_at)
+        return 'duplicate', None
+    cur = conn.execute("""INSERT INTO card_discounts(user_id, amount, pay_amount, merchant, card, source, raw, used_on, used_time, created_at)
                     VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                  (user_id, d['amount'], d['pay_amount'], d['merchant'], d['card'], app_name, text[:500], d['used_on'], d['time'], now))
-    return 'discount'
+    return 'discount', cur.lastrowid
 
 
 def send_test_notice(user):
