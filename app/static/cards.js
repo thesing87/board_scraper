@@ -142,22 +142,28 @@
             : '<span class="pill ok">모두 채움</span>';
         return `<div class="state">${got}${need}<span class="dim">${c.basis === 'prev' ? '다음 달 혜택' : '이번 달 혜택'}</span></div>`;
     }
-    // 이번 달 할인: 혜택마다 받은 할인 막대를 한 상자에 (단계가 나뉜 혜택은 서버가 고른 shown 단계만, 합계도 그것만)
+    // 이번 달 할인: 혜택마다 받은 할인 막대를 한 상자에 (단계가 나뉜 혜택은 서버가 고른 shown 단계만, 합계도 그것만).
+    // 카드사 할인 알림으로 센 것은 '알림 n건', 알림이 온 혜택에서 알림 없이 어림한 결제는 '어림 n건', 혜택에 안 맞는 알림은 '기타 할인'
     function discountBox(c) {
         const s = c.summary, bens = (s.benefits || []).filter(b => b.shown);
-        if (!bens.length) return '';
-        const got = bens.filter(b => b.countable && (b.active || b.manual));
+        if (!bens.length && !s.other_count) return '';
+        const got = bens.filter(b => b.countable && (b.active || b.manual || b.notices));
         const sum = k => got.reduce((n, b) => n + b[k], 0);
-        const total = got.length ? `<span><b>${won(sum('discount'))}</b>${got.every(b => b.limit) ? ` / ${won(sum('limit'))}` : ''}원</span>` : '';
+        const all = sum('discount') + (s.other_discount || 0);
+        const total = got.length || s.other_count ? `<span><b>${won(all)}</b>${got.length && got.every(b => b.limit) ? ` / ${won(sum('limit'))}` : ''}원</span>` : '';
         const rows = bens.map(b => {
-            const on = b.active || b.manual;
+            const on = b.active || b.manual || b.notices;
             const v = !on ? (c.basis === 'prev' ? '지난달 실적 부족' : '실적 부족')
                 : !b.countable ? '받는 중' : `<b>${won(b.discount)}</b>${b.limit ? ` / ${won(b.limit)}` : ''}원`;
             const bar = on && b.countable && b.limit ? `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>` : '';
-            return `<div class="dr"><div class="by"><span>${b.icon ? `${esc(b.icon)} ` : ''}${esc(b.name)}${b.manual ? ' <span class="tag wait">직접 넣음</span>' : ''}</span><span class="v">${v}</span></div>${bar}</div>`;
+            const tags = (b.manual ? ' <span class="tag wait">직접 넣음</span>' : '')
+                + (b.notices ? ` <span class="tag ok">알림 ${b.notices}건</span>` : '')
+                + (b.notices && b.estimated ? ` <span class="tag wait">어림 ${b.estimated}건</span>` : '');
+            return `<div class="dr"><div class="by"><span>${b.icon ? `${esc(b.icon)} ` : ''}${esc(b.name)}${tags}</span><span class="v">${v}</span></div>${bar}</div>`;
         }).join('');
+        const other = s.other_count ? `<div class="dr other"><div class="by"><span>기타 할인 <small>혜택에 안 맞는 알림 ${s.other_count}건</small></span><span class="v"><b>${won(s.other_discount)}</b>원</span></div></div>` : '';
         const label = s.days_left != null ? '이번 달' : `${+s.month.slice(5)}월`;
-        return `<div class="disc-box"><div class="dh"><span>${label} 할인</span>${total}</div>${rows}</div>`;
+        return `<div class="disc-box"><div class="dh"><span>${label} 할인</span>${total}</div>${rows}${other}</div>`;
     }
     // 실적 목표마다 받는 것: 구간에 적은 글, 없으면 그 실적이 필요한 혜택 이름
     function goalList(c) {

@@ -123,6 +123,8 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .disc-box .by b { color: var(--text); font-weight: 600; }
 .disc-box .mini { height: 7px; background: #DCE6F2; }
 .disc-box .mini i.lim { background: #378ADD; }
+.disc-box .dr.other { padding-top: 8px; border-top: 1px solid #DCE6F2; }
+.disc-box .dr.other small { font-size: 11px; }
 
 /* 상세 */
 .big { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -138,6 +140,7 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .tag { display: inline-block; margin-right: 3px; font-size: 10px; padding: 0 5px; border-radius: 4px; background: var(--blue-bg); color: var(--blue); }
 .tag.x { background: var(--soft); color: var(--muted); }
 .tag.wait { background: var(--amber-bg); color: var(--amber); }
+.tag.ok { background: var(--green-bg); color: var(--green-text); }
 .pay-acts { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 0 9px 48px; }
 .pay-acts select { width: auto; height: 30px; font-size: 12.5px; }
 

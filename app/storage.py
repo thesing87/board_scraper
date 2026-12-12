@@ -616,6 +616,21 @@ def _create_schema(conn):
             set_at  TEXT NOT NULL,
             PRIMARY KEY (card_id, period, name)
         );
+        -- 카드사 할인 알림 (가계부에는 넣지 않음): 카드 탭에서 받은 할인으로 셈. 카드는 cards.aliases로, 혜택은 이용처로 붙임
+        CREATE TABLE IF NOT EXISTS card_discounts (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            amount     INTEGER NOT NULL,             -- 받은 할인
+            pay_amount INTEGER NOT NULL DEFAULT 0,   -- 할인받은 결제 금액 (알림에 없으면 0)
+            merchant   TEXT NOT NULL DEFAULT '',
+            card       TEXT NOT NULL DEFAULT '',
+            source     TEXT NOT NULL DEFAULT '',     -- 보낸 앱 이름 (글에 카드 이름이 없을 때 카드 찾기에)
+            raw        TEXT NOT NULL DEFAULT '',
+            used_on    TEXT NOT NULL,                -- YYYY-MM-DD
+            used_time  TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_card_discounts_user ON card_discounts(user_id, used_on);
         -- 실적 마감 알림을 보낸 카드·실적 기간 (기간마다 한 번)
         CREATE TABLE IF NOT EXISTS card_deadline_sent (
             card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
