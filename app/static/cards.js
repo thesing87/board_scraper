@@ -122,7 +122,8 @@
     window.addEventListener('popstate', () => { if (st.me) applyHash(); });
     document.addEventListener('click', e => { if (e.target.closest('[data-back]')) back(); });
 
-    // 목록의 '받은 할인' 줄: '1,800원 할인 받음 · 스타벅스 · 오늘 14:32' (안 본 것은 초록과 '새로')
+    // 목록의 '받은 할인' 줄: '1,800원 할인 받음 · 스타벅스 · 오늘 14:32' (안 본 것은 초록과 '새로').
+    //   할인 알림이 없는 결제가 더 최근이면 혜택 설정으로 어림한 '할인 약 1,500원 (어림)'
     // 날짜를 '오늘 14:32' · '어제 09:10' · '12/10'로
     function dayStr(back) {
         const d = new Date(new Date(st.data.today + 'T00:00:00').getTime() - back * 864e5);
@@ -145,8 +146,18 @@
         return `<div class="got perf${p.perf > 0 ? ' up' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-6 4 4 6-7"/><path d="M15 8h5v5"/></svg>`
             + `<span>${p.perf > 0 ? `<b>${perfText(p)}</b>` : perfText(p)}${p.merchant ? ` · ${esc(p.merchant)}` : ''} · ${whenText(p.used_on, p.used_time)}</span></div>`;
     }
+    // 할인 알림이 없는 카드(하나카드 등): 최근 결제 중 혜택 설정으로 어림한 할인 '할인 약 1,500원 (어림) · 가게 · 오늘 21:51'
+    function recentEstimate(c) {
+        const p = isCurrent() && c.payments.find(p => p.used_on >= dayStr(2) && p.est_discount);
+        return p ? { amount: p.est_discount, merchant: p.merchant, used_on: p.used_on, time: p.used_time } : null;
+    }
     function recentDiscount(c) {
-        const r = c.recent_discount;
+        const r = c.recent_discount, e = recentEstimate(c);
+        // 할인 알림과 어림 중 더 최근 결제의 것
+        if (e && (!r || `${e.used_on} ${e.time || ''}` > `${r.used_on} ${r.time || ''}`)) {
+            return `<div class="got est"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>`
+                + `<span>할인 약 ${won(e.amount)}원 <small>(어림)</small>${e.merchant ? ` · ${esc(e.merchant)}` : ''} · ${whenText(e.used_on, e.time)}</span></div>`;
+        }
         if (!r) return '';
         const fresh = r.id > (seenDiscounts()[c.id] || 0);
         const when = whenText(r.used_on, r.time);
@@ -332,7 +343,7 @@
         if (recent.length) {
             parts.push(`<div class="box recent"><h3>최근 받은 실적·혜택 <span>최근 ${recent.length}건</span></h3>
                 ${recent.map(p => `<div class="rc"><span class="l"><b>${esc(p.merchant || '(가게 이름 없음)')}</b><small>${whenText(p.used_on, p.used_time)}</small></span>
-                    <span class="r"><b class="${p.perf > 0 ? 'up' : 'off'}">${perfText(p)}</b>${p.discount ? `<small class="ok">할인 ${won(p.discount)}원 받음</small>` : ''}</span></div>`).join('')}
+                    <span class="r"><b class="${p.perf > 0 ? 'up' : 'off'}">${perfText(p)}</b>${p.discount ? `<small class="ok">할인 ${won(p.discount)}원 받음</small>` : p.est_discount ? `<small class="ok">할인 약 ${won(p.est_discount)}원 (어림)</small>` : ''}</span></div>`).join('')}
                 ${c.payments.length > 3 ? '<p class="note">나머지는 아래 \'결제\' 목록에 있어요</p>' : ''}</div>`);
         }
         parts.push(`<div class="box"><h3>${+s.month.slice(5)}월 실적 <span>${md(s.start)} ~ ${md(s.end)}${s.days_left != null ? ` · 남은 ${s.days_left}일` : ''}</span></h3>

@@ -26,6 +26,8 @@
 - 할인 받음 알림: 카드사 할인 알림이 오면 바로 내 휴대폰에 ('가계부 변경 알림'을 켠 휴대폰, 설정 discount로 끄기).
   '💸 삼성카드 1,800원 할인 받음 / 스타벅스 6,000원 결제 · 스타벅스 30% / 이번 달 받은 할인 6,300 / 10,000원 · 3,700원 남음'.
   카드 목록에는 카드마다 RECENT_DISCOUNT_DAYS일 안에 온 가장 최근 할인 알림 한 줄 (recent_discount, '새로'는 화면이 기억)
+- 어림 할인 (pay_estimates): 할인 알림이 안 온 결제는 지금 받는 혜택의 할인율·월 한도로 어림해 결제마다 est_discount
+  (하나카드처럼 할인 알림이 없는 카드도 목록·카드 화면에 '할인 약 N원 (어림)')
 - 지금 쓸 카드 (pick): 이번 기간에 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (같으면 남은 금액이 적은 카드)
   그 실적을 채우면 받는 것(benefits)은 혜택 이름, 그 실적에 혜택이 없으면 구간 메모 (둘 다 붙이지 않음)
 - 실적 마감 알림: 마감 DEADLINE_DAYS일 전부터 DEADLINE_HOUR시 넘어, 다음 실적까지 DEADLINE_LEFT원 이하 남은 카드를 내 휴대폰에
@@ -509,6 +511,33 @@ def pick(items):
             'basis': c['basis']}
 
 
+def pay_estimates(card, s, pays, notice_disc):
+    """할인 알림이 안 온 결제마다 혜택 설정(할인율·월 한도)으로 어림한 할인 {결제 id: 할인 금액}.
+    지금 받는 혜택(요약의 보이는 단계, 실적을 채운 것)만, 가게를 정한 혜택 먼저 (할인 알림을 혜택에 붙일 때와 같이).
+    한도는 직접 넣은 할인 + 앞선 결제의 할인 알림·어림을 결제 순서대로 쌓아 봄. 취소·넣은 금액에 든 결제는 어림하지 않음.
+    하나카드처럼 카드사가 할인 알림을 보내지 않는 카드도 목록·카드 화면에 할인이 보이게"""
+    shown = [b for b in s['benefits'] if b['shown'] and b['active']]
+    used = {b['name']: (b['manual'] or {}).get('amount', 0) for b in shown}
+    out = {}
+    for p in sorted(pays, key=lambda p: (p['used_on'], p['used_time'] or '', p['id'])):
+        b = next((b for all_shops in (False, True) for b in shown
+                  if bool(b.get('all')) == all_shops and _benefit_hit(card, b, p)), None)
+        if not b or in_manual(b['manual'], p):
+            continue
+        if p['id'] in notice_disc:
+            used[b['name']] += notice_disc[p['id']]
+            continue
+        if p['is_cancel'] or not b.get('rate'):
+            continue
+        est = int(p['amount'] * b['rate'] / 100)
+        if b.get('limit'):
+            est = min(est, max(0, b['limit'] - used[b['name']]))
+        used[b['name']] += est
+        if est > 0:
+            out[p['id']] = est
+    return out
+
+
 def pay_discounts(card, pays):
     """결제마다 그 결제에 온 카드사 할인 알림의 할인 {결제 id: 할인 금액} (알림 하나는 결제 하나에만, 먼저 한 결제부터)"""
     notices, used, out = card.get('notices', []), set(), {}
@@ -574,11 +603,13 @@ def state(user, month=None):
         over = _over_limit_ids(c, by_card[c['id']], m)
         mine = _period_pays(c, by_card[c['id']], m)
         disc = pay_discounts(c, mine)
+        est = pay_estimates(c, s, mine, disc)
         # perf: 그 결제가 실적에 더한 금액 (빠지면 0, 넣은 금액에 든 결제도 0) · discount: 그 결제에 온 할인 알림의 할인 (없으면 None)
+        # est_discount: 할인 알림이 없는 결제를 혜택 설정으로 어림한 할인 (없으면 None)
         out.append({**c, 'summary': s, 'recent_discount': recent_discount(c, today) if current else None, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p) and p['id'] not in over,
                                                                      'over_limit': p['id'] in over, 'in_manual': in_manual(man, p),
                                                                      'perf': 0 if in_manual(man, p) or is_excluded(c, p, over) else _signed(c, p),
-                                                                     'discount': disc.get(p['id'])}
+                                                                     'discount': disc.get(p['id']), 'est_discount': est.get(p['id'])}
                                                     for p in mine]})
     first, last = f'{month}-01', f'{_shift_month(month, 1)}-01'
     return {'month': month, 'today': today.isoformat(), 'cards': out, 'settings': settings, 'card_names': names, 'colors': list(COLORS),
