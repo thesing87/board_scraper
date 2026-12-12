@@ -8,6 +8,8 @@
 // - 목록 맨 위 '지금 쓸 카드'(이번 달만): 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (서버 cards.pick)
 // - 목록의 '받은 할인' 줄(이번 달만): 카드마다 3일 안에 온 가장 최근 카드사 할인 알림 (서버 recent_discount).
 //   그 카드를 열어 보기 전까지 '새로' (본 할인 알림 id를 이 기기 localStorage cards_seen_discount에 카드마다)
+// - 목록의 '최근 실적' 줄(이번 달만): 카드마다 3일 안의 가장 최근 결제가 실적에 더한 금액 (서버 payments[].perf)
+// - 카드 하나 맨 위 '최근 받은 실적·혜택': 그 기간 최근 결제 3건의 실적과 그 결제에 온 할인 (서버 payments[].discount)
 // - 설정(#settings): 결제 알림에 실적 한 줄·실적 채움 알림·홈 카드·실적 마감 알림·할인 받음 알림(사람마다 서버에), 카드 순서
 'use strict';
 
@@ -121,13 +123,33 @@
     document.addEventListener('click', e => { if (e.target.closest('[data-back]')) back(); });
 
     // 목록의 '받은 할인' 줄: '1,800원 할인 받음 · 스타벅스 · 오늘 14:32' (안 본 것은 초록과 '새로')
+    // 날짜를 '오늘 14:32' · '어제 09:10' · '12/10'로
+    function dayStr(back) {
+        const d = new Date(new Date(st.data.today + 'T00:00:00').getTime() - back * 864e5);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    function whenText(day, time) {
+        const t = time ? ` ${String(time).slice(0, 5)}` : '';
+        return day === st.data.today ? `오늘${t}` : day === dayStr(1) ? `어제${t}` : md(day);
+    }
+    // 결제가 실적에 더한 금액: '+23,000원 실적' · '−5,000원 실적' · '실적 제외' · '넣은 금액에 포함'
+    function perfText(p) {
+        if (p.in_manual) return '넣은 금액에 포함';
+        if (!p.perf) return p.cancel ? '취소 · 실적 그대로' : '실적 제외';
+        return `${p.perf < 0 ? '−' : '+'}${won(Math.abs(p.perf))}원 실적`;
+    }
+    // 목록의 '최근 실적' 줄: 3일 안의 가장 최근 결제
+    function recentPerf(c) {
+        const p = isCurrent() && c.payments[0];
+        if (!p || p.used_on < dayStr(2)) return '';
+        return `<div class="got perf${p.perf > 0 ? ' up' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-6 4 4 6-7"/><path d="M15 8h5v5"/></svg>`
+            + `<span>${p.perf > 0 ? `<b>${perfText(p)}</b>` : perfText(p)}${p.merchant ? ` · ${esc(p.merchant)}` : ''} · ${whenText(p.used_on, p.used_time)}</span></div>`;
+    }
     function recentDiscount(c) {
         const r = c.recent_discount;
         if (!r) return '';
         const fresh = r.id > (seenDiscounts()[c.id] || 0);
-        const today = st.data.today, yday = new Date(new Date(today + 'T00:00:00').getTime() - 864e5);
-        const ydayStr = `${yday.getFullYear()}-${String(yday.getMonth() + 1).padStart(2, '0')}-${String(yday.getDate()).padStart(2, '0')}`;
-        const when = r.used_on === today ? `오늘${r.time ? ` ${r.time}` : ''}` : r.used_on === ydayStr ? `어제${r.time ? ` ${r.time}` : ''}` : md(r.used_on);
+        const when = whenText(r.used_on, r.time);
         const text = `${fresh ? '<b>' : ''}${won(r.amount)}원 할인 받음${fresh ? '</b>' : ''}${r.merchant ? ` · ${esc(r.merchant)}` : ''} · ${when}`;
         return `<div class="got${fresh ? ' fresh' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>`
             + `<span>${text}</span>${fresh ? '<span class="new">새로</span>' : ''}</div>`;
@@ -227,7 +249,7 @@
                 <div class="cc-head"><span class="chip-ic" style="background:${esc(c.color)}"></span>
                     <span class="cc-name"><b>${esc(c.name)}</b><small>${esc(cardSub(c))}</small></span>
                     <span class="cc-used"><b>${won(c.summary.perf)}원</b><small>실적 · ${c.summary.manual ? '직접 맞춤' : `${c.summary.count}건`}</small></span></div>
-                ${recentDiscount(c)}<div class="cc-body">${perfBody(c, false)}</div></button>`).join('');
+                ${recentPerf(c)}${recentDiscount(c)}<div class="cc-body">${perfBody(c, false)}</div></button>`).join('');
         }
         $('pick').innerHTML = pickHtml(d.pick);
         const n = d.loose.length;
@@ -306,6 +328,13 @@
         markDiscountSeen(c);
         $('d-name').textContent = c.name;
         const parts = [];
+        const recent = c.payments.slice(0, 3);
+        if (recent.length) {
+            parts.push(`<div class="box recent"><h3>최근 받은 실적·혜택 <span>최근 ${recent.length}건</span></h3>
+                ${recent.map(p => `<div class="rc"><span class="l"><b>${esc(p.merchant || '(가게 이름 없음)')}</b><small>${whenText(p.used_on, p.used_time)}</small></span>
+                    <span class="r"><b class="${p.perf > 0 ? 'up' : 'off'}">${perfText(p)}</b>${p.discount ? `<small class="ok">할인 ${won(p.discount)}원 받음</small>` : ''}</span></div>`).join('')}
+                ${c.payments.length > 3 ? '<p class="note">나머지는 아래 \'결제\' 목록에 있어요</p>' : ''}</div>`);
+        }
         parts.push(`<div class="box"><h3>${+s.month.slice(5)}월 실적 <span>${md(s.start)} ~ ${md(s.end)}${s.days_left != null ? ` · 남은 ${s.days_left}일` : ''}</span></h3>
             <div class="big">${won(s.perf)}<small> 원 실적</small></div>
             ${s.manual ? '' : `<div class="note">쓴 금액 ${won(s.used)}원${s.excluded ? ` − 실적 제외 ${won(s.excluded)}원` : ''} · ${s.count}건</div>`}
