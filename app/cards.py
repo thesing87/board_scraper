@@ -509,6 +509,17 @@ def pick(items):
             'basis': c['basis']}
 
 
+def pay_discounts(card, pays):
+    """결제마다 그 결제에 온 카드사 할인 알림의 할인 {결제 id: 할인 금액} (알림 하나는 결제 하나에만, 먼저 한 결제부터)"""
+    notices, used, out = card.get('notices', []), set(), {}
+    for p in sorted(pays, key=lambda p: (p['used_on'], p['used_time'] or '', p['id'])):
+        n = next((n for n in notices if n['id'] not in used and _notice_match(n, p)), None)
+        if n:
+            used.add(n['id'])
+            out[p['id']] = n['amount']
+    return out
+
+
 def _pay_dict(p):
     return {k: p[k] for k in ('id', 'amount', 'merchant', 'card', 'source', 'used_on', 'used_time', 'assigned', 'excluded')} | {
         'cancel': bool(p['is_cancel']), 'pending': p['inbox_id'] is not None and p['in_inbox']}
@@ -561,9 +572,14 @@ def state(user, month=None):
         s = summary(c, by_card[c['id']], m, today)
         man = manual_of(c, m)
         over = _over_limit_ids(c, by_card[c['id']], m)
+        mine = _period_pays(c, by_card[c['id']], m)
+        disc = pay_discounts(c, mine)
+        # perf: 그 결제가 실적에 더한 금액 (빠지면 0, 넣은 금액에 든 결제도 0) · discount: 그 결제에 온 할인 알림의 할인 (없으면 None)
         out.append({**c, 'summary': s, 'recent_discount': recent_discount(c, today) if current else None, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p) and p['id'] not in over,
-                                                                     'over_limit': p['id'] in over, 'in_manual': in_manual(man, p)}
-                                                    for p in _period_pays(c, by_card[c['id']], m)]})
+                                                                     'over_limit': p['id'] in over, 'in_manual': in_manual(man, p),
+                                                                     'perf': 0 if in_manual(man, p) or is_excluded(c, p, over) else _signed(c, p),
+                                                                     'discount': disc.get(p['id'])}
+                                                    for p in mine]})
     first, last = f'{month}-01', f'{_shift_month(month, 1)}-01'
     return {'month': month, 'today': today.isoformat(), 'cards': out, 'settings': settings, 'card_names': names, 'colors': list(COLORS),
             'pick': pick([(c, c['summary']) for c in out]) if current else None,
