@@ -46,4 +46,15 @@ c = next(c for c in cards.state(user)['cards'] if c['id'] == cid)
 by = {p['id']: p for p in c['payments']}
 assert by[gs1]['discount'] == 1000 and by[gs1]['est_discount'] is None, by[gs1]
 assert by[gs2]['est_discount'] == 500, by[gs2]
+
+# 받은 할인을 직접 넣기 전에 들어온 결제도 어림은 보임 (한도는 넣은 금액과 따로, 그 결제들끼리만)
+cards.set_manual(user, cid, cards.month_of({'start_day': 1}, today), discounts={'편의점 10%': 1500})
+c = next(c for c in cards.state(user)['cards'] if c['id'] == cid)
+by = {p['id']: p for p in c['payments']}
+assert by[gs1]['discount'] == 1000, by[gs1]
+assert by[gs2]['est_discount'] == 500, by[gs2]        # 넣은 1,500원과 따로, 넣기 전 결제끼리 한도 1,500원
+assert by[mart]['est_discount'] == 408, by[mart]
+gs3 = pay(9000, '지에스25칠산화성점', '15:00')         # 넣은 뒤 결제: 넣은 1,500원이 한도를 다 씀
+c = next(c for c in cards.state(user)['cards'] if c['id'] == cid)
+assert next(p for p in c['payments'] if p['id'] == gs3)['est_discount'] is None
 print('카드 어림 할인 OK')

@@ -514,25 +514,29 @@ def pick(items):
 def pay_estimates(card, s, pays, notice_disc):
     """할인 알림이 안 온 결제마다 혜택 설정(할인율·월 한도)으로 어림한 할인 {결제 id: 할인 금액}.
     지금 받는 혜택(요약의 보이는 단계, 실적을 채운 것)만, 가게를 정한 혜택 먼저 (할인 알림을 혜택에 붙일 때와 같이).
-    한도는 직접 넣은 할인 + 앞선 결제의 할인 알림·어림을 결제 순서대로 쌓아 봄. 취소·넣은 금액에 든 결제는 어림하지 않음.
+    한도는 직접 넣은 할인 + 앞선 결제의 할인 알림·어림을 결제 순서대로 쌓아 봄. 취소는 어림하지 않음.
+    받은 할인을 직접 넣기 전에 들어온 결제도 어림을 보이되, 그 한도는 그 결제들끼리만 셈 (넣은 금액에 이미 들어 있으므로).
     하나카드처럼 카드사가 할인 알림을 보내지 않는 카드도 목록·카드 화면에 할인이 보이게"""
     shown = [b for b in s['benefits'] if b['shown'] and b['active']]
     used = {b['name']: (b['manual'] or {}).get('amount', 0) for b in shown}
+    # 넣은 할인에 이미 든 결제(넣기 전 결제)도 결제마다 어림은 보임: 한도는 그 결제들끼리만 쌓아 봄 (넣은 금액이 이미 그 할인을 셈)
+    before = {b['name']: 0 for b in shown}
     out = {}
     for p in sorted(pays, key=lambda p: (p['used_on'], p['used_time'] or '', p['id'])):
         b = next((b for all_shops in (False, True) for b in shown
                   if bool(b.get('all')) == all_shops and _benefit_hit(card, b, p)), None)
-        if not b or in_manual(b['manual'], p):
+        if not b:
             continue
+        acc = before if in_manual(b['manual'], p) else used
         if p['id'] in notice_disc:
-            used[b['name']] += notice_disc[p['id']]
+            acc[b['name']] += notice_disc[p['id']]
             continue
         if p['is_cancel'] or not b.get('rate'):
             continue
         est = int(p['amount'] * b['rate'] / 100)
         if b.get('limit'):
-            est = min(est, max(0, b['limit'] - used[b['name']]))
-        used[b['name']] += est
+            est = min(est, max(0, b['limit'] - acc[b['name']]))
+        acc[b['name']] += est
         if est > 0:
             out[p['id']] = est
     return out
