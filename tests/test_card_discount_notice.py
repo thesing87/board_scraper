@@ -81,7 +81,7 @@ BENEFITS = [{'name': '스타벅스 10%', 'min': 0, 'shops': ['스타벅스'], 'r
             {'name': '쿠팡 10%', 'min': 0, 'shops': ['쿠팡'], 'rate': 10, 'limit': 5000},
             {'name': '영화 큰 혜택', 'min': 900000, 'shops': ['CGV'], 'rate': 50, 'limit': 10000},     # 실적이 모자란 혜택
             {'name': '통신비', 'min': 0, 'shops': ['SKT'], 'fixed': 5000}]
-code, r = call('/api/ledger/cards', {'action': 'add', 'name': '삼성 taptap', 'aliases': ['삼성카드'], 'basis': 'this', 'start_day': 1,
+code, r = call('/api/ledger/cards', {'action': 'add', 'notice_only': False, 'name': '삼성 taptap', 'aliases': ['삼성카드'], 'basis': 'this', 'start_day': 1,
                                      'benefits': BENEFITS}, jieun)
 assert code == 200, r
 samsung = r['id']

@@ -139,6 +139,9 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .disc-box .dnote { margin-top: 3px; font-size: 11px; color: var(--muted); }
 .disc-box .dr.other { padding-top: 8px; border-top: 1px solid #DCE6F2; }
 .disc-box .dr.other small { font-size: 11px; }
+.disc-box .dr.other .oh { font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+.disc-box .dr.other .by + .by { margin-top: 4px; }
+.disc-box .dh .tag { font-weight: 400; }
 
 /* 상세 */
 .big { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -208,6 +211,7 @@ button.li.li-b { width: 100%; border: 1px solid var(--border); }
 div.li > .li-b small { display: inline; margin: 0 0 0 6px; }
 .li-b i { font-style: normal; font-size: 18px; color: var(--faint); }
 .li .x { width: 36px; height: 36px; padding: 0; border: 0; background: none; color: var(--faint); font-size: 14px; flex: 0 0 auto; }
+.ben-list { margin-top: 12px; }
 .add-li { width: 100%; height: 38px; border: 1px dashed #C9CDD4; background: none; color: var(--muted); border-radius: 10px; font-size: 13px; }
 .tier.open { background: var(--surface); border-color: var(--text); }
 .grp { margin: 12px 0 4px; font-size: 12px; font-weight: 700; color: var(--text); }

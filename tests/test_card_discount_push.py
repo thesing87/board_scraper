@@ -48,7 +48,7 @@ hook = call('/api/ledger/hook-key', {'action': 'create'}, cookie=jieun)[1]['url'
 today = date.today()
 day = today.isoformat()
 
-code, r = call('/api/ledger/cards', {'action': 'add', 'name': '삼성 iD', 'aliases': ['삼성카드'], 'basis': 'this', 'start_day': 1,
+code, r = call('/api/ledger/cards', {'action': 'add', 'notice_only': False, 'name': '삼성 iD', 'aliases': ['삼성카드'], 'basis': 'this', 'start_day': 1,
                                      'benefits': [{'name': '스타벅스 30%', 'min': 0, 'shops': ['스타벅스'], 'rate': 30, 'limit': 10000},
                                                   {'name': '통신비', 'min': 0, 'shops': ['SKT'], 'fixed': 5000}]}, jieun)
 assert code == 200, r
@@ -100,11 +100,11 @@ assert cards.discount_message(uid['지은'], first)['body'].endswith('이번 달
 call(hook, {'text': '[삼성카드] 3,000원 할인!\n- 이용처 : SKT\n- 결제금액 : 55,000원'})
 assert cards.discount_message(uid['지은'], last_id())['body'] == 'SKT 55,000원 결제 · 통신비\n이번 달 받은 할인 3,000원'
 
-# ---- 혜택에 안 맞으면 기타 할인
+# ---- 혜택에 안 맞으면 그 밖에 받은 할인 (카드에서 이름을 안 정했을 때)
 call(hook, {'text': '[삼성카드] 122원 할인!\n- 이용처 : GS25역삼\n- 결제금액 : 6,100원'})
 gs = last_id()
 assert cards.discount_message(uid['지은'], gs) == {'title': '💸 삼성 iD 122원 할인 받음',
-                                                    'body': 'GS25역삼 6,100원 결제 · 기타 할인\n이번 달 기타 할인 122원'}
+                                                    'body': 'GS25역삼 6,100원 결제 · 그 밖에 받은 할인\n이번 달 그 밖에 받은 할인 122원'}
 
 # ---- 카드 탭에 없는 카드: 알림 속 카드 이름으로
 call(hook, {'text': '[현대카드] 할인금액 : 1,000원\n이용처 : 이마트'})

@@ -567,6 +567,8 @@ def _create_schema(conn):
             minus_cancel INTEGER NOT NULL DEFAULT 1,   -- 취소는 실적에서 뺌
             skip_benefit INTEGER NOT NULL DEFAULT 0,   -- 혜택 가게 결제는 실적에서 뺌
             count_always INTEGER NOT NULL DEFAULT 0,   -- 전월 실적을 못 채워도 혜택을 셈 (basis 'prev'만)
+            notice_only  INTEGER,                      -- 할인은 카드사 알림으로만 셈 (NULL이면 할인 알림이 온 카드만 켬)
+            other_label  TEXT NOT NULL DEFAULT '',     -- 혜택 가게에 안 맞는 할인 알림을 모을 이름 (비우면 '그 밖에 받은 할인')
             position     INTEGER NOT NULL DEFAULT 0,
             created_at   TEXT NOT NULL,
             updated_at   TEXT NOT NULL
@@ -903,6 +905,11 @@ def _add_missing_columns(conn):
         # 전월 실적을 못 채워도 혜택 세기 (꺼진 채로 시작)
         conn.execute("ALTER TABLE cards ADD COLUMN count_always INTEGER NOT NULL DEFAULT 0")
         log_msg("[DB] cards.count_always 컬럼 추가")
+    if card_cols and 'notice_only' not in card_cols:
+        # 할인은 카드사 알림으로만 세기 (NULL: 할인 알림이 온 카드만 켠 채로) · 혜택에 안 맞는 알림을 모을 이름
+        conn.execute("ALTER TABLE cards ADD COLUMN notice_only INTEGER")
+        conn.execute("ALTER TABLE cards ADD COLUMN other_label TEXT NOT NULL DEFAULT ''")
+        log_msg("[DB] cards.notice_only · other_label 컬럼 추가")
     card_set_cols = {row['name'] for row in conn.execute("PRAGMA table_info(card_settings)")}
     if card_set_cols and 'deadline' not in card_set_cols:
         # 카드 실적 마감 알림 (켜 둔 채로 시작)

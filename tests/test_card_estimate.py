@@ -12,7 +12,7 @@ user = ledger.people()['members'][-1]
 uid = user['id']
 today = date.today()
 day = today.isoformat()
-cid = cards.add_card(user, {'name': '하나 원더', 'aliases': ['하나카드'], 'basis': 'this', 'start_day': 1,
+cid = cards.add_card(user, {'notice_only': False, 'name': '하나 원더', 'aliases': ['하나카드'], 'basis': 'this', 'start_day': 1,
                             'benefits': [{'name': '편의점 10%', 'min': 0, 'shops': ['지에스25'], 'rate': 10, 'limit': 1500},
                                          {'name': '모든 가게 1%', 'min': 0, 'all': True, 'rate': 1},
                                          {'name': '배달 20%', 'min': 300000, 'shops': ['위대한상상'], 'rate': 20}]})
