@@ -71,7 +71,7 @@ def _amount(text):
     return None
 
 
-def _not_payment(text):
+def _not_payment(text, cancel=False):
     """금액·결제 낱말이 있어도 결제 알림이 아닌 글"""
     if len(re.sub(r'\s+', '', text)) > NOTICE_MAX or any(w in text for w in NOT_NOTICE_WORDS):
         return True
@@ -80,8 +80,9 @@ def _not_payment(text):
     # 입금 알림 (결제 낱말 없이 '입금')
     if '입금' in text and not words:
         return True
-    # 계좌에서 카드사로 나간 돈 = 카드 대금 (결제마다 이미 알림이 옴)
-    if words in ([], ['출금']) and re.search(r'(?:' + '|'.join(map(re.escape, CARD_NAMES)) + r')\s*카드', text):
+    # 계좌에서 카드사로 나간 돈 = 카드 대금 (결제마다 이미 알림이 옴).
+    # 결제 낱말 없이 '취소'만 있는 카드사 알림('[삼성카드]1655취소 11/20 쿠팡 -22,800원', 카톡 알림톡)은 카드 대금이 아니라 결제 취소
+    if words in ([], ['출금']) and not (cancel and not words) and re.search(r'(?:' + '|'.join(map(re.escape, CARD_NAMES)) + r')\s*카드', text):
         return True
     return False
 
@@ -141,6 +142,8 @@ def _merchant_pieces(text, card):
         rest = p
         if card:
             rest = re.sub(re.escape(card.replace('카드', '')) + r'\s*(?:카드|체크카드)?\s*\d*', ' ', rest)
+        # '[삼성카드]1655취소'의 카드 번호 네 자리 (금액 '5600원'은 그대로)
+        rest = re.sub(r'(\[[^\]]*\])\s*\d{4}(?![\d,]|\s*원)', r'\1 ', rest)
         rest = NOISE_RE.sub(' ', rest)
         rest = re.sub(r'\(\s*\)', ' ', rest)   # '(일시불)'에서 낱말만 빠지고 남은 괄호
         rest = re.sub(r'\s+', ' ', rest).strip(' -·:,')
@@ -160,7 +163,7 @@ def parse(text, now=None):
         return None
     amount = _amount(text)
     cancel = bool(CANCEL_RE.search(text))
-    if not amount or not (cancel or any(w in text for w in PAY_WORDS)) or _not_payment(text):
+    if not amount or not (cancel or any(w in text for w in PAY_WORDS)) or _not_payment(text, cancel):
         return None
     card = _card(text)
     used_on, hhmm = _when(text, now)
