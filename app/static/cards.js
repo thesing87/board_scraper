@@ -402,7 +402,7 @@
             <div class="manual-row"><input id="manual-disc-${i}" data-disc="${i}" inputmode="numeric" autocomplete="off" value="${fmtIn(v.disc[i])}" placeholder="${won(b.alert_discount)}"><span>원</span></div>`).join('');
         const set = [m, ...bens.map(b => b.manual)].filter(Boolean).map(x => x.set_at).sort().pop();
         return `<div class="lbl first">${+s.month.slice(5)}월 금액 맞추기 <small>카드사 앱에 나온 금액</small></div>
-            <p class="note">카드사 앱에 나온 이번 기간 이용금액(실적)${bens.length ? '과 혜택마다 받은 할인' : ''}을 넣으면 그 뒤 결제는 알림으로 더해요. 비워 두면 결제 알림으로 어림해요.</p>
+            <p class="note">카드사 앱에 나온 금액을 넣으면, 그 뒤 결제만 알림으로 더해요. 비워 두면 알림으로만 세요.</p>
             ${bens.length ? '<label class="manual-ben" for="manual-amt">쓴 금액 (실적)</label>' : ''}
             <div class="manual-row"><input id="manual-amt" inputmode="numeric" autocomplete="off" value="${fmtIn(v.amount)}" placeholder="${won(m ? m.alert_perf : s.perf)}"><span>원</span></div>
             <p class="note" id="manual-diff"></p>
@@ -476,10 +476,10 @@
             <div class="tier-h"><input class="ic-in" data-ben="${i}" data-f="icon" maxlength="4" value="${esc(b.icon || '')}" placeholder="🎁">
                 <input data-ben="${i}" data-f="name" maxlength="20" value="${esc(b.name || '')}" placeholder="혜택 이름 (예: 스타벅스 50%)">
                 <button type="button" class="x" data-ben-x="${i}" aria-label="혜택 빼기">✕</button></div>
-            <div class="lbl">필요한 실적 <small>없으면 비워 두기</small></div>
+            <div class="lbl">필요한 실적 <small>조건이 없으면 비워 두세요</small></div>
             <div class="row"><input data-ben="${i}" data-f="min" inputmode="numeric" value="${b.min ? won(b.min) : ''}" placeholder="300,000"><span class="small-t" style="white-space:nowrap">원 이상</span></div>
             <label class="tog"><span>모든 가게에서 할인<small>이 카드로 결제하면 어디서나 할인될 때</small></span><input type="checkbox" class="sw" data-ben-all="${i}"${b.all ? ' checked' : ''}></label>
-            ${b.all ? '' : `<div class="lbl">할인 가게 <small>할인 한도를 셀 때 (가게 이름에 이 글자가 있으면)</small></div>
+            ${b.all ? '' : `<div class="lbl">할인 가게 <small>가게 이름에 이 글자가 있으면 할인으로 세요</small></div>
             <div class="chips">${chipsHtml(b.shops || [], `shops:${i}`, '예: 스타벅스')}</div>`}
             <div class="grid3" style="margin-top:8px">
                 <label>할인율 %<input data-ben="${i}" data-f="rate" inputmode="decimal" value="${b.rate || ''}" placeholder="0"></label>
@@ -555,7 +555,7 @@
         editView.querySelectorAll('[data-chip-in]').forEach(i => { const v = i.value.trim(); const l = chipList(i.dataset.chipIn); if (v && !l.includes(v)) l.push(v); });
         const msg = $('edit-msg');
         if (!d.name.trim()) { msg.textContent = '카드 이름을 넣어 주세요.'; return; }
-        if (!d.aliases.length) { msg.textContent = '알림에서 이 카드로 볼 이름을 하나 이상 넣어 주세요. (예: 삼성카드)'; return; }
+        if (!d.aliases.length) { msg.textContent = '결제 알림 속 카드 이름을 하나 이상 넣어 주세요. (예: 삼성카드)'; return; }
         const tiers = d.tiers.filter(t => t.amount > 0 || (t.note || '').trim());
         if (tiers.some(t => !t.amount)) { msg.textContent = '구간 금액을 넣어 주세요.'; return; }
         const benefits = d.benefits.filter(b => (b.name || '').trim() || b.min || b.shops.length);

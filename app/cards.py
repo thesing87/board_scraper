@@ -681,7 +681,7 @@ def _clean(b):
         raise CardError('색이 올바르지 않아요.')
     aliases = _words(b.get('aliases', []), ALIASES_MAX, '알림 속 카드 이름')
     if not aliases:
-        raise CardError('알림에서 이 카드로 볼 이름을 하나 이상 넣어 주세요.')
+        raise CardError('결제 알림 속 카드 이름을 하나 이상 넣어 주세요.')
     basis = b.get('basis', 'prev')
     start_day = b.get('start_day', 1)
     if basis not in ('prev', 'this') or b.get('mode', 'amount') not in ('amount', 'benefit'):
