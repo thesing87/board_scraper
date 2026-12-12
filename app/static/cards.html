@@ -74,31 +74,37 @@
                 <div class="top"><button type="button" class="back" data-back>‹</button><b id="e-title">카드 더하기</b><button type="button" class="small primary" id="e-save">저장</button></div>
                 <p class="note lock">🔒 <span id="e-who"></span>님만 보는 카드예요</p>
                 <section class="box manual-box" id="e-manual" hidden></section>
+                <!-- 카드 설정은 다섯 칸: 카드 · 실적 기간 · 실적 구간 · 혜택 · 실적 계산 (구간과 혜택은 한 줄 요약, 누르면 그 자리에서 펼침) -->
                 <section class="box">
-                    <div class="lbl first">카드 이름</div>
-                    <input id="e-name" maxlength="20" placeholder="예: 삼성카드 taptap O">
+                    <h3 class="sec-h">카드</h3>
+                    <input id="e-name" maxlength="20" placeholder="예: 삼성카드 taptap O" aria-label="카드 이름">
                     <div class="colors" id="e-colors"></div>
                     <div class="lbl">결제 알림 속 카드 이름 <small>알림에 이 이름이 있으면 이 카드 결제로 세요</small></div>
                     <div class="chips" data-chips="aliases"></div>
                     <div class="sugg" id="e-sugg"></div>
-                    <div class="lbl">실적 기준</div>
+                </section>
+                <section class="box">
+                    <h3 class="sec-h">실적 기간</h3>
                     <div class="seg" id="e-basis"><button type="button" data-v="prev">전월 실적</button><button type="button" data-v="this">이번 달 실적</button></div>
-                    <div class="row small-t">매달 <input id="e-day" class="num-s" inputmode="numeric" maxlength="2"> 일부터 한 달</div>
+                    <div class="tog flat"><span>매달 시작일</span><span class="row small-t"><input id="e-day" class="num-s" inputmode="numeric" maxlength="2" aria-label="매달 시작일">일</span></div>
                     <label class="tog" id="e-always-row"><span>지난달 실적이 모자라도 할인 세기<small>지난달 실적이 모자라도 이번 달 할인과 남은 한도를 세요</small></span><input type="checkbox" class="sw" id="e-always"></label>
                 </section>
                 <section class="box">
-                    <div class="lbl first">실적 구간 <small>얼마 이상 쓰면 무엇을 받는지</small></div>
+                    <h3 class="sec-h">실적 구간 <small id="e-tier-n"></small></h3>
                     <div id="e-tiers"></div>
-                    <button type="button" class="small wide" id="e-add-tier">＋ 구간 더하기</button>
-                    <div class="lbl">혜택 <small>할인마다 조건과 한도를 따로 넣어요</small></div>
-                    <div id="e-benefits"></div>
-                    <button type="button" class="small wide" id="e-add-ben">＋ 혜택 더하기</button>
+                    <button type="button" class="add-li" id="e-add-tier">＋ 구간 더하기</button>
                 </section>
                 <section class="box">
-                    <div class="lbl first">실적에서 뺄 가게 <small>가게 이름에 이 글자가 있으면 실적에 안 넣어요</small></div>
+                    <h3 class="sec-h">혜택 <small>누르면 고치기</small></h3>
+                    <div id="e-benefits"></div>
+                    <button type="button" class="add-li" id="e-add-ben">＋ 혜택 더하기</button>
+                </section>
+                <section class="box">
+                    <h3 class="sec-h">실적 계산 <small>실적에 안 넣는 결제</small></h3>
+                    <label class="tog flat"><span>취소한 결제 빼기</span><input type="checkbox" class="sw" id="e-cancel"></label>
+                    <label class="tog"><span>할인받은 결제 빼기<small>혜택 가게 결제 (혜택 한도를 다 쓰면 다시 실적)</small></span><input type="checkbox" class="sw" id="e-skip"></label>
+                    <div class="lbl">실적에서 뺄 가게 <small>가게 이름에 이 글자가 있으면 실적에 안 넣어요</small></div>
                     <div class="chips" data-chips="excludes"></div>
-                    <label class="tog"><span>취소한 결제는 실적에서 빼기</span><input type="checkbox" class="sw" id="e-cancel"></label>
-                    <label class="tog"><span>할인받은 결제는 실적에서 빼기<small>카드사 안내에 '할인받은 금액은 실적 제외'가 있을 때</small></span><input type="checkbox" class="sw" id="e-skip"></label>
                 </section>
                 <button type="button" class="danger wide" id="e-delete" hidden>이 카드 지우기</button>
                 <p class="msg" id="edit-msg" role="alert"></p>

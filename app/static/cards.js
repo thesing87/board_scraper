@@ -32,7 +32,7 @@
         seen[c.id] = r.id;
         storageSet('cards_seen_discount', JSON.stringify(seen));
     }
-    const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, openPay: null, busy: false };
+    const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, ui: { manual: false, tier: -1, ben: -1 }, openPay: null, busy: false };
 
     async function req(url, body) {
         let res;
@@ -114,7 +114,8 @@
         const same = st.view === v.view && st.id === v.id;
         st.view = v.view;
         st.id = v.id || null;
-        if (st.view === 'edit' && !(keepDraft && same && st.draft)) st.draft = draftOf(findCard(st.id));
+        // ui: 카드 설정에서 펼친 칸 (금액 맞추기 · 구간 번호 · 혜택 번호, -1은 모두 접음). 설정을 새로 열면 모두 접음
+        if (st.view === 'edit' && !(keepDraft && same && st.draft)) { st.draft = draftOf(findCard(st.id)); st.ui = { manual: false, tier: -1, ben: -1 }; }
         if (st.view !== 'edit') st.draft = null;
         if (!same) { st.openPay = null; window.scrollTo(0, 0); }
         render();
@@ -209,9 +210,16 @@
         const total = got.length || s.other_count ? `<span><b>${won(all)}</b>${got.length && got.every(b => b.limit) ? ` / ${won(sum('limit'))}` : ''}원</span>` : '';
         const rows = bens.map(b => {
             const on = b.active || b.manual || b.notices;
+            // 이용금액 한도 혜택: 숫자와 막대(파랑)는 이용금액 / 이용 한도, 받은 할인은 그 아래 한 줄 (합계에는 할인으로)
+            const sp = on && b.countable && b.spend !== null && b.spend !== undefined;
             const v = !on ? (c.basis === 'prev' ? '지난달 실적 부족' : '실적 부족')
-                : !b.countable ? '받는 중' : `<b>${won(b.discount)}</b>${b.limit ? ` / ${won(b.limit)}` : ''}원`;
-            const bar = on && b.countable && b.limit ? `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>` : '';
+                : !b.countable ? '받는 중'
+                : sp ? `<small class="dim">이용</small> <b>${won(b.spend)}</b>${b.spend_limit ? ` / ${won(b.spend_limit)}` : ''}원`
+                : `<b>${won(b.discount)}</b>${b.limit ? ` / ${won(b.limit)}` : ''}원`;
+            const bar = sp ? (b.spend_limit ? `<div class="mini"><i class="spend" style="width:${Math.min(100, b.spend / b.spend_limit * 100)}%"></i></div>` : '')
+                + `<div class="dnote">할인 약 ${won(b.discount)}원${b.limit ? ` (최대 ${won(b.limit)}원)` : ''}${!b.spend_limit ? ''
+                    : b.spend >= b.spend_limit ? ' · 이용 한도 다 씀' : ` · ${won(b.spend_limit - b.spend)}원 더 쓰면 한도`}</div>`
+                : on && b.countable && b.limit ? `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>` : '';
             const tags = (b.manual ? ' <span class="tag wait">직접 넣음</span>' : '')
                 + (b.notices ? ` <span class="tag ok">알림 ${b.notices}건</span>` : '')
                 + (b.notices && b.estimated ? ` <span class="tag wait">어림 ${b.estimated}건</span>` : '');
@@ -438,16 +446,43 @@
     const fmtIn = v => String(v || '').trim() ? won(digits(v)) : '';
     function manualEditHtml(c, v) {
         const s = c.summary, m = s.manual, bens = s.benefits || [];   // 단계가 나뉜 혜택은 해당하는 단계만 (번호는 그대로)
-        const disc = bens.map((b, i) => !b.shown ? '' : `<label class="manual-ben" for="manual-disc-${i}">${esc(b.icon || '🎁')} ${esc(b.name)} 받은 할인</label>
-            <div class="manual-row"><input id="manual-disc-${i}" data-disc="${i}" inputmode="numeric" autocomplete="off" value="${fmtIn(v.disc[i])}" placeholder="${won(b.alert_discount)}"><span>원</span></div>`).join('');
+        // 이용금액 한도 혜택은 받은 할인 대신 카드사 앱의 혜택 이용금액을 넣음 (넣은 값이 할인으로 얼마인지 함께)
+        const disc = bens.map((b, i) => {
+            if (!b.shown) return '';
+            const sp = b.spend !== null && b.spend !== undefined;
+            const lim = sp ? (b.spend_limit ? ` <small>한도 ${won(b.spend_limit)}원</small>` : '') : (b.limit ? ` <small>한도 ${won(b.limit)}원</small>` : '');
+            return `<label class="manual-ben" for="manual-disc-${i}">${esc(b.icon || '🎁')} ${esc(b.name)} ${sp ? '<b>이용금액</b>' : '받은 할인'}${lim}</label>
+            <div class="manual-row"><input id="manual-disc-${i}" data-disc="${i}"${sp ? ` data-rate="${b.rate || 0}" data-cap="${b.spend_limit || 0}"` : ''} inputmode="numeric" autocomplete="off" value="${fmtIn(v.disc[i])}" placeholder="${won(sp ? b.alert_spend : b.alert_discount)}"><span>원</span></div>
+            ${sp ? `<p class="note" data-disc-note="${i}">${spendNote(v.disc[i], b)}</p>` : ''}`;
+        }).join('');
         const set = [m, ...bens.map(b => b.manual)].filter(Boolean).map(x => x.set_at).sort().pop();
-        return `<div class="lbl first">${+s.month.slice(5)}월 금액 맞추기 <small>카드사 앱에 나온 금액</small></div>
+        // 처음에는 접어 두고 한 줄 요약만 (직접 넣은 값 · 고친 값 저장 전 · 넣은 값 없음)
+        if (!st.ui.manual) {
+            const n = bens.filter(b => b.shown && b.manual).length;
+            const sub = manualBody(c, v) ? '고친 값은 저장해야 들어가요'
+                : set ? `직접 넣음${m ? ` · 쓴 금액 ${won(m.amount)}` : ''}${n ? ` · 할인 ${n}개` : ''} · ${md(set)} ${set.slice(11, 16)}`
+                : '넣은 값 없음 · 알림으로 세는 중';
+            return `<button type="button" class="manual-fold" data-manual-open><span><b>${+s.month.slice(5)}월 금액 맞추기</b><small>${sub}</small></span><span class="open">열기 ▾</span></button>`;
+        }
+        return `<div class="lbl first manual-h">${+s.month.slice(5)}월 금액 맞추기 <small>카드사 앱에 나온 금액</small><button type="button" class="fold" data-manual-close>접기 ▴</button></div>
             <p class="note">카드사 앱에 나온 금액을 넣으면, 그 뒤 결제만 알림으로 더해요. 비워 두면 알림으로만 세요.</p>
             ${bens.length ? '<label class="manual-ben" for="manual-amt">쓴 금액 (실적)</label>' : ''}
             <div class="manual-row"><input id="manual-amt" inputmode="numeric" autocomplete="off" value="${fmtIn(v.amount)}" placeholder="${won(m ? m.alert_perf : s.perf)}"><span>원</span></div>
             <p class="note" id="manual-diff"></p>
             ${disc}
             ${set ? `<div class="manual-acts"><span class="note">직접 넣은 때 ${md(set)} ${set.slice(11, 16)}</span><button type="button" class="small" data-manual-clear>알림으로 되돌리기</button></div>` : ''}`;
+    }
+    // 혜택 설정의 한도 기준 아래 한 줄: '이용금액 30,000원까지 30% → 최대 할인 9,000원'
+    function benMaxNote(b) {
+        if (b.limit_by !== 'spend') return '받은 할인이 월 한도까지 차면 더 세지 않아요.';
+        if (!b.limit) return '월 한도를 넣으면 그 이용금액까지만 할인으로 세요.';
+        return `이용금액 ${won(b.limit)}원까지 ${b.rate || 0}% → 최대 할인 ${won(Math.floor(b.limit * (b.rate || 0) / 100) + (b.fixed || 0))}원`;
+    }
+    // 넣은 이용금액이 할인으로 얼마인지: '할인으로는 4,590원 (30%)' (한도를 넘는 부분은 빼고)
+    function spendNote(val, b) {
+        if (!String(val || '').trim()) return '';
+        const v = digits(val), base = b.spend_limit ? Math.min(v, b.spend_limit) : v;
+        return `할인으로는 ${won(Math.floor(base * (b.rate || 0) / 100))}원 (${b.rate || 0}%)${b.spend_limit && v >= b.spend_limit ? ' · 이용 한도 다 씀' : ''}`;
     }
     function manualDiff() {
         const c = findCard(st.id), el = $('manual-diff'), inp = $('manual-amt');
@@ -507,32 +542,56 @@
         $('e-skip').checked = d.skip_benefit;
         $('e-always').checked = d.count_always;
         $('e-always-row').hidden = d.basis !== 'prev';   // 이번 달 실적 카드에는 없음
-        $('e-tiers').innerHTML = d.tiers.length ? d.tiers.map((t, i) => `<div class="tier">
+        // 실적 구간: 한 줄 요약 ('30만 · 받는 혜택'), 누르면 그 자리에서 고치기
+        $('e-tier-n').textContent = d.tiers.length ? `${d.tiers.length}개` : '';
+        $('e-tiers').innerHTML = d.tiers.length ? d.tiers.map((t, i) => st.ui.tier !== i
+            ? `<div class="li"><button type="button" class="li-b" data-tier-open="${i}"><b>${t.amount ? `${short(t.amount)} 이상` : '금액 없음'}</b><small>${esc(t.note || '')}</small></button>
+                <button type="button" class="x" data-tier-x="${i}" aria-label="구간 빼기">✕</button></div>`
+            : `<div class="tier open">
             <div class="tier-h"><input class="amt" data-tier="${i}" data-f="amount" inputmode="numeric" value="${t.amount ? won(t.amount) : ''}" placeholder="300,000">원 이상
-                <button type="button" class="x" data-tier-x="${i}" aria-label="구간 빼기">✕</button></div>
+                <button type="button" class="fold" data-tier-close>접기 ▴</button></div>
             <input class="note-in" data-tier="${i}" data-f="note" maxlength="80" value="${esc(t.note || '')}" placeholder="받는 혜택 (예: 커피 30% · 통합 할인 월 1만원)"></div>`).join('')
             : '<p class="hint">카드사 안내의 실적 구간이 있으면 넣어 주세요. 예: 30만원 이상 · 50만원 이상</p>';
-        $('e-benefits').innerHTML = d.benefits.length ? d.benefits.map((b, i) => `<div class="tier">
-            <div class="tier-h"><input class="ic-in" data-ben="${i}" data-f="icon" maxlength="4" value="${esc(b.icon || '')}" placeholder="🎁">
-                <input data-ben="${i}" data-f="name" maxlength="20" value="${esc(b.name || '')}" placeholder="혜택 이름 (예: 스타벅스 50%)">
-                <button type="button" class="x" data-ben-x="${i}" aria-label="혜택 빼기">✕</button></div>
-            <div class="lbl">필요한 실적 <small>조건이 없으면 비워 두세요</small></div>
-            <div class="row"><input data-ben="${i}" data-f="min" inputmode="numeric" value="${b.min ? won(b.min) : ''}" placeholder="300,000"><span class="small-t" style="white-space:nowrap">원 이상</span></div>
-            <label class="tog"><span>모든 가게에서 할인<small>이 카드로 결제하면 어디서나 할인될 때</small></span><input type="checkbox" class="sw" data-ben-all="${i}"${b.all ? ' checked' : ''}></label>
-            ${b.all ? '' : `<div class="lbl">할인 가게 <small>가게 이름에 이 글자가 있으면 할인으로 세요</small></div>
-            <div class="chips">${chipsHtml(b.shops || [], `shops:${i}`, '예: 스타벅스')}</div>`}
-            <div class="grid3" style="margin-top:8px">
-                <label>할인율 %<input data-ben="${i}" data-f="rate" inputmode="decimal" value="${b.rate || ''}" placeholder="0"></label>
-                <label>고정 할인 원<input data-ben="${i}" data-f="fixed" inputmode="numeric" value="${b.fixed ? won(b.fixed) : ''}" placeholder="0"></label>
-                <label>월 한도 원<input data-ben="${i}" data-f="limit" inputmode="numeric" value="${b.limit ? won(b.limit) : ''}" placeholder="없음"></label>
-            </div></div>`).join('')
+        // 혜택: 한 줄 요약 ('30만 이상 · 스타벅스 · 30% · 이용 3만까지'), 누르면 언제·어디서·얼마나·월 한도로 묶인 칸을 그 자리에서
+        $('e-benefits').innerHTML = d.benefits.length ? d.benefits.map((b, i) => st.ui.ben !== i
+            ? `<button type="button" class="li li-b" data-ben-open="${i}"><span><b>${b.icon ? `${esc(b.icon)} ` : ''}${esc(b.name || '') || '이름 없는 혜택'}</b><small>${esc(benSummary(b))}</small></span><i>›</i></button>`
+            : `<div class="tier open">
+            <div class="tier-h"><input class="ic-in" data-ben="${i}" data-f="icon" maxlength="4" value="${esc(b.icon || '')}" placeholder="🎁" aria-label="아이콘">
+                <input data-ben="${i}" data-f="name" maxlength="20" value="${esc(b.name || '')}" placeholder="혜택 이름 (예: 스타벅스 50%)" aria-label="혜택 이름">
+                <button type="button" class="fold" data-ben-close>접기 ▴</button></div>
+            <div class="grp">언제</div>
+            <div class="tog flat"><span>필요한 실적<small>조건이 없으면 비워 두세요</small></span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="min" inputmode="numeric" value="${b.min ? won(b.min) : ''}" placeholder="0">원 이상</span></div>
+            <div class="grp">어디서</div>
+            <div class="seg"><button type="button" data-ben-all-v="${i}" data-v="0"${b.all ? '' : ' class="on"'}>정한 가게</button><button type="button" data-ben-all-v="${i}" data-v="1"${b.all ? ' class="on"' : ''}>모든 가게</button></div>
+            ${b.all ? '<p class="note">이 카드로 결제하면 어디서나 할인으로 세요 (실적에서 뺄 가게는 빼고).</p>'
+                : `<p class="note">가게 이름에 이 글자가 있으면 할인으로 세요.</p><div class="chips">${chipsHtml(b.shops || [], `shops:${i}`, '예: 스타벅스')}</div>`}
+            <div class="grp">얼마나</div>
+            <div class="tog flat"><span>할인율</span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="rate" inputmode="decimal" value="${b.rate || ''}" placeholder="0">%</span></div>
+            <div class="tog"><span>고정 할인<small>결제마다가 아니라 한 달에 한 번</small></span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="fixed" inputmode="numeric" value="${b.fixed ? won(b.fixed) : ''}" placeholder="0">원</span></div>
+            <div class="grp">월 한도</div>
+            <div class="seg"><button type="button" data-ben-by="${i}" data-v="discount"${b.limit_by !== 'spend' ? ' class="on"' : ''}>할인 금액</button><button type="button" data-ben-by="${i}" data-v="spend"${b.limit_by === 'spend' ? ' class="on"' : ''}>이용금액</button></div>
+            <div class="tog flat"><span>${b.limit_by === 'spend' ? '이용금액' : '받은 할인'}</span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="limit" inputmode="numeric" value="${b.limit ? won(b.limit) : ''}" placeholder="없음">원까지</span></div>
+            <p class="note" data-ben-max="${i}">${benMaxNote(b)}</p>
+            <button type="button" class="ben-del" data-ben-x="${i}">이 혜택 빼기</button></div>`).join('')
             : '<p class="hint">혜택마다 필요한 실적이 다르면 넣어 주세요. 할인 가게와 월 한도를 넣으면 이번 달 할인을 어림해 한도를 세요.</p>';
+    }
+    // 혜택 한 줄 요약: '30만 이상 · 스타벅스 · 30% · 이용 3만까지'
+    function benSummary(b) {
+        const parts = [b.min ? `${short(b.min)} 이상` : '조건 없음', b.all ? '모든 가게' : ((b.shops || []).join(', ') || '가게 없음')];
+        const off = [b.rate ? `${b.rate}%` : '', b.fixed ? `${short(b.fixed)}원` : ''].filter(Boolean).join(' + ');
+        parts.push(off || '할인 없음');
+        if (b.limit) parts.push(`${b.limit_by === 'spend' ? '이용' : '할인'} ${short(b.limit)}까지`);
+        return parts.join(' · ');
     }
     const editView = $('edit-view');
     editView.addEventListener('input', e => {
         const d = st.draft, t = e.target;
         if (t.id === 'manual-amt') { d.manual.amount = t.value; manualDiff(); }
-        else if (t.dataset.disc != null) d.manual.disc[Number(t.dataset.disc)] = t.value;
+        else if (t.dataset.disc != null) {
+            const i = Number(t.dataset.disc), note = editView.querySelector(`[data-disc-note="${i}"]`);
+            d.manual.disc[i] = t.value;
+            if (note) note.textContent = spendNote(t.value, { rate: +t.dataset.rate, spend_limit: +t.dataset.cap });
+        }
         else if (t.id === 'e-name') d.name = t.value;
         else if (t.id === 'e-day') d.start_day = digits(t.value);
         else if (t.dataset.tier != null) {
@@ -541,6 +600,8 @@
         } else if (t.dataset.ben != null) {
             const b = d.benefits[Number(t.dataset.ben)], f = t.dataset.f;
             b[f] = f === 'rate' ? (parseFloat(t.value.replace(/[^\d.]/g, '')) || 0) : ['min', 'fixed', 'limit'].includes(f) ? digits(t.value) : t.value;
+            const note = editView.querySelector(`[data-ben-max="${t.dataset.ben}"]`);
+            if (note) note.textContent = benMaxNote(b);
         }
     });
     // 금액 칸은 칸을 떠날 때 쉼표를 붙여 다시 보임
@@ -572,21 +633,30 @@
         const d = st.draft, t = e.target;
         const btn = t.closest('button');
         if (!btn) return;
-        if (btn.dataset.manualClear != null) clearManual();
+        const ui = st.ui;
+        if (btn.dataset.manualOpen != null || btn.dataset.manualClose != null) { ui.manual = btn.dataset.manualOpen != null; renderEdit(); }
+        else if (btn.dataset.tierOpen != null) { ui.tier = Number(btn.dataset.tierOpen); renderEdit(); }
+        else if (btn.dataset.tierClose != null) { ui.tier = -1; renderEdit(); }
+        else if (btn.dataset.benOpen != null) { ui.ben = Number(btn.dataset.benOpen); renderEdit(); }
+        else if (btn.dataset.benClose != null) { ui.ben = -1; renderEdit(); }
+        else if (btn.dataset.benAllV != null) { d.benefits[Number(btn.dataset.benAllV)].all = btn.dataset.v === '1'; renderEdit(); }
+        else if (btn.dataset.manualClear != null) clearManual();
         else if (btn.dataset.color) { d.color = btn.dataset.color; renderEdit(); }
         else if (btn.dataset.chipAdd) addChip(btn.dataset.chipAdd);
         else if (btn.dataset.chipX) { chipList(btn.dataset.chipX).splice(Number(btn.dataset.i), 1); renderEdit(); }
         else if (btn.dataset.sugg) { d.aliases.push(btn.dataset.sugg); if (!d.name.trim()) d.name = btn.dataset.sugg; renderEdit(); }
-        else if (btn.dataset.tierX) { d.tiers.splice(Number(btn.dataset.tierX), 1); renderEdit(); }
-        else if (btn.dataset.benX) { d.benefits.splice(Number(btn.dataset.benX), 1); renderEdit(); }
+        else if (btn.dataset.tierX) { d.tiers.splice(Number(btn.dataset.tierX), 1); ui.tier = -1; renderEdit(); }
+        else if (btn.dataset.benX) { d.benefits.splice(Number(btn.dataset.benX), 1); ui.ben = -1; renderEdit(); }
+        else if (btn.dataset.benBy != null) { d.benefits[Number(btn.dataset.benBy)].limit_by = btn.dataset.v; renderEdit(); }
         else if (btn.dataset.v && btn.closest('#e-basis')) { d.basis = btn.dataset.v; renderEdit(); }
         else if (btn.id === 'e-add-tier' || btn.id === 'e-add-ben') {
             const tier = btn.id === 'e-add-tier';
-            if (tier) d.tiers.push({ amount: 0, note: '' });
-            else d.benefits.push({ name: '', icon: '', min: 0, shops: [], all: false, rate: 0, fixed: 0, limit: 0 });
+            // 새 구간·혜택은 펼친 채로 (다른 것은 접음)
+            if (tier) { d.tiers.push({ amount: 0, note: '' }); ui.tier = d.tiers.length - 1; }
+            else { d.benefits.push({ name: '', icon: '', min: 0, shops: [], all: false, rate: 0, fixed: 0, limit: 0, limit_by: 'discount' }); ui.ben = d.benefits.length - 1; }
             renderEdit();
-            const ins = editView.querySelectorAll(tier ? '[data-tier][data-f="amount"]' : '[data-ben][data-f="name"]');
-            if (ins.length) ins[ins.length - 1].focus();
+            const ins = editView.querySelector(tier ? `[data-tier="${ui.tier}"][data-f="amount"]` : `[data-ben="${ui.ben}"][data-f="name"]`);
+            if (ins) ins.focus();
         }
     });
     $('e-save').addEventListener('click', async () => {
@@ -597,10 +667,15 @@
         if (!d.name.trim()) { msg.textContent = '카드 이름을 넣어 주세요.'; return; }
         if (!d.aliases.length) { msg.textContent = '결제 알림 속 카드 이름을 하나 이상 넣어 주세요. (예: 삼성카드)'; return; }
         const tiers = d.tiers.filter(t => t.amount > 0 || (t.note || '').trim());
-        if (tiers.some(t => !t.amount)) { msg.textContent = '구간 금액을 넣어 주세요.'; return; }
+        // 틀린 구간·혜택은 접혀 있으면 안 보이므로 펼쳐서 알림
+        const bad = (msgText, key, i) => { st.ui[key] = i; renderEdit(); msg.textContent = msgText; };
+        const badTier = d.tiers.findIndex(t => !t.amount && (t.note || '').trim());
+        if (badTier >= 0) { bad('구간 금액을 넣어 주세요.', 'tier', badTier); return; }
         const benefits = d.benefits.filter(b => (b.name || '').trim() || b.min || b.shops.length);
-        if (benefits.some(b => !(b.name || '').trim())) { msg.textContent = '혜택 이름을 넣어 주세요.'; return; }
-        if (new Set(benefits.map(b => b.name.trim())).size !== benefits.length) { msg.textContent = '같은 이름의 혜택이 있어요.'; return; }
+        const badBen = d.benefits.findIndex(b => !(b.name || '').trim() && (b.min || b.shops.length));
+        if (badBen >= 0) { bad('혜택 이름을 넣어 주세요.', 'ben', badBen); return; }
+        const dup = d.benefits.findIndex((b, i) => (b.name || '').trim() && d.benefits.findIndex(x => (x.name || '').trim() === b.name.trim()) !== i);
+        if (dup >= 0) { bad('같은 이름의 혜택이 있어요.', 'ben', dup); return; }
         const body = { action: d.id ? 'edit' : 'add', id: d.id || undefined, name: d.name.trim(), color: d.color, aliases: d.aliases, basis: d.basis,
                        start_day: d.start_day || 1, mode: benefits.length && !tiers.length ? 'benefit' : 'amount', tiers, benefits, excludes: d.excludes, minus_cancel: d.minus_cancel, skip_benefit: d.skip_benefit, count_always: d.count_always };
         $('e-save').disabled = true;

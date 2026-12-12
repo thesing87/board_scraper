@@ -133,6 +133,10 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .disc-box .by b { color: var(--text); font-weight: 600; }
 .disc-box .mini { height: 7px; background: #DCE6F2; }
 .disc-box .mini i.lim { background: #378ADD; }
+/* 이용금액 한도 혜택: 막대는 이용금액 (할인 막대와 다른 색), 받은 할인은 아래 한 줄 */
+.disc-box .mini i.spend { background: #1D9E75; }
+.disc-box .by small.dim { font-size: 11px; color: var(--muted); }
+.disc-box .dnote { margin-top: 3px; font-size: 11px; color: var(--muted); }
 .disc-box .dr.other { padding-top: 8px; border-top: 1px solid #DCE6F2; }
 .disc-box .dr.other small { font-size: 11px; }
 
@@ -192,6 +196,24 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .grid3 label { font-size: 11px; color: var(--muted); }
 .grid3 input { margin-top: 2px; text-align: right; }
+/* 카드 설정 칸 제목 · 구간과 혜택의 한 줄 요약 (누르면 펼침) · 펼친 혜택의 묶음 이름 */
+.sec-h { margin: 0 0 10px; font-size: 14px; font-weight: 700; }
+.sec-h small { margin-left: 4px; font-size: 11.5px; font-weight: 400; color: var(--faint); }
+.li { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.li-b { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: auto; min-height: 44px; padding: 8px 10px; border: 0; background: none; text-align: left; font-size: 13px; }
+button.li.li-b { width: 100%; border: 1px solid var(--border); }
+.li-b > span { flex: 1; min-width: 0; }
+.li-b b { display: block; font-weight: 600; }
+.li-b small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; overflow-wrap: anywhere; }
+div.li > .li-b small { display: inline; margin: 0 0 0 6px; }
+.li-b i { font-style: normal; font-size: 18px; color: var(--faint); }
+.li .x { width: 36px; height: 36px; padding: 0; border: 0; background: none; color: var(--faint); font-size: 14px; flex: 0 0 auto; }
+.add-li { width: 100%; height: 38px; border: 1px dashed #C9CDD4; background: none; color: var(--muted); border-radius: 10px; font-size: 13px; }
+.tier.open { background: var(--surface); border-color: var(--text); }
+.grp { margin: 12px 0 4px; font-size: 12px; font-weight: 700; color: var(--text); }
+.num-m { width: 96px; text-align: right; }
+.ben-del { width: 100%; height: 36px; margin-top: 10px; border: 0; background: none; color: var(--bad); font-size: 12.5px; }
+.tog.flat, .grp + .tog, .seg + .tog { border-top: 0; }
 .tog { display: flex; align-items: center; gap: 10px; padding: 9px 0; font-size: 13px; border-top: 1px solid var(--divider); cursor: pointer; }
 .tog > span { flex: 1; }
 .tog small { display: block; font-size: 11px; color: var(--muted); margin-top: 1px; }
@@ -207,6 +229,13 @@ html:not(.in-app) .in-app-only { display: none !important; }
 
 /* 금액 맞추기 (카드 설정 맨 위 칸, 카드 하나에는 넣은 금액만) */
 .manual-box { border: 1.5px solid var(--brand-line); background: var(--brand-soft); }
+.manual-fold { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; padding: 0; border: 0; background: none; text-align: left; }
+.manual-fold > span:first-child { flex: 1; min-width: 0; }
+.manual-fold b { display: block; font-size: 13.5px; }
+.manual-fold small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.manual-fold .open, .fold { flex: 0 0 auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.fold { height: auto; margin-left: auto; padding: 4px 2px; border: 0; background: none; font-weight: 400; }
+.manual-h { display: flex; align-items: baseline; gap: 4px; }
 .manual-acts .note { margin: 0 auto 0 0; align-self: center; }
 .manual-acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
 .manual-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
