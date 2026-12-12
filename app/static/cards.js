@@ -256,6 +256,7 @@
         if (p.excluded === 1) tags.push('<span class="tag x">직접 뺌</span>');
         else if (p.excluded === 0 && p.auto_excluded) tags.push('<span class="tag">직접 넣음</span>');
         else if (p.auto_excluded) tags.push('<span class="tag x">실적 제외 가게</span>');
+        else if (p.over_limit) tags.push('<span class="tag">한도 다 써서 실적</span>');
         if (p.assigned != null) tags.push('<span class="tag">직접 고른 카드</span>');
         if (here && p.in_manual) tags.unshift('<span class="tag x">넣은 금액에 포함</span>');
         const from = p.card || p.source || '';

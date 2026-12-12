@@ -14,6 +14,7 @@
   shown (못 채웠으면 가장 낮은 것, 못 채워도 세는 카드는 맨 위). 할인 가게를 비운 단계는 같은 묶음의 것을 씀
 - 전월 실적을 못 채워도 혜택 세기 (count_always, 전월 실적 카드만): 지난 기간 실적과 상관없이 이번 기간 할인·남은 한도를 셈
 - 실적 = 결제 합 − 취소(minus_cancel) − 실적에서 뺄 가게(excludes)·혜택 가게(skip_benefit)의 결제
+  다만 할인 가게를 정한 혜택의 월 한도를 그 결제 전에 이미 다 채웠으면 (할인을 못 받는 결제라) 실적으로 셈 (_over_limit_ids)
 - 직접 넣은 사용금액 (card_manual, 카드·실적 기간마다): 카드사 앱 금액처럼 '넣은 때까지 쓴 금액'. 그 기간 실적은 넣은 금액 + 넣은 뒤에
   들어온(created_at) 결제의 실적이고, 넣기 전에 들어온 결제는 넣은 금액에 들어 있는 것으로 보고 더하지 않음. 지우면 알림대로
 - 직접 넣은 받은 할인 (card_benefit_manual, 카드·실적 기간·혜택 이름마다): 같은 방식으로 넣은 할인 + 넣은 뒤 결제로 어림한 할인 (한도까지)
@@ -203,10 +204,11 @@ def auto_excluded(card, pay):
     return card['skip_benefit'] and _shop_hit(pay['merchant'], _benefit_shops(card))
 
 
-def is_excluded(card, pay):
+def is_excluded(card, pay, over=()):
+    """실적에서 빠지는 결제인지: 직접 빼거나 넣은 것이 먼저, 혜택 한도를 다 채운 뒤의 결제(over)는 실적으로"""
     if pay['excluded'] is not None:
         return bool(pay['excluded'])
-    return auto_excluded(card, pay)
+    return pay['id'] not in over and auto_excluded(card, pay)
 
 
 def _shift_month(month, n):
@@ -252,9 +254,11 @@ def in_manual(manual, pay):
     return bool(manual) and (pay['created_at'] or '') <= manual['set_at']
 
 
-def perf_of(card, pays, month):
+def perf_of(card, pays, month, over_limit=True):
     """그 달 기간의 (쓴 금액, 실적에서 뺀 금액, 실적). pays는 이 카드에 붙은 결제.
-    직접 넣은 금액이 있으면 그 금액(실적 그대로)에서 시작해 넣은 뒤에 들어온 결제만 더함"""
+    직접 넣은 금액이 있으면 그 금액(실적 그대로)에서 시작해 넣은 뒤에 들어온 결제만 더함.
+    over_limit이 False면 혜택 한도를 넘은 결제도 설정대로 뺌 (이번 달 실적 카드에서 한도 계산이 실적을 다시 부르지 않게)"""
+    over = _over_limit_ids(card, pays, month) if over_limit else set()
     manual = manual_of(card, month)
     used = perf = manual['amount'] if manual else 0
     excl = 0
@@ -263,7 +267,7 @@ def perf_of(card, pays, month):
             continue
         used += -p['amount'] if p['is_cancel'] else p['amount']
         v = _signed(card, p)
-        if is_excluded(card, p):
+        if is_excluded(card, p, over):
             excl += v
         else:
             perf += v
@@ -277,6 +281,83 @@ def _perf(card, pays, month):
 def _goals(card):
     """실적 목표 금액들 (작은 것부터, 0 뺌): 실적 구간 금액과 혜택마다 필요한 실적"""
     return sorted({t['amount'] for t in card['tiers'] if t['amount'] > 0} | {b['min'] for b in card['benefits'] if b.get('min', 0) > 0})
+
+
+def _steps(card, active_perf, always):
+    """혜택 묶음마다 지금 받는 단계 [(묶음 번호, 혜택)] (summary의 shown과 같음, 가게를 비운 단계는 묶음의 가게를 채움)"""
+    benefits = [dict(b) for b in card['benefits']]
+    out = []
+    for k, g in enumerate(_benefit_groups(benefits)):
+        mins = [benefits[i].get('min', 0) for i in g]
+        ok = mins if always else [m for m in mins if m <= active_perf]
+        top = max(ok) if ok else min(mins)
+        src = next((benefits[i] for i in g if benefits[i].get('all') or benefits[i].get('shops')), None)
+        i = next(i for i in g if benefits[i].get('min', 0) == top)
+        b = benefits[i]
+        if src and not b.get('all') and not b.get('shops'):
+            b.update(shops=src.get('shops', []), all=bool(src.get('all')))
+        out.append((k, b, bool(ok)))
+    return out
+
+
+def _over_limit_ids(card, pays, month):
+    """그 달 기간에 설정으로 실적에서 빠지는 혜택 가게 결제 중, 맞는 혜택(할인 가게를 정한 것)의 월 한도를 그 결제 전에 이미
+    다 채운 결제 id들. 한도는 받은 할인 직접 넣기 + 할인 알림 + 어림한 할인을 결제 순서대로 쌓아 봄.
+    맞는 혜택 중 하나라도 한도가 없거나 아직 남았으면 그대로 뺌. 한도를 넘기는 결제(할인을 조금이라도 받은 결제)도 그대로 뺌"""
+    mine = _period_pays(card, pays, month)
+    cand = [p for p in mine if p['excluded'] is None and auto_excluded(card, p)]
+    shop_bens = [b for b in card['benefits'] if not b.get('all')]
+    if not cand or not shop_bens:
+        return set()
+    always = card['basis'] == 'prev' and bool(card.get('count_always'))
+    if always:
+        active_perf = 0
+    elif card['basis'] == 'prev':
+        active_perf = _perf(card, pays, _shift_month(month, -1))
+    else:
+        active_perf = perf_of(card, pays, month, over_limit=False)[2]
+    key = lambda x: (x['used_on'] or '', (x['used_time'] if 'used_time' in x.keys() else '') or '', x['id'])
+    full = {}
+    for _, b, active in _steps(card, active_perf, always):
+        if b.get('all') or not b.get('shops'):
+            continue
+        hit = {p['id'] for p in cand if _shop_hit(p['merchant'], b['shops'])}
+        if not hit:
+            continue
+        mine_over = set()
+        if b.get('limit') and active:
+            dm = discount_manual_of(card, month, b['name'])
+            notices = [n for n in _period_pays(card, card.get('notices', []), month)
+                       if _shop_hit(n['merchant'], b['shops']) and not (dm and (n['created_at'] or '') <= dm['set_at'])]
+            total, fixed_left, used = (dm['amount'] if dm else 0), bool(b.get('fixed')) and not notices, set()
+            events = [('pay', p) for p in mine if _benefit_hit(card, b, p) and not in_manual(dm, p)]
+            pay_notice = {}
+            for kind, p in events:
+                n = next((n for n in notices if id(n) not in used and _notice_match(n, p)), None)
+                if n:
+                    used.add(id(n))
+                    pay_notice[p['id']] = n['amount']
+            events += [('notice', n) for n in notices if id(n) not in used]
+            for kind, x in sorted(events, key=lambda e: key(e[1])):
+                if kind == 'notice':
+                    total += x['amount']
+                    continue
+                if total >= b['limit']:
+                    if x['id'] in hit:
+                        mine_over.add(x['id'])
+                    continue
+                if x['is_cancel']:
+                    continue
+                if x['id'] in pay_notice:
+                    total += pay_notice[x['id']]
+                else:
+                    total += int(x['amount'] * b.get('rate', 0) / 100)
+                    if fixed_left:
+                        total, fixed_left = total + b['fixed'], False
+        # 결제마다 맞는 혜택 모두의 한도가 찬 것만 (한도가 없거나 남은 혜택이 하나라도 있으면 뺌)
+        for i in hit:
+            full[i] = full.get(i, True) and i in mine_over
+    return {i for i, v in full.items() if v}
 
 
 def discount_manual_of(card, month, name):
@@ -474,7 +555,9 @@ def state(user, month=None):
         m = month if not current else month_of(c, today)
         s = summary(c, by_card[c['id']], m, today)
         man = manual_of(c, m)
-        out.append({**c, 'summary': s, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p), 'in_manual': in_manual(man, p)}
+        over = _over_limit_ids(c, by_card[c['id']], m)
+        out.append({**c, 'summary': s, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p) and p['id'] not in over,
+                                                                     'over_limit': p['id'] in over, 'in_manual': in_manual(man, p)}
                                                     for p in _period_pays(c, by_card[c['id']], m)]})
     first, last = f'{month}-01', f'{_shift_month(month, 1)}-01'
     return {'month': month, 'today': today.isoformat(), 'cards': out, 'settings': settings, 'card_names': names, 'colors': list(COLORS),
