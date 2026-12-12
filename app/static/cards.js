@@ -218,12 +218,12 @@
                 : sp ? `<small class="dim">이용</small> <b>${won(b.spend)}</b>${b.spend_limit ? ` / ${won(b.spend_limit)}` : ''}원`
                 : `<b>${won(b.discount)}</b>${b.limit ? ` / ${won(b.limit)}` : ''}원`;
             const bar = sp ? (b.spend_limit ? `<div class="mini"><i class="spend" style="width:${Math.min(100, b.spend / b.spend_limit * 100)}%"></i></div>` : '')
-                + `<div class="dnote">${s.notice_only ? '받은 할인' : '할인 약'} ${won(b.discount)}원${b.limit ? ` (최대 ${won(b.limit)}원)` : ''}${!b.spend_limit ? ''
+                + `<div class="dnote">${s.notice_only && b.count_by !== 'rate' ? '받은 할인' : '할인 약'} ${won(b.discount)}원${b.limit ? ` (최대 ${won(b.limit)}원)` : ''}${!b.spend_limit ? ''
                     : b.spend >= b.spend_limit ? ' · 이용 한도 다 씀' : ` · ${won(b.spend_limit - b.spend)}원 더 쓰면 한도`}</div>`
                 : on && b.countable && b.limit ? `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>` : '';
             const tags = (b.manual ? ' <span class="tag wait">직접 넣음</span>' : '')
                 + (b.notices ? ` <span class="tag ok">알림 ${b.notices}건</span>` : '')
-                + (b.notices && b.estimated ? ` <span class="tag wait">어림 ${b.estimated}건</span>` : '');
+                + ((b.notices || s.notice_only) && b.estimated ? ` <span class="tag wait">어림 ${b.estimated}건</span>` : '');
             return `<div class="dr"><div class="by"><span>${b.icon ? `${esc(b.icon)} ` : ''}${esc(b.name)}${tags}</span><span class="v">${v}</span></div>${bar}</div>`;
         }).join('');
         // 혜택에 안 맞는 할인 알림: 카드에서 정한 이름(비우면 '그 밖에 받은 할인') 아래 이용처별로
@@ -577,6 +577,9 @@
             <div class="grp">얼마나</div>
             <div class="tog flat"><span>할인율</span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="rate" inputmode="decimal" value="${b.rate || ''}" placeholder="0">%</span></div>
             <div class="tog"><span>고정 할인<small>결제마다가 아니라 한 달에 한 번</small></span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="fixed" inputmode="numeric" value="${b.fixed ? won(b.fixed) : ''}" placeholder="0">원</span></div>
+            ${d.notice_only ? `<div class="lbl">할인 세기</div>
+            <div class="seg"><button type="button" data-ben-count="${i}" data-v="notice"${b.count_by !== 'rate' ? ' class="on"' : ''}>알림대로</button><button type="button" data-ben-count="${i}" data-v="rate"${b.count_by === 'rate' ? ' class="on"' : ''}>할인율로</button></div>
+            <p class="note">${b.count_by === 'rate' ? '카드사가 이 혜택은 할인 알림을 안 보낼 때. 결제마다 할인율로 어림해요.' : '카드사 할인 알림이 온 만큼만 할인으로 세요.'}</p>` : ''}
             <div class="grp">월 한도</div>
             <div class="seg"><button type="button" data-ben-by="${i}" data-v="discount"${b.limit_by !== 'spend' ? ' class="on"' : ''}>할인 금액</button><button type="button" data-ben-by="${i}" data-v="spend"${b.limit_by === 'spend' ? ' class="on"' : ''}>이용금액</button></div>
             <div class="tog flat"><span>${b.limit_by === 'spend' ? '이용금액' : '받은 할인'}</span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="limit" inputmode="numeric" value="${b.limit ? won(b.limit) : ''}" placeholder="없음">원까지</span></div>
@@ -590,6 +593,7 @@
         const off = [b.rate ? `${b.rate}%` : '', b.fixed ? `${short(b.fixed)}원` : ''].filter(Boolean).join(' + ');
         parts.push(off || '할인 없음');
         if (b.limit) parts.push(`${b.limit_by === 'spend' ? '이용' : '할인'} ${short(b.limit)}까지`);
+        if (st.draft && st.draft.notice_only && b.count_by === 'rate') parts.push('할인율로 셈');
         return parts.join(' · ');
     }
     const editView = $('edit-view');
@@ -623,7 +627,7 @@
         if (e.target.id === 'e-cancel') st.draft.minus_cancel = e.target.checked;
         if (e.target.id === 'e-skip') st.draft.skip_benefit = e.target.checked;
         if (e.target.id === 'e-always') st.draft.count_always = e.target.checked;
-        if (e.target.id === 'e-notice') st.draft.notice_only = e.target.checked;
+        if (e.target.id === 'e-notice') { st.draft.notice_only = e.target.checked; renderEdit(); }   // 혜택의 '할인 세기' 칸을 보이거나 숨김
         if (e.target.dataset.benAll != null) { st.draft.benefits[Number(e.target.dataset.benAll)].all = e.target.checked; renderEdit(); }
     });
     function addChip(key) {
@@ -658,13 +662,14 @@
         else if (btn.dataset.sugg) { d.aliases.push(btn.dataset.sugg); if (!d.name.trim()) d.name = btn.dataset.sugg; renderEdit(); }
         else if (btn.dataset.tierX) { d.tiers.splice(Number(btn.dataset.tierX), 1); ui.tier = -1; renderEdit(); }
         else if (btn.dataset.benX) { d.benefits.splice(Number(btn.dataset.benX), 1); ui.ben = -1; renderEdit(); }
+        else if (btn.dataset.benCount != null) { d.benefits[Number(btn.dataset.benCount)].count_by = btn.dataset.v; renderEdit(); }
         else if (btn.dataset.benBy != null) { d.benefits[Number(btn.dataset.benBy)].limit_by = btn.dataset.v; renderEdit(); }
         else if (btn.dataset.v && btn.closest('#e-basis')) { d.basis = btn.dataset.v; renderEdit(); }
         else if (btn.id === 'e-add-tier' || btn.id === 'e-add-ben') {
             const tier = btn.id === 'e-add-tier';
             // 새 구간·혜택은 펼친 채로 (다른 것은 접음)
             if (tier) { d.tiers.push({ amount: 0, note: '' }); ui.tier = d.tiers.length - 1; }
-            else { d.benefits.push({ name: '', icon: '', min: 0, shops: [], all: false, rate: 0, fixed: 0, limit: 0, limit_by: 'discount' }); ui.ben = d.benefits.length - 1; }
+            else { d.benefits.push({ name: '', icon: '', min: 0, shops: [], all: false, rate: 0, fixed: 0, limit: 0, limit_by: 'discount', count_by: 'notice' }); ui.ben = d.benefits.length - 1; }
             renderEdit();
             const ins = editView.querySelector(tier ? `[data-tier="${ui.tier}"][data-f="amount"]` : `[data-ben="${ui.ben}"][data-f="name"]`);
             if (ins) ins.focus();

@@ -75,4 +75,15 @@ assert by[sb]['await_notice'] is None
 cards.edit_card(user, cid, {**body, 'notice_only': True})
 c = get()[0]
 assert c['notice_only'] is True and c['other_label'] == '네이버·기타 할인'   # 칸이 없는 요청은 이름을 그대로 둠
+
+# 혜택마다 할인 세기를 '할인율로' (스타벅스처럼 알림이 안 오는 혜택): 카드는 알림으로만 세도 그 혜택은 어림
+rate = {**body, 'notice_only': True, 'benefits': [body['benefits'][0], {**body['benefits'][1], 'count_by': 'rate'}]}
+cards.edit_card(user, cid, rate)
+assert [b['count_by'] for b in next(c for c in cards.state(user)['cards'] if c['id'] == cid)['benefits']] == ['notice', 'rate']
+sb2 = pay(11000, '스타벅스 강남')   # 10,000원은 위 네이버 알림(결제금액 10,000원)과 같은 결제로 보여서 피함
+c, bens, by = get()
+assert by[sb2]['est_discount'] == 3300 and by[sb2]['await_notice'] is None, by[sb2]
+assert bens['스타벅스 30%']['estimated'] >= 1 and bens['스타벅스 30%']['discount'] >= 3300, bens['스타벅스 30%']
+cp2 = pay(20000, '쿠팡')
+assert get()[2][cp2]['est_discount'] is None and get()[2][cp2]['await_notice'] == 'wait'   # 쿠팡은 그대로 알림대로
 print('카드 알림으로만 세기 OK')

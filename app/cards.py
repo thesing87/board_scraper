@@ -28,7 +28,8 @@
   알림은 실제로 받은 할인이라 실적이 모자란 혜택에도 셈. 어느 혜택에도 안 맞는 알림은 카드에서 정한 이름(other_label, 비우면
   '그 밖에 받은 할인') 아래 이용처별로 (other_discount · other_groups)
 - 할인은 카드사 알림으로만 세기 (cards.notice_only, 정하지 않았으면 할인 알림이 한 번이라도 온 카드만): 받은 할인은 넣은 할인 + 알림만,
-  할인율로 어림하지 않음 (이용금액 한도 혜택의 이용금액은 결제로). 알림이 안 온 혜택 결제는 '할인 알림 기다리는 중'(AWAIT_DAYS일 안) · '안 옴'
+  할인율로 어림하지 않음 (이용금액 한도 혜택의 이용금액은 결제로). 알림이 안 온 혜택 결제는 '할인 알림 기다리는 중'(AWAIT_DAYS일 안) · '안 옴'.
+  다만 혜택의 할인 세기(count_by)를 '할인율로'(rate)로 둔 혜택은 (스타벅스처럼 카드사가 알림을 안 보내는 혜택) 그대로 어림 (notice_counted)
 - 할인 받음 알림: 카드사 할인 알림이 오면 바로 내 휴대폰에 ('가계부 변경 알림'을 켠 휴대폰, 설정 discount로 끄기).
   '💸 삼성카드 1,800원 할인 받음 / 스타벅스 6,000원 결제 · 스타벅스 30% / 이번 달 받은 할인 6,300 / 10,000원 · 3,700원 남음'.
   카드 목록에는 카드마다 RECENT_DISCOUNT_DAYS일 안에 온 가장 최근 할인 알림 한 줄 (recent_discount, '새로'는 화면이 기억)
@@ -377,8 +378,8 @@ def _over_limit_ids(card, pays, month):
                     total += x['amount']
                 elif x['id'] in pay_notice:
                     total += pay_notice[x['id']]
-                elif card.get('notice_only'):
-                    continue   # 알림으로만 세는 카드: 알림이 안 온 결제는 한도에 안 넣음
+                elif notice_counted(card, b):
+                    continue   # 알림으로만 세는 혜택: 알림이 안 온 결제는 한도에 안 넣음
                 else:
                     total += int(x['amount'] * b.get('rate', 0) / 100)
                     if fixed_left:
@@ -416,7 +417,7 @@ def _discount(card, benefit, pays, month, manual=None, notices=(), estimate=True
     직접 넣은 받은 할인(manual)이 있으면 그 금액 + 넣은 뒤에 온 알림·결제 (고정 할인은 넣기 전 결제가 없고 알림이 없을 때만).
     estimate가 False(실적이 모자란 혜택)면 어림하지 않고 넣은 할인과 알림만.
     카드가 '알림으로만 세기'(notice_only)면 어림하지 않음. 이용금액 한도 혜택은 이용금액은 결제로, 할인은 넣은 이용금액 × 할인율 + 알림"""
-    only = bool(card.get('notice_only'))
+    only = notice_counted(card, benefit)
     if only and spend_limited(benefit):
         hits = [p for p in _period_pays(card, pays, month) if _benefit_hit(card, benefit, p)]
         after = [p for p in hits if not in_manual(manual, p)] if estimate else []
@@ -454,6 +455,12 @@ def _discount(card, benefit, pays, month, manual=None, notices=(), estimate=True
     total = sum((-1 if p['is_cancel'] else 1) * p['amount'] for p in est) * benefit.get('rate', 0) / 100 + fixed
     total = max(0, (manual['amount'] if manual else 0) + sum(n['amount'] for n in got) + int(total))
     return (min(total, benefit['limit']) if benefit.get('limit') else total), len(hits), len(got), n_est, None
+
+
+def notice_counted(card, benefit):
+    """그 혜택의 할인을 카드사 알림으로만 세는지: 카드가 '알림으로만 세기'이고 혜택이 '할인율로'(count_by 'rate')가 아님
+    (스타벅스처럼 카드사가 할인 알림을 안 보내는 혜택은 할인율로 어림)"""
+    return bool(card.get('notice_only')) and benefit.get('count_by') != 'rate'
 
 
 def spend_limited(benefit):
@@ -598,8 +605,6 @@ def pay_estimates(card, s, pays, notice_disc):
     한도는 직접 넣은 할인 + 앞선 결제의 할인 알림·어림을 결제 순서대로 쌓아 봄. 취소는 어림하지 않음.
     받은 할인을 직접 넣기 전에 들어온 결제도 어림을 보이되, 그 한도는 그 결제들끼리만 셈 (넣은 금액에 이미 들어 있으므로).
     하나카드처럼 카드사가 할인 알림을 보내지 않는 카드도 목록·카드 화면에 할인이 보이게"""
-    if card.get('notice_only'):
-        return {}   # 알림으로만 세는 카드는 어림하지 않음 (pay_awaits)
     shown = [b for b in s['benefits'] if b['shown'] and b['active']]
     used = {b['name']: (b['manual'] or {}).get('amount', 0) for b in shown}
     # 넣은 할인에 이미 든 결제(넣기 전 결제)도 결제마다 어림은 보임: 한도는 그 결제들끼리만 쌓아 봄 (넣은 금액이 이미 그 할인을 셈)
@@ -608,8 +613,8 @@ def pay_estimates(card, s, pays, notice_disc):
     for p in sorted(pays, key=lambda p: (p['used_on'], p['used_time'] or '', p['id'])):
         b = next((b for all_shops in (False, True) for b in shown
                   if bool(b.get('all')) == all_shops and _benefit_hit(card, b, p)), None)
-        if not b:
-            continue
+        if not b or notice_counted(card, b):
+            continue   # 알림으로만 세는 혜택은 어림하지 않음 (pay_awaits)
         acc = before if in_manual(b['manual'], p) else used
         if spend_limited(b):
             # 이용금액 한도: 이용금액을 쌓고, 한도 안에 든 부분만 할인율로 (알림이 온 결제도 이용금액에는 듦)
@@ -649,7 +654,7 @@ def pay_awaits(card, s, pays, notice_disc, today):
             continue
         b = next((b for all_shops in (False, True) for b in shown
                   if bool(b.get('all')) == all_shops and _benefit_hit(card, b, p)), None)
-        if b and not in_manual(b['manual'], p):
+        if b and notice_counted(card, b) and not in_manual(b['manual'], p):
             out[p['id']] = 'wait' if p['used_on'] >= since else 'none'
     return out
 
@@ -879,6 +884,7 @@ def _clean(b):
                          'shops': _words(x.get('shops', []), SHOPS_MAX, '할인 가게'), 'all': x.get('all') is True, 'rate': rate,
                          'fixed': _amount(x.get('fixed', 0), '할인 금액'), 'limit': _amount(x.get('limit', 0), '월 한도'),
                          'limit_by': 'spend' if x.get('limit_by') == 'spend' else 'discount',
+                         'count_by': 'rate' if x.get('count_by') == 'rate' else 'notice',
                          'note': _text(x.get('note'), NOTE_MAX, '메모')})
     if len(benefits) > BENEFITS_MAX:
         raise CardError(f'혜택은 {BENEFITS_MAX}개까지예요.')
