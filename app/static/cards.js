@@ -201,7 +201,7 @@
     }
     // 이번 달 할인: 혜택마다 받은 할인 막대를 한 상자에 (단계가 나뉜 혜택은 서버가 고른 shown 단계만, 합계도 그것만).
     // 카드사 할인 알림으로 센 것은 '알림 n건', 알림이 온 혜택에서 알림 없이 어림한 결제는 '어림 n건', 혜택에 안 맞는 알림은 이용처별로.
-    // 알림으로만 세는 카드(notice_only)는 어림이 없고 제목 옆에 알림 수
+    // 할인 알림이 오는 카드(notice_card)는 제목 옆에 알림 수
     function discountBox(c) {
         const s = c.summary, bens = (s.benefits || []).filter(b => b.shown);
         if (!bens.length && !s.other_count) return '';
@@ -218,12 +218,12 @@
                 : sp ? `<small class="dim">이용</small> <b>${won(b.spend)}</b>${b.spend_limit ? ` / ${won(b.spend_limit)}` : ''}원`
                 : `<b>${won(b.discount)}</b>${b.limit ? ` / ${won(b.limit)}` : ''}원`;
             const bar = sp ? (b.spend_limit ? `<div class="mini"><i class="spend" style="width:${Math.min(100, b.spend / b.spend_limit * 100)}%"></i></div>` : '')
-                + `<div class="dnote">${s.notice_only && b.count_by !== 'rate' ? '받은 할인' : '할인 약'} ${won(b.discount)}원${b.limit ? ` (최대 ${won(b.limit)}원)` : ''}${!b.spend_limit ? ''
+                + `<div class="dnote">${b.estimated ? '할인 약' : '받은 할인'} ${won(b.discount)}원${b.limit ? ` (최대 ${won(b.limit)}원)` : ''}${!b.spend_limit ? ''
                     : b.spend >= b.spend_limit ? ' · 이용 한도 다 씀' : ` · ${won(b.spend_limit - b.spend)}원 더 쓰면 한도`}</div>`
                 : on && b.countable && b.limit ? `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>` : '';
             const tags = (b.manual ? ' <span class="tag wait">직접 넣음</span>' : '')
                 + (b.notices ? ` <span class="tag ok">알림 ${b.notices}건</span>` : '')
-                + ((b.notices || s.notice_only) && b.estimated ? ` <span class="tag wait">어림 ${b.estimated}건</span>` : '');
+                + ((b.notices || s.notice_card) && b.estimated ? ` <span class="tag wait">어림 ${b.estimated}건</span>` : '');
             return `<div class="dr"><div class="by"><span>${b.icon ? `${esc(b.icon)} ` : ''}${esc(b.name)}${tags}</span><span class="v">${v}</span></div>${bar}</div>`;
         }).join('');
         // 혜택에 안 맞는 할인 알림: 카드에서 정한 이름(비우면 '그 밖에 받은 할인') 아래 이용처별로
@@ -231,7 +231,7 @@
             `<div class="by"><span>${esc(g.merchant)} <span class="tag ok">알림 ${g.count}건</span></span><span class="v"><b>${won(g.amount)}</b>원</span></div>`).join('')}</div>` : '';
         const label = s.days_left != null ? '이번 달' : `${+s.month.slice(5)}월`;
         const n = bens.reduce((k, b) => k + (b.notices || 0), 0) + (s.other_count || 0);
-        const head = `${label} 할인${s.notice_only && n ? ` <span class="tag ok">알림 ${n}건</span>` : ''}`;
+        const head = `${label} 할인${s.notice_card && n ? ` <span class="tag ok">알림 ${n}건</span>` : ''}`;
         return `<div class="disc-box"><div class="dh"><span>${head}</span>${total}</div>${rows}${other}</div>`;
     }
     // 실적 목표마다 받는 것: 구간에 적은 글, 없으면 그 실적이 필요한 혜택 이름
@@ -357,7 +357,7 @@
             parts.push(`<div class="box recent"><h3>최근 받은 실적·혜택 <span>최근 ${recent.length}건</span></h3>
                 ${recent.map(p => `<div class="rc"><span class="l"><b>${esc(p.merchant || '(가게 이름 없음)')}</b><small>${whenText(p.used_on, p.used_time)}</small></span>
                     <span class="r"><b class="${p.perf > 0 ? 'up' : 'off'}">${perfText(p)}</b>${p.discount ? `<small class="ok">할인 ${won(p.discount)}원 받음</small>` : p.est_discount ? `<small class="ok">할인 약 ${won(p.est_discount)}원 (어림)</small>`
-                        : p.await_notice ? `<small class="dim">${p.await_notice === 'wait' ? '할인 알림 기다리는 중' : '할인 알림 안 옴'}</small>` : ''}</span></div>`).join('')}
+                        + (p.await_notice ? `<small class="dim">${p.await_notice === 'wait' ? '알림 기다리는 중' : '알림 안 옴'}</small>` : '') : ''}</span></div>`).join('')}
                 ${c.payments.length > 3 ? '<p class="note">나머지는 아래 \'결제\' 목록에 있어요</p>' : ''}</div>`);
         }
         parts.push(`<div class="box"><h3>${+s.month.slice(5)}월 실적 <span>${md(s.start)} ~ ${md(s.end)}${s.days_left != null ? ` · 남은 ${s.days_left}일` : ''}</span></h3>
@@ -440,10 +440,10 @@
     function draftOf(c) {
         const colors = (st.data && st.data.colors) || ['#1D3A8A'];
         if (!c) return { id: null, name: '', color: colors[(st.data ? st.data.cards.length : 0) % colors.length], aliases: [], basis: 'prev', start_day: 1,
-                         tiers: [], benefits: [], excludes: [], minus_cancel: true, skip_benefit: false, count_always: false, notice_only: false, other_label: '' };
+                         tiers: [], benefits: [], excludes: [], minus_cancel: true, skip_benefit: false, count_always: false, other_label: '' };
         return { ...JSON.parse(JSON.stringify({ id: c.id, name: c.name, color: c.color, aliases: c.aliases, basis: c.basis, start_day: c.start_day, mode: c.mode,
                                            tiers: c.tiers, benefits: c.benefits, excludes: c.excludes, minus_cancel: c.minus_cancel, skip_benefit: c.skip_benefit, count_always: c.count_always,
-                                           notice_only: c.notice_only, other_label: c.other_label || '' })),
+                                           other_label: c.other_label || '' })),
                  manual: manualDraft(c.summary) };
     }
     // ---------- 금액 맞추기 (카드 설정 맨 위, 그 달): 칸의 글자는 st.draft.manual에 두고 '저장'에서 바뀐 칸만 보냄
@@ -548,7 +548,6 @@
         $('e-cancel').checked = d.minus_cancel;
         $('e-skip').checked = d.skip_benefit;
         $('e-always').checked = d.count_always;
-        $('e-notice').checked = d.notice_only;
         if (document.activeElement !== $('e-other')) $('e-other').value = d.other_label;
         $('e-always-row').hidden = d.basis !== 'prev';   // 이번 달 실적 카드에는 없음
         // 실적 구간: 한 줄 요약 ('30만 · 받는 혜택'), 누르면 그 자리에서 고치기
@@ -577,9 +576,6 @@
             <div class="grp">얼마나</div>
             <div class="tog flat"><span>할인율</span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="rate" inputmode="decimal" value="${b.rate || ''}" placeholder="0">%</span></div>
             <div class="tog"><span>고정 할인<small>결제마다가 아니라 한 달에 한 번</small></span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="fixed" inputmode="numeric" value="${b.fixed ? won(b.fixed) : ''}" placeholder="0">원</span></div>
-            ${d.notice_only ? `<div class="lbl">할인 세기</div>
-            <div class="seg"><button type="button" data-ben-count="${i}" data-v="notice"${b.count_by !== 'rate' ? ' class="on"' : ''}>알림대로</button><button type="button" data-ben-count="${i}" data-v="rate"${b.count_by === 'rate' ? ' class="on"' : ''}>할인율로</button></div>
-            <p class="note">${b.count_by === 'rate' ? '카드사가 이 혜택은 할인 알림을 안 보낼 때. 결제마다 할인율로 어림해요.' : '카드사 할인 알림이 온 만큼만 할인으로 세요.'}</p>` : ''}
             <div class="grp">월 한도</div>
             <div class="seg"><button type="button" data-ben-by="${i}" data-v="discount"${b.limit_by !== 'spend' ? ' class="on"' : ''}>할인 금액</button><button type="button" data-ben-by="${i}" data-v="spend"${b.limit_by === 'spend' ? ' class="on"' : ''}>이용금액</button></div>
             <div class="tog flat"><span>${b.limit_by === 'spend' ? '이용금액' : '받은 할인'}</span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="limit" inputmode="numeric" value="${b.limit ? won(b.limit) : ''}" placeholder="없음">원까지</span></div>
@@ -593,7 +589,6 @@
         const off = [b.rate ? `${b.rate}%` : '', b.fixed ? `${short(b.fixed)}원` : ''].filter(Boolean).join(' + ');
         parts.push(off || '할인 없음');
         if (b.limit) parts.push(`${b.limit_by === 'spend' ? '이용' : '할인'} ${short(b.limit)}까지`);
-        if (st.draft && st.draft.notice_only && b.count_by === 'rate') parts.push('할인율로 셈');
         return parts.join(' · ');
     }
     const editView = $('edit-view');
@@ -627,7 +622,6 @@
         if (e.target.id === 'e-cancel') st.draft.minus_cancel = e.target.checked;
         if (e.target.id === 'e-skip') st.draft.skip_benefit = e.target.checked;
         if (e.target.id === 'e-always') st.draft.count_always = e.target.checked;
-        if (e.target.id === 'e-notice') { st.draft.notice_only = e.target.checked; renderEdit(); }   // 혜택의 '할인 세기' 칸을 보이거나 숨김
         if (e.target.dataset.benAll != null) { st.draft.benefits[Number(e.target.dataset.benAll)].all = e.target.checked; renderEdit(); }
     });
     function addChip(key) {
@@ -662,14 +656,13 @@
         else if (btn.dataset.sugg) { d.aliases.push(btn.dataset.sugg); if (!d.name.trim()) d.name = btn.dataset.sugg; renderEdit(); }
         else if (btn.dataset.tierX) { d.tiers.splice(Number(btn.dataset.tierX), 1); ui.tier = -1; renderEdit(); }
         else if (btn.dataset.benX) { d.benefits.splice(Number(btn.dataset.benX), 1); ui.ben = -1; renderEdit(); }
-        else if (btn.dataset.benCount != null) { d.benefits[Number(btn.dataset.benCount)].count_by = btn.dataset.v; renderEdit(); }
         else if (btn.dataset.benBy != null) { d.benefits[Number(btn.dataset.benBy)].limit_by = btn.dataset.v; renderEdit(); }
         else if (btn.dataset.v && btn.closest('#e-basis')) { d.basis = btn.dataset.v; renderEdit(); }
         else if (btn.id === 'e-add-tier' || btn.id === 'e-add-ben') {
             const tier = btn.id === 'e-add-tier';
             // 새 구간·혜택은 펼친 채로 (다른 것은 접음)
             if (tier) { d.tiers.push({ amount: 0, note: '' }); ui.tier = d.tiers.length - 1; }
-            else { d.benefits.push({ name: '', icon: '', min: 0, shops: [], all: false, rate: 0, fixed: 0, limit: 0, limit_by: 'discount', count_by: 'notice' }); ui.ben = d.benefits.length - 1; }
+            else { d.benefits.push({ name: '', icon: '', min: 0, shops: [], all: false, rate: 0, fixed: 0, limit: 0, limit_by: 'discount' }); ui.ben = d.benefits.length - 1; }
             renderEdit();
             const ins = editView.querySelector(tier ? `[data-tier="${ui.tier}"][data-f="amount"]` : `[data-ben="${ui.ben}"][data-f="name"]`);
             if (ins) ins.focus();
@@ -694,7 +687,7 @@
         if (dup >= 0) { bad('같은 이름의 혜택이 있어요.', 'ben', dup); return; }
         const body = { action: d.id ? 'edit' : 'add', id: d.id || undefined, name: d.name.trim(), color: d.color, aliases: d.aliases, basis: d.basis,
                        start_day: d.start_day || 1, mode: benefits.length && !tiers.length ? 'benefit' : 'amount', tiers, benefits, excludes: d.excludes, minus_cancel: d.minus_cancel, skip_benefit: d.skip_benefit, count_always: d.count_always,
-                       notice_only: d.notice_only, other_label: d.other_label.trim() };
+                       other_label: d.other_label.trim() };
         $('e-save').disabled = true;
         // 금액 맞추기를 먼저 (지금 저장된 혜택 이름으로), 그다음 카드 설정
         const mc = d.id && findCard(d.id), mb = mc && d.manual ? manualBody(mc, d.manual) : null;

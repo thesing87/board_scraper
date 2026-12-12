@@ -48,7 +48,7 @@ hook = call('/api/ledger/hook-key', {'action': 'create'}, cookie=jieun)[1]['url'
 today = date.today()
 day = today.isoformat()
 
-code, r = call('/api/ledger/cards', {'action': 'add', 'notice_only': False, 'name': '삼성 iD', 'aliases': ['삼성카드'], 'basis': 'this', 'start_day': 1,
+code, r = call('/api/ledger/cards', {'action': 'add', 'name': '삼성 iD', 'aliases': ['삼성카드'], 'basis': 'this', 'start_day': 1,
                                      'benefits': [{'name': '스타벅스 30%', 'min': 0, 'shops': ['스타벅스'], 'rate': 30, 'limit': 10000},
                                                   {'name': '통신비', 'min': 0, 'shops': ['SKT'], 'fixed': 5000}]}, jieun)
 assert code == 200, r

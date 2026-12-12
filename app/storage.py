@@ -567,7 +567,7 @@ def _create_schema(conn):
             minus_cancel INTEGER NOT NULL DEFAULT 1,   -- 취소는 실적에서 뺌
             skip_benefit INTEGER NOT NULL DEFAULT 0,   -- 혜택 가게 결제는 실적에서 뺌
             count_always INTEGER NOT NULL DEFAULT 0,   -- 전월 실적을 못 채워도 혜택을 셈 (basis 'prev'만)
-            notice_only  INTEGER,                      -- 할인은 카드사 알림으로만 셈 (NULL이면 할인 알림이 온 카드만 켬)
+            notice_only  INTEGER,                      -- 예전 '할인은 카드사 알림으로만 세기' (이제 안 씀)
             other_label  TEXT NOT NULL DEFAULT '',     -- 혜택 가게에 안 맞는 할인 알림을 모을 이름 (비우면 '그 밖에 받은 할인')
             position     INTEGER NOT NULL DEFAULT 0,
             created_at   TEXT NOT NULL,
