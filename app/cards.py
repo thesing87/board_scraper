@@ -713,10 +713,18 @@ def state(user, month=None):
 
 def _home_benefits(s):
     """홈에 보일 혜택 한도: 단계가 나뉜 혜택은 해당하는 단계만, 월 한도가 있고 할인을 셀 수 있는(할인 가게와 할인, 또는 직접 넣은 할인) 혜택만.
-    active가 False면 실적이 모자라 지금 못 받는 혜택"""
-    return [{'name': b['name'], 'limit': b['limit'], 'discount': b['discount'], 'left': max(0, b['limit'] - b['discount']),
-             'active': bool(b['active'] or b['manual'] or b.get('notices'))}
-            for b in s['benefits'] if b['shown'] and b.get('limit') and b['countable']]
+    active가 False면 실적이 모자라 지금 못 받는 혜택.
+    한도는 카드 탭과 같게: 이용금액 한도 혜택(스타벅스 '이용금액 3만 원까지 30%')은 이용금액 / 이용 한도 (spend True),
+    그 밖에는 받은 할인 / 할인 한도. used는 한도에 쓴 양, discount는 어느 쪽이든 받은 할인"""
+    out = []
+    for b in s['benefits']:
+        if not (b['shown'] and b.get('limit') and b['countable']):
+            continue
+        sp = b.get('spend') is not None
+        limit, used = (b['spend_limit'], b['spend']) if sp else (b['limit'], b['discount'])
+        out.append({'name': b['name'], 'limit': limit, 'used': used, 'discount': b['discount'], 'left': max(0, limit - used),
+                    'spend': sp, 'active': bool(b['active'] or b['manual'] or b.get('notices'))})
+    return out
 
 
 def home(user):

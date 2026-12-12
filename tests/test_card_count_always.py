@@ -123,7 +123,7 @@ edit(cid, count_always=True)
 c = card(jieun, cid)
 assert c['count_always'] is True and ben(c, '스타벅스')['discount'] == 6200 and not ben(c, '스타벅스')['met'], c
 h2, b = home(cid)
-assert b['스타벅스'] == {'name': '스타벅스', 'limit': 10000, 'discount': 6200, 'left': 3800, 'active': True}, b
+assert b['스타벅스'] == {'name': '스타벅스', 'limit': 10000, 'used': 6200, 'discount': 6200, 'left': 3800, 'spend': False, 'active': True}, b
 assert b['이마트']['discount'] == 5000 and b['이마트']['left'] == 0, b    # 한도까지
 assert {k: h[k] for k in ('perf', 'next', 'left')} == {k: h2[k] for k in ('perf', 'next', 'left')}
 # ---- 예전 화면처럼 칸이 없으면 그대로, 끄면 꺼짐

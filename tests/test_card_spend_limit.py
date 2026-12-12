@@ -76,10 +76,10 @@ sb = bens['스타벅스 30%']
 assert sb['spend'] == 35300 and sb['discount'] == 9000, sb
 assert by[after]['est_discount'] == 4410 and not by[after]['over_limit'], by[after]   # 한도까지 남은 14,700원 × 30%
 
-# 홈 화면 혜택 한도는 할인 금액으로 (최대 9,000원)
+# 홈 화면 혜택 한도도 카드 탭처럼 이용금액 / 이용 한도 (3만 원), 받은 할인은 discount로
 h = next(x for x in cards.home(user)['cards'] if x['id'] == cid)
 hb = next(x for x in h['benefits'] if x['name'] == '스타벅스 30%')
-assert hb['limit'] == 9000 and hb['discount'] == 9000 and hb['left'] == 0, hb
+assert hb['spend'] and hb['limit'] == 30000 and hb['used'] == 35300 and hb['left'] == 0 and hb['discount'] == 9000, hb
 
 # 예전 혜택(limit_by 없음)은 할인 금액 한도
 assert cards.spend_limited({'limit': 1}) is False and cards.max_discount({'limit': 5000, 'rate': 3}) == 5000
