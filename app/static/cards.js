@@ -2,8 +2,9 @@
 // - 목록: 그 달 카드마다 실적 막대(구간·혜택에 필요한 실적이 눈금)와 '이번 달 할인' 상자(혜택이 있으면), 카드에 안 붙은 결제 수 → #loose
 // - 카드 하나(#c아이디): 그 달 실적·받는 혜택·결제 (결제를 누르면 실적에서 빼기·넣기, 다른 카드로 옮기기)
 // - 카드 설정(#new·#e아이디): 이름·색, 알림 속 카드 이름, 전월/이번 달 실적·시작일, 실적 구간과 혜택 (함께), 뺄 가게
-// - 금액 맞추기(카드 하나의 실적 상자): 카드사 앱의 '지금까지 쓴 금액'을 넣으면 그 기간 실적은 그 금액 + 넣은 뒤 결제,
-//   혜택마다 '받은 할인'을 넣으면 그 혜택 할인은 그 금액 + 넣은 뒤 결제로 어림한 할인 (서버 cards.set_manual)
+// - 금액 맞추기(카드 설정 맨 위, 그 달): 카드사 앱의 '지금까지 쓴 금액'을 넣으면 그 기간 실적은 그 금액 + 넣은 뒤 결제,
+//   혜택마다 '받은 할인'을 넣으면 그 혜택 할인은 그 금액 + 넣은 뒤 결제로 어림한 할인 (서버 cards.set_manual).
+//   카드 설정의 '저장'으로 함께 저장, '알림으로 되돌리기'는 바로. 카드 하나 화면에는 넣은 금액과 그 뒤 결제만 보임
 // - 목록 맨 위 '지금 쓸 카드'(이번 달만): 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (서버 cards.pick)
 // - 목록의 '받은 할인' 줄(이번 달만): 카드마다 3일 안에 온 가장 최근 카드사 할인 알림 (서버 recent_discount).
 //   그 카드를 열어 보기 전까지 '새로' (본 할인 알림 id를 이 기기 localStorage cards_seen_discount에 카드마다)
@@ -29,7 +30,7 @@
         seen[c.id] = r.id;
         storageSet('cards_seen_discount', JSON.stringify(seen));
     }
-    const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, openPay: null, busy: false, manualOpen: false };
+    const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, openPay: null, busy: false };
 
     async function req(url, body) {
         let res;
@@ -67,7 +68,7 @@
         applyHash(true);
     }
     window.cardsRefresh = load;
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && st.me && !st.draft && !st.manualOpen) load(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && st.me && !st.draft) load(); });
 
     $('login-form').addEventListener('submit', async e => {
         e.preventDefault();
@@ -113,7 +114,7 @@
         st.id = v.id || null;
         if (st.view === 'edit' && !(keepDraft && same && st.draft)) st.draft = draftOf(findCard(st.id));
         if (st.view !== 'edit') st.draft = null;
-        if (!same) { st.openPay = null; st.manualOpen = false; window.scrollTo(0, 0); }
+        if (!same) { st.openPay = null; window.scrollTo(0, 0); }
         render();
     }
     window.addEventListener('popstate', () => { if (st.me) applyHash(); });
@@ -326,83 +327,14 @@
             ${pays.length ? pays.map(p => payRow(p, st.data.cards, c.id)).join('') : '<p class="none">이 기간에 읽은 결제가 없어요</p>'}</div>`);
         $('detail').innerHTML = parts.join('');
     }
-    // 금액 맞추기: 넣은 금액과 그 뒤 결제, 또는 넣는 칸
+    // 직접 넣은 금액과 그 뒤 결제 (넣고 고치기는 카드 설정 맨 위)
     function manualHtml(c) {
-        const s = c.summary, m = s.manual, label = `${+s.month.slice(5)}월`;
-        if (st.manualOpen) {
-            const bens = s.benefits || [];   // 단계가 나뉜 혜택은 해당하는 단계만 (번호는 그대로)
-            const disc = bens.map((b, i) => !b.shown ? '' : `<label class="manual-ben" for="manual-disc-${i}">${esc(b.icon || '🎁')} ${esc(b.name)} 받은 할인</label>
-                <div class="manual-row"><input id="manual-disc-${i}" data-disc="${i}" inputmode="numeric" autocomplete="off" value="${b.manual ? won(b.manual.amount) : ''}" placeholder="${won(b.alert_discount)}"><span>원</span></div>`).join('');
-            return `<form class="manual-in" id="manual-form"><b>${esc(c.name)} · ${label} ${bens.length ? '금액 맞추기' : '쓴 금액'}</b>
-                <p class="note">카드사 앱에 나온 이번 기간 이용금액(실적)${bens.length ? '과 혜택마다 받은 할인' : ''}을 넣어 주세요. 그 뒤 결제는 알림으로 더해요.</p>
-                ${bens.length ? '<label class="manual-ben" for="manual-amt">쓴 금액 (실적)</label>' : ''}
-                <div class="manual-row"><input id="manual-amt" inputmode="numeric" autocomplete="off" value="${m ? won(m.amount) : ''}" placeholder="${won(m ? m.alert_perf : s.perf)}"><span>원</span></div>
-                <p class="note" id="manual-diff"></p>
-                ${disc}${bens.length ? '<p class="note">비워 두면 결제 알림으로 어림해요.</p>' : ''}
-                <div class="manual-acts"><button type="button" class="small" data-manual="cancel">취소</button><button type="submit" class="small primary">맞추기</button></div></form>`;
-        }
-        if (!m) return '<div class="manual-acts"><button type="button" class="small" data-manual="open">금액 맞추기</button></div>';
+        const m = c.summary.manual;
+        if (!m) return '';
         const at = `${md(m.set_at)} ${m.set_at.slice(11, 16)}`;
         return `<div class="manual-brk"><div><span>직접 넣은 금액 <span class="tag wait">${at}</span></span><b>${won(m.amount)}원</b></div>
             <div><span>그 뒤 결제 ${m.after_count}건</span><b>${m.after_perf < 0 ? '−' : '+'}${won(Math.abs(m.after_perf))}원</b></div>
-            <p class="note">알림으로만 세면 ${won(m.alert_perf)}원이에요.</p>
-            <div class="manual-acts"><button type="button" class="small" data-manual="open">고치기</button><button type="button" class="small" data-manual="clear">알림으로 되돌리기</button></div></div>`;
-    }
-    function manualDiff() {
-        const c = findCard(st.id), el = $('manual-diff'), inp = $('manual-amt');
-        if (!c || !el || !inp) return;
-        const base = c.summary.manual ? c.summary.manual.alert_perf : c.summary.perf, v = digits(inp.value);
-        el.textContent = !inp.value.trim() ? `알림으로 센 실적 ${won(base)}원` : v === base ? '알림으로 센 실적과 같아요'
-            : `알림으로 센 실적 ${won(base)}원보다 ${won(Math.abs(v - base))}원 ${v > base ? '많아요' : '적어요'}`;
-    }
-    $('detail').addEventListener('input', e => {
-        if (e.target.id !== 'manual-amt' && e.target.dataset.disc == null) return;
-        const v = digits(e.target.value);
-        e.target.value = e.target.value.trim() ? won(v) : '';
-        if (e.target.id === 'manual-amt') manualDiff();
-    });
-    $('detail').addEventListener('submit', async e => {
-        if (e.target.id !== 'manual-form') return;
-        e.preventDefault();
-        const c = findCard(st.id), s = c.summary, inp = $('manual-amt');
-        // 바뀐 칸만 보냄 (그대로 둔 칸은 넣은 때가 바뀌지 않게). 비운 칸은 지우고 알림대로
-        const body = { action: 'manual', id: c.id, month: s.month }, discounts = {};
-        const changed = (val, old) => val.trim() ? (!old || digits(val) !== old.amount ? digits(val) : undefined) : (old ? null : undefined);
-        const amt = changed(inp.value, s.manual);
-        if (amt !== undefined) body.amount = amt;
-        let any = !!inp.value.trim();
-        (s.benefits || []).forEach((b, i) => {
-            const el = $(`manual-disc-${i}`);
-            if (!el) return;
-            if (el.value.trim()) any = true;
-            const v = changed(el.value, b.manual);
-            if (v !== undefined) discounts[b.name] = v;
-        });
-        if (Object.keys(discounts).length) body.discounts = discounts;
-        if (!any && !s.manual && !Object.keys(discounts).length) {
-            $('detail-msg').textContent = (s.benefits || []).length ? '쓴 금액이나 받은 할인을 넣어 주세요.' : '쓴 금액을 넣어 주세요.';
-            return;
-        }
-        st.manualOpen = false;
-        if (!('amount' in body) && !body.discounts) { $('detail-msg').textContent = ''; render(); return; }
-        // 실패하면 칸을 그대로 두고 (넣은 숫자 유지) 메시지만
-        if (!(await send(body))) st.manualOpen = true;
-    });
-    async function manualAction(e) {
-        const b = e.target.closest('[data-manual]');
-        if (!b) return false;
-        const v = b.dataset.manual, c = findCard(st.id);
-        if (v === 'open' || v === 'cancel') {
-            st.manualOpen = v === 'open';
-            $('detail-msg').textContent = '';
-            render();
-            if (st.manualOpen) { const inp = $('manual-amt'); manualDiff(); inp.focus(); inp.select(); }
-        } else if (v === 'clear') {
-            const discounts = {};
-            (c.summary.benefits || []).forEach(b => { if (b.manual) discounts[b.name] = null; });
-            await send({ action: 'manual', id: c.id, month: c.summary.month, amount: null, ...(Object.keys(discounts).length ? { discounts } : {}) });
-        }
-        return true;
+            <p class="note">알림으로만 세면 ${won(m.alert_perf)}원이에요. 고치려면 위쪽 '설정'에서 맞춰요.</p></div>`;
     }
     $('d-edit').addEventListener('click', () => go(`#e${st.id}`));
     async function payAction(box, e) {
@@ -423,7 +355,7 @@
         st.openPay = null;
         await send({ action: 'assign', pay, card: sel.value === 'auto' ? null : Number(sel.value) });
     }
-    $('detail').addEventListener('click', async e => { if (!(await manualAction(e))) payAction($('detail'), e); });
+    $('detail').addEventListener('click', e => payAction($('detail'), e));
     $('detail').addEventListener('change', payMove);
     $('loose').addEventListener('click', e => payAction($('loose'), e));
     $('loose').addEventListener('change', payMove);
@@ -455,8 +387,55 @@
         const colors = (st.data && st.data.colors) || ['#1D3A8A'];
         if (!c) return { id: null, name: '', color: colors[(st.data ? st.data.cards.length : 0) % colors.length], aliases: [], basis: 'prev', start_day: 1,
                          tiers: [], benefits: [], excludes: [], minus_cancel: true, skip_benefit: false, count_always: false };
-        return JSON.parse(JSON.stringify({ id: c.id, name: c.name, color: c.color, aliases: c.aliases, basis: c.basis, start_day: c.start_day, mode: c.mode,
-                                           tiers: c.tiers, benefits: c.benefits, excludes: c.excludes, minus_cancel: c.minus_cancel, skip_benefit: c.skip_benefit, count_always: c.count_always }));
+        return { ...JSON.parse(JSON.stringify({ id: c.id, name: c.name, color: c.color, aliases: c.aliases, basis: c.basis, start_day: c.start_day, mode: c.mode,
+                                           tiers: c.tiers, benefits: c.benefits, excludes: c.excludes, minus_cancel: c.minus_cancel, skip_benefit: c.skip_benefit, count_always: c.count_always })),
+                 manual: manualDraft(c.summary) };
+    }
+    // ---------- 금액 맞추기 (카드 설정 맨 위, 그 달): 칸의 글자는 st.draft.manual에 두고 '저장'에서 바뀐 칸만 보냄
+    function manualDraft(s) {
+        return { amount: s.manual ? won(s.manual.amount) : '', disc: (s.benefits || []).map(b => b.manual ? won(b.manual.amount) : '') };
+    }
+    const fmtIn = v => String(v || '').trim() ? won(digits(v)) : '';
+    function manualEditHtml(c, v) {
+        const s = c.summary, m = s.manual, bens = s.benefits || [];   // 단계가 나뉜 혜택은 해당하는 단계만 (번호는 그대로)
+        const disc = bens.map((b, i) => !b.shown ? '' : `<label class="manual-ben" for="manual-disc-${i}">${esc(b.icon || '🎁')} ${esc(b.name)} 받은 할인</label>
+            <div class="manual-row"><input id="manual-disc-${i}" data-disc="${i}" inputmode="numeric" autocomplete="off" value="${fmtIn(v.disc[i])}" placeholder="${won(b.alert_discount)}"><span>원</span></div>`).join('');
+        const set = [m, ...bens.map(b => b.manual)].filter(Boolean).map(x => x.set_at).sort().pop();
+        return `<div class="lbl first">${+s.month.slice(5)}월 금액 맞추기 <small>카드사 앱에 나온 금액</small></div>
+            <p class="note">카드사 앱에 나온 이번 기간 이용금액(실적)${bens.length ? '과 혜택마다 받은 할인' : ''}을 넣으면 그 뒤 결제는 알림으로 더해요. 비워 두면 결제 알림으로 어림해요.</p>
+            ${bens.length ? '<label class="manual-ben" for="manual-amt">쓴 금액 (실적)</label>' : ''}
+            <div class="manual-row"><input id="manual-amt" inputmode="numeric" autocomplete="off" value="${fmtIn(v.amount)}" placeholder="${won(m ? m.alert_perf : s.perf)}"><span>원</span></div>
+            <p class="note" id="manual-diff"></p>
+            ${disc}
+            ${set ? `<div class="manual-acts"><span class="note">직접 넣은 때 ${md(set)} ${set.slice(11, 16)}</span><button type="button" class="small" data-manual-clear>알림으로 되돌리기</button></div>` : ''}`;
+    }
+    function manualDiff() {
+        const c = findCard(st.id), el = $('manual-diff'), inp = $('manual-amt');
+        if (!c || !el || !inp) return;
+        const base = c.summary.manual ? c.summary.manual.alert_perf : c.summary.perf, v = digits(inp.value);
+        el.textContent = !inp.value.trim() ? `알림으로 센 실적 ${won(base)}원` : v === base ? '알림으로 센 실적과 같아요'
+            : `알림으로 센 실적 ${won(base)}원보다 ${won(Math.abs(v - base))}원 ${v > base ? '많아요' : '적어요'}`;
+    }
+    // 바뀐 칸만 보냄 (그대로 둔 칸은 넣은 때가 바뀌지 않게). 비운 칸은 지우고 알림대로. 바뀐 게 없으면 null
+    function manualBody(c, v) {
+        const s = c.summary, body = { action: 'manual', id: c.id, month: s.month }, discounts = {};
+        const changed = (val, old) => String(val || '').trim() ? (!old || digits(val) !== old.amount ? digits(val) : undefined) : (old ? null : undefined);
+        const amt = changed(v.amount, s.manual);
+        if (amt !== undefined) body.amount = amt;
+        (s.benefits || []).forEach((b, i) => {
+            if (!b.shown) return;
+            const x = changed(v.disc[i], b.manual);
+            if (x !== undefined) discounts[b.name] = x;
+        });
+        if (Object.keys(discounts).length) body.discounts = discounts;
+        return 'amount' in body || body.discounts ? body : null;
+    }
+    async function clearManual() {
+        const c = findCard(st.draft.id), s = c.summary, discounts = {};
+        (s.benefits || []).forEach(b => { if (b.manual) discounts[b.name] = null; });
+        if (await send({ action: 'manual', id: c.id, month: s.month, amount: null, ...(Object.keys(discounts).length ? { discounts } : {}) }, 'edit-msg')) {
+            if (st.draft) { st.draft.manual = manualDraft(findCard(c.id).summary); renderEdit(); }
+        }
     }
     function chipsHtml(list, key, placeholder) {
         return list.map((w, i) => `<span class="c">${esc(w)}<button type="button" data-chip-x="${key}" data-i="${i}" aria-label="빼기">✕</button></span>`).join('')
@@ -473,6 +452,9 @@
         $('e-title').textContent = d.id ? '카드 설정' : '카드 더하기';
         $('e-who').textContent = st.me.name;
         $('e-delete').hidden = !d.id;
+        const mc = d.id && findCard(d.id);
+        $('e-manual').hidden = !mc;
+        if (mc) { $('e-manual').innerHTML = manualEditHtml(mc, d.manual); manualDiff(); }
         if (document.activeElement !== $('e-name')) $('e-name').value = d.name;
         $('e-colors').innerHTML = st.data.colors.map(c => `<button type="button" data-color="${c}" class="${c === d.color ? 'on' : ''}" style="background:${c}" aria-label="색"></button>`).join('');
         document.querySelector('[data-chips="aliases"]').innerHTML = chipsHtml(d.aliases, 'aliases', '예: 삼성카드');
@@ -509,7 +491,9 @@
     const editView = $('edit-view');
     editView.addEventListener('input', e => {
         const d = st.draft, t = e.target;
-        if (t.id === 'e-name') d.name = t.value;
+        if (t.id === 'manual-amt') { d.manual.amount = t.value; manualDiff(); }
+        else if (t.dataset.disc != null) d.manual.disc[Number(t.dataset.disc)] = t.value;
+        else if (t.id === 'e-name') d.name = t.value;
         else if (t.id === 'e-day') d.start_day = digits(t.value);
         else if (t.dataset.tier != null) {
             const tier = d.tiers[Number(t.dataset.tier)];
@@ -548,7 +532,8 @@
         const d = st.draft, t = e.target;
         const btn = t.closest('button');
         if (!btn) return;
-        if (btn.dataset.color) { d.color = btn.dataset.color; renderEdit(); }
+        if (btn.dataset.manualClear != null) clearManual();
+        else if (btn.dataset.color) { d.color = btn.dataset.color; renderEdit(); }
         else if (btn.dataset.chipAdd) addChip(btn.dataset.chipAdd);
         else if (btn.dataset.chipX) { chipList(btn.dataset.chipX).splice(Number(btn.dataset.i), 1); renderEdit(); }
         else if (btn.dataset.sugg) { d.aliases.push(btn.dataset.sugg); if (!d.name.trim()) d.name = btn.dataset.sugg; renderEdit(); }
@@ -579,9 +564,15 @@
         const body = { action: d.id ? 'edit' : 'add', id: d.id || undefined, name: d.name.trim(), color: d.color, aliases: d.aliases, basis: d.basis,
                        start_day: d.start_day || 1, mode: benefits.length && !tiers.length ? 'benefit' : 'amount', tiers, benefits, excludes: d.excludes, minus_cancel: d.minus_cancel, skip_benefit: d.skip_benefit, count_always: d.count_always };
         $('e-save').disabled = true;
+        // 금액 맞추기를 먼저 (지금 저장된 혜택 이름으로), 그다음 카드 설정
+        const mc = d.id && findCard(d.id), mb = mc && d.manual ? manualBody(mc, d.manual) : null;
+        if (mb) {
+            const r = await act(mb);
+            if (r.status !== 200) { $('e-save').disabled = false; msg.textContent = msgOf(r.data); return; }
+        }
         const { status, data } = await act(body);
         $('e-save').disabled = false;
-        if (status !== 200) { msg.textContent = msgOf(data); return; }
+        if (status !== 200) { msg.textContent = msgOf(data) + (mb ? ' (금액 맞추기는 저장했어요)' : ''); return; }
         msg.textContent = '';
         const id = d.id || data.id;
         st.draft = null;

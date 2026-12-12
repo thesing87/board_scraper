@@ -201,10 +201,10 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .ord span.n { flex: 1; }
 .ord button { width: 32px; height: 30px; padding: 0; }
 
-/* 금액 맞추기 (카드 하나의 실적 상자) */
+/* 금액 맞추기 (카드 설정 맨 위 칸, 카드 하나에는 넣은 금액만) */
+.manual-box { border: 1.5px solid var(--brand-line); background: var(--brand-soft); }
+.manual-acts .note { margin: 0 auto 0 0; align-self: center; }
 .manual-acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
-.manual-in { margin-top: 12px; padding: 11px 12px; border: 1.5px solid var(--brand-line); border-radius: 12px; background: var(--brand-soft); }
-.manual-in .note { margin: 4px 0 0; }
 .manual-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .manual-row input { height: 42px; font-size: 18px; font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; background: var(--surface); }
 .manual-row span { font-size: 13px; color: var(--muted); }
