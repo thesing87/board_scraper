@@ -171,6 +171,45 @@ def parse(text, now=None):
             'cancel': cancel}
 
 
+# 카드사 할인 알림 ('[삼성카드] 할인내역 안내 / 1,493원 할인! / - 이용처 : 스타벅스 / - 결제금액 : 149,328원'):
+# 가계부에는 넣지 않고 카드 탭의 받은 할인으로 셈 (ledger.receive_hook_detail → card_discounts)
+# 할인 금액: 글의 첫 금액 바로 뒤에 '할인'이 오거나 ('1,493원 할인!'), '할인금액 : 1,000원'처럼 이름표가 붙음
+# 이용처나 결제금액이 함께 있어야 함 (없으면 '3,000원 할인 쿠폰'같은 혜택 광고)
+DISCOUNT_AFTER_RE = re.compile(r'\s*(?:이|을|를)?\s*할인')
+DISCOUNT_LABEL_RE = re.compile(r'할인\s*(?:금액|액)\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d+)\s*원')
+PAY_AMOUNT_RE = re.compile(r'(?:결제|이용|승인|사용)\s*금액\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d+)\s*원')
+
+
+def parse_discount(text, now=None, card_hint=''):
+    """카드사 할인 알림 글 → {amount(받은 할인), pay_amount(할인받은 결제 금액, 모르면 0), merchant, card, used_on, time} 또는 None.
+    '승인' 낱말이 있으면 할인이 붙은 결제 알림이라 할인 알림으로 보지 않음. 글에 카드 이름이 없고 card_hint(보낸 카드사 앱 이름)도
+    없으면 아님 (정기결제의 '(-4,900원 할인)' 등)"""
+    now = now or datetime.now()
+    text = INVISIBLE_RE.sub('', (text or '').replace('\r', '\n')).strip()[:2000]
+    if not text or len(re.sub(r'\s+', '', text)) > NOTICE_MAX or '(광고)' in text or '승인' in text:
+        return None
+    amount = 0
+    m = DISCOUNT_LABEL_RE.search(text)
+    if m:
+        amount = int(m.group(1).replace(',', ''))
+    else:
+        first = AMOUNT_RE.search(text)
+        if first and DISCOUNT_AFTER_RE.match(text, first.end()) and not re.search(r'[-(]\s*$', text[:first.start()]):
+            amount = int(first.group(1).replace(',', ''))
+    card = _card(text) or card_hint
+    if not amount or not card:
+        return None
+    p = PAY_AMOUNT_RE.search(text)
+    label = LABEL_RE.search(text)
+    merchant = _company(re.sub(r'\s+', ' ', label.group(1)).strip(' -·:,.'))[:40] if label else ''
+    # 받은 할인이면 어디서(이용처) 얼마(결제금액)를 썼는지가 함께 옴. 둘 다 없거나 쿠폰 안내면 혜택 광고로 봄
+    if not (merchant or p) or '쿠폰' in text:
+        return None
+    used_on, hhmm = _when(text, now)
+    return {'amount': amount, 'pay_amount': int(p.group(1).replace(',', '')) if p else 0, 'merchant': merchant, 'card': card,
+            'used_on': used_on, 'time': hhmm}
+
+
 def rule_key(merchant):
     """가게 이름 비교용 (띄어쓰기·(주) 등을 빼고 소문자)"""
     return re.sub(r'\(주\)|㈜|주식회사|\s+', '', merchant or '').casefold()

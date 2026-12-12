@@ -17,6 +17,11 @@
 - 직접 넣은 사용금액 (card_manual, 카드·실적 기간마다): 카드사 앱 금액처럼 '넣은 때까지 쓴 금액'. 그 기간 실적은 넣은 금액 + 넣은 뒤에
   들어온(created_at) 결제의 실적이고, 넣기 전에 들어온 결제는 넣은 금액에 들어 있는 것으로 보고 더하지 않음. 지우면 알림대로
 - 직접 넣은 받은 할인 (card_benefit_manual, 카드·실적 기간·혜택 이름마다): 같은 방식으로 넣은 할인 + 넣은 뒤 결제로 어림한 할인 (한도까지)
+- 카드사 할인 알림 (card_discounts, 가계부에는 안 들어감): 카드는 결제처럼 aliases로, 혜택은 이용처가 할인 가게에 맞는 혜택 묶음
+  (가게를 정한 혜택 먼저, 없으면 모든 가게 혜택)에 붙임. 그 혜택의 받은 할인 = 알림 금액 + 알림이 안 온 결제로 어림한 할인 (한도까지).
+  알림과 같은 결제(결제금액이 같고 날짜가 NOTICE_MATCH_DAYS일 안, 결제금액이 없으면 가게 이름)는 어림하지 않아 두 번 세지 않음.
+  알림이 하나라도 온 혜택은 고정 할인을 어림하지 않음. 받은 할인 직접 넣기가 있으면 넣은 뒤에 온 알림만 더함.
+  알림은 실제로 받은 할인이라 실적이 모자란 혜택에도 셈. 어느 혜택에도 안 맞는 알림은 '기타 할인'(other_discount)
 - 지금 쓸 카드 (pick): 이번 기간에 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (같으면 남은 금액이 적은 카드)
   그 실적을 채우면 받는 것(benefits)은 혜택 이름, 그 실적에 혜택이 없으면 구간 메모 (둘 다 붙이지 않음)
 - 실적 마감 알림: 마감 DEADLINE_DAYS일 전부터 DEADLINE_HOUR시 넘어, 다음 실적까지 DEADLINE_LEFT원 이하 남은 카드를 내 휴대폰에
@@ -45,6 +50,7 @@ RECENT_NAMES_DAYS = 90
 COLORS = ('#1D3A8A', '#0F6E56', '#A32D2D', '#534AB7', '#B45309', '#111827', '#D4537E', '#378ADD')
 COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
 MONTH_RE = re.compile(r'^\d{4}-\d{2}$')
+NOTICE_MATCH_DAYS = 1      # 할인 알림과 결제 알림의 날짜가 이만큼 달라도 같은 결제로
 TEST_WORD = '가계부 연결 시험'   # ledger.TEST_NOTICE ('시험 알림 보내기')는 세지 않음
 SETTINGS = ('line', 'goal', 'home', 'deadline')   # 결제 알림에 실적 한 줄 · 실적 채움 알림 · 홈 카드 · 실적 마감 알림
 DEADLINE_DAYS = 3          # 마감 며칠 전부터 알릴지 (마지막 날이 0일 전)
@@ -133,6 +139,12 @@ def _cards(conn, user_id):
     for c in cards:
         c['manual'] = manual.get(c['id'], {})
         c['benefit_manual'] = disc.get(c['id'], {})
+        c['notices'] = []
+    for r in conn.execute("SELECT * FROM card_discounts WHERE user_id = ? ORDER BY used_on, id", (user_id,)):
+        n = dict(r)
+        cid = match_card(cards, {'assigned': None, 'card': n['card'], 'source': n['source'], 'raw': n['raw']})
+        if cid:
+            next(c for c in cards if c['id'] == cid)['notices'].append(n)
     return cards
 
 
@@ -272,17 +284,41 @@ def discount_manual_of(card, month, name):
     return card.get('benefit_manual', {}).get(period(card, month)[0].isoformat(), {}).get(name)
 
 
-def _discount(card, benefit, pays, month, manual=None):
-    """(받은 할인, 혜택 가게 결제 수). 혜택 가게 결제로 어림한 할인 (한도까지).
-    직접 넣은 받은 할인(manual)이 있으면 그 금액 + 넣은 뒤에 들어온 결제로 어림한 할인 (고정 할인은 넣기 전 결제가 없을 때만)"""
+def _notice_match(notice, pay):
+    """할인 알림이 그 결제의 할인인지: 결제금액이 같고 날짜가 NOTICE_MATCH_DAYS일 안 (알림에 결제금액이 없으면 가게 이름이 겹침)"""
+    if pay['is_cancel']:
+        return False
+    try:
+        gap = abs((date.fromisoformat(notice['used_on']) - date.fromisoformat(pay['used_on'])).days)
+    except (TypeError, ValueError):
+        return False
+    if gap > NOTICE_MATCH_DAYS:
+        return False
+    if notice['pay_amount']:
+        return notice['pay_amount'] == pay['amount']
+    a, b = _key(notice['merchant']), _key(pay['merchant'])
+    return bool(a and b) and (a in b or b in a)
+
+
+def _discount(card, benefit, pays, month, manual=None, notices=(), estimate=True):
+    """(받은 할인, 혜택 가게 결제 수, 센 할인 알림 수, 어림한 결제 수). 할인 알림 금액 + 알림이 안 온 혜택 가게 결제로 어림한 할인 (한도까지).
+    직접 넣은 받은 할인(manual)이 있으면 그 금액 + 넣은 뒤에 온 알림·결제 (고정 할인은 넣기 전 결제가 없고 알림이 없을 때만).
+    estimate가 False(실적이 모자란 혜택)면 어림하지 않고 넣은 할인과 알림만"""
     hits = [p for p in _period_pays(card, pays, month) if _benefit_hit(card, benefit, p)]
     after = [p for p in hits if not in_manual(manual, p)]
     before = [p for p in hits if in_manual(manual, p)]
-    total = sum((-1 if p['is_cancel'] else 1) * p['amount'] for p in after) * benefit.get('rate', 0) / 100
-    if benefit.get('fixed') and any(not p['is_cancel'] for p in after) and not any(not p['is_cancel'] for p in before):
+    got = [n for n in notices if not (manual and (n['created_at'] or '') <= manual['set_at'])]
+    matched = set()
+    for n in got:
+        p = next((p for p in after if p['id'] not in matched and _notice_match(n, p)), None)
+        if p:
+            matched.add(p['id'])
+    est = [p for p in after if p['id'] not in matched] if estimate else []
+    total = sum((-1 if p['is_cancel'] else 1) * p['amount'] for p in est) * benefit.get('rate', 0) / 100
+    if benefit.get('fixed') and not got and any(not p['is_cancel'] for p in est) and not any(not p['is_cancel'] for p in before):
         total += benefit['fixed']
-    total = max(0, (manual['amount'] if manual else 0) + int(total))
-    return min(total, benefit['limit']) if benefit.get('limit') else total, len(hits)
+    total = max(0, (manual['amount'] if manual else 0) + sum(n['amount'] for n in got) + int(total))
+    return (min(total, benefit['limit']) if benefit.get('limit') else total), len(hits), len(got), sum(1 for p in est if not p['is_cancel'])
 
 
 def summary(card, pays, month, today):
@@ -309,7 +345,8 @@ def summary(card, pays, month, today):
     benefits = [dict(b) for b in card['benefits']]
     shown = set()
     always = card['basis'] == 'prev' and bool(card.get('count_always'))
-    for g in _benefit_groups(benefits):
+    groups = _benefit_groups(benefits)
+    for g in groups:
         mins = [benefits[i].get('min', 0) for i in g]
         ok = mins if always else [m for m in mins if m <= active_perf]
         top = max(ok) if ok else min(mins)
@@ -319,18 +356,29 @@ def summary(card, pays, month, today):
         for i in g:
             if src and not benefits[i].get('all') and not benefits[i].get('shops'):
                 benefits[i].update(shops=src.get('shops', []), all=bool(src.get('all')))
+    # 할인 알림을 혜택 묶음에: 가게를 정한 혜택 먼저, 없으면 모든 가게 혜택, 그래도 없으면 기타 할인
+    notices = {}
+    other = []
+    for n in _period_pays(card, card.get('notices', []), month):
+        pay = {'merchant': n['merchant'], 'excluded': None}
+        gi = next((k for all_shops in (False, True) for k, g in enumerate(groups)
+                   if any(bool(benefits[i].get('all')) == all_shops and _benefit_hit(card, benefits[i], pay) for i in g)), None)
+        (notices.setdefault(gi, []) if gi is not None else other).append(n)
+    group_of = {i: k for k, g in enumerate(groups) for i in g}
     for i, b in enumerate(benefits):
         # 전월 실적 카드에서 '못 채워도 혜택 세기'를 켜면 지난 기간 실적과 상관없이 셈
         active = active_perf >= b.get('min', 0) or always
         dm = discount_manual_of(card, month, b['name'])
-        est, hits = _discount(card, b, pays, month)
-        disc = _discount(card, b, pays, month, dm)[0] if dm else est
-        # 직접 넣은 할인은 받은 것이므로 실적과 상관없이 보임 (실적이 모자라면 넣은 금액만)
-        got = disc if active else (min(dm['amount'], b['limit']) if dm and b.get('limit') else dm['amount'] if dm else 0)
+        mine = notices.get(group_of[i], [])
+        # 직접 넣은 할인·할인 알림은 받은 것이므로 실적과 상관없이 셈 (실적이 모자라면 어림은 안 함)
+        est, hits, n_notice, n_est = _discount(card, b, pays, month, None, mine, active)
+        got, _, n_notice, n_est = _discount(card, b, pays, month, dm, mine, active) if dm else (est, hits, n_notice, n_est)
         out['benefits'].append({**b, 'met': perf >= b.get('min', 0), 'left': max(0, b.get('min', 0) - perf),
                                 'active': active, 'discount': got, 'shown': i in shown,
-                                'countable': bool(dm or ((b.get('all') or b.get('shops')) and (b.get('rate') or b.get('fixed')))), 'hits': hits, 'manual': dm,
-                                'alert_discount': est if active else 0})
+                                'countable': bool(dm or mine or ((b.get('all') or b.get('shops')) and (b.get('rate') or b.get('fixed')))),
+                                'hits': hits, 'manual': dm, 'notices': n_notice, 'estimated': n_est, 'alert_discount': est})
+    out['other_discount'] = sum(n['amount'] for n in other)
+    out['other_count'] = len(other)
     return out
 
 
@@ -438,7 +486,7 @@ def _home_benefits(s):
     """홈에 보일 혜택 한도: 단계가 나뉜 혜택은 해당하는 단계만, 월 한도가 있고 할인을 셀 수 있는(할인 가게와 할인, 또는 직접 넣은 할인) 혜택만.
     active가 False면 실적이 모자라 지금 못 받는 혜택"""
     return [{'name': b['name'], 'limit': b['limit'], 'discount': b['discount'], 'left': max(0, b['limit'] - b['discount']),
-             'active': bool(b['active'] or b['manual'])}
+             'active': bool(b['active'] or b['manual'] or b.get('notices'))}
             for b in s['benefits'] if b['shown'] and b.get('limit') and b['countable']]
 
 
