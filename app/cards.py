@@ -13,7 +13,7 @@
 - 단계가 나뉜 혜택 (할인 대상이 같거나 숫자를 뺀 이름이 같은 혜택, _benefit_groups): 채운 단계 중 필요한 실적이 가장 높은 것만
   shown (못 채웠으면 가장 낮은 것, 못 채워도 세는 카드는 맨 위). 할인 가게를 비운 단계는 같은 묶음의 것을 씀
 - 전월 실적을 못 채워도 혜택 세기 (count_always, 전월 실적 카드만): 지난 기간 실적과 상관없이 이번 기간 할인·남은 한도를 셈
-- 실적 = 결제 합 − 취소(minus_cancel) − 실적에서 뺄 가게(excludes)·혜택 가게(skip_benefit)의 결제
+- 실적 = 결제 합 − 취소(minus_cancel) − 실적에서 뺄 가게(excludes)·혜택 가게와 할인 알림이 온 결제(skip_benefit, '할인받은 결제 빼기')
   다만 할인 가게를 정한 혜택의 월 한도를 그 결제 전에 이미 다 채웠으면 (할인을 못 받는 결제라) 실적으로 셈 (_over_limit_ids)
 - 혜택 월 한도의 기준 (limit_by): 'discount'(받은 할인, 처음 값) · 'spend'(이용금액, 스타벅스처럼 '이용금액 3만 원까지 30%').
   이용금액 한도면 할인 가게 이용금액(취소는 뺌)을 한도까지 쌓아 그 할인율만큼이 할인이고, 직접 넣는 값도 이용금액.
@@ -215,10 +215,15 @@ def _benefit_groups(benefits):
 
 
 def auto_excluded(card, pay):
-    """설정으로 실적에서 빠지는 결제인지 (뺄 가게 · 혜택 가게를 빼기)"""
+    """설정으로 실적에서 빠지는 결제인지 (뺄 가게 · '할인받은 결제 빼기'면 혜택 가게 결제와 카드사 할인 알림이 온 결제)"""
     if _shop_hit(pay['merchant'], card['excludes']):
         return True
-    return card['skip_benefit'] and _shop_hit(pay['merchant'], _benefit_shops(card))
+    return card['skip_benefit'] and (_shop_hit(pay['merchant'], _benefit_shops(card)) or got_discount(card, pay))
+
+
+def got_discount(card, pay):
+    """그 결제에 카드사 할인 알림이 왔는지 (결제금액이 같고 날짜가 가까운 알림, _notice_match)"""
+    return any(_notice_match(n, pay) for n in card.get('notices', []))
 
 
 def is_excluded(card, pay, over=()):
@@ -383,7 +388,8 @@ def _over_limit_ids(card, pays, month):
         # 결제마다 맞는 혜택 모두의 한도가 찬 것만 (한도가 없거나 남은 혜택이 하나라도 있으면 뺌)
         for i in hit:
             full[i] = full.get(i, True) and i in mine_over
-    return {i for i, v in full.items() if v}
+    # 할인 알림이 온 결제는 할인을 받은 것이라 한도를 다 쓴 결제가 아님
+    return {i for i, v in full.items() if v} - {p['id'] for p in cand if got_discount(card, p)}
 
 
 def discount_manual_of(card, month, name):
