@@ -212,6 +212,27 @@ a { color: inherit; text-decoration: none; }
 .is-editing .card-grip { display: flex; top: 0; left: 50%; width: 72px; height: 24px; margin-left: -36px; align-items: center; justify-content: center; border-radius: 0 0 8px 8px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; cursor: grab; z-index: 2; }
 .is-editing .card-resize { display: block; right: 0; bottom: 0; width: 30px; height: 30px; border-radius: 10px 0 15px 0; background: var(--accent); cursor: nwse-resize; z-index: 2; }
 .card-resize::after { content: ''; position: absolute; right: 8px; bottom: 8px; width: 10px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; }
+/* 위젯 숨기기 (편집 중 오른쪽 위). 숨긴 위젯은 그리드에서 빠지고 위쪽 '숨긴 위젯' 줄에 이름으로 */
+.card.is-user-hidden { display: none; }
+.card-hide { display: none; position: absolute; top: 8px; right: 8px; z-index: 3; height: 28px; padding: 0 10px 0 8px; align-items: center; gap: 4px;
+    border: 1px solid #C7D2FE; border-radius: 8px; background: var(--surface); color: #1E40AF; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.card-hide svg { width: 14px; height: 14px; }
+.card-hide:hover { background: #FEF2F2; border-color: #FCA5A5; color: #B91C1C; }
+.is-editing .card-hide { display: inline-flex; }
+/* 편집 중에는 열기 링크가 동작하지 않으므로, 숨기기 버튼 밑에 비치지 않게 감춤 */
+.is-editing .card-open { visibility: hidden; }
+.hidden-tray { display: none; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px;
+    border: 1.5px dashed #CBD5E1; border-radius: 14px; background: #F8FAFC; }
+.is-editing .hidden-tray { display: flex; }
+.hidden-tray-label { font-size: 12.5px; color: var(--muted); margin-right: 4px; }
+.hidden-tray-items { display: contents; }
+.hidden-tray-empty { font-size: 12.5px; color: var(--faint); }
+.hidden-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 5px; border: 1px solid var(--border); border-radius: 999px;
+    background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.hidden-chip:hover { border-color: var(--accent); }
+.hidden-chip .card-icon { width: 22px; height: 22px; border-radius: 7px; }
+.hidden-chip .card-icon svg { width: 13px; height: 13px; }
+.hidden-chip em { font-style: normal; color: var(--accent); font-weight: 800; }
 .card.is-dragging { z-index: 5; opacity: .92; box-shadow: 0 8px 24px rgba(17, 24, 39, .22); }
 .card.is-dragging .card-grip { cursor: grabbing; }
 .skeleton { height: 180px; border-radius: 10px; background: var(--surface-muted); }

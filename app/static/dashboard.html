@@ -47,6 +47,11 @@
         </form>
     </div>
     <main class="dash">
+        <!-- 숨긴 위젯: 편집 중에만 보임. 이름을 누르면 원래 자리로 (dashboard.js renderHiddenTray) -->
+        <div class="hidden-tray" id="hidden-tray" role="group" aria-label="숨긴 위젯">
+            <b class="hidden-tray-label">숨긴 위젯</b>
+            <span class="hidden-tray-items" id="hidden-tray-items"></span>
+        </div>
 
         <div class="dash-grid" id="dash-grid">
             <!-- 키워드 게시판: 안 읽은 새 글·새 댓글·오늘 수집, 새 글 있는 게시판, 최근 수집 글, 수집 상태 (dashboard.js renderBoard) -->

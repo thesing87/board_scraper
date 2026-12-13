@@ -548,7 +548,7 @@ function fitStockMovers() {
 }
 
 // ==========================================
-// 카드 배치 편집 (이동·크기). 화면 크기가 기기마다 달라 이 기기에만 저장
+// 카드 배치 편집 (이동·크기·숨기기). 화면 크기가 기기마다 달라 이 기기에만 저장
 // ==========================================
 const LAYOUT_KEY = 'dashboard_layout_v1';
 const COLUMNS = 12;
@@ -578,7 +578,7 @@ function loadLayout() {
         if (!base || used.has(c.id)) return;
         used.add(c.id);
         list.push({ id: c.id, w: Number.isInteger(c.w) ? clamp(c.w, MIN_COLUMNS, COLUMNS) : base.w,
-                    h: Number.isFinite(c.h) ? clamp(c.h, MIN_HEIGHT, MAX_HEIGHT) : null });
+                    h: Number.isFinite(c.h) ? clamp(c.h, MIN_HEIGHT, MAX_HEIGHT) : null, hide: c.hide === true });
     });
     // 나중에 생긴 카드(NEW_CARDS)는 저장한 배치가 있어도 기본 배치에서 바로 앞 카드 뒤에, 나머지 빠진 카드는 맨 뒤에
     defaultLayout().filter(c => !used.has(c.id)).forEach(c => {
@@ -622,20 +622,64 @@ function contentHeight(card) {
 function applyLayout() {
     layout.forEach((c, i) => {
         const card = cardOf(c.id);
+        card.classList.toggle('is-user-hidden', !!c.hide);
         card.style.order = i;
         card.style.gridColumn = `span ${narrowScreen.matches ? COLUMNS : c.w}`;
         card.style.height = '';
     });
     // 너비가 정해진 뒤에 내용 높이를 재고, 정한 높이가 그보다 작으면 내용 높이로
     layout.forEach(c => {
-        if (!c.h) return;
+        if (!c.h || c.hide) return;
         const card = cardOf(c.id);
         card.style.height = `${Math.max(c.h, contentHeight(card))}px`;
     });
     fitBoardPosts();
     fitStockMovers();
     syncRowSpans();
+    renderHiddenTray();
     grid.classList.add('is-ready');
+}
+
+// 숨긴 위젯 줄 (편집 중에만 보임): 숨긴 위젯 이름을 누르면 숨기기 전 자리·크기 그대로 다시 보임.
+// 관리자 기기에서만 있는 위젯(주식·NAS 상태)은 이 기기에서 보일 수 있을 때만 줄에 나옴
+const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    + '<path d="M3 3l18 18"></path><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.5-.5 4.9-1.3"></path></svg>';
+const cardName = id => cardOf(id).querySelector('.card-title').textContent;
+
+function renderHiddenTray() {
+    const box = $('hidden-tray-items');
+    const hidden = layout.filter(c => c.hide && !cardOf(c.id).hidden);
+    box.replaceChildren();
+    if (!hidden.length) {
+        const empty = document.createElement('span');
+        empty.className = 'hidden-tray-empty';
+        empty.textContent = "없음 · 위젯의 '숨기기'를 누르면 여기로 옵니다";
+        box.appendChild(empty);
+        return;
+    }
+    hidden.forEach(c => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'hidden-chip';
+        chip.dataset.card = c.id;
+        chip.setAttribute('aria-label', `${cardName(c.id)} 다시 보이기`);
+        chip.appendChild(cardOf(c.id).querySelector('.card-icon').cloneNode(true));
+        chip.append(cardName(c.id));
+        const plus = document.createElement('em');
+        plus.textContent = '+ 보이기';
+        chip.appendChild(plus);
+        chip.addEventListener('click', () => setCardHidden(c, false));
+        box.appendChild(chip);
+    });
+}
+
+function setCardHidden(item, on) {
+    item.hide = on;
+    applyLayout();
+    saveLayout();
+    // 키보드로 쓰는 중이면 다음 누를 곳으로: 숨기면 그 위젯의 이름 칸, 다시 보이면 그 위젯의 숨기기 버튼
+    const next = on ? document.querySelector(`.hidden-chip[data-card="${item.id}"]`) : cardOf(item.id).querySelector('.card-hide');
+    if (next) next.focus();
 }
 
 function moveCard(item, toIndex) {
@@ -793,6 +837,9 @@ DEFAULT_LAYOUT.forEach(({ id }) => {
     };
     const itemOf = () => layout.find(c => c.id === id);
     const grip = button('card-grip', '이동', `${name} 옮기기 (방향키)`);
+    const hide = button('card-hide', '숨기기', `${name} 숨기기`);
+    hide.insertAdjacentHTML('afterbegin', EYE_OFF);
+    hide.addEventListener('click', () => setCardHidden(itemOf(), true));
     const resize = button('card-resize', '', `${name} 크기 조절 (방향키)`);
     grip.addEventListener('pointerdown', e => { e.preventDefault(); startDrag(itemOf(), e); });
     resize.addEventListener('pointerdown', e => { e.preventDefault(); startResize(itemOf(), e); });

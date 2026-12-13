@@ -11,7 +11,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.chrome.options import Options
 
-# 대시보드 카드 배치 편집: 손잡이로 이동, 모서리로 크기 조절, 기기에 저장, 기본값, 편집 중 링크 막기, 카드 겹침 없음
+# 대시보드 카드 배치 편집: 손잡이로 이동, 모서리로 크기 조절, 숨기기·다시 보이기, 기기에 저장, 기본값, 편집 중 링크 막기, 카드 겹침 없음
 storage.init_db()
 with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
@@ -102,9 +102,39 @@ try:
     assert order() == ['card-ev', 'card-board', 'card-apt'] and rect('card-ev')[2] > 900
     print('SAVE OK')
 
+    # 숨기기: 편집 중에만 버튼과 숨긴 위젯 줄이 보이고, 숨긴 위젯은 빠지고 줄에 이름이 생김
+    assert js("return getComputedStyle(document.querySelector('.card-hide')).display") == 'none'
+    assert not el('#hidden-tray').is_displayed()
+    el('#layout-edit').click()
+    assert el('#hidden-tray').is_displayed() and '없음' in el('#hidden-tray').text
+    apt_w, before_hide = rect('card-apt')[2], order()
+    el('#card-apt .card-hide').click(); time.sleep(.3)
+    assert not el('#card-apt').is_displayed()
+    chips = d.find_elements(By.CSS_SELECTOR, '.hidden-chip')
+    assert len(chips) == 1 and '아파트 실거래가' in chips[0].text, [c.text for c in chips]
+    assert js("return document.activeElement.dataset.card") == 'card-apt'
+    assert js("return JSON.parse(localStorage.getItem('dashboard_layout_v1')).find(c=>c.id==='card-apt').hide") is True
+    # 편집을 끝내도, 다시 열어도 숨긴 채로
+    el('#layout-edit').click()
+    assert not el('#hidden-tray').is_displayed() and not el('#card-apt').is_displayed()
+    d.get(BASE + '/'); time.sleep(1.5)
+    assert not el('#card-apt').is_displayed()
+    # 다시 보이기: 숨기기 전 자리·크기 그대로
+    el('#layout-edit').click()
+    el('.hidden-chip[data-card="card-apt"]').click(); time.sleep(.3)
+    assert el('#card-apt').is_displayed() and abs(rect('card-apt')[2] - apt_w) < 2
+    assert order() == before_hide
+    assert not d.find_elements(By.CSS_SELECTOR, '.hidden-chip')
+    # 기본값은 숨긴 위젯도 되돌림
+    el('#card-ev .card-hide').click(); time.sleep(.3)
+    assert not el('#card-ev').is_displayed()
+    el('#layout-edit').click()
+    print('HIDE OK')
+
     # 기본값
     el('#layout-edit').click()
     el('#layout-reset').click(); time.sleep(.3)
+    assert el('#card-ev').is_displayed() and not d.find_elements(By.CSS_SELECTOR, '.hidden-chip')
     assert order() == IDS and js("return JSON.parse(localStorage.getItem('dashboard_layout_v1'))[0].w") == 7
     no_overlap()
     el('#layout-edit').click()
