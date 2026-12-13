@@ -133,21 +133,25 @@ try:
     click('[data-set="home"]'); time.sleep(1)
     d.save_screenshot(os.path.join(SHOTS, '7-settings.png'))
     d.back(); time.sleep(.6)
-    # ---- 목록: '순서 바꾸기' → 둘째 카드 손잡이를 맨 위로 끌어 놓으면 저장, '완료'로 목록
-    assert vis('list-main') and vis('order-btn') and not vis('order-view')
+    # ---- 목록: 제목 줄 ↕ → 같은 목록에서 카드가 이름·막대 한 칸으로 줄고, 둘째 카드 손잡이를 맨 위로 끌어 놓으면 저장, '완료'로 펼침
+    assert vis('list-top') and vis('add-btn') and vis('order-btn') and vis('set-btn') and not vis('order-top')
     click('#order-btn'); time.sleep(.3)
-    assert vis('order-view') and not vis('list-main') and txt('order-list').startswith('삼성'), txt('order-list')
-    grip = d.find_elements('css selector', '#order-list .oc .grip')[1]
+    assert vis('order-top') and vis('order-hint') and not vis('list-top') and not vis('sum') and vis('cards')
+    assert txt('cards').startswith('삼성') and js("return document.querySelectorAll('#cards .oc').length") == 2, txt('cards')
+    assert js("return document.querySelectorAll('#cards .oc .bar').length") >= 1 and not js("return !!document.querySelector('#cards .state, #cards .disc-box')")
+    grip = d.find_elements('css selector', '#cards .oc .grip')[1]
     ActionChains(d).click_and_hold(grip).pause(.1).move_by_offset(0, -30).pause(.1).move_by_offset(0, -40).pause(.1).release().perform()
     time.sleep(.3)
     d.save_screenshot(os.path.join(SHOTS, '7-order.png'))
     time.sleep(1)
-    assert txt('order-list').startswith('하나 원더'), txt('order-list')
+    assert txt('cards').startswith('하나 원더'), txt('cards')
     with storage._db() as conn:
         assert conn.execute("SELECT name FROM cards WHERE user_id = ? ORDER BY position LIMIT 1", (me,)).fetchone()[0] == '하나 원더'
     assert not overflow()
     click('#order-done'); time.sleep(.3)
-    assert vis('list-main') and not vis('order-view') and js("return document.querySelector('#cards .cc b').textContent") == '하나 원더'
+    assert vis('list-top') and vis('sum') and not vis('order-top') and js("return document.querySelector('#cards .cc b').textContent") == '하나 원더'
+    d.save_screenshot(os.path.join(SHOTS, '7-list-top.png'))
+    assert not overflow()
     # ---- 홈 탭: 이번 달 카드 실적
     d.get(BASE + '/yeye/'); time.sleep(2)
     assert vis('perf-card') and '하나 원더' in txt('perf-body') and '30만까지 137,800' in txt('perf-body'), txt('perf-body')
