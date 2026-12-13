@@ -10,6 +10,9 @@
 - 실적 목표: 한 카드에 실적 구간 tiers [{amount, note}]와 혜택 benefits [{name, icon, min, shops, rate, fixed, limit}]를 함께 둠.
   목표 금액은 구간 금액과 혜택마다 필요한 실적을 모두 모은 것 (예전 mode 'amount'·'benefit' 칸은 남아 있지만 쓰지 않음)
 - 혜택의 할인 가게: 가게 이름에 든 글자(shops) 또는 모든 가게(all, 실적에서 뺄 가게·직접 뺀 결제는 할인도 안 셈)
+- 혜택의 최소 결제금액 (min_pay, 0이면 없음): 결제 한 번이 이보다 적으면 그 혜택의 할인으로 세지 않음 (어림·월 한도·
+  '할인받은 결제 빼기' 모두). 카드사 할인 알림이 온 결제는 실제로 받은 할인이라 그대로 셈. 결제 목록에는 below_min.
+  저장값이 아니라 볼 때마다 결제 기록으로 다시 세므로 조건을 바꾸면 지난 기간도 바로 다시 계산됨
 - 단계가 나뉜 혜택 (할인 대상이 같거나 숫자를 뺀 이름이 같은 혜택, _benefit_groups): 채운 단계 중 필요한 실적이 가장 높은 것만
   shown (못 채웠으면 가장 낮은 것, 못 채워도 세는 카드는 맨 위). 할인 가게를 비운 단계는 같은 묶음의 것을 씀
 - 전월 실적을 못 채워도 혜택 세기 (count_always, 전월 실적 카드만): 지난 기간 실적과 상관없이 이번 기간 할인·남은 한도를 셈
@@ -183,12 +186,17 @@ def _shop_hit(merchant, shops):
     return bool(m) and any(_key(s) and _key(s) in m for s in shops)
 
 
-def _benefit_shops(card):
-    return [s for b in card['benefits'] if not b.get('all') for s in b.get('shops', [])]
+def _pay_enough(benefit, pay):
+    """결제금액이 혜택의 최소 결제금액(min_pay) 이상인지. 금액이 없는 것(할인 알림을 혜택에 붙일 때)은 따지지 않음"""
+    amount = pay['amount'] if 'amount' in pay.keys() else None
+    return not benefit.get('min_pay') or amount is None or amount >= benefit['min_pay']
 
 
 def _benefit_hit(card, benefit, pay):
-    """그 혜택의 할인을 받는 결제인지. 모든 가게 혜택은 실적에서 뺄 가게(excludes)와 직접 뺀 결제만 빼고 모두"""
+    """그 혜택의 할인을 받는 결제인지. 모든 가게 혜택은 실적에서 뺄 가게(excludes)와 직접 뺀 결제만 빼고 모두.
+    최소 결제금액(min_pay)보다 적은 결제는 아님"""
+    if not _pay_enough(benefit, pay):
+        return False
     if not benefit.get('all'):
         return _shop_hit(pay['merchant'], benefit.get('shops', []))
     if pay['excluded'] is not None:
@@ -215,10 +223,12 @@ def _benefit_groups(benefits):
 
 
 def auto_excluded(card, pay):
-    """설정으로 실적에서 빠지는 결제인지 (뺄 가게 · '할인받은 결제 빼기'면 혜택 가게 결제와 카드사 할인 알림이 온 결제)"""
+    """설정으로 실적에서 빠지는 결제인지 (뺄 가게 · '할인받은 결제 빼기'면 혜택 가게 결제와 카드사 할인 알림이 온 결제).
+    혜택 가게 결제라도 그 혜택의 최소 결제금액보다 적으면 할인을 못 받으니 실적"""
     if _shop_hit(pay['merchant'], card['excludes']):
         return True
-    return card['skip_benefit'] and (_shop_hit(pay['merchant'], _benefit_shops(card)) or got_discount(card, pay))
+    return card['skip_benefit'] and (any(not b.get('all') and b.get('shops') and _benefit_hit(card, b, pay) for b in card['benefits'])
+                                     or got_discount(card, pay))
 
 
 def got_discount(card, pay):
@@ -343,7 +353,7 @@ def _over_limit_ids(card, pays, month):
     for _, b, active in _steps(card, active_perf, always):
         if b.get('all') or not b.get('shops'):
             continue
-        hit = {p['id'] for p in cand if _shop_hit(p['merchant'], b['shops'])}
+        hit = {p['id'] for p in cand if _benefit_hit(card, b, p)}
         if not hit:
             continue
         mine_over = set()
@@ -635,6 +645,20 @@ def pay_awaits(card, pays, est, today):
     return {p['id']: 'wait' if p['used_on'] >= since else 'none' for p in pays if p['id'] in est}
 
 
+def pay_below_min(card, s, pays, skip=()):
+    """지금 받는 혜택의 할인 가게 결제인데 최소 결제금액보다 적어 할인을 못 받는 결제 {결제 id: 최소 결제금액}.
+    취소와 skip(할인 알림이 왔거나 다른 혜택으로 어림한 결제)은 뺌"""
+    shown = [b for b in s['benefits'] if b['shown'] and b['active'] and b.get('min_pay')]
+    out = {}
+    for p in pays:
+        if p['is_cancel'] or p['id'] in skip:
+            continue
+        b = next((b for b in shown if not _pay_enough(b, p) and _benefit_hit(card, {**b, 'min_pay': 0}, p)), None)
+        if b:
+            out[p['id']] = b['min_pay']
+    return out
+
+
 def pay_discounts(card, pays):
     """결제마다 그 결제에 온 카드사 할인 알림의 할인 {결제 id: 할인 금액} (알림 하나는 결제 하나에만, 먼저 한 결제부터)"""
     notices, used, out = card.get('notices', []), set(), {}
@@ -703,13 +727,14 @@ def state(user, month=None):
         early = set()
         est = pay_estimates(c, s, mine, disc, early)
         wait = pay_awaits(c, mine, {i: v for i, v in est.items() if i not in early}, today)
+        below = pay_below_min(c, s, mine, set(disc) | set(est))
         # perf: 그 결제가 실적에 더한 금액 (빠지면 0, 넣은 금액에 든 결제도 0) · discount: 그 결제에 온 할인 알림의 할인 (없으면 None)
         # est_discount: 할인 알림이 없는 결제를 혜택 설정으로 어림한 할인 (없으면 None)
         out.append({**c, 'summary': s, 'recent_discount': recent_discount(c, today) if current else None, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p) and p['id'] not in over,
                                                                      'over_limit': p['id'] in over, 'in_manual': in_manual(man, p),
                                                                      'perf': 0 if in_manual(man, p) or is_excluded(c, p, over) else _signed(c, p),
                                                                      'discount': disc.get(p['id']), 'est_discount': est.get(p['id']),
-                                                                     'await_notice': wait.get(p['id'])}
+                                                                     'await_notice': wait.get(p['id']), 'below_min': below.get(p['id'])}
                                                     for p in mine]})
     first, last = f'{month}-01', f'{_shift_month(month, 1)}-01'
     return {'month': month, 'today': today.isoformat(), 'cards': out, 'settings': settings, 'card_names': names, 'colors': list(COLORS),
@@ -867,6 +892,7 @@ def _clean(b):
             raise CardError('할인율은 0~100%예요.')
         benefits.append({'name': bname, 'icon': _text(x.get('icon'), 4, '아이콘'), 'min': _amount(x.get('min', 0), '필요한 실적'),
                          'shops': _words(x.get('shops', []), SHOPS_MAX, '할인 가게'), 'all': x.get('all') is True, 'rate': rate,
+                         'min_pay': _amount(x.get('min_pay', 0), '최소 결제금액'),
                          'fixed': _amount(x.get('fixed', 0), '할인 금액'), 'limit': _amount(x.get('limit', 0), '월 한도'),
                          'limit_by': 'spend' if x.get('limit_by') == 'spend' else 'discount',
                          'note': _text(x.get('note'), NOTE_MAX, '메모')})

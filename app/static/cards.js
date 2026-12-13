@@ -357,7 +357,8 @@
             parts.push(`<div class="box recent"><h3>최근 받은 실적·혜택 <span>최근 ${recent.length}건</span></h3>
                 ${recent.map(p => `<div class="rc"><span class="l"><b>${esc(p.merchant || '(가게 이름 없음)')}</b><small>${whenText(p.used_on, p.used_time)}</small></span>
                     <span class="r"><b class="${p.perf > 0 ? 'up' : 'off'}">${perfText(p)}</b>${p.discount ? `<small class="ok">할인 ${won(p.discount)}원 받음</small>` : p.est_discount ? `<small class="ok">할인 약 ${won(p.est_discount)}원 (어림)</small>`
-                        + (p.await_notice ? `<small class="dim">${p.await_notice === 'wait' ? '알림 기다리는 중' : '알림 안 옴'}</small>` : '') : ''}</span></div>`).join('')}
+                        + (p.await_notice ? `<small class="dim">${p.await_notice === 'wait' ? '알림 기다리는 중' : '알림 안 옴'}</small>` : '')
+                        : p.below_min ? `<small class="dim">${short(p.below_min)}원 미만이라 할인 없음</small>` : ''}</span></div>`).join('')}
                 ${c.payments.length > 3 ? '<p class="note">나머지는 아래 \'결제\' 목록에 있어요</p>' : ''}</div>`);
         }
         parts.push(`<div class="box"><h3>${+s.month.slice(5)}월 실적 <span>${md(s.start)} ~ ${md(s.end)}${s.days_left != null ? ` · 남은 ${s.days_left}일` : ''}</span></h3>
@@ -569,6 +570,7 @@
                 <button type="button" class="fold" data-ben-close>접기 ▴</button></div>
             <div class="grp">언제</div>
             <div class="tog flat"><span>필요한 실적<small>조건이 없으면 비워 두세요</small></span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="min" inputmode="numeric" value="${b.min ? won(b.min) : ''}" placeholder="0">원 이상</span></div>
+            <div class="tog flat"><span>결제 한 번에<small>이보다 적은 결제는 할인으로 세지 않아요</small></span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="min_pay" inputmode="numeric" value="${b.min_pay ? won(b.min_pay) : ''}" placeholder="0">원 이상</span></div>
             <div class="grp">어디서</div>
             <div class="seg"><button type="button" data-ben-all-v="${i}" data-v="0"${b.all ? '' : ' class="on"'}>정한 가게</button><button type="button" data-ben-all-v="${i}" data-v="1"${b.all ? ' class="on"' : ''}>모든 가게</button></div>
             ${b.all ? '<p class="note">이 카드로 결제하면 어디서나 할인으로 세요 (실적에서 뺄 가게는 빼고).</p>'
@@ -586,6 +588,7 @@
     // 혜택 한 줄 요약: '30만 이상 · 스타벅스 · 30% · 이용 3만까지'
     function benSummary(b) {
         const parts = [b.min ? `${short(b.min)} 이상` : '조건 없음', b.all ? '모든 가게' : ((b.shops || []).join(', ') || '가게 없음')];
+        if (b.min_pay) parts.push(`${short(b.min_pay)}원 이상 결제`);
         const off = [b.rate ? `${b.rate}%` : '', b.fixed ? `${short(b.fixed)}원` : ''].filter(Boolean).join(' + ');
         parts.push(off || '할인 없음');
         if (b.limit) parts.push(`${b.limit_by === 'spend' ? '이용' : '할인'} ${short(b.limit)}까지`);
@@ -608,7 +611,7 @@
             tier[t.dataset.f] = t.dataset.f === 'amount' ? digits(t.value) : t.value;
         } else if (t.dataset.ben != null) {
             const b = d.benefits[Number(t.dataset.ben)], f = t.dataset.f;
-            b[f] = f === 'rate' ? (parseFloat(t.value.replace(/[^\d.]/g, '')) || 0) : ['min', 'fixed', 'limit'].includes(f) ? digits(t.value) : t.value;
+            b[f] = f === 'rate' ? (parseFloat(t.value.replace(/[^\d.]/g, '')) || 0) : ['min', 'min_pay', 'fixed', 'limit'].includes(f) ? digits(t.value) : t.value;
             const note = editView.querySelector(`[data-ben-max="${t.dataset.ben}"]`);
             if (note) note.textContent = benMaxNote(b);
         }
@@ -662,7 +665,7 @@
             const tier = btn.id === 'e-add-tier';
             // 새 구간·혜택은 펼친 채로 (다른 것은 접음)
             if (tier) { d.tiers.push({ amount: 0, note: '' }); ui.tier = d.tiers.length - 1; }
-            else { d.benefits.push({ name: '', icon: '', min: 0, shops: [], all: false, rate: 0, fixed: 0, limit: 0, limit_by: 'discount' }); ui.ben = d.benefits.length - 1; }
+            else { d.benefits.push({ name: '', icon: '', min: 0, min_pay: 0, shops: [], all: false, rate: 0, fixed: 0, limit: 0, limit_by: 'discount' }); ui.ben = d.benefits.length - 1; }
             renderEdit();
             const ins = editView.querySelector(tier ? `[data-tier="${ui.tier}"][data-f="amount"]` : `[data-ben="${ui.ben}"][data-f="name"]`);
             if (ins) ins.focus();
