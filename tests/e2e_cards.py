@@ -1,5 +1,5 @@
 """카드 실적 화면(/cards/): 카드 없을 때 안내 → 카드 더하기(최근 알림의 카드 이름, 실적 구간) → 목록(구간 막대·남은 금액) →
-카드 하나(결제 빼기·다른 카드로) → 혜택만 넣은 카드 → 카드에 안 붙은 결제 고르기 → 설정(알림·홈·순서) → 홈 탭의 카드 실적 → 휴대폰 넘침 없음"""
+카드 하나(결제 빼기·다른 카드로) → 혜택만 넣은 카드 → 카드에 안 붙은 결제 고르기 → 설정(알림·홈) → 목록에서 카드 끌어 순서 바꾸기 → 홈 탭의 카드 실적 → 휴대폰 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
@@ -10,7 +10,7 @@ os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PAS
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, ledger, cards, ledger_parse
-from selenium.webdriver import Chrome
+from selenium.webdriver import Chrome, ActionChains
 from selenium.webdriver.chrome.options import Options
 
 storage.init_db()
@@ -124,16 +124,30 @@ try:
     assert '0 원 실적' in txt('detail') and '이 기간에 읽은 결제가 없어요' in txt('detail'), txt('detail')
     d.back(); time.sleep(.6)
     assert '162,200원' in txt('cards'), txt('cards')
-    # ---- 설정: 홈 카드 끄기, 순서 (위로)
+    # ---- 설정: 홈 카드 끄기 (카드 순서는 설정에 없음)
     click('#set-btn'); time.sleep(.4)
-    assert vis('set-view') and vis('order-box')
+    assert vis('set-view') and '카드 순서' not in txt('set-view')
     click('[data-set="home"]'); time.sleep(1)
     with storage._db() as conn:
         assert conn.execute("SELECT home FROM card_settings WHERE user_id = ?", (me,)).fetchone()[0] == 0
-    click('#order [data-up="1"]'); time.sleep(1)
-    assert txt('order').startswith('하나 원더'), txt('order')
     click('[data-set="home"]'); time.sleep(1)
     d.save_screenshot(os.path.join(SHOTS, '7-settings.png'))
+    d.back(); time.sleep(.6)
+    # ---- 목록: '순서 바꾸기' → 둘째 카드 손잡이를 맨 위로 끌어 놓으면 저장, '완료'로 목록
+    assert vis('list-main') and vis('order-btn') and not vis('order-view')
+    click('#order-btn'); time.sleep(.3)
+    assert vis('order-view') and not vis('list-main') and txt('order-list').startswith('삼성'), txt('order-list')
+    grip = d.find_elements('css selector', '#order-list .oc .grip')[1]
+    ActionChains(d).click_and_hold(grip).pause(.1).move_by_offset(0, -30).pause(.1).move_by_offset(0, -40).pause(.1).release().perform()
+    time.sleep(.3)
+    d.save_screenshot(os.path.join(SHOTS, '7-order.png'))
+    time.sleep(1)
+    assert txt('order-list').startswith('하나 원더'), txt('order-list')
+    with storage._db() as conn:
+        assert conn.execute("SELECT name FROM cards WHERE user_id = ? ORDER BY position LIMIT 1", (me,)).fetchone()[0] == '하나 원더'
+    assert not overflow()
+    click('#order-done'); time.sleep(.3)
+    assert vis('list-main') and not vis('order-view') and js("return document.querySelector('#cards .cc b').textContent") == '하나 원더'
     # ---- 홈 탭: 이번 달 카드 실적
     d.get(BASE + '/yeye/'); time.sleep(2)
     assert vis('perf-card') and '하나 원더' in txt('perf-body') and '30만까지 137,800' in txt('perf-body'), txt('perf-body')
