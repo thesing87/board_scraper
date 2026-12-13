@@ -168,21 +168,26 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .mchip.to { background: #E3EDFC; color: #1D4E9E; }
 .mchip.chk { background: #E1F5EE; color: var(--green); }
 
-/* 카드 실적: 카드마다 한 줄 (이름 · 막대 · 남은 금액) */
-.pc { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; }
-.pc .n { width: 92px; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.pc .n i { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto; }
-.pc .pbar { flex: 1; height: 7px; border-radius: 999px; background: var(--soft); position: relative; overflow: hidden; }
-.pc .pbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: #FFD43B; }
-.pc .pbar i.done { background: #5DCAA5; }
-.pc .v { flex: 0 0 auto; min-width: 96px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pc .v b { color: var(--text); }
-.pc .v b.ok { color: #085041; }
-/* 카드 아래 혜택마다 한 줄 (이름 · 쓴 한도 막대 · 남은 한도) */
-.pcg { padding: 3px 0; }
+/* 카드 실적: 카드마다 두 줄 (칩·이름 · 다음 목표까지 남은 금액 / 구간 눈금 막대), 혜택마다 한 줄 */
+.pcg { padding: 9px 0 8px; }
+.pcg:first-child { padding-top: 2px; }
 .pcg + .pcg { border-top: 1px solid var(--divider); }
-.pc.ben { padding: 2px 0 4px 13px; }
-.pc.ben .n { display: block; width: 79px; font-size: 12px; font-weight: 400; color: var(--muted); }
-.pc.ben .pbar { height: 5px; }
-.pc.ben .pbar i { background: #378ADD; }
-.pc.ben .pbar i.out { background: #B4B2A9; }
+.pc { display: flex; align-items: center; gap: 7px; }
+.pc .chip { width: 20px; height: 14px; border-radius: 3px; flex: 0 0 auto; }
+.pc .n { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pc .v { flex: 0 0 auto; font-size: 13px; font-weight: 700; color: #854F0B; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc .v.ok { color: #0F6E56; }
+.pc .v.plain { color: var(--text); }
+.pbar { position: relative; border-radius: 999px; background: var(--soft); }
+.pbar i { position: absolute; left: 0; top: 0; bottom: 0; max-width: 100%; border-radius: 999px; background: #FFD43B; }
+.pbar.main { height: 9px; margin: 7px 0 4px; }
+.pbar.main i.done { background: #5DCAA5; }
+.pbar .tk { position: absolute; top: -2px; width: 2px; height: 13px; margin-left: -1px; background: #9AA0AA; border-radius: 1px; }
+.pb { display: flex; align-items: center; gap: 8px; padding: 4px 0 0 27px; font-size: 12.5px; }
+.pb .n { width: 84px; flex: 0 0 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pb .pbar { flex: 1; height: 6px; }
+.pb .pbar i { background: #378ADD; }
+.pb .pbar.out i { background: #B4B2A9; }
+.pb .pbar.off { background: none; border: 1px dashed #C9CDD4; }
+.pb .bv { flex: 0 0 auto; min-width: 84px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pb .bv b { color: var(--text); font-weight: 700; }

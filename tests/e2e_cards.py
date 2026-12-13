@@ -174,7 +174,7 @@ try:
         click('#e-save'); time.sleep(1.2)
         d.get(BASE + '/yeye/'); time.sleep(2)
         t = txt('perf-body')
-        assert '분식 10%' in t and ('한도 4,150원 남음' in t if on else '실적 부족' in t), t
+        assert '분식 10%' in t and ('4,150원 남음' in t if on else '실적 부족' in t), t
         assert '통신비' not in t                  # 한도 없는 혜택은 안 나옴
         js("document.getElementById('perf-card').scrollIntoView({block: 'center'})")
         d.save_screenshot(os.path.join(SHOTS, f'10-home-{int(on)}.png'))
