@@ -1,5 +1,4 @@
-"""카드 '지금 쓸 카드'와 실적 마감 알림 (cards.pick · cards.deadline_due): 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드,
-마감 3일 전부터 아침 9시가 지나 10만 원 이하 남은 카드를 내 휴대폰에 기간마다 한 번, 설정에서 끄기, 남의 휴대폰엔 안 감"""
+"""카드 실적 마감 알림 (cards.deadline_due): 마감 3일 전부터 아침 9시가 지나 10만 원 이하 남은 카드를 내 휴대폰에 기간마다 한 번, 설정에서 끄기, 남의 휴대폰엔 안 감"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
@@ -70,44 +69,9 @@ put('지은', '2027-03-02', 310000, '신한카드')     # 30만 채움
 put('지은', '2027-03-03', 150000, '현대카드')     # 30만까지 150,000원 (마감은 같고 더 많이 남음)
 
 
-def current(user, today):
-    with storage._db() as conn:
-        return cards._current(cards._cards(conn, uid[user]), cards._pays(conn, uid[user]), today)
-
-
-# ---- 지금 쓸 카드: 못 채운 카드 중 마감이 가까운 것, 같으면 남은 금액이 적은 것. 채운 카드는 안 고름
-p = cards.pick(current('지은', date(2027, 3, 11)))
-assert (p['id'], p['left'], p['next'], p['days'], p['end'], p['note'], p['basis']) == (samsung, 38000, 500000, 3, '2027-03-14', '통신비', 'prev'), p
-assert p['benefits'] == ['통신비'], p
-# 신한(3/31 마감)만 못 채웠으면 신한, 모두 채웠으면 없음
-put('지은', '2027-03-04', 200000, '삼성카드')
-put('지은', '2027-03-05', 200000, '현대카드')
-p = cards.pick(current('지은', date(2027, 3, 11)))
-assert p is None, p        # 삼성 66.2만·현대 35만 모두 채움, 신한도 채움
-# 새 기간(3/15~4/14)엔 삼성·현대 모두 30만까지 30만 원, 마감도 같아 카드 순서대로 삼성. 신한(3월)은 채움
-p = cards.pick(current('지은', date(2027, 3, 21)))
-assert (p['id'], p['left'], p['days'], p['note']) == (samsung, 300000, 24, '커피 30%'), p
-with storage._db() as conn, conn:
-    conn.execute("DELETE FROM card_payments")
-put('지은', '2027-03-01', 462000, '삼성카드')
-put('지은', '2027-03-03', 150000, '현대카드')
-put('지은', '2027-03-02', 310000, '신한카드')
-# 마감이 가까운 카드가 먼저: 신한(3/31)이 1만 원만 남아도 3/14 마감인 현대(15만 원)를 고름
-with storage._db() as conn, conn:
-    conn.execute("DELETE FROM card_payments WHERE card = '삼성카드'")
-    conn.execute("UPDATE card_payments SET amount = 290000 WHERE card = '신한카드'")
-assert cards.pick(current('지은', date(2027, 3, 11)))['id'] == hyundai
-# 같은 마감이면 남은 금액이 적은 카드
-put('지은', '2027-03-01', 462000, '삼성카드')
-assert cards.pick(current('지은', date(2027, 3, 11)))['id'] == samsung
-with storage._db() as conn, conn:
-    conn.execute("UPDATE card_payments SET amount = 310000 WHERE card = '신한카드'")
-assert cards.pick([]) is None
-
-# ---- 화면(카드 탭)에는 이번 달일 때만 pick이 옴 (오늘 날짜로 셈)
+# ---- 카드 탭에 '지금 쓸 카드'는 더 보내지 않음
 code, d = call('/api/ledger/cards', cookie=jieun)
-assert code == 200 and 'pick' in d and d['settings']['deadline'] is True, d
-assert call(f"/api/ledger/cards?month=2020-01", cookie=jieun)[1]['pick'] is None
+assert code == 200 and 'pick' not in d and d['settings']['deadline'] is True, d
 
 # ---- 마감 알림: 휴대폰이 없으면 보내지 않고 기억도 안 함
 assert cards.deadline_due(datetime(2027, 3, 11, 9, 30)) == []

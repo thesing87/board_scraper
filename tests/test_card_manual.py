@@ -131,7 +131,7 @@ assert manual(jieun, samsung, 480000)[0] == 200
 s = card(jieun, samsung)['summary']
 assert (s['perf'], s['manual']['after_count'], s['left']) == (480000, 0, 20000), s
 
-# ---- 홈 카드 · 지금 쓸 카드 · 마감 알림도 맞춘 금액으로
+# ---- 홈 카드 · 마감 알림도 맞춘 금액으로
 h = next(x for x in cards.home({'id': uid['지은']})['cards'] if x['id'] == samsung)
 assert (h['perf'], h['left']) == (480000, 20000), h
 with storage._db() as conn:

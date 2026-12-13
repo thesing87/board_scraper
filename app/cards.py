@@ -37,8 +37,6 @@
   카드 목록에는 카드마다 RECENT_DISCOUNT_DAYS일 안에 온 가장 최근 할인 알림 한 줄 (recent_discount, '새로'는 화면이 기억)
 - 어림 할인 (pay_estimates): 할인 알림이 안 온 결제는 지금 받는 혜택의 할인율·월 한도로 어림해 결제마다 est_discount
   (하나카드처럼 할인 알림이 없는 카드도 목록·카드 화면에 '할인 약 N원 (어림)')
-- 지금 쓸 카드 (pick): 이번 기간에 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (같으면 남은 금액이 적은 카드)
-  그 실적을 채우면 받는 것(benefits)은 혜택 이름, 그 실적에 혜택이 없으면 구간 메모 (둘 다 붙이지 않음)
 - 실적 마감 알림: 마감 DEADLINE_DAYS일 전부터 DEADLINE_HOUR시 넘어, 다음 실적까지 DEADLINE_LEFT원 이하 남은 카드를 내 휴대폰에
   한 번 (기간마다 카드마다 한 번, card_deadline_sent). '가계부 변경 알림'을 켠 휴대폰으로, 그 알림 칸(ledger_change)에
 - 예전 '카드 혜택 한도'(/card/, 삼성카드 메일) 기록은 card_benefits 등에 그대로 두고 더 쓰지 않음
@@ -572,25 +570,6 @@ def goal_note(card, goal):
     return ' · '.join(goal_benefits(card, goal))
 
 
-def pick(items):
-    """지금 쓸 카드: [(카드, 이번 기간 요약)] 중 아직 다음 실적을 못 채운 카드에서 마감이 가장 가깝고,
-    같으면 남은 금액이 적은 카드 (그래도 같으면 카드 순서). 없으면 None"""
-    best = None
-    for pos, (c, s) in enumerate(items):
-        d = days_to_end(s)
-        if not s['next'] or d is None:
-            continue
-        key = (d, s['left'], pos)
-        if best is None or key < best[0]:
-            best = (key, c, s)
-    if not best:
-        return None
-    _, c, s = best
-    return {'id': c['id'], 'name': c['name'], 'color': c['color'], 'perf': s['perf'], 'next': s['next'], 'left': s['left'],
-            'end': s['end'], 'days': days_to_end(s), 'note': goal_note(c, s['next']), 'benefits': goal_benefits(c, s['next']),
-            'basis': c['basis']}
-
-
 def pay_estimates(card, s, pays, notice_disc, early=None):
     """할인 알림이 안 온 결제마다 혜택 설정(할인율·월 한도)으로 어림한 할인 {결제 id: 할인 금액}.
     지금 받는 혜택(요약의 보이는 단계, 실적을 채운 것)만, 가게를 정한 혜택 먼저 (할인 알림을 혜택에 붙일 때와 같이).
@@ -738,7 +717,6 @@ def state(user, month=None):
                                                     for p in mine]})
     first, last = f'{month}-01', f'{_shift_month(month, 1)}-01'
     return {'month': month, 'today': today.isoformat(), 'cards': out, 'settings': settings, 'card_names': names, 'colors': list(COLORS),
-            'pick': pick([(c, c['summary']) for c in out]) if current else None,
             'loose': [_pay_dict(p) for p in loose if first <= p['used_on'] < last]}
 
 

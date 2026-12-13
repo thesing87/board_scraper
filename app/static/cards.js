@@ -5,7 +5,6 @@
 // - 금액 맞추기(카드 설정 맨 위, 그 달): 카드사 앱의 '지금까지 쓴 금액'을 넣으면 그 기간 실적은 그 금액 + 넣은 뒤 결제,
 //   혜택마다 '받은 할인'을 넣으면 그 혜택 할인은 그 금액 + 넣은 뒤 결제로 어림한 할인 (서버 cards.set_manual).
 //   카드 설정의 '저장'으로 함께 저장, '알림으로 되돌리기'는 바로. 카드 하나 화면에는 넣은 금액과 그 뒤 결제만 보임
-// - 목록 맨 위 '지금 쓸 카드'(이번 달만): 아직 다음 실적을 못 채운 카드 중 마감이 가장 가까운 카드 (서버 cards.pick)
 // - 목록의 '받은 할인' 줄(이번 달만): 카드마다 3일 안에 온 가장 최근 카드사 할인 알림 (서버 recent_discount).
 //   그 카드를 열어 보기 전까지 '새로' (본 할인 알림 id를 이 기기 localStorage cards_seen_discount에 카드마다)
 // - 목록의 '최근 실적' 줄(이번 달만): 카드마다 3일 안의 가장 최근 결제가 실적에 더한 금액 (서버 payments[].perf)
@@ -275,26 +274,9 @@
                     <span class="cc-used"><b>${won(c.summary.perf)}원</b><small>실적 · ${c.summary.manual ? '직접 맞춤' : `${c.summary.count}건`}</small></span></div>
                 ${recentPerf(c)}${recentDiscount(c)}<div class="cc-body">${perfBody(c, false)}</div></button>`).join('');
         }
-        $('pick').innerHTML = pickHtml(d.pick);
         const n = d.loose.length;
         $('loose-note').innerHTML = n && cards.length ? `<p class="loose-note">카드에 안 붙은 결제 ${n}건 — <button type="button" id="go-loose">골라서 붙이기</button></p>` : '';
     }
-    function pickHtml(p) {
-        if (!p) return '';
-        const day = p.days === 0 ? '오늘 마감' : `D-${p.days}`;
-        const pct = Math.min(100, p.perf / Math.max(p.next, 1) * 100);
-        // 마감일은 D-n 표시로 보이니 문장에서 빼고, 혜택은 이름마다 꼬리표로
-        const bens = (p.benefits || []).map(n => `<em>${esc(n)}</em>`).join('');
-        return `<button type="button" class="pick" data-card="${p.id}"><small>지금 쓸 카드</small>
-            <span class="pick-head"><span class="chip-ic" style="background:${esc(p.color)}"></span><b>${esc(p.name)}</b><span class="pill need">${day}</span></span>
-            <span class="pick-bar"><i style="width:${pct}%"></i></span>
-            <span class="pick-main"><b>${won(p.left)}원</b> 더 쓰면 ${short(p.next)} 실적</span>
-            ${bens ? `<span class="pick-bens"><span>${p.basis === 'prev' ? '다음 달' : '이번 달'}</span>${bens}</span>` : ''}</button>`;
-    }
-    $('pick').addEventListener('click', e => {
-        const c = e.target.closest('[data-card]');
-        if (c) go(`#c${c.dataset.card}`);
-    });
     $('cards').addEventListener('click', e => {
         const c = e.target.closest('[data-card]');
         if (c) go(`#c${c.dataset.card}`);
