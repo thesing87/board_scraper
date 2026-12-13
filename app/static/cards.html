@@ -41,6 +41,7 @@
         <div id="app" hidden>
             <!-- 카드 목록 (이번 달) -->
             <div id="list-view">
+              <div id="list-main">
                 <div class="top">
                     <b>내 카드 <span class="me" id="me"></span></b>
                     <span class="month"><button type="button" class="mbtn" id="prev" aria-label="이전 달">‹</button><span id="month-label"></span><button type="button" class="mbtn" id="next" aria-label="다음 달">›</button></span>
@@ -49,7 +50,14 @@
                 <div class="sum" id="sum"></div>
                 <div id="cards"></div>
                 <div id="loose-note"></div>
-                <button type="button" class="add-card" id="add-btn">＋ 카드 더하기</button>
+                <div class="list-acts"><button type="button" class="add-card" id="add-btn">＋ 카드 더하기</button><button type="button" class="add-card order-btn" id="order-btn">↕ 순서 바꾸기</button></div>
+              </div>
+              <!-- 카드 순서 바꾸기: 손잡이를 끌어 놓으면 바로 저장 -->
+              <div id="order-view" hidden>
+                <div class="top"><b>카드 순서</b><button type="button" class="primary small" id="order-done">완료</button></div>
+                <p class="hint">손잡이(≡)를 잡고 끌어서 옮겨요. 이름이 겹치는 결제는 위에 있는 카드로 세요.</p>
+                <div id="order-list"></div>
+              </div>
                 <p class="msg" id="list-msg" role="alert"></p>
             </div>
 
@@ -124,10 +132,6 @@
                     <div class="lbl">홈</div>
                     <label class="tog"><span>홈 화면에 이번 달 카드 실적 보이기</span><input type="checkbox" class="sw" data-set="home"></label>
                     <p class="hint in-app-only">위쪽 '카드' 탭은 홈 › 설정에서 숨길 수 있어요.</p>
-                </section>
-                <section class="box" id="order-box">
-                    <div class="lbl first">카드 순서 <small>이름이 겹치는 결제는 위에 있는 카드로 세요</small></div>
-                    <div id="order"></div>
                 </section>
                 <p class="msg" id="set-msg" role="alert"></p>
             </div>
