@@ -737,7 +737,8 @@ def _home_benefits(s):
 
 
 def home(user):
-    """홈 탭 카드: 실적을 정한 카드마다 이번 기간 실적·남은 금액과 혜택별 남은 한도 (홈 카드를 껐거나 카드가 없으면 None)"""
+    """홈 탭 카드: 실적을 정한 카드마다 이번 기간 실적·남은 금액, 막대 눈금(goals)·목표를 하나라도 채웠는지(reached)와
+    혜택별 남은 한도 (홈 카드를 껐거나 카드가 없으면 None)"""
     today = date.today()
     with _db() as conn:
         if not _settings(conn, user['id'])['home']:
@@ -751,7 +752,8 @@ def home(user):
         mine = [p for p in pays if match_card(cards, p) == c['id']]
         s = summary(c, mine, month_of(c, today), today)
         items.append({'id': c['id'], 'name': c['name'], 'color': c['color'], 'perf': s['perf'], 'next': s['next'], 'left': s['left'],
-                      'top': s['top'], 'done': bool(s['goals']) and s['next'] is None, 'benefits': _home_benefits(s)})
+                      'top': s['top'], 'goals': s['goals'], 'reached': bool(s['reached']),
+                      'done': bool(s['goals']) and s['next'] is None, 'benefits': _home_benefits(s)})
     return {'cards': items}
 
 

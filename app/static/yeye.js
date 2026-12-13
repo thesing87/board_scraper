@@ -285,19 +285,21 @@
         st.perfShown = !!(pc && pc.cards && pc.cards.length);
         if (!st.perfShown) return;
         const short = n => n >= 10000 && n % 1000 === 0 ? `${n / 10000}만` : won(n);
+        // 카드마다 두 줄 (칩·이름 · 다음 목표까지 남은 금액 / 구간 눈금이 있는 막대), 그 아래 혜택마다 한 줄 (이름 · 한도 막대 · 남은 한도)
         $('perf-body').innerHTML = pc.cards.map(c => {
-            const goal = c.next || c.top;
-            const pct = goal ? Math.min(100, c.perf / goal * 100) : 0;
-            const v = c.done ? '<b class="ok">채움 ✓</b>' : c.next ? `${short(c.next)}까지 <b>${won(c.left)}</b>` : `<b>${won(c.perf)}원</b>`;
+            const top = Math.max(c.top || 0, 1), goals = c.goals || [];
+            const pct = goals.length ? Math.min(100, c.perf / top * 100) : 0;
+            const ticks = goals.slice(0, -1).map(g => `<span class="tk" style="left:${g / top * 100}%"></span>`).join('');
+            const v = c.done ? '<span class="v ok">채움 ✓</span>' : c.next ? `<span class="v">${short(c.next)}까지 ${won(c.left)}원</span>` : `<span class="v plain">${won(c.perf)}원</span>`;
             const bens = (c.benefits || []).map(b => {
-                // 이용금액 한도 혜택(스타벅스 등)은 카드 탭처럼 이용금액 / 이용 한도로, 그 밖에는 받은 할인 / 할인 한도로
-                const what = b.spend ? '이용 한도' : '한도';
-                const bv = !b.active ? '실적 부족' : b.left ? `${what} <b>${won(b.left)}원</b> 남음` : `${what} 다 씀`;
-                const w = b.active ? Math.min(100, (b.used ?? b.discount) / b.limit * 100) : 0;
-                return `<div class="pc ben"><span class="n">${esc(b.name)}</span><span class="pbar"><i class="${b.left ? '' : 'out'}" style="width:${w}%"></i></span><span class="v">${bv}</span></div>`;
+                // 받는 중: 파랑(받은 할인 또는 쓴 이용금액 / 한도) · 다 씀: 회색으로 꽉 참 · 실적 부족: 점선 빈 막대
+                const st = !b.active ? 'off' : b.left ? '' : 'out';
+                const w = !b.active ? 0 : b.left ? Math.min(100, (b.used ?? b.discount) / b.limit * 100) : 100;
+                const bv = !b.active ? '실적 부족' : b.left ? `<b>${won(b.left)}원</b> 남음` : '다 씀';
+                return `<div class="pb"><span class="n">${esc(b.name)}</span><span class="pbar ${st}"><i style="width:${w}%"></i></span><span class="bv">${bv}</span></div>`;
             }).join('');
-            return `<div class="pcg"><div class="pc"><span class="n"><i style="background:${esc(c.color)}"></i>${esc(c.name)}</span>
-                <span class="pbar"><i class="${c.done ? 'done' : ''}" style="width:${goal ? pct : 0}%"></i></span><span class="v">${v}</span></div>${bens}</div>`;
+            return `<div class="pcg"><div class="pc"><i class="chip" style="background:${esc(c.color)}"></i><span class="n">${esc(c.name)}</span>${v}</div>
+                ${goals.length ? `<div class="pbar main"><i class="${c.reached ? 'done' : ''}" style="width:${pct}%"></i>${ticks}</div>` : ''}${bens}</div>`;
         }).join('');
     }
 
