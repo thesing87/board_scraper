@@ -5,7 +5,8 @@
 // - 금액 맞추기(카드 설정 맨 위, 그 달): 카드사 앱의 '지금까지 쓴 금액'을 넣으면 그 기간 실적은 그 금액 + 넣은 뒤 결제,
 //   혜택마다 '받은 할인'을 넣으면 그 혜택 할인은 그 금액 + 넣은 뒤 결제로 어림한 할인 (서버 cards.set_manual).
 //   카드 설정의 '저장'으로 함께 저장, '알림으로 되돌리기'는 바로. 카드 하나 화면에는 넣은 금액과 그 뒤 결제만 보임
-// - 목록 아래 '순서 바꾸기': 카드마다 손잡이를 끌어 순서를 바꾸면 바로 저장 (서버 cards.reorder, 이름이 겹치면 위 카드로 셈)
+// - 제목 줄 ＋ 카드 더하기 · ↕ 순서 바꾸기 · 톱니 설정. 순서 바꾸기는 목록 자리에서 카드가 이름·막대 한 칸으로 줄고,
+//   손잡이를 끌어 놓으면 바로 저장 (서버 cards.reorder, 이름이 겹치면 위 카드로 셈)
 // - 목록의 '받은 할인' 줄(이번 달만): 카드마다 3일 안에 온 가장 최근 카드사 할인 알림 (서버 recent_discount).
 //   그 카드를 열어 보기 전까지 '새로' (본 할인 알림 id를 이 기기 localStorage cards_seen_discount에 카드마다)
 // - 목록의 '최근 실적' 줄(이번 달만): 카드마다 3일 안의 가장 최근 결제가 실적에 더한 금액 (서버 payments[].perf)
@@ -280,8 +281,8 @@
         $('loose-note').innerHTML = n && cards.length ? `<p class="loose-note">카드에 안 붙은 결제 ${n}건 — <button type="button" id="go-loose">골라서 붙이기</button></p>` : '';
         $('order-btn').hidden = cards.length < 2;
         if (cards.length < 2) st.ordering = false;
-        $('list-main').hidden = st.ordering;
-        $('order-view').hidden = !st.ordering;
+        for (const id of ['list-top', 'sum', 'loose-note']) $(id).hidden = st.ordering;
+        for (const id of ['order-top', 'order-hint']) $(id).hidden = !st.ordering;
         if (st.ordering) renderOrder();
     }
     $('cards').addEventListener('click', e => {
@@ -295,9 +296,11 @@
     // ==========================================
     // 카드 순서 바꾸기: 손잡이를 끌어 놓으면 그 순서로 저장 (서버 cards.reorder)
     // ==========================================
+    // 목록 자리에서 카드마다 이름·실적 금액·손잡이 한 줄과 실적 막대(눈금 글자 없이)만
     function renderOrder() {
-        $('order-list').innerHTML = st.data.cards.map(c => `<div class="oc" data-id="${c.id}"><span class="chip-ic" style="background:${esc(c.color)}"></span>
-            <span class="oc-name">${esc(c.name)}</span><span class="grip" aria-label="${esc(c.name)} 옮기기" role="button">≡</span></div>`).join('');
+        $('cards').innerHTML = st.data.cards.map(c => `<div class="oc" data-id="${c.id}"><div class="oc-head"><span class="chip-ic" style="background:${esc(c.color)}"></span>
+            <span class="oc-name">${esc(c.name)}</span><span class="oc-used">${won(c.summary.perf)}원</span><span class="grip" aria-label="${esc(c.name)} 옮기기" role="button">≡</span></div>
+            ${c.summary.goals.length ? amountBar(c.summary) : ''}</div>`).join('');
     }
     function setOrdering(on) {
         st.ordering = on;
@@ -307,15 +310,15 @@
     }
     $('order-btn').addEventListener('click', () => setOrdering(true));
     $('order-done').addEventListener('click', () => setOrdering(false));
-    $('order-list').addEventListener('pointerdown', e => {
-        const grip = e.target.closest('.grip');
+    $('cards').addEventListener('pointerdown', e => {
+        const grip = st.ordering && e.target.closest('.grip');
         if (!grip || st.busy) return;
         e.preventDefault();
         startOrderDrag(grip.closest('.oc'), grip, e);
     });
     // 끄는 카드는 손가락을 따라 떠 있고, 놓을 자리는 점선 칸으로 보임 (다른 카드의 가운데를 넘으면 그 앞뒤로)
     function startOrderDrag(row, grip, e) {
-        const list = $('order-list'), rect = row.getBoundingClientRect(), grabY = e.clientY - rect.top;
+        const list = $('cards'), rect = row.getBoundingClientRect(), grabY = e.clientY - rect.top;
         const before = [...list.children].map(r => r.dataset.id).join();
         const ph = document.createElement('div');
         ph.className = 'oc-ph';

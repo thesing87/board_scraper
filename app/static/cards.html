@@ -41,23 +41,19 @@
         <div id="app" hidden>
             <!-- 카드 목록 (이번 달) -->
             <div id="list-view">
-              <div id="list-main">
-                <div class="top">
+                <div class="top" id="list-top">
                     <b>내 카드 <span class="me" id="me"></span></b>
                     <span class="month"><button type="button" class="mbtn" id="prev" aria-label="이전 달">‹</button><span id="month-label"></span><button type="button" class="mbtn" id="next" aria-label="다음 달">›</button></span>
-                    <button type="button" class="ibtn" id="set-btn" aria-label="카드 설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
+                    <button type="button" class="ibtn" id="add-btn" aria-label="카드 더하기" title="카드 더하기"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+                    <button type="button" class="ibtn" id="order-btn" aria-label="카드 순서 바꾸기" title="순서 바꾸기"><svg viewBox="0 0 24 24"><path d="M8 20V4M4 8l4-4 4 4M16 4v16M12 16l4 4 4-4"/></svg></button>
+                    <button type="button" class="ibtn" id="set-btn" aria-label="카드 설정" title="카드 설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
                 </div>
+                <!-- 순서 바꾸기 중: 카드가 이름·금액·막대 한 칸으로 줄고, 손잡이를 끌어 놓으면 바로 저장 -->
+                <div class="top" id="order-top" hidden><b>카드 순서</b><button type="button" class="primary small" id="order-done">완료</button></div>
+                <p class="hint" id="order-hint" hidden>손잡이(≡)를 잡고 끌어서 옮기면 바로 저장돼요. 이름이 겹치는 결제는 위에 있는 카드로 세요.</p>
                 <div class="sum" id="sum"></div>
                 <div id="cards"></div>
                 <div id="loose-note"></div>
-                <div class="list-acts"><button type="button" class="add-card" id="add-btn">＋ 카드 더하기</button><button type="button" class="add-card order-btn" id="order-btn">↕ 순서 바꾸기</button></div>
-              </div>
-              <!-- 카드 순서 바꾸기: 손잡이를 끌어 놓으면 바로 저장 -->
-              <div id="order-view" hidden>
-                <div class="top"><b>카드 순서</b><button type="button" class="primary small" id="order-done">완료</button></div>
-                <p class="hint">손잡이(≡)를 잡고 끌어서 옮겨요. 이름이 겹치는 결제는 위에 있는 카드로 세요.</p>
-                <div id="order-list"></div>
-              </div>
                 <p class="msg" id="list-msg" role="alert"></p>
             </div>
 
