@@ -11,6 +11,11 @@
 2. 그날 그 말이 들어간 제목 비율 ÷ 지난 14일 비율 = 배수. 제목 수가 날마다 달라 횟수 대신 비율로 견줌
 3. 그날 MIN_COUNT번 넘게, MIN_RATIO배 넘게 늘었고, 한 사람이 절반 넘게 쓴 게 아니면 '급상승'
 4. 긴 묶음이 짧은 말을 거의 다 품으면 긴 쪽만 ('쿼카 웃음' ⊃ '쿼카')
+
+뜻 풀이 (GEMINI_API_KEY가 있을 때, gemini.py)
+- 3시간마다와 밤 요약 직전에, 아직 풀이가 없는(또는 NOTE_KEEP_DAYS 지난) 급상승 말을 모아 한 번에 물음
+- 말과 그 말이 들어간 오늘 제목 몇 개만 보냄. 밈/화제(뉴스·사건)/기타 구분, 뜻·유래 한 줄, 짐작인지
+- 화제로 갈린 말은 순위에서 빼고 '오늘의 화제'로 따로 보여 줌. 실패하면 풀이 없이 통계만
 """
 import html
 import json
@@ -26,6 +31,7 @@ from email.utils import parsedate_to_datetime
 import requests
 from bs4 import BeautifulSoup
 
+import gemini
 from config import log_msg, short_err, DDNS_URL, MEMES, MEME_DIGEST_HOUR
 from notifier import _configured, _html_base, _send_html
 from storage import _db, _now, get_meta, set_meta
@@ -42,6 +48,7 @@ TREND_SOURCE = 'gtrend'
 TREND_URL = 'https://trends.google.com/trending/rss?geo=KR'
 DC_EVERY_SECONDS = 30 * 60
 TREND_EVERY_SECONDS = 3 * 60 * 60
+EXPLAIN_EVERY_SECONDS = 3 * 60 * 60
 LOOP_SECONDS = 60
 # 평소에 한 번에 넘겨 보는 최대 쪽 수 (한 쪽 50개, 실베는 하루 300개 안팎)
 DC_MAX_PAGES = 5
@@ -81,6 +88,42 @@ NEAR_MISS_MAX = 8
 # 텔레그램 메시지 한도(4096자) 안에서 넉넉히
 MAX_LENGTH = 3800
 
+# ---- 뜻 풀이
+# 한 번에 물어보는 말 수, 말마다 보내는 제목 수
+EXPLAIN_MAX_TERMS = 10
+EXPLAIN_TITLES = 8
+# 풀이를 이만큼 지나면 다시 물음 (뜻이 바뀌거나 새 일로 다시 뜰 수 있어서)
+NOTE_KEEP_DAYS = 7
+ISSUES_IN_DIGEST = 4
+NOTE_KINDS = ('meme', 'issue', 'other')
+NOTE_SCHEMA = {
+    'type': 'ARRAY',
+    'items': {
+        'type': 'OBJECT',
+        'properties': {
+            'term': {'type': 'STRING'},
+            'kind': {'type': 'STRING', 'enum': list(NOTE_KINDS)},
+            'meaning': {'type': 'STRING'},
+            'origin': {'type': 'STRING'},
+            'sure': {'type': 'BOOLEAN'},
+        },
+        'required': ['term', 'kind', 'meaning', 'origin', 'sure'],
+        'propertyOrdering': ['term', 'kind', 'meaning', 'origin', 'sure'],
+    },
+}
+NOTE_PROMPT = """너는 한국 인터넷 커뮤니티의 유행어를 짧게 풀어 주는 도우미야.
+아래는 오늘 디시인사이드 인기글 제목에서 평소보다 갑자기 많이 나온 말과, 그 말이 들어간 실제 제목들이야.
+말마다 다음을 JSON 배열로 답해 줘 (말 순서 그대로, term은 받은 말 그대로).
+- kind: 인터넷 밈·유행어·커뮤니티에서 도는 농담·짤·캐릭터·게임/방송 속 유행이면 "meme",
+  정치·사회·경제·연예·스포츠 뉴스나 사건·사고, 특정 인물의 소식이면 "issue", 둘 다 아니면 "other"
+- meaning: 이 말이 무슨 뜻이고 무엇을 가리키는지 40자 안의 한국어 한 문장 (issue면 무슨 일인지)
+- origin: 어디서 나왔거나 왜 오늘 많이 나오는지 60자 안의 한국어 한 문장. 모르면 빈 문자열
+- sure: 원래 알던 말이면 true, 제목만 보고 짐작했으면 false
+지어내지 말고, 모르면 제목에서 짐작해 sure를 false로 해. 실존 인물에 대한 근거 없는 비난은 쓰지 마.
+
+"""
+
+
 TAG_RE = re.compile(r'^\s*\[([^\]]{1,12})\]\s*')
 # 제목 앞뒤에 붙는 안내 말머리: (스압) [데이터] 등
 NOTE_RE = re.compile(r'[\(\[](?:약?스압|약?스포|데이터|후방|ㅇㅎ|혐|브금|bgm|BGM|gif|GIF|움짤|펌|짤|영상|사진|\d+장|\d+)[^\)\]]{0,6}[\)\]]')
@@ -108,7 +151,7 @@ NEWS_RE = re.compile(r'^\W{0,2}(?:속보|단독|긴급|뉴스|기사|오피셜)|
 
 _lock = threading.Lock()
 _cache = {}
-_last_run = {'dc': 0.0, TREND_SOURCE: 0.0}
+_last_run = {'dc': 0.0, TREND_SOURCE: 0.0, 'explain': 0.0}
 
 
 # ==========================================
@@ -423,8 +466,8 @@ def _dedupe(items):
     return [x['term'] for x in sorted(items, key=_score, reverse=True) if x['term'] not in dropped]
 
 
-def analyze(day=None):
-    """그날의 밈 후보 (화면·텔레그램 공통)"""
+def _analyze(day=None):
+    """그날의 급상승 말 계산 (풀이 없이, 모은 제목이 그대로면 기억해 둔 결과)"""
     day = day or date.today().isoformat()
     d = date.fromisoformat(day)
     with _db() as conn:
@@ -514,6 +557,18 @@ def analyze(day=None):
     return result
 
 
+def analyze(day=None):
+    """그날의 밈 후보 (화면·텔레그램 공통): 계산 결과에 뜻 풀이를 붙이고, 화제로 갈린 말은 issues로 옮김"""
+    base = _analyze(day)
+    notes = load_notes([h['term'] for h in base['hot']] + [c['term'] for c in base['continuing']])
+    hot, issues = [], []
+    for h in base['hot']:
+        h = {**h, 'note': notes.get(h['term'])}
+        (issues if h['note'] and h['note']['kind'] == 'issue' else hot).append(h)
+    continuing = [{**c, 'note': notes.get(c['term'])} for c in base['continuing']]
+    return {**base, 'hot': hot, 'issues': issues, 'continuing': continuing, 'explain': gemini.configured(), 'status': status()}
+
+
 def _days_between(a, b):
     x, end = date.fromisoformat(a), date.fromisoformat(b)
     out = []
@@ -527,6 +582,82 @@ def oldest_day():
     with _db() as conn:
         row = conn.execute(f"SELECT MIN(day) FROM meme_titles WHERE source IN ({','.join('?' * len(DC_KEYS))})", DC_KEYS).fetchone()
     return row[0] if row else None
+
+
+# ==========================================
+# 뜻 풀이 (Gemini)
+# ==========================================
+def load_notes(terms):
+    """{말: 풀이}. 풀이는 {kind, meaning, origin, sure, model, asked_at}"""
+    terms = list(dict.fromkeys(terms))
+    if not terms:
+        return {}
+    with _db() as conn:
+        rows = conn.execute(f"SELECT * FROM meme_notes WHERE term IN ({','.join('?' * len(terms))})", terms).fetchall()
+    return {r['term']: {'kind': r['kind'], 'meaning': r['meaning'], 'origin': r['origin'], 'sure': bool(r['sure']),
+                        'model': r['model'], 'asked_at': r['asked_at']} for r in rows}
+
+
+def save_notes(items, model_name=''):
+    now = _now()
+    with _db() as conn, conn:
+        for x in items:
+            conn.execute("""
+                INSERT INTO meme_notes(term, kind, meaning, origin, sure, model, asked_at) VALUES(?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(term) DO UPDATE SET kind = excluded.kind, meaning = excluded.meaning, origin = excluded.origin,
+                    sure = excluded.sure, model = excluded.model, asked_at = excluded.asked_at
+            """, (x['term'], x['kind'], x['meaning'], x['origin'], int(x['sure']), model_name, now))
+
+
+def build_prompt(items):
+    """items: [{term, posts:[{title}]}]"""
+    parts = [NOTE_PROMPT]
+    for i, x in enumerate(items, 1):
+        parts.append(f"{i}. 말: {x['term']}")
+        parts += [f"   - {p['title']}" for p in x['posts'][:EXPLAIN_TITLES]]
+    return '\n'.join(parts)
+
+
+def _clean_note(answer, term):
+    kind = answer.get('kind') if answer.get('kind') in NOTE_KINDS else 'other'
+    meaning = ' '.join(str(answer.get('meaning') or '').split())[:80]
+    origin = ' '.join(str(answer.get('origin') or '').split())[:120]
+    return {'term': term, 'kind': kind, 'meaning': meaning, 'origin': origin, 'sure': bool(answer.get('sure'))}
+
+
+def explain_pending(day=None):
+    """그날 급상승 말 중 풀이가 없거나 오래된 말을 Gemini에 한 번에 물어 저장. 새로 저장한 개수"""
+    if not gemini.configured():
+        return 0
+    base = _analyze(day)
+    notes = load_notes([h['term'] for h in base['hot']])
+    cut = (datetime.now() - timedelta(days=NOTE_KEEP_DAYS)).strftime('%Y-%m-%d %H:%M:%S')
+    pending = [h for h in base['hot'] if h['term'] not in notes or notes[h['term']]['asked_at'] < cut][:EXPLAIN_MAX_TERMS]
+    if not pending:
+        return 0
+    answers, model_name = gemini.generate_json(build_prompt(pending), NOTE_SCHEMA)
+    if not isinstance(answers, list):
+        raise gemini.GeminiError('답이 목록이 아님')
+    by_term = {str(a.get('term') or '').strip(): a for a in answers if isinstance(a, dict)}
+    saved = []
+    for i, h in enumerate(pending):
+        # 말을 바꿔 적어 보내는 일이 있어, 같은 말이 없으면 같은 순서의 답을 씀
+        a = by_term.get(h['term']) or (answers[i] if i < len(answers) and isinstance(answers[i], dict) else None)
+        if a and (a.get('meaning') or '').strip():
+            saved.append(_clean_note(a, h['term']))
+    save_notes(saved, model_name)
+    return len(saved)
+
+
+def _explain(day=None):
+    try:
+        added = explain_pending(day)
+        _set_status(gemini={'at': _now(), 'added': added, 'error': ''})
+        if added:
+            log_msg(f"[밈] 뜻 풀이 {added}개")
+    except Exception as e:
+        _set_status(gemini={'at': _now(), 'added': 0, 'error': short_err(e)})
+        log_msg(f"[밈] 뜻 풀이 실패: {short_err(e)}", "WARN")
 
 
 # ==========================================
@@ -551,7 +682,8 @@ def build_message(result):
     if not result['baseline_days'] or not result['titles']:
         return None
     hot, cont, cool = result['hot'][:TOP_IN_DIGEST], result['continuing'][:3], result['cooling'][:2]
-    if not (hot or cont or cool):
+    issues = result.get('issues', [])[:ISSUES_IN_DIGEST]
+    if not (hot or issues or cont or cool):
         return None
     esc = html.escape
     d = date.fromisoformat(result['day'])
@@ -562,16 +694,24 @@ def build_message(result):
         compare += ' (아직 기록이 짧아 부정확할 수 있어요)'
     note = f"디시 제목 {result['titles']:,}개 · {compare}"
     if not hot:
-        note += ' · 오늘은 새로 뜬 말이 없어요'
+        note += ' · 밈으로 보이는 말은 없어요' if issues else ' · 오늘은 새로 뜬 말이 없어요'
     lines.append(f"<i>{esc(note)}</i>")
     for i, h in enumerate(hot, 1):
         badge = ' 🆕' if h['new'] else ''
         where = _where(h)
         lines += ['', f"<b>{i}. {esc(h['term'])}</b>{badge}  ×{h['ratio']:g}",
                   f"  오늘 {h['count']}회" + (f" · {esc(where)}" if where else '')]
+        note = h.get('note')
+        if note and note['meaning']:
+            lines.append(f"  💬 {esc(note['meaning'])}" + ('' if note['sure'] else ' (추정)'))
+            if note['origin']:
+                lines.append(f"  ↳ {esc(note['origin'])}")
         for p in h['posts'][:2]:
             title = esc(p['title'] if len(p['title']) <= 40 else p['title'][:39] + '…')
             lines.append(f"  · <a href=\"{esc(p['link'], quote=True)}\">{title}</a>" if p['link'] else f"  · {title}")
+    if issues:
+        lines += ['', '📰 <b>오늘의 화제</b> (밈 아님)']
+        lines += [f"· {esc(x['term'])} — {esc(x['note']['meaning'])}" for x in issues]
     if cont:
         lines += ['', '📈 <b>계속 뜨는 중</b>'] + [f"· {esc(c['term'])} {c['days']}일째 · 오늘 {c['count']}회" for c in cont]
     if cool:
@@ -592,6 +732,8 @@ def send_if_due(now=None):
     if now.hour < MEME_DIGEST_HOUR or get_meta(DIGEST_META) == today:
         return False
     set_meta(DIGEST_META, today)
+    if gemini.configured():
+        _explain(today)   # 요약 직전에 새로 뜬 말도 풀어 둠
     text = build_message(analyze(today))
     if not text:
         log_msg("[밈] 오늘은 보낼 말이 없음 → 생략", "DEBUG")
@@ -632,6 +774,9 @@ def run_once(now_ts=None):
     if now_ts - _last_run[TREND_SOURCE] >= TREND_EVERY_SECONDS:
         _last_run[TREND_SOURCE] = now_ts
         _collect(TREND_SOURCE, collect_trends)
+    if gemini.configured() and now_ts - _last_run['explain'] >= EXPLAIN_EVERY_SECONDS:
+        _last_run['explain'] = now_ts
+        _explain()
     if _configured():
         send_if_due()
 

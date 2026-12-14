@@ -145,6 +145,10 @@ FM_DIGEST = os.environ.get('FM_DIGEST', '1').strip() != '0'
 # MEMES=0이면 모으지도 보내지도 않음. MEME_DIGEST_HOUR(시)가 지난 뒤 그날 요약을 텔레그램으로 한 번
 MEMES = os.environ.get('MEMES', '1').strip() != '0'
 MEME_DIGEST_HOUR = int(os.environ.get('MEME_DIGEST_HOUR', 21))
+# 밈 뜻 풀이 (gemini.py): Google AI Studio에서 받은 Gemini API 키. 없으면 풀이 없이 통계만.
+# GEMINI_MODEL을 비워 두면 쓸 수 있는 최신 Flash 모델을 골라 씀
+GEMINI_API_KEY = (os.environ.get('GEMINI_API_KEY') or '').strip()
+GEMINI_MODEL = (os.environ.get('GEMINI_MODEL') or '').strip()
 # 보관한 글 중 키워드 목록 감시 범위(최근 20개)를 벗어난 글은 이 간격(분)마다 다시 열어 새 댓글 확인
 SAVED_CHECK_MINUTES = int(os.environ.get('SAVED_CHECK_MINUTES', 30))
 

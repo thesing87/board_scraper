@@ -706,6 +706,17 @@ def _create_schema(conn):
             UNIQUE (source, post_key)
         );
         CREATE INDEX IF NOT EXISTS idx_meme_titles_day ON meme_titles(day);
+        -- 밈 뜻 풀이 (memes.py, Gemini): 말마다 한 줄. kind는 'meme'(밈·유행어)·'issue'(뉴스·사건 화제)·'other',
+        -- sure가 0이면 제목만 보고 짐작한 풀이. asked_at이 오래되면 다시 물음
+        CREATE TABLE IF NOT EXISTS meme_notes (
+            term     TEXT PRIMARY KEY,
+            kind     TEXT NOT NULL,
+            meaning  TEXT NOT NULL DEFAULT '',
+            origin   TEXT NOT NULL DEFAULT '',
+            sure     INTEGER NOT NULL DEFAULT 1,
+            model    TEXT NOT NULL DEFAULT '',
+            asked_at TEXT NOT NULL
+        );
 
         -- 주식 (stocks.py): 토스증권이 아닌 다른 증권사의 보유 주식을 직접 넣은 것. 현재가는 토스증권 API로 받음.
         -- symbol: 국내 6자리 종목코드·미국 티커, currency: KRW·USD, avg_price: 그 통화의 평균 단가

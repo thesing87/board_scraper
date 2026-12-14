@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>오늘의 밈 2단계 · Gemini 뜻 풀이 시안</title>
+<style>
+/* 2단계: 급상승 말마다 Gemini가 '밈/화제' 가르기 + 뜻(추정) 한 줄 + 유래 한 줄. 텔레그램(왼쪽)과 /memes/ 화면(오른쪽) */
+:root {
+    --page: #E6E8EC; --chat: #CFE0C9; --bubble: #FFFFFF; --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4;
+    --text: #111827; --muted: #5F6673; --faint: #8B919C; --accent: #2563EB; --link: #2A7FD4;
+    --hot: #C2410C; --hot-weak: #FFF1E8; --new: #B45309; --new-weak: #FEF3C7; --hl: #FFF6D6; --hl-line: #E7C65A;
+    --ai: #6D28D9; --ai-weak: #F3EEFF; --news: #475569; --news-weak: #EEF1F5;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --page: #0B0C0F; --chat: #0E1621; --bubble: #182533; --bg: #0F1115; --surface: #181B21; --border: #2C313A; --divider: #262A32;
+        --text: #E8EAED; --muted: #A2A8B3; --faint: #7D8590; --accent: #6EA2FF; --link: #6AB2F2;
+        --hot: #F59E6B; --hot-weak: #2D1E15; --new: #F0B35E; --new-weak: #2D2615; --hl: #2A2A1C; --hl-line: #8C7A33;
+        --ai: #B79CFF; --ai-weak: #241B3A; --news: #A5B1C2; --news-weak: #1E232B;
+    }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.65; }
+.lead b { color: var(--text); }
+.legend { display: inline-block; width: 12px; height: 12px; background: var(--hl); border-left: 3px solid var(--hl-line); vertical-align: -1px; margin-right: 4px; }
+.shots { display: flex; flex-wrap: wrap; gap: 28px; justify-content: center; align-items: flex-start; }
+.shots > div { max-width: 100%; min-width: 0; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; margin-bottom: 8px; }
+.cap small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+
+/* 텔레그램 */
+.tg { width: 360px; max-width: 100%; }
+.chat { background: var(--chat); border-radius: 22px; padding: 16px 12px; }
+.msg { background: var(--bubble); border-radius: 14px 14px 14px 4px; padding: 9px 12px 6px; font-size: 14.5px; line-height: 1.5;
+       white-space: pre-wrap; word-break: keep-all; box-shadow: 0 1px 1px rgba(0,0,0,.08); }
+.msg .time { display: block; text-align: right; font-size: 11px; color: var(--faint); margin-top: 2px; }
+.msg .link { color: var(--link); }
+.msg i { color: var(--muted); }
+.new { background: var(--hl); border-left: 3px solid var(--hl-line); margin: 0 -12px; padding: 0 9px; display: block; }
+
+/* 화면 */
+.frame { width: 640px; max-width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.card h3 { margin: 0; padding: 12px 14px 4px; font-size: 13.5px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.card h3 small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.meme { padding: 12px 14px; border-top: 1px solid var(--divider); display: grid; grid-template-columns: 26px minmax(0,1fr); gap: 0 8px; }
+.card h3 + .meme { border-top: 0; }
+.rank { font-size: 18px; font-weight: 800; color: var(--hot); line-height: 26px; text-align: center; }
+.head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.word { font-size: 17px; font-weight: 800; }
+.x { font-size: 13px; font-weight: 800; color: var(--hot); background: var(--hot-weak); padding: 1px 7px; border-radius: 999px; }
+.newb { font-size: 11px; font-weight: 800; color: var(--new); background: var(--new-weak); padding: 1px 6px; border-radius: 999px; }
+.cnt { font-size: 12.5px; color: var(--muted); }
+.mean { grid-column: 2; margin-top: 6px; padding: 7px 10px; border-radius: 10px; background: var(--ai-weak); font-size: 13.5px; line-height: 1.55; }
+.mean b { color: var(--ai); font-size: 11.5px; margin-right: 4px; }
+.mean .origin { display: block; color: var(--muted); font-size: 12.5px; }
+.mean .low { color: var(--faint); font-size: 11.5px; }
+.mean.hl { outline: 2px solid var(--hl-line); }
+.posts { grid-column: 2; margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.posts li { font-size: 13.5px; display: flex; gap: 6px; align-items: baseline; }
+.posts .src { font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--border); border-radius: 5px; padding: 0 4px; }
+.posts em { font-style: normal; font-weight: 800; background: linear-gradient(transparent 60%, var(--new-weak) 60%); }
+.more { grid-column: 2; margin-top: 4px; font-size: 12.5px; color: var(--accent); font-weight: 600; }
+.issue { padding: 6px 14px 12px; display: flex; flex-direction: column; gap: 7px; }
+.issue div { font-size: 13.5px; line-height: 1.5; }
+.issue b { font-weight: 800; margin-right: 6px; }
+.issue span { color: var(--muted); font-size: 12.5px; }
+.tagnews { font-size: 11px; font-weight: 700; color: var(--news); background: var(--news-weak); padding: 1px 6px; border-radius: 999px; }
+.hlcard { outline: 2px solid var(--hl-line); outline-offset: -1px; }
+
+.notes { max-width: 1100px; margin: 32px auto 0; background: var(--bubble); border-radius: 16px; padding: 18px 20px; line-height: 1.7; font-size: 13.5px; }
+.notes h2 { font-size: 15px; margin: 14px 0 6px; }
+.notes h2:first-child { margin-top: 0; }
+.notes ul { margin: 0; padding-left: 18px; }
+.notes .q { color: var(--new); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>오늘의 밈 2단계 · Gemini 뜻 풀이</h1>
+<p class="lead">
+급상승으로 뽑힌 말마다 Gemini에게 <b>예시 제목 몇 개</b>를 보여 주고 ① <b>밈인지 화제(뉴스·사건)인지</b> ② <b>뜻(추정) 한 줄</b> ③ <b>어디서 나왔는지 한 줄</b>을 받아 붙입니다.<br>
+화제로 갈린 말은 순위에서 빼고 아래 <b>📰 오늘의 화제</b>에 한 줄씩 모아요. <span class="legend"></span>노란 표시가 이번에 새로 생기는 부분. 단어·제목·풀이는 지어낸 예시입니다.
+</p>
+
+<div class="shots">
+
+<div class="tg">
+  <div class="cap">텔레그램 (밤 9시)<small>밈마다 💬 뜻 한 줄, 화제는 아래에 이름만</small></div>
+  <div class="chat"><div class="msg">🔥 <b>오늘의 밈 후보</b> · 12/14 (월)
+<i>디시 제목 395개 · 지난 14일과 비교</i>
+
+<b>1. 쿼카 웃음</b> 🆕  ×18
+  오늘 54회 · 싱갤 31 · 실베 23
+<span class="new">  💬 억지로 웃는 어색한 표정 (추정)
+  ↳ 쿼카 사진에 회사원 자막을 단 짤에서
+</span>  · <span class="link">회사에서 쿼카 웃음 지었다가 혼남</span>
+  · <span class="link">쿼카 웃음 장인 등장 ㅋㅋㅋ</span>
+
+<b>2. 치이카와</b>  ×4.6
+  오늘 7회 · 싱갤 6 · 토갤 1
+<span class="new">  💬 일본 캐릭터 '치이카와', 굿즈 오픈런으로 화제
+</span>  · <span class="link">미쳐버린 치이카와 해피밀 오픈런 근황</span>
+
+<span class="new">📰 <b>오늘의 화제</b> (밈 아님)
+· 시국선언 — 대학가 시국선언 잇따름
+· 백종원 — 방송 관련 논란
+</span>
+📈 <b>계속 뜨는 중</b>
+· 냉장고 요정 4일째 · 오늘 61회<span class="time">21:00</span></div></div>
+</div>
+
+<div>
+  <div class="cap">/memes/ 화면<small>단어 아래 보라 칸이 풀이 · 화제는 따로 한 카드</small></div>
+  <div class="frame">
+    <section class="card">
+      <h3>🔥 급상승 밈 <small>오늘 5회 이상 · 평소보다 4배 이상</small></h3>
+      <div class="meme">
+        <div class="rank">1</div>
+        <div class="head"><span class="word">쿼카 웃음</span><span class="newb">🆕 새로 등장</span><span class="x">×18</span><span class="cnt">오늘 54회 · 싱갤 31 · 실베 23</span></div>
+        <div class="mean hl"><b>뜻(추정)</b>억지로 웃는 어색한 표정을 가리키는 말
+          <span class="origin">↳ 쿼카 사진에 회사원 자막을 단 짤에서 퍼진 것으로 보임</span></div>
+        <ul class="posts">
+          <li><span class="src">싱갤</span>회사에서 <em>쿼카 웃음</em> 지었다가 혼남</li>
+          <li><span class="src">실베</span><em>쿼카 웃음</em> 장인 등장 ㅋㅋㅋ</li>
+        </ul>
+        <div class="more">글 52개 더 보기 ▾</div>
+      </div>
+      <div class="meme">
+        <div class="rank">2</div>
+        <div class="head"><span class="word">감자력</span><span class="x">×9.2</span><span class="cnt">오늘 37회 · 싱갤 29 · 실베 8</span></div>
+        <div class="mean hl"><b>뜻(추정)</b>아무것도 안 하고 늘어져 있는 정도 <span class="low">· 제목만 보고 짐작</span></div>
+        <ul class="posts"><li><span class="src">싱갤</span>오늘 <em>감자력</em> 만렙 찍음</li></ul>
+      </div>
+      <div class="meme">
+        <div class="rank">3</div>
+        <div class="head"><span class="word">버터 떨어짐</span><span class="newb">🆕 새로 등장</span><span class="x">×7.5</span><span class="cnt">오늘 22회 · 싱갤 22</span></div>
+        <div class="mean hl"><b>뜻</b>풀이를 기다리는 중 (3시간마다 새 말만 물어봄)</div>
+        <ul class="posts"><li><span class="src">싱갤</span><em>버터 떨어짐</em> 이거 무슨 뜻임?</li></ul>
+      </div>
+    </section>
+
+    <section class="card hlcard">
+      <h3>📰 오늘의 화제 <small>많이 나왔지만 밈이 아니라고 본 말</small></h3>
+      <div class="issue">
+        <div><b>시국선언</b><span class="tagnews">×5.8 · 8회</span> <span>대학가 시국선언이 잇따름</span></div>
+        <div><b>백종원</b><span class="tagnews">×4.9 · 8회</span> <span>방송 관련 논란</span></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+</div>
+
+<div class="notes">
+  <h2>어떻게 동작하나</h2>
+  <ul>
+    <li><b>언제 묻나</b>: 3시간마다, 그리고 밤 9시 요약 직전에 한 번. <b>아직 풀이가 없는 급상승 말만</b> 모아 한 번에 물어봄 (하루 많아야 8~9번 호출, 무료 한도 안).</li>
+    <li><b>무엇을 보내나</b>: 말 + 그 말이 들어간 오늘 제목 8개까지. 공개된 커뮤니티 제목만 보냄.</li>
+    <li><b>받는 것</b>: 밈/화제 구분, 뜻 40자 안, 유래 60자 안, 확신 정도. 확신이 낮으면 '제목만 보고 짐작'을 붙임.</li>
+    <li><b>한 번 푼 말은 저장</b>해서 다음 날 '계속 뜨는 중'에도 그대로 씀 (7일 지나면 다시 물어봄).</li>
+    <li><b>모델</b>: 쓸 수 있는 최신 Flash 모델을 Gemini에게 물어 고름 (<code>GEMINI_MODEL</code>로 직접 정할 수도). 실패·한도 초과면 풀이 없이 1단계처럼 보냄.</li>
+  </ul>
+  <h2>정해 주세요</h2>
+  <ul>
+    <li><span class="q">화제로 갈린 말</span>: 시안처럼 순위에서 빼고 '📰 오늘의 화제'로 따로 모을지, 순위에 두고 '화제' 표시만 할지.</li>
+  </ul>
+</div>
+</div>
+</body>
+</html>
