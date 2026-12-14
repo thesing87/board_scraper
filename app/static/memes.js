@@ -106,13 +106,18 @@ function render() {
 
     $('rules').textContent = `오늘 ${d.rules.min_count}회 이상 · 평소보다 ${d.rules.min_ratio}배 이상`;
     $('hot').innerHTML = d.hot.length ? d.hot.map(memeHtml).join('')
-        : `<p class="empty">${(d.issues || []).length ? '밈으로 보이는 말은 없어요. 많이 나온 말은 아래 오늘의 화제에 있어요.' : d.baseline_days ? (isToday ? '아직 기준을 넘은 말이 없어요. 30분마다 새 글을 모아 다시 계산해요.' : '이날은 기준을 넘은 말이 없었어요.') : '지난 기록이 쌓이면 여기에 보여요.'}</p>`;
+        : `<p class="empty">${(d.issues || []).length || (d.others || []).length ? '밈으로 보이는 말은 없어요. 많이 나온 말은 아래 오늘의 화제와 그 밖에 많이 나온 말에 있어요.' : d.baseline_days ? (isToday ? '아직 기준을 넘은 말이 없어요. 30분마다 새 글을 모아 다시 계산해요.' : '이날은 기준을 넘은 말이 없었어요.') : '지난 기록이 쌓이면 여기에 보여요.'}</p>`;
 
     const issues = d.issues || [];
     $('issue-card').hidden = !issues.length;
     $('issues').innerHTML = issues.map(x => `<div><b>${esc(x.term)}</b><span class="tag">×${x.ratio} · ${x.count}회</span>`
         + `<span class="m">${esc(x.note.meaning)}</span>`
         + (x.posts[0] ? ` <a href="${esc(x.posts[0].link)}" target="_blank" rel="noopener noreferrer">글 보기</a>` : '') + '</div>').join('');
+
+    const others = d.others || [];
+    $('other-card').hidden = !others.length;
+    $('others').innerHTML = others.map(x => `<div><b>${esc(x.term)}</b><span class="tag">×${x.ratio} · ${x.count}회</span>`
+        + (x.note.meaning ? `<span class="m">${esc(x.note.meaning)}</span>` : '') + '</div>').join('');
 
     $('cont-card').hidden = !d.continuing.length;
     $('cont').innerHTML = d.continuing.map(c => `<div><b>${esc(c.term)}</b><span>${c.days}일째 · 오늘 ${c.count}회</span>`

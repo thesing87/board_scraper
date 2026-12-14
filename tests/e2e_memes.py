@@ -293,6 +293,13 @@ assert gemini.rank_models([{'name': 'models/gemini-omni-1.2-flash', 'supportedGe
 gemini.requests.post = fake_post
 memes._explain()
 assert memes.status()['gemini']['error'] == ''
+# 기타로 갈린 말은 밈 순위·화제·텔레그램에서 빠지고 others로만
+memes.save_notes([{'term': '시국선언', 'kind': 'other', 'meaning': '흔한 말', 'origin': '', 'sure': True}], 'test')
+r4 = memes.analyze()
+assert [x['term'] for x in r4['others']] == ['시국선언'] and '시국선언' not in {x['term'] for x in r4['hot'] + r4['issues']}
+assert '시국선언' not in memes.build_message(r4)
+memes.save_notes([{'term': '시국선언', 'kind': 'issue', 'meaning': '시국선언 뜻', 'origin': '', 'sure': True}], 'test')
+assert memes.analyze()['others'] == []
 print('뜻 풀이 통과')
 
 # ---- 화면
