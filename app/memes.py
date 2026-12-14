@@ -290,7 +290,11 @@ def collect_dc(source=None, backfill=False):
             if not rows:
                 break
             known = _known_keys(source['key'], [r['post_key'] for r in rows])
-            added += _save(rows)
+            if not source.get('backfill', True):
+                # 거슬러 모으지 않는 곳은 위에 고정된 오래된 공지를 저장하지 않음 (어제·오늘 글만)
+                added += _save([r for r in rows if r['day'] >= (date.today() - timedelta(days=1)).isoformat()])
+            else:
+                added += _save(rows)
             if backfill:
                 # 위에 고정된 공지는 날짜가 오래돼도 다음 쪽부터는 안 나오므로, 그 쪽에서 가장 최근 글로 판단
                 if max(r['day'] for r in rows) < oldest:
@@ -380,9 +384,11 @@ def collect_youtube():
 
 
 def source_since(source):
-    """그곳 제목을 처음 모은 날 (없으면 None)"""
+    """그곳 제목을 제대로 모으기 시작한 날: 제목이 MIN_DAY_TITLES개 넘게 모인 첫날 (없으면 None).
+    목록 위에 고정된 오래된 공지 몇 개가 첫날로 잡히지 않게"""
     with _db() as conn:
-        row = conn.execute("SELECT MIN(day) FROM meme_titles WHERE source = ?", (source,)).fetchone()
+        row = conn.execute("SELECT MIN(day) FROM (SELECT day FROM meme_titles WHERE source = ? GROUP BY day HAVING COUNT(*) >= ?)",
+                           (source, MIN_DAY_TITLES)).fetchone()
     return row[0] if row else None
 
 
