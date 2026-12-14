@@ -71,6 +71,9 @@ YT_CHARTS = [None, '24', '23']
 YT_SKIP_CATEGORIES = {'20'}
 YT_CLEANUP_META = 'meme_youtube_cleanup_v1'
 YT_CHANNEL_META = 'meme_youtube_channel_v1'
+YT_SHAPE_META = 'meme_youtube_shorts_v1'
+# 세로 영상(플레이어 높이 > 폭)은 길이와 상관없이 쇼츠: board로 구분 (밈 계산은 함께 셈)
+YT_SHORTS_BOARD = '쇼츠'
 # 예전에 author로 저장한 채널 번호 (채널 이름으로 바꿈)
 YT_CHANNEL_ID_RE = re.compile(r'^UC[\w-]{20,}$')
 OU_SOURCE = 'todayhumor'
@@ -381,6 +384,14 @@ def _yt_get(params):
     return res.json()
 
 
+def _yt_vertical(v):
+    p = v.get('player') or {}
+    try:
+        return int(p.get('embedHeight') or 0) > int(p.get('embedWidth') or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def youtube_rows(items, now=None):
     """API의 items → 저장할 줄. 날짜는 올린 날이 아니라 처음 인기 목록에서 본 날 (같은 영상은 INSERT OR IGNORE로 한 번만)"""
     now = now or datetime.now()
@@ -390,7 +401,7 @@ def youtube_rows(items, now=None):
         title = ' '.join((sn.get('title') or '').split())
         if not v.get('id') or not title or _yt_skip(sn):
             continue
-        rows.append({'source': YT_SOURCE, 'post_key': v['id'], 'title': title, 'board': YT_NAME,
+        rows.append({'source': YT_SOURCE, 'post_key': v['id'], 'title': title, 'board': YT_SHORTS_BOARD if _yt_vertical(v) else YT_NAME,
                      'author': sn.get('channelTitle') or sn.get('channelId') or '',
                      'link': f"https://www.youtube.com/watch?v={v['id']}",
                      'day': now.strftime('%Y-%m-%d'), 'posted_at': now.strftime('%Y-%m-%d %H:%M:%S')})
@@ -403,7 +414,8 @@ def collect_youtube():
     for chart in YT_CHARTS:
         token = ''
         for _ in range(YT_PAGES):
-            params = {'part': 'snippet', 'chart': 'mostPopular', 'regionCode': 'KR', 'hl': 'ko', 'maxResults': 50}
+            # player의 embedWidth·embedHeight(maxWidth를 줘야 옴)로 가로·세로를 앎
+            params = {'part': 'snippet,player', 'chart': 'mostPopular', 'regionCode': 'KR', 'hl': 'ko', 'maxResults': 50, 'maxWidth': 1000}
             if chart:
                 params['videoCategoryId'] = chart
             if token:
@@ -415,6 +427,20 @@ def collect_youtube():
             if not token:
                 break
     return _save(youtube_rows(list(items.values())))
+
+
+def mark_youtube_shorts():
+    """(한 번만) 이미 모은 영상 중 세로 영상을 쇼츠로 표시. 쇼츠로 바꾼 개수"""
+    with _db() as conn:
+        keys = [r[0] for r in conn.execute("SELECT post_key FROM meme_titles WHERE source = ? AND board = ?", (YT_SOURCE, YT_NAME))]
+    shorts = []
+    for i in range(0, len(keys), 50):
+        data = _yt_get({'part': 'player', 'id': ','.join(keys[i:i + 50]), 'maxResults': 50, 'maxWidth': 1000})
+        shorts += [v['id'] for v in data.get('items') or [] if v.get('id') and _yt_vertical(v)]
+    with _db() as conn, conn:
+        for key in shorts:
+            conn.execute("UPDATE meme_titles SET board = ? WHERE source = ? AND post_key = ?", (YT_SHORTS_BOARD, YT_SOURCE, key))
+    return len(shorts)
 
 
 def fill_youtube_channels():
@@ -896,7 +922,9 @@ BEST_CARDS = [
     {'key': 'baseball', 'name': '야갤 개념글', 'sources': ['baseball_best'], 'also_dcbest_board': '야갤',
      'home': 'https://gall.dcinside.com/board/lists/?id=baseball_new13&exception_mode=recommend'},
     {'key': OU_SOURCE, 'name': OU_NAME, 'sources': [OU_SOURCE], 'home': 'https://www.todayhumor.co.kr/board/list.php?table=humorbest'},
-    {'key': YT_SOURCE, 'name': '유튜브 인기 동영상', 'sources': [YT_SOURCE], 'home': 'https://www.youtube.com/feed/trending'},
+    # 유튜브: 가로 영상과 세로(쇼츠)를 나눠서
+    {'key': YT_SOURCE, 'name': '유튜브 인기 동영상', 'sources': [YT_SOURCE], 'skip_board': YT_SHORTS_BOARD, 'home': 'https://www.youtube.com/feed/trending'},
+    {'key': 'youtube_shorts', 'name': '유튜브 쇼츠', 'sources': [YT_SOURCE], 'only_board': YT_SHORTS_BOARD, 'home': 'https://www.youtube.com/shorts'},
 ]
 
 
@@ -915,7 +943,8 @@ def community_best(day=None):
         for r in rows:
             via = ''
             if r['source'] in c['sources']:
-                pass
+                if c.get('only_board') and r['board'] != c['only_board'] or c.get('skip_board') and r['board'] == c['skip_board']:
+                    continue
             elif c.get('also_dcbest_board') and r['source'] == DC_SOURCE and r['board'] == c['also_dcbest_board']:
                 via = '실베'
             else:
@@ -1144,6 +1173,12 @@ def run_once(now_ts=None):
             set_meta(YT_CHANNEL_META, _now())
         except Exception as e:
             log_msg(f"[밈] 유튜브 채널 이름 채우기 실패: {short_err(e)}", "WARN")
+    if YOUTUBE_API_KEY and not get_meta(YT_SHAPE_META):
+        try:
+            log_msg(f"[밈] 유튜브 세로 영상 {mark_youtube_shorts()}개 쇼츠로 표시")
+            set_meta(YT_SHAPE_META, _now())
+        except Exception as e:
+            log_msg(f"[밈] 유튜브 쇼츠 표시 실패: {short_err(e)}", "WARN")
     if YOUTUBE_API_KEY and now_ts - _last_run[YT_SOURCE] >= YT_EVERY_SECONDS:
         _last_run[YT_SOURCE] = now_ts
         _collect(YT_SOURCE, collect_youtube)
