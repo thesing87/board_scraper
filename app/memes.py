@@ -86,8 +86,9 @@ KEEP_DAYS = 60
 
 # ---- 고르기
 BASELINE_DAYS = 14
-MIN_COUNT = 5
-MIN_RATIO = 4.0
+# 2026-12-14 5회·4배에서 낮춤 (흔한 말이 같이 들어오는 것은 Gemini가 '기타'로 갈라 순위에서 뺌)
+MIN_COUNT = 4
+MIN_RATIO = 3.0
 # 지난 14일 하루 평균이 이보다 적으면 이만큼 나온 것으로 봄 (드문 말이 4~5번 나왔다고 수십 배로 튀지 않게)
 FLOOR_PER_DAY = 1.0
 # 식는 중으로 보일 최고 횟수 (몇 번 안 나온 말은 식는다고 할 것도 없음)
@@ -102,6 +103,8 @@ COVER_RATE = 0.8
 COOL_LOOKBACK = 7
 COOL_RATE = 0.3
 TOP_ON_PAGE = 10
+# 화제·기타로 빠지는 말이 있어 순위 후보는 넉넉히 계산해 두고 밈만 TOP_ON_PAGE개 보여 줌
+CANDIDATES = 20
 TOP_IN_DIGEST = 5
 POSTS_PER_TERM = 60
 NEAR_MISS_SHOW_DAYS = 14
@@ -111,7 +114,7 @@ MAX_LENGTH = 3800
 
 # ---- 뜻 풀이
 # 한 번에 물어보는 말 수, 말마다 보내는 제목 수
-EXPLAIN_MAX_TERMS = 10
+EXPLAIN_MAX_TERMS = 20
 EXPLAIN_TITLES = 8
 # 풀이를 이만큼 지나면 다시 물음 (뜻이 바뀌거나 새 일로 다시 뜰 수 있어서)
 NOTE_KEEP_DAYS = 7
@@ -681,7 +684,7 @@ def _analyze(day=None):
         return any(flat in t for t in data.trends[day] + data.trends[prev])
 
     top = []
-    for t in list(hot)[:TOP_ON_PAGE]:
+    for t in list(hot)[:CANDIDATES]:
         info = dict(hot[t])
         p = posts(t)
         info.update(posts=p[:POSTS_PER_TERM], post_total=len(p), spark=spark(t), trend=in_trends(t),
@@ -717,15 +720,20 @@ def _analyze(day=None):
 
 
 def analyze(day=None):
-    """그날의 밈 후보 (화면·텔레그램 공통): 계산 결과에 뜻 풀이를 붙이고, 화제로 갈린 말은 issues로 옮김"""
+    """그날의 밈 후보 (화면·텔레그램 공통): 계산 결과에 뜻 풀이를 붙여 나눔.
+    밈이거나 아직 풀이가 없는 말은 hot(밈 순위), 화제는 issues, 흔한 말 등 기타는 others (화면 아래 접힌 칸에만)"""
     base = _analyze(day)
     notes = load_notes([h['term'] for h in base['hot']] + [c['term'] for c in base['continuing']])
-    hot, issues = [], []
+    groups = {'hot': [], 'issue': [], 'other': []}
     for h in base['hot']:
         h = {**h, 'note': notes.get(h['term'])}
-        (issues if h['note'] and h['note']['kind'] == 'issue' else hot).append(h)
-    continuing = [{**c, 'note': notes.get(c['term'])} for c in base['continuing']]
-    return {**base, 'hot': hot, 'issues': issues, 'continuing': continuing, 'explain': gemini.configured(), 'status': status()}
+        kind = h['note']['kind'] if h['note'] else ''
+        groups[kind if kind in ('issue', 'other') else 'hot'].append(h)
+    # 계속 뜨는 말도 화제·기타로 갈린 것은 뺌
+    continuing = [{**c, 'note': notes.get(c['term'])} for c in base['continuing']
+                  if not notes.get(c['term']) or notes[c['term']]['kind'] == 'meme']
+    return {**base, 'hot': groups['hot'][:TOP_ON_PAGE], 'issues': groups['issue'], 'others': groups['other'],
+            'continuing': continuing, 'explain': gemini.configured(), 'status': status()}
 
 
 def _days_between(a, b):
