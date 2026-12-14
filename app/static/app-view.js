@@ -368,7 +368,61 @@ function communityStep(key) {
     return key === 'youtube_shorts' ? 21 : key === 'youtube' ? 20 : COMMUNITY_SHOW;
 }
 // open: 카드별로 지금 보이는 개수 (없으면 처음 개수)
-const community = { day: null, data: null, open: new Map(), previews: new Map(), cat: {} };
+// lists: 유튜브 카드마다 지금 분류로 거른 전체 영상 (플레이어 창의 앞뒤 넘기기)
+const community = { day: null, data: null, open: new Map(), previews: new Map(), cat: {}, lists: {} };
+// 유튜브 플레이어 창: 누른 영상을 가운데 창에서 바로 재생 (쇼츠는 세로, 나머지는 가로). ←·→로 앞뒤, Esc·바깥·✕로 닫음
+const ytPlayer = { key: '', index: -1 };
+function youtubePlayerOpen() {
+    const el = document.getElementById('yt-player');
+    return !!el && !el.hidden;
+}
+function openYoutubePlayer(key, index) {
+    const list = community.lists[key] || [];
+    if (index < 0 || index >= list.length) return;
+    const p = list[index];
+    const id = youtubeId(p.link);
+    if (!id) return;
+    ytPlayer.key = key;
+    ytPlayer.index = index;
+    let el = document.getElementById('yt-player');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'yt-player';
+        el.className = 'yt-player';
+        el.setAttribute('role', 'dialog');
+        el.setAttribute('aria-modal', 'true');
+        document.body.appendChild(el);
+    }
+    const short = key === 'youtube_shorts';
+    const page = short ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`;
+    el.setAttribute('aria-label', p.title);
+    el.innerHTML = `
+        <div class="yt-box${short ? ' is-short' : ''}">
+            <div class="yt-top"><span class="yt-pos">${index + 1} / ${list.length}</span><button class="yt-close" data-action="yt-close" aria-label="닫기">✕</button></div>
+            <div class="yt-frame"><iframe src="https://www.youtube-nocookie.com/embed/${esc(id)}?autoplay=1&playsinline=1&rel=0" title="${esc(p.title)}"
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+            <div class="yt-info">
+                <div class="yt-text"><div class="yt-title">${esc(p.title)}</div><div class="yt-meta">${esc(p.time)}${p.board ? ` · ${esc(p.board)}` : ''}${p.category ? ` · ${esc(p.category)}` : ''}</div></div>
+                <div class="yt-actions">
+                    <button class="yt-btn" data-action="yt-step" data-step="-1" ${index > 0 ? '' : 'disabled'} aria-label="이전 영상">‹ 이전</button>
+                    <button class="yt-btn" data-action="yt-step" data-step="1" ${index < list.length - 1 ? '' : 'disabled'} aria-label="다음 영상">다음 ›</button>
+                    <a class="yt-btn" href="${esc(page)}" target="_blank" rel="noopener noreferrer">유튜브에서 보기</a>
+                </div>
+            </div>
+        </div>`;
+    el.hidden = false;
+    document.body.classList.add('yt-open');
+}
+function stepYoutubePlayer(step) {
+    openYoutubePlayer(ytPlayer.key, ytPlayer.index + step);
+}
+function closeYoutubePlayer() {
+    const el = document.getElementById('yt-player');
+    if (!el) return;
+    el.hidden = true;
+    el.innerHTML = '';   // 창을 비워 재생도 멈춤
+    document.body.classList.remove('yt-open');
+}
 // 유튜브 카드의 분류 필터 (카드마다, 날짜를 넘겨도 유지)
 function setCommunityCat(key, cat) {
     community.cat[key] = cat;
@@ -488,12 +542,12 @@ function renderCommunityBest(keepScroll) {
             + `${p.board ? `<span class="community-tag">${esc(p.board)}</span>` : ''}<span class="community-title" title="${esc(p.title)}">${esc(p.title)}</span>`
             + `${kind ? `<span class="community-kind is-${kind[0]}">${kind[1]}</span>` : ''}${p.via ? `<span class="community-via">${esc(p.via)}</span>` : ''}</span>`;
     };
-    const row = (p, c) => {
+    const row = (p, c, i) => {
         // 쇼츠: 세로 썸네일 타일, 누르면 쇼츠 화면으로
         if (c.key === 'youtube_shorts') {
             const id = youtubeId(p.link);
             return `
-        <a class="community-short" href="${id ? `https://www.youtube.com/shorts/${esc(id)}` : esc(p.link)}" target="_blank" rel="noopener noreferrer" title="${esc(p.title)}">
+        <a class="community-short"${id ? ` data-action="yt-play" data-key="${esc(c.key)}" data-index="${i}"` : ''} href="${id ? `https://www.youtube.com/shorts/${esc(id)}` : esc(p.link)}" target="_blank" rel="noopener noreferrer" title="${esc(p.title)}">
             ${id ? `<img class="community-short-thumb" src="https://i.ytimg.com/vi/${esc(id)}/hqdefault.jpg" alt="" loading="lazy">` : '<span class="community-short-thumb"></span>'}
             <span class="community-short-title">${esc(p.title)}</span>
             <span class="community-short-meta">${esc(p.time)}${p.board ? ` · ${esc(p.board)}` : ''}</span>
@@ -503,7 +557,7 @@ function renderCommunityBest(keepScroll) {
         if (c.key === 'youtube') {
             const id = youtubeId(p.link);
             return `
-        <a class="community-row is-video" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">
+        <a class="community-row is-video"${id ? ` data-action="yt-play" data-key="${esc(c.key)}" data-index="${i}"` : ''} href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">
             ${id ? `<img class="community-thumb" src="https://i.ytimg.com/vi/${esc(id)}/hqdefault.jpg" alt="" loading="lazy">` : '<span class="community-thumb"></span>'}
             <span class="community-main"><span class="community-title">${esc(p.title)}</span>${meta(p)}</span>
         </a>`;
@@ -529,6 +583,7 @@ function renderCommunityBest(keepScroll) {
         let cat = isYt ? community.cat[c.key] || '' : '';
         if (cat && !c.posts.some(p => p.category === cat)) cat = '';
         const posts = cat ? c.posts.filter(p => p.category === cat) : c.posts;
+        if (isYt) community.lists[c.key] = posts;
         const shown = posts.slice(0, limit);
         const left = posts.length - shown.length;
         const add = Math.min(left, communityStep(c.key));
@@ -539,8 +594,8 @@ function renderCommunityBest(keepScroll) {
                 <a class="link-btn popular-more" href="${esc(c.home)}" target="_blank" rel="noopener noreferrer">사이트에서 보기${ICONS.next}</a>
             </div>
             ${isYt ? catChips(c, cat) : ''}
-            ${c.key === 'youtube_shorts' ? `<div class="community-shorts">${shown.map(p => row(p, c)).join('')}</div>`
-                : c.key === 'youtube' ? `<div class="community-videos">${shown.map(p => row(p, c)).join('')}</div>` : shown.map(p => row(p, c)).join('')}
+            ${c.key === 'youtube_shorts' ? `<div class="community-shorts">${shown.map((p, i) => row(p, c, i)).join('')}</div>`
+                : c.key === 'youtube' ? `<div class="community-videos">${shown.map((p, i) => row(p, c, i)).join('')}</div>` : shown.map((p, i) => row(p, c, i)).join('')}
             ${left > 0 ? `<button class="community-more" data-action="community-more" data-key="${esc(c.key)}">${add}개 더 보기${left > add ? `<span class="community-more-left"> · ${left.toLocaleString('ko-KR')}개 남음</span>` : ''}</button>` : ''}
         </section>`;
     };

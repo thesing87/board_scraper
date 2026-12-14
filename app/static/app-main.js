@@ -235,6 +235,7 @@ document.addEventListener('click', (e) => {
     const backdrop = document.getElementById('settings');
     if (e.target === backdrop) { setSettingsOpen(false); return; }
     if (e.target.id === 'login') { closeLogin(); return; }
+    if (e.target.id === 'yt-player') { closeYoutubePlayer(); return; }
     const el = e.target.closest('[data-action]');
     if (!el || el.tagName === 'INPUT') return;
     const action = el.dataset.action;
@@ -284,6 +285,14 @@ document.addEventListener('click', (e) => {
         toggleCommunityPreview(el);
     } else if (action === 'community-cat') {
         setCommunityCat(el.dataset.key, el.dataset.cat);
+    } else if (action === 'yt-play') {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;   // Ctrl·가운데 클릭은 원래대로 새 탭
+        e.preventDefault();
+        openYoutubePlayer(el.dataset.key, Number(el.dataset.index));
+    } else if (action === 'yt-step') {
+        stepYoutubePlayer(Number(el.dataset.step));
+    } else if (action === 'yt-close') {
+        closeYoutubePlayer();
     } else if (action === 'community-more') {
         openCommunityCard(el.dataset.key);
     } else if (action === 'open-board-popular') {
@@ -477,6 +486,14 @@ function mediaStep(e) {
 }
 
 document.addEventListener('keydown', (e) => {
+    if (youtubePlayerOpen()) {
+        if (e.key === 'Escape') closeYoutubePlayer();
+        else if (e.key === 'ArrowLeft') stepYoutubePlayer(-1);
+        else if (e.key === 'ArrowRight') stepYoutubePlayer(1);
+        else return;
+        e.preventDefault();
+        return;
+    }
     const viewer = document.getElementById('media-viewer');
     if (viewer && !viewer.hidden) {
         // 크게 보기 중에는 좌우 화살표(또는 A·D)로 넘기고 Esc로 닫음 (F 등 다른 단축키는 쓰지 않음)

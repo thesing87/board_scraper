@@ -29,8 +29,8 @@ rows += [row('dcbest', 'dy', '실베에 올라간 야구 글', '야갤', D(0), '
          row('baseball_best', 'b2', '실베에 올라간 야구 글', '야갤', D(0), '12:30'),   # 같은 제목은 한 번만
          row('singlebungle', 's1', '싱글벙글 글', '싱갤', D(0), '09:00'),
          row('todayhumor', 'o1', '오유 글', '오유', D(0), '08:00'),
-         {**row('youtube', 'y1', '유튜브 영상', '유튜브', D(0), '07:00'), 'author': '채널명', 'category': '17'},
-         {**row('youtube', 'y2', '옛 유튜브 영상', '유튜브', D(0), '06:00'), 'author': 'UCabcdefghijklmnopqrstuv', 'category': '15'},
+         {**row('youtube', 'y1', '유튜브 영상', '유튜브', D(0), '07:00'), 'author': '채널명', 'category': '17', 'link': 'https://www.youtube.com/watch?v=vidAAAAAAA1'},
+         {**row('youtube', 'y2', '옛 유튜브 영상', '유튜브', D(0), '06:00'), 'author': 'UCabcdefghijklmnopqrstuv', 'category': '15', 'link': 'https://www.youtube.com/watch?v=vidBBBBBBB2'},
          {**row('youtube', 'y4', '분류 모르는 영상', '유튜브', D(0), '04:00'), 'author': '채널명'},
          {**row('youtube', 'y3', '세로 쇼츠 영상', '쇼츠', D(0), '05:00'), 'author': '쇼츠채널', 'link': 'https://www.youtube.com/watch?v=abcdefghijk'},
          row('baseball', 'x1', '야갤 전체 글은 안 보임', '야갤', D(0), '11:00'),
@@ -141,6 +141,24 @@ try:
     assert not js("return [...document.querySelectorAll('.popular-card')].find(c => c.querySelector('.popular-board').textContent.startsWith('유튜브 쇼츠')).querySelector('.community-cats')")
     sh = js("const a = document.querySelector('.community-shorts .community-short'); return [a.getAttribute('href'), a.querySelector('img').getAttribute('src'), a.querySelector('.community-short-meta').textContent]")
     assert sh == ['https://www.youtube.com/shorts/abcdefghijk', 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg', '05:00 · 쇼츠채널'], sh
+    # 플레이어 창: 누르면 새 탭 대신 가운데 창에서 재생, ←·→로 앞뒤, Esc·바깥으로 닫으면 재생도 멈춤
+    pl = "const e = document.getElementById('yt-player'); return e && !e.hidden ? [document.querySelector('#yt-player iframe').getAttribute('src').split('?')[0], document.querySelector('.yt-title').textContent, document.querySelector('.yt-pos').textContent, document.querySelector('.yt-box').classList.contains('is-short')] : null"
+    key = lambda k: js(f"document.dispatchEvent(new KeyboardEvent('keydown', {{key: '{k}', bubbles: true}}))")
+    js(f"{yt}.querySelector('.community-row.is-video').click()")
+    assert js(pl) == ['https://www.youtube-nocookie.com/embed/vidAAAAAAA1', '유튜브 영상', '1 / 3', False], js(pl)
+    assert js("return location.href").startswith(BASE) and js("return document.body.classList.contains('yt-open')")
+    d.save_screenshot(os.path.join(SHOTS, 'player.png'))
+    key('ArrowRight')
+    assert js(pl)[:3] == ['https://www.youtube-nocookie.com/embed/vidBBBBBBB2', '옛 유튜브 영상', '2 / 3']
+    key('ArrowRight')   # 셋째는 영상 주소가 없어 넘어가지 않음
+    assert js(pl)[2] == '2 / 3' and js("return document.querySelector('.yt-btn[data-step=\"-1\"]').disabled") is False
+    key('Escape')
+    assert js(pl) is None and not js("return document.querySelector('#yt-player iframe')")
+    js("document.querySelector('.community-shorts .community-short').click()")
+    assert js(pl) == ['https://www.youtube-nocookie.com/embed/abcdefghijk', '세로 쇼츠 영상', '1 / 1', True], js(pl)
+    d.save_screenshot(os.path.join(SHOTS, 'player-short.png'))
+    js("document.getElementById('yt-player').click()")
+    assert js(pl) is None and not js("return document.body.classList.contains('yt-open')")
     # 누르면 미리보기 (사진 3장 + 나머지 수, 본문, 추천·댓글·영상), 다시 누르면 접힘, 삭제된 글은 안내
     js("document.querySelectorAll('.community-row')[1].click()")
     wait(lambda: js("return document.querySelectorAll('.community-preview img').length") == 3)
