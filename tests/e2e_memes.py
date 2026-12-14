@@ -139,6 +139,54 @@ assert '기린줄넘기' in {h['term'] for h in memes.analyze(D(3))['hot']}
 assert memes.analyze(D(14))['baseline_days'] == 0 and memes.analyze(D(14))['hot'] == []
 print('고르기 통과')
 
+# ---- 유튜브 인기 동영상: 키는 머리글로, 쪽 넘기기, 처음 본 날로 한 번만, 기록이 14일 쌓이기 전엔 세지 않고 보여 주기만
+yt_calls = []
+
+
+class YtRes:
+    def __init__(self, status, data):
+        self.status_code, self._data, self.text = status, data, str(data)
+
+    def json(self):
+        return self._data
+
+
+def yt_get(url, params=None, headers=None, timeout=None):
+    yt_calls.append((url, dict(params), dict(headers)))
+    if not params.get('pageToken'):
+        return YtRes(200, {'items': [{'id': 'vid1', 'snippet': {'title': '드디어  쿼카 웃음 따라 해 봄', 'channelId': 'ch1', 'channelTitle': '채널'}}],
+                           'nextPageToken': 'p2'})
+    return YtRes(200, {'items': [{'id': 'vid2', 'snippet': {'title': '오늘의 요리 브이로그', 'channelId': 'ch2'}}, {'id': 'vid3', 'snippet': {}}]})
+
+
+memes.requests.get, memes.YOUTUBE_API_KEY = yt_get, 'yt-key-456'
+assert memes.collect_youtube() == 2 and memes.collect_youtube() == 0   # 다시 받아도 같은 영상은 한 번만
+url, params, headers = yt_calls[0]
+assert url == memes.YT_URL and params['chart'] == 'mostPopular' and params['regionCode'] == 'KR' and params['maxResults'] == 50
+assert headers['x-goog-api-key'] == 'yt-key-456' and 'yt-key-456' not in str(params) and yt_calls[1][1]['pageToken'] == 'p2'
+row = memes.youtube_rows([{'id': 'vid1', 'snippet': {'title': 'a  b', 'channelId': 'c'}}], datetime(2026, 12, 14, 9, 30))[0]
+assert row == {'source': 'youtube', 'post_key': 'vid1', 'title': 'a b', 'board': '유튜브', 'author': 'c',
+               'link': 'https://www.youtube.com/watch?v=vid1', 'day': '2026-12-14', 'posted_at': '2026-12-14 09:30:00'}
+# 오늘 처음 모았으니 세지는 않고(제목 수 그대로), 쿼카 웃음 글 목록에 영상이 같이 나옴
+r2 = memes.analyze()
+q2 = {h['term']: h for h in r2['hot']}['쿼카 웃음']
+assert r2['titles'] == r['titles'] and q2['count'] == 12 and q2['post_total'] == 13 and dict(q2['boards'])['유튜브'] == 1
+assert r2['youtube'] == {'since': D(0), 'counted': False, 'wait_days': 14}
+assert r2['sources'][-1] == {'key': 'youtube', 'name': '유튜브', 'count': 2}
+assert any(p['link'] == 'https://www.youtube.com/watch?v=vid1' for p in q2['posts'])
+# 14일 쌓이면 셈
+assert memes.youtube_counted(D(0), D(14)) and not memes.youtube_counted(D(0), D(13)) and not memes.youtube_counted(D(0), None)
+yt_today = [x for x in memes._load(D(0), D(0)) if x['source'] == 'youtube']
+assert memes._Days(yt_today, True).titles[D(0)] == 2 and memes._Days(yt_today).titles[D(0)] == 0
+# 실패는 이유와 함께
+memes.requests.get = lambda *a, **k: YtRes(403, {'error': {'message': 'quotaExceeded'}})
+try:
+    memes.collect_youtube()
+    raise AssertionError('실패해야 함')
+except Exception as e:
+    assert str(e) == '유튜브 응답 403: quotaExceeded', e
+print('유튜브 통과')
+
 # ---- 텔레그램 하루 요약: 21시 전엔 안 보내고, 지난 뒤 한 번만
 text = memes.build_message(r)
 assert text.startswith('🔥 <b>오늘의 밈 후보</b>') and '<b>1. 쿼카 웃음</b> 🆕' in text and '구글 트렌드' in text, text
@@ -284,13 +332,14 @@ try:
     assert txt('#hot .meme .word') == '쿼카 웃음' and '새로 등장' in txt('#hot .meme .head') and '구글 트렌드' in txt('#hot .meme .cnt')
     assert not js("return document.getElementById('day-today').hidden") and js("return document.getElementById('next').disabled")
     assert '마지막 확인 20:30' in txt('#day-stat')
+    assert '유튜브 2 (14일 뒤부터 계산)' in txt('#day-stat'), txt('#day-stat')
     first = '#hot .meme[data-term="쿼카 웃음"]'
     assert js(f"return document.querySelectorAll('{first} .posts li').length") == 3
     assert js(f"return document.querySelector('{first} .posts mark').textContent") in ('쿼카', '웃음')
     assert js(f"return document.querySelector('{first} .posts a').target") == '_blank'
-    assert txt(f'{first} .more') == '글 9개 더 보기 ▾'
+    assert txt(f'{first} .more') == '글 10개 더 보기 ▾'
     js(f"document.querySelector('{first} .more').click()")
-    wait(lambda: js(f"return document.querySelectorAll('{first} .posts li').length") == 12)
+    wait(lambda: js(f"return document.querySelectorAll('{first} .posts li').length") == 13)
     assert txt(f'{first} .more') == '접기 ▴'
     assert '기린줄넘기' in txt('#cool') and not js("return document.getElementById('cool-card').hidden")
     # 뜻 풀이 칸과 오늘의 화제

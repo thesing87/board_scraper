@@ -5,6 +5,8 @@
 - 디시 실시간 베스트(dcbest)·싱글벙글 지구촌 개념글(singlebungle): 30분마다 1쪽부터, 이미 모은 글이 나오는 쪽까지.
   처음 한 번은 지난 14일치를 거슬러 모음. 같은 날 같은 제목(실베에 다시 올라온 싱갤 글 등)은 한 번만 셈
 - 구글 트렌드 한국 급상승 검색어(RSS): 3시간마다. 순위 계산에는 넣지 않고 '구글 트렌드에도 뜸' 표시에만 씀
+- 유튜브 한국 인기 동영상(YouTube Data API, YOUTUBE_API_KEY가 있을 때): 3시간마다 200개까지. 처음 인기 목록에 오른 날에 한 번만 셈.
+  지난 기록을 받아 올 수 없어 기록이 BASELINE_DAYS일 쌓이기 전에는 세지 않고, 디시에서 뜬 말에 그 영상을 같이 보여 주기만 함
 
 고르는 방법 (AI 없이 통계만)
 1. 제목을 어절로 쪼개고(조사는 떼어 낸 꼴이 따로 쓰인 적 있을 때만 뗌) 1~3어절 묶음을 만듦. 한 제목 안의 같은 말은 한 번
@@ -32,7 +34,7 @@ import requests
 from bs4 import BeautifulSoup
 
 import gemini
-from config import log_msg, short_err, DDNS_URL, MEMES, MEME_DIGEST_HOUR
+from config import log_msg, short_err, DDNS_URL, MEMES, MEME_DIGEST_HOUR, YOUTUBE_API_KEY
 from notifier import _configured, _html_base, _send_html
 from storage import _db, _now, get_meta, set_meta
 
@@ -46,6 +48,12 @@ DC_KEYS = [x['key'] for x in DC_SOURCES]
 DC_SOURCE = 'dcbest'
 TREND_SOURCE = 'gtrend'
 TREND_URL = 'https://trends.google.com/trending/rss?geo=KR'
+YT_SOURCE = 'youtube'
+YT_NAME = '유튜브'
+YT_URL = 'https://www.googleapis.com/youtube/v3/videos'
+# 인기 동영상 목록은 한 쪽 50개, 4쪽(200개)까지. 한 쪽에 1단위라 하루 무료 한도(10,000)에 견주면 아주 적음
+YT_PAGES = 4
+YT_EVERY_SECONDS = 3 * 60 * 60
 DC_EVERY_SECONDS = 30 * 60
 TREND_EVERY_SECONDS = 3 * 60 * 60
 EXPLAIN_EVERY_SECONDS = 3 * 60 * 60
@@ -112,7 +120,7 @@ NOTE_SCHEMA = {
     },
 }
 NOTE_PROMPT = """너는 한국 인터넷 커뮤니티의 유행어를 짧게 풀어 주는 도우미야.
-아래는 오늘 디시인사이드 인기글 제목에서 평소보다 갑자기 많이 나온 말과, 그 말이 들어간 실제 제목들이야.
+아래는 오늘 디시인사이드 인기글·유튜브 인기 동영상 제목에서 평소보다 갑자기 많이 나온 말과, 그 말이 들어간 실제 제목들이야.
 말마다 다음을 JSON 배열로 답해 줘 (말 순서 그대로, term은 받은 말 그대로).
 - kind: 인터넷 밈·유행어·커뮤니티에서 도는 농담·짤·캐릭터·게임/방송 속 유행이면 "meme",
   정치·사회·경제·연예·스포츠 뉴스나 사건·사고, 특정 인물의 소식이면 "issue", 둘 다 아니면 "other"
@@ -151,7 +159,7 @@ NEWS_RE = re.compile(r'^\W{0,2}(?:속보|단독|긴급|뉴스|기사|오피셜)|
 
 _lock = threading.Lock()
 _cache = {}
-_last_run = {'dc': 0.0, TREND_SOURCE: 0.0, 'explain': 0.0}
+_last_run = {'dc': 0.0, TREND_SOURCE: 0.0, YT_SOURCE: 0.0, 'explain': 0.0}
 
 
 # ==========================================
@@ -310,6 +318,60 @@ def collect_trends():
 
 
 # ==========================================
+# 유튜브 한국 인기 동영상 (YouTube Data API v3)
+# ==========================================
+def youtube_rows(items, now=None):
+    """API의 items → 저장할 줄. 날짜는 올린 날이 아니라 처음 인기 목록에서 본 날 (같은 영상은 INSERT OR IGNORE로 한 번만)"""
+    now = now or datetime.now()
+    rows = []
+    for v in items:
+        sn = v.get('snippet') or {}
+        title = ' '.join((sn.get('title') or '').split())
+        if not v.get('id') or not title:
+            continue
+        rows.append({'source': YT_SOURCE, 'post_key': v['id'], 'title': title, 'board': YT_NAME,
+                     'author': sn.get('channelId') or sn.get('channelTitle') or '',
+                     'link': f"https://www.youtube.com/watch?v={v['id']}",
+                     'day': now.strftime('%Y-%m-%d'), 'posted_at': now.strftime('%Y-%m-%d %H:%M:%S')})
+    return rows
+
+
+def collect_youtube():
+    """인기 동영상 목록을 받아 새 영상 제목 저장. 새로 저장한 개수. 키는 주소가 아니라 머리글로"""
+    items, token = [], ''
+    for _ in range(YT_PAGES):
+        params = {'part': 'snippet', 'chart': 'mostPopular', 'regionCode': 'KR', 'hl': 'ko', 'maxResults': 50}
+        if token:
+            params['pageToken'] = token
+        res = requests.get(YT_URL, params=params, headers={'x-goog-api-key': YOUTUBE_API_KEY}, timeout=(10, 30))
+        if res.status_code != 200:
+            try:
+                why = res.json()['error']['message']
+            except (ValueError, KeyError, TypeError):
+                why = res.text[:120]
+            raise Exception(f"유튜브 응답 {res.status_code}: {why}")
+        data = res.json()
+        items += data.get('items') or []
+        token = data.get('nextPageToken') or ''
+        if not token:
+            break
+    return _save(youtube_rows(items))
+
+
+def youtube_since():
+    """유튜브 제목을 처음 모은 날 (없으면 None)"""
+    with _db() as conn:
+        row = conn.execute("SELECT MIN(day) FROM meme_titles WHERE source = ?", (YT_SOURCE,)).fetchone()
+    return row[0] if row else None
+
+
+def youtube_counted(day, since=None):
+    """그날 계산에 유튜브 제목을 넣는지: 비교할 지난 기록(BASELINE_DAYS일)이 다 쌓인 뒤부터"""
+    since = since if since is not None else youtube_since()
+    return bool(since) and (date.fromisoformat(day) - date.fromisoformat(since)).days >= BASELINE_DAYS
+
+
+# ==========================================
 # 말 쪼개기
 # ==========================================
 def clean_title(title):
@@ -367,15 +429,20 @@ def _load(day_from, day_to):
 class _Days:
     """며칠치 제목의 말 횟수 (날마다)"""
 
-    def __init__(self, rows):
+    def __init__(self, rows, youtube=False):
+        # 세는 곳: 디시, youtube면 유튜브도. 안 세는 유튜브 제목은 extra에 따로 두고 보여 주기만
+        counted = set(DC_KEYS) | ({YT_SOURCE} if youtube else set())
         # 같은 날 같은 제목(실베에 다시 올라온 싱갤 글 등)은 한 번만
-        seen, self.rows = set(), []
+        seen, self.rows, self.extra = set(), [], []
         for r in rows:
             key = (r['day'], ' '.join(raw_tokens(split_tag(r['title'])[1])))
-            if r['source'] in DC_KEYS and not is_news(r['title']) and key not in seen:
+            if r['source'] == YT_SOURCE and not youtube:
+                self.extra.append(r)
+            elif r['source'] in counted and not is_news(r['title']) and key not in seen:
                 seen.add(key)
                 self.rows.append(r)
-        vocab = {t for r in self.rows for t in raw_tokens(r['title'])}
+        vocab = {t for r in self.rows + self.extra for t in raw_tokens(r['title'])}
+        self.extra_terms = [title_terms(r['title'], vocab) for r in self.extra]
         self.titles = Counter()
         self.counts = defaultdict(Counter)
         self.terms = []
@@ -477,7 +544,9 @@ def _analyze(day=None):
         if key in _cache:
             return _cache[key]
     span_from = (d - timedelta(days=BASELINE_DAYS + COOL_LOOKBACK)).isoformat()
-    data = _Days(_load(span_from, day))
+    yt_since = youtube_since()
+    yt_counted = youtube_counted(day, yt_since)
+    data = _Days(_load(span_from, day), yt_counted)
     hot, near, base_count = data.judge(day)
 
     # 며칠째 뜨는 중: 지난 날 급상승이었고 그 뒤로 날마다 MIN_COUNT 넘게 나온 말
@@ -514,11 +583,10 @@ def _analyze(day=None):
         return [data.counts[(d - timedelta(days=i)).isoformat()][term] for i in range(BASELINE_DAYS - 1, -1, -1)]
 
     def posts(term):
-        out = []
-        for r, terms in zip(data.rows, data.terms):
-            if r['day'] == day and term in terms:
-                out.append({'title': r['title'], 'board': r['board'], 'link': r['link'], 'at': r['posted_at'][11:16]})
-        return out
+        # 세지 않는 유튜브 영상도 그 말이 들어 있으면 같이 보여 줌
+        found = [r for r, terms in zip(data.rows + data.extra, data.terms + data.extra_terms) if r['day'] == day and term in terms]
+        found.sort(key=lambda r: r['posted_at'], reverse=True)
+        return [{'title': r['title'], 'board': r['board'], 'link': r['link'], 'at': r['posted_at'][11:16]} for r in found]
 
     def in_trends(term):
         flat = term.replace(' ', '')
@@ -542,7 +610,11 @@ def _analyze(day=None):
     result = {
         'day': day, 'today': date.today().isoformat(),
         'titles': data.titles[day], 'trend_count': by_source.get(TREND_SOURCE, 0),
-        'sources': [{'key': x['key'], 'name': x['name'], 'count': by_source.get(x['key'], 0)} for x in DC_SOURCES],
+        'sources': [{'key': x['key'], 'name': x['name'], 'count': by_source.get(x['key'], 0)} for x in DC_SOURCES]
+                   + ([{'key': YT_SOURCE, 'name': YT_NAME, 'count': by_source.get(YT_SOURCE, 0)}] if YOUTUBE_API_KEY or yt_since else []),
+        # 유튜브: 처음 모은 날, 이날 계산에 넣었는지, 넣기까지 남은 날
+        'youtube': {'since': yt_since, 'counted': yt_counted,
+                    'wait_days': max(0, BASELINE_DAYS - (d - date.fromisoformat(yt_since)).days) if yt_since else BASELINE_DAYS},
         'baseline_days': base_count,
         'hot': top, 'continuing': continuing[:8], 'cooling': cooling[:5],
         'near_miss': sorted(near, key=_score, reverse=True)[:NEAR_MISS_MAX],
@@ -692,7 +764,7 @@ def build_message(result):
     compare = f"지난 {result['baseline_days']}일과 비교"
     if result['baseline_days'] < BASELINE_DAYS:
         compare += ' (아직 기록이 짧아 부정확할 수 있어요)'
-    note = f"디시 제목 {result['titles']:,}개 · {compare}"
+    note = f"{'디시·유튜브' if (result.get('youtube') or {}).get('counted') else '디시'} 제목 {result['titles']:,}개 · {compare}"
     if not hot:
         note += ' · 밈으로 보이는 말은 없어요' if issues else ' · 오늘은 새로 뜬 말이 없어요'
     lines.append(f"<i>{esc(note)}</i>")
@@ -774,6 +846,9 @@ def run_once(now_ts=None):
     if now_ts - _last_run[TREND_SOURCE] >= TREND_EVERY_SECONDS:
         _last_run[TREND_SOURCE] = now_ts
         _collect(TREND_SOURCE, collect_trends)
+    if YOUTUBE_API_KEY and now_ts - _last_run[YT_SOURCE] >= YT_EVERY_SECONDS:
+        _last_run[YT_SOURCE] = now_ts
+        _collect(YT_SOURCE, collect_youtube)
     if gemini.configured() and now_ts - _last_run['explain'] >= EXPLAIN_EVERY_SECONDS:
         _last_run['explain'] = now_ts
         _explain()

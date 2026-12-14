@@ -149,6 +149,8 @@ MEME_DIGEST_HOUR = int(os.environ.get('MEME_DIGEST_HOUR', 21))
 # GEMINI_MODEL을 비워 두면 쓸 수 있는 최신 Flash 모델을 골라 씀
 GEMINI_API_KEY = (os.environ.get('GEMINI_API_KEY') or '').strip()
 GEMINI_MODEL = (os.environ.get('GEMINI_MODEL') or '').strip()
+# 오늘의 밈: 유튜브 한국 인기 동영상 제목도 모음 (YouTube Data API v3 키, 없으면 유튜브는 건너뜀)
+YOUTUBE_API_KEY = (os.environ.get('YOUTUBE_API_KEY') or '').strip()
 # 보관한 글 중 키워드 목록 감시 범위(최근 20개)를 벗어난 글은 이 간격(분)마다 다시 열어 새 댓글 확인
 SAVED_CHECK_MINUTES = int(os.environ.get('SAVED_CHECK_MINUTES', 30))
 
