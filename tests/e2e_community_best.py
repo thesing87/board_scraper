@@ -159,6 +159,17 @@ try:
     wait(lambda: js(cards_js)[0] == ['디시 실베 16개', 16])
     assert not js("return document.querySelector('.popular-card .community-more')")
     d.save_screenshot(os.path.join(SHOTS, 'wide.png'))
+    # 조금씩 더 보기: 40개짜리 카드는 15 → 30 → 40, 버튼에 남은 개수
+    js("""community.data.cards[0].posts = Array.from({length: 40}, (_, i) => ({title: '많은 글 ' + i, board: '', link: 'https://gall.dcinside.com/x/' + i, time: '01:00', via: ''}));
+        community.data.cards[0].count = 40; community.open.clear(); renderCommunityBest(true);""")
+    first = "document.querySelector('.popular-card')"
+    assert js(f"return [{first}.querySelectorAll('.community-row').length, {first}.querySelector('.community-more').textContent]") == [15, '15개 더 보기 · 25개 남음']
+    js(f"{first}.querySelector('.community-more').click()")
+    assert js(f"return [{first}.querySelectorAll('.community-row').length, {first}.querySelector('.community-more').textContent]") == [30, '10개 더 보기']
+    js(f"{first}.querySelector('.community-more').click()")
+    assert js(f"return [{first}.querySelectorAll('.community-row').length, !{first}.querySelector('.community-more')]") == [40, True]
+    js("loadPosts()")
+    wait(lambda: js(cards_js)[0][0] == '디시 실베 16개')
     # 전날: 어제 글만, 첫날이라 전날 버튼 꺼짐
     js("document.querySelector('.community-days [aria-label=전날]').click()")
     wait(lambda: js(cards_js) == [['디시 실베 1개', 1]])
