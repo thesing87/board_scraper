@@ -1,0 +1,79 @@
+/* 오늘의 밈 화면 (/memes/). 색·글꼴은 메인 대시보드와 맞춤 (mockups/memes-page.html) */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4;
+    --text: #111827; --muted: #5F6673; --faint: #8B919C; --accent: #2563EB; --accent-weak: #EEF3FE;
+    --hot: #C2410C; --hot-weak: #FFF1E8; --new: #B45309; --new-weak: #FEF3C7; --cool: #1E5FD1;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #0F1115; --surface: #181B21; --border: #2C313A; --divider: #262A32;
+        --text: #E8EAED; --muted: #8B929D; --faint: #6B7280; --accent: #6EA2FF; --accent-weak: #1C2740;
+        --hot: #F59E6B; --hot-weak: #2D1E15; --new: #F0B35E; --new-weak: #2D2615; --cool: #6EA2FF;
+    }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; -webkit-text-size-adjust: 100%; }
+button { font: inherit; }
+
+.memes { max-width: 860px; margin: 0 auto; padding: 16px 18px calc(env(safe-area-inset-bottom) + 32px); display: flex; flex-direction: column; gap: 14px; }
+
+.day-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.day-arrow { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+    font-size: 18px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.day-arrow:disabled { opacity: .35; cursor: default; }
+.day-label { font-size: 17px; font-weight: 800; }
+.day-today { font-size: 11.5px; font-weight: 700; color: var(--accent); background: var(--accent-weak); padding: 2px 8px; border-radius: 999px; }
+.day-stat { flex: 1 1 100%; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+.day-stat b { color: var(--text); }
+@media (min-width: 700px) { .day-stat { flex: 1 1 auto; text-align: right; } }
+.notice { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--new-weak); color: var(--new); font-size: 13px; line-height: 1.6; }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.card h2 { margin: 0; padding: 12px 14px 4px; font-size: 13.5px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.card h2 small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.empty { padding: 10px 14px 14px; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+
+.meme { padding: 12px 14px; border-top: 1px solid var(--divider); display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 8px; }
+.meme:first-child { border-top: 0; }
+.rank { font-size: 18px; font-weight: 800; color: var(--hot); line-height: 26px; text-align: center; }
+.head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.word { font-size: 17px; font-weight: 800; word-break: keep-all; }
+.x { font-size: 13px; font-weight: 800; color: var(--hot); background: var(--hot-weak); padding: 1px 7px; border-radius: 999px; }
+.newb { font-size: 11px; font-weight: 800; color: var(--new); background: var(--new-weak); padding: 1px 6px; border-radius: 999px; }
+.streak { font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--border); padding: 0 6px; border-radius: 999px; }
+.cnt { font-size: 12.5px; color: var(--muted); }
+.spark { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 16px; margin-left: auto; }
+.spark i { width: 4px; min-height: 1px; background: var(--border); border-radius: 1px; }
+.spark i.t { background: var(--hot); }
+.posts { grid-column: 2; margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.posts li { font-size: 13.5px; display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.posts .src { flex: 0 0 auto; font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--border); border-radius: 5px; padding: 0 4px; }
+.posts a { color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.posts a:hover { color: var(--accent); text-decoration: underline; }
+.posts mark { color: inherit; font-weight: 800; background: linear-gradient(transparent 60%, var(--new-weak) 60%); }
+.posts .at { flex: 0 0 auto; margin-left: auto; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.more { grid-column: 2; justify-self: start; margin-top: 4px; padding: 0; border: 0; background: none; font-size: 12.5px; color: var(--accent); font-weight: 600; cursor: pointer; }
+
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.cols:not(:has(.card:not([hidden]))) { display: none; }
+.cols:has(> .card[hidden]) { grid-template-columns: 1fr; }
+@media (max-width: 640px) { .cols { grid-template-columns: 1fr; } }
+.mini { padding: 6px 14px 12px; display: flex; flex-direction: column; gap: 6px; }
+.mini div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13.5px; }
+.mini b { font-weight: 800; }
+.mini span { color: var(--muted); font-size: 12.5px; }
+.mini .down { color: var(--cool); font-weight: 700; }
+
+details summary { cursor: pointer; list-style: none; }
+details summary::-webkit-details-marker { display: none; }
+details summary h2::after { content: '▸'; color: var(--muted); margin-left: auto; }
+details[open] summary h2::after { content: '▾'; }
+.near { padding: 4px 14px 12px; overflow-x: auto; }
+.near table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.near th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 6px 4px 0; border-bottom: 1px solid var(--divider); white-space: nowrap; }
+.near td { padding: 5px 6px 5px 0; border-bottom: 1px solid var(--divider); font-variant-numeric: tabular-nums; }
+.near .n { text-align: right; }
+.near .why { color: var(--faint); }
+
+.foot { margin: 0; font-size: 12px; color: var(--faint); text-align: center; line-height: 1.6; }

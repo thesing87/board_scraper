@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>밈 페이지 시안</title>
+<style>
+/* 대시보드 새 페이지 /memes/ (1단계: 날짜별 목록 + 예시 글 링크) 시안. 왼쪽 넓은 화면, 오른쪽 휴대폰 */
+:root {
+    --page: #E6E8EC; --bg: #F4F5F7; --surface: #FFFFFF; --surface-muted: #F9FAFB; --border: #E5E7EB; --divider: #F1F2F4;
+    --text: #111827; --muted: #5F6673; --faint: #8B919C; --accent: #2563EB; --accent-weak: #EEF3FE;
+    --hot: #C2410C; --hot-weak: #FFF1E8; --new: #B45309; --new-weak: #FEF3C7; --cool: #1E5FD1;
+    --mark: #E11D48;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --page: #0B0C0F; --bg: #0F1115; --surface: #181B21; --surface-muted: #1F232B; --border: #2C313A; --divider: #262A32;
+        --text: #E8EAED; --muted: #8B929D; --faint: #6B7280; --accent: #6EA2FF; --accent-weak: #1C2740;
+        --hot: #F59E6B; --hot-weak: #2D1E15; --new: #F0B35E; --new-weak: #2D2615; --cool: #6EA2FF;
+    }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1260px; margin: 0 auto; padding: 24px 16px 48px; }
+h1.t { font-size: 20px; margin: 0 0 4px; }
+.lead { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.65; }
+.lead b { color: var(--text); }
+.shots { display: flex; flex-wrap: wrap; gap: 28px; justify-content: center; align-items: flex-start; }
+.shots > div { max-width: 100%; min-width: 0; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; margin-bottom: 8px; }
+.cap small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; }
+
+.frame { background: var(--bg); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+.desk { width: 780px; max-width: 100%; }
+.phone { width: 360px; border-radius: 28px; border-width: 6px; border-color: #222; }
+
+/* 상단 바 (nav.css와 같은 모양을 흉내) */
+.top { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 18px 10px; }
+.top-row { height: 52px; display: flex; align-items: center; gap: 10px; }
+.mark { width: 28px; height: 28px; border-radius: 8px; background: var(--mark); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 15px; }
+.top h2 { margin: 0; font-size: 16px; }
+.nav { display: flex; gap: 4px; flex-wrap: wrap; }
+.nav span { height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--muted); display: inline-flex; align-items: center; background: var(--surface); }
+.nav span.on { background: #185FA5; border-color: #185FA5; color: #fff; }
+.nav span.add { outline: 2px dashed var(--mark); outline-offset: 1px; }
+.phone .top { padding: 0 10px 8px; }
+.phone .nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; border: 1px solid var(--border); border-radius: 12px; padding: 3px; }
+.phone .nav span { border: 0; height: 24px; padding: 0; justify-content: center; font-size: 10.5px; background: none; border-radius: 8px; }
+.phone .nav span.on { background: #E6F1FB; color: #0C447C; }
+
+main { padding: 16px 18px 22px; display: flex; flex-direction: column; gap: 14px; }
+.phone main { padding: 12px 10px 18px; gap: 12px; }
+
+/* 날짜 줄 */
+.day { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.day .arrow { width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); display: flex; align-items: center; justify-content: center; color: var(--muted); font-weight: 700; }
+.day .arrow.off { opacity: .35; }
+.day .d { font-size: 17px; font-weight: 800; }
+.day .today { font-size: 11.5px; font-weight: 700; color: var(--accent); background: var(--accent-weak); padding: 2px 8px; border-radius: 999px; }
+.day .sp { flex: 1; }
+.stat { font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+.stat b { color: var(--text); }
+
+/* 카드 */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.card > h3 { margin: 0; padding: 12px 14px 4px; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+.card > h3 small { font-weight: 400; color: var(--muted); font-size: 12px; }
+
+.meme { padding: 12px 14px; border-top: 1px solid var(--divider); display: grid; grid-template-columns: 26px 1fr; gap: 0 8px; }
+.card > h3 + .meme { border-top: 0; }
+.rank { font-size: 18px; font-weight: 800; color: var(--hot); line-height: 26px; text-align: center; }
+.head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.word { font-size: 17px; font-weight: 800; }
+.x { font-size: 13px; font-weight: 800; color: var(--hot); background: var(--hot-weak); padding: 1px 7px; border-radius: 999px; }
+.newb { font-size: 11px; font-weight: 800; color: var(--new); background: var(--new-weak); padding: 1px 6px; border-radius: 999px; }
+.cnt { font-size: 12.5px; color: var(--muted); }
+.spark { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 16px; margin-left: auto; }
+.spark i { width: 4px; background: var(--border); border-radius: 1px; }
+.spark i.t { background: var(--hot); }
+.posts { grid-column: 2; margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.posts li { font-size: 13.5px; display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.posts .src { flex: 0 0 auto; font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--border); border-radius: 5px; padding: 0 4px; }
+.posts a { color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.posts a:hover { color: var(--accent); text-decoration: underline; }
+.posts em { font-style: normal; font-weight: 800; background: linear-gradient(transparent 60%, var(--new-weak) 60%); }
+.more { grid-column: 2; margin-top: 4px; font-size: 12.5px; color: var(--accent); font-weight: 600; }
+
+.mini { padding: 8px 14px 12px; display: flex; flex-direction: column; gap: 6px; }
+.mini div { display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; }
+.mini b { font-weight: 800; }
+.mini span { color: var(--muted); font-size: 12.5px; }
+.mini .down { color: var(--cool); font-weight: 700; }
+
+/* 참고: 기준 미달 */
+.ref { padding: 4px 14px 12px; }
+.ref table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ref th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 0; border-bottom: 1px solid var(--divider); }
+.ref td { padding: 5px 0; border-bottom: 1px solid var(--divider); font-variant-numeric: tabular-nums; }
+.ref td.n, .ref th.n { text-align: right; }
+.ref .why { color: var(--faint); }
+details summary { cursor: pointer; list-style: none; }
+details summary::-webkit-details-marker { display: none; }
+.foot { font-size: 12px; color: var(--faint); text-align: center; }
+
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.phone .cols { grid-template-columns: 1fr; gap: 12px; }
+
+.notes { max-width: 1100px; margin: 32px auto 0; background: var(--surface); border-radius: 16px; padding: 18px 20px; line-height: 1.7; font-size: 13.5px; }
+.notes h2 { font-size: 15px; margin: 14px 0 6px; }
+.notes h2:first-child { margin-top: 0; }
+.notes ul { margin: 0; padding-left: 18px; }
+.notes .q { color: var(--new); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1 class="t">밈 페이지 (/memes/) · 1단계</h1>
+<p class="lead">
+대시보드에 <b>"밈" 메뉴</b>(점선 표시)를 새로 두고, 날짜별 밈 후보와 <b>그 말이 들어간 실제 글 링크</b>를 보여 주는 시안입니다.<br>
+1단계는 보기만 해요. 단어별 14일 그래프 화면과 "밈 아님" 버튼은 다음 단계예요. 단어와 제목은 모두 지어낸 예시입니다.
+</p>
+
+<div class="shots">
+
+<!-- ===== 넓은 화면 ===== -->
+<div>
+<div class="cap">넓은 화면<small>TOP 목록 왼쪽 넓게, 계속 뜨는·식는 말은 아래 두 칸</small></div>
+<div class="frame desk">
+  <div class="top">
+    <div class="top-row"><span class="mark">🔥</span><h2>밈</h2></div>
+    <div class="nav"><span>대시보드</span><span>게시판</span><span>인기글</span><span class="on add">밈</span><span>실거래가</span><span>유지비</span><span>통계</span></div>
+  </div>
+  <main>
+    <div class="day">
+      <span class="arrow">‹</span><span class="d">12/14 (월)</span><span class="today">오늘</span><span class="arrow off">›</span>
+      <span class="sp"></span>
+      <span class="stat">제목 <b>812</b>개 · 에펨 포텐 430 · 디시 실베 382 · 마지막 확인 20:30 · 지난 14일과 비교</span>
+    </div>
+
+    <section class="card">
+      <h3>🔥 급상승 <small>오늘 12회 이상 · 평소보다 4배 이상</small></h3>
+
+      <div class="meme">
+        <div class="rank">1</div>
+        <div>
+          <div class="head"><span class="word">쿼카 웃음</span><span class="newb">🆕 새로 등장</span><span class="x">×18</span>
+            <span class="cnt">오늘 54회 · 에펨 31 · 디시 23</span>
+            <span class="spark" title="최근 14일"><i style="height:2px"></i><i style="height:1px"></i><i style="height:2px"></i><i style="height:1px"></i><i style="height:1px"></i><i style="height:2px"></i><i style="height:1px"></i><i style="height:1px"></i><i style="height:2px"></i><i style="height:1px"></i><i style="height:2px"></i><i style="height:3px"></i><i style="height:5px"></i><i class="t" style="height:16px"></i></span>
+          </div>
+        </div>
+        <ul class="posts">
+          <li><span class="src">에펨</span><a href="#">회사에서 <em>쿼카 웃음</em> 지었다가 혼남</a></li>
+          <li><span class="src">디시</span><a href="#"><em>쿼카 웃음</em> 장인 등장 ㅋㅋㅋ</a></li>
+          <li><span class="src">에펨</span><a href="#">요즘 다들 하는 <em>쿼카 웃음</em> 원본이 이거였네</a></li>
+        </ul>
+        <div class="more">글 51개 더 보기 ▾</div>
+      </div>
+
+      <div class="meme">
+        <div class="rank">2</div>
+        <div>
+          <div class="head"><span class="word">감자력</span><span class="x">×9.2</span>
+            <span class="cnt">오늘 37회 · 디시 29 · 에펨 8</span>
+            <span class="spark"><i style="height:3px"></i><i style="height:2px"></i><i style="height:3px"></i><i style="height:4px"></i><i style="height:3px"></i><i style="height:2px"></i><i style="height:4px"></i><i style="height:3px"></i><i style="height:5px"></i><i style="height:4px"></i><i style="height:4px"></i><i style="height:6px"></i><i style="height:9px"></i><i class="t" style="height:16px"></i></span>
+          </div>
+        </div>
+        <ul class="posts">
+          <li><span class="src">디시</span><a href="#">오늘 <em>감자력</em> 만렙 찍음</a></li>
+          <li><span class="src">디시</span><a href="#"><em>감자력</em> 테스트 해봤는데</a></li>
+          <li><span class="src">에펨</span><a href="#">주말 내내 <em>감자력</em> 충전함</a></li>
+        </ul>
+        <div class="more">글 34개 더 보기 ▾</div>
+      </div>
+
+      <div class="meme">
+        <div class="rank">3</div>
+        <div>
+          <div class="head"><span class="word">버터 떨어짐</span><span class="newb">🆕 새로 등장</span><span class="x">×7.5</span>
+            <span class="cnt">오늘 22회 · 에펨 22</span>
+          </div>
+        </div>
+        <ul class="posts">
+          <li><span class="src">에펨</span><a href="#"><em>버터 떨어짐</em> 이거 무슨 뜻임?</a></li>
+          <li><span class="src">에펨</span><a href="#"><em>버터 떨어짐</em> 원본 찾음</a></li>
+        </ul>
+        <div class="more">글 20개 더 보기 ▾</div>
+      </div>
+
+      <div class="meme">
+        <div class="rank">4</div>
+        <div><div class="head"><span class="word">노을 챌린지</span><span class="x">×5.1</span><span class="cnt">오늘 19회 · 에펨 9 · 디시 6 · 구글 트렌드</span></div></div>
+        <ul class="posts"><li><span class="src">에펨</span><a href="#"><em>노을 챌린지</em> 하다가 다리 쥐남</a></li></ul>
+        <div class="more">글 18개 더 보기 ▾</div>
+      </div>
+
+      <div class="meme">
+        <div class="rank">5</div>
+        <div><div class="head"><span class="word">안녕 금붕어</span><span class="x">×4.3</span><span class="cnt">오늘 15회 · 디시 15</span></div></div>
+        <ul class="posts"><li><span class="src">디시</span><a href="#"><em>안녕 금붕어</em> 2탄 떴다</a></li></ul>
+        <div class="more">글 14개 더 보기 ▾</div>
+      </div>
+    </section>
+
+    <div class="cols">
+      <section class="card">
+        <h3>📈 계속 뜨는 중 <small>3일 넘게 기준 넘음</small></h3>
+        <div class="mini">
+          <div><b>냉장고 요정</b><span>4일째 · 오늘 61회</span></div>
+          <div><b>월요병 버튼</b><span>3일째 · 오늘 28회</span></div>
+        </div>
+      </section>
+      <section class="card">
+        <h3>📉 식는 중</h3>
+        <div class="mini">
+          <div><b>기린 줄넘기</b><span>최고 12/9 46회 → 오늘 13회</span><span class="down">−72%</span></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <details open>
+        <summary><h3 style="margin:0;padding:12px 14px 4px;font-size:13.5px">🔍 아깝게 빠진 말 <small>기준값을 맞추려고 보는 참고용 · 접어 둘 수 있음</small></h3></summary>
+        <div class="ref">
+          <table>
+            <tr><th>말</th><th class="n">오늘</th><th class="n">평소(14일 평균)</th><th class="n">배수</th><th>&nbsp;&nbsp;빠진 이유</th></tr>
+            <tr><td>두부 산책</td><td class="n">9</td><td class="n">0.4</td><td class="n">×22</td><td class="why">&nbsp;&nbsp;12회 미만</td></tr>
+            <tr><td>퇴근 요정</td><td class="n">31</td><td class="n">9.5</td><td class="n">×3.3</td><td class="why">&nbsp;&nbsp;4배 미만</td></tr>
+            <tr><td>무지개 우산</td><td class="n">18</td><td class="n">0.2</td><td class="n">×90</td><td class="why">&nbsp;&nbsp;한 사람이 14개 씀</td></tr>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <p class="foot">에펨 포텐·디시 실베는 30분마다, 구글 트렌드는 3시간마다 확인 · 밤 9시에 텔레그램으로 요약</p>
+  </main>
+</div>
+</div>
+
+<!-- ===== 휴대폰 ===== -->
+<div>
+<div class="cap">휴대폰<small>한 줄로 쌓고, 글 링크는 2개까지만 펼침</small></div>
+<div class="frame phone">
+  <div class="top">
+    <div class="top-row"><span class="mark">🔥</span><h2>밈</h2></div>
+    <div class="nav"><span>홈</span><span>게시판</span><span>인기글</span><span class="on">밈</span><span>실거래</span></div>
+  </div>
+  <main>
+    <div class="day">
+      <span class="arrow">‹</span><span class="d">12/14 (월)</span><span class="today">오늘</span><span class="sp"></span><span class="arrow off">›</span>
+    </div>
+    <div class="stat">제목 <b>812</b>개 · 마지막 확인 20:30</div>
+
+    <section class="card">
+      <h3>🔥 급상승</h3>
+      <div class="meme">
+        <div class="rank">1</div>
+        <div>
+          <div class="head"><span class="word">쿼카 웃음</span><span class="newb">🆕</span><span class="x">×18</span></div>
+          <div class="cnt">오늘 54회 · 에펨 31 · 디시 23</div>
+        </div>
+        <ul class="posts">
+          <li><span class="src">에펨</span><a href="#">회사에서 <em>쿼카 웃음</em> 지었다가 혼남</a></li>
+          <li><span class="src">디시</span><a href="#"><em>쿼카 웃음</em> 장인 등장 ㅋㅋㅋ</a></li>
+        </ul>
+        <div class="more">글 52개 더 보기 ▾</div>
+      </div>
+      <div class="meme">
+        <div class="rank">2</div>
+        <div>
+          <div class="head"><span class="word">감자력</span><span class="x">×9.2</span></div>
+          <div class="cnt">오늘 37회 · 디시 29 · 에펨 8</div>
+        </div>
+        <ul class="posts">
+          <li><span class="src">디시</span><a href="#">오늘 <em>감자력</em> 만렙 찍음</a></li>
+          <li><span class="src">디시</span><a href="#"><em>감자력</em> 테스트 해봤는데</a></li>
+        </ul>
+        <div class="more">글 35개 더 보기 ▾</div>
+      </div>
+      <div class="meme">
+        <div class="rank">3</div>
+        <div>
+          <div class="head"><span class="word">버터 떨어짐</span><span class="newb">🆕</span><span class="x">×7.5</span></div>
+          <div class="cnt">오늘 22회 · 에펨 22</div>
+        </div>
+        <ul class="posts"><li><span class="src">에펨</span><a href="#"><em>버터 떨어짐</em> 이거 무슨 뜻임?</a></li></ul>
+      </div>
+    </section>
+
+    <div class="cols">
+      <section class="card">
+        <h3>📈 계속 뜨는 중</h3>
+        <div class="mini"><div><b>냉장고 요정</b><span>4일째 · 61회</span></div></div>
+      </section>
+    </div>
+    <p class="foot">🔍 아깝게 빠진 말 3개 ▸</p>
+  </main>
+</div>
+</div>
+
+</div>
+
+<div class="notes">
+  <h2>화면 설명</h2>
+  <ul>
+    <li><b>날짜 넘기기</b>: ‹ › 로 지난 날 보기. 매일 밤 계산한 결과를 저장해 두고, 오늘은 30분마다 새로 계산해서 보여 줌(밤 9시 전에도 미리 볼 수 있음).</li>
+    <li><b>단어 줄</b>: 순위 · 단어 · 🆕(지난 14일 거의 없던 말) · ×배수 · 오늘 횟수(사이트별) · 오른쪽 작은 막대 = 최근 14일 흐름.</li>
+    <li><b>글 링크</b>: 그 말이 들어간 오늘 글을 넓은 화면 3개, 휴대폰 2개까지 보이고 '더 보기'로 펼침. 누르면 원래 글(에펨·디시)이 새 탭으로 열림. 제목 속 그 말에 형광펜.</li>
+    <li><b>아깝게 빠진 말</b>: 처음 며칠 기준값(12회, 4배)을 맞추려는 참고용. 기준을 정하고 나면 접어 두거나 뺄 수 있음.</li>
+  </ul>
+  <h2>정해 주세요</h2>
+  <ul>
+    <li><span class="q">메뉴 자리·볼 수 있는 사람</span>: 시안은 '인기글' 옆, 로그인 없이 누구나(공개된 글 제목뿐이라서). 관리자 기기에서만 보이게 할 수도 있음.</li>
+    <li><span class="q">아깝게 빠진 말</span>: 늘 보이게 둘지, 처음 2주만 둘지.</li>
+  </ul>
+</div>
+</div>
+</body>
+</html>

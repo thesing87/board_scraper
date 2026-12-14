@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>오늘의 밈 하루 요약 시안</title>
+<style>
+/* 하루 한 번 텔레그램으로 보내는 '오늘의 밈' 요약(app/memes.py 예정) 시안. AI 없이 통계만. 텔레그램 대화방 모양 */
+:root {
+    --bg: #E6E8EC; --chat: #CFE0C9; --bubble: #FFFFFF; --text: #111827; --muted: #5F6673; --faint: #8B919C;
+    --hl: #FFF6D6; --hl-line: #E7C65A; --new: #B45309; --link: #2A7FD4;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --bg: #15171B; --chat: #0E1621; --bubble: #182533; --text: #E8EAED; --muted: #A2A8B3; --faint: #7D8590;
+        --hl: #2A2A1C; --hl-line: #8C7A33; --new: #F0A35E; --link: #6AB2F2;
+    }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.65; }
+.lead b { color: var(--text); }
+.shots { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; }
+.shot { width: 360px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; }
+.cap small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+
+.chat { background: var(--chat); border-radius: 22px; padding: 16px 12px; min-height: 120px; }
+.msg { background: var(--bubble); border-radius: 14px 14px 14px 4px; padding: 9px 12px 6px; max-width: 100%;
+       font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; word-break: keep-all; box-shadow: 0 1px 1px rgba(0,0,0,.08); }
+.msg .time { display: block; text-align: right; font-size: 11px; color: var(--faint); margin-top: 2px; }
+.msg .link { color: var(--link); }
+.msg i { color: var(--muted); }
+
+.notes { max-width: 1080px; margin: 32px auto 0; background: var(--bubble); border-radius: 16px; padding: 18px 20px; line-height: 1.7; font-size: 13.5px; }
+.notes h2 { font-size: 15px; margin: 14px 0 6px; }
+.notes h2:first-child { margin-top: 0; }
+.notes ul { margin: 0; padding-left: 18px; }
+.notes li { margin: 2px 0; }
+.notes .q { color: var(--new); font-weight: 700; }
+.notes code { background: var(--bg); padding: 0 4px; border-radius: 4px; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>오늘의 밈 · 하루 요약 (통계만)</h1>
+<p class="lead">
+하루 한 번 <b>에펨코리아 포텐·디시 실베·구글 트렌드(한국)</b> 제목을 모아, <b>지난 14일보다 갑자기 많이 나온 말</b>을 골라 텔레그램으로 보내는 시안입니다.<br>
+AI 풀이 없이 <b>단어 · 몇 배 늘었는지 · 어디서 떴는지 · 예시 제목 2개(링크)</b>로 뜻을 짐작하게 합니다. 시안의 단어와 제목은 모두 지어낸 예시예요.
+</p>
+
+<div class="shots">
+
+  <!-- 1. 평소 -->
+  <div class="shot">
+    <div class="cap">① 평소<small>급상승 TOP 5 + 며칠째 뜨는 말 + 식는 말</small></div>
+    <div class="chat"><div class="msg">🔥 <b>오늘의 밈 후보</b> · 12/14 (월)
+<i>제목 3,412개 · 지난 14일과 비교</i>
+
+<b>1. 쿼카 웃음</b>  🆕 ×18
+  오늘 54회 · 에펨 31 · 디시 23
+  · <span class="link">회사에서 쿼카 웃음 지었다가 혼남</span>
+  · <span class="link">쿼카 웃음 장인 등장 ㅋㅋㅋ</span>
+
+<b>2. 감자력</b>  ×9.2
+  오늘 37회 · 디시 29 · 에펨 8
+  · <span class="link">오늘 감자력 만렙 찍음</span>
+  · <span class="link">감자력 테스트 해봤는데</span>
+
+<b>3. 버터 떨어짐</b>  🆕 ×7.5
+  오늘 22회 · 에펨 22
+  · <span class="link">버터 떨어짐 이거 무슨 뜻임?</span>
+  · <span class="link">버터 떨어짐 원본 찾음</span>
+
+<b>4. 노을 챌린지</b>  ×5.1
+  오늘 19회 · 에펨 9 · 디시 6 · 구글 트렌드
+  · <span class="link">노을 챌린지 하다가 다리 쥐남</span>
+
+<b>5. 안녕 금붕어</b>  ×4.3
+  오늘 15회 · 디시 15
+  · <span class="link">안녕 금붕어 2탄 떴다</span>
+
+📈 <b>계속 뜨는 중</b>
+· 냉장고 요정 4일째 · 오늘 61회
+· 월요병 버튼 3일째 · 오늘 28회
+
+📉 <b>식는 중</b>
+· 기린 줄넘기 최고(12/9) 대비 −72%
+
+<span class="link">대시보드에서 전체 보기</span><span class="time">21:00</span></div></div>
+  </div>
+
+  <!-- 2. 첫 2주 -->
+  <div class="shot">
+    <div class="cap">② 처음 2주<small>비교할 과거가 짧은 동안은 '며칠치로 비교'를 적어 둠</small></div>
+    <div class="chat"><div class="msg">🔥 <b>오늘의 밈 후보</b> · 12/16 (수)
+<i>제목 3,180개 · 지난 3일과 비교 (아직 기록이 짧아 부정확할 수 있어요)</i>
+
+<b>1. 쿼카 웃음</b>  ×6.0
+  오늘 48회 · 에펨 27 · 디시 21
+  · <span class="link">쿼카 웃음 장인 등장 ㅋㅋㅋ</span>
+  · <span class="link">쿼카 웃음 모음.gif</span>
+
+<b>2. 감자력</b>  ×3.4
+  …<span class="time">21:00</span></div></div>
+  </div>
+
+  <!-- 3. 조용한 날 -->
+  <div class="shot">
+    <div class="cap">③ 눈에 띄는 게 없는 날<small>기준을 넘는 말이 없으면 짧게 한 줄 + 계속 뜨는 말만</small></div>
+    <div class="chat"><div class="msg">🔥 <b>오늘의 밈 후보</b> · 12/20 (일)
+<i>제목 2,904개 · 오늘은 새로 뜬 말이 없어요</i>
+
+📈 <b>계속 뜨는 중</b>
+· 쿼카 웃음 7일째 · 오늘 33회
+· 냉장고 요정 10일째 · 오늘 19회
+
+<span class="link">대시보드에서 전체 보기</span><span class="time">21:00</span></div></div>
+  </div>
+
+</div>
+
+<div class="notes">
+  <h2>어떻게 고르나</h2>
+  <ul>
+    <li><b>모으기</b>: 에펨 포텐, 디시 실베, 구글 트렌드 일간 급상승(한국 RSS)의 제목을 하루 동안 쌓음. 같은 글은 한 번만.</li>
+    <li><b>쪼개기</b>: 제목을 어절과 2~3어절 묶음으로 쪼개서 셈. 한 글 안에서 같은 말은 1번으로 침. 조사(은/는/이/가/을/를…)는 끝에서 떼어 냄.</li>
+    <li><b>×배수</b> = 오늘 횟수 ÷ 지난 14일 하루 평균. 원래 흔한 말(오늘, 근데, 진짜…)은 자연히 빠짐.</li>
+    <li><b>기준</b>: 오늘 <b>12회 이상</b>, <b>×4 이상</b>, 글쓴이가 한 사람에 몰리지 않을 것(같은 사람 도배 거름). 둘 이상 사이트에 뜨면 순위를 올림.</li>
+    <li>긴 묶음이 짧은 말을 품으면("쿼카 웃음" ⊃ "쿼카") 긴 쪽만 보임.</li>
+    <li><b>🆕</b> = 지난 14일 동안 거의(합 3회 미만) 안 나오던 말.</li>
+    <li><b>계속 뜨는 중</b> = 3일 넘게 기준을 넘는 말. <b>식는 중</b> = 최고 날보다 70% 넘게 줄어든 말(한 번만 알림).</li>
+  </ul>
+
+  <h2>정해 주세요</h2>
+  <ul>
+    <li><span class="q">보내는 시각</span>: 시안은 밤 9시(하루치가 다 모인 뒤). 아침에 받고 싶으면 '어제치'로 보냄.</li>
+    <li><span class="q">TOP 몇 개</span>: 시안은 5개. 많이 뜬 날도 5개까지만.</li>
+    <li><span class="q">구글 트렌드 포함</span>: 연예·스포츠 뉴스가 많이 섞임. 시안은 순위 계산엔 넣지 않고 '어디서 떴는지'에만 표시.</li>
+    <li><span class="q">제외 단어</span>: 뉴스·정치 고유명사가 섞이면 대시보드에서 '밈 아님'으로 눌러 다음부터 빼는 방식(3단계). 1단계에선 기본 제외 목록만.</li>
+  </ul>
+</div>
+</div>
+</body>
+</html>
