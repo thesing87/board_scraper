@@ -70,6 +70,9 @@ YT_CHARTS = [None, '24', '23']
 # 빼는 영상: 게임 분류, 노래 제목만 있는 음악 자동 채널('… - Topic')
 YT_SKIP_CATEGORIES = {'20'}
 YT_CLEANUP_META = 'meme_youtube_cleanup_v1'
+YT_CHANNEL_META = 'meme_youtube_channel_v1'
+# 예전에 author로 저장한 채널 번호 (채널 이름으로 바꿈)
+YT_CHANNEL_ID_RE = re.compile(r'^UC[\w-]{20,}$')
 OU_SOURCE = 'todayhumor'
 OU_NAME = '오유 유머베스트'
 OU_URL = 'https://www.todayhumor.co.kr/board/list.php'
@@ -388,7 +391,7 @@ def youtube_rows(items, now=None):
         if not v.get('id') or not title or _yt_skip(sn):
             continue
         rows.append({'source': YT_SOURCE, 'post_key': v['id'], 'title': title, 'board': YT_NAME,
-                     'author': sn.get('channelId') or sn.get('channelTitle') or '',
+                     'author': sn.get('channelTitle') or sn.get('channelId') or '',
                      'link': f"https://www.youtube.com/watch?v={v['id']}",
                      'day': now.strftime('%Y-%m-%d'), 'posted_at': now.strftime('%Y-%m-%d %H:%M:%S')})
     return rows
@@ -412,6 +415,22 @@ def collect_youtube():
             if not token:
                 break
     return _save(youtube_rows(list(items.values())))
+
+
+def fill_youtube_channels():
+    """(한 번만) 예전에 채널 번호로 저장한 영상의 author를 채널 이름으로. 바꾼 개수"""
+    with _db() as conn:
+        keys = [r[0] for r in conn.execute("SELECT post_key, author FROM meme_titles WHERE source = ?", (YT_SOURCE,))
+                if YT_CHANNEL_ID_RE.match(r[1] or '')]
+    names = {}
+    for i in range(0, len(keys), 50):
+        data = _yt_get({'part': 'snippet', 'id': ','.join(keys[i:i + 50]), 'maxResults': 50})
+        names.update({v['id']: v['snippet']['channelTitle'] for v in data.get('items') or []
+                      if v.get('id') and (v.get('snippet') or {}).get('channelTitle')})
+    with _db() as conn, conn:
+        for key, name in names.items():
+            conn.execute("UPDATE meme_titles SET author = ? WHERE source = ? AND post_key = ?", (name, YT_SOURCE, key))
+    return len(names)
 
 
 def cleanup_youtube():
@@ -907,6 +926,8 @@ def community_best(day=None):
             seen.add(key)
             # 말머리는 그 목록의 기본 이름(싱갤 개념글의 '싱갤' 등)이면 빼고, 실베 글은 원래 갤러리를 보여 줌
             board = '' if via or r['board'] == BEST_DEFAULT_BOARD.get(r['source']) else r['board']
+            if r['source'] == YT_SOURCE and not YT_CHANNEL_ID_RE.match(r['author'] or ''):
+                board = r['author'] or ''   # 유튜브는 채널 이름
             posts.append({'title': r['title'], 'board': board, 'link': r['link'], 'time': (r['posted_at'] or '')[11:16], 'via': via})
         cards.append({'key': c['key'], 'name': c['name'], 'home': c['home'], 'count': len(posts), 'posts': posts})
     return {'day': day, 'today': today, 'oldest': oldest_day(), 'cards': cards}
@@ -1117,6 +1138,12 @@ def run_once(now_ts=None):
             set_meta(YT_CLEANUP_META, _now())
         except Exception as e:
             log_msg(f"[밈] 유튜브 정리 실패: {short_err(e)}", "WARN")
+    if YOUTUBE_API_KEY and not get_meta(YT_CHANNEL_META):
+        try:
+            log_msg(f"[밈] 유튜브 채널 이름 {fill_youtube_channels()}개 채움")
+            set_meta(YT_CHANNEL_META, _now())
+        except Exception as e:
+            log_msg(f"[밈] 유튜브 채널 이름 채우기 실패: {short_err(e)}", "WARN")
     if YOUTUBE_API_KEY and now_ts - _last_run[YT_SOURCE] >= YT_EVERY_SECONDS:
         _last_run[YT_SOURCE] = now_ts
         _collect(YT_SOURCE, collect_youtube)
