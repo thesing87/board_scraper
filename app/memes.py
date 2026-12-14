@@ -65,8 +65,14 @@ YT_URL = 'https://www.googleapis.com/youtube/v3/videos'
 # 인기 동영상 목록은 한 쪽 50개, 4쪽(200개)까지. 한 쪽에 1단위라 하루 무료 한도(10,000)에 견주면 아주 적음
 YT_PAGES = 4
 YT_EVERY_SECONDS = 3 * 60 * 60
-# 받는 인기 목록: 전체(None)·엔터테인먼트(24)·코미디(23). 전체 목록은 대부분 게임이라 예능·쇼츠가 많은 분류 목록으로 채움
-YT_CHARTS = [None, '24', '23']
+# 받는 인기 목록: 전체(None)·엔터테인먼트·코미디·자동차·과학기술·노하우/스타일·스포츠·인물/블로그·동물 (뉴스/정치는 뺌).
+# 전체 목록은 대부분 게임이라 분류 목록으로 채움. 분류 목록에도 다른 분류 영상이 섞여 있어, 화면 필터는 영상 자체의 분류로
+YT_CHARTS = [None, '24', '23', '2', '28', '26', '17', '22', '15']
+# 유튜브 분류 번호 → 이름 (커뮤니티 베스트 필터)
+YT_CATEGORY_NAMES = {'1': '영화·애니', '2': '자동차', '10': '음악', '15': '동물', '17': '스포츠', '19': '여행', '20': '게임',
+                     '22': '인물·블로그', '23': '코미디', '24': '엔터', '25': '뉴스·정치', '26': '노하우·스타일', '27': '교육',
+                     '28': '과학기술', '29': '비영리'}
+YT_CATEGORY_META = 'meme_youtube_category_v1'
 # 빼는 영상: 게임 분류, 노래 제목만 있는 음악 자동 채널('… - Topic')
 YT_SKIP_CATEGORIES = {'20'}
 YT_CLEANUP_META = 'meme_youtube_cleanup_v1'
@@ -217,10 +223,10 @@ def _save(rows):
     with _db() as conn, conn:
         for r in rows:
             cur = conn.execute("""
-                INSERT OR IGNORE INTO meme_titles(source, post_key, title, board, author, link, day, posted_at, collected_at)
-                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT OR IGNORE INTO meme_titles(source, post_key, title, board, author, link, day, posted_at, collected_at, category)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (r['source'], r['post_key'], r['title'], r.get('board', ''), r.get('author', ''), r.get('link', ''),
-                  r['day'], r['posted_at'], now))
+                  r['day'], r['posted_at'], now, r.get('category', '')))
             added += cur.rowcount
     return added
 
@@ -403,7 +409,7 @@ def youtube_rows(items, now=None):
             continue
         rows.append({'source': YT_SOURCE, 'post_key': v['id'], 'title': title, 'board': YT_SHORTS_BOARD if _yt_vertical(v) else YT_NAME,
                      'author': sn.get('channelTitle') or sn.get('channelId') or '',
-                     'link': f"https://www.youtube.com/watch?v={v['id']}",
+                     'link': f"https://www.youtube.com/watch?v={v['id']}", 'category': str(sn.get('categoryId') or ''),
                      'day': now.strftime('%Y-%m-%d'), 'posted_at': now.strftime('%Y-%m-%d %H:%M:%S')})
     return rows
 
@@ -427,6 +433,21 @@ def collect_youtube():
             if not token:
                 break
     return _save(youtube_rows(list(items.values())))
+
+
+def fill_youtube_categories():
+    """(한 번만) 이미 모은 영상에 분류 번호를 채움. 채운 개수"""
+    with _db() as conn:
+        keys = [r[0] for r in conn.execute("SELECT post_key FROM meme_titles WHERE source = ? AND category = ''", (YT_SOURCE,))]
+    cats = {}
+    for i in range(0, len(keys), 50):
+        data = _yt_get({'part': 'snippet', 'id': ','.join(keys[i:i + 50]), 'maxResults': 50})
+        cats.update({v['id']: str(v['snippet']['categoryId']) for v in data.get('items') or []
+                     if v.get('id') and (v.get('snippet') or {}).get('categoryId')})
+    with _db() as conn, conn:
+        for key, cat in cats.items():
+            conn.execute("UPDATE meme_titles SET category = ? WHERE source = ? AND post_key = ?", (cat, YT_SOURCE, key))
+    return len(cats)
 
 
 def mark_youtube_shorts():
@@ -666,7 +687,7 @@ def _contains(long_term, short_term):
 def _load(day_from, day_to):
     with _db() as conn:
         return [dict(r) for r in conn.execute("""
-            SELECT id, source, title, board, author, link, day, posted_at FROM meme_titles
+            SELECT id, source, title, board, author, link, day, posted_at, category FROM meme_titles
             WHERE day BETWEEN ? AND ? ORDER BY posted_at DESC, id DESC
         """, (day_from, day_to))]
 
@@ -957,7 +978,10 @@ def community_best(day=None):
             board = '' if via or r['board'] == BEST_DEFAULT_BOARD.get(r['source']) else r['board']
             if r['source'] == YT_SOURCE and not YT_CHANNEL_ID_RE.match(r['author'] or ''):
                 board = r['author'] or ''   # 유튜브는 채널 이름
-            posts.append({'title': r['title'], 'board': board, 'link': r['link'], 'time': (r['posted_at'] or '')[11:16], 'via': via})
+            post = {'title': r['title'], 'board': board, 'link': r['link'], 'time': (r['posted_at'] or '')[11:16], 'via': via}
+            if r['source'] == YT_SOURCE:
+                post['category'] = YT_CATEGORY_NAMES.get(r.get('category') or '', '기타')
+            posts.append(post)
         cards.append({'key': c['key'], 'name': c['name'], 'home': c['home'], 'count': len(posts), 'posts': posts})
     return {'day': day, 'today': today, 'oldest': oldest_day(), 'cards': cards}
 
@@ -1173,6 +1197,12 @@ def run_once(now_ts=None):
             set_meta(YT_CHANNEL_META, _now())
         except Exception as e:
             log_msg(f"[밈] 유튜브 채널 이름 채우기 실패: {short_err(e)}", "WARN")
+    if YOUTUBE_API_KEY and not get_meta(YT_CATEGORY_META):
+        try:
+            log_msg(f"[밈] 유튜브 분류 {fill_youtube_categories()}개 채움")
+            set_meta(YT_CATEGORY_META, _now())
+        except Exception as e:
+            log_msg(f"[밈] 유튜브 분류 채우기 실패: {short_err(e)}", "WARN")
     if YOUTUBE_API_KEY and not get_meta(YT_SHAPE_META):
         try:
             log_msg(f"[밈] 유튜브 세로 영상 {mark_youtube_shorts()}개 쇼츠로 표시")

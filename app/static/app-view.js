@@ -363,7 +363,13 @@ function popularModeSwitch() {
 }
 
 const COMMUNITY_SHOW = 15;
-const community = { day: null, data: null, open: new Set(), previews: new Map() };
+const community = { day: null, data: null, open: new Set(), previews: new Map(), cat: {} };
+// 유튜브 카드의 분류 필터 (카드마다, 날짜를 넘겨도 유지)
+function setCommunityCat(key, cat) {
+    community.cat[key] = cat;
+    community.open.delete(key);
+    renderCommunityBest(true);
+}
 // 제목만 보고 짐작하는 글 종류 (제목 끝의 .jpg·.gif, (스압) 등)
 function titleKind(title) {
     if (/\b(gif|mp4|webm|avi|mov)\b|움짤|영상/i.test(title)) return ['vid', '영상'];
@@ -503,17 +509,31 @@ function renderCommunityBest(keepScroll) {
             <span class="community-chev" aria-hidden="true">${ICONS.chevronDown}</span>
         </button>`;
     };
+    // 유튜브 카드: 분류 칩 (많은 순, 그날 있는 분류만)
+    const catChips = (c, cat) => {
+        const counts = {};
+        c.posts.forEach(p => { counts[p.category] = (counts[p.category] || 0) + 1; });
+        const names = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+        if (names.length < 2) return '';
+        const chip = (name, label, n) => `<button class="community-cat" data-action="community-cat" data-key="${esc(c.key)}" data-cat="${esc(name)}" aria-pressed="${cat === name}">${esc(label)} <span>${n}</span></button>`;
+        return `<div class="community-cats" role="group" aria-label="분류">${chip('', '전체', c.posts.length)}${names.map(n => chip(n, n, counts[n])).join('')}</div>`;
+    };
     const card = c => {
         const open = community.open.has(c.key);
-        const shown = open ? c.posts : c.posts.slice(0, COMMUNITY_SHOW);
+        const isYt = c.key === 'youtube' || c.key === 'youtube_shorts';
+        let cat = isYt ? community.cat[c.key] || '' : '';
+        if (cat && !c.posts.some(p => p.category === cat)) cat = '';
+        const posts = cat ? c.posts.filter(p => p.category === cat) : c.posts;
+        const shown = open ? posts : posts.slice(0, COMMUNITY_SHOW);
         return `
         <section class="popular-card" aria-label="${esc(c.name)}">
             <div class="popular-card-head">
-                <h2 class="popular-board">${esc(c.name)} <span class="community-count">${c.count.toLocaleString('ko-KR')}개</span></h2>
+                <h2 class="popular-board">${esc(c.name)} <span class="community-count">${posts.length.toLocaleString('ko-KR')}개</span></h2>
                 <a class="link-btn popular-more" href="${esc(c.home)}" target="_blank" rel="noopener noreferrer">사이트에서 보기${ICONS.next}</a>
             </div>
+            ${isYt ? catChips(c, cat) : ''}
             ${c.key === 'youtube_shorts' ? `<div class="community-shorts">${shown.map(p => row(p, c)).join('')}</div>` : shown.map(p => row(p, c)).join('')}
-            ${!open && c.count > COMMUNITY_SHOW ? `<button class="community-more" data-action="community-more" data-key="${esc(c.key)}">${(c.count - COMMUNITY_SHOW).toLocaleString('ko-KR')}개 더 보기</button>` : ''}
+            ${!open && posts.length > COMMUNITY_SHOW ? `<button class="community-more" data-action="community-more" data-key="${esc(c.key)}">${(posts.length - COMMUNITY_SHOW).toLocaleString('ko-KR')}개 더 보기</button>` : ''}
         </section>`;
     };
     const atOldest = !d.oldest || d.day <= d.oldest;

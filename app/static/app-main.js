@@ -282,6 +282,8 @@ document.addEventListener('click', (e) => {
         setCommunityDay(el.dataset.day || null);
     } else if (action === 'community-preview') {
         toggleCommunityPreview(el);
+    } else if (action === 'community-cat') {
+        setCommunityCat(el.dataset.key, el.dataset.cat);
     } else if (action === 'community-more') {
         openCommunityCard(el.dataset.key);
     } else if (action === 'open-board-popular') {

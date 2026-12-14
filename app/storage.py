@@ -703,6 +703,7 @@ def _create_schema(conn):
             day          TEXT NOT NULL,
             posted_at    TEXT NOT NULL,
             collected_at TEXT NOT NULL,
+            category     TEXT NOT NULL DEFAULT '',
             UNIQUE (source, post_key)
         );
         CREATE INDEX IF NOT EXISTS idx_meme_titles_day ON meme_titles(day);
@@ -907,6 +908,9 @@ def _add_missing_columns(conn):
         # 매달 반복 결제가 넣은 기록 (ledger_recurring.id, 반복을 지우면 NULL)
         conn.execute("ALTER TABLE ledger_entries ADD COLUMN recurring_id INTEGER")
         log_msg("[DB] ledger_entries.recurring_id 컬럼 추가")
+    # 오늘의 밈 유튜브 분류 번호(categoryId): 커뮤니티 베스트의 분류 필터
+    if 'category' not in {row['name'] for row in conn.execute("PRAGMA table_info(meme_titles)")}:
+        conn.execute("ALTER TABLE meme_titles ADD COLUMN category TEXT NOT NULL DEFAULT ''")
     if 'discarded_at' not in {row['name'] for row in conn.execute("PRAGMA table_info(ledger_inbox)")}:
         conn.execute("ALTER TABLE ledger_inbox ADD COLUMN discarded_at TEXT")
         log_msg("[DB] ledger_inbox.discarded_at 컬럼 추가")

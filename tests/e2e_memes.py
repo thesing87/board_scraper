@@ -189,6 +189,14 @@ memes.requests.get = lambda url, params=None, **k: YtRes(200, {'items': [{'id': 
 assert memes.mark_youtube_shorts() == 1
 assert {x['link'][-4:]: x['board'] for x in memes._load(D(0), D(0)) if x['source'] == 'youtube'} == {'vid1': '유튜브', 'vid2': '쇼츠'}
 storage.set_meta(memes.YT_SHAPE_META, 'done')
+# 분류 번호: 받을 때 저장, 이미 모은 것은 한 번 채움, 받는 분류 목록에 뉴스(25)는 없음
+assert memes.youtube_rows([{'id': 'v', 'snippet': {'title': 't', 'categoryId': 17}}])[0]['category'] == '17'
+assert '25' not in memes.YT_CHARTS and len(memes.YT_CHARTS) == 9
+memes.requests.get = lambda url, params=None, **k: YtRes(200, {'items': [{'id': i, 'snippet': {'categoryId': '24'}} for i in params['id'].split(',')]})
+assert memes.fill_youtube_categories() >= 1
+assert {x['category'] for x in memes._load(D(0), D(0)) if x['source'] == 'youtube'} == {'24'}
+storage.set_meta(memes.YT_CATEGORY_META, 'done')
+memes.requests.get = yt_get
 # 예전에 채널 번호로 저장한 영상은 채널 이름으로 (한 번만)
 memes._save([{'source': 'youtube', 'post_key': 'oldch', 'title': '채널 번호 영상', 'board': '유튜브', 'author': 'UCabcdefghijklmnopqrstuv',
               'link': 'https://www.youtube.com/watch?v=oldch', 'day': D(0), 'posted_at': f'{D(0)} 08:00:00'}])
@@ -201,7 +209,7 @@ storage.set_meta(memes.YT_CHANNEL_META, 'done')
 memes.requests.get = yt_get
 row = memes.youtube_rows([{'id': 'vid1', 'snippet': {'title': 'a  b', 'channelId': 'c'}}], datetime(2026, 12, 14, 9, 30))[0]
 assert row == {'source': 'youtube', 'post_key': 'vid1', 'title': 'a b', 'board': '유튜브', 'author': 'c',
-               'link': 'https://www.youtube.com/watch?v=vid1', 'day': '2026-12-14', 'posted_at': '2026-12-14 09:30:00'}
+               'link': 'https://www.youtube.com/watch?v=vid1', 'category': '', 'day': '2026-12-14', 'posted_at': '2026-12-14 09:30:00'}
 # 오늘 처음 모았으니 세지는 않고(제목 수 그대로), 쿼카 웃음 글 목록에 영상이 같이 나옴
 r2 = memes.analyze()
 q2 = {h['term']: h for h in r2['hot']}['쿼카 웃음']
