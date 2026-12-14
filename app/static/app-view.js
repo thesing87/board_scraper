@@ -362,8 +362,13 @@ function popularModeSwitch() {
     </div>`;
 }
 
+// 카드마다 처음 보이는 개수이자 '더 보기' 한 번에 더하는 개수 (유튜브·쇼츠 타일은 줄이 꽉 차게)
 const COMMUNITY_SHOW = 15;
-const community = { day: null, data: null, open: new Set(), previews: new Map(), cat: {} };
+function communityStep(key) {
+    return key === 'youtube_shorts' ? 21 : key === 'youtube' ? 20 : COMMUNITY_SHOW;
+}
+// open: 카드별로 지금 보이는 개수 (없으면 처음 개수)
+const community = { day: null, data: null, open: new Map(), previews: new Map(), cat: {} };
 // 유튜브 카드의 분류 필터 (카드마다, 날짜를 넘겨도 유지)
 function setCommunityCat(key, cat) {
     community.cat[key] = cat;
@@ -396,7 +401,7 @@ function setCommunityDay(day) {
     loadPosts();
 }
 function openCommunityCard(key) {
-    community.open.add(key);
+    community.open.set(key, (community.open.get(key) || communityStep(key)) + communityStep(key));
     renderCommunityBest(true);
 }
 
@@ -519,12 +524,14 @@ function renderCommunityBest(keepScroll) {
         return `<div class="community-cats" role="group" aria-label="분류">${chip('', '전체', c.posts.length)}${names.map(n => chip(n, n, counts[n])).join('')}</div>`;
     };
     const card = c => {
-        const open = community.open.has(c.key);
+        const limit = community.open.get(c.key) || communityStep(c.key);
         const isYt = c.key === 'youtube' || c.key === 'youtube_shorts';
         let cat = isYt ? community.cat[c.key] || '' : '';
         if (cat && !c.posts.some(p => p.category === cat)) cat = '';
         const posts = cat ? c.posts.filter(p => p.category === cat) : c.posts;
-        const shown = open ? posts : posts.slice(0, COMMUNITY_SHOW);
+        const shown = posts.slice(0, limit);
+        const left = posts.length - shown.length;
+        const add = Math.min(left, communityStep(c.key));
         return `
         <section class="popular-card${isYt ? ' is-wide' : ''}" aria-label="${esc(c.name)}">
             <div class="popular-card-head">
@@ -534,7 +541,7 @@ function renderCommunityBest(keepScroll) {
             ${isYt ? catChips(c, cat) : ''}
             ${c.key === 'youtube_shorts' ? `<div class="community-shorts">${shown.map(p => row(p, c)).join('')}</div>`
                 : c.key === 'youtube' ? `<div class="community-videos">${shown.map(p => row(p, c)).join('')}</div>` : shown.map(p => row(p, c)).join('')}
-            ${!open && posts.length > COMMUNITY_SHOW ? `<button class="community-more" data-action="community-more" data-key="${esc(c.key)}">${(posts.length - COMMUNITY_SHOW).toLocaleString('ko-KR')}개 더 보기</button>` : ''}
+            ${left > 0 ? `<button class="community-more" data-action="community-more" data-key="${esc(c.key)}">${add}개 더 보기${left > add ? `<span class="community-more-left"> · ${left.toLocaleString('ko-KR')}개 남음</span>` : ''}</button>` : ''}
         </section>`;
     };
     const atOldest = !d.oldest || d.day <= d.oldest;
