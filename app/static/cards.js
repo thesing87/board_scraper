@@ -126,7 +126,7 @@
     document.addEventListener('click', e => { if (e.target.closest('[data-back]')) back(); });
 
     // 목록의 '받은 할인' 줄: '1,800원 할인 받음 · 스타벅스 · 오늘 14:32' (안 본 것은 초록과 '새로').
-    //   할인 알림이 없는 결제가 더 최근이면 혜택 설정으로 어림한 '할인 약 1,500원 (어림)'
+    //   할인 알림이 없는 결제가 더 최근이면 혜택 설정으로 계산한 '1,500원 할인 예상' (주황)
     // 날짜를 '오늘 14:32' · '어제 09:10' · '12/10'로
     function dayStr(back) {
         const d = new Date(new Date(st.data.today + 'T00:00:00').getTime() - back * 864e5);
@@ -149,7 +149,7 @@
         return `<div class="got perf${p.perf > 0 ? ' up' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-6 4 4 6-7"/><path d="M15 8h5v5"/></svg>`
             + `<span>${p.perf > 0 ? `<b>${perfText(p)}</b>` : perfText(p)}${p.merchant ? ` · ${esc(p.merchant)}` : ''} · ${whenText(p.used_on, p.used_time)}</span></div>`;
     }
-    // 할인 알림이 없는 카드(하나카드 등): 최근 결제 중 혜택 설정으로 어림한 할인 '할인 약 1,500원 (어림) · 가게 · 오늘 21:51'
+    // 할인 알림이 없는 카드(하나카드 등): 최근 결제 중 혜택 설정으로 계산한 할인 '1,500원 할인 예상 · 가게 · 오늘 21:51' (주황)
     function recentEstimate(c) {
         const p = isCurrent() && c.payments.find(p => p.used_on >= dayStr(2) && p.est_discount);
         return p ? { amount: p.est_discount, merchant: p.merchant, used_on: p.used_on, time: p.used_time } : null;
@@ -159,7 +159,7 @@
         // 할인 알림과 어림 중 더 최근 결제의 것
         if (e && (!r || `${e.used_on} ${e.time || ''}` > `${r.used_on} ${r.time || ''}`)) {
             return `<div class="got est"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>`
-                + `<span>할인 약 ${won(e.amount)}원 <small>(어림)</small>${e.merchant ? ` · ${esc(e.merchant)}` : ''} · ${whenText(e.used_on, e.time)}</span></div>`;
+                + `<span><b>${won(e.amount)}원 할인 예상</b>${e.merchant ? ` · ${esc(e.merchant)}` : ''} · ${whenText(e.used_on, e.time)}</span></div>`;
         }
         if (!r) return '';
         const fresh = r.id > (seenDiscounts()[c.id] || 0);
@@ -202,7 +202,7 @@
         return `<div class="state">${got}${need}<span class="dim">${c.basis === 'prev' ? '다음 달 혜택' : '이번 달 혜택'}</span></div>`;
     }
     // 이번 달 할인: 혜택마다 받은 할인 막대를 한 상자에 (단계가 나뉜 혜택은 서버가 고른 shown 단계만, 합계도 그것만).
-    // 카드사 할인 알림으로 센 것은 '알림 n건', 알림이 온 혜택에서 알림 없이 어림한 결제는 '어림 n건', 혜택에 안 맞는 알림은 이용처별로.
+    // 카드사 할인 알림으로 센 것은 '알림 n건', 알림이 온 혜택에서 알림 없이 계산한 결제는 '예상 n건', 혜택에 안 맞는 알림은 이용처별로.
     // 할인 알림이 오는 카드(notice_card)는 제목 옆에 알림 수
     function discountBox(c) {
         const s = c.summary, bens = (s.benefits || []).filter(b => b.shown);
@@ -220,12 +220,12 @@
                 : sp ? `<small class="dim">이용</small> <b>${won(b.spend)}</b>${b.spend_limit ? ` / ${won(b.spend_limit)}` : ''}원`
                 : `<b>${won(b.discount)}</b>${b.limit ? ` / ${won(b.limit)}` : ''}원`;
             const bar = sp ? (b.spend_limit ? `<div class="mini"><i class="spend" style="width:${Math.min(100, b.spend / b.spend_limit * 100)}%"></i></div>` : '')
-                + `<div class="dnote">${b.estimated ? '할인 약' : '받은 할인'} ${won(b.discount)}원${b.limit ? ` (최대 ${won(b.limit)}원)` : ''}${!b.spend_limit ? ''
+                + `<div class="dnote">${b.estimated ? '예상 할인' : '받은 할인'} ${won(b.discount)}원${b.limit ? ` (최대 ${won(b.limit)}원)` : ''}${!b.spend_limit ? ''
                     : b.spend >= b.spend_limit ? ' · 이용 한도 다 씀' : ` · ${won(b.spend_limit - b.spend)}원 더 쓰면 한도`}</div>`
                 : on && b.countable && b.limit ? `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>` : '';
             const tags = (b.manual ? ' <span class="tag wait">직접 넣음</span>' : '')
                 + (b.notices ? ` <span class="tag ok">알림 ${b.notices}건</span>` : '')
-                + ((b.notices || s.notice_card) && b.estimated ? ` <span class="tag wait">어림 ${b.estimated}건</span>` : '');
+                + ((b.notices || s.notice_card) && b.estimated ? ` <span class="tag wait">예상 ${b.estimated}건</span>` : '');
             return `<div class="dr"><div class="by"><span>${b.icon ? `${esc(b.icon)} ` : ''}${esc(b.name)}${tags}</span><span class="v">${v}</span></div>${bar}</div>`;
         }).join('');
         // 혜택에 안 맞는 할인 알림: 카드에서 정한 이름(비우면 '그 밖에 받은 할인') 아래 이용처별로
@@ -401,7 +401,7 @@
         if (recent.length) {
             parts.push(`<div class="box recent"><h3>최근 받은 실적·혜택 <span>최근 ${recent.length}건</span></h3>
                 ${recent.map(p => `<div class="rc"><span class="l"><b>${esc(p.merchant || '(가게 이름 없음)')}</b><small>${whenText(p.used_on, p.used_time)}</small></span>
-                    <span class="r"><b class="${p.perf > 0 ? 'up' : 'off'}">${perfText(p)}</b>${p.discount ? `<small class="ok">할인 ${won(p.discount)}원 받음</small>` : p.est_discount ? `<small class="ok">할인 약 ${won(p.est_discount)}원 (어림)</small>`
+                    <span class="r"><b class="${p.perf > 0 ? 'up' : 'off'}">${perfText(p)}</b>${p.discount ? `<small class="ok">할인 ${won(p.discount)}원 받음</small>` : p.est_discount ? `<small class="est">할인 ${won(p.est_discount)}원 예상</small>`
                         + (p.await_notice ? `<small class="dim">${p.await_notice === 'wait' ? '알림 기다리는 중' : '알림 안 옴'}</small>` : '')
                         : p.below_min ? `<small class="dim">${short(p.below_min)}원 미만이라 할인 없음</small>` : ''}</span></div>`).join('')}
                 ${c.payments.length > 3 ? '<p class="note">나머지는 아래 \'결제\' 목록에 있어요</p>' : ''}</div>`);
@@ -628,7 +628,7 @@
             <div class="tog flat"><span>${b.limit_by === 'spend' ? '이용금액' : '받은 할인'}</span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="limit" inputmode="numeric" value="${b.limit ? won(b.limit) : ''}" placeholder="없음">원까지</span></div>
             <p class="note" data-ben-max="${i}">${benMaxNote(b)}</p>
             <button type="button" class="ben-del" data-ben-x="${i}">이 혜택 빼기</button></div>`).join('')
-            : '<p class="hint">혜택마다 필요한 실적이 다르면 넣어 주세요. 할인 가게와 월 한도를 넣으면 이번 달 할인을 어림해 한도를 세요.</p>';
+            : '<p class="hint">혜택마다 필요한 실적이 다르면 넣어 주세요. 할인 가게와 월 한도를 넣으면 이번 달 할인을 예상해 한도를 세요.</p>';
     }
     // 혜택 한 줄 요약: '30만 이상 · 스타벅스 · 30% · 이용 3만까지'
     function benSummary(b) {
