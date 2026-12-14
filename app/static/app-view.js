@@ -361,7 +361,18 @@ function popularModeSwitch() {
 }
 
 const COMMUNITY_SHOW = 10;
-const community = { day: null, data: null, open: new Set() };
+const community = { day: null, data: null, open: new Set(), previews: new Map() };
+// 제목만 보고 짐작하는 글 종류 (제목 끝의 .jpg·.gif, (스압) 등)
+function titleKind(title) {
+    if (/\b(gif|mp4|webm|avi|mov)\b|움짤|영상/i.test(title)) return ['vid', '영상'];
+    if (/스압|장문|긴\s?글/.test(title)) return ['long', '긴 글'];
+    if (/\b(jpe?g|png|webp|manhwa)\b|짤|사진|만화|웹툰/i.test(title)) return ['pic', '사진'];
+    return null;
+}
+function youtubeId(link) {
+    const m = /[?&]v=([\w-]{6,})/.exec(link || '');
+    return m ? m[1] : '';
+}
 function shiftDay(day, step) {
     const d = new Date(day + 'T12:00:00');
     d.setDate(d.getDate() + step);
@@ -378,7 +389,47 @@ function setCommunityDay(day) {
 }
 function openCommunityCard(key) {
     community.open.add(key);
-    renderCommunityBest();
+    renderCommunityBest(true);
+}
+
+// 글을 누르면 그 자리에서 미리보기 펼치기/접기 (처음 열 때만 서버가 그 글 하나를 읽음)
+function communityPreviewHtml(link, p) {
+    const orig = `<a class="community-orig" href="${esc(link)}" target="_blank" rel="noopener noreferrer">원문 보기 ↗</a>`;
+    if (!p) return `<div class="community-pv-note">불러오는 중…</div>`;
+    if (p.deleted) return `<div class="community-pv-note">삭제된 글이에요.</div><div class="community-pv-foot"><span></span>${orig}</div>`;
+    if (p.error) return `<div class="community-pv-note">미리보기를 불러오지 못했어요.</div><div class="community-pv-foot"><span></span>${orig}</div>`;
+    const more = p.image_total - p.images.length;
+    const imgs = p.images.length ? `<div class="community-pv-imgs">${p.images.map((src, i) => `
+        <a href="${esc(link)}" target="_blank" rel="noopener noreferrer" class="community-pv-img">
+            <img src="${esc(src)}" alt="" loading="lazy" onerror="this.parentNode.classList.add('is-broken')">
+            ${i === p.images.length - 1 && more > 0 ? `<span class="community-pv-moreimg">+${more}장</span>` : ''}
+        </a>`).join('')}</div>` : '';
+    const stats = [p.votes != null ? `추천 ${p.votes.toLocaleString('ko-KR')}` : '', p.comments != null ? `댓글 ${p.comments.toLocaleString('ko-KR')}` : '',
+        p.videos ? `영상 ${p.videos}개` : '', !p.images.length && !p.text ? '글자 없는 글' : ''].filter(Boolean).join(' · ');
+    return `${imgs}${p.text ? `<p class="community-pv-text">${esc(p.text)}</p>` : ''}<div class="community-pv-foot"><span>${stats}</span>${orig}</div>`;
+}
+async function toggleCommunityPreview(row) {
+    const link = row.dataset.link;
+    const next = row.nextElementSibling;
+    if (next && next.classList.contains('community-preview')) {
+        next.remove();
+        row.setAttribute('aria-expanded', 'false');
+        return;
+    }
+    const box = document.createElement('div');
+    box.className = 'community-preview';
+    box.innerHTML = communityPreviewHtml(link, community.previews.get(link));
+    row.after(box);
+    row.setAttribute('aria-expanded', 'true');
+    if (community.previews.has(link)) return;
+    let p;
+    try {
+        p = await getJSON('/api/community-preview?link=' + encodeURIComponent(link));
+    } catch (e) {
+        p = { error: true };
+    }
+    if (!p.error) community.previews.set(link, p);
+    if (box.isConnected) box.innerHTML = communityPreviewHtml(link, p);
 }
 
 async function loadCommunityBest() {
@@ -397,7 +448,7 @@ async function loadCommunityBest() {
     return false;
 }
 
-function renderCommunityBest() {
+function renderCommunityBest(keepScroll) {
     const feed = document.getElementById('feed');
     const d = community.data;
     feed.removeAttribute('aria-busy');
@@ -411,12 +462,27 @@ function renderCommunityBest() {
     document.body.classList.remove('gallery-mode');
     const cards = d.cards.filter(c => c.count);
     const total = cards.reduce((n, c) => n + c.count, 0);
-    const row = p => `
-        <a class="popular-row community-row" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">
-            <span class="community-time">${esc(p.time)}</span>
-            <span class="popular-title">${p.board ? `<span class="community-tag">${esc(p.board)}</span>` : ''}${esc(p.title)}</span>
-            ${p.via ? `<span class="community-via">${esc(p.via)}</span>` : '<span></span>'}
+    const meta = p => {
+        const kind = titleKind(p.title);
+        return `<span class="community-meta"><span>${esc(p.time)}</span>${p.board ? `<span class="community-tag">${esc(p.board)}</span>` : ''}`
+            + `${kind ? `<span class="community-kind is-${kind[0]}">${kind[1]}</span>` : ''}${p.via ? `<span class="community-via">${esc(p.via)}</span>` : ''}</span>`;
+    };
+    const row = (p, c) => {
+        // 유튜브: 썸네일 + 제목, 누르면 바로 영상으로
+        if (c.key === 'youtube') {
+            const id = youtubeId(p.link);
+            return `
+        <a class="community-row is-video" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">
+            ${id ? `<img class="community-thumb" src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy">` : '<span class="community-thumb"></span>'}
+            <span class="community-main"><span class="community-title">${esc(p.title)}</span>${meta(p)}</span>
         </a>`;
+        }
+        return `
+        <button class="community-row" data-action="community-preview" data-link="${esc(p.link)}" aria-expanded="false">
+            <span class="community-main"><span class="community-title">${esc(p.title)}</span>${meta(p)}</span>
+            <span class="community-chev" aria-hidden="true">${ICONS.chevronDown}</span>
+        </button>`;
+    };
     const card = c => {
         const open = community.open.has(c.key);
         const shown = open ? c.posts : c.posts.slice(0, COMMUNITY_SHOW);
@@ -426,7 +492,7 @@ function renderCommunityBest() {
                 <h2 class="popular-board">${esc(c.name)} <span class="community-count">${c.count.toLocaleString('ko-KR')}개</span></h2>
                 <a class="link-btn popular-more" href="${esc(c.home)}" target="_blank" rel="noopener noreferrer">사이트에서 보기${ICONS.next}</a>
             </div>
-            ${shown.map(row).join('')}
+            ${shown.map(p => row(p, c)).join('')}
             ${!open && c.count > COMMUNITY_SHOW ? `<button class="community-more" data-action="community-more" data-key="${esc(c.key)}">${(c.count - COMMUNITY_SHOW).toLocaleString('ko-KR')}개 더 보기</button>` : ''}
         </section>`;
     };
@@ -449,8 +515,8 @@ function renderCommunityBest() {
             </div>
         </div>
         ${cards.length ? `<div class="popular-grid">${cards.map(card).join('')}</div>` : '<div class="empty-card">이날 모은 인기글이 없습니다.</div>'}
-        <p class="community-foot">제목을 누르면 원래 사이트의 글이 새 탭으로 열려요 · 최근 60일까지 · 야갤 카드의 '실베'는 디시 실베에 올라간 야갤 글</p>`;
-    window.scrollTo({ top: 0 });
+        <p class="community-foot">글을 누르면 사진·본문 앞부분을 미리 보여 줘요 (유튜브는 바로 영상으로) · 사진·영상·긴 글 표시는 제목만 보고 짐작한 것 · 최근 60일까지 · 야갤 카드의 '실베'는 디시 실베에 올라간 야갤 글</p>`;
+    if (!keepScroll) window.scrollTo({ top: 0 });
     document.querySelector('.fab-next').hidden = true;
     updateShortcutGuide();
 }

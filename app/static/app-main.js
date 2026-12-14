@@ -280,6 +280,8 @@ document.addEventListener('click', (e) => {
         setPopularMode(el.dataset.mode);
     } else if (action === 'community-day') {
         setCommunityDay(el.dataset.day || null);
+    } else if (action === 'community-preview') {
+        toggleCommunityPreview(el);
     } else if (action === 'community-more') {
         openCommunityCard(el.dataset.key);
     } else if (action === 'open-board-popular') {
