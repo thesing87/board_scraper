@@ -87,7 +87,9 @@ function render() {
     const st = dcStatus.reduce((a, b) => (a.at || '') > b.at ? a : b, {});
     const failed = dcStatus.find(x => x.error);
     $('day-stat').innerHTML = `제목 <b>${d.titles.toLocaleString('ko-KR')}</b>개`
-        + (d.sources || []).filter(x => x.count).map(x => ` · ${esc(x.name)} ${x.count.toLocaleString('ko-KR')}`).join('')
+        + (d.sources || []).filter(x => x.count).map(x => ` · ${esc(x.name)} ${x.count.toLocaleString('ko-KR')}`
+            // 유튜브는 기록이 14일 쌓이기 전엔 세지 않고 영상만 같이 보여 줌
+            + (x.key === 'youtube' && d.youtube && !d.youtube.counted ? ` <span class="wait" title="지난 기록이 ${d.rules.baseline_days}일 쌓이면 순위 계산에 넣어요. 그전에는 디시에서 뜬 말에 영상만 같이 보여 줘요.">(${d.youtube.wait_days}일 뒤부터 계산)</span>` : '')).join('')
         + (d.trend_count ? ` · 구글 트렌드 ${d.trend_count}` : '')
         + (d.baseline_days ? ` · 지난 ${d.baseline_days}일과 비교` : '')
         + (isToday && st.at ? ` · 마지막 확인 ${esc(st.at.slice(11, 16))}` : '');
