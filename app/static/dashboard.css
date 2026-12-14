@@ -54,6 +54,23 @@ a { color: inherit; text-decoration: none; }
 .card-icon.is-games { background: #FDF0E1; color: #B45309; }
 .card-icon.is-system { background: #EEF2F7; color: #334155; }
 .card-icon.is-stocks { background: #FBEAE9; color: #C8463D; }
+.card-icon.is-memes { background: #FFE4E8; color: #E11D48; }
+/* 오늘의 밈 카드: 말 · ×배율 · 횟수, 그 밑에 뜻 한 줄 */
+.meme-rows { display: flex; flex-direction: column; }
+.meme-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px; padding: 9px 4px; border-top: 1px solid var(--divider); border-radius: 8px; }
+.meme-row:first-child { border-top: 0; padding-top: 2px; }
+.meme-row:hover .meme-term { color: var(--accent); }
+.meme-rank { font-size: 12px; font-weight: 800; color: #E11D48; text-align: center; line-height: 22px; }
+.meme-term { font-size: 15px; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meme-term .tag-new { font-size: 10.5px; font-weight: 700; color: #B45309; background: #FEF3C7; padding: 1px 6px; border-radius: 999px; margin-left: 6px; vertical-align: 2px; }
+.meme-num { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; line-height: 22px; }
+.meme-num b { color: var(--orange); font-weight: 800; margin-right: 4px; }
+.meme-mean { grid-column: 2 / 4; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meme-mean .low { color: var(--faint); }
+.meme-empty + .meme-rows { margin-top: 8px; }
+.meme-issues { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 10px; margin-top: 2px; border-top: 1px solid var(--divider); font-size: 12px; color: var(--muted); }
+.meme-issues b { font-size: 12px; color: var(--text-2); margin-right: 2px; }
+.meme-issues span { background: var(--surface-muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; font-weight: 700; color: var(--text-2); }
 /* 주식 카드: 주식 관례대로 오름·수익 빨강, 내림·손실 파랑 */
 .stk { display: flex; flex-direction: column; min-width: 0; }
 .stk-label { font-size: 12px; color: var(--muted); }

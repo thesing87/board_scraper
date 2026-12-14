@@ -322,6 +322,20 @@ try:
     assert js("return document.documentElement.scrollWidth <= innerWidth")
     d.save_screenshot(os.path.join(SHOTS, 'phone.png'))
     print('화면 통과')
+    # 홈 대시보드 '오늘의 밈' 카드: 급상승 밈과 뜻, 화제는 이름만, 누르면 밈 페이지의 그날로
+    d.set_window_size(1280, 1000)
+    d.get(BASE + '/'); js("localStorage.removeItem('dashboard_layout_v1')"); d.refresh()
+    wait(lambda: js("return document.querySelectorAll('#memes-body .meme-row').length") > 0)
+    assert txt('#memes-sub').startswith('급상승 1개 · '), txt('#memes-sub')
+    assert txt('#memes-body .meme-term') == '쿼카 웃음새로' and '×' in txt('#memes-body .meme-num')
+    assert txt('#memes-body .meme-mean') == '💬 쿼카 웃음 뜻 · 추정'
+    assert txt('#memes-body .meme-issues').startswith('📰 화제') and '시국선언' in txt('#memes-body .meme-issues')
+    assert js("return document.querySelector('#memes-body .meme-row').getAttribute('href')") == '/memes/#' + D(0)
+    order = js("return [...document.querySelectorAll('#dash-grid > .card')].sort((a, b) => +a.style.order - +b.style.order).map(c => c.id)")
+    assert order.index('card-memes') == order.index('card-stocks') + 1, order
+    js("document.getElementById('card-memes').scrollIntoView()"); time.sleep(.3)
+    d.save_screenshot(os.path.join(SHOTS, 'dashboard.png'))
+    print('대시보드 카드 통과')
 finally:
     d.quit()
 print('오늘의 밈 통과')

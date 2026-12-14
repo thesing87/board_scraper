@@ -100,6 +100,21 @@
                 <div class="card-body" id="stocks-body"><div class="skeleton"></div></div>
             </section>
             <!-- NAS 상태: CPU·메모리·디스크, 컨테이너가 살아 있는지, 동영상 변환 (dashboard.js loadSystem). 관리자 기기에서만 -->
+            <!-- 오늘의 밈: 급상승 밈 3개와 Gemini 뜻, 화제로 갈린 말 (dashboard.js loadMemes). 전체는 /memes/ -->
+            <section class="card" id="card-memes" aria-labelledby="memes-title">
+                <a class="card-head" href="/memes/">
+                    <span class="card-icon is-memes" aria-hidden="true">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 14.5c1 1.3 2.2 2 3.5 2s2.5-.7 3.5-2"></path><path d="M9 9.5h.01M15 9.5h.01"></path></svg>
+                    </span>
+                    <span class="card-name">
+                        <span class="card-title" id="memes-title">오늘의 밈</span>
+                        <span class="card-sub" id="memes-sub">불러오는 중</span>
+                    </span>
+                    <span class="card-open">열기<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"></path></svg></span>
+                </a>
+                <div class="card-body" id="memes-body"><div class="skeleton"></div></div>
+            </section>
+
             <section class="card" id="card-system" aria-labelledby="system-title" hidden>
                 <div class="card-head">
                     <span class="card-icon is-system" aria-hidden="true">
