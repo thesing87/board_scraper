@@ -156,7 +156,9 @@ class YtRes:
 def yt_get(url, params=None, headers=None, timeout=None):
     yt_calls.append((url, dict(params), dict(headers)))
     if not params.get('pageToken'):
-        return YtRes(200, {'items': [{'id': 'vid1', 'snippet': {'title': '드디어  쿼카 웃음 따라 해 봄', 'channelId': 'ch1', 'channelTitle': '채널'}}],
+        return YtRes(200, {'items': [{'id': 'vid1', 'snippet': {'title': '드디어  쿼카 웃음 따라 해 봄', 'channelId': 'ch1', 'channelTitle': '채널', 'categoryId': '24'}},
+                                     {'id': 'game1', 'snippet': {'title': '로스트아크 신규 레이드', 'channelId': 'g', 'categoryId': '20'}},
+                                     {'id': 'topic1', 'snippet': {'title': 'Flawless', 'channelId': 't', 'channelTitle': 'ELISIA - Topic', 'categoryId': '10'}}],
                            'nextPageToken': 'p2'})
     return YtRes(200, {'items': [{'id': 'vid2', 'snippet': {'title': '오늘의 요리 브이로그', 'channelId': 'ch2'}}, {'id': 'vid3', 'snippet': {}}]})
 
@@ -166,6 +168,17 @@ assert memes.collect_youtube() == 2 and memes.collect_youtube() == 0   # 다시 
 url, params, headers = yt_calls[0]
 assert url == memes.YT_URL and params['chart'] == 'mostPopular' and params['regionCode'] == 'KR' and params['maxResults'] == 50
 assert headers['x-goog-api-key'] == 'yt-key-456' and 'yt-key-456' not in str(params) and yt_calls[1][1]['pageToken'] == 'p2'
+# 전체·엔터테인먼트·코미디 목록을 다 받고(겹친 영상은 한 번만), 게임·음악 자동 채널은 저장 안 함
+assert [c[1].get('videoCategoryId') for c in yt_calls[:6] if not c[1].get('pageToken')] == [None, '24', '23'], yt_calls
+assert not {'game1', 'topic1'} & {x['link'].split('v=')[1] for x in memes._load(D(0), D(0)) if x['source'] == 'youtube'}
+# 이미 모은 것 정리: 다시 물어봐서 게임으로 나온 영상만 지움
+memes._save([{'source': 'youtube', 'post_key': 'oldgame', 'title': '옛 게임 영상', 'board': '유튜브', 'author': 'g',
+              'link': 'https://www.youtube.com/watch?v=oldgame', 'day': D(0), 'posted_at': f'{D(0)} 08:00:00'}])
+memes.requests.get = lambda url, params=None, **k: YtRes(200, {'items': [{'id': i, 'snippet': {'categoryId': '20' if i == 'oldgame' else '24'}}
+                                                                         for i in params['id'].split(',')]})
+assert memes.cleanup_youtube() == 1
+assert sorted(x['link'].split('v=')[1] for x in memes._load(D(0), D(0)) if x['source'] == 'youtube') == ['vid1', 'vid2']
+memes.requests.get = yt_get
 row = memes.youtube_rows([{'id': 'vid1', 'snippet': {'title': 'a  b', 'channelId': 'c'}}], datetime(2026, 12, 14, 9, 30))[0]
 assert row == {'source': 'youtube', 'post_key': 'vid1', 'title': 'a b', 'board': '유튜브', 'author': 'c',
                'link': 'https://www.youtube.com/watch?v=vid1', 'day': '2026-12-14', 'posted_at': '2026-12-14 09:30:00'}

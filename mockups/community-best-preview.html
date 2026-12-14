@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 · 커뮤니티 베스트 미리보기</title>
+<style>
+:root { --bg:#f6f7f9; --surface:#fff; --border:#e3e6eb; --divider:#f0f2f5; --text:#1b1f24; --text-2:#4b5563; --muted:#8a919c; --accent:#2563eb; --accent-weak:#eef3ff; --radius:14px; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 -apple-system,"Segoe UI","Malgun Gothic",sans-serif; }
+main { max-width:1120px; margin:0 auto; padding:20px 16px 40px; }
+.note { background:#fffbe6; border:1px dashed #e0c36a; border-radius:10px; padding:10px 14px; font-size:13px; color:#6b5a1e; margin-bottom:16px; }
+h1 { font-size:20px; margin:0 0 2px; }
+.sub { color:var(--muted); font-size:13px; margin-bottom:14px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:14px; align-items:start; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px 8px; min-width:0; }
+.head { display:flex; justify-content:space-between; align-items:center; padding-bottom:6px; }
+.head h2 { margin:0; font-size:15px; font-weight:800; }
+.head h2 small { font-weight:500; color:var(--muted); font-size:12.5px; }
+.head a { font-size:12px; font-weight:700; color:var(--accent); text-decoration:none; }
+.row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; padding:9px 4px; border-top:1px solid var(--divider); cursor:pointer; align-items:center; }
+.row:hover .t { color:var(--accent); }
+.t { font-weight:700; font-size:14px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.meta { font-size:12px; color:var(--muted); display:flex; gap:6px; align-items:center; margin-top:2px; flex-wrap:wrap; }
+.tag { font-size:11px; font-weight:600; color:var(--text-2); background:#f0f2f5; border-radius:5px; padding:0 5px; }
+.kind { font-size:11px; font-weight:700; border-radius:5px; padding:0 5px; }
+.kind.pic { color:#0b7a55; background:#e6f6ef; }
+.kind.vid { color:#b42318; background:#fdecea; }
+.kind.long { color:#6941c6; background:#f1ebff; }
+.thumb { width:96px; height:54px; border-radius:8px; object-fit:cover; background:#e9ecf1; display:block; }
+.chev { color:var(--muted); font-size:12px; }
+.preview { border-top:1px solid var(--divider); background:#fafbfc; margin:0 -16px; padding:12px 16px 14px; }
+.pv-imgs { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:10px; }
+.pv-imgs div { aspect-ratio:4/3; border-radius:8px; background:linear-gradient(135deg,#dde3ea,#c8d1dc); display:flex; align-items:center; justify-content:center; color:#7b8794; font-size:12px; }
+.pv-text { color:var(--text-2); font-size:13.5px; line-height:1.6; margin:0 0 10px; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
+.pv-foot { display:flex; justify-content:space-between; align-items:center; font-size:12px; color:var(--muted); }
+.pv-foot a { background:var(--accent); color:#fff; text-decoration:none; font-weight:700; padding:6px 12px; border-radius:8px; font-size:12.5px; }
+.more { width:100%; border:0; border-top:1px solid var(--divider); background:none; color:var(--text-2); font:inherit; font-size:13px; padding:9px 0 6px; }
+.yt .row { grid-template-columns:120px minmax(0,1fr); }
+.yt .thumb { width:120px; height:68px; }
+.yt .t { -webkit-line-clamp:2; }
+</style>
+</head>
+<body>
+<main>
+    <div class="note">
+        <b>시안</b> (가짜 글·회색 칸은 실제로는 글의 사진)<br>
+        ① 제목 줄을 두 줄까지, 아래에 시각·갤러리·<b>사진/영상/긴 글</b> 표시 · ② 제목을 누르면 그 자리에서 <b>미리보기</b>가 펼쳐짐(사진 3장까지 + 본문 앞부분 + 추천·댓글 수) · ③ 유튜브는 <b>썸네일과 채널 이름</b>
+    </div>
+    <h1>커뮤니티 베스트</h1>
+    <div class="sub">12월 14일 (월) · 각 사이트 인기글 목록에 올라온 글, 최신 순 · 5곳 512개</div>
+
+    <div class="grid">
+        <section class="card">
+            <div class="head"><h2>디시 실베 <small>185개</small></h2><a href="#">사이트에서 보기 ›</a></div>
+
+            <div class="row">
+                <div><div class="t">조선시대 여자들이 남편 뒷담화 까던 법</div>
+                    <div class="meta">14:51 <span class="tag">싱갤</span><span class="kind pic">사진</span></div></div>
+                <span class="chev">▾</span>
+            </div>
+            <div class="preview">
+                <div class="pv-imgs"><div>사진 1</div><div>사진 2</div><div>+4장</div></div>
+                <p class="pv-text">(예시) 언문 편지 모음에서 나온 내용인데, 남편이 술 먹고 늦게 들어오니까 친정 엄마한테 보낸 편지에 이렇게 적어 놨다고 함. 번역해 보면 "그 양반이 또…"로 시작하는데 생각보다 지금이랑 똑같음 ㅋㅋ</p>
+                <div class="pv-foot"><span>추천 312 · 댓글 87</span><a href="#">원문 보기 ↗</a></div>
+            </div>
+
+            <div class="row">
+                <div><div class="t">모르가네 &lt;&lt; 그냥 캐릭터가 존나 귀여움 이거 보고 입덕함</div>
+                    <div class="meta">14:56 <span class="tag">실갤</span><span class="kind vid">영상</span></div></div>
+                <span class="chev">▸</span>
+            </div>
+            <div class="row">
+                <div><div class="t">결국은 나와버린 백 선생님이 말한 그 레시피 후기</div>
+                    <div class="meta">14:46 <span class="tag">백갤</span><span class="kind long">긴 글</span></div></div>
+                <span class="chev">▸</span>
+            </div>
+            <div class="row">
+                <div><div class="t">아저씨들의 수학여행에 대한 추억</div>
+                    <div class="meta">14:36 <span class="tag">싱갤</span><span class="kind pic">사진</span></div></div>
+                <span class="chev">▸</span>
+            </div>
+            <button class="more">175개 더 보기</button>
+        </section>
+
+        <section class="card yt">
+            <div class="head"><h2>유튜브 인기 동영상 <small>225개</small></h2><a href="#">사이트에서 보기 ›</a></div>
+            <div class="row"><div class="thumb"></div>
+                <div><div class="t">실버팰리스, A to Z 시작 전 필수 시청 영상</div><div class="meta">14:41 · 채널 이름</div></div></div>
+            <div class="row"><div class="thumb"></div>
+                <div><div class="t">로아온만 기다리는 사람 [로스트아크]</div><div class="meta">14:41 · 채널 이름</div></div></div>
+            <div class="row"><div class="thumb"></div>
+                <div><div class="t">(예시) 이번 주 예능 하이라이트 모음</div><div class="meta">12:10 · 채널 이름</div></div></div>
+            <button class="more">222개 더 보기</button>
+        </section>
+    </div>
+</main>
+</body>
+</html>
