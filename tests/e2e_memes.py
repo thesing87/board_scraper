@@ -179,6 +179,16 @@ memes.requests.get = lambda url, params=None, **k: YtRes(200, {'items': [{'id': 
 assert memes.cleanup_youtube() == 1
 assert sorted(x['link'].split('v=')[1] for x in memes._load(D(0), D(0)) if x['source'] == 'youtube') == ['vid1', 'vid2']
 memes.requests.get = yt_get
+# 예전에 채널 번호로 저장한 영상은 채널 이름으로 (한 번만)
+memes._save([{'source': 'youtube', 'post_key': 'oldch', 'title': '채널 번호 영상', 'board': '유튜브', 'author': 'UCabcdefghijklmnopqrstuv',
+              'link': 'https://www.youtube.com/watch?v=oldch', 'day': D(0), 'posted_at': f'{D(0)} 08:00:00'}])
+memes.requests.get = lambda url, params=None, **k: YtRes(200, {'items': [{'id': i, 'snippet': {'channelTitle': '이름 채널'}} for i in params['id'].split(',')]})
+assert memes.fill_youtube_channels() == 1
+assert [x['author'] for x in memes._load(D(0), D(0)) if x['link'].endswith('oldch')] == ['이름 채널']
+with storage._db() as conn, conn:
+    conn.execute("DELETE FROM meme_titles WHERE post_key = 'oldch'")
+storage.set_meta(memes.YT_CHANNEL_META, 'done')
+memes.requests.get = yt_get
 row = memes.youtube_rows([{'id': 'vid1', 'snippet': {'title': 'a  b', 'channelId': 'c'}}], datetime(2026, 12, 14, 9, 30))[0]
 assert row == {'source': 'youtube', 'post_key': 'vid1', 'title': 'a b', 'board': '유튜브', 'author': 'c',
                'link': 'https://www.youtube.com/watch?v=vid1', 'day': '2026-12-14', 'posted_at': '2026-12-14 09:30:00'}

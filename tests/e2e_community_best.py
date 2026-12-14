@@ -29,7 +29,8 @@ rows += [row('dcbest', 'dy', '실베에 올라간 야구 글', '야갤', D(0), '
          row('baseball_best', 'b2', '실베에 올라간 야구 글', '야갤', D(0), '12:30'),   # 같은 제목은 한 번만
          row('singlebungle', 's1', '싱글벙글 글', '싱갤', D(0), '09:00'),
          row('todayhumor', 'o1', '오유 글', '오유', D(0), '08:00'),
-         row('youtube', 'y1', '유튜브 영상', '유튜브', D(0), '07:00'),
+         {**row('youtube', 'y1', '유튜브 영상', '유튜브', D(0), '07:00'), 'author': '채널명'},
+         {**row('youtube', 'y2', '옛 유튜브 영상', '유튜브', D(0), '06:00'), 'author': 'UCabcdefghijklmnopqrstuv'},
          row('baseball', 'x1', '야갤 전체 글은 안 보임', '야갤', D(0), '11:00'),
          row('dcbest', 'old', '어제 실베 글', '기갤', D(1), '20:00'),
          row('baseball', 'notice', '야갤 오래된 고정 공지', '야갤', D(20), '09:00')]   # 첫날로 치지 않음
@@ -41,7 +42,7 @@ assert [c['key'] for c in r['cards']] == ['dcbest', 'singlebungle', 'baseball', 
 assert r['day'] == D(0) and r['today'] == D(0) and r['oldest'] == D(1)
 assert cards['dcbest']['count'] == 16 and [(p['title'], p['board']) for p in cards['dcbest']['posts'][:2]] == [('실베에 올라간 야구 글', '야갤'), ('실베 글 14', '중갤')]
 assert [(p['title'], p['via'], p['time']) for p in cards['baseball']['posts']] == [('실베에 올라간 야구 글', '실베', '13:00'), ('야갤 개념글 하나', '', '12:00')]
-assert cards['singlebungle']['posts'][0]['board'] == '' and cards['youtube']['posts'][0]['board'] == ''
+assert cards['singlebungle']['posts'][0]['board'] == '' and [p['board'] for p in cards['youtube']['posts']] == ['채널명', '']
 assert memes.community_best(D(1))['cards'][0]['posts'][0]['title'] == '어제 실베 글'
 assert memes.community_best('2999-01-01')['day'] == D(0)
 # 야갤 개념글은 밈 계산·밈 페이지 출처에 안 들어감
@@ -115,15 +116,20 @@ try:
     assert js("return document.querySelector('[data-action=popular-mode][data-mode=boards]').getAttribute('aria-pressed')") == 'true'
     js("document.querySelector('[data-action=popular-mode][data-mode=community]').click()")
     wait(lambda: txt('.feed-title') == '커뮤니티 베스트')
-    assert js(cards_js) == [['디시 실베 16개', 10], ['싱갤 개념글 1개', 1], ['야갤 개념글 2개', 2], ['오유 유머베스트 1개', 1], ['유튜브 인기 동영상 1개', 1]], js(cards_js)
+    assert js(cards_js) == [['디시 실베 16개', 15], ['싱갤 개념글 1개', 1], ['야갤 개념글 2개', 2], ['오유 유머베스트 1개', 1], ['유튜브 인기 동영상 2개', 2]], js(cards_js)
     assert txt('.community-days b') == '오늘' and js("return document.querySelector('.community-days [aria-label=다음날]').disabled")
-    assert '5곳 21개' in txt('.feed-sub'), txt('.feed-sub')
-    first = js("const a = document.querySelector('.community-row'); return [a.tagName, a.dataset.link, a.querySelector('.community-title').textContent, a.querySelector('.community-meta').textContent]")
-    assert first == ['BUTTON', 'https://example.test/dcbest/dy', '실베에 올라간 야구 글', '13:00야갤'], first
+    assert '5곳 22개' in txt('.feed-sub'), txt('.feed-sub')
+    first = js("const a = document.querySelector('.community-row'); return [a.tagName, a.dataset.link, a.querySelector('.community-line').textContent, Math.round(a.getBoundingClientRect().height)]")
+    assert first[:3] == ['BUTTON', 'https://example.test/dcbest/dy', '13:00야갤실베에 올라간 야구 글'] and first[3] <= 40, first
+    # 넓은 화면: 글 목록 폭이 760px보다 넓고 카드가 나란히
+    assert js("return document.getElementById('feed').getBoundingClientRect().width") > 800
+    assert js("return document.body.classList.contains('community-mode')")
+    vm = js("return [...document.querySelectorAll('.community-row.is-video .community-meta')].map(e => e.textContent)")
+    assert vm == ['07:00채널명', '06:00'], vm
     # 누르면 미리보기 (사진 3장 + 나머지 수, 본문, 추천·댓글·영상), 다시 누르면 접힘, 삭제된 글은 안내
     js("document.querySelectorAll('.community-row')[1].click()")
     wait(lambda: js("return document.querySelectorAll('.community-preview img').length") == 3)
-    assert txt('.community-pv-moreimg') == '+2장' and txt('.community-pv-text') == '미리 본 본문 d14'
+    assert txt('.community-pv-moreimg') == '+2장' and txt('.community-pv-text') == '미리 본 본문 d14' and txt('.community-pv-title') == '실베 글 14'
     assert txt('.community-pv-foot span') == '추천 7 · 댓글 3 · 영상 1개'
     assert js("return document.querySelector('.community-orig').getAttribute('href')") == 'https://example.test/dcbest/d14'
     assert js("return document.querySelectorAll('.community-row')[1].getAttribute('aria-expanded')") == 'true'
@@ -133,7 +139,7 @@ try:
     wait(lambda: txt('.community-pv-note') == '삭제된 글이에요.')
     js("document.querySelector('.community-row').click()")
     assert txt('.popular-card:nth-child(3) .community-via') == '실베'
-    assert txt('.community-more') == '6개 더 보기'
+    assert txt('.community-more') == '1개 더 보기'
     js("document.querySelector('.community-more').click()")
     wait(lambda: js(cards_js)[0] == ['디시 실베 16개', 16])
     assert not js("return document.querySelector('.popular-card .community-more')")
@@ -148,6 +154,7 @@ try:
     wait(lambda: txt('.feed-title') == '커뮤니티 베스트')
     js("document.querySelector('[data-action=popular-mode][data-mode=boards]').click()")
     wait(lambda: txt('.feed-title') and '인기글' in txt('.feed-title'))
+    assert not js("return document.body.classList.contains('community-mode')")
     assert js("return document.querySelector('[data-action=popular-mode][data-mode=boards]').getAttribute('aria-pressed')") == 'true'
     # 휴대폰: 넘침 없음
     js("document.querySelector('[data-action=popular-mode][data-mode=community]').click()")

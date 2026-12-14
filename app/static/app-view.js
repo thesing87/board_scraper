@@ -278,6 +278,8 @@ function setSort(key) {
 
 async function loadPosts() {
     const feed = document.getElementById('feed');
+    // 커뮤니티 베스트만 넓은 화면 (다른 보기로 가면 원래 폭)
+    if (!(app.filter === 'popular' && !app.searchQuery && popularMode() === 'community')) document.body.classList.remove('community-mode');
     hideNewBanner();
     const searching = !!app.searchQuery;
     if (isFmView()) return renderFmKeywords();
@@ -360,7 +362,7 @@ function popularModeSwitch() {
     </div>`;
 }
 
-const COMMUNITY_SHOW = 10;
+const COMMUNITY_SHOW = 15;
 const community = { day: null, data: null, open: new Set(), previews: new Map() };
 // 제목만 보고 짐작하는 글 종류 (제목 끝의 .jpg·.gif, (스압) 등)
 function titleKind(title) {
@@ -396,6 +398,7 @@ function openCommunityCard(key) {
 function communityPreviewHtml(link, p) {
     const orig = `<a class="community-orig" href="${esc(link)}" target="_blank" rel="noopener noreferrer">원문 보기 ↗</a>`;
     if (!p) return `<div class="community-pv-note">불러오는 중…</div>`;
+    const title = p.title ? `<p class="community-pv-title">${esc(p.title)}</p>` : '';
     if (p.deleted) return `<div class="community-pv-note">삭제된 글이에요.</div><div class="community-pv-foot"><span></span>${orig}</div>`;
     if (p.error) return `<div class="community-pv-note">미리보기를 불러오지 못했어요.</div><div class="community-pv-foot"><span></span>${orig}</div>`;
     const more = p.image_total - p.images.length;
@@ -406,7 +409,7 @@ function communityPreviewHtml(link, p) {
         </a>`).join('')}</div>` : '';
     const stats = [p.votes != null ? `추천 ${p.votes.toLocaleString('ko-KR')}` : '', p.comments != null ? `댓글 ${p.comments.toLocaleString('ko-KR')}` : '',
         p.videos ? `영상 ${p.videos}개` : '', !p.images.length && !p.text ? '글자 없는 글' : ''].filter(Boolean).join(' · ');
-    return `${imgs}${p.text ? `<p class="community-pv-text">${esc(p.text)}</p>` : ''}<div class="community-pv-foot"><span>${stats}</span>${orig}</div>`;
+    return `${title}${imgs}${p.text ? `<p class="community-pv-text">${esc(p.text)}</p>` : ''}<div class="community-pv-foot"><span>${stats}</span>${orig}</div>`;
 }
 async function toggleCommunityPreview(row) {
     const link = row.dataset.link;
@@ -418,7 +421,9 @@ async function toggleCommunityPreview(row) {
     }
     const box = document.createElement('div');
     box.className = 'community-preview';
-    box.innerHTML = communityPreviewHtml(link, community.previews.get(link));
+    const title = row.querySelector('.community-title')?.textContent || '';
+    const withTitle = p => p && { ...p, title };
+    box.innerHTML = communityPreviewHtml(link, withTitle(community.previews.get(link)));
     row.after(box);
     row.setAttribute('aria-expanded', 'true');
     if (community.previews.has(link)) return;
@@ -429,7 +434,7 @@ async function toggleCommunityPreview(row) {
         p = { error: true };
     }
     if (!p.error) community.previews.set(link, p);
-    if (box.isConnected) box.innerHTML = communityPreviewHtml(link, p);
+    if (box.isConnected) box.innerHTML = communityPreviewHtml(link, withTitle(p));
 }
 
 async function loadCommunityBest() {
@@ -450,6 +455,7 @@ async function loadCommunityBest() {
 
 function renderCommunityBest(keepScroll) {
     const feed = document.getElementById('feed');
+    document.body.classList.add('community-mode');
     const d = community.data;
     feed.removeAttribute('aria-busy');
     app.page = 1;
@@ -462,9 +468,13 @@ function renderCommunityBest(keepScroll) {
     document.body.classList.remove('gallery-mode');
     const cards = d.cards.filter(c => c.count);
     const total = cards.reduce((n, c) => n + c.count, 0);
-    const meta = p => {
+    // 유튜브 줄 아래: 시각 · 채널 이름
+    const meta = p => `<span class="community-meta"><span>${esc(p.time)}</span>${p.board ? `<span class="community-channel">${esc(p.board)}</span>` : ''}</span>`;
+    // 한 줄: 시각 · [갤러리] · 제목… · 사진/영상 표시 · 실베
+    const line = p => {
         const kind = titleKind(p.title);
-        return `<span class="community-meta"><span>${esc(p.time)}</span>${p.board ? `<span class="community-tag">${esc(p.board)}</span>` : ''}`
+        return `<span class="community-line"><span class="community-time">${esc(p.time)}</span>`
+            + `${p.board ? `<span class="community-tag">${esc(p.board)}</span>` : ''}<span class="community-title" title="${esc(p.title)}">${esc(p.title)}</span>`
             + `${kind ? `<span class="community-kind is-${kind[0]}">${kind[1]}</span>` : ''}${p.via ? `<span class="community-via">${esc(p.via)}</span>` : ''}</span>`;
     };
     const row = (p, c) => {
@@ -479,7 +489,7 @@ function renderCommunityBest(keepScroll) {
         }
         return `
         <button class="community-row" data-action="community-preview" data-link="${esc(p.link)}" aria-expanded="false">
-            <span class="community-main"><span class="community-title">${esc(p.title)}</span>${meta(p)}</span>
+            ${line(p)}
             <span class="community-chev" aria-hidden="true">${ICONS.chevronDown}</span>
         </button>`;
     };
