@@ -221,7 +221,7 @@ STATIC_FILES = {
     '/karaoke/': ('karaoke.html', 'text/html; charset=utf-8'),
     '/karaoke.js': ('karaoke.js', 'application/javascript; charset=utf-8'),
     '/karaoke.css': ('karaoke.css', 'text/css; charset=utf-8'),
-    # 오늘의 밈 (디시 실베 제목에서 갑자기 많이 나온 말, 누구나)
+    # 오늘의 밈 (디시 실베·싱갤 개념글 제목에서 갑자기 많이 나온 말, 누구나)
     '/memes/': ('memes.html', 'text/html; charset=utf-8'),
     '/memes.js': ('memes.js', 'application/javascript; charset=utf-8'),
     '/memes.css': ('memes.css', 'text/css; charset=utf-8'),

@@ -32,13 +32,36 @@ assert not memes.is_news('쿼카 웃음 속보 아님 ㅋㅋ')
 # ---- 실베 목록 줄·구글 트렌드 RSS
 rows = memes.dc_rows([{'id': 'dc-dcbest-487993', 'title': '[국갤] 제목 하나', 'author': 'ㅇㅇ(1.2)', 'link': 'https://gall/1',
                        'date': '2026-12-13 11:26:01'}, {'id': 'dc-dcbest-1', 'title': '날짜 없음', 'date': '11:26'}])
+today = date.today().isoformat()
+rows = memes.dc_rows([{'id': 'dc-dcbest-487993', 'title': '[국갤] 제목 하나', 'author': 'ㅇㅇ(1.2)', 'date': f'{today} 11:26:01'},
+                      {'id': 'dc-dcbest-1', 'title': '날짜 없음', 'date': '11:26'}])
 assert rows == [{'source': 'dcbest', 'post_key': '487993', 'title': '제목 하나', 'board': '국갤', 'author': 'ㅇㅇ(1.2)',
-                 'link': 'https://gall/1', 'day': '2026-12-13', 'posted_at': '2026-12-13 11:26:01'}], rows
+                 'link': 'https://gall.dcinside.com/board/view/?id=dcbest&no=487993', 'day': today, 'posted_at': f'{today} 11:26:01'}], rows
+# 싱갤 개념글: 마이너 갤러리 주소, 말머리가 없으면 '싱갤', 오래된 고정 공지는 뺌
+sb = memes.DC_SOURCES[1]
+assert memes.dc_list_url(sb, 2) == 'https://gall.dcinside.com/mgallery/board/lists/?id=singlebungle1472&exception_mode=recommend&page=2'
+rows = memes.dc_rows([{'id': 'dc-singlebungle1472-9', 'title': '훌쩍훌쩍 이별', 'author': 'a', 'date': f'{today} 10:00:00'},
+                      {'id': 'dc-singlebungle1472-1', 'title': '갤러리 공지', 'author': 'a', 'date': '2025-07-22 11:58:09'}], sb)
+assert [(r['source'], r['board'], r['link']) for r in rows] == [
+    ('singlebungle', '싱갤', 'https://gall.dcinside.com/mgallery/board/view/?id=singlebungle1472&no=9')], rows
 rss = b'''<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
 <item><title>\xec\xbf\xbc\xec\xb9\xb4 \xec\x9b\x83\xec\x9d\x8c \xec\xb1\x8c\xeb\xa6\xb0\xec\xa7\x80</title><pubDate>Sun, 13 Dec 2026 17:20:00 -0800</pubDate></item>
 </channel></rss>'''
 t = memes.trend_rows(rss)
 assert t[0]['title'] == '쿼카 웃음 챌린지' and t[0]['day'] == '2026-12-14' and t[0]['posted_at'] == '2026-12-14 10:20:00', t
+# 쪽 넘기기: 평소엔 이미 모은 글이 많이 나오는 쪽에서 멈추고, 처음엔 14일 전 글만 남는 쪽까지
+pages = {}
+def fake_page(client, source, page):
+    pages.setdefault(source['key'], []).append(page)
+    day = (date.today() - timedelta(days=page * 4)).isoformat()
+    return [{'source': source['key'], 'post_key': f'{page}-{i}', 'title': f'글 {page} {i}', 'day': day, 'posted_at': f'{day} 10:00:00'}
+            for i in range(10)]
+real_page, memes._dc_page = memes._dc_page, fake_page
+assert memes.collect_dc(sb, backfill=True) == 40 and pages['singlebungle'] == [1, 2, 3, 4]
+assert memes.collect_dc(sb) == 0 and pages['singlebungle'][4:] == [1]
+memes._dc_page = real_page
+with storage._db() as conn, conn:
+    conn.execute("DELETE FROM meme_titles")
 print('쪼개기·읽기 통과')
 
 # ---- 지난 15일 가짜 제목 (하루 100개 + 심어 둔 말)
@@ -66,6 +89,10 @@ for i in range(12):
     data.append(put(0, f"{random.choice(FILL)} 쿼카 {'웃음이' if i % 3 == 0 else '웃음'} {random.choice(FILL)}", board='싱갤' if i % 2 else '유갤',
                     at=f'{10 + i:02d}:00:00'))
 data.append({'source': 'gtrend', 'post_key': f'{D(0)}|쿼카 웃음 챌린지', 'title': '쿼카 웃음 챌린지', 'day': D(0), 'posted_at': f'{D(0)} 09:00:00'})
+# 실베에 다시 올라온 싱갤 글: 같은 제목은 한 번만
+for word in ('하나', '두울', '세엣'):
+    data.append({**put(0, f'같은제목 테스트 {word}'), 'source': 'singlebungle', 'post_key': f'sb{word}'})
+    data.append(put(0, f'[싱갤] 같은제목 테스트 {word}'))
 # 한 사람이 도배한 말
 for i in range(8):
     data.append(put(0, f'감자력 {random.choice(FILL)}', author='도배왕' if i < 6 else None))
@@ -97,6 +124,8 @@ assert '감자력' not in hot
 near = {n['term']: n for n in r['near_miss']}
 assert near['감자력']['why'] == '한 사람이 6개 씀', r['near_miss']
 assert r['show_near_miss'] and r['baseline_days'] == 14 and r['titles'] > 100
+assert sum(1 for row in memes._Days(memes._load(D(0), D(0))).rows if '같은제목' in row['title']) == 3
+assert [x['key'] for x in r['sources']] == ['dcbest', 'singlebungle'] and r['sources'][1]['count'] == 3
 cont = {c['term']: c for c in r['continuing']}
 assert cont.get('냉장고요정', {}).get('days') == 3 or hot.get('냉장고요정', {}).get('days') == 3, (r['continuing'], hot.get('냉장고요정'))
 cool = {c['term']: c for c in r['cooling']}

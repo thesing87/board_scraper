@@ -2,7 +2,8 @@
 대시보드 웹서버 안에서 따로 도는 작업 (web_server.run_api_server). MEMES=0이면 모으지도 보내지도 않음.
 
 모으는 곳 (에펨코리아는 운영자 요청으로 자동 수집하지 않음, config.BOARD_MAP 설명 참고)
-- 디시 실시간 베스트(dcbest) 목록: 30분마다 1쪽부터, 이미 모은 글이 나오는 쪽까지. 처음 한 번은 지난 14일치를 거슬러 모음
+- 디시 실시간 베스트(dcbest)·싱글벙글 지구촌 개념글(singlebungle): 30분마다 1쪽부터, 이미 모은 글이 나오는 쪽까지.
+  처음 한 번은 지난 14일치를 거슬러 모음. 같은 날 같은 제목(실베에 다시 올라온 싱갤 글 등)은 한 번만 셈
 - 구글 트렌드 한국 급상승 검색어(RSS): 3시간마다. 순위 계산에는 넣지 않고 '구글 트렌드에도 뜸' 표시에만 씀
 
 고르는 방법 (AI 없이 통계만)
@@ -30,7 +31,12 @@ from notifier import _configured, _html_base, _send_html
 from storage import _db, _now, get_meta, set_meta
 
 # ---- 모으기
-DC_GALLERY = 'dcbest'
+# 디시 목록: key는 meme_titles.source, path는 목록 주소, view는 글 주소, board는 제목에 [약칭]이 없을 때 붙일 이름
+DC_SOURCES = [
+    {'key': 'dcbest', 'name': '디시 실베', 'gallery': 'dcbest', 'path': 'board', 'recommend': False, 'board': ''},
+    {'key': 'singlebungle', 'name': '싱갤 개념글', 'gallery': 'singlebungle1472', 'path': 'mgallery/board', 'recommend': True, 'board': '싱갤'},
+]
+DC_KEYS = [x['key'] for x in DC_SOURCES]
 DC_SOURCE = 'dcbest'
 TREND_SOURCE = 'gtrend'
 TREND_URL = 'https://trends.google.com/trending/rss?geo=KR'
@@ -42,6 +48,7 @@ DC_MAX_PAGES = 5
 # 처음 한 번 거슬러 모으는 날 수와 최대 쪽 수
 BACKFILL_DAYS = 14
 BACKFILL_MAX_PAGES = 120
+# 실베는 처음 배포 때 이 이름으로 남김 (다른 곳은 뒤에 ':key')
 BACKFILL_META = 'meme_backfilled'
 STARTED_META = 'meme_started_day'
 DIGEST_META = 'meme_digest_date'
@@ -90,8 +97,10 @@ STOPWORDS = {
     '역시', '존나', '씨발', '시발', '있는', '없는', '하는', '되는', '했다', '한다', '하고', '해서', '하면', '했는데', '있음', '없음', '있다',
     '없다', '같은', '같음', '이런', '그런', '저런', '무슨', '어떤', '진심', '대박', '미친', 'ㅇㅇ', '그리고', '그래서', '근데', '혹시',
     '제일', '가장', '완전', '아니', '아님', '이제', '아직', '벌써', '처음', '마지막', '한국', '일본', '중국', '미국', 'jpg', 'gif', 'png',
-    'mp4', 'webp', 'manhwa', 'the', 'and', '한테', '에서', '하는법', '방법', '이상', '정도', '하나', '모든', '이렇게', '그렇게', '뭐냐',
+    'mp4', 'webp', 'manhwa', 'manwha', 'manga', 'the', 'and', '한테', '에서', '하는법', '방법', '이상', '정도', '하나', '모든', '이렇게', '그렇게', '뭐냐',
     '뭐임', '누구', '어디', '언제', '얼마', '보니', '보면', '보고', '보는', '본', '함', '됨', '임', '중', '후', '전', '때', '수', '것',
+    # 싱글벙글 갤러리 제목 말머리·갤러리 말
+    '싱글벙글', '안싱글벙글', '훌쩍훌쩍', '얼탱얼탱', '어질어질', '깜짝깜짝', '부들부들', '싱갤', '념글', '개념글', '갤러리', '갤러',
 }
 ANONYMOUS = {'익명', 'ㅇㅇ'}
 # 뉴스 퍼 온 글: 세지 않음 (밈보다 그날 사건이 위로 올라오는 것을 막음)
@@ -99,7 +108,7 @@ NEWS_RE = re.compile(r'^\W{0,2}(?:속보|단독|긴급|뉴스|기사|오피셜)|
 
 _lock = threading.Lock()
 _cache = {}
-_last_run = {DC_SOURCE: 0.0, TREND_SOURCE: 0.0}
+_last_run = {'dc': 0.0, TREND_SOURCE: 0.0}
 
 
 # ==========================================
@@ -160,46 +169,62 @@ def split_tag(title):
     return m.group(1).strip(), title[m.end():].strip()
 
 
-def dc_rows(posts):
-    """디시 목록 글(dcinside._parse_list_rows) → 저장할 줄"""
+def dc_rows(posts, source=None):
+    """디시 목록 글(dcinside._parse_list_rows) → 저장할 줄. 날짜를 모르는 글과 오래된 공지(KEEP_DAYS 전)는 뺌"""
+    source = source or DC_SOURCES[0]
+    oldest = (date.today() - timedelta(days=KEEP_DAYS)).isoformat()
     rows = []
     for p in posts:
         posted = p.get('date') or ''
-        if not re.match(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}', posted):
+        if not re.match(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}', posted) or posted[:10] < oldest:
             continue
         board, title = split_tag(p['title'])
         no = p['id'].rsplit('-', 1)[-1]
-        rows.append({'source': DC_SOURCE, 'post_key': no, 'title': title, 'board': board, 'author': p.get('author') or '',
-                     'link': p.get('link') or '', 'day': posted[:10], 'posted_at': posted[:19]})
+        rows.append({'source': source['key'], 'post_key': no, 'title': title, 'board': board or source['board'],
+                     'author': p.get('author') or '', 'link': dc_view_url(source, no), 'day': posted[:10], 'posted_at': posted[:19]})
     return rows
 
 
-def _dc_page(client, page):
+def dc_list_url(source, page=1):
+    url = f"https://gall.dcinside.com/{source['path']}/lists/?id={source['gallery']}"
+    if source['recommend']:
+        url += '&exception_mode=recommend'
+    return url + (f'&page={page}' if page > 1 else '')
+
+
+def dc_view_url(source, no):
+    return f"https://gall.dcinside.com/{source['path']}/view/?id={source['gallery']}&no={no}"
+
+
+def _dc_page(client, source, page):
     import dcinside
-    res = dcinside._open(client, dcinside.list_url(DC_GALLERY, page=page))
+    res = dcinside._open(client, dc_list_url(source, page))
     soup = BeautifulSoup(res.text, 'html.parser')
     if not soup.select_one('table.gall_list'):
-        raise Exception(f"실시간 베스트 목록이 아닌 페이지 (응답 {res.status_code})")
-    return dc_rows(dcinside._parse_list_rows(soup, DC_GALLERY))
+        raise Exception(f"{source['name']} 목록이 아닌 페이지 (응답 {res.status_code})")
+    return dc_rows(dcinside._parse_list_rows(soup, source['gallery']), source)
 
 
-def collect_dc(backfill=False):
-    """새 글 제목 저장. 평소엔 이미 모은 글이 나오는 쪽까지, backfill이면 BACKFILL_DAYS 전 글이 나올 때까지. 새로 저장한 개수"""
+def collect_dc(source=None, backfill=False):
+    """새 글 제목 저장. 평소엔 이미 모은 글이 나오는 쪽까지, backfill이면 BACKFILL_DAYS 전 글만 남는 쪽까지. 새로 저장한 개수"""
     import dcinside
+    source = source or DC_SOURCES[0]
     client = dcinside.create_client()
     oldest = (date.today() - timedelta(days=BACKFILL_DAYS)).isoformat()
     added = 0
     try:
         for page in range(1, (BACKFILL_MAX_PAGES if backfill else DC_MAX_PAGES) + 1):
-            rows = _dc_page(client, page)
+            rows = _dc_page(client, source, page)
             if not rows:
                 break
-            known = _known_keys(DC_SOURCE, [r['post_key'] for r in rows])
+            known = _known_keys(source['key'], [r['post_key'] for r in rows])
             added += _save(rows)
             if backfill:
-                if min(r['day'] for r in rows) < oldest:
+                # 위에 고정된 공지는 날짜가 오래돼도 다음 쪽부터는 안 나오므로, 그 쪽에서 가장 최근 글로 판단
+                if max(r['day'] for r in rows) < oldest:
                     break
-            elif known:
+            elif known and page > 1 or len(known) > 3:
+                # 1쪽 위 고정 공지 몇 개는 늘 이미 모은 글이라, 그보다 많이 겹칠 때 멈춤
                 break
     finally:
         client.close()
@@ -300,7 +325,13 @@ class _Days:
     """며칠치 제목의 말 횟수 (날마다)"""
 
     def __init__(self, rows):
-        self.rows = [r for r in rows if r['source'] == DC_SOURCE and not is_news(r['title'])]
+        # 같은 날 같은 제목(실베에 다시 올라온 싱갤 글 등)은 한 번만
+        seen, self.rows = set(), []
+        for r in rows:
+            key = (r['day'], ' '.join(raw_tokens(split_tag(r['title'])[1])))
+            if r['source'] in DC_KEYS and not is_news(r['title']) and key not in seen:
+                seen.add(key)
+                self.rows.append(r)
         vocab = {t for r in self.rows for t in raw_tokens(r['title'])}
         self.titles = Counter()
         self.counts = defaultdict(Counter)
@@ -468,6 +499,7 @@ def analyze(day=None):
     result = {
         'day': day, 'today': date.today().isoformat(),
         'titles': data.titles[day], 'trend_count': by_source.get(TREND_SOURCE, 0),
+        'sources': [{'key': x['key'], 'name': x['name'], 'count': by_source.get(x['key'], 0)} for x in DC_SOURCES],
         'baseline_days': base_count,
         'hot': top, 'continuing': continuing[:8], 'cooling': cooling[:5],
         'near_miss': sorted(near, key=_score, reverse=True)[:NEAR_MISS_MAX],
@@ -493,7 +525,7 @@ def _days_between(a, b):
 
 def oldest_day():
     with _db() as conn:
-        row = conn.execute("SELECT MIN(day) FROM meme_titles WHERE source = ?", (DC_SOURCE,)).fetchone()
+        row = conn.execute(f"SELECT MIN(day) FROM meme_titles WHERE source IN ({','.join('?' * len(DC_KEYS))})", DC_KEYS).fetchone()
     return row[0] if row else None
 
 
@@ -528,7 +560,7 @@ def build_message(result):
     compare = f"지난 {result['baseline_days']}일과 비교"
     if result['baseline_days'] < BASELINE_DAYS:
         compare += ' (아직 기록이 짧아 부정확할 수 있어요)'
-    note = f"디시 실베 제목 {result['titles']:,}개 · {compare}"
+    note = f"디시 제목 {result['titles']:,}개 · {compare}"
     if not hot:
         note += ' · 오늘은 새로 뜬 말이 없어요'
     lines.append(f"<i>{esc(note)}</i>")
@@ -586,14 +618,17 @@ def run_once(now_ts=None):
     now_ts = now_ts or time.time()
     if not get_meta(STARTED_META):
         set_meta(STARTED_META, date.today().isoformat())
-    if not get_meta(BACKFILL_META):
-        log_msg(f"[밈] 처음이라 디시 실베 지난 {BACKFILL_DAYS}일치를 모음")
-        _collect(DC_SOURCE, collect_dc, True)
-        set_meta(BACKFILL_META, _now())
-        _last_run[DC_SOURCE] = now_ts
-    if now_ts - _last_run[DC_SOURCE] >= DC_EVERY_SECONDS:
-        _last_run[DC_SOURCE] = now_ts
-        _collect(DC_SOURCE, collect_dc)
+    for source in DC_SOURCES:
+        meta = BACKFILL_META if source['key'] == DC_SOURCE else f"{BACKFILL_META}:{source['key']}"
+        if not get_meta(meta):
+            log_msg(f"[밈] 처음이라 {source['name']} 지난 {BACKFILL_DAYS}일치를 모음")
+            _collect(source['key'], collect_dc, source, True)
+            set_meta(meta, _now())
+            _last_run['dc'] = now_ts
+    if now_ts - _last_run['dc'] >= DC_EVERY_SECONDS:
+        _last_run['dc'] = now_ts
+        for source in DC_SOURCES:
+            _collect(source['key'], collect_dc, source)
     if now_ts - _last_run[TREND_SOURCE] >= TREND_EVERY_SECONDS:
         _last_run[TREND_SOURCE] = now_ts
         _collect(TREND_SOURCE, collect_trends)
