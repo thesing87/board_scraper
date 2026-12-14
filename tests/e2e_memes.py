@@ -128,7 +128,7 @@ near = {n['term']: n for n in r['near_miss']}
 assert near['감자력']['why'] == '한 사람이 6개 씀', r['near_miss']
 assert r['show_near_miss'] and r['baseline_days'] == 14 and r['titles'] > 100
 assert sum(1 for row in memes._Days(memes._load(D(0), D(0))).rows if '같은제목' in row['title']) == 3
-assert [x['key'] for x in r['sources']] == ['dcbest', 'singlebungle', 'fmkorea'] and r['sources'][1]['count'] == 3
+assert [x['key'] for x in r['sources']] == ['dcbest', 'singlebungle', 'baseball', 'fmkorea'] and r['sources'][1]['count'] == 3
 cont = {c['term']: c for c in r['continuing']}
 assert cont.get('냉장고요정', {}).get('days') == 3 or hot.get('냉장고요정', {}).get('days') == 3, (r['continuing'], hot.get('냉장고요정'))
 cool = {c['term']: c for c in r['cooling']}
@@ -451,4 +451,21 @@ memes.collect_dc = lambda *a, **k: 0
 memes.run_once()
 assert pages_seen == []
 print('에펨 포텐 통과')
+
+# ---- 야갤 전체 글: 처음에 거슬러 모으지 않고, 기록이 7일 넘기 전엔 세지 않고 글 목록에만
+assert not memes.late_state(D(0))['baseball']['since']
+backfills = []
+memes.collect_dc = lambda source=None, backfill=False: backfills.append((source['key'], backfill)) or 0
+storage.set_meta(f"{memes.BACKFILL_META}:baseball", '')
+memes._last_run['dc'] = time.time()
+memes.run_once()
+assert ('baseball', True) not in backfills, backfills
+yg = [{'source': 'baseball', 'post_key': f'b{i}', 'title': f'쿼카 웃음 야갤 {i}', 'board': '야갤', 'author': f'y{i}',
+       'link': f'https://gall.dcinside.com/board/view/?id=baseball_new13&no=b{i}', 'day': D(0), 'posted_at': f'{D(0)} 11:00:00'} for i in range(5)]
+memes._save(yg)
+r5 = memes.analyze()
+q5 = {h['term']: h for h in r5['hot']}['쿼카 웃음']
+assert r5['late']['baseball'] == {'since': D(0), 'counted': False, 'wait_days': 7}
+assert q5['count'] == q3['count'] and q5['post_total'] == q3['post_total'] + 5 and sum(p['board'] == '야갤' for p in q5['posts']) == 5
+print('야갤 통과')
 print('오늘의 밈 통과')

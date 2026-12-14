@@ -42,11 +42,16 @@ from storage import _db, _now, get_meta, set_meta
 
 # ---- 모으기
 # 디시 목록: key는 meme_titles.source, path는 목록 주소, view는 글 주소, board는 제목에 [약칭]이 없을 때 붙일 이름
+# backfill=False면 처음에 지난 글을 거슬러 모으지 않고 LATE_SOURCES처럼 기록이 쌓인 뒤 계산에 넣음
 DC_SOURCES = [
     {'key': 'dcbest', 'name': '디시 실베', 'gallery': 'dcbest', 'path': 'board', 'recommend': False, 'board': ''},
     {'key': 'singlebungle', 'name': '싱갤 개념글', 'gallery': 'singlebungle1472', 'path': 'mgallery/board', 'recommend': True, 'board': '싱갤'},
+    # 국내야구 갤러리 전체 글 (개념글은 비시즌에 하루 몇 개뿐). 하루 2,000개 안팎이라 지난 글은 거슬러 모으지 않음
+    {'key': 'baseball', 'name': '야갤', 'gallery': 'baseball_new13', 'path': 'board', 'recommend': False, 'board': '야갤', 'backfill': False},
 ]
 DC_KEYS = [x['key'] for x in DC_SOURCES]
+BASEBALL_SOURCE = 'baseball'
+BASEBALL_MIN_DAYS = 7
 DC_SOURCE = 'dcbest'
 TREND_SOURCE = 'gtrend'
 TREND_URL = 'https://trends.google.com/trending/rss?geo=KR'
@@ -65,8 +70,8 @@ FM_PAGE_WAIT_SECONDS = 2.0
 # 뒤늦게 넣은 곳: 기록이 이만큼 쌓여야 계산에 넣음 (그 전엔 디시에서 뜬 말 글 목록에 보여 주기만)
 # 계산에 넣으면 비교 기준도 그곳 기록이 있는 날만 씀
 FM_MIN_DAYS = 7
-LATE_SOURCES = {FM_SOURCE: FM_MIN_DAYS, YT_SOURCE: 14}   # 유튜브는 지난 기록을 못 받아 비교 기준(BASELINE_DAYS)만큼 쌓일 때까지
-SOURCE_SHORT = {FM_SOURCE: '에펨', YT_SOURCE: '유튜브'}
+LATE_SOURCES = {BASEBALL_SOURCE: BASEBALL_MIN_DAYS, FM_SOURCE: FM_MIN_DAYS, YT_SOURCE: 14}   # 유튜브는 지난 기록을 못 받아 비교 기준(BASELINE_DAYS)만큼 쌓일 때까지
+SOURCE_SHORT = {BASEBALL_SOURCE: '야갤', FM_SOURCE: '에펨', YT_SOURCE: '유튜브'}
 DC_EVERY_SECONDS = 30 * 60
 TREND_EVERY_SECONDS = 3 * 60 * 60
 EXPLAIN_EVERY_SECONDS = 3 * 60 * 60
@@ -519,7 +524,7 @@ class _Days:
 
     def __init__(self, rows, late=(), base_from=None):
         # 세는 곳: 디시와 late(기록이 쌓인 뒤늦게 넣은 곳). 아직 안 세는 곳 제목은 extra에 따로 두고 보여 주기만
-        counted = set(DC_KEYS) | set(late)
+        counted = (set(DC_KEYS) - set(LATE_SOURCES)) | set(late)
         self.base_from = base_from
         # 같은 날 같은 제목(실베에 다시 올라온 싱갤 글 등)은 한 번만
         seen, self.rows, self.extra = set(), [], []
@@ -930,7 +935,7 @@ def run_once(now_ts=None):
         set_meta(STARTED_META, date.today().isoformat())
     for source in DC_SOURCES:
         meta = BACKFILL_META if source['key'] == DC_SOURCE else f"{BACKFILL_META}:{source['key']}"
-        if not get_meta(meta):
+        if source.get('backfill', True) and not get_meta(meta):
             log_msg(f"[밈] 처음이라 {source['name']} 지난 {BACKFILL_DAYS}일치를 모음")
             _collect(source['key'], collect_dc, source, True)
             set_meta(meta, _now())

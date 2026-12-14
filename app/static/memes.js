@@ -130,7 +130,7 @@ function render() {
         + d.near_miss.map(n => `<tr><td>${esc(n.term)}</td><td class="n">${n.count}</td><td class="n">${n.base_avg}</td><td class="n">×${n.ratio}</td><td class="why">${esc(n.why)}</td></tr>`).join('')
         + '</table>';
 
-    $('foot').textContent = '디시 실시간 베스트·싱글벙글 개념글은 30분마다, 구글 트렌드는 3시간마다 확인해요 · 같은 제목은 한 번만, 뉴스 퍼 온 글(속보·단독 등)은 세지 않아요';
+    $('foot').textContent = '디시 실시간 베스트·싱글벙글 개념글·국내야구 갤러리는 30분마다, 구글 트렌드는 3시간마다 확인해요 · 같은 제목은 한 번만, 뉴스 퍼 온 글(속보·단독 등)은 세지 않아요';
 }
 
 async function load(day) {
