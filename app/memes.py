@@ -61,6 +61,13 @@ YT_URL = 'https://www.googleapis.com/youtube/v3/videos'
 # 인기 동영상 목록은 한 쪽 50개, 4쪽(200개)까지. 한 쪽에 1단위라 하루 무료 한도(10,000)에 견주면 아주 적음
 YT_PAGES = 4
 YT_EVERY_SECONDS = 3 * 60 * 60
+OU_SOURCE = 'todayhumor'
+OU_NAME = '오유 유머베스트'
+OU_URL = 'https://www.todayhumor.co.kr/board/list.php'
+# 한 쪽 30개(하루 30개 안팎). 처음엔 지난 BACKFILL_DAYS일치(보통 15쪽 안팎)를 거슬러 모음, 쪽 사이 쉬는 시간
+OU_MAX_PAGES = 3
+OU_BACKFILL_MAX_PAGES = 30
+OU_PAGE_WAIT_SECONDS = 2.0
 FM_SOURCE = 'fmkorea'
 FM_NAME = '에펨 포텐'
 FM_URL = 'https://www.fmkorea.com/index.php'
@@ -72,6 +79,8 @@ FM_PAGE_WAIT_SECONDS = 2.0
 FM_MIN_DAYS = 7
 LATE_SOURCES = {BASEBALL_SOURCE: BASEBALL_MIN_DAYS, FM_SOURCE: FM_MIN_DAYS, YT_SOURCE: 14}   # 유튜브는 지난 기록을 못 받아 비교 기준(BASELINE_DAYS)만큼 쌓일 때까지
 SOURCE_SHORT = {BASEBALL_SOURCE: '야갤', FM_SOURCE: '에펨', YT_SOURCE: '유튜브'}
+# 처음부터 세는 곳: 디시(거슬러 모으지 않는 야갤 등은 LATE_SOURCES) + 오유
+COUNTED_SOURCES = (set(DC_KEYS) | {OU_SOURCE}) - set(LATE_SOURCES)
 DC_EVERY_SECONDS = 30 * 60
 TREND_EVERY_SECONDS = 3 * 60 * 60
 EXPLAIN_EVERY_SECONDS = 3 * 60 * 60
@@ -141,7 +150,7 @@ NOTE_SCHEMA = {
     },
 }
 NOTE_PROMPT = """너는 한국 인터넷 커뮤니티의 유행어를 짧게 풀어 주는 도우미야.
-아래는 오늘 디시인사이드·에펨코리아 인기글과 유튜브 인기 동영상 제목에서 평소보다 갑자기 많이 나온 말과, 그 말이 들어간 실제 제목들이야.
+아래는 오늘 디시인사이드·오늘의유머·에펨코리아 인기글과 유튜브 인기 동영상 제목에서 평소보다 갑자기 많이 나온 말과, 그 말이 들어간 실제 제목들이야.
 말마다 다음을 JSON 배열로 답해 줘 (말 순서 그대로, term은 받은 말 그대로).
 - kind: 인터넷 밈·유행어·커뮤니티에서 도는 농담·짤·캐릭터·게임/방송 속 유행이면 "meme",
   정치·사회·경제·연예·스포츠 뉴스나 사건·사고, 특정 인물의 소식이면 "issue", 둘 다 아니면 "other"
@@ -404,6 +413,62 @@ def late_state(day):
 
 
 # ==========================================
+# 오늘의유머 유머 베스트 (목록의 제목만)
+# ==========================================
+OU_DATE_RE = re.compile(r'(\d{2})/(\d{2})/(\d{2})\s+(\d{1,2}):(\d{2})')
+
+
+def ou_rows(html_text):
+    """유머 베스트 목록 쪽 → 저장할 줄. 날짜는 'YY/MM/DD HH:MM'"""
+    soup = BeautifulSoup(html_text, 'html.parser')
+    rows = []
+    for tr in soup.select('tr.view'):
+        a = tr.select_one('td.subject a')
+        m = a and re.search(r'[?&]no=(\d+)', a.get('href') or '')
+        dm = OU_DATE_RE.search(tr.select_one('td.date').get_text(' ', strip=True)) if tr.select_one('td.date') else None
+        if not (m and dm):
+            continue
+        title = ' '.join(a.get_text(' ', strip=True).split())
+        if not title:
+            continue
+        no = m.group(1)
+        posted = f"20{dm.group(1)}-{dm.group(2)}-{dm.group(3)} {int(dm.group(4)):02d}:{dm.group(5)}:00"
+        name = tr.select_one('td.name')
+        rows.append({'source': OU_SOURCE, 'post_key': no, 'title': title, 'board': '오유',
+                     'author': name.get_text(strip=True) if name else '',
+                     'link': f'https://www.todayhumor.co.kr/board/view.php?table=humorbest&no={no}', 'day': posted[:10], 'posted_at': posted})
+    return rows
+
+
+def _ou_page(page):
+    res = requests.get(OU_URL, params={'table': 'humorbest', 'page': page}, timeout=(10, 30),
+                       headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+                                'Accept-Language': 'ko-KR,ko;q=0.9'})
+    if res.status_code != 200:
+        raise Exception(f"오늘의유머 응답 {res.status_code}")
+    return ou_rows(res.text)
+
+
+def collect_todayhumor(backfill=False):
+    """새 글 제목 저장. 평소엔 이미 모은 글이 절반 넘게 나오는 쪽까지, backfill이면 BACKFILL_DAYS 전 글만 남는 쪽까지 (쪽 사이 쉼)"""
+    oldest = (date.today() - timedelta(days=BACKFILL_DAYS)).isoformat()
+    added = 0
+    for page in range(1, (OU_BACKFILL_MAX_PAGES if backfill else OU_MAX_PAGES) + 1):
+        rows = _ou_page(page)
+        if not rows:
+            break
+        known = _known_keys(OU_SOURCE, [r['post_key'] for r in rows])
+        added += _save(rows)
+        if backfill:
+            if max(r['day'] for r in rows) < oldest:
+                break
+        elif len(known) > len(rows) // 2:
+            break
+        time.sleep(OU_PAGE_WAIT_SECONDS)
+    return added
+
+
+# ==========================================
 # 에펨코리아 포텐 터짐 (운영자 허락 범위: 목록의 제목만, config.MEMES_FMKOREA 설명 참고)
 # ==========================================
 FM_TIME_RE = re.compile(r'(\d{1,2}):(\d{2})')
@@ -530,7 +595,7 @@ class _Days:
 
     def __init__(self, rows, late=(), base_from=None):
         # 세는 곳: 디시와 late(기록이 쌓인 뒤늦게 넣은 곳). 아직 안 세는 곳 제목은 extra에 따로 두고 보여 주기만
-        counted = (set(DC_KEYS) - set(LATE_SOURCES)) | set(late)
+        counted = COUNTED_SOURCES | set(late)
         self.base_from = base_from
         # 같은 날 같은 제목(실베에 다시 올라온 싱갤 글 등)은 한 번만
         seen, self.rows, self.extra = set(), [], []
@@ -712,6 +777,7 @@ def _analyze(day=None):
         'day': day, 'today': date.today().isoformat(),
         'titles': data.titles[day], 'trend_count': by_source.get(TREND_SOURCE, 0),
         'sources': [{'key': x['key'], 'name': x['name'], 'count': by_source.get(x['key'], 0)} for x in DC_SOURCES]
+                   + [{'key': OU_SOURCE, 'name': OU_NAME, 'count': by_source.get(OU_SOURCE, 0)}]
                    + ([{'key': FM_SOURCE, 'name': FM_NAME, 'count': by_source.get(FM_SOURCE, 0)}] if MEMES_FMKOREA or late[FM_SOURCE]['since'] else [])
                    + ([{'key': YT_SOURCE, 'name': YT_NAME, 'count': by_source.get(YT_SOURCE, 0)}] if YOUTUBE_API_KEY or late[YT_SOURCE]['since'] else []),
         # 뒤늦게 넣은 곳: 처음 모은 날, 이날 계산에 넣었는지, 넣기까지 남은 날
@@ -870,7 +936,7 @@ def build_message(result):
     compare = f"지난 {result['baseline_days']}일과 비교"
     if result['baseline_days'] < BASELINE_DAYS:
         compare += ' (아직 기록이 짧아 부정확할 수 있어요)'
-    names = ['디시'] + [SOURCE_SHORT[k] for k, v in (result.get('late') or {}).items() if v['counted']]
+    names = ['디시', '오유'] + [SOURCE_SHORT[k] for k, v in (result.get('late') or {}).items() if v['counted']]
     note = f"{'·'.join(names)} 제목 {result['titles']:,}개 · {compare}"
     if not hot:
         note += ' · 밈으로 보이는 말은 없어요' if issues else ' · 오늘은 새로 뜬 말이 없어요'
@@ -946,10 +1012,16 @@ def run_once(now_ts=None):
             _collect(source['key'], collect_dc, source, True)
             set_meta(meta, _now())
             _last_run['dc'] = now_ts
+    ou_meta = f"{BACKFILL_META}:{OU_SOURCE}"
+    if not get_meta(ou_meta):
+        log_msg(f"[밈] 처음이라 {OU_NAME} 지난 {BACKFILL_DAYS}일치를 모음")
+        _collect(OU_SOURCE, collect_todayhumor, True)
+        set_meta(ou_meta, _now())
     if now_ts - _last_run['dc'] >= DC_EVERY_SECONDS:
         _last_run['dc'] = now_ts
         for source in DC_SOURCES:
             _collect(source['key'], collect_dc, source)
+        _collect(OU_SOURCE, collect_todayhumor)
         if MEMES_FMKOREA:
             _collect(FM_SOURCE, collect_fmkorea)
     if now_ts - _last_run[TREND_SOURCE] >= TREND_EVERY_SECONDS:

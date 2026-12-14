@@ -13,6 +13,8 @@ os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PAS
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, memes
+# 오유는 밖에 묻지 않음 (아래 오유 부분에서 따로 확인)
+memes._ou_page, memes.OU_PAGE_WAIT_SECONDS = (lambda page: []), 0
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
@@ -128,7 +130,7 @@ near = {n['term']: n for n in r['near_miss']}
 assert near['감자력']['why'] == '한 사람이 6개 씀', r['near_miss']
 assert r['show_near_miss'] and r['baseline_days'] == 14 and r['titles'] > 100
 assert sum(1 for row in memes._Days(memes._load(D(0), D(0))).rows if '같은제목' in row['title']) == 3
-assert [x['key'] for x in r['sources']] == ['dcbest', 'singlebungle', 'baseball', 'fmkorea'] and r['sources'][1]['count'] == 3
+assert [x['key'] for x in r['sources']] == ['dcbest', 'singlebungle', 'baseball', 'todayhumor', 'fmkorea'] and r['sources'][1]['count'] == 3
 cont = {c['term']: c for c in r['continuing']}
 assert cont.get('냉장고요정', {}).get('days') == 3 or hot.get('냉장고요정', {}).get('days') == 3, (r['continuing'], hot.get('냉장고요정'))
 cool = {c['term']: c for c in r['cooling']}
@@ -443,7 +445,7 @@ assert r['titles'] + 290 <= r3['titles'] <= r['titles'] + 300 and r3['baseline_d
 q3 = {h['term']: h for h in r3['hot']}['쿼카 웃음']
 fm_quokka = len({' '.join(memes.raw_tokens(x['title'])) for x in fm_all if x['day'] == D(0) and '쿼카' in x['title']})
 assert q3['count'] == 12 + fm_quokka and dict(q3['boards'])['유머'] == fm_quokka, (q3['count'], fm_quokka, q3['boards'])
-assert '디시·에펨 제목' in memes.build_message(r3)
+assert '디시·오유·에펨 제목' in memes.build_message(r3)
 # 끄면 모으지 않음
 memes.MEMES_FMKOREA = False
 pages_seen.clear(); memes._last_run['dc'] = 0
@@ -471,4 +473,36 @@ q5 = {h['term']: h for h in r5['hot']}['쿼카 웃음']
 assert r5['late']['baseball'] == {'since': D(0), 'counted': False, 'wait_days': 7}
 assert q5['count'] == q3['count'] and q5['post_total'] == q3['post_total'] + 5 and sum(p['board'] == '야갤' for p in q5['posts']) == 5
 print('야갤 통과')
+
+# ---- 오유 유머베스트: 목록 줄, 처음엔 14일치 거슬러, 평소엔 이미 모은 글이 절반 넘으면 멈춤, 바로 계산에 넣음
+OU_HTML = '''<table><tr class="view list_tr_humordata" mn='1'><td class="no"><a href=/board/view.php?table=humorbest&no=1799932&s_no=1799932&no_tag=1&page=1>1799932</a></td>
+<td class="subject"><a href="/board/view.php?table=humorbest&no=1799932&s_no=1799932&page=1" target="_top">7살 어린  직원이 집에</a><span class='list_memo_count_span'> [6]</span></td>
+<td class="name"><a href="list.php?kind=member&mn=1">감동브레이커</a></td><td class="date">26/12/14 14:33</td></tr>
+<tr class="view"><td class="subject"><a href="/x">번호 없음</a></td><td class="date">26/12/14 14:00</td></tr></table>'''
+assert memes.ou_rows(OU_HTML) == [{'source': 'todayhumor', 'post_key': '1799932', 'title': '7살 어린 직원이 집에', 'board': '오유', 'author': '감동브레이커',
+    'link': 'https://www.todayhumor.co.kr/board/view.php?table=humorbest&no=1799932', 'day': '2026-12-14', 'posted_at': '2026-12-14 14:33:00'}]
+ou_seen = []
+def fake_ou_page(page, per_day=3):
+    ou_seen.append(page)
+    out = []
+    for i in range(30):
+        n = (page - 1) * 30 + i
+        d = D(n // per_day)
+        out.append({'source': 'todayhumor', 'post_key': f'o{n}', 'title': f'쿼카 웃음 오유 {FILL[n]}' if n < 4 else f'오유 글 {n} {random.choice(FILL)}', 'board': '오유',
+                    'author': f'o{n}', 'link': f'https://www.todayhumor.co.kr/board/view.php?table=humorbest&no={n}', 'day': d, 'posted_at': f'{d} 10:00:00'})
+    return out
+memes._ou_page = fake_ou_page
+storage.set_meta(f"{memes.BACKFILL_META}:todayhumor", '')
+memes._last_run['dc'] = time.time()
+memes.run_once()
+assert ou_seen == [1, 2, 3], ou_seen   # 3쪽은 다 14일보다 오래돼 멈춤
+ou_seen.clear(); memes._last_run['dc'] = 0
+memes.run_once()
+assert ou_seen == [1], ou_seen
+r6 = memes.analyze()
+q6 = {h['term']: h for h in r6['hot']}['쿼카 웃음']
+assert r6['titles'] == r5['titles'] + 3 and q6['count'] == q5['count'] + 3, (r6['titles'], r5['titles'], q6['count'])
+assert sum(p['board'] == '오유' for p in q6['posts']) == 3
+assert [x['count'] for x in r6['sources'] if x['key'] == 'todayhumor'] == [3]
+print('오유 통과')
 print('오늘의 밈 통과')
