@@ -5,8 +5,6 @@
 - 디시 실시간 베스트(dcbest)·싱글벙글 지구촌 개념글(singlebungle): 30분마다 1쪽부터, 이미 모은 글이 나오는 쪽까지.
   처음 한 번은 지난 14일치를 거슬러 모음. 같은 날 같은 제목(실베에 다시 올라온 싱갤 글 등)은 한 번만 셈
 - 구글 트렌드 한국 급상승 검색어(RSS): 3시간마다. 순위 계산에는 넣지 않고 '구글 트렌드에도 뜸' 표시에만 씀
-- 루리웹 유머 베스트: 디시와 함께 30분마다. 하루 2,000개 안팎이라 표본이 가장 큼. 목록은 열흘쯤 전까지만 거슬러 볼 수 있어
-  처음 한 번 볼 수 있는 데까지 모으고, 기록이 RW_MIN_DAYS일 넘으면 계산에 넣음 (그전엔 글 목록에 보여 주기만)
 - 유튜브 한국 인기 동영상(YouTube Data API, YOUTUBE_API_KEY가 있을 때): 3시간마다 200개까지. 처음 인기 목록에 오른 날에 한 번만 셈.
   지난 기록을 받아 올 수 없어 기록이 BASELINE_DAYS일 쌓이기 전에는 세지 않고, 디시에서 뜬 말에 그 영상을 같이 보여 주기만 함
 
@@ -56,18 +54,6 @@ YT_URL = 'https://www.googleapis.com/youtube/v3/videos'
 # 인기 동영상 목록은 한 쪽 50개, 4쪽(200개)까지. 한 쪽에 1단위라 하루 무료 한도(10,000)에 견주면 아주 적음
 YT_PAGES = 4
 YT_EVERY_SECONDS = 3 * 60 * 60
-RW_SOURCE = 'ruliweb'
-RW_NAME = '루리웹 유머'
-RW_URL = 'https://bbs.ruliweb.com/best/humor'
-RW_VIEW = 'https://bbs.ruliweb.com/best/board/300143/read/'
-# 한 쪽 28개 안팎, 하루 70쪽쯤. 처음 거슬러 모을 때 쪽 사이 쉬는 시간
-RW_BACKFILL_MAX_PAGES = 700
-RW_PAGE_WAIT_SECONDS = 1.0
-# 뒤늦게 넣은 곳: 기록이 이만큼 쌓여야 계산에 넣음 (그 전엔 디시에서 뜬 말 글 목록에 보여 주기만)
-# 계산에 넣으면 비교 기준도 그곳 기록이 있는 날만 씀
-RW_MIN_DAYS = 7
-LATE_SOURCES = {RW_SOURCE: RW_MIN_DAYS, YT_SOURCE: 14}   # 유튜브는 지난 기록을 못 받아 비교 기준(BASELINE_DAYS)만큼 쌓일 때까지
-SOURCE_SHORT = {RW_SOURCE: '루리웹', YT_SOURCE: '유튜브'}
 DC_EVERY_SECONDS = 30 * 60
 TREND_EVERY_SECONDS = 3 * 60 * 60
 EXPLAIN_EVERY_SECONDS = 3 * 60 * 60
@@ -134,7 +120,7 @@ NOTE_SCHEMA = {
     },
 }
 NOTE_PROMPT = """너는 한국 인터넷 커뮤니티의 유행어를 짧게 풀어 주는 도우미야.
-아래는 오늘 디시인사이드·루리웹 인기글과 유튜브 인기 동영상 제목에서 평소보다 갑자기 많이 나온 말과, 그 말이 들어간 실제 제목들이야.
+아래는 오늘 디시인사이드 인기글·유튜브 인기 동영상 제목에서 평소보다 갑자기 많이 나온 말과, 그 말이 들어간 실제 제목들이야.
 말마다 다음을 JSON 배열로 답해 줘 (말 순서 그대로, term은 받은 말 그대로).
 - kind: 인터넷 밈·유행어·커뮤니티에서 도는 농담·짤·캐릭터·게임/방송 속 유행이면 "meme",
   정치·사회·경제·연예·스포츠 뉴스나 사건·사고, 특정 인물의 소식이면 "issue", 둘 다 아니면 "other"
@@ -372,78 +358,17 @@ def collect_youtube():
     return _save(youtube_rows(items))
 
 
-def source_since(source):
-    """그곳 제목을 처음 모은 날 (없으면 None)"""
+def youtube_since():
+    """유튜브 제목을 처음 모은 날 (없으면 None)"""
     with _db() as conn:
-        row = conn.execute("SELECT MIN(day) FROM meme_titles WHERE source = ?", (source,)).fetchone()
+        row = conn.execute("SELECT MIN(day) FROM meme_titles WHERE source = ?", (YT_SOURCE,)).fetchone()
     return row[0] if row else None
 
 
-def late_state(day):
-    """뒤늦게 넣은 곳마다 {since, counted, wait_days}: 기록이 LATE_SOURCES일 넘게 쌓였으면 그날 계산에 넣음"""
-    d = date.fromisoformat(day)
-    out = {}
-    for source, need in LATE_SOURCES.items():
-        since = source_since(source)
-        have = (d - date.fromisoformat(since)).days if since else 0
-        out[source] = {'since': since, 'counted': bool(since) and have >= need, 'wait_days': max(0, need - have) if since else need}
-    return out
-
-
-# ==========================================
-# 루리웹 유머 베스트
-# ==========================================
-def rw_rows(html_text, now=None):
-    """목록 쪽 → 저장할 줄. 위에 고정된 인기글·핫딜 줄은 빼고 목록 줄만. 시각은 오늘 글이면 'HH:MM', 지난 글이면 'YY.MM.DD'"""
-    now = now or datetime.now()
-    soup = BeautifulSoup(html_text, 'html.parser')
-    rows = []
-    for tr in soup.select('tr.table_body.mode_list'):
-        a = tr.select_one('td.subject a.subject_link')
-        title_el = a and a.select_one('.text_over')
-        m = a and re.search(r'/read/(\d+)', a.get('href') or '')
-        when = (tr.select_one('td.time') or tr).get_text(strip=True)
-        if not (title_el and m):
-            continue
-        if re.fullmatch(r'\d{1,2}:\d{2}', when):
-            posted = f"{now:%Y-%m-%d} {when.zfill(5)}:00"
-        elif re.fullmatch(r'\d{2}\.\d{2}\.\d{2}', when):
-            posted = f"20{when.replace('.', '-')} 00:00:00"
-        else:
-            continue
-        title = ' '.join(title_el.get_text(' ', strip=True).split())
-        writer = tr.select_one('td.writer')
-        rows.append({'source': RW_SOURCE, 'post_key': m.group(1), 'title': title, 'board': '루리웹',
-                     'author': writer.get_text(strip=True) if writer else '', 'link': RW_VIEW + m.group(1),
-                     'day': posted[:10], 'posted_at': posted})
-    return rows
-
-
-def _rw_page(page):
-    res = requests.get(RW_URL, params={'page': page} if page > 1 else None, timeout=(10, 30),
-                       headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'})
-    if res.status_code != 200:
-        raise Exception(f"루리웹 응답 {res.status_code}")
-    return rw_rows(res.text)
-
-
-def collect_ruliweb(backfill=False):
-    """새 글 제목 저장. 평소엔 이미 모은 글이 많이 나오는 쪽까지, backfill이면 BACKFILL_DAYS 전이거나 목록 끝까지. 새로 저장한 개수"""
-    oldest = (date.today() - timedelta(days=BACKFILL_DAYS)).isoformat()
-    added = 0
-    for page in range(1, (RW_BACKFILL_MAX_PAGES if backfill else DC_MAX_PAGES) + 1):
-        rows = _rw_page(page)
-        if not rows:
-            break
-        known = _known_keys(RW_SOURCE, [r['post_key'] for r in rows])
-        added += _save(rows)
-        if backfill:
-            if max(r['day'] for r in rows) < oldest:
-                break
-            time.sleep(RW_PAGE_WAIT_SECONDS)
-        elif len(known) > len(rows) // 2:
-            break
-    return added
+def youtube_counted(day, since=None):
+    """그날 계산에 유튜브 제목을 넣는지: 비교할 지난 기록(BASELINE_DAYS일)이 다 쌓인 뒤부터"""
+    since = since if since is not None else youtube_since()
+    return bool(since) and (date.fromisoformat(day) - date.fromisoformat(since)).days >= BASELINE_DAYS
 
 
 # ==========================================
@@ -504,15 +429,14 @@ def _load(day_from, day_to):
 class _Days:
     """며칠치 제목의 말 횟수 (날마다)"""
 
-    def __init__(self, rows, late=(), base_from=None):
-        # 세는 곳: 디시와 late(기록이 쌓인 뒤늦게 넣은 곳). 아직 안 세는 곳 제목은 extra에 따로 두고 보여 주기만
-        counted = set(DC_KEYS) | set(late)
-        self.base_from = base_from
+    def __init__(self, rows, youtube=False):
+        # 세는 곳: 디시, youtube면 유튜브도. 안 세는 유튜브 제목은 extra에 따로 두고 보여 주기만
+        counted = set(DC_KEYS) | ({YT_SOURCE} if youtube else set())
         # 같은 날 같은 제목(실베에 다시 올라온 싱갤 글 등)은 한 번만
         seen, self.rows, self.extra = set(), [], []
         for r in rows:
             key = (r['day'], ' '.join(raw_tokens(split_tag(r['title'])[1])))
-            if r['source'] in LATE_SOURCES and r['source'] not in counted:
+            if r['source'] == YT_SOURCE and not youtube:
                 self.extra.append(r)
             elif r['source'] in counted and not is_news(r['title']) and key not in seen:
                 seen.add(key)
@@ -541,8 +465,7 @@ class _Days:
     def baseline(self, day):
         d = date.fromisoformat(day)
         days = [(d - timedelta(days=i)).isoformat() for i in range(1, BASELINE_DAYS + 1)]
-        # 뒤늦게 넣은 곳을 셀 때는 그곳 기록이 있는 날만 비교 기준으로
-        return [x for x in days if self.titles[x] >= MIN_DAY_TITLES and (not self.base_from or x >= self.base_from)]
+        return [x for x in days if self.titles[x] >= MIN_DAY_TITLES]
 
     def authors(self, day, term):
         out = Counter()
@@ -621,9 +544,9 @@ def _analyze(day=None):
         if key in _cache:
             return _cache[key]
     span_from = (d - timedelta(days=BASELINE_DAYS + COOL_LOOKBACK)).isoformat()
-    late = late_state(day)
-    counted_late = [k for k, v in late.items() if v['counted']]
-    data = _Days(_load(span_from, day), counted_late, max((late[k]['since'] for k in counted_late), default=None))
+    yt_since = youtube_since()
+    yt_counted = youtube_counted(day, yt_since)
+    data = _Days(_load(span_from, day), yt_counted)
     hot, near, base_count = data.judge(day)
 
     # 며칠째 뜨는 중: 지난 날 급상승이었고 그 뒤로 날마다 MIN_COUNT 넘게 나온 말
@@ -688,10 +611,10 @@ def _analyze(day=None):
         'day': day, 'today': date.today().isoformat(),
         'titles': data.titles[day], 'trend_count': by_source.get(TREND_SOURCE, 0),
         'sources': [{'key': x['key'], 'name': x['name'], 'count': by_source.get(x['key'], 0)} for x in DC_SOURCES]
-                   + [{'key': RW_SOURCE, 'name': RW_NAME, 'count': by_source.get(RW_SOURCE, 0)}]
-                   + ([{'key': YT_SOURCE, 'name': YT_NAME, 'count': by_source.get(YT_SOURCE, 0)}] if YOUTUBE_API_KEY or late[YT_SOURCE]['since'] else []),
-        # 뒤늦게 넣은 곳: 처음 모은 날, 이날 계산에 넣었는지, 넣기까지 남은 날
-        'late': late,
+                   + ([{'key': YT_SOURCE, 'name': YT_NAME, 'count': by_source.get(YT_SOURCE, 0)}] if YOUTUBE_API_KEY or yt_since else []),
+        # 유튜브: 처음 모은 날, 이날 계산에 넣었는지, 넣기까지 남은 날
+        'youtube': {'since': yt_since, 'counted': yt_counted,
+                    'wait_days': max(0, BASELINE_DAYS - (d - date.fromisoformat(yt_since)).days) if yt_since else BASELINE_DAYS},
         'baseline_days': base_count,
         'hot': top, 'continuing': continuing[:8], 'cooling': cooling[:5],
         'near_miss': sorted(near, key=_score, reverse=True)[:NEAR_MISS_MAX],
@@ -841,8 +764,7 @@ def build_message(result):
     compare = f"지난 {result['baseline_days']}일과 비교"
     if result['baseline_days'] < BASELINE_DAYS:
         compare += ' (아직 기록이 짧아 부정확할 수 있어요)'
-    names = ['디시'] + [SOURCE_SHORT[k] for k, v in (result.get('late') or {}).items() if v['counted']]
-    note = f"{'·'.join(names)} 제목 {result['titles']:,}개 · {compare}"
+    note = f"{'디시·유튜브' if (result.get('youtube') or {}).get('counted') else '디시'} 제목 {result['titles']:,}개 · {compare}"
     if not hot:
         note += ' · 밈으로 보이는 말은 없어요' if issues else ' · 오늘은 새로 뜬 말이 없어요'
     lines.append(f"<i>{esc(note)}</i>")
@@ -917,15 +839,10 @@ def run_once(now_ts=None):
             _collect(source['key'], collect_dc, source, True)
             set_meta(meta, _now())
             _last_run['dc'] = now_ts
-    if not get_meta(f"{BACKFILL_META}:{RW_SOURCE}"):
-        log_msg(f"[밈] 처음이라 {RW_NAME} 볼 수 있는 데까지(최대 {BACKFILL_DAYS}일) 거슬러 모음")
-        _collect(RW_SOURCE, collect_ruliweb, True)
-        set_meta(f"{BACKFILL_META}:{RW_SOURCE}", _now())
     if now_ts - _last_run['dc'] >= DC_EVERY_SECONDS:
         _last_run['dc'] = now_ts
         for source in DC_SOURCES:
             _collect(source['key'], collect_dc, source)
-        _collect(RW_SOURCE, collect_ruliweb)
     if now_ts - _last_run[TREND_SOURCE] >= TREND_EVERY_SECONDS:
         _last_run[TREND_SOURCE] = now_ts
         _collect(TREND_SOURCE, collect_trends)
