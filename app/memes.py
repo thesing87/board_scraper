@@ -48,8 +48,12 @@ DC_SOURCES = [
     {'key': 'singlebungle', 'name': '싱갤 개념글', 'gallery': 'singlebungle1472', 'path': 'mgallery/board', 'recommend': True, 'board': '싱갤'},
     # 국내야구 갤러리 전체 글 (개념글은 비시즌에 하루 몇 개뿐). 하루 2,000개 안팎이라 지난 글은 거슬러 모으지 않음
     {'key': 'baseball', 'name': '야갤', 'gallery': 'baseball_new13', 'path': 'board', 'recommend': False, 'board': '야갤', 'backfill': False},
+    # display=True: 밈 계산에는 넣지 않고 인기글의 '커뮤니티 베스트'에 보여 주기만 (야갤은 전체 글을 이미 세고 있어 개념글까지 세면 두 번)
+    {'key': 'baseball_best', 'name': '야갤 개념글', 'gallery': 'baseball_new13', 'path': 'board', 'recommend': True, 'board': '야갤', 'display': True},
 ]
 DC_KEYS = [x['key'] for x in DC_SOURCES]
+DISPLAY_KEYS = {x['key'] for x in DC_SOURCES if x.get('display')}
+MEME_DC_SOURCES = [x for x in DC_SOURCES if not x.get('display')]
 BASEBALL_SOURCE = 'baseball'
 BASEBALL_MIN_DAYS = 7
 DC_SOURCE = 'dcbest'
@@ -80,7 +84,7 @@ FM_MIN_DAYS = 7
 LATE_SOURCES = {BASEBALL_SOURCE: BASEBALL_MIN_DAYS, FM_SOURCE: FM_MIN_DAYS, YT_SOURCE: 14}   # 유튜브는 지난 기록을 못 받아 비교 기준(BASELINE_DAYS)만큼 쌓일 때까지
 SOURCE_SHORT = {BASEBALL_SOURCE: '야갤', FM_SOURCE: '에펨', YT_SOURCE: '유튜브'}
 # 처음부터 세는 곳: 디시(거슬러 모으지 않는 야갤 등은 LATE_SOURCES) + 오유
-COUNTED_SOURCES = (set(DC_KEYS) | {OU_SOURCE}) - set(LATE_SOURCES)
+COUNTED_SOURCES = (set(DC_KEYS) | {OU_SOURCE}) - set(LATE_SOURCES) - DISPLAY_KEYS
 DC_EVERY_SECONDS = 30 * 60
 TREND_EVERY_SECONDS = 3 * 60 * 60
 EXPLAIN_EVERY_SECONDS = 3 * 60 * 60
@@ -776,7 +780,7 @@ def _analyze(day=None):
     result = {
         'day': day, 'today': date.today().isoformat(),
         'titles': data.titles[day], 'trend_count': by_source.get(TREND_SOURCE, 0),
-        'sources': [{'key': x['key'], 'name': x['name'], 'count': by_source.get(x['key'], 0)} for x in DC_SOURCES]
+        'sources': [{'key': x['key'], 'name': x['name'], 'count': by_source.get(x['key'], 0)} for x in MEME_DC_SOURCES]
                    + [{'key': OU_SOURCE, 'name': OU_NAME, 'count': by_source.get(OU_SOURCE, 0)}]
                    + ([{'key': FM_SOURCE, 'name': FM_NAME, 'count': by_source.get(FM_SOURCE, 0)}] if MEMES_FMKOREA or late[FM_SOURCE]['since'] else [])
                    + ([{'key': YT_SOURCE, 'name': YT_NAME, 'count': by_source.get(YT_SOURCE, 0)}] if YOUTUBE_API_KEY or late[YT_SOURCE]['since'] else []),
@@ -824,8 +828,55 @@ def _days_between(a, b):
 
 def oldest_day():
     with _db() as conn:
-        row = conn.execute(f"SELECT MIN(day) FROM meme_titles WHERE source IN ({','.join('?' * len(DC_KEYS))})", DC_KEYS).fetchone()
+        keys = [x['key'] for x in MEME_DC_SOURCES]
+        row = conn.execute(f"SELECT MIN(day) FROM meme_titles WHERE source IN ({','.join('?' * len(keys))})", keys).fetchone()
     return row[0] if row else None
+
+
+# ==========================================
+# 커뮤니티 베스트 (키워드 게시판 인기글 화면): 모은 인기글 제목을 날마다 사이트별로
+# ==========================================
+BEST_CARDS = [
+    {'key': 'dcbest', 'name': '디시 실베', 'sources': ['dcbest'], 'home': 'https://gall.dcinside.com/board/lists/?id=dcbest'},
+    {'key': 'singlebungle', 'name': '싱갤 개념글', 'sources': ['singlebungle'],
+     'home': 'https://gall.dcinside.com/mgallery/board/lists/?id=singlebungle1472&exception_mode=recommend'},
+    # 야갤 개념글 + 실베에 올라간 [야갤] 글 (비시즌엔 개념글이 하루 몇 개뿐)
+    {'key': 'baseball', 'name': '야갤 개념글', 'sources': ['baseball_best'], 'also_dcbest_board': '야갤',
+     'home': 'https://gall.dcinside.com/board/lists/?id=baseball_new13&exception_mode=recommend'},
+    {'key': OU_SOURCE, 'name': OU_NAME, 'sources': [OU_SOURCE], 'home': 'https://www.todayhumor.co.kr/board/list.php?table=humorbest'},
+    {'key': YT_SOURCE, 'name': '유튜브 인기 동영상', 'sources': [YT_SOURCE], 'home': 'https://www.youtube.com/feed/trending'},
+]
+
+
+BEST_DEFAULT_BOARD = {'singlebungle': '싱갤', 'baseball_best': '야갤', OU_SOURCE: '오유', YT_SOURCE: YT_NAME}
+
+
+def community_best(day=None):
+    """그날 사이트별 인기글 (최신 먼저). 같은 카드 안에서 제목이 같은 글은 한 번만.
+    시각은 글 올린 시각 (유튜브는 처음 인기 목록에서 본 시각)"""
+    today = date.today().isoformat()
+    day = day if day and day <= today else today
+    rows = _load(day, day)
+    cards = []
+    for c in BEST_CARDS:
+        seen, posts = set(), []
+        for r in rows:
+            via = ''
+            if r['source'] in c['sources']:
+                pass
+            elif c.get('also_dcbest_board') and r['source'] == DC_SOURCE and r['board'] == c['also_dcbest_board']:
+                via = '실베'
+            else:
+                continue
+            key = ' '.join(r['title'].split())
+            if key in seen:
+                continue
+            seen.add(key)
+            # 말머리는 그 목록의 기본 이름(싱갤 개념글의 '싱갤' 등)이면 빼고, 실베 글은 원래 갤러리를 보여 줌
+            board = '' if via or r['board'] == BEST_DEFAULT_BOARD.get(r['source']) else r['board']
+            posts.append({'title': r['title'], 'board': board, 'link': r['link'], 'time': (r['posted_at'] or '')[11:16], 'via': via})
+        cards.append({'key': c['key'], 'name': c['name'], 'home': c['home'], 'count': len(posts), 'posts': posts})
+    return {'day': day, 'today': today, 'oldest': oldest_day(), 'cards': cards}
 
 
 # ==========================================

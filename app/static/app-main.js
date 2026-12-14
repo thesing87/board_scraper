@@ -276,6 +276,12 @@ document.addEventListener('click', (e) => {
         setFilter(el.dataset.filter);
     } else if (action === 'popular-days') {
         setPopularDays(Number(el.dataset.days));
+    } else if (action === 'popular-mode') {
+        setPopularMode(el.dataset.mode);
+    } else if (action === 'community-day') {
+        setCommunityDay(el.dataset.day || null);
+    } else if (action === 'community-more') {
+        openCommunityCard(el.dataset.key);
     } else if (action === 'open-board-popular') {
         openBoardPopular(Number(el.dataset.groupId));
     } else if (action === 'open-group') {

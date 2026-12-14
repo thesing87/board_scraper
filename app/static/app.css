@@ -429,10 +429,24 @@ body.fmk-dragging, body.fmk-dragging * { cursor: grabbing !important; user-selec
 .popular-stats { display: flex; gap: 10px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .popular-stat { display: inline-flex; align-items: center; gap: 3px; }
 .popular-stat svg { width: 12px; height: 12px; }
+.popular-tools { flex-wrap: wrap; gap: 8px; }
+.community-row { grid-template-columns: 40px minmax(0, 1fr) auto; text-decoration: none; color: inherit; }
+.community-time { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.community-tag { display: inline-block; font-size: 11px; font-weight: 600; color: var(--text-2); background: var(--surface-2, rgba(127,127,127,.12)); border-radius: 5px; padding: 0 5px; margin-right: 5px; vertical-align: 1px; }
+.community-via { font-size: 11px; font-weight: 700; color: var(--accent); }
+.community-count { font-size: 12.5px; font-weight: 500; color: var(--text-3); }
+.community-more { width: 100%; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text-2); font: inherit; font-size: 13px; padding: 9px 0 6px; cursor: pointer; }
+.community-more:hover { color: var(--accent); }
+.community-days { display: flex; align-items: center; gap: 4px; }
+.community-days b { min-width: 104px; text-align: center; font-size: 14px; }
+.community-foot { color: var(--text-3); font-size: 12.5px; margin: 14px 2px 0; }
 @media (max-width: 899px) {
     .popular-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
     .popular-card { padding: 12px 14px 6px; }
     .popular-tools { width: 100%; }
+    /* 인기글 화면의 [내 게시판 | 커뮤니티 베스트]·기간·날짜는 휴대폰에서도 접지 않고 늘 보임 (글자 크기만 숨김) */
+    .feed-head .feed-tools.popular-tools { display: flex; justify-content: flex-start; }
+    .feed-head .feed-tools.popular-tools .font-size-control { display: none; }
 }
 
 /* 글 카드 */

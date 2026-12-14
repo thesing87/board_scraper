@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 · 인기글에 커뮤니티 베스트 (일별)</title>
+<style>
+:root { --bg:#f6f7f9; --surface:#fff; --border:#e3e6eb; --text:#1b1f24; --text-2:#4b5563; --muted:#8a919c; --accent:#C2410C; --accent-weak:#fff1e8; --radius:14px; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
+main { max-width:1120px; margin:0 auto; padding:20px 16px 40px; }
+.note { background:#fffbe6; border:1px dashed #e0c36a; border-radius:10px; padding:10px 14px; font-size:13px; color:#6b5a1e; margin-bottom:16px; }
+.feed-head { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:12px; margin-bottom:14px; }
+h1 { font-size:20px; margin:0; }
+.sub { color:var(--muted); font-size:13px; }
+.seg { display:flex; }
+.seg button { height:34px; min-width:60px; padding:0 14px; border:1px solid var(--border); background:var(--surface); color:var(--text-2); font:inherit; font-size:13px; cursor:pointer; }
+.seg button + button { margin-left:-1px; }
+.seg button:first-child { border-radius:9px 0 0 9px; }
+.seg button:last-child { border-radius:0 9px 9px 0; }
+.seg button[aria-pressed="true"] { position:relative; border-color:var(--accent); background:var(--accent-weak); color:var(--accent); font-weight:700; }
+.tools { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+.daynav { display:flex; align-items:center; gap:6px; }
+.daynav button { width:34px; height:34px; border:1px solid var(--border); border-radius:9px; background:var(--surface); cursor:pointer; font-size:15px; }
+.daynav button:disabled { opacity:.35; cursor:default; }
+.daynav b { min-width:118px; text-align:center; font-size:14px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(340px, 1fr)); gap:14px; align-items:start; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px 8px; min-width:0; }
+.card-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-bottom:6px; }
+.card-head h2 { font-size:15px; margin:0; display:flex; align-items:center; gap:7px; }
+.dot { width:9px; height:9px; border-radius:50%; display:inline-block; }
+.count { color:var(--muted); font-size:12.5px; font-weight:500; }
+.orig { color:var(--muted); font-size:12.5px; text-decoration:none; }
+.orig:hover { color:var(--accent); }
+.row { display:grid; grid-template-columns:42px minmax(0,1fr); gap:8px; align-items:baseline; padding:7px 4px; border-top:1px solid #f0f2f5; text-decoration:none; color:inherit; }
+.row:hover .t { color:var(--accent); text-decoration:underline; }
+.time { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tag { display:inline-block; font-size:11px; color:var(--text-2); background:#f0f2f5; border-radius:5px; padding:0 5px; margin-right:5px; }
+.more { width:100%; border:0; background:none; color:var(--text-2); font:inherit; font-size:13px; padding:9px 0 6px; cursor:pointer; border-top:1px solid #f0f2f5; }
+.more:hover { color:var(--accent); }
+.foot { color:var(--muted); font-size:12.5px; margin-top:16px; }
+</style>
+</head>
+<body>
+<main>
+    <div class="note">
+        <b>시안</b>: 키워드 게시판의 <b>인기글</b> 화면 위에 <b>[내 게시판 | 커뮤니티 베스트]</b> 전환을 둡니다. 아래는 "커뮤니티 베스트"를 고른 모습이에요.<br>
+        글은 오늘의 밈이 모으는 제목 목록(최근 60일)을 그대로 쓰고, 제목을 누르면 원래 사이트의 글이 새 탭으로 열려요.
+    </div>
+
+    <div class="feed-head">
+        <div>
+            <h1>커뮤니티 베스트</h1>
+            <div class="sub">12월 13일 (토) · 각 사이트 인기글 목록에 올라온 순 · 4곳 467개</div>
+        </div>
+        <div class="tools">
+            <div class="seg" role="group" aria-label="보기">
+                <button aria-pressed="false">내 게시판</button>
+                <button aria-pressed="true">커뮤니티 베스트</button>
+            </div>
+            <div class="daynav">
+                <button title="전날">‹</button>
+                <b>12월 13일 (토)</b>
+                <button title="다음날">›</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="grid">
+        <section class="card">
+            <div class="card-head">
+                <h2><span class="dot" style="background:#3b5bdb"></span>디시 실베 <span class="count">262개</span></h2>
+                <a class="orig" href="#">디시에서 보기 ›</a>
+            </div>
+            <a class="row" href="#"><span class="time">23:51</span><span class="t"><span class="tag">중갤</span>민주당 지들도 충격먹었다네</span></a>
+            <a class="row" href="#"><span class="time">23:40</span><span class="t"><span class="tag">기갤</span>한동훈 지난주 국회 토론회 짤 두고간다 -2</span></a>
+            <a class="row" href="#"><span class="time">23:32</span><span class="t"><span class="tag">중갤</span>서울대 로스쿨 정문 앞 근황</span></a>
+            <a class="row" href="#"><span class="time">23:15</span><span class="t"><span class="tag">야갤</span>(예시) 오늘자 구단 공식 계정 근황</span></a>
+            <a class="row" href="#"><span class="time">23:02</span><span class="t"><span class="tag">싱갤</span>(예시) 싱글벙글 겨울 첫눈 레전드</span></a>
+            <button class="more">252개 더 보기</button>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <h2><span class="dot" style="background:#0ca678"></span>싱갤 개념글 <span class="count">158개</span></h2>
+                <a class="orig" href="#">디시에서 보기 ›</a>
+            </div>
+            <a class="row" href="#"><span class="time">23:58</span><span class="t">싱글벙글 애묘참기 Lv.93948215573829488</span></a>
+            <a class="row" href="#"><span class="time">23:44</span><span class="t">어흐어흐 백인녀 위장색....WEBP</span></a>
+            <a class="row" href="#"><span class="time">23:30</span><span class="t">싱글벙글 장난을 너무 쳤던 타카기 양.jpg</span></a>
+            <a class="row" href="#"><span class="time">23:11</span><span class="t">(예시) 싱글벙글 일본 편의점 신상</span></a>
+            <a class="row" href="#"><span class="time">22:57</span><span class="t">(예시) 싱글벙글 고양이 집사 근황</span></a>
+            <button class="more">148개 더 보기</button>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <h2><span class="dot" style="background:#e8590c"></span>오유 유머베스트 <span class="count">17개</span></h2>
+                <a class="orig" href="#">오유에서 보기 ›</a>
+            </div>
+            <a class="row" href="#"><span class="time">22:41</span><span class="t">선택적 분노하는 대학생들의 조희대 탄핵 반대 시국선언.</span></a>
+            <a class="row" href="#"><span class="time">21:19</span><span class="t">서울대학교 시국선언 = 조희대 파면은 시대적 요구다.</span></a>
+            <a class="row" href="#"><span class="time">20:05</span><span class="t">일본 풍속 업소녀들이 인정한 단골 관상</span></a>
+            <a class="row" href="#"><span class="time">19:33</span><span class="t">(예시) 회사 처음 왔을 때 부서 사람들이.jpg</span></a>
+            <a class="row" href="#"><span class="time">18:50</span><span class="t">(예시) 치과의사가 말하는 공통점</span></a>
+            <button class="more">7개 더 보기</button>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <h2><span class="dot" style="background:#e03131"></span>유튜브 인기 동영상 <span class="count">30개</span></h2>
+                <a class="orig" href="#">유튜브에서 보기 ›</a>
+            </div>
+            <a class="row" href="#"><span class="time">21:00</span><span class="t"><span class="tag">채널명</span>(예시) 이번 주 예능 하이라이트</span></a>
+            <a class="row" href="#"><span class="time">18:00</span><span class="t"><span class="tag">채널명</span>(예시) 신곡 뮤직비디오</span></a>
+            <a class="row" href="#"><span class="time">15:00</span><span class="t"><span class="tag">채널명</span>(예시) 게임 신작 리뷰</span></a>
+            <a class="row" href="#"><span class="time">12:00</span><span class="t"><span class="tag">채널명</span>(예시) 브이로그</span></a>
+            <a class="row" href="#"><span class="time">09:00</span><span class="t"><span class="tag">채널명</span>(예시) 뉴스 해설</span></a>
+            <button class="more">25개 더 보기</button>
+        </section>
+    </div>
+
+    <p class="foot">
+        카드마다 처음엔 10개, "더 보기"로 그날 글 전부 · 날짜는 최근 60일까지 넘겨 볼 수 있음 ·
+        야갤은 인기글이 아니라 전체 글을 모으는 중이라 넣지 않음 · 뉴스 퍼 온 글(속보·단독 등)도 그대로 보여 줌
+    </p>
+</main>
+</body>
+</html>

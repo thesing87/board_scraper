@@ -539,6 +539,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 except ValueError:
                     day = None
                 self._send_data(200, {**memes.analyze(day), 'oldest': memes.oldest_day()})
+            elif pure_path == '/api/community-best':
+                # 키워드 게시판 인기글의 '커뮤니티 베스트': day(YYYY-MM-DD, 없으면 오늘)에 모은 사이트별 인기글
+                day = query.get('day', [''])[0]
+                try:
+                    day = datetime.strptime(day, '%Y-%m-%d').strftime('%Y-%m-%d') if day else None
+                except ValueError:
+                    day = None
+                self._send_data(200, memes.community_best(day))
             elif pure_path == '/api/apt':
                 # 아파트 실거래가: 관심 단지마다 최근 거래·직전 대비·최고가 대비·추이 (대시보드 카드와 /apt/ 목록)
                 self._send_data(200, {'configured': apt_trades.configured(), 'status': apt_store.sync_status(),
