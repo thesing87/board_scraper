@@ -65,6 +65,7 @@ def short_err(err, limit=150):
 # 기본 카테고리 (예전 에펨코리아 게시판 mid: 이름). DB를 처음 만들 때 한 번만 카테고리 표로 옮기고,
 # 이후 추가·삭제는 관리 화면에서 함 (여기를 고쳐도 기존 DB에는 반영되지 않음).
 # 에펨코리아는 이용약관상 자동 수집을 하지 말아 달라는 운영자 답변을 받아 수집 기능을 없앴고 디시인사이드 갤러리만 수집함.
+# (예외: 2026-12-14 운영자에게서 '제목 목록 정도는 받아 가도 된다'는 허락을 받아, 오늘의 밈만 포텐 터짐 목록의 제목을 모음 - MEMES_FMKOREA)
 # 이 카테고리들은 예전에 모은 글을 보여 주는 데만 쓰임 (테스트도 이 값으로 DB를 만듦)
 BOARD_MAP = {
     'car': '자동차',
@@ -151,6 +152,9 @@ GEMINI_API_KEY = (os.environ.get('GEMINI_API_KEY') or '').strip()
 GEMINI_MODEL = (os.environ.get('GEMINI_MODEL') or '').strip()
 # 오늘의 밈: 유튜브 한국 인기 동영상 제목도 모음 (YouTube Data API v3 키, 없으면 유튜브는 건너뜀)
 YOUTUBE_API_KEY = (os.environ.get('YOUTUBE_API_KEY') or '').strip()
+# 오늘의 밈: 에펨코리아 포텐 터짐 목록의 제목만 모음 (2026-12-14 운영자 허락 범위: 제목 목록. 본문·댓글·이미지는 받지 않음).
+# 운영자가 다시 막아 달라고 하면 0으로 끔
+MEMES_FMKOREA = os.environ.get('MEMES_FMKOREA', '1').strip() != '0'
 # 보관한 글 중 키워드 목록 감시 범위(최근 20개)를 벗어난 글은 이 간격(분)마다 다시 열어 새 댓글 확인
 SAVED_CHECK_MINUTES = int(os.environ.get('SAVED_CHECK_MINUTES', 30))
 

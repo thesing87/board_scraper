@@ -128,7 +128,7 @@ near = {n['term']: n for n in r['near_miss']}
 assert near['감자력']['why'] == '한 사람이 6개 씀', r['near_miss']
 assert r['show_near_miss'] and r['baseline_days'] == 14 and r['titles'] > 100
 assert sum(1 for row in memes._Days(memes._load(D(0), D(0))).rows if '같은제목' in row['title']) == 3
-assert [x['key'] for x in r['sources']] == ['dcbest', 'singlebungle'] and r['sources'][1]['count'] == 3
+assert [x['key'] for x in r['sources']] == ['dcbest', 'singlebungle', 'fmkorea'] and r['sources'][1]['count'] == 3
 cont = {c['term']: c for c in r['continuing']}
 assert cont.get('냉장고요정', {}).get('days') == 3 or hot.get('냉장고요정', {}).get('days') == 3, (r['continuing'], hot.get('냉장고요정'))
 cool = {c['term']: c for c in r['cooling']}
@@ -171,13 +171,12 @@ assert row == {'source': 'youtube', 'post_key': 'vid1', 'title': 'a b', 'board':
 r2 = memes.analyze()
 q2 = {h['term']: h for h in r2['hot']}['쿼카 웃음']
 assert r2['titles'] == r['titles'] and q2['count'] == 12 and q2['post_total'] == 13 and dict(q2['boards'])['유튜브'] == 1
-assert r2['youtube'] == {'since': D(0), 'counted': False, 'wait_days': 14}
+assert r2['late']['youtube'] == {'since': D(0), 'counted': False, 'wait_days': 14}
 assert r2['sources'][-1] == {'key': 'youtube', 'name': '유튜브', 'count': 2}
 assert any(p['link'] == 'https://www.youtube.com/watch?v=vid1' for p in q2['posts'])
 # 14일 쌓이면 셈
-assert memes.youtube_counted(D(0), D(14)) and not memes.youtube_counted(D(0), D(13)) and not memes.youtube_counted(D(0), None)
 yt_today = [x for x in memes._load(D(0), D(0)) if x['source'] == 'youtube']
-assert memes._Days(yt_today, True).titles[D(0)] == 2 and memes._Days(yt_today).titles[D(0)] == 0
+assert memes._Days(yt_today, ['youtube']).titles[D(0)] == 2 and memes._Days(yt_today).titles[D(0)] == 0
 # 실패는 이유와 함께
 memes.requests.get = lambda *a, **k: YtRes(403, {'error': {'message': 'quotaExceeded'}})
 try:
@@ -387,4 +386,62 @@ try:
     print('대시보드 카드 통과')
 finally:
     d.quit()
+
+# ---- 에펨 포텐: 목록 줄 읽기(고정 인기글·핫딜·정치 빼기, 주석의 HH:MM, 지난 글 날짜), 쪽 넘기기, 기록이 7일 넘으면 계산에
+def fm_li(cls, srl, title, reg, cat='유머', author='래드키', href=''):
+    return (f'<li class="li {cls}"><div class="li"><h3 class="title"><a href="{href or "/index.php?mid=best&amp;document_srl=" + srl}">'
+            f'<span class="ellipsis-target">{title}</span><span class="comment_count">[12]</span></a></h3>'
+            f'<div><span class="category"><a href="/humor">{cat}</a> /</span><span class="regdate">{reg}</span><span class="author">/ {author}</span></div></div></li>')
+FM_HTML = '<ul>' + ''.join([
+    fm_li('li_best2_pop1 li_best2_hotdeal0 li_best2_politics0', '1', '고정 인기글', ' 6 시간 전 <!--\t\t07:20\t--> '),
+    fm_li('li_best2_pop0 li_best2_hotdeal1 li_best2_politics0', '2', '[옥션] 닭다리살', ' 1 분 전 <!--\t\t12:59\t--> '),
+    fm_li('li_best2_pop0 li_best2_hotdeal0 li_best2_politics1', '3', '정치 글', ' 3 분 전 <!--\t\t12:57\t--> '),
+    fm_li('li_best2_pop0 li_best2_hotdeal0 li_best2_politics0', '10655102249', '우리나라에서  EPL 인기', ' 21 분 전 <!--\t\t12:39\t--> ', href='/best/10655102249'),
+    fm_li('li_best2_pop0 li_best2_hotdeal0 li_best2_politics0', '10655000001', '밤 글', ' 14 시간 전 <!--\t\t23:10\t--> ', cat='해외축구'),
+    fm_li('li_best2_pop0 li_best2_hotdeal0 li_best2_politics0', '10650000001', '지난 글', ' 2026.12.10 '),
+]) + '</ul>'
+rows = memes.fm_rows(FM_HTML, datetime(2026, 12, 14, 13, 0))
+assert [(x['post_key'], x['title'], x['board'], x['author'], x['posted_at']) for x in rows] == [
+    ('10655102249', '우리나라에서 EPL 인기', '유머', '래드키', '2026-12-14 12:39:00'),
+    ('10655000001', '밤 글', '해외축구', '래드키', '2026-12-13 23:10:00'),
+    ('10650000001', '지난 글', '유머', '래드키', '2026-12-10 00:00:00')], rows
+assert rows[0] == {**rows[0], 'source': 'fmkorea', 'link': 'https://www.fmkorea.com/10655102249', 'day': '2026-12-14'}
+# 쪽 넘기기: 처음엔 FM_MAX_PAGES쪽까지만(지난 글은 거슬러 모으지 않음), 다음엔 이미 모은 글이 많은 1쪽에서 멈춤
+fm_live = [{'source': 'fmkorea', 'post_key': f'live{i}', 'title': f'라이브 글 {i} {random.choice(FILL)}', 'board': '유머', 'author': f'f{i}',
+            'link': f'https://www.fmkorea.com/live{i}', 'day': D(0), 'posted_at': f'{D(0)} 12:00:00'} for i in range(100)]
+pages_seen = []
+def fake_fm_page(page):
+    pages_seen.append(page)
+    return fm_live[(page - 1) * 20: page * 20]
+memes._fm_page, memes.FM_PAGE_WAIT_SECONDS = fake_fm_page, 0
+assert memes.collect_fmkorea() == 60 and pages_seen == [1, 2, 3]
+pages_seen.clear()
+assert memes.collect_fmkorea() == 0 and pages_seen == [1]
+with storage._db() as conn, conn:
+    conn.execute("DELETE FROM meme_titles WHERE source = 'fmkorea'")
+# 9일 전부터 날마다 300개 모였다고 치고 (쿼카 웃음은 오늘만 많이): 7일 넘었으니 계산에, 비교 기준은 에펨 기록이 있는 날만
+fm_all, n = [], 0
+for ago in range(9, -1, -1):
+    for i in range(300):
+        n += 1
+        title = f"쿼카 웃음 {random.choice(FILL)}" if ago == 0 and i < 40 else ' '.join(random.sample(FILL, 4))
+        fm_all.append({'source': 'fmkorea', 'post_key': f'f{n}', 'title': title, 'board': '유머', 'author': f'f닉{n}',
+                       'link': f'https://www.fmkorea.com/f{n}', 'day': D(ago), 'posted_at': f'{D(ago)} 10:00:00'})
+assert memes._save(fm_all) == len(fm_all)
+late = memes.late_state(D(0))
+assert late['fmkorea'] == {'since': D(9), 'counted': True, 'wait_days': 0} and not late['youtube']['counted']
+assert not memes.late_state(D(3))['fmkorea']['counted'] and memes.late_state(D(3))['fmkorea']['wait_days'] == 1
+r3 = memes.analyze()
+assert r['titles'] + 290 <= r3['titles'] <= r['titles'] + 300 and r3['baseline_days'] == 9, (r3['titles'], r3['baseline_days'])
+q3 = {h['term']: h for h in r3['hot']}['쿼카 웃음']
+fm_quokka = len({' '.join(memes.raw_tokens(x['title'])) for x in fm_all if x['day'] == D(0) and '쿼카' in x['title']})
+assert q3['count'] == 12 + fm_quokka and dict(q3['boards'])['유머'] == fm_quokka, (q3['count'], fm_quokka, q3['boards'])
+assert '디시·에펨 제목' in memes.build_message(r3)
+# 끄면 모으지 않음
+memes.MEMES_FMKOREA = False
+pages_seen.clear(); memes._last_run['dc'] = 0
+memes.collect_dc = lambda *a, **k: 0
+memes.run_once()
+assert pages_seen == []
+print('에펨 포텐 통과')
 print('오늘의 밈 통과')
