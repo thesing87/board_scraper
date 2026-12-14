@@ -128,7 +128,7 @@ near = {n['term']: n for n in r['near_miss']}
 assert near['감자력']['why'] == '한 사람이 6개 씀', r['near_miss']
 assert r['show_near_miss'] and r['baseline_days'] == 14 and r['titles'] > 100
 assert sum(1 for row in memes._Days(memes._load(D(0), D(0))).rows if '같은제목' in row['title']) == 3
-assert [x['key'] for x in r['sources']] == ['dcbest', 'singlebungle'] and r['sources'][1]['count'] == 3
+assert [x['key'] for x in r['sources']] == ['dcbest', 'singlebungle', 'ruliweb'] and r['sources'][1]['count'] == 3
 cont = {c['term']: c for c in r['continuing']}
 assert cont.get('냉장고요정', {}).get('days') == 3 or hot.get('냉장고요정', {}).get('days') == 3, (r['continuing'], hot.get('냉장고요정'))
 cool = {c['term']: c for c in r['cooling']}
@@ -171,13 +171,12 @@ assert row == {'source': 'youtube', 'post_key': 'vid1', 'title': 'a b', 'board':
 r2 = memes.analyze()
 q2 = {h['term']: h for h in r2['hot']}['쿼카 웃음']
 assert r2['titles'] == r['titles'] and q2['count'] == 12 and q2['post_total'] == 13 and dict(q2['boards'])['유튜브'] == 1
-assert r2['youtube'] == {'since': D(0), 'counted': False, 'wait_days': 14}
+assert r2['late']['youtube'] == {'since': D(0), 'counted': False, 'wait_days': 14}
 assert r2['sources'][-1] == {'key': 'youtube', 'name': '유튜브', 'count': 2}
 assert any(p['link'] == 'https://www.youtube.com/watch?v=vid1' for p in q2['posts'])
 # 14일 쌓이면 셈
-assert memes.youtube_counted(D(0), D(14)) and not memes.youtube_counted(D(0), D(13)) and not memes.youtube_counted(D(0), None)
 yt_today = [x for x in memes._load(D(0), D(0)) if x['source'] == 'youtube']
-assert memes._Days(yt_today, True).titles[D(0)] == 2 and memes._Days(yt_today).titles[D(0)] == 0
+assert memes._Days(yt_today, ['youtube']).titles[D(0)] == 2 and memes._Days(yt_today).titles[D(0)] == 0
 # 실패는 이유와 함께
 memes.requests.get = lambda *a, **k: YtRes(403, {'error': {'message': 'quotaExceeded'}})
 try:
@@ -387,4 +386,43 @@ try:
     print('대시보드 카드 통과')
 finally:
     d.quit()
+
+# ---- 루리웹 유머 베스트: 목록 줄 읽기(고정 줄 빼기, 오늘 'HH:MM'·지난 'YY.MM.DD'), 쪽 넘기기, 기록이 7일 넘으면 계산에
+RW_HTML = """<table><tr class="table_body best_top_row"><td class="subject"><a class="subject_link" href="/best/board/300143/read/1?m=humor"><span class="text_over">고정 인기글</span></a></td><td class="time">09:00</td></tr>
+<tr class="table_body mode_list"><td class="subject"><a class="subject_link deco" href="/best/board/300143/read/77729201?page=15&amp;m=humor&amp;t=now"><span class="text_over">팜술에게  술 선물하기.jpg</span><span class="num_reply">(10)</span></a></td><td class="writer">쿠르스와로</td><td class="time">9:05</td></tr>
+<tr class="table_body mode_list"><td class="subject"><a class="subject_link" href="/best/board/300143/read/77000001?m=humor"><span class="text_over">어제 글</span></a></td><td class="writer">닉</td><td class="time">26.12.13</td></tr></table>"""
+rows = memes.rw_rows(RW_HTML, datetime(2026, 12, 14, 13, 0))
+assert rows == [{'source': 'ruliweb', 'post_key': '77729201', 'title': '팜술에게 술 선물하기.jpg', 'board': '루리웹', 'author': '쿠르스와로',
+                 'link': 'https://bbs.ruliweb.com/best/board/300143/read/77729201', 'day': '2026-12-14', 'posted_at': '2026-12-14 09:05:00'},
+                {'source': 'ruliweb', 'post_key': '77000001', 'title': '어제 글', 'board': '루리웹', 'author': '닉',
+                 'link': 'https://bbs.ruliweb.com/best/board/300143/read/77000001', 'day': '2026-12-13', 'posted_at': '2026-12-13 00:00:00'}], rows
+# 9일 전부터 날마다 300개 (쿼카 웃음은 오늘만 많이): 처음엔 목록 끝까지, 평소엔 이미 모은 글이 많은 쪽에서 멈춤
+rw_all, n = [], 0
+for ago in range(9, -1, -1):
+    for i in range(300):
+        n += 1
+        title = f"쿼카 웃음 {random.choice(FILL)}" if ago == 0 and i < 40 else ' '.join(random.sample(FILL, 4))
+        rw_all.append({'source': 'ruliweb', 'post_key': f'r{n}', 'title': title, 'board': '루리웹', 'author': f'r닉{n}',
+                       'link': memes.RW_VIEW + f'r{n}', 'day': D(ago), 'posted_at': f'{D(ago)} 10:00:00'})
+rw_all.reverse()
+pages_seen = []
+def fake_rw_page(page):
+    pages_seen.append(page)
+    return rw_all[(page - 1) * 28: page * 28]
+memes._rw_page, memes.RW_PAGE_WAIT_SECONDS = fake_rw_page, 0
+assert memes.collect_ruliweb(backfill=True) == len(rw_all) and pages_seen[-1] == len(rw_all) // 28 + 2
+pages_seen.clear()
+assert memes.collect_ruliweb() == 0 and pages_seen == [1]
+late = memes.late_state(D(0))
+assert late['ruliweb'] == {'since': D(9), 'counted': True, 'wait_days': 0} and not late['youtube']['counted']
+assert not memes.late_state(D(3))['ruliweb']['counted'] and memes.late_state(D(3))['ruliweb']['wait_days'] == 1
+r3 = memes.analyze()
+# 계산에 들어가 제목 수가 늘고, 비교 기준은 루리웹 기록이 있는 날(9일)만
+assert r['titles'] + 290 <= r3['titles'] <= r['titles'] + 300 and r3['baseline_days'] == 9, (r3['titles'], r3['baseline_days'])
+q3 = {h['term']: h for h in r3['hot']}['쿼카 웃음']
+# 오늘 루리웹 쿼카 웃음 제목 40개 중 같은 제목은 한 번만
+rw_quokka = len({' '.join(memes.raw_tokens(x['title'])) for x in rw_all if x['day'] == D(0) and '쿼카' in x['title']})
+assert q3['count'] == 12 + rw_quokka and dict(q3['boards'])['루리웹'] == rw_quokka, (q3['count'], rw_quokka)
+assert '디시·루리웹 제목' in memes.build_message(r3)
+print('루리웹 통과')
 print('오늘의 밈 통과')
