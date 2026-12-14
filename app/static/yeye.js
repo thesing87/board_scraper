@@ -295,7 +295,7 @@
                 // 받는 중: 파랑(받은 할인 또는 쓴 이용금액 / 한도) · 다 씀: 회색으로 꽉 참 · 실적 부족: 점선 빈 막대
                 const st = !b.active ? 'off' : b.left ? '' : 'out';
                 const w = !b.active ? 0 : b.left ? Math.min(100, (b.used ?? b.discount) / b.limit * 100) : 100;
-                const bv = !b.active ? '실적 부족' : b.left ? `<b>${won(b.left)}원</b> 남음` : '다 씀';
+                const bv = !b.active ? '실적 부족' : b.left ? `<b>${won(b.left)}원</b> 남음` : b.after_rate ? `${b.after_rate}% 할인 중` : '다 씀';
                 return `<div class="pb"><span class="n">${esc(b.name)}</span><span class="pbar ${st}"><i style="width:${w}%"></i></span><span class="bv">${bv}</span></div>`;
             }).join('');
             return `<div class="pcg"><div class="pc"><i class="chip" style="background:${esc(c.color)}"></i><span class="n">${esc(c.name)}</span>${v}</div>

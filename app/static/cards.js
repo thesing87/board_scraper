@@ -209,7 +209,7 @@
         if (!bens.length && !s.other_count) return '';
         const got = bens.filter(b => b.countable && (b.active || b.manual || b.notices));
         const sum = k => got.reduce((n, b) => n + b[k], 0);
-        const all = sum('discount') + (s.other_discount || 0);
+        const all = sum('discount') + sum('after_discount') + (s.other_discount || 0);
         const total = got.length || s.other_count ? `<span><b>${won(all)}</b>${got.length && got.every(b => b.limit) ? ` / ${won(sum('limit'))}` : ''}원</span>` : '';
         const rows = bens.map(b => {
             const on = b.active || b.manual || b.notices;
@@ -222,7 +222,9 @@
             const bar = sp ? (b.spend_limit ? `<div class="mini"><i class="spend" style="width:${Math.min(100, b.spend / b.spend_limit * 100)}%"></i></div>` : '')
                 + `<div class="dnote">${b.estimated ? '예상 할인' : '받은 할인'} ${won(b.discount)}원${b.limit ? ` (최대 ${won(b.limit)}원)` : ''}${!b.spend_limit ? ''
                     : b.spend >= b.spend_limit ? ' · 이용 한도 다 씀' : ` · ${won(b.spend_limit - b.spend)}원 더 쓰면 한도`}</div>`
-                : on && b.countable && b.limit ? `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>` : '';
+                : on && b.countable && b.limit ? `<div class="mini"><i class="lim" style="width:${Math.min(100, b.discount / b.limit * 100)}%"></i></div>`
+                    // 한도 뒤 할인율(삼성카드 3% 한도 뒤 1%): 한도를 다 쓰면 그 뒤 할인을 한 줄 (합계에도 더함)
+                    + (b.after_rate && (b.after_discount || b.discount >= b.limit) ? `<div class="dnote">한도 다 씀 · 그 뒤 ${b.after_rate}% <b>+${won(b.after_discount || 0)}</b>원</div>` : '') : '';
             const tags = (b.manual ? ' <span class="tag wait">직접 넣음</span>' : '')
                 + (b.notices ? ` <span class="tag ok">알림 ${b.notices}건</span>` : '')
                 + ((b.notices || s.notice_card) && b.estimated ? ` <span class="tag wait">예상 ${b.estimated}건</span>` : '');
@@ -527,7 +529,8 @@
     }
     // 혜택 설정의 한도 기준 아래 한 줄: '이용금액 30,000원까지 30% → 최대 할인 9,000원'
     function benMaxNote(b) {
-        if (b.limit_by !== 'spend') return '받은 할인이 월 한도까지 차면 더 세지 않아요.';
+        if (b.limit_by !== 'spend') return b.after_rate && b.limit ? `받은 할인이 월 한도까지 차면 그 뒤 결제는 ${b.after_rate}%로 세고, 실적에도 넣어요.`
+            : '받은 할인이 월 한도까지 차면 더 세지 않아요.';
         if (!b.limit) return '월 한도를 넣으면 그 이용금액까지만 할인으로 세요.';
         return `이용금액 ${won(b.limit)}원까지 ${b.rate || 0}% → 최대 할인 ${won(Math.floor(b.limit * (b.rate || 0) / 100) + (b.fixed || 0))}원`;
     }
@@ -626,6 +629,7 @@
             <div class="grp">월 한도</div>
             <div class="seg"><button type="button" data-ben-by="${i}" data-v="discount"${b.limit_by !== 'spend' ? ' class="on"' : ''}>할인 금액</button><button type="button" data-ben-by="${i}" data-v="spend"${b.limit_by === 'spend' ? ' class="on"' : ''}>이용금액</button></div>
             <div class="tog flat"><span>${b.limit_by === 'spend' ? '이용금액' : '받은 할인'}</span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="limit" inputmode="numeric" value="${b.limit ? won(b.limit) : ''}" placeholder="없음">원까지</span></div>
+            ${b.limit_by !== 'spend' ? `<div class="tog flat"><span>한도 다 쓴 뒤<small>카드사가 낮은 할인율로 계속 할인하면 (비우면 없음)</small></span><span class="row small-t"><input class="num-m" data-ben="${i}" data-f="after_rate" inputmode="decimal" value="${b.after_rate || ''}" placeholder="0">%</span></div>` : ''}
             <p class="note" data-ben-max="${i}">${benMaxNote(b)}</p>
             <button type="button" class="ben-del" data-ben-x="${i}">이 혜택 빼기</button></div>`).join('')
             : '<p class="hint">혜택마다 필요한 실적이 다르면 넣어 주세요. 할인 가게와 월 한도를 넣으면 이번 달 할인을 예상해 한도를 세요.</p>';
@@ -636,7 +640,7 @@
         if (b.min_pay) parts.push(`${short(b.min_pay)}원 이상 결제`);
         const off = [b.rate ? `${b.rate}%` : '', b.fixed ? `${short(b.fixed)}원` : ''].filter(Boolean).join(' + ');
         parts.push(off || '할인 없음');
-        if (b.limit) parts.push(`${b.limit_by === 'spend' ? '이용' : '할인'} ${short(b.limit)}까지`);
+        if (b.limit) parts.push(`${b.limit_by === 'spend' ? '이용' : '할인'} ${short(b.limit)}까지${b.limit_by !== 'spend' && b.after_rate ? `, 뒤 ${b.after_rate}%` : ''}`);
         return parts.join(' · ');
     }
     const editView = $('edit-view');
@@ -656,7 +660,7 @@
             tier[t.dataset.f] = t.dataset.f === 'amount' ? digits(t.value) : t.value;
         } else if (t.dataset.ben != null) {
             const b = d.benefits[Number(t.dataset.ben)], f = t.dataset.f;
-            b[f] = f === 'rate' ? (parseFloat(t.value.replace(/[^\d.]/g, '')) || 0) : ['min', 'min_pay', 'fixed', 'limit'].includes(f) ? digits(t.value) : t.value;
+            b[f] = f === 'rate' || f === 'after_rate' ? (parseFloat(t.value.replace(/[^\d.]/g, '')) || 0) : ['min', 'min_pay', 'fixed', 'limit'].includes(f) ? digits(t.value) : t.value;
             const note = editView.querySelector(`[data-ben-max="${t.dataset.ben}"]`);
             if (note) note.textContent = benMaxNote(b);
         }
