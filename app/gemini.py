@@ -2,7 +2,8 @@
 
 - 키는 주소에 넣지 않고 x-goog-api-key 머리글로 보냄 (주소는 로그·오류 글에 남을 수 있어서)
 - 모델: GEMINI_MODEL이 있으면 그것, 없으면 모델 목록에서 generateContent를 쓸 수 있는 Flash 중 가장 새 판
-  (lite·image·tts·live·audio 같은 특수 모델은 빼고, 정식판을 미리보기판보다 먼저). 고른 모델은 하루 동안 기억
+  (lite·image·tts·live·audio 같은 특수 모델은 빼고, 정식판을 미리보기판보다 먼저). 후보 목록은 하루 동안 기억
+- 몰림(503)·한도 초과(429)면 다음 후보 모델로 (무료 한도는 모델마다 따로)
 - 무료 등급은 보낸 내용이 구글 학습에 쓰일 수 있으므로 공개된 글 제목 같은 것만 보냄
 """
 import json
@@ -16,9 +17,13 @@ from config import GEMINI_API_KEY, GEMINI_MODEL
 API = 'https://generativelanguage.googleapis.com/v1beta'
 TIMEOUT = (10, 60)
 MODEL_TTL_SECONDS = 24 * 60 * 60
-SKIP_WORDS = ('lite', 'image', 'tts', 'live', 'audio', 'embedding', 'vision', 'learnlm', 'robotics', 'computer')
+SKIP_WORDS = ('lite', 'image', 'tts', 'live', 'audio', 'embedding', 'vision', 'learnlm', 'robotics', 'computer', 'omni')
+# 몰림(503)·서버 오류는 같은 모델로 잠깐 뒤 한 번 더, 그래도 안 되거나 한도 초과(429)·없는 모델(404)이면 다음 모델로 (모두 이만큼까지)
+TRY_MODELS = 3
+RETRY_WAIT_SECONDS = 5
+NEXT_MODEL_CODES = (404, 429, 500, 502, 503, 504)
 
-_model = {'name': '', 'at': 0.0}
+_model = {'names': [], 'at': 0.0}
 
 
 class GeminiError(Exception):
@@ -39,8 +44,8 @@ def _version(name):
     return tuple(int(x) for x in m.group(1).split('.')) if m else (0,)
 
 
-def pick_model(models):
-    """모델 목록(API의 models 배열)에서 쓸 Flash 모델 이름 ('models/…'를 뗀 것). 없으면 ''"""
+def rank_models(models):
+    """모델 목록(API의 models 배열)에서 쓸 만한 Flash 모델 이름들 ('models/…'를 뗀 것), 좋은 것부터"""
     found = []
     for m in models:
         name = m.get('name', '').removeprefix('models/')
@@ -52,24 +57,32 @@ def pick_model(models):
         # 정식판(이름에 preview·exp·날짜 없음) 먼저, 그다음 판 번호 큰 것
         stable = not re.search(r'preview|exp|\d{2}-\d{2}', low)
         found.append((stable, _version(name), not low.endswith('-latest'), name))
-    if not found:
-        return ''
-    return max(found)[3]
+    return [x[3] for x in sorted(found, reverse=True)]
 
 
-def model():
+def pick_model(models):
+    ranked = rank_models(models)
+    return ranked[0] if ranked else ''
+
+
+def models():
+    """쓸 모델 후보 (좋은 것부터). GEMINI_MODEL이 있으면 그것만"""
     if GEMINI_MODEL:
-        return GEMINI_MODEL
-    if _model['name'] and time.time() - _model['at'] < MODEL_TTL_SECONDS:
-        return _model['name']
+        return [GEMINI_MODEL]
+    if _model['names'] and time.time() - _model['at'] < MODEL_TTL_SECONDS:
+        return _model['names']
     res = requests.get(f'{API}/models', params={'pageSize': 200}, headers=_headers(), timeout=TIMEOUT)
     if res.status_code != 200:
         raise GeminiError(f'모델 목록 응답 {res.status_code}: {_error_text(res)}')
-    name = pick_model(res.json().get('models') or [])
-    if not name:
+    names = rank_models(res.json().get('models') or [])
+    if not names:
         raise GeminiError('쓸 수 있는 Flash 모델이 없음')
-    _model.update(name=name, at=time.time())
-    return name
+    _model.update(names=names, at=time.time())
+    return names
+
+
+def model():
+    return models()[0]
 
 
 def _error_text(res):
@@ -80,26 +93,33 @@ def _error_text(res):
 
 
 def generate_json(prompt, schema, temperature=0.2):
-    """프롬프트를 보내 schema 모양의 JSON 답을 받음. (답, 쓴 모델). 실패하면 GeminiError"""
+    """프롬프트를 보내 schema 모양의 JSON 답을 받음. (답, 쓴 모델). 모든 후보가 실패하면 마지막 오류로 GeminiError"""
     if not configured():
         raise GeminiError('GEMINI_API_KEY 없음')
-    name = model()
-    body = {
+    body = json.dumps({
         'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
         'generationConfig': {'responseMimeType': 'application/json', 'responseSchema': schema, 'temperature': temperature},
-    }
-    res = requests.post(f'{API}/models/{name}:generateContent', data=json.dumps(body, ensure_ascii=False).encode('utf-8'),
-                        headers=_headers(), timeout=TIMEOUT)
-    if res.status_code == 429:
-        raise GeminiError('한도 초과 (429)')
-    if res.status_code != 200:
-        if res.status_code == 404:
-            _model['name'] = ''   # 모델이 없어졌으면 다음엔 다시 고름
-        raise GeminiError(f'응답 {res.status_code}: {_error_text(res)}')
-    data = res.json()
+    }, ensure_ascii=False).encode('utf-8')
+    error = None
+    for name in models()[:TRY_MODELS]:
+        for attempt in (1, 2):
+            res = requests.post(f'{API}/models/{name}:generateContent', data=body, headers=_headers(), timeout=TIMEOUT)
+            if res.status_code == 200:
+                return _answer(res.json()), name
+            error = GeminiError('한도 초과 (429)' if res.status_code == 429 else f'응답 {res.status_code}: {_error_text(res)}')
+            if res.status_code in (500, 502, 503, 504) and attempt == 1:
+                time.sleep(RETRY_WAIT_SECONDS)
+                continue
+            break
+        if res.status_code not in NEXT_MODEL_CODES:
+            break
+    raise error
+
+
+def _answer(data):
     try:
         text = ''.join(p.get('text', '') for p in data['candidates'][0]['content']['parts'])
-        return json.loads(text), name
+        return json.loads(text)
     except (KeyError, IndexError, TypeError, ValueError):
         reason = ((data.get('candidates') or [{}])[0].get('finishReason') or (data.get('promptFeedback') or {}).get('blockReason') or '알 수 없음')
         raise GeminiError(f'답을 읽지 못함 ({reason})')

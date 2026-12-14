@@ -221,6 +221,28 @@ with storage._db() as conn, conn:
     conn.execute("UPDATE meme_notes SET asked_at = '2000-01-01 00:00:00' WHERE term = '쿼카 웃음'")
 memes._explain()
 assert memes.status()['gemini']['error'] == '한도 초과 (429)' and memes.load_notes(['쿼카 웃음'])['쿼카 웃음']['meaning'] == '쿼카 웃음 뜻'
+# 몰림(503): 같은 모델로 한 번 더, 그래도 안 되면 다음 모델로
+gemini._model.update(names=['gemini-3.8-flash', 'gemini-3.7-flash'], at=time.time())
+gemini.RETRY_WAIT_SECONDS = 0
+tried = []
+def busy_then_ok(url, data=None, headers=None, timeout=None):
+    tried.append(url.rsplit('/', 1)[-1])
+    return FakeRes(503, {'error': {'message': 'high demand'}}) if '3.8' in url else fake_post(url, data, headers, timeout)
+gemini.requests.post = busy_then_ok
+answer, used = gemini.generate_json('1. 말: 쿼카 웃음', memes.NOTE_SCHEMA)
+assert used == 'gemini-3.7-flash' and tried == ['gemini-3.8-flash:generateContent'] * 2 + ['gemini-3.7-flash:generateContent'], tried
+assert answer[0]['term'] == '쿼카 웃음'
+# 요청이 잘못된 것(400)은 다른 모델로 넘기지 않음
+tried.clear()
+gemini.requests.post = lambda url, **k: tried.append(url) or FakeRes(400, {'error': {'message': 'bad'}})
+try:
+    gemini.generate_json('x', memes.NOTE_SCHEMA)
+    raise AssertionError('실패해야 함')
+except gemini.GeminiError as e:
+    assert str(e) == '응답 400: bad' and len(tried) == 1
+assert gemini.rank_models([{'name': 'models/gemini-omni-1.2-flash', 'supportedGenerationMethods': ['generateContent']},
+                           {'name': 'models/gemini-flash-latest', 'supportedGenerationMethods': ['generateContent']},
+                           {'name': 'models/gemini-3.7-flash', 'supportedGenerationMethods': ['generateContent']}]) == ['gemini-3.7-flash', 'gemini-flash-latest']
 gemini.requests.post = fake_post
 memes._explain()
 assert memes.status()['gemini']['error'] == ''
