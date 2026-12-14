@@ -828,7 +828,8 @@ def _days_between(a, b):
 
 def oldest_day():
     with _db() as conn:
-        keys = [x['key'] for x in MEME_DC_SOURCES]
+        # 처음부터 거슬러 모은 곳만 (야갤 전체 글 등 나중에 넣은 곳의 오래된 고정 공지가 첫날로 잡히지 않게)
+        keys = [k for k in DC_KEYS if k in COUNTED_SOURCES]
         row = conn.execute(f"SELECT MIN(day) FROM meme_titles WHERE source IN ({','.join('?' * len(keys))})", keys).fetchone()
     return row[0] if row else None
 

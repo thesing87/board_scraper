@@ -31,7 +31,8 @@ rows += [row('dcbest', 'dy', '실베에 올라간 야구 글', '야갤', D(0), '
          row('todayhumor', 'o1', '오유 글', '오유', D(0), '08:00'),
          row('youtube', 'y1', '유튜브 영상', '유튜브', D(0), '07:00'),
          row('baseball', 'x1', '야갤 전체 글은 안 보임', '야갤', D(0), '11:00'),
-         row('dcbest', 'old', '어제 실베 글', '기갤', D(1), '20:00')]
+         row('dcbest', 'old', '어제 실베 글', '기갤', D(1), '20:00'),
+         row('baseball', 'notice', '야갤 오래된 고정 공지', '야갤', D(20), '09:00')]   # 첫날로 치지 않음
 memes._save(rows)
 
 r = memes.community_best()
