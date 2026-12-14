@@ -171,7 +171,7 @@ assert row == {'source': 'youtube', 'post_key': 'vid1', 'title': 'a b', 'board':
 r2 = memes.analyze()
 q2 = {h['term']: h for h in r2['hot']}['쿼카 웃음']
 assert r2['titles'] == r['titles'] and q2['count'] == 12 and q2['post_total'] == 13 and dict(q2['boards'])['유튜브'] == 1
-assert r2['late']['youtube'] == {'since': D(0), 'counted': False, 'wait_days': 14}
+assert r2['late']['youtube'] == {'since': None, 'counted': False, 'wait_days': 14}   # 영상 2개뿐이라 아직 시작한 날로 치지 않음
 assert r2['sources'][-1] == {'key': 'youtube', 'name': '유튜브', 'count': 2}
 assert any(p['link'] == 'https://www.youtube.com/watch?v=vid1' for p in q2['posts'])
 # 14일 쌓이면 셈
@@ -463,6 +463,9 @@ assert ('baseball', True) not in backfills, backfills
 yg = [{'source': 'baseball', 'post_key': f'b{i}', 'title': f'쿼카 웃음 야갤 {i}', 'board': '야갤', 'author': f'y{i}',
        'link': f'https://gall.dcinside.com/board/view/?id=baseball_new13&no=b{i}', 'day': D(0), 'posted_at': f'{D(0)} 11:00:00'} for i in range(5)]
 memes._save(yg)
+# 첫날은 제목이 MIN_DAY_TITLES개 넘게 모인 날: 고정 공지 하나가 오래된 날에 있어도 그날로 치지 않음
+memes._save([{**yg[0], 'post_key': 'notice', 'day': D(20), 'posted_at': f'{D(20)} 09:00:00'}])
+memes._save([{**yg[0], 'post_key': f'bb{i}', 'title': f'야갤 잡담 {i} {random.choice(FILL)}'} for i in range(30)])
 r5 = memes.analyze()
 q5 = {h['term']: h for h in r5['hot']}['쿼카 웃음']
 assert r5['late']['baseball'] == {'since': D(0), 'counted': False, 'wait_days': 7}
