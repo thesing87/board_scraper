@@ -179,6 +179,16 @@ memes.requests.get = lambda url, params=None, **k: YtRes(200, {'items': [{'id': 
 assert memes.cleanup_youtube() == 1
 assert sorted(x['link'].split('v=')[1] for x in memes._load(D(0), D(0)) if x['source'] == 'youtube') == ['vid1', 'vid2']
 memes.requests.get = yt_get
+# 세로 영상은 길이와 상관없이 쇼츠 (board), 이미 모은 것도 한 번 표시
+assert yt_calls[0][1]['part'] == 'snippet,player' and yt_calls[0][1]['maxWidth'] == 1000
+sv = lambda w, h: {'id': 'v', 'snippet': {'title': 't'}, 'player': {'embedWidth': str(w), 'embedHeight': str(h)}}
+assert [memes.youtube_rows([sv(1000, 1778)])[0]['board'], memes.youtube_rows([sv(1000, 563)])[0]['board'],
+        memes.youtube_rows([{'id': 'v', 'snippet': {'title': 't'}}])[0]['board']] == ['쇼츠', '유튜브', '유튜브']
+memes.requests.get = lambda url, params=None, **k: YtRes(200, {'items': [{'id': i, 'player': {'embedWidth': '1000', 'embedHeight': '1778' if i == 'vid2' else '563'}}
+                                                                         for i in params['id'].split(',')]})
+assert memes.mark_youtube_shorts() == 1
+assert {x['link'][-4:]: x['board'] for x in memes._load(D(0), D(0)) if x['source'] == 'youtube'} == {'vid1': '유튜브', 'vid2': '쇼츠'}
+storage.set_meta(memes.YT_SHAPE_META, 'done')
 # 예전에 채널 번호로 저장한 영상은 채널 이름으로 (한 번만)
 memes._save([{'source': 'youtube', 'post_key': 'oldch', 'title': '채널 번호 영상', 'board': '유튜브', 'author': 'UCabcdefghijklmnopqrstuv',
               'link': 'https://www.youtube.com/watch?v=oldch', 'day': D(0), 'posted_at': f'{D(0)} 08:00:00'}])
