@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>던전 탐험 로그라이크 시안 — 잊힌 서고</title>
+<style>
+/* 게임 '잊힌 서고': 무너진 지하 도서관을 한 층씩 내려가는 턴제 로그라이크.
+   게임 화면은 밤의 서고(어두운 나무색 + 등불 금색), 게임 목록 카드는 기존 games.css 그대로 */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --text: #111827; --muted: #5F6673; --faint: #8B919C;
+    --night: #120E0B; --panel: #1F1813; --panel-2: #2A2119; --line: #3A2F25; --parch: #EDE3D1; --parch-dim: #A89A84;
+    --lamp: #E0A84A; --hp: #C8473B; --xp: #4BA3A0; --good: #7FB069;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+    --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Noto Serif KR', 'Nanum Myeongjo', serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #E6E8EC; color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 60px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 40px 0 6px; }
+.lead { margin: 0 0 18px; color: var(--muted); font-size: 13.5px; line-height: 1.7; }
+.lead b { color: var(--text); }
+.notes { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.notes b { color: var(--text); }
+
+/* ── PC 화면 ── */
+.pc { border-radius: 12px; overflow: hidden; box-shadow: 0 20px 40px -20px rgba(0,0,0,.45); background: var(--night); }
+.site-top { background: #fff; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 18px; padding: 0 18px; height: 46px; font-size: 13px; color: var(--muted); }
+.site-top b { color: var(--text); font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.site-top b i { width: 22px; height: 22px; border-radius: 6px; background: #B45309; display: inline-block; }
+.site-top .on { color: #B45309; font-weight: 700; }
+.game-head { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); color: var(--parch); }
+.game-head .back { color: var(--parch-dim); font-size: 13px; border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; }
+.game-head .title { font-family: var(--serif); font-size: 18px; font-weight: 700; letter-spacing: .5px; }
+.game-head .floor { color: var(--lamp); font-weight: 700; }
+.game-head .sp { flex: 1; }
+.chip { font-size: 12px; color: var(--parch-dim); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
+.chip.day { color: var(--lamp); border-color: #5A4320; }
+.pc-body { display: grid; grid-template-columns: auto 300px; gap: 16px; padding: 16px 18px 18px; }
+.pc-map { display: flex; flex-direction: column; gap: 8px; }
+canvas { display: block; border-radius: 8px; background: #0B0908; image-rendering: pixelated; }
+.keys { color: var(--parch-dim); font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.keys kbd { font-family: inherit; font-size: 11px; color: var(--parch); background: var(--panel-2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; margin-right: 3px; }
+.side { display: flex; flex-direction: column; gap: 12px; color: var(--parch); }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.box h3 { margin: 0 0 8px; font-size: 12px; font-weight: 700; color: var(--parch-dim); letter-spacing: .3px; display: flex; justify-content: space-between; }
+.who { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.who .name { font-family: var(--serif); font-size: 16px; font-weight: 700; }
+.who .lv { color: var(--lamp); font-weight: 700; font-size: 13px; }
+.meter { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 8px; font-size: 12px; margin: 4px 0; }
+.meter .bar { height: 8px; border-radius: 4px; background: #3A2F25; overflow: hidden; }
+.meter .bar i { display: block; height: 100%; }
+.meter .v { color: var(--parch-dim); font-variant-numeric: tabular-nums; }
+.stats { display: flex; gap: 14px; margin-top: 8px; font-size: 12.5px; color: var(--parch-dim); }
+.stats b { color: var(--parch); }
+.equip { display: grid; gap: 6px; font-size: 12.5px; }
+.equip div { display: grid; grid-template-columns: 44px 1fr; gap: 6px; }
+.equip span:first-child { color: var(--parch-dim); }
+.equip .empty { color: #6E6150; }
+.bag { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.slot { aspect-ratio: 1; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); position: relative; display: flex; align-items: center; justify-content: center; }
+.slot svg { width: 30px; height: 30px; }
+.slot .k { position: absolute; top: 2px; left: 5px; font-size: 10px; color: var(--parch-dim); }
+.slot .n { position: absolute; bottom: 2px; right: 5px; font-size: 10px; color: var(--parch); font-weight: 700; }
+.slot.sel { border-color: var(--lamp); box-shadow: 0 0 0 1px var(--lamp) inset; }
+.log { font-size: 12.5px; line-height: 1.7; color: var(--parch-dim); }
+.log p { margin: 0; }
+.log .new { color: var(--parch); }
+.log .hit { color: #E8897F; }
+.log .gain { color: var(--lamp); }
+
+/* ── 휴대폰 화면 ── */
+.phones { display: flex; flex-wrap: wrap; gap: 28px; justify-content: center; align-items: flex-start; }
+.shot { display: flex; flex-direction: column; gap: 10px; align-items: center; width: 360px; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; }
+.cap small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.55; }
+.phone { width: 360px; height: 740px; border-radius: 34px; background: #111; padding: 10px; box-shadow: 0 20px 40px -20px rgba(0,0,0,.45); }
+.screen { width: 100%; height: 100%; border-radius: 26px; overflow: hidden; background: var(--night); display: flex; flex-direction: column; position: relative; color: var(--parch); }
+.screen.light { background: var(--bg); color: var(--text); }
+.status { height: 26px; font-size: 11px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; color: var(--parch-dim); flex: 0 0 auto; }
+.light .status { background: #fff; color: #333; }
+.appbar { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--line); flex: 0 0 auto; }
+.appbar .back { height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--parch-dim); font-size: 12.5px; display: flex; align-items: center; }
+.appbar .t { font-family: var(--serif); font-weight: 700; font-size: 15px; }
+.appbar .f { color: var(--lamp); font-weight: 700; font-size: 13px; }
+.appbar .sp { flex: 1; }
+.appbar .menu { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--parch-dim); }
+.hud { padding: 8px 12px 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; flex: 0 0 auto; }
+.hud .meter { margin: 2px 0; grid-template-columns: 24px 1fr auto; font-size: 11.5px; }
+.hud .meter .bar { height: 7px; }
+.mapbox { padding: 0 9px; flex: 0 0 auto; position: relative; }
+.mlog { padding: 8px 14px 4px; font-size: 12px; line-height: 1.6; color: var(--parch-dim); flex: 0 0 auto; min-height: 50px; }
+.mlog p { margin: 0; }
+.quick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 4px 12px; flex: 0 0 auto; }
+.quick .slot svg { width: 26px; height: 26px; }
+.actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px 12px 12px; flex: 0 0 auto; margin-top: auto; }
+.act { height: 50px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; color: var(--parch-dim); }
+.act svg { width: 20px; height: 20px; fill: none; stroke: var(--parch); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.act.hot { background: #3A2A12; border-color: var(--lamp); color: var(--lamp); }
+.act.hot svg { stroke: var(--lamp); }
+.act.off { opacity: .4; }
+.tip { position: absolute; left: 50%; transform: translateX(-50%); bottom: 10px; background: rgba(18,14,11,.88); border: 1px solid var(--line); color: var(--parch); font-size: 11.5px; border-radius: 999px; padding: 5px 12px; white-space: nowrap; }
+
+/* 덮개 화면 (가방·레벨업·사망) */
+.dim { position: absolute; inset: 0; background: rgba(8,6,4,.72); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); border-radius: 20px 20px 0 0; padding: 10px 14px 16px; }
+.grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 10px; }
+.sheet h4 { margin: 0 0 10px; font-size: 15px; display: flex; justify-content: space-between; align-items: baseline; }
+.sheet h4 small { font-size: 12px; color: var(--parch-dim); font-weight: 400; }
+.items { display: flex; flex-direction: column; gap: 6px; }
+.item { display: grid; grid-template-columns: 40px 1fr auto; gap: 10px; align-items: center; padding: 8px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); }
+.item svg { width: 34px; height: 34px; }
+.item .nm { font-size: 13.5px; font-weight: 700; }
+.item .ds { font-size: 11.5px; color: var(--parch-dim); margin-top: 1px; }
+.item .tag { font-size: 11px; color: var(--good); border: 1px solid #3F5A33; border-radius: 999px; padding: 2px 7px; }
+.item.sel { border-color: var(--lamp); }
+.detail { margin-top: 10px; padding: 10px; border-radius: 10px; background: #2F2418; border: 1px solid #5A4320; font-size: 12.5px; line-height: 1.6; }
+.detail b { color: var(--lamp); }
+.btns { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 6px; margin-top: 10px; }
+.btn { height: 42px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13.5px; border: 1px solid var(--line); background: var(--panel-2); color: var(--parch); }
+.btn.main { background: var(--lamp); border-color: var(--lamp); color: #1B1209; }
+.btn.ghost { color: var(--parch-dim); }
+
+.center { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 20px 18px; gap: 10px; }
+.big { text-align: center; }
+.big .k { font-size: 12px; color: var(--lamp); letter-spacing: 2px; font-weight: 700; }
+.big .h { font-family: var(--serif); font-size: 26px; font-weight: 700; margin: 4px 0 2px; }
+.big .s { font-size: 12.5px; color: var(--parch-dim); }
+.pick { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.card { display: grid; grid-template-columns: 50px 1fr; gap: 12px; align-items: center; padding: 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.card .ic { width: 50px; height: 50px; border-radius: 10px; background: var(--panel-2); display: flex; align-items: center; justify-content: center; }
+.card .ic svg { width: 34px; height: 34px; }
+.card .nm { font-weight: 700; font-size: 14.5px; }
+.card .ds { font-size: 12px; color: var(--parch-dim); margin-top: 2px; line-height: 1.5; }
+.card .ds b { color: var(--good); font-weight: 700; }
+.card.sel { border-color: var(--lamp); background: #2A1F12; box-shadow: 0 0 0 1px var(--lamp) inset; }
+.rare { font-size: 10.5px; color: #B89BE0; border: 1px solid #4B3A66; border-radius: 999px; padding: 1px 6px; margin-left: 6px; font-weight: 700; vertical-align: 1px; }
+
+.result { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.result div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 6px; text-align: center; }
+.result b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+.result span { font-size: 11px; color: var(--parch-dim); }
+.best { text-align: center; color: var(--lamp); font-weight: 700; font-size: 13px; }
+.runs { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 12px; color: var(--parch-dim); line-height: 1.8; }
+.runs div { display: grid; grid-template-columns: 54px 46px 1fr auto; gap: 6px; }
+.runs .me { color: var(--parch); font-weight: 700; }
+.runs .clr { color: var(--good); }
+
+/* 시작 화면 */
+.title-art { display: flex; justify-content: center; margin-top: 6px; }
+.title-art svg { width: 170px; height: 150px; }
+.menu-list { display: flex; flex-direction: column; gap: 8px; }
+.mbtn { height: 52px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 0 16px; }
+.mbtn b { font-size: 15px; }
+.mbtn small { display: block; font-size: 11.5px; color: var(--parch-dim); font-weight: 400; margin-top: 1px; }
+.mbtn.main { background: var(--lamp); color: #1B1209; border-color: var(--lamp); }
+.mbtn.main small { color: #5A3F14; }
+.mbtn .arr { color: var(--parch-dim); }
+.mbtn.main .arr { color: #1B1209; }
+.badge { font-size: 11px; font-weight: 700; color: var(--lamp); border: 1px solid #5A4320; border-radius: 999px; padding: 3px 8px; }
+
+/* 게임 목록 카드 (games.css 휴대폰 폭) */
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); background: #fff; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+.tab { height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #9CA3AF; font-size: 11px; position: relative; }
+.tab svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tab.on { color: #111; font-weight: 700; }
+.tab.on::after { content: ''; position: absolute; bottom: 0; left: 50%; width: 40px; height: 3px; margin-left: -20px; background: #111; }
+.list { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.game { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 12px; padding: 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); }
+.game.new { border-color: #E9C89A; box-shadow: 0 0 0 2px #FCEFD9; }
+.game-art svg { display: block; width: 72px; height: 72px; filter: drop-shadow(0 4px 8px rgba(60,45,20,.15)); }
+.game-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.game-title { font-size: 17px; font-weight: 800; }
+.game-desc { font-size: 12.5px; color: var(--muted); }
+.game-status { margin-top: 6px; font-size: 13px; font-weight: 700; color: #1F4E9C; }
+.game-status.dg { color: #9A5B12; }
+.game-records { font-size: 12px; color: var(--muted); }
+.game-play { grid-column: 1 / -1; height: 40px; border-radius: 999px; background: #2B2B2B; color: #FBF8F1; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.sub-play { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sub-play .game-play { grid-column: auto; }
+.sub-play .game-play.alt { background: #fff; color: #9A5B12; border: 1px solid #E9C89A; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; font-size: 12.5px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend canvas { border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+    <h1>던전 탐험 로그라이크 시안: 「잊힌 서고」</h1>
+    <p class="lead">
+        무너진 지하 도서관을 한 층씩 내려가 <b>10층의 「먹물 사서」</b>를 쓰러뜨리면 클리어합니다. 칸 단위 <b>턴제</b>라서 내가 한 번 움직이면 몬스터도 한 번 움직입니다.
+        죽으면 처음부터 다시 하고, 진행과 기록은 스도쿠처럼 <b>이 기기에 저장</b>됩니다.<br>
+        벽은 책장, 바닥은 나무 마루입니다. 내 주변은 등불이 비추는 만큼만 밝고, 가본 곳은 어둡게 기억되며, 처음 가는 곳은 보이지 않습니다.
+        아래 맵은 시안용 예시로 그렸습니다. 실제 게임에서는 층마다 새로 만듭니다.
+    </p>
+
+    <!-- ───────── PC ───────── -->
+    <h2>① PC: 게임 화면</h2>
+    <div class="pc">
+        <div class="site-top"><b><i></i>게임</b><span>대시보드</span><span>게시판</span><span>인기글</span><span>밈</span><span>통계</span><span class="on">게임</span></div>
+        <div class="game-head">
+            <span class="back">‹ 게임 목록</span>
+            <span class="title">잊힌 서고</span>
+            <span class="floor">지하 3층</span>
+            <span class="chip">턴 412</span>
+            <span class="sp"></span>
+            <span class="chip">자동 저장됨</span>
+            <span class="chip">도움말 ?</span>
+        </div>
+        <div class="pc-body">
+            <div class="pc-map">
+                <canvas id="pcMap"></canvas>
+                <div class="keys">
+                    <span><kbd>↑↓←→</kbd><kbd>WASD</kbd>이동·공격</span>
+                    <span><kbd>Q</kbd><kbd>E</kbd><kbd>Z</kbd><kbd>C</kbd>대각선</span>
+                    <span><kbd>1</kbd>~<kbd>8</kbd>가방 아이템 사용</span>
+                    <span><kbd>G</kbd>줍기</span>
+                    <span><kbd>.</kbd>한 턴 쉬기</span>
+                    <span><kbd>&gt;</kbd>계단 내려가기</span>
+                    <span>맵 클릭: 그 칸까지 걸어가기</span>
+                </div>
+            </div>
+            <div class="side">
+                <div class="box">
+                    <div class="who"><span class="name">견습 사서</span><span class="lv">Lv.5</span></div>
+                    <div class="meter"><span>체력</span><span class="bar"><i style="width:77%;background:var(--hp)"></i></span><span class="v">23 / 30</span></div>
+                    <div class="meter"><span>경험</span><span class="bar"><i style="width:62%;background:var(--xp)"></i></span><span class="v">62%</span></div>
+                    <div class="stats"><span>공격 <b>6</b></span><span>방어 <b>3</b></span><span>시야 <b>7</b></span><span>금화 <b>48</b></span></div>
+                </div>
+                <div class="box">
+                    <h3>장비</h3>
+                    <div class="equip">
+                        <div><span>무기</span><span>녹슨 펜촉 단검 <span style="color:var(--parch-dim)">(+2)</span></span></div>
+                        <div><span>방어구</span><span>가죽 표지 망토 <span style="color:var(--parch-dim)">(+1)</span></span></div>
+                        <div><span>장신구</span><span class="empty">비어 있음</span></div>
+                    </div>
+                </div>
+                <div class="box">
+                    <h3><span>가방</span><span>5 / 8</span></h3>
+                    <div class="bag" id="pcBag"></div>
+                </div>
+                <div class="box">
+                    <h3>기록</h3>
+                    <div class="log">
+                        <p>3층으로 내려왔다. 오래된 종이 냄새가 난다.</p>
+                        <p class="gain">회복 물약을 주웠다.</p>
+                        <p>책벌레가 다가온다.</p>
+                        <p class="hit">책벌레가 너를 물었다. (−3)</p>
+                        <p class="new">책벌레를 펜촉 단검으로 찔렀다. (−5)</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <ul class="notes">
+        <li><b>왼쪽은 맵, 오른쪽은 캐릭터·장비·가방·기록</b>입니다. 화면이 넓으면 층 전체가 한눈에 보이고, 좁으면 내 캐릭터를 따라 화면이 움직입니다.</li>
+        <li>몬스터 쪽으로 움직이면 공격합니다. 다친 몬스터는 머리 위에 체력 막대가 보입니다. 맵의 칸을 누르면 그 칸까지 한 칸씩 걸어가고, 적이 보이면 멈춥니다.</li>
+        <li>매 턴 <b>자동 저장</b>되므로 창을 닫아도 그 자리에서 이어서 할 수 있습니다.</li>
+    </ul>
+    <div class="legend" id="legend"></div>
+
+    <!-- ───────── 휴대폰 ───────── -->
+    <h2>② 휴대폰 (YeYe홈 앱 게임 탭과 웹 모두 같은 화면)</h2>
+    <div class="phones">
+
+        <!-- 시작 화면 -->
+        <div class="shot">
+            <div class="phone"><div class="screen">
+                <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+                <div class="appbar"><span class="back">‹ 게임</span><span class="sp"></span><span class="menu">?</span></div>
+                <div style="padding: 10px 16px; display:flex; flex-direction:column; gap:14px; flex:1;">
+                    <div class="title-art"><svg viewBox="0 0 170 150">
+                        <defs><radialGradient id="glow" cx="50%" cy="55%" r="50%"><stop offset="0" stop-color="#E0A84A" stop-opacity=".55"/><stop offset="1" stop-color="#E0A84A" stop-opacity="0"/></radialGradient></defs>
+                        <circle cx="85" cy="82" r="70" fill="url(#glow)"/>
+                        <g stroke="#120E0B" stroke-width="1">
+                            <rect x="20" y="20" width="36" height="110" fill="#3B2A1C"/><rect x="114" y="20" width="36" height="110" fill="#3B2A1C"/>
+                            <g fill="#7A3B32"><rect x="23" y="26" width="6" height="22"/><rect x="117" y="56" width="7" height="22"/><rect x="26" y="88" width="6" height="22"/></g>
+                            <g fill="#2F5A6B"><rect x="30" y="28" width="5" height="20"/><rect x="125" y="26" width="6" height="22"/><rect x="40" y="58" width="6" height="20"/></g>
+                            <g fill="#8A6A2E"><rect x="36" y="25" width="7" height="23"/><rect x="132" y="88" width="6" height="22"/><rect x="24" y="57" width="7" height="21"/></g>
+                            <g fill="#4E6B3A"><rect x="44" y="27" width="6" height="21"/><rect x="140" y="58" width="6" height="20"/><rect x="45" y="90" width="7" height="20"/></g>
+                            <g fill="#5A4330"><rect x="20" y="48" width="36" height="4"/><rect x="20" y="78" width="36" height="4"/><rect x="20" y="110" width="36" height="4"/><rect x="114" y="48" width="36" height="4"/><rect x="114" y="78" width="36" height="4"/><rect x="114" y="110" width="36" height="4"/></g>
+                        </g>
+                        <path d="M66 130 L72 100 L98 100 L104 130 Z" fill="#2A2119"/>
+                        <path d="M72 100 L98 100 L94 92 L76 92 Z" fill="#3A2F25"/>
+                        <circle cx="85" cy="84" r="9" fill="#E8D7B0"/><path d="M73 84 Q85 64 97 84 L95 112 L75 112 Z" fill="#5B3E2A"/>
+                        <circle cx="85" cy="86" r="6.5" fill="#E8D7B0"/>
+                        <circle cx="100" cy="96" r="5" fill="#E0A84A"/><circle cx="100" cy="96" r="9" fill="#E0A84A" opacity=".25"/>
+                    </svg></div>
+                    <div class="big" style="margin-top:-4px">
+                        <div class="h">잊힌 서고</div>
+                        <div class="s">지하 10층, 먹물 사서를 찾아 내려가세요</div>
+                    </div>
+                    <div class="menu-list">
+                        <div class="mbtn main"><div><b>이어하기</b><small>지하 3층 · Lv.5 · 체력 23/30</small></div><span class="arr">›</span></div>
+                        <div class="mbtn"><div><b>새 모험</b><small>진행 중인 모험은 사라집니다</small></div><span class="arr">›</span></div>
+                        <div class="mbtn"><div><b>오늘의 던전</b><small>오늘은 모두 같은 맵 · 하루 한 번</small></div><span class="badge">12/15 도전 전</span></div>
+                        <div class="mbtn"><div><b>기록 · 조작법</b><small>최고 7층 · 클리어 0회 · 18판</small></div><span class="arr">›</span></div>
+                    </div>
+                </div>
+            </div></div>
+            <div class="cap">시작 화면<small>진행 중인 모험이 있으면 '이어하기'가 맨 위에 옵니다.<br>'새 모험'은 한 번 더 확인한 뒤 시작합니다.</small></div>
+        </div>
+
+        <!-- 플레이 화면 -->
+        <div class="shot">
+            <div class="phone"><div class="screen">
+                <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+                <div class="appbar"><span class="back">‹ 게임</span><span class="t">잊힌 서고</span><span class="f">지하 3층</span><span class="sp"></span><span class="menu">≡</span></div>
+                <div class="hud">
+                    <div class="meter"><span>체력</span><span class="bar"><i style="width:77%;background:var(--hp)"></i></span><span class="v">23/30</span></div>
+                    <div class="meter"><span>Lv.5</span><span class="bar"><i style="width:62%;background:var(--xp)"></i></span><span class="v">62%</span></div>
+                </div>
+                <div class="mapbox"><canvas id="phMap"></canvas><span class="tip">한 번 더 누르면 이동 · 4칸</span></div>
+                <div class="mlog">
+                    <p class="hit" style="color:#E8897F">책벌레가 너를 물었다. (−3)</p>
+                    <p style="color:var(--parch)">책벌레를 펜촉 단검으로 찔렀다. (−5)</p>
+                </div>
+                <div class="quick" id="phQuick"></div>
+                <div class="actions">
+                    <div class="act"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>가방</div>
+                    <div class="act off"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>줍기</div>
+                    <div class="act"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>쉬기</div>
+                    <div class="act off"><svg viewBox="0 0 24 24"><path d="M4 6h5v4h5v4h6M17 17l3-3-3-3"/></svg>계단</div>
+                </div>
+            </div></div>
+            <div class="cap">플레이 화면<small>가고 싶은 칸을 누르면 길이 점으로 표시되고, 한 번 더 누르면 걸어갑니다.<br>옆 칸의 몬스터는 한 번만 눌러도 공격합니다.<br>줍기·계단 버튼은 그 칸에 있을 때만 켜집니다.</small></div>
+        </div>
+
+        <!-- 가방 -->
+        <div class="shot">
+            <div class="phone"><div class="screen">
+                <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+                <div class="appbar"><span class="back">‹ 게임</span><span class="t">잊힌 서고</span><span class="f">지하 3층</span><span class="sp"></span><span class="menu">≡</span></div>
+                <div class="mapbox" style="padding-top:8px"><canvas id="phMap2"></canvas></div>
+                <div class="dim"></div>
+                <div class="sheet">
+                    <div class="grab"></div>
+                    <h4>가방 <small>5 / 8칸 · 금화 48</small></h4>
+                    <div class="items" id="bagList"></div>
+                    <div class="detail"><b>회복 물약 ×2</b><br>마시면 체력을 <b>12</b> 회복합니다. 한 턴이 지납니다.</div>
+                    <div class="btns"><span class="btn main">마시기</span><span class="btn">던지기</span><span class="btn ghost">버리기</span></div>
+                </div>
+            </div></div>
+            <div class="cap">가방 (아래에서 올라오는 창)<small>아이템을 고르면 설명과 할 수 있는 일이 보입니다.<br>장비는 지금 것보다 좋으면 <span style="color:#3F7A2E">▲</span> 표시가 붙습니다.<br>처음 보는 두루마리는 읽기 전까지 이름이 '?'입니다.</small></div>
+        </div>
+
+        <!-- 레벨업 -->
+        <div class="shot">
+            <div class="phone"><div class="screen">
+                <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+                <div class="appbar"><span class="back">‹ 게임</span><span class="t">잊힌 서고</span><span class="f">지하 3층</span><span class="sp"></span><span class="menu">≡</span></div>
+                <div class="mapbox" style="padding-top:8px"><canvas id="phMap3"></canvas></div>
+                <div class="dim"></div>
+                <div class="center">
+                    <div class="big"><div class="k">LEVEL UP</div><div class="h">Lv.6</div><div class="s">하나를 골라 몸에 새기세요</div></div>
+                    <div class="pick" id="perks"></div>
+                    <span class="btn main" style="margin-top:6px">이것으로 정하기</span>
+                </div>
+            </div></div>
+            <div class="cap">레벨업: 셋 중 하나 고르기<small>레벨이 오르면 무작위 강화 3개 중 하나를 고릅니다.<br>매 판 고르는 것이 달라 캐릭터가 다르게 자랍니다.<br>가끔 <span style="color:#7B5BB0">희귀</span> 강화가 나옵니다.</small></div>
+        </div>
+
+        <!-- 사망 -->
+        <div class="shot">
+            <div class="phone"><div class="screen">
+                <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+                <div class="center" style="justify-content:flex-start; padding-top:40px">
+                    <div class="big"><div class="k" style="color:#E8897F">모험 끝</div><div class="h">지하 5층에서 쓰러졌습니다</div><div class="s">마지막 상대: 잉크 골렘 · 턴 1,820</div></div>
+                    <div class="result">
+                        <div><b>5층</b><span>도달</span></div>
+                        <div><b>Lv.7</b><span>레벨</span></div>
+                        <div><b>34</b><span>처치</span></div>
+                        <div><b>212</b><span>금화</span></div>
+                        <div><b>9</b><span>아이템</span></div>
+                        <div><b style="color:var(--lamp)">2,340</b><span>점수</span></div>
+                    </div>
+                    <div class="best">★ 최고 점수 갱신 (이전 1,980)</div>
+                    <div class="runs">
+                        <div style="color:var(--parch);font-weight:700;margin-bottom:2px"><span>최근 모험</span></div>
+                        <div class="me"><span>오늘</span><span>5층</span><span>잉크 골렘</span><span>2,340</span></div>
+                        <div><span>12/14</span><span>7층</span><span>그림자 서기</span><span>1,980</span></div>
+                        <div><span>12/14</span><span>2층</span><span>함정(바닥 꺼짐)</span><span>410</span></div>
+                        <div><span>12/12</span><span>4층</span><span>먼지 박쥐 무리</span><span>1,150</span></div>
+                    </div>
+                    <span class="btn main" style="margin-top:4px">새 모험 시작</span>
+                    <span class="btn">게임 목록으로</span>
+                </div>
+            </div></div>
+            <div class="cap">모험이 끝났을 때<small>쓰러지면 이번 판 결과와 최근 모험 기록을 보여줍니다.<br>클리어하면 같은 화면에 '서고를 되찾았습니다'와 걸린 턴 수가 나옵니다.<br>점수는 층·레벨·처치·금화로 계산합니다.</small></div>
+        </div>
+
+        <!-- 게임 목록 -->
+        <div class="shot">
+            <div class="phone"><div class="screen light">
+                <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+                <div class="tabs">
+                    <div class="tab"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>홈</div>
+                    <div class="tab"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h13a2 2 0 0 1 0 4h-1"/></svg>가계부</div>
+                    <div class="tab"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4M8.5 12h7M8.5 16h5"/></svg>메모</div>
+                    <div class="tab on"><svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M7 11v3M5.5 12.5h3M15.5 11.5h.01M17.5 13.8h.01"/></svg>게임</div>
+                </div>
+                <div class="list">
+                    <div class="game">
+                        <span class="game-art"><svg viewBox="0 0 90 90"><rect x="1" y="1" width="88" height="88" rx="8" fill="#FBF8F1" stroke="#2B2B2B" stroke-width="2"/><path d="M31 1v88M60 1v88M1 31h88M1 60h88" stroke="#2B2B2B" stroke-width="1.6"/><path d="M11 1v88M21 1v88M41 1v88M50 1v88M70 1v88M80 1v88M1 11h88M1 21h88M1 41h88M1 50h88M1 70h88M1 80h88" stroke="#D9D0BE" stroke-width=".8"/><g font-family="Georgia, serif" font-size="8" text-anchor="middle" fill="#2B2B2B" font-weight="700"><text x="6" y="9">5</text><text x="26" y="19">3</text><text x="46" y="39">7</text><text x="65" y="49">1</text><text x="85" y="69">9</text></g></svg></span>
+                        <span class="game-info"><span class="game-title">스도쿠</span><span class="game-desc">9×9 숫자 퍼즐 · 쉬움부터 전문가까지</span><span class="game-status">보통 · 42% 진행 중</span><span class="game-records">최고 기록 보통 08:12</span></span>
+                        <span class="game-play">이어하기</span>
+                    </div>
+                    <div class="game new">
+                        <span class="game-art"><svg viewBox="0 0 90 90">
+                            <rect x="1" y="1" width="88" height="88" rx="8" fill="#1F1813" stroke="#2B2B2B" stroke-width="2"/>
+                            <circle cx="45" cy="52" r="34" fill="#E0A84A" opacity=".22"/>
+                            <g stroke="#120E0B" stroke-width=".8"><rect x="8" y="10" width="20" height="70" fill="#3B2A1C"/><rect x="62" y="10" width="20" height="70" fill="#3B2A1C"/>
+                            <rect x="10" y="14" width="4" height="15" fill="#7A3B32"/><rect x="15" y="15" width="4" height="14" fill="#2F5A6B"/><rect x="20" y="13" width="5" height="16" fill="#8A6A2E"/>
+                            <rect x="64" y="38" width="5" height="15" fill="#4E6B3A"/><rect x="70" y="37" width="4" height="16" fill="#7A3B32"/><rect x="75" y="39" width="4" height="14" fill="#2F5A6B"/>
+                            <rect x="11" y="56" width="4" height="15" fill="#4E6B3A"/><rect x="17" y="55" width="5" height="16" fill="#8A6A2E"/>
+                            <rect x="8" y="29" width="20" height="3" fill="#5A4330"/><rect x="8" y="53" width="20" height="3" fill="#5A4330"/><rect x="62" y="29" width="20" height="3" fill="#5A4330"/><rect x="62" y="53" width="20" height="3" fill="#5A4330"/></g>
+                            <path d="M37 78 L39 66 L51 66 L53 78 Z" fill="#2A2119"/>
+                            <path d="M36 56 Q45 40 54 56 L53 70 L37 70 Z" fill="#5B3E2A"/><circle cx="45" cy="56" r="4.5" fill="#E8D7B0"/>
+                            <circle cx="55" cy="62" r="3" fill="#E0A84A"/>
+                        </svg></span>
+                        <span class="game-info"><span class="game-title">잊힌 서고</span><span class="game-desc">턴제 던전 탐험 · 지하 10층까지</span><span class="game-status dg">지하 3층 · Lv.5 · 체력 23/30</span><span class="game-records">최고 7층 · 최고 점수 1,980 · 클리어 0회</span></span>
+                        <div class="sub-play"><span class="game-play">이어하기</span><span class="game-play alt">오늘의 던전</span></div>
+                    </div>
+                </div>
+            </div></div>
+            <div class="cap">게임 목록에 카드 추가<small>스도쿠 카드와 같은 모양입니다. 진행 중이면 층·레벨·체력을,<br>아니면 '새 모험을 시작해 보세요'를 보여줍니다.<br>오늘의 던전을 이미 했으면 그 버튼은 '오늘 기록 5층'으로 바뀝니다.</small></div>
+        </div>
+    </div>
+
+    <h2>③ 처음 버전에 들어갈 것</h2>
+    <ul class="notes">
+        <li><b>몬스터 10종 (서고 테마):</b> 책벌레(쫓아옴), 먼지 박쥐(무리 지어 다님), 잉크 방울(맞으면 둘로 나뉨), 종이 학(멀리서 날아와 찌름), 책장 미믹(가만히 있다가 덮침), 그림자 서기(어두운 곳에서만 보임), 잉크 골렘(느리지만 강함), 촛불 도깨비(불을 붙임), 제본 거미(거미줄로 묶음), 보스 「먹물 사서」(10층)</li>
+        <li><b>아이템:</b> 물약 4종, 두루마리 5종(처음엔 이름을 모름), 무기·방어구·장신구, 열쇠, 금화</li>
+        <li><b>층 구성:</b> 방 6~9개와 복도, 잠긴 보물방 1개, 함정, 아래층 계단 1개. 5층마다 쉬는 방(상점)이 있습니다.</li>
+        <li><b>오늘의 던전:</b> 날짜로 맵을 정해 오늘은 모두 같은 던전에 도전합니다. 하루 한 번만 기록됩니다.</li>
+        <li><b>나중에 붙일 것:</b> 직업 선택(전사·궁수·마법사), 효과음, 업적</li>
+    </ul>
+</div>
+
+<script>
+/* 시안용 맵 그리기: 방·복도를 정해 놓고 Canvas에 픽셀풍으로 그림 (실제 게임에선 층마다 무작위로 만듦) */
+const W = 36, H = 19;
+const grid = Array.from({ length: H }, () => Array(W).fill(' '));
+const room = (x, y, w, h) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) grid[j][i] = '.'; };
+const hall = (x1, y1, x2, y2) => { for (let j = Math.min(y1, y2); j <= Math.max(y1, y2); j++) for (let i = Math.min(x1, x2); i <= Math.max(x1, x2); i++) grid[j][i] = '.'; };
+room(2, 2, 8, 5); room(16, 1, 11, 7); room(3, 11, 9, 6); room(20, 12, 13, 6);
+hall(10, 4, 15, 4); hall(24, 8, 24, 11); hall(6, 7, 6, 10); hall(12, 15, 19, 15);
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (grid[y][x] === ' ') {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const r = grid[y + dy]; if (r && r[x + dx] === '.') grid[y][x] = '#'; }
+}
+[[10, 4], [15, 4], [24, 8], [6, 7], [12, 15], [24, 11], [19, 15]].forEach(([x, y]) => grid[y][x] = '+');
+grid[16][10] = '>';
+
+const P = { x: 21, y: 4 };
+const mobs = [{ x: 20, y: 3, t: 'worm', hp: .45 }, { x: 25, y: 6, t: 'ink', hp: 1 }, { x: 28, y: 15, t: 'bat', hp: 1 }];
+const items = [{ x: 25, y: 2, t: 'potion' }, { x: 4, y: 3, t: 'scroll' }, { x: 8, y: 13, t: 'key' }];
+const explored = (x, y) => x <= 15 || (x <= 27 && y <= 9);
+const solid = (x, y) => !grid[y] || grid[y][x] === '#' || grid[y][x] === ' ' || grid[y][x] === undefined;
+function los(x0, y0, x1, y1) {
+    let dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, e = dx + dy, x = x0, y = y0;
+    while (!(x === x1 && y === y1)) {
+        if (!(x === x0 && y === y0) && solid(x, y)) return false;
+        const e2 = 2 * e; if (e2 >= dy) { e += dy; x += sx; } if (e2 <= dx) { e += dx; y += sy; }
+    }
+    return true;
+}
+const RAD = 7;
+const visible = (x, y) => Math.hypot(x - P.x, y - P.y) <= RAD && los(P.x, P.y, x, y);
+const hash = (x, y) => (((x * 73856093) ^ (y * 19349663)) >>> 0) % 1000;
+const BOOKS = ['#7A3B32', '#2F5A6B', '#8A6A2E', '#4E6B3A', '#5B4A7A', '#9A7B4F'];
+
+function drawWall(c, px, py, s, x, y) {
+    c.fillStyle = '#3B2A1C'; c.fillRect(px, py, s, s);
+    const half = s / 2, bw = Math.max(2, Math.round(s / 6));
+    for (let shelf = 0; shelf < 2; shelf++) {
+        let bx = px + 1, top = py + shelf * half;
+        let k = hash(x + shelf * 7, y);
+        while (bx < px + s - bw) {
+            const w = bw + (k % 2); const hh = half - 3 - (k % 3);
+            c.fillStyle = BOOKS[k % BOOKS.length]; c.fillRect(bx, top + (half - 2 - hh), w, hh);
+            bx += w + 1; k = (k * 31 + 7) % 997;
+        }
+        c.fillStyle = '#5A4330'; c.fillRect(px, top + half - 2, s, 2);
+    }
+    c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(px, py, s, 1);
+}
+function drawFloor(c, px, py, s, x, y) {
+    c.fillStyle = hash(x, y) % 3 ? '#33281F' : '#2F251D'; c.fillRect(px, py, s, s);
+    c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(px, py + Math.round(s / 2) + (x % 2 ? 1 : -1), s, 1); c.fillRect(px + ((x + y) % 3) * Math.round(s / 3), py, 1, s / 2);
+}
+function drawDoor(c, px, py, s) {
+    drawFloor(c, px, py, s, 0, 0);
+    c.fillStyle = '#6B4A2B'; c.fillRect(px + 2, py + 2, s - 4, s - 4);
+    c.fillStyle = '#4A321D'; c.fillRect(px + s / 2 - 1, py + 2, 2, s - 4);
+    c.fillStyle = '#E0A84A'; c.fillRect(px + s / 2 + 2, py + s / 2, 2, 2);
+}
+function drawStairs(c, px, py, s) {
+    c.fillStyle = '#1A1410'; c.fillRect(px, py, s, s);
+    for (let i = 0; i < 4; i++) { c.fillStyle = ['#6B5A44', '#56473A', '#40352B', '#2C241D'][i]; c.fillRect(px + 2 + i * 2, py + 2 + i * (s - 4) / 4, s - 4 - i * 4, (s - 4) / 4); }
+}
+function drawItem(c, t, px, py, s) {
+    const cx = px + s / 2, cy = py + s / 2, u = s / 20;
+    if (t === 'potion') {
+        c.fillStyle = '#C8473B'; c.beginPath(); c.arc(cx, cy + 2 * u, 5 * u, 0, 7); c.fill();
+        c.fillStyle = '#D9CBB0'; c.fillRect(cx - 2 * u, cy - 7 * u, 4 * u, 5 * u); c.fillStyle = '#8A6A2E'; c.fillRect(cx - 2.5 * u, cy - 8 * u, 5 * u, 2 * u);
+        c.fillStyle = 'rgba(255,255,255,.5)'; c.fillRect(cx - 3 * u, cy, 1.5 * u, 2 * u);
+    } else if (t === 'scroll') {
+        c.fillStyle = '#E8D7B0'; c.fillRect(cx - 6 * u, cy - 4 * u, 12 * u, 8 * u);
+        c.fillStyle = '#A8916A'; c.fillRect(cx - 7 * u, cy - 5 * u, 2 * u, 10 * u); c.fillRect(cx + 5 * u, cy - 5 * u, 2 * u, 10 * u);
+        c.fillStyle = '#7A3B32'; c.fillRect(cx - u, cy - 4 * u, 2 * u, 8 * u);
+    } else if (t === 'key') {
+        c.fillStyle = '#E0A84A'; c.beginPath(); c.arc(cx - 3 * u, cy, 3 * u, 0, 7); c.fill();
+        c.fillRect(cx - u, cy - u, 8 * u, 2 * u); c.fillRect(cx + 4 * u, cy, 2 * u, 3 * u);
+        c.fillStyle = '#33281F'; c.beginPath(); c.arc(cx - 3 * u, cy, 1.3 * u, 0, 7); c.fill();
+    } else if (t === 'sword') {
+        c.fillStyle = '#C9CED6'; c.fillRect(cx - u, cy - 8 * u, 2 * u, 11 * u);
+        c.fillStyle = '#8A6A2E'; c.fillRect(cx - 4 * u, cy + 3 * u, 8 * u, 2 * u); c.fillRect(cx - u, cy + 5 * u, 2 * u, 4 * u);
+    } else if (t === 'ring') {
+        c.strokeStyle = '#E0A84A'; c.lineWidth = 2 * u; c.beginPath(); c.arc(cx, cy + u, 4.5 * u, 0, 7); c.stroke();
+        c.fillStyle = '#4BA3A0'; c.fillRect(cx - 2 * u, cy - 6 * u, 4 * u, 3 * u);
+    } else if (t === 'cloak') {
+        c.fillStyle = '#6E4B2E'; c.beginPath(); c.moveTo(cx - 3 * u, cy - 7 * u); c.lineTo(cx + 3 * u, cy - 7 * u); c.lineTo(cx + 7 * u, cy + 7 * u); c.lineTo(cx - 7 * u, cy + 7 * u); c.fill();
+        c.fillStyle = '#E0A84A'; c.fillRect(cx - u, cy - 6 * u, 2 * u, 2 * u);
+    } else if (t === 'unknown') {
+        drawItem(c, 'scroll', px, py, s); c.fillStyle = '#2A2119'; c.font = `bold ${8 * u}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('?', cx + 2.5 * u, cy);
+    }
+}
+function drawMob(c, t, px, py, s) {
+    const cx = px + s / 2, cy = py + s / 2, u = s / 20;
+    if (t === 'worm') {
+        c.fillStyle = '#7FB069'; [[-5, 3], [-1, 1], [3, 2], [6, -1]].forEach(([dx, dy], i) => { c.beginPath(); c.arc(cx + dx * u, cy + dy * u, (i === 3 ? 4 : 3.4) * u, 0, 7); c.fill(); });
+        c.fillStyle = '#120E0B'; c.fillRect(cx + 6.5 * u, cy - 2.5 * u, 1.5 * u, 1.5 * u);
+    } else if (t === 'ink') {
+        c.fillStyle = '#26354F'; c.beginPath(); c.moveTo(cx - 7 * u, cy + 6 * u); c.quadraticCurveTo(cx - 7 * u, cy - 8 * u, cx, cy - 7 * u); c.quadraticCurveTo(cx + 7 * u, cy - 8 * u, cx + 7 * u, cy + 6 * u); c.fill();
+        c.fillStyle = '#E8EDF5'; c.fillRect(cx - 3.5 * u, cy - 2 * u, 2.5 * u, 2.5 * u); c.fillRect(cx + 1.5 * u, cy - 2 * u, 2.5 * u, 2.5 * u);
+        c.fillStyle = 'rgba(120,160,220,.5)'; c.fillRect(cx - 5 * u, cy - 4 * u, 1.5 * u, 2 * u);
+    } else if (t === 'bat') {
+        c.fillStyle = '#8A8178'; c.beginPath(); c.moveTo(cx, cy - 2 * u); c.lineTo(cx - 8 * u, cy - 5 * u); c.lineTo(cx - 5 * u, cy + 3 * u); c.lineTo(cx, cy + 2 * u); c.lineTo(cx + 5 * u, cy + 3 * u); c.lineTo(cx + 8 * u, cy - 5 * u); c.fill();
+    }
+}
+function drawPlayer(c, px, py, s) {
+    const cx = px + s / 2, cy = py + s / 2, u = s / 20;
+    c.fillStyle = '#5B3E2A'; c.beginPath(); c.moveTo(cx, cy - 8 * u); c.lineTo(cx + 6 * u, cy + 8 * u); c.lineTo(cx - 6 * u, cy + 8 * u); c.fill();
+    c.fillStyle = '#E8D7B0'; c.beginPath(); c.arc(cx, cy - 3 * u, 3 * u, 0, 7); c.fill();
+    c.fillStyle = '#E0A84A'; c.beginPath(); c.arc(cx + 6 * u, cy + 3 * u, 2.2 * u, 0, 7); c.fill();
+}
+function bfs(sx, sy, tx, ty) {
+    const prev = {}, q = [[sx, sy]], key = (x, y) => x + ',' + y; prev[key(sx, sy)] = null;
+    while (q.length) { const [x, y] = q.shift(); if (x === tx && y === ty) break;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const nx = x + dx, ny = y + dy, k = key(nx, ny);
+            if (k in prev || solid(nx, ny) || mobs.some(m => m.x === nx && m.y === ny)) continue; prev[k] = [x, y]; q.push([nx, ny]); } }
+    const out = []; let cur = [tx, ty]; while (cur && !(cur[0] === sx && cur[1] === sy)) { out.unshift(cur); cur = prev[key(cur[0], cur[1])]; } return out;
+}
+function render(canvas, { tile, cols = W, rows = H, path = null }) {
+    let ox = 0, oy = 0;
+    if (cols < W || rows < H) { ox = Math.max(0, Math.min(W - cols, P.x - Math.floor(cols / 2))); oy = Math.max(0, Math.min(H - rows, P.y - Math.floor(rows / 2))); }
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = cols * tile * dpr; canvas.height = rows * tile * dpr; canvas.style.width = cols * tile + 'px'; canvas.style.height = rows * tile + 'px';
+    const c = canvas.getContext('2d'); c.scale(dpr, dpr); c.fillStyle = '#0B0908'; c.fillRect(0, 0, cols * tile, rows * tile);
+    for (let y = oy; y < oy + rows; y++) for (let x = ox; x < ox + cols; x++) {
+        const ch = grid[y][x]; if (ch === ' ') continue;
+        const vis = visible(x, y); if (!vis && !explored(x, y)) continue;
+        const px = (x - ox) * tile, py = (y - oy) * tile;
+        if (ch === '#') drawWall(c, px, py, tile, x, y); else if (ch === '+') drawDoor(c, px, py, tile); else if (ch === '>') drawStairs(c, px, py, tile); else drawFloor(c, px, py, tile, x, y);
+        const it = items.find(i => i.x === x && i.y === y); if (it) drawItem(c, it.t, px, py, tile);
+        if (vis) {
+            const d = Math.hypot(x - P.x, y - P.y) / RAD; c.fillStyle = `rgba(10,6,2,${(d * d * .55).toFixed(3)})`; c.fillRect(px, py, tile, tile);
+            c.fillStyle = `rgba(224,168,74,${((1 - d) * .10).toFixed(3)})`; c.fillRect(px, py, tile, tile);
+        } else { c.fillStyle = 'rgba(8,6,4,.68)'; c.fillRect(px, py, tile, tile); }
+    }
+    if (path) {
+        const tgt = path[path.length - 1];
+        path.forEach(([x, y], i) => { const px = (x - ox) * tile + tile / 2, py = (y - oy) * tile + tile / 2; if (i < path.length - 1) { c.fillStyle = 'rgba(224,168,74,.85)'; c.beginPath(); c.arc(px, py, tile * .1, 0, 7); c.fill(); } });
+        c.strokeStyle = '#E0A84A'; c.lineWidth = 2; c.strokeRect((tgt[0] - ox) * tile + 1, (tgt[1] - oy) * tile + 1, tile - 2, tile - 2);
+    }
+    mobs.filter(m => visible(m.x, m.y)).forEach(m => {
+        const px = (m.x - ox) * tile, py = (m.y - oy) * tile; drawMob(c, m.t, px, py, tile);
+        if (m.hp < 1) { c.fillStyle = '#120E0B'; c.fillRect(px + 2, py, tile - 4, 3); c.fillStyle = '#C8473B'; c.fillRect(px + 2, py, (tile - 4) * m.hp, 3); }
+    });
+    const ppx = (P.x - ox) * tile, ppy = (P.y - oy) * tile;
+    const g = c.createRadialGradient(ppx + tile / 2, ppy + tile / 2, 0, ppx + tile / 2, ppy + tile / 2, tile * 1.6); g.addColorStop(0, 'rgba(224,168,74,.22)'); g.addColorStop(1, 'rgba(224,168,74,0)');
+    c.fillStyle = g; c.fillRect(ppx - tile * 2, ppy - tile * 2, tile * 5, tile * 5);
+    drawPlayer(c, ppx, ppy, tile);
+}
+render(document.getElementById('pcMap'), { tile: 22 });
+const PH = { tile: 22, cols: 15, rows: 18 };
+render(document.getElementById('phMap'), { ...PH, path: bfs(P.x, P.y, 25, 2) });
+render(document.getElementById('phMap2'), PH);
+render(document.getElementById('phMap3'), PH);
+
+/* 아이콘 캔버스 */
+function icon(t, s, kind = 'item') { const cv = document.createElement('canvas'); const dpr = window.devicePixelRatio || 1; cv.width = s * dpr; cv.height = s * dpr; cv.style.width = cv.style.height = s + 'px'; cv.style.background = 'transparent'; const c = cv.getContext('2d'); c.scale(dpr, dpr); (kind === 'mob' ? drawMob : drawItem)(c, t, 0, 0, s); return cv; }
+const bag = [['potion', '2'], ['unknown', ''], ['key', ''], ['sword', ''], ['ring', ''], null, null, null];
+const pcBag = document.getElementById('pcBag');
+bag.forEach((b, i) => { const d = document.createElement('div'); d.className = 'slot' + (i === 0 ? ' sel' : ''); d.innerHTML = `<span class="k">${i + 1}</span>` + (b && b[1] ? `<span class="n">×${b[1]}</span>` : ''); if (b) d.prepend(icon(b[0], 34)); pcBag.appendChild(d); });
+const q = document.getElementById('phQuick');
+bag.slice(0, 5).forEach((b, i) => { const d = document.createElement('div'); d.className = 'slot'; d.innerHTML = (b && b[1] ? `<span class="n">×${b[1]}</span>` : ''); if (b) d.prepend(icon(b[0], 30)); q.appendChild(d); });
+const bagList = document.getElementById('bagList');
+[['potion', '회복 물약 ×2', '체력 12 회복', ''], ['unknown', '? 두루마리', '읽어 보기 전까지 효과를 모름', ''], ['sword', '은빛 깃펜 검', '공격 +4 (지금 +2)', '▲ 더 좋음'], ['ring', '청록 책갈피 반지', '시야 +2', ''], ['key', '놋쇠 열쇠', '이 층의 잠긴 문 하나', '']].forEach(([t, n, ds, tag], i) => {
+    const d = document.createElement('div'); d.className = 'item' + (i === 0 ? ' sel' : '');
+    d.innerHTML = `<span></span><div><div class="nm">${n}</div><div class="ds">${ds}</div></div>${tag ? `<span class="tag">${tag}</span>` : '<span></span>'}`;
+    d.firstChild.appendChild(icon(t, 34)); bagList.appendChild(d);
+});
+const perks = document.getElementById('perks');
+[['cloak', '두꺼운 표지', '최대 체력 <b>+8</b>, 지금 체력도 8 회복', false], ['sword', '날 선 펜촉', '공격 <b>+2</b>', true], ['ring', '등불 심지', '시야 <b>+2</b>, 어둠 속 몬스터도 보임', false, true]].forEach(([t, n, ds, sel, rare]) => {
+    const d = document.createElement('div'); d.className = 'card' + (sel ? ' sel' : '');
+    d.innerHTML = `<span class="ic"></span><div><div class="nm">${n}${rare ? '<span class="rare">희귀</span>' : ''}</div><div class="ds">${ds}</div></div>`;
+    d.firstChild.appendChild(icon(t, 34)); perks.appendChild(d);
+});
+/* 범례 */
+const legend = document.getElementById('legend');
+[['나 (등불을 든 견습 사서)', c => drawPlayer(c, 0, 0, 22)], ['책벌레', c => drawMob(c, 'worm', 0, 0, 22)], ['잉크 방울', c => drawMob(c, 'ink', 0, 0, 22)], ['먼지 박쥐', c => drawMob(c, 'bat', 0, 0, 22)],
+ ['회복 물약', c => drawItem(c, 'potion', 0, 0, 22)], ['두루마리', c => drawItem(c, 'scroll', 0, 0, 22)], ['열쇠', c => drawItem(c, 'key', 0, 0, 22)], ['책장 (벽)', c => drawWall(c, 0, 0, 22, 3, 5)], ['문', c => drawDoor(c, 0, 0, 22)], ['아래층 계단', c => drawStairs(c, 0, 0, 22)]].forEach(([n, f]) => {
+    const cv = document.createElement('canvas'); const dpr = window.devicePixelRatio || 1; cv.width = 22 * dpr; cv.height = 22 * dpr; cv.style.width = cv.style.height = '22px'; const c = cv.getContext('2d'); c.scale(dpr, dpr); c.fillStyle = '#2F251D'; c.fillRect(0, 0, 22, 22); f(c);
+    const s = document.createElement('span'); s.appendChild(cv); s.append(n); legend.appendChild(s);
+});
+</script>
+</body>
+</html>
