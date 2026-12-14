@@ -105,6 +105,7 @@ import cards
 import karaoke
 import apt_trades
 import fm_digest
+import memes
 from fm_archive import parse_archive
 from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
@@ -220,6 +221,10 @@ STATIC_FILES = {
     '/karaoke/': ('karaoke.html', 'text/html; charset=utf-8'),
     '/karaoke.js': ('karaoke.js', 'application/javascript; charset=utf-8'),
     '/karaoke.css': ('karaoke.css', 'text/css; charset=utf-8'),
+    # 오늘의 밈 (디시 실베 제목에서 갑자기 많이 나온 말, 누구나)
+    '/memes/': ('memes.html', 'text/html; charset=utf-8'),
+    '/memes.js': ('memes.js', 'application/javascript; charset=utf-8'),
+    '/memes.css': ('memes.css', 'text/css; charset=utf-8'),
     # 모든 페이지 공통 바로가기 메뉴
     '/nav.js': ('nav.js', 'application/javascript; charset=utf-8'),
     # 가계부·메모 사진 (원본 올리기·크게 보기 확대·받기)
@@ -515,7 +520,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path in ('/card', '/card/'):
                 # 예전 '카드 혜택 한도' 화면 → 카드 실적
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
-            elif pure_path in ('/board', '/ev', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks', '/karaoke'):
+            elif pure_path in ('/board', '/ev', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks', '/karaoke', '/memes'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
             elif pure_path in ('/index.html/board', '/index.html/board/'):
@@ -526,6 +531,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._send_data(200, {**dashboard_summary(DASHBOARD_RECENT_MAX), 'check_interval': CHECK_INTERVAL,
                                       'collector': runtime_status.snapshot().get('last_cycle'),
                                       'now': datetime.now().strftime('%Y-%m-%d %H:%M:%S')})
+            elif pure_path == '/api/memes':
+                # 오늘의 밈: day(YYYY-MM-DD, 없으면 오늘)의 급상승 말·계속 뜨는 말·식는 말·아깝게 빠진 말
+                day = query.get('day', [''])[0]
+                try:
+                    day = datetime.strptime(day, '%Y-%m-%d').strftime('%Y-%m-%d') if day else None
+                except ValueError:
+                    day = None
+                self._send_data(200, {**memes.analyze(day), 'oldest': memes.oldest_day()})
             elif pure_path == '/api/apt':
                 # 아파트 실거래가: 관심 단지마다 최근 거래·직전 대비·최고가 대비·추이 (대시보드 카드와 /apt/ 목록)
                 self._send_data(200, {'configured': apt_trades.configured(), 'status': apt_store.sync_status(),
@@ -2737,6 +2750,7 @@ def run_api_server():
     threading.Thread(target=_keep_warm, daemon=True).start()
     apt_trades.start()
     fm_digest.start()
+    memes.start()
     duty_push.start()
     holidays.start()
     ledger_push.start()

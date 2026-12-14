@@ -689,6 +689,24 @@ def _create_schema(conn):
         );
         CREATE INDEX IF NOT EXISTS idx_apt_trades_complex ON apt_trades(lawd_cd, apt_seq, deal_date);
 
+        -- 오늘의 밈 (memes.py): 모은 제목. source는 'dcbest'(디시 실시간 베스트)·'gtrend'(구글 트렌드 한국 급상승 검색어),
+        -- post_key는 그 안에서 겹치지 않는 값(디시 글 번호, 트렌드는 '날짜|검색어'), board는 실베 제목 앞 [갤러리 약칭],
+        -- day는 글 쓴(트렌드는 뜬) 한국 날짜 'YYYY-MM-DD'. 오래된 줄은 memes.py가 지움
+        CREATE TABLE IF NOT EXISTS meme_titles (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            source       TEXT NOT NULL,
+            post_key     TEXT NOT NULL,
+            title        TEXT NOT NULL,
+            board        TEXT NOT NULL DEFAULT '',
+            author       TEXT NOT NULL DEFAULT '',
+            link         TEXT NOT NULL DEFAULT '',
+            day          TEXT NOT NULL,
+            posted_at    TEXT NOT NULL,
+            collected_at TEXT NOT NULL,
+            UNIQUE (source, post_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_meme_titles_day ON meme_titles(day);
+
         -- 주식 (stocks.py): 토스증권이 아닌 다른 증권사의 보유 주식을 직접 넣은 것. 현재가는 토스증권 API로 받음.
         -- symbol: 국내 6자리 종목코드·미국 티커, currency: KRW·USD, avg_price: 그 통화의 평균 단가
         -- 주식 자산 추이: 하루 한 줄 (그날 마지막으로 본 값으로 덮어씀, day는 한국 날짜 'YYYY-MM-DD').
