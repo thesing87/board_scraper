@@ -93,6 +93,9 @@ data.append({'source': 'gtrend', 'post_key': f'{D(0)}|쿼카 웃음 챌린지', 
 for word in ('하나', '두울', '세엣'):
     data.append({**put(0, f'같은제목 테스트 {word}'), 'source': 'singlebungle', 'post_key': f'sb{word}'})
     data.append(put(0, f'[싱갤] 같은제목 테스트 {word}'))
+# 오늘 갑자기 많이 나온 사건 이야기 (뉴스 말머리 없이): Gemini가 화제로 가름
+for i in range(10):
+    data.append(put(0, f'시국선언 {random.choice(FILL)} {random.choice(FILL)}', board='국갤'))
 # 한 사람이 도배한 말
 for i in range(8):
     data.append(put(0, f'감자력 {random.choice(FILL)}', author='도배왕' if i < 6 else None))
@@ -150,6 +153,79 @@ assert sent[0][0]['reply_markup']['inline_keyboard'][0][0]['url'] == f'https://e
 assert not memes.send_if_due(now.replace(hour=22)) and len(sent) == 1
 print('텔레그램 요약 통과')
 
+# ---- Gemini 뜻 풀이: 모델 고르기, 키는 머리글로만, 답 읽기
+import gemini, json as _json
+assert gemini.pick_model([
+    {'name': 'models/gemini-3.5-flash', 'supportedGenerationMethods': ['generateContent']},
+    {'name': 'models/gemini-3.6-flash', 'supportedGenerationMethods': ['generateContent']},
+    {'name': 'models/gemini-3.8-flash-preview-11-20', 'supportedGenerationMethods': ['generateContent']},
+    {'name': 'models/gemini-3.7-flash-lite', 'supportedGenerationMethods': ['generateContent']},
+    {'name': 'models/gemini-3.9-flash-image', 'supportedGenerationMethods': ['generateContent']},
+    {'name': 'models/gemini-4-pro', 'supportedGenerationMethods': ['generateContent']},
+    {'name': 'models/gemini-3.9-flash', 'supportedGenerationMethods': ['embedContent']},
+]) == 'gemini-3.6-flash'
+assert gemini.pick_model([{'name': 'models/gemini-3.8-flash-preview', 'supportedGenerationMethods': ['generateContent']}]) == 'gemini-3.8-flash-preview'
+assert gemini.pick_model([]) == ''
+assert not gemini.configured()
+calls = []
+
+
+class FakeRes:
+    def __init__(self, status, data):
+        self.status_code, self._data, self.text = status, data, _json.dumps(data)
+
+    def json(self):
+        return self._data
+
+
+def fake_get(url, params=None, headers=None, timeout=None):
+    calls.append(('GET', url, headers))
+    return FakeRes(200, {'models': [{'name': 'models/gemini-3.6-flash', 'supportedGenerationMethods': ['generateContent']}]})
+
+
+def fake_post(url, data=None, headers=None, timeout=None):
+    body = _json.loads(data.decode('utf-8'))
+    calls.append(('POST', url, headers, body))
+    prompt = body['contents'][0]['parts'][0]['text']
+    terms = [line.split('말: ', 1)[1] for line in prompt.splitlines() if '. 말: ' in line]
+    answer = [{'term': t, 'kind': 'meme' if t == '쿼카 웃음' else 'issue', 'meaning': f'{t} 뜻', 'origin': '짤에서' if t == '쿼카 웃음' else '',
+               'sure': t != '쿼카 웃음'} for t in terms]
+    return FakeRes(200, {'candidates': [{'content': {'parts': [{'text': _json.dumps(answer, ensure_ascii=False)}]}}]})
+
+
+gemini.requests.get, gemini.requests.post = fake_get, fake_post
+gemini.GEMINI_API_KEY = 'test-key-123'
+hot_terms = [h['term'] for h in memes.analyze()['hot']]
+assert memes.explain_pending() == len(hot_terms) >= 2, hot_terms
+get, post = calls[0], calls[1]
+assert get[1].endswith('/v1beta/models') and post[1].endswith('/models/gemini-3.6-flash:generateContent')
+assert all('test-key-123' not in c[1] for c in calls) and post[2]['x-goog-api-key'] == 'test-key-123'
+prompt = post[3]['contents'][0]['parts'][0]['text']
+assert '1. 말: 쿼카 웃음' in prompt and prompt.count('   - ') <= memes.EXPLAIN_TITLES * len(hot_terms)
+assert post[3]['generationConfig']['responseMimeType'] == 'application/json'
+# 한 번 푼 말은 다시 묻지 않음, 화제는 순위에서 빠져 issues로
+assert memes.explain_pending() == 0 and len(calls) == 2
+r = memes.analyze()
+assert [h['term'] for h in r['hot']] == ['쿼카 웃음'] and r['explain']
+assert r['hot'][0]['note'] == {**r['hot'][0]['note'], 'kind': 'meme', 'meaning': '쿼카 웃음 뜻', 'origin': '짤에서', 'sure': False}
+assert {x['term'] for x in r['issues']} == set(hot_terms) - {'쿼카 웃음'}
+text = memes.build_message(r)
+assert '💬 쿼카 웃음 뜻 (추정)' in text and '↳ 짤에서' in text and '📰 <b>오늘의 화제</b>' in text, text
+# 7일 지난 풀이는 다시 물음
+with storage._db() as conn, conn:
+    conn.execute("UPDATE meme_notes SET asked_at = '2000-01-01 00:00:00' WHERE term = '쿼카 웃음'")
+assert memes.explain_pending() == 1 and len(calls) == 3
+# 실패하면 상태에 남기고 풀이는 그대로
+gemini.requests.post = lambda *a, **k: FakeRes(429, {'error': {'message': 'quota'}})
+with storage._db() as conn, conn:
+    conn.execute("UPDATE meme_notes SET asked_at = '2000-01-01 00:00:00' WHERE term = '쿼카 웃음'")
+memes._explain()
+assert memes.status()['gemini']['error'] == '한도 초과 (429)' and memes.load_notes(['쿼카 웃음'])['쿼카 웃음']['meaning'] == '쿼카 웃음 뜻'
+gemini.requests.post = fake_post
+memes._explain()
+assert memes.status()['gemini']['error'] == ''
+print('뜻 풀이 통과')
+
 # ---- 화면
 with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
@@ -195,6 +271,12 @@ try:
     wait(lambda: js(f"return document.querySelectorAll('{first} .posts li').length") == 12)
     assert txt(f'{first} .more') == '접기 ▴'
     assert '기린줄넘기' in txt('#cool') and not js("return document.getElementById('cool-card').hidden")
+    # 뜻 풀이 칸과 오늘의 화제
+    assert txt(f'{first} .mean') == '뜻(추정)쿼카 웃음 뜻 · 제목만 보고 짐작↳ 짤에서', txt(f'{first} .mean')
+    assert js("return document.querySelectorAll('#hot .meme').length") == 1
+    assert not js("return document.getElementById('issue-card').hidden")
+    assert js("return document.querySelectorAll('#issues > div').length") == len(hot_terms) - 1
+    assert '뜻' in txt('#issues')
     assert not js("return document.getElementById('near-card').hidden")
     js("document.querySelector('#near-details summary').click()")
     assert '한 사람이 6개 씀' in txt('#near')
