@@ -119,14 +119,21 @@ try:
     assert js("return document.querySelector('[data-action=popular-mode][data-mode=boards]').getAttribute('aria-pressed')") == 'true'
     js("document.querySelector('[data-action=popular-mode][data-mode=community]').click()")
     wait(lambda: txt('.feed-title') == '커뮤니티 베스트')
-    assert js(cards_js) == [['디시 실베 16개', 15], ['싱갤 개념글 1개', 1], ['야갤 개념글 2개', 2], ['오유 유머베스트 1개', 1], ['유튜브 인기 동영상 3개', 3], ['유튜브 쇼츠 1개', 0]], js(cards_js)
+    assert js(cards_js) == [['디시 실베 16개', 15], ['싱갤 개념글 1개', 1], ['야갤 개념글 2개', 2], ['오유 유머베스트 1개', 1]], js(cards_js)
     assert txt('.community-days b') == '오늘' and js("return document.querySelector('.community-days [aria-label=다음날]').disabled")
-    assert '6곳 24개' in txt('.feed-sub'), txt('.feed-sub')
+    assert '4곳 20개' in txt('.feed-sub'), txt('.feed-sub')
     first = js("const a = document.querySelector('.community-row'); return [a.tagName, a.dataset.link, a.querySelector('.community-line').textContent, Math.round(a.getBoundingClientRect().height)]")
     assert first[:3] == ['BUTTON', 'https://example.test/dcbest/dy', '13:00야갤실베에 올라간 야구 글'] and first[3] <= 40, first
     # 넓은 화면: 글 목록 폭이 760px보다 넓고 카드가 나란히
     assert js("return document.getElementById('feed').getBoundingClientRect().width") > 800
     assert js("return document.body.classList.contains('community-mode')")
+    # 유튜브 칸: 유튜브 두 카드만 (커뮤니티 베스트에선 빠짐), 같은 날짜, 넓은 화면
+    js("document.querySelector('[data-action=popular-mode][data-mode=youtube]').click()")
+    wait(lambda: txt('.feed-title') == '유튜브')
+    assert js(cards_js) == [['유튜브 인기 동영상 3개', 3], ['유튜브 쇼츠 1개', 0]], js(cards_js)
+    assert '영상, 최신 순 · 4개' in txt('.feed-sub') and txt('.community-days b') == '오늘', txt('.feed-sub')
+    assert js("return [document.body.classList.contains('community-mode'), document.querySelector('[data-action=popular-mode][data-mode=youtube]').getAttribute('aria-pressed')]") == [True, 'true']
+    d.save_screenshot(os.path.join(SHOTS, 'youtube.png'))
     vm = js("return [...document.querySelectorAll('.community-row.is-video .community-meta')].map(e => e.textContent)")
     assert vm == ['07:00채널명', '06:00', '04:00채널명'], vm
     # 분류 필터: 칩(전체·많은 순), 누르면 그 분류만, 개수도 바뀜. 영상이 한 분류뿐인 쇼츠 카드엔 칩 없음
@@ -159,6 +166,8 @@ try:
     d.save_screenshot(os.path.join(SHOTS, 'player-short.png'))
     js("document.getElementById('yt-player').click()")
     assert js(pl) is None and not js("return document.body.classList.contains('yt-open')")
+    js("document.querySelector('[data-action=popular-mode][data-mode=community]').click()")
+    wait(lambda: txt('.feed-title') == '커뮤니티 베스트')
     # 누르면 미리보기 (사진 3장 + 나머지 수, 본문, 추천·댓글·영상), 다시 누르면 접힘, 삭제된 글은 안내
     js("document.querySelectorAll('.community-row')[1].click()")
     wait(lambda: js("return document.querySelectorAll('.community-preview img').length") == 3)

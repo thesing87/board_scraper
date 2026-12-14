@@ -279,7 +279,7 @@ function setSort(key) {
 async function loadPosts() {
     const feed = document.getElementById('feed');
     // 커뮤니티 베스트만 넓은 화면 (다른 보기로 가면 원래 폭)
-    if (!(app.filter === 'popular' && !app.searchQuery && popularMode() === 'community')) document.body.classList.remove('community-mode');
+    if (!(app.filter === 'popular' && !app.searchQuery && popularMode() !== 'boards')) document.body.classList.remove('community-mode');
     hideNewBanner();
     const searching = !!app.searchQuery;
     if (isFmView()) return renderFmKeywords();
@@ -347,11 +347,17 @@ function setPopularDays(days) {
     loadPosts();
 }
 
-// 인기글 화면의 [내 게시판 | 커뮤니티 베스트] 전환 (커뮤니티 베스트: 오늘의 밈이 모으는 사이트별 인기글을 날마다)
+// 인기글 화면의 [내 게시판 | 커뮤니티 베스트 | 유튜브] 전환 (커뮤니티 베스트: 오늘의 밈이 모으는 사이트별 인기글을 날마다,
+// 유튜브: 그중 유튜브 인기 동영상·쇼츠만 따로. 둘 다 같은 자료·날짜를 씀)
 const POPULAR_MODE_KEY = 'popular_mode';
-function popularMode() { return storageGet(localStorage, POPULAR_MODE_KEY, 'boards') === 'community' ? 'community' : 'boards'; }
+const POPULAR_MODES = ['boards', 'community', 'youtube'];
+const YOUTUBE_CARDS = ['youtube', 'youtube_shorts'];
+function popularMode() {
+    const mode = storageGet(localStorage, POPULAR_MODE_KEY, 'boards');
+    return POPULAR_MODES.includes(mode) ? mode : 'boards';
+}
 function setPopularMode(mode) {
-    storageSet(localStorage, POPULAR_MODE_KEY, mode === 'community' ? 'community' : 'boards');
+    storageSet(localStorage, POPULAR_MODE_KEY, POPULAR_MODES.includes(mode) ? mode : 'boards');
     loadPosts();
 }
 function popularModeSwitch() {
@@ -359,6 +365,7 @@ function popularModeSwitch() {
     return `<div class="popular-periods" role="group" aria-label="인기글 종류">
         <button class="popular-period" data-action="popular-mode" data-mode="boards" aria-pressed="${mode === 'boards'}">내 게시판</button>
         <button class="popular-period" data-action="popular-mode" data-mode="community" aria-pressed="${mode === 'community'}">커뮤니티 베스트</button>
+        <button class="popular-period" data-action="popular-mode" data-mode="youtube" aria-pressed="${mode === 'youtube'}">유튜브</button>
     </div>`;
 }
 
@@ -512,7 +519,7 @@ async function loadCommunityBest() {
         feed.innerHTML = '<div class="empty-card">커뮤니티 베스트를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</div>';
         return false;
     }
-    if (app.filter !== 'popular' || popularMode() !== 'community' || day !== community.day) return false;
+    if (app.filter !== 'popular' || popularMode() === 'boards' || day !== community.day) return false;
     community.data = data;
     renderCommunityBest();
     return false;
@@ -531,7 +538,8 @@ function renderCommunityBest(keepScroll) {
     app.galleryRange = null;
     app.openPostIds = new Set();
     document.body.classList.remove('gallery-mode');
-    const cards = d.cards.filter(c => c.count);
+    const ytMode = popularMode() === 'youtube';
+    const cards = d.cards.filter(c => c.count && YOUTUBE_CARDS.includes(c.key) === ytMode);
     const total = cards.reduce((n, c) => n + c.count, 0);
     // 유튜브 줄 아래: 시각 · 채널 이름
     const meta = p => `<span class="community-meta"><span>${esc(p.time)}</span>${p.board ? `<span class="community-channel">${esc(p.board)}</span>` : ''}</span>`;
@@ -604,8 +612,9 @@ function renderCommunityBest(keepScroll) {
     feed.innerHTML = `
         <div class="feed-head">
             <div class="feed-head-text">
-                <div class="feed-title-row"><h1 class="feed-title">커뮤니티 베스트</h1></div>
-                <span class="feed-sub">${dayLabel(d.day)} · 각 사이트 인기글 목록에 올라온 글, 최신 순 · ${cards.length}곳 ${total.toLocaleString('ko-KR')}개</span>
+                <div class="feed-title-row"><h1 class="feed-title">${ytMode ? '유튜브' : '커뮤니티 베스트'}</h1></div>
+                <span class="feed-sub">${dayLabel(d.day)} · ${ytMode ? `한국 유튜브 인기 목록에 오른 영상, 최신 순 · ${total.toLocaleString('ko-KR')}개`
+                    : `각 사이트 인기글 목록에 올라온 글, 최신 순 · ${cards.length}곳 ${total.toLocaleString('ko-KR')}개`}</span>
             </div>
             <div class="feed-tools popular-tools">
                 ${popularModeSwitch()}
@@ -617,15 +626,16 @@ function renderCommunityBest(keepScroll) {
                 ${renderFontSizeControl()}
             </div>
         </div>
-        ${cards.length ? `<div class="popular-grid">${cards.map(card).join('')}</div>` : '<div class="empty-card">이날 모은 인기글이 없습니다.</div>'}
-        <p class="community-foot">글을 누르면 사진·본문 앞부분을 미리 보여 줘요 (유튜브는 바로 영상으로) · 사진·영상·긴 글 표시는 제목만 보고 짐작한 것 · 최근 60일까지 · 야갤 카드의 '실베'는 디시 실베에 올라간 야갤 글</p>`;
+        ${cards.length ? `<div class="popular-grid">${cards.map(card).join('')}</div>` : `<div class="empty-card">${ytMode ? '이날 모은 유튜브 영상이 없습니다.' : '이날 모은 인기글이 없습니다.'}</div>`}
+        <p class="community-foot">${ytMode ? '영상을 누르면 가운데 창에서 바로 재생해요 (←·→로 앞뒤, Esc로 닫기, Ctrl+클릭은 새 탭) · 세로 영상은 쇼츠로 · 분류는 영상에 붙은 유튜브 분류 · 3시간마다 받음 · 최근 60일까지'
+            : '글을 누르면 사진·본문 앞부분을 미리 보여 줘요 · 사진·영상·긴 글 표시는 제목만 보고 짐작한 것 · 최근 60일까지 · 야갤 카드의 \'실베\'는 디시 실베에 올라간 야갤 글 · 유튜브는 위의 유튜브 칸에서'}</p>`;
     if (!keepScroll) window.scrollTo({ top: 0 });
     document.querySelector('.fab-next').hidden = true;
     updateShortcutGuide();
 }
 
 async function loadPopularBoards() {
-    if (popularMode() === 'community') return loadCommunityBest();
+    if (popularMode() !== 'boards') return loadCommunityBest();
     const feed = document.getElementById('feed');
     const group = findGroup(app.activeKey);
     const folder = findFolder(app.activeKey);
