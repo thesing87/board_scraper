@@ -86,7 +86,9 @@ def parse_dc(html_text):
     up, cm = soup.select_one('.up_num'), soup.select_one('.gall_comment')
     for tail in area.select('.dc_app_footer, .imgwrap .txt, .og-div'):
         tail.decompose()
-    text = re.sub(r'\s*-\s*dc official App\s*', ' ', _text(area)).strip()
+    text = re.sub(r'\s*-\s*dc official App\s*', ' ', _text(area))
+    # 실베 글 끝에 붙는 '출처: ○○ 갤러리 [원본 보기]'
+    text = re.sub(r'\s*출처\s*:\s*\S[^\[]{0,40}?\[원본 보기\]\s*', ' ', text).strip()
     return {'text': text, 'images': images, 'videos': len(area.select('video, iframe, embed')),
             'votes': _count(up.get_text()) if up else None, 'comments': _count(cm.get_text()) if cm else None}
 

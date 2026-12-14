@@ -57,7 +57,7 @@ assert cp.image_referer('http://thimg.todayhumor.co.kr/upfile/a.jpg') == 'https:
 assert cp.image_referer('http://127.0.0.1/a.png') is None and cp.image_referer('https://dcinside.co.kr.evil.test/a.png') is None
 assert cp.fetch_image('http://127.0.0.1/a.png') is None
 assert cp.sniff_image(b'\xff\xd8\xff\xe0xx') == 'image/jpeg' and cp.sniff_image(b'GIF89a') == 'image/gif' and cp.sniff_image(b'<svg') is None
-dc = cp.parse_dc('''<div class="write_div"><p>첫 줄</p><p>둘째   줄 - dc official App</p><img src="//dcimg6.dcinside.co.kr/viewimage.php?id=1">
+dc = cp.parse_dc('''<div class="write_div"><p>첫 줄</p><p>둘째   줄 - dc official App</p><p>출처: 미국 주식 갤러리 [원본 보기]</p><img src="//dcimg6.dcinside.co.kr/viewimage.php?id=1">
 <img class="lazy" src="loading.gif" data-original="https://dcimg8.dcinside.co.kr/viewimage.php?id=2"><img src="https://evil.test/x.png">
 <video data-src="https://dcimg6.dcinside.co.kr/viewimage.php?id=3"></video></div><span class="up_num">1,234</span><span class="gall_comment">댓글 56</span>''')
 assert dc['text'] == '첫 줄 둘째 줄' and dc['votes'] == 1234 and dc['comments'] == 56, dc
