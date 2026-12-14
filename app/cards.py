@@ -18,6 +18,9 @@
 - 전월 실적을 못 채워도 혜택 세기 (count_always, 전월 실적 카드만): 지난 기간 실적과 상관없이 이번 기간 할인·남은 한도를 셈
 - 실적 = 결제 합 − 취소(minus_cancel) − 실적에서 뺄 가게(excludes)·혜택 가게와 할인 알림이 온 결제(skip_benefit, '할인받은 결제 빼기')
   다만 할인 가게를 정한 혜택의 월 한도를 그 결제 전에 이미 다 채웠으면 (할인을 못 받는 결제라) 실적으로 셈 (_over_limit_ids)
+- 한도를 다 쓴 뒤 할인율 (after_rate, 받은 할인 한도 혜택만): 삼성카드처럼 3%로 한도를 다 쓰면 같은 가게에서 1%로 한도 없이 계속
+  할인. 한도 뒤 결제는 할인 알림이 와도 실적으로 세고, 그 할인은 한도와 따로 after_discount (합계·홈·할인 받음 알림에 듦).
+  알림이 안 온 한도 뒤 결제는 그 할인율로 어림
 - 혜택 월 한도의 기준 (limit_by): 'discount'(받은 할인, 처음 값) · 'spend'(이용금액, 스타벅스처럼 '이용금액 3만 원까지 30%').
   이용금액 한도면 할인 가게 이용금액(취소는 뺌)을 한도까지 쌓아 그 할인율만큼이 할인이고, 직접 넣는 값도 이용금액.
   요약(summary)의 limit는 최대 할인(한도 × 할인율)이라 합계·홈·알림은 그대로, 이용금액은 spend·spend_limit
@@ -346,8 +349,8 @@ def _over_limit_ids(card, pays, month):
         active_perf = _perf(card, pays, _shift_month(month, -1))
     else:
         active_perf = perf_of(card, pays, month, over_limit=False)[2]
-    key = lambda x: (x['used_on'] or '', (x['used_time'] if 'used_time' in x.keys() else '') or '', x['id'])
-    full = {}
+    key = _ev_key
+    full, after_over = {}, set()
     for _, b, active in _steps(card, active_perf, always):
         if b.get('all') or not b.get('shops'):
             continue
@@ -393,11 +396,14 @@ def _over_limit_ids(card, pays, month):
                     total += int(x['amount'] * b.get('rate', 0) / 100)
                     if fixed_left:
                         total, fixed_left = total + b['fixed'], False
+        if after_rate(b):
+            after_over |= mine_over
         # 결제마다 맞는 혜택 모두의 한도가 찬 것만 (한도가 없거나 남은 혜택이 하나라도 있으면 뺌)
         for i in hit:
             full[i] = full.get(i, True) and i in mine_over
-    # 할인 알림이 온 결제는 할인을 받은 것이라 한도를 다 쓴 결제가 아님
-    return {i for i, v in full.items() if v} - {p['id'] for p in cand if got_discount(card, p)}
+    # 할인 알림이 온 결제는 할인을 받은 것이라 한도를 다 쓴 결제가 아님.
+    # 다만 한도 뒤 할인율이 있는 혜택이면 그 알림은 한도 뒤 할인(삼성카드 1%)이라 실적에 셈
+    return {i for i, v in full.items() if v} - {p['id'] for p in cand if got_discount(card, p) and p['id'] not in after_over}
 
 
 def discount_manual_of(card, month, name):
@@ -422,7 +428,7 @@ def _notice_match(notice, pay):
 
 
 def _discount(card, benefit, pays, month, manual=None, notices=(), estimate=True):
-    """(받은 할인, 혜택 가게 결제 수, 센 할인 알림 수, 어림한 결제 수, 이용금액 또는 None).
+    """(받은 할인, 혜택 가게 결제 수, 센 할인 알림 수, 어림한 결제 수, 이용금액 또는 None, 한도 뒤 할인).
     할인 알림 금액 + 알림이 안 온 혜택 가게 결제로 어림한 할인 (한도까지).
     직접 넣은 받은 할인(manual)이 있으면 그 금액 + 넣은 뒤에 온 알림·결제 (고정 할인은 넣기 전 결제가 없고 알림이 없을 때만).
     estimate가 False(실적이 모자란 혜택)면 어림하지 않고 넣은 할인과 알림만"""
@@ -430,11 +436,11 @@ def _discount(card, benefit, pays, month, manual=None, notices=(), estimate=True
     after = [p for p in hits if not in_manual(manual, p)]
     before = [p for p in hits if in_manual(manual, p)]
     got = [n for n in notices if not (manual and (n['created_at'] or '') <= manual['set_at'])]
-    matched, loose = set(), []
+    matched, loose = {}, []
     for n in got:
         p = next((p for p in after if p['id'] not in matched and _notice_match(n, p)), None)
         if p:
-            matched.add(p['id'])
+            matched[p['id']] = n['amount']
         else:
             loose.append(n)
     est = [p for p in after if p['id'] not in matched] if estimate else []
@@ -447,10 +453,63 @@ def _discount(card, benefit, pays, month, manual=None, notices=(), estimate=True
         spend = (manual['amount'] if manual else 0) + sum((-1 if p['is_cancel'] else 1) * p['amount'] for p in counted)
         spend = max(0, spend + sum(n['pay_amount'] or 0 for n in loose))
         base = min(spend, benefit['limit']) if benefit.get('limit') else spend
-        return int(base * benefit.get('rate', 0) / 100) + fixed, len(hits), len(got), n_est, spend
+        return int(base * benefit.get('rate', 0) / 100) + fixed, len(hits), len(got), n_est, spend, 0
+    if after_rate(benefit):
+        acc, extra = _after_walk(benefit, (manual['amount'] if manual else 0) + fixed,
+                                 [('pay', p) for p in est] + [('notice', {**dict(p), 'amount': matched[p['id']]}) for p in after if p['id'] in matched]
+                                 + [('notice', n) for n in loose])
+        return acc, len(hits), len(got), n_est, None, extra
     total = sum((-1 if p['is_cancel'] else 1) * p['amount'] for p in est) * benefit.get('rate', 0) / 100 + fixed
     total = max(0, (manual['amount'] if manual else 0) + sum(n['amount'] for n in got) + int(total))
-    return (min(total, benefit['limit']) if benefit.get('limit') else total), len(hits), len(got), n_est, None
+    return (min(total, benefit['limit']) if benefit.get('limit') else total), len(hits), len(got), n_est, None, 0
+
+
+def _after_walk(benefit, start, events):
+    """한도 뒤 할인율이 있는 혜택: 일어난 순서로 할인을 쌓아 (한도까지 받은 할인, 한도 뒤 할인).
+    알림은 받은 금액 그대로 (한도를 넘친 부분은 한도 뒤로), 알림이 안 온 결제는 할인율로 어림하고 한도를 넘는 결제 금액은 한도 뒤 할인율로.
+    취소는 한도 뒤 할인이 있으면 거기서, 없으면 한도 안 할인에서 뺌"""
+    limit, rate, ar = benefit['limit'], benefit.get('rate', 0), after_rate(benefit)
+    acc, extra = min(start, limit), max(0, start - limit)
+    for kind, x in sorted(events, key=lambda e: _ev_key(e[1])):
+        if kind == 'notice':
+            acc += x['amount']
+            if acc > limit:
+                extra, acc = extra + acc - limit, limit
+            continue
+        amt = x['amount']
+        if x['is_cancel']:
+            if extra:
+                extra = max(0, extra - int(amt * ar / 100))
+            else:
+                acc = max(0, acc - int(amt * rate / 100))
+            continue
+        d = int(amt * rate / 100)
+        room = limit - acc
+        if d <= room:
+            acc += d
+            continue
+        over_amt = amt if room <= 0 or not d else amt * (d - room) / d
+        acc = limit
+        extra += int(over_amt * ar / 100)
+    return acc, extra
+
+
+def _after_rate(x):
+    """저장할 한도 뒤 할인율: 받은 할인 한도가 있는 혜택만 (아니면 0)"""
+    v = x.get('after_rate', 0) or 0
+    if type(v) not in (int, float) or not 0 <= v <= 100:
+        raise CardError('한도 뒤 할인율은 0~100%예요.')
+    return v if x.get('limit') and x.get('limit_by') != 'spend' else 0
+
+
+def after_rate(benefit):
+    """한도를 다 쓴 뒤 계속 받는 할인율 (받은 할인 한도가 있는 혜택만, 없으면 0)"""
+    return (benefit.get('after_rate') or 0) if benefit.get('limit') and not spend_limited(benefit) else 0
+
+
+def _ev_key(x):
+    """결제·할인 알림을 일어난 순서로"""
+    return (x['used_on'] or '', (x['used_time'] if 'used_time' in x.keys() else '') or '', x['id'])
 
 
 def spend_limited(benefit):
@@ -515,10 +574,10 @@ def summary(card, pays, month, today):
         dm = discount_manual_of(card, month, b['name'])
         mine = notices.get(group_of[i], [])
         # 직접 넣은 할인·할인 알림은 받은 것이므로 실적과 상관없이 셈 (실적이 모자라면 어림은 안 함)
-        est, hits, n_notice, n_est, spend = _discount(card, b, pays, month, None, mine, active)
+        est, hits, n_notice, n_est, spend, extra = _discount(card, b, pays, month, None, mine, active)
         alert_spend = spend
         if dm:
-            got, _, n_notice, n_est, spend = _discount(card, b, pays, month, dm, mine, active)
+            got, _, n_notice, n_est, spend, extra = _discount(card, b, pays, month, dm, mine, active)
         else:
             got = est
         # 이용금액 한도 혜택: limit는 다른 혜택처럼 최대 할인 (합계·홈·알림이 그대로 쓰게), 이용금액과 그 한도는 spend·spend_limit
@@ -527,7 +586,8 @@ def summary(card, pays, month, today):
         out['benefits'].append({**b, **lim, 'met': perf >= b.get('min', 0), 'left': max(0, b.get('min', 0) - perf),
                                 'active': active, 'discount': got, 'shown': i in shown,
                                 'countable': bool(dm or mine or ((b.get('all') or b.get('shops')) and (b.get('rate') or b.get('fixed')))),
-                                'hits': hits, 'manual': dm, 'notices': n_notice, 'estimated': n_est, 'alert_discount': est})
+                                'hits': hits, 'manual': dm, 'notices': n_notice, 'estimated': n_est, 'alert_discount': est,
+                                'after_rate': after_rate(b), 'after_discount': extra})
     out['other_discount'] = sum(n['amount'] for n in other)
     out['other_count'] = len(other)
     # 혜택에 안 맞는 할인 알림은 이용처 이름별로 (많이 받은 것부터), 제목은 카드에서 정한 이름
@@ -608,8 +668,13 @@ def pay_estimates(card, s, pays, notice_disc, early=None):
             continue
         est = int(p['amount'] * b['rate'] / 100)
         if b.get('limit'):
-            est = min(est, max(0, b['limit'] - acc[b['name']]))
-        acc[b['name']] += est
+            room = max(0, b['limit'] - acc[b['name']])
+            # 한도를 넘는 결제 금액은 한도 뒤 할인율로 (삼성카드 3% 한도 뒤 1%)
+            over = 0 if est <= room or not b.get('after_rate') else int((p['amount'] if not room else p['amount'] * (est - room) / est) * b['after_rate'] / 100)
+            acc[b['name']] += min(est, room)
+            est = min(est, room) + over
+        else:
+            acc[b['name']] += est
         if est > 0:
             out[p['id']] = est
     return out
@@ -732,7 +797,7 @@ def _home_benefits(s):
         sp = b.get('spend') is not None
         limit, used = (b['spend_limit'], b['spend']) if sp else (b['limit'], b['discount'])
         out.append({'name': b['name'], 'limit': limit, 'used': used, 'discount': b['discount'], 'left': max(0, limit - used),
-                    'spend': sp, 'active': bool(b['active'] or b['manual'] or b.get('notices'))})
+                    'spend': sp, 'after_rate': b.get('after_rate', 0), 'after_discount': b.get('after_discount', 0), 'active': bool(b['active'] or b['manual'] or b.get('notices'))})
     return out
 
 
@@ -875,6 +940,7 @@ def _clean(b):
                          'min_pay': _amount(x.get('min_pay', 0), '최소 결제금액'),
                          'fixed': _amount(x.get('fixed', 0), '할인 금액'), 'limit': _amount(x.get('limit', 0), '월 한도'),
                          'limit_by': 'spend' if x.get('limit_by') == 'spend' else 'discount',
+                         'after_rate': _after_rate(x),
                          'note': _text(x.get('note'), NOTE_MAX, '메모')})
     if len(benefits) > BENEFITS_MAX:
         raise CardError(f'혜택은 {BENEFITS_MAX}개까지예요.')
@@ -1042,6 +1108,10 @@ def _notice_benefit(card, s, notice):
     return None
 
 
+def _pct(v):
+    return f'{v:g}'
+
+
 def discount_message(user_id, discount_id, today=None):
     """할인 받음 알림 {title, body} (설정을 껐거나 알림이 없으면 None)"""
     today = today or date.today()
@@ -1069,7 +1139,9 @@ def discount_message(user_id, discount_id, today=None):
     label = '이번 달' if month == month_of(card, today) else f'{int(month[5:])}월'
     b = _notice_benefit(card, s, n)
     head = f"{n['merchant'] or '할인'}{paid}"
-    if b and b.get('limit'):
+    if b and b.get('limit') and b.get('after_rate') and b['discount'] >= b['limit']:
+        line = f"{label} 받은 할인 {b['discount']:,} / {_won(b['limit'])} · 한도 다 씀 · {_pct(b['after_rate'])}% 할인 중 (+{_won(b['after_discount'])})"
+    elif b and b.get('limit'):
         left = max(0, b['limit'] - b['discount'])
         rest = f"{_won(left)} 남음" if left else '한도 다 채움'
         line = f"{label} 받은 할인 {b['discount']:,} / {_won(b['limit'])} · {rest}"
