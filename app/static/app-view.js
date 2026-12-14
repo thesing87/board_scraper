@@ -345,7 +345,118 @@ function setPopularDays(days) {
     loadPosts();
 }
 
+// 인기글 화면의 [내 게시판 | 커뮤니티 베스트] 전환 (커뮤니티 베스트: 오늘의 밈이 모으는 사이트별 인기글을 날마다)
+const POPULAR_MODE_KEY = 'popular_mode';
+function popularMode() { return storageGet(localStorage, POPULAR_MODE_KEY, 'boards') === 'community' ? 'community' : 'boards'; }
+function setPopularMode(mode) {
+    storageSet(localStorage, POPULAR_MODE_KEY, mode === 'community' ? 'community' : 'boards');
+    loadPosts();
+}
+function popularModeSwitch() {
+    const mode = popularMode();
+    return `<div class="popular-periods" role="group" aria-label="인기글 종류">
+        <button class="popular-period" data-action="popular-mode" data-mode="boards" aria-pressed="${mode === 'boards'}">내 게시판</button>
+        <button class="popular-period" data-action="popular-mode" data-mode="community" aria-pressed="${mode === 'community'}">커뮤니티 베스트</button>
+    </div>`;
+}
+
+const COMMUNITY_SHOW = 10;
+const community = { day: null, data: null, open: new Set() };
+function shiftDay(day, step) {
+    const d = new Date(day + 'T12:00:00');
+    d.setDate(d.getDate() + step);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function dayLabel(day) {
+    const d = new Date(day + 'T12:00:00');
+    return `${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})`;
+}
+function setCommunityDay(day) {
+    community.day = day;
+    community.open.clear();
+    loadPosts();
+}
+function openCommunityCard(key) {
+    community.open.add(key);
+    renderCommunityBest();
+}
+
+async function loadCommunityBest() {
+    const feed = document.getElementById('feed');
+    const day = community.day;
+    let data;
+    try {
+        data = await withProgress(getJSON('/api/community-best' + (day ? `?day=${encodeURIComponent(day)}` : '')));
+    } catch (e) {
+        feed.innerHTML = '<div class="empty-card">커뮤니티 베스트를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</div>';
+        return false;
+    }
+    if (app.filter !== 'popular' || popularMode() !== 'community' || day !== community.day) return false;
+    community.data = data;
+    renderCommunityBest();
+    return false;
+}
+
+function renderCommunityBest() {
+    const feed = document.getElementById('feed');
+    const d = community.data;
+    feed.removeAttribute('aria-busy');
+    app.page = 1;
+    app.totalPages = 1;
+    app.renderedTotal = null;
+    app.renderedPostTotal = 0;
+    app.renderedUnreadIds = null;
+    app.galleryRange = null;
+    app.openPostIds = new Set();
+    document.body.classList.remove('gallery-mode');
+    const cards = d.cards.filter(c => c.count);
+    const total = cards.reduce((n, c) => n + c.count, 0);
+    const row = p => `
+        <a class="popular-row community-row" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">
+            <span class="community-time">${esc(p.time)}</span>
+            <span class="popular-title">${p.board ? `<span class="community-tag">${esc(p.board)}</span>` : ''}${esc(p.title)}</span>
+            ${p.via ? `<span class="community-via">${esc(p.via)}</span>` : '<span></span>'}
+        </a>`;
+    const card = c => {
+        const open = community.open.has(c.key);
+        const shown = open ? c.posts : c.posts.slice(0, COMMUNITY_SHOW);
+        return `
+        <section class="popular-card" aria-label="${esc(c.name)}">
+            <div class="popular-card-head">
+                <h2 class="popular-board">${esc(c.name)} <span class="community-count">${c.count.toLocaleString('ko-KR')}개</span></h2>
+                <a class="link-btn popular-more" href="${esc(c.home)}" target="_blank" rel="noopener noreferrer">사이트에서 보기${ICONS.next}</a>
+            </div>
+            ${shown.map(row).join('')}
+            ${!open && c.count > COMMUNITY_SHOW ? `<button class="community-more" data-action="community-more" data-key="${esc(c.key)}">${(c.count - COMMUNITY_SHOW).toLocaleString('ko-KR')}개 더 보기</button>` : ''}
+        </section>`;
+    };
+    const atOldest = !d.oldest || d.day <= d.oldest;
+    const atToday = d.day >= d.today;
+    feed.innerHTML = `
+        <div class="feed-head">
+            <div class="feed-head-text">
+                <div class="feed-title-row"><h1 class="feed-title">커뮤니티 베스트</h1></div>
+                <span class="feed-sub">${dayLabel(d.day)} · 각 사이트 인기글 목록에 올라온 글, 최신 순 · ${cards.length}곳 ${total.toLocaleString('ko-KR')}개</span>
+            </div>
+            <div class="feed-tools popular-tools">
+                ${popularModeSwitch()}
+                <div class="community-days" role="group" aria-label="날짜">
+                    <button class="icon-btn" data-action="community-day" data-day="${shiftDay(d.day, -1)}" aria-label="전날" ${atOldest ? 'disabled' : ''}>${ICONS.prev}</button>
+                    <b>${d.day === d.today ? '오늘' : dayLabel(d.day)}</b>
+                    <button class="icon-btn" data-action="community-day" data-day="${atToday ? '' : shiftDay(d.day, 1)}" aria-label="다음날" ${atToday ? 'disabled' : ''}>${ICONS.next}</button>
+                </div>
+                ${renderFontSizeControl()}
+            </div>
+        </div>
+        ${cards.length ? `<div class="popular-grid">${cards.map(card).join('')}</div>` : '<div class="empty-card">이날 모은 인기글이 없습니다.</div>'}
+        <p class="community-foot">제목을 누르면 원래 사이트의 글이 새 탭으로 열려요 · 최근 60일까지 · 야갤 카드의 '실베'는 디시 실베에 올라간 야갤 글</p>`;
+    window.scrollTo({ top: 0 });
+    document.querySelector('.fab-next').hidden = true;
+    updateShortcutGuide();
+}
+
 async function loadPopularBoards() {
+    if (popularMode() === 'community') return loadCommunityBest();
     const feed = document.getElementById('feed');
     const group = findGroup(app.activeKey);
     const folder = findFolder(app.activeKey);
@@ -414,6 +525,7 @@ function renderPopularBoards(data, group, folder) {
                 <span class="feed-sub">최근 ${period.label === '오늘' ? '24시간' : period.label} 동안 모은 글 · 추천+댓글이 많은 순${group ? '' : ` · 게시판 ${data.groups.length}개`}</span>
             </div>
             <div class="feed-tools popular-tools">
+                ${popularModeSwitch()}
                 <div class="popular-periods" role="group" aria-label="기간">${periodButtons}</div>
                 ${renderFontSizeControl()}
             </div>
