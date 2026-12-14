@@ -65,6 +65,11 @@ YT_URL = 'https://www.googleapis.com/youtube/v3/videos'
 # 인기 동영상 목록은 한 쪽 50개, 4쪽(200개)까지. 한 쪽에 1단위라 하루 무료 한도(10,000)에 견주면 아주 적음
 YT_PAGES = 4
 YT_EVERY_SECONDS = 3 * 60 * 60
+# 받는 인기 목록: 전체(None)·엔터테인먼트(24)·코미디(23). 전체 목록은 대부분 게임이라 예능·쇼츠가 많은 분류 목록으로 채움
+YT_CHARTS = [None, '24', '23']
+# 빼는 영상: 게임 분류, 노래 제목만 있는 음악 자동 채널('… - Topic')
+YT_SKIP_CATEGORIES = {'20'}
+YT_CLEANUP_META = 'meme_youtube_cleanup_v1'
 OU_SOURCE = 'todayhumor'
 OU_NAME = '오유 유머베스트'
 OU_URL = 'https://www.todayhumor.co.kr/board/list.php'
@@ -358,6 +363,21 @@ def collect_trends():
 # ==========================================
 # 유튜브 한국 인기 동영상 (YouTube Data API v3)
 # ==========================================
+def _yt_skip(snippet):
+    return str(snippet.get('categoryId') or '') in YT_SKIP_CATEGORIES or (snippet.get('channelTitle') or '').endswith(' - Topic')
+
+
+def _yt_get(params):
+    res = requests.get(YT_URL, params=params, headers={'x-goog-api-key': YOUTUBE_API_KEY}, timeout=(10, 30))
+    if res.status_code != 200:
+        try:
+            why = res.json()['error']['message']
+        except (ValueError, KeyError, TypeError):
+            why = res.text[:120]
+        raise Exception(f"유튜브 응답 {res.status_code}: {why}")
+    return res.json()
+
+
 def youtube_rows(items, now=None):
     """API의 items → 저장할 줄. 날짜는 올린 날이 아니라 처음 인기 목록에서 본 날 (같은 영상은 INSERT OR IGNORE로 한 번만)"""
     now = now or datetime.now()
@@ -365,7 +385,7 @@ def youtube_rows(items, now=None):
     for v in items:
         sn = v.get('snippet') or {}
         title = ' '.join((sn.get('title') or '').split())
-        if not v.get('id') or not title:
+        if not v.get('id') or not title or _yt_skip(sn):
             continue
         rows.append({'source': YT_SOURCE, 'post_key': v['id'], 'title': title, 'board': YT_NAME,
                      'author': sn.get('channelId') or sn.get('channelTitle') or '',
@@ -376,24 +396,36 @@ def youtube_rows(items, now=None):
 
 def collect_youtube():
     """인기 동영상 목록을 받아 새 영상 제목 저장. 새로 저장한 개수. 키는 주소가 아니라 머리글로"""
-    items, token = [], ''
-    for _ in range(YT_PAGES):
-        params = {'part': 'snippet', 'chart': 'mostPopular', 'regionCode': 'KR', 'hl': 'ko', 'maxResults': 50}
-        if token:
-            params['pageToken'] = token
-        res = requests.get(YT_URL, params=params, headers={'x-goog-api-key': YOUTUBE_API_KEY}, timeout=(10, 30))
-        if res.status_code != 200:
-            try:
-                why = res.json()['error']['message']
-            except (ValueError, KeyError, TypeError):
-                why = res.text[:120]
-            raise Exception(f"유튜브 응답 {res.status_code}: {why}")
-        data = res.json()
-        items += data.get('items') or []
-        token = data.get('nextPageToken') or ''
-        if not token:
-            break
-    return _save(youtube_rows(items))
+    items = {}
+    for chart in YT_CHARTS:
+        token = ''
+        for _ in range(YT_PAGES):
+            params = {'part': 'snippet', 'chart': 'mostPopular', 'regionCode': 'KR', 'hl': 'ko', 'maxResults': 50}
+            if chart:
+                params['videoCategoryId'] = chart
+            if token:
+                params['pageToken'] = token
+            data = _yt_get(params)
+            for v in data.get('items') or []:
+                items.setdefault(v.get('id'), v)   # 여러 목록에 겹친 영상은 한 번만
+            token = data.get('nextPageToken') or ''
+            if not token:
+                break
+    return _save(youtube_rows(list(items.values())))
+
+
+def cleanup_youtube():
+    """(한 번만) 빼기로 한 영상(게임·음악 자동 채널)을 이미 모은 것에서도 지움. 지운 개수"""
+    with _db() as conn:
+        keys = [r[0] for r in conn.execute("SELECT post_key FROM meme_titles WHERE source = ?", (YT_SOURCE,))]
+    drop = []
+    for i in range(0, len(keys), 50):
+        data = _yt_get({'part': 'snippet', 'id': ','.join(keys[i:i + 50]), 'maxResults': 50})
+        drop += [v['id'] for v in data.get('items') or [] if _yt_skip(v.get('snippet') or {})]
+    with _db() as conn, conn:
+        for key in drop:
+            conn.execute("DELETE FROM meme_titles WHERE source = ? AND post_key = ?", (YT_SOURCE, key))
+    return len(drop)
 
 
 def source_since(source):
@@ -1079,6 +1111,12 @@ def run_once(now_ts=None):
     if now_ts - _last_run[TREND_SOURCE] >= TREND_EVERY_SECONDS:
         _last_run[TREND_SOURCE] = now_ts
         _collect(TREND_SOURCE, collect_trends)
+    if YOUTUBE_API_KEY and not get_meta(YT_CLEANUP_META):
+        try:
+            log_msg(f"[밈] 유튜브 게임·음악 자동 채널 영상 {cleanup_youtube()}개 지움")
+            set_meta(YT_CLEANUP_META, _now())
+        except Exception as e:
+            log_msg(f"[밈] 유튜브 정리 실패: {short_err(e)}", "WARN")
     if YOUTUBE_API_KEY and now_ts - _last_run[YT_SOURCE] >= YT_EVERY_SECONDS:
         _last_run[YT_SOURCE] = now_ts
         _collect(YT_SOURCE, collect_youtube)
