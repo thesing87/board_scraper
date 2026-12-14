@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안: 홈 대시보드 '오늘의 밈' 위젯</title>
+<style>
+/* app/static/dashboard.css 복사본 (시안이 어디서 열려도 같게 보이도록) */
+/* 메인 대시보드: 기능 페이지(키워드 게시판·유지비 계산기)로 가는 카드와 요약. 색·글꼴은 키워드 게시판(app.css)과 맞춤 */
+:root {
+    --bg: #F4F5F7;
+    --surface: #FFFFFF;
+    --surface-muted: #F6F7F9;
+    --border: #E5E7EB;
+    --divider: #F1F2F4;
+    --text: #111827;
+    --text-2: #374151;
+    --muted: #5F6673;
+    --faint: #8B919C;
+    /* 읽은 글 줄: 안 읽은 글(굵은 검정)과 한눈에 갈리도록 연한 회색 */
+    --read-text: #A0A6B1;
+    --accent: #2563EB;
+    --accent-weak: #EEF3FE;
+    --orange: #C2410C;
+    --orange-weak: #FFF1E8;
+    --ev: #0F9D7A;
+    --ev-weak: #E3F5EF;
+    --ice: #E0782A;
+    --ok: #16A34A;
+    --bad: #DC2626;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; -webkit-text-size-adjust: 100%; }
+a { color: inherit; text-decoration: none; }
+
+.dash { max-width: 1120px; margin: 0 auto; padding: 20px 24px calc(env(safe-area-inset-bottom) + 40px); }
+.dash-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.dash-logo { display: flex; align-items: center; gap: 10px; }
+.dash-logo h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.3px; }
+.dash-mark { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); display: flex; align-items: center; justify-content: center; }
+.dash-clock { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* 넓은 화면: 게시판 카드를 조금 넓게 2열, 좁으면 한 줄로 쌓음 */
+.dash-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 14px; align-items: start; }
+/* 카드마다 높이만큼 1px 줄을 차지해 벽돌처럼 빈틈없이 쌓음 (dashboard.js syncRowSpans) */
+.dash-grid.is-ready { grid-auto-rows: 1px; grid-auto-flow: dense; }
+@media (max-width: 820px) {
+    .dash { padding: 14px 14px calc(env(safe-area-inset-bottom) + 28px); }
+    .dash-grid { column-gap: 12px; }
+}
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.card-head { display: flex; align-items: center; gap: 12px; border-radius: 10px; margin: -4px; padding: 4px; }
+.card-head:hover .card-open { color: var(--accent); background: var(--accent-weak); }
+.card-icon { width: 40px; height: 40px; border-radius: 11px; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.card-icon.is-board { background: var(--accent-weak); color: var(--accent); }
+.card-icon.is-ev { background: var(--ev-weak); color: var(--ev); }
+.card-icon.is-stats { background: var(--accent-weak); color: var(--accent); }
+.card-icon.is-popular { background: var(--orange-weak); color: var(--orange); }
+.card-icon.is-apt { background: var(--ev-weak); color: var(--ev); }
+.card-icon.is-games { background: #FDF0E1; color: #B45309; }
+.card-icon.is-system { background: #EEF2F7; color: #334155; }
+.card-icon.is-stocks { background: #FBEAE9; color: #C8463D; }
+/* 주식 카드: 주식 관례대로 오름·수익 빨강, 내림·손실 파랑 */
+.stk { display: flex; flex-direction: column; min-width: 0; }
+.stk-label { font-size: 12px; color: var(--muted); }
+.stk-big { margin: 2px 0 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.4px; font-variant-numeric: tabular-nums; }
+.stk-line { font-size: 13px; color: var(--muted); margin-top: 1px; }
+.stk-line b { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.stk-line b.is-up, .stk-chip.is-up { color: #C81E1E; }
+.stk-line b.is-down, .stk-chip.is-down { color: #1D4ED8; }
+.stk-err { margin-top: 6px; font-size: 12px; color: #B42318; }
+.stk-movers-title { margin-top: 12px; margin-bottom: 2px; }
+.stk-movers { display: flex; flex-direction: column; }
+.stk-mover { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--divider); }
+.stk-mover:hover .stk-name { color: var(--accent); }
+.stk-mover[hidden], .stk-more[hidden] { display: none; }
+.stk-more { padding-top: 7px; border-top: 1px solid var(--divider); font-size: 12px; color: var(--faint); }
+.stk-name { min-width: 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stk-price { white-space: nowrap; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stk-chip { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 5px; font-size: 12px; font-weight: 700; vertical-align: 1px; }
+.stk-chip.is-up { background: #FDECEC; }
+.stk-chip.is-down { background: #E6EEFC; }
+.stk-chip.is-flat { background: var(--surface-muted); color: var(--muted); }
+.card-sub.is-bad { color: var(--bad); font-weight: 700; }
+/* NAS 상태 */
+.sys-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }
+.sys-meter { min-width: 0; }
+.sys-meter-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 12px; color: var(--muted); }
+.sys-meter-top b { font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sys-meter-sub { font-size: 11.5px; color: var(--faint); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.sys-bar { height: 6px; margin-top: 6px; border-radius: 999px; background: var(--divider); overflow: hidden; }
+.sys-bar i { display: block; height: 100%; border-radius: 999px; background: #64748B; }
+.sys-bar.is-warn i { background: #F59E0B; }
+.sys-bar.is-bad i { background: var(--bad); }
+.sys-section { font-size: 12px; font-weight: 700; color: var(--muted); margin: 14px 0 6px; }
+.sys-disks { display: grid; gap: 8px; }
+.sys-services { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.sys-service { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
+.sys-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.sys-dot.is-bad { background: var(--bad); }
+.sys-dot.is-off { background: #CBD5E1; }
+.sys-service span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sys-service small { color: var(--faint); }
+.sys-conv { font-size: 13px; color: var(--text-2); line-height: 1.6; }
+.sys-conv .sys-bar { margin: 4px 0 2px; }
+@media (max-width: 520px) { .sys-meters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sys-services { grid-template-columns: 1fr; } }
+.card-icon.is-fmlinks { background: #FAECE7; color: #993C1D; }
+/* 에펨코리아 바로가기 카드: 게시판 이름 + 키워드 칩 (누르면 새 창에서 에펨코리아 검색) */
+.fm-groups { display: flex; flex-direction: column; gap: 10px; }
+.fm-group { display: grid; grid-template-columns: minmax(0, 96px) minmax(0, 1fr); gap: 10px; align-items: start; }
+.fm-group-name { font-size: 13px; font-weight: 800; color: var(--text); padding-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-group-name:hover { color: var(--accent); }
+.fm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fm-chip { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 13px; color: var(--text); background: var(--surface); }
+.fm-chip:hover { border-color: var(--accent); color: var(--accent); }
+/* 게임 카드: 스도쿠 한 줄 (누르면 바로 스도쿠) */
+.game-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-muted); }
+.game-row:hover .game-name { color: var(--accent); }
+.game-mini { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 8px; background: #FBF8F1; border: 1.5px solid #2B2B2B;
+    background-image: linear-gradient(#2B2B2B, #2B2B2B), linear-gradient(#2B2B2B, #2B2B2B), linear-gradient(90deg, #2B2B2B, #2B2B2B), linear-gradient(90deg, #2B2B2B, #2B2B2B);
+    background-size: 100% 1px, 100% 1px, 1px 100%, 1px 100%; background-position: 0 33.3%, 0 66.6%, 33.3% 0, 66.6% 0; background-repeat: no-repeat; }
+.game-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.game-name { font-size: 14px; font-weight: 700; }
+.game-line { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-bar { height: 6px; border-radius: 4px; background: var(--border); overflow: hidden; margin-top: 4px; }
+.game-bar i { display: block; height: 100%; background: #1F4E9C; border-radius: 4px; }
+.game-go { flex: 0 0 auto; height: 30px; padding: 0 12px; border-radius: 999px; background: #2B2B2B; color: #FBF8F1; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; }
+/* 아파트 실거래가 카드: 단지·면적·계약일 / 추이선 / 금액·직전 대비 (오르면 빨강, 내리면 파랑) */
+.apt-rows { display: flex; flex-direction: column; }
+.apt-row { display: block; padding: 10px 0; border-top: 1px solid var(--divider); min-width: 0; }
+.apt-top { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; align-items: center; gap: 10px; }
+/* 최저~최고 막대: 최근 거래(빨강)·최근 1년 평균(회색) 위치 */
+.range { display: block; margin-top: 8px; }
+.range-bar { position: relative; display: block; height: 6px; margin: 0 1px; border-radius: 3px; background: #EEF0F3; }
+.range-bar .mark { position: absolute; top: -3px; width: 3px; height: 12px; margin-left: -1.5px; border-radius: 2px; }
+.range-bar .mark.is-avg { background: #8B919C; }
+.range-bar .mark.is-latest { background: #C81E1E; box-shadow: 0 0 0 2px #FFFFFF; }
+/* 막대 아래 네 칸: 최저 · 평균 · 최근 · 최고 (칸이 고정이라 가격 위치와 상관없이 겹치지 않음) */
+.range-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.range-cells .cell { min-width: 0; font-size: 11px; color: #8B919C; white-space: nowrap; }
+.range-cells .cell b { display: block; margin-top: 1px; font-size: 12px; font-weight: 700; color: #111827; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+.range-cells .cell.is-end { text-align: right; }
+.range-cells .dot { display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; vertical-align: 0; }
+.range-cells .dot.is-avg { background: #8B919C; }
+.range-cells .dot.is-latest { background: #C81E1E; }
+.apt-row:first-child { border-top: none; padding-top: 2px; }
+.apt-row:hover .apt-name { color: var(--accent); }
+.apt-name { display: block; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apt-meta { display: block; font-size: 12px; color: var(--faint); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 최근 거래가 신고가일 때 ('새 거래' 대신) */
+.new-tag.is-record, .apt-new.is-record { background: #C81E1E; color: #FFFFFF; }
+.apt-new { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 5px; background: #FDECEC; color: #C81E1E; margin-left: 5px; vertical-align: 1px; }
+.apt-spark { display: block; width: 72px; height: 26px; }
+.apt-price { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.apt-price b { display: block; font-size: 14px; font-weight: 800; }
+.apt-delta { display: block; font-size: 11px; color: var(--faint); margin-top: 1px; }
+.apt-delta.is-up { color: #C81E1E; }
+.apt-delta.is-down { color: #1D4ED8; }
+.apt-foot { margin: 0; padding-top: 8px; border-top: 1px solid var(--divider); font-size: 12px; color: var(--muted); line-height: 1.6; }
+/* 게시판별 인기글 카드: 게시판마다 이름과 글 3개를 칸으로 나눠 (넓으면 여러 칸, 좁으면 한 칸) */
+.popular-boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px 22px; }
+.popular-board { min-width: 0; }
+.popular-board-name { display: block; margin: 0 0 2px; font-size: 13px; font-weight: 800; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.popular-board-name:hover { color: var(--accent); }
+.popular-post { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--divider); min-width: 0; }
+.popular-rank { font-size: 12px; font-weight: 800; color: var(--orange); text-align: center; font-variant-numeric: tabular-nums; }
+.popular-post .post-title { font-size: 13px; }
+.popular-post.is-read .post-title { color: var(--read-text); font-weight: 400; }
+.popular-post.is-read .popular-rank, .popular-post.is-read .post-meta { color: var(--read-text); }
+.popular-post:hover .post-title { color: var(--accent); }
+.popular-post .post-meta { font-size: 11px; }
+/* 수집 통계 카드: 최근 7일 글 수를 작은 막대로 (값은 막대 위, 요일은 아래) */
+.week-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; align-items: end; height: 96px; }
+.week-bar { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; min-width: 0; }
+.week-bar i { display: block; width: 100%; max-width: 28px; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--accent); opacity: .55; }
+.week-bar.is-today i { opacity: 1; }
+.week-bar b { font-size: 11px; font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.week-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; border-top: 1px solid var(--border); padding-top: 4px; }
+.week-days span { text-align: center; font-size: 11px; color: var(--muted); }
+.week-days span.is-today { color: var(--text); font-weight: 700; }
+.card-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.card-title { font-size: 16px; font-weight: 800; }
+.card-sub { font-size: 12px; color: var(--muted); }
+.card-open { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; height: 30px; padding: 0 8px 0 12px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.card-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+/* 편집: 위쪽 손잡이로 옮기고, 오른쪽 아래 모서리로 크기 조절 */
+.dash-tools { display: flex; align-items: center; gap: 8px; }
+.tool-btn { height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.tool-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tool-btn.is-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* 관리자 로그인 버튼과 창 */
+.admin-btn { display: inline-flex; align-items: center; gap: 5px; }
+.admin-btn svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.admin-btn.is-admin { border-color: #BFD3F8; background: var(--accent-weak); color: var(--accent); }
+@media (max-width: 820px) {
+    .admin-btn { width: 32px; padding: 0; justify-content: center; }
+    .admin-btn span { display: none; }
+}
+.login-modal[hidden] { display: none; }
+.login-modal { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(17, 24, 39, .4); }
+.login-card { width: min(360px, 100%); padding: 22px; border-radius: 16px; background: var(--surface); box-shadow: 0 20px 50px rgba(17, 24, 39, .25); }
+.login-card h2 { margin: 0 0 6px; font-size: 18px; }
+.login-card p { margin: 0 0 14px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.login-card input { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; font: inherit; font-size: 16px; }
+.login-card input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.login-card .login-error { margin: 8px 0 0; color: var(--bad); min-height: 0; }
+.login-card .login-error:empty { display: none; }
+.login-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.login-actions .tool-btn { height: 38px; padding: 0 16px; }
+/* 크기 조절 중 옆 카드 높이에 붙었을 때: 두 카드 아래 끝에 파란 선 */
+.card.is-snapped, .card.is-snap-target { box-shadow: 0 3px 0 0 var(--accent); }
+.card { position: relative; }
+.card-grip, .card-resize { display: none; position: absolute; padding: 0; border: 0; touch-action: none; }
+.is-editing .card { outline: 2px dashed var(--accent); outline-offset: -1px; }
+.is-editing .card a { cursor: default; }
+.is-editing .card-grip { display: flex; top: 0; left: 50%; width: 72px; height: 24px; margin-left: -36px; align-items: center; justify-content: center; border-radius: 0 0 8px 8px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; cursor: grab; z-index: 2; }
+.is-editing .card-resize { display: block; right: 0; bottom: 0; width: 30px; height: 30px; border-radius: 10px 0 15px 0; background: var(--accent); cursor: nwse-resize; z-index: 2; }
+.card-resize::after { content: ''; position: absolute; right: 8px; bottom: 8px; width: 10px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; }
+/* 위젯 숨기기 (편집 중 오른쪽 위). 숨긴 위젯은 그리드에서 빠지고 위쪽 '숨긴 위젯' 줄에 이름으로 */
+.card.is-user-hidden { display: none; }
+.card-hide { display: none; position: absolute; top: 8px; right: 8px; z-index: 3; height: 28px; padding: 0 10px 0 8px; align-items: center; gap: 4px;
+    border: 1px solid #C7D2FE; border-radius: 8px; background: var(--surface); color: #1E40AF; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.card-hide svg { width: 14px; height: 14px; }
+.card-hide:hover { background: #FEF2F2; border-color: #FCA5A5; color: #B91C1C; }
+.is-editing .card-hide { display: inline-flex; }
+/* 편집 중에는 열기 링크가 동작하지 않으므로, 숨기기 버튼 밑에 비치지 않게 감춤 */
+.is-editing .card-open { visibility: hidden; }
+.hidden-tray { display: none; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px;
+    border: 1.5px dashed #CBD5E1; border-radius: 14px; background: #F8FAFC; }
+.is-editing .hidden-tray { display: flex; }
+.hidden-tray-label { font-size: 12.5px; color: var(--muted); margin-right: 4px; }
+.hidden-tray-items { display: contents; }
+.hidden-tray-empty { font-size: 12.5px; color: var(--faint); }
+.hidden-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 5px; border: 1px solid var(--border); border-radius: 999px;
+    background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.hidden-chip:hover { border-color: var(--accent); }
+.hidden-chip .card-icon { width: 22px; height: 22px; border-radius: 7px; }
+.hidden-chip .card-icon svg { width: 13px; height: 13px; }
+.hidden-chip em { font-style: normal; color: var(--accent); font-weight: 800; }
+.card.is-dragging { z-index: 5; opacity: .92; box-shadow: 0 8px 24px rgba(17, 24, 39, .22); }
+.card.is-dragging .card-grip { cursor: grabbing; }
+.skeleton { height: 180px; border-radius: 10px; background: var(--surface-muted); }
+
+/* 숫자 칸 */
+.mets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mets.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.met { background: var(--surface-muted); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.met-label { display: block; font-size: 12px; color: var(--muted); }
+.met-value { display: block; margin-top: 2px; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.3px; }
+.met-value.is-unread { color: var(--accent); }
+.met-value.is-comments { color: var(--orange); }
+.met-value small { font-size: 13px; font-weight: 700; margin-left: 1px; }
+
+.sec-title { margin: 0 0 6px; font-size: 12px; font-weight: 700; color: var(--faint); }
+.empty { font-size: 13px; color: var(--faint); }
+
+/* 새 글 있는 게시판 칩 (누르면 그 게시판) */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border); font-size: 13px; font-weight: 600; color: var(--text-2); }
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+.chip-unread { color: var(--accent); font-weight: 800; font-variant-numeric: tabular-nums; }
+.chip-comments { color: var(--orange); font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* 최근 수집 글 (누르면 게시판에서 그 글) */
+.posts { display: flex; flex-direction: column; }
+.post { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--divider); min-width: 0; }
+/* 카드 높이에 맞춰 숨긴 최근 수집 글 (dashboard.js fitBoardPosts) */
+.post[hidden] { display: none; }
+.card[hidden] { display: none; }
+.post:first-child { border-top: none; padding-top: 2px; }
+.post-board { flex: 0 0 auto; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: var(--accent-weak); color: var(--accent); }
+/* 안 읽은 글은 굵게(700, 휴대폰 글꼴은 600·500이 보통 글씨처럼 보임), 읽은 글은 제목·게시판·숫자까지 연한 회색 */
+.post-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; color: var(--text); }
+.post.is-read .post-title { color: var(--read-text); font-weight: 400; }
+.post.is-read .post-meta { color: var(--read-text); }
+.post.is-read .post-board { background: var(--surface-muted); color: var(--read-text); }
+.post:hover .post-title { color: var(--accent); }
+.post-meta { flex: 0 0 auto; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+.card-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 12px; border-top: 1px solid var(--divider); font-size: 12px; color: var(--muted); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 0; background: var(--ok); }
+.dot.is-bad { background: var(--bad); }
+.foot-bad { color: var(--bad); font-weight: 700; }
+
+/* 유지비 카드 */
+.ev-head { font-size: 12px; color: var(--muted); }
+.ev-big { margin-top: 2px; font-size: 22px; font-weight: 800; letter-spacing: -0.4px; color: var(--ev); }
+.ev-big.is-ice { color: var(--ice); }
+.ev-sub { margin-top: 2px; font-size: 12px; color: var(--muted); }
+.bars { display: flex; flex-direction: column; gap: 8px; }
+.bar-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) 72px; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.bar { height: 10px; border-radius: 6px; background: var(--surface-muted); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 6px; }
+.bar-row b { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+.met-value.is-small { font-size: 18px; }
+.ev-foot { flex-direction: column; gap: 3px; }
+.ev-foot b { color: var(--text); }
+
+/* 모바일: 게시판 카드는 최근 글 2개(카드를 키우면 더, dashboard.js fitBoardPosts), 유지비 카드는 절약액과 막대만 */
+@media (max-width: 820px) {
+    .card { padding: 14px; gap: 12px; }
+    .met-value { font-size: 19px; }
+    #card-ev .mets, #card-ev .ev-foot { display: none; }
+}
+
+</style>
+<style>
+    body { padding: 24px; }
+    .intro { max-width: 1120px; margin: 0 auto 18px; font-size: 14px; line-height: 1.6; color: var(--text-2); }
+    .intro h1 { font-size: 20px; margin: 0 0 6px; }
+    .intro ul { margin: 6px 0 0; padding-left: 18px; }
+    .shots { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; align-items: start; }
+    .shot-label { font-size: 12px; font-weight: 700; color: var(--muted); margin: 0 0 6px 4px; }
+    .layout { max-width: 1120px; margin: 28px auto 0; }
+    .layout .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 8px; }
+    .layout .grid div { border: 1px dashed var(--border); border-radius: 10px; padding: 12px; font-size: 12px; color: var(--muted); background: var(--surface); }
+    .layout .grid .is-new { border: 2px solid #E11D48; color: #E11D48; font-weight: 800; background: #FFF1F3; }
+
+    /* ---- 위젯 본문 (실제로는 dashboard.css에 넣을 것) */
+    .card-icon.is-memes { background: #FFE4E8; color: #E11D48; }
+    .meme-rows { display: flex; flex-direction: column; }
+    .meme-row { display: grid; grid-template-columns: 18px 1fr auto; column-gap: 8px; row-gap: 2px; padding: 9px 4px; border-top: 1px solid var(--divider); border-radius: 8px; }
+    .meme-row:first-child { border-top: 0; padding-top: 2px; }
+    .meme-row:hover .meme-term { color: var(--accent); }
+    .meme-rank { font-size: 12px; font-weight: 800; color: #E11D48; text-align: center; line-height: 22px; }
+    .meme-term { font-size: 15px; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .meme-term .tag-new { font-size: 10.5px; font-weight: 700; color: #B45309; background: #FEF3C7; padding: 1px 6px; border-radius: 999px; margin-left: 6px; vertical-align: 2px; }
+    .meme-num { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; line-height: 22px; }
+    .meme-num b { color: var(--orange); font-weight: 800; margin-right: 4px; }
+    .meme-mean { grid-column: 2 / 4; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .meme-mean .low { color: var(--faint); }
+    .meme-issues { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 10px; border-top: 1px solid var(--divider); font-size: 12px; color: var(--muted); }
+    .meme-issues b { font-size: 12px; color: var(--text-2); margin-right: 2px; }
+    .meme-issues span { background: var(--surface-muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; font-weight: 700; color: var(--text-2); }
+    .meme-more { font-size: 12px; color: var(--faint); }
+</style>
+</head>
+<body>
+<div class="intro">
+    <h1>홈 대시보드 '오늘의 밈' 위젯 시안</h1>
+    오늘 날짜의 <code>/api/memes</code>를 그대로 씁니다. 다른 카드처럼 편집 모드에서 옮기고 크기를 바꾸거나 숨길 수 있고, 5분마다 새로 고칩니다.
+    <ul>
+        <li><b>머리</b>: 카드 이름 '오늘의 밈', 그 아래 '급상승 N개 · 12:30 확인'. 누르면 밈 페이지(/memes/)로</li>
+        <li><b>본문</b>: 급상승 밈 <b>3개</b>까지. 말 · ×배율 · 오늘 횟수, 그 밑에 Gemini 뜻 한 줄(짐작이면 '추정'). 줄을 누르면 밈 페이지의 그 날로</li>
+        <li><b>오늘의 화제</b>: 밈이 아니라고 갈린 말은 맨 아래 한 줄에 이름만 (최대 3개)</li>
+        <li><b>없을 때</b>: '아직 새로 뜬 밈이 없어요' + 계속 뜨는 말이 있으면 그것을 대신 보여 줌</li>
+    </ul>
+</div>
+
+<div class="shots">
+    <div>
+        <p class="shot-label">밈이 있는 날</p>
+        <section class="card">
+            <a class="card-head" href="#">
+                <span class="card-icon is-memes" aria-hidden="true">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 14.5c1 1.3 2.2 2 3.5 2s2.5-.7 3.5-2"></path><path d="M9 9.5h.01M15 9.5h.01"></path></svg>
+                </span>
+                <span class="card-name">
+                    <span class="card-title">오늘의 밈</span>
+                    <span class="card-sub">급상승 3개 · 12:30 확인</span>
+                </span>
+                <span class="card-open">열기<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"></path></svg></span>
+            </a>
+            <div class="card-body">
+                <div class="meme-rows">
+                    <a class="meme-row" href="#"><span class="meme-rank">1</span><span class="meme-term">쿼카 웃음<span class="tag-new">새로</span></span><span class="meme-num"><b>×8.9</b>12회</span>
+                        <span class="meme-mean">💬 웃는 얼굴로 유명한 쿼카 짤을 빗댄 말 <span class="low">· 추정</span></span></a>
+                    <a class="meme-row" href="#"><span class="meme-rank">2</span><span class="meme-term">치이카와</span><span class="meme-num"><b>×5.1</b>9회</span>
+                        <span class="meme-mean">💬 작고 귀여운 캐릭터가 나오는 일본 만화</span></a>
+                    <a class="meme-row" href="#"><span class="meme-rank">3</span><span class="meme-term">냉장고요정</span><span class="meme-num"><b>×4.3</b>6회</span>
+                        <span class="meme-mean">💬 밤마다 냉장고를 여는 자신을 놀리는 말</span></a>
+                </div>
+                <div class="meme-issues"><b>📰 화제</b><span>시국선언문</span><span>아스트라</span><span>총학생회</span></div>
+            </div>
+        </section>
+    </div>
+
+    <div>
+        <p class="shot-label">밈이 없는 날 (화제만 있음)</p>
+        <section class="card">
+            <a class="card-head" href="#">
+                <span class="card-icon is-memes" aria-hidden="true">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 14.5c1 1.3 2.2 2 3.5 2s2.5-.7 3.5-2"></path><path d="M9 9.5h.01M15 9.5h.01"></path></svg>
+                </span>
+                <span class="card-name">
+                    <span class="card-title">오늘의 밈</span>
+                    <span class="card-sub">새로 뜬 밈 없음 · 12:30 확인</span>
+                </span>
+                <span class="card-open">열기<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"></path></svg></span>
+            </a>
+            <div class="card-body">
+                <span class="empty">아직 새로 뜬 밈이 없어요</span>
+                <div class="meme-rows" style="margin-top:8px">
+                    <a class="meme-row" href="#"><span class="meme-rank">📈</span><span class="meme-term">흑인 사태</span><span class="meme-num">3일째 · 7회</span>
+                        <span class="meme-mean">💬 계속 뜨는 중</span></a>
+                </div>
+                <div class="meme-issues"><b>📰 화제</b><span>시국선언문</span><span>총학생회</span></div>
+            </div>
+        </section>
+    </div>
+</div>
+
+<div class="layout">
+    <p class="shot-label">기본 배치 (넓은 화면, 12칸) — 이미 배치를 바꾼 기기에서도 '주식' 카드 바로 다음에 끼워 넣음</p>
+    <div class="grid">
+        <div style="grid-column: span 7">키워드 게시판</div><div style="grid-column: span 5">전기차 vs 내연기관</div>
+        <div style="grid-column: span 7">주식 · NAS 상태</div><div style="grid-column: span 5" class="is-new">오늘의 밈 (새로)</div>
+        <div style="grid-column: span 7">수집 통계</div><div style="grid-column: span 5">아파트 실거래가</div>
+        <div style="grid-column: span 12">게시판별 인기글</div>
+        <div style="grid-column: span 5">게임</div><div style="grid-column: span 7">에펨코리아 바로가기</div>
+    </div>
+</div>
+</body>
+</html>

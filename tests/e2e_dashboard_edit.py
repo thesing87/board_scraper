@@ -86,7 +86,7 @@ try:
     print('DRAG OK')
 
     # 방향키로도 이동
-    for _ in range(4):   # 사이의 숨은 칸(주식·시스템)과 통계를 지나 게시판 앞으로
+    for _ in range(5):   # 사이의 숨은 칸(주식·시스템), 오늘의 밈, 통계를 지나 게시판 앞으로
         el('#card-apt .card-grip').send_keys(Keys.ARROW_LEFT); time.sleep(.2)
     assert order() == ['card-ev', 'card-apt', 'card-board'], order()
 

@@ -219,6 +219,38 @@ async function loadApt() {
 }
 
 // ==========================================
+// 오늘의 밈 카드: 급상승 밈 3개와 뜻 한 줄, 밈이 아니라고 갈린 말(화제)은 이름만. 밈 계산은 무거워 5분마다만 받음
+// ==========================================
+const MEMES_EVERY_MS = 5 * 60 * 1000;
+let memesAt = 0;
+async function loadMemes() {
+    if (Date.now() - memesAt < MEMES_EVERY_MS) return;
+    try {
+        const d = await getJSON('/api/memes');
+        memesAt = Date.now();
+        const status = d.status || {};
+        const checked = (d.sources || []).map(s => (status[s.key] || {}).at || '').sort().pop();
+        const hot = (d.hot || []).slice(0, 3), issues = (d.issues || []).slice(0, 3);
+        $('memes-sub').textContent = (hot.length ? `급상승 ${d.hot.length}개` : '새로 뜬 밈 없음') + (checked ? ` · ${checked.slice(11, 16)} 확인` : '');
+        const link = `/memes/#${d.day}`;
+        const mean = n => !n || !n.meaning ? '' : `<span class="meme-mean">💬 ${esc(n.meaning)}${n.sure ? '' : ' <span class="low">· 추정</span>'}</span>`;
+        const rows = hot.length
+            ? hot.map((m, i) => `<a class="meme-row" href="${link}"><span class="meme-rank">${i + 1}</span>`
+                + `<span class="meme-term">${esc(m.term)}${m.new ? '<span class="tag-new">새로</span>' : ''}</span>`
+                + `<span class="meme-num"><b>×${m.ratio}</b>${m.count}회</span>${mean(m.note)}</a>`)
+            : (d.continuing || []).slice(0, 2).map(c => `<a class="meme-row" href="${link}"><span class="meme-rank">📈</span>`
+                + `<span class="meme-term">${esc(c.term)}</span><span class="meme-num">${c.days}일째 · ${c.count}회</span>`
+                + (mean(c.note) || '<span class="meme-mean">계속 뜨는 중</span>') + '</a>');
+        $('memes-body').innerHTML = (hot.length ? '' : `<span class="empty meme-empty">${d.baseline_days ? '아직 새로 뜬 밈이 없어요' : '아직 비교할 기록을 모으는 중이에요'}</span>`)
+            + (rows.length ? `<div class="meme-rows">${rows.join('')}</div>` : '')
+            + (issues.length ? `<div class="meme-issues"><b>📰 화제</b>${issues.map(x => `<span>${esc(x.term)}</span>`).join('')}</div>` : '');
+    } catch (e) {
+        $('memes-sub').textContent = '불러오지 못했습니다';
+        $('memes-body').innerHTML = '<span class="empty">잠시 후 자동으로 다시 시도합니다</span>';
+    }
+}
+
+// ==========================================
 // 게시판별 인기글 카드: 최근 24시간 동안 게시판마다 추천+댓글이 많은 글 3개 (전체 보기는 키워드 게시판의 '인기글')
 // ==========================================
 const countText = v => num(String(v || 0).replace(/[^\d]/g, '') || 0);
@@ -554,10 +586,10 @@ const LAYOUT_KEY = 'dashboard_layout_v1';
 const COLUMNS = 12;
 const MIN_COLUMNS = 3;
 const DEFAULT_LAYOUT = [{ id: 'card-board', w: 7, h: null }, { id: 'card-ev', w: 5, h: null }, 
-                        { id: 'card-stocks', w: 7, h: null }, { id: 'card-system', w: 7, h: null },
+                        { id: 'card-stocks', w: 7, h: null }, { id: 'card-memes', w: 5, h: null }, { id: 'card-system', w: 7, h: null },
                         { id: 'card-stats', w: 7, h: null }, { id: 'card-apt', w: 5, h: null }, { id: 'card-popular', w: 12, h: null },
                         { id: 'card-games', w: 5, h: null }, { id: 'card-fmlinks', w: 7, h: null }];
-const NEW_CARDS = ['card-stocks'];
+const NEW_CARDS = ['card-stocks', 'card-memes'];
 const MIN_HEIGHT = 120, MAX_HEIGHT = 1200, HEIGHT_STEP = 10;
 const narrowScreen = window.matchMedia('(max-width: 820px)');
 const grid = $('dash-grid');
@@ -888,7 +920,7 @@ function renderGames() {
 // 카드 내용을 새로 그린 뒤에는 최소 높이(내용 높이)가 달라질 수 있어 높이를 다시 맞춤
 function loadAll() {
     renderGames();
-    return Promise.all([loadBoard(), loadStocks(), loadSystem(), loadPopular(), loadApt()]).then(applyLayout);
+    return Promise.all([loadBoard(), loadStocks(), loadSystem(), loadPopular(), loadApt(), loadMemes()]).then(applyLayout);
 }
 
 renderClock();
