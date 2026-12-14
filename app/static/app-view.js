@@ -499,7 +499,7 @@ function renderCommunityBest(keepScroll) {
             const id = youtubeId(p.link);
             return `
         <a class="community-row is-video" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">
-            ${id ? `<img class="community-thumb" src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy">` : '<span class="community-thumb"></span>'}
+            ${id ? `<img class="community-thumb" src="https://i.ytimg.com/vi/${esc(id)}/hqdefault.jpg" alt="" loading="lazy">` : '<span class="community-thumb"></span>'}
             <span class="community-main"><span class="community-title">${esc(p.title)}</span>${meta(p)}</span>
         </a>`;
         }
@@ -526,13 +526,14 @@ function renderCommunityBest(keepScroll) {
         const posts = cat ? c.posts.filter(p => p.category === cat) : c.posts;
         const shown = open ? posts : posts.slice(0, COMMUNITY_SHOW);
         return `
-        <section class="popular-card" aria-label="${esc(c.name)}">
+        <section class="popular-card${isYt ? ' is-wide' : ''}" aria-label="${esc(c.name)}">
             <div class="popular-card-head">
                 <h2 class="popular-board">${esc(c.name)} <span class="community-count">${posts.length.toLocaleString('ko-KR')}개</span></h2>
                 <a class="link-btn popular-more" href="${esc(c.home)}" target="_blank" rel="noopener noreferrer">사이트에서 보기${ICONS.next}</a>
             </div>
             ${isYt ? catChips(c, cat) : ''}
-            ${c.key === 'youtube_shorts' ? `<div class="community-shorts">${shown.map(p => row(p, c)).join('')}</div>` : shown.map(p => row(p, c)).join('')}
+            ${c.key === 'youtube_shorts' ? `<div class="community-shorts">${shown.map(p => row(p, c)).join('')}</div>`
+                : c.key === 'youtube' ? `<div class="community-videos">${shown.map(p => row(p, c)).join('')}</div>` : shown.map(p => row(p, c)).join('')}
             ${!open && posts.length > COMMUNITY_SHOW ? `<button class="community-more" data-action="community-more" data-key="${esc(c.key)}">${(posts.length - COMMUNITY_SHOW).toLocaleString('ko-KR')}개 더 보기</button>` : ''}
         </section>`;
     };
