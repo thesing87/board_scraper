@@ -106,6 +106,7 @@ import karaoke
 import apt_trades
 import fm_digest
 import memes
+import community_preview
 from fm_archive import parse_archive
 from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
@@ -547,6 +548,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 except ValueError:
                     day = None
                 self._send_data(200, memes.community_best(day))
+            elif pure_path == '/api/community-preview':
+                # 커뮤니티 베스트에서 글을 누르면 그 글 하나만 읽어 사진·본문 앞부분·추천·댓글 수 (디시·오유 글 주소만)
+                self._send_data(200, community_preview.preview(query.get('link', [''])[0]))
+            elif pure_path == '/api/community-image':
+                # 미리보기 사진 중계 (디시·오유 사진 주소만, 원래 사이트에서 연 것처럼 받아 보냄)
+                got = community_preview.fetch_image(query.get('u', [''])[0])
+                if not got:
+                    self._send_json(404, False, '사진을 받지 못했습니다')
+                else:
+                    self._send_body(200, got[0], got[1], cache_control='private, max-age=86400')
             elif pure_path == '/api/apt':
                 # 아파트 실거래가: 관심 단지마다 최근 거래·직전 대비·최고가 대비·추이 (대시보드 카드와 /apt/ 목록)
                 self._send_data(200, {'configured': apt_trades.configured(), 'status': apt_store.sync_status(),

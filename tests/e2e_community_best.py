@@ -11,7 +11,7 @@ from datetime import date, timedelta
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', DDNS_URL='https://example.test')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server, memes
+import storage, web_server, memes, community_preview as cp
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
@@ -48,6 +48,38 @@ assert memes.community_best('2999-01-01')['day'] == D(0)
 assert 'baseball_best' not in memes.COUNTED_SOURCES and 'baseball_best' not in [x['key'] for x in memes.analyze()['sources']]
 assert 'baseball_best' in [x['key'] for x in memes.DC_SOURCES]
 print('커뮤니티 베스트 자료 통과')
+
+# ---- 미리보기: 주소 거르기, 디시·오유 글 읽기, 사진 형식
+assert cp.page_kind('https://gall.dcinside.com/board/view/?id=dcbest&no=1') == 'dc' and cp.page_kind('https://www.todayhumor.co.kr/board/view.php?no=1') == 'ou'
+assert cp.page_kind('https://evil.test/?gall.dcinside.com') is None and cp.page_kind('file:///etc/passwd') is None
+assert cp.image_referer('https://dcimg6.dcinside.co.kr/viewimage.php?id=1') == 'https://gall.dcinside.com/'
+assert cp.image_referer('http://thimg.todayhumor.co.kr/upfile/a.jpg') == 'https://www.todayhumor.co.kr/'
+assert cp.image_referer('http://127.0.0.1/a.png') is None and cp.image_referer('https://dcinside.co.kr.evil.test/a.png') is None
+assert cp.fetch_image('http://127.0.0.1/a.png') is None
+assert cp.sniff_image(b'\xff\xd8\xff\xe0xx') == 'image/jpeg' and cp.sniff_image(b'GIF89a') == 'image/gif' and cp.sniff_image(b'<svg') is None
+dc = cp.parse_dc('''<div class="write_div"><p>첫 줄</p><p>둘째   줄 - dc official App</p><img src="//dcimg6.dcinside.co.kr/viewimage.php?id=1">
+<img class="lazy" src="loading.gif" data-original="https://dcimg8.dcinside.co.kr/viewimage.php?id=2"><img src="https://evil.test/x.png">
+<video data-src="https://dcimg6.dcinside.co.kr/viewimage.php?id=3"></video></div><span class="up_num">1,234</span><span class="gall_comment">댓글 56</span>''')
+assert dc['text'] == '첫 줄 둘째 줄' and dc['votes'] == 1234 and dc['comments'] == 56, dc
+assert dc['images'] == ['https://dcimg6.dcinside.co.kr/viewimage.php?id=1', 'https://dcimg8.dcinside.co.kr/viewimage.php?id=2',
+                        'https://dcimg6.dcinside.co.kr/viewimage.php?id=3'], dc['images']
+ou = cp.parse_ou('''<div class="writerInfoContents"><div>추천 : <span class='view_ok_nok'>14</span></div><div>댓글 : 10개</div></div>
+<div class="viewContent"><div>오유 본문</div><img src="http://thimg.todayhumor.co.kr/upfile/a.jpg"></div>''')
+assert ou == {'text': '오유 본문', 'images': ['http://thimg.todayhumor.co.kr/upfile/a.jpg'], 'videos': 0, 'votes': 14, 'comments': 10}, ou
+fetched = []
+def fake_fetch(link, kind):
+    fetched.append(link)
+    if link.endswith('/dy'):
+        return {'deleted': True}
+    return {'text': '미리 본 본문 ' + link[-3:], 'images': [f'https://dcimg1.dcinside.co.kr/viewimage.php?id={i}' for i in range(5)],
+            'videos': 1, 'votes': 7, 'comments': 3}
+cp._fetch, cp.PAGE_HOSTS['example.test'] = fake_fetch, 'dc'
+p = cp.preview('https://example.test/dcbest/d14')
+assert p['image_total'] == 5 and len(p['images']) == 3 and p['images'][0].startswith('/api/community-image?u=https%3A%2F%2Fdcimg1')
+cp.preview('https://example.test/dcbest/d14')
+assert fetched == ['https://example.test/dcbest/d14']   # 한 번 읽은 글은 잠시 저장
+assert cp.preview('https://evil.test/x') == {'error': '미리보기를 지원하지 않는 주소'}
+print('미리보기 자료 통과')
 
 with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
@@ -86,8 +118,20 @@ try:
     assert js(cards_js) == [['디시 실베 16개', 10], ['싱갤 개념글 1개', 1], ['야갤 개념글 2개', 2], ['오유 유머베스트 1개', 1], ['유튜브 인기 동영상 1개', 1]], js(cards_js)
     assert txt('.community-days b') == '오늘' and js("return document.querySelector('.community-days [aria-label=다음날]').disabled")
     assert '5곳 21개' in txt('.feed-sub'), txt('.feed-sub')
-    first = js("const a = document.querySelector('.community-row'); return [a.target, a.getAttribute('href'), a.textContent.replace(/\\s+/g, ' ').trim()]")
-    assert first == ['_blank', 'https://example.test/dcbest/dy', '13:00 야갤실베에 올라간 야구 글'], first
+    first = js("const a = document.querySelector('.community-row'); return [a.tagName, a.dataset.link, a.querySelector('.community-title').textContent, a.querySelector('.community-meta').textContent]")
+    assert first == ['BUTTON', 'https://example.test/dcbest/dy', '실베에 올라간 야구 글', '13:00야갤'], first
+    # 누르면 미리보기 (사진 3장 + 나머지 수, 본문, 추천·댓글·영상), 다시 누르면 접힘, 삭제된 글은 안내
+    js("document.querySelectorAll('.community-row')[1].click()")
+    wait(lambda: js("return document.querySelectorAll('.community-preview img').length") == 3)
+    assert txt('.community-pv-moreimg') == '+2장' and txt('.community-pv-text') == '미리 본 본문 d14'
+    assert txt('.community-pv-foot span') == '추천 7 · 댓글 3 · 영상 1개'
+    assert js("return document.querySelector('.community-orig').getAttribute('href')") == 'https://example.test/dcbest/d14'
+    assert js("return document.querySelectorAll('.community-row')[1].getAttribute('aria-expanded')") == 'true'
+    js("document.querySelectorAll('.community-row')[1].click()")
+    assert not js("return document.querySelector('.community-preview')")
+    js("document.querySelector('.community-row').click()")
+    wait(lambda: txt('.community-pv-note') == '삭제된 글이에요.')
+    js("document.querySelector('.community-row').click()")
     assert txt('.popular-card:nth-child(3) .community-via') == '실베'
     assert txt('.community-more') == '6개 더 보기'
     js("document.querySelector('.community-more').click()")
