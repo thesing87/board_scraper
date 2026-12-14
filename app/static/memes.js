@@ -1,7 +1,7 @@
 'use strict';
 
 // 오늘의 밈 화면: 날짜(#YYYY-MM-DD, 없으면 오늘)의 급상승 말 → 그 말이 들어간 글 링크.
-// 서버(memes.py)가 디시 실베 제목을 모아 계산한 것을 /api/memes에서 받아 그리기만 함. 오늘은 5분마다 새로 받음
+// 서버(memes.py)가 디시 실베·싱갤 개념글 제목을 모아 계산한 것을 /api/memes에서 받아 그리기만 함. 오늘은 5분마다 새로 받음
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const WEEK = '일월화수목금토';
@@ -73,16 +73,20 @@ function render() {
     $('day-today').hidden = !isToday;
     $('prev').disabled = !d.oldest || d.day <= d.oldest;
     $('next').disabled = d.day >= d.today;
-    const st = (d.status || {}).dcbest || {};
-    $('day-stat').innerHTML = `디시 실베 제목 <b>${d.titles.toLocaleString('ko-KR')}</b>개`
-        + (d.trend_count ? ` · 구글 트렌드 ${d.trend_count}개` : '')
+    // 마지막 확인: 디시 목록 중 가장 늦게 확인한 것, 실패는 디시 목록 중 하나라도
+    const dcStatus = (d.sources || []).map(x => ({ ...((d.status || {})[x.key] || {}), name: x.name })).filter(x => x.at);
+    const st = dcStatus.reduce((a, b) => (a.at || '') > b.at ? a : b, {});
+    const failed = dcStatus.find(x => x.error);
+    $('day-stat').innerHTML = `제목 <b>${d.titles.toLocaleString('ko-KR')}</b>개`
+        + (d.sources || []).filter(x => x.count).map(x => ` · ${esc(x.name)} ${x.count.toLocaleString('ko-KR')}`).join('')
+        + (d.trend_count ? ` · 구글 트렌드 ${d.trend_count}` : '')
         + (d.baseline_days ? ` · 지난 ${d.baseline_days}일과 비교` : '')
         + (isToday && st.at ? ` · 마지막 확인 ${esc(st.at.slice(11, 16))}` : '');
 
     const notes = [];
     if (!d.baseline_days) notes.push('아직 비교할 지난 기록이 없어요. 하루치가 쌓이면 다음 날부터 급상승 말을 찾아요.');
     else if (d.baseline_days < d.rules.baseline_days) notes.push(`아직 기록이 ${d.baseline_days}일치라 결과가 부정확할 수 있어요.`);
-    if (isToday && st.error) notes.push(`마지막 모으기 실패 (${esc(st.at.slice(11, 16))}): ${esc(st.error)}`);
+    if (isToday && failed) notes.push(`${esc(failed.name)} 마지막 모으기 실패 (${esc(failed.at.slice(11, 16))}): ${esc(failed.error)}`);
     $('notice').hidden = !notes.length;
     $('notice').innerHTML = notes.join('<br>');
 
@@ -100,7 +104,7 @@ function render() {
         + d.near_miss.map(n => `<tr><td>${esc(n.term)}</td><td class="n">${n.count}</td><td class="n">${n.base_avg}</td><td class="n">×${n.ratio}</td><td class="why">${esc(n.why)}</td></tr>`).join('')
         + '</table>';
 
-    $('foot').textContent = '디시 실시간 베스트는 30분마다, 구글 트렌드는 3시간마다 확인해요 · 뉴스 퍼 온 글(속보·단독 등)은 세지 않아요';
+    $('foot').textContent = '디시 실시간 베스트·싱글벙글 개념글은 30분마다, 구글 트렌드는 3시간마다 확인해요 · 같은 제목은 한 번만, 뉴스 퍼 온 글(속보·단독 등)은 세지 않아요';
 }
 
 async function load(day) {
