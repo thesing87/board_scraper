@@ -86,11 +86,10 @@ function render() {
     const dcStatus = (d.sources || []).map(x => ({ ...((d.status || {})[x.key] || {}), name: x.name })).filter(x => x.at);
     const st = dcStatus.reduce((a, b) => (a.at || '') > b.at ? a : b, {});
     const failed = dcStatus.find(x => x.error);
-    // 뒤늦게 넣은 곳(루리웹·유튜브) 중 아직 기록이 짧아 세지 않는 곳
-    const late = key => { const x = (d.late || {})[key]; return x && !x.counted ? x : null; };
     $('day-stat').innerHTML = `제목 <b>${d.titles.toLocaleString('ko-KR')}</b>개`
         + (d.sources || []).filter(x => x.count).map(x => ` · ${esc(x.name)} ${x.count.toLocaleString('ko-KR')}`
-                        + (late(x.key) ? ` <span class="wait" title="지난 기록이 쌓이면 순위 계산에 넣어요. 그전에는 디시에서 뜬 말에 글만 같이 보여 줘요.">(${late(x.key).wait_days}일 뒤부터 계산)</span>` : '')).join('')
+            // 유튜브는 기록이 14일 쌓이기 전엔 세지 않고 영상만 같이 보여 줌
+            + (x.key === 'youtube' && d.youtube && !d.youtube.counted ? ` <span class="wait" title="지난 기록이 ${d.rules.baseline_days}일 쌓이면 순위 계산에 넣어요. 그전에는 디시에서 뜬 말에 영상만 같이 보여 줘요.">(${d.youtube.wait_days}일 뒤부터 계산)</span>` : '')).join('')
         + (d.trend_count ? ` · 구글 트렌드 ${d.trend_count}` : '')
         + (d.baseline_days ? ` · 지난 ${d.baseline_days}일과 비교` : '')
         + (isToday && st.at ? ` · 마지막 확인 ${esc(st.at.slice(11, 16))}` : '');
