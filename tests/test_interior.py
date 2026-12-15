@@ -130,7 +130,9 @@ for bad in ({'kind': 'oak'}, {'s': 9}, {'c': 7}, {'id': d['items'][0]['id']}, {'
 # ---- 여러 방: 방 목록·트인 곳·평면도 그림 자리, 칸막이 문짝·방 사이 벽 표시는 그대로 남김
 d = copy.deepcopy(PLAN)
 d['room']['rooms'] = [{'id': 70, 'name': ' 거실 ', 'kind': 'room', 'x': 0, 'z': 0, 'w': 400, 'd': 350, 'extra': 1},
-                      {'id': 71, 'name': '복도', 'kind': 'hall', 'x': 400, 'z': 0, 'w': 120, 'd': 350}]
+                      {'id': 71, 'name': '복도', 'kind': 'hall', 'x': 400, 'z': 0, 'w': 120, 'd': 350},
+                      {'id': 72, 'name': '현관', 'kind': 'entry', 'x': 400, 'z': 350, 'w': 160, 'd': 140},
+                      {'id': 73, 'name': '팬트리', 'kind': 'pantry', 'x': 0, 'z': 350, 'w': 120, 'd': 150}]
 d['room']['open'] = ['70-71', '70-71']
 d['room']['under'] = {'x': 200, 'z': 175, 'w': 820.5, 'rot': 90, 'op': 0.4, 'on': False}
 d['parts'][0].update(dk='door', dside=-1, dlo=False, rj='70-71')

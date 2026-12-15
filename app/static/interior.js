@@ -268,7 +268,7 @@ const along = (p, e) => (e.horiz ? p[0] - e.A[0] : p[1] - e.A[1]);
 function segDist(p, e) { const a = clamp(along(p, e), 0, e.len); return Math.hypot(p[0] - (e.A[0] + (e.horiz ? a : 0)), p[1] - (e.A[1] + (e.horiz ? 0 : a))); }
 // ───────── 여러 방 · 복도 (S.room.rooms: 방마다 네모 cm, S.room.open: 벽 없이 트인 두 방 '작은 번호-큰 번호') ─────────
 // 맞닿은 두 방 사이는 칸막이 벽(rj = 두 방)이 저절로 생기고 따라다님. 문은 그 벽의 문, 트임이면 벽 없음
-const RK = { room: { n: '방', w: 300, d: 300, c: '#e8d3b4' }, hall: { n: '복도', w: 120, d: 300, c: '#efe7da' }, bath: { n: '욕실', w: 200, d: 220, c: '#dfe7ec' }, bal: { n: '베란다', w: 150, d: 300, c: '#d9d6cf' } };
+const RK = { room: { n: '방', w: 300, d: 300, c: '#e8d3b4' }, hall: { n: '복도', w: 120, d: 300, c: '#efe7da' }, bath: { n: '욕실', w: 200, d: 220, c: '#dfe7ec' }, bal: { n: '베란다', w: 150, d: 300, c: '#d9d6cf' }, entry: { n: '현관', w: 160, d: 140, c: '#c9c8c2' }, pantry: { n: '팬트리', w: 120, d: 150, c: '#e8d3b4' } };
 const jKey = (a, b) => Math.min(a, b) + '-' + Math.max(a, b);
 const inRect = (q, x, z, pad = 0) => x >= q.x - pad && x <= q.x + q.w + pad && z >= q.z - pad && z <= q.z + q.d + pad;
 // 맞닿은 변: v = 세로 선(x = c, z a..b), h = 가로 선(z = c, x a..b)
@@ -869,11 +869,12 @@ function buildRoom() {
   ceilM.rotation.x = -Math.PI / 2; ceilM.position.y = H; ceilM.visible = view === 'walk'; roomG.add(ceilM);
   const floor = new THREE.Mesh(fgeo, new THREE.MeshPhysicalMaterial({ map: ft.tex, roughness: ft.rough, clearcoat: 0.55, clearcoatRoughness: 0.28 }));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; roomG.add(floor);
-  // 욕실·베란다 바닥은 타일
+  // 욕실·베란다·현관 바닥은 타일 (현관은 회색 돌)
+  const TILE = { bath: '#ffffff', bal: '#d6d2ca', entry: '#a9a8a2' };
   for (const q of S.room.rooms) {
-    if (q.kind !== 'bath' && q.kind !== 'bal') continue;
+    if (!TILE[q.kind]) continue;
     const tt = floorTex('tile'), tx = tt.tex.clone(); tx.needsUpdate = true; tx.repeat.set(q.w / 100 / tt.size, q.d / 100 / tt.size);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(q.w / 100, q.d / 100), new THREE.MeshStandardMaterial({ map: tx, roughness: tt.rough, color: q.kind === 'bal' ? '#d6d2ca' : '#ffffff' }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(q.w / 100, q.d / 100), new THREE.MeshStandardMaterial({ map: tx, roughness: tt.rough, color: TILE[q.kind] }));
     m.rotation.x = -Math.PI / 2; m.position.set(sx(q.x + q.w / 2), 0.0015, sz(q.z + q.d / 2)); m.receiveShadow = true; roomG.add(m);
   }
   grassTex.repeat.set(30, 30);
@@ -2185,7 +2186,7 @@ function roomName(kind) {
   if (!names.has(base)) return base;
   let i = 2; while (names.has(base + ' ' + i)) i++; return base + ' ' + i;
 }
-// 고른 방의 그쪽 변에 붙이기 (복도는 그 변 길이만큼 폭 120cm). 방·욕실·베란다는 사이에 문, 복도는 트임
+// 고른 방의 그쪽 변에 붙이기 (복도는 그 변 길이만큼 폭 120cm). 복도·현관은 트임, 나머지는 사이에 문
 function attachRoom(side) {
   const s = selR(); if (!s) return;
   const kind = $('rKind').value, K = RK[kind], horiz = side === 'l' || side === 'r';
@@ -2209,9 +2210,13 @@ function attachRoom(side) {
       const on = horiz ? Math.abs(x - fixed - (side === 'l' ? w : 0)) < 1 && z >= q.z && z <= q.z + q.d : Math.abs(z - fixed - (side === 't' ? d : 0)) < 1 && x >= q.x && x <= q.x + q.w;
       if (on) m[0] = [x + sh[0], z + sh[1]];
     }
-    S.room.rooms.push(q); if (kind === 'hall') S.room.open.push(key);
+    if (kind === 'entry') {  // 현관: 현관문을 새 현관의 바깥 벽 가운데로
+      const i = S.openings.findIndex(o => o.type === 'door');
+      if (i >= 0 && pts[i]) pts[i] = [{ l: [q.x, q.z + q.d / 2], r: [q.x + q.w, q.z + q.d / 2], t: [q.x + q.w / 2, q.z], b: [q.x + q.w / 2, q.z + q.d] }[side], null];
+    }
+    S.room.rooms.push(q); if (kind === 'hall' || kind === 'entry') S.room.open.push(key);
   });
-  if (kind !== 'hall') setJoint(key, 'door');
+  if (kind !== 'hall' && kind !== 'entry') setJoint(key, 'door');
   selRoom = q.id; fillRoom(); updateRoomUI();
   toast(`${q.name} 붙였어요 · 끌어 옮기고 ■로 크기를 바꿔요`);
 }

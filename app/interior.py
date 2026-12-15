@@ -31,7 +31,7 @@ SHAPES = ('rect', 'L', 'U')
 CUT_POS = ('fr', 'fl', 'br', 'bl', 'front', 'back', 'left', 'right')
 ROOMS_MAX = 40
 ROOM_NAME_MAX = 20
-ROOM_KINDS = ('room', 'hall', 'bath', 'bal')
+ROOM_KINDS = ('room', 'hall', 'bath', 'bal', 'entry', 'pantry')
 JOINT_RE = re.compile(r'^\d{1,10}-\d{1,10}$')
 # 평면도 그림 (따라 그리기용 밑그림): 도면 JSON과 따로 저장 (고칠 때마다 다시 보내지 않게)
 UNDER_BYTES_MAX = 3 * 1024 * 1024
