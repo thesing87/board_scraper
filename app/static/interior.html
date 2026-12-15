@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>3D 인테리어</title>
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230E7490'/%3E%3Cpath d='M8 15.5 16 9l8 6.5V24H8z' fill='none' stroke='white' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpath d='M13 24v-5h6v5' fill='none' stroke='white' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#F4F5F7">
+    <link rel="modulepreload" href="/vendor/three/three.module.min.js">
+    <link rel="stylesheet" href="/interior.css">
+    <link rel="stylesheet" href="/nav.css">
+    <script src="/nav.js" defer></script>
+    <script src="/interior.js" type="module"></script>
+</head>
+<body class="interior-page">
+    <!-- 3D 인테리어: 가계부 계정으로 로그인, 방·가구 배치 도면을 함께 씀 (interior.py) -->
+    <header class="site-top" data-no-share>
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <span class="site-top-mark" style="background:#0E7490" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7v9H3z"></path><path d="M9 20v-5h6v5"></path></svg></span>
+                <h1>3D 인테리어</h1>
+            </div>
+        </div>
+        <nav class="site-nav" data-current="interior"></nav>
+    </header>
+<div id="app">
+  <aside id="side">
+    <section class="card" id="planCard">
+      <h3>도면 <span id="planState" class="save-state"></span></h3>
+      <div class="row">
+        <select id="planSel" aria-label="도면 고르기"></select>
+      </div>
+      <div class="row plan-btns"><button id="planNew">+ 새 도면</button><button id="planRen">이름 바꾸기</button><button id="planDel" class="danger">지우기</button></div>
+      <form id="planForm" class="row hidden"><input id="planName" maxlength="30" placeholder="도면 이름 (예: 안방)"><button id="planOk" type="submit" class="primary">만들기</button><button id="planCancel" type="button">취소</button></form>
+      <p class="small" id="planWho"></p>
+    </section>
+
+    <section class="card">
+      <h3>방 모양 · 크기</h3>
+      <div class="row3">
+        <label>가로 (cm)<input type="number" id="rW" min="100" max="2000"></label>
+        <label>세로 (cm)<input type="number" id="rD" min="100" max="2000"></label>
+        <label>천장 (cm)<input type="number" id="rH" min="180" max="500"></label>
+      </div>
+      <div class="row">
+        <label>모양<select id="rShape"><option value="rect">네모</option><option value="L">ㄱ자</option><option value="U">ㄷ자</option></select></label>
+        <label id="rCutL">잘라낼 곳<select id="rCut"></select></label>
+      </div>
+      <div class="row3" id="rCutRow">
+        <label><span id="rCwL">잘라낼 가로</span><input type="number" id="rCw" min="30"></label>
+        <label><span id="rCdL">잘라낼 세로</span><input type="number" id="rCd" min="30"></label>
+        <label id="rCoL">홈 위치<input type="number" id="rCo" placeholder="가운데"></label>
+      </div>
+      <div class="row">
+        <label>바닥<select id="rFloor">
+          <option value="oak">원목</option><option value="light">밝은 원목</option><option value="tile">타일</option>
+        </select></label>
+        <label>벽 색<input type="color" id="rWall"></label>
+        <button id="rApply" class="primary">방 바꾸기</button>
+      </div>
+      <p class="small">가로·세로는 방 전체 바깥 크기예요. ㄱ자는 한 모서리를, ㄷ자는 한쪽 벽의 가운데를 잘라 내요. 방을 여러 칸으로 나누려면 아래 칸막이 벽을 세워요.</p>
+    </section>
+
+    <section class="card">
+      <h3>가구 넣기</h3>
+      <div class="row">
+        <label>종류<select id="aType"></select></label>
+        <label>이름<input id="aName" placeholder="비우면 종류 이름"></label>
+      </div>
+      <div class="row3">
+        <label>가로 (cm)<input type="number" id="aW" min="1"></label>
+        <label>깊이 (cm)<input type="number" id="aD" min="1"></label>
+        <label>높이 (cm)<input type="number" id="aH" min="1"></label>
+      </div>
+      <div class="row">
+        <label>색<input type="color" id="aC"></label>
+        <button id="aAdd" class="primary">방에 넣기</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>문 · 창문 · 베란다</h3>
+      <div class="row">
+        <label>종류<select id="nType"><option value="door">문</option><option value="window">창문</option><option value="balcony">베란다 입구</option></select></label>
+        <label>벽<select id="nWall"><option value="back">뒷벽</option><option value="front">앞벽</option><option value="left">왼쪽 벽</option><option value="right">오른쪽 벽</option></select></label>
+      </div>
+      <div class="row3">
+        <label>폭 (cm)<input type="number" id="nW" min="30"></label>
+        <label>높이 (cm)<input type="number" id="nH" min="30"></label>
+        <label>바닥에서<input type="number" id="nS" min="0"></label>
+      </div>
+      <div class="row"><button id="nAdd" class="primary">벽에 넣기</button></div>
+      <ul id="olist" class="list"></ul>
+    </section>
+
+    <section class="card hidden" id="openPanel">
+      <h3><span id="oTitle">선택한 문</span> <span id="oState"></span></h3>
+      <div class="row">
+        <label>벽<select id="oWall"><option value="back">뒷벽</option><option value="front">앞벽</option><option value="left">왼쪽 벽</option><option value="right">오른쪽 벽</option></select></label>
+        <label><span id="oXl">왼쪽 벽에서</span><input type="number" id="oX" step="any"></label>
+      </div>
+      <div class="row3">
+        <label>폭 (cm)<input type="number" id="oW" min="30"></label>
+        <label>높이 (cm)<input type="number" id="oH" min="30"></label>
+        <label>바닥에서<input type="number" id="oS" min="0"></label>
+      </div>
+      <div class="row" id="oSwingRow"><label>열리는 방향<select id="oSwing">
+        <option value="in-left">방 안쪽으로 · 경첩 왼쪽</option><option value="in-right">방 안쪽으로 · 경첩 오른쪽</option>
+        <option value="out-left">바깥으로 · 경첩 왼쪽</option><option value="out-right">바깥으로 · 경첩 오른쪽</option>
+      </select></label></div>
+      <div class="row"><button id="oDel" class="danger">삭제</button></div>
+      <p class="small">벽을 따라 끌면 옮겨지고, 다른 벽 쪽으로 끌면 그 벽으로 넘어가요. 위치는 벽 모서리에서 문틀까지 거리예요. 경첩 왼쪽·오른쪽은 방 안에서 그 벽을 볼 때 기준이에요.</p>
+    </section>
+
+    <section class="card">
+      <h3>칸막이 벽 (방 나누기)</h3>
+      <div class="row">
+        <label>방향<select id="pAxis"><option value="v">세로 (앞뒤로 긴 벽)</option><option value="h">가로 (좌우로 긴 벽)</option></select></label>
+        <label><span id="pAtL">왼쪽 벽에서</span><input type="number" id="pAt"></label>
+      </div>
+      <div class="row3">
+        <label><span id="pA0L">뒷벽에서</span><input type="number" id="pA0" min="0"></label>
+        <label>길이 (cm)<input type="number" id="pLen" min="20"></label>
+        <label>문 구멍 폭<input type="number" id="pDw" min="0"></label>
+      </div>
+      <div class="row"><button id="pAdd" class="primary">벽 세우기</button></div>
+      <ul id="plist" class="list"></ul>
+    </section>
+
+    <section class="card hidden" id="partPanel">
+      <h3>선택한 칸막이 벽</h3>
+      <div class="row">
+        <label>방향<select id="qAxis"><option value="v">세로 (앞뒤로 긴 벽)</option><option value="h">가로 (좌우로 긴 벽)</option></select></label>
+        <label><span id="qAtL">왼쪽 벽에서</span><input type="number" id="qAt" step="any"></label>
+      </div>
+      <div class="row3">
+        <label><span id="qA0L">뒷벽에서</span><input type="number" id="qA0" step="any"></label>
+        <label>길이 (cm)<input type="number" id="qLen" min="20"></label>
+        <label>두께 (cm)<input type="number" id="qT" min="5"></label>
+      </div>
+      <div class="row3">
+        <label>문 구멍 폭<input type="number" id="qDw" min="0"></label>
+        <label>문 구멍 위치<input type="number" id="qDo" step="any"></label>
+        <label>문 높이<input type="number" id="qDh" min="100"></label>
+      </div>
+      <div class="row"><button id="qDel" class="danger">삭제</button></div>
+      <p class="small">끌면 옮겨져요. 위치는 벽에서 칸막이 벽 면까지, 문 구멍 위치는 칸막이 벽 시작 끝에서 문 구멍까지 거리예요. 문 구멍 폭이 0이면 막힌 벽이에요.</p>
+    </section>
+
+    <section class="card hidden" id="selPanel">
+      <h3>선택한 가구 <span id="selState"></span></h3>
+      <div class="row"><label>이름<input id="sName"></label><label style="flex:0 0 70px">색<input type="color" id="sC"></label></div>
+      <div class="row3">
+        <label>가로 (cm)<input type="number" id="sW" min="1"></label>
+        <label>깊이 (cm)<input type="number" id="sD" min="1"></label>
+        <label>높이 (cm)<input type="number" id="sH" min="1"></label>
+      </div>
+      <div class="row3">
+        <label>왼쪽 벽에서<input type="number" id="sX" step="any"></label>
+        <label>뒷벽에서<input type="number" id="sZ" step="any"></label>
+        <label>바닥에서<input type="number" id="sY" min="0" step="any"></label>
+      </div>
+      <div class="row">
+        <label style="flex:0 0 76px">회전 (°)<input type="number" id="sR" step="15"></label>
+        <button id="rotL">↺ 90°</button><button id="rotR">↻ 90°</button>
+      </div>
+      <div class="row"><button id="dupBtn">복제</button><button id="delBtn" class="danger">삭제</button></div>
+      <p class="small">위치는 가구 바깥 모서리에서 벽까지 거리예요. TV·화분·상자는 TV장·책상 위로 끌면 그 위에 올라가요.</p>
+    </section>
+
+    <section class="card">
+      <h3>방에 있는 가구 <span id="cnt" class="small" style="margin:0"></span></h3>
+      <ul id="list" class="list"></ul>
+    </section>
+    <button id="resetBtn" style="width:100%">처음 예시로 되돌리기</button>
+    <p class="small">고치면 바로 서버에 저장돼요. 가계부 계정으로 들어온 사람 모두가 같은 도면을 함께 보고 고칠 수 있어요. 되돌리기도 저장돼요.</p>
+  </aside>
+
+  <main id="view">
+    <div id="stage"></div>
+    <div id="tools">
+      <div class="seg"><button data-view="top">위에서 보기</button><button data-view="3d" class="on">3D 보기</button><button data-view="walk">걸어 보기</button></div>
+      <div class="seg"><button id="undoBtn" title="되돌리기 (Ctrl+Z)" disabled>↶ 되돌리기</button><button id="redoBtn" title="다시 하기 (Ctrl+Y)" disabled>↷</button></div>
+      <div class="seg"><button id="tapeBtn">📏 줄자</button><button id="tapeClr" class="hidden">지우기</button></div>
+      <div class="seg"><span class="lb">격자</span>
+        <select id="grid"><option value="0">끔</option><option value="1">1cm</option><option value="5" selected>5cm</option><option value="10">10cm</option></select>
+        <label class="ck"><input type="checkbox" id="magnet" checked>자석</label>
+      </div>
+    </div>
+    <div id="walkPad" class="hidden"><span></span><button data-k="f">▲</button><span></span><button data-k="tl">↺</button><button data-k="b">▼</button><button data-k="tr">↻</button></div>
+    <div id="conflict" class="conflict hidden" role="alert">다른 사람이 이 도면을 먼저 고쳤어요.
+      <button id="cfLoad">그 사람 것 불러오기</button><button id="cfKeep" class="primary">내 것으로 덮어쓰기</button></div>
+    <div id="hint"><b>끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 (Shift 1°씩) · <b>끄는 중 휠</b> 15° · <b>R</b> 90° · <b>Delete</b> 삭제 · 빈 곳 끌기 = 화면 돌리기</div>
+  </main>
+</div>
+
+<div id="auth" class="auth-wrap hidden">
+  <form id="loginForm" class="card auth" autocomplete="on">
+    <b>가계부 계정으로 로그인</b>
+    <input id="loginName" name="username" autocomplete="username" placeholder="이름" maxlength="20">
+    <input id="loginPw" type="password" autocomplete="current-password" placeholder="비밀번호">
+    <button type="submit" class="primary">로그인</button>
+    <p class="small">도면은 가계부 식구와 함께 써요. 처음이면 <a href="/ledger/">가계부</a>에서 가입을 요청해 주세요.</p>
+    <p class="msg" id="authMsg" role="alert"></p>
+  </form>
+</div>
+</body>
+</html>

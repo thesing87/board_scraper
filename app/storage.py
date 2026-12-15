@@ -549,6 +549,17 @@ def _create_schema(conn):
             orig_size  INTEGER
         );
         CREATE INDEX IF NOT EXISTS idx_memo_photos_memo ON memo_photos(memo_id);
+        -- 3D 인테리어 도면 (interior.py, /interior/): 가계부 계정으로 함께 씀. data는 방·가구·문·칸막이 벽 JSON, rev는 고칠 때마다 1씩
+        CREATE TABLE IF NOT EXISTS interior_plans (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            name       TEXT NOT NULL,
+            data       TEXT NOT NULL,
+            rev        INTEGER NOT NULL DEFAULT 1,
+            created_by INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL,
+            updated_by INTEGER REFERENCES ledger_users(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
         -- 보낼 휴대폰 알림 (새 메모·체크리스트를 다 끝냄). 알림 스레드가 보내고 지움
         CREATE TABLE IF NOT EXISTS memo_outbox (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,

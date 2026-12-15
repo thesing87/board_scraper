@@ -1,0 +1,122 @@
+"""3D 인테리어 API (interior.py, /api/ledger/interior): 가계부 로그인이 있어야 하고, 도면은 가계부 식구 모두가 함께 씀.
+저장할 때 rev가 다르면(그사이 다른 사람이 고침) 409, force면 덮어씀. 화면에 그대로 그리는 값(색·종류·벽 이름)은 정해진 모양만.
+three.js는 /vendor/three/ 아래 .js만 내보냄"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: F401  (경로)
+import copy, tempfile, threading, socket, json, urllib.request, urllib.error
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
+    os.environ[name] = ''
+import storage, web_server, ledger, interior
+
+storage.init_db()
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = f'http://127.0.0.1:{port}'
+API = '/api/ledger/interior'
+
+
+def call(path, body=None, cookie=''):
+    r = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None,
+                               method='POST' if body is not None else 'GET',
+                               headers={'Content-Type': 'application/json', 'Cookie': cookie})
+    try:
+        with urllib.request.urlopen(r) as res:
+            return res.status, json.loads(res.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b'{}')
+
+
+def status(path):
+    try:
+        with urllib.request.urlopen(BASE + path) as res:
+            return res.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def login(name, password):
+    r = urllib.request.Request(BASE + '/api/ledger/session', data=json.dumps({'action': 'login', 'name': name, 'password': password}).encode(),
+                               method='POST', headers={'Content-Type': 'application/json'})
+    with urllib.request.urlopen(r) as res:
+        return (res.headers.get('Set-Cookie') or '').split(';')[0]
+
+
+PLAN = {
+    'room': {'w': 400, 'd': 350, 'h': 240, 'floor': 'oak', 'wall': '#F3EDE4', 'shape': 'L', 'cut': {'pos': 'fr', 'w': 150, 'd': 120, 'off': None}},
+    'nextId': 4,
+    'openings': [{'id': 1, 'type': 'door', 'wall': 'front2', 'off': 10, 'w': 90, 'h': 210, 'sill': 0, 'hinge': 'left', 'swing': 'in'}],
+    'items': [{'id': 2, 'type': 'tv', 'name': '  TV 55인치 ', 'w': 123, 'd': 25, 'h': 78, 'color': '#2a2d33', 'x': 15, 'z': 250, 'y': 45, 'rot': 90,
+               'yAuto': True, 'extra': 'x'}],
+    'parts': [{'id': 3, 'axis': 'v', 'at': 200, 'a0': 0, 'len': 150, 't': 10, 'dw': 80, 'doff': None, 'dh': 210}],
+}
+
+# ---- 로그인 없으면 거절, 페이지·three.js는 열림, 그 밖의 파일은 안 내보냄
+assert call(API)[0] == 401 and call(API, {'action': 'add', 'name': 'x', 'data': PLAN})[0] == 401
+assert status('/interior/') == 200 and status('/interior.js') == 200
+assert status('/vendor/three/three.module.min.js') == 200 and status('/vendor/three/addons/controls/OrbitControls.js') == 200
+for bad in ('/vendor/three/LICENSE', '/vendor/three/../../web_server.py', '/vendor/three/%2e%2e/x.js', '/vendor/other.js'):
+    assert status(bad) == 404, bad
+
+admin = login('임기범', 'Secr3t!')
+ledger.signup('예예', 'pw1234')
+ledger.approve(next(p['id'] for p in ledger.people()['pending'] if p['name'] == '예예'))
+yeye = login('예예', 'pw1234')
+
+# ---- 만들기: 모르는 칸은 빼고, 이름은 다듬고, 색은 소문자로
+st, r = call(API, {'action': 'add', 'name': ' 우리 집 ', 'data': PLAN}, admin)
+assert st == 200 and r['plan']['name'] == '우리 집' and r['plan']['rev'] == 1, r
+pid = r['plan']['id']
+st, r = call(f'{API}?id={pid}', cookie=yeye)   # 다른 식구도 봄
+assert st == 200 and [p['name'] for p in r['plans']] == ['우리 집'], r
+data = r['plan']['data']
+assert data['room']['wall'] == '#f3ede4' and data['items'][0]['name'] == 'TV 55인치' and 'extra' not in data['items'][0]
+assert data['items'][0]['yAuto'] is True and data['openings'][0]['wall'] == 'front2' and data['parts'][0]['doff'] is None
+
+# ---- 저장: rev가 맞으면 저장, 다르면 409, force면 덮어씀
+data['room']['w'] = 420
+st, r = call(API, {'action': 'save', 'id': pid, 'data': data, 'rev': 1}, yeye)
+assert st == 200 and r['rev'] == 2, r
+data['room']['w'] = 500
+assert call(API, {'action': 'save', 'id': pid, 'data': data, 'rev': 1}, admin)[0] == 409
+assert interior.get(pid)['data']['room']['w'] == 420
+st, r = call(API, {'action': 'save', 'id': pid, 'data': data, 'rev': 1, 'force': True}, admin)
+assert st == 200 and r['rev'] == 3 and interior.get(pid)['data']['room']['w'] == 500
+st, r = call(API, cookie=yeye)
+assert r['plans'][0]['updated_by'] == '임기범' and r['plans'][0]['rev'] == 3
+
+# ---- 화면에 그대로 그리는 값은 정해진 모양만
+def rejected(mutate):
+    d = copy.deepcopy(PLAN)
+    mutate(d)
+    return call(API, {'action': 'save', 'id': pid, 'data': d, 'rev': 3}, admin)[0] == 400
+
+assert rejected(lambda d: d['items'][0].update(color='red;background:url(x)'))
+assert rejected(lambda d: d['room'].update(wall='"><img src=x onerror=alert(1)>'))
+assert rejected(lambda d: d['items'][0].update(type='__proto__'))
+assert rejected(lambda d: d['openings'][0].update(wall='<b>'))
+assert rejected(lambda d: d['items'][0].update(w=float('inf')) or d)   # json.dumps → Infinity
+assert rejected(lambda d: d['items'][0].update(x=True))
+assert rejected(lambda d: d['items'].append(dict(d['items'][0])))     # 같은 번호 두 번
+assert rejected(lambda d: d.update(items=[d['items'][0]] * (interior.ITEMS_MAX + 1)))
+assert rejected(lambda d: d.update(room='x'))
+assert interior.get(pid)['rev'] == 3
+# 이름은 40자로 자름, nextId는 쓰인 번호보다 크게
+d = copy.deepcopy(PLAN); d['items'][0]['name'] = '가' * 60; d['nextId'] = 1
+assert call(API, {'action': 'save', 'id': pid, 'data': d, 'rev': 3}, admin)[0] == 200
+saved = interior.get(pid)['data']
+assert len(saved['items'][0]['name']) == interior.ITEM_NAME_MAX and saved['nextId'] == 4
+
+# ---- 이름 바꾸기 · 지우기 · 잘못된 요청
+assert call(API, {'action': 'rename', 'id': pid, 'name': '안방'}, yeye) == (200, {'success': True, 'name': '안방'})
+assert call(API, {'action': 'rename', 'id': pid, 'name': '  '}, yeye)[0] == 400
+assert call(API, {'action': 'nope'}, yeye)[0] == 400
+assert call(API, {'action': 'save', 'id': 'x', 'data': PLAN, 'rev': 1}, yeye)[0] == 400
+assert call(API, {'action': 'delete', 'id': pid}, yeye)[0] == 200
+assert call(f'{API}?id={pid}', cookie=yeye)[0] == 404 and call(API, cookie=yeye)[1]['plans'] == []
+assert call(API, {'action': 'save', 'id': pid, 'data': PLAN, 'rev': 1}, yeye)[0] == 400
+print('test_interior OK')

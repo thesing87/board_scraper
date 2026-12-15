@@ -102,6 +102,7 @@ import stock_alerts
 import stock_market
 import ledger_push
 import memo
+import interior
 import cards
 import karaoke
 import apt_trades
@@ -113,7 +114,7 @@ from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
 MAX_BODY_BYTES = 10 * 1024
 # 주소마다 더 큰 본문을 받는 곳: FM키워드 줄이 찾은 새 글 제목(found)을 보내는 바로가기 요청, 보고 있던 글 화면을 보내는 보관
-MAX_BODY_BYTES_BY_PATH = {'/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
+MAX_BODY_BYTES_BY_PATH = {'/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 512 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
 MAX_READ_IDS = 500
 MAX_QUERY_LENGTH = 50
 MAX_GROUP_NAME_LENGTH = 30
@@ -227,6 +228,10 @@ STATIC_FILES = {
     '/memes/': ('memes.html', 'text/html; charset=utf-8'),
     '/memes.js': ('memes.js', 'application/javascript; charset=utf-8'),
     '/memes.css': ('memes.css', 'text/css; charset=utf-8'),
+    # 3D 인테리어 (가계부 계정으로 함께 쓰는 방·가구 배치 도면, three.js는 /vendor/three/)
+    '/interior/': ('interior.html', 'text/html; charset=utf-8'),
+    '/interior.js': ('interior.js', 'application/javascript; charset=utf-8'),
+    '/interior.css': ('interior.css', 'text/css; charset=utf-8'),
     # 모든 페이지 공통 바로가기 메뉴
     '/nav.js': ('nav.js', 'application/javascript; charset=utf-8'),
     # 가계부·메모 사진 (원본 올리기·크게 보기 확대·받기)
@@ -522,9 +527,11 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path in ('/card', '/card/'):
                 # 예전 '카드 혜택 한도' 화면 → 카드 실적
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
-            elif pure_path in ('/board', '/ev', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks', '/karaoke', '/memes'):
+            elif pure_path in ('/board', '/ev', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
+            elif self.VENDOR_RE.fullmatch(pure_path):
+                self._serve_vendor(pure_path)
             elif pure_path in ('/index.html/board', '/index.html/board/'):
                 # DDNS_URL에 index.html이 붙어 있을 때 보낸 예전 알림 링크 (#post-ID는 브라우저가 그대로 넘겨 줌)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/board/'})
@@ -734,6 +741,19 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         extra = {'Content-Security-Policy': CONTENT_SECURITY_POLICY} if filename.endswith('.html') else None
         self._send_body(200, content, content_type, extra, cache_control=REVALIDATE, etag=etag, gzipped=gzipped)
 
+    # 그대로 가져다 쓰는 라이브러리 (app/static/vendor/, 지금은 3D 인테리어의 three.js만). 주소의 폴더·파일 이름 글자를 좁혀 밖으로 못 나가게
+    VENDOR_RE = re.compile(r'/vendor/three/(?:[A-Za-z0-9_-]+/){0,3}[A-Za-z0-9_.-]+\.js')
+
+    def _serve_vendor(self, pure_path):
+        rel = pure_path[len('/vendor/'):]
+        base = os.path.realpath(os.path.join(STATIC_DIR, 'vendor'))
+        path = os.path.realpath(os.path.join(base, *rel.split('/')))
+        if '..' in rel or not path.startswith(base + os.sep) or not os.path.isfile(path):
+            self.send_response(404)
+            self.end_headers()
+            return
+        self._serve_static(os.path.relpath(path, STATIC_DIR), 'application/javascript; charset=utf-8')
+
     def _serve_image(self, rel):
         """수집할 때 저장한 글 이미지 (images.py). 같은 주소의 파일은 바뀌지 않으므로 브라우저가 오래 보관하게 함"""
         found = image_file(rel)
@@ -785,6 +805,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/ledger/cards': ('_handle_cards', '카드 실적 처리'),
         '/api/ledger/stocks': ('_handle_stocks', '주식 처리'),
         '/api/ledger/karaoke': ('_handle_karaoke', '노래 녹음 처리'),
+        '/api/ledger/interior': ('_handle_interior', '3D 인테리어 도면 처리'),
     }
 
     def do_POST(self):
@@ -1532,6 +1553,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._send_data(200, {'user': user, **cards.state(user, query.get('month', [''])[0] or None)})
             except cards.CardError as e:
                 self._send_json(400, False, f'❌ {e}')
+        elif pure_path == '/api/ledger/interior':
+            # 3D 인테리어: 도면 목록, id가 있으면 그 도면 (방·가구 JSON)
+            plan_id = query.get('id', [''])[0]
+            try:
+                self._send_data(200, {'user': user, 'plans': interior.plans(),
+                                      **({'plan': interior.get(int(plan_id))} if plan_id.isdigit() else {})})
+            except interior.InteriorError as e:
+                self._send_json(404, False, f'❌ {e}')
         elif pure_path == '/api/ledger/memo':
             # 메모 탭: 지금 메모(또는 view=past 지난 메모)·사람들
             self._send_data(200, {'user': user, **memo.state(user, query.get('view', [''])[0] == 'past')})
@@ -2098,6 +2127,34 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         try:
             result = fn()
         except cards.CardError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        self._send_data(200, {'success': True, **(result or {})})
+
+    def _handle_interior(self):
+        """3D 인테리어 도면 (interior.py): {action: add {name, data} · save {id, data, rev, force} (rev가 다르면 409, force면 덮어씀)
+        · rename {id, name} · delete {id}}"""
+        user = self._ledger_user()
+        if not user:
+            return
+        b, action = self._body, self._body.get('action')
+        pid = b.get('id')
+        handlers = {
+            'add': lambda: {'plan': interior.add(user, b.get('name'), b.get('data'))},
+            'save': lambda: interior.save(user, pid, b.get('data'), b.get('rev'), b.get('force') is True),
+            'rename': lambda: interior.rename(user, pid, b.get('name')),
+            'delete': lambda: interior.delete(user, pid),
+        }
+        fn = handlers.get(action)
+        if not fn:
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        try:
+            result = fn()
+        except interior.InteriorConflict as e:
+            self._send_json(409, False, f'❌ {e}')
+            return
+        except interior.InteriorError as e:
             self._send_json(400, False, f'❌ {e}')
             return
         self._send_data(200, {'success': True, **(result or {})})
