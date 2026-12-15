@@ -32,7 +32,7 @@
     <div id="sheetHead">
       <div id="sheetGrip" role="button" tabindex="0" aria-label="설정 칸 높이 바꾸기"><i></i></div>
       <div id="sheetTabs" role="tablist">
-        <button data-t="plan" role="tab">도면</button><button data-t="room" role="tab">방</button><button data-t="items" role="tab">가구</button><button data-t="open" role="tab">문·창</button><button data-t="parts" role="tab">벽</button>
+        <button data-t="plan" role="tab">도면</button><button data-t="room" role="tab">방</button><button data-t="items" role="tab">가구</button><button data-t="open" role="tab">문·창</button><button data-t="parts" role="tab">벽</button><button data-t="out" role="tab">바깥</button>
       </div>
     </div>
     <div id="sideBody">
@@ -155,7 +155,20 @@
         <label>문 높이<input type="number" id="qDh" min="100"></label>
       </div>
       <div class="row"><button id="qDel" class="danger">삭제</button></div>
-      <p class="small">끌면 옮겨져요. 위치는 벽에서 칸막이 벽 면까지, 문 구멍 위치는 칸막이 벽 시작 끝에서 문 구멍까지 거리예요. 문 구멍 폭이 0이면 막힌 벽이에요.</p>
+      <p class="small">✥ 손잡이를 끌면 옮겨져요. 위치는 벽에서 칸막이 벽 면까지, 문 구멍 위치는 칸막이 벽 시작 끝에서 문 구멍까지 거리예요. 문 구멍 폭이 0이면 막힌 벽이에요.</p>
+    </section>
+
+    <section data-tab="out" class="card">
+      <h3>바깥 풍경 <span id="outCnt" class="small" style="margin:0"></span></h3>
+      <div class="row3"><button id="addPine">🌲 뾰족한 나무</button><button id="addRound">🌳 둥근 나무</button><button id="addBush">🌿 덤불</button></div>
+      <div class="row"><button id="outReset">처음 풍경으로</button><button id="outClear" class="danger">모두 지우기</button></div>
+      <p class="small">넣으면 방 둘레 빈 곳에 생겨요. 나무를 누르면 골라지고, ✥ 손잡이를 끌면 옮겨져요.</p>
+    </section>
+
+    <section data-tab="out" class="card hidden" id="outPanel">
+      <h3>선택한 <span id="outName"></span></h3>
+      <label>크기 <span id="tSv" class="small" style="margin:0"></span><input type="range" id="tS" min="30" max="250" step="5"></label>
+      <div class="row"><button id="tRot">45° 돌리기</button><button id="tDel" class="danger">삭제</button></div>
     </section>
 
     <section data-tab="items" class="card hidden" id="selPanel">

@@ -114,7 +114,7 @@ button.danger { color: var(--bad); }
   #sheetGrip { height: 20px; display: flex; align-items: center; justify-content: center; cursor: grab; }
   #sheetGrip i { width: 40px; height: 4px; border-radius: 4px; background: #C5CAD3; }
   #sheetTabs { display: flex; gap: 4px; padding: 0 10px 8px; }
-  #sheetTabs button { flex: 1; padding: 8px 0; font-size: 13.5px; border: 0; background: var(--surface-muted); border-radius: 9px; }
+  #sheetTabs button { flex: 1; padding: 8px 0; font-size: 13px; white-space: nowrap; border: 0; background: var(--surface-muted); border-radius: 9px; }
   #sheetTabs button.on { background: var(--accent); color: #fff; font-weight: 600; }
   #sideBody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column;
     padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
@@ -122,8 +122,8 @@ button.danger { color: var(--bad); }
   #sideBody > [data-tab] { display: none; }
   #side[data-tab=plan] #sideBody > [data-tab=plan], #side[data-tab=room] #sideBody > [data-tab=room],
   #side[data-tab=items] #sideBody > [data-tab=items], #side[data-tab=open] #sideBody > [data-tab=open],
-  #side[data-tab=parts] #sideBody > [data-tab=parts] { display: block; }
-  #selPanel, #openPanel, #partPanel { order: -1; }   /* 고른 것은 그 탭 맨 위 */
+  #side[data-tab=parts] #sideBody > [data-tab=parts], #side[data-tab=out] #sideBody > [data-tab=out] { display: block; }
+  #selPanel, #openPanel, #partPanel, #outPanel { order: -1; }   /* 고른 것은 그 탭 맨 위 */
   #hint { display: none; }
   #walkPad { bottom: 24px; }
 }

@@ -115,6 +115,17 @@ d = copy.deepcopy(PLAN); d['items'][0]['hidden'] = True; d['items'].append(dict(
 assert call(API, {'action': 'save', 'id': pid, 'data': d, 'rev': 4}, admin)[0] == 200
 saved = interior.get(pid)['data']
 assert saved['items'][0]['hidden'] is True and 'hidden' not in saved['items'][1]
+# 바깥 나무: 없으면 없는 채로, 있으면 모양 검사
+assert 'outside' not in saved
+d = copy.deepcopy(PLAN); d['outside'] = [{'id': 50, 'kind': 'pine', 'x': -200, 'z': -300.5, 's': 1.2, 'rot': 30, 'c': 2, 'extra': 1}]
+assert call(API, {'action': 'save', 'id': pid, 'data': d, 'rev': 5}, admin)[0] == 200
+saved = interior.get(pid)['data']
+assert saved['outside'] == [{'id': 50, 'kind': 'pine', 'x': -200, 'z': -300.5, 's': 1.2, 'rot': 30, 'c': 2}] and saved['nextId'] == 51
+d['outside'] = []
+assert call(API, {'action': 'save', 'id': pid, 'data': d, 'rev': 6}, admin)[0] == 200 and interior.get(pid)['data']['outside'] == []
+for bad in ({'kind': 'oak'}, {'s': 9}, {'c': 7}, {'id': d['items'][0]['id']}, {'x': '1'}):
+    d['outside'] = [dict({'id': 60, 'kind': 'bush', 'x': 0, 'z': 0}, **bad)]
+    assert call(API, {'action': 'save', 'id': pid, 'data': d, 'rev': 7}, admin)[0] == 400, bad
 
 # ---- 이름 바꾸기 · 지우기 · 잘못된 요청
 assert call(API, {'action': 'rename', 'id': pid, 'name': '안방'}, yeye) == (200, {'success': True, 'name': '안방'})

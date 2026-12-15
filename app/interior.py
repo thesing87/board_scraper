@@ -16,6 +16,8 @@ PLANS_MAX = 30
 ITEMS_MAX = 400
 OPENINGS_MAX = 80
 PARTS_MAX = 60
+OUTSIDE_MAX = 200
+OUTSIDE_KINDS = ('pine', 'round', 'bush')
 DATA_BYTES_MAX = 400 * 1024
 ITEM_NAME_MAX = 40
 SIZE_MAX = 5000          # cm, 가구·방 한 변의 상한 (50m)
@@ -119,12 +121,27 @@ def clean_data(d):
             't': _num(p.get('t', 10), 1, 100, '칸막이 두께'), 'dw': _num(p.get('dw', 0), 0, SIZE_MAX, '문 구멍 폭'),
             'doff': _opt_num(p.get('doff'), what='문 구멍 위치'), 'dh': _num(p.get('dh', 210), 0, 1000, '문 높이'),
         })
-    ids = [x['id'] for x in items + openings + parts]
+    # 바깥 나무·덤불: 없으면(옛 도면) 화면이 기본 풍경을 만들어 넣으므로, 빈 목록과 구분해 그대로 둠
+    outside = None
+    if 'outside' in d:
+        outside = []
+        for o in _list(d.get('outside'), OUTSIDE_MAX, '바깥 나무'):
+            c = o.get('c', 0)
+            outside.append({
+                'id': _id(o.get('id')), 'kind': _pick(o.get('kind'), OUTSIDE_KINDS, '나무 종류'),
+                'x': _num(o.get('x'), what='나무 위치'), 'z': _num(o.get('z'), what='나무 위치'),
+                's': _num(o.get('s', 1), 0.2, 4, '나무 크기'), 'rot': _num(o.get('rot', 0), -3600, 3600, '나무 방향'),
+                'c': _pick(c, (0, 1, 2, 3), '나무 색'),
+            })
+    ids = [x['id'] for x in items + openings + parts + (outside or [])]
     if len(set(ids)) != len(ids):
         raise InteriorError('같은 번호가 두 번 있어요.')
     next_id = d.get('nextId')
     next_id = max([_id(next_id) if next_id is not None else 1, *[i + 1 for i in ids]])
-    return {'room': room, 'nextId': next_id, 'openings': openings, 'items': items, 'parts': parts}
+    out = {'room': room, 'nextId': next_id, 'openings': openings, 'items': items, 'parts': parts}
+    if outside is not None:
+        out['outside'] = outside
+    return out
 
 
 def _name(v):
