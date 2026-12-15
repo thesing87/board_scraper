@@ -134,7 +134,9 @@ d['room']['rooms'] = [{'id': 70, 'name': ' 거실 ', 'kind': 'room', 'x': 0, 'z'
                       {'id': 72, 'name': '현관', 'kind': 'entry', 'x': 400, 'z': 350, 'w': 160, 'd': 140},
                       {'id': 73, 'name': '팬트리', 'kind': 'pantry', 'x': 0, 'z': 350, 'w': 120, 'd': 150},
                       {'id': 74, 'name': '드레스룸', 'kind': 'dress', 'x': 120, 'z': 350, 'w': 200, 'd': 180}]
-d['items'] = [dict(d['items'][0], id=75, type='syshelf', mode='rod'), dict(d['items'][0], id=76, type='syshelf', mode='<x>')]
+d['room']['rooms'].append({'id': 77, 'name': '주방', 'kind': 'kitchen', 'x': 320, 'z': 490, 'w': 300, 'd': 250})
+d['items'] = [dict(d['items'][0], id=75, type='syshelf', mode='rod'), dict(d['items'][0], id=76, type='syshelf', mode='<x>'),
+              dict(d['items'][0], id=78, type='kcab', mode='upper'), dict(d['items'][0], id=79, type='sink'), dict(d['items'][0], id=81, type='island')]
 d['room']['open'] = ['70-71', '70-71']
 d['room']['under'] = {'x': 200, 'z': 175, 'w': 820.5, 'rot': 90, 'op': 0.4, 'on': False}
 d['parts'][0].update(dk='door', dside=-1, dlo=False, rj='70-71', dd=True)
@@ -145,9 +147,9 @@ assert saved['room']['rooms'][0] == {'id': 70, 'name': '거실', 'kind': 'room',
 assert saved['room']['open'] == ['70-71'] and saved['room']['under'] == {'x': 200, 'z': 175, 'w': 820.5, 'rot': 90, 'op': 0.4, 'on': False}
 p0, p1 = saved['parts']
 assert p0['dk'] == 'door' and p0['dside'] == -1 and p0['dlo'] is False and p0['rj'] == '70-71' and p0['dd'] is True
-assert [(i['type'], i.get('mode')) for i in saved['items']] == [('syshelf', 'rod'), ('syshelf', None)]
+assert [(i['type'], i.get('mode')) for i in saved['items']] == [('syshelf', 'rod'), ('syshelf', None), ('kcab', 'upper'), ('sink', None), ('island', None)]
 assert 'dk' not in p1 and p1['dside'] == 1 and p1['dlo'] is True and 'rj' not in p1
-assert saved['nextId'] == 81
+assert saved['nextId'] == 82
 for bad in (lambda r: r.update(rooms=[]), lambda r: r['rooms'][0].update(kind='pool'), lambda r: r['rooms'][0].update(w=10),
             lambda r: r['rooms'].append(dict(r['rooms'][0])), lambda r: r.update(open=['1-2; drop']), lambda r: r['under'].update(rot=45)):
     dd = copy.deepcopy(d); bad(dd['room'])
