@@ -47,29 +47,43 @@
     </section>
 
     <section data-tab="room" class="card">
-      <h3>방 모양 · 크기</h3>
+      <h3>방 · 복도 <span id="rTot" class="small" style="margin:0"></span></h3>
+      <div class="row"><button id="rMode" class="primary">▦ 화면에서 방 고치기</button></div>
+      <div class="row">
+        <label>+로 붙일 것<select id="rKind"><option value="room">방</option><option value="hall">복도</option><option value="bath">욕실</option><option value="bal">베란다</option></select></label>
+      </div>
+      <ul id="rlist" class="list"></ul>
+      <p class="small">방을 끌면 옮겨지고 다른 방 벽에 착 붙어요. ■를 끌면 크기, 둘레의 +를 누르면 그쪽에 붙어요. 두 방 사이의 벽·문·트임 표시를 누르면 바뀌어요.</p>
+    </section>
+
+    <section data-tab="room" class="card">
+      <h3>고른 방</h3>
+      <div class="row">
+        <label>이름<input id="rName" maxlength="20"></label>
+        <label>종류<select id="rType"><option value="room">방</option><option value="hall">복도</option><option value="bath">욕실</option><option value="bal">베란다</option></select></label>
+      </div>
+      <div class="row">
+        <label>가로 (cm)<input type="number" id="rW" min="50" max="4000"></label>
+        <label>세로 (cm)<input type="number" id="rD" min="50" max="4000"></label>
+        <button id="rDel" class="danger">빼기</button>
+      </div>
       <div class="row3">
-        <label>가로 (cm)<input type="number" id="rW" min="100" max="2000"></label>
-        <label>세로 (cm)<input type="number" id="rD" min="100" max="2000"></label>
         <label>천장 (cm)<input type="number" id="rH" min="180" max="500"></label>
-      </div>
-      <div class="row">
-        <label>모양<select id="rShape"><option value="rect">네모</option><option value="L">ㄱ자</option><option value="U">ㄷ자</option></select></label>
-        <label id="rCutL">잘라낼 곳<select id="rCut"></select></label>
-      </div>
-      <div class="row3" id="rCutRow">
-        <label><span id="rCwL">잘라낼 가로</span><input type="number" id="rCw" min="30"></label>
-        <label><span id="rCdL">잘라낼 세로</span><input type="number" id="rCd" min="30"></label>
-        <label id="rCoL">홈 위치<input type="number" id="rCo" placeholder="가운데"></label>
-      </div>
-      <div class="row">
         <label>바닥<select id="rFloor">
           <option value="oak">원목</option><option value="light">밝은 원목</option><option value="tile">타일</option>
         </select></label>
         <label>벽 색<input type="color" id="rWall"></label>
-        <button id="rApply" class="primary">방 바꾸기</button>
       </div>
-      <p class="small">가로·세로는 방 전체 바깥 크기예요. ㄱ자는 한 모서리를, ㄷ자는 한쪽 벽의 가운데를 잘라 내요. 방을 여러 칸으로 나누려면 아래 칸막이 벽을 세워요.</p>
+      <p class="small">가로·세로를 바꾸면 오른쪽·앞쪽 벽이 움직여요. 천장·바닥·벽 색은 집 전체에 같이 써요 (욕실·베란다 바닥은 타일).</p>
+    </section>
+
+    <section data-tab="room" class="card">
+      <h3>평면도 그림 따라 그리기</h3>
+      <div class="row"><button id="uPick">그림 올리기</button><input type="file" id="uFile" accept="image/*" class="hidden">
+        <label class="ck-row"><span><input type="checkbox" id="uOn" checked> 보이기</span></label></div>
+      <label>진하게<input type="range" id="uOp" min="10" max="100" step="5"></label>
+      <div class="row u-btns"><button id="uScale">📏 축척 맞추기</button><button id="uMove">✥ 옮기기</button><button id="uRot">⟳ 90°</button><button id="uDel" class="danger">빼기</button></div>
+      <p class="small">아파트 평면도 사진·그림을 올리면 바닥에 흐리게 깔려요. 축척 맞추기로 그림 위 두 점(예: 거실 벽 양 끝)을 누르고 실제 길이를 넣으면 크기가 맞고, 그 위에 방을 맞춰 놓으면 돼요.</p>
     </section>
 
     <section data-tab="items" class="card">
@@ -139,7 +153,8 @@
     </section>
 
     <section data-tab="parts" class="card hidden" id="partPanel">
-      <h3>선택한 칸막이 벽</h3>
+      <h3 id="qTitle">선택한 칸막이 벽</h3>
+      <p class="small hidden" id="qRjNote" style="margin:-4px 2px 8px">두 방 사이 벽이라 자리·길이는 방을 따라가요. 문만 여기서 고쳐요.</p>
       <div class="row">
         <label>방향<select id="qAxis"><option value="v">세로 (앞뒤로 긴 벽)</option><option value="h">가로 (좌우로 긴 벽)</option></select></label>
         <label><span id="qAtL">왼쪽 벽에서</span><input type="number" id="qAt" step="any"></label>
@@ -213,12 +228,13 @@
       <div class="seg"><button data-view="top">위에서 보기</button><button data-view="3d" class="on">3D 보기</button><button data-view="walk">걸어 보기</button></div>
       <div class="seg"><button id="undoBtn" title="되돌리기 (Ctrl+Z)" disabled>↶ 되돌리기</button><button id="redoBtn" title="다시 하기 (Ctrl+Y)" disabled>↷</button></div>
       <div class="seg"><button id="tapeBtn">📏 줄자</button><button id="tapeClr" class="hidden">지우기</button></div>
-      <div class="seg"><button id="drawBtn" title="바닥에서 끌어 칸막이 벽 그리기">▭ 벽 그리기</button></div>
+      <div class="seg"><button id="roomBtn" title="방·복도 붙이기·옮기기·크기">▦ 방 고치기</button><button id="drawBtn" title="바닥에서 끌어 칸막이 벽 그리기">▭ 벽 그리기</button></div>
       <div class="seg"><span class="lb">격자</span>
         <select id="grid"><option value="0">끔</option><option value="1">1cm</option><option value="5" selected>5cm</option><option value="10">10cm</option></select>
         <label class="ck"><input type="checkbox" id="magnet" checked>자석</label>
       </div>
     </div>
+    <div id="camBtns"><button id="cZin" title="확대" aria-label="확대">+</button><button id="cZout" title="축소" aria-label="축소">−</button><button id="cFit" title="집이 다 보이게" aria-label="집이 다 보이게">⤢</button><button id="cRot" title="90° 돌리기" aria-label="90도 돌리기">⟳</button></div>
     <div id="walkPad" class="hidden"><span></span><button data-k="f">▲</button><span></span><button data-k="tl">↺</button><button data-k="b">▼</button><button data-k="tr">↻</button></div>
     <div id="conflict" class="conflict hidden" role="alert">다른 사람이 이 도면을 먼저 고쳤어요.
       <button id="cfLoad">그 사람 것 불러오기</button><button id="cfKeep" class="primary">내 것으로 덮어쓰기</button></div>

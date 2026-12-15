@@ -117,6 +117,28 @@ button.danger { color: var(--bad); }
 .ghost { font-size: 12px; font-weight: 700; color: #fff; background: #2563EB; padding: 3px 9px; border-radius: 99px; pointer-events: none;
   box-shadow: 0 1px 4px rgba(0,0,0,.25); white-space: nowrap; }
 .roomlb { font-size: 12px; font-weight: 700; color: var(--muted); background: rgba(255,255,255,.8); padding: 1px 7px; border-radius: 6px; }
+.roomlb.rname { text-align: center; font-weight: 500; font-size: 11px; line-height: 1.35; background: rgba(255,255,255,.7); }
+.roomlb.rname b { font-size: 13px; color: var(--text); font-weight: 700; }
+/* 방 고치기: + 붙이기, 방 사이 벽·문·트임 */
+.rplus { pointer-events: auto; width: 26px; height: 26px; padding: 0; border-radius: 50%; background: #2563EB; color: #fff; font-size: 18px; font-weight: 700;
+  line-height: 1; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
+.rplus:hover { background: #1d4ed8; transform: scale(1.12); }
+.jtag { pointer-events: auto; font-size: 11px; font-weight: 700; color: #fff; padding: 2px 9px; border-radius: 99px; border: 1.5px solid #fff;
+  box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.jtag.wall { background: #64748b; } .jtag.door { background: #2563EB; } .jtag.open { background: #16a34a; }
+.jtag.wall:hover { background: #475569; } .jtag.door:hover { background: #1d4ed8; } .jtag.open:hover { background: #15803d; }
+@media (pointer: coarse) { .rplus { width: 32px; height: 32px; } .jtag { padding: 5px 12px; font-size: 13px; } }
+/* 화면 단추: 확대·축소·다 보이게·돌리기 */
+#camBtns { position: absolute; right: 12px; bottom: 52px; z-index: 2; display: flex; flex-direction: column; gap: 6px; }
+#camBtns button { width: 36px; height: 36px; padding: 0; font-size: 18px; line-height: 1; background: rgba(255,255,255,.92); border-radius: 9px;
+  box-shadow: 0 2px 8px rgba(15,23,42,.12); }
+#camBtns button:hover { background: var(--accent-weak); }
+.ck-row { flex-direction: row; align-items: center; color: var(--text-2); font-size: 13px; flex: 0 0 auto !important; }
+.ck-row input { width: auto; vertical-align: middle; }
+.u-btns { flex-wrap: wrap; }
+.u-btns button { flex: 1 1 auto; padding: 7px 6px; }
+button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+input[type=range] { padding: 0; border: 0; }
 
 #sheetHead { display: none; }
 
@@ -145,6 +167,7 @@ button.danger { color: var(--bad); }
   #selPanel, #openPanel, #partPanel, #outPanel { order: -1; }   /* 고른 것은 그 탭 맨 위 */
   #hint { display: none; }
   #walkPad { bottom: 24px; }
+  #camBtns { bottom: 24px; right: 8px; }
 }
 
 /* 도면 고르기 · 저장 상태 */

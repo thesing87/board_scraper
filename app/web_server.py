@@ -114,7 +114,7 @@ from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
 MAX_BODY_BYTES = 10 * 1024
 # 주소마다 더 큰 본문을 받는 곳: FM키워드 줄이 찾은 새 글 제목(found)을 보내는 바로가기 요청, 보고 있던 글 화면을 보내는 보관
-MAX_BODY_BYTES_BY_PATH = {'/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 512 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
+MAX_BODY_BYTES_BY_PATH = {'/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
 MAX_READ_IDS = 500
 MAX_QUERY_LENGTH = 50
 MAX_GROUP_NAME_LENGTH = 30
@@ -2133,7 +2133,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_interior(self):
         """3D 인테리어 도면 (interior.py): {action: add {name, data} · save {id, data, rev, force} (rev가 다르면 409, force면 덮어씀)
-        · rename {id, name} · delete {id}}"""
+        · rename {id, name} · delete {id} · under {id, img: data URL | null} (평면도 그림)}"""
         user = self._ledger_user()
         if not user:
             return
@@ -2144,6 +2144,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             'save': lambda: interior.save(user, pid, b.get('data'), b.get('rev'), b.get('force') is True),
             'rename': lambda: interior.rename(user, pid, b.get('name')),
             'delete': lambda: interior.delete(user, pid),
+            'under': lambda: interior.set_under(user, pid, b.get('img')),
         }
         fn = handlers.get(action)
         if not fn:

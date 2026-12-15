@@ -29,6 +29,13 @@ OPENING_TYPES = ('door', 'window', 'balcony')
 FLOORS = ('oak', 'light', 'tile')
 SHAPES = ('rect', 'L', 'U')
 CUT_POS = ('fr', 'fl', 'br', 'bl', 'front', 'back', 'left', 'right')
+ROOMS_MAX = 40
+ROOM_NAME_MAX = 20
+ROOM_KINDS = ('room', 'hall', 'bath', 'bal')
+JOINT_RE = re.compile(r'^\d{1,10}-\d{1,10}$')
+# 평면도 그림 (따라 그리기용 밑그림): 도면 JSON과 따로 저장 (고칠 때마다 다시 보내지 않게)
+UNDER_BYTES_MAX = 3 * 1024 * 1024
+UNDER_RE = re.compile(r'^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$')
 
 
 class InteriorError(ValueError):
@@ -90,6 +97,31 @@ def clean_data(d):
         'cut': {'pos': _pick(cut.get('pos', 'fr'), CUT_POS, '잘라낼 곳'), 'w': _num(cut.get('w', 150), 0, SIZE_MAX, '잘라낼 가로'),
                 'd': _num(cut.get('d', 120), 0, SIZE_MAX, '잘라낼 세로'), 'off': _opt_num(cut.get('off'), what='홈 위치')},
     }
+    # 여러 방·복도: 방마다 네모(cm). 없으면(옛 도면) 화면이 shape·cut으로 만들어 씀
+    if 'rooms' in r:
+        rooms = []
+        for q in _list(r.get('rooms'), ROOMS_MAX, '방'):
+            name = q.get('name')
+            if not isinstance(name, str):
+                raise InteriorError('방 이름이 올바르지 않아요.')
+            rooms.append({'id': _id(q.get('id')), 'name': name.strip()[:ROOM_NAME_MAX] or '방', 'kind': _pick(q.get('kind', 'room'), ROOM_KINDS, '방 종류'),
+                          'x': _num(q.get('x'), what='방 위치'), 'z': _num(q.get('z'), what='방 위치'),
+                          'w': _num(q.get('w'), 50, SIZE_MAX, '방 가로'), 'd': _num(q.get('d'), 50, SIZE_MAX, '방 세로')})
+        if not rooms:
+            raise InteriorError('방이 하나는 있어야 해요.')
+        if len({q['id'] for q in rooms}) != len(rooms):
+            raise InteriorError('같은 방 번호가 두 번 있어요.')
+        room['rooms'] = rooms
+    if 'open' in r:   # 벽 없이 트인 방 사이 ('작은 번호-큰 번호')
+        op = r.get('open')
+        if not isinstance(op, list) or len(op) > 400 or not all(isinstance(k, str) and JOINT_RE.fullmatch(k) for k in op):
+            raise InteriorError('트인 곳 목록이 올바르지 않아요.')
+        room['open'] = list(dict.fromkeys(op))
+    if isinstance(r.get('under'), dict):   # 평면도 그림 놓을 자리: 가운데(cm)·가로 폭(cm)·돌림(90° 단위)·진하기
+        u = r['under']
+        room['under'] = {'x': _num(u.get('x', 0), what='그림 위치'), 'z': _num(u.get('z', 0), what='그림 위치'), 'w': _num(u.get('w', 500), 10, POS_MAX, '그림 크기'),
+                         'rot': _pick(u.get('rot', 0), (0, 90, 180, 270), '그림 방향'), 'op': _num(u.get('op', 0.5), 0.05, 1, '그림 진하기'),
+                         'on': u.get('on') is not False}
     items = []
     for it in _list(d.get('items', []), ITEMS_MAX, '가구'):
         name = it.get('name')
@@ -120,6 +152,10 @@ def clean_data(d):
             'at': _num(p.get('at'), what='칸막이 위치'), 'a0': _num(p.get('a0'), what='칸막이 위치'), 'len': _num(p.get('len'), 1, SIZE_MAX, '칸막이 길이'),
             't': _num(p.get('t', 10), 1, 100, '칸막이 두께'), 'dw': _num(p.get('dw', 0), 0, SIZE_MAX, '문 구멍 폭'),
             'doff': _opt_num(p.get('doff'), what='문 구멍 위치'), 'dh': _num(p.get('dh', 210), 0, 1000, '문 높이'),
+            # 문짝(dk)·열리는 쪽(dside)·경첩(dlo), 방 사이 벽이면 그 두 방(rj)
+            **({'dk': 'door'} if p.get('dk') == 'door' else {}),
+            'dside': -1 if p.get('dside') == -1 else 1, 'dlo': p.get('dlo') is not False,
+            **({'rj': p['rj']} if isinstance(p.get('rj'), str) and JOINT_RE.fullmatch(p['rj']) else {}),
         })
     # 바깥 나무·덤불: 없으면(옛 도면) 화면이 기본 풍경을 만들어 넣으므로, 빈 목록과 구분해 그대로 둠
     outside = None
@@ -136,6 +172,7 @@ def clean_data(d):
     ids = [x['id'] for x in items + openings + parts + (outside or [])]
     if len(set(ids)) != len(ids):
         raise InteriorError('같은 번호가 두 번 있어요.')
+    ids += [q['id'] for q in room.get('rooms', [])]
     next_id = d.get('nextId')
     next_id = max([_id(next_id) if next_id is not None else 1, *[i + 1 for i in ids]])
     out = {'room': room, 'nextId': next_id, 'openings': openings, 'items': items, 'parts': parts}
@@ -174,9 +211,25 @@ def get(plan_id):
     """도면 하나 (data 포함). 없으면 InteriorError"""
     with _db() as conn:
         row = conn.execute(_LIST_SQL + " WHERE p.id = ?", (_id(plan_id),)).fetchone()
+        under = conn.execute("SELECT img FROM interior_unders WHERE plan_id = ?", (plan_id,)).fetchone() if row else None
     if not row:
         raise InteriorError('도면이 없어요. 다른 사람이 지웠을 수 있어요.')
-    return {**_summary(row), 'data': json.loads(row['data'])}
+    return {**_summary(row), 'data': json.loads(row['data']), 'under': under['img'] if under else None}
+
+
+def set_under(user, plan_id, img):
+    """평면도 그림 올리기(data: URL, jpeg·png·webp) · 빼기(img None)"""
+    if img is not None and (not isinstance(img, str) or len(img) > UNDER_BYTES_MAX or not UNDER_RE.fullmatch(img)):
+        raise InteriorError('그림이 너무 크거나 올바르지 않아요.')
+    with _db() as conn, conn:
+        if not conn.execute("SELECT 1 FROM interior_plans WHERE id = ?", (_id(plan_id),)).fetchone():
+            raise InteriorError('도면이 없어요.')
+        if img is None:
+            conn.execute("DELETE FROM interior_unders WHERE plan_id = ?", (plan_id,))
+        else:
+            conn.execute("INSERT INTO interior_unders(plan_id, img, updated_at) VALUES(?, ?, ?) "
+                         "ON CONFLICT(plan_id) DO UPDATE SET img = excluded.img, updated_at = excluded.updated_at", (plan_id, img, _now()))
+    return {}
 
 
 def add(user, name, data):
@@ -215,4 +268,5 @@ def rename(user, plan_id, name):
 def delete(user, plan_id):
     with _db() as conn, conn:
         conn.execute("DELETE FROM interior_plans WHERE id = ?", (_id(plan_id),))
+        conn.execute("DELETE FROM interior_unders WHERE plan_id = ?", (plan_id,))
     return {}

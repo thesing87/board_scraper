@@ -127,6 +127,37 @@ for bad in ({'kind': 'oak'}, {'s': 9}, {'c': 7}, {'id': d['items'][0]['id']}, {'
     d['outside'] = [dict({'id': 60, 'kind': 'bush', 'x': 0, 'z': 0}, **bad)]
     assert call(API, {'action': 'save', 'id': pid, 'data': d, 'rev': 7}, admin)[0] == 400, bad
 
+# ---- 여러 방: 방 목록·트인 곳·평면도 그림 자리, 칸막이 문짝·방 사이 벽 표시는 그대로 남김
+d = copy.deepcopy(PLAN)
+d['room']['rooms'] = [{'id': 70, 'name': ' 거실 ', 'kind': 'room', 'x': 0, 'z': 0, 'w': 400, 'd': 350, 'extra': 1},
+                      {'id': 71, 'name': '복도', 'kind': 'hall', 'x': 400, 'z': 0, 'w': 120, 'd': 350}]
+d['room']['open'] = ['70-71', '70-71']
+d['room']['under'] = {'x': 200, 'z': 175, 'w': 820.5, 'rot': 90, 'op': 0.4, 'on': False}
+d['parts'][0].update(dk='door', dside=-1, dlo=False, rj='70-71')
+d['parts'].append({'id': 80, 'axis': 'h', 'at': 100, 'a0': 0, 'len': 200, 'dk': 'x', 'dside': 5, 'rj': '<b>'})
+assert call(API, {'action': 'save', 'id': pid, 'data': d, 'rev': 7}, admin)[0] == 200
+saved = interior.get(pid)['data']
+assert saved['room']['rooms'][0] == {'id': 70, 'name': '거실', 'kind': 'room', 'x': 0, 'z': 0, 'w': 400, 'd': 350}
+assert saved['room']['open'] == ['70-71'] and saved['room']['under'] == {'x': 200, 'z': 175, 'w': 820.5, 'rot': 90, 'op': 0.4, 'on': False}
+p0, p1 = saved['parts']
+assert p0['dk'] == 'door' and p0['dside'] == -1 and p0['dlo'] is False and p0['rj'] == '70-71'
+assert 'dk' not in p1 and p1['dside'] == 1 and p1['dlo'] is True and 'rj' not in p1
+assert saved['nextId'] == 81
+for bad in (lambda r: r.update(rooms=[]), lambda r: r['rooms'][0].update(kind='pool'), lambda r: r['rooms'][0].update(w=10),
+            lambda r: r['rooms'].append(dict(r['rooms'][0])), lambda r: r.update(open=['1-2; drop']), lambda r: r['under'].update(rot=45)):
+    dd = copy.deepcopy(d); bad(dd['room'])
+    assert call(API, {'action': 'save', 'id': pid, 'data': dd, 'rev': 8}, admin)[0] == 400
+# 평면도 그림: data URL만, 도면과 함께 내려오고, 빼면 없어짐
+IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+assert call(f'{API}?id={pid}', cookie=yeye)[1]['plan']['under'] is None
+assert call(API, {'action': 'under', 'id': pid, 'img': IMG}, yeye)[0] == 200
+assert call(f'{API}?id={pid}', cookie=admin)[1]['plan']['under'] == IMG
+for bad in ('javascript:alert(1)', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,' + 'A' * (interior.UNDER_BYTES_MAX + 1), 123):
+    assert call(API, {'action': 'under', 'id': pid, 'img': bad}, yeye)[0] == 400
+assert call(API, {'action': 'under', 'id': 99999, 'img': IMG}, yeye)[0] == 400
+assert call(API, {'action': 'under', 'id': pid, 'img': None}, yeye)[0] == 200 and interior.get(pid)['under'] is None
+assert call(API, {'action': 'under', 'id': pid, 'img': IMG}, yeye)[0] == 200
+
 # ---- 이름 바꾸기 · 지우기 · 잘못된 요청
 assert call(API, {'action': 'rename', 'id': pid, 'name': '안방'}, yeye) == (200, {'success': True, 'name': '안방'})
 assert call(API, {'action': 'rename', 'id': pid, 'name': '  '}, yeye)[0] == 400
@@ -134,5 +165,7 @@ assert call(API, {'action': 'nope'}, yeye)[0] == 400
 assert call(API, {'action': 'save', 'id': 'x', 'data': PLAN, 'rev': 1}, yeye)[0] == 400
 assert call(API, {'action': 'delete', 'id': pid}, yeye)[0] == 200
 assert call(f'{API}?id={pid}', cookie=yeye)[0] == 404 and call(API, cookie=yeye)[1]['plans'] == []
+with storage._db() as conn:   # 지운 도면의 그림도 같이 지움
+    assert conn.execute("SELECT COUNT(*) FROM interior_unders").fetchone()[0] == 0
 assert call(API, {'action': 'save', 'id': pid, 'data': PLAN, 'rev': 1}, yeye)[0] == 400
 print('test_interior OK')

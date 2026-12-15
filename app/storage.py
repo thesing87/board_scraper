@@ -560,6 +560,12 @@ def _create_schema(conn):
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
+        -- 인테리어 도면의 평면도 그림 (따라 그리기용 밑그림, data: URL). 도면 JSON과 따로 둠
+        CREATE TABLE IF NOT EXISTS interior_unders (
+            plan_id    INTEGER PRIMARY KEY,
+            img        TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
         -- 보낼 휴대폰 알림 (새 메모·체크리스트를 다 끝냄). 알림 스레드가 보내고 지움
         CREATE TABLE IF NOT EXISTS memo_outbox (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
