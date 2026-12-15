@@ -13,7 +13,7 @@ body.interior-page { display: flex; flex-direction: column; height: 100vh; heigh
 #view { position: relative; flex: 1; min-width: 0; }
 #stage { position: absolute; inset: 0; }
 #stage canvas { display: block; }
-.labels { position: absolute; inset: 0; pointer-events: none; }
+.labels { position: absolute; inset: 0; pointer-events: none; z-index: 1; }  /* 3D 위 글씨·단추는 위쪽 도구 줄 아래로 */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px; margin-bottom: 12px; }
 .card h3 { margin: 0 0 10px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
 .hidden { display: none !important; }
@@ -97,6 +97,25 @@ button.danger { color: var(--bad); }
   display: flex; align-items: center; justify-content: center; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.3); transition: transform .1s; }
 .knob.on { transform: scale(1.2); }
 .move-knob { font-size: 15px; }
+/* 누르면 값을 넣는 치수 */
+.dim.ed { pointer-events: auto; cursor: pointer; }
+.dim.ed:hover { background: #1d4ed8; outline: 2px solid #fff; }
+.dim input { width: 58px; height: 20px; font-size: 12px; font-weight: 700; border: 0; border-radius: 4px; padding: 0 4px; color: #1F2937; }
+/* 칸막이 벽 손잡이: ■ 벽 끝, ● 문 끝 */
+.knob.sq { width: 16px; height: 16px; border-radius: 3px; background: #fff; border: 2px solid #2563EB; }
+.knob.dot { width: 16px; height: 16px; background: #fff; border: 2px solid #2563EB; }
+.knob.sq.on, .knob.dot.on { background: #2563EB; }
+@media (pointer: coarse) { .knob.sq, .knob.dot { width: 22px; height: 22px; } }
+/* 고른 칸막이 벽 옆 단추 줄 */
+.ptb { pointer-events: auto; display: flex; gap: 4px; background: #fff; border: 1px solid #cbd5e1; border-radius: 9px; padding: 4px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+.ptb.col { flex-direction: column; }
+.ptb-dock { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 2; }
+.ptb-dock .ptb { flex-wrap: wrap; justify-content: center; }
+.ptb button { font-size: 12px; padding: 4px 8px; white-space: nowrap; }
+.ptb button.danger { color: var(--bad); }
+.ghost { font-size: 12px; font-weight: 700; color: #fff; background: #2563EB; padding: 3px 9px; border-radius: 99px; pointer-events: none;
+  box-shadow: 0 1px 4px rgba(0,0,0,.25); white-space: nowrap; }
 .roomlb { font-size: 12px; font-weight: 700; color: var(--muted); background: rgba(255,255,255,.8); padding: 1px 7px; border-radius: 6px; }
 
 #sheetHead { display: none; }

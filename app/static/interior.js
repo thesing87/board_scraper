@@ -238,6 +238,26 @@ function clampPart(pt) {
   pt.dw = clamp(pt.dw || 0, 0, pt.len - 10); if (pt.dw > 0 && pt.dw < 30) pt.dw = Math.min(30, pt.len - 10);
   if (pt.doff == null || isNaN(pt.doff)) pt.doff = (pt.len - pt.dw) / 2;
   pt.doff = clamp(pt.doff, 0, pt.len - pt.dw); pt.dh = clamp(pt.dh || 210, 100, S.room.h);
+  // 문짝: dk 'door'면 달림(없으면 빈 문 구멍), dside 1이면 at이 커지는 쪽(오른쪽·앞쪽 칸)으로 열림, dlo면 경첩이 벽 시작 끝 쪽
+  if (pt.dside !== -1) pt.dside = 1; pt.dlo = pt.dlo !== false;
+  if (pt.dk !== 'door') delete pt.dk;
+}
+// 칸막이 벽 좌표: a = 벽 길이 방향, c = 벽을 가로지르는 방향 (세로 벽이면 a=z, c=x)
+const pXZ = (pt, a, c) => (pt.axis === 'v' ? [c, a] : [a, c]);
+const pAC = (pt, p) => (pt.axis === 'v' ? [p[1], p[0]] : [p[0], p[1]]);
+const pSpan = pt => (pt.axis === 'v' ? S.room.d : S.room.w);
+const pLeaf = pt => pt.dw > 0 && pt.dk === 'door';
+// 칸막이 문이 열리는 자리 (가구가 막으면 안 되는 자리)
+function partZone(pt) {
+  if (!pLeaf(pt)) return null;
+  const a0 = pt.a0 + pt.doff, a1 = a0 + pt.dw, cs = pt.dside > 0 ? pt.at + pt.t : pt.at, c1 = cs + pt.dside * pt.dw;
+  const [x0, z0] = pXZ(pt, a0, Math.min(cs, c1)), [x1, z1] = pXZ(pt, a1, Math.max(cs, c1));
+  return { type: 'box', x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, h: 9999, y: 0, rot: 0 };
+}
+// 열리는 방향 이름: 세로 벽은 왼쪽·오른쪽 칸, 가로 벽은 뒤쪽·앞쪽 칸
+function partSwingName(pt) {
+  const v = pt.axis === 'v';
+  return `${pt.dside > 0 ? (v ? '오른쪽' : '앞쪽') : (v ? '왼쪽' : '뒤쪽')} 칸으로 · 경첩 ${pt.dlo ? (v ? '뒤쪽' : '왼쪽') : (v ? '앞쪽' : '오른쪽')}`;
 }
 const rectItem = r => ({ type: 'box', x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, w: r.x1 - r.x0, d: r.z1 - r.z0, h: 9999, y: 0, rot: 0 });
 const solids = () => [...cutRects(), ...S.parts.flatMap(partRects)];
@@ -764,6 +784,12 @@ function buildRoom() {
       const d0 = b0 + pt.doff / 100, d1 = d0 + pt.dw / 100, dh = Math.min(H, pt.dh / 100);
       piece(b0, d0, 0, H); piece(d0, d1, dh, H, true); piece(d1, -b0, 0, H);
       buildOpening(g, { o: { id: -1, type: 'arch' }, x0: d0, x1: d1, b: 0, tp: dh }, T, 1);
+      if (pLeaf(pt)) {  // 문짝: 닫힌 채 열리는 쪽 면에 붙여 그림 (세로 벽은 돌려 놓아 그룹의 +z가 방의 -x)
+        const fw = 0.045, w = d1 - d0, lz = (pt.axis === 'h' ? 1 : -1) * pt.dside * (T / 2 - 0.025), metal = M('#b9bfc6', 0.3, 0.85);
+        bx(g, w - 2 * fw - 0.008, dh - fw - 0.01, 0.04, M('#d9c3a5', 0.6), (d0 + d1) / 2, (dh - fw) / 2, lz).castShadow = true;
+        const hx = pt.dlo ? d1 - fw - 0.12 : d0 + fw + 0.12;
+        for (const s of [-1, 1]) bx(g, 0.12, 0.02, 0.02, metal, hx, 1.0, lz + s * 0.035);
+      }
     } else piece(b0, -b0, 0, H);
     g.traverse(m => { if (m.isMesh) { delete m.userData.openId; m.userData.partId = pt.id; } });
     walls.push(g); roomG.add(g);
@@ -794,6 +820,24 @@ function buildRoom() {
     const fm = new THREE.Mesh(fg, fillM); fm.position.y = 0.006; fm.userData.openId = o.id; roomG.add(fm);
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', toV(linePts));
     const lm = new THREE.LineSegments(lg, lineM); lm.position.y = 0.007; lm.userData.openId = o.id; roomG.add(lm);
+  }
+  // 칸막이 문이 열리는 자리 (부채꼴)
+  for (const pt of S.parts) {
+    if (!pLeaf(pt)) continue;
+    const fillM = new THREE.MeshBasicMaterial({ color: '#2563EB', transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide });
+    const lineM = new THREE.LineBasicMaterial({ color: '#2563EB', transparent: true, opacity: 0.9, depthWrite: false });
+    zoneMats['p' + pt.id] = [fillM, lineM];
+    const ha = pt.a0 + pt.doff + (pt.dlo ? 0 : pt.dw), dir = pt.dlo ? 1 : -1, cs = pt.dside > 0 ? pt.at + pt.t : pt.at, r = pt.dw;
+    const hp = pXZ(pt, ha, cs), arc = [];
+    for (let i = 0; i <= 24; i++) { const a = i / 24 * Math.PI / 2; arc.push(pXZ(pt, ha + dir * r * Math.cos(a), cs + pt.dside * r * Math.sin(a))); }
+    const fillPts = [], linePts = [];
+    for (let i = 0; i < 24; i++) { fillPts.push(hp, arc[i], arc[i + 1]); linePts.push(arc[i], arc[i + 1]); }
+    linePts.push(hp, arc[24]);
+    const toV = pts => new THREE.Float32BufferAttribute(pts.flatMap(([x, zz]) => [sx(x), 0, sz(zz)]), 3);
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', toV(fillPts));
+    const fm = new THREE.Mesh(fg, fillM); fm.position.y = 0.006; roomG.add(fm);
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', toV(linePts));
+    const lm = new THREE.LineSegments(lg, lineM); lm.position.y = 0.007; roomG.add(lm);
   }
   // 격자 (10cm, 50cm)
   gridG = new THREE.Group();
@@ -855,11 +899,42 @@ function syncItem(it) {
 function rebuildAll() { for (const g of meshes.values()) { disposeTree(g); itemsG.remove(g); } meshes.clear(); S.items.forEach(buildItem); }
 
 // ───────── 치수선 · 이름표 ─────────
+const NDIM = 6;
 const dimGeo = new THREE.BufferGeometry();
-dimGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(4 * 3 * 2 * 3), 3));
+dimGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(NDIM * 3 * 2 * 3), 3));
 const dimLines = new THREE.LineSegments(dimGeo, new THREE.LineBasicMaterial({ color: '#1d4ed8', depthTest: false, transparent: true }));
 dimLines.renderOrder = 10; dimLines.frustumCulled = false; scene.add(dimLines);
-const dimLabels = [0, 1, 2, 3].map(() => { const e = document.createElement('div'); e.className = 'dim'; const o = new CSS2DObject(e); scene.add(o); return o; });
+// 치수 숫자: 누르면 그 자리에서 값을 넣어 고침 (dimSet[i]가 있는 것만)
+const dimSet = Array(NDIM).fill(null);
+let dimEditing = null;
+const dimLabels = Array.from({ length: NDIM }, (_, i) => {
+  const e = document.createElement('div'); e.className = 'dim'; const o = new CSS2DObject(e); scene.add(o);
+  e.addEventListener('click', ev => { ev.stopPropagation(); editDim(i); });
+  return o;
+});
+function dimText(i, txt) { const e = dimLabels[i].element; if (e !== dimEditing) e.textContent = txt; }
+function editDim(i) {
+  const f = dimSet[i], e = dimLabels[i].element; if (!f || dimEditing === e) return;
+  const inp = document.createElement('input'); inp.type = 'number'; inp.step = 'any'; inp.value = parseFloat(e.textContent) || 0;
+  e.textContent = ''; e.appendChild(inp); dimEditing = e; inp.focus(); inp.select();
+  let done = false;
+  const finish = ok => {
+    if (done) return; done = true; dimEditing = null;
+    const v = parseFloat(inp.value);
+    if (ok && !isNaN(v) && v >= 0) f(v); else refresh();
+  };
+  inp.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') finish(true); else if (ev.key === 'Escape') finish(false); });
+  inp.addEventListener('blur', () => finish(true));
+  inp.addEventListener('pointerdown', ev => ev.stopPropagation());
+}
+function setDim(i, A, B, tick, y, gap, set, near) {  // A·B: 장면 [x, z], tick: 끝 눈금 반쪽 [x, z]
+  dimGeo.attributes.position.array.set([A[0], y, A[1], B[0], y, B[1],
+    A[0] - tick[0], y, A[1] - tick[1], A[0] + tick[0], y, A[1] + tick[1],
+    B[0] - tick[0], y, B[1] - tick[1], B[0] + tick[0], y, B[1] + tick[1]], i * 18);
+  const l = dimLabels[i]; l.position.set((A[0] + B[0]) / 2, y, (A[1] + B[1]) / 2);
+  dimText(i, fmt(gap) + ' cm'); l.element.classList.toggle('near', !!near); l.visible = true;
+  dimSet[i] = set || null; l.element.classList.toggle('ed', !!set);
+}
 // 고른 것 위의 이름표
 const tagEl = document.createElement('div'); tagEl.className = 'tag';
 const tagTxt = document.createElement('span'); tagEl.appendChild(tagTxt);
@@ -883,7 +958,7 @@ const fmt = v => (Math.round(v * 10) / 10).toString();
 function updateDims() {
   const it = sel(), pos = dimGeo.attributes.position;
   pos.array.fill(0);
-  dimLabels.forEach(l => (l.visible = false)); tag.visible = false; moveLb.visible = false;
+  dimLabels.forEach((l, i) => { l.visible = false; dimSet[i] = null; }); tag.visible = false; moveLb.visible = false; hidePartUI();
   if (!it) { const o = selO(), pt = selP(), tr = selT(); if (o) openDims(o); else if (pt) partDims(pt); else { pos.needsUpdate = true; if (tr) outDims(tr); } return; }
   const a = box(it), others = live().filter(o => o !== it && !isFlat(o) && !riders.includes(o) && (isFlat(it) || vOverlap(o, it)));
   const zc = (a.z0 + a.z1) / 2, xc = (a.x0 + a.x1) / 2, W = S.room.w, D = S.room.d, y = Math.max(0.02, (it.y || 0) / 100 + 0.02), obs = others.map(box).concat(solids());
@@ -895,16 +970,13 @@ function updateDims() {
   const sx = v => (v - W / 2) / 100, sz = v => (v - D / 2) / 100;
   res.forEach(([x0, z0, x1, z1, gap], i) => {
     if (gap < 0.5) return;
-    const horiz = z0 === z1, k = i * 18, tk = 0.05;
-    const P = [sx(x0), y, sz(z0), sx(x1), y, sz(z1)];
-    const T = horiz ? [sx(x0), y, sz(z0) - tk, sx(x0), y, sz(z0) + tk, sx(x1), y, sz(z1) - tk, sx(x1), y, sz(z1) + tk]
-                    : [sx(x0) - tk, y, sz(z0), sx(x0) + tk, y, sz(z0), sx(x1) - tk, y, sz(z1), sx(x1) + tk, y, sz(z1)];
-    pos.array.set(P.concat(T), k);
-    const l = dimLabels[i];
-    l.position.set((P[0] + P[3]) / 2, y, (P[2] + P[5]) / 2);
-    l.element.textContent = fmt(gap) + ' cm';
-    l.element.classList.toggle('near', gap < 30);
-    l.visible = true;
+    const horiz = z0 === z1, tk = 0.05, s = [1, -1, 1, -1][i];
+    // 숫자를 누르고 값을 넣으면 그 거리만큼 떨어지게 옮김 (위에 올린 것도 같이)
+    const set = v => edit(o => {
+      const d = (v - gap) * s, dx = horiz ? d : 0, dz = horiz ? 0 : d, rs = ridersOf(o);
+      o.x += dx; o.z += dz; rs.forEach(r => { r.x += dx; r.z += dz; }); clampWith(o, rs); rs.forEach(syncItem);
+    });
+    setDim(i, [sx(x0), sz(z0)], [sx(x1), sz(z1)], horiz ? [0, tk] : [tk, 0], y, gap, set, gap < 30);
   });
   pos.needsUpdate = true;
   const [tx, ty, tz] = toScene(it);
@@ -932,13 +1004,7 @@ function openDims(o) {
   const P = a => { const p = wg.p(a); return [(p[0] + n[0] * inset - W / 2) / 100, (p[1] + n[1] * inset - D / 2) / 100]; };
   [[a0, o.off], [o.off + o.w, a1]].forEach(([s, e2], i) => {
     const gap = e2 - s; if (gap < 0.5) return;
-    const A = P(s), B = P(e2);
-    pos.array.set([A[0], y, A[1], B[0], y, B[1],
-      A[0] - n[0] * tk, y, A[1] - n[1] * tk, A[0] + n[0] * tk, y, A[1] + n[1] * tk,
-      B[0] - n[0] * tk, y, B[1] - n[1] * tk, B[0] + n[0] * tk, y, B[1] + n[1] * tk], i * 18);
-    const l = dimLabels[i];
-    l.position.set((A[0] + B[0]) / 2, y, (A[1] + B[1]) / 2);
-    l.element.textContent = fmt(gap) + ' cm'; l.element.classList.remove('near'); l.visible = true;
+    setDim(i, P(s), P(e2), [n[0] * tk, n[1] * tk], y, gap, i === 0 ? v => editOpen(q => (q.off = a0 + v)) : v => editOpen(q => (q.off = a1 - q.w - v)));
   });
   pos.needsUpdate = true;
   const c = wg.p(o.off + o.w / 2);
@@ -949,7 +1015,7 @@ function openDims(o) {
 }
 
 // ───────── 겹침 상태 ─────────
-let bad = new Set(), badOpen = new Set();
+let bad = new Set(), badOpen = new Set(), badPart = new Set();
 function refresh() {
   bad = new Set();
   const why = {};
@@ -969,6 +1035,13 @@ function refresh() {
     for (const q of S.openings) if (q !== o && q.wall === o.wall && q.off < o.off + o.w - 0.5 && o.off < q.off + q.w - 0.5) { badOpen.add(o.id); openWhy[o.id] = '다른 문·창문과 겹침'; }
     const m = zoneMats[o.id];
     if (m) { const c = badOpen.has(o.id) ? '#DC2626' : '#2563EB'; m[0].color.set(c); m[1].color.set(c); m[0].opacity = badOpen.has(o.id) ? 0.22 : o.id === selOpen ? 0.2 : 0.12; }
+  }
+  badPart = new Set();
+  for (const pt of S.parts) {
+    const z = partZone(pt); if (!z) continue;
+    for (const a of live()) if (!isFlat(a) && overlap(a, z)) { bad.add(a.id); why[a.id] = why[a.id] || '칸막이 문 열리는 자리를 막음'; badPart.add(pt.id); }
+    const m = zoneMats['p' + pt.id];
+    if (m) { const on = badPart.has(pt.id), c = on ? '#DC2626' : '#2563EB'; m[0].color.set(c); m[1].color.set(c); m[0].opacity = on ? 0.22 : pt.id === selPart ? 0.2 : 0.12; }
   }
   const os = $('oState'), o = selO();
   os.className = o && badOpen.has(o.id) ? 'warn' : 'ok';
@@ -1029,6 +1102,25 @@ function pickPart() {
   }
   return null;
 }
+// 칸막이 벽을 가리키면 그 벽과 벽 길이 방향 자리(a, cm)
+function pickPartHit() {
+  for (const h of ray.intersectObjects(roomG.children, true)) {
+    let o = h.object, vis = true; while (o) { if (o.visible === false) vis = false; o = o.parent; }
+    if (!vis) continue;
+    if (h.object.userData.partId) {
+      const pt = S.parts.find(q => q.id === h.object.userData.partId); if (!pt) return null;
+      return { pt, a: pAC(pt, [h.point.x * 100 + S.room.w / 2, h.point.z * 100 + S.room.d / 2])[0] };
+    }
+    if (h.object.userData.openId || walls.includes(h.object.parent)) return null;
+  }
+  return null;
+}
+// 칸막이 벽의 a 자리(없으면 가운데)에 90cm 문 달기
+function addPartDoorAt(pt, a) {
+  if (selPart !== pt.id) selectPart(pt.id);
+  editPart(p => { p.dw = Math.min(90, p.len - 10); p.dk = 'door'; p.doff = a == null ? null : a - p.a0 - p.dw / 2; });
+  toast('문을 달았어요 · ⇔ 끌어 옮기고 ● 끌어 폭을 바꿔요');
+}
 function floorHit() { if (!ray.ray.intersectPlane(floorPlane, hitV)) return null; return [hitV.x * 100 + S.room.w / 2, hitV.z * 100 + S.room.d / 2]; }
 
 // 위에 올라간 물건(TV 등)은 같이 움직이고 같이 돎
@@ -1074,10 +1166,19 @@ function updateHover() {
   if (drag || view === 'walk' || tapeOn) return;
   if (lastMove && pickMoveBtn(lastMove)) { hoverGizmo(false); moveEl.classList.add('on'); el.style.cursor = 'move'; return; }
   moveEl.classList.remove('on');
+  const hk = lastMove && pickHandle(lastMove);
+  for (const [k2, o] of Object.entries(PH)) o.element.classList.toggle('on', k2 === hk);
+  if (hk) { hoverGizmo(false); ghost.visible = false; el.style.cursor = hk === 'door' ? 'grab' : 'ew-resize'; return; }
   const g = pickGizmo(); hoverGizmo(g);
   const it = pickItem(), op = !it && pickOpening(), pp = !it && !op && pickPart();
   const k = it ? 'i' + it.id : op ? 'o' + op.id : pp ? 'p' + pp.id : pickOut() ? 't' : null;
-  el.style.cursor = g ? 'grab' : k ? 'pointer' : '';
+  // 고른 막힌 칸막이 벽 위: 누르면 문이 생길 자리를 미리 보여 줌
+  const ph = pp && pp.id === selPart && !pp.dw ? pickPartHit() : null;
+  if (ph && ph.pt === pp) {
+    const a = clamp(ph.a, pp.a0 + 45, pp.a0 + pp.len - 45), [x, z] = pXZ(pp, a, pp.at + pp.t / 2);
+    ghost.position.set(SX(x), Math.min(1.2, S.room.h / 200), SZ(z)); ghost.visible = true;
+  } else ghost.visible = false;
+  el.style.cursor = g ? 'grab' : ph ? 'copy' : k ? 'pointer' : '';
 }
 function pickGizmo() { return gizmo.visible && ray.intersectObjects(gzParts, false).length > 0; }
 function hoverGizmo(on) { gzMat.opacity = on ? 1 : 0.75; knobEl.classList.toggle('on', on); }
@@ -1091,6 +1192,9 @@ el.addEventListener('pointerdown', e => {
   downAt = [e.clientX, e.clientY];
   if (view === 'walk') { drag = { mode: 'look', id: e.pointerId, x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; return; }
   if (tapeOn) return;
+  if (drawOn) { startDraw(e); return; }
+  const hk = pickHandle(e);
+  if (hk) { startHandle(e, hk); return; }
   if (pickMoveBtn(e)) { startMove(e); return; }
   if (pickGizmo()) {
     const it = sel(), p = floorHit(); if (!p) return;
@@ -1115,6 +1219,64 @@ function startMove(e) {
   else { ctl().enabled = true; return; }
   el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; moveEl.classList.add('on');
 }
+// 칸막이 손잡이 끌기: ■ 벽 끝(길이), ● 문 끝(폭), ⇔ 문 옮기기
+function startHandle(e, k) {
+  const p = floorHit(), pt = selP(); if (!p || !pt) return;
+  ctl().enabled = false;
+  drag = { mode: 'ph', k, pt, id: e.pointerId, grab: pAC(pt, p)[0] - (pt.a0 + pt.doff) };
+  el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; PH[k].element.classList.add('on');
+}
+const snapG = v => (gridStep > 0 ? Math.round(v / gridStep) * gridStep : v);
+function moveHandle(p) {
+  const pt = drag.pt, a = pAC(pt, p)[0], span = pSpan(pt), end = pt.a0 + pt.len, dAbs = pt.a0 + pt.doff;
+  if (drag.k === 'end0') {
+    let na = snapG(a); if (magnet && Math.abs(na) < 10) na = 0;
+    na = clamp(na, 0, end - 20); pt.a0 = na; pt.len = end - na; pt.doff = dAbs - na;
+  } else if (drag.k === 'end1') {
+    let ne = snapG(a); if (magnet && Math.abs(span - ne) < 10) ne = span;
+    pt.len = clamp(ne, pt.a0 + 20, span) - pt.a0;
+  } else if (drag.k === 'dl') {
+    const r = dAbs + pt.dw, na = clamp(snapG(a), pt.a0, r - 30); pt.doff = na - pt.a0; pt.dw = r - na;
+  } else if (drag.k === 'dr') {
+    pt.dw = clamp(snapG(a) - dAbs, 30, end - dAbs);
+  } else {
+    let off = snapG(a - drag.grab) - pt.a0;
+    if (magnet) { if (Math.abs(off) < 8) off = 0; if (Math.abs(pt.len - pt.dw - off) < 8) off = pt.len - pt.dw; }
+    pt.doff = off;
+  }
+  clampPart(pt); buildRoom(); refresh(); fillPart();
+}
+// 벽 그리기: 바닥을 누른 채 끌면 가로·세로 중 더 긴 쪽으로 칸막이 벽이 생김
+let drawOn = false;
+function setDraw(on) {
+  drawOn = on; $('drawBtn').classList.toggle('on', on); $('pDraw').classList.toggle('on', on);
+  if (on) { if (tapeOn) setTapeMode(false); if (view === 'walk') setView('3d'); select(null); toast('바닥에서 끌어 칸막이 벽을 그려요 · Esc 그만'); }
+  el.style.cursor = on ? 'crosshair' : ''; setHint();
+}
+function startDraw(e) {
+  const p = floorHit(); if (!inRoom(p)) return;
+  const s = [snapG(p[0]), snapG(p[1])];
+  const pt = { id: S.nextId++, axis: 'v', at: s[0] - 5, a0: s[1], len: 20, t: 10, dw: 0, doff: null, dh: 210 };
+  clampPart(pt); S.parts.push(pt); selPart = pt.id;
+  ctl().enabled = false;
+  drag = { mode: 'draw', pt, s, id: e.pointerId, len: 0 };
+  el.setPointerCapture(e.pointerId); buildRoom(); refresh();
+}
+function moveDraw(p) {
+  const pt = drag.pt, s = drag.s, q = [snapG(p[0]), snapG(p[1])], v = Math.abs(q[1] - s[1]) >= Math.abs(q[0] - s[0]);
+  pt.axis = v ? 'v' : 'h';
+  const [sa, sc] = pAC(pt, s), qa = pAC(pt, q)[0], span = pSpan(pt);
+  let lo = Math.min(sa, qa), hi = Math.max(sa, qa);
+  if (magnet) { if (lo < 10) lo = 0; if (span - hi < 10) hi = span; }
+  pt.at = sc - pt.t / 2; pt.a0 = lo; pt.len = Math.max(20, hi - lo); drag.len = hi - lo;
+  clampPart(pt); buildRoom(); refresh();
+}
+function endDraw() {
+  const pt = drag.pt, ok = drag.len >= 40;
+  drag = null; ctl().enabled = true;
+  if (!ok) { S.parts = S.parts.filter(q => q !== pt); selPart = null; buildRoom(); refresh(); toast('40cm보다 길게 끌어야 벽이 생겨요'); return; }
+  setDraw(false); selectPart(pt.id); toast('벽을 세웠어요 · 벽을 한 번 더 누르면 그 자리에 문');
+}
 function moveTo(rx, rz) {
   drag.last = [rx, rz];
   place(drag.it, rx, rz);
@@ -1126,6 +1288,7 @@ el.addEventListener('pointermove', e => {
   setNdc(e); lastMove = e;
   if (!drag) {
     if (view === 'walk') { el.style.cursor = 'grab'; return; }
+    if (drawOn) { el.style.cursor = 'crosshair'; ghost.visible = false; return; }
     if (tapeOn) {
       el.style.cursor = 'crosshair';
       if (tapeCur) { const p = floorHit(); if (p) setTape(tapeCur, tapeCur.a, tapeSnap(p, e.shiftKey, tapeCur.a)); }
@@ -1139,6 +1302,8 @@ el.addEventListener('pointermove', e => {
     drag.x = e.clientX; drag.y = e.clientY; return;
   }
   const p = floorHit(); if (!p) return;
+  if (drag.mode === 'ph') { moveHandle(p); return; }
+  if (drag.mode === 'draw') { moveDraw(p); return; }
   if (drag.mode === 'part') {
     const pt = drag.pt, v = pt.axis === 'v', dx = p[0] - drag.gx, dz = p[1] - drag.gz, span = v ? S.room.d : S.room.w;
     let at = drag.at0 + (v ? dx : dz), a0 = drag.a00 + (v ? dz : dx);
@@ -1186,6 +1351,8 @@ function endDrag(e) {
   if (lpFired) { lpFired = false; downAt = null; return; }  // 길게 눌러 메뉴를 연 손가락을 뗀 것
   if (drag && e.pointerId === drag.id) {
     if (drag.mode === 'look') { drag = null; downAt = null; el.style.cursor = 'grab'; return; }
+    if (drag.mode === 'draw') { endDraw(); downAt = null; return; }
+    if (drag.mode === 'ph') { Object.values(PH).forEach(o => o.element.classList.remove('on')); ptbSig = ''; }
     if (drag.mode === 'rot') { clampWith(drag.it, riders); syncItem(drag.it); }
     drag = null; riders = []; ctl().enabled = true; el.style.cursor = 'grab'; moveEl.classList.remove('on'); refresh(); fillSel();
   } else if (downAt && !drag && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 5) {
@@ -1195,7 +1362,10 @@ function endDrag(e) {
       const it = pickItem(), op = !it && pickOpening(), pp = !it && !op && pickPart();
       if (it) { if (it.id !== selId) select(it.id); }
       else if (op) { if (op.id !== selOpen) selectOpen(op.id); }
-      else if (pp) { if (pp.id !== selPart) selectPart(pp.id); }
+      else if (pp) {
+        if (pp.id !== selPart) selectPart(pp.id);
+        else if (!pp.dw) { const h = pickPartHit(); addPartDoorAt(pp, h && h.pt === pp ? h.a : null); }  // 고른 막힌 벽을 한 번 더 누르면 그 자리에 문
+      }
       else { const tr = pickOut(); if (tr) { if (tr.id !== selOut) selectOut(tr.id); } else select(null); }
     }
   }
@@ -1259,7 +1429,7 @@ function setView(v) {
   applyLook();
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   $('walkPad').classList.toggle('hidden', v !== 'walk');
-  setHint();
+  setHint(); if (selPart != null) updateDims();
 }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
 new ResizeObserver(() => {
@@ -1376,6 +1546,13 @@ function fillNew() { const t = OPEN[nType.value]; $('nW').value = t.w; $('nH').v
 nType.onchange = fillNew; fillNew();
 $('nAdd').onclick = () => {
   const type = nType.value, wall = $('nWall').value, L = wallLen(wall);
+  if (wall[0] === 'p') {  // 칸막이 벽: 그 벽의 문으로
+    const pt = S.parts.find(p => 'p' + p.id === wall); if (!pt) return;
+    if (type !== 'door') { toast('칸막이 벽에는 문만 넣을 수 있어요 · 창문·베란다는 바깥 벽에'); return; }
+    selectPart(pt.id);
+    editPart(p => { p.dw = num('nW', 30); p.dh = num('nH', 100); p.dk = 'door'; p.doff = null; });
+    toast('칸막이 벽에 문을 달았어요'); return;
+  }
   const o = { id: S.nextId++, type, wall, w: Math.min(num('nW', 30), L), h: num('nH', 30), sill: type === 'window' ? Math.max(0, parseFloat($('nS').value) || 0) : 0, off: 0, hinge: 'left', swing: 'in' };
   let best = (L - o.w) / 2;  // 빈 자리: 벽 가운데부터 바깥쪽으로 찾기
   search: for (let d = 0; d <= L; d += 10) for (const off of [(L - o.w) / 2 - d, (L - o.w) / 2 + d]) {
@@ -1454,6 +1631,7 @@ addEventListener('keydown', e => {
     if (/^Arrow| /.test(e.key)) e.preventDefault();
     return;
   }
+  if (drawOn && e.key === 'Escape') { setDraw(false); return; }
   if (tapeOn && e.key === 'Escape') { if (tapeCur) { dropTape(tapeCur); tapeCur = null; } else setTapeMode(false); return; }
   if (selT()) {
     const st = e.shiftKey ? 1 : 10, mv = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
@@ -1498,9 +1676,11 @@ function fillNewPart() {
 }
 $('pAxis').onchange = fillNewPart;
 $('pAdd').onclick = () => {
-  const pt = { id: S.nextId++, axis: $('pAxis').value, at: parseFloat($('pAt').value) || 0, a0: parseFloat($('pA0').value) || 0, len: num('pLen', 20), t: 10, dw: Math.max(0, parseFloat($('pDw').value) || 0), doff: null, dh: 210 };
+  const pt = { id: S.nextId++, axis: $('pAxis').value, at: parseFloat($('pAt').value) || 0, a0: parseFloat($('pA0').value) || 0, len: num('pLen', 20), t: 10, dw: Math.max(0, parseFloat($('pDw').value) || 0), doff: null, dh: 210, dk: 'door' };
   clampPart(pt); S.parts.push(pt); selectPart(pt.id);
 };
+$('pDraw').onclick = () => setDraw(true);
+$('drawBtn').onclick = () => setDraw(!drawOn);
 // ───────── 바깥 나무 판 ─────────
 function selectOut(id) {
   const had = selOpen != null || selPart != null;
@@ -1554,8 +1734,19 @@ function fillPart(posOnly) {
   set('qAxis', p.axis); set('qAt', fmt(p.at)); set('qA0', fmt(p.a0)); partLabels(p.axis, 'qAtL', 'qA0L');
   if (posOnly) return;
   set('qLen', fmt(p.len)); set('qT', fmt(p.t)); set('qDw', fmt(p.dw)); set('qDo', fmt(p.doff)); set('qDh', fmt(p.dh));
-  $('qDo').disabled = $('qDh').disabled = !p.dw;
+  set('qDk', !p.dw ? 'none' : pLeaf(p) ? 'door' : 'hole');
+  $('qDw').disabled = $('qDo').disabled = $('qDh').disabled = !p.dw;
+  const sw = $('qSw'), keep = { dside: p.dside, dlo: p.dlo };
+  sw.innerHTML = '';
+  for (const [s, lo] of [[1, true], [1, false], [-1, true], [-1, false]]) { p.dside = s; p.dlo = lo; sw.add(new Option(partSwingName(p), `${s}|${lo ? 1 : 0}`)); }
+  Object.assign(p, keep); sw.value = `${p.dside}|${p.dlo ? 1 : 0}`;
+  $('qSwRow').querySelector('label:last-child').classList.toggle('hidden', !pLeaf(p));
 }
+$('qDk').onchange = () => editPart(p => {
+  const k = $('qDk').value;
+  if (k === 'none') p.dw = 0; else { if (!p.dw) { p.dw = 90; p.doff = null; } if (k === 'door') p.dk = 'door'; else delete p.dk; }
+});
+$('qSw').onchange = () => editPart(p => { const [s, lo] = $('qSw').value.split('|'); p.dside = +s; p.dlo = lo === '1'; });
 function editPart(fn) { const p = selP(); if (!p) return; fn(p); clampPart(p); buildRoom(); fillPart(); refresh(); }
 $('qAxis').onchange = () => editPart(p => { p.axis = $('qAxis').value; const v = p.axis === 'v'; p.len = v ? S.room.d : S.room.w; p.a0 = 0; p.at = (v ? S.room.w : S.room.d) / 2 - p.t / 2; p.doff = null; });
 $('qAt').onchange = () => editPart(p => (p.at = parseFloat($('qAt').value) || 0));
@@ -1571,13 +1762,54 @@ function renderPartList() {
   const ul = $('plist'); ul.innerHTML = '';
   S.parts.forEach((p, i) => {
     const li = document.createElement('li'); if (p.id === selPart) li.className = 'on';
-    li.innerHTML = `<span class="dot" style="background:${S.room.wall}"></span><span class="nm">칸막이 벽 ${i + 1}</span><span class="dm">${p.axis === 'v' ? '세로' : '가로'} · ${fmt(p.len)}cm${p.dw ? ` · 문 ${fmt(p.dw)}` : ''}</span>`;
+    li.innerHTML = `<span class="dot" style="background:${S.room.wall}"></span><span class="nm">칸막이 벽 ${i + 1}</span><span class="dm">${p.axis === 'v' ? '세로' : '가로'} · ${fmt(p.len)}cm${p.dw ? ` · ${pLeaf(p) ? '문' : '문 구멍'} ${fmt(p.dw)}` : ''}</span>`;
+    if (badPart.has(p.id)) { const s = document.createElement('span'); s.className = 'bad'; s.textContent = '!'; s.title = '문 열리는 자리를 가구가 막음'; li.appendChild(s); }
     li.onclick = () => selectPart(p.id);
     ul.appendChild(li);
   });
 }
+// 고른 칸막이 벽 위의 손잡이·단추 (CSS2D). 손잡이는 ✥처럼 화면 위치로 누름을 알아냄
+const PH = {};
+for (const [k, cls, txt, tip] of [['end0', 'knob sq', '', '끌어 벽 길이'], ['end1', 'knob sq', '', '끌어 벽 길이'], ['dl', 'knob dot', '', '끌어 문 폭'], ['dr', 'knob dot', '', '끌어 문 폭'], ['door', 'knob', '⇔', '끌어 문 옮기기']]) {
+  const e = document.createElement('div'); e.className = cls; e.textContent = txt; e.title = tip;
+  const o = new CSS2DObject(e); o.visible = false; scene.add(o); PH[k] = o;
+}
+const ptbEl = document.createElement('div'), ptbIn = document.createElement('div'); ptbIn.className = 'ptb'; ptbEl.appendChild(ptbIn);
+ptbIn.addEventListener('pointerdown', e => e.stopPropagation());
+const ptb = new CSS2DObject(ptbEl); ptb.visible = false; scene.add(ptb);
+let ptbSig = '';
+const ghostEl = document.createElement('div'); ghostEl.className = 'ghost'; ghostEl.textContent = '+ 여기에 문';
+const ghost = new CSS2DObject(ghostEl); ghost.visible = false; scene.add(ghost);
+const ptbDock = document.createElement('div'); ptbDock.className = 'ptb-dock hidden'; document.getElementById('view').appendChild(ptbDock);
+function hidePartUI() { for (const o of Object.values(PH)) o.visible = false; ptb.visible = false; ptbDock.classList.add('hidden'); ghost.visible = false; }
+function pickHandle(e) {
+  if (view === 'walk' || selPart == null) return null;
+  const pad = e.pointerType === 'mouse' ? 3 : 12;
+  for (const [k, o] of Object.entries(PH)) {
+    if (!o.visible) continue;
+    const r = o.element.getBoundingClientRect();
+    if (r.width > 0 && e.clientX >= r.left - pad && e.clientX <= r.right + pad && e.clientY >= r.top - pad && e.clientY <= r.bottom + pad) return k;
+  }
+  return null;
+}
+function partTools(pt) {
+  const leaf = pLeaf(pt), sig = pt.id + '|' + pt.dw + '|' + leaf; if (sig === ptbSig) return; ptbSig = sig;
+  ptbIn.innerHTML = '';
+  const b = (t, fn, cls) => { const x = document.createElement('button'); x.type = 'button'; x.textContent = t; if (cls) x.className = cls; x.onclick = e => { e.stopPropagation(); fn(); }; ptbIn.appendChild(x); };
+  if (pt.dw > 0) {
+    if (leaf) { b('⇄ 열리는 쪽', () => editPart(p => (p.dside = -p.dside))); b('↕ 경첩', () => editPart(p => (p.dlo = !p.dlo))); b('구멍만', () => editPart(p => delete p.dk)); }
+    else b('문짝 달기', () => editPart(p => (p.dk = 'door')));
+    b('문 빼기', () => editPart(p => (p.dw = 0)));
+  } else {
+    b('+ 문 달기', () => addPartDoorAt(pt, null));
+    b('가로·세로', () => { $('qAxis').value = pt.axis === 'v' ? 'h' : 'v'; $('qAxis').onchange(); });
+  }
+  b('지우기', delPart, 'danger');
+}
 function partDims(pt) {
-  const pos = dimGeo.attributes.position, v = pt.axis === 'v', y = 0.02, tk = 0.05, m = pt.a0 + pt.len / 2;
+  const v = pt.axis === 'v', y = 0.02, tk = 0.05, d = pt.dw > 0, d0 = pt.a0 + pt.doff, d1 = d0 + pt.dw, end = pt.a0 + pt.len, cc = pt.at + pt.t / 2;
+  const segs = d ? [[pt.a0, d0], [d1, end]] : [[pt.a0, end]], solid = segs.reduce((p, q) => (q[1] - q[0] > p[1] - p[0] ? q : p));
+  const m = (solid[0] + solid[1]) / 2;  // 벽 양옆 거리는 문 없는 쪽에서 잼
   const others = [...cutRects(), ...S.parts.filter(q => q !== pt).flatMap(partRects)];
   let lo = 0, hi = v ? S.room.w : S.room.d;
   for (const r of others) {
@@ -1586,20 +1818,41 @@ function partDims(pt) {
     if (r1 <= pt.at + 0.5) lo = Math.max(lo, r1);
     if (r0 >= pt.at + pt.t - 0.5) hi = Math.min(hi, r0);
   }
-  const P = a => (v ? [SX(a), SZ(m)] : [SX(m), SZ(a)]), tx = v ? 0 : tk, tz = v ? tk : 0;
-  [[lo, pt.at], [pt.at + pt.t, hi]].forEach(([s, e], i) => {
-    const gap = e - s; if (gap < 0.5) return;
-    const A = P(s), B = P(e);
-    pos.array.set([A[0], y, A[1], B[0], y, B[1], A[0] - tx, y, A[1] - tz, A[0] + tx, y, A[1] + tz, B[0] - tx, y, B[1] - tz, B[0] + tx, y, B[1] + tz], i * 18);
-    const l = dimLabels[i]; l.position.set((A[0] + B[0]) / 2, y, (A[1] + B[1]) / 2);
-    l.element.textContent = fmt(gap) + ' cm'; l.element.classList.remove('near'); l.visible = true;
-  });
-  pos.needsUpdate = true;
-  const c = v ? [SX(pt.at + pt.t / 2), SZ(m)] : [SX(m), SZ(pt.at + pt.t / 2)];
+  const P = (a, c) => { const [x, z] = pXZ(pt, a, c); return [SX(x), SZ(z)]; };
+  const tA = v ? [tk, 0] : [0, tk], tC = v ? [0, tk] : [tk, 0];  // 끝 눈금: 길이 방향 치수엔 가로지르게, 가로지르는 치수엔 길이 방향으로
+  if (pt.at - lo >= 0.5) setDim(0, P(m, lo), P(m, pt.at), tC, y, pt.at - lo, val => editPart(p => (p.at = lo + val)));
+  if (hi - pt.at - pt.t >= 0.5) setDim(1, P(m, pt.at + pt.t), P(m, hi), tC, y, hi - pt.at - pt.t, val => editPart(p => (p.at = hi - p.t - val)));
+  // 벽 길이 방향: 문 앞 · 문 폭 · 문 뒤 (문이 열리는 반대쪽에 나란히)
+  const ds = d && pLeaf(pt) && pt.dside < 0 ? 1 : -1, cl = cc + ds * (pt.t / 2 + 18);
+  if (d) {
+    if (pt.doff >= 0.5) setDim(2, P(pt.a0, cl), P(d0, cl), tA, y, pt.doff, val => editPart(p => (p.doff = val)));
+    setDim(3, P(d0, cl), P(d1, cl), tA, y, pt.dw, val => editPart(p => (p.dw = Math.max(30, val))));
+    if (end - d1 >= 0.5) setDim(4, P(d1, cl), P(end, cl), tA, y, end - d1, val => editPart(p => (p.doff = p.len - p.dw - val)));
+  } else setDim(2, P(pt.a0, cl), P(end, cl), tA, y, pt.len, val => editPart(p => (p.len = Math.max(20, val))));
+  dimGeo.attributes.position.needsUpdate = true;
+  const c = P(m, cc), mv = P(m, cc - ds * (pt.t / 2 + 24));  // ✥는 치수와 반대쪽 벽 옆
   tag.position.set(c[0], S.room.h / 100 + 0.08, c[1]);
   tagTxt.textContent = '칸막이 벽';
-  tagEl.classList.remove('bad'); tag.visible = true;
-  updateMoveBtn(c[0], 0.02, c[1]);
+  tagEl.classList.toggle('bad', badPart.has(pt.id)); tag.visible = true;
+  updateMoveBtn(mv[0], 0.02, mv[1]);
+  // 손잡이: 벽 양 끝(■), 문 양 끝(●), 문 가운데(⇔)
+  const put = (k, a, cc2 = cc) => { const q = P(a, cc2); PH[k].position.set(q[0], 0.02, q[1]); PH[k].visible = !drag || drag.mode === 'ph'; };
+  put('end0', pt.a0); put('end1', end);
+  if (d) { put('dl', d0); put('dr', d1); put('door', (d0 + d1) / 2, cc - ds * (pt.t / 2 + 24)); }  // ⇔는 폭 숫자 반대쪽
+  // 단추 줄: 위에서 보기에선 문(없으면 벽 가운데) 옆, 치수 바깥쪽으로 뻗게 안쪽 상자를 밀어 둠
+  const ta = d ? (d0 + d1) / 2 : pt.a0 + pt.len / 2;
+  if (view === 'top') {
+    const across = v ? S.room.w : S.room.d, room = s => (s < 0 ? pt.at : across - pt.at - pt.t);
+    const ts = room(ds) < 200 && room(-ds) > room(ds) ? -ds : ds;
+    const tq = P(ta, cc + ts * (pt.t / 2 + 45)); ptb.position.set(tq[0], 0.02, tq[1]);
+    ptbIn.style.transform = v ? `translateX(calc(${ts * 50}% + ${ts * 6}px))` : `translateY(calc(${ts * 50}% + ${ts * 6}px))`;
+    ptbIn.classList.toggle('col', v);  // 세로 벽 옆은 단추를 세로로 쌓아 좁게
+    if (ptbIn.parentElement !== ptbEl) ptbEl.appendChild(ptbIn);
+  } else {  // 3D: 보는 방향에 따라 치수와 겹치니 화면 아래 가운데에 붙여 둠
+    ptbIn.classList.remove('col'); ptbIn.style.transform = '';
+    if (ptbIn.parentElement !== ptbDock) ptbDock.appendChild(ptbIn);
+  }
+  partTools(pt); ptb.visible = !drag && view === 'top'; ptbDock.classList.toggle('hidden', !!drag || view !== '3d');
 }
 // 방 모양 판
 const CUTS = { L: [['fr', '앞-오른쪽 모서리'], ['fl', '앞-왼쪽 모서리'], ['br', '뒤-오른쪽 모서리'], ['bl', '뒤-왼쪽 모서리']],
@@ -1616,8 +1869,12 @@ function fillCutUI(want) {
 }
 let wallSig = '';
 function fillWallOpts() {
-  const sig = EDGES.map(e => e.key + e.name).join('|'); if (sig === wallSig) return; wallSig = sig;
-  for (const id of ['nWall', 'oWall']) { const s = $(id), v = s.value; s.innerHTML = ''; for (const e of EDGES) s.add(new Option(e.name, e.key)); if (EDGE[v]) s.value = v; }
+  const sig = EDGES.map(e => e.key + e.name).join('|') + '#' + S.parts.map(p => p.id).join(','); if (sig === wallSig) return; wallSig = sig;
+  for (const id of ['nWall', 'oWall']) {
+    const s = $(id), v = s.value; s.innerHTML = ''; for (const e of EDGES) s.add(new Option(e.name, e.key));
+    if (id === 'nWall') S.parts.forEach((p, i) => s.add(new Option(`칸막이 벽 ${i + 1}`, 'p' + p.id)));  // 칸막이에는 문만
+    if (EDGE[v] || [...s.options].some(o => o.value === v)) s.value = v;
+  }
 }
 
 // ───────── 줄자 ─────────
@@ -1661,6 +1918,7 @@ function tapeClick(e) {
   setTape(tapeCur, tapeCur.a, p); tapes.push(tapeCur); tapeCur = null; $('tapeClr').classList.remove('hidden');
 }
 function setTapeMode(on) {
+  if (on && drawOn) setDraw(false);
   tapeOn = on; $('tapeBtn').classList.toggle('on', on);
   if (tapeCur) { dropTape(tapeCur); tapeCur = null; }
   if (on) { if (view === 'walk') setView('3d'); select(null); }
@@ -1736,8 +1994,10 @@ $('undoBtn').onclick = undo; $('redoBtn').onclick = redo;
 $('tapeBtn').onclick = () => setTapeMode(!tapeOn);
 $('tapeClr').onclick = clearTapes;
 function setHint() {
-  $('hint').innerHTML = tapeOn
-    ? '<b>클릭</b> 시작점 → <b>클릭</b> 끝점 · <b>Shift</b> 가로·세로로만 · 벽·가구 모서리에 착 붙어요 · <b>Esc</b> 그만'
+  $('hint').innerHTML = drawOn
+    ? '<b>바닥을 누른 채 끌기</b> 칸막이 벽 그리기 (가로·세로로 맞춰짐, 벽 끝에 착 붙음) · <b>Esc</b> 그만'
+    : tapeOn
+    ?'<b>클릭</b> 시작점 → <b>클릭</b> 끝점 · <b>Shift</b> 가로·세로로만 · 벽·가구 모서리에 착 붙어요 · <b>Esc</b> 그만'
     : view === 'walk'
     ? '<b>W A S D</b> 걷기 · <b>← →</b> 돌기 · <b>끌기</b> 둘러보기 · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
     : view === '3d'
@@ -1812,12 +2072,18 @@ function ctxItems() {
       '-',
       { t: '삭제', k: 'Delete', danger: true, fn: del }];
   }
-  const pt = pickPart();
+  const pt = pickPart(), ph = pt && pickPartHit();
   if (pt) {
     selectPart(pt.id);
     return [{ hd: `칸막이 벽 · ${fmt(pt.len)} cm` },
       { t: '치수 고치기', fn: () => focusField('qLen') },
-      { t: pt.dw ? '문 구멍 막기' : '문 구멍 내기 (90cm)', fn: () => editPart(p => { if (p.dw) p.dw = 0; else { p.dw = 90; p.doff = null; } }) },
+      ...(pt.dw ? [
+        ...(pLeaf(pt) ? [{ t: '열리는 쪽 바꾸기', fn: () => editPart(p => (p.dside = -p.dside)) },
+                         { t: '경첩을 반대쪽으로', fn: () => editPart(p => (p.dlo = !p.dlo)) },
+                         { t: '문짝 떼고 구멍만', fn: () => editPart(p => delete p.dk) }]
+                      : [{ t: '문짝 달기', fn: () => editPart(p => (p.dk = 'door')) }]),
+        { t: '문 빼기 (막힌 벽)', fn: () => editPart(p => (p.dw = 0)) }]
+        : [{ t: '여기에 문 달기 (90cm)', fn: () => addPartDoorAt(pt, ph && ph.pt === pt ? ph.a : null) }]),
       { t: '방향 바꾸기 (세로 ↔ 가로)', fn: () => { $('qAxis').value = pt.axis === 'v' ? 'h' : 'v'; $('qAxis').onchange(); } },
       '-',
       { t: '삭제', k: 'Delete', danger: true, fn: delPart }];
@@ -1847,7 +2113,8 @@ function ctxItems() {
       { hd: '여기에' },
       { t: `‘${TYPES[aType.value].name}’ 넣기`, fn: () => addAt(here) },
       { t: clip ? `‘${clip.name}’ 붙여넣기` : '붙여넣기', k: 'Ctrl+V', off: !clip, fn: () => pasteAt(here) },
-      { t: '여기서 줄자 시작', fn: () => { setTapeMode(true); const q = tapeSnap(here); tapeCur = tapeObj(); tapeCur.a = q; setTape(tapeCur, q, q); } },
+      { t: '칸막이 벽 그리기', fn: () => setDraw(true) },
+      { t: '여기서 줄자 시작', fn:() => { setTapeMode(true); const q = tapeSnap(here); tapeCur = tapeObj(); tapeCur.a = q; setTape(tapeCur, q, q); } },
       ...(view !== 'walk' ? [{ t: '여기서 걸어 보기', fn: () => { setView('walk'); [walk.x, walk.z] = walkResolve(here[0], here[1]); walkStep(0); } }] : []),
       '-'] : []),
     { t: '되돌리기', k: 'Ctrl+Z', off: !hist.length && !pending, fn: undo },

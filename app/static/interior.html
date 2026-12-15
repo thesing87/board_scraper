@@ -132,9 +132,9 @@
       <div class="row3">
         <label><span id="pA0L">뒷벽에서</span><input type="number" id="pA0" min="0"></label>
         <label>길이 (cm)<input type="number" id="pLen" min="20"></label>
-        <label>문 구멍 폭<input type="number" id="pDw" min="0"></label>
+        <label>문 폭 (0 = 없음)<input type="number" id="pDw" min="0"></label>
       </div>
-      <div class="row"><button id="pAdd" class="primary">벽 세우기</button></div>
+      <div class="row"><button id="pAdd" class="primary">벽 세우기</button><button id="pDraw">바닥에 그리기</button></div>
       <ul id="plist" class="list"></ul>
     </section>
 
@@ -150,12 +150,16 @@
         <label>두께 (cm)<input type="number" id="qT" min="5"></label>
       </div>
       <div class="row3">
-        <label>문 구멍 폭<input type="number" id="qDw" min="0"></label>
-        <label>문 구멍 위치<input type="number" id="qDo" step="any"></label>
+        <label>문<select id="qDk"><option value="none">없음</option><option value="hole">구멍만</option><option value="door">문 달기</option></select></label>
+        <label>문 폭<input type="number" id="qDw" min="0"></label>
+        <label>문 위치<input type="number" id="qDo" step="any"></label>
+      </div>
+      <div class="row" id="qSwRow">
         <label>문 높이<input type="number" id="qDh" min="100"></label>
+        <label>열리는 방향<select id="qSw"></select></label>
       </div>
       <div class="row"><button id="qDel" class="danger">삭제</button></div>
-      <p class="small">✥ 손잡이를 끌면 옮겨져요. 위치는 벽에서 칸막이 벽 면까지, 문 구멍 위치는 칸막이 벽 시작 끝에서 문 구멍까지 거리예요. 문 구멍 폭이 0이면 막힌 벽이에요.</p>
+      <p class="small">화면에서 바로 고쳐요: ✥ 벽 옮기기 · ■ 끝 끌어 길이 · ● 문 양 끝 끌어 폭 · ⇔ 문 옮기기 · 파란 숫자 누르면 값 넣기 · 문 없는 벽을 한 번 더 누르면 그 자리에 문. 문 위치는 칸막이 벽 시작 끝에서 문틀까지 거리예요.</p>
     </section>
 
     <section data-tab="out" class="card">
@@ -209,6 +213,7 @@
       <div class="seg"><button data-view="top">위에서 보기</button><button data-view="3d" class="on">3D 보기</button><button data-view="walk">걸어 보기</button></div>
       <div class="seg"><button id="undoBtn" title="되돌리기 (Ctrl+Z)" disabled>↶ 되돌리기</button><button id="redoBtn" title="다시 하기 (Ctrl+Y)" disabled>↷</button></div>
       <div class="seg"><button id="tapeBtn">📏 줄자</button><button id="tapeClr" class="hidden">지우기</button></div>
+      <div class="seg"><button id="drawBtn" title="바닥에서 끌어 칸막이 벽 그리기">▭ 벽 그리기</button></div>
       <div class="seg"><span class="lb">격자</span>
         <select id="grid"><option value="0">끔</option><option value="1">1cm</option><option value="5" selected>5cm</option><option value="10">10cm</option></select>
         <label class="ck"><input type="checkbox" id="magnet" checked>자석</label>
