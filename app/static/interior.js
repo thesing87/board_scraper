@@ -805,8 +805,27 @@ dimGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Arra
 const dimLines = new THREE.LineSegments(dimGeo, new THREE.LineBasicMaterial({ color: '#1d4ed8', depthTest: false, transparent: true }));
 dimLines.renderOrder = 10; dimLines.frustumCulled = false; scene.add(dimLines);
 const dimLabels = [0, 1, 2, 3].map(() => { const e = document.createElement('div'); e.className = 'dim'; const o = new CSS2DObject(e); scene.add(o); return o; });
+// 고른 것 위의 이름표: 이름·치수 + '이동' 배지. 배지를 눌러야만 끌어서 옮겨지고(오터치 방지), 다 옮긴 뒤 '이동 완료'를 누르면 고정
 const tagEl = document.createElement('div'); tagEl.className = 'tag';
+const tagTxt = document.createElement('span'); tagEl.appendChild(tagTxt);
+const moveBtn = document.createElement('button'); moveBtn.type = 'button'; moveBtn.className = 'move-badge'; tagEl.appendChild(moveBtn);
 const tag = new CSS2DObject(tagEl); scene.add(tag);
+let moving = null;   // 옮기는 중인 것: 'i'+가구 id · 'o'+문 id · 'p'+칸막이 벽 id
+const curKey = () => selId != null ? 'i' + selId : selOpen != null ? 'o' + selOpen : selPart != null ? 'p' + selPart : null;
+const isMoving = k => moving != null && moving === k && curKey() === k;
+function setMoving(on) {
+  moving = on ? curKey() : null;
+  if (!on && drag && ['move', 'open', 'part'].includes(drag.mode)) endMoveDrag();
+  updateMoveBtn(); updateHover();
+}
+function updateMoveBtn() {
+  const on = isMoving(curKey());
+  moveBtn.textContent = on ? '✓ 이동 완료' : '✥ 이동';
+  moveBtn.classList.toggle('on', on);
+  moveBtn.title = on ? '눌러서 이 자리에 고정' : '눌러야 끌어서 옮길 수 있어요';
+}
+moveBtn.addEventListener('pointerdown', e => e.stopPropagation());
+moveBtn.addEventListener('click', e => { e.stopPropagation(); setMoving(!isMoving(curKey())); toast(moving ? '끌어서 옮기고, 다 되면 ‘이동 완료’를 누르세요' : '고정했어요'); });
 const fmt = v => (Math.round(v * 10) / 10).toString();
 
 function updateDims() {
@@ -838,9 +857,9 @@ function updateDims() {
   pos.needsUpdate = true;
   const [tx, ty, tz] = toScene(it);
   tag.position.set(tx, ty + it.h / 100 + 0.05, tz);
-  tagEl.textContent = drag && drag.mode === 'rot' ? `${it.name}  ${fmt(it.rot)}°` : `${it.name}  ${fmt(it.w)}×${fmt(it.d)}×${fmt(it.h)}`;
+  tagTxt.textContent = drag && drag.mode === 'rot' ? `${it.name}  ${fmt(it.rot)}°` : `${it.name}  ${fmt(it.w)}×${fmt(it.d)}×${fmt(it.h)}`;
   tagEl.classList.toggle('bad', bad.has(it.id));
-  tag.visible = true;
+  tag.visible = true; updateMoveBtn();
 }
 
 function openDims(o) {
@@ -865,8 +884,8 @@ function openDims(o) {
   pos.needsUpdate = true;
   const c = wg.p(o.off + o.w / 2);
   tag.position.set((c[0] + n[0] * 10 - W / 2) / 100, (o.sill + o.h) / 100 + 0.08, (c[1] + n[1] * 10 - D / 2) / 100);
-  tagEl.textContent = `${OPEN[o.type].name}  ${fmt(o.w)}×${fmt(o.h)}` + (o.type === 'window' ? ` · 바닥에서 ${fmt(o.sill)}` : '');
-  tagEl.classList.toggle('bad', badOpen.has(o.id)); tag.visible = true;
+  tagTxt.textContent = `${OPEN[o.type].name}  ${fmt(o.w)}×${fmt(o.h)}` + (o.type === 'window' ? ` · 바닥에서 ${fmt(o.sill)}` : '');
+  tagEl.classList.toggle('bad', badOpen.has(o.id)); tag.visible = true; updateMoveBtn();
 }
 
 // ───────── 겹침 상태 ─────────
@@ -920,6 +939,15 @@ function pickItem() {
   for (const h of hits) if (h.object.userData.itemId && h.object.visible !== false) {
     let o = h.object, vis = true; while (o) { if (o.visible === false) vis = false; o = o.parent; }
     if (vis) return S.items.find(i => i.id === h.object.userData.itemId);
+  }
+  return null;
+}
+// 고른 가구를 가리키는지 (위에 올린 TV 등에 가려도 그 가구면)
+function pickItemId(id) {
+  if (id == null) return null;
+  for (const h of ray.intersectObjects(itemsG.children, true)) if (h.object.userData.itemId === id) {
+    let o = h.object, vis = true; while (o) { if (o.visible === false) vis = false; o = o.parent; }
+    if (vis) return S.items.find(i => i.id === id) || null;
   }
   return null;
 }
@@ -981,6 +1009,14 @@ function updateGizmo() {
   const [x, y, z] = toScene(it);
   gizmo.position.set(x, y + 0.02, z); gizmo.rotation.y = it.rot * Math.PI / 180;
 }
+// 마우스를 올렸을 때: 옮기는 중인 것 위는 손 모양, 고를 수 있는 것 위는 손가락
+function updateHover() {
+  if (drag || view === 'walk' || tapeOn) return;
+  const g = pickGizmo(); hoverGizmo(g);
+  const it = pickItem(), op = !it && pickOpening(), pp = !it && !op && pickPart();
+  const k = it ? 'i' + it.id : op ? 'o' + op.id : pp ? 'p' + pp.id : null;
+  el.style.cursor = g ? 'grab' : moving && isMoving(moving) && (k === moving || (moving[0] === 'i' && pickItemId(selId))) ? 'move' : k ? 'pointer' : '';
+}
 function pickGizmo() { return gizmo.visible && ray.intersectObjects(gzParts, false).length > 0; }
 function hoverGizmo(on) { gzMat.opacity = on ? 1 : 0.75; knobEl.classList.toggle('on', on); }
 
@@ -997,25 +1033,26 @@ el.addEventListener('pointerdown', e => {
     el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; hoverGizmo(true);
     return;
   }
-  const it = pickItem();
+  // 옮기기는 '이동'을 누른 것만. 그 밖에는 아무것도 하지 않아 화면 돌리기·이동이 되고, 손을 떼면(누르기) 고름 (endDrag)
+  if (moving == null || curKey() !== moving) return;
+  const it = moving[0] === 'i' && pickItemId(selId);
   if (!it) {
-    const pp = pickPart();
-    if (pp) {
+    const pp = moving[0] === 'p' && pickPart();
+    if (pp && pp.id === selPart) {
       const p = floorHit(); if (!p) return;
-      selectPart(pp.id); ctl().enabled = false;
+      ctl().enabled = false;
       drag = { mode: 'part', pt: pp, id: e.pointerId, gx: p[0], gz: p[1], at0: pp.at, a00: pp.a0 };
       el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing';
       return;
     }
-    const op = pickOpening(); if (!op) return;
+    const op = moving[0] === 'o' && pickOpening(); if (!op || op.id !== selOpen) return;
     const p = floorHit();
-    selectOpen(op.id); ctl().enabled = false;
+    ctl().enabled = false;
     drag = { mode: 'open', o: op, id: e.pointerId, grab: p ? along(p, EDGE[op.wall]) - op.off : op.w / 2 };
     el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing';
     return;
   }
   const p = floorHit(); if (!p) return;
-  select(it.id);
   ctl().enabled = false;
   riders = ridersOf(it);
   drag = { mode: 'move', it, id: e.pointerId, ox: it.x - p[0], oz: it.z - p[1], sx: it.x, sz: it.z, last: [it.x, it.z], rs: riders.map(o => [o, o.x, o.z]) };
@@ -1037,8 +1074,7 @@ el.addEventListener('pointermove', e => {
       if (tapeCur) { const p = floorHit(); if (p) setTape(tapeCur, tapeCur.a, tapeSnap(p, e.shiftKey, tapeCur.a)); }
       return;
     }
-    const g = pickGizmo(); hoverGizmo(g);
-    el.style.cursor = g || pickItem() || pickOpening() || pickPart() ? 'grab' : ''; return;
+    updateHover(); return;
   }
   if (e.pointerId !== drag.id) return;
   if (drag.mode === 'look') {
@@ -1085,6 +1121,10 @@ el.addEventListener('wheel', e => {
   for (const r of drag.rs) { r[1] = r[0].x - (x0 - drag.sx); r[2] = r[0].z - (z0 - drag.sz); }
   moveTo(...drag.last);
 }, { passive: false, capture: true });
+function endMoveDrag() {
+  try { el.releasePointerCapture(drag.id); } catch (err) { /* 이미 놓음 */ }
+  drag = null; riders = []; ctl().enabled = true; el.style.cursor = ''; refresh(); fillSel();
+}
 function endDrag(e) {
   if (lpFired) { lpFired = false; downAt = null; return; }  // 길게 눌러 메뉴를 연 손가락을 뗀 것
   if (drag && e.pointerId === drag.id) {
@@ -1092,7 +1132,15 @@ function endDrag(e) {
     if (drag.mode === 'rot') { clampWith(drag.it, riders); syncItem(drag.it); }
     drag = null; riders = []; ctl().enabled = true; el.style.cursor = 'grab'; refresh(); fillSel();
   } else if (downAt && !drag && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 5) {
-    setNdc(e); if (tapeOn) tapeClick(e); else if (!pickItem() && !pickGizmo() && !pickOpening() && !pickPart()) select(null);
+    setNdc(e);
+    if (tapeOn) tapeClick(e);
+    else if (!pickGizmo()) {
+      const it = pickItem(), op = !it && pickOpening(), pp = !it && !op && pickPart();
+      if (it) { if (it.id !== selId) select(it.id); }
+      else if (op) { if (op.id !== selOpen) selectOpen(op.id); }
+      else if (pp) { if (pp.id !== selPart) selectPart(pp.id); }
+      else select(null);
+    }
   }
   downAt = null;
 }
@@ -1204,10 +1252,11 @@ $('aAdd').onclick = () => {
 
 function select(id) {
   if (id != null) pickedTab('items');
+  if (moving !== (id == null ? null : 'i' + id)) moving = null;
   const had = selOpen != null || selPart != null; selId = id; selOpen = null; selPart = null; if (had) buildRoom();
   $('selPanel').classList.toggle('hidden', !sel()); $('openPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); fillSel(); refresh();
 }
-function selectOpen(id) { selId = null; selOpen = id; selPart = null; if (id != null) pickedTab('open'); $('selPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); $('openPanel').classList.toggle('hidden', !selO()); buildRoom(); fillOpen(); refresh(); }
+function selectOpen(id) { if (moving !== 'o' + id) moving = null; selId = null; selOpen = id; selPart = null; if (id != null) pickedTab('open'); $('selPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); $('openPanel').classList.toggle('hidden', !selO()); buildRoom(); fillOpen(); refresh(); }
 function fillSel(posOnly) {
   const it = sel(); if (!it) return;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
@@ -1369,6 +1418,7 @@ $('pAdd').onclick = () => {
   clampPart(pt); S.parts.push(pt); selectPart(pt.id);
 };
 function selectPart(id) {
+  if (moving !== 'p' + id) moving = null;
   selId = null; selOpen = null; selPart = id; if (id != null) pickedTab('parts');
   $('selPanel').classList.add('hidden'); $('openPanel').classList.add('hidden'); $('partPanel').classList.toggle('hidden', !selP());
   buildRoom(); fillPart(); refresh();
@@ -1422,8 +1472,8 @@ function partDims(pt) {
   pos.needsUpdate = true;
   const c = v ? [SX(pt.at + pt.t / 2), SZ(m)] : [SX(m), SZ(pt.at + pt.t / 2)];
   tag.position.set(c[0], S.room.h / 100 + 0.08, c[1]);
-  tagEl.textContent = `칸막이 벽  ${fmt(pt.len)} cm` + (pt.dw ? ` · 문 구멍 ${fmt(pt.dw)}` : '');
-  tagEl.classList.remove('bad'); tag.visible = true;
+  tagTxt.textContent = `칸막이 벽  ${fmt(pt.len)} cm` + (pt.dw ? ` · 문 구멍 ${fmt(pt.dw)}` : '');
+  tagEl.classList.remove('bad'); tag.visible = true; updateMoveBtn();
 }
 // 방 모양 판
 const CUTS = { L: [['fr', '앞-오른쪽 모서리'], ['fl', '앞-왼쪽 모서리'], ['br', '뒤-오른쪽 모서리'], ['bl', '뒤-왼쪽 모서리']],
@@ -1564,8 +1614,8 @@ function setHint() {
     : view === 'walk'
     ? '<b>W A S D</b> 걷기 · <b>← →</b> 돌기 · <b>끌기</b> 둘러보기 · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
     : view === '3d'
-    ? '<b>끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>끄는 중 휠</b> 15° · <b>R</b> 90° · <b>Ctrl+Z</b> 되돌리기 · <b>오른쪽 클릭</b> 메뉴 · 빈 곳 끌기 = 화면 돌리기'
-    : '<b>끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>끄는 중 휠</b> 15° · <b>R</b> 90° · <b>Ctrl+Z</b> 되돌리기 · <b>오른쪽 클릭</b> 메뉴 · 빈 곳 끌기 = 화면 이동';
+    ? '<b>클릭</b> 고르기 · <b>✥ 이동</b> 누른 뒤 끌어 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>Ctrl+Z</b> 되돌리기 · <b>오른쪽 클릭</b> 메뉴 · 끌기 = 화면 돌리기'
+    : '<b>클릭</b> 고르기 · <b>✥ 이동</b> 누른 뒤 끌어 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>Ctrl+Z</b> 되돌리기 · <b>오른쪽 클릭</b> 메뉴 · 끌기 = 화면 이동';
 }
 
 // ───────── 오른쪽 클릭 메뉴 ─────────
@@ -1623,6 +1673,7 @@ function ctxItems() {
   if (it) {
     select(it.id);
     return [{ hd: `${it.name} · ${fmt(it.w)}×${fmt(it.d)}×${fmt(it.h)}` },
+      { t: isMoving(curKey()) ? '✓ 이동 완료 (고정)' : '✥ 이동 (끌어서 옮기기)', fn: () => setMoving(!isMoving(curKey())) },
       { t: '치수·이름 고치기', fn: () => focusField('sW') },
       { t: '복제', k: 'Ctrl+D', fn: () => $('dupBtn').click() },
       { t: '복사', k: 'Ctrl+C', fn: () => copyItem(it) },
@@ -1638,6 +1689,7 @@ function ctxItems() {
   if (pt) {
     selectPart(pt.id);
     return [{ hd: `칸막이 벽 · ${fmt(pt.len)} cm` },
+      { t: isMoving(curKey()) ? '✓ 이동 완료 (고정)' : '✥ 이동 (끌어서 옮기기)', fn: () => setMoving(!isMoving(curKey())) },
       { t: '치수 고치기', fn: () => focusField('qLen') },
       { t: pt.dw ? '문 구멍 막기' : '문 구멍 내기 (90cm)', fn: () => editPart(p => { if (p.dw) p.dw = 0; else { p.dw = 90; p.doff = null; } }) },
       { t: '방향 바꾸기 (세로 ↔ 가로)', fn: () => { $('qAxis').value = pt.axis === 'v' ? 'h' : 'v'; $('qAxis').onchange(); } },
@@ -1649,6 +1701,7 @@ function ctxItems() {
     selectOpen(op.id);
     const door = op.type === 'door';
     return [{ hd: `${OPEN[op.type].name} · ${EDGE[op.wall] ? EDGE[op.wall].name : ''}` },
+      { t: isMoving(curKey()) ? '✓ 이동 완료 (고정)' : '✥ 이동 (끌어서 옮기기)', fn: () => setMoving(!isMoving(curKey())) },
       { t: '치수 고치기', fn: () => focusField('oW') },
       ...(door ? [{ t: '경첩을 반대쪽으로', fn: () => editOpen(o => (o.hinge = o.hinge === 'left' ? 'right' : 'left')) },
                   { t: op.swing === 'in' ? '바깥으로 열리게' : '방 안쪽으로 열리게', fn: () => editOpen(o => (o.swing = o.swing === 'in' ? 'out' : 'in')) }] : []),
@@ -1938,6 +1991,7 @@ window.ledgerBack = () => {
   if (!ctxEl.classList.contains('hidden')) { hideCtx(); return true; }
   if (planMode) { planForm(null); return true; }
   if (tapeOn) { setTapeMode(false); return true; }
+  if (isMoving(curKey())) { setMoving(false); return true; }
   if (view === 'walk') { setView('3d'); return true; }
   if (selId != null || selOpen != null || selPart != null) { select(null); return true; }
   return false;
