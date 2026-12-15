@@ -1626,13 +1626,15 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const { status, data } = await get('/api/ledger/inbox');
         if (status !== 200 || !ibAccept(seq)) return;
         st.inbox = data.items; st.rules = data.rules; st.hook = data.hook; st.hookBase = data.hook_base; st.discarded = data.discarded || [];
+        st.ai = data.ai || null;
         renderApp(data.app);
-        renderInbox(); renderAuto();
+        renderInbox(); renderAuto(); renderAi();
     }
     function applyInbox(data) {
         if (data.items) st.inbox = data.items;
         if (data.rules) st.rules = data.rules;
         if (data.discarded) st.discarded = data.discarded;
+        if (data.ai) { st.ai = data.ai; renderAi(); }
         renderInbox(); renderAuto();
     }
     const expenseCats = () => (st.data ? st.data.categories.filter(c => c.kind !== 'income') : []);
@@ -1742,12 +1744,17 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             const rule = !x.cancel && ruleFor(shop);
             // 고른 분류가 없으면 지난 기록의 추천 (같은 가게로 가장 많이 쓴 분류, 그대로 확정하면 그 분류로)
             const sug = !x.cancel && x.category_id == null && x.suggest && catOf(x.suggest.category_id).id != null ? x.suggest : null;
-            const cat = x.category_id != null ? x.category_id : sug ? sug.category_id : null;
+            // 그것도 없으면 AI 추천 (Gemini, 처음 보는 가게만): 점선 아이콘, 그대로 확정하면 그 분류와 메모 추천으로
+            const ai = !x.cancel && x.category_id == null && !sug && x.ai && catOf(x.ai.category_id).id != null ? x.ai : null;
+            const aiMemo = ai && ai.memo && !(t && t.merchant.trim() !== (x.merchant || '')) ? ai.memo : '';
+            const cat = x.category_id != null ? x.category_id : sug ? sug.category_id : ai ? ai.category_id : null;
             const open = st.ibOpen.has(x.id);
             let note;
             if (x.cancel) note = x.match ? `<span class="note bad">${+x.match.used_on.slice(5, 7)}/${+x.match.used_on.slice(8)} 같은 결제를 찾았어요 · 확정하면 지워요</span>`
                 : '<span class="note bad">맞는 기록이 없어요 · 확정하면 알림만 지워요</span>';
             else if (sug) note = `<span class="note rec">추천 ${esc(catOf(sug.category_id).name)} · '${esc(sug.memo)}' ${sug.count}번</span>`;
+            else if (ai) note = `<span class="note ai">✨ AI 추천 ${esc(catOf(ai.category_id).name)}${ai.reason ? ` <i>· ${esc(ai.reason)}</i>` : ''}</span>`
+                + (aiMemo ? `<span class="note ai">✨ 메모는 '${esc(aiMemo)}'(으)로 적어요 <i>· 가게 이름을 고치면 고친 대로</i></span>` : '');
             else if (x.category_id == null) note = '<span class="note">분류를 골라 주세요</span>';
             else note = rule && rule.category_id === x.category_id ? `<span class="note">규칙 "${esc(rule.pattern)}" → ${esc(catOf(x.category_id).name)}</span>` : '';
             const c = cat != null ? catOf(cat) : null;
@@ -1757,8 +1764,8 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             const rp = (rr ? `<div class="ib-rp">🔁 ${md(rr.used_on)}에 '${esc(rr.memo || '반복 결제')}'(으)로 ${rr.done ? '이미 기록됨' : '기록될 예정'}${rpDiff} · 버려도 돼요</div>` : '')
                 + mergedLine(x);
             const row = `<div class="ib-row" data-ib-toggle role="button" tabindex="0" aria-expanded="${open}">
-                ${c ? catIcon(c) : `<span class="ci none" aria-hidden="true">${x.cancel ? '↩' : '?'}</span>`}
-                <span class="ib-m"><span class="shop">${esc(shop || '가게 이름 없음')}</span><small>${day} ${esc(x.used_time)} · ${esc(x.card || '카드')}${c ? ` · ${esc(c.name)}` : ''}</small></span>
+                ${c ? (ai ? catIcon(c).replace('class="ci', 'class="ci ai') : catIcon(c)) : `<span class="ci none" aria-hidden="true">${x.cancel ? '↩' : '?'}</span>`}
+                <span class="ib-m"><span class="shop">${esc(aiMemo || shop || '가게 이름 없음')}</span><small>${day} ${esc(x.used_time)} · ${esc(x.card || '카드')}${c ? ` · ${ai ? '✨ ' : ''}${esc(c.name)}` : ''}</small></span>
                 <span class="amt${x.cancel ? ' cancel' : ''}">${x.cancel ? '취소 ' : ''}${won(x.amount)}</span>
                 <button type="button" class="ib-ok" data-ib-ok aria-label="${x.cancel ? '취소 확정' : '확정'}"${!x.cancel && cat == null ? ' disabled' : ''}>✓</button>
                 <button type="button" class="ib-x" data-ib-del aria-label="버리기">✕</button></div>`;
@@ -1932,7 +1939,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             return;
         }
         if (e.target.closest('[data-ib-rule]')) {
-            const cat = item.category_id != null ? item.category_id : item.suggest && item.suggest.category_id;
+            const cat = item.category_id != null ? item.category_id : item.suggest ? item.suggest.category_id : item.ai && item.ai.category_id;
             const v = ibValues(id);
             const { status, data } = await post('/api/ledger/rule', { action: 'add', pattern: suggestPattern(v ? v.merchant : item.merchant), category_id: cat });
             if (status !== 200) { $('inbox-msg').textContent = msgOf(data); return; }
@@ -2002,6 +2009,32 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const data = await inboxPost({ action: 'confirm_all', view: viewNow() });
         if (data) { $('inbox-msg').textContent = data.confirmed ? '' : '분류를 고른 결제가 없어요'; if (data.state) applyState(data.state); else load(); }
     });
+
+    // ---- AI 분류 추천 (설정 > AI 분류 추천): 켜고 끄기는 관리자만, 기록은 모두 봄
+    function renderAi() {
+        const a = st.ai, admin = !!(st.me && st.me.admin);
+        $('row-ai').textContent = !a || !a.configured ? '키 없음' : a.on ? '켜짐' : '꺼짐';
+        $('row-ai').classList.toggle('ok', !!(a && a.on));
+        if (!a) return;
+        $('ai-none').hidden = a.configured;
+        $('ai-opts').hidden = !a.configured;
+        $('ai-on').checked = a.on; $('ai-memo').checked = a.memo;
+        $('ai-on').disabled = !admin; $('ai-memo').disabled = !admin || !a.on;
+        $('ai-admin').hidden = admin;
+        const l = a.last;
+        const when = l && l.at ? `${+l.at.slice(5, 7)}/${+l.at.slice(8, 10)} ${l.at.slice(11, 16)}` : '';
+        $('ai-stat').innerHTML = `오늘 물어본 가게 <b>${a.today}곳</b> · 저장된 답 <b>${a.saved}곳</b><br>
+            추천대로 확정 <b>${a.accepted}번</b> · 다른 분류로 바꿈 <b>${a.changed}번</b>`
+            + (l ? `<br>마지막 ${esc(when)} · ${l.error ? `<span class="bad">실패: ${esc(l.error)}</span>` : `${l.asked}곳 물어 ${l.added}곳 답${l.model ? ` · ${esc(l.model)}` : ''}`}` : '');
+    }
+    async function setAi(body) {
+        $('ai-msg').textContent = '';
+        const { status, data } = await post('/api/ledger/ai', { action: 'set', ...body });
+        if (status !== 200) { $('ai-msg').textContent = msgOf(data); renderAi(); return; }
+        st.ai = data.ai; renderAi();
+    }
+    $('ai-on').addEventListener('change', e => setAi({ on: e.target.checked }));
+    $('ai-memo').addEventListener('change', e => setAi({ memo: e.target.checked }));
 
     // ---- YeYe홈 앱 안에서 열었을 때 (앱이 window.LedgerApp을 넣어 줌)
     const inApp = !!window.LedgerApp;
@@ -2247,7 +2280,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     // 설정 (머리줄 '설정' → 같은 페이지의 #settings): 목록(휴대폰 연결 · 가게 규칙 · 버린 알림 · 분류 · 함께 쓰는 사람 · 전체 설정),
     // 줄을 누르면 그 페이지(#settings/hook 등). 주소에 한 칸씩 넣어 두므로 ←·브라우저·앱의 뒤로가기로 목록, 다시 메인
     // ==========================================
-    const SET_TITLES = { hook: '휴대폰 연결', rules: '가게 규칙', trash: '버린 알림', repeat: '반복 결제', cats: '분류', users: '함께 쓰는 사람' };
+    const SET_TITLES = { hook: '휴대폰 연결', rules: '가게 규칙', ai: 'AI 분류 추천', trash: '버린 알림', repeat: '반복 결제', cats: '분류', users: '함께 쓰는 사람' };
     function renderSetTabs() {
         const admin = !!(st.me && st.me.admin);
         if (!SET_TITLES[st.setTab] || (!admin && st.setTab === 'users')) st.setTab = null;

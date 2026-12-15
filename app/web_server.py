@@ -92,6 +92,7 @@ import video_convert
 import system_status
 import ledger
 import ledger_app
+import ledger_ai
 import photo_store
 import duty
 import duty_push
@@ -775,6 +776,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/ledger/admin': ('_handle_ledger_admin', '가계부 사용자 허락 처리'),
         '/api/ledger/inbox': ('_handle_ledger_inbox', '가계부 확인 대기함 처리'),
         '/api/ledger/rule': ('_handle_ledger_rule', '가계부 가게 규칙 처리'),
+        '/api/ledger/ai': ('_handle_ledger_ai', '가계부 AI 분류 추천 설정'),
         '/api/ledger/recurring': ('_handle_ledger_recurring', '가계부 반복 결제 처리'),
         '/api/ledger/hook-key': ('_handle_ledger_hook_key', '가계부 연결 키 처리'),
         '/api/ledger/export': ('_handle_ledger_export', '가계부 엑셀 내보내기'),
@@ -1493,7 +1495,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_data(200, {'user': user, **ledger.state(query.get('month', [''])[0], query.get('from', [''])[0], query.get('to', [''])[0])})
         elif pure_path == '/api/ledger/inbox':
             self._send_data(200, {'items': ledger.inbox(user), 'rules': ledger.rules(), 'discarded': ledger.discarded(user), 'hook': ledger.hook_info(user),
-                                  'hook_base': self._site_base() + self.LEDGER_HOOK_PREFIX, 'app': ledger_app.info()})
+                                  'hook_base': self._site_base() + self.LEDGER_HOOK_PREFIX, 'app': ledger_app.info(), 'ai': ledger_ai.info()})
         elif pure_path == '/api/ledger/app':
             # 앱이 연결 주소 없이 가계부 로그인만으로 새 버전을 확인할 때
             app = ledger_app.info()
@@ -1882,6 +1884,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             out = {**(extra or {}), 'items': ledger.inbox(user), 'rules': ledger.rules()}
             if action in ('discard', 'restore'):
                 out['discarded'] = ledger.discarded(user)
+            if action in ('confirm', 'confirm_all'):
+                out['ai'] = ledger_ai.info()    # 설정 > AI 분류 추천의 확정 수
             if view is not None and action in ('confirm', 'confirm_all'):
                 out['state'] = {'user': user, **ledger.state(str(view.get('month') or ''), str(view.get('from') or ''), str(view.get('to') or ''))}
             return out
@@ -1930,6 +1934,21 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         b = self._body
         self._ledger_reply(lambda: {'url': f"/api/ledger/export/{ledger.create_export(b.get('from'), b.get('to'), b.get('who'), b.get('type'))}.xlsx"})
+
+    def _handle_ledger_ai(self):
+        """AI 분류 추천 {action: set, on, memo} (관리자만) → {ai: 설정·기록}. on·memo는 주는 것만 바꿈"""
+        user = self._ledger_user()
+        if not user:
+            return
+        b = self._body
+        if not user['admin']:
+            self._send_json(403, False, '관리자만 바꿀 수 있어요.')
+            return
+        if b.get('action') != 'set' or any(k in b and type(b[k]) is not bool for k in ('on', 'memo')):
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        ledger_ai.set_options(b.get('on'), b.get('memo'))
+        self._send_data(200, {'success': True, 'ai': ledger_ai.info()})
 
     def _handle_ledger_hook_key(self):
         """내 연결 키 새로 만들기 (예전 키는 더 못 씀). 키가 든 주소는 이 답에서만 한 번 보여 줌"""
@@ -2761,6 +2780,10 @@ def _ledger_recurring_loop():
                 log_msg(f"[가계부] 반복 결제 {made}건 기록")
         except Exception as e:
             log_msg(f"[가계부] 반복 결제 기록 실패: {short_err(e)}", "WARN")
+        try:
+            ledger_ai.run()    # 알림을 받을 때 못 물어본 가게 (실패한 뒤 등)
+        except Exception as e:
+            log_msg(f"[가계부] AI 분류 추천 실패: {short_err(e)}", "WARN")
         time.sleep(600)
 
 def run_api_server():
