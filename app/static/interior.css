@@ -41,6 +41,13 @@ button.danger { color: var(--bad); }
 .list li .nm { flex: 1; font-weight: 600; }
 .list li .dm { color: var(--faint); font-size: 12px; }
 .list li .bad { color: var(--bad); font-size: 12px; font-weight: 600; }
+.list li .eye { flex: none; border: 0; background: none; padding: 2px 6px; font-size: 15px; line-height: 1; cursor: pointer; border-radius: 6px; opacity: .55; }
+.list li .eye:hover { opacity: 1; background: var(--surface-muted); }
+.list li.hid .nm, .list li.hid .dm, .list li.hid .dot { opacity: .4; }
+.list li.hid .nm { text-decoration: line-through; }
+.list li.hid .eye { opacity: 1; }
+#showAll { margin-left: 8px; font-size: 12px; padding: 2px 8px; }
+@media (pointer: coarse) { .list li .eye { padding: 6px 10px; font-size: 18px; } }
 .small { font-size: 12px; color: var(--faint); line-height: 1.5; margin: 6px 2px 0; }
 
 #tools { position: absolute; top: 12px; left: 12px; display: flex; gap: 8px; flex-wrap: wrap; z-index: 2; }

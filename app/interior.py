@@ -98,6 +98,7 @@ def clean_data(d):
             'w': _num(it.get('w'), 0.1, SIZE_MAX, '가구 크기'), 'd': _num(it.get('d'), 0.1, SIZE_MAX, '가구 크기'), 'h': _num(it.get('h'), 0.1, SIZE_MAX, '가구 크기'),
             'color': _color(it.get('color')), 'x': _num(it.get('x'), what='위치'), 'z': _num(it.get('z'), what='위치'), 'y': _num(it.get('y', 0), what='높이'),
             'rot': _num(it.get('rot', 0), -3600, 3600, '회전'), **({'yAuto': True} if it.get('yAuto') is True else {}),
+            **({'hidden': True} if it.get('hidden') is True else {}),
         })
     openings = []
     for o in _list(d.get('openings', []), OPENINGS_MAX, '문·창문'):

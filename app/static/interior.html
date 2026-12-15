@@ -175,12 +175,12 @@
         <label style="flex:0 0 76px">회전 (°)<input type="number" id="sR" step="15"></label>
         <button id="rotL">↺ 90°</button><button id="rotR">↻ 90°</button>
       </div>
-      <div class="row"><button id="dupBtn">복제</button><button id="delBtn" class="danger">삭제</button></div>
+      <div class="row"><button id="hideBtn">숨기기</button><button id="dupBtn">복제</button><button id="delBtn" class="danger">삭제</button></div>
       <p class="small">위치는 가구 바깥 모서리에서 벽까지 거리예요. TV·화분·상자는 TV장·책상 위로 끌면 그 위에 올라가요.</p>
     </section>
 
     <section data-tab="items" class="card">
-      <h3>방에 있는 가구 <span id="cnt" class="small" style="margin:0"></span></h3>
+      <h3>방에 있는 가구 <span id="cnt" class="small" style="margin:0"></span><button id="showAll" class="mini hidden" type="button">모두 보이기</button></h3>
       <ul id="list" class="list"></ul>
     </section>
     <div data-tab="plan">

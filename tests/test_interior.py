@@ -110,6 +110,11 @@ d = copy.deepcopy(PLAN); d['items'][0]['name'] = '가' * 60; d['nextId'] = 1
 assert call(API, {'action': 'save', 'id': pid, 'data': d, 'rev': 3}, admin)[0] == 200
 saved = interior.get(pid)['data']
 assert len(saved['items'][0]['name']) == interior.ITEM_NAME_MAX and saved['nextId'] == 4
+# 숨김은 true일 때만 남김
+d = copy.deepcopy(PLAN); d['items'][0]['hidden'] = True; d['items'].append(dict(d['items'][0], id=99, hidden='yes'))
+assert call(API, {'action': 'save', 'id': pid, 'data': d, 'rev': 4}, admin)[0] == 200
+saved = interior.get(pid)['data']
+assert saved['items'][0]['hidden'] is True and 'hidden' not in saved['items'][1]
 
 # ---- 이름 바꾸기 · 지우기 · 잘못된 요청
 assert call(API, {'action': 'rename', 'id': pid, 'name': '안방'}, yeye) == (200, {'success': True, 'name': '안방'})

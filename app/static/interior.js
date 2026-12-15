@@ -90,6 +90,8 @@ function redo() { if (drag) return; commit(); if (!fut.length) return; hist.push
 
 let selId = null, selOpen = null, selPart = null;
 const sel = () => S.items.find(i => i.id === selId) || null;
+// 숨긴 가구는 잠시 방에서 뺀 것처럼: 안 보이고, 겹침·치수·붙기·걷기에서도 빠짐 (도면에는 남음)
+const live = () => S.items.filter(i => !i.hidden);
 const selO = () => S.openings.find(o => o.id === selOpen) || null;
 const selP = () => S.parts.find(p => p.id === selPart) || null;
 
@@ -138,7 +140,7 @@ function findFree(it) {
   const e = ext(it), W = S.room.w, D = S.room.d, c = [];
   for (let x = e.hx; x <= W - e.hx + 0.01; x += 10) for (let z = e.hz; z <= D - e.hz + 0.01; z += 10) c.push([x, z]);
   c.sort((p, q) => Math.hypot(p[0] - W / 2, p[1] - D / 2) - Math.hypot(q[0] - W / 2, q[1] - D / 2));
-  for (const [x, z] of c) { it.x = x; it.z = z; if (!outside(it) && !partHit(it) && !S.items.some(o => o !== it && overlap(it, o))) return; }
+  for (const [x, z] of c) { it.x = x; it.z = z; if (!outside(it) && !partHit(it) && !live().some(o => o !== it && overlap(it, o))) return; }
   it.x = W / 2; it.z = D / 2;
 }
 
@@ -795,7 +797,7 @@ function buildItem(it) {
 }
 function syncItem(it) {
   const g = meshes.get(it.id); if (!g) return;
-  g.position.set(...toScene(it)); g.rotation.y = it.rot * Math.PI / 180;
+  g.position.set(...toScene(it)); g.rotation.y = it.rot * Math.PI / 180; g.visible = !it.hidden;
 }
 function rebuildAll() { for (const g of meshes.values()) { disposeTree(g); itemsG.remove(g); } meshes.clear(); S.items.forEach(buildItem); }
 
@@ -830,7 +832,7 @@ function updateDims() {
   pos.array.fill(0);
   dimLabels.forEach(l => (l.visible = false)); tag.visible = false; moveLb.visible = false;
   if (!it) { const o = selO(), pt = selP(); if (o) openDims(o); else if (pt) partDims(pt); else pos.needsUpdate = true; return; }
-  const a = box(it), others = S.items.filter(o => o !== it && !isFlat(o) && !riders.includes(o) && (isFlat(it) || vOverlap(o, it)));
+  const a = box(it), others = live().filter(o => o !== it && !isFlat(o) && !riders.includes(o) && (isFlat(it) || vOverlap(o, it)));
   const zc = (a.z0 + a.z1) / 2, xc = (a.x0 + a.x1) / 2, W = S.room.w, D = S.room.d, y = Math.max(0.02, (it.y || 0) / 100 + 0.02), obs = others.map(box).concat(solids());
   const res = [];
   { let gap = a.x0; for (const b of obs) { if (b.z0 < a.z1 && b.z1 > a.z0 && b.x1 <= a.x0 + 0.5) gap = Math.min(gap, a.x0 - b.x1); } res.push([a.x0 - gap, zc, a.x0, zc, gap]); }
@@ -893,16 +895,16 @@ let bad = new Set(), badOpen = new Set();
 function refresh() {
   bad = new Set();
   const why = {};
-  for (const a of S.items) {
+  for (const a of live()) {
     if (outside(a)) { bad.add(a.id); why[a.id] = '벽 밖으로 나감'; }
-    for (const b of S.items) if (a !== b && overlap(a, b)) { bad.add(a.id); why[a.id] = why[a.id] || `겹침: ${b.name}`; }
+    for (const b of live()) if (a !== b && overlap(a, b)) { bad.add(a.id); why[a.id] = why[a.id] || `겹침: ${b.name}`; }
     if (partHit(a)) { bad.add(a.id); why[a.id] = why[a.id] || '칸막이 벽과 겹침'; }
   }
   badOpen = new Set();
   const openWhy = {};
   for (const o of S.openings) {
     const z = openZone(o);
-    if (z) for (const a of S.items) if (!isFlat(a) && overlap(a, z)) {
+    if (z) for (const a of live()) if (!isFlat(a) && overlap(a, z)) {
       bad.add(a.id); why[a.id] = why[a.id] || (o.type === 'door' ? '문 열리는 자리를 막음' : '베란다 드나드는 자리를 막음');
       badOpen.add(o.id); openWhy[o.id] = openWhy[o.id] || `막힘: ${a.name}`;
     }
@@ -972,7 +974,7 @@ function pickPart() {
 function floorHit() { if (!ray.ray.intersectPlane(floorPlane, hitV)) return null; return [hitV.x * 100 + S.room.w / 2, hitV.z * 100 + S.room.d / 2]; }
 
 // 위에 올라간 물건(TV 등)은 같이 움직이고 같이 돎
-function ridersOf(it) { const ab = box(it); return S.items.filter(o => o !== it && o.yAuto && Math.abs((o.y || 0) - ((it.y || 0) + it.h)) < 0.6 && inBox(ab, o.x, o.z)); }
+function ridersOf(it) { const ab = box(it); return live().filter(o => o !== it && o.yAuto && Math.abs((o.y || 0) - ((it.y || 0) + it.h)) < 0.6 && inBox(ab, o.x, o.z)); }
 const norm = d => ((d % 360) + 360) % 360;
 function turn(it, d, list) {
   const r = d * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
@@ -1146,7 +1148,7 @@ function place(it, rx, rz) {
   if (gridStep > 0) { x = Math.round((rx - e.hx) / gridStep) * gridStep + e.hx; z = Math.round((rz - e.hz) / gridStep) * gridStep + e.hz; }
   if (magnet) {
     const T = 8, cx = [e.hx, W - e.hx], cz = [e.hz, D - e.hz];
-    const bs = S.items.filter(o => !(o === it || riders.includes(o) || isFlat(o) !== isFlat(it))).map(box).concat(solids());
+    const bs = live().filter(o => !(o === it || riders.includes(o) || isFlat(o) !== isFlat(it))).map(box).concat(solids());
     for (const b of bs) {
       if (rz + e.hz > b.z0 - 30 && rz - e.hz < b.z1 + 30) cx.push(b.x1 + e.hx, b.x0 - e.hx, b.x0 + e.hx, b.x1 - e.hx);
       if (rx + e.hx > b.x0 - 30 && rx - e.hx < b.x1 + 30) cz.push(b.z1 + e.hz, b.z0 - e.hz, b.z0 + e.hz, b.z1 - e.hz);
@@ -1158,7 +1160,7 @@ function place(it, rx, rz) {
   it.x = x; it.z = z; clampInside(it);
   if (TYPES[it.type].stack) {
     let top = null;
-    for (const o of S.items) if (o !== it && !riders.includes(o) && TYPES[o.type].surface && inBox(box(o), it.x, it.z)) top = Math.max(top ?? 0, (o.y || 0) + o.h);
+    for (const o of live()) if (o !== it && !riders.includes(o) && TYPES[o.type].surface && inBox(box(o), it.x, it.z)) top = Math.max(top ?? 0, (o.y || 0) + o.h);
     if (top !== null) { it.y = top; it.yAuto = true; } else if (it.yAuto) { it.y = 0; it.yAuto = false; }
   }
 }
@@ -1268,19 +1270,35 @@ const rotate = (it, deg) => { const rs = ridersOf(it); turn(it, deg, rs); clampW
 $('sR').onchange = () => edit(it => rotate(it, (parseFloat($('sR').value) || 0) - it.rot));
 $('rotL').onclick = () => edit(it => rotate(it, 90));
 $('rotR').onclick = () => edit(it => rotate(it, -90));
+$('hideBtn').onclick = () => setHidden(sel(), true);
+$('showAll').onclick = () => { S.items.forEach(i => { if (i.hidden) { delete i.hidden; syncItem(i); } }); refresh(); };
 $('dupBtn').onclick = () => { const it = sel(); if (!it) return; const c = { ...it, id: S.nextId++, name: it.name, y: it.yAuto ? 0 : it.y, yAuto: false }; S.items.push(c); findFree(c); buildItem(c); select(c.id); };
+function setHidden(it, on) {
+  if (!it) return;
+  if (on) it.hidden = true; else delete it.hidden;
+  if (on && it.id === selId) select(null);
+  syncItem(it); refresh();
+  if (on) toast(`${it.name} 숨김 · 목록의 👁로 다시 보여요`);
+}
 function del() { const it = sel(); if (!it) return; const g = meshes.get(it.id); disposeTree(g); itemsG.remove(g); meshes.delete(it.id); S.items = S.items.filter(o => o !== it); select(null); }
 $('delBtn').onclick = del;
 
 function renderList(why) {
   const ul = $('list'); ul.innerHTML = '';
-  $('cnt').textContent = `${S.items.length}개`;
+  const nHid = S.items.filter(i => i.hidden).length;
+  $('cnt').textContent = `${S.items.length}개` + (nHid ? ` · 숨김 ${nHid}` : '');
+  $('showAll').classList.toggle('hidden', !nHid);
   for (const it of S.items) {
-    const li = document.createElement('li'); if (it.id === selId) li.className = 'on';
+    const li = document.createElement('li'); li.className = (it.id === selId ? 'on' : '') + (it.hidden ? ' hid' : '');
     li.innerHTML = `<span class="dot" style="background:${it.color}"></span><span class="nm"></span><span class="dm">${fmt(it.w)}×${fmt(it.d)}×${fmt(it.h)}</span>`;
     li.querySelector('.nm').textContent = it.name;
     if (bad.has(it.id)) { const s = document.createElement('span'); s.className = 'bad'; s.textContent = '!'; s.title = why[it.id]; li.appendChild(s); }
-    li.onclick = () => select(it.id);
+    const eye = document.createElement('button'); eye.type = 'button'; eye.className = 'eye';
+    eye.textContent = it.hidden ? '🙈' : '👁'; eye.title = it.hidden ? '다시 보이기' : '숨기기';
+    eye.setAttribute('aria-label', `${it.name} ${eye.title}`);
+    eye.onclick = e => { e.stopPropagation(); setHidden(it, !it.hidden); };
+    li.appendChild(eye);
+    li.onclick = () => { if (it.hidden) { setHidden(it, false); select(it.id); } else select(it.id); };
     ul.appendChild(li);
   }
 }
@@ -1392,6 +1410,7 @@ addEventListener('keydown', e => {
   if (k === 'r') edit(o => rotate(o, 90));
   else if (k === 'q') edit(o => rotate(o, 15));
   else if (k === 'e') edit(o => rotate(o, -15));
+  else if (k === 'h' && !e.ctrlKey && !e.metaKey) setHidden(it, true);
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); del(); }
   else if (e.key === 'Escape') select(null);
 });
@@ -1500,7 +1519,7 @@ function clearTapes() { tapes.forEach(dropTape); tapes.length = 0; if (tapeCur) 
 // 벽·가구·문틀 모서리 선에 10cm 안이면 착 붙고, 아니면 1cm 단위. Shift = 가로·세로로만
 function tapeSnap(p, shift, from) {
   const xs = [0, S.room.w], zs = [0, S.room.d];
-  for (const r of [...S.items.filter(o => !isFlat(o)).map(box), ...solids()]) { xs.push(r.x0, r.x1); zs.push(r.z0, r.z1); }
+  for (const r of [...live().filter(o => !isFlat(o)).map(box), ...solids()]) { xs.push(r.x0, r.x1); zs.push(r.z0, r.z1); }
   for (const o of S.openings) { const g = wallGeo(o.wall); if (!g) continue; for (const a of [o.off, o.off + o.w]) { const q = g.p(a); if (g.e.horiz) xs.push(q[0]); else zs.push(q[1]); } }
   const near = (v, arr) => { let b = null, bd = 10; for (const c of arr) if (Math.abs(c - v) < bd) { bd = Math.abs(c - v); b = c; } return b; };
   let x = near(p[0], xs) ?? Math.round(p[0]), z = near(p[1], zs) ?? Math.round(p[1]);
@@ -1546,7 +1565,7 @@ function walkResolve(x, z) {
   for (let k = 0; k < 3; k++) {
     x = clamp(x, RAD, S.room.w - RAD); z = clamp(z, RAD, S.room.d - RAD);
     for (const r of solids()) { const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, q = pushBox(x - cx, z - cz, (r.x1 - r.x0) / 2, (r.z1 - r.z0) / 2); if (q) { x = cx + q[0]; z = cz + q[1]; } }
-    for (const it of S.items) {
+    for (const it of live()) {
       if (isFlat(it) || it.h < 25 || (it.y || 0) > 170) continue;  // 낮은 것(러그)·머리 위 물건은 통과
       const a = it.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), dx = x - it.x, dz = z - it.z;
       const q = pushBox(dx * c - dz * s, dx * s + dz * c, it.w / 2, it.d / 2);
@@ -1605,8 +1624,8 @@ function setHint() {
     : view === 'walk'
     ? '<b>W A S D</b> 걷기 · <b>← →</b> 돌기 · <b>끌기</b> 둘러보기 · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
     : view === '3d'
-    ? '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>Ctrl+Z</b> 되돌리기 · <b>오른쪽 클릭</b> 메뉴 · 끌기 = 화면 돌리기'
-    : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>Ctrl+Z</b> 되돌리기 · <b>오른쪽 클릭</b> 메뉴 · 끌기 = 화면 이동';
+    ? '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>Ctrl+Z</b> 되돌리기 · <b>오른쪽 클릭</b> 메뉴 · 끌기 = 화면 돌리기'
+    : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>Ctrl+Z</b> 되돌리기 · <b>오른쪽 클릭</b> 메뉴 · 끌기 = 화면 이동';
 }
 
 // ───────── 오른쪽 클릭 메뉴 ─────────
@@ -1665,6 +1684,7 @@ function ctxItems() {
     select(it.id);
     return [{ hd: `${it.name} · ${fmt(it.w)}×${fmt(it.d)}×${fmt(it.h)}` },
       { t: '치수·이름 고치기', fn: () => focusField('sW') },
+      { t: '숨기기', k: 'H', fn: () => setHidden(sel(), true) },
       { t: '복제', k: 'Ctrl+D', fn: () => $('dupBtn').click() },
       { t: '복사', k: 'Ctrl+C', fn: () => copyItem(it) },
       '-',
