@@ -1279,11 +1279,14 @@ function loop() {
   if (view === 'walk') walkStep(dt);
   if (ceilM) ceilM.visible = view === 'walk';
   const low = Math.min(1, 0.14 / (S.room.h / 100)), cp = cam().position, ch = Math.hypot(cp.x, cp.z) || 1;
+  const partNear = Math.min(S.room.w, S.room.d) / 100 * 0.25;
   for (const w of walls) {
     const [nx, nz] = w.userData.n;
-    // 카메라 쪽을 보는 바깥 벽은 낮춤. 홈 안쪽 벽·칸막이 벽은 방 가운데보다 카메라 쪽에 있으면 낮춤
+    // 카메라 쪽을 보는 바깥 벽은 낮춤. 홈 안쪽 벽은 방 가운데보다 카메라 쪽에 있으면 낮춤.
+    // 칸막이 벽은 카메라 쪽으로 방 폭의 1/4보다 더 나와 있을 때만 낮춤 (가운데 칸막이가 바닥에 박힌 듯 보이지 않게), 고른 칸막이는 늘 다 보임
     const near = (w.position.x * cp.x + w.position.z * cp.z) / ch;
-    const facing = view === '3d' && (((cp.x - w.position.x) * nx + (cp.z - w.position.z) * nz) > 0 || (w.userData.inner && near > (w.userData.part ? -0.4 : 0)));
+    const part = w.userData.part, picked = part && w.userData.key === 'p' + selPart;
+    const facing = view === '3d' && !picked && (part ? near > partNear : (((cp.x - w.position.x) * nx + (cp.z - w.position.z) * nz) > 0 || (w.userData.inner && near > 0)));
     const tgt = facing ? low : 1;
     w.userData.cur += (tgt - w.userData.cur) * 0.18; w.scale.y = w.userData.cur; wallCur[w.userData.key] = w.userData.cur;
     for (const c of w.children) if (c.userData.lintel) c.visible = view !== 'top';
