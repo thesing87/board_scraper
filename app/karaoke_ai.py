@@ -11,6 +11,9 @@
   최근에 부른 곡 제목을 힌트로. 모델이 검색과 JSON 답을 함께 못 하면(400) 검색 없이 (서버가 켜져 있는 동안 기억)
 - 제안은 볼 때마다 지금 곡·빼낸 구간과 견줘 만듦 (view): 곡 밖 구간 → 빼기, 곡이 바뀌는 자리에 경계가 없으면 → 나누기,
   곡 제목 → 비어 있으면 넣기, 다르면 바꾸기(모두 적용에는 안 넣음). 적용은 apply (전부 또는 하나), 되돌리기는 화면의 restore
+- 빼기 제안은 범위를 직접 골라 뺄 수 있고(apply start·end) '안 빼기'(skip)로 치울 수 있음: 둘 다 그 제안 범위를 handled에 적어
+  남겨 둔 부분이 다시 제안으로 뜨지 않게 함 (unskip으로 되살림)
+- 제목은 곡 하나씩 다시 물을 수 있음 (retitle): 앞서 준 후보는 '틀린 답'으로 알려 다른 곡을 찾게 함 (wrong)
 - 한 번에 한 녹음만 (따로 스레드)
 """
 import json
@@ -70,6 +73,7 @@ TITLE_PROMPT = """이 소리는 노래방에서 휴대폰으로 녹음한 노래
 HOW_SEARCH = '받아쓴 가사로 구글 검색을 해서 무슨 곡인지 찾아 (가사 검색 결과를 믿어, 멜로디 짐작보다)'
 HOW_PLAIN = '받아쓴 가사로 무슨 곡인지 찾아 (네가 아는 곡 가사와 견줘, 멜로디 짐작보다)'
 HINT_TEXT = "\n참고: 이 사람이 최근에 부른 곡 — {titles} (이 안에 없을 수도 있음)"
+WRONG_TEXT = "\n이 곡을 앞서 {titles}(으)로 답했는데 틀렸다고 해. 그 곡들은 빼고 다시 찾아 줘"
 
 TITLE_SCHEMA = {
     'type': 'OBJECT',
@@ -182,13 +186,16 @@ def _norm(text):
     return re.sub(r'[\s\W_]+', '', (text or '').lower())
 
 
-def ask_title(audio, hints):
-    """곡 하나 → {lyrics, candidates: [{title, artist, sure}]}. 검색과 JSON을 함께 못 하는 모델이면 검색 없이"""
+def ask_title(audio, hints, wrong=None):
+    """곡 하나 → {lyrics, candidates: [{title, artist, sure}]}. 검색과 JSON을 함께 못 하는 모델이면 검색 없이.
+    wrong: 앞서 준 (틀렸다는) 제목들 → 빼고 다시"""
     hint = HINT_TEXT.format(titles=', '.join(hints)) if hints else ''
+    if wrong:
+        hint += WRONG_TEXT.format(titles=', '.join(wrong))
     for search in ((True, False) if _search['on'] else (False,)):
         try:
             data, _ = gemini.generate_json(TITLE_PROMPT.format(how=HOW_SEARCH if search else HOW_PLAIN) + hint, TITLE_SCHEMA,
-                                           temperature=0.1, media=[('audio/aac', audio)], timeout=TITLE_TIMEOUT, search=search)
+                                           temperature=0.4 if wrong else 0.1, media=[('audio/aac', audio)], timeout=TITLE_TIMEOUT, search=search)
             break
         except gemini.GeminiError as e:
             if search and '응답 400' in str(e):
@@ -202,7 +209,7 @@ def ask_title(audio, hints):
         if not isinstance(c, dict):
             continue
         title = re.sub(r'\s+', ' ', str(c.get('title') or '')).strip()[:karaoke.SONG_TITLE_MAX]
-        if not title or _norm(title) in seen:
+        if not title or _norm(title) in seen or _norm(title) in {_norm(w) for w in wrong or ()}:
             continue
         seen.add(_norm(title))
         out.append({'title': title, 'artist': re.sub(r'\s+', ' ', str(c.get('artist') or '')).strip()[:ARTIST_MAX],
@@ -340,6 +347,84 @@ def run(sid, titles_only=False):
         log_msg(f"[노래] AI 정리 {sid} 실패: {msg}", "WARN")
 
 
+def retitle(session_id, k):
+    """AI 곡 k의 제목만 다시 (뒤에서). 앞서 준 후보는 틀린 답으로"""
+    if not gemini.configured():
+        raise karaoke.KaraokeError('서버에 Gemini API 키가 없어요.')
+    if not karaoke._ffmpeg():
+        raise karaoke.KaraokeError('서버에 ffmpeg가 없어 AI에 보낼 수 없어요.')
+    with _db() as conn:
+        r = karaoke._session(conn, session_id)
+    sid = r['id']
+    data = _read(sid) or {}
+    songs = data.get('songs') or []
+    if data.get('status') != 'done' or data.get('duration') != r['duration'] or not isinstance(k, int) or not 0 <= k < len(songs):
+        raise karaoke.KaraokeError('이미 바뀌었어요. 화면을 다시 열어 주세요.')
+    with _lock:
+        if sid in _running:
+            return
+        if _running:
+            raise karaoke.KaraokeError('다른 녹음을 AI가 듣는 중이에요. 끝나면 다시 눌러 주세요.')
+        _running.add(sid)
+    data['asking'] = k
+    data.pop('title_error', None)
+    _write(sid, data)
+    threading.Thread(target=_retitle_run, args=(sid, k), name=f'karaoke-ai-title-{sid}', daemon=True).start()
+
+
+def _retitle_run(sid, k):
+    try:
+        data = _read(sid) or {}
+        s = data['songs'][k]
+        old = _title_info(k, s, data.get('titles'))
+        wrong = (data.get('wrong') or {}).get(str(k), []) + [c['title'] for c in old['candidates']]
+        wrong = list(dict.fromkeys(wrong))[-12:]
+        with _db() as conn:
+            hints = karaoke.recent_titles(conn, HINTS_MAX)
+        src = karaoke.audio_file(sid)
+        if not src:
+            raise karaoke.KaraokeError('녹음 파일이 없어요.')
+        got = ask_title(chunk_audio(src[0], s['start'], min(s['end'] - s['start'], TITLE_CLIP_MAX)), hints, wrong)
+        data = _read(sid) or {}
+        data.setdefault('titles', {})[str(k)] = got
+        data.setdefault('wrong', {})[str(k)] = wrong
+        log_msg(f"[노래] AI 제목 다시 {sid} {k}번째 곡: {[c['title'] for c in got['candidates']]} (틀린 답 {len(wrong)}개)")
+    except Exception as e:
+        msg = str(e) if isinstance(e, (karaoke.KaraokeError, gemini.GeminiError)) else short_err(e)
+        data = _read(sid) or {}
+        data['title_error'] = '무료 한도에 걸렸어요. 몇 분 뒤 다시 눌러 주세요.' if '429' in msg else f'제목을 찾지 못했어요 ({msg[:80]})'
+        log_msg(f"[노래] AI 제목 다시 {sid} 실패: {msg}", "WARN")
+    finally:
+        data.pop('asking', None)
+        _write(sid, data)
+        with _lock:
+            _running.discard(sid)
+
+
+def skip(session_id, index, unskip=None):
+    """빼기 제안 치우기 (안 빼기): 그 범위를 handled에. unskip=(start, end)면 되살림"""
+    with _db() as conn:
+        r = karaoke._session(conn, session_id)
+        cuts = karaoke._cuts(conn, r['id'])
+        items = karaoke._songs(conn, r['id'], r['duration'], cuts)
+    data = _read(r['id']) or {}
+    if data.get('status') != 'done':
+        raise karaoke.KaraokeError('AI 제안이 없어요.')
+    handled = data.get('handled') or []
+    if unskip is not None:
+        a, b = unskip
+        handled = [h for h in handled if not (abs(h[0] - a) < 0.05 and abs(h[1] - b) < 0.05)]
+    else:
+        v = view(r['id'], items, cuts, r['duration'])
+        if not isinstance(index, int) or not 0 <= index < len(v.get('cuts') or []):
+            raise karaoke.KaraokeError('이미 바뀌었어요. 화면을 다시 열어 주세요.')
+        c = v['cuts'][index]
+        handled.append([c['start'], c['end']])
+    data['handled'] = handled
+    _write(r['id'], data)
+    return karaoke.session(r['id'])
+
+
 # ==========================================
 # 제안 (볼 때마다 지금 상태와 견줘)
 # ==========================================
@@ -351,9 +436,11 @@ def _title_info(k, s, titles):
     return {'lyrics': '', 'candidates': [{'title': s['title'], 'artist': '', 'sure': 'low'}] if s.get('title') else []}
 
 
-def proposals(songs, items, cuts, duration, titles=None):
+def proposals(songs, items, cuts, duration, titles=None, handled=None):
     """AI 곡들 → {cuts: [{start, end}], splits: [{at, title}],
-    titles: [{song, n, now, title, artist, sure, lyrics, alts: [{title, artist, sure}]}]}"""
+    titles: [{k: AI 곡 번호, song, n, now, title, artist, sure, lyrics, alts: [{title, artist, sure}]}],
+    others: [{k, n, title}] 제목 제안이 없는 AI 곡 (하나씩 다시 찾기용)}. handled: 직접 고르거나 치운 빼기 범위"""
+    handled = handled or []
     keep = [(s['start'], s['end']) for s in songs]
     out_cuts = []
     pos = 0.0
@@ -361,7 +448,7 @@ def proposals(songs, items, cuts, duration, titles=None):
         if a - pos >= MIN_CUT_SECONDS:
             # 이미 빼낸 곳을 뺀 나머지 중 충분히 긴 것만
             for x, y in karaoke.segments(pos, a, cuts):
-                if y - x >= MIN_CUT_SECONDS:
+                if y - x >= MIN_CUT_SECONDS and not any(h[0] < y and h[1] > x for h in handled):
                     out_cuts.append({'start': round(x, 1), 'end': round(y, 1)})
         pos = max(pos, b)
     starts = [g['start'] for g in items]
@@ -376,25 +463,25 @@ def proposals(songs, items, cuts, duration, titles=None):
             continue
         top = (_title_info(k, s, titles)['candidates'] or [None])[0]
         splits.append({'at': s['start'], 'title': top['title'] if top and top['sure'] != 'low' else ''})
-    out_titles = []
+    out_titles, others = [], []
     named = set()
     for k, s in enumerate(songs):
         if any(abs(x['at'] - s['start']) < 0.05 for x in splits):
             continue   # 나누기 제안에 제목이 같이 감
-        info = _title_info(k, s, titles)
-        cands = info['candidates']
-        if not cands:
-            continue
         mid = (s['start'] + s['end']) / 2
         g = next((g for g in items if g['start'] <= mid < g['end']), None)
         if not g or g['id'] in named:
             continue
-        now = g['title']
-        if now and (any(_norm(c['title']) == _norm(now) for c in cands) or cands[0]['sure'] == 'low'):
-            continue   # 이미 후보 중 하나이거나, 짐작으로 사람이 쓴 제목을 바꾸자고 하지 않음
         named.add(g['id'])
-        out_titles.append({'song': g['id'], 'n': g['n'], 'now': now, **cands[0], 'lyrics': info['lyrics'], 'alts': cands[1:]})
-    return {'cuts': out_cuts, 'splits': splits, 'titles': out_titles}
+        info = _title_info(k, s, titles)
+        cands = info['candidates']
+        now = g['title']
+        if not cands or (now and (any(_norm(c['title']) == _norm(now) for c in cands) or cands[0]['sure'] == 'low')):
+            # 후보가 없거나 이미 후보 중 하나, 또는 짐작으로 사람이 쓴 제목을 바꾸자고 하지 않음 → 다시 찾기만
+            others.append({'k': k, 'n': g['n'], 'title': now})
+            continue
+        out_titles.append({'k': k, 'song': g['id'], 'n': g['n'], 'now': now, **cands[0], 'lyrics': info['lyrics'], 'alts': cands[1:]})
+    return {'cuts': out_cuts, 'splits': splits, 'titles': out_titles, 'others': others}
 
 
 def view(session_id, items, cuts, duration):
@@ -418,7 +505,11 @@ def view(session_id, items, cuts, duration):
         songs = data.get('songs') or []
         out['songs'] = len(songs)
         out['by_song'] = bool(data.get('titles'))   # 곡마다 제목을 물었는지 (아니면 '제목 다시 찾기'를 권함)
-        out.update(proposals(songs, items, cuts, duration, data.get('titles')))
+        out.update(proposals(songs, items, cuts, duration, data.get('titles'), data.get('handled')))
+        if data.get('asking') is not None and session_id in _running:
+            out['asking'] = data['asking']
+        if data.get('title_error'):
+            out['title_error'] = data['title_error']
     return out
 
 
@@ -427,8 +518,9 @@ def auto_title(t):
     return not t['now'] and t['sure'] in ('high', 'mid')
 
 
-def apply(session_id, kind=None, index=None, title=None):
-    """제안 적용: kind 없으면 모두, 있으면 그 종류의 index번째 하나 (제목은 title로 다른 후보·직접 쓴 것)"""
+def apply(session_id, kind=None, index=None, title=None, span=None, label=None):
+    """제안 적용: kind 없으면 모두, 있으면 그 종류의 index번째 하나 (제목은 title로 다른 후보·직접 쓴 것,
+    빼기는 span=(start, end)로 직접 고른 범위 → 그 제안은 handled)"""
     with _db() as conn:
         r = karaoke._session(conn, session_id)
         if r['kind'] != 'app':
@@ -447,11 +539,21 @@ def apply(session_id, kind=None, index=None, title=None):
             pick['titles'][0] = {**pick['titles'][0], 'title': karaoke._title(title, karaoke.SONG_TITLE_MAX)}
             if not pick['titles'][0]['title']:
                 raise karaoke.KaraokeError('제목을 써 주세요.')
+        if kind == 'cuts' and span is not None:
+            a, b = span
+            b = min(b, r['duration'])
+            if b - a < 0.5:
+                raise karaoke.KaraokeError('뺄 구간이 너무 짧아요.')
+            orig = pick['cuts'][0]
+            pick['cuts'] = [{'start': a, 'end': b}]
+            data = _read(r['id']) or {}
+            data['handled'] = (data.get('handled') or []) + [[orig['start'], orig['end']]]
+            _write(r['id'], data)
     else:
         pick['titles'] = [t for t in pick['titles'] if auto_title(t)]
     with _db() as conn, conn:
         for c in pick['cuts']:
-            karaoke._add_cut(conn, r['id'], c['start'], c['end'], LABEL)
+            karaoke._add_cut(conn, r['id'], c['start'], c['end'], label if label is not None else LABEL)
         for s in pick['splits']:
             starts = [x['start'] for x in conn.execute("SELECT start FROM karaoke_songs WHERE session_id = ?", (r['id'],))]
             if any(abs(s['at'] - t) < karaoke.MIN_SONG_SECONDS for t in starts):

@@ -866,7 +866,7 @@ def act(user, params):
     """{action: rename|song-title|song-fav|song-start|split|merge|delete|link, ...}. 앱 녹음을 고치면 폴더의 곡 파일도 다시"""
     out = _act(user, params)
     sid = out.get('session', {}).get('id') if isinstance(out, dict) else None
-    if sid and out['session'].get('kind') == 'app' and params.get('action') not in ('link', 'song-fav', 'rename', 'ai-start'):
+    if sid and out['session'].get('kind') == 'app' and params.get('action') not in ('link', 'song-fav', 'rename', 'ai-start', 'ai-skip', 'ai-title'):
         _queue_work(sid, 'export')
     return out
 
@@ -938,17 +938,28 @@ def _act(user, params):
         return state()
     if action in ('cut-add', 'cut-update', 'cut-remove', 'restore'):
         return _cut_act(action, params)
-    if action in ('ai-start', 'ai-apply'):
+    if action in ('ai-start', 'ai-apply', 'ai-skip', 'ai-title'):
         # AI 정리: ai-start {id, again?, titles?} (뒤에서 듣기 시작, titles면 제목만 다시)
-        #          · ai-apply {id, kind?: cuts|splits|titles, i?, title?} (제안 적용, 제목은 다른 후보·직접 쓴 것)
+        #          · ai-apply {id, kind?: cuts|splits|titles, i?, title?, start?, end?, label?}
+        #            (제안 적용, 제목은 다른 후보·직접 쓴 것, 빼기는 직접 고른 범위)
+        #          · ai-skip {id, i} 빼기 제안 치우기 · {id, start, end, back: true} 되살리기 · ai-title {id, k} 곡 하나 제목 다시
         import karaoke_ai
         sid = _int(params.get('id'))
         if action == 'ai-start':
             karaoke_ai.start(sid, bool(params.get('again')), bool(params.get('titles')))
             return session(sid)
+        if action == 'ai-title':
+            karaoke_ai.retitle(sid, _int(params.get('k')))
+            return session(sid)
+        if action == 'ai-skip':
+            if params.get('back'):
+                return karaoke_ai.skip(sid, None, (_seconds(params.get('start')), _seconds(params.get('end'))))
+            return karaoke_ai.skip(sid, _int(params.get('i')))
         kind = params.get('kind')
+        span = (_seconds(params.get('start')), _seconds(params.get('end'))) if kind == 'cuts' and 'start' in params else None
         return karaoke_ai.apply(sid, kind, _int(params.get('i')) if kind is not None else None,
-                                params.get('title') if kind == 'titles' else None)
+                                params.get('title') if kind == 'titles' else None, span,
+                                _title(params.get('label'), CUT_LABEL_MAX) if span and 'label' in params else None)
     if action == 'split':
         # 지금 재생 위치(at)에서 새 곡 시작
         sid, at = _int(params.get('id')), _seconds(params.get('at'))

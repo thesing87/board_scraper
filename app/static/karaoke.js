@@ -896,9 +896,10 @@
         const undo = toastUndo;
         $('toast').hidden = true;
         if (!undo) return;
-        const { status, data } = await act('restore', undo);
+        const { status, data } = undo.fn ? await undo.fn() : await act('restore', undo);
         if (status !== 200) { showMsg(msgOf(data)); return; }
-        if (st.s && st.s.session.id === undo.id) applyData(data);
+        if (st.s && st.s.session.id === (undo.id || data.session.id)) applyData(data);
+        if (st.aiSheet) aiSheet();
         toast('되돌렸어요');
     });
     // 재생 위치에서 바로: 여기서 나누기 · 구간 빼기 · 경계를 여기로 (편집 화면 재생 칸 아래 칩)
@@ -1040,7 +1041,11 @@
             text = a.phase === 'titles' ? `AI가 곡 제목을 찾는 중… (${a.done}/${a.total}곡 · 가사를 받아써 검색)`
                 : `AI가 노래 부분을 찾는 중…${a.total ? ` (${a.done}/${a.total} 조각 · 20분 조각마다 1~2분)` : ''}`;
         } else if (a.status === 'error') { text = a.error || 'AI가 듣지 못했어요.'; btn = '다시'; }
-        else if (a.status === 'done') {
+        else if (a.status === 'done' && a.asking != null) {
+            const x = [...(a.titles || []), ...(a.others || [])].find(t => t.k === a.asking);
+            text = `AI가 ${x ? `${x.n}번 ` : ''}곡 제목을 다시 찾는 중…`;
+            btn = aiCount(a) ? '살펴보기' : '';
+        } else if (a.status === 'done') {
             const n = aiCount(a);
             text = n ? `AI 제안 · ${aiSummary(a)}` : `AI가 노래 ${a.songs}곡을 찾았어요 · 제안을 모두 반영했어요`;
             btn = n ? '살펴보기' : '다시 찾기';
@@ -1049,14 +1054,19 @@
         $('ai-text').textContent = text;
         $('ai-go').textContent = btn; $('ai-go').hidden = !btn;
         $('ai-go2').textContent = btn2; $('ai-go2').hidden = !btn2;
-        $('ai-box').classList.toggle('busy', a.status === 'running');
-        if (a.status === 'running') {
+        const busy = a.status === 'running' || a.asking != null;
+        $('ai-box').classList.toggle('busy', busy);
+        if (busy) {
             // 듣는 중이면 8초마다 다시 물어봄 (편집 화면에 있을 때만)
             const sid = st.s.session.id;
             aiTimer = setTimeout(async () => {
                 if (!st.s || st.s.session.id !== sid || st.view !== 'edit') return;
                 const { status, data } = await req(`/api/ledger/karaoke/session?id=${sid}`);
-                if (status === 200 && st.s && st.s.session.id === sid) { st.s.ai = data.ai || null; renderAi(); }
+                if (status === 200 && st.s && st.s.session.id === sid) {
+                    st.s.ai = data.ai || null;
+                    renderAi();
+                    if (st.aiSheet && st.s.ai && st.s.ai.asking == null) aiSheet();   // 제목을 다 찾았으면 열린 창도 새로
+                }
             }, 8000);
         }
     }
@@ -1070,7 +1080,7 @@
     $('ai-go').addEventListener('click', async () => {
         const a = st.s && st.s.ai;
         if (!a) return;
-        if (a.status === 'done' && aiCount(a)) { aiSheet(); return; }
+        if (a.status === 'done' && (aiCount(a) || a.asking != null)) { aiSheet(); return; }
         $('ai-go').disabled = true;
         await aiStart({ again: a.status === 'done' });
         $('ai-go').disabled = false;
@@ -1082,19 +1092,26 @@
     });
     function aiSheet() {
         const a = st.s.ai, sid = st.s.session.id;
-        if (!a || !aiCount(a)) { closeSheet(); return; }
+        if (!a || (!aiCount(a) && !(a.others || []).length)) { closeSheet(); return; }
         const row = (text, kind, k, act, hear) => `<div class="srow"><span class="grow">${text}</span>`
             + (hear ? `<button type="button" class="small" data-hear='${JSON.stringify(hear)}'>들어보기</button>` : '')
             + `<button type="button" class="small" data-kind="${kind}" data-k="${k}"${kind === 'cuts' ? ' style="color:#B91C1C"' : ''}>${act}</button></div>`;
         const who = x => `${esc(x.title)}${x.artist ? ` · ${esc(x.artist)}` : ''}${x.sure === 'low' ? ' <span class="ai-low">?</span>' : ''}`;
         let html = `<p class="sub">AI가 녹음을 듣고 고른 곳이에요. 들어보고 하나씩 고르거나 모두 적용해요 · 원본은 그대로라 언제든 되살릴 수 있어요.</p>`;
         if ((a.cuts || []).length) html += `<div class="ai-h">노래가 아닌 곳 (빼기)</div>`
-            + a.cuts.map((x, k) => row(`${clock(x.start)}–${clock(x.end)} (${clock(x.end - x.start)})`, 'cuts', k, '빼기', { a: x.start, b: x.end, cut: 1 })).join('');
+            + a.cuts.map((x, k) => `<div class="srow"><span class="grow">${clock(x.start)}–${clock(x.end)} (${clock(x.end - x.start)})</span>`
+                + `<button type="button" class="small" data-hear='${JSON.stringify({ a: x.start, b: x.end, cut: 1 })}'>들어보기</button>`
+                + `<button type="button" class="small" data-range="${k}">범위</button>`
+                + `<button type="button" class="small" data-skip="${k}">안 빼기</button>`
+                + `<button type="button" class="small" data-kind="cuts" data-k="${k}" style="color:#B91C1C">빼기</button></div>`).join('');
         if ((a.splits || []).length) html += `<div class="ai-h">새 곡이 시작하는 곳 (나누기)</div>`
             + a.splits.map((x, k) => row(`${clock(x.at)}부터 새 곡${x.title ? ` · ${esc(x.title)}` : ''}`, 'splits', k, '나누기',
                 { a: Math.max(0, x.at - 15), b: Math.min(dur(), x.at + 15), mark: x.at, from: Math.max(0, x.at - 3) })).join('');
-        if ((a.titles || []).length) {
-            html += `<div class="ai-h">곡 제목 (가사로 찾은 것)<button type="button" class="link-btn" id="ai-retitle">제목 다시 찾기</button></div>`;
+        const again = k => a.asking === k ? `<button type="button" class="chip" disabled>↻ 찾는 중…</button>`
+            : `<button type="button" class="chip" data-retitle="${k}"${a.asking != null ? ' disabled' : ''}>↻ 다시 찾기</button>`;
+        if ((a.titles || []).length || (a.others || []).length) {
+            html += `<div class="ai-h">곡 제목 (가사로 찾은 것)<button type="button" class="link-btn" id="ai-retitle">모든 곡 다시 찾기</button></div>`;
+            if (a.title_error) html += `<p class="hint-line" style="color:#B91C1C">${esc(a.title_error)}</p>`;
             a.titles.forEach((x, k) => {
                 const g = st.s.items.find(i => i.id === x.song);
                 html += `<div class="trow" data-trow="${k}">`
@@ -1102,13 +1119,17 @@
                         g ? { a: g.start, b: g.end } : null)
                     + (x.lyrics ? `<div class="ai-tsub">들린 가사: “${esc(x.lyrics)}”</div>` : '')
                     + `<div class="ai-alts">${(x.alts || []).map((c, j) => `<button type="button" class="chip" data-alt="${k}" data-j="${j}">${who(c)}</button>`).join('')}`
-                    + `<button type="button" class="chip" data-write="${k}">✎ 직접 쓰기</button></div></div>`;
+                    + `<button type="button" class="chip" data-write="${k}">✎ 직접 쓰기</button>${again(x.k)}</div></div>`;
             });
+            if ((a.others || []).length) html += `<div class="ai-tsub" style="padding-top:8px">다른 곡 제목도 하나씩 다시 찾을 수 있어요</div><div class="ai-alts">`
+                + a.others.map(x => a.asking === x.k ? `<button type="button" class="chip" disabled>${x.n}번 ↻ 찾는 중…</button>`
+                    : `<button type="button" class="chip" data-retitle="${x.k}"${a.asking != null ? ' disabled' : ''}>${x.n}번 ${x.title ? esc(x.title) : '제목 없음'} ↻</button>`).join('') + `</div>`;
         }
         const all = aiSummary(a, true);
         html += all ? `<button type="button" class="wide primary" id="ai-all">모두 적용 (${all})</button>` : '';
         if ((a.titles || []).some(x => !autoTitle(x))) html += `<p class="hint-line">'?'(짐작)·바꾸기 제목은 모두 적용에 넣지 않아요</p>`;
         openSheet('AI 제안', html);
+        st.aiSheet = true;
         const setTitle = async (k, title) => {
             if (await edit('ai-apply', { id: sid, kind: 'titles', i: k, title }, `${a.titles[k].n}번 제목을 '${title}'(으)로 넣었어요`)) aiSheet();
         };
@@ -1116,7 +1137,22 @@
             const b = e.target.closest('button');
             if (!b || !st.s || st.s.session.id !== sid) return;
             if (b.dataset.hear) rpOpen(b.closest('.srow'), JSON.parse(b.dataset.hear));
-            else if (b.dataset.kind) {
+            else if (b.dataset.range != null) {
+                const x = a.cuts[+b.dataset.range];
+                cutSheet({ start: x.start, end: x.end, ai: +b.dataset.range, orig: x });
+            } else if (b.dataset.skip != null) {
+                const x = a.cuts[+b.dataset.skip];
+                const { status, data } = await act('ai-skip', { id: sid, i: +b.dataset.skip });
+                if (status !== 200) { $('sheet-msg').textContent = msgOf(data); return; }
+                applyData(data);
+                toast(`${clock(x.start)}–${clock(x.end)}은 빼지 않기로 했어요`, { fn: () => act('ai-skip', { id: sid, start: x.start, end: x.end, back: true }) });
+                aiSheet();
+            } else if (b.dataset.retitle != null) {
+                const { status, data } = await act('ai-title', { id: sid, k: +b.dataset.retitle });
+                if (status !== 200) { $('sheet-msg').textContent = msgOf(data); return; }
+                applyData(data);
+                aiSheet();
+            } else if (b.dataset.kind) {
                 const kind = b.dataset.kind, k = +b.dataset.k;
                 const msg = kind === 'cuts' ? 'AI가 고른 구간을 뺐어요' : kind === 'splits' ? 'AI가 고른 자리에서 곡을 나눴어요' : `${a.titles[k].n}번 제목을 '${a.titles[k].title}'(으)로 넣었어요`;
                 if (await edit('ai-apply', { id: sid, kind, i: k }, msg)) aiSheet();
@@ -1285,7 +1321,8 @@
         const d = dur();
         const w0 = Math.max(0, a - 10), w1 = Math.min(d, Math.max(b + 10, w0 + 30));
         const others = cutsOf().filter(c => !o.cut || c.id !== o.cut.id).filter(c => c.end > w0 && c.start < w1);
-        openSheet(o.cut ? '빼낸 구간 고치기' : '구간 빼기',
+        const aiLabel = o.ai != null ? 'AI: 노래 아님' : null;
+        openSheet(o.cut ? '빼낸 구간 고치기' : o.ai != null ? 'AI 제안 · 뺄 범위 고르기' : '구간 빼기',
             `<p class="sub">양쪽 빨간 손잡이를 끌어 뺄 곳을 정해요 · 원본은 그대로라 언제든 되살릴 수 있어요</p>`
             + `<div class="zoom" id="zoom">${zoomBars(w0, w1)}`
             + others.map(c => `<span class="exist" style="left:${pct(c.start, w0, w1)};right:calc(100% - ${pct(c.end, w0, w1)})"></span>`).join('')
@@ -1296,8 +1333,10 @@
             + `<button type="button" class="wide" id="z-listen">🎧 뺀 채로 이어 들어보기</button>`
             + `<div class="field" style="margin-top:8px"><select id="z-label" aria-label="구간 이름">${LABELS.map(l => `<option value="${esc(l)}"${(o.cut ? o.cut.label : '') === l ? ' selected' : ''}>${l ? `이름: ${esc(l)}` : '이름 없음'}</option>`).join('')}`
             + (o.cut && o.cut.label && !LABELS.includes(o.cut.label) ? `<option value="${esc(o.cut.label)}" selected>이름: ${esc(o.cut.label)}</option>` : '')
+            + (aiLabel ? `<option value="${esc(aiLabel)}" selected>이름: ${esc(aiLabel)}</option>` : '')
             + `</select><button type="button" class="primary grow bad-btn" id="z-save" style="background:#B91C1C;border-color:#B91C1C">${o.cut ? '저장' : '이 구간 빼기'}</button></div>`
-            + (o.cut ? `<button type="button" class="wide" id="z-back">되살리기 (빼지 않기)</button>` : ''));
+            + (o.cut ? `<button type="button" class="wide" id="z-back">되살리기 (빼지 않기)</button>` : '')
+            + (o.ai != null ? `<button type="button" class="wide" id="z-ai">← AI 제안으로 (빼지 않고)</button>` : ''));
         const show = () => {
             $('z-a').style.left = pct(a, w0, w1); $('z-b').style.left = pct(b, w0, w1);
             $('z-range').style.left = pct(a, w0, w1); $('z-range').style.right = `calc(100% - ${pct(b, w0, w1)})`;
@@ -1323,9 +1362,16 @@
         $('z-save').addEventListener('click', async () => {
             const label = $('z-label').value, msg = `${clock(b - a)} 구간을 뺐어요`;
             const ok = o.cut ? await edit('cut-update', { cut: o.cut.id, start: a, end: b, label }, '빼낸 구간을 고쳤어요')
+                : o.ai != null ? await edit('ai-apply', { id: st.s.session.id, kind: 'cuts', i: o.ai, start: a, end: b, label }, msg)
                 : await edit('cut-add', { id: st.s.session.id, start: a, end: b, label }, msg);
-            if (ok) { st.preview = null; closeSheet(); }
+            if (ok && o.ai != null && toastUndo) {
+                // 되돌리면 빼낸 구간과 함께 AI 제안도 다시 (치운 범위 되살리기)
+                const u = toastUndo, x = o.orig;
+                toastUndo = { ...u, fn: async () => { await act('ai-skip', { id: u.id, start: x.start, end: x.end, back: true }); return act('restore', u); } };
+            }
+            if (ok) { st.preview = null; if (o.ai != null) aiSheet(); else closeSheet(); }
         });
+        if (o.ai != null) $('z-ai').addEventListener('click', () => { st.preview = null; audio.pause(); aiSheet(); });
         if (o.cut) $('z-back').addEventListener('click', async () => { if (await edit('cut-remove', { cut: o.cut.id }, '구간을 되살렸어요')) closeSheet(); });
     }
 
@@ -1417,6 +1463,7 @@
     function openSheet(title, html) {
         $('sheet-title').textContent = title;
         rpClose();
+        st.aiSheet = false;
         const body = $('sheet-body').cloneNode(false);   // 지난 창의 듣기를 떼어냄
         $('sheet-body').replaceWith(body);
         body.innerHTML = html;
@@ -1425,6 +1472,7 @@
     }
     function closeSheet() {
         $('sheet-wrap').hidden = true;
+        st.aiSheet = false;
         rpClose();
         if (st.preview) { st.preview = null; audio.pause(); }   // 창의 들어보기는 창을 닫으면 멈춤
     }
