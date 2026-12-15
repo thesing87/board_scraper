@@ -7,9 +7,10 @@
 //   카드 설정의 '저장'으로 함께 저장, '알림으로 되돌리기'는 바로. 카드 하나 화면에는 넣은 금액과 그 뒤 결제만 보임
 // - 제목 줄 ＋ 카드 더하기 · ↕ 순서 바꾸기 · 톱니 설정. 순서 바꾸기는 목록 자리에서 카드가 이름·막대 한 칸으로 줄고,
 //   손잡이를 끌어 놓으면 바로 저장 (서버 cards.reorder, 이름이 겹치면 위 카드로 셈)
-// - 목록의 '받은 할인' 줄(이번 달만): 카드마다 3일 안에 온 가장 최근 카드사 할인 알림 (서버 recent_discount).
-//   그 카드를 열어 보기 전까지 '새로' (본 할인 알림 id를 이 기기 localStorage cards_seen_discount에 카드마다)
-// - 목록의 '최근 실적' 줄(이번 달만): 카드마다 3일 안의 가장 최근 결제가 실적에 더한 금액 (서버 payments[].perf)
+// - 목록의 '최근 실적'·'할인' 줄(이번 달만): 둘 다 카드마다 3일 안의 가장 최근 결제 하나 기준 (latestPay).
+//   실적 줄은 그 결제가 실적에 더한 금액 (서버 payments[].perf), 할인 줄은 그 결제에 온 카드사 할인 알림의 할인
+//   (payments[].discount) 또는 알림이 없으면 혜택 설정으로 어림한 할인 (est_discount), 둘 다 없으면 없음.
+//   할인 알림은 그 카드를 열어 보기 전까지 '새로' (본 할인 알림 id를 이 기기 localStorage cards_seen_discount에 카드마다)
 // - 카드 하나 맨 위 '최근 받은 실적·혜택': 그 기간 최근 결제 3건의 실적과 그 결제에 온 할인 (서버 payments[].discount)
 // - 설정(#settings): 결제 알림에 실적 한 줄·실적 채움 알림·홈 카드·실적 마감 알림·할인 받음 알림(사람마다 서버에), 카드 순서
 'use strict';
@@ -28,9 +29,10 @@
     // 카드마다 열어 본 가장 최근 할인 알림 id ('새로' 표시)
     const seenDiscounts = () => { try { return JSON.parse(storageGet('cards_seen_discount', '{}')) || {}; } catch (e) { return {}; } };
     function markDiscountSeen(c) {
-        const r = c && c.recent_discount, seen = seenDiscounts();
-        if (!r || (seen[c.id] || 0) >= r.id) return;
-        seen[c.id] = r.id;
+        if (!c) return;
+        const id = Math.max(c.recent_discount ? c.recent_discount.id : 0, ...c.payments.map(p => p.discount_id || 0)), seen = seenDiscounts();
+        if (!id || (seen[c.id] || 0) >= id) return;
+        seen[c.id] = id;
         storageSet('cards_seen_discount', JSON.stringify(seen));
     }
     const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, ui: { manual: false, tier: -1, ben: -1 }, openPay: null, busy: false, ordering: false };
@@ -142,29 +144,29 @@
         if (!p.perf) return p.cancel ? '취소 · 실적 그대로' : '실적 제외';
         return `${p.perf < 0 ? '−' : '+'}${won(Math.abs(p.perf))}원 실적`;
     }
-    // 목록의 '최근 실적' 줄: 3일 안의 가장 최근 결제
-    function recentPerf(c) {
+    // 목록의 '최근 실적'·'할인' 줄이 함께 보는 결제: 3일 안의 가장 최근 결제 (이번 달만)
+    function latestPay(c) {
         const p = isCurrent() && c.payments[0];
-        if (!p || p.used_on < dayStr(2)) return '';
+        return p && p.used_on >= dayStr(2) ? p : null;
+    }
+    function recentPerf(c) {
+        const p = latestPay(c);
+        if (!p) return '';
         return `<div class="got perf${p.perf > 0 ? ' up' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-6 4 4 6-7"/><path d="M15 8h5v5"/></svg>`
             + `<span>${p.perf > 0 ? `<b>${perfText(p)}</b>` : perfText(p)}${p.merchant ? ` · ${esc(p.merchant)}` : ''} · ${whenText(p.used_on, p.used_time)}</span></div>`;
     }
-    // 할인 알림이 없는 카드(하나카드 등): 최근 결제 중 혜택 설정으로 계산한 할인 '1,500원 할인 예상 · 가게 · 오늘 21:51' (주황)
-    function recentEstimate(c) {
-        const p = isCurrent() && c.payments.find(p => p.used_on >= dayStr(2) && p.est_discount);
-        return p ? { amount: p.est_discount, merchant: p.merchant, used_on: p.used_on, time: p.used_time } : null;
-    }
+    // 최근 실적 줄과 같은 결제의 할인: 할인 알림이 왔으면 '297원 할인 받음', 없으면 혜택 설정으로 어림한 '1,500원 할인 예상'(주황)
     function recentDiscount(c) {
-        const r = c.recent_discount, e = recentEstimate(c);
-        // 할인 알림과 어림 중 더 최근 결제의 것
-        if (e && (!r || `${e.used_on} ${e.time || ''}` > `${r.used_on} ${r.time || ''}`)) {
+        const p = latestPay(c);
+        if (!p) return '';
+        const where = `${p.merchant ? ` · ${esc(p.merchant)}` : ''} · ${whenText(p.used_on, p.used_time)}`;
+        if (p.discount == null) {
+            if (!p.est_discount) return '';
             return `<div class="got est"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>`
-                + `<span><b>${won(e.amount)}원 할인 예상</b>${e.merchant ? ` · ${esc(e.merchant)}` : ''} · ${whenText(e.used_on, e.time)}</span></div>`;
+                + `<span><b>${won(p.est_discount)}원 할인 예상</b>${where}</span></div>`;
         }
-        if (!r) return '';
-        const fresh = r.id > (seenDiscounts()[c.id] || 0);
-        const when = whenText(r.used_on, r.time);
-        const text = `${fresh ? '<b>' : ''}${won(r.amount)}원 할인 받음${fresh ? '</b>' : ''}${r.merchant ? ` · ${esc(r.merchant)}` : ''} · ${when}`;
+        const fresh = (p.discount_id || 0) > (seenDiscounts()[c.id] || 0);
+        const text = `${fresh ? '<b>' : ''}${won(p.discount)}원 할인 받음${fresh ? '</b>' : ''}${where}`;
         return `<div class="got${fresh ? ' fresh' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>`
             + `<span>${text}</span>${fresh ? '<span class="new">새로</span>' : ''}</div>`;
     }

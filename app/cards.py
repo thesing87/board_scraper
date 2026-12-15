@@ -37,7 +37,7 @@
   어림한 결제에 '알림 기다리는 중'(AWAIT_DAYS일 안) · '알림 안 옴' 표시 (pay_awaits). cards.notice_only 칸은 더 쓰지 않음
 - 할인 받음 알림: 카드사 할인 알림이 오면 바로 내 휴대폰에 ('가계부 변경 알림'을 켠 휴대폰, 설정 discount로 끄기).
   '💸 삼성카드 1,800원 할인 받음 / 스타벅스 6,000원 결제 · 스타벅스 30% / 이번 달 받은 할인 6,300 / 10,000원 · 3,700원 남음'.
-  카드 목록에는 카드마다 RECENT_DISCOUNT_DAYS일 안에 온 가장 최근 할인 알림 한 줄 (recent_discount, '새로'는 화면이 기억)
+  카드 목록의 실적·할인 줄은 카드마다 가장 최근 결제 하나 기준 (payments[].perf·discount·discount_id·est_discount). recent_discount는 3일 안에 온 가장 최근 할인 알림
 - 어림 할인 (pay_estimates): 할인 알림이 안 온 결제는 지금 받는 혜택의 할인율·월 한도로 어림해 결제마다 est_discount
   (하나카드처럼 할인 알림이 없는 카드도 목록·카드 화면에 'N원 할인 예상', 주황)
 - 실적 마감 알림: 마감 DEADLINE_DAYS일 전부터 DEADLINE_HOUR시 넘어, 다음 실적까지 DEADLINE_LEFT원 이하 남은 카드를 내 휴대폰에
@@ -731,15 +731,20 @@ def pay_below_min(card, s, pays, skip=()):
     return out
 
 
-def pay_discounts(card, pays):
-    """결제마다 그 결제에 온 카드사 할인 알림의 할인 {결제 id: 할인 금액} (알림 하나는 결제 하나에만, 먼저 한 결제부터)"""
+def pay_notices(card, pays):
+    """결제마다 그 결제에 온 카드사 할인 알림 {결제 id: 알림} (알림 하나는 결제 하나에만, 먼저 한 결제부터)"""
     notices, used, out = card.get('notices', []), set(), {}
     for p in sorted(pays, key=lambda p: (p['used_on'], p['used_time'] or '', p['id'])):
         n = next((n for n in notices if n['id'] not in used and _notice_match(n, p)), None)
         if n:
             used.add(n['id'])
-            out[p['id']] = n['amount']
+            out[p['id']] = n
     return out
+
+
+def pay_discounts(card, pays):
+    """결제마다 그 결제에 온 카드사 할인 알림의 할인 {결제 id: 할인 금액} (pay_notices)"""
+    return {i: n['amount'] for i, n in pay_notices(card, pays).items()}
 
 
 def _pay_dict(p):
@@ -795,17 +800,20 @@ def state(user, month=None):
         man = manual_of(c, m)
         over = _over_limit_ids(c, by_card[c['id']], m)
         mine = _period_pays(c, by_card[c['id']], m)
-        disc = pay_discounts(c, mine)
+        notice_of = pay_notices(c, mine)
+        disc = {i: n['amount'] for i, n in notice_of.items()}
         early = set()
         est = pay_estimates(c, s, mine, disc, early)
         wait = pay_awaits(c, mine, {i: v for i, v in est.items() if i not in early}, today)
         below = pay_below_min(c, s, mine, set(disc) | set(est))
-        # perf: 그 결제가 실적에 더한 금액 (빠지면 0, 넣은 금액에 든 결제도 0) · discount: 그 결제에 온 할인 알림의 할인 (없으면 None)
+        # perf: 그 결제가 실적에 더한 금액 (빠지면 0, 넣은 금액에 든 결제도 0) · discount: 그 결제에 온 할인 알림의 할인 (없으면 None),
+        # discount_id: 그 할인 알림 id (목록의 '새로' 표시)
         # est_discount: 할인 알림이 없는 결제를 혜택 설정으로 어림한 할인 (없으면 None)
         out.append({**c, 'summary': s, 'recent_discount': recent_discount(c, today) if current else None, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p) and p['id'] not in over,
                                                                      'over_limit': p['id'] in over, 'in_manual': in_manual(man, p),
                                                                      'perf': 0 if in_manual(man, p) or is_excluded(c, p, over) else _signed(c, p),
-                                                                     'discount': disc.get(p['id']), 'est_discount': est.get(p['id']),
+                                                                     'discount': disc.get(p['id']), 'discount_id': notice_of[p['id']]['id'] if p['id'] in notice_of else None,
+                                                                     'est_discount': est.get(p['id']),
                                                                      'await_notice': wait.get(p['id']), 'below_min': below.get(p['id'])}
                                                     for p in mine]})
     first, last = f'{month}-01', f'{_shift_month(month, 1)}-01'

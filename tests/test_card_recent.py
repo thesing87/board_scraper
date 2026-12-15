@@ -45,6 +45,7 @@ card = next(c for c in st['cards'] if c['name'] == '삼성 iD')
 by = {p['id']: p for p in card['payments']}
 assert [p['id'] for p in card['payments'][:3]] == [back, mart, gift], [p['id'] for p in card['payments']]
 assert by[star]['perf'] == 6000 and by[star]['discount'] == 1800, by[star]
+assert by[star]['discount_id'] and by[mart]['discount_id'] is None, (by[star], by[mart])     # 목록 '새로' 표시용 할인 알림 id
 assert by[gift]['perf'] == 0 and by[gift]['discount'] is None, by[gift]          # 실적에서 뺄 가게
 assert by[mart]['perf'] == 23000 and by[mart]['discount'] is None, by[mart]
 assert by[back]['perf'] == -23000 and by[back]['discount'] is None, by[back]     # 취소는 빼기
