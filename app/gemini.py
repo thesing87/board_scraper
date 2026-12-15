@@ -3,7 +3,8 @@
 - 키는 주소에 넣지 않고 x-goog-api-key 머리글로 보냄 (주소는 로그·오류 글에 남을 수 있어서)
 - 모델: GEMINI_MODEL이 있으면 그것, 없으면 모델 목록에서 generateContent를 쓸 수 있는 Flash 중 가장 새 판
   (lite·image·tts·live·audio 같은 특수 모델은 빼고, 정식판을 미리보기판보다 먼저). 후보 목록은 하루 동안 기억
-- 몰림(503)·한도 초과(429)면 다음 후보 모델로 (무료 한도는 모델마다 따로)
+- 몰림(503)·한도 초과(429)·답이 늦음(시간 초과)·연결 오류면 다음 후보 모델로 (무료 한도는 모델마다 따로).
+  붐빌 때는 짧은 답에도 1분 넘게 걸리는 일이 있어(2026-12 확인) 답 기다리는 시간을 넉넉히
 - 무료 등급은 보낸 내용이 구글 학습에 쓰일 수 있으므로 공개된 글 제목 같은 것만 보냄
 """
 import json
@@ -15,7 +16,8 @@ import requests
 from config import GEMINI_API_KEY, GEMINI_MODEL
 
 API = 'https://generativelanguage.googleapis.com/v1beta'
-TIMEOUT = (10, 60)
+TIMEOUT = (10, 60)           # 모델 목록
+ANSWER_TIMEOUT = (10, 90)    # 답 (generateContent)
 MODEL_TTL_SECONDS = 24 * 60 * 60
 SKIP_WORDS = ('lite', 'image', 'tts', 'live', 'audio', 'embedding', 'vision', 'learnlm', 'robotics', 'computer', 'omni')
 # 몰림(503)·서버 오류는 같은 모델로 잠깐 뒤 한 번 더, 그래도 안 되거나 한도 초과(429)·없는 모델(404)이면 다음 모델로 (모두 이만큼까지)
@@ -103,7 +105,12 @@ def generate_json(prompt, schema, temperature=0.2):
     error = None
     for name in models()[:TRY_MODELS]:
         for attempt in (1, 2):
-            res = requests.post(f'{API}/models/{name}:generateContent', data=body, headers=_headers(), timeout=TIMEOUT)
+            try:
+                res = requests.post(f'{API}/models/{name}:generateContent', data=body, headers=_headers(), timeout=ANSWER_TIMEOUT)
+            except (requests.Timeout, requests.ConnectionError) as e:
+                # 늦거나 끊기면 같은 모델로 다시 기다리지 않고 다음 모델로
+                error, res = GeminiError(f'{name} 답이 늦거나 끊김 ({type(e).__name__})'), None
+                break
             if res.status_code == 200:
                 return _answer(res.json()), name
             error = GeminiError('한도 초과 (429)' if res.status_code == 429 else f'응답 {res.status_code}: {_error_text(res)}')
@@ -111,7 +118,7 @@ def generate_json(prompt, schema, temperature=0.2):
                 time.sleep(RETRY_WAIT_SECONDS)
                 continue
             break
-        if res.status_code not in NEXT_MODEL_CODES:
+        if res is not None and res.status_code not in NEXT_MODEL_CODES:
             break
     raise error
 
