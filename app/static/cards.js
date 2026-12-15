@@ -9,7 +9,7 @@
 //   손잡이를 끌어 놓으면 바로 저장 (서버 cards.reorder, 이름이 겹치면 위 카드로 셈)
 // - 목록의 '최근 실적'·'할인' 줄(이번 달만): 둘 다 카드마다 3일 안의 가장 최근 결제 하나 기준 (latestPay).
 //   실적 줄은 그 결제가 실적에 더한 금액 (서버 payments[].perf), 할인 줄은 그 결제에 온 카드사 할인 알림의 할인
-//   (payments[].discount) 또는 알림이 없으면 혜택 설정으로 어림한 할인 (est_discount), 둘 다 없으면 없음.
+//   (payments[].discount) 또는 알림이 없으면 혜택 설정으로 어림한 할인 (est_discount), 둘 다 없으면 '할인 없음 (까닭)' (no_discount).
 //   할인 알림은 그 카드를 열어 보기 전까지 '새로' (본 할인 알림 id를 이 기기 localStorage cards_seen_discount에 카드마다)
 // - 카드 하나 맨 위 '최근 받은 실적·혜택': 그 기간 최근 결제 3건의 실적과 그 결제에 온 할인 (서버 payments[].discount)
 // - 설정(#settings): 결제 알림에 실적 한 줄·실적 채움 알림·홈 카드·실적 마감 알림·할인 받음 알림(사람마다 서버에), 카드 순서
@@ -155,13 +155,24 @@
         return `<div class="got perf${p.perf > 0 ? ' up' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-6 4 4 6-7"/><path d="M15 8h5v5"/></svg>`
             + `<span>${p.perf > 0 ? `<b>${perfText(p)}</b>` : perfText(p)}${p.merchant ? ` · ${esc(p.merchant)}` : ''} · ${whenText(p.used_on, p.used_time)}</span></div>`;
     }
+    // 할인 없는 까닭 (서버 pay_no_discount): ' (1만원 이상 결제만)' · 그 밖은 빈칸
+    function noDiscountWhy(n) {
+        const t = { cancel: '취소한 결제', no_benefit: '혜택 없는 카드', not_shop: '할인 가게 아님', excluded: '실적 제외 결제',
+                    perf: n.value ? `실적 ${short(n.value)} 채우면 할인` : '', min_pay: n.value ? `${short(n.value)}원 이상 결제만` : '',
+                    limit: '이번 달 한도 다 씀' }[n.why];
+        return t ? ` (${t})` : '';
+    }
     // 최근 실적 줄과 같은 결제의 할인: 할인 알림이 왔으면 '297원 할인 받음', 없으면 혜택 설정으로 어림한 '1,500원 할인 예상'(주황)
     function recentDiscount(c) {
         const p = latestPay(c);
         if (!p) return '';
         const where = `${p.merchant ? ` · ${esc(p.merchant)}` : ''} · ${whenText(p.used_on, p.used_time)}`;
         if (p.discount == null) {
-            if (!p.est_discount) return '';
+            if (!p.est_discount) {
+                if (!p.no_discount) return '';
+                return `<div class="got none"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>`
+                    + `<span>할인 없음${noDiscountWhy(p.no_discount)}${where}</span></div>`;
+            }
             return `<div class="got est"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>`
                 + `<span><b>${won(p.est_discount)}원 할인 예상</b>${where}</span></div>`;
         }

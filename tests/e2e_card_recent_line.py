@@ -1,5 +1,5 @@
 """카드 목록의 '최근 실적'·'할인' 줄은 같은 결제 기준 (cards.js latestPay): 가장 최근 결제의 실적과 그 결제에 온 할인 알림
-(없으면 어림한 할인 예상, 둘 다 없으면 할인 줄 없음). 앞 결제에 온 할인 알림은 목록에 안 보임. 할인 알림은 카드를 열기 전까지 '새로'"""
+(없으면 어림한 할인 예상, 둘 다 없으면 '할인 없음 (까닭)'). 앞 결제에 온 할인 알림은 목록에 안 보임. 할인 알림은 카드를 열기 전까지 '새로'"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
@@ -64,10 +64,12 @@ try:
     got = lines()
     assert len(got) == 2 and all('스타벅스 강남' in g for g in got), got
     assert '+6,000원 실적' in got[0] and '1,800원 할인 받음' in got[1] and '새로' in got[1], got
-    # ---- 뒤에 한 이마트 결제: 실적 줄은 이마트, 할인 줄은 없음 (앞 결제의 할인 알림은 안 보임)
+    # ---- 뒤에 한 이마트 결제: 실적 줄은 이마트, 할인 줄은 '할인 없음 (할인 가게 아님)' (앞 결제의 할인 알림은 안 보임)
     put(23000, '이마트 역삼', '10:00')
     got = lines()
-    assert len(got) == 1 and '+23,000원 실적' in got[0] and '이마트 역삼' in got[0], got
+    assert len(got) == 2 and '+23,000원 실적' in got[0] and all('이마트 역삼' in g for g in got), got
+    assert got[1].startswith('할인 없음 (할인 가게 아님)') and '할인 받음' not in got[1], got
+    assert js("return document.querySelectorAll('#cards .got.none').length") == 1
     # ---- 알림이 안 온 쿠팡 결제: 실적 줄과 같은 쿠팡의 할인 예상
     put(20000, '쿠팡', '11:00')
     got = lines()
