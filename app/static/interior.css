@@ -90,11 +90,33 @@ button.danger { color: var(--bad); }
 .knob.on { transform: scale(1.2); }
 .roomlb { font-size: 12px; font-weight: 700; color: var(--muted); background: rgba(255,255,255,.8); padding: 1px 7px; border-radius: 6px; }
 
+#sheetHead { display: none; }
+
+/* 휴대폰: 3D 화면 아래 설정 칸은 탭(한 번에 한 묶음)과 높이 3단(접기·반·크게, 높이는 JS가 px로) */
 @media (max-width: 760px) {
   #app { flex-direction: column; }
-  #view { flex: none; height: 56vh; height: 56dvh; }
-  #side { order: 2; width: auto; flex: 1; border-right: 0; border-top: 1px solid var(--border); }
+  #view { flex: 1; min-height: 0; }
+  #side { order: 2; width: auto; flex: none; height: 45%; display: flex; flex-direction: column; padding: 0; overflow: hidden;
+    border-right: 0; border-top: 1px solid var(--border); border-radius: 16px 16px 0 0; margin-top: -12px; z-index: 3;
+    box-shadow: 0 -6px 18px rgba(15,23,42,.10); transition: height .22s ease; }
+  #side.dragging { transition: none; }
+  #sheetHead { display: block; flex: none; background: var(--surface); border-bottom: 1px solid var(--border); touch-action: none; }
+  #side.collapsed #sheetHead { border-bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
+  #sheetGrip { height: 20px; display: flex; align-items: center; justify-content: center; cursor: grab; }
+  #sheetGrip i { width: 40px; height: 4px; border-radius: 4px; background: #C5CAD3; }
+  #sheetTabs { display: flex; gap: 4px; padding: 0 10px 8px; }
+  #sheetTabs button { flex: 1; padding: 8px 0; font-size: 13.5px; border: 0; background: var(--surface-muted); border-radius: 9px; }
+  #sheetTabs button.on { background: var(--accent); color: #fff; font-weight: 600; }
+  #sideBody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column;
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
+  #side.collapsed #sideBody { display: none; }
+  #sideBody > [data-tab] { display: none; }
+  #side[data-tab=plan] #sideBody > [data-tab=plan], #side[data-tab=room] #sideBody > [data-tab=room],
+  #side[data-tab=items] #sideBody > [data-tab=items], #side[data-tab=open] #sideBody > [data-tab=open],
+  #side[data-tab=parts] #sideBody > [data-tab=parts] { display: block; }
+  #selPanel, #openPanel, #partPanel { order: -1; }   /* 고른 것은 그 탭 맨 위 */
   #hint { display: none; }
+  #walkPad { bottom: 24px; }
 }
 
 /* 도면 고르기 · 저장 상태 */

@@ -1150,6 +1150,7 @@ function setView(v) {
   const enter = v === 'walk' && view !== 'walk';
   view = v; ctl3.enabled = v === '3d'; ctlT.enabled = v === 'top';
   if (enter) { if (tapeOn) setTapeMode(false); select(null); enterWalk(); }
+  if ((v === 'walk') !== (side.dataset.walk === '1')) sheetWalk(v === 'walk');
   applyLook();
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   $('walkPad').classList.toggle('hidden', v !== 'walk');
@@ -1202,10 +1203,11 @@ $('aAdd').onclick = () => {
 };
 
 function select(id) {
+  if (id != null) pickedTab('items');
   const had = selOpen != null || selPart != null; selId = id; selOpen = null; selPart = null; if (had) buildRoom();
   $('selPanel').classList.toggle('hidden', !sel()); $('openPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); fillSel(); refresh();
 }
-function selectOpen(id) { selId = null; selOpen = id; selPart = null; $('selPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); $('openPanel').classList.toggle('hidden', !selO()); buildRoom(); fillOpen(); refresh(); }
+function selectOpen(id) { selId = null; selOpen = id; selPart = null; if (id != null) pickedTab('open'); $('selPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); $('openPanel').classList.toggle('hidden', !selO()); buildRoom(); fillOpen(); refresh(); }
 function fillSel(posOnly) {
   const it = sel(); if (!it) return;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
@@ -1367,7 +1369,7 @@ $('pAdd').onclick = () => {
   clampPart(pt); S.parts.push(pt); selectPart(pt.id);
 };
 function selectPart(id) {
-  selId = null; selOpen = null; selPart = id;
+  selId = null; selOpen = null; selPart = id; if (id != null) pickedTab('parts');
   $('selPanel').classList.add('hidden'); $('openPanel').classList.add('hidden'); $('partPanel').classList.toggle('hidden', !selP());
   buildRoom(); fillPart(); refresh();
 }
@@ -1588,7 +1590,7 @@ function showCtx(x, y, items) {
   ctxEl.style.left = Math.max(6, Math.min(x - r.left, r.width - w - 6)) + 'px';
   ctxEl.style.top = Math.max(6, Math.min(y - r.top, r.height - h - 6)) + 'px';
 }
-function focusField(id) { const f = $(id); f.scrollIntoView({ block: 'center', behavior: 'smooth' }); f.focus({ preventScroll: true }); if (f.select) f.select(); }
+function focusField(id) { const f = $(id); showFieldTab(f); f.scrollIntoView({ block: 'center', behavior: 'smooth' }); f.focus({ preventScroll: true }); if (f.select) f.select(); }
 function copyItem(it) { clip = { ...it }; toast(`‘${it.name}’ 복사했어요 · Ctrl+V 또는 바닥 오른쪽 클릭으로 붙여넣기`); }
 function pasteAt(p) {
   if (!clip) return;
@@ -1864,9 +1866,74 @@ $('loginForm').onsubmit = async e => {
   if (plan.id) { $('auth').classList.add('hidden'); flushSave(); } else boot();
 };
 
+// ───────── 휴대폰: 설정 칸 탭 · 높이 3단 (접기 min · 반 half · 크게 full, 이 기기에 기억) ─────────
+const side = $('side'), phoneMQ = matchMedia('(max-width: 760px)');
+const SHEET = { half: 0.45, full: 0.8 }, SHEET_STEPS = ['min', 'half', 'full'];
+let sheet = storeGet('interior_sheet', 'half'), sideTab = storeGet('interior_tab', 'items'), sheetBefore = null;
+if (!SHEET_STEPS.includes(sheet)) sheet = 'half';
+const sheetPx = k => k === 'min' ? $('sheetHead').offsetHeight : Math.round($('app').clientHeight * SHEET[k]);
+function applySheet() {
+  if (!phoneMQ.matches) { side.style.height = ''; side.classList.remove('collapsed'); return; }
+  side.classList.toggle('collapsed', sheet === 'min');
+  side.style.height = sheetPx(sheet) + 'px';
+}
+function setSheet(k, remember = true) { sheet = k; if (remember) storeSet('interior_sheet', k); applySheet(); }
+function setSideTab(t) {
+  if (side.dataset.tab === t) return;
+  sideTab = t; side.dataset.tab = t; storeSet('interior_tab', t);
+  document.querySelectorAll('#sheetTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('sideBody').scrollTop = 0;
+}
+// 3D에서 가구·문·칸막이 벽을 고르면 그 탭으로, 고른 카드(탭 맨 위)가 보이게
+function pickedTab(t) { setSideTab(t); if (phoneMQ.matches) $('sideBody').scrollTop = 0; }
+function showFieldTab(f) {
+  const c = f.closest('[data-tab]'); if (!c) return;
+  setSideTab(c.dataset.tab); if (phoneMQ.matches && sheet === 'min') setSheet('half');
+}
+// 걸어 보기 동안은 접어 두고, 끝나면 원래 높이로
+function sheetWalk(on) {
+  side.dataset.walk = on ? '1' : '';
+  if (on) { if (sheetBefore == null) sheetBefore = sheet; setSheet('min', false); }
+  else if (sheetBefore != null) { const k = sheetBefore; sheetBefore = null; setSheet(k, false); }
+}
+document.querySelectorAll('#sheetTabs button').forEach(b => b.addEventListener('click', () => {
+  if (sheetDragged) return;
+  setSideTab(b.dataset.t); if (sheet === 'min') setSheet('half');
+}));
+// 손잡이 줄(탭 줄 포함)을 위아래로 끌면 높이가 따라오고, 놓으면 가까운 단으로. 손잡이만 누르면 접기 → 반 → 크게 → 접기
+let sheetDrag = null, sheetDragged = false;
+$('sheetHead').addEventListener('pointerdown', e => {
+  if (!phoneMQ.matches) return;
+  sheetDrag = { y: e.clientY, h: side.offsetHeight, grip: !!e.target.closest('#sheetGrip') }; sheetDragged = false;
+});
+addEventListener('pointermove', e => {
+  if (!sheetDrag) return;
+  const dy = sheetDrag.y - e.clientY;
+  if (!sheetDragged && Math.abs(dy) < 6) return;
+  sheetDragged = true; side.classList.add('dragging'); side.classList.remove('collapsed');
+  side.style.height = clamp(sheetDrag.h + dy, $('sheetHead').offsetHeight, $('app').clientHeight * 0.9) + 'px';
+});
+addEventListener('pointerup', () => {
+  if (!sheetDrag) return;
+  const d = sheetDrag; sheetDrag = null; side.classList.remove('dragging');
+  if (sheetDragged) {
+    const h = side.offsetHeight;
+    setSheet(SHEET_STEPS.reduce((a, k) => Math.abs(sheetPx(k) - h) < Math.abs(sheetPx(a) - h) ? k : a, 'min'));
+    setTimeout(() => { sheetDragged = false; }, 0);   // 끌기 끝의 click은 탭을 바꾸지 않음
+  } else if (d.grip) setSheet(SHEET_STEPS[(SHEET_STEPS.indexOf(sheet) + 1) % 3]);
+});
+addEventListener('pointercancel', () => { if (sheetDrag) { sheetDrag = null; sheetDragged = false; side.classList.remove('dragging'); applySheet(); } });
+$('sheetGrip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(SHEET_STEPS[(SHEET_STEPS.indexOf(sheet) + 1) % 3]); } });
+phoneMQ.addEventListener('change', applySheet);
+addEventListener('resize', applySheet);
+side.dataset.tab = '';
+setSideTab(sideTab); applySheet();
+
 // ───────── YeYe홈 앱 (1.55부터 '인테리어' 탭) ─────────
 // 위쪽 머리·바로가기는 앱 탭이 대신. 뒤로 버튼은 열린 것부터 닫고(메뉴·이름 칸·줄자·걸어 보기·고른 것), 닫을 게 없으면 앱이 홈 탭으로
 if (window.LedgerApp) document.documentElement.classList.add('in-app');
+// 3D 화면은 끌어서 돌리고 옮기므로 앱의 '아래로 끌어 새로고침'은 늘 끔 (nav.js의 appGesture를 덮어씀, nav.js가 먼저 실행됨)
+window.appGesture = () => '';
 window.ledgerBack = () => {
   if (!ctxEl.classList.contains('hidden')) { hideCtx(); return true; }
   if (planMode) { planForm(null); return true; }
