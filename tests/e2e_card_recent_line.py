@@ -69,7 +69,12 @@ try:
     got = lines()
     assert len(got) == 2 and '+23,000원 실적' in got[0] and all('이마트 역삼' in g for g in got), got
     assert got[1].startswith('할인 없음 (할인 가게 아님)') and '할인 받음' not in got[1], got
-    assert js("return document.querySelectorAll('#cards .got.none').length") == 1
+    assert js("return document.querySelectorAll('#cards .got.no-disc').length") == 1
+    # 실적 줄과 같은 왼쪽 정렬·여백 (빈 목록 안내 .none의 가운데 정렬이 붙던 것)
+    box = js("const [a, b] = document.querySelectorAll('#cards .got'); const s = getComputedStyle(b); "
+             "return [s.textAlign, s.paddingTop, getComputedStyle(a).paddingTop, b.querySelector('span').getBoundingClientRect().left - b.getBoundingClientRect().left, "
+             "a.querySelector('span').getBoundingClientRect().left - a.getBoundingClientRect().left]")
+    assert box[0] != 'center' and box[1] == box[2] and abs(box[3] - box[4]) < 1, box
     # ---- 알림이 안 온 쿠팡 결제: 실적 줄과 같은 쿠팡의 할인 예상
     put(20000, '쿠팡', '11:00')
     got = lines()

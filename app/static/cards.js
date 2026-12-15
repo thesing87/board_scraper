@@ -170,7 +170,7 @@
         if (p.discount == null) {
             if (!p.est_discount) {
                 if (!p.no_discount) return '';
-                return `<div class="got none"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>`
+                return `<div class="got no-disc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>`
                     + `<span>할인 없음${noDiscountWhy(p.no_discount)}${where}</span></div>`;
             }
             return `<div class="got est"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>`
