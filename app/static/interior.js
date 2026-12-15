@@ -36,6 +36,9 @@ const TYPES = {
   island:   { name: '아일랜드 식탁', w: 180, d: 90, h: 90, color: '#f3f1ec', surface: true },
   wc:       { name: '변기',   w: 40,  d: 70,  h: 80,  color: '#fbfbf8' },
   basin:    { name: '세면대', w: 60,  d: 45,  h: 85,  color: '#e9e4dc' },
+  // 샤워부스: 뒤(-z)는 늘 벽, 칸 종류로 어느 옆면이 벽인지 (벽인 쪽은 유리 없음)
+  shower:   { name: '샤워부스', w: 90, d: 90, h: 200, color: '#f4f6f7', modes: { glass3: '앞·양옆 유리', left: '왼쪽이 벽', right: '오른쪽이 벽' } },
+  tub:      { name: '욕조',   w: 150, d: 75,  h: 55,  color: '#fdfdfb' },
 };
 
 function exampleState() {
@@ -797,6 +800,36 @@ const B = {
     const mw = Math.max(0.3, w - 0.06), mh = 0.6;  // 거울
     rb(g, mw + 0.03, mh + 0.03, 0.02, M('#d9d6cf', 0.4), 0, h + 0.3 + mh / 2, -d / 2 + 0.01, 0.006);
     bx(g, mw, mh, 0.005, M('#bcd2e0', 0.05, 0.9), 0, h + 0.3 + mh / 2, -d / 2 + 0.022);
+  },
+  // 샤워부스: 낮은 받침, 유리 칸막이(벽 쪽 빼고), 뒤 벽에 샤워기
+  shower(g, w, d, h, c, id, it) {
+    const mode = it?.mode || 'glass3', steel = M('#c3c8ce', 0.25, 0.9), th = 0.05;
+    const glass = new THREE.MeshStandardMaterial({ color: '#d4ebf5', transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.1, depthWrite: false });
+    rb(g, w, th, d, M(c, 0.3), 0, th / 2, 0, 0.01);
+    const drain = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.004, 20), steel); drain.position.set(0, th + 0.002, 0); g.add(drain);
+    const gh = h - th, gy = th + gh / 2;
+    bx(g, w, gh, 0.008, glass, 0, gy, d / 2 - 0.004);                 // 앞 유리
+    bx(g, w, 0.02, 0.02, steel, 0, h - 0.01, d / 2 - 0.004);         // 위 테
+    if (mode !== 'left') { bx(g, 0.008, gh, d, glass, -w / 2 + 0.004, gy, 0); bx(g, 0.02, 0.02, d, steel, -w / 2 + 0.004, h - 0.01, 0); }
+    if (mode !== 'right') { bx(g, 0.008, gh, d, glass, w / 2 - 0.004, gy, 0); bx(g, 0.02, 0.02, d, steel, w / 2 - 0.004, h - 0.01, 0); }
+    bx(g, 0.004, gh, 0.012, steel, 0, gy, d / 2 - 0.004);            // 문 이음
+    bx(g, 0.015, 0.3, 0.025, steel, 0.06, 1.0, d / 2 + 0.01);        // 손잡이
+    bx(g, 0.022, 1.1, 0.022, steel, 0, th + 0.9 + 0.55 - 0.1, -d / 2 + 0.03);  // 샤워 봉
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.015, 24), steel);
+    head.position.set(0, Math.min(h - 0.08, 1.95), -d / 2 + 0.16); g.add(head);
+    bx(g, 0.02, 0.02, 0.14, steel, 0, Math.min(h - 0.08, 1.95) + 0.01, -d / 2 + 0.09);
+    bx(g, 0.08, 0.08, 0.05, steel, 0, 1.05, -d / 2 + 0.03);           // 수전
+  },
+  // 욕조: 하얀 몸통, 안쪽 물받이, 벽(-z) 쪽 한 끝에 수전
+  tub(g, w, d, h, c) {
+    const por = M(c, 0.2), steel = M('#c3c8ce', 0.25, 0.9), rim = Math.min(0.07, w * 0.08);
+    rb(g, w, h, d, por, 0, h / 2, 0, 0.03);
+    rb(g, w - rim * 2, 0.012, d - rim * 2, M('#cfe2ec', 0.15), 0, h - 0.004, 0, 0.05);  // 안쪽
+    bx(g, w - rim * 2 - 0.06, 0.004, d - rim * 2 - 0.06, M('#e4eef3', 0.1), 0, h + 0.004, 0);
+    const fx = w / 2 - rim - 0.08;
+    bx(g, 0.04, 0.12, 0.04, steel, fx, h + 0.06, -d / 2 + rim / 2);
+    bx(g, 0.03, 0.03, 0.12, steel, fx, h + 0.11, -d / 2 + rim / 2 + 0.06);
+    const dr = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.004, 16), steel); dr.position.set(fx, h + 0.008, 0); g.add(dr);
   },
   tvstand(g, w, d, h, c) {
     const lg = Math.min(0.08, h * 0.2), body = M(c, 0.55), seam = M(shade(c, -0.3), 0.8), metal = M('#2b2f36', 0.4, 0.6);
@@ -2023,15 +2056,16 @@ function fillRoom() {
   $('rDel').disabled = S.room.rooms.length < 2;
   const kit = q?.kind === 'kitchen', wcK = q?.kind === 'toilet' || q?.kind === 'bath', sh = !!q && (q.kind === 'dress' || q.kind === 'pantry' || kit || wcK);
   $('rShelfRow').classList.toggle('hidden', !sh); $('rShelfNote').classList.toggle('hidden', !sh);
-  $('rShelf').textContent = kit ? '벽 따라 주방 가구 두르기' : wcK ? '변기·세면대 넣기' : '벽 따라 시스템 선반 두르기';
+  $('rShelf').textContent = kit ? '벽 따라 주방 가구 두르기' : q?.kind === 'bath' ? '욕실 가구 넣기' : wcK ? '변기·세면대 넣기' : '벽 따라 시스템 선반 두르기';
   $('rShelfNote').textContent = kit ? '가장 긴 벽에 싱크대, 나머지는 아래장, 그 위엔 위장을 둘러요. 트인 쪽·문 앞·창문 앞 위장 자리는 비워요.'
+    : q?.kind === 'bath' ? '문에서 먼 벽 구석에 욕조(안 들어가면 샤워부스), 그리고 변기·세면대를 놓아요. 문 열리는 자리와 다른 가구 자리는 피해요.'
     : wcK ? '문 맞은편 벽에 변기, 옆 벽에 세면대를 놓아요. 문 열리는 자리와 다른 가구 자리는 피해요.'
     : '문·창문이 있는 자리는 비우고 나머지 벽에 깊이 40cm로 둘러요.';
   renderRoomList(); fillUnder();
 }
 // 벽 따라 가구를 둘 자리: 방 네 변을 5cm 칸으로 나눠, 뒤에 벽이 있고 문·창문·다른 가구를 막지 않는 칸만 이어 붙인 구간들
 // D 깊이, H 높이, lowWin: 창턱이 이보다 높은 창문 앞은 비우지 않음 (싱크대가 창 밑에 들어감)
-function wallRuns(q, D, H, lowWin = 0) {
+function wallRuns(q, D, H, lowWin = 0, solo = false) {  // solo: 변마다 따로 (모서리를 앞 변이 먼저 차지하지 않음, 하나씩 놓는 가구용)
   const STEP = 5;
   const zoneBox = (x0, x1, z0, z1) => ({ type: 'box', x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, h: 9999, y: 0, rot: 0 });
   const keep = [], wins = [];
@@ -2073,7 +2107,7 @@ function wallRuns(q, D, H, lowWin = 0) {
       const a = s.a0 + (i + 0.5) * STEP, [bx_, bz] = s.horiz ? [a, s.c - s.n * 3] : [s.c - s.n * 3, a], ins = behind(bx_, bz);
       if (ins == null) { slots.push(null); continue; }
       const t = place(s, s.a0 + i * STEP + 0.3, STEP - 0.6, ins);
-      const ok = !outside(t) && !partHit(t) && !keep.some(z => overlap(t, z)) && !others.some(o => overlap(t, o)) && !taken.some(o => overlap(t, o));
+      const ok = !outside(t) && !partHit(t) && !keep.some(z => overlap(t, z)) && !others.some(o => overlap(t, o)) && (solo || !taken.some(o => overlap(t, o)));
       slots.push(ok ? ins : null);
     }
     for (let i = 0; i < n;) {
@@ -2150,29 +2184,46 @@ function placeToilet(q) {
   if (!q) return;
   const T = TYPES.wc, Bs = TYPES.basin, dp = roomDoorAt(q) || [q.x + q.w / 2, q.z + q.d + 999];
   const far = s => s.horiz ? Math.abs(dp[1] - s.c) : Math.abs(dp[0] - s.c);
-  const made = [];
-  // 구간 안에서 가운데부터 양 끝 쪽으로 자리를 찾아 겹치지 않는 첫 자리
-  const fit = (r, w, d, h, extra, minW = w) => {
+  const made = [], bath = q.kind === 'bath';
+  const runsFor = (D, H) => { const o = wallRuns(q, D, H, 0, true); return o.runs.map(r => ({ ...r, place: o.place })); };
+  // 구간 안에서 가운데부터 양 끝 쪽으로 자리를 찾아 겹치지 않는 첫 자리 (corner면 방 구석 쪽 끝부터)
+  const fit = (r, w, d, h, extra, minW = w, corner = false) => {
     if (r.L < minW) return null;
     w = Math.min(w, r.L);  // 좁은 화장실이면 세면대를 줄여서 (최소 minW)
-    const mid = r.a + (r.L - w) / 2, cands = [mid, r.a, r.a + r.L - w];
+    const mid = r.a + (r.L - w) / 2, st = r.a, en = r.a + r.L - w;
+    const atEnd = Math.abs(r.a + r.L - r.s.a1) < 1, atSt = Math.abs(r.a - r.s.a0) < 1;
+    const cands = corner ? (atEnd && !atSt ? [en, st] : [st, en]) : [mid, st, en];
+    for (let a = st; a <= en; a += 5) cands.push(a);
     for (const a of cands) {
       const it = Object.assign(r.place(r.s, a, w, r.ins, d), { h, ...extra });
       if (!made.some(m => overlap(it, m))) return it;
     }
     return null;
   };
-  const wr = wallRuns(q, T.d, T.h);
-  const wcRuns = wr.runs.map(r => ({ ...r, place: wr.place })).sort((x, y) => far(y.s) - far(x.s) || y.L - x.L);
+  // 욕실: 문에서 먼 벽 구석에 욕조, 안 들어가면 샤워부스
+  if (bath) {
+    const U = TYPES.tub, Sh = TYPES.shower, byFar = (x, y) => far(y.s) - far(x.s) || y.L - x.L;
+    let it = null;
+    for (const r of runsFor(U.d, U.h).sort(byFar)) if ((it = fit(r, U.w, U.d, U.h, { type: 'tub', name: U.name, color: U.color }, U.w, true))) break;
+    if (!it) {
+      for (const r of runsFor(Sh.d, Sh.h).sort(byFar)) if ((it = fit(r, Sh.w, Sh.d, Math.min(Sh.h, S.room.h - 5), { type: 'shower', name: Sh.name, color: Sh.color }, Sh.w, true))) break;
+      if (it) {  // 옆면이 방 밖(벽)에 닿으면 그쪽 유리는 빼기
+        const t = it.rot * Math.PI / 180, side = sx => { const lx = sx * (it.w / 2 + 8); return inRect(q, it.x + lx * Math.cos(t), it.z - lx * Math.sin(t)); };
+        it.mode = !side(-1) ? 'left' : !side(1) ? 'right' : 'glass3';
+      }
+    }
+    if (it) made.push(it);
+  }
+  const wcRuns = runsFor(T.d, T.h).sort((x, y) => far(y.s) - far(x.s) || y.L - x.L);
   let wcSide = null;
   for (const r of wcRuns) { const it = fit(r, T.w, T.d, T.h, { type: 'wc', name: T.name, color: T.color }); if (it) { made.push(it); wcSide = r.s; break; } }
-  const br = wallRuns(q, Bs.d, Bs.h);
-  const bRuns = br.runs.map(r => ({ ...r, place: br.place }))
+  const bRuns = runsFor(Bs.d, Bs.h)
     .sort((x, y) => ((wcSide && x.s.horiz === wcSide.horiz) - (wcSide && y.s.horiz === wcSide.horiz)) || far(y.s) - far(x.s) || y.L - x.L);  // 옆 벽 먼저
   for (const r of bRuns) { const it = fit(r, Bs.w, Bs.d, Bs.h, { type: 'basin', name: Bs.name, color: Bs.color }, 40); if (it) { made.push(it); break; } }
-  if (!made.length) { toast('변기·세면대를 둘 벽이 없어요 · 문·창문·가구가 막고 있어요'); return; }
+  if (!made.length) { toast(`${bath ? '욕실 가구' : '변기·세면대'}를 둘 벽이 없어요 · 문·창문·가구가 막고 있어요`); return; }
   addWrapped(made);
-  toast(made.length === 2 ? `${q.name}에 변기·세면대를 놓았어요 · 골라서 옮기거나 돌려요` : `${q.name}에 ${made[0].name}만 놓았어요 · 나머지는 자리가 없어요`);
+  const names = made.map(m => m.name).join('·'), want = bath ? 3 : 2;
+  toast(made.length === want ? `${q.name}에 ${names}를 놓았어요 · 골라서 옮기거나 돌려요` : `${q.name}에 ${names}만 놓았어요 · 나머지는 자리가 없어요`);
 }
 $('rShelf').onclick = () => {
   const q = selR(); if (!q) return;
