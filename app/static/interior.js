@@ -289,8 +289,8 @@ function sharedEdgesOf(rooms) {
   for (let i = 0; i < rooms.length; i++) for (let j = i + 1; j < rooms.length; j++) {
     const A = rooms[i], B = rooms[j], key = jKey(A.id, B.id);
     for (const [P, Q] of [[A, B], [B, A]]) {
-      if (Math.abs(P.x + P.w - Q.x) < 0.5) { const a = Math.max(P.z, Q.z), b = Math.min(P.z + P.d, Q.z + Q.d); if (b - a > 20) out.push({ key, axis: 'v', c: Q.x, a, b }); }
-      if (Math.abs(P.z + P.d - Q.z) < 0.5) { const a = Math.max(P.x, Q.x), b = Math.min(P.x + P.w, Q.x + Q.w); if (b - a > 20) out.push({ key, axis: 'h', c: Q.z, a, b }); }
+      if (Math.abs(P.x + P.w - Q.x) < 0.5) { const a = Math.max(P.z, Q.z), b = Math.min(P.z + P.d, Q.z + Q.d); if (b - a > 20) out.push({ key, axis: 'v', c: Q.x, a, b, lo: P, hi: Q }); }
+      if (Math.abs(P.z + P.d - Q.z) < 0.5) { const a = Math.max(P.x, Q.x), b = Math.min(P.x + P.w, Q.x + Q.w); if (b - a > 20) out.push({ key, axis: 'h', c: Q.z, a, b, lo: P, hi: Q }); }
     }
   }
   return out;
@@ -315,13 +315,23 @@ const jointState = key => (S.room.open.includes(key) ? 'open' : (S.parts.find(p 
 function syncJoints() {
   const R = S.room.rooms, ids = new Set(R.map(q => q.id));
   S.room.open = S.room.open.filter(k => k.split('-').every(x => ids.has(+x)));
-  const seen = new Set();
-  for (const e of sharedEdgesOf(R)) {
+  const seen = new Set(), E = sharedEdgesOf(R);
+  // 방의 그 변 가운데 다른 방과 맞닿지 않은 곳(바깥 벽)이 남는지
+  const exposed = (q, e) => {
+    const [s0, s1] = e.axis === 'v' ? [q.z, q.z + q.d] : [q.x, q.x + q.w];
+    const segs = E.filter(o => o.axis === e.axis && Math.abs(o.c - e.c) < 0.5 && (o.lo === q || o.hi === q)).map(o => [o.a, o.b]).sort((x, y) => x[0] - y[0]);
+    let at = s0;
+    for (const [a, b] of segs) { if (a > at + 1) return true; at = Math.max(at, b); }
+    return at < s1 - 1;
+  };
+  for (const e of E) {
     if (seen.has(e.key)) continue; seen.add(e.key);
     if (S.room.open.includes(e.key)) continue;
     let pt = S.parts.find(p => p.rj === e.key);
     if (!pt) { pt = { id: S.nextId++, axis: e.axis, at: 0, a0: 0, len: 0, t: 10, dw: 0, doff: null, dh: 210, rj: e.key }; S.parts.push(pt); }
-    pt.axis = e.axis; pt.at = e.c - pt.t / 2; pt.a0 = e.a; pt.len = e.b - e.a; clampPart(pt);
+    // 칸막이 자리: 바깥 벽이 이어지는 방 쪽 벽면에 맞추고 두께는 다른 방으로 (그래야 벽면에 턱이 안 생김), 둘 다 같으면 가운데
+    const xl = exposed(e.lo, e), xh = exposed(e.hi, e);
+    pt.axis = e.axis; pt.at = xl && !xh ? e.c : xh && !xl ? e.c - pt.t : e.c - pt.t / 2; pt.a0 = e.a; pt.len = e.b - e.a; clampPart(pt);
   }
   S.parts = S.parts.filter(p => !p.rj || (seen.has(p.rj) && !S.room.open.includes(p.rj)));
 }
@@ -2085,11 +2095,12 @@ function wallRuns(q, D, H, lowWin = 0, solo = false) {  // solo: 변마다 따�
     }
   }
   // 벽 뒤 확인: 바깥이면 벽(들여쓰기 0), 다른 방이고 트임이 아니면 칸막이 벽(두께 절반 들여씀), 트임이면 벽 없음
-  const behind = (x, z) => {
+  const behind = (x, z, s) => {
     const r2 = S.room.rooms.find(o => o !== q && x > o.x && x < o.x + o.w && z > o.z && z < o.z + o.d);
     if (!r2) return 0;
     const key = jKey(q.id, r2.id); if (S.room.open.includes(key)) return null;
-    const pt = S.parts.find(p => p.rj === key); return pt ? pt.t / 2 : 5;
+    const pt = S.parts.find(p => p.rj === key); if (!pt) return 5;
+    return Math.max(0, s.n > 0 ? pt.at + pt.t - s.c : s.c - pt.at);  // 칸막이가 이 방 안으로 들어온 만큼
   };
   const sides = [
     { horiz: true, c: q.z, n: 1, a0: q.x, a1: q.x + q.w, rot: 0 }, { horiz: true, c: q.z + q.d, n: -1, a0: q.x, a1: q.x + q.w, rot: 180 },
@@ -2104,7 +2115,7 @@ function wallRuns(q, D, H, lowWin = 0, solo = false) {  // solo: 변마다 따�
   for (const s of sides) {
     const n = Math.floor((s.a1 - s.a0) / STEP + 1e-6), slots = [];
     for (let i = 0; i < n; i++) {
-      const a = s.a0 + (i + 0.5) * STEP, [bx_, bz] = s.horiz ? [a, s.c - s.n * 3] : [s.c - s.n * 3, a], ins = behind(bx_, bz);
+      const a = s.a0 + (i + 0.5) * STEP, [bx_, bz] = s.horiz ? [a, s.c - s.n * 3] : [s.c - s.n * 3, a], ins = behind(bx_, bz, s);
       if (ins == null) { slots.push(null); continue; }
       const t = place(s, s.a0 + i * STEP + 0.3, STEP - 0.6, ins);
       const ok = !outside(t) && !partHit(t) && !keep.some(z => overlap(t, z)) && !others.some(o => overlap(t, o)) && (solo || !taken.some(o => overlap(t, o)));
