@@ -8,7 +8,9 @@
 - 결과는 output/karaoke/{id}.ai.json (조각별 답도 저장: 한도에 걸려 멈추면 다시 눌렀을 때 남은 조각부터)
 - 제목은 곡을 찾은 뒤 곡마다 따로 다시 물음 (조각째 들려주며 함께 물으면 2026-12-15 첫 녹음에서 6곡 중 2곡만 맞았음):
   그 곡만 잘라 보내 가사를 받아쓰게 하고 구글 검색으로 찾게 함 → 후보 3개(제목·가수·확신)와 들린 가사.
-  최근에 부른 곡 제목을 힌트로. 모델이 검색과 JSON 답을 함께 못 하면(400) 검색 없이 (서버가 켜져 있는 동안 기억)
+  최근에 부른 곡 제목을 힌트로. 모델이 검색과 JSON 답을 함께 못 하면(400) 검색 없이 (서버가 켜져 있는 동안 기억).
+  검색 한도(429)에 걸리면 그 곡부터 검색 없이 이어서, 한도가 풀릴 때까지 검색 안 씀 (하루 한도면 미국 서부 자정까지)
+- 한도에 걸리면 어떤 한도인지(gemini.quota_text) 화면 오류 글과 기록에 남김
 - 제안은 볼 때마다 지금 곡·빼낸 구간과 견줘 만듦 (view): 곡 밖 구간 → 빼기, 곡이 바뀌는 자리에 경계가 없으면 → 나누기,
   곡 제목 → 비어 있으면 넣기, 다르면 바꾸기(모두 적용에는 안 넣음). 적용은 apply (전부 또는 하나), 되돌리기는 화면의 restore
 - 빼기 제안은 범위를 직접 골라 뺄 수 있고(apply start·end) '안 빼기'(skip)로 치울 수 있음: 둘 다 그 제안 범위를 handled에 적어
@@ -90,7 +92,27 @@ TITLE_SCHEMA = {
 
 _lock = threading.Lock()
 _running = set()
-_search = {'on': True}
+_search = {'on': True, 'until': 0.0}   # on: 모델이 검색+JSON을 함께 함 · until: 검색 한도가 풀리는 때
+
+
+def search_ok():
+    return _search['on'] and time.time() >= _search['until']
+
+
+def _search_wait(quotas):
+    """검색 한도에 걸렸을 때 쉬는 시간(초): 하루 한도면 다음 미국 서부 자정(08:00 UTC, 여름엔 한 시간 일찍 풀려도 넉넉히), 아니면 알려 준 만큼"""
+    if any(q['day'] for q in quotas):
+        now = time.time()
+        return (8 * 3600 - now % 86400) % 86400 or 86400
+    return max([q['retry'] for q in quotas if q['retry']] or [60]) + 1
+
+
+def fail_text(e, msg, again):
+    """실패 → 화면 글. 한도(429)면 어떤 한도인지"""
+    if '429' in msg:
+        detail = gemini.quota_text(getattr(e, 'quotas', []))
+        return f"무료 한도에 걸렸어요{f' · {detail}' if detail else ''}. {again}"
+    return None
 
 
 def ai_path(session_id):
@@ -192,7 +214,7 @@ def ask_title(audio, hints, wrong=None):
     hint = HINT_TEXT.format(titles=', '.join(hints)) if hints else ''
     if wrong:
         hint += WRONG_TEXT.format(titles=', '.join(wrong))
-    for search in ((True, False) if _search['on'] else (False,)):
+    for search in ((True, False) if search_ok() else (False,)):
         try:
             data, _ = gemini.generate_json(TITLE_PROMPT.format(how=HOW_SEARCH if search else HOW_PLAIN) + hint, TITLE_SCHEMA,
                                            temperature=0.4 if wrong else 0.1, media=[('audio/aac', audio)], timeout=TITLE_TIMEOUT, search=search)
@@ -201,6 +223,12 @@ def ask_title(audio, hints, wrong=None):
             if search and '응답 400' in str(e):
                 _search['on'] = False
                 log_msg(f"[노래] AI 제목: 검색과 JSON 답을 함께 못 함 → 검색 없이 ({str(e)[:80]})", "WARN")
+                continue
+            if search and '429' in str(e) and (not e.quotas or any(q['search'] for q in e.quotas)):
+                # 검색 한도 (또는 무엇인지 모름) → 검색 없이 이 곡부터. 검색 한도면 풀릴 때까지 검색 안 씀
+                if any(q['search'] for q in e.quotas):
+                    _search['until'] = time.time() + _search_wait(e.quotas)
+                log_msg(f"[노래] AI 제목: {e} → 검색 없이", "WARN")
                 continue
             raise
     data = data if isinstance(data, dict) else {}
@@ -339,10 +367,10 @@ def run(sid, titles_only=False):
         data.pop('error', None)
         _write(sid, data)
         named = sum(bool(t['candidates']) for t in titles.values())
-        log_msg(f"[노래] AI 정리 {sid}: {len(songs)}곡, 제목 후보 {named}곡 ({data.get('model', '')}, 검색 {'씀' if _search['on'] else '못 씀'})")
+        log_msg(f"[노래] AI 정리 {sid}: {len(songs)}곡, 제목 후보 {named}곡 ({data.get('model', '')}, 검색 {'씀' if search_ok() else '못 씀'})")
     except Exception as e:
         msg = str(e) if isinstance(e, (karaoke.KaraokeError, gemini.GeminiError)) else short_err(e)
-        data.update(status='error', error=('무료 한도에 걸렸어요. 몇 분 뒤 다시 누르면 남은 부분부터 들어요.' if '429' in msg else f'AI가 듣지 못했어요 ({msg[:80]})'))
+        data.update(status='error', error=fail_text(e, msg, '몇 분 뒤 다시 누르면 남은 부분부터 들어요.') or f'AI가 듣지 못했어요 ({msg[:80]})')
         _write(sid, data)
         log_msg(f"[노래] AI 정리 {sid} 실패: {msg}", "WARN")
 
@@ -392,7 +420,7 @@ def _retitle_run(sid, k):
     except Exception as e:
         msg = str(e) if isinstance(e, (karaoke.KaraokeError, gemini.GeminiError)) else short_err(e)
         data = _read(sid) or {}
-        data['title_error'] = '무료 한도에 걸렸어요. 몇 분 뒤 다시 눌러 주세요.' if '429' in msg else f'제목을 찾지 못했어요 ({msg[:80]})'
+        data['title_error'] = fail_text(e, msg, '풀린 뒤 다시 눌러 주세요.') or f'제목을 찾지 못했어요 ({msg[:80]})'
         log_msg(f"[노래] AI 제목 다시 {sid} 실패: {msg}", "WARN")
     finally:
         data.pop('asking', None)

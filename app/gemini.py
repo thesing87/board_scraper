@@ -4,6 +4,8 @@
 - 모델: GEMINI_MODEL이 있으면 그것, 없으면 모델 목록에서 generateContent를 쓸 수 있는 Flash 중 가장 새 판
   (lite·image·tts·live·audio 같은 특수 모델은 빼고, 정식판을 미리보기판보다 먼저). 후보 목록은 하루 동안 기억
 - 몰림(503)·한도 초과(429)·답이 늦음(시간 초과)·연결 오류면 다음 후보 모델로 (무료 한도는 모델마다 따로).
+  429면 구글이 알려 주는 걸린 한도(QuotaFailure: 1분·하루 요청 수, 입력 토큰, 검색 등과 그 값·모델, RetryInfo: 몇 초 뒤)를
+  오류 글과 GeminiError.quotas에 담음 (어떤 한도인지 화면·기록에서 알 수 있게)
   붐빌 때는 짧은 답에도 1분 넘게 걸리는 일이 있어(2026-12 확인) 답 기다리는 시간을 넉넉히
 - 무료 등급은 보낸 내용이 구글 학습에 쓰일 수 있으므로 공개된 글 제목 같은 것만 보냄.
   예외: 노래 녹음 AI 정리는 녹음(목소리)을 보냄 — 무료 키로 보내도 된다고 정함 (2026-12-15)
@@ -32,7 +34,55 @@ _model = {'names': [], 'at': 0.0}
 
 
 class GeminiError(Exception):
-    pass
+    def __init__(self, msg, quotas=None):
+        super().__init__(msg)
+        self.quotas = quotas or []   # 429 때 걸린 한도들 (quota_info)
+
+
+def quota_info(res, model):
+    """429 응답 → 걸린 한도들 [{model, what, value, retry, search, day, id}]. 자세한 내용이 없으면 []"""
+    try:
+        details = (res.json().get('error') or {}).get('details') or []
+    except (ValueError, AttributeError):
+        return []
+    retry = None
+    for d in details:
+        if isinstance(d, dict) and str(d.get('@type', '')).endswith('RetryInfo'):
+            m = re.match(r'(\d+(?:\.\d+)?)s', str(d.get('retryDelay', '')))
+            retry = float(m.group(1)) if m else None
+    out = []
+    for d in details:
+        if not isinstance(d, dict) or not str(d.get('@type', '')).endswith('QuotaFailure'):
+            continue
+        for v in d.get('violations') or []:
+            qid, metric = str(v.get('quotaId') or ''), str(v.get('quotaMetric') or '')
+            text = (qid + ' ' + metric).lower()
+            day, minute = 'perday' in text or 'per_day' in text, 'perminute' in text or 'per_minute' in text
+            search = 'search' in text or 'grounding' in text
+            what = ' '.join(x for x in ('검색' if search else '', '하루' if day else '1분' if minute else '',
+                                        '입력 토큰' if 'token' in text else '요청 수') if x) if (day or minute or search) else (qid or metric or '알 수 없는 한도')
+            out.append({'model': str((v.get('quotaDimensions') or {}).get('model') or model), 'what': what,
+                        'value': str(v.get('quotaValue') or ''), 'retry': retry, 'search': search, 'day': day, 'id': qid})
+    return out
+
+
+def quota_text(quotas):
+    """걸린 한도를 한 줄로: '검색 하루 요청 수 (한도 500) — m-a, m-b · 하루 한도는 …' """
+    if not quotas:
+        return ''
+    groups = {}
+    for q in quotas:
+        groups.setdefault((q['what'], q['value']), []).append(q['model'])
+    parts = [f"{what}{f' (한도 {int(value):,})' if value.isdigit() else ''} — {', '.join(dict.fromkeys(ms))}"
+             for (what, value), ms in groups.items()]
+    retry = max((q['retry'] for q in quotas if q['retry']), default=None)
+    if any(q['day'] for q in quotas):
+        tail = ' · 하루 한도는 매일 오후 4~5시(미국 서부 자정)에 풀려요'
+    elif retry:
+        tail = f' · 약 {int(retry) + 1}초 뒤 다시 돼요'
+    else:
+        tail = ''
+    return ' / '.join(parts) + tail
 
 
 def configured():
@@ -111,7 +161,7 @@ def generate_json(prompt, schema, temperature=0.2, media=None, timeout=None, sea
     if search:
         req['tools'] = [{'google_search': {}}]
     body = json.dumps(req, ensure_ascii=False).encode('utf-8')
-    error = None
+    error, quotas = None, []
     for name in models()[:TRY_MODELS]:
         for attempt in (1, 2):
             try:
@@ -122,7 +172,11 @@ def generate_json(prompt, schema, temperature=0.2, media=None, timeout=None, sea
                 break
             if res.status_code == 200:
                 return _answer(res.json()), name
-            error = GeminiError('한도 초과 (429)' if res.status_code == 429 else f'응답 {res.status_code}: {_error_text(res)}')
+            if res.status_code == 429:
+                quotas += quota_info(res, name)
+                error = GeminiError('한도 초과 (429)' + (f': {quota_text(quotas)}' if quotas else ''), list(quotas))
+            else:
+                error = GeminiError(f'응답 {res.status_code}: {_error_text(res)}')
             if res.status_code in (500, 502, 503, 504) and attempt == 1:
                 time.sleep(RETRY_WAIT_SECONDS)
                 continue

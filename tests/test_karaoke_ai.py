@@ -220,6 +220,36 @@ try:
 except karaoke.KaraokeError:
     pass
 
+# ---- 검색 한도(429)에 걸리면 그 곡부터 검색 없이, 한도가 풀릴 때까지 검색 안 씀 · 다른 한도면 어떤 한도인지 오류 글에
+search_quota = [{'model': 'm', 'what': '검색 하루 요청 수', 'value': '500', 'retry': None, 'search': True, 'day': True, 'id': 'x'}]
+title_replies[100.0] = {'lyrics': '', 'candidates': [{'title': 'C곡', 'artist': '', 'sure': 'high'}]}
+seen = []
+def search_limited(prompt, schema, temperature=0.2, media=None, timeout=None, search=False):
+    seen.append(search)
+    if search:
+        raise gemini.GeminiError('한도 초과 (429): ' + gemini.quota_text(search_quota), search_quota)
+    return real_fake(prompt, schema, temperature, media, timeout, search)
+gemini.generate_json = search_limited
+karaoke_ai._search.update(on=True, until=0)
+karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 0})
+wait_done(sr)
+assert seen == [True, False] and not karaoke_ai.search_ok() and karaoke_ai._search['until'] > time.time() + 60, (seen, karaoke_ai._search)
+assert 'title_error' not in karaoke.session(sr)['ai']
+seen.clear()
+karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 0})
+wait_done(sr)
+assert seen == [False], seen    # 풀릴 때까지 검색 안 씀
+# 1분 요청 수 한도(검색과 상관없음) → 오류 글에 어떤 한도인지
+rpm = [{'model': 'gemini-3.6-flash', 'what': '1분 요청 수', 'value': '10', 'retry': 33.0, 'search': False, 'day': False, 'id': 'y'}]
+def rpm_limited(*a, **k):
+    raise gemini.GeminiError('한도 초과 (429): ' + gemini.quota_text(rpm), rpm)
+gemini.generate_json = rpm_limited
+karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 0})
+wait_done(sr)
+assert karaoke.session(sr)['ai']['title_error'] == '무료 한도에 걸렸어요 · 1분 요청 수 (한도 10) — gemini-3.6-flash · 약 34초 뒤 다시 돼요. 풀린 뒤 다시 눌러 주세요.', karaoke.session(sr)['ai']
+gemini.generate_json = real_fake
+karaoke_ai._search.update(on=True, until=0)
+
 # ---- 곡마다 제목을 묻기 전의 결과 파일: 처음 답의 제목을 짐작으로, '제목 다시 찾기' 권함
 old = make_session(300, [(0, '')])
 karaoke_ai._write(old, {'status': 'done', 'duration': 300, 'songs': [{'start': 10, 'end': 250, 'title': 'Love'}], 'chunks': {}})
