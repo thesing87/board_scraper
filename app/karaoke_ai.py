@@ -12,7 +12,8 @@
   검색 한도(429)에 걸리면 그 곡부터 검색 없이 이어서, 한도가 풀릴 때까지 검색 안 씀 (하루 한도면 미국 서부 자정까지)
 - 한도에 걸리면 어떤 한도인지(gemini.quota_text) 화면 오류 글과 기록에 남김
 - 제안은 볼 때마다 지금 곡·빼낸 구간과 견줘 만듦 (view): 곡 밖 구간 → 빼기, 곡이 바뀌는 자리에 경계가 없으면 → 나누기,
-  곡 제목 → 비어 있으면 넣기, 다르면 바꾸기(모두 적용에는 안 넣음). 적용은 apply (전부 또는 하나), 되돌리기는 화면의 restore
+  곡 제목 → 비어 있으면 넣기. 제목이 이미 있으면 그 곡을 '↻ 다시 찾기'로 물었을 때만 바꾸기 (모두 적용에는 안 넣음,
+  직접 고친 제목을 AI가 바꾸자고 하지 않게). 적용은 apply (전부 또는 하나), 되돌리기는 화면의 restore
 - 빼기 제안은 범위를 직접 골라 뺄 수 있고(apply start·end) '안 빼기'(skip)로 치울 수 있음: 둘 다 그 제안 범위를 handled에 적어
   남겨 둔 부분이 다시 제안으로 뜨지 않게 함 (unskip으로 되살림)
 - 제목은 곡 하나씩 다시 물을 수 있음 (retitle): 앞서 준 후보는 '틀린 답'으로 알려 다른 곡을 찾게 함 (wrong)
@@ -464,7 +465,7 @@ def _title_info(k, s, titles):
     return {'lyrics': '', 'candidates': [{'title': s['title'], 'artist': '', 'sure': 'low'}] if s.get('title') else []}
 
 
-def proposals(songs, items, cuts, duration, titles=None, handled=None):
+def proposals(songs, items, cuts, duration, titles=None, handled=None, wrong=None):
     """AI 곡들 → {cuts: [{start, end}], splits: [{at, title}],
     titles: [{k: AI 곡 번호, song, n, now, title, artist, sure, lyrics, alts: [{title, artist, sure}]}],
     others: [{k, n, title}] 제목 제안이 없는 AI 곡 (하나씩 다시 찾기용)}. handled: 직접 고르거나 치운 빼기 범위"""
@@ -504,8 +505,10 @@ def proposals(songs, items, cuts, duration, titles=None, handled=None):
         info = _title_info(k, s, titles)
         cands = info['candidates']
         now = g['title']
-        if not cands or (now and (any(_norm(c['title']) == _norm(now) for c in cands) or cands[0]['sure'] == 'low')):
-            # 후보가 없거나 이미 후보 중 하나, 또는 짐작으로 사람이 쓴 제목을 바꾸자고 하지 않음 → 다시 찾기만
+        asked = str(k) in (wrong or {})   # 사람이 이 곡만 다시 찾으라고 함
+        if not cands or (now and (not asked or any(_norm(c['title']) == _norm(now) for c in cands) or cands[0]['sure'] == 'low')):
+            # 후보가 없거나, 제목이 이미 있는데 다시 찾으라고 하지 않았거나(직접 고친 제목은 그대로), 이미 후보 중 하나,
+            # 또는 짐작으로 사람이 쓴 제목을 바꾸자고 하지 않음 → 다시 찾기만
             others.append({'k': k, 'n': g['n'], 'title': now})
             continue
         out_titles.append({'k': k, 'song': g['id'], 'n': g['n'], 'now': now, **cands[0], 'lyrics': info['lyrics'], 'alts': cands[1:]})
@@ -533,7 +536,7 @@ def view(session_id, items, cuts, duration):
         songs = data.get('songs') or []
         out['songs'] = len(songs)
         out['by_song'] = bool(data.get('titles'))   # 곡마다 제목을 물었는지 (아니면 '제목 다시 찾기'를 권함)
-        out.update(proposals(songs, items, cuts, duration, data.get('titles'), data.get('handled')))
+        out.update(proposals(songs, items, cuts, duration, data.get('titles'), data.get('handled'), data.get('wrong')))
         if data.get('asking') is not None and session_id in _running:
             out['asking'] = data['asking']
         if data.get('title_error'):

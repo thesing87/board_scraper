@@ -178,9 +178,12 @@ try:
     click('#sheet-body [data-write="0"]')
     wait(lambda: vis('ai-own'))
     assert js("return document.getElementById('ai-own').value") == '좋니'
+    # 직접 쓰기 칸이 열리면 줄의 단추도 '저장' → 누르면 AI 후보('좋니')가 아니라 쓴 제목이 들어감
+    assert js("return document.querySelector('#sheet-body .trow [data-kind=\"titles\"]').textContent") == '저장'
     js("const i = document.getElementById('ai-own'); i.value = '좋니 (라이브)'")
-    click('#ai-own-save')
+    click('#sheet-body .trow [data-kind="titles"]')
     wait(lambda: titles() == ['좋니 (라이브)'])
+    assert txt('toast-text') == "1번 제목을 '좋니 (라이브)'(으)로 넣었어요", txt('toast-text')
 
     # ---- 모두 적용 → 곡 둘·제목·빼낸 구간 셋, 제안 없음
     if not vis('sheet-wrap'):
@@ -188,17 +191,24 @@ try:
     click('#ai-all'); wait(lambda: not vis('sheet-wrap'))
     wait(lambda: titles() == ['좋니 (라이브)', '밤양갱'])
     assert txt('toast-text').startswith('AI 제안을 적용했어요'), txt('toast-text')
-    # '좋니 (라이브)'는 후보와 달라 '바꾸기' 제안으로 남음
-    assert txt('ai-text') == 'AI 제안 · 곡 제목 1곡' and txt('ai-go') == '살펴보기', txt('ai-text')
+    # 직접 쓴 '좋니 (라이브)'는 후보와 달라도 바꾸자고 하지 않음 · 곡마다 제목 다시 찾기는 살펴보기에서, 처음부터 다시도
+    assert txt('ai-text') == 'AI가 노래 2곡을 찾았어요 · 제안을 모두 반영했어요' and txt('ai-go') == '살펴보기' and txt('ai-go2') == '처음부터 다시', txt('ai-text')
     assert len(js("return document.querySelectorAll('#edit-rows .cutrow')")) == 3
     d.save_screenshot(os.path.join(SHOTS, '4-applied.png'))
     # 되돌리기: 모두 적용 전으로
     click('#toast-undo')
     wait(lambda: titles() == ['좋니 (라이브)'] and len(js("return document.querySelectorAll('#edit-rows .cutrow')")) == 1)
-    assert txt('ai-text') == 'AI 제안 · 뺄 구간 2곳 (0:15) · 새 곡 경계 1곳 · 곡 제목 1곡', txt('ai-text')
-    # 바꾸기 제안 줄
+    assert txt('ai-text') == 'AI 제안 · 뺄 구간 2곳 (0:15) · 새 곡 경계 1곳', txt('ai-text')
     click('#ai-go'); wait(lambda: vis('sheet-wrap'))
-    assert '1번 좋니 (라이브) → 좋니 · 윤종신' in txt('sheet-body') and '바꾸기' in txt('sheet-body')
+    assert '1번 좋니 (라이브) ↻' in txt('sheet-body') and '바꾸기' not in txt('sheet-body') and not js("return document.querySelectorAll('#sheet-body s').length")
+    # 그 곡을 ↻ 다시 찾기로 물어 다른 제목이 나오면 바꾸기 (줄 긋기 없이 'AI 후보 … 지금 제목: …')
+    data = karaoke_ai._read(sid); data['wrong'] = {'0': ['오르막길']}; karaoke_ai._write(sid, data)
+    click('#sheet-x'); d.refresh()
+    wait(lambda: vis('ai-box') and txt('ai-text') == 'AI 제안 · 뺄 구간 2곳 (0:15) · 새 곡 경계 1곳 · 곡 제목 1곡')
+    click('#ai-go'); wait(lambda: vis('sheet-wrap'))
+    row = js("return document.querySelector('#sheet-body .trow .srow').innerText.replace(/\\s+/g, ' ').trim()")
+    assert row == '1번 AI 후보 좋니 · 윤종신 지금 제목: 좋니 (라이브) 들어보기 바꾸기', row
+    assert not js("return document.querySelectorAll('#sheet-body s').length")
     assert "바꾸기 제목은 모두 적용에 넣지 않아요" in txt('sheet-body')
     d.save_screenshot(os.path.join(SHOTS, '5-replace.png'))
     # 곡 하나 제목을 다시 찾는 중: 칸·창에 표시 → 끝나면 창도 저절로 새로 (같은 제목을 찾아 바꾸기 제안 없음 → 다른 곡 목록에)

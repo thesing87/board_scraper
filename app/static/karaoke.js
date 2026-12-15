@@ -1048,8 +1048,8 @@
         } else if (a.status === 'done') {
             const n = aiCount(a);
             text = n ? `AI 제안 · ${aiSummary(a)}` : `AI가 노래 ${a.songs}곡을 찾았어요 · 제안을 모두 반영했어요`;
-            btn = n ? '살펴보기' : '다시 찾기';
-            if (!a.by_song || !n) btn2 = '제목 다시 찾기';
+            btn = n || (a.others || []).length ? '살펴보기' : '다시 찾기';   // 제안이 없어도 곡마다 제목 다시 찾기는 창에서
+            btn2 = !a.by_song ? '제목 다시 찾기' : !n && btn === '살펴보기' ? '처음부터 다시' : '';
         } else { text = 'AI로 노래 부분 찾기 · 멘트·반주만 나오는 곳·빈 부분을 골라 주고 곡 제목도 찾아요'; btn = '찾기'; }
         $('ai-text').textContent = text;
         $('ai-go').textContent = btn; $('ai-go').hidden = !btn;
@@ -1080,14 +1080,14 @@
     $('ai-go').addEventListener('click', async () => {
         const a = st.s && st.s.ai;
         if (!a) return;
-        if (a.status === 'done' && (aiCount(a) || a.asking != null)) { aiSheet(); return; }
+        if (a.status === 'done' && (aiCount(a) || (a.others || []).length || a.asking != null)) { aiSheet(); return; }
         $('ai-go').disabled = true;
         await aiStart({ again: a.status === 'done' });
         $('ai-go').disabled = false;
     });
     $('ai-go2').addEventListener('click', async () => {
         $('ai-go2').disabled = true;
-        await aiStart({ titles: true });
+        await aiStart($('ai-go2').textContent === '처음부터 다시' ? { again: true } : { titles: true });
         $('ai-go2').disabled = false;
     });
     function aiSheet() {
@@ -1115,7 +1115,7 @@
             a.titles.forEach((x, k) => {
                 const g = st.s.items.find(i => i.id === x.song);
                 html += `<div class="trow" data-trow="${k}">`
-                    + row(`${x.n}번 ${x.now ? `<s>${esc(x.now)}</s> → ` : '← '}<b>${who(x)}</b>`, 'titles', k, x.now ? '바꾸기' : '넣기',
+                    + row(x.now ? `${x.n}번 AI 후보 <b>${who(x)}</b><span class="ai-now">지금 제목: ${esc(x.now)}</span>` : `${x.n}번 ← <b>${who(x)}</b>`, 'titles', k, x.now ? '바꾸기' : '넣기',
                         g ? { a: g.start, b: g.end } : null)
                     + (x.lyrics ? `<div class="ai-tsub">들린 가사: “${esc(x.lyrics)}”</div>` : '')
                     + `<div class="ai-alts">${(x.alts || []).map((c, j) => `<button type="button" class="chip" data-alt="${k}" data-j="${j}">${who(c)}</button>`).join('')}`
@@ -1152,6 +1152,10 @@
                 if (status !== 200) { $('sheet-msg').textContent = msgOf(data); return; }
                 applyData(data);
                 aiSheet();
+            } else if (b.dataset.own) {
+                // 직접 쓰기 칸이 열려 있으면 줄의 단추도 쓴 제목으로 (AI 후보가 들어가지 않게)
+                const v = $('ai-own') ? $('ai-own').value.trim() : '';
+                if (v) setTitle(+b.dataset.k, v); else $('sheet-msg').textContent = '제목을 써 주세요.';
             } else if (b.dataset.kind) {
                 const kind = b.dataset.kind, k = +b.dataset.k;
                 const msg = kind === 'cuts' ? 'AI가 고른 구간을 뺐어요' : kind === 'splits' ? 'AI가 고른 자리에서 곡을 나눴어요' : `${a.titles[k].n}번 제목을 '${a.titles[k].title}'(으)로 넣었어요`;
@@ -1161,6 +1165,8 @@
                 const k = +b.dataset.write, box = b.parentElement;
                 box.innerHTML = `<div class="field grow"><input id="ai-own" maxlength="60" placeholder="곡 제목" value="${esc(a.titles[k].now || a.titles[k].title)}" enterkeyhint="done">`
                     + `<button type="button" class="primary" id="ai-own-save">저장</button></div>`;
+                const main = box.closest('.trow').querySelector('[data-kind="titles"]');
+                main.textContent = '저장'; main.dataset.own = '1';
                 const inp = $('ai-own');
                 inp.focus(); inp.select();
                 const save = () => { if (inp.value.trim()) setTitle(k, inp.value.trim()); };

@@ -158,15 +158,12 @@ assert round(sum(g['length'] for g in data['items']), 1) == round((271.5 - 28.5)
 # 짐작 제목은 직접 쓴 제목으로
 data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid, 'kind': 'titles', 'i': 0, 'title': ' 내  노래 '})
 assert [g['title'] for g in data['items']] == ['좋니', '내 노래', '밤양갱'] and not data['ai']['titles'], data['ai']
-# 사람이 다른 제목을 쓰면: 확신 있는 후보는 '바꾸기'로 제안하지만 모두 적용에는 안 넣음
+# 사람이 직접 고친 제목은 AI가 바꾸자고 하지 않음 (그 곡을 ↻ 다시 찾기로 물었을 때만 바꾸기) · 모두 적용도 그대로
 karaoke.act({'name': 't'}, {'action': 'song-title', 'song': ids[0], 'title': '내 제목'})
 v = karaoke.session(sid)['ai']
-assert [(t['now'], t['title']) for t in v['titles']] == [('내 제목', '좋니')], v['titles']
+assert v['titles'] == [] and {'k': 0, 'n': 1, 'title': '내 제목'} in v['others'], v
 data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid})
 assert data['items'][0]['title'] == '내 제목'
-# 다른 후보로 바꾸기
-data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid, 'kind': 'titles', 'i': 0, 'title': '오르막길'})
-assert data['items'][0]['title'] == '오르막길' and not data['ai']['titles'], data['ai']
 
 # ---- 제목만 다시 찾기: 조각은 다시 묻지 않고 곡마다 제목만 (검색을 다시 쓸 수 있게 되었으면 검색으로)
 karaoke_ai._search['on'] = True

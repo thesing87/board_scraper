@@ -159,6 +159,7 @@ html:not(.in-app) .two { grid-template-columns: 1fr; }
 .sheet .ai-h { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--muted); margin: 12px 0 2px; }
 .sheet .ai-h .link-btn { color: #6D28D9; font-weight: 600; }
 .ai-low { color: #B45309; font-weight: 700; }
+.ai-now { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .trow { border-bottom: 1px solid var(--divider); }
 .trow .srow { border-bottom: 0; padding-bottom: 2px; }
 .ai-tsub { font-size: 12px; color: var(--muted); padding: 0 0 6px; overflow-wrap: anywhere; }
