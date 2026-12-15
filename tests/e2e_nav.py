@@ -23,9 +23,9 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 PAGES = {'/': 'home', '/cards/': 'card', '/apt/': 'apt', '/stats/': 'stats', '/ev/': 'ev', '/board/': 'board', '/games/': 'games', '/games/sudoku/': 'games', '/comics/': 'comics', '/yeye/': 'yeye', '/ledger/': 'ledger', '/duty/': 'duty', '/memo/': 'memo', '/stocks/': 'stocks', '/karaoke/': 'karaoke', '/memes/': 'memes', '/interior/': 'interior'}
 ADMIN_ONLY = ('interior', 'card', 'yeye', 'ledger', 'duty', 'memo', 'stocks', 'karaoke', 'comics', 'videos')
-KEYS = ['home', 'board', 'popular', 'memes', 'apt', 'ev', 'interior', 'comics', 'videos', 'stats', 'yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'karaoke', 'games']
+KEYS = ['home', 'board', 'popular', 'memes', 'apt', 'ev', 'comics', 'videos', 'stats', 'yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'interior', 'karaoke', 'games']
 # YeYe홈 앱 탭과 같은 화면: 맨 뒤 'YeYe홈' 묶음 (이 기기에서 둘 이상 보일 때만 묶음)
-APP = ('yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'karaoke', 'games')
+APP = ('yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'interior', 'karaoke', 'games')
 PLAIN = ".site-nav [data-nav]:not(.site-nav-group *)"
 GROUPED = ".site-nav-group [data-nav]"
 o = Options()

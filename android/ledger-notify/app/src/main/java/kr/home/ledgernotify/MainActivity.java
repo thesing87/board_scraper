@@ -52,13 +52,15 @@ import android.widget.Toast;
  * 누른 단추는 window.karaokeMediaCmd로 넘김. 재생 중에는 앱을 떠나도 노래 탭 화면을 멈추지 않음
  * 1.54부터: 가계부와 근무표 사이에 '카드' 탭(/cards/, 카드마다 이번 달 실적). 가계부 계정이면 누구나, 홈 › 설정에서
  * 이 휴대폰만 숨길 수 있음 (페이지가 cardTab·setCardTab)
+ * 1.55부터: 메모와 노래 사이에 '인테리어' 탭(/interior/, 방·가구 3D 배치 도면). 가계부 계정이면 누구나.
+ * 탭이 아홉 칸이라 좁은 휴대폰에서는 탭 이름 글자가 칸에 맞게 작아짐
  * 1.30부터: 페이지 맨 위에서 아래로 끌어 놓으면 그 탭을 새로 읽음. 손가락을 댈 때 페이지의 window.appGesture(x, y)에 물어 봄
  * (창이 열렸거나 안쪽 스크롤 칸이 내려가 있으면 하지 않음). 1.30~1.49의 좌우로 밀어 탭 넘기기는 1.50에서 뺌
  */
 public class MainActivity extends Activity implements Updater.Host {
     private static final int PICK_FILE = 1, PICK_PHOTO = 2;
-    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3, TAB_MEMO = 4, TAB_STOCK = 5, TAB_SONG = 6, TAB_CARD = 7;
-    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/", "/memo/", "/stocks/", "/karaoke/", "/cards/"};
+    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3, TAB_MEMO = 4, TAB_STOCK = 5, TAB_SONG = 6, TAB_CARD = 7, TAB_ROOM = 8;
+    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/", "/memo/", "/stocks/", "/karaoke/", "/cards/", "/interior/"};
     /** 이 탭으로 열기 (근무표 위젯을 누름) */
     static final String EXTRA_TAB = "tab";
     /** 근무표에서 이 날짜(yyyy-MM-dd)를 열기, 그 사람 근무표로 (한 달 위젯에서 날짜를 누름, 1.25부터) */
@@ -70,7 +72,7 @@ public class MainActivity extends Activity implements Updater.Host {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;                     // 지금 보이는 탭의 웹 화면
     private final WebView[] webs = new WebView[PATHS.length];
-    private final String[] loaded = {"", "", "", "", "", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
+    private final String[] loaded = {"", "", "", "", "", "", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
     // 앱이 탭에 새 페이지를 엶(홈 카드 → 가계부 그 기록 등): 다 읽으면 그 탭의 이전 기록을 지워, 뒤로가기가
     // 예전 가계부 페이지 전체로 돌아가지 않고 페이지 안의 열린 것을 닫은 뒤 홈 탭으로 감
     private final boolean[] freshLoad = new boolean[PATHS.length];
@@ -486,6 +488,7 @@ public class MainActivity extends Activity implements Updater.Host {
         bar.addView(cardTab, tabParams());
         bar.addView(tabButton(TAB_DUTY, "근무표", R.drawable.ic_tab_duty), tabParams());
         bar.addView(tabButton(TAB_MEMO, "메모", R.drawable.ic_tab_memo), tabParams());
+        bar.addView(tabButton(TAB_ROOM, "인테리어", R.drawable.ic_tab_room), tabParams());
         songTab = tabButton(TAB_SONG, "노래", R.drawable.ic_tab_song);
         songTab.setVisibility(store.stocksTab() ? View.VISIBLE : View.GONE);
         bar.addView(songTab, tabParams());
@@ -606,7 +609,10 @@ public class MainActivity extends Activity implements Updater.Host {
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, dp(2), 0, 0);
-        b.addView(t);
+        // 아홉 칸이면 좁은 휴대폰에서 '인테리어'가 넘침: 한 줄로, 칸에 안 들어가면 8sp까지 작게
+        t.setMaxLines(1);
+        t.setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, TypedValue.COMPLEX_UNIT_SP);
+        b.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(17)));
         f.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         View line = new View(this);
         line.setBackgroundColor(getColor(R.color.ink));
@@ -851,8 +857,8 @@ public class MainActivity extends Activity implements Updater.Host {
             int target = tabOf(u);
             if (target < 0) {
                 if ((u.getPath() == null ? "" : u.getPath()).startsWith("/api/ledger/")) return false;
-                // 앱에서는 홈·가계부·카드·근무표·메모·주식·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
-                toast("앱에서는 가계부·카드·근무표·메모·주식·노래·게임만 볼 수 있어요");
+                // 앱에서는 홈·가계부·카드·근무표·메모·인테리어·주식·노래·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
+                toast("앱에서는 가계부·카드·근무표·메모·인테리어·주식·노래·게임만 볼 수 있어요");
                 return true;
             }
             if (view == webs[target]) return false;

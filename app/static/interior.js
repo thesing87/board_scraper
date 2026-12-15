@@ -1864,5 +1864,16 @@ $('loginForm').onsubmit = async e => {
   if (plan.id) { $('auth').classList.add('hidden'); flushSave(); } else boot();
 };
 
+// ───────── YeYe홈 앱 (1.55부터 '인테리어' 탭) ─────────
+// 위쪽 머리·바로가기는 앱 탭이 대신. 뒤로 버튼은 열린 것부터 닫고(메뉴·이름 칸·줄자·걸어 보기·고른 것), 닫을 게 없으면 앱이 홈 탭으로
+if (window.LedgerApp) document.documentElement.classList.add('in-app');
+window.ledgerBack = () => {
+  if (!ctxEl.classList.contains('hidden')) { hideCtx(); return true; }
+  if (planMode) { planForm(null); return true; }
+  if (tapeOn) { setTapeMode(false); return true; }
+  if (view === 'walk') { setView('3d'); return true; }
+  if (selId != null || selOpen != null || selPart != null) { select(null); return true; }
+  return false;
+};
 computeEdges(); fillRoom(); fillNewPart(); setView('3d'); applyLook(); buildRoom(); rebuildAll(); refresh(); fit3d(); updUndo(); loop();
 boot();

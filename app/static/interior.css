@@ -112,3 +112,5 @@ button.danger { color: var(--bad); }
 .auth { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 8px; }
 .auth .msg { margin: 0; color: var(--bad); font-size: 13px; }
 .auth .msg:empty { display: none; }
+/* YeYe홈 앱 안: 위쪽 머리·바로가기는 앱 탭이 대신 */
+.in-app .site-top { display: none !important; }
