@@ -342,8 +342,8 @@ function clampOut(o) {
     const d = [[o.x - x0, 'x', x0], [x1 - o.x, 'x', x1], [o.z - z0, 'z', z0], [z1 - o.z, 'z', z1]].sort((a, b) => a[0] - b[0])[0];
     o[d[1]] = d[2];
   }
-  const L = 3800;
-  o.x = clamp(o.x, S.room.w / 2 - L, S.room.w / 2 + L); o.z = clamp(o.z, S.room.d / 2 - L, S.room.d / 2 + L);
+  const L = 3800, r1 = v => Math.round(v * 10) / 10;  // 0.1cm로 끊음 (서버도 소수 둘째 자리까지만 둠)
+  o.x = r1(clamp(o.x, S.room.w / 2 - L, S.room.w / 2 + L)); o.z = r1(clamp(o.z, S.room.d / 2 - L, S.room.d / 2 + L));
 }
 const outG = new THREE.Group(); scene.add(outG);
 const outMeshes = new Map();
@@ -1984,12 +1984,15 @@ function loadPlan(p) {
   clearTimeout(plan.saveT); clearTimeout(plan.retryT); plan.dirty = false;
   plan.id = p.id; plan.rev = p.rev; plan.conflict = false; $('conflict').classList.add('hidden');
   storeSet(LAST_PLAN, p.id);
+  // 바깥 나무가 없는 옛 도면은 예전에 그리던 자리 그대로 만들어 넣고 바로 저장 (다음부터는 저장된 대로)
+  const newOut = !Array.isArray(p.data && p.data.outside);
   S = normalize(p.data); ensureOutside(); lastSnap = JSON.stringify(S); hist.length = 0; fut.length = 0;
   selId = null; selOpen = null; selPart = null; selOut = null;
   $('selPanel').classList.add('hidden'); $('openPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); $('outPanel').classList.add('hidden');
   if (view === 'walk') setView('3d');
   clearTapes(); computeEdges(); fillRoom(); fillNewPart(); buildRoom(); rebuildAll(); refresh(); fit3d(); updUndo();
   renderPlans(); setSaveState('ok', '저장됨');
+  if (newOut) queueSave();
 }
 function renderPlans() {
   const s = $('planSel'); s.innerHTML = '';
