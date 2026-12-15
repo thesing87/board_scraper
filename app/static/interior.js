@@ -274,8 +274,8 @@ const along = (p, e) => (e.horiz ? p[0] - e.A[0] : p[1] - e.A[1]);
 function segDist(p, e) { const a = clamp(along(p, e), 0, e.len); return Math.hypot(p[0] - (e.A[0] + (e.horiz ? a : 0)), p[1] - (e.A[1] + (e.horiz ? 0 : a))); }
 // ───────── 여러 방 · 복도 (S.room.rooms: 방마다 네모 cm, S.room.open: 벽 없이 트인 두 방 '작은 번호-큰 번호') ─────────
 // 맞닿은 두 방 사이는 칸막이 벽(rj = 두 방)이 저절로 생기고 따라다님. 문은 그 벽의 문, 트임이면 벽 없음
-const RK = { room: { n: '방', w: 300, d: 300, c: '#e8d3b4' }, hall: { n: '복도', w: 120, d: 300, c: '#efe7da' }, bath: { n: '욕실', w: 200, d: 220, c: '#dfe7ec' }, bal: { n: '베란다', w: 150, d: 300, c: '#d9d6cf' }, entry: { n: '현관', w: 160, d: 140, c: '#c9c8c2' }, pantry: { n: '팬트리', w: 120, d: 150, c: '#e8d3b4' }, dress: { n: '드레스룸', w: 200, d: 180, c: '#e8d3b4' }, kitchen: { n: '주방', w: 300, d: 250, c: '#e8d3b4' } };
-const OPEN_KINDS = ['hall', 'entry', 'kitchen'];  // 붙일 때 트임으로 붙는 방
+const RK = { room: { n: '방', w: 300, d: 300, c: '#e8d3b4' }, hall: { n: '복도', w: 120, d: 300, c: '#efe7da' }, bath: { n: '욕실', w: 200, d: 220, c: '#dfe7ec' }, bal: { n: '베란다', w: 150, d: 300, c: '#d9d6cf' }, entry: { n: '현관', w: 160, d: 140, c: '#c9c8c2' }, pantry: { n: '팬트리', w: 120, d: 150, c: '#e8d3b4' }, dress: { n: '드레스룸', w: 200, d: 180, c: '#e8d3b4' }, kitchen: { n: '주방', w: 300, d: 250, c: '#e8d3b4' }, living: { n: '거실', w: 400, d: 350, c: '#e8d3b4' } };
+const OPEN_KINDS = ['hall', 'entry', 'kitchen', 'living'];  // 붙일 때 트임으로 붙는 방
 const jKey = (a, b) => Math.min(a, b) + '-' + Math.max(a, b);
 const inRect = (q, x, z, pad = 0) => x >= q.x - pad && x <= q.x + q.w + pad && z >= q.z - pad && z <= q.z + q.d + pad;
 // 맞닿은 변: v = 세로 선(x = c, z a..b), h = 가로 선(z = c, x a..b)
@@ -1721,6 +1721,47 @@ function camRot() {
   if (view === 'top') { topRot = (topRot + 1) % 4; ortho.up.set(...TOP_UP[topRot]); fitTop(); ctlT.update(); updateDims(); }
   else if (view === '3d') { const t = ctl3.target, off = persp.position.clone().sub(t); off.applyAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2); persp.position.copy(t).add(off); ctl3.update(); }
 }
+// 키보드로 카메라 (위에서 보기·3D): WASD(아무것도 안 골랐으면 방향키도) 화면 이동, Q·E 돌리기(가구 고른 중엔 가구를 돌림), + − 확대, F 다 보이게
+const camKeys = new Set();
+const CAM_MOVE = { w: [0, 1], s: [0, -1], a: [-1, 0], d: [1, 0], arrowup: [0, 1], arrowdown: [0, -1], arrowleft: [-1, 0], arrowright: [1, 0] };
+function camKeyDown(e) {
+  if (view === 'walk' || e.altKey) return false;
+  const k = e.key.toLowerCase(), picked = sel() || selP() || selO() || selT();
+  if (k in CAM_MOVE && (!k.startsWith('arrow') || !picked)) { e.preventDefault(); camKeys.add(k); if (e.shiftKey) camKeys.add('shift'); return true; }
+  if ((k === 'q' || k === 'e') && !sel()) {
+    if (view === 'top') { if (!e.repeat) { if (k === 'e') camRot(); else { topRot = (topRot + 2) % 4; camRot(); } } }  // 위에서 보기는 90°씩 (q는 반대로)
+    else camKeys.add(k);
+    return true;
+  }
+  if (k === '+' || k === '=') { camZoom(1.15); return true; }
+  if (k === '-' || k === '_') { camZoom(1 / 1.15); return true; }
+  if (k === 'f' && !e.repeat) { camFit(); return true; }
+  return false;
+}
+addEventListener('keyup', e => { const k = e.key.toLowerCase(); camKeys.delete(k); if (k === 'shift') camKeys.delete('shift'); });
+addEventListener('blur', () => camKeys.clear());
+function camKeyStep(dt) {
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { camKeys.clear(); return; }
+  let mx = 0, my = 0;
+  for (const k of camKeys) { const m = CAM_MOVE[k]; if (m) { mx += m[0]; my += m[1]; } }
+  const fast = camKeys.has('shift') ? 2.5 : 1;
+  if (view === 'top') {
+    if (!mx && !my) return;
+    const up = new THREE.Vector3(...TOP_UP[topRot]), right = new THREE.Vector3(-up.z, 0, up.x);  // 화면 위·오른쪽 방향 (바닥 위)
+    const sp = (ortho.top - ortho.bottom) / ortho.zoom * 0.7 * fast * dt;
+    const d = up.multiplyScalar(my * sp).add(right.multiplyScalar(mx * sp));
+    ortho.position.add(d); ctlT.target.add(d);
+  } else if (view === '3d') {
+    const t = ctl3.target, off = persp.position.clone().sub(t);
+    const rot = (camKeys.has('q') ? 1 : 0) - (camKeys.has('e') ? 1 : 0);
+    if (rot) { off.applyAxisAngle(new THREE.Vector3(0, 1, 0), rot * 1.6 * fast * dt); persp.position.copy(t).add(off); }
+    if (mx || my) {
+      const fwd = new THREE.Vector3(-off.x, 0, -off.z).normalize(), right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+      const sp = Math.max(1.5, off.length() * 0.6) * fast * dt, d = fwd.multiplyScalar(my * sp).add(right.multiplyScalar(mx * sp));
+      persp.position.add(d); t.add(d);
+    }
+  }
+}
 const noCtl = { enabled: false, update() {} };
 const cam = () => (view === 'top' ? ortho : persp), ctl = () => (view === '3d' ? ctl3 : view === 'top' ? ctlT : noCtl);
 function fit3d() {
@@ -1760,6 +1801,7 @@ let lastT = performance.now();
 function loop() {
   requestAnimationFrame(loop);
   const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  if (view !== 'walk' && camKeys.size) camKeyStep(dt);
   ctl().update();
   if (view === 'walk') walkStep(dt);
   if (ceilM) ceilM.visible = view === 'walk';
@@ -2074,6 +2116,7 @@ addEventListener('keydown', e => {
     if (/^Arrow| /.test(e.key)) e.preventDefault();
     return;
   }
+  if (camKeyDown(e)) return;
   if (drawOn && e.key === 'Escape') { setDraw(false); return; }
   if (underMode && e.key === 'Escape') { setUnderMode(null); return; }
   if (roomOn) {
@@ -2768,8 +2811,8 @@ function setHint() {
     : view === 'walk'
     ? '<b>W A S D</b> 걷기 · <b>← →</b> 돌기 · <b>끌기</b> 둘러보기 · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
     : view === '3d'
-    ? '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>Ctrl+Z</b> 되돌리기 · <b>오른쪽 클릭</b> 메뉴 · 끌기 = 화면 돌리기'
-    : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>Ctrl+Z</b> 되돌리기 · <b>오른쪽 클릭</b> 메뉴 · 끌기 = 화면 이동';
+    ? '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴 · 끌기 = 화면 돌리기<span class="kbd-only"> · 화면 <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>'
+    : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴 · 끌기 = 화면 이동<span class="kbd-only"> · 화면 <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>';
 }
 
 // ───────── 오른쪽 클릭 메뉴 ─────────
