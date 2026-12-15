@@ -751,8 +751,13 @@ def session(session_id):
         if r['status'] == 'uploading':
             raise KaraokeError('아직 올리는 중이에요.')
         cuts = _cuts(conn, r['id'])
-        return {'session': {**_brief(conn, r), 'ext': r['ext']}, 'items': _songs(conn, r['id'], r['duration'], cuts), 'cuts': cuts,
-                'suggest': suggestions(peaks(r['id']), cuts), 'recent': recent_titles(conn)}
+        items = _songs(conn, r['id'], r['duration'], cuts)
+        out = {'session': {**_brief(conn, r), 'ext': r['ext']}, 'items': items, 'cuts': cuts,
+               'suggest': suggestions(peaks(r['id']), cuts), 'recent': recent_titles(conn)}
+    if r['kind'] == 'app' and r['status'] == 'ready':
+        import karaoke_ai   # AI 정리 (karaoke_ai가 이 모듈을 씀)
+        out['ai'] = karaoke_ai.view(r['id'], items, cuts, r['duration'])
+    return out
 
 
 def _read_peaks(path):
@@ -861,7 +866,7 @@ def act(user, params):
     """{action: rename|song-title|song-fav|song-start|split|merge|delete|link, ...}. 앱 녹음을 고치면 폴더의 곡 파일도 다시"""
     out = _act(user, params)
     sid = out.get('session', {}).get('id') if isinstance(out, dict) else None
-    if sid and out['session'].get('kind') == 'app' and params.get('action') not in ('link', 'song-fav', 'rename'):
+    if sid and out['session'].get('kind') == 'app' and params.get('action') not in ('link', 'song-fav', 'rename', 'ai-start'):
         _queue_work(sid, 'export')
     return out
 
@@ -926,11 +931,22 @@ def _act(user, params):
             except OSError:
                 pass
         _remove_cuts(song_ids)
+        import karaoke_ai
+        karaoke_ai.remove(sid)
         _queue_work(sid, 'export')   # 폴더에 만든 곡 파일도 지움 (녹음이 없으면 모두)
         log_msg(f"[노래] 녹음 지움: {sid} by {user['name']}")
         return state()
     if action in ('cut-add', 'cut-update', 'cut-remove', 'restore'):
         return _cut_act(action, params)
+    if action in ('ai-start', 'ai-apply'):
+        # AI 정리: ai-start {id, again} (뒤에서 듣기 시작) · ai-apply {id, kind?: cuts|splits|titles, i?} (제안 적용)
+        import karaoke_ai
+        sid = _int(params.get('id'))
+        if action == 'ai-start':
+            karaoke_ai.start(sid, bool(params.get('again')))
+            return session(sid)
+        kind = params.get('kind')
+        return karaoke_ai.apply(sid, kind, _int(params.get('i')) if kind is not None else None)
     if action == 'split':
         # 지금 재생 위치(at)에서 새 곡 시작
         sid, at = _int(params.get('id')), _seconds(params.get('at'))

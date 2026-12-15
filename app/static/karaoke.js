@@ -458,7 +458,7 @@
     }
     // 고친 뒤 서버가 준 녹음으로 다시 그림 (듣던 자리는 그대로)
     function applyData(data) {
-        st.s = { ...st.s, session: data.session, items: data.items, cuts: data.cuts || [], suggest: data.suggest || [], recent: data.recent || [] };
+        st.s = { ...st.s, session: data.session, items: data.items, cuts: data.cuts || [], suggest: data.suggest || [], recent: data.recent || [], ai: data.ai || null };
         st.songIdx = -1;
         renderSession();
         setSong(isFolder() && loadedSong >= 0 ? loadedSong : songAt(nowT()));
@@ -965,6 +965,7 @@
         const sg = isFolder() ? [] : st.s.suggest || [];
         $('sugg').hidden = !sg.length;
         $('sugg-text').textContent = `곡 사이 조용한 구간 ${sg.length}곳 (${minutes(sg.reduce((n, x) => n + x.end - x.start, 0))})`;
+        renderAi();
         renderRecent();
         markPlaying();
     }
@@ -1010,6 +1011,84 @@
         edit('song-title', { song: target.id, title: b.dataset.recent }, `${target.n}번 제목을 '${b.dataset.recent}'(으)로 넣었어요`);
     });
     $('sugg-go').addEventListener('click', suggestSheet);
+
+    // ==========================================
+    // AI 정리 (Gemini가 녹음을 듣고 노래 아닌 구간·곡 경계·제목 제안, 서버 karaoke_ai.py)
+    // ==========================================
+    const aiCount = a => (a.cuts || []).length + (a.splits || []).length + (a.titles || []).length;
+    function aiSummary(a) {
+        const out = [], c = a.cuts || [];
+        if (c.length) out.push(`뺄 구간 ${c.length}곳 (${clock(c.reduce((n, x) => n + x.end - x.start, 0))})`);
+        if ((a.splits || []).length) out.push(`새 곡 경계 ${a.splits.length}곳`);
+        if ((a.titles || []).length) out.push(`곡 제목 ${a.titles.length}곡`);
+        return out.join(' · ');
+    }
+    let aiTimer = null;
+    function renderAi() {
+        const a = st.s && !isFolder() ? st.s.ai : null;
+        $('ai-box').hidden = !a;
+        clearTimeout(aiTimer); aiTimer = null;
+        if (!a) return;
+        let text, btn = '';
+        if (a.status === 'running') text = `AI가 듣는 중…${a.total ? ` (${a.done}/${a.total} 조각 · 20분 조각마다 1~2분)` : ''}`;
+        else if (a.status === 'error') { text = a.error || 'AI가 듣지 못했어요.'; btn = '다시'; }
+        else if (a.status === 'done') {
+            const n = aiCount(a);
+            text = n ? `AI 제안 · ${aiSummary(a)}` : `AI가 노래 ${a.songs}곡을 찾았어요 · 제안을 모두 반영했어요`;
+            btn = n ? '살펴보기' : '다시 찾기';
+        } else { text = 'AI로 노래 부분 찾기 · 멘트·반주만 나오는 곳·빈 부분을 골라 줘요'; btn = '찾기'; }
+        $('ai-text').textContent = text;
+        $('ai-go').textContent = btn;
+        $('ai-go').hidden = !btn;
+        $('ai-box').classList.toggle('busy', a.status === 'running');
+        if (a.status === 'running') {
+            // 듣는 중이면 8초마다 다시 물어봄 (편집 화면에 있을 때만)
+            const sid = st.s.session.id;
+            aiTimer = setTimeout(async () => {
+                if (!st.s || st.s.session.id !== sid || st.view !== 'edit') return;
+                const { status, data } = await req(`/api/ledger/karaoke/session?id=${sid}`);
+                if (status === 200 && st.s && st.s.session.id === sid) { st.s.ai = data.ai || null; renderAi(); }
+            }, 8000);
+        }
+    }
+    $('ai-go').addEventListener('click', async () => {
+        const a = st.s && st.s.ai;
+        if (!a) return;
+        if (a.status === 'done' && aiCount(a)) { aiSheet(); return; }
+        $('ai-go').disabled = true;
+        const { status, data } = await act('ai-start', { id: st.s.session.id, again: a.status === 'done' });
+        $('ai-go').disabled = false;
+        if (status !== 200) { showMsg(msgOf(data)); return; }
+        if (st.s && st.s.session.id === data.session.id) applyData(data);
+    });
+    function aiSheet() {
+        const a = st.s.ai, sid = st.s.session.id;
+        if (!a || !aiCount(a)) { closeSheet(); return; }
+        const row = (text, kind, k, act, hear) => `<div class="srow"><span class="grow">${text}</span>`
+            + (hear != null ? `<button type="button" class="small" data-hear="${hear}">들어보기</button>` : '')
+            + `<button type="button" class="small" data-kind="${kind}" data-k="${k}"${kind === 'cuts' ? ' style="color:#B91C1C"' : ''}>${act}</button></div>`;
+        let html = `<p class="sub">AI가 녹음을 듣고 고른 곳이에요. 들어보고 하나씩 고르거나 모두 적용해요 · 원본은 그대로라 언제든 되살릴 수 있어요.</p>`;
+        if ((a.cuts || []).length) html += `<div class="ai-h">노래가 아닌 곳 (빼기)</div>`
+            + a.cuts.map((x, k) => row(`${clock(x.start)}–${clock(x.end)} (${clock(x.end - x.start)})`, 'cuts', k, '빼기', x.start)).join('');
+        if ((a.splits || []).length) html += `<div class="ai-h">새 곡이 시작하는 곳 (나누기)</div>`
+            + a.splits.map((x, k) => row(`${clock(x.at)}부터 새 곡${x.title ? ` · ${esc(x.title)}` : ''}`, 'splits', k, '나누기', Math.max(0, x.at - 3))).join('');
+        if ((a.titles || []).length) html += `<div class="ai-h">곡 제목 (AI가 알아들은 것)</div>`
+            + a.titles.map((x, k) => row(`${x.n}번 ← ${esc(x.title)}`, 'titles', k, '넣기', null)).join('');
+        html += `<button type="button" class="wide primary" id="ai-all">모두 적용 (${aiSummary(a)})</button>`;
+        openSheet('AI 제안', html);
+        $('sheet-body').addEventListener('click', async e => {
+            const b = e.target.closest('button');
+            if (!b || !st.s || st.s.session.id !== sid) return;
+            if (b.dataset.hear != null) preview(+b.dataset.hear, +b.dataset.hear + 6);
+            else if (b.dataset.kind) {
+                const kind = b.dataset.kind, k = +b.dataset.k;
+                const msg = kind === 'cuts' ? 'AI가 고른 구간을 뺐어요' : kind === 'splits' ? 'AI가 고른 자리에서 곡을 나눴어요' : `${a.titles[k].n}번 제목을 넣었어요`;
+                if (await edit('ai-apply', { id: sid, kind, i: k }, msg)) aiSheet();
+            } else if (b.id === 'ai-all') {
+                if (await edit('ai-apply', { id: sid }, `AI 제안을 적용했어요 (${aiSummary(a)})`)) closeSheet();
+            }
+        });
+    }
     $('s-edit').addEventListener('click', () => { if (st.s) go(`#e-${st.s.session.id}`); });
     const backToListen = () => { if (st.s) go(`#s-${st.s.session.id}`); };
     $('e-back').addEventListener('click', backToListen);

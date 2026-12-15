@@ -1,12 +1,15 @@
-"""Gemini API (Google AI Studio 키)로 JSON 답 받기. 지금은 밈 뜻 풀이(memes.py)만 씀.
+"""Gemini API (Google AI Studio 키)로 JSON 답 받기. 밈 뜻 풀이(memes.py)·가계부 AI 분류(ledger_ai.py)·노래 녹음 AI 정리(karaoke_ai.py).
 
 - 키는 주소에 넣지 않고 x-goog-api-key 머리글로 보냄 (주소는 로그·오류 글에 남을 수 있어서)
 - 모델: GEMINI_MODEL이 있으면 그것, 없으면 모델 목록에서 generateContent를 쓸 수 있는 Flash 중 가장 새 판
   (lite·image·tts·live·audio 같은 특수 모델은 빼고, 정식판을 미리보기판보다 먼저). 후보 목록은 하루 동안 기억
 - 몰림(503)·한도 초과(429)·답이 늦음(시간 초과)·연결 오류면 다음 후보 모델로 (무료 한도는 모델마다 따로).
   붐빌 때는 짧은 답에도 1분 넘게 걸리는 일이 있어(2026-12 확인) 답 기다리는 시간을 넉넉히
-- 무료 등급은 보낸 내용이 구글 학습에 쓰일 수 있으므로 공개된 글 제목 같은 것만 보냄
+- 무료 등급은 보낸 내용이 구글 학습에 쓰일 수 있으므로 공개된 글 제목 같은 것만 보냄.
+  예외: 노래 녹음 AI 정리는 녹음(목소리)을 보냄 — 무료 키로 보내도 된다고 정함 (2026-12-15)
+- 소리 같은 파일은 media=[(형식, 바이트)]로 요청 안에 바로 넣어 보냄 (요청 하나 20MB 아래만, 큰 것은 나눠서)
 """
+import base64
 import json
 import re
 import time
@@ -94,19 +97,21 @@ def _error_text(res):
         return res.text[:150]
 
 
-def generate_json(prompt, schema, temperature=0.2):
-    """프롬프트를 보내 schema 모양의 JSON 답을 받음. (답, 쓴 모델). 모든 후보가 실패하면 마지막 오류로 GeminiError"""
+def generate_json(prompt, schema, temperature=0.2, media=None, timeout=None):
+    """프롬프트를 보내 schema 모양의 JSON 답을 받음. (답, 쓴 모델). 모든 후보가 실패하면 마지막 오류로 GeminiError.
+    media: [(mime, bytes)] 함께 보낼 파일 (소리 등) · timeout: 답 기다리는 시간 (기본 ANSWER_TIMEOUT)"""
     if not configured():
         raise GeminiError('GEMINI_API_KEY 없음')
+    parts = [{'inline_data': {'mime_type': mime, 'data': base64.b64encode(data).decode('ascii')}} for mime, data in (media or [])]
     body = json.dumps({
-        'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
+        'contents': [{'role': 'user', 'parts': parts + [{'text': prompt}]}],
         'generationConfig': {'responseMimeType': 'application/json', 'responseSchema': schema, 'temperature': temperature},
     }, ensure_ascii=False).encode('utf-8')
     error = None
     for name in models()[:TRY_MODELS]:
         for attempt in (1, 2):
             try:
-                res = requests.post(f'{API}/models/{name}:generateContent', data=body, headers=_headers(), timeout=ANSWER_TIMEOUT)
+                res = requests.post(f'{API}/models/{name}:generateContent', data=body, headers=_headers(), timeout=timeout or ANSWER_TIMEOUT)
             except (requests.Timeout, requests.ConnectionError) as e:
                 # 늦거나 끊기면 같은 모델로 다시 기다리지 않고 다음 모델로
                 error, res = GeminiError(f'{name} 답이 늦거나 끊김 ({type(e).__name__})'), None
