@@ -34,6 +34,8 @@ const TYPES = {
   kcab:     { name: '주방 수납장', w: 80, d: 60, h: 90, color: '#f3f1ec', modes: { low: '아래장', upper: '위장', tall: '키큰장' },
               dims: { low: { d: 60, h: 90, y: 0 }, upper: { d: 35, h: 70, y: 150 }, tall: { d: 60, h: 210, y: 0 } } },
   island:   { name: '아일랜드 식탁', w: 180, d: 90, h: 90, color: '#f3f1ec', surface: true },
+  wc:       { name: '변기',   w: 40,  d: 70,  h: 80,  color: '#fbfbf8' },
+  basin:    { name: '세면대', w: 60,  d: 45,  h: 85,  color: '#e9e4dc' },
 };
 
 function exampleState() {
@@ -274,7 +276,7 @@ const along = (p, e) => (e.horiz ? p[0] - e.A[0] : p[1] - e.A[1]);
 function segDist(p, e) { const a = clamp(along(p, e), 0, e.len); return Math.hypot(p[0] - (e.A[0] + (e.horiz ? a : 0)), p[1] - (e.A[1] + (e.horiz ? 0 : a))); }
 // ───────── 여러 방 · 복도 (S.room.rooms: 방마다 네모 cm, S.room.open: 벽 없이 트인 두 방 '작은 번호-큰 번호') ─────────
 // 맞닿은 두 방 사이는 칸막이 벽(rj = 두 방)이 저절로 생기고 따라다님. 문은 그 벽의 문, 트임이면 벽 없음
-const RK = { room: { n: '방', w: 300, d: 300, c: '#e8d3b4' }, hall: { n: '복도', w: 120, d: 300, c: '#efe7da' }, bath: { n: '욕실', w: 200, d: 220, c: '#dfe7ec' }, bal: { n: '베란다', w: 150, d: 300, c: '#d9d6cf' }, entry: { n: '현관', w: 160, d: 140, c: '#c9c8c2' }, pantry: { n: '팬트리', w: 120, d: 150, c: '#e8d3b4' }, dress: { n: '드레스룸', w: 200, d: 180, c: '#e8d3b4' }, kitchen: { n: '주방', w: 300, d: 250, c: '#e8d3b4' }, living: { n: '거실', w: 400, d: 350, c: '#e8d3b4' } };
+const RK = { room: { n: '방', w: 300, d: 300, c: '#e8d3b4' }, hall: { n: '복도', w: 120, d: 300, c: '#efe7da' }, bath: { n: '욕실', w: 200, d: 220, c: '#dfe7ec' }, bal: { n: '베란다', w: 150, d: 300, c: '#d9d6cf' }, entry: { n: '현관', w: 160, d: 140, c: '#c9c8c2' }, pantry: { n: '팬트리', w: 120, d: 150, c: '#e8d3b4' }, dress: { n: '드레스룸', w: 200, d: 180, c: '#e8d3b4' }, kitchen: { n: '주방', w: 300, d: 250, c: '#e8d3b4' }, living: { n: '거실', w: 400, d: 350, c: '#e8d3b4' }, toilet: { n: '화장실', w: 150, d: 120, c: '#dfe7ec' } };
 const OPEN_KINDS = ['hall', 'entry', 'kitchen', 'living'];  // 붙일 때 트임으로 붙는 방
 const jKey = (a, b) => Math.min(a, b) + '-' + Math.max(a, b);
 const inRect = (q, x, z, pad = 0) => x >= q.x - pad && x <= q.x + q.w + pad && z >= q.z - pad && z <= q.z + q.d + pad;
@@ -768,6 +770,34 @@ const B = {
     sub.rotation.y = Math.PI; sub.position.z = -d / 2 + bd / 2;
     rb(g, w, 0.04, d, M('#d9d6cf', 0.35), 0, h - 0.02, 0, 0.006);
   },
+  // 변기: 뒤(-z) 물탱크, 앞으로 둥근 변기와 덮인 뚜껑
+  wc(g, w, d, h, c) {
+    const por = M(c, 0.2), ell = (rx, rz, hh, mat, y, z) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, hh, 32), mat); m.scale.set(rx, 1, rz); m.position.set(0, y, z); g.add(m); return m;
+    };
+    const tk = Math.min(0.2, d * 0.3), bh = Math.min(0.42, h * 0.55);
+    rb(g, w, h - bh + 0.02, tk, por, 0, bh - 0.02 + (h - bh + 0.02) / 2, -d / 2 + tk / 2, 0.02);
+    bx(g, 0.05, 0.015, 0.02, M('#c3c8ce', 0.25, 0.9), w / 2 - 0.07, h - 0.06, -d / 2 + tk + 0.005);  // 물 내리는 손잡이
+    const bz = (d - tk) / 2, cz = -d / 2 + tk + bz * 0.95;
+    ell(w * 0.32, bz * 0.7, bh - 0.06, por, (bh - 0.06) / 2, cz - bz * 0.15);  // 받침
+    ell(w * 0.48, bz * 0.98, 0.1, por, bh - 0.09, cz);                       // 변기 몸
+    ell(w * 0.47, bz * 0.95, 0.025, M(shade(c, -0.04), 0.25), bh - 0.025, cz); // 뚜껑
+  },
+  // 세면대: 하부장 위 세면볼과 수전, 위 벽(-z)에 거울
+  basin(g, w, d, h, c) {
+    const body = M(c, 0.5), por = M('#fdfdfb', 0.15), steel = M('#c3c8ce', 0.25, 0.9);
+    rb(g, w - 0.004, h - 0.12, d - 0.04, body, 0, 0.12 + (h - 0.12) / 2 - 0.02, -0.02, 0.008);
+    bx(g, w - 0.08, 0.004, 0.004, M(shade(c, -0.25), 0.8), 0, h * 0.5, d / 2 - 0.019);
+    bx(g, 0.18, 0.012, 0.015, steel, 0, h - 0.16, d / 2 - 0.012);
+    rb(g, w, 0.04, d, por, 0, h - 0.02, 0, 0.01);
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.01, 32), M('#e6eef2', 0.2));
+    bowl.scale.set(Math.min(0.22, w * 0.36), 1, Math.min(0.15, d * 0.33)); bowl.position.set(0, h + 0.001, 0.03); g.add(bowl);
+    bx(g, 0.03, 0.16, 0.03, steel, 0, h + 0.08, -d / 2 + 0.06);
+    bx(g, 0.025, 0.025, 0.1, steel, 0, h + 0.15, -d / 2 + 0.1);
+    const mw = Math.max(0.3, w - 0.06), mh = 0.6;  // 거울
+    rb(g, mw + 0.03, mh + 0.03, 0.02, M('#d9d6cf', 0.4), 0, h + 0.3 + mh / 2, -d / 2 + 0.01, 0.006);
+    bx(g, mw, mh, 0.005, M('#bcd2e0', 0.05, 0.9), 0, h + 0.3 + mh / 2, -d / 2 + 0.022);
+  },
   tvstand(g, w, d, h, c) {
     const lg = Math.min(0.08, h * 0.2), body = M(c, 0.55), seam = M(shade(c, -0.3), 0.8), metal = M('#2b2f36', 0.4, 0.6);
     rb(g, w, h - lg, d, body, 0, lg + (h - lg) / 2, 0, 0.012);
@@ -974,7 +1004,7 @@ function buildRoom() {
   const floor = new THREE.Mesh(fgeo, new THREE.MeshPhysicalMaterial({ map: ft.tex, roughness: ft.rough, clearcoat: 0.55, clearcoatRoughness: 0.28 }));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; roomG.add(floor);
   // 욕실·베란다·현관 바닥은 타일 (현관은 회색 돌)
-  const TILE = { bath: '#ffffff', bal: '#d6d2ca', entry: '#a9a8a2' };
+  const TILE = { bath: '#ffffff', toilet: '#ffffff', bal: '#d6d2ca', entry: '#a9a8a2' };
   for (const q of S.room.rooms) {
     if (!TILE[q.kind]) continue;
     const tt = floorTex('tile'), tx = tt.tex.clone(); tx.needsUpdate = true; tx.repeat.set(q.w / 100 / tt.size, q.d / 100 / tt.size);
@@ -1699,16 +1729,38 @@ function place(it, rx, rz) {
 // ───────── 카메라 ─────────
 const ctl3 = new OrbitControls(persp, el);
 ctl3.enableDamping = true; ctl3.maxPolarAngle = Math.PI * 0.46; ctl3.minDistance = 1.2; ctl3.maxDistance = 30;
-ctl3.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+ctl3.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };  // 빈 곳 왼쪽 끌기 = 이동, 오른쪽 끌기 = 돌리기
+ctl3.screenSpacePanning = false;  // 이동은 바닥을 따라
 const ctlT = new OrbitControls(ortho, el);
 ctlT.enableRotate = false; ctlT.screenSpacePanning = true; ctlT.minZoom = 0.4; ctlT.maxZoom = 8;
-ctlT.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+ctlT.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: null };  // 오른쪽 끌기는 topTurn이 돌림
 ctlT.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
 ctlT.zoomToCursor = true;  // 휠로 마우스가 있는 곳을 확대
 ctlT.enabled = false;
-let view = '3d', topRot = 0;
+let view = '3d', topRot = 0, topAng = 0;  // 위에서 보기 돌린 각 (topRot은 가장 가까운 90° 칸 번호)
 // 화면 단추: 확대 · 축소 · 다 보이게 · 90° 돌리기 (위에서 보기는 위쪽 방향을, 3D는 보는 방향을 돌림)
 const TOP_UP = [[0, 0, -1], [-1, 0, 0], [0, 0, 1], [1, 0, 0]];
+// 위에서 보기 돌리기: 화면 위쪽이 가리키는 바닥 방향을 topAng만큼 돌림 (0 = 북쪽(-z))
+function setTopAng(a, quiet) {
+  topAng = Math.atan2(Math.sin(a), Math.cos(a));
+  topRot = ((Math.round(topAng / (Math.PI / 2)) % 4) + 4) % 4;
+  ortho.up.set(-Math.sin(topAng), 0, -Math.cos(topAng));
+  if (!quiet) fitTop();
+  ctlT.update(); updateDims();
+}
+// 위에서 보기 오른쪽 끌기: 화면 가운데를 축으로 자유롭게 돌림
+let topTurn = null;
+function topTurnDown(e) {
+  if (view !== 'top' || e.button !== 2 || e.pointerType !== 'mouse') return;
+  const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  topTurn = { cx, cy, a0: Math.atan2(e.clientY - cy, e.clientX - cx), ang: topAng, id: e.pointerId };
+}
+addEventListener('pointermove', e => {
+  if (!topTurn || e.pointerId !== topTurn.id) return;
+  const a = Math.atan2(e.clientY - topTurn.cy, e.clientX - topTurn.cx);
+  setTopAng(topTurn.ang + (a - topTurn.a0), true);
+});
+addEventListener('pointerup', e => { if (topTurn && e.pointerId === topTurn.id) { topTurn = null; fitTop(); } });
 function camZoom(f) {
   if (view === 'top') { ortho.zoom = clamp(ortho.zoom * f, ctlT.minZoom, ctlT.maxZoom); ortho.updateProjectionMatrix(); }
   else if (view === '3d') { const t = ctl3.target, off = persp.position.clone().sub(t); persp.position.copy(t).add(off.setLength(clamp(off.length() / f, ctl3.minDistance, ctl3.maxDistance))); ctl3.update(); }
@@ -1718,7 +1770,7 @@ function camFit() {
   else fit3d();
 }
 function camRot() {
-  if (view === 'top') { topRot = (topRot + 1) % 4; ortho.up.set(...TOP_UP[topRot]); fitTop(); ctlT.update(); updateDims(); }
+  if (view === 'top') setTopAng((Math.round(topAng / (Math.PI / 2)) + 1) * Math.PI / 2);
   else if (view === '3d') { const t = ctl3.target, off = persp.position.clone().sub(t); off.applyAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2); persp.position.copy(t).add(off); ctl3.update(); }
 }
 // 키보드로 카메라 (위에서 보기·3D): WASD(아무것도 안 골랐으면 방향키도) 화면 이동, Q·E 돌리기(가구 고른 중엔 가구를 돌림), + − 확대, F 다 보이게
@@ -1729,7 +1781,7 @@ function camKeyDown(e) {
   const k = e.key.toLowerCase(), picked = sel() || selP() || selO() || selT();
   if (k in CAM_MOVE && (!k.startsWith('arrow') || !picked)) { e.preventDefault(); camKeys.add(k); if (e.shiftKey) camKeys.add('shift'); return true; }
   if ((k === 'q' || k === 'e') && !sel()) {
-    if (view === 'top') { if (!e.repeat) { if (k === 'e') camRot(); else { topRot = (topRot + 2) % 4; camRot(); } } }  // 위에서 보기는 90°씩 (q는 반대로)
+    if (view === 'top') { if (!e.repeat) setTopAng((Math.round(topAng / (Math.PI / 2)) + (k === 'e' ? 1 : -1)) * Math.PI / 2); }  // 위에서 보기는 90°씩
     else camKeys.add(k);
     return true;
   }
@@ -1747,7 +1799,7 @@ function camKeyStep(dt) {
   const fast = camKeys.has('shift') ? 2.5 : 1;
   if (view === 'top') {
     if (!mx && !my) return;
-    const up = new THREE.Vector3(...TOP_UP[topRot]), right = new THREE.Vector3(-up.z, 0, up.x);  // 화면 위·오른쪽 방향 (바닥 위)
+    const up = new THREE.Vector3(-Math.sin(topAng), 0, -Math.cos(topAng)), right = new THREE.Vector3(-up.z, 0, up.x);  // 화면 위·오른쪽 방향 (바닥 위)
     const sp = (ortho.top - ortho.bottom) / ortho.zoom * 0.7 * fast * dt;
     const d = up.multiplyScalar(my * sp).add(right.multiplyScalar(mx * sp));
     ortho.position.add(d); ctlT.target.add(d);
@@ -1771,7 +1823,7 @@ function fit3d() {
 let aspect = 1;
 function fitTop() {
   let W = S.room.w / 100 + 1.3, D = S.room.d / 100 + 1.3;
-  if (topRot % 2) [W, D] = [D, W];  // 90° 돌려 보면 가로·세로가 바뀜
+  { const c = Math.abs(Math.cos(topAng)), s = Math.abs(Math.sin(topAng)); [W, D] = [W * c + D * s, W * s + D * c]; }  // 돌려 보면 화면에 들어갈 가로·세로가 바뀜
   const hh = Math.max(D, W / aspect) / 2 * 1.08;
   Object.assign(ortho, { left: -hh * aspect, right: hh * aspect, top: hh, bottom: -hh });
   ortho.updateProjectionMatrix();
@@ -1969,10 +2021,11 @@ function fillRoom() {
   const q = selR(), set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
   if (q) { set('rName', q.name); set('rType', q.kind); set('rW', q.w); set('rD', q.d); }
   $('rDel').disabled = S.room.rooms.length < 2;
-  const kit = q?.kind === 'kitchen', sh = !!q && (q.kind === 'dress' || q.kind === 'pantry' || kit);
+  const kit = q?.kind === 'kitchen', wcK = q?.kind === 'toilet' || q?.kind === 'bath', sh = !!q && (q.kind === 'dress' || q.kind === 'pantry' || kit || wcK);
   $('rShelfRow').classList.toggle('hidden', !sh); $('rShelfNote').classList.toggle('hidden', !sh);
-  $('rShelf').textContent = kit ? '벽 따라 주방 가구 두르기' : '벽 따라 시스템 선반 두르기';
+  $('rShelf').textContent = kit ? '벽 따라 주방 가구 두르기' : wcK ? '변기·세면대 넣기' : '벽 따라 시스템 선반 두르기';
   $('rShelfNote').textContent = kit ? '가장 긴 벽에 싱크대, 나머지는 아래장, 그 위엔 위장을 둘러요. 트인 쪽·문 앞·창문 앞 위장 자리는 비워요.'
+    : wcK ? '문 맞은편 벽에 변기, 옆 벽에 세면대를 놓아요. 문 열리는 자리와 다른 가구 자리는 피해요.'
     : '문·창문이 있는 자리는 비우고 나머지 벽에 깊이 40cm로 둘러요.';
   renderRoomList(); fillUnder();
 }
@@ -2078,7 +2131,53 @@ function wrapKitchen(q) {
   addWrapped(made);
   toast(`${q.name}에 싱크대·수납장 ${made.length}개를 둘렀어요 · 하나씩 골라 옮기거나 칸 종류를 바꿔요`);
 }
-$('rShelf').onclick = () => { const q = selR(); if (q?.kind === 'kitchen') wrapKitchen(q); else wrapShelves(q); };
+// 방 문 가운데 (칸막이 문 → 바깥벽 문 순), 없으면 null
+function roomDoorAt(q) {
+  for (const pt of S.parts) {
+    if (!(pt.dw > 0) || !pt.rj || !String(pt.rj).split('-').includes(String(q.id))) continue;
+    return pXZ(pt, pt.a0 + pt.doff + pt.dw / 2, pt.at + pt.t / 2);
+  }
+  for (const o of S.openings) {
+    if (o.type === 'window') continue;
+    const g = wallGeo(o.wall); if (!g) continue;
+    const [x, z] = g.p(o.off + o.w / 2);
+    if (x >= q.x - 20 && x <= q.x + q.w + 20 && z >= q.z - 20 && z <= q.z + q.d + 20) return [x, z];
+  }
+  return null;
+}
+// 화장실·욕실: 문 맞은편 벽에 변기, 옆 벽에 세면대
+function placeToilet(q) {
+  if (!q) return;
+  const T = TYPES.wc, Bs = TYPES.basin, dp = roomDoorAt(q) || [q.x + q.w / 2, q.z + q.d + 999];
+  const far = s => s.horiz ? Math.abs(dp[1] - s.c) : Math.abs(dp[0] - s.c);
+  const made = [];
+  // 구간 안에서 가운데부터 양 끝 쪽으로 자리를 찾아 겹치지 않는 첫 자리
+  const fit = (r, w, d, h, extra, minW = w) => {
+    if (r.L < minW) return null;
+    w = Math.min(w, r.L);  // 좁은 화장실이면 세면대를 줄여서 (최소 minW)
+    const mid = r.a + (r.L - w) / 2, cands = [mid, r.a, r.a + r.L - w];
+    for (const a of cands) {
+      const it = Object.assign(r.place(r.s, a, w, r.ins, d), { h, ...extra });
+      if (!made.some(m => overlap(it, m))) return it;
+    }
+    return null;
+  };
+  const wr = wallRuns(q, T.d, T.h);
+  const wcRuns = wr.runs.map(r => ({ ...r, place: wr.place })).sort((x, y) => far(y.s) - far(x.s) || y.L - x.L);
+  let wcSide = null;
+  for (const r of wcRuns) { const it = fit(r, T.w, T.d, T.h, { type: 'wc', name: T.name, color: T.color }); if (it) { made.push(it); wcSide = r.s; break; } }
+  const br = wallRuns(q, Bs.d, Bs.h);
+  const bRuns = br.runs.map(r => ({ ...r, place: br.place }))
+    .sort((x, y) => ((wcSide && x.s.horiz === wcSide.horiz) - (wcSide && y.s.horiz === wcSide.horiz)) || far(y.s) - far(x.s) || y.L - x.L);  // 옆 벽 먼저
+  for (const r of bRuns) { const it = fit(r, Bs.w, Bs.d, Bs.h, { type: 'basin', name: Bs.name, color: Bs.color }, 40); if (it) { made.push(it); break; } }
+  if (!made.length) { toast('변기·세면대를 둘 벽이 없어요 · 문·창문·가구가 막고 있어요'); return; }
+  addWrapped(made);
+  toast(made.length === 2 ? `${q.name}에 변기·세면대를 놓았어요 · 골라서 옮기거나 돌려요` : `${q.name}에 ${made[0].name}만 놓았어요 · 나머지는 자리가 없어요`);
+}
+$('rShelf').onclick = () => {
+  const q = selR(); if (!q) return;
+  if (q.kind === 'kitchen') wrapKitchen(q); else if (q.kind === 'toilet' || q.kind === 'bath') placeToilet(q); else wrapShelves(q);
+};
 // 고른 방 이름·종류·크기 (크기는 오른쪽·앞쪽 변이 움직임)
 $('rName').onchange = () => { const q = selR(); q.name = $('rName').value.trim().slice(0, 20) || q.name; buildRoom(); fillRoom(); refresh(); };
 $('rType').onchange = () => { const q = selR(); q.kind = $('rType').value; buildRoom(); fillRoom(); refresh(); };
@@ -2360,7 +2459,7 @@ function partDims(pt) {
   if (d) { put('dl', d0); put('dr', d1); put('door', (d0 + d1) / 2, cc - ds * (pt.t / 2 + 24)); }  // ⇔는 폭 숫자 반대쪽
   // 단추 줄: 위에서 보기에선 문(없으면 벽 가운데) 옆, 치수 바깥쪽으로 뻗게 안쪽 상자를 밀어 둠
   const ta = d ? (d0 + d1) / 2 : pt.a0 + pt.len / 2;
-  const floatBar = view === 'top' && topRot === 0;  // 돌려 본 위에서 보기·3D는 화면 아래에 붙임
+  const floatBar = view === 'top' && Math.abs(Math.sin(topAng)) < 1e-3 && Math.cos(topAng) > 0;  // 돌려 본 위에서 보기·3D는 화면 아래에 붙임
   if (floatBar) {
     const across = v ? S.room.w : S.room.d, room = s => (s < 0 ? pt.at : across - pt.at - pt.t);
     const ts = room(ds) < 200 && room(-ds) > room(ds) ? -ds : ds;
@@ -2811,8 +2910,8 @@ function setHint() {
     : view === 'walk'
     ? '<b>W A S D</b> 걷기 · <b>← →</b> 돌기 · <b>끌기</b> 둘러보기 · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
     : view === '3d'
-    ? '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴 · 끌기 = 화면 돌리기<span class="kbd-only"> · 화면 <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>'
-    : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴 · 끌기 = 화면 이동<span class="kbd-only"> · 화면 <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>';
+    ? '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 돌리기</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>'
+    : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 이동</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>';
 }
 
 // ───────── 오른쪽 클릭 메뉴 ─────────
@@ -2949,7 +3048,7 @@ function ctxItems() {
     { t: '집이 다 보이게', fn: camFit }];
 }
 document.addEventListener('pointerdown', e => { if (!ctxEl.contains(e.target)) hideCtx(); }, true);
-el.addEventListener('pointerdown', e => { if (e.button === 2) rcAt = [e.clientX, e.clientY]; }, true);
+el.addEventListener('pointerdown', e => { if (e.button === 2) { rcAt = [e.clientX, e.clientY]; topTurnDown(e); } }, true);
 el.addEventListener('wheel', hideCtx, { passive: true });
 addEventListener('resize', hideCtx);
 el.addEventListener('contextmenu', e => {

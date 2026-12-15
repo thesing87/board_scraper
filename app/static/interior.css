@@ -187,4 +187,5 @@ input[type=range] { padding: 0; border: 0; }
 .auth .msg:empty { display: none; }
 /* YeYe홈 앱 안: 위쪽 머리·바로가기는 앱 탭이 대신 */
 .in-app .site-top { display: none !important; }
-@media (pointer: coarse) { .kbd-only { display: none; } }  /* 휴대폰엔 키보드 안내 숨김 */
+@media (pointer: coarse) { .kbd-only { display: none; } }
+@media (pointer: fine) { .touch-only { display: none; } }  /* 휴대폰엔 키보드 안내 숨김 */
