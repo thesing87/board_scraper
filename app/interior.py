@@ -24,14 +24,15 @@ SIZE_MAX = 5000          # cm, 가구·방 한 변의 상한 (50m)
 POS_MAX = 10000          # cm, 위치의 절댓값 상한
 COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
 EDGE_RE = re.compile(r'^(back|front|left|right)\d{0,2}$')
-ITEM_TYPES = ('bed', 'sofa', 'desk', 'table', 'chair', 'wardrobe', 'shelf', 'tvstand', 'tv', 'fridge', 'plant', 'lamp', 'box', 'rug')
+ITEM_TYPES = ('bed', 'sofa', 'desk', 'table', 'chair', 'wardrobe', 'shelf', 'tvstand', 'tv', 'fridge', 'plant', 'lamp', 'box', 'rug', 'syshelf')
+ITEM_MODES = ('shelf', 'rod', 'mix')
 OPENING_TYPES = ('door', 'window', 'balcony')
 FLOORS = ('oak', 'light', 'tile')
 SHAPES = ('rect', 'L', 'U')
 CUT_POS = ('fr', 'fl', 'br', 'bl', 'front', 'back', 'left', 'right')
 ROOMS_MAX = 40
 ROOM_NAME_MAX = 20
-ROOM_KINDS = ('room', 'hall', 'bath', 'bal', 'entry', 'pantry')
+ROOM_KINDS = ('room', 'hall', 'bath', 'bal', 'entry', 'pantry', 'dress')
 JOINT_RE = re.compile(r'^\d{1,10}-\d{1,10}$')
 # 평면도 그림 (따라 그리기용 밑그림): 도면 JSON과 따로 저장 (고칠 때마다 다시 보내지 않게)
 UNDER_BYTES_MAX = 3 * 1024 * 1024
@@ -133,6 +134,7 @@ def clean_data(d):
             'color': _color(it.get('color')), 'x': _num(it.get('x'), what='위치'), 'z': _num(it.get('z'), what='위치'), 'y': _num(it.get('y', 0), what='높이'),
             'rot': _num(it.get('rot', 0), -3600, 3600, '회전'), **({'yAuto': True} if it.get('yAuto') is True else {}),
             **({'hidden': True} if it.get('hidden') is True else {}),
+            **({'mode': it['mode']} if it.get('mode') in ITEM_MODES else {}),  # 시스템 선반 칸: 선반·옷봉·선반+옷봉
         })
     openings = []
     for o in _list(d.get('openings', []), OPENINGS_MAX, '문·창문'):
@@ -152,8 +154,8 @@ def clean_data(d):
             'at': _num(p.get('at'), what='칸막이 위치'), 'a0': _num(p.get('a0'), what='칸막이 위치'), 'len': _num(p.get('len'), 1, SIZE_MAX, '칸막이 길이'),
             't': _num(p.get('t', 10), 1, 100, '칸막이 두께'), 'dw': _num(p.get('dw', 0), 0, SIZE_MAX, '문 구멍 폭'),
             'doff': _opt_num(p.get('doff'), what='문 구멍 위치'), 'dh': _num(p.get('dh', 210), 0, 1000, '문 높이'),
-            # 문짝(dk)·열리는 쪽(dside)·경첩(dlo), 방 사이 벽이면 그 두 방(rj)
-            **({'dk': 'door'} if p.get('dk') == 'door' else {}),
+            # 문짝(dk)·양문(dd)·열리는 쪽(dside)·경첩(dlo), 방 사이 벽이면 그 두 방(rj)
+            **({'dk': 'door'} if p.get('dk') == 'door' else {}), **({'dd': True} if p.get('dd') is True else {}),
             'dside': -1 if p.get('dside') == -1 else 1, 'dlo': p.get('dlo') is not False,
             **({'rj': p['rj']} if isinstance(p.get('rj'), str) and JOINT_RE.fullmatch(p['rj']) else {}),
         })

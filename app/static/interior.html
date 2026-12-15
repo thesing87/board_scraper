@@ -50,7 +50,7 @@
       <h3>방 · 복도 <span id="rTot" class="small" style="margin:0"></span></h3>
       <div class="row"><button id="rMode" class="primary">▦ 화면에서 방 고치기</button></div>
       <div class="row">
-        <label>+로 붙일 것<select id="rKind"><option value="room">방</option><option value="hall">복도</option><option value="bath">욕실</option><option value="bal">베란다</option><option value="entry">현관</option><option value="pantry">팬트리</option></select></label>
+        <label>+로 붙일 것<select id="rKind"><option value="room">방</option><option value="hall">복도</option><option value="bath">욕실</option><option value="bal">베란다</option><option value="entry">현관</option><option value="pantry">팬트리</option><option value="dress">드레스룸</option></select></label>
       </div>
       <ul id="rlist" class="list"></ul>
       <p class="small">방을 끌면 옮겨지고 다른 방 벽에 착 붙어요. ■를 끌면 크기, 둘레의 +를 누르면 그쪽에 붙어요. 두 방 사이의 벽·문·트임 표시를 누르면 바뀌어요.</p>
@@ -60,13 +60,15 @@
       <h3>고른 방</h3>
       <div class="row">
         <label>이름<input id="rName" maxlength="20"></label>
-        <label>종류<select id="rType"><option value="room">방</option><option value="hall">복도</option><option value="bath">욕실</option><option value="bal">베란다</option><option value="entry">현관</option><option value="pantry">팬트리</option></select></label>
+        <label>종류<select id="rType"><option value="room">방</option><option value="hall">복도</option><option value="bath">욕실</option><option value="bal">베란다</option><option value="entry">현관</option><option value="pantry">팬트리</option><option value="dress">드레스룸</option></select></label>
       </div>
       <div class="row">
         <label>가로 (cm)<input type="number" id="rW" min="50" max="4000"></label>
         <label>세로 (cm)<input type="number" id="rD" min="50" max="4000"></label>
         <button id="rDel" class="danger">빼기</button>
       </div>
+      <div class="row hidden" id="rShelfRow"><button id="rShelf" type="button">벽 따라 시스템 선반 두르기</button></div>
+      <p class="small hidden" id="rShelfNote">문·창문이 있는 자리는 비우고 나머지 벽에 깊이 40cm로 둘러요.</p>
       <div class="row3">
         <label>천장 (cm)<input type="number" id="rH" min="180" max="500"></label>
         <label>바닥<select id="rFloor">
@@ -101,6 +103,7 @@
         <label>색<input type="color" id="aC"></label>
         <button id="aAdd" class="primary">방에 넣기</button>
       </div>
+      <div class="row hidden" id="aModeRow"><label>칸<select id="aMode"><option value="shelf">선반</option><option value="rod">옷봉</option><option value="mix">선반+옷봉</option></select></label></div>
     </section>
 
     <section data-tab="open" class="card">
@@ -165,7 +168,7 @@
         <label>두께 (cm)<input type="number" id="qT" min="5"></label>
       </div>
       <div class="row3">
-        <label>문<select id="qDk"><option value="none">없음</option><option value="hole">구멍만</option><option value="door">문 달기</option></select></label>
+        <label>문<select id="qDk"><option value="none">없음</option><option value="hole">구멍만</option><option value="door">문 달기</option><option value="door2">양문 달기</option></select></label>
         <label>문 폭<input type="number" id="qDw" min="0"></label>
         <label>문 위치<input type="number" id="qDo" step="any"></label>
       </div>
@@ -193,6 +196,7 @@
     <section data-tab="items" class="card hidden" id="selPanel">
       <h3>선택한 가구 <span id="selState"></span></h3>
       <div class="row"><label>이름<input id="sName"></label><label style="flex:0 0 70px">색<input type="color" id="sC"></label></div>
+      <div class="row hidden" id="sModeRow"><label>칸<select id="sMode"><option value="shelf">선반</option><option value="rod">옷봉</option><option value="mix">선반+옷봉</option></select></label></div>
       <div class="row3">
         <label>가로 (cm)<input type="number" id="sW" min="1"></label>
         <label>깊이 (cm)<input type="number" id="sD" min="1"></label>

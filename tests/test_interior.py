@@ -132,17 +132,20 @@ d = copy.deepcopy(PLAN)
 d['room']['rooms'] = [{'id': 70, 'name': ' 거실 ', 'kind': 'room', 'x': 0, 'z': 0, 'w': 400, 'd': 350, 'extra': 1},
                       {'id': 71, 'name': '복도', 'kind': 'hall', 'x': 400, 'z': 0, 'w': 120, 'd': 350},
                       {'id': 72, 'name': '현관', 'kind': 'entry', 'x': 400, 'z': 350, 'w': 160, 'd': 140},
-                      {'id': 73, 'name': '팬트리', 'kind': 'pantry', 'x': 0, 'z': 350, 'w': 120, 'd': 150}]
+                      {'id': 73, 'name': '팬트리', 'kind': 'pantry', 'x': 0, 'z': 350, 'w': 120, 'd': 150},
+                      {'id': 74, 'name': '드레스룸', 'kind': 'dress', 'x': 120, 'z': 350, 'w': 200, 'd': 180}]
+d['items'] = [dict(d['items'][0], id=75, type='syshelf', mode='rod'), dict(d['items'][0], id=76, type='syshelf', mode='<x>')]
 d['room']['open'] = ['70-71', '70-71']
 d['room']['under'] = {'x': 200, 'z': 175, 'w': 820.5, 'rot': 90, 'op': 0.4, 'on': False}
-d['parts'][0].update(dk='door', dside=-1, dlo=False, rj='70-71')
+d['parts'][0].update(dk='door', dside=-1, dlo=False, rj='70-71', dd=True)
 d['parts'].append({'id': 80, 'axis': 'h', 'at': 100, 'a0': 0, 'len': 200, 'dk': 'x', 'dside': 5, 'rj': '<b>'})
 assert call(API, {'action': 'save', 'id': pid, 'data': d, 'rev': 7}, admin)[0] == 200
 saved = interior.get(pid)['data']
 assert saved['room']['rooms'][0] == {'id': 70, 'name': '거실', 'kind': 'room', 'x': 0, 'z': 0, 'w': 400, 'd': 350}
 assert saved['room']['open'] == ['70-71'] and saved['room']['under'] == {'x': 200, 'z': 175, 'w': 820.5, 'rot': 90, 'op': 0.4, 'on': False}
 p0, p1 = saved['parts']
-assert p0['dk'] == 'door' and p0['dside'] == -1 and p0['dlo'] is False and p0['rj'] == '70-71'
+assert p0['dk'] == 'door' and p0['dside'] == -1 and p0['dlo'] is False and p0['rj'] == '70-71' and p0['dd'] is True
+assert [(i['type'], i.get('mode')) for i in saved['items']] == [('syshelf', 'rod'), ('syshelf', None)]
 assert 'dk' not in p1 and p1['dside'] == 1 and p1['dlo'] is True and 'rj' not in p1
 assert saved['nextId'] == 81
 for bad in (lambda r: r.update(rooms=[]), lambda r: r['rooms'][0].update(kind='pool'), lambda r: r['rooms'][0].update(w=10),
