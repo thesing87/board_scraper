@@ -1257,10 +1257,12 @@ def init_db():
                     _set_meta(conn, 'card_payments_seeded', 1)
                 # 카드 결제의 금액·가게·날짜를 가계부에서 고친 것 대신 알림 글 그대로 (한 번).
                 # 2: 알림 읽기를 고친 뒤 다시 ('자동결제 12/14접수'를 가게 '자동 접수'로 읽던 것)
-                if _get_meta(conn, 'card_payments_notice_content') != '2':
-                    from cards import restore_notice_content
+                # 3: 현대카드 알림의 가게를 '날짜·시각 뒤 ~ 누적 앞'으로, 받는 사람 이름('임기범 님')은 빼고 (대기함 이름도)
+                if _get_meta(conn, 'card_payments_notice_content') != '3':
+                    from cards import restore_notice_content, reread_inbox_merchants
+                    reread_inbox_merchants(conn)
                     restore_notice_content(conn)
-                    _set_meta(conn, 'card_payments_notice_content', 2)
+                    _set_meta(conn, 'card_payments_notice_content', 3)
         # 커밋이 끝난 뒤에만 기존 파일을 정리하여, 이전 도중 실패하면 다음 기동 시 다시 시도
         for path in migrated_files:
             _mark_legacy_migrated(path)

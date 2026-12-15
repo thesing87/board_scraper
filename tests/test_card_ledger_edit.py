@@ -75,4 +75,16 @@ with storage._db() as conn, conn:
     cards.sync_user(conn, uid)
 assert card_pay(cid2) == {'amount': 7000, 'merchant': '김밥천국', 'used_on': day, 'used_time': '09:00'}, card_pay(cid2)
 
+# ---- 알림 읽기를 고친 뒤 (현대카드): 대기함 이름은 예전 이름이 새 이름으로 끝날 때만, 카드 결제는 모두 다시 읽음
+h = receive(f'현대카드 임기범 님, 현대 네이버 승인 2,000원 일시불, {md} 8:31 발트페이먼츠 누적404,790원')
+assert card_pay(h)['merchant'] == '발트페이먼츠', card_pay(h)
+with storage._db() as conn, conn:
+    conn.execute("UPDATE ledger_inbox SET merchant = '임기범 , 네이버 , 발트페이먼츠' WHERE id = ?", (h,))
+    conn.execute("UPDATE card_payments SET merchant = '임기범 , 네이버 , 발트페이먼츠' WHERE inbox_id = ?", (h,))
+    cards.reread_inbox_merchants(conn)
+    cards.restore_notice_content(conn)
+    names = dict(conn.execute("SELECT id, merchant FROM ledger_inbox WHERE id IN (?, ?)", (h, b)).fetchall())
+assert names == {h: '발트페이먼츠', b: '커피'}, names      # 사람이 고친 이름('커피')은 그대로
+assert card_pay(h)['merchant'] == '발트페이먼츠', card_pay(h)
+
 print('카드·가계부 따로 OK')
