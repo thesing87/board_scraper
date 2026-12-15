@@ -165,6 +165,21 @@ def restore_notice_content(conn):
                      (own['amount'], own['merchant'], own['used_on'], own['time'], p['id']))
 
 
+def reread_inbox_merchants(conn):
+    """한 번: 알림 읽기를 고친 뒤 확인 대기함의 가게 이름을 새로 읽은 이름으로 ('임기범 , 네이버 , 발트페이먼츠' → '발트페이먼츠').
+    예전 이름이 새 이름으로 끝날 때만 (군더더기가 앞에 붙었던 것) — 사람이 고친 이름은 그대로"""
+    from ledger_parse import parse
+    for r in conn.execute("SELECT * FROM ledger_inbox WHERE based_on IS NULL AND raw != ''").fetchall():
+        try:
+            now = datetime.strptime(r['created_at'], '%Y-%m-%d %H:%M:%S')
+        except (TypeError, ValueError):
+            now = None
+        parsed = parse(r['raw'], now)
+        new = parsed and parsed['merchant']
+        if new and new != r['merchant'] and (r['merchant'] or '').endswith(new):
+            conn.execute("UPDATE ledger_inbox SET merchant = ? WHERE id = ?", (new, r['id']))
+
+
 # ==========================================
 # 카드 · 실적 계산
 # ==========================================
