@@ -104,8 +104,24 @@ def _short(n):
 # ==========================================
 # 대기함 → 카드 결제 옮기기
 # ==========================================
+def _notice_content(row):
+    """알림 글 자체의 {amount, merchant, used_on, time}. 가계부에서 고친 금액·가게·날짜는 카드에 쓰지 않음
+    (가게 이름을 바꾸면 혜택 가맹점과 안 맞아 혜택이 빠지던 것). 글을 못 읽으면 줄에 있는 그대로"""
+    from ledger_parse import parse
+    try:
+        now = datetime.strptime(row['created_at'], '%Y-%m-%d %H:%M:%S')
+    except (TypeError, ValueError):
+        now = None
+    parsed = parse(row['raw'], now) if row['raw'] else None
+    if not parsed:
+        return {'amount': row['amount'], 'merchant': row['merchant'], 'used_on': row['used_on'], 'time': row['used_time'] or ''}
+    return {'amount': parsed['amount'], 'merchant': parsed['merchant'] or row['merchant'], 'used_on': parsed['used_on'],
+            'time': parsed['time'] or row['used_time'] or ''}
+
+
 def sync_user(conn, user_id):
     """그 사람의 대기함(대표 알림)을 card_payments에 맞춤. 묶여 대표가 아니게 된 알림의 결제는 지움.
+    금액·가게·날짜·시각은 알림 글 그대로 ('이 내용으로' 고른 알림이 있으면 그 글) — 가계부에서 고친 것과 따로.
     대기함에서 확정해 지운 결제는 마지막 내용 그대로 남음 (그래서 확정 전에 불러야 함)"""
     rows = conn.execute("SELECT * FROM ledger_inbox WHERE user_id = ? ORDER BY id", (user_id,)).fetchall()
     kids = {}
@@ -121,13 +137,14 @@ def sync_user(conn, user_id):
         if TEST_WORD in raw:
             continue
         source = ' · '.join(dict.fromkeys(g['source'] for g in group if g['source']))
+        own = _notice_content(next((g for g in group if g['id'] == r['based_on']), r))
         conn.execute("""INSERT INTO card_payments(user_id, inbox_id, amount, merchant, card, source, raw, used_on, used_time, is_cancel,
                                                   discarded, created_at)
                         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(inbox_id) DO UPDATE SET amount = excluded.amount, merchant = excluded.merchant, card = excluded.card,
                             source = excluded.source, raw = excluded.raw, used_on = excluded.used_on, used_time = excluded.used_time,
                             is_cancel = excluded.is_cancel, discarded = excluded.discarded""",
-                     (user_id, r['id'], r['amount'], r['merchant'], r['card'], source[:100], raw[:1000], r['used_on'], r['used_time'] or '',
+                     (user_id, r['id'], own['amount'], own['merchant'], r['card'], source[:100], raw[:1000], own['used_on'], own['time'],
                       r['is_cancel'], 1 if r['discarded_at'] else 0, r['created_at']))
 
 
@@ -135,6 +152,17 @@ def sync_all(conn):
     """처음 한 번: 지금 대기함에 있는 결제를 모두 옮김 (그전에 확정한 결제는 대기함에 없어 셀 수 없음)"""
     for r in conn.execute("SELECT DISTINCT user_id FROM ledger_inbox").fetchall():
         sync_user(conn, r['user_id'])
+
+
+def restore_notice_content(conn):
+    """한 번: 가계부에서 고친 금액·가게·날짜가 들어가 있던 카드 결제를 알림 글 그대로 되돌림.
+    대기함에 있는 결제는 sync_all로, 확정해 대기함에서 지워진 결제는 남겨 둔 글(묶인 알림 글이 이어 붙음)을 다시 읽어서"""
+    sync_all(conn)
+    for p in conn.execute("""SELECT * FROM card_payments p WHERE NOT EXISTS(SELECT 1 FROM ledger_inbox i WHERE i.id = p.inbox_id)
+                             AND raw != ''""").fetchall():
+        own = _notice_content(p)
+        conn.execute("UPDATE card_payments SET amount = ?, merchant = ?, used_on = ?, used_time = ? WHERE id = ?",
+                     (own['amount'], own['merchant'], own['used_on'], own['time'], p['id']))
 
 
 # ==========================================

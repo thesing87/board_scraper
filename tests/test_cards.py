@@ -153,9 +153,9 @@ assert call('/api/ledger/inbox', {'action': 'discard', 'id': star['id']}, jieun)
 assert card_of(state(jieun), '삼성 taptap')['summary']['perf'] == 235000
 assert call('/api/ledger/inbox', {'action': 'restore', 'id': star['id']}, jieun)[0] == 200
 assert card_of(state(jieun), '삼성 taptap')['summary']['perf'] == 295000
-# 대기함에서 금액을 고치면 카드에도
+# 대기함에서 금액을 고쳐도 카드는 알림 글 그대로 (가계부와 따로, test_card_ledger_edit.py)
 assert call('/api/ledger/inbox', {'action': 'update', 'id': star['id'], 'amount': 70000}, jieun)[0] == 200
-assert card_of(state(jieun), '삼성 taptap')['summary']['perf'] == 305000
+assert card_of(state(jieun), '삼성 taptap')['summary']['perf'] == 295000
 
 # ---- 혜택별 카드: 혜택마다 필요한 실적, 할인 가게·한도, 전월 실적이면 지난달 실적으로 할인
 code, r = call('/api/ledger/cards', {'action': 'add', 'name': '하나 원더', 'aliases': ['하나카드'], 'basis': 'this', 'mode': 'benefit',
@@ -191,7 +191,7 @@ assert call('/api/ledger/cards', {'action': 'add', 'name': 'x', 'aliases': ['x']
 
 # ---- 홈 카드: 카드마다 이번 기간 실적, 설정에서 끄면 없음. 민수는 카드가 없어 없음
 h = call('/api/ledger/home', cookie=jieun)[1]['cards']
-assert [(x['name'], x['perf'], x['next'], x['left']) for x in h['cards']] == [('삼성 taptap', 305000, 500000, 195000), ('하나 원더', 39000, 300000, 261000)], h
+assert [(x['name'], x['perf'], x['next'], x['left']) for x in h['cards']] == [('삼성 taptap', 295000, 300000, 5000), ('하나 원더', 39000, 300000, 261000)], h
 assert call('/api/ledger/home', cookie=minsu)[1]['cards'] is None
 assert call('/api/ledger/cards', {'action': 'settings', 'home': False, 'line': False}, jieun)[1]['settings'] == {'line': False, 'goal': True, 'home': False, 'deadline': True, 'discount': True}
 assert call('/api/ledger/home', cookie=jieun)[1]['cards'] is None

@@ -1222,6 +1222,11 @@ def init_db():
                     from cards import sync_all
                     sync_all(conn)
                     _set_meta(conn, 'card_payments_seeded', 1)
+                # 카드 결제의 금액·가게·날짜를 가계부에서 고친 것 대신 알림 글 그대로 (한 번)
+                if not _get_meta(conn, 'card_payments_notice_content'):
+                    from cards import restore_notice_content
+                    restore_notice_content(conn)
+                    _set_meta(conn, 'card_payments_notice_content', 1)
         # 커밋이 끝난 뒤에만 기존 파일을 정리하여, 이전 도중 실패하면 다음 기동 시 다시 시도
         for path in migrated_files:
             _mark_legacy_migrated(path)
