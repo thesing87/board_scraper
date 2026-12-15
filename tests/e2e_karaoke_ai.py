@@ -1,5 +1,6 @@
-"""노래 편집 화면의 AI 정리 칸 (karaoke_ai.py): 처음엔 '찾기' → (ffmpeg 없으면 이유) → 듣는 중(조각 수, 저절로 새로 고침)
-→ 끝나면 제안 요약·살펴보기 창(빼기·나누기·제목) → 하나 적용 → 모두 적용 → 되돌리기. Gemini는 부르지 않음 (답을 파일로 넣어 둠)"""
+"""노래 편집 화면의 AI 정리 칸 (karaoke_ai.py): 처음엔 '찾기' → (ffmpeg 없으면 이유) → 듣는 중(조각 수 → 곡 제목 찾는 중, 저절로 새로 고침)
+→ 끝나면 제안 요약·살펴보기 창(빼기·나누기·제목 후보와 들린 가사) → 구간 재생 막대(누르면 그 자리로·±10초·다시 누르면 닫힘)
+→ 하나 적용 → 다른 후보로 제목 → 직접 쓰기 칸 → 모두 적용 → 되돌리기. Gemini는 부르지 않음 (답을 파일로 넣어 둠)"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
@@ -78,43 +79,105 @@ try:
     karaoke_ai._running.add(sid)
     karaoke_ai._write(sid, {'status': 'running', 'duration': 120, 'chunks': {}, 'done': 0, 'total': 1})
     d.refresh()
-    wait(lambda: vis('ai-box') and 'AI가 듣는 중' in txt('ai-text'))
-    assert txt('ai-text') == 'AI가 듣는 중… (0/1 조각 · 20분 조각마다 1~2분)' and not vis('ai-go'), txt('ai-text')
+    wait(lambda: vis('ai-box') and 'AI가 노래 부분을 찾는 중' in txt('ai-text'))
+    assert txt('ai-text') == 'AI가 노래 부분을 찾는 중… (0/1 조각 · 20분 조각마다 1~2분)' and not vis('ai-go'), txt('ai-text')
     assert js("return document.getElementById('ai-box').classList.contains('busy')")
     d.save_screenshot(os.path.join(SHOTS, '1-running.png'))
-    # 노래 둘: 0:10~0:50 '좋니', 1:00~1:50 '밤양갱'
-    karaoke_ai._write(sid, {'status': 'done', 'duration': 120, 'done': 1, 'total': 1,
-                            'songs': karaoke_ai.merge([(0, [{'start': 10, 'end': 50, 'title': '좋니'}, {'start': 60, 'end': 110, 'title': '밤양갱'}])], 120)})
+    # 곡 제목을 찾는 중
+    karaoke_ai._write(sid, {'status': 'running', 'phase': 'titles', 'duration': 120, 'done': 1, 'total': 2})
+    wait(lambda: txt('ai-text').startswith('AI가 곡 제목을 찾는 중'), 15)
+    assert txt('ai-text') == 'AI가 곡 제목을 찾는 중… (1/2곡 · 가사를 받아써 검색)', txt('ai-text')
+    # 노래 둘: 0:10~0:50 '좋니'(확신, 다른 후보 '오르막길'), 1:00~1:50 '밤양갱'(비슷함)
+    karaoke_ai._write(sid, {'status': 'done', 'phase': 'titles', 'duration': 120, 'done': 2, 'total': 2,
+                            'songs': karaoke_ai.merge([(0, [{'start': 10, 'end': 50, 'title': ''}, {'start': 60, 'end': 110, 'title': ''}])], 120),
+                            'titles': {'0': {'lyrics': '좋니 좋으니 너의 그 마음', 'candidates': [{'title': '좋니', 'artist': '윤종신', 'sure': 'high'},
+                                                                                         {'title': '오르막길', 'artist': '윤종신', 'sure': 'low'}]},
+                                       '1': {'lyrics': '', 'candidates': [{'title': '밤양갱', 'artist': '비비', 'sure': 'mid'}]}}})
     karaoke_ai._running.discard(sid)
     wait(lambda: txt('ai-text').startswith('AI 제안'), 15)
     assert txt('ai-text') == 'AI 제안 · 뺄 구간 3곳 (0:24) · 새 곡 경계 1곳 · 곡 제목 1곡', txt('ai-text')
-    assert txt('ai-go') == '살펴보기'
+    assert txt('ai-go') == '살펴보기' and not vis('ai-go2')
     d.save_screenshot(os.path.join(SHOTS, '2-done.png'))
 
     # ---- 살펴보기 창
     click('#ai-go'); wait(lambda: vis('sheet-wrap'))
     rows = js("return [...document.querySelectorAll('#sheet-body .srow')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())")
     assert rows == ['0:00–0:08 (0:08) 들어보기 빼기', '0:51–0:58 (0:07) 들어보기 빼기', '1:51–2:00 (0:08) 들어보기 빼기',
-                    '0:58부터 새 곡 · 밤양갱 들어보기 나누기', '1번 ← 좋니 넣기'], rows
+                    '0:58부터 새 곡 · 밤양갱 들어보기 나누기', '1번 ← 좋니 · 윤종신 들어보기 넣기'], rows
+    assert txt('sheet-body').count('들린 가사: “좋니 좋으니 너의 그 마음”') == 1
+    alts = js("return [...document.querySelectorAll('#sheet-body .ai-alts .chip')].map(b => b.innerText.trim())")
+    assert alts == ['오르막길 · 윤종신 ?', '✎ 직접 쓰기'], alts
     assert js("return document.documentElement.scrollWidth <= window.innerWidth")
     d.save_screenshot(os.path.join(SHOTS, '3-sheet.png'))
+
+    # ---- 구간 재생 막대: 들어보기 → 그 줄 아래 막대, 재생, 막대 가운데를 누르면 그 자리로, −10초는 구간 처음까지만, 다시 누르면 닫힘
+    hear = '#sheet-body .srow:nth-of-type(2) [data-hear]'
+    first_row = "document.querySelectorAll('#sheet-body .srow')[0]"
+    js(f"{first_row}.querySelector('[data-hear]').click()")
+    wait(lambda: js("return !!document.querySelector('#sheet-body .rp')"))
+    assert js(f"return {first_row}.nextElementSibling.classList.contains('rp') && {first_row}.querySelector('[data-hear]').textContent === '닫기'")
+    wait(lambda: not js("return document.getElementById('audio').paused") and js("return document.getElementById('audio').currentTime") > 0.3)
+    js("""const bar = document.querySelector('.rp-bar'), r = bar.getBoundingClientRect();
+          bar.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + 5, pointerId: 1 }));
+          bar.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));""")
+    t = js("return document.getElementById('audio').currentTime")
+    assert 4.0 <= t <= 5.2, t
+    time.sleep(0.5)
+    assert js("return document.querySelector('.rp-t').textContent").endswith('/ 0:08')
+    assert js("return parseFloat(document.querySelector('.rp-head').style.left)") > 45
+    js("document.querySelector('[data-rp=\"-10\"]').click()")
+    assert js("return document.getElementById('audio').currentTime") < 0.6
+    d.save_screenshot(os.path.join(SHOTS, '3b-player.png'))
+    # 구간 끝에서 멈춤
+    js("document.querySelector('[data-rp=\"10\"]').click()")
+    wait(lambda: js("return document.getElementById('audio').paused"))
+    assert js("return document.getElementById('audio').currentTime") < 8.6
+    assert js("return document.querySelector('.rp-play').textContent") == '▶'
+    js(f"{first_row}.querySelector('[data-hear]').click()")
+    wait(lambda: not js("return !!document.querySelector('#sheet-body .rp')"))
+
     # 하나 적용 (첫 빼기) → 창이 남은 제안으로 다시
     click('#sheet-body [data-kind="cuts"][data-k="0"]')
     wait(lambda: len(js("return document.querySelectorAll('#sheet-body [data-kind=\"cuts\"]')")) == 2)
     assert txt('toast-text') == 'AI가 고른 구간을 뺐어요'
     assert '빼낸 구간 0:00–0:08' in txt('edit-rows')
+    # 다른 후보로 제목 → 그 제목도 후보라 제목 제안은 사라짐
+    click('#sheet-body [data-alt="0"][data-j="0"]')
+    wait(lambda: titles() == ['오르막길'])
+    assert txt('toast-text') == "1번 제목을 '오르막길'(으)로 넣었어요", txt('toast-text')
+    assert not js("return document.querySelectorAll('#sheet-body .trow').length")
+    # 직접 쓰기: 다시 '좋니' 후보로 돌아가도록 제목을 지우고, 직접 쓰기 칸에서 저장
+    click('#sheet-x'); wait(lambda: not vis('sheet-wrap'))
+    js("document.querySelector('#edit-rows [data-title]').value = ''; document.querySelector('#edit-rows [data-title]').dispatchEvent(new Event('change', { bubbles: true }))")
+    wait(lambda: titles() == [''] and txt('ai-text').endswith('곡 제목 1곡'))
+    click('#ai-go')
+    wait(lambda: vis('sheet-wrap') and js("return document.querySelectorAll('#sheet-body .trow').length") == 1)
+    click('#sheet-body [data-write="0"]')
+    wait(lambda: vis('ai-own'))
+    assert js("return document.getElementById('ai-own').value") == '좋니'
+    js("const i = document.getElementById('ai-own'); i.value = '좋니 (라이브)'")
+    click('#ai-own-save')
+    wait(lambda: titles() == ['좋니 (라이브)'])
 
     # ---- 모두 적용 → 곡 둘·제목·빼낸 구간 셋, 제안 없음
+    if not vis('sheet-wrap'):
+        click('#ai-go'); wait(lambda: vis('sheet-wrap'))
     click('#ai-all'); wait(lambda: not vis('sheet-wrap'))
-    wait(lambda: titles() == ['좋니', '밤양갱'])
+    wait(lambda: titles() == ['좋니 (라이브)', '밤양갱'])
     assert txt('toast-text').startswith('AI 제안을 적용했어요'), txt('toast-text')
-    assert txt('ai-text') == 'AI가 노래 2곡을 찾았어요 · 제안을 모두 반영했어요' and txt('ai-go') == '다시 찾기', txt('ai-text')
+    # '좋니 (라이브)'는 후보와 달라 '바꾸기' 제안으로 남음
+    assert txt('ai-text') == 'AI 제안 · 곡 제목 1곡' and txt('ai-go') == '살펴보기', txt('ai-text')
     assert len(js("return document.querySelectorAll('#edit-rows .cutrow')")) == 3
     d.save_screenshot(os.path.join(SHOTS, '4-applied.png'))
-    # 되돌리기: 모두 적용 전으로 (빼기 하나만 남음)
+    # 되돌리기: 모두 적용 전으로
     click('#toast-undo')
-    wait(lambda: titles() == [''] and len(js("return document.querySelectorAll('#edit-rows .cutrow')")) == 1)
+    wait(lambda: titles() == ['좋니 (라이브)'] and len(js("return document.querySelectorAll('#edit-rows .cutrow')")) == 1)
     assert txt('ai-text') == 'AI 제안 · 뺄 구간 2곳 (0:15) · 새 곡 경계 1곳 · 곡 제목 1곡', txt('ai-text')
+    # 바꾸기 제안 줄
+    click('#ai-go'); wait(lambda: vis('sheet-wrap'))
+    assert '1번 좋니 (라이브) → 좋니 · 윤종신' in txt('sheet-body') and '바꾸기' in txt('sheet-body')
+    assert "바꾸기 제목은 모두 적용에 넣지 않아요" in txt('sheet-body')
+    d.save_screenshot(os.path.join(SHOTS, '5-replace.png'))
     print('AI 정리 화면 통과')
 finally:
     d.quit()

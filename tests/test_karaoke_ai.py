@@ -1,9 +1,10 @@
-"""노래 녹음 AI 정리 (karaoke_ai.py): 조각 나누기·시간 읽기·조각 답 합치기·제안(빼기·나누기·제목)·적용(하나·모두)·
-한도(429)에 걸리면 받은 조각은 남기고 다시 누르면 남은 조각부터·폴더 녹음·키 없음. Gemini와 ffmpeg는 가짜 (인터넷 안 씀)"""
+"""노래 녹음 AI 정리 (karaoke_ai.py): 조각 나누기·시간 읽기·조각 답 합치기·곡마다 제목 다시 묻기(가사·검색, 검색 못 하면 없이)·
+제안(빼기·나누기·제목 후보)·적용(하나·다른 후보·직접 쓴 제목·모두: 짐작과 바꾸기는 빼고)·제목만 다시 찾기·
+한도(429)에 걸리면 받은 조각은 남기고 다시 누르면 남은 조각부터·예전 결과 파일·폴더 녹음·키 없음. Gemini와 ffmpeg는 가짜 (인터넷 안 씀)"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
-import tempfile
+import tempfile, time
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', GEMINI_API_KEY='test-key', GEMINI_MODEL='gemini-test-flash')
 import storage, karaoke, karaoke_ai, gemini
 
@@ -11,6 +12,7 @@ storage.init_db()
 os.makedirs(karaoke.DIR, exist_ok=True)
 karaoke._ffmpeg = lambda: '/bin/ffmpeg'          # 있는 것처럼 (실제로는 부르지 않음)
 karaoke_ai.CHUNK_WAIT_SECONDS = 0
+karaoke_ai.TITLE_WAIT_SECONDS = 0
 
 # ---- 조각 나누기: 20분씩 30초 겹침, 마지막 1분 미만은 앞 조각에 붙임
 assert karaoke_ai.chunks(100) == [(0.0, 100.0)]
@@ -50,11 +52,28 @@ replies = {
 }
 karaoke_ai.chunk_audio = lambda src, start, length: f'{start}'.encode()
 limit_once = {'on': False}
+# 곡마다 제목 (곡 시작 자리로 가림): 첫 곡은 확신, 둘째 곡은 짐작, 셋째 곡은 비슷함
+title_replies = {
+    28.5: {'lyrics': '좋니  좋으니\n너의 그 마음', 'candidates': [{'title': '좋니', 'artist': '윤종신', 'sure': 'high'},
+                                                          {'title': '오르막길', 'artist': '윤종신', 'sure': 'low'}, {'title': '좋니', 'artist': 'x', 'sure': 'low'}]},
+    618.5: {'lyrics': '', 'candidates': [{'title': '모르는 곡', 'artist': '', 'sure': 'low'}]},
+    2398.5: {'lyrics': '밤양갱', 'candidates': [{'title': '밤양갱', 'artist': '비비', 'sure': 'mid'}]},
+}
+titled = []
+no_search = {'on': True}
 
 
-def fake_generate(prompt, schema, temperature=0.2, media=None, timeout=None):
+def fake_generate(prompt, schema, temperature=0.2, media=None, timeout=None, search=False):
     start = float(media[0][1].decode())
-    assert media[0][0] == 'audio/aac' and timeout == karaoke_ai.ANSWER_TIMEOUT and '노래방' in prompt
+    assert media[0][0] == 'audio/aac' and '노래방' in prompt
+    if schema is karaoke_ai.TITLE_SCHEMA:
+        assert timeout == karaoke_ai.TITLE_TIMEOUT and '받아써' in prompt
+        if search and no_search['on']:
+            raise gemini.GeminiError('응답 400: Tool use with a response mime type is unsupported')
+        assert ('구글 검색' in prompt) == search
+        titled.append((start, search, '최근에 부른 곡' in prompt))
+        return title_replies[start], 'gemini-test-flash'
+    assert timeout == karaoke_ai.ANSWER_TIMEOUT and not search
     if limit_once['on'] and start == 1170:
         limit_once['on'] = False
         raise gemini.GeminiError('한도 초과 (429)')
@@ -64,8 +83,22 @@ def fake_generate(prompt, schema, temperature=0.2, media=None, timeout=None):
 
 gemini.generate_json = fake_generate
 
+
+def wait_done(sid):
+    for _ in range(300):
+        if sid not in karaoke_ai._running:
+            return
+        time.sleep(0.02)
+    raise AssertionError('끝나지 않음')
+
+
 v = karaoke.session(sid)['ai']
 assert v == {'status': 'none'}, v
+try:
+    karaoke.act({'name': 't'}, {'action': 'ai-start', 'id': sid, 'titles': True})
+    raise AssertionError('곡을 찾기 전에는 제목만 다시 찾기 거절')
+except karaoke.KaraokeError:
+    pass
 
 # 둘째 조각에서 한도 → 오류, 첫 조각 답은 남음
 limit_once['on'] = True
@@ -76,22 +109,28 @@ karaoke_ai._running.discard(sid)
 v = karaoke.session(sid)['ai']
 assert v['status'] == 'error' and '한도' in v['error'] and v['done'] == 1 and asked == [0.0], (v, asked)
 
-# 다시 누르면 남은 조각부터 (start는 스레드로: 끝날 때까지 기다림)
+# 다시 누르면 남은 조각부터 → 곡마다 제목 (검색+JSON이 안 되는 모델 → 검색 없이, 그 뒤로도 검색 없이)
+with storage._db() as conn, conn:   # 최근에 부른 곡 힌트
+    conn.execute("UPDATE karaoke_songs SET title = '예전 곡' WHERE id = (SELECT MIN(id) FROM karaoke_songs WHERE session_id != ?)", (sid,))
+other = make_session(400, [(0, '예전 곡')])
 karaoke.act({'name': 't'}, {'action': 'ai-start', 'id': sid})
-for _ in range(200):
-    if sid not in karaoke_ai._running:
-        break
-    import time; time.sleep(0.02)
+wait_done(sid)
 assert asked == [0.0, 1170.0, 2340.0], asked
+assert titled == [(28.5, False, True), (618.5, False, True), (2398.5, False, True)], titled
+assert karaoke_ai._search['on'] is False
 data = karaoke.session(sid)
 v = data['ai']
-assert v['status'] == 'done' and v['songs'] == 3, v
-# 빼기: 처음~28.5, 4:31.5~10:18.5, 14:01.5~40:58.5(2398.5), 44:01.5~끝
+assert v['status'] == 'done' and v['songs'] == 3 and v['by_song'] and v['phase'] == 'titles', v
+# 빼기: 처음~28.5, 4:31.5~10:18.5, 14:01.5~39:58.5(2398.5), 44:01.5~끝
 assert v['cuts'] == [{'start': 0.0, 'end': 28.5}, {'start': 271.5, 'end': 618.5}, {'start': 841.5, 'end': 2398.5}, {"start": 2641.5, "end": 3000.0}], v['cuts']
-# 나누기: 둘째 곡(618.5)은 600에 이미 경계가 있어 빼고, 셋째 곡(2398.5)만 (제목 같이)
+# 나누기: 둘째 곡(618.5)은 600에 이미 경계가 있어 빼고, 셋째 곡(2398.5)만 (제목은 곡마다 물은 것)
 assert v['splits'] == [{'at': 2398.5, 'title': '밤양갱'}], v['splits']
-# 제목: 첫 곡 '좋니' (둘째 곡은 제목을 모름)
-assert v['titles'] == [{'song': data['items'][0]['id'], 'n': 1, 'title': '좋니'}], v['titles']
+# 제목: 첫 곡 '좋니'(확신, 다른 후보 하나 · 같은 제목 후보는 하나로) · 둘째 곡 '모르는 곡'(짐작)
+ids = [g['id'] for g in data['items']]
+assert v['titles'] == [
+    {'song': ids[0], 'n': 1, 'now': '', 'title': '좋니', 'artist': '윤종신', 'sure': 'high', 'lyrics': '좋니 좋으니 너의 그 마음',
+     'alts': [{'title': '오르막길', 'artist': '윤종신', 'sure': 'low'}]},
+    {'song': ids[1], 'n': 2, 'now': '', 'title': '모르는 곡', 'artist': '', 'sure': 'low', 'lyrics': '', 'alts': []}], v['titles']
 
 # ---- 하나 적용: 첫 빼기 → 나머지 제안에서 빠짐
 data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid, 'kind': 'cuts', 'i': 0})
@@ -101,22 +140,50 @@ assert len(data['ai']['cuts']) == 3
 karaoke.act({'name': 't'}, {'action': 'cut-add', 'id': sid, 'start': 300, 'end': 400})
 v = karaoke.session(sid)['ai']
 assert v['cuts'][0] == {'start': 271.5, 'end': 300.0} and v['cuts'][1] == {'start': 400.0, 'end': 618.5}, v['cuts']
-# 바뀐 번호로 오면 거절
-try:
-    karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid, 'kind': 'splits', 'i': 5})
-    raise AssertionError('거절해야 함')
-except karaoke.KaraokeError:
-    pass
+# 바뀐 번호로 오면 거절 · 빈 제목 거절
+for bad in ({'kind': 'splits', 'i': 5}, {'kind': 'titles', 'i': 0, 'title': '  '}):
+    try:
+        karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid, **bad})
+        raise AssertionError('거절해야 함')
+    except karaoke.KaraokeError:
+        pass
 
-# ---- 모두 적용: 빼기·나누기·제목 → 제안 없음
+# ---- 모두 적용: 빼기·나누기·확신 있는 제목만 (짐작 '모르는 곡'은 남음)
 data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid})
 assert [g['start'] for g in data['items']] == [0, 600, 2398.5] and [g['title'] for g in data['items']] == ['좋니', '', '밤양갱'], data['items']
-assert data['ai']['status'] == 'done' and not data['ai']['cuts'] and not data['ai']['splits'] and not data['ai']['titles'], data['ai']
+v = data['ai']
+assert v['status'] == 'done' and not v['cuts'] and not v['splits'] and [t['title'] for t in v['titles']] == ['모르는 곡'], v
 # 남은 노래 길이 = 세 곡 (여유 포함)
 assert round(sum(g['length'] for g in data['items']), 1) == round((271.5 - 28.5) + (841.5 - 618.5) + (2641.5 - 2398.5), 1), data['items']
-# 사람이 쓴 제목은 AI가 덮지 않음
-karaoke.act({'name': 't'}, {'action': 'song-title', 'song': data['items'][0]['id'], 'title': '내 제목'})
-assert karaoke.session(sid)['items'][0]['title'] == '내 제목' and not karaoke.session(sid)['ai']['titles']
+# 짐작 제목은 직접 쓴 제목으로
+data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid, 'kind': 'titles', 'i': 0, 'title': ' 내  노래 '})
+assert [g['title'] for g in data['items']] == ['좋니', '내 노래', '밤양갱'] and not data['ai']['titles'], data['ai']
+# 사람이 다른 제목을 쓰면: 확신 있는 후보는 '바꾸기'로 제안하지만 모두 적용에는 안 넣음
+karaoke.act({'name': 't'}, {'action': 'song-title', 'song': ids[0], 'title': '내 제목'})
+v = karaoke.session(sid)['ai']
+assert [(t['now'], t['title']) for t in v['titles']] == [('내 제목', '좋니')], v['titles']
+data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid})
+assert data['items'][0]['title'] == '내 제목'
+# 다른 후보로 바꾸기
+data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid, 'kind': 'titles', 'i': 0, 'title': '오르막길'})
+assert data['items'][0]['title'] == '오르막길' and not data['ai']['titles'], data['ai']
+
+# ---- 제목만 다시 찾기: 조각은 다시 묻지 않고 곡마다 제목만 (검색을 다시 쓸 수 있게 되었으면 검색으로)
+karaoke_ai._search['on'] = True
+no_search['on'] = False
+titled.clear()
+karaoke.act({'name': 't'}, {'action': 'ai-start', 'id': sid, 'titles': True})
+wait_done(sid)
+assert asked == [0.0, 1170.0, 2340.0] and [t[:2] for t in titled] == [(28.5, True), (618.5, True), (2398.5, True)], (asked, titled)
+assert karaoke.session(sid)['ai']['status'] == 'done'
+
+# ---- 곡마다 제목을 묻기 전의 결과 파일: 처음 답의 제목을 짐작으로, '제목 다시 찾기' 권함
+old = make_session(300, [(0, '')])
+karaoke_ai._write(old, {'status': 'done', 'duration': 300, 'songs': [{'start': 10, 'end': 250, 'title': 'Love'}], 'chunks': {}})
+v = karaoke.session(old)['ai']
+assert not v['by_song'] and [(t['title'], t['sure']) for t in v['titles']] == [('Love', 'low')], v
+data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': old})
+assert data['items'][0]['title'] == '' and len(data['cuts']) == 2, data
 
 # ---- 서버가 다시 켜져 '듣는 중'인 채 멈춘 것은 오류로 보임
 sid2 = make_session(500, [(0, '')])

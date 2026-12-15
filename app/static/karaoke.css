@@ -156,7 +156,27 @@ html:not(.in-app) .two { grid-template-columns: 1fr; }
 .sugg.ai { background: #F5F3FF; border-color: #DDD6FE; color: #4C1D95; }
 .sugg.ai.busy #ai-text::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; border: 2px solid #C4B5FD; border-top-color: #6D28D9; border-radius: 50%; animation: ai-spin 0.9s linear infinite; }
 @keyframes ai-spin { to { transform: rotate(360deg); } }
-.sheet .ai-h { font-size: 12px; font-weight: 700; color: var(--muted); margin: 12px 0 2px; }
+.sheet .ai-h { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--muted); margin: 12px 0 2px; }
+.sheet .ai-h .link-btn { color: #6D28D9; font-weight: 600; }
+.ai-low { color: #B45309; font-weight: 700; }
+.trow { border-bottom: 1px solid var(--divider); }
+.trow .srow { border-bottom: 0; padding-bottom: 2px; }
+.ai-tsub { font-size: 12px; color: var(--muted); padding: 0 0 6px; overflow-wrap: anywhere; }
+.ai-alts { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 10px; }
+.ai-alts .field { display: flex; gap: 6px; width: 100%; }
+.ai-alts .field input { flex: 1; min-width: 0; }
+.srow.hearing { border-bottom: 0; }
+/* 구간 재생 막대 (제안 창의 들어보기) */
+.rp { padding: 2px 0 10px; border-bottom: 1px solid var(--divider); }
+.trow .rp { border-bottom: 0; }
+.rp-bar { position: relative; height: 30px; touch-action: none; cursor: pointer; }
+.rp-bar::before { content: ''; position: absolute; left: 0; right: 0; top: 13px; height: 4px; background: #E5E7EB; border-radius: 2px; }
+.rp-fill { position: absolute; left: 0; top: 13px; height: 4px; width: 0; background: var(--rec); border-radius: 2px; pointer-events: none; }
+.rp-head { position: absolute; top: 8px; left: 0; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--rec); box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+.rp-mark { position: absolute; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: #6D28D9; border-radius: 1px; pointer-events: none; }
+.rp-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rp-play { min-width: 40px; }
+.rp-t { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* 편집: 곡 줄 · 경계 줄 · 빼낸 구간 줄 */
 .erow { display: flex; align-items: center; gap: 6px; padding: 4px 0; }

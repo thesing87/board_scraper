@@ -939,14 +939,16 @@ def _act(user, params):
     if action in ('cut-add', 'cut-update', 'cut-remove', 'restore'):
         return _cut_act(action, params)
     if action in ('ai-start', 'ai-apply'):
-        # AI 정리: ai-start {id, again} (뒤에서 듣기 시작) · ai-apply {id, kind?: cuts|splits|titles, i?} (제안 적용)
+        # AI 정리: ai-start {id, again?, titles?} (뒤에서 듣기 시작, titles면 제목만 다시)
+        #          · ai-apply {id, kind?: cuts|splits|titles, i?, title?} (제안 적용, 제목은 다른 후보·직접 쓴 것)
         import karaoke_ai
         sid = _int(params.get('id'))
         if action == 'ai-start':
-            karaoke_ai.start(sid, bool(params.get('again')))
+            karaoke_ai.start(sid, bool(params.get('again')), bool(params.get('titles')))
             return session(sid)
         kind = params.get('kind')
-        return karaoke_ai.apply(sid, kind, _int(params.get('i')) if kind is not None else None)
+        return karaoke_ai.apply(sid, kind, _int(params.get('i')) if kind is not None else None,
+                                params.get('title') if kind == 'titles' else None)
     if action == 'split':
         # 지금 재생 위치(at)에서 새 곡 시작
         sid, at = _int(params.get('id')), _seconds(params.get('at'))

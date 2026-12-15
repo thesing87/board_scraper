@@ -97,16 +97,20 @@ def _error_text(res):
         return res.text[:150]
 
 
-def generate_json(prompt, schema, temperature=0.2, media=None, timeout=None):
+def generate_json(prompt, schema, temperature=0.2, media=None, timeout=None, search=False):
     """프롬프트를 보내 schema 모양의 JSON 답을 받음. (답, 쓴 모델). 모든 후보가 실패하면 마지막 오류로 GeminiError.
-    media: [(mime, bytes)] 함께 보낼 파일 (소리 등) · timeout: 답 기다리는 시간 (기본 ANSWER_TIMEOUT)"""
+    media: [(mime, bytes)] 함께 보낼 파일 (소리 등) · timeout: 답 기다리는 시간 (기본 ANSWER_TIMEOUT)
+    search: 구글 검색을 쓰게 함 (google_search 도구). 모델이 검색과 JSON 답을 함께 못 하면 응답 400 → 부르는 쪽이 search 없이 다시"""
     if not configured():
         raise GeminiError('GEMINI_API_KEY 없음')
     parts = [{'inline_data': {'mime_type': mime, 'data': base64.b64encode(data).decode('ascii')}} for mime, data in (media or [])]
-    body = json.dumps({
+    req = {
         'contents': [{'role': 'user', 'parts': parts + [{'text': prompt}]}],
         'generationConfig': {'responseMimeType': 'application/json', 'responseSchema': schema, 'temperature': temperature},
-    }, ensure_ascii=False).encode('utf-8')
+    }
+    if search:
+        req['tools'] = [{'google_search': {}}]
+    body = json.dumps(req, ensure_ascii=False).encode('utf-8')
     error = None
     for name in models()[:TRY_MODELS]:
         for attempt in (1, 2):
