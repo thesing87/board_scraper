@@ -3765,6 +3765,122 @@ $('loginForm').onsubmit = async e => {
   if (plan.id) { $('auth').classList.add('hidden'); flushOps(); } else boot();
 };
 
+// ───────── 내보내기: 치수 있는 평면도 그림 · 지금 3D 화면 · 인쇄용 평면도 (도면 ⋯ 메뉴) ─────────
+// 그림은 미리보기 창에 띄움: 브라우저는 '저장'으로 바로 받고, 앱(웹뷰)은 그림을 길게 눌러 저장
+const planName = () => (plan.list.find(x => x.id === plan.id) || {}).name || '도면';
+const fileStamp = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}`; };
+function drawPlan(opt = {}) {
+  const pr = !!opt.print, rooms = S.room.rooms;
+  let x0 = Math.min(...rooms.map(q => q.x)), z0 = Math.min(...rooms.map(q => q.z)), x1 = Math.max(...rooms.map(q => q.x + q.w)), z1 = Math.max(...rooms.map(q => q.z + q.d));
+  const W = x1 - x0, D = z1 - z0, k = clamp(2400 / Math.max(W, D), 0.8, 3);   // 1cm = k px
+  const pad = 70 * Math.max(1, k / 1.5), head = 64;
+  const cv = document.createElement('canvas'); cv.width = Math.round(W * k + pad * 2); cv.height = Math.round(D * k + pad * 2 + head);
+  const g = cv.getContext('2d'), X = x => pad + (x - x0) * k, Z = z => head + pad + (z - z0) * k, fs = Math.max(11, Math.round(5.5 * k));
+  g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = '#111'; g.font = `700 ${fs * 1.6}px sans-serif`; g.textBaseline = 'middle';
+  g.fillText(planName(), pad, head / 2 + 8);
+  g.font = `${fs}px sans-serif`; g.fillStyle = '#666'; g.textAlign = 'right';
+  g.fillText(`전체 ${mm(W)} × ${mm(D)} mm · ${new Date().toLocaleDateString('ko-KR')}`, cv.width - pad, head / 2 + 8); g.textAlign = 'left';
+  // 방 바닥
+  for (const q of rooms) { g.fillStyle = pr ? '#fafafa' : (RK[q.kind] || RK.room).c + '66'; g.fillRect(X(q.x), Z(q.z), q.w * k, q.d * k); }
+  // 가구 (위에서 본 네모, 돌린 그대로)
+  const flatFirst = live().slice().sort((a, b) => (isFlat(b) ? 1 : 0) - (isFlat(a) ? 1 : 0));
+  for (const it of flatFirst) {
+    const c = corners(it); g.beginPath(); c.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.closePath();
+    g.fillStyle = pr ? (isFlat(it) ? '#f4f4f4' : '#e9e9e9') : it.color + (isFlat(it) ? '55' : 'bb'); g.fill();
+    g.lineWidth = Math.max(1, k * 0.5); g.strokeStyle = pr ? '#444' : '#00000088'; if (isFlat(it)) g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]);
+  }
+  // 칸막이 벽 · 바깥 벽 · 방 사이 벽 (트인 곳은 빼고)
+  g.fillStyle = '#2b2b2b';
+  for (const pt of S.parts) for (const r of partRects(pt)) g.fillRect(X(r.x0), Z(r.z0), (r.x1 - r.x0) * k, (r.z1 - r.z0) * k);
+  g.lineCap = 'butt'; g.strokeStyle = '#2b2b2b';
+  for (const e of EDGES) for (const [s0, s1, id] of e.segs) {
+    if (id != null && S.room.open.includes(jKey(e.room.id, id))) continue;
+    const off = id != null ? 0 : WALL_T / 2, ax = e.A[0] - e.n[0] * off, az = e.A[1] - e.n[1] * off, ex = id != null ? 0 : WALL_T;
+    g.lineWidth = WALL_T * k; g.beginPath();
+    if (e.horiz) { g.moveTo(X(ax + s0 - ex), Z(az)); g.lineTo(X(ax + s1 + ex), Z(az)); } else { g.moveTo(X(ax), Z(az + s0 - ex)); g.lineTo(X(ax), Z(az + s1 + ex)); }
+    g.stroke();
+  }
+  // 문·창문: 벽을 비우고 색 선, 문은 열리는 반원
+  for (const o of S.openings) {
+    const wg = wallGeo(o.wall); if (!wg) continue;
+    const e = wg.e, off = WALL_T / 2, sh = [-e.n[0] * off, -e.n[1] * off], a = wg.p(o.off), b = wg.p(o.off + o.w);
+    const line = (w, col) => { g.lineWidth = w; g.strokeStyle = col; g.beginPath(); g.moveTo(X(a[0] + sh[0]), Z(a[1] + sh[1])); g.lineTo(X(b[0] + sh[0]), Z(b[1] + sh[1])); g.stroke(); };
+    line(WALL_T * k + 2, '#fff');
+    if (DOORISH.includes(o.type)) {
+      const h = hingeAtEnd1(o) ? b : a, f = hingeAtEnd1(o) ? a : b, sgn = o.swing === 'out' ? -1 : 1, n = [e.n[0] * sgn, e.n[1] * sgn];
+      const leaves = o.dd ? [[a, b, o.w / 2], [b, a, o.w / 2]] : [[h, f, o.w]];
+      g.lineWidth = Math.max(1, k * 0.6); g.strokeStyle = pr ? '#333' : '#8a5a2b';
+      for (const [hp, fp, r] of leaves) {
+        const ang0 = Math.atan2(fp[1] - hp[1], fp[0] - hp[0]), ang1 = Math.atan2(n[1], n[0]);
+        let d = ang1 - ang0; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+        g.beginPath(); g.moveTo(X(hp[0]), Z(hp[1])); g.lineTo(X(hp[0] + n[0] * r), Z(hp[1] + n[1] * r)); g.stroke();
+        g.setLineDash([5, 4]); g.beginPath(); g.arc(X(hp[0]), Z(hp[1]), r * k, ang0, ang0 + d, d < 0); g.stroke(); g.setLineDash([]);
+      }
+    } else line(Math.max(3, WALL_T * k * 0.45), pr ? '#777' : '#5aa9e6');
+  }
+  // 가구 이름 · 치수
+  g.textAlign = 'center';
+  for (const it of live()) {
+    const e = ext(it), up = (it.y || 0) > 0 && it.yAuto, small = up || Math.min(e.hx, e.hz) * 2 * k < fs * 2.2;   // 위에 올린 것(TV 등)은 이름만 아래쪽에
+    g.fillStyle = '#111'; g.font = `600 ${fs}px sans-serif`; g.fillText(it.name, X(it.x), Z(it.z) + (up ? fs * 1.8 : small ? 0 : -fs * 0.55), Math.max(up ? 80 : 30, e.hx * 2 * k - 4));
+    if (!small) { g.font = `${fs * 0.82}px sans-serif`; g.fillStyle = '#444'; g.fillText(`${mm(it.w)}×${mm(it.d)}`, X(it.x), Z(it.z) + fs * 0.6, Math.max(30, e.hx * 2 * k - 4)); }
+  }
+  // 방 이름 · 안쪽 치수 (방 위쪽 가장자리)
+  for (const q of rooms) {
+    g.font = `700 ${fs * 1.05}px sans-serif`; g.fillStyle = pr ? '#000' : '#1d3b6a';
+    g.fillText(q.name, X(q.x + q.w / 2), Z(q.z) + fs * 1.3, q.w * k - 8);
+    g.font = `${fs * 0.85}px sans-serif`; g.fillStyle = pr ? '#333' : '#1d4ed8';
+    g.fillText(`${mm(q.w)} × ${mm(q.d)}`, X(q.x + q.w / 2), Z(q.z) + fs * 2.45, q.w * k - 8);
+  }
+  // 바깥 치수선 (전체 가로 위, 세로 왼쪽) + 방마다 가로를 아래에 한 줄
+  g.strokeStyle = pr ? '#000' : '#1d4ed8'; g.fillStyle = g.strokeStyle; g.lineWidth = 1.2; g.font = `600 ${fs}px sans-serif`;
+  const dimH = (a, b, y, label) => { g.beginPath(); g.moveTo(X(a), y); g.lineTo(X(b), y); for (const v of [a, b]) { g.moveTo(X(v), y - 6); g.lineTo(X(v), y + 6); } g.stroke(); g.fillText(label, (X(a) + X(b)) / 2, y - fs * 0.7); };
+  const dimV = (a, b, x, label) => { g.beginPath(); g.moveTo(x, Z(a)); g.lineTo(x, Z(b)); for (const v of [a, b]) { g.moveTo(x - 6, Z(v)); g.lineTo(x + 6, Z(v)); } g.stroke(); g.save(); g.translate(x - fs * 0.7, (Z(a) + Z(b)) / 2); g.rotate(-Math.PI / 2); g.fillText(label, 0, 0); g.restore(); };
+  dimH(x0, x1, Z(z0) - pad * 0.55, `${mm(W)}`); dimV(z0, z1, X(x0) - pad * 0.55, `${mm(D)}`);
+  const xs = [...new Set(rooms.flatMap(q => [q.x, q.x + q.w]))].sort((a, b) => a - b);
+  if (xs.length > 2) for (let i = 0; i + 1 < xs.length; i++) if (xs[i + 1] - xs[i] > 20) dimH(xs[i], xs[i + 1], Z(z1) + pad * 0.5, mm(xs[i + 1] - xs[i]));
+  // 축척 막대 1m
+  g.textAlign = 'left'; g.lineWidth = 3; const sy = cv.height - pad * 0.25;
+  g.beginPath(); g.moveTo(cv.width - pad - 100 * k, sy); g.lineTo(cv.width - pad, sy); g.stroke();
+  g.font = `${fs * 0.85}px sans-serif`; g.fillText('1m', cv.width - pad - 100 * k, sy - fs * 0.8); g.fillText('단위 mm', pad, sy - fs * 0.3);
+  return cv;
+}
+function shot3d() {
+  if (view === 'walk' && AV) { /* 걸어 보기 그대로 */ }
+  draw();   // 그린 바로 뒤에 읽어야 그림이 남아 있음
+  const src = renderer.domElement, cv = document.createElement('canvas');
+  cv.width = src.width; cv.height = src.height; cv.getContext('2d').drawImage(src, 0, 0);
+  return cv;
+}
+const expEl = $('expView');
+let expUrl = null;
+function showExport(cv, file, title) {
+  if (expUrl) URL.revokeObjectURL(expUrl);
+  cv.toBlob(b => {
+    expUrl = URL.createObjectURL(b);
+    $('expImg').src = expUrl; $('expTitle').textContent = title;
+    const save = $('expSave'); save.href = expUrl; save.download = file;
+    const inApp = !!window.LedgerApp || /LedgerNotifyApp\//.test(navigator.userAgent);
+    save.classList.toggle('hidden', inApp); $('expTip').classList.toggle('hidden', !inApp);
+    expEl.classList.remove('hidden');
+  }, 'image/png');
+}
+function printPlan() {
+  const url = drawPlan({ print: true }).toDataURL('image/png');
+  const box = $('printSheet'); box.innerHTML = '';
+  const h = document.createElement('h1'); h.textContent = `${planName()} 평면도`;
+  const img = document.createElement('img'); img.src = url; img.alt = '평면도';
+  const p = document.createElement('p'); p.textContent = `치수 단위 mm · ${new Date().toLocaleString('ko-KR')} · 3D 인테리어`;
+  box.append(h, img, p);
+  img.onload = () => { document.documentElement.classList.add('printing'); setTimeout(() => { window.print(); document.documentElement.classList.remove('printing'); }, 50); };
+}
+$('expPlan').onclick = () => { commit(); showExport(drawPlan(), `${planName()}-평면도-${fileStamp()}.png`, '평면도 (치수 포함)'); };
+$('exp3d').onclick = () => showExport(shot3d(), `${planName()}-3D-${fileStamp()}.png`, '지금 3D 화면');
+$('expPrint').onclick = () => { commit(); printPlan(); };
+$('expClose').onclick = () => expEl.classList.add('hidden');
+expEl.addEventListener('click', e => { if (e.target === expEl) expEl.classList.add('hidden'); });
+
 // ───────── 휴대폰: 설정 칸 탭 · 높이 3단 (접기 min · 반 half · 크게 full, 이 기기에 기억) ─────────
 const side = $('side'), phoneMQ = matchMedia('(max-width: 760px)');
 const SHEET = { half: 0.45, full: 0.8 }, SHEET_STEPS = ['min', 'half', 'full'];
@@ -3856,6 +3972,7 @@ if (window.LedgerApp) document.documentElement.classList.add('in-app');
 // 3D 화면은 끌어서 돌리고 옮기므로 앱의 '아래로 끌어 새로고침'은 늘 끔 (nav.js의 appGesture를 덮어씀, nav.js가 먼저 실행됨)
 window.appGesture = () => '';
 window.ledgerBack = () => {
+  if (!expEl.classList.contains('hidden')) { expEl.classList.add('hidden'); return true; }
   if (!ctxEl.classList.contains('hidden')) { hideCtx(); return true; }
   if (planMode) { planForm(null); return true; }
   if (tapeOn) { setTapeMode(false); return true; }

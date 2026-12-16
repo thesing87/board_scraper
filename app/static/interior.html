@@ -43,6 +43,7 @@
         <select id="planSel" aria-label="도면 고르기"></select>
       </div>
       <div class="row plan-btns"><button id="planNew">+ 새 도면</button><button id="planRen">이름 바꾸기</button><button id="planDel" class="danger">지우기</button></div>
+      <div class="row plan-btns plan-exp"><span class="small">내보내기</span><button id="expPlan" type="button">🖼 평면도 그림</button><button id="exp3d" type="button">📷 3D 화면</button><button id="expPrint" type="button">🖨 인쇄</button></div>
       <form id="planForm" class="row hidden"><input id="planName" maxlength="30" placeholder="도면 이름 (예: 안방)"><button id="planOk" type="submit" class="primary">만들기</button><button id="planCancel" type="button">취소</button></form>
       <p class="small" id="planWho"></p>
     </section>
@@ -281,5 +282,13 @@
     <p class="msg" id="authMsg" role="alert"></p>
   </form>
 </div>
+<div id="expView" class="hidden" role="dialog" aria-label="내보내기 미리보기">
+  <div class="exp-box">
+    <div class="exp-head"><b id="expTitle"></b><a id="expSave" class="primary" href="#">저장</a><button id="expClose" type="button" aria-label="닫기">✕</button></div>
+    <p id="expTip" class="small hidden">그림을 길게 눌러 휴대폰에 저장하세요.</p>
+    <img id="expImg" alt="내보낸 그림">
+  </div>
+</div>
+<div id="printSheet" aria-hidden="true"></div>
 </body>
 </html>
