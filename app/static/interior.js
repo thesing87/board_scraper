@@ -12,7 +12,7 @@ import { EffectComposer } from '/vendor/three/addons/postprocessing/EffectCompos
 import { RenderPass } from '/vendor/three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '/vendor/three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from '/vendor/three/addons/postprocessing/OutputPass.js';
-import { initAvatars } from '/interior-avatar.js';
+import { initAvatars, HEIGHT as AV_HEIGHT } from '/interior-avatar.js';
 let AV = null;   // 아바타 · 함께 보기 · 채팅 (interior-avatar.js), 맨 아래에서 붙임
 
 // ───────── 가구 종류 (기본 치수 cm) ─────────
@@ -3346,6 +3346,7 @@ function setTapeMode(on) {
 // ───────── 1인칭으로 걸어 보기 ─────────
 const walk = { x: 0, z: 0, yaw: 0, pitch: 0, oy: 0, op: 0, keys: new Set(), joy: null, saved: null };   // joy: 조이스틱 {x, y} (-1..1, y는 앞)   // oy·op: 3인칭 카메라만 아바타 둘레로 돌린 만큼
 const RAD = 22;  // 몸 반지름 (cm)
+const EYE_H = AV_HEIGHT - 0.1;   // m, 1인칭 눈높이 (아바타 키에 맞춤)
 function pushBox(lx, lz, hw, hd) {  // 원(몸)을 상자 밖으로
   const qx = clamp(lx, -hw, hw), qz = clamp(lz, -hd, hd), dx = lx - qx, dz = lz - qz, d = Math.hypot(dx, dz);
   if (d >= RAD) return null;
@@ -3435,7 +3436,7 @@ function walkStep(dt) {
   // 아바타가 있으면 걸음 자리에 서고, 3인칭이면 카메라를 아바타 뒤에 (사이의 벽은 반쯤 비침)
   walk.dt = dt;
   if (AV && AV.walkUpdate(walk, m > 0, run, persp, walls, S.room.h / 100)) return;
-  persp.position.set(SX(walk.x), Math.min(1.6, S.room.h / 100 - 0.15), SZ(walk.z));
+  persp.position.set(SX(walk.x), Math.min(EYE_H, S.room.h / 100 - 0.15), SZ(walk.z));   // 1인칭: 아바타 눈높이
   persp.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
 }
 addEventListener('keyup', e => walk.keys.delete(e.key.toLowerCase()));
