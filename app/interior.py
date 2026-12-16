@@ -1,7 +1,7 @@
 """3D 인테리어 (/interior/): 방 크기를 넣어 방을 만들고 가구를 치수대로 넣어 끌어서 배치하는 도면. 표는 storage.py의 interior_plans
 
 - 가계부 계정으로 로그인한 사람 모두가 같은 도면들을 함께 보고 고침 (우리 집 도면을 식구가 같이 꾸밈)
-- 도면 하나 = 방(크기·모양·바닥·벽 색) + 가구 + 문·창문·베란다 입구 + 칸막이 벽. 화면이 그대로 JSON으로 보내고 여기서 모양을 검사해 저장
+- 도면 하나 = 방들(방마다 크기·바닥·벽 색·천장) + 가구 + 문·현관문·창문·샷시창·베란다 입구(방의 변에 붙음) + 칸막이 벽. 화면이 그대로 JSON으로 보내고 여기서 모양을 검사해 저장
 - 화면이 고칠 때마다 자동 저장. rev(고친 차례)를 함께 보내, 그사이 다른 사람이 먼저 고쳤으면 덮어쓰지 않고 알림 (InteriorConflict)
 - 이름·색·종류처럼 화면에 그대로 그리는 값은 정해진 모양만 받음 (다른 사람이 넣은 값이 화면에서 코드로 실행되지 않게)
 """
@@ -23,10 +23,11 @@ ITEM_NAME_MAX = 40
 SIZE_MAX = 5000          # cm, 가구·방 한 변의 상한 (50m)
 POS_MAX = 10000          # cm, 위치의 절댓값 상한
 COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
-EDGE_RE = re.compile(r'^(back|front|left|right)\d{0,2}$')
+# 벽: 옛 도면은 집 둘레 n번째 벽(back2 …), 지금은 방 번호+변 (r13t: 13번 방의 뒤(t)·앞(b)·왼(l)·오른(r) 변)
+EDGE_RE = re.compile(r'^((back|front|left|right)\d{0,2}|r\d{1,10}[tblr])$')
 ITEM_TYPES = ('bed', 'sofa', 'desk', 'table', 'chair', 'wardrobe', 'shelf', 'tvstand', 'tv', 'fridge', 'plant', 'lamp', 'box', 'rug', 'syshelf', 'sink', 'kcab', 'island', 'wc', 'basin', 'shower', 'tub')
 ITEM_MODES = ('shelf', 'rod', 'mix', 'low', 'upper', 'tall', 'left', 'right', 'glass3')
-OPENING_TYPES = ('door', 'window', 'balcony')
+OPENING_TYPES = ('door', 'window', 'balcony', 'sash', 'entry')
 FLOORS = ('oak', 'light', 'tile')
 SHAPES = ('rect', 'L', 'U')
 CUT_POS = ('fr', 'fl', 'br', 'bl', 'front', 'back', 'left', 'right')
@@ -107,7 +108,11 @@ def clean_data(d):
                 raise InteriorError('방 이름이 올바르지 않아요.')
             rooms.append({'id': _id(q.get('id')), 'name': name.strip()[:ROOM_NAME_MAX] or '방', 'kind': _pick(q.get('kind', 'room'), ROOM_KINDS, '방 종류'),
                           'x': _num(q.get('x'), what='방 위치'), 'z': _num(q.get('z'), what='방 위치'),
-                          'w': _num(q.get('w'), 50, SIZE_MAX, '방 가로'), 'd': _num(q.get('d'), 50, SIZE_MAX, '방 세로')})
+                          'w': _num(q.get('w'), 50, SIZE_MAX, '방 가로'), 'd': _num(q.get('d'), 50, SIZE_MAX, '방 세로'),
+                          # 방마다 따로: 바닥·벽 색·천장 높이 (없으면 집 기본값)
+                          **({'floor': q['floor']} if q.get('floor') in FLOORS else {}),
+                          **({'wall': _color(q['wall'])} if q.get('wall') is not None else {}),
+                          **({'h': _num(q['h'], 100, 1000, '천장 높이')} if q.get('h') is not None else {})})
         if not rooms:
             raise InteriorError('방이 하나는 있어야 해요.')
         if len({q['id'] for q in rooms}) != len(rooms):
@@ -146,6 +151,7 @@ def clean_data(d):
             'off': _num(o.get('off'), what='문 위치'), 'w': _num(o.get('w'), 1, SIZE_MAX, '문 폭'), 'h': _num(o.get('h'), 1, 1000, '문 높이'),
             'sill': _num(o.get('sill', 0), 0, 1000, '창문 높이'), 'hinge': _pick(o.get('hinge', 'left'), ('left', 'right'), '경첩'),
             'swing': _pick(o.get('swing', 'in'), ('in', 'out'), '여는 방향'),
+            **({'dd': True} if o.get('dd') is True else {}),   # 양문
         })
     parts = []
     for p in _list(d.get('parts', []), PARTS_MAX, '칸막이 벽'):

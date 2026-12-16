@@ -189,3 +189,11 @@ input[type=range] { padding: 0; border: 0; }
 .in-app .site-top { display: none !important; }
 @media (pointer: coarse) { .kbd-only { display: none; } }
 @media (pointer: fine) { .touch-only { display: none; } }  /* 휴대폰엔 키보드 안내 숨김 */
+
+/* 바깥 벽 + 문·창 표시와 고르기 메뉴 */
+.jtag.ext { background: #fff; color: #2563EB; border: 1px dashed #2563EB; }
+.extpop { position: absolute; z-index: 30; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: #fff; border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, .18); min-width: 130px; }
+.extpop button { display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 7px 10px; border-radius: 6px; text-align: left; font-size: 14px; cursor: pointer; }
+.extpop button:hover { background: #eef2ff; }
+.extpop i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
