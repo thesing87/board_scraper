@@ -50,10 +50,11 @@
       <h3>방 · 복도 <span id="rTot" class="small" style="margin:0"></span></h3>
       <div class="row"><button id="rMode" class="primary">▦ 화면에서 방 고치기</button></div>
       <div class="row">
-        <label>+로 붙일 것<select id="rKind"><option value="room">방</option><option value="hall">복도</option><option value="bath">욕실</option><option value="bal">베란다</option><option value="entry">현관</option><option value="pantry">팬트리</option><option value="dress">드레스룸</option><option value="kitchen">주방</option><option value="living">거실</option><option value="toilet">화장실</option></select></label>
+        <label>새로 만들 방<select id="rKind"><option value="room">방</option><option value="hall">복도</option><option value="bath">욕실</option><option value="bal">베란다</option><option value="entry">현관</option><option value="pantry">팬트리</option><option value="dress">드레스룸</option><option value="kitchen">주방</option><option value="living">거실</option><option value="toilet">화장실</option></select></label>
+        <button id="rAdd" type="button">+ 새 방</button>
       </div>
       <ul id="rlist" class="list"></ul>
-      <p class="small">방을 끌면 옮겨지고 다른 방 벽에 착 붙어요. ■를 끌면 크기, 둘레의 +를 누르면 그쪽에 붙어요. 두 방 사이의 벽·문·트임 표시를 누르면 바뀌어요.</p>
+      <p class="small">방은 하나하나 따로예요. '+ 새 방'으로 빈 자리에 만들고, 끌어서 다른 방 옆에 대면 착 붙어요 (떨어뜨려 둬도 돼요). ■를 끌면 크기, 바깥 벽의 '+ 문·창'으로 문·현관문·창문·샷시를 달고, 두 방 사이의 벽·문·트임 표시를 누르면 바뀌어요.</p>
     </section>
 
     <section data-tab="room" class="card">
@@ -76,7 +77,8 @@
         </select></label>
         <label>벽 색<input type="color" id="rWall"></label>
       </div>
-      <p class="small">가로·세로를 바꾸면 오른쪽·앞쪽 벽이 움직여요. 천장·바닥·벽 색은 집 전체에 같이 써요 (욕실·베란다 바닥은 타일).</p>
+      <div class="row"><button id="rAll" type="button">이 방 바닥·벽 색·천장을 모든 방에</button></div>
+      <p class="small">가로·세로를 바꾸면 오른쪽·앞쪽 벽이 움직여요. 천장·바닥·벽 색은 이 방에만 써요. 두 방 사이 벽은 양쪽 면이 각 방의 벽 색이에요.</p>
     </section>
 
     <section data-tab="room" class="card">
@@ -107,9 +109,9 @@
     </section>
 
     <section data-tab="open" class="card">
-      <h3>문 · 창문 · 베란다</h3>
+      <h3>문 · 창문 · 샷시 · 베란다</h3>
       <div class="row">
-        <label>종류<select id="nType"><option value="door">문</option><option value="window">창문</option><option value="balcony">베란다 입구</option></select></label>
+        <label>종류<select id="nType"><option value="door">문</option><option value="entry">현관문</option><option value="window">창문</option><option value="sash">샷시창 (바닥까지 미닫이)</option><option value="balcony">베란다 입구</option></select></label>
         <label>벽<select id="nWall"><option value="back">뒷벽</option><option value="front">앞벽</option><option value="left">왼쪽 벽</option><option value="right">오른쪽 벽</option></select></label>
       </div>
       <div class="row3">
@@ -135,7 +137,8 @@
       <div class="row" id="oSwingRow"><label>열리는 방향<select id="oSwing">
         <option value="in-left">방 안쪽으로 · 경첩 왼쪽</option><option value="in-right">방 안쪽으로 · 경첩 오른쪽</option>
         <option value="out-left">바깥으로 · 경첩 왼쪽</option><option value="out-right">바깥으로 · 경첩 오른쪽</option>
-      </select></label></div>
+      </select></label>
+      <label class="ck-row"><span><input type="checkbox" id="oDd"> 양문</span></label></div>
       <div class="row"><button id="oDel" class="danger">삭제</button></div>
       <p class="small">벽을 따라 끌면 옮겨지고, 다른 벽 쪽으로 끌면 그 벽으로 넘어가요. 위치는 벽 모서리에서 문틀까지 거리예요. 경첩 왼쪽·오른쪽은 방 안에서 그 벽을 볼 때 기준이에요.</p>
     </section>
@@ -232,7 +235,7 @@
       <div class="seg"><button data-view="top">위에서 보기</button><button data-view="3d" class="on">3D 보기</button><button data-view="walk">걸어 보기</button></div>
       <div class="seg"><button id="undoBtn" title="되돌리기 (Ctrl+Z)" disabled>↶ 되돌리기</button><button id="redoBtn" title="다시 하기 (Ctrl+Y)" disabled>↷</button></div>
       <div class="seg"><button id="tapeBtn">📏 줄자</button><button id="tapeClr" class="hidden">지우기</button></div>
-      <div class="seg"><button id="roomBtn" title="방·복도 붙이기·옮기기·크기">▦ 방 고치기</button><button id="drawBtn" title="바닥에서 끌어 칸막이 벽 그리기">▭ 벽 그리기</button></div>
+      <div class="seg"><button id="roomBtn" title="방·복도 만들기·옮기기·크기">▦ 방 고치기</button><button id="drawBtn" title="바닥에서 끌어 칸막이 벽 그리기">▭ 벽 그리기</button></div>
       <div class="seg"><span class="lb">격자</span>
         <select id="grid"><option value="0">끔</option><option value="1">1cm</option><option value="5" selected>5cm</option><option value="10">10cm</option></select>
         <label class="ck"><input type="checkbox" id="magnet" checked>자석</label>

@@ -158,6 +158,22 @@ for bad in (lambda r: r.update(rooms=[]), lambda r: r['rooms'][0].update(kind='p
             lambda r: r['rooms'].append(dict(r['rooms'][0])), lambda r: r.update(open=['1-2; drop']), lambda r: r['under'].update(rot=45)):
     dd = copy.deepcopy(d); bad(dd['room'])
     assert call(API, {'action': 'save', 'id': pid, 'data': dd, 'rev': 8}, admin)[0] == 400
+# ---- 방마다 따로: 바닥·벽 색·천장, 문·창문은 방의 변(r번호+tblr)에, 현관문·샷시창·양문
+d2 = copy.deepcopy(d)
+d2['room']['rooms'][0].update(floor='tile', wall='#ABCDEF', h=260)
+d2['room']['rooms'][1].update(floor='marble')
+d2['openings'] = [{'id': 90, 'type': 'entry', 'wall': 'r72b', 'off': 30, 'w': 100, 'h': 210, 'swing': 'out', 'dd': True},
+                  {'id': 91, 'type': 'sash', 'wall': 'r70t', 'off': 50, 'w': 240, 'h': 220, 'dd': 'x'}]
+assert call(API, {'action': 'save', 'id': pid, 'data': d2, 'rev': 8}, admin)[0] == 200
+saved = interior.get(pid)['data']
+r0, r1 = saved['room']['rooms'][:2]
+assert (r0['floor'], r0['wall'], r0['h']) == ('tile', '#abcdef', 260) and not {'floor', 'wall', 'h'} & set(r1)
+o0, o1 = saved['openings']
+assert (o0['type'], o0['wall'], o0['dd']) == ('entry', 'r72b', True) and (o1['type'], o1['wall']) == ('sash', 'r70t') and 'dd' not in o1
+for bad in (lambda x: x['room']['rooms'][0].update(wall='red'), lambda x: x['room']['rooms'][0].update(h=20),
+            lambda x: x['openings'][0].update(wall='r72x'), lambda x: x['openings'][0].update(wall='rr1t'), lambda x: x['openings'][0].update(type='gate')):
+    dd = copy.deepcopy(d2); bad(dd)
+    assert call(API, {'action': 'save', 'id': pid, 'data': dd, 'rev': 9}, admin)[0] == 400
 # 평면도 그림: data URL만, 도면과 함께 내려오고, 빼면 없어짐
 IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 assert call(f'{API}?id={pid}', cookie=yeye)[1]['plan']['under'] is None
