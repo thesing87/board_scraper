@@ -1639,7 +1639,7 @@ function updateMoveBtn(x, y, z) {
 }
 // 손가락은 조금 넉넉하게
 function pickMoveBtn(e) {
-  if (!moveLb.visible || curKey() == null || view === 'walk') return false;
+  if (!moveLb.visible || curKey() == null || (view === 'walk' && !sel())) return false;
   const r = moveEl.getBoundingClientRect(), pad = e.pointerType === 'mouse' ? 3 : 12;
   return r.width > 0 && e.clientX >= r.left - pad && e.clientX <= r.right + pad && e.clientY >= r.top - pad && e.clientY <= r.bottom + pad;
 }
@@ -1942,6 +1942,12 @@ el.addEventListener('wheel', e => { if (view !== 'walk') return; e.preventDefaul
 
 el.addEventListener('pointerdown', e => {
   // 걸어 보기: 마우스 오른쪽 끌기 = 몸과 함께 둘러보기, 왼쪽 끌기 = 3인칭이면 아바타 둘레로 카메라만 돌리기 (손가락은 위 walkTouch…). 그 밖에는 왼쪽 단추만
+  // 걸어 보기에서 고른 가구: ✥·↻ 고리를 누른 채 끌면 평면·3D와 똑같이 옮기고 돌림 (손가락도)
+  if (view === 'walk' && !drag && sel() && (e.pointerType !== 'mouse' || e.button === 0)) {
+    setNdc(e);
+    if (pickMoveBtn(e)) startMove(e); else if (pickGizmo()) startRot(e);
+    if (drag) { downAt = null; walkTap = null; return; }   // 손을 떼도 문 열기·고르기로 치지 않음
+  }
   if (view === 'walk' && e.pointerType === 'touch') { walkTouchDown(e); return; }
   if (drag || (e.pointerType === 'mouse' && (view === 'walk' ? e.button !== 0 && e.button !== 2 : e.button !== 0))) return;
   setNdc(e);
@@ -1954,15 +1960,16 @@ el.addEventListener('pointerdown', e => {
   const hk = pickHandle(e);
   if (hk) { startHandle(e, hk); return; }
   if (pickMoveBtn(e)) { startMove(e); return; }
-  if (pickGizmo()) {
-    const it = sel(), p = floorHit(); if (!p) return;
-    ctl().enabled = false; riders = ridersOf(it);
-    drag = { mode: 'rot', it, id: e.pointerId, a0: Math.atan2(p[0] - it.x, p[1] - it.z), r0: it.rot };
-    el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; hoverGizmo(true);
-    return;
-  }
+  if (pickGizmo()) { startRot(e); return; }
   // 그 밖에는 아무것도 하지 않음: 화면 돌리기·이동이 되고, 손을 떼면(누르기) 고름 (endDrag)
 });
+// ↻ 고리를 누른 채로 끌기 시작: 고른 가구를 돌림
+function startRot(e) {
+  const it = sel(), p = floorHit(); if (!it || !p) return;
+  ctl().enabled = false; riders = ridersOf(it);
+  drag = { mode: 'rot', it, id: e.pointerId, a0: Math.atan2(p[0] - it.x, p[1] - it.z), r0: it.rot };
+  el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; hoverGizmo(true);
+}
 // ✥를 누른 채로 끌기 시작: 고른 것을 손잡이와 함께 옮김
 function startMove(e) {
   const p = floorHit(); if (!p) return;
@@ -2047,7 +2054,12 @@ function onPtrMove(e) {
   if (wt.has(e.pointerId)) { walkTouchMove(e); return; }
   setNdc(e); lastMove = e;
   if (!drag) {
-    if (view === 'walk') { el.style.cursor = 'grab'; return; }
+    if (view === 'walk') {
+      const mb = pickMoveBtn(e), g = !mb && pickGizmo();
+      moveEl.classList.toggle('on', mb); hoverGizmo(g);
+      el.style.cursor = mb ? 'move' : g ? 'grab' : pickItem() ? 'pointer' : 'grab';
+      return;
+    }
     if (drawOn) { el.style.cursor = 'crosshair'; ghost.visible = false; return; }
     if (underMode) { underHover(); return; }
     if (roomOn) { roomHover(); return; }
@@ -2825,6 +2837,13 @@ addEventListener('keydown', e => {
     return;
   }
   if (view === 'walk') {
+    // 고른 가구: Esc 그만 고르기 · R 90° 돌리기 · Delete 빼기 (Q·E·방향키는 걷기 그대로)
+    if (sel()) {
+      const k = e.key.toLowerCase();
+      if (e.key === 'Escape') { select(null); return; }
+      if (k === 'r' && !e.repeat) { edit(o => rotate(o, 90)); return; }
+      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); del(); return; }
+    }
     if (e.key === 'Escape') { setView('3d'); return; }
     if (e.key.toLowerCase() === 'f' && !e.repeat) { toggleNearDoor(); return; }
     walk.keys.add(e.key.toLowerCase());
@@ -3687,7 +3706,15 @@ el.addEventListener('pointerup', e => {
   const t = walkTap; walkTap = null;
   if (!t || view !== 'walk' || t.id !== e.pointerId || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10 || performance.now() - t.t > 450) return;
   setNdc(e);
+  // 누른 곳의 가구 (보이는 것 중 가장 가까운 것): 문보다 앞에 있으면 가구를 고름
+  let item = null, itemD = Infinity;
+  for (const h of ray.intersectObjects(itemsG.children, true)) if (h.object.userData.itemId) {
+    let o = h.object, vis = true; while (o) { if (o.visible === false) vis = false; o = o.parent; }
+    if (vis) { item = S.items.find(i => i.id === h.object.userData.itemId) || null; itemD = h.distance; break; }
+  }
+  const pickIt = () => { if (item) { if (item.id !== selId) select(item.id); } else if (selId != null) select(null); };
   for (const h of ray.intersectObjects(walls, true)) {
+    if (h.distance > itemD) break;
     let o = h.object, key = null, wall = null;
     while (o) { if (o.userData.door) key = key || o.userData.door.key; if (walls.includes(o)) wall = o; o = o.parent; }
     if (key) {
@@ -3696,8 +3723,9 @@ el.addEventListener('pointerup', e => {
       else toast('문에 조금 더 가까이 가 주세요');
       return;
     }
-    if (!(wall && wall.userData.fadeOn)) return;   // 반쯤 비친 벽 너머는 계속 찾음
+    if (!(wall && wall.userData.fadeOn)) { if (selId != null) select(null); return; }   // 반쯤 비친 벽 너머는 계속 찾음
   }
+  pickIt();
 });
 
 // ───────── 되돌리기 판 · 화면 안내 ─────────
@@ -3742,7 +3770,7 @@ function setHint() {
     : tapeOn
     ?'<b>클릭</b> 시작점 → <b>클릭</b> 끝점 · <b>Shift</b> 가로·세로로만 · 벽·가구 모서리에 착 붙어요 · <b>Esc</b> 그만'
     : view === 'walk'
-    ? '<b>W A S D</b>·<b>조이스틱</b> 걷기 (끝까지 밀면 뛰기) · <b>← →</b> 돌기 · <b>F</b>·<b>🚪</b> 문 열기·닫기 · <span class="kbd-only"><b>끌기</b> 카메라 돌리기 · <b>오른쪽 끌기</b></span><span class="touch-only"><b>끌기</b> 방향 · <b>두 손가락 끌기</b> 카메라 돌리기 · <b>오므리기</b> 확대</span><span class="kbd-only"> 둘러보기 · <b>휠</b> 확대</span> · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
+    ? '<b>W A S D</b>·<b>조이스틱</b> 걷기 (끝까지 밀면 뛰기) · <b>← →</b> 돌기 · <b>F</b>·<b>🚪</b> 문 열기·닫기 · <b>가구 누르기</b> 고르기 → <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <span class="kbd-only"><b>끌기</b> 카메라 돌리기 · <b>오른쪽 끌기</b></span><span class="touch-only"><b>끌기</b> 방향 · <b>두 손가락 끌기</b> 카메라 돌리기 · <b>오므리기</b> 확대</span><span class="kbd-only"> 둘러보기 · <b>휠</b> 확대</span> · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
     : view === '3d'
     ? '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 이동 · 두 손가락 끌기 = 돌리기</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>'
     : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 이동</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>';
@@ -4477,7 +4505,7 @@ window.ledgerBack = () => {
   if (tapeOn) { setTapeMode(false); return true; }
   if (underMode) { setUnderMode(null); return true; }
   if (roomOn) { setRoomMode(false); return true; }
-  if (view === 'walk') { setView('3d'); return true; }
+  if (view === 'walk') { if (selId != null) select(null); else setView('3d'); return true; }
   if (selId != null || selOpen != null || selPart != null) { select(null); return true; }
   return false;
 };
