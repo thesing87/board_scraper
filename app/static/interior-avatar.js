@@ -18,6 +18,7 @@ const CLIP = { idle: 'Idle_A', walk: 'Walk_A', run: 'Runing_A', look: 'LookingAr
 const ONCE = new Set(['look', 'stretch', 'jump', 'fall']);   // 한 번 하고 멈춤 (나머지는 되풀이)
 export const EMOTES = [['look', '두리번'], ['stretch', '기지개'], ['jump', '점프'], ['pose', '포즈'], ['fall', '쓰러지기']];
 export const HEIGHT = 1.7;   // m, 아바타 키 (실제 성인 정도 · 문 높이 2.1m)
+const SLIM = 0.8, HEAD = 0.85;  // 만화 캐릭터를 사람 비율에 가깝게: 몸 폭·두께 80%, 머리 85% (작아진 만큼 키에 맞춰 몸이 길어짐)
 const API = '/api/ledger/interior';
 
 const loader = new GLTFLoader();
@@ -33,11 +34,13 @@ function loadChar(name) {
 function loadAnims() {
   return animsP || (animsP = loader.loadAsync(`/avatar/anims.glb?v=${V}`).then(g => g.animations));
 }
-// 캐릭터에 없는 뼈(Root·IK)의 움직임은 빼고 붙임
+// 캐릭터에 없는 뼈(Root·IK)의 움직임은 빼고 붙임. 머리 크기 움직임도 뺌 (줄여 둔 머리가 되돌아가지 않게)
 function clipsFor(model, clips) {
   const names = new Set(); model.traverse(o => names.add(o.name));
-  return clips.map(c => new THREE.AnimationClip(c.name, c.duration, c.tracks.filter(t => names.has(t.name.split('.')[0]))));
+  return clips.map(c => new THREE.AnimationClip(c.name, c.duration, c.tracks.filter(t => names.has(t.name.split('.')[0]) && t.name !== 'Head.scale')));
 }
+// 머리를 줄임 (동작을 붙이기 전에, 키를 재기 전에 한 번)
+function smallHead(model) { const h = model.getObjectByName('Head'); if (h) h.scale.multiplyScalar(HEAD); }
 function paint(model, hair) {
   model.traverse(o => {
     if (!o.isMesh) return;
@@ -64,7 +67,7 @@ async function setLook(av, look) {
   av.look = key; const n = ++av.loading;
   const [src, clips] = await Promise.all([loadChar(look.char), loadAnims()]);
   if (n !== av.loading) return;   // 그사이 또 바꿈
-  const model = cloneSkinned(src); paint(model, look.hair);
+  const model = cloneSkinned(src); paint(model, look.hair); smallHead(model);
   const wrap = new THREE.Group(); wrap.add(model);
   if (av.wrap) av.root.remove(av.wrap);
   av.wrap = wrap; av.root.add(wrap);
@@ -75,7 +78,7 @@ async function setLook(av, look) {
     model.updateMatrixWorld(true);
     const bb = new THREE.Box3().setFromObject(model, true); src.userData.scale = HEIGHT / Math.max(0.1, bb.max.y - bb.min.y);
   }
-  wrap.scale.setScalar(src.userData.scale);
+  wrap.scale.set(src.userData.scale * SLIM, src.userData.scale, src.userData.scale * SLIM);
 }
 function play(av, a, now) {
   av.a = a;
@@ -134,7 +137,7 @@ export function initAvatars(ctx) {
     const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 20);
     atlasTex(); const [clips] = await Promise.all([loadAnims(), atlasReady]);   // 그림이 오기 전에 찍으면 까맣게 나옴
     for (const b of charsEl.querySelectorAll('button')) {
-      const src = await loadChar(b.dataset.v), model = cloneSkinned(src); paint(model, '');
+      const src = await loadChar(b.dataset.v), model = cloneSkinned(src); paint(model, ''); smallHead(model); model.scale.set(SLIM, 1, SLIM);
       const mx = new THREE.AnimationMixer(model), idle = clipsFor(model, clips).find(c => c.name === CLIP.idle);
       if (idle) { mx.clipAction(idle).play(); mx.update(0.5); }
       sc.add(model); model.updateMatrixWorld(true);
