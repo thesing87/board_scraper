@@ -23,6 +23,7 @@
                 <span class="site-top-mark" style="background:#0E7490" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7v9H3z"></path><path d="M9 20v-5h6v5"></path></svg></span>
                 <h1>3D 인테리어</h1>
             </div>
+            <button id="navTg" class="nav-tg" type="button" aria-label="바로가기" aria-expanded="false">☰</button>
         </div>
         <nav class="site-nav" data-current="interior"></nav>
     </header>
@@ -247,10 +248,11 @@
     <div id="stage"></div>
     <div id="tools">
       <div class="seg"><button data-view="top">위에서 보기</button><button data-view="3d" class="on">3D 보기</button><button data-view="walk">걸어 보기</button></div>
-      <div class="seg"><button id="undoBtn" title="되돌리기 (Ctrl+Z)" disabled>↶ 되돌리기</button><button id="redoBtn" title="다시 하기 (Ctrl+Y)" disabled>↷</button></div>
-      <div class="seg"><button id="tapeBtn">📏 줄자</button><button id="tapeClr" class="hidden">지우기</button></div>
-      <div class="seg"><button id="roomBtn" title="방·복도 만들기·옮기기·크기">▦ 방 고치기</button><button id="drawBtn" title="바닥에서 끌어 칸막이 벽 그리기">▭ 벽 그리기</button></div>
-      <div class="seg"><span class="lb">격자</span>
+      <div class="seg"><button id="undoBtn" title="되돌리기 (Ctrl+Z)" aria-label="되돌리기" disabled>↶<span class="pc-only"> 되돌리기</span></button><button id="redoBtn" title="다시 하기 (Ctrl+Y)" aria-label="다시 하기" disabled>↷</button></div>
+      <button id="toolMore" class="seg more-tg" type="button" aria-label="도구 더 보기" aria-expanded="false">⋯</button>
+      <div class="seg more"><button id="tapeBtn">📏 줄자</button><button id="tapeClr" class="hidden">지우기</button></div>
+      <div class="seg more"><button id="roomBtn" title="방·복도 만들기·옮기기·크기">▦ 방 고치기</button><button id="drawBtn" title="바닥에서 끌어 칸막이 벽 그리기">▭ 벽 그리기</button></div>
+      <div class="seg more"><span class="lb">격자</span>
         <select id="grid"><option value="0">끔</option><option value="1">10mm</option><option value="5" selected>50mm</option><option value="10">100mm</option></select>
         <label class="ck"><input type="checkbox" id="magnet" checked>자석</label>
       </div>
@@ -258,7 +260,7 @@
     <div id="camBtns"><button id="cZin" title="확대" aria-label="확대">+</button><button id="cZout" title="축소" aria-label="축소">−</button><button id="cFit" title="집이 다 보이게" aria-label="집이 다 보이게">⤢</button><button id="cRot" title="90° 돌리기" aria-label="90도 돌리기">⟳</button></div>
     <div id="walkPad" class="hidden"><button id="walkCam" class="cam" type="button" title="1인칭·3인칭 바꾸기">3인칭</button><button data-k="f">▲</button><span></span><button data-k="tl">↺</button><button data-k="b">▼</button><button data-k="tr">↻</button></div>
     <div id="chatBox" class="chat">
-      <button id="chatHead" type="button" class="chat-head"><span id="chatWho">혼자 보는 중</span><em id="chatUnread"></em><i aria-hidden="true">▾</i></button>
+      <button id="chatHead" type="button" class="chat-head" aria-label="채팅"><span class="chat-ico" aria-hidden="true">💬</span><b id="chatN"></b><span id="chatWho">혼자 보는 중</span><em id="chatUnread"></em><i aria-hidden="true">▾</i></button>
       <ul id="chatLog" class="chat-log" aria-live="polite"></ul>
       <div id="emotes" class="chat-emo"></div>
       <form id="chatForm" class="chat-form" autocomplete="off"><input id="chatIn" maxlength="200" placeholder="채팅 (Enter)" aria-label="채팅"><button type="submit" class="primary">보내기</button></form>

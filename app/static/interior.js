@@ -1677,13 +1677,40 @@ function hoverGizmo(on) { gzMat.opacity = on ? 1 : 0.75; knobEl.classList.toggle
 // 화면을 누르고 있는 동안은 이름표를 흐리게: 손가락·마우스 아래 뒤 사물이 보이게
 el.addEventListener('pointerdown', () => tagEl.classList.add('faded'), true);
 for (const ev of ['pointerup', 'pointercancel']) el.addEventListener(ev, () => tagEl.classList.remove('faded'));
+// ───────── 걸어 보기 손가락: 한 손가락 끌기 = 방향 돌리기, 두 손가락 끌기 = 3인칭이면 아바타 둘레로 카메라만 돌리기, 오므리기·벌리기 = 확대·축소 ─────────
+const wt = new Map();   // 화면에 닿은 손가락 (pointerId → 자리)
+let wt2 = null;         // 두 손가락의 가운데·사이 거리
+function wtMid() { const [a, b] = [...wt.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; }
+function walkZoom(r) {  // r < 1 이면 가까이
+  if (AV && AV.isThird()) walk.zoom = clamp((walk.zoom || 1) * r, 0.45, 2.2);
+  else { persp.fov = clamp(persp.fov * r, 25, 80); persp.updateProjectionMatrix(); }
+}
+function walkTouchDown(e) {
+  if (wt.size >= 2) return;
+  wt.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { el.setPointerCapture(e.pointerId); } catch { /* 이미 뗀 손가락 */ }
+  if (wt.size === 2) wt2 = wtMid();
+}
+function walkTouchMove(e) {
+  const p = wt.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (wt.size === 1) { walk.yaw -= dx * 0.0045; walk.pitch = clamp(walk.pitch - dy * 0.0045, -1.2, 1.2); return; }
+  const m = wtMid(), mx = m.x - wt2.x, my = m.y - wt2.y;
+  if (AV && AV.isThird()) { walk.oy -= mx * 0.006; walk.op = clamp(walk.op - my * 0.006, -1.2 - walk.pitch, 1.2 - walk.pitch); }
+  else { walk.yaw -= mx * 0.0045; walk.pitch = clamp(walk.pitch - my * 0.0045, -1.2, 1.2); }
+  if (wt2.d > 20 && m.d > 20) walkZoom(wt2.d / m.d);
+  wt2 = m;
+}
+function walkTouchUp(e) { wt.delete(e.pointerId); wt2 = wt.size === 2 ? wtMid() : null; }
+el.addEventListener('wheel', e => { if (view !== 'walk') return; e.preventDefault(); walkZoom(e.deltaY > 0 ? 1.1 : 1 / 1.1); }, { passive: false });
+
 el.addEventListener('pointerdown', e => {
-  // 걸어 보기: 마우스 오른쪽 끌기 = 몸과 함께 둘러보기, 왼쪽 끌기·손가락 끌기 = 3인칭이면 아바타 둘레로 카메라만 돌리기
-  // (휴대폰 3인칭에서 몸은 ↺ ↻ 단추로 돌림, 1인칭에서는 손가락 끌기 = 둘러보기). 그 밖에는 왼쪽 단추만
+  // 걸어 보기: 마우스 오른쪽 끌기 = 몸과 함께 둘러보기, 왼쪽 끌기 = 3인칭이면 아바타 둘레로 카메라만 돌리기 (손가락은 위 walkTouch…). 그 밖에는 왼쪽 단추만
+  if (view === 'walk' && e.pointerType === 'touch') { walkTouchDown(e); return; }
   if (drag || (e.pointerType === 'mouse' && (view === 'walk' ? e.button !== 0 && e.button !== 2 : e.button !== 0))) return;
   setNdc(e);
   downAt = [e.clientX, e.clientY];
-  if (view === 'walk') { const orbit = (e.pointerType !== 'mouse' || e.button === 0) && AV && AV.isThird(); drag = { mode: orbit ? 'orbit' : 'look', id: e.pointerId, x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; return; }
+  if (view === 'walk') { const orbit = e.button === 0 && AV && AV.isThird(); drag = { mode: orbit ? 'orbit' : 'look', id: e.pointerId, x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; return; }
   if (tapeOn) return;
   if (underMode) { underDown(e); return; }
   if (roomOn) { roomDown(e); return; }
@@ -1780,6 +1807,7 @@ function moveTo(rx, rz) {
 }
 let lastMove = null;
 el.addEventListener('pointermove', e => {
+  if (wt.has(e.pointerId)) { walkTouchMove(e); return; }
   setNdc(e); lastMove = e;
   if (!drag) {
     if (view === 'walk') { el.style.cursor = 'grab'; return; }
@@ -1851,6 +1879,7 @@ el.addEventListener('wheel', e => {
   moveTo(...drag.last);
 }, { passive: false, capture: true });
 function endDrag(e) {
+  if (wt.has(e.pointerId)) { walkTouchUp(e); return; }
   if (lpFired) { lpFired = false; downAt = null; return; }  // 길게 눌러 메뉴를 연 손가락을 뗀 것
   if (drag && e.pointerId === drag.id) {
     if (drag.mode === 'look' || drag.mode === 'orbit') { drag = null; downAt = null; el.style.cursor = 'grab'; return; }
@@ -2010,7 +2039,7 @@ function fitTop() {
 function setView(v) {
   if (view === 'walk' && v !== 'walk') leaveWalk();
   const enter = v === 'walk' && view !== 'walk';
-  view = v; ctl3.enabled = v === '3d'; ctlT.enabled = v === 'top';
+  view = v; ctl3.enabled = v === '3d'; ctlT.enabled = v === 'top'; $('view').dataset.v = v;
   if (enter) { if (tapeOn) setTapeMode(false); if (roomOn) setRoomMode(false); if (underMode) setUnderMode(null); select(null); enterWalk(); }
   if ((v === 'walk') !== (side.dataset.walk === '1')) sheetWalk(v === 'walk');
   applyLook();
@@ -2019,6 +2048,13 @@ function setView(v) {
   setHint(); if (selPart != null) updateDims(); updateRoomUI();
 }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+// 휴대폰: 위 바로가기는 ☰ 안으로, 줄자·방 고치기·벽 그리기·격자는 ⋯ 안으로 (화면을 넓게)
+const byId = id => document.getElementById(id);
+function toggleOpen(btn, box, cls, on) { box.classList.toggle(cls, on); btn.setAttribute('aria-expanded', on ? 'true' : 'false'); }
+const siteTop = document.querySelector('.site-top');
+byId('navTg').onclick = e => { e.stopPropagation(); toggleOpen(byId('navTg'), siteTop, 'nav-open', !siteTop.classList.contains('nav-open')); };
+byId('toolMore').onclick = () => toggleOpen(byId('toolMore'), byId('tools'), 'more-open', !byId('tools').classList.contains('more-open'));
+document.addEventListener('pointerdown', e => { if (!siteTop.contains(e.target)) toggleOpen(byId('navTg'), siteTop, 'nav-open', false); }, true);
 new ResizeObserver(() => {
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
   renderer.setSize(w, h); labelR.setSize(w, h); aspect = w / h; composer.setSize(w, h);
@@ -3084,7 +3120,7 @@ function enterWalk() {
   walk.saved = { pos: persp.position.clone(), tgt: ctl3.target.clone() };
   const mine = AV && AV.myPos();   // 내 아바타가 서 있는 자리에서 걷기 시작
   const [x, z, yaw] = mine ? [mine.x, mine.z, mine.yaw] : spawnPoint();
-  [walk.x, walk.z] = walkResolve(x, z); walk.yaw = yaw; walk.pitch = -0.12; walk.oy = 0; walk.op = 0; walk.keys.clear();
+  [walk.x, walk.z] = walkResolve(x, z); walk.yaw = yaw; walk.pitch = -0.12; walk.oy = 0; walk.op = 0; walk.zoom = 1; wt.clear(); wt2 = null; walk.keys.clear();
   persp.fov = 70; persp.updateProjectionMatrix(); walkStep(0);
 }
 function leaveWalk() {
@@ -3140,7 +3176,7 @@ function setHint() {
     : tapeOn
     ?'<b>클릭</b> 시작점 → <b>클릭</b> 끝점 · <b>Shift</b> 가로·세로로만 · 벽·가구 모서리에 착 붙어요 · <b>Esc</b> 그만'
     : view === 'walk'
-    ? '<b>W A S D</b> 걷기 · <b>← →</b> 돌기 · <span class="kbd-only"><b>끌기</b> 카메라 돌리기 · <b>오른쪽 끌기</b></span><span class="touch-only"><b>끌기</b> 카메라 돌리기(3인칭) · <b>↺ ↻</b> 몸 돌리기 · 1인칭 <b>끌기</b></span> 둘러보기 · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
+    ? '<b>W A S D</b> 걷기 · <b>← →</b> 돌기 · <span class="kbd-only"><b>끌기</b> 카메라 돌리기 · <b>오른쪽 끌기</b></span><span class="touch-only"><b>끌기</b> 방향 · <b>두 손가락 끌기</b> 카메라 돌리기 · <b>오므리기</b> 확대</span><span class="kbd-only"> 둘러보기 · <b>휠</b> 확대</span> · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
     : view === '3d'
     ? '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 돌리기</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>'
     : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 이동</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>';
