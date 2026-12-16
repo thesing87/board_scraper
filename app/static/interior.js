@@ -3345,7 +3345,8 @@ function walkStep(dt) {
   const mx = fx * f + rx * r, mz = fz * f + rz * r, m = Math.hypot(mx, mz);
   if (m > 0) [walk.x, walk.z] = walkResolve(walk.x + mx / m * sp, walk.z + mz / m * sp);
   if (m > 0 && !(drag && drag.mode === 'orbit')) { const k = Math.exp(-dt * 2.5); walk.oy = Math.atan2(Math.sin(walk.oy), Math.cos(walk.oy)) * k; walk.op *= k; }
-  // 아바타가 있으면 걸음 자리에 서고, 3인칭이면 카메라를 아바타 뒤에 (벽에 막히면 당겨 옴)
+  // 아바타가 있으면 걸음 자리에 서고, 3인칭이면 카메라를 아바타 뒤에 (사이의 벽은 반쯤 비침)
+  walk.dt = dt;
   if (AV && AV.walkUpdate(walk, m > 0, K.has('shift'), persp, walls, S.room.h / 100)) return;
   persp.position.set(SX(walk.x), Math.min(1.6, S.room.h / 100 - 0.15), SZ(walk.z));
   persp.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');

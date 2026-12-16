@@ -91,6 +91,7 @@ function say(av, text) {
 // 사람마다 색 (잡고 있는 가구 테두리·이름표)
 const COLORS = ['#e8590c', '#7048e8', '#0ca678', '#d6336c', '#1c7ed6', '#f59f00', '#2b8a3e', '#ae3ec9'];
 export const colorOf = id => COLORS[Math.abs(id | 0) % COLORS.length];
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
 // ctx: { scene, SX, SZ, view(), spawn() → [x, z, 카메라 yaw], resolve(x, z) → 벽·가구를 비킨 [x, z], req, toast, el(id) }
@@ -283,6 +284,7 @@ export function initAvatars(ctx) {
   const camRay = new THREE.Raycaster(), tv = new THREE.Vector3(), cv = new THREE.Vector3();
   function frame(dt) {
     const walking = ctx.view() === 'walk';
+    if (faded.size && (!walking || !third)) clearFade();
     for (const av of people.values()) {
       if (!av.placed) continue;
       if (!av.mine) {
@@ -301,21 +303,53 @@ export function initAvatars(ctx) {
     me.x = walk.x; me.z = walk.z; me.yaw = walk.yaw; me.placed = true;   // 이 캐릭터들은 -z를 봄 = 카메라와 같은 쪽
     const busy = me.a !== 'idle' && me.a !== 'walk' && me.a !== 'run';
     if (moved) { if (busy) clearTimeout(emoteT); play(me, run ? 'run' : 'walk'); } else if (!busy) play(me, 'idle');
-    if (!third) return false;
+    if (!third) { if (faded.size) clearFade(); return false; }
     tv.set(ctx.SX(walk.x), Math.min(1.25, ceilH - 0.35), ctx.SZ(walk.z));
     // 세로로 긴 화면(휴대폰)은 좌우가 좁아 더 뒤에서
     const dist = 2.3 * (walk.zoom || 1) / Math.sqrt(Math.min(1, Math.max(0.4, cam.aspect))), cy = walk.yaw + (walk.oy || 0), pt = walk.pitch + (walk.op || 0), cp = Math.cos(pt);   // oy·op: 왼쪽 끌기로 카메라만 돌린 만큼
     cv.set(Math.sin(cy) * cp, -Math.sin(pt), Math.cos(cy) * cp).normalize();   // 카메라가 놓일 쪽 (보는 쪽의 반대)
+    // 카메라는 늘 제 거리에: 아바타와 카메라 사이에 있는 벽은 당겨 오지 않고 반쯤 비치게 (fadeWalls)
     camRay.set(tv, cv); camRay.far = dist;
-    const hit = camRay.intersectObjects(walls, true)[0];
-    const d = hit ? Math.max(0.2, hit.distance - 0.2) : dist;
-    cam.position.copy(tv).addScaledVector(cv, d);
-    // 뒤에 벽이 있어 가까이 와야 하면 그만큼 위로 올려 내려다봄, 그래도 머리에 붙으면 내 몸을 숨김
-    cam.position.y = Math.min(cam.position.y + (dist - d) * 0.25, ceilH - 0.08);
+    const wallSet = new Set(walls), between = new Set();
+    for (const h of camRay.intersectObjects(walls, true)) { let o = h.object; while (o && !wallSet.has(o)) o = o.parent; if (o) between.add(o); }
+    fadeWalls(between, walk.dt || 0.016);
+    cam.position.copy(tv).addScaledVector(cv, dist);
+    cam.position.y = clampN(cam.position.y, 0.25, ceilH - 0.08);
     camClose = cam.position.distanceTo(tv) < 0.75;
     cam.lookAt(tv.x, tv.y + 0.05, tv.z);
     return true;
   }
+  // 벽 반투명: 가리는 벽만 재질을 복제해 투명하게, 다 보이게 되면 원래 재질로 (복제한 것은 버림)
+  const faded = new Set();
+  const FADE = 0.22;
+  function setWallAlpha(w, a) {
+    if (a >= 0.995) {
+      if (!w.userData.fadeOn) return;
+      w.traverse(o => { if (o.userData.matOrig) { const c = o.material; (Array.isArray(c) ? c : [c]).forEach(m => m.dispose()); o.material = o.userData.matOrig; delete o.userData.matOrig; } });
+      w.userData.fadeOn = false; w.userData.fade = 1; faded.delete(w); return;
+    }
+    if (!w.userData.fadeOn) {
+      w.traverse(o => {
+        if (!o.isMesh || !o.material) return;
+        o.userData.matOrig = o.material;
+        const mk = m => { const c = m.clone(); c.transparent = true; c.depthWrite = false; c.userData.op0 = m.transparent ? m.opacity : 1; return c; };
+        o.material = Array.isArray(o.material) ? o.material.map(mk) : mk(o.material);
+      });
+      w.userData.fadeOn = true; faded.add(w);
+    }
+    w.userData.fade = a;
+    w.traverse(o => { if (o.userData.matOrig) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.opacity = m.userData.op0 * a; }); });
+  }
+  function fadeWalls(between, dt) {
+    const k = Math.min(1, dt * 10);
+    for (const w of between) if (!faded.has(w)) { w.userData.fade = 1; setWallAlpha(w, 0.99); }
+    for (const w of [...faded]) {
+      if (!w.parent) { faded.delete(w); continue; }   // 방을 다시 그려 없어진 벽
+      const tgt = between.has(w) ? FADE : 1, cur = w.userData.fade ?? 1;
+      setWallAlpha(w, cur + (tgt - cur) * k);
+    }
+  }
+  function clearFade() { for (const w of [...faded]) setWallAlpha(w, 1); }
   function setThird(on) { third = on; localStorage.setItem('interior_walkcam', on ? '3' : '1'); $('walkCam').textContent = on ? '3인칭' : '1인칭'; }
   $('walkCam').onclick = () => setThird(!third);
   setThird(third);
