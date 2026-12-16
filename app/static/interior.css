@@ -334,3 +334,32 @@ input[type=range] { padding: 0; border: 0; }
   #printSheet p { font: 9pt sans-serif; color: #555; }
   @page { margin: 10mm; }
 }
+
+/* 휴대폰 손가락 사용법 (처음 한 번) */
+#gesture { position: fixed; inset: 0; z-index: 70; background: rgba(15,20,30,.55); display: flex; align-items: flex-end; justify-content: center; padding: 12px; }
+#gesture.hidden { display: none; }
+.g-box { background: var(--surface, #fff); border-radius: 18px; padding: 18px 16px 14px; width: min(420px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,.3); animation: gUp .25s ease-out; }
+@keyframes gUp { from { transform: translateY(30px); opacity: 0; } }
+.g-box h2 { margin: 0 0 10px; font-size: 17px; }
+.g-box ul { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.g-box li { display: flex; gap: 12px; align-items: center; padding: 6px 4px; border-radius: 12px; }
+.g-box li + li { border-top: 1px solid var(--line, #eef0f3); }
+.g-box svg { width: 56px; height: 56px; flex: none; }
+.g-box b { display: block; font-size: 14px; }
+.g-box span { font-size: 12.5px; color: var(--text-2, #555); line-height: 1.45; }
+.g-box .ph { fill: #f1f5f9; stroke: #94a3b8; stroke-width: 2; }
+.g-box .f { fill: #2563eb; fill-opacity: .85; }
+.g-box .ar { fill: none; stroke: #2563eb; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.g-box .ring { fill: none; stroke: #2563eb; stroke-width: 2; stroke-dasharray: 4 3; }
+.g-box .g1 { animation: g1 2s ease-in-out infinite; }
+.g-box .g2 { animation: g2 2s ease-in-out infinite; transform-origin: 32px 34px; }
+.g-box .g3a { animation: g3a 2s ease-in-out infinite; }
+.g-box .g3b { animation: g3b 2s ease-in-out infinite; }
+@keyframes g1 { 0%, 100% { transform: translateX(-7px); } 50% { transform: translateX(7px); } }
+@keyframes g2 { 0%, 100% { transform: rotate(-18deg); } 50% { transform: rotate(18deg); } }
+@keyframes g3a { 0%, 100% { transform: translate(3px, -3px); } 50% { transform: translate(-5px, 5px); } }
+@keyframes g3b { 0%, 100% { transform: translate(-3px, 3px); } 50% { transform: translate(5px, -5px); } }
+@media (prefers-reduced-motion: reduce) { .g-box .g1, .g-box .g2, .g-box .g3a, .g-box .g3b, .g-box { animation: none; } }
+#gOk { width: 100%; padding: 11px; font-size: 15px; }
+.touch-guide { display: none; }
+@media (max-width: 760px), (pointer: coarse) { .touch-guide { display: block; } }

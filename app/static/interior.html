@@ -49,6 +49,7 @@
     </section>
     <div id="planExtra">
       <button id="resetBtn" style="width:100%">처음 예시로 되돌리기</button>
+      <button id="gAgain" type="button" class="touch-guide" style="width:100%;margin-top:8px">✋ 손가락 사용법 다시 보기</button>
       <p class="small">고치면 바로 서버에 저장돼요. 가계부 계정으로 들어온 사람 모두가 같은 도면을 함께 보고 고칠 수 있어요. 되돌리기도 저장돼요.</p>
     </div>
     </div>
@@ -281,6 +282,22 @@
     <p class="small">도면은 가계부 식구와 함께 써요. 처음이면 <a href="/ledger/">가계부</a>에서 가입을 요청해 주세요.</p>
     <p class="msg" id="authMsg" role="alert"></p>
   </form>
+</div>
+<div id="gesture" class="hidden" role="dialog" aria-modal="true" aria-labelledby="gTitle">
+  <div class="g-box">
+    <h2 id="gTitle">손가락으로 이렇게 움직여요</h2>
+    <ul>
+      <li><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="10" y="4" width="44" height="56" rx="7" class="ph"/><g class="g1"><circle cx="32" cy="34" r="7" class="f"/></g><path d="M18 34h-5m0 0 3-3m-3 3 3 3M46 34h5m0 0-3-3m3 3-3 3" class="ar"/></svg>
+        <div><b>한 손가락 끌기</b><span>3D 보기: 화면 옮기기<br>걸어 보기: 보는 방향 돌리기</span></div></li>
+      <li><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="10" y="4" width="44" height="56" rx="7" class="ph"/><g class="g2"><circle cx="25" cy="34" r="6" class="f"/><circle cx="39" cy="34" r="6" class="f"/></g><path d="M20 20a16 16 0 0 1 24 0m0 0-1-5m1 5-5 0" class="ar"/></svg>
+        <div><b>두 손가락 함께 끌기</b><span>화면 돌리기<br>(걸어 보기 3인칭: 카메라만 아바타 둘레로)</span></div></li>
+      <li><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="10" y="4" width="44" height="56" rx="7" class="ph"/><g class="g3a"><circle cx="26" cy="38" r="6" class="f"/></g><g class="g3b"><circle cx="38" cy="26" r="6" class="f"/></g><path d="M19 45l-4 4m0 0h4m-4 0v-4M45 19l4-4m0 0h-4m4 0v4" class="ar"/></svg>
+        <div><b>오므리기 · 벌리기</b><span>확대 · 축소</span></div></li>
+      <li><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="10" y="4" width="44" height="56" rx="7" class="ph"/><circle cx="32" cy="32" r="7" class="f"/><circle cx="32" cy="32" r="12" class="ring"/></svg>
+        <div><b>가구 누르기 · 길게 누르기</b><span>고르기 · 메뉴 (✥ 끌어 옮기기, ↻ 돌리기)</span></div></li>
+    </ul>
+    <button id="gOk" type="button" class="primary">알겠어요</button>
+  </div>
 </div>
 <div id="expView" class="hidden" role="dialog" aria-label="내보내기 미리보기">
   <div class="exp-box">

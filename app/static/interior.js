@@ -4043,6 +4043,14 @@ document.querySelectorAll('p.help').forEach(h => {
   h.before(b);
 });
 
+// ───────── 휴대폰: 손가락 사용법 (처음 한 번만, 이 기기에 기억 · 도면 탭에서 다시 보기) ─────────
+const GUIDE_KEY = 'interior_gesture_seen';
+function showGuide(on) { $('gesture').classList.toggle('hidden', !on); if (on) $('gOk').focus({ preventScroll: true }); }
+$('gOk').onclick = () => { storeSet(GUIDE_KEY, '1'); showGuide(false); };
+$('gesture').addEventListener('click', e => { if (e.target.id === 'gesture') $('gOk').click(); });
+$('gAgain').onclick = () => showGuide(true);
+if ((phoneMQ.matches || matchMedia('(pointer: coarse)').matches) && !storeGet(GUIDE_KEY, '')) setTimeout(() => showGuide(true), 600);
+
 // ───────── YeYe홈 앱 (1.55부터 '인테리어' 탭) ─────────
 // 위쪽 머리·바로가기는 앱 탭이 대신. 뒤로 버튼은 열린 것부터 닫고(메뉴·이름 칸·줄자·걸어 보기·고른 것), 닫을 게 없으면 앱이 홈 탭으로
 if (window.LedgerApp) document.documentElement.classList.add('in-app');
@@ -4050,6 +4058,7 @@ if (window.LedgerApp) document.documentElement.classList.add('in-app');
 window.appGesture = () => '';
 window.ledgerBack = () => {
   if (!expEl.classList.contains('hidden')) { expEl.classList.add('hidden'); return true; }
+  if (!$('gesture').classList.contains('hidden')) { $('gOk').click(); return true; }
   if (!ctxEl.classList.contains('hidden')) { hideCtx(); return true; }
   if (planMode) { planForm(null); return true; }
   if (tapeOn) { setTapeMode(false); return true; }
