@@ -106,6 +106,12 @@ button.danger { color: var(--bad); }
 .knob.dot { width: 16px; height: 16px; background: #fff; border: 2px solid #2563EB; }
 .knob.sq.on, .knob.dot.on { background: #2563EB; }
 @media (pointer: coarse) { .knob.sq, .knob.dot { width: 22px; height: 22px; } }
+/* 손가락: ✥·↻ 손잡이를 크게, 치수 글씨도 누르기 쉽게 (자리는 interior.js layoutHandles가 벌려 놓음) */
+@media (pointer: coarse), (max-width: 760px) {
+  .knob:not(.sq):not(.dot) { width: 40px; height: 40px; font-size: 21px; border-width: 3px; }
+  .move-knob { font-size: 20px; }
+  .dim { font-size: 12.5px; padding: 4px 9px; }
+}
 /* 고른 칸막이 벽 옆 단추 줄 */
 .ptb { pointer-events: auto; display: flex; gap: 4px; background: #fff; border: 1px solid #cbd5e1; border-radius: 9px; padding: 4px;
   box-shadow: 0 2px 8px rgba(0,0,0,.18); }

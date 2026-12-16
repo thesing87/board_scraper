@@ -1673,7 +1673,8 @@ const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floorPlane = new T
 let drag = null, riders = [], downAt = null;
 const el = renderer.domElement;
 ray.params.Line.threshold = 0.02;
-function setNdc(e) { const r = el.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam()); }
+let lastPtr = null;   // 마지막으로 누른 자리 (화면 px, 손가락이면 손잡이를 넉넉히)
+function setNdc(e) { lastPtr = { x: e.clientX, y: e.clientY, type: e.pointerType }; const r = el.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam()); }
 function pickItem() {
   const hits = ray.intersectObjects(itemsG.children, true);
   for (const h of hits) if (h.object.userData.itemId && h.object.visible !== false) {
@@ -1787,7 +1788,14 @@ function updateHover() {
   } else ghost.visible = false;
   el.style.cursor = g ? 'grab' : ph ? 'copy' : k ? 'pointer' : '';
 }
-function pickGizmo() { return gizmo.visible && ray.intersectObjects(gzParts, false).length > 0; }
+function pickGizmo() {
+  if (!gizmo.visible) return false;
+  if (lastPtr && knobLb.visible) {   // ↻ 단추: 화면에서 비켜 놓은 자리 그대로 (손가락은 둘레 12px 더)
+    const r = knobEl.getBoundingClientRect(), pad = lastPtr.type === 'mouse' ? 2 : 12;
+    if (r.width > 0 && lastPtr.x >= r.left - pad && lastPtr.x <= r.right + pad && lastPtr.y >= r.top - pad && lastPtr.y <= r.bottom + pad) return true;
+  }
+  return ray.intersectObjects(gzParts, false).length > 0;
+}
 function hoverGizmo(on) { gzMat.opacity = on ? 1 : 0.75; knobEl.classList.toggle('on', on); }
 
 // 화면을 누르고 있는 동안은 이름표를 흐리게: 손가락·마우스 아래 뒤 사물이 보이게
@@ -2208,7 +2216,50 @@ function loop() {
   roomLabels.forEach(o => (o.visible = view === 'top' && !roomOn));  // 방 고치는 중엔 방마다 크기가 보이니 집 전체 치수는 숨김 (+와 안 겹치게)
   roomNames.forEach(o => (o.visible = view === 'top' || (roomOn && view === '3d')));
   if (underMesh) underMesh.visible = underMesh.userData.ok && view !== 'walk';
-  draw(); labelR.render(scene, cam());
+  draw(); labelR.render(scene, cam()); layoutHandles();
+}
+
+// ───────── 휴대폰(손가락): 고른 가구의 ✥·↻ 손잡이와 치수 글씨가 겹치지 않게 화면 px로 벌려 놓음 ─────────
+// 가구가 화면에서 작으면 손잡이가 가구 위에 몰리므로 가운데에서 HANDLE_GAP px 밖으로 밀고, 치수 글씨는 손잡이·이름표·서로를 비킴
+const touchMQ = matchMedia('(pointer: coarse), (max-width: 760px)');
+const HANDLE_GAP = 58, HANDLE_R = 26, HANDLE_DIRS = [[0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
+const pv = new THREE.Vector3(), wv = new THREE.Vector3();
+function toScr(v, r) { pv.copy(v).project(cam()); return [(pv.x + 1) / 2 * r.width, (1 - pv.y) / 2 * r.height]; }
+function layoutHandles() {
+  const dimEls = dimLabels.map(l => l.element);
+  const reset = () => { for (const e of [moveEl, knobEl, tagEl, ...dimEls]) if (e.style.translate) e.style.translate = ''; };
+  const it = sel();
+  if (!touchMQ.matches || !it || view === 'walk' || !moveLb.visible) { reset(); return; }
+  const r = el.getBoundingClientRect(), [tx, ty, tz] = toScene(it), c = toScr(wv.set(tx, ty, tz), r);
+  const circles = [], boxes = [];
+  const push = (lb, e, def) => {
+    lb.getWorldPosition(wv); const p = toScr(wv, r);
+    let dx = p[0] - c[0], dy = p[1] - c[1], d = Math.hypot(dx, dy);
+    if (d < 1) { [dx, dy] = def; d = Math.hypot(dx, dy); }
+    const need = Math.max(d, HANDLE_GAP), nx = c[0] + dx / d * need, ny = c[1] + dy / d * need;
+    e.style.translate = `${Math.round(nx - p[0])}px ${Math.round(ny - p[1])}px`; circles.push([nx, ny, HANDLE_R + 4]);
+  };
+  push(moveLb, moveEl, [-1, 1]);
+  if (knobLb.visible) push(knobLb, knobEl, [1, 1]); else knobEl.style.translate = '';
+  // 이름표: 손잡이와 겹치면 위로
+  if (tag.visible) {
+    tag.getWorldPosition(wv); const p = toScr(wv, r), w = tagEl.offsetWidth / 2, h = tagEl.offsetHeight / 2;
+    let up = 0; for (const [x, y, rad] of circles) if (Math.abs(x - p[0]) < w + rad && Math.abs(y - (p[1] - up)) < h + rad) up = Math.max(up, (p[1] - y) + h + rad);
+    tagEl.style.translate = up ? `0 ${-Math.round(up)}px` : ''; boxes.push([p[0], p[1] - up, w + 2, h + 2]);
+  }
+  // 치수 글씨: 손잡이·이름표·앞에 놓은 치수와 겹치면 덜 겹치는 쪽으로 밀어 냄
+  dimLabels.forEach((l, i) => {
+    const e = dimEls[i]; if (!l.visible) { e.style.translate = ''; return; }
+    l.getWorldPosition(wv); const p = toScr(wv, r), w = e.offsetWidth / 2 + 2, h = e.offsetHeight / 2 + 2;
+    const obs = [...circles.map(([x, y, rad]) => [x, y, rad, rad]), ...boxes];
+    const hits = (ox, oy) => obs.some(([x, y, bw, bh]) => Math.abs(p[0] + ox - x) < w + bw && Math.abs(p[1] + oy - y) < h + bh);
+    let ox = 0, oy = 0;
+    if (hits(0, 0)) {   // 가까운 자리부터 둘레를 돌며 비는 곳 (위·아래 먼저)
+      found: for (let st = 1; st <= 10; st++) for (const [ux, uy] of HANDLE_DIRS) if (!hits(ux * st * 12, uy * st * 9)) { ox = ux * st * 12; oy = uy * st * 9; break found; }
+    }
+    e.style.translate = ox || oy ? `${Math.round(ox)}px ${Math.round(oy)}px` : '';
+    boxes.push([p[0] + ox, p[1] + oy, w, h]);
+  });
 }
 
 // ───────── 다른 사람이 잡고 있는 가구: 그 사람 색 테두리 + 이름표, 끄는 중이면 그 자리에 미리 보임 ─────────
