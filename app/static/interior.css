@@ -410,3 +410,9 @@ input[type=range] { padding: 0; border: 0; }
   @keyframes peekIn { from { opacity: 0; transform: translateX(-8px); } }
 }
 @media (prefers-reduced-motion: reduce) { .chat-peek { animation: none; } }
+/* 고른 바깥 벽: 누른 자리에 달 문·창 단추, 화면의 거리 표시 */
+.wbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+.wbtns button { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.wbtns button:last-child { grid-column: span 2; }
+.wbtns i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.wallAt { font-size: 11px; color: #1e40af; background: rgba(255,255,255,.92); border: 1px solid #93c5fd; padding: 1px 6px; border-radius: 6px; white-space: nowrap; pointer-events: none; }

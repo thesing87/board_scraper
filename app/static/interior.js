@@ -1548,6 +1548,7 @@ function buildRoom() {
   // 그림자 범위
   const R = Math.max(W, D) / 2 + 1;
   buildOutside();
+  if (selWall && !EDGE[selWall.key]) clearWallSel(); else drawWallSel();
   // 기본 그래픽은 해가 뒤쪽 창으로 들어오게 (방 안에 햇살 무늬)
   sun.position.set(-R * 0.55, R * 2.0 + 2.5, -R * 1.25);
   sun.target.position.set(0, 0, 0);
@@ -1783,6 +1784,33 @@ function pickOpening() {
   }
   return null;
 }
+// 바깥 벽을 가리키면 {key: 방 변, a: 변 시작에서 cm} (문·창문·칸막이·가구 등이 앞에 있으면 아님)
+// 위에서 보기는 벽이 화면에서 얇아, 바깥 벽 둘레 25cm 안을 눌러도 그 벽으로
+function pickWall() {
+  for (const h of ray.intersectObjects(roomG.children, true)) {
+    let o = h.object, vis = true; while (o) { if (o.visible === false) vis = false; o = o.parent; }
+    if (!vis || !h.object.isMesh) continue;
+    const u = h.object.userData, g = h.object.parent;
+    if (u.openId || u.partId) return null;
+    if (walls.includes(g) && g.userData.key) {
+      const e = EDGE[g.userData.key.split(':')[0]]; if (!e) return null;
+      return { key: e.key, a: Math.round(clamp(along([h.point.x * 100 + S.room.w / 2, h.point.z * 100 + S.room.d / 2], e), 0, e.len)) };
+    }
+    if (h.point.y > 0.05 && !u.ground && h.object.material && h.object.material.opacity !== 0) return null;
+    break;   // 바닥
+  }
+  if (view !== 'top') return null;
+  const p = floorHit(); if (!p) return null;
+  let best = null, bd = Infinity;
+  for (const e of EDGES) {
+    const a = along(p, e), out = -((p[0] - e.A[0]) * e.n[0] + (p[1] - e.A[1]) * e.n[1]);   // 벽 바깥쪽으로 떨어진 거리 (n은 방 안쪽)
+    if (out < -25 || out > WALL_T + 25) continue;
+    if (!e.segs.some(([s0, s1, id]) => id == null && a >= s0 && a <= s1)) continue;
+    const dd = Math.abs(out - WALL_T / 2);
+    if (dd < bd) { bd = dd; best = { key: e.key, a: Math.round(clamp(a, 0, e.len)) }; }
+  }
+  return best;
+}
 function pickPart() {
   for (const h of ray.intersectObjects(roomG.children, true)) {
     let o = h.object, vis = true; while (o) { if (o.visible === false) vis = false; o = o.parent; }
@@ -1861,7 +1889,9 @@ function updateHover() {
   if (hk) { hoverGizmo(false); ghost.visible = false; el.style.cursor = hk === 'door' ? 'grab' : 'ew-resize'; return; }
   const g = pickGizmo(); hoverGizmo(g);
   const it = pickItem(), op = !it && pickOpening(), pp = !it && !op && pickPart();
-  const k = it ? 'i' + it.id : op ? 'o' + op.id : pp ? 'p' + pp.id : pickOut() ? 't' : null;
+  const wh = !it && !op && !pp ? pickWall() : null;
+  if ((wh && wh.key) !== (hovWall && hovWall.key)) { hovWall = wh; drawWallSel(); }
+  const k = it ? 'i' + it.id : op ? 'o' + op.id : pp ? 'p' + pp.id : wh ? 'w' : pickOut() ? 't' : null;
   // 고른 막힌 칸막이 벽 위: 누르면 문이 생길 자리를 미리 보여 줌
   const ph = pp && pp.id === selPart && !pp.dw ? pickPartHit() : null;
   if (ph && ph.pt === pp) {
@@ -2136,7 +2166,7 @@ function endDrag(e) {
         if (pp.id !== selPart) selectPart(pp.id);
         else if (!pp.dw) { const h = pickPartHit(); addPartDoorAt(pp, h && h.pt === pp ? h.a : null); }  // 고른 막힌 벽을 한 번 더 누르면 그 자리에 문
       }
-      else { const tr = pickOut(); if (tr) { if (tr.id !== selOut) selectOut(tr.id); } else select(null); }
+      else { const w = pickWall(); if (w) selectWall(w); else { const tr = pickOut(); if (tr) { if (tr.id !== selOut) selectOut(tr.id); } else select(null); } }
     }
   }
   downAt = null;
@@ -2446,11 +2476,12 @@ $('aAdd').onclick = () => {
 
 function select(id) {
   if (id != null) { if (roomOn) setRoomMode(false); pickedTab('items'); }
+  clearWallSel();
   const had = selOpen != null || selPart != null, hadT = selOut != null; selId = id; selOpen = null; selPart = null; selOut = null;
   if (had) buildRoom(); else if (hadT) buildOutside();
   $('selPanel').classList.toggle('hidden', !sel()); $('openPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); $('outPanel').classList.add('hidden'); fillSel(); refresh();
 }
-function selectOpen(id) { if (id != null && roomOn) setRoomMode(false); selId = null; selOpen = id; selPart = null; selOut = null; if (id != null) pickedTab('open'); $('outPanel').classList.add('hidden'); $('selPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); $('openPanel').classList.toggle('hidden', !selO()); buildRoom(); fillOpen(); refresh(); }
+function selectOpen(id) { if (id != null && roomOn) setRoomMode(false); clearWallSel(); selId = null; selOpen = id; selPart = null; selOut = null; if (id != null) pickedTab('open'); $('outPanel').classList.add('hidden'); $('selPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); $('openPanel').classList.toggle('hidden', !selO()); buildRoom(); fillOpen(); refresh(); }
 function fillSel(posOnly) {
   const it = sel(); if (!it) return;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
@@ -2830,6 +2861,7 @@ addEventListener('keydown', e => {
     else if (e.key === 'Escape') select(null);
     return;
   }
+  if (selWall && e.key === 'Escape') { clearWallSel(); return; }
   const it = sel(); if (!it) return;
   const st = e.shiftKey ? 1 : (gridStep || 1);
   const mv = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
@@ -2858,8 +2890,69 @@ $('pAdd').onclick = () => {
 $('pDraw').onclick = () => setDraw(true);
 $('drawBtn').onclick = () => setDraw(!drawOn);
 // ───────── 바깥 나무 판 ─────────
+// ───────── 바깥 벽 고르기: 누른 자리에 문·창문 달기 ─────────
+let selWall = null, hovWall = null, wallSelG = null;   // {key, a}
+function clearWallSel() {
+  if (!selWall && !hovWall) return;
+  selWall = null; hovWall = null; $('wallPanel').classList.add('hidden'); drawWallSel();
+}
+function selectWall(w) {
+  if (roomOn) setRoomMode(false);
+  const had = selOpen != null || selPart != null, hadT = selOut != null;
+  selId = null; selOpen = null; selPart = null; selOut = null; selWall = w; pickedTab('open');
+  for (const id of ['selPanel', 'openPanel', 'partPanel', 'outPanel']) $(id).classList.add('hidden');
+  $('wallPanel').classList.remove('hidden');
+  if (had) buildRoom(); else { if (hadT) buildOutside(); drawWallSel(); }
+  fillWall(); refresh();
+}
+// 고른 벽(진한 파랑)·마우스 올린 벽(옅은 파랑)을 벽 위에 덧그리고, 누른 자리에 점과 거리
+function drawWallSel() {
+  if (!wallSelG) { wallSelG = new THREE.Group(); scene.add(wallSelG); }
+  disposeTree(wallSelG); wallSelG.clear();
+  const list = [[selWall, '#2563EB', 0.55]];
+  if (hovWall && !(selWall && selWall.key === hovWall.key)) list.push([hovWall, '#60A5FA', 0.35]);
+  for (const [w, col, op] of list) {
+    const e = w && EDGE[w.key]; if (!e) continue;
+    const H = roomH(e.room) / 100, mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    for (const [s0, s1, other] of e.segs) {
+      if (other != null) continue;
+      const mid = (s0 + s1) / 2, cx = e.A[0] + (e.horiz ? mid : 0) - e.n[0] * WALL_T / 2, cz = e.A[1] + (e.horiz ? 0 : mid) - e.n[1] * WALL_T / 2;
+      const m = new THREE.Mesh(new THREE.BoxGeometry((s1 - s0) / 100 + 0.03, H + 0.02, WALL_T / 100 + 0.03), mat);
+      m.position.set(SX(cx), H / 2, SZ(cz)); if (!e.horiz) m.rotation.y = Math.PI / 2; m.renderOrder = 6; wallSelG.add(m);
+    }
+  }
+  const e = selWall && EDGE[selWall.key]; if (!e) return;
+  const H = roomH(e.room) / 100, a = selWall.a, px = e.A[0] + (e.horiz ? a : 0) - e.n[0] * WALL_T / 2, pz = e.A[1] + (e.horiz ? 0 : a) - e.n[1] * WALL_T / 2;
+  for (const [r, col, y] of [[0.11, '#1D4ED8', 0.02], [0.07, '#ffffff', 0.03]]) {
+    const d = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.01, 32), new THREE.MeshBasicMaterial({ color: col, depthTest: false }));
+    d.position.set(SX(px), H + y, SZ(pz)); d.renderOrder = 9; wallSelG.add(d);
+  }
+  const lb = document.createElement('div'); lb.className = 'wallAt'; lb.textContent = `${e.horiz ? '왼쪽' : '뒤쪽'} 끝에서 ${mm(a)}`;
+  const o = new CSS2DObject(lb); o.position.set(SX(px - e.n[0] * 40), H, SZ(pz - e.n[1] * 40)); wallSelG.add(o);
+}
+function fillWall() {
+  const e = selWall && EDGE[selWall.key]; if (!e) return;
+  const open = e.segs.filter(s => s[2] == null).reduce((n, [a, b]) => n + b - a, 0), cnt = S.openings.filter(o => o.wall === e.key).length;
+  $('wTitle').textContent = e.name;
+  $('wInfo').textContent = `바깥 벽 · 길이 ${mm(open)} · 문·창 ${cnt}개`;
+  $('wAt').textContent = `누른 자리(${e.horiz ? '왼쪽' : '뒤쪽'} 끝에서 ${mm(selWall.a)})에 달기`;
+}
+(() => {
+  const box = $('wBtns');
+  for (const type of ['door', 'entry', 'window', 'sash', 'balcony']) {
+    const b = document.createElement('button'); b.type = 'button';
+    b.innerHTML = `<i style="background:${OPEN_COLOR[type]}"></i>`; b.append(OPEN[type].name);
+    b.onclick = () => {
+      if (!selWall) return;
+      const w = selWall, o = addOpening(w.key, type, w.a);   // 단 것을 고름 (✥로 옮기기)
+      if (o) toast(`${OPEN[type].name}을 달았어요 · ✥로 벽 따라 옮겨요`);
+    };
+    box.appendChild(b);
+  }
+})();
 function selectOut(id) {
   if (id != null && roomOn) setRoomMode(false);
+  clearWallSel();
   const had = selOpen != null || selPart != null;
   selId = null; selOpen = null; selPart = null; selOut = id; if (id != null) pickedTab('out');
   $('selPanel').classList.add('hidden'); $('openPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); $('outPanel').classList.toggle('hidden', !selT());
@@ -2902,6 +2995,7 @@ $('outReset').onclick = () => { S.outside = defaultOutside(); selectOut(null); }
 
 function selectPart(id) {
   if (id != null && roomOn) setRoomMode(false);
+  clearWallSel();
   selId = null; selOpen = null; selPart = id; selOut = null; if (id != null) pickedTab('parts');
   $('outPanel').classList.add('hidden'); $('selPanel').classList.add('hidden'); $('openPanel').classList.add('hidden'); $('partPanel').classList.toggle('hidden', !selP());
   buildRoom(); fillPart(); refresh();
