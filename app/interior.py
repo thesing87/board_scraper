@@ -5,9 +5,13 @@
 - 화면이 고칠 때마다 자동 저장. rev(고친 차례)를 함께 보내, 그사이 다른 사람이 먼저 고쳤으면 덮어쓰지 않고 알림 (InteriorConflict)
 - 이름·색·종류처럼 화면에 그대로 그리는 값은 정해진 모양만 받음 (다른 사람이 넣은 값이 화면에서 코드로 실행되지 않게)
 """
+import base64
 import json
 import math
 import re
+import secrets
+import threading
+import time
 
 from storage import _db, _now
 
@@ -39,6 +43,16 @@ JOINT_RE = re.compile(r'^\d{1,10}-\d{1,10}$')
 # 평면도 그림 (따라 그리기용 밑그림): 도면 JSON과 따로 저장 (고칠 때마다 다시 보내지 않게)
 UNDER_BYTES_MAX = 3 * 1024 * 1024
 UNDER_RE = re.compile(r'^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$')
+
+
+# 내보낸 그림 받기 (앱 웹뷰는 화면에서 만든 그림을 저장하지 못해, 서버에 잠깐 두고 10분짜리 열쇠 주소로 받게 함)
+EXPORT_BYTES_MAX = 6 * 1024 * 1024
+EXPORT_SECONDS = 600
+EXPORT_KEEP = 20                     # 한꺼번에 두는 그림 수 (넘으면 오래된 것부터 버림)
+EXPORT_RE = re.compile(r'^data:image/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$')
+EXPORT_NAME_BAD = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+_exports = {}                        # 열쇠 → (그림, 종류, 파일 이름, 끝나는 시각)
+_exports_lock = threading.Lock()
 
 
 class InteriorError(ValueError):
@@ -349,6 +363,36 @@ def edit(user, plan_id, ops, next_id=None):
             v = next((x for x in clean.get(k) or [] if x['id'] == i), None)
             out.append({'k': k, 'id': i, 'v': v})
     return {'rev': row['rev'] + 1, 'updated_at': now, 'nextId': clean['nextId'], 'ops': out[::-1], 'remap': remap}
+
+
+def make_export(user, img, name):
+    """내보낸 그림(data: URL, png·jpeg)을 10분 동안 둠 → {url}. 주소의 열쇠가 곧 허락 (앱이 바깥에서 받아 로그인 쿠키가 없음)"""
+    m = EXPORT_RE.fullmatch(img) if isinstance(img, str) and len(img) < EXPORT_BYTES_MAX * 4 // 3 + 100 else None
+    if not m:
+        raise InteriorError('그림이 너무 크거나 올바르지 않아요.')
+    data = base64.b64decode(m.group(2))
+    sig = b'\x89PNG\r\n\x1a\n' if m.group(1) == 'png' else b'\xff\xd8\xff'
+    if len(data) > EXPORT_BYTES_MAX or not data.startswith(sig):
+        raise InteriorError('그림이 너무 크거나 올바르지 않아요.')
+    ext = 'png' if m.group(1) == 'png' else 'jpg'
+    base = EXPORT_NAME_BAD.sub('', name if isinstance(name, str) else '').strip().rsplit('.', 1)[0][:60] or '인테리어'
+    key, now = secrets.token_urlsafe(18), time.time()
+    with _exports_lock:
+        for k in [k for k, v in _exports.items() if v[3] < now]:
+            del _exports[k]
+        while len(_exports) >= EXPORT_KEEP:
+            del _exports[min(_exports, key=lambda k: _exports[k][3])]
+        _exports[key] = (data, m.group(1), f'{base}.{ext}', now + EXPORT_SECONDS)
+    return {'url': f'/api/ledger/interior-dl/{key}.{ext}'}
+
+
+def export_file(key):
+    """열쇠 → (그림, 'png'|'jpeg', 파일 이름), 지났거나 없으면 None"""
+    with _exports_lock:
+        v = _exports.get(key)
+    if not v or v[3] < time.time():
+        return None
+    return v[0], v[1], v[2]
 
 
 def rename(user, plan_id, name):
