@@ -54,6 +54,7 @@ import android.widget.Toast;
  * 이 휴대폰만 숨길 수 있음 (페이지가 cardTab·setCardTab)
  * 1.55부터: 메모와 노래 사이에 '인테리어' 탭(/interior/, 방·가구 3D 배치 도면). 가계부 계정이면 누구나.
  * 탭이 아홉 칸이라 좁은 휴대폰에서는 탭 이름 글자가 칸에 맞게 작아짐
+ * 1.56부터: 인테리어 '사진으로 저장'(평면도·3D 화면)을 LedgerApp.download로 받아 휴대폰 '다운로드' 폴더에 (/api/ledger/interior-dl/…)
  * 1.30부터: 페이지 맨 위에서 아래로 끌어 놓으면 그 탭을 새로 읽음. 손가락을 댈 때 페이지의 window.appGesture(x, y)에 물어 봄
  * (창이 열렸거나 안쪽 스크롤 칸이 내려가 있으면 하지 않음). 1.30~1.49의 좌우로 밀어 탭 넘기기는 1.50에서 뺌
  */
@@ -317,7 +318,8 @@ public class MainActivity extends Activity implements Updater.Host {
     /** 가계부·메모 사진 받기인지 (같은 가계부 주소의 /api/ledger/photo/·memo-photo/) */
     private boolean photoUrl(String url) {
         return url != null && !pageOrigin.isEmpty()
-                && (url.startsWith(pageOrigin + "/api/ledger/photo/") || url.startsWith(pageOrigin + "/api/ledger/memo-photo/"));
+                && (url.startsWith(pageOrigin + "/api/ledger/photo/") || url.startsWith(pageOrigin + "/api/ledger/memo-photo/")
+                    || url.startsWith(pageOrigin + "/api/ledger/interior-dl/"));   // 인테리어 내보낸 그림 (1.56부터)
     }
 
     /** 사진 원본을 앱 안 화면의 로그인 그대로 받아 휴대폰 '다운로드' 폴더에 (1.51부터, PhotoSave) */

@@ -3997,18 +3997,21 @@ function showExport(cv, file, title) {
     expEl.classList.remove('hidden');
   }, 'image/png');
 }
+// 앱 버전 (주소창 꼬리 LedgerNotifyApp/1.56 → 1056). 1.55까지는 앱이 이 그림 주소를 받지 않아 저장이 안 됨
+const appVer = () => { const m = /LedgerNotifyApp\/(\d+)\.(\d+)/.exec(navigator.userAgent); return m ? +m[1] * 1000 + +m[2] : 0; };
 async function saveInApp() {
   const btn = $('expSave'); if (btn.dataset.busy) return;
+  const tip = $('expTip');
+  if (appVer() && appVer() < 1056) { tip.textContent = '앱을 새 버전(1.56)으로 업데이트하면 사진으로 저장할 수 있어요.'; tip.classList.remove('hidden'); return; }
   btn.dataset.busy = '1'; btn.textContent = '보내는 중…';
   let img = expCv.toDataURL('image/png');
   for (const q of [0.92, 0.8, 0.65]) if (img.length > 3.8e6) img = expCv.toDataURL('image/jpeg', q);   // 서버가 받는 한도(4MB) 안으로: 큰 3D 화면은 jpg로
   const r = await req(API, { action: 'export', img, name: expFile });
   delete btn.dataset.busy; btn.textContent = '저장';
-  const tip = $('expTip');
   if (r.status !== 200) { tip.textContent = r.status ? msgOf(r.data) : '연결이 끊겼어요. 잠시 뒤 다시 해 주세요.'; tip.classList.remove('hidden'); return; }
   const abs = new URL(r.data.url, location.href).href, app = window.LedgerApp;
   if (app && typeof app.download === 'function') { app.download(abs); tip.textContent = '휴대폰 \'다운로드\' 폴더에 저장해요. 알림에서 확인할 수 있어요.'; }
-  else { location.href = abs; tip.textContent = '앱을 새 버전(1.51 이상)으로 바꾸면 바로 저장돼요. 지금은 브라우저로 받아요.'; }
+  else { location.href = abs; tip.textContent = '앱을 새 버전(1.56)으로 바꾸면 바로 저장돼요. 지금은 브라우저로 받아요.'; }
   tip.classList.remove('hidden');
 }
 $('expSave').addEventListener('click', e => { if (inApp() && expCv) { e.preventDefault(); saveInApp(); } });
