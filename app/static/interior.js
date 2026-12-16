@@ -502,7 +502,7 @@ function fitToParts(q, useFace) {
   return moved;
 }
 // 방 바꾸기: fn이 방·안의 것을 고친 뒤, 좌표를 0부터로 맞추고 방 사이 벽을 다시 맞춤. 화면은 그대로 보이게 카메라도 같이 옮김
-// 새로 맞닿은 두 방 사이는 기본으로: 둘 다 트인 방(복도·현관·주방·거실)이면 트임, 아니면 문 (팬트리·드레스룸은 양문)
+// 새로 맞닿은 두 방 사이는 기본으로: 둘 다 트인 방(복도·현관·주방·거실)이면 트임, 아니면 문 없는 벽 (문은 방 사이 표시를 눌러 달기)
 function roomOp(fn, opt = {}) {
   const W0 = S.room.w, D0 = S.room.d, before = new Set(sharedEdgesOf(S.room.rooms).map(e => e.key));
   fn();
@@ -515,11 +515,6 @@ function roomOp(fn, opt = {}) {
   syncJoints();
   if (opt.fit && fitToParts(opt.fit, true)) syncJoints();
   computeEdges();
-  for (const k of fresh) {
-    const pt = S.parts.find(p => p.rj === k); if (!pt) continue;
-    const [a, b] = k.split('-').map(id => R.find(q => q.id === +id)), dbl = [a.kind, b.kind].some(x => x === 'pantry' || x === 'dress');
-    pt.dw = Math.min(dbl ? 120 : 90, pt.len - 10); pt.doff = null; pt.dk = 'door'; clampPart(pt); if (dbl) setDouble(pt, true);
-  }
   S.openings = S.openings.filter(o => EDGE[o.wall]);   // 뺀 방의 벽에 있던 것은 지움
   S.openings.forEach(clampOpening);
   S.parts.forEach(clampPart); S.items.forEach(clampInside);
@@ -2825,7 +2820,7 @@ addEventListener('keydown', e => {
 function partLabels(axis, a, b) { $(a).textContent = axis === 'v' ? '왼쪽 벽에서' : '뒷벽에서'; $(b).textContent = axis === 'v' ? '뒷벽에서' : '왼쪽 벽에서'; }
 function fillNewPart() {
   const v = $('pAxis').value === 'v'; partLabels($('pAxis').value, 'pAtL', 'pA0L');
-  $('pAt').value = Math.round((v ? S.room.w : S.room.d) / 2 - 5); $('pA0').value = 0; $('pLen').value = v ? S.room.d : S.room.w; $('pDw').value = 90;
+  $('pAt').value = Math.round((v ? S.room.w : S.room.d) / 2 - 5); $('pA0').value = 0; $('pLen').value = v ? S.room.d : S.room.w; $('pDw').value = 0;
 }
 $('pAxis').onchange = fillNewPart;
 $('pAdd').onclick = () => {
