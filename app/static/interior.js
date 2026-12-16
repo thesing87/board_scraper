@@ -2739,7 +2739,7 @@ $('rW').onchange = $('rD').onchange = () => {
   const q = selR(), c = { ...q, w: Math.round(clamp(num('rW', 50), 50, 4000)), d: Math.round(clamp(num('rD', 50), 50, 4000)) };
   const err = roomsOk(S.room.rooms.map(o => (o === q ? c : o)));
   if (err) { toast(err); fillRoom(); return; }
-  roomOp(() => { resizeOpenings(q, c); Object.assign(q, c); });
+  roomOp(() => { resizeOpenings(q, c); Object.assign(q, c); }, { fit: q });
 };
 // 천장·바닥·벽 색: 고른 방만 (집 기본값과 같으면 따로 두지 않음)
 $('rH').onchange = () => { const q = selR(); q.h = clamp(num('rH', 180), 180, 500); if (q.h === S.room.h) delete q.h; S.openings.forEach(clampOpening); S.parts.forEach(clampPart); buildRoom(); fillRoom(); refresh(); };
