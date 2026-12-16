@@ -285,14 +285,14 @@ export function initAvatars(ctx) {
     if (moved) { if (busy) clearTimeout(emoteT); play(me, run ? 'run' : 'walk'); } else if (!busy) play(me, 'idle');
     if (!third) return false;
     tv.set(ctx.SX(walk.x), Math.min(1.25, ceilH - 0.35), ctx.SZ(walk.z));
-    const dist = 2.3, cp = Math.cos(walk.pitch);
-    cv.set(Math.sin(walk.yaw) * cp, -Math.sin(walk.pitch), Math.cos(walk.yaw) * cp).normalize();   // 카메라가 놓일 쪽 (보는 쪽의 반대)
+    const dist = 2.3, cy = walk.yaw + (walk.oy || 0), pt = walk.pitch + (walk.op || 0), cp = Math.cos(pt);   // oy·op: 왼쪽 끌기로 카메라만 돌린 만큼
+    cv.set(Math.sin(cy) * cp, -Math.sin(pt), Math.cos(cy) * cp).normalize();   // 카메라가 놓일 쪽 (보는 쪽의 반대)
     camRay.set(tv, cv); camRay.far = dist;
     const hit = camRay.intersectObjects(walls, true)[0];
     const d = hit ? Math.max(0.2, hit.distance - 0.2) : dist;
     cam.position.copy(tv).addScaledVector(cv, d);
     // 뒤에 벽이 있어 가까이 와야 하면 그만큼 위로 올려 내려다봄, 그래도 머리에 붙으면 내 몸을 숨김
-    cam.position.y = Math.min(cam.position.y + (dist - d) * 0.45, ceilH - 0.08);
+    cam.position.y = Math.min(cam.position.y + (dist - d) * 0.25, ceilH - 0.08);
     camClose = cam.position.distanceTo(tv) < 0.75;
     cam.lookAt(tv.x, tv.y + 0.05, tv.z);
     return true;
@@ -305,6 +305,7 @@ export function initAvatars(ctx) {
     setPlan: id => { if (id !== esPlan) connect(id); },
     setMyLook: look => { if (!myLook && look) { myLook = look; markLook(); } },
     frame, walkUpdate,
+    isThird: () => third,
     myPos: () => (me && me.placed ? { x: me.x, z: me.z, yaw: me.yaw } : null),
     moved: () => sendNow(),
     emote,
