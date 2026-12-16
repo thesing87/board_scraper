@@ -30,6 +30,7 @@ button { font: inherit; font-size: 13px; border: 1px solid var(--border); backgr
 button:hover { background: var(--surface-muted); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 button.primary:hover { filter: brightness(1.08); }
+button.primary.placing { background: #DBEAFE; color: #1D4ED8; border: 2px solid var(--accent); }
 button.danger { color: var(--bad); }
 .warn { font-size: 12px; font-weight: 600; color: var(--bad); background: var(--bad-weak); padding: 2px 8px; border-radius: 99px; }
 .ok { font-size: 12px; font-weight: 600; color: var(--ok); }

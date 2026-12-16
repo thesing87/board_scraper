@@ -2053,6 +2053,7 @@ el.addEventListener('pointermove', onPtrMove);
 function onPtrMove(e) {
   if (wt.has(e.pointerId)) { walkTouchMove(e); return; }
   setNdc(e); lastMove = e;
+  if (!drag && placing) { if (e.pointerType === 'mouse') ghostTo(floorHit()); el.style.cursor = 'copy'; return; }
   if (!drag) {
     if (view === 'walk') {
       const mb = pickMoveBtn(e), g = !mb && pickGizmo();
@@ -2167,7 +2168,8 @@ function endDrag(e) {
     drag = null; riders = []; ctl().enabled = true; el.style.cursor = 'grab'; moveEl.classList.remove('on'); refresh(); fillSel();
   } else if (downAt && !drag && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 5) {
     setNdc(e);
-    if (tapeOn) tapeClick(e);
+    if (placing) placeTap();
+    else if (tapeOn) tapeClick(e);
     else if (underMode === 's1' || underMode === 's2') underTap();
     else if (roomOn || underMode) { /* 방 고르기는 누를 때 */ }
     else if (!pickGizmo()) {
@@ -2477,14 +2479,61 @@ function fillAdd() {
 $('aMode').onchange = () => { const dm = TYPES[aType.value].dims?.[$('aMode').value]; if (dm) { $('aD').value = dm.d; $('aH').value = dm.h; } };
 aType.onchange = fillAdd; fillAdd();
 const num = (id, min = 1) => Math.max(min, parseFloat($(id).value) || min);
-$('aAdd').onclick = () => {
+// 가구 넣기: 누르면 반투명 가구가 마우스 바닥 자리를 따라다니고, 바닥을 찍은 자리에 놓임 (휴대폰은 찍은 자리에 바로)
+// 놓기 전 가구는 도면(S.items)에 없음 → 저장·함께 고치기에 안 섞임. 메시만 id -1로
+let placing = null;   // { it, shown }
+const GHOST = -1;
+$('aAdd').onclick = () => { if (placing) endPlace(); else startPlace(); };
+function startPlace() {
   const t = TYPES[aType.value];
-  const it = { id: S.nextId++, type: aType.value, name: $('aName').value.trim() || t.name, w: num('aW'), d: num('aD'), h: t.flat ? 1 : num('aH'), color: $('aC').value, x: 0, z: 0, y: 0, rot: 0 };
+  const it = { id: GHOST, type: aType.value, name: $('aName').value.trim() || t.name, w: num('aW'), d: num('aD'), h: t.flat ? 1 : num('aH'), color: $('aC').value, x: S.room.w / 2, z: S.room.d / 2, y: 0, rot: 0 };
   if (t.modes) { it.mode = $('aMode').value; it.y = t.dims?.[it.mode]?.y || 0; }
   if (t.y) it.y = Math.max(0, Math.min(t.y, hMax() - it.h - 5));
-  S.items.push(it); findFree(it); buildItem(it); $('aName').value = '';
+  if (tapeOn) setTapeMode(false); if (roomOn) setRoomMode(false); if (drawOn) setDraw(false); if (underMode) setUnderMode(null);
+  select(null); riders = [];
+  placing = { it, shown: false };
+  buildItem(it);
+  const gg = meshes.get(GHOST);
+  gg.traverse(o => {   // 반투명 (재료는 다른 가구와 같이 쓰는 것일 수 있어 복사해서) · 눌러 고르는 대상에서 빠짐
+    if (!o.isMesh && !o.isLine) return;
+    o.userData.itemId = null;
+    if (o.parent === gg.userData.plate) return;
+    if (o.material.alphaMap === blobTex) { o.visible = false; return; }   // 바닥 그림자 얼룩은 놓은 뒤에만
+    o.material = Array.isArray(o.material) ? o.material.map(m => ghostMat(m)) : ghostMat(o.material);
+    o.castShadow = false;
+  });
+  ghostSync();
+  $('aAdd').textContent = '놓을 자리 찍기… (Esc 그만)'; $('aAdd').classList.add('placing');
+  setHint();
+  toast(touchMQ.matches ? `바닥을 찍으면 그 자리에 ‘${it.name}’을 놓아요` : `‘${it.name}’을 놓을 자리를 찍어 주세요 · R 90°${view === 'walk' ? '' : ' · Q E 15°'} · Esc 그만`);
+}
+function ghostMat(m) { const c = m.clone(); c.transparent = true; c.opacity = Math.min(c.opacity ?? 1, 0.55); c.depthWrite = false; return c; }
+function ghostSync() {
+  const pl = placing, g = pl && meshes.get(GHOST); if (!g) return;
+  syncItem(pl.it); g.visible = pl.shown;
+  const it = pl.it, isBad = outside(it) || partHit(it) || live().some(o => overlap(it, o));
+  const p = g.userData.plate, col = isBad ? '#DC2626' : '#2563EB';
+  p.visible = true; p.children[0].material.color.set(col); p.children[0].material.opacity = isBad ? 0.3 : 0.2; p.children[1].material.color.set(col);
+}
+// 마우스(또는 찍은 곳) 바닥 자리로: 옮길 때처럼 격자·벽·가구에 착 붙음
+function ghostTo(p) {
+  if (!placing || !p) return;
+  placing.p = p; place(placing.it, p[0], p[1]); placing.shown = inRoom(p); ghostSync();
+}
+function ghostTurn(d) { if (!placing) return; turn(placing.it, d, []); if (placing.p) ghostTo(placing.p); else ghostSync(); }
+function placeTap() {
+  const p = floorHit();
+  if (!inRoom(p)) { toast('방 안을 찍어 주세요'); return; }
+  ghostTo(p);
+  const it = placing.it; endPlace();
+  it.id = S.nextId++; S.items.push(it); buildItem(it); $('aName').value = '';
   select(it.id);
-};
+}
+function endPlace() {
+  if (!placing) return;
+  dropMesh(GHOST); placing = null;
+  $('aAdd').textContent = '넣기'; $('aAdd').classList.remove('placing'); setHint();
+}
 
 function select(id) {
   if (id != null) { if (roomOn) setRoomMode(false); pickedTab('items'); }
@@ -2835,6 +2884,13 @@ addEventListener('keydown', e => {
     else if (k === 'v' && clip && view !== 'walk') { e.preventDefault(); pasteAt(null); }
     else if (k === 'd' && sel()) { e.preventDefault(); $('dupBtn').click(); }
     return;
+  }
+  // 가구 놓기 중: Esc 그만 · R 90° · Q E 15° (걸어 보기에서는 Q E가 몸 돌리기라 R만)
+  if (placing) {
+    const k = e.key.toLowerCase();
+    if (e.key === 'Escape') { endPlace(); return; }
+    if (k === 'r' && !e.repeat) { ghostTurn(90); return; }
+    if ((k === 'q' || k === 'e') && view !== 'walk') { ghostTurn(k === 'q' ? 15 : -15); return; }
   }
   if (view === 'walk') {
     // 고른 가구: Esc 그만 고르기 · R 90° 돌리기 · Delete 빼기 (Q·E·방향키는 걷기 그대로)
@@ -3706,6 +3762,7 @@ el.addEventListener('pointerup', e => {
   const t = walkTap; walkTap = null;
   if (!t || view !== 'walk' || t.id !== e.pointerId || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10 || performance.now() - t.t > 450) return;
   setNdc(e);
+  if (placing) { placeTap(); return; }
   // 누른 곳의 가구 (보이는 것 중 가장 가까운 것): 문보다 앞에 있으면 가구를 고름
   let item = null, itemD = Infinity;
   for (const h of ray.intersectObjects(itemsG.children, true)) if (h.object.userData.itemId) {
@@ -3759,7 +3816,9 @@ $('undoBtn').onclick = undo; $('redoBtn').onclick = redo;
 $('tapeBtn').onclick = () => setTapeMode(!tapeOn);
 $('tapeClr').onclick = clearTapes;
 function setHint() {
-  $('hint').innerHTML = underMode === 'move'
+  $('hint').innerHTML = placing
+    ? `<b>${touchMQ.matches ? '바닥 찍기' : '클릭'}</b> 그 자리에 놓기 · <b>R</b> 90°${view === 'walk' ? '' : ' · <b>Q E</b> 15°'} · 벽·가구에 착 붙음 · <b>Esc</b>${view === 'walk' ? '' : '·<b>오른쪽 클릭</b>'} 그만`
+    : underMode === 'move'
     ? '<b>끌기</b> 평면도 그림 옮기기 · <b>Esc</b> 그만'
     : underMode
     ? `<b>${underMode === 's1' ? '첫 점' : '둘째 점'} 누르기</b> 그림 위 길이를 아는 두 점 (예: 거실 벽 양 끝) → 실제 길이 넣기 · <b>Esc</b> 그만`
@@ -3919,6 +3978,7 @@ el.addEventListener('contextmenu', e => {
   if (Date.now() - lastTouchT < 1500) return;  // 휴대폰 길게 누르기는 아래에서 따로 처리
   if (view === 'walk' || drag) return;
   if (rcAt && Math.hypot(e.clientX - rcAt[0], e.clientY - rcAt[1]) > 5) return;  // 오른쪽으로 끌어 화면을 옮긴 거면 메뉴 없음
+  if (placing) { endPlace(); return; }   // 가구 놓기 중 오른쪽 클릭 = 그만
   setNdc(e); showCtx(e.clientX, e.clientY, ctxItems());
 });
 
