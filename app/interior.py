@@ -277,4 +277,5 @@ def delete(user, plan_id):
     with _db() as conn, conn:
         conn.execute("DELETE FROM interior_plans WHERE id = ?", (_id(plan_id),))
         conn.execute("DELETE FROM interior_unders WHERE plan_id = ?", (plan_id,))
+        conn.execute("DELETE FROM interior_chat WHERE plan_id = ?", (plan_id,))
     return {}

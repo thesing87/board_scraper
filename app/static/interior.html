@@ -32,7 +32,7 @@
     <div id="sheetHead">
       <div id="sheetGrip" role="button" tabindex="0" aria-label="설정 칸 높이 바꾸기"><i></i></div>
       <div id="sheetTabs" role="tablist">
-        <button data-t="plan" role="tab">도면</button><button data-t="room" role="tab">방<em class="tc" id="tcRoom"></em></button><button data-t="items" role="tab">가구<em class="tc" id="tcItems"></em></button><button data-t="open" role="tab">문·창<em class="tc" id="tcOpen"></em></button><button data-t="parts" role="tab">벽<em class="tc" id="tcParts"></em></button><button data-t="out" role="tab">바깥<em class="tc" id="tcOut"></em></button>
+        <button data-t="plan" role="tab">도면</button><button data-t="room" role="tab">방<em class="tc" id="tcRoom"></em></button><button data-t="items" role="tab">가구<em class="tc" id="tcItems"></em></button><button data-t="open" role="tab">문·창<em class="tc" id="tcOpen"></em></button><button data-t="parts" role="tab">벽<em class="tc" id="tcParts"></em></button><button data-t="out" role="tab">바깥<em class="tc" id="tcOut"></em></button><button data-t="me" role="tab">나<em class="tc" id="avCount"></em></button>
       </div>
     </div>
     <div id="planBar">
@@ -51,6 +51,18 @@
     </div>
     </div>
     <div id="sideBody">
+
+    <section data-tab="me" class="card">
+      <h3>내 아바타</h3>
+      <div id="avChars" class="av-grid"></div>
+      <div class="av-lb">머리색</div>
+      <div id="avHair" class="av-sw"></div>
+      <p class="small help">고르면 바로 저장돼요. <b>걸어 보기</b>에서 내 아바타로 집 안을 돌아다녀요(1인칭·3인칭은 오른쪽 아래 단추). 같은 도면을 보고 있는 식구의 아바타도 움직이는 대로 보이고, 아래 채팅 창으로 이야기할 수 있어요. 캐릭터: RG Poly Cartoon City (CC0)</p>
+    </section>
+    <section data-tab="me" class="card">
+      <h3>지금 이 도면을 보는 사람</h3>
+      <ul id="avPeople" class="av-people"></ul>
+    </section>
 
     <section data-tab="room" class="card">
       <h3>방 · 복도 <span id="rTot" class="small" style="margin:0"></span></h3>
@@ -244,7 +256,13 @@
       </div>
     </div>
     <div id="camBtns"><button id="cZin" title="확대" aria-label="확대">+</button><button id="cZout" title="축소" aria-label="축소">−</button><button id="cFit" title="집이 다 보이게" aria-label="집이 다 보이게">⤢</button><button id="cRot" title="90° 돌리기" aria-label="90도 돌리기">⟳</button></div>
-    <div id="walkPad" class="hidden"><span></span><button data-k="f">▲</button><span></span><button data-k="tl">↺</button><button data-k="b">▼</button><button data-k="tr">↻</button></div>
+    <div id="walkPad" class="hidden"><button id="walkCam" class="cam" type="button" title="1인칭·3인칭 바꾸기">3인칭</button><button data-k="f">▲</button><span></span><button data-k="tl">↺</button><button data-k="b">▼</button><button data-k="tr">↻</button></div>
+    <div id="chatBox" class="chat">
+      <button id="chatHead" type="button" class="chat-head"><span id="chatWho">혼자 보는 중</span><em id="chatUnread"></em><i aria-hidden="true">▾</i></button>
+      <ul id="chatLog" class="chat-log" aria-live="polite"></ul>
+      <div id="emotes" class="chat-emo"></div>
+      <form id="chatForm" class="chat-form" autocomplete="off"><input id="chatIn" maxlength="200" placeholder="채팅 (Enter)" aria-label="채팅"><button type="submit" class="primary">보내기</button></form>
+    </div>
     <div id="conflict" class="conflict hidden" role="alert">다른 사람이 이 도면을 먼저 고쳤어요.
       <button id="cfLoad">그 사람 것 불러오기</button><button id="cfKeep" class="primary">내 것으로 덮어쓰기</button></div>
     <div id="hint"><b>끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 (Shift 1°씩) · <b>끄는 중 휠</b> 15° · <b>R</b> 90° · <b>Delete</b> 삭제 · 빈 곳 끌기 = 화면 이동 · 오른쪽 끌기 = 돌리기</div>

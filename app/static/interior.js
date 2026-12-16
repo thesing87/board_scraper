@@ -12,6 +12,8 @@ import { EffectComposer } from '/vendor/three/addons/postprocessing/EffectCompos
 import { RenderPass } from '/vendor/three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '/vendor/three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from '/vendor/three/addons/postprocessing/OutputPass.js';
+import { initAvatars } from '/interior-avatar.js';
+let AV = null;   // 아바타 · 함께 보기 · 채팅 (interior-avatar.js), 맨 아래에서 붙임
 
 // ───────── 가구 종류 (기본 치수 cm) ─────────
 const TYPES = {
@@ -2027,6 +2029,7 @@ function loop() {
   if (view !== 'walk' && camKeys.size) camKeyStep(dt);
   ctl().update();
   if (view === 'walk') walkStep(dt);
+  if (AV) AV.frame(dt);
   if (ceilM) ceilM.visible = view === 'walk';
   const low = Math.min(1, 0.14 / (S.room.h / 100)), cp = cam().position, ch = Math.hypot(cp.x, cp.z) || 1;
   const partNear = Math.min(S.room.w, S.room.d) / 100 * 0.25;
@@ -3063,11 +3066,18 @@ function walkResolve(x, z) {
   }
   return [x, z];
 }
-function enterWalk() {
-  walk.saved = { pos: persp.position.clone(), tgt: ctl3.target.clone() };
+// 처음 설 자리: 현관(없으면 문) 안쪽, 방 안을 보며. [x, z(cm), 카메라 yaw]
+function spawnPoint() {
   let x = S.room.w / 2, z = S.room.d / 2, yaw = 0;
   const door = S.openings.find(o => o.type === 'entry') || S.openings.find(o => o.type === 'door') || S.openings.find(o => PASS.includes(o.type));
   if (door && EDGE[door.wall]) { const g = wallGeo(door.wall), p = g.p(door.off + door.w / 2); x = p[0] + g.n[0] * 70; z = p[1] + g.n[1] * 70; yaw = Math.atan2(-g.n[0], -g.n[1]); }
+  [x, z] = walkResolve(x, z);
+  return [x, z, yaw];
+}
+function enterWalk() {
+  walk.saved = { pos: persp.position.clone(), tgt: ctl3.target.clone() };
+  const mine = AV && AV.myPos();   // 내 아바타가 서 있는 자리에서 걷기 시작
+  const [x, z, yaw] = mine ? [mine.x, mine.z, mine.yaw] : spawnPoint();
   [walk.x, walk.z] = walkResolve(x, z); walk.yaw = yaw; walk.pitch = -0.12; walk.keys.clear();
   persp.fov = 70; persp.updateProjectionMatrix(); walkStep(0);
 }
@@ -3084,6 +3094,8 @@ function walkStep(dt) {
   const sp = (K.has('shift') ? 280 : 140) * dt, fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw), rx = Math.cos(walk.yaw), rz = -Math.sin(walk.yaw);
   const mx = fx * f + rx * r, mz = fz * f + rz * r, m = Math.hypot(mx, mz);
   if (m > 0) [walk.x, walk.z] = walkResolve(walk.x + mx / m * sp, walk.z + mz / m * sp);
+  // 아바타가 있으면 걸음 자리에 서고, 3인칭이면 카메라를 아바타 뒤에 (벽에 막히면 당겨 옴)
+  if (AV && AV.walkUpdate(walk, m > 0, K.has('shift'), persp, walls, S.room.h / 100)) return;
   persp.position.set(SX(walk.x), Math.min(1.6, S.room.h / 100 - 0.15), SZ(walk.z));
   persp.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
 }
@@ -3371,6 +3383,7 @@ async function boot() {
   if (status !== 200) { setSaveState('bad', status ? '불러오지 못했어요' : '연결이 안 돼요'); return; }
   $('auth').classList.add('hidden');
   plan.list = data.plans;
+  if (AV) AV.setMyLook(data.avatar);
   if (!plan.list.length) {
     // 처음: 예시 방을 '우리 집'으로 저장해 둠
     const r = await req(API, { action: 'add', name: '우리 집', data: exampleState() });
@@ -3404,6 +3417,7 @@ function loadPlan(p) {
   if (view === 'walk') setView('3d');
   clearTapes(); computeEdges(); fillRoom(); fillNewPart(); buildRoom(); rebuildAll(); refresh(); fit3d(); updUndo();
   renderPlans(); setSaveState('ok', '저장됨');
+  if (AV) AV.setPlan(p.id);   // 이 도면을 보는 사람들과 함께 보기
   if (newOut || converted) queueSave();  // 옛 도면을 방 목록으로 바꿨으면 바로 저장
 }
 function renderPlans() {
@@ -3481,6 +3495,7 @@ function setSideTab(t) {
   if (t === 'plan' && !phoneMQ.matches) t = 'items';  // PC는 도면 탭 대신 맨 위 도면 줄
   if (side.dataset.tab === t) return;
   sideTab = t; side.dataset.tab = t; storeSet('interior_tab', t);
+  if (AV) AV.onTab(t);
   document.querySelectorAll('#sheetTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('sideBody').scrollTop = 0;
 }
@@ -3564,5 +3579,6 @@ window.ledgerBack = () => {
   if (selId != null || selOpen != null || selPart != null) { select(null); return true; }
   return false;
 };
+AV = initAvatars({ scene, SX: v => SX(v), SZ: v => SZ(v), view: () => view, spawn: spawnPoint, resolve: walkResolve, req, toast, el: $ }); AV.onTab(sideTab);
 computeEdges(); fillRoom(); fillNewPart(); setView('3d'); applyLook(); buildRoom(); rebuildAll(); refresh(); fit3d(); updUndo(); loop();
 boot();

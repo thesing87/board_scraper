@@ -566,6 +566,22 @@ def _create_schema(conn):
             img        TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
+        -- 인테리어 아바타 (interior_live.py): 사람마다 하나, look은 {char, hair} JSON
+        CREATE TABLE IF NOT EXISTS interior_avatars (
+            user_id    INTEGER PRIMARY KEY,
+            look       TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        -- 인테리어 함께 보기 채팅 (도면마다 최근 것만 남김). name은 보낸 때의 이름
+        CREATE TABLE IF NOT EXISTS interior_chat (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            plan_id    INTEGER NOT NULL,
+            user_id    INTEGER,
+            name       TEXT NOT NULL,
+            text       TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_interior_chat_plan ON interior_chat(plan_id, id);
         -- 보낼 휴대폰 알림 (새 메모·체크리스트를 다 끝냄). 알림 스레드가 보내고 지움
         CREATE TABLE IF NOT EXISTS memo_outbox (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,

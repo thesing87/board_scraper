@@ -103,6 +103,7 @@ import stock_market
 import ledger_push
 import memo
 import interior
+import interior_live
 import cards
 import karaoke
 import apt_trades
@@ -232,6 +233,7 @@ STATIC_FILES = {
     '/interior/': ('interior.html', 'text/html; charset=utf-8'),
     '/interior.js': ('interior.js', 'application/javascript; charset=utf-8'),
     '/interior.css': ('interior.css', 'text/css; charset=utf-8'),
+    '/interior-avatar.js': ('interior-avatar.js', 'application/javascript; charset=utf-8'),
     # 모든 페이지 공통 바로가기 메뉴
     '/nav.js': ('nav.js', 'application/javascript; charset=utf-8'),
     # 가계부·메모 사진 (원본 올리기·크게 보기 확대·받기)
@@ -532,6 +534,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
             elif self.VENDOR_RE.fullmatch(pure_path):
                 self._serve_vendor(pure_path)
+            elif self.AVATAR_RE.fullmatch(pure_path):
+                self._serve_avatar(self.AVATAR_RE.fullmatch(pure_path))
             elif pure_path in ('/index.html/board', '/index.html/board/'):
                 # DDNS_URL에 index.html이 붙어 있을 때 보낸 예전 알림 링크 (#post-ID는 브라우저가 그대로 넘겨 줌)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/board/'})
@@ -753,6 +757,52 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self.end_headers()
             return
         self._serve_static(os.path.relpath(path, STATIC_DIR), 'application/javascript; charset=utf-8')
+
+    # 인테리어 아바타 파일 (app/static/avatar/: 캐릭터 GLB·동작·같이 쓰는 그림). 파일은 바뀌지 않으니 오래 보관 (바꾸면 화면이 ?v=를 올림)
+    AVATAR_RE = re.compile(r'/avatar/([A-Za-z0-9_]{1,40})\.(glb|png)')
+
+    def _serve_avatar(self, match):
+        path = os.path.join(STATIC_DIR, 'avatar', f'{match.group(1)}.{match.group(2)}')
+        if not os.path.isfile(path):
+            self.send_response(404)
+            self.end_headers()
+            return
+        with open(path, 'rb') as f:
+            content = f.read()
+        self._send_body(200, content, 'model/gltf-binary' if match.group(2) == 'glb' else 'image/png',
+                        cache_control='public, max-age=2592000')
+
+    def _interior_live(self, user, query):
+        """인테리어 함께 보기 (SSE): plan=도면 id. 처음에 hello(들어와 있는 사람·지난 채팅), 그 뒤 join·move·look·leave·chat.
+        보낼 게 없으면 PING초마다 빈 줄을 보내 끊긴 연결을 알아챔"""
+        plan_id = query.get('plan', [''])[0]
+        try:
+            conn, hello = interior_live.HUB.join(user, int(plan_id) if plan_id.isdigit() else -1)
+        except interior.InteriorError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        try:
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Accel-Buffering', 'no')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers()
+            out = self.wfile
+            out.write(b'retry: 3000\n')
+            ev = ('hello', hello)
+            while ev is not None:
+                if ev is False:
+                    out.write(b': ping\n\n')
+                else:
+                    out.write(f'event: {ev[0]}\ndata: {json.dumps(ev[1], ensure_ascii=False)}\n\n'.encode('utf-8'))
+                out.flush()
+                ev = conn.next(interior_live.PING)
+        except OSError:
+            pass
+        finally:
+            interior_live.HUB.leave(conn)
+            self.close_connection = True
 
     def _serve_image(self, rel):
         """수집할 때 저장한 글 이미지 (images.py). 같은 주소의 파일은 바뀌지 않으므로 브라우저가 오래 보관하게 함"""
@@ -1557,10 +1607,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             # 3D 인테리어: 도면 목록, id가 있으면 그 도면 (방·가구 JSON)
             plan_id = query.get('id', [''])[0]
             try:
-                self._send_data(200, {'user': user, 'plans': interior.plans(),
+                self._send_data(200, {'user': user, 'plans': interior.plans(), 'avatar': interior_live.get_look(user),
                                       **({'plan': interior.get(int(plan_id))} if plan_id.isdigit() else {})})
             except interior.InteriorError as e:
                 self._send_json(404, False, f'❌ {e}')
+        elif pure_path == '/api/ledger/interior/live':
+            self._interior_live(user, query)
         elif pure_path == '/api/ledger/memo':
             # 메모 탭: 지금 메모(또는 view=past 지난 메모)·사람들
             self._send_data(200, {'user': user, **memo.state(user, query.get('view', [''])[0] == 'past')})
@@ -2133,7 +2185,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_interior(self):
         """3D 인테리어 도면 (interior.py): {action: add {name, data} · save {id, data, rev, force} (rev가 다르면 409, force면 덮어씀)
-        · rename {id, name} · delete {id} · under {id, img: data URL | null} (평면도 그림)}"""
+        · rename {id, name} · delete {id} · under {id, img: data URL | null} (평면도 그림)}
+        · 함께 보기 (interior_live.py): avatar {look} · move {id, x, z, yaw, a} · chat {id, text}"""
         user = self._ledger_user()
         if not user:
             return
@@ -2145,6 +2198,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             'rename': lambda: interior.rename(user, pid, b.get('name')),
             'delete': lambda: interior.delete(user, pid),
             'under': lambda: interior.set_under(user, pid, b.get('img')),
+            # 함께 보기: 내 아바타 꾸밈 {look: {char, hair}} · 움직임 {id, x, z(cm), yaw, a(동작)} · 채팅 {id, text}
+            'avatar': lambda: interior_live.HUB.set_look(user, b.get('look')),
+            'move': lambda: interior_live.HUB.move(user, pid, b),
+            'chat': lambda: interior_live.HUB.chat(user, pid, b.get('text')),
         }
         fn = handlers.get(action)
         if not fn:
@@ -2152,6 +2209,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         try:
             result = fn()
+            if action == 'delete':
+                interior_live.HUB.close_plan(pid)
         except interior.InteriorConflict as e:
             self._send_json(409, False, f'❌ {e}')
             return

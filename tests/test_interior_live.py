@@ -1,0 +1,198 @@
+"""인테리어 함께 보기 (interior_live.py): 아바타 꾸밈 저장, /api/ledger/interior/live(SSE)로 같은 도면을 보는 사람의
+들어옴·움직임·꾸밈·채팅·나감을 받음. 로그인이 있어야 하고, 들어와 있지 않으면 움직임·채팅을 받지 않음. 아바타 파일은 /avatar/ 아래 GLB·PNG만"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: F401  (경로)
+import tempfile, threading, socket, json, queue, http.client, urllib.request, urllib.error, time
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
+    os.environ[name] = ''
+import storage, web_server, ledger, interior, interior_live
+interior_live.PING = 0.3   # 끊긴 연결을 빨리 알아채게
+
+storage.init_db()
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = f'http://127.0.0.1:{port}'
+API = '/api/ledger/interior'
+
+
+def call(path, body=None, cookie=''):
+    r = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None,
+                               method='POST' if body is not None else 'GET',
+                               headers={'Content-Type': 'application/json', 'Cookie': cookie})
+    try:
+        with urllib.request.urlopen(r) as res:
+            return res.status, json.loads(res.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b'{}')
+
+
+def status(path):
+    try:
+        with urllib.request.urlopen(BASE + path) as res:
+            return res.status, res.headers.get('Content-Type'), len(res.read())
+    except urllib.error.HTTPError as e:
+        return e.code, None, 0
+
+
+def login(name, password):
+    r = urllib.request.Request(BASE + '/api/ledger/session', data=json.dumps({'action': 'login', 'name': name, 'password': password}).encode(),
+                               method='POST', headers={'Content-Type': 'application/json'})
+    with urllib.request.urlopen(r) as res:
+        return (res.headers.get('Set-Cookie') or '').split(';')[0]
+
+
+class Live:
+    """SSE 연결 하나: 받은 소식을 (event, data)로 줄 세움"""
+    def __init__(self, plan_id, cookie):
+        self.c = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+        self.c.request('GET', f'{API}/live?plan={plan_id}', headers={'Cookie': cookie})
+        self.sock = self.c.sock
+        self.res = self.c.getresponse()
+        self.q = queue.Queue()
+        if self.res.status == 200:
+            threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        ev, data = None, None
+        try:
+            for raw in self.res:
+                line = raw.decode('utf-8').rstrip('\n')
+                if line.startswith('event: '):
+                    ev = line[7:]
+                elif line.startswith('data: '):
+                    data = json.loads(line[6:])
+                elif line == '' and ev:
+                    self.q.put((ev, data))
+                    ev, data = None, None
+        except (OSError, ValueError):
+            pass
+
+    def get(self, want):
+        """want 소식이 올 때까지 (다른 소식은 건너뜀)"""
+        end = time.time() + 5
+        while time.time() < end:
+            ev, data = self.q.get(timeout=end - time.time())
+            if ev == want:
+                return data
+        raise AssertionError(f'{want} 소식이 안 옴')
+
+    def close(self):
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass          # 서버가 먼저 끊음
+        self.sock.close()
+
+
+# ---- 아바타 파일: /avatar/ 아래 캐릭터·동작·그림만, 오래 보관
+st, ct, n = status('/avatar/Character_1_2_2.glb')
+assert st == 200 and ct == 'model/gltf-binary' and n > 10000
+assert status('/avatar/atlas.png')[:2] == (200, 'image/png') and status('/avatar/anims.glb')[0] == 200
+for name in interior_live.CHARS:
+    assert status(f'/avatar/{name}.glb')[0] == 200, name
+for bad in ('/avatar/nope.glb', '/avatar/../web_server.py', '/avatar/%2e%2e/x.glb', '/avatar/Character_1_2_2.js'):
+    assert status(bad)[0] == 404, bad
+assert status('/vendor/three/addons/loaders/GLTFLoader.js')[0] == 200 and status('/vendor/three/addons/utils/SkeletonUtils.js')[0] == 200
+
+# ---- 로그인 없으면 거절
+assert call(f'{API}/live?plan=1')[0] == 401
+assert call(API, {'action': 'avatar', 'look': {'char': 'Character_1_2_2', 'hair': ''}})[0] == 401
+
+admin = login('임기범', 'Secr3t!')
+ledger.signup('예예', 'pw1234')
+ledger.approve(next(p['id'] for p in ledger.people()['pending'] if p['name'] == '예예'))
+yeye = login('예예', 'pw1234')
+PLAN = {'room': {'w': 400, 'd': 350, 'h': 240, 'floor': 'oak', 'wall': '#f3ede4', 'shape': 'rect', 'cut': {'pos': 'fr', 'w': 150, 'd': 120, 'off': None}},
+        'nextId': 1, 'openings': [], 'items': [], 'parts': []}
+pid = call(API, {'action': 'add', 'name': '우리 집', 'data': PLAN}, admin)[1]['plan']['id']
+
+# ---- 아바타: 처음엔 정해 준 일상 캐릭터, 고르면 저장, 정해진 캐릭터·색만
+look = call(API, cookie=yeye)[1]['avatar']
+assert look['char'] in interior_live.EVERYDAY and look['hair'] == '', look
+st, r = call(API, {'action': 'avatar', 'look': {'char': 'PoliceMan_A_4_1', 'hair': '#AA3300'}}, yeye)
+assert st == 200 and r['look'] == {'char': 'PoliceMan_A_4_1', 'hair': '#aa3300'}, r
+assert call(API, cookie=yeye)[1]['avatar'] == {'char': 'PoliceMan_A_4_1', 'hair': '#aa3300'}
+for bad in ({'char': '../x', 'hair': ''}, {'char': 'Character_1_2_2', 'hair': 'red'}, {'char': 'Character_1_2_2', 'hair': '#12345'},
+            {'char': 'Character_1_2_2', 'hair': 3}, 'x', None):
+    assert call(API, {'action': 'avatar', 'look': bad}, yeye)[0] == 400, bad
+
+# ---- 들어와 있지 않으면 움직임·채팅 안 받음, 없는 도면은 거절
+assert call(API, {'action': 'move', 'id': pid, 'x': 10, 'z': 10, 'yaw': 0, 'a': 'idle'}, yeye)[0] == 400
+assert call(API, {'action': 'chat', 'id': pid, 'text': '안녕'}, yeye)[0] == 400
+assert call(f'{API}/live?plan=9999', cookie=yeye)[0] == 400 and call(f'{API}/live?plan=x', cookie=yeye)[0] == 400
+
+# ---- 함께 보기: 예예가 들어오고, 기범이 들어오면 서로 보임
+a = Live(pid, yeye)
+assert a.res.status == 200 and a.res.getheader('Content-Type').startswith('text/event-stream')
+h = a.get('hello')
+assert h['me'] == ledger.user_for_token(yeye.split('=', 1)[1])['id'] and [p['name'] for p in h['people']] == ['예예'] and h['chat'] == []
+assert call(API, {'action': 'move', 'id': pid, 'x': 120, 'z': 80.5, 'yaw': 1.2, 'a': 'walk'}, yeye)[0] == 200
+b = Live(pid, admin)
+h = b.get('hello')
+people = {p['name']: p for p in h['people']}
+assert set(people) == {'예예', '임기범'} and people['예예']['pos'] == {'x': 120, 'z': 80.5, 'yaw': 1.2, 'a': 'walk'}
+assert people['예예']['look']['char'] == 'PoliceMan_A_4_1'
+j = a.get('join')
+assert j['name'] == '임기범' and j['pos'] is None
+
+# 움직임: 다른 사람에게만, 틀린 값은 거절
+assert call(API, {'action': 'move', 'id': pid, 'x': 200, 'z': 100, 'yaw': -0.5, 'a': 'run'}, admin)[0] == 200
+m = a.get('move')
+assert (m['x'], m['z'], m['a']) == (200, 100, 'run')
+for bad in ({'x': 'a', 'z': 1}, {'x': 1, 'z': 1, 'a': 'dance'}, {'x': 1e9, 'z': 1}, {'x': True, 'z': 1}):
+    assert call(API, {'action': 'move', 'id': pid, **bad}, admin)[0] == 400, bad
+
+# 꾸밈을 바꾸면 들어와 있는 사람에게 알림
+time.sleep(0.1)
+assert call(API, {'action': 'avatar', 'look': {'char': 'Character_Z_4', 'hair': ''}}, admin)[0] == 200
+assert a.get('look')['look']['char'] == 'Character_Z_4'
+
+# 채팅: 모두에게(보낸 사람 포함), 공백은 하나로·길이 제한, 빈 말은 거절, 너무 빨리 보내면 거절
+st, r = call(API, {'action': 'chat', 'id': pid, 'text': '  소파는   여기 <b>어때</b>  '}, admin)
+assert st == 200 and r['chat']['text'] == '소파는 여기 <b>어때</b>', r
+assert a.get('chat')['text'] == '소파는 여기 <b>어때</b>' and b.get('chat')['name'] == '임기범'
+assert call(API, {'action': 'chat', 'id': pid, 'text': '또'}, admin)[0] == 400       # 0.4초 안에 또
+time.sleep(0.5)
+assert call(API, {'action': 'chat', 'id': pid, 'text': '   '}, admin)[0] == 400
+st, r = call(API, {'action': 'chat', 'id': pid, 'text': '가' * 500}, yeye)
+assert st == 200 and len(r['chat']['text']) == interior_live.CHAT_LEN
+# 다시 들어오면 지난 채팅을 받음
+c = Live(pid, yeye)
+assert [x['name'] for x in c.get('hello')['chat']] == ['임기범', '예예']
+c.close()
+
+# 나감: 같은 사람의 다른 창이 남아 있으면 나가지 않음, 마지막 창이 닫히면 leave
+time.sleep(0.3)
+assert call(API, {'action': 'move', 'id': pid, 'x': 50, 'z': 60, 'yaw': 0, 'a': 'idle'}, yeye)[0] == 200
+a.close()
+assert b.get('leave')['id'] == ledger.user_for_token(yeye.split('=', 1)[1])['id']
+assert call(API, {'action': 'move', 'id': pid, 'x': 50, 'z': 60, 'yaw': 0, 'a': 'idle'}, yeye)[0] == 400
+# 다시 들어오면 마지막 자리
+a = Live(pid, yeye)
+me = next(p for p in a.get('hello')['people'] if p['name'] == '예예')
+assert (me['pos']['x'], me['pos']['z']) == (50, 60), me
+
+# 채팅은 도면마다 최근 것만 남김
+with storage._db() as conn, conn:
+    conn.executemany("INSERT INTO interior_chat(plan_id, user_id, name, text, created_at) VALUES(?, 1, 'x', 't', '2026')", [(pid,)] * 250)
+time.sleep(0.5)
+assert call(API, {'action': 'chat', 'id': pid, 'text': '끝'}, yeye)[0] == 200
+with storage._db() as conn:
+    assert conn.execute("SELECT COUNT(*) FROM interior_chat WHERE plan_id = ?", (pid,)).fetchone()[0] == interior_live.CHAT_KEEP
+
+# 도면을 지우면 연결이 끊기고 채팅도 지움
+pid2 = call(API, {'action': 'add', 'name': '둘째', 'data': PLAN}, admin)[1]['plan']['id']
+assert call(API, {'action': 'delete', 'id': pid}, admin)[0] == 200
+end = time.time() + 5
+while time.time() < end and any(c.plan == pid for c in interior_live.HUB.conns):
+    time.sleep(0.05)
+assert not any(c.plan == pid for c in interior_live.HUB.conns)
+with storage._db() as conn:
+    assert conn.execute("SELECT COUNT(*) FROM interior_chat").fetchone()[0] == 0
+b.close()
+print('test_interior_live OK')
