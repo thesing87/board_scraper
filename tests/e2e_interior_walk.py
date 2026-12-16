@@ -95,6 +95,11 @@ try:
     push(0, -60, 2)
     p2 = pos()
     assert p2['z'] < 140, p2
+    # 열린 문짝(경첩 x 75에서 안쪽 방으로 선 판)에도 부딪힘: 왼쪽으로 밀어도 문짝 앞에서 멈춤
+    push(-60, 0, 1.5)
+    p2b = pos()
+    assert 95 < p2b['x'] < 105, p2b
+    push(0, -40, 0.3)   # 다시 앞을 봄 (아래 '되돌아가기'가 카메라 쪽 = +z가 되게)
     # 문을 F 키로 닫으면 다시 막힘: 되돌아가려 해도 칸막이 앞에서 멈춤
     ActionChains(d).send_keys('f').perform()
     time.sleep(0.5)

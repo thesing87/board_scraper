@@ -3364,6 +3364,30 @@ function closedDoorRects() {
   }
   return rs;
 }
+// 열린 문짝 자리: 경첩에서 열리는 쪽으로 벽과 직각으로 선 얇은 판 (두께 LEAF_T). 걸어 보기에서 벽처럼 막음
+const LEAF_T = 4, LEAF_IN = 5;   // cm, 문짝 두께 · 문틀만큼 경첩이 안쪽
+function openLeafRects() {
+  const rs = [];
+  // (hx, hz): 경첩 자리(벽 면), (nx, nz): 열리는 쪽, len: 문짝 길이
+  const leaf = (hx, hz, nx, nz, len) => {
+    const ex = hx + nx * len, ez = hz + nz * len, t = LEAF_T / 2;
+    rs.push(nx ? { x0: Math.min(hx, ex), x1: Math.max(hx, ex), z0: hz - t, z1: hz + t } : { x0: hx - t, x1: hx + t, z0: Math.min(hz, ez), z1: Math.max(hz, ez) });
+  };
+  for (const pt of S.parts) {
+    if (!pLeaf(pt) || !openDoors.has('p' + pt.id)) continue;
+    const cs = pt.dside > 0 ? pt.at + pt.t : pt.at, [nx, nz] = pXZ(pt, 0, pt.dside), a0 = pt.a0 + pt.doff + LEAF_IN, a1 = pt.a0 + pt.doff + pt.dw - LEAF_IN;
+    const hinges = pt.dd ? [a0, a1] : [pt.dlo ? a0 : a1], len = (a1 - a0) / hinges.length;
+    for (const a of hinges) { const [hx, hz] = pXZ(pt, a, cs); leaf(hx, hz, nx, nz, len); }
+  }
+  for (const o of S.openings) {
+    if (!DOORISH.includes(o.type) || !openDoors.has('o' + o.id)) continue;
+    const g = wallGeo(o.wall); if (!g) continue;
+    const out = o.swing === 'out', n = out ? [-g.n[0], -g.n[1]] : g.n, a0 = o.off + LEAF_IN, a1 = o.off + o.w - LEAF_IN;
+    const hinges = o.dd ? [a0, a1] : [hingeAtEnd1(o) ? a1 : a0], len = (a1 - a0) / hinges.length;
+    for (const a of hinges) { const p = g.p(a); leaf(p[0] - (out ? g.n[0] * WALL_T : 0), p[1] - (out ? g.n[1] * WALL_T : 0), n[0], n[1], len); }
+  }
+  return rs;
+}
 // 걸어 보기에서 열고 닫을 수 있는 문: [{key, x, z (문 가운데, cm), w}]
 function doorList() {
   const out = [];
@@ -3376,7 +3400,7 @@ function doorList() {
   return out;
 }
 function walkResolve(x, z) {
-  const doorRs = view === 'walk' ? closedDoorRects() : [];
+  const doorRs = view === 'walk' ? [...closedDoorRects(), ...openLeafRects()] : [];
   for (let k = 0; k < 3; k++) {
     x = clamp(x, RAD, S.room.w - RAD); z = clamp(z, RAD, S.room.d - RAD);
     for (const r of [...solids(), ...doorRs]) { const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, q = pushBox(x - cx, z - cz, (r.x1 - r.x0) / 2, (r.z1 - r.z0) / 2); if (q) { x = cx + q[0]; z = cz + q[1]; } }
