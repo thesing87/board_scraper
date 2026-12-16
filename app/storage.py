@@ -623,7 +623,7 @@ def _create_schema(conn):
             updated_at   TEXT NOT NULL
         );
         -- 카드 결제: 가계부 확인 대기함의 대표 알림을 옮겨 둠 (확정해 대기함에서 지워져도 남음). assigned: 직접 고른 카드
-        -- (NULL 알림 이름대로, 0 카드 없음), excluded: 실적에서 빼기 (NULL 설정대로, 0 넣기, 1 빼기), discarded: 대기함에서 버림
+        -- (NULL 알림 이름대로, 0 카드 없음), excluded: 실적에서 빼기 (NULL 설정대로, 0 넣기, 1 빼기), discarded: 대기함에서 버림 (가계부에서만 빠지고 실적에는 셈)
         CREATE TABLE IF NOT EXISTS card_payments (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
@@ -1274,11 +1274,12 @@ def init_db():
                 # 카드 결제의 금액·가게·날짜를 가계부에서 고친 것 대신 알림 글 그대로 (한 번).
                 # 2: 알림 읽기를 고친 뒤 다시 ('자동결제 12/14접수'를 가게 '자동 접수'로 읽던 것)
                 # 3: 현대카드 알림의 가게를 '날짜·시각 뒤 ~ 누적 앞'으로, 받는 사람 이름('임기범 님')은 빼고 (대기함 이름도)
-                if _get_meta(conn, 'card_payments_notice_content') != '3':
+                # 4: 삼성 가족카드 '삼성가족1234승인'의 '가족1234'를 가게로 읽던 것 (대기함 이름도)
+                if _get_meta(conn, 'card_payments_notice_content') != '4':
                     from cards import restore_notice_content, reread_inbox_merchants
                     reread_inbox_merchants(conn)
                     restore_notice_content(conn)
-                    _set_meta(conn, 'card_payments_notice_content', 3)
+                    _set_meta(conn, 'card_payments_notice_content', 4)
         # 커밋이 끝난 뒤에만 기존 파일을 정리하여, 이전 도중 실패하면 다음 기동 시 다시 시도
         for path in migrated_files:
             _mark_legacy_migrated(path)

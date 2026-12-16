@@ -3,7 +3,8 @@
 
 - 사람마다 따로: 가계부 계정마다 카드 목록·실적·설정이 따로이고, 내 휴대폰에서 읽은 결제만 내 카드에 셈 (관리자도 남의 것은 못 봄)
 - 결제는 가계부 확인 대기함에 들어오는 알림 (ledger_inbox)을 card_payments에 옮겨 둠 (sync_user). 확정해서 대기함에서 지워져도 남고,
-  버리면 빠지고(discarded) 되살리면 다시 셈. 같은 결제로 묶인 알림은 대표 알림 하나
+  가계부에서 버려도(discarded) 실적에는 그대로 셈 (가족카드처럼 내 소비가 아니어도 카드 실적에는 듦, 빼려면 결제마다 excluded).
+  같은 결제로 묶인 알림은 대표 알림 하나
 - 카드에 붙이기: 카드마다 '알림에서 이 카드로 볼 이름'(aliases). 먼저 알림의 카드 이름·보낸 곳에서, 없으면 알림 글 전체에서 찾고,
   카드 순서대로 처음 맞는 카드. 결제마다 직접 다른 카드로 옮기거나(assigned, 0이면 카드 없음) 실적에서 빼거나 넣을 수 있음(excluded)
 - 실적 기간: 매달 start_day일부터 한 달. basis 'prev'(전월 실적: 이번 기간 실적이 다음 달 혜택) · 'this'(이번 달 실적)
@@ -167,7 +168,7 @@ def restore_notice_content(conn):
 
 def reread_inbox_merchants(conn):
     """한 번: 알림 읽기를 고친 뒤 확인 대기함의 가게 이름을 새로 읽은 이름으로 ('임기범 , 네이버 , 발트페이먼츠' → '발트페이먼츠').
-    예전 이름이 새 이름으로 끝날 때만 (군더더기가 앞에 붙었던 것) — 사람이 고친 이름은 그대로"""
+    예전 이름이 새 이름으로 끝날 때(군더더기가 앞에 붙었던 것)와 가족카드 조각('가족1234')일 때만 — 사람이 고친 이름은 그대로"""
     from ledger_parse import parse
     for r in conn.execute("SELECT * FROM ledger_inbox WHERE based_on IS NULL AND raw != ''").fetchall():
         try:
@@ -176,7 +177,8 @@ def reread_inbox_merchants(conn):
             now = None
         parsed = parse(r['raw'], now)
         new = parsed and parsed['merchant']
-        if new and new != r['merchant'] and (r['merchant'] or '').endswith(new):
+        # 삼성 가족카드의 '가족1234'·'가족카드 1234'처럼 카드 조각이 가게로 읽혔던 것도
+        if new and new != r['merchant'] and ((r['merchant'] or '').endswith(new) or re.fullmatch(r'가족\s*(?:카드)?\s*\d*', r['merchant'] or '')):
             conn.execute("UPDATE ledger_inbox SET merchant = ? WHERE id = ?", (new, r['id']))
 
 
@@ -800,8 +802,9 @@ def _pay_dict(p):
 
 
 def _pays(conn, user_id):
-    return conn.execute("""SELECT p.*, EXISTS(SELECT 1 FROM ledger_inbox i WHERE i.id = p.inbox_id) AS in_inbox FROM card_payments p
-                           WHERE p.user_id = ? AND p.discarded = 0 ORDER BY p.used_on DESC, p.used_time DESC, p.id DESC""",
+    # 가계부에서 버린 결제도 실적에 셈 ('확인 대기'로는 안 보임)
+    return conn.execute("""SELECT p.*, EXISTS(SELECT 1 FROM ledger_inbox i WHERE i.id = p.inbox_id AND i.discarded_at IS NULL) AS in_inbox
+                           FROM card_payments p WHERE p.user_id = ? ORDER BY p.used_on DESC, p.used_time DESC, p.id DESC""",
                         (user_id,)).fetchall()
 
 
