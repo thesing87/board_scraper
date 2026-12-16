@@ -1,6 +1,7 @@
 // 3D 인테리어 아바타 · 함께 보기 · 채팅 (서버 interior_live.py). interior.js가 initAvatars(ctx)로 붙임
 // - 캐릭터: RG Poly Cartoon City 무료판(CC0) 16명, /avatar/<이름>.glb (그림은 /avatar/atlas.png 하나를 같이 씀), 동작은 /avatar/anims.glb
 // - 같은 도면을 보는 사람: /api/ledger/interior/live (SSE)로 들어옴·움직임·꾸밈·채팅·나감을 받음. 내 움직임은 0.15초마다 바뀐 것만 보냄
+// - 함께 고치기: 같은 SSE로 edit(다른 사람이 고친 조각)·reload(도면 전체 저장)·hold(누가 어느 가구를 잡고 있는지)를 받아 ctx.onEdit·onReload·onHold로 넘김
 // - 위치는 도면 좌표(cm), 방향 yaw는 걸어 보기 카메라와 같은 값 (몸이 -z를 보는 캐릭터라 돌리면 그대로 보는 쪽). 채팅 글은 textContent로만 넣음
 import * as THREE from '/vendor/three/three.module.min.js';
 import { GLTFLoader } from '/vendor/three/addons/loaders/GLTFLoader.js';
@@ -87,6 +88,9 @@ function say(av, text) {
   av.bubble.textContent = text; av.bubble.classList.remove('hidden');
   clearTimeout(av.bubbleT); av.bubbleT = setTimeout(() => av.bubble.classList.add('hidden'), Math.min(9000, 3500 + text.length * 120));
 }
+// 사람마다 색 (잡고 있는 가구 테두리·이름표)
+const COLORS = ['#e8590c', '#7048e8', '#0ca678', '#d6336c', '#1c7ed6', '#f59f00', '#2b8a3e', '#ae3ec9'];
+export const colorOf = id => COLORS[Math.abs(id | 0) % COLORS.length];
 const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
 // ctx: { scene, SX, SZ, view(), spawn() → [x, z, 카메라 yaw], resolve(x, z) → 벽·가구를 비킨 [x, z], req, toast, el(id) }
@@ -97,6 +101,8 @@ export function initAvatars(ctx) {
   let meId = null, me = null, myLook = null, es = null, esPlan = null, retryT = 0, sent = '', sendT = 0, emoteT = 0;
   let third = (localStorage.getItem('interior_walkcam') || '3') === '3', camClose = false;
   const seenChat = new Set();
+  const holds = new Map();   // 사람 id → {what, x, z, rot} (다른 사람이 잡고 있는 것)
+  let myHold = null, sentHold = 'null';
 
   // ── 왼쪽 '나' 탭: 캐릭터 고르기 · 머리색 · 함께 보는 사람
   const charsEl = $('avChars'), hairEl = $('avHair');
@@ -170,7 +176,7 @@ export function initAvatars(ctx) {
     group.remove(av.root); av.tag.element.remove(); people.delete(id);
     if (av === me) me = null;
   }
-  function clearAll() { for (const id of [...people.keys()]) drop(id); seenChat.clear(); $('chatLog').innerHTML = ''; renderPeople(); }
+  function clearAll() { for (const id of [...people.keys()]) drop(id); seenChat.clear(); holds.clear(); sentHold = 'null'; if (ctx.onHold) ctx.onHold(); $('chatLog').innerHTML = ''; renderPeople(); }
 
   // ── 채팅
   const logEl = $('chatLog');
@@ -236,12 +242,18 @@ export function initAvatars(ctx) {
         const [sx, sz] = ctx.resolve(x + Math.cos(yaw) * side, z - Math.sin(yaw) * side);
         moveTo(me, { x: sx, z: sz, yaw, a: 'idle' }, true);
       }
-      sent = ''; sendNow();
+      sent = ''; sendNow(); sentHold = 'null'; sendHold();
       for (const m of h.chat) gotChat(m, true);
+      holds.clear(); for (const x of h.holds || []) if (x.id !== meId) holds.set(x.id, x);
+      if (ctx.onHold) ctx.onHold();
+      if (ctx.onHello) ctx.onHello(h);
       renderPeople();
     });
+    on('edit', m => { if (ctx.onEdit) ctx.onEdit(m); });
+    on('reload', m => { if (ctx.onReload) ctx.onReload(m); });
+    on('hold', x => { if (x.what) holds.set(x.id, x); else holds.delete(x.id); if (ctx.onHold) ctx.onHold(); });
     on('join', p => { upsert(p); logLine('sys', '', `${p.name}님이 들어왔어요`); renderPeople(); });
-    on('leave', p => { const av = people.get(p.id); if (av) logLine('sys', '', `${av.name}님이 나갔어요`); drop(p.id); renderPeople(); });
+    on('leave', p => { const av = people.get(p.id); if (av) logLine('sys', '', `${av.name}님이 나갔어요`); drop(p.id); if (holds.delete(p.id) && ctx.onHold) ctx.onHold(); renderPeople(); });
     on('move', p => { const av = people.get(p.id); if (av && !av.mine) moveTo(av, p, !av.placed); });
     on('look', p => { const av = people.get(p.id); if (av) setLook(av, p.look); if (p.id === meId) { myLook = p.look; markLook(); } });
     on('chat', m => gotChat(m));
@@ -259,7 +271,13 @@ export function initAvatars(ctx) {
     const k = JSON.stringify(s); if (k === sent) return;
     sent = k; await ctx.req(API, { action: 'move', id: esPlan, ...s });
   }
-  setInterval(sendNow, 150);
+  // 내가 잡고 있는 가구 (고름 · 끄는 중이면 자리도): 바뀐 것만 보냄
+  async function sendHold() {
+    if (!esPlan || !meId) return;
+    const k = JSON.stringify(myHold); if (k === sentHold) return;
+    sentHold = k; await ctx.req(API, { action: 'hold', id: esPlan, ...(myHold || { what: null }) });
+  }
+  setInterval(() => { sendNow(); sendHold(); }, 150);
 
   // ── 매 화면 (interior.js의 loop)
   const camRay = new THREE.Raycaster(), tv = new THREE.Vector3(), cv = new THREE.Vector3();
@@ -304,6 +322,9 @@ export function initAvatars(ctx) {
 
   return {
     setPlan: id => { if (id !== esPlan) connect(id); },
+    setHold: h => { myHold = h; },
+    holds: () => [...holds.entries()].map(([id, x]) => ({ ...x, id, name: (people.get(id) || {}).name || '', color: colorOf(id) })),
+    colorOf,
     setMyLook: look => { if (!myLook && look) { myLook = look; markLook(); } },
     frame, walkUpdate,
     isThird: () => third,

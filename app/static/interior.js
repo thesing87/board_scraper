@@ -114,20 +114,61 @@ function roomsFromShape(d) {
 // 처음 서버에서 도면을 받기 전까지는 예시 방을 그려 둠 (받으면 loadPlan으로 바꿈)
 let S = exampleState();
 let saveT = 0;
-// ───────── 되돌리기 · 다시 하기 (바뀐 게 0.25초 멈추면 한 단계로 기록, 끄는 중엔 기다림) ─────────
+// ───────── 되돌리기 · 다시 하기 · 함께 고치기 ─────────
+// 도면을 조각으로 나눠 봄: room(방 전체) · items:12 · openings:3 · parts:4 · outside:7 (조각마다 JSON 글자)
+// - 바뀐 게 0.25초 멈추면(끄는 중엔 기다림) 바뀐 조각만 한 단계로 기록하고 서버에 보냄 (서버가 합쳐 저장하고 같은 도면을 보는 모두에게 알림)
+// - base: 내가 아는 '정해진' 도면 (내가 기록한 것 + 다른 사람이 고친 것). S가 base와 다른 조각 = 내가 고치는 중
+// - 되돌리기는 내가 고친 조각만, 그 뒤 다른 사람이 또 고치지 않았을 때만 되돌림
+const COLLS = ['items', 'openings', 'parts', 'outside'];
+function pieces(s) {
+  const m = new Map([['room', JSON.stringify(s.room)]]);
+  for (const c of COLLS) for (const x of s[c] || []) m.set(c + ':' + x.id, JSON.stringify(x));
+  return m;
+}
+function pieceOf(s, k) {
+  if (k === 'room') return JSON.stringify(s.room);
+  const [c, id] = k.split(':'), x = (s[c] || []).find(o => o.id === +id);
+  return x ? JSON.stringify(x) : null;
+}
+// 조각 하나를 넣거나 뺌. 있던 것은 그 자리에서 바꿈 (끄는 중인 것을 가리키는 변수가 그대로 맞게)
+function putPiece(s, k, v) {
+  if (k === 'room') { const o = JSON.parse(v); for (const q of Object.keys(s.room)) delete s.room[q]; Object.assign(s.room, o); return; }
+  const [c, id] = k.split(':'), arr = s[c] || (s[c] = []), i = arr.findIndex(x => x.id === +id);
+  if (v == null) { if (i >= 0) arr.splice(i, 1); return; }
+  const o = JSON.parse(v);
+  if (i >= 0) { for (const q of Object.keys(arr[i])) delete arr[i][q]; Object.assign(arr[i], o); } else arr.push(o);
+}
 const hist = [], fut = [];
-let lastSnap = JSON.stringify(S);
+let base = pieces(S);
 function save() { clearTimeout(saveT); saveT = setTimeout(commit, 250); }
-function commit() {
+function diffOps() {
+  const cur = pieces(S), ops = [];
+  for (const [k, v] of cur) if (base.get(k) !== v) ops.push({ k, b: base.get(k) ?? null, a: v });
+  for (const [k, v] of base) if (!cur.has(k)) ops.push({ k, b: v, a: null });
+  return [cur, ops];
+}
+const pendingLocal = () => diffOps()[1].length > 0;
+function commit(to) {   // to: 되돌리기·다시 하기면 반대쪽 목록
   clearTimeout(saveT);
   if (drag) { saveT = setTimeout(commit, 250); return; }
-  const s = JSON.stringify(S); if (s === lastSnap) return;
-  hist.push(lastSnap); if (hist.length > 200) hist.shift(); fut.length = 0;
-  lastSnap = s; queueSave(); updUndo();
+  const [cur, ops] = diffOps(); if (!ops.length) return;
+  const list = Array.isArray(to) ? to : hist;
+  list.push(ops); if (list.length > 200) list.shift(); if (list === hist && !Array.isArray(to)) fut.length = 0;
+  base = cur; queueOps(ops.map(o => o.k)); updUndo();
 }
 function updUndo() { const u = document.getElementById('undoBtn'), r = document.getElementById('redoBtn'); u.disabled = !hist.length; r.disabled = !fut.length; }
-function undo() { if (drag) return; commit(); if (!hist.length) return; fut.push(lastSnap); restore(hist.pop()); }
-function redo() { if (drag) return; commit(); if (!fut.length) return; hist.push(lastSnap); restore(fut.pop()); }
+function undoStep(from, to) {
+  if (drag) return; commit();
+  while (from.length) {
+    const ops = from.pop(), ok = ops.filter(o => (base.get(o.k) ?? null) === o.a);
+    if (!ok.length) { toast('다른 사람이 그 뒤에 고친 것이라 건너뛰었어요'); continue; }
+    for (const o of ok) putPiece(S, o.k, o.b);
+    afterPieces(ok.map(o => o.k)); commit(to); return;
+  }
+  updUndo();
+}
+function undo() { undoStep(hist, fut); }
+function redo() { undoStep(fut, hist); }
 
 let selId = null, selOpen = null, selPart = null, selOut = null;
 const sel = () => S.items.find(i => i.id === selId) || null;
@@ -2073,6 +2114,7 @@ function loop() {
   ctl().update();
   if (view === 'walk') walkStep(dt);
   if (AV) AV.frame(dt);
+  updateHolds();
   if (ceilM) ceilM.visible = view === 'walk';
   const low = Math.min(1, 0.14 / (S.room.h / 100)), cp = cam().position, ch = Math.hypot(cp.x, cp.z) || 1;
   const partNear = Math.min(S.room.w, S.room.d) / 100 * 0.25;
@@ -2092,6 +2134,44 @@ function loop() {
   roomNames.forEach(o => (o.visible = view === 'top' || (roomOn && view === '3d')));
   if (underMesh) underMesh.visible = underMesh.userData.ok && view !== 'walk';
   draw(); labelR.render(scene, cam());
+}
+
+// ───────── 다른 사람이 잡고 있는 가구: 그 사람 색 테두리 + 이름표, 끄는 중이면 그 자리에 미리 보임 ─────────
+const holdG = new THREE.Group(); scene.add(holdG);
+const holdViz = new Map();     // 사람 id → {line, tag, e}
+let holdMoved = new Set();     // 다른 사람이 끄는 중이라 자리를 옮겨 보인 가구 id
+const boxEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+function updateHolds() {
+  if (!AV) return;
+  const it0 = sel();   // 내가 잡은 것 알리기 (끄는 중이면 자리도)
+  AV.setHold(it0 ? { what: 'i' + it0.id, ...(drag && drag.it === it0 ? { x: Math.round(it0.x * 10) / 10, z: Math.round(it0.z * 10) / 10, rot: it0.rot } : {}) } : null);
+  const seen = new Set(), moved = new Set();
+  for (const h of AV.holds()) {
+    if (!h.what || h.what[0] !== 'i') continue;
+    const it = S.items.find(i => i.id === +h.what.slice(1)), g = it && meshes.get(it.id);
+    if (!g || it.hidden) continue;
+    let v = holdViz.get(h.id);
+    if (!v) {
+      const line = new THREE.LineSegments(boxEdges, new THREE.LineBasicMaterial({ color: h.color, depthTest: false, transparent: true, opacity: 0.95 }));
+      line.renderOrder = 6;
+      const e = document.createElement('div'); e.className = 'hold-tag';
+      const tag = new CSS2DObject(e); holdG.add(line, tag);
+      v = holdViz.set(h.id, { line, tag, e }).get(h.id);
+    }
+    seen.add(h.id);
+    v.line.material.color.set(h.color); v.e.style.background = h.color; v.e.textContent = (h.name || '다른 사람') + ' ✋';
+    const k = 'items:' + it.id;
+    if (h.x != null && dragTarget() !== it && pieceOf(S, k) === (base.get(k) ?? null)) {   // 내가 고치는 중이 아니면 그 사람이 끄는 자리에
+      g.position.set(SX(h.x), (it.y || 0) / 100, SZ(h.z)); g.rotation.y = h.rot * Math.PI / 180; moved.add(it.id);
+    }
+    const hh = Math.max(it.h, 1) / 100;
+    v.line.position.set(g.position.x, g.position.y + hh / 2, g.position.z); v.line.rotation.y = g.rotation.y;
+    v.line.scale.set(it.w / 100 + 0.04, hh + 0.02, it.d / 100 + 0.04);
+    v.tag.position.set(g.position.x, g.position.y + hh + 0.18, g.position.z);
+  }
+  for (const [id, v] of holdViz) if (!seen.has(id)) { holdG.remove(v.line, v.tag); v.line.material.dispose(); v.e.remove(); holdViz.delete(id); }
+  for (const id of holdMoved) if (!moved.has(id)) { const it = S.items.find(i => i.id === id); if (it) syncItem(it); }
+  holdMoved = moved;
 }
 
 // ───────── 왼쪽 판 ─────────
@@ -3152,15 +3232,31 @@ document.querySelectorAll('#walkPad [data-k]').forEach(b => {
 });
 
 // ───────── 되돌리기 판 · 화면 안내 ─────────
-function restore(s) {
-  S = JSON.parse(s); lastSnap = s; queueSave();
+// 조각이 바뀐 뒤(되돌리기·다른 사람이 고침) 화면 다시 그리기
+function afterPieces(keys) {
+  if (!keys.length) return;
+  const roomish = keys.some(k => !k.startsWith('items:') && !k.startsWith('outside:'));
   if (!S.items.some(i => i.id === selId)) selId = null;
   if (!S.openings.some(o => o.id === selOpen)) selOpen = null;
   if (!S.parts.some(p => p.id === selPart)) selPart = null;
   if (!(S.outside || []).some(o => o.id === selOut)) selOut = null;
   if (!S.room.rooms.some(q => q.id === selRoom)) selRoom = null;
   $('selPanel').classList.toggle('hidden', !sel()); $('openPanel').classList.toggle('hidden', !selO()); $('partPanel').classList.toggle('hidden', !selP()); $('outPanel').classList.toggle('hidden', !selT());
-  clearTapes(); fillRoom(); buildRoom(); rebuildAll(); fillSel(); fillOpen(); fillPart(); fillOut(); refresh(); updUndo();
+  if (roomish) { fillRoom(); buildRoom(); rebuildAll(); }
+  else for (const k of keys) {
+    if (!k.startsWith('items:')) continue;
+    const id = +k.slice(6), it = S.items.find(i => i.id === id);
+    if (it) buildItem(it); else dropMesh(id);
+  }
+  if (keys.some(k => k.startsWith('outside:'))) buildOutside();
+  fillSel(); fillOpen(); fillPart(); fillOut(); refresh(); updUndo();
+}
+function dropMesh(id) { const g = meshes.get(id); if (g) { disposeTree(g); itemsG.remove(g); meshes.delete(id); } }
+// 길게 눌러 메뉴를 열 때: 누르는 순간 시작된 끌기를 없던 일로 (그사이 바뀐 조각만 snap 때로)
+function restoreSnap(snap) {
+  const old = pieces(JSON.parse(snap)), keys = [];
+  for (const [k] of diffOps()[0]) if (pieceOf(S, k) !== (base.get(k) ?? null)) { putPiece(S, k, old.get(k) ?? null); keys.push(k); }
+  afterPieces(keys);
 }
 $('undoBtn').onclick = undo; $('redoBtn').onclick = redo;
 $('tapeBtn').onclick = () => setTapeMode(!tapeOn);
@@ -3300,7 +3396,7 @@ function ctxItems() {
       '-',
       { t: '삭제', k: 'Delete', danger: true, fn: delOpen }];
   }
-  const p = floorHit(), here = inRoom(p) ? p : null, pending = JSON.stringify(S) !== lastSnap;
+  const p = floorHit(), here = inRoom(p) ? p : null, pending = pendingLocal();
   return [...(here ? [
       { hd: '여기에' },
       { t: `‘${TYPES[aType.value].name}’ 넣기`, fn: () => addAt(here) },
@@ -3337,7 +3433,7 @@ function lpFire() {
   if (drag) {  // 누르는 순간 시작된 끌기는 없던 일로
     const id = drag.id; drag = null; riders = []; ctl().enabled = true;
     try { el.releasePointerCapture(id); } catch (err) {}
-    if (JSON.stringify(S) !== snap) restore(snap);
+    if (JSON.stringify(S) !== snap) restoreSnap(snap);
     rmPrev.visible = false; tag.visible = false; updateRoomUI();
   }
   if (navigator.vibrate) navigator.vibrate(15);
@@ -3371,30 +3467,169 @@ const msgOf = d => String((d && d.message) || '처리하지 못했어요.').repl
 const storeGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
 const storeSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* 저장 불가 */ } };
 const API = '/api/ledger/interior', LAST_PLAN = 'interior_plan';
-const plan = { id: null, rev: 0, list: [], busy: false, again: false, conflict: false, dirty: false, retryT: 0, saveT: 0 };
+const plan = { id: null, rev: 0, list: [], busy: false, again: false, conflict: false, retryT: 0, saveT: 0 };
+// 함께 고치기: 바뀐 조각을 차례로 보냄 (한 번에 하나씩). 다른 사람이 고친 것은 SSE(interior-avatar.js)로 받아 합침
+const CID = Math.random().toString(36).slice(2, 12);   // 이 창의 이름 (내가 보낸 소식을 알아봄)
+const sync = {
+  dirty: new Set(),     // 기록했지만 아직 안 보낸 조각
+  flight: null,         // 보내는 중인 조각 (Set)
+  buf: [],              // 보내는 중인 조각에 대해 그사이 온 다른 사람 소식 (답을 받은 뒤 차례를 보고 합침)
+  srv: new Set(),       // 서버에 있는 조각 (내가 아는 한) → 없으면 '새로 넣음'(n)으로 보냄
+  keyRev: new Map(),    // 조각마다 마지막으로 반영한 rev (늦게 온 옛 소식은 버림)
+  t: 0,
+};
+const isBusy = () => sync.dirty.size > 0 || !!sync.flight;
 
 function setSaveState(kind, text) {
   const e = $('planState'); e.className = 'save-state ' + kind; e.textContent = text;
 }
-// 고친 뒤 0.8초 멈추면 저장. 저장 중에 또 고치면 끝난 뒤 한 번 더
-function queueSave() {
-  if (!plan.id || plan.conflict) return;
-  plan.dirty = true; setSaveState('wait', '저장 전');
-  clearTimeout(plan.saveT); plan.saveT = setTimeout(flushSave, 800);
+function queueOps(keys) {
+  if (!plan.id) return;
+  for (const k of keys) sync.dirty.add(k);
+  setSaveState('wait', '저장 전');
+  clearTimeout(sync.t); sync.t = setTimeout(flushOps, 60);
+}
+function buildOps(keys) {
+  const ops = [];
+  for (const k of keys) {
+    const v = base.get(k);
+    if (k === 'room') { ops.push({ k, v: JSON.parse(v) }); continue; }
+    const [c, id] = k.split(':');
+    if (v == null) { if (sync.srv.has(k)) ops.push({ k: c, id: +id, v: null }); continue; }   // 넣었다 바로 지운 것은 보낼 것 없음
+    ops.push({ k: c, id: +id, v: JSON.parse(v), ...(sync.srv.has(k) ? {} : { n: true }) });
+  }
+  return ops;
+}
+async function flushOps() {
+  clearTimeout(sync.t);
+  if (!plan.id || sync.flight || !sync.dirty.size) return;
+  const keys = [...sync.dirty]; sync.dirty.clear();
+  const ops = buildOps(keys);
+  if (!ops.length) { if (!isBusy()) setSaveState('ok', '저장됨'); return; }
+  sync.flight = new Set(keys); setSaveState('wait', '저장 중…');
+  const id = plan.id;
+  const { status, data } = await req(API, { action: 'edit', id, cid: CID, nextId: S.nextId, ops });
+  if (id !== plan.id) { sync.flight = null; return; }
+  if (status === 200) {
+    plan.rev = Math.max(plan.rev, data.rev);
+    for (const [k, nid] of Object.entries(data.remap || {})) renameLocal(k, nid);   // 같은 번호를 다른 사람이 먼저 씀
+    for (const o of data.ops) {
+      const k = o.k === 'room' ? 'room' : o.k + ':' + o.id;
+      sync.keyRev.set(k, data.rev);
+      if (o.v == null) sync.srv.delete(k); else sync.srv.add(k);
+    }
+    S.nextId = Math.max(S.nextId, data.nextId);
+    const p = plan.list.find(x => x.id === id); if (p) { p.rev = plan.rev; p.updated_at = data.updated_at; }
+    sync.flight = null;
+    const buf = sync.buf; sync.buf = []; buf.forEach(m => applyRemote(m));
+    if (sync.dirty.size) flushOps(); else setSaveState('ok', '저장됨');
+  } else {
+    sync.flight = null;
+    if (status === 401) { keys.forEach(k => sync.dirty.add(k)); setSaveState('bad', '로그인이 풀렸어요'); showAuth(); }
+    else if (status === 400) { setSaveState('bad', msgOf(data)); toast(msgOf(data)); resync(); }   // 받지 않은 것은 서버 것으로 되돌림
+    else { keys.forEach(k => sync.dirty.add(k)); setSaveState('bad', '저장 못 함 · 다시 시도할게요'); sync.t = setTimeout(flushOps, 4000); }
+    const buf = sync.buf; sync.buf = []; buf.forEach(m => applyRemote(m));
+  }
+}
+// 번호 바꾸기 (두 사람이 동시에 같은 번호로 넣었을 때 내 것을 옮김)
+function renameLocal(k, nid) {
+  const [c, id0] = k.split(':'), id = +id0, nk = c + ':' + nid;
+  const fix = v => { if (v == null) return v; const o = JSON.parse(v); o.id = nid; return JSON.stringify(o); };
+  const x = (S[c] || []).find(o => o.id === id); if (x) x.id = nid;
+  if (base.has(k)) { base.set(nk, fix(base.get(k))); base.delete(k); }
+  for (const list of [hist, fut]) for (const ops of list) for (const o of ops) if (o.k === k) { o.k = nk; o.a = fix(o.a); o.b = fix(o.b); }
+  if (sync.dirty.delete(k)) sync.dirty.add(nk);
+  if (sync.flight && sync.flight.delete(k)) sync.flight.add(nk);
+  S.nextId = Math.max(S.nextId, nid + 1);
+  if (c === 'items') { if (selId === id) selId = nid; dropMesh(id); if (x) buildItem(x); }
+  else if (c === 'openings' && selOpen === id) selOpen = nid;
+  else if (c === 'parts' && selPart === id) selPart = nid;
+  else if (c === 'outside' && selOut === id) selOut = nid;
+}
+// 끄는 것이 다른 사람 손에 지워짐: 끌기를 그만둠
+function dragTarget() { return drag && (drag.it || drag.pt || drag.o) || null; }
+function cancelDrag() {
+  if (!drag) return;
+  const id = drag.id; drag = null; riders = []; ctl().enabled = true; moveEl.classList.remove('on');
+  try { el.releasePointerCapture(id); } catch (err) { /* 이미 놓음 */ }
+}
+// 다른 사람이 고친 것 (SSE edit): 내가 고치는 중이거나 아직 안 보낸 조각은 건드리지 않음 (내 것이 나중에 서버에 가서 이김), 지운 것은 늘 따름
+function applyRemote(m) {
+  if (!plan.id || m.cid === CID) return;
+  plan.rev = Math.max(plan.rev, m.rev); S.nextId = Math.max(S.nextId, m.nextId || 0);
+  const p = plan.list.find(x => x.id === plan.id); if (p && m.name) { p.updated_by = m.name; p.rev = plan.rev; }
+  const changed = [];
+  for (const o of m.ops) {
+    const k = o.k === 'room' ? 'room' : o.k + ':' + o.id;
+    if (sync.flight && sync.flight.has(k)) { sync.buf.push({ ...m, ops: [o] }); continue; }
+    if ((sync.keyRev.get(k) || 0) >= m.rev) continue;
+    sync.keyRev.set(k, m.rev);
+    const v = o.v == null ? null : JSON.stringify(o.v), wasSrv = sync.srv.has(k);
+    if (v == null) sync.srv.delete(k); else sync.srv.add(k);
+    const mine = pieceOf(S, k), b = base.get(k) ?? null;
+    if (v != null && k !== 'room' && !wasSrv && (mine != null || b != null)) {   // 같은 번호로 동시에 넣음: 내 것을 새 번호로
+      renameLocal(k, Math.max(S.nextId, (m.nextId || 0))); S.nextId++;
+      putPiece(S, k, v); base.set(k, v); changed.push(k); continue;
+    }
+    if (v == null) {
+      const t = dragTarget();
+      if (t && k === dragTarget.key(t)) { cancelDrag(); toast(`${m.name || '다른 사람'}님이 지웠어요`); }
+      putPiece(S, k, null); base.delete(k); sync.dirty.delete(k);
+      for (const list of [hist, fut]) for (let i = list.length - 1; i >= 0; i--) { list[i] = list[i].filter(q => q.k !== k); if (!list[i].length) list.splice(i, 1); }
+      changed.push(k); continue;
+    }
+    if (mine !== b || sync.dirty.has(k)) {
+      // 같은 것을 나도 고치는 중: 내가 바꾼 칸(자리·이름 …)만 내 것, 나머지 칸은 그 사람 것으로 (방 전체는 내 것이 이김)
+      if (k === 'room' || mine == null || b == null) continue;
+      const M = JSON.parse(mine), Bo = JSON.parse(b), V = JSON.parse(v), out = { ...V };
+      for (const f of new Set([...Object.keys(M), ...Object.keys(Bo)])) if (JSON.stringify(M[f]) !== JSON.stringify(Bo[f])) { if (f in M) out[f] = M[f]; else delete out[f]; }
+      const ms = JSON.stringify(out); if (ms === mine) continue;
+      putPiece(S, k, ms); if (!sync.dirty.has(k)) base.set(k, v); changed.push(k); continue;
+    }
+    putPiece(S, k, v); base.set(k, v); changed.push(k);
+  }
+  if (changed.length) { afterPieces(changed); renderPlans(); }
+}
+dragTarget.key = t => (drag.it ? 'items:' : drag.pt ? 'parts:' : (S.outside || []).includes(t) ? 'outside:' : 'openings:') + t.id;
+// 서버 것을 다시 받아 맞춤 (연결이 끊겼다 다시 이음 · 누가 도면 전체를 저장함 · 내 것을 서버가 받지 않음). 아직 안 보낸 내 것은 남김
+async function resync() {
+  const id = plan.id; if (!id) return;
+  const { status, data } = await req(`${API}?id=${id}`);
+  if (status !== 200 || id !== plan.id) return;
+  const srvS = normalize(data.plan.data);
+  if (!Array.isArray(srvS.outside)) srvS.outside = JSON.parse(JSON.stringify(S.outside || []));
+  const cur = pieces(S), mineKeys = new Set([...sync.dirty, ...(sync.flight || [])]), keep = new Map();
+  for (const k of new Set([...cur.keys(), ...base.keys()])) if ((cur.get(k) ?? null) !== (base.get(k) ?? null) || mineKeys.has(k)) keep.set(k, cur.get(k) ?? null);
+  const nb = pieces(srvS);
+  sync.srv = new Set(nb.keys()); sync.keyRev.clear(); plan.rev = data.plan.rev;
+  for (const k of mineKeys) { const v = base.get(k); if (v == null) nb.delete(k); else nb.set(k, v); }
+  srvS.nextId = Math.max(srvS.nextId || 1, S.nextId);
+  S = srvS; base = nb;
+  for (const [k, v] of keep) putPiece(S, k, v);
+  plan.list = data.plans; renderPlans();
+  afterPieces(['room']); buildOutside(); clearTapes();
+}
+// 도면 전체 저장 (옛 도면 바꾸기 · 충돌 알림에서 '내 것으로 덮어쓰기'). 다른 사람 화면은 reload 소식을 받고 다시 맞춤
+function baseState() {
+  const o = { room: JSON.parse(base.get('room')), nextId: S.nextId };
+  for (const c of COLLS) o[c] = [];
+  for (const [k, v] of base) if (k !== 'room') o[k.split(':')[0]].push(JSON.parse(v));
+  return o;
 }
 async function flushSave(force) {
   clearTimeout(plan.saveT); clearTimeout(plan.retryT);
   if (!plan.id || (plan.conflict && !force)) return;
   if (plan.busy) { plan.again = true; return; }
   plan.busy = true; plan.again = false; setSaveState('wait', '저장 중…');
-  const id = plan.id, snap = lastSnap;
-  const { status, data } = await req(API, { action: 'save', id, data: JSON.parse(snap), rev: plan.rev, force: !!force });
+  const id = plan.id, snap = baseState();
+  const { status, data } = await req(API, { action: 'save', id, cid: CID, data: snap, rev: plan.rev, force: !!force });
   plan.busy = false;
   if (id !== plan.id) return;  // 그사이 다른 도면으로 바꿈
   if (status === 200) {
     plan.rev = data.rev; plan.conflict = false; $('conflict').classList.add('hidden');
+    sync.srv = new Set(pieces(snap).keys()); sync.keyRev.clear();
     const p = plan.list.find(x => x.id === id); if (p) { p.rev = data.rev; p.updated_at = data.updated_at; }
-    if (plan.again || snap !== lastSnap) flushSave(); else { plan.dirty = false; setSaveState('ok', '저장됨'); }
+    if (plan.again) flushSave(); else setSaveState('ok', '저장됨');
   } else if (status === 409) {
     plan.conflict = true; $('conflict').classList.remove('hidden'); setSaveState('bad', '저장 안 됨');
   } else if (status === 401) {
@@ -3404,14 +3639,20 @@ async function flushSave(force) {
     if (status !== 400) plan.retryT = setTimeout(flushSave, 5000);
   }
 }
+// 바뀐 것을 다 보낼 때까지 기다림 (다른 도면으로 바꾸기 전)
+async function flushAll() {
+  commit();
+  for (let i = 0; i < 50 && plan.id && isBusy(); i++) { if (!sync.flight) await flushOps(); else await new Promise(r => setTimeout(r, 100)); if (sync.t && !sync.flight && sync.dirty.size) { /* 다시 시도 대기 중 */ break; } }
+}
 // 창을 닫거나 다른 앱으로 넘어갈 때 아직 안 보낸 것을 보냄
 function flushOnLeave() {
-  if (!plan.id || plan.conflict) return;
-  commit(); if (!plan.dirty) return;
-  try { navigator.sendBeacon(API, JSON.stringify({ action: 'save', id: plan.id, data: JSON.parse(lastSnap), rev: plan.rev })); } catch (e) { /* 못 보냄 */ }
+  if (!plan.id) return;
+  commit(); if (!sync.dirty.size) return;
+  const ops = buildOps([...sync.dirty]); if (!ops.length) return;
+  try { navigator.sendBeacon(API, JSON.stringify({ action: 'edit', id: plan.id, cid: CID, nextId: S.nextId, ops })); sync.dirty.clear(); } catch (e) { /* 못 보냄 */ }
 }
 addEventListener('pagehide', flushOnLeave);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { commit(); if (plan.dirty) flushSave(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { commit(); flushOps(); } });
 
 function showAuth() { $('auth').classList.remove('hidden'); }
 async function boot() {
@@ -3438,7 +3679,7 @@ async function boot() {
   openPlan((plan.list.find(p => p.id === last) || plan.list[0]).id);
 }
 async function openPlan(id) {
-  if (plan.id) { commit(); if (plan.dirty) await flushSave(); }
+  if (plan.id) await flushAll();
   setSaveState('wait', '불러오는 중…');
   const { status, data } = await req(`${API}?id=${id}`);
   if (status !== 200) { setSaveState('bad', msgOf(data)); if (status === 404) boot(); return; }
@@ -3446,7 +3687,8 @@ async function openPlan(id) {
   loadPlan(data.plan);
 }
 function loadPlan(p) {
-  clearTimeout(plan.saveT); clearTimeout(plan.retryT); plan.dirty = false;
+  clearTimeout(plan.saveT); clearTimeout(plan.retryT); clearTimeout(sync.t);
+  sync.dirty.clear(); sync.flight = null; sync.buf = []; sync.keyRev.clear();
   plan.id = p.id; plan.rev = p.rev; plan.conflict = false; $('conflict').classList.add('hidden');
   storeSet(LAST_PLAN, p.id);
   // 바깥 나무가 없는 옛 도면은 예전에 그리던 자리 그대로 만들어 넣고 바로 저장 (다음부터는 저장된 대로)
@@ -3454,7 +3696,7 @@ function loadPlan(p) {
   if (roomOn) setRoomMode(false); if (underMode) setUnderMode(null);
   const converted = !(p.data && p.data.room && Array.isArray(p.data.room.rooms));
   S = normalize(p.data); ensureOutside(); syncJoints();
-  lastSnap = JSON.stringify(S); hist.length = 0; fut.length = 0;
+  base = pieces(S); sync.srv = new Set(pieces(normalize(JSON.parse(JSON.stringify(p.data)))).keys()); hist.length = 0; fut.length = 0;
   selId = null; selOpen = null; selPart = null; selOut = null; selRoom = null;
   underImg = p.under || null; loadUnderTex(underImg);
   $('selPanel').classList.add('hidden'); $('openPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); $('outPanel').classList.add('hidden');
@@ -3462,7 +3704,7 @@ function loadPlan(p) {
   clearTapes(); computeEdges(); fillRoom(); fillNewPart(); buildRoom(); rebuildAll(); refresh(); fit3d(); updUndo();
   renderPlans(); setSaveState('ok', '저장됨');
   if (AV) AV.setPlan(p.id);   // 이 도면을 보는 사람들과 함께 보기
-  if (newOut || converted) queueSave();  // 옛 도면을 방 목록으로 바꿨으면 바로 저장
+  if (newOut || converted) flushSave();  // 옛 도면을 방 목록으로 바꿨으면 바로 저장 (전체)
 }
 function renderPlans() {
   const s = $('planSel'); s.innerHTML = '';
@@ -3493,7 +3735,7 @@ $('planForm').onsubmit = async e => {
     if (r.status !== 200) { toast(msgOf(r.data)); return; }
     plan.list.find(x => x.id === plan.id).name = r.data.name; renderPlans();
   } else {
-    commit(); if (plan.dirty) await flushSave();
+    await flushAll();
     const r = await req(API, { action: 'add', name, data: blankState() });
     if (r.status !== 200) { toast(msgOf(r.data)); return; }
     plan.list.unshift(r.data.plan); loadPlan({ ...r.data.plan, data: blankState() });
@@ -3506,11 +3748,11 @@ $('planDel').onclick = async () => {
   if (!confirm(`'${p.name}' 도면을 지울까요? 함께 쓰는 사람 모두에게서 지워지고 되돌릴 수 없어요.`)) return;
   const r = await req(API, { action: 'delete', id: p.id });
   if (r.status !== 200) { toast(msgOf(r.data)); return; }
-  clearTimeout(plan.saveT); plan.dirty = false; plan.id = null;
+  clearTimeout(plan.saveT); sync.dirty.clear(); plan.id = null;
   plan.list = plan.list.filter(x => x.id !== p.id); openPlan(plan.list[0].id);
 };
 // 다른 사람이 먼저 고쳤을 때: 그 사람 것을 불러오거나 내 것으로 덮어씀
-$('cfLoad').onclick = () => { plan.conflict = false; plan.dirty = false; clearTimeout(plan.saveT); openPlan(plan.id); };
+$('cfLoad').onclick = () => { plan.conflict = false; sync.dirty.clear(); clearTimeout(plan.saveT); const id = plan.id; plan.id = null; openPlan(id); };
 $('cfKeep').onclick = () => { flushSave(true); };
 $('loginForm').onsubmit = async e => {
   e.preventDefault();
@@ -3520,7 +3762,7 @@ $('loginForm').onsubmit = async e => {
   if (status !== 200) { $('authMsg').textContent = msgOf(data); return; }
   $('loginPw').value = ''; $('authMsg').textContent = '';
   storeSet('ledger_user', data.user.name);
-  if (plan.id) { $('auth').classList.add('hidden'); flushSave(); } else boot();
+  if (plan.id) { $('auth').classList.add('hidden'); flushOps(); } else boot();
 };
 
 // ───────── 휴대폰: 설정 칸 탭 · 높이 3단 (접기 min · 반 half · 크게 full, 이 기기에 기억) ─────────
@@ -3623,6 +3865,8 @@ window.ledgerBack = () => {
   if (selId != null || selOpen != null || selPart != null) { select(null); return true; }
   return false;
 };
-AV = initAvatars({ scene, SX: v => SX(v), SZ: v => SZ(v), view: () => view, spawn: spawnPoint, resolve: walkResolve, req, toast, el: $ }); AV.onTab(sideTab);
+AV = initAvatars({ scene, SX: v => SX(v), SZ: v => SZ(v), view: () => view, spawn: spawnPoint, resolve: walkResolve, req, toast, el: $,
+  // 함께 고치기: 다른 사람이 고친 조각 · 도면 전체 저장 · 다시 이었을 때 놓친 것 맞추기
+  onEdit: applyRemote, onReload: m => { if (m.cid !== CID) resync(); }, onHello: h => { if (plan.id && h.rev !== plan.rev) resync(); } }); AV.onTab(sideTab);
 computeEdges(); fillRoom(); fillNewPart(); setView('3d'); applyLook(); buildRoom(); rebuildAll(); refresh(); fit3d(); updUndo(); loop();
 boot();

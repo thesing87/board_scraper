@@ -177,6 +177,75 @@ a = Live(pid, yeye)
 me = next(p for p in a.get('hello')['people'] if p['name'] == '예예')
 assert (me['pos']['x'], me['pos']['z']) == (50, 60), me
 
+# ---- 함께 고치기: 바뀐 것만 보내면 도면에 합쳐 저장하고, 보는 사람 모두에게 edit 소식 (보낸 창은 cid로 알아봄)
+yid = ledger.user_for_token(yeye.split('=', 1)[1])['id']
+rev0 = call(f'{API}?id={pid}', cookie=admin)[1]['plan']['rev']
+assert me is not None and a.q is not None
+SOFA = {'id': 5, 'type': 'sofa', 'name': '소파', 'w': 200, 'd': 88, 'h': 80, 'color': '#D98F6A', 'x': 100, 'z': 100, 'y': 0, 'rot': 0}
+st, r = call(API, {'action': 'edit', 'id': pid, 'cid': 'abc1', 'nextId': 6, 'ops': [{'k': 'items', 'id': 5, 'v': SOFA, 'n': True}]}, yeye)
+assert st == 200 and r['rev'] == rev0 + 1 and r['remap'] == {} and r['nextId'] == 6, r
+assert r['ops'][0]['v']['color'] == '#d98f6a'          # 서버가 다듬은 값
+e = b.get('edit')
+assert e['uid'] == yid and e['cid'] == 'abc1' and e['rev'] == rev0 + 1 and e['ops'][0]['k'] == 'items' and e['ops'][0]['id'] == 5, e
+assert a.get('edit')['cid'] == 'abc1'                  # 보낸 사람에게도 (다른 창이 받게)
+# 동시에 같은 번호로 넣으면 늦은 쪽에 새 번호
+LAMP = {**SOFA, 'type': 'lamp', 'name': '스탠드', 'w': 40, 'd': 40, 'h': 160}
+st, r = call(API, {'action': 'edit', 'id': pid, 'nextId': 6, 'ops': [{'k': 'items', 'id': 5, 'v': LAMP, 'n': True}]}, admin)
+assert st == 200 and r['remap'] == {'items:5': 6} and r['ops'][0]['id'] == 6 and r['nextId'] == 7, r
+# 서로 다른 것을 고치면 둘 다 남음 (rev를 보지 않음 → 충돌 알림 없음)
+call(API, {'action': 'edit', 'id': pid, 'ops': [{'k': 'items', 'id': 5, 'v': {**SOFA, 'x': 150}}]}, yeye)
+call(API, {'action': 'edit', 'id': pid, 'ops': [{'k': 'items', 'id': 6, 'v': {**LAMP, 'id': 6, 'z': 200}}]}, admin)
+items = {i['id']: i for i in call(f'{API}?id={pid}', cookie=admin)[1]['plan']['data']['items']}
+assert items[5]['x'] == 150 and items[6]['z'] == 200 and items[5]['type'] == 'sofa', items
+# 지운 것을 다른 사람이 고치면 버림 (지운 쪽이 이김), 방 전체 바꾸기
+st, r = call(API, {'action': 'edit', 'id': pid, 'ops': [{'k': 'items', 'id': 6, 'v': None}]}, yeye)
+assert st == 200 and r['ops'] == [{'k': 'items', 'id': 6, 'v': None}], r
+call(API, {'action': 'edit', 'id': pid, 'ops': [{'k': 'items', 'id': 6, 'v': {**LAMP, 'id': 6, 'x': 300}}]}, admin)
+room = {**PLAN['room'], 'w': 420}
+st, r = call(API, {'action': 'edit', 'id': pid, 'ops': [{'k': 'room', 'v': room}]}, admin)
+assert st == 200 and r['ops'][0]['v']['w'] == 420
+got = call(f'{API}?id={pid}', cookie=admin)[1]['plan']
+assert [i['id'] for i in got['data']['items']] == [5] and got['data']['room']['w'] == 420 and got['rev'] == r['rev'], got
+# 틀린 것은 거절하고 저장하지 않음
+for bad in ([], 'x', [{'k': 'nope', 'id': 1, 'v': {}}], [{'k': 'items', 'id': 7, 'v': {**SOFA, 'type': 'rocket'}, 'n': True}],
+            [{'k': 'room', 'v': None}], [{'k': 'items', 'id': -1, 'v': None}], [{'k': 'items', 'id': 5, 'v': 3}]):
+    assert call(API, {'action': 'edit', 'id': pid, 'ops': bad}, admin)[0] == 400, bad
+assert call(API, {'action': 'edit', 'id': pid, 'cid': '<x>', 'ops': [{'k': 'items', 'id': 5, 'v': None}]}, admin)[0] == 400
+assert call(f'{API}?id={pid}', cookie=admin)[1]['plan']['rev'] == r['rev']
+assert call(API, {'action': 'edit', 'id': 9999, 'ops': [{'k': 'room', 'v': room}]}, admin)[0] == 400
+assert call(API, {'action': 'edit', 'id': pid, 'ops': [{'k': 'room', 'v': room}]})[0] == 401
+# 도면 전체 저장(덮어쓰기)은 reload 소식
+cur = call(f'{API}?id={pid}', cookie=admin)[1]['plan']
+st, r = call(API, {'action': 'save', 'id': pid, 'data': cur['data'], 'rev': cur['rev']}, admin)
+assert st == 200 and a.get('reload')['rev'] == r['rev']
+
+# ---- 잡고 있는 가구: 다른 사람에게만, 들어오는 사람은 hello로, 나가면 놓음
+time.sleep(0.1)
+assert call(API, {'action': 'hold', 'id': pid, 'what': 'i5'}, yeye)[0] == 200
+hd = b.get('hold')
+assert hd == {'id': yid, 'what': 'i5'}, hd
+time.sleep(0.1)
+assert call(API, {'action': 'hold', 'id': pid, 'what': 'i5', 'x': 120, 'z': 90, 'rot': 90}, yeye)[0] == 200
+hd = b.get('hold')
+assert (hd['x'], hd['z'], hd['rot']) == (120, 90, 90), hd
+for bad in ({'what': 'x5'}, {'what': 'i'}, {'what': 5}, {'what': 'i5', 'x': 'a', 'z': 1}):
+    assert call(API, {'action': 'hold', 'id': pid, **bad}, yeye)[0] == 400, bad
+c = Live(pid, admin)
+h = c.get('hello')
+assert h['holds'] == [{'id': yid, 'what': 'i5', 'x': 120, 'z': 90, 'rot': 90}] and h['rev'] == r['rev'], h
+c.close()
+assert call(API, {'action': 'hold', 'id': pid, 'what': None}, yeye)[0] == 200
+assert b.get('hold') == {'id': yid, 'what': None}
+assert call(API, {'action': 'hold', 'id': pid, 'what': 'i5'}, yeye)[0] == 200
+b.get('hold')
+assert call(API, {'action': 'hold', 'id': pid, 'what': 'i5'})[0] == 401
+assert call(API, {'action': 'hold', 'id': 9999, 'what': 'i5'}, yeye)[0] == 400
+a.close()
+b.get('leave')
+assert not any(k[1] == yid for k in interior_live.HUB.holds)
+a = Live(pid, yeye)
+assert a.get('hello')['holds'] == []
+
 # 채팅은 도면마다 최근 것만 남김
 with storage._db() as conn, conn:
     conn.executemany("INSERT INTO interior_chat(plan_id, user_id, name, text, created_at) VALUES(?, 1, 'x', 't', '2026')", [(pid,)] * 250)

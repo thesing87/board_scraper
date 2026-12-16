@@ -2186,7 +2186,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     def _handle_interior(self):
         """3D 인테리어 도면 (interior.py): {action: add {name, data} · save {id, data, rev, force} (rev가 다르면 409, force면 덮어씀)
         · rename {id, name} · delete {id} · under {id, img: data URL | null} (평면도 그림)}
-        · 함께 보기 (interior_live.py): avatar {look} · move {id, x, z, yaw, a} · chat {id, text}"""
+        · 함께 보기 (interior_live.py): avatar {look} · move {id, x, z, yaw, a} · chat {id, text}
+        · 함께 고치기: edit {id, ops, nextId, cid} (바뀐 것만 합쳐 저장, 모두에게 edit 소식) · hold {id, what, x, z, rot}"""
         user = self._ledger_user()
         if not user:
             return
@@ -2194,7 +2195,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         pid = b.get('id')
         handlers = {
             'add': lambda: {'plan': interior.add(user, b.get('name'), b.get('data'))},
-            'save': lambda: interior.save(user, pid, b.get('data'), b.get('rev'), b.get('force') is True),
+            'save': lambda: interior_live.HUB.save(user, pid, b.get('data'), b.get('rev'), b.get('force') is True, b.get('cid')),
+            # 함께 고치기: 바뀐 것만 {id, ops, nextId, cid} · 잡고 있는 가구 {id, what, x, z, rot}
+            'edit': lambda: interior_live.HUB.edit(user, pid, b),
+            'hold': lambda: interior_live.HUB.hold(user, pid, b),
             'rename': lambda: interior.rename(user, pid, b.get('name')),
             'delete': lambda: interior.delete(user, pid),
             'under': lambda: interior.set_under(user, pid, b.get('img')),
