@@ -428,6 +428,16 @@ function syncJoints() {
     for (const [a, b] of segs) { if (a > at + 1) return true; at = Math.max(at, b); }
     return at < s1 - 1;
   };
+  // 한 줄로 이어진 칸막이(같은 선 위에서 맞닿거나 겹침)는 함께 정함: 따로 정하면 만나는 곳에서 벽면이 어긋남
+  const live = E.filter((e, i) => !S.room.open.includes(e.key) && E.findIndex(o => o.key === e.key) === i);
+  const side = new Map();
+  for (const e of live) {
+    if (side.has(e)) continue;
+    const chain = [e];
+    for (let k = 0; k < chain.length; k++) for (const o of live) if (!chain.includes(o) && o.axis === e.axis && Math.abs(o.c - e.c) < 0.5 && o.a <= chain[k].b + 1 && o.b >= chain[k].a - 1) chain.push(o);
+    const s = [chain.some(o => exposed(o.lo, o)), chain.some(o => exposed(o.hi, o))];
+    for (const o of chain) side.set(o, s);
+  }
   for (const e of E) {
     if (seen.has(e.key)) continue; seen.add(e.key);
     if (S.room.open.includes(e.key)) continue;
@@ -435,7 +445,7 @@ function syncJoints() {
     if (!pt) { pt = { id: S.nextId++, axis: e.axis, at: 0, a0: 0, len: 0, t: WALL_T, dw: 0, doff: null, dh: 210, rj: e.key }; S.parts.push(pt); }
     pt.t = WALL_T;
     // 칸막이 자리: 바깥 벽이 이어지는 방 쪽 벽면에 맞추고 두께는 다른 방으로 (그래야 벽면에 턱이 안 생김), 둘 다 같으면 가운데
-    const xl = exposed(e.lo, e), xh = exposed(e.hi, e);
+    const [xl, xh] = side.get(e);
     pt.axis = e.axis; pt.at = xl && !xh ? e.c : xh && !xl ? e.c - pt.t : e.c - pt.t / 2; pt.a0 = e.a; pt.len = e.b - e.a; clampPart(pt);
   }
   S.parts = S.parts.filter(p => !p.rj || (seen.has(p.rj) && !S.room.open.includes(p.rj)));
