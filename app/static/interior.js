@@ -629,7 +629,7 @@ function buildOutside() {
     outRing = new THREE.Mesh(new THREE.RingGeometry(r - 0.025, r, 64), new THREE.MeshBasicMaterial({ color: '#2563EB', transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide }));
     outRing.rotation.x = -Math.PI / 2; outRing.renderOrder = 7; outRing.position.set(SX(t.x), 0.02, SZ(t.z)); outG.add(outRing);
   }
-  $('outCnt').textContent = `${S.outside.length}개`;
+  $('outCnt').textContent = `${S.outside.length}개`; updTabCounts();
 }
 function syncOut(o) {
   const g = outMeshes.get(o.id); if (g) g.position.set(SX(o.x), 0, SZ(o.z));
@@ -1547,7 +1547,7 @@ function refresh() {
   const st = document.getElementById('selState'), it = sel();
   st.className = it && bad.has(it.id) ? 'warn' : 'ok';
   st.textContent = it ? (bad.has(it.id) ? why[it.id] : '잘 들어감') : '';
-  updateDims(); updateGizmo(); renderList(why); renderPartList(); save();
+  updateDims(); updateGizmo(); renderList(why); renderPartList(); updTabCounts(); save();
 }
 
 // ───────── 끌어서 옮기기 · 돌리기 ─────────
@@ -2870,6 +2870,7 @@ function renderRoomList() {
   }
   const tot = S.room.rooms.reduce((a, q) => a + q.w * q.d, 0) / 10000;
   $('rTot').textContent = `${tot.toFixed(1)}㎡ · 약 ${(tot / 3.3058).toFixed(1)}평`;
+  updTabCounts();
 }
 let wallSig = '';
 function fillWallOpts() {
@@ -3477,6 +3478,7 @@ function applySheet() {
 }
 function setSheet(k, remember = true) { sheet = k; if (remember) storeSet('interior_sheet', k); applySheet(); }
 function setSideTab(t) {
+  if (t === 'plan' && !phoneMQ.matches) t = 'items';  // PC는 도면 탭 대신 맨 위 도면 줄
   if (side.dataset.tab === t) return;
   sideTab = t; side.dataset.tab = t; storeSet('interior_tab', t);
   document.querySelectorAll('#sheetTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
@@ -3485,6 +3487,7 @@ function setSideTab(t) {
 // 3D에서 가구·문·칸막이 벽을 고르면 그 탭으로, 고른 카드(탭 맨 위)가 보이게
 function pickedTab(t) { setSideTab(t); if (phoneMQ.matches) $('sideBody').scrollTop = 0; }
 function showFieldTab(f) {
+  const fd = f.closest('.fold'); if (fd) setFold(fd, true);
   const c = f.closest('[data-tab]'); if (!c) return;
   setSideTab(c.dataset.tab); if (phoneMQ.matches && sheet === 'min') setSheet('half');
 }
@@ -3522,10 +3525,29 @@ addEventListener('pointerup', () => {
 });
 addEventListener('pointercancel', () => { if (sheetDrag) { sheetDrag = null; sheetDragged = false; side.classList.remove('dragging'); applySheet(); } });
 $('sheetGrip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(SHEET_STEPS[(SHEET_STEPS.indexOf(sheet) + 1) % 3]); } });
-phoneMQ.addEventListener('change', applySheet);
+phoneMQ.addEventListener('change', () => { applySheet(); if (!phoneMQ.matches && sideTab === 'plan') setSideTab('items'); });
 addEventListener('resize', applySheet);
 side.dataset.tab = '';
 setSideTab(sideTab); applySheet();
+// 탭 이름 옆 개수 (PC만 보임)
+function updTabCounts() {
+  const n = { tcRoom: S.room.rooms.length, tcItems: S.items.length, tcOpen: S.openings.length, tcParts: S.parts.length, tcOut: (S.outside || []).length };
+  for (const k in n) $(k).textContent = n[k] || '';
+}
+// PC: 도면 줄의 ⋯ = 새 도면·이름 바꾸기·지우기·처음 예시로
+$('planMore').onclick = () => { const on = $('planBar').classList.toggle('more'); $('planMore').setAttribute('aria-expanded', on); };
+// PC: 넣기 칸(가구 넣기·평면도 그림)은 제목만, 눌러서 펼침 (펼침 상태는 기억)
+function setFold(c, on) { c.classList.toggle('open', on); storeSet('interior_fold_' + c.id, on ? '1' : ''); }
+document.querySelectorAll('.card.fold').forEach(c => {
+  c.classList.toggle('open', !!storeGet('interior_fold_' + c.id, ''));
+  c.querySelector('h3').addEventListener('click', e => { if (!phoneMQ.matches && e.target.tagName === 'H3') setFold(c, !c.classList.contains('open')); });
+});
+// PC: 설명 글은 'ⓘ 도움말'을 눌러야 보임 (휴대폰은 늘 보임)
+document.querySelectorAll('p.help').forEach(h => {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'help-tg'; b.textContent = 'ⓘ 도움말';
+  b.onclick = () => { const on = h.classList.toggle('on'); b.textContent = on ? 'ⓘ 도움말 닫기' : 'ⓘ 도움말'; };
+  h.before(b);
+});
 
 // ───────── YeYe홈 앱 (1.55부터 '인테리어' 탭) ─────────
 // 위쪽 머리·바로가기는 앱 탭이 대신. 뒤로 버튼은 열린 것부터 닫고(메뉴·이름 칸·줄자·걸어 보기·고른 것), 닫을 게 없으면 앱이 홈 탭으로

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>인테리어 왼쪽 메뉴 정리 시안</title>
+<style>
+:root{--bg:#F4F5F7;--sf:#fff;--mu:#F6F7F9;--bd:#E5E7EB;--tx:#111827;--t2:#374151;--muted:#5F6673;--faint:#8B919C;--ac:#2563EB;--acw:#EEF3FE;--bad:#DC2626}
+*{box-sizing:border-box}
+body{margin:0;background:#e6e7ea;font-family:'Noto Sans KR',system-ui,-apple-system,"Malgun Gothic",sans-serif;color:var(--tx);padding:18px;font-size:14px}
+h1{font-size:18px;margin:0 0 4px}
+p.d{font-size:13px;color:var(--muted);margin:0 0 14px;line-height:1.6;max-width:1060px}
+.wrap{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.col{width:330px}
+.cap{font-size:13px;font-weight:700;margin:0 0 6px}.cap.old{color:#a33}.cap.new{color:#1a7a3a}
+.cap small{display:block;font-weight:400;color:var(--muted);font-size:12px;line-height:1.5;margin-top:2px}
+.side{background:var(--bg);border:1px solid var(--bd);border-radius:12px;height:640px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.scroll{overflow-y:auto;padding:12px;flex:1}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.card h3{margin:0 0 8px;font-size:13.5px;display:flex;align-items:center;gap:6px}
+.card h3 .n{font-weight:400;color:var(--faint);font-size:12px}
+.f{height:28px;border:1px solid var(--bd);border-radius:7px;margin-bottom:6px;font-size:12px;color:var(--faint);display:flex;align-items:center;padding:0 8px}
+.r{display:flex;gap:6px}.r>.f{flex:1}
+.b{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--bd);border-radius:7px;padding:5px 9px;font-size:12px;color:var(--t2);background:#fff;white-space:nowrap}
+.b.p{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}.b.x{color:var(--bad)}
+.sm{font-size:11.5px;color:var(--faint);line-height:1.5;margin:4px 2px 0}
+.li{display:flex;align-items:center;gap:7px;padding:6px 6px;border-radius:7px;font-size:13px}
+.li i{width:11px;height:11px;border-radius:3px;flex:none}
+.li b{flex:1;font-weight:600}.li span{color:var(--faint);font-size:11.5px}
+.li.on{background:var(--acw)}
+.fade{position:absolute;left:0;right:0;bottom:0;height:90px;background:linear-gradient(transparent,var(--bg));pointer-events:none}
+.warn{position:absolute;left:10px;right:10px;bottom:10px;font-size:12px;color:#a33;background:#fff;border:1px solid #f1c4c4;border-radius:8px;padding:6px 9px;line-height:1.5}
+.mark{outline:2px dashed #e08a8a;outline-offset:2px}
+/* A안: 위 도면 줄 + 탭 */
+.top{background:var(--sf);border-bottom:1px solid var(--bd);padding:10px 12px 0}
+.pl{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+.pl .f{flex:1;margin:0;color:var(--tx);font-weight:600}
+.ok{font-size:11.5px;color:#16A34A;font-weight:600;white-space:nowrap}
+.tabs{display:flex;gap:2px}
+.tabs button{flex:1;border:0;background:none;font:inherit;font-size:12.5px;color:var(--muted);padding:7px 0 8px;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap}
+.tabs button.on{color:var(--ac);border-color:var(--ac);font-weight:700}
+.tabs button em{font-style:normal;font-size:10.5px;color:var(--faint);margin-left:2px}
+.pane{display:none}.pane.on{display:block}
+.sel{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac) inset}
+details.add{background:var(--sf);border:1px dashed #c9cdd4;border-radius:12px;padding:8px 12px;margin-bottom:10px}
+details.add summary{font-size:13px;font-weight:600;color:var(--ac);cursor:pointer;list-style:none}
+details.add[open] summary{margin-bottom:8px}
+details.help{margin-top:4px}details.help summary{font-size:11.5px;color:var(--faint);cursor:pointer}
+/* B안: 접는 트리 */
+.tr{background:var(--sf);border:1px solid var(--bd);border-radius:12px;margin-bottom:8px;overflow:hidden}
+.th{display:flex;align-items:center;gap:7px;padding:9px 12px;cursor:pointer;font-weight:700;font-size:13.5px}
+.th .ar{width:14px;color:var(--faint);transition:transform .15s;font-size:11px}
+.tr.open>.th .ar{transform:rotate(90deg)}
+.th .n{margin-left:auto;font-weight:400;color:var(--faint);font-size:12px}
+.th .pl2{font-size:12px;font-weight:600;color:var(--ac);border:1px solid var(--acw);background:var(--acw);border-radius:6px;padding:1px 7px}
+.tb{display:none;padding:0 10px 10px}.tr.open>.tb{display:block}
+.sub{margin-left:18px;border-left:2px solid var(--bd);padding-left:8px}
+.ed{background:var(--mu);border-radius:9px;padding:8px;margin:2px 0 6px}
+.foot{border-top:1px solid var(--bd);background:var(--sf);padding:8px 12px;font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center}
+</style></head><body>
+<h1>인테리어 왼쪽 메뉴 정리 시안 (PC 화면)</h1>
+<p class="d">지금은 PC에서 카드 14개가 위에서 아래로 쭉 이어져 있어요. 가구를 고르면 '선택한 가구' 칸은 바깥 풍경 아래, 가구 목록은 맨 끝에 있어서 한참 내려가야 해요. 설명 글도 늘 펼쳐져 있어요. 휴대폰 화면(아래 시트·탭)은 그대로 두고 PC만 바꾸는 시안 두 가지예요. 시안 안의 탭·줄을 눌러 볼 수 있어요.</p>
+<div class="wrap">
+
+<!-- 지금 -->
+<div class="col">
+  <div class="cap old">지금<small>도면 → 방·복도 → 고른 방 → 평면도 그림 → 가구 넣기 → 문·창 → 선택한 문 → 칸막이 → 선택한 칸막이 → 바깥 → 선택한 나무 → <b>선택한 가구</b> → <b>방에 있는 가구</b> → 처음 예시로</small></div>
+  <div class="side"><div class="scroll">
+    <div class="card"><h3>도면 <span class="ok">저장됨</span></h3><div class="f">우리집</div><div class="r"><span class="b">+ 새 도면</span><span class="b">이름 바꾸기</span><span class="b x">지우기</span></div></div>
+    <div class="card"><h3>방 · 복도</h3><span class="b p">▦ 화면에서 방 고치기</span><div class="r" style="margin-top:6px"><div class="f">방</div><span class="b">+ 새 방</span></div><div class="li"><i style="background:#ddd"></i><b>거실</b><span>4000×3500</span></div><div class="li"><i style="background:#ddd"></i><b>안방</b><span>3600×3300</span></div><p class="sm">방은 하나하나 따로예요. '+ 새 방'으로 빈 자리에 만들고, 끌어서 다른 방 옆에 대면 착 붙어요 …</p></div>
+    <div class="card"><h3>고른 방</h3><div class="r"><div class="f">이름</div><div class="f">종류</div></div><div class="r"><div class="f">가로</div><div class="f">세로</div></div><div class="r"><div class="f">천장</div><div class="f">바닥</div><div class="f">벽 색</div></div><p class="sm">가로·세로를 바꾸면 오른쪽·앞쪽 벽이 움직여요 …</p></div>
+    <div class="card"><h3>평면도 그림 따라 그리기</h3><div class="r"><span class="b">그림 올리기</span></div><p class="sm">아파트 평면도 사진·그림을 올리면 바닥에 흐리게 깔려요 …</p></div>
+    <div class="card"><h3>가구 넣기</h3><div class="r"><div class="f">종류</div><div class="f">이름</div></div><div class="r"><div class="f">가로</div><div class="f">깊이</div><div class="f">높이</div></div></div>
+    <div class="card"><h3>문 · 창문 · 샷시 · 베란다</h3><div class="r"><div class="f">종류</div><div class="f">벽</div></div></div>
+    <div class="card"><h3>칸막이 벽 (방 나누기)</h3><div class="r"><div class="f">방향</div><div class="f">위치</div></div></div>
+    <div class="card"><h3>바깥 풍경</h3><div class="r"><span class="b">🌲</span><span class="b">🌳</span><span class="b">🌿</span></div></div>
+    <div class="card mark"><h3>선택한 가구</h3><div class="r"><div class="f">이름</div><div class="f">색</div></div></div>
+    <div class="card mark"><h3>방에 있는 가구 <span class="n">12</span></h3><div class="li"><i style="background:#8b6"></i><b>소파</b></div></div>
+  </div><div class="fade"></div><div class="warn">가구를 고르면 고치는 칸(점선)이 맨 아래에 있어서 한참 내려가야 해요</div></div>
+</div>
+
+<!-- A안 -->
+<div class="col">
+  <div class="cap new">A안 · PC에도 탭 (추천)<small>맨 위에 도면 고르기 한 줄과 탭(도면·방·가구·문·창·벽·바깥)을 고정해요. 휴대폰과 같은 탭이라 익숙해요. 탭마다 <b>고른 것 → 목록 → ＋ 넣기(접힘)</b> 순서예요. 3D에서 무언가를 누르면 그 탭으로 바로 넘어가요(지금 휴대폰처럼). 긴 설명은 'ⓘ 도움말'로 접어요.</small></div>
+  <div class="side" id="A">
+    <div class="top">
+      <div class="pl"><div class="f">우리집 ▾</div><span class="ok">저장됨</span><span class="b">⋯</span></div>
+      <div class="tabs">
+        <button data-p="room">방<em>5</em></button><button data-p="items" class="on">가구<em>12</em></button><button data-p="open">문·창<em>6</em></button><button data-p="parts">벽<em>2</em></button><button data-p="out">바깥<em>8</em></button>
+      </div>
+    </div>
+    <div class="scroll">
+      <div class="pane" data-p="room">
+        <div class="card sel"><h3>고른 방 · 거실</h3><div class="r"><div class="f">이름</div><div class="f">종류</div></div><div class="r"><div class="f">가로</div><div class="f">세로</div></div><div class="r"><div class="f">천장</div><div class="f">바닥</div><div class="f">벽 색</div></div><details class="help"><summary>ⓘ 도움말</summary><p class="sm">가로·세로를 바꾸면 오른쪽·앞쪽 벽이 움직여요.</p></details></div>
+        <div class="card"><h3>방 · 복도 <span class="n">5</span><span style="margin-left:auto" class="b p">▦ 화면에서 고치기</span></h3><div class="li on"><i style="background:#ddd"></i><b>거실</b><span>4000×3500</span></div><div class="li"><i style="background:#ddd"></i><b>안방</b><span>3600×3300</span></div><div class="li"><i style="background:#ddd"></i><b>주방</b><span>3000×2500</span></div></div>
+        <details class="add"><summary>＋ 새 방 만들기</summary><div class="r"><div class="f">종류</div><span class="b p">만들기</span></div></details>
+        <details class="add"><summary>🖼 평면도 그림 따라 그리기</summary><div class="r"><span class="b">그림 올리기</span><span class="b">📏 축척</span></div></details>
+      </div>
+      <div class="pane on" data-p="items">
+        <div class="card sel"><h3>선택한 가구 · 소파</h3><div class="r"><div class="f">이름</div><div class="f">색</div></div><div class="r"><div class="f">가로</div><div class="f">깊이</div><div class="f">높이</div></div><div class="r"><div class="f">왼쪽 벽에서</div><div class="f">뒷벽에서</div><div class="f">바닥에서</div></div><div class="r"><span class="b">↺ 90°</span><span class="b">↻ 90°</span><span class="b">숨기기</span><span class="b">복제</span><span class="b x">삭제</span></div></div>
+        <div class="card"><h3>방에 있는 가구 <span class="n">12</span></h3><div class="li on"><i style="background:#8b6"></i><b>소파</b><span>2200×900</span></div><div class="li"><i style="background:#a87"></i><b>TV장</b><span>1800×400</span></div><div class="li"><i style="background:#ccc"></i><b>침대</b><span>1500×2000</span></div><div class="li"><i style="background:#eee"></i><b>책상</b><span>1200×600</span></div></div>
+        <details class="add"><summary>＋ 가구 넣기</summary><div class="r"><div class="f">종류</div><div class="f">이름</div></div><div class="r"><div class="f">가로</div><div class="f">깊이</div><div class="f">높이</div></div><span class="b p">방에 넣기</span></details>
+      </div>
+      <div class="pane" data-p="open">
+        <div class="card"><h3>문·창 <span class="n">6</span></h3><div class="li"><b>현관문</b><span>현관 · 앞</span></div><div class="li"><b>샷시창</b><span>거실 · 뒤</span></div></div>
+        <details class="add"><summary>＋ 문·창 넣기</summary><div class="r"><div class="f">종류</div><div class="f">벽</div></div></details>
+      </div>
+      <div class="pane" data-p="parts">
+        <div class="card"><h3>칸막이 벽 <span class="n">2</span><span style="margin-left:auto" class="b">▭ 바닥에 그리기</span></h3><div class="li"><b>세로 벽</b><span>2400</span></div></div>
+        <details class="add"><summary>＋ 숫자로 벽 세우기</summary><div class="r"><div class="f">방향</div><div class="f">위치</div></div></details>
+      </div>
+      <div class="pane" data-p="out">
+        <div class="card"><h3>바깥 풍경 <span class="n">8</span></h3><div class="r"><span class="b">🌲 뾰족</span><span class="b">🌳 둥근</span><span class="b">🌿 덤불</span></div><div class="r" style="margin-top:6px"><span class="b">처음 풍경으로</span><span class="b x">모두 지우기</span></div></div>
+      </div>
+    </div>
+  </div>
+  <p class="sm">'도면' 탭은 없애고 맨 위 한 줄로 올려요. ⋯ 안에 새 도면·이름 바꾸기·지우기·처음 예시로가 들어가요.</p>
+</div>
+
+<!-- B안 -->
+<div class="col">
+  <div class="cap new">B안 · 접는 트리<small>한 화면에 모두 두되, 묶음 제목(방·가구·문·창·벽·바깥)만 보이고 눌러서 펼쳐요. 고른 것은 그 줄 바로 아래에서 고쳐요. 3D에서 무언가를 누르면 그 묶음이 펼쳐지고 그 줄로 스크롤돼요. 여러 묶음을 함께 펼쳐 둘 수 있어요.</small></div>
+  <div class="side" id="B">
+    <div class="top" style="padding-bottom:8px"><div class="pl" style="margin:0"><div class="f">우리집 ▾</div><span class="ok">저장됨</span><span class="b">⋯</span></div></div>
+    <div class="scroll">
+      <div class="tr"><div class="th"><span class="ar">▶</span>방 · 복도<span class="n">5</span></div><div class="tb">
+        <div class="li"><b>거실</b><span>4000×3500</span></div><div class="li"><b>안방</b><span>3600×3300</span></div><div class="r" style="margin-top:4px"><span class="b">＋ 새 방</span><span class="b">🖼 평면도 그림</span><span class="b p">▦ 화면에서</span></div></div></div>
+      <div class="tr open"><div class="th"><span class="ar">▶</span>가구<span class="n">12</span><span class="pl2">＋</span></div><div class="tb">
+        <div class="li on"><i style="background:#8b6"></i><b>소파</b><span>2200×900</span></div>
+        <div class="sub"><div class="ed"><div class="r"><div class="f">이름</div><div class="f">색</div></div><div class="r"><div class="f">가로</div><div class="f">깊이</div><div class="f">높이</div></div><div class="r"><div class="f">왼쪽 벽</div><div class="f">뒷벽</div><div class="f">바닥</div></div><div class="r"><span class="b">↻ 90°</span><span class="b">숨기기</span><span class="b">복제</span><span class="b x">삭제</span></div></div></div>
+        <div class="li"><i style="background:#a87"></i><b>TV장</b><span>1800×400</span></div><div class="li"><i style="background:#ccc"></i><b>침대</b><span>1500×2000</span></div><div class="li"><i style="background:#eee"></i><b>책상</b><span>1200×600</span></div></div></div>
+      <div class="tr"><div class="th"><span class="ar">▶</span>문 · 창<span class="n">6</span><span class="pl2">＋</span></div><div class="tb"><div class="li"><b>현관문</b><span>현관 · 앞</span></div><div class="li"><b>샷시창</b><span>거실 · 뒤</span></div></div></div>
+      <div class="tr"><div class="th"><span class="ar">▶</span>칸막이 벽<span class="n">2</span><span class="pl2">＋</span></div><div class="tb"><div class="li"><b>세로 벽</b><span>2400</span></div></div></div>
+      <div class="tr"><div class="th"><span class="ar">▶</span>바깥 풍경<span class="n">8</span><span class="pl2">＋</span></div><div class="tb"><div class="r"><span class="b">🌲</span><span class="b">🌳</span><span class="b">🌿</span><span class="b">처음 풍경</span></div></div></div>
+    </div>
+    <div class="foot">ⓘ 고치면 바로 저장돼요 · 식구 모두 함께 봐요</div>
+  </div>
+  <p class="sm">목록이 길어지면(가구 30개 등) 한 묶음만 펼쳐도 길어서, 많이 고를 때는 A안보다 스크롤이 늘 수 있어요.</p>
+</div>
+
+</div>
+<script>
+document.querySelectorAll('#A .tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#A .tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('#A .pane').forEach(p=>p.classList.toggle('on',p.dataset.p===b.dataset.p));});
+document.querySelectorAll('#B .th').forEach(h=>h.onclick=()=>h.parentNode.classList.toggle('open'));
+</script>
+</body></html>
