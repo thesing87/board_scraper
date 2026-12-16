@@ -149,8 +149,10 @@ c = card_of(state(jieun), '삼성 taptap')
 p = next(p for p in c['payments'] if p['merchant'] == '이마트 성수점')
 assert not p['pending'] and c['summary']['perf'] == 295000, (p, c['summary'])
 star = next(x for x in ib if x['merchant'] == '스타벅스 강남점')
+# 가계부에서 버려도 카드 실적에는 그대로 (가족카드 결제처럼 내 소비가 아니어도 실적에는 듦), '확인 대기'로는 안 보임
 assert call('/api/ledger/inbox', {'action': 'discard', 'id': star['id']}, jieun)[0] == 200
-assert card_of(state(jieun), '삼성 taptap')['summary']['perf'] == 235000
+c = card_of(state(jieun), '삼성 taptap')
+assert c['summary']['perf'] == 295000 and not next(p for p in c['payments'] if p['merchant'] == '스타벅스 강남점')['pending'], c
 assert call('/api/ledger/inbox', {'action': 'restore', 'id': star['id']}, jieun)[0] == 200
 assert card_of(state(jieun), '삼성 taptap')['summary']['perf'] == 295000
 # 대기함에서 금액을 고쳐도 카드는 알림 글 그대로 (가계부와 따로, test_card_ledger_edit.py)
