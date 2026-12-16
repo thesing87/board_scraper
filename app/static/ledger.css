@@ -63,18 +63,27 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .ib-m { flex: 1; min-width: 0; }
 .ib-m .shop { display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ib-m small { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 두 줄: 윗줄 가게 이름(남는 폭 모두)·금액, 아랫줄 날짜·카드와 오른쪽 ↪ ✓ ✕ */
+.ib-l1, .ib-l2 { display: flex; align-items: center; gap: 8px; }
+.ib-l1 .shop, .ib-l2 small { flex: 1; min-width: 0; }
+.ib-l1 { min-height: 22px; }
+.ib-l2 { margin-top: 2px; }
+.ib-acts { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; margin-right: -2px; }
 .ib .amt { font-size: 14px; font-weight: 700; color: #A32D2D; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ib .amt.cancel { color: var(--bad); }
-.ib-ok, .ib-x { flex: 0 0 auto; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; font-size: 16px; line-height: 34px; }
+.ib-ok, .ib-x { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; font-size: 15px; line-height: 30px; }
 .ib-ok { background: var(--brand-soft); color: var(--brand); font-weight: 700; }
 .ib-ok:disabled { background: var(--soft); color: var(--faint); opacity: 1; }
 .ib-x { background: none; color: var(--faint); }
 .ib-ok, .ib-x { -webkit-tap-highlight-color: transparent; transition: transform .1s, background .1s, filter .1s; }
 .ib-ok:not(:disabled):active { transform: scale(.88); filter: brightness(.9); }
 .ib-x:active { transform: scale(.88); background: var(--soft); color: var(--muted); }
-/* ↪ 다른 사람에게 보내기: 펼친 항목 단추 줄의 단추, 누르면 그 아래 사람 칩 */
-.ib .btns .ib-send.on { background: #E6F1FB; border-color: #B5D4F4; color: #0C447C; }
-.ib-pick { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-top: 8px; padding: 7px 8px 7px 10px; border-radius: 10px; background: var(--soft); }
+/* ↪ 다른 사람에게 보내기: ✓ 앞 작은 버튼, 누르면 줄 바로 아래 사람 칩 */
+.ib-send { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 15px; line-height: 30px;
+    -webkit-tap-highlight-color: transparent; transition: transform .1s, background .1s; }
+.ib-send:active { transform: scale(.88); background: var(--soft); }
+.ib-send.on { background: #E6F1FB; color: #0C447C; }
+.ib-pick { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: -2px 10px 10px 56px; padding: 7px 8px 7px 10px; border-radius: 10px; background: var(--soft); }
 .ib-pick::-webkit-scrollbar { display: none; }
 .ib-pick > * { flex: 0 0 auto; }
 .ib-pick .q { font-size: 12px; color: var(--muted); margin-right: 2px; white-space: nowrap; }
