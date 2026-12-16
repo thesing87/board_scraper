@@ -1930,7 +1930,8 @@ function moveTo(rx, rz) {
   syncItem(drag.it); refresh(); fillSel(true);
 }
 let lastMove = null;
-el.addEventListener('pointermove', e => {
+el.addEventListener('pointermove', onPtrMove);
+function onPtrMove(e) {
   if (wt.has(e.pointerId)) { walkTouchMove(e); return; }
   setNdc(e); lastMove = e;
   if (!drag) {
@@ -1992,7 +1993,34 @@ el.addEventListener('pointermove', e => {
     return;
   }
   moveTo(p[0] + drag.ox, p[1] + drag.oz);
-});
+}
+// 끄는 중에 손가락·마우스가 화면 가장자리에 닿으면 그쪽으로 화면을 같이 옮김 (끌던 것도 손가락 아래로 따라옴)
+const EDGE_PAN = new Set(['move', 'out', 'part', 'open', 'under', 'rmv', 'rsz', 'ph', 'draw']);
+function edgePanStep(dt) {
+  if (!drag || !EDGE_PAN.has(drag.mode) || !lastMove || lastMove.pointerId !== drag.id || view === 'walk') return;
+  const r = el.getBoundingClientRect(), m = Math.min(56, Math.min(r.width, r.height) * 0.12);
+  const ex = (x, lo, hi) => (x < lo + m ? -(lo + m - x) / m : x > hi - m ? (x - (hi - m)) / m : 0);
+  let mx = ex(lastMove.clientX, r.left, r.right), my = -ex(lastMove.clientY, r.top, r.bottom);  // 화면 오른쪽·위쪽이 +
+  mx = clamp(mx, -1, 1); my = clamp(my, -1, 1);
+  if (!mx && !my) return;
+  let d, t;
+  if (view === 'top') {
+    const up = new THREE.Vector3(-Math.sin(topAng), 0, -Math.cos(topAng)), right = new THREE.Vector3(-up.z, 0, up.x);
+    const sp = (ortho.top - ortho.bottom) / ortho.zoom * 0.9 * dt;
+    d = up.multiplyScalar(my * sp).add(right.multiplyScalar(mx * sp)); t = ctlT.target;
+  } else {
+    t = ctl3.target;
+    const off = persp.position.clone().sub(t), fwd = new THREE.Vector3(-off.x, 0, -off.z).normalize(), right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    const sp = Math.max(1.5, off.length() * 0.5) * dt;
+    d = fwd.multiplyScalar(my * sp).add(right.multiplyScalar(mx * sp));
+  }
+  // 집 밖으로 끝없이 흘러가지 않게
+  const hx = S.room.w / 200 + 0.5, hz = S.room.d / 200 + 0.5;
+  d.x = clamp(t.x + d.x, -hx, hx) - t.x; d.z = clamp(t.z + d.z, -hz, hz) - t.z;
+  if (Math.abs(d.x) < 1e-6 && Math.abs(d.z) < 1e-6) return;
+  cam().position.add(d); t.add(d); cam().updateMatrixWorld();
+  onPtrMove(lastMove);
+}
 // 옮기는 중에 휠을 굴리면 15°씩 돌리기
 el.addEventListener('wheel', e => {
   if (!drag || drag.mode !== 'move') return;
@@ -2194,6 +2222,7 @@ function loop() {
   requestAnimationFrame(loop);
   const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   if (view !== 'walk' && camKeys.size) camKeyStep(dt);
+  edgePanStep(dt);
   ctl().update();
   if (view === 'walk') walkStep(dt);
   if (AV) AV.frame(dt);
