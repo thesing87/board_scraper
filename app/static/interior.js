@@ -351,7 +351,7 @@ function sharedEdgesOf(rooms) {
 }
 // 방 배치가 괜찮은지: 크기, 겹침, 모두 이어져 있는지 → 안 되면 까닭
 function roomsOk(list) {
-  for (const q of list) if (q.w < 50 || q.d < 50) return '방은 50cm보다 커야 해요';
+  for (const q of list) if (q.w < 50 || q.d < 50) return '방은 500mm보다 커야 해요';
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const A = list[i], B = list[j];
     if (Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x) > 0.5 && Math.min(A.z + A.d, B.z + B.d) - Math.max(A.z, B.z) > 0.5) return `${A.name}·${B.name}이 겹쳐요`;
@@ -1315,13 +1315,13 @@ function buildRoom() {
   roomG.add(gridG);
   // 방 치수 글씨
   const lb = (text, x, z) => { const e = document.createElement('div'); e.className = 'roomlb'; e.textContent = text; const o = new CSS2DObject(e); o.position.set(x, 0, z); roomG.add(o); roomLabels.push(o); };
-  lb(`가로 ${S.room.w} cm`, 0, -D / 2 - t - 0.22);
-  lb(`세로 ${S.room.d} cm`, -W / 2 - t - 0.45, 0);
+  lb(`가로 ${mm(S.room.w)} mm`, 0, -D / 2 - t - 0.22);
+  lb(`세로 ${mm(S.room.d)} mm`, -W / 2 - t - 0.45, 0);
   // 방 이름 (방이 여럿이거나 방 고치는 중) · 방 사이 벽·문·트임 표시 (방 고치는 중, 누르면 바뀜)
   roomNames = [];
   if (S.room.rooms.length > 1 || roomOn) for (const q of S.room.rooms) {
     const e = document.createElement('div'); e.className = 'roomlb rname';
-    const b = document.createElement('b'); b.textContent = q.name; e.append(b, document.createElement('br'), `${q.w}×${q.d}`);
+    const b = document.createElement('b'); b.textContent = q.name; e.append(b, document.createElement('br'), `${mm(q.w)}×${mm(q.d)}`);
     const o = new CSS2DObject(e); o.position.set(sx(q.x + q.w / 2), 0, sz(q.z + q.d / 2)); roomG.add(o); roomNames.push(o);
   }
   if (roomOn) {
@@ -1404,12 +1404,12 @@ const dimLabels = Array.from({ length: NDIM }, (_, i) => {
 function dimText(i, txt) { const e = dimLabels[i].element; if (e !== dimEditing) e.textContent = txt; }
 function editDim(i) {
   const f = dimSet[i], e = dimLabels[i].element; if (!f || dimEditing === e) return;
-  const inp = document.createElement('input'); inp.type = 'number'; inp.step = 'any'; inp.value = parseFloat(e.textContent) || 0;
+  const inp = document.createElement('input'); inp.type = 'number'; inp.step = 'any'; inp.value = parseFloat(e.textContent) || 0;  // mm
   e.textContent = ''; e.appendChild(inp); dimEditing = e; inp.focus(); inp.select();
   let done = false;
   const finish = ok => {
     if (done) return; done = true; dimEditing = null;
-    const v = parseFloat(inp.value);
+    const v = parseFloat(inp.value) / 10;  // mm → cm
     if (ok && !isNaN(v) && v >= 0) f(v); else refresh();
   };
   inp.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') finish(true); else if (ev.key === 'Escape') finish(false); });
@@ -1421,7 +1421,7 @@ function setDim(i, A, B, tick, y, gap, set, near) {  // A·B: 장면 [x, z], tic
     A[0] - tick[0], y, A[1] - tick[1], A[0] + tick[0], y, A[1] + tick[1],
     B[0] - tick[0], y, B[1] - tick[1], B[0] + tick[0], y, B[1] + tick[1]], i * 18);
   const l = dimLabels[i]; l.position.set((A[0] + B[0]) / 2, y, (A[1] + B[1]) / 2);
-  dimText(i, fmt(gap) + ' cm'); l.element.classList.toggle('near', !!near); l.visible = true;
+  dimText(i, mm(gap) + ' mm'); l.element.classList.toggle('near', !!near); l.visible = true;
   dimSet[i] = set || null; l.element.classList.toggle('ed', !!set);
 }
 // 고른 것 위의 이름표
@@ -1765,7 +1765,7 @@ function moveDraw(p) {
 function endDraw() {
   const pt = drag.pt, ok = drag.len >= 40;
   drag = null; ctl().enabled = true;
-  if (!ok) { S.parts = S.parts.filter(q => q !== pt); selPart = null; buildRoom(); refresh(); toast('40cm보다 길게 끌어야 벽이 생겨요'); return; }
+  if (!ok) { S.parts = S.parts.filter(q => q !== pt); selPart = null; buildRoom(); refresh(); toast('400mm보다 길게 끌어야 벽이 생겨요'); return; }
   setDraw(false); selectPart(pt.id); toast('벽을 세웠어요 · 벽을 한 번 더 누르면 그 자리에 문');
 }
 function moveTo(rx, rz) {
@@ -2050,6 +2050,16 @@ function loop() {
 
 // ───────── 왼쪽 판 ─────────
 const $ = id => document.getElementById(id);
+// 치수는 화면에서 모두 mm. 저장·계산은 cm 그대로라, data-mm 입력칸은 value를 읽으면 cm(÷10), 넣으면 mm(×10)로 보이게 바꿔 줌
+{
+  const nat = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  for (const inp of document.querySelectorAll('input[data-mm]')) Object.defineProperty(inp, 'value', {
+    get() { const v = nat.get.call(this); return v === '' || isNaN(+v) ? v : String(+v / 10); },
+    set(v) { nat.set.call(this, v === '' || v == null || isNaN(+v) ? '' : String(Math.round(+v * 10))); },
+  });
+}
+// 화면에 보이는 길이 글씨 (cm 값 → mm)
+const mm = v => String(Math.round(v * 10));
 const aType = $('aType');
 for (const [k, t] of Object.entries(TYPES)) aType.add(new Option(t.name, k));
 // 칸 종류 고르기 목록을 가구 종류에 맞게 채움
@@ -2122,7 +2132,7 @@ function renderList(why) {
   $('showAll').classList.toggle('hidden', !nHid);
   for (const it of S.items) {
     const li = document.createElement('li'); li.className = (it.id === selId ? 'on' : '') + (it.hidden ? ' hid' : '');
-    li.innerHTML = `<span class="dot" style="background:${it.color}"></span><span class="nm"></span><span class="dm">${fmt(it.w)}×${fmt(it.d)}×${fmt(it.h)}</span>`;
+    li.innerHTML = `<span class="dot" style="background:${it.color}"></span><span class="nm"></span><span class="dm">${mm(it.w)}×${mm(it.d)}×${mm(it.h)}</span>`;
     li.querySelector('.nm').textContent = it.name;
     if (bad.has(it.id)) { const s = document.createElement('span'); s.className = 'bad'; s.textContent = '!'; s.title = why[it.id]; li.appendChild(s); }
     const eye = document.createElement('button'); eye.type = 'button'; eye.className = 'eye';
@@ -2191,7 +2201,7 @@ function renderOpenList(why) {
   const ul = $('olist'); ul.innerHTML = '';
   for (const o of S.openings) {
     const li = document.createElement('li'); if (o.id === selOpen) li.className = 'on';
-    li.innerHTML = `<span class="dot" style="background:${OPEN_COLOR[o.type]}"></span><span class="nm">${OPEN[o.type].name}</span><span class="dm">${EDGE[o.wall] ? EDGE[o.wall].name : ''} · ${fmt(o.w)}×${fmt(o.h)}</span>`;
+    li.innerHTML = `<span class="dot" style="background:${OPEN_COLOR[o.type]}"></span><span class="nm">${OPEN[o.type].name}</span><span class="dm">${EDGE[o.wall] ? EDGE[o.wall].name : ''} · ${mm(o.w)}×${mm(o.h)}</span>`;
     if (badOpen.has(o.id)) { const s = document.createElement('span'); s.className = 'bad'; s.textContent = '!'; s.title = why[o.id]; li.appendChild(s); }
     li.onclick = () => selectOpen(o.id);
     ul.appendChild(li);
@@ -2210,7 +2220,7 @@ function fillRoom() {
   $('rShelfNote').textContent = kit ? '가장 긴 벽에 싱크대, 나머지는 아래장, 그 위엔 위장을 둘러요. 트인 쪽·문 앞·창문 앞 위장 자리는 비워요.'
     : q?.kind === 'bath' ? '문에서 먼 벽 구석에 욕조(안 들어가면 샤워부스), 그리고 변기·세면대를 놓아요. 문 열리는 자리와 다른 가구 자리는 피해요.'
     : wcK ? '문 맞은편 벽에 변기, 옆 벽에 세면대를 놓아요. 문 열리는 자리와 다른 가구 자리는 피해요.'
-    : '문·창문이 있는 자리는 비우고 나머지 벽에 깊이 40cm로 둘러요.';
+    : '문·창문이 있는 자리는 비우고 나머지 벽에 깊이 400mm로 둘러요.';
   renderRoomList(); fillUnder();
 }
 // 벽 따라 가구를 둘 자리: 방 네 변을 5cm 칸으로 나눠, 뒤에 벽이 있고 문·창문·다른 가구를 막지 않는 칸만 이어 붙인 구간들
@@ -2577,7 +2587,7 @@ function renderPartList() {
   const ul = $('plist'); ul.innerHTML = '';
   S.parts.forEach(p => {
     const li = document.createElement('li'); if (p.id === selPart) li.className = 'on';
-    li.innerHTML = `<span class="dot" style="background:${S.room.wall}"></span><span class="nm"></span><span class="dm">${p.axis === 'v' ? '세로' : '가로'} · ${fmt(p.len)}cm${p.dw ? ` · ${pLeaf(p) ? '문' : '문 구멍'} ${fmt(p.dw)}` : ''}</span>`;
+    li.innerHTML = `<span class="dot" style="background:${S.room.wall}"></span><span class="nm"></span><span class="dm">${p.axis === 'v' ? '세로' : '가로'} · ${mm(p.len)}mm${p.dw ? ` · ${pLeaf(p) ? '문' : '문 구멍'} ${mm(p.dw)}` : ''}</span>`;
     li.querySelector('.nm').textContent = partName(p);
     if (badPart.has(p.id)) { const s = document.createElement('span'); s.className = 'bad'; s.textContent = '!'; s.title = '문 열리는 자리를 가구가 막음'; li.appendChild(s); }
     li.onclick = () => selectPart(p.id);
@@ -2759,7 +2769,7 @@ function roomDragMove(p) {
   }
   drag.cand = c; drag.err = roomsOk(S.room.rooms.map(o => (o === q ? c : o)));
   showRect(rmPrev, c, drag.err ? '#DC2626' : '#2563EB'); updateRoomUI();
-  tag.position.set(SX(c.x + c.w / 2), 0.3, SZ(c.z + c.d / 2)); tagTxt.textContent = `${q.name} ${c.w}×${c.d}` + (drag.err ? ` · ${drag.err}` : '');
+  tag.position.set(SX(c.x + c.w / 2), 0.3, SZ(c.z + c.d / 2)); tagTxt.textContent = `${q.name} ${mm(c.w)}×${mm(c.d)}` + (drag.err ? ` · ${drag.err}` : '');
   tagEl.classList.toggle('bad', !!drag.err); tag.visible = true;
 }
 function endRoomDrag(e) {
@@ -2853,7 +2863,7 @@ function renderRoomList() {
   const cur = selR();
   for (const q of S.room.rooms) {
     const li = document.createElement('li'); if (roomOn && q === cur) li.className = 'on';
-    li.innerHTML = `<span class="dot" style="background:${RK[q.kind].c}"></span><span class="nm"></span><span class="dm">${q.w}×${q.d} · ${(q.w * q.d / 10000).toFixed(1)}㎡</span>`;
+    li.innerHTML = `<span class="dot" style="background:${RK[q.kind].c}"></span><span class="nm"></span><span class="dm">${mm(q.w)}×${mm(q.d)} · ${(q.w * q.d / 10000).toFixed(1)}㎡</span>`;
     li.querySelector('.nm').textContent = q.name;
     li.onclick = () => { selRoom = q.id; if (!roomOn) setRoomMode(true); fillRoom(); updateRoomUI(); };
     ul.appendChild(li);
@@ -2923,7 +2933,7 @@ function underTap() {
   const a = underA, L = Math.hypot(p[0] - a[0], p[1] - a[1]);
   if (L < 5) return;
   setTape(underTape, a, p);
-  const v = parseFloat(prompt(`두 점 사이 실제 길이를 넣어 주세요 (cm)\n지금 그림에서는 ${fmt(L)} cm예요.`, '') || '');
+  const v = parseFloat(prompt(`두 점 사이 실제 길이를 넣어 주세요 (mm)\n지금 그림에서는 ${mm(L)} mm예요.`, '') || '') / 10;  // mm → cm
   const u = S.room.under;
   if (v > 0 && u) {
     const f = v / L;
@@ -3010,7 +3020,7 @@ function setTape(t, a, b) {
   t.l.geometry.attributes.position.needsUpdate = true;
   t.lb.position.set((A[0] + B[0]) / 2, y, (A[1] + B[1]) / 2);
   const dx = Math.abs(b[0] - a[0]), dz = Math.abs(b[1] - a[1]);
-  t.e.textContent = L < 0.5 ? '시작점 · 끝점을 누르세요' : `${fmt(L)} cm` + (dx > 0.5 && dz > 0.5 ? `  (가로 ${fmt(dx)} · 세로 ${fmt(dz)})` : '');
+  t.e.textContent = L < 0.5 ? '시작점 · 끝점을 누르세요' : `${mm(L)} mm` + (dx > 0.5 && dz > 0.5 ? `  (가로 ${mm(dx)} · 세로 ${mm(dz)})` : '');
 }
 function tapeClick(e) {
   const p0 = floorHit(); if (!p0) return;
@@ -3172,7 +3182,7 @@ function ctxItems() {
     if (q) {
       selRoom = q.id; fillRoom(); updateRoomUI();
       const kn = RK[$('rKind').value].n;
-      return [{ hd: `${q.name} · ${q.w}×${q.d}` },
+      return [{ hd: `${q.name} · ${mm(q.w)}×${mm(q.d)}` },
         { t: '이름·크기 고치기', fn: () => focusField('rName') },
         { t: `새 ${kn} 만들기`, fn: () => addRoom($('rKind').value) },
         '-',
@@ -3183,7 +3193,7 @@ function ctxItems() {
   const it = pickItem();
   if (it) {
     select(it.id);
-    return [{ hd: `${it.name} · ${fmt(it.w)}×${fmt(it.d)}×${fmt(it.h)}` },
+    return [{ hd: `${it.name} · ${mm(it.w)}×${mm(it.d)}×${mm(it.h)}` },
       { t: '치수·이름 고치기', fn: () => focusField('sW') },
       { t: '숨기기', k: 'H', fn: () => setHidden(sel(), true) },
       { t: '복제', k: 'Ctrl+D', fn: () => $('dupBtn').click() },
@@ -3199,7 +3209,7 @@ function ctxItems() {
   const pt = pickPart(), ph = pt && pickPartHit();
   if (pt) {
     selectPart(pt.id);
-    return [{ hd: `${pt.rj ? partName(pt) : '칸막이 벽'} · ${fmt(pt.len)} cm` },
+    return [{ hd: `${pt.rj ? partName(pt) : '칸막이 벽'} · ${mm(pt.len)} mm` },
       { t: '치수 고치기', fn: () => focusField('qLen') },
       ...(pt.dw ? [
         ...(pLeaf(pt) ? [{ t: '열리는 쪽 바꾸기', fn: () => editPart(p => (p.dside = -p.dside)) },
@@ -3208,7 +3218,7 @@ function ctxItems() {
                          { t: '문짝 떼고 구멍만', fn: () => editPart(p => delete p.dk) }]
                       : [{ t: '문짝 달기', fn: () => editPart(p => (p.dk = 'door')) }]),
         { t: '문 빼기 (막힌 벽)', fn: () => editPart(p => (p.dw = 0)) }]
-        : [{ t: '여기에 문 달기 (90cm)', fn: () => addPartDoorAt(pt, ph && ph.pt === pt ? ph.a : null) }]),
+        : [{ t: '여기에 문 달기 (900mm)', fn: () => addPartDoorAt(pt, ph && ph.pt === pt ? ph.a : null) }]),
       ...(pt.rj ? [] : [{ t: '방향 바꾸기 (세로 ↔ 가로)', fn: () => { $('qAxis').value = pt.axis === 'v' ? 'h' : 'v'; $('qAxis').onchange(); } }]),
       '-',
       { t: pt.rj ? '벽 없애기 (트임)' : '삭제', k: 'Delete', danger: true, fn: delPart }];

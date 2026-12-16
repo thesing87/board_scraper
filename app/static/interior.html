@@ -64,14 +64,14 @@
         <label>종류<select id="rType"><option value="room">방</option><option value="hall">복도</option><option value="bath">욕실</option><option value="bal">베란다</option><option value="entry">현관</option><option value="pantry">팬트리</option><option value="dress">드레스룸</option><option value="kitchen">주방</option><option value="living">거실</option><option value="toilet">화장실</option></select></label>
       </div>
       <div class="row">
-        <label>가로 (cm)<input type="number" id="rW" min="50" max="4000"></label>
-        <label>세로 (cm)<input type="number" id="rD" min="50" max="4000"></label>
+        <label>가로 (mm)<input data-mm type="number" id="rW" min="500" max="40000"></label>
+        <label>세로 (mm)<input data-mm type="number" id="rD" min="500" max="40000"></label>
         <button id="rDel" class="danger">빼기</button>
       </div>
       <div class="row hidden" id="rShelfRow"><button id="rShelf" type="button">벽 따라 시스템 선반 두르기</button></div>
-      <p class="small hidden" id="rShelfNote">문·창문이 있는 자리는 비우고 나머지 벽에 깊이 40cm로 둘러요.</p>
+      <p class="small hidden" id="rShelfNote">문·창문이 있는 자리는 비우고 나머지 벽에 깊이 400mm로 둘러요.</p>
       <div class="row3">
-        <label>천장 (cm)<input type="number" id="rH" min="180" max="500"></label>
+        <label>천장 (mm)<input data-mm type="number" id="rH" min="1800" max="5000"></label>
         <label>바닥<select id="rFloor">
           <option value="oak">원목</option><option value="light">밝은 원목</option><option value="tile">타일</option>
         </select></label>
@@ -97,9 +97,9 @@
         <label>이름<input id="aName" placeholder="비우면 종류 이름"></label>
       </div>
       <div class="row3">
-        <label>가로 (cm)<input type="number" id="aW" min="1"></label>
-        <label>깊이 (cm)<input type="number" id="aD" min="1"></label>
-        <label>높이 (cm)<input type="number" id="aH" min="1"></label>
+        <label>가로 (mm)<input data-mm type="number" id="aW" min="10"></label>
+        <label>깊이 (mm)<input data-mm type="number" id="aD" min="10"></label>
+        <label>높이 (mm)<input data-mm type="number" id="aH" min="10"></label>
       </div>
       <div class="row">
         <label>색<input type="color" id="aC"></label>
@@ -115,9 +115,9 @@
         <label>벽<select id="nWall"><option value="back">뒷벽</option><option value="front">앞벽</option><option value="left">왼쪽 벽</option><option value="right">오른쪽 벽</option></select></label>
       </div>
       <div class="row3">
-        <label>폭 (cm)<input type="number" id="nW" min="30"></label>
-        <label>높이 (cm)<input type="number" id="nH" min="30"></label>
-        <label>바닥에서<input type="number" id="nS" min="0"></label>
+        <label>폭 (mm)<input data-mm type="number" id="nW" min="300"></label>
+        <label>높이 (mm)<input data-mm type="number" id="nH" min="300"></label>
+        <label>바닥에서<input data-mm type="number" id="nS" min="0"></label>
       </div>
       <div class="row"><button id="nAdd" class="primary">벽에 넣기</button></div>
       <ul id="olist" class="list"></ul>
@@ -127,12 +127,12 @@
       <h3><span id="oTitle">선택한 문</span> <span id="oState"></span></h3>
       <div class="row">
         <label>벽<select id="oWall"><option value="back">뒷벽</option><option value="front">앞벽</option><option value="left">왼쪽 벽</option><option value="right">오른쪽 벽</option></select></label>
-        <label><span id="oXl">왼쪽 벽에서</span><input type="number" id="oX" step="any"></label>
+        <label><span id="oXl">왼쪽 벽에서</span><input data-mm type="number" id="oX" step="any"></label>
       </div>
       <div class="row3">
-        <label>폭 (cm)<input type="number" id="oW" min="30"></label>
-        <label>높이 (cm)<input type="number" id="oH" min="30"></label>
-        <label>바닥에서<input type="number" id="oS" min="0"></label>
+        <label>폭 (mm)<input data-mm type="number" id="oW" min="300"></label>
+        <label>높이 (mm)<input data-mm type="number" id="oH" min="300"></label>
+        <label>바닥에서<input data-mm type="number" id="oS" min="0"></label>
       </div>
       <div class="row" id="oSwingRow"><label>열리는 방향<select id="oSwing">
         <option value="in-left">방 안쪽으로 · 경첩 왼쪽</option><option value="in-right">방 안쪽으로 · 경첩 오른쪽</option>
@@ -147,12 +147,12 @@
       <h3>칸막이 벽 (방 나누기)</h3>
       <div class="row">
         <label>방향<select id="pAxis"><option value="v">세로 (앞뒤로 긴 벽)</option><option value="h">가로 (좌우로 긴 벽)</option></select></label>
-        <label><span id="pAtL">왼쪽 벽에서</span><input type="number" id="pAt"></label>
+        <label><span id="pAtL">왼쪽 벽에서</span><input data-mm type="number" id="pAt"></label>
       </div>
       <div class="row3">
-        <label><span id="pA0L">뒷벽에서</span><input type="number" id="pA0" min="0"></label>
-        <label>길이 (cm)<input type="number" id="pLen" min="20"></label>
-        <label>문 폭 (0 = 없음)<input type="number" id="pDw" min="0"></label>
+        <label><span id="pA0L">뒷벽에서</span><input data-mm type="number" id="pA0" min="0"></label>
+        <label>길이 (mm)<input data-mm type="number" id="pLen" min="200"></label>
+        <label>문 폭 (0 = 없음)<input data-mm type="number" id="pDw" min="0"></label>
       </div>
       <div class="row"><button id="pAdd" class="primary">벽 세우기</button><button id="pDraw">바닥에 그리기</button></div>
       <ul id="plist" class="list"></ul>
@@ -163,20 +163,20 @@
       <p class="small hidden" id="qRjNote" style="margin:-4px 2px 8px">두 방 사이 벽이라 자리·길이는 방을 따라가요. 문만 여기서 고쳐요.</p>
       <div class="row">
         <label>방향<select id="qAxis"><option value="v">세로 (앞뒤로 긴 벽)</option><option value="h">가로 (좌우로 긴 벽)</option></select></label>
-        <label><span id="qAtL">왼쪽 벽에서</span><input type="number" id="qAt" step="any"></label>
+        <label><span id="qAtL">왼쪽 벽에서</span><input data-mm type="number" id="qAt" step="any"></label>
       </div>
       <div class="row3">
-        <label><span id="qA0L">뒷벽에서</span><input type="number" id="qA0" step="any"></label>
-        <label>길이 (cm)<input type="number" id="qLen" min="20"></label>
-        <label>두께 (cm)<input type="number" id="qT" min="5"></label>
+        <label><span id="qA0L">뒷벽에서</span><input data-mm type="number" id="qA0" step="any"></label>
+        <label>길이 (mm)<input data-mm type="number" id="qLen" min="200"></label>
+        <label>두께 (mm)<input data-mm type="number" id="qT" min="50"></label>
       </div>
       <div class="row3">
         <label>문<select id="qDk"><option value="none">없음</option><option value="hole">구멍만</option><option value="door">문 달기</option><option value="door2">양문 달기</option></select></label>
-        <label>문 폭<input type="number" id="qDw" min="0"></label>
-        <label>문 위치<input type="number" id="qDo" step="any"></label>
+        <label>문 폭<input data-mm type="number" id="qDw" min="0"></label>
+        <label>문 위치<input data-mm type="number" id="qDo" step="any"></label>
       </div>
       <div class="row" id="qSwRow">
-        <label>문 높이<input type="number" id="qDh" min="100"></label>
+        <label>문 높이<input data-mm type="number" id="qDh" min="1000"></label>
         <label>열리는 방향<select id="qSw"></select></label>
       </div>
       <div class="row"><button id="qDel" class="danger">삭제</button></div>
@@ -201,14 +201,14 @@
       <div class="row"><label>이름<input id="sName"></label><label style="flex:0 0 70px">색<input type="color" id="sC"></label></div>
       <div class="row hidden" id="sModeRow"><label>칸<select id="sMode"><option value="shelf">선반</option><option value="rod">옷봉</option><option value="mix">선반+옷봉</option></select></label></div>
       <div class="row3">
-        <label>가로 (cm)<input type="number" id="sW" min="1"></label>
-        <label>깊이 (cm)<input type="number" id="sD" min="1"></label>
-        <label>높이 (cm)<input type="number" id="sH" min="1"></label>
+        <label>가로 (mm)<input data-mm type="number" id="sW" min="10"></label>
+        <label>깊이 (mm)<input data-mm type="number" id="sD" min="10"></label>
+        <label>높이 (mm)<input data-mm type="number" id="sH" min="10"></label>
       </div>
       <div class="row3">
-        <label>왼쪽 벽에서<input type="number" id="sX" step="any"></label>
-        <label>뒷벽에서<input type="number" id="sZ" step="any"></label>
-        <label>바닥에서<input type="number" id="sY" min="0" step="any"></label>
+        <label>왼쪽 벽에서<input data-mm type="number" id="sX" step="any"></label>
+        <label>뒷벽에서<input data-mm type="number" id="sZ" step="any"></label>
+        <label>바닥에서<input data-mm type="number" id="sY" min="0" step="any"></label>
       </div>
       <div class="row">
         <label style="flex:0 0 76px">회전 (°)<input type="number" id="sR" step="15"></label>
@@ -237,7 +237,7 @@
       <div class="seg"><button id="tapeBtn">📏 줄자</button><button id="tapeClr" class="hidden">지우기</button></div>
       <div class="seg"><button id="roomBtn" title="방·복도 만들기·옮기기·크기">▦ 방 고치기</button><button id="drawBtn" title="바닥에서 끌어 칸막이 벽 그리기">▭ 벽 그리기</button></div>
       <div class="seg"><span class="lb">격자</span>
-        <select id="grid"><option value="0">끔</option><option value="1">1cm</option><option value="5" selected>5cm</option><option value="10">10cm</option></select>
+        <select id="grid"><option value="0">끔</option><option value="1">10mm</option><option value="5" selected>50mm</option><option value="10">100mm</option></select>
         <label class="ck"><input type="checkbox" id="magnet" checked>자석</label>
       </div>
     </div>
