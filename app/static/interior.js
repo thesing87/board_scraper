@@ -478,17 +478,43 @@ function resizeOpenings(q, c) {
     o.off += m[2] === 't' || m[2] === 'b' ? q.x - c.x : q.z - c.z;
   }
 }
+// 끌어 붙인 방의 변이 다른 두 방 사이 벽의 줄 위에서 그 벽 끝에 이어지면: 사이 벽은 그대로 두고
+// 붙인 방의 변을 그 벽면까지 들여 (그 방 크기가 그만큼 줄고 바깥 벽이 사이 벽과 한 줄로 이어짐)
+// face: 사이 벽 자리를 아직 모르면 null (가운데로 보고 줄임), 알면 그 벽의 면으로 맞춤
+function fitToParts(q, useFace) {
+  const others = S.room.rooms.filter(o => o !== q), mine = sharedEdgesOf(S.room.rooms).filter(e => e.lo === q || e.hi === q);
+  let moved = false;
+  for (const e of sharedEdgesOf(others)) {
+    if (S.room.open.includes(e.key)) continue;
+    const v = e.axis === 'v', P0 = v ? 'x' : 'z', L = v ? 'w' : 'd', A0 = v ? 'z' : 'x', AL = v ? 'd' : 'w';
+    const a = q[A0], b = q[A0] + q[AL];
+    if (!(Math.abs(a - e.b) < 1 || Math.abs(b - e.a) < 1)) continue;   // 그 벽 끝에 이어지는 자리만
+    if (mine.some(o => o.axis === e.axis && Math.abs(o.c - e.c) < 0.5)) continue;   // 그 줄에서 다른 방과 맞닿아 있으면 그대로
+    const pt = useFace && S.parts.find(p => p.rj === e.key), half = WALL_T / 2;
+    if (Math.abs(q[P0] + q[L] - e.c) < 0.5 || (useFace && pt && Math.abs(q[P0] + q[L] - (e.c - half)) < 0.5)) {   // 붙인 방이 줄의 앞쪽(작은 쪽)
+      const to = pt ? pt.at : e.c - half, n = to - q[P0];
+      if (n >= 60 && Math.abs(q[P0] + q[L] - to) > 0.01) { q[L] = n; moved = true; }
+    } else if (Math.abs(q[P0] - e.c) < 0.5 || (useFace && pt && Math.abs(q[P0] - (e.c + half)) < 0.5)) {   // 줄의 뒤쪽(큰 쪽)
+      const to = pt ? pt.at + pt.t : e.c + half, n = q[P0] + q[L] - to;
+      if (n >= 60 && Math.abs(q[P0] - to) > 0.01) { const c = { ...q, [P0]: to, [L]: n }; resizeOpenings(q, c); Object.assign(q, c); moved = true; }
+    }
+  }
+  return moved;
+}
 // 방 바꾸기: fn이 방·안의 것을 고친 뒤, 좌표를 0부터로 맞추고 방 사이 벽을 다시 맞춤. 화면은 그대로 보이게 카메라도 같이 옮김
 // 새로 맞닿은 두 방 사이는 기본으로: 둘 다 트인 방(복도·현관·주방·거실)이면 트임, 아니면 문 (팬트리·드레스룸은 양문)
 function roomOp(fn, opt = {}) {
   const W0 = S.room.w, D0 = S.room.d, before = new Set(sharedEdgesOf(S.room.rooms).map(e => e.key));
   fn();
+  const fitted = opt.fit && fitToParts(opt.fit, false);
   const R = S.room.rooms, mx = Math.min(...R.map(q => q.x)), mz = Math.min(...R.map(q => q.z));
   if (mx || mz) shiftAll(-mx, -mz, []);
   S.room.w = Math.max(...R.map(q => q.x + q.w)); S.room.d = Math.max(...R.map(q => q.z + q.d));
   const fresh = [...new Set(sharedEdgesOf(R).map(e => e.key))].filter(k => !before.has(k));
   for (const k of fresh) { const [a, b] = k.split('-').map(id => R.find(q => q.id === +id)); if (OPEN_KINDS.includes(a.kind) && OPEN_KINDS.includes(b.kind)) S.room.open.push(k); }
-  syncJoints(); computeEdges();
+  syncJoints();
+  if (opt.fit && fitToParts(opt.fit, true)) syncJoints();
+  computeEdges();
   for (const k of fresh) {
     const pt = S.parts.find(p => p.rj === k); if (!pt) continue;
     const [a, b] = k.split('-').map(id => R.find(q => q.id === +id)), dbl = [a.kind, b.kind].some(x => x === 'pantry' || x === 'dress');
@@ -506,6 +532,7 @@ function roomOp(fn, opt = {}) {
   if (ortho.top !== top0) { ortho.zoom *= ortho.top / top0; ortho.updateProjectionMatrix(); }  // 위에서 보기 크기도 그대로
   if (opt.items) rebuildAll(); else S.items.forEach(syncItem);
   fillRoom(); refresh();
+  if (fitted) toast(`${opt.fit.name}을 옆 방 사이 벽에 맞췄어요 · ${mm(opt.fit.w)}×${mm(opt.fit.d)}`);
 }
 // 방 사이 벽(rj) 위에 단 문·창문 (두 방 어느 쪽 변에 단 것이든): 그 벽 길이 방향 자리 s0..s1(cm)
 function partOps(pt) {
@@ -3097,7 +3124,7 @@ function endRoomDrag(e) {
   roomOp(() => {
     if (d.mode === 'rmv') moveRoomContent(q, c.x - q.x, c.z - q.z); else resizeOpenings(q, c);
     Object.assign(q, { x: c.x, z: c.z, w: c.w, d: c.d });
-  });
+  }, { fit: q });
 }
 function roomName(kind) {
   const names = new Set(S.room.rooms.map(q => q.name)), base = RK[kind].n;
