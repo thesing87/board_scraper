@@ -205,4 +205,25 @@ d2['items'] = [dict(d2['items'][0], id=200 + i, type=t) for i, t in enumerate(NE
 assert call(API, {'action': 'save', 'id': pid9, 'data': d2, 'rev': cur['rev']}, admin)[0] == 200
 assert [i['type'] for i in interior.get(pid9)['data']['items']] == list(NEW_TYPES)
 assert call(API, {'action': 'save', 'id': pid9, 'data': dict(d2, items=[dict(d2['items'][0], type='aircon')]), 'rev': cur['rev'] + 1}, admin)[0] == 400
+# 내보낸 그림: 앱이 받을 10분짜리 열쇠 주소 (로그인 없이 그 주소로만), png·jpeg만
+import base64 as _b64
+PNG = 'data:image/png;base64,' + _b64.b64encode(b'\x89PNG\r\n\x1a\n' + b'0' * 100).decode()
+st, r = call(API, {'action': 'export', 'img': PNG, 'name': '우리 집/평면도.png'}, admin)
+assert st == 200 and r['url'].startswith('/api/ledger/interior-dl/') and r['url'].endswith('.png'), r
+with urllib.request.urlopen(BASE + r['url']) as res:   # 쿠키 없이
+    assert res.status == 200 and res.headers['Content-Type'] == 'image/png' and res.read().startswith(b'\x89PNG')
+    assert "filename*=UTF-8''" in res.headers['Content-Disposition'] and '%2F' not in res.headers['Content-Disposition']
+for bad in ('x', 'data:image/png;base64,AAAA', 'data:image/gif;base64,R0lGOD', 'data:text/html;base64,PGI+', None):
+    assert call(API, {'action': 'export', 'img': bad, 'name': 'a'}, admin)[0] == 400, bad
+assert call(API, {'action': 'export', 'img': PNG, 'name': 'a'})[0] == 401
+for path in ('/api/ledger/interior-dl/' + 'A' * 24 + '.png', r['url'][:-4] + '.jpg'):
+    try:
+        urllib.request.urlopen(BASE + path); raise AssertionError(path)
+    except urllib.error.HTTPError as e:
+        assert e.code == 410, (path, e.code)
+interior._exports[r['url'].split('/')[-1][:-4]] = interior._exports[r['url'].split('/')[-1][:-4]][:3] + (0,)   # 10분 지남
+try:
+    urllib.request.urlopen(BASE + r['url']); raise AssertionError('지난 주소')
+except urllib.error.HTTPError as e:
+    assert e.code == 410
 print('test_interior OK')

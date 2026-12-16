@@ -1552,6 +1552,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_body(200, data, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                             {'Content-Disposition': f"attachment; filename*=UTF-8''{quote(name)}"})
             return
+        # 인테리어 내보낸 그림 받기: 앱(웹뷰)이 받아 쿠키가 없으므로 10분짜리 열쇠 주소로
+        match = self.INTERIOR_DL_RE.fullmatch(pure_path)
+        if match:
+            made = interior.export_file(match.group(1))
+            if not made or (match.group(2) == 'png') != (made[1] == 'png'):
+                self._send_body(410, '받기 주소가 지났어요. 인테리어 화면에서 다시 저장해 주세요.'.encode('utf-8'), 'text/plain; charset=utf-8')
+                return
+            ascii_name = re.sub(r'[^A-Za-z0-9._-]', '_', made[2])   # 앱 다운로드는 filename=을 읽음 (사진 받기와 같게)
+            self._send_body(200, made[0], 'image/' + made[1], {'Content-Disposition': f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(made[2])}"})
+            return
         # 노래 녹음 내려받기: 앱 안에서 누르면 바깥 브라우저가 받아 쿠키가 없으므로 10분짜리 열쇠 주소로
         match = self.KARAOKE_DL_RE.fullmatch(pure_path)
         if match:
@@ -2202,6 +2212,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             'rename': lambda: interior.rename(user, pid, b.get('name')),
             'delete': lambda: interior.delete(user, pid),
             'under': lambda: interior.set_under(user, pid, b.get('img')),
+            'export': lambda: interior.make_export(user, b.get('img'), b.get('name')),   # 내보낸 그림 → 10분 받기 주소
             # 함께 보기: 내 아바타 꾸밈 {look: {char, hair}} · 움직임 {id, x, z(cm), yaw, a(동작)} · 채팅 {id, text}
             'avatar': lambda: interior_live.HUB.set_look(user, b.get('look')),
             'move': lambda: interior_live.HUB.move(user, pid, b),
@@ -2264,6 +2275,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     # ==========================================
     KARAOKE_AUDIO_RE = re.compile(r'/api/ledger/karaoke/audio/(\d{1,12})')
     KARAOKE_FILE_RE = re.compile(r'/api/ledger/karaoke/file/(\d{1,12})')
+    INTERIOR_DL_RE = re.compile(r'/api/ledger/interior-dl/([A-Za-z0-9_-]{16,40})\.(png|jpg)')
     KARAOKE_DL_RE = re.compile(r'/api/ledger/karaoke-dl/([A-Za-z0-9_-]{16,40})')
 
     def _karaoke_reply(self, fn):
