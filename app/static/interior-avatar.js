@@ -285,7 +285,8 @@ export function initAvatars(ctx) {
     if (moved) { if (busy) clearTimeout(emoteT); play(me, run ? 'run' : 'walk'); } else if (!busy) play(me, 'idle');
     if (!third) return false;
     tv.set(ctx.SX(walk.x), Math.min(1.25, ceilH - 0.35), ctx.SZ(walk.z));
-    const dist = 2.3, cy = walk.yaw + (walk.oy || 0), pt = walk.pitch + (walk.op || 0), cp = Math.cos(pt);   // oy·op: 왼쪽 끌기로 카메라만 돌린 만큼
+    // 세로로 긴 화면(휴대폰)은 좌우가 좁아 더 뒤에서
+    const dist = 2.3 / Math.sqrt(Math.min(1, Math.max(0.4, cam.aspect))), cy = walk.yaw + (walk.oy || 0), pt = walk.pitch + (walk.op || 0), cp = Math.cos(pt);   // oy·op: 왼쪽 끌기로 카메라만 돌린 만큼
     cv.set(Math.sin(cy) * cp, -Math.sin(pt), Math.cos(cy) * cp).normalize();   // 카메라가 놓일 쪽 (보는 쪽의 반대)
     camRay.set(tv, cv); camRay.far = dist;
     const hit = camRay.intersectObjects(walls, true)[0];
