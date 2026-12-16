@@ -369,3 +369,19 @@ input[type=range] { padding: 0; border: 0; }
 #gOk { width: 100%; padding: 11px; font-size: 15px; }
 .touch-guide { display: none; }
 @media (max-width: 760px), (pointer: coarse) { .touch-guide { display: block; } }
+
+/* 채팅을 접어 둔 동안 새 말: 한 줄 미리보기 (몇 초 뒤 사라짐, 누르면 펼침) */
+.chat.fold { overflow: visible; }
+.chat-peek { position: absolute; left: 0; bottom: calc(100% + 6px); max-width: 300px; display: flex; gap: 6px; align-items: center;
+  padding: 7px 12px; border: 1px solid var(--border); border-radius: 14px; background: rgba(255,255,255,.97); box-shadow: 0 4px 16px rgba(15,23,42,.18);
+  font-size: 13px; text-align: left; white-space: nowrap; animation: peekIn .2s ease-out; }
+.chat-peek.hidden { display: none; }
+.chat-peek b { flex: none; color: var(--accent); }
+.chat-peek span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.chat:not(.fold) .chat-peek { display: none; }
+@keyframes peekIn { from { opacity: 0; transform: translateY(6px); } }
+@media (max-width: 760px) {
+  .chat.fold .chat-peek { left: 52px; bottom: 4px; max-width: min(230px, calc(100vw - 150px)); border-radius: 18px; }
+  @keyframes peekIn { from { opacity: 0; transform: translateX(-8px); } }
+}
+@media (prefers-reduced-motion: reduce) { .chat-peek { animation: none; } }

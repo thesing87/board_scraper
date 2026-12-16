@@ -195,8 +195,20 @@ export function initAvatars(ctx) {
     logLine(m.uid === meId ? 'mine' : '', m.name, m.text, m.at);
     if (old) return;
     const av = people.get(m.uid); if (av) say(av, m.text);
-    if ($('chatBox').classList.contains('fold') && m.uid !== meId) { const u = $('chatUnread'); u.textContent = (+u.textContent || 0) + 1; }
+    if ($('chatBox').classList.contains('fold') && m.uid !== meId) {
+      const u = $('chatUnread'); u.textContent = (+u.textContent || 0) + 1;
+      peek(m.name, m.text);
+    }
   }
+  // 접어 둔 동안 새 말: 한 줄 미리보기를 몇 초 보이고 짧게 떨림 (휴대폰), 누르면 채팅을 펼침
+  let peekT = 0;
+  function peek(name, text) {
+    const el = $('chatPeek'); el.querySelector('b').textContent = name; el.querySelector('span').textContent = text;
+    el.classList.remove('hidden'); el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+    clearTimeout(peekT); peekT = setTimeout(() => el.classList.add('hidden'), Math.min(7000, 3500 + text.length * 60));
+    try { if (navigator.vibrate && document.visibilityState === 'visible') navigator.vibrate(30); } catch (err) { /* 떨림 막힘 */ }
+  }
+  $('chatPeek').onclick = e => { e.stopPropagation(); setFold(false); $('chatIn').focus({ preventScroll: true }); };
   $('chatForm').onsubmit = async e => {
     e.preventDefault();
     const inp = $('chatIn'), text = inp.value.trim(); if (!text || !esPlan) return;
@@ -208,7 +220,7 @@ export function initAvatars(ctx) {
   $('chatIn').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') e.target.blur(); });
   function setFold(on) {
     $('chatBox').classList.toggle('fold', on); localStorage.setItem('interior_chat_fold', on ? '1' : '');
-    if (!on) { $('chatUnread').textContent = ''; logEl.scrollTop = logEl.scrollHeight; }
+    if (!on) { $('chatUnread').textContent = ''; logEl.scrollTop = logEl.scrollHeight; $('chatPeek').classList.add('hidden'); }
   }
   $('chatHead').onclick = () => setFold(!$('chatBox').classList.contains('fold'));
   setFold(localStorage.getItem('interior_chat_fold') === '1' || matchMedia('(max-width: 760px)').matches);
