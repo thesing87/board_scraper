@@ -3958,18 +3958,18 @@ $('expPrint').onclick = () => { commit(); printPlan(); };
 $('expClose').onclick = () => expEl.classList.add('hidden');
 expEl.addEventListener('click', e => { if (e.target === expEl) expEl.classList.add('hidden'); });
 
-// ───────── 휴대폰: 설정 칸 탭 · 높이 3단 (접기 min · 반 half · 크게 full, 이 기기에 기억) ─────────
+// ───────── 휴대폰: 설정 칸 탭 · 높이 3단 (접기 min · 반 half · 크게 full). 처음엔 접힘 ─────────
 const side = $('side'), phoneMQ = matchMedia('(max-width: 760px)');
 const SHEET = { half: 0.45, full: 0.8 }, SHEET_STEPS = ['min', 'half', 'full'];
-let sheet = storeGet('interior_sheet', 'half'), sideTab = storeGet('interior_tab', 'items'), sheetBefore = null;
-if (!SHEET_STEPS.includes(sheet)) sheet = 'half';
+// 처음 열 때는 늘 접어 둠 (탭 줄만): 3D 화면을 넓게. 탭을 누르거나 가구·문·벽을 고르면 반으로 올라옴
+let sheet = 'min', sideTab = storeGet('interior_tab', 'items'), sheetBefore = null;
 const sheetPx = k => k === 'min' ? $('sheetHead').offsetHeight : Math.round($('app').clientHeight * SHEET[k]);
 function applySheet() {
   if (!phoneMQ.matches) { side.style.height = ''; side.classList.remove('collapsed'); return; }
   side.classList.toggle('collapsed', sheet === 'min');
   side.style.height = sheetPx(sheet) + 'px';
 }
-function setSheet(k, remember = true) { sheet = k; if (remember) storeSet('interior_sheet', k); applySheet(); }
+function setSheet(k) { sheet = k; applySheet(); }
 function setSideTab(t) {
   if (t === 'plan' && !phoneMQ.matches) t = 'items';  // PC는 도면 탭 대신 맨 위 도면 줄
   if (side.dataset.tab === t) return;
@@ -3979,7 +3979,7 @@ function setSideTab(t) {
   $('sideBody').scrollTop = 0;
 }
 // 3D에서 가구·문·칸막이 벽을 고르면 그 탭으로, 고른 카드(탭 맨 위)가 보이게
-function pickedTab(t) { setSideTab(t); if (phoneMQ.matches) $('sideBody').scrollTop = 0; }
+function pickedTab(t) { setSideTab(t); if (phoneMQ.matches) { $('sideBody').scrollTop = 0; if (sheet === 'min' && view !== 'walk') setSheet('half'); } }
 function showFieldTab(f) {
   const fd = f.closest('.fold'); if (fd) setFold(fd, true);
   const c = f.closest('[data-tab]'); if (!c) return;
@@ -3988,8 +3988,8 @@ function showFieldTab(f) {
 // 걸어 보기 동안은 접어 두고, 끝나면 원래 높이로
 function sheetWalk(on) {
   side.dataset.walk = on ? '1' : '';
-  if (on) { if (sheetBefore == null) sheetBefore = sheet; setSheet('min', false); }
-  else if (sheetBefore != null) { const k = sheetBefore; sheetBefore = null; setSheet(k, false); }
+  if (on) { if (sheetBefore == null) sheetBefore = sheet; setSheet('min'); }
+  else if (sheetBefore != null) { const k = sheetBefore; sheetBefore = null; setSheet(k); }
 }
 document.querySelectorAll('#sheetTabs button').forEach(b => b.addEventListener('click', () => {
   if (sheetDragged) return;
