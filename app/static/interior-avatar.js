@@ -17,7 +17,7 @@ const HAIRS = ['', '#262626', '#5a3825', '#8b5a2b', '#c9a27a', '#efd08a', '#a3a3
 const CLIP = { idle: 'Idle_A', walk: 'Walk_A', run: 'Runing_A', look: 'LookingAround', stretch: 'Idle_B', jump: 'Jump_B_Full', pose: 'FightM_Pose', fall: 'Death_A' };
 const ONCE = new Set(['look', 'stretch', 'jump', 'fall']);   // 한 번 하고 멈춤 (나머지는 되풀이)
 export const EMOTES = [['look', '두리번'], ['stretch', '기지개'], ['jump', '점프'], ['pose', '포즈'], ['fall', '쓰러지기']];
-const HEIGHT = 1.5;          // m, 아바타 키
+export const HEIGHT = 1.7;   // m, 아바타 키 (실제 성인 정도 · 문 높이 2.1m)
 const API = '/api/ledger/interior';
 
 const loader = new GLTFLoader();
@@ -318,7 +318,7 @@ export function initAvatars(ctx) {
     const busy = me.a !== 'idle' && me.a !== 'walk' && me.a !== 'run';
     if (moved) { if (busy) clearTimeout(emoteT); play(me, run ? 'run' : 'walk'); } else if (!busy) play(me, 'idle');
     if (!third) { if (faded.size) clearFade(); return false; }
-    tv.set(ctx.SX(walk.x), Math.min(1.25, ceilH - 0.35), ctx.SZ(walk.z));
+    tv.set(ctx.SX(walk.x), Math.min(HEIGHT * 0.83, ceilH - 0.35), ctx.SZ(walk.z));   // 가슴~어깨 높이를 봄
     // 세로로 긴 화면(휴대폰)은 좌우가 좁아 더 뒤에서
     const dist = 2.3 * (walk.zoom || 1) / Math.sqrt(Math.min(1, Math.max(0.4, cam.aspect))), cy = walk.yaw + (walk.oy || 0), pt = walk.pitch + (walk.op || 0), cp = Math.cos(pt);   // oy·op: 왼쪽 끌기로 카메라만 돌린 만큼
     cv.set(Math.sin(cy) * cp, -Math.sin(pt), Math.cos(cy) * cp).normalize();   // 카메라가 놓일 쪽 (보는 쪽의 반대)
