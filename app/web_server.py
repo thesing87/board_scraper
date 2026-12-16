@@ -1961,7 +1961,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, 'app': app})
 
     def _handle_ledger_inbox(self):
-        """{action: update|confirm|confirm_all|discard|restore|test|split|merge|use, id, category_id, amount, merchant, used_on, view}.
+        """{action: update|confirm|confirm_all|discard|restore|test|split|merge|use|send, id, category_id, amount, merchant, used_on, view}.
+        send {id, to: 받을 사람 id}는 그 사람 대기함으로 보내고 내 것은 버린 알림으로 (답에 sent_to: 받은 사람 이름).
         restore는 버린 알림을 되살림. 같은 결제로 묶인 알림: split {id: 묶인 알림}은 따로 나누기, merge {id, into, base}는 다시 묶기,
         use {id: 결제, notice: 받은 알림}은 '이 내용으로'.
         답은 대기함·규칙, 버린 알림은 버리기·되살리기 때만 (버튼마다 답을 작게). 확정은 view({month} 또는 {from, to})를 주면
@@ -1973,7 +1974,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         view = b.get('view') if isinstance(b.get('view'), dict) else None
         def done(extra=None):
             out = {**(extra or {}), 'items': ledger.inbox(user), 'rules': ledger.rules()}
-            if action in ('discard', 'restore'):
+            if action in ('discard', 'restore', 'send'):
                 out['discarded'] = ledger.discarded(user)
             if action in ('confirm', 'confirm_all'):
                 out['ai'] = ledger_ai.info()    # 설정 > AI 분류 추천의 확정 수
@@ -1992,7 +1993,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._ledger_reply(lambda: (ledger.merge_notice(user, item, b['into'], bool(b.get('base'))), done())[1])
         elif action == 'use' and type(item) is int and type(b.get('notice')) is int:
             self._ledger_reply(lambda: (ledger.use_notice(user, item, b['notice']), done())[1])
-        elif action in ('update', 'confirm', 'discard') and type(item) is int:
+        elif action in ('update', 'confirm', 'discard', 'send') and type(item) is int:
             def run():
                 if action == 'update' or any(k in b for k in ('category_id', 'amount', 'merchant', 'used_on')):
                     ledger.update_item(user, item, b.get('category_id'), b.get('amount'), b.get('merchant'), b.get('used_on'))
@@ -2000,6 +2001,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                     ledger.confirm_item(user, item)
                 elif action == 'discard':
                     ledger.discard_item(user, item)
+                elif action == 'send':
+                    return done({'sent_to': ledger.send_item(user, item, b.get('to'))})
                 return done()
             self._ledger_reply(run)
         else:

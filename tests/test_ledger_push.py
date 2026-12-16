@@ -71,7 +71,7 @@ assert tokens_of('ledger') == ['tok-admin', 'tok-jieun', 'tok-minsu'], tokens_of
 
 C = {c['name']: c['id'] for c in ledger.state('')['categories']}
 fired = []      # 대기함 알림 지우기 (ledger_push.inbox_done): 보내지 않고 모아 봄
-ledger_push._fire = lambda ms: fired.extend(ms)
+ledger_push._fire = lambda ms, label=None: fired.extend(ms)
 
 # ---- 처음 한 번은 지금까지를 보낸 것으로
 entry(jieun, action='add', amount=1000, used_on='2026-11-20', category_id=C['식비'], memo='')
@@ -159,6 +159,68 @@ assert cleared() == [(['tok-minsu'], {'kind': 'inbox', 'ids': ','.join(map(str, 
 ledger_push.inbox_done(999, [1])
 assert cleared() == []
 ledger_push.collect(later())      # 위 확정의 가계부 변경 알림은 여기서 보낸 것으로
+
+# ---- 대기함 결제를 다른 사람에게 보내기: 받은 사람 대기함으로(보낸 사람 표시), 내 것은 버린 알림(보낸 사람 표시)으로,
+#      받은 사람 휴대폰에 알림, 내 휴대폰의 금액 인식 알림은 지움. 카드 실적은 보낸 사람 쪽에만
+ids_of = {p['name']: p['id'] for p in ledger.people()['members']}
+fired.clear()
+assert ledger.receive_hook(key, '[신한카드] 승인 4,500원 일시불 11/26 08:12 스타벅스') == 'saved'
+item = next(x for x in call('/api/ledger/inbox', None, minsu)[1]['items'] if x['amount'] == 4500)
+assert item['sent_by'] is None
+assert call('/api/ledger/inbox', {'action': 'send', 'id': item['id'], 'to': ids_of['민수']}, minsu)[0] == 400     # 나에게는 안 됨
+assert call('/api/ledger/inbox', {'action': 'send', 'id': item['id'], 'to': 9999}, minsu)[0] == 400
+assert call('/api/ledger/inbox', {'action': 'send', 'id': item['id'], 'to': ids_of['지은']}, jieun)[0] == 400     # 남의 대기함 것은 못 보냄
+assert fired == []
+code, r = call('/api/ledger/inbox', {'action': 'send', 'id': item['id'], 'to': ids_of['지은'], 'merchant': '스타벅스 역삼'}, minsu)
+assert code == 200 and r['sent_to'] == '지은', r
+assert all(x['id'] != item['id'] for x in r['items']), r['items']
+gone = next(x for x in r['discarded'] if x['id'] == item['id'])
+assert gone['sent_to'] == '지은', gone
+got = [x for x in call('/api/ledger/inbox', None, jieun)[1]['items'] if x['amount'] == 4500]
+assert len(got) == 1 and got[0]['sent_by'] == '민수' and got[0]['merchant'] == '스타벅스 역삼', got     # 고친 가게 이름 그대로
+assert [(sorted(m['tokens']), m['data']) for m in fired] == [(['tok-minsu'], {'kind': 'inbox', 'ids': str(item['id'])}),
+                                                             (['tok-jieun'], {'kind': 'ledger'})], fired
+sent = fired[1]
+assert sent['title'] == '가계부 · 민수님이 결제를 보냈어요' and sent['channel'] == 'ledger_change', sent
+assert sent['body'] == '11/26(목) 08:12 스타벅스 역삼 4,500원 · 신한카드\n확인할 결제에서 확정해 주세요', sent['body']
+fired.clear()
+with storage._db() as conn:
+    pays = {r['inbox_id']: r['discarded'] for r in conn.execute("SELECT inbox_id, discarded FROM card_payments WHERE amount = 4500")}
+assert pays == {item['id']: 1}, pays          # 보낸 사람 카드 결제로만 (버린 결제도 실적에 셈)
+# 받은 사람이 확정하면 받은 사람 기록
+code, r = call('/api/ledger/inbox', {'action': 'confirm', 'id': got[0]['id'], 'category_id': C['카페']}, jieun)
+assert code == 200, r
+with storage._db() as conn:
+    owner = conn.execute("SELECT user_id FROM ledger_entries WHERE amount = 4500 AND memo = '스타벅스 역삼'").fetchone()[0]
+assert owner == ids_of['지은'], owner
+# 보낸 사람이 되살리면 보낸 표시는 지움
+assert call('/api/ledger/inbox', {'action': 'restore', 'id': item['id']}, minsu)[0] == 200
+back = next(x for x in call('/api/ledger/inbox', None, minsu)[1]['items'] if x['id'] == item['id'])
+assert back['sent_by'] is None
+assert call('/api/ledger/inbox', {'action': 'discard', 'id': item['id']}, minsu)[0] == 200
+assert next(x for x in call('/api/ledger/inbox', None, minsu)[1]['discarded'] if x['id'] == item['id'])['sent_to'] is None
+# 묶인 알림(같은 결제)은 함께 보냄, 받은 결제에는 받은 사람 알림이 새로 묶이지 않음
+assert ledger.receive_hook(key, '[신한카드] 승인 6,600원 일시불 11/26 12:10 분식') == 'saved'
+assert ledger.receive_hook(key, '[신한카드] 승인 6,600원 일시불 11/26 12:11 분식') == 'saved'
+two = [x['id'] for x in call('/api/ledger/inbox', None, minsu)[1]['items'] if x['amount'] == 6600]
+assert call('/api/ledger/inbox', {'action': 'merge', 'id': two[0], 'into': two[1]}, minsu)[0] == 200
+fired.clear()
+assert call('/api/ledger/inbox', {'action': 'send', 'id': two[1], 'to': ids_of['임기범']}, minsu)[0] == 200
+assert [m['data'] for m in fired][0] == {'kind': 'inbox', 'ids': ','.join(map(str, sorted(two)))}, fired
+assert fired[1]['tokens'] == ['tok-admin'], fired
+fired.clear()
+got = [x for x in call('/api/ledger/inbox', None, admin)[1]['items'] if x['amount'] == 6600]
+assert len(got) == 1 and len(got[0]['notices']) == 2 and got[0]['sent_by'] == '민수', got
+admin_key = ledger.create_hook_key({'id': ids_of['임기범'], 'name': '임기범', 'admin': True})
+assert ledger.receive_hook(admin_key, '[국민카드] 승인 6,600원 일시불 11/26 12:12 분식') == 'saved'     # 묶지 않음
+assert len([x for x in call('/api/ledger/inbox', None, admin)[1]['items'] if x['amount'] == 6600]) == 2
+# 휴대폰이 없는 사람에게 보내면 알림은 없이 보내기만
+assert ledger.receive_hook(key, '[신한카드] 승인 1,100원 일시불 11/26 13:00 문구') == 'saved'
+item = next(x for x in call('/api/ledger/inbox', None, minsu)[1]['items'] if x['amount'] == 1100)
+assert call('/api/ledger/inbox', {'action': 'send', 'id': item['id'], 'to': ids_of['예전']}, minsu)[0] == 200
+assert [m['data']['kind'] for m in fired] == ['inbox', 'ledger'] and fired[1]['tokens'] == ['tok-old'], fired
+fired.clear()
+ledger_push.collect(later())
 
 # ---- 많이 넣으면 '외 n건'
 for i in range(11):

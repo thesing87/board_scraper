@@ -8,6 +8,7 @@
 - ledger_changes는 고치기 창의 '수정 이력'에도 써서 지우지 않음. 사진만 바뀐 것은 알리지 않음 (FIELDS만 비교)
 - 휴대폰 토큰·FCM 보내기는 duty_push.py의 것을 같이 씀
 - inbox_done: 확인 대기함에서 확정·버린 결제는 그 사람 휴대폰에 데이터 알림을 보내 금액 인식 알림을 지우게 함 (앱 1.53부터)
+- inbox_sent: 대기함의 결제를 다른 사람에게 보내면(ledger.send_item) 받은 사람 휴대폰에 '결제를 보냈어요' 알림
 """
 import json
 import threading
@@ -105,6 +106,14 @@ def collect(now=None):
 INBOX_LABEL = '대기함 알림 지우기'
 
 
+def _phones(user_id):
+    """그 사람이 로그인한 휴대폰 토큰 모두 (알림 설정과 상관없이)"""
+    with _db() as conn:
+        return sorted({r[0] for r in conn.execute(
+            """SELECT t.token FROM duty_push_tokens t JOIN ledger_sessions s ON s.token_hash = t.session_hash
+               WHERE s.user_id = ?""", (user_id,))})
+
+
 def inbox_done(user_id, inbox_ids):
     """확인 대기함에서 확정·버린 결제(묶인 알림 포함 id들): 그 사람의 휴대폰 모두에 소리 없는 데이터 알림
     {kind: 'inbox', ids: '12,13'}을 보내 앱(1.53부터)이 그 결제에 띄운 금액 인식 알림을 지우게 함.
@@ -113,22 +122,37 @@ def inbox_done(user_id, inbox_ids):
     ids = sorted({int(i) for i in inbox_ids or () if i})
     if not ids:
         return
-    with _db() as conn:
-        tokens = [r[0] for r in conn.execute(
-            """SELECT t.token FROM duty_push_tokens t JOIN ledger_sessions s ON s.token_hash = t.session_hash
-               WHERE s.user_id = ?""", (user_id,))]
+    tokens = _phones(user_id)
     if tokens:
-        _fire([{'title': '', 'body': '', 'tokens': sorted(set(tokens)), 'data_only': True,
+        _fire([{'title': '', 'body': '', 'tokens': tokens, 'data_only': True,
                 'data': {'kind': 'inbox', 'ids': ','.join(map(str, ids))}}])
 
 
-def _fire(messages):
+SENT_LABEL = '대기함 결제 보내기'
+
+
+def sent_message(sender, item):
+    """받은 사람에게 갈 알림 내용 {title, body} ('가계부 · 민수님이 결제를 보냈어요' / '12/16(수) 08:12 스타벅스 4,500원 · 하나카드' …)"""
+    amount = f"{'취소 ' if item.get('is_cancel') else ''}{item['amount']:,}원"
+    head = ' '.join(x for x in (_day(item['used_on']), item.get('used_time') or '', item.get('merchant') or '가게 이름 없음', amount) if x)
+    card = f" · {item['card']}" if item.get('card') else ''
+    return {'title': f"가계부 · {sender}님이 결제를 보냈어요", 'body': f"{head}{card}\n확인할 결제에서 확정해 주세요"}
+
+
+def inbox_sent(sender, to_id, item):
+    """대기함 결제를 받은 사람(to_id)의 휴대폰 모두에 알림 (가계부 알림 채널, 누르면 가계부). 휴대폰이 없으면 보내지 않음"""
+    tokens = _phones(to_id)
+    if tokens:
+        _fire([{**sent_message(sender, item), 'tokens': tokens, 'channel': CHANNEL, 'data': {'kind': 'ledger'}}], SENT_LABEL)
+
+
+def _fire(messages, label=INBOX_LABEL):
     def run():
         try:
-            duty_push.send(messages, INBOX_LABEL)
+            duty_push.send(messages, label)
         except Exception as e:
-            log_msg(f"[{INBOX_LABEL}] 오류: {short_err(e)}", "ERROR")
-    threading.Thread(target=run, daemon=True, name='inbox-done').start()
+            log_msg(f"[{label}] 오류: {short_err(e)}", "ERROR")
+    threading.Thread(target=run, daemon=True, name='inbox-push').start()
 
 
 def _loop():
