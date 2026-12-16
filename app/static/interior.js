@@ -1678,7 +1678,8 @@ function hoverGizmo(on) { gzMat.opacity = on ? 1 : 0.75; knobEl.classList.toggle
 el.addEventListener('pointerdown', () => tagEl.classList.add('faded'), true);
 for (const ev of ['pointerup', 'pointercancel']) el.addEventListener(ev, () => tagEl.classList.remove('faded'));
 el.addEventListener('pointerdown', e => {
-  if (drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  // 걸어 보기는 마우스 오른쪽 끌기로 둘러봄 (손가락은 그냥 끌기). 그 밖에는 왼쪽 단추만
+  if (drag || (e.pointerType === 'mouse' && e.button !== (view === 'walk' ? 2 : 0))) return;
   setNdc(e);
   downAt = [e.clientX, e.clientY];
   if (view === 'walk') { drag = { mode: 'look', id: e.pointerId, x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; return; }
@@ -3133,7 +3134,7 @@ function setHint() {
     : tapeOn
     ?'<b>클릭</b> 시작점 → <b>클릭</b> 끝점 · <b>Shift</b> 가로·세로로만 · 벽·가구 모서리에 착 붙어요 · <b>Esc</b> 그만'
     : view === 'walk'
-    ? '<b>W A S D</b> 걷기 · <b>← →</b> 돌기 · <b>끌기</b> 둘러보기 · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
+    ? '<b>W A S D</b> 걷기 · <b>← →</b> 돌기 · <span class="kbd-only"><b>오른쪽 끌기</b></span><span class="touch-only"><b>끌기</b></span> 둘러보기 · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
     : view === '3d'
     ? '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 돌리기</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>'
     : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 이동</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>';
