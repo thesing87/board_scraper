@@ -1716,7 +1716,8 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         return c ? `<span class="chip" style="cursor:default;background:${chipBg(c)};color:${chipFg(c)}"><span class="dot" style="background:${c}"></span>${name}</span>`
             : `<span class="hint">색을 고르면 미리 보여요</span>`;
     }
-    // ↪ 다른 사람에게 보내기: 줄 아래에 함께 쓰는 사람(나 빼고) 칩, 하나를 누르면 바로 그 사람 대기함으로 (내 것은 버린 알림으로)
+    // ↪ 다른 사람에게 보내기: 펼친 항목의 단추 줄에. 누르면 그 아래에 함께 쓰는 사람(나 빼고) 칩, 하나를 누르면 바로 그 사람 대기함으로
+    // (내 것은 버린 알림으로). 줄에는 버튼을 두지 않음 (가게 이름이 좁아져서)
     const sendTargets = () => ((st.data && st.data.members) || []).filter(m => !st.me || m.id !== st.me.id);
     function sendPicker(x) {
         if (st.ibSend !== x.id) return '';
@@ -1783,12 +1784,11 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             const rpDiff = rr && rr.diff ? ` · ${won(Math.abs(rr.diff))} ${rr.diff > 0 ? '더 나옴' : '덜 나옴'}` : '';
             const rp = (x.sent_by ? `<div class="ib-sent">↪ ${esc(x.sent_by)}님이 보낸 결제예요</div>` : '')
                 + (rr ? `<div class="ib-rp">🔁 ${md(rr.used_on)}에 '${esc(rr.memo || '반복 결제')}'(으)로 ${rr.done ? '이미 기록됨' : '기록될 예정'}${rpDiff} · 버려도 돼요</div>` : '')
-                + mergedLine(x) + sendPicker(x);
+                + mergedLine(x);
             const row = `<div class="ib-row" data-ib-toggle role="button" tabindex="0" aria-expanded="${open}">
                 ${c ? (ai ? catIcon(c).replace('class="ci', 'class="ci ai') : catIcon(c)) : `<span class="ci none" aria-hidden="true">${x.cancel ? '↩' : '?'}</span>`}
                 <span class="ib-m"><span class="shop">${esc(aiMemo || shop || '가게 이름 없음')}</span><small>${day} ${esc(x.used_time)} · ${esc(x.card || '카드')}${c ? ` · ${ai ? '✨ ' : ''}${esc(c.name)}` : ''}</small></span>
                 <span class="amt${x.cancel ? ' cancel' : ''}">${x.cancel ? '취소 ' : ''}${won(x.amount)}</span>
-                ${sendTargets().length ? `<button type="button" class="ib-send${st.ibSend === x.id ? ' on' : ''}" data-ib-send aria-label="다른 사람에게 보내기" aria-expanded="${st.ibSend === x.id}">↪</button>` : ''}
                 <button type="button" class="ib-ok" data-ib-ok aria-label="${x.cancel ? '취소 확정' : '확정'}"${!x.cancel && cat == null ? ' disabled' : ''}>✓</button>
                 <button type="button" class="ib-x" data-ib-del aria-label="버리기">✕</button></div>`;
             // 접힌 채로도 분류는 바로 고를 수 있게: 분류가 없으면 줄 아래에 분류 한 줄 (옆으로 밀기)
@@ -1815,10 +1815,11 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             // 앱 안이면 이 알림 원문으로 바로 거를 표현 고르기 (앱의 '이런 알림 안 받기' 창)
             const canIgnore = appCanIgnore() && x.raw;
             const btns = (canRule ? `<button type="button" class="small" data-ib-rule>"${esc(suggestPattern(shop))}"는 늘 ${esc(catOf(cat).name)}</button>` : '')
-                + (canIgnore ? '<button type="button" class="small" data-ib-ignore>이런 알림 안 받기</button>' : '');
+                + (canIgnore ? '<button type="button" class="small" data-ib-ignore>이런 알림 안 받기</button>' : '')
+                + (sendTargets().length ? `<button type="button" class="small ib-send${st.ibSend === x.id ? ' on' : ''}" data-ib-send aria-expanded="${st.ibSend === x.id}">↪ 다른 사람에게 보내기</button>` : '');
             return `<div class="ib open" data-item="${x.id}">${row}${rp}<div class="body">
                 ${note}${fields}${chips}${newCat}${(x.notices || []).length ? noticesHtml(x) : `<span class="raw">${esc(x.raw)}</span>`}
-                ${btns ? `<div class="btns">${btns}</div>` : ''}</div></div>`;
+                ${btns ? `<div class="btns">${btns}</div>` : ''}${sendPicker(x)}</div></div>`;
         }).join('');
         if (focus && $(focus)) $(focus).focus();
     }
@@ -1960,7 +1961,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (to) { await sendIb(item, Number(to.dataset.ibTo)); return; }
         // 줄(가게·금액)을 누르면 펼치고 접기 (칸 값은 접기 전에 저장)
         if (e.target.closest('[data-ib-toggle]')) {
-            if (st.ibOpen.has(id)) { await saveIbFields(id); st.ibOpen.delete(id); } else st.ibOpen.add(id);
+            if (st.ibOpen.has(id)) { await saveIbFields(id); st.ibOpen.delete(id); if (st.ibSend === id) st.ibSend = null; } else st.ibOpen.add(id);
             renderInbox();
             return;
         }
