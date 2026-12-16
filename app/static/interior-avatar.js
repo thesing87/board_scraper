@@ -1,6 +1,7 @@
 // 3D 인테리어 아바타 · 함께 보기 · 채팅 (서버 interior_live.py). interior.js가 initAvatars(ctx)로 붙임
 // - 캐릭터: RG Poly Cartoon City 무료판(CC0) 16명, /avatar/<이름>.glb (그림은 /avatar/atlas.png 하나를 같이 씀), 동작은 /avatar/anims.glb
 // - 같은 도면을 보는 사람: /api/ledger/interior/live (SSE)로 들어옴·움직임·꾸밈·채팅·나감을 받음. 내 움직임은 0.15초마다 바뀐 것만 보냄
+// - 걸어 보기 문: door(누가 문을 열고 닫음) 소식은 ctx.onDoor로, hello의 doors(지금 열린 문)는 ctx.onHello에서 받음
 // - 함께 고치기: 같은 SSE로 edit(다른 사람이 고친 조각)·reload(도면 전체 저장)·hold(누가 어느 가구를 잡고 있는지)를 받아 ctx.onEdit·onReload·onHold로 넘김
 // - 위치는 도면 좌표(cm), 방향 yaw는 걸어 보기 카메라와 같은 값 (몸이 -z를 보는 캐릭터라 돌리면 그대로 보는 쪽). 채팅 글은 textContent로만 넣음
 import * as THREE from '/vendor/three/three.module.min.js';
@@ -264,6 +265,7 @@ export function initAvatars(ctx) {
     });
     on('edit', m => { if (ctx.onEdit) ctx.onEdit(m); });
     on('reload', m => { if (ctx.onReload) ctx.onReload(m); });
+    on('door', m => { if (ctx.onDoor) ctx.onDoor(m); });
     on('hold', x => { if (x.what) holds.set(x.id, x); else holds.delete(x.id); if (ctx.onHold) ctx.onHold(); });
     on('join', p => { upsert(p); logLine('sys', '', `${p.name}님이 들어왔어요`); renderPeople(); });
     on('leave', p => { const av = people.get(p.id); if (av) logLine('sys', '', `${av.name}님이 나갔어요`); drop(p.id); if (holds.delete(p.id) && ctx.onHold) ctx.onHold(); renderPeople(); });
@@ -376,6 +378,8 @@ export function initAvatars(ctx) {
     isThird: () => third,
     myPos: () => (me && me.placed ? { x: me.x, z: me.z, yaw: me.yaw } : null),
     moved: () => sendNow(),
+    // 걸어 보기에서 문을 열고 닫음 → 같은 도면을 보는 사람에게 (도면엔 저장하지 않음)
+    door: async (what, open) => { if (esPlan && meId) await ctx.req(API, { action: 'door', id: esPlan, what, open }); },
     emote,
     onTab: t => { if (t === 'me') makeThumbs(); },
   };
