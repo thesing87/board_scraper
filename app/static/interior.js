@@ -435,7 +435,10 @@ function syncJoints() {
     if (side.has(e)) continue;
     const chain = [e];
     for (let k = 0; k < chain.length; k++) for (const o of live) if (!chain.includes(o) && o.axis === e.axis && Math.abs(o.c - e.c) < 0.5 && o.a <= chain[k].b + 1 && o.b >= chain[k].a - 1) chain.push(o);
-    const s = [chain.some(o => exposed(o.lo, o)), chain.some(o => exposed(o.hi, o))];
+    // 그 선 위로 칸막이 끝에 이어지는 다른 방(예: 트인 주방)의 바깥 벽도 봄: 그 벽면과도 맞아야 함
+    const v = e.axis === 'v', a0 = Math.min(...chain.map(o => o.a)), b0 = Math.max(...chain.map(o => o.b));
+    const onLine = (q, far) => Math.abs((v ? q.x : q.z) + (far ? (v ? q.w : q.d) : 0) - e.c) < 0.5 && (v ? q.z : q.x) <= b0 + 1 && (v ? q.z + q.d : q.x + q.w) >= a0 - 1;
+    const s = [R.some(q => onLine(q, true) && exposed(q, e)), R.some(q => onLine(q, false) && exposed(q, e))];
     for (const o of chain) side.set(o, s);
   }
   for (const e of E) {
