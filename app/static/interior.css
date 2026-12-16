@@ -9,7 +9,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; font-size: 14px; }  /* 다른 페이지와 같은 글꼴 (메뉴 버튼 크기가 같게) */
 body.interior-page { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
 #app { display: flex; flex: 1; min-height: 0; }
-#side { width: 330px; flex: none; overflow-y: auto; padding: 14px; border-right: 1px solid var(--border); background: var(--bg); }
+#side { width: 330px; flex: none; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--border); background: var(--bg); }
 #view { position: relative; flex: 1; min-width: 0; }
 #stage { position: absolute; inset: 0; }
 #stage canvas { display: block; }
@@ -140,7 +140,50 @@ button.danger { color: var(--bad); }
 button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 input[type=range] { padding: 0; border: 0; }
 
-#sheetHead { display: none; }
+/* 설정 칸: 탭마다 한 묶음만 보이고, 고른 것(선택한 가구·문·벽·나무)은 그 탭 맨 위 */
+#sideBody { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 12px; }
+#sideBody > [data-tab] { display: none; }
+#side[data-tab=room] #sideBody > [data-tab=room], #side[data-tab=items] #sideBody > [data-tab=items],
+#side[data-tab=open] #sideBody > [data-tab=open], #side[data-tab=parts] #sideBody > [data-tab=parts],
+#side[data-tab=out] #sideBody > [data-tab=out] { display: block; }
+#selPanel, #openPanel, #partPanel, #outPanel { order: -1; }
+
+/* PC: 맨 위 도면 한 줄(⋯에 새 도면·이름 바꾸기·지우기·처음 예시로) → 탭 줄 → 탭 내용 */
+@media (min-width: 761px) {
+  #planBar { order: -1; flex: none; background: var(--surface); padding: 10px 12px 2px; }
+  #planCard { border: 0; border-radius: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+  #planCard > h3 { order: 2; margin: 0; flex: none; }
+  #planCard > h3 .pt { display: none; }
+  #planCard > .row:first-of-type { order: 1; flex: 1; margin: 0; }
+  #planCard > .row:first-of-type select { font-weight: 600; }
+  #planCard > :not(h3):not(.row:first-of-type) { order: 3; flex: 0 0 100%; }
+  #planCard > .plan-btns { margin: 8px 0 0; }
+  #planMore { padding: 3px 9px; font-size: 15px; line-height: 1; }
+  #planMore[aria-expanded=true] { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); }
+  #planBar:not(.more) .plan-btns, #planBar:not(.more) #planWho, #planBar:not(.more) #planExtra { display: none; }
+  #planExtra { padding: 8px 0 4px; }
+  #sheetHead { flex: none; background: var(--surface); border-bottom: 1px solid var(--border); }
+  #sheetGrip, #sheetTabs [data-t=plan] { display: none; }
+  #sheetTabs { display: flex; gap: 2px; padding: 4px 8px 0; }
+  #sheetTabs button { flex: 1; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 0 9px;
+    font-size: 13px; color: var(--muted); }
+  #sheetTabs button:hover { color: var(--text); background: none; }
+  #sheetTabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 700; }
+  #sheetTabs .tc { font-style: normal; font-size: 11px; font-weight: 400; color: var(--faint); margin-left: 3px; }
+  #sheetTabs .tc:empty { display: none; }
+  /* 넣기 칸은 제목만 (눌러서 펼침) */
+  .card.fold { border-style: dashed; }
+  .card.fold > h3 { margin: 0; cursor: pointer; color: var(--accent); user-select: none; }
+  .card.fold > h3::before { content: '＋'; font-weight: 700; }
+  .card.fold.open > h3 { margin-bottom: 10px; }
+  .card.fold.open > h3::before { content: '−'; }
+  .card.fold:not(.open) > :not(h3) { display: none !important; }
+  /* 설명 글은 'ⓘ 도움말'을 눌러야 */
+  .help-tg { display: block; border: 0; background: none; padding: 2px; margin-top: 4px; font-size: 12px; color: var(--faint); }
+  .help-tg:hover { background: none; color: var(--text-2); }
+  .help:not(.on) { display: none; }
+}
+@media (max-width: 760px) { .pc-only, .help-tg, #sheetTabs .tc { display: none; } }
 
 /* 휴대폰: 3D 화면 아래 설정 칸은 탭(한 번에 한 묶음)과 높이 3단(접기·반·크게, 높이는 JS가 px로) */
 @media (max-width: 760px) {
@@ -157,14 +200,12 @@ input[type=range] { padding: 0; border: 0; }
   #sheetTabs { display: flex; gap: 4px; padding: 0 10px 8px; }
   #sheetTabs button { flex: 1; padding: 8px 0; font-size: 13px; white-space: nowrap; border: 0; background: var(--surface-muted); border-radius: 9px; }
   #sheetTabs button.on { background: var(--accent); color: #fff; font-weight: 600; }
-  #sideBody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column;
+  #sideBody { overscroll-behavior: contain; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
+  #side.collapsed #sideBody, #side.collapsed #planBar { display: none; }
+  #planBar { display: none; }
+  #side[data-tab=plan] #planBar { display: block; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
     padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
-  #side.collapsed #sideBody { display: none; }
-  #sideBody > [data-tab] { display: none; }
-  #side[data-tab=plan] #sideBody > [data-tab=plan], #side[data-tab=room] #sideBody > [data-tab=room],
-  #side[data-tab=items] #sideBody > [data-tab=items], #side[data-tab=open] #sideBody > [data-tab=open],
-  #side[data-tab=parts] #sideBody > [data-tab=parts], #side[data-tab=out] #sideBody > [data-tab=out] { display: block; }
-  #selPanel, #openPanel, #partPanel, #outPanel { order: -1; }   /* 고른 것은 그 탭 맨 위 */
+  #side[data-tab=plan] #sideBody { display: none; }
   #hint { display: none; }
   #walkPad { bottom: 24px; }
   #camBtns { bottom: 24px; right: 8px; }
