@@ -271,11 +271,15 @@
     <div id="walkPad" class="hidden"><button id="walkCam" class="cam" type="button" title="1인칭·3인칭 바꾸기">3인칭</button><button id="doorBtn" class="door hidden" type="button" title="문 열기 (F)"><b aria-hidden="true">🚪</b><span>열기</span></button></div>
     <div id="joy" class="hidden" role="application" aria-label="조이스틱: 끌어서 걷기, 끝까지 밀면 달리기"><i></i></div>
     <div id="chatBox" class="chat">
-      <button id="chatHead" type="button" class="chat-head" aria-label="채팅"><span class="chat-ico" aria-hidden="true">💬</span><b id="chatN"></b><span id="chatWho">혼자 보는 중</span><em id="chatUnread"></em><i aria-hidden="true">▾</i></button>
+      <div class="chat-top">
+        <button id="chatHead" type="button" class="chat-head" aria-label="채팅"><span class="chat-ico" aria-hidden="true">💬</span><b id="chatN"></b><span id="chatWho">혼자 보는 중</span><em id="chatUnread"></em><i aria-hidden="true">▾</i></button>
+        <button id="chatOp" type="button" class="chat-op" aria-label="채팅창 투명도" aria-expanded="false" title="채팅창 투명도">◐</button>
+      </div>
+      <div id="chatOpRow" class="chat-op-row hidden"><input id="chatOpIn" type="range" min="20" max="100" step="5" value="94" aria-label="채팅창 투명도"><span id="chatOpV">94%</span></div>
       <button id="chatPeek" type="button" class="chat-peek hidden" aria-live="polite"><b></b><span></span></button>
       <ul id="chatLog" class="chat-log" aria-live="polite"></ul>
       <div id="emotes" class="chat-emo"></div>
-      <form id="chatForm" class="chat-form" autocomplete="off"><input id="chatIn" maxlength="200" placeholder="채팅 (Enter)" aria-label="채팅"><button type="submit" class="primary">보내기</button></form>
+      <form id="chatForm" class="chat-form" autocomplete="off"><input id="chatIn" maxlength="200" placeholder="채팅 (Enter)" aria-label="채팅"><button type="submit" class="primary chat-send" aria-label="보내기" title="보내기 (Enter)"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6l-.01 6.53L15 12 3.39 13.87z" fill="currentColor"/></svg></button></form>
     </div>
     <div id="conflict" class="conflict hidden" role="alert">다른 사람이 이 도면을 먼저 고쳤어요.
       <button id="cfLoad">그 사람 것 불러오기</button><button id="cfKeep" class="primary">내 것으로 덮어쓰기</button></div>

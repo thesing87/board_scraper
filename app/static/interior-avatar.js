@@ -181,15 +181,31 @@ export function initAvatars(ctx) {
     group.remove(av.root); av.tag.element.remove(); people.delete(id);
     if (av === me) me = null;
   }
-  function clearAll() { for (const id of [...people.keys()]) drop(id); seenChat.clear(); holds.clear(); sentHold = 'null'; if (ctx.onHold) ctx.onHold(); $('chatLog').innerHTML = ''; renderPeople(); }
+  function clearAll() { for (const id of [...people.keys()]) drop(id); seenChat.clear(); holds.clear(); sentHold = 'null'; if (ctx.onHold) ctx.onHold(); $('chatLog').innerHTML = ''; delete $('chatLog').dataset.day; renderPeople(); }
 
   // ── 채팅
   const logEl = $('chatLog');
+  // 보낸 시각 at: 서버 'YYYY-MM-DD HH:MM:SS' → 말 오른쪽에 '오전 9:14', 날이 바뀌는 곳에 '오늘'·'어제 · 12월 16일' 줄
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  function dayLabel(day) {
+    const now = new Date(), y = new Date(now); y.setDate(now.getDate() - 1);
+    const [Y, M, D] = day.split('-').map(Number), md = `${M}월 ${D}일`;
+    return day === ymd(now) ? '오늘' : day === ymd(y) ? `어제 · ${md}` : Y === now.getFullYear() ? md : `${Y}년 ${md}`;
+  }
+  function clock(at) {
+    const [h, mi] = at.slice(11, 16).split(':').map(Number);
+    return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${String(mi).padStart(2, '0')}`;
+  }
   function logLine(cls, who, text, at) {
+    const ok = typeof at === 'string' && /^\d{4}-\d\d-\d\d \d\d:\d\d/.test(at);
+    if (ok && at.slice(0, 10) !== logEl.dataset.day) {
+      logEl.dataset.day = at.slice(0, 10);
+      const d = document.createElement('li'); d.className = 'day'; d.textContent = dayLabel(logEl.dataset.day); logEl.appendChild(d);
+    }
     const li = document.createElement('li'); li.className = cls;
     if (who) { const b = document.createElement('b'); b.textContent = who; li.appendChild(b); }
     const s = document.createElement('span'); s.textContent = text; li.appendChild(s);
-    if (at) li.title = at;
+    if (ok) { const t = document.createElement('time'); t.dateTime = at.replace(' ', 'T'); t.textContent = clock(at); t.title = at.slice(0, 16); li.appendChild(t); }
     logEl.appendChild(li);
     while (logEl.children.length > 120) logEl.firstChild.remove();
     logEl.scrollTop = logEl.scrollHeight;
@@ -227,6 +243,19 @@ export function initAvatars(ctx) {
     if (!on) { $('chatUnread').textContent = ''; logEl.scrollTop = logEl.scrollHeight; $('chatPeek').classList.add('hidden'); }
   }
   $('chatHead').onclick = () => setFold(!$('chatBox').classList.contains('fold'));
+  // 채팅창 투명도: ◐ 누르면 막대가 펼쳐짐 · 값은 이 기기에 기억 (20~100%, 바탕만 흐려짐)
+  function setOpacity(v) {
+    v = Math.max(20, Math.min(100, Math.round(+v || 94)));
+    $('chatBox').style.setProperty('--chat-a', (v / 100).toFixed(2)); $('chatOpIn').value = v; $('chatOpV').textContent = v + '%';
+    return v;
+  }
+  setOpacity(localStorage.getItem('interior_chat_alpha') || 94);
+  $('chatOpIn').oninput = e => localStorage.setItem('interior_chat_alpha', setOpacity(e.target.value));
+  $('chatOpIn').addEventListener('keydown', e => e.stopPropagation());   // 방향키가 가구·걷기로 가지 않게
+  $('chatOp').onclick = () => {
+    const on = $('chatOpRow').classList.toggle('hidden') === false;
+    $('chatOp').setAttribute('aria-expanded', on ? 'true' : 'false');
+  };
   setFold(localStorage.getItem('interior_chat_fold') === '1' || matchMedia('(max-width: 760px)').matches);
   // Enter: 채팅 칸으로 (입력 칸 밖에서)
   addEventListener('keydown', e => {
