@@ -195,4 +195,14 @@ assert call(f'{API}?id={pid}', cookie=yeye)[0] == 404 and call(API, cookie=yeye)
 with storage._db() as conn:   # 지운 도면의 그림도 같이 지움
     assert conn.execute("SELECT COUNT(*) FROM interior_unders").fetchone()[0] == 0
 assert call(API, {'action': 'save', 'id': pid, 'data': PLAN, 'rev': 1}, yeye)[0] == 400
+# 가전·생활 가구 (세탁기·건조기·에어컨·커튼·화장대·아기 침대 …)도 저장
+NEW_TYPES = ('washer', 'dryer', 'acwall', 'acstand', 'curtain', 'vanity', 'babybed', 'coffee', 'dresser', 'shoecab')
+assert all(t in interior.ITEM_TYPES for t in NEW_TYPES)
+pid9 = call(API, {'action': 'add', 'name': '가전', 'data': d}, admin)[1]['plan']['id']
+cur = interior.get(pid9)
+d2 = copy.deepcopy(cur['data'])
+d2['items'] = [dict(d2['items'][0], id=200 + i, type=t) for i, t in enumerate(NEW_TYPES)]
+assert call(API, {'action': 'save', 'id': pid9, 'data': d2, 'rev': cur['rev']}, admin)[0] == 200
+assert [i['type'] for i in interior.get(pid9)['data']['items']] == list(NEW_TYPES)
+assert call(API, {'action': 'save', 'id': pid9, 'data': dict(d2, items=[dict(d2['items'][0], type='aircon')]), 'rev': cur['rev'] + 1}, admin)[0] == 400
 print('test_interior OK')

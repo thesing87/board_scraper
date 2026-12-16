@@ -5,6 +5,9 @@
   들어옴·움직임·나감·꾸밈·채팅을 받음. 내 움직임·채팅은 POST /api/ledger/interior {action: move|chat|avatar}
 - 위치·동작은 메모리에만 둠 (서버를 다시 켜면 처음 자리). 마지막 자리는 하루 동안 기억해 다시 들어오면 그 자리
 - 채팅은 도면마다 최근 CHAT_KEEP개를 표 interior_chat에 둠. 글은 화면에서 글자로만 그림 (HTML로 넣지 않음)
+- 함께 고치기: 바뀐 가구·문·벽만 {action: edit}으로 받아 도면에 합쳐 저장하고(interior.edit) 같은 도면을 보는 모두에게 edit 소식.
+  도면 전체를 저장(save)하면 reload 소식 (화면이 서버 것을 다시 받아 합침)
+- 잡고 있는 것: {action: hold, what: 'i12'(가구 12) | null, x, z, rot} → 다른 사람 화면에 그 사람 색 테두리·이름표 (메모리에만)
 """
 import json
 import queue
@@ -12,6 +15,7 @@ import re
 import threading
 import time
 
+import interior
 from interior import InteriorError, _id, _num
 from storage import _db, _now
 
@@ -30,6 +34,8 @@ QUEUE_MAX = 300                # 연결마다 못 보낸 소식이 이만큼 쌓
 MOVE_GAP = 0.06                # 초, 한 사람의 움직임은 이보다 자주 받지 않음
 CHAT_GAP = 0.4
 LAST_KEEP = 24 * 3600          # 초, 나간 사람의 마지막 자리 기억
+HOLD_RE = re.compile(r'^[iopt]\d{1,10}$')   # 잡은 것: 가구(i)·문(o)·칸막이(p)·나무(t) + 번호
+CID_RE = re.compile(r'^[A-Za-z0-9]{1,40}$')  # 화면(창)마다 정한 이름 (내가 보낸 edit 소식을 알아봄)
 PING = 10                      # 초, 이만큼 보낼 게 없으면 빈 줄을 보내 끊긴 연결(창 닫음)을 알아챔
 
 
@@ -109,6 +115,8 @@ class Hub:
         self.last = {}                   # (plan, user_id) → (pos, 나간 시각)
         self.looks = {}                  # user_id → look (들어와 있는 사람)
         self.gap = {}                    # (kind, user_id) → 마지막으로 받은 시각
+        self.holds = {}                  # (plan, user_id) → {what, x, z, rot}  (잡고 있는 가구)
+        self.edit_lock = threading.Lock()   # 고친 차례(rev)대로 소식이 가게 저장과 알림을 함께 묶음
 
     # ---- 안에서만 (lock을 잡고 부름)
     def _users_in(self, plan_id):
@@ -152,7 +160,8 @@ class Hub:
                     self.pos[key] = kept[0]
                 self._send(plan_id, 'join', self._person(plan_id, conn.user), skip_user=user['id'])
             people = [self._person(plan_id, u) for u in self._users_in(plan_id).values()]
-        return conn, {'me': user['id'], 'people': people, 'chat': chat}
+            holds = [{'id': uid, **h} for (p, uid), h in self.holds.items() if p == plan_id]
+        return conn, {'me': user['id'], 'people': people, 'chat': chat, 'holds': holds, 'rev': _plan_rev(plan_id)}
 
     def leave(self, conn):
         conn.close()
@@ -165,6 +174,7 @@ class Hub:
             key = (plan_id, uid)
             if key in self.pos:
                 self.last[key] = (self.pos.pop(key), time.time())
+            self.holds.pop(key, None)
             now = time.time()
             for k in [k for k, (_, t) in self.last.items() if now - t > LAST_KEEP]:
                 del self.last[k]
@@ -182,6 +192,51 @@ class Hub:
             self.pos[(plan_id, user['id'])] = pos
             self._send(plan_id, 'move', {'id': user['id'], **pos}, skip_user=user['id'])
         return {}
+
+    def hold(self, user, plan_id, b):
+        """잡고 있는 것 알리기: what 'i12' | None(놓음), 끄는 중이면 x·z·rot(cm·도)도"""
+        what = b.get('what')
+        if what is not None and (not isinstance(what, str) or not HOLD_RE.fullmatch(what)):
+            raise InteriorError('잡은 것이 올바르지 않아요.')
+        h = {'what': what}
+        if what is not None and b.get('x') is not None:
+            h.update(x=_num(b.get('x'), what='위치'), z=_num(b.get('z'), what='위치'), rot=_num(b.get('rot', 0), -3600, 3600, '회전'))
+        with self.lock:
+            if user['id'] not in self._users_in(plan_id):
+                raise InteriorError('함께 보기에 들어와 있지 않아요.')
+            key = (plan_id, user['id'])
+            old = self.holds.get(key)
+            if 'x' in h and old and old.get('what') == what and self._too_soon('hold', user['id'], MOVE_GAP):
+                return {}
+            if what is None:
+                if not self.holds.pop(key, None):
+                    return {}
+            else:
+                self.holds[key] = h
+            self._send(plan_id, 'hold', {'id': user['id'], **h}, skip_user=user['id'])
+        return {}
+
+    def edit(self, user, plan_id, b):
+        """바뀐 것만 저장하고 모두에게 알림 (보낸 사람의 다른 창 포함, 보낸 창은 cid로 알아봄)"""
+        cid = b.get('cid')
+        if cid is not None and (not isinstance(cid, str) or not CID_RE.fullmatch(cid)):
+            raise InteriorError('화면 이름이 올바르지 않아요.')
+        with self.edit_lock:
+            r = interior.edit(user, plan_id, b.get('ops'), b.get('nextId'))
+            with self.lock:
+                self._send(plan_id, 'edit', {'uid': user['id'], 'name': user['name'], 'cid': cid, 'rev': r['rev'],
+                                             'nextId': r['nextId'], 'ops': r['ops']})
+        return r
+
+    def save(self, user, plan_id, data, rev, force, cid=None):
+        """도면 전체 저장 (충돌 알림에서 '내 것으로' · 옛 도면 바꾸기) → 모두에게 reload"""
+        if cid is not None and (not isinstance(cid, str) or not CID_RE.fullmatch(cid)):
+            cid = None
+        with self.edit_lock:
+            r = interior.save(user, plan_id, data, rev, force)
+            with self.lock:
+                self._send(plan_id, 'reload', {'uid': user['id'], 'name': user['name'], 'rev': r['rev'], 'cid': cid})
+        return r
 
     def set_look(self, user, look):
         look = clean_look(look)
@@ -223,9 +278,15 @@ class Hub:
             for c in self.conns:
                 if c.plan == plan_id:
                     c.close()
-            for d in (self.pos, self.last):
+            for d in (self.pos, self.last, self.holds):
                 for k in [k for k in d if k[0] == plan_id]:
                     del d[k]
+
+
+def _plan_rev(plan_id):
+    with _db() as conn:
+        row = conn.execute("SELECT rev FROM interior_plans WHERE id = ?", (plan_id,)).fetchone()
+    return row['rev'] if row else 0
 
 
 def recent_chat(plan_id):

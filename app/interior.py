@@ -25,7 +25,8 @@ POS_MAX = 10000          # cm, 위치의 절댓값 상한
 COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
 # 벽: 옛 도면은 집 둘레 n번째 벽(back2 …), 지금은 방 번호+변 (r13t: 13번 방의 뒤(t)·앞(b)·왼(l)·오른(r) 변)
 EDGE_RE = re.compile(r'^((back|front|left|right)\d{0,2}|r\d{1,10}[tblr])$')
-ITEM_TYPES = ('bed', 'sofa', 'desk', 'table', 'chair', 'wardrobe', 'shelf', 'tvstand', 'tv', 'fridge', 'plant', 'lamp', 'box', 'rug', 'syshelf', 'sink', 'kcab', 'island', 'wc', 'basin', 'shower', 'tub')
+ITEM_TYPES = ('bed', 'sofa', 'desk', 'table', 'chair', 'wardrobe', 'shelf', 'tvstand', 'tv', 'fridge', 'plant', 'lamp', 'box', 'rug', 'syshelf', 'sink', 'kcab', 'island', 'wc', 'basin', 'shower', 'tub',
+              'washer', 'dryer', 'acwall', 'acstand', 'curtain', 'vanity', 'babybed', 'coffee', 'dresser', 'shoecab')
 ITEM_MODES = ('shelf', 'rod', 'mix', 'low', 'upper', 'tall', 'left', 'right', 'glass3')
 OPENING_TYPES = ('door', 'window', 'balcony', 'sash', 'entry')
 FLOORS = ('oak', 'light', 'tile')
@@ -263,6 +264,91 @@ def save(user, plan_id, data, rev, force=False):
         conn.execute("UPDATE interior_plans SET data = ?, rev = rev + 1, updated_by = ?, updated_at = ? WHERE id = ?",
                      (s, user['id'], now, plan_id))
     return {'rev': row['rev'] + 1, 'updated_at': now}
+
+
+EDIT_COLLS = ('items', 'openings', 'parts', 'outside')
+EDIT_OPS_MAX = 1000
+
+
+def edit(user, plan_id, ops, next_id=None):
+    """함께 고치기: 바뀐 것만 도면에 합쳐 저장 → {rev, nextId, ops(서버가 다듬은 값), remap}
+
+    ops: [{k: 'room', v: 방 전체} | {k: items·openings·parts·outside, id, v: 새 값 | None(지움), n: True(새로 넣음)}]
+    - 다른 사람이 그사이 다른 것을 고쳤어도 덮어쓰지 않음 (rev를 보지 않음, 고친 것만 바꿈)
+    - 새로 넣은 번호가 이미 있으면(두 사람이 동시에 넣음) 새 번호를 주고 remap {'items:12': 15}으로 알림
+    - 다른 사람이 지운 것을 고친 것(n 없음)은 버림 (지운 쪽이 이김)
+    """
+    if not isinstance(ops, list) or not ops or len(ops) > EDIT_OPS_MAX:
+        raise InteriorError('고친 내용이 올바르지 않아요.')
+    now = _now()
+    with _db() as conn, conn:
+        row = conn.execute("SELECT data, rev FROM interior_plans WHERE id = ?", (_id(plan_id),)).fetchone()
+        if not row:
+            raise InteriorError('도면이 없어요. 다른 사람이 지웠을 수 있어요.')
+        d = json.loads(row['data'])
+        all_ids = [x.get('id') for k in EDIT_COLLS for x in d.get(k) or [] if isinstance(x, dict)]
+        all_ids += [q.get('id') for q in (d.get('room') or {}).get('rooms') or [] if isinstance(q, dict)]
+        nid = max([d.get('nextId') or 1, *[i + 1 for i in all_ids if isinstance(i, int)]])
+        if next_id is not None:
+            nid = max(nid, _id(next_id))
+        remap, touched = {}, []
+        for op in ops:
+            if not isinstance(op, dict):
+                raise InteriorError('고친 내용이 올바르지 않아요.')
+            k, v = op.get('k'), op.get('v')
+            if k == 'room':
+                if not isinstance(v, dict):
+                    raise InteriorError('방이 올바르지 않아요.')
+                d['room'] = v
+                for q in v.get('rooms') or []:
+                    if isinstance(q, dict) and isinstance(q.get('id'), int) and not isinstance(q.get('id'), bool):
+                        nid = max(nid, q['id'] + 1)
+                touched.append(('room', None))
+                continue
+            if k not in EDIT_COLLS:
+                raise InteriorError('고친 내용이 올바르지 않아요.')
+            i = _id(op.get('id'))
+            lst = d.get(k)
+            if not isinstance(lst, list):
+                lst = d[k] = []
+            idx = next((n for n, x in enumerate(lst) if isinstance(x, dict) and x.get('id') == i), None)
+            if v is None:
+                if idx is not None:
+                    del lst[idx]
+                touched.append((k, i))
+                continue
+            if not isinstance(v, dict):
+                raise InteriorError('고친 내용이 올바르지 않아요.')
+            if op.get('n') is True:
+                used = {x.get('id') for c in EDIT_COLLS for x in d.get(c) or [] if isinstance(x, dict)}
+                if i in used:
+                    remap[f'{k}:{i}'] = nid
+                    i = nid
+                lst.append({**v, 'id': i})
+                nid = max(nid, i + 1)
+            elif idx is None:
+                continue          # 그사이 다른 사람이 지움
+            else:
+                lst[idx] = {**v, 'id': i}
+            touched.append((k, i))
+        d['nextId'] = nid
+        clean = clean_data(d)
+        s = json.dumps(clean, ensure_ascii=False, separators=(',', ':'))
+        if len(s.encode('utf-8')) > DATA_BYTES_MAX:
+            raise InteriorError('도면이 너무 커요.')
+        conn.execute("UPDATE interior_plans SET data = ?, rev = rev + 1, updated_by = ?, updated_at = ? WHERE id = ?",
+                     (s, user['id'], now, plan_id))
+    out, seen = [], set()
+    for k, i in reversed(touched):        # 같은 것을 여러 번 고쳤으면 마지막 값 하나만
+        if (k, i) in seen:
+            continue
+        seen.add((k, i))
+        if k == 'room':
+            out.append({'k': 'room', 'v': clean['room']})
+        else:
+            v = next((x for x in clean.get(k) or [] if x['id'] == i), None)
+            out.append({'k': k, 'id': i, 'v': v})
+    return {'rev': row['rev'] + 1, 'updated_at': now, 'nextId': clean['nextId'], 'ops': out[::-1], 'remap': remap}
 
 
 def rename(user, plan_id, name):

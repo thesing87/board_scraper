@@ -1,6 +1,7 @@
 // 3D 인테리어 아바타 · 함께 보기 · 채팅 (서버 interior_live.py). interior.js가 initAvatars(ctx)로 붙임
 // - 캐릭터: RG Poly Cartoon City 무료판(CC0) 16명, /avatar/<이름>.glb (그림은 /avatar/atlas.png 하나를 같이 씀), 동작은 /avatar/anims.glb
 // - 같은 도면을 보는 사람: /api/ledger/interior/live (SSE)로 들어옴·움직임·꾸밈·채팅·나감을 받음. 내 움직임은 0.15초마다 바뀐 것만 보냄
+// - 함께 고치기: 같은 SSE로 edit(다른 사람이 고친 조각)·reload(도면 전체 저장)·hold(누가 어느 가구를 잡고 있는지)를 받아 ctx.onEdit·onReload·onHold로 넘김
 // - 위치는 도면 좌표(cm), 방향 yaw는 걸어 보기 카메라와 같은 값 (몸이 -z를 보는 캐릭터라 돌리면 그대로 보는 쪽). 채팅 글은 textContent로만 넣음
 import * as THREE from '/vendor/three/three.module.min.js';
 import { GLTFLoader } from '/vendor/three/addons/loaders/GLTFLoader.js';
@@ -87,6 +88,10 @@ function say(av, text) {
   av.bubble.textContent = text; av.bubble.classList.remove('hidden');
   clearTimeout(av.bubbleT); av.bubbleT = setTimeout(() => av.bubble.classList.add('hidden'), Math.min(9000, 3500 + text.length * 120));
 }
+// 사람마다 색 (잡고 있는 가구 테두리·이름표)
+const COLORS = ['#e8590c', '#7048e8', '#0ca678', '#d6336c', '#1c7ed6', '#f59f00', '#2b8a3e', '#ae3ec9'];
+export const colorOf = id => COLORS[Math.abs(id | 0) % COLORS.length];
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
 // ctx: { scene, SX, SZ, view(), spawn() → [x, z, 카메라 yaw], resolve(x, z) → 벽·가구를 비킨 [x, z], req, toast, el(id) }
@@ -97,6 +102,8 @@ export function initAvatars(ctx) {
   let meId = null, me = null, myLook = null, es = null, esPlan = null, retryT = 0, sent = '', sendT = 0, emoteT = 0;
   let third = (localStorage.getItem('interior_walkcam') || '3') === '3', camClose = false;
   const seenChat = new Set();
+  const holds = new Map();   // 사람 id → {what, x, z, rot} (다른 사람이 잡고 있는 것)
+  let myHold = null, sentHold = 'null';
 
   // ── 왼쪽 '나' 탭: 캐릭터 고르기 · 머리색 · 함께 보는 사람
   const charsEl = $('avChars'), hairEl = $('avHair');
@@ -170,7 +177,7 @@ export function initAvatars(ctx) {
     group.remove(av.root); av.tag.element.remove(); people.delete(id);
     if (av === me) me = null;
   }
-  function clearAll() { for (const id of [...people.keys()]) drop(id); seenChat.clear(); $('chatLog').innerHTML = ''; renderPeople(); }
+  function clearAll() { for (const id of [...people.keys()]) drop(id); seenChat.clear(); holds.clear(); sentHold = 'null'; if (ctx.onHold) ctx.onHold(); $('chatLog').innerHTML = ''; renderPeople(); }
 
   // ── 채팅
   const logEl = $('chatLog');
@@ -188,8 +195,20 @@ export function initAvatars(ctx) {
     logLine(m.uid === meId ? 'mine' : '', m.name, m.text, m.at);
     if (old) return;
     const av = people.get(m.uid); if (av) say(av, m.text);
-    if ($('chatBox').classList.contains('fold') && m.uid !== meId) { const u = $('chatUnread'); u.textContent = (+u.textContent || 0) + 1; }
+    if ($('chatBox').classList.contains('fold') && m.uid !== meId) {
+      const u = $('chatUnread'); u.textContent = (+u.textContent || 0) + 1;
+      peek(m.name, m.text);
+    }
   }
+  // 접어 둔 동안 새 말: 한 줄 미리보기를 몇 초 보이고 짧게 떨림 (휴대폰), 누르면 채팅을 펼침
+  let peekT = 0;
+  function peek(name, text) {
+    const el = $('chatPeek'); el.querySelector('b').textContent = name; el.querySelector('span').textContent = text;
+    el.classList.remove('hidden'); el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+    clearTimeout(peekT); peekT = setTimeout(() => el.classList.add('hidden'), Math.min(7000, 3500 + text.length * 60));
+    try { if (navigator.vibrate && document.visibilityState === 'visible') navigator.vibrate(30); } catch (err) { /* 떨림 막힘 */ }
+  }
+  $('chatPeek').onclick = e => { e.stopPropagation(); setFold(false); $('chatIn').focus({ preventScroll: true }); };
   $('chatForm').onsubmit = async e => {
     e.preventDefault();
     const inp = $('chatIn'), text = inp.value.trim(); if (!text || !esPlan) return;
@@ -201,7 +220,7 @@ export function initAvatars(ctx) {
   $('chatIn').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') e.target.blur(); });
   function setFold(on) {
     $('chatBox').classList.toggle('fold', on); localStorage.setItem('interior_chat_fold', on ? '1' : '');
-    if (!on) { $('chatUnread').textContent = ''; logEl.scrollTop = logEl.scrollHeight; }
+    if (!on) { $('chatUnread').textContent = ''; logEl.scrollTop = logEl.scrollHeight; $('chatPeek').classList.add('hidden'); }
   }
   $('chatHead').onclick = () => setFold(!$('chatBox').classList.contains('fold'));
   setFold(localStorage.getItem('interior_chat_fold') === '1' || matchMedia('(max-width: 760px)').matches);
@@ -236,12 +255,18 @@ export function initAvatars(ctx) {
         const [sx, sz] = ctx.resolve(x + Math.cos(yaw) * side, z - Math.sin(yaw) * side);
         moveTo(me, { x: sx, z: sz, yaw, a: 'idle' }, true);
       }
-      sent = ''; sendNow();
+      sent = ''; sendNow(); sentHold = 'null'; sendHold();
       for (const m of h.chat) gotChat(m, true);
+      holds.clear(); for (const x of h.holds || []) if (x.id !== meId) holds.set(x.id, x);
+      if (ctx.onHold) ctx.onHold();
+      if (ctx.onHello) ctx.onHello(h);
       renderPeople();
     });
+    on('edit', m => { if (ctx.onEdit) ctx.onEdit(m); });
+    on('reload', m => { if (ctx.onReload) ctx.onReload(m); });
+    on('hold', x => { if (x.what) holds.set(x.id, x); else holds.delete(x.id); if (ctx.onHold) ctx.onHold(); });
     on('join', p => { upsert(p); logLine('sys', '', `${p.name}님이 들어왔어요`); renderPeople(); });
-    on('leave', p => { const av = people.get(p.id); if (av) logLine('sys', '', `${av.name}님이 나갔어요`); drop(p.id); renderPeople(); });
+    on('leave', p => { const av = people.get(p.id); if (av) logLine('sys', '', `${av.name}님이 나갔어요`); drop(p.id); if (holds.delete(p.id) && ctx.onHold) ctx.onHold(); renderPeople(); });
     on('move', p => { const av = people.get(p.id); if (av && !av.mine) moveTo(av, p, !av.placed); });
     on('look', p => { const av = people.get(p.id); if (av) setLook(av, p.look); if (p.id === meId) { myLook = p.look; markLook(); } });
     on('chat', m => gotChat(m));
@@ -259,12 +284,19 @@ export function initAvatars(ctx) {
     const k = JSON.stringify(s); if (k === sent) return;
     sent = k; await ctx.req(API, { action: 'move', id: esPlan, ...s });
   }
-  setInterval(sendNow, 150);
+  // 내가 잡고 있는 가구 (고름 · 끄는 중이면 자리도): 바뀐 것만 보냄
+  async function sendHold() {
+    if (!esPlan || !meId) return;
+    const k = JSON.stringify(myHold); if (k === sentHold) return;
+    sentHold = k; await ctx.req(API, { action: 'hold', id: esPlan, ...(myHold || { what: null }) });
+  }
+  setInterval(() => { sendNow(); sendHold(); }, 150);
 
   // ── 매 화면 (interior.js의 loop)
   const camRay = new THREE.Raycaster(), tv = new THREE.Vector3(), cv = new THREE.Vector3();
   function frame(dt) {
     const walking = ctx.view() === 'walk';
+    if (faded.size && (!walking || !third)) clearFade();
     for (const av of people.values()) {
       if (!av.placed) continue;
       if (!av.mine) {
@@ -283,27 +315,62 @@ export function initAvatars(ctx) {
     me.x = walk.x; me.z = walk.z; me.yaw = walk.yaw; me.placed = true;   // 이 캐릭터들은 -z를 봄 = 카메라와 같은 쪽
     const busy = me.a !== 'idle' && me.a !== 'walk' && me.a !== 'run';
     if (moved) { if (busy) clearTimeout(emoteT); play(me, run ? 'run' : 'walk'); } else if (!busy) play(me, 'idle');
-    if (!third) return false;
+    if (!third) { if (faded.size) clearFade(); return false; }
     tv.set(ctx.SX(walk.x), Math.min(1.25, ceilH - 0.35), ctx.SZ(walk.z));
     // 세로로 긴 화면(휴대폰)은 좌우가 좁아 더 뒤에서
     const dist = 2.3 * (walk.zoom || 1) / Math.sqrt(Math.min(1, Math.max(0.4, cam.aspect))), cy = walk.yaw + (walk.oy || 0), pt = walk.pitch + (walk.op || 0), cp = Math.cos(pt);   // oy·op: 왼쪽 끌기로 카메라만 돌린 만큼
     cv.set(Math.sin(cy) * cp, -Math.sin(pt), Math.cos(cy) * cp).normalize();   // 카메라가 놓일 쪽 (보는 쪽의 반대)
+    // 카메라는 늘 제 거리에: 아바타와 카메라 사이에 있는 벽은 당겨 오지 않고 반쯤 비치게 (fadeWalls)
     camRay.set(tv, cv); camRay.far = dist;
-    const hit = camRay.intersectObjects(walls, true)[0];
-    const d = hit ? Math.max(0.2, hit.distance - 0.2) : dist;
-    cam.position.copy(tv).addScaledVector(cv, d);
-    // 뒤에 벽이 있어 가까이 와야 하면 그만큼 위로 올려 내려다봄, 그래도 머리에 붙으면 내 몸을 숨김
-    cam.position.y = Math.min(cam.position.y + (dist - d) * 0.25, ceilH - 0.08);
+    const wallSet = new Set(walls), between = new Set();
+    for (const h of camRay.intersectObjects(walls, true)) { let o = h.object; while (o && !wallSet.has(o)) o = o.parent; if (o) between.add(o); }
+    fadeWalls(between, walk.dt || 0.016);
+    cam.position.copy(tv).addScaledVector(cv, dist);
+    cam.position.y = clampN(cam.position.y, 0.25, ceilH - 0.08);
     camClose = cam.position.distanceTo(tv) < 0.75;
     cam.lookAt(tv.x, tv.y + 0.05, tv.z);
     return true;
   }
+  // 벽 반투명: 가리는 벽만 재질을 복제해 투명하게, 다 보이게 되면 원래 재질로 (복제한 것은 버림)
+  const faded = new Set();
+  const FADE = 0.22;
+  function setWallAlpha(w, a) {
+    if (a >= 0.995) {
+      if (!w.userData.fadeOn) return;
+      w.traverse(o => { if (o.userData.matOrig) { const c = o.material; (Array.isArray(c) ? c : [c]).forEach(m => m.dispose()); o.material = o.userData.matOrig; delete o.userData.matOrig; } });
+      w.userData.fadeOn = false; w.userData.fade = 1; faded.delete(w); return;
+    }
+    if (!w.userData.fadeOn) {
+      w.traverse(o => {
+        if (!o.isMesh || !o.material) return;
+        o.userData.matOrig = o.material;
+        const mk = m => { const c = m.clone(); c.transparent = true; c.depthWrite = false; c.userData.op0 = m.transparent ? m.opacity : 1; return c; };
+        o.material = Array.isArray(o.material) ? o.material.map(mk) : mk(o.material);
+      });
+      w.userData.fadeOn = true; faded.add(w);
+    }
+    w.userData.fade = a;
+    w.traverse(o => { if (o.userData.matOrig) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.opacity = m.userData.op0 * a; }); });
+  }
+  function fadeWalls(between, dt) {
+    const k = Math.min(1, dt * 10);
+    for (const w of between) if (!faded.has(w)) { w.userData.fade = 1; setWallAlpha(w, 0.99); }
+    for (const w of [...faded]) {
+      if (!w.parent) { faded.delete(w); continue; }   // 방을 다시 그려 없어진 벽
+      const tgt = between.has(w) ? FADE : 1, cur = w.userData.fade ?? 1;
+      setWallAlpha(w, cur + (tgt - cur) * k);
+    }
+  }
+  function clearFade() { for (const w of [...faded]) setWallAlpha(w, 1); }
   function setThird(on) { third = on; localStorage.setItem('interior_walkcam', on ? '3' : '1'); $('walkCam').textContent = on ? '3인칭' : '1인칭'; }
   $('walkCam').onclick = () => setThird(!third);
   setThird(third);
 
   return {
     setPlan: id => { if (id !== esPlan) connect(id); },
+    setHold: h => { myHold = h; },
+    holds: () => [...holds.entries()].map(([id, x]) => ({ ...x, id, name: (people.get(id) || {}).name || '', color: colorOf(id) })),
+    colorOf,
     setMyLook: look => { if (!myLook && look) { myLook = look; markLook(); } },
     frame, walkUpdate,
     isThird: () => third,
