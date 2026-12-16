@@ -1124,6 +1124,20 @@ function clampOpening(o) {
   if (o.dd && !DOORISH.includes(o.type)) delete o.dd;
 }
 const glassM = new THREE.MeshStandardMaterial({ color: '#cfe8ff', transparent: true, opacity: 0.3, roughness: 0.03, metalness: 0.3, depthWrite: false, emissive: '#dff2ff', emissiveIntensity: 0.12 });
+// 문짝을 경첩 축(hx, lz)에 매단 그룹으로 옮김: 걸어 보기에서 열고 닫을 때 이 그룹만 돌림
+// g.children[n0..]가 방금 그린 문짝·손잡이. h1이면 경첩이 +x 끝 (문짝은 -x 쪽으로 뻗음). 열면 lz 쪽(열리는 쪽 면)으로 90° 돎
+const doorPivots = new Map();   // 문 이름('o12'·'p3') → [경첩 그룹]
+const openDoors = new Set();    // 지금 열린 문 이름 (걸어 보기, 함께 보는 사람과 같음 · 도면엔 저장하지 않음)
+function doorPivot(g, n0, key, hx, lz, h1) {
+  const piv = new THREE.Group(); piv.position.set(hx, 0, lz);
+  for (const m of g.children.splice(n0)) { m.position.x -= hx; m.position.z -= lz; m.parent = null; piv.add(m); }
+  const ang = (h1 ? 1 : -1) * (lz >= 0 ? 1 : -1) * Math.PI / 2 * 0.97;
+  piv.userData.door = { key, ang, cur: openDoors.has(key) ? 1 : 0 };
+  piv.rotation.y = ang * piv.userData.door.cur;
+  g.add(piv);
+  if (!doorPivots.has(key)) doorPivots.set(key, []);
+  doorPivots.get(key).push(piv);
+}
 function buildOpening(g, p, t, ins) {
   const o = p.o, w = p.x1 - p.x0, h = p.tp - p.b, cx = (p.x0 + p.x1) / 2, fw = 0.045, fd = t + 0.02, on = o.id === selOpen;
   const metalFrame = o.type === 'balcony' || o.type === 'sash';
@@ -1139,7 +1153,7 @@ function buildOpening(g, p, t, ins) {
     const leafM = ent ? M('#4b5058', 0.45, 0.55) : M('#d9c3a5', 0.6), metal = M('#b9bfc6', 0.3, 0.85), lh = h - fw - 0.01;
     const leaves = o.dd ? [[p.x0 + fw, cx, false], [cx, p.x1 - fw, true]] : [[p.x0 + fw, p.x1 - fw, e1]];  // [시작, 끝, 경첩이 끝 쪽]
     for (const [l0, l1, h1] of leaves) {
-      const lw = l1 - l0 - 0.006, lc = (l0 + l1) / 2;
+      const lw = l1 - l0 - 0.006, lc = (l0 + l1) / 2, n0 = g.children.length;
       ob(lw, lh, ent ? 0.055 : 0.04, leafM, lc, lh / 2, lz);
       const hx = h1 ? l0 + 0.08 : l1 - 0.08;   // 손잡이는 경첩 반대쪽
       if (ent) {
@@ -1150,6 +1164,7 @@ function buildOpening(g, p, t, ins) {
         for (let k = 1; k < 3; k++) ob(lw - 0.12, 0.012, 0.004, M('#3d4148', 0.5, 0.5), lc, lh * k / 3, lz + ins * 0.03);
         for (let k = 1; k < 3; k++) ob(lw - 0.12, 0.012, 0.004, M('#3d4148', 0.5, 0.5), lc, lh * k / 3, lz - ins * 0.03);
       } else for (const s of [-1, 1]) ob(0.12, 0.02, 0.02, metal, hx + (h1 ? 0.04 : -0.04), 1.0, lz + s * 0.035);
+      doorPivot(g, n0, 'o' + o.id, h1 ? l1 : l0, lz, h1);
     }
   } else if (o.type === 'sash') {
     // 샷시창: 바닥까지 미닫이 유리 2짝 (두 줄 레일에 앞뒤로), 굵은 흰 프레임
@@ -1248,7 +1263,7 @@ function disposeTree(o) {
   });
 }
 function buildRoom() {
-  disposeTree(roomG); roomG.clear(); walls = []; roomLabels = [];
+  disposeTree(roomG); roomG.clear(); walls = []; roomLabels = []; doorPivots.clear();
   const W = S.room.w / 100, D = S.room.d / 100, t = WALL_T / 100;
   computeEdges();
   const sx = SX, sz = SZ;
@@ -1354,13 +1369,17 @@ function buildRoom() {
       if (pt.dd) {  // 양문: 가운데에서 만나는 문짝 둘, 손잡이는 가운데 양쪽
         const mid2 = (d0 + d1) / 2, lw = w / 2 - fw - 0.006;
         for (const sd of [-1, 1]) {
+          const n0 = g.children.length;
           bx(g, lw, dh - fw - 0.01, 0.04, leafM, mid2 + sd * (lw / 2 + 0.003), (dh - fw) / 2, lz).castShadow = true;
           for (const s2 of [-1, 1]) bx(g, 0.02, 0.3, 0.02, metal, mid2 + sd * 0.06, 1.0, lz + s2 * 0.035);
+          doorPivot(g, n0, 'p' + pt.id, mid2 + sd * (lw + 0.003), lz, sd > 0);
         }
       } else {
+        const n0 = g.children.length;
         bx(g, w - 2 * fw - 0.008, dh - fw - 0.01, 0.04, leafM, (d0 + d1) / 2, (dh - fw) / 2, lz).castShadow = true;
         const hx = pt.dlo ? d1 - fw - 0.12 : d0 + fw + 0.12;
         for (const s2 of [-1, 1]) bx(g, 0.12, 0.02, 0.02, metal, hx, 1.0, lz + s2 * 0.035);
+        doorPivot(g, n0, 'p' + pt.id, pt.dlo ? d0 + fw + 0.004 : d1 - fw - 0.004, lz, !pt.dlo);
       }
     }
     g.traverse(m => { if (m.isMesh && !(m.userData.openId > 0)) { delete m.userData.openId; m.userData.partId = pt.id; } });
@@ -2197,7 +2216,7 @@ function setView(v) {
   if ((v === 'walk') !== (side.dataset.walk === '1')) sheetWalk(v === 'walk');
   applyLook();
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-  $('walkPad').classList.toggle('hidden', v !== 'walk'); $('camBtns').classList.toggle('hidden', v === 'walk');
+  $('walkPad').classList.toggle('hidden', v !== 'walk'); $('joy').classList.toggle('hidden', v !== 'walk'); $('camBtns').classList.toggle('hidden', v === 'walk');
   setHint(); if (selPart != null) updateDims(); updateRoomUI();
 }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
@@ -2225,6 +2244,7 @@ function loop() {
   edgePanStep(dt);
   ctl().update();
   if (view === 'walk') walkStep(dt);
+  doorStep(dt);
   if (AV) AV.frame(dt);
   updateHolds();
   if (ceilM) ceilM.visible = view === 'walk';
@@ -2712,6 +2732,7 @@ addEventListener('keydown', e => {
   }
   if (view === 'walk') {
     if (e.key === 'Escape') { setView('3d'); return; }
+    if (e.key.toLowerCase() === 'f' && !e.repeat) { toggleNearDoor(); return; }
     walk.keys.add(e.key.toLowerCase());
     if (/^Arrow| /.test(e.key)) e.preventDefault();
     return;
@@ -3323,7 +3344,7 @@ function setTapeMode(on) {
 }
 
 // ───────── 1인칭으로 걸어 보기 ─────────
-const walk = { x: 0, z: 0, yaw: 0, pitch: 0, oy: 0, op: 0, keys: new Set(), pad: {}, saved: null };   // oy·op: 3인칭 카메라만 아바타 둘레로 돌린 만큼
+const walk = { x: 0, z: 0, yaw: 0, pitch: 0, oy: 0, op: 0, keys: new Set(), joy: null, saved: null };   // joy: 조이스틱 {x, y} (-1..1, y는 앞)   // oy·op: 3인칭 카메라만 아바타 둘레로 돌린 만큼
 const RAD = 22;  // 몸 반지름 (cm)
 function pushBox(lx, lz, hw, hd) {  // 원(몸)을 상자 밖으로
   const qx = clamp(lx, -hw, hw), qz = clamp(lz, -hd, hd), dx = lx - qx, dz = lz - qz, d = Math.hypot(dx, dz);
@@ -3332,10 +3353,32 @@ function pushBox(lx, lz, hw, hd) {  // 원(몸)을 상자 밖으로
   const pen = [hw - lx, lx + hw, hd - lz, lz + hd], i = pen.indexOf(Math.min(...pen));
   return [[hw + RAD, lz], [-hw - RAD, lz], [lx, hd + RAD], [lx, -hd - RAD]][i];
 }
+// 닫힌 문 자리 (칸막이 벽 · 방 사이 벽의 문): 걸어 보기에서만 벽처럼 막음. 문짝 없는 빈 문 구멍은 그대로 지나감
+function closedDoorRects() {
+  const rs = [];
+  for (const pt of S.parts) {
+    const span = (s0, s1) => rs.push(pt.axis === 'v' ? { x0: pt.at, x1: pt.at + pt.t, z0: s0, z1: s1 } : { x0: s0, x1: s1, z0: pt.at, z1: pt.at + pt.t });
+    if (pLeaf(pt) && !openDoors.has('p' + pt.id)) span(pt.a0 + pt.doff, pt.a0 + pt.doff + pt.dw);
+    for (const r of partOps(pt)) if (DOORISH.includes(r.o.type) && !openDoors.has('o' + r.o.id)) span(r.s0, r.s1);
+  }
+  return rs;
+}
+// 걸어 보기에서 열고 닫을 수 있는 문: [{key, x, z (문 가운데, cm), w}]
+function doorList() {
+  const out = [];
+  for (const pt of S.parts) if (pLeaf(pt)) { const [x, z] = pXZ(pt, pt.a0 + pt.doff + pt.dw / 2, pt.at + pt.t / 2); out.push({ key: 'p' + pt.id, x, z, w: pt.dw }); }
+  for (const o of S.openings) {
+    if (!DOORISH.includes(o.type)) continue;
+    const g = wallGeo(o.wall); if (!g) continue;
+    const [x, z] = g.p(o.off + o.w / 2); out.push({ key: 'o' + o.id, x: x - g.n[0] * WALL_T / 2, z: z - g.n[1] * WALL_T / 2, w: o.w });
+  }
+  return out;
+}
 function walkResolve(x, z) {
+  const doorRs = view === 'walk' ? closedDoorRects() : [];
   for (let k = 0; k < 3; k++) {
     x = clamp(x, RAD, S.room.w - RAD); z = clamp(z, RAD, S.room.d - RAD);
-    for (const r of solids()) { const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, q = pushBox(x - cx, z - cz, (r.x1 - r.x0) / 2, (r.z1 - r.z0) / 2); if (q) { x = cx + q[0]; z = cz + q[1]; } }
+    for (const r of [...solids(), ...doorRs]) { const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, q = pushBox(x - cx, z - cz, (r.x1 - r.x0) / 2, (r.z1 - r.z0) / 2); if (q) { x = cx + q[0]; z = cz + q[1]; } }
     for (const it of live()) {
       if (isFlat(it) || isSoft(it) || it.h < 25 || (it.y || 0) > 170) continue;  // 낮은 것(러그)·커튼·머리 위 물건은 통과
       const a = it.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), dx = x - it.x, dz = z - it.z;
@@ -3361,31 +3404,118 @@ function enterWalk() {
   persp.fov = 70; persp.updateProjectionMatrix(); walkStep(0);
 }
 function leaveWalk() {
-  persp.fov = 40; persp.updateProjectionMatrix(); walk.keys.clear(); walk.pad = {};
+  persp.fov = 40; persp.updateProjectionMatrix(); walk.keys.clear(); joyReset(); setNearDoor(null);
   if (walk.saved) { persp.position.copy(walk.saved.pos); ctl3.target.copy(walk.saved.tgt); ctl3.update(); }
 }
+const angTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 function walkStep(dt) {
-  const K = walk.keys, P = walk.pad, on = (...ks) => ks.some(k => K.has(k));
-  const f = (on('w', 'arrowup') || P.f ? 1 : 0) - (on('s', 'arrowdown') || P.b ? 1 : 0);
+  const K = walk.keys, on = (...ks) => ks.some(k => K.has(k));
+  const f = (on('w', 'arrowup') ? 1 : 0) - (on('s', 'arrowdown') ? 1 : 0);
   const r = (on('d') ? 1 : 0) - (on('a') ? 1 : 0);
-  const tv = (on('arrowright', 'e') || P.tr ? 1 : 0) - (on('arrowleft', 'q') || P.tl ? 1 : 0);
+  const tv = (on('arrowright', 'e') ? 1 : 0) - (on('arrowleft', 'q') ? 1 : 0);
   walk.yaw -= tv * 1.9 * dt;
-  const sp = (K.has('shift') ? 280 : 140) * dt, fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw), rx = Math.cos(walk.yaw), rz = -Math.sin(walk.yaw);
-  const mx = fx * f + rx * r, mz = fz * f + rz * r, m = Math.hypot(mx, mz);
+  let sp = (K.has('shift') ? 280 : 140) * dt, run = K.has('shift'), follow = true;
+  const fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw), rx = Math.cos(walk.yaw), rz = -Math.sin(walk.yaw);
+  let mx = fx * f + rx * r, mz = fz * f + rz * r;
+  // 조이스틱: 많이 밀수록 빨리, 끝까지 밀면 뜀. 3인칭은 카메라가 보는 쪽 기준으로 그쪽을 향해 몸을 돌려 걸음 (카메라는 그대로)
+  const J = walk.joy, jm = J ? Math.min(1, Math.hypot(J.x, J.y)) : 0;
+  if (jm > 0.15) {
+    run = jm > 0.9; sp = (run ? 280 : 140 * Math.max(0.35, jm / 0.9)) * dt;
+    if (AV && AV.isThird()) {
+      const cy = walk.yaw + walk.oy;
+      mx = -Math.sin(cy) * J.y + Math.cos(cy) * J.x; mz = -Math.cos(cy) * J.y - Math.sin(cy) * J.x;
+      walk.yaw += angTo(walk.yaw, Math.atan2(-mx, -mz)) * (1 - Math.exp(-dt * 12));
+      walk.oy = angTo(walk.yaw, cy); follow = false;
+    } else { mx = fx * J.y + rx * J.x; mz = fz * J.y + rz * J.x; }
+  }
+  const m = Math.hypot(mx, mz);
   if (m > 0) [walk.x, walk.z] = walkResolve(walk.x + mx / m * sp, walk.z + mz / m * sp);
-  if (m > 0 && !(drag && drag.mode === 'orbit')) { const k = Math.exp(-dt * 2.5); walk.oy = Math.atan2(Math.sin(walk.oy), Math.cos(walk.oy)) * k; walk.op *= k; }
+  if (m > 0 && follow && !(drag && drag.mode === 'orbit')) { const k = Math.exp(-dt * 2.5); walk.oy = Math.atan2(Math.sin(walk.oy), Math.cos(walk.oy)) * k; walk.op *= k; }
+  nearDoorStep();
   // 아바타가 있으면 걸음 자리에 서고, 3인칭이면 카메라를 아바타 뒤에 (사이의 벽은 반쯤 비침)
   walk.dt = dt;
-  if (AV && AV.walkUpdate(walk, m > 0, K.has('shift'), persp, walls, S.room.h / 100)) return;
+  if (AV && AV.walkUpdate(walk, m > 0, run, persp, walls, S.room.h / 100)) return;
   persp.position.set(SX(walk.x), Math.min(1.6, S.room.h / 100 - 0.15), SZ(walk.z));
   persp.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
 }
 addEventListener('keyup', e => walk.keys.delete(e.key.toLowerCase()));
-addEventListener('blur', () => { walk.keys.clear(); walk.pad = {}; });
-document.querySelectorAll('#walkPad [data-k]').forEach(b => {
-  const k = b.dataset.k, up = () => (walk.pad[k] = 0);
-  b.addEventListener('pointerdown', e => { e.preventDefault(); walk.pad[k] = 1; b.setPointerCapture(e.pointerId); });
-  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+addEventListener('blur', () => { walk.keys.clear(); joyReset(); });
+
+// ── 조이스틱 (왼쪽 아래 고정): 가운데 손잡이를 끈 만큼 걸음. 놓으면 가운데로
+const joyEl = $('joy'), joyKnob = joyEl.querySelector('i');
+let joyId = null;
+function joyReset() { joyId = null; walk.joy = null; joyEl.classList.remove('on'); joyKnob.style.transform = ''; }
+function joyMove(e) {
+  const b = joyEl.getBoundingClientRect(), R = b.width * 0.34;
+  let dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2);
+  const d = Math.hypot(dx, dy); if (d > R) { dx *= R / d; dy *= R / d; }
+  joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  walk.joy = { x: dx / R, y: -dy / R };
+}
+joyEl.addEventListener('pointerdown', e => {
+  e.preventDefault(); e.stopPropagation(); if (joyId != null) return;
+  joyId = e.pointerId; joyEl.setPointerCapture(e.pointerId); joyEl.classList.add('on'); joyMove(e);
+});
+joyEl.addEventListener('pointermove', e => { if (e.pointerId === joyId) joyMove(e); });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) joyEl.addEventListener(ev, e => { if (e.pointerId === joyId) joyReset(); });
+joyEl.addEventListener('contextmenu', e => e.preventDefault());
+
+// ── 문 열기·닫기: 가까이 가면 🚪 버튼 (F 키), 문짝을 눌러도 됨. 닫힌 문은 지나가지 못함
+const DOOR_REACH = 110;   // cm, 문 가장자리에서 이만큼 안이면 버튼이 뜸
+let nearDoor = null;
+function setNearDoor(d) {
+  const key = d ? d.key : null, btn = $('doorBtn');
+  if (key === (nearDoor && nearDoor.key) && (!key || btn.dataset.open === String(openDoors.has(key)))) return;
+  nearDoor = d; btn.classList.toggle('hidden', !d);
+  if (d) { const op = openDoors.has(key); btn.dataset.open = String(op); btn.querySelector('span').textContent = op ? '닫기' : '열기'; btn.title = (op ? '문 닫기' : '문 열기') + ' (F)'; }
+}
+function nearDoorStep() {
+  let best = null, bd = Infinity;
+  for (const d of doorList()) {
+    const dist = Math.hypot(walk.x - d.x, walk.z - d.z) - d.w / 2;
+    if (dist < DOOR_REACH && dist < bd) { bd = dist; best = d; }
+  }
+  setNearDoor(best);
+}
+// 문 열고 닫기 (mine: 내가 함 → 함께 보는 사람에게 알림). 닫을 때 문 자리에 서 있으면 밖으로 비켜 섬
+function setDoor(key, open, mine) {
+  if (open === openDoors.has(key)) return;
+  if (open) openDoors.add(key); else openDoors.delete(key);
+  if (view === 'walk') { [walk.x, walk.z] = walkResolve(walk.x, walk.z); if (nearDoor) setNearDoor({ ...nearDoor }); }
+  if (mine && AV) AV.door(key, open);
+}
+function toggleNearDoor() { if (view === 'walk' && nearDoor) setDoor(nearDoor.key, !openDoors.has(nearDoor.key), true); }
+$('doorBtn').addEventListener('pointerdown', e => e.stopPropagation());
+$('doorBtn').onclick = e => { e.stopPropagation(); toggleNearDoor(); };
+// 매 화면: 문짝을 목표 각도로 천천히
+function doorStep(dt) {
+  const k = 1 - Math.exp(-dt * 7);
+  for (const [key, ps] of doorPivots) {
+    const tgt = openDoors.has(key) ? 1 : 0;
+    for (const p of ps) {
+      const d = p.userData.door; if (Math.abs(d.cur - tgt) < 0.001) { if (d.cur !== tgt) { d.cur = tgt; p.rotation.y = d.ang * tgt; } continue; }
+      d.cur += (tgt - d.cur) * k; p.rotation.y = d.ang * d.cur;
+    }
+  }
+}
+// 걸어 보기에서 짧게 누름: 누른 곳이 문짝이면 열고 닫음 (가까이 있을 때만)
+let walkTap = null;
+el.addEventListener('pointerdown', e => { walkTap = view === 'walk' ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() } : null; }, true);
+el.addEventListener('pointerup', e => {
+  const t = walkTap; walkTap = null;
+  if (!t || view !== 'walk' || t.id !== e.pointerId || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10 || performance.now() - t.t > 450) return;
+  setNdc(e);
+  for (const h of ray.intersectObjects(walls, true)) {
+    let o = h.object, key = null, wall = null;
+    while (o) { if (o.userData.door) key = key || o.userData.door.key; if (walls.includes(o)) wall = o; o = o.parent; }
+    if (key) {
+      const d = doorList().find(x => x.key === key);
+      if (d && Math.hypot(walk.x - d.x, walk.z - d.z) - d.w / 2 < DOOR_REACH * 2) setDoor(key, !openDoors.has(key), true);
+      else toast('문에 조금 더 가까이 가 주세요');
+      return;
+    }
+    if (!(wall && wall.userData.fadeOn)) return;   // 반쯤 비친 벽 너머는 계속 찾음
+  }
 });
 
 // ───────── 되돌리기 판 · 화면 안내 ─────────
@@ -3430,7 +3560,7 @@ function setHint() {
     : tapeOn
     ?'<b>클릭</b> 시작점 → <b>클릭</b> 끝점 · <b>Shift</b> 가로·세로로만 · 벽·가구 모서리에 착 붙어요 · <b>Esc</b> 그만'
     : view === 'walk'
-    ? '<b>W A S D</b> 걷기 · <b>← →</b> 돌기 · <span class="kbd-only"><b>끌기</b> 카메라 돌리기 · <b>오른쪽 끌기</b></span><span class="touch-only"><b>끌기</b> 방향 · <b>두 손가락 끌기</b> 카메라 돌리기 · <b>오므리기</b> 확대</span><span class="kbd-only"> 둘러보기 · <b>휠</b> 확대</span> · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
+    ? '<b>W A S D</b>·<b>조이스틱</b> 걷기 (끝까지 밀면 뛰기) · <b>← →</b> 돌기 · <b>F</b>·<b>🚪</b> 문 열기·닫기 · <span class="kbd-only"><b>끌기</b> 카메라 돌리기 · <b>오른쪽 끌기</b></span><span class="touch-only"><b>끌기</b> 방향 · <b>두 손가락 끌기</b> 카메라 돌리기 · <b>오므리기</b> 확대</span><span class="kbd-only"> 둘러보기 · <b>휠</b> 확대</span> · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
     : view === '3d'
     ? '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 이동 · 두 손가락 끌기 = 돌리기</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>'
     : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 이동</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>';
@@ -4171,6 +4301,8 @@ window.ledgerBack = () => {
 };
 AV = initAvatars({ scene, SX: v => SX(v), SZ: v => SZ(v), view: () => view, spawn: spawnPoint, resolve: walkResolve, req, toast, el: $,
   // 함께 고치기: 다른 사람이 고친 조각 · 도면 전체 저장 · 다시 이었을 때 놓친 것 맞추기
-  onEdit: applyRemote, onReload: m => { if (m.cid !== CID) resync(); }, onHello: h => { if (plan.id && h.rev !== plan.rev) resync(); } }); AV.onTab(sideTab);
+  onEdit: applyRemote, onReload: m => { if (m.cid !== CID) resync(); },
+  onHello: h => { openDoors.clear(); for (const k of h.doors || []) openDoors.add(k); setNearDoor(null); if (plan.id && h.rev !== plan.rev) resync(); },
+  onDoor: m => setDoor(m.what, m.open, false) }); AV.onTab(sideTab);
 computeEdges(); fillRoom(); fillNewPart(); setView('3d'); applyLook(); buildRoom(); rebuildAll(); refresh(); fit3d(); updUndo(); loop();
 boot();

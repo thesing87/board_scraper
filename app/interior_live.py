@@ -8,6 +8,8 @@
 - 함께 고치기: 바뀐 가구·문·벽만 {action: edit}으로 받아 도면에 합쳐 저장하고(interior.edit) 같은 도면을 보는 모두에게 edit 소식.
   도면 전체를 저장(save)하면 reload 소식 (화면이 서버 것을 다시 받아 합침)
 - 잡고 있는 것: {action: hold, what: 'i12'(가구 12) | null, x, z, rot} → 다른 사람 화면에 그 사람 색 테두리·이름표 (메모리에만)
+- 열린 문: {action: door, what: 'o12'(벽에 넣은 문 12) | 'p3'(칸막이 벽 3의 문), open: true|false} → 모두에게 door 소식.
+  걸어 보기에서 열고 닫는 것이라 도면에는 저장하지 않고 메모리에만 (hello에 doors로 지금 열린 문을 보냄)
 """
 import json
 import queue
@@ -34,7 +36,10 @@ QUEUE_MAX = 300                # 연결마다 못 보낸 소식이 이만큼 쌓
 MOVE_GAP = 0.06                # 초, 한 사람의 움직임은 이보다 자주 받지 않음
 CHAT_GAP = 0.4
 LAST_KEEP = 24 * 3600          # 초, 나간 사람의 마지막 자리 기억
-HOLD_RE = re.compile(r'^[iopt]\d{1,10}$')   # 잡은 것: 가구(i)·문(o)·칸막이(p)·나무(t) + 번호
+HOLD_RE = re.compile(r'^[iopt]\d{1,10}$')
+DOOR_RE = re.compile(r'^[op]\d{1,10}$')     # 문: 벽에 넣은 문(o)·칸막이 벽의 문(p) + 번호
+DOOR_MAX = 300                 # 도면마다 기억하는 열린 문 수
+DOOR_GAP = 0.15   # 잡은 것: 가구(i)·문(o)·칸막이(p)·나무(t) + 번호
 CID_RE = re.compile(r'^[A-Za-z0-9]{1,40}$')  # 화면(창)마다 정한 이름 (내가 보낸 edit 소식을 알아봄)
 PING = 10                      # 초, 이만큼 보낼 게 없으면 빈 줄을 보내 끊긴 연결(창 닫음)을 알아챔
 
@@ -116,6 +121,7 @@ class Hub:
         self.looks = {}                  # user_id → look (들어와 있는 사람)
         self.gap = {}                    # (kind, user_id) → 마지막으로 받은 시각
         self.holds = {}                  # (plan, user_id) → {what, x, z, rot}  (잡고 있는 가구)
+        self.doors = {}                  # plan → set('o12', 'p3')  (지금 열린 문)
         self.edit_lock = threading.Lock()   # 고친 차례(rev)대로 소식이 가게 저장과 알림을 함께 묶음
 
     # ---- 안에서만 (lock을 잡고 부름)
@@ -161,7 +167,8 @@ class Hub:
                 self._send(plan_id, 'join', self._person(plan_id, conn.user), skip_user=user['id'])
             people = [self._person(plan_id, u) for u in self._users_in(plan_id).values()]
             holds = [{'id': uid, **h} for (p, uid), h in self.holds.items() if p == plan_id]
-        return conn, {'me': user['id'], 'people': people, 'chat': chat, 'holds': holds, 'rev': _plan_rev(plan_id)}
+            doors = sorted(self.doors.get(plan_id, ()))
+        return conn, {'me': user['id'], 'people': people, 'chat': chat, 'holds': holds, 'doors': doors, 'rev': _plan_rev(plan_id)}
 
     def leave(self, conn):
         conn.close()
@@ -180,6 +187,8 @@ class Hub:
                 del self.last[k]
             if not any(c.user['id'] == uid for c in self.conns):
                 self.looks.pop(uid, None)
+            if not self._users_in(plan_id):
+                self.doors.pop(plan_id, None)     # 아무도 안 보면 문은 다시 닫힌 채로
             self._send(plan_id, 'leave', {'id': uid})
 
     def move(self, user, plan_id, b):
@@ -214,6 +223,28 @@ class Hub:
             else:
                 self.holds[key] = h
             self._send(plan_id, 'hold', {'id': user['id'], **h}, skip_user=user['id'])
+        return {}
+
+    def door(self, user, plan_id, b):
+        """문 열기·닫기 (걸어 보기): what 'o12' | 'p3', open true|false → 모두에게 door 소식 (보낸 사람 빼고)"""
+        what, is_open = b.get('what'), b.get('open')
+        if not isinstance(what, str) or not DOOR_RE.fullmatch(what) or not isinstance(is_open, bool):
+            raise InteriorError('문이 올바르지 않아요.')
+        with self.lock:
+            if user['id'] not in self._users_in(plan_id):
+                raise InteriorError('함께 보기에 들어와 있지 않아요.')
+            if self._too_soon('door', user['id'], DOOR_GAP):
+                raise InteriorError('조금 천천히 눌러 주세요.')
+            opened = self.doors.setdefault(plan_id, set())
+            if is_open == (what in opened):
+                return {}
+            if is_open:
+                if len(opened) >= DOOR_MAX:
+                    raise InteriorError('열린 문이 너무 많아요.')
+                opened.add(what)
+            else:
+                opened.discard(what)
+            self._send(plan_id, 'door', {'id': user['id'], 'what': what, 'open': is_open}, skip_user=user['id'])
         return {}
 
     def edit(self, user, plan_id, b):
@@ -281,6 +312,7 @@ class Hub:
             for d in (self.pos, self.last, self.holds):
                 for k in [k for k in d if k[0] == plan_id]:
                     del d[k]
+            self.doors.pop(plan_id, None)
 
 
 def _plan_rev(plan_id):

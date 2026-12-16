@@ -82,8 +82,28 @@ button.danger { color: var(--bad); }
 @media (pointer: coarse) { #ctx { min-width: 230px; } #ctx button { padding: 11px 12px; font-size: 15px; } #ctx button .k { display: none; } }
 .toast { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); z-index: 6; font-size: 13px; color: #fff; background: rgba(17,24,39,.88);
   padding: 7px 14px; border-radius: 99px; white-space: nowrap; pointer-events: none; }
-#walkPad { position: absolute; right: 16px; bottom: 56px; z-index: 2; display: grid; grid-template-columns: repeat(3, 46px); gap: 6px; }
-#walkPad button { height: 46px; font-size: 18px; background: rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.15); touch-action: none; user-select: none; }
+#walkPad { position: absolute; right: 16px; bottom: 56px; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+#walkPad button { height: 40px; padding: 0 14px; font-size: 18px; background: rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.15); touch-action: none; user-select: none; }
+/* 문 열기 버튼: 문 가까이 가면 뜨는 큰 동그라미 (모바일 게임의 행동 버튼처럼) */
+#walkPad button.door { width: 76px; height: 76px; padding: 0; border-radius: 50%; border: 3px solid #fff; background: var(--accent); color: #fff;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 13px; font-weight: 700;
+  box-shadow: 0 4px 14px rgba(37,99,235,.45); animation: doorIn .18s ease-out; }
+#walkPad button.door b { font-size: 26px; line-height: 1; }
+#walkPad button.door[data-open=true] { background: #475569; box-shadow: 0 4px 14px rgba(15,23,42,.35); }
+#walkPad button.door:active { transform: scale(.93); }
+#walkPad button.door.hidden { display: none; }
+@keyframes doorIn { from { transform: scale(.6); opacity: 0; } }
+/* 조이스틱: 왼쪽 아래 고정 · 반투명 원 + 손잡이. 걸어 보기에서는 채팅을 그 위로 올림 */
+#joy { position: absolute; left: 20px; bottom: 40px; z-index: 3; width: 132px; height: 132px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,255,255,.18) 0 40%, rgba(255,255,255,.34) 41%); border: 2px solid rgba(255,255,255,.75);
+  box-shadow: 0 4px 16px rgba(15,23,42,.18), inset 0 0 0 1px rgba(15,23,42,.08); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+#joy.hidden { display: none; }
+#joy i { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 40% 35%, #fff, #e8ecf3); box-shadow: 0 3px 10px rgba(15,23,42,.3); transition: transform .16s ease-out; }
+#joy.on { cursor: grabbing; border-color: #fff; }
+#joy.on i { transition: none; background: radial-gradient(circle at 40% 35%, #fff, #dbe6ff); }
+#view[data-v=walk] .chat { bottom: 192px; }
 
 /* 3D 위에 뜨는 글씨 */
 .dim { font-size: 12px; font-weight: 700; color: #fff; background: #2563EB; padding: 2px 7px; border-radius: 99px;
@@ -304,8 +324,13 @@ input[type=range] { padding: 0; border: 0; }
   #tools.more-open .more-tg { background: var(--accent-weak); border-color: var(--accent); }
   #view[data-v=walk] #tools > :not(:first-child) { display: none; }
   #cZin, #cZout { display: none; }
-  #walkPad { right: 8px; grid-template-columns: repeat(3, 40px); gap: 5px; }
-  #walkPad button { height: 40px; font-size: 16px; background: rgba(255,255,255,.6); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+  #walkPad { right: 12px; bottom: calc(32px + env(safe-area-inset-bottom)); }
+  #walkPad button { font-size: 16px; background: rgba(255,255,255,.6); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+  #walkPad button.door { width: 72px; height: 72px; background: var(--accent); }
+  #walkPad button.door[data-open=true] { background: #475569; }
+  #joy { left: 16px; bottom: calc(28px + env(safe-area-inset-bottom)); width: 124px; height: 124px; }
+  #joy i { width: 54px; height: 54px; margin: -27px 0 0 -27px; }
+  #view[data-v=walk] .chat { bottom: calc(168px + env(safe-area-inset-bottom)); }
   .chat.fold { width: auto; border-radius: 99px; }
   .chat.fold .chat-head { padding: 0; width: 44px; height: 44px; justify-content: center; position: relative; gap: 0; }
   .chat.fold .chat-head > i, .chat.fold #chatWho { display: none; }

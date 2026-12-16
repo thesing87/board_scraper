@@ -246,6 +246,24 @@ assert not any(k[1] == yid for k in interior_live.HUB.holds)
 a = Live(pid, yeye)
 assert a.get('hello')['holds'] == []
 
+# ---- 걸어 보기 문: 연 문은 다른 사람에게 door 소식, 들어오는 사람은 hello의 doors로, 모두 나가면 다시 닫힘
+assert call(API, {'action': 'door', 'id': pid, 'what': 'p3', 'open': True}, yeye)[0] == 200
+assert b.get('door') == {'id': yid, 'what': 'p3', 'open': True}
+time.sleep(0.2)
+assert call(API, {'action': 'door', 'id': pid, 'what': 'o9', 'open': True}, admin)[0] == 200
+assert a.get('door')['what'] == 'o9'
+for bad in ({'what': 'i5', 'open': True}, {'what': 'p', 'open': True}, {'what': 'p3', 'open': 1}, {'what': 3, 'open': True}):
+    assert call(API, {'action': 'door', 'id': pid, **bad}, yeye)[0] == 400, bad
+c = Live(pid, admin)
+assert c.get('hello')['doors'] == ['o9', 'p3']
+c.close()
+time.sleep(0.2)
+assert call(API, {'action': 'door', 'id': pid, 'what': 'o9', 'open': False}, yeye)[0] == 200
+assert b.get('door') == {'id': yid, 'what': 'o9', 'open': False}
+assert interior_live.HUB.doors[pid] == {'p3'}
+assert call(API, {'action': 'door', 'id': pid, 'what': 'p3', 'open': True})[0] == 401
+assert call(API, {'action': 'door', 'id': 9999, 'what': 'p3', 'open': True}, yeye)[0] == 400
+
 # 채팅은 도면마다 최근 것만 남김
 with storage._db() as conn, conn:
     conn.executemany("INSERT INTO interior_chat(plan_id, user_id, name, text, created_at) VALUES(?, 1, 'x', 't', '2026')", [(pid,)] * 250)
