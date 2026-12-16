@@ -25,7 +25,8 @@ POS_MAX = 10000          # cm, 위치의 절댓값 상한
 COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
 # 벽: 옛 도면은 집 둘레 n번째 벽(back2 …), 지금은 방 번호+변 (r13t: 13번 방의 뒤(t)·앞(b)·왼(l)·오른(r) 변)
 EDGE_RE = re.compile(r'^((back|front|left|right)\d{0,2}|r\d{1,10}[tblr])$')
-ITEM_TYPES = ('bed', 'sofa', 'desk', 'table', 'chair', 'wardrobe', 'shelf', 'tvstand', 'tv', 'fridge', 'plant', 'lamp', 'box', 'rug', 'syshelf', 'sink', 'kcab', 'island', 'wc', 'basin', 'shower', 'tub')
+ITEM_TYPES = ('bed', 'sofa', 'desk', 'table', 'chair', 'wardrobe', 'shelf', 'tvstand', 'tv', 'fridge', 'plant', 'lamp', 'box', 'rug', 'syshelf', 'sink', 'kcab', 'island', 'wc', 'basin', 'shower', 'tub',
+              'washer', 'dryer', 'acwall', 'acstand', 'curtain', 'vanity', 'babybed', 'coffee', 'dresser', 'shoecab')
 ITEM_MODES = ('shelf', 'rod', 'mix', 'low', 'upper', 'tall', 'left', 'right', 'glass3')
 OPENING_TYPES = ('door', 'window', 'balcony', 'sash', 'entry')
 FLOORS = ('oak', 'light', 'tile')
