@@ -875,7 +875,7 @@ def _apply_content(conn, head, content, based_on, keep_edits):
 
 def _merge_target(conn, user_id, parsed, source, now):
     """새 알림과 같은 결제인 대기 중 대표 알림 (같은 곳에서 온 알림이 이미 묶여 있으면 그 결제가 아님 — 커피 두 잔 따로 결제 등)"""
-    rows = conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND merged_into IS NULL AND discarded_at IS NULL
+    rows = conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND merged_into IS NULL AND discarded_at IS NULL AND sent_by IS NULL
                            AND amount = ? AND is_cancel = ? AND created_at >= datetime(?, ?) ORDER BY created_at DESC, id DESC""",
                         (user_id, parsed['amount'], 1 if parsed['cancel'] else 0, now, f'-{MERGE_MINUTES} minutes')).fetchall()
     for head in rows:
@@ -1108,8 +1108,10 @@ def _ai_kick():
 def inbox(user):
     """내 확인 대기함 (최근 순). 취소 알림은 지울 기록을 찾아 붙임. 분류가 없는 결제는 지난 기록의 추천(suggest)을 붙임.
     같은 결제로 묶인 알림은 대표 알림 한 줄로: notices(받은 알림 모두, 받은 순 {id, source, raw, time, base}),
-    merged(대표 내용으로 쓰지 않은 알림의 보낸 곳). 묶인 게 없으면 notices·merged는 빈 목록"""
+    merged(대표 내용으로 쓰지 않은 알림의 보낸 곳). 묶인 게 없으면 notices·merged는 빈 목록.
+    다른 사람이 보내 준 결제는 sent_by에 보낸 사람 이름 (아니면 None)"""
     with _db() as conn:
+        names = _user_names(conn)
         rows = conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND discarded_at IS NULL AND merged_into IS NULL
                                ORDER BY used_on DESC, used_time DESC, id DESC""", (user['id'],)).fetchall()
         history = _history_map(conn) if rows else {}
@@ -1127,6 +1129,7 @@ def inbox(user):
                                 'base': n['id'] == base} for n in group]
             item['merged'] = [n['source'] or '카드사' for n in group if n['id'] != base]
             item['cancel'] = bool(r['is_cancel'])
+            item['sent_by'] = names.get(r['sent_by'], '알 수 없음') if r['sent_by'] is not None else None
             if item['cancel']:
                 item['match'] = _cancel_match(conn, r)
             item['suggest'] = _suggest(history, r)
@@ -1258,8 +1261,51 @@ def restore_item(user, item_id):
     """버린 알림을 대기함으로 되살림 (묶인 알림도 함께)"""
     with _db() as conn, conn:
         _own_item(conn, user, item_id, discarded=True)
-        conn.execute("UPDATE ledger_inbox SET discarded_at = NULL WHERE id = ? OR merged_into = ?", (item_id, item_id))
+        conn.execute("UPDATE ledger_inbox SET discarded_at = NULL, sent_to = NULL WHERE id = ? OR merged_into = ?", (item_id, item_id))
         cards.sync_user(conn, user['id'])
+
+
+def _user_names(conn):
+    return {r['id']: r['name'] for r in conn.execute("SELECT id, name FROM ledger_users")}
+
+
+INBOX_COPY_COLS = ('raw', 'amount', 'merchant', 'card', 'used_on', 'used_time', 'is_cancel', 'category_id', 'created_at', 'source')
+
+
+def send_item(user, item_id, to_id):
+    """다른 사람에게 보내기: 내 대기함의 결제(묶인 알림 포함)를 그 사람 대기함에 넣고(sent_by = 나) 내 것은 버린 알림으로
+    (sent_to = 받은 사람, 되살릴 수 있음). 받은 사람 휴대폰에 '결제를 보냈어요' 알림 (ledger_push.inbox_sent),
+    내 휴대폰의 금액 인식 알림은 지움. 카드 실적은 보낸 사람 쪽에 그대로 (받은 결제는 카드 결제로 세지 않음). 받은 사람 이름"""
+    if type(to_id) is not int:
+        raise LedgerError('보낼 사람을 골라 주세요.')
+    with _db() as conn, conn:
+        row = _own_item(conn, user, item_id)
+        to = conn.execute("SELECT id, name FROM ledger_users WHERE id = ? AND status = 'approved'", (to_id,)).fetchone()
+        if not to or to['id'] == user['id']:
+            raise LedgerError('보낼 사람을 골라 주세요.')
+        group = _group_sources(conn, row)
+        ids = [g['id'] for g in group]
+        new = {}
+        cols = ', '.join(INBOX_COPY_COLS)
+        for g in [row] + [g for g in group if g['id'] != row['id']]:     # 대표 알림 먼저 (묶인 알림이 가리키게)
+            new[g['id']] = conn.execute(
+                f"INSERT INTO ledger_inbox(user_id, {cols}, merged_into, sent_by) VALUES(?, {', '.join('?' * len(INBOX_COPY_COLS))}, ?, ?)",
+                (to['id'], *(g[c] for c in INBOX_COPY_COLS), None if g['id'] == row['id'] else new[row['id']], user['id'])).lastrowid
+        if row['based_on'] in new:
+            conn.execute("UPDATE ledger_inbox SET based_on = ? WHERE id = ?", (new[row['based_on']], new[row['id']]))
+        conn.execute("UPDATE ledger_inbox SET discarded_at = ?, sent_to = ? WHERE id = ? OR merged_into = ?", (_now(), to['id'], item_id, item_id))
+        cards.sync_user(conn, user['id'])
+        cards.sync_user(conn, to['id'])
+        sent = conn.execute("SELECT * FROM ledger_inbox WHERE id = ?", (new[row['id']],)).fetchone()
+    _inbox_done(user['id'], ids)
+    try:
+        import ledger_push
+        ledger_push.inbox_sent(user['name'], to['id'], dict(sent))
+    except Exception:
+        pass
+    if sent['category_id'] is None and not sent['is_cancel']:
+        _ai_kick()
+    return to['name']
 
 
 def _own_notice(conn, user, notice_id):
@@ -1352,13 +1398,15 @@ def discarded(user):
     with _db() as conn, conn:
         conn.execute("DELETE FROM ledger_inbox WHERE discarded_at IS NOT NULL AND discarded_at < datetime(?, ?)",
                      (_now(), f'-{DISCARD_KEEP_DAYS} days'))
-        rows = conn.execute("""SELECT id, raw, amount, merchant, card, used_on, used_time, is_cancel, discarded_at FROM ledger_inbox
+        names = _user_names(conn)
+        rows = conn.execute("""SELECT id, raw, amount, merchant, card, used_on, used_time, is_cancel, discarded_at, sent_to FROM ledger_inbox
                                WHERE user_id = ? AND discarded_at IS NOT NULL AND merged_into IS NULL
                                ORDER BY discarded_at DESC, id DESC LIMIT 100""",
                             (user['id'],)).fetchall()
     # raw: 받은 알림 글 (앱의 '이런 알림 안 받기'에서 낱말을 고를 때, 300자까지)
     return [{**{k: r[k] for k in ('id', 'amount', 'merchant', 'card', 'used_on', 'used_time', 'discarded_at')},
-             'cancel': bool(r['is_cancel']), 'raw': (r['raw'] or '')[:300]}
+             'cancel': bool(r['is_cancel']), 'raw': (r['raw'] or '')[:300],
+             'sent_to': names.get(r['sent_to'], '알 수 없음') if r['sent_to'] is not None else None}
             for r in rows]
 
 

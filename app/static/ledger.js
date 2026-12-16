@@ -1661,7 +1661,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const canIgnore = appCanIgnore();
         $('trash-list').innerHTML = list.map(x => `
             <div class="tr"><div class="m"><b>${x.cancel ? '취소 ' : ''}${won(x.amount)}</b> ${esc(x.merchant || '가게 이름 없음')}
-                <small>${+x.used_on.slice(5, 7)}/${+x.used_on.slice(8)} ${esc(x.used_time)} · ${esc(x.card || '카드')} · ${ago(x.discarded_at)} 버림</small></div>
+                <small>${+x.used_on.slice(5, 7)}/${+x.used_on.slice(8)} ${esc(x.used_time)} · ${esc(x.card || '카드')} · ${ago(x.discarded_at)} ${x.sent_to ? `${esc(x.sent_to)}님에게 보냄` : '버림'}</small></div>
                 <span class="bt">${canIgnore && x.raw ? `<button type="button" data-ignore="${x.id}">이런 알림 안 받기</button>` : ''}
                 <button type="button" data-restore="${x.id}">되살리기</button></span></div>`).join('');
     }
@@ -1716,6 +1716,26 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         return c ? `<span class="chip" style="cursor:default;background:${chipBg(c)};color:${chipFg(c)}"><span class="dot" style="background:${c}"></span>${name}</span>`
             : `<span class="hint">색을 고르면 미리 보여요</span>`;
     }
+    // ↪ 다른 사람에게 보내기: 줄 아래에 함께 쓰는 사람(나 빼고) 칩, 하나를 누르면 바로 그 사람 대기함으로 (내 것은 버린 알림으로)
+    const sendTargets = () => ((st.data && st.data.members) || []).filter(m => !st.me || m.id !== st.me.id);
+    function sendPicker(x) {
+        if (st.ibSend !== x.id) return '';
+        return `<div class="ib-pick"><span class="q">누구에게 보낼까요?</span>
+            ${sendTargets().map(m => `<button type="button" class="pp" data-ib-to="${m.id}">${esc(m.name)}</button>`).join('')}
+            <button type="button" class="pp cancel" data-ib-send-cancel>취소</button></div>`;
+    }
+    /** 보내기: 줄을 바로 숨기고 보냄 (고친 금액·가게·날짜도 함께). 거절되면 줄을 되돌림 */
+    async function sendIb(item, to) {
+        const id = item.id, v = item.cancel ? null : ibValues(id), wasOpen = st.ibOpen.has(id);
+        const name = (sendTargets().find(m => m.id === to) || {}).name || '';
+        st.ibSend = null; ibGone.set(id, 0); st.ibOpen.delete(id); renderInbox();
+        const data = await inboxPost({ action: 'send', id, to, ...(ibChanged(item, v) ? v : {}) });
+        if (!data) { ibGone.delete(id); if (wasOpen) st.ibOpen.add(id); renderInbox(); return; }
+        ibGone.set(id, ibSeq); delete st.ibDirty[id]; delete ibKeep[id];
+        renderInbox();
+        $('inbox-msg').textContent = `↪ '${item.merchant || '가게 이름 없음'} ${won(item.amount)}'을 ${data.sent_to || name}님에게 보냈어요`;
+        $('inbox-msg').classList.add('ok');
+    }
     function renderInbox() {
         renderTrash();
         const items = (st.inbox || []).filter(x => !ibGone.has(x.id));
@@ -1761,12 +1781,14 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             // 금액이 비슷한(10%·1,000원 안) 반복 결제가 앞뒤 3일 안에 있음 (알림 이름이 달라도): 두 번 기록하지 않게 버리기 쉽게. 금액이 다르면 차이도
             const rr = !x.cancel && x.recurring;
             const rpDiff = rr && rr.diff ? ` · ${won(Math.abs(rr.diff))} ${rr.diff > 0 ? '더 나옴' : '덜 나옴'}` : '';
-            const rp = (rr ? `<div class="ib-rp">🔁 ${md(rr.used_on)}에 '${esc(rr.memo || '반복 결제')}'(으)로 ${rr.done ? '이미 기록됨' : '기록될 예정'}${rpDiff} · 버려도 돼요</div>` : '')
-                + mergedLine(x);
+            const rp = (x.sent_by ? `<div class="ib-sent">↪ ${esc(x.sent_by)}님이 보낸 결제예요</div>` : '')
+                + (rr ? `<div class="ib-rp">🔁 ${md(rr.used_on)}에 '${esc(rr.memo || '반복 결제')}'(으)로 ${rr.done ? '이미 기록됨' : '기록될 예정'}${rpDiff} · 버려도 돼요</div>` : '')
+                + mergedLine(x) + sendPicker(x);
             const row = `<div class="ib-row" data-ib-toggle role="button" tabindex="0" aria-expanded="${open}">
                 ${c ? (ai ? catIcon(c).replace('class="ci', 'class="ci ai') : catIcon(c)) : `<span class="ci none" aria-hidden="true">${x.cancel ? '↩' : '?'}</span>`}
                 <span class="ib-m"><span class="shop">${esc(aiMemo || shop || '가게 이름 없음')}</span><small>${day} ${esc(x.used_time)} · ${esc(x.card || '카드')}${c ? ` · ${ai ? '✨ ' : ''}${esc(c.name)}` : ''}</small></span>
                 <span class="amt${x.cancel ? ' cancel' : ''}">${x.cancel ? '취소 ' : ''}${won(x.amount)}</span>
+                ${sendTargets().length ? `<button type="button" class="ib-send${st.ibSend === x.id ? ' on' : ''}" data-ib-send aria-label="다른 사람에게 보내기" aria-expanded="${st.ibSend === x.id}">↪</button>` : ''}
                 <button type="button" class="ib-ok" data-ib-ok aria-label="${x.cancel ? '취소 확정' : '확정'}"${!x.cancel && cat == null ? ' disabled' : ''}>✓</button>
                 <button type="button" class="ib-x" data-ib-del aria-label="버리기">✕</button></div>`;
             // 접힌 채로도 분류는 바로 고를 수 있게: 분류가 없으면 줄 아래에 분류 한 줄 (옆으로 밀기)
@@ -1835,7 +1857,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         });
     }
     async function inboxPost(body) {
-        $('inbox-msg').textContent = '';
+        $('inbox-msg').textContent = ''; $('inbox-msg').classList.remove('ok');
         const seq = ++ibSeq;
         let res;
         try { res = await post('/api/ledger/inbox', body); } catch (e) { res = { status: 0, data: { message: '연결이 안 돼요. 잠시 뒤 다시 해 주세요.' } }; }
@@ -1932,6 +1954,10 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         // 확정은 고친 금액·가게·날짜도 함께 (서버가 고친 뒤 확정)
         if (e.target.closest('[data-ib-ok]')) { await confirmIb(item); return; }
         if (e.target.closest('[data-ib-del]')) { await discardIb(item); return; }
+        if (e.target.closest('[data-ib-send]')) { st.ibSend = st.ibSend === id ? null : id; renderInbox(); return; }
+        if (e.target.closest('[data-ib-send-cancel]')) { st.ibSend = null; renderInbox(); return; }
+        const to = e.target.closest('[data-ib-to]');
+        if (to) { await sendIb(item, Number(to.dataset.ibTo)); return; }
         // 줄(가게·금액)을 누르면 펼치고 접기 (칸 값은 접기 전에 저장)
         if (e.target.closest('[data-ib-toggle]')) {
             if (st.ibOpen.has(id)) { await saveIbFields(id); st.ibOpen.delete(id); } else st.ibOpen.add(id);

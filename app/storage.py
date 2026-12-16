@@ -966,7 +966,9 @@ def _add_missing_columns(conn):
     inbox_cols = {row['name'] for row in conn.execute("PRAGMA table_info(ledger_inbox)")}
     # 같은 결제 묶기 (ledger.py): source 보낸 곳(네이버페이·삼성카드 등), merged_into 묶인 알림이면 대표 알림 ID,
     # based_on 대표 알림의 내용(가게·카드·시각)을 가져온 묶인 알림 ID (NULL이면 대표 알림 자기 내용)
-    for name, ddl in (('source', "TEXT NOT NULL DEFAULT ''"), ('merged_into', 'INTEGER'), ('based_on', 'INTEGER')):
+    # 다른 사람에게 보내기 (ledger.send_item): sent_by 받은 알림이면 보낸 사람 ID, sent_to 보내고 버린 알림이면 받은 사람 ID
+    for name, ddl in (('source', "TEXT NOT NULL DEFAULT ''"), ('merged_into', 'INTEGER'), ('based_on', 'INTEGER'),
+                      ('sent_by', 'INTEGER'), ('sent_to', 'INTEGER')):
         if name not in inbox_cols:
             conn.execute(f"ALTER TABLE ledger_inbox ADD COLUMN {name} {ddl}")
             log_msg(f"[DB] ledger_inbox.{name} 컬럼 추가")

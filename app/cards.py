@@ -130,7 +130,8 @@ def sync_user(conn, user_id):
         if r['merged_into'] is not None:
             kids.setdefault(r['merged_into'], []).append(r)
     for r in rows:
-        if r['merged_into'] is not None:
+        # 다른 사람이 보내 준 결제는 보낸 사람의 카드 결제 (보낸 사람 쪽은 버린 알림으로 남아 실적에 그대로 셈)
+        if r['merged_into'] is not None or r['sent_by'] is not None:
             conn.execute("DELETE FROM card_payments WHERE inbox_id = ?", (r['id'],))
             continue
         group = [r] + kids.get(r['id'], [])
