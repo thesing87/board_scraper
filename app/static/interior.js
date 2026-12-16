@@ -581,7 +581,33 @@ function partSwingName(pt) {
   return `${pt.dside > 0 ? (v ? '오른쪽' : '앞쪽') : (v ? '왼쪽' : '뒤쪽')} 칸으로 · 경첩 ${pt.dlo ? (v ? '뒤쪽' : '왼쪽') : (v ? '앞쪽' : '오른쪽')}`;
 }
 const rectItem = r => ({ type: 'box', x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, w: r.x1 - r.x0, d: r.z1 - r.z0, h: 9999, y: 0, rot: 0 });
-const solids = () => [...cutRects(), ...S.parts.flatMap(partRects)];
+// 벽 두께만큼 떨어져 마주 보는 두 방: 서로 바깥 벽이 같은 자리에 겹쳐 섬 → 한쪽에 단 문·창문은 다른 쪽 벽에도 구멍 [문·창문, 이 변에서의 off, true]
+const lineOf = e => (e.horiz ? e.A[1] : e.A[0]), startOf = e => (e.horiz ? e.A[0] : e.A[1]);
+function facingOps(e) {
+  const out = [], nn = e.horiz ? e.n[1] : e.n[0];
+  for (const f of EDGES) {
+    if (f.room === e.room || f.horiz !== e.horiz || (f.horiz ? f.n[1] : f.n[0]) !== -nn || Math.abs(lineOf(f) - (lineOf(e) - nn * WALL_T)) > 0.5) continue;
+    for (const o of S.openings) if (o.wall === f.key && exposedAt(f, o.off + o.w / 2)) out.push([o, startOf(f) + o.off - startOf(e), true]);
+  }
+  return out;
+}
+// 걷기·가구 막힘: 방 밖 빈 곳은 막되, 바깥 벽에 단 문 바로 바깥(벽 두께)은 비움 (벽 두께만큼 떨어진 옆 방으로 문으로 지나감)
+function solidCuts() {
+  let rs = cutRects();
+  for (const o of S.openings) {
+    if (!PASS.includes(o.type)) continue;
+    const e = EDGE[o.wall]; if (!e || !exposedAt(e, o.off + o.w / 2)) continue;
+    const a0 = startOf(e) + o.off, a1 = a0 + o.w, l = lineOf(e), nn = e.horiz ? e.n[1] : e.n[0], c0 = Math.min(l, l - nn * WALL_T), c1 = Math.max(l, l - nn * WALL_T);
+    const h = e.horiz ? { x0: a0, x1: a1, z0: c0, z1: c1 } : { x0: c0, x1: c1, z0: a0, z1: a1 };
+    rs = rs.flatMap(r => {
+      if (h.x1 <= r.x0 || h.x0 >= r.x1 || h.z1 <= r.z0 || h.z0 >= r.z1) return [r];
+      return [{ ...r, z1: h.z0 }, { ...r, z0: h.z1 }, { x0: r.x0, x1: h.x0, z0: Math.max(r.z0, h.z0), z1: Math.min(r.z1, h.z1) }, { x0: h.x1, x1: r.x1, z0: Math.max(r.z0, h.z0), z1: Math.min(r.z1, h.z1) }]
+        .filter(u => u.x1 - u.x0 > 0.01 && u.z1 - u.z0 > 0.01);
+    });
+  }
+  return rs;
+}
+const solids = () => [...solidCuts(), ...S.parts.flatMap(partRects)];
 const hitRect = (it, r) => sat(corners(it), corners(rectItem(r)));
 const partHit = it => !isFlat(it) && !isSoft(it) && S.parts.flatMap(partRects).some(r => hitRect(it, r));
 
@@ -1333,7 +1359,7 @@ function buildRoom() {
     for (const p of ops) {
       piece(cur, Math.max(cur, p.x0), 0, H);
       piece(p.x0, p.x1, p.tp, H, true); piece(p.x0, p.x1, 0, p.b);
-      cur = Math.max(cur, p.x1); buildOpening(g, p, T, p.ins ?? ins);
+      cur = Math.max(cur, p.x1); if (!p.hole) buildOpening(g, p, T, p.ins ?? ins);
     }
     piece(cur, a1, 0, H);
     if (base == null) return;
@@ -1364,9 +1390,11 @@ function buildRoom() {
       if (e.horiz) g.position.set(sx(e.A[0] + mid), 0, sz(e.A[1]) - e.n[1] * t / 2);
       else { g.position.set(sx(e.A[0]) - e.n[0] * t / 2, 0, sz(e.A[1] + mid)); g.rotation.y = -Math.PI / 2; }
       g.userData = { n: [-e.n[0], -e.n[1]], cur: wallCur[key] ?? 1, key, inner: !onBox }; g.scale.y = g.userData.cur;
-      const ops = S.openings.filter(o => o.wall === e.key && o.off + o.w / 2 >= s0 && o.off + o.w / 2 <= s1).map(o => {
-        const r = opRec(o, o.off, mid, H, ins); r.x0 = Math.max(r.x0, (s0 - mid) / 100); r.x1 = Math.min(r.x1, (s1 - mid) / 100); return r;
-      }).sort((u, v) => u.x0 - v.x0);
+      // 이 벽 자리의 문·창문 + 벽 두께만큼 떨어져 마주 보는 다른 방 벽에 단 것(두 바깥 벽이 겹쳐 서므로 구멍만 같이 뚫음)
+      const ops = [...S.openings.filter(o => o.wall === e.key).map(o => [o, o.off, false]), ...facingOps(e)]
+        .filter(([o, off]) => off + o.w / 2 >= s0 && off + o.w / 2 <= s1).map(([o, off, hole]) => {
+          const r = opRec(o, off, mid, H, ins); r.x0 = Math.max(r.x0, (s0 - mid) / 100); r.x1 = Math.min(r.x1, (s1 - mid) / 100); if (hole) r.hole = true; return r;
+        }).sort((u, v) => u.x0 - v.x0);
       wallPieces(g, (x0 - mid) / 100, (x1 - mid) / 100, H, t, ops, top => [wm, wm, top ? cap : wm, wm, wm, wm], ins, [(s0 - mid) / 100, (s1 - mid) / 100]);
       walls.push(g); roomG.add(g);
     });
