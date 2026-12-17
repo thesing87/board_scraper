@@ -724,7 +724,7 @@ public class MainActivity extends Activity implements Updater.Host {
         paintTabs();
     }
 
-    /** 고른 탭은 검정 + 밑줄, 나머지는 회색. 더보기에 있는 탭을 보고 있으면 더보기 칸이 그 탭의 아이콘·이름으로 */
+    /** 고른 탭은 검정 + 밑줄, 나머지는 회색. 더보기에 있는 탭을 보고 있으면 더보기 칸이 검정 + 밑줄 */
     private void paintTabs() {
         for (int k = 0; k < PATHS.length; k++) {
             int color = getColor(k == tab ? R.color.ink : R.color.tab_dim);
@@ -735,8 +735,9 @@ public class MainActivity extends Activity implements Updater.Host {
         }
         if (moreTab == null) return;
         boolean inMore = tab >= 0 && moreTabs().contains(tab), open = moreWrap != null && moreWrap.getVisibility() == View.VISIBLE;
-        moreIcon.setImageResource(inMore && !open ? TAB_ICONS[tab] : R.drawable.ic_tab_more);
-        moreLabel.setText(inMore && !open ? TAB_NAMES[tab] : "더보기");
+        // 아이콘·이름은 늘 '더보기' (1.59부터, 1.58은 보고 있는 탭의 아이콘·이름으로 바뀌었음)
+        moreIcon.setImageResource(R.drawable.ic_tab_more);
+        moreLabel.setText("더보기");
         int color = getColor(inMore || open ? R.color.ink : R.color.tab_dim);
         moreIcon.setColorFilter(color);
         moreLabel.setTextColor(color);
