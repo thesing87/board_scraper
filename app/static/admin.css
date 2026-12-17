@@ -78,3 +78,7 @@ code { background: var(--surface-muted); padding: 2px 6px; border-radius: 6px; f
     .feature-label { flex: none; padding: 0; }
     .groups { margin-left: 0; }
 }
+
+/* 관리자 권한을 받은 회원 */
+.person.is-manager { background: var(--accent-weak); border-color: #C7D7FB; }
+.owner-only { align-self: center; }

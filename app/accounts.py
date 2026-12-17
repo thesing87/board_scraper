@@ -5,6 +5,9 @@
 - 로그인은 아이디(login_id)와 비밀번호로 해요. 예전 가계부 계정은 이름이 곧 아이디라 평소처럼 로그인돼요.
   이름(name)은 근무표·메모·가계부에 보일 이름이라 겹치면 안 돼요.
 - 관리자(is_admin=1)는 관리자 암호로 로그인하고 모든 기능을 써요.
+- 원래 관리자가 관리자 권한을 준 회원(is_manager=1)은 자기 아이디·비밀번호로 로그인하고 관리자처럼 모든 기능을 써요.
+  관리자 키(관리자 암호)를 받지 않아서, 권한을 빼거나 허락을 취소하면 그 즉시 관리자 기능이 막혀요.
+  권한을 주고 빼는 일과 권한 받은 사람을 바꾸는 일은 원래 관리자만 해요 (web_server._handle_admin_users).
 - 회원은 관리자가 켜 준 기능(user_features)만 써요. 게시판을 켜 주면 관리자가 고른 게시판(user_groups)만 봐요.
   새 회원은 모두 꺼진 채로 시작해요.
 - 로그인하면 쿠키 값(무작위)을 주고 DB에는 그 sha256만 둬요 (ledger_sessions). 허락을 취소하면 로그인도 모두 끊어요.
@@ -82,10 +85,10 @@ def check_password(password):
 
 
 def has_feature_sql(alias, feature):
-    """SQL 조건: 그 사람(alias = ledger_users 별칭)이 관리자이거나 그 기능을 받았어요"""
+    """SQL 조건: 그 사람(alias = ledger_users 별칭)이 관리자(관리자 권한을 받은 회원 포함)이거나 그 기능을 받았어요"""
     if feature not in FEATURE_KEYS:
         raise ValueError(feature)
-    return (f"({alias}.is_admin = 1 OR EXISTS (SELECT 1 FROM user_features uf "
+    return (f"({alias}.is_admin = 1 OR {alias}.is_manager = 1 OR EXISTS (SELECT 1 FROM user_features uf "
             f"WHERE uf.user_id = {alias}.id AND uf.feature = '{feature}'))")
 
 
@@ -104,9 +107,12 @@ def group_ids(conn, user_id):
 
 
 def public_user(conn, row):
-    """화면에 줄 사람 정보 (가계부 화면이 쓰던 id·name·admin에 아이디·기능·게시판을 더함)"""
-    admin = bool(row['is_admin'])
-    return {'id': row['id'], 'name': row['name'], 'admin': admin, 'login_id': row['login_id'] or '',
+    """화면에 줄 사람 정보 (가계부 화면이 쓰던 id·name·admin에 아이디·기능·게시판을 더함).
+    admin: 관리자로 쓰는지 (원래 관리자 owner 또는 관리자 권한을 받은 회원 manager)"""
+    owner, manager = bool(row['is_admin']), bool(row['is_manager'])
+    admin = owner or manager
+    return {'id': row['id'], 'name': row['name'], 'admin': admin, 'owner': owner, 'manager': manager,
+            'login_id': row['login_id'] or '',
             'features': features_of(conn, row['id'], admin), 'groups': group_ids(conn, row['id'])}
 
 
@@ -239,8 +245,10 @@ def people():
         out = {'pending': [], 'members': []}
         for r in rows:
             item = {'id': r['id'], 'login_id': r['login_id'] or '', 'name': r['name'], 'admin': bool(r['is_admin']),
+                    'manager': bool(r['is_manager']),
                     'note': r['note'] or '', 'requested_at': r['created_at'], 'approved_at': r['approved_at'],
-                    'last_seen': last_seen.get(r['id']), 'features': features_of(conn, r['id'], bool(r['is_admin'])),
+                    'last_seen': last_seen.get(r['id']),
+                    'features': features_of(conn, r['id'], bool(r['is_admin'] or r['is_manager'])),
                     'groups': group_ids(conn, r['id']),
                     'same_as': {'id': r['same_as'], 'name': names[r['same_as']]} if r['same_as'] in names else None}
             out['pending' if r['status'] == 'pending' else 'members'].append(item)
@@ -299,12 +307,12 @@ def approve(user_id):
 
 
 def revoke(user_id):
-    """허락 취소: 다시 허락을 기다리는 상태로, 로그인한 기기는 모두 끊어요 (쓴 기록·켜 둔 기능은 그대로)"""
+    """허락 취소: 다시 허락을 기다리는 상태로, 로그인한 기기는 모두 끊어요 (쓴 기록·켜 둔 기능은 그대로, 관리자 권한은 빼요)"""
     with _db() as conn, conn:
         row = _target(conn, user_id)
         if row['status'] != 'approved':
             raise AccountError('허락한 사람이 아니에요.')
-        conn.execute("UPDATE ledger_users SET status = 'pending', approved_at = NULL WHERE id = ?", (user_id,))
+        conn.execute("UPDATE ledger_users SET status = 'pending', approved_at = NULL, is_manager = 0 WHERE id = ?", (user_id,))
         conn.execute("DELETE FROM ledger_sessions WHERE user_id = ?", (user_id,))
 
 
@@ -349,10 +357,31 @@ def merge(source_id, target_id):
                      (target_id, source_id))
         conn.execute("INSERT OR IGNORE INTO user_groups(user_id, group_id) SELECT ?, group_id FROM user_groups WHERE user_id = ?",
                      (target_id, source_id))
+        if src['is_manager']:
+            conn.execute("UPDATE ledger_users SET is_manager = 1 WHERE id = ?", (target_id,))
         try:
             _delete(conn, source_id)
         except sqlite3.IntegrityError:
             raise AccountError('옮겨 온 계정에 기록이 있어 합칠 수 없어요.') from None
+
+
+def is_manager(user_id):
+    """관리자 권한을 받은 회원인지 (없는 사람이면 False)"""
+    with _db() as conn:
+        row = conn.execute("SELECT is_manager FROM ledger_users WHERE id = ?", (user_id,)).fetchone()
+    return bool(row and row['is_manager'])
+
+
+def set_manager(user_id, on):
+    """관리자 권한 주기·빼기 (원래 관리자만 부르게 해요). 허락한 사람에게만 줄 수 있어요.
+    로그인은 끊지 않아요: 관리자인지는 요청마다 확인해서 빼면 바로 막혀요"""
+    if type(on) is not bool:
+        raise AccountError('잘못된 요청입니다.')
+    with _db() as conn, conn:
+        row = _target(conn, user_id)
+        if on and row['status'] != 'approved':
+            raise AccountError('허락한 사람에게만 관리자 권한을 줄 수 있어요.')
+        conn.execute("UPDATE ledger_users SET is_manager = ? WHERE id = ?", (int(on), user_id))
 
 
 def keep_apart(user_id):

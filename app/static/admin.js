@@ -1,6 +1,7 @@
 // 관리자 페이지 (/admin/): 가입 요청 허락·거절, 회원마다 쓸 기능 켜고 끄기, 게시판을 켜면 볼 게시판 고르기,
-// '같은 사람?' 합치기·따로 두기, 비밀번호 초기화·허락 취소·지우기 (서버 /api/admin/users, accounts.py).
-// 관리자 인증은 다른 화면과 같은 로그인 키(localStorage admin_token). 없으면 관리자 암호로 로그인(/api/login)
+// '같은 사람?' 합치기·따로 두기, 비밀번호 초기화·허락 취소·지우기, 관리자 권한 주기·빼기 (서버 /api/admin/users, accounts.py).
+// 관리자 인증은 다른 화면과 같은 로그인 키(localStorage admin_token). 없으면 관리자 암호로 로그인(/api/login).
+// 관리자 권한을 받은 회원은 로그인 쿠키로도 들어와요. 관리자 권한을 주고 빼는 일과 그 사람을 바꾸는 일은 원래 관리자만 (서버가 막음)
 'use strict';
 
 (function () {
@@ -58,11 +59,10 @@
     // 서버 요청: 답은 늘 바뀐 뒤의 사람 목록
     // ==========================================
     async function request(body, button) {
-        if (!token()) { showLogin(); return null; }
         if (button) button.disabled = true;
         try {
             const { status, data } = await postJson('/api/admin/users', { ...body, password: token() });
-            if (status === 401) { setToken(''); showLogin('로그인이 풀렸어요. 관리자 암호를 다시 넣어 주세요.'); return null; }
+            if (status === 401) { const had = !!token(); setToken(''); showLogin(had ? '로그인이 풀렸어요. 다시 로그인해 주세요.' : ''); return null; }
             if (!data.success) { say(msgOf(data), true); render(); return null; }
             st.data = data;
             render();
@@ -107,7 +107,7 @@
 
     function who(user) {
         return `<div class="person-who">
-            <span class="person-name">${esc(user.name)}<span class="person-id">${esc(user.login_id)}</span>${user.admin ? '<span class="tag is-admin">관리자</span>' : ''}</span>`;
+            <span class="person-name">${esc(user.name)}<span class="person-id">${esc(user.login_id)}</span>${user.admin ? '<span class="tag is-admin">원래 관리자</span>' : user.manager ? '<span class="tag is-admin">관리자</span>' : ''}</span>`;
     }
 
     function renderPending() {
@@ -138,6 +138,24 @@
             }
             const temp = st.temp && st.temp.id === u.id
                 ? `<div class="temp">임시 비밀번호 <code>${esc(st.temp.password)}</code> · 본인에게 알려 주고, 로그인한 뒤 바꾸게 해 주세요. (이 화면을 벗어나면 다시 볼 수 없어요)</div>` : '';
+            const owner = !!st.data.owner;
+            if (u.manager) {
+                // 관리자 권한을 받은 회원: 모든 기능을 써서 기능 체크는 없음. 바꾸는 일은 원래 관리자만
+                return `<div class="person is-manager" data-person="${u.id}">
+                    <div class="person-head">
+                        ${who(u)}
+                            <span class="person-sub">자기 아이디로 로그인 · 모든 기능을 써요${u.last_seen ? ` · 마지막 접속 ${day(u.last_seen)}` : ''}</span>
+                        </div>
+                        ${owner ? `<div class="person-actions">
+                            <button type="button" class="btn is-small" data-op="manager-off" data-user="${u.id}">관리자 권한 빼기</button>
+                            <button type="button" class="btn is-small" data-op="reset" data-user="${u.id}">비밀번호 초기화</button>
+                            <button type="button" class="btn is-small" data-op="revoke" data-user="${u.id}">허락 취소</button>
+                            <button type="button" class="btn is-small is-danger" data-op="remove" data-user="${u.id}">지우기</button>
+                        </div>` : '<span class="person-sub owner-only">원래 관리자만 바꿀 수 있어요</span>'}
+                    </div>
+                    ${temp}
+                </div>`;
+            }
             return `<div class="person" data-person="${u.id}">
                 <div class="person-head">
                     ${who(u)}
@@ -145,6 +163,7 @@
                             ${u.features.length ? '' : '<span class="tag is-none">켜진 기능 없음</span>'}</span>
                     </div>
                     <div class="person-actions">
+                        ${owner ? `<button type="button" class="btn is-small is-manager-on" data-op="manager-on" data-user="${u.id}">관리자로 만들기</button>` : ''}
                         <button type="button" class="btn is-small" data-op="reset" data-user="${u.id}">비밀번호 초기화</button>
                         <button type="button" class="btn is-small" data-op="revoke" data-user="${u.id}">허락 취소</button>
                         <button type="button" class="btn is-small is-danger" data-op="remove" data-user="${u.id}">지우기</button>
@@ -215,6 +234,14 @@
             if (confirm(`${name}(${user ? user.login_id : ''})님을 ${target ? target.name : ''}님 계정으로 합칠까요? 게시판 회원 계정은 지워지고 기존 아이디로 로그인해요.`)) {
                 await request({ action: 'merge', user_id: userId, target_id: targetId }, button);
             }
+        } else if (op === 'manager-on') {
+            if (confirm(`${name}님을 관리자로 만들까요? 자기 아이디로 로그인해 원래 관리자처럼 모든 기능(회원 관리·주식·노래·NAS 상태 등)을 써요. 관리자 권한을 주고 빼는 일은 원래 관리자만 해요.`)) {
+                if (await request({ action: 'manager', user_id: userId, on: true }, button)) say(`${name}님을 관리자로 만들었어요. 다시 로그인하면 관리자 메뉴가 보여요.`);
+            }
+        } else if (op === 'manager-off') {
+            if (confirm(`${name}님의 관리자 권한을 뺄까요? 바로 관리자 기능을 못 쓰고, 예전에 켜 둔 기능만 써요.`)) {
+                if (await request({ action: 'manager', user_id: userId, on: false }, button)) say(`${name}님의 관리자 권한을 뺐어요.`);
+            }
         } else if (op === 'apart') {
             await request({ action: 'apart', user_id: userId }, button);
         }
@@ -238,6 +265,6 @@
         }
     });
 
-    if (token()) start();
-    else showLogin();
+    // 로그인 키가 없어도 관리자 권한을 받은 회원은 로그인 쿠키로 들어와요 (안 되면 로그인 화면)
+    start();
 })();

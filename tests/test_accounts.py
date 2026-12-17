@@ -106,6 +106,13 @@ assert '손님' not in ledger_people()
 with _db() as conn:
     sql = f"SELECT name FROM ledger_users u WHERE {accounts.has_feature_sql('u', 'memo')} ORDER BY id"
     assert [r[0] for r in conn.execute(sql)] == ['임기범', '엄마', 'guest1']
+# 관리자 권한을 받은 회원은 기능을 켜지 않아도 모든 목록에 (관리자처럼). 빼면 다시 받은 기능만
+accounts.set_manager(uid_b, True)
+assert '손님' in ledger_people()
+user_b = accounts.user_for_token(token_b)
+assert user_b['admin'] and user_b['manager'] and not user_b['owner'] and set(user_b['features']) == set(accounts.FEATURE_KEYS)
+accounts.set_manager(uid_b, False)
+assert '손님' not in ledger_people() and not accounts.user_for_token(token_b)['admin']
 try:
     accounts.has_feature_sql('u', "x' OR 1=1 --")
     raise AssertionError('모르는 기능')
