@@ -580,16 +580,63 @@ function fitStockMovers() {
 }
 
 // ==========================================
+// 충전기 빈자리 (관리자 기기에서만): 등록한 충전기마다 지금 상태와 알림 켬 여부 (/api/ev-charger, ev_charger.py)
+// ==========================================
+let chargerDenied = false;   // 로그인 키가 틀렸으면 다시 부르지 않음 (서버가 암호 실패를 세어 잠그므로)
+function setChargerVisible(on) {
+    const card = $('card-charger');
+    if (card.hidden === !on) return;
+    card.hidden = !on;
+    applyLayout();
+}
+
+const CHARGER_BADGE = { '2': ['is-free', '비어 있음'], '3': ['is-busy', '사용 중'] };
+async function loadCharger() {
+    setChargerVisible(!!adminToken() && !chargerDenied);
+    if (!adminToken() || chargerDenied) return;
+    let res, d = null;
+    try {
+        res = await fetch('/api/ev-charger', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ action: 'list', password: adminToken() })
+        });
+        d = res.ok ? await res.json() : null;
+    } catch (e) { res = { status: 0 }; }
+    if (res.status === 401 || res.status === 403) { chargerDenied = true; setChargerVisible(false); return; }
+    if (!d || !d.success) { $('charger-sub').textContent = '잠시 후 다시 확인합니다'; return; }
+    if (!d.configured) {
+        $('charger-sub').textContent = '인증키가 없어요';
+        $('charger-body').innerHTML = '<span class="empty">공공데이터포털 인증키를 넣으면 보여요</span>';
+        return;
+    }
+    const list = d.watches || [];
+    const armed = list.filter(w => w.on).length;
+    $('charger-sub').textContent = list.length ? `${list.length}대 · 알림 ${armed ? `${armed}대 켬` : '꺼짐'}` : '등록한 충전기 없음';
+    if (!list.length) {
+        $('charger-body').innerHTML = '<span class="empty">열어서 충전기를 등록하세요</span>';
+        return;
+    }
+    $('charger-body').innerHTML = `<div class="chg-rows">${list.map(w => {
+        const [cls, text] = CHARGER_BADGE[w.stat] || (w.error && !w.stat ? ['is-error', '확인 실패'] : ['is-unknown', w.stat_name]);
+        return `<a class="chg-row" href="/charger/">
+            <span class="chg-name">${esc(w.name)} · ${esc(w.chger_id)}번${w.on ? ' <span class="chg-bell" title="빈자리 알림 켬">🔔</span>' : ''}</span>
+            <span class="chg-badge ${cls}">${esc(text)}</span>
+            <span class="chg-sub">${esc([w.type, w.checked_at && `${w.checked_at.slice(11, 16)} 확인`].filter(Boolean).join(' · '))}</span>
+        </a>`;
+    }).join('')}</div>`;
+}
+
+// ==========================================
 // 카드 배치 편집 (이동·크기·숨기기). 화면 크기가 기기마다 달라 이 기기에만 저장
 // ==========================================
 const LAYOUT_KEY = 'dashboard_layout_v1';
 const COLUMNS = 12;
 const MIN_COLUMNS = 3;
-const DEFAULT_LAYOUT = [{ id: 'card-board', w: 7, h: null }, { id: 'card-ev', w: 5, h: null }, 
-                        { id: 'card-stocks', w: 7, h: null }, { id: 'card-memes', w: 5, h: null }, { id: 'card-system', w: 7, h: null },
+const DEFAULT_LAYOUT = [{ id: 'card-board', w: 7, h: null }, { id: 'card-ev', w: 5, h: null },
+                        { id: 'card-charger', w: 5, h: null }, { id: 'card-stocks', w: 7, h: null }, { id: 'card-memes', w: 5, h: null }, { id: 'card-system', w: 7, h: null },
                         { id: 'card-stats', w: 7, h: null }, { id: 'card-apt', w: 5, h: null }, { id: 'card-popular', w: 12, h: null },
                         { id: 'card-games', w: 5, h: null }, { id: 'card-fmlinks', w: 7, h: null }];
-const NEW_CARDS = ['card-stocks', 'card-memes'];
+const NEW_CARDS = ['card-stocks', 'card-memes', 'card-charger'];
 const MIN_HEIGHT = 120, MAX_HEIGHT = 1200, HEIGHT_STEP = 10;
 const narrowScreen = window.matchMedia('(max-width: 820px)');
 const grid = $('dash-grid');
@@ -920,7 +967,7 @@ function renderGames() {
 // 카드 내용을 새로 그린 뒤에는 최소 높이(내용 높이)가 달라질 수 있어 높이를 다시 맞춤
 function loadAll() {
     renderGames();
-    return Promise.all([loadBoard(), loadStocks(), loadSystem(), loadPopular(), loadApt(), loadMemes()]).then(applyLayout);
+    return Promise.all([loadBoard(), loadStocks(), loadCharger(), loadSystem(), loadPopular(), loadApt(), loadMemes()]).then(applyLayout);
 }
 
 renderClock();

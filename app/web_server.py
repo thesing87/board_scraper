@@ -110,6 +110,7 @@ import apt_trades
 import fm_digest
 import memes
 import community_preview
+import ev_charger
 from fm_archive import parse_archive
 from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
@@ -177,6 +178,10 @@ STATIC_FILES = {
     # 전기차 vs 내연기관 유지비 계산기
     '/ev/': ('ev.html', 'text/html; charset=utf-8'),
     '/ev.js': ('ev.js', 'application/javascript; charset=utf-8'),
+    # 충전기 빈자리 알림 (관리자만, ev_charger.py)
+    '/charger/': ('charger.html', 'text/html; charset=utf-8'),
+    '/charger.js': ('charger.js', 'application/javascript; charset=utf-8'),
+    '/charger.css': ('charger.css', 'text/css; charset=utf-8'),
     # 수집 통계
     '/stats/': ('stats.html', 'text/html; charset=utf-8'),
     '/stats.js': ('stats.js', 'application/javascript; charset=utf-8'),
@@ -529,7 +534,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path in ('/card', '/card/'):
                 # 예전 '카드 혜택 한도' 화면 → 카드 실적
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
-            elif pure_path in ('/board', '/ev', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
+            elif pure_path in ('/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
             elif self.VENDOR_RE.fullmatch(pure_path):
@@ -830,6 +835,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/site': ('_handle_site', '사이트 이름 처리'),
         '/api/login': ('_handle_login', '로그인 처리'),
         '/api/ev': ('_handle_ev', '유지비 저장 처리'),
+        '/api/ev-charger': ('_handle_ev_charger', '충전기 알림 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
         '/api/comics/session': ('_handle_comics_session', '만화 로그인 처리'),
         '/api/comics/progress': ('_handle_comics_progress', '만화 읽은 위치 저장'),
@@ -2611,6 +2617,29 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         self._send_data(200, {'success': True, 'id': preset_id})
 
+    def _handle_ev_charger(self):
+        """충전기 빈자리 알림 (ev_charger.py). 관리자 로그인한 기기만: {action: list · find {zscode, q} · add {stat_id, chger_id, zscode}
+        · delete {id} · set {id, on?, once?} · test}"""
+        params = self._body
+        if not self._authorize(params.get('password', ''), '충전기 알림'):
+            return
+        actions = {
+            'list': lambda: ev_charger.overview(),
+            'find': lambda: {'stations': ev_charger.find(params.get('zscode'), params.get('q'))},
+            'add': lambda: ev_charger.add(params.get('stat_id'), params.get('chger_id'), params.get('zscode')),
+            'delete': lambda: ev_charger.remove(str(params.get('id') or '')),
+            'set': lambda: ev_charger.update(str(params.get('id') or ''), {k: params[k] for k in ('on', 'once') if k in params}),
+            'test': lambda: ev_charger.send_test(),
+        }
+        fn = actions.get(params.get('action'))
+        if fn is None:
+            self._send_json(400, False, '❌ 지원하지 않는 작업입니다.')
+            return
+        try:
+            self._send_data(200, {'success': True, **fn()})
+        except ev_charger.ChargerError as e:
+            self._send_json(400, False, f'❌ {e}')
+
     def _handle_apt_lookup(self, lawd_cd, apt_seq):
         """실거래가 찾아보기 (로그인 없이): 지역 거래는 apt_trades가 하루 동안 보관해 두고 씀.
         새 지역을 받는 것은 실거래가 API를 수십 번 부르므로 접속자마다 APT_LOOKUP_WINDOW초에 APT_LOOKUP_LIMIT곳까지"""
@@ -2937,6 +2966,7 @@ def run_api_server():
     memo.start()
     karaoke.start()
     stock_alerts.start()
+    ev_charger.start()
     cards.start()
     threading.Thread(target=_ledger_recurring_loop, daemon=True).start()
     if COLLECTOR_STALL_MINUTES:

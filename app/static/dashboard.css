@@ -315,3 +315,16 @@ a { color: inherit; text-decoration: none; }
     .met-value { font-size: 19px; }
     #card-ev .mets, #card-ev .ev-foot { display: none; }
 }
+
+/* 충전기 빈자리 카드: 충전기 이름 · 상태 배지, 그 밑에 종류·확인 시각 (dashboard.js loadCharger) */
+.chg-rows { display: flex; flex-direction: column; }
+.chg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px; padding: 9px 4px; border-top: 1px solid var(--divider); border-radius: 8px; }
+.chg-row:first-child { border-top: none; padding-top: 2px; }
+.chg-row:hover .chg-name { color: var(--accent); }
+.chg-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chg-bell { font-size: 12px; }
+.chg-sub { grid-column: 1 / -1; font-size: 12px; color: var(--faint); }
+.chg-badge { border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 700; white-space: nowrap; align-self: start; background: var(--surface-muted); color: var(--muted); }
+.chg-badge.is-free { background: var(--ev-weak); color: var(--ev); }
+.chg-badge.is-busy { background: var(--orange-weak); color: var(--orange); }
+.chg-badge.is-error { background: #FDECEC; color: var(--bad); }

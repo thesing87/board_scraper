@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>충전기 빈자리 알림</title>
+    <meta name="theme-color" content="#F4F5F7">
+    <link rel="stylesheet" href="/nav.css">
+    <link rel="stylesheet" href="/charger.css">
+    <script src="/nav.js" defer></script>
+    <script src="/apt-regions.js" defer></script>
+    <script src="/charger.js" defer></script>
+</head>
+<body>
+    <!-- 공통 상단 바 (nav.css·nav.js) -->
+    <header class="site-top">
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <span class="site-top-mark" style="background:#0F9D7A" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v5M13 3v5M5 8h10v4a5 5 0 0 1-10 0z"></path><path d="M10 17v2a2 2 0 0 0 2 2h3a3 3 0 0 0 3-3v-6"></path></svg></span>
+                <h1>충전기 빈자리</h1>
+            </div>
+        </div>
+        <nav class="site-nav" data-current="charger"></nav>
+    </header>
+
+    <main class="wrap">
+        <p class="intro">충전하던 차가 커넥터를 뽑고 나가면 텔레그램으로 알려 드려요. 충전이 끝났어도 커넥터가 꽂혀 있으면 아직 쓰는 중으로 봐요.</p>
+
+        <!-- 관리자 로그인 안 된 기기 -->
+        <section class="panel" id="need-login" hidden>
+            <h2>관리자 로그인이 필요해요</h2>
+            <p class="muted">대시보드 오른쪽 위 '로그인'으로 관리자 로그인한 기기에서 쓸 수 있어요.</p>
+            <a class="btn is-primary" href="/">대시보드로</a>
+        </section>
+
+        <!-- 서버 설정 안내 -->
+        <section class="panel notice" id="need-key" hidden>
+            <h2>인증키가 필요해요</h2>
+            <p class="muted">공공데이터포털(data.go.kr)에서 <b>한국환경공단_전기자동차 충전소 정보</b>를 활용 신청한 뒤,
+                서버 .env에 <code>EV_CHARGER_API_KEY</code>(없으면 <code>APT_API_KEY</code>를 씀)를 넣고 다시 시작해 주세요.</p>
+        </section>
+
+        <div id="app" hidden>
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>등록한 충전기</h2>
+                    <span class="muted small" id="watch-count"></span>
+                </div>
+                <div id="watch-list" class="watch-list"><p class="empty">불러오는 중</p></div>
+                <p class="warn small" id="telegram-warn" hidden>텔레그램이 연결되지 않아 알림을 보낼 수 없어요 (서버의 TELEGRAM_TOKEN·TELEGRAM_CHAT_ID).</p>
+                <div class="row-actions">
+                    <button type="button" class="btn" id="test-btn">텔레그램 시험 알림</button>
+                    <button type="button" class="btn" id="refresh-btn">새로 보기</button>
+                </div>
+            </section>
+
+            <section class="panel" id="add-panel">
+                <h2>충전기 찾아 등록하기</h2>
+                <form id="find-form" class="find-form">
+                    <select id="sido" aria-label="시·도"></select>
+                    <select id="sigungu" aria-label="시·군·구"></select>
+                    <input id="find-q" type="search" placeholder="충전소 이름이나 주소 (예: 이마트, 역삼동)" aria-label="충전소 이름이나 주소" maxlength="40">
+                    <button type="submit" class="btn is-primary" id="find-btn">찾기</button>
+                </form>
+                <p class="msg" id="find-msg" role="status"></p>
+                <div id="find-results"></div>
+            </section>
+
+            <section class="panel help">
+                <h2>알아 두기</h2>
+                <ul>
+                    <li>알림을 켠 충전기는 2분마다 확인해요. 운영사가 상태를 올리는 시간 때문에 몇 분 늦을 수 있어요.</li>
+                    <li><b>한 번만</b>을 켜 두면 빈자리 알림을 한 번 보낸 뒤 알림이 저절로 꺼져요 (가려고 기다릴 때).</li>
+                    <li>커넥터만 뽑고 차는 그대로 세워 두었거나, 충전 안 하는 차가 자리를 막고 있으면 알 수 없어요.</li>
+                    <li>통신이상·점검중일 때는 빈자리를 판단할 수 없어 따로 알려 드려요.</li>
+                </ul>
+            </section>
+        </div>
+    </main>
+</body>
+</html>
