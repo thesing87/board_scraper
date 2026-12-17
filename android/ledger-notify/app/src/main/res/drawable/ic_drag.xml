@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 탭 편집: 끌어서 순서 바꾸기 손잡이 (1.58부터) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF9A9A9A"
+        android:pathData="M9,5.5a1.5,1.5 0,1 1,0 3a1.5,1.5 0,1 1,0 -3zM15,5.5a1.5,1.5 0,1 1,0 3a1.5,1.5 0,1 1,0 -3zM9,10.5a1.5,1.5 0,1 1,0 3a1.5,1.5 0,1 1,0 -3zM15,10.5a1.5,1.5 0,1 1,0 3a1.5,1.5 0,1 1,0 -3zM9,15.5a1.5,1.5 0,1 1,0 3a1.5,1.5 0,1 1,0 -3zM15,15.5a1.5,1.5 0,1 1,0 3a1.5,1.5 0,1 1,0 -3z" />
+</vector>

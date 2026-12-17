@@ -143,6 +143,17 @@ try:
     for r in ('access', 'link', 'ignore', 'apps', 'logs'): click('#ph-' + r)
     time.sleep(.2)
     assert js("return window.__calls") == ['sec:access', 'sec:link', 'sec:ignore', 'sec:apps', 'sec:logs'], js("return window.__calls")
+    assert not vis('tabs-card')   # 1.53까지: 위쪽 탭 설정 없음
+    # 위쪽 탭: 1.54~1.57은 '카드 탭 보이기', 1.58부터는 '위쪽 탭 편집'(앱의 편집 화면). 설정을 다시 열면(앱의 appOpenSettings) 다시 그림
+    reopen = lambda: (js("window.appOpenSettings()"), time.sleep(.5))
+    js("window.LedgerApp.cardTab = () => false; window.LedgerApp.setCardTab = v => window.__calls.push('card:' + v); window.__calls = []")
+    reopen()
+    assert vis('tabs-card') and vis('ph-cardtab-row') and not vis('ph-tabs') and not js("return document.getElementById('ph-cardtab').checked")
+    js("window.LedgerApp.editTabs = () => window.__calls.push('tabs')")
+    reopen()
+    assert vis('tabs-card') and vis('ph-tabs') and not vis('ph-cardtab-row')
+    click('#ph-tabs'); time.sleep(.2)
+    assert js("return window.__calls") == ['tabs'], js("return window.__calls")
     # ---- 휴대폰: 넘침 없음, 아래 메뉴는 맨 아래
     d.set_window_size(390, 844); d.get(BASE + '/yeye/'); time.sleep(2)
     assert js("return document.documentElement.scrollWidth <= innerWidth + 1")

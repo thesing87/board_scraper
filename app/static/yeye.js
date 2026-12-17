@@ -440,10 +440,13 @@
             $('ph-ledger-s').textContent = offL ? '휴대폰 알림 권한이 꺼져 있어요 · 껐다 켜면 물어봐요' : '다른 사람이 가계부 기록을 넣거나 고치거나 지우면 알려 줘요';
             $('ph-ledger-s').className = offL ? 'bad' : '';
         }
-        // 위쪽 '카드' 탭 보이기 (1.54부터)
+        // 위쪽 탭: 앱 1.58부터는 '위쪽 탭 편집'(고른 것만 위쪽, 나머지는 더보기), 1.54~1.57은 '카드 탭 보이기'
         let cardTab = null;
-        try { cardTab = window.LedgerApp.cardTab ? window.LedgerApp.cardTab() : null; } catch (e) { cardTab = null; }
-        $('tabs-card').hidden = cardTab == null;
+        const canEdit = !!(window.LedgerApp && window.LedgerApp.editTabs);
+        try { cardTab = !canEdit && window.LedgerApp.cardTab ? window.LedgerApp.cardTab() : null; } catch (e) { cardTab = null; }
+        $('ph-tabs').hidden = !canEdit;
+        $('ph-cardtab-row').hidden = cardTab == null;
+        $('tabs-card').hidden = !canEdit && cardTab == null;
         if (cardTab != null) $('ph-cardtab').checked = !!cardTab;
         if ($('notify-card').hidden) return;
         $('ph-access-s').textContent = s.access ? `켜짐${s.battery ? ' · 배터리 제한 없음' : ' · 배터리 절약이 켜져 있어요'}` : '꺼짐 · 눌러서 켜 주세요';
@@ -458,6 +461,9 @@
     });
     $('ph-ledger').addEventListener('change', e => {
         try { window.LedgerApp.setLedgerPushOn(e.target.checked); } catch (err) { /* 예전 앱 */ }
+    });
+    $('ph-tabs').addEventListener('click', () => {
+        try { window.LedgerApp.editTabs(); } catch (err) { /* 예전 앱 */ }
     });
     $('ph-cardtab').addEventListener('change', e => {
         try { window.LedgerApp.setCardTab(e.target.checked); } catch (err) { /* 예전 앱 */ }

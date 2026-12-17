@@ -61,6 +61,8 @@ import java.io.File;
  * 1.55부터: 메모와 노래 사이에 '인테리어' 탭(/interior/, 방·가구 3D 배치 도면). 가계부 계정이면 누구나.
  * 탭이 아홉 칸이라 좁은 휴대폰에서는 탭 이름 글자가 칸에 맞게 작아짐
  * 1.56부터: 인테리어 '사진으로 저장'(평면도·3D 화면)을 LedgerApp.download로 받아 휴대폰 '다운로드' 폴더에 (/api/ledger/interior-dl/…)
+ * 1.58부터: 위쪽 탭 줄은 홈 + 고른 탭(TOP_MAX개까지, Store.topTabs) + '더보기'. 나머지 탭은 더보기 판에서.
+ * 탭을 길게 누르거나 더보기 판의 '탭 편집'·홈 › 설정(LedgerApp.editTabs)에서 고르고 순서를 바꿈 (TabEditor). 1.54~1.57의 '카드 탭 보이기'는 없앰
  * 1.30부터: 페이지 맨 위에서 아래로 끌어 놓으면 그 탭을 새로 읽음. 손가락을 댈 때 페이지의 window.appGesture(x, y)에 물어 봄
  * (창이 열렸거나 안쪽 스크롤 칸이 내려가 있으면 하지 않음). 1.30~1.49의 좌우로 밀어 탭 넘기기는 1.50에서 뺌
  */
@@ -68,6 +70,14 @@ public class MainActivity extends Activity implements Updater.Host {
     private static final int PICK_FILE = 1, PICK_PHOTO = 2;
     static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3, TAB_MEMO = 4, TAB_STOCK = 5, TAB_SONG = 6, TAB_CARD = 7, TAB_ROOM = 8;
     private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/", "/memo/", "/stocks/", "/karaoke/", "/cards/", "/interior/"};
+    /** 탭 이름·아이콘 (TAB_* 순서) */
+    static final String[] TAB_NAMES = {"가계부", "근무표", "홈", "게임", "메모", "주식", "노래", "카드", "인테리어"};
+    static final int[] TAB_ICONS = {R.drawable.ic_tab_ledger, R.drawable.ic_tab_duty, R.drawable.ic_tab_home, R.drawable.ic_tab_game,
+            R.drawable.ic_tab_memo, R.drawable.ic_tab_stock, R.drawable.ic_tab_song, R.drawable.ic_tab_card, R.drawable.ic_tab_room};
+    /** 홈 말고 고를 수 있는 탭, 더보기 판·편집 화면에 놓는 순서 (1.58부터) */
+    static final int[] TAB_ORDER = {TAB_STOCK, TAB_LEDGER, TAB_CARD, TAB_DUTY, TAB_MEMO, TAB_ROOM, TAB_SONG, TAB_GAME};
+    /** 위쪽 줄에 홈 말고 둘 수 있는 탭 수 (홈 + 이만큼 + 더보기) */
+    static final int TOP_MAX = 4;
     /** 이 탭으로 열기 (근무표 위젯을 누름) */
     static final String EXTRA_TAB = "tab";
     /** 근무표에서 이 날짜(yyyy-MM-dd)를 열기, 그 사람 근무표로 (한 달 위젯에서 날짜를 누름, 1.25부터) */
@@ -94,8 +104,14 @@ public class MainActivity extends Activity implements Updater.Host {
     private FrameLayout pullDot;
     private ImageView pullIcon;
     private android.animation.ObjectAnimator pullSpin;
-    private View stockTab, songTab;   // 위쪽 '주식'·'노래' 탭 (관리자만)
-    private View cardTab;             // 위쪽 '카드' 탭 (이 휴대폰에서 숨길 수 있음)
+    private LinearLayout bar;                // 위쪽 탭 줄 (홈 + 고른 탭 + 더보기, rebuildBar)
+    private final View[] tabViews = new View[PATHS.length];
+    private View moreTab, moreLine, moreDot;  // '더보기' 칸 (더보기에 있는 탭을 보고 있으면 그 탭의 아이콘·이름), 메모 안 읽음 점
+    private ImageView moreIcon;
+    private TextView moreLabel;
+    private FrameLayout moreWrap;            // 더보기 판 (어두운 바탕 + 위에서 내려오는 흰 판)
+    private LinearLayout morePanel;
+    private int memoUnread;
     private static final int PULL_GO = 72;   // 표시가 이만큼(dp) 내려온 뒤 놓으면 새로고침
     private float downX, downY;
     private volatile String gestureOk;       // 페이지의 답: 'v' 새로고침 가능 (아직 답이 없으면 null)
@@ -511,6 +527,10 @@ public class MainActivity extends Activity implements Updater.Host {
 
     @Override
     public void onBackPressed() {
+        if (moreWrap != null && moreWrap.getVisibility() == View.VISIBLE) {
+            closeMore();
+            return;
+        }
         web.evaluateJavascript("(window.ledgerBack && window.ledgerBack()) ? 'closed' : ''", r -> {
             if (r != null && r.contains("closed")) return;
             if (web.canGoBack()) {
@@ -562,25 +582,13 @@ public class MainActivity extends Activity implements Updater.Host {
         // 보이는 탭끼리 폭을 똑같이 나눔 (여섯 칸이면 칸마다 고정 폭으로는 넘침)
         // 흰 바탕, 아래에 옅은 선. 제목·새로고침 버튼은 없음 (새로고침은 페이지 맨 위에서 끌어내리기)
         // (설정은 각 페이지의 아래 메뉴에, 이 휴대폰의 것도 홈 > 설정. 페이지를 못 열면 위 안내 줄을 눌러 앱 설정)
-        LinearLayout bar = new LinearLayout(this);
+        bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(getColor(R.color.bar));
         bar.setPadding(dp(8), 0, dp(8), 0);
-        bar.addView(tabButton(TAB_HOME, "홈", R.drawable.ic_tab_home), tabParams());
-        stockTab = tabButton(TAB_STOCK, "주식", R.drawable.ic_tab_stock);
-        stockTab.setVisibility(store.stocksTab() ? View.VISIBLE : View.GONE);
-        bar.addView(stockTab, tabParams());
-        bar.addView(tabButton(TAB_LEDGER, "가계부", R.drawable.ic_tab_ledger), tabParams());
-        cardTab = tabButton(TAB_CARD, "카드", R.drawable.ic_tab_card);
-        cardTab.setVisibility(store.cardTab() ? View.VISIBLE : View.GONE);
-        bar.addView(cardTab, tabParams());
-        bar.addView(tabButton(TAB_DUTY, "근무표", R.drawable.ic_tab_duty), tabParams());
-        bar.addView(tabButton(TAB_MEMO, "메모", R.drawable.ic_tab_memo), tabParams());
-        bar.addView(tabButton(TAB_ROOM, "인테리어", R.drawable.ic_tab_room), tabParams());
-        songTab = tabButton(TAB_SONG, "노래", R.drawable.ic_tab_song);
-        songTab.setVisibility(store.stocksTab() ? View.VISIBLE : View.GONE);
-        bar.addView(songTab, tabParams());
-        bar.addView(tabButton(TAB_GAME, "게임", R.drawable.ic_tab_game), tabParams());
+        for (int k = 0; k < PATHS.length; k++) tabViews[k] = tabButton(k, TAB_NAMES[k], TAB_ICONS[k]);
+        moreTab = moreButton();
+        rebuildBar();
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
         View barLine = new View(this);
         barLine.setBackgroundColor(getColor(R.color.bar_line));
@@ -623,6 +631,18 @@ public class MainActivity extends Activity implements Updater.Host {
         pages.addView(pullDot, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         pullDot.setTranslationY(-dp(48));
         pullDot.setVisibility(View.INVISIBLE);
+        // 더보기 판: 탭 줄 바로 아래, 페이지 위에 (바깥을 누르면 닫힘)
+        moreWrap = new FrameLayout(this);
+        moreWrap.setBackgroundColor(0x55000000);
+        moreWrap.setVisibility(View.GONE);
+        moreWrap.setOnClickListener(v -> closeMore());
+        morePanel = new LinearLayout(this);
+        morePanel.setOrientation(LinearLayout.VERTICAL);
+        morePanel.setBackgroundColor(getColor(R.color.bar));
+        morePanel.setPadding(dp(8), dp(6), dp(8), dp(4));
+        morePanel.setClickable(true);
+        moreWrap.addView(morePanel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+        pages.addView(moreWrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web = webs[TAB_HOME];
         root.addView(pages, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         return root;
@@ -660,19 +680,212 @@ public class MainActivity extends Activity implements Updater.Host {
 
     /** 주식·노래 탭 보이기·숨기기 (홈 페이지가 관리자인지 알려 줌). 숨기는데 그 탭을 보고 있었으면 홈으로 */
     private void showStocksTab(boolean on) {
-        if (store.stocksTab() != on) store.setStocksTab(on);
-        if (stockTab == null) return;
-        stockTab.setVisibility(on ? View.VISIBLE : View.GONE);
-        songTab.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (store.stocksTab() == on) return;
+        store.setStocksTab(on);
+        if (bar == null) return;
+        rebuildBar();
         if (!on && adminTab(tab)) selectTab(TAB_HOME);
     }
 
-    /** 카드 탭 보이기·숨기기 (홈 › 설정). 숨기는데 그 탭을 보고 있었으면 홈으로 */
-    private void showCardTab(boolean on) {
-        if (store.cardTab() != on) store.setCardTab(on);
-        if (cardTab == null) return;
-        cardTab.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (!on && tab == TAB_CARD) selectTab(TAB_HOME);
+    // ==========================================
+    // 위쪽 탭 줄: 홈 + 고른 탭 + 더보기 (1.58부터)
+    // ==========================================
+    /** 이 휴대폰에서 볼 수 있는 탭인지 (주식·노래는 관리자만) */
+    private boolean tabAllowed(int which) {
+        return !adminTab(which) || store.stocksTab();
+    }
+
+    /** 위쪽 줄에 보이는 탭 (홈 빼고, 고른 순서) */
+    private java.util.List<Integer> topTabs() {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        for (int t : store.topTabs()) if (tabAllowed(t)) out.add(t);
+        return out;
+    }
+
+    /** 더보기 판에 놓을 탭 */
+    private java.util.List<Integer> moreTabs() {
+        java.util.List<Integer> top = topTabs(), out = new java.util.ArrayList<>();
+        for (int t : TAB_ORDER) if (tabAllowed(t) && !top.contains(t)) out.add(t);
+        return out;
+    }
+
+    /** 고를 수 있는 탭 전부 (편집 화면) */
+    private java.util.List<Integer> allowedTabs() {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        for (int t : TAB_ORDER) if (tabAllowed(t)) out.add(t);
+        return out;
+    }
+
+    private void rebuildBar() {
+        bar.removeAllViews();
+        bar.addView(tabViews[TAB_HOME], tabParams());
+        for (int t : topTabs()) bar.addView(tabViews[t], tabParams());
+        if (!moreTabs().isEmpty()) bar.addView(moreTab, tabParams());
+        paintTabs();
+    }
+
+    /** 고른 탭은 검정 + 밑줄, 나머지는 회색. 더보기에 있는 탭을 보고 있으면 더보기 칸이 그 탭의 아이콘·이름으로 */
+    private void paintTabs() {
+        for (int k = 0; k < PATHS.length; k++) {
+            int color = getColor(k == tab ? R.color.ink : R.color.tab_dim);
+            tabIcons[k].setColorFilter(color);
+            tabLabels[k].setTextColor(color);
+            tabLabels[k].setTypeface(k == tab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            tabLines[k].setVisibility(k == tab ? View.VISIBLE : View.INVISIBLE);
+        }
+        if (moreTab == null) return;
+        boolean inMore = tab >= 0 && moreTabs().contains(tab), open = moreWrap != null && moreWrap.getVisibility() == View.VISIBLE;
+        moreIcon.setImageResource(inMore && !open ? TAB_ICONS[tab] : R.drawable.ic_tab_more);
+        moreLabel.setText(inMore && !open ? TAB_NAMES[tab] : "더보기");
+        int color = getColor(inMore || open ? R.color.ink : R.color.tab_dim);
+        moreIcon.setColorFilter(color);
+        moreLabel.setTextColor(color);
+        moreLabel.setTypeface(inMore || open ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        moreLine.setVisibility(inMore && !open ? View.VISIBLE : View.INVISIBLE);
+        moreTab.setContentDescription(inMore ? "더보기 (" + TAB_NAMES[tab] + ")" : "더보기");
+        moreDot.setVisibility(memoUnread > 0 && moreTabs().contains(TAB_MEMO) && tab != TAB_MEMO ? View.VISIBLE : View.GONE);
+    }
+
+    /** 위쪽 줄 맨 끝 '더보기' 칸: 누르면 판을 열고 닫음, 길게 누르면 탭 편집 */
+    private View moreButton() {
+        FrameLayout f = new FrameLayout(this);
+        TypedValue tv = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
+        f.setBackgroundResource(tv.resourceId);
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER);
+        moreIcon = new ImageView(this);
+        b.addView(moreIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        moreLabel = new TextView(this);
+        moreLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        moreLabel.setGravity(Gravity.CENTER);
+        moreLabel.setPadding(0, dp(2), 0, 0);
+        moreLabel.setMaxLines(1);
+        moreLabel.setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, TypedValue.COMPLEX_UNIT_SP);
+        b.addView(moreLabel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(17)));
+        f.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        moreLine = new View(this);
+        moreLine.setBackgroundColor(getColor(R.color.ink));
+        f.addView(moreLine, new FrameLayout.LayoutParams(dp(40), dp(3), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        moreDot = new View(this);
+        GradientDrawable red = new GradientDrawable();
+        red.setShape(GradientDrawable.OVAL);
+        red.setColor(0xFFDC2626);
+        moreDot.setBackground(red);
+        moreDot.setVisibility(View.GONE);
+        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(8), dp(8), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        dotLp.topMargin = dp(8);
+        dotLp.leftMargin = dp(16);
+        f.addView(moreDot, dotLp);
+        f.setOnClickListener(v -> {
+            if (moreWrap.getVisibility() == View.VISIBLE) closeMore();
+            else openMore();
+        });
+        f.setOnLongClickListener(v -> {
+            editTabs();
+            return true;
+        });
+        return f;
+    }
+
+    private void openMore() {
+        morePanel.removeAllViews();
+        java.util.List<Integer> list = moreTabs();
+        LinearLayout row = null;
+        for (int k = 0; k < list.size(); k++) {
+            if (k % 4 == 0) {
+                row = new LinearLayout(this);
+                morePanel.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
+            }
+            row.addView(moreTile(list.get(k)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        }
+        if (row != null) for (int k = list.size() % 4; k > 0 && k < 4; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        TextView edit = new TextView(this);
+        edit.setText("✎ 탭 편집");
+        edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        edit.setTextColor(getColor(R.color.muted));
+        edit.setPadding(dp(12), dp(8), dp(12), dp(8));
+        TypedValue tv = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
+        edit.setBackgroundResource(tv.resourceId);
+        edit.setOnClickListener(v -> {
+            closeMore();
+            editTabs();
+        });
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ep.gravity = Gravity.END;
+        morePanel.addView(edit, ep);
+        moreWrap.setVisibility(View.VISIBLE);
+        paintTabs();
+    }
+
+    private void closeMore() {
+        if (moreWrap == null || moreWrap.getVisibility() != View.VISIBLE) return;
+        moreWrap.setVisibility(View.GONE);
+        paintTabs();
+    }
+
+    /** 더보기 판의 탭 하나: 아이콘 + 이름, 보고 있는 탭은 진하게, 메모는 안 읽은 수 */
+    private View moreTile(int which) {
+        FrameLayout f = new FrameLayout(this);
+        TypedValue tv = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
+        f.setBackgroundResource(tv.resourceId);
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER);
+        int color = getColor(which == tab ? R.color.ink : R.color.text);
+        ImageView i = new ImageView(this);
+        i.setImageResource(TAB_ICONS[which]);
+        i.setColorFilter(color);
+        b.addView(i, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        TextView t = new TextView(this);
+        t.setText(TAB_NAMES[which]);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        t.setTextColor(color);
+        t.setTypeface(which == tab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(3), 0, 0);
+        b.addView(t);
+        f.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (which == TAB_MEMO && memoUnread > 0) {
+            TextView n = new TextView(this);
+            n.setText(memoUnread > 99 ? "99+" : String.valueOf(memoUnread));
+            n.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            n.setTextColor(0xFFFFFFFF);
+            n.setTypeface(Typeface.DEFAULT_BOLD);
+            n.setGravity(Gravity.CENTER);
+            n.setPadding(dp(4), 0, dp(4), 0);
+            GradientDrawable red = new GradientDrawable();
+            red.setColor(0xFFDC2626);
+            red.setCornerRadius(dp(8));
+            n.setBackground(red);
+            n.setMinWidth(dp(16));
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(16), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            bp.topMargin = dp(6);
+            bp.leftMargin = dp(24);
+            f.addView(n, bp);
+        }
+        f.setContentDescription(TAB_NAMES[which]);
+        f.setOnClickListener(v -> {
+            closeMore();
+            if (tab == which) web.evaluateJavascript("window.scrollTo({top: 0, behavior: 'smooth'})", null);
+            else selectTab(which);
+        });
+        return f;
+    }
+
+    /** 탭 편집 화면: 완료하면 저장하고 탭 줄을 다시 그림 */
+    private void editTabs() {
+        closeMore();
+        new TabEditor(this, topTabs(), allowedTabs(), TAB_NAMES, TAB_ICONS, picked -> {
+            // 관리자가 아니라 안 보이던 탭(주식·노래)은 고른 자리에 그대로 둠 (다시 관리자로 로그인하면 보이게)
+            java.util.List<Integer> keep = new java.util.ArrayList<>(picked);
+            for (int t : store.topTabs()) if (!tabAllowed(t) && !keep.contains(t) && keep.size() < TOP_MAX) keep.add(t);
+            store.setTopTabs(keep);
+            rebuildBar();
+        });
     }
 
     /** 관리자만 보이는 탭 (주식·노래) */
@@ -732,6 +945,10 @@ public class MainActivity extends Activity implements Updater.Host {
             if (tab == which && which == TAB_GAME && !onFirstPage(TAB_GAME)) load(TAB_GAME, null);
             else if (tab == which) web.evaluateJavascript("window.scrollTo({top: 0, behavior: 'smooth'})", null);
             else selectTab(which);
+        });
+        f.setOnLongClickListener(v -> {   // 길게 누르면 탭 편집 (1.58부터)
+            editTabs();
+            return true;
         });
         tabIcons[which] = i;
         tabLabels[which] = t;
@@ -848,20 +1065,15 @@ public class MainActivity extends Activity implements Updater.Host {
 
     /** 탭 바꾸기: 떠나는 페이지에 알리고(근무표 고치기 끝), 그 탭의 웹 화면을 보임 (처음 볼 때 엶) */
     private void selectTab(int which) {
-        if (which < 0 || which >= PATHS.length || (adminTab(which) && !store.stocksTab()) || (which == TAB_CARD && !store.cardTab())) which = TAB_HOME;
+        if (which < 0 || which >= PATHS.length || !tabAllowed(which)) which = TAB_HOME;
+        closeMore();
         if (tab == which) return;
         if (tab >= 0) webs[tab].evaluateJavascript("window.appTabHidden && window.appTabHidden()", null);
         stopRefresh();
         tab = which;
         web = webs[tab];
-        for (int k = 0; k < PATHS.length; k++) {
-            webs[k].setVisibility(k == tab ? View.VISIBLE : View.GONE);
-            int color = getColor(k == tab ? R.color.ink : R.color.tab_dim);   // 고른 탭은 검정 + 밑줄, 나머지는 회색
-            tabIcons[k].setColorFilter(color);
-            tabLabels[k].setTextColor(color);
-            tabLabels[k].setTypeface(k == tab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            tabLines[k].setVisibility(k == tab ? View.VISIBLE : View.INVISIBLE);
-        }
+        for (int k = 0; k < PATHS.length; k++) webs[k].setVisibility(k == tab ? View.VISIBLE : View.GONE);
+        paintTabs();
         if (loaded[tab].isEmpty()) load(tab, null);
         // 다른 탭에서 로그인했는데 이 탭은 아직 로그인 화면이면 다시 읽음 (로그인은 탭들이 함께 씀). 홈은 늘 새 요약으로
         else web.evaluateJavascript("(function(){var a=document.getElementById('auth');if(a&&!a.hidden)location.reload();"
@@ -954,7 +1166,6 @@ public class MainActivity extends Activity implements Updater.Host {
                 toast((target == TAB_SONG ? "노래" : "주식") + "는 가계부 관리자만 볼 수 있어요");
                 return true;
             }
-            if (target == TAB_CARD && !store.cardTab()) showCardTab(true);   // 숨긴 카드 탭이라도 홈 카드 등에서 열면 다시 보임
             // 다른 탭의 페이지(홈 카드, 근무표 로그인 화면의 '가계부에서 가입' 등)는 그 탭에서
             boolean inbox = target == TAB_LEDGER && "inbox".equals(u.getFragment());
             if (inbox && !loaded[TAB_LEDGER].isEmpty()) {
@@ -1274,16 +1485,11 @@ public class MainActivity extends Activity implements Updater.Host {
             ui.post(() -> showStocksTab(on));
         }
 
-        /** 위쪽 '카드' 탭이 보이는지 (1.54부터, 홈 › 설정) */
+        /** 위쪽 탭 편집 화면을 엶 (1.58부터, 홈 › 설정). 1.54~1.57의 cardTab·setCardTab(카드 탭 보이기)은 없앰 */
         @JavascriptInterface
-        public boolean cardTab() {
-            return store.cardTab();
-        }
-
-        @JavascriptInterface
-        public void setCardTab(boolean on) {
+        public void editTabs() {
             if (!fromLedger()) return;
-            ui.post(() -> showCardTab(on));
+            ui.post(MainActivity.this::editTabs);
         }
 
         // ---- 노래 녹음 (1.42부터, 노래 탭)
@@ -1375,6 +1581,8 @@ public class MainActivity extends Activity implements Updater.Host {
                 if (memoBadge == null) return;
                 memoBadge.setText(n > 99 ? "99+" : String.valueOf(n));
                 memoBadge.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
+                memoUnread = n;
+                paintTabs();   // 메모가 더보기에 있으면 더보기 칸에 빨간 점
             });
         }
 

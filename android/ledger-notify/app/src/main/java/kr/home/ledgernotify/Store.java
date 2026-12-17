@@ -52,9 +52,24 @@ final class Store {
     /** 위쪽 '주식' 탭을 보일지 (가계부 관리자로 로그인했을 때, 홈 페이지가 알려 줌 — 1.40부터) */
     boolean stocksTab() { return p.getBoolean("stocks_tab", false); }
     void setStocksTab(boolean on) { p.edit().putBoolean("stocks_tab", on).apply(); }
-    /** 위쪽 '카드' 탭 (1.54부터, 처음엔 보임) */
-    boolean cardTab() { return p.getBoolean("card_tab", true); }
-    void setCardTab(boolean on) { p.edit().putBoolean("card_tab", on).apply(); }
+    /** 위쪽 탭 줄에 둘 탭 (1.58부터, 홈·더보기 빼고 순서대로 MainActivity.TAB_*). 처음엔 가계부·근무표·메모, 나머지는 더보기 */
+    List<Integer> topTabs() {
+        List<Integer> out = new ArrayList<>();
+        String raw = p.getString("top_tabs", null);
+        if (raw == null) raw = MainActivity.TAB_LEDGER + "," + MainActivity.TAB_DUTY + "," + MainActivity.TAB_MEMO;
+        for (String s : raw.split(",")) {
+            try {
+                int t = Integer.parseInt(s.trim());
+                if (t >= 0 && t != MainActivity.TAB_HOME && !out.contains(t) && out.size() < MainActivity.TOP_MAX) out.add(t);
+            } catch (NumberFormatException ignored) { }
+        }
+        return out;
+    }
+    void setTopTabs(List<Integer> tabs) {
+        StringBuilder b = new StringBuilder();
+        for (int t : tabs) b.append(b.length() == 0 ? "" : ",").append(t);
+        p.edit().putString("top_tabs", b.toString()).remove("card_tab").apply();
+    }
     boolean alertOn() { return p.getBoolean("alert", true); }
     void setAlertOn(boolean on) { p.edit().putBoolean("alert", on).apply(); }
     boolean alertPendingOn() { return p.getBoolean("alert_pending", false); }
