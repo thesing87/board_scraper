@@ -404,6 +404,7 @@ function renderAdminButton() {
     $('admin-label').textContent = on ? '관리자' : '로그인';
     btn.setAttribute('aria-label', on ? '관리자 로그아웃' : '관리자 로그인');
     btn.title = on ? '관리자로 로그인됨 · 누르면 로그아웃' : '관리자 로그인';
+    $('manage-btn').hidden = !on;
 }
 
 function setLoginOpen(open) {

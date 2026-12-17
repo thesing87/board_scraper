@@ -175,6 +175,11 @@ async function init() {
     await loadPosts();
     renderNavigation();
     scrollActiveChipIntoView();
+    // 대시보드의 '관리' 버튼(#settings)으로 들어오면 관리 창을 바로 엶 (관리자 기기에서만, 아니면 평소 화면)
+    if (window.location.hash === '#settings') {
+        history.replaceState(history.state, '', window.location.pathname);
+        if (adminPassword()) setSettingsOpen(true);
+    }
 }
 
 // ==========================================
