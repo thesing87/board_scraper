@@ -29,6 +29,7 @@ from storage import _db, _now, _get_meta, _set_meta
 import photo_store
 import cards
 import gemini
+import accounts
 
 NAME_MAX = 20
 PASSWORD_MIN = 4
@@ -108,74 +109,35 @@ def _clean_name(name):
 
 
 def signup(name, password):
-    """가입 요청 (관리자가 허락할 때까지 기다림)"""
+    """예전 가계부 가입 요청 (이름이 곧 아이디). 화면의 회원가입은 accounts.signup(아이디·이름·비밀번호)을 써요"""
     name = _clean_name(name)
     if not isinstance(password, str) or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
         raise LedgerError(f'비밀번호는 {PASSWORD_MIN}자 이상으로 넣어 주세요.')
     with _db() as conn, conn:
         _ensure_admin(conn)
-        if conn.execute("SELECT 1 FROM ledger_users WHERE name = ?", (name,)).fetchone():
+        if conn.execute("SELECT 1 FROM ledger_users WHERE name = ? OR login_id = ?", (name, name)).fetchone():
             raise LedgerError('이미 있는 이름이에요. 다른 이름을 써 주세요.')
         digest, salt = hash_password(password)
-        conn.execute("INSERT INTO ledger_users(name, pw_hash, salt, status, created_at) VALUES(?, ?, ?, 'pending', ?)",
-                     (name, digest, salt, _now()))
+        conn.execute("INSERT INTO ledger_users(login_id, name, pw_hash, salt, status, created_at) VALUES(?, ?, ?, ?, 'pending', ?)",
+                     (name, name, digest, salt, _now()))
 
 
 def login(name, password, admin_check):
-    """이름·비밀번호가 맞으면 (쿠키에 넣을 값, 사람). 관리자 이름이면 admin_check(password)로 확인.
+    """아이디(예전 계정은 이름)·비밀번호가 맞으면 (쿠키에 넣을 값, 사람). 관리자 이름이면 admin_check(password)로 확인.
     틀리면 LedgerError('wrong'), 허락 전이면 LedgerError('pending')"""
-    name = ' '.join(str(name or '').split())
-    if not isinstance(password, str) or not password:
-        raise LedgerError('wrong')
-    with _db() as conn, conn:
-        admin_id = _ensure_admin(conn)
-        # 이름 없이 관리자 암호(또는 대시보드 로그인 키)만 오면 관리자 (관리자 기기에서 자동 로그인)
-        if not name and admin_check(password):
-            row = conn.execute("SELECT * FROM ledger_users WHERE id = ?", (admin_id,)).fetchone()
-        else:
-            row = conn.execute("SELECT * FROM ledger_users WHERE name = ?", (name,)).fetchone()
-        if not row:
-            raise LedgerError('wrong')
-        if row['is_admin']:
-            if not admin_check(password):
-                raise LedgerError('wrong')
-        else:
-            digest, _ = hash_password(password, row['salt'])
-            if not hmac.compare_digest(digest, row['pw_hash'] or ''):
-                raise LedgerError('wrong')
-            if row['status'] != 'approved':
-                raise LedgerError('pending')
-        token = secrets.token_urlsafe(32)
-        now = _now()
-        conn.execute("INSERT INTO ledger_sessions(token_hash, user_id, created_at, last_seen) VALUES(?, ?, ?, ?)",
-                     (_token_hash(token), row['id'], now, now))
-        return token, _public_user(row, admin_id)
-
-
-def _public_user(row, admin_id=None):
-    return {'id': row['id'], 'name': row['name'], 'admin': bool(row['is_admin'])}
+    try:
+        return accounts.login(name, password, admin_check)
+    except accounts.AccountError as e:
+        raise LedgerError(str(e)) from None
 
 
 def user_for_token(token):
-    """쿠키 값으로 로그인한 사람 (허락이 취소됐거나 없으면 None). 마지막으로 쓴 시각은 하루에 한 번만 고침"""
-    if not token or len(token) > 200:
-        return None
-    th = _token_hash(token)
-    with _db() as conn:
-        row = conn.execute("""SELECT u.*, s.last_seen FROM ledger_sessions s JOIN ledger_users u ON u.id = s.user_id
-                              WHERE s.token_hash = ?""", (th,)).fetchone()
-        if not row or row['status'] != 'approved':
-            return None
-        if (row['last_seen'] or '')[:10] != _now()[:10]:
-            with conn:
-                conn.execute("UPDATE ledger_sessions SET last_seen = ? WHERE token_hash = ?", (_now(), th))
-        return _public_user(row)
+    """쿠키 값으로 로그인한 사람 {id, name, admin, login_id, features, groups} (허락이 취소됐거나 없으면 None)"""
+    return accounts.user_for_token(token)
 
 
 def logout(token):
-    if token:
-        with _db() as conn, conn:
-            conn.execute("DELETE FROM ledger_sessions WHERE token_hash = ?", (_token_hash(token),))
+    accounts.logout(token)
 
 
 # ==========================================
@@ -202,9 +164,12 @@ def _target(conn, user_id):
 
 
 def approve(user_id):
+    """가계부에서 허락: 가계부 가족이 쓰는 기능(가계부·카드·근무표·메모·인테리어·홈)도 함께 켜요"""
     with _db() as conn, conn:
         _target(conn, user_id)
         conn.execute("UPDATE ledger_users SET status = 'approved', approved_at = ? WHERE id = ?", (_now(), user_id))
+        conn.executemany("INSERT OR IGNORE INTO user_features(user_id, feature) VALUES(?, ?)",
+                         [(user_id, f) for f in accounts.FAMILY_FEATURES])
 
 
 def reject(user_id):
@@ -264,8 +229,9 @@ def state(month, start=None, end=None):
         entries = conn.execute("""SELECT id, user_id, amount, used_on, category_id, memo, created_at, recurring_id FROM ledger_entries
                                   WHERE used_on >= ? AND used_on < ? ORDER BY used_on DESC, id DESC""", (start, end_excl)).fetchall()
         cats = conn.execute("SELECT id, name, color, kind, icon FROM ledger_categories ORDER BY position, id").fetchall()
-        members = conn.execute("""SELECT id, name, is_admin FROM ledger_users
-                                  WHERE status = 'approved' OR id IN (SELECT DISTINCT user_id FROM ledger_entries)
+        members = conn.execute(f"""SELECT id, name, is_admin FROM ledger_users u
+                                  WHERE (status = 'approved' AND {accounts.has_feature_sql('u', 'ledger')})
+                                     OR id IN (SELECT DISTINCT user_id FROM ledger_entries)
                                   ORDER BY is_admin DESC, id""").fetchall()
         memos = conn.execute("""SELECT memo, category_id, MAX(id) AS last_id FROM ledger_entries WHERE memo != ''
                                 GROUP BY memo ORDER BY last_id DESC LIMIT ?""", (MEMO_LIMIT,)).fetchall()
@@ -1010,7 +976,8 @@ def _notice_owner(conn, user_id, text):
     if not masks:
         return None
     hits = {}
-    for u in conn.execute("SELECT id, name FROM ledger_users WHERE status = 'approved'"):
+    for u in conn.execute(f"SELECT id, name FROM ledger_users u WHERE status = 'approved' AND "
+                          f"({accounts.has_feature_sql('u', 'ledger')} OR {accounts.has_feature_sql('u', 'card')})"):
         name = u['name'] or ''
         if any(len(name) == n + 2 and name[0] == first and name[-1] == last for first, n, last in masks):
             hits[u['id']] = u
@@ -1331,7 +1298,8 @@ def send_item(user, item_id, to_id):
         raise LedgerError('보낼 사람을 골라 주세요.')
     with _db() as conn, conn:
         row = _own_item(conn, user, item_id)
-        to = conn.execute("SELECT id, name FROM ledger_users WHERE id = ? AND status = 'approved'", (to_id,)).fetchone()
+        to = conn.execute(f"SELECT id, name FROM ledger_users u WHERE id = ? AND status = 'approved' AND {accounts.has_feature_sql('u', 'ledger')}",
+                          (to_id,)).fetchone()
         if not to or to['id'] == user['id']:
             raise LedgerError('보낼 사람을 골라 주세요.')
         group = _group_sources(conn, row)

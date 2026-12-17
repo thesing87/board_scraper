@@ -346,7 +346,21 @@ def _create_schema(conn):
             is_admin    INTEGER NOT NULL DEFAULT 0,
             status      TEXT NOT NULL DEFAULT 'pending',
             created_at  TEXT NOT NULL,
-            approved_at TEXT
+            approved_at TEXT,
+            login_id    TEXT,                       -- 로그인 아이디 (예전 가계부 계정은 이름과 같음, accounts.py)
+            note        TEXT NOT NULL DEFAULT '',   -- 가입할 때 관리자에게 남긴 한마디
+            same_as     INTEGER                     -- 옮겨 온 게시판 회원과 이름이 같은 가계부 계정 (관리자가 '같은 사람?'을 정할 때까지)
+        );
+        -- 하나로 합친 계정의 기능 권한 (accounts.FEATURES의 키, 관리자는 늘 모두)과 볼 수 있는 게시판 (keyword_groups.id)
+        CREATE TABLE IF NOT EXISTS user_features (
+            user_id INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            feature TEXT NOT NULL,
+            PRIMARY KEY (user_id, feature)
+        );
+        CREATE TABLE IF NOT EXISTS user_groups (
+            user_id  INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            group_id INTEGER NOT NULL,
+            PRIMARY KEY (user_id, group_id)
         );
         -- 로그인한 기기 (쿠키 값의 sha256만 저장)
         CREATE TABLE IF NOT EXISTS ledger_sessions (
@@ -986,6 +1000,12 @@ def _add_missing_columns(conn):
     for name, ddl in (('file', "TEXT NOT NULL DEFAULT ''"), ('dur', 'REAL NOT NULL DEFAULT 0'), ('fkey', "TEXT NOT NULL DEFAULT ''")):
         if song_cols and name not in song_cols:
             conn.execute(f"ALTER TABLE karaoke_songs ADD COLUMN {name} {ddl}")
+    # 하나로 합친 계정 (accounts.py): 아이디·가입 한마디·'같은 사람?' 표시
+    ledger_user_cols = {row['name'] for row in conn.execute("PRAGMA table_info(ledger_users)")}
+    for name, ddl in (('login_id', 'TEXT'), ('note', "TEXT NOT NULL DEFAULT ''"), ('same_as', 'INTEGER')):
+        if name not in ledger_user_cols:
+            conn.execute(f"ALTER TABLE ledger_users ADD COLUMN {name} {ddl}")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_ledger_users_login_id ON ledger_users(login_id)")
     if 'icon' not in {row['name'] for row in conn.execute("PRAGMA table_info(ledger_categories)")}:
         conn.execute("ALTER TABLE ledger_categories ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
         log_msg("[DB] ledger_categories.icon 컬럼 추가")
@@ -1304,6 +1324,9 @@ def init_db():
                 _migrate_fm_archive_off_keywords(conn)
                 _merge_card_modes(conn)
                 _card_benefit_all_shops(conn)
+                # 키워드 게시판 회원 → 가계부 계정으로 합치고 기능 권한을 처음 정함 (한 번)
+                from accounts import migrate as migrate_accounts
+                migrate_accounts(conn)
                 # 카드 실적: 처음 한 번 지금 대기함의 결제를 옮겨 둠 (cards.py는 이 모듈을 써서 여기서 불러옴)
                 if not _get_meta(conn, 'card_payments_seeded'):
                     from cards import sync_all
