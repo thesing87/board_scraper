@@ -63,17 +63,18 @@ titled = []
 no_search = {'on': True}
 
 
-def fake_generate(prompt, schema, temperature=0.2, media=None, timeout=None, search=False):
+def fake_generate(prompt, schema, temperature=0.2, media=None, timeout=None, search=False, max_models=None):
     start = float(media[0][1].decode())
     assert media[0][0] == 'audio/aac' and '노래방' in prompt
     if schema is karaoke_ai.TITLE_SCHEMA:
-        assert timeout == karaoke_ai.TITLE_TIMEOUT and '받아써' in prompt
+        assert timeout == karaoke_ai.TITLE_TIMEOUT and '받아써' in prompt and max_models == (1 if search else None)
+        start = round(start - karaoke_ai.TITLE_SKIP_SECONDS, 2)   # 곡 시작 자리로 가림 (긴 곡은 앞 20초를 건너뛰고 보냄)
         if search and no_search['on']:
             raise gemini.GeminiError('응답 400: Tool use with a response mime type is unsupported')
         assert ('구글 검색' in prompt) == search
         titled.append((start, search, '최근에 부른 곡' in prompt))
         return title_replies[start], 'gemini-test-flash'
-    assert timeout == karaoke_ai.ANSWER_TIMEOUT and not search
+    assert timeout[1] <= karaoke_ai.ANSWER_WAIT_MAX and not search
     if limit_once['on'] and start == 1170:
         limit_once['on'] = False
         raise gemini.GeminiError('한도 초과 (429)')
@@ -221,11 +222,11 @@ except karaoke.KaraokeError:
 search_quota = [{'model': 'm', 'what': '검색 하루 요청 수', 'value': '500', 'retry': None, 'search': True, 'day': True, 'id': 'x'}]
 title_replies[100.0] = {'lyrics': '', 'candidates': [{'title': 'C곡', 'artist': '', 'sure': 'high'}]}
 seen = []
-def search_limited(prompt, schema, temperature=0.2, media=None, timeout=None, search=False):
+def search_limited(prompt, schema, temperature=0.2, media=None, timeout=None, search=False, max_models=None):
     seen.append(search)
     if search:
         raise gemini.GeminiError('한도 초과 (429): ' + gemini.quota_text(search_quota), search_quota)
-    return real_fake(prompt, schema, temperature, media, timeout, search)
+    return real_fake(prompt, schema, temperature, media, timeout, search, max_models)
 gemini.generate_json = search_limited
 karaoke_ai._search.update(on=True, until=0)
 karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 0})
@@ -236,6 +237,20 @@ seen.clear()
 karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 0})
 wait_done(sr)
 assert seen == [False], seen    # 풀릴 때까지 검색 안 씀
+# 어떤 한도인지 알려 주지 않는 429도 검색 쪽이면 잠깐(SEARCH_PAUSE_SECONDS) 검색 안 씀 (곡마다 실패할 검색부터 묻지 않게)
+karaoke_ai._search.update(on=True, until=0)
+seen.clear()
+def unknown_limited(prompt, schema, temperature=0.2, media=None, timeout=None, search=False, max_models=None):
+    seen.append(search)
+    if search:
+        raise gemini.GeminiError('한도 초과 (429)')
+    return real_fake(prompt, schema, temperature, media, timeout, search, max_models)
+gemini.generate_json = unknown_limited
+karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 0})
+wait_done(sr)
+assert seen == [True, False] and not karaoke_ai.search_ok(), (seen, karaoke_ai._search)
+assert time.time() + karaoke_ai.SEARCH_PAUSE_SECONDS - 5 < karaoke_ai._search['until'] < time.time() + karaoke_ai.SEARCH_PAUSE_SECONDS + 5
+assert 'title_error' not in karaoke.session(sr)['ai']
 # 1분 요청 수 한도(검색과 상관없음) → 오류 글에 어떤 한도인지
 rpm = [{'model': 'gemini-3.6-flash', 'what': '1분 요청 수', 'value': '10', 'retry': 33.0, 'search': False, 'day': False, 'id': 'y'}]
 def rpm_limited(*a, **k):
@@ -246,6 +261,12 @@ wait_done(sr)
 assert karaoke.session(sr)['ai']['title_error'] == '무료 한도에 걸렸어요 · 1분 요청 수 (한도 10) — gemini-3.6-flash · 약 34초 뒤 다시 돼요. 풀린 뒤 다시 눌러 주세요.', karaoke.session(sr)['ai']
 gemini.generate_json = real_fake
 karaoke_ai._search.update(on=True, until=0)
+
+# ---- 제목 물을 때 보내는 부분: 긴 곡은 앞 20초 건너뛰고 90초 · 짧은 곡은 덜 건너뜀 / 기다리는 시간은 조각 길이에 맞춰
+assert karaoke_ai.title_clip({'start': 100, 'end': 400}) == (120, 90)
+assert karaoke_ai.title_clip({'start': 100, 'end': 200}) == (110, 90)
+assert karaoke_ai.title_clip({'start': 100, 'end': 150}) == (100, 50)
+assert karaoke_ai.answer_timeout(190) == (10, 79) and karaoke_ai.answer_timeout(1200) == (10, 180) and karaoke_ai.answer_timeout(3600) == (10, 180)
 
 # ---- 곡마다 제목을 묻기 전의 결과 파일: 처음 답의 제목을 짐작으로, '제목 다시 찾기' 권함
 old = make_session(300, [(0, '')])

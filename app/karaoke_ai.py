@@ -7,7 +7,7 @@
   → 녹음 시간으로 옮기고 겹친 것은 하나로 → 앞뒤 MARGIN_SECONDS 넉넉히 (Gemini 시간이 1~2초 틀릴 수 있어서)
 - 결과는 output/karaoke/{id}.ai.json (조각별 답도 저장: 한도에 걸려 멈추면 다시 눌렀을 때 남은 조각부터)
 - 제목은 곡을 찾은 뒤 곡마다 따로 다시 물음 (조각째 들려주며 함께 물으면 2026-12-15 첫 녹음에서 6곡 중 2곡만 맞았음):
-  그 곡만 잘라 보내 가사를 받아쓰게 하고 구글 검색으로 찾게 함 → 후보 3개(제목·가수·확신)와 들린 가사.
+  그 곡의 앞 20초 뒤부터 90초만 잘라 보내 가사를 받아쓰게 하고 구글 검색으로 찾게 함 → 후보 3개(제목·가수·확신)와 들린 가사.
   최근에 부른 곡 제목을 힌트로. 모델이 검색과 JSON 답을 함께 못 하면(400) 검색 없이 (서버가 켜져 있는 동안 기억).
   검색 한도(429)에 걸리면 그 곡부터 검색 없이 이어서, 한도가 풀릴 때까지 검색 안 씀 (하루 한도면 미국 서부 자정까지)
 - 한도에 걸리면 어떤 한도인지(gemini.quota_text) 화면 오류 글과 기록에 남김
@@ -34,16 +34,20 @@ from storage import _db
 CHUNK_SECONDS = 20 * 60
 OVERLAP_SECONDS = 30
 CHUNK_WAIT_SECONDS = 70        # 조각 사이 쉼 (무료 등급 1분 토큰 한도)
-ANSWER_TIMEOUT = (10, 240)     # 20분 소리를 듣고 답하는 데 걸리는 시간
+ANSWER_WAIT_BASE = 60          # 조각을 듣고 답하길 기다리는 시간: 기본 + 소리 길이 비례, 최대 ANSWER_WAIT_MAX
+ANSWER_WAIT_PER_MINUTE = 6     #   (한 모델이 늦으면 다음 모델로 넘어가므로 너무 길게 기다리지 않음. 3분 → 78초, 20분 → 180초)
+ANSWER_WAIT_MAX = 180
 MARGIN_SECONDS = 1.5           # 곡 앞뒤로 남기는 여유
 MIN_CUT_SECONDS = 3.0          # 이보다 짧은 빈 구간은 빼자고 하지 않음
 MIN_SONG_SECONDS = 20.0        # 이보다 짧은 '곡'은 무시 (흥얼거림 등)
 BOUNDARY_NEAR_SECONDS = 8.0    # 이만큼 안에 이미 경계가 있으면 나누기 제안 안 함
 STALE_SECONDS = 2 * 3600       # 이만큼 넘게 '듣는 중'이면 멈춘 것으로
 LABEL = 'AI: 노래 아님'
-TITLE_CLIP_MAX = 6 * 60        # 제목 물을 때 보내는 곡 길이 (처음부터)
+TITLE_CLIP_MAX = 90            # 제목 물을 때 보내는 길이 (가사 두세 줄이면 충분, 짧을수록 답이 빠름)
+TITLE_SKIP_SECONDS = 20        # 곡 앞부분은 건너뛰고 (여유·전주 끝자락), 곡이 짧으면 덜 건너뜀
 TITLE_WAIT_SECONDS = 6         # 곡 사이 쉼 (무료 등급 1분 요청 수)
-TITLE_TIMEOUT = (10, 180)
+TITLE_TIMEOUT = (10, 90)
+SEARCH_PAUSE_SECONDS = 600     # 검색이 한도에 걸렸는데 어떤 한도인지 모르면 이만큼 검색 안 씀
 HINTS_MAX = 40
 ARTIST_MAX = 40
 SURE = ('high', 'mid', 'low')
@@ -156,6 +160,18 @@ def chunks(duration):
     return out
 
 
+def answer_timeout(length):
+    """조각 길이(초) → requests timeout (연결, 답)"""
+    return (10, min(ANSWER_WAIT_MAX, ANSWER_WAIT_BASE + int(length / 60 * ANSWER_WAIT_PER_MINUTE)))
+
+
+def title_clip(song):
+    """곡 → 제목 물을 때 보낼 (시작, 길이): 앞 TITLE_SKIP_SECONDS를 건너뛰고 TITLE_CLIP_MAX만큼 (곡이 짧으면 덜 건너뜀)"""
+    length = song['end'] - song['start']
+    skip = min(TITLE_SKIP_SECONDS, max(0.0, length - TITLE_CLIP_MAX))
+    return round(song['start'] + skip, 2), round(min(length - skip, TITLE_CLIP_MAX), 2)
+
+
 def parse_clock(text):
     """'MM:SS' · 'H:MM:SS' · 'SS.s' → 초. 못 읽으면 None"""
     if isinstance(text, (int, float)):
@@ -189,7 +205,7 @@ def chunk_audio(src, start, length):
 def ask(audio, length):
     """조각 하나 → [{start, end, title}] (조각 기준 초). (곡들, 모델)"""
     data, model = gemini.generate_json(PROMPT.format(length=_clock(length)), SCHEMA, temperature=0.1,
-                                       media=[('audio/aac', audio)], timeout=ANSWER_TIMEOUT)
+                                       media=[('audio/aac', audio)], timeout=answer_timeout(length))
     out = []
     for s in (data.get('songs') if isinstance(data, dict) else None) or []:
         if not isinstance(s, dict):
@@ -217,8 +233,10 @@ def ask_title(audio, hints, wrong=None):
         hint += WRONG_TEXT.format(titles=', '.join(wrong))
     for search in ((True, False) if search_ok() else (False,)):
         try:
+            # 검색은 한도에 잘 걸려서 첫 모델에만 묻고, 안 되면 바로 검색 없이 (모델마다 실패를 기다리지 않게)
             data, _ = gemini.generate_json(TITLE_PROMPT.format(how=HOW_SEARCH if search else HOW_PLAIN) + hint, TITLE_SCHEMA,
-                                           temperature=0.4 if wrong else 0.1, media=[('audio/aac', audio)], timeout=TITLE_TIMEOUT, search=search)
+                                           temperature=0.4 if wrong else 0.1, media=[('audio/aac', audio)], timeout=TITLE_TIMEOUT, search=search,
+                                           max_models=1 if search else None)
             break
         except gemini.GeminiError as e:
             if search and '응답 400' in str(e):
@@ -226,9 +244,10 @@ def ask_title(audio, hints, wrong=None):
                 log_msg(f"[노래] AI 제목: 검색과 JSON 답을 함께 못 함 → 검색 없이 ({str(e)[:80]})", "WARN")
                 continue
             if search and '429' in str(e) and (not e.quotas or any(q['search'] for q in e.quotas)):
-                # 검색 한도 (또는 무엇인지 모름) → 검색 없이 이 곡부터. 검색 한도면 풀릴 때까지 검색 안 씀
-                if any(q['search'] for q in e.quotas):
-                    _search['until'] = time.time() + _search_wait(e.quotas)
+                # 검색 한도 (또는 무엇인지 모름) → 검색 없이 이 곡부터. 검색 한도면 풀릴 때까지, 모르면 SEARCH_PAUSE_SECONDS 검색 안 씀
+                # (모를 때도 쉬지 않으면 곡마다 실패할 검색부터 물어 곡당 1분 넘게 늦어짐, 2026-12-16 녹음 39)
+                wait = _search_wait(e.quotas) if any(q['search'] for q in e.quotas) else SEARCH_PAUSE_SECONDS
+                _search['until'] = time.time() + wait
                 log_msg(f"[노래] AI 제목: {e} → 검색 없이", "WARN")
                 continue
             raise
@@ -341,7 +360,9 @@ def run(sid, titles_only=False):
                     continue
                 if asked:
                     time.sleep(CHUNK_WAIT_SECONDS)
+                t0 = time.time()
                 found, model = ask(chunk_audio(src[0], off, length), length)
+                log_msg(f"[노래] AI 곡 찾기 {sid} 조각 {i + 1}/{len(plan)}: {len(found)}곡, {time.time() - t0:.0f}초 ({model})")
                 asked += 1
                 got[str(i)] = {'at': off, 'songs': found}
                 data.update(chunks=got, done=len(got), total=len(plan), model=model)
@@ -360,7 +381,9 @@ def run(sid, titles_only=False):
                 continue
             if asked:
                 time.sleep(TITLE_WAIT_SECONDS)
-            titles[str(i)] = ask_title(chunk_audio(src[0], s['start'], min(s['end'] - s['start'], TITLE_CLIP_MAX)), hints)
+            t0 = time.time()
+            titles[str(i)] = ask_title(chunk_audio(src[0], *title_clip(s)), hints)
+            log_msg(f"[노래] AI 제목 {sid} {i + 1}/{len(songs)}번째 곡: {[c['title'] for c in titles[str(i)]['candidates']]}, {time.time() - t0:.0f}초")
             asked += 1
             data.update(titles=titles, done=data['done'] + 1)
             _write(sid, data)
@@ -413,7 +436,7 @@ def _retitle_run(sid, k):
         src = karaoke.audio_file(sid)
         if not src:
             raise karaoke.KaraokeError('녹음 파일이 없어요.')
-        got = ask_title(chunk_audio(src[0], s['start'], min(s['end'] - s['start'], TITLE_CLIP_MAX)), hints, wrong)
+        got = ask_title(chunk_audio(src[0], *title_clip(s)), hints, wrong)
         data = _read(sid) or {}
         data.setdefault('titles', {})[str(k)] = got
         data.setdefault('wrong', {})[str(k)] = wrong

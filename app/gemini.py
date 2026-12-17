@@ -18,7 +18,7 @@ import time
 
 import requests
 
-from config import GEMINI_API_KEY, GEMINI_MODEL
+from config import GEMINI_API_KEY, GEMINI_MODEL, log_msg
 
 API = 'https://generativelanguage.googleapis.com/v1beta'
 TIMEOUT = (10, 60)           # 모델 목록
@@ -147,10 +147,11 @@ def _error_text(res):
         return res.text[:150]
 
 
-def generate_json(prompt, schema, temperature=0.2, media=None, timeout=None, search=False):
+def generate_json(prompt, schema, temperature=0.2, media=None, timeout=None, search=False, max_models=None):
     """프롬프트를 보내 schema 모양의 JSON 답을 받음. (답, 쓴 모델). 모든 후보가 실패하면 마지막 오류로 GeminiError.
     media: [(mime, bytes)] 함께 보낼 파일 (소리 등) · timeout: 답 기다리는 시간 (기본 ANSWER_TIMEOUT)
-    search: 구글 검색을 쓰게 함 (google_search 도구). 모델이 검색과 JSON 답을 함께 못 하면 응답 400 → 부르는 쪽이 search 없이 다시"""
+    search: 구글 검색을 쓰게 함 (google_search 도구). 모델이 검색과 JSON 답을 함께 못 하면 응답 400 → 부르는 쪽이 search 없이 다시
+    max_models: 후보 모델을 이만큼까지만 (기본 TRY_MODELS)"""
     if not configured():
         raise GeminiError('GEMINI_API_KEY 없음')
     parts = [{'inline_data': {'mime_type': mime, 'data': base64.b64encode(data).decode('ascii')}} for mime, data in (media or [])]
@@ -162,13 +163,14 @@ def generate_json(prompt, schema, temperature=0.2, media=None, timeout=None, sea
         req['tools'] = [{'google_search': {}}]
     body = json.dumps(req, ensure_ascii=False).encode('utf-8')
     error, quotas = None, []
-    for name in models()[:TRY_MODELS]:
+    for name in models()[:min(TRY_MODELS, max_models or TRY_MODELS)]:
         for attempt in (1, 2):
             try:
                 res = requests.post(f'{API}/models/{name}:generateContent', data=body, headers=_headers(), timeout=timeout or ANSWER_TIMEOUT)
             except (requests.Timeout, requests.ConnectionError) as e:
                 # 늦거나 끊기면 같은 모델로 다시 기다리지 않고 다음 모델로
                 error, res = GeminiError(f'{name} 답이 늦거나 끊김 ({type(e).__name__})'), None
+                log_msg(f"[Gemini] {name} 답이 늦거나 끊김 ({type(e).__name__}) → 다음 모델", "WARN")
                 break
             if res.status_code == 200:
                 return _answer(res.json()), name
