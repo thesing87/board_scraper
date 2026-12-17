@@ -209,6 +209,26 @@ def _station_stat(counts):
     return FREE if counts['free'] else IN_USE if counts['busy'] else '9'
 
 
+UNIT_KEYS = ('type', 'output', 'location')
+
+
+def _units(briefs):
+    """충전소 전체의 충전기마다 바뀌지 않는 정보 {충전기ID: {종류, 출력, 설치 위치}}"""
+    return {b['chger_id']: {k: b[k] for k in UNIT_KEYS} for b in briefs}
+
+
+def _station_rows(w, s):
+    """화면용: 충전소 전체 안의 충전기마다 번호·상태·종류·출력·설치 위치·ID (번호 순)"""
+    units, subs = w.get('units') or {}, s.get('chargers') or {}
+    rows = []
+    for cid in sorted(set(units) | set(subs)):
+        sub, u = subs.get(cid, {}), units.get(cid, {})
+        rows.append({'chger_id': cid, 'code': f"{w['stat_id']}-{cid}", 'stat': sub.get('stat'),
+                     'stat_name': STAT_NAMES.get(sub.get('stat') or '', '확인 전'), 'now_tsdt': sub.get('now_tsdt') or '',
+                     'freed_at': sub.get('freed_at'), **{k: u.get(k, '') for k in UNIT_KEYS}})
+    return rows
+
+
 def overview():
     """화면용: 등록한 충전기(또는 충전소 전체)마다 정보 + 지금 상태"""
     st = states()
@@ -220,7 +240,8 @@ def overview():
             counts = station_counts(s)
             stat = _station_stat(counts)
             row.update(counts, stat=stat, now_tsdt='', stat_upd='',
-                       stat_name=f"빈 충전기 {counts['free']}/{counts['total']}대" if counts['total'] else '확인 전')
+                       stat_name=f"빈 충전기 {counts['free']}/{counts['total']}대" if counts['total'] else '확인 전',
+                       chargers=_station_rows(w, s))
         else:
             row.update(stat=s.get('stat'), stat_name=STAT_NAMES.get(s.get('stat') or '', '확인 전'),
                        now_tsdt=s.get('now_tsdt') or '', stat_upd=s.get('stat_upd') or '')
@@ -260,7 +281,7 @@ def add(stat_id, chger_id, zscode, get=None):
         wid = f'{stat_id}-all'
         watch = {'id': wid, 'kind': 'station', 'stat_id': stat_id, 'chger_id': '', 'zscode': zscode, 'name': briefs[0]['name'],
                  'addr': briefs[0]['addr'], 'type': _type_summary(briefs), 'output': '', 'on': False, 'once': True,
-                 **_info(briefs)}
+                 **_info(briefs), 'units': _units(briefs)}
         state = {'chargers': {b['chger_id']: _observe(None, i, now)[0] for b, i in zip(briefs, items)},
                  'checked_at': now, 'checked_ts': time.time(), 'error': None, 'err': 0}
     else:
@@ -453,8 +474,11 @@ def tick(now_ts=None, send=None, get=None):
             mine = [] if err else [i for i in items if i.get('statId') == w['stat_id']
                                    and (is_station(w) or _same_id(i.get('chgerId'), w['chger_id']))]
             if mine:
-                info = _info([_brief(i) for i in mine])
-                if any(w.get(k, '') != v for k, v in info.items()):
+                briefs = [_brief(i) for i in mine]
+                info = _info(briefs)
+                if is_station(w):
+                    info.update(units=_units(briefs), type=_type_summary(briefs))
+                if any(w.get(k, '' if k != 'units' else {}) != v for k, v in info.items()):
                     w.update(info)
                     infos[w['id']] = info
             if is_station(w):

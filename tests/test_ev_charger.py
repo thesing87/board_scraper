@@ -164,6 +164,15 @@ ov = ev_charger.add('ME000001', 'all', '11680', get=get)
 w = ov['watches'][0]
 assert w['id'] == 'ME000001-all' and w['kind'] == 'station' and (w['free'], w['busy'], w['total']) == (1, 1, 2) and w['stat'] == '2', w
 assert w['type'] == 'DC콤보 2', w['type']
+# 충전소 전체 안의 충전기 하나씩: 번호·상태·종류·출력·설치 위치·ID
+rows = w['chargers']
+assert [(r['chger_id'], r['stat'], r['type'], r['output'], r['location'], r['code']) for r in rows] == [
+    ('01', '3', 'DC콤보', '100', '지하 1층', 'ME000001-01'), ('02', '2', 'DC콤보', '100', '지하 1층', 'ME000001-02')], rows
+# 예전에 등록해 충전기별 정보(units)가 없어도 상태는 보이고, 다음 확인 때 채워짐
+ws = ev_charger.watches(); ws[0].pop('units'); ev_charger._store(ev_charger.WATCH_KEY, ws)
+assert [(r['chger_id'], r['type']) for r in ev_charger.overview()['watches'][0]['chargers']] == [('01', ''), ('02', '')]
+tick(600)
+assert ev_charger.overview()['watches'][0]['chargers'][1]['type'] == 'DC콤보'
 try:
     ev_charger.add('ME000001', '', '11680', get=get); raise AssertionError('같은 충전소 전체 두 번')
 except ev_charger.ChargerError:

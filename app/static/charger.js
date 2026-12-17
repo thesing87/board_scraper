@@ -65,6 +65,27 @@ function minutesSince(ts) {
 
 const dur = min => min < 60 ? `${min}분` : `${Math.floor(min / 60)}시간 ${min % 60}분`;
 
+// 충전소 전체: 안의 충전기마다 번호·상태·종류·출력·설치 위치·ID (펼쳐 보기, 1분마다 새로 그려도 펼친 것은 그대로)
+const openUnits = new Set();
+const UNIT_TEXT = { '1': '통신이상', '2': '비어 있음', '3': '사용 중', '4': '운영중지', '5': '점검중', '9': '상태미확인' };
+function unitsHtml(w) {
+    const list = w.kind === 'station' ? (w.chargers || []) : [];
+    if (!list.length) return '';
+    return `<details class="units" data-units="${esc(w.id)}"${openUnits.has(w.id) ? ' open' : ''}>
+        <summary>충전기 ${list.length}대 하나씩 보기</summary>
+        ${list.map(c => {
+            const used = c.stat === '3' ? minutesSince(c.now_tsdt) : null;
+            const when = used != null && used < 48 * 60 ? `${dur(used)}째 사용 중`
+                : c.stat === '2' && c.freed_at ? `${c.freed_at.slice(5, 16).replace('-', '/')}에 비었음` : '';
+            return `<div class="unit">
+                <span class="unit-main"><b>${esc(c.chger_id)}번</b> ${esc([c.type, c.output && `${c.output}kW`, c.location].filter(Boolean).join(' · '))}
+                    <span class="unit-sub"><span class="mono">ID ${esc(c.code)}</span>${when ? ` · ${esc(when)}` : ''}</span></span>
+                <span class="badge ${BADGE[c.stat] || 'is-unknown'}">${esc(UNIT_TEXT[c.stat] || c.stat_name)}</span>
+            </div>`;
+        }).join('')}
+    </details>`;
+}
+
 function note(w) {
     const parts = [];
     if (w.stat === '3') {
@@ -96,6 +117,7 @@ function renderWatches(d) {
             ${infoHtml(w, w.code, 'watch-info')}
             ${w.error ? `<div class="watch-note is-error">${esc(w.error)}</div>` : ''}
             <div class="watch-note">${esc(note(w))}</div>
+            ${unitsHtml(w)}
             <div class="watch-ctrl">
                 <label class="switch"><input type="checkbox" data-set="on" ${w.on ? 'checked' : ''}>빈자리 알림</label>
                 <label class="switch"><input type="checkbox" data-set="once" ${w.once ? 'checked' : ''}>한 번만</label>
@@ -131,6 +153,12 @@ $('watch-list').addEventListener('change', async e => {
         alert(err.message);
     }
 });
+
+// 'toggle'은 위로 전달되지 않아 capture로 받음
+$('watch-list').addEventListener('toggle', e => {
+    const d = e.target.closest && e.target.closest('details[data-units]');
+    if (d) d.open ? openUnits.add(d.dataset.units) : openUnits.delete(d.dataset.units);
+}, true);
 
 $('watch-list').addEventListener('click', async e => {
     const btn = e.target.closest('[data-del]');
