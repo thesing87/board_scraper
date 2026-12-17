@@ -4,6 +4,7 @@
 → 뒤로가기(ledgerBack)로 창 닫기 → 휴대폰 폭 → 예전 앱(calendarSave 없음)은 '＋ 일정' 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import board_admin
 import common  # noqa: F401  (경로)
 import tempfile, threading, socket, time, json
 from datetime import date
@@ -57,6 +58,7 @@ o = Options()
 for a in ['--headless=new', '--window-size=1280,900']:
     o.add_argument(a)
 d = Chrome(options=o)
+board_admin(d, BASE)   # 대시보드·통계 등은 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
 js = d.execute_script
 vis = lambda i: js(f"const e = document.getElementById('{i}'); return !!e && !e.hidden && e.offsetHeight > 0")
 txt = lambda i: js(f"return document.getElementById('{i}').textContent.replace(/\\s+/g, ' ').trim()")

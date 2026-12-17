@@ -623,12 +623,24 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     # 로그인해야 쓰는 키워드 게시판 GET 주소 (관리자만: 수집 상태·FM키워드 줄·에펨 보관함)
     BOARD_GET_PATHS = ('/api/dashboard', '/api/popular', '/api/stats', '/api/state', '/api/posts', '/api/locate')
     BOARD_ADMIN_GET_PATHS = ('/api/status', '/api/fm-links', '/api/fm-found', '/api/fm-archive')
+    # 로그인(관리자 또는 허락받은 손님)해야 들어오는 화면: 대시보드와 따로 로그인하지 않는 화면들.
+    # 로그인 전이면 키워드 게시판 로그인 창(/board/?next=화면)으로 보내고, 로그인하면 그 화면으로 돌아감 (app-admin.js gateNext)
+    SITE_LOCKED_PAGES = ('/', '/memes/', '/apt/', '/ev/', '/stats/', '/games/', '/games/sudoku/')
+    # 그 화면들이 쓰는 데이터 (로그인 전이면 401)
+    SITE_GET_PATHS = ('/api/memes', '/api/community-best', '/api/community-preview', '/api/community-image',
+                      '/api/apt', '/api/apt/detail', '/api/apt/lookup')
 
     def do_GET(self):
         parsed = urlparse(self.path)
         pure_path = parsed.path
         query = parse_qs(parsed.query)
         log_msg(f"[API] GET {pure_path} ({client_ip(self.client_address[0], self.headers)})", "DEBUG")
+
+        if pure_path in self.SITE_LOCKED_PAGES and not self._board_viewer():
+            self._send_body(302, b'', 'text/plain; charset=utf-8', {'Location': '/board/?next=' + quote(pure_path)})
+            return
+        if pure_path in self.SITE_GET_PATHS and not self._board_access():
+            return
 
         viewer = None
         if pure_path in self.BOARD_GET_PATHS or pure_path in self.BOARD_ADMIN_GET_PATHS or pure_path.startswith(IMAGE_URL_PREFIX):

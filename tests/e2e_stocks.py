@@ -5,7 +5,7 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
-from common import shot_dir
+from common import shot_dir, board_admin
 import time
 import test_stocks as T   # 서버·가짜 토스 (끝까지 돌면서 시험도 한 번 지나감)
 from selenium.webdriver import Chrome
@@ -381,6 +381,7 @@ try:
         assert T.call('/api/ledger/stocks', {'action': 'add', 'broker': '키움증권', 'symbol': sym, 'quantity': q, 'avg_price': a}, T.admin)[0] == 200
     stocks.clear_cache()
     d.delete_all_cookies()
+    board_admin(d, BASE)   # 대시보드는 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
     d.get(BASE + '/')
     wait(lambda: vis('card-stocks') and '총 평가금액' in txt('stocks-body'))
     total = f"{round(stocks.state()['totals']['value']):,}원"
@@ -425,6 +426,7 @@ try:
     # 관리자 키가 없는 기기에서는 카드 없음
     js("localStorage.removeItem('admin_token')")
     d.delete_all_cookies()
+    board_admin(d, BASE)   # 대시보드는 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
     d.get(BASE + '/'); time.sleep(2)
     assert not vis('card-stocks')
     print('E2E STOCKS OK')

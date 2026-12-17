@@ -2,7 +2,7 @@
 요약(직전 대비·최고가 대비)·상세 조회, 관리 요청"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT
+from common import ROOT, board_admin
 import tempfile, threading, json, socket, urllib.request, urllib.error
 from datetime import date, timedelta
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='',
@@ -129,6 +129,9 @@ with socket.socket() as sock:
     port = sock.getsockname()[1]
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+# 실거래가 화면·데이터는 로그인해야 보므로 관리자 쿠키를 넣어 둠 (로그인 전 막힘은 test_board_access.py)
+board_admin()
+
 def get(path):
     try:
         with urllib.request.urlopen(f'http://127.0.0.1:{port}{path}') as r:

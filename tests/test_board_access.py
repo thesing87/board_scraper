@@ -191,8 +191,36 @@ code, body, set_cookie = call('POST', '/api/board/session', {'action': 'logout'}
 assert code == 200 and 'Max-Age=0' in set_cookie
 assert get('/api/state', second)[0] == 401
 print('CLEANUP OK')
+code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'second', 'password': 'pw3456'})
+second2 = cookie_of(set_cookie)
+
+# 7-1) 대시보드와 따로 로그인하지 않는 화면은 로그인 전이면 로그인 창으로 보내고, 그 데이터도 주지 않음.
+#      관리자·허락받은 손님은 들어오고, 게시판 로그인 창 자체와 따로 로그인하는 화면(가계부 등)은 그대로
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+no_redirect = urllib.request.build_opener(NoRedirect)
+
+def page(path, cookie=None):
+    req = urllib.request.Request(f'http://127.0.0.1:{port}{path}', headers={'Cookie': cookie} if cookie else {})
+    try:
+        with no_redirect.open(req) as res:
+            return res.status, ''
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get('Location') or ''
+
+for path in web_server.KeywordAPIServer.SITE_LOCKED_PAGES:
+    assert page(path) == (302, '/board/?next=' + path), (path, page(path))
+    assert page(path, admin)[0] == 200, path
+    assert page(path, second2)[0] == 200, path
+for path in ('/board/', '/ledger/', '/yeye/', '/comics/', '/dashboard.js', '/nav.js', '/manifest.webmanifest'):
+    assert page(path)[0] == 200, path
+for path in web_server.KeywordAPIServer.SITE_GET_PATHS:
+    assert get(path)[0] == 401, path
+assert get('/api/apt', admin)[0] == 200 and get('/api/apt', second2)[0] == 200
+print('SITE LOCK OK')
 
 # 8) 관리자 암호가 없으면(관리 기능 꺼짐) 막을 수 없으니 예전처럼 누구나
 web_server.ADMIN_API_ENABLED = False
-assert get('/api/state')[0] == 200
+assert get('/api/state')[0] == 200 and page('/')[0] == 200
 print('OPEN WITHOUT ADMIN PASSWORD OK')

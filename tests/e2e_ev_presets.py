@@ -1,5 +1,6 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import board_admin
 from common import ROOT
 import tempfile, threading, time, socket, json, urllib.request, urllib.error
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
@@ -44,6 +45,7 @@ o = Options()
 for a in ['--headless=new', '--window-size=1280,1000']:
     o.add_argument(a)
 d = Chrome(options=o)
+board_admin(d, BASE)   # 대시보드·통계 등은 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
 js = d.execute_script
 text = lambda i: js(f"return document.getElementById('{i}').textContent")
 # 숨김은 속성뿐 아니라 실제로 화면에서 안 보이는지까지

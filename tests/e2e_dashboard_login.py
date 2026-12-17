@@ -5,11 +5,12 @@ import tempfile, threading, time, socket
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server, system_status
+import storage, web_server, system_status, board_access
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
-# 대시보드 관리자 로그인: 로그인하면 카드·만화 메뉴와 카드 혜택·NAS 상태 카드가 보이고, 로그아웃하면 다시 숨김
+# 대시보드 로그인: 로그인 전에는 대시보드 대신 로그인 창(/board/?next=/)이 뜨고, 관리자로 로그인하면 대시보드로 돌아와
+# 카드·만화 메뉴와 NAS 상태 카드가 보임. 로그아웃하면 다시 로그인 창. 허락받은 손님도 로그인하면 원래 가려던 화면으로
 # (이 시험 PC에는 /proc이 없을 수 있어 NAS 값은 흉내냄)
 _proc = {'/proc/stat': 'cpu  100 0 100 800 0 0 0\n',
          '/proc/meminfo': 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\nSwapTotal: 1000 kB\nSwapFree: 1000 kB\n',
@@ -32,27 +33,18 @@ js = d.execute_script
 navs = lambda: js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
 visible = lambda i: js(f"const e = document.getElementById('{i}'); return !!e && !e.hidden && e.offsetHeight > 0")
 try:
+    # 로그인 전: 대시보드 대신 로그인 창
     d.get(BASE + '/'); time.sleep(1.5)
-    assert not visible('card-system') and 'card' not in navs() and 'comics' not in navs()
-    assert js("return document.getElementById('admin-label').textContent") == '로그인'
-    assert not visible('login-modal')
-    js("document.getElementById('admin-btn').click()")
-    assert visible('login-modal') and js("return document.activeElement.id") == 'login-password'
-    # 빈 암호는 보내지 않음, 틀린 암호는 안내
-    js("document.getElementById('login-form').requestSubmit()")
-    assert visible('login-modal')
-    js("document.getElementById('login-password').value = '틀림'; document.getElementById('login-form').requestSubmit()"); time.sleep(1)
+    assert d.current_url == BASE + '/board/?next=/', d.current_url
+    assert visible('board-gate') and js("return document.getElementById('board-gate-title').textContent") == '로그인'
+    # 관리자 로그인: 틀린 암호는 안내, 맞으면 대시보드로 돌아옴
+    js("document.querySelector('#board-gate [data-action=open-login]').click()")
+    assert visible('login')
+    js("document.getElementById('admin-pwd-input').value = '틀림'; document.getElementById('login-form').requestSubmit()"); time.sleep(1)
     assert js("return document.getElementById('login-error').textContent"), 'no error'
     web_server._clear_auth_failures('127.0.0.1')
-    # 취소·Esc로 닫힘
-    js("document.getElementById('login-cancel').click()")
-    assert not visible('login-modal')
-    js("document.getElementById('admin-btn').click()")
-    js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
-    assert not visible('login-modal')
-    # 로그인
-    js("document.getElementById('admin-btn').click()")
-    js("document.getElementById('login-password').value = 'Secr3t!'; document.getElementById('login-form').requestSubmit()"); time.sleep(2.5)
+    js("document.getElementById('admin-pwd-input').value = 'Secr3t!'; document.getElementById('login-form').requestSubmit()"); time.sleep(2.5)
+    assert d.current_url == BASE + '/', d.current_url
     assert js("return localStorage.getItem('admin_token')") == web_server.ADMIN_TOKEN
     assert 'card' in navs() and 'comics' in navs(), navs()
     assert visible('card-system')
@@ -61,19 +53,45 @@ try:
     assert '켜진 지 2시간' in js("return document.getElementById('system-sub').textContent") or '확인 필요' in js("return document.getElementById('system-sub').textContent")
     assert js("return document.getElementById('admin-label').textContent") == '관리자'
     print('LOGIN OK')
-    # 로그아웃 (확인 창)
+    # 로그아웃 (확인 창) → 다시 로그인 창
     js("document.getElementById('admin-btn').click()")
     d.switch_to.alert.dismiss()
     assert js("return localStorage.getItem('admin_token')")
     js("document.getElementById('admin-btn').click()")
     d.switch_to.alert.accept(); time.sleep(2)
     assert not js("return localStorage.getItem('admin_token')")
-    assert not visible('card-system') and 'card' not in navs()
+    assert d.current_url == BASE + '/board/?next=/', d.current_url
+    print('LOGOUT OK')
+    # 예전에 로그인한 기기(로그인 키만 있고 쿠키는 없음): 로그인 창에서 쿠키를 받아 대시보드로 바로 돌아감
+    js(f"localStorage.setItem('admin_token', '{web_server.ADMIN_TOKEN}')")
+    d.delete_all_cookies()
+    d.get(BASE + '/'); time.sleep(2.5)
+    assert d.current_url == BASE + '/', d.current_url
+    assert visible('card-system')
+    print('OLD DEVICE OK')
+    # 허락받은 손님: 가려던 화면(유지비)에서 로그인 창 → 로그인하면 그 화면으로. 대시보드에 관리자 카드는 없음
+    js("localStorage.clear()")
+    d.delete_all_cookies()
+    board_access.signup('guest1', '손님', 'pw1234')
+    board_access.approve(board_access.people()['pending'][0]['id'], [])
+    d.get(BASE + '/ev/'); time.sleep(1.5)
+    assert d.current_url == BASE + '/board/?next=/ev/', d.current_url
+    js("document.getElementById('board-gate-id').value = 'guest1'; document.getElementById('board-gate-pwd').value = 'pw1234';"
+       "document.getElementById('board-gate-form').requestSubmit()"); time.sleep(2)
+    assert d.current_url == BASE + '/ev/', d.current_url
+    d.get(BASE + '/'); time.sleep(1.5)
+    assert d.current_url == BASE + '/' and not visible('card-system') and 'card' not in navs()
+    assert js("return document.getElementById('admin-label').textContent") == '로그인'
+    # 다른 사이트 주소는 next로 받지 않음
+    d.get(BASE + '/board/?next=//example.com/'); time.sleep(1.5)
+    assert d.current_url.startswith(BASE + '/board/'), d.current_url
+    print('MEMBER OK')
     # 휴대폰: 아이콘 버튼, 넘침 없음
+    d.get(BASE + '/'); time.sleep(1.5)
     d.set_window_size(390, 844); time.sleep(.5)
     assert js("return document.getElementById('admin-btn').getBoundingClientRect().width") < 40
     assert js("return document.documentElement.scrollWidth <= innerWidth")
-    print('LOGOUT MOBILE OK')
+    print('MOBILE OK')
 finally:
     d.quit()
     srv.shutdown()

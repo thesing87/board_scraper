@@ -741,7 +741,7 @@ async function submitLogin() {
         storageSet(localStorage, ADMIN_TOKEN_KEY, data.token);
         input.value = '';
         // 게시판 로그인 창에서 관리자로 들어오면 (서버가 쿠키를 줬으니) 화면을 다시 읽어 모든 게시판을 봄
-        if (boardGateOpen()) { location.reload(); return; }
+        if (boardGateOpen()) { afterGateLogin(); return; }
         closeLogin();
         updateAdminUI();
         setSettingsOpen(true);
@@ -828,6 +828,20 @@ async function setPopularMin(input) {
 // 손님은 보기만 해요: 안 읽은 글·새 댓글·보관함 보기와 별표는 숨겨요 (읽음·보관 기록은 관리자 것 하나라서)
 app.viewer = null;
 
+// 대시보드 등 로그인해야 들어오는 화면에서 보내졌으면 ?next=그 화면 (web_server.py SITE_LOCKED_PAGES).
+// 이 사이트 안의 주소만 받음 (다른 사이트로 보내는 데 쓰이지 않게)
+function gateNext() {
+    const next = new URLSearchParams(location.search).get('next') || '';
+    return /^\/[a-z0-9_\/-]*$/i.test(next) && !next.startsWith('//') ? next : '';
+}
+
+// 로그인했으면 원래 가려던 화면으로, 없으면 게시판을 다시 읽음
+function afterGateLogin() {
+    const next = gateNext();
+    if (next) location.replace(next);
+    else location.reload();
+}
+
 async function boardSessionRequest(body) {
     const res = await fetch('/api/board/session', {
         method: 'POST', credentials: 'same-origin',
@@ -852,6 +866,11 @@ async function ensureBoardSession() {
     }
     if (!me.role) {
         showBoardGate();
+        return false;
+    }
+    // 이미 로그인(관리자 기기는 방금 쿠키를 받음)했는데 다른 화면에서 보내졌으면 그 화면으로 돌아감
+    if (gateNext()) {
+        location.replace(gateNext());
         return false;
     }
     applyViewer(me);
@@ -886,6 +905,11 @@ function showBoardGate(message) {
     const gate = document.getElementById('board-gate');
     if (!gate.hidden && !message) return;
     gate.hidden = false;
+    if (gateNext()) {
+        // 대시보드 등에서 보내졌을 때: 게시판만이 아니라 사이트 전체 로그인
+        document.getElementById('board-gate-title').textContent = '로그인';
+        document.getElementById('board-gate-hint').textContent = '로그인해야 볼 수 있어요. 관리자가 허락한 사람만 들어올 수 있어요.';
+    }
     showGateView('login');
     showGateError('board-gate-error', message);
 }
@@ -918,7 +942,7 @@ async function submitBoardLogin() {
                 remember: document.getElementById('board-gate-remember').checked
             });
             if (!data.success) { showGateError('board-gate-error', data.message); return; }
-            location.reload();
+            afterGateLogin();
         } catch (e) {
             showGateError('board-gate-error', '요청 중 오류가 발생했어요.');
         }

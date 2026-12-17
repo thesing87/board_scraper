@@ -5,6 +5,7 @@
 """
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import board_admin
 from common import ROOT, TESTS_DIR
 import tempfile, threading, time, socket, json, shutil, urllib.request, urllib.error, urllib.parse
 
@@ -186,6 +187,7 @@ o = Options()
 for a in ['--headless=new', '--window-size=1280,900', '--autoplay-policy=no-user-gesture-required', '--mute-audio']:
     o.add_argument(a)
 d = Chrome(options=o)
+board_admin(d, BASE)   # 대시보드·통계 등은 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
 js = d.execute_script
 try:
     # 관리자 기기가 아니면 메뉴에 없고, 페이지로 바로 오면 로그인 화면

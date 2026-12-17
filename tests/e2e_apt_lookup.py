@@ -3,6 +3,7 @@
 찾아보기가 닫히고 관심 단지 목록에 나타남. 이미 있는 단지는 '관심 단지에 있어요'와 남은 면적. 휴대폰 폭에서 가로로 넘치지 않음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import board_admin
 import common  # noqa: F401  (경로)
 import tempfile, threading, socket, time
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', APT_API_KEY='test-key')
@@ -42,6 +43,7 @@ o = Options()
 for a in ['--headless=new', '--window-size=1280,900']:
     o.add_argument(a)
 d = Chrome(options=o)
+board_admin(d, BASE)   # 대시보드·통계 등은 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
 js = d.execute_script
 txt = lambda sel: js("const e = document.querySelector(arguments[0]); return e ? e.textContent.replace(/\\s+/g, ' ').trim() : null", sel)
 def wait(cond, what, timeout=8):

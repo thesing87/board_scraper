@@ -131,12 +131,12 @@ try:
     assert not visible('#board-gate') and sorted(titles()) == ['비밀 글', '캐스퍼 글'], titles()
     print('OLD ADMIN DEVICE OK')
 
-    # 5) 대시보드: 로그인 전이면 게시판 카드에 안내, 인기글·통계 카드는 숨김
+    # 5) 대시보드: 로그인 전이면 대시보드 대신 로그인 창 (로그인하면 대시보드로, e2e_dashboard_login.py)
     d.delete_all_cookies()
     js("localStorage.removeItem('admin_token')")
     d.get(BASE + '/'); time.sleep(2)
-    assert '로그인' in js("return document.getElementById('board-sub').textContent")
-    assert not visible('#card-popular') and not visible('#card-stats')
+    assert d.current_url == BASE + '/board/?next=/' and visible('#board-gate'), d.current_url
+    assert js("return document.getElementById('board-gate-title').textContent") == '로그인'
     d.save_screenshot(os.path.join(shots, '4-dashboard.png'))
     print('DASHBOARD OK')
 finally:

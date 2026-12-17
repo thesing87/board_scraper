@@ -2,6 +2,7 @@
 메모 열기(읽음·체크·다시 알림·끝냄·지우기) → 지난 메모 → 설정(앱 안: 메모 알림 세 가지, 보관 일수, 홈 카드) → 휴대폰 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import board_admin
 import common  # noqa: F401  (경로)
 import tempfile, threading, socket, time
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
@@ -30,6 +31,7 @@ o = Options()
 for a in ['--headless=new', '--window-size=420,900']:
     o.add_argument(a)
 d = Chrome(options=o)
+board_admin(d, BASE)   # 대시보드·통계 등은 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
 js = d.execute_script
 vis = lambda i: js(f"const e = document.getElementById('{i}'); return !!e && !e.hidden && e.offsetHeight > 0")
 txt = lambda i: js(f"return document.getElementById('{i}').textContent.replace(/\\s+/g, ' ').trim()")
