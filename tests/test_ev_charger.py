@@ -153,6 +153,36 @@ assert [w['id'] for w in ov['watches']] == ['ME000001-01', 'ME000001-02']
 assert 'ME000002-01' not in ev_charger.states()
 print('여러 충전기 OK')
 
+# ---- 충전소 전체: 충전기를 모두 따로 보고 한 대라도 3 → 2면 알림 (몇 번·빈 대수), 한 번만이면 꺼짐
+ev_charger.remove('ME000001-01'); ev_charger.remove('ME000001-02')
+set_stat('ME000001', '01', '3'); set_stat('ME000001', '02', '2')
+ov = ev_charger.add('ME000001', 'all', '11680', get=get)
+w = ov['watches'][0]
+assert w['id'] == 'ME000001-all' and w['kind'] == 'station' and (w['free'], w['busy'], w['total']) == (1, 1, 2) and w['stat'] == '2', w
+assert w['type'] == 'DC콤보 2', w['type']
+try:
+    ev_charger.add('ME000001', '', '11680', get=get); raise AssertionError('같은 충전소 전체 두 번')
+except ev_charger.ChargerError:
+    pass
+ev_charger.add('ME000001', '01', '11680', get=get)   # 전체와 한 대는 따로 등록 가능
+ev_charger.remove('ME000001-01')
+ev_charger.update('ME000001-all', {'on': True, 'once': True})
+set_stat('ME000001', '02', '3')
+assert tick(1) == [], '모두 사용 중이 되어도 알림 없음'
+assert ev_charger.overview()['watches'][0]['stat'] == '3'
+set_stat('ME000001', '01', '1')
+assert tick(120) == [], '충전소 전체는 통신이상 알림을 보내지 않음'
+set_stat('ME000001', '01', '2')
+out = tick(120)
+assert len(out) == 1 and '01번' in out[0] and '1/2대' in out[0] and '한 번만' in out[0], out
+assert ev_charger.overview()['watches'][0]['on'] is False
+for bad in (('ME000001', 'x', '11680'), ('ME000009', 'all', '11680')):
+    try:
+        ev_charger.add(*bad, get=get); raise AssertionError(bad)
+    except ev_charger.ChargerError:
+        pass
+print('충전소 전체 OK')
+
 # ---- 인증키가 없으면 아무것도 안 함
 ev_charger.EV_CHARGER_API_KEY = ''
 calls.clear()

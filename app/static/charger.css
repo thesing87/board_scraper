@@ -65,8 +65,11 @@ select, input[type=search] { font: inherit; font-size: 14px; padding: 9px 10px; 
     .find-form input, .find-form .btn { grid-column: auto; }
 }
 .station { border-top: 1px solid var(--divider); padding: 12px 0 4px; }
-.station-name { font-weight: 700; }
-.station-addr { color: var(--muted); font-size: 12px; margin: 2px 0 8px; }
+.station-head { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; margin-bottom: 6px; }
+.station-head > span { min-width: 0; }
+.station-head .btn { flex: 0 0 auto; }
+.station-name { font-weight: 700; display: block; }
+.station-addr { color: var(--muted); font-size: 12px; margin-top: 2px; display: block; overflow-wrap: anywhere; }
 .charger-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 13px; }
 .charger-row .c-info { flex: 1; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 .charger-row .c-info b { color: var(--text); }
