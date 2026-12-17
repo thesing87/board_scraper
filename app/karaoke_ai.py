@@ -18,6 +18,8 @@
   남겨 둔 부분이 다시 제안으로 뜨지 않게 함 (unskip으로 되살림)
 - 제목은 곡 하나씩 다시 물을 수 있음 (retitle): 앞서 준 후보는 '틀린 답'으로 알려 다른 곡을 찾게 함 (wrong)
 - 한 번에 한 녹음만 (따로 스레드)
+- 앱에서 녹음을 올리면 준비(m4a·파형)가 끝나자마자 저절로 듣고(auto_start), 다 들으면 모두 적용까지 (빼기·나누기·빈 곡에 확신 있는 제목).
+  다른 녹음을 듣는 중이면 줄 세워 두었다가 차례로. 실패해서 다시 누르면 이어 듣고 끝나면 역시 적용. KARAOKE_AI_AUTO=0이면 끔
 """
 import json
 import os
@@ -97,6 +99,8 @@ TITLE_SCHEMA = {
 
 _lock = threading.Lock()
 _running = set()
+_waiting = []   # 올리자마자 들을 녹음 (다른 녹음을 듣는 중이라 기다림)
+AUTO = os.environ.get('KARAOKE_AI_AUTO', '1').strip().lower() not in ('0', 'false', 'no', 'off', '')
 _search = {'on': True, 'until': 0.0}   # on: 모델이 검색+JSON을 함께 함 · until: 검색 한도가 풀리는 때
 
 
@@ -297,8 +301,26 @@ def merge(parts, duration):
 # ==========================================
 # 듣기 (따로 스레드)
 # ==========================================
-def start(session_id, again=False, titles_only=False):
-    """AI 정리 시작 (이미 하는 중이면 그대로). again: 저장된 답을 버리고 처음부터 · titles_only: 찾은 곡은 두고 제목만 다시"""
+def auto_start(session_id):
+    """녹음이 준비되면 (karaoke.process): 저절로 듣고 끝나면 모두 적용. 다른 녹음을 듣는 중이면 기다렸다가"""
+    if not AUTO or not gemini.configured() or not karaoke._ffmpeg():
+        return
+    try:
+        start(session_id, auto=True)
+        log_msg(f"[노래] AI 정리 {session_id}: 올린 녹음 저절로 듣기 시작")
+    except karaoke.KaraokeError as e:
+        if '다른 녹음' in str(e):
+            with _lock:
+                if session_id not in _waiting:
+                    _waiting.append(session_id)
+            log_msg(f"[노래] AI 정리 {session_id}: 다른 녹음을 듣는 중이라 기다림")
+        else:
+            log_msg(f"[노래] AI 정리 {session_id}: 저절로 듣지 않음 ({e})")
+
+
+def start(session_id, again=False, titles_only=False, auto=False):
+    """AI 정리 시작 (이미 하는 중이면 그대로). again: 저장된 답을 버리고 처음부터 · titles_only: 찾은 곡은 두고 제목만 다시
+    auto: 다 들으면 모두 적용 (올리자마자 저절로 들을 때. 그 뒤 이어 들어도 아직 적용 전이면 그대로)"""
     if not gemini.configured():
         raise karaoke.KaraokeError('서버에 Gemini API 키가 없어요.')
     if not karaoke._ffmpeg():
@@ -326,6 +348,8 @@ def start(session_id, again=False, titles_only=False):
         keep = not again and same
         data = {'status': 'running', 'phase': 'songs', 'duration': r['duration'], 'chunks': (old.get('chunks') if keep else None) or {},
                 'songs': old.get('songs') if keep else None, 'titles': (old.get('titles') if keep else None) or {}}
+        if auto or (keep and old.get('auto')):
+            data['auto'] = True
         data.update(done=len(data['chunks']), total=len(chunks(r['duration'])))
     data.pop('error', None)
     data['started'] = time.time()
@@ -339,6 +363,9 @@ def _run(sid, titles_only=False):
     finally:
         with _lock:
             _running.discard(sid)
+            nxt = _waiting.pop(0) if _waiting else None
+        if nxt is not None:
+            auto_start(nxt)
 
 
 def run(sid, titles_only=False):
@@ -392,11 +419,31 @@ def run(sid, titles_only=False):
         _write(sid, data)
         named = sum(bool(t['candidates']) for t in titles.values())
         log_msg(f"[노래] AI 정리 {sid}: {len(songs)}곡, 제목 후보 {named}곡 ({data.get('model', '')}, 검색 {'씀' if search_ok() else '못 씀'})")
+        if data.pop('auto', None):
+            _write(sid, data)
+            _auto_apply(sid)
     except Exception as e:
         msg = str(e) if isinstance(e, (karaoke.KaraokeError, gemini.GeminiError)) else short_err(e)
         data.update(status='error', error=fail_text(e, msg, '몇 분 뒤 다시 누르면 남은 부분부터 들어요.') or f'AI가 듣지 못했어요 ({msg[:80]})')
         _write(sid, data)
         log_msg(f"[노래] AI 정리 {sid} 실패: {msg}", "WARN")
+
+
+def _auto_apply(sid):
+    """저절로 들은 녹음: 모두 적용 (빼기·나누기·빈 곡에 확신 있는 제목) → 폴더의 곡 파일도 다시"""
+    try:
+        with _db() as conn:
+            r = karaoke._session(conn, sid)
+            cuts = karaoke._cuts(conn, sid)
+            items = karaoke._songs(conn, sid, r['duration'], cuts)
+        v = view(sid, items, cuts, r['duration']) or {}
+        n = (len(v.get('cuts') or []), len(v.get('splits') or []), sum(auto_title(t) for t in v.get('titles') or []))
+        if any(n):
+            apply(sid)
+            karaoke._queue_work(sid, 'export')
+        log_msg(f"[노래] AI 정리 {sid}: 저절로 적용 (빼기 {n[0]} · 나누기 {n[1]} · 제목 {n[2]})")
+    except Exception as e:
+        log_msg(f"[노래] AI 정리 {sid}: 저절로 적용 못 함 ({short_err(e)})", "WARN")
 
 
 def retitle(session_id, k):

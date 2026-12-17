@@ -1,6 +1,6 @@
 """노래 녹음 AI 정리 (karaoke_ai.py): 조각 나누기·시간 읽기·조각 답 합치기·곡마다 제목 다시 묻기(가사·검색, 검색 못 하면 없이)·
 제안(빼기·나누기·제목 후보)·적용(하나·다른 후보·직접 쓴 제목·모두: 짐작과 바꾸기는 빼고)·제목만 다시 찾기·
-한도(429)에 걸리면 받은 조각은 남기고 다시 누르면 남은 조각부터·예전 결과 파일·폴더 녹음·키 없음. Gemini와 ffmpeg는 가짜 (인터넷 안 씀)"""
+한도(429)에 걸리면 받은 조각은 남기고 다시 누르면 남은 조각부터·올리면 저절로 듣고 적용·예전 결과 파일·폴더 녹음·키 없음. Gemini와 ffmpeg는 가짜 (인터넷 안 씀)"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
@@ -292,6 +292,38 @@ except karaoke.KaraokeError:
     pass
 karaoke.act({'name': 't'}, {'action': 'delete', 'id': sid2})
 assert not os.path.exists(karaoke_ai.ai_path(sid2))
+
+# ---- 올린 녹음은 준비되자마자 저절로 듣고 모두 적용 (빼기·빈 곡에 확신 있는 제목) · 다른 녹음을 듣는 중이면 기다렸다가 차례로
+karaoke_ai._search.update(on=True, until=0)
+s_auto = make_session(310, [(0, '')])
+s_manual = make_session(320, [(0, '')])
+karaoke_ai._running.add(999999)                 # 다른 녹음을 듣는 중
+karaoke_ai.auto_start(s_auto)
+assert karaoke_ai._waiting == [s_auto] and not os.path.exists(karaoke_ai.ai_path(s_auto)), karaoke_ai._waiting
+karaoke_ai._running.discard(999999)
+karaoke_ai._running.add(s_manual)
+karaoke_ai._write(s_manual, {'status': 'running', 'duration': 320, 'chunks': {}, 'done': 0, 'total': 1})
+karaoke_ai._run(s_manual)                       # 직접 누른 것은 끝나도 적용하지 않음 → 끝나면 기다리던 녹음 차례
+wait_done(s_auto)
+assert karaoke_ai._waiting == []
+d = karaoke.session(s_auto)
+assert [(c['start'], c['end']) for c in d['cuts']] == [(0.0, 28.5), (271.5, 310.0)], d['cuts']
+assert [g['title'] for g in d['items']] == ['좋니'], d['items']
+assert d['ai']['status'] == 'done' and d['ai']['cuts'] == [] and 'auto' not in karaoke_ai._read(s_auto), d['ai']
+d = karaoke.session(s_manual)
+assert d['cuts'] == [] and d['ai']['cuts'] and [g['title'] for g in d['items']] == [''], d
+# 저절로 듣다 실패해 다시 누르면 이어 듣고, 끝나면 역시 적용
+s_retry = make_session(330, [(0, '')])
+karaoke_ai._write(s_retry, {'status': 'error', 'duration': 330, 'chunks': {}, 'done': 0, 'total': 1, 'auto': True})
+karaoke.act({'name': 't'}, {'action': 'ai-start', 'id': s_retry})
+wait_done(s_retry)
+assert len(karaoke.session(s_retry)['cuts']) == 2
+# 끄면 저절로 듣지 않음
+karaoke_ai.AUTO = False
+s_off = make_session(340, [(0, '')])
+karaoke_ai.auto_start(s_off)
+assert not os.path.exists(karaoke_ai.ai_path(s_off))
+karaoke_ai.AUTO = True
 
 # ---- 키가 없으면 화면에 안 보이고 시작도 거절
 gemini.GEMINI_API_KEY = ''

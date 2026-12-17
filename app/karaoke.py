@@ -359,6 +359,9 @@ def process(session_id):
         # 휴대폰이 알던 길이보다 짧으면 끝을 넘는 경계는 뺌 (첫 곡은 그대로)
         conn.execute("DELETE FROM karaoke_songs WHERE session_id = ? AND start > 0 AND start >= ?", (session_id, duration - MIN_SONG_SECONDS))
     log_msg(f"[노래] 녹음 {session_id} 준비됨 ({ext}, {duration:.0f}초)")
+    if row['kind'] == 'app':
+        import karaoke_ai   # 올린 녹음은 바로 AI가 듣고 자르기·제목까지 (karaoke_ai가 이 모듈을 씀)
+        karaoke_ai.auto_start(session_id)
 
 
 # ==========================================
