@@ -139,6 +139,7 @@ public class MainActivity extends Activity implements Updater.Host {
         selectTab(openInbox || isLedgerPush(getIntent()) ? TAB_LEDGER : isDutyPush(getIntent()) ? TAB_DUTY
                 : isMemoPush(getIntent()) || shared ? TAB_MEMO : getIntent().getIntExtra(EXTRA_TAB, TAB_HOME));
         DutyPush.ensureChannel(this);
+        KaraokeUpload.moveOffWifi(this);
         // 노래 재생 컨트롤러의 단추 → 노래 탭 페이지
         KaraokePlayer.listener = (cmd, arg) -> ui.post(() -> webs[TAB_SONG].evaluateJavascript(
                 "window.karaokeMediaCmd && window.karaokeMediaCmd('" + cmd + "', " + arg + ")", null));
@@ -1550,12 +1551,12 @@ public class MainActivity extends Activity implements Updater.Host {
             }
         }
 
-        /** 올리기를 Wi-Fi를 기다리지 않고 지금 (어떤 연결이든) */
+        /** 지금 올리기 (못 올린 녹음 다시) */
         @JavascriptInterface
         public void karaokeUploadNow() {
             if (!fromLedger()) return;
             CookieManager.getInstance().flush();
-            KaraokeUpload.schedule(MainActivity.this, true);
+            KaraokeUpload.schedule(MainActivity.this);
         }
 
         /** 사진 원본 받기 (1.51부터, 크게 보기의 ⬇): 같은 가계부 주소의 사진만 */

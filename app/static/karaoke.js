@@ -343,7 +343,7 @@
     $('rec-next').addEventListener('click', () => { try { app.karaokeNext(); } catch (e) { /* 예전 앱 */ } poll(); });
     $('rec-pause').addEventListener('click', () => { try { app.karaokePause(!(st.rec && st.rec.paused)); } catch (e) { /* 예전 앱 */ } poll(); });
     $('rec-stop').addEventListener('click', () => {
-        openSheet('녹음을 끝낼까요?', `<p class="sub">녹음 ${clockLong(st.rec ? st.rec.elapsed : 0)} · 끝내면 NAS로 올려요 (Wi-Fi일 때, 지금 올리기도 돼요)</p>`
+        openSheet('녹음을 끝낼까요?', `<p class="sub">녹음 ${clockLong(st.rec ? st.rec.elapsed : 0)} · 끝내면 바로 NAS로 올려요</p>`
             + `<div class="field"><button type="button" class="grow" data-x>계속 녹음</button><button type="button" class="primary grow" id="stop-ok">녹음 끝</button></div>`);
         $('sheet-body').querySelector('[data-x]').addEventListener('click', closeSheet);
         $('stop-ok').addEventListener('click', () => { try { app.karaokeStop(); } catch (e) { /* 예전 앱 */ } closeSheet(); setTimeout(poll, 300); });

@@ -6,8 +6,6 @@ import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
-import android.net.ConnectivityManager;
-import android.net.NetworkCapabilities;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -30,14 +28,14 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 노래 녹음 올리기 (1.42부터): 끝난 녹음(곁 파일 state=done)을 NAS로 조각조각 올림. 다 올라가면 휴대폰의 파일은 지움.
- * - 평소에는 Wi-Fi(데이터 요금이 없는 연결)일 때만, 노래 탭의 '지금 올리기'는 어떤 연결이든
+ * - 녹음이 끝나면 Wi-Fi를 기다리지 않고 어떤 연결이든 바로 (1.60부터, 그 전에는 Wi-Fi일 때만)
  * - 서버(karaoke.py): begin → 받은 바이트 수부터 2MB씩 /api/ledger/karaoke-upload?client=&offset= → finish(크기·길이·곡 경계)
  *   끊기면 다음에 서버가 받은 곳부터 (자리가 틀리면 서버가 409와 받은 수)
  * - 로그인은 앱 안 화면의 가계부 쿠키 (관리자만 받음)
  * - 녹음 중 앱이 죽어 state=recording으로 남은 녹음은 녹음이 없을 때 done으로 (길이는 파일 크기로 어림)
  */
 public class KaraokeUpload extends JobService {
-    private static final int JOB_WIFI = 7102, JOB_NOW = 7103;
+    private static final int JOB_WIFI = 7102, JOB_NOW = 7103;   // JOB_WIFI: 1.59까지의 Wi-Fi 대기 (남아 있으면 지움)
     private static final int CHUNK = 2 * 1024 * 1024;
     private static final ReentrantLock RUN = new ReentrantLock();
     /** 올리는 중인 녹음의 보낸 바이트 (페이지 진행 표시) */
@@ -109,10 +107,9 @@ public class KaraokeUpload extends JobService {
         return out;
     }
 
-    /** 페이지에 보일 올리기 목록 [{client, started_at, title, size, sent, duration, songs, state: wait|up|error, error, unmetered}] */
+    /** 페이지에 보일 올리기 목록 [{client, started_at, title, size, sent, duration, songs, state: wait|up|error, error}] */
     static JSONArray uploads(Context c) {
         JSONArray a = new JSONArray();
-        boolean unmetered = unmetered(c);
         for (JSONObject m : pending(c)) {
             try {
                 String client = m.optString("client");
@@ -122,32 +119,32 @@ public class KaraokeUpload extends JobService {
                         .put("size", m.optLong("size")).put("sent", sent != null ? sent : m.optLong("sent", 0))
                         .put("duration", m.optDouble("duration", 0)).put("songs", songs == null ? 0 : songs.length())
                         .put("state", client.equals(uploading) ? "up" : m.optString("error").isEmpty() ? "wait" : "error")
-                        .put("error", m.optString("error")).put("unmetered", unmetered));
+                        .put("error", m.optString("error")));
             } catch (Exception ignored) {
             }
         }
         return a;
     }
 
-    private static boolean unmetered(Context c) {
-        ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
-        if (cm == null) return false;
-        NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
-        return nc != null && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
-    }
-
     // ==========================================
     // 일정
     // ==========================================
-    /** now=false: Wi-Fi일 때, now=true: 어떤 연결이든 바로 */
-    static void schedule(Context c, boolean now) {
+    /** 어떤 연결이든 바로 (연결이 없으면 연결되는 대로) */
+    static void schedule(Context c) {
         JobScheduler js = c.getSystemService(JobScheduler.class);
         if (js == null) return;
-        js.schedule(new JobInfo.Builder(now ? JOB_NOW : JOB_WIFI, new ComponentName(c, KaraokeUpload.class))
-                .setRequiredNetworkType(now ? JobInfo.NETWORK_TYPE_ANY : JobInfo.NETWORK_TYPE_UNMETERED)
+        js.cancel(JOB_WIFI);
+        js.schedule(new JobInfo.Builder(JOB_NOW, new ComponentName(c, KaraokeUpload.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setBackoffCriteria(60_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
                 .setPersisted(true)
                 .build());
+    }
+
+    /** 1.59까지 Wi-Fi를 기다리던 올리기가 남아 있으면 바로 올리기로 바꿈 */
+    static void moveOffWifi(Context c) {
+        JobScheduler js = c.getSystemService(JobScheduler.class);
+        if (js != null && js.getPendingJob(JOB_WIFI) != null) schedule(c);
     }
 
     @Override

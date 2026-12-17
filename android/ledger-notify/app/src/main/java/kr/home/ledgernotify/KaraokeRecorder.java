@@ -282,7 +282,7 @@ public class KaraokeRecorder extends Service {
         resumedAt = SystemClock.elapsedRealtime();
         if (file != null && file.length() > 0) {
             saveMeta("done");
-            KaraokeUpload.schedule(this, false);
+            KaraokeUpload.schedule(this);
         } else if (file != null) {
             //noinspection ResultOfMethodCallIgnored
             file.delete();
