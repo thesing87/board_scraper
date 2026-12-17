@@ -5,7 +5,7 @@ import tempfile, threading, time, socket
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server, system_status, board_access
+import storage, web_server, system_status, accounts
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
@@ -72,8 +72,10 @@ try:
     # 허락받은 손님: 가려던 화면(유지비)에서 로그인 창 → 로그인하면 그 화면으로. 대시보드에 관리자 카드는 없음
     js("localStorage.clear()")
     d.delete_all_cookies()
-    board_access.signup('guest1', '손님', 'pw1234')
-    board_access.approve(board_access.people()['pending'][0]['id'], [])
+    accounts.signup('guest1', '손님', 'pw1234')
+    guest_id = accounts.people()['pending'][0]['id']
+    accounts.approve(guest_id)
+    accounts.set_features(guest_id, ['ev'])
     d.get(BASE + '/ev/'); time.sleep(1.5)
     assert d.current_url == BASE + '/board/?next=/ev/', d.current_url
     js("document.getElementById('board-gate-id').value = 'guest1'; document.getElementById('board-gate-pwd').value = 'pw1234';"

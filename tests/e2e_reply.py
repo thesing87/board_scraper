@@ -32,7 +32,7 @@ for p in reversed(picked):
 
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', 18098), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
+board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
 SHOTS = shot_dir('reply_shots')
 o = Options()
 for a in ['--headless=new', '--window-size=1440,1000']:

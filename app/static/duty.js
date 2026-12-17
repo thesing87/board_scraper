@@ -78,7 +78,7 @@
     $('login-form').addEventListener('submit', async e => {
         e.preventDefault();
         const name = $('login-name').value.trim(), password = $('login-pw').value;
-        if (!name || !password) { $('auth-msg').textContent = '이름과 비밀번호를 넣어 주세요.'; return; }
+        if (!name || !password) { $('auth-msg').textContent = '아이디와 비밀번호를 넣어 주세요.'; return; }
         const { status, data } = await post('/api/ledger/session', { action: 'login', name, password });
         if (status !== 200) { $('auth-msg').textContent = msgOf(data); return; }
         $('login-pw').value = '';
@@ -117,6 +117,7 @@
         const q = `month=${st.month}` + (st.personId ? `&person=${st.personId}` : '');
         const { status, data } = await get(`/api/ledger/duty?${q}`);
         if (status === 401) { showAuth(); return; }
+        if (status === 403) { if (window.siteNav) window.siteNav.denied(); return; }
         if (status !== 200) { $('cal-msg').textContent = '불러오지 못했어요. 잠시 뒤 다시 해 주세요.'; return; }
         st.data = data;
         st.personId = data.person_id;

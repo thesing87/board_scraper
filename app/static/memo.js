@@ -97,6 +97,7 @@
             $('auth').hidden = false;
             return;
         }
+        if (status === 403) { if (window.siteNav) window.siteNav.denied(); return; }
         if (status !== 200) { $('list-msg').textContent = status ? '불러오지 못했어요 · 잠시 뒤 다시 해 주세요' : '연결이 안 돼요 · 인터넷을 확인해 주세요'; return; }
         $('list-msg').textContent = '';
         st.me = data.user;
@@ -142,7 +143,7 @@
     $('login-form').addEventListener('submit', async e => {
         e.preventDefault();
         const name = $('login-name').value.trim(), password = $('login-pw').value;
-        if (!name || !password) { $('auth-msg').textContent = '이름과 비밀번호를 넣어 주세요.'; return; }
+        if (!name || !password) { $('auth-msg').textContent = '아이디와 비밀번호를 넣어 주세요.'; return; }
         const { status, data } = await req('/api/ledger/session', { action: 'login', name, password });
         if (status !== 200) { $('auth-msg').textContent = msgOf(data); return; }
         $('login-pw').value = '';

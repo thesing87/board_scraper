@@ -1,6 +1,6 @@
-"""키워드 게시판 손님: 가입 요청 → 관리자 허락 → 허락받은 게시판만.
-로그인 전에는 게시판 API가 데이터를 주지 않고(401), 손님은 고른 게시판의 글만 받으며(다른 게시판은 403·빈 목록),
-읽음·보관은 남기지 않음. 관리자는 관리자 로그인 키 쿠키로 모든 게시판. 허락 취소·거절·게시판 바꾸기도 서버에서 바로 반영"""
+"""하나로 합친 계정(accounts.py)의 게시판·사이트 권한: 가입 요청 → 관리자 허락 → 관리자가 켜 준 기능만.
+로그인 전에는 게시판 API가 데이터를 주지 않고(401), '게시판·인기글'을 받은 회원은 고른 게시판의 글만 받으며(다른 게시판은 403·빈 목록),
+읽음·보관은 남기지 않음. 관리자는 관리자 로그인 키 쿠키로 모든 게시판. 허락 취소·거절·기능·게시판 바꾸기도 서버에서 바로 반영"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT
@@ -8,7 +8,7 @@ import tempfile, threading, json, socket, urllib.request, urllib.error
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server, board_access
+import storage, web_server, accounts
 
 def make_post(pid, title):
     return {'id': pid, 'title': title, 'author': 'a', 'date': 'd', 'views': '1', 'votes': '3', 'comment_count': '1',
@@ -29,7 +29,7 @@ with socket.socket() as s:
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-def call(method, path, body=None, cookie=None, headers=None):
+def call(method, path, body=None, cookie=None, headers=None, all_cookies=False):
     h = {'Content-Type': 'application/json', **(headers or {})}
     if cookie:
         h['Cookie'] = cookie
@@ -37,9 +37,9 @@ def call(method, path, body=None, cookie=None, headers=None):
                                  data=json.dumps(body).encode() if body is not None else None)
     try:
         with urllib.request.urlopen(req) as res:
-            return res.status, json.load(res), res.headers.get('Set-Cookie') or ''
+            return res.status, json.load(res), (res.headers.get_all('Set-Cookie') or [] if all_cookies else res.headers.get('Set-Cookie') or '')
     except urllib.error.HTTPError as e:
-        return e.code, json.load(e), e.headers.get('Set-Cookie') or ''
+        return e.code, json.load(e), (e.headers.get_all('Set-Cookie') or [] if all_cookies else e.headers.get('Set-Cookie') or '')
 
 def get(path, cookie=None, headers=None):
     code, body, _ = call('GET', path, cookie=cookie, headers=headers)
@@ -96,30 +96,51 @@ code, body, _ = call('POST', '/api/board/session', {'action': 'login', 'login_id
 assert code == 403 and '허락' in body['message'], (code, body)
 
 # 관리 패널: 관리자 암호(로그인 키) 없이는 목록도 못 봄
-assert call('POST', '/api/board/users', {'action': 'list'})[0] == 401
-code, people, _ = call('POST', '/api/board/users', {'action': 'list', 'password': 'Secr3t!'})
+assert call('POST', '/api/admin/users', {'action': 'list'})[0] == 401
+code, people, _ = call('POST', '/api/admin/users', {'action': 'list', 'password': 'Secr3t!'})
 assert code == 200 and [(p['name'], p['login_id'], p['note']) for p in people['pending']] == [('손님', 'guest1', '회사 동료예요')]
-assert people['members'] == []
+assert [m['name'] for m in people['members']] == ['임기범'] and people['members'][0]['admin']   # 관리자 줄만
 assert {g['name'] for g in people['groups']} == {'캐스퍼', '비밀'}
 uid = people['pending'][0]['id']
-# 없는 게시판은 고를 수 없음
-assert call('POST', '/api/board/users', {'action': 'approve', 'user_id': uid, 'groups': [9999], 'password': 'Secr3t!'})[0] == 400
-code, people, _ = call('POST', '/api/board/users', {'action': 'approve', 'user_id': uid, 'groups': [g_car], 'password': 'Secr3t!'})
-assert code == 200 and people['pending'] == [] and people['members'][0]['groups'] == [g_car], people
+code, people, _ = call('POST', '/api/admin/users', {'action': 'approve', 'user_id': uid, 'password': 'Secr3t!'})
+assert code == 200 and people['pending'] == [] and [m['login_id'] for m in people['members'] if not m['admin']] == ['guest1'], people
+# 허락만 하면 모든 기능이 꺼진 채: 로그인은 되지만 게시판 글은 못 봄 (게시판 목록은 비어 있음)
+code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': 'pw1234'})
+assert code == 200 and body['features'] == [] and body['groups'] == [], body
+bare = cookie_of(set_cookie)
+assert get('/api/posts', bare)[0] == 403 and get('/api/popular?days=7', bare)[0] == 403
+assert get('/api/state', bare)[1]['groups'] == []
+assert call('POST', '/api/board/session', {'action': 'me'}, bare)[1]['features'] == []
+# 없는 기능·없는 게시판은 고를 수 없음
+assert call('POST', '/api/admin/users', {'action': 'features', 'user_id': uid, 'features': ['nope'], 'password': 'Secr3t!'})[0] == 400
+assert call('POST', '/api/admin/users', {'action': 'groups', 'user_id': uid, 'groups': [9999], 'password': 'Secr3t!'})[0] == 400
+call('POST', '/api/admin/users', {'action': 'features', 'user_id': uid, 'features': ['board', 'stats'], 'password': 'Secr3t!'})
+code, people, _ = call('POST', '/api/admin/users', {'action': 'groups', 'user_id': uid, 'groups': [g_car], 'password': 'Secr3t!'})
+member = [m for m in people['members'] if m['id'] == uid][0]
+assert code == 200 and member['groups'] == [g_car] and member['features'] == ['board', 'stats'], member
 print('SIGNUP OK')
 
 # 4) 손님: 허락받은 게시판(캐스퍼)의 글만
 assert call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': 'wrong1'})[0] == 401
-assert call('POST', '/api/board/session', {'action': 'login', 'login_id': '손님', 'password': 'pw1234'})[0] == 401   # 이름으로는 로그인 안 됨
 # '로그인 유지'를 끄면 브라우저를 닫을 때 사라지는 쿠키 (Max-Age 없음), 켜면 180일
 code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': 'pw1234', 'remember': False})
 assert code == 200 and 'Max-Age' not in set_cookie and 'HttpOnly' in set_cookie, set_cookie
 short = cookie_of(set_cookie)
-code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'GUEST1', 'password': 'pw1234'})
-assert code == 200 and body['groups'] == [g_car] and f'Max-Age={180 * 24 * 3600}' in set_cookie
-guest = cookie_of(set_cookie)
+code, body, cookies = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'GUEST1', 'password': 'pw1234'}, all_cookies=True)
+assert code == 200 and body['groups'] == [g_car] and f'Max-Age={180 * 24 * 3600}' in cookies[0]
+# 게시판·가계부 쿠키를 같은 값으로 (가계부 쿠키는 /api/ledger/에만)
+assert cookies[0].startswith('board_session=') and 'Path=/;' in cookies[0], cookies
+assert cookies[1].startswith('ledger_session=') and 'Path=/api/ledger/' in cookies[1], cookies
+assert cookie_of(cookies[0]).split('=', 1)[1] == cookie_of(cookies[1]).split('=', 1)[1]
+guest = cookie_of(cookies[0])
+ledger_cookie = cookie_of(cookies[1])
+# 가계부는 켜 주지 않았으니 403 (로그인은 됨)
+code, body = get('/api/ledger/state', ledger_cookie)
+assert code == 403 and body['message'] == '❌ 관리자가 이 기능을 허락하지 않았어요.', (code, body)
+assert get('/api/ledger/me', ledger_cookie)[0] == 200
 me = call('POST', '/api/board/session', {'action': 'me'}, guest)[1]
 assert me['role'] == 'member' and me['name'] == '손님' and me['login_id'] == 'guest1' and me['groups'] == [g_car]
+assert me['features'] == ['board', 'stats']
 code, state = get('/api/state', guest)
 assert code == 200 and state['guest'] and [g['name'] for g in state['groups']] == ['캐스퍼'], state['groups']
 assert state['all']['total'] == 1 and state['boards'] == [] and state['all']['unread_ids'] == []
@@ -158,8 +179,8 @@ assert get('/api/state', short)[0] == 401 and get('/api/state', guest)[0] == 200
 assert call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': 'pw1234'})[0] == 401
 assert call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': 'newpw99'})[0] == 200
 # 관리자의 비밀번호 초기화: 임시 비밀번호를 돌려주고 로그인한 기기는 모두 끊음
-assert call('POST', '/api/board/users', {'action': 'reset', 'user_id': uid})[0] == 401
-code, people, _ = call('POST', '/api/board/users', {'action': 'reset', 'user_id': uid, 'password': 'Secr3t!'})
+assert call('POST', '/api/admin/users', {'action': 'reset', 'user_id': uid})[0] == 401
+code, people, _ = call('POST', '/api/admin/users', {'action': 'reset', 'user_id': uid, 'password': 'Secr3t!'})
 temp = people['temp_password']
 assert code == 200 and len(temp) == 8 and get('/api/state', guest)[0] == 401
 code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': temp})
@@ -168,27 +189,32 @@ guest = cookie_of(set_cookie)
 print('PASSWORD OK')
 
 # 6) 볼 수 있는 게시판을 바꾸면 바로 반영, 허락 취소하면 로그인이 끊김
-call('POST', '/api/board/users', {'action': 'groups', 'user_id': uid, 'groups': [g_sec], 'password': 'Secr3t!'})
+call('POST', '/api/admin/users', {'action': 'groups', 'user_id': uid, 'groups': [g_sec], 'password': 'Secr3t!'})
 assert [p['id'] for p in get('/api/posts', guest)[1]['posts']] == ['902']
-call('POST', '/api/board/users', {'action': 'groups', 'user_id': uid, 'groups': [], 'password': 'Secr3t!'})
+call('POST', '/api/admin/users', {'action': 'groups', 'user_id': uid, 'groups': [], 'password': 'Secr3t!'})
 assert get('/api/posts', guest)[1]['posts'] == [] and get('/api/state', guest)[1]['groups'] == []
-code, people, _ = call('POST', '/api/board/users', {'action': 'revoke', 'user_id': uid, 'password': 'Secr3t!'})
+code, people, _ = call('POST', '/api/admin/users', {'action': 'revoke', 'user_id': uid, 'password': 'Secr3t!'})
 assert code == 200 and [p['login_id'] for p in people['pending']] == ['guest1']
 assert get('/api/state', guest)[0] == 401
-code, people, _ = call('POST', '/api/board/users', {'action': 'reject', 'user_id': uid, 'password': 'Secr3t!'})
-assert code == 200 and people['pending'] == [] and people['members'] == []
+code, people, _ = call('POST', '/api/admin/users', {'action': 'remove', 'user_id': uid, 'password': 'Secr3t!'})
+assert code == 200 and people['pending'] == [] and [m for m in people['members'] if not m['admin']] == []
+# 관리자 줄은 바꿀 수 없음
+admin_id = [m for m in people['members'] if m['admin']][0]['id']
+assert call('POST', '/api/admin/users', {'action': 'remove', 'user_id': admin_id, 'password': 'Secr3t!'})[0] == 400
 print('REVOKE OK')
 
 # 7) 게시판을 지우면 그 허락도 지워짐, 로그아웃하면 쿠키가 지워짐
-board_access.signup('second', '둘째', 'pw3456')
-uid2 = board_access.people()['pending'][0]['id']
-board_access.approve(uid2, [g_car, g_sec])
+accounts.signup('second', '둘째', 'pw3456')
+uid2 = accounts.people()['pending'][0]['id']
+accounts.approve(uid2)
+accounts.set_features(uid2, ['board'])
+accounts.set_groups(uid2, [g_car, g_sec])
 storage.delete_group(g_sec)
-assert board_access.people()['members'][0]['groups'] == [g_car]
+assert [m for m in accounts.people()['members'] if m['id'] == uid2][0]['groups'] == [g_car]
 code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'second', 'password': 'pw3456'})
 second = cookie_of(set_cookie)
-code, body, set_cookie = call('POST', '/api/board/session', {'action': 'logout'}, second)
-assert code == 200 and 'Max-Age=0' in set_cookie
+code, body, cookies = call('POST', '/api/board/session', {'action': 'logout'}, second, all_cookies=True)
+assert code == 200 and len(cookies) == 2 and all('Max-Age=0' in c for c in cookies), cookies
 assert get('/api/state', second)[0] == 401
 print('CLEANUP OK')
 code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'second', 'password': 'pw3456'})
@@ -209,16 +235,30 @@ def page(path, cookie=None):
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get('Location') or ''
 
-for path in web_server.KeywordAPIServer.SITE_LOCKED_PAGES:
+# 둘째는 게시판만 받음: 대시보드는 들어오고, 기능이 필요한 화면은 403 안내
+for path, feature in web_server.KeywordAPIServer.SITE_LOCKED_PAGES.items():
     assert page(path) == (302, '/board/?next=' + path), (path, page(path))
     assert page(path, admin)[0] == 200, path
+    assert page(path, second2)[0] == (403 if feature else 200), path
+accounts.set_features(uid2, ['board', 'memes', 'apt', 'ev', 'stats', 'games'])
+for path in web_server.KeywordAPIServer.SITE_LOCKED_PAGES:
     assert page(path, second2)[0] == 200, path
 for path in ('/board/', '/ledger/', '/yeye/', '/comics/', '/dashboard.js', '/nav.js', '/manifest.webmanifest'):
     assert page(path)[0] == 200, path
 for path in web_server.KeywordAPIServer.SITE_GET_PATHS:
     assert get(path)[0] == 401, path
 assert get('/api/apt', admin)[0] == 200 and get('/api/apt', second2)[0] == 200
+accounts.set_features(uid2, ['board'])
+assert get('/api/apt', second2)[0] == 403 and get('/api/memes', second2)[0] == 403
+assert get('/api/community-best', second2)[0] == 200
 print('SITE LOCK OK')
+
+# 7-2) 만화·동영상: 관리자 로그인 키 쿠키 또는 그 기능을 받은 회원의 로그인 쿠키 (회원에게 관리자 키는 주지 않음)
+assert get('/api/comics/list', second2)[0] == 401 and get('/api/videos/list', second2)[0] == 401
+accounts.set_features(uid2, ['board', 'comics', 'videos'])
+assert get('/api/comics/list', second2)[0] == 200 and get('/api/videos/list', second2)[0] == 200
+assert call('POST', '/api/videos/convert', {'action': 'start', 'path': 'a.mp4'}, second2)[0] == 403   # 변환은 관리자만
+print('COMICS VIDEOS OK')
 
 # 8) 관리자 암호가 없으면(관리 기능 꺼짐) 막을 수 없으니 예전처럼 누구나
 web_server.ADMIN_API_ENABLED = False

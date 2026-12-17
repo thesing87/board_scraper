@@ -23,7 +23,7 @@ def shot_dir(name):
     return path
 
 def board_admin(driver=None, base=None):
-    """키워드 게시판은 관리자·허락받은 사람만 볼 수 있으므로(board_access.py), 관리자로 보는 시험은 관리자 쿠키를 미리 넣어 둠.
+    """키워드 게시판은 관리자·허락받은 사람만 볼 수 있으므로(accounts.py), 관리자로 보는 시험은 관리자 쿠키를 미리 넣어 둠.
     urllib 요청에는 모두 쿠키 머리글을, 크롬(driver)에는 base 주소의 쿠키를 (페이지를 열기 전에도 넣을 수 있게 CDP로).
     쿠키 값은 서버의 관리자 로그인 키(web_server.ADMIN_TOKEN)와 같은 식으로 ADMIN_PASSWORD에서 만듦 (서버를 따로 띄운 시험도 쓰게)"""
     import hmac

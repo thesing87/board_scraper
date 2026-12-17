@@ -308,9 +308,7 @@ def _create_schema(conn):
             updated_at TEXT NOT NULL
         );
 
-        -- 키워드 게시판 손님(board_access.py): 회원가입(가입 요청) → 관리자가 허락(approved)하면 허락받은 게시판만 봄.
-        -- 가계부 계정과는 따로 (게시판만 허락해도 가계부는 못 봄). 관리자는 관리자 암호로 로그인하므로 여기 없음.
-        -- 로그인은 login_id(영문 소문자·숫자), name은 화면에 보일 이름(겹쳐도 됨), note는 가입할 때 관리자에게 남긴 한마디
+        -- 예전 키워드 게시판 회원: 처음 한 번 하나로 합친 계정(ledger_users, accounts.py)으로 옮겨요. 옮긴 뒤에는 쓰지 않아요.
         CREATE TABLE IF NOT EXISTS board_users (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
             login_id    TEXT NOT NULL UNIQUE,

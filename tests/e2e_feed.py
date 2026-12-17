@@ -16,7 +16,7 @@ from selenium.webdriver.common.keys import Keys
 storage.init_db()
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', 18090), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
+board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
 BASE = 'http://127.0.0.1:18090/board/'
 SHOTS = shot_dir('p1_shots')
 db = sqlite3.connect(config.DB_FILE)

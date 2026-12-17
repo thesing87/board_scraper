@@ -29,7 +29,7 @@ with socket.socket() as s:
     port = s.getsockname()[1]
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
+board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
 BASE = f'http://127.0.0.1:{port}'
 
 # 설치 주소: 사이트 주소·접속 허용 호스트를 넣어 내려줌, 프록시가 https라고 알려 주면 https

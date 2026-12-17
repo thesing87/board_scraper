@@ -62,7 +62,7 @@ server = subprocess.Popen([sys.executable, '-B', '-c',
                            'runpy.run_path("web_server.py", run_name="__main__")'],
                           cwd=APP_DIR, env=dict(ENV, DEBUG_LOG_NAME='web-debug.log'),
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-board_admin()   # 키워드 게시판·수집 상태는 관리자로 봄 (board_access.py)
+board_admin()   # 키워드 게시판·수집 상태는 관리자로 봄 (accounts.py)
 try:
     for _ in range(50):
         try:

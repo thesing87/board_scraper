@@ -8,7 +8,7 @@ import tempfile, threading, socket, json, urllib.request, urllib.error
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server, ledger
+import storage, web_server, ledger, accounts
 
 storage.init_db()
 with socket.socket() as s:
@@ -41,7 +41,8 @@ assert call('/api/ledger/state')[0] == 401 and call('/api/ledger/entry', {'actio
 
 # ---- 관리자: 이름 + 관리자 암호, 또는 이름 없이 로그인 키
 code, data, admin = login('임기범', 'Secr3t!')
-assert code == 200 and data['user'] == {'id': data['user']['id'], 'name': '임기범', 'admin': True}, data
+assert code == 200 and {k: data['user'][k] for k in ('name', 'admin')} == {'name': '임기범', 'admin': True}, data
+assert data['user']['features'] == list(accounts.FEATURE_KEYS)   # 관리자는 모든 기능
 _, h_cookie = None, None
 code, data, h = call('/api/ledger/session', {'action': 'login', 'password': web_server.ADMIN_TOKEN})
 assert code == 200 and data['user']['admin']
@@ -68,7 +69,7 @@ assert code == 200 and [m['name'] for m in data['members']] == ['임기범', '�
 assert call('/api/ledger/admin', {'action': 'reject', 'user_id': hong}, cookie=admin)[1]['pending'] == []
 assert call('/api/ledger/admin', {'action': 'revoke', 'user_id': data['members'][0]['id']}, cookie=admin)[0] == 400   # 관리자는 못 바꿈
 code, data, user = login('지은', 'pw12')
-assert code == 200 and data['user'] == {'id': jieun, 'name': '지은', 'admin': False}
+assert code == 200 and {k: data['user'][k] for k in ('id', 'name', 'admin')} == {'id': jieun, 'name': '지은', 'admin': False}
 assert call('/api/ledger/admin', cookie=user)[0] == 404 and call('/api/ledger/admin', {'action': 'approve', 'user_id': hong}, cookie=user)[0] == 403
 assert login('홍길동', 'pw34')[0] == 401   # 거절된 요청은 지워짐
 web_server._clear_auth_failures('127.0.0.1')

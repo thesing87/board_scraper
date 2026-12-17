@@ -4223,6 +4223,7 @@ async function boot() {
     }
     showAuth(); setSaveState('bad', '로그인 필요'); return;
   }
+  if (status === 403) { if (window.siteNav) window.siteNav.denied(); return; }
   if (status !== 200) { setSaveState('bad', status ? '불러오지 못했어요' : '연결이 안 돼요'); return; }
   $('auth').classList.add('hidden');
   plan.list = data.plans;
@@ -4315,7 +4316,7 @@ $('cfKeep').onclick = () => { flushSave(true); };
 $('loginForm').onsubmit = async e => {
   e.preventDefault();
   const name = $('loginName').value.trim(), password = $('loginPw').value;
-  if (!name || !password) { $('authMsg').textContent = '이름과 비밀번호를 넣어 주세요.'; return; }
+  if (!name || !password) { $('authMsg').textContent = '아이디와 비밀번호를 넣어 주세요.'; return; }
   const { status, data } = await req('/api/ledger/session', { action: 'login', name, password });
   if (status !== 200) { $('authMsg').textContent = msgOf(data); return; }
   $('loginPw').value = ''; $('authMsg').textContent = '';

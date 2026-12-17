@@ -1,0 +1,243 @@
+// 관리자 페이지 (/admin/): 가입 요청 허락·거절, 회원마다 쓸 기능 켜고 끄기, 게시판을 켜면 볼 게시판 고르기,
+// '같은 사람?' 합치기·따로 두기, 비밀번호 초기화·허락 취소·지우기 (서버 /api/admin/users, accounts.py).
+// 관리자 인증은 다른 화면과 같은 로그인 키(localStorage admin_token). 없으면 관리자 암호로 로그인(/api/login)
+'use strict';
+
+(function () {
+    const TOKEN_KEY = 'admin_token';
+    const $ = id => document.getElementById(id);
+    const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const day = text => text ? esc(String(text).slice(0, 10)) : '';
+    const token = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } };
+    const setToken = value => { try { if (value) localStorage.setItem(TOKEN_KEY, value); else localStorage.removeItem(TOKEN_KEY); } catch (e) { /* 저장 불가 */ } };
+
+    const st = { data: null, temp: null, busy: false };
+
+    async function postJson(url, body) {
+        const res = await fetch(url, { method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(body) });
+        let data = {};
+        try { data = await res.json(); } catch (e) { /* 본문 없음 */ }
+        return { status: res.status, data };
+    }
+    const msgOf = data => String((data && data.message) || '처리하지 못했어요.').replace(/^❌\s*/, '');
+    function say(text, error) {
+        $('app-msg').textContent = text || '';
+        $('app-msg').classList.toggle('is-error', !!error);
+    }
+
+    // ==========================================
+    // 로그인
+    // ==========================================
+    function showLogin(message) {
+        $('app').hidden = true;
+        $('need-login').hidden = false;
+        $('login-error').textContent = message || '';
+        $('login-password').focus();
+    }
+    $('login-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const password = $('login-password').value;
+        if (!password.trim()) { $('login-password').focus(); return; }
+        $('login-submit').disabled = true;
+        try {
+            const { data } = await postJson('/api/login', { password });
+            if (!data.success || !data.token) { $('login-error').textContent = msgOf(data); $('login-password').select(); return; }
+            setToken(data.token);
+            $('login-password').value = '';
+            if (window.siteNav) window.siteNav.saveFeatures(['*']);
+            start();
+        } catch (err) {
+            $('login-error').textContent = '서버에 연결하지 못했어요.';
+        } finally {
+            $('login-submit').disabled = false;
+        }
+    });
+
+    // ==========================================
+    // 서버 요청: 답은 늘 바뀐 뒤의 사람 목록
+    // ==========================================
+    async function request(body, button) {
+        if (!token()) { showLogin(); return null; }
+        if (button) button.disabled = true;
+        try {
+            const { status, data } = await postJson('/api/admin/users', { ...body, password: token() });
+            if (status === 401) { setToken(''); showLogin('로그인이 풀렸어요. 관리자 암호를 다시 넣어 주세요.'); return null; }
+            if (!data.success) { say(msgOf(data), true); render(); return null; }
+            st.data = data;
+            render();
+            return data;
+        } catch (e) {
+            say('서버에 연결하지 못했어요.', true);
+            return null;
+        } finally {
+            if (button) button.disabled = false;
+        }
+    }
+
+    async function start() {
+        $('need-login').hidden = true;
+        if (await request({ action: 'list' })) $('app').hidden = false;
+    }
+
+    // ==========================================
+    // 그리기
+    // ==========================================
+    const findUser = id => [...st.data.pending, ...st.data.members].find(u => u.id === id);
+
+    function featureChips(user) {
+        const groups = [['site', '사이트', ''], ['yeye', 'YeYe홈', ' is-yeye']];
+        return `<div class="features">${groups.map(([key, label, cls]) => `
+            <div class="feature-group${cls}"><span class="feature-label">${label}</span><div class="chips">
+                ${st.data.features.filter(f => f.group === key).map(f => `
+                <label class="chip"><input type="checkbox" data-feature="${esc(f.key)}" data-user="${user.id}"${user.features.includes(f.key) ? ' checked' : ''}>${esc(f.label)}</label>`).join('')}
+            </div></div>`).join('')}
+            ${user.features.includes('board') ? boardChips(user) : ''}
+        </div>`;
+    }
+
+    function boardChips(user) {
+        const groups = st.data.groups;
+        return `<div class="groups${user.groups.length ? '' : ' is-empty-pick'}"><span class="groups-title">볼 게시판${user.groups.length ? '' : ' · 아직 고르지 않아 아무 게시판도 안 보여요'}</span>
+            ${groups.length ? `<div class="chips">${groups.map(g => `
+                <label class="chip"><input type="checkbox" data-group="${g.id}" data-user="${user.id}"${user.groups.includes(g.id) ? ' checked' : ''}>${esc(g.name)}</label>`).join('')}</div>`
+                : '<span class="empty">만든 게시판이 없어요.</span>'}
+        </div>`;
+    }
+
+    function who(user) {
+        return `<div class="person-who">
+            <span class="person-name">${esc(user.name)}<span class="person-id">${esc(user.login_id)}</span>${user.admin ? '<span class="tag is-admin">관리자</span>' : ''}</span>`;
+    }
+
+    function renderPending() {
+        const list = st.data.pending;
+        $('pending-count').textContent = list.length ? `${list.length}명` : '';
+        $('pending-list').innerHTML = list.length ? list.map(u => `
+            <div class="person" data-person="${u.id}">
+                <div class="person-head">
+                    ${who(u)}
+                        <span class="person-sub">${day(u.requested_at)} 요청</span>
+                        ${u.note ? `<span class="person-note">“${esc(u.note)}”</span>` : ''}
+                    </div>
+                    <div class="person-actions">
+                        <button type="button" class="btn is-small is-primary" data-op="approve" data-user="${u.id}">허락</button>
+                        <button type="button" class="btn is-small is-danger" data-op="remove" data-kind="reject" data-user="${u.id}">거절</button>
+                    </div>
+                </div>
+            </div>`).join('') : '<p class="empty">기다리는 가입 요청이 없어요.</p>';
+    }
+
+    function renderMembers() {
+        const list = st.data.members;
+        $('member-count').textContent = list.length ? `${list.length}명` : '';
+        $('member-list').innerHTML = list.map(u => {
+            if (u.admin) {
+                return `<div class="person" data-person="${u.id}"><div class="person-head">${who(u)}
+                    <span class="person-sub">관리자 암호로 로그인 · 모든 기능</span></div></div></div>`;
+            }
+            const temp = st.temp && st.temp.id === u.id
+                ? `<div class="temp">임시 비밀번호 <code>${esc(st.temp.password)}</code> · 본인에게 알려 주고, 로그인한 뒤 바꾸게 해 주세요. (이 화면을 벗어나면 다시 볼 수 없어요)</div>` : '';
+            return `<div class="person" data-person="${u.id}">
+                <div class="person-head">
+                    ${who(u)}
+                        <span class="person-sub">${day(u.approved_at)} 허락${u.last_seen ? ` · 마지막 접속 ${day(u.last_seen)}` : ''}
+                            ${u.features.length ? '' : '<span class="tag is-none">켜진 기능 없음</span>'}</span>
+                    </div>
+                    <div class="person-actions">
+                        <button type="button" class="btn is-small" data-op="reset" data-user="${u.id}">비밀번호 초기화</button>
+                        <button type="button" class="btn is-small" data-op="revoke" data-user="${u.id}">허락 취소</button>
+                        <button type="button" class="btn is-small is-danger" data-op="remove" data-user="${u.id}">지우기</button>
+                    </div>
+                </div>
+                ${featureChips(u)}
+                ${temp}
+            </div>`;
+        }).join('') || '<p class="empty">허락한 사람이 없어요.</p>';
+    }
+
+    function renderSame() {
+        const list = [...st.data.pending, ...st.data.members].filter(u => u.same_as);
+        $('same-panel').hidden = !list.length;
+        $('same-count').textContent = list.length ? `${list.length}건` : '';
+        $('same-list').innerHTML = list.map(u => {
+            const target = findUser(u.same_as.id);
+            return `<div class="same">
+                <div class="same-pair">
+                    <span>게시판 회원 <b>${esc(u.name)}</b> <span class="person-id">${esc(u.login_id)}</span></span>
+                    <span class="same-arrow">↔</span>
+                    <span>기존 계정 <b>${esc(u.same_as.name)}</b>${target ? ` <span class="person-id">${esc(target.login_id)}</span>` : ''}</span>
+                </div>
+                <div class="person-actions">
+                    <button type="button" class="btn is-small is-primary" data-op="merge" data-user="${u.id}" data-target="${u.same_as.id}">같은 사람 · 합치기</button>
+                    <button type="button" class="btn is-small" data-op="apart" data-user="${u.id}">다른 사람 · 따로 두기</button>
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    function render() {
+        if (!st.data) return;
+        renderSame();
+        renderPending();
+        renderMembers();
+    }
+
+    // ==========================================
+    // 누르기
+    // ==========================================
+    document.addEventListener('click', async e => {
+        const button = e.target.closest('button[data-op]');
+        if (!button) return;
+        const userId = Number(button.dataset.user);
+        const user = findUser(userId);
+        const name = user ? user.name : '';
+        const op = button.dataset.op;
+        say('');
+        if (op === 'approve') {
+            if (await request({ action: 'approve', user_id: userId }, button)) say(`${name}님을 허락했어요. 아래 회원 목록에서 쓸 기능을 켜 주세요.`);
+        } else if (op === 'remove') {
+            const reject = button.dataset.kind === 'reject';
+            const text = reject ? `${name}님의 가입 요청을 거절할까요?` : `${name}님을 지울까요? 다시 쓰려면 가입 요청부터 해야 해요.`;
+            if (confirm(text)) await request({ action: 'remove', user_id: userId }, button);
+        } else if (op === 'revoke') {
+            if (confirm(`${name}님의 허락을 취소할까요? 로그인한 기기가 모두 끊기고 다시 허락을 기다려요. 쓴 기록과 켜 둔 기능은 남아요.`)) {
+                await request({ action: 'revoke', user_id: userId }, button);
+            }
+        } else if (op === 'reset') {
+            if (!confirm(`${name}님의 비밀번호를 초기화할까요? 임시 비밀번호를 만들고 로그인한 기기는 모두 끊어요.`)) return;
+            st.temp = null;
+            const data = await request({ action: 'reset', user_id: userId }, button);
+            if (data && data.temp_password) { st.temp = { id: userId, password: data.temp_password }; render(); }
+        } else if (op === 'merge') {
+            const targetId = Number(button.dataset.target);
+            const target = findUser(targetId);
+            if (confirm(`${name}(${user ? user.login_id : ''})님을 ${target ? target.name : ''}님 계정으로 합칠까요? 게시판 회원 계정은 지워지고 기존 아이디로 로그인해요.`)) {
+                await request({ action: 'merge', user_id: userId, target_id: targetId }, button);
+            }
+        } else if (op === 'apart') {
+            await request({ action: 'apart', user_id: userId }, button);
+        }
+    });
+
+    // 기능·게시판 체크는 바로 저장
+    document.addEventListener('change', async e => {
+        const box = e.target;
+        if (!box.matches('input[data-user]')) return;
+        const userId = Number(box.dataset.user);
+        const person = box.closest('.person');
+        say('');
+        if (box.dataset.feature) {
+            const features = [...person.querySelectorAll('input[data-feature]')].filter(b => b.checked).map(b => b.dataset.feature);
+            const data = await request({ action: 'features', user_id: userId, features });
+            if (data) say('저장했어요.');
+        } else if (box.dataset.group) {
+            const groups = [...person.querySelectorAll('input[data-group]')].filter(b => b.checked).map(b => Number(b.dataset.group));
+            const data = await request({ action: 'groups', user_id: userId, groups });
+            if (data) say('저장했어요.');
+        }
+    });
+
+    if (token()) start();
+    else showLogin();
+})();
