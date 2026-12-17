@@ -41,15 +41,33 @@ try:
     d.get(BASE + '/board/'); time.sleep(1.5)
     assert visible('#board-gate'), '로그인 창이 안 보임'
     assert titles() == [], titles()
-    # 가입 요청
-    js("document.getElementById('board-gate-name').value = '손님'; document.getElementById('board-gate-pwd').value = 'pw12'")
-    js("document.getElementById('board-signup').click()"); time.sleep(1)
-    assert '가입 요청' in js("return document.getElementById('board-gate-hint').textContent")
-    assert [p['name'] for p in board_access.people()['pending']] == ['손님']
-    # 허락 전 로그인은 안내
-    js("document.getElementById('board-gate-pwd').value = 'pw12'; document.getElementById('board-gate-form').requestSubmit()"); time.sleep(1)
-    assert '허락' in js("return document.getElementById('board-gate-error').textContent")
     d.save_screenshot(os.path.join(shots, '1-gate.png'))
+    # 회원가입 화면: 아이디를 이미 쓰면 바로 알려 줌, 비밀번호 확인이 다르면 안내
+    board_access.signup('taken1', '먼저', 'pw0000')
+    js("document.querySelector('[data-action=\"gate-view\"][data-view=\"signup\"]').click()")
+    assert visible('#board-signup-form') and not visible('#board-gate-form')
+    def fill(field, value):
+        el = d.find_element('id', field)
+        el.clear(); el.send_keys(value)
+    fill('signup-id', 'taken1'); d.find_element('id', 'signup-name').click(); time.sleep(1)
+    assert '이미' in js("return document.getElementById('signup-id-note').textContent")
+    fill('signup-id', 'Guest1'); d.find_element('id', 'signup-name').click(); time.sleep(1)
+    assert '쓸 수 있는' in js("return document.getElementById('signup-id-note').textContent")
+    fill('signup-name', '손님'); fill('signup-pwd', 'pw1234'); fill('signup-pwd2', 'pw9999'); fill('signup-note', '회사 동료예요')
+    js("document.getElementById('board-signup-form').requestSubmit()"); time.sleep(0.5)
+    assert '확인' in js("return document.getElementById('board-signup-error').textContent")
+    d.save_screenshot(os.path.join(shots, '1-signup.png'))
+    fill('signup-pwd2', 'pw1234')
+    js("document.getElementById('board-signup-form').requestSubmit()"); time.sleep(1)
+    assert visible('#board-signup-done') and 'guest1' in js("return document.getElementById('board-signup-done-text').textContent")
+    assert [(p['login_id'], p['name']) for p in board_access.people()['pending']] == [('taken1', '먼저'), ('guest1', '손님')]
+    d.save_screenshot(os.path.join(shots, '1-signup-done.png'))
+    # 허락 전 로그인은 안내 (아이디는 가입할 때 넣은 것이 미리 들어가 있음)
+    js("document.querySelector('#board-signup-done [data-action=\"gate-view\"]').click()")
+    assert js("return document.getElementById('board-gate-id').value") == 'guest1'
+    js("document.getElementById('board-gate-pwd').value = 'pw1234'; document.getElementById('board-gate-form').requestSubmit()"); time.sleep(1)
+    assert '허락' in js("return document.getElementById('board-gate-error').textContent")
+    board_access.reject(board_access.people()['pending'][0]['id'])
     print('GATE OK')
 
     # 2) 관리자: 로그인 창의 '관리자 로그인'으로 들어가 '사용자' 탭에서 캐스퍼만 골라 허락
@@ -59,7 +77,8 @@ try:
     assert sorted(titles()) == ['비밀 글', '캐스퍼 글'], titles()
     js("document.querySelector('[data-action=\"open-settings\"]').click()"); time.sleep(0.5)
     js("document.querySelector('.settings-tab[data-tab=\"users\"]').click()"); time.sleep(1.5)
-    assert '손님' in js("return document.getElementById('settings-users-pending').textContent")
+    pending_text = js("return document.getElementById('settings-users-pending').textContent")
+    assert '손님' in pending_text and 'guest1' in pending_text and '회사 동료예요' in pending_text, pending_text
     js(f"document.querySelector('#settings-users-pending input[value=\"{g_car}\"]').click()")
     js("document.querySelector('#settings-users-pending [data-op=\"approve\"]').click()"); time.sleep(1.5)
     assert '손님' in js("return document.getElementById('settings-users-members').textContent")
@@ -70,6 +89,10 @@ try:
     assert board_access.people()['members'][0]['groups'] == sorted([g_car, g_sec])
     js(f"document.querySelector('#settings-users-members input[value=\"{g_sec}\"]').click()"); time.sleep(1.5)
     assert board_access.people()['members'][0]['groups'] == [g_car]
+    # 비밀번호 초기화: 임시 비밀번호가 관리 패널에만 보임 (손님은 이걸로 로그인)
+    js("window.confirm = () => true; document.querySelector('#settings-users-members [data-op=\"reset\"]').click()"); time.sleep(1.5)
+    temp = js("const c = document.querySelector('#settings-users-members .user-temp code'); return c ? c.textContent : ''")
+    assert len(temp) == 8, temp
     print('ADMIN PANEL OK')
 
     # 3) 관리자 로그아웃 → 다시 로그인 창. 손님으로 로그인하면 캐스퍼 글만, 손님에게 없는 보기·별표는 숨김
@@ -77,17 +100,26 @@ try:
     d.delete_all_cookies()
     d.get(BASE + '/board/'); time.sleep(1.5)
     assert visible('#board-gate')
-    js("document.getElementById('board-gate-name').value = '손님'; document.getElementById('board-gate-pwd').value = 'pw12'")
+    js("document.getElementById('board-gate-id').value = 'guest1'; document.getElementById('board-gate-pwd').value = '" + temp + "'")
     js("document.getElementById('board-gate-form').requestSubmit()"); time.sleep(2.5)
     assert not visible('#board-gate')
     assert titles() == ['캐스퍼 글'], titles()
     assert js("return document.body.classList.contains('is-member')")
-    assert '손님' in js("return document.getElementById('member-logout').textContent")
+    assert '손님' in js("return document.getElementById('member-account').textContent")
     tabs = js("return [...document.querySelectorAll('#view-bar-tabs [data-filter]')].map(b => b.dataset.filter)")
     assert 'unread' not in tabs and 'saved' not in tabs and 'comments' not in tabs, tabs
     assert not js("return [...document.querySelectorAll('.star-btn')].some(b => b.offsetHeight > 0)")
     d.save_screenshot(os.path.join(shots, '3-guest.png'))
-    # 손님 로그아웃
+    # 내 계정: 비밀번호 바꾸기 (확인이 다르면 안내) → 로그아웃
+    js("document.getElementById('member-account').click()"); time.sleep(0.3)
+    assert visible('#board-account') and 'guest1' in js("return document.getElementById('board-account-who').textContent")
+    js(f"""document.getElementById('account-pwd').value = '{temp}'; document.getElementById('account-new').value = 'newpw99';
+          document.getElementById('account-new2').value = 'newpw98'; document.getElementById('board-password-form').requestSubmit()""")
+    time.sleep(0.5)
+    assert '확인' in js("return document.getElementById('board-account-error').textContent")
+    js("document.getElementById('account-new2').value = 'newpw99'; document.getElementById('board-password-form').requestSubmit()"); time.sleep(1.5)
+    assert visible('#board-account-done') and '바꿨어요' in js("return document.getElementById('board-account-done').textContent")
+    d.save_screenshot(os.path.join(shots, '3-account.png'))
     js("document.getElementById('member-logout').click()"); time.sleep(1.5)
     assert visible('#board-gate')
     print('GUEST VIEW OK')

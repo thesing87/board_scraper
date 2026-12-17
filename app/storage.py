@@ -308,14 +308,17 @@ def _create_schema(conn):
             updated_at TEXT NOT NULL
         );
 
-        -- 키워드 게시판 손님(board_access.py): 가입 요청 → 관리자가 허락(approved)하면 허락받은 게시판만 봄.
-        -- 가계부 계정과는 따로 (게시판만 허락해도 가계부는 못 봄). 관리자는 관리자 암호로 로그인하므로 여기 없음
+        -- 키워드 게시판 손님(board_access.py): 회원가입(가입 요청) → 관리자가 허락(approved)하면 허락받은 게시판만 봄.
+        -- 가계부 계정과는 따로 (게시판만 허락해도 가계부는 못 봄). 관리자는 관리자 암호로 로그인하므로 여기 없음.
+        -- 로그인은 login_id(영문 소문자·숫자), name은 화면에 보일 이름(겹쳐도 됨), note는 가입할 때 관리자에게 남긴 한마디
         CREATE TABLE IF NOT EXISTS board_users (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            name        TEXT NOT NULL UNIQUE,
+            login_id    TEXT NOT NULL UNIQUE,
+            name        TEXT NOT NULL,
             pw_hash     TEXT NOT NULL,
             salt        TEXT NOT NULL,
             status      TEXT NOT NULL DEFAULT 'pending',
+            note        TEXT NOT NULL DEFAULT '',
             created_at  TEXT NOT NULL,
             approved_at TEXT
         );
@@ -967,6 +970,14 @@ def _migrate_legacy_files(conn):
 
 def _add_missing_columns(conn):
     """이미 만들어진 DB에 나중에 추가된 컬럼을 보충"""
+    # 게시판 손님: 이름으로 로그인하던 첫 모양 → 아이디(login_id)로 로그인, 가입할 때 남긴 한마디(note)
+    board_user_cols = {row['name'] for row in conn.execute("PRAGMA table_info(board_users)")}
+    if board_user_cols and 'login_id' not in board_user_cols:
+        conn.execute("ALTER TABLE board_users ADD COLUMN login_id TEXT")
+        conn.execute("UPDATE board_users SET login_id = 'user' || id")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_board_users_login_id ON board_users(login_id)")
+    if board_user_cols and 'note' not in board_user_cols:
+        conn.execute("ALTER TABLE board_users ADD COLUMN note TEXT NOT NULL DEFAULT ''")
     # 노래 녹음: kind 'app'(앱으로 녹음) · 'folder'(music/녹음 폴더의 파일을 날짜별로 묶음), 폴더 곡의 파일 이름·길이·바뀜 표시
     karaoke_cols = {row['name'] for row in conn.execute("PRAGMA table_info(karaoke_sessions)")}
     if karaoke_cols and 'kind' not in karaoke_cols:

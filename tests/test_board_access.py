@@ -80,17 +80,26 @@ assert get('/api/status', admin)[0] == 200
 assert call('POST', '/api/board/session', {'action': 'me'}, admin)[1]['role'] == 'admin'
 print('ADMIN OK')
 
-# 3) 가입 요청: 허락 전에는 로그인 못 함. 같은 이름은 다시 요청 못 함
-assert call('POST', '/api/board/session', {'action': 'signup', 'name': '손님', 'password': 'pw12'})[0] == 200
-assert call('POST', '/api/board/session', {'action': 'signup', 'name': ' 손님 ', 'password': 'pw12'})[0] == 400
-assert call('POST', '/api/board/session', {'action': 'signup', 'name': '짧은', 'password': 'pw'})[0] == 400
-code, body, _ = call('POST', '/api/board/session', {'action': 'login', 'name': '손님', 'password': 'pw12'})
+# 3) 회원가입(가입 요청): 아이디는 영문 소문자·숫자 4~20자, 비밀번호 6자 이상. 허락 전에는 로그인 못 함. 같은 아이디는 못 씀
+SIGN = lambda **kw: call('POST', '/api/board/session', {'action': 'signup', **kw})
+assert call('POST', '/api/board/session', {'action': 'check', 'login_id': 'guest1'})[1]['taken'] is False
+code, body, _ = SIGN(login_id='Guest1', name='손님', password='pw1234', note='  회사   동료예요 ')
+assert code == 200 and body['login_id'] == 'guest1' and 'guest1' in body['message'], body
+assert call('POST', '/api/board/session', {'action': 'check', 'login_id': 'GUEST1'})[1]['taken'] is True
+assert call('POST', '/api/board/session', {'action': 'check', 'login_id': 'a!'})[1]['invalid'] is True
+assert SIGN(login_id='guest1', name='다른 사람', password='pw1234')[0] == 400      # 같은 아이디
+assert SIGN(login_id='gu', name='짧은', password='pw1234')[0] == 400               # 아이디 짧음
+assert SIGN(login_id='한글아이디', name='한글', password='pw1234')[0] == 400
+assert SIGN(login_id='guest9', name='', password='pw1234')[0] == 400               # 이름 없음
+assert SIGN(login_id='guest9', name='짧은', password='pw12')[0] == 400            # 비밀번호 짧음
+code, body, _ = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': 'pw1234'})
 assert code == 403 and '허락' in body['message'], (code, body)
 
 # 관리 패널: 관리자 암호(로그인 키) 없이는 목록도 못 봄
 assert call('POST', '/api/board/users', {'action': 'list'})[0] == 401
 code, people, _ = call('POST', '/api/board/users', {'action': 'list', 'password': 'Secr3t!'})
-assert code == 200 and [p['name'] for p in people['pending']] == ['손님'] and people['members'] == []
+assert code == 200 and [(p['name'], p['login_id'], p['note']) for p in people['pending']] == [('손님', 'guest1', '회사 동료예요')]
+assert people['members'] == []
 assert {g['name'] for g in people['groups']} == {'캐스퍼', '비밀'}
 uid = people['pending'][0]['id']
 # 없는 게시판은 고를 수 없음
@@ -100,12 +109,17 @@ assert code == 200 and people['pending'] == [] and people['members'][0]['groups'
 print('SIGNUP OK')
 
 # 4) 손님: 허락받은 게시판(캐스퍼)의 글만
-assert call('POST', '/api/board/session', {'action': 'login', 'name': '손님', 'password': 'wrong'})[0] == 401
-code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'name': '손님', 'password': 'pw12'})
-assert code == 200 and body['groups'] == [g_car]
+assert call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': 'wrong1'})[0] == 401
+assert call('POST', '/api/board/session', {'action': 'login', 'login_id': '손님', 'password': 'pw1234'})[0] == 401   # 이름으로는 로그인 안 됨
+# '로그인 유지'를 끄면 브라우저를 닫을 때 사라지는 쿠키 (Max-Age 없음), 켜면 180일
+code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': 'pw1234', 'remember': False})
+assert code == 200 and 'Max-Age' not in set_cookie and 'HttpOnly' in set_cookie, set_cookie
+short = cookie_of(set_cookie)
+code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'GUEST1', 'password': 'pw1234'})
+assert code == 200 and body['groups'] == [g_car] and f'Max-Age={180 * 24 * 3600}' in set_cookie
 guest = cookie_of(set_cookie)
 me = call('POST', '/api/board/session', {'action': 'me'}, guest)[1]
-assert me['role'] == 'member' and me['name'] == '손님' and me['groups'] == [g_car]
+assert me['role'] == 'member' and me['name'] == '손님' and me['login_id'] == 'guest1' and me['groups'] == [g_car]
 code, state = get('/api/state', guest)
 assert code == 200 and state['guest'] and [g['name'] for g in state['groups']] == ['캐스퍼'], state['groups']
 assert state['all']['total'] == 1 and state['boards'] == [] and state['all']['unread_ids'] == []
@@ -133,25 +147,45 @@ assert get('/api/state', admin)[1]['all']['unread_count'] == 2      # 관리자�
 assert get('/api/posts?saved_only=1', guest)[1]['posts'] == []
 print('READ ONLY OK')
 
+# 5-1) 비밀번호 바꾸기: 지금 비밀번호가 맞아야 하고, 바꾸면 다른 기기(short)는 끊기고 지금 기기(guest)는 그대로
+PW = lambda cookie, **kw: call('POST', '/api/board/session', {'action': 'password', **kw}, cookie)
+assert PW(None, password='pw1234', new_password='newpw99')[0] == 401
+assert PW(guest, password='wrong1', new_password='newpw99')[0] == 400
+assert PW(guest, password='pw1234', new_password='new')[0] == 400
+code, body, _ = PW(guest, password='pw1234', new_password='newpw99')
+assert code == 200, body
+assert get('/api/state', short)[0] == 401 and get('/api/state', guest)[0] == 200
+assert call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': 'pw1234'})[0] == 401
+assert call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': 'newpw99'})[0] == 200
+# 관리자의 비밀번호 초기화: 임시 비밀번호를 돌려주고 로그인한 기기는 모두 끊음
+assert call('POST', '/api/board/users', {'action': 'reset', 'user_id': uid})[0] == 401
+code, people, _ = call('POST', '/api/board/users', {'action': 'reset', 'user_id': uid, 'password': 'Secr3t!'})
+temp = people['temp_password']
+assert code == 200 and len(temp) == 8 and get('/api/state', guest)[0] == 401
+code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': temp})
+assert code == 200
+guest = cookie_of(set_cookie)
+print('PASSWORD OK')
+
 # 6) 볼 수 있는 게시판을 바꾸면 바로 반영, 허락 취소하면 로그인이 끊김
 call('POST', '/api/board/users', {'action': 'groups', 'user_id': uid, 'groups': [g_sec], 'password': 'Secr3t!'})
 assert [p['id'] for p in get('/api/posts', guest)[1]['posts']] == ['902']
 call('POST', '/api/board/users', {'action': 'groups', 'user_id': uid, 'groups': [], 'password': 'Secr3t!'})
 assert get('/api/posts', guest)[1]['posts'] == [] and get('/api/state', guest)[1]['groups'] == []
 code, people, _ = call('POST', '/api/board/users', {'action': 'revoke', 'user_id': uid, 'password': 'Secr3t!'})
-assert code == 200 and [p['name'] for p in people['pending']] == ['손님']
+assert code == 200 and [p['login_id'] for p in people['pending']] == ['guest1']
 assert get('/api/state', guest)[0] == 401
 code, people, _ = call('POST', '/api/board/users', {'action': 'reject', 'user_id': uid, 'password': 'Secr3t!'})
 assert code == 200 and people['pending'] == [] and people['members'] == []
 print('REVOKE OK')
 
 # 7) 게시판을 지우면 그 허락도 지워짐, 로그아웃하면 쿠키가 지워짐
-board_access.signup('둘째', 'pw34')
+board_access.signup('second', '둘째', 'pw3456')
 uid2 = board_access.people()['pending'][0]['id']
 board_access.approve(uid2, [g_car, g_sec])
 storage.delete_group(g_sec)
 assert board_access.people()['members'][0]['groups'] == [g_car]
-code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'name': '둘째', 'password': 'pw34'})
+code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'second', 'password': 'pw3456'})
 second = cookie_of(set_cookie)
 code, body, set_cookie = call('POST', '/api/board/session', {'action': 'logout'}, second)
 assert code == 200 and 'Max-Age=0' in set_cookie

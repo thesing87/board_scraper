@@ -868,60 +868,159 @@ function applyViewer(me) {
             const i = FILTERS.findIndex(f => f.key === key);
             if (i >= 0) FILTERS.splice(i, 1);
         }
-        const button = document.getElementById('member-logout');
-        button.innerHTML = `<span class="desktop-only">${esc(me.name)} · </span>로그아웃`;
-        button.title = `${me.name} 로그아웃`;
+        const button = document.getElementById('member-account');
+        button.innerHTML = `<span class="desktop-only">${esc(me.name)}</span><span class="mobile-only">내 계정</span>`;
+        button.title = `${me.name} (${me.login_id}) · 내 계정`;
     }
+}
+
+// 로그인 창: login(로그인) · signup(회원가입) · done(가입 요청 보냄) 중 한 칸만
+function showGateView(view) {
+    const panes = { login: 'board-gate-form', signup: 'board-signup-form', done: 'board-signup-done' };
+    for (const [key, id] of Object.entries(panes)) document.getElementById(id).hidden = key !== view;
+    const focus = { login: 'board-gate-id', signup: 'signup-id' }[view];
+    if (focus) document.getElementById(focus).focus();
 }
 
 function showBoardGate(message) {
     const gate = document.getElementById('board-gate');
     if (!gate.hidden && !message) return;
     gate.hidden = false;
-    const error = document.getElementById('board-gate-error');
-    error.textContent = message || '';
+    showGateView('login');
+    showGateError('board-gate-error', message);
+}
+
+function showGateError(id, message) {
+    const error = document.getElementById(id);
+    error.textContent = (message || '').replace(/^❌\s*/, '');
     error.hidden = !message;
-    document.getElementById('board-gate-name').focus();
 }
 
 function boardGateOpen() {
     return !document.getElementById('board-gate').hidden;
 }
 
-async function submitBoardGate(signup) {
-    const name = document.getElementById('board-gate-name');
+async function withButton(id, work) {
+    const button = document.getElementById(id);
+    button.disabled = true;
+    try { return await work(); } finally { button.disabled = false; }
+}
+
+async function submitBoardLogin() {
+    const id = document.getElementById('board-gate-id');
     const pwd = document.getElementById('board-gate-pwd');
-    const error = document.getElementById('board-gate-error');
-    const hint = document.getElementById('board-gate-hint');
-    if (!name.value.trim()) { name.focus(); return; }
+    if (!id.value.trim()) { id.focus(); return; }
     if (!pwd.value) { pwd.focus(); return; }
-    const buttons = [document.getElementById('board-gate-submit'), document.getElementById('board-signup')];
-    buttons.forEach(b => { b.disabled = true; });
-    try {
-        const { data } = await boardSessionRequest({ action: signup ? 'signup' : 'login', name: name.value, password: pwd.value });
-        if (!data.success) {
-            error.textContent = (data.message || '').replace(/^❌\s*/, '');
-            error.hidden = false;
-            return;
+    await withButton('board-gate-submit', async () => {
+        try {
+            const { data } = await boardSessionRequest({
+                action: 'login', login_id: id.value.trim(), password: pwd.value,
+                remember: document.getElementById('board-gate-remember').checked
+            });
+            if (!data.success) { showGateError('board-gate-error', data.message); return; }
+            location.reload();
+        } catch (e) {
+            showGateError('board-gate-error', '요청 중 오류가 발생했어요.');
         }
-        if (signup) {
-            error.hidden = true;
-            pwd.value = '';
-            hint.textContent = data.message;
-            return;
-        }
-        location.reload();
-    } catch (e) {
-        error.textContent = '요청 중 오류가 발생했어요.';
-        error.hidden = false;
-    } finally {
-        buttons.forEach(b => { b.disabled = false; });
+    });
+}
+
+// 회원가입 아이디: 칸을 벗어나면 형식과 이미 쓰는지 바로 알려 줌
+const SIGNUP_ID_RE = /^[a-z0-9]{4,20}$/;
+async function checkSignupId() {
+    const input = document.getElementById('signup-id');
+    const note = document.getElementById('signup-id-note');
+    const value = input.value.trim().toLowerCase();
+    input.value = value;
+    note.className = 'gate-field-note';
+    note.textContent = '';
+    if (!value) return true;
+    if (!SIGNUP_ID_RE.test(value)) {
+        note.classList.add('bad');
+        note.textContent = '영문 소문자·숫자 4~20자로 넣어 주세요.';
+        return false;
     }
+    try {
+        const { data } = await boardSessionRequest({ action: 'check', login_id: value });
+        if (input.value.trim().toLowerCase() !== value) return true;
+        note.classList.add(data.taken ? 'bad' : 'ok');
+        note.textContent = data.taken ? '이미 쓰고 있는 아이디예요.' : '쓸 수 있는 아이디예요.';
+        return !data.taken;
+    } catch (e) {
+        return true;
+    }
+}
+
+async function submitBoardSignup() {
+    const field = id => document.getElementById(id);
+    const loginId = field('signup-id').value.trim().toLowerCase();
+    const name = field('signup-name').value.trim();
+    const pwd = field('signup-pwd').value;
+    const fail = (message, focus) => { showGateError('board-signup-error', message); if (focus) field(focus).focus(); };
+    if (!SIGNUP_ID_RE.test(loginId)) return fail('아이디는 영문 소문자·숫자 4~20자로 넣어 주세요.', 'signup-id');
+    if (!name) return fail('이름을 넣어 주세요.', 'signup-name');
+    if (pwd.length < 6) return fail('비밀번호는 6자 이상으로 넣어 주세요.', 'signup-pwd');
+    if (pwd !== field('signup-pwd2').value) return fail('비밀번호 확인이 맞지 않아요.', 'signup-pwd2');
+    await withButton('board-signup-submit', async () => {
+        try {
+            const { data } = await boardSessionRequest({
+                action: 'signup', login_id: loginId, name, password: pwd, note: field('signup-note').value.trim()
+            });
+            if (!data.success) return fail(data.message);
+            showGateError('board-signup-error', '');
+            for (const id of ['signup-id', 'signup-name', 'signup-pwd', 'signup-pwd2', 'signup-note']) field(id).value = '';
+            field('signup-id-note').textContent = '';
+            field('board-signup-done-text').textContent = `관리자가 허락하면 아이디 ${data.login_id}로 로그인할 수 있어요.`;
+            field('board-gate-id').value = data.login_id;
+            showGateView('done');
+        } catch (e) {
+            fail('요청 중 오류가 발생했어요.');
+        }
+    });
 }
 
 async function boardLogout() {
     try { await boardSessionRequest({ action: 'logout' }); } catch (e) {}
     location.reload();
+}
+
+// ---------- 손님의 내 계정: 비밀번호 바꾸기·로그아웃 ----------
+function openBoardAccount() {
+    const me = app.viewer || {};
+    document.getElementById('board-account-who').textContent = `${me.name || ''} · 아이디 ${me.login_id || ''}`;
+    for (const id of ['account-pwd', 'account-new', 'account-new2']) document.getElementById(id).value = '';
+    showGateError('board-account-error', '');
+    document.getElementById('board-account-done').hidden = true;
+    document.getElementById('board-account').hidden = false;
+    document.getElementById('account-pwd').focus();
+}
+
+function closeBoardAccount() {
+    document.getElementById('board-account').hidden = true;
+}
+
+async function submitBoardPassword() {
+    const field = id => document.getElementById(id);
+    const done = field('board-account-done');
+    done.hidden = true;
+    const fail = (message, focus) => { showGateError('board-account-error', message); if (focus) field(focus).focus(); };
+    if (!field('account-pwd').value) return fail('지금 비밀번호를 넣어 주세요.', 'account-pwd');
+    if (field('account-new').value.length < 6) return fail('새 비밀번호는 6자 이상으로 넣어 주세요.', 'account-new');
+    if (field('account-new').value !== field('account-new2').value) return fail('새 비밀번호 확인이 맞지 않아요.', 'account-new2');
+    await withButton('board-password-submit', async () => {
+        try {
+            const { data } = await boardSessionRequest({
+                action: 'password', password: field('account-pwd').value, new_password: field('account-new').value
+            });
+            if (!data.success) return fail(data.message);
+            showGateError('board-account-error', '');
+            for (const id of ['account-pwd', 'account-new', 'account-new2']) field(id).value = '';
+            done.textContent = data.message;
+            done.hidden = false;
+        } catch (e) {
+            fail('요청 중 오류가 발생했어요.');
+        }
+    });
 }
 
 // ---------- 관리 패널 '사용자': 가입 요청 허락·거절, 허락 취소, 볼 수 있는 게시판 ----------
@@ -934,6 +1033,7 @@ async function boardUsersRequest(body, button) {
         if (data.relogin) return;
         if (!data.success) { if (data.message) alert(data.message); return; }
         renderBoardUsers(data);
+        return data;
     } catch (e) {
         alert('요청 중 오류가 발생했습니다.');
     } finally {
@@ -953,11 +1053,15 @@ function renderBoardUsers(data) {
                 ${(user.groups || []).includes(g.id) ? 'checked' : ''}>${esc(g.name)}</label>`).join('')}
         </div>` : '<span class="settings-hint">만든 게시판이 없어요.</span>';
     const day = text => text ? esc(text.slice(0, 10)) : '';
+    const who = u => `<span class="group-row-name">${esc(u.name)}</span> <span class="group-row-members">${esc(u.login_id)}</span>`;
+    const temp = u => app.boardTemp && app.boardTemp.id === u.id
+        ? `<span class="user-temp">임시 비밀번호 <code>${esc(app.boardTemp.password)}</code> · 본인에게 알려 주고 로그인한 뒤 바꾸게 해 주세요.</span>` : '';
     document.getElementById('settings-users-pending').innerHTML = data.pending.length ? data.pending.map(u => `
         <div class="group-row user-row">
             <div class="group-row-main">
-                <span class="group-row-name">${esc(u.name)}</span>
+                <div>${who(u)}</div>
                 <span class="group-row-members">${day(u.requested_at)} 요청</span>
+                ${u.note ? `<span class="user-note">“${esc(u.note)}”</span>` : ''}
                 ${groupBoxes(u, 'pending')}
             </div>
             <div class="user-actions">
@@ -968,11 +1072,13 @@ function renderBoardUsers(data) {
     document.getElementById('settings-users-members').innerHTML = data.members.length ? data.members.map(u => `
         <div class="group-row user-row">
             <div class="group-row-main">
-                <span class="group-row-name">${esc(u.name)}</span>
+                <div>${who(u)}</div>
                 <span class="group-row-members">${day(u.approved_at)} 허락${u.last_seen ? ` · 마지막 접속 ${day(u.last_seen)}` : ''}${u.groups.length ? '' : ' · 볼 수 있는 게시판 없음'}</span>
                 ${groupBoxes(u, 'member')}
+                ${temp(u)}
             </div>
             <div class="user-actions">
+                <button class="btn btn-outline btn-small" data-action="board-user" data-op="reset" data-user-id="${u.id}">비밀번호 초기화</button>
                 <button class="btn btn-outline btn-small" data-action="board-user" data-op="revoke" data-user-id="${u.id}">허락 취소</button>
                 <button class="btn btn-outline btn-small btn-danger" data-action="board-user" data-op="remove" data-user-id="${u.id}">지우기</button>
             </div>
@@ -999,6 +1105,14 @@ function boardUserAction(button) {
         if (confirm(`${name}님의 허락을 취소할까요? 로그인한 기기가 모두 끊기고 다시 허락을 기다려요.`)) {
             boardUsersRequest({ action: 'revoke', user_id: userId }, button);
         }
+    } else if (op === 'reset') {
+        if (!confirm(`${name}님의 비밀번호를 초기화할까요? 임시 비밀번호를 만들고 로그인한 기기는 모두 끊어요.`)) return;
+        app.boardTemp = null;
+        boardUsersRequest({ action: 'reset', user_id: userId }, button).then(data => {
+            if (!data || !data.temp_password) return;
+            app.boardTemp = { id: userId, password: data.temp_password };
+            renderBoardUsers(data);
+        });
     } else if (op === 'remove') {
         if (confirm(`${name}님을 지울까요? 다시 보려면 가입 요청부터 해야 해요.`)) boardUsersRequest({ action: 'remove', user_id: userId }, button);
     }

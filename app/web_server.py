@@ -578,8 +578,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return ''
         return morsel.value if morsel else ''
 
-    def _board_cookie(self, value, max_age):
-        return f"{self.BOARD_COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax"
+    def _board_cookie(self, value, max_age=None):
+        """max_age가 None이면 브라우저를 닫을 때 사라지는 쿠키 ('로그인 유지'를 끄고 로그인했을 때)"""
+        age = '' if max_age is None else f" Max-Age={max_age};"
+        return f"{self.BOARD_COOKIE}={value}; Path=/;{age} HttpOnly; SameSite=Lax"
 
     def _board_viewer(self):
         """{'role': 'admin'|'member', 'allowed': None(모두)|게시판 id 묶음, 'name'} 또는 로그인 전이면 None.
@@ -603,7 +605,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 log_msg(f"[API] 게시판 관리자 머리글 불일치: {ip}", "WARN")
         member = board_access.user_for_token(cookie)
         if member:
-            return {'role': 'member', 'allowed': frozenset(member['groups']), 'name': member['name']}
+            return {'role': 'member', 'allowed': frozenset(member['groups']), 'name': member['name'],
+                    'login_id': member['login_id'], 'user_id': member['id']}
         return None
 
     def _board_access(self, admin_only=False):
@@ -1411,14 +1414,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                         {'Set-Cookie': self._board_cookie(ADMIN_TOKEN, self.BOARD_COOKIE_AGE)})
 
     def _handle_board_session(self):
-        """키워드 게시판 손님 {action: me|login|signup|logout, name, password}.
-        me: 지금 누구인지 {role: admin|member|null, name, groups}"""
+        """키워드 게시판 손님 {action: me|check|login|signup|password|logout, login_id, name, password, note, remember}.
+        me: 지금 누구인지 {role: admin|member|null, name, login_id, groups}. check: 아이디를 이미 쓰는지 {taken}.
+        password: 로그인한 손님이 비밀번호 바꾸기 {password(지금), new_password}"""
         action = self._body.get('action')
         ip = client_ip(self.client_address[0], self.headers)
         if action == 'me':
             viewer = self._board_viewer()
             self._send_data(200, {'success': True, 'role': viewer['role'] if viewer else None,
-                                  'name': viewer['name'] if viewer else '', 'open': bool(viewer and viewer.get('open')),
+                                  'name': viewer['name'] if viewer else '', 'login_id': (viewer or {}).get('login_id', ''),
+                                  'open': bool(viewer and viewer.get('open')),
                                   'groups': sorted(viewer['allowed']) if viewer and viewer['allowed'] is not None else None})
             return
         if action == 'logout':
@@ -1428,46 +1433,79 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             body = json.dumps({'success': True}).encode('utf-8')
             self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._board_cookie('', 0)})
             return
+        if action == 'check':
+            try:
+                taken = board_access.id_taken(self._body.get('login_id'))
+            except board_access.BoardAccessError as e:
+                self._send_data(200, {'success': True, 'taken': False, 'invalid': True, 'message': str(e)})
+                return
+            self._send_data(200, {'success': True, 'taken': taken, 'invalid': False})
+            return
+        if action == 'password':
+            viewer = self._board_viewer()
+            if not viewer or viewer['role'] != 'member':
+                self._send_json(401, False, '❌ 로그인이 필요해요.')
+                return
+            if _is_locked_out(ip):
+                self._send_json(429, False, '❌ 실패가 반복되어 잠시 막혔어요. 10분 뒤에 다시 해 주세요.')
+                return
+            try:
+                board_access.change_password(viewer['user_id'], self._body.get('password'), self._body.get('new_password'),
+                                             keep_token=self._board_cookie_value())
+            except board_access.BoardAccessError as e:
+                if '지금 비밀번호' in str(e):
+                    _record_auth_failure(ip)
+                self._send_json(400, False, f'❌ {e}')
+                return
+            _clear_auth_failures(ip)
+            log_msg(f"[게시판] 비밀번호 바꿈: {viewer['login_id']}")
+            self._send_json(200, True, '비밀번호를 바꿨어요. 다른 기기는 로그아웃됐어요.')
+            return
         if action not in ('login', 'signup'):
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
             return
         if _is_locked_out(ip):
             self._send_json(429, False, '❌ 로그인 실패가 반복되어 잠시 막혔어요. 10분 뒤에 다시 해 주세요.')
             return
-        name, password = self._body.get('name'), self._body.get('password')
+        b = self._body
+        login_id, password = b.get('login_id'), b.get('password')
         if action == 'signup':
             try:
-                board_access.signup(name, password)
+                login_id = board_access.signup(login_id, b.get('name'), password, b.get('note', ''))
             except board_access.BoardAccessError as e:
                 self._send_json(400, False, f'❌ {e}')
                 return
-            log_msg(f"[게시판] 가입 요청: {' '.join(str(name).split())}")
-            self._send_json(200, True, '가입 요청을 보냈어요. 관리자가 허락하면 로그인할 수 있어요.')
+            log_msg(f"[게시판] 가입 요청: {login_id}")
+            self._send_data(200, {'success': True, 'login_id': login_id,
+                                  'message': f'가입 요청을 보냈어요. 관리자가 허락하면 아이디 {login_id}로 로그인할 수 있어요.'})
             return
         try:
-            token, user = board_access.login(name, password)
+            token, user = board_access.login(login_id, password)
         except board_access.BoardAccessError as e:
             if str(e) == 'pending':
                 self._send_json(403, False, '❌ 아직 관리자가 허락하지 않았어요.')
                 return
             _record_auth_failure(ip)
             log_msg(f"[API] 게시판 로그인 실패: {ip}", "WARN")
-            self._send_json(401, False, '❌ 이름 또는 비밀번호가 맞지 않아요.')
+            self._send_json(401, False, '❌ 아이디 또는 비밀번호가 맞지 않아요.')
             return
         _clear_auth_failures(ip)
-        log_msg(f"[게시판] 로그인: {user['name']} ({ip})")
-        body = json.dumps({'success': True, 'role': 'member', 'name': user['name'], 'groups': user['groups']},
-                          ensure_ascii=False).encode('utf-8')
-        self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._board_cookie(token, self.BOARD_COOKIE_AGE)})
+        log_msg(f"[게시판] 로그인: {user['login_id']} ({ip})")
+        body = json.dumps({'success': True, 'role': 'member', 'name': user['name'], 'login_id': user['login_id'],
+                           'groups': user['groups']}, ensure_ascii=False).encode('utf-8')
+        # '로그인 유지'를 끄면 브라우저를 닫을 때 로그아웃 (켜면 180일)
+        age = self.BOARD_COOKIE_AGE if b.get('remember', True) is not False else None
+        self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._board_cookie(token, age)})
 
     def _handle_board_users(self):
-        """관리자만 (관리자 암호·로그인 키): {action: list|approve|reject|revoke|remove|groups, user_id, groups: [게시판 id]}.
-        답은 늘 바뀐 뒤의 사람 목록 (board_access.people)"""
+        """관리자만 (관리자 암호·로그인 키): {action: list|approve|reject|revoke|remove|groups|reset, user_id, groups: [게시판 id]}.
+        답은 늘 바뀐 뒤의 사람 목록 (board_access.people). reset(비밀번호 초기화)은 임시 비밀번호(temp_password)도 함께"""
         if not self._authorize(self._body.get('password', ''), '게시판 사용자 관리'):
             return
         b, action = self._body, self._body.get('action')
         target = b.get('user_id')
         groups = b.get('groups')
+        extra = {}
         try:
             if action == 'list':
                 pass
@@ -1480,6 +1518,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 board_access.set_groups(target, groups)
             elif action in ('reject', 'revoke', 'remove'):
                 getattr(board_access, action)(target)
+            elif action == 'reset':
+                extra['temp_password'] = board_access.reset_password(target)
             else:
                 self._send_json(400, False, '❌ 잘못된 요청입니다.')
                 return
@@ -1488,7 +1528,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         if action != 'list':
             log_msg(f"[게시판] 사용자 {action}: {target}")
-        self._send_data(200, {'success': True, **board_access.people()})
+        self._send_data(200, {'success': True, **board_access.people(), **extra})
 
     # ==========================================
     # 만화 뷰어 (/comics/, comics.py)

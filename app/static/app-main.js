@@ -321,8 +321,12 @@ document.addEventListener('click', (e) => {
         setSettingsTab(el.dataset.tab);
     } else if (action === 'board-user') {
         boardUserAction(el);
-    } else if (action === 'board-signup') {
-        submitBoardGate(true);
+    } else if (action === 'gate-view') {
+        showGateView(el.dataset.view);
+    } else if (action === 'board-account') {
+        openBoardAccount();
+    } else if (action === 'close-account') {
+        closeBoardAccount();
     } else if (action === 'board-logout') {
         boardLogout();
     } else if (action === 'add-draft-keyword') {
@@ -464,6 +468,7 @@ document.addEventListener('change', (e) => {
     if (e.target.dataset.action === 'toggle-alert') toggleGroupAlert(e.target);
     else if (e.target.dataset.action === 'set-popular-min') setPopularMin(e.target);
     else if (e.target.dataset.action === 'user-group') setUserGroups(e.target);
+    else if (e.target.id === 'signup-id') checkSignupId();
     else if (e.target.dataset.action === 'search-days') setSearchDays(Number(e.target.value));
     else if (e.target.dataset.action === 'search-author') setSearchAuthor(e.target.value);
     else if (e.target.dataset.action === 'set-group-folder') {
@@ -485,7 +490,13 @@ document.addEventListener('submit', (e) => {
         submitLogin();
     } else if (e.target.id === 'board-gate-form') {
         e.preventDefault();
-        submitBoardGate(false);
+        submitBoardLogin();
+    } else if (e.target.id === 'board-signup-form') {
+        e.preventDefault();
+        submitBoardSignup();
+    } else if (e.target.id === 'board-password-form') {
+        e.preventDefault();
+        submitBoardPassword();
     } else if (e.target.id === 'search-form') {
         e.preventDefault();
         runSearch(document.getElementById('search-input').value);
