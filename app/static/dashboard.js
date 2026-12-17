@@ -624,7 +624,7 @@ async function loadCharger() {
         return `<a class="chg-row" href="/charger/">
             <span class="chg-name">${esc(w.name)} · ${station ? '전체' : `${esc(w.chger_id)}번`}${w.on ? ' <span class="chg-bell" title="빈자리 알림 켬">🔔</span>' : ''}</span>
             <span class="chg-badge ${cls}">${esc(text)}</span>
-            <span class="chg-sub">${esc([w.type, w.checked_at && `${w.checked_at.slice(11, 16)} 확인`].filter(Boolean).join(' · '))}</span>
+            <span class="chg-sub">${esc([w.busi, w.type, w.checked_at && `${w.checked_at.slice(11, 16)} 확인`].filter(Boolean).join(' · '))}</span>
         </a>`;
     }).join('')}</div>`;
 }

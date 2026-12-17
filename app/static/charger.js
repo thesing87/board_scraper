@@ -41,6 +41,17 @@ function badge(w) {
     return `<span class="badge ${BADGE[w.stat] || 'is-unknown'}">${esc(w.stat === '2' ? '비어 있음' : w.stat === '3' ? '사용 중' : w.stat_name)}</span>`;
 }
 
+// 업체·연락처·ID·설치 위치·이용 시간·이용 제한 한 줄 (o: 등록한 충전기 또는 찾은 충전소)
+function infoHtml(o, code, cls) {
+    const parts = [];
+    if (o.busi || o.busi_call) parts.push(`🏢 ${esc(o.busi || '')}${o.busi_call ? ` <a href="tel:${esc(o.busi_call.replace(/[^\d+]/g, ''))}">☎ ${esc(o.busi_call)}</a>` : ''}`);
+    if (code) parts.push(`<span class="mono">ID ${esc(code)}</span>`);
+    if (o.location) parts.push(`📍 ${esc(o.location)}`);
+    if (o.use_time) parts.push(`🕘 ${esc(o.use_time)}`);
+    if (o.limit) parts.push(`<span class="warn">⛔ ${esc(o.limit)}</span>`);
+    return parts.length ? `<div class="info ${cls}">${parts.join('<span class="sep">·</span>')}</div>` : '';
+}
+
 const watchTitle = w => w.kind === 'station' ? `${w.name} · 전체${w.total ? ` ${w.total}대` : ''}` : `${w.name} · ${w.chger_id}번`;
 
 function minutesSince(ts) {
@@ -82,6 +93,7 @@ function renderWatches(d) {
             <div class="watch-name">${esc(watchTitle(w))}</div>
             ${badge(w)}
             <div class="watch-sub">${esc([w.type, w.output && `${w.output}kW`, w.addr].filter(Boolean).join(' · '))}</div>
+            ${infoHtml(w, w.code, 'watch-info')}
             ${w.error ? `<div class="watch-note is-error">${esc(w.error)}</div>` : ''}
             <div class="watch-note">${esc(note(w))}</div>
             <div class="watch-ctrl">
@@ -175,12 +187,13 @@ $('find-form').addEventListener('submit', async e => {
             <div class="station">
                 <div class="station-head">
                     <span><span class="station-name">${esc(s.name)}</span>
-                    <span class="station-addr">${esc(s.addr)} · 빈 ${s.chargers.filter(c => c.stat === '2').length}/${s.chargers.length}대</span></span>
+                    <span class="station-addr">${esc(s.addr)} · 빈 ${s.chargers.filter(c => c.stat === '2').length}/${s.chargers.length}대</span>
+                    ${infoHtml(s, s.stat_id, 'station-info')}</span>
                     <button type="button" class="btn is-small is-primary" data-add data-stat="${esc(s.stat_id)}" data-chger="all" data-z="${esc(zscode)}">전체 ${s.chargers.length}대 등록</button>
                 </div>
                 ${s.chargers.map(c => `
                     <div class="charger-row">
-                        <span class="c-info"><b>${esc(c.chger_id)}번</b> ${esc([c.type, c.output && `${c.output}kW`].filter(Boolean).join(' · '))}</span>
+                        <span class="c-info"><b>${esc(c.chger_id)}번</b> ${esc([c.type, c.output && `${c.output}kW`, !s.location && c.location].filter(Boolean).join(' · '))}<span class="c-id">ID ${esc(s.stat_id)}-${esc(c.chger_id)}</span></span>
                         <span class="badge ${BADGE[c.stat] || 'is-unknown'}">${esc(STAT_TEXT[c.stat] || '알 수 없음')}</span>
                         <button type="button" class="btn is-small" data-add data-stat="${esc(s.stat_id)}" data-chger="${esc(c.chger_id)}" data-z="${esc(zscode)}">등록</button>
                     </div>`).join('')}

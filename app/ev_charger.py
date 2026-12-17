@@ -114,7 +114,34 @@ def _brief(i):
     t = str(i.get('chgerType') or '')
     return {'stat_id': i.get('statId'), 'chger_id': str(i.get('chgerId') or ''), 'name': i.get('statNm') or '',
             'addr': i.get('addr') or '', 'type': CHGER_TYPES.get(t, t), 'output': str(i.get('output') or ''),
-            'stat': str(i.get('stat') or ''), 'now_tsdt': i.get('nowTsdt') or '', 'stat_upd': i.get('statUpdDt') or ''}
+            'stat': str(i.get('stat') or ''), 'now_tsdt': i.get('nowTsdt') or '', 'stat_upd': i.get('statUpdDt') or '',
+            # 운영 업체·연락처, 설치 위치(예: 지하 1층), 이용 시간, 이용 제한(예: 입주민 전용)
+            'busi': (i.get('busiNm') or i.get('bnm') or '').strip(), 'busi_call': (i.get('busiCall') or '').strip(),
+            'location': _clean(i.get('location')), 'use_time': _clean(i.get('useTime')), 'limit': _limit(i)}
+
+
+INFO_KEYS = ('busi', 'busi_call', 'location', 'use_time', 'limit')
+
+
+def _clean(v):
+    """빈 값으로 쓰이는 'null'·'-' 등은 빈 문자열로"""
+    v = ' '.join(str(v or '').split())
+    return '' if v.lower() in ('null', 'none', '-', '0') else v
+
+
+def _limit(i):
+    if str(i.get('limitYn') or '').upper() != 'Y':
+        return ''
+    return _clean(i.get('limitDetail')) or '이용 제한 있음'
+
+
+def _info(briefs):
+    """등록·화면용 부가 정보. 충전소 전체면 충전기마다 다른 항목(설치 위치 등)은 모두 같을 때만"""
+    out = {}
+    for k in INFO_KEYS:
+        vals = {b[k] for b in briefs if b[k]}
+        out[k] = vals.pop() if len(vals) == 1 else ''
+    return out
 
 
 def find(zscode, query, get=None):
@@ -135,6 +162,7 @@ def find(zscode, query, get=None):
     stations = sorted(found.values(), key=lambda s: s['name'])[:MAX_FIND]
     for s in stations:
         s['chargers'].sort(key=lambda c: c['chger_id'])
+        s.update(_info(s['chargers']))
     return stations
 
 
@@ -187,7 +215,7 @@ def overview():
     out = []
     for w in watches():
         s = st.get(w['id'], {})
-        row = {**w, 'checked_at': s.get('checked_at'), 'error': s.get('error'), 'freed_at': s.get('freed_at')}
+        row = {**{k: '' for k in INFO_KEYS}, **w, 'code': watch_code(w), 'checked_at': s.get('checked_at'), 'error': s.get('error'), 'freed_at': s.get('freed_at')}
         if is_station(w):
             counts = station_counts(s)
             stat = _station_stat(counts)
@@ -231,7 +259,8 @@ def add(stat_id, chger_id, zscode, get=None):
         briefs = [_brief(i) for i in items]
         wid = f'{stat_id}-all'
         watch = {'id': wid, 'kind': 'station', 'stat_id': stat_id, 'chger_id': '', 'zscode': zscode, 'name': briefs[0]['name'],
-                 'addr': briefs[0]['addr'], 'type': _type_summary(briefs), 'output': '', 'on': False, 'once': True}
+                 'addr': briefs[0]['addr'], 'type': _type_summary(briefs), 'output': '', 'on': False, 'once': True,
+                 **_info(briefs)}
         state = {'chargers': {b['chger_id']: _observe(None, i, now)[0] for b, i in zip(briefs, items)},
                  'checked_at': now, 'checked_ts': time.time(), 'error': None, 'err': 0}
     else:
@@ -241,7 +270,7 @@ def add(stat_id, chger_id, zscode, get=None):
         b = _brief(c)
         wid = f'{stat_id}-{b["chger_id"]}'
         watch = {'id': wid, 'stat_id': stat_id, 'chger_id': b['chger_id'], 'zscode': zscode, 'name': b['name'],
-                 'addr': b['addr'], 'type': b['type'], 'output': b['output'], 'on': False, 'once': True}
+                 'addr': b['addr'], 'type': b['type'], 'output': b['output'], 'on': False, 'once': True, **_info([b])}
         state = _observe(None, c, now)[0]
     with _lock:
         ws = watches()
@@ -346,13 +375,32 @@ def _label(w):
     return f"{html.escape(w['name'])} {html.escape(w['chger_id'])}번"
 
 
+def watch_code(w):
+    """충전기를 가리키는 ID: 한 대면 '충전소ID-충전기ID', 충전소 전체면 충전소 ID"""
+    return w['stat_id'] if is_station(w) else f"{w['stat_id']}-{w['chger_id']}"
+
+
+def _info_lines(w):
+    """알림 아래쪽 정보 줄: 주소(설치 위치) · 업체·연락처·ID · 이용 시간 · 이용 제한"""
+    e = html.escape
+    lines = []
+    if w.get('addr'):
+        lines.append(f"📍 {e(w['addr'])}" + (f" ({e(w['location'])})" if w.get('location') else ''))
+    who = ' · '.join(x for x in (e(w.get('busi') or ''), f"☎ {e(w['busi_call'])}" if w.get('busi_call') else '') if x)
+    lines.append(f"🏢 {who + ' · ' if who else ''}ID {e(watch_code(w))}")
+    if w.get('use_time'):
+        lines.append(f"🕘 이용 시간 {e(w['use_time'])}")
+    if w.get('limit'):
+        lines.append(f"⛔ {e(w['limit'])}")
+    return lines
+
+
 def build_station_freed(w, freed, counts):
     """충전소 전체: freed = 이번에 빈 충전기 번호들"""
     ids = ', '.join(f'{html.escape(c)}번' for c in sorted(freed))
     lines = [f"🔌 <b>{html.escape(w['name'])} 충전기가 비었어요</b> ({ids})",
              f"지금 빈 충전기 {counts['free']}/{counts['total']}대 · 지금 가면 꽂을 수 있어요."]
-    if w.get('addr'):
-        lines.append(f"📍 {html.escape(w['addr'])}")
+    lines += _info_lines(w)
     if w.get('once'):
         lines.append('(한 번만 알림이라 이 충전소 알림은 꺼졌어요)')
     return '\n'.join(lines)
@@ -363,8 +411,7 @@ def build_freed(w, prev):
     lines = [f"🔌 <b>{_label(w)} 충전기가 비었어요</b>", '지금 가면 꽂을 수 있어요.']
     if used is not None and 0 <= used < 24 * 60:
         lines.append(f'앞 차가 약 {used}분 쓰고 빠졌어요.')
-    if w.get('addr'):
-        lines.append(f"📍 {html.escape(w['addr'])}")
+    lines += _info_lines(w)
     if w.get('once'):
         lines.append('(한 번만 알림이라 이 충전기 알림은 꺼졌어요)')
     return '\n'.join(lines)
@@ -389,7 +436,7 @@ def tick(now_ts=None, send=None, get=None):
     due = [w for w in ws if now_ts - st.get(w['id'], {}).get('checked_ts', 0) >= (ARMED_SECONDS if w.get('on') else IDLE_SECONDS) - 5]
     if not due or not configured():
         return []
-    sent, now, off = [], _now(), set()
+    sent, now, off, infos = [], _now(), set(), {}
     regions = {}
     for w in due:
         regions.setdefault(w['zscode'], []).append(w)
@@ -402,6 +449,14 @@ def tick(now_ts=None, send=None, get=None):
             items, err = [], str(e)
         for w in group:
             prev = st.get(w['id'], {})
+            # 업체·위치·이용 시간 등은 받을 때마다 새 값으로 (예전에 등록해 이 항목이 없던 것도 채워짐)
+            mine = [] if err else [i for i in items if i.get('statId') == w['stat_id']
+                                   and (is_station(w) or _same_id(i.get('chgerId'), w['chger_id']))]
+            if mine:
+                info = _info([_brief(i) for i in mine])
+                if any(w.get(k, '') != v for k, v in info.items()):
+                    w.update(info)
+                    infos[w['id']] = info
             if is_station(w):
                 text, freed = _tick_station(w, prev, items, err, st, now, now_ts)
                 if text:
@@ -436,10 +491,11 @@ def tick(now_ts=None, send=None, get=None):
     with _lock:
         # 확인하는 동안 화면에서 바꾼 등록 목록을 덮어쓰지 않게 다시 읽어 고침
         cur = watches()
-        if off:
+        if off or infos:
             for w in cur:
                 if w['id'] in off:
                     w['on'] = False
+                w.update(infos.get(w['id'], {}))
             _store(WATCH_KEY, cur)
         ids = {w['id'] for w in cur}
         _store(STATE_KEY, {k: v for k, v in st.items() if k in ids})

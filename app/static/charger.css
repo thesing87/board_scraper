@@ -73,3 +73,11 @@ select, input[type=search] { font: inherit; font-size: 14px; padding: 9px 10px; 
 .charger-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 13px; }
 .charger-row .c-info { flex: 1; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 .charger-row .c-info b { color: var(--text); }
+.charger-row .c-id { margin-left: 6px; font-size: 11px; color: var(--faint); font-family: ui-monospace, Consolas, monospace; }
+/* 업체·연락처·ID·설치 위치·이용 시간·이용 제한 줄 */
+.info { font-size: 12px; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
+.info .sep { margin: 0 5px; color: var(--faint); }
+.info a { color: var(--accent); white-space: nowrap; }
+.info .mono { font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+.watch-info { grid-column: 1 / -1; }
+.station-info { margin-top: 3px; }
