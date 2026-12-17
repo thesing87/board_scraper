@@ -14,11 +14,13 @@ with socket.socket() as s:
     port = s.getsockname()[1]
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+from common import owner_login
+ADMIN_KEY = owner_login()   # 관리자 로그인 키 (관리자 암호는 없어요)
 
 def get(path, headers=None, method='GET', body=None):
     conn = http.client.HTTPConnection('127.0.0.1', port)
     # 키워드 게시판 API는 관리자로 (accounts.py): 관리자 쿠키를 함께
-    conn.request(method, path, body=body, headers={'Cookie': f'board_session={web_server.ADMIN_TOKEN}', **(headers or {})})
+    conn.request(method, path, body=body, headers={'Cookie': f'board_session={ADMIN_KEY}', **(headers or {})})
     res = conn.getresponse()
     data = res.read()
     conn.close()

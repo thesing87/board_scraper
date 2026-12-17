@@ -103,6 +103,8 @@ assert status('/vendor/three/addons/loaders/GLTFLoader.js')[0] == 200 and status
 assert call(f'{API}/live?plan=1')[0] == 401
 assert call(API, {'action': 'avatar', 'look': {'char': 'Character_1_2_2', 'hair': ''}})[0] == 401
 
+from common import owner_login
+owner_login()   # 원래 관리자 비밀번호를 정함 (관리자 암호는 없어요)
 admin = login('임기범', 'Secr3t!')
 ledger.signup('예예', 'pw1234')
 ledger.approve(next(p['id'] for p in ledger.people()['pending'] if p['name'] == '예예'))

@@ -87,11 +87,6 @@
     async function load() {
         const { status, data } = await req('/api/ledger/memo');
         if (status === 401) {
-            const token = storageGet('admin_token', '');
-            if (token && !load.triedToken) {
-                load.triedToken = true;
-                if ((await req('/api/ledger/session', { action: 'login', password: token })).status === 200) { load(); return; }
-            }
             st.me = null;
             $('app').hidden = true;
             $('auth').hidden = false;

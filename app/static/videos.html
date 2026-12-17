@@ -27,13 +27,11 @@
     </header>
 
     <main class="library" id="library">
-        <form class="login" id="login" hidden>
+        <div class="login" id="login" hidden>
             <h2>로그인이 필요합니다</h2>
-            <p>동영상은 관리자 암호로 로그인한 기기에서만 볼 수 있습니다.</p>
-            <input type="password" id="login-password" autocomplete="current-password" placeholder="관리자 암호" aria-label="관리자 암호">
-            <button type="submit">로그인</button>
-            <p class="login-error" id="login-error" role="alert"></p>
-        </form>
+            <p>동영상은 관리자가 허락한 아이디로 로그인해야 볼 수 있습니다.</p>
+            <a class="login-btn" data-relogin href="/board/?next=/videos/">아이디로 로그인</a>
+        </div>
         <div class="notice" id="notice" hidden></div>
         <div id="content" hidden>
             <!-- 동영상 폴더 전체에서 이름·폴더 검색 (videos.js runSearch) -->

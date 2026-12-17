@@ -43,6 +43,8 @@ assert call('/api/ledger/duty')[0] == 401 and call('/api/ledger/duty', {'action'
 with urllib.request.urlopen(BASE + '/duty/') as res:
     assert res.status == 200 and '근무표' in res.read().decode()
 
+from common import owner_login
+owner_login()   # 원래 관리자 비밀번호를 정함 (관리자 암호는 없어요)
 admin = login('임기범', 'Secr3t!')
 ledger.signup('지은', 'pw1234')
 ledger.approve(next(p['id'] for p in ledger.people()['pending'] if p['name'] == '지은'))

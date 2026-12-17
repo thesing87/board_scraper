@@ -330,26 +330,6 @@ $('manage-btn').addEventListener('click', () => {
     $('manage-view').hidden = !view.managing;
     renderManage();
 });
-// 관리자 로그인 (관리 칸과 찾아보기의 '로그인하고 추가'가 함께 씀). 실패하면 Error
-async function login(password) {
-    const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify({ password }) });
-    const data = await res.json();
-    if (!data.success) throw new Error(data.message || '로그인하지 못했습니다.');
-    setToken(data.token);
-    renderManage();
-}
-$('login-form').addEventListener('submit', async e => {
-    e.preventDefault();
-    $('login-msg').textContent = '';
-    try {
-        await login($('login-pwd').value);
-        $('login-pwd').value = '';
-        renderLookup();
-    } catch (err) {
-        $('login-msg').textContent = err.message || '로그인하지 못했습니다.';
-    }
-});
 // ---------- 지역 고르기: 시·군·구 이름(띄어쓰기·'시도' 이름도 함께 찾음) 또는 코드 5자리 ----------
 const REGION_LIMIT = 30;
 const squash = s => String(s || '').replace(/\s+/g, '').toLowerCase();
@@ -526,10 +506,8 @@ function addBarHtml() {
     if (!options.length) return `<div class="addbar is-done">${head}</div>`;
     const action = L.addArea == null ? '<p class="hint">추가할 면적을 골라 주세요.</p>'
         : token() ? `<button type="button" class="btn-add" data-addnow>${addLabel(L.addArea)}로 관심 단지에 추가</button>`
-        : `<form class="row-form add-login" data-addlogin>
-               <input type="password" id="add-pwd" autocomplete="current-password" placeholder="관리자 암호" aria-label="관리자 암호">
-               <button type="submit" class="btn-add">로그인하고 추가</button></form>
-           <p class="hint">추가·삭제만 관리자 암호가 필요합니다. 찾아보기는 누구나 됩니다.</p>`;
+        : `<a class="btn-add" data-relogin href="/board/?next=/apt/">관리자 아이디로 로그인</a>
+           <p class="hint">추가·삭제는 관리자로 로그인해야 해요. 찾아보기는 누구나 됩니다.</p>`;
     return `<div class="addbar${watches.length ? ' is-done' : ''}">${head}
         <div class="chips" role="group" aria-label="추가할 면적">${options.map(a => `
             <button type="button" class="chip" data-addarea="${a}" aria-pressed="${a === L.addArea}">${addLabel(a)}</button>`).join('')}</div>
@@ -584,19 +562,6 @@ $('lookup-view').addEventListener('click', async e => {
     else if (addChip) { L.addArea = addChip.dataset.addarea; L.addMsg = ''; renderLookup(); }
     else if (e.target.closest('[data-showall]')) { L.showAll = !L.showAll; renderLookup(); }
     else if (addNow) { addNow.disabled = true; await addLookup(); }
-});
-$('lookup-view').addEventListener('submit', async e => {
-    if (!e.target.matches('[data-addlogin]')) return;
-    e.preventDefault();
-    e.target.querySelector('button').disabled = true;
-    try {
-        await login($('add-pwd').value);
-    } catch (err) {
-        L.addMsg = err.message || '로그인하지 못했습니다.';
-        renderLookup();
-        return;
-    }
-    await addLookup();
 });
 $('region-input').addEventListener('input', e => {
     e.target.classList.remove('is-picked');

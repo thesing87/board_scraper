@@ -161,15 +161,6 @@ function render(stats) {
     renderHours(stats);
 }
 
-async function adminCookie() {
-    let token = '';
-    try { token = localStorage.getItem('admin_token') || ''; } catch (e) { /* 읽을 수 없음 */ }
-    if (!token) return false;
-    const res = await fetch('/api/login', { method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ password: token }) });
-    return res.ok;
-}
-
 let requestSeq = 0;
 async function load() {
     const seq = ++requestSeq;
@@ -177,9 +168,8 @@ async function load() {
     if (view.group) params.set('group', view.group);
     try {
         const url = '/api/stats?' + params.toString();
-        let res = await fetch(url, { headers: { 'Accept': 'application/json' } });
-        // 키워드 게시판은 관리자·허락받은 사람만: 관리자 기기는 기억한 로그인 키로 쿠키를 받아 한 번 더
-        if (res.status === 401 && await adminCookie()) res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+        // 키워드 게시판은 관리자·허락받은 사람만 (로그인 쿠키로)
+        const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
         if (res.status === 401) {
             if (seq !== requestSeq) return;
             $('tiles').innerHTML = '';

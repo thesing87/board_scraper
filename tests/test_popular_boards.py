@@ -14,6 +14,8 @@ def post(pid, votes, comments):
             'link': '/' + pid, 'content': [], 'videos': [], 'comments': []}
 
 storage.init_db()
+from common import board_admin
+board_admin()   # 관리 기능이 꺼진(누구나) 모드는 없어져서 관리자로 로그인한 쿠키로 봄
 g1, _ = storage.save_group(None, '싼타페', [{'board': 'car', 'keyword': '싼타페'}])
 g2, _ = storage.save_group(None, '캐스퍼', [{'board': 'car', 'keyword': '캐스퍼'}, {'board': 'car', 'keyword': '캐붕'}])
 g3, _ = storage.save_group(None, '빈 게시판', [{'board': 'car', 'keyword': '없음'}])

@@ -5,7 +5,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT
 import tempfile, threading, json, socket, urllib.request, urllib.error
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, accounts
@@ -68,10 +68,15 @@ assert call('POST', '/api/read-all', {'kind': 'unread'})[0] == 401
 assert call('POST', '/api/board/session', {'action': 'me'})[1]['role'] is None
 print('LOCKED OK')
 
-# 2) 관리자: 로그인하면 쿠키를 받아 모든 게시판. 머리글로 로그인 키를 보내도 됨 (FM키워드 줄)
-code, body, set_cookie = call('POST', '/api/login', {'password': 'Secr3t!'})
-assert code == 200 and 'board_session=' in set_cookie and 'HttpOnly' in set_cookie, set_cookie
+# 2) 관리자: 관리자 암호는 없어요 (예전 /api/login은 늘 410). 원래 관리자도 아이디(thesing87)·비밀번호로 로그인해 모든 게시판.
+#    머리글로 로그인 키(로그인 값)를 보내도 됨
+assert call('POST', '/api/login', {'password': 'Secr3t!'})[0] == 410
+accounts.set_owner_password('Secr3t!')
+code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'thesing87', 'password': 'Secr3t!'})
+assert code == 200 and body['role'] == 'admin' and body['owner'] and 'board_session=' in set_cookie and 'HttpOnly' in set_cookie, set_cookie
 admin = cookie_of(set_cookie)
+KEY = body['token']
+assert KEY == admin.split('=', 1)[1]
 code, state = get('/api/state', admin)
 assert code == 200 and {g['name'] for g in state['groups']} == {'캐스퍼', '비밀'} and not state.get('guest')
 assert {p['id'] for p in get('/api/posts', admin)[1]['posts']} == {'901', '902'}
@@ -97,12 +102,12 @@ assert code == 403 and '허락' in body['message'], (code, body)
 
 # 관리 패널: 관리자 암호(로그인 키) 없이는 목록도 못 봄
 assert call('POST', '/api/admin/users', {'action': 'list'})[0] == 401
-code, people, _ = call('POST', '/api/admin/users', {'action': 'list', 'password': 'Secr3t!'})
+code, people, _ = call('POST', '/api/admin/users', {'action': 'list', 'password': KEY})
 assert code == 200 and [(p['name'], p['login_id'], p['note']) for p in people['pending']] == [('손님', 'guest1', '회사 동료예요')]
 assert [m['name'] for m in people['members']] == ['임기범'] and people['members'][0]['admin']   # 관리자 줄만
 assert {g['name'] for g in people['groups']} == {'캐스퍼', '비밀'}
 uid = people['pending'][0]['id']
-code, people, _ = call('POST', '/api/admin/users', {'action': 'approve', 'user_id': uid, 'password': 'Secr3t!'})
+code, people, _ = call('POST', '/api/admin/users', {'action': 'approve', 'user_id': uid, 'password': KEY})
 assert code == 200 and people['pending'] == [] and [m['login_id'] for m in people['members'] if not m['admin']] == ['guest1'], people
 # 허락만 하면 모든 기능이 꺼진 채: 로그인은 되지만 게시판 글은 못 봄 (게시판 목록은 비어 있음)
 code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': 'pw1234'})
@@ -112,10 +117,10 @@ assert get('/api/posts', bare)[0] == 403 and get('/api/popular?days=7', bare)[0]
 assert get('/api/state', bare)[1]['groups'] == []
 assert call('POST', '/api/board/session', {'action': 'me'}, bare)[1]['features'] == []
 # 없는 기능·없는 게시판은 고를 수 없음
-assert call('POST', '/api/admin/users', {'action': 'features', 'user_id': uid, 'features': ['nope'], 'password': 'Secr3t!'})[0] == 400
-assert call('POST', '/api/admin/users', {'action': 'groups', 'user_id': uid, 'groups': [9999], 'password': 'Secr3t!'})[0] == 400
-call('POST', '/api/admin/users', {'action': 'features', 'user_id': uid, 'features': ['board', 'stats'], 'password': 'Secr3t!'})
-code, people, _ = call('POST', '/api/admin/users', {'action': 'groups', 'user_id': uid, 'groups': [g_car], 'password': 'Secr3t!'})
+assert call('POST', '/api/admin/users', {'action': 'features', 'user_id': uid, 'features': ['nope'], 'password': KEY})[0] == 400
+assert call('POST', '/api/admin/users', {'action': 'groups', 'user_id': uid, 'groups': [9999], 'password': KEY})[0] == 400
+call('POST', '/api/admin/users', {'action': 'features', 'user_id': uid, 'features': ['board', 'stats'], 'password': KEY})
+code, people, _ = call('POST', '/api/admin/users', {'action': 'groups', 'user_id': uid, 'groups': [g_car], 'password': KEY})
 member = [m for m in people['members'] if m['id'] == uid][0]
 assert code == 200 and member['groups'] == [g_car] and member['features'] == ['board', 'stats'], member
 print('SIGNUP OK')
@@ -180,7 +185,7 @@ assert call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest
 assert call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': 'newpw99'})[0] == 200
 # 관리자의 비밀번호 초기화: 임시 비밀번호를 돌려주고 로그인한 기기는 모두 끊음
 assert call('POST', '/api/admin/users', {'action': 'reset', 'user_id': uid})[0] == 401
-code, people, _ = call('POST', '/api/admin/users', {'action': 'reset', 'user_id': uid, 'password': 'Secr3t!'})
+code, people, _ = call('POST', '/api/admin/users', {'action': 'reset', 'user_id': uid, 'password': KEY})
 temp = people['temp_password']
 assert code == 200 and len(temp) == 8 and get('/api/state', guest)[0] == 401
 code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'guest1', 'password': temp})
@@ -189,18 +194,18 @@ guest = cookie_of(set_cookie)
 print('PASSWORD OK')
 
 # 6) 볼 수 있는 게시판을 바꾸면 바로 반영, 허락 취소하면 로그인이 끊김
-call('POST', '/api/admin/users', {'action': 'groups', 'user_id': uid, 'groups': [g_sec], 'password': 'Secr3t!'})
+call('POST', '/api/admin/users', {'action': 'groups', 'user_id': uid, 'groups': [g_sec], 'password': KEY})
 assert [p['id'] for p in get('/api/posts', guest)[1]['posts']] == ['902']
-call('POST', '/api/admin/users', {'action': 'groups', 'user_id': uid, 'groups': [], 'password': 'Secr3t!'})
+call('POST', '/api/admin/users', {'action': 'groups', 'user_id': uid, 'groups': [], 'password': KEY})
 assert get('/api/posts', guest)[1]['posts'] == [] and get('/api/state', guest)[1]['groups'] == []
-code, people, _ = call('POST', '/api/admin/users', {'action': 'revoke', 'user_id': uid, 'password': 'Secr3t!'})
+code, people, _ = call('POST', '/api/admin/users', {'action': 'revoke', 'user_id': uid, 'password': KEY})
 assert code == 200 and [p['login_id'] for p in people['pending']] == ['guest1']
 assert get('/api/state', guest)[0] == 401
-code, people, _ = call('POST', '/api/admin/users', {'action': 'remove', 'user_id': uid, 'password': 'Secr3t!'})
+code, people, _ = call('POST', '/api/admin/users', {'action': 'remove', 'user_id': uid, 'password': KEY})
 assert code == 200 and people['pending'] == [] and [m for m in people['members'] if not m['admin']] == []
 # 관리자 줄은 바꿀 수 없음
 admin_id = [m for m in people['members'] if m['admin']][0]['id']
-assert call('POST', '/api/admin/users', {'action': 'remove', 'user_id': admin_id, 'password': 'Secr3t!'})[0] == 400
+assert call('POST', '/api/admin/users', {'action': 'remove', 'user_id': admin_id, 'password': KEY})[0] == 400
 print('REVOKE OK')
 
 # 7) 게시판을 지우면 그 허락도 지워짐, 로그아웃하면 쿠키가 지워짐
@@ -262,7 +267,7 @@ print('COMICS VIDEOS OK')
 
 # 7-3) 관리자 권한을 받은 회원: 자기 아이디로 로그인해 관리자처럼 모든 기능. 관리자 키는 받지 않고 권한을 빼면 바로 막힘.
 #      관리자 권한을 주고 빼는 일과 권한 받은 사람을 바꾸는 일은 원래 관리자만
-P = 'Secr3t!'
+P = KEY
 ADMIN_USERS = lambda body, cookie=None: call('POST', '/api/admin/users', body, cookie)
 accounts.set_features(uid2, ['board'])
 assert get('/api/status', second2)[0] == 403
@@ -276,22 +281,33 @@ assert get('/api/status', second2)[0] == 200 and {p['id'] for p in get('/api/pos
 assert page('/memes/', second2)[0] == 200
 assert call('GET', '/api/ledger/admin', cookie=second2.replace('board_session', 'ledger_session'))[0] == 200
 assert get('/api/comics/list', second2)[0] == 200
-# 로그인하면 관리자 키(ADMIN_TOKEN)가 아니라 자기 로그인 값을 받음. 그 값으로 관리 요청(password 자리·머리글)도 됨
+# 로그인하면 자기 로그인 값(로그인 키)을 받음. 그 값으로 관리 요청(password 자리·머리글)도 됨
 code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'second', 'password': 'pw3456'})
 mtoken = body['token']
-assert code == 200 and body['role'] == 'admin' and body['manager'] is True and mtoken != web_server.ADMIN_TOKEN
+assert code == 200 and body['role'] == 'admin' and body['manager'] is True and body['owner'] is False
 assert mtoken == cookie_of(set_cookie).split('=', 1)[1]
 assert get('/api/status', headers={'X-Admin-Token': mtoken})[0] == 200
 code, people, _ = ADMIN_USERS({'action': 'list', 'password': mtoken})
 assert code == 200 and people['owner'] is False
 assert ADMIN_USERS({'action': 'list'}, second2)[0] == 200          # 쿠키만으로도
 assert call('POST', '/api/board/session', {'action': 'me', 'token': mtoken})[1]['token_ok'] is True
-assert call('POST', '/api/board/session', {'action': 'me', 'token': web_server.ADMIN_TOKEN})[1]['token_ok'] is True
-assert call('POST', '/api/board/session', {'action': 'me', 'token': 'Secr3t!'})[1]['token_ok'] is False   # 암호는 받지 않음
-# 관리자 키를 돌려주는 로그인(관리자·만화·동영상)은 원래 관리자만
+assert call('POST', '/api/board/session', {'action': 'me', 'token': KEY})[1]['token_ok'] is True
+assert call('POST', '/api/board/session', {'action': 'me', 'token': 'Secr3t!'})[1]['token_ok'] is False   # 비밀번호는 키가 아님
+# 로그인 키를 모르는 화면(가계부 화면에서 로그인 등)에는 me가 관리자 쿠키의 로그인 값을 알려 줌. 회원 쿠키에는 주지 않음
+assert call('POST', '/api/board/session', {'action': 'me'}, second2)[1]['token'] == second2.split('=', 1)[1]
+assert 'token' not in call('POST', '/api/board/session', {'action': 'me'}, bare)[1]
+# 예전 관리자 암호 로그인·만화·동영상 쿠키 로그인은 관리자 키를 주지 않음
 for path in ('/api/login', '/api/comics/session', '/api/videos/session'):
     code, body, _ = call('POST', path, {'password': mtoken})
-    assert code == 401 and 'token' not in body, (path, code, body)
+    assert 'token' not in body and code in (200, 401, 410), (path, code, body)
+# FM키워드 줄 스크립트 키: 원래 관리자만 만들고, 그 키로 게시판(머리글)·FM 관리 요청을 씀
+assert ADMIN_USERS({'action': 'script-key', 'password': mtoken})[0] == 403
+code, people, _ = ADMIN_USERS({'action': 'script-key', 'password': KEY})
+skey = people['script_key']
+assert code == 200 and skey.startswith('fmk_') and people['script_key_set'], people
+assert get('/api/status', headers={'X-Admin-Token': skey})[0] == 200
+assert ADMIN_USERS({'action': 'list', 'password': skey})[0] == 401        # 회원 관리에는 못 씀
+assert call('POST', '/api/fm-link', {'action': 'add', 'group_id': 99999, 'board': 'x', 'keyword': 'y', 'password': skey})[0] != 401
 # 권한 받은 회원도 회원 관리는 하지만, 관리자 권한을 주고 빼거나 다른 관리자를 바꾸지는 못함
 accounts.signup('third', '셋째', 'pw7890')
 uid3 = accounts.people()['pending'][0]['id']
@@ -327,7 +343,7 @@ ADMIN_USERS({'action': 'revoke', 'user_id': uid3, 'password': P})
 assert not accounts.is_manager(uid3)
 print('MANAGER OK')
 
-# 8) 관리자 암호가 없으면(관리 기능 꺼짐) 막을 수 없으니 예전처럼 누구나
-web_server.ADMIN_API_ENABLED = False
-assert get('/api/state')[0] == 200 and page('/')[0] == 200
-print('OPEN WITHOUT ADMIN PASSWORD OK')
+# 8) 원래 관리자가 로그아웃하면 그 로그인 키도 풀림
+assert call('POST', '/api/board/session', {'action': 'logout'}, admin)[0] == 200
+assert get('/api/status', admin)[0] == 401 and ADMIN_USERS({'action': 'list', 'password': KEY})[0] == 401
+print('OWNER LOGOUT OK')

@@ -4,9 +4,10 @@
   예전 키워드 게시판 회원(board_users)은 처음 한 번 여기로 옮겨요 (storage.init_db → migrate).
 - 로그인은 아이디(login_id)와 비밀번호로 해요. 예전 가계부 계정은 이름이 곧 아이디라 평소처럼 로그인돼요.
   이름(name)은 근무표·메모·가계부에 보일 이름이라 겹치면 안 돼요.
-- 관리자(is_admin=1)는 관리자 암호로 로그인하고 모든 기능을 써요.
+- 원래 관리자(is_admin=1, 한 사람)도 다른 회원처럼 자기 아이디(OWNER_LOGIN_ID, 기본 thesing87)·비밀번호로 로그인하고 모든 기능을 써요.
+  관리자 암호는 없어요. 비밀번호를 잊으면 NAS에서 app/owner_password.py로 다시 정해요.
 - 원래 관리자가 관리자 권한을 준 회원(is_manager=1)은 자기 아이디·비밀번호로 로그인하고 관리자처럼 모든 기능을 써요.
-  관리자 키(관리자 암호)를 받지 않아서, 권한을 빼거나 허락을 취소하면 그 즉시 관리자 기능이 막혀요.
+  관리자 키를 따로 받지 않고 로그인으로 확인해서, 권한을 빼거나 허락을 취소하면 그 즉시 관리자 기능이 막혀요.
   권한을 주고 빼는 일과 권한 받은 사람을 바꾸는 일은 원래 관리자만 해요 (web_server._handle_admin_users).
 - 회원은 관리자가 켜 준 기능(user_features)만 써요. 게시판을 켜 주면 관리자가 고른 게시판(user_groups)만 봐요.
   새 회원은 모두 꺼진 채로 시작해요.
@@ -165,29 +166,21 @@ def _password_ok(row, password):
     return hmac.compare_digest(digest, row['pw_hash'] or '')
 
 
-def login(login_id, password, admin_check):
-    """아이디·비밀번호가 맞고 허락받았으면 (쿠키에 넣을 값, 사람). 관리자는 admin_check(password)로 확인해요.
-    아이디 없이 관리자 암호(또는 로그인 키)만 오면 관리자예요.
+def login(login_id, password):
+    """아이디·비밀번호가 맞고 허락받았으면 (쿠키에 넣을 값, 사람). 원래 관리자도 같아요 (관리자 암호는 없어요).
     틀리면 AccountError('wrong'), 허락 전이면 AccountError('pending')"""
     if not isinstance(password, str) or not password:
         raise AccountError('wrong')
     with _db() as conn, conn:
-        admin_id = _ensure_admin(conn)
-        if not ' '.join(str(login_id or '').split()) and admin_check(password):
-            row = conn.execute("SELECT * FROM ledger_users WHERE id = ?", (admin_id,)).fetchone()
-        else:
-            row = _find(conn, login_id)
-        if not row:
+        _ensure_admin(conn)
+        row = _find(conn, login_id)
+        if not row or not row['pw_hash']:
             hash_password(password)   # 없는 아이디도 같은 시간이 걸리게
             raise AccountError('wrong')
-        if row['is_admin']:
-            if not admin_check(password):
-                raise AccountError('wrong')
-        else:
-            if not _password_ok(row, password):
-                raise AccountError('wrong')
-            if row['status'] != 'approved':
-                raise AccountError('pending')
+        if not _password_ok(row, password):
+            raise AccountError('wrong')
+        if row['status'] != 'approved':
+            raise AccountError('pending')
         token = secrets.token_urlsafe(32)
         now = _now()
         conn.execute("INSERT INTO ledger_sessions(token_hash, user_id, created_at, last_seen) VALUES(?, ?, ?, ?)",
@@ -222,9 +215,9 @@ def change_password(user_id, old_password, new_password, keep_token=None):
     check_password(new_password)
     with _db() as conn, conn:
         row = conn.execute("SELECT * FROM ledger_users WHERE id = ?", (user_id,)).fetchone()
-        if not row or row['is_admin']:
+        if not row:
             raise AccountError('바꿀 수 없는 계정이에요.')
-        if not isinstance(old_password, str) or not _password_ok(row, old_password):
+        if not isinstance(old_password, str) or not row['pw_hash'] or not _password_ok(row, old_password):
             raise AccountError('지금 비밀번호가 맞지 않아요.')
         digest, salt = hash_password(new_password)
         conn.execute("UPDATE ledger_users SET pw_hash = ?, salt = ? WHERE id = ?", (digest, salt, user_id))
@@ -389,6 +382,81 @@ def keep_apart(user_id):
     with _db() as conn, conn:
         _target(conn, user_id)
         conn.execute("UPDATE ledger_users SET same_as = NULL WHERE id = ?", (user_id,))
+
+
+# ==========================================
+# 원래 관리자 계정: 비밀번호 정하기(비상용, owner_password.py), FM키워드 줄 스크립트 키
+# ==========================================
+def set_owner_password(password):
+    """원래 관리자의 비밀번호를 정하고 로그인한 기기를 모두 끊어요 (NAS에서 owner_password.py로). 아이디를 돌려줘요"""
+    check_password(password)
+    with _db() as conn, conn:
+        admin_id = _ensure_admin(conn)
+        row = conn.execute("SELECT login_id FROM ledger_users WHERE id = ?", (admin_id,)).fetchone()
+        digest, salt = hash_password(password)
+        conn.execute("UPDATE ledger_users SET pw_hash = ?, salt = ? WHERE id = ?", (digest, salt, admin_id))
+        conn.execute("DELETE FROM ledger_sessions WHERE user_id = ?", (admin_id,))
+        return row['login_id']
+
+
+SCRIPT_KEY_META = 'script_key_hash'
+
+
+def new_script_key():
+    """FM키워드 줄(에펨코리아에서 도는 스크립트)이 관리 요청에 쓰는 키를 새로 만들어요. 예전 키는 풀려요. 키는 이때 한 번만 보여요"""
+    key = 'fmk_' + secrets.token_urlsafe(24)
+    with _db() as conn, conn:
+        _set_meta(conn, SCRIPT_KEY_META, token_hash(key))
+    return key
+
+
+def script_key_ok(key):
+    if not isinstance(key, str) or not key.startswith('fmk_') or len(key) > TOKEN_MAX:
+        return False
+    with _db() as conn:
+        saved = _get_meta(conn, SCRIPT_KEY_META)
+    return bool(saved) and hmac.compare_digest(str(saved), token_hash(key))
+
+
+def script_key_set():
+    with _db() as conn:
+        return bool(_get_meta(conn, SCRIPT_KEY_META))
+
+
+def _user_ref_columns(conn):
+    """ledger_users.id를 가리키는 (표, 열) 모두 (외래 키로 찾고, 외래 키 없이 사람을 가리키는 same_as도)"""
+    cols = [('ledger_users', 'same_as')]
+    for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall():
+        for fk in conn.execute(f'PRAGMA foreign_key_list("{table}")').fetchall():
+            if fk['table'] == 'ledger_users':
+                cols.append((table, fk['from']))
+    return cols
+
+
+def merge_owner(conn, owner_login_id):
+    """한 번만: 원래 관리자 계정(관리자 암호로 로그인하던 줄)과 아이디 owner_login_id 계정을 하나로 합쳐요.
+    원래 관리자 줄(이름·기록 그대로)에 그 계정의 아이디·비밀번호·기록을 옮기고 그 줄은 지워요.
+    같은 줄이 겹치는 기록(사람마다 하나인 설정 등)은 원래 관리자 것을 남겨요. conn은 트랜잭션 안에서 불러요"""
+    if _get_meta(conn, 'owner_merged'):
+        return
+    from config import log_msg
+    owner = _ensure_admin(conn)
+    other = conn.execute("SELECT * FROM ledger_users WHERE login_id = ? AND id != ?", (owner_login_id, owner)).fetchone()
+    if other:
+        moved = dropped = 0
+        for table, col in _user_ref_columns(conn):
+            moved += conn.execute(f'UPDATE OR IGNORE "{table}" SET "{col}" = ? WHERE "{col}" = ?', (owner, other['id'])).rowcount
+            dropped += conn.execute(f'DELETE FROM "{table}" WHERE "{col}" = ?', (other['id'],)).rowcount
+        conn.execute("DELETE FROM ledger_users WHERE id = ?", (other['id'],))
+        conn.execute("UPDATE ledger_users SET login_id = ?, pw_hash = ?, salt = ?, status = 'approved', is_manager = 0 WHERE id = ?",
+                     (owner_login_id, other['pw_hash'], other['salt'], owner))
+        log_msg(f"[계정] 원래 관리자 계정과 {owner_login_id} 계정을 합침 (옮긴 기록 {moved}, 겹쳐 뺀 기록 {dropped})")
+    else:
+        if not conn.execute("SELECT 1 FROM ledger_users WHERE login_id = ? AND id != ?", (owner_login_id, owner)).fetchone():
+            conn.execute("UPDATE ledger_users SET login_id = ? WHERE id = ?", (owner_login_id, owner))
+        log_msg(f"[계정] {owner_login_id} 계정이 없어 원래 관리자 아이디만 {owner_login_id}로 정함. "
+                "비밀번호는 NAS에서 owner_password.py로 정해 주세요", "WARN")
+    _set_meta(conn, 'owner_merged', 1)
 
 
 # ==========================================

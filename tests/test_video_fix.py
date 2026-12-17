@@ -129,10 +129,8 @@ def get(path, headers=None):
 
 
 cookie = ''
-r = urllib.request.Request(BASE + '/api/videos/session', data=json.dumps({'password': 'Secr3t!'}).encode(), method='POST',
-                           headers={'Content-Type': 'application/json'})
-with urllib.request.urlopen(r) as res:
-    cookie = res.headers['Set-Cookie'].split(';')[0]
+from common import owner_login
+cookie = f'board_session={owner_login()}'   # 관리자로 로그인한 쿠키 (관리자 암호는 없어요)
 
 code, body, headers = get('/api/videos/file?p=b.mp4')
 assert code == 200 and body == expected and int(headers['Content-Length']) == len(expected)

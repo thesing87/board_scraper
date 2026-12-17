@@ -91,12 +91,6 @@
         const person = storageGet('duty_home_person', '');
         const { status, data } = await req('/api/ledger/home' + (person ? `?person=${encodeURIComponent(person)}` : ''));
         if (status === 401) {
-            // 관리자 기기: 대시보드 로그인 키로 자동 로그인
-            const token = storageGet('admin_token', '');
-            if (token && !load.triedToken) {
-                load.triedToken = true;
-                if ((await req('/api/ledger/session', { action: 'login', password: token })).status === 200) { load(); return; }
-            }
             st.me = null;
             try { if (window.LedgerApp && window.LedgerApp.setStocksTab) window.LedgerApp.setStocksTab(false); } catch (e) { /* 예전 앱 */ }
             $('app').hidden = $('set-view').hidden = $('hnav').hidden = true;

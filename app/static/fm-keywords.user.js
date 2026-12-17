@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.12.0
+// @version      1.13.0
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -44,8 +44,9 @@
     const KEY_FOLDED = 'fm_bar_folded', KEY_OPEN = 'fm_bar_open', KEY_MOBILE = 'fm_bar_mobile_group';
     // 마지막으로 받은 키워드 목록: 새 화면이 열리면 서버를 기다리지 않고 이것으로 바로 그린 뒤, 새 목록이 다르면 다시 그림
     const KEY_CACHE = 'fm_bar_cache';
-    // 키워드 줄에서 바로 추가할 때 쓰는 관리자 비밀번호 (처음 한 번 넣으면 Tampermonkey 저장소에만 둠. 에펨코리아 페이지는 읽을 수 없음)
-    const KEY_PWD = 'fm_admin_password';
+    // 키워드 모니터 관리자 페이지에서 만든 스크립트 키 (처음 한 번 넣으면 Tampermonkey 저장소에만 둠. 에펨코리아 페이지는 읽을 수 없음).
+    // 관리자 암호는 없어졌어요 (1.13.0): 예전에 기억한 비밀번호(fm_admin_password)는 쓰지 않음
+    const KEY_PWD = 'fm_script_key';
     // 아직 서버에 못 보낸 '누른 시각' [{group_id, board, keyword, at}]: 누르면 기다리지 않고 바로 넘어가므로, 넘어가는 사이 끊긴 기록은 다음 화면에서 다시 보냄
     const KEY_PENDING = 'fm_bar_pending_opens';
     // 아직 서버에 못 보낸 읽은 글 번호: 글을 누르면 바로 넘어가므로, 넘어가는 사이 끊긴 기록은 다음 화면에서 다시 보내고 받은 목록에도 반영
@@ -58,7 +59,7 @@
     // (칩에 '새 N+'. 마지막으로 읽은 곳이 보이는 쪽을 보거나 '모두 읽음'을 누르면 지움. 이 기기에만)
     const KEY_MORE = 'fm_bar_more';
 
-    // 키워드 게시판은 관리자만 볼 수 있어, 기억한 관리자 비밀번호를 머리글로 함께 보냄 (1.12.0)
+    // 키워드 게시판은 관리자만 볼 수 있어, 기억한 스크립트 키를 머리글로 함께 보냄 (1.12.0, 1.13.0부터 스크립트 키)
     function authHeaders(body) {
         const headers = body ? { 'Content-Type': 'application/json' } : {};
         const pwd = GM_getValue(KEY_PWD, '');
@@ -452,7 +453,7 @@
         return `<div class="picker" role="dialog" aria-label="FM키워드에 추가">
             <button class="x" data-addclose aria-label="닫기">✕</button>
             <div class="ph">${esc(where)} · <b>'${esc(currentKeyword)}'</b>를 넣을 카드</div>
-            ${GM_getValue(KEY_PWD, '') ? '' : `<input type="password" data-addpwd placeholder="관리자 비밀번호 (처음 한 번만)" autocomplete="off" value="${esc(typedPwd)}">`}
+            ${GM_getValue(KEY_PWD, '') ? '' : `<input type="password" data-addpwd placeholder="스크립트 키 (처음 한 번만)" autocomplete="off" value="${esc(typedPwd)}">`}
             ${list.map((x, k) => `<button class="to${k === 0 && x.n ? ' best' : ''}" data-addto="${x.g.id}" ${addBusy || full(x.g) ? 'disabled' : ''}>${esc(x.g.name)}${
                 full(x.g) ? '<small>30개가 다 찼음</small>' : k === 0 && x.n ? `<small>${currentBoard ? "이 게시판을" : "전체 검색을"} 가장 많이 씀</small>` : ''}</button>`).join('')}
             ${addError ? `<div class="err">${esc(addError)}</div>` : ''}
@@ -462,12 +463,12 @@
         const group = groups.find(g => g.id === groupId);
         const password = GM_getValue(KEY_PWD, '') || typedPwd.trim();
         if (!group || addBusy) return;
-        if (!password) { addError = '관리자 비밀번호를 넣어 주세요'; render(); return; }
+        if (!password) { addError = '스크립트 키를 넣어 주세요 (키워드 모니터 관리자 페이지에서 만들어요)'; render(); return; }
         addBusy = true; addError = ''; render();
         const { status, data } = await requestRaw('POST', '/api/fm-link', { action: 'add', group_id: groupId, board: currentBoard, keyword: currentKeyword, password });
         addBusy = false;
         if (status !== 200 || !data.success) {
-            if (status === 401) { GM_setValue(KEY_PWD, ''); addError = '비밀번호가 맞지 않습니다'; }
+            if (status === 401) { GM_setValue(KEY_PWD, ''); addError = '스크립트 키가 맞지 않습니다'; }
             else addError = (data.message || (status ? `추가하지 못했습니다 (${status})` : '키워드 모니터에 연결하지 못했습니다')).replace(/^❌\s*/, '');
             render();
             return;
@@ -513,8 +514,8 @@
         if (!archiveOpen) return '';
         return `<div class="picker" role="dialog" aria-label="글 보관">
             <button class="x" data-arcclose aria-label="닫기">✕</button>
-            <div class="ph">이 글을 <b>에펨 보관함</b>에 담으려면 관리자 비밀번호가 필요합니다</div>
-            <input type="password" data-arcpwd placeholder="관리자 비밀번호 (처음 한 번만)" autocomplete="off" value="${esc(archivePwd)}">
+            <div class="ph">이 글을 <b>에펨 보관함</b>에 담으려면 스크립트 키가 필요합니다 (키워드 모니터 관리자 페이지에서 만들어요)</div>
+            <input type="password" data-arcpwd placeholder="스크립트 키 (처음 한 번만)" autocomplete="off" value="${esc(archivePwd)}">
             <button class="to best" data-arcgo>보관</button>
             ${archive.error ? `<div class="err">${esc(archive.error)}</div>` : ''}
         </div>`;
@@ -613,7 +614,7 @@
         } else {
             if (status === 401) { GM_setValue(KEY_PWD, ''); archiveOpen = true; }
             archive = { ...archive, state: before === 'saved' ? 'saved' : 'none',
-                        error: status === 401 ? '비밀번호가 맞지 않습니다'
+                        error: status === 401 ? '스크립트 키가 맞지 않습니다'
                             : (data.message || (status ? `보관하지 못했습니다 (${status})` : '키워드 모니터에 연결하지 못했습니다')).replace(/^❌\s*/, '') };
         }
         paintArchive();
@@ -955,9 +956,9 @@
         const place = MOBILE ? 'bottom' : 'top';
         let html;
         if (message === LOGIN_NEEDED) {
-            // 키워드 모니터가 관리자 비밀번호를 물음: 넣으면 기억하고 다시 받음
-            html = `<div class="bar ${place}"><span class="title">FM키워드</span> <span class="msg">키워드 모니터 관리자 비밀번호가 필요해요</span>
-                <input type="password" data-loginpwd placeholder="관리자 비밀번호" autocomplete="off"> <button class="add" data-login>확인</button></div>`;
+            // 키워드 모니터가 스크립트 키를 물음: 넣으면 기억하고 다시 받음
+            html = `<div class="bar ${place}"><span class="title">FM키워드</span> <span class="msg">키워드 모니터 관리자 페이지에서 만든 스크립트 키가 필요해요</span>
+                <input type="password" data-loginpwd placeholder="스크립트 키" autocomplete="off"> <button class="add" data-login>확인</button></div>`;
         } else if (message) {
             html = `<div class="bar ${place}"><span class="title">FM키워드</span> <span class="msg">${esc(message)}</span></div>`;
         } else if (folded) {

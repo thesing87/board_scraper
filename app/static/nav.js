@@ -168,6 +168,12 @@
             .then(data => {
                 if (!data) return;
                 let dropped = false;
+                if (!token && data.token) {
+                    // 관리자로 로그인했는데 이 기기가 로그인 키를 몰랐으면 기억 (관리자 메뉴·관리 버튼이 보이게)
+                    try { localStorage.setItem('admin_token', data.token); } catch (e) { /* 저장 불가 */ }
+                    window.siteNav.saveFeatures(['*']);
+                    return;
+                }
                 if (token) {
                     if (data.token_ok !== false) return;
                     try { localStorage.removeItem('admin_token'); } catch (e) { /* 지우지 못함 */ }
@@ -179,6 +185,20 @@
             })
             .catch(() => { /* 오프라인 */ });
     }
+
+    // '아이디로 로그인' 링크(data-relogin): 다른 계정으로 로그인해 있으면 먼저 로그아웃하고 로그인 창으로
+    // (관리자만 쓰는 곳에서 회원으로 로그인해 있을 때. 로그인 전이면 그냥 로그인 창으로)
+    document.addEventListener('click', e => {
+        const link = e.target.closest('a[data-relogin]');
+        if (!link) return;
+        e.preventDefault();
+        try { localStorage.removeItem('admin_token'); } catch (err) { /* 지우지 못함 */ }
+        window.siteNav.saveFeatures(null);
+        fetch('/api/board/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+                                       body: JSON.stringify({ action: 'logout' }) })
+            .catch(() => { /* 오프라인 */ })
+            .then(() => { location.href = link.getAttribute('href'); });
+    });
 
     function setRevealed(on) {
         if (revealed === on) return;

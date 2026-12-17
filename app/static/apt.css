@@ -209,3 +209,6 @@ td.note { color: var(--faint); font-size: 12px; }
     color: var(--text-2); font-size: 13px; font-weight: 700; }
 /* 막 추가한 관심 단지 줄 */
 .watch-row.is-added { background: var(--apt-weak); border-radius: 10px; transition: background .6s; }
+
+/* 로그인 링크 (관리자 암호 칸 대신) */
+a.btn-add, a.btn-primary { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }

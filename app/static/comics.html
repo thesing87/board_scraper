@@ -25,14 +25,12 @@
     </header>
 
     <main class="library" id="library">
-        <!-- 로그인 (관리자 암호, 키워드 게시판과 같은 로그인 키) -->
-        <form class="login" id="login" hidden>
+        <!-- 로그인 안내 (아이디로 로그인, 만화 기능을 받은 회원·관리자) -->
+        <div class="login" id="login" hidden>
             <h2>로그인이 필요합니다</h2>
-            <p>만화 폴더는 관리자 암호로 로그인한 기기에서만 볼 수 있습니다.</p>
-            <input type="password" id="login-password" autocomplete="current-password" placeholder="관리자 암호" aria-label="관리자 암호">
-            <button type="submit">로그인</button>
-            <p class="login-error" id="login-error" role="alert"></p>
-        </form>
+            <p>만화 폴더는 관리자가 허락한 아이디로 로그인해야 볼 수 있습니다.</p>
+            <a class="login-btn" data-relogin href="/board/?next=/comics/">아이디로 로그인</a>
+        </div>
         <div class="notice" id="notice" hidden></div>
         <div id="content" hidden>
             <nav class="crumbs" id="crumbs" aria-label="폴더 위치"></nav>

@@ -4,12 +4,13 @@
   게시판 회원은 아이디·비밀번호 그대로 옮겨(모든 기능 꺼짐, 볼 게시판은 그대로) 같은 이름이면 '같은 사람?' 표시. 한 번만
 - 기능 거르기: 가계부 사람 목록·메모 받는 사람은 그 기능을 받은 사람만 (has_feature_sql)
 - 합치기: 게시판 회원의 기능·게시판을 기존 계정에 더하고 게시판 회원은 지움. 따로 두기: 표시만 지움
+- 원래 관리자 합치기(merge_owner): 관리자 암호로 로그인하던 원래 관리자 줄에 thesing87 계정의 아이디·비밀번호·기록을 옮김 (한 번, 백업 뒤)
 """
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT
 import tempfile
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, accounts, ledger
@@ -20,7 +21,6 @@ g_car, _ = storage.save_group(None, '캐스퍼', [{'board': 'car', 'keyword': '�
 g_sec, _ = storage.save_group(None, '비밀', [{'board': 'car', 'keyword': '비밀'}])
 
 # ---------- 예전 DB 흉내: 가계부 가족 계정(아이디 없음)과 게시판 회원
-admin_check = lambda pw: pw == 'Secr3t!'
 with _db() as conn, conn:
     ledger._ensure_admin(conn)
     conn.execute("DELETE FROM meta WHERE key = 'accounts_unified'")
@@ -74,24 +74,34 @@ assert [f['key'] for f in people['features']] == list(accounts.FEATURE_KEYS)
 print('MIGRATE OK')
 
 # ---------- 2) 로그인: 예전 가계부 계정은 이름(=아이디)으로, 게시판 회원은 예전 아이디·비밀번호 그대로
-token, user = accounts.login('엄마', 'mom123', admin_check)
+token, user = accounts.login('엄마', 'mom123')
 assert user['name'] == '엄마' and 'ledger' in user['features'] and accounts.user_for_token(token)['id'] == mom
-token_b, user_b = accounts.login('GUEST1_', 'guest12', admin_check)
+token_b, user_b = accounts.login('GUEST1_', 'guest12')
 assert user_b['features'] == [] and user_b['groups'] == [g_car, g_sec]
 for bad in (('momboard', 'nope12'), ('없는사람', 'x'), ('', 'wrong')):
     try:
-        accounts.login(*bad, admin_check)
+        accounts.login(*bad)
         raise AssertionError(bad)
     except accounts.AccountError as e:
         assert str(e) == 'wrong'
 try:
-    accounts.login('newbie', 'newbie1', admin_check)
+    accounts.login('newbie', 'newbie1')
     raise AssertionError('허락 전 로그인')
 except accounts.AccountError as e:
     assert str(e) == 'pending'
-# 아이디 없이 관리자 암호만 → 관리자
-token_a, user_a = accounts.login('', 'Secr3t!', admin_check)
-assert user_a['admin'] and user_a['features'] == list(accounts.FEATURE_KEYS)
+# 원래 관리자도 자기 비밀번호로 (관리자 암호는 없어요). 비밀번호를 정하기 전에는 로그인 못 함
+for bad in (('', 'Secr3t!'), ('임기범', 'Secr3t!')):
+    try:
+        accounts.login(*bad)
+        raise AssertionError(bad)
+    except accounts.AccountError as e:
+        assert str(e) == 'wrong'
+accounts.set_owner_password('Secr3t!')
+token_a, user_a = accounts.login('임기범', 'Secr3t!')
+assert user_a['admin'] and user_a['owner'] and user_a['features'] == list(accounts.FEATURE_KEYS)
+# 원래 관리자도 자기 비밀번호를 바꿈
+accounts.change_password(user_a['id'], 'Secr3t!', 'Secr3t!2', keep_token=token_a)
+assert accounts.user_for_token(token_a) and accounts.login('임기범', 'Secr3t!2')[1]['owner']
 print('LOGIN OK')
 
 # ---------- 3) 기능 거르기: 가계부 사람 목록·메모 받는 사람은 그 기능을 받은 사람만 (관리자는 늘)
@@ -209,3 +219,59 @@ with _db() as conn:
 restart()
 assert len(glob.glob(os.path.join(BACKUP_DIR, 'board-before-accounts-*.db'))) == 1
 print('BACKUP BEFORE MIGRATE OK')
+
+# ---------- 7) 원래 관리자 합치기: 원래 관리자 줄(이름·기록 그대로)에 thesing87 계정의 아이디·비밀번호·기록을 옮기고 그 줄은 지움
+from config import OWNER_LOGIN_ID
+assert OWNER_LOGIN_ID == 'thesing87'
+with _db() as conn, conn:
+    owner_id = ledger._ensure_admin(conn)
+    conn.execute("DELETE FROM meta WHERE key = 'owner_merged'")
+    conn.execute("UPDATE ledger_users SET login_id = '임기범' WHERE id = ?", (owner_id,))
+    digest, salt = accounts.hash_password('mine123')
+    t_id = conn.execute("""INSERT INTO ledger_users(login_id, name, pw_hash, salt, status, created_at, approved_at, is_manager)
+                           VALUES('thesing87', '임기범 (thesing87)', ?, ?, 'approved', ?, ?, 1)""", (digest, salt, _now(), _now())).lastrowid
+    conn.execute("INSERT INTO user_groups(user_id, group_id) VALUES(?, ?)", (t_id, g_car))
+    # 사람마다 하나인 표(카드 설정): 둘 다 있으면 원래 관리자 것을 남김, 연결 키는 thesing87 것만 있어 옮김
+    conn.execute("INSERT INTO card_settings(user_id, line) VALUES(?, 0)", (owner_id,))
+    conn.execute("INSERT INTO card_settings(user_id, line) VALUES(?, 1)", (t_id,))
+    conn.execute("INSERT INTO ledger_hook_keys(user_id, key_hash, hint, created_at) VALUES(?, 'h1', '', ?)", (t_id, _now()))
+    conn.execute("UPDATE ledger_users SET same_as = ? WHERE login_id = 'momboard'", (t_id,))
+t_user = {'id': t_id, 'name': '임기범 (thesing87)', 'admin': True}
+cat = ledger.state('')['categories'][0]['id']
+entry = ledger.add_entry(t_user, 12000, '2026-12-01', cat, 'thesing87 기록')
+t_token, _ = accounts.login('thesing87', 'mine123')
+# 앱이 다시 켜질 때 한 번: 먼저 백업 (board-before-owner-*.db)
+restart()
+assert len(glob.glob(os.path.join(BACKUP_DIR, 'board-before-owner-*.db'))) == 1
+with _db() as conn:
+    rows = conn.execute("SELECT * FROM ledger_users WHERE id IN (?, ?)", (owner_id, t_id)).fetchall()
+    assert [r['id'] for r in rows] == [owner_id], [dict(r) for r in rows]
+    o = rows[0]
+    assert (o['login_id'], o['name'], o['is_admin'], o['is_manager']) == ('thesing87', '임기범', 1, 0), dict(o)
+    assert conn.execute("SELECT user_id FROM ledger_entries WHERE id = ?", (entry,)).fetchone()[0] == owner_id
+    assert conn.execute("SELECT line FROM card_settings WHERE user_id = ?", (owner_id,)).fetchone()[0] == 0
+    assert not conn.execute("SELECT 1 FROM card_settings WHERE user_id = ?", (t_id,)).fetchone()
+    assert conn.execute("SELECT user_id FROM ledger_hook_keys WHERE key_hash = 'h1'").fetchone()[0] == owner_id
+    assert conn.execute("SELECT same_as FROM ledger_users WHERE login_id = 'momboard'").fetchone()[0] == owner_id
+    assert not conn.execute("SELECT 1 FROM user_groups WHERE user_id = ?", (t_id,)).fetchone()
+# thesing87 비밀번호로 원래 관리자, 로그인해 있던 기기도 그대로 원래 관리자. 예전 비밀번호(관리자 줄)는 더 안 됨
+me = accounts.user_for_token(t_token)
+assert me['id'] == owner_id and me['owner'] and me['login_id'] == 'thesing87'
+assert accounts.login('thesing87', 'mine123')[1]['owner']
+try:
+    accounts.login('thesing87', 'Secr3t!2')
+    raise AssertionError('예전 비밀번호')
+except accounts.AccountError:
+    pass
+# 한 번만 (다시 켜도 백업·합치기를 하지 않음)
+restart()
+assert len(glob.glob(os.path.join(BACKUP_DIR, 'board-before-owner-*.db'))) == 1
+# 비상용 비밀번호 다시 정하기: 로그인한 기기는 끊김
+assert accounts.set_owner_password('newpass1') == 'thesing87'
+assert accounts.user_for_token(t_token) is None and accounts.login('thesing87', 'newpass1')[1]['owner']
+# FM키워드 줄 스크립트 키: 새로 만들면 예전 키는 풀림
+assert not accounts.script_key_set() and not accounts.script_key_ok('fmk_x')
+k1 = accounts.new_script_key(); k2 = accounts.new_script_key()
+assert accounts.script_key_ok(k2) and not accounts.script_key_ok(k1) and accounts.script_key_set()
+print('MERGE OWNER OK')
+

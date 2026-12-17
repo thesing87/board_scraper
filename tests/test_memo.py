@@ -52,6 +52,8 @@ assert call('/api/ledger/memo')[0] == 401 and call('/api/ledger/memo', {'action'
 with urllib.request.urlopen(BASE + '/memo/') as res:
     assert res.status == 200 and '메모' in res.read().decode()
 
+from common import owner_login
+owner_login()   # 원래 관리자 비밀번호를 정함 (관리자 암호는 없어요)
 admin = login('임기범', 'Secr3t!')
 for n in ('예예', '손님'):
     ledger.signup(n, 'pw1234')

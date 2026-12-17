@@ -111,7 +111,7 @@ async function getJSON(url) {
 }
 
 // 대시보드는 로그인한 사람만 (서버가 쿠키 board_session으로 확인). 카드는 관리자가 그 사람에게 켜 준 기능만 보임 (accounts.py).
-// 관리자 기기는 기억한 로그인 키로 쿠키를 받아 둠. 로그인 전이면 게시판 카드에 로그인 안내만
+// 로그인 전이면 게시판 카드에 로그인 안내만
 let boardAccess = null;
 function boardViewer() {
     if (!boardAccess) {
@@ -119,7 +119,6 @@ function boardViewer() {
             const post = (url, body) => fetch(url, { method: 'POST', credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(body) });
             const me = await (await post('/api/board/session', { action: 'me' })).json();
-            if (!me.role && adminToken() && (await post('/api/login', { password: adminToken() })).ok) return { role: 'admin', features: null };
             const viewer = { role: me.role, features: me.role === 'admin' ? null : me.features || [] };
             if (window.siteNav && me.role) window.siteNav.saveFeatures(me.role === 'admin' ? ['*'] : viewer.features);
             applyFeatureCards(viewer);
@@ -415,8 +414,8 @@ function renderEv() {
 const ADMIN_TOKEN_KEY = 'admin_token';
 
 // ==========================================
-// 관리자 로그인·로그아웃: 키워드 게시판과 같은 로그인 키(localStorage admin_token)를 저장·삭제한 뒤
-// 페이지를 다시 열어 메뉴(nav.js)와 관리자 카드를 새로 그림
+// 로그아웃: 로그인은 아이디로 (게시판 로그인 창). 관리자로 로그인했으면 로그인 키(localStorage admin_token)가 있어
+// 버튼이 '관리자'로 보이고 관리 버튼이 보임. 누르면 로그아웃하고 로그인 창으로
 // ==========================================
 function adminToken() {
     try { return localStorage.getItem(ADMIN_TOKEN_KEY) || ''; } catch (e) { return ''; }
@@ -426,57 +425,21 @@ function renderAdminButton() {
     const on = !!adminToken();
     const btn = $('admin-btn');
     btn.classList.toggle('is-admin', on);
-    $('admin-label').textContent = on ? '관리자' : '로그인';
-    btn.setAttribute('aria-label', on ? '관리자 로그아웃' : '관리자 로그인');
-    btn.title = on ? '관리자로 로그인됨 · 누르면 로그아웃' : '관리자 로그인';
+    $('admin-label').textContent = on ? '관리자' : '로그아웃';
+    btn.setAttribute('aria-label', '로그아웃');
+    btn.title = on ? '관리자로 로그인됨 · 누르면 로그아웃' : '로그아웃';
     $('manage-btn').hidden = !on;
 }
 
-function setLoginOpen(open) {
-    $('login-modal').hidden = !open;
-    $('login-error').textContent = '';
-    $('login-password').value = '';
-    if (open) $('login-password').focus();
-    else $('admin-btn').focus();
-}
-
 $('admin-btn').addEventListener('click', async () => {
-    if (!adminToken()) { setLoginOpen(true); return; }
-    if (!window.confirm('이 기기에서 관리자 로그아웃할까요?')) return;
+    if (!window.confirm('이 기기에서 로그아웃할까요?')) return;
     try { localStorage.removeItem(ADMIN_TOKEN_KEY); } catch (e) { /* 지우지 못함 */ }
-    // 게시판을 보던 관리자 쿠키도 지움
+    if (window.siteNav) window.siteNav.saveFeatures(null);
     try {
         await fetch('/api/board/session', { method: 'POST', credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) });
     } catch (e) { /* 서버에 닿지 않음 */ }
-    window.location.reload();
-});
-$('login-cancel').addEventListener('click', () => setLoginOpen(false));
-$('login-modal').addEventListener('click', e => { if (e.target.id === 'login-modal') setLoginOpen(false); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('login-modal').hidden) setLoginOpen(false); });
-$('login-form').addEventListener('submit', async e => {
-    e.preventDefault();
-    const input = $('login-password');
-    if (!input.value.trim()) { input.focus(); return; }
-    $('login-submit').disabled = true;
-    try {
-        const res = await fetch('/api/login', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify({ password: input.value })
-        });
-        const data = await res.json();
-        if (!data.success || !data.token) {
-            $('login-error').textContent = String(data.message || '로그인하지 못했습니다.').replace(/^❌\s*/, '');
-            input.select();
-            return;
-        }
-        try { localStorage.setItem(ADMIN_TOKEN_KEY, data.token); } catch (err) { /* 저장 불가 */ }
-        window.location.reload();
-    } catch (err) {
-        $('login-error').textContent = '서버에 연결하지 못했습니다.';
-    } finally {
-        $('login-submit').disabled = false;
-    }
+    window.location.href = '/board/?next=/';
 });
 renderAdminButton();
 

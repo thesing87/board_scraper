@@ -91,11 +91,7 @@
         start(data.user);
     });
     async function boot() {
-        let { status, data } = await req('/api/ledger/me');
-        if (status !== 200) {
-            const token = storageGet('admin_token', '');
-            if (token) ({ status, data } = await req('/api/ledger/session', { action: 'login', password: token }));
-        }
+        const { status, data } = await req('/api/ledger/me');
         if (status === 200) { start(data.user); return; }
         $('auth').hidden = false;
     }

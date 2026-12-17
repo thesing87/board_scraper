@@ -234,10 +234,9 @@ async function postJSON(url, body) {
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify(body)
     });
-    // 관리자 암호가 틀리면 관리 화면에 암호 칸을 다시 보여 줌
-    // 기억한 로그인 키가 더는 맞지 않으면(서버 암호를 바꿈) 로그아웃하고 다시 로그인하게 함
+    // 기억한 로그인 키가 더는 맞지 않으면(로그아웃·관리자 권한을 뺌) 다시 로그인하게 함
     if (res.status === 401 && 'password' in body) {
-        needPassword('로그인이 풀렸습니다. 관리자 암호를 다시 입력해 주세요.');
+        needPassword('로그인이 풀렸습니다. 관리자 아이디로 다시 로그인해 주세요.');
         return { success: false, message: '', relogin: true };
     }
     return res.json();

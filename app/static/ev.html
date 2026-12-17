@@ -88,7 +88,7 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:18px;line-he
 .preset-form button,.preset-login button{height:38px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:#fff;font-size:13px;font-weight:700;color:var(--sub)}
 .presets .is-primary{background:var(--ev);border-color:var(--ev);color:#fff}
 .preset-login{margin-top:8px}.preset-login p{margin:0 0 8px;font-size:13px;color:var(--sub)}
-.preset-login div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.preset-login-link{display:inline-flex;align-items:center;height:38px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:#fff;font-size:13px;font-weight:700;color:var(--sub);text-decoration:none}
 .preset-msg{margin:8px 0 0;font-size:12px;color:#0b6b53;min-height:0}.preset-msg:empty{display:none}.preset-msg.is-error{color:#c0392b}
 .preset-list{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:10px}.preset-list:empty{display:none}
 .preset{position:relative}
@@ -177,10 +177,10 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:18px;line-he
       <input id="preset-name" maxlength="20" placeholder="이름 (예: 아이오닉5 · 집밥 충전)" aria-label="저장할 이름">
       <button type="submit" class="is-primary">저장</button><button type="button" id="preset-cancel">취소</button>
     </form>
-    <form class="preset-login" id="preset-login" hidden>
-      <p>관리자 로그인하면 저장한 조건을 쓸 수 있습니다</p>
-      <div><input type="password" id="preset-password" autocomplete="current-password" placeholder="관리자 암호" aria-label="관리자 암호"><button type="submit" class="is-primary">로그인</button></div>
-    </form>
+    <div class="preset-login" id="preset-login" hidden>
+      <p>관리자로 로그인하면 저장한 조건을 쓸 수 있습니다</p>
+      <a class="preset-login-link" data-relogin href="/board/?next=/ev/">아이디로 로그인</a>
+    </div>
     <p class="preset-msg" id="preset-msg" role="status"></p>
     <div class="preset-list" id="preset-list"></div>
   </section>

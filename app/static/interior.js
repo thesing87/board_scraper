@@ -4216,11 +4216,6 @@ function showAuth() { $('auth').classList.remove('hidden'); }
 async function boot() {
   const { status, data } = await req(API);
   if (status === 401) {
-    const token = storeGet('admin_token', '');
-    if (token && !boot.triedToken) {
-      boot.triedToken = true;
-      if ((await req('/api/ledger/session', { action: 'login', password: token })).status === 200) { boot(); return; }
-    }
     showAuth(); setSaveState('bad', '로그인 필요'); return;
   }
   if (status === 403) { if (window.siteNav) window.siteNav.denied(); return; }

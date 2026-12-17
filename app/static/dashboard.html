@@ -30,24 +30,12 @@
                 <button type="button" class="tool-btn" id="layout-edit" aria-pressed="false">편집</button>
                 <!-- 관리자 페이지(키워드 게시판의 관리 창 /board/#settings)로 바로 가기. 관리자로 로그인한 기기에서만 (dashboard.js renderAdminButton) -->
                 <a class="tool-btn admin-btn manage-btn" id="manage-btn" href="/admin/" aria-label="관리자 페이지" title="관리자 페이지" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg><span>관리</span></a>
-                <!-- 관리자 로그인·로그아웃 (로그인하면 만화·주식 같은 관리자 메뉴가 이 기기에서 보임. dashboard.js) -->
-                <button type="button" class="tool-btn admin-btn" id="admin-btn" aria-label="관리자 로그인" title="관리자 로그인"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg><span id="admin-label">로그인</span></button>
+                <!-- 로그아웃 (대시보드는 로그인한 사람만 들어와요. 관리자로 로그인했으면 '관리자'로 보임. dashboard.js) -->
+                <button type="button" class="tool-btn admin-btn" id="admin-btn" aria-label="로그아웃" title="로그아웃"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg><span id="admin-label">로그아웃</span></button>
             </div>
         </div>
         <nav class="site-nav" data-current="home"></nav>
     </header>
-    <div class="login-modal" id="login-modal" hidden>
-        <form class="login-card" id="login-form" role="dialog" aria-modal="true" aria-labelledby="login-title">
-            <h2 id="login-title">관리자 로그인</h2>
-            <p>로그인하면 이 기기에서 만화·주식 같은 관리자 메뉴가 보입니다.</p>
-            <input type="password" id="login-password" autocomplete="current-password" placeholder="관리자 암호" aria-label="관리자 암호">
-            <p class="login-error" id="login-error" role="alert"></p>
-            <div class="login-actions">
-                <button type="button" class="tool-btn" id="login-cancel">취소</button>
-                <button type="submit" class="tool-btn is-primary" id="login-submit">로그인</button>
-            </div>
-        </form>
-    </div>
     <main class="dash">
         <!-- 숨긴 위젯: 편집 중에만 보임. 이름을 누르면 원래 자리로 (dashboard.js renderHiddenTray) -->
         <div class="hidden-tray" id="hidden-tray" role="group" aria-label="숨긴 위젯">

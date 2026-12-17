@@ -13,6 +13,7 @@ except ImportError:  # Windows(개발용)는 수집기·웹서버를 한 프로�
 from datetime import datetime, timedelta
 from config import (
     log_msg,
+    OWNER_LOGIN_ID,
     short_err,
     DB_FILE,
     BACKUP_DIR,
@@ -335,7 +336,7 @@ def _create_schema(conn):
         );
 
         -- 가계부(/ledger/, ledger.py): 쓰는 사람·로그인·소비형태·지출 기록
-        -- 사람: 관리자(is_admin=1, 관리자 암호로 로그인)와 가입 요청한 사람(pending → 관리자가 허락하면 approved)
+        -- 사람: 관리자(is_admin=1, 아이디 OWNER_LOGIN_ID·자기 비밀번호로 로그인)와 가입 요청한 사람(pending → 관리자가 허락하면 approved)
         CREATE TABLE IF NOT EXISTS ledger_users (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
             name        TEXT NOT NULL UNIQUE,
@@ -1324,6 +1325,9 @@ def init_db():
             # 계정을 하나로 합치기(accounts.migrate) 전, 처음 한 번 DB를 통째로 백업 (실패하면 옮기지 않고 시작을 멈춤)
             if _get_meta(conn, 'schema_version') is not None and not _get_meta(conn, 'accounts_unified'):
                 _backup_before(conn, 'accounts')
+            # 원래 관리자 계정과 OWNER_LOGIN_ID 계정을 합치기(accounts.merge_owner) 전에도 한 번
+            elif _get_meta(conn, 'schema_version') is not None and not _get_meta(conn, 'owner_merged'):
+                _backup_before(conn, 'owner')
             with conn:
                 if _get_meta(conn, 'schema_version') is None:
                     log_msg(f"[DB] 새 DB 생성: {DB_FILE}")
@@ -1341,8 +1345,10 @@ def init_db():
                 _merge_card_modes(conn)
                 _card_benefit_all_shops(conn)
                 # 키워드 게시판 회원 → 가계부 계정으로 합치고 기능 권한을 처음 정함 (한 번)
-                from accounts import migrate as migrate_accounts
+                from accounts import migrate as migrate_accounts, merge_owner
                 migrate_accounts(conn)
+                # 원래 관리자 계정(관리자 암호로 로그인하던 줄)과 OWNER_LOGIN_ID 계정을 하나로 (한 번)
+                merge_owner(conn, OWNER_LOGIN_ID)
                 # 카드 실적: 처음 한 번 지금 대기함의 결제를 옮겨 둠 (cards.py는 이 모듈을 써서 여기서 불러옴)
                 if not _get_meta(conn, 'card_payments_seeded'):
                     from cards import sync_all

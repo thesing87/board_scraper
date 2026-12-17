@@ -545,7 +545,7 @@ function renderFolderSettings() {
     }).join('') : '<span class="settings-hint">만든 묶음이 없습니다. 게시판은 사이드바에 묶음 없이 보입니다.</span>';
 }
 
-// 묶음·게시판 배치 요청 (관리자 암호 필요). 성공하면 상태를 다시 받아 사이드바와 관리 화면을 그림
+// 묶음·게시판 배치 요청 (관리자 로그인 필요). 성공하면 상태를 다시 받아 사이드바와 관리 화면을 그림
 async function adminRequest(url, body, button) {
     const pwd = adminPassword();
     if (!pwd) { needPassword(); return null; }
@@ -693,8 +693,8 @@ function openNewGroupForm() {
 }
 
 // ---------- 관리자 로그인 ----------
-// 암호로 한 번 로그인하면 서버가 준 로그인 키를 이 기기(localStorage)에 기억해 다시 묻지 않고, 관리 요청에 암호 대신 보냄.
-// 로그인 전에는 관리 버튼·게시판 만들기(+) 대신 자물쇠 버튼만 보임 (body.is-admin)
+// 관리자 암호는 없어요: 관리자 아이디로 로그인하면(게시판 로그인 창) 서버가 준 로그인 키를 이 기기(localStorage)에 기억해
+// 관리 요청에 보냄. 로그인 키가 없으면 관리 버튼·게시판 만들기(+) 대신 자물쇠 버튼만 보임 (body.is-admin)
 const ADMIN_TOKEN_KEY = 'admin_token';
 function adminPassword() {
     return storageGet(localStorage, ADMIN_TOKEN_KEY, '');
@@ -704,52 +704,17 @@ function updateAdminUI() {
     document.body.classList.toggle('is-admin', !!adminPassword());
 }
 
-function openLogin(message) {
-    const box = document.getElementById('login');
-    box.hidden = false;
-    const error = document.getElementById('login-error');
-    error.textContent = message || '';
-    error.hidden = !message;
-    const input = document.getElementById('admin-pwd-input');
-    input.value = '';
-    input.focus();
-}
-
-function closeLogin() {
-    document.getElementById('login').hidden = true;
-}
-
-async function submitLogin() {
-    const input = document.getElementById('admin-pwd-input');
-    const error = document.getElementById('login-error');
-    const button = document.getElementById('login-submit');
-    if (!input.value.trim()) { input.focus(); return; }
-    button.disabled = true;
-    try {
-        const res = await fetch('/api/login', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify({ password: input.value })
-        });
-        const data = await res.json();
-        if (!data.success) {
-            error.textContent = data.message.replace(/^❌\s*/, '');
-            error.hidden = false;
-            input.select();
-            return;
-        }
-        storageSet(localStorage, ADMIN_TOKEN_KEY, data.token);
-        input.value = '';
-        // 게시판 로그인 창에서 관리자로 들어오면 (서버가 쿠키를 줬으니) 화면을 다시 읽어 모든 게시판을 봄
-        if (boardGateOpen()) { afterGateLogin(); return; }
-        closeLogin();
-        updateAdminUI();
-        setSettingsOpen(true);
-    } catch (e) {
-        error.textContent = '요청 중 오류가 발생했습니다.';
-        error.hidden = false;
-    } finally {
-        button.disabled = false;
+// 관리자로 로그인해야 할 때: 다른 계정으로 로그인해 있으면 로그아웃할지 묻고, 로그인 창(아이디·비밀번호)을 띄움
+async function openLogin(message) {
+    if (app.viewer && app.viewer.role) {
+        if (!confirm('관리자 아이디로 다시 로그인할까요? 지금 계정은 로그아웃돼요.')) return;
+        await boardSessionRequest({ action: 'logout' }).catch(() => {});
+        storageRemove(localStorage, ADMIN_TOKEN_KEY);
+        if (window.siteNav) window.siteNav.saveFeatures(null);
+        location.reload();
+        return;
     }
+    showBoardGate(message || '관리자 아이디로 로그인해 주세요.');
 }
 
 function logout() {
@@ -762,10 +727,10 @@ function logout() {
     updateAdminUI();
 }
 
-// 기억한 로그인 키가 없거나 더는 맞지 않을 때(서버 암호를 바꿈 등): 로그아웃하고 로그인 창을 띄움
+// 기억한 로그인 키가 없거나 더는 맞지 않을 때(로그아웃·관리자 권한을 뺌 등): 로그인 키를 지우고 다시 로그인하게 함
 function needPassword(message) {
     logout();
-    openLogin(message || '관리자 암호를 입력해 주세요.');
+    openLogin(message || '관리자 아이디로 다시 로그인해 주세요.');
 }
 
 async function toggleGroupAlert(checkbox) {
@@ -854,20 +819,15 @@ async function boardSessionRequest(body) {
 async function ensureBoardSession() {
     let me = (await boardSessionRequest({ action: 'me' })).data;
     if (!me.role && adminPassword()) {
-        // 이 기기에 관리자 로그인 키가 있으면 그 키로 쿠키를 받음 (키가 더는 맞지 않으면 로그아웃)
-        const res = await fetch('/api/login', {
-            method: 'POST', credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify({ password: adminPassword() })
-        });
-        if (res.ok) me = { role: 'admin', name: '' };
-        else if (res.status === 401) logout();
+        // 로그인이 끝났는데 로그인 키만 남았으면 지움 (로그인 키는 로그인 값이라 쿠키와 함께 풀림)
+        storageRemove(localStorage, ADMIN_TOKEN_KEY);
+        updateAdminUI();
     }
     if (!me.role) {
         showBoardGate();
         return false;
     }
-    // 이미 로그인(관리자 기기는 방금 쿠키를 받음)했는데 다른 화면에서 보내졌으면 그 화면으로 돌아감
+    // 이미 로그인했는데 다른 화면에서 보내졌으면 그 화면으로 돌아감
     if (gateNext()) {
         location.replace(gateNext());
         return false;
@@ -964,7 +924,7 @@ async function submitBoardLogin() {
                 remember: document.getElementById('board-gate-remember').checked
             });
             if (!data.success) { showGateError('board-gate-error', data.message); return; }
-            // 관리자 암호로 들어왔으면 관리 화면이 쓰는 로그인 키도 기억. 메뉴(nav.js)는 받은 기능으로
+            // 관리자 아이디로 들어왔으면 관리 화면이 쓰는 로그인 키도 기억. 메뉴(nav.js)는 받은 기능으로
             if (data.token) storageSet(localStorage, ADMIN_TOKEN_KEY, data.token);
             if (window.siteNav) window.siteNav.saveFeatures(data.role === 'admin' ? ['*'] : data.features || []);
             afterGateLogin();
