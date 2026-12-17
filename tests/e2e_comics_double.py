@@ -3,10 +3,11 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT
+import common
 import tempfile, threading, socket, struct, zlib, zipfile, time
 
 COMICS = tempfile.mkdtemp()
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', COMICS_DIR=COMICS)
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', COMICS_DIR=COMICS)
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server
@@ -52,8 +53,9 @@ def key(k, n=1):
         ActionChains(d).send_keys(k).perform()
         time.sleep(.6)
 try:
+    key_ = common.admin_device(d, BASE)   # 만화는 관리자(또는 허락받은 회원)의 아이디 로그인 쿠키로 봐요
     d.get(BASE + '/comics/')
-    js("localStorage.setItem('admin_token', arguments[0]); localStorage.removeItem('comics_settings_v1')", web_server.ADMIN_TOKEN)
+    js("localStorage.setItem('admin_token', arguments[0]); localStorage.removeItem('comics_settings_v1')", key_)
     d.get(BASE + '/comics/'); time.sleep(2)
     # 목록: 폴더도 책처럼 표지·이름·몇 권인지, 표지가 없는 폴더는 이름 첫 글자, 책도 표지와 이름
     cards = js("""return [...document.querySelectorAll('#folders .folder-card')].map(a => [a.querySelector('.book-name').textContent,

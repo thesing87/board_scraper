@@ -8,7 +8,7 @@ from common import board_admin
 import common  # noqa: F401  (경로)
 import tempfile, threading, socket, time, json
 from datetime import date
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server
@@ -74,7 +74,7 @@ def ev_row(title):
 try:
     # 관리자 기기로 로그인, 사람 하나
     d.get(BASE + '/stats/'); time.sleep(.5)
-    js("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
+    js("localStorage.setItem('admin_token', arguments[0])", common.admin_device(d, BASE))
     d.get(BASE + '/duty/'); time.sleep(1.2)
     js("return fetch('/api/ledger/duty', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'person-add', name: '예예'})})"); time.sleep(.5)
     d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': FAKE})

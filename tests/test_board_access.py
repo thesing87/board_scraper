@@ -343,6 +343,18 @@ ADMIN_USERS({'action': 'revoke', 'user_id': uid3, 'password': P})
 assert not accounts.is_manager(uid3)
 print('MANAGER OK')
 
+# 7-1) 관리자 로그인 값은 기억하는데 쿠키가 없는 기기(쿠키를 지움): me에 로그인 값을 보내면 쿠키 둘을 다시 줌.
+# 회원의 로그인 값이나 풀린 값으로는 쿠키를 주지 않음
+code, body, cookies = call('POST', '/api/board/session', {'action': 'me', 'token': KEY}, all_cookies=True)
+assert code == 200 and body['role'] == 'admin' and body['token_ok'] is True, body
+assert sorted(c.split('=', 1)[0] for c in cookies) == ['board_session', 'ledger_session'] and all(c.split(';')[0].endswith('=' + KEY) for c in cookies), cookies
+assert get('/api/status', 'board_session=' + KEY)[0] == 200
+code, body, cookies = call('POST', '/api/board/session', {'action': 'me', 'token': KEY}, admin, all_cookies=True)
+assert body['role'] == 'admin' and cookies == []                     # 이미 그 쿠키면 다시 주지 않음
+code, body, cookies = call('POST', '/api/board/session', {'action': 'me', 'token': 'nope'}, all_cookies=True)
+assert body['role'] is None and body['token_ok'] is False and cookies == []
+print('ADMIN COOKIE AGAIN OK')
+
 # 8) 원래 관리자가 로그아웃하면 그 로그인 키도 풀림
 assert call('POST', '/api/board/session', {'action': 'logout'}, admin)[0] == 200
 assert get('/api/status', admin)[0] == 401 and ADMIN_USERS({'action': 'list', 'password': KEY})[0] == 401

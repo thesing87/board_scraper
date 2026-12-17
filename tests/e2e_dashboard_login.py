@@ -1,11 +1,13 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT
+from common import ROOT, owner_login, OWNER_PASSWORD
+import common
 import tempfile, threading, time, socket
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, system_status, accounts
+from config import OWNER_LOGIN_ID
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
@@ -18,6 +20,7 @@ _proc = {'/proc/stat': 'cpu  100 0 100 800 0 0 0\n',
 system_status._read = lambda path: _proc[path]
 system_status.CPU_SAMPLE_SECONDS = 0
 storage.init_db()
+owner_login()   # 원래 관리자(아이디 thesing87)의 비밀번호를 정해 둠 (관리자 암호는 없음)
 with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
     port = s.getsockname()[1]
@@ -37,15 +40,16 @@ try:
     d.get(BASE + '/'); time.sleep(1.5)
     assert d.current_url == BASE + '/board/?next=/', d.current_url
     assert visible('board-gate') and js("return document.getElementById('board-gate-title').textContent") == '로그인'
-    # 관리자 로그인: 틀린 암호는 안내, 맞으면 대시보드로 돌아옴
-    js("document.querySelector('#board-gate [data-action=open-login]').click()")
-    assert visible('login')
-    js("document.getElementById('admin-pwd-input').value = '틀림'; document.getElementById('login-form').requestSubmit()"); time.sleep(1)
-    assert js("return document.getElementById('login-error').textContent"), 'no error'
+    # 관리자도 같은 로그인 창에 아이디(thesing87)로: 틀린 비밀번호는 안내, 맞으면 대시보드로 돌아옴 (관리자 암호 로그인은 없음)
+    assert not js("return !!document.getElementById('admin-pwd-input')")
+    gate_login = lambda login_id, pw: js("document.getElementById('board-gate-id').value = arguments[0]; document.getElementById('board-gate-pwd').value = arguments[1];"
+                                         "document.getElementById('board-gate-form').requestSubmit()", login_id, pw)
+    gate_login(OWNER_LOGIN_ID, '틀림'); time.sleep(1)
+    assert js("return document.getElementById('board-gate-error').textContent"), 'no error'
     web_server._clear_auth_failures('127.0.0.1')
-    js("document.getElementById('admin-pwd-input').value = 'Secr3t!'; document.getElementById('login-form').requestSubmit()"); time.sleep(2.5)
+    gate_login(OWNER_LOGIN_ID, OWNER_PASSWORD); time.sleep(2.5)
     assert d.current_url == BASE + '/', d.current_url
-    assert js("return localStorage.getItem('admin_token')") == web_server.ADMIN_TOKEN
+    assert js("return localStorage.getItem('admin_token')")   # 관리자 기기: 로그인 값을 기억 (nav.js가 me 답에서)
     assert 'card' in navs() and 'comics' in navs(), navs()
     assert visible('card-system')
     body = js("return document.getElementById('system-body').textContent")
@@ -62,8 +66,8 @@ try:
     assert not js("return localStorage.getItem('admin_token')")
     assert d.current_url == BASE + '/board/?next=/', d.current_url
     print('LOGOUT OK')
-    # 예전에 로그인한 기기(로그인 키만 있고 쿠키는 없음): 로그인 창에서 쿠키를 받아 대시보드로 바로 돌아감
-    js(f"localStorage.setItem('admin_token', '{web_server.ADMIN_TOKEN}')")
+    # 관리자로 로그인했던 기기(로그인 값만 있고 쿠키는 지움): 로그인 창에서 쿠키를 다시 받아 대시보드로 바로 돌아감
+    js("localStorage.setItem('admin_token', arguments[0])", common.ADMIN_KEY)
     d.delete_all_cookies()
     d.get(BASE + '/'); time.sleep(2.5)
     assert d.current_url == BASE + '/', d.current_url
@@ -83,7 +87,7 @@ try:
     assert d.current_url == BASE + '/ev/', d.current_url
     d.get(BASE + '/'); time.sleep(1.5)
     assert d.current_url == BASE + '/' and not visible('card-system') and 'card' not in navs()
-    assert js("return document.getElementById('admin-label').textContent") == '로그인'
+    assert js("return document.getElementById('admin-label').textContent") == '로그아웃'   # 회원은 로그아웃 단추
     # 다른 사이트 주소는 next로 받지 않음
     d.get(BASE + '/board/?next=//example.com/'); time.sleep(1.5)
     assert d.current_url.startswith(BASE + '/board/'), d.current_url

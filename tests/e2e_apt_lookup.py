@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import board_admin
 import common  # noqa: F401  (경로)
 import tempfile, threading, socket, time
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', APT_API_KEY='test-key')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', APT_API_KEY='test-key')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, apt_trades, apt_store
@@ -43,7 +43,8 @@ o = Options()
 for a in ['--headless=new', '--window-size=1280,900']:
     o.add_argument(a)
 d = Chrome(options=o)
-board_admin(d, BASE)   # 대시보드·통계 등은 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
+# 실거래가는 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES). 처음엔 관리자가 아닌 회원(실거래가만 켬)으로
+common.member_login(d, BASE, 'member1', ['apt'])
 js = d.execute_script
 txt = lambda sel: js("const e = document.querySelector(arguments[0]); return e ? e.textContent.replace(/\\s+/g, ' ').trim() : null", sel)
 def wait(cond, what, timeout=8):
@@ -94,14 +95,18 @@ try:
     wait("document.querySelector('#lookup-view .lookup-name')", '새로고침 뒤 찾아본 단지')
     assert txt('.lookup-name') == '예시아파트' and len(fetches) == got
     assert js("return document.getElementById('complex-select').value") == '11680-1'
-    # 3) 관심 단지로 추가: 추가할 면적은 보고 있는 85㎡, 로그인이 안 되어 있어 암호 칸
+    # 3) 관심 단지로 추가: 추가할 면적은 보고 있는 85㎡, 관리자가 아니라 '관리자 아이디로 로그인' 링크 (암호 칸은 없음)
     assert js("return document.querySelector('[data-addarea=\"85\"]').getAttribute('aria-pressed')") == 'true'
-    assert js("return !!document.getElementById('add-pwd') && !document.querySelector('[data-addnow]')")
+    assert js("return !document.getElementById('add-pwd') && !document.querySelector('[data-addnow]')")
+    assert js("return document.querySelector('.addbar a[data-relogin]').getAttribute('href')") == '/board/?next=/apt/'
     d.save_screenshot(os.path.join(SHOTS, 'apt_lookup_pc.png'))
-    js("document.getElementById('add-pwd').value = 'wrong'; document.querySelector('[data-addlogin]').requestSubmit()")
-    wait("document.querySelector('.addbar .form-msg')", '틀린 암호 안내')
     assert not apt_store.list_watches()
-    js("document.getElementById('add-pwd').value = 'Secr3t!'; document.querySelector('[data-addlogin]').requestSubmit()")
+    # 관리자 기기로 (아이디로 로그인한 쿠키) → 새로고침하면 같은 단지·면적에 바로 추가 단추
+    d.delete_all_cookies()
+    js("localStorage.setItem('admin_token', arguments[0])", board_admin(d, BASE))
+    d.refresh()
+    wait("document.querySelector('[data-addnow]')", '관리자는 바로 추가 단추')
+    js("document.querySelector('[data-addnow]').click()")
     wait("document.querySelector('#list-view [data-watch]')", '관심 단지 목록에 추가')
     watches = apt_store.list_watches()
     assert [(w['apt_seq'], w['apt_name'], w['umd_name'], w['area']) for w in watches] == [('11680-1', '예시아파트', '역삼동', 85)], watches

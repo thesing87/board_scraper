@@ -1,12 +1,13 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, DATA_DIR, LIVE_URL, shot_dir, board_admin
+import common
 import os, sys, shutil, tempfile, threading, time
 src = DATA_DIR
 tmp = tempfile.mkdtemp()
 for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
     shutil.copy(os.path.join(src, f), tmp)
-os.environ.update(OUTPUT_DIR=tmp, ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='WARN')
+os.environ.update(OUTPUT_DIR=tmp, LOG_LEVEL='WARN')
 import storage, web_server
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
@@ -46,7 +47,7 @@ try:
     h = view(); print('after home button', h)
     assert h['title'] == '전체 · 안 읽은 글' and h['q'] == '' and h['hash'] == '' and js("return document.getElementById('search-input').value") == ''
     # 관리 패널이 열려 있어도 닫고 홈으로
-    js("localStorage.setItem('admin_token', 'Secr3t!'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()"); W(0.3)
+    js("localStorage.setItem('admin_token', '" + common.ADMIN_KEY + "'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()"); W(0.3)
     js("document.querySelector('a.brand-link').click()"); W(1)
     assert js("return document.getElementById('settings').hidden")
     # 모바일: 제목(키워드 모니터)으로 홈

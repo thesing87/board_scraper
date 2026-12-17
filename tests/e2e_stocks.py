@@ -35,7 +35,7 @@ def wait(cond, seconds=10):
 try:
     d.get(BASE + '/stocks/'); time.sleep(1.5)
     assert vis('auth') and not vis('list-view')
-    js("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
+    js("localStorage.setItem('admin_token', arguments[0])", common.admin_device(d, BASE))
     # 직접 넣은 종목 하나를 미리 (키움 카카오 20주)
     T.call('/api/ledger/stocks', {'action': 'add', 'broker': '키움증권', 'symbol': '035720', 'quantity': 20, 'avg_price': 48000, 'memo': 'ISA 계좌'}, T.admin)
     d.get(BASE + '/stocks/'); time.sleep(2)
@@ -423,10 +423,10 @@ try:
     d.save_screenshot(os.path.join(SHOTS, '5_dashboard.png'))
     click('#stocks-body .stk-mover'); time.sleep(2)
     assert js("return location.pathname") == '/stocks/' and vis('detail-view')
-    # 관리자 키가 없는 기기에서는 카드 없음
-    js("localStorage.removeItem('admin_token')")
+    # 관리자가 아닌 회원 기기에서는 카드 없음 (주식은 관리자만)
+    js("localStorage.removeItem('admin_token'); localStorage.removeItem('site_features')")
     d.delete_all_cookies()
-    board_admin(d, BASE)   # 대시보드는 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
+    common.member_login(d, BASE, 'member1', ['board'])   # 대시보드는 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
     d.get(BASE + '/'); time.sleep(2)
     assert not vis('card-stocks')
     print('E2E STOCKS OK')

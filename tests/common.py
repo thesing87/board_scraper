@@ -25,14 +25,56 @@ def shot_dir(name):
 OWNER_PASSWORD = 'Secr3t!'
 
 
+ADMIN_KEY = ''   # 마지막으로 로그인한 관리자 로그인 값 (board_admin·owner_login이 채움)
+
+
 def owner_login(password=OWNER_PASSWORD):
-    """관리자 암호는 없어서, 원래 관리자(아이디 OWNER_LOGIN_ID, 기본 thesing87)의 비밀번호를 정하고 로그인한 값을 돌려줌.
-    이 값이 관리자 로그인 키(화면의 localStorage admin_token, 관리 요청의 password 자리, board_session 쿠키 값)예요.
+    """관리자 암호는 없어서, 원래 관리자(아이디 OWNER_LOGIN_ID, 기본 thesing87)로 로그인한 값을 돌려줌.
+    비밀번호가 아직 password가 아니면 그때만 정함 (정하면 이전 로그인이 모두 끊기므로, 같은 시험에서 여러 번 불러도 앞 값이 살아 있게).
+    이 값이 관리자 로그인 키(화면의 localStorage admin_token, 관리 요청의 password 자리, board_session·ledger_session 쿠키 값)예요.
     서버를 같은 프로세스에서 띄운 시험이 씀 (storage.init_db 뒤에)"""
+    global ADMIN_KEY
     import accounts
     from config import OWNER_LOGIN_ID
-    accounts.set_owner_password(password)
-    token, _ = accounts.login(OWNER_LOGIN_ID, password)
+    try:
+        token, _ = accounts.login(OWNER_LOGIN_ID, password)
+    except Exception:
+        accounts.set_owner_password(password)
+        token, _ = accounts.login(OWNER_LOGIN_ID, password)
+    ADMIN_KEY = token
+    return token
+
+
+def admin_device(driver, base):
+    """크롬을 관리자 기기로: 관리자로 로그인한 쿠키 둘(board_session, YeYe홈 /api/ledger/*의 ledger_session)을 넣고 로그인 값을 돌려줌
+    (화면의 localStorage admin_token에 넣어 씀). 예전엔 admin_token(관리자 암호 키)만 있으면 YeYe홈 화면이 저절로 로그인했지만,
+    이제는 아이디 로그인 쿠키가 있어야 해요"""
+    token = ADMIN_KEY or owner_login()
+    driver.execute_cdp_cmd('Network.enable', {})
+    driver.execute_cdp_cmd('Network.setCookie', {'name': 'board_session', 'value': token, 'url': base, 'path': '/'})
+    driver.execute_cdp_cmd('Network.setCookie', {'name': 'ledger_session', 'value': token, 'url': base.rstrip('/') + '/api/ledger/',
+                                                 'path': '/api/ledger/'})
+    return token
+
+
+def member_login(driver=None, base=None, login_id='member1', features=(), password='pw1234'):
+    """관리자가 아닌 회원(허락받음, features만 켬)으로 로그인한 값을 돌려줌. driver를 주면 그 크롬에 로그인 쿠키 둘을 넣음.
+    예전엔 '관리자 키 없는 기기'를 관리자 암호 키를 빼서 흉내 냈지만, 이제 관리자 쿠키만 있어도 관리자라서 회원으로 따로 로그인해요"""
+    import accounts
+    try:
+        token, user = accounts.login(login_id, password)
+    except Exception:
+        accounts.signup(login_id, login_id, password)
+        with accounts._db() as conn:
+            uid = conn.execute("SELECT id FROM ledger_users WHERE login_id = ?", (login_id,)).fetchone()['id']
+        accounts.approve(uid)
+        accounts.set_features(uid, list(features))
+        token, user = accounts.login(login_id, password)
+    if driver is not None:
+        driver.execute_cdp_cmd('Network.enable', {})
+        driver.execute_cdp_cmd('Network.setCookie', {'name': 'board_session', 'value': token, 'url': base, 'path': '/'})
+        driver.execute_cdp_cmd('Network.setCookie', {'name': 'ledger_session', 'value': token,
+                                                     'url': base.rstrip('/') + '/api/ledger/', 'path': '/api/ledger/'})
     return token
 
 

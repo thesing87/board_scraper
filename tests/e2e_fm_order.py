@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
 from common import board_admin
 import tempfile, threading, time, json, socket, urllib.request, urllib.error
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server
@@ -32,8 +32,8 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
 BASE = f'http://127.0.0.1:{port}'
 
-def post(body, password='Secr3t!'):
-    req = urllib.request.Request(BASE + '/api/fm-link', json.dumps({**body, 'password': password}).encode(), {'Content-Type': 'application/json'})
+def post(body, password=None):
+    req = urllib.request.Request(BASE + '/api/fm-link', json.dumps({**body, 'password': password or common.ADMIN_KEY}).encode(), {'Content-Type': 'application/json'})
     try:
         with urllib.request.urlopen(req) as r:
             return r.status, json.loads(r.read())
@@ -91,7 +91,7 @@ def run(mobile):
     js = d.execute_script
     try:
         d.get(BASE + '/board/'); time.sleep(2.5)
-        js("localStorage.setItem('admin_token', 'Secr3t!'); updateAdminUI(); openBoard(FM_KEY)"); time.sleep(1)
+        js("localStorage.setItem('admin_token', '" + common.ADMIN_KEY + "'); updateAdminUI(); openBoard(FM_KEY)"); time.sleep(1)
         assert js("return [...document.querySelectorAll('[data-action=\"fm-sort\"]')].map(b => b.textContent)") == ['내 순서', '오래 안 본 순']
         assert not js("return document.querySelector('.fmk-grip')")
         js("document.querySelector('[data-action=\"fm-edit\"]').click()"); time.sleep(0.4)

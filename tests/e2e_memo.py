@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import board_admin
 import common  # noqa: F401  (경로)
 import tempfile, threading, socket, time
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, ledger, memo, photo_store
@@ -40,7 +40,7 @@ cards = lambda: js("return [...document.querySelectorAll('#memos .sw')].map(s =>
 try:
     d.get(BASE + '/memo/'); time.sleep(1.5)
     assert vis('auth') and not vis('app')
-    js("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
+    js("localStorage.setItem('admin_token', arguments[0])", common.admin_device(d, BASE))
     pin = memo.add(yy, {'body': '와이파이 비번 1234', 'pinned': True})
     shop = memo.add(yy, {'kind': 'check', 'title': '퇴근길 장보기', 'items': ['우유', '계란', '대파', '두부', '휴지'], 'to': [me['id']]})
     old = memo.add(me, {'body': '그냥 메모'})

@@ -1,12 +1,13 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, DATA_DIR, LIVE_URL, shot_dir, board_admin
+import common
 import os, sys, shutil, tempfile, threading, time, json, sqlite3, urllib.request, urllib.error
 src = DATA_DIR
 tmp = tempfile.mkdtemp()
 for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
     shutil.copy(os.path.join(src, f), tmp)
-os.environ.update(OUTPUT_DIR=tmp, ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='WARN')
+os.environ.update(OUTPUT_DIR=tmp, LOG_LEVEL='WARN')
 import storage, web_server, config
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
@@ -80,7 +81,7 @@ try:
     # 예전에 합쳐 둔 에펨코리아 키워드(싼하)는 편집 화면에 보이지 않지만 저장해도 그대로 남음 (예전 글이 게시판에 계속 보임)
     storage.save_group(gid, '싼타페', [{'board': 'car', 'keyword': '싼타페'}, {'board': 'car', 'keyword': '싼하'}])
     d.refresh(); wait(2)
-    js("localStorage.setItem('admin_token', 'Secr3t!'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()"); wait(0.4)
+    js("localStorage.setItem('admin_token', '" + common.ADMIN_KEY + "'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()"); wait(0.4)
     js(f"""
            document.querySelector('[data-action="edit-group"][data-group-id="{gid}"]').click();""")
     wait(0.3)
@@ -107,7 +108,7 @@ try:
 
     # 4) '싼하' 게시판 삭제: 싼하는 다른 게시판에 남아 있으니 수집 데이터 유지
     before = distinct_count([('car', '싼하')])
-    js("window.confirm = () => true; localStorage.setItem('admin_token', 'Secr3t!'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()"); wait(0.4)
+    js("window.confirm = () => true; localStorage.setItem('admin_token', '" + common.ADMIN_KEY + "'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()"); wait(0.4)
     js(f"document.querySelector('[data-action=\"delete-group\"][data-group-id=\"{by_name['싼하']['id']}\"]').click()"); wait(1.5)
     assert db.execute("select 1 from keywords where keyword='싼하'").fetchone() and distinct_count([('car', '싼하')]) == before
     assert not any(g['name'] == '싼하' for g in storage.list_groups())

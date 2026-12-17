@@ -7,7 +7,7 @@ import common  # noqa: F401  (경로)
 from common import shot_dir
 import tempfile, threading, socket, time, json, math, struct, wave
 MUSIC = tempfile.mkdtemp()   # NAS music/녹음 대신
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범',
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범',
                   KARAOKE_MUSIC_DIR=MUSIC)
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
@@ -90,7 +90,7 @@ try:
     # ---- 로그인 전: 로그인 칸, 관리자 키로 들어감
     d.get(BASE + '/karaoke/'); time.sleep(1)
     assert vis('auth') and not vis('app')
-    js("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
+    js("localStorage.setItem('admin_token', arguments[0])", common.admin_device(d, BASE))
     d.get(BASE + '/karaoke/')
     wait(lambda: vis('app'))
     # 브라우저: 녹음 단추 없이 안내, 녹음 줄 하나, 즐겨찾기 없음

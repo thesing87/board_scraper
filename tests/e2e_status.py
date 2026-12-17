@@ -1,11 +1,12 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import DATA_DIR, shot_dir, board_admin
+import common
 import shutil, tempfile, threading, time
 tmp = tempfile.mkdtemp()
 for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
     shutil.copy(os.path.join(DATA_DIR, f), tmp)
-os.environ.update(OUTPUT_DIR=tmp, ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='WARN')
+os.environ.update(OUTPUT_DIR=tmp, LOG_LEVEL='WARN')
 import storage, web_server, runtime_status, config
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
@@ -30,7 +31,7 @@ board_admin(d, 'http://127.0.0.1:18102')
 js = d.execute_script
 try:
     d.get('http://127.0.0.1:18102/board/'); time.sleep(2.5)
-    js("localStorage.setItem('admin_token', 'Secr3t!'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()")
+    js("localStorage.setItem('admin_token', '" + common.ADMIN_KEY + "'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()")
     js("document.querySelector('[data-action=\"settings-tab\"][data-tab=\"status\"]').click()"); time.sleep(1)
     rows = js("return [...document.querySelectorAll('#settings-status .status-row')].map(r => r.textContent.replace(/\\s+/g, ' ').trim())")
     print('\n'.join(rows))

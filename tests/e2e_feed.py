@@ -1,12 +1,13 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, DATA_DIR, LIVE_URL, shot_dir, board_admin
+import common
 import os, sys, shutil, tempfile, threading, time, json, sqlite3
 src = DATA_DIR
 tmp = tempfile.mkdtemp()
 for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
     shutil.copy(os.path.join(src, f), tmp)
-os.environ.update(OUTPUT_DIR=tmp, ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='WARN')
+os.environ.update(OUTPUT_DIR=tmp, LOG_LEVEL='WARN')
 import storage, web_server, config
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options

@@ -817,7 +817,8 @@ async function boardSessionRequest(body) {
 
 // 게시판을 볼 수 있으면 true. 로그인 전이면 로그인 창을 띄우고 false
 async function ensureBoardSession() {
-    let me = (await boardSessionRequest({ action: 'me' })).data;
+    // 기억한 관리자 로그인 값도 보냄 (쿠키를 지운 기기면 서버가 쿠키를 다시 줘요)
+    let me = (await boardSessionRequest(adminPassword() ? { action: 'me', token: adminPassword() } : { action: 'me' })).data;
     if (!me.role && adminPassword()) {
         // 로그인이 끝났는데 로그인 키만 남았으면 지움 (로그인 키는 로그인 값이라 쿠키와 함께 풀림)
         storageRemove(localStorage, ADMIN_TOKEN_KEY);

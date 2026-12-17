@@ -1,8 +1,9 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, board_admin
+import common
 import tempfile, threading, time, socket
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server
@@ -37,8 +38,8 @@ def menu(key):
     js(f"document.querySelector('.site-nav [data-nav={key}]').click()"); time.sleep(2)
 try:
     toast = lambda: js("const t = document.querySelector('.nav-toast'); return !!t && t.classList.contains('is-shown')")
-    # 메뉴의 '만화'는 관리자 기기에서만 보임: 관리자 로그인 키를 먼저 넣음 (그 뒤 data:로 기록을 새로 시작)
-    d.get(BASE + '/stats/'); js("localStorage.setItem('admin_token', 'Secr3t!')")
+    # 메뉴의 '만화'는 관리자 기기에서만 보임: 관리자 로그인 값을 먼저 넣음 (그 뒤 data:로 기록을 새로 시작)
+    d.get(BASE + '/stats/'); js("localStorage.setItem('admin_token', '" + common.ADMIN_KEY + "')")
     d.get('data:,')
     d.get(BASE + '/'); time.sleep(1.5)
     # 홈이 아닌 페이지는 옮긴 순서대로 뒤로 가면 하나씩 이전 화면 (안내 없음)

@@ -1,9 +1,10 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import board_admin
+from common import board_admin, owner_login
+import common
 from common import ROOT
 import tempfile, threading, time, socket, json, urllib.request, urllib.error
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server
@@ -27,7 +28,7 @@ def post(body):
     except urllib.error.HTTPError as e:
         return e.code, json.load(e)
 
-TOKEN = web_server.ADMIN_TOKEN
+TOKEN = owner_login()   # 관리자(아이디 thesing87)로 로그인한 값 (관리자 암호는 없음)
 GOOD = {'dist': 1500, 'evEffIn': 5.2, 'evPrice': 180, 'evLoss': 8, 'iceEff': 12, 'icePrice': 1700}
 assert post({'action': 'list'})[0] == 401
 web_server._clear_auth_failures('127.0.0.1')
@@ -45,18 +46,24 @@ o = Options()
 for a in ['--headless=new', '--window-size=1280,1000']:
     o.add_argument(a)
 d = Chrome(options=o)
-board_admin(d, BASE)   # 대시보드·통계 등은 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
+# 유지비는 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES). 처음엔 관리자가 아닌 회원(유지비만 켬)으로
+common.member_login(d, BASE, 'member1', ['ev'])
 js = d.execute_script
 text = lambda i: js(f"return document.getElementById('{i}').textContent")
 # 숨김은 속성뿐 아니라 실제로 화면에서 안 보이는지까지
 hidden = lambda i: js(f"const e=document.getElementById('{i}'); return e.hidden && e.offsetHeight === 0")
 val = lambda i: js(f"return document.getElementById('{i}').value")
 try:
-    # 로그인 전: 로그인 칸만, 계산기는 그대로 동작
+    # 관리자가 아니면: '아이디로 로그인' 링크만 (암호 칸은 없음), 계산기는 그대로 동작
     d.get(BASE + '/ev/'); time.sleep(1.5)
     assert not hidden('preset-login') and hidden('preset-open')
     assert js("return document.querySelectorAll('.preset').length") == 0
-    js("document.getElementById('preset-password').value='Secr3t!'; document.getElementById('preset-login').requestSubmit()"); time.sleep(1.2)
+    assert not js("return !!document.getElementById('preset-password')")
+    assert js("return document.querySelector('#preset-login a[data-relogin]').getAttribute('href')") == '/board/?next=/ev/'
+    # 관리자 기기로 (아이디로 로그인한 쿠키와 로그인 값) → 저장한 조건이 보임
+    d.delete_all_cookies()
+    js("localStorage.setItem('admin_token', arguments[0])", board_admin(d, BASE))
+    d.get(BASE + '/ev/'); time.sleep(1.5)
     assert hidden('preset-login') and not hidden('preset-open')
     assert js("return [...document.querySelectorAll('.preset-name')].map(e => e.textContent)") == ['집밥 충전']
     assert '절약' in js("return document.querySelector('.preset-result').textContent")
@@ -83,11 +90,14 @@ try:
     js("document.getElementById('evPrice').value = 181; document.getElementById('evPrice').dispatchEvent(new Event('input'))")
     assert js("return document.querySelectorAll('.preset.is-on').length") == 0
 
-    # 다른 기기(새 브라우저 저장소)에서도 같은 목록
+    # 다른 기기(새 브라우저 저장소·쿠키)에서도 관리자로 로그인하면 같은 목록 (회원으로는 안 보임)
     js("localStorage.clear()")
+    d.delete_all_cookies()
+    common.member_login(d, BASE, 'member1', ['ev'])
     d.get(BASE + '/ev/'); time.sleep(1)
     assert not hidden('preset-login')
-    js("localStorage.setItem('admin_token', arguments[0])", TOKEN)
+    d.delete_all_cookies()
+    js("localStorage.setItem('admin_token', arguments[0])", board_admin(d, BASE))
     d.get(BASE + '/ev/'); time.sleep(1.2)
     assert len(js("return [...document.querySelectorAll('.preset-name')]")) == 2
 

@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
 from common import board_admin
 import tempfile, threading, time, json, socket, urllib.request, urllib.error
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server
@@ -27,7 +27,7 @@ board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
 BASE = f'http://127.0.0.1:{port}'
 
 def post(path, body):
-    req = urllib.request.Request(BASE + path, json.dumps({**body, 'password': 'Secr3t!'}).encode(), {'Content-Type': 'application/json'})
+    req = urllib.request.Request(BASE + path, json.dumps({**body, 'password': common.ADMIN_KEY}).encode(), {'Content-Type': 'application/json'})
     try:
         with urllib.request.urlopen(req) as r:
             return r.status, json.loads(r.read())
@@ -50,7 +50,7 @@ board_admin(d, BASE)
 js = d.execute_script
 try:
     d.get(BASE + '/board/'); time.sleep(2.5)
-    js("localStorage.setItem('admin_token', 'Secr3t!'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()"); time.sleep(0.5)
+    js("localStorage.setItem('admin_token', '" + common.ADMIN_KEY + "'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()"); time.sleep(0.5)
     # 새 게시판: 카테고리 칩에 디시만, 기본으로 디시가 골라짐
     js("document.querySelector('[data-action=\"new-group\"]').click()"); time.sleep(0.4)
     chips = js("return [...document.querySelectorAll('#group-board-checks .board-check')].map(b => [b.dataset.board, b.getAttribute('aria-pressed')])")

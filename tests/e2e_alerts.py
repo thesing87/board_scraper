@@ -1,12 +1,13 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, DATA_DIR, LIVE_URL, shot_dir, board_admin
+import common
 import os, sys, shutil, tempfile, threading, time, json, sqlite3
 src = DATA_DIR
 tmp = tempfile.mkdtemp()
 for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
     shutil.copy(os.path.join(src, f), tmp)
-os.environ.update(OUTPUT_DIR=tmp, ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='WARN')
+os.environ.update(OUTPUT_DIR=tmp, LOG_LEVEL='WARN')
 import storage, web_server, config
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
@@ -47,7 +48,7 @@ js = d.execute_script
 try:
     d.get(BASE); time.sleep(2.5)
     # 4) 관리 패널: 게시판별 스위치로 '싼타페' 전체 알림 켜기
-    js("localStorage.setItem('admin_token', 'Secr3t!'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()"); time.sleep(0.4)
+    js("localStorage.setItem('admin_token', '" + common.ADMIN_KEY + "'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()"); time.sleep(0.4)
     js("document.querySelector('[data-action=\"settings-tab\"][data-tab=\"alerts\"]').click()"); time.sleep(0.2)
     # 게시판별 줄 (맨 아래 '보관한 글에 새 댓글' 줄은 게시판이 아님)
     rows = js("return [...document.querySelectorAll('#settings-alerts .alert-row:not(.alert-row-saved) .alert-row-name')].map(e => e.textContent)")

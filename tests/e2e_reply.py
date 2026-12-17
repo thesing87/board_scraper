@@ -3,7 +3,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, shot_dir, board_admin
 import os, sys, tempfile, threading, time, json, sqlite3
 tmp = tempfile.mkdtemp()
-os.environ.update(OUTPUT_DIR=tmp, ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='WARN', KEYWORDS_BASEBALL='삼성')
+os.environ.update(OUTPUT_DIR=tmp, LOG_LEVEL='WARN', KEYWORDS_BASEBALL='삼성')
 import storage, web_server, config
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options

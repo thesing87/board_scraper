@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
 from common import board_admin
 import tempfile, threading, time, json, socket, urllib.request, urllib.error, urllib.parse
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server
@@ -31,7 +31,7 @@ board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
 BASE = f'http://127.0.0.1:{port}'
 
 def post(body):
-    req = urllib.request.Request(BASE + '/api/group', json.dumps({**body, 'password': 'Secr3t!'}).encode(), {'Content-Type': 'application/json'})
+    req = urllib.request.Request(BASE + '/api/group', json.dumps({**body, 'password': common.ADMIN_KEY}).encode(), {'Content-Type': 'application/json'})
     try:
         with urllib.request.urlopen(req) as r:
             return r.status, json.loads(r.read())
@@ -57,7 +57,7 @@ board_admin(d, BASE)
 js = d.execute_script
 try:
     d.get(BASE + '/board/'); time.sleep(2.5)
-    js("localStorage.setItem('admin_token', 'Secr3t!'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()"); time.sleep(0.5)
+    js("localStorage.setItem('admin_token', '" + common.ADMIN_KEY + "'); updateAdminUI(); document.querySelector('.topbar [data-action=\"open-settings\"]').click()"); time.sleep(0.5)
     js(f"document.querySelector('[data-action=\"edit-group\"][data-group-id=\"{tesla}\"]').click()"); time.sleep(0.4)
     assert js("return [...document.querySelectorAll('#group-fm-board option')].map(o => o.textContent)")[-2:] == ['전체 게시판', '직접 입력…']
     assert '자동차' in js("return document.getElementById('group-fmlinks').textContent")
@@ -172,7 +172,7 @@ try:
     # 바로 편집: 관리자 기기에만 '편집'. 빼기·추가(엔터), 다른 게시판에 추가
     js("localStorage.removeItem('admin_token'); updateAdminUI(); renderFmKeywords()")
     assert not js("return document.querySelector('[data-action=\"fm-edit\"]')")
-    js("localStorage.setItem('admin_token', 'Secr3t!'); updateAdminUI(); renderFmKeywords()")
+    js("localStorage.setItem('admin_token', '" + common.ADMIN_KEY + "'); updateAdminUI(); renderFmKeywords()")
     js("document.querySelector('[data-action=\"fm-edit\"]').click()"); time.sleep(0.3)
     assert js("return document.querySelectorAll('a.fmk-chip').length") == 0 and js("return document.querySelectorAll('.fmk-remove').length") == 3
     js("document.querySelector('.fmk-remove[data-keyword=\"gpt\"]').click()"); time.sleep(1)

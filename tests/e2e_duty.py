@@ -7,7 +7,7 @@ from common import board_admin
 import common  # noqa: F401  (경로)
 import tempfile, threading, socket, time
 from datetime import date, timedelta
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, ledger
@@ -120,9 +120,9 @@ try:
 
     # ---- 다른 멤버(관리자 기기)도 고치고, 지은 화면에는 다시 열면 반영 + 누가 고쳤는지
     d2 = Chrome(options=o)
-    board_admin(d2, BASE)   # 대시보드·통계 등은 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
+    key_ = common.admin_device(d2, BASE)   # 관리자로 로그인한 쿠키 (게시판·YeYe홈)
     d2.get(BASE + '/stats/'); time.sleep(.6)
-    d2.execute_script("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
+    d2.execute_script("localStorage.setItem('admin_token', arguments[0])", key_)
     d2.get(BASE + '/duty/'); time.sleep(1.5)
     assert d2.execute_script("return document.getElementById('who-me').textContent") == '임기범'
     d2.execute_script("document.querySelector('#dnav [data-dv=edit]').click()")

@@ -1,8 +1,9 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, board_admin
+import common
 import tempfile, threading, time, socket
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server
@@ -39,9 +40,9 @@ def no_overlap():
             assert separated, (IDS[a], IDS[b], rs)
 def el(sel): return d.find_element(By.CSS_SELECTOR, sel)
 try:
-    # 카드 혜택 카드는 관리자 기기에서만 보여서 로그인 키를 넣고 시작
+    # 카드 혜택 카드는 관리자 기기에서만 보여서 로그인 값을 넣고 시작
     d.get(BASE + '/'); time.sleep(.5)
-    js("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
+    js("localStorage.setItem('admin_token', arguments[0])", common.admin_device(d, BASE))
     d.get(BASE + '/'); time.sleep(1.5)
     assert order() == IDS
     no_overlap()

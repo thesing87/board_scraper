@@ -1495,7 +1495,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             # 무작위 로그인 값만 맞춰 봐요
             token = self._body.get('token')
             if isinstance(token, str) and token:
-                reply['token_ok'] = bool(self._admin_session(token))
+                admin = self._admin_session(token)
+                reply['token_ok'] = bool(admin)
+                if admin and self._board_cookie_value() != token:
+                    # 로그인 값은 기억하는데 쿠키가 없거나 다른 사람 것 (쿠키를 지운 기기 등): 그 로그인 값으로 쿠키를 다시 줌
+                    reply.update(self._viewer_reply({'role': 'admin', 'allowed': None, 'name': admin['name'],
+                                                     'login_id': admin['login_id'], 'user_id': admin['id'],
+                                                     'features': list(accounts.FEATURE_KEYS)}))
+                    body = json.dumps(reply, ensure_ascii=False).encode('utf-8')
+                    self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies(token, self.BOARD_COOKIE_AGE)})
+                    return
             elif self._admin_session(self._board_cookie_value()):
                 # 관리자로 로그인한 쿠키는 있는데 화면이 로그인 키를 모르면 알려 줌 (가계부 화면에서 로그인했을 때 등).
                 # 다른 사이트는 이 답을 읽을 수 없어요 (CORS)
