@@ -32,7 +32,7 @@ SCRIPT_KEY = accounts.new_script_key()   # FM키워드 줄은 관리자 페이�
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.12.0' in script
+assert '// @version      1.13.0' in script
 
 SHIM = """
 const realMatch = window.matchMedia.bind(window);

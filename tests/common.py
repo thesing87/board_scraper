@@ -57,9 +57,10 @@ def admin_device(driver, base):
     return token
 
 
-def member_login(driver=None, base=None, login_id='member1', features=(), password='pw1234'):
+def member_login(driver=None, base=None, login_id='member1', features=(), password='pw1234', ledger=True):
     """관리자가 아닌 회원(허락받음, features만 켬)으로 로그인한 값을 돌려줌. driver를 주면 그 크롬에 로그인 쿠키 둘을 넣음.
-    예전엔 '관리자 키 없는 기기'를 관리자 암호 키를 빼서 흉내 냈지만, 이제 관리자 쿠키만 있어도 관리자라서 회원으로 따로 로그인해요"""
+    예전엔 '관리자 키 없는 기기'를 관리자 암호 키를 빼서 흉내 냈지만, 이제 관리자 쿠키만 있어도 관리자라서 회원으로 따로 로그인해요.
+    ledger=False면 YeYe홈(/api/ledger/*) 쿠키는 넣지 않음 (가계부 화면의 로그인 창을 시험할 때)"""
     import accounts
     try:
         token, user = accounts.login(login_id, password)
@@ -73,8 +74,9 @@ def member_login(driver=None, base=None, login_id='member1', features=(), passwo
     if driver is not None:
         driver.execute_cdp_cmd('Network.enable', {})
         driver.execute_cdp_cmd('Network.setCookie', {'name': 'board_session', 'value': token, 'url': base, 'path': '/'})
-        driver.execute_cdp_cmd('Network.setCookie', {'name': 'ledger_session', 'value': token,
-                                                     'url': base.rstrip('/') + '/api/ledger/', 'path': '/api/ledger/'})
+        if ledger:
+            driver.execute_cdp_cmd('Network.setCookie', {'name': 'ledger_session', 'value': token,
+                                                         'url': base.rstrip('/') + '/api/ledger/', 'path': '/api/ledger/'})
     return token
 
 

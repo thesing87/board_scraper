@@ -30,7 +30,7 @@ for a in ['--headless=new', '--window-size=1280,900']:
     o.add_argument(a)
 d = Chrome(options=o)
 # 대시보드는 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES). 처음엔 아무 기능도 없는 회원으로 (가계부는 따로 로그인)
-common.member_login(d, BASE, 'member1', [])
+common.member_login(d, BASE, 'member1', [], ledger=False)
 # 헤드리스 크롬은 손가락 기기(pointer: coarse)로 나타나 PC 화면을 시험할 수 없음 → 마우스 PC로 (키패드 없음·금액 칸에 커서)
 d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source':
     "const mm = window.matchMedia.bind(window); window.matchMedia = q => /pointer:\s*coarse/.test(q) ? mm('(max-width: 0px)') : mm(q);"})
@@ -134,6 +134,7 @@ try:
     # 허락·기능 켜기는 관리자 페이지(/admin/)에서: 여기는 기다리는 사람 수와 관리자 페이지 링크만
     assert '1명' in txt('pending-note') and js("return document.querySelector('#admin a.admin-link').getAttribute('href')") == '/admin/'
     ledger.approve([p for p in accounts.people()['pending'] if p['login_id'] == 'jieun'][0]['id'])   # 관리자 페이지에서 허락한 셈 (e2e_board_access.py)
+    d.get(BASE + '/'); time.sleep(.5)                                   # (주소가 #만 다르면 새로 열리지 않아 다른 화면을 거쳐)
     d.get(BASE + '/ledger/#settings/users'); time.sleep(2)
     assert not vis('set-dot') and not vis('pending-count')
     assert 'ledger' in navs()

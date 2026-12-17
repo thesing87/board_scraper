@@ -34,7 +34,9 @@ o = Options()
 for a in ['--headless=new', '--window-size=1280,900']:
     o.add_argument(a)
 d = Chrome(options=o)
-board_admin(d, BASE)   # 대시보드·통계 등은 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
+# 관리자가 아닌 기기: 사이트 기능(게시판·밈·실거래가·유지비·통계·게임)을 받은 회원으로 로그인 (web_server.py SITE_LOCKED_PAGES)
+SITE = ['board', 'memes', 'apt', 'ev', 'stats', 'games']
+common.member_login(d, BASE, 'member1', SITE)
 js = d.execute_script
 try:
     # 모든 페이지가 같은 모양: 넓은 화면은 버튼 줄, 휴대폰은 아이콘 줄. 어느 페이지든 제목 줄 바로 아래 한 줄
@@ -104,7 +106,10 @@ try:
         js("document.querySelector('.site-top-brand h1').click()"); time.sleep(.8)
     assert 'videos' not in js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
     assert js("return document.documentElement.scrollWidth <= innerWidth")
+    # 다시 관리자가 아닌 회원으로 (관리자 쿠키가 있으면 로그인 값을 다시 기억하므로 쿠키도 바꿈)
     js("localStorage.removeItem('admin_token')")
+    d.delete_all_cookies()
+    common.member_login(d, BASE, 'member1', SITE)
     d.get(BASE + '/'); time.sleep(1.2)
     shown = js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
     assert not set(ADMIN_ONLY) & set(shown), shown
