@@ -6,7 +6,7 @@ import common  # noqa: F401  (경로)
 from common import shot_dir
 import tempfile, threading, socket, time
 from datetime import date
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, ledger, cards, ledger_parse
@@ -58,7 +58,7 @@ overflow = lambda: js("return document.documentElement.scrollWidth > window.inne
 try:
     d.get(BASE + '/cards/'); time.sleep(1.2)
     assert vis('auth') and not vis('app')
-    js("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
+    js("localStorage.setItem('admin_token', arguments[0])", common.admin_device(d, BASE))
     d.refresh(); time.sleep(1.5)
     # ---- 카드가 없으면 안내 (최근 알림의 카드 이름)
     assert vis('list-view') and '카드를 더해 주세요' in txt('cards') and '삼성카드' in txt('cards') and '하나카드' in txt('cards'), txt('cards')

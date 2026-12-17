@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import board_admin
 import common  # noqa: F401  (경로)
 import tempfile, threading, socket, time
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, ledger
@@ -35,7 +35,7 @@ try:
     # 관리자 기기로 로그인, 기록 하나·확인할 결제 하나
     d.get(BASE + '/yeye/'); time.sleep(2)
     assert vis('auth') and not vis('hnav')                              # 로그인 전엔 아래 메뉴 없음
-    js("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
+    js("localStorage.setItem('admin_token', arguments[0])", common.admin_device(d, BASE))
     ledger.state(date.today().strftime('%Y-%m'))
     with storage._db() as conn:
         admin = dict(conn.execute("SELECT * FROM ledger_users WHERE is_admin = 1").fetchone())

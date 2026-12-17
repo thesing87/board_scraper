@@ -1,8 +1,9 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, board_admin
+import common
 import tempfile, threading, time, socket
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server
@@ -44,7 +45,7 @@ def tap(el):
 try:
     d.get(f'http://127.0.0.1:{port}/board/'); time.sleep(2)
     assert chips() == ['FM키워드', '전체', '한국시리즈', '통합', '에펨'], chips()
-    js("localStorage.setItem('admin_token', 'Secr3t!'); updateAdminUI(); document.querySelector('[data-action=\"open-settings\"]').click()"); time.sleep(0.8)
+    js("localStorage.setItem('admin_token', '" + common.ADMIN_KEY + "'); updateAdminUI(); document.querySelector('[data-action=\"open-settings\"]').click()"); time.sleep(0.8)
     down = f"#settings-groups [data-action=move-group][data-group-id='{ids['한국시리즈']}'][data-direction=down]"
     tap(d.find_element(By.CSS_SELECTOR, down))
     assert chips() == ['FM키워드', '전체', '통합', '한국시리즈', '에펨'], chips()

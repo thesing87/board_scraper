@@ -1,15 +1,15 @@
 """FM키워드 줄에서 바로 추가 (Tampermonkey 스크립트 1.4.0): 목록에 없는 검색을 직접 보고 있으면 '+ 추가' 단추,
-누르면 넣을 카드를 고름(이 게시판을 가장 많이 쓰는 카드가 맨 위). 처음 한 번만 관리자 비밀번호를 물어 Tampermonkey 저장소에 둠,
+누르면 넣을 카드를 고름(이 게시판을 가장 많이 쓰는 카드가 맨 위). 처음 한 번만 스크립트 키(관리자 페이지에서 만듦)를 물어 Tampermonkey 저장소에 둠,
 틀리면 지우고 다시 물음. 이미 목록에 있는 검색이면 단추 없음. 에펨코리아에는 접속하지 않도록 로컬 페이지에서 GM_* 함수를 흉내 내어 시험"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
 from common import board_admin
 import tempfile, threading, time, socket, urllib.request
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server
+import storage, web_server, accounts
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
@@ -27,10 +27,11 @@ with socket.socket() as s:
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
+SCRIPT_KEY = accounts.new_script_key()   # FM키워드 줄은 관리자 페이지에서 만든 스크립트 키를 씀 (관리자 암호는 없음)
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.12.0' in script
+assert '// @version      1.13.0' in script
 
 SHIM = """
 const realMatch = window.matchMedia.bind(window);
@@ -84,23 +85,23 @@ def run(mobile):
         assert q('[data-addpwd]')
         # 비밀번호 없이 → 안내, 틀리면 → 안내하고 저장하지 않음
         click('[data-addto]')
-        assert '비밀번호를 넣어' in js(f"return {R}.querySelector('.err').textContent")
+        assert '스크립트 키를 넣어' in js(f"return {R}.querySelector('.err').textContent")
         pwd = js(f"return {R}.querySelector('[data-addpwd]')")
         pwd.send_keys('wrong]')   # 입력 칸의 ]는 '다음' 단축키가 아님
         time.sleep(0.3)
         assert d.current_url.startswith(BASE + '/api/fm-links?mid=car'), d.current_url
         click('[data-addto]')
         assert '맞지 않습니다' in js(f"return {R}.querySelector('.err').textContent")
-        assert kws(car) == ['투싼', '쏘렌토'] and not js("return JSON.parse(localStorage.getItem('gm_fm_admin_password') || '\"\"')")
+        assert kws(car) == ['투싼', '쏘렌토'] and not js("return JSON.parse(localStorage.getItem('gm_fm_script_key') || '\"\"')")
         pwd = js(f"return {R}.querySelector('[data-addpwd]')")
-        pwd.clear(); pwd.send_keys('Secr3t!')
+        pwd.clear(); pwd.send_keys(SCRIPT_KEY)
         click('[data-addto]')
         assert kws(car) == ['투싼', '쏘렌토', '캐스퍼'], kws(car)
         assert not q('[data-add]') and not q('.picker')
         on = js(f"return [...{R}.querySelectorAll('a.chip.on')].map(a => a.dataset.keyword)")
         assert on == ['캐스퍼'], on
         assert next(l for l in storage.list_groups() if l['id'] == car)['fm_links'][-1]['last_opened']
-        assert js("return JSON.parse(localStorage.getItem('gm_fm_admin_password'))") == 'Secr3t!'
+        assert js("return JSON.parse(localStorage.getItem('gm_fm_script_key'))") == SCRIPT_KEY
         # 다음부터는 비밀번호를 묻지 않음 · 전체 검색도 추가
         page('act=IS&is_keyword=' + urllib.parse.quote('클로드'))
         click('[data-add]')

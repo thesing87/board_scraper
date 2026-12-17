@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
 import tempfile, threading, socket, time
 from datetime import date
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, ledger
@@ -46,7 +46,7 @@ def entries():
     with storage._db() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM ledger_entries ORDER BY id")]
 try:
-    js_token = web_server.ADMIN_TOKEN
+    js_token = common.admin_device(d, BASE)   # 관리자로 로그인한 쿠키 (관리자 암호는 없음)
     d.get(BASE + '/ledger/'); time.sleep(1)
     js("localStorage.setItem('admin_token', arguments[0])", js_token)
     d.get(BASE + '/ledger/'); time.sleep(2)

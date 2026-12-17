@@ -6,12 +6,13 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import board_admin
+import common
 from common import ROOT, TESTS_DIR
 import tempfile, threading, time, socket, json, shutil, urllib.request, urllib.error, urllib.parse
 
 FIX = os.environ.get('VIDEO_FIXTURES') or os.path.join(TESTS_DIR, 'fixtures', 'videos')
 VIDEOS = tempfile.mkdtemp()
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', VIDEOS_DIR=VIDEOS)
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', VIDEOS_DIR=VIDEOS)
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, videos
@@ -64,9 +65,9 @@ assert req('/api/videos/list?p=')[0] == 401
 assert req(f'/api/videos/file?p={q("드라마/01화.mp4")}', raw=True)[0] == 401
 assert req('/api/videos/session', {'password': 'wrong'})[0] == 401
 web_server._clear_auth_failures('127.0.0.1')
-code, body, headers = req('/api/videos/session', {'password': 'Secr3t!'})
-assert code == 200 and 'HttpOnly' in headers['Set-Cookie'] and 'Path=/api/videos/' in headers['Set-Cookie']
-cookie = headers['Set-Cookie'].split(';')[0]
+# 동영상은 관리자(또는 '동영상' 기능을 받은 회원)의 아이디 로그인 쿠키로 봐요 (관리자 암호·따로 받는 쿠키는 없음)
+cookie = 'board_session=' + common.owner_login()
+assert req('/api/videos/session', {})[0] == 200
 
 # ---- 목록: 폴더·영상(이름순), 재생 가능 여부, 자막 여부, 숨김 폴더·영상 아닌 파일 제외
 code, body, _ = req(f'/api/videos/list?p={q("드라마")}')
@@ -187,16 +188,22 @@ o = Options()
 for a in ['--headless=new', '--window-size=1280,900', '--autoplay-policy=no-user-gesture-required', '--mute-audio']:
     o.add_argument(a)
 d = Chrome(options=o)
-board_admin(d, BASE)   # 대시보드·통계 등은 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
+# 대시보드는 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES). 처음엔 동영상 기능이 없는 회원으로
+common.member_login(d, BASE, 'member1', ['ev'])
 js = d.execute_script
 try:
-    # 관리자 기기가 아니면 메뉴에 없고, 페이지로 바로 오면 로그인 화면
+    # 동영상을 볼 수 없는 회원이면 메뉴에 없고, 페이지로 바로 오면 로그인 화면 ('아이디로 로그인' 링크, 암호 칸은 없음)
     d.get(BASE + '/'); time.sleep(1)
     assert 'videos' not in js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
     d.get(BASE + '/videos/'); time.sleep(1.2)
     assert not js("return document.getElementById('login').hidden")
     assert not js("return !!document.querySelector('.site-share-btn')")    # 공유 버튼 없음
-    js("document.getElementById('login-password').value='Secr3t!'; document.getElementById('login').requestSubmit()"); time.sleep(1.5)
+    assert not js("return !!document.getElementById('login-password')")
+    assert js("return document.querySelector('#login a[data-relogin]').getAttribute('href')") == '/board/?next=/videos/'
+    # 관리자 기기로 (아이디로 로그인한 쿠키) → 바로 목록
+    d.delete_all_cookies()
+    js("localStorage.setItem('admin_token', arguments[0])", board_admin(d, BASE))
+    d.get(BASE + '/videos/'); time.sleep(1.5)
     assert js("return document.getElementById('login').hidden") and js("return [...document.querySelectorAll('#folders .tile-name')].map(e => e.textContent)") == ['드라마', '짧은']
     d.get(BASE + '/'); time.sleep(1)
     # 관리자 기기여도 숨은 메뉴: 대시보드 제목을 5번 눌러야 보임

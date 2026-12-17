@@ -8,10 +8,10 @@ from common import board_admin
 import common  # noqa: F401  (경로)
 import tempfile, threading, socket, time
 from datetime import date
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server, ledger, photo_store
+import storage, web_server, ledger, photo_store, accounts
 from selenium.webdriver import Chrome
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.options import Options
@@ -29,7 +29,8 @@ o = Options()
 for a in ['--headless=new', '--window-size=1280,900']:
     o.add_argument(a)
 d = Chrome(options=o)
-board_admin(d, BASE)   # 대시보드·통계 등은 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES)
+# 대시보드는 로그인해야 들어옴 (web_server.py SITE_LOCKED_PAGES). 처음엔 아무 기능도 없는 회원으로 (가계부는 따로 로그인)
+common.member_login(d, BASE, 'member1', [], ledger=False)
 # 헤드리스 크롬은 손가락 기기(pointer: coarse)로 나타나 PC 화면을 시험할 수 없음 → 마우스 PC로 (키패드 없음·금액 칸에 커서)
 d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source':
     "const mm = window.matchMedia.bind(window); window.matchMedia = q => /pointer:\s*coarse/.test(q) ? mm('(max-width: 0px)') : mm(q);"})
@@ -75,20 +76,21 @@ try:
     assert vis('auth') and not vis('app')
     # 가입 요청 (비밀번호 확인이 다르면 막음)
     click('#tab-signup')
-    typ('su-name', '지은'); typ('su-pw', 'pw12'); typ('su-pw2', 'pw13')
+    typ('su-id', 'jieun'); typ('su-name', '지은'); typ('su-pw', 'pw1234'); typ('su-pw2', 'pw1299')
     js("document.getElementById('signup-form').requestSubmit()"); time.sleep(.5)
     assert '다릅니다' in txt('auth-msg')
-    typ('su-pw2', 'pw12')
+    typ('su-pw2', 'pw1234')
     js("document.getElementById('signup-form').requestSubmit()"); time.sleep(1)
     assert '가입 요청을 보냈어요' in txt('auth-msg') and vis('login-form')
-    # 허락 전에는 로그인 안 됨
-    typ('login-pw', 'pw12')
+    # 허락 전에는 로그인 안 됨 (아이디 칸에는 가입한 아이디가 들어가 있음)
+    assert js("return document.getElementById('login-name').value") == 'jieun'
+    typ('login-pw', 'pw1234')
     js("document.getElementById('login-form').requestSubmit()"); time.sleep(1)
     assert '허락하지 않았어요' in txt('auth-msg'), txt('auth-msg')
     print('SIGNUP OK')
 
-    # ---- 관리자 기기: 대시보드 로그인 키로 자동 로그인, 사용자 허락
-    js("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
+    # ---- 관리자 기기 (관리자 아이디로 로그인한 쿠키): 바로 들어감, 사용자 허락
+    js("localStorage.setItem('admin_token', arguments[0])", common.admin_device(d, BASE))
     d.get(BASE + '/ledger/'); time.sleep(2)
     assert vis('app') and not vis('auth') and '임기범' in txt('who-me')
     # 메인에는 매일 쓰는 것만: 결제 알림 연결·사용자 허락·버린 알림 목록은 머리줄 '설정' 화면에 (처음엔 닫힘).
@@ -129,8 +131,12 @@ try:
     click('#set-open'); time.sleep(.3)                                  # → 설정, 허락을 기다리는 사람이 있으면 '함께 쓰는 사람'부터
     assert vis('set-view') and vis('admin') and not vis('set-home') and txt('set-title') == '함께 쓰는 사람' and js("return location.hash") == '#settings/users'
     assert not vis('hero') and not vis('inbox-sec') and not vis('fab')   # 설정에서는 메인 칸이 숨음
-    click('[data-admin="approve"]'); time.sleep(1)
-    assert '기다리는 사람 없음' in txt('pending') and '지은' in txt('members') and not vis('set-dot')
+    # 허락·기능 켜기는 관리자 페이지(/admin/)에서: 여기는 기다리는 사람 수와 관리자 페이지 링크만
+    assert '1명' in txt('pending-note') and js("return document.querySelector('#admin a.admin-link').getAttribute('href')") == '/admin/'
+    ledger.approve([p for p in accounts.people()['pending'] if p['login_id'] == 'jieun'][0]['id'])   # 관리자 페이지에서 허락한 셈 (e2e_board_access.py)
+    d.get(BASE + '/'); time.sleep(.5)                                   # (주소가 #만 다르면 새로 열리지 않아 다른 화면을 거쳐)
+    d.get(BASE + '/ledger/#settings/users'); time.sleep(2)
+    assert not vis('set-dot') and not vis('pending-count')
     assert 'ledger' in navs()
     # 가계부 설정에는 앱 파일 탭이 없음 (전체 설정으로 옮김)
     assert not js("return !!document.querySelector('[data-tab=appfile]')")
@@ -485,7 +491,7 @@ try:
     js("localStorage.removeItem('admin_token')")
     click('#logout'); time.sleep(1)
     assert vis('auth') and 'ledger' in navs()             # 이 페이지에서는 보임
-    typ('login-name', '지은'); typ('login-pw', 'pw12')
+    typ('login-name', 'jieun'); typ('login-pw', 'pw1234')
     js("document.getElementById('login-form').requestSubmit()"); time.sleep(2)
     assert vis('app') and not vis('admin') and '지은' in txt('who-me')
     assert js("return document.querySelector('[data-tab=users]').hidden")   # 관리자 탭 없음

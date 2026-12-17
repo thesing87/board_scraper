@@ -6,7 +6,7 @@ src = DATA_DIR
 tmp = tempfile.mkdtemp()
 for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
     shutil.copy(os.path.join(src, f), tmp)
-os.environ.update(OUTPUT_DIR=tmp, ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='WARN')
+os.environ.update(OUTPUT_DIR=tmp, LOG_LEVEL='WARN')
 import storage, web_server
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options

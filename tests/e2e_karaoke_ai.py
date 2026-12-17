@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
 from common import shot_dir
 import tempfile, threading, socket, time, json, math, struct, wave
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범',
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범',
                   GEMINI_API_KEY='test-key', GEMINI_MODEL='gemini-test-flash', KARAOKE_MUSIC_DIR='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
@@ -65,7 +65,7 @@ def wait(cond, seconds=10):
 
 try:
     d.get(BASE + '/karaoke/'); time.sleep(1)
-    js("localStorage.setItem('admin_token', arguments[0])", web_server.ADMIN_TOKEN)
+    js("localStorage.setItem('admin_token', arguments[0])", common.admin_device(d, BASE))
     d.get(BASE + '/karaoke/')
     wait(lambda: vis('app'))
     js("location.hash = arguments[0]", f'#e-{sid}')

@@ -7,11 +7,12 @@ import common  # noqa: F401  (경로)
 from common import shot_dir
 import tempfile, threading, socket, time, json, urllib.request
 from datetime import datetime
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범',
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범',
                   GEMINI_API_KEY='test-key', GEMINI_MODEL='gemini-test-flash')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, ledger, ledger_ai, gemini
+from config import OWNER_LOGIN_ID
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
@@ -51,11 +52,12 @@ def login(name, password):
         return (res.headers.get('Set-Cookie') or '').split(';')[0]
 
 
-admin = login('임기범', 'Secr3t!')
-call('/api/ledger/session', {'action': 'signup', 'name': '지은', 'password': 'pw12'})
+common.owner_login()   # 원래 관리자(아이디 thesing87)의 비밀번호를 정해 둠 (관리자 암호는 없음)
+admin = login(OWNER_LOGIN_ID, common.OWNER_PASSWORD)
+call('/api/ledger/session', {'action': 'signup', 'name': '지은', 'password': 'pw1234'})
 jieun = call('/api/ledger/admin', cookie=admin)['pending'][0]['id']
 call('/api/ledger/admin', {'action': 'approve', 'user_id': jieun}, cookie=admin)
-user = login('지은', 'pw12')
+user = login('지은', 'pw1234')
 call('/api/ledger/state', cookie=admin)    # 기본 분류 만들기
 hook = call('/api/ledger/hook-key', {'action': 'create'}, cookie=admin)['url'][len(BASE):]
 md = f'{datetime.now().month}/{datetime.now().day}'

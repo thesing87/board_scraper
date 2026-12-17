@@ -1,14 +1,16 @@
 """키워드 게시판 회원 화면: 로그인 전에는 로그인 창만, 가입 요청 → 관리자 페이지(/admin/)에서 허락하고 '게시판·인기글'을 켜고
 게시판을 고름 → 회원은 고른 게시판의 글만 보고 안 읽은 글·보관함 보기와 별표가 없음. 게시판 기능이 없으면 안내만.
-예전에 관리자로 로그인한 기기(로그인 키만 기억)는 그대로 모든 게시판. 메인 대시보드는 로그인 전이면 로그인 창"""
+관리자로 로그인한 기기(로그인 값만 기억)는 그대로 모든 게시판. 메인 대시보드는 로그인 전이면 로그인 창"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, shot_dir
+from common import ROOT, shot_dir, owner_login, OWNER_PASSWORD
+import common
 import tempfile, threading, time, socket
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, accounts
+from config import OWNER_LOGIN_ID
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
@@ -17,6 +19,7 @@ def make_post(pid, title):
             'link': '/' + pid, 'content': [], 'videos': [], 'comments': []}
 
 storage.init_db()
+owner_login()   # 원래 관리자(아이디 thesing87)의 비밀번호를 정해 둠 (관리자 암호는 없음)
 g_car, _ = storage.save_group(None, '캐스퍼', [{'board': 'car', 'keyword': '캐스퍼'}])
 g_sec, _ = storage.save_group(None, '비밀', [{'board': 'car', 'keyword': '비밀'}])
 storage.save_keyword_post('car', '캐스퍼', make_post('901', '캐스퍼 글'), is_new=True)
@@ -70,9 +73,12 @@ try:
     accounts.remove(accounts.people()['pending'][0]['id'])
     print('GATE OK')
 
-    # 2) 관리자: 로그인 창의 '관리자 로그인'으로 들어가고, 관리자 페이지(/admin/)에서 허락 → 게시판·인기글을 켜고 캐스퍼만
-    js("document.querySelector('.board-gate-admin').click()")
-    js("document.getElementById('admin-pwd-input').value = 'Secr3t!'; document.getElementById('login-form').requestSubmit()"); time.sleep(2.5)
+    # 2) 관리자: 같은 로그인 창에 관리자 아이디(thesing87)로 들어가고, 관리자 페이지(/admin/)에서 허락 → 게시판·인기글을 켜고 캐스퍼만
+    assert not js("return !!document.querySelector('.board-gate-admin')")   # 관리자 암호 로그인은 없음
+    js("document.getElementById('board-gate-id').value = arguments[0]; document.getElementById('board-gate-pwd').value = arguments[1];"
+       "document.getElementById('board-gate-form').requestSubmit()", OWNER_LOGIN_ID, OWNER_PASSWORD)
+    time.sleep(2.5)
+    assert js("return localStorage.getItem('admin_token')")   # 관리자로 로그인하면 이 기기가 관리자 기기 (로그인 값을 기억)
     assert not visible('#board-gate')
     assert sorted(titles()) == ['비밀 글', '캐스퍼 글'], titles()
     # 게시판 관리 창의 '사용자' 탭은 관리자 페이지 안내
@@ -127,9 +133,9 @@ try:
     assert visible('#board-gate')
     print('GUEST VIEW OK')
 
-    # 4) 예전에 관리자로 로그인한 기기 (쿠키 없이 로그인 키만): 그대로 모든 게시판
+    # 4) 관리자로 로그인한 기기 (쿠키 없이 로그인 값만 기억): 그대로 모든 게시판
     d.delete_all_cookies()
-    js(f"localStorage.setItem('admin_token', '{web_server.ADMIN_TOKEN}')")
+    js("localStorage.setItem('admin_token', arguments[0])", common.ADMIN_KEY)
     d.get(BASE + '/board/'); time.sleep(2)
     assert not visible('#board-gate') and sorted(titles()) == ['비밀 글', '캐스퍼 글'], titles()
     print('OLD ADMIN DEVICE OK')

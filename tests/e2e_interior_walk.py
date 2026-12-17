@@ -2,10 +2,11 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
 import tempfile, threading, time, socket, json, urllib.request
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, interior_live
+from config import OWNER_LOGIN_ID
 from selenium.webdriver import Chrome, ActionChains
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
@@ -29,7 +30,8 @@ def call(path, body, cookie=''):
         return res.headers.get('Set-Cookie'), json.loads(res.read())
 
 
-cookie = call('/api/ledger/session', {'action': 'login', 'name': '임기범', 'password': 'Secr3t!'})[0].split(';')[0]
+common.owner_login()   # 원래 관리자(아이디 thesing87)의 비밀번호를 정해 둠 (관리자 암호는 없음)
+cookie = call('/api/ledger/session', {'action': 'login', 'name': OWNER_LOGIN_ID, 'password': common.OWNER_PASSWORD})[0].split(';')[0]
 # 방 하나(400×350)를 가로 칸막이 벽(z 170~180)으로 나누고, 현관 쪽 문(o9) 바로 앞에 칸막이 문(p14, x 70~220)
 PLAN = {'room': {'w': 400, 'd': 350, 'h': 240, 'floor': 'oak', 'wall': '#f3ede4', 'shape': 'rect', 'cut': {'pos': 'fr', 'w': 150, 'd': 120, 'off': None},
                  'rooms': [{'id': 13, 'name': '방', 'kind': 'room', 'x': 0, 'z': 0, 'w': 400, 'd': 350}], 'open': []},
@@ -66,8 +68,8 @@ try:
     d.get(BASE + f'/interior/#{pid}')
     time.sleep(1.5)
     if d.find_element(By.ID, 'auth').is_displayed():
-        d.find_element(By.ID, 'loginName').send_keys('임기범')
-        d.find_element(By.ID, 'loginPw').send_keys('Secr3t!')
+        d.find_element(By.ID, 'loginName').send_keys(OWNER_LOGIN_ID)
+        d.find_element(By.ID, 'loginPw').send_keys(common.OWNER_PASSWORD)
         d.find_element(By.CSS_SELECTOR, '#loginForm button[type=submit]').click()
     end = time.time() + 20
     while time.time() < end and not pos():

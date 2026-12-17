@@ -7,10 +7,10 @@ import common  # noqa: F401  (경로)
 from common import board_admin
 import tempfile, threading, time, socket, json, urllib.request, urllib.parse
 from datetime import datetime
-os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server, fm_digest
+import storage, web_server, fm_digest, accounts
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
@@ -28,10 +28,11 @@ with socket.socket() as s:
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
+SCRIPT_KEY = accounts.new_script_key()   # FM키워드 줄은 관리자 페이지에서 만든 스크립트 키를 씀 (관리자 암호는 없음)
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.12.0' in script
+assert '// @version      1.13.0' in script
 
 SHIM = """
 const realMatch = window.matchMedia.bind(window);
@@ -140,13 +141,13 @@ try:
     assert until(lambda: js(f"return !!{A}.shadowRoot.querySelector('[data-arcpwd]')"))
     js(f"const i = {A}.shadowRoot.querySelector('[data-arcpwd]'); i.value = 'wrong'; i.dispatchEvent(new Event('input', {{bubbles: true}}))")
     arc_click('[data-arcgo]')
-    assert until(lambda: '비밀번호가 맞지 않습니다' in js(f"return {A}.shadowRoot.querySelector('.picker').textContent")), arc()
+    assert until(lambda: '스크립트 키가 맞지 않습니다' in js(f"return {A}.shadowRoot.querySelector('.picker').textContent")), arc()
     assert not storage.fm_archive_status(str(NO + 4))['saved']
-    js(f"const i = {A}.shadowRoot.querySelector('[data-arcpwd]'); i.value = 'Secr3t!'; i.dispatchEvent(new Event('input', {{bubbles: true}}))")
+    js(f"const i = {A}.shadowRoot.querySelector('[data-arcpwd]'); i.value = '{SCRIPT_KEY}'; i.dispatchEvent(new Event('input', {{bubbles: true}}))")
     arc_click('[data-arcgo]')
     assert until(lambda: arc() == '✓ 보관됨 · 댓글 2댓글 더하기'), arc()
     assert not js(f"return !!{A}.shadowRoot.querySelector('.picker')")
-    assert js("return JSON.parse(localStorage.getItem('gm_fm_admin_password'))") == 'Secr3t!'
+    assert js("return JSON.parse(localStorage.getItem('gm_fm_script_key'))") == SCRIPT_KEY
     status = storage.fm_archive_status(str(NO + 4))
     assert status['saved'] and status['comments'] == 2, status
     # 1.11.2: FM키워드 게시판에는 들어가지 않고 에펨 보관함에만 (원래 게시판으로 묶음)
