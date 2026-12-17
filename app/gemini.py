@@ -7,6 +7,9 @@
   429면 구글이 알려 주는 걸린 한도(QuotaFailure: 1분·하루 요청 수, 입력 토큰, 검색 등과 그 값·모델, RetryInfo: 몇 초 뒤)를
   오류 글과 GeminiError.quotas에 담음 (어떤 한도인지 화면·기록에서 알 수 있게)
   붐빌 때는 짧은 답에도 1분 넘게 걸리는 일이 있어(2026-12 확인) 답 기다리는 시간을 넉넉히
+- 실패한 모델(한도 429·몰림 503·서버 오류·답이 늦음·끊김)은 COOL_SECONDS 동안(하루 한도면 풀릴 때까지) 후보 순서의 맨 뒤로.
+  무료 등급에서 가장 새 모델이 계속 한도·몰림이라 요청마다 그 모델부터 묻느라 1~2초, 가끔은 답을 기다리다 90초를 버렸음 (2026-12-18 확인).
+  검색 한도만 걸린 것은 미루지 않음 (검색 없이 물으면 되니까). 답을 받으면 바로 풀어 줌. 서버가 다시 켜지면 잊음
 - 무료 등급은 보낸 내용이 구글 학습에 쓰일 수 있으므로 공개된 글 제목 같은 것만 보냄.
   예외: 노래 녹음 AI 정리는 녹음(목소리)을 보냄 — 무료 키로 보내도 된다고 정함 (2026-12-15)
 - 소리 같은 파일은 media=[(형식, 바이트)]로 요청 안에 바로 넣어 보냄 (요청 하나 20MB 아래만, 큰 것은 나눠서)
@@ -29,8 +32,11 @@ SKIP_WORDS = ('lite', 'image', 'tts', 'live', 'audio', 'embedding', 'vision', 'l
 TRY_MODELS = 3
 RETRY_WAIT_SECONDS = 5
 NEXT_MODEL_CODES = (404, 429, 500, 502, 503, 504)
+COOL_SECONDS = 30 * 60          # 실패한 모델을 뒤로 미루는 시간
+MISSING_COOL_SECONDS = 24 * 60 * 60   # 없는 모델(404)
 
 _model = {'names': [], 'at': 0.0}
+_cool = {}   # 모델 이름 → 이때까지 뒤로 미룸 (time.time())
 
 
 class GeminiError(Exception):
@@ -140,6 +146,23 @@ def model():
     return models()[0]
 
 
+def _day_reset_wait():
+    """하루 한도가 풀릴 때까지(초): 다음 미국 서부 자정(08:00 UTC, 여름엔 한 시간 일찍 풀려도 넉넉히)"""
+    return (8 * 3600 - time.time() % 86400) % 86400 or 86400
+
+
+def _cool_down(name, seconds, why):
+    _cool[name] = time.time() + seconds
+    log_msg(f"[Gemini] {name} {why} → {int(seconds // 60)}분 동안 뒤로 미룸", "WARN")
+
+
+def ordered(names):
+    """후보 순서: 미뤄 두지 않은 모델 먼저 (원래 순서), 미룬 모델은 빨리 풀리는 것부터 뒤에"""
+    now = time.time()
+    ready = [n for n in names if _cool.get(n, 0) <= now]
+    return ready + sorted((n for n in names if n not in ready), key=lambda n: _cool[n])
+
+
 def _error_text(res):
     try:
         return (res.json().get('error') or {}).get('message', '')[:150]
@@ -163,25 +186,34 @@ def generate_json(prompt, schema, temperature=0.2, media=None, timeout=None, sea
         req['tools'] = [{'google_search': {}}]
     body = json.dumps(req, ensure_ascii=False).encode('utf-8')
     error, quotas = None, []
-    for name in models()[:min(TRY_MODELS, max_models or TRY_MODELS)]:
+    for name in ordered(models())[:min(TRY_MODELS, max_models or TRY_MODELS)]:
         for attempt in (1, 2):
             try:
                 res = requests.post(f'{API}/models/{name}:generateContent', data=body, headers=_headers(), timeout=timeout or ANSWER_TIMEOUT)
             except (requests.Timeout, requests.ConnectionError) as e:
                 # 늦거나 끊기면 같은 모델로 다시 기다리지 않고 다음 모델로
                 error, res = GeminiError(f'{name} 답이 늦거나 끊김 ({type(e).__name__})'), None
-                log_msg(f"[Gemini] {name} 답이 늦거나 끊김 ({type(e).__name__}) → 다음 모델", "WARN")
+                _cool_down(name, COOL_SECONDS, f'답이 늦거나 끊김 ({type(e).__name__})')
                 break
             if res.status_code == 200:
+                _cool.pop(name, None)
                 return _answer(res.json()), name
             if res.status_code == 429:
-                quotas += quota_info(res, name)
+                got = quota_info(res, name)
+                quotas += got
                 error = GeminiError('한도 초과 (429)' + (f': {quota_text(quotas)}' if quotas else ''), list(quotas))
+                if not got or not all(q['search'] for q in got):   # 검색 한도만이면 미루지 않음
+                    day = any(q['day'] and not q['search'] for q in got)
+                    _cool_down(name, _day_reset_wait() if day else COOL_SECONDS, '하루 한도' if day else '한도 초과 (429)')
             else:
                 error = GeminiError(f'응답 {res.status_code}: {_error_text(res)}')
             if res.status_code in (500, 502, 503, 504) and attempt == 1:
                 time.sleep(RETRY_WAIT_SECONDS)
                 continue
+            if res.status_code in (500, 502, 503, 504):
+                _cool_down(name, COOL_SECONDS, f'응답 {res.status_code}')
+            elif res.status_code == 404:
+                _cool_down(name, MISSING_COOL_SECONDS, '없는 모델 (404)')
             break
         if res is not None and res.status_code not in NEXT_MODEL_CODES:
             break

@@ -1,5 +1,5 @@
 """gemini.generate_json: 답이 늦거나(시간 초과) 끊기면 같은 모델로 다시 기다리지 않고 다음 모델로, 503은 같은 모델로 한 번 더 뒤 다음,
-모두 실패하면 마지막 오류로 GeminiError. 요청은 가짜로 바꿔 끼움 (인터넷 안 씀)"""
+모두 실패하면 마지막 오류로 GeminiError, 실패한 모델은 잠시 뒤로 미룸. 요청은 가짜로 바꿔 끼움 (인터넷 안 씀)"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
@@ -24,7 +24,9 @@ class Res:
 OK = {'candidates': [{'content': {'parts': [{'text': '[{"a": 1}]'}]}}]}
 
 
-def fake(plan):
+def fake(plan, keep_cool=False):
+    if not keep_cool:
+        gemini._cool.clear()
     def post(url, data=None, headers=None, timeout=None):
         name = url.split('/models/')[1].split(':')[0]
         calls.append(name)
@@ -103,4 +105,30 @@ try:
     raise AssertionError('오류가 나야 함')
 except gemini.GeminiError as e:
     assert str(e) == '한도 초과 (429)' and e.quotas == [], str(e)
+
+# 실패한 모델은 뒤로 미룸: 한도(429)·답이 늦음 → 다음 요청은 잘 되는 모델부터, 미룬 모델은 빨리 풀리는 것부터 뒤에 · 답을 받으면 풀어 줌
+calls.clear()
+requests.post = fake({'m-a': [Res(429, {'error': {'message': 'quota'}})], 'm-b': [requests.ReadTimeout('late')], 'm-c': [Res(200, OK), Res(200, OK)]})
+assert gemini.generate_json('q', {})[1] == 'm-c' and calls == ['m-a', 'm-b', 'm-c'], calls
+assert set(gemini._cool) == {'m-a', 'm-b'}
+calls.clear()
+assert gemini.generate_json('q', {})[1] == 'm-c' and calls == ['m-c'], calls
+assert gemini.ordered(['m-a', 'm-b', 'm-c']) == ['m-c', 'm-a', 'm-b']
+gemini._cool['m-a'] = 0   # 풀림
+requests.post = fake({'m-a': [Res(200, OK)]}, keep_cool=True)
+calls.clear()
+assert gemini.generate_json('q', {})[1] == 'm-a' and calls == ['m-a'] and 'm-a' not in gemini._cool, calls
+# 하루 한도면 풀릴 때까지 · 검색 한도만이면 미루지 않음 · 400은 미루지 않음
+day = limit('m-a', 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'x/requests', '20')
+requests.post = fake({'m-a': [day], 'm-b': [limit('m-b', 'SearchGroundingRequestsPerDayPerProject-FreeTier', 'x/search_grounding_request_count', '500')],
+                      'm-c': [Res(400, {'error': {'message': 'bad'}})]})
+try:
+    gemini.generate_json('q', {})
+except gemini.GeminiError:
+    pass
+assert abs(gemini._cool['m-a'] - gemini.time.time() - gemini._day_reset_wait()) < 5, gemini._cool
+assert set(gemini._cool) == {'m-a'}, gemini._cool
+# 모두 미뤄 두었으면 빨리 풀리는 것부터 그래도 물음
+gemini._cool.update({'m-a': gemini.time.time() + 300, 'm-b': gemini.time.time() + 100, 'm-c': gemini.time.time() + 200})
+assert gemini.ordered(['m-a', 'm-b', 'm-c']) == ['m-b', 'm-c', 'm-a']
 print('OK gemini 다음 모델로')
