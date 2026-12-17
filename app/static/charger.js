@@ -36,8 +36,23 @@ function showLogin() {
 const BADGE = { '2': 'is-free', '3': 'is-busy' };
 function badge(w) {
     if (w.error && !w.stat) return '<span class="badge is-error">확인 실패</span>';
+    // 충전소 전체: 빈 대수/전체 대수
+    if (w.kind === 'station' && w.total) return `<span class="badge ${BADGE[w.stat] || 'is-unknown'}">빈 ${w.free}/${w.total}대</span>`;
     return `<span class="badge ${BADGE[w.stat] || 'is-unknown'}">${esc(w.stat === '2' ? '비어 있음' : w.stat === '3' ? '사용 중' : w.stat_name)}</span>`;
 }
+
+// 업체·연락처·ID·설치 위치·이용 시간·이용 제한 한 줄 (o: 등록한 충전기 또는 찾은 충전소)
+function infoHtml(o, code, cls) {
+    const parts = [];
+    if (o.busi || o.busi_call) parts.push(`🏢 ${esc(o.busi || '')}${o.busi_call ? ` <a href="tel:${esc(o.busi_call.replace(/[^\d+]/g, ''))}">☎ ${esc(o.busi_call)}</a>` : ''}`);
+    if (code) parts.push(`<span class="mono">ID ${esc(code)}</span>`);
+    if (o.location) parts.push(`📍 ${esc(o.location)}`);
+    if (o.use_time) parts.push(`🕘 ${esc(o.use_time)}`);
+    if (o.limit) parts.push(`<span class="warn">⛔ ${esc(o.limit)}</span>`);
+    return parts.length ? `<div class="info ${cls}">${parts.join('<span class="sep">·</span>')}</div>` : '';
+}
+
+const watchTitle = w => w.kind === 'station' ? `${w.name} · 전체${w.total ? ` ${w.total}대` : ''}` : `${w.name} · ${w.chger_id}번`;
 
 function minutesSince(ts) {
     // nowTsdt·statUpdDt: YYYYMMDDHHMMSS
@@ -50,12 +65,34 @@ function minutesSince(ts) {
 
 const dur = min => min < 60 ? `${min}분` : `${Math.floor(min / 60)}시간 ${min % 60}분`;
 
+// 충전소 전체: 안의 충전기마다 번호·상태·종류·출력·설치 위치·ID (펼쳐 보기, 1분마다 새로 그려도 펼친 것은 그대로)
+const openUnits = new Set();
+const UNIT_TEXT = { '1': '통신이상', '2': '비어 있음', '3': '사용 중', '4': '운영중지', '5': '점검중', '9': '상태미확인' };
+function unitsHtml(w) {
+    const list = w.kind === 'station' ? (w.chargers || []) : [];
+    if (!list.length) return '';
+    return `<details class="units" data-units="${esc(w.id)}"${openUnits.has(w.id) ? ' open' : ''}>
+        <summary>충전기 ${list.length}대 하나씩 보기</summary>
+        ${list.map(c => {
+            const used = c.stat === '3' ? minutesSince(c.now_tsdt) : null;
+            const when = used != null && used < 48 * 60 ? `${dur(used)}째 사용 중`
+                : c.stat === '2' && c.freed_at ? `${c.freed_at.slice(5, 16).replace('-', '/')}에 비었음` : '';
+            return `<div class="unit">
+                <span class="unit-main"><b>${esc(c.chger_id)}번</b> ${esc([c.type, c.output && `${c.output}kW`, c.location].filter(Boolean).join(' · '))}
+                    <span class="unit-sub"><span class="mono">ID ${esc(c.code)}</span>${when ? ` · ${esc(when)}` : ''}</span></span>
+                <span class="badge ${BADGE[c.stat] || 'is-unknown'}">${esc(UNIT_TEXT[c.stat] || c.stat_name)}</span>
+            </div>`;
+        }).join('')}
+    </details>`;
+}
+
 function note(w) {
     const parts = [];
     if (w.stat === '3') {
         const used = minutesSince(w.now_tsdt);
         if (used != null && used < 48 * 60) parts.push(`${dur(used)}째 꽂혀 있음`);
     }
+    if (w.kind === 'station' && w.total) parts.push(`사용 중 ${w.busy}대${w.total - w.free - w.busy ? ` · 확인 불가 ${w.total - w.free - w.busy}대` : ''}`);
     if (w.stat === '2' && w.freed_at) parts.push(`${w.freed_at.slice(5, 16).replace('-', '/')}에 비었음`);
     if (w.checked_at) parts.push(`${w.checked_at.slice(11, 16)} 확인`);
     return parts.join(' · ');
@@ -74,11 +111,13 @@ function renderWatches(d) {
     }
     $('watch-list').innerHTML = list.map(w => `
         <div class="watch" data-id="${esc(w.id)}">
-            <div class="watch-name">${esc(w.name)} · ${esc(w.chger_id)}번</div>
+            <div class="watch-name">${esc(watchTitle(w))}</div>
             ${badge(w)}
             <div class="watch-sub">${esc([w.type, w.output && `${w.output}kW`, w.addr].filter(Boolean).join(' · '))}</div>
+            ${infoHtml(w, w.code, 'watch-info')}
             ${w.error ? `<div class="watch-note is-error">${esc(w.error)}</div>` : ''}
             <div class="watch-note">${esc(note(w))}</div>
+            ${unitsHtml(w)}
             <div class="watch-ctrl">
                 <label class="switch"><input type="checkbox" data-set="on" ${w.on ? 'checked' : ''}>빈자리 알림</label>
                 <label class="switch"><input type="checkbox" data-set="once" ${w.once ? 'checked' : ''}>한 번만</label>
@@ -114,6 +153,12 @@ $('watch-list').addEventListener('change', async e => {
         alert(err.message);
     }
 });
+
+// 'toggle'은 위로 전달되지 않아 capture로 받음
+$('watch-list').addEventListener('toggle', e => {
+    const d = e.target.closest && e.target.closest('details[data-units]');
+    if (d) d.open ? openUnits.add(d.dataset.units) : openUnits.delete(d.dataset.units);
+}, true);
 
 $('watch-list').addEventListener('click', async e => {
     const btn = e.target.closest('[data-del]');
@@ -168,11 +213,15 @@ $('find-form').addEventListener('submit', async e => {
         setMsg(stations.length ? `${stations.length}곳을 찾았어요. 알림 받을 충전기를 등록하세요.` : '찾은 충전소가 없어요. 다른 말로 찾아보세요.');
         $('find-results').innerHTML = stations.map(s => `
             <div class="station">
-                <div class="station-name">${esc(s.name)}</div>
-                <div class="station-addr">${esc(s.addr)}</div>
+                <div class="station-head">
+                    <span><span class="station-name">${esc(s.name)}</span>
+                    <span class="station-addr">${esc(s.addr)} · 빈 ${s.chargers.filter(c => c.stat === '2').length}/${s.chargers.length}대</span>
+                    ${infoHtml(s, s.stat_id, 'station-info')}</span>
+                    <button type="button" class="btn is-small is-primary" data-add data-stat="${esc(s.stat_id)}" data-chger="all" data-z="${esc(zscode)}">전체 ${s.chargers.length}대 등록</button>
+                </div>
                 ${s.chargers.map(c => `
                     <div class="charger-row">
-                        <span class="c-info"><b>${esc(c.chger_id)}번</b> ${esc([c.type, c.output && `${c.output}kW`].filter(Boolean).join(' · '))}</span>
+                        <span class="c-info"><b>${esc(c.chger_id)}번</b> ${esc([c.type, c.output && `${c.output}kW`, !s.location && c.location].filter(Boolean).join(' · '))}<span class="c-id">ID ${esc(s.stat_id)}-${esc(c.chger_id)}</span></span>
                         <span class="badge ${BADGE[c.stat] || 'is-unknown'}">${esc(STAT_TEXT[c.stat] || '알 수 없음')}</span>
                         <button type="button" class="btn is-small" data-add data-stat="${esc(s.stat_id)}" data-chger="${esc(c.chger_id)}" data-z="${esc(zscode)}">등록</button>
                     </div>`).join('')}

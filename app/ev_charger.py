@@ -7,6 +7,8 @@
   커넥터만 뽑고 차는 그대로 세워 둔 경우는 알 수 없음 (화면에도 적어 둠)
 - 알림 켠 충전기는 2분마다, 꺼 둔 충전기는 화면 표시용으로 10분마다 확인. 같은 시군구의 충전기는 한 번에 받음
 - '한 번만'이면 빈자리 알림을 보낸 뒤 알림이 저절로 꺼짐 (가려고 기다릴 때)
+- 충전소 전체 등록(kind 'station'): 그 충전소의 충전기를 모두 따로 보고, 한 대라도 3 → 2면 '비었어요' (몇 번이 비었는지·빈 대수).
+  아파트·마트 주차장처럼 한 곳에 여러 대가 있을 때
 - 등록 목록은 DB meta(ev_charger_watch), 마지막 상태는 meta(ev_charger_state)에 둠 (재시작해도 같은 알림을 다시 보내지 않게)
 - 인증키: EV_CHARGER_API_KEY, 없으면 APT_API_KEY (공공데이터포털 키는 계정마다 하나. 이 API 활용 신청은 따로 해야 함)
 """
@@ -112,7 +114,34 @@ def _brief(i):
     t = str(i.get('chgerType') or '')
     return {'stat_id': i.get('statId'), 'chger_id': str(i.get('chgerId') or ''), 'name': i.get('statNm') or '',
             'addr': i.get('addr') or '', 'type': CHGER_TYPES.get(t, t), 'output': str(i.get('output') or ''),
-            'stat': str(i.get('stat') or ''), 'now_tsdt': i.get('nowTsdt') or '', 'stat_upd': i.get('statUpdDt') or ''}
+            'stat': str(i.get('stat') or ''), 'now_tsdt': i.get('nowTsdt') or '', 'stat_upd': i.get('statUpdDt') or '',
+            # 운영 업체·연락처, 설치 위치(예: 지하 1층), 이용 시간, 이용 제한(예: 입주민 전용)
+            'busi': (i.get('busiNm') or i.get('bnm') or '').strip(), 'busi_call': (i.get('busiCall') or '').strip(),
+            'location': _clean(i.get('location')), 'use_time': _clean(i.get('useTime')), 'limit': _limit(i)}
+
+
+INFO_KEYS = ('busi', 'busi_call', 'location', 'use_time', 'limit')
+
+
+def _clean(v):
+    """빈 값으로 쓰이는 'null'·'-' 등은 빈 문자열로"""
+    v = ' '.join(str(v or '').split())
+    return '' if v.lower() in ('null', 'none', '-', '0') else v
+
+
+def _limit(i):
+    if str(i.get('limitYn') or '').upper() != 'Y':
+        return ''
+    return _clean(i.get('limitDetail')) or '이용 제한 있음'
+
+
+def _info(briefs):
+    """등록·화면용 부가 정보. 충전소 전체면 충전기마다 다른 항목(설치 위치 등)은 모두 같을 때만"""
+    out = {}
+    for k in INFO_KEYS:
+        vals = {b[k] for b in briefs if b[k]}
+        out[k] = vals.pop() if len(vals) == 1 else ''
+    return out
 
 
 def find(zscode, query, get=None):
@@ -133,6 +162,7 @@ def find(zscode, query, get=None):
     stations = sorted(found.values(), key=lambda s: s['name'])[:MAX_FIND]
     for s in stations:
         s['chargers'].sort(key=lambda c: c['chger_id'])
+        s.update(_info(s['chargers']))
     return stations
 
 
@@ -161,41 +191,114 @@ def states():
     return _load(STATE_KEY, {})
 
 
+def is_station(w):
+    """충전소 전체를 등록한 것 (그 충전소의 충전기 중 한 대라도 비면 알림)"""
+    return w.get('kind') == 'station'
+
+
+def station_counts(s):
+    """충전소 전체 상태(s['chargers'])의 빈·사용 중·확인 불가 대수"""
+    stats = [c.get('stat') for c in (s.get('chargers') or {}).values()]
+    return {'free': stats.count(FREE), 'busy': stats.count(IN_USE), 'total': len(stats)}
+
+
+def _station_stat(counts):
+    """충전소 전체의 대표 상태: 한 대라도 비면 충전대기, 아니면 사용 중이 있으면 충전중"""
+    if not counts['total']:
+        return None
+    return FREE if counts['free'] else IN_USE if counts['busy'] else '9'
+
+
+UNIT_KEYS = ('type', 'output', 'location')
+
+
+def _units(briefs):
+    """충전소 전체의 충전기마다 바뀌지 않는 정보 {충전기ID: {종류, 출력, 설치 위치}}"""
+    return {b['chger_id']: {k: b[k] for k in UNIT_KEYS} for b in briefs}
+
+
+def _station_rows(w, s):
+    """화면용: 충전소 전체 안의 충전기마다 번호·상태·종류·출력·설치 위치·ID (번호 순)"""
+    units, subs = w.get('units') or {}, s.get('chargers') or {}
+    rows = []
+    for cid in sorted(set(units) | set(subs)):
+        sub, u = subs.get(cid, {}), units.get(cid, {})
+        rows.append({'chger_id': cid, 'code': f"{w['stat_id']}-{cid}", 'stat': sub.get('stat'),
+                     'stat_name': STAT_NAMES.get(sub.get('stat') or '', '확인 전'), 'now_tsdt': sub.get('now_tsdt') or '',
+                     'freed_at': sub.get('freed_at'), **{k: u.get(k, '') for k in UNIT_KEYS}})
+    return rows
+
+
 def overview():
-    """화면용: 등록한 충전기마다 정보 + 지금 상태"""
+    """화면용: 등록한 충전기(또는 충전소 전체)마다 정보 + 지금 상태"""
     st = states()
     out = []
     for w in watches():
         s = st.get(w['id'], {})
-        out.append({**w, 'stat': s.get('stat'), 'stat_name': STAT_NAMES.get(s.get('stat') or '', '확인 전'),
-                    'now_tsdt': s.get('now_tsdt') or '', 'stat_upd': s.get('stat_upd') or '',
-                    'checked_at': s.get('checked_at'), 'error': s.get('error'), 'freed_at': s.get('freed_at')})
+        row = {**{k: '' for k in INFO_KEYS}, **w, 'code': watch_code(w), 'checked_at': s.get('checked_at'), 'error': s.get('error'), 'freed_at': s.get('freed_at')}
+        if is_station(w):
+            counts = station_counts(s)
+            stat = _station_stat(counts)
+            row.update(counts, stat=stat, now_tsdt='', stat_upd='',
+                       stat_name=f"빈 충전기 {counts['free']}/{counts['total']}대" if counts['total'] else '확인 전',
+                       chargers=_station_rows(w, s))
+        else:
+            row.update(stat=s.get('stat'), stat_name=STAT_NAMES.get(s.get('stat') or '', '확인 전'),
+                       now_tsdt=s.get('now_tsdt') or '', stat_upd=s.get('stat_upd') or '')
+        out.append(row)
     return {'configured': configured(), 'telegram': telegram_ready(), 'watches': out,
             'max': MAX_WATCHES, 'armed_seconds': ARMED_SECONDS}
 
 
+def _type_summary(chargers):
+    """충전소 충전기 종류 요약 (예: 'DC콤보 2 · AC완속 6')"""
+    counts = {}
+    for b in chargers:
+        counts[b['type'] or '기타'] = counts.get(b['type'] or '기타', 0) + 1
+    return ' · '.join(f'{t} {n}' for t, n in sorted(counts.items(), key=lambda x: -x[1]))
+
+
 def add(stat_id, chger_id, zscode, get=None):
+    """충전기 한 대(chger_id) 또는 충전소 전체(chger_id가 비었거나 'all') 등록"""
     stat_id, chger_id, zscode = str(stat_id or '').strip(), str(chger_id or '').strip(), str(zscode or '').strip()
-    if not re.fullmatch(r'[A-Za-z0-9]{2,20}', stat_id) or not re.fullmatch(r'\d{1,4}', chger_id) or not re.fullmatch(r'\d{5}', zscode):
+    whole = chger_id in ('', 'all')
+    if not re.fullmatch(r'[A-Za-z0-9]{2,20}', stat_id) or not (whole or re.fullmatch(r'\d{1,4}', chger_id)) or not re.fullmatch(r'\d{5}', zscode):
         raise ChargerError('충전기를 다시 골라 주세요.')
     with _lock:
         ws = watches()
-        if any(w['stat_id'] == stat_id and _same_id(w['chger_id'], chger_id) for w in ws):
+        if whole and any(is_station(w) and w['stat_id'] == stat_id for w in ws):
+            raise ChargerError('이미 전체를 등록한 충전소예요.')
+        if not whole and any(not is_station(w) and w['stat_id'] == stat_id and _same_id(w['chger_id'], chger_id) for w in ws):
             raise ChargerError('이미 등록한 충전기예요.')
         if len(ws) >= MAX_WATCHES:
-            raise ChargerError(f'충전기는 {MAX_WATCHES}대까지 등록할 수 있어요.')
-    c = next((i for i in fetch_region(zscode, stat_id, get=get) if _same_id(i.get('chgerId'), chger_id)), None)
-    if not c:
-        raise ChargerError('그 충전기를 찾지 못했어요.')
-    b = _brief(c)
+            raise ChargerError(f'충전기·충전소는 합쳐서 {MAX_WATCHES}개까지 등록할 수 있어요.')
+    items = fetch_region(zscode, stat_id, get=get)
+    now = _now()
+    if whole:
+        if not items:
+            raise ChargerError('그 충전소를 찾지 못했어요.')
+        briefs = [_brief(i) for i in items]
+        wid = f'{stat_id}-all'
+        watch = {'id': wid, 'kind': 'station', 'stat_id': stat_id, 'chger_id': '', 'zscode': zscode, 'name': briefs[0]['name'],
+                 'addr': briefs[0]['addr'], 'type': _type_summary(briefs), 'output': '', 'on': False, 'once': True,
+                 **_info(briefs), 'units': _units(briefs)}
+        state = {'chargers': {b['chger_id']: _observe(None, i, now)[0] for b, i in zip(briefs, items)},
+                 'checked_at': now, 'checked_ts': time.time(), 'error': None, 'err': 0}
+    else:
+        c = next((i for i in items if _same_id(i.get('chgerId'), chger_id)), None)
+        if not c:
+            raise ChargerError('그 충전기를 찾지 못했어요.')
+        b = _brief(c)
+        wid = f'{stat_id}-{b["chger_id"]}'
+        watch = {'id': wid, 'stat_id': stat_id, 'chger_id': b['chger_id'], 'zscode': zscode, 'name': b['name'],
+                 'addr': b['addr'], 'type': b['type'], 'output': b['output'], 'on': False, 'once': True, **_info([b])}
+        state = _observe(None, c, now)[0]
     with _lock:
         ws = watches()
-        wid = f'{stat_id}-{b["chger_id"]}'
-        ws.append({'id': wid, 'stat_id': stat_id, 'chger_id': b['chger_id'], 'zscode': zscode, 'name': b['name'],
-                   'addr': b['addr'], 'type': b['type'], 'output': b['output'], 'on': False, 'once': True})
+        ws.append(watch)
         _store(WATCH_KEY, ws)
         st = states()
-        st[wid] = _observe(None, c, _now())[0]
+        st[wid] = state
         _store(STATE_KEY, st)
     return overview()
 
@@ -288,7 +391,40 @@ def _default_send(text):
 
 
 def _label(w):
+    if is_station(w):
+        return f"{html.escape(w['name'])} (전체)"
     return f"{html.escape(w['name'])} {html.escape(w['chger_id'])}번"
+
+
+def watch_code(w):
+    """충전기를 가리키는 ID: 한 대면 '충전소ID-충전기ID', 충전소 전체면 충전소 ID"""
+    return w['stat_id'] if is_station(w) else f"{w['stat_id']}-{w['chger_id']}"
+
+
+def _info_lines(w):
+    """알림 아래쪽 정보 줄: 주소(설치 위치) · 업체·연락처·ID · 이용 시간 · 이용 제한"""
+    e = html.escape
+    lines = []
+    if w.get('addr'):
+        lines.append(f"📍 {e(w['addr'])}" + (f" ({e(w['location'])})" if w.get('location') else ''))
+    who = ' · '.join(x for x in (e(w.get('busi') or ''), f"☎ {e(w['busi_call'])}" if w.get('busi_call') else '') if x)
+    lines.append(f"🏢 {who + ' · ' if who else ''}ID {e(watch_code(w))}")
+    if w.get('use_time'):
+        lines.append(f"🕘 이용 시간 {e(w['use_time'])}")
+    if w.get('limit'):
+        lines.append(f"⛔ {e(w['limit'])}")
+    return lines
+
+
+def build_station_freed(w, freed, counts):
+    """충전소 전체: freed = 이번에 빈 충전기 번호들"""
+    ids = ', '.join(f'{html.escape(c)}번' for c in sorted(freed))
+    lines = [f"🔌 <b>{html.escape(w['name'])} 충전기가 비었어요</b> ({ids})",
+             f"지금 빈 충전기 {counts['free']}/{counts['total']}대 · 지금 가면 꽂을 수 있어요."]
+    lines += _info_lines(w)
+    if w.get('once'):
+        lines.append('(한 번만 알림이라 이 충전소 알림은 꺼졌어요)')
+    return '\n'.join(lines)
 
 
 def build_freed(w, prev):
@@ -296,8 +432,7 @@ def build_freed(w, prev):
     lines = [f"🔌 <b>{_label(w)} 충전기가 비었어요</b>", '지금 가면 꽂을 수 있어요.']
     if used is not None and 0 <= used < 24 * 60:
         lines.append(f'앞 차가 약 {used}분 쓰고 빠졌어요.')
-    if w.get('addr'):
-        lines.append(f"📍 {html.escape(w['addr'])}")
+    lines += _info_lines(w)
     if w.get('once'):
         lines.append('(한 번만 알림이라 이 충전기 알림은 꺼졌어요)')
     return '\n'.join(lines)
@@ -322,7 +457,7 @@ def tick(now_ts=None, send=None, get=None):
     due = [w for w in ws if now_ts - st.get(w['id'], {}).get('checked_ts', 0) >= (ARMED_SECONDS if w.get('on') else IDLE_SECONDS) - 5]
     if not due or not configured():
         return []
-    sent, now, off = [], _now(), set()
+    sent, now, off, infos = [], _now(), set(), {}
     regions = {}
     for w in due:
         regions.setdefault(w['zscode'], []).append(w)
@@ -335,6 +470,25 @@ def tick(now_ts=None, send=None, get=None):
             items, err = [], str(e)
         for w in group:
             prev = st.get(w['id'], {})
+            # 업체·위치·이용 시간 등은 받을 때마다 새 값으로 (예전에 등록해 이 항목이 없던 것도 채워짐)
+            mine = [] if err else [i for i in items if i.get('statId') == w['stat_id']
+                                   and (is_station(w) or _same_id(i.get('chgerId'), w['chger_id']))]
+            if mine:
+                briefs = [_brief(i) for i in mine]
+                info = _info(briefs)
+                if is_station(w):
+                    info.update(units=_units(briefs), type=_type_summary(briefs))
+                if any(w.get(k, '' if k != 'units' else {}) != v for k, v in info.items()):
+                    w.update(info)
+                    infos[w['id']] = info
+            if is_station(w):
+                text, freed = _tick_station(w, prev, items, err, st, now, now_ts)
+                if text:
+                    send(text)
+                    sent.append(text)
+                    if freed and w.get('once'):
+                        off.add(w['id'])
+                continue
             c = None if err else next((i for i in items if i.get('statId') == w['stat_id'] and _same_id(i.get('chgerId'), w['chger_id'])), None)
             if c is None:
                 e = err or '충전기 정보가 목록에 없어요 (없어졌거나 번호가 바뀌었을 수 있어요).'
@@ -361,14 +515,43 @@ def tick(now_ts=None, send=None, get=None):
     with _lock:
         # 확인하는 동안 화면에서 바꾼 등록 목록을 덮어쓰지 않게 다시 읽어 고침
         cur = watches()
-        if off:
+        if off or infos:
             for w in cur:
                 if w['id'] in off:
                     w['on'] = False
+                w.update(infos.get(w['id'], {}))
             _store(WATCH_KEY, cur)
         ids = {w['id'] for w in cur}
         _store(STATE_KEY, {k: v for k, v in st.items() if k in ids})
     return sent
+
+
+def _tick_station(w, prev, items, err, st, now, now_ts):
+    """충전소 전체 하나를 고침. (보낼 글 또는 None, 빈자리 알림인지). 충전기마다 따로 상태를 두고, 한 대라도 3 → 2면 알림.
+    통신이상 알림은 대수가 많으면 시끄러워 보내지 않고 화면에만 (빈 대수에서 빠짐)"""
+    mine = [] if err else [i for i in items if i.get('statId') == w['stat_id']]
+    if not mine:
+        e = err or '충전소 정보가 목록에 없어요 (없어졌거나 번호가 바뀌었을 수 있어요).'
+        streak = prev.get('err', 0) + 1
+        st[w['id']] = {**prev, 'error': e, 'err': streak, 'checked_at': now, 'checked_ts': now_ts}
+        if w.get('on') and streak >= ERROR_STREAK and not prev.get('err_alerted'):
+            st[w['id']]['err_alerted'] = True
+            return build_error(w, e), False
+        return None, False
+    old = prev.get('chargers') or {}
+    subs, freed = {}, []
+    for i in mine:
+        cid = str(i.get('chgerId') or '')
+        sub, event = _observe(old.get(cid), i, now)
+        subs[cid] = sub
+        if event == 'freed':
+            freed.append(cid)
+    new = {'chargers': subs, 'checked_at': now, 'checked_ts': now_ts, 'error': None, 'err': 0,
+           'err_alerted': False, 'freed_at': now if freed else prev.get('freed_at')}
+    st[w['id']] = new
+    if w.get('on') and freed:
+        return build_station_freed(w, freed, station_counts(new)), True
+    return None, False
 
 
 def send_test():

@@ -16,8 +16,8 @@ storage.init_db()
 # 가짜 API: 시군구 코드 → 충전기 목록
 REGION = {
     '11680': [
-        {'statId': 'ME000001', 'chgerId': '01', 'statNm': '역삼 이마트 충전소', 'addr': '서울 강남구 역삼동 1', 'chgerType': '04', 'output': '100', 'stat': '3', 'nowTsdt': '20261217100000'},
-        {'statId': 'ME000001', 'chgerId': '02', 'statNm': '역삼 이마트 충전소', 'addr': '서울 강남구 역삼동 1', 'chgerType': '04', 'output': '100', 'stat': '2'},
+        {'statId': 'ME000001', 'chgerId': '01', 'statNm': '역삼 이마트 충전소', 'addr': '서울 강남구 역삼동 1', 'chgerType': '04', 'output': '100', 'stat': '3', 'nowTsdt': '20261217100000', 'busiNm': '이브이시스', 'busiCall': '1577-1556', 'location': '지하 1층', 'useTime': '10:00 ~ 22:00', 'limitYn': 'Y', 'limitDetail': '고객 전용'},
+        {'statId': 'ME000001', 'chgerId': '02', 'statNm': '역삼 이마트 충전소', 'addr': '서울 강남구 역삼동 1', 'chgerType': '04', 'output': '100', 'stat': '2', 'busiNm': '이브이시스', 'busiCall': '1577-1556', 'location': '지하 1층', 'useTime': '10:00 ~ 22:00', 'limitYn': 'Y', 'limitDetail': '고객 전용'},
         {'statId': 'ME000002', 'chgerId': '01', 'statNm': '삼성 공영주차장', 'addr': '서울 강남구 삼성동 9', 'chgerType': '02', 'output': '7', 'stat': '2'},
     ],
     '42110': [{'statId': 'GW000001', 'chgerId': '01', 'statNm': '춘천시청', 'addr': '강원 춘천시', 'chgerType': '04', 'output': '50', 'stat': '2'}],
@@ -59,6 +59,8 @@ def tick(advance=120):
 st = ev_charger.find('11680', '이마트 역삼', get=get)
 assert [s['stat_id'] for s in st] == ['ME000001'] and [c['chger_id'] for c in st[0]['chargers']] == ['01', '02'], st
 assert st[0]['chargers'][0]['type'] == 'DC콤보'
+assert (st[0]['busi'], st[0]['busi_call'], st[0]['location'], st[0]['use_time'], st[0]['limit']) == ('이브이시스', '1577-1556', '지하 1층', '10:00 ~ 22:00', '고객 전용'), st[0]
+assert ev_charger.find('11680', '공영', get=get)[0]['busi'] == '' and ev_charger.find('11680', '공영', get=get)[0]['limit'] == ''
 assert ev_charger.find('11680', '공영', get=get)[0]['name'] == '삼성 공영주차장'
 for bad in (('1168', '이마트'), ('11680', '이')):
     try:
@@ -72,6 +74,7 @@ print('찾기 OK')
 # ---- 등록
 ov = ev_charger.add('ME000001', '1', '11680', get=get)
 w = ov['watches'][0]
+assert w['busi'] == '이브이시스' and w['code'] == 'ME000001-01' and w['location'] == '지하 1층'
 assert w['id'] == 'ME000001-01' and w['stat'] == '3' and w['on'] is False and w['once'] is True and w['name'] == '역삼 이마트 충전소', w
 for args in (('ME000001', '01', '11680'), ('ME000009', '01', '11680'), ('ME 1', '01', '11680')):
     try:
@@ -97,7 +100,8 @@ assert tick(60) == [] and not calls, '2분이 안 됐으면 안 받음'
 assert tick(120) == [] and calls, '충전 완료 후 꽂혀 있으면 알림 없음'
 set_stat('ME000001', '01', '2')
 out = tick(120)
-assert len(out) == 1 and '비었어요' in out[0] and '역삼 이마트 충전소 01번' in out[0] and '📍' in out[0], out
+assert len(out) == 1 and '비었어요' in out[0] and '역삼 이마트 충전소 01번' in out[0] and '📍 서울 강남구 역삼동 1 (지하 1층)' in out[0], out
+assert '🏢 이브이시스 · ☎ 1577-1556 · ID ME000001-01' in out[0] and '🕘 이용 시간 10:00 ~ 22:00' in out[0] and '⛔ 고객 전용' in out[0], out
 assert tick(120) == [], '계속 비어 있으면 다시 알리지 않음'
 assert ev_charger.overview()['watches'][0]['freed_at']
 print('빈자리 알림 OK')
@@ -153,6 +157,55 @@ assert [w['id'] for w in ov['watches']] == ['ME000001-01', 'ME000001-02']
 assert 'ME000002-01' not in ev_charger.states()
 print('여러 충전기 OK')
 
+# ---- 충전소 전체: 충전기를 모두 따로 보고 한 대라도 3 → 2면 알림 (몇 번·빈 대수), 한 번만이면 꺼짐
+ev_charger.remove('ME000001-01'); ev_charger.remove('ME000001-02')
+set_stat('ME000001', '01', '3'); set_stat('ME000001', '02', '2')
+ov = ev_charger.add('ME000001', 'all', '11680', get=get)
+w = ov['watches'][0]
+assert w['id'] == 'ME000001-all' and w['kind'] == 'station' and (w['free'], w['busy'], w['total']) == (1, 1, 2) and w['stat'] == '2', w
+assert w['type'] == 'DC콤보 2', w['type']
+# 충전소 전체 안의 충전기 하나씩: 번호·상태·종류·출력·설치 위치·ID
+rows = w['chargers']
+assert [(r['chger_id'], r['stat'], r['type'], r['output'], r['location'], r['code']) for r in rows] == [
+    ('01', '3', 'DC콤보', '100', '지하 1층', 'ME000001-01'), ('02', '2', 'DC콤보', '100', '지하 1층', 'ME000001-02')], rows
+# 예전에 등록해 충전기별 정보(units)가 없어도 상태는 보이고, 다음 확인 때 채워짐
+ws = ev_charger.watches(); ws[0].pop('units'); ev_charger._store(ev_charger.WATCH_KEY, ws)
+assert [(r['chger_id'], r['type']) for r in ev_charger.overview()['watches'][0]['chargers']] == [('01', ''), ('02', '')]
+tick(600)
+assert ev_charger.overview()['watches'][0]['chargers'][1]['type'] == 'DC콤보'
+try:
+    ev_charger.add('ME000001', '', '11680', get=get); raise AssertionError('같은 충전소 전체 두 번')
+except ev_charger.ChargerError:
+    pass
+ev_charger.add('ME000001', '01', '11680', get=get)   # 전체와 한 대는 따로 등록 가능
+ev_charger.remove('ME000001-01')
+ev_charger.update('ME000001-all', {'on': True, 'once': True})
+set_stat('ME000001', '02', '3')
+assert tick(1) == [], '모두 사용 중이 되어도 알림 없음'
+assert ev_charger.overview()['watches'][0]['stat'] == '3'
+set_stat('ME000001', '01', '1')
+assert tick(120) == [], '충전소 전체는 통신이상 알림을 보내지 않음'
+set_stat('ME000001', '01', '2')
+out = tick(120)
+assert len(out) == 1 and '01번' in out[0] and '1/2대' in out[0] and '한 번만' in out[0], out
+assert '☎ 1577-1556 · ID ME000001\n' in out[0] and '이브이시스' in out[0] and '(지하 1층)' in out[0], out
+assert ev_charger.overview()['watches'][0]['on'] is False
+for bad in (('ME000001', 'x', '11680'), ('ME000009', 'all', '11680')):
+    try:
+        ev_charger.add(*bad, get=get); raise AssertionError(bad)
+    except ev_charger.ChargerError:
+        pass
+print('충전소 전체 OK')
+
+# ---- 예전에 등록해 업체 등이 없는 것은 다음 확인 때 채워짐
+ws = ev_charger.watches()
+for k in ev_charger.INFO_KEYS:
+    ws[0].pop(k, None)
+ev_charger._store(ev_charger.WATCH_KEY, ws)
+assert ev_charger.overview()['watches'][0]['busi'] == ''
+tick(600)
+assert ev_charger.watches()[0]['busi'] == '이브이시스' and ev_charger.watches()[0]['use_time'] == '10:00 ~ 22:00'
+print('부가 정보 채우기 OK')
 # ---- 인증키가 없으면 아무것도 안 함
 ev_charger.EV_CHARGER_API_KEY = ''
 calls.clear()
