@@ -873,11 +873,12 @@ def _apply_content(conn, head, content, based_on, keep_edits):
                  (merchant, content['card'], used_on, content['time'], category, based_on, head['id']))
 
 
-def _merge_target(conn, user_id, parsed, source, now):
-    """새 알림과 같은 결제인 대기 중 대표 알림 (같은 곳에서 온 알림이 이미 묶여 있으면 그 결제가 아님 — 커피 두 잔 따로 결제 등)"""
-    rows = conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND merged_into IS NULL AND discarded_at IS NULL AND sent_by IS NULL
+def _merge_target(conn, user_id, parsed, source, now, sent_by=None):
+    """새 알림과 같은 결제인 대기 중 대표 알림 (같은 곳에서 온 알림이 이미 묶여 있으면 그 결제가 아님 — 커피 두 잔 따로 결제 등).
+    sent_by: 그 사람이 바로 보내 준 결제 중에서 (가족카드 알림이 카드사 앱 + 문자로 두 번 올 때)"""
+    rows = conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND merged_into IS NULL AND discarded_at IS NULL AND sent_by IS ?
                            AND amount = ? AND is_cancel = ? AND created_at >= datetime(?, ?) ORDER BY created_at DESC, id DESC""",
-                        (user_id, parsed['amount'], 1 if parsed['cancel'] else 0, now, f'-{MERGE_MINUTES} minutes')).fetchall()
+                        (user_id, sent_by, parsed['amount'], 1 if parsed['cancel'] else 0, now, f'-{MERGE_MINUTES} minutes')).fetchall()
     for head in rows:
         sources = {head['source']} | {r['source'] for r in conn.execute("SELECT source FROM ledger_inbox WHERE merged_into = ?", (head['id'],))}
         if source not in sources:
@@ -904,7 +905,7 @@ def hook_key_valid(key):
 
 
 def receive_hook(key, text, app=''):
-    """연결 키로 온 알림 글. 결과: 'saved'·'merged'(같은 결제의 다른 알림과 묶음)·'discount'(카드 할인 알림, 카드 탭에만)·'ignored'(결제 알림 아님)·'duplicate'·'too_many',
+    """연결 키로 온 알림 글. 결과: 'saved'·'merged'(같은 결제의 다른 알림과 묶음)·'sent'(가족카드 알림이라 그 사람에게 바로 보냄)·'discount'(카드 할인 알림, 카드 탭에만)·'ignored'(결제 알림 아님)·'duplicate'·'too_many',
     모르는 키면 None"""
     found = receive_hook_detail(key, text, app)
     return found and found[0]
@@ -944,8 +945,12 @@ def receive_hook_detail(key, text, app=''):
             source, is_pay = _source(text, parsed, app)
             if not parsed['card'] and not is_pay and _card_of_source(source):
                 parsed['card'] = _card_of_source(source)    # 글에 카드 이름이 없는 카드사 앱 알림 ('(결제) 39,500원 …'): 보낸 앱 이름이 카드
-            head = _merge_target(conn, user_id, parsed, source, now)
-            if head:
+            owner = _notice_owner(conn, user_id, text)
+            head = None if owner else _merge_target(conn, user_id, parsed, source, now)
+            if owner:
+                forwarded = _forward_notice(conn, user_id, owner, text, parsed, source, now)
+                result = 'sent'
+            elif head:
                 notice_id = _store_notice(conn, user_id, text, parsed, source, head['id'])
                 # 카드사 알림이 뒤에 왔고 지금 대표 내용이 페이 알림이면 카드·시각을 카드사 것으로 (고친 가게·날짜·고른 분류는 그대로)
                 base = conn.execute("SELECT source FROM ledger_inbox WHERE id = ?", (_base_id(head),)).fetchone()
@@ -970,6 +975,21 @@ def receive_hook_detail(key, text, app=''):
         conn.execute("UPDATE ledger_hook_keys SET last_used = ?, last_status = ? WHERE user_id = ?", (now, result, user_id))
         if item:
             cards.sync_user(conn, user_id)
+        if result == 'sent':
+            cards.sync_user(conn, user_id)
+            cards.sync_user(conn, owner['id'])
+            me = conn.execute("SELECT name FROM ledger_users WHERE id = ?", (user_id,)).fetchone()
+    if result == 'sent' and forwarded:
+        # 받은 사람에게 '결제를 보냈어요', 나에게는 '○○님에게 보냈어요'만 (금액 인식 알림은 띄우지 않음: 앱은 'sent'를 '보냄'으로만 적음).
+        # 같은 결제의 두 번째 알림을 이미 보낸 결제에 묶었으면 알리지 않음
+        try:
+            import ledger_push
+            ledger_push.inbox_sent(me['name'] if me else '?', owner['id'], forwarded)
+            ledger_push.inbox_forwarded(owner['name'], user_id, forwarded)
+        except Exception:
+            pass
+        if forwarded['category_id'] is None and not forwarded['is_cancel']:
+            _ai_kick()
     if discount_id:
         cards.discount_push(user_id, discount_id)    # 할인 받음 알림 (내 휴대폰, 따로 스레드에서)
     if item and item['category'] is None and not item['cancel']:
@@ -980,6 +1000,37 @@ def receive_hook_detail(key, text, app=''):
         if perf:
             item['perf'] = perf
     return result, item
+
+
+def _notice_owner(conn, user_id, text):
+    """알림 속 가려진 이름('삼성가족0363승인 윤*지')이 나 아닌 다른 사람 한 명과만 맞으면 그 사람 {id, name}: 가족카드 알림이라
+    그 사람에게 바로 보냄. 글자 수·첫 글자·끝 글자가 같으면 맞음 ('윤*지' = 윤현지). 내 이름과도 맞거나 여럿이면 None"""
+    from ledger_parse import masked_names
+    masks = masked_names(text)
+    if not masks:
+        return None
+    hits = {}
+    for u in conn.execute("SELECT id, name FROM ledger_users WHERE status = 'approved'"):
+        name = u['name'] or ''
+        if any(len(name) == n + 2 and name[0] == first and name[-1] == last for first, n, last in masks):
+            hits[u['id']] = u
+    if user_id in hits or len(hits) != 1:
+        return None
+    return dict(next(iter(hits.values())))
+
+
+def _forward_notice(conn, user_id, to, text, parsed, source, now):
+    """가족카드 알림을 받는 순간 to의 대기함에 (sent_by = 나, '보내기'와 같음). 내 대기함에는 보낸 버린 알림으로 (되살릴 수 있음).
+    같은 결제의 다른 곳 알림(카드사 앱 + 문자)을 이미 보냈으면 그 결제에 묶음.
+    새로 보냈으면 받은 사람 쪽 결제(dict), 묶었으면 None"""
+    mine = _store_notice(conn, user_id, text, parsed, source)
+    conn.execute("UPDATE ledger_inbox SET discarded_at = ?, sent_to = ? WHERE id = ?", (now, to['id'], mine))
+    head = _merge_target(conn, to['id'], parsed, source, now, sent_by=user_id)
+    theirs = _store_notice(conn, to['id'], text, parsed, source, head['id'] if head else None)
+    conn.execute("UPDATE ledger_inbox SET sent_by = ? WHERE id = ?", (user_id, theirs))
+    if head:
+        return None
+    return dict(conn.execute("SELECT * FROM ledger_inbox WHERE id = ?", (theirs,)).fetchone())
 
 
 def _store_discount(conn, user_id, text, d, app_name, now):

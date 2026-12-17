@@ -169,6 +169,15 @@ def _merchant_pieces(text, card):
     return max(cands, key=lambda c: (len(re.findall(r'[가-힣A-Za-z]', c)) >= 2, len(c)))[:40]
 
 
+# 알림 속 가려진 받는 사람 이름 '윤*지'·'윤*지님' (가족카드 알림은 쓴 사람 이름)
+MASKED_NAME_RE = re.compile(r'(?<![가-힣*])([가-힣])(\*+)([가-힣])(?=님|[^가-힣*]|$)')
+
+
+def masked_names(text):
+    """가려진 이름들 [(첫 글자, 가린 글자 수, 끝 글자)] ('윤*지' → ('윤', 1, '지'))"""
+    return [(m.group(1), len(m.group(2)), m.group(3)) for m in MASKED_NAME_RE.finditer(text or '')]
+
+
 def parse(text, now=None):
     """결제 알림 글 → {amount, merchant, card, used_on, time, cancel} 또는 결제 알림이 아니면 None"""
     now = now or datetime.now()

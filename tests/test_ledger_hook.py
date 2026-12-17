@@ -338,8 +338,8 @@ assert reply['result'] == 'saved', reply
 for i in call('/api/ledger/inbox', cookie=user)[1]['items']:
     call('/api/ledger/inbox', {'action': 'discard', 'id': i['id']}, cookie=user)
 # 카드사 앱 알림과 같은 카드의 문자는 다른 곳 ('하나카드' + '하나카드 문자'): 묶음. 문자끼리 같은 금액은 따로
-HANA_APP = f'하나카드 승인 임*범님 12,300원 일시불 {md} 18:20 김밥천국'
-HANA_SMS = f'[Web발신]\n하나카드(1*2*)임*범님 {md} 18:20 일시불 12,300원 김밥천국 누적 300,000원'
+HANA_APP = f'하나카드 승인 홍*동님 12,300원 일시불 {md} 18:20 김밥천국'
+HANA_SMS = f'[Web발신]\n하나카드(1*2*)홍*동님 {md} 18:20 일시불 12,300원 김밥천국 누적 300,000원'
 assert call(hook, {'text': HANA_APP, 'app': '하나카드'})[1]['result'] == 'saved'
 reply = call(hook, {'text': HANA_SMS, 'app': '메시지'})[1]
 assert reply['result'] == 'merged' and reply['item']['card'] == '하나카드' and reply['item']['sources'] == ['하나카드', '하나카드 문자'], reply

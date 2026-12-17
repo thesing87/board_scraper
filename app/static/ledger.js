@@ -2117,7 +2117,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (!st.data) return;
         renderAppConnect();
         const h = st.hook;
-        const statusText = { saved: '정상', ignored: '결제 알림이 아니라 넘김', duplicate: '같은 알림이 또 와서 넘김', too_many: '너무 많이 와서 넘김' };
+        const statusText = { saved: '정상', ignored: '결제 알림이 아니라 넘김', duplicate: '같은 알림이 또 와서 넘김', too_many: '너무 많이 와서 넘김', sent: '가족카드 결제라 바로 보냄', merged: '같은 결제로 묶음' };
         $('hook-state').textContent = !h ? '아직 연결 주소를 만들지 않았어요.'
             : `연결 주소 만든 때 ${h.created_at.slice(5, 16)} (…${h.hint}) · ${h.last_used ? `마지막으로 받은 알림 ${h.last_used.slice(5, 16)} · ${statusText[h.last_status] || h.last_status}` : '아직 받은 알림 없음'}`;
         $('hook-create').textContent = h ? '연결 주소 새로 만들기' : '연결 주소 만들기';
