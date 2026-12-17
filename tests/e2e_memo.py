@@ -177,6 +177,36 @@ try:
     click('#home-card'); time.sleep(.1)
     assert js("return localStorage.getItem('home_memo_hidden')") == '1'
     click('#home-card')
+    # ---- 다른 앱의 '공유하기'(앱 1.57): 글·사진으로 새 메모 작성 창을 채워 엶 (사진은 앱이 /__yeye_share/로 내줌 → 여기선 blob 주소로)
+    click('#mnav [data-mv="list"]'); time.sleep(.4)
+    d.execute_async_script("""const done = arguments[arguments.length - 1];
+        const mk = (w, h, type) => new Promise(r => { const c = document.createElement('canvas'); c.width = w; c.height = h;
+            const g = c.getContext('2d'); g.fillStyle = '#a36'; g.fillRect(0, 0, w, h); c.toBlob(r, type); });
+        Promise.all([mk(500, 250, 'image/png'), mk(250, 125, 'image/jpeg')]).then(blobs => {
+            // 앱(shouldInterceptRequest)이 하는 일: 같은 사이트 /__yeye_share/<번호>/… 에 받은 사진을 내줌
+            const real = window.fetch;
+            window.fetch = (u, o) => { const m = /^\\/__yeye_share\\/(\\d+)\\//.exec(u); return m ? Promise.resolve(new Response(blobs[m[1]])) : real(u, o); };
+            window.appShareMemo({ text: '공유한 글\\nhttps://example.com/a', more: 1, photos: [
+                { url: '/__yeye_share/0/1_0.png', name: '공유.png', type: 'image/png' },
+                { url: '/__yeye_share/1/1_0.yeyeview.jpg', name: '공유.png.yeyeview.jpg', type: 'image/jpeg' }] });
+            setTimeout(done, 1800); });""")
+    assert vis('sheet-wrap') and txt('sh-title') == '새 메모'
+    assert js("return document.getElementById('sh-body').value") == '공유한 글\nhttps://example.com/a'
+    assert js("return document.querySelectorAll('#sh-photos .ph-wrap').length") == 1, txt('photo-msg')
+    assert '4장까지' in txt('photo-msg'), txt('photo-msg')   # 앱이 다 넘기지 못한 사진이 있음
+    click('#sh-save'); time.sleep(2)
+    with storage._db() as conn:
+        r = conn.execute("SELECT id, body FROM memos ORDER BY id DESC LIMIT 1").fetchone()
+        p = conn.execute("SELECT orig_name, orig_type FROM memo_photos WHERE memo_id = ?", (r['id'],)).fetchone()
+    assert r['body'] == '공유한 글\nhttps://example.com/a' and p and p['orig_name'] == '공유.png' and p['orig_type'] == 'image/png', (dict(r), dict(p or {}))
+    # 쓰던 새 글 메모가 열려 있으면 거기에 덧붙임
+    js("history.replaceState(null, '', location.pathname); window.dispatchEvent(new PopStateEvent('popstate'))"); time.sleep(.4)
+    click('#add-btn'); time.sleep(.3)
+    js("document.getElementById('sh-body').value = '쓰던 것'")
+    assert js("return window.appShareMemo({ text: '더한 것', photos: [] })") is True
+    time.sleep(.3)
+    assert js("return document.getElementById('sh-body').value") == '쓰던 것\n더한 것'
+    assert js('return window.ledgerBack()') is True and not vis('sheet-wrap')
     print('MEMO PAGE OK')
 
     # ---- 앱 안 (YeYe홈 1.37 흉내): 메모 알림 세 가지, 안 읽은 수를 앱에 알림, 알림을 누르면 그 메모

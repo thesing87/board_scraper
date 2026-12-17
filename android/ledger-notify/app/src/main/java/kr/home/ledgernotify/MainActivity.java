@@ -32,6 +32,11 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+
 /**
  * 첫 화면 (YeYe홈): 아래쪽 탭으로 홈(/yeye/, 근무표·가계부 요약)·가계부(/ledger/)·근무표(/duty/) 웹 페이지를 오감.
  * 탭마다 웹 화면을 따로 둬서 오가도 보던 곳이 그대로. 앱을 열면 홈부터 (알림을 누르면 가계부, 근무표 위젯을 누르면 근무표).
@@ -42,6 +47,7 @@ import android.widget.Toast;
  * 1.36부터: 네 번째 탭 '게임'(/games/ 게임 목록, 스도쿠도 이 탭 안에서). 기록은 그 휴대폰에만 (로그인 없음)
  * 1.37부터: 근무표와 게임 사이에 '메모' 탭(/memo/). 안 읽은 메모 수를 탭에 빨간 수로 (페이지가 setMemoBadge),
  * 메모 알림을 누르면 메모 탭에서 그 메모 (window.appOpenMemo)
+ * 1.57부터: 다른 앱의 '공유하기' → 메모 탭의 새 메모 작성 창을 채워 엶 (ShareActivity → window.appShareMemo, 사진은 /__yeye_share/)
  * 1.38부터: 메모를 이 휴대폰 알림바에 고정 (BarMemos, 페이지가 setBarPin·barPinned·refreshBar). 앱을 열 때 다시 띄우고 새로 읽음
  * 1.48부터: 알림바 고정이 모두에게 (서버의 메모 bar, 페이지가 barShared로 알아봄)
  * 1.40부터: 홈과 가계부 사이에 '주식' 탭(/stocks/). 가계부 관리자로 로그인했을 때만 보임 (홈 페이지가 setStocksTab으로 알려 줌,
@@ -112,9 +118,10 @@ public class MainActivity extends Activity implements Updater.Host {
         openInbox = getIntent().getBooleanExtra(Notifier.EXTRA_INBOX, false);
         takeDutyDay(getIntent());
         takeMemo(getIntent());
+        boolean shared = takeShare(getIntent());
         // 홈부터 (금액 인식 알림·가계부 변경 알림을 눌러 열면 가계부, 근무표 위젯·근무표 변경 알림을 눌러 열면 근무표, 메모 알림이면 메모)
         selectTab(openInbox || isLedgerPush(getIntent()) ? TAB_LEDGER : isDutyPush(getIntent()) ? TAB_DUTY
-                : isMemoPush(getIntent()) ? TAB_MEMO : getIntent().getIntExtra(EXTRA_TAB, TAB_HOME));
+                : isMemoPush(getIntent()) || shared ? TAB_MEMO : getIntent().getIntExtra(EXTRA_TAB, TAB_HOME));
         DutyPush.ensureChannel(this);
         // 노래 재생 컨트롤러의 단추 → 노래 탭 페이지
         KaraokePlayer.listener = (cmd, arg) -> ui.post(() -> webs[TAB_SONG].evaluateJavascript(
@@ -161,6 +168,82 @@ public class MainActivity extends Activity implements Updater.Host {
         webs[TAB_MEMO].evaluateJavascript(js, null);
     }
 
+    /** 다른 앱의 '공유하기'로 받은 글·사진 (1.57부터, ShareActivity가 넘김). 메모 화면이 받을 때까지 둠 (로그인 전이면 로그인 뒤에) */
+    private JSONObject shareToOpen;
+    /** 메모 화면이 /__yeye_share/<번호>로 받아 가는 사진 파일 (캐시의 share_in) */
+    private volatile File[] shareFiles = new File[0];
+    private volatile String[] shareTypes = new String[0];
+    private int shareTries;
+
+    private boolean takeShare(Intent i) {
+        if (!i.getBooleanExtra(ShareActivity.EXTRA_SHARE, false)) return false;
+        String text = i.getStringExtra(ShareActivity.EXTRA_TEXT);
+        String raw = i.getStringExtra(ShareActivity.EXTRA_FILES);
+        int more = i.getIntExtra(ShareActivity.EXTRA_MORE, 0);
+        i.removeExtra(ShareActivity.EXTRA_SHARE);
+        i.removeExtra(ShareActivity.EXTRA_FILES);
+        try {
+            File dir = new File(getCacheDir(), ShareActivity.DIR);
+            JSONArray in = new JSONArray(raw == null ? "[]" : raw), photos = new JSONArray();
+            java.util.List<File> files = new java.util.ArrayList<>();
+            java.util.List<String> types = new java.util.ArrayList<>();
+            for (int k = 0; k < in.length() && files.size() < 2 * ShareActivity.PHOTO_MAX; k++) {
+                JSONObject o = in.getJSONObject(k);
+                String f = o.optString("f"), t = o.optString("t");
+                // ShareActivity가 만든 이름·형식만 (밖에서 이 화면을 직접 불러 다른 파일을 가리키지 못하게)
+                if (!f.matches("\\d{1,15}_\\d(\\.yeyeview\\.jpg|\\.[a-z0-9]{1,5})") || !t.matches("image/[a-z0-9.+-]{1,40}")) continue;
+                File file = new File(dir, f);
+                if (!file.isFile()) continue;
+                photos.put(new JSONObject().put("url", "/__yeye_share/" + files.size() + "/" + Uri.encode(f))
+                        .put("name", o.optString("n", f)).put("type", t));
+                files.add(file);
+                types.add(t);
+            }
+            shareFiles = files.toArray(new File[0]);
+            shareTypes = types.toArray(new String[0]);
+            String body = text == null ? "" : text;
+            if (body.length() > ShareActivity.TEXT_MAX) body = body.substring(0, ShareActivity.TEXT_MAX);
+            if (body.isEmpty() && photos.length() == 0) return false;
+            shareToOpen = new JSONObject().put("text", body).put("photos", photos).put("more", Math.max(0, more));
+            shareTries = 0;
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 메모 화면에 새 메모 작성 창을 채워 열게 함. 화면이 아직 준비 전(로그인 화면 등)이면 다음에 다 읽었을 때 다시 */
+    private void deliverShare() {
+        if (shareToOpen == null) return;
+        String js = "(function(){if(!window.appShareMemo)return false;window.appShareMemo(" + shareToOpen + ");return true;})()";
+        webs[TAB_MEMO].evaluateJavascript(js, r -> {
+            if ("true".equals(r)) { shareToOpen = null; return; }
+            if (++shareTries < 10) ui.postDelayed(this::deliverShare, 500);
+        });
+    }
+
+    /** 메모 화면이 받아 가는 공유 사진 (같은 사이트 주소 /__yeye_share/<번호>/<이름>) */
+    private android.webkit.WebResourceResponse shareResponse(WebView view, WebResourceRequest req) {
+        if (view != webs[TAB_MEMO] || !"GET".equals(req.getMethod())) return null;
+        Uri u = req.getUrl();
+        String path = u.getPath();
+        if (path == null || !path.startsWith("/__yeye_share/") || loadedSite.isEmpty()
+                || !Store.origin(u.toString()).equals(Store.origin(loadedSite))) return null;
+        java.util.List<String> seg = u.getPathSegments();
+        File[] files = shareFiles;
+        String[] types = shareTypes;
+        int k = seg.size() >= 2 && seg.get(1).matches("\\d{1,2}") ? Integer.parseInt(seg.get(1)) : -1;
+        try {
+            if (k < 0 || k >= files.length) throw new java.io.FileNotFoundException();
+            return new android.webkit.WebResourceResponse(types[k], null, new java.io.FileInputStream(files[k]));
+        } catch (Exception e) {
+            android.webkit.WebResourceResponse r = new android.webkit.WebResourceResponse("text/plain", "utf-8",
+                    new java.io.ByteArrayInputStream(new byte[0]));
+            r.setStatusCodeAndReasonPhrase(404, "Not Found");
+            return r;
+        }
+    }
+
     /** 가계부 변경 알림을 누름 (1.14부터) */
     private static boolean isLedgerPush(Intent i) {
         return DutyPush.KIND_LEDGER.equals(i.getStringExtra(DutyPush.EXTRA_KIND));
@@ -180,6 +263,9 @@ public class MainActivity extends Activity implements Updater.Host {
         } else if (isDutyPush(intent)) {
             selectTab(TAB_DUTY);
             webs[TAB_DUTY].reload();
+        } else if (takeShare(intent)) {
+            selectTab(TAB_MEMO);
+            if (memoLoaded) deliverShare();
         } else if (isMemoPush(intent)) {
             takeMemo(intent);
             selectTab(TAB_MEMO);
@@ -882,6 +968,11 @@ public class MainActivity extends Activity implements Updater.Host {
         }
 
         @Override
+        public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+            return shareResponse(view, req);
+        }
+
+        @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             pageOrigin = Store.origin(url);
         }
@@ -900,6 +991,8 @@ public class MainActivity extends Activity implements Updater.Host {
             if (view == webs[TAB_MEMO]) {
                 memoLoaded = true;
                 openMemo();
+                shareTries = 0;
+                deliverShare();
             }
         }
 

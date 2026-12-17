@@ -111,6 +111,7 @@
         handleOpenParam();
         render();
         if (st.view === 'past') loadPast();
+        takeShared();
     }
     async function loadPast() {
         const { status, data } = await req('/api/ledger/memo?view=past');
@@ -841,8 +842,13 @@
     });
     const sizeOf = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`;
     $('photo-file').addEventListener('change', () => {
-        const picked = PhotoKit.group([...$('photo-file').files]);
+        const files = [...$('photo-file').files];
         $('photo-file').value = '';
+        addPhotos(files);
+    });
+    // 고른 사진(앱이 붙인 미리보기 포함)을 작성 창에. more: 앱이 공유로 받았지만 넘기지 않은 사진 수
+    function addPhotos(files, more = 0) {
+        const picked = PhotoKit.group(files);
         const ed = st.edit;
         if (!picked.length || !ed) return;
         const room = PHOTO_MAX - ed.photos.length;
@@ -850,7 +856,7 @@
         ed.photos.push(...slots);
         renderSheetPhotos();
         $('photo-msg').textContent = slots.length ? '사진 준비 중…' : '';
-        let note = picked.length > room ? `사진은 ${PHOTO_MAX}장까지 붙일 수 있어요.` : '';
+        let note = picked.length > room || more > 0 ? `사진은 ${PHOTO_MAX}장까지 붙일 수 있어요.` : '';
         ed.busyPhotos = (async () => {
             for (const slot of slots) {
                 const f = slot.src.file;
@@ -866,7 +872,41 @@
             }
             if (st.edit === ed) $('photo-msg').textContent = note;
         })();
-    });
+    }
+
+    // ---------- 다른 앱의 '공유하기' → 메모 (YeYe홈 1.57부터): 받은 글·사진으로 새 메모 작성 창을 채워 엶. 저장은 사람이
+    //   info = {text, photos: [{url, name, type}], more}. 사진 url은 앱이 내주는 같은 사이트 주소(/__yeye_share/…)
+    //   로그인 전이면 들고 있다가 로그인 뒤(load)에
+    let sharedIn = null;
+    window.appShareMemo = info => {
+        sharedIn = info || null;
+        if (st.me && st.data) takeShared();
+        return true;
+    };
+    async function takeShared() {
+        const info = sharedIn;
+        sharedIn = null;
+        if (!info) return;
+        if (!(st.edit && !st.edit.id && st.edit.kind === 'text')) { closeSheet(true); openSheet(null); }   // 쓰던 새 글 메모가 있으면 거기에 덧붙임
+        const ed = st.edit;
+        const box = $('sh-body'), text = String(info.text || '').trim();
+        if (text) box.value = ((box.value.trim() ? box.value.trimEnd() + '\n' : '') + text).slice(0, box.maxLength > 0 ? box.maxLength : 2000);
+        const list = Array.isArray(info.photos) ? info.photos : [];
+        if (!list.length) return;
+        $('photo-msg').textContent = '사진 준비 중…';
+        const files = [];
+        for (const p of list) {
+            try {
+                const r = await fetch(p.url, { credentials: 'same-origin' });
+                if (!r.ok) continue;
+                const blob = await r.blob();
+                files.push(new File([blob], p.name || 'photo.jpg', { type: p.type || blob.type || 'image/jpeg' }));
+            } catch (err) { /* 못 받은 사진은 뺌 */ }
+        }
+        if (st.edit !== ed) return;
+        if (!files.length) { $('photo-msg').textContent = '공유한 사진을 열 수 없어요. 사진 단추로 다시 골라 주세요.'; return; }
+        addPhotos(files, Number(info.more) || 0);
+    }
     // 앱(YeYe홈)이 사진을 넘긴 뒤 다시 그림
     window.appPhotosArrived = () => { if (st.edit) renderSheetPhotos(); };
 

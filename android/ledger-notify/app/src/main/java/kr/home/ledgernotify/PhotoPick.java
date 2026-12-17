@@ -71,19 +71,28 @@ final class PhotoPick {
         for (int k = 0; k < in.size(); k++) {
             Uri u = in.get(k);
             out.add(u);
-            try {
-                Bitmap b = decode(c, u);
-                if (b == null) continue;
-                File f = new File(dir, now + "_" + k + PREVIEW_SUFFIX);
-                try (OutputStream os = new FileOutputStream(f)) {
-                    if (b.compress(Bitmap.CompressFormat.JPEG, 88, os)) out.add(PhotoProvider.uriFor(c, f));
-                }
-                b.recycle();
-            } catch (Exception | OutOfMemoryError e) {
-                // 원본만 넘김
-            }
+            File f = new File(dir, now + "_" + k + PREVIEW_SUFFIX);
+            if (writePreview(c, u, f)) out.add(PhotoProvider.uriFor(c, f));
         }
         return out.toArray(new Uri[0]);
+    }
+
+    /** 사진 u의 미리보기 JPEG(긴 쪽 MAX_SIDE px)를 f에. 못 열면 false (원본만 넘김). 일하는 스레드에서 부름 */
+    static boolean writePreview(Context c, Uri u, File f) {
+        try {
+            Bitmap b = decode(c, u);
+            if (b == null) return false;
+            boolean ok;
+            try (OutputStream os = new FileOutputStream(f)) {
+                ok = b.compress(Bitmap.CompressFormat.JPEG, 88, os);
+            }
+            b.recycle();
+            if (!ok) f.delete();
+            return ok;
+        } catch (Exception | OutOfMemoryError e) {
+            f.delete();
+            return false;
+        }
     }
 
     private static Bitmap decode(Context c, Uri u) throws Exception {

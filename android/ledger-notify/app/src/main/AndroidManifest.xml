@@ -44,6 +44,29 @@
             </intent-filter>
         </activity>
 
+        <!-- 휴대폰의 '공유하기' → 메모 (1.57부터): 글·링크·사진을 받아 메모 탭의 새 메모 작성 창을 채워 엶. 보이지 않고 바로 닫힘 -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:label="YeYe홈 메모"
+            android:icon="@mipmap/ic_launcher"
+            android:taskAffinity="kr.home.ledgernotify.share"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
         <!-- 설정: 가계부 주소·권한·연결 주소·앱별 끄기·최근 보낸 알림 -->
         <activity
             android:name=".SettingsActivity"
