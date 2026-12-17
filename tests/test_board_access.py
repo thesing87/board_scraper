@@ -1,0 +1,164 @@
+"""키워드 게시판 손님: 가입 요청 → 관리자 허락 → 허락받은 게시판만.
+로그인 전에는 게시판 API가 데이터를 주지 않고(401), 손님은 고른 게시판의 글만 받으며(다른 게시판은 403·빈 목록),
+읽음·보관은 남기지 않음. 관리자는 관리자 로그인 키 쿠키로 모든 게시판. 허락 취소·거절·게시판 바꾸기도 서버에서 바로 반영"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import ROOT
+import tempfile, threading, json, socket, urllib.request, urllib.error
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
+for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
+    os.environ[name] = ''
+import storage, web_server, board_access
+
+def make_post(pid, title):
+    return {'id': pid, 'title': title, 'author': 'a', 'date': 'd', 'views': '1', 'votes': '3', 'comment_count': '1',
+            'link': '/' + pid, 'content': [], 'videos': [], 'comments': []}
+
+storage.init_db()
+g_car, _ = storage.save_group(None, '캐스퍼', [{'board': 'car', 'keyword': '캐스퍼'}])
+g_sec, _ = storage.save_group(None, '비밀', [{'board': 'car', 'keyword': '비밀'}])
+fid = storage.save_folder(None, '묶음')
+storage.arrange_group(g_car, fid, None)
+storage.arrange_group(g_sec, fid, None)
+storage.save_keyword_post('car', '캐스퍼', make_post('901', '캐스퍼 글'), is_new=True)
+storage.save_keyword_post('car', '비밀', make_post('902', '비밀 글'), is_new=True)
+
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+def call(method, path, body=None, cookie=None, headers=None):
+    h = {'Content-Type': 'application/json', **(headers or {})}
+    if cookie:
+        h['Cookie'] = cookie
+    req = urllib.request.Request(f'http://127.0.0.1:{port}{path}', method=method, headers=h,
+                                 data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req) as res:
+            return res.status, json.load(res), res.headers.get('Set-Cookie') or ''
+    except urllib.error.HTTPError as e:
+        return e.code, json.load(e), e.headers.get('Set-Cookie') or ''
+
+def get(path, cookie=None, headers=None):
+    code, body, _ = call('GET', path, cookie=cookie, headers=headers)
+    return code, body
+
+def cookie_of(set_cookie):
+    return set_cookie.split(';', 1)[0]
+
+BOARD_PATHS = ['/api/state', '/api/posts', f'/api/posts?group={g_car}', '/api/popular?days=7', '/api/stats?days=7',
+               '/api/dashboard', '/api/locate?id=901', '/api/posts?ids=901,902']
+
+# 1) 로그인 전에는 게시판 API가 아무것도 주지 않음 (사진도), 읽음·보관도 못 함
+for path in BOARD_PATHS + ['/api/status', '/api/fm-links', '/images/dc-x.jpg']:
+    code, body = (get(path) if not path.startswith('/images/') else (None, None))
+    if path.startswith('/images/'):
+        try:
+            urllib.request.urlopen(f'http://127.0.0.1:{port}{path}')
+            raise AssertionError('사진이 열림')
+        except urllib.error.HTTPError as e:
+            assert e.code == 401, (path, e.code)
+        continue
+    assert code == 401 and not body['success'] and 'groups' not in body and 'posts' not in body, (path, code, body)
+assert call('POST', '/api/read', {'ids': ['901']})[0] == 401
+assert call('POST', '/api/saved', {'id': '901', 'saved': True})[0] == 401
+assert call('POST', '/api/read-all', {'kind': 'unread'})[0] == 401
+assert call('POST', '/api/board/session', {'action': 'me'})[1]['role'] is None
+print('LOCKED OK')
+
+# 2) 관리자: 로그인하면 쿠키를 받아 모든 게시판. 머리글로 로그인 키를 보내도 됨 (FM키워드 줄)
+code, body, set_cookie = call('POST', '/api/login', {'password': 'Secr3t!'})
+assert code == 200 and 'board_session=' in set_cookie and 'HttpOnly' in set_cookie, set_cookie
+admin = cookie_of(set_cookie)
+code, state = get('/api/state', admin)
+assert code == 200 and {g['name'] for g in state['groups']} == {'캐스퍼', '비밀'} and not state.get('guest')
+assert {p['id'] for p in get('/api/posts', admin)[1]['posts']} == {'901', '902'}
+assert get('/api/state', headers={'X-Admin-Token': body['token']})[0] == 200
+assert get('/api/status', admin)[0] == 200
+assert call('POST', '/api/board/session', {'action': 'me'}, admin)[1]['role'] == 'admin'
+print('ADMIN OK')
+
+# 3) 가입 요청: 허락 전에는 로그인 못 함. 같은 이름은 다시 요청 못 함
+assert call('POST', '/api/board/session', {'action': 'signup', 'name': '손님', 'password': 'pw12'})[0] == 200
+assert call('POST', '/api/board/session', {'action': 'signup', 'name': ' 손님 ', 'password': 'pw12'})[0] == 400
+assert call('POST', '/api/board/session', {'action': 'signup', 'name': '짧은', 'password': 'pw'})[0] == 400
+code, body, _ = call('POST', '/api/board/session', {'action': 'login', 'name': '손님', 'password': 'pw12'})
+assert code == 403 and '허락' in body['message'], (code, body)
+
+# 관리 패널: 관리자 암호(로그인 키) 없이는 목록도 못 봄
+assert call('POST', '/api/board/users', {'action': 'list'})[0] == 401
+code, people, _ = call('POST', '/api/board/users', {'action': 'list', 'password': 'Secr3t!'})
+assert code == 200 and [p['name'] for p in people['pending']] == ['손님'] and people['members'] == []
+assert {g['name'] for g in people['groups']} == {'캐스퍼', '비밀'}
+uid = people['pending'][0]['id']
+# 없는 게시판은 고를 수 없음
+assert call('POST', '/api/board/users', {'action': 'approve', 'user_id': uid, 'groups': [9999], 'password': 'Secr3t!'})[0] == 400
+code, people, _ = call('POST', '/api/board/users', {'action': 'approve', 'user_id': uid, 'groups': [g_car], 'password': 'Secr3t!'})
+assert code == 200 and people['pending'] == [] and people['members'][0]['groups'] == [g_car], people
+print('SIGNUP OK')
+
+# 4) 손님: 허락받은 게시판(캐스퍼)의 글만
+assert call('POST', '/api/board/session', {'action': 'login', 'name': '손님', 'password': 'wrong'})[0] == 401
+code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'name': '손님', 'password': 'pw12'})
+assert code == 200 and body['groups'] == [g_car]
+guest = cookie_of(set_cookie)
+me = call('POST', '/api/board/session', {'action': 'me'}, guest)[1]
+assert me['role'] == 'member' and me['name'] == '손님' and me['groups'] == [g_car]
+code, state = get('/api/state', guest)
+assert code == 200 and state['guest'] and [g['name'] for g in state['groups']] == ['캐스퍼'], state['groups']
+assert state['all']['total'] == 1 and state['boards'] == [] and state['all']['unread_ids'] == []
+assert [f['total'] for f in state['folders']] == [1]
+assert [p['id'] for p in get('/api/posts', guest)[1]['posts']] == ['901']
+assert [p['id'] for p in get(f'/api/posts?folder={fid}', guest)[1]['posts']] == ['901']
+assert [p['id'] for p in get('/api/posts?q=%EA%B8%80', guest)[1]['posts']] == ['901']        # 검색도 허락받은 게시판 안에서만
+assert get(f'/api/posts?group={g_sec}', guest)[0] == 403
+assert get(f'/api/popular?days=7&group={g_sec}', guest)[0] == 403
+assert [p['id'] for p in get('/api/posts?ids=901,902', guest)[1]['posts']] == ['901']
+assert [g['name'] for g in get('/api/popular?days=7', guest)[1]['groups']] == ['캐스퍼']
+stats = get('/api/stats?days=7', guest)[1]
+assert stats['total'] == 1 and [g['name'] for g in stats['groups']] == ['캐스퍼']
+dash = get('/api/dashboard', guest)[1]
+assert [p['id'] for p in dash['recent']] == ['901'] and dash['today_count'] == 1
+assert get('/api/locate?id=902', guest)[0] == 404 and get('/api/locate?id=901', guest)[1]['group'] == g_car
+for path in ['/api/status', '/api/fm-links', '/api/fm-found?group=1', '/api/posts?fm_saved=1']:
+    assert get(path, guest)[0] == 403, path
+print('GUEST FILTER OK')
+
+# 5) 손님은 보기만: 읽음은 남지 않고 보관은 못 함
+assert call('POST', '/api/read', {'ids': ['901']}, guest)[1] == {'success': True, 'count': 0}
+assert call('POST', '/api/saved', {'id': '901', 'saved': True}, guest)[0] == 403
+assert get('/api/state', admin)[1]['all']['unread_count'] == 2      # 관리자의 안 읽은 글은 그대로
+assert get('/api/posts?saved_only=1', guest)[1]['posts'] == []
+print('READ ONLY OK')
+
+# 6) 볼 수 있는 게시판을 바꾸면 바로 반영, 허락 취소하면 로그인이 끊김
+call('POST', '/api/board/users', {'action': 'groups', 'user_id': uid, 'groups': [g_sec], 'password': 'Secr3t!'})
+assert [p['id'] for p in get('/api/posts', guest)[1]['posts']] == ['902']
+call('POST', '/api/board/users', {'action': 'groups', 'user_id': uid, 'groups': [], 'password': 'Secr3t!'})
+assert get('/api/posts', guest)[1]['posts'] == [] and get('/api/state', guest)[1]['groups'] == []
+code, people, _ = call('POST', '/api/board/users', {'action': 'revoke', 'user_id': uid, 'password': 'Secr3t!'})
+assert code == 200 and [p['name'] for p in people['pending']] == ['손님']
+assert get('/api/state', guest)[0] == 401
+code, people, _ = call('POST', '/api/board/users', {'action': 'reject', 'user_id': uid, 'password': 'Secr3t!'})
+assert code == 200 and people['pending'] == [] and people['members'] == []
+print('REVOKE OK')
+
+# 7) 게시판을 지우면 그 허락도 지워짐, 로그아웃하면 쿠키가 지워짐
+board_access.signup('둘째', 'pw34')
+uid2 = board_access.people()['pending'][0]['id']
+board_access.approve(uid2, [g_car, g_sec])
+storage.delete_group(g_sec)
+assert board_access.people()['members'][0]['groups'] == [g_car]
+code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'name': '둘째', 'password': 'pw34'})
+second = cookie_of(set_cookie)
+code, body, set_cookie = call('POST', '/api/board/session', {'action': 'logout'}, second)
+assert code == 200 and 'Max-Age=0' in set_cookie
+assert get('/api/state', second)[0] == 401
+print('CLEANUP OK')
+
+# 8) 관리자 암호가 없으면(관리 기능 꺼짐) 막을 수 없으니 예전처럼 누구나
+web_server.ADMIN_API_ENABLED = False
+assert get('/api/state')[0] == 200
+print('OPEN WITHOUT ADMIN PASSWORD OK')

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM키워드 줄 (키워드 모니터)
 // @namespace    keyword-monitor
-// @version      1.11.2
+// @version      1.12.0
 // @description  에펨코리아 화면에 키워드 모니터의 FM키워드 줄을 붙임. 키워드를 누르면 같은 탭에서 그 검색으로 (PC는 위, 휴대폰은 아래)
 // @match        https://fmkorea.com/*
 // @match        https://*.fmkorea.com/*
@@ -58,12 +58,19 @@
     // (칩에 '새 N+'. 마지막으로 읽은 곳이 보이는 쪽을 보거나 '모두 읽음'을 누르면 지움. 이 기기에만)
     const KEY_MORE = 'fm_bar_more';
 
+    // 키워드 게시판은 관리자만 볼 수 있어, 기억한 관리자 비밀번호를 머리글로 함께 보냄 (1.12.0)
+    function authHeaders(body) {
+        const headers = body ? { 'Content-Type': 'application/json' } : {};
+        const pwd = GM_getValue(KEY_PWD, '');
+        if (pwd) headers['X-Admin-Token'] = pwd;
+        return headers;
+    }
     // 응답 코드와 내용을 그대로 (실패 이유를 보여 줄 때)
     function requestRaw(method, path, body) {
         return new Promise(resolve => {
             GM_xmlhttpRequest({
                 method, url: SITE + path, data: body ? JSON.stringify(body) : undefined,
-                headers: body ? { 'Content-Type': 'application/json' } : {}, timeout: 15000,
+                headers: authHeaders(body), timeout: 15000,
                 onload: res => { let data = {}; try { data = JSON.parse(res.responseText); } catch (e) { /* 내용 없음 */ } resolve({ status: res.status, data }); },
                 onerror: () => resolve({ status: 0, data: {} }), ontimeout: () => resolve({ status: 0, data: {} }),
             });
@@ -73,7 +80,7 @@
         return new Promise((resolve, reject) => {
             GM_xmlhttpRequest({
                 method, url: SITE + path, data: body ? JSON.stringify(body) : undefined,
-                headers: body ? { 'Content-Type': 'application/json' } : {}, timeout: 15000,
+                headers: authHeaders(body), timeout: 15000,
                 onload: res => {
                     if (res.status !== 200) { reject(new Error(res.status)); return; }
                     try { resolve(JSON.parse(res.responseText)); } catch (e) { reject(e); }
@@ -939,6 +946,7 @@
         GM_setValue(KEY_TRAIL, { board: '', keyword: `${g.name} 모아보기`, collect: g.id, url: location.href, at: Date.now(), posts });
     }
 
+    const LOGIN_NEEDED = '__login__';
     function render(message) {
         try { renderBar(message); } catch (err) { reportError('render', err); }
     }
@@ -946,7 +954,11 @@
         const folded = GM_getValue(KEY_FOLDED, false);
         const place = MOBILE ? 'bottom' : 'top';
         let html;
-        if (message) {
+        if (message === LOGIN_NEEDED) {
+            // 키워드 모니터가 관리자 비밀번호를 물음: 넣으면 기억하고 다시 받음
+            html = `<div class="bar ${place}"><span class="title">FM키워드</span> <span class="msg">키워드 모니터 관리자 비밀번호가 필요해요</span>
+                <input type="password" data-loginpwd placeholder="관리자 비밀번호" autocomplete="off"> <button class="add" data-login>확인</button></div>`;
+        } else if (message) {
             html = `<div class="bar ${place}"><span class="title">FM키워드</span> <span class="msg">${esc(message)}</span></div>`;
         } else if (folded) {
             html = `<div class="bar ${place} mini" data-unfold>FM키워드 ${MOBILE ? '▴' : '▾'}</div>`;
@@ -1062,6 +1074,7 @@
             if (link) openLink(group, link);
             return;
         }
+        if (e.target.closest('[data-login]')) { saveLoginPwd(); return; }
         if (e.target.closest('[data-next]')) { goNext(); return; }
         const seq = e.target.closest('[data-seq]');
         if (seq) { goSeq(Number(seq.dataset.seq)); return; }
@@ -1143,7 +1156,18 @@
         if (e.target.matches('[data-addpwd]')) typedPwd = e.target.value;
         if (e.target.matches('[data-arcpwd]')) archivePwd = e.target.value;
     });
-    root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-arcpwd]')) doArchive(); });
+    root.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && e.target.matches('[data-arcpwd]')) doArchive();
+        if (e.key === 'Enter' && e.target.matches('[data-loginpwd]')) saveLoginPwd();
+    });
+    function saveLoginPwd() {
+        const input = root.querySelector('[data-loginpwd]');
+        const pwd = input ? input.value.trim() : '';
+        if (!pwd) { if (input) input.focus(); return; }
+        GM_setValue(KEY_PWD, pwd);
+        cachedJson = '';
+        refresh();
+    }
 
     // 휴대폰: 아래로 스크롤하면 줄이 내려가 숨고, 위로 올리거나 맨 위·맨 아래에 닿으면 다시 보임 (10px 안의 떨림은 무시)
     if (!MOBILE) {
@@ -1392,7 +1416,10 @@
             mergeCollect();
             if (!groups.length) render('등록한 키워드가 없습니다');
             else { render(); if (marked) markNewPosts(); else tryMark(); }
-        }, () => { if (!groups.length) render('키워드 모니터에 연결하지 못했습니다'); });
+        }, err => {
+            if (err && err.message === '401') { groups = []; render(LOGIN_NEEDED); return; }
+            if (!groups.length) render('키워드 모니터에 연결하지 못했습니다');
+        });
     }
     flushPending();
     refresh();

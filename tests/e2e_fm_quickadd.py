@@ -4,6 +4,7 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
+from common import board_admin
 import tempfile, threading, time, socket, urllib.request
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
@@ -25,10 +26,11 @@ with socket.socket() as s:
     port = s.getsockname()[1]
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
 BASE = f'http://127.0.0.1:{port}'
 with urllib.request.urlopen(BASE + '/fm-keywords.user.js') as r:
     script = r.read().decode('utf-8')
-assert '// @version      1.11.2' in script
+assert '// @version      1.12.0' in script
 
 SHIM = """
 const realMatch = window.matchMedia.bind(window);
@@ -46,6 +48,7 @@ def run(mobile):
     for a in ['--headless=new', '--window-size=' + ('400,860' if mobile else '1280,900')]:
         o.add_argument(a)
     d = Chrome(options=o)
+    board_admin(d, BASE)
     d.execute_cdp_cmd('Network.enable', {})
     d.execute_cdp_cmd('Network.setBlockedURLs', {'urls': ['*fmkorea.com*']})
     js = d.execute_script

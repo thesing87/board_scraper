@@ -1,6 +1,6 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT
+from common import ROOT, board_admin
 import tempfile, threading, json, socket, urllib.request, urllib.error, sqlite3
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
@@ -17,6 +17,7 @@ with socket.socket() as s:
     port = s.getsockname()[1]
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
 
 def post(path, body, raw=None):
     data = raw if raw is not None else json.dumps(body).encode()

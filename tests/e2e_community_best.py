@@ -5,7 +5,7 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
-from common import shot_dir
+from common import shot_dir, board_admin
 import tempfile, threading, socket, time
 from datetime import date, timedelta
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', DDNS_URL='https://example.test')
@@ -91,11 +91,13 @@ with socket.socket() as s:
 BASE = f'http://127.0.0.1:{port}'
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
 SHOTS = shot_dir('community_best')
 o = Options()
 for a in ['--headless=new', '--window-size=1280,1000']:
     o.add_argument(a)
 d = Chrome(options=o)
+board_admin(d, BASE)
 js = d.execute_script
 
 

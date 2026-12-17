@@ -3,6 +3,7 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
+from common import board_admin
 import tempfile, threading, time, json, socket, urllib.request, urllib.error, urllib.parse
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
@@ -26,6 +27,7 @@ with socket.socket() as s:
     port = s.getsockname()[1]
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
 BASE = f'http://127.0.0.1:{port}'
 
 def post(body):
@@ -51,6 +53,7 @@ o = Options()
 for a in ['--headless=new', '--window-size=1440,900']:
     o.add_argument(a)
 d = Chrome(options=o)
+board_admin(d, BASE)
 js = d.execute_script
 try:
     d.get(BASE + '/board/'); time.sleep(2.5)

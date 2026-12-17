@@ -17,7 +17,8 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 def get(path, headers=None, method='GET', body=None):
     conn = http.client.HTTPConnection('127.0.0.1', port)
-    conn.request(method, path, body=body, headers=headers or {})
+    # 키워드 게시판 API는 관리자로 (board_access.py): 관리자 쿠키를 함께
+    conn.request(method, path, body=body, headers={'Cookie': f'board_session={web_server.ADMIN_TOKEN}', **(headers or {})})
     res = conn.getresponse()
     data = res.read()
     conn.close()

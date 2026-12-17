@@ -1,6 +1,6 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT
+from common import ROOT, board_admin
 import tempfile, threading, time, socket, sqlite3
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
@@ -29,11 +29,13 @@ with socket.socket() as s:
     port = s.getsockname()[1]
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
 
 o = Options()
 for a in ['--headless=new', '--window-size=1440,900']:
     o.add_argument(a)
 d = Chrome(options=o)
+board_admin(d, f'http://127.0.0.1:{port}')
 js = d.execute_script
 try:
     d.get(f'http://127.0.0.1:{port}/board/'); time.sleep(2)

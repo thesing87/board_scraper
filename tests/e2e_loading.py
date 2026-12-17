@@ -1,6 +1,6 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import DATA_DIR, shot_dir
+from common import DATA_DIR, shot_dir, board_admin
 import shutil, tempfile, threading, time
 tmp = tempfile.mkdtemp()
 for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
@@ -35,12 +35,14 @@ web_server.build_state = slow_state
 web_server.build_posts_page = slow_page
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', 18099), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
 BASE = 'http://127.0.0.1:18099/board/'
 SHOTS = shot_dir('loading')
 o = Options()
 for a in ['--headless=new', '--window-size=1440,900']:
     o.add_argument(a)
 d = Chrome(options=o)
+board_admin(d, BASE.split('/board/')[0])
 js = d.execute_script
 VIEW = """return {progress: !document.getElementById('top-progress').hidden,
     skeletonCards: document.querySelectorAll('#feed .sk-card').length, posts: document.querySelectorAll('.post-card:not(.sk-card)').length,

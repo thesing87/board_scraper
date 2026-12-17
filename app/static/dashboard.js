@@ -110,6 +110,41 @@ async function getJSON(url) {
     return res.json();
 }
 
+// 키워드 게시판은 관리자와 관리자가 허락한 사람만 볼 수 있음 (서버가 쿠키 board_session으로 확인).
+// 관리자 기기는 기억한 로그인 키로 쿠키를 받아 두고, 로그인 전이면 게시판 카드에 로그인 안내만, 인기글·통계·바로가기 카드는 숨김
+let boardAccess = null;
+function boardViewer() {
+    if (!boardAccess) {
+        boardAccess = (async () => {
+            const post = (url, body) => fetch(url, { method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(body) });
+            const me = await (await post('/api/board/session', { action: 'me' })).json();
+            if (!me.role && adminToken() && (await post('/api/login', { password: adminToken() })).ok) return 'admin';
+            return me.role;
+        })().catch(() => { boardAccess = null; return 'error'; });
+    }
+    return boardAccess;
+}
+const BOARD_ONLY_CARDS = ['card-popular', 'card-stats', 'card-fmlinks'];
+function setBoardCardsVisible(on) {
+    let changed = false;
+    for (const id of BOARD_ONLY_CARDS) {
+        const card = $(id);
+        if (card && card.hidden === on) { card.hidden = !on; changed = true; }
+    }
+    if (changed) applyLayout();
+}
+async function boardAllowed() {
+    const role = await boardViewer();
+    if (role === 'error') return true;   // 서버에 닿지 않으면 각 카드가 연결 오류를 보임
+    setBoardCardsVisible(!!role);
+    if (!role) {
+        $('board-sub').textContent = '로그인해야 볼 수 있어요';
+        $('board-body').innerHTML = '<a class="empty" href="/board/">관리자가 허락한 사람만 볼 수 있어요 · 로그인하러 가기</a>';
+    }
+    return !!role;
+}
+
 // ==========================================
 // 에펨코리아 바로가기 카드: 게시판마다 등록한 에펨코리아 검색 링크 (누르면 새 창. 서버는 에펨코리아에 요청하지 않음)
 // ==========================================
@@ -136,6 +171,7 @@ function renderFmLinks(state) {
 }
 
 async function loadBoard() {
+    if (!(await boardAllowed())) return;
     try {
         const [state, dash] = await Promise.all([getJSON('/api/state'), getJSON('/api/dashboard')]);
         renderBoard(state, dash);
@@ -255,6 +291,7 @@ async function loadMemes() {
 // ==========================================
 const countText = v => num(String(v || 0).replace(/[^\d]/g, '') || 0);
 async function loadPopular() {
+    if (!(await boardAllowed())) return;
     try {
         const data = await getJSON('/api/popular?days=1&limit=3');
         $('popular-body').innerHTML = data.groups.length
@@ -279,6 +316,7 @@ async function loadPopular() {
 // ==========================================
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 async function loadStats() {
+    if (!(await boardAllowed())) return;
     try {
         const stats = await getJSON('/api/stats?days=7');
         const max = Math.max(1, ...stats.daily.map(d => d.count));
@@ -376,10 +414,15 @@ function setLoginOpen(open) {
     else $('admin-btn').focus();
 }
 
-$('admin-btn').addEventListener('click', () => {
+$('admin-btn').addEventListener('click', async () => {
     if (!adminToken()) { setLoginOpen(true); return; }
     if (!window.confirm('이 기기에서 관리자 로그아웃할까요?')) return;
     try { localStorage.removeItem(ADMIN_TOKEN_KEY); } catch (e) { /* 지우지 못함 */ }
+    // 게시판을 보던 관리자 쿠키도 지움
+    try {
+        await fetch('/api/board/session', { method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) });
+    } catch (e) { /* 서버에 닿지 않음 */ }
     window.location.reload();
 });
 $('login-cancel').addEventListener('click', () => setLoginOpen(false));

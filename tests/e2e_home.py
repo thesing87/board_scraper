@@ -1,6 +1,6 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, DATA_DIR, LIVE_URL, shot_dir
+from common import ROOT, DATA_DIR, LIVE_URL, shot_dir, board_admin
 import os, sys, shutil, tempfile, threading, time
 src = DATA_DIR
 tmp = tempfile.mkdtemp()
@@ -14,12 +14,14 @@ from selenium.webdriver.chrome.options import Options
 storage.init_db()
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', 18096), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
 BASE = 'http://127.0.0.1:18096/board/'
 SHOTS = shot_dir('home_shots')
 o = Options()
 for a in ['--headless=new', '--window-size=1440,900']:
     o.add_argument(a)
 d = Chrome(options=o)
+board_admin(d, BASE.split('/board/')[0])
 js = d.execute_script
 W = time.sleep
 def view():

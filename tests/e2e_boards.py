@@ -1,6 +1,6 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, DATA_DIR, LIVE_URL, shot_dir
+from common import ROOT, DATA_DIR, LIVE_URL, shot_dir, board_admin
 import os, sys, shutil, tempfile, threading, time, json, sqlite3, urllib.request, urllib.error
 src = DATA_DIR
 tmp = tempfile.mkdtemp()
@@ -26,6 +26,7 @@ assert len(storage.list_groups()) == len(kws)
 
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', 18093), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
 ROOT_URL = 'http://127.0.0.1:18093/'
 BASE = ROOT_URL + 'board/'
 SHOTS = shot_dir('board_shots')
@@ -47,6 +48,7 @@ o = Options()
 for a in ['--headless=new', '--window-size=1440,900', '--force-device-scale-factor=1']:
     o.add_argument(a)
 d = Chrome(options=o)
+board_admin(d, ROOT_URL)
 js = d.execute_script
 wait = time.sleep
 by_name = {g['name']: g for g in groups}

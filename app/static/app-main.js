@@ -129,6 +129,10 @@ async function init() {
     // 예전 버전이 저장한 '지난 화면' 캐시 정리
     storageRemove(localStorage, 'state_cache_v1');
     storageRemove(localStorage, 'feed_cache_v1');
+    // 관리자·허락받은 사람만 게시판을 봄. 로그인 전이면 로그인 창만 (서버에 닿지 않으면 아래에서 연결 오류로)
+    let canView = null;
+    try { canView = await ensureBoardSession(); } catch (e) {}
+    if (canView === false) return;
     await migrateLegacyReads();
     try {
         setState(await withProgress(getJSON('/api/state')));
@@ -315,6 +319,12 @@ document.addEventListener('click', (e) => {
         openNewGroupForm();
     } else if (action === 'settings-tab') {
         setSettingsTab(el.dataset.tab);
+    } else if (action === 'board-user') {
+        boardUserAction(el);
+    } else if (action === 'board-signup') {
+        submitBoardGate(true);
+    } else if (action === 'board-logout') {
+        boardLogout();
     } else if (action === 'add-draft-keyword') {
         addDraftKeyword();
     } else if (action === 'toggle-draft-pause') {
@@ -453,6 +463,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', (e) => {
     if (e.target.dataset.action === 'toggle-alert') toggleGroupAlert(e.target);
     else if (e.target.dataset.action === 'set-popular-min') setPopularMin(e.target);
+    else if (e.target.dataset.action === 'user-group') setUserGroups(e.target);
     else if (e.target.dataset.action === 'search-days') setSearchDays(Number(e.target.value));
     else if (e.target.dataset.action === 'search-author') setSearchAuthor(e.target.value);
     else if (e.target.dataset.action === 'set-group-folder') {
@@ -472,6 +483,9 @@ document.addEventListener('submit', (e) => {
     if (e.target.id === 'login-form') {
         e.preventDefault();
         submitLogin();
+    } else if (e.target.id === 'board-gate-form') {
+        e.preventDefault();
+        submitBoardGate(false);
     } else if (e.target.id === 'search-form') {
         e.preventDefault();
         runSearch(document.getElementById('search-input').value);

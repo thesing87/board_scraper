@@ -308,6 +308,31 @@ def _create_schema(conn):
             updated_at TEXT NOT NULL
         );
 
+        -- 키워드 게시판 손님(board_access.py): 가입 요청 → 관리자가 허락(approved)하면 허락받은 게시판만 봄.
+        -- 가계부 계정과는 따로 (게시판만 허락해도 가계부는 못 봄). 관리자는 관리자 암호로 로그인하므로 여기 없음
+        CREATE TABLE IF NOT EXISTS board_users (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            name        TEXT NOT NULL UNIQUE,
+            pw_hash     TEXT NOT NULL,
+            salt        TEXT NOT NULL,
+            status      TEXT NOT NULL DEFAULT 'pending',
+            created_at  TEXT NOT NULL,
+            approved_at TEXT
+        );
+        -- 사람마다 볼 수 있는 게시판 (keyword_groups.id)
+        CREATE TABLE IF NOT EXISTS board_user_groups (
+            user_id  INTEGER NOT NULL REFERENCES board_users(id) ON DELETE CASCADE,
+            group_id INTEGER NOT NULL,
+            PRIMARY KEY (user_id, group_id)
+        );
+        -- 로그인한 기기 (쿠키 값의 sha256만 저장)
+        CREATE TABLE IF NOT EXISTS board_sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id    INTEGER NOT NULL REFERENCES board_users(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL,
+            last_seen  TEXT NOT NULL
+        );
+
         -- 가계부(/ledger/, ledger.py): 쓰는 사람·로그인·소비형태·지출 기록
         -- 사람: 관리자(is_admin=1, 관리자 암호로 로그인)와 가입 요청한 사람(pending → 관리자가 허락하면 approved)
         CREATE TABLE IF NOT EXISTS ledger_users (
@@ -1497,7 +1522,26 @@ def _migrate_keywords_to_boards(conn):
 # ==========================================
 # 게시판 (하나 이상의 키워드 글을 중복 없이 한 피드로)
 # ==========================================
-def _feed_from(group_id=None, folder_id=None):
+def _allowed_join(allowed, alias='al'):
+    """손님이 허락받은 게시판(allowed: 게시판 id 묶음)의 키워드 글만 남기는 JOIN 절과 파라미터. allowed가 None(관리자)이면 빈 절.
+    빈 묶음이면 아무 글도 남지 않음"""
+    if allowed is None:
+        return '', ()
+    ids = tuple(int(i) for i in allowed)
+    marks = ','.join('?' * len(ids)) or 'NULL'
+    return f"""JOIN (SELECT board, keyword FROM keyword_group_members WHERE group_id IN ({marks})
+                  UNION SELECT board, keyword FROM fm_links WHERE group_id IN ({marks})) {alias}
+            ON {alias}.board = kp.board AND {alias}.keyword = kp.keyword
+    """, ids + ids
+
+def _feed_from(group_id=None, folder_id=None, allowed=None):
+    """피드 글 연결의 FROM 절과 파라미터. group_id가 없으면 모든 게시판(등록 키워드 전체),
+    folder_id가 있으면 그 묶음의 모든 게시판. allowed(게시판 id 묶음)가 있으면 그 게시판들의 글만 (손님)"""
+    sql, params = _feed_from_all(group_id, folder_id)
+    extra, extra_params = _allowed_join(allowed)
+    return sql + extra, params + extra_params
+
+def _feed_from_all(group_id=None, folder_id=None):
     """피드 글 연결의 FROM 절과 파라미터. group_id가 없으면 모든 게시판(등록 키워드 전체),
     folder_id가 있으면 그 묶음의 모든 게시판"""
     # 키워드에는 수집 키워드와 함께 FM키워드(에펨코리아 바로가기)도 넣음: FM키워드 줄에서 보관한 에펨코리아 글은
@@ -1522,10 +1566,10 @@ def _feed_from(group_id=None, folder_id=None):
             ON gm.board = kp.board AND gm.keyword = kp.keyword
     """, (group_id, group_id)
 
-def _feed_summary(conn, id_limit, group_id=None, folder_id=None):
+def _feed_summary(conn, id_limit, group_id=None, folder_id=None, allowed=None):
     """중복 제거한 글 수, 동영상 글 수, 안 읽은 새 글 수(전부)와 최신순 ID(최대 id_limit개),
     새 댓글이 달린 글 수와 최근 댓글순 ID(최대 id_limit개), 최신 글 날짜"""
-    base, params = _feed_from(group_id, folder_id)
+    base, params = _feed_from(group_id, folder_id, allowed)
     # 보기별 글 수를 한 번에 셈 (글마다 작은 칸만 읽음)
     total, video_count, image_count, deleted_count, saved_count = conn.execute(f"""
         SELECT COUNT(DISTINCT kp.post_id),
@@ -1536,7 +1580,7 @@ def _feed_summary(conn, id_limit, group_id=None, folder_id=None):
         {base} JOIN posts p ON p.id = kp.post_id
         LEFT JOIN saved_posts sp ON sp.post_id = kp.post_id
     """, params).fetchone()
-    comment_ids = _new_comment_ids(conn, group_id, folder_id)
+    comment_ids = _new_comment_ids(conn, group_id, folder_id, allowed)
     unread = conn.execute(f"""
         SELECT kp.post_id, MAX(kp.rowid) AS last_rowid {base}
         LEFT JOIN read_posts rp ON rp.post_id = kp.post_id
@@ -1561,18 +1605,20 @@ def _feed_summary(conn, id_limit, group_id=None, folder_id=None):
         'latest_date': latest['date'] if latest else ''
     }
 
-def feed_summary(id_limit=500):
-    """모든 게시판을 합친 통합 피드 요약"""
+def feed_summary(id_limit=500, allowed=None):
+    """모든 게시판을 합친 통합 피드 요약 (allowed가 있으면 그 게시판들만 합침)"""
     with _db() as conn:
-        return _feed_summary(conn, id_limit)
+        return _feed_summary(conn, id_limit, allowed=allowed)
 
-def list_groups(id_limit=500):
+def list_groups(id_limit=500, allowed=None):
     """게시판 목록: 등록 키워드, 알림 설정, 중복 제거한 글 수, 안 읽은 새 글 수·ID, 최신 글 날짜"""
     groups = []
     with _db() as conn:
         for g in conn.execute("""
             SELECT id, site, name, alert, video_alert, digest, popular_min, folder_id, position, fm_position FROM keyword_groups ORDER BY position, id
         """).fetchall():
+            if allowed is not None and g['id'] not in allowed:
+                continue
             members = [dict(board=r['board'], keyword=r['keyword'], paused=bool(r['paused']),
                             ignores=_keyword_ignores(conn, r['board'], r['keyword']))
                        for r in conn.execute("""
@@ -1863,6 +1909,11 @@ def save_group(group_id, name, members, merge_ids=(), folder_id=None, fm_links=N
             "SELECT board, keyword FROM fm_links WHERE group_id = ? ORDER BY rowid", (merge_id,)).fetchall()]
         for merge_id in merge_ids:
             conn.execute("DELETE FROM keyword_group_members WHERE group_id = ?", (merge_id,))
+            # 합친 게시판을 볼 수 있던 사람은 합쳐진 게시판을 보게 (새 게시판이면 아래에서 id가 정해진 뒤)
+            if group_id is not None:
+                conn.execute("INSERT OR IGNORE INTO board_user_groups(user_id, group_id) SELECT user_id, ? FROM board_user_groups WHERE group_id = ?",
+                             (group_id, merge_id))
+            conn.execute("DELETE FROM board_user_groups WHERE group_id = ?", (merge_id,))
             conn.execute("DELETE FROM keyword_groups WHERE id = ?", (merge_id,))
         if group_id is None:
             if folder_id is not None and not conn.execute("SELECT 1 FROM group_folders WHERE id = ?", (folder_id,)).fetchone():
@@ -1911,11 +1962,18 @@ def _migrate_site_folders(conn):
     if sites:
         log_msg(f"[DB] 사이트별 게시판 묶음 {len(sites)}개를 묶음으로 이전")
 
-def list_folders(id_limit=500):
-    """묶음 목록 (표시 순서): 이름과 묶음 안 모든 게시판을 합친 피드 요약 (게시판과 같은 형태)"""
+def list_folders(id_limit=500, allowed=None):
+    """묶음 목록 (표시 순서): 이름과 묶음 안 모든 게시판을 합친 피드 요약 (게시판과 같은 형태).
+    allowed가 있으면 허락받은 게시판이 든 묶음만, 요약도 그 게시판들만"""
     with _db() as conn:
-        return [{'id': r['id'], 'name': r['name'], 'position': r['position'], **_feed_summary(conn, id_limit, folder_id=r['id'])}
-                for r in conn.execute("SELECT id, name, position FROM group_folders ORDER BY position, id").fetchall()]
+        rows = conn.execute("SELECT id, name, position FROM group_folders ORDER BY position, id").fetchall()
+        if allowed is not None:
+            ids = tuple(int(i) for i in allowed)
+            having = {r[0] for r in conn.execute(
+                f"SELECT DISTINCT folder_id FROM keyword_groups WHERE folder_id IS NOT NULL AND id IN ({','.join('?' * len(ids)) or 'NULL'})", ids)}
+            rows = [r for r in rows if r['id'] in having]
+        return [{'id': r['id'], 'name': r['name'], 'position': r['position'],
+                 **_feed_summary(conn, id_limit, folder_id=r['id'], allowed=allowed)} for r in rows]
 
 def save_folder(folder_id, name):
     """묶음 만들기(folder_id=None, 맨 뒤에) 또는 이름 바꾸기. 묶음 ID 반환, 이름 중복·없는 묶음은 ValueError"""
@@ -2038,6 +2096,7 @@ def delete_group(group_id):
     삭제된 키워드 목록 반환, 없는 게시판이면 None"""
     with _db() as conn, conn:
         conn.execute("DELETE FROM keyword_group_members WHERE group_id = ?", (group_id,))
+        conn.execute("DELETE FROM board_user_groups WHERE group_id = ?", (group_id,))
         if conn.execute("DELETE FROM keyword_groups WHERE id = ?", (group_id,)).rowcount == 0:
             return None
         return _drop_orphan_keywords(conn)
@@ -2461,7 +2520,7 @@ def recent_keyword_posts(board, keyword, limit):
 _UNREAD_SQL = "kp.is_new = 1 AND rp.read_at IS NULL"
 
 def query_all_posts(offset=0, limit=10, video_only=False, query=None, group_id=None, unread_since=None, deleted_only=False,
-                    image_only=False, saved_only=False, folder_id=None, popular=False, since=None):
+                    image_only=False, saved_only=False, folder_id=None, popular=False, since=None, allowed=None):
     """게시판에 등록된 키워드의 글을 한 번씩만(중복 제거) 최신 수집순으로 조회.
     group_id가 있으면 그 게시판만, folder_id가 있으면 그 묶음의 게시판만, query가 있으면 검색 결과.
     unread_since가 있으면 그 시각까지 수집된 안 읽은 새 글만: 그 시각 이후에 읽은 글은 계속 포함하고
@@ -2470,7 +2529,7 @@ def query_all_posts(offset=0, limit=10, video_only=False, query=None, group_id=N
     saved_only면 보관함(별표를 단 글)만, 최근 보관 순.
     popular면 추천+댓글이 많은 순(보기의 순서보다 우선), since가 있으면 그 시각 이후 처음 수집한 글만"""
     search_sql, search_params = _search_conditions(query)
-    feed_sql, params = _feed_from(group_id, folder_id)
+    feed_sql, params = _feed_from(group_id, folder_id, allowed)
     params += search_params
     # 수집 기간·안 읽은 글 조건
     filter_sql = ''
@@ -2514,12 +2573,12 @@ def query_all_posts(offset=0, limit=10, video_only=False, query=None, group_id=N
     return total, [_row_to_post({**full[r['id']], 'is_new': r['is_new'], 'keyword_links': r['keyword_links']})
                    for r in page if r['id'] in full]
 
-def query_media(kind, offset, limit, group_id=None, folder_id=None, popular=False, since=None):
+def query_media(kind, offset, limit, group_id=None, folder_id=None, popular=False, since=None, allowed=None):
     """동영상·이미지 모아보기: 피드 글의 이미지(kind='image')나 동영상('video')을 글 순서(최신 수집순 또는 인기순)대로
     한 줄로 이어 offset부터 limit개. (전체 개수, 항목 목록) 반환. 페이지는 글마다 저장해 둔 개수로 정하고,
     본문은 그 페이지에 걸친 글만 읽음"""
     count_col = 'p.image_count' if kind == 'image' else 'p.video_count'
-    feed_sql, params = _feed_from(group_id, folder_id)
+    feed_sql, params = _feed_from(group_id, folder_id, allowed)
     since_sql = ''
     if since is not None:
         since_sql = 'AND p.created_at >= ?'
@@ -2562,10 +2621,10 @@ def query_media(kind, offset, limit, group_id=None, folder_id=None, popular=Fals
                 items.append({**m, 'index': i + 1, 'of': len(media), 'post': post})
     return total, items
 
-def _new_comment_ids(conn, group_id=None, folder_id=None):
+def _new_comment_ids(conn, group_id=None, folder_id=None, allowed=None):
     """이미 읽은 글 중 마지막으로 읽은 뒤 수집된 댓글이 있는 글 ID (가장 최근 새 댓글 순).
     아직 안 읽은 글은 '안 읽은 글'에 나오므로 제외"""
-    base, params = _feed_from(group_id, folder_id)
+    base, params = _feed_from(group_id, folder_id, allowed)
     # 피드의 글만 골라 그 글의 마지막 댓글 시각과 읽은 시각을 비교 (읽은 모든 글을 훑지 않게)
     rows = conn.execute(f"""
         SELECT p.id FROM (SELECT DISTINCT kp.post_id {base}) f
@@ -2576,12 +2635,12 @@ def _new_comment_ids(conn, group_id=None, folder_id=None):
     """, params).fetchall()
     return [r['id'] for r in rows]
 
-def query_posts_by_ids(post_ids):
+def query_posts_by_ids(post_ids, allowed=None):
     """지정한 글들을 그 순서대로 조회 (새 댓글 모아보기: 화면을 연 때의 목록을 페이지로 나눠 보여줌)"""
     ids = [str(i) for i in post_ids if is_post_id(str(i))]
     if not ids:
         return []
-    feed_sql, params = _feed_from()
+    feed_sql, params = _feed_from(allowed=allowed)
     with _db() as conn:
         rows = conn.execute(f"""
             SELECT p.*, b.videos_json, b.content_json, b.comments_json, rp.read_at, sp.saved_at, MAX(kp.is_new) AS is_new,
@@ -2600,30 +2659,46 @@ def query_posts_by_ids(post_ids):
 # ==========================================
 # 메인 대시보드·통계 화면 요약
 # ==========================================
-def dashboard_summary(recent_limit=3):
-    """메인 대시보드의 키워드 게시판 카드: 오늘(0시 이후) 처음 수집한 글 수, 최근 수집한 글(제목·게시판·추천·댓글·수집 시각·읽음)"""
+def dashboard_summary(recent_limit=3, allowed=None):
+    """메인 대시보드의 키워드 게시판 카드: 오늘(0시 이후) 처음 수집한 글 수, 최근 수집한 글(제목·게시판·추천·댓글·수집 시각·읽음).
+    allowed(게시판 id 묶음)가 있으면 그 게시판들의 글만 (손님)"""
     today = datetime.now().strftime('%Y-%m-%d 00:00:00')
+    group_sql, group_params = '', ()
+    if allowed is not None:
+        ids = tuple(int(i) for i in allowed)
+        group_sql, group_params = f"AND g.id IN ({','.join('?' * len(ids)) or 'NULL'})", ids
     with _db() as conn:
         # 키워드로 모은 글만 (에펨코리아 글 화면에서 보관만 한 글은 수집한 글이 아님)
-        collected = "EXISTS (SELECT 1 FROM keyword_posts kp0 WHERE kp0.post_id = p.id)"
-        today_count = conn.execute(f"SELECT COUNT(*) FROM posts p WHERE p.created_at >= ? AND {collected}", (today,)).fetchone()[0]
+        collected, collected_params = "EXISTS (SELECT 1 FROM keyword_posts kp0 WHERE kp0.post_id = p.id)", ()
+        if allowed is not None:
+            collected = f"""EXISTS (SELECT 1 FROM keyword_posts kp0
+                JOIN (SELECT group_id, board, keyword FROM keyword_group_members UNION SELECT group_id, board, keyword FROM fm_links) gm0
+                    ON gm0.board = kp0.board AND gm0.keyword = kp0.keyword
+                JOIN keyword_groups g ON g.id = gm0.group_id
+                WHERE kp0.post_id = p.id {group_sql})"""
+            collected_params = group_params
+        today_count = conn.execute(f"SELECT COUNT(*) FROM posts p WHERE p.created_at >= ? AND {collected}",
+                                   (today,) + collected_params).fetchone()[0]
         rows = conn.execute(f"""
             SELECT p.id, p.title, p.votes, p.comment_count, p.created_at, rp.post_id IS NOT NULL AS is_read,
                    (SELECT g.name FROM keyword_posts kp
                     JOIN keyword_group_members gm ON gm.board = kp.board AND gm.keyword = kp.keyword
                     JOIN keyword_groups g ON g.id = gm.group_id
-                    WHERE kp.post_id = p.id ORDER BY g.position, g.id LIMIT 1) AS group_name
+                    WHERE kp.post_id = p.id {group_sql} ORDER BY g.position, g.id LIMIT 1) AS group_name
             FROM posts p
             LEFT JOIN read_posts rp ON rp.post_id = p.id
             WHERE p.is_deleted = 0 AND {collected}
             ORDER BY p.created_at DESC, p.id DESC LIMIT ?
-        """, (recent_limit,)).fetchall()
+        """, group_params + collected_params + (recent_limit,)).fetchall()
+    if allowed is not None:
+        # 손님에게는 관리자의 읽음 기록을 보이지 않음
+        rows = [{**dict(r), 'is_read': 0} for r in rows]
     return {'today_count': today_count,
             'recent': [{'id': r['id'], 'title': r['title'], 'votes': r['votes'], 'comment_count': r['comment_count'],
                         'collected_at': r['created_at'], 'is_read': bool(r['is_read']), 'group': r['group_name'] or ''}
                        for r in rows]}
 
-def popular_by_group(since, limit=5, group_id=None, folder_id=None):
+def popular_by_group(since, limit=5, group_id=None, folder_id=None, allowed=None):
     """게시판별 인기글: since 이후 처음 수집한 글 중 게시판마다 추천+댓글이 많은 글 limit개 (원문이 삭제된 글 제외).
     게시판 순서는 사이드바와 같게 (묶음 없는 게시판과 묶음을 position 순으로 섞고, 묶음 안은 그 안의 순서).
     그 기간에 글이 없는 게시판은 뺌. group_id·folder_id가 있으면 그 게시판·묶음만.
@@ -2633,6 +2708,10 @@ def popular_by_group(since, limit=5, group_id=None, folder_id=None):
         where, params = 'AND g.id = ?', (group_id,)
     elif folder_id is not None:
         where, params = 'AND g.folder_id = ?', (folder_id,)
+    if allowed is not None:
+        ids = tuple(int(i) for i in allowed)
+        where += f" AND g.id IN ({','.join('?' * len(ids)) or 'NULL'})"
+        params += ids
     with _db() as conn:
         groups = conn.execute(f"""
             SELECT g.id, g.name, g.site, g.position, g.folder_id, f.position AS folder_position
@@ -2672,14 +2751,14 @@ def popular_by_group(since, limit=5, group_id=None, folder_id=None):
     return [{'id': g['id'], 'name': g['name'], 'site': g['site'], 'posts': posts[g['id']]}
             for g in sorted(groups, key=order) if g['id'] in posts]
 
-def stats_summary(days, group_id=None, top_keywords=10):
+def stats_summary(days, group_id=None, top_keywords=10, allowed=None):
     """통계 화면: 오늘까지 최근 days일 동안 처음 수집한 글 수 (같은 글은 한 번만). group_id가 있으면 그 게시판만.
     날짜별(빈 날은 0), 시간대별(0~23시), 키워드별 상위, 게시판별(늘 모든 게시판), 바로 앞 같은 기간의 글 수"""
     today = datetime.now().date()
     start = today - timedelta(days=days - 1)
     since = start.strftime('%Y-%m-%d 00:00:00')
     prev_since = (start - timedelta(days=days)).strftime('%Y-%m-%d 00:00:00')
-    base, params = _feed_from(group_id)
+    base, params = _feed_from(group_id, allowed=allowed)
     base += " JOIN posts p ON p.id = kp.post_id"
     with _db() as conn:
         by_day = dict(conn.execute(f"""
@@ -2707,6 +2786,8 @@ def stats_summary(days, group_id=None, top_keywords=10):
             LEFT JOIN posts p ON p.id = kp.post_id AND p.created_at >= ?
             GROUP BY g.id ORDER BY count DESC, g.position, g.id
         """, (since,)).fetchall()
+    if allowed is not None:
+        groups = [g for g in groups if g['id'] in allowed]
     dates = [(start + timedelta(days=i)).isoformat() for i in range(days)]
     return {'days': days, 'total': total, 'previous': previous,
             'daily': [{'date': d, 'count': by_day.get(d, 0)} for d in dates],
@@ -3178,17 +3259,24 @@ def fm_archive_status(post_id):
         return {'saved': False, 'comments': 0, 'saved_at': None}
     return {'saved': True, 'comments': len(json.loads(row['comments_json'] or '[]')), 'saved_at': row['saved_at']}
 
-def locate_post(post_id):
+def locate_post(post_id, allowed=None):
     """글이 속한 첫 게시판과 그 게시판 피드 안에서의 순번(0부터, 최신순)을 반환.
-    게시판이 없으면 group은 None(통합 피드 기준). 수집되지 않은 글이면 None"""
+    게시판이 없으면 group은 None(통합 피드 기준). 수집되지 않은 글이면 None.
+    allowed(손님이 허락받은 게시판)가 있으면 그 게시판들 안에서만 찾고, 없으면 None"""
     post_id = str(post_id)
+    group_sql, group_params = '', ()
+    if allowed is not None:
+        ids = tuple(int(i) for i in allowed)
+        group_sql, group_params = f"AND gm.group_id IN ({','.join('?' * len(ids)) or 'NULL'})", ids
     with _db() as conn:
-        group_id = conn.execute("""
+        group_id = conn.execute(f"""
             SELECT MIN(gm.group_id) FROM keyword_posts kp
             JOIN (SELECT group_id, board, keyword FROM keyword_group_members
                   UNION SELECT group_id, board, keyword FROM fm_links) gm ON gm.board = kp.board AND gm.keyword = kp.keyword
-            WHERE kp.post_id = ?
-        """, (post_id,)).fetchone()[0]
+            WHERE kp.post_id = ? {group_sql}
+        """, (post_id,) + group_params).fetchone()[0]
+        if allowed is not None and group_id is None:
+            return None
         base, params = _feed_from(group_id)
         last = conn.execute(f"SELECT MAX(kp.rowid) {base} WHERE kp.post_id = ?", params + (post_id,)).fetchone()[0]
         if last is None:

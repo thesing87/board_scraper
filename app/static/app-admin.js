@@ -679,6 +679,7 @@ function setSettingsTab(tab) {
     document.querySelectorAll('.settings-pane').forEach(p => { p.hidden = p.dataset.pane !== tab; });
     document.querySelector('.settings-body').scrollTop = 0;
     if (tab === 'status') loadRuntimeStatus();
+    if (tab === 'users') loadBoardUsers();
 }
 
 // 게시판 탭의 편집 양식 열기 (새 게시판). 사이드바 '+'에서 부르면 관리 화면부터 엶
@@ -739,6 +740,8 @@ async function submitLogin() {
         }
         storageSet(localStorage, ADMIN_TOKEN_KEY, data.token);
         input.value = '';
+        // 게시판 로그인 창에서 관리자로 들어오면 (서버가 쿠키를 줬으니) 화면을 다시 읽어 모든 게시판을 봄
+        if (boardGateOpen()) { location.reload(); return; }
         closeLogin();
         updateAdminUI();
         setSettingsOpen(true);
@@ -751,6 +754,10 @@ async function submitLogin() {
 }
 
 function logout() {
+    // 게시판을 보던 관리자 쿠키도 지움 (손님 쿠키는 그대로 두도록 관리자일 때만)
+    if (adminPassword() && (!app.viewer || app.viewer.role === 'admin')) {
+        boardSessionRequest({ action: 'logout' }).catch(() => {});
+    }
     storageRemove(localStorage, ADMIN_TOKEN_KEY);
     setSettingsOpen(false);
     updateAdminUI();
@@ -813,4 +820,193 @@ async function setPopularMin(input) {
         alert(e.message || '알림 상태 요청 중 오류가 발생했습니다.');
         restore();
     }
+}
+
+// ---------- 게시판 보기 권한 (board_access.py) ----------
+// 키워드 게시판은 관리자와 관리자가 허락한 사람(손님)만 볼 수 있어요. 서버가 쿠키(board_session)로 누구인지 보고,
+// 손님에게는 허락받은 게시판의 글만 줘요. 관리자 기기는 기억한 로그인 키로 쿠키를 다시 받아요(예전에 로그인한 기기).
+// 손님은 보기만 해요: 안 읽은 글·새 댓글·보관함 보기와 별표는 숨겨요 (읽음·보관 기록은 관리자 것 하나라서)
+app.viewer = null;
+
+async function boardSessionRequest(body) {
+    const res = await fetch('/api/board/session', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify(body)
+    });
+    return { status: res.status, data: await res.json() };
+}
+
+// 게시판을 볼 수 있으면 true. 로그인 전이면 로그인 창을 띄우고 false
+async function ensureBoardSession() {
+    let me = (await boardSessionRequest({ action: 'me' })).data;
+    if (!me.role && adminPassword()) {
+        // 이 기기에 관리자 로그인 키가 있으면 그 키로 쿠키를 받음 (키가 더는 맞지 않으면 로그아웃)
+        const res = await fetch('/api/login', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ password: adminPassword() })
+        });
+        if (res.ok) me = { role: 'admin', name: '' };
+        else if (res.status === 401) logout();
+    }
+    if (!me.role) {
+        showBoardGate();
+        return false;
+    }
+    applyViewer(me);
+    return true;
+}
+
+function applyViewer(me) {
+    app.viewer = me;
+    const member = me.role === 'member';
+    document.body.classList.toggle('is-member', member);
+    if (member) {
+        // 손님에게 의미 없는 보기는 뺌
+        for (const key of ['unread', 'comments', 'saved']) {
+            const i = FILTERS.findIndex(f => f.key === key);
+            if (i >= 0) FILTERS.splice(i, 1);
+        }
+        const button = document.getElementById('member-logout');
+        button.innerHTML = `<span class="desktop-only">${esc(me.name)} · </span>로그아웃`;
+        button.title = `${me.name} 로그아웃`;
+    }
+}
+
+function showBoardGate(message) {
+    const gate = document.getElementById('board-gate');
+    if (!gate.hidden && !message) return;
+    gate.hidden = false;
+    const error = document.getElementById('board-gate-error');
+    error.textContent = message || '';
+    error.hidden = !message;
+    document.getElementById('board-gate-name').focus();
+}
+
+function boardGateOpen() {
+    return !document.getElementById('board-gate').hidden;
+}
+
+async function submitBoardGate(signup) {
+    const name = document.getElementById('board-gate-name');
+    const pwd = document.getElementById('board-gate-pwd');
+    const error = document.getElementById('board-gate-error');
+    const hint = document.getElementById('board-gate-hint');
+    if (!name.value.trim()) { name.focus(); return; }
+    if (!pwd.value) { pwd.focus(); return; }
+    const buttons = [document.getElementById('board-gate-submit'), document.getElementById('board-signup')];
+    buttons.forEach(b => { b.disabled = true; });
+    try {
+        const { data } = await boardSessionRequest({ action: signup ? 'signup' : 'login', name: name.value, password: pwd.value });
+        if (!data.success) {
+            error.textContent = (data.message || '').replace(/^❌\s*/, '');
+            error.hidden = false;
+            return;
+        }
+        if (signup) {
+            error.hidden = true;
+            pwd.value = '';
+            hint.textContent = data.message;
+            return;
+        }
+        location.reload();
+    } catch (e) {
+        error.textContent = '요청 중 오류가 발생했어요.';
+        error.hidden = false;
+    } finally {
+        buttons.forEach(b => { b.disabled = false; });
+    }
+}
+
+async function boardLogout() {
+    try { await boardSessionRequest({ action: 'logout' }); } catch (e) {}
+    location.reload();
+}
+
+// ---------- 관리 패널 '사용자': 가입 요청 허락·거절, 허락 취소, 볼 수 있는 게시판 ----------
+async function boardUsersRequest(body, button) {
+    const pwd = adminPassword();
+    if (!pwd) { needPassword(); return; }
+    if (button) button.disabled = true;
+    try {
+        const data = await postJSON('/api/board/users', { ...body, password: pwd });
+        if (data.relogin) return;
+        if (!data.success) { if (data.message) alert(data.message); return; }
+        renderBoardUsers(data);
+    } catch (e) {
+        alert('요청 중 오류가 발생했습니다.');
+    } finally {
+        if (button) button.disabled = false;
+    }
+}
+
+function loadBoardUsers() {
+    return boardUsersRequest({ action: 'list' });
+}
+
+function renderBoardUsers(data) {
+    app.boardUsers = data;
+    const groupBoxes = (user, kind) => data.groups.length ? `
+        <div class="user-groups">${data.groups.map(g => `
+            <label><input type="checkbox" data-action="user-group" data-kind="${kind}" data-user-id="${user.id}" value="${g.id}"
+                ${(user.groups || []).includes(g.id) ? 'checked' : ''}>${esc(g.name)}</label>`).join('')}
+        </div>` : '<span class="settings-hint">만든 게시판이 없어요.</span>';
+    const day = text => text ? esc(text.slice(0, 10)) : '';
+    document.getElementById('settings-users-pending').innerHTML = data.pending.length ? data.pending.map(u => `
+        <div class="group-row user-row">
+            <div class="group-row-main">
+                <span class="group-row-name">${esc(u.name)}</span>
+                <span class="group-row-members">${day(u.requested_at)} 요청</span>
+                ${groupBoxes(u, 'pending')}
+            </div>
+            <div class="user-actions">
+                <button class="btn btn-primary btn-small" data-action="board-user" data-op="approve" data-user-id="${u.id}">허락</button>
+                <button class="btn btn-outline btn-small btn-danger" data-action="board-user" data-op="reject" data-user-id="${u.id}">거절</button>
+            </div>
+        </div>`).join('') : '<span class="settings-hint">기다리는 가입 요청이 없어요.</span>';
+    document.getElementById('settings-users-members').innerHTML = data.members.length ? data.members.map(u => `
+        <div class="group-row user-row">
+            <div class="group-row-main">
+                <span class="group-row-name">${esc(u.name)}</span>
+                <span class="group-row-members">${day(u.approved_at)} 허락${u.last_seen ? ` · 마지막 접속 ${day(u.last_seen)}` : ''}${u.groups.length ? '' : ' · 볼 수 있는 게시판 없음'}</span>
+                ${groupBoxes(u, 'member')}
+            </div>
+            <div class="user-actions">
+                <button class="btn btn-outline btn-small" data-action="board-user" data-op="revoke" data-user-id="${u.id}">허락 취소</button>
+                <button class="btn btn-outline btn-small btn-danger" data-action="board-user" data-op="remove" data-user-id="${u.id}">지우기</button>
+            </div>
+        </div>`).join('') : '<span class="settings-hint">허락한 사람이 없어요.</span>';
+}
+
+function checkedGroups(userId, kind) {
+    return [...document.querySelectorAll(`input[data-action="user-group"][data-kind="${kind}"][data-user-id="${userId}"]`)]
+        .filter(box => box.checked).map(box => Number(box.value));
+}
+
+function boardUserAction(button) {
+    const userId = Number(button.dataset.userId);
+    const op = button.dataset.op;
+    const user = [...app.boardUsers.pending, ...app.boardUsers.members].find(u => u.id === userId);
+    const name = user ? user.name : '';
+    if (op === 'approve') {
+        const groups = checkedGroups(userId, 'pending');
+        if (!groups.length && !confirm(`${name}님은 볼 수 있는 게시판이 없어요. 그래도 허락할까요?`)) return;
+        boardUsersRequest({ action: 'approve', user_id: userId, groups }, button);
+    } else if (op === 'reject') {
+        if (confirm(`${name}님의 가입 요청을 거절할까요?`)) boardUsersRequest({ action: 'reject', user_id: userId }, button);
+    } else if (op === 'revoke') {
+        if (confirm(`${name}님의 허락을 취소할까요? 로그인한 기기가 모두 끊기고 다시 허락을 기다려요.`)) {
+            boardUsersRequest({ action: 'revoke', user_id: userId }, button);
+        }
+    } else if (op === 'remove') {
+        if (confirm(`${name}님을 지울까요? 다시 보려면 가입 요청부터 해야 해요.`)) boardUsersRequest({ action: 'remove', user_id: userId }, button);
+    }
+}
+
+// 허락한 사람의 게시판 체크는 바로 저장 (가입 요청의 체크는 '허락'을 누를 때 함께)
+function setUserGroups(box) {
+    if (box.dataset.kind !== 'member') return;
+    const userId = Number(box.dataset.userId);
+    boardUsersRequest({ action: 'groups', user_id: userId, groups: checkedGroups(userId, 'member') });
 }

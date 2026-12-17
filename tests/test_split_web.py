@@ -1,6 +1,6 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, APP_DIR
+from common import ROOT, APP_DIR, board_admin
 import tempfile, subprocess, json, time, socket, sqlite3, importlib.util, io, contextlib, urllib.request
 # 수집기와 웹서버를 따로 띄우는 구성 (docker-compose.yml의 fmkorea-scraper / fmkorea-web)
 OUT = tempfile.mkdtemp()
@@ -62,6 +62,7 @@ server = subprocess.Popen([sys.executable, '-B', '-c',
                            'runpy.run_path("web_server.py", run_name="__main__")'],
                           cwd=APP_DIR, env=dict(ENV, DEBUG_LOG_NAME='web-debug.log'),
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+board_admin()   # 키워드 게시판·수집 상태는 관리자로 봄 (board_access.py)
 try:
     for _ in range(50):
         try:

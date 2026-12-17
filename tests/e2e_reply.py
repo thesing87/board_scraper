@@ -1,6 +1,6 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, shot_dir
+from common import ROOT, shot_dir, board_admin
 import os, sys, tempfile, threading, time, json, sqlite3
 tmp = tempfile.mkdtemp()
 os.environ.update(OUTPUT_DIR=tmp, ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='WARN', KEYWORDS_BASEBALL='삼성')
@@ -32,11 +32,13 @@ for p in reversed(picked):
 
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', 18098), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
 SHOTS = shot_dir('reply_shots')
 o = Options()
 for a in ['--headless=new', '--window-size=1440,1000']:
     o.add_argument(a)
 d = Chrome(options=o)
+board_admin(d, 'http://127.0.0.1:18098')
 js = d.execute_script
 try:
     d.get('http://127.0.0.1:18098/board/'); time.sleep(2.5)

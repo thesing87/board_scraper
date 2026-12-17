@@ -222,6 +222,8 @@ function storageRemove(store, key) {
 
 async function getJSON(url) {
     const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+    // 게시판 로그인이 풀림(허락 취소·로그아웃): 로그인 창 (app-admin.js)
+    if (res.status === 401 && typeof showBoardGate === 'function') showBoardGate('로그인이 필요해요.');
     if (!res.ok && res.status !== 404) throw new Error('HTTP ' + res.status);
     return res.json();
 }

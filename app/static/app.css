@@ -1161,3 +1161,17 @@ body.yt-open { overflow: hidden; }
 .yt-btn { height: 32px; padding: 0 12px; display: inline-flex; align-items: center; border: 1px solid rgba(255, 255, 255, .25); border-radius: 8px; background: transparent; color: #fff; font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap; }
 .yt-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
 .yt-btn:disabled { opacity: .35; cursor: default; }
+/* 게시판 손님 (관리자가 허락한 사람, body.is-member): 보기만 하므로 읽음·보관에 따른 보기와 별표를 숨김 */
+body:not(.is-member) .member-only { display: none !important; }
+.member-only { white-space: nowrap; }
+/* 손님은 관리자 로그인 자물쇠 대신 로그아웃만 (관리자로 들어오려면 로그아웃한 뒤 로그인 창의 '관리자 로그인') */
+body.is-member .guest-only { display: none !important; }
+body.is-member .star-btn, body.is-member [data-action="open-fm-saved"], body.is-member .fm-saved-sep { display: none !important; }
+/* 로그인 전: 게시판 로그인 창만 */
+.board-gate { z-index: 105; background: var(--bg, #F3F4F6); }
+.board-gate-admin { align-self: center; border: none; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; cursor: pointer; padding: 4px; }
+/* 관리 패널 '사용자': 사람마다 볼 수 있는 게시판 체크 */
+.user-groups { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 6px; }
+.user-groups label { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text-body); cursor: pointer; }
+.user-row { align-items: flex-start; }
+.user-row .user-actions { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }

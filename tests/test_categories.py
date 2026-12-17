@@ -1,6 +1,6 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT
+from common import ROOT, board_admin
 import tempfile, importlib.util, io, contextlib, threading, json, sqlite3, urllib.request
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LOG_LEVEL='WARN',
                   KEYWORDS_BASEBALL='삼성')
@@ -114,6 +114,7 @@ print('BLOCKED CYCLE SKIP OK')
 # --- 6) 관리 API
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', 0), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
 base = f'http://127.0.0.1:{srv.server_address[1]}'
 def post(body, password='Secr3t!'):
     req = urllib.request.Request(base + '/api/category', data=json.dumps({**body, 'password': password}).encode(),

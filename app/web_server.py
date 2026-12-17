@@ -91,6 +91,7 @@ import video_fix
 import video_convert
 import system_status
 import ledger
+import board_access
 import ledger_app
 import ledger_ai
 import photo_store
@@ -377,8 +378,22 @@ def _clear_auth_failures(ip):
     with auth_lock:
         auth_failures.pop(ip, None)
 
-def build_state():
-    """대시보드 초기 화면 구성용 데이터: 게시판 목록(알림 설정 포함), 통합 피드 요약, 카테고리(에펨코리아 게시판·디시 갤러리)"""
+# 손님(board_access.py)에게는 관리자 한 사람의 읽음·보관 기록을 보이지 않음 (손님은 보기만 함)
+_GUEST_BLANK_SUMMARY = {'unread_count': 0, 'unread_ids': [], 'comment_count': 0, 'comment_ids': [], 'saved_count': 0}
+
+def _guest_posts(posts):
+    """손님에게 보낼 글: 읽음·보관 표시를 지움"""
+    for post in posts:
+        post['read_at'] = None
+        post['is_saved'] = False
+        post['is_new'] = False
+    return posts
+
+def build_state(allowed=None):
+    """대시보드 초기 화면 구성용 데이터: 게시판 목록(알림 설정 포함), 통합 피드 요약, 카테고리(에펨코리아 게시판·디시 갤러리).
+    allowed(손님이 볼 수 있는 게시판 id 묶음)가 있으면 그 게시판만, 관리용 정보와 읽음 기록은 빼고"""
+    if allowed is not None:
+        return build_guest_state(allowed)
     groups = list_groups(MAX_READ_IDS)
     names = category_names()
     for group in groups:
@@ -405,16 +420,43 @@ def build_state():
         'digest_hour': DIGEST_HOUR
     }
 
+def build_guest_state(allowed):
+    names = category_names()
+    groups = []
+    for group in list_groups(MAX_READ_IDS, allowed):
+        for member in group['members']:
+            member['board_name'] = names.get(member['board'], member['board'])
+            member['ignores'] = []
+        # 알림 설정은 관리자 것이라 보이지 않음
+        groups.append({**group, **_GUEST_BLANK_SUMMARY, 'alert': False, 'video_alert': False, 'digest': False, 'popular_min': 0})
+    return {
+        'generated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'posts_per_page': POSTS_PER_PAGE,
+        'boards': [],
+        'sites': site_labels(),
+        'folders': [{**f, **_GUEST_BLANK_SUMMARY} for f in list_folders(MAX_READ_IDS, allowed)],
+        'all': {**feed_summary(MAX_READ_IDS, allowed), **_GUEST_BLANK_SUMMARY},
+        'groups': groups,
+        'fm_saved': {'total': 0, 'boards': []},
+        'saved_comment_alert': False,
+        'digest_hour': DIGEST_HOUR,
+        'guest': True
+    }
+
 def build_posts_page(page, video_only, query='', group_id=None, unread_since=None, deleted_only=False,
-                     image_only=False, saved_only=False, folder_id=None, popular=False, since=None):
-    """통합 피드(group_id 없음)·게시판·묶음(folder_id)·검색·안 읽은 글·삭제된 글·보관함: 여러 키워드의 글을 중복 없이"""
+                     image_only=False, saved_only=False, folder_id=None, popular=False, since=None, allowed=None):
+    """통합 피드(group_id 없음)·게시판·묶음(folder_id)·검색·안 읽은 글·삭제된 글·보관함: 여러 키워드의 글을 중복 없이.
+    allowed(손님이 볼 수 있는 게시판)가 있으면 그 게시판들의 글만, 읽음·보관 기록에 따른 보기(안 읽은 글·보관함)는 빈 목록"""
+    if allowed is not None and (unread_since or saved_only):
+        return {'page': 1, 'total_pages': 1, 'total': 0, 'posts': []}
     total, _ = query_all_posts(0, 0, video_only, query, group_id, unread_since, deleted_only, image_only, saved_only,
-                               folder_id, popular, since)
+                               folder_id, popular, since, allowed)
     total_pages = max(1, -(-total // POSTS_PER_PAGE))
     page = min(max(1, page), total_pages)
     _, posts = query_all_posts((page - 1) * POSTS_PER_PAGE, POSTS_PER_PAGE, video_only, query, group_id, unread_since,
-                               deleted_only, image_only, saved_only, folder_id, popular, since)
-    return {'page': page, 'total_pages': total_pages, 'total': total, 'posts': _decorate_posts(posts)}
+                               deleted_only, image_only, saved_only, folder_id, popular, since, allowed)
+    posts = _decorate_posts(posts)
+    return {'page': page, 'total_pages': total_pages, 'total': total, 'posts': _guest_posts(posts) if allowed is not None else posts}
 
 def build_fm_saved_page(page, board=None):
     """에펨 보관함 한 페이지 (글 목록 응답과 같은 모양). board(묶는 게시판 키)가 있으면 그 게시판만"""
@@ -427,12 +469,12 @@ def build_fm_saved_page(page, board=None):
 # 모아보기 한 페이지의 칸 수 (화면이 보냄: 데스크톱 이미지 12·동영상 6). 너무 크게 요청하면 이 값까지만
 MAX_MEDIA_PER_PAGE = 48
 
-def build_media_page(page, kind, per_page, group_id=None, folder_id=None, popular=False, since=None):
+def build_media_page(page, kind, per_page, group_id=None, folder_id=None, popular=False, since=None, allowed=None):
     """동영상·이미지 모아보기: 글이 아니라 이미지·동영상 개수로 페이지를 나눔 (페이지마다 같은 칸 수)"""
-    total, _ = query_media(kind, 0, 0, group_id, folder_id, popular, since)
+    total, _ = query_media(kind, 0, 0, group_id, folder_id, popular, since, allowed)
     total_pages = max(1, -(-total // per_page))
     page = min(max(1, page), total_pages)
-    _, items = query_media(kind, (page - 1) * per_page, per_page, group_id, folder_id, popular, since)
+    _, items = query_media(kind, (page - 1) * per_page, per_page, group_id, folder_id, popular, since, allowed)
     names = category_names()
     for item in items:
         for link in item['post']['keywords']:
@@ -522,11 +564,80 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         _clear_auth_failures(ip)
         return True
 
+    # ==========================================
+    # 키워드 게시판 보기 권한: 관리자(관리자 로그인 키 쿠키)는 모든 게시판, 허락받은 손님(board_access.py)은 고른 게시판만.
+    # 사진(<img>)은 요청에 로그인 키를 담을 수 없어 쿠키로 받음. 관리자 암호가 설정되지 않았으면(관리 기능 꺼짐) 예전처럼 누구나
+    # ==========================================
+    BOARD_COOKIE = 'board_session'
+    BOARD_COOKIE_AGE = 180 * 24 * 3600
+
+    def _board_cookie_value(self):
+        try:
+            morsel = SimpleCookie(self.headers.get('Cookie') or '').get(self.BOARD_COOKIE)
+        except CookieError:
+            return ''
+        return morsel.value if morsel else ''
+
+    def _board_cookie(self, value, max_age):
+        return f"{self.BOARD_COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax"
+
+    def _board_viewer(self):
+        """{'role': 'admin'|'member', 'allowed': None(모두)|게시판 id 묶음, 'name'} 또는 로그인 전이면 None.
+        관리자는 쿠키나 X-Admin-Token 머리글(FM키워드 줄)에 관리자 로그인 키(또는 암호)"""
+        if not ADMIN_API_ENABLED:
+            return {'role': 'admin', 'allowed': None, 'name': '', 'open': True}
+        admin_key = ADMIN_TOKEN.encode('utf-8')
+        cookie = self._board_cookie_value()
+        if cookie and hmac.compare_digest(cookie.encode('utf-8'), admin_key):
+            return {'role': 'admin', 'allowed': None, 'name': ''}
+        # 머리글(FM키워드 줄): 로그인 키 또는 암호. 틀리면 다른 관리 요청처럼 실패 횟수에 세어 잠금
+        header = (self.headers.get('X-Admin-Token') or '').strip()
+        if header:
+            ip = client_ip(self.client_address[0], self.headers)
+            if not _is_locked_out(ip):
+                given = header.encode('utf-8')
+                if hmac.compare_digest(given, admin_key) or hmac.compare_digest(given, ADMIN_PASSWORD.encode('utf-8')):
+                    _clear_auth_failures(ip)
+                    return {'role': 'admin', 'allowed': None, 'name': ''}
+                _record_auth_failure(ip)
+                log_msg(f"[API] 게시판 관리자 머리글 불일치: {ip}", "WARN")
+        member = board_access.user_for_token(cookie)
+        if member:
+            return {'role': 'member', 'allowed': frozenset(member['groups']), 'name': member['name']}
+        return None
+
+    def _board_access(self, admin_only=False):
+        """게시판 API를 쓸 수 있는 사람. 로그인 전이면 401, 관리자만 쓰는 것을 손님이 부르면 403으로 답하고 None"""
+        viewer = self._board_viewer()
+        if not viewer:
+            self._send_json(401, False, '❌ 로그인이 필요해요.')
+            return None
+        if admin_only and viewer['role'] != 'admin':
+            self._send_json(403, False, '❌ 관리자만 볼 수 있어요.')
+            return None
+        return viewer
+
+    # 로그인해야 쓰는 키워드 게시판 GET 주소 (관리자만: 수집 상태·FM키워드 줄·에펨 보관함)
+    BOARD_GET_PATHS = ('/api/dashboard', '/api/popular', '/api/stats', '/api/state', '/api/posts', '/api/locate')
+    BOARD_ADMIN_GET_PATHS = ('/api/status', '/api/fm-links', '/api/fm-found', '/api/fm-archive')
+
     def do_GET(self):
         parsed = urlparse(self.path)
         pure_path = parsed.path
         query = parse_qs(parsed.query)
         log_msg(f"[API] GET {pure_path} ({client_ip(self.client_address[0], self.headers)})", "DEBUG")
+
+        viewer = None
+        if pure_path in self.BOARD_GET_PATHS or pure_path in self.BOARD_ADMIN_GET_PATHS or pure_path.startswith(IMAGE_URL_PREFIX):
+            viewer = self._board_access(admin_only=pure_path in self.BOARD_ADMIN_GET_PATHS
+                                        or (pure_path == '/api/posts' and query.get('fm_saved', ['0'])[0] == '1'))
+            if not viewer:
+                return
+        allowed = viewer['allowed'] if viewer else None
+        guest = allowed is not None
+        if guest and not self._guest_group_ok(query, allowed):
+            self._send_json(403, False, '❌ 볼 수 없는 게시판이에요.')
+            return
 
         try:
             if pure_path in STATIC_FILES:
@@ -546,7 +657,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/board/'})
             elif pure_path == '/api/dashboard':
                 # 최근 수집한 글은 넉넉히 보내고, 화면이 카드 높이에 맞춰 보이는 만큼만 (기본 3개)
-                self._send_data(200, {**dashboard_summary(DASHBOARD_RECENT_MAX), 'check_interval': CHECK_INTERVAL,
+                self._send_data(200, {**dashboard_summary(DASHBOARD_RECENT_MAX, allowed), 'check_interval': CHECK_INTERVAL,
                                       'collector': runtime_status.snapshot().get('last_cycle'),
                                       'now': datetime.now().strftime('%Y-%m-%d %H:%M:%S')})
             elif pure_path == '/api/memes':
@@ -600,14 +711,20 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 group_param = query.get('group', [''])[0]
                 folder_param = query.get('folder', [''])[0]
                 since = (datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d %H:%M:%S')
-                self._send_data(200, {'days': days, 'groups': popular_by_group(
+                groups = popular_by_group(
                     since, limit, int(group_param) if group_param.isdigit() else None,
-                    int(folder_param) if folder_param.isdigit() and not group_param.isdigit() else None)})
+                    int(folder_param) if folder_param.isdigit() and not group_param.isdigit() else None, allowed)
+                if guest:
+                    for group in groups:
+                        for post in group['posts']:
+                            post['is_read'] = False
+                self._send_data(200, {'days': days, 'groups': groups})
             elif pure_path == '/api/stats':
                 # 통계 화면: 최근 7·30·90일 동안 수집한 글 수 (날짜·시간대·게시판·키워드별). group이 있으면 그 게시판만
                 days = query.get('days', [''])[0]
                 group_param = query.get('group', [''])[0]
-                stats = stats_summary(int(days) if days in STATS_DAYS else 30, int(group_param) if group_param.isdigit() else None)
+                stats = stats_summary(int(days) if days in STATS_DAYS else 30, int(group_param) if group_param.isdigit() else None,
+                                      allowed=allowed)
                 names = category_names()
                 for kw in stats['keywords']:
                     kw['board_name'] = names.get(kw['board'], kw['board'])
@@ -643,11 +760,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path == '/fm-keywords.user.js':
                 self._serve_userscript()
             elif pure_path == '/api/state':
-                self._send_data(200, build_state())
+                self._send_data(200, build_state(allowed))
             elif pure_path == '/api/posts' and 'ids' in query:
                 # 새 댓글 모아보기: 화면을 연 때의 글 목록 중 한 페이지 분량을 그 순서대로
                 ids = [i for i in query['ids'][0].split(',') if is_post_id(i)][:POSTS_PER_PAGE]
-                self._send_data(200, {'posts': _decorate_posts(query_posts_by_ids(ids))})
+                posts = _decorate_posts(query_posts_by_ids(ids, allowed))
+                self._send_data(200, {'posts': _guest_posts(posts) if guest else posts})
             elif pure_path == '/api/posts' and query.get('fm_saved', ['0'])[0] == '1':
                 # 에펨 보관함: 최근 보관 순, fm_board가 있으면 그 에펨코리아 게시판의 글만
                 try:
@@ -694,10 +812,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 if media in ('image', 'video') and not search:
                     per = query.get('per', [''])[0]
                     per_page = min(int(per), MAX_MEDIA_PER_PAGE) if per.isdigit() and int(per) > 0 else 12
-                    self._send_data(200, build_media_page(page, media, per_page, group_id, folder_id, popular, since))
+                    self._send_data(200, build_media_page(page, media, per_page, group_id, folder_id, popular, since, allowed))
                     return
                 data = build_posts_page(page, video_only, search, group_id, unread_since, deleted_only, image_only, saved_only,
-                                        folder_id, popular, since)
+                                        folder_id, popular, since, allowed)
                 if unread_since:
                     data['unread_since'] = unread_since
                 self._send_data(200, data)
@@ -709,7 +827,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._send_data(200, status)
             elif pure_path == '/api/locate':
                 post_id = query.get('id', [''])[0]
-                location = locate_post(post_id) if is_post_id(post_id) else None
+                location = locate_post(post_id, allowed) if is_post_id(post_id) else None
                 if location is None:
                     self._send_data(404, {'found': False})
                 else:
@@ -809,6 +927,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             interior_live.HUB.leave(conn)
             self.close_connection = True
 
+    @staticmethod
+    def _guest_group_ok(query, allowed):
+        """손님이 group=…으로 고른 게시판이 볼 수 있는 게시판인지 (묶음·전체는 조회할 때 허락받은 게시판만 남김)"""
+        group = (query.get('group') or [''])[0]
+        return not group.isdigit() or int(group) in allowed
+
     def _serve_image(self, rel):
         """수집할 때 저장한 글 이미지 (images.py). 같은 주소의 파일은 바뀌지 않으므로 브라우저가 오래 보관하게 함"""
         found = image_file(rel)
@@ -834,6 +958,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/fm-archive': ('_handle_fm_archive', 'FM키워드 글 보관'),
         '/api/site': ('_handle_site', '사이트 이름 처리'),
         '/api/login': ('_handle_login', '로그인 처리'),
+        '/api/board/session': ('_handle_board_session', '게시판 로그인 처리'),
+        '/api/board/users': ('_handle_board_users', '게시판 사용자 관리'),
         '/api/ev': ('_handle_ev', '유지비 저장 처리'),
         '/api/ev-charger': ('_handle_ev_charger', '충전기 알림 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
@@ -1279,7 +1405,90 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if not self._authorize(self._body.get('password', ''), '관리자 로그인'):
             return
         log_msg(f"[API] 관리자 로그인: {client_ip(self.client_address[0], self.headers)}")
-        self._send_data(200, {'success': True, 'message': '로그인했습니다.', 'token': ADMIN_TOKEN})
+        # 게시판 글·사진을 볼 때 쓰는 쿠키도 함께 (화면 스크립트는 로그인 키를 localStorage에, 사진 요청은 쿠키로)
+        body = json.dumps({'success': True, 'message': '로그인했습니다.', 'token': ADMIN_TOKEN}, ensure_ascii=False).encode('utf-8')
+        self._send_body(200, body, 'application/json; charset=utf-8',
+                        {'Set-Cookie': self._board_cookie(ADMIN_TOKEN, self.BOARD_COOKIE_AGE)})
+
+    def _handle_board_session(self):
+        """키워드 게시판 손님 {action: me|login|signup|logout, name, password}.
+        me: 지금 누구인지 {role: admin|member|null, name, groups}"""
+        action = self._body.get('action')
+        ip = client_ip(self.client_address[0], self.headers)
+        if action == 'me':
+            viewer = self._board_viewer()
+            self._send_data(200, {'success': True, 'role': viewer['role'] if viewer else None,
+                                  'name': viewer['name'] if viewer else '', 'open': bool(viewer and viewer.get('open')),
+                                  'groups': sorted(viewer['allowed']) if viewer and viewer['allowed'] is not None else None})
+            return
+        if action == 'logout':
+            value = self._board_cookie_value()
+            if value and not hmac.compare_digest(value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
+                board_access.logout(value)
+            body = json.dumps({'success': True}).encode('utf-8')
+            self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._board_cookie('', 0)})
+            return
+        if action not in ('login', 'signup'):
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        if _is_locked_out(ip):
+            self._send_json(429, False, '❌ 로그인 실패가 반복되어 잠시 막혔어요. 10분 뒤에 다시 해 주세요.')
+            return
+        name, password = self._body.get('name'), self._body.get('password')
+        if action == 'signup':
+            try:
+                board_access.signup(name, password)
+            except board_access.BoardAccessError as e:
+                self._send_json(400, False, f'❌ {e}')
+                return
+            log_msg(f"[게시판] 가입 요청: {' '.join(str(name).split())}")
+            self._send_json(200, True, '가입 요청을 보냈어요. 관리자가 허락하면 로그인할 수 있어요.')
+            return
+        try:
+            token, user = board_access.login(name, password)
+        except board_access.BoardAccessError as e:
+            if str(e) == 'pending':
+                self._send_json(403, False, '❌ 아직 관리자가 허락하지 않았어요.')
+                return
+            _record_auth_failure(ip)
+            log_msg(f"[API] 게시판 로그인 실패: {ip}", "WARN")
+            self._send_json(401, False, '❌ 이름 또는 비밀번호가 맞지 않아요.')
+            return
+        _clear_auth_failures(ip)
+        log_msg(f"[게시판] 로그인: {user['name']} ({ip})")
+        body = json.dumps({'success': True, 'role': 'member', 'name': user['name'], 'groups': user['groups']},
+                          ensure_ascii=False).encode('utf-8')
+        self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._board_cookie(token, self.BOARD_COOKIE_AGE)})
+
+    def _handle_board_users(self):
+        """관리자만 (관리자 암호·로그인 키): {action: list|approve|reject|revoke|remove|groups, user_id, groups: [게시판 id]}.
+        답은 늘 바뀐 뒤의 사람 목록 (board_access.people)"""
+        if not self._authorize(self._body.get('password', ''), '게시판 사용자 관리'):
+            return
+        b, action = self._body, self._body.get('action')
+        target = b.get('user_id')
+        groups = b.get('groups')
+        try:
+            if action == 'list':
+                pass
+            elif type(target) is not int:
+                self._send_json(400, False, '❌ 잘못된 요청입니다.')
+                return
+            elif action == 'approve':
+                board_access.approve(target, groups)
+            elif action == 'groups':
+                board_access.set_groups(target, groups)
+            elif action in ('reject', 'revoke', 'remove'):
+                getattr(board_access, action)(target)
+            else:
+                self._send_json(400, False, '❌ 잘못된 요청입니다.')
+                return
+        except board_access.BoardAccessError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        if action != 'list':
+            log_msg(f"[게시판] 사용자 {action}: {target}")
+        self._send_data(200, {'success': True, **board_access.people()})
 
     # ==========================================
     # 만화 뷰어 (/comics/, comics.py)
@@ -2815,8 +3024,15 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_read(self):
         """화면에서 읽은 글 기록 (기기 간 공유). 읽음 표시는 민감 정보가 아니라 관리자 암호 없이 허용"""
+        viewer = self._board_access()
+        if not viewer:
+            return
         params = self._body
         ids = params.get('ids')
+        if viewer['allowed'] is not None:
+            # 손님은 보기만 함: 읽음 기록은 관리자 것 하나라 남기지 않음
+            self._send_data(200, {'success': True, 'count': 0})
+            return
         if not isinstance(ids, list) or len(ids) > MAX_READ_IDS:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
             return
@@ -2826,7 +3042,13 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_read_all(self):
         """'모두 읽음'(안 읽은 새 글)·'모두 확인'(새 댓글): 화면에 내려 준 ID 수(최대 500)와 상관없이 그 게시판·묶음·전체를 한 번에.
-        until(화면이 받은 상태의 시각)까지 알던 것만 처리. 읽음 기록처럼 관리자 암호 없이 허용"""
+        until(화면이 받은 상태의 시각)까지 알던 것만 처리. 읽음 기록처럼 관리자 암호 없이 허용 (손님은 남기지 않음)"""
+        viewer = self._board_access()
+        if not viewer:
+            return
+        if viewer['allowed'] is not None:
+            self._send_data(200, {'success': True, 'count': 0})
+            return
         params = self._body
         kind = params.get('kind')
         group_id, folder_id = params.get('group'), params.get('folder')
@@ -2842,7 +3064,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, 'count': count})
 
     def _handle_saved(self):
-        """보관함에 담기·빼기 (기기 간 공유). 읽음 기록처럼 관리자 암호 없이 허용"""
+        """보관함에 담기·빼기 (기기 간 공유). 읽음 기록처럼 관리자 암호 없이 허용 (보관함은 관리자 것이라 손님은 못 함)"""
+        if not self._board_access(admin_only=True):
+            return
         params = self._body
         post_id = params.get('id')
         saved = params.get('saved')

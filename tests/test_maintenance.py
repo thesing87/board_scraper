@@ -1,6 +1,6 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, DATA_DIR
+from common import ROOT, DATA_DIR, board_admin
 import shutil, tempfile, sqlite3, importlib.util, io, contextlib, json, threading, urllib.request
 tmp = tempfile.mkdtemp()
 for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
@@ -52,6 +52,7 @@ config.log_msg('[테스트] 정보는 안 들어감', 'INFO')
 runtime_status.update(last_cycle={'finished_at': runtime_status.now(), 'seconds': 12, 'new': 1, 'updated': 2, 'deleted': 0, 'errors': 0})
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', 18101), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
 status = json.load(urllib.request.urlopen('http://127.0.0.1:18101/api/status', timeout=10))
 print('status keys', sorted(status))
 assert status['recent_problems'][0]['message'] == '[테스트] 경고 메시지'
