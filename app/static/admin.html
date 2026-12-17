@@ -27,7 +27,8 @@
         <!-- 관리자 로그인 안 된 기기 -->
         <section class="panel" id="need-login" hidden>
             <h2>관리자 로그인</h2>
-            <p class="muted">관리자 암호를 넣으면 이 기기에서 관리자 페이지를 쓸 수 있어요.</p>
+            <p class="muted">관리자 암호를 넣으면 이 기기에서 관리자 페이지를 쓸 수 있어요.
+                관리자 권한을 받은 회원은 <a href="/">대시보드</a>에서 자기 아이디로 로그인한 뒤 다시 와 주세요.</p>
             <form id="login-form" class="login-form">
                 <input id="login-password" type="password" class="input" autocomplete="current-password" placeholder="관리자 암호" aria-label="관리자 암호">
                 <button type="submit" class="btn is-primary" id="login-submit">로그인</button>
@@ -37,7 +38,7 @@
 
         <div id="app" hidden>
             <p class="intro">회원마다 쓸 기능을 켜고 꺼요. 새로 가입한 사람은 모든 기능이 꺼진 채로 시작해요.
-                주식·노래·충전기·NAS 상태는 관리자만 써요.</p>
+                주식·노래·충전기·NAS 상태는 관리자만 써요. '관리자로 만들기'를 누르면 그 회원도 자기 아이디로 로그인해 관리자처럼 모든 기능을 써요.</p>
 
             <!-- '같은 사람?': 옮겨 온 게시판 회원과 이름이 같은 가계부 계정 -->
             <section class="panel notice" id="same-panel" hidden>

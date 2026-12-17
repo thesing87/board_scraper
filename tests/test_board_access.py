@@ -260,6 +260,73 @@ assert get('/api/comics/list', second2)[0] == 200 and get('/api/videos/list', se
 assert call('POST', '/api/videos/convert', {'action': 'start', 'path': 'a.mp4'}, second2)[0] == 403   # 변환은 관리자만
 print('COMICS VIDEOS OK')
 
+# 7-3) 관리자 권한을 받은 회원: 자기 아이디로 로그인해 관리자처럼 모든 기능. 관리자 키는 받지 않고 권한을 빼면 바로 막힘.
+#      관리자 권한을 주고 빼는 일과 권한 받은 사람을 바꾸는 일은 원래 관리자만
+P = 'Secr3t!'
+ADMIN_USERS = lambda body, cookie=None: call('POST', '/api/admin/users', body, cookie)
+accounts.set_features(uid2, ['board'])
+assert get('/api/status', second2)[0] == 403
+assert ADMIN_USERS({'action': 'list'}, second2)[0] == 401
+code, people, _ = ADMIN_USERS({'action': 'manager', 'user_id': uid2, 'on': True, 'password': P})
+assert code == 200 and people['owner'] is True and [m for m in people['members'] if m['id'] == uid2][0]['manager']
+# 이미 로그인한 쿠키로 바로 관리자 (모든 게시판·관리자만 쓰는 GET·모든 기능 화면·가계부 관리)
+me = call('POST', '/api/board/session', {'action': 'me'}, second2)[1]
+assert me['role'] == 'admin' and set(me['features']) == set(accounts.FEATURE_KEYS), me
+assert get('/api/status', second2)[0] == 200 and {p['id'] for p in get('/api/posts', second2)[1]['posts']} == {'901'}
+assert page('/memes/', second2)[0] == 200
+assert call('GET', '/api/ledger/admin', cookie=second2.replace('board_session', 'ledger_session'))[0] == 200
+assert get('/api/comics/list', second2)[0] == 200
+# 로그인하면 관리자 키(ADMIN_TOKEN)가 아니라 자기 로그인 값을 받음. 그 값으로 관리 요청(password 자리·머리글)도 됨
+code, body, set_cookie = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'second', 'password': 'pw3456'})
+mtoken = body['token']
+assert code == 200 and body['role'] == 'admin' and body['manager'] is True and mtoken != web_server.ADMIN_TOKEN
+assert mtoken == cookie_of(set_cookie).split('=', 1)[1]
+assert get('/api/status', headers={'X-Admin-Token': mtoken})[0] == 200
+code, people, _ = ADMIN_USERS({'action': 'list', 'password': mtoken})
+assert code == 200 and people['owner'] is False
+assert ADMIN_USERS({'action': 'list'}, second2)[0] == 200          # 쿠키만으로도
+assert call('POST', '/api/board/session', {'action': 'me', 'token': mtoken})[1]['token_ok'] is True
+assert call('POST', '/api/board/session', {'action': 'me', 'token': web_server.ADMIN_TOKEN})[1]['token_ok'] is True
+assert call('POST', '/api/board/session', {'action': 'me', 'token': 'Secr3t!'})[1]['token_ok'] is False   # 암호는 받지 않음
+# 관리자 키를 돌려주는 로그인(관리자·만화·동영상)은 원래 관리자만
+for path in ('/api/login', '/api/comics/session', '/api/videos/session'):
+    code, body, _ = call('POST', path, {'password': mtoken})
+    assert code == 401 and 'token' not in body, (path, code, body)
+# 권한 받은 회원도 회원 관리는 하지만, 관리자 권한을 주고 빼거나 다른 관리자를 바꾸지는 못함
+accounts.signup('third', '셋째', 'pw7890')
+uid3 = accounts.people()['pending'][0]['id']
+assert ADMIN_USERS({'action': 'approve', 'user_id': uid3, 'password': mtoken})[0] == 200
+assert ADMIN_USERS({'action': 'features', 'user_id': uid3, 'features': ['memes'], 'password': mtoken})[0] == 200
+code, body, _ = ADMIN_USERS({'action': 'manager', 'user_id': uid3, 'on': True, 'password': mtoken})
+assert code == 403 and '원래 관리자' in body['message'], body
+for action in ('revoke', 'remove', 'reset', 'manager'):
+    assert ADMIN_USERS({'action': action, 'user_id': uid2, 'on': False, 'password': mtoken})[0] == 403, action
+assert ADMIN_USERS({'action': 'remove', 'user_id': admin_id, 'password': mtoken})[0] == 400       # 원래 관리자 줄은 누구도
+# 권한은 허락한 사람에게만, on은 참·거짓만
+assert ADMIN_USERS({'action': 'manager', 'user_id': uid3, 'on': 'yes', 'password': P})[0] == 400
+accounts.signup('fourth', '넷째', 'pw7890')
+uid4 = accounts.people()['pending'][0]['id']
+assert ADMIN_USERS({'action': 'manager', 'user_id': uid4, 'on': True, 'password': P})[0] == 400
+# 관리자 권한을 받은 회원도 자기 비밀번호는 바꿈
+code, body, _ = call('POST', '/api/board/session', {'action': 'password', 'password': 'pw3456', 'new_password': 'pw3457'}, second2)
+assert code == 200, body
+assert ADMIN_USERS({'action': 'list', 'password': mtoken})[0] == 401     # 다른 기기(로그인 값)는 끊김
+mtoken = call('POST', '/api/board/session', {'action': 'login', 'login_id': 'second', 'password': 'pw3457'})[1]['token']
+assert ADMIN_USERS({'action': 'list', 'password': mtoken})[0] == 200
+# 권한을 빼면 그 즉시 막힘 (로그인은 그대로, 받은 기능만)
+code, people, _ = ADMIN_USERS({'action': 'manager', 'user_id': uid2, 'on': False, 'password': P})
+assert code == 200 and not [m for m in people['members'] if m['id'] == uid2][0]['manager']
+assert call('POST', '/api/board/session', {'action': 'me'}, second2)[1]['role'] == 'member'
+assert get('/api/status', second2)[0] == 403 and get('/api/status', headers={'X-Admin-Token': mtoken})[0] == 401
+assert ADMIN_USERS({'action': 'list', 'password': mtoken})[0] == 401
+assert call('POST', '/api/board/session', {'action': 'me', 'token': mtoken}, second2)[1]['token_ok'] is False
+# 허락을 취소하면 관리자 권한도 빠짐 (다시 허락해도 회원으로)
+ADMIN_USERS({'action': 'manager', 'user_id': uid3, 'on': True, 'password': P})
+assert accounts.is_manager(uid3)
+ADMIN_USERS({'action': 'revoke', 'user_id': uid3, 'password': P})
+assert not accounts.is_manager(uid3)
+print('MANAGER OK')
+
 # 8) 관리자 암호가 없으면(관리 기능 꺼짐) 막을 수 없으니 예전처럼 누구나
 web_server.ADMIN_API_ENABLED = False
 assert get('/api/state')[0] == 200 and page('/')[0] == 200

@@ -562,8 +562,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             raise ValueError("요청 본문 형식이 올바르지 않습니다.")
         return params
 
-    def _authorize(self, password, action_name):
-        """인증 성공 시 True, 실패 시 응답을 보낸 뒤 False 반환"""
+    def _authorize(self, password, action_name, owner_only=False):
+        """인증 성공 시 True, 실패 시 응답을 보낸 뒤 False 반환.
+        원래 관리자: 관리자 암호 또는 로그인 키(ADMIN_TOKEN). 관리자 권한을 받은 회원: password 자리에 자기 로그인 키(세션 값),
+        또는 아무것도 보내지 않으면 로그인 쿠키. owner_only면 원래 관리자만 (관리자 키를 돌려주는 로그인들).
+        성공하면 self._auth_owner에 원래 관리자인지 남겨요"""
+        self._auth_owner = False
         ip = client_ip(self.client_address[0], self.headers)
         if not ADMIN_API_ENABLED:
             self._send_json(403, False, '❌ 서버에 ADMIN_PASSWORD가 설정되지 않아 관리 기능이 비활성화되어 있습니다.')
@@ -574,13 +578,27 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return False
         # 암호 또는 로그인 키(ADMIN_TOKEN) 둘 다 받음
         given = password.strip().encode('utf-8') if isinstance(password, str) else b''
-        if not (hmac.compare_digest(given, ADMIN_PASSWORD.encode('utf-8')) or hmac.compare_digest(given, ADMIN_TOKEN.encode('utf-8'))):
-            _record_auth_failure(ip)
-            log_msg(f"[API] 비밀번호 불일치: {ip} ({action_name})", "WARN")
-            self._send_json(401, False, '❌ 인증 비밀번호가 일치하지 않습니다.')
-            return False
-        _clear_auth_failures(ip)
-        return True
+        if hmac.compare_digest(given, ADMIN_PASSWORD.encode('utf-8')) or hmac.compare_digest(given, ADMIN_TOKEN.encode('utf-8')):
+            self._auth_owner = True
+            _clear_auth_failures(ip)
+            return True
+        manager = None if owner_only else self._admin_session(given.decode('utf-8') or self._board_cookie_value())
+        if manager:
+            self._auth_owner = manager['owner']
+            _clear_auth_failures(ip)
+            return True
+        _record_auth_failure(ip)
+        log_msg(f"[API] 비밀번호 불일치: {ip} ({action_name})", "WARN")
+        self._send_json(401, False, '❌ 인증 비밀번호가 일치하지 않습니다.')
+        return False
+
+    @staticmethod
+    def _admin_session(value):
+        """로그인 키(세션 값)가 관리자로 쓰는 사람(원래 관리자 계정 또는 관리자 권한을 받은 회원)의 것이면 그 사람, 아니면 None"""
+        if not value or hmac.compare_digest(value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
+            return None
+        user = accounts.user_for_token(value)
+        return user if user and user['admin'] else None
 
     # ==========================================
     # 로그인한 사람 (accounts.py, 하나로 합친 계정): 관리자는 모든 기능, 회원은 관리자가 켜 준 기능만.
@@ -625,6 +643,11 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 if hmac.compare_digest(given, admin_key) or hmac.compare_digest(given, ADMIN_PASSWORD.encode('utf-8')):
                     _clear_auth_failures(ip)
                     return {'role': 'admin', 'allowed': None, 'name': '', 'features': list(accounts.FEATURE_KEYS)}
+                manager = self._admin_session(header)
+                if manager:
+                    _clear_auth_failures(ip)
+                    return {'role': 'admin', 'allowed': None, 'name': manager['name'], 'login_id': manager['login_id'],
+                            'user_id': manager['id'], 'features': list(accounts.FEATURE_KEYS)}
                 _record_auth_failure(ip)
                 log_msg(f"[API] 게시판 관리자 머리글 불일치: {ip}", "WARN")
         user = accounts.user_for_token(cookie)
@@ -1471,7 +1494,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     def _handle_login(self):
         """관리자 로그인: 암호가 맞으면 로그인 키를 돌려줌 (화면은 이 키를 기억해 관리 버튼을 보이고 관리 요청에 씀).
         틀린 암호는 다른 관리 요청과 같이 실패 횟수에 세어 잠금"""
-        if not self._authorize(self._body.get('password', ''), '관리자 로그인'):
+        if not self._authorize(self._body.get('password', ''), '관리자 로그인', owner_only=True):
             return
         log_msg(f"[API] 관리자 로그인: {client_ip(self.client_address[0], self.headers)}")
         # 게시판 글·사진을 볼 때 쓰는 쿠키도 함께 (화면 스크립트는 로그인 키를 localStorage에, 사진 요청은 쿠키로)
@@ -1493,7 +1516,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         action = self._body.get('action')
         ip = client_ip(self.client_address[0], self.headers)
         if action == 'me':
-            self._send_data(200, {'success': True, **self._viewer_reply(self._board_viewer())})
+            reply = {'success': True, **self._viewer_reply(self._board_viewer())}
+            # 화면이 기억한 관리자 로그인 키(token)가 아직 쓸 수 있는지 (관리자 권한을 받은 회원의 키는 권한을 빼면 풀림).
+            # 무작위 키끼리만 맞춰 봐요 (관리자 암호는 받지 않아 여기서 암호를 알아낼 수 없어요)
+            token = self._body.get('token')
+            if isinstance(token, str) and token:
+                reply['token_ok'] = bool(ADMIN_API_ENABLED and (hmac.compare_digest(token.encode('utf-8'), ADMIN_TOKEN.encode('utf-8'))
+                                                                 or self._admin_session(token)))
+            self._send_data(200, reply)
             return
         if action == 'logout':
             for value in {self._board_cookie_value(), self._ledger_token()}:
@@ -1512,7 +1542,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         if action == 'password':
             viewer = self._board_viewer()
-            if not viewer or viewer['role'] != 'member':
+            if not viewer or not viewer.get('user_id'):   # 관리자 권한을 받은 회원도 자기 비밀번호를 바꿔요
                 self._send_json(401, False, '❌ 로그인이 필요해요.')
                 return
             if _is_locked_out(ip):
@@ -1557,7 +1587,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         reply = {'success': True, 'role': 'admin' if admin else 'member', 'name': user['name'], 'login_id': user['login_id'],
                  'features': user['features'], 'groups': None if admin else (user['groups'] if 'board' in user['features'] else [])}
         if admin:
-            reply['token'] = ADMIN_TOKEN    # 관리자 화면(관리 버튼·관리자 페이지)이 쓰는 로그인 키
+            # 관리자 화면(관리 버튼·관리자 페이지)이 쓰는 로그인 키. 관리자 권한을 받은 회원에게는 관리자 키 대신
+            # 자기 로그인(세션) 값을 줘요: 권한을 빼거나 로그아웃하면 바로 못 쓰게 돼요
+            reply['token'] = ADMIN_TOKEN if user['owner'] else token
+            reply['manager'] = user['manager']
         body = json.dumps(reply, ensure_ascii=False).encode('utf-8')
         # '로그인 유지'를 끄면 브라우저를 닫을 때 로그아웃 (켜면 180일)
         age = self.BOARD_COOKIE_AGE if b.get('remember', True) is not False else None
@@ -1578,8 +1611,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                               'message': f'가입 요청을 보냈어요. 관리자가 허락하면 아이디 {login_id}로 로그인할 수 있어요.'})
 
     def _handle_admin_users(self):
-        """관리자 페이지 (관리자 암호·로그인 키): {action: list|approve|remove|revoke|reset|features|groups|merge|apart,
-        user_id, features: [기능 키], groups: [게시판 id], target_id(merge: 합칠 가계부 계정)}.
+        """관리자 페이지 (관리자 암호·로그인 키): {action: list|approve|remove|revoke|reset|features|groups|merge|apart|manager,
+        user_id, features: [기능 키], groups: [게시판 id], target_id(merge: 합칠 가계부 계정), on(manager: 관리자 권한 주기·빼기)}.
+        관리자 권한을 주고 빼는 일과 권한 받은 사람을 바꾸는 일은 원래 관리자만 (권한 받은 회원끼리 서로 바꾸지 못하게).
         답은 늘 바뀐 뒤의 사람 목록 (accounts.people). reset(비밀번호 초기화)은 임시 비밀번호(temp_password)도 함께"""
         if not self._authorize(self._body.get('password', ''), '사용자 관리'):
             return
@@ -1592,6 +1626,11 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif type(target) is not int:
                 self._send_json(400, False, '❌ 잘못된 요청입니다.')
                 return
+            elif not self._auth_owner and (action == 'manager' or accounts.is_manager(target)):
+                self._send_json(403, False, '❌ 관리자 권한은 원래 관리자만 바꿀 수 있어요.')
+                return
+            elif action == 'manager':
+                accounts.set_manager(target, b.get('on'))
             elif action in ('approve', 'remove', 'revoke'):
                 getattr(accounts, action)(target)
             elif action == 'reset':
@@ -1611,8 +1650,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(400, False, f'❌ {e}')
             return
         if action != 'list':
-            log_msg(f"[계정] 관리자 {action}: {target}")
-        self._send_data(200, {'success': True, **accounts.people(), **extra})
+            log_msg(f"[계정] 관리자 {action}: {target}" + ('' if self._auth_owner else ' (관리자 권한 받은 회원)'))
+        self._send_data(200, {'success': True, **accounts.people(), 'owner': self._auth_owner, **extra})
 
     # ==========================================
     # 만화 뷰어 (/comics/, comics.py)
@@ -1642,7 +1681,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             body = json.dumps({'success': True}).encode('utf-8')
             self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._comics_cookie('', 0)})
             return
-        if not self._authorize(self._body.get('password', ''), '만화 로그인'):
+        if not self._authorize(self._body.get('password', ''), '만화 로그인', owner_only=True):
             return
         body = json.dumps({'success': True, 'token': ADMIN_TOKEN}).encode('utf-8')
         self._send_body(200, body, 'application/json; charset=utf-8',
@@ -1686,7 +1725,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             body = json.dumps({'success': True}).encode('utf-8')
             self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._videos_cookie('', 0)})
             return
-        if not self._authorize(self._body.get('password', ''), '동영상 로그인'):
+        if not self._authorize(self._body.get('password', ''), '동영상 로그인', owner_only=True):
             return
         body = json.dumps({'success': True, 'token': ADMIN_TOKEN}).encode('utf-8')
         self._send_body(200, body, 'application/json; charset=utf-8',

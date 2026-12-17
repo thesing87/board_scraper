@@ -157,16 +157,25 @@
 
     document.querySelectorAll('.site-nav[data-current]').forEach(render);
 
-    // 관리자가 기능을 바꿨을 수 있으니 페이지를 열 때마다 한 번 물어봄 (관리자 기기는 모두라 묻지 않음)
-    if (!isAdmin() && document.querySelector('.site-nav[data-current]')) {
+    // 관리자가 기능을 바꿨을 수 있으니 페이지를 열 때마다 한 번 물어봄.
+    // 관리자 기기는 로그인 키가 아직 쓸 수 있는지도 물어봄 (관리자 권한을 받은 회원의 키는 권한을 빼거나 로그아웃하면 풀려서)
+    if (document.querySelector('.site-nav[data-current]')) {
+        let token = '';
+        try { token = localStorage.getItem('admin_token') || ''; } catch (e) { /* 읽을 수 없음 */ }
         fetch('/api/board/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-                                       body: JSON.stringify({ action: 'me' }) })
+                                       body: JSON.stringify(token ? { action: 'me', token } : { action: 'me' }) })
             .then(res => res.ok ? res.json() : null)
             .then(data => {
                 if (!data) return;
+                let dropped = false;
+                if (token) {
+                    if (data.token_ok !== false) return;
+                    try { localStorage.removeItem('admin_token'); } catch (e) { /* 지우지 못함 */ }
+                    dropped = true;
+                }
                 const list = data.role ? (data.role === 'admin' ? ['*'] : data.features || []) : null;
                 const before = JSON.stringify(features());
-                if (JSON.stringify(list) !== before) window.siteNav.saveFeatures(list);
+                if (dropped || JSON.stringify(list) !== before) window.siteNav.saveFeatures(list);
             })
             .catch(() => { /* 오프라인 */ });
     }
