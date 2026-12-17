@@ -158,7 +158,7 @@ const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const token=()=>{try{return localStorage.getItem(TOKEN_KEY)||''}catch(e){return ''}};
 function setToken(v){try{if(v)localStorage.setItem(TOKEN_KEY,v);else localStorage.removeItem(TOKEN_KEY)}catch(e){}}
 function presetMsg(text,isError){const m=$('preset-msg');m.textContent=text||'';m.classList.toggle('is-error',!!isError)}
-function showPresetLogin(){setToken('');presets=[];$('preset-login').hidden=false;$('preset-open').hidden=true;$('preset-form').hidden=true;renderPresets()}
+function showPresetLogin(){if(token())setToken('');presets=[];$('preset-login').hidden=false;$('preset-open').hidden=true;$('preset-form').hidden=true;renderPresets()}
 
 // 로그인이 풀렸으면 null (로그인 칸이 보임), 실패하면 Error
 async function evApi(body){
@@ -169,8 +169,8 @@ async function evApi(body){
   if(!data.success)throw new Error(String(data.message||'').replace(/^❌\s*/,'')||'처리하지 못했습니다.');
   return data;
 }
+// 관리자로 로그인한 쿠키가 있으면 기억한 로그인 키가 없어도 됨 (없으면 401 → 로그인 안내)
 async function loadPresets(){
-  if(!token()){showPresetLogin();return}
   try{
     const data=await evApi({action:'list'});
     if(!data)return;
@@ -230,17 +230,6 @@ $('preset-list').addEventListener('click',async e=>{
   ids.forEach(id=>{if(p.values[id]!=null)set(id,p.values[id])});
   calc();
   presetMsg(`'${p.name}' 값을 불러왔습니다`);
-});
-$('preset-login').addEventListener('submit',async e=>{
-  e.preventDefault();
-  const input=$('preset-password');
-  if(!input.value.trim()){input.focus();return}
-  try{
-    const res=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({password:input.value})});
-    const data=await res.json();
-    if(!data.success){presetMsg(String(data.message||'').replace(/^❌\s*/,''),true);input.select();return}
-    setToken(data.token);input.value='';presetMsg('');await loadPresets();
-  }catch(err){presetMsg('서버에 연결하지 못했습니다.',true)}
 });
 loadPresets();
 

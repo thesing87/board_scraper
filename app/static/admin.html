@@ -27,12 +27,8 @@
         <!-- 관리자 로그인 안 된 기기 -->
         <section class="panel" id="need-login" hidden>
             <h2>관리자 로그인</h2>
-            <p class="muted">관리자 암호를 넣으면 이 기기에서 관리자 페이지를 쓸 수 있어요.
-                관리자 권한을 받은 회원은 <a href="/">대시보드</a>에서 자기 아이디로 로그인한 뒤 다시 와 주세요.</p>
-            <form id="login-form" class="login-form">
-                <input id="login-password" type="password" class="input" autocomplete="current-password" placeholder="관리자 암호" aria-label="관리자 암호">
-                <button type="submit" class="btn is-primary" id="login-submit">로그인</button>
-            </form>
+            <p class="muted">관리자 아이디(원래 관리자·관리자 권한을 받은 회원)로 로그인하면 관리자 페이지를 쓸 수 있어요.</p>
+            <a class="btn is-primary" id="login-link" data-relogin href="/board/?next=/admin/">아이디로 로그인</a>
             <p class="msg is-error" id="login-error" role="alert"></p>
         </section>
 
@@ -66,6 +62,17 @@
                 </div>
                 <p class="muted small">체크하면 바로 저장돼요. 게시판·인기글을 켜면 볼 게시판을 골라 주세요.</p>
                 <div class="list" id="member-list"></div>
+            </section>
+            <!-- FM키워드 줄(에펨코리아에서 도는 스크립트)이 관리 요청에 쓰는 키. 원래 관리자만 (admin.js renderScriptKey) -->
+            <section class="panel" id="script-panel" hidden>
+                <div class="panel-head">
+                    <h2>FM키워드 줄 스크립트 키</h2>
+                    <span class="count" id="script-state"></span>
+                </div>
+                <p class="muted small">에펨코리아에서 도는 FM키워드 줄이 바로가기 추가·글 보관에 쓰는 키예요. 새로 만들면 예전 키는 바로 풀려요.
+                    키는 만들 때 한 번만 보여요. 스크립트의 '스크립트 키' 칸에 넣어 주세요.</p>
+                <div class="person-actions"><button type="button" class="btn is-small" data-op="script-key">새 키 만들기</button></div>
+                <div class="temp" id="script-key" hidden></div>
             </section>
             <p class="msg" id="app-msg" role="status"></p>
         </div>

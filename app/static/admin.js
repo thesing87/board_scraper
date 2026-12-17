@@ -1,7 +1,7 @@
 // 관리자 페이지 (/admin/): 가입 요청 허락·거절, 회원마다 쓸 기능 켜고 끄기, 게시판을 켜면 볼 게시판 고르기,
 // '같은 사람?' 합치기·따로 두기, 비밀번호 초기화·허락 취소·지우기, 관리자 권한 주기·빼기 (서버 /api/admin/users, accounts.py).
-// 관리자 인증은 다른 화면과 같은 로그인 키(localStorage admin_token). 없으면 관리자 암호로 로그인(/api/login).
-// 관리자 권한을 받은 회원은 로그인 쿠키로도 들어와요. 관리자 권한을 주고 빼는 일과 그 사람을 바꾸는 일은 원래 관리자만 (서버가 막음)
+// 관리자 인증은 관리자 아이디로 로그인한 쿠키, 또는 다른 화면과 같은 로그인 키(localStorage admin_token). 관리자 암호는 없어요.
+// 관리자 권한을 주고 빼는 일과 그 사람을 바꾸는 일, FM키워드 줄 스크립트 키 만들기는 원래 관리자만 (서버가 막음)
 'use strict';
 
 (function () {
@@ -34,26 +34,7 @@
         $('app').hidden = true;
         $('need-login').hidden = false;
         $('login-error').textContent = message || '';
-        $('login-password').focus();
     }
-    $('login-form').addEventListener('submit', async e => {
-        e.preventDefault();
-        const password = $('login-password').value;
-        if (!password.trim()) { $('login-password').focus(); return; }
-        $('login-submit').disabled = true;
-        try {
-            const { data } = await postJson('/api/login', { password });
-            if (!data.success || !data.token) { $('login-error').textContent = msgOf(data); $('login-password').select(); return; }
-            setToken(data.token);
-            $('login-password').value = '';
-            if (window.siteNav) window.siteNav.saveFeatures(['*']);
-            start();
-        } catch (err) {
-            $('login-error').textContent = '서버에 연결하지 못했어요.';
-        } finally {
-            $('login-submit').disabled = false;
-        }
-    });
 
     // ==========================================
     // 서버 요청: 답은 늘 바뀐 뒤의 사람 목록
@@ -134,7 +115,7 @@
         $('member-list').innerHTML = list.map(u => {
             if (u.admin) {
                 return `<div class="person" data-person="${u.id}"><div class="person-head">${who(u)}
-                    <span class="person-sub">관리자 암호로 로그인 · 모든 기능</span></div></div></div>`;
+                    <span class="person-sub">아이디 ${esc(u.login_id)}로 로그인 · 모든 기능</span></div></div></div>`;
             }
             const temp = st.temp && st.temp.id === u.id
                 ? `<div class="temp">임시 비밀번호 <code>${esc(st.temp.password)}</code> · 본인에게 알려 주고, 로그인한 뒤 바꾸게 해 주세요. (이 화면을 벗어나면 다시 볼 수 없어요)</div>` : '';
@@ -195,8 +176,18 @@
         }).join('');
     }
 
+    function renderScriptKey() {
+        $('script-panel').hidden = !st.data.owner;
+        $('script-state').textContent = st.data.script_key_set ? '키 있음' : '아직 없음';
+        $('script-key').hidden = !st.scriptKey;
+        if (st.scriptKey) {
+            $('script-key').innerHTML = `새 키 <code>${esc(st.scriptKey)}</code> · FM키워드 줄의 '스크립트 키' 칸에 넣어 주세요. (이 화면을 벗어나면 다시 볼 수 없어요)`;
+        }
+    }
+
     function render() {
         if (!st.data) return;
+        renderScriptKey();
         renderSame();
         renderPending();
         renderMembers();
@@ -242,6 +233,11 @@
             if (confirm(`${name}님의 관리자 권한을 뺄까요? 바로 관리자 기능을 못 쓰고, 예전에 켜 둔 기능만 써요.`)) {
                 if (await request({ action: 'manager', user_id: userId, on: false }, button)) say(`${name}님의 관리자 권한을 뺐어요.`);
             }
+        } else if (op === 'script-key') {
+            if (st.data.script_key_set && !confirm('새 키를 만들까요? 지금 FM키워드 줄에 넣어 둔 키는 바로 풀려요.')) return;
+            st.scriptKey = null;
+            const data = await request({ action: 'script-key' }, button);
+            if (data && data.script_key) { st.scriptKey = data.script_key; render(); }
         } else if (op === 'apart') {
             await request({ action: 'apart', user_id: userId }, button);
         }

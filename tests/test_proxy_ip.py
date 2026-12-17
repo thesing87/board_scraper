@@ -24,6 +24,8 @@ with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
     port = s.getsockname()[1]
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+from common import owner_login
+ADMIN_KEY = owner_login()   # 관리자 로그인 키 (관리자 암호는 없어요)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 def toggle(password, real_ip):
@@ -38,7 +40,7 @@ def toggle(password, real_ip):
 
 codes = [toggle('wrong', '203.0.113.7') for _ in range(5)]
 assert codes == [401] * 5, codes
-assert toggle('Secr3t!', '203.0.113.7') == 429          # 틀린 사람은 맞는 암호도 잠시 거부
-assert toggle('Secr3t!', '198.51.100.20') == 400        # 다른 사람은 인증 통과 (없는 게시판이라 400)
+assert toggle(ADMIN_KEY, '203.0.113.7') == 429          # 틀린 사람은 맞는 암호도 잠시 거부
+assert toggle(ADMIN_KEY, '198.51.100.20') == 400        # 다른 사람은 인증 통과 (없는 게시판이라 400)
 srv.shutdown()
 print('PROXY LOCKOUT OK')

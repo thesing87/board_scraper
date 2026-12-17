@@ -52,6 +52,8 @@ assert masked_names('[현대카드] 윤*지님 승인') == [('윤', 1, '지')]
 assert masked_names('홍**동 승인') == [('홍', 2, '동')]
 assert masked_names('승인 1,000원 a*b 12*34') == []
 
+from common import owner_login
+owner_login()   # 원래 관리자 비밀번호를 정함 (관리자 암호는 없어요)
 admin = login('임기범', 'Secr3t!')
 ledger.signup('윤현지', 'pw1234')
 ledger.approve(next(p['id'] for p in ledger.people()['pending'] if p['name'] == '윤현지'))

@@ -114,9 +114,9 @@ print('BLOCKED CYCLE SKIP OK')
 # --- 6) 관리 API
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', 0), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
+ADMIN_KEY = board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
 base = f'http://127.0.0.1:{srv.server_address[1]}'
-def post(body, password='Secr3t!'):
+def post(body, password=ADMIN_KEY):
     req = urllib.request.Request(base + '/api/category', data=json.dumps({**body, 'password': password}).encode(),
                                  headers={'Content-Type': 'application/json'})
     try:
@@ -143,7 +143,7 @@ assert post({'action': 'rename', 'key': 'nope', 'name': '주식'})[0] == 400
 assert post({'action': 'rename', 'key': 'dc:stock_new2', 'name': ' '})[0] == 400
 # 확인 대기 중인 카테고리에도 키워드를 미리 등록할 수 있음 (확인되면 수집)
 req = urllib.request.Request(base + '/api/group', data=json.dumps({
-    'action': 'create', 'name': '주식', 'members': [{'board': 'dc:stock_new2', 'keyword': '삼전'}], 'password': 'Secr3t!'}).encode(),
+    'action': 'create', 'name': '주식', 'members': [{'board': 'dc:stock_new2', 'keyword': '삼전'}], 'password': ADMIN_KEY}).encode(),
     headers={'Content-Type': 'application/json'})
 assert json.load(urllib.request.urlopen(req))['success']
 st = get_state()
@@ -151,7 +151,7 @@ member = next(g for g in st['groups'] if g['name'] == '주식')['members'][0]
 assert member['board_name'] == '주식', member
 # 없는 카테고리의 키워드는 거부
 req = urllib.request.Request(base + '/api/group', data=json.dumps({
-    'action': 'create', 'name': 'x', 'members': [{'board': 'nope', 'keyword': 'a'}], 'password': 'Secr3t!'}).encode(),
+    'action': 'create', 'name': 'x', 'members': [{'board': 'nope', 'keyword': 'a'}], 'password': ADMIN_KEY}).encode(),
     headers={'Content-Type': 'application/json'})
 try:
     urllib.request.urlopen(req); raise SystemExit('unknown category accepted')

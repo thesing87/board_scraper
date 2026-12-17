@@ -106,7 +106,8 @@ def post(body):
 
 assert post({})[0] == 401
 web_server._clear_auth_failures('127.0.0.1')
-code, data = post({'password': web_server.ADMIN_TOKEN})
+from common import owner_login
+code, data = post({'password': owner_login()})
 assert code == 200 and data['memory']['total'] and data['conversion']['queued'] == 1 and len(data['services']) == 3, data
 srv.shutdown()
 print('SYSTEM STATUS OK')

@@ -243,7 +243,6 @@ document.addEventListener('click', (e) => {
     closeShareMenus(e.target.closest('.share-wrap'));
     const backdrop = document.getElementById('settings');
     if (e.target === backdrop) { setSettingsOpen(false); return; }
-    if (e.target.id === 'login') { closeLogin(); return; }
     if (e.target.id === 'yt-player') { closeYoutubePlayer(); return; }
     const el = e.target.closest('[data-action]');
     if (!el || el.tagName === 'INPUT') return;
@@ -428,8 +427,6 @@ document.addEventListener('click', (e) => {
         loadRuntimeStatus();
     } else if (action === 'open-login') {
         openLogin();
-    } else if (action === 'close-login') {
-        closeLogin();
     } else if (action === 'logout') {
         logout();
     } else if (action === 'close-settings') {
@@ -487,10 +484,7 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('submit', (e) => {
-    if (e.target.id === 'login-form') {
-        e.preventDefault();
-        submitLogin();
-    } else if (e.target.id === 'board-gate-form') {
+    if (e.target.id === 'board-gate-form') {
         e.preventDefault();
         submitBoardLogin();
     } else if (e.target.id === 'board-signup-form') {
@@ -546,21 +540,18 @@ document.addEventListener('keydown', (e) => {
         closeShareMenus();
     } else if (e.key === 'Escape' && document.querySelector('.view-more-list:not([hidden])')) {
         closeViewMore();
-    } else if (e.key === 'Escape' && !document.getElementById('login').hidden) {
-        closeLogin();
     } else if (e.key === 'Escape' && !document.getElementById('settings').hidden) {
         setSettingsOpen(false);
     } else if (e.key === 'Escape' && e.target.id === 'search-input' && app.searchQuery) {
         clearSearch();
     } else if (mediaStep(e) && isGalleryView()
-               && !e.target.closest('input, textarea, select, [contenteditable]') && document.getElementById('settings').hidden
-               && document.getElementById('login').hidden) {
+               && !e.target.closest('input, textarea, select, [contenteditable]') && document.getElementById('settings').hidden) {
         // 모아보기에서는 크게 보기와 같은 키(좌우 화살표 또는 A·D)로 이전·다음 페이지
         const next = mediaStep(e) > 0;
         if (next ? app.page < app.totalPages : app.page > 1) changePage(next ? 'next' : 'prev');
     } else if (['f', 'j', 'g'].includes(e.key.toLowerCase()) && !e.ctrlKey && !e.metaKey && !e.altKey
                && !e.target.closest('input, textarea, select, [contenteditable]')
-               && document.getElementById('settings').hidden && document.getElementById('login').hidden && !isGalleryView()) {
+               && document.getElementById('settings').hidden && !isGalleryView()) {
         // 입력 중이거나 관리 화면이 열려 있지 않을 때만: F(예전 J도 그대로) 다음 글, G 본문·댓글 전부 접기/펼치기
         if (e.key.toLowerCase() === 'g') toggleFold();
         else goNextPost();
@@ -607,7 +598,7 @@ const PULL_TRIGGER = 110;   // 손가락이 이만큼(px) 내려가면 놓을 �
 let pull = null;
 function pullBlocked() {
     return !isMobile() || window.scrollY > 0 || !document.getElementById('settings').hidden
-        || !document.getElementById('login').hidden || document.body.classList.contains('viewer-open');
+        || document.body.classList.contains('viewer-open');
 }
 function resetPull(indicator) {
     indicator.classList.add('is-releasing');

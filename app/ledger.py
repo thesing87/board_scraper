@@ -1,7 +1,7 @@
 """가계부 (/ledger/): 여럿이 함께 쓰는 지출 기록. 표는 storage.py 스키마(ledger_*)에 있고 같은 DB 파일을 씀
 
-- 사람: 관리자(LEDGER_ADMIN_NAME, 관리자 암호로 로그인)와 이름·비밀번호로 가입을 요청한 사람.
-  가입 요청은 관리자가 허락해야(approved) 로그인할 수 있고, 허락받은 사람은 가계부만 씀 (다른 관리 기능은 관리자 암호가 필요)
+- 사람: 원래 관리자(LEDGER_ADMIN_NAME, 아이디 OWNER_LOGIN_ID·자기 비밀번호로 로그인)와 이름·비밀번호로 가입을 요청한 사람.
+  가입 요청은 관리자가 허락해야(approved) 로그인할 수 있고, 허락받은 사람은 가계부만 씀 (다른 관리 기능은 관리자로 로그인해야 함)
 - 로그인하면 쿠키 값(무작위)을 주고 DB에는 그 sha256만 둠. 허락을 취소하면 그 사람의 로그인도 모두 끊음
 - 기록은 로그인한 사람 모두가 함께 봄. 고치기·지우기는 쓴 사람과 관리자만
 - 분류(지출의 소비형태·수입의 종류)는 모두가 함께 쓰고, 색은 사람이 직접 고름. 기록에 쓰인 분류는 지우지 못함.
@@ -24,7 +24,7 @@ import secrets
 import threading
 from datetime import date, datetime, timedelta
 
-from config import LEDGER_ADMIN_NAME, OUTPUT_DIR
+from config import LEDGER_ADMIN_NAME, OUTPUT_DIR, OWNER_LOGIN_ID
 from storage import _db, _now, _get_meta, _set_meta
 import photo_store
 import cards
@@ -77,14 +77,16 @@ def _token_hash(token):
 
 
 def _ensure_admin(conn):
-    """관리자 줄 (이름이 설정에서 바뀌면 따라 바꿈). id를 돌려줌"""
+    """원래 관리자 줄 (이름이 설정에서 바뀌면 따라 바꿈). id를 돌려줌"""
     row = conn.execute("SELECT id, name FROM ledger_users WHERE is_admin = 1").fetchone()
     if row:
         if row['name'] != LEDGER_ADMIN_NAME:
             conn.execute("UPDATE ledger_users SET name = ? WHERE id = ?", (LEDGER_ADMIN_NAME, row['id']))
         return row['id']
-    return conn.execute("INSERT INTO ledger_users(name, is_admin, status, created_at, approved_at) VALUES(?, 1, 'approved', ?, ?)",
-                        (LEDGER_ADMIN_NAME, _now(), _now())).lastrowid
+    # 처음 만들 때 아이디는 OWNER_LOGIN_ID (비밀번호는 owner_password.py로 정할 때까지 없어 로그인 못 함)
+    login_id = None if conn.execute("SELECT 1 FROM ledger_users WHERE login_id = ?", (OWNER_LOGIN_ID,)).fetchone() else OWNER_LOGIN_ID
+    return conn.execute("INSERT INTO ledger_users(login_id, name, is_admin, status, created_at, approved_at) VALUES(?, ?, 1, 'approved', ?, ?)",
+                        (login_id, LEDGER_ADMIN_NAME, _now(), _now())).lastrowid
 
 
 def _seed_categories(conn):
@@ -122,11 +124,11 @@ def signup(name, password):
                      (name, name, digest, salt, _now()))
 
 
-def login(name, password, admin_check):
-    """아이디(예전 계정은 이름)·비밀번호가 맞으면 (쿠키에 넣을 값, 사람). 관리자 이름이면 admin_check(password)로 확인.
+def login(name, password):
+    """아이디(예전 계정은 이름)·비밀번호가 맞으면 (쿠키에 넣을 값, 사람). 원래 관리자도 자기 비밀번호로.
     틀리면 LedgerError('wrong'), 허락 전이면 LedgerError('pending')"""
     try:
-        return accounts.login(name, password, admin_check)
+        return accounts.login(name, password)
     except accounts.AccountError as e:
         raise LedgerError(str(e)) from None
 

@@ -44,6 +44,8 @@ def later():
     return datetime.now() + timedelta(seconds=duty_push.QUIET_SECONDS + 5)
 
 
+from common import owner_login
+owner_login()   # 원래 관리자 비밀번호를 정함 (관리자 암호는 없어요)
 admin = login('임기범', 'Secr3t!')
 for name in ('지은', '민수'):
     ledger.signup(name, 'pw1234')

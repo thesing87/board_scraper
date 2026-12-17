@@ -80,11 +80,6 @@
     async function load() {
         const { status, data } = await req('/api/ledger/karaoke');
         if (status === 401) {
-            const token = storageGet('admin_token', '');
-            if (token && !load.triedToken) {
-                load.triedToken = true;
-                if ((await req('/api/ledger/session', { action: 'login', password: token })).status === 200) { load(); return; }
-            }
             $('app').hidden = true; $('denied').hidden = true; $('auth').hidden = false;
             return;
         }

@@ -70,8 +70,10 @@ assert storage.set_group_paused(99999, True) is None                  # 없는 �
 import json, threading, urllib.request, urllib.error
 import web_server as ws
 srv = ws.ThreadedHTTPServer(('127.0.0.1', 0), ws.KeywordAPIServer)
+from common import owner_login
+ADMIN_KEY = owner_login()   # 관리자 로그인 키 (관리자 암호는 없어요)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-def call(body, password='Secr3t!'):
+def call(body, password=ADMIN_KEY):
     req = urllib.request.Request(f'http://127.0.0.1:{srv.server_address[1]}/api/group',
                                  data=json.dumps({**body, 'password': password}).encode(), headers={'Content-Type': 'application/json'})
     try:

@@ -35,6 +35,8 @@ def call(path, body=None, cookie=''):
     return code, (json.loads(data) if data else {}), h
 
 
+from common import owner_login
+owner_login()   # 원래 관리자 비밀번호를 정함 (관리자 암호는 없어요)
 code, data, h = call('/api/ledger/session', {'action': 'login', 'name': '임기범', 'password': 'Secr3t!'})
 assert code == 200, data
 admin = (h.get('Set-Cookie') or '').split(';')[0]

@@ -130,7 +130,7 @@ with socket.socket() as sock:
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 # 실거래가 화면·데이터는 로그인해야 보므로 관리자 쿠키를 넣어 둠 (로그인 전 막힘은 test_board_access.py)
-board_admin()
+ADMIN_KEY = board_admin()
 
 def get(path):
     try:
@@ -151,7 +151,7 @@ assert code == 200 and data['configured'] and data['watches'][0]['name'] == '예
 assert get(f'/api/apt/detail?id={w1}')[1]['name'] == '예시아파트' and get('/api/apt/detail?id=999')[0] == 404
 for path in ('/apt/', '/apt.js', '/apt.css'):
     assert get(path)[0] == 200, path
-P = {'password': 'Secr3t!'}
+P = {'password': ADMIN_KEY}
 assert post({'action': 'add', 'lawd_cd': '11680', 'apt_seq': 'x', 'name': '새단지', 'password': 'no'})[0] == 401
 for bad in ({'action': 'add', 'lawd_cd': '1168', 'apt_seq': 'x', 'name': '새단지'}, {'action': 'add', 'lawd_cd': '11680', 'apt_seq': 'x', 'name': ''},
             {'action': 'add', 'lawd_cd': '11680', 'apt_seq': 'x', 'name': '새단지', 'area': 5}, {'action': 'delete', 'id': '1'},

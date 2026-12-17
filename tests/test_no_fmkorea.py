@@ -26,6 +26,8 @@ with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
     port = s.getsockname()[1]
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+from common import owner_login
+ADMIN_KEY = owner_login()   # 관리자 로그인 키 (관리자 암호는 없어요)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 def post(body):
     req = urllib.request.Request(f'http://127.0.0.1:{port}/api/category', json.dumps(body).encode(), {'Content-Type': 'application/json'})
@@ -35,10 +37,10 @@ def post(body):
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read())
 try:
-    status, data = post({'password': 'Secr3t!', 'action': 'create', 'input': 'https://www.fmkorea.com/football_world', 'name': '해외축구'})
+    status, data = post({'password': ADMIN_KEY, 'action': 'create', 'input': 'https://www.fmkorea.com/football_world', 'name': '해외축구'})
     assert status == 400 and '에펨코리아는 수집하지 않습니다' in data['message'], (status, data)
     assert 'football_world' not in storage.category_names()
-    status, data = post({'password': 'Secr3t!', 'action': 'create', 'input': 'https://gall.dcinside.com/board/lists/?id=car_new1', 'name': '자동차'})
+    status, data = post({'password': ADMIN_KEY, 'action': 'create', 'input': 'https://gall.dcinside.com/board/lists/?id=car_new1', 'name': '자동차'})
     assert status == 200 and 'dc:car_new1' in storage.category_names(), (status, data)
 finally:
     srv.shutdown()

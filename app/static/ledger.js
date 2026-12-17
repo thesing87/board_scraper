@@ -11,7 +11,6 @@
     const storageSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { /* 저장 불가 */ } };
     // 메뉴(nav.js)가 이 기기에서 가계부를 보이게 하는 표시
     const LEDGER_FLAG = 'ledger_user';
-    const ADMIN_TOKEN_KEY = 'admin_token';
     const PRESET = ['#E24B4A', '#D85A30', '#EF9F27', '#C9B11A', '#639922', '#1D9E75', '#2BA7B8', '#378ADD', '#534AB7', '#9B5DE5', '#D4537E', '#888780'];
     // 사람마다 동그라미 색 (함께 쓰는 순서대로)
     const AVATAR = [['#EEEDFE', '#3C3489'], ['#E1F5EE', '#085041'], ['#FAEEDA', '#633806'], ['#E6F1FB', '#0C447C'], ['#FBEAF0', '#72243E'], ['#EAF3DE', '#27500A'], ['#FAECE7', '#712B13']];
@@ -165,12 +164,6 @@
     async function boot() {
         let { status, data } = await get('/api/ledger/me');
         if (status === 200) { start(data.user); return; }
-        // 관리자 기기: 대시보드 로그인 키로 관리자 로그인
-        const token = storageGet(ADMIN_TOKEN_KEY, '');
-        if (token) {
-            ({ status, data } = await post('/api/ledger/session', { action: 'login', password: token }));
-            if (status === 200) { start(data.user); return; }
-        }
         showAuth('login');
     }
 

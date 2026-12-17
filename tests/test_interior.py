@@ -62,6 +62,8 @@ assert status('/vendor/three/three.module.min.js') == 200 and status('/vendor/th
 for bad in ('/vendor/three/LICENSE', '/vendor/three/../../web_server.py', '/vendor/three/%2e%2e/x.js', '/vendor/other.js'):
     assert status(bad) == 404, bad
 
+from common import owner_login
+owner_login()   # 원래 관리자 비밀번호를 정함 (관리자 암호는 없어요)
 admin = login('임기범', 'Secr3t!')
 ledger.signup('예예', 'pw1234')
 ledger.approve(next(p['id'] for p in ledger.people()['pending'] if p['name'] == '예예'))

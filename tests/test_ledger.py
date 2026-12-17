@@ -39,13 +39,16 @@ def login(name, password):
 # ---- 로그인 없으면 거절
 assert call('/api/ledger/state')[0] == 401 and call('/api/ledger/entry', {'action': 'add'})[0] == 401
 
-# ---- 관리자: 이름 + 관리자 암호, 또는 이름 없이 로그인 키
+# ---- 원래 관리자: 아이디(thesing87, 예전처럼 이름도) + 자기 비밀번호. 관리자 암호는 없어요
+from common import owner_login
+owner_login()   # 원래 관리자 비밀번호를 정함 (관리자 암호는 없어요)
 code, data, admin = login('임기범', 'Secr3t!')
 assert code == 200 and {k: data['user'][k] for k in ('name', 'admin')} == {'name': '임기범', 'admin': True}, data
 assert data['user']['features'] == list(accounts.FEATURE_KEYS)   # 관리자는 모든 기능
 _, h_cookie = None, None
-code, data, h = call('/api/ledger/session', {'action': 'login', 'password': web_server.ADMIN_TOKEN})
-assert code == 200 and data['user']['admin']
+code, data, h = call('/api/ledger/session', {'action': 'login', 'login_id': 'thesing87', 'password': 'Secr3t!'})
+assert code == 200 and data['user']['admin'] and data['user']['login_id'] == 'thesing87'
+assert call('/api/ledger/session', {'action': 'login', 'password': 'Secr3t!'})[0] == 401   # 아이디 없이 암호만은 안 됨
 assert 'HttpOnly' in h['Set-Cookie'] and 'Path=/api/ledger/' in h['Set-Cookie']
 assert login('임기범', 'wrong')[0] == 401
 

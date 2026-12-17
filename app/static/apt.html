@@ -60,11 +60,8 @@
         <section class="panel" id="manage-view" hidden>
             <div id="login-box" hidden>
                 <h2>관리자 로그인</h2>
-                <form class="row-form" id="login-form">
-                    <input type="password" id="login-pwd" autocomplete="current-password" placeholder="관리자 암호" aria-label="관리자 암호">
-                    <button type="submit" class="btn-primary">로그인</button>
-                </form>
-                <p class="form-msg" id="login-msg" role="alert"></p>
+                <p class="hint">관리자 아이디로 로그인하면 등록한 단지를 관리할 수 있어요.</p>
+                <a class="btn-primary" data-relogin href="/board/?next=/apt/">아이디로 로그인</a>
             </div>
             <div id="manage-box" hidden>
                 <h2>등록한 단지</h2>

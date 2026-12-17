@@ -11,7 +11,6 @@
     const storageGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
     const storageSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { /* 저장 불가 */ } };
     const LEDGER_FLAG = 'ledger_user';        // 메뉴(nav.js)가 가계부·근무표를 보이게 하는 표시 (가계부와 같음)
-    const ADMIN_TOKEN_KEY = 'admin_token';
     const PERSON_KEY = 'duty_person';         // 이 기기에서 마지막으로 본 사람
     const HOME_PERSON_KEY = 'duty_home_person';   // YeYe홈 앱의 홈 탭·위젯에 처음 보일 사람 (설정 > 이 휴대폰)
     const PRESET = ['#EF9F27', '#D4537E', '#534AB7', '#888780', '#1D9E75', '#378ADD', '#E24B4A', '#D85A30', '#639922', '#2BA7B8', '#9B5DE5', '#5F5E5A'];
@@ -105,11 +104,6 @@
     async function boot() {
         let { status, data } = await get('/api/ledger/me');
         if (status === 200) { start(data.user); return; }
-        const token = storageGet(ADMIN_TOKEN_KEY, '');
-        if (token) {
-            ({ status, data } = await post('/api/ledger/session', { action: 'login', password: token }));
-            if (status === 200) { start(data.user); return; }
-        }
         showAuth();
     }
 

@@ -54,7 +54,7 @@
                 <button class="icon-btn ghost mobile-only" data-action="toggle-search" aria-label="검색">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
                 </button>
-                <!-- 관리 버튼은 관리자로 로그인한 기기에서만 (body.is-admin). 로그인 전에는 작은 자물쇠 버튼으로 로그인 -->
+                <!-- 관리 버튼은 관리자로 로그인한 기기에서만 (body.is-admin). 관리자 로그인 키가 없으면 자물쇠 버튼 → 관리자 아이디로 다시 로그인 -->
                 <!-- 허락받은 손님(body.is-member): 이름과 로그아웃 -->
                 <button class="btn btn-outline btn-small member-only" data-action="board-account" id="member-account" title="내 계정">내 계정</button>
                 <button class="icon-btn ghost guest-only" data-action="open-login" aria-label="관리자 로그인" title="관리자 로그인">
@@ -141,19 +141,6 @@
         </button>
     </div>
 
-    <!-- 관리자 로그인: 암호가 맞으면 이 기기가 로그인 키를 기억해 다시 묻지 않음 (app.js submitLogin) -->
-    <div class="login-backdrop" id="login" hidden>
-        <form class="login-card" id="login-form" role="dialog" aria-modal="true" aria-labelledby="login-title">
-            <h2 id="login-title">관리자 로그인</h2>
-            <input id="admin-pwd-input" type="password" class="input" autocomplete="current-password" placeholder="관리자 암호" aria-label="관리자 암호">
-            <span class="login-error" id="login-error" role="alert" hidden></span>
-            <div class="login-actions">
-                <button type="button" class="btn btn-outline" data-action="close-login">취소</button>
-                <button type="submit" class="btn btn-primary" id="login-submit">로그인</button>
-            </div>
-        </form>
-    </div>
-
     <!-- 게시판 로그인: 관리자가 허락한 사람만 볼 수 있어요. 로그인·가입 요청 (app-admin.js boardGate) -->
     <!-- 키워드 게시판 로그인 전: 로그인 → (처음이면) 회원가입 → 가입 요청 보냄. 한 번에 한 칸만 보여 줌 (app-admin.js showGateView) -->
     <div class="login-backdrop board-gate" id="board-gate" hidden>
@@ -170,7 +157,6 @@
             <span class="login-error" id="board-gate-error" role="alert" hidden></span>
             <button type="submit" class="btn btn-primary" id="board-gate-submit">로그인</button>
             <button type="button" class="gate-link" data-action="gate-view" data-view="signup">처음이면 회원가입</button>
-            <button type="button" class="board-gate-admin" data-action="open-login">관리자 로그인</button>
         </form>
         <form class="login-card" id="board-signup-form" role="dialog" aria-modal="true" aria-labelledby="board-signup-title" hidden>
             <h2 id="board-signup-title">회원가입</h2>

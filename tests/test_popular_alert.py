@@ -57,6 +57,8 @@ with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
     port = s.getsockname()[1]
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+from common import owner_login
+ADMIN_KEY = owner_login()   # 관리자 로그인 키 (관리자 암호는 없어요)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 def call(body):
     req = urllib.request.Request(f'http://127.0.0.1:{port}/api/toggle-alert', data=json.dumps(body).encode(), method='POST',
@@ -68,10 +70,10 @@ def call(body):
         return e.code, json.load(e)
 assert call({'group': g1, 'type': 'popular', 'min': 30, 'password': 'no'})[0] == 401
 for bad in (-1, 100001, '30', 1.5, True, None):
-    assert call({'group': g1, 'type': 'popular', 'min': bad, 'password': 'Secr3t!'})[0] == 400, bad
-assert call({'group': 999, 'type': 'popular', 'min': 30, 'password': 'Secr3t!'})[0] == 400
-code, body = call({'group': g1, 'type': 'popular', 'min': 30, 'password': 'Secr3t!'})
+    assert call({'group': g1, 'type': 'popular', 'min': bad, 'password': ADMIN_KEY})[0] == 400, bad
+assert call({'group': 999, 'type': 'popular', 'min': 30, 'password': ADMIN_KEY})[0] == 400
+code, body = call({'group': g1, 'type': 'popular', 'min': 30, 'password': ADMIN_KEY})
 assert code == 200 and body['success'] and '30' in body['message'], (code, body)
 assert [g['popular_min'] for g in storage.list_groups()] == [30, 0]
-assert call({'group': g1, 'type': 'popular', 'min': 0, 'password': 'Secr3t!'})[1]['success']
+assert call({'group': g1, 'type': 'popular', 'min': 0, 'password': ADMIN_KEY})[1]['success']
 print('POPULAR ALERT OK')

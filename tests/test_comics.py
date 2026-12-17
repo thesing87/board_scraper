@@ -60,21 +60,21 @@ def req(path, body=None, raw=False):
 
 q = lambda p: urllib.parse.quote(p)
 
-# 1) 쿠키 없이는 목록·이미지·저장 모두 거부, 틀린 암호로는 쿠키를 주지 않음
+# 1) 로그인 쿠키 없이는 목록·이미지·저장 모두 거부. 만화 쿠키는 따로 주지 않음 (로그인 쿠키로 확인)
 assert req('/api/comics/list')[0] == 401
 assert req(f'/api/comics/page?p={q("원피스/원피스 1권.cbz")}&n=0', raw=True)[0] == 401
 assert req('/api/comics/progress', {'path': 'x', 'page': 0, 'pages': 1})[0] == 401
 code, body, headers = req('/api/comics/session', {'password': 'wrong'})
 assert code == 401 and not headers.get('Set-Cookie'), code
-# 로그인 키(관리자 로그인과 같은 키)로 쿠키를 받음
-token = req('/api/login', {'password': 'Secr3t!'})[1]['token']
+# 관리자로 로그인한 쿠키(board_session)로 봄
+from common import owner_login
+token = owner_login()
+cookie = f'board_session={token}'
 code, body, headers = req('/api/comics/session', {'password': token})
-set_cookie = headers.get('Set-Cookie')
-assert code == 200 and 'HttpOnly' in set_cookie and 'SameSite=Strict' in set_cookie and 'Path=/api/comics/' in set_cookie, set_cookie
-cookie = set_cookie.split(';')[0]
+assert code == 200 and not headers.get('Set-Cookie'), headers
 assert req('/api/comics/list', raw=True)[0] == 200
 bad = cookie
-cookie = 'comics_key=' + '0' * 64
+cookie = 'board_session=' + '0' * 43
 assert req('/api/comics/list')[0] == 401
 cookie = bad
 print('AUTH OK')
@@ -156,7 +156,7 @@ assert 'Max-Age=0' in req('/api/comics/session', {'action': 'logout'})[2]['Set-C
 print('ALL OK')
 
 # 9) 표지: 첫 이미지만 (압축·폴더)
-cookie = req('/api/comics/session', {'password': token})[2]['Set-Cookie'].split(';')[0]
+cookie = f'board_session={token}'
 code, data, headers = req(f'/api/comics/cover?p={q("원피스/원피스 10권.cbz")}', raw=True)
 assert code == 200 and data == png(4, 6) and headers['ETag'], code
 assert req(f'/api/comics/cover?p={q("낱장")}', raw=True)[1] == jpeg_head(30, 40)

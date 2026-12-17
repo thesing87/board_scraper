@@ -17,8 +17,6 @@ from urllib.parse import urlparse, parse_qs, quote, unquote
 from config import (
     log_msg,
     short_err,
-    ADMIN_PASSWORD,
-    INSECURE_ADMIN_PASSWORDS,
     TRUST_PROXY_HEADERS,
     CHECK_INTERVAL,
     WEB_PORT,
@@ -325,13 +323,9 @@ AUTH_LOCKOUT_SECONDS = 600
 auth_failures = {}
 auth_lock = threading.Lock()
 
-ADMIN_API_ENABLED = ADMIN_PASSWORD not in INSECURE_ADMIN_PASSWORDS
-if not ADMIN_API_ENABLED:
-    log_msg("[API] ADMIN_PASSWORD 미설정/기본값 - 관리 기능 비활성화", "WARN")
-
-# 관리자 로그인 키: 암호로 한 번 로그인하면 브라우저가 암호 대신 이 키를 기억해 관리 요청에 씀.
-# 암호에서 만들어지므로 서버 암호를 바꾸면 모든 기기의 로그인이 풀림 (기억한 키로는 암호를 알아낼 수 없음)
-ADMIN_TOKEN = hmac.new(ADMIN_PASSWORD.encode('utf-8'), b'dashboard-admin-login-v1', 'sha256').hexdigest()
+# 관리자 암호는 없어요: 관리자는 로그인한 계정(원래 관리자·관리자 권한을 받은 회원)으로만 확인해요 (accounts.py).
+# 화면은 로그인 답의 token(자기 로그인 값)을 localStorage admin_token에 기억해 관리 요청에 씀 (로그아웃·권한을 빼면 풀림).
+# FM키워드 줄(에펨코리아에서 도는 스크립트)은 원래 관리자가 관리자 페이지에서 만든 스크립트 키를 씀
 
 def board_key_from_input(text):
     """관리 화면에 입력한 갤러리 주소나 키에서 카테고리 키를 뽑음. 알아볼 수 없으면 None (에펨코리아는 수집하지 않음)
@@ -562,40 +556,35 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             raise ValueError("요청 본문 형식이 올바르지 않습니다.")
         return params
 
-    def _authorize(self, password, action_name, owner_only=False):
-        """인증 성공 시 True, 실패 시 응답을 보낸 뒤 False 반환.
-        원래 관리자: 관리자 암호 또는 로그인 키(ADMIN_TOKEN). 관리자 권한을 받은 회원: password 자리에 자기 로그인 키(세션 값),
-        또는 아무것도 보내지 않으면 로그인 쿠키. owner_only면 원래 관리자만 (관리자 키를 돌려주는 로그인들).
-        성공하면 self._auth_owner에 원래 관리자인지 남겨요"""
+    def _authorize(self, password, action_name, script_ok=False):
+        """관리자(원래 관리자·관리자 권한을 받은 회원)면 True, 아니면 응답을 보낸 뒤 False.
+        password 자리에 자기 로그인 키(로그인 답의 token, 세션 값), 또는 아무것도 보내지 않으면 로그인 쿠키.
+        script_ok면 FM키워드 줄 스크립트 키도 받아요. 성공하면 self._auth_owner에 원래 관리자인지 남겨요"""
         self._auth_owner = False
         ip = client_ip(self.client_address[0], self.headers)
-        if not ADMIN_API_ENABLED:
-            self._send_json(403, False, '❌ 서버에 ADMIN_PASSWORD가 설정되지 않아 관리 기능이 비활성화되어 있습니다.')
-            return False
         if _is_locked_out(ip):
             log_msg(f"[API] 차단 중인 IP 요청 거부: {ip} ({action_name})", "WARN")
             self._send_json(429, False, '❌ 인증 실패가 반복되어 잠시 차단되었습니다. 10분 후 다시 시도해 주세요.')
             return False
-        # 암호 또는 로그인 키(ADMIN_TOKEN) 둘 다 받음
-        given = password.strip().encode('utf-8') if isinstance(password, str) else b''
-        if hmac.compare_digest(given, ADMIN_PASSWORD.encode('utf-8')) or hmac.compare_digest(given, ADMIN_TOKEN.encode('utf-8')):
-            self._auth_owner = True
+        given = password.strip() if isinstance(password, str) else ''
+        if script_ok and accounts.script_key_ok(given):
             _clear_auth_failures(ip)
             return True
-        manager = None if owner_only else self._admin_session(given.decode('utf-8') or self._board_cookie_value())
-        if manager:
-            self._auth_owner = manager['owner']
+        admin = self._admin_session(given or self._board_cookie_value())
+        if admin:
+            self._auth_owner = admin['owner']
             _clear_auth_failures(ip)
             return True
-        _record_auth_failure(ip)
-        log_msg(f"[API] 비밀번호 불일치: {ip} ({action_name})", "WARN")
-        self._send_json(401, False, '❌ 인증 비밀번호가 일치하지 않습니다.')
+        if given:   # 틀린 키만 실패로 셈 (로그인하지 않은 채 누른 것은 세지 않음)
+            _record_auth_failure(ip)
+            log_msg(f"[API] 관리자 키 불일치: {ip} ({action_name})", "WARN")
+        self._send_json(401, False, '❌ 관리자로 로그인해 주세요.')
         return False
 
     @staticmethod
     def _admin_session(value):
         """로그인 키(세션 값)가 관리자로 쓰는 사람(원래 관리자 계정 또는 관리자 권한을 받은 회원)의 것이면 그 사람, 아니면 None"""
-        if not value or hmac.compare_digest(value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
+        if not value:
             return None
         user = accounts.user_for_token(value)
         return user if user and user['admin'] else None
@@ -603,7 +592,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     # ==========================================
     # 로그인한 사람 (accounts.py, 하나로 합친 계정): 관리자는 모든 기능, 회원은 관리자가 켜 준 기능만.
     # 게시판은 관리자는 모든 게시판, 회원은 '게시판·인기글'을 받았을 때 관리자가 고른 게시판만.
-    # 사진(<img>)은 요청에 로그인 키를 담을 수 없어 쿠키로 받음. 관리자 암호가 설정되지 않았으면(관리 기능 꺼짐) 예전처럼 누구나
+    # 사진(<img>)은 요청에 로그인 키를 담을 수 없어 쿠키로 받음
     # ==========================================
     BOARD_COOKIE = 'board_session'
     BOARD_COOKIE_AGE = 180 * 24 * 3600
@@ -627,20 +616,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _board_viewer(self):
         """{'role': 'admin'|'member', 'allowed': None(모든 게시판)|게시판 id 묶음, 'features', 'name'} 또는 로그인 전이면 None.
-        관리자는 쿠키나 X-Admin-Token 머리글(FM키워드 줄)에 관리자 로그인 키(또는 암호), 또는 관리자로 로그인한 쿠키"""
-        if not ADMIN_API_ENABLED:
-            return {'role': 'admin', 'allowed': None, 'name': '', 'open': True, 'features': list(accounts.FEATURE_KEYS)}
-        admin_key = ADMIN_TOKEN.encode('utf-8')
+        관리자는 관리자로 로그인한 쿠키, 또는 X-Admin-Token 머리글에 FM키워드 줄 스크립트 키나 관리자의 로그인 키"""
         cookie = self._board_cookie_value()
-        if cookie and hmac.compare_digest(cookie.encode('utf-8'), admin_key):
-            return {'role': 'admin', 'allowed': None, 'name': '', 'features': list(accounts.FEATURE_KEYS)}
-        # 머리글(FM키워드 줄): 로그인 키 또는 암호. 틀리면 다른 관리 요청처럼 실패 횟수에 세어 잠금
+        # 머리글(FM키워드 줄): 스크립트 키 또는 로그인 키. 틀리면 다른 관리 요청처럼 실패 횟수에 세어 잠금
         header = (self.headers.get('X-Admin-Token') or '').strip()
         if header:
             ip = client_ip(self.client_address[0], self.headers)
             if not _is_locked_out(ip):
-                given = header.encode('utf-8')
-                if hmac.compare_digest(given, admin_key) or hmac.compare_digest(given, ADMIN_PASSWORD.encode('utf-8')):
+                if accounts.script_key_ok(header):
                     _clear_auth_failures(ip)
                     return {'role': 'admin', 'allowed': None, 'name': '', 'features': list(accounts.FEATURE_KEYS)}
                 manager = self._admin_session(header)
@@ -676,8 +659,6 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _member_has(self, feature):
         """쿠키로 로그인한 회원(관리자 포함)이 그 기능을 받았는지 (만화·동영상처럼 따로 쿠키가 있는 곳)"""
-        if not ADMIN_API_ENABLED:
-            return False
         viewer = self._board_viewer()
         return bool(viewer) and feature in viewer['features']
 
@@ -1153,7 +1134,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 pass
 
     def _handle_group(self):
-        """게시판 만들기·수정·삭제 (관리자 암호 필요). 키워드는 게시판에 등록하는 방식으로만 관리"""
+        """게시판 만들기·수정·삭제 (관리자 로그인 필요). 키워드는 게시판에 등록하는 방식으로만 관리"""
         params = self._body
         if not self._authorize(params.get('password', ''), '게시판 관리'):
             return
@@ -1322,7 +1303,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if action not in ('open', 'add', 'remove'):
             self._send_json(400, False, '❌ 지원하지 않는 작업입니다.')
             return
-        if action != 'open' and not self._authorize(self._body.get('password', ''), '에펨코리아 바로가기'):
+        if action != 'open' and not self._authorize(self._body.get('password', ''), '에펨코리아 바로가기', script_ok=True):
             return
         found = self._fm_link_params()
         if not found:
@@ -1354,7 +1335,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         reorder_groups {ids: [게시판 ID]} 카드 순서 ·
         move {from_group, group_id, board, keyword, links} 바로가기 하나를 다른 카드로 (links는 받는 카드의 옮긴 뒤 순서)"""
         params = self._body
-        if not self._authorize(params.get('password', ''), 'FM키워드 순서'):
+        if not self._authorize(params.get('password', ''), 'FM키워드 순서', script_ok=True):
             return
         try:
             if action == 'reorder_groups':
@@ -1432,7 +1413,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         board?, keyword?(예전 화면이 보내던 FM키워드, 게시판을 못 읽었을 때만 씀)}. 사용자가 보고 있던 에펨코리아 글 화면의 내용을
         에펨 보관함에 담음 (키워드에는 연결하지 않고 원래 게시판으로 묶음). 다시 보관하면 본문을 새로 고치고 지금 보이는 댓글을 더함. 서버는 에펨코리아에 요청하지 않음"""
         params = self._body
-        if not self._authorize(params.get('password', ''), 'FM키워드 글 보관'):
+        if not self._authorize(params.get('password', ''), 'FM키워드 글 보관', script_ok=True):
             return
         board, keyword = params.get('board') or '', params.get('keyword') or ''
         mid, board_name = params.get('mid') or '', params.get('board_name') or ''
@@ -1456,7 +1437,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, 'first': first, **fm_archive_status(post['id'])})
 
     def _handle_folder(self):
-        """묶음 만들기·이름 바꾸기·삭제·순서 (관리자 암호 필요)"""
+        """묶음 만들기·이름 바꾸기·삭제·순서 (관리자 로그인 필요)"""
         params = self._body
         if not self._authorize(params.get('password', ''), '묶음 관리'):
             return
@@ -1492,15 +1473,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(400, False, '❌ 지원하지 않는 작업입니다.')
 
     def _handle_login(self):
-        """관리자 로그인: 암호가 맞으면 로그인 키를 돌려줌 (화면은 이 키를 기억해 관리 버튼을 보이고 관리 요청에 씀).
-        틀린 암호는 다른 관리 요청과 같이 실패 횟수에 세어 잠금"""
-        if not self._authorize(self._body.get('password', ''), '관리자 로그인', owner_only=True):
-            return
-        log_msg(f"[API] 관리자 로그인: {client_ip(self.client_address[0], self.headers)}")
-        # 게시판 글·사진을 볼 때 쓰는 쿠키도 함께 (화면 스크립트는 로그인 키를 localStorage에, 사진 요청은 쿠키로)
-        body = json.dumps({'success': True, 'message': '로그인했습니다.', 'token': ADMIN_TOKEN}, ensure_ascii=False).encode('utf-8')
-        self._send_body(200, body, 'application/json; charset=utf-8',
-                        {'Set-Cookie': self._board_cookie(ADMIN_TOKEN, self.BOARD_COOKIE_AGE)})
+        """예전 관리자 암호 로그인: 관리자 암호가 없어져서 늘 거절 (예전 화면이 부르면 아이디로 로그인하라고 알려 줌)"""
+        self._send_json(410, False, '❌ 관리자 암호 로그인은 없어졌어요. 아이디로 로그인해 주세요.')
 
     def _viewer_reply(self, viewer):
         """로그인한 사람을 화면에 알려 주는 모양 (게시판 session me·login)"""
@@ -1518,16 +1492,19 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if action == 'me':
             reply = {'success': True, **self._viewer_reply(self._board_viewer())}
             # 화면이 기억한 관리자 로그인 키(token)가 아직 쓸 수 있는지 (관리자 권한을 받은 회원의 키는 권한을 빼면 풀림).
-            # 무작위 키끼리만 맞춰 봐요 (관리자 암호는 받지 않아 여기서 암호를 알아낼 수 없어요)
+            # 무작위 로그인 값만 맞춰 봐요
             token = self._body.get('token')
             if isinstance(token, str) and token:
-                reply['token_ok'] = bool(ADMIN_API_ENABLED and (hmac.compare_digest(token.encode('utf-8'), ADMIN_TOKEN.encode('utf-8'))
-                                                                 or self._admin_session(token)))
+                reply['token_ok'] = bool(self._admin_session(token))
+            elif self._admin_session(self._board_cookie_value()):
+                # 관리자로 로그인한 쿠키는 있는데 화면이 로그인 키를 모르면 알려 줌 (가계부 화면에서 로그인했을 때 등).
+                # 다른 사이트는 이 답을 읽을 수 없어요 (CORS)
+                reply['token'] = self._board_cookie_value()
             self._send_data(200, reply)
             return
         if action == 'logout':
             for value in {self._board_cookie_value(), self._ledger_token()}:
-                if value and not hmac.compare_digest(value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
+                if value:
                     accounts.logout(value)
             body = json.dumps({'success': True}).encode('utf-8')
             self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies('', 0)})
@@ -1572,7 +1549,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._account_signup(login_id, b.get('name'), password, b.get('note', ''))
             return
         try:
-            token, user = accounts.login(login_id, password, self._ledger_admin_password)
+            token, user = accounts.login(login_id, password)
         except accounts.AccountError as e:
             if str(e) == 'pending':
                 self._send_json(403, False, '❌ 아직 관리자가 허락하지 않았어요.')
@@ -1587,10 +1564,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         reply = {'success': True, 'role': 'admin' if admin else 'member', 'name': user['name'], 'login_id': user['login_id'],
                  'features': user['features'], 'groups': None if admin else (user['groups'] if 'board' in user['features'] else [])}
         if admin:
-            # 관리자 화면(관리 버튼·관리자 페이지)이 쓰는 로그인 키. 관리자 권한을 받은 회원에게는 관리자 키 대신
-            # 자기 로그인(세션) 값을 줘요: 권한을 빼거나 로그아웃하면 바로 못 쓰게 돼요
-            reply['token'] = ADMIN_TOKEN if user['owner'] else token
+            # 관리자 화면(관리 버튼·관리자 페이지)이 쓰는 로그인 키 = 자기 로그인(세션) 값: 권한을 빼거나 로그아웃하면 바로 못 써요
+            reply['token'] = token
             reply['manager'] = user['manager']
+            reply['owner'] = user['owner']
         body = json.dumps(reply, ensure_ascii=False).encode('utf-8')
         # '로그인 유지'를 끄면 브라우저를 닫을 때 로그아웃 (켜면 180일)
         age = self.BOARD_COOKIE_AGE if b.get('remember', True) is not False else None
@@ -1611,7 +1588,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                               'message': f'가입 요청을 보냈어요. 관리자가 허락하면 아이디 {login_id}로 로그인할 수 있어요.'})
 
     def _handle_admin_users(self):
-        """관리자 페이지 (관리자 암호·로그인 키): {action: list|approve|remove|revoke|reset|features|groups|merge|apart|manager,
+        """관리자 페이지 (관리자로 로그인): {action: list|approve|remove|revoke|reset|features|groups|merge|apart|manager|script-key,
         user_id, features: [기능 키], groups: [게시판 id], target_id(merge: 합칠 가계부 계정), on(manager: 관리자 권한 주기·빼기)}.
         관리자 권한을 주고 빼는 일과 권한 받은 사람을 바꾸는 일은 원래 관리자만 (권한 받은 회원끼리 서로 바꾸지 못하게).
         답은 늘 바뀐 뒤의 사람 목록 (accounts.people). reset(비밀번호 초기화)은 임시 비밀번호(temp_password)도 함께"""
@@ -1623,6 +1600,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         try:
             if action == 'list':
                 pass
+            elif action == 'script-key':
+                # FM키워드 줄 스크립트 키 새로 만들기 (원래 관리자만, 키는 이때 한 번만 보여 줘요)
+                if not self._auth_owner:
+                    self._send_json(403, False, '❌ 스크립트 키는 원래 관리자만 만들 수 있어요.')
+                    return
+                extra['script_key'] = accounts.new_script_key()
             elif type(target) is not int:
                 self._send_json(400, False, '❌ 잘못된 요청입니다.')
                 return
@@ -1651,68 +1634,45 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         if action != 'list':
             log_msg(f"[계정] 관리자 {action}: {target}" + ('' if self._auth_owner else ' (관리자 권한 받은 회원)'))
-        self._send_data(200, {'success': True, **accounts.people(), 'owner': self._auth_owner, **extra})
+        self._send_data(200, {'success': True, **accounts.people(), 'owner': self._auth_owner,
+                              'script_key_set': accounts.script_key_set(), **extra})
 
     # ==========================================
     # 만화 뷰어 (/comics/, comics.py)
-    # 이미지(<img>)는 요청에 로그인 키를 담을 수 없으므로, 로그인 키를 한 번 보내면 만화 API에만 쓰는 쿠키로 받아 둠.
-    # 쿠키 값은 관리자 로그인 키와 같아 서버 암호를 바꾸면 함께 풀림. 화면 스크립트는 읽을 수 없고(HttpOnly) 다른 사이트에서는 보내지 않음
+    # 이미지(<img>)는 요청에 로그인 키를 담을 수 없어 로그인 쿠키(board_session)로 확인. 만화 쿠키(comics_key)는 예전 것을 지울 때만 씀
     # ==========================================
     COMICS_COOKIE = 'comics_key'
 
     def _comics_authorized(self):
-        """관리자 로그인 키 쿠키, 또는 '만화' 기능을 받은 회원의 로그인 쿠키 (회원에게 관리자 키를 주지 않음)"""
-        if not ADMIN_API_ENABLED:
-            return False
-        try:
-            morsel = SimpleCookie(self.headers.get('Cookie') or '').get(self.COMICS_COOKIE)
-        except CookieError:
-            morsel = None
-        if morsel and hmac.compare_digest(morsel.value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
-            return True
+        """'만화' 기능을 받은 회원(관리자 포함)의 로그인 쿠키"""
         return self._member_has('comics')
 
     def _comics_cookie(self, value, max_age):
         return f"{self.COMICS_COOKIE}={value}; Path=/api/comics/; Max-Age={max_age}; HttpOnly; SameSite=Strict"
 
     def _handle_comics_session(self):
-        """만화 로그인: 암호나 로그인 키가 맞으면 쿠키를 줌. action=logout이면 쿠키를 지움"""
+        """만화를 볼 수 있는지 (로그인 쿠키로 확인, 따로 받는 쿠키는 없어졌어요). action=logout이면 예전 쿠키를 지움"""
         if self._body.get('action') == 'logout':
             body = json.dumps({'success': True}).encode('utf-8')
             self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._comics_cookie('', 0)})
             return
-        if not self._authorize(self._body.get('password', ''), '만화 로그인', owner_only=True):
-            return
-        body = json.dumps({'success': True, 'token': ADMIN_TOKEN}).encode('utf-8')
-        self._send_body(200, body, 'application/json; charset=utf-8',
-                        {'Set-Cookie': self._comics_cookie(ADMIN_TOKEN, 365 * 24 * 3600)})
+        if self._comics_authorized():
+            self._send_json(200, True, '로그인되어 있어요.')
+        else:
+            self._send_json(401, False, '❌ 로그인해 주세요.')
 
     # ==========================================
-    # 동영상: 만화와 같이 관리자 로그인 키로 받는 쿠키가 있어야 함 (영상·썸네일 요청에는 키를 담을 수 없어서)
+    # 동영상: 만화와 같이 로그인 쿠키로 ('동영상' 기능을 받은 회원·관리자)
     # ==========================================
     VIDEOS_COOKIE = 'videos_key'
     STREAM_CHUNK = 256 * 1024
 
     def _videos_authorized(self):
-        """관리자 로그인 키 쿠키, 또는 '동영상' 기능을 받은 회원의 로그인 쿠키 (회원에게 관리자 키를 주지 않음)"""
-        if not ADMIN_API_ENABLED:
-            return False
-        try:
-            morsel = SimpleCookie(self.headers.get('Cookie') or '').get(self.VIDEOS_COOKIE)
-        except CookieError:
-            morsel = None
-        if morsel and hmac.compare_digest(morsel.value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
-            return True
+        """'동영상' 기능을 받은 회원(관리자 포함)의 로그인 쿠키"""
         return self._member_has('videos')
 
     def _videos_admin(self):
-        """관리자 (동영상 쿠키가 관리자 로그인 키이거나 관리자로 로그인한 쿠키)"""
-        try:
-            morsel = SimpleCookie(self.headers.get('Cookie') or '').get(self.VIDEOS_COOKIE)
-        except CookieError:
-            morsel = None
-        if morsel and hmac.compare_digest(morsel.value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
-            return True
+        """관리자로 로그인한 쿠키"""
         viewer = self._board_viewer()
         return bool(viewer) and viewer['role'] == 'admin'
 
@@ -1720,16 +1680,15 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         return f"{self.VIDEOS_COOKIE}={value}; Path=/api/videos/; Max-Age={max_age}; HttpOnly; SameSite=Strict"
 
     def _handle_videos_session(self):
-        """동영상 로그인: 암호나 로그인 키가 맞으면 쿠키를 줌. action=logout이면 쿠키를 지움"""
+        """동영상을 볼 수 있는지 (로그인 쿠키로 확인, 따로 받는 쿠키는 없어졌어요). action=logout이면 예전 쿠키를 지움"""
         if self._body.get('action') == 'logout':
             body = json.dumps({'success': True}).encode('utf-8')
             self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._videos_cookie('', 0)})
             return
-        if not self._authorize(self._body.get('password', ''), '동영상 로그인', owner_only=True):
-            return
-        body = json.dumps({'success': True, 'token': ADMIN_TOKEN}).encode('utf-8')
-        self._send_body(200, body, 'application/json; charset=utf-8',
-                        {'Set-Cookie': self._videos_cookie(ADMIN_TOKEN, 365 * 24 * 3600)})
+        if self._videos_authorized():
+            self._send_json(200, True, '로그인되어 있어요.')
+        else:
+            self._send_json(401, False, '❌ 로그인해 주세요.')
 
     def _handle_videos_get(self, pure_path, query):
         if not self._videos_authorized():
@@ -1896,7 +1855,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             pass
 
     # ==========================================
-    # 가계부 (ledger.py): 이름·비밀번호로 로그인하면 가계부 API에만 쓰는 쿠키. 관리자는 관리자 암호(또는 로그인 키)로
+    # 가계부 (ledger.py): 아이디·비밀번호로 로그인하면 가계부 API에만 쓰는 쿠키 (원래 관리자도 자기 아이디로)
     # ==========================================
     LEDGER_COOKIE = 'ledger_session'
     LEDGER_COOKIE_AGE = 180 * 24 * 3600
@@ -1951,12 +1910,6 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(400, False, f'❌ {e}')
             return
         self._send_data(200, {'success': True, **(result or {})})
-
-    @staticmethod
-    def _ledger_admin_password(password):
-        given = password.strip().encode('utf-8')
-        return bool(ADMIN_PASSWORD) and (hmac.compare_digest(given, ADMIN_PASSWORD.encode('utf-8'))
-                                         or hmac.compare_digest(given, ADMIN_TOKEN.encode('utf-8')))
 
     LEDGER_EXPORT_RE = re.compile(r'/api/ledger/export/([A-Za-z0-9_-]{16,40})\.xlsx')
 
@@ -2147,7 +2100,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         ip = client_ip(self.client_address[0], self.headers)
         if action == 'logout':
             for value in {self._ledger_token(), self._board_cookie_value()}:
-                if value and not hmac.compare_digest(value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
+                if value:
                     accounts.logout(value)
             body = json.dumps({'success': True}).encode('utf-8')
             self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies('', 0)[::-1]})
@@ -2179,7 +2132,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(200, True, '가입 요청을 보냈어요. 관리자가 허락하면 로그인할 수 있어요.')
             return
         try:
-            token, user = ledger.login(name, password, self._ledger_admin_password)
+            token, user = ledger.login(name, password)
         except ledger.LedgerError as e:
             if str(e) == 'pending':
                 self._send_json(403, False, '❌ 아직 관리자가 허락하지 않았어요.')
@@ -3106,7 +3059,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(502, False, f'❌ 실거래가 서버에서 받아오지 못했습니다: {short_err(e, 80)}')
 
     def _handle_apt(self):
-        """아파트 실거래가 관심 단지 관리 (관리자 암호 필요): 단지 찾기·등록·삭제·알림 켜기끄기"""
+        """아파트 실거래가 관심 단지 관리 (관리자 로그인 필요): 단지 찾기·등록·삭제·알림 켜기끄기"""
         params = self._body
         if not self._authorize(params.get('password', ''), '실거래가 관리'):
             return
@@ -3171,7 +3124,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(400, False, '❌ 존재하지 않는 단지입니다.')
 
     def _handle_site(self):
-        """사이트 이름·짧은 표시 바꾸기 (관리자 암호 필요). 화면의 사이트 제목·FM·DC 표시와 텔레그램 알림에 쓰임"""
+        """사이트 이름·짧은 표시 바꾸기 (관리자 로그인 필요). 화면의 사이트 제목·FM·DC 표시와 텔레그램 알림에 쓰임"""
         params = self._body
         if not self._authorize(params.get('password', ''), '사이트 이름 변경'):
             return
@@ -3190,7 +3143,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_json(200, True, f"🏷️ 사이트 표시를 바꿨습니다: {name} ({short})")
 
     def _handle_category(self):
-        """카테고리(에펨코리아 게시판·디시 갤러리) 추가·이름 변경·다시 확인·삭제 (관리자 암호 필요).
+        """카테고리(에펨코리아 게시판·디시 갤러리) 추가·이름 변경·다시 확인·삭제 (관리자 로그인 필요).
         추가한 카테고리는 수집기가 다음 주기에 열어 보고 수집할 수 있는 게시판이면 그다음 주기부터 수집"""
         params = self._body
         if not self._authorize(params.get('password', ''), '카테고리 관리'):
@@ -3245,7 +3198,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(200, True, '🗑️ 카테고리를 삭제했습니다.')
 
     def _handle_read(self):
-        """화면에서 읽은 글 기록 (기기 간 공유). 읽음 표시는 민감 정보가 아니라 관리자 암호 없이 허용"""
+        """화면에서 읽은 글 기록 (기기 간 공유). 읽음 표시는 민감 정보가 아니라 관리자 로그인 없이 허용"""
         viewer = self._board_access()
         if not viewer:
             return
@@ -3264,7 +3217,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_read_all(self):
         """'모두 읽음'(안 읽은 새 글)·'모두 확인'(새 댓글): 화면에 내려 준 ID 수(최대 500)와 상관없이 그 게시판·묶음·전체를 한 번에.
-        until(화면이 받은 상태의 시각)까지 알던 것만 처리. 읽음 기록처럼 관리자 암호 없이 허용 (손님은 남기지 않음)"""
+        until(화면이 받은 상태의 시각)까지 알던 것만 처리. 읽음 기록처럼 관리자 로그인 없이 허용 (손님은 남기지 않음)"""
         viewer = self._board_access()
         if not viewer:
             return
@@ -3286,7 +3239,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, 'count': count})
 
     def _handle_saved(self):
-        """보관함에 담기·빼기 (기기 간 공유). 읽음 기록처럼 관리자 암호 없이 허용 (보관함은 관리자 것이라 손님은 못 함)"""
+        """보관함에 담기·빼기 (기기 간 공유). 읽음 기록처럼 관리자 로그인 없이 허용 (보관함은 관리자 것이라 손님은 못 함)"""
         if not self._board_access(admin_only=True):
             return
         params = self._body
@@ -3302,7 +3255,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, 'saved': saved})
 
     def _handle_toggle_alert(self):
-        """게시판별 텔레그램 알림(전체·동영상·하루 요약)과 보관한 글 새 댓글 알림 켜기·끄기 (관리자 암호 필요)"""
+        """게시판별 텔레그램 알림(전체·동영상·하루 요약)과 보관한 글 새 댓글 알림 켜기·끄기 (관리자 로그인 필요)"""
         params = self._body
         group_id = params.get('group')
         alert_type = params.get('type')

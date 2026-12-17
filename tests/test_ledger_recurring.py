@@ -58,6 +58,8 @@ def login(name, password):
         return (res.headers.get('Set-Cookie') or '').split(';')[0]
 
 
+from common import owner_login
+owner_login()   # 원래 관리자 비밀번호를 정함 (관리자 암호는 없어요)
 admin = login('임기범', 'Secr3t!')
 for name in ('지은', '민수'):
     assert call('/api/ledger/session', {'action': 'signup', 'name': name, 'password': 'pw12'})[0] == 200

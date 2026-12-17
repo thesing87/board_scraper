@@ -92,24 +92,8 @@
         $('content').hidden = true;
         $('notice').hidden = true;
         $('login').hidden = false;
-        $('login-password').focus();
     }
 
-    $('login').addEventListener('submit', async e => {
-        e.preventDefault();
-        const password = $('login-password').value;
-        if (!password) return;
-        $('login-error').textContent = '';
-        const { status, data } = await postJson('/api/videos/session', { password });
-        if (status === 200 && data.token) {
-            storageSet(TOKEN_KEY, data.token);
-            $('login-password').value = '';
-            $('login').hidden = true;
-            route();
-        } else {
-            $('login-error').textContent = String(data.message || '로그인하지 못했습니다.').replace(/^❌\s*/, '');
-        }
-    });
 
     // ==========================================
     // 목록
