@@ -163,3 +163,42 @@ fam = [p for p in accounts.people()['pending'] if p['login_id'] == 'family2'][0]
 ledger.approve(fam['id'])
 assert [p for p in accounts.people()['members'] if p['login_id'] == 'family2'][0]['features'] == list(accounts.FAMILY_FEATURES)
 print('SIGNUP OK')
+
+# ---------- 7) 배포 뒤 처음 켜질 때: 옮기기 전에 DB를 통째로 백업 (백업이 안 되면 옮기지 않고 멈춤)
+import sqlite3, glob, shutil
+from config import BACKUP_DIR
+def restart():
+    storage._initialized = False
+    storage.init_db()
+with _db() as conn, conn:
+    conn.execute("DELETE FROM meta WHERE key = 'accounts_unified'")
+    digest, salt = accounts.hash_password('later12')
+    conn.execute("""INSERT INTO board_users(login_id, name, pw_hash, salt, status, note, created_at, approved_at)
+                    VALUES('later1', '나중', ?, ?, 'approved', '', ?, ?)""", (digest, salt, _now(), _now()))
+# 백업 폴더 자리에 파일이 있으면 백업 실패 → 옮기지 않음
+shutil.rmtree(BACKUP_DIR, ignore_errors=True)
+open(BACKUP_DIR, 'w').close()
+storage._initialized = False
+try:
+    storage.init_db()
+    raise AssertionError('백업 없이 옮김')
+except OSError:
+    pass
+os.remove(BACKUP_DIR)
+with storage.closing(storage._connect()) as conn:
+    assert storage._get_meta(conn, 'accounts_unified') is None
+    assert not conn.execute("SELECT 1 FROM ledger_users WHERE login_id = 'later1'").fetchone()
+# 다시 켜면 백업을 만든 뒤 옮김. 백업에는 옮기기 전 그대로 (게시판 회원 있음, 합친 표시 없음)
+restart()
+backups = glob.glob(os.path.join(BACKUP_DIR, 'board-before-accounts-*.db'))
+assert len(backups) == 1 and not glob.glob(os.path.join(BACKUP_DIR, '*.part')), backups
+with storage.closing(sqlite3.connect(backups[0])) as b:
+    assert b.execute("SELECT COUNT(*) FROM board_users WHERE login_id = 'later1'").fetchone()[0] == 1
+    assert b.execute("SELECT COUNT(*) FROM meta WHERE key = 'accounts_unified'").fetchone()[0] == 0
+    assert b.execute("SELECT COUNT(*) FROM ledger_users WHERE login_id = 'later1'").fetchone()[0] == 0
+with _db() as conn:
+    assert conn.execute("SELECT 1 FROM ledger_users WHERE login_id = 'later1'").fetchone()
+# 이미 옮겼으면 다시 켜도 백업을 더 만들지 않음
+restart()
+assert len(glob.glob(os.path.join(BACKUP_DIR, 'board-before-accounts-*.db'))) == 1
+print('BACKUP BEFORE MIGRATE OK')

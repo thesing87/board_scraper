@@ -1182,6 +1182,19 @@ def _add_group_site(conn):
         conn.execute("PRAGMA foreign_keys = ON")
     log_msg("[DB] 게시판에 사이트 칸 추가 (게시판 이름은 사이트 안에서만 겹치지 않으면 됨)")
 
+def _backup_before(conn, what):
+    """한 번만 하는 큰 옮기기 전에 DB 전체를 백업 폴더에 board-before-{what}-시각.db로 (sqlite 온라인 백업이라 수집 중에도 일관됨).
+    하루 백업(board-YYYYMMDD.db)과 이름이 달라 오래돼도 지우지 않음. 반쪽 파일이 남지 않게 임시 이름으로 쓴 뒤 바꿈"""
+    conn.commit()
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    path = os.path.join(BACKUP_DIR, f"board-before-{what}-{datetime.now().strftime('%Y%m%d%H%M%S')}.db")
+    partial = path + '.part'
+    with closing(sqlite3.connect(partial)) as dest:
+        conn.backup(dest)
+    os.replace(partial, path)
+    log_msg(f"[DB] 옮기기 전 백업: {path}")
+    return path
+
 def _split_posts(conn):
     """예전 글 표(본문·댓글 JSON이 함께 있음)를 작은 글 표와 본문 표(post_bodies)로 나눠 옮김 (POSTS_COLUMNS 설명 참고).
     동영상·이미지 여부와 마지막 댓글 시각은 본문·댓글 JSON에서 계산해 채우고, 다 옮긴 뒤 빈 공간을 정리(VACUUM)해
@@ -1306,6 +1319,9 @@ def init_db():
         with closing(_connect()) as conn:
             _create_schema(conn)
             _add_missing_columns(conn)
+            # 계정을 하나로 합치기(accounts.migrate) 전, 처음 한 번 DB를 통째로 백업 (실패하면 옮기지 않고 시작을 멈춤)
+            if _get_meta(conn, 'schema_version') is not None and not _get_meta(conn, 'accounts_unified'):
+                _backup_before(conn, 'accounts')
             with conn:
                 if _get_meta(conn, 'schema_version') is None:
                     log_msg(f"[DB] 새 DB 생성: {DB_FILE}")
