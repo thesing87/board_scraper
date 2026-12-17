@@ -17,7 +17,7 @@ with socket.socket() as s:
     port = s.getsockname()[1]
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
+board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
 
 def post(path, body, raw=None):
     data = raw if raw is not None else json.dumps(body).encode()

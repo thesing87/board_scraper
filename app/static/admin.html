@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>관리자 페이지</title>
+    <meta name="theme-color" content="#F4F5F7">
+    <meta name="robots" content="noindex">
+    <link rel="stylesheet" href="/nav.css">
+    <link rel="stylesheet" href="/admin.css">
+    <script src="/nav.js" defer></script>
+    <script src="/admin.js" defer></script>
+</head>
+<body>
+    <!-- 공통 상단 바 (nav.css·nav.js). 관리자 페이지라 공유 버튼은 두지 않음 -->
+    <header class="site-top" data-no-share>
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <span class="site-top-mark" style="background:#374151" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c.8-3.4 3.4-5.5 6.5-5.5s5.7 2.1 6.5 5.5"></path><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.8 3 2.6 3.5 5.2"></path></svg></span>
+                <h1>관리자 페이지</h1>
+            </div>
+        </div>
+        <nav class="site-nav" data-current="admin"></nav>
+    </header>
+
+    <main class="wrap">
+        <!-- 관리자 로그인 안 된 기기 -->
+        <section class="panel" id="need-login" hidden>
+            <h2>관리자 로그인</h2>
+            <p class="muted">관리자 암호를 넣으면 이 기기에서 관리자 페이지를 쓸 수 있어요.</p>
+            <form id="login-form" class="login-form">
+                <input id="login-password" type="password" class="input" autocomplete="current-password" placeholder="관리자 암호" aria-label="관리자 암호">
+                <button type="submit" class="btn is-primary" id="login-submit">로그인</button>
+            </form>
+            <p class="msg is-error" id="login-error" role="alert"></p>
+        </section>
+
+        <div id="app" hidden>
+            <p class="intro">회원마다 쓸 기능을 켜고 꺼요. 새로 가입한 사람은 모든 기능이 꺼진 채로 시작해요.
+                주식·노래·충전기·NAS 상태는 관리자만 써요.</p>
+
+            <!-- '같은 사람?': 옮겨 온 게시판 회원과 이름이 같은 가계부 계정 -->
+            <section class="panel notice" id="same-panel" hidden>
+                <div class="panel-head">
+                    <h2>같은 사람인가요?</h2>
+                    <span class="count" id="same-count"></span>
+                </div>
+                <p class="muted small">게시판 회원을 하나로 합친 계정으로 옮길 때, 이미 있는 계정과 이름이 같았어요.
+                    합치면 게시판 회원의 기능·볼 게시판을 기존 계정에 더하고 게시판 회원 계정은 지워요 (기존 아이디로 로그인).</p>
+                <div class="list" id="same-list"></div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>가입 요청</h2>
+                    <span class="count" id="pending-count"></span>
+                </div>
+                <div class="list" id="pending-list"><p class="empty">불러오는 중</p></div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>회원</h2>
+                    <span class="count" id="member-count"></span>
+                </div>
+                <p class="muted small">체크하면 바로 저장돼요. 게시판·인기글을 켜면 볼 게시판을 골라 주세요.</p>
+                <div class="list" id="member-list"></div>
+            </section>
+            <p class="msg" id="app-msg" role="status"></p>
+        </div>
+    </main>
+</body>
+</html>

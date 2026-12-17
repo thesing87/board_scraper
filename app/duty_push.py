@@ -22,6 +22,7 @@ import requests
 from config import log_msg, short_err, FCM_SERVICE_ACCOUNT
 from storage import _db, _now, _get_meta, _set_meta
 from ledger import _token_hash
+import accounts
 
 QUIET_SECONDS = 30          # 마지막으로 고친 뒤 이만큼 조용하면 모아서 보냄
 CHECK_SECONDS = 10          # 보낼 것이 있는지 보는 간격
@@ -64,7 +65,8 @@ def recipients(conn, kind='duty'):
     column = {'duty': 'duty', 'ledger': 'ledger'}[kind]
     return [(r['token'], r['user_id']) for r in conn.execute(
         f"""SELECT t.token, s.user_id FROM duty_push_tokens t JOIN ledger_sessions s ON s.token_hash = t.session_hash
-            JOIN ledger_users u ON u.id = s.user_id WHERE u.status = 'approved' AND t.{column} = 1""")]
+            JOIN ledger_users u ON u.id = s.user_id WHERE u.status = 'approved' AND t.{column} = 1
+            AND {accounts.has_feature_sql('u', column)}""")]
 
 
 # ==========================================

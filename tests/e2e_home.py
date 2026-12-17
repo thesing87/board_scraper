@@ -14,7 +14,7 @@ from selenium.webdriver.chrome.options import Options
 storage.init_db()
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', 18096), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
+board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
 BASE = 'http://127.0.0.1:18096/board/'
 SHOTS = shot_dir('home_shots')
 o = Options()

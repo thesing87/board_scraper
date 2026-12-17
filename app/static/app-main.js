@@ -324,8 +324,6 @@ document.addEventListener('click', (e) => {
         openNewGroupForm();
     } else if (action === 'settings-tab') {
         setSettingsTab(el.dataset.tab);
-    } else if (action === 'board-user') {
-        boardUserAction(el);
     } else if (action === 'gate-view') {
         showGateView(el.dataset.view);
     } else if (action === 'board-account') {
@@ -472,7 +470,6 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', (e) => {
     if (e.target.dataset.action === 'toggle-alert') toggleGroupAlert(e.target);
     else if (e.target.dataset.action === 'set-popular-min') setPopularMin(e.target);
-    else if (e.target.dataset.action === 'user-group') setUserGroups(e.target);
     else if (e.target.id === 'signup-id') checkSignupId();
     else if (e.target.dataset.action === 'search-days') setSearchDays(Number(e.target.value));
     else if (e.target.dataset.action === 'search-author') setSearchAuthor(e.target.value);

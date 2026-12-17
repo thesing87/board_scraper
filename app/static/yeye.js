@@ -78,7 +78,7 @@
     $('login-form').addEventListener('submit', async e => {
         e.preventDefault();
         const name = $('login-name').value.trim(), password = $('login-pw').value;
-        if (!name || !password) { $('auth-msg').textContent = '이름과 비밀번호를 넣어 주세요.'; return; }
+        if (!name || !password) { $('auth-msg').textContent = '아이디와 비밀번호를 넣어 주세요.'; return; }
         const { status, data } = await req('/api/ledger/session', { action: 'login', name, password });
         if (status !== 200) { $('auth-msg').textContent = String(data.message || '로그인하지 못했어요.').replace(/^❌\s*/, ''); return; }
         $('login-pw').value = '';
@@ -103,6 +103,7 @@
             $('auth').hidden = false;
             return;
         }
+        if (status === 403) { if (window.siteNav) window.siteNav.denied(); return; }
         if (status !== 200) { showStale(status); return; }
         saveCache(data);
         showHome(data, null);
@@ -127,8 +128,12 @@
         $('greet-date').textContent = `${now.getMonth() + 1}월 ${now.getDate()}일 ${WD[now.getDay()]}요일`;
         $('greet-name').textContent = `안녕하세요, ${st.me.name}님`;
         applyOrder();
-        renderDuty(data.duty);
-        renderLedger(data.ledger);
+        // 관리자가 켜 주지 않은 기능은 서버가 null로 줌 → 그 카드를 숨김
+        st.noDuty = !data.duty;
+        st.noLedger = !data.ledger;
+        if (data.duty) renderDuty(data.duty);
+        if (data.ledger) renderLedger(data.ledger);
+        else st.inboxN = 0;
         renderMemo(data.memo);
         renderPerf(data.cards);
         renderGame();
@@ -325,6 +330,9 @@
         $('perf-card').hidden = !st.ordering && !st.perfShown;   // 카드 탭에 카드가 없으면 숨김 (순서 바꿀 때는 보임)   // 하던 스도쿠 판이 없으면 숨김 (순서 바꿀 때는 보임)
         // 메모가 없으면 숨김 (순서 바꿀 때는 보임), 메모 설정에서 끈 기기는 늘 숨김
         $('memo-card').hidden = storageGet('home_memo_hidden', '') === '1' || (!st.ordering && !st.memoShown);
+        $('duty-card').hidden = !!st.noDuty;
+        $('ledger-card').hidden = $('recent-card').hidden = !!st.noLedger;
+        if (st.noLedger) $('inbox-card').hidden = true;
     }
     $('order-btn').addEventListener('click', () => { st.ordering = true; renderOrdering(); });
     $('order-done').addEventListener('click', () => { saveOrder(); st.ordering = false; renderOrdering(); });

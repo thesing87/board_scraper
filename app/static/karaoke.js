@@ -100,7 +100,7 @@
     $('login-form').addEventListener('submit', async e => {
         e.preventDefault();
         const name = $('login-name').value.trim(), password = $('login-pw').value;
-        if (!name || !password) { $('auth-msg').textContent = '이름과 비밀번호를 넣어 주세요.'; return; }
+        if (!name || !password) { $('auth-msg').textContent = '아이디와 비밀번호를 넣어 주세요.'; return; }
         const { status, data } = await req('/api/ledger/session', { action: 'login', name, password });
         $('login-pw').value = '';
         if (status !== 200) { $('auth-msg').textContent = msgOf(data); return; }

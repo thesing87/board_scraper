@@ -114,7 +114,7 @@
     $('login-form').addEventListener('submit', async e => {
         e.preventDefault();
         const name = $('login-name').value.trim(), password = $('login-pw').value;
-        if (!name || !password) { setAuthMsg('이름과 비밀번호를 넣어 주세요.'); return; }
+        if (!name || !password) { setAuthMsg('아이디와 비밀번호를 넣어 주세요.'); return; }
         const { status, data } = await post('/api/ledger/session', { action: 'login', name, password });
         if (status !== 200) { setAuthMsg(msgOf(data)); return; }
         $('login-pw').value = '';
@@ -122,16 +122,17 @@
     });
     $('signup-form').addEventListener('submit', async e => {
         e.preventDefault();
-        const name = $('su-name').value.trim(), pw = $('su-pw').value, pw2 = $('su-pw2').value;
-        if (!name) { setAuthMsg('이름을 넣어 주세요.'); return; }
-        if (pw.length < 4) { setAuthMsg('비밀번호는 4자 이상으로 넣어 주세요.'); return; }
+        const loginId = $('su-id').value.trim().toLowerCase(), name = $('su-name').value.trim(), pw = $('su-pw').value, pw2 = $('su-pw2').value;
+        if (!/^[a-z0-9]{4,20}$/.test(loginId)) { setAuthMsg('아이디는 영문 소문자·숫자 4~20자로 넣어 주세요.'); return; }
+        if (!name) { setAuthMsg('보일 이름을 넣어 주세요.'); return; }
+        if (pw.length < 6) { setAuthMsg('비밀번호는 6자 이상으로 넣어 주세요.'); return; }
         if (pw !== pw2) { setAuthMsg('비밀번호 확인이 다릅니다.'); return; }
-        const { status, data } = await post('/api/ledger/session', { action: 'signup', name, password: pw });
+        const { status, data } = await post('/api/ledger/session', { action: 'signup', login_id: loginId, name, password: pw });
         if (status !== 200) { setAuthMsg(msgOf(data)); return; }
         $('su-pw').value = $('su-pw2').value = '';
-        $('login-name').value = name;
+        $('login-name').value = data.login_id || loginId;
         setTab('login');
-        setAuthMsg('가입 요청을 보냈어요. 관리자가 허락하면 로그인할 수 있어요.', true);
+        setAuthMsg(data.message || '가입 요청을 보냈어요. 관리자가 허락하면 로그인할 수 있어요.', true);
     });
     $('logout').addEventListener('click', async () => {
         await post('/api/ledger/session', { action: 'logout' });
@@ -176,6 +177,7 @@
     async function load() {
         const { status, data } = await get(st.mode === 'range' ? `/api/ledger/state?from=${st.range.from}&to=${st.range.to}` : `/api/ledger/state?month=${ym(st.day)}`);
         if (status === 401) { showAuth('login'); return; }
+        if (status === 403) { if (window.siteNav) window.siteNav.denied(); return; }
         if (status !== 200) { $('entry-msg').textContent = '불러오지 못했어요. 잠시 뒤 다시 해 주세요.'; return; }
         applyState(data);
     }
@@ -1581,31 +1583,16 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const { status, data } = await get('/api/ledger/admin');
         if (status === 200) renderPeople(data);
     }
+    // 가입 요청 허락·기능 켜기는 관리자 페이지(/admin/)에서. 여기는 기다리는 사람 수만 알려 줌
     function renderPeople(data) {
         const n = data.pending.length;
         $('pending-count').hidden = !n;
         $('pending-count').textContent = n;
         $('set-dot').hidden = !n;
         $('set-dot').textContent = n;
-        $('pending').innerHTML = n ? data.pending.map(p => `<div class="person"><span class="name">${esc(p.name)} <span class="hint">· ${esc((p.requested_at || '').slice(5, 16))} 요청</span></span>
-            <button type="button" class="small primary" data-admin="approve" data-uid="${p.id}">허락</button>
-            <button type="button" class="small" data-admin="reject" data-uid="${p.id}">거절</button></div>`).join('')
-            : '<p class="hint">기다리는 사람 없음</p>';
-        $('members').innerHTML = data.members.map(m => `<div class="person"><span class="name">${esc(m.name)}</span>
-            ${m.admin ? '<span class="tag admin-tag">관리자</span>' : `<span class="tag">가계부만</span><button type="button" class="small" data-admin="revoke" data-uid="${m.id}">허락 취소</button>`}</div>`).join('');
+        $('pending-note').textContent = (n ? `허락을 기다리는 사람이 ${n}명 있어요. ` : '')
+            + '가입 요청 허락, 사람마다 쓸 기능(가계부·카드·근무표·메모·인테리어·홈)은 관리자 페이지에서 정해요.';
     }
-    $('admin').addEventListener('click', async e => {
-        const b = e.target.closest('[data-admin]');
-        if (!b) return;
-        const action = b.dataset.admin;
-        if (action === 'revoke' && !window.confirm('허락을 취소할까요? 그 사람의 로그인이 끊기고, 쓴 기록은 남아요.')) return;
-        b.disabled = true;
-        const { status, data } = await post('/api/ledger/admin', { action, user_id: Number(b.dataset.uid) });
-        b.disabled = false;
-        if (status !== 200) { window.alert(msgOf(data)); return; }
-        renderPeople(data);
-        load();
-    });
 
     // ==========================================
     // 결제 알림 자동 기록: 확인 대기함·내 휴대폰 연결·가게 이름 규칙

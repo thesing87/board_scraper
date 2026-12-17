@@ -1,6 +1,6 @@
-"""키워드 게시판 손님 화면: 로그인 전에는 로그인 창만, 가입 요청 → 관리 패널 '사용자'에서 게시판을 골라 허락 →
-손님은 고른 게시판의 글만 보고 안 읽은 글·보관함 보기와 별표가 없음. 예전에 관리자로 로그인한 기기(로그인 키만 기억)는
-그대로 모든 게시판. 메인 대시보드는 로그인 전이면 게시판 카드에 안내만"""
+"""키워드 게시판 회원 화면: 로그인 전에는 로그인 창만, 가입 요청 → 관리자 페이지(/admin/)에서 허락하고 '게시판·인기글'을 켜고
+게시판을 고름 → 회원은 고른 게시판의 글만 보고 안 읽은 글·보관함 보기와 별표가 없음. 게시판 기능이 없으면 안내만.
+예전에 관리자로 로그인한 기기(로그인 키만 기억)는 그대로 모든 게시판. 메인 대시보드는 로그인 전이면 로그인 창"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, shot_dir
@@ -8,7 +8,7 @@ import tempfile, threading, time, socket
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server, board_access
+import storage, web_server, accounts
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
@@ -43,7 +43,7 @@ try:
     assert titles() == [], titles()
     d.save_screenshot(os.path.join(shots, '1-gate.png'))
     # 회원가입 화면: 아이디를 이미 쓰면 바로 알려 줌, 비밀번호 확인이 다르면 안내
-    board_access.signup('taken1', '먼저', 'pw0000')
+    accounts.signup('taken1', '먼저', 'pw0000')
     js("document.querySelector('[data-action=\"gate-view\"][data-view=\"signup\"]').click()")
     assert visible('#board-signup-form') and not visible('#board-gate-form')
     def fill(field, value):
@@ -60,39 +60,42 @@ try:
     fill('signup-pwd2', 'pw1234')
     js("document.getElementById('board-signup-form').requestSubmit()"); time.sleep(1)
     assert visible('#board-signup-done') and 'guest1' in js("return document.getElementById('board-signup-done-text').textContent")
-    assert [(p['login_id'], p['name']) for p in board_access.people()['pending']] == [('taken1', '먼저'), ('guest1', '손님')]
+    assert [(p['login_id'], p['name']) for p in accounts.people()['pending']] == [('taken1', '먼저'), ('guest1', '손님')]
     d.save_screenshot(os.path.join(shots, '1-signup-done.png'))
     # 허락 전 로그인은 안내 (아이디는 가입할 때 넣은 것이 미리 들어가 있음)
     js("document.querySelector('#board-signup-done [data-action=\"gate-view\"]').click()")
     assert js("return document.getElementById('board-gate-id').value") == 'guest1'
     js("document.getElementById('board-gate-pwd').value = 'pw1234'; document.getElementById('board-gate-form').requestSubmit()"); time.sleep(1)
     assert '허락' in js("return document.getElementById('board-gate-error').textContent")
-    board_access.reject(board_access.people()['pending'][0]['id'])
+    accounts.remove(accounts.people()['pending'][0]['id'])
     print('GATE OK')
 
-    # 2) 관리자: 로그인 창의 '관리자 로그인'으로 들어가 '사용자' 탭에서 캐스퍼만 골라 허락
+    # 2) 관리자: 로그인 창의 '관리자 로그인'으로 들어가고, 관리자 페이지(/admin/)에서 허락 → 게시판·인기글을 켜고 캐스퍼만
     js("document.querySelector('.board-gate-admin').click()")
     js("document.getElementById('admin-pwd-input').value = 'Secr3t!'; document.getElementById('login-form').requestSubmit()"); time.sleep(2.5)
     assert not visible('#board-gate')
     assert sorted(titles()) == ['비밀 글', '캐스퍼 글'], titles()
+    # 게시판 관리 창의 '사용자' 탭은 관리자 페이지 안내
     js("document.querySelector('[data-action=\"open-settings\"]').click()"); time.sleep(0.5)
-    js("document.querySelector('.settings-tab[data-tab=\"users\"]').click()"); time.sleep(1.5)
-    pending_text = js("return document.getElementById('settings-users-pending').textContent")
+    js("document.querySelector('.settings-tab[data-tab=\"users\"]').click()"); time.sleep(0.5)
+    assert js("return !!document.querySelector('[data-pane=\"users\"] a[href=\"/admin/\"]')")
+    d.get(BASE + '/admin/'); time.sleep(1.5)
+    pending_text = js("return document.getElementById('pending-list').textContent")
     assert '손님' in pending_text and 'guest1' in pending_text and '회사 동료예요' in pending_text, pending_text
-    js(f"document.querySelector('#settings-users-pending input[value=\"{g_car}\"]').click()")
-    js("document.querySelector('#settings-users-pending [data-op=\"approve\"]').click()"); time.sleep(1.5)
-    assert '손님' in js("return document.getElementById('settings-users-members').textContent")
-    assert board_access.people()['members'][0]['groups'] == [g_car]
-    d.save_screenshot(os.path.join(shots, '2-users.png'))
-    # 체크를 바꾸면 바로 저장 (비밀도 켰다가 다시 끔)
-    js(f"document.querySelector('#settings-users-members input[value=\"{g_sec}\"]').click()"); time.sleep(1.5)
-    assert board_access.people()['members'][0]['groups'] == sorted([g_car, g_sec])
-    js(f"document.querySelector('#settings-users-members input[value=\"{g_sec}\"]').click()"); time.sleep(1.5)
-    assert board_access.people()['members'][0]['groups'] == [g_car]
-    # 비밀번호 초기화: 임시 비밀번호가 관리 패널에만 보임 (손님은 이걸로 로그인)
-    js("window.confirm = () => true; document.querySelector('#settings-users-members [data-op=\"reset\"]').click()"); time.sleep(1.5)
-    temp = js("const c = document.querySelector('#settings-users-members .user-temp code'); return c ? c.textContent : ''")
+    js("document.querySelector('#pending-list [data-op=\"approve\"]').click()"); time.sleep(1.5)
+    uid = [m for m in accounts.people()['members'] if m['login_id'] == 'guest1'][0]['id']
+    member = lambda: [m for m in accounts.people()['members'] if m['id'] == uid][0]
+    assert member()['features'] == []
+    js(f"document.querySelector('#member-list input[data-feature=\"board\"][data-user=\"{uid}\"]').click()"); time.sleep(1.5)
+    assert member()['features'] == ['board']
+    js(f"document.querySelector('#member-list input[data-group=\"{g_car}\"][data-user=\"{uid}\"]').click()"); time.sleep(1.5)
+    assert member()['groups'] == [g_car]
+    d.save_screenshot(os.path.join(shots, '2-admin.png'))
+    # 비밀번호 초기화: 임시 비밀번호가 관리자 페이지에만 보임 (회원은 이걸로 로그인)
+    js(f"window.confirm = () => true; document.querySelector('#member-list [data-op=\"reset\"][data-user=\"{uid}\"]').click()"); time.sleep(1.5)
+    temp = js("const c = document.querySelector('#member-list .temp code'); return c ? c.textContent : ''")
     assert len(temp) == 8, temp
+    d.get(BASE + '/board/'); time.sleep(1.5)
     print('ADMIN PANEL OK')
 
     # 3) 관리자 로그아웃 → 다시 로그인 창. 손님으로 로그인하면 캐스퍼 글만, 손님에게 없는 보기·별표는 숨김

@@ -1,0 +1,80 @@
+/* 관리자 페이지 (/admin/). 색·글꼴은 대시보드·충전기 화면과 맞춤 */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --surface-muted: #F6F7F9; --border: #E5E7EB; --divider: #F1F2F4;
+    --text: #111827; --muted: #5F6673; --faint: #8B919C; --accent: #2563EB; --accent-weak: #EEF3FE;
+    --ok: #0F9D7A; --ok-weak: #E3F5EF; --warn: #C2410C; --warn-weak: #FFF1E8; --bad: #DC2626; --bad-weak: #FDECEC;
+    --yeye: #0F6E56;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; -webkit-text-size-adjust: 100%; }
+a { color: inherit; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 16px 16px calc(env(safe-area-inset-bottom) + 36px); }
+.intro { margin: 0 2px 4px; color: var(--muted); font-size: 13px; line-height: 1.55; word-break: keep-all; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-top: 12px; }
+.panel h2 { font-size: 15px; margin: 0 0 8px; }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.count { color: var(--faint); font-size: 12px; font-weight: 600; }
+.notice { border-color: #F5D0A9; background: #FFFAF3; }
+.muted { color: var(--muted); line-height: 1.55; word-break: keep-all; margin: 0 0 10px; }
+.small { font-size: 12px; }
+.empty { color: var(--faint); font-size: 13px; margin: 6px 0; }
+.msg { min-height: 1em; margin: 8px 2px 0; font-size: 13px; color: var(--muted); }
+.msg.is-error { color: var(--bad); }
+code { background: var(--surface-muted); padding: 2px 6px; border-radius: 6px; font-size: 13px; font-weight: 700; letter-spacing: .5px; }
+
+.input { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; font: inherit; background: var(--surface); color: var(--text); }
+.input:focus { outline: 2px solid var(--accent-weak); border-color: var(--accent); }
+.login-form { display: flex; gap: 8px; }
+.btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 13px;
+    font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.btn:hover { border-color: #CBD0D8; }
+.btn.is-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.is-small { padding: 5px 9px; font-size: 12px; }
+.btn.is-danger { color: var(--bad); }
+.btn:disabled { opacity: .5; cursor: default; }
+
+/* 사람 한 명 */
+.list { display: flex; flex-direction: column; gap: 10px; }
+.person { border: 1px solid var(--divider); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.person-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.person-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.person-name { font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
+.person-id { color: var(--muted); font-weight: 500; font-size: 12px; margin-left: 4px; }
+.person-sub { color: var(--faint); font-size: 12px; }
+.person-note { color: var(--muted); font-size: 12px; font-style: italic; overflow-wrap: anywhere; }
+.person-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.tag { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; margin-left: 4px; vertical-align: 1px; }
+.tag.is-admin { background: var(--accent-weak); color: var(--accent); }
+.tag.is-none { background: var(--warn-weak); color: var(--warn); }
+.tag.is-same { background: var(--warn-weak); color: var(--warn); }
+
+/* 기능 체크: 사이트 / YeYe홈 묶음 */
+.features { display: flex; flex-direction: column; gap: 6px; }
+.feature-group { display: flex; align-items: flex-start; gap: 8px; }
+.feature-label { flex: 0 0 52px; padding-top: 5px; font-size: 11.5px; font-weight: 700; color: var(--faint); }
+.feature-group.is-yeye .feature-label { color: var(--yeye); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px 4px 8px;
+    font-size: 12.5px; cursor: pointer; user-select: none; background: var(--surface); }
+.chip input { margin: 0; accent-color: var(--accent); }
+.chip:has(input:checked) { border-color: var(--accent); background: var(--accent-weak); color: #1E40AF; font-weight: 600; }
+.feature-group.is-yeye .chip input { accent-color: var(--yeye); }
+.feature-group.is-yeye .chip:has(input:checked) { border-color: var(--yeye); background: var(--ok-weak); color: var(--yeye); }
+.chip:has(input:disabled) { opacity: .6; cursor: default; }
+.groups { margin-left: 60px; padding: 8px 10px; border-radius: 10px; background: var(--surface-muted); }
+.groups-title { display: block; font-size: 11.5px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+.groups.is-empty-pick { outline: 1px dashed var(--warn); }
+.temp { border-radius: 10px; background: var(--ok-weak); color: #065F46; padding: 8px 10px; font-size: 12.5px; line-height: 1.6; }
+
+/* 같은 사람? */
+.same { border: 1px solid #F5D0A9; background: var(--surface); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.same-pair { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.same-arrow { color: var(--faint); }
+
+@media (max-width: 560px) {
+    .wrap { padding: 12px 10px calc(env(safe-area-inset-bottom) + 30px); }
+    .feature-group { flex-direction: column; gap: 4px; }
+    .feature-label { flex: none; padding: 0; }
+    .groups { margin-left: 0; }
+}

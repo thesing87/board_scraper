@@ -1,0 +1,409 @@
+"""하나로 합친 계정: 모든 기능(대시보드·게시판·밈·…·가계부·근무표·메모·…)에 같은 아이디로 로그인해요.
+
+- 계정은 가계부 계정 표(ledger_users)에 있어요. 가계부·근무표·메모·카드 기록과 휴대폰 앱이 모두 이 표에 묶여 있어서예요.
+  예전 키워드 게시판 회원(board_users)은 처음 한 번 여기로 옮겨요 (storage.init_db → migrate).
+- 로그인은 아이디(login_id)와 비밀번호로 해요. 예전 가계부 계정은 이름이 곧 아이디라 평소처럼 로그인돼요.
+  이름(name)은 근무표·메모·가계부에 보일 이름이라 겹치면 안 돼요.
+- 관리자(is_admin=1)는 관리자 암호로 로그인하고 모든 기능을 써요.
+- 회원은 관리자가 켜 준 기능(user_features)만 써요. 게시판을 켜 주면 관리자가 고른 게시판(user_groups)만 봐요.
+  새 회원은 모두 꺼진 채로 시작해요.
+- 로그인하면 쿠키 값(무작위)을 주고 DB에는 그 sha256만 둬요 (ledger_sessions). 허락을 취소하면 로그인도 모두 끊어요.
+"""
+import hashlib
+import hmac
+import re
+import secrets
+import sqlite3
+
+from storage import _db, _now, _get_meta, _set_meta
+
+NAME_MAX = 20
+LOGIN_ID_RE = re.compile(r'^[a-z0-9]{4,20}$')
+PASSWORD_MIN = 6
+PASSWORD_MAX = 100
+NOTE_MAX = 100
+TEMP_PASSWORD_LEN = 8
+PBKDF2_ROUNDS = 120_000
+TOKEN_MAX = 200
+
+# 관리자가 회원에게 켜 줄 수 있는 기능 (화면 순서). 주식·노래·충전기·NAS 상태는 관리자만 써서 여기 없어요
+FEATURES = [
+    ('board', '게시판·인기글', 'site'),
+    ('memes', '밈', 'site'),
+    ('apt', '실거래가', 'site'),
+    ('ev', '유지비', 'site'),
+    ('stats', '통계', 'site'),
+    ('games', '게임', 'site'),
+    ('comics', '만화', 'site'),
+    ('videos', '동영상', 'site'),
+    ('yeye', 'YeYe홈 홈', 'yeye'),
+    ('ledger', '가계부', 'yeye'),
+    ('card', '카드', 'yeye'),
+    ('duty', '근무표', 'yeye'),
+    ('memo', '메모', 'yeye'),
+    ('interior', '인테리어', 'yeye'),
+]
+FEATURE_KEYS = tuple(k for k, _, _ in FEATURES)
+# 계정을 합칠 때 이미 가계부를 쓰던 가족 계정에 켜 두는 기능 (휴대폰 앱이 멈추지 않게)
+FAMILY_FEATURES = ('yeye', 'ledger', 'card', 'duty', 'memo', 'interior')
+
+
+class AccountError(ValueError):
+    """사용자에게 그대로 보여 줄 수 있는 거절 이유"""
+
+
+def hash_password(password, salt=None):
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), bytes.fromhex(salt), PBKDF2_ROUNDS).hex()
+    return digest, salt
+
+
+def token_hash(token):
+    return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
+def clean_name(name):
+    name = ' '.join(str(name or '').split())
+    if not name or len(name) > NAME_MAX:
+        raise AccountError(f'이름은 1~{NAME_MAX}자로 넣어 주세요.')
+    return name
+
+
+def clean_login_id(login_id):
+    login_id = str(login_id or '').strip().lower()
+    if not LOGIN_ID_RE.match(login_id):
+        raise AccountError('아이디는 영문 소문자·숫자 4~20자로 넣어 주세요.')
+    return login_id
+
+
+def check_password(password):
+    if not isinstance(password, str) or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
+        raise AccountError(f'비밀번호는 {PASSWORD_MIN}자 이상으로 넣어 주세요.')
+
+
+def has_feature_sql(alias, feature):
+    """SQL 조건: 그 사람(alias = ledger_users 별칭)이 관리자이거나 그 기능을 받았어요"""
+    if feature not in FEATURE_KEYS:
+        raise ValueError(feature)
+    return (f"({alias}.is_admin = 1 OR EXISTS (SELECT 1 FROM user_features uf "
+            f"WHERE uf.user_id = {alias}.id AND uf.feature = '{feature}'))")
+
+
+def features_of(conn, user_id, is_admin=False):
+    if is_admin:
+        return list(FEATURE_KEYS)
+    got = {r[0] for r in conn.execute("SELECT feature FROM user_features WHERE user_id = ?", (user_id,))}
+    return [k for k in FEATURE_KEYS if k in got]
+
+
+def group_ids(conn, user_id):
+    """볼 수 있는 게시판 id (지금 있는 게시판만)"""
+    return [r[0] for r in conn.execute("""
+        SELECT ug.group_id FROM user_groups ug JOIN keyword_groups g ON g.id = ug.group_id
+        WHERE ug.user_id = ? ORDER BY g.position, g.id""", (user_id,))]
+
+
+def public_user(conn, row):
+    """화면에 줄 사람 정보 (가계부 화면이 쓰던 id·name·admin에 아이디·기능·게시판을 더함)"""
+    admin = bool(row['is_admin'])
+    return {'id': row['id'], 'name': row['name'], 'admin': admin, 'login_id': row['login_id'] or '',
+            'features': features_of(conn, row['id'], admin), 'groups': group_ids(conn, row['id'])}
+
+
+def _ensure_admin(conn):
+    # 가계부와 같은 관리자 줄 (이름은 설정을 따라감)
+    import ledger
+    return ledger._ensure_admin(conn)
+
+
+# ==========================================
+# 가입 요청·로그인
+# ==========================================
+def id_taken(login_id):
+    """이 아이디를 이미 누가 쓰고 있으면 True. 형식이 틀리면 AccountError"""
+    login_id = clean_login_id(login_id)
+    with _db() as conn:
+        return conn.execute("SELECT 1 FROM ledger_users WHERE login_id = ?", (login_id,)).fetchone() is not None
+
+
+def signup(login_id, name, password, note=''):
+    """회원가입 = 가입 요청 (관리자가 허락하고 기능을 켜 줄 때까지 기다려요). 아이디를 돌려줘요"""
+    login_id = clean_login_id(login_id)
+    name = clean_name(name)
+    check_password(password)
+    note = ' '.join(str(note or '').split())[:NOTE_MAX]
+    with _db() as conn, conn:
+        _ensure_admin(conn)
+        if conn.execute("SELECT 1 FROM ledger_users WHERE login_id = ?", (login_id,)).fetchone():
+            raise AccountError('이미 쓰고 있는 아이디예요. 다른 아이디를 넣어 주세요.')
+        if conn.execute("SELECT 1 FROM ledger_users WHERE name = ?", (name,)).fetchone():
+            raise AccountError('이미 있는 이름이에요. 다른 이름을 넣어 주세요.')
+        digest, salt = hash_password(password)
+        conn.execute("""INSERT INTO ledger_users(login_id, name, pw_hash, salt, status, note, created_at)
+                        VALUES(?, ?, ?, ?, 'pending', ?, ?)""", (login_id, name, digest, salt, note, _now()))
+    return login_id
+
+
+def _find(conn, login_id):
+    """아이디로 (없으면 예전 가계부처럼 이름으로) 찾은 사람 줄"""
+    text = ' '.join(str(login_id or '').split())
+    if not text:
+        return None
+    return (conn.execute("SELECT * FROM ledger_users WHERE login_id = ?", (text.lower(),)).fetchone()
+            or conn.execute("SELECT * FROM ledger_users WHERE login_id = ?", (text,)).fetchone()
+            or conn.execute("SELECT * FROM ledger_users WHERE name = ?", (text,)).fetchone())
+
+
+def _password_ok(row, password):
+    digest, _ = hash_password(password, row['salt'])
+    return hmac.compare_digest(digest, row['pw_hash'] or '')
+
+
+def login(login_id, password, admin_check):
+    """아이디·비밀번호가 맞고 허락받았으면 (쿠키에 넣을 값, 사람). 관리자는 admin_check(password)로 확인해요.
+    아이디 없이 관리자 암호(또는 로그인 키)만 오면 관리자예요.
+    틀리면 AccountError('wrong'), 허락 전이면 AccountError('pending')"""
+    if not isinstance(password, str) or not password:
+        raise AccountError('wrong')
+    with _db() as conn, conn:
+        admin_id = _ensure_admin(conn)
+        if not ' '.join(str(login_id or '').split()) and admin_check(password):
+            row = conn.execute("SELECT * FROM ledger_users WHERE id = ?", (admin_id,)).fetchone()
+        else:
+            row = _find(conn, login_id)
+        if not row:
+            hash_password(password)   # 없는 아이디도 같은 시간이 걸리게
+            raise AccountError('wrong')
+        if row['is_admin']:
+            if not admin_check(password):
+                raise AccountError('wrong')
+        else:
+            if not _password_ok(row, password):
+                raise AccountError('wrong')
+            if row['status'] != 'approved':
+                raise AccountError('pending')
+        token = secrets.token_urlsafe(32)
+        now = _now()
+        conn.execute("INSERT INTO ledger_sessions(token_hash, user_id, created_at, last_seen) VALUES(?, ?, ?, ?)",
+                     (token_hash(token), row['id'], now, now))
+        return token, public_user(conn, row)
+
+
+def user_for_token(token):
+    """쿠키 값으로 로그인한 사람 (허락이 취소됐거나 없으면 None). 마지막으로 쓴 시각은 하루에 한 번만 고쳐요"""
+    if not token or len(token) > TOKEN_MAX:
+        return None
+    th = token_hash(token)
+    with _db() as conn:
+        row = conn.execute("""SELECT u.*, s.last_seen FROM ledger_sessions s JOIN ledger_users u ON u.id = s.user_id
+                              WHERE s.token_hash = ?""", (th,)).fetchone()
+        if not row or row['status'] != 'approved':
+            return None
+        if (row['last_seen'] or '')[:10] != _now()[:10]:
+            with conn:
+                conn.execute("UPDATE ledger_sessions SET last_seen = ? WHERE token_hash = ?", (_now(), th))
+        return public_user(conn, row)
+
+
+def logout(token):
+    if token and len(token) <= TOKEN_MAX:
+        with _db() as conn, conn:
+            conn.execute("DELETE FROM ledger_sessions WHERE token_hash = ?", (token_hash(token),))
+
+
+def change_password(user_id, old_password, new_password, keep_token=None):
+    """본인이 비밀번호 바꾸기: 지금 비밀번호가 맞아야 해요. 지금 쓰는 기기(keep_token)만 남기고 다른 기기는 끊어요"""
+    check_password(new_password)
+    with _db() as conn, conn:
+        row = conn.execute("SELECT * FROM ledger_users WHERE id = ?", (user_id,)).fetchone()
+        if not row or row['is_admin']:
+            raise AccountError('바꿀 수 없는 계정이에요.')
+        if not isinstance(old_password, str) or not _password_ok(row, old_password):
+            raise AccountError('지금 비밀번호가 맞지 않아요.')
+        digest, salt = hash_password(new_password)
+        conn.execute("UPDATE ledger_users SET pw_hash = ?, salt = ? WHERE id = ?", (digest, salt, user_id))
+        keep = token_hash(keep_token) if keep_token else ''
+        conn.execute("DELETE FROM ledger_sessions WHERE user_id = ? AND token_hash != ?", (user_id, keep))
+
+
+# ==========================================
+# 관리자 페이지: 가입 요청 허락·거절, 기능 켜고 끄기, 볼 게시판, 비밀번호 초기화, 허락 취소, 지우기
+# ==========================================
+def people():
+    """{'pending', 'members', 'groups', 'features'} (관리자 페이지용)"""
+    with _db() as conn, conn:
+        _ensure_admin(conn)
+        rows = conn.execute("SELECT * FROM ledger_users ORDER BY is_admin DESC, id").fetchall()
+        names = {r['id']: r['name'] for r in rows}
+        last_seen = {r[0]: r[1] for r in conn.execute("SELECT user_id, MAX(last_seen) FROM ledger_sessions GROUP BY user_id")}
+        out = {'pending': [], 'members': []}
+        for r in rows:
+            item = {'id': r['id'], 'login_id': r['login_id'] or '', 'name': r['name'], 'admin': bool(r['is_admin']),
+                    'note': r['note'] or '', 'requested_at': r['created_at'], 'approved_at': r['approved_at'],
+                    'last_seen': last_seen.get(r['id']), 'features': features_of(conn, r['id'], bool(r['is_admin'])),
+                    'groups': group_ids(conn, r['id']),
+                    'same_as': {'id': r['same_as'], 'name': names[r['same_as']]} if r['same_as'] in names else None}
+            out['pending' if r['status'] == 'pending' else 'members'].append(item)
+        out['groups'] = [dict(g) for g in conn.execute("SELECT id, name, site FROM keyword_groups ORDER BY position, id")]
+    out['features'] = [{'key': k, 'label': label, 'group': group} for k, label, group in FEATURES]
+    return out
+
+
+def _target(conn, user_id):
+    row = conn.execute("SELECT * FROM ledger_users WHERE id = ?", (user_id,)).fetchone()
+    if not row:
+        raise AccountError('없는 사람이에요.')
+    if row['is_admin']:
+        raise AccountError('관리자는 바꿀 수 없어요.')
+    return row
+
+
+def _clean_features(features):
+    if not isinstance(features, list) or any(f not in FEATURE_KEYS for f in features):
+        raise AccountError('기능을 다시 골라 주세요.')
+    return sorted(set(features))
+
+
+def _clean_groups(conn, ids):
+    if not isinstance(ids, list) or any(type(g) is not int for g in ids):
+        raise AccountError('게시판을 다시 골라 주세요.')
+    known = {r[0] for r in conn.execute("SELECT id FROM keyword_groups")}
+    if any(g not in known for g in ids):
+        raise AccountError('없는 게시판이 있어요. 화면을 새로 고쳐 주세요.')
+    return sorted(set(ids))
+
+
+def set_features(user_id, features):
+    with _db() as conn, conn:
+        _target(conn, user_id)
+        features = _clean_features(features)
+        conn.execute("DELETE FROM user_features WHERE user_id = ?", (user_id,))
+        conn.executemany("INSERT INTO user_features(user_id, feature) VALUES(?, ?)", [(user_id, f) for f in features])
+
+
+def set_groups(user_id, ids):
+    with _db() as conn, conn:
+        _target(conn, user_id)
+        ids = _clean_groups(conn, ids)
+        conn.execute("DELETE FROM user_groups WHERE user_id = ?", (user_id,))
+        conn.executemany("INSERT INTO user_groups(user_id, group_id) VALUES(?, ?)", [(user_id, g) for g in ids])
+
+
+def approve(user_id):
+    """가입 요청 허락 (기능은 따로 켜 줘요)"""
+    with _db() as conn, conn:
+        row = _target(conn, user_id)
+        if row['status'] == 'approved':
+            raise AccountError('이미 허락한 사람이에요.')
+        conn.execute("UPDATE ledger_users SET status = 'approved', approved_at = ? WHERE id = ?", (_now(), user_id))
+
+
+def revoke(user_id):
+    """허락 취소: 다시 허락을 기다리는 상태로, 로그인한 기기는 모두 끊어요 (쓴 기록·켜 둔 기능은 그대로)"""
+    with _db() as conn, conn:
+        row = _target(conn, user_id)
+        if row['status'] != 'approved':
+            raise AccountError('허락한 사람이 아니에요.')
+        conn.execute("UPDATE ledger_users SET status = 'pending', approved_at = NULL WHERE id = ?", (user_id,))
+        conn.execute("DELETE FROM ledger_sessions WHERE user_id = ?", (user_id,))
+
+
+def reset_password(user_id):
+    """비밀번호 초기화: 임시 비밀번호를 만들어 돌려주고(관리자에게만 보여요) 로그인한 기기는 모두 끊어요"""
+    alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'
+    temp = ''.join(secrets.choice(alphabet) for _ in range(TEMP_PASSWORD_LEN))
+    with _db() as conn, conn:
+        _target(conn, user_id)
+        digest, salt = hash_password(temp)
+        conn.execute("UPDATE ledger_users SET pw_hash = ?, salt = ? WHERE id = ?", (digest, salt, user_id))
+        conn.execute("DELETE FROM ledger_sessions WHERE user_id = ?", (user_id,))
+    return temp
+
+
+def _delete(conn, user_id):
+    """사람 줄을 지워요. 가계부·메모 같은 기록이 남아 있으면 지우지 못해요"""
+    conn.execute("DELETE FROM user_features WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM user_groups WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM ledger_sessions WHERE user_id = ?", (user_id,))
+    conn.execute("UPDATE ledger_users SET same_as = NULL WHERE same_as = ?", (user_id,))
+    conn.execute("DELETE FROM ledger_users WHERE id = ?", (user_id,))
+
+
+def remove(user_id):
+    """사람을 아예 지워요 (가입 요청 거절도 이것). 기록이 있으면 '허락 취소'를 쓰게 해요"""
+    try:
+        with _db() as conn, conn:
+            _target(conn, user_id)
+            _delete(conn, user_id)
+    except sqlite3.IntegrityError:
+        raise AccountError('이 사람이 쓴 기록이 있어 지울 수 없어요. 허락 취소를 써 주세요.') from None
+
+
+def merge(source_id, target_id):
+    """'같은 사람'으로 합치기: 옮겨 온 게시판 회원(source)의 기능·게시판을 가계부 계정(target)에 더하고 source는 지워요"""
+    with _db() as conn, conn:
+        src = _target(conn, source_id)
+        if src['same_as'] != target_id:
+            raise AccountError('합칠 수 있는 사람이 아니에요. 화면을 새로 고쳐 주세요.')
+        conn.execute("INSERT OR IGNORE INTO user_features(user_id, feature) SELECT ?, feature FROM user_features WHERE user_id = ?",
+                     (target_id, source_id))
+        conn.execute("INSERT OR IGNORE INTO user_groups(user_id, group_id) SELECT ?, group_id FROM user_groups WHERE user_id = ?",
+                     (target_id, source_id))
+        try:
+            _delete(conn, source_id)
+        except sqlite3.IntegrityError:
+            raise AccountError('옮겨 온 계정에 기록이 있어 합칠 수 없어요.') from None
+
+
+def keep_apart(user_id):
+    """'다른 사람'이에요: 같은 사람인지 묻는 표시를 지워요"""
+    with _db() as conn, conn:
+        _target(conn, user_id)
+        conn.execute("UPDATE ledger_users SET same_as = NULL WHERE id = ?", (user_id,))
+
+
+# ==========================================
+# 처음 한 번: 게시판 회원 → 가계부 계정으로 옮기기 (storage.init_db가 부름)
+# ==========================================
+def _free(conn, column, value, suffix):
+    """column(login_id·name)에 아직 아무도 안 쓰는 값 (겹치면 suffix를 붙이고, 그래도 겹치면 숫자를 붙여요)"""
+    if not conn.execute(f"SELECT 1 FROM ledger_users WHERE {column} = ?", (value,)).fetchone():
+        return value
+    base = value + suffix
+    candidate, n = base, 2
+    while conn.execute(f"SELECT 1 FROM ledger_users WHERE {column} = ?", (candidate,)).fetchone():
+        candidate, n = f'{base}{n}', n + 1
+    return candidate
+
+
+def migrate(conn):
+    """한 번만: 가계부 계정에 아이디(=이름)를 붙이고, 가족 계정에 지금 쓰는 기능을 켜 두고, 게시판 회원을 옮겨요.
+    conn은 트랜잭션 안에서 불러요"""
+    if _get_meta(conn, 'accounts_unified'):
+        return
+    for r in conn.execute("SELECT id, name FROM ledger_users WHERE login_id IS NULL").fetchall():
+        conn.execute("UPDATE ledger_users SET login_id = ? WHERE id = ?", (_free(conn, 'login_id', r['name'], '_'), r['id']))
+    family = [r[0] for r in conn.execute("SELECT id FROM ledger_users WHERE is_admin = 0 AND status = 'approved'")]
+    conn.executemany("INSERT OR IGNORE INTO user_features(user_id, feature) VALUES(?, ?)",
+                     [(uid, f) for uid in family for f in FAMILY_FEATURES])
+    has_board = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'board_users'").fetchone()
+    moved = 0
+    if has_board:
+        groups = {r[0] for r in conn.execute("SELECT id FROM keyword_groups")}
+        for b in conn.execute("SELECT * FROM board_users ORDER BY id").fetchall():
+            login_id = _free(conn, 'login_id', b['login_id'], '_')
+            same = conn.execute("SELECT id FROM ledger_users WHERE name = ?", (b['name'],)).fetchone()
+            name = _free(conn, 'name', b['name'], f" ({b['login_id']})")
+            uid = conn.execute("""INSERT INTO ledger_users(login_id, name, pw_hash, salt, is_admin, status, note, created_at, approved_at, same_as)
+                                  VALUES(?, ?, ?, ?, 0, ?, ?, ?, ?, ?)""",
+                               (login_id, name, b['pw_hash'], b['salt'], b['status'], b['note'] or '', b['created_at'],
+                                b['approved_at'], same['id'] if same else None)).lastrowid
+            conn.executemany("INSERT OR IGNORE INTO user_groups(user_id, group_id) VALUES(?, ?)",
+                             [(uid, r[0]) for r in conn.execute("SELECT group_id FROM board_user_groups WHERE user_id = ?", (b['id'],))
+                              if r[0] in groups])
+            moved += 1
+        conn.execute("DELETE FROM board_sessions")
+    _set_meta(conn, 'accounts_unified', 1)
+    if moved or family:
+        from config import log_msg
+        log_msg(f"[계정] 하나로 합침: 게시판 회원 {moved}명 옮김, 가족 계정 {len(family)}명에 YeYe홈 기능 켬")

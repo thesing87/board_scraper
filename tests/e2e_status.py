@@ -20,7 +20,7 @@ runtime_status.update(cycles=12, chrome_started_at=now, chrome_restarts=1, next_
 config.log_msg('[오류] 자동차/싼하 목록 조회 실패: timeout <b>x</b>', 'WARN')
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', 18102), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
+board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
 SHOTS = shot_dir('status')
 o = Options()
 for a in ['--headless=new', '--window-size=1440,1000']:

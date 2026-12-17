@@ -114,7 +114,7 @@ print('BLOCKED CYCLE SKIP OK')
 # --- 6) 관리 API
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', 0), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-board_admin()   # 키워드 게시판은 관리자로 봄 (board_access.py)
+board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
 base = f'http://127.0.0.1:{srv.server_address[1]}'
 def post(body, password='Secr3t!'):
     req = urllib.request.Request(base + '/api/category', data=json.dumps({**body, 'password': password}).encode(),

@@ -26,6 +26,7 @@ from datetime import date, datetime, timedelta
 from config import OUTPUT_DIR, log_msg, short_err
 from storage import _db, _now, _get_meta, _set_meta
 import photo_store
+import accounts
 
 TITLE_MAX = 60
 BODY_MAX = 2000
@@ -126,7 +127,8 @@ def _next_time(when, repeat):
 # ==========================================
 def _members(conn):
     return [{'id': r['id'], 'name': r['name'], 'admin': bool(r['is_admin'])} for r in conn.execute(
-        "SELECT id, name, is_admin FROM ledger_users WHERE status = 'approved' ORDER BY is_admin DESC, id")]
+        f"SELECT id, name, is_admin FROM ledger_users u WHERE status = 'approved' AND {accounts.has_feature_sql('u', 'memo')} "
+        "ORDER BY is_admin DESC, id")]
 
 
 def _visible_sql(alias='m'):
@@ -155,7 +157,7 @@ def _audience(conn, row):
     """알림을 받을 사람 id: 받는 사람을 고른 메모면 그 사람들, 아니면 허락받은 모두"""
     if row['private']:
         return [r['user_id'] for r in conn.execute("SELECT user_id FROM memo_to WHERE memo_id = ?", (row['id'],))]
-    return [r['id'] for r in conn.execute("SELECT id FROM ledger_users WHERE status = 'approved'")]
+    return [r['id'] for r in conn.execute(f"SELECT id FROM ledger_users u WHERE status = 'approved' AND {accounts.has_feature_sql('u', 'memo')}")]
 
 
 def _viewers(conn, row):

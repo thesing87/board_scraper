@@ -724,3 +724,7 @@ button.wide { width: 100%; height: 44px; margin-bottom: 10px; border-radius: 12p
 .ask-btns { display: flex; gap: 8px; }
 .ask-btns button { flex: 1; height: 46px; border-radius: 12px; font-size: 15px; }
 .ask-btns button.del { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 700; }
+
+/* 설정 > 함께 쓰는 사람: 관리자 페이지로 */
+.set-grp > .hint { margin: 0; padding: 14px 14px 6px; font-size: 13px; color: var(--muted); }
+.set-grp > .admin-link { display: block; padding: 8px 14px 14px; font-weight: 600; color: var(--accent, #1D9E75); text-decoration: none; }

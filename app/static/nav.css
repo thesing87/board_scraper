@@ -78,3 +78,17 @@ header:has(> .site-nav) { flex-wrap: wrap; }
     padding: 10px 16px; border-radius: 999px; background: rgba(17, 24, 39, .88); color: #FFFFFF; font-size: 13px; font-weight: 600;
     white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, 8px); transition: opacity .2s, transform .2s; }
 .nav-toast.is-shown { opacity: 1; transform: translate(-50%, 0); }
+
+/* 관리자가 켜 주지 않은 기능의 화면 (nav.js siteNav.denied) */
+.feature-denied { position: fixed; inset: 0; z-index: 2100; display: flex; align-items: center; justify-content: center; padding: 20px;
+    background: rgba(243, 244, 246, .96); }
+.feature-denied-card { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 340px; padding: 26px 24px; border-radius: 14px;
+    background: #fff; color: #1f2328; text-align: center; box-shadow: 0 2px 12px rgba(0, 0, 0, .08); }
+.feature-denied-card b { font-size: 17px; }
+.feature-denied-card span { color: #57606a; }
+.feature-denied-card a { margin-top: 6px; padding: 9px 16px; border-radius: 8px; background: #2563eb; color: #fff; text-decoration: none; }
+@media (prefers-color-scheme: dark) {
+    .feature-denied { background: rgba(13, 17, 23, .96); }
+    .feature-denied-card { background: #161b22; color: #e6edf3; }
+    .feature-denied-card span { color: #9198a1; }
+}

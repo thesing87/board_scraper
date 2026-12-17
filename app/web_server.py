@@ -91,7 +91,7 @@ import video_fix
 import video_convert
 import system_status
 import ledger
-import board_access
+import accounts
 import ledger_app
 import ledger_ai
 import photo_store
@@ -160,12 +160,28 @@ WARMUP_INTERVAL_SECONDS = 30
 WATCH_INTERVAL_SECONDS = 60
 WATCH_STARTED = datetime.now()
 
+# 관리자가 켜 주지 않은 기능을 부를 때 (accounts.py)
+FEATURE_DENIED = '❌ 관리자가 이 기능을 허락하지 않았어요.'
+FEATURE_DENIED_PAGE = """<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>아직 쓸 수 없어요</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;background:#f4f5f7;color:#1f2328}
+.box{background:#fff;border-radius:14px;padding:28px 26px;max-width:340px;text-align:center;box-shadow:0 2px 12px rgba(0,0,0,.08)}
+h1{font-size:18px;margin:0 0 10px}p{margin:0 0 18px;color:#57606a;line-height:1.5}a{display:inline-block;padding:9px 16px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none}
+@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}.box{background:#161b22}p{color:#9198a1}}</style></head>
+<body><div class="box"><h1>관리자가 이 기능을 허락하지 않았어요</h1><p>관리자가 허락하면 보여요.</p><a href="/">대시보드로</a></div></body></html>
+"""
+
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 STATIC_FILES = {
     # 메인 대시보드 (기능 페이지로 가는 카드와 요약)
     '/': ('dashboard.html', 'text/html; charset=utf-8'),
     '/dashboard.js': ('dashboard.js', 'application/javascript; charset=utf-8'),
     '/dashboard.css': ('dashboard.css', 'text/css; charset=utf-8'),
+    # 관리자 페이지: 가입 요청 허락, 회원마다 쓸 기능·볼 게시판 (accounts.py)
+    '/admin/': ('admin.html', 'text/html; charset=utf-8'),
+    '/admin.js': ('admin.js', 'application/javascript; charset=utf-8'),
+    '/admin.css': ('admin.css', 'text/css; charset=utf-8'),
     # 키워드 게시판
     '/board/': ('index.html', 'text/html; charset=utf-8'),
     '/index.html': ('index.html', 'text/html; charset=utf-8'),
@@ -378,7 +394,7 @@ def _clear_auth_failures(ip):
     with auth_lock:
         auth_failures.pop(ip, None)
 
-# 손님(board_access.py)에게는 관리자 한 사람의 읽음·보관 기록을 보이지 않음 (손님은 보기만 함)
+# 회원(accounts.py)에게는 관리자 한 사람의 읽음·보관 기록을 보이지 않음 (손님은 보기만 함)
 _GUEST_BLANK_SUMMARY = {'unread_count': 0, 'unread_ids': [], 'comment_count': 0, 'comment_ids': [], 'saved_count': 0}
 
 def _guest_posts(posts):
@@ -519,7 +535,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self.send_header('X-Frame-Options', 'DENY')
         self.send_header('Referrer-Policy', 'no-referrer')
         for name, value in extra_headers.items():
-            self.send_header(name, value)
+            # 같은 머리글을 여러 번 (Set-Cookie 여러 개)은 리스트로
+            for one in (value if isinstance(value, (list, tuple)) else (value,)):
+                self.send_header(name, one)
         self.end_headers()
         self.wfile.write(body)
 
@@ -565,7 +583,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         return True
 
     # ==========================================
-    # 키워드 게시판 보기 권한: 관리자(관리자 로그인 키 쿠키)는 모든 게시판, 허락받은 손님(board_access.py)은 고른 게시판만.
+    # 로그인한 사람 (accounts.py, 하나로 합친 계정): 관리자는 모든 기능, 회원은 관리자가 켜 준 기능만.
+    # 게시판은 관리자는 모든 게시판, 회원은 '게시판·인기글'을 받았을 때 관리자가 고른 게시판만.
     # 사진(<img>)은 요청에 로그인 키를 담을 수 없어 쿠키로 받음. 관리자 암호가 설정되지 않았으면(관리 기능 꺼짐) 예전처럼 누구나
     # ==========================================
     BOARD_COOKIE = 'board_session'
@@ -583,15 +602,20 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         age = '' if max_age is None else f" Max-Age={max_age};"
         return f"{self.BOARD_COOKIE}={value}; Path=/;{age} HttpOnly; SameSite=Lax"
 
+    def _session_cookies(self, token, max_age=None):
+        """게시판·가계부 어디서 로그인해도 두 쿠키를 같은 값으로 (로그아웃은 token='', max_age=0으로 둘 다 지움)"""
+        ledger_age = self.LEDGER_COOKIE_AGE if max_age is None else max_age
+        return [self._board_cookie(token, max_age), self._ledger_cookie(token, ledger_age)]
+
     def _board_viewer(self):
-        """{'role': 'admin'|'member', 'allowed': None(모두)|게시판 id 묶음, 'name'} 또는 로그인 전이면 None.
-        관리자는 쿠키나 X-Admin-Token 머리글(FM키워드 줄)에 관리자 로그인 키(또는 암호)"""
+        """{'role': 'admin'|'member', 'allowed': None(모든 게시판)|게시판 id 묶음, 'features', 'name'} 또는 로그인 전이면 None.
+        관리자는 쿠키나 X-Admin-Token 머리글(FM키워드 줄)에 관리자 로그인 키(또는 암호), 또는 관리자로 로그인한 쿠키"""
         if not ADMIN_API_ENABLED:
-            return {'role': 'admin', 'allowed': None, 'name': '', 'open': True}
+            return {'role': 'admin', 'allowed': None, 'name': '', 'open': True, 'features': list(accounts.FEATURE_KEYS)}
         admin_key = ADMIN_TOKEN.encode('utf-8')
         cookie = self._board_cookie_value()
         if cookie and hmac.compare_digest(cookie.encode('utf-8'), admin_key):
-            return {'role': 'admin', 'allowed': None, 'name': ''}
+            return {'role': 'admin', 'allowed': None, 'name': '', 'features': list(accounts.FEATURE_KEYS)}
         # 머리글(FM키워드 줄): 로그인 키 또는 암호. 틀리면 다른 관리 요청처럼 실패 횟수에 세어 잠금
         header = (self.headers.get('X-Admin-Token') or '').strip()
         if header:
@@ -600,17 +624,21 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 given = header.encode('utf-8')
                 if hmac.compare_digest(given, admin_key) or hmac.compare_digest(given, ADMIN_PASSWORD.encode('utf-8')):
                     _clear_auth_failures(ip)
-                    return {'role': 'admin', 'allowed': None, 'name': ''}
+                    return {'role': 'admin', 'allowed': None, 'name': '', 'features': list(accounts.FEATURE_KEYS)}
                 _record_auth_failure(ip)
                 log_msg(f"[API] 게시판 관리자 머리글 불일치: {ip}", "WARN")
-        member = board_access.user_for_token(cookie)
-        if member:
-            return {'role': 'member', 'allowed': frozenset(member['groups']), 'name': member['name'],
-                    'login_id': member['login_id'], 'user_id': member['id']}
-        return None
+        user = accounts.user_for_token(cookie)
+        if not user:
+            return None
+        if user['admin']:
+            return {'role': 'admin', 'allowed': None, 'name': user['name'], 'login_id': user['login_id'],
+                    'user_id': user['id'], 'features': list(accounts.FEATURE_KEYS)}
+        return {'role': 'member', 'allowed': frozenset(user['groups']) if 'board' in user['features'] else frozenset(),
+                'name': user['name'], 'login_id': user['login_id'], 'user_id': user['id'], 'features': user['features']}
 
-    def _board_access(self, admin_only=False):
-        """게시판 API를 쓸 수 있는 사람. 로그인 전이면 401, 관리자만 쓰는 것을 손님이 부르면 403으로 답하고 None"""
+    def _board_access(self, admin_only=False, feature=None):
+        """게시판 API를 쓸 수 있는 사람. 로그인 전이면 401, 관리자만 쓰는 것을 회원이 부르거나
+        그 기능(feature)을 받지 못했으면 403으로 답하고 None"""
         viewer = self._board_viewer()
         if not viewer:
             self._send_json(401, False, '❌ 로그인이 필요해요.')
@@ -618,17 +646,35 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if admin_only and viewer['role'] != 'admin':
             self._send_json(403, False, '❌ 관리자만 볼 수 있어요.')
             return None
+        if feature and feature not in viewer['features']:
+            self._send_json(403, False, FEATURE_DENIED)
+            return None
         return viewer
 
-    # 로그인해야 쓰는 키워드 게시판 GET 주소 (관리자만: 수집 상태·FM키워드 줄·에펨 보관함)
+    def _member_has(self, feature):
+        """쿠키로 로그인한 회원(관리자 포함)이 그 기능을 받았는지 (만화·동영상처럼 따로 쿠키가 있는 곳)"""
+        if not ADMIN_API_ENABLED:
+            return False
+        viewer = self._board_viewer()
+        return bool(viewer) and feature in viewer['features']
+
+    # 로그인해야 쓰는 키워드 게시판 GET 주소 (관리자만: 수집 상태·FM키워드 줄·에펨 보관함).
+    # 대시보드·게시판 목록은 로그인만 (게시판 기능이 없으면 빈 목록), 글·인기글은 '게시판·인기글' 기능
     BOARD_GET_PATHS = ('/api/dashboard', '/api/popular', '/api/stats', '/api/state', '/api/posts', '/api/locate')
     BOARD_ADMIN_GET_PATHS = ('/api/status', '/api/fm-links', '/api/fm-found', '/api/fm-archive')
-    # 로그인(관리자 또는 허락받은 손님)해야 들어오는 화면: 대시보드와 따로 로그인하지 않는 화면들.
-    # 로그인 전이면 키워드 게시판 로그인 창(/board/?next=화면)으로 보내고, 로그인하면 그 화면으로 돌아감 (app-admin.js gateNext)
-    SITE_LOCKED_PAGES = ('/', '/memes/', '/apt/', '/ev/', '/stats/', '/games/', '/games/sudoku/')
-    # 그 화면들이 쓰는 데이터 (로그인 전이면 401)
-    SITE_GET_PATHS = ('/api/memes', '/api/community-best', '/api/community-preview', '/api/community-image',
-                      '/api/apt', '/api/apt/detail', '/api/apt/lookup')
+    BOARD_FEATURE_GET_PATHS = {'/api/posts': 'board', '/api/locate': 'board', '/api/popular': 'board', '/api/stats': 'stats'}
+    # 로그인해야 들어오는 화면과 필요한 기능 (None은 로그인만). 로그인 전이면 로그인 창(/board/?next=화면)으로 보내고
+    # 로그인하면 그 화면으로 돌아감 (app-admin.js gateNext). 기능이 없으면 403 안내 화면
+    SITE_LOCKED_PAGES = {'/': None, '/memes/': 'memes', '/apt/': 'apt', '/ev/': 'ev', '/stats/': 'stats',
+                         '/games/': 'games', '/games/sudoku/': 'games'}
+    # 그 화면들이 쓰는 데이터와 필요한 기능 (로그인 전이면 401, 기능이 없으면 403)
+    SITE_GET_PATHS = {'/api/memes': 'memes', '/api/community-best': 'board', '/api/community-preview': 'board',
+                      '/api/community-image': 'board', '/api/apt': 'apt', '/api/apt/detail': 'apt', '/api/apt/lookup': 'apt'}
+
+    def _send_denied_page(self):
+        """기능을 받지 못한 화면: 대시보드로 돌아가는 안내"""
+        body = FEATURE_DENIED_PAGE.encode('utf-8')
+        self._send_body(403, body, 'text/html; charset=utf-8')
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -636,16 +682,24 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
         log_msg(f"[API] GET {pure_path} ({client_ip(self.client_address[0], self.headers)})", "DEBUG")
 
-        if pure_path in self.SITE_LOCKED_PAGES and not self._board_viewer():
-            self._send_body(302, b'', 'text/plain; charset=utf-8', {'Location': '/board/?next=' + quote(pure_path)})
-            return
-        if pure_path in self.SITE_GET_PATHS and not self._board_access():
+        if pure_path in self.SITE_LOCKED_PAGES:
+            viewer = self._board_viewer()
+            if not viewer:
+                self._send_body(302, b'', 'text/plain; charset=utf-8', {'Location': '/board/?next=' + quote(pure_path)})
+                return
+            feature = self.SITE_LOCKED_PAGES[pure_path]
+            if feature and feature not in viewer['features']:
+                self._send_denied_page()
+                return
+        if pure_path in self.SITE_GET_PATHS and not self._board_access(feature=self.SITE_GET_PATHS[pure_path]):
             return
 
         viewer = None
         if pure_path in self.BOARD_GET_PATHS or pure_path in self.BOARD_ADMIN_GET_PATHS or pure_path.startswith(IMAGE_URL_PREFIX):
             viewer = self._board_access(admin_only=pure_path in self.BOARD_ADMIN_GET_PATHS
-                                        or (pure_path == '/api/posts' and query.get('fm_saved', ['0'])[0] == '1'))
+                                        or (pure_path == '/api/posts' and query.get('fm_saved', ['0'])[0] == '1'),
+                                        feature='board' if pure_path.startswith(IMAGE_URL_PREFIX)
+                                        else self.BOARD_FEATURE_GET_PATHS.get(pure_path))
             if not viewer:
                 return
         allowed = viewer['allowed'] if viewer else None
@@ -660,7 +714,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path in ('/card', '/card/'):
                 # 예전 '카드 혜택 한도' 화면 → 카드 실적
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
-            elif pure_path in ('/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
+            elif pure_path in ('/admin', '/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
             elif self.VENDOR_RE.fullmatch(pure_path):
@@ -974,7 +1028,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/site': ('_handle_site', '사이트 이름 처리'),
         '/api/login': ('_handle_login', '로그인 처리'),
         '/api/board/session': ('_handle_board_session', '게시판 로그인 처리'),
-        '/api/board/users': ('_handle_board_users', '게시판 사용자 관리'),
+        '/api/admin/users': ('_handle_admin_users', '사용자 관리'),
         '/api/ev': ('_handle_ev', '유지비 저장 처리'),
         '/api/ev-charger': ('_handle_ev_charger', '충전기 알림 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
@@ -1425,30 +1479,33 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_body(200, body, 'application/json; charset=utf-8',
                         {'Set-Cookie': self._board_cookie(ADMIN_TOKEN, self.BOARD_COOKIE_AGE)})
 
+    def _viewer_reply(self, viewer):
+        """로그인한 사람을 화면에 알려 주는 모양 (게시판 session me·login)"""
+        return {'role': viewer['role'] if viewer else None, 'name': viewer['name'] if viewer else '',
+                'login_id': (viewer or {}).get('login_id', ''), 'open': bool(viewer and viewer.get('open')),
+                'features': list(viewer['features']) if viewer else [],
+                'groups': sorted(viewer['allowed']) if viewer and viewer['allowed'] is not None else None}
+
     def _handle_board_session(self):
-        """키워드 게시판 손님 {action: me|check|login|signup|password|logout, login_id, name, password, note, remember}.
-        me: 지금 누구인지 {role: admin|member|null, name, login_id, groups}. check: 아이디를 이미 쓰는지 {taken}.
-        password: 로그인한 손님이 비밀번호 바꾸기 {password(지금), new_password}"""
+        """하나로 합친 계정 로그인 (키워드 게시판 로그인 창) {action: me|check|login|signup|password|logout, login_id, name, password, note, remember}.
+        me: 지금 누구인지 {role: admin|member|null, name, login_id, features, groups}. check: 아이디를 이미 쓰는지 {taken}.
+        password: 로그인한 회원이 비밀번호 바꾸기 {password(지금), new_password}"""
         action = self._body.get('action')
         ip = client_ip(self.client_address[0], self.headers)
         if action == 'me':
-            viewer = self._board_viewer()
-            self._send_data(200, {'success': True, 'role': viewer['role'] if viewer else None,
-                                  'name': viewer['name'] if viewer else '', 'login_id': (viewer or {}).get('login_id', ''),
-                                  'open': bool(viewer and viewer.get('open')),
-                                  'groups': sorted(viewer['allowed']) if viewer and viewer['allowed'] is not None else None})
+            self._send_data(200, {'success': True, **self._viewer_reply(self._board_viewer())})
             return
         if action == 'logout':
-            value = self._board_cookie_value()
-            if value and not hmac.compare_digest(value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
-                board_access.logout(value)
+            for value in {self._board_cookie_value(), self._ledger_token()}:
+                if value and not hmac.compare_digest(value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
+                    accounts.logout(value)
             body = json.dumps({'success': True}).encode('utf-8')
-            self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._board_cookie('', 0)})
+            self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies('', 0)})
             return
         if action == 'check':
             try:
-                taken = board_access.id_taken(self._body.get('login_id'))
-            except board_access.BoardAccessError as e:
+                taken = accounts.id_taken(self._body.get('login_id'))
+            except accounts.AccountError as e:
                 self._send_data(200, {'success': True, 'taken': False, 'invalid': True, 'message': str(e)})
                 return
             self._send_data(200, {'success': True, 'taken': taken, 'invalid': False})
@@ -1462,15 +1519,15 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._send_json(429, False, '❌ 실패가 반복되어 잠시 막혔어요. 10분 뒤에 다시 해 주세요.')
                 return
             try:
-                board_access.change_password(viewer['user_id'], self._body.get('password'), self._body.get('new_password'),
-                                             keep_token=self._board_cookie_value())
-            except board_access.BoardAccessError as e:
+                accounts.change_password(viewer['user_id'], self._body.get('password'), self._body.get('new_password'),
+                                         keep_token=self._board_cookie_value())
+            except accounts.AccountError as e:
                 if '지금 비밀번호' in str(e):
                     _record_auth_failure(ip)
                 self._send_json(400, False, f'❌ {e}')
                 return
             _clear_auth_failures(ip)
-            log_msg(f"[게시판] 비밀번호 바꿈: {viewer['login_id']}")
+            log_msg(f"[계정] 비밀번호 바꿈: {viewer['login_id']}")
             self._send_json(200, True, '비밀번호를 바꿨어요. 다른 기기는 로그아웃됐어요.')
             return
         if action not in ('login', 'signup'):
@@ -1482,41 +1539,52 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         b = self._body
         login_id, password = b.get('login_id'), b.get('password')
         if action == 'signup':
-            try:
-                login_id = board_access.signup(login_id, b.get('name'), password, b.get('note', ''))
-            except board_access.BoardAccessError as e:
-                self._send_json(400, False, f'❌ {e}')
-                return
-            log_msg(f"[게시판] 가입 요청: {login_id}")
-            self._send_data(200, {'success': True, 'login_id': login_id,
-                                  'message': f'가입 요청을 보냈어요. 관리자가 허락하면 아이디 {login_id}로 로그인할 수 있어요.'})
+            self._account_signup(login_id, b.get('name'), password, b.get('note', ''))
             return
         try:
-            token, user = board_access.login(login_id, password)
-        except board_access.BoardAccessError as e:
+            token, user = accounts.login(login_id, password, self._ledger_admin_password)
+        except accounts.AccountError as e:
             if str(e) == 'pending':
                 self._send_json(403, False, '❌ 아직 관리자가 허락하지 않았어요.')
                 return
             _record_auth_failure(ip)
-            log_msg(f"[API] 게시판 로그인 실패: {ip}", "WARN")
+            log_msg(f"[API] 로그인 실패: {ip}", "WARN")
             self._send_json(401, False, '❌ 아이디 또는 비밀번호가 맞지 않아요.')
             return
         _clear_auth_failures(ip)
-        log_msg(f"[게시판] 로그인: {user['login_id']} ({ip})")
-        body = json.dumps({'success': True, 'role': 'member', 'name': user['name'], 'login_id': user['login_id'],
-                           'groups': user['groups']}, ensure_ascii=False).encode('utf-8')
+        log_msg(f"[계정] 로그인: {user['login_id']} ({ip})")
+        admin = user['admin']
+        reply = {'success': True, 'role': 'admin' if admin else 'member', 'name': user['name'], 'login_id': user['login_id'],
+                 'features': user['features'], 'groups': None if admin else (user['groups'] if 'board' in user['features'] else [])}
+        if admin:
+            reply['token'] = ADMIN_TOKEN    # 관리자 화면(관리 버튼·관리자 페이지)이 쓰는 로그인 키
+        body = json.dumps(reply, ensure_ascii=False).encode('utf-8')
         # '로그인 유지'를 끄면 브라우저를 닫을 때 로그아웃 (켜면 180일)
         age = self.BOARD_COOKIE_AGE if b.get('remember', True) is not False else None
-        self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._board_cookie(token, age)})
+        self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies(token, age)})
 
-    def _handle_board_users(self):
-        """관리자만 (관리자 암호·로그인 키): {action: list|approve|reject|revoke|remove|groups|reset, user_id, groups: [게시판 id]}.
-        답은 늘 바뀐 뒤의 사람 목록 (board_access.people). reset(비밀번호 초기화)은 임시 비밀번호(temp_password)도 함께"""
-        if not self._authorize(self._body.get('password', ''), '게시판 사용자 관리'):
+    def _account_signup(self, login_id, name, password, note=''):
+        """회원가입 = 가입 요청 (게시판·가계부 화면 모두). 관리자가 허락하고 기능을 켜 줄 때까지 기다려요"""
+        if isinstance(name, str) and ' '.join(name.split()) == ledger.LEDGER_ADMIN_NAME:
+            self._send_json(400, False, '❌ 이미 있는 이름이에요. 다른 이름을 넣어 주세요.')
+            return
+        try:
+            login_id = accounts.signup(login_id, name, password, note)
+        except accounts.AccountError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        log_msg(f"[계정] 가입 요청: {login_id}")
+        self._send_data(200, {'success': True, 'login_id': login_id,
+                              'message': f'가입 요청을 보냈어요. 관리자가 허락하면 아이디 {login_id}로 로그인할 수 있어요.'})
+
+    def _handle_admin_users(self):
+        """관리자 페이지 (관리자 암호·로그인 키): {action: list|approve|remove|revoke|reset|features|groups|merge|apart,
+        user_id, features: [기능 키], groups: [게시판 id], target_id(merge: 합칠 가계부 계정)}.
+        답은 늘 바뀐 뒤의 사람 목록 (accounts.people). reset(비밀번호 초기화)은 임시 비밀번호(temp_password)도 함께"""
+        if not self._authorize(self._body.get('password', ''), '사용자 관리'):
             return
         b, action = self._body, self._body.get('action')
         target = b.get('user_id')
-        groups = b.get('groups')
         extra = {}
         try:
             if action == 'list':
@@ -1524,23 +1592,27 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif type(target) is not int:
                 self._send_json(400, False, '❌ 잘못된 요청입니다.')
                 return
-            elif action == 'approve':
-                board_access.approve(target, groups)
-            elif action == 'groups':
-                board_access.set_groups(target, groups)
-            elif action in ('reject', 'revoke', 'remove'):
-                getattr(board_access, action)(target)
+            elif action in ('approve', 'remove', 'revoke'):
+                getattr(accounts, action)(target)
             elif action == 'reset':
-                extra['temp_password'] = board_access.reset_password(target)
+                extra['temp_password'] = accounts.reset_password(target)
+            elif action == 'features':
+                accounts.set_features(target, b.get('features'))
+            elif action == 'groups':
+                accounts.set_groups(target, b.get('groups'))
+            elif action == 'merge' and type(b.get('target_id')) is int:
+                accounts.merge(target, b['target_id'])
+            elif action == 'apart':
+                accounts.keep_apart(target)
             else:
                 self._send_json(400, False, '❌ 잘못된 요청입니다.')
                 return
-        except board_access.BoardAccessError as e:
+        except accounts.AccountError as e:
             self._send_json(400, False, f'❌ {e}')
             return
         if action != 'list':
-            log_msg(f"[게시판] 사용자 {action}: {target}")
-        self._send_data(200, {'success': True, **board_access.people(), **extra})
+            log_msg(f"[계정] 관리자 {action}: {target}")
+        self._send_data(200, {'success': True, **accounts.people(), **extra})
 
     # ==========================================
     # 만화 뷰어 (/comics/, comics.py)
@@ -1550,13 +1622,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     COMICS_COOKIE = 'comics_key'
 
     def _comics_authorized(self):
+        """관리자 로그인 키 쿠키, 또는 '만화' 기능을 받은 회원의 로그인 쿠키 (회원에게 관리자 키를 주지 않음)"""
         if not ADMIN_API_ENABLED:
             return False
         try:
             morsel = SimpleCookie(self.headers.get('Cookie') or '').get(self.COMICS_COOKIE)
         except CookieError:
-            return False
-        return bool(morsel) and hmac.compare_digest(morsel.value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8'))
+            morsel = None
+        if morsel and hmac.compare_digest(morsel.value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
+            return True
+        return self._member_has('comics')
 
     def _comics_cookie(self, value, max_age):
         return f"{self.COMICS_COOKIE}={value}; Path=/api/comics/; Max-Age={max_age}; HttpOnly; SameSite=Strict"
@@ -1580,13 +1655,27 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     STREAM_CHUNK = 256 * 1024
 
     def _videos_authorized(self):
+        """관리자 로그인 키 쿠키, 또는 '동영상' 기능을 받은 회원의 로그인 쿠키 (회원에게 관리자 키를 주지 않음)"""
         if not ADMIN_API_ENABLED:
             return False
         try:
             morsel = SimpleCookie(self.headers.get('Cookie') or '').get(self.VIDEOS_COOKIE)
         except CookieError:
-            return False
-        return bool(morsel) and hmac.compare_digest(morsel.value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8'))
+            morsel = None
+        if morsel and hmac.compare_digest(morsel.value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
+            return True
+        return self._member_has('videos')
+
+    def _videos_admin(self):
+        """관리자 (동영상 쿠키가 관리자 로그인 키이거나 관리자로 로그인한 쿠키)"""
+        try:
+            morsel = SimpleCookie(self.headers.get('Cookie') or '').get(self.VIDEOS_COOKIE)
+        except CookieError:
+            morsel = None
+        if morsel and hmac.compare_digest(morsel.value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
+            return True
+        viewer = self._board_viewer()
+        return bool(viewer) and viewer['role'] == 'admin'
 
     def _videos_cookie(self, value, max_age):
         return f"{self.VIDEOS_COOKIE}={value}; Path=/api/videos/; Max-Age={max_age}; HttpOnly; SameSite=Strict"
@@ -1783,11 +1872,36 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     def _ledger_cookie(self, value, max_age):
         return f"{self.LEDGER_COOKIE}={value}; Path=/api/ledger/; Max-Age={max_age}; HttpOnly; SameSite=Strict"
 
+    # YeYe홈(/api/ledger/*) 주소마다 필요한 기능 (accounts.FEATURES). 여기 없는 주소는 가계부(ledger)
+    LEDGER_FEATURES = {'home': ('yeye',), 'cards': ('card',), 'duty': ('duty',), 'memo': ('memo',), 'memo-photo': ('memo',),
+                       'memo-photo-upload': ('memo',), 'interior': ('interior',),
+                       'hook-key': ('ledger', 'card'), 'inbox': ('ledger', 'card')}
+    # 기능 확인 없이 로그인만 (앱 정보·로그인·관리자만 쓰는 곳은 그 안에서 확인)
+    LEDGER_OPEN = ('me', 'session', 'app', 'app.apk', 'app-upload', 'admin', 'stocks', 'karaoke', 'karaoke-upload')
+    # 근무표 주소지만 휴대폰 앱의 알림 받기 등록은 기능 없이도 (앱이 로그인하면 늘 보냄)
+    LEDGER_FREE_ACTIONS = {'duty': ('push-token', 'push-token-delete')}
+
+    def _ledger_features(self):
+        """이 요청에 필요한 기능 (그중 하나만 있어도 됨). 없으면 ()"""
+        rest = self.path.split('?')[0][len('/api/ledger/'):]
+        head = rest.split('/')[0]
+        if head in self.LEDGER_OPEN:
+            return ()
+        body = getattr(self, '_body', None) if self.command == 'POST' else None
+        if isinstance(body, dict) and body.get('action') in self.LEDGER_FREE_ACTIONS.get(head, ()):
+            return ()
+        return self.LEDGER_FEATURES.get(head, ('ledger',))
+
     def _ledger_user(self):
-        """로그인한 사람. 없으면 401로 답하고 None"""
+        """로그인한 사람. 없으면 401, 이 주소의 기능을 받지 못했으면 403으로 답하고 None"""
         user = ledger.user_for_token(self._ledger_token())
         if not user:
             self._send_json(401, False, '❌ 로그인이 필요합니다.')
+            return None
+        need = self._ledger_features()
+        if need and not user['admin'] and not any(f in user['features'] for f in need):
+            self._send_json(403, False, FEATURE_DENIED)
+            return None
         return user
 
     def _ledger_reply(self, fn):
@@ -1870,9 +1984,13 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_ledger_photo(self.LEDGER_PHOTO_RE.fullmatch(pure_path), query)
         elif pure_path == '/api/ledger/home':
             # 앱 홈 탭: 근무표 요약(사람마다 오늘·내일, 고른 사람의 이번 주)과 가계부 이번 달 요약
+            # 받지 못한 기능의 부분은 None (앱 화면은 그 칸을 숨김)
             person = query.get('person', [''])[0]
-            self._send_data(200, {'user': user, 'duty': duty.summary(int(person) if person.isdigit() else None),
-                                  'ledger': self._ledger_summary(user), 'memo': memo.home(user), 'cards': cards.home(user),
+            has = lambda f: user['admin'] or f in user['features']
+            self._send_data(200, {'user': user, 'duty': duty.summary(int(person) if person.isdigit() else None) if has('duty') else None,
+                                  'ledger': self._ledger_summary(user) if has('ledger') else None,
+                                  'memo': memo.home(user) if has('memo') else None,
+                                  'cards': cards.home(user) if has('card') else None,
                                   'app': ledger_app.info()})
         elif pure_path == '/api/ledger/cards':
             # 카드 탭: 내 카드의 그 달 실적·결제 (month=YYYY-MM, 없으면 이번 달)
@@ -1989,9 +2107,11 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         action = self._body.get('action')
         ip = client_ip(self.client_address[0], self.headers)
         if action == 'logout':
-            ledger.logout(self._ledger_token())
+            for value in {self._ledger_token(), self._board_cookie_value()}:
+                if value and not hmac.compare_digest(value.encode('utf-8'), ADMIN_TOKEN.encode('utf-8')):
+                    accounts.logout(value)
             body = json.dumps({'success': True}).encode('utf-8')
-            self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._ledger_cookie('', 0)})
+            self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies('', 0)[::-1]})
             return
         if action not in ('login', 'signup'):
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
@@ -1999,8 +2119,15 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if _is_locked_out(ip):
             self._send_json(429, False, '❌ 로그인 실패가 반복되어 잠시 막혔어요. 10분 뒤에 다시 해 주세요.')
             return
-        name, password = self._body.get('name'), self._body.get('password')
+        # 로그인은 아이디 (login_id, 예전 화면·앱은 name으로 보냄: 예전 가계부 계정은 이름이 곧 아이디)
+        b = self._body
+        name, password = b.get('login_id') or b.get('name'), b.get('password')
         if action == 'signup':
+            if b.get('login_id'):
+                self._account_signup(b.get('login_id'), b.get('name'), password, b.get('note', ''))
+                return
+            # 예전 화면·앱: 이름만 보내면 이름이 곧 아이디 (ledger.signup)
+            name = b.get('name')
             if isinstance(name, str) and ' '.join(name.split()) == ledger.LEDGER_ADMIN_NAME:
                 self._send_json(400, False, '❌ 이미 있는 이름이에요. 다른 이름을 써 주세요.')
                 return
@@ -2020,11 +2147,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 return
             _record_auth_failure(ip)
             log_msg(f"[API] 가계부 로그인 실패: {ip}", "WARN")
-            self._send_json(401, False, '❌ 이름 또는 비밀번호가 맞지 않아요.')
+            self._send_json(401, False, '❌ 아이디 또는 비밀번호가 맞지 않아요.')
             return
         _clear_auth_failures(ip)
         body = json.dumps({'success': True, 'user': user}, ensure_ascii=False).encode('utf-8')
-        self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._ledger_cookie(token, self.LEDGER_COOKIE_AGE)})
+        # 가계부 쿠키를 먼저 (예전 앱·화면은 첫 Set-Cookie만 읽음)
+        self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies(token, self.LEDGER_COOKIE_AGE)[::-1]})
 
     def _handle_ledger_entry(self):
         """{action: add|edit|delete, id, amount, used_on, category_id, memo, repeat_day, apply_future}.
@@ -2686,9 +2814,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, system_status.snapshot())
 
     def _handle_videos_convert(self):
-        """변환 넣기·취소·폴더를 자동 변환에 넣기. {action: 'start'|'cancel'|'folder', path}"""
+        """변환 넣기·취소·폴더를 자동 변환에 넣기 (관리자만). {action: 'start'|'cancel'|'folder', path}"""
         if not self._videos_authorized():
             self._send_json(401, False, '❌ 로그인이 필요합니다.')
+            return
+        if not self._videos_admin():
+            self._send_json(403, False, '❌ 관리자만 할 수 있어요.')
             return
         action, path = self._body.get('action'), self._body.get('path')
         if action not in ('start', 'cancel', 'folder') or not isinstance(path, str):

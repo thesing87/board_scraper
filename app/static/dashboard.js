@@ -110,8 +110,8 @@ async function getJSON(url) {
     return res.json();
 }
 
-// 키워드 게시판은 관리자와 관리자가 허락한 사람만 볼 수 있음 (서버가 쿠키 board_session으로 확인).
-// 관리자 기기는 기억한 로그인 키로 쿠키를 받아 두고, 로그인 전이면 게시판 카드에 로그인 안내만, 인기글·통계·바로가기 카드는 숨김
+// 대시보드는 로그인한 사람만 (서버가 쿠키 board_session으로 확인). 카드는 관리자가 그 사람에게 켜 준 기능만 보임 (accounts.py).
+// 관리자 기기는 기억한 로그인 키로 쿠키를 받아 둠. 로그인 전이면 게시판 카드에 로그인 안내만
 let boardAccess = null;
 function boardViewer() {
     if (!boardAccess) {
@@ -119,30 +119,53 @@ function boardViewer() {
             const post = (url, body) => fetch(url, { method: 'POST', credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(body) });
             const me = await (await post('/api/board/session', { action: 'me' })).json();
-            if (!me.role && adminToken() && (await post('/api/login', { password: adminToken() })).ok) return 'admin';
-            return me.role;
-        })().catch(() => { boardAccess = null; return 'error'; });
+            if (!me.role && adminToken() && (await post('/api/login', { password: adminToken() })).ok) return { role: 'admin', features: null };
+            const viewer = { role: me.role, features: me.role === 'admin' ? null : me.features || [] };
+            if (window.siteNav && me.role) window.siteNav.saveFeatures(me.role === 'admin' ? ['*'] : viewer.features);
+            applyFeatureCards(viewer);
+            return viewer;
+        })().catch(() => { boardAccess = null; return { role: 'error', features: null }; });
     }
     return boardAccess;
 }
-const BOARD_ONLY_CARDS = ['card-popular', 'card-stats', 'card-fmlinks'];
-function setBoardCardsVisible(on) {
+// 카드마다 필요한 기능 (관리자 전용 카드(충전기·주식·NAS)는 각자 관리자 로그인 키로 확인)
+const FEATURE_CARDS = { 'card-board': 'board', 'card-popular': 'board', 'card-fmlinks': 'board', 'card-stats': 'stats',
+                        'card-ev': 'ev', 'card-memes': 'memes', 'card-apt': 'apt', 'card-games': 'games' };
+function hasFeature(viewer, feature) {
+    return viewer.role === 'admin' || viewer.role === 'error' || (viewer.features || []).includes(feature);
+}
+function applyFeatureCards(viewer) {
     let changed = false;
-    for (const id of BOARD_ONLY_CARDS) {
+    // 대시보드에 보일 기능이 없는 회원: 게시판 카드 자리에 안내만 (YeYe홈 기능만 있으면 위 메뉴로 안내)
+    const features = viewer.features || [];
+    const none = viewer.role === 'member' && !Object.values(FEATURE_CARDS).some(f => features.includes(f));
+    for (const [id, feature] of Object.entries(FEATURE_CARDS)) {
         const card = $(id);
+        const on = id === 'card-board' ? (!viewer.role || none || hasFeature(viewer, feature)) : !!viewer.role && hasFeature(viewer, feature);
         if (card && card.hidden === on) { card.hidden = !on; changed = true; }
+    }
+    if (none) {
+        $('board-title').textContent = '반가워요';
+        const head = $('card-board').querySelector('.card-head');
+        head.removeAttribute('href');
+        head.querySelector('.card-open').style.display = 'none';
+        $('board-sub').textContent = features.length ? '대시보드에 보일 기능이 없어요' : '아직 쓸 수 있는 기능이 없어요';
+        $('board-body').innerHTML = features.length
+            ? '<span class="empty">위 메뉴에서 쓸 수 있는 화면을 열어 주세요. 다른 기능은 관리자가 허락하면 보여요.</span>'
+            : '<span class="empty">관리자가 허락하면 보여요. 허락받은 기능은 여기와 위 메뉴에 나타나요.</span>';
     }
     if (changed) applyLayout();
 }
-async function boardAllowed() {
-    const role = await boardViewer();
-    if (role === 'error') return true;   // 서버에 닿지 않으면 각 카드가 연결 오류를 보임
-    setBoardCardsVisible(!!role);
-    if (!role) {
+// feature: 이 카드에 필요한 기능. 로그인 전이면 게시판 카드에 로그인 안내
+async function boardAllowed(feature = 'board') {
+    const viewer = await boardViewer();
+    if (viewer.role === 'error') return true;   // 서버에 닿지 않으면 각 카드가 연결 오류를 보임
+    if (!viewer.role) {
         $('board-sub').textContent = '로그인해야 볼 수 있어요';
         $('board-body').innerHTML = '<a class="empty" href="/board/">관리자가 허락한 사람만 볼 수 있어요 · 로그인하러 가기</a>';
+        return false;
     }
-    return !!role;
+    return hasFeature(viewer, feature);
 }
 
 // ==========================================
@@ -220,6 +243,7 @@ function aptRange(w) {
     </span>`;
 }
 async function loadApt() {
+    if (!(await boardAllowed('apt'))) return;
     try {
         const data = await getJSON('/api/apt');
         const watches = data.watches || [];
@@ -261,6 +285,7 @@ const MEMES_EVERY_MS = 5 * 60 * 1000;
 let memesAt = 0;
 async function loadMemes() {
     if (Date.now() - memesAt < MEMES_EVERY_MS) return;
+    if (!(await boardAllowed('memes'))) return;
     try {
         const d = await getJSON('/api/memes');
         memesAt = Date.now();
@@ -316,7 +341,7 @@ async function loadPopular() {
 // ==========================================
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 async function loadStats() {
-    if (!(await boardAllowed())) return;
+    if (!(await boardAllowed('stats'))) return;
     try {
         const stats = await getJSON('/api/stats?days=7');
         const max = Math.max(1, ...stats.daily.map(d => d.count));
