@@ -645,6 +645,15 @@ button.wide { width: 100%; height: 44px; margin-bottom: 10px; border-radius: 12p
 .rp .rp-on input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); }
 .rp-day { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .rp-day[hidden] { display: none; }
+/* 할부: 입력 창의 개월 고르기 (고르면 진하게, 옆에 한 달 몫) · 기록 줄·대기함의 '할부 2/3'·'3개월 할부' · 나눠 보기 단추 */
+.inst-pick { display: inline-flex; align-items: center; gap: 6px; }
+.inst-pick select { height: 30px; border: 1px solid var(--border); border-radius: 8px; padding: 0 4px; background: var(--surface); color: var(--text); font-size: 14px; }
+.inst-row.on .inst-pick select { border-color: var(--brand-line); font-weight: 700; }
+.inst-per { color: var(--muted); font-size: 12.5px; }
+.inst-mark { flex: 0 0 auto; padding: 0 5px; border-radius: 5px; background: rgba(83, 74, 183, .1); color: #534AB7; font-size: 11px; font-weight: 700; line-height: 17px; }
+.inst-split { flex: 0 0 auto; height: 30px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; white-space: nowrap; }
+.inst-split.on { background: #534AB7; border-color: #534AB7; color: #fff; font-weight: 700; }
+.inst-split[hidden] { display: none; }
 .rp-day select { height: 30px; border: 1px solid var(--brand-line); border-radius: 8px; padding: 0 4px; background: var(--surface); color: var(--text); font-size: 14px; }
 .rp.linked { display: block; margin-top: 6px; padding: 5px 10px; border-radius: 10px; background: var(--brand-soft); font-size: 13px; line-height: 1.3; }
 .rp.linked[hidden] { display: none; }

@@ -59,6 +59,8 @@
         kind: 'expense', sels: { expense: null, income: null }, type: 'all', ana: 'expense',
         // 합계 구역: totView(day: 이 달 달력·month: 올해 달마다), year·yearData(서버의 올해 합계)
         totView: 'day', year: new Date().getFullYear(), yearData: null,
+        // split: 할부 나눠 보기 (이 기기에 기억, 서버가 할부 기록을 달마다 나눈 줄로 보냄)
+        split: storageGet('ledgerSplit', '') === '1',
         // 자동 기록: 확인 대기함·가게 규칙·내 연결 상태, 대기함에서 고치는 중인 알림
         inbox: [], rules: [], hook: null, hookBase: '', ibDirty: {}, newCatFor: null, newCat: { name: '', color: null, msg: '' },
         addColor: null, addIcon: '', editId: null, ddIndex: -1,
@@ -168,14 +170,15 @@
     }
 
     async function load() {
-        const { status, data } = await get(st.mode === 'range' ? `/api/ledger/state?from=${st.range.from}&to=${st.range.to}` : `/api/ledger/state?month=${ym(st.day)}`);
+        const q = st.mode === 'range' ? `from=${st.range.from}&to=${st.range.to}` : `month=${ym(st.day)}`;
+        const { status, data } = await get(`/api/ledger/state?${q}${st.split ? '&split=1' : ''}`);
         if (status === 401) { showAuth('login'); return; }
         if (status === 403) { if (window.siteNav) window.siteNav.denied(); return; }
         if (status !== 200) { $('entry-msg').textContent = '불러오지 못했어요. 잠시 뒤 다시 해 주세요.'; return; }
         applyState(data);
     }
     // 지금 보는 화면(달 또는 기간): 결제를 확정할 때 함께 보내 확정 답에 이 화면의 기록을 받아 옴
-    const viewNow = () => (st.mode === 'range' ? { from: st.range.from, to: st.range.to } : { month: ym(st.day) });
+    const viewNow = () => ({ ...(st.mode === 'range' ? { from: st.range.from, to: st.range.to } : { month: ym(st.day) }), split: st.split });
     function applyState(data) {
         st.data = data;
         st.loadedAt = Date.now();
@@ -275,6 +278,8 @@
         $('kind-income').setAttribute('aria-checked', String(income));
         $('entry-title').textContent = editing ? '기록 고치기' : income ? '수입 입력' : '지출 입력';
         $('edit-delete').hidden = !editing;
+        $('inst-row').hidden = income;
+        renderInstPer();
     }
 
     function chipHtml(c, extra) {
@@ -330,6 +335,9 @@
         $('range-x').hidden = st.mode !== 'range';
         const members = st.data.members;
         if (st.who && !members.some(m => m.id === st.who)) st.who = 0;
+        $('inst-split').hidden = !(st.data.has_installments || st.split);
+        $('inst-split').classList.toggle('on', st.split);
+        $('inst-split').setAttribute('aria-pressed', String(st.split));
         $('people').innerHTML = `<button type="button" class="pp all${!st.who ? ' on' : ''}" data-who="0">전체</button>`
             + members.map(m => `<button type="button" class="pp${st.who === m.id ? ' on' : ''}" data-who="${m.id}">${esc(m.name)}</button>`).join('');
     }
@@ -453,8 +461,9 @@
     }
     async function loadYear() {
         const year = st.year;
-        const { status, data } = await get(`/api/ledger/year?year=${year}`);
-        if (status !== 200 || year !== st.year) return;
+        const split = st.split;
+        const { status, data } = await get(`/api/ledger/year?year=${year}${split ? '&split=1' : ''}`);
+        if (status !== 200 || year !== st.year || split !== st.split) return;
         st.yearData = data;
         if (st.totView === 'month') renderYear();
     }
@@ -546,8 +555,13 @@
         return `<div class="sw-row">
             <div class="it u${mine ? ' mine' : ''}${st.editId === e.id ? ' editing' : ''}" data-entry="${e.id}" style="${userTint(e.user_id)}"${mine ? ' role="button" tabindex="0"' : ''}>
             ${catIcon(c)}<span class="txt"><span class="memo${e.memo ? '' : ' no-memo'}">${hl(e.memo || c.name)}</span>
-            <span class="line2">${day}${e.recurring_id ? '<span class="rp-mark" title="매달 반복">🔁</span>' : ''}<span class="cat">${hl(c.name)}</span><span class="sep">·</span>${whoTag(e.user_id)}</span></span>
+            <span class="line2">${day}${e.recurring_id ? '<span class="rp-mark" title="매달 반복">🔁</span>' : ''}${instMark(e)}<span class="cat">${hl(c.name)}</span><span class="sep">·</span>${whoTag(e.user_id)}</span></span>
             ${thumbHtml(e)}<span class="amt ${income ? 'plus' : 'minus'}">${income ? '+' : ''}${won(e.amount)}</span></div></div>`;
+    }
+    // 할부 표시: 나눠 보기면 몇 번째 몫인지 ('할부 2/3', 누르면 전체 금액 기록을 고침), 아니면 '3개월 할부'
+    function instMark(e) {
+        if (e.inst) return `<span class="inst-mark" title="${won(e.inst.amount)} ${e.inst.of}개월 할부 (${md(e.inst.used_on)} 결제)">할부 ${e.inst.no}/${e.inst.of}</span>`;
+        return e.installments > 1 ? `<span class="inst-mark" title="결제한 달에 전체 금액">${e.installments}개월 할부</span>` : '';
     }
     // 사진이 있는 기록: 첫 사진 썸네일 (+남은 장 수). 누르면 크게 보기
     const photoUrl = (id, thumb) => `/api/ledger/photo/${id}${thumb ? '_t' : ''}.jpg`;
@@ -698,13 +712,16 @@
         $('hist').hidden = true;
         showHist(false);
         resetRepeat(null);
+        $('inst').value = '1';
+        renderInstPer();
     }
 
     $('save').addEventListener('click', async () => {
         const amount = amountValue();
         if (!amount) { $('entry-msg').textContent = '금액을 넣어 주세요.'; $('amount').focus(); return; }
         if (selected() == null) { $('entry-msg').textContent = st.kind === 'income' ? '수입 종류를 골라 주세요.' : '소비형태를 골라 주세요.'; st.catOpen = true; renderCats(); return; }
-        const body = { amount, used_on: $('used-on').value || ymd(new Date()), category_id: selected(), memo: $('memo').value.trim() };
+        const body = { amount, used_on: $('used-on').value || ymd(new Date()), category_id: selected(), memo: $('memo').value.trim(),
+            installments: st.kind === 'expense' ? Number($('inst').value) || 1 : 1 };
         const editing = st.editId != null;
         if (!$('rp-new').hidden && $('rp-check').checked) body.repeat_day = Number($('rp-day').value);
         // 금액·날(매월 N일)·메모가 같은 반복 결제가 이미 있으면 새로 만들기 전에 물음 (같은 기록을 두 번 넣어 반복이 둘 생기는 것을 막음)
@@ -742,6 +759,8 @@
     $('amount').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('save').click(); } });
 
     function startEdit(entry) {
+        // 할부를 나눠 본 줄이면 원래 기록(전체 금액·결제한 날)을 고침
+        if (entry.inst) entry = { ...entry, amount: entry.inst.amount, used_on: entry.inst.used_on };
         st.editId = entry.id;
         st.kind = kindOf(entry);
         st.sels[st.kind] = entry.category_id;
@@ -752,10 +771,29 @@
         $('entry-msg').textContent = '';
         setPhotos((entry.photos || []).map(id => ({ id })));
         resetRepeat(entry);
+        setInst(entry.installments || 1);
         loadHistory(entry.id);
         render();
         openEntry();
     }
+
+    // ---------- 할부: 일시불·2~36개월, 고르면 옆에 한 달 몫 ('월 33,334원~', 나머지는 첫 달)
+    $('inst').innerHTML = '<option value="1">일시불</option>' + Array.from({ length: 35 }, (_, i) => `<option value="${i + 2}">${i + 2}개월</option>`).join('');
+    function setInst(n) { $('inst').value = String(n); renderInstPer(); }
+    function renderInstPer() {
+        const n = Number($('inst').value) || 1, amount = amountValue();
+        $('inst-row').classList.toggle('on', n > 1);
+        $('inst-per').textContent = n > 1 && amount ? `월 ${won(amount - Math.floor(amount / n) * (n - 1))}${amount % n ? `, 다음 달부터 ${won(Math.floor(amount / n))}` : ''}` : '';
+    }
+    $('inst').addEventListener('change', renderInstPer);
+    $('amount').addEventListener('input', renderInstPer);
+    $('inst-split').addEventListener('click', () => {
+        st.split = !st.split;
+        storageSet('ledgerSplit', st.split ? '1' : '');
+        renderFilter();
+        load();
+        if (st.yearData) loadYear();
+    });
 
     // ---------- 매달 반복: 새 기록·반복이 아닌 기록은 '🔁 매달 반복' + 매월 며칠(처음엔 날짜 칸의 날),
     // 반복 결제가 넣은 기록은 '매월 25일 반복 · 반복 결제 고치기 ›'와 '다음 달부터도 이 금액·분류·메모로'
@@ -1769,7 +1807,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
                 <span class="ib-m">
                     <span class="ib-l1"><span class="shop">${esc(shop || '가게 이름 없음')}</span>
                         <span class="amt${x.cancel ? ' cancel' : ''}">${x.cancel ? '취소 ' : ''}${won(x.amount)}</span></span>
-                    <span class="ib-l2"><small>${day} ${esc(x.used_time)} · ${esc(x.card || '카드')}${c ? ` · ${esc(c.name)}` : ''}</small>
+                    <span class="ib-l2"><small>${day} ${esc(x.used_time)} · ${esc(x.card || '카드')}${x.installments > 1 ? ` · <b class="inst-mark">${x.installments}개월 할부</b>` : ''}${c ? ` · ${esc(c.name)}` : ''}</small>
                         <span class="ib-acts">${sendTargets().length ? `<button type="button" class="ib-send${st.ibSend === x.id ? ' on' : ''}" data-ib-send aria-label="다른 사람에게 보내기" aria-expanded="${st.ibSend === x.id}">↪</button>` : ''}
                         <button type="button" class="ib-ok" data-ib-ok aria-label="${x.cancel ? '취소 확정' : '확정'}"${!x.cancel && cat == null ? ' disabled' : ''}>✓</button>
                         <button type="button" class="ib-x" data-ib-del aria-label="버리기">✕</button></span></span>

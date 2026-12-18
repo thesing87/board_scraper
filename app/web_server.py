@@ -2047,7 +2047,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if pure_path == '/api/ledger/me':
             self._send_data(200, {'user': user})
         elif pure_path == '/api/ledger/state':
-            self._send_data(200, {'user': user, **ledger.state(query.get('month', [''])[0], query.get('from', [''])[0], query.get('to', [''])[0])})
+            self._send_data(200, {'user': user, **ledger.state(query.get('month', [''])[0], query.get('from', [''])[0], query.get('to', [''])[0],
+                                                               query.get('split', [''])[0] == '1')})
         elif pure_path == '/api/ledger/inbox':
             self._send_data(200, {'items': ledger.inbox(user), 'rules': ledger.rules(), 'names': ledger.merchant_names(), 'discarded': ledger.discarded(user), 'hook': ledger.hook_info(user),
                                   'parse_rules': ledger.parse_rules(), 'unread': ledger.unread(user), 'parse_settings': ledger.parse_settings(),
@@ -2064,7 +2065,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._stream_file(ledger_app.APK_FILE, 'application/vnd.android.package-archive', download=True,
                               filename=ledger_app.download_name(app))
         elif pure_path == '/api/ledger/year':
-            self._send_data(200, ledger.year_totals(query.get('year', [''])[0]))
+            self._send_data(200, ledger.year_totals(query.get('year', [''])[0], query.get('split', [''])[0] == '1'))
         elif pure_path == '/api/ledger/search':
             # 모든 달에서 찾기 (메모·분류 이름·금액)
             self._send_data(200, ledger.search(query.get('q', [''])[0]))
@@ -2249,7 +2250,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies(token, self.LEDGER_COOKIE_AGE)[::-1]})
 
     def _handle_ledger_entry(self):
-        """{action: add|edit|delete, id, amount, used_on, category_id, memo, repeat_day, apply_future}.
+        """{action: add|edit|delete, id, amount, used_on, category_id, memo, repeat_day, apply_future, installments}.
+        installments: 할부 개월 (1 = 일시불, 고칠 때 빼면 그대로)
         repeat_day(1~31): 이 기록으로 매달 반복 결제 만들기, with_recurring: 지울 때 이어진 반복 결제도, apply_future: 반복이 넣은 기록을 고칠 때 반복도 같이"""
         user = self._ledger_user()
         if not user:
@@ -2257,10 +2259,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         b, action = self._body, self._body.get('action')
         if action == 'add':
             self._ledger_reply(lambda: {'id': ledger.add_entry(user, b.get('amount'), b.get('used_on'), b.get('category_id'), b.get('memo'),
-                                                               b.get('repeat_day'))})
+                                                               b.get('repeat_day'), b.get('installments'))})
         elif action == 'edit' and type(b.get('id')) is int:
             self._ledger_reply(lambda: ledger.edit_entry(user, b['id'], b.get('amount'), b.get('used_on'), b.get('category_id'), b.get('memo'),
-                                                         b.get('repeat_day'), b.get('apply_future') is True))
+                                                         b.get('repeat_day'), b.get('apply_future') is True, b.get('installments')))
         elif action == 'delete' and type(b.get('id')) is int:
             self._ledger_reply(lambda: ledger.delete_entry(user, b['id'], b.get('with_recurring') is True))
         else:
@@ -2466,7 +2468,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             if action in ('discard', 'restore', 'send'):
                 out['discarded'] = ledger.discarded(user)
             if view is not None and action in ('confirm', 'confirm_all'):
-                out['state'] = {'user': user, **ledger.state(str(view.get('month') or ''), str(view.get('from') or ''), str(view.get('to') or ''))}
+                out['state'] = {'user': user, **ledger.state(str(view.get('month') or ''), str(view.get('from') or ''), str(view.get('to') or ''),
+                                                             view.get('split') is True)}
             return out
         if action == 'confirm_all':
             self._ledger_reply(lambda: done({'confirmed': ledger.confirm_all(user)}))

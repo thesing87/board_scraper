@@ -88,6 +88,8 @@
             <!-- 거르기: 사람 칩 (지출·수입은 보기마다 아랫줄) -->
             <div class="filter">
                 <div class="people" id="people"></div>
+                <!-- 할부 나눠 보기 (할부 기록이 있을 때만): 켜면 할부를 결제한 달부터 달마다 한 몫씩 (내역·달력·분석·월별 모두), 이 기기에 기억 -->
+                <button type="button" class="inst-split" id="inst-split" aria-pressed="false" title="할부를 달마다 나눠서 보기" hidden>할부 나눠 보기</button>
                 <button type="button" class="icon search-btn" id="search-open" aria-label="모든 달에서 찾기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
             </div>
             <!-- 모든 달에서 찾기 (ledger.py search): 메모·가게·분류 이름·금액, 달마다 묶어 건수·합계, 누르면 고치기 -->
@@ -160,6 +162,11 @@
                     <div class="rp linked" id="rp-linked" hidden>
                         <div class="rp-top"><span id="rp-linked-text"></span><button type="button" class="link-btn" id="rp-open">반복 결제 고치기 ›</button></div>
                         <label class="rp-on"><input type="checkbox" id="rp-future" checked> 다음 달부터도 이 금액·분류·메모로</label>
+                    </div>
+                    <!-- 할부 (지출만): 일시불·2~36개월. 금액은 전체 금액, 고르면 옆에 한 달 몫 -->
+                    <div class="rp inst-row" id="inst-row">
+                        <label class="inst-pick">💳 할부 <select id="inst" aria-label="할부 개월"></select></label>
+                        <span class="inst-per" id="inst-per"></span>
                     </div>
                     <!-- 한 줄: 분류(고른 것 한 칸, 누르면 목록) · 오른쪽에 사진(기록마다 3장까지, 저장할 때 올리고 뺌) · 수정 이력(🕘 n, 누르면 아래에) -->
                     <div class="cat-pick-row"><span class="cat-pick-label">분류</span>

@@ -499,3 +499,20 @@ def suggest_pattern(merchant):
     if len(words) >= 2 and re.search(r'(점|지점|역점|센터)$', words[-1]):
         words = words[:-1]
     return (words[0] if words and len(words[0]) >= 2 else name)[:20]
+
+
+# 할부 개월: '할부 3개월'·'3개월 할부'·'(03개월)'·'할부(03)'·'신용(할부03,5*2*)'·'무이자3개월'. '일시불'이 있으면 일시불
+_INSTALLMENT_RES = (re.compile(r'(?<!\d)0?(\d{1,2})\s*개월'), re.compile(r'할부\s*[(:]?\s*0?(\d{1,2})(?!\d)'))
+INSTALLMENTS_MAX = 36
+
+
+def installment_months(text):
+    """결제 알림 글의 할부 개월 (2~INSTALLMENTS_MAX), 일시불이거나 모르면 1"""
+    text = text or ''
+    if '일시불' in text:
+        return 1
+    for pattern in _INSTALLMENT_RES:
+        m = pattern.search(text)
+        if m and 2 <= int(m.group(1)) <= INSTALLMENTS_MAX:
+            return int(m.group(1))
+    return 1

@@ -13,6 +13,9 @@
 - 매달 반복 결제(자동이체·월급 등, ledger_recurring): 매월 그날(그 달에 없으면 말일) 같은 금액·분류·메모로 기록을 바로 넣음
   (run_recurring: 화면을 열 때와 웹서버가 10분마다, 서버가 꺼져 있던 달도 채움, 한 달에 한 번만). 만든 기록은 recurring_id로 이어지고
   반복을 만든 사람의 기록으로 들어감. 고치기·멈추기·지우기는 만든 사람과 관리자만, 지워도 이미 넣은 기록은 그대로
+- 할부 (ledger_entries.installments, 1 = 일시불): 지출만 2~INSTALLMENTS_MAX개월. 금액은 전체 금액 한 건으로 두고, 화면의
+  '할부 나눠 보기'(state·year_totals의 split)일 때만 결제한 달부터 달마다 한 몫씩 (나머지는 첫 달, 이자·수수료는 셈하지 않음).
+  결제 알림에 할부 개월이 있으면 확정할 때 그 개월로 (ledger_parse.installment_months)
 - 대기함에서 가게 이름을 고치면 원래 이름 → 고친 이름을 분류와 함께 기억해(ledger_merchant_names, 여러 개) 같은 가게 알림이 오면
   가장 많이 확정한 이름·분류로 바로, 고친 이름이 여럿이면 대기함에서 골라 쓰게 (inbox의 names)
 """
@@ -42,6 +45,7 @@ MEMO_LIMIT = 1000   # 메모 자동완성용: 지금까지 쓴 메모(최근 순
 SEARCH_LIMIT = 300  # 모든 달 검색: 최근 것부터 이만큼까지
 SEARCH_Q_MAX = 40
 RANGE_MAX_DAYS = 3660   # 원하는 기간 보기·엑셀: 10년까지
+INSTALLMENTS_MAX = 36   # 할부 개월 (1 = 일시불)
 EXPORT_TTL = 600        # 엑셀 받기 주소: 만든 뒤 10분 (앱에서는 바깥 브라우저가 받으므로 로그인 쿠키 대신 주소 자체가 열쇠)
 PBKDF2_ROUNDS = 120_000
 PHOTO_DIR = os.path.join(OUTPUT_DIR, 'ledger_photos')
@@ -216,9 +220,63 @@ def _date_range(start, end):
     return a.isoformat(), b.isoformat()
 
 
-def state(month, start=None, end=None):
+# ---------- 할부: 기록은 전체 금액 한 건(installments = 개월)으로 두고, '할부 나눠 보기'(split)일 때만 달마다 나눠 보임.
+# n개월 할부는 결제한 달부터 n달 동안 매달 같은 날(그 달에 없으면 말일)에 한 몫씩. 나누어 떨어지지 않는 나머지는 첫 달에
+# (카드사 청구와 같은 방식, 이자·수수료는 셈하지 않음). 나눈 줄은 원래 기록의 id 그대로이고 inst에 몇 번째 몫인지와 원래 금액·날짜
+ENTRY_COLS = 'id, user_id, amount, used_on, category_id, memo, created_at, recurring_id, installments'
+
+
+def _installments(value):
+    """할부 개월: None·1 → 1(일시불), 2~INSTALLMENTS_MAX"""
+    if value is None:
+        return 1
+    if type(value) is not int or not 1 <= value <= INSTALLMENTS_MAX:
+        raise LedgerError(f'할부는 {INSTALLMENTS_MAX}개월까지예요.')
+    return value
+
+
+def _shift_month(d, k):
+    """d에서 k달 뒤(앞이면 음수) 같은 날 (그 달에 없으면 말일)"""
+    y, m = divmod(d.month - 1 + k, 12)
+    return _on_day(d.year + y, m + 1, d.day)
+
+
+def installment_parts(amount, n):
+    """전체 금액을 n달 몫으로 [첫 달(나머지 포함), 둘째 달, ...]"""
+    n = max(1, n)
+    base = amount // n
+    return [amount - base * (n - 1)] + [base] * (n - 1)
+
+
+def _installment_rows(e, start, end_excl):
+    """할부 기록 하나를 달마다 나눈 줄 가운데 [start, end_excl) 안에 드는 것"""
+    n, first = e['installments'], date.fromisoformat(e['used_on'])
+    out = []
+    for i, part in enumerate(installment_parts(e['amount'], n)):
+        day = _shift_month(first, i).isoformat()
+        if start <= day < end_excl:
+            out.append({**e, 'used_on': day, 'amount': part,
+                        'inst': {'no': i + 1, 'of': n, 'amount': e['amount'], 'used_on': e['used_on']}})
+    return out
+
+
+def _entries_between(conn, start, end_excl, split, cols=ENTRY_COLS):
+    """[start, end_excl) 기록 (dict, 최근 것부터). split이면 할부 기록은 그 기간에 드는 달 몫으로 (앞선 달에 결제한 할부도)"""
+    rows = [dict(r) for r in conn.execute(f"""SELECT {cols} FROM ledger_entries WHERE used_on >= ? AND used_on < ?
+                                              AND (? = 0 OR installments <= 1)""", (start, end_excl, int(bool(split))))]
+    if split:
+        earliest = _shift_month(date.fromisoformat(start[:8] + '01'), -(INSTALLMENTS_MAX - 1)).isoformat()
+        for r in conn.execute(f"SELECT {cols} FROM ledger_entries WHERE installments > 1 AND used_on >= ? AND used_on < ?",
+                              (earliest, end_excl)):
+            rows.extend(_installment_rows(dict(r), start, end_excl))
+    rows.sort(key=lambda e: (e['used_on'], e['id']), reverse=True)
+    return rows
+
+
+def state(month, start=None, end=None, split=False):
     """그 달의 기록(모두의 것), 소비형태, 함께 쓰는 사람, 최근 메모(소비형태와 함께), 매달 반복 결제.
-    start·end('YYYY-MM-DD')가 맞으면 그 기간(양 끝 포함)의 기록 — 이때 지난달 비교는 없음(prev.entries 빈 목록)"""
+    start·end('YYYY-MM-DD')가 맞으면 그 기간(양 끝 포함)의 기록 — 이때 지난달 비교는 없음(prev.entries 빈 목록).
+    split이면 할부 기록을 달마다 나눠서 (지난달 비교도). has_installments: 할부 기록이 하나라도 있는지 (나눠 보기 단추를 보일지)"""
     rng = _date_range(start, end) if start or end else None
     if rng:
         month, (start, end) = rng[1][:7], rng
@@ -229,8 +287,8 @@ def state(month, start=None, end=None):
     with _db() as conn, conn:
         _ensure_admin(conn)
         _seed_categories(conn)
-        entries = conn.execute("""SELECT id, user_id, amount, used_on, category_id, memo, created_at, recurring_id FROM ledger_entries
-                                  WHERE used_on >= ? AND used_on < ? ORDER BY used_on DESC, id DESC""", (start, end_excl)).fetchall()
+        entries = _entries_between(conn, start, end_excl, split)
+        has_installments = conn.execute("SELECT 1 FROM ledger_entries WHERE installments > 1 LIMIT 1").fetchone() is not None
         cats = conn.execute("SELECT id, name, color, kind, icon FROM ledger_categories ORDER BY position, id").fetchall()
         members = conn.execute(f"""SELECT id, name, is_admin FROM ledger_users u
                                   WHERE (status = 'approved' AND {accounts.has_feature_sql('u', 'ledger')})
@@ -241,12 +299,14 @@ def state(month, start=None, end=None):
         # 지난달과 비교 (요약·분석): 지난달 기록은 사람·분류·날짜·금액만 (사람 거르기·같은 날까지 합계는 화면에서)
         y, m = int(month[:4]), int(month[5:7])
         prev = f'{y - 1}-12' if m == 1 else f'{y}-{m - 1:02d}'
-        prev_rows = [] if rng else conn.execute("""SELECT user_id, category_id, used_on, amount FROM ledger_entries
-                                    WHERE used_on >= ? AND used_on < ?""", (f'{prev}-01', f'{prev}-99')).fetchall()
+        prev_rows = [] if rng else [{k: r[k] for k in ('user_id', 'category_id', 'used_on', 'amount')} for r in _entries_between(
+            conn, f'{prev}-01', f'{prev}-99', split, 'id, user_id, category_id, used_on, amount, installments')]
         entries = _with_photos(conn, entries)
         recurring = _recurring_list(conn)
     return {'month': month,
             'range': {'from': rng[0], 'to': rng[1]} if rng else None,
+            'split': bool(split),
+            'has_installments': has_installments,
             'recurring': recurring,
             'entries': entries,
             'prev': {'month': prev, 'entries': [dict(r) for r in prev_rows]},
@@ -285,7 +345,7 @@ def search(q):
     digits = q.replace(',', '').replace('원', '').strip()
     amount = int(digits) if digits.isdigit() and len(digits) <= 11 else -1
     with _db() as conn:
-        rows = conn.execute("""SELECT e.id, e.user_id, e.amount, e.used_on, e.category_id, e.memo, e.created_at
+        rows = conn.execute("""SELECT e.id, e.user_id, e.amount, e.used_on, e.category_id, e.memo, e.created_at, e.installments
                                FROM ledger_entries e JOIN ledger_categories c ON c.id = e.category_id
                                WHERE lower(replace(e.memo, ' ', '')) LIKE ? ESCAPE '\\'
                                   OR lower(replace(c.name, ' ', '')) LIKE ? ESCAPE '\\' OR e.amount = ?
@@ -297,7 +357,7 @@ def search(q):
 def recent(limit=3):
     """앱 홈 탭 '최근 기록': 달과 상관없이 쓴 날 최근 순(같은 날이면 나중에 넣은 것), 쓴 사람 이름·분류와 함께"""
     with _db() as conn:
-        rows = conn.execute("""SELECT e.id, e.amount, e.used_on, e.memo, e.user_id, COALESCE(u.name, '') AS who,
+        rows = conn.execute("""SELECT e.id, e.amount, e.used_on, e.memo, e.user_id, e.installments, COALESCE(u.name, '') AS who,
                                       c.name AS category, c.kind, c.color, c.icon
                                FROM ledger_entries e JOIN ledger_categories c ON c.id = e.category_id
                                LEFT JOIN ledger_users u ON u.id = e.user_id
@@ -305,23 +365,36 @@ def recent(limit=3):
     return [dict(r) for r in rows]
 
 
-def year_totals(year):
-    """그해 달마다·사람마다·지출/수입마다 합계 [{month: 'YYYY-MM', user_id, kind, total}] (월별 합계 화면, 거르기는 화면에서)"""
+def year_totals(year, split=False):
+    """그해 달마다·사람마다·지출/수입마다 합계 [{month: 'YYYY-MM', user_id, kind, total}] (월별 합계 화면, 거르기는 화면에서).
+    split이면 할부 기록은 달마다 나눈 몫으로 (지난해에 결제한 할부의 올해 몫도)"""
     try:
         year = int(year)
     except (TypeError, ValueError):
         year = date.today().year
     if not 2000 <= year <= 2100:
         year = date.today().year
+    start, end_excl = f'{year}-01-01', f'{year + 1}-01-01'
     with _db() as conn:
-        rows = conn.execute("""SELECT substr(e.used_on, 1, 7) AS month, e.user_id, c.kind, SUM(e.amount) AS total
+        rows = [dict(r) for r in conn.execute("""SELECT substr(e.used_on, 1, 7) AS month, e.user_id, c.kind, SUM(e.amount) AS total
                                FROM ledger_entries e JOIN ledger_categories c ON c.id = e.category_id
-                               WHERE e.used_on >= ? AND e.used_on < ? GROUP BY month, e.user_id, c.kind ORDER BY month""",
-                            (f'{year}-01-01', f'{year + 1}-01-01')).fetchall()
-    return {'year': year, 'totals': [dict(r) for r in rows]}
+                               WHERE e.used_on >= ? AND e.used_on < ? AND (? = 0 OR e.installments <= 1)
+                               GROUP BY month, e.user_id, c.kind ORDER BY month""", (start, end_excl, int(bool(split))))]
+        if split:
+            totals = {(r['month'], r['user_id'], r['kind']): r for r in rows}
+            earliest = _shift_month(date(year, 1, 1), -(INSTALLMENTS_MAX - 1)).isoformat()
+            for r in conn.execute("""SELECT e.id, e.user_id, e.amount, e.used_on, e.installments, c.kind
+                                     FROM ledger_entries e JOIN ledger_categories c ON c.id = e.category_id
+                                     WHERE e.installments > 1 AND e.used_on >= ? AND e.used_on < ?""", (earliest, end_excl)):
+                for part in _installment_rows(dict(r), start, end_excl):
+                    key = (part['used_on'][:7], part['user_id'], part['kind'])
+                    totals.setdefault(key, {'month': key[0], 'user_id': key[1], 'kind': key[2], 'total': 0})['total'] += part['amount']
+            rows = sorted(totals.values(), key=lambda r: r['month'])
+    return {'year': year, 'totals': rows}
 
 
-def _entry_values(amount, used_on, category_id, memo, conn):
+def _entry_values(amount, used_on, category_id, memo, conn, installments=None):
+    """기록 칸 확인 → (금액, 날짜, 분류, 메모, 할부 개월). 할부는 지출만 (수입이면 일시불로)"""
     if type(amount) is not int or not 0 < amount < AMOUNT_MAX:
         raise LedgerError('금액을 넣어 주세요.')
     if not isinstance(used_on, str) or not DATE_RE.fullmatch(used_on):
@@ -330,15 +403,19 @@ def _entry_values(amount, used_on, category_id, memo, conn):
         date.fromisoformat(used_on)
     except ValueError:
         raise LedgerError('날짜가 올바르지 않아요.')
-    if type(category_id) is not int or not conn.execute("SELECT 1 FROM ledger_categories WHERE id = ?", (category_id,)).fetchone():
+    cat = conn.execute("SELECT kind FROM ledger_categories WHERE id = ?", (category_id,)).fetchone() if type(category_id) is int else None
+    if not cat:
         raise LedgerError('소비형태를 골라 주세요.')
     memo = ' '.join(str(memo or '').split())[:MEMO_MAX]
-    return amount, used_on, category_id, memo
+    installments = _installments(installments) if cat['kind'] == 'expense' else 1
+    if installments > amount:
+        raise LedgerError('할부 개월보다 금액이 커야 해요.')
+    return amount, used_on, category_id, memo, installments
 
 
 def _snapshot(conn, entry_id):
     """변경 기록(ledger_changes)에 남길 그때의 기록 (분류 이름도 그때 것으로)"""
-    r = conn.execute("""SELECT e.amount, e.used_on, e.memo, e.user_id, c.name AS category, c.kind,
+    r = conn.execute("""SELECT e.amount, e.used_on, e.memo, e.user_id, c.name AS category, c.kind, e.installments,
                                (SELECT COUNT(*) FROM ledger_photos p WHERE p.entry_id = e.id) AS photos
                         FROM ledger_entries e JOIN ledger_categories c ON c.id = e.category_id WHERE e.id = ?""", (entry_id,)).fetchone()
     return json.dumps(dict(r), ensure_ascii=False) if r else None
@@ -350,13 +427,14 @@ def _log_change(conn, entry_id, actor_id, before, after):
                  (entry_id, actor_id, before, after, _now()))
 
 
-def add_entry(user, amount, used_on, category_id, memo, repeat_day=None):
-    """기록 넣기. repeat_day(1~31)를 주면 이 기록으로 매달 반복 결제도 만듦 (다음 달 그날부터)"""
+def add_entry(user, amount, used_on, category_id, memo, repeat_day=None, installments=None):
+    """기록 넣기. repeat_day(1~31)를 주면 이 기록으로 매달 반복 결제도 만듦 (다음 달 그날부터).
+    installments(2~INSTALLMENTS_MAX)를 주면 할부 (금액은 전체 금액)"""
     with _db() as conn, conn:
-        values = _entry_values(amount, used_on, category_id, memo, conn)
+        values = _entry_values(amount, used_on, category_id, memo, conn, installments)
         now = _now()
-        entry_id = conn.execute("""INSERT INTO ledger_entries(user_id, amount, used_on, category_id, memo, created_at, updated_at)
-                                   VALUES(?, ?, ?, ?, ?, ?, ?)""", (user['id'], *values, now, now)).lastrowid
+        entry_id = conn.execute("""INSERT INTO ledger_entries(user_id, amount, used_on, category_id, memo, installments, created_at, updated_at)
+                                   VALUES(?, ?, ?, ?, ?, ?, ?, ?)""", (user['id'], *values, now, now)).lastrowid
         if repeat_day is not None:
             _start_recurring(conn, entry_id, repeat_day)
         _log_change(conn, entry_id, user['id'], None, _snapshot(conn, entry_id))
@@ -371,15 +449,18 @@ def _own_entry(conn, user, entry_id):
         raise LedgerError('내가 쓴 기록만 고칠 수 있어요.')
 
 
-def edit_entry(user, entry_id, amount, used_on, category_id, memo, repeat_day=None, apply_future=False):
+def edit_entry(user, entry_id, amount, used_on, category_id, memo, repeat_day=None, apply_future=False, installments=None):
     """기록 고치기. 반복 결제가 넣은 기록이면 apply_future로 그 반복의 금액·분류·메모도 같이 (다음 달부터),
-    반복이 아닌 기록에 repeat_day를 주면 이 기록으로 매달 반복 결제를 만듦"""
+    반복이 아닌 기록에 repeat_day를 주면 이 기록으로 매달 반복 결제를 만듦. installments를 안 주면(None) 할부는 그대로
+    (할부를 모르는 예전 화면·앱이 고쳐도 풀리지 않게, 일시불로 바꾸려면 1)"""
     with _db() as conn, conn:
         _own_entry(conn, user, entry_id)
-        values = _entry_values(amount, used_on, category_id, memo, conn)
+        if installments is None:
+            installments = conn.execute("SELECT installments FROM ledger_entries WHERE id = ?", (entry_id,)).fetchone()[0]
+        values = _entry_values(amount, used_on, category_id, memo, conn, installments)
         before = _snapshot(conn, entry_id)
-        conn.execute("UPDATE ledger_entries SET amount = ?, used_on = ?, category_id = ?, memo = ?, updated_at = ? WHERE id = ?",
-                     (*values, _now(), entry_id))
+        conn.execute("""UPDATE ledger_entries SET amount = ?, used_on = ?, category_id = ?, memo = ?, installments = ?, updated_at = ?
+                        WHERE id = ?""", (*values, _now(), entry_id))
         rec = conn.execute("""SELECT r.id FROM ledger_entries e JOIN ledger_recurring r ON r.id = e.recurring_id
                               WHERE e.id = ?""", (entry_id,)).fetchone()
         if rec and apply_future:
@@ -663,7 +744,7 @@ def edit_recurring(user, rec_id, amount, day, category_id, memo):
     with _db() as conn, conn:
         row = _own_recurring(conn, user, rec_id)
         day = _repeat_day(day)
-        amount, _, category_id, memo = _entry_values(amount, row['next_on'], category_id, memo, conn)
+        amount, _, category_id, memo, _ = _entry_values(amount, row['next_on'], category_id, memo, conn)
         nxt = date.fromisoformat(row['next_on'])
         if day != row['day']:
             nxt = _on_day(nxt.year, nxt.month, day)
@@ -1534,6 +1615,8 @@ def inbox(user):
                                 'base': n['id'] == base} for n in group]
             item['merged'] = [n['source'] or '카드사' for n in group if n['id'] != base]
             item['cancel'] = bool(r['is_cancel'])
+            # 할부 개월 (확정하면 이 개월로 할부 기록, 1이면 일시불)
+            item['installments'] = 1 if item['cancel'] else _notice_installments([n['raw'] for n in (group or [r])])
             base_raw = r['raw'] if r['based_on'] is None else next((n['raw'] for n in group if n['id'] == base), r['raw'])
             ruled = matching_rule(base_raw)
             item['parse_rule'] = ruled['id'] if ruled else None     # 이 알림을 읽은 사용자 형식 ('이 알림 읽는 법 고치기')
@@ -1586,6 +1669,12 @@ def update_item(user, item_id, category_id=None, amount=None, merchant=None, use
         cards.sync_user(conn, user['id'])
 
 
+def _notice_installments(raws):
+    """같은 결제로 묶인 알림 글들의 할부 개월 (하나라도 할부면 그 개월, 네이버페이 알림엔 없고 카드사 알림에만 있기도 함)"""
+    from ledger_parse import installment_months
+    return max([installment_months(t) for t in raws] or [1])
+
+
 def _confirm_row(conn, row, history=None):
     if row['is_cancel']:
         match = _cancel_match(conn, row)
@@ -1603,9 +1692,14 @@ def _confirm_row(conn, row, history=None):
         # 메모는 가게 이름 (고쳤으면 고친 대로, 기억해 둔 고친 이름이 있으면 그것으로 들어와 있음)
         memo = row['merchant']
         now = _now()
-        entry_id = conn.execute("""INSERT INTO ledger_entries(user_id, amount, used_on, category_id, memo, created_at, updated_at)
-                                   VALUES(?, ?, ?, ?, ?, ?, ?)""", (row['user_id'], row['amount'], row['used_on'], category_id,
-                                                                   memo[:MEMO_MAX], now, now)).lastrowid
+        # 알림에 할부 개월이 있으면 할부 기록으로 (개월이 금액보다 크면 일시불)
+        months = _notice_installments([r['raw'] for r in conn.execute("SELECT raw FROM ledger_inbox WHERE id = ? OR merged_into = ?",
+                                                                      (row['id'], row['id']))])
+        kind = conn.execute("SELECT kind FROM ledger_categories WHERE id = ?", (category_id,)).fetchone()
+        months = months if months <= row['amount'] and kind and kind['kind'] == 'expense' else 1
+        entry_id = conn.execute("""INSERT INTO ledger_entries(user_id, amount, used_on, category_id, memo, installments, created_at, updated_at)
+                                   VALUES(?, ?, ?, ?, ?, ?, ?, ?)""", (row['user_id'], row['amount'], row['used_on'], category_id,
+                                                                      memo[:MEMO_MAX], months, now, now)).lastrowid
         _log_change(conn, entry_id, row['user_id'], None, _snapshot(conn, entry_id))
         # 고친 이름(또는 바꾼 적 있는 가게의 원래 이름)으로 확정한 횟수·분류: 다음 알림에 가장 많이 쓴 것을 미리 넣음
         _remember_name(conn, _original_merchant(conn, row), memo[:MEMO_MAX], category_id, confirmed=True, skip_id=row['id'])
@@ -1877,7 +1971,8 @@ def export_file(token):
 
 
 def export_xlsx(start, end, who=0, kind='all'):
-    """시트 '내역'(날짜 최근 것부터: 날짜·구분·분류·금액·메모·쓴 사람·반복, 아래에 지출·수입 합계와 남음)과
+    """시트 '내역'(날짜 최근 것부터: 날짜·구분·분류·금액·메모·쓴 사람·반복·할부, 아래에 지출·수입 합계와 남음)과
+    (할부는 나눠 보기와 상관없이 결제한 날에 전체 금액, 할부 칸에 'N개월')
     '분류별'(지출·수입마다 분류·건수·합계·비율, 큰 것부터). 금액은 숫자 칸"""
     import xlsx_lite
     from xlsx_lite import Cell
@@ -1890,13 +1985,13 @@ def export_xlsx(start, end, who=0, kind='all'):
             where.append('c.kind = ?')
             args.append(kind)
         rows = conn.execute(f"""SELECT e.used_on, c.kind, c.name AS category, e.amount, e.memo, COALESCE(u.name, '') AS who,
-                                       e.recurring_id
+                                       e.recurring_id, e.installments
                                 FROM ledger_entries e JOIN ledger_categories c ON c.id = e.category_id
                                 LEFT JOIN ledger_users u ON u.id = e.user_id
                                 WHERE {' AND '.join(where)} ORDER BY e.used_on DESC, e.id DESC""", args).fetchall()
         who_name = (conn.execute("SELECT name FROM ledger_users WHERE id = ?", (who,)).fetchone() or [''])[0] if who else ''
     label = {'expense': '지출', 'income': '수입'}
-    lines = [['날짜', '구분', '분류', '금액', '메모', '쓴 사람', '반복']]
+    lines = [['날짜', '구분', '분류', '금액', '메모', '쓴 사람', '반복', '할부']]
     sums = {'expense': 0, 'income': 0}
     by_cat = {}
     for r in rows:
@@ -1906,7 +2001,8 @@ def export_xlsx(start, end, who=0, kind='all'):
         c[0] += 1
         c[1] += r['amount']
         lines.append([date.fromisoformat(r['used_on']), label[k], r['category'], Cell(r['amount'], 'money'),
-                      r['memo'], r['who'], '매달' if r['recurring_id'] else None])
+                      r['memo'], r['who'], '매달' if r['recurring_id'] else None,
+                      f"{r['installments']}개월" if r['installments'] > 1 else None])
     lines.append([])
     kinds = [kind] if kind != 'all' else list(KINDS)
     for k in kinds:
@@ -1921,7 +2017,7 @@ def export_xlsx(start, end, who=0, kind='all'):
         items = sorted(((name, n, total) for (kk, name), (n, total) in by_cat.items() if kk == k), key=lambda x: -x[2])
         for name, n, total in items:
             cats.append([label[k], name, n, Cell(total, 'money'), Cell(round(total / sums[k], 4) if sums[k] else 0, 'pct')])
-    data = xlsx_lite.build([('내역', [12, 7, 12, 13, 30, 10, 7], lines), ('분류별', [7, 14, 7, 13, 8], cats)])
+    data = xlsx_lite.build([('내역', [12, 7, 12, 13, 30, 10, 7, 7], lines), ('분류별', [7, 14, 7, 13, 8], cats)])
     tail = ''.join(f'_{x}' for x in (who_name, label.get(kind, '')) if x)
     name = f'가계부_{start}' + (f'_{end}' if end != start else '') + f'{tail}.xlsx'
     return re.sub(r'[\/:*?"<>|]', '', name), data
