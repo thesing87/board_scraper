@@ -96,6 +96,15 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .ib-quick { display: flex; gap: 6px; overflow-x: auto; padding: 0 10px 10px 56px; scrollbar-width: none; }
 .ib-quick::-webkit-scrollbar { display: none; }
 .ib-quick .chip { flex: 0 0 auto; padding: 4px 10px; font-size: 12px; }
+/* 전에 바꾼 가게 이름 고르기 (이름 · 분류 칩, 옆으로 밀기) */
+.ib-names { padding: 0 10px 10px 56px; }
+.ib-names .cap { display: block; margin-bottom: 4px; font-size: 11px; color: var(--muted); }
+.ib-names .list { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.ib-names .list::-webkit-scrollbar { display: none; }
+.ib-names .chip { flex: 0 0 auto; padding: 4px 10px; font-size: 12px; border: 1.5px solid transparent; white-space: nowrap; }
+.ib-names .chip.plain { background: var(--soft); color: var(--text); }
+.ib-names .chip.on { border-color: currentColor; font-weight: 600; }
+.ib-names .chip i { font-style: normal; color: var(--muted); }
 .ib .body { padding: 0 10px 10px; border-top: 1px solid var(--divider); }
 .ib .note { display: block; margin-top: 8px; font-size: 12px; color: var(--muted); }
 .ib .note.bad { color: var(--bad); }

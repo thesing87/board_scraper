@@ -13,7 +13,8 @@
 - 매달 반복 결제(자동이체·월급 등, ledger_recurring): 매월 그날(그 달에 없으면 말일) 같은 금액·분류·메모로 기록을 바로 넣음
   (run_recurring: 화면을 열 때와 웹서버가 10분마다, 서버가 꺼져 있던 달도 채움, 한 달에 한 번만). 만든 기록은 recurring_id로 이어지고
   반복을 만든 사람의 기록으로 들어감. 고치기·멈추기·지우기는 만든 사람과 관리자만, 지워도 이미 넣은 기록은 그대로
-- 대기함에서 가게 이름을 고치면 원래 이름 → 고친 이름을 기억해(ledger_merchant_alias) 같은 가게 알림이 오면 고친 이름으로 바로
+- 대기함에서 가게 이름을 고치면 원래 이름 → 고친 이름을 분류와 함께 기억해(ledger_merchant_names, 여러 개) 같은 가게 알림이 오면
+  가장 많이 확정한 이름·분류로 바로, 고친 이름이 여럿이면 대기함에서 골라 쓰게 (inbox의 names)
 """
 import hashlib
 import hmac
@@ -750,14 +751,31 @@ def _rule_category(conn, merchant):
     return None
 
 
-# ---------- 가게 이름 바꾸기: 대기함에서 고친 가게 이름을 기억해 두고 같은 가게 알림이 오면 고친 이름으로 ----------
-# 원래 이름은 알림 글에서 읽은 가게 이름 (띄어쓰기·(주) 등을 빼고 같은 글자면 같은 가게). 가계부를 함께 쓰는 사람 모두에게
-def _alias(conn, merchant):
-    """기억해 둔 고친 가게 이름 (없으면 merchant 그대로)"""
+# ---------- 가게 이름 바꾸기: 대기함에서 고친 가게 이름을 분류와 함께 기억해 두고 같은 가게 알림이 오면 그 이름·분류로 ----------
+# 원래 이름은 알림 글에서 읽은 가게 이름 (띄어쓰기·(주) 등을 빼고 같은 글자면 같은 가게). 가계부를 함께 쓰는 사람 모두에게.
+# 고친 이름이 여럿이면 가장 많이 확정한 것(같으면 마지막으로 쓴 것)을 미리 넣고 나머지는 대기함에서 고르게
+NAMES_MAX = 8      # 대기함에 보여 줄 이름 수
+
+
+def _names(conn, key):
+    """key 가게의 기억한 이름들 [{name, category_id, uses}] 많이 확정한 순 (같으면 마지막으로 쓴 것 먼저).
+    category_id는 지금 있는 지출 분류일 때만"""
+    if not key:
+        return []
+    return [dict(r) for r in conn.execute("""SELECT n.name, n.uses, CASE WHEN c.kind = 'expense' THEN n.category_id END AS category_id
+                                             FROM ledger_merchant_names n LEFT JOIN ledger_categories c ON c.id = n.category_id
+                                             WHERE n.key = ? ORDER BY n.uses DESC, n.seq DESC""", (key,))]
+
+
+def _auto(conn, merchant):
+    """같은 가게 알림이 오면 넣을 (이름, 분류): 가장 많이 확정한 이름과 그 분류. 기억한 게 없으면 (merchant, None)"""
     from ledger_parse import rule_key
-    key = rule_key(merchant)
-    row = key and conn.execute("SELECT name FROM ledger_merchant_alias WHERE key = ?", (key,)).fetchone()
-    return row['name'] if row else merchant
+    names = _names(conn, rule_key(merchant))
+    return (names[0]['name'], names[0]['category_id']) if names else (merchant, None)
+
+
+def _alias(conn, merchant):
+    return _auto(conn, merchant)[0]
 
 
 def _original_merchant(conn, row):
@@ -768,30 +786,50 @@ def _original_merchant(conn, row):
     return _own_content(base)['merchant']
 
 
-def _remember_alias(conn, original, name):
-    """original 가게를 name으로 기억 (name이 원래 이름이거나 비었으면 잊음). 대기 중인 같은 가게 결제도 고친 이름으로
-    (따로 다른 이름으로 고친 결제는 그대로)"""
+def _name_options(conn, original):
+    """대기함에서 고를 이름들: 고친 이름이 둘 이상일 때만 [{name, category_id, uses, original}] (원래 이름도 끝에), 아니면 []"""
+    from ledger_parse import rule_key
+    names = _names(conn, rule_key(original))
+    if sum(1 for n in names if n['name'] != original) < 2:
+        return []
+    if not any(n['name'] == original for n in names):
+        names.append({'name': original, 'uses': 0, 'category_id': None})
+    return [{**n, 'original': n['name'] == original} for n in names[:NAMES_MAX]]
+
+
+def _remember_name(conn, original, name, category_id, confirmed=False, skip_id=None):
+    """original 가게를 name(분류 category_id)으로 쓴 것을 기억. confirmed면 확정한 횟수도 하나 더.
+    바꾼 적 없는 가게를 원래 이름으로 쓴 것은 적지 않음. 그 뒤 대기 중인 같은 가게 결제(skip_id 빼고) 중
+    미리 넣은 이름 그대로인 것은 새로 가장 많이 쓴 이름·분류로"""
     from ledger_parse import rule_key
     key = rule_key(original)
-    if not key:
+    if not key or not name:
         return
-    old = conn.execute("SELECT name FROM ledger_merchant_alias WHERE key = ?", (key,)).fetchone()
-    if not name or name == original:
-        conn.execute("DELETE FROM ledger_merchant_alias WHERE key = ?", (key,))
-        name = original
-    else:
-        conn.execute("""INSERT INTO ledger_merchant_alias(key, original, name, updated_at) VALUES(?, ?, ?, ?)
-                        ON CONFLICT(key) DO UPDATE SET original = excluded.original, name = excluded.name, updated_at = excluded.updated_at""",
-                     (key, original, name, _now()))
-    before = {original, old['name'] if old else original}
-    for r in conn.execute("SELECT * FROM ledger_inbox WHERE discarded_at IS NULL AND merged_into IS NULL").fetchall():
-        if r['merchant'] in before and r['merchant'] != name and rule_key(_original_merchant(conn, r)) == key:
-            conn.execute("UPDATE ledger_inbox SET merchant = ? WHERE id = ?", (name, r['id']))
+    before = _names(conn, key)
+    if name == original and not any(n['name'] != original for n in before):
+        return
+    seq = conn.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM ledger_merchant_names").fetchone()[0]
+    conn.execute("""INSERT INTO ledger_merchant_names(key, name, category_id, uses, seq, updated_at) VALUES(?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(key, name) DO UPDATE SET category_id = COALESCE(excluded.category_id, category_id),
+                    uses = uses + excluded.uses, seq = excluded.seq, updated_at = excluded.updated_at""",
+                 (key, name, category_id, 1 if confirmed else 0, seq, _now()))
+    old_name, old_cat = (before[0]['name'], before[0]['category_id']) if before else (original, None)
+    new_name, new_cat = _auto(conn, original)
+    if (new_name, new_cat) == (old_name, old_cat):
+        return
+    for r in conn.execute("SELECT * FROM ledger_inbox WHERE discarded_at IS NULL AND merged_into IS NULL AND id IS NOT ?",
+                          (skip_id,)).fetchall():
+        if r['merchant'] not in (original, old_name) or rule_key(_original_merchant(conn, r)) != key:
+            continue
+        cat = r['category_id']
+        if not r['is_cancel'] and new_cat is not None and (cat is None or cat == old_cat):
+            cat = new_cat
+        conn.execute("UPDATE ledger_inbox SET merchant = ?, category_id = ? WHERE id = ?", (new_name, cat, r['id']))
 
 
 def _store_notice(conn, user_id, text, parsed, source='', merged_into=None):
-    merchant = _alias(conn, parsed['merchant'])
-    category = None if parsed['cancel'] else (_rule_category(conn, merchant) or _rule_category(conn, parsed['merchant']))
+    merchant, auto_cat = _auto(conn, parsed['merchant'])
+    category = None if parsed['cancel'] else (auto_cat or _rule_category(conn, merchant) or _rule_category(conn, parsed['merchant']))
     return conn.execute("""INSERT INTO ledger_inbox(user_id, raw, amount, merchant, card, used_on, used_time, is_cancel, category_id, created_at,
                            source, merged_into) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         (user_id, text[:500], parsed['amount'], merchant, parsed['card'], parsed['used_on'],
@@ -865,18 +903,18 @@ def _own_content(row):
 
 def _apply_content(conn, head, content, based_on, keep_edits):
     """대표 알림 head를 content(가게·카드·날짜·시각)로. keep_edits면 사람이 고친 가게·날짜는 그대로 (자기 글과 다르면 고친 것).
-    분류가 없으면 새 가게 이름의 규칙으로. 가게 이름은 기억해 둔 고친 이름이 있으면 그것으로"""
-    merchant, used_on = _alias(conn, content['merchant']), content['used_on']
+    분류가 없으면 새 가게 이름의 규칙으로. 가게 이름·분류는 기억해 둔 고친 이름이 있으면 그것으로"""
+    (merchant, auto_cat), used_on = _auto(conn, content['merchant']), content['used_on']
     if keep_edits:
         own = _own_content(head) if head['based_on'] is None else conn.execute(
             "SELECT merchant, used_on FROM ledger_inbox WHERE id = ?", (head['based_on'],)).fetchone() or head
         if head['merchant'] not in (own['merchant'], _alias(conn, own['merchant'])):
-            merchant = head['merchant']
+            merchant, auto_cat = head['merchant'], None
         if head['used_on'] != own['used_on']:
             used_on = head['used_on']
     category = head['category_id']
     if category is None and not head['is_cancel']:
-        category = _rule_category(conn, merchant)
+        category = auto_cat or _rule_category(conn, merchant)
     conn.execute("UPDATE ledger_inbox SET merchant = ?, card = ?, used_on = ?, used_time = ?, category_id = ?, based_on = ? WHERE id = ?",
                  (merchant, content['card'], used_on, content['time'], category, based_on, head['id']))
 
@@ -1130,6 +1168,7 @@ def inbox(user):
             if item['cancel']:
                 item['match'] = _cancel_match(conn, r)
             item['suggest'] = _suggest(history, r)
+            item['names'] = [] if item['cancel'] else _name_options(conn, _original_merchant(conn, r))
             item['recurring'] = None if item['cancel'] else _recurring_match(conn, r)
             items.append(item)
     return items
@@ -1168,8 +1207,9 @@ def update_item(user, item_id, category_id=None, amount=None, merchant=None, use
             raise LedgerError('없는 분류예요.')
         conn.execute("UPDATE ledger_inbox SET amount = ?, merchant = ?, used_on = ?, category_id = ? WHERE id = ?",
                      (amount, merchant, used_on, category_id, item_id))
-        if merchant != row['merchant']:
-            _remember_alias(conn, _original_merchant(conn, row), merchant)    # 다음에 같은 가게 알림이 오면 고친 이름으로
+        if merchant != row['merchant'] or (category_id != row['category_id'] and not row['is_cancel']):
+            # 다음에 같은 가게 알림이 오면 고친 이름·분류로 (바꾼 적 없는 가게는 이름을 고쳤을 때만 적음)
+            _remember_name(conn, _original_merchant(conn, row), merchant, category_id, skip_id=item_id)
         cards.sync_user(conn, user['id'])
 
 
@@ -1194,6 +1234,8 @@ def _confirm_row(conn, row, history=None):
                                    VALUES(?, ?, ?, ?, ?, ?, ?)""", (row['user_id'], row['amount'], row['used_on'], category_id,
                                                                    memo[:MEMO_MAX], now, now)).lastrowid
         _log_change(conn, entry_id, row['user_id'], None, _snapshot(conn, entry_id))
+        # 고친 이름(또는 바꾼 적 있는 가게의 원래 이름)으로 확정한 횟수·분류: 다음 알림에 가장 많이 쓴 것을 미리 넣음
+        _remember_name(conn, _original_merchant(conn, row), memo[:MEMO_MAX], category_id, confirmed=True, skip_id=row['id'])
     ids = _group_ids(conn, row['id'])
     cards.sync_user(conn, row['user_id'])    # 카드 결제는 확정한 뒤에도 남김 (대기함에서 지우기 전에 마지막 내용으로)
     conn.execute("DELETE FROM ledger_inbox WHERE id = ? OR merged_into = ?", (row['id'], row['id']))
@@ -1331,10 +1373,10 @@ def split_notice(user, notice_id):
                 else:
                     conn.execute("UPDATE ledger_inbox SET based_on = ? WHERE id = ?", (row['based_on'], heir['id']))
             own = _own_content(row)
-            own['merchant'] = _alias(conn, own['merchant'])
+            own['merchant'], auto_cat = _auto(conn, own['merchant'])
             conn.execute("""UPDATE ledger_inbox SET based_on = NULL, merchant = ?, card = ?, used_on = ?, used_time = ?, category_id = ?
                             WHERE id = ?""", (own['merchant'], own['card'], own['used_on'], own['time'],
-                                              None if row['is_cancel'] else _rule_category(conn, own['merchant']), notice_id))
+                                              None if row['is_cancel'] else (auto_cat or _rule_category(conn, own['merchant'])), notice_id))
             return
         head = conn.execute("SELECT * FROM ledger_inbox WHERE id = ?", (row['merged_into'],)).fetchone()
         conn.execute("UPDATE ledger_inbox SET merged_into = NULL, based_on = NULL WHERE id = ?", (notice_id,))
