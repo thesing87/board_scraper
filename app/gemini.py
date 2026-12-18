@@ -1,4 +1,4 @@
-"""Gemini API (Google AI Studio 키)로 JSON 답 받기. 밈 뜻 풀이(memes.py)·가계부 AI 분류(ledger_ai.py)·노래 녹음 AI 정리(karaoke_ai.py).
+"""Gemini API (Google AI Studio 키)로 JSON 답 받기. 밈 뜻 풀이(memes.py)·노래 녹음 AI 정리(karaoke_ai.py).
 
 - 키는 주소에 넣지 않고 x-goog-api-key 머리글로 보냄 (주소는 로그·오류 글에 남을 수 있어서)
 - 모델: GEMINI_MODEL이 있으면 그것, 없으면 모델 목록에서 generateContent를 쓸 수 있는 Flash 중 가장 새 판

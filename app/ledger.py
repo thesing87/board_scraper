@@ -13,6 +13,7 @@
 - 매달 반복 결제(자동이체·월급 등, ledger_recurring): 매월 그날(그 달에 없으면 말일) 같은 금액·분류·메모로 기록을 바로 넣음
   (run_recurring: 화면을 열 때와 웹서버가 10분마다, 서버가 꺼져 있던 달도 채움, 한 달에 한 번만). 만든 기록은 recurring_id로 이어지고
   반복을 만든 사람의 기록으로 들어감. 고치기·멈추기·지우기는 만든 사람과 관리자만, 지워도 이미 넣은 기록은 그대로
+- 대기함에서 가게 이름을 고치면 원래 이름 → 고친 이름을 기억해(ledger_merchant_alias) 같은 가게 알림이 오면 고친 이름으로 바로
 """
 import hashlib
 import hmac
@@ -28,7 +29,6 @@ from config import LEDGER_ADMIN_NAME, OUTPUT_DIR, OWNER_LOGIN_ID
 from storage import _db, _now, _get_meta, _set_meta
 import photo_store
 import cards
-import gemini
 import accounts
 
 NAME_MAX = 20
@@ -750,11 +750,51 @@ def _rule_category(conn, merchant):
     return None
 
 
+# ---------- 가게 이름 바꾸기: 대기함에서 고친 가게 이름을 기억해 두고 같은 가게 알림이 오면 고친 이름으로 ----------
+# 원래 이름은 알림 글에서 읽은 가게 이름 (띄어쓰기·(주) 등을 빼고 같은 글자면 같은 가게). 가계부를 함께 쓰는 사람 모두에게
+def _alias(conn, merchant):
+    """기억해 둔 고친 가게 이름 (없으면 merchant 그대로)"""
+    from ledger_parse import rule_key
+    key = rule_key(merchant)
+    row = key and conn.execute("SELECT name FROM ledger_merchant_alias WHERE key = ?", (key,)).fetchone()
+    return row['name'] if row else merchant
+
+
+def _original_merchant(conn, row):
+    """대기함 결제의 원래 가게 이름 (지금 내용으로 쓰는 알림 글에서 읽은 것, 고치기 전)"""
+    base = row
+    if row['based_on'] is not None:
+        base = conn.execute("SELECT * FROM ledger_inbox WHERE id = ?", (row['based_on'],)).fetchone() or row
+    return _own_content(base)['merchant']
+
+
+def _remember_alias(conn, original, name):
+    """original 가게를 name으로 기억 (name이 원래 이름이거나 비었으면 잊음). 대기 중인 같은 가게 결제도 고친 이름으로
+    (따로 다른 이름으로 고친 결제는 그대로)"""
+    from ledger_parse import rule_key
+    key = rule_key(original)
+    if not key:
+        return
+    old = conn.execute("SELECT name FROM ledger_merchant_alias WHERE key = ?", (key,)).fetchone()
+    if not name or name == original:
+        conn.execute("DELETE FROM ledger_merchant_alias WHERE key = ?", (key,))
+        name = original
+    else:
+        conn.execute("""INSERT INTO ledger_merchant_alias(key, original, name, updated_at) VALUES(?, ?, ?, ?)
+                        ON CONFLICT(key) DO UPDATE SET original = excluded.original, name = excluded.name, updated_at = excluded.updated_at""",
+                     (key, original, name, _now()))
+    before = {original, old['name'] if old else original}
+    for r in conn.execute("SELECT * FROM ledger_inbox WHERE discarded_at IS NULL AND merged_into IS NULL").fetchall():
+        if r['merchant'] in before and r['merchant'] != name and rule_key(_original_merchant(conn, r)) == key:
+            conn.execute("UPDATE ledger_inbox SET merchant = ? WHERE id = ?", (name, r['id']))
+
+
 def _store_notice(conn, user_id, text, parsed, source='', merged_into=None):
-    category = None if parsed['cancel'] else _rule_category(conn, parsed['merchant'])
+    merchant = _alias(conn, parsed['merchant'])
+    category = None if parsed['cancel'] else (_rule_category(conn, merchant) or _rule_category(conn, parsed['merchant']))
     return conn.execute("""INSERT INTO ledger_inbox(user_id, raw, amount, merchant, card, used_on, used_time, is_cancel, category_id, created_at,
                            source, merged_into) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (user_id, text[:500], parsed['amount'], parsed['merchant'], parsed['card'], parsed['used_on'],
+                        (user_id, text[:500], parsed['amount'], merchant, parsed['card'], parsed['used_on'],
                          parsed['time'], 1 if parsed['cancel'] else 0, category, _now(), source, merged_into)).lastrowid
 
 
@@ -825,12 +865,12 @@ def _own_content(row):
 
 def _apply_content(conn, head, content, based_on, keep_edits):
     """대표 알림 head를 content(가게·카드·날짜·시각)로. keep_edits면 사람이 고친 가게·날짜는 그대로 (자기 글과 다르면 고친 것).
-    분류가 없으면 새 가게 이름의 규칙으로"""
-    merchant, used_on = content['merchant'], content['used_on']
+    분류가 없으면 새 가게 이름의 규칙으로. 가게 이름은 기억해 둔 고친 이름이 있으면 그것으로"""
+    merchant, used_on = _alias(conn, content['merchant']), content['used_on']
     if keep_edits:
         own = _own_content(head) if head['based_on'] is None else conn.execute(
             "SELECT merchant, used_on FROM ledger_inbox WHERE id = ?", (head['based_on'],)).fetchone() or head
-        if head['merchant'] != own['merchant']:
+        if head['merchant'] not in (own['merchant'], _alias(conn, own['merchant'])):
             merchant = head['merchant']
         if head['used_on'] != own['used_on']:
             used_on = head['used_on']
@@ -956,12 +996,8 @@ def receive_hook_detail(key, text, app=''):
             ledger_push.inbox_forwarded(owner['name'], user_id, forwarded)
         except Exception:
             pass
-        if forwarded['category_id'] is None and not forwarded['is_cancel']:
-            _ai_kick()
     if discount_id:
         cards.discount_push(user_id, discount_id)    # 할인 받음 알림 (내 휴대폰, 따로 스레드에서)
-    if item and item['category'] is None and not item['cancel']:
-        _ai_kick()
     if item:
         # 카드 탭에 실적을 정한 카드의 결제면 그 카드 실적 한 줄 (앱 1.54부터 금액 인식 알림에)
         perf = cards.notice_line(user_id, item['inbox_id'])
@@ -1067,64 +1103,6 @@ def _suggest(history, item):
     return {'category_id': found[0], 'count': found[1], 'memo': found[2]} if found else None
 
 
-# ---------- AI 분류 추천 (ledger_ai.py가 Gemini에 물어 ledger_ai_guess에 저장) ----------
-# 우선순위: 고른 분류(규칙 포함) > 지난 기록의 추천 > AI 추천. 자동으로 확정하지는 않고 추천으로만 채움.
-# 설정(관리자): meta ledger_ai_on(분류 추천)·ledger_ai_memo(메모 추천), 없으면 켬. Gemini 키가 없으면 꺼진 것과 같음
-AI_ON_KEY, AI_MEMO_KEY = 'ledger_ai_on', 'ledger_ai_memo'
-
-
-def ai_settings(conn):
-    """{'configured': 키가 있는지, 'on': 분류 추천을 쓰는지(키가 없으면 False), 'memo': 메모 추천도 쓰는지}"""
-    configured = gemini.configured()
-    on = configured and _get_meta(conn, AI_ON_KEY) != '0'
-    return {'configured': configured, 'on': on, 'memo': on and _get_meta(conn, AI_MEMO_KEY) != '0'}
-
-
-def _ai_guess(conn, merchant, settings=None):
-    """가게의 AI 추천 {category_id, reason, memo} (지금 있는 지출 분류일 때만, 끄면 None). memo는 메모 추천을 끄면 ''"""
-    from ledger_parse import rule_key
-    settings = settings or ai_settings(conn)
-    key = rule_key(merchant)
-    if not settings['on'] or not key:
-        return None
-    r = conn.execute("""SELECT g.category_id, g.reason, g.memo FROM ledger_ai_guess g JOIN ledger_categories c ON c.id = g.category_id
-                        WHERE g.key = ? AND c.kind = 'expense'""", (key,)).fetchone()
-    if not r:
-        return None
-    memo = r['memo'] if settings['memo'] and rule_key(r['memo']) != key else ''
-    return {'category_id': r['category_id'], 'reason': r['reason'], 'memo': memo}
-
-
-def _ai_for(conn, history, row, settings=None):
-    """대기함 결제의 AI 추천: 분류가 없고 지난 기록의 추천도 없을 때만"""
-    if row['is_cancel'] or row['category_id'] is not None or _suggest(history, row):
-        return None
-    return _ai_guess(conn, row['merchant'], settings)
-
-
-def _ai_confirmed(conn, merchant, category_id):
-    """확정한 분류를 AI 답에 적음: 추천과 같으면 accepted, 다르면 사람이 고친 답으로 (다음부터 그 분류를 추천)"""
-    from ledger_parse import rule_key
-    key = rule_key(merchant)
-    g = key and conn.execute("SELECT category_id FROM ledger_ai_guess WHERE key = ?", (key,)).fetchone()
-    if not g:
-        return
-    if g['category_id'] == category_id:
-        conn.execute("UPDATE ledger_ai_guess SET accepted = accepted + 1 WHERE key = ?", (key,))
-    else:
-        conn.execute("UPDATE ledger_ai_guess SET category_id = ?, by_user = 1, changed = changed + 1, updated_at = ? WHERE key = ?",
-                     (category_id, _now(), key))
-
-
-def _ai_kick():
-    """대기함에 분류 없는 결제가 들어왔을 때 뒤에서 Gemini에 물어보게 (알림 받기는 기다리지 않음)"""
-    try:
-        import ledger_ai
-        ledger_ai.kick()
-    except Exception:
-        pass
-
-
 def inbox(user):
     """내 확인 대기함 (최근 순). 취소 알림은 지울 기록을 찾아 붙임. 분류가 없는 결제는 지난 기록의 추천(suggest)을 붙임.
     같은 결제로 묶인 알림은 대표 알림 한 줄로: notices(받은 알림 모두, 받은 순 {id, source, raw, time, base}),
@@ -1135,7 +1113,6 @@ def inbox(user):
         rows = conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND discarded_at IS NULL AND merged_into IS NULL
                                ORDER BY used_on DESC, used_time DESC, id DESC""", (user['id'],)).fetchall()
         history = _history_map(conn) if rows else {}
-        settings = ai_settings(conn)
         children = {}
         for r in conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND discarded_at IS NULL AND merged_into IS NOT NULL
                                  ORDER BY created_at, id""", (user['id'],)):
@@ -1153,7 +1130,6 @@ def inbox(user):
             if item['cancel']:
                 item['match'] = _cancel_match(conn, r)
             item['suggest'] = _suggest(history, r)
-            item['ai'] = _ai_for(conn, history, r, settings)
             item['recurring'] = None if item['cancel'] else _recurring_match(conn, r)
             items.append(item)
     return items
@@ -1192,9 +1168,9 @@ def update_item(user, item_id, category_id=None, amount=None, merchant=None, use
             raise LedgerError('없는 분류예요.')
         conn.execute("UPDATE ledger_inbox SET amount = ?, merchant = ?, used_on = ?, category_id = ? WHERE id = ?",
                      (amount, merchant, used_on, category_id, item_id))
+        if merchant != row['merchant']:
+            _remember_alias(conn, _original_merchant(conn, row), merchant)    # 다음에 같은 가게 알림이 오면 고친 이름으로
         cards.sync_user(conn, user['id'])
-    if merchant != row['merchant'] and category_id is None and not row['is_cancel']:
-        _ai_kick()    # 가게 이름을 고치면 새 이름으로 다시 추천
 
 
 def _confirm_row(conn, row, history=None):
@@ -1205,21 +1181,18 @@ def _confirm_row(conn, row, history=None):
             conn.execute("DELETE FROM ledger_entries WHERE id = ?", (match['id'],))
             _log_change(conn, match['id'], row['user_id'], before, None)
     else:
-        # 분류를 고르지 않았으면 지난 기록의 추천, 그것도 없으면 AI 추천으로 (화면에 미리 골라 보여 준 것)
+        # 분류를 고르지 않았으면 지난 기록의 추천으로 (화면에 미리 골라 보여 준 것)
         history = history if history is not None else _history_map(conn)
         suggest = _suggest(history, row)
-        ai = _ai_for(conn, history, row)
-        category_id = row['category_id'] if row['category_id'] is not None else (suggest or ai or {}).get('category_id')
+        category_id = row['category_id'] if row['category_id'] is not None else (suggest or {}).get('category_id')
         if category_id is None:
             raise LedgerError('분류를 골라 주세요.')
-        # 메모는 가게 이름. AI 메모 추천이 있으면 그것 ('(주)우아한형제들' → '배달의민족'), 가게 이름을 고쳤으면 고친 대로
-        guess = _ai_guess(conn, row['merchant'])
-        memo = (guess and guess['memo']) or row['merchant']
+        # 메모는 가게 이름 (고쳤으면 고친 대로, 기억해 둔 고친 이름이 있으면 그것으로 들어와 있음)
+        memo = row['merchant']
         now = _now()
         entry_id = conn.execute("""INSERT INTO ledger_entries(user_id, amount, used_on, category_id, memo, created_at, updated_at)
                                    VALUES(?, ?, ?, ?, ?, ?, ?)""", (row['user_id'], row['amount'], row['used_on'], category_id,
                                                                    memo[:MEMO_MAX], now, now)).lastrowid
-        _ai_confirmed(conn, row['merchant'], category_id)
         _log_change(conn, entry_id, row['user_id'], None, _snapshot(conn, entry_id))
     ids = _group_ids(conn, row['id'])
     cards.sync_user(conn, row['user_id'])    # 카드 결제는 확정한 뒤에도 남김 (대기함에서 지우기 전에 마지막 내용으로)
@@ -1249,15 +1222,15 @@ def confirm_item(user, item_id):
 
 
 def confirm_all(user):
-    """분류가 정해진(지난 기록·AI 추천 포함) 결제와 지울 기록을 찾은 취소를 한꺼번에 확정. 확정한 수.
+    """분류가 정해진(지난 기록의 추천 포함) 결제와 지울 기록을 찾은 취소를 한꺼번에 확정. 확정한 수.
     추천은 확정을 시작할 때의 기록으로 (이번에 확정한 것이 뒤의 추천을 바꾸지 않게)"""
     done, ids = 0, []
     with _db() as conn, conn:
         history = _history_map(conn)
         for row in conn.execute("SELECT * FROM ledger_inbox WHERE user_id = ? AND discarded_at IS NULL AND merged_into IS NULL",
                                 (user['id'],)).fetchall():
-            if (row['is_cancel'] and _cancel_match(conn, row)) or (not row['is_cancel'] and (row['category_id'] is not None or _suggest(history, row)
-                                                                                           or _ai_for(conn, history, row))):
+            if (row['is_cancel'] and _cancel_match(conn, row)) or (not row['is_cancel'] and (row['category_id'] is not None
+                                                                                           or _suggest(history, row))):
                 ids += _confirm_row(conn, row, history)
                 done += 1
     _inbox_done(user['id'], ids)
@@ -1324,8 +1297,6 @@ def send_item(user, item_id, to_id):
         ledger_push.inbox_sent(user['name'], to['id'], dict(sent))
     except Exception:
         pass
-    if sent['category_id'] is None and not sent['is_cancel']:
-        _ai_kick()
     return to['name']
 
 
@@ -1360,6 +1331,7 @@ def split_notice(user, notice_id):
                 else:
                     conn.execute("UPDATE ledger_inbox SET based_on = ? WHERE id = ?", (row['based_on'], heir['id']))
             own = _own_content(row)
+            own['merchant'] = _alias(conn, own['merchant'])
             conn.execute("""UPDATE ledger_inbox SET based_on = NULL, merchant = ?, card = ?, used_on = ?, used_time = ?, category_id = ?
                             WHERE id = ?""", (own['merchant'], own['card'], own['used_on'], own['time'],
                                               None if row['is_cancel'] else _rule_category(conn, own['merchant']), notice_id))

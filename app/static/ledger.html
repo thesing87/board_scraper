@@ -247,7 +247,6 @@
                     <div class="set-grp">
                         <button type="button" class="set-row" data-tab="hook"><span class="sico" style="background:#E1F5EE">📱</span><span class="n">휴대폰 연결<small id="row-hook"></small></span><span class="chev">›</span></button>
                         <button type="button" class="set-row" data-tab="rules"><span class="sico" style="background:#FAEEDA">🏪</span><span class="n">가게 규칙</span><span class="v" id="row-rules"></span><span class="chev">›</span></button>
-                        <button type="button" class="set-row" data-tab="ai"><span class="sico" style="background:#EEEDFE">✨</span><span class="n">AI 분류 추천<small id="row-ai"></small></span><span class="chev">›</span></button>
                         <button type="button" class="set-row" data-tab="trash"><span class="sico" style="background:#F1EFE8">🗑️</span><span class="n">버린 알림</span><span class="v" id="tab-trash-n" hidden></span><span class="chev">›</span></button>
                     </div>
                     <p class="set-cap">가계부</p>
@@ -291,21 +290,6 @@
                     <div class="set-grp rule-add"><input id="rule-pattern" placeholder="가게 이름" maxlength="20"><select id="rule-cat" aria-label="분류"></select><button type="button" class="link-btn add-btn" id="rule-add">추가</button></div>
                     <p class="msg" id="rule-msg"></p>
                     <p class="hint">가게 이름에 이 글자가 있으면 그 분류로 미리 골라요 (모두 함께 씀)</p>
-                </section>
-                <!-- AI 분류 추천 (Gemini): 규칙·지난 기록이 없는 가게만 물어 분류·메모를 추천. 켜고 끄기는 관리자만 -->
-                <section class="set-pane" data-pane="ai" hidden>
-                    <p class="hint" id="ai-none" hidden>서버에 Gemini API 키(GEMINI_API_KEY)가 없어서 쓸 수 없어요.</p>
-                    <div id="ai-opts">
-                        <div class="set-grp">
-                            <label class="set-row tgl-row"><span class="n">✨ AI 분류 추천<small>규칙·지난 기록이 없는 가게만 물어봐요</small></span><input type="checkbox" class="tgl" id="ai-on"></label>
-                            <label class="set-row tgl-row"><span class="n">✨ 메모도 추천<small>'(주)우아한형제들' → '배달의민족'</small></span><input type="checkbox" class="tgl" id="ai-memo"></label>
-                        </div>
-                        <p class="hint" id="ai-admin" hidden>켜고 끄기는 관리자만 할 수 있어요.</p>
-                        <p class="msg" id="ai-msg"></p>
-                        <p class="set-cap">AI 추천 기록</p>
-                        <div class="set-grp ai-stat" id="ai-stat"></div>
-                        <p class="hint">추천만 채워 두고 확정은 직접 해요. Gemini에는 가게 이름과 분류 이름만 보내요 (금액·카드·이름은 안 보냄). 무료 키는 보낸 글이 구글 학습에 쓰일 수 있어요.</p>
-                    </div>
                 </section>
                 <section class="set-pane" data-pane="trash" hidden>
                     <div class="trash-list set-grp" id="trash-list"></div>
