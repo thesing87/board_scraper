@@ -99,7 +99,7 @@ with zipfile.ZipFile(io.BytesIO(body)) as z:
     wb = z.read('xl/workbook.xml').decode('utf-8')
 assert '<sheet name="내역"' in wb and '<sheet name="분류별"' in wb
 rows = sheet_rows(body, 1)
-assert [c[1] for c in rows[0]] == ['날짜', '구분', '분류', '금액', '메모', '쓴 사람', '반복']
+assert [c[1] for c in rows[0]] == ['날짜', '구분', '분류', '금액', '메모', '쓴 사람', '반복', '할부']
 data_rows = rows[1:5]
 # 날짜는 엑셀 날짜(숫자 + 날짜 모양), 금액은 숫자 칸(#,##0), 최근 것부터
 from datetime import date

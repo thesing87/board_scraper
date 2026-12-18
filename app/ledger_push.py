@@ -47,8 +47,11 @@ def _line(before, after):
     if before is None or after is None:
         e = after or before
         memo = f" · {e['memo']}" if e.get('memo') else ''
-        return f"{'등록' if before is None else '삭제'} {_day(e['used_on'])} {e['category']} {_won(e)}{memo}"
-    if all(before.get(k) == after.get(k) for k in FIELDS):
+        inst = f" ({e['installments']}개월 할부)" if (e.get('installments') or 1) > 1 else ''
+        return f"{'등록' if before is None else '삭제'} {_day(e['used_on'])} {e['category']} {_won(e)}{inst}{memo}"
+    inst = lambda e: e.get('installments') or 1   # 예전 기록(할부 칸 전)은 일시불
+    inst_text = lambda n: f'{n}개월 할부' if n > 1 else '일시불'
+    if all(before.get(k) == after.get(k) for k in FIELDS) and inst(before) == inst(after):
         return None
     change = lambda b, a: a if a == b else f"{b} → {a}"
     parts = [change(_day(before['used_on']), _day(after['used_on'])), change(before['category'], after['category']),
@@ -58,6 +61,8 @@ def _line(before, after):
         parts.append(f"· {memo_b or '메모 없음'} → {memo_a or '메모 없음'}")
     elif memo_a:
         parts.append(f"· {memo_a}")
+    if inst(before) != inst(after):
+        parts.append(f"· {inst_text(inst(before))} → {inst_text(inst(after))}")
     return '수정 ' + ' '.join(parts)
 
 

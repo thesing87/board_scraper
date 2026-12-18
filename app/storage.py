@@ -1058,6 +1058,10 @@ def _add_missing_columns(conn):
         # 매달 반복 결제가 넣은 기록 (ledger_recurring.id, 반복을 지우면 NULL)
         conn.execute("ALTER TABLE ledger_entries ADD COLUMN recurring_id INTEGER")
         log_msg("[DB] ledger_entries.recurring_id 컬럼 추가")
+    if 'installments' not in {row['name'] for row in conn.execute("PRAGMA table_info(ledger_entries)")}:
+        # 할부 개월 (1 = 일시불). 금액은 전체 금액 그대로, '할부 나눠 보기'를 켜면 달마다 나눠 보임 (ledger._split_installments)
+        conn.execute("ALTER TABLE ledger_entries ADD COLUMN installments INTEGER NOT NULL DEFAULT 1")
+        log_msg("[DB] ledger_entries.installments 컬럼 추가")
     # 오늘의 밈 유튜브 분류 번호(categoryId): 커뮤니티 베스트의 분류 필터
     if 'category' not in {row['name'] for row in conn.execute("PRAGMA table_info(meme_titles)")}:
         conn.execute("ALTER TABLE meme_titles ADD COLUMN category TEXT NOT NULL DEFAULT ''")
