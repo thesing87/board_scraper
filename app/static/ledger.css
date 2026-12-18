@@ -731,3 +731,41 @@ button.wide { width: 100%; height: 44px; margin-bottom: 10px; border-radius: 12p
 /* 설정 > 함께 쓰는 사람: 관리자 페이지로 */
 .set-grp > .hint { margin: 0; padding: 14px 14px 6px; font-size: 13px; color: var(--muted); }
 .set-grp > .admin-link { display: block; padding: 8px 14px 14px; font-weight: 600; color: var(--accent, #1D9E75); text-decoration: none; }
+
+/* 설정 > 알림 읽는 법 */
+.pr-r .n small.off { color: var(--faint); }
+.pr-sw { width: 40px; height: 24px; flex: none; accent-color: var(--brand); }
+.pr-un { display: block; width: 100%; height: auto; text-align: left; padding: 10px 14px; border: 0; border-top: 1px solid var(--divider); border-radius: 0; background: none; font-size: 12.5px; line-height: 1.45; }
+.pr-un:first-child { border-top: 0; }
+.pr-un .src { display: flex; justify-content: space-between; font-size: 11px; color: var(--faint); }
+.pr-un .raw { display: block; white-space: pre-wrap; word-break: break-all; color: var(--text); max-height: 4.4em; overflow: hidden; }
+.pr-un .go { color: #1d4ed8; font-size: 12px; }
+.pr-un.on { background: var(--brand-soft); }
+.pr-un .x { float: right; border: 0; background: none; height: auto; padding: 0 2px; color: var(--faint); }
+.pr-tabs { display: flex; gap: 6px; margin: 0 0 8px; flex-wrap: wrap; }
+.pr-tabs button { height: 30px; border-radius: 15px; font-size: 12.5px; }
+.pr-tabs button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.pr-pick { max-height: 260px; overflow-y: auto; }
+.pr-paste { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 13px; resize: vertical; background: var(--surface); }
+.pr-roles { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.pr-roles button { height: 30px; border-radius: 15px; font-size: 12.5px; border: 1.5px solid var(--border); }
+.pr-roles button.on { border-color: var(--brand); font-weight: 700; }
+.pr-tok { display: flex; flex-wrap: wrap; gap: 4px; padding: 12px; background: var(--surface); border-radius: 14px; margin-bottom: 6px; }
+.pr-tok button { height: auto; padding: 4px 7px; border-radius: 6px; background: var(--soft); border: 1.5px solid transparent; font-size: 13.5px; }
+.pr-tok .br { flex-basis: 100%; height: 0; }
+.r-amount { background: #FDE2E2 !important; border-color: #F28B8B !important; }
+.r-merchant { background: #DCEBFF !important; border-color: #7DB2F5 !important; }
+.r-date, .r-time { background: #E1F5EE !important; border-color: #5DCAA5 !important; }
+.r-card { background: #EEEDFE !important; border-color: #A9A4F0 !important; }
+.r-vary { background: #EEE !important; border-color: #999 !important; border-style: dashed !important; color: #666; }
+.pr-fields { display: flex; gap: 8px; margin: 8px 0; }
+.pr-fields label { flex: 1; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; }
+.pr-check { display: flex; align-items: center; gap: 6px; margin: 6px 2px; font-size: 13px; }
+.pr-test { background: var(--surface); border-radius: 14px; padding: 10px 14px; font-size: 13px; margin-bottom: 6px; }
+.pr-test table { width: 100%; border-collapse: collapse; }
+.pr-test th { font-size: 11px; color: var(--faint); font-weight: 400; text-align: left; padding: 2px 4px; }
+.pr-test td { padding: 3px 4px; vertical-align: top; word-break: break-all; }
+.pr-test td.diff { color: var(--green); font-weight: 700; }
+.pr-test .old { color: var(--bad); text-decoration: line-through; }
+.pr-test .sum { margin: 10px 0 4px; font-weight: 700; }
+.pr-test .chg { padding: 4px 0; border-top: 1px solid var(--divider); font-size: 12.5px; }

@@ -1606,6 +1606,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const { status, data } = await get('/api/ledger/inbox');
         if (status !== 200 || !ibAccept(seq)) return;
         st.inbox = data.items; st.rules = data.rules; st.names = data.names || []; st.hook = data.hook; st.hookBase = data.hook_base; st.discarded = data.discarded || [];
+        st.parseRules = data.parse_rules || []; st.unread = data.unread || [];
         renderApp(data.app);
         renderInbox(); renderAuto();
     }
@@ -1614,6 +1615,8 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (data.rules) st.rules = data.rules;
         if (data.names) st.names = data.names;
         if (data.discarded) st.discarded = data.discarded;
+        if (data.parse_rules) st.parseRules = data.parse_rules;
+        if (data.unread) st.unread = data.unread;
         renderInbox(); renderAuto();
     }
     const expenseCats = () => (st.data ? st.data.categories.filter(c => c.kind !== 'income') : []);
@@ -1796,7 +1799,8 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             // 앱 안이면 이 알림 원문으로 바로 거를 표현 고르기 (앱의 '이런 알림 안 받기' 창)
             const canIgnore = appCanIgnore() && x.raw;
             const btns = (canRule ? `<button type="button" class="small" data-ib-rule>"${esc(suggestPattern(shop))}"는 늘 ${esc(catOf(cat).name)}</button>` : '')
-                + (canIgnore ? '<button type="button" class="small" data-ib-ignore>이런 알림 안 받기</button>' : '');
+                + (canIgnore ? '<button type="button" class="small" data-ib-ignore>이런 알림 안 받기</button>' : '')
+                + (x.raw ? '<button type="button" class="small" data-ib-parse>🧩 이 알림 읽는 법 고치기</button>' : '');
             return `<div class="ib open" data-item="${x.id}">${row}${rp}${names}<div class="body">
                 ${note}${fields}${chips}${newCat}${(x.notices || []).length ? noticesHtml(x) : `<span class="raw">${esc(x.raw)}</span>`}
                 ${btns ? `<div class="btns">${btns}</div>` : ''}</div></div>`;
@@ -1943,6 +1947,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const id = Number(box.dataset.item), item = st.inbox.find(x => x.id === id);
         if (!item) return;
         if (e.target.closest('[data-ib-ignore]')) { try { window.LedgerApp.pickIgnore(item.raw); } catch (err) { /* 예전 앱 */ } return; }
+        if (e.target.closest('[data-ib-parse]')) { openParseFor(item); return; }
         const use = e.target.closest('[data-ib-use]');
         if (use) { await saveIbFields(id); delete st.ibDirty[id]; await inboxPost({ action: 'use', id, notice: Number(use.dataset.ibUse) }); return; }
         const split = e.target.closest('[data-ib-split]');
@@ -2113,6 +2118,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
                 <button type="button" class="x" data-rule-del="${r.id}" aria-label="'${esc(r.pattern)}' 규칙 지우기">✕</button></div>`;
         }).join('') : '<p class="none">아직 없어요 · 확인할 결제에서 "○○는 늘 ○○"로도 만들어요</p>';
         renderNames();
+        prRender();
     }
     // 설정 > 가게 이름: 대기함에서 고친 가게 이름을 가게(알림의 원래 이름)별로. 이름마다 분류·확정 횟수·✕, 제목 옆 '모두 지우기'
     function renderNames() {
@@ -2146,6 +2152,258 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const { status, data } = await post('/api/ledger/rule', body);
         if (status !== 200) { $('names-msg').textContent = msgOf(data); return; }
         applyInbox(data); renderNames();
+    });
+
+    // ==========================================
+    // 설정 > 알림 읽는 법: 내가 만든 카드 알림 형식 (서버 ledger_parse.py가 기본 읽기보다 먼저) · 읽지 못한 알림.
+    // 만들기·고치기: 본보기 알림을 골라 낱말을 눌러 금액·가게 등을 정하면 형식 글('…{금액}원 … {가게} 누적{*}원')을 만들고,
+    // 서버에 본보기·최근 알림으로 시험해 본 뒤 저장. 형식 글은 '만들어진 형식 보기'에서 직접 고칠 수도
+    // ==========================================
+    const PR_ROLES = [['amount', '금액'], ['merchant', '가게'], ['date', '날짜·시각'], ['card', '카드'], ['vary', '매번 바뀜'], ['', '지우기']];
+    const PR_TOKEN = { amount: '금액', merchant: '가게', date: '날짜', time: '시각', card: '카드', vary: '*' };
+    const PR_FROM = { '금액': 'amount', '가게': 'merchant', '날짜': 'date', '시각': 'time', '카드': 'card', '*': 'vary' };
+    const PR_PAT = { amount: '\\d{1,3}(?:,\\d{3})+|\\d+', date: '\\d{1,2}[/.-]\\d{1,2}(?:\\s*\\([월화수목금토일]\\))?', time: '\\d{1,2}:\\d{2}',
+        merchant: '[^\\n]+?', card: '[^\\n]+?', vary: '[\\s\\S]*?' };
+    st.parseRules = []; st.unread = []; st.pr = null;
+    const prText = t => String(t || '').replace(/\r/g, '\n').replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim();
+    // 알림 글 → 낱말 (띄어쓰기·숫자 덩어리·나머지 글자로 나눔: '누적404,790원' → 누적 · 404,790 · 원)
+    function prTokens(text) {
+        return [...text.matchAll(/\d[\d,]*(?:[/.:-]\d+)*|[^\s\d]+|\s+/g)].map(m => /^\s+$/.test(m[0])
+            ? { t: m[0], sp: true, nl: m[0].includes('\n'), at: m.index } : { t: m[0], role: '', at: m.index });
+    }
+    // 처음 고른 본보기: 날짜·시각, '원' 앞 첫 금액, 지금 읽은 가게 이름과 같은 낱말들을 미리 칠해 둠
+    function prAuto(tokens, merchant) {
+        const w = tokens.filter(x => !x.sp);
+        w.forEach(x => { if (/^\d{1,2}[/.-]\d{1,2}$/.test(x.t)) x.role = 'date'; else if (/^\d{1,2}:\d{2}$/.test(x.t)) x.role = 'time'; });
+        const amt = w.findIndex((x, i) => !x.role && /^\d[\d,]*$/.test(x.t) && w[i + 1] && /^원/.test(w[i + 1].t)
+            && !/(누적|잔액|한도|잔여|총|합계|포인트|캐시백|할인)$/.test(i ? w[i - 1].t : ''));
+        if (amt >= 0) w[amt].role = 'amount';
+        const m = (merchant || '').replace(/\s+/g, '');
+        if (m) {
+            for (let i = 0; i < w.length; i++) {
+                let joined = '';
+                for (let j = i; j < w.length && joined.length < m.length; j++) {
+                    joined += w[j].t;
+                    if (joined === m) { for (let k = i; k <= j; k++) if (!w[k].role) w[k].role = 'merchant'; return; }
+                }
+            }
+        }
+    }
+    // 낱말 → 형식 글 (이어진 같은 역할은 한 덩어리)
+    function prTemplate(tokens) {
+        let out = '', last = null;
+        for (const x of tokens) {
+            if (x.sp) { out += x.nl ? '\n' : ' '; continue; }
+            if (x.role) {
+                if (last === x.role) { out = out.replace(/\s+$/, ''); continue; }
+                out += `{${PR_TOKEN[x.role]}}`; last = x.role;
+            } else { out += x.t; last = null; }
+        }
+        return out.trim();
+    }
+    // 형식 글 → 정규식 (서버 ledger_parse.compile_template과 같게): 고친 형식을 다시 열 때 본보기 낱말을 칠하는 데만
+    function prRegex(tpl) {
+        const parts = tpl.split(/\{(금액|가게|날짜|시각|카드|\*)\}/), names = {}, pieces = [];
+        const esc_ = c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        parts.forEach((p, i) => {
+            if (i % 2 === 0) {
+                const lit = p.replace(/\s+/g, '');
+                if (lit) pieces.push([...lit.matchAll(/\d+|\D/g)].map(m => /^\d/.test(m[0]) ? '\\d+' : esc_(m[0])).join('\\s*'));
+                return;
+            }
+            const role = PR_FROM[p];
+            names[`g${i}`] = role;
+            pieces.push(`(?<g${i}>${PR_PAT[role]})`);
+        });
+        const lastRole = parts.length > 1 && !parts[parts.length - 1].trim() ? PR_FROM[parts[parts.length - 2]] : null;
+        const tail = ['merchant', 'card', 'vary'].includes(lastRole) ? '\\s*(?=\\n|$)' : '';
+        try { return { re: new RegExp(pieces.join('\\s*') + tail, 'd'), names }; } catch (e) { return null; }
+    }
+    function prRolesFrom(tokens, text, tpl) {
+        const rx = prRegex(tpl), m = rx && rx.re.exec(text);
+        if (!m || !m.indices || !m.indices.groups) return false;
+        for (const [g, span] of Object.entries(m.indices.groups)) {
+            if (!span) continue;
+            for (const x of tokens) if (!x.sp && x.at >= span[0] && x.at + x.t.length <= span[1]) x.role = rx.names[g];
+        }
+        return true;
+    }
+    const prTpl = () => (st.pr.tpl != null ? st.pr.tpl : prTemplate(st.pr.tokens));
+    const prDay = d => (d || '').slice(5, 10).replace('-', '/');
+    // 본보기 정하기 (merchant: 지금 읽은 가게 이름 — 미리 칠하기용)
+    function prSetSample(text, merchant) {
+        const pr = st.pr;
+        pr.sample = prText(text);
+        pr.tokens = prTokens(pr.sample);
+        pr.tpl = null;
+        if (pr.rule && prRolesFrom(pr.tokens, pr.sample, pr.rule.template)) {
+            if (pr.sample === prText(pr.rule.sample)) pr.tpl = pr.rule.template;
+        } else {
+            prAuto(pr.tokens, merchant);
+            if (pr.rule) pr.tpl = pr.rule.template;
+        }
+        pr.test = null;
+        prRender(); prTestSoon();
+    }
+    // 편집 열기: rule(고칠 형식, 없으면 새로), sample·merchant(본보기 알림·지금 읽은 가게)
+    function prStart(rule, sample, merchant, src) {
+        st.pr = { rule: rule || null, id: rule ? rule.id : null, src: src || (sample ? 'given' : 'inbox'), sample: '', tokens: [], role: 'amount', tpl: null, test: null };
+        $('pr-name').value = rule ? rule.name : ''; $('pr-card').value = rule ? rule.card : ''; $('pr-skip').checked = !!(rule && rule.skip);
+        $('pr-reapply').checked = true; $('pr-msg').textContent = ''; $('pr-paste').value = '';
+        if (sample || (rule && rule.sample)) prSetSample(sample || rule.sample, merchant);
+        else prRender();
+        window.scrollTo(0, 0);
+    }
+    function openParseFor(item) {
+        const base = (item.notices || []).find(n => n.base);
+        const rule = st.parseRules.find(r => r.id === item.parse_rule);
+        if (inboxOpen()) $('app').classList.remove('inbox-open');
+        openSettings('parse');
+        prStart(rule, base ? base.raw : item.raw, item.merchant);
+    }
+    function prRender() {
+        const rules = st.parseRules || [], un = st.unread || [];
+        $('row-parse').textContent = rules.length || '';
+        $('row-parse-sub').textContent = un.length ? `카드사 알림 형식 · 읽지 못한 알림 ${un.length}` : '카드사 알림 형식';
+        const pr = st.pr;
+        $('pr-home').hidden = !!pr; $('pr-edit').hidden = !pr;
+        if (!pr) {
+            $('pr-rules').innerHTML = rules.length ? rules.map(r => `<div class="set-row rule pr-r">
+                <span class="n" data-pr-edit="${r.id}" role="button" tabindex="0">${esc(r.name)}<small class="${r.enabled ? '' : 'off'}">${!r.enabled ? '꺼 둠 · ' : ''}${r.skip ? '결제 알림 아님으로 넘김 · ' : ''}${r.hits ? `${r.hits}번 읽음 · 마지막 ${prDay(r.last_hit)}` : '아직 읽은 알림 없음'}</small></span>
+                <input type="checkbox" class="pr-sw" data-pr-on="${r.id}"${r.enabled ? ' checked' : ''} aria-label="'${esc(r.name)}' 켜기">
+                <button type="button" class="x" data-pr-del="${r.id}" aria-label="'${esc(r.name)}' 지우기">✕</button></div>`).join('')
+                : '<p class="none">아직 없어요 · 잘못 읽힌 결제나 아래 읽지 못한 알림으로 만들어요</p>';
+            $('pr-unread').innerHTML = un.length ? un.map(u => `<div class="pr-un" data-pr-un="${u.id}" role="button" tabindex="0">
+                <span class="src"><span>${esc(u.source || '알림')} · ${prDay(u.created_at)} ${esc((u.created_at || '').slice(11, 16))}</span>
+                <button type="button" class="x" data-pr-undel="${u.id}" aria-label="이 알림 지우기">✕</button></span>
+                <span class="raw">${esc(u.raw)}</span><span class="go">이 알림으로 형식 만들기 ›</span></div>`).join('')
+                : '<p class="none">없어요</p>';
+            return;
+        }
+        document.querySelectorAll('#pr-src [data-src]').forEach(b => b.classList.toggle('on', b.dataset.src === pr.src));
+        $('pr-paste').hidden = pr.src !== 'paste';
+        const pick = pr.src === 'inbox' ? (st.inbox || []).map(x => {
+            const base = (x.notices || []).find(n => n.base), raw = base ? base.raw : x.raw;
+            return { raw, merchant: x.merchant, head: `${esc(x.card || '카드')} · ${prDay(x.used_on)} ${esc(x.used_time)} · ${won(x.amount)} · ${esc(x.merchant || '가게 없음')}` };
+        }) : pr.src === 'unread' ? un.map(u => ({ raw: u.raw, merchant: '', head: `${esc(u.source || '알림')} · ${prDay(u.created_at)}` })) : [];
+        pr.pick = pick;
+        $('pr-pick').hidden = pr.src === 'paste' || pr.src === 'given';
+        $('pr-pick').innerHTML = pick.length ? pick.map((p, i) => `<div class="pr-un${prText(p.raw) === pr.sample ? ' on' : ''}" data-pr-pick="${i}" role="button" tabindex="0">
+            <span class="src"><span>${p.head}</span></span><span class="raw">${esc(p.raw)}</span></div>`).join('')
+            : `<p class="none">${pr.src === 'inbox' ? '확인할 결제가 없어요' : '읽지 못한 알림이 없어요'}</p>`;
+        $('pr-mark').hidden = !pr.sample;
+        $('pr-roles').innerHTML = PR_ROLES.map(([k, label]) => `<button type="button" class="${k ? `r-${k}` : ''}${pr.role === k ? ' on' : ''}" data-pr-role="${k}">${label}</button>`).join('');
+        $('pr-tok').innerHTML = pr.tokens.map((x, i) => x.sp ? (x.nl ? '<span class="br"></span>' : '')
+            : `<button type="button" class="${x.role ? `r-${x.role}` : ''}" data-pr-tok="${i}">${esc(x.t)}</button>`).join('');
+        if (document.activeElement !== $('pr-tpl')) $('pr-tpl').value = pr.sample ? prTpl() : '';
+        prRenderTest();
+        $('pr-save').disabled = !pr.sample || !prTpl();
+    }
+    function prRenderTest() {
+        const pr = st.pr, t = pr && pr.test;
+        if (!pr || !pr.sample) { $('pr-test').innerHTML = ''; return; }
+        if (!t) { $('pr-test').innerHTML = '<p class="hint">시험해 보는 중…</p>'; return; }
+        if (t.error) { $('pr-test').innerHTML = `<p class="msg">${esc(t.error)}</p>`; return; }
+        const s = t.sample, skip = $('pr-skip').checked;
+        const cell = (p, k) => !p ? '' : k === 'amount' ? won(p.amount) + (p.cancel ? ' (취소)' : '') : k === 'when' ? `${prDay(p.used_on)} ${p.time}` : esc(p[k] || '');
+        let html = '';
+        if (s && !s.matched) html += '<p class="msg">본보기 알림이 이 형식에 맞지 않아요. 칠한 낱말이나 형식 글을 확인해 주세요.</p>';
+        else if (s && skip) html += `<p>이 알림을 <b>결제 알림이 아니라고 넘겨요</b>${s.now ? ` (지금은 ${won(s.now.amount)} · ${esc(s.now.merchant)}로 읽음)` : ''}</p>`;
+        else if (s) {
+            html += '<table><tr><th></th><th>지금(기본)</th><th>새 형식</th></tr>' + [['amount', '금액'], ['merchant', '가게'], ['when', '날짜'], ['card', '카드']].map(([k, label]) => {
+                const a = cell(s.now, k), b = cell(s.rule, k);
+                return `<tr><td>${label}</td><td class="${s.now && a !== b ? 'old' : ''}">${a || '못 읽음'}</td><td class="${a !== b ? 'diff' : ''}">${b || '—'}</td></tr>`;
+            }).join('') + '</table>';
+        }
+        const r = t.recent;
+        if (r) {
+            const fmt = p => p ? `${won(p.amount)} · ${esc(p.merchant)}` : '못 읽음';
+            html += `<p class="sum">최근 받은 알림 ${r.total}개 중 맞음 ${r.matched}개${r.matched ? ` · 읽는 법이 바뀌는 것 ${r.changed.length}개` : ''}</p>`
+                + r.changed.map(c => `<div class="chg">${prDay(c.created_at)} · <span class="old">${fmt(c.now)}</span> → <b>${skip ? '넘김' : fmt(c.rule)}</b></div>`).join('');
+        }
+        $('pr-test').innerHTML = html;
+    }
+    let prTimer = 0, prSeq = 0;
+    function prTestSoon() { clearTimeout(prTimer); prTimer = setTimeout(prTest, 350); }
+    async function prTest() {
+        const pr = st.pr;
+        if (!pr || !pr.sample) return;
+        const seq = ++prSeq;
+        const { status, data } = await post('/api/ledger/rule', { action: 'parse_test', id: pr.id, template: prTpl(), card: $('pr-card').value,
+            skip: $('pr-skip').checked, sample: pr.sample });
+        if (seq !== prSeq || st.pr !== pr) return;
+        pr.test = status === 200 ? data.test : { error: msgOf(data) };
+        prRenderTest();
+    }
+    $('pr-edit').addEventListener('click', e => {
+        const pr = st.pr;
+        if (!pr) return;
+        const src = e.target.closest('[data-src]');
+        if (src) { pr.src = src.dataset.src; prRender(); return; }
+        const pick = e.target.closest('[data-pr-pick]');
+        if (pick) { const p = pr.pick[Number(pick.dataset.prPick)]; if (p) prSetSample(p.raw, p.merchant); return; }
+        const role = e.target.closest('[data-pr-role]');
+        if (role) { pr.role = role.dataset.prRole; prRender(); return; }
+        const tok = e.target.closest('[data-pr-tok]');
+        if (tok) {
+            const x = pr.tokens[Number(tok.dataset.prTok)];
+            let r = pr.role;
+            // '날짜·시각'은 낱말 모양으로 날짜·시각을 나눔
+            if (r === 'date' && /^\d{1,2}:\d{2}$/.test(x.t)) r = 'time';
+            x.role = x.role === r ? '' : r;
+            pr.tpl = null; pr.test = null;
+            prRender(); prTestSoon();
+        }
+    });
+    $('pr-paste').addEventListener('input', () => { if (st.pr) { clearTimeout(prTimer); prTimer = setTimeout(() => prSetSample($('pr-paste').value, ''), 500); } });
+    $('pr-tpl').addEventListener('input', () => { if (!st.pr) return; st.pr.tpl = $('pr-tpl').value; st.pr.test = null; $('pr-save').disabled = !st.pr.tpl.trim(); prTestSoon(); });
+    $('pr-skip').addEventListener('change', () => { if (st.pr) { st.pr.test = null; prRenderTest(); prTestSoon(); } });
+    $('pr-card').addEventListener('input', () => { if (st.pr) prTestSoon(); });
+    $('pr-cancel').addEventListener('click', () => { st.pr = null; prRender(); window.scrollTo(0, 0); });
+    $('pr-save').addEventListener('click', async () => {
+        const pr = st.pr;
+        if (!pr) return;
+        $('pr-msg').textContent = '';
+        $('pr-save').disabled = true;
+        const { status, data } = await post('/api/ledger/rule', { action: 'parse_save', id: pr.id, name: $('pr-name').value, template: prTpl(),
+            card: $('pr-card').value, skip: $('pr-skip').checked, sample: pr.sample, reapply: $('pr-reapply').checked });
+        $('pr-save').disabled = false;
+        if (status !== 200) { $('pr-msg').textContent = msgOf(data); return; }
+        st.pr = null;
+        applyInbox(data);
+        const done = [data.reread ? `확인할 결제 ${data.reread}개를 다시 읽었어요` : '', data.added ? `읽지 못한 알림 ${data.added}개를 확인할 결제에 넣었어요` : ''].filter(Boolean);
+        $('pr-home-msg').className = 'msg ok';
+        $('pr-home-msg').textContent = ['저장했어요', ...done].join(' · ');
+        window.scrollTo(0, 0);
+    });
+    $('pr-new').addEventListener('click', () => { $('pr-home-msg').textContent = ''; prStart(null, '', '', 'inbox'); });
+    $('pr-home').addEventListener('click', async e => {
+        const msg = $('pr-home-msg');
+        const edit = e.target.closest('[data-pr-edit]'), del = e.target.closest('[data-pr-del]'), undel = e.target.closest('[data-pr-undel]'), un = e.target.closest('[data-pr-un]');
+        let body = null;
+        if (edit) { const r = st.parseRules.find(x => x.id === Number(edit.dataset.prEdit)); if (r) { msg.textContent = ''; prStart(r, '', '', 'given'); } return; }
+        if (del) {
+            const r = st.parseRules.find(x => x.id === Number(del.dataset.prDel));
+            if (!r || !window.confirm(`'${r.name}' 형식을 지울까요? 이미 들어온 결제는 그대로예요.`)) return;
+            body = { action: 'parse_delete', id: r.id };
+        } else if (undel) body = { action: 'unread_delete', id: Number(undel.dataset.prUndel) };
+        else if (un) {
+            const u = st.unread.find(x => x.id === Number(un.dataset.prUn));
+            if (u) { msg.textContent = ''; prStart(null, u.raw, '', 'unread'); }
+            return;
+        }
+        if (!body) return;
+        msg.className = 'msg'; msg.textContent = '';
+        const { status, data } = await post('/api/ledger/rule', body);
+        if (status !== 200) { msg.textContent = msgOf(data); return; }
+        applyInbox(data);
+    });
+    $('pr-home').addEventListener('change', async e => {
+        const on = e.target.closest('[data-pr-on]');
+        if (!on) return;
+        const { status, data } = await post('/api/ledger/rule', { action: 'parse_toggle', id: Number(on.dataset.prOn), enabled: on.checked });
+        if (status !== 200) { $('pr-home-msg').textContent = msgOf(data); on.checked = !on.checked; return; }
+        applyInbox(data);
     });
     $('hook-create').addEventListener('click', async () => {
         if (st.hook && !window.confirm('새로 만들면 지금 연결 주소는 더 못 써요. 휴대폰 설정도 새 주소로 바꿔야 해요. 만들까요?')) return;
@@ -2325,7 +2583,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     // 설정 (머리줄 '설정' → 같은 페이지의 #settings): 목록(휴대폰 연결 · 가게 규칙 · 버린 알림 · 분류 · 함께 쓰는 사람 · 전체 설정),
     // 줄을 누르면 그 페이지(#settings/hook 등). 주소에 한 칸씩 넣어 두므로 ←·브라우저·앱의 뒤로가기로 목록, 다시 메인
     // ==========================================
-    const SET_TITLES = { hook: '휴대폰 연결', rules: '가게 규칙', names: '가게 이름', trash: '버린 알림', repeat: '반복 결제', cats: '분류', users: '함께 쓰는 사람' };
+    const SET_TITLES = { hook: '휴대폰 연결', rules: '가게 규칙', names: '가게 이름', parse: '알림 읽는 법', trash: '버린 알림', repeat: '반복 결제', cats: '분류', users: '함께 쓰는 사람' };
     function renderSetTabs() {
         const admin = !!(st.me && st.me.admin);
         if (!SET_TITLES[st.setTab] || (!admin && st.setTab === 'users')) st.setTab = null;
@@ -2415,6 +2673,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (!b) return;
         pushSet(b.dataset.tab);
         st.setTab = b.dataset.tab;
+        if (st.setTab === 'parse') { st.pr = null; $('pr-home-msg').textContent = ''; prRender(); }
         renderSetTabs();
         window.scrollTo(0, 0);
     });

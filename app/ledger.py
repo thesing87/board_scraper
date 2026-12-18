@@ -1001,7 +1001,7 @@ def receive_hook_detail(key, text, app=''):
     — 앱의 '금액 인식 알림'용. 묶었으면 내용은 묶인 결제의 대표 내용(카드사 우선)이고 merged는 묶인 다른 곳 이름들,
     inbox_id는 대표 알림 (앱이 그 결제의 알림을 새로 띄우지 않고 고침). 넣지 않았으면 내용은 None, 모르는 키면 None.
     app: 알림을 보낸 앱 이름 (YeYe홈 앱 1.52부터, 페이·카드 이름을 글에서 못 찾을 때 보낸 곳으로)"""
-    from ledger_parse import parse, parse_discount
+    from ledger_parse import parse, parse_discount, matching_rule
     if not key or len(key) > 100:
         return None
     with _db() as conn, conn:
@@ -1015,11 +1015,16 @@ def receive_hook_detail(key, text, app=''):
         app_name = '' if _is_sms(text, app) else ' '.join(str(app or '').split())[:SOURCE_MAX]
         discount = parse_discount(text, card_hint=_card_of_source(app_name))
         parsed = None if discount else parse(text)
+        ruled = None if discount else matching_rule(text)
+        if ruled:
+            conn.execute("UPDATE ledger_parse_rules SET hits = hits + 1, last_hit = ? WHERE id = ?", (now, ruled['id']))
         discount_id = None
         if discount:
             result, discount_id = _store_discount(conn, user_id, text, discount, app_name, now)
         elif not parsed:
             result = 'ignored'
+            if not (ruled and ruled.get('skip')):
+                _keep_unread(conn, user_id, text, app_name, now)    # 형식을 만들 본보기로 (설정 > 알림 읽는 법)
         elif conn.execute("SELECT 1 FROM ledger_inbox WHERE user_id = ? AND raw = ? AND created_at >= datetime(?, ?)",
                           (user_id, text[:500], now, f'-{HOOK_DUPLICATE_MINUTES} minutes')).fetchone():
             result = 'duplicate'
@@ -1135,6 +1140,214 @@ def send_test_notice(user):
         _store_notice(conn, user['id'], text, parse(text))
 
 
+# ---------- 알림 읽는 법: 사람이 정한 카드사 알림 형식 (ledger_parse가 기본 읽기보다 먼저, 모두 함께 씀) ----------
+UNREAD_KEEP_DAYS = 30
+UNREAD_MAX = 50
+PARSE_RULE_NAME_MAX = 30
+PARSE_TEST_RECENT = 60      # 시험해 보기: 최근 받은 알림 이만큼에 맞춰 봄
+PARSE_TEST_SHOW = 10
+
+
+def _load_parse_rules():
+    """켜진 형식 (ledger_parse.user_rules가 부름)"""
+    with _db() as conn:
+        return [dict(r) for r in conn.execute("SELECT id, name, template, card, skip FROM ledger_parse_rules WHERE enabled = 1")]
+
+
+def parse_rules():
+    """설정 > 알림 읽는 법 목록 (만든 순)"""
+    with _db() as conn:
+        return [{**dict(r), 'skip': bool(r['skip']), 'enabled': bool(r['enabled'])} for r in conn.execute(
+            """SELECT id, name, sample, template, card, skip, enabled, hits, last_hit, updated_at FROM ledger_parse_rules ORDER BY id""")]
+
+
+def _keep_unread(conn, user_id, text, source, now):
+    """결제 알림으로 못 읽은 글을 본보기로 보관 (같은 글은 한 번, 사람마다 최근 UNREAD_KEEP_DAYS일·UNREAD_MAX개)"""
+    conn.execute("DELETE FROM ledger_unread WHERE user_id = ? AND raw = ?", (user_id, text[:500]))
+    conn.execute("INSERT INTO ledger_unread(user_id, raw, source, created_at) VALUES(?, ?, ?, ?)", (user_id, text[:500], source, now))
+    conn.execute("DELETE FROM ledger_unread WHERE created_at < datetime(?, ?)", (now, f'-{UNREAD_KEEP_DAYS} days'))
+    conn.execute("""DELETE FROM ledger_unread WHERE user_id = ? AND id NOT IN
+                    (SELECT id FROM ledger_unread WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?)""", (user_id, user_id, UNREAD_MAX))
+
+
+def unread(user):
+    """내 읽지 못한 알림 (최근 순)"""
+    with _db() as conn:
+        return [dict(r) for r in conn.execute("""SELECT id, raw, source, created_at FROM ledger_unread WHERE user_id = ?
+                                                 AND created_at >= datetime(?, ?) ORDER BY created_at DESC, id DESC""",
+                                              (user['id'], _now(), f'-{UNREAD_KEEP_DAYS} days'))]
+
+
+def delete_unread(user, unread_id):
+    with _db() as conn, conn:
+        if not conn.execute("DELETE FROM ledger_unread WHERE id = ? AND user_id = ?", (unread_id, user['id'])).rowcount:
+            raise LedgerError('없는 알림이에요.')
+
+
+def _parse_rule_values(name, template, card, skip, sample):
+    """형식 값 검사 → (rule dict, 이름, 형식 글, 카드, skip, 본보기)"""
+    from ledger_parse import make_rule, template_fields, TEMPLATE_MAX
+    template = str(template or '').strip()
+    name = ' '.join(str(name or '').split())[:PARSE_RULE_NAME_MAX]
+    card = ' '.join(str(card or '').split())[:20]
+    sample = str(sample or '').strip()[:500]
+    skip = bool(skip)
+    if not template or len(template) > TEMPLATE_MAX:
+        raise LedgerError('형식을 넣어 주세요.')
+    if not skip and 'amount' not in template_fields(template):
+        raise LedgerError('금액이 어디인지 골라 주세요.')
+    rule = make_rule({'id': None, 'template': template, 'card': card, 'skip': skip})
+    if not rule:
+        raise LedgerError('알아볼 글자가 너무 적어요. 금액·가게 말고 늘 같은 글자를 더 남겨 주세요.')
+    if sample and not rule['regex'].search(_clean(sample)):
+        raise LedgerError('본보기 알림이 이 형식에 맞지 않아요.')
+    return rule, name or (card or '새 형식'), template, card, skip, sample
+
+
+def _clean(text):
+    from ledger_parse import _clean_text
+    return _clean_text(text)
+
+
+def _row_time(row):
+    try:
+        return datetime.strptime(row['created_at'], '%Y-%m-%d %H:%M:%S')
+    except (TypeError, ValueError):
+        return None
+
+
+def _others(rule_id):
+    """이 형식(rule_id)을 뺀 지금 켜진 형식들"""
+    from ledger_parse import user_rules
+    return [r for r in user_rules() if r['id'] != rule_id]
+
+
+def _brief(p):
+    return p and {k: p[k] for k in ('amount', 'merchant', 'card', 'used_on', 'time', 'cancel')}
+
+
+def test_parse_rule(user, template, card='', skip=False, sample='', rule_id=None):
+    """저장 전 시험: 본보기 알림을 지금(이 형식 없이)과 새 형식으로 읽은 것, 최근 받은 알림(대기함·버린 알림·읽지 못한 알림)에 맞춰 본 것.
+    → {sample: {now, rule}, recent: {total, matched, changed: [{raw, created_at, now, rule}]}} (now·rule은 결제 알림이 아니면 None)"""
+    from ledger_parse import parse
+    rule, *_ = _parse_rule_values('', template, card, skip, '')
+    others = _others(rule_id)
+    out = {'sample': None}
+    if sample:
+        out['sample'] = {'now': _brief(parse(sample, rules=others)), 'rule': _brief(parse(sample, rules=[rule])),
+                         'matched': bool(rule['regex'].search(_clean(sample)))}
+    with _db() as conn:
+        rows = conn.execute("""SELECT raw, created_at FROM (
+                                   SELECT raw, created_at FROM ledger_inbox WHERE user_id = ?
+                                   UNION ALL SELECT raw, created_at FROM ledger_unread WHERE user_id = ?)
+                               ORDER BY created_at DESC LIMIT ?""", (user['id'], user['id'], PARSE_TEST_RECENT)).fetchall()
+    seen, matched, changed = set(), 0, []
+    for r in rows:
+        if r['raw'] in seen or not r['raw']:
+            continue
+        seen.add(r['raw'])
+        if not rule['regex'].search(_clean(r['raw'])):
+            continue
+        matched += 1
+        now = _row_time(r)
+        before, after = _brief(parse(r['raw'], now, rules=others)), _brief(parse(r['raw'], now, rules=[rule]))
+        if before != after and len(changed) < PARSE_TEST_SHOW:
+            changed.append({'raw': r['raw'][:300], 'created_at': r['created_at'], 'now': before, 'rule': after})
+    out['recent'] = {'total': len(seen), 'matched': matched, 'changed': changed}
+    return out
+
+
+def save_parse_rule(user, rule_id, name, template, card='', skip=False, sample='', reapply=True):
+    """형식 저장 (rule_id가 없으면 새로). reapply면 내 대기함의 맞는 결제를 새 형식으로 다시 읽고(사람이 고친 칸은 그대로),
+    읽지 못한 알림 중 이제 읽히는 것은 대기함으로. → {id, reread: 다시 읽은 결제 수, added: 대기함에 넣은 수}"""
+    from ledger_parse import forget_rules
+    _, name, template, card, skip, sample = _parse_rule_values(name, template, card, skip, sample)
+    now = _now()
+    with _db() as conn, conn:
+        if rule_id is None:
+            rule_id = conn.execute("""INSERT INTO ledger_parse_rules(name, sample, template, card, skip, created_at, updated_at)
+                                      VALUES(?, ?, ?, ?, ?, ?, ?)""", (name, sample, template, card, int(skip), now, now)).lastrowid
+        elif not conn.execute("""UPDATE ledger_parse_rules SET name = ?, sample = ?, template = ?, card = ?, skip = ?, enabled = 1, updated_at = ?
+                                 WHERE id = ?""", (name, sample, template, card, int(skip), now, rule_id)).rowcount:
+            raise LedgerError('없는 형식이에요.')
+    forget_rules()
+    reread = added = 0
+    if reapply:
+        reread, added = _reapply_rule(user, rule_id)
+    return {'id': rule_id, 'reread': reread, 'added': added}
+
+
+def _reapply_rule(user, rule_id):
+    from ledger_parse import parse, user_rules
+    rule = next((r for r in user_rules() if r['id'] == rule_id), None)
+    if not rule:
+        return 0, 0
+    others = _others(rule_id)
+    reread = added = 0
+    with _db() as conn, conn:
+        for head in conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND discarded_at IS NULL AND merged_into IS NULL""",
+                                 (user['id'],)).fetchall():
+            base = head if head['based_on'] is None else conn.execute("SELECT * FROM ledger_inbox WHERE id = ?", (head['based_on'],)).fetchone()
+            if not base or not rule['regex'].search(_clean(base['raw'])):
+                continue
+            now = _row_time(base)
+            new = parse(base['raw'], now)
+            if new is None:
+                if rule.get('skip'):
+                    conn.execute("UPDATE ledger_inbox SET discarded_at = ? WHERE id = ? OR merged_into = ?", (_now(), head['id'], head['id']))
+                    reread += 1
+                continue
+            if new.get('rule') != rule_id:
+                continue
+            old = parse(base['raw'], now, rules=others) or {}
+            # 사람이 고친 칸(전에 읽은 것·기억한 이름과 다른 것)은 그대로
+            merchant, auto_cat = _auto(conn, new['merchant'])
+            if old and head['merchant'] not in (old['merchant'], _alias(conn, old['merchant'])):
+                merchant, auto_cat = head['merchant'], None
+            amount = new['amount'] if not old or head['amount'] == old['amount'] else head['amount']
+            used_on = new['used_on'] if not old or head['used_on'] == old['used_on'] else head['used_on']
+            card = new['card'] or _card_of_source(base['source']) or head['card']
+            category = head['category_id']
+            if category is None and not head['is_cancel']:
+                category = auto_cat or _rule_category(conn, merchant)
+            values = (amount, merchant, card, used_on, new['time'], category)
+            if values != (head['amount'], head['merchant'], head['card'], head['used_on'], head['used_time'], head['category_id']):
+                conn.execute("UPDATE ledger_inbox SET amount = ?, merchant = ?, card = ?, used_on = ?, used_time = ?, category_id = ? WHERE id = ?",
+                             (*values, head['id']))
+                reread += 1
+        if not rule.get('skip'):
+            for u in conn.execute("SELECT * FROM ledger_unread WHERE user_id = ? ORDER BY created_at, id", (user['id'],)).fetchall():
+                parsed = parse(u['raw'], _row_time(u))
+                if not parsed or parsed.get('rule') != rule_id:
+                    continue
+                if not parsed['card'] and _card_of_source(u['source']):
+                    parsed['card'] = _card_of_source(u['source'])
+                notice_id = _store_notice(conn, user['id'], u['raw'], parsed, u['source'])
+                conn.execute("UPDATE ledger_inbox SET created_at = ? WHERE id = ?", (u['created_at'], notice_id))
+                conn.execute("DELETE FROM ledger_unread WHERE id = ?", (u['id'],))
+                added += 1
+        if reread or added:
+            cards.sync_user(conn, user['id'])
+    return reread, added
+
+
+def toggle_parse_rule(rule_id, enabled):
+    from ledger_parse import forget_rules
+    with _db() as conn, conn:
+        if not conn.execute("UPDATE ledger_parse_rules SET enabled = ?, updated_at = ? WHERE id = ?", (1 if enabled else 0, _now(), rule_id)).rowcount:
+            raise LedgerError('없는 형식이에요.')
+    forget_rules()
+
+
+def delete_parse_rule(rule_id):
+    """형식 지우기 (대기함에 이미 들어온 결제는 그대로)"""
+    from ledger_parse import forget_rules
+    with _db() as conn, conn:
+        if not conn.execute("DELETE FROM ledger_parse_rules WHERE id = ?", (rule_id,)).rowcount:
+            raise LedgerError('없는 형식이에요.')
+    forget_rules()
+
+
 def _cancel_match(conn, item):
     """취소 알림과 맞는 기록: 같은 사람·같은 금액·같은 가게, 취소일 이전 CANCEL_MATCH_DAYS일 안에서 가장 최근"""
     from ledger_parse import rule_key
@@ -1185,6 +1398,7 @@ def inbox(user):
     같은 결제로 묶인 알림은 대표 알림 한 줄로: notices(받은 알림 모두, 받은 순 {id, source, raw, time, base}),
     merged(대표 내용으로 쓰지 않은 알림의 보낸 곳). 묶인 게 없으면 notices·merged는 빈 목록.
     다른 사람이 보내 준 결제는 sent_by에 보낸 사람 이름 (아니면 None)"""
+    from ledger_parse import matching_rule
     with _db() as conn:
         names = _user_names(conn)
         rows = conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND discarded_at IS NULL AND merged_into IS NULL
@@ -1203,6 +1417,9 @@ def inbox(user):
                                 'base': n['id'] == base} for n in group]
             item['merged'] = [n['source'] or '카드사' for n in group if n['id'] != base]
             item['cancel'] = bool(r['is_cancel'])
+            base_raw = r['raw'] if r['based_on'] is None else next((n['raw'] for n in group if n['id'] == base), r['raw'])
+            ruled = matching_rule(base_raw)
+            item['parse_rule'] = ruled['id'] if ruled else None     # 이 알림을 읽은 사용자 형식 ('이 알림 읽는 법 고치기')
             item['sent_by'] = names.get(r['sent_by'], '알 수 없음') if r['sent_by'] is not None else None
             if item['cancel']:
                 item['match'] = _cancel_match(conn, r)
@@ -1591,3 +1808,7 @@ def export_xlsx(start, end, who=0, kind='all'):
     tail = ''.join(f'_{x}' for x in (who_name, label.get(kind, '')) if x)
     name = f'가계부_{start}' + (f'_{end}' if end != start else '') + f'{tail}.xlsx'
     return re.sub(r'[\/:*?"<>|]', '', name), data
+
+
+import ledger_parse as _ledger_parse     # 알림 읽는 법: 사용자 형식은 DB에서 (ledger_parse.parse가 먼저 씀)
+_ledger_parse.set_rules_source(_load_parse_rules)

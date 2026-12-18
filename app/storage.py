@@ -448,6 +448,29 @@ def _create_schema(conn):
             PRIMARY KEY (key, name)
         );
         DROP TABLE IF EXISTS ledger_ai_guess;
+        -- 알림 읽는 법 (설정 > 알림 읽는 법): 카드사 알림 형식을 사람이 정함. 기본 읽기(ledger_parse.py)보다 먼저 (모두 함께 씀).
+        -- template: 본보기 알림에서 금액 등을 {금액}·{가게}·{날짜}·{시각}·{카드}·{*}로 바꾼 글, skip: 결제 알림이 아니라 넘김
+        CREATE TABLE IF NOT EXISTS ledger_parse_rules (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            name        TEXT NOT NULL,
+            sample      TEXT NOT NULL DEFAULT '',
+            template    TEXT NOT NULL,
+            card        TEXT NOT NULL DEFAULT '',
+            skip        INTEGER NOT NULL DEFAULT 0,
+            enabled     INTEGER NOT NULL DEFAULT 1,
+            hits        INTEGER NOT NULL DEFAULT 0,
+            last_hit    TEXT,
+            created_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL
+        );
+        -- 읽지 못한 알림: 휴대폰이 결제 알림으로 보고 보냈지만 금액·가게를 못 읽은 글 (형식 만들 본보기, 사람마다 최근 30일·50개)
+        CREATE TABLE IF NOT EXISTS ledger_unread (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id     INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            raw         TEXT NOT NULL,
+            source      TEXT NOT NULL DEFAULT '',
+            created_at  TEXT NOT NULL
+        );
 
         -- 근무표(/duty/, duty.py): 가계부 계정으로 로그인, 멤버 모두가 고침. 사람(근무표 주인)마다 날짜별 근무 하나
         CREATE TABLE IF NOT EXISTS duty_people (

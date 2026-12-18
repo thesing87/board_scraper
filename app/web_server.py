@@ -1956,6 +1956,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_data(200, {'user': user, **ledger.state(query.get('month', [''])[0], query.get('from', [''])[0], query.get('to', [''])[0])})
         elif pure_path == '/api/ledger/inbox':
             self._send_data(200, {'items': ledger.inbox(user), 'rules': ledger.rules(), 'names': ledger.merchant_names(), 'discarded': ledger.discarded(user), 'hook': ledger.hook_info(user),
+                                  'parse_rules': ledger.parse_rules(), 'unread': ledger.unread(user),
                                   'hook_base': self._site_base() + self.LEDGER_HOOK_PREFIX, 'app': ledger_app.info()})
         elif pure_path == '/api/ledger/app':
             # 앱이 연결 주소 없이 가계부 로그인만으로 새 버전을 확인할 때
@@ -2413,8 +2414,31 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         elif action == 'name_delete' and isinstance(b.get('key'), str) and (b.get('name') is None or isinstance(b.get('name'), str)):
             # 설정 > 가게 이름: 기억한 이름 하나(name) 또는 그 가게 통째로 지우기
             self._ledger_reply(lambda: (ledger.delete_merchant_name(b['key'], b.get('name')), {'items': ledger.inbox(user), 'names': ledger.merchant_names()})[1])
+        elif action in ('parse_test', 'parse_save'):
+            # 설정 > 알림 읽는 법: 형식 시험해 보기·저장 {template, card, skip, sample, name, id(고칠 때), reapply}
+            rid = b.get('id') if type(b.get('id')) is int else None
+            fields = {k: b.get(k) for k in ('template', 'card', 'sample')}
+            if not all(v is None or isinstance(v, str) for v in fields.values()) or not (b.get('name') is None or isinstance(b.get('name'), str)):
+                self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            elif action == 'parse_test':
+                self._ledger_reply(lambda: {'test': ledger.test_parse_rule(user, fields['template'], fields['card'], bool(b.get('skip')),
+                                                                           fields['sample'] or '', rid)})
+            else:
+                self._ledger_reply(lambda: {**ledger.save_parse_rule(user, rid, b.get('name'), fields['template'], fields['card'],
+                                                                     bool(b.get('skip')), fields['sample'] or '', b.get('reapply') is not False),
+                                            **self._parse_rules_reply(user)})
+        elif action == 'parse_toggle' and type(b.get('id')) is int:
+            self._ledger_reply(lambda: (ledger.toggle_parse_rule(b['id'], bool(b.get('enabled'))), self._parse_rules_reply(user))[1])
+        elif action == 'parse_delete' and type(b.get('id')) is int:
+            self._ledger_reply(lambda: (ledger.delete_parse_rule(b['id']), self._parse_rules_reply(user))[1])
+        elif action == 'unread_delete' and type(b.get('id')) is int:
+            self._ledger_reply(lambda: (ledger.delete_unread(user, b['id']), self._parse_rules_reply(user))[1])
         else:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
+
+    @staticmethod
+    def _parse_rules_reply(user):
+        return {'items': ledger.inbox(user), 'parse_rules': ledger.parse_rules(), 'unread': ledger.unread(user)}
 
     def _handle_ledger_export(self):
         """엑셀 받기 주소 만들기 {from, to, who(0이면 모두), type(all·expense·income)} → {url} (EXPORT_TTL 동안)"""

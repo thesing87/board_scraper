@@ -6,6 +6,7 @@
 - 날짜·시각: '11/24 21:03' (없으면 받은 때)
 - 카드: '[삼성카드]', 'KB국민카드1234', '신한카드(1234)' 같은 카드사 이름
 - 가게: 위 조각들과 이름(임*범)·할부·누적 등을 뺀 나머지에서 가장 그럴듯한 줄
+사람이 설정 > 알림 읽는 법에서 만든 형식(ledger_parse_rules, ledger.py가 넘김)이 있으면 그것을 먼저 씀 (parse_with_rule)
 """
 import re
 from datetime import date, datetime
@@ -178,10 +179,155 @@ def masked_names(text):
     return [(m.group(1), len(m.group(2)), m.group(3)) for m in MASKED_NAME_RE.finditer(text or '')]
 
 
-def parse(text, now=None):
-    """결제 알림 글 → {amount, merchant, card, used_on, time, cancel} 또는 결제 알림이 아니면 None"""
+# ---------- 사용자가 만든 알림 형식 (설정 > 알림 읽는 법, ledger.py가 DB에서 읽어 넘김) ----------
+# 형식 글: 본보기 알림에서 금액·가게 등을 {금액}·{가게}·{날짜}·{시각}·{카드}·{*}(매번 바뀜)로 바꾼 것
+#  '현대카드 임기범 님, 현대 네이버 승인 {금액}원 일시불, {날짜} {시각} {가게} 누적{*}원'
+# 나머지 글자는 '이 형식인지' 알아보는 표지: 띄어쓰기는 무시하고 숫자는 아무 숫자 (카드 번호·누적 금액은 매번 바뀜)
+TEMPLATE_TOKEN_RE = re.compile(r'\{(금액|가게|날짜|시각|카드|\*)\}')
+TEMPLATE_FIELDS = {'금액': 'amount', '가게': 'merchant', '날짜': 'date', '시각': 'time', '카드': 'card', '*': None}
+FIELD_PATTERNS = {'amount': r'\d{1,3}(?:,\d{3})+|\d+', 'date': r'\d{1,2}[/.-]\d{1,2}(?:\s*\([월화수목금토일]\))?',
+                  'time': r'\d{1,2}:\d{2}', 'merchant': r'[^\n]+?', 'card': r'[^\n]+?', None: r'[\s\S]*?'}
+TEMPLATE_MAX = 600
+RULES_TTL = 5      # 초: DB의 형식을 이만큼 기억 (바꾸면 forget_rules로 바로)
+_rules_source = None
+_rules_cache = (0.0, [])
+
+
+def _literal_regex(part):
+    """형식 글의 고정 글자 → 정규식 (띄어쓰기 무시, 숫자는 아무 숫자)"""
+    out = []
+    for m in re.finditer(r'\d+|\S', re.sub(r'\s+', '', part)):
+        out.append(r'\d+' if m.group(0).isdigit() else re.escape(m.group(0)))
+    return r'\s*'.join(out)
+
+
+def compile_template(template):
+    """형식 글 → (정규식, 고정 글자 수). 표지 글자가 너무 적으면 None"""
+    template = INVISIBLE_RE.sub('', str(template or '')).strip()[:TEMPLATE_MAX]
+    parts = TEMPLATE_TOKEN_RE.split(template)
+    pieces, seen, literal = [], set(), 0
+    for i, part in enumerate(parts):
+        if i % 2 == 0:
+            if part.strip():
+                pieces.append(_literal_regex(part))
+                literal += len(re.findall(r'[^\s\d]', part))
+            continue
+        field = TEMPLATE_FIELDS[part]
+        pattern = FIELD_PATTERNS[field]
+        if field and field not in seen:
+            seen.add(field)
+            pieces.append(f'(?P<{field}>{pattern})')
+        else:
+            pieces.append(f'(?:{pattern})')
+    if literal < 2 or not pieces:
+        return None
+    # 끝이 가게·카드·{*}면 줄 끝까지 (아니면 한 글자만 잡음)
+    tail = r'\s*(?=\n|$)' if len(parts) > 1 and not parts[-1].strip() and TEMPLATE_FIELDS[parts[-2]] in ('merchant', 'card', None) else ''
+    return re.compile(r'\s*'.join(pieces) + tail), literal
+
+
+def template_fields(template):
+    return {TEMPLATE_FIELDS[t] for t in TEMPLATE_TOKEN_RE.findall(str(template or ''))} - {None}
+
+
+def make_rule(rule):
+    """DB 줄 {id, template, card, skip, ...} → parse가 쓰는 형식 (형식 글이 틀리면 None)"""
+    compiled = compile_template(rule.get('template'))
+    if not compiled:
+        return None
+    return {**rule, 'regex': compiled[0], 'weight': compiled[1]}
+
+
+def set_rules_source(fn):
+    """사용자 형식 목록을 돌려주는 함수 (ledger.py가 DB에서 읽음)"""
+    global _rules_source
+    _rules_source = fn
+    forget_rules()
+
+
+def forget_rules():
+    global _rules_cache
+    _rules_cache = (0.0, [])
+
+
+def user_rules():
+    """켜진 사용자 형식 (구체적인 것 = 표지 글자가 많은 것 먼저)"""
+    global _rules_cache
+    import time
+    if _rules_source is None:
+        return []
+    at, rules = _rules_cache
+    if time.monotonic() - at > RULES_TTL or not at:
+        try:
+            rules = sorted(filter(None, map(make_rule, _rules_source())), key=lambda r: -r['weight'])
+        except Exception:
+            rules = []
+        _rules_cache = (time.monotonic(), rules)
+    return rules
+
+
+def _clean_text(text):
+    return INVISIBLE_RE.sub('', (text or '').replace('\r', '\n')).strip()[:2000]
+
+
+def matching_rule(text, rules=None):
+    """글에 맞는 사용자 형식 (없으면 None)"""
+    text = _clean_text(text)
+    for rule in (user_rules() if rules is None else rules):
+        if text and rule['regex'].search(text):
+            return rule
+    return None
+
+
+def _clean_piece(s):
+    return re.sub(r'\s+', ' ', s or '').strip(' -·:,.')
+
+
+def parse_with_rule(text, rule, now=None):
+    """사용자 형식으로 읽기: 맞으면 parse와 같은 dict(+ rule: 형식 id), 결제 알림이 아니라고 정한 형식이면 False, 안 맞으면 None.
+    형식에 없는 칸(카드·날짜·가게·취소)은 기본 읽기로 채움"""
     now = now or datetime.now()
-    text = INVISIBLE_RE.sub('', (text or '').replace('\r', '\n')).strip()[:2000]
+    text = _clean_text(text)
+    m = text and rule['regex'].search(text)
+    if not m:
+        return None
+    if rule.get('skip'):
+        return False
+    g = m.groupdict()
+    amount = int(g['amount'].replace(',', '')) if g.get('amount') else _amount(text)
+    if not amount:
+        return None
+    card = _clean_piece(rule.get('card'))[:20] or _clean_piece(g.get('card'))[:20] or _card(text)
+    merchant = _company(_clean_piece(g.get('merchant')))[:40] if _clean_piece(g.get('merchant')) else _merchant(text, card)
+    used_on, hhmm = _when(text, now)
+    if g.get('date'):
+        used_on = _when(re.sub(r'\s*\(.\)', '', g['date']).replace('.', '/').replace('-', '/'), now)[0]
+    if g.get('time'):
+        hhmm = _when(g['time'], now)[1]
+    return {'amount': amount, 'merchant': merchant, 'card': card, 'used_on': used_on, 'time': hhmm,
+            'cancel': bool(CANCEL_RE.search(text)), 'rule': rule.get('id')}
+
+
+def parse(text, now=None, rules=None):
+    """결제 알림 글 → {amount, merchant, card, used_on, time, cancel} 또는 결제 알림이 아니면 None.
+    사용자 형식(rules, 없으면 user_rules())에 맞으면 그것으로 먼저 읽음 (그때는 rule: 형식 id도)"""
+    now = now or datetime.now()
+    text = _clean_text(text)
+    if not text:
+        return None
+    for rule in (user_rules() if rules is None else rules):
+        got = parse_with_rule(text, rule, now)
+        if got is False:
+            return None
+        if got:
+            return got
+    return parse_default(text, now)
+
+
+def parse_default(text, now=None):
+    """기본 읽기 (코드에 정해 둔 것)"""
+    now = now or datetime.now()
+    text = _clean_text(text)
     if not text:
         return None
     amount = _amount(text)
@@ -208,8 +354,10 @@ def parse_discount(text, now=None, card_hint=''):
     '승인' 낱말이 있으면 할인이 붙은 결제 알림이라 할인 알림으로 보지 않음. 글에 카드 이름이 없고 card_hint(보낸 카드사 앱 이름)도
     없으면 아님 (정기결제의 '(-4,900원 할인)' 등)"""
     now = now or datetime.now()
-    text = INVISIBLE_RE.sub('', (text or '').replace('\r', '\n')).strip()[:2000]
+    text = _clean_text(text)
     if not text or len(re.sub(r'\s+', '', text)) > NOTICE_MAX or '(광고)' in text or '승인' in text:
+        return None
+    if matching_rule(text):     # 사용자가 형식을 정한 알림은 그 형식대로 (결제 또는 결제 아님)
         return None
     amount = 0
     m = DISCOUNT_LABEL_RE.search(text)
