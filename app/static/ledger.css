@@ -100,20 +100,6 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .ib .note { display: block; margin-top: 8px; font-size: 12px; color: var(--muted); }
 .ib .note.bad { color: var(--bad); }
 .ib .note.rec { color: #0F6E56; }
-/* AI 분류 추천 (Gemini): 보라 글씨, 아이콘은 점선 테두리 */
-.ib .note.ai { color: #534AB7; }
-.ib .note.ai i { font-style: normal; color: var(--muted); }
-.ci.ai { outline: 2px dashed #7F77DD; outline-offset: 1px; }
-/* 설정의 켜고 끄기 줄 (AI 분류 추천) */
-.tgl-row { cursor: pointer; }
-.tgl { appearance: none; -webkit-appearance: none; flex: 0 0 auto; position: relative; width: 42px; height: 24px; margin: 0; border-radius: 999px; background: #D1D5DB; cursor: pointer; transition: background .15s; }
-.tgl::after { content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .15s; }
-.tgl:checked { background: #1D9E75; }
-.tgl:checked::after { left: 21px; }
-.tgl:disabled { opacity: .5; cursor: default; }
-.ai-stat { padding: 12px 14px; font-size: 13px; line-height: 1.8; color: var(--muted); }
-.ai-stat b { color: var(--text); }
-.ai-stat .bad { color: var(--bad, #DC2626); }
 .ib .cats { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
 .ib .chip { padding: 4px 10px; font-size: 12px; }
 /* 대기함 항목 안에서 새 분류 만들기 (분류 칩 끝 '＋ 새 분류') */

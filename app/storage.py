@@ -434,22 +434,15 @@ def _create_schema(conn):
             category_id INTEGER NOT NULL REFERENCES ledger_categories(id) ON DELETE CASCADE,
             created_at  TEXT NOT NULL
         );
-        -- 가계부 AI 분류 추천 (ledger_ai.py, Gemini): 가게 글자(rule_key)마다 한 줄. 규칙·지난 기록이 없는 가게만 물어봄.
-        -- category_id가 NULL이면 Gemini도 모른다고 한 것 (분류를 새로 만들 때까지 다시 묻지 않음).
-        -- by_user: 추천과 다른 분류로 확정해 사람이 고친 답. accepted·changed: 추천대로 확정한 수·다른 분류로 바꾼 수
-        CREATE TABLE IF NOT EXISTS ledger_ai_guess (
+        -- 가게 이름 바꾸기: 대기함에서 가게 이름을 고치면 원래 알림의 가게 글자(rule_key)마다 고친 이름을 기억해 두고,
+        -- 같은 가게의 알림이 오면 고친 이름으로 바로 (가계부를 함께 쓰는 사람 모두). 원래 이름으로 되돌리면 지움
+        CREATE TABLE IF NOT EXISTS ledger_merchant_alias (
             key         TEXT PRIMARY KEY,
-            merchant    TEXT NOT NULL,
-            category_id INTEGER REFERENCES ledger_categories(id) ON DELETE SET NULL,
-            reason      TEXT NOT NULL DEFAULT '',
-            memo        TEXT NOT NULL DEFAULT '',
-            model       TEXT NOT NULL DEFAULT '',
-            by_user     INTEGER NOT NULL DEFAULT 0,
-            accepted    INTEGER NOT NULL DEFAULT 0,
-            changed     INTEGER NOT NULL DEFAULT 0,
-            asked_at    TEXT NOT NULL,
+            original    TEXT NOT NULL,
+            name        TEXT NOT NULL,
             updated_at  TEXT NOT NULL
         );
+        DROP TABLE IF EXISTS ledger_ai_guess;
 
         -- 근무표(/duty/, duty.py): 가계부 계정으로 로그인, 멤버 모두가 고침. 사람(근무표 주인)마다 날짜별 근무 하나
         CREATE TABLE IF NOT EXISTS duty_people (
