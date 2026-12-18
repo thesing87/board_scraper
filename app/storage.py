@@ -444,6 +444,7 @@ def _create_schema(conn):
             uses        INTEGER NOT NULL DEFAULT 0,
             seq         INTEGER NOT NULL DEFAULT 0,
             updated_at  TEXT NOT NULL,
+            original    TEXT NOT NULL DEFAULT '',   -- 알림에서 읽은 원래 가게 이름 (설정 > 가게 이름의 제목)
             PRIMARY KEY (key, name)
         );
         DROP TABLE IF EXISTS ledger_ai_guess;
@@ -1026,10 +1027,13 @@ def _add_missing_columns(conn):
         if name not in inbox_cols:
             conn.execute(f"ALTER TABLE ledger_inbox ADD COLUMN {name} {ddl}")
             log_msg(f"[DB] ledger_inbox.{name} 컬럼 추가")
+    if 'original' not in {row['name'] for row in conn.execute("PRAGMA table_info(ledger_merchant_names)")}:
+        conn.execute("ALTER TABLE ledger_merchant_names ADD COLUMN original TEXT NOT NULL DEFAULT ''")
+        log_msg("[DB] ledger_merchant_names.original 컬럼 추가")
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ledger_merchant_alias'").fetchone():
         # 고친 가게 이름 하나만 기억하던 표 → 여러 이름·분류를 기억하는 ledger_merchant_names로 (한 번 확정한 것으로)
-        conn.execute("""INSERT OR IGNORE INTO ledger_merchant_names(key, name, uses, seq, updated_at)
-                        SELECT key, name, 1, rowid, updated_at FROM ledger_merchant_alias""")
+        conn.execute("""INSERT OR IGNORE INTO ledger_merchant_names(key, name, uses, seq, updated_at, original)
+                        SELECT key, name, 1, rowid, updated_at, original FROM ledger_merchant_alias""")
         conn.execute("DROP TABLE ledger_merchant_alias")
         log_msg("[DB] ledger_merchant_alias → ledger_merchant_names")
     if 'kind' not in {row['name'] for row in conn.execute("PRAGMA table_info(ledger_categories)")}:

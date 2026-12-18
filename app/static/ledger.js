@@ -1605,13 +1605,14 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const seq = ++ibSeq;
         const { status, data } = await get('/api/ledger/inbox');
         if (status !== 200 || !ibAccept(seq)) return;
-        st.inbox = data.items; st.rules = data.rules; st.hook = data.hook; st.hookBase = data.hook_base; st.discarded = data.discarded || [];
+        st.inbox = data.items; st.rules = data.rules; st.names = data.names || []; st.hook = data.hook; st.hookBase = data.hook_base; st.discarded = data.discarded || [];
         renderApp(data.app);
         renderInbox(); renderAuto();
     }
     function applyInbox(data) {
         if (data.items) st.inbox = data.items;
         if (data.rules) st.rules = data.rules;
+        if (data.names) st.names = data.names;
         if (data.discarded) st.discarded = data.discarded;
         renderInbox(); renderAuto();
     }
@@ -2111,7 +2112,41 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             return `<div class="set-row rule"><span class="n">${esc(r.pattern)}</span><span class="rc" style="color:${chipFg(c.color)}">${esc(iconOf(c))} ${esc(c.name)}</span>
                 <button type="button" class="x" data-rule-del="${r.id}" aria-label="'${esc(r.pattern)}' 규칙 지우기">✕</button></div>`;
         }).join('') : '<p class="none">아직 없어요 · 확인할 결제에서 "○○는 늘 ○○"로도 만들어요</p>';
+        renderNames();
     }
+    // 설정 > 가게 이름: 대기함에서 고친 가게 이름을 가게(알림의 원래 이름)별로. 이름마다 분류·확정 횟수·✕, 제목 옆 '모두 지우기'
+    function renderNames() {
+        const gs = st.names || [];
+        $('row-names').textContent = gs.length || '';
+        $('names-list').innerHTML = gs.length ? gs.map((g, gi) => `<div class="nm-g">
+            <div class="nm-h"><span class="t">${esc(g.original)}</span><button type="button" class="link-btn" data-nm-all="${gi}">모두 지우기</button></div>
+            <div class="set-grp">${g.names.map((n, ni) => {
+                const c = n.category_id != null ? catOf(n.category_id) : null, has = c && c.id != null;
+                return `<div class="set-row rule nm"><span class="n">${esc(n.name)}${n.original ? ' <i>(원래)</i>' : ''}</span>
+                    <span class="rc"${has ? ` style="color:${chipFg(c.color)}"` : ''}>${has ? `${esc(iconOf(c))} ${esc(c.name)}` : '분류 없음'}</span>
+                    <span class="cnt">${n.uses}번</span>
+                    <button type="button" class="x" data-nm-del="${gi}:${ni}" aria-label="'${esc(n.name)}' 지우기">✕</button></div>`;
+            }).join('')}</div></div>`).join('')
+            : '<div class="set-grp"><p class="none">아직 없어요 · 확인할 결제에서 가게 이름을 고치면 여기에 생겨요</p></div>';
+    }
+    $('names-list').addEventListener('click', async e => {
+        const one = e.target.closest('[data-nm-del]'), all = e.target.closest('[data-nm-all]');
+        if (!one && !all) return;
+        let body;
+        if (one) {
+            const [gi, ni] = one.dataset.nmDel.split(':').map(Number), g = st.names[gi], n = g && g.names[ni];
+            if (!n) return;
+            body = { action: 'name_delete', key: g.key, name: n.name };
+        } else {
+            const g = st.names[Number(all.dataset.nmAll)];
+            if (!g || !window.confirm(`'${g.original}'의 기억한 이름을 모두 지울까요?`)) return;
+            body = { action: 'name_delete', key: g.key };
+        }
+        $('names-msg').textContent = '';
+        const { status, data } = await post('/api/ledger/rule', body);
+        if (status !== 200) { $('names-msg').textContent = msgOf(data); return; }
+        applyInbox(data); renderNames();
+    });
     $('hook-create').addEventListener('click', async () => {
         if (st.hook && !window.confirm('새로 만들면 지금 연결 주소는 더 못 써요. 휴대폰 설정도 새 주소로 바꿔야 해요. 만들까요?')) return;
         const { status, data } = await post('/api/ledger/hook-key', { action: 'create' });
@@ -2290,7 +2325,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     // 설정 (머리줄 '설정' → 같은 페이지의 #settings): 목록(휴대폰 연결 · 가게 규칙 · 버린 알림 · 분류 · 함께 쓰는 사람 · 전체 설정),
     // 줄을 누르면 그 페이지(#settings/hook 등). 주소에 한 칸씩 넣어 두므로 ←·브라우저·앱의 뒤로가기로 목록, 다시 메인
     // ==========================================
-    const SET_TITLES = { hook: '휴대폰 연결', rules: '가게 규칙', trash: '버린 알림', repeat: '반복 결제', cats: '분류', users: '함께 쓰는 사람' };
+    const SET_TITLES = { hook: '휴대폰 연결', rules: '가게 규칙', names: '가게 이름', trash: '버린 알림', repeat: '반복 결제', cats: '분류', users: '함께 쓰는 사람' };
     function renderSetTabs() {
         const admin = !!(st.me && st.me.admin);
         if (!SET_TITLES[st.setTab] || (!admin && st.setTab === 'users')) st.setTab = null;

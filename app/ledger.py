@@ -797,22 +797,27 @@ def _name_options(conn, original):
     return [{**n, 'original': n['name'] == original} for n in names[:NAMES_MAX]]
 
 
-def _remember_name(conn, original, name, category_id, confirmed=False, skip_id=None):
+def _remember_name(conn, original, name, category_id, confirmed=False, skip_id=None, replaced=None):
     """original 가게를 name(분류 category_id)으로 쓴 것을 기억. confirmed면 확정한 횟수도 하나 더.
     바꾼 적 없는 가게를 원래 이름으로 쓴 것은 적지 않음. 그 뒤 대기 중인 같은 가게 결제(skip_id 빼고) 중
-    미리 넣은 이름 그대로인 것은 새로 가장 많이 쓴 이름·분류로"""
+    미리 넣은 이름 그대로인 것은 새로 가장 많이 쓴 이름·분류로.
+    replaced: 이번에 고치기 전의 이름 — 한 번도 확정하지 않은 이름을 원래 이름으로 되돌린 것이면 그 이름은 잊음"""
     from ledger_parse import rule_key
     key = rule_key(original)
     if not key or not name:
         return
     before = _names(conn, key)
-    if name == original and not any(n['name'] != original for n in before):
+    if name == original and replaced and replaced != original:
+        conn.execute("DELETE FROM ledger_merchant_names WHERE key = ? AND name = ? AND uses = 0", (key, replaced))
+        if not any(rule_key(r['name']) != key for r in conn.execute("SELECT name FROM ledger_merchant_names WHERE key = ?", (key,))):
+            conn.execute("DELETE FROM ledger_merchant_names WHERE key = ?", (key,))    # 고친 이름이 남지 않으면 원래 이름 줄도
+    if name == original and not any(n['name'] != original for n in _names(conn, key)):
         return
     seq = conn.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM ledger_merchant_names").fetchone()[0]
-    conn.execute("""INSERT INTO ledger_merchant_names(key, name, category_id, uses, seq, updated_at) VALUES(?, ?, ?, ?, ?, ?)
+    conn.execute("""INSERT INTO ledger_merchant_names(key, name, category_id, uses, seq, updated_at, original) VALUES(?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(key, name) DO UPDATE SET category_id = COALESCE(excluded.category_id, category_id),
-                    uses = uses + excluded.uses, seq = excluded.seq, updated_at = excluded.updated_at""",
-                 (key, name, category_id, 1 if confirmed else 0, seq, _now()))
+                    uses = uses + excluded.uses, seq = excluded.seq, updated_at = excluded.updated_at, original = excluded.original""",
+                 (key, name, category_id, 1 if confirmed else 0, seq, _now(), original))
     old_name, old_cat = (before[0]['name'], before[0]['category_id']) if before else (original, None)
     new_name, new_cat = _auto(conn, original)
     if (new_name, new_cat) == (old_name, old_cat):
@@ -825,6 +830,40 @@ def _remember_name(conn, original, name, category_id, confirmed=False, skip_id=N
         if not r['is_cancel'] and new_cat is not None and (cat is None or cat == old_cat):
             cat = new_cat
         conn.execute("UPDATE ledger_inbox SET merchant = ?, category_id = ? WHERE id = ?", (new_name, cat, r['id']))
+
+
+def merchant_names():
+    """설정 > 가게 이름: 기억한 이름을 가게별로 [{key, original, names: [{name, category_id, uses, original}]}] (가게 이름 순,
+    이름은 많이 확정한 순). 원래 이름은 알림에서 읽은 것 (예전에 기억한 것은 없을 수 있어 그때는 원래 이름 줄이나 가게 글자)"""
+    from ledger_parse import rule_key
+    with _db() as conn:
+        keys = {}
+        for r in conn.execute("SELECT key, name, original FROM ledger_merchant_names ORDER BY seq"):
+            keys.setdefault(r['key'], '')
+            if r['original'] or rule_key(r['name']) == r['key']:
+                keys[r['key']] = r['original'] or r['name']
+        out = []
+        for key, original in keys.items():
+            original = original or key
+            out.append({'key': key, 'original': original,
+                        'names': [{**n, 'original': n['name'] == original or rule_key(n['name']) == key} for n in _names(conn, key)]})
+    return sorted(out, key=lambda g: g['original'].casefold())
+
+
+def delete_merchant_name(key, name=None):
+    """기억한 이름 지우기 (name이 없으면 그 가게 통째로). 고친 이름이 남지 않으면 원래 이름 줄도 지움.
+    대기함에 이미 들어온 결제는 그대로"""
+    from ledger_parse import rule_key
+    key = str(key or '')
+    with _db() as conn, conn:
+        if name is None:
+            gone = conn.execute("DELETE FROM ledger_merchant_names WHERE key = ?", (key,)).rowcount
+        else:
+            gone = conn.execute("DELETE FROM ledger_merchant_names WHERE key = ? AND name = ?", (key, str(name))).rowcount
+            if not any(rule_key(r['name']) != key for r in conn.execute("SELECT name FROM ledger_merchant_names WHERE key = ?", (key,))):
+                conn.execute("DELETE FROM ledger_merchant_names WHERE key = ?", (key,))
+        if not gone:
+            raise LedgerError('없는 가게 이름이에요.')
 
 
 def _store_notice(conn, user_id, text, parsed, source='', merged_into=None):
@@ -1209,7 +1248,7 @@ def update_item(user, item_id, category_id=None, amount=None, merchant=None, use
                      (amount, merchant, used_on, category_id, item_id))
         if merchant != row['merchant'] or (category_id != row['category_id'] and not row['is_cancel']):
             # 다음에 같은 가게 알림이 오면 고친 이름·분류로 (바꾼 적 없는 가게는 이름을 고쳤을 때만 적음)
-            _remember_name(conn, _original_merchant(conn, row), merchant, category_id, skip_id=item_id)
+            _remember_name(conn, _original_merchant(conn, row), merchant, category_id, skip_id=item_id, replaced=row['merchant'])
         cards.sync_user(conn, user['id'])
 
 
