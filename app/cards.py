@@ -10,7 +10,9 @@
 - 실적 기간: 매달 start_day일부터 한 달. basis 'prev'(전월 실적: 이번 기간 실적이 다음 달 혜택) · 'this'(이번 달 실적)
 - 실적 목표: 한 카드에 실적 구간 tiers [{amount, note}]와 혜택 benefits [{name, icon, min, shops, rate, fixed, limit}]를 함께 둠.
   목표 금액은 구간 금액과 혜택마다 필요한 실적을 모두 모은 것 (예전 mode 'amount'·'benefit' 칸은 남아 있지만 쓰지 않음)
-- 혜택의 할인 가게: 가게 이름에 든 글자(shops) 또는 모든 가게(all, 실적에서 뺄 가게·직접 뺀 결제는 할인도 안 셈)
+- 혜택의 할인 가게: 가게 이름에 든 글자(shops) 또는 모든 가게(all). 직접 뺀 결제·실적에서 뺄 가게 결제는 어느 혜택이든 할인도 안 셈
+  (그 결제에 온 카드사 할인 알림도, perf_dropped·counted_notices). 다만 뺄 가게가 할인 가게 혜택의 가게와 겹치면 그 혜택 할인은 셈
+  ('혜택 가게는 실적에서 빼기'를 뺄 가게로 적어 둔 카드), '할인받은 결제 빼기'로 빠진 결제도 그대로 할인을 셈
 - 혜택의 최소 결제금액 (min_pay, 0이면 없음): 결제 한 번이 이보다 적으면 그 혜택의 할인으로 세지 않음 (어림·월 한도·
   '할인받은 결제 빼기' 모두). 카드사 할인 알림이 온 결제는 실제로 받은 할인이라 그대로 셈. 결제 목록에는 below_min.
   저장값이 아니라 볼 때마다 결제 기록으로 다시 세므로 조건을 바꾸면 지난 기간도 바로 다시 계산됨
@@ -240,15 +242,41 @@ def _pay_enough(benefit, pay):
 
 
 def _benefit_hit(card, benefit, pay):
-    """그 혜택의 할인을 받는 결제인지. 모든 가게 혜택은 실적에서 뺄 가게(excludes)와 직접 뺀 결제만 빼고 모두.
+    """그 혜택의 할인을 받는 결제인지. 실적에서 빠진 결제(perf_dropped)는 어느 혜택이든 아님, 모든 가게 혜택은 그 밖에 모두.
     최소 결제금액(min_pay)보다 적은 결제는 아님"""
-    if not _pay_enough(benefit, pay):
+    if not _pay_enough(benefit, pay) or perf_dropped(card, pay):
         return False
     if not benefit.get('all'):
         return _shop_hit(pay['merchant'], benefit.get('shops', []))
+    # 모든 가게 혜택은 뺄 가게를 늘 뺌 (혜택 가게와 겹친 뺄 가게는 그 가게 혜택으로만 셈)
+    return pay['excluded'] is not None or not _shop_hit(pay['merchant'], card['excludes'])
+
+
+def _drop_shop(card, merchant):
+    """실적에서 뺄 가게(excludes)라 할인도 안 세는 이용처인지. 할인 가게를 정한 혜택의 가게와 겹치면 아님
+    ('스타벅스 할인은 실적에서 빼기'처럼 혜택 가게를 뺄 가게에 넣어 둔 카드는 할인을 그대로 셈)"""
+    return _shop_hit(merchant, card['excludes']) and not any(
+        not b.get('all') and _shop_hit(merchant, b.get('shops', [])) for b in card['benefits'])
+
+
+def perf_dropped(card, pay):
+    """실적에서 빠져 할인도 세지 않는 결제인지: 직접 뺀 결제, 또는 직접 넣지 않았고 혜택 가게가 아닌 뺄 가게 결제(_drop_shop).
+    '할인받은 결제 빼기'로 빠진 결제는 할인을 받아서 빠진 것이라 아님"""
     if pay['excluded'] is not None:
-        return not pay['excluded']
-    return not _shop_hit(pay['merchant'], card['excludes'])
+        return bool(pay['excluded'])
+    return _drop_shop(card, pay['merchant'])
+
+
+def counted_notices(card, pays):
+    """할인으로 세는 카드사 할인 알림: 실적에서 빠진 결제(perf_dropped)에 온 알림과, 맞는 결제가 없는데 이용처가
+    실적에서 뺄 가게인 알림은 뺌. pays는 이 카드에 붙은 결제"""
+    notices = card.get('notices', [])
+    matched = pay_notices(card, pays)
+    by = {p['id']: p for p in pays}
+    got = {n['id'] for n in matched.values()}
+    drop = {n['id'] for i, n in matched.items() if perf_dropped(card, by[i])}
+    drop |= {n['id'] for n in notices if n['id'] not in got and _drop_shop(card, n['merchant'])}
+    return [n for n in notices if n['id'] not in drop]
 
 
 def _same_benefit(a, b):
@@ -396,6 +424,7 @@ def _over_limit_ids(card, pays, month):
     else:
         active_perf = perf_of(card, pays, month, over_limit=False)[2]
     key = _ev_key
+    period_notices = _period_pays(card, counted_notices(card, pays), month)
     full, after_over = {}, set()
     for _, b, active in _steps(card, active_perf, always):
         if b.get('all') or not b.get('shops'):
@@ -406,7 +435,7 @@ def _over_limit_ids(card, pays, month):
         mine_over = set()
         if b.get('limit') and active:
             dm = discount_manual_of(card, month, b['name'])
-            notices = [n for n in _period_pays(card, card.get('notices', []), month)
+            notices = [n for n in period_notices
                        if _shop_hit(n['merchant'], b['shops']) and not (dm and (n['created_at'] or '') <= dm['set_at'])]
             total, fixed_left, used = (dm['amount'] if dm else 0), bool(b.get('fixed')) and not notices, set()
             events = [('pay', p) for p in mine if _benefit_hit(card, b, p) and not in_manual(dm, p)]
@@ -608,7 +637,7 @@ def summary(card, pays, month, today):
     # 할인 알림을 혜택 묶음에: 가게를 정한 혜택 먼저, 없으면 모든 가게 혜택, 그래도 없으면 기타 할인
     notices = {}
     other = []
-    for n in _period_pays(card, card.get('notices', []), month):
+    for n in _period_pays(card, counted_notices(card, pays), month):
         pay = {'merchant': n['merchant'], 'excluded': None}
         gi = next((k for all_shops in (False, True) for k, g in enumerate(groups)
                    if any(bool(benefits[i].get('all')) == all_shops and _benefit_hit(card, benefits[i], pay) for i in g)), None)
@@ -768,7 +797,7 @@ def _why_no_discount(card, bens, pay, min_pay):
     if not shop and not alls:
         return {'why': 'not_shop', 'value': None}
     cands = shop + [b for b in alls if _benefit_hit(card, {**b, 'min_pay': 0}, pay)]
-    if not cands:
+    if perf_dropped(card, pay) or not cands:
         return {'why': 'excluded', 'value': None}
     live = [b for b in cands if b['shown'] and b['active']]
     if not live:
@@ -851,7 +880,8 @@ def state(user, month=None):
         man = manual_of(c, m)
         over = _over_limit_ids(c, by_card[c['id']], m)
         mine = _period_pays(c, by_card[c['id']], m)
-        notice_of = pay_notices(c, mine)
+        # 실적에서 빠진 결제에 온 할인 알림은 그 결제의 할인으로도 안 보임 (counted_notices)
+        notice_of = {i: n for i, n in pay_notices(c, mine).items() if not perf_dropped(c, next(p for p in mine if p['id'] == i))}
         disc = {i: n['amount'] for i, n in notice_of.items()}
         early = set()
         est = pay_estimates(c, s, mine, disc, early)
