@@ -275,15 +275,15 @@
 
 ## 빌드 (Windows)
 
-정식 릴리즈는 **집 노트북**과 **회사 PC** 두 곳에서 함. 구성은 같고 드라이브만 다름 (안드로이드 스튜디오 없이).
+정식 릴리즈는 **집 노트북**·**회사 PC**·**MainPC**에서 함. 구성은 같고 드라이브만 다름 (안드로이드 스튜디오 없이).
 
-| | 집 노트북 | 회사 PC |
-|---|---|---|
-| 도구·키 폴더 | `D:\android` | `C:\android` |
-| JDK 17 | `D:\android\jdk17` | `C:\android\jdk17` |
-| Gradle 8.7 | `D:\android\gradle-8.7` | `C:\android\gradle-8.7` |
-| SDK 34 | `D:\android\sdk` | `C:\android\sdk` |
-| 원래 서명 키 | `D:\android\keys` | `C:\android\keys` |
+| | 집 노트북 | 회사 PC | MainPC |
+|---|---|---|---|
+| 도구·키 폴더 | `D:\android` | `C:\android` | `E:\android` |
+| JDK 17 | `D:\android\jdk17` | `C:\android\jdk17` | `E:\android\jdk17` |
+| Gradle 8.7 | `D:\android\gradle-8.7` | `C:\android\gradle-8.7` | `E:\android\gradle-8.7` |
+| SDK 34 | `D:\android\sdk` | `C:\android\sdk` | `E:\android\sdk` |
+| 원래 서명 키 | `D:\android\keys` | `C:\android\keys` | `E:\android\keys` (다른 PC에서 복사) |
 
 ### 처음 한 번 (PC마다)
 
@@ -292,14 +292,16 @@
 1. `<폴더>\keys\keystore.properties`를 이 폴더(`android/ledger-notify`)에 복사하고 `storeFile`을 그 PC 경로로 고침
    - 집 노트북: `storeFile=D:/android/keys/ledger-notify.jks`
    - 회사 PC: `storeFile=C:/android/keys/ledger-notify.jks`
+   - MainPC: `storeFile=E:/android/keys/ledger-notify.jks`
 2. Firebase 설정: `<폴더>\keys\google-services.json`을 `app\google-services.json`으로 복사 (근무표 변경 알림)
 3. `local.properties`에 `sdk.dir`
    - 집 노트북: `sdk.dir=D\:/android/sdk`
    - 회사 PC: `sdk.dir=C\:/android/sdk`
+   - MainPC: `sdk.dir=E\:/android/sdk`
 
 ### 릴리즈 빌드
 
-회사 PC 기준. 집 노트북에서는 `C:`를 `D:`로 바꿔서 실행.
+회사 PC 기준. 집 노트북에서는 `C:`를 `D:`로, MainPC에서는 `E:`로 바꿔서 실행.
 
 ```powershell
 $env:JAVA_HOME = 'C:\android\jdk17'
@@ -309,11 +311,11 @@ C:\android\sdk\build-tools\34.0.0\apksigner.bat verify --print-certs app\build\o
 # → CN=Ledger Notify, 인증서 SHA-256 ddb6e2c7a013a2c3e4ee8b2b7e169eb3a74768e16a1029c1aef612222918eea8 이어야 덮어 설치됨
 ```
 
-### 두 곳에서 번갈아 릴리즈할 때
+### 여러 PC에서 번갈아 릴리즈할 때
 
-- 빌드 전에 `git pull`로 최신 코드를 받음 (두 PC가 같은 코드로 빌드하도록)
+- 빌드 전에 `git pull`로 최신 코드를 받음 (모든 PC가 같은 코드로 빌드하도록)
 - 새 버전을 낼 때는 `app/build.gradle`의 `versionCode`를 올리고 **바로 커밋·push** — 다른 PC에서 같은 번호를 다시 쓰지 않게. 번호가 같거나 낮으면 휴대폰에 덮어 설치되지 않음
-- 두 곳의 키 파일은 **같은 파일**이어야 함 (인증서 지문이 위와 같은지 확인). 키를 잃어버리면 앱을 지우고 다시 설치(설정도 다시)해야 하니 두 곳 중 한 곳에 늘 백업이 있게 둘 것
+- 모든 PC의 키 파일은 **같은 파일**이어야 함 (인증서 지문이 위와 같은지 확인). 키를 잃어버리면 앱을 지우고 다시 설치(설정도 다시)해야 하니 적어도 한 곳에 늘 백업이 있게 둘 것
 - 만든 APK는 서버 배포(`deploy\deploy.ps1`) 때 함께 올라감 (위 '배포' 참고). 웹으로 올릴 때는 전체 설정 > 앱 파일에서
 
 ### 시험 앱 (qa 빌드, 정식 키가 없을 때)
