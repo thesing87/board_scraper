@@ -167,7 +167,7 @@ def _target(conn, user_id):
 
 
 def approve(user_id):
-    """가계부에서 허락: 가계부 가족이 쓰는 기능(가계부·카드·근무표·메모·인테리어·홈)도 함께 켜요"""
+    """가계부에서 허락: 가계부 가족이 쓰는 기능(가계부·카드·근무표·메모·인테리어·홈·게임)도 함께 켜요"""
     with _db() as conn, conn:
         _target(conn, user_id)
         conn.execute("UPDATE ledger_users SET status = 'approved', approved_at = ? WHERE id = ?", (_now(), user_id))

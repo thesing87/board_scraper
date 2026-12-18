@@ -62,8 +62,8 @@ assert rows['newbie']['status'] == 'pending'
 
 people = accounts.people()
 by_login = {p['login_id']: p for p in people['pending'] + people['members']}
-# 허락받은 가족 계정만 YeYe홈 기능, 게시판 회원은 모두 꺼짐 (볼 게시판은 그대로, 없는 게시판은 뺌)
-assert by_login['엄마']['features'] == ['yeye', 'ledger', 'card', 'duty', 'memo', 'interior']
+# 허락받은 가족 계정만 YeYe홈 기능(게임 포함, family_games), 게시판 회원은 모두 꺼짐 (볼 게시판은 그대로, 없는 게시판은 뺌)
+assert by_login['엄마']['features'] == ['yeye', 'ledger', 'card', 'duty', 'memo', 'interior', 'games']
 assert by_login['guest1']['features'] == list(accounts.FAMILY_FEATURES)
 assert by_login['기다림']['features'] == []
 assert by_login['momboard']['features'] == [] and by_login['momboard']['groups'] == [g_car]
@@ -144,7 +144,7 @@ accounts.merge(src, mom)
 people = accounts.people()
 by_login = {p['login_id']: p for p in people['pending'] + people['members']}
 assert 'momboard' not in by_login
-assert by_login['엄마']['features'] == ['board', 'memes', 'yeye', 'ledger', 'card', 'duty', 'memo', 'interior']
+assert by_login['엄마']['features'] == ['board', 'memes', 'yeye', 'ledger', 'card', 'duty', 'memo', 'interior', 'games']
 assert by_login['엄마']['groups'] == [g_car]
 print('MERGE OK')
 

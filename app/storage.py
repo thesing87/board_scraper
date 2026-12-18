@@ -1435,6 +1435,9 @@ def init_db():
                 migrate_accounts(conn)
                 # 원래 관리자 계정(관리자 암호로 로그인하던 줄)과 OWNER_LOGIN_ID 계정을 하나로 (한 번)
                 merge_owner(conn, OWNER_LOGIN_ID)
+                # 가족 계정에 빠졌던 게임 기능 켜기 (한 번)
+                from accounts import family_games
+                family_games(conn)
                 # 주식·유지비 저장 조건을 회원마다 따로 (예전 것은 원래 관리자 것으로)
                 _split_stocks_by_user(conn)
                 # 카드 실적: 처음 한 번 지금 대기함의 결제를 옮겨 둠 (cards.py는 이 모듈을 써서 여기서 불러옴)

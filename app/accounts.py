@@ -55,7 +55,7 @@ FEATURES = [
 ]
 FEATURE_KEYS = tuple(k for k, _, _ in FEATURES)
 # 계정을 합칠 때 이미 가계부를 쓰던 가족 계정에 켜 두는 기능 (휴대폰 앱이 멈추지 않게)
-FAMILY_FEATURES = ('yeye', 'ledger', 'card', 'duty', 'memo', 'interior')
+FAMILY_FEATURES = ('yeye', 'ledger', 'card', 'duty', 'memo', 'interior', 'games')
 
 
 class AccountError(ValueError):
@@ -463,6 +463,21 @@ def merge_owner(conn, owner_login_id):
         log_msg(f"[계정] {owner_login_id} 계정이 없어 원래 관리자 아이디만 {owner_login_id}로 정함. "
                 "비밀번호는 NAS에서 owner_password.py로 정해 주세요", "WARN")
     _set_meta(conn, 'owner_merged', 1)
+
+
+def family_games(conn):
+    """한 번만: 계정을 합칠 때 가족 계정에 켜 둔 기능(FAMILY_FEATURES)에 게임이 빠져 있었어요.
+    YeYe홈(yeye)을 쓰는 허락된 회원 모두에게 게임을 켜 줘요 (앱의 게임 탭이 403으로 막히지 않게). conn은 트랜잭션 안에서 불러요"""
+    if _get_meta(conn, 'family_games'):
+        return
+    from config import log_msg
+    added = conn.execute("""INSERT OR IGNORE INTO user_features(user_id, feature)
+                            SELECT u.id, 'games' FROM ledger_users u
+                            WHERE u.is_admin = 0 AND u.status = 'approved'
+                              AND EXISTS (SELECT 1 FROM user_features f WHERE f.user_id = u.id AND f.feature = 'yeye')""").rowcount
+    if added:
+        log_msg(f"[계정] 가족 계정 {added}명에게 게임 기능을 켬")
+    _set_meta(conn, 'family_games', 1)
 
 
 # ==========================================

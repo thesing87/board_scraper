@@ -65,6 +65,8 @@ import java.io.File;
  * 탭을 길게 누르거나 더보기 판의 '탭 편집'·홈 › 설정(LedgerApp.editTabs)에서 고르고 순서를 바꿈 (TabEditor). 1.54~1.57의 '카드 탭 보이기'는 없앰
  * 1.30부터: 페이지 맨 위에서 아래로 끌어 놓으면 그 탭을 새로 읽음. 손가락을 댈 때 페이지의 window.appGesture(x, y)에 물어 봄
  * (창이 열렸거나 안쪽 스크롤 칸이 내려가 있으면 하지 않음). 1.30~1.49의 좌우로 밀어 탭 넘기기는 1.50에서 뺌
+ * 1.61부터: 로그인해야 여는 화면(게임 등)이 사이트 로그인 창(/board/?next=탭 페이지)으로 보내면 막지 않고 그 탭 안에서 엶 (loginFor).
+ * 로그인하면 로그인 창이 원래 화면으로 돌려보냄
  */
 public class MainActivity extends Activity implements Updater.Host {
     private static final int PICK_FILE = 1, PICK_PHOTO = 2;
@@ -1140,6 +1142,20 @@ public class MainActivity extends Activity implements Updater.Host {
         return -1;
     }
 
+    /** 사이트 로그인 창(/board/)인데 로그인하면 돌아갈 곳(next)이 이 앱의 탭 페이지인지 (1.61부터) */
+    private static boolean loginFor(Uri u) {
+        String path = u.getPath() == null ? "" : u.getPath();
+        if (!path.equals("/board/") && !path.equals("/board")) return false;
+        String next;
+        try {
+            next = u.getQueryParameter("next");
+        } catch (UnsupportedOperationException e) {
+            return false;
+        }
+        if (next == null || !next.startsWith("/") || next.startsWith("//")) return false;
+        return tabOf(Uri.parse(next)) >= 0;
+    }
+
     private void openOutside(Uri u) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, u));
@@ -1159,6 +1175,8 @@ public class MainActivity extends Activity implements Updater.Host {
             int target = tabOf(u);
             if (target < 0) {
                 if ((u.getPath() == null ? "" : u.getPath()).startsWith("/api/ledger/")) return false;
+                // 로그인해야 여는 화면(게임 등)이 보낸 로그인 창 (/board/?next=그 화면): 그 탭 안에서 열고, 로그인하면 원래 화면으로
+                if (loginFor(u)) return false;
                 // 앱에서는 홈·가계부·카드·근무표·메모·인테리어·주식·노래·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
                 toast("앱에서는 가계부·카드·근무표·메모·인테리어·주식·노래·게임만 볼 수 있어요");
                 return true;

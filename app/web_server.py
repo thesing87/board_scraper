@@ -167,7 +167,7 @@ FEATURE_DENIED_PAGE = """<!DOCTYPE html>
 .box{background:#fff;border-radius:14px;padding:28px 26px;max-width:340px;text-align:center;box-shadow:0 2px 12px rgba(0,0,0,.08)}
 h1{font-size:18px;margin:0 0 10px}p{margin:0 0 18px;color:#57606a;line-height:1.5}a{display:inline-block;padding:9px 16px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none}
 @media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}.box{background:#161b22}p{color:#9198a1}}</style></head>
-<body><div class="box"><h1>관리자가 이 기능을 허락하지 않았어요</h1><p>관리자가 허락하면 보여요.</p><a href="/">대시보드로</a></div></body></html>
+<body><div class="box"><h1>관리자가 이 기능을 허락하지 않았어요</h1><p>관리자에게 켜 달라고 하면 보여요.</p><a href="__BACK_HREF__">__BACK_LABEL__</a></div></body></html>
 """
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
@@ -511,6 +511,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                    cache_control='no-store, no-cache, must-revalidate, max-age=0', etag=None, gzipped=None):
         """etag가 있으면 브라우저가 가진 것과 비교해 같을 때 본문 없이 304. gzipped는 미리 압축해 둔 본문(화면 파일)"""
         extra_headers = dict(extra_headers or {})
+        # 가계부 로그인만 있던 기기에 빠진 게시판 쿠키를 채움 (_ledger_user). 이 요청에서만 쓰고 비움 (연결을 다시 쓰는 다음 요청에 넘어가지 않게)
+        refill, self._refill_cookie = getattr(self, '_refill_cookie', None), None
+        if refill and 'Set-Cookie' not in extra_headers:
+            extra_headers['Set-Cookie'] = refill
         if etag:
             extra_headers['ETag'] = etag
             if _etag_matches(self.headers, etag):
@@ -697,10 +701,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _send_denied_page(self):
         """기능을 받지 못한 화면: 대시보드로 돌아가는 안내"""
-        body = FEATURE_DENIED_PAGE.encode('utf-8')
+        # 휴대폰 앱(웹뷰 이름에 LedgerNotifyApp/)은 대시보드를 열지 않으므로 홈 탭으로
+        in_app = 'LedgerNotifyApp/' in (self.headers.get('User-Agent') or '')
+        href, label = ('/yeye/', '홈으로') if in_app else ('/', '대시보드로')
+        body = FEATURE_DENIED_PAGE.replace('__BACK_HREF__', href).replace('__BACK_LABEL__', label).encode('utf-8')
         self._send_body(403, body, 'text/html; charset=utf-8')
 
     def do_GET(self):
+        self._refill_cookie = None
         parsed = urlparse(self.path)
         pure_path = parsed.path
         query = parse_qs(parsed.query)
@@ -1084,6 +1092,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     }
 
     def do_POST(self):
+        self._refill_cookie = None
         pure_path = self.path.split('?')[0]
         log_msg(f"[API] POST {pure_path} ({client_ip(self.client_address[0], self.headers)})", "DEBUG")
         # 휴대폰(매크로드로이드 등)이 보내는 결제 알림: 본문이 JSON이 아닐 수 있어 따로 받음
@@ -1930,7 +1939,17 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if need and not user['admin'] and not any(f in user['features'] for f in need):
             self._send_json(403, False, FEATURE_DENIED)
             return None
+        self._sync_board_cookie()
         return user
+
+    def _sync_board_cookie(self):
+        """계정을 합치기 전에 가계부(앱)로 로그인한 기기는 가계부 쿠키(/api/ledger/에만 붙음)만 있어서
+        로그인해야 여는 화면(게임 등, SITE_LOCKED_PAGES)이 로그인 창으로 보냄. 게시판 쿠키가 없거나 지난 것이면
+        같은 로그인 값으로 채워 줌 (다른 사람으로 살아 있는 게시판 쿠키는 건드리지 않음)"""
+        token, board = self._ledger_token(), self._board_cookie_value()
+        if board == token or accounts.user_for_token(board):
+            return
+        self._refill_cookie = self._board_cookie(token, self.BOARD_COOKIE_AGE)
 
     def _ledger_reply(self, fn):
         """ledger 함수를 부르고 거절 이유(LedgerError)는 400으로"""
