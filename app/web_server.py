@@ -1955,7 +1955,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         elif pure_path == '/api/ledger/state':
             self._send_data(200, {'user': user, **ledger.state(query.get('month', [''])[0], query.get('from', [''])[0], query.get('to', [''])[0])})
         elif pure_path == '/api/ledger/inbox':
-            self._send_data(200, {'items': ledger.inbox(user), 'rules': ledger.rules(), 'discarded': ledger.discarded(user), 'hook': ledger.hook_info(user),
+            self._send_data(200, {'items': ledger.inbox(user), 'rules': ledger.rules(), 'names': ledger.merchant_names(), 'discarded': ledger.discarded(user), 'hook': ledger.hook_info(user),
                                   'hook_base': self._site_base() + self.LEDGER_HOOK_PREFIX, 'app': ledger_app.info()})
         elif pure_path == '/api/ledger/app':
             # 앱이 연결 주소 없이 가계부 로그인만으로 새 버전을 확인할 때
@@ -2367,7 +2367,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         b, action, item = self._body, self._body.get('action'), self._body.get('id')
         view = b.get('view') if isinstance(b.get('view'), dict) else None
         def done(extra=None):
-            out = {**(extra or {}), 'items': ledger.inbox(user), 'rules': ledger.rules()}
+            out = {**(extra or {}), 'items': ledger.inbox(user), 'rules': ledger.rules(), 'names': ledger.merchant_names()}
             if action in ('discard', 'restore', 'send'):
                 out['discarded'] = ledger.discarded(user)
             if view is not None and action in ('confirm', 'confirm_all'):
@@ -2401,7 +2401,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
 
     def _handle_ledger_rule(self):
-        """가게 이름 규칙 {action: add|delete, pattern, category_id, id} (로그인한 사람 누구나)"""
+        """가게 이름 규칙 {action: add|delete, pattern, category_id, id}, 기억한 가게 이름 지우기 {action: name_delete, key, name} (로그인한 사람 누구나)"""
         user = self._ledger_user()
         if not user:
             return
@@ -2410,6 +2410,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._ledger_reply(lambda: (ledger.add_rule(b.get('pattern'), b.get('category_id')), {'items': ledger.inbox(user), 'rules': ledger.rules()})[1])
         elif action == 'delete' and type(b.get('id')) is int:
             self._ledger_reply(lambda: (ledger.delete_rule(b['id']), {'rules': ledger.rules()})[1])
+        elif action == 'name_delete' and isinstance(b.get('key'), str) and (b.get('name') is None or isinstance(b.get('name'), str)):
+            # 설정 > 가게 이름: 기억한 이름 하나(name) 또는 그 가게 통째로 지우기
+            self._ledger_reply(lambda: (ledger.delete_merchant_name(b['key'], b.get('name')), {'items': ledger.inbox(user), 'names': ledger.merchant_names()})[1])
         else:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
 

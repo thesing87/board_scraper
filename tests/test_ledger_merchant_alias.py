@@ -140,4 +140,27 @@ with _db() as conn:
 assert ledger.receive_hook(key, notice(12000, '이마트 성수점')) == 'saved'
 assert by_amount(12000)['merchant'] == '장보기'
 
+# 설정 > 가게 이름: 가게별 목록 (원래 이름 제목, 많이 확정한 순), 하나 지우기·통째로 지우기
+groups = {g['original']: g for g in ledger.merchant_names()}
+assert set(groups) == {'우아한형제들', 'GS25 역삼점', '카페온화', '이마트 성수점'}, list(groups)
+woo = groups['우아한형제들']
+assert [(n['name'], n['uses'], n['original']) for n in woo['names']] == [
+    ('우아한형제들', 3, True), ('배민커피', 2, False), ('배달의민족', 2, False)], woo['names']
+assert groups['카페온화']['names'][0]['category_id'] == cats['카페']
+ledger.delete_merchant_name(woo['key'], '배민커피')
+assert [n['name'] for n in {g['original']: g for g in ledger.merchant_names()}['우아한형제들']['names']] == ['우아한형제들', '배달의민족']
+# 고친 이름이 모두 없어지면 원래 이름 줄도 지워 가게가 목록에서 빠짐
+ledger.delete_merchant_name(woo['key'], '배달의민족')
+assert '우아한형제들' not in {g['original'] for g in ledger.merchant_names()}
+cafe = {g['original']: g for g in ledger.merchant_names()}['카페온화']
+ledger.delete_merchant_name(cafe['key'])
+assert '카페온화' not in {g['original'] for g in ledger.merchant_names()}
+assert ledger.receive_hook(key, notice(5300, '카페온화')) == 'saved'
+assert by_amount(5300)['merchant'] == '카페온화'      # 지운 뒤로는 바꾸지 않음
+try:
+    ledger.delete_merchant_name(cafe['key'])
+    raise AssertionError('없는 가게를 지움')
+except ledger.LedgerError:
+    pass
+
 print('OK')

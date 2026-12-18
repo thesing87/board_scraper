@@ -154,6 +154,14 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .steps code { background: var(--soft); padding: 0 4px; border-radius: 4px; }
 .rule .rc { font-size: 13px; font-weight: 600; white-space: nowrap; }
 .rule .x { width: 30px; height: 30px; padding: 0; border: 0; background: none; color: var(--faint); font-size: 14px; }
+/* 설정 > 가게 이름: 가게별 묶음 */
+.nm-g + .nm-g { margin-top: 14px; }
+.nm-h { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 6px; }
+.nm-h .t { font-size: 13px; font-weight: 700; color: var(--text); }
+.nm-h .link-btn { font-size: 12px; color: var(--bad); }
+.nm .n i { font-style: normal; color: var(--faint); font-size: 12px; }
+.nm .rc.none, .nm .rc:not([style]) { color: var(--faint); font-weight: 400; }
+.nm .cnt { min-width: 34px; text-align: right; font-size: 12px; color: var(--muted); }
 .rule-add { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 14px; }
 .rule-add input { flex: 1; min-width: 0; height: 36px; border: 0; padding: 0; font-size: 14px; }
 .rule-add input:focus { outline: 0; }
