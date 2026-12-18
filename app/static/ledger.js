@@ -2166,6 +2166,26 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     const PR_PAT = { amount: '\\d{1,3}(?:,\\d{3})+|\\d+', date: '\\d{1,2}[/.-]\\d{1,2}(?:\\s*\\([월화수목금토일]\\))?', time: '\\d{1,2}:\\d{2}',
         merchant: '[^\\n]+?', card: '[^\\n]+?', vary: '[\\s\\S]*?' };
     st.parseRules = []; st.unread = []; st.pr = null; st.pd = null; st.parseSettings = null;
+    // 알림 읽는 법 안의 화면(형식 만들기·기본 읽기·목록 하나)도 주소 한 칸씩 (#settings/parse 그대로, state.prView):
+    // ←·앱·브라우저의 뒤로가기가 한 칸 위 화면으로 (전체 설정으로 빠지지 않게)
+    function prPush(view) {
+        const s = history.state || {};
+        history.pushState({ ...s, navDepth: (s.navDepth || 0) + 1, ledgerSettings: 1, ledgerSet: (s.ledgerSet || 0) + 1, prView: view }, '', '#settings/parse');
+    }
+    // 안쪽 화면을 닫음: 주소 칸을 쌓았으면 뒤로 (popstate가 화면을 맞춤), 아니면 fallback으로 바로
+    function prLeave(fallback) {
+        if ((history.state || {}).prView) { history.back(); return; }
+        fallback(); prRender(); window.scrollTo(0, 0);
+    }
+    // 뒤로가기로 온 알림 읽는 법 화면
+    function prFromHistory() {
+        const v = (history.state || {}).prView || '';
+        if (!v) { st.pr = null; st.pd = null; }
+        else if (v === 'def') { st.pr = null; st.pd = { view: 'home' }; }
+        else if (v.startsWith('list:')) { st.pr = null; if (!st.pd || st.pd.key !== v.slice(5)) pdOpen(v.slice(5), false); }
+        else if (v === 'edit' && !st.pr) st.pd = null;
+        prRender(); window.scrollTo(0, 0);
+    }
     const prText = t => String(t || '').replace(/\r/g, '\n').replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim();
     // 알림 글 → 낱말 (띄어쓰기·숫자 덩어리·나머지 글자로 나눔: '누적404,790원' → 누적 · 404,790 · 원)
     function prTokens(text) {
@@ -2249,6 +2269,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     // 편집 열기: rule(고칠 형식, 없으면 새로), sample·merchant(본보기 알림·지금 읽은 가게)
     function prStart(rule, sample, merchant, src) {
         st.pd = null;
+        if ((history.state || {}).prView !== 'edit') prPush('edit');
         st.pr = { rule: rule || null, id: rule ? rule.id : null, src: src || (sample ? 'given' : 'inbox'), sample: '', tokens: [], role: 'amount', tpl: null, test: null };
         $('pr-name').value = rule ? rule.name : ''; $('pr-card').value = rule ? rule.card : ''; $('pr-skip').checked = !!(rule && rule.skip);
         $('pr-reapply').checked = true; $('pr-msg').textContent = ''; $('pr-paste').value = '';
@@ -2364,7 +2385,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     $('pr-tpl').addEventListener('input', () => { if (!st.pr) return; st.pr.tpl = $('pr-tpl').value; st.pr.test = null; $('pr-save').disabled = !st.pr.tpl.trim(); prTestSoon(); });
     $('pr-skip').addEventListener('change', () => { if (st.pr) { st.pr.test = null; prRenderTest(); prTestSoon(); } });
     $('pr-card').addEventListener('input', () => { if (st.pr) prTestSoon(); });
-    $('pr-cancel').addEventListener('click', () => { st.pr = null; prRender(); window.scrollTo(0, 0); });
+    $('pr-cancel').addEventListener('click', () => prLeave(() => { st.pr = null; }));
     $('pr-save').addEventListener('click', async () => {
         const pr = st.pr;
         if (!pr) return;
@@ -2374,8 +2395,8 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             card: $('pr-card').value, skip: $('pr-skip').checked, sample: pr.sample, reapply: $('pr-reapply').checked });
         $('pr-save').disabled = false;
         if (status !== 200) { $('pr-msg').textContent = msgOf(data); return; }
-        st.pr = null;
         applyInbox(data);
+        prLeave(() => { st.pr = null; });
         const done = [data.reread ? `확인할 결제 ${data.reread}개를 다시 읽었어요` : '', data.added ? `읽지 못한 알림 ${data.added}개를 확인할 결제에 넣었어요` : ''].filter(Boolean);
         $('pr-home-msg').className = 'msg ok';
         $('pr-home-msg').textContent = ['저장했어요', ...done].join(' · ');
@@ -2458,24 +2479,25 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         pd.test = status === 200 ? data.test : { error: msgOf(data) };
         pdRender();
     }
-    function pdOpen(key) {
+    function pdOpen(key, push = true) {
         const ps = st.parseSettings;
         if (key === ps.max.key) st.pd = { view: 'list', key, value: ps.max.value, add: [], remove: [], test: null };
         else { const l = pdList(key); st.pd = { view: 'list', key, add: [...l.add], remove: [...l.remove], test: null }; }
         $('pl-msg').textContent = ''; $('pl-word').value = '';
+        if (push) prPush(`list:${key}`);
         prRender(); pdTestSoon(); window.scrollTo(0, 0);
     }
     async function pdPost(body, okMsg) {
         const { status, data } = await post('/api/ledger/rule', body);
         if (status !== 200) return msgOf(data);
-        st.pd = { view: 'home' };
         applyInbox(data);
+        if (st.pd && st.pd.view === 'list') prLeave(() => { st.pd = { view: 'home' }; });
         $('pd-msg').className = 'msg ok'; $('pd-msg').textContent = okMsg;
         window.scrollTo(0, 0);
         return '';
     }
-    $('pr-def-open').addEventListener('click', () => { st.pd = { view: 'home' }; $('pd-msg').textContent = ''; prRender(); window.scrollTo(0, 0); });
-    $('pd-back').addEventListener('click', () => { st.pd = null; prRender(); window.scrollTo(0, 0); });
+    $('pr-def-open').addEventListener('click', () => { st.pd = { view: 'home' }; $('pd-msg').textContent = ''; prPush('def'); prRender(); window.scrollTo(0, 0); });
+    $('pd-back').addEventListener('click', () => prLeave(() => { st.pd = null; }));
     $('pd-lists').addEventListener('click', e => { const b = e.target.closest('[data-pd-list]'); if (b) pdOpen(b.dataset.pdList); });
     $('pd-flags').addEventListener('change', async e => {
         const f = e.target.closest('[data-pd-flag]');
@@ -2508,7 +2530,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     $('pl-add-btn').addEventListener('click', pdAddWord);
     $('pl-word').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pdAddWord(); } });
     $('pl-max').addEventListener('input', () => { if (st.pd) { st.pd.value = Number($('pl-max').value); st.pd.test = null; pdTestSoon(); } });
-    $('pl-cancel').addEventListener('click', () => { st.pd = { view: 'home' }; prRender(); window.scrollTo(0, 0); });
+    $('pl-cancel').addEventListener('click', () => prLeave(() => { st.pd = { view: 'home' }; }));
     $('pl-save').addEventListener('click', async () => {
         $('pl-msg').textContent = '';
         const err = await pdPost({ action: 'setting_save', key: st.pd.key, value: pdValue() }, '저장했어요');
@@ -2775,6 +2797,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const on = location.hash.startsWith('#settings');
         st.setTab = on ? location.hash.split('/')[1] || null : null;
         showSettings(on);
+        if (st.setTab === 'parse') prFromHistory();
     });
     $('set-open').addEventListener('click', () => {
         // 허락을 기다리는 사람이 있으면 그 페이지부터
