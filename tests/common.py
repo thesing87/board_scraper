@@ -17,6 +17,47 @@ LIVE_URL = 'https://thesing87.synology.me'   # 서버의 DDNS_URL과 같은 곳 
 if APP_DIR not in sys.path:
     sys.path.insert(0, APP_DIR)
 
+
+def _exact_viewport():
+    """화면 테스트가 정한 크기(--window-size, set_window_size)를 페이지 안쪽 크기(innerWidth·innerHeight)로 정확히 맞춤.
+    크롬 155까지 헤드리스 창은 창 크기 = 페이지 크기였지만, 158부터는 보통 창처럼 창 너비가 534보다 좁아지지 않고
+    (페이지 너비 최소 512) 창 테두리 몫(약 154px)이 높이에서 빠져, 휴대폰 크기(390×844, 360×640) 검사가 엉뚱한 크기로 돌았음.
+    그래서 창 크기를 바꿀 때마다 개발자 도구의 화면 크기 흉내(Emulation.setDeviceMetricsOverride)로 페이지 크기를 고정함.
+    배율(deviceScaleFactor 0 = 그대로)·터치(mobile False)는 건드리지 않음. 모든 화면 테스트가 크롬을 띄우기 전에 이 파일을 불러오므로 여기서 한 번 감쌈.
+    실제 창도 테두리 몫만큼 키움: 흉내 낸 크기가 실제 창 안쪽보다 크면 그 아래(창 밖) 단추를 누른 클릭이 사라짐"""
+    try:
+        from selenium.webdriver.chrome.webdriver import WebDriver
+    except ImportError:
+        return
+    if getattr(WebDriver, '_exact_viewport', False):
+        return
+    original_init, original_set = WebDriver.__init__, WebDriver.set_window_size
+
+    def set_viewport(driver, width, height, handle='current'):
+        width, height = int(width), int(height)
+        dx, dy = driver._window_frame
+        original_set(driver, width + dx, height + dy, handle)
+        driver.execute_cdp_cmd('Emulation.setDeviceMetricsOverride',
+                               {'width': width, 'height': height, 'deviceScaleFactor': 0, 'mobile': False})
+
+    def __init__(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        # 창 테두리 몫 (크롬 155까지 헤드리스는 0, 158은 약 22×154). 흉내를 켜기 전에 한 번 잼
+        self._window_frame = tuple(max(0, v) for v in self.execute_script(
+            'return [outerWidth - innerWidth, outerHeight - innerHeight]'))
+        options = kwargs.get('options') or next((a for a in args if hasattr(a, 'arguments')), None)
+        size = next((a.split('=', 1)[1] for a in getattr(options, 'arguments', []) if a.startswith('--window-size=')), None)
+        if size:
+            set_viewport(self, *size.split(','))
+
+    def set_window_size(self, width, height, windowHandle='current'):
+        set_viewport(self, width, height, windowHandle)
+
+    WebDriver.__init__, WebDriver.set_window_size, WebDriver._exact_viewport = __init__, set_window_size, True
+
+
+_exact_viewport()
+
 def shot_dir(name):
     path = os.path.join(TESTS_DIR, '_shots', name)
     os.makedirs(path, exist_ok=True)
