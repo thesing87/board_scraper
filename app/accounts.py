@@ -30,7 +30,8 @@ TEMP_PASSWORD_LEN = 8
 PBKDF2_ROUNDS = 120_000
 TOKEN_MAX = 200
 
-# 관리자가 회원에게 켜 줄 수 있는 기능 (화면 순서).
+# 관리자가 회원에게 켜 줄 수 있는 기능 (화면 순서). 위쪽 바로가기 메뉴(static/nav.js ITEMS)와 같은 순서·묶음으로 둬요
+# (메뉴를 바꾸면 여기도). NAS 상태는 메뉴에 없고 대시보드 카드로만 보여 사이트 줄 맨 끝에 둬요.
 # 주식·노래·충전기는 회원마다 자기 것만 (주식 종목·추이·알림, 녹음, 등록한 충전기), NAS 상태는 모두 같은 화면이에요
 FEATURES = [
     ('board', '게시판·인기글', 'site'),
@@ -38,12 +39,11 @@ FEATURES = [
     ('apt', '실거래가', 'site'),
     ('ev', '유지비', 'site'),
     ('charger', '충전기', 'site'),
-    ('nas', 'NAS 상태', 'site'),
-    ('stats', '통계', 'site'),
-    ('games', '게임', 'site'),
     ('comics', '만화', 'site'),
     ('videos', '동영상', 'site'),
-    ('yeye', 'YeYe홈 홈', 'yeye'),
+    ('stats', '통계', 'site'),
+    ('nas', 'NAS 상태(대시보드)', 'site'),
+    ('yeye', '홈', 'yeye'),
     ('stocks', '주식', 'yeye'),
     ('ledger', '가계부', 'yeye'),
     ('card', '카드', 'yeye'),
@@ -51,6 +51,7 @@ FEATURES = [
     ('memo', '메모', 'yeye'),
     ('interior', '인테리어', 'yeye'),
     ('karaoke', '노래', 'yeye'),
+    ('games', '게임', 'yeye'),
 ]
 FEATURE_KEYS = tuple(k for k, _, _ in FEATURES)
 # 계정을 합칠 때 이미 가계부를 쓰던 가족 계정에 켜 두는 기능 (휴대폰 앱이 멈추지 않게)
