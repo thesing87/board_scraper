@@ -55,9 +55,106 @@ WHERE_RE = re.compile(r'([^\n]+?)에서\s*(?:[\d,]+\s*원[이을]?\s*)?(?:결제
 WHERE_CUT_RE = re.compile(r'[,.!]|[\d,]+\s*원\S*|하여|해서')
 COMPANY_RE = re.compile(r'^\s*(?:\(주\)|㈜|주식회사)\s*|\s*(?:\(주\)|㈜|주식회사)\s*$')
 
+# ---------- 기본 읽기 설정 (설정 > 알림 읽는 법 > 기본 읽기): 위 낱말 목록·특수 읽기를 사람이 고침 ----------
+# 코드의 기본값은 그대로 두고 더한 것·뺀 것만 저장 (ledger.py가 DB에서 읽어 넘김). 아무것도 안 고치면 위 값 그대로
+NOISE_WORDS = ('승인', '결제', '사용', '입출금', '출금', '취소', '환불', '체크', '일시불', '이용', '안내', '알림', '완료', '해외', '국내',
+               '온라인', '체크카드', '신용카드', 'Web발신', '신용', '금액')
+LABEL_WORDS = ('사용처', '이용처', '가맹점명', '가맹점', '상호명', '상호')
+NOT_CANCEL = ('취소할', '취소해', '취소하', '취소 수수료', '취소 가능', '취소 규정', '취소 기한', '취소 시',
+              '환불 없이', '환불 불가', '환불 규정', '환불 가능')
+# 낱말 목록: key → (제목, 설명, 기본값)
+SETTING_LISTS = {
+    'cards': ('카드사 이름', '알림에서 이 이름(+카드·페이·뱅크)을 찾아 카드로 적어요', tuple(CARD_NAMES)),
+    'pay_words': ('결제 낱말', '이 중 하나는 있어야 결제 알림으로 봐요', PAY_WORDS),
+    'not_notice': ('결제 알림 아닌 표현', '이 표현이 들어간 알림은 금액·결제 낱말이 있어도 결제 알림으로 보지 않아요', NOT_NOTICE_WORDS),
+    'not_pay_before': ('금액 앞에 오면 결제 금액 아님', "금액 바로 앞에 이 낱말이 있으면 그 금액은 건너뛰어요 (누적 사용액 등)", NOT_PAY_BEFORE),
+    'labels': ('가게 이름표', "'사용처 : 스타벅스'처럼 이 낱말 뒤를 가게로 읽어요", LABEL_WORDS),
+    'noise': ('가게 이름에서 지울 낱말', '가게를 찾을 때 이 낱말은 가게 이름이 아니라고 보고 지워요', NOISE_WORDS),
+    'not_cancel': ('취소 아닌 안내', "'취소·환불'로 시작하는 이 표현은 결제 취소가 아니에요 (띄어쓰기 무시)", NOT_CANCEL),
+}
+# 특수 읽기: key → (제목, 기본)
+SETTING_FLAGS = {
+    'hyundai': ('현대카드: 날짜·시각 뒤 ~ 누적 앞이 가게', True),
+    'label': ("'사용처: OO' 이름표 뒤가 가게", True),
+    'where': ("'OO에서 결제' 앞이 가게 (페이 알림)", True),
+    'skip_bill': ('카드 대금 출금·입금 알림은 넘기기', True),
+}
+SETTING_MAX = ('notice_max', '카드 알림 최대 길이', '띄어쓰기를 빼고 이보다 길면 혜택·예약 안내문으로 봐요', NOTICE_MAX, 50, 2000)
+SETTING_WORD_MAX = 30       # 낱말 하나 글자 수
+SETTING_ADD_MAX = 50        # 목록마다 더할 수 있는 낱말 수
+SETTINGS_TTL = 5
+_settings_source = None
+_config_cache = (0.0, None)
 
-def _card(text):
-    for name in CARD_NAMES:
+
+class Config:
+    """기본 읽기에 쓰는 값들 (기본 + 고친 것)"""
+    def __init__(self, overrides=None):
+        o = overrides or {}
+        self.lists = {}
+        for key, (_, _, default) in SETTING_LISTS.items():
+            v = o.get(key) if isinstance(o.get(key), dict) else {}
+            remove = set(v.get('remove') or [])
+            self.lists[key] = [w for w in default if w not in remove] + [w for w in (v.get('add') or []) if w not in default]
+        self.flags = {k: (o[k] if isinstance(o.get(k), bool) else d) for k, (_, d) in SETTING_FLAGS.items()}
+        m = o.get(SETTING_MAX[0])
+        self.notice_max = m if type(m) is int else NOTICE_MAX
+        L = self.lists
+        self.cards, self.pay_words, self.not_notice, self.not_pay_before = L['cards'], tuple(L['pay_words']), L['not_notice'], L['not_pay_before']
+        self.card_word_re = re.compile(r'(?:' + '|'.join(map(re.escape, self.cards)) + r')\s*카드') if self.cards else None
+        labels = sorted(L['labels'], key=len, reverse=True)
+        self.label_re = re.compile(r'(?:' + '|'.join(map(re.escape, labels)) + r')\s*[:：]?\s*([^\n]+)') if labels else None
+        noise = '|'.join(map(re.escape, L['noise']))
+        self.noise_re = re.compile(
+            r'\[[^\]]*\]|\([^)]*\d[^)]*\)' + (f'|(?:{noise})' if noise else '') +
+            r'|\d+\s*개월|할부\s*\d*\s*(?:개월)?|누적\S*\s*[\d,]*\s*원?|잔액\s*[\d,]+\s*원?|한도\s*[\d,]+\s*원?|[￦₩]?\s*[\d,]+\s*원|[￦₩]'
+            r'|자동\s*(?:결제|납부|이체)|가족\s*카드'
+            r'|\d{1,2}[/.-]\d{1,2}(?:\s*\([월화수목금토일]\))?(?:\s*접수)?|\d{1,2}:\d{2}|[가-힣]\*[가-힣*]*\s*님?'
+            r'|(?<![가-힣])[가-힣]{2,4}\s*님(?![가-힣])|님')
+        # 취소: '취소'·'환불' 뒤에 '취소 아닌 안내'의 나머지가 오면 취소가 아님 ('취소 시'처럼 한 글자로 끝나는 것은 낱말 끝까지)
+        rests = {'취소': [], '환불': []}
+        for phrase in L['not_cancel']:
+            for word in rests:
+                if phrase.startswith(word) and phrase[len(word):].strip():
+                    rest = re.sub(r'\s+', '', phrase[len(word):])
+                    rests[word].append(r'\s*'.join(map(re.escape, rest)) + (r'\b' if rest == '시' else ''))
+        self.cancel_re = re.compile('|'.join(word + (f"(?!\\s*(?:{'|'.join(r)}))" if r else '') for word, r in rests.items()))
+
+
+def set_settings_source(fn):
+    """기본 읽기 고친 것 {key: 값}을 돌려주는 함수 (ledger.py가 DB에서 읽음)"""
+    global _settings_source
+    _settings_source = fn
+    forget_settings()
+
+
+def forget_settings():
+    global _config_cache
+    _config_cache = (0.0, None)
+
+
+DEFAULT_CONFIG = Config()
+
+
+def config():
+    """지금 기본 읽기 값 (고친 것이 없으면 DEFAULT_CONFIG)"""
+    global _config_cache
+    import time
+    if _settings_source is None:
+        return DEFAULT_CONFIG
+    at, c = _config_cache
+    if c is None or time.monotonic() - at > SETTINGS_TTL:
+        try:
+            o = _settings_source()
+            c = Config(o) if o else DEFAULT_CONFIG
+        except Exception:
+            c = DEFAULT_CONFIG
+        _config_cache = (time.monotonic(), c)
+    return c
+
+
+def _card(text, c=None):
+    for name in (c or config()).cards:
         for m in re.finditer(re.escape(name) + r'\s*(?:카드|체크카드|페이|뱅크)?', text):
             if name in CARD_STRICT and m.group(0) == name and not CARD_AFTER_RE.match(text, m.end()):
                 continue
@@ -66,11 +163,12 @@ def _card(text):
     return ''
 
 
-def _amount(text):
+def _amount(text, c=None):
+    not_before = (c or config()).not_pay_before
     for m in AMOUNT_RE.finditer(text):
         before = text[max(0, m.start() - 6):m.start()]
         # '누적이용금액 998,812원'처럼 낱말이 길어도 누적, '(-4,900원 할인)'은 할인 ('(결제취소) -39,500원'은 결제 금액)
-        if any(w in before for w in NOT_PAY_BEFORE) or re.search(r'누적\S*\s*$', text[max(0, m.start() - 12):m.start()]) \
+        if any(w in before for w in not_before) or re.search(r'누적\S*\s*$', text[max(0, m.start() - 12):m.start()]) \
                 or re.search(r'\(\s*-\s*$', before):
             continue
         # 처음 나온 결제 금액이 0원이면 낸 돈이 없음 (할인으로 0원인 정기결제)
@@ -78,18 +176,21 @@ def _amount(text):
     return None
 
 
-def _not_payment(text, cancel=False):
+def _not_payment(text, cancel=False, c=None):
     """금액·결제 낱말이 있어도 결제 알림이 아닌 글"""
-    if len(re.sub(r'\s+', '', text)) > NOTICE_MAX or any(w in text for w in NOT_NOTICE_WORDS):
+    c = c or config()
+    if len(re.sub(r'\s+', '', text)) > c.notice_max or any(w in text for w in c.not_notice):
         return True
+    if not c.flags['skip_bill']:
+        return False
     # 계좌 알림의 '입출금(1234)'·'입출금 알림'은 들어온 돈인지 나간 돈인지 알려 주지 않음
-    words = [w for w in PAY_WORDS if w in text.replace('입출금', '')]
+    words = [w for w in c.pay_words if w in text.replace('입출금', '')]
     # 입금 알림 (결제 낱말 없이 '입금')
     if '입금' in text and not words:
         return True
     # 계좌에서 카드사로 나간 돈 = 카드 대금 (결제마다 이미 알림이 옴).
     # 결제 낱말 없이 '취소'만 있는 카드사 알림('[삼성카드]1655취소 11/20 쿠팡 -22,800원', 카톡 알림톡)은 카드 대금이 아니라 결제 취소
-    if words in ([], ['출금']) and not (cancel and not words) and re.search(r'(?:' + '|'.join(map(re.escape, CARD_NAMES)) + r')\s*카드', text):
+    if words in ([], ['출금']) and not (cancel and not words) and c.card_word_re and c.card_word_re.search(text):
         return True
     return False
 
@@ -128,24 +229,25 @@ def _company(name):
     return rest if len(rest) >= 2 else name
 
 
-def _merchant(text, card):
-    if card == '현대카드':
+def _merchant(text, card, c=None):
+    c = c or config()
+    if c.flags['hyundai'] and card == '현대카드':
         m = HYUNDAI_RE.search(text)
         name = m and re.sub(r'\s+', ' ', m.group(1)).strip(' -·:,.')
         if name and len(re.findall(r'[가-힣A-Za-z]', name)) >= 2:
             return _company(name)[:40]
     # 이름표가 붙었거나 'OO에서 결제'면 그 자리를 그대로 (군더더기를 지우다 '사용처'의 '사용'까지 지우던 것)
-    for regex in (LABEL_RE, WHERE_RE):
-        m = regex.search(text)
+    for regex in ((c.label_re if c.flags['label'] else None), (WHERE_RE if c.flags['where'] else None)):
+        m = regex and regex.search(text)
         if m:
-            name = m.group(1) if regex is LABEL_RE else WHERE_CUT_RE.split(m.group(1))[-1]
+            name = m.group(1) if regex is not WHERE_RE else WHERE_CUT_RE.split(m.group(1))[-1]
             name = re.sub(r'\s+', ' ', name).strip(' -·:,.')
             if len(re.findall(r'[가-힣A-Za-z]', name)) >= 2:
                 return _company(name)[:40]
-    return _company(_merchant_pieces(text, card) or card)
+    return _company(_merchant_pieces(text, card, c) or card)
 
 
-def _merchant_pieces(text, card):
+def _merchant_pieces(text, card, c=None):
     # 줄·세로줄·앞뒤가 띄어진 ' / '로 나눔 ('11/25' 같은 날짜의 '/'는 그대로). 계좌 번호는 미리 지움
     text = ACCOUNT_RE.sub(' ', text)
     pieces = [p.strip() for p in re.split(r'[\n|│]+|\s/\s', text) if p.strip()]
@@ -159,7 +261,7 @@ def _merchant_pieces(text, card):
                           ' ', rest)
         # '[삼성카드]1655취소'의 카드 번호 네 자리 (금액 '5600원'은 그대로)
         rest = re.sub(r'(\[[^\]]*\])\s*\d{4}(?![\d,]|\s*원)', r'\1 ', rest)
-        rest = NOISE_RE.sub(' ', rest)
+        rest = (c or config()).noise_re.sub(' ', rest)
         rest = re.sub(r'\(\s*\)', ' ', rest)   # '(일시불)'에서 낱말만 빠지고 남은 괄호
         rest = re.sub(r'\s+', ' ', rest).strip(' -·:,')
         if rest and not re.fullmatch(r'[\d\s*,.()-]+', rest):
@@ -283,7 +385,7 @@ def _clean_piece(s):
     return re.sub(r'\s+', ' ', s or '').strip(' -·:,.')
 
 
-def parse_with_rule(text, rule, now=None):
+def parse_with_rule(text, rule, now=None, c=None):
     """사용자 형식으로 읽기: 맞으면 parse와 같은 dict(+ rule: 형식 id), 결제 알림이 아니라고 정한 형식이면 False, 안 맞으면 None.
     형식에 없는 칸(카드·날짜·가게·취소)은 기본 읽기로 채움"""
     now = now or datetime.now()
@@ -294,49 +396,52 @@ def parse_with_rule(text, rule, now=None):
     if rule.get('skip'):
         return False
     g = m.groupdict()
-    amount = int(g['amount'].replace(',', '')) if g.get('amount') else _amount(text)
+    c = c or config()
+    amount = int(g['amount'].replace(',', '')) if g.get('amount') else _amount(text, c)
     if not amount:
         return None
-    card = _clean_piece(rule.get('card'))[:20] or _clean_piece(g.get('card'))[:20] or _card(text)
-    merchant = _company(_clean_piece(g.get('merchant')))[:40] if _clean_piece(g.get('merchant')) else _merchant(text, card)
+    card = _clean_piece(rule.get('card'))[:20] or _clean_piece(g.get('card'))[:20] or _card(text, c)
+    merchant = _company(_clean_piece(g.get('merchant')))[:40] if _clean_piece(g.get('merchant')) else _merchant(text, card, c)
     used_on, hhmm = _when(text, now)
     if g.get('date'):
         used_on = _when(re.sub(r'\s*\(.\)', '', g['date']).replace('.', '/').replace('-', '/'), now)[0]
     if g.get('time'):
         hhmm = _when(g['time'], now)[1]
     return {'amount': amount, 'merchant': merchant, 'card': card, 'used_on': used_on, 'time': hhmm,
-            'cancel': bool(CANCEL_RE.search(text)), 'rule': rule.get('id')}
+            'cancel': bool(c.cancel_re.search(text)), 'rule': rule.get('id')}
 
 
-def parse(text, now=None, rules=None):
+def parse(text, now=None, rules=None, c=None):
     """결제 알림 글 → {amount, merchant, card, used_on, time, cancel} 또는 결제 알림이 아니면 None.
-    사용자 형식(rules, 없으면 user_rules())에 맞으면 그것으로 먼저 읽음 (그때는 rule: 형식 id도)"""
+    사용자 형식(rules, 없으면 user_rules())에 맞으면 그것으로 먼저 읽음 (그때는 rule: 형식 id도).
+    c: 기본 읽기 값 (Config, 없으면 config() — 설정에서 고친 것)"""
     now = now or datetime.now()
     text = _clean_text(text)
     if not text:
         return None
     for rule in (user_rules() if rules is None else rules):
-        got = parse_with_rule(text, rule, now)
+        got = parse_with_rule(text, rule, now, c)
         if got is False:
             return None
         if got:
             return got
-    return parse_default(text, now)
+    return parse_default(text, now, c)
 
 
-def parse_default(text, now=None):
-    """기본 읽기 (코드에 정해 둔 것)"""
+def parse_default(text, now=None, c=None):
+    """기본 읽기 (코드의 낱말 목록 + 설정 > 기본 읽기에서 고친 것)"""
     now = now or datetime.now()
+    c = c or config()
     text = _clean_text(text)
     if not text:
         return None
-    amount = _amount(text)
-    cancel = bool(CANCEL_RE.search(text))
-    if not amount or not (cancel or any(w in text for w in PAY_WORDS)) or _not_payment(text, cancel):
+    amount = _amount(text, c)
+    cancel = bool(c.cancel_re.search(text))
+    if not amount or not (cancel or any(w in text for w in c.pay_words)) or _not_payment(text, cancel, c):
         return None
-    card = _card(text)
+    card = _card(text, c)
     used_on, hhmm = _when(text, now)
-    return {'amount': amount, 'merchant': _merchant(text, card), 'card': card, 'used_on': used_on, 'time': hhmm,
+    return {'amount': amount, 'merchant': _merchant(text, card, c), 'card': card, 'used_on': used_on, 'time': hhmm,
             'cancel': cancel}
 
 
@@ -355,7 +460,8 @@ def parse_discount(text, now=None, card_hint=''):
     없으면 아님 (정기결제의 '(-4,900원 할인)' 등)"""
     now = now or datetime.now()
     text = _clean_text(text)
-    if not text or len(re.sub(r'\s+', '', text)) > NOTICE_MAX or '(광고)' in text or '승인' in text:
+    c = config()
+    if not text or len(re.sub(r'\s+', '', text)) > c.notice_max or '(광고)' in text or '승인' in text:
         return None
     if matching_rule(text):     # 사용자가 형식을 정한 알림은 그 형식대로 (결제 또는 결제 아님)
         return None
@@ -371,7 +477,7 @@ def parse_discount(text, now=None, card_hint=''):
     if not amount or not card:
         return None
     p = PAY_AMOUNT_RE.search(text)
-    label = LABEL_RE.search(text)
+    label = (c.label_re or LABEL_RE).search(text)
     merchant = _company(re.sub(r'\s+', ' ', label.group(1)).strip(' -·:,.'))[:40] if label else ''
     # 받은 할인이면 어디서(이용처) 얼마(결제금액)를 썼는지가 함께 옴. 둘 다 없거나 쿠폰 안내면 혜택 광고로 봄
     if not (merchant or p) or '쿠폰' in text:

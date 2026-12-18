@@ -1348,6 +1348,123 @@ def delete_parse_rule(rule_id):
     forget_rules()
 
 
+# ---------- 기본 읽기 고치기: ledger_parse의 낱말 목록·특수 읽기를 사람이 고침 (고친 것만 저장, 모두 함께 씀) ----------
+def _load_parse_settings():
+    """고친 것 {key: 값} (ledger_parse.config가 부름)"""
+    with _db() as conn:
+        out = {}
+        for r in conn.execute("SELECT key, value FROM ledger_parse_settings"):
+            try:
+                out[r['key']] = json.loads(r['value'])
+            except ValueError:
+                pass
+        return out
+
+
+def parse_settings():
+    """설정 > 기본 읽기: {lists: [{key, title, desc, defaults, add, remove, count}], flags: [{key, title, on, default}],
+    max: {key, title, desc, default, value, min, max}, changed: 고친 항목 수}"""
+    from ledger_parse import SETTING_LISTS, SETTING_FLAGS, SETTING_MAX
+    o = _load_parse_settings()
+    lists = []
+    for key, (title, desc, default) in SETTING_LISTS.items():
+        v = o.get(key) if isinstance(o.get(key), dict) else {}
+        add, remove = [w for w in v.get('add') or [] if w not in default], [w for w in v.get('remove') or [] if w in default]
+        lists.append({'key': key, 'title': title, 'desc': desc, 'defaults': list(default), 'add': add, 'remove': remove,
+                      'count': len(default) - len(remove) + len(add)})
+    flags = [{'key': k, 'title': t, 'default': d, 'on': o[k] if isinstance(o.get(k), bool) else d} for k, (t, d) in SETTING_FLAGS.items()]
+    key, title, desc, default, lo, hi = SETTING_MAX
+    value = o[key] if type(o.get(key)) is int else default
+    changed = sum(bool(x['add'] or x['remove']) for x in lists) + sum(f['on'] != f['default'] for f in flags) + (value != default)
+    return {'lists': lists, 'flags': flags, 'changed': changed,
+            'max': {'key': key, 'title': title, 'desc': desc, 'default': default, 'value': value, 'min': lo, 'max': hi}}
+
+
+def _setting_value(key, value):
+    """고친 값 검사 → 저장할 값 (기본값과 같으면 None = 고친 것 없음)"""
+    from ledger_parse import SETTING_LISTS, SETTING_FLAGS, SETTING_MAX, SETTING_WORD_MAX, SETTING_ADD_MAX
+    if key in SETTING_LISTS:
+        default = SETTING_LISTS[key][2]
+        if not isinstance(value, dict):
+            raise LedgerError('잘못된 값이에요.')
+        add, remove = [], []
+        for w in value.get('add') or []:
+            w = ' '.join(str(w).split()) if isinstance(w, str) else ''
+            if not w or len(w) > SETTING_WORD_MAX:
+                raise LedgerError(f'낱말은 1~{SETTING_WORD_MAX}자로 넣어 주세요.')
+            if w not in default and w not in add:
+                add.append(w)
+        if len(add) > SETTING_ADD_MAX:
+            raise LedgerError(f'더한 낱말은 {SETTING_ADD_MAX}개까지예요.')
+        remove = [w for w in default if w in (value.get('remove') or [])]
+        if key == 'pay_words' and len(default) - len(remove) + len(add) == 0:
+            raise LedgerError('결제 낱말이 하나는 있어야 결제 알림을 읽어요.')
+        return {'add': add, 'remove': remove} if add or remove else None
+    if key in SETTING_FLAGS:
+        if not isinstance(value, bool):
+            raise LedgerError('잘못된 값이에요.')
+        return None if value == SETTING_FLAGS[key][1] else value
+    if key == SETTING_MAX[0]:
+        if type(value) is not int or not SETTING_MAX[4] <= value <= SETTING_MAX[5]:
+            raise LedgerError(f'{SETTING_MAX[4]}~{SETTING_MAX[5]} 사이로 넣어 주세요.')
+        return None if value == SETTING_MAX[3] else value
+    raise LedgerError('없는 설정이에요.')
+
+
+def test_parse_setting(user, key, value):
+    """저장 전 시험: 최근 받은 알림(대기함·버린 알림·읽지 못한 알림)을 지금 설정과 바꾼 설정으로 읽어 달라지는 것
+    → {total, changed: [{raw, created_at, now, new}]} (now·new는 결제 알림이 아니면 None)"""
+    from ledger_parse import parse, Config
+    stored = _setting_value(key, value)
+    cur = _load_parse_settings()
+    new = {k: v for k, v in cur.items() if k != key}
+    if stored is not None:
+        new[key] = stored
+    c_now, c_new = Config(cur), Config(new)
+    with _db() as conn:
+        rows = conn.execute("""SELECT raw, created_at FROM (
+                                   SELECT raw, created_at FROM ledger_inbox WHERE user_id = ?
+                                   UNION ALL SELECT raw, created_at FROM ledger_unread WHERE user_id = ?)
+                               ORDER BY created_at DESC LIMIT ?""", (user['id'], user['id'], PARSE_TEST_RECENT)).fetchall()
+    seen, changed, count = set(), [], 0
+    for r in rows:
+        if not r['raw'] or r['raw'] in seen:
+            continue
+        seen.add(r['raw'])
+        now = _row_time(r)
+        a, b = _brief(parse(r['raw'], now, c=c_now)), _brief(parse(r['raw'], now, c=c_new))
+        if a != b:
+            count += 1
+            if len(changed) < PARSE_TEST_SHOW:
+                changed.append({'raw': r['raw'][:300], 'created_at': r['created_at'], 'now': a, 'new': b})
+    return {'total': len(seen), 'count': count, 'changed': changed}
+
+
+def save_parse_setting(key, value):
+    """기본 읽기 하나 저장 (기본값과 같으면 고친 것을 지움)"""
+    from ledger_parse import forget_settings
+    stored = _setting_value(key, value)
+    with _db() as conn, conn:
+        if stored is None:
+            conn.execute("DELETE FROM ledger_parse_settings WHERE key = ?", (key,))
+        else:
+            conn.execute("""INSERT INTO ledger_parse_settings(key, value, updated_at) VALUES(?, ?, ?)
+                            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
+                         (key, json.dumps(stored, ensure_ascii=False), _now()))
+    forget_settings()
+
+
+def reset_parse_settings(key=None):
+    """기본값으로 (key가 없으면 모두)"""
+    from ledger_parse import forget_settings
+    with _db() as conn, conn:
+        if key is None:
+            conn.execute("DELETE FROM ledger_parse_settings")
+        else:
+            conn.execute("DELETE FROM ledger_parse_settings WHERE key = ?", (str(key),))
+    forget_settings()
+
+
 def _cancel_match(conn, item):
     """취소 알림과 맞는 기록: 같은 사람·같은 금액·같은 가게, 취소일 이전 CANCEL_MATCH_DAYS일 안에서 가장 최근"""
     from ledger_parse import rule_key
@@ -1812,3 +1929,4 @@ def export_xlsx(start, end, who=0, kind='all'):
 
 import ledger_parse as _ledger_parse     # 알림 읽는 법: 사용자 형식은 DB에서 (ledger_parse.parse가 먼저 씀)
 _ledger_parse.set_rules_source(_load_parse_rules)
+_ledger_parse.set_settings_source(_load_parse_settings)

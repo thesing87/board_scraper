@@ -305,10 +305,35 @@
                         <p class="set-cap">내가 만든 형식 (기본 읽기보다 먼저)</p>
                         <div class="set-grp" id="pr-rules"></div>
                         <button type="button" class="primary wide" id="pr-new">＋ 새 형식 만들기</button>
+                        <p class="set-cap">기본 읽기 (형식에 안 맞을 때)</p>
+                        <div class="set-grp"><button type="button" class="set-row" id="pr-def-open"><span class="sico" style="background:#F1EFE8">⚙️</span><span class="n">기본 읽기 고치기<small id="pr-def-sub"></small></span><span class="chev">›</span></button></div>
                         <p class="set-cap">읽지 못한 알림 (최근 30일)</p>
                         <div class="set-grp" id="pr-unread"></div>
                         <p class="msg" id="pr-home-msg"></p>
                         <p class="hint">휴대폰이 결제 알림으로 보고 보냈지만 금액·가게를 읽지 못한 알림이에요. 30일 지나면 지워져요. 형식은 함께 쓰는 사람 모두에게 적용돼요.</p>
+                    </div>
+                    <!-- 기본 읽기: 낱말 목록(몇 개·고친 수) · 특수 읽기 켜기/끄기 · 모두 기본값으로 -->
+                    <div id="pr-def" hidden>
+                        <p class="set-cap">낱말 목록</p>
+                        <div class="set-grp" id="pd-lists"></div>
+                        <p class="set-cap">특수 읽기</p>
+                        <div class="set-grp" id="pd-flags"></div>
+                        <p class="msg" id="pd-msg"></p>
+                        <div class="row-btns"><button type="button" id="pd-reset-all">모두 기본값으로</button><button type="button" id="pd-back">← 알림 읽는 법</button></div>
+                        <p class="hint">코드의 기본값은 그대로 두고 고친 것만 따로 저장해요. 모두 함께 써요. 휴대폰 앱은 ‘O원’과 결제 낱말(앱에 따로 있음)이 있는 알림만 보내요.</p>
+                    </div>
+                    <!-- 낱말 목록 하나 고치기: 기본 낱말은 ✕로 빼고 ↺로 되살림, 더한 낱말은 초록. 저장 전에 최근 알림에서 바뀌는 것 -->
+                    <div id="pr-list" hidden>
+                        <p class="hint" id="pl-desc"></p>
+                        <div class="set-grp">
+                            <div class="pl-chips" id="pl-chips"></div>
+                            <div class="pl-add" id="pl-add"><input id="pl-word" maxlength="30" placeholder="낱말 더하기" autocomplete="off"><button type="button" class="small" id="pl-add-btn">더하기</button></div>
+                            <div class="pl-add" id="pl-num" hidden><input id="pl-max" type="number" inputmode="numeric"><span class="hint" id="pl-max-hint"></span></div>
+                        </div>
+                        <p class="set-cap">바꾸면 최근 알림 중</p>
+                        <div class="pr-test" id="pl-test"></div>
+                        <p class="msg" id="pl-msg"></p>
+                        <div class="row-btns"><button type="button" class="primary" id="pl-save">저장</button><button type="button" id="pl-reset">이 목록만 기본값으로</button><button type="button" id="pl-cancel">취소</button></div>
                     </div>
                     <div id="pr-edit" hidden>
                         <p class="set-cap">1. 본보기 알림 고르기</p>

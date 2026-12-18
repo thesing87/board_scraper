@@ -1979,7 +1979,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_data(200, {'user': user, **ledger.state(query.get('month', [''])[0], query.get('from', [''])[0], query.get('to', [''])[0])})
         elif pure_path == '/api/ledger/inbox':
             self._send_data(200, {'items': ledger.inbox(user), 'rules': ledger.rules(), 'names': ledger.merchant_names(), 'discarded': ledger.discarded(user), 'hook': ledger.hook_info(user),
-                                  'parse_rules': ledger.parse_rules(), 'unread': ledger.unread(user),
+                                  'parse_rules': ledger.parse_rules(), 'unread': ledger.unread(user), 'parse_settings': ledger.parse_settings(),
                                   'hook_base': self._site_base() + self.LEDGER_HOOK_PREFIX, 'app': ledger_app.info()})
         elif pure_path == '/api/ledger/app':
             # 앱이 연결 주소 없이 가계부 로그인만으로 새 버전을 확인할 때
@@ -2454,6 +2454,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._ledger_reply(lambda: (ledger.toggle_parse_rule(b['id'], bool(b.get('enabled'))), self._parse_rules_reply(user))[1])
         elif action == 'parse_delete' and type(b.get('id')) is int:
             self._ledger_reply(lambda: (ledger.delete_parse_rule(b['id']), self._parse_rules_reply(user))[1])
+        elif action in ('setting_test', 'setting_save') and isinstance(b.get('key'), str):
+            # 설정 > 기본 읽기: 낱말 목록·특수 읽기·최대 길이 하나를 시험해 보기·저장 {key, value}
+            if action == 'setting_test':
+                self._ledger_reply(lambda: {'test': ledger.test_parse_setting(user, b['key'], b.get('value'))})
+            else:
+                self._ledger_reply(lambda: (ledger.save_parse_setting(b['key'], b.get('value')), self._parse_rules_reply(user))[1])
+        elif action == 'setting_reset' and (b.get('key') is None or isinstance(b.get('key'), str)):
+            self._ledger_reply(lambda: (ledger.reset_parse_settings(b.get('key')), self._parse_rules_reply(user))[1])
         elif action == 'unread_delete' and type(b.get('id')) is int:
             self._ledger_reply(lambda: (ledger.delete_unread(user, b['id']), self._parse_rules_reply(user))[1])
         else:
@@ -2461,7 +2469,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     @staticmethod
     def _parse_rules_reply(user):
-        return {'items': ledger.inbox(user), 'parse_rules': ledger.parse_rules(), 'unread': ledger.unread(user)}
+        return {'items': ledger.inbox(user), 'parse_rules': ledger.parse_rules(), 'unread': ledger.unread(user),
+                'parse_settings': ledger.parse_settings()}
 
     def _handle_ledger_export(self):
         """엑셀 받기 주소 만들기 {from, to, who(0이면 모두), type(all·expense·income)} → {url} (EXPORT_TTL 동안)"""

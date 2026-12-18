@@ -1606,7 +1606,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const { status, data } = await get('/api/ledger/inbox');
         if (status !== 200 || !ibAccept(seq)) return;
         st.inbox = data.items; st.rules = data.rules; st.names = data.names || []; st.hook = data.hook; st.hookBase = data.hook_base; st.discarded = data.discarded || [];
-        st.parseRules = data.parse_rules || []; st.unread = data.unread || [];
+        st.parseRules = data.parse_rules || []; st.unread = data.unread || []; st.parseSettings = data.parse_settings || null;
         renderApp(data.app);
         renderInbox(); renderAuto();
     }
@@ -1617,6 +1617,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (data.discarded) st.discarded = data.discarded;
         if (data.parse_rules) st.parseRules = data.parse_rules;
         if (data.unread) st.unread = data.unread;
+        if (data.parse_settings) st.parseSettings = data.parse_settings;
         renderInbox(); renderAuto();
     }
     const expenseCats = () => (st.data ? st.data.categories.filter(c => c.kind !== 'income') : []);
@@ -2164,7 +2165,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     const PR_FROM = { '금액': 'amount', '가게': 'merchant', '날짜': 'date', '시각': 'time', '카드': 'card', '*': 'vary' };
     const PR_PAT = { amount: '\\d{1,3}(?:,\\d{3})+|\\d+', date: '\\d{1,2}[/.-]\\d{1,2}(?:\\s*\\([월화수목금토일]\\))?', time: '\\d{1,2}:\\d{2}',
         merchant: '[^\\n]+?', card: '[^\\n]+?', vary: '[\\s\\S]*?' };
-    st.parseRules = []; st.unread = []; st.pr = null;
+    st.parseRules = []; st.unread = []; st.pr = null; st.pd = null; st.parseSettings = null;
     const prText = t => String(t || '').replace(/\r/g, '\n').replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim();
     // 알림 글 → 낱말 (띄어쓰기·숫자 덩어리·나머지 글자로 나눔: '누적404,790원' → 누적 · 404,790 · 원)
     function prTokens(text) {
@@ -2247,6 +2248,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     }
     // 편집 열기: rule(고칠 형식, 없으면 새로), sample·merchant(본보기 알림·지금 읽은 가게)
     function prStart(rule, sample, merchant, src) {
+        st.pd = null;
         st.pr = { rule: rule || null, id: rule ? rule.id : null, src: src || (sample ? 'given' : 'inbox'), sample: '', tokens: [], role: 'amount', tpl: null, test: null };
         $('pr-name').value = rule ? rule.name : ''; $('pr-card').value = rule ? rule.card : ''; $('pr-skip').checked = !!(rule && rule.skip);
         $('pr-reapply').checked = true; $('pr-msg').textContent = ''; $('pr-paste').value = '';
@@ -2265,8 +2267,11 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const rules = st.parseRules || [], un = st.unread || [];
         $('row-parse').textContent = rules.length || '';
         $('row-parse-sub').textContent = un.length ? `카드사 알림 형식 · 읽지 못한 알림 ${un.length}` : '카드사 알림 형식';
-        const pr = st.pr;
-        $('pr-home').hidden = !!pr; $('pr-edit').hidden = !pr;
+        const pr = st.pr, pd = pr ? null : st.pd, ps = st.parseSettings;
+        $('pr-home').hidden = !!(pr || pd); $('pr-edit').hidden = !pr;
+        $('pr-def').hidden = !(pd && pd.view === 'home'); $('pr-list').hidden = !(pd && pd.view === 'list');
+        $('pr-def-sub').textContent = ps && ps.changed ? `고친 것 ${ps.changed}` : '코드에 정해 둔 낱말 목록 · 특수 읽기';
+        if (pd) { pdRender(); return; }
         if (!pr) {
             $('pr-rules').innerHTML = rules.length ? rules.map(r => `<div class="set-row rule pr-r">
                 <span class="n" data-pr-edit="${r.id}" role="button" tabindex="0">${esc(r.name)}<small class="${r.enabled ? '' : 'off'}">${!r.enabled ? '꺼 둠 · ' : ''}${r.skip ? '결제 알림 아님으로 넘김 · ' : ''}${r.hits ? `${r.hits}번 읽음 · 마지막 ${prDay(r.last_hit)}` : '아직 읽은 알림 없음'}</small></span>
@@ -2404,6 +2409,115 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const { status, data } = await post('/api/ledger/rule', { action: 'parse_toggle', id: Number(on.dataset.prOn), enabled: on.checked });
         if (status !== 200) { $('pr-home-msg').textContent = msgOf(data); on.checked = !on.checked; return; }
         applyInbox(data);
+    });
+
+    // ---- 설정 > 알림 읽는 법 > 기본 읽기: 코드의 낱말 목록(더하기·빼기)·특수 읽기(켜기·끄기)·최대 길이. 고친 것만 서버에 (모두 함께 씀)
+    const pdBadge = l => (l.add.length || l.remove.length) ? `<span class="pd-badge">${l.add.length ? `+${l.add.length}` : ''}${l.add.length && l.remove.length ? ' ' : ''}${l.remove.length ? `−${l.remove.length}` : ''}</span>` : '';
+    const pdList = key => (st.parseSettings.lists || []).find(l => l.key === key);
+    function pdRender() {
+        const ps = st.parseSettings, pd = st.pd;
+        if (!ps) return;
+        if (pd.view === 'home') {
+            const m = ps.max;
+            $('pd-lists').innerHTML = ps.lists.map(l => {
+                const words = l.defaults.filter(w => !l.remove.includes(w)).concat(l.add);
+                return `<button type="button" class="set-row" data-pd-list="${l.key}"><span class="n">${esc(l.title)}<small>${esc(words.slice(0, 4).join('·'))}${words.length > 4 ? ' …' : ''} ${words.length}개${pdBadge(l)}</small></span><span class="chev">›</span></button>`;
+            }).join('') + `<button type="button" class="set-row" data-pd-list="${m.key}"><span class="n">${esc(m.title)}<small>${m.value}자${m.value !== m.default ? `<span class="pd-badge">기본 ${m.default}자</span>` : ''}</small></span><span class="chev">›</span></button>`;
+            $('pd-flags').innerHTML = ps.flags.map(f => `<label class="set-row"><span class="n">${esc(f.title)}${f.on !== f.default ? '<span class="pd-badge">바꿈</span>' : ''}</span>
+                <input type="checkbox" class="pr-sw" data-pd-flag="${f.key}"${f.on ? ' checked' : ''}></label>`).join('');
+            $('pd-reset-all').disabled = !ps.changed;
+            return;
+        }
+        const isMax = pd.key === ps.max.key, l = isMax ? null : pdList(pd.key);
+        $('pl-desc').innerHTML = isMax ? `<b>${esc(ps.max.title)}</b> — ${esc(ps.max.desc)}` : `<b>${esc(l.title)}</b> — ${esc(l.desc)}`;
+        $('pl-chips').hidden = isMax; $('pl-add').hidden = isMax; $('pl-num').hidden = !isMax;
+        if (isMax) {
+            if (document.activeElement !== $('pl-max')) $('pl-max').value = pd.value;
+            $('pl-max-hint').textContent = `자 (기본 ${ps.max.default}, ${ps.max.min}~${ps.max.max})`;
+        } else {
+            $('pl-chips').innerHTML = l.defaults.map((w, i) => { const gone = pd.remove.includes(w);
+                return `<button type="button" class="${gone ? 'del' : ''}" data-pl-def="${i}" aria-label="'${esc(w)}' ${gone ? '되살리기' : '빼기'}">${esc(w)}<i>${gone ? '↺' : '✕'}</i></button>`; }).join('')
+                + pd.add.map((w, i) => `<button type="button" class="add" data-pl-new="${i}" aria-label="'${esc(w)}' 지우기">${esc(w)}<i>✕</i></button>`).join('');
+        }
+        $('pl-reset').disabled = isMax ? ps.max.value === ps.max.default : !(l.add.length || l.remove.length);
+        const t = pd.test;
+        const fmt = p => p ? `${won(p.amount)}${p.cancel ? ' 취소' : ''} · ${esc(p.merchant || '가게 없음')}${p.card ? ` · ${esc(p.card)}` : ''}` : '결제 알림 아님';
+        $('pl-test').innerHTML = !t ? '<p class="hint">시험해 보는 중…</p>' : t.error ? `<p class="msg">${esc(t.error)}</p>`
+            : `<p class="sum">최근 받은 알림 ${t.total}개 중 읽는 법이 바뀌는 것 ${t.count}개</p>`
+              + t.changed.map(c => `<div class="chg">${prDay(c.created_at)} · <span class="old">${fmt(c.now)}</span> → <b>${fmt(c.new)}</b></div>`).join('');
+    }
+    const pdValue = () => (st.pd.key === st.parseSettings.max.key ? Number($('pl-max').value) : { add: st.pd.add, remove: st.pd.remove });
+    let pdTimer = 0, pdSeq = 0;
+    function pdTestSoon() { clearTimeout(pdTimer); pdTimer = setTimeout(pdTest, 350); }
+    async function pdTest() {
+        const pd = st.pd;
+        if (!pd || pd.view !== 'list') return;
+        const seq = ++pdSeq;
+        const { status, data } = await post('/api/ledger/rule', { action: 'setting_test', key: pd.key, value: pdValue() });
+        if (seq !== pdSeq || st.pd !== pd) return;
+        pd.test = status === 200 ? data.test : { error: msgOf(data) };
+        pdRender();
+    }
+    function pdOpen(key) {
+        const ps = st.parseSettings;
+        if (key === ps.max.key) st.pd = { view: 'list', key, value: ps.max.value, add: [], remove: [], test: null };
+        else { const l = pdList(key); st.pd = { view: 'list', key, add: [...l.add], remove: [...l.remove], test: null }; }
+        $('pl-msg').textContent = ''; $('pl-word').value = '';
+        prRender(); pdTestSoon(); window.scrollTo(0, 0);
+    }
+    async function pdPost(body, okMsg) {
+        const { status, data } = await post('/api/ledger/rule', body);
+        if (status !== 200) return msgOf(data);
+        st.pd = { view: 'home' };
+        applyInbox(data);
+        $('pd-msg').className = 'msg ok'; $('pd-msg').textContent = okMsg;
+        window.scrollTo(0, 0);
+        return '';
+    }
+    $('pr-def-open').addEventListener('click', () => { st.pd = { view: 'home' }; $('pd-msg').textContent = ''; prRender(); window.scrollTo(0, 0); });
+    $('pd-back').addEventListener('click', () => { st.pd = null; prRender(); window.scrollTo(0, 0); });
+    $('pd-lists').addEventListener('click', e => { const b = e.target.closest('[data-pd-list]'); if (b) pdOpen(b.dataset.pdList); });
+    $('pd-flags').addEventListener('change', async e => {
+        const f = e.target.closest('[data-pd-flag]');
+        if (!f) return;
+        const err = await pdPost({ action: 'setting_save', key: f.dataset.pdFlag, value: f.checked }, f.checked ? '켰어요' : '껐어요');
+        if (err) { f.checked = !f.checked; $('pd-msg').className = 'msg'; $('pd-msg').textContent = err; }
+    });
+    $('pd-reset-all').addEventListener('click', async () => {
+        if (!window.confirm('기본 읽기에서 고친 것을 모두 지우고 기본값으로 돌릴까요?')) return;
+        const err = await pdPost({ action: 'setting_reset' }, '모두 기본값으로 돌렸어요');
+        if (err) { $('pd-msg').className = 'msg'; $('pd-msg').textContent = err; }
+    });
+    $('pl-chips').addEventListener('click', e => {
+        const pd = st.pd, def = e.target.closest('[data-pl-def]'), neu = e.target.closest('[data-pl-new]');
+        if (def) {
+            const w = pdList(pd.key).defaults[Number(def.dataset.plDef)];
+            pd.remove = pd.remove.includes(w) ? pd.remove.filter(x => x !== w) : [...pd.remove, w];
+        } else if (neu) pd.add.splice(Number(neu.dataset.plNew), 1);
+        else return;
+        pd.test = null; pdRender(); pdTestSoon();
+    });
+    function pdAddWord() {
+        const pd = st.pd, w = $('pl-word').value.replace(/\s+/g, ' ').trim(), l = pdList(pd.key);
+        if (!w) return;
+        if (l.defaults.includes(w)) pd.remove = pd.remove.filter(x => x !== w);
+        else if (!pd.add.includes(w)) pd.add.push(w);
+        $('pl-word').value = '';
+        pd.test = null; pdRender(); pdTestSoon();
+    }
+    $('pl-add-btn').addEventListener('click', pdAddWord);
+    $('pl-word').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pdAddWord(); } });
+    $('pl-max').addEventListener('input', () => { if (st.pd) { st.pd.value = Number($('pl-max').value); st.pd.test = null; pdTestSoon(); } });
+    $('pl-cancel').addEventListener('click', () => { st.pd = { view: 'home' }; prRender(); window.scrollTo(0, 0); });
+    $('pl-save').addEventListener('click', async () => {
+        $('pl-msg').textContent = '';
+        const err = await pdPost({ action: 'setting_save', key: st.pd.key, value: pdValue() }, '저장했어요');
+        if (err) $('pl-msg').textContent = err;
+    });
+    $('pl-reset').addEventListener('click', async () => {
+        $('pl-msg').textContent = '';
+        const err = await pdPost({ action: 'setting_reset', key: st.pd.key }, '기본값으로 돌렸어요');
+        if (err) $('pl-msg').textContent = err;
     });
     $('hook-create').addEventListener('click', async () => {
         if (st.hook && !window.confirm('새로 만들면 지금 연결 주소는 더 못 써요. 휴대폰 설정도 새 주소로 바꿔야 해요. 만들까요?')) return;
@@ -2673,7 +2787,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (!b) return;
         pushSet(b.dataset.tab);
         st.setTab = b.dataset.tab;
-        if (st.setTab === 'parse') { st.pr = null; $('pr-home-msg').textContent = ''; prRender(); }
+        if (st.setTab === 'parse') { st.pr = null; st.pd = null; $('pr-home-msg').textContent = ''; prRender(); }
         renderSetTabs();
         window.scrollTo(0, 0);
     });

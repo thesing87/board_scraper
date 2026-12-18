@@ -109,6 +109,29 @@ assert not next(r for r in ledger.parse_rules() if r['id'] == rid)['enabled']
 js("window.confirm = () => true")
 click(f'#pr-rules [data-pr-del="{rid}"]'); wait(lambda: '롯데카드' not in txt('pr-rules'))
 assert no_overflow()
+
+# 기본 읽기 고치기: 결제 낱말에 '구매' 더하기·'체크' 빼기 → 시험(읽지 못한 알림이 결제로) → 저장, 특수 읽기 끄기, 모두 기본값으로
+assert ledger.receive_hook(key, '[신한카드] 3,000원 구매 12/10 10:00 편의점', '신한카드') == 'ignored'
+assert '코드에 정해 둔' in txt('pr-def-sub')
+click('#pr-def-open'); wait(lambda: vis('pr-def') and '결제 낱말' in txt('pd-lists'))
+click('#pd-lists [data-pd-list="pay_words"]'); wait(lambda: vis('pr-list') and '승인' in txt('pl-chips'))
+wait(lambda: '바뀌는 것 0개' in txt('pl-test'))
+js("document.getElementById('pl-word').value = '구매'"); click('#pl-add-btn')
+js("[...document.querySelectorAll('#pl-chips [data-pl-def]')].find(b => b.textContent.startsWith('체크')).click()")
+assert js("return [...document.querySelectorAll('#pl-chips .del')].map(b => b.textContent)") == ['체크↺']
+assert js("return [...document.querySelectorAll('#pl-chips .add')].map(b => b.textContent)") == ['구매✕']
+wait(lambda: '바뀌는 것 1개' in txt('pl-test') and '3,000원' in txt('pl-test'))
+d.save_screenshot(os.path.join(shots, '4_default_list.png'))
+click('#pl-save'); wait(lambda: vis('pr-def') and '저장했어요' in txt('pd-msg'))
+assert '+1 −1' in txt('pd-lists')
+assert ledger.receive_hook(key, '[신한카드] 4,000원 구매 12/11 10:00 편의점', '신한카드') == 'saved'
+click('#pd-flags [data-pd-flag="skip_bill"]'); wait(lambda: '껐어요' in txt('pd-msg'))
+assert ledger.parse_settings()['changed'] == 2 and '바꿈' in txt('pd-flags')
+d.save_screenshot(os.path.join(shots, '5_default_home.png'))
+click('#pd-reset-all'); wait(lambda: '기본값으로' in txt('pd-msg'))
+assert ledger.parse_settings()['changed'] == 0 and '+1' not in txt('pd-lists')
+click('#pd-back'); wait(lambda: vis('pr-home'))
+assert no_overflow()
 d.quit()
 srv.shutdown()
 print('OK')

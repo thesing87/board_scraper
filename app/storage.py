@@ -473,6 +473,13 @@ def _create_schema(conn):
             created_at  TEXT NOT NULL,
             updated_at  TEXT NOT NULL
         );
+        -- 기본 읽기 설정 (설정 > 알림 읽는 법 > 기본 읽기): ledger_parse.py의 낱말 목록에서 더한 것·뺀 것 {"add": [], "remove": []},
+        -- 특수 읽기 켜기·끄기(true/false), 알림 최대 길이(숫자). 고친 것만 한 줄씩 (모두 함께 씀)
+        CREATE TABLE IF NOT EXISTS ledger_parse_settings (
+            key         TEXT PRIMARY KEY,
+            value       TEXT NOT NULL,
+            updated_at  TEXT NOT NULL
+        );
         -- 읽지 못한 알림: 휴대폰이 결제 알림으로 보고 보냈지만 금액·가게를 못 읽은 글 (형식 만들 본보기, 사람마다 최근 30일·50개)
         CREATE TABLE IF NOT EXISTS ledger_unread (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,

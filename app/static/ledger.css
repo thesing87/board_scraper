@@ -769,3 +769,11 @@ button.wide { width: 100%; height: 44px; margin-bottom: 10px; border-radius: 12p
 .pr-test .old { color: var(--bad); text-decoration: line-through; }
 .pr-test .sum { margin: 10px 0 4px; font-weight: 700; }
 .pr-test .chg { padding: 4px 0; border-top: 1px solid var(--divider); font-size: 12.5px; }
+.pl-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 14px; }
+.pl-chips button { height: auto; padding: 4px 9px; border: 0; border-radius: 14px; background: var(--soft); font-size: 12.5px; }
+.pl-chips button i { font-style: normal; color: var(--faint); margin-left: 4px; }
+.pl-chips button.add { background: var(--green-bg); color: var(--green); }
+.pl-chips button.del { background: #FDE2E2; color: var(--bad); text-decoration: line-through; }
+.pl-add { display: flex; align-items: center; gap: 6px; padding: 0 14px 12px; }
+.pl-add input { flex: 1; min-width: 0; height: 34px; }
+.pd-badge { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: var(--brand-soft); color: #7a5b00; margin-left: 4px; }
