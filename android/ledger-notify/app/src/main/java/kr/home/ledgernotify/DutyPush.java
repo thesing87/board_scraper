@@ -32,6 +32,8 @@ public class DutyPush extends FirebaseMessagingService {
     static final String KIND_DUTY = "duty", KIND_LEDGER = "ledger", KIND_MEMO = "memo";
     /** 1.53부터: 확인 대기함에서 확정·버린 결제 (data ids '12,13') → 그 결제에 띄운 금액 인식 알림을 지움 (ledger_push.inbox_done) */
     static final String KIND_INBOX = "inbox";
+    /** 1.61부터: 회원 한 사람에게 오는 주식·충전기 알림 (서버 user_push.py, 원래 관리자 말고 텔레그램이 없는 회원). 누르면 주식 탭·홈 */
+    static final String USER_CHANNEL = "user_alert", KIND_STOCKS = "stocks", KIND_CHARGER = "charger";
     /** 메모 알림의 메모 id (알림을 누르면 MainActivity에 extras로 옴) */
     static final String EXTRA_MEMO = "memo_id";
     /** 알림 데이터 (시스템이 띄운 알림을 누르면 MainActivity에 그대로 extras로 옴) */
@@ -57,7 +59,12 @@ public class DutyPush extends FirebaseMessagingService {
             BarMemos.refresh(this);     // 알림바 고정 메모 내용도 새로 (1.38부터)
             return;
         }
-        boolean ledger = KIND_LEDGER.equals(m.getData().get(EXTRA_KIND));
+        String kind = m.getData().get(EXTRA_KIND);
+        if (KIND_STOCKS.equals(kind) || KIND_CHARGER.equals(kind)) {
+            showUserAlert(this, m, KIND_STOCKS.equals(kind));
+            return;
+        }
+        boolean ledger = KIND_LEDGER.equals(kind);
         Store s = new Store(this);
         if (ledger ? !s.ledgerPushOn() : !s.dutyPushOn()) return;
         RemoteMessage.Notification n = m.getNotification();
@@ -81,6 +88,29 @@ public class DutyPush extends FirebaseMessagingService {
                 .setShowWhen(true)
                 .build());
         if (!ledger) DutyWidgets.refreshAll(this);
+    }
+
+    /** 주식·충전기 알림 (앱이 앞에 있을 때. 뒤에 있으면 시스템이 user_alert 채널로 띄움): 주식은 누르면 주식 탭 */
+    private static void showUserAlert(Context c, RemoteMessage m, boolean stocks) {
+        RemoteMessage.Notification n = m.getNotification();
+        if (n == null || !Notifier.allowed(c)) return;
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        ensureChannel(c);
+        Intent open = new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_TAB, stocks ? MainActivity.TAB_STOCK : MainActivity.TAB_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        int id = (int) (System.currentTimeMillis() & 0x7fffffff);
+        PendingIntent pi = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        String body = n.getBody() == null ? "" : n.getBody();
+        nm.notify(stocks ? KIND_STOCKS : KIND_CHARGER, id, new Notification.Builder(c, USER_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle(n.getTitle())
+                .setContentText(body.replace('\n', ' '))
+                .setStyle(new Notification.BigTextStyle().bigText(body))
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setShowWhen(true)
+                .build());
     }
 
     /** 메모 알림: 이 종류를 켰을 때만. 정한 시각 알림이면 단추 셋. 같은 메모의 알림은 하나로 (새것이 바꿈) */
@@ -143,6 +173,11 @@ public class DutyPush extends FirebaseMessagingService {
         if (nm.getNotificationChannel(MEMO_CHANNEL) == null) {
             NotificationChannel ch = new NotificationChannel(MEMO_CHANNEL, "메모 알림", NotificationManager.IMPORTANCE_HIGH);
             ch.setDescription("정한 시각의 메모, 나에게 온 새 메모, 다 끝낸 체크리스트를 알려 줘요");
+            nm.createNotificationChannel(ch);
+        }
+        if (nm.getNotificationChannel(USER_CHANNEL) == null) {
+            NotificationChannel ch = new NotificationChannel(USER_CHANNEL, "주식·충전기 알림", NotificationManager.IMPORTANCE_HIGH);
+            ch.setDescription("내 주식 급등락·아침 현황, 등록한 충전기 빈자리를 알려 줘요");
             nm.createNotificationChannel(ch);
         }
     }

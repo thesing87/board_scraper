@@ -16,16 +16,16 @@
         { key: 'memes', feature: 'memes', href: '/memes/', label: '밈', short: '밈', color: '#E11D48', icon: '<circle cx="12" cy="12" r="8.5"></circle><path d="M8.5 14c.9 1.4 2.1 2 3.5 2s2.6-.6 3.5-2M9 9.5h.01M15 9.5h.01"></path>' },
         { key: 'apt', feature: 'apt', href: '/apt/', label: '실거래가', short: '실거래', color: '#993556', icon: '<rect x="5" y="3" width="14" height="18" rx="1.5"></rect><path d="M9 7h1.5M13.5 7H15M9 11h1.5M13.5 11H15M9 15h1.5M13.5 15H15"></path>' },
         { key: 'ev', feature: 'ev', href: '/ev/', label: '유지비', short: '유지비', color: '#0F6E56', icon: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"></path>' },
-        // 충전기 빈자리 알림: 관리자 기기에서만 (서버도 관리자 로그인 키만 허락, ev_charger.py). 아이콘은 대시보드 카드와 같은 플러그
-        { key: 'charger', adminOnly: true, href: '/charger/', label: '충전기', short: '충전기', color: '#0E9F6E', icon: '<path d="M7 3v5M13 3v5M5 8h10v4a5 5 0 0 1-10 0z"></path><path d="M10 17v2a2 2 0 0 0 2 2h3a3 3 0 0 0 3-3v-6"></path>' },
+        // 충전기 빈자리 알림: '충전기' 기능을 받은 회원마다 자기 것 (ev_charger.py). 아이콘은 대시보드 카드와 같은 플러그
+        { key: 'charger', feature: 'charger', href: '/charger/', label: '충전기', short: '충전기', color: '#0E9F6E', icon: '<path d="M7 3v5M13 3v5M5 8h10v4a5 5 0 0 1-10 0z"></path><path d="M10 17v2a2 2 0 0 0 2 2h3a3 3 0 0 0 3-3v-6"></path>' },
         { key: 'comics', feature: 'comics', href: '/comics/', label: '만화', short: '만화', color: '#BE185D', icon: '<path d="M3 5.5C5.5 4.5 8.5 4.5 12 6c3.5-1.5 6.5-1.5 9-.5v13c-2.5-1-5.5-1-9 .5-3.5-1.5-6.5-1.5-9-.5z"></path><path d="M12 6v13.5"></path>' },
         { key: 'videos', feature: 'videos', secret: true, href: '/videos/', label: '동영상', short: '동영상', color: '#7C3AED', icon: '<rect x="3" y="5" width="18" height="14" rx="2.5"></rect><path d="M10 9.5v5l4.5-2.5z"></path>' },
         { key: 'stats', feature: 'stats', href: '/stats/', label: '통계', short: '통계', color: '#5F5E5A', icon: '<path d="M5 20v-8M12 20V5M19 20v-5"></path>' },
         // ---- 여기부터 YeYe홈 앱(안드로이드)의 탭과 같은 화면 (app: true). 앱 탭 순서대로 두고, 바로가기 줄에서는 'YeYe홈' 묶음으로 맨 뒤에 모음
         // YeYe홈(근무표·가계부 요약, 아래 메뉴 '설정' = 앱 파일·로그아웃): 가계부와 같은 기기에서만
         { key: 'yeye', app: true, feature: 'yeye', href: '/yeye/', label: '홈', short: '홈', title: 'YeYe홈', color: '#0F6E56', icon: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path>' },
-        // 주식: 관리자 기기에서만 (서버도 가계부 관리자 계정만 허락)
-        { key: 'stocks', app: true, adminOnly: true, href: '/stocks/', label: '주식', short: '주식', color: '#C8463D', icon: '<path d="M3 17l6-6 4 4 8-8"></path><path d="M15 7h6v6"></path>' },
+        // 주식: '주식' 기능을 받은 회원마다 자기 것 (stocks.py)
+        { key: 'stocks', app: true, feature: 'stocks', href: '/stocks/', label: '주식', short: '주식', color: '#C8463D', icon: '<path d="M3 17l6-6 4 4 8-8"></path><path d="M15 7h6v6"></path>' },
         // 가계부: 관리자 기기와 가계부에 로그인한 기기(ledger.js가 localStorage ledger_user를 남김)에서만
         { key: 'ledger', app: true, feature: 'ledger', href: '/ledger/', label: '가계부', short: '가계부', color: '#1D9E75', icon: '<rect x="3" y="6" width="18" height="13" rx="3"></rect><path d="M3 10h13a2 2 0 0 1 0 4h-1"></path>' },
         // 카드 실적: 가계부 계정마다 내 카드만 (예전 '카드 혜택 한도' /card/는 여기로)
@@ -36,8 +36,8 @@
         { key: 'memo', app: true, feature: 'memo', href: '/memo/', label: '메모', short: '메모', color: '#B48A00', icon: '<path d="M5 3h10l4 4v14H5z"></path><path d="M15 3v4h4M8.5 12h7M8.5 16h5"></path>' },
         // 3D 인테리어 (앱 1.55부터 탭): 가계부 계정으로 함께 쓰는 도면이라 가계부와 같은 기기에서만
         { key: 'interior', app: true, feature: 'interior', href: '/interior/', label: '인테리어', short: '인테리어', color: '#0E7490', icon: '<path d="M3 11 12 4l9 7v9H3z"></path><path d="M9 20v-5h6v5"></path>' },
-        // 노래 녹음: 관리자 기기에서만 (서버도 가계부 관리자 계정만 허락, 녹음은 앱에서)
-        { key: 'karaoke', app: true, adminOnly: true, href: '/karaoke/', label: '노래', short: '노래', color: '#DC2626', icon: '<rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"></path>' },
+        // 노래 녹음: '노래' 기능을 받은 회원마다 자기 녹음 (karaoke.py, 녹음은 앱에서)
+        { key: 'karaoke', app: true, feature: 'karaoke', href: '/karaoke/', label: '노래', short: '노래', color: '#DC2626', icon: '<rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"></path>' },
         // 게임 (기록은 그 기기에만)
         { key: 'games', app: true, feature: 'games', href: '/games/', label: '게임', short: '게임', color: '#B45309', icon: '<rect x="2.5" y="7" width="19" height="11" rx="5.5"></rect><path d="M7 11v3M5.5 12.5h3M15.5 11.5h.01M17.5 13.8h.01"></path>' },
     ];
@@ -75,8 +75,7 @@
     const NAV_MAX_COLS = 8;
     function render(nav) {
         const current = nav.dataset.current || '';
-        // 관리자 전용 메뉴(주식·노래)는 관리자로 로그인한 기기(로그인 키가 있는 기기)에서만, 나머지는 관리자가 켜 준 기능만.
-        // 그 페이지에 있을 때는 보임
+        // 관리자가 켜 준 기능만 (관리자는 모두). 그 페이지에 있을 때는 보임
         const got = features();
         const admin = isAdmin() || !!(got && got.includes('*'));
         const allowed = item => admin || (got ? got.includes(item.feature) : false);

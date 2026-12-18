@@ -54,12 +54,17 @@ text = lambda i: js(f"return document.getElementById('{i}').textContent")
 hidden = lambda i: js(f"const e=document.getElementById('{i}'); return e.hidden && e.offsetHeight === 0")
 val = lambda i: js(f"return document.getElementById('{i}').value")
 try:
-    # 관리자가 아니면: '아이디로 로그인' 링크만 (암호 칸은 없음), 계산기는 그대로 동작
+    # 유지비 기능을 받은 회원: 자기 저장 조건 (관리자가 저장한 것은 안 보임), 계산기는 그대로 동작
     d.get(BASE + '/ev/'); time.sleep(1.5)
-    assert not hidden('preset-login') and hidden('preset-open')
+    assert hidden('preset-login') and not hidden('preset-open')
     assert js("return document.querySelectorAll('.preset').length") == 0
     assert not js("return !!document.getElementById('preset-password')")
-    assert js("return document.querySelector('#preset-login a[data-relogin]').getAttribute('href')") == '/board/?next=/ev/'
+    # 로그인이 풀리면: '아이디로 로그인' 링크만 (암호 칸은 없음)
+    d.delete_all_cookies()
+    d.get(BASE + '/ev/'); time.sleep(1.5)
+    if d.current_url.startswith(BASE + '/ev/'):
+        assert not hidden('preset-login') and hidden('preset-open')
+        assert js("return document.querySelector('#preset-login a[data-relogin]').getAttribute('href')") == '/board/?next=/ev/'
     # 관리자 기기로 (아이디로 로그인한 쿠키와 로그인 값) → 저장한 조건이 보임
     d.delete_all_cookies()
     js("localStorage.setItem('admin_token', arguments[0])", board_admin(d, BASE))
@@ -90,12 +95,12 @@ try:
     js("document.getElementById('evPrice').value = 181; document.getElementById('evPrice').dispatchEvent(new Event('input'))")
     assert js("return document.querySelectorAll('.preset.is-on').length") == 0
 
-    # 다른 기기(새 브라우저 저장소·쿠키)에서도 관리자로 로그인하면 같은 목록 (회원으로는 안 보임)
+    # 다른 기기(새 브라우저 저장소·쿠키)에서도 관리자로 로그인하면 같은 목록 (회원에게는 회원 것만, 관리자 것은 안 보임)
     js("localStorage.clear()")
     d.delete_all_cookies()
     common.member_login(d, BASE, 'member1', ['ev'])
     d.get(BASE + '/ev/'); time.sleep(1)
-    assert not hidden('preset-login')
+    assert hidden('preset-login') and js("return document.querySelectorAll('.preset').length") == 0
     d.delete_all_cookies()
     js("localStorage.setItem('admin_token', arguments[0])", board_admin(d, BASE))
     d.get(BASE + '/ev/'); time.sleep(1.2)

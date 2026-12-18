@@ -260,9 +260,19 @@ def _create_schema(conn):
         -- 유지비 계산기에 이름 붙여 저장한 입력값 (values_json: 주행거리·전비·충전 단가·충전 손실·연비·유류비)
         CREATE TABLE IF NOT EXISTS ev_presets (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id     INTEGER,                    -- 저장한 회원 (회원마다 따로, 예전 것은 원래 관리자)
             name        TEXT NOT NULL,
             values_json TEXT NOT NULL,
             created_at  TEXT NOT NULL
+        );
+
+        -- 회원마다 서버에 두는 화면 설정 (user_prefs.py): 대시보드 카드 배치·유지비 입력값 (value는 JSON)
+        CREATE TABLE IF NOT EXISTS user_prefs (
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            key        TEXT NOT NULL,
+            value      TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, key)
         );
 
         -- 만화 뷰어(/comics/)의 읽던 위치. path는 만화 폴더(COMICS_DIR) 기준 상대 경로, page는 0부터
@@ -813,7 +823,8 @@ def _create_schema(conn):
         -- 주식 자산 추이: 하루 한 줄 (그날 마지막으로 본 값으로 덮어씀, day는 한국 날짜 'YYYY-MM-DD').
         -- 금액은 원화 환산, cash는 토스 예수금(원화), items_json은 종목별 [{key, name, value, pl}] (나중에 종목별·비중 추이용)
         CREATE TABLE IF NOT EXISTS stock_history (
-            day        TEXT PRIMARY KEY,
+            user_id    INTEGER NOT NULL,           -- 주식 주인 (회원마다 따로, _split_stocks_by_user)
+            day        TEXT NOT NULL,
             value      REAL NOT NULL,
             purchase   REAL NOT NULL,
             pl         REAL NOT NULL,
@@ -821,20 +832,25 @@ def _create_schema(conn):
             cash       REAL,
             rate       REAL,
             items_json TEXT NOT NULL,
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, day)
         );
 
         -- 기록 전 어림 (stocks.estimate_history): 첫 기록 날(until) 전 1년, 지금 보유 수량 × 그날 종가. 모양은 stock_history와 같음
         CREATE TABLE IF NOT EXISTS stock_history_est (
-            day        TEXT PRIMARY KEY,
+            user_id    INTEGER NOT NULL,
+            day        TEXT NOT NULL,
             value      REAL NOT NULL,
             purchase   REAL NOT NULL,
             pl         REAL NOT NULL,
-            items_json TEXT NOT NULL
+            items_json TEXT NOT NULL,
+            PRIMARY KEY (user_id, day)
         );
 
+        -- 직접 넣은 종목 (회원마다 따로: user_id)
         CREATE TABLE IF NOT EXISTS stock_manual (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER,
             broker     TEXT NOT NULL,
             symbol     TEXT NOT NULL,
             name       TEXT NOT NULL,
@@ -847,7 +863,7 @@ def _create_schema(conn):
             updated_at TEXT NOT NULL
         );
 
-        -- 주식 관심 종목 (가계부 관리자마다, pos 순서)
+        -- 주식 관심 종목 (회원마다, pos 순서)
         CREATE TABLE IF NOT EXISTS stock_watch (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id    INTEGER NOT NULL,
@@ -1317,6 +1333,39 @@ def _card_benefit_all_shops(conn):
             log_msg(f"[DB] 카드 {r['name']}: 혜택 {len(hit)}개를 '모든 가게'로 바꿈")
     _set_meta(conn, 'card_benefit_all_shops', 1)
 
+def _split_stocks_by_user(conn):
+    """주식(직접 넣은 종목·자산 추이·어림)과 유지비 저장 조건에 주인(user_id)을 붙임. 예전 것은 모두 원래 관리자 것. 여러 번 불러도 안전"""
+    owner = None
+
+    def owner_id():
+        nonlocal owner
+        if owner is None:
+            from ledger import _ensure_admin
+            owner = _ensure_admin(conn)
+        return owner
+    if 'user_id' not in {row['name'] for row in conn.execute("PRAGMA table_info(stock_manual)")}:
+        conn.execute("ALTER TABLE stock_manual ADD COLUMN user_id INTEGER")
+    if conn.execute("SELECT 1 FROM stock_manual WHERE user_id IS NULL").fetchone():
+        conn.execute("UPDATE stock_manual SET user_id = ? WHERE user_id IS NULL", (owner_id(),))
+    for table, cols in (('stock_history', 'day, value, purchase, pl, day_pl, cash, rate, items_json, updated_at'),
+                        ('stock_history_est', 'day, value, purchase, pl, items_json')):
+        if 'user_id' in {row['name'] for row in conn.execute(f"PRAGMA table_info({table})")}:
+            continue
+        # 예전 모양(day가 PRIMARY KEY) → 주인과 날짜로: 새 표를 만들어 옮김
+        sql = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()['sql']
+        conn.execute(f"ALTER TABLE {table} RENAME TO {table}_old")
+        body = re.sub(r'\bday\s+TEXT\s+PRIMARY\s+KEY', 'day TEXT NOT NULL', sql[sql.index('(') + 1:sql.rindex(')')])
+        conn.execute(f"CREATE TABLE {table} (user_id INTEGER NOT NULL, {body}, PRIMARY KEY (user_id, day))")
+        conn.execute(f"INSERT INTO {table}(user_id, {cols}) SELECT ?, {cols} FROM {table}_old", (owner_id(),))
+        conn.execute(f"DROP TABLE {table}_old")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_stock_manual_user ON stock_manual(user_id)")
+    # 유지비 계산기의 저장한 조건도 회원마다 (예전 것은 원래 관리자 것)
+    if 'user_id' not in {row['name'] for row in conn.execute("PRAGMA table_info(ev_presets)")}:
+        conn.execute("ALTER TABLE ev_presets ADD COLUMN user_id INTEGER")
+    if conn.execute("SELECT 1 FROM ev_presets WHERE user_id IS NULL").fetchone():
+        conn.execute("UPDATE ev_presets SET user_id = ? WHERE user_id IS NULL", (owner_id(),))
+
+
 def init_db():
     """스키마 생성 및 최초 1회 기존 데이터 이전. 여러 번(여러 프로세스에서) 호출해도 안전"""
     global _initialized
@@ -1356,6 +1405,8 @@ def init_db():
                 migrate_accounts(conn)
                 # 원래 관리자 계정(관리자 암호로 로그인하던 줄)과 OWNER_LOGIN_ID 계정을 하나로 (한 번)
                 merge_owner(conn, OWNER_LOGIN_ID)
+                # 주식·유지비 저장 조건을 회원마다 따로 (예전 것은 원래 관리자 것으로)
+                _split_stocks_by_user(conn)
                 # 카드 실적: 처음 한 번 지금 대기함의 결제를 옮겨 둠 (cards.py는 이 모듈을 써서 여기서 불러옴)
                 if not _get_meta(conn, 'card_payments_seeded'):
                     from cards import sync_all

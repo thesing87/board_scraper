@@ -29,7 +29,7 @@ def totals(items):
 PRICES = {'sk': (1191000, 1112000), 'sam': (184800, 179400), 'tsla': (400.0, 380.14), 'kk': (38900, 38440)}
 fake = {'errors': [], 'calls': 0, 'open': {'KR': False, 'US': False}}
 
-def state():
+def state(user=None):
     fake['calls'] += 1
     items = [item('toss-000660', 'SK하이닉스', 'KR', *PRICES['sk'][:1], 2140750, 4, PRICES['sk'][1]),
              item('toss-005930', '삼성전자', 'KR', PRICES['sam'][0], 185000, 26, PRICES['sam'][1]),
@@ -179,7 +179,7 @@ dup = [item('toss-005930', '삼성전자', 'KR', 190000, 272000, 26, 180000),
        item('m-7', '삼성전자', 'KR', 190000, 150000, 100, 180500, 'manual', 'KB증권'),
        item('toss-TSLA', '테슬라', 'US', 400.0, 379.77, 0.935, 399.0)]
 dup[1]['symbol'] = '005930'
-stocks.state = lambda: {'configured': True, 'errors': [], 'items': dup, 'totals': totals(dup), 'cash': {'KRW': 0}, 'rate': 1390}
+stocks.state = lambda user=None: {'configured': True, 'errors': [], 'items': dup, 'totals': totals(dup), 'cash': {'KRW': 0}, 'rate': 1390}
 fake['open'] = {'KR': True, 'US': False}
 sent.clear()
 out = tick(datetime(2026, 12, 2, 10, 0, tzinfo=K))
@@ -203,7 +203,7 @@ WATCH = [{'symbol': 'NVDA', 'name': '엔비디아', 'currency': 'USD', 'market':
          {'symbol': '035420', 'name': 'NAVER', 'currency': 'KRW', 'market': 'KOSPI'},
          {'symbol': '005930', 'name': '삼성전자', 'currency': 'KRW', 'market': 'KOSPI'}]   # 삼성전자는 가진 종목
 WPRICE = {'NVDA': (150.0, 136.0), '035420': (233000.0, 211000.0), '005930': (200000.0, 180000.0)}
-stocks.watch_all = lambda: list(WATCH)
+stocks._watch_rows = lambda uid: list(WATCH)
 stocks.prices = lambda syms: {s: WPRICE[s][0] for s in syms}
 stocks.prev_close = lambda s: WPRICE[s][1]
 fake['open'] = {'KR': True, 'US': False}

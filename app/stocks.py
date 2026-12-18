@@ -1,4 +1,9 @@
-"""주식 (/stocks/, 가계부 관리자만): 토스증권 보유 주식과 다른 증권사에 있는 주식(직접 넣은 것)을 한 화면에 모아 봄
+"""주식 (/stocks/, '주식' 기능을 받은 회원): 토스증권 보유 주식과 다른 증권사에 있는 주식(직접 넣은 것)을 한 화면에 모아 봄
+
+- 회원마다 따로: 직접 넣은 종목(stock_manual.user_id)·관심 종목·자산 추이(stock_history)·어림·알림 설정(stock_alerts.py).
+  user를 받는 함수는 user가 None이면 원래 관리자 것 (예전에 부르던 대로)
+- 토스증권 보유 주식·예수금·거래 내역은 원래 관리자 본인의 계좌라 원래 관리자에게만 보임.
+  다른 회원은 종목을 직접 넣고, 현재가·전날 종가·차트·종목 찾기만 같은 토스 API로 받음
 
 - 토스증권 Open API (https://openapi.tossinvest.com, .env의 TOSS_CLIENT_ID·TOSS_CLIENT_SECRET)로 **조회만** 함.
   주문·정정·취소 API는 이 파일에서 부르지 않음 (토스증권에는 모의투자 환경이 없어 주문이 곧 실제 주문)
@@ -358,11 +363,34 @@ def search(q):
 
 
 # ==========================================
+# 주인 (회원마다)
+# ==========================================
+def is_owner(user):
+    """원래 관리자(토스 계좌 주인)인지. None은 원래 관리자"""
+    return user is None or bool(user.get('owner'))
+
+
+def user_id(user):
+    """주식 주인 id (None이면 원래 관리자)"""
+    if user is not None:
+        return user['id']
+    from ledger import _ensure_admin
+    with _db() as conn, conn:
+        return _ensure_admin(conn)
+
+
+def meta_key(base, user):
+    """회원마다 따로 두는 meta 키. 원래 관리자는 예전 키 그대로 (옮기지 않아도 되게)"""
+    return base if is_owner(user) else f"{base}:{user['id']}"
+
+
+# ==========================================
 # 직접 넣은 종목
 # ==========================================
-def manual_rows():
+def manual_rows(user=None):
+    uid = user_id(user)
     with _db() as conn:
-        return [dict(r) for r in conn.execute("SELECT * FROM stock_manual ORDER BY id")]
+        return [dict(r) for r in conn.execute("SELECT * FROM stock_manual WHERE user_id = ? ORDER BY id", (uid,))]
 
 
 def _clean_manual(params):
@@ -380,7 +408,7 @@ def _clean_manual(params):
     return broker, float(qty), float(avg), memo
 
 
-def manual_add(params):
+def manual_add(params, user=None):
     broker, qty, avg, memo = _clean_manual(params)
     symbol = str(params.get('symbol') or '').strip().upper()
     if not SYMBOL_RE.fullmatch(symbol):
@@ -390,35 +418,37 @@ def manual_add(params):
         raise StockError('토스증권에서 찾을 수 없는 종목이에요.')
     with _db() as conn, conn:
         new_id = conn.execute(
-            "INSERT INTO stock_manual(broker, symbol, name, market, currency, quantity, avg_price, memo, created_at, updated_at) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (broker, symbol, info.get('name') or symbol, info.get('market') or '', info.get('currency') or 'KRW', qty, avg, memo,
+            "INSERT INTO stock_manual(user_id, broker, symbol, name, market, currency, quantity, avg_price, memo, created_at, updated_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (user_id(user), broker, symbol, info.get('name') or symbol, info.get('market') or '', info.get('currency') or 'KRW', qty, avg, memo,
              _now(), _now())).lastrowid
     return {'id': new_id}
 
 
-def manual_update(params):
+def manual_update(params, user=None):
     item = params.get('id')
     broker, qty, avg, memo = _clean_manual(params)
+    uid = user_id(user)
     with _db() as conn, conn:
-        changed = conn.execute("UPDATE stock_manual SET broker = ?, quantity = ?, avg_price = ?, memo = ?, updated_at = ? WHERE id = ?",
-                               (broker, qty, avg, memo, _now(), item if type(item) is int else -1)).rowcount
+        changed = conn.execute("UPDATE stock_manual SET broker = ?, quantity = ?, avg_price = ?, memo = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                               (broker, qty, avg, memo, _now(), item if type(item) is int else -1, uid)).rowcount
     if not changed:
         raise StockError('없는 종목이에요. 새로 고친 뒤 다시 해 주세요.')
     return {}
 
 
-def manual_delete(params):
+def manual_delete(params, user=None):
     item = params.get('id')
+    uid = user_id(user)
     with _db() as conn, conn:
-        changed = conn.execute("DELETE FROM stock_manual WHERE id = ?", (item if type(item) is int else -1,)).rowcount
+        changed = conn.execute("DELETE FROM stock_manual WHERE id = ? AND user_id = ?", (item if type(item) is int else -1, uid)).rowcount
     if not changed:
         raise StockError('없는 종목이에요.')
     return {}
 
 
 # ==========================================
-# 관심 종목 (가계부 관리자마다)
+# 관심 종목 (회원마다)
 # ==========================================
 WATCH_MAX = 50
 SPARK_POINTS = 24
@@ -596,11 +626,12 @@ def _finish(item, rate):
     return item
 
 
-def state():
-    """주식 화면 전체: 종목(토스·직접 입력), 합계, 예수금(토스), 환율, 오류"""
+def state(user=None):
+    """주식 화면 전체: 종목(토스·직접 입력), 합계, 예수금(토스), 환율, 오류. 토스 계좌는 원래 관리자만 (toss: 토스 계좌를 보는지)"""
+    toss = is_owner(user)
     out = {'configured': configured(), 'items': [], 'errors': [], 'cash': None, 'rate': None, 'market_open': {'KR': False, 'US': False},
-           'updated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
-    rows = manual_rows()
+           'toss': toss, 'updated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+    rows = manual_rows(user)
     if not configured():
         # 키가 없으면 직접 넣은 것만 평균 단가로 (현재가 없음)
         out['items'] = [_finish(_manual_item(r, None, None), 1.0) for r in rows]
@@ -615,9 +646,9 @@ def state():
     # 화면이 정규장이 열린 동안만 30초마다 새로 고침
     out['market_open'] = market_open()
     fx = rate or 0.0
-    # 토스증권
+    # 토스증권 (원래 관리자 본인 계좌)
     try:
-        h = _toss_holdings()
+        h = _toss_holdings() if toss else {}
         names = {}
         try:
             names = {k: v.get('name') for k, v in stock_info([i['symbol'] for i in h.get('items') or []]).items()}
@@ -646,7 +677,7 @@ def state():
                 'value': value, 'purchase': _num(mv.get('purchaseAmount')),
                 'day': day_amount, 'day_rate': day_rate, 'memo': '',
             }, fx))
-        out['cash'] = _toss_cash()
+        out['cash'] = _toss_cash() if toss else None
     except Exception as e:
         log_msg(f"[주식] 토스증권 잔고 조회 실패: {short_err(e)}", "WARN")
         out['errors'].append(explain(e))
@@ -688,29 +719,32 @@ def _totals(items):
             'day': day, 'day_rate': day / before if before else 0.0, 'count': len(items)}
 
 
-def record_history(s, now=None):
+def record_history(s, now=None, user=None):
     """자산 추이: 오늘(한국 날짜) 줄을 지금 값으로 저장 (그날 마지막 값이 남음). 종목이 없거나 오류가 있으면 남기지 않음
     (잔고를 못 받은 날 0원으로 남지 않게). 주식 알림 작업이 토스를 확인할 때마다(장 중 1분마다·아침 8시·장 마감) 부름"""
     if not s.get('configured') or s.get('errors') or not s.get('items'):
         return False
+    uid = user_id(user)
     now = (now or datetime.now().astimezone()).astimezone(KST)
     t = s['totals']
     items = [{'key': i['key'], 'name': i['name'], 'value': round(i['value_krw']), 'pl': round(i['pl_krw'])} for i in s['items']]
     cash = (s.get('cash') or {}).get('KRW')
     with _db() as conn, conn:
-        conn.execute("INSERT INTO stock_history(day, value, purchase, pl, day_pl, cash, rate, items_json, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                     "ON CONFLICT(day) DO UPDATE SET value = excluded.value, purchase = excluded.purchase, pl = excluded.pl, "
+        conn.execute("INSERT INTO stock_history(user_id, day, value, purchase, pl, day_pl, cash, rate, items_json, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                     "ON CONFLICT(user_id, day) DO UPDATE SET value = excluded.value, purchase = excluded.purchase, pl = excluded.pl, "
                      "day_pl = excluded.day_pl, cash = excluded.cash, rate = excluded.rate, items_json = excluded.items_json, updated_at = excluded.updated_at",
-                     (now.strftime('%Y-%m-%d'), round(t['value']), round(t['purchase']), round(t['pl']), round(t['day']), cash, s.get('rate'),
+                     (uid, now.strftime('%Y-%m-%d'), round(t['value']), round(t['purchase']), round(t['pl']), round(t['day']), cash, s.get('rate'),
                       json.dumps(items, ensure_ascii=False), _now()))
     return True
 
 
-def history(days=3660):
+def history(days=3660, user=None):
     """자산 추이 [{day, value, purchase, pl, day_pl, cash}] (오래된 것부터)"""
     since = (datetime.now(KST) - timedelta(days=days)).strftime('%Y-%m-%d')
+    uid = user_id(user)
     with _db() as conn:
-        return [dict(r) for r in conn.execute("SELECT day, value, purchase, pl, day_pl, cash FROM stock_history WHERE day >= ? ORDER BY day", (since,))]
+        return [dict(r) for r in conn.execute("SELECT day, value, purchase, pl, day_pl, cash FROM stock_history WHERE user_id = ? AND day >= ? ORDER BY day",
+                                              (uid, since))]
 
 
 def _daily_closes(symbol, since):
@@ -734,7 +768,7 @@ def _daily_closes(symbol, since):
     return out
 
 
-def estimate_history(s, until):
+def estimate_history(s, until, user=None):
     """기록 전 어림: until(첫 기록 날, 한국 날짜) 전 EST_DAYS일을 지금 보유 수량 × 그날 종가로. 원금은 지금 그대로(그동안 사고판 적 없다고 봄),
     원화 환산은 지금 환율. 한국 날짜 D의 값 = 국내 D 종가 + 미국 D-1(미국 날짜) 종가 — 자산 추이 기록처럼 그날 끝(미국장은 새벽에 끝남) 기준.
     종가가 있는 날만 한 줄 (주말·휴장일은 없음). 현재가가 없는 종목은 평균 단가 그대로"""
@@ -768,30 +802,33 @@ def estimate_history(s, until):
             items.append({'key': i['key'], 'name': i['name'], 'value': round(v), 'pl': round(v - i['purchase_krw'])})
         purchase = sum(i['purchase_krw'] for i in s['items'])
         rows.append((d, round(value), round(purchase), round(value - purchase), json.dumps(items, ensure_ascii=False)))
+    uid = user_id(user)
     with _db() as conn, conn:
-        conn.execute("DELETE FROM stock_history_est")
-        conn.executemany("INSERT INTO stock_history_est(day, value, purchase, pl, items_json) VALUES(?, ?, ?, ?, ?)", rows)
-        _set_meta(conn, EST_META, until)
+        conn.execute("DELETE FROM stock_history_est WHERE user_id = ?", (uid,))
+        conn.executemany("INSERT INTO stock_history_est(user_id, day, value, purchase, pl, items_json) VALUES(?, ?, ?, ?, ?, ?)",
+                         [(uid, *r) for r in rows])
+        _set_meta(conn, meta_key(EST_META, user), until)
     return len(rows)
 
 
-_est_failed = {'at': 0.0}
+_est_failed = {}   # 주인 id → 마지막으로 어림에 실패한 때
 
 
-def _ensure_estimate(until):
+def _ensure_estimate(until, user=None):
     """어림이 아직 없으면 (첫 기록 날이 바뀌었으면) 만듦. 토스를 못 받으면 잠시 뒤 다시"""
+    uid = user_id(user)
     with _db() as conn:
-        done = _get_meta(conn, EST_META)
-    if done == until or time.time() - _est_failed['at'] < EST_RETRY:
+        done = _get_meta(conn, meta_key(EST_META, user))
+    if done == until or time.time() - _est_failed.get(uid, 0.0) < EST_RETRY:
         return
     try:
-        s = state()
+        s = state(user)
         if s['errors'] or not s['items']:
             raise TossError(0, 'state', '; '.join(s['errors']) or '종목 없음')
-        n = estimate_history(s, until)
+        n = estimate_history(s, until, user)
         log_msg(f"[주식] 자산 추이 어림 {n}일 ({until} 전)", "INFO")
     except Exception as e:
-        _est_failed['at'] = time.time()
+        _est_failed[uid] = time.time()
         log_msg(f"[주식] 자산 추이 어림 실패: {short_err(e)}", "WARN")
 
 
@@ -814,17 +851,19 @@ def _movers(items, prev):
     return ups, downs
 
 
-def history_view(now=None):
+def history_view(now=None, user=None):
     """자산 추이 화면: 하루 한 줄 [{day, value, purchase, pl, dpl, est, up, down}] (오래된 것부터).
     첫 기록 전은 어림(est). 하루 손익(dpl) = 그날 총 수익 − 앞 줄 총 수익 (사고판 돈은 원금과 함께 움직여 빠짐)"""
     now = (now or datetime.now().astimezone()).astimezone(KST)
+    uid = user_id(user)
     with _db() as conn:
-        real = [dict(r) for r in conn.execute("SELECT day, value, purchase, pl, items_json FROM stock_history ORDER BY day")]
+        real = [dict(r) for r in conn.execute("SELECT day, value, purchase, pl, items_json FROM stock_history WHERE user_id = ? ORDER BY day", (uid,))]
     first = real[0]['day'] if real else now.strftime('%Y-%m-%d')
     if configured():
-        _ensure_estimate(first)
+        _ensure_estimate(first, user)
     with _db() as conn:
-        est = [dict(r) for r in conn.execute("SELECT day, value, purchase, pl, items_json FROM stock_history_est WHERE day < ? ORDER BY day", (first,))]
+        est = [dict(r) for r in conn.execute("SELECT day, value, purchase, pl, items_json FROM stock_history_est WHERE user_id = ? AND day < ? ORDER BY day",
+                                             (uid, first))]
     out, prev = [], None
     for r, is_est in [(r, True) for r in est] + [(r, False) for r in real]:
         try:
@@ -841,17 +880,17 @@ def history_view(now=None):
     return {'days': out, 'record_start': first if real else None}
 
 
-def summary():
+def summary(user=None):
     """YeYe홈 카드: 합계만"""
-    s = state()
+    s = state(user)
     return {'configured': s['configured'], 'totals': s['totals'], 'errors': s['errors'][:1], 'updated_at': s['updated_at']}
 
 
 # ==========================================
 # 종목 하나 (상세 화면)
 # ==========================================
-def detail(key):
-    s = state()
+def detail(key, user=None):
+    s = state(user)
     item = next((i for i in s['items'] if i['key'] == key), None)
     if not item:
         raise StockError('보유 목록에 없는 종목이에요.')

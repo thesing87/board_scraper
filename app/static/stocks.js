@@ -1,5 +1,6 @@
 // 주식: 토스증권 보유 주식(조회만)과 다른 증권사 주식(직접 입력)을 모아 봄 (서버 stocks.py, API /api/ledger/stocks)
-// - 가계부 계정 중 관리자만. 관리자 기기는 대시보드 로그인 키로 자동 로그인
+// - '주식' 기능을 받은 회원마다 자기 것 (관리자는 늘). 토스증권 계좌는 원래 관리자에게만, 다른 회원은 직접 넣은 종목
+// - 알림: 원래 관리자는 텔레그램, 다른 회원은 YeYe홈 앱 알림 (설정의 channel)
 // - 아래 메뉴: 내 주식(#) · 관심(#watch) · 자산 추이(#trend) · 비중(#weight) · 설정(#settings). 맨 위 시장 지표 줄(내 주식·관심)
 // - 종목을 누르면 상세(#toss-AAPL, #m-12): 현재가·차트(1일~전체, 점선은 평균 단가)·내 보유·거래 내역(토스)
 // - 관심 종목 상세(#w-NVDA, 갖고 있지 않은 것)·시장 지표 상세(#i-KOSPI)도 같은 상세 화면
@@ -95,10 +96,14 @@
         if (status === 200) { start(data.user); return; }
         $('auth').hidden = false;
     }
+    const canUse = user => !!user && (user.admin || (user.features || []).includes('stocks'));
+    // 알림이 가는 곳: 원래 관리자는 텔레그램, 다른 회원은 휴대폰 앱
+    const viaPush = () => !!(st.settings && st.settings.channel === 'push');
+    const alertReady = s => !!s && (s.channel === 'push' ? s.push : s.telegram);
     function start(user) {
         st.me = user;
         $('auth').hidden = true;
-        if (!user.admin) { $('denied').hidden = false; return; }
+        if (!canUse(user)) { $('denied').hidden = false; return; }
         $('tabbar').hidden = false;
         startTab();
         route();   // 관심·설정 탭은 보유 목록을 기다리지 않고 바로
@@ -185,7 +190,7 @@
         showView('list-view');
         renderList();
     }
-    window.addEventListener('hashchange', () => { if (st.me && st.me.admin) route(); });
+    window.addEventListener('hashchange', () => { if (canUse(st.me)) route(); });
     // 목록에서 들어왔으면 뒤로가기, 주소로 바로 들어왔으면 지금 탭으로
     function goBack() {
         if (history.state && history.state.fromList) { history.back(); return; }
@@ -1073,7 +1078,7 @@
         }).join('') : '<p class="none">아직 관심 종목이 없어요. 위에서 찾아 ☆를 눌러 넣어 보세요</p>';
         const a = st.settings && st.settings.alerts;
         $('wl-foot').textContent = items.length && (!a || (a.on && a.watch))
-            ? `🔔 관심 종목도 오늘 ${(a ? a.watch_levels : [5, 10]).map(v => `±${v}%`).join('·')}를 넘으면 텔레그램으로 알려요` : '';
+            ? `🔔 관심 종목도 오늘 ${(a ? a.watch_levels : [5, 10]).map(v => `±${v}%`).join('·')}를 넘으면 ${viaPush() ? '휴대폰 앱으로' : '텔레그램으로'} 알려요` : '';
     }
     $('wl-sort').addEventListener('change', () => {
         st.wlSort = $('wl-sort').value;
@@ -1293,10 +1298,11 @@
         if (!$('settings-view').hidden) renderSettings();
     }
     function renderSettings() {
-        const s = st.settings, a = s && s.alerts;
+        const s = st.settings, a = s && s.alerts, push = viaPush();
+        $('s-cap').textContent = push ? '휴대폰 앱 알림' : '텔레그램 알림';
         $('s-alerts').innerHTML = !a ? '<div class="set-grp"><p class="none">불러오는 중…</p></div>' : `
             <div class="set-grp"><div class="set-row"><span class="sico" style="background:#E1F5EE">🔔</span>
-                <span class="n"><b>주식 알림</b><small>${s.telegram ? '끄면 아래 알림이 모두 멈춰요' : '텔레그램이 아직 연결되지 않아 알림이 오지 않아요'}</small></span>${sw('on', a.on)}</div></div>
+                <span class="n"><b>주식 알림</b><small>${alertReady(s) ? '끄면 아래 알림이 모두 멈춰요' : push ? 'YeYe홈 앱에 로그인해 알림을 켠 휴대폰이 없어 알림이 오지 않아요' : '텔레그램이 아직 연결되지 않아 알림이 오지 않아요'}</small></span>${sw('on', a.on)}</div></div>
             <div class="set-grp">${ALERT_ROWS.map(([k, ico, bg, name, sub]) => {
                 const dim = a.on ? '' : ' dim';
                 let row = `<div class="set-row${dim}"><span class="sico" style="background:${bg}">${ico}</span><span class="n">${name}${sub ? `<small>${sub}</small>` : ''}</span>`
@@ -1309,7 +1315,7 @@
                 return row;
             }).join('')}</div>
             <div class="set-grp"><div class="set-row${a.on ? '' : ' dim'}"><span class="sico" style="background:#E6F1FB">🌙</span>
-                <span class="n">밤에는 조용히<small>이 시간 급등락·평단·오류 알림은 소리 없이 보내요 (미국장)</small></span>${sw('quiet', a.quiet)}</div>
+                <span class="n">밤에는 조용히<small>${push ? '이 시간 급등락·평단·오류 알림은 보내지 않아요 (미국장)' : '이 시간 급등락·평단·오류 알림은 소리 없이 보내요 (미국장)'}</small></span>${sw('quiet', a.quiet)}</div>
                 <div class="set-row sub${a.on && a.quiet ? '' : ' dim'}"><span class="n">시간</span>
                     <select id="q-from" aria-label="시작">${hours(a.quiet_from)}</select> ~ <select id="q-to" aria-label="끝">${hours(a.quiet_to)}</select></div></div>`;
         // 시장 지표: 켜고 끄기 · 끌어서 순서
@@ -1336,9 +1342,13 @@
             toss = !d.configured ? '<small class="bad">API 키가 아직 없어요</small>'
                 : (d.errors || []).length ? `<small class="bad">${esc(d.errors[0])}</small>` : `<small class="ok">연결됨 · ${hm}에 받음</small>`;
         }
-        $('s-conn').innerHTML = `<div class="set-row"><span class="sico" style="background:#E1F5EE">🔗</span><span class="n">토스증권${toss}</span></div>
-            <button type="button" class="set-row" id="s-test"${s && !s.telegram ? ' disabled' : ''}><span class="sico" style="background:#EEEDFE">✈️</span>
-                <span class="n">시험 알림 보내기<small>${s && !s.telegram ? '텔레그램이 아직 연결되지 않았어요' : '텔레그램 대화방으로 한 통'}</small></span><span class="chev">›</span></button>`;
+        const push = viaPush(), off = s && !alertReady(s);
+        // 다른 회원은 토스 계좌 없이 시세만 토스에서 받음
+        const tossName = d && d.toss === false ? '시세 (토스증권)' : '토스증권';
+        $('s-conn').innerHTML = `<div class="set-row"><span class="sico" style="background:#E1F5EE">🔗</span><span class="n">${tossName}${toss}</span></div>
+            <button type="button" class="set-row" id="s-test"${off ? ' disabled' : ''}><span class="sico" style="background:#EEEDFE">${push ? '📱' : '✈️'}</span>
+                <span class="n">시험 알림 보내기<small>${off ? (push ? '알림 받을 휴대폰이 없어요 (YeYe홈 앱에 로그인하고 알림을 켜 주세요)' : '텔레그램이 아직 연결되지 않았어요')
+                    : (push ? '이 계정으로 로그인한 휴대폰으로 한 통' : '텔레그램 대화방으로 한 통')}</small></span><span class="chev">›</span></button>`;
         $('setup-help').hidden = !(d && !d.configured);
     }
     // 알림 설정 저장: 바로 바꿔 보이고, 서버가 거절하면 되돌리고 까닭을 보임

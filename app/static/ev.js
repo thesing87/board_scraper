@@ -1,4 +1,4 @@
-// 전기차 vs 내연기관 유지비 계산기 (입력값은 이 기기의 localStorage 'evice'에 저장, 대시보드 카드도 이 값을 읽음)
+// 전기차 vs 내연기관 유지비 계산기 (입력값은 계정(/api/prefs 'evice')과 이 기기의 localStorage 'evice'에 저장, 대시보드 카드도 이 값을 읽음)
 const DEF={dist:1500,evEffIn:5.0,evPrice:347,evLoss:10,iceEff:12,icePrice:1700};
 const ids=Object.keys(DEF);
 const $=id=>document.getElementById(id);
@@ -146,11 +146,22 @@ document.querySelectorAll('input[type=range]').forEach(r=>{
 
 let saved={};try{saved=JSON.parse(localStorage.getItem('evice')||'{}')}catch(e){}
 ids.forEach(id=>set(id,saved[id]??DEF[id]));
-const _calc=calc;calc=function(){_calc();try{const o={};ids.forEach(id=>o[id]=get(id));localStorage.setItem('evice',JSON.stringify(o))}catch(e){}};
+// 입력값은 계정에 저장 (어느 기기에서 로그인해도 같게). 자주 바뀌므로 멈춘 뒤 1초에 한 번만 보냄
+const prefsPost=body=>fetch('/api/prefs',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(body)});
+let prefTimer=null,prefReady=false;
+const _calc=calc;calc=function(){_calc();try{const o={};ids.forEach(id=>o[id]=get(id));localStorage.setItem('evice',JSON.stringify(o));
+  if(prefReady){clearTimeout(prefTimer);prefTimer=setTimeout(()=>prefsPost({action:'set',key:'evice',value:o}).catch(()=>{}),1000)}}catch(e){}};
 calc();
+// 계정에 저장한 값이 있으면 그것으로, 없으면 이 기기 값을 계정에 한 번 올림
+prefsPost({action:'get',keys:['evice']}).then(r=>r.ok?r.json():null).then(d=>{
+  const v=d&&d.prefs&&d.prefs.evice;
+  prefReady=!!d;
+  if(v&&typeof v==='object'){ids.forEach(id=>{if(v[id]!=null)set(id,v[id])});calc()}
+  else if(d&&Object.keys(saved).length)calc();
+}).catch(()=>{});
 
 // ==========================================
-// 저장한 조건: 지금 입력값을 이름 붙여 서버에 저장하고, 눌러서 불러옴 (관리자 로그인 키는 다른 페이지와 같은 admin_token)
+// 저장한 조건: 지금 입력값을 이름 붙여 서버에 저장하고, 눌러서 불러옴 ('유지비' 기능을 받은 회원마다 자기 것. 로그인 쿠키, 관리자 기기는 admin_token도)
 // ==========================================
 const TOKEN_KEY='admin_token';
 let presets=[];
@@ -169,7 +180,7 @@ async function evApi(body){
   if(!data.success)throw new Error(String(data.message||'').replace(/^❌\s*/,'')||'처리하지 못했습니다.');
   return data;
 }
-// 관리자로 로그인한 쿠키가 있으면 기억한 로그인 키가 없어도 됨 (없으면 401 → 로그인 안내)
+// 로그인한 쿠키가 있으면 기억한 로그인 키가 없어도 됨 (없으면 401 → 로그인 안내)
 async function loadPresets(){
   try{
     const data=await evApi({action:'list'});

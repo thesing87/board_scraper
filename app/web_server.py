@@ -88,6 +88,7 @@ import videos
 import video_fix
 import video_convert
 import system_status
+import user_prefs
 import ledger
 import accounts
 import ledger_app
@@ -580,6 +581,26 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_json(401, False, '❌ 관리자로 로그인해 주세요.')
         return False
 
+    def _feature_user(self, password, feature, action_name):
+        """그 기능을 받은 회원(관리자는 늘)이면 그 사람, 아니면 응답을 보낸 뒤 None.
+        password 자리에 자기 로그인 키, 또는 아무것도 보내지 않으면 로그인 쿠키 (대시보드 카드·충전기 화면)"""
+        ip = client_ip(self.client_address[0], self.headers)
+        if _is_locked_out(ip):
+            self._send_json(429, False, '❌ 인증 실패가 반복되어 잠시 차단되었습니다. 10분 후 다시 시도해 주세요.')
+            return None
+        given = password.strip() if isinstance(password, str) else ''
+        user = accounts.user_for_token(given or self._board_cookie_value())
+        if not user:
+            if given:
+                _record_auth_failure(ip)
+                log_msg(f"[API] 로그인 키 불일치: {ip} ({action_name})", "WARN")
+            self._send_json(401, False, '❌ 로그인이 필요해요.')
+            return None
+        if not user['admin'] and feature not in user['features']:
+            self._send_json(403, False, FEATURE_DENIED)
+            return None
+        return user
+
     @staticmethod
     def _admin_session(value):
         """로그인 키(세션 값)가 관리자로 쓰는 사람(원래 관리자 계정 또는 관리자 권한을 받은 회원)의 것이면 그 사람, 아니면 None"""
@@ -1033,6 +1054,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/board/session': ('_handle_board_session', '게시판 로그인 처리'),
         '/api/admin/users': ('_handle_admin_users', '사용자 관리'),
         '/api/ev': ('_handle_ev', '유지비 저장 처리'),
+        '/api/prefs': ('_handle_prefs', '내 화면 설정 저장'),
         '/api/ev-charger': ('_handle_ev_charger', '충전기 알림 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
         '/api/comics/session': ('_handle_comics_session', '만화 로그인 처리'),
@@ -1880,9 +1902,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     # YeYe홈(/api/ledger/*) 주소마다 필요한 기능 (accounts.FEATURES). 여기 없는 주소는 가계부(ledger)
     LEDGER_FEATURES = {'home': ('yeye',), 'cards': ('card',), 'duty': ('duty',), 'memo': ('memo',), 'memo-photo': ('memo',),
                        'memo-photo-upload': ('memo',), 'interior': ('interior',),
-                       'hook-key': ('ledger', 'card'), 'inbox': ('ledger', 'card')}
+                       'hook-key': ('ledger', 'card'), 'inbox': ('ledger', 'card'),
+                       'stocks': ('stocks',), 'karaoke': ('karaoke',), 'karaoke-upload': ('karaoke',)}
     # 기능 확인 없이 로그인만 (앱 정보·로그인·관리자만 쓰는 곳은 그 안에서 확인)
-    LEDGER_OPEN = ('me', 'session', 'app', 'app.apk', 'app-upload', 'admin', 'stocks', 'karaoke', 'karaoke-upload')
+    LEDGER_OPEN = ('me', 'session', 'app', 'app.apk', 'app-upload', 'admin')
     # 근무표 주소지만 휴대폰 앱의 알림 받기 등록은 기능 없이도 (앱이 로그인하면 늘 보냄)
     LEDGER_FREE_ACTIONS = {'duty': ('push-token', 'push-token-delete')}
 
@@ -2450,10 +2473,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, **(result or {})})
 
     def _handle_stocks_get(self, user, pure_path, query):
-        """주식 (가계부 관리자만): /api/ledger/stocks (전체) · /summary (YeYe홈 카드) · /history (자산 추이) · /detail?key= · /candles?symbol=&range= · /search?q="""
-        if not user['admin']:
-            self._send_json(403, False, '❌ 관리자만 볼 수 있어요.')
-            return
+        """주식 ('주식' 기능, 회원마다 자기 것): /api/ledger/stocks (전체) · /summary (YeYe홈 카드) · /history (자산 추이) · /detail?key= · /candles?symbol=&range= · /search?q="""
         q = lambda k: query.get(k, [''])[0]
         if query.get('refresh', [''])[0] == '1':
             stocks.clear_cache()
@@ -2467,16 +2487,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         elif pure_path == '/api/ledger/stocks/watch/detail':
             self._stocks_reply(lambda: stocks.watch_detail(q('symbol')))
         elif pure_path == '/api/ledger/stocks/settings':
-            self._stocks_reply(lambda: {'alerts': stock_alerts.settings(), 'telegram': stock_alerts.telegram_ready(),
+            self._stocks_reply(lambda: {'alerts': stock_alerts.settings(user), **stock_alerts.channel_info(user),
                                         'configured': stocks.configured()})
         elif pure_path == '/api/ledger/stocks':
-            self._stocks_reply(stocks.state)
+            self._stocks_reply(lambda: stocks.state(user))
         elif pure_path == '/api/ledger/stocks/summary':
-            self._stocks_reply(stocks.summary)
+            self._stocks_reply(lambda: stocks.summary(user))
         elif pure_path == '/api/ledger/stocks/history':
-            self._stocks_reply(stocks.history_view)
+            self._stocks_reply(lambda: stocks.history_view(user=user))
         elif pure_path == '/api/ledger/stocks/detail':
-            self._stocks_reply(lambda: stocks.detail(q('key')))
+            self._stocks_reply(lambda: stocks.detail(q('key'), user))
         elif pure_path == '/api/ledger/stocks/candles':
             self._stocks_reply(lambda: stocks.candles(q('symbol'), q('range')))
         elif pure_path == '/api/ledger/stocks/search':
@@ -2487,19 +2507,17 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(404, False, '❌ 없는 요청입니다.')
 
     def _handle_stocks(self):
-        """주식 직접 입력 (가계부 관리자만): {action: add {broker, symbol, quantity, avg_price, memo} · update {id, broker, quantity, avg_price, memo}
+        """주식 직접 입력 ('주식' 기능, 회원마다 자기 것): {action: add {broker, symbol, quantity, avg_price, memo} · update {id, broker, quantity, avg_price, memo}
         · delete {id}}"""
         user = self._ledger_user()
         if not user:
             return
-        if not user['admin']:
-            self._send_json(403, False, '❌ 관리자만 쓸 수 있어요.')
-            return
         params = self._body
-        fn = {'add': stocks.manual_add, 'update': stocks.manual_update, 'delete': stocks.manual_delete,
+        fn = {'add': lambda p: stocks.manual_add(p, user), 'update': lambda p: stocks.manual_update(p, user),
+              'delete': lambda p: stocks.manual_delete(p, user),
               'watch-add': lambda p: stocks.watch_add(user, p), 'watch-remove': lambda p: stocks.watch_remove(user, p),
               'watch-order': lambda p: stocks.watch_order(user, p),
-              'settings': lambda p: {'alerts': stock_alerts.save_settings(p)}, 'test-alert': lambda p: stock_alerts.send_test(),
+              'settings': lambda p: {'alerts': stock_alerts.save_settings(p, user)}, 'test-alert': lambda p: stock_alerts.send_test(user),
               }.get(params.get('action'))
         if not fn:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
@@ -2672,13 +2690,21 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, **(result or {})})
 
     def _handle_karaoke_get(self, user, pure_path, query):
-        """/api/ledger/karaoke (목록) · /session?id= · /search?q= (노래 찾기) · /peaks?id= (파형) · /audio/{id} (녹음 파일, 건너뛰기 되게 Range) · /file/{곡 id} (폴더 곡 파일)"""
-        if not user['admin']:
-            self._send_json(403, False, '❌ 관리자만 볼 수 있습니다.')
-            return
+        """/api/ledger/karaoke (목록) · /session?id= · /search?q= (노래 찾기) · /peaks?id= (파형) · /audio/{id} (녹음 파일, 건너뛰기 되게 Range) · /file/{곡 id} (폴더 곡 파일).
+        '노래' 기능을 받은 회원마다 자기 녹음만 (남의 것은 없는 것처럼 404)"""
         q = lambda k: query.get(k, [''])[0]
         audio = self.KARAOKE_AUDIO_RE.fullmatch(pure_path)
         song_file = self.KARAOKE_FILE_RE.fullmatch(pure_path)
+        try:
+            if song_file:
+                karaoke.check(user, song_id=int(song_file.group(1)))
+            elif audio:
+                karaoke.check(user, session_id=int(audio.group(1)))
+            elif pure_path in ('/api/ledger/karaoke/session', '/api/ledger/karaoke/peaks') and q('id').isdigit():
+                karaoke.check(user, session_id=int(q('id')))
+        except karaoke.KaraokeError as e:
+            self._send_json(404, False, f'❌ {e}')
+            return
         if song_file:
             # 폴더 녹음의 곡 파일 (NAS music/녹음)
             found = karaoke.folder_file(int(song_file.group(1)))
@@ -2693,11 +2719,11 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 return
             self._stream_file(found[0], karaoke.content_type(found[1]))
         elif pure_path == '/api/ledger/karaoke':
-            self._karaoke_reply(karaoke.state)
+            self._karaoke_reply(lambda: karaoke.state(user))
         elif pure_path == '/api/ledger/karaoke/session' and q('id').isdigit():
-            self._karaoke_reply(lambda: karaoke.session(int(q('id'))))
+            self._karaoke_reply(lambda: karaoke.session(int(q('id')), user))
         elif pure_path == '/api/ledger/karaoke/search':
-            self._karaoke_reply(lambda: karaoke.search(q('q')))
+            self._karaoke_reply(lambda: karaoke.search(q('q'), user))
         elif pure_path == '/api/ledger/karaoke/peaks' and q('id').isdigit():
             body = json.dumps(karaoke.peaks(int(q('id'))), separators=(',', ':')).encode('utf-8')
             self._send_body(200, body, 'application/json; charset=utf-8', cache_control=REVALIDATE, etag=_etag(body))
@@ -2708,9 +2734,6 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         user = self._ledger_user()
         if not user:
             return
-        if not user['admin']:
-            self._send_json(403, False, '❌ 관리자만 쓸 수 있습니다.')
-            return
         self._karaoke_reply(lambda: karaoke.act(user, self._body))
 
     def _handle_karaoke_upload(self):
@@ -2719,12 +2742,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         user = self._ledger_user()
         if not user:
             return
-        if not user['admin']:
-            self._send_json(403, False, '❌ 관리자만 올릴 수 있습니다.')
-            return
         q = parse_qs(urlparse(self.path).query)
         client, offset = q.get('client', [''])[0], q.get('offset', [''])[0]
         length = int(self.headers.get('Content-Length') or 0)
+        if not karaoke.owns_client(user, client):
+            self._send_json(400, False, '❌ 먼저 올리기를 시작해 주세요.')
+            return
         if not offset.isdigit():
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
             return
@@ -2793,8 +2816,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._ledger_reply(run)
 
     def _handle_system(self):
-        """대시보드 'NAS 상태' 카드 (관리자 전용): CPU·메모리·디스크·컨테이너·동영상 변환"""
-        if not self._authorize(self._body.get('password', ''), 'NAS 상태'):
+        """대시보드 'NAS 상태' 카드 ('NAS 상태' 기능, 관리자는 늘): CPU·메모리·디스크·컨테이너·동영상 변환"""
+        if not self._feature_user(self._body.get('password', ''), 'nas', 'NAS 상태'):
             return
         self._send_data(200, system_status.snapshot())
 
@@ -2960,17 +2983,37 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     MAX_EV_PRESETS = 50
     MAX_EV_PRESET_NAME = 20
 
-    def _handle_ev(self):
-        """유지비 계산기의 저장한 조건 보기·저장·삭제. 폰과 PC가 함께 쓰도록 서버에 두고, 관리자 로그인한 기기만"""
+    def _handle_prefs(self):
+        """회원마다 서버에 두는 화면 설정 (user_prefs.py): {action: get {keys?} · set {key, value}}. 로그인 쿠키로"""
+        user = accounts.user_for_token(self._board_cookie_value())
+        if not user:
+            self._send_json(401, False, '❌ 로그인이 필요해요.')
+            return
         params = self._body
-        if not self._authorize(params.get('password', ''), '유지비 저장'):
+        try:
+            if params.get('action') == 'get':
+                keys = params.get('keys')
+                self._send_data(200, {'success': True, 'prefs': user_prefs.get(user['id'], keys if isinstance(keys, list) else None)})
+            elif params.get('action') == 'set':
+                user_prefs.put(user['id'], params.get('key'), params.get('value'))
+                self._send_data(200, {'success': True})
+            else:
+                self._send_json(400, False, '❌ 잘못된 요청입니다.')
+        except user_prefs.PrefError as e:
+            self._send_json(400, False, f'❌ {e}')
+
+    def _handle_ev(self):
+        """유지비 계산기의 저장한 조건 보기·저장·삭제. 폰과 PC가 함께 쓰도록 서버에 두고, '유지비' 기능을 받은 회원마다 자기 것"""
+        params = self._body
+        user = self._feature_user(params.get('password', ''), 'ev', '유지비 저장')
+        if not user:
             return
         action = params.get('action')
         if action == 'list':
-            self._send_data(200, {'success': True, 'presets': ev_presets()})
+            self._send_data(200, {'success': True, 'presets': ev_presets(user['id'])})
             return
         if action == 'delete':
-            ok = isinstance(params.get('id'), int) and delete_ev_preset(params['id'])
+            ok = isinstance(params.get('id'), int) and delete_ev_preset(user['id'], params['id'])
             self._send_json(200 if ok else 400, bool(ok), '삭제했습니다.' if ok else '❌ 존재하지 않는 조건입니다.')
             return
         if action != 'add':
@@ -2988,25 +3031,26 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._send_json(400, False, '❌ 입력값이 올바르지 않습니다.')
                 return
             values[key] = value
-        preset_id = add_ev_preset(name, values, self.MAX_EV_PRESETS)
+        preset_id = add_ev_preset(user['id'], name, values, self.MAX_EV_PRESETS)
         if preset_id is None:
             self._send_json(400, False, f'❌ 조건은 {self.MAX_EV_PRESETS}개까지 저장할 수 있습니다. 쓰지 않는 조건을 지워 주세요.')
             return
         self._send_data(200, {'success': True, 'id': preset_id})
 
     def _handle_ev_charger(self):
-        """충전기 빈자리 알림 (ev_charger.py). 관리자 로그인한 기기만: {action: list · find {zscode, q} · add {stat_id, chger_id, zscode}
+        """충전기 빈자리 알림 (ev_charger.py). '충전기' 기능을 받은 회원마다 자기 등록만: {action: list · find {zscode, q} · add {stat_id, chger_id, zscode}
         · delete {id} · set {id, on?, once?} · test}"""
         params = self._body
-        if not self._authorize(params.get('password', ''), '충전기 알림'):
+        user = self._feature_user(params.get('password', ''), 'charger', '충전기 알림')
+        if not user:
             return
         actions = {
-            'list': lambda: ev_charger.overview(),
+            'list': lambda: ev_charger.overview(user),
             'find': lambda: {'stations': ev_charger.find(params.get('zscode'), params.get('q'))},
-            'add': lambda: ev_charger.add(params.get('stat_id'), params.get('chger_id'), params.get('zscode')),
-            'delete': lambda: ev_charger.remove(str(params.get('id') or '')),
-            'set': lambda: ev_charger.update(str(params.get('id') or ''), {k: params[k] for k in ('on', 'once') if k in params}),
-            'test': lambda: ev_charger.send_test(),
+            'add': lambda: ev_charger.add(params.get('stat_id'), params.get('chger_id'), params.get('zscode'), user=user),
+            'delete': lambda: ev_charger.remove(str(params.get('id') or ''), user),
+            'set': lambda: ev_charger.update(str(params.get('id') or ''), {k: params[k] for k in ('on', 'once') if k in params}, user),
+            'test': lambda: ev_charger.send_test(user),
         }
         fn = actions.get(params.get('action'))
         if fn is None:

@@ -1,4 +1,8 @@
-"""노래 녹음 (/karaoke/, YeYe홈 앱의 '노래' 탭): 노래방에서 휴대폰으로 녹음한 것을 NAS에 모아 듣기. 가계부 관리자만.
+"""노래 녹음 (/karaoke/, YeYe홈 앱의 '노래' 탭): 노래방에서 휴대폰으로 녹음한 것을 NAS에 모아 듣기. '노래' 기능을 받은 회원마다.
+
+- 회원마다 자기 녹음만 봄 (karaoke_sessions.user_id). 폴더에서 읽은 녹음(kind='folder')은 원래 관리자 것.
+  user를 받는 함수는 user가 None이면 모두 (시험·관리용). 남의 녹음·곡·구간을 가리키면 '없는 녹음'으로 거절 (check)
+- 원래 관리자의 곡 파일은 music/녹음 바로 아래, 다른 회원은 music/녹음/<이름>/ 아래 (폴더 읽기는 바로 아래만 보므로 섞이지 않음)
 
 - 휴대폰(앱 1.42부터)이 한 번 갈 때(세션) 처음부터 끝까지 끊지 않고 녹음. '다음 곡'을 누르면 곡이 바뀐 자리(초)만 표시
 - 녹음 파일은 AAC(ADTS, .aac): 녹음 중 앱이 죽어도 그때까지는 들을 수 있는 형식. 끝나면 휴대폰이 조각조각 올림
@@ -57,6 +61,58 @@ class KaraokeError(ValueError):
 
 def _ffmpeg():
     return shutil.which('ffmpeg')
+
+
+# ==========================================
+# 누구의 녹음인지
+# ==========================================
+def _mine(user, alias='s'):
+    """그 사람이 볼 수 있는 녹음 (SQL 조건, 값). user None은 모두. 원래 관리자는 폴더 녹음도"""
+    if user is None:
+        return '1 = 1', ()
+    if user.get('owner'):
+        return f"({alias}.user_id = ? OR {alias}.kind = 'folder')", (user['id'],)
+    return f"{alias}.user_id = ?", (user['id'],)
+
+
+def can_see(user, session_id):
+    """그 사람이 이 녹음을 볼 수 있는지"""
+    cond, args = _mine(user)
+    with _db() as conn:
+        return bool(conn.execute(f"SELECT 1 FROM karaoke_sessions s WHERE s.id = ? AND {cond}", (int(session_id), *args)).fetchone())
+
+
+def check(user, session_id=None, song_id=None, cut_id=None):
+    """남의 녹음(곡·구간)이면 KaraokeError. 찾은 녹음 id를 돌려줌"""
+    try:
+        with _db() as conn:
+            if song_id is not None:
+                row = conn.execute("SELECT session_id FROM karaoke_songs WHERE id = ?", (int(song_id),)).fetchone()
+                session_id = row['session_id'] if row else None
+            elif cut_id is not None:
+                row = conn.execute("SELECT session_id FROM karaoke_cuts WHERE id = ?", (int(cut_id),)).fetchone()
+                session_id = row['session_id'] if row else None
+    except (TypeError, ValueError):
+        raise KaraokeError('잘못된 요청이에요.')
+    try:
+        ok = session_id is not None and can_see(user, session_id)
+    except (TypeError, ValueError):
+        raise KaraokeError('잘못된 요청이에요.')
+    if not ok:
+        raise KaraokeError('없는 녹음이에요.' if song_id is None and cut_id is None else '없는 곡이에요.' if cut_id is None else '없는 구간이에요.')
+    return int(session_id)
+
+
+def _owner_ids(conn):
+    return {r[0] for r in conn.execute("SELECT id FROM ledger_users WHERE is_admin = 1")}
+
+
+def _export_dir(conn, user_id):
+    """곡 파일을 둘 music/녹음 안의 하위 폴더 ('' = 바로 아래, 원래 관리자)"""
+    if not user_id or user_id in _owner_ids(conn):
+        return ''
+    row = conn.execute("SELECT name FROM ledger_users WHERE id = ?", (user_id,)).fetchone()
+    return _safe_name(row['name'] if row else f'회원{user_id}') + '/'
 
 
 def part_path(client_id):
@@ -138,7 +194,16 @@ def begin(user, params):
             conn.execute("INSERT INTO karaoke_sessions(client_id, user_id, title, started_at, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?)",
                          (client, user['id'], _title(params.get('title'), TITLE_MAX), started[:16], now, now))
             row = conn.execute("SELECT * FROM karaoke_sessions WHERE client_id = ?", (client,)).fetchone()
+    if row['user_id'] != user['id']:
+        raise KaraokeError('녹음 이름이 올바르지 않아요.')   # 다른 사람이 시작한 녹음
     return {'id': row['id'], 'status': row['status'], 'received': _received(client, row)}
+
+
+def owns_client(user, client):
+    """이 녹음 이름(휴대폰이 만든 client_id)으로 그 사람이 올리기를 시작했는지"""
+    with _db() as conn:
+        row = conn.execute("SELECT user_id FROM karaoke_sessions WHERE client_id = ?", (str(client or ''),)).fetchone()
+    return bool(row) and row['user_id'] == user['id']
 
 
 def write_chunk(client, offset, length, read):
@@ -216,7 +281,7 @@ def finish(user, params):
         raise KaraokeError('녹음 이름이 올바르지 않아요.')
     with _db() as conn:
         row = conn.execute("SELECT * FROM karaoke_sessions WHERE client_id = ?", (client,)).fetchone()
-    if not row:
+    if not row or row['user_id'] != user['id']:
         raise KaraokeError('먼저 올리기를 시작해 주세요.')
     if row['status'] != 'uploading':
         return {'id': row['id'], 'status': row['status']}   # 휴대폰이 답을 못 받고 다시 보냄
@@ -359,8 +424,12 @@ def process(session_id):
         # 휴대폰이 알던 길이보다 짧으면 끝을 넘는 경계는 뺌 (첫 곡은 그대로)
         conn.execute("DELETE FROM karaoke_songs WHERE session_id = ? AND start > 0 AND start >= ?", (session_id, duration - MIN_SONG_SECONDS))
     log_msg(f"[노래] 녹음 {session_id} 준비됨 ({ext}, {duration:.0f}초)")
-    if row['kind'] == 'app':
-        import karaoke_ai   # 올린 녹음은 바로 AI가 듣고 자르기·제목까지 (karaoke_ai가 이 모듈을 씀)
+    # 올린 녹음은 바로 AI가 듣고 자르기·제목까지 (karaoke_ai가 이 모듈을 씀).
+    # 무료 Gemini로 목소리를 보내도 된다고 정한 것은 원래 관리자 녹음뿐이라, 다른 회원은 편집 화면에서 직접 눌렀을 때만
+    with _db() as conn:
+        mine = row['user_id'] in _owner_ids(conn)
+    if row['kind'] == 'app' and mine:
+        import karaoke_ai
         karaoke_ai.auto_start(session_id)
 
 
@@ -418,6 +487,7 @@ def export(session_id):
             want = _songs(conn, r['id'], r['duration'], cuts)
             for g in want:
                 g['parts'] = segments(g['start'], g['end'], cuts)
+        sub = _export_dir(conn, r['user_id']) if r else ''
     src = audio_file(session_id) if want else None
     if want and (not src or not ffmpeg):
         return   # ffmpeg가 없거나 원본이 없으면 그대로 둠 (다음에 다시)
@@ -427,7 +497,7 @@ def export(session_id):
     for g in want:
         if not g['parts']:
             continue   # 모두 빼낸 곡: 파일 없음
-        base = _safe_name(f"{date} {g['title'] or '노래 ' + _song_clock(r['started_at'], g['start'])}")
+        base = sub + _safe_name(f"{date} {g['title'] or '노래 ' + _song_clock(r['started_at'], g['start'])}")
         key = hashlib.sha1(('|'.join(f'{a:.2f}-{b:.2f}' for a, b in g['parts']) + '|' + src[0]).encode()).hexdigest()[:16]
         e = old.get(g['id'])
         name = e['file'] if e and e['file'].rsplit('.', 1)[0] in (base,) or (e and re.fullmatch(re.escape(base) + r' \(\d+\)\.m4a', e['file'])) else None
@@ -439,6 +509,8 @@ def export(session_id):
         keep.add(g['id'])
         if e and e['file'] == name and e['key'] == key and os.path.isfile(music_path(name)):
             continue
+        if sub:
+            os.makedirs(os.path.dirname(music_path(name)), exist_ok=True)
         _cut_file(ffmpeg, src[0], g['parts'], music_path(name))
         if e and e['file'] != name and os.path.isfile(music_path(e['file'])):
             os.remove(music_path(e['file']))
@@ -671,11 +743,12 @@ def suggestions(peak_data, cuts, songs=None):
     return out
 
 
-def recent_titles(conn, limit=12):
-    """최근에 부른 곡 제목 (편집 화면 칩): 최근 녹음부터, 같은 제목은 한 번"""
+def recent_titles(conn, limit=12, user=None):
+    """최근에 부른 곡 제목 (편집 화면 칩): 그 사람의 최근 녹음부터, 같은 제목은 한 번"""
     seen, out = set(), []
-    for r in conn.execute("""SELECT g.title FROM karaoke_songs g JOIN karaoke_sessions s ON s.id = g.session_id
-                             WHERE g.title != '' ORDER BY s.started_at DESC, g.start DESC LIMIT 500"""):
+    cond, args = _mine(user)
+    for r in conn.execute(f"""SELECT g.title FROM karaoke_songs g JOIN karaoke_sessions s ON s.id = g.session_id
+                              WHERE g.title != '' AND {cond} ORDER BY s.started_at DESC, g.start DESC LIMIT 500""", args):
         key = r['title'].lower()
         if key not in seen:
             seen.add(key)
@@ -688,18 +761,19 @@ def recent_titles(conn, limit=12):
 SHUFFLE_MIN_SECONDS = 3
 
 
-def state():
-    """목록: 녹음(최근부터, 올리는 중인 것은 빼고)·즐겨찾기 곡. 폴더를 훑은 지 1분이 지났으면 뒤에서 다시"""
+def state(user=None):
+    """목록: 그 사람의 녹음(최근부터, 올리는 중인 것은 빼고)·즐겨찾기 곡. 폴더를 훑은 지 1분이 지났으면 뒤에서 다시"""
+    cond, args = _mine(user)
     if MUSIC_DIR and time.time() - _scan_state['at'] > 60:
         _scan_state['at'] = time.time()
         _queue_work(0, 'scan')
     with _db() as conn:
         sessions = [_brief(conn, r) for r in conn.execute(
-            "SELECT * FROM karaoke_sessions WHERE status != 'uploading' ORDER BY started_at DESC, id DESC")]
+            f"SELECT * FROM karaoke_sessions s WHERE status != 'uploading' AND {cond} ORDER BY started_at DESC, id DESC", args)]
         favs = []
-        for r in conn.execute("""SELECT g.id, g.session_id, g.start, g.title, s.title AS s_title, s.started_at, s.duration
-                                 FROM karaoke_songs g JOIN karaoke_sessions s ON s.id = g.session_id
-                                 WHERE g.favorite = 1 AND s.status != 'uploading' ORDER BY g.fav_at DESC, g.id DESC"""):
+        for r in conn.execute(f"""SELECT g.id, g.session_id, g.start, g.title, s.title AS s_title, s.started_at, s.duration
+                                  FROM karaoke_songs g JOIN karaoke_sessions s ON s.id = g.session_id
+                                  WHERE g.favorite = 1 AND s.status != 'uploading' AND {cond} ORDER BY g.fav_at DESC, g.id DESC""", args):
             nxt = conn.execute("SELECT MIN(start) FROM karaoke_songs WHERE session_id = ? AND start > ?", (r['session_id'], r['start'])).fetchone()[0]
             n = conn.execute("SELECT COUNT(*) FROM karaoke_songs WHERE session_id = ? AND start <= ?", (r['session_id'], r['start'])).fetchone()[0]
             end = nxt if nxt is not None else r['duration']
@@ -708,7 +782,7 @@ def state():
                          'session_title': r['s_title'], 'started_at': r['started_at']})
         # 전체 랜덤 재생 후보: 준비된 녹음의 곡 (빼낸 구간을 뺀 길이가 3초 넘는 것) — {id, s: 녹음, t: 제목, f: ★}
         songs_all = []
-        for r in conn.execute("SELECT id, duration FROM karaoke_sessions WHERE status = 'ready' ORDER BY started_at DESC, id DESC"):
+        for r in conn.execute(f"SELECT id, duration FROM karaoke_sessions s WHERE status = 'ready' AND {cond} ORDER BY started_at DESC, id DESC", args):
             songs_all += [{'id': g['id'], 's': r['id'], 't': g['title'], 'f': g['favorite']}
                           for g in _songs(conn, r['id'], r['duration']) if g['length'] > SHUFFLE_MIN_SECONDS]
     return {'sessions': sessions, 'favorites': favs, 'songs': songs_all, 'ffmpeg': bool(_ffmpeg())}
@@ -722,14 +796,15 @@ def _norm(text):
     return ''.join((text or '').lower().split())
 
 
-def search(q):
-    """노래 찾기: 곡 제목(앱·폴더 녹음 모두)과 녹음 이름. 최근 녹음부터, 곡은 100개까지"""
+def search(q, user=None):
+    """노래 찾기: 그 사람의 곡 제목(앱·폴더 녹음 모두)과 녹음 이름. 최근 녹음부터, 곡은 100개까지"""
+    cond, args = _mine(user)
     key = _norm(q)[:40]
     if not key:
         return {'q': '', 'songs': [], 'sessions': [], 'more': False}
     songs, sessions, more = [], [], False
     with _db() as conn:
-        for r in conn.execute("SELECT * FROM karaoke_sessions WHERE status != 'uploading' ORDER BY started_at DESC, id DESC"):
+        for r in conn.execute(f"SELECT * FROM karaoke_sessions s WHERE status != 'uploading' AND {cond} ORDER BY started_at DESC, id DESC", args):
             if key in _norm(r['title']):
                 sessions.append(_brief(conn, r))
             if more:
@@ -748,7 +823,7 @@ def search(q):
     return {'q': q, 'songs': songs, 'sessions': sessions, 'more': more}
 
 
-def session(session_id):
+def session(session_id, user=None):
     with _db() as conn:
         r = _session(conn, session_id)
         if r['status'] == 'uploading':
@@ -756,7 +831,7 @@ def session(session_id):
         cuts = _cuts(conn, r['id'])
         items = _songs(conn, r['id'], r['duration'], cuts)
         out = {'session': {**_brief(conn, r), 'ext': r['ext']}, 'items': items, 'cuts': cuts,
-               'suggest': suggestions(peaks(r['id']), cuts), 'recent': recent_titles(conn)}
+               'suggest': suggestions(peaks(r['id']), cuts), 'recent': recent_titles(conn, user=user)}
     if r['kind'] == 'app' and r['status'] == 'ready':
         import karaoke_ai   # AI 정리 (karaoke_ai가 이 모듈을 씀)
         out['ai'] = karaoke_ai.view(r['id'], items, cuts, r['duration'])
@@ -866,7 +941,16 @@ def session_download_name(session_id):
 # 고치기
 # ==========================================
 def act(user, params):
-    """{action: rename|song-title|song-fav|song-start|split|merge|delete|link, ...}. 앱 녹음을 고치면 폴더의 곡 파일도 다시"""
+    """{action: rename|song-title|song-fav|song-start|split|merge|delete|link, ...}. 앱 녹음을 고치면 폴더의 곡 파일도 다시.
+    남의 녹음·곡·구간이면 거절 (begin·finish는 자기 녹음 이름으로만)"""
+    action = params.get('action') if isinstance(params, dict) else None
+    if action not in ('begin', 'finish'):
+        if params.get('song') is not None and action != 'restore':
+            check(user, song_id=params.get('song'))
+        elif params.get('cut') is not None and action in ('cut-update', 'cut-remove'):
+            check(user, cut_id=params.get('cut'))
+        else:
+            check(user, session_id=params.get('id'))
     out = _act(user, params)
     sid = out.get('session', {}).get('id') if isinstance(out, dict) else None
     if sid and out['session'].get('kind') == 'app' and params.get('action') not in ('link', 'song-fav', 'rename', 'ai-start', 'ai-skip', 'ai-title'):
@@ -919,7 +1003,7 @@ def _act(user, params):
         with _db() as conn, conn:
             _session(conn, sid)
             conn.execute("UPDATE karaoke_sessions SET title = ?, updated_at = ? WHERE id = ?", (_title(params.get('title'), TITLE_MAX), _now(), sid))
-        return session(sid)
+        return session(sid, user)
     if action == 'delete':
         sid = _int(params.get('id'))
         with _db() as conn, conn:
@@ -938,9 +1022,9 @@ def _act(user, params):
         karaoke_ai.remove(sid)
         _queue_work(sid, 'export')   # 폴더에 만든 곡 파일도 지움 (녹음이 없으면 모두)
         log_msg(f"[노래] 녹음 지움: {sid} by {user['name']}")
-        return state()
+        return state(user)
     if action in ('cut-add', 'cut-update', 'cut-remove', 'restore'):
-        return _cut_act(action, params)
+        return _cut_act(action, params, user)
     if action in ('ai-start', 'ai-apply', 'ai-skip', 'ai-title'):
         # AI 정리: ai-start {id, again?, titles?} (뒤에서 듣기 시작, titles면 제목만 다시)
         #          · ai-apply {id, kind?: cuts|splits|titles, i?, title?, start?, end?, label?}
@@ -950,10 +1034,10 @@ def _act(user, params):
         sid = _int(params.get('id'))
         if action == 'ai-start':
             karaoke_ai.start(sid, bool(params.get('again')), bool(params.get('titles')))
-            return session(sid)
+            return session(sid, user)
         if action == 'ai-title':
             karaoke_ai.retitle(sid, _int(params.get('k')))
-            return session(sid)
+            return session(sid, user)
         if action == 'ai-skip':
             if params.get('back'):
                 return karaoke_ai.skip(sid, None, (_seconds(params.get('start')), _seconds(params.get('end'))))
@@ -972,7 +1056,7 @@ def _act(user, params):
             if at >= r['duration'] - MIN_SONG_SECONDS or any(abs(at - s) < MIN_SONG_SECONDS for s in starts):
                 raise KaraokeError('곡 경계와 너무 가까워요.')
             conn.execute("INSERT INTO karaoke_songs(session_id, start, title) VALUES(?, ?, '')", (sid, at))
-        return session(sid)
+        return session(sid, user)
     # 곡 하나
     gid = _int(params.get('song'))
     with _db() as conn, conn:
@@ -1026,7 +1110,7 @@ def _act(user, params):
             conn.execute("DELETE FROM karaoke_songs WHERE id = ?", (gid,))
         else:
             raise KaraokeError('알 수 없는 요청이에요.')
-    return session(sid)
+    return session(sid, user)
 
 
 CUT_LABEL_MAX = 20
@@ -1049,7 +1133,7 @@ def _range(r, params):
     return start, end
 
 
-def _cut_act(action, params):
+def _cut_act(action, params, user=None):
     """빼낸 구간: cut-add {id, start, end, label} · cut-update {cut, start, end, label} · cut-remove {cut} (되살리기)
     · restore {id, items: [{id, start, title, favorite}], cuts: [{start, end, label}]} (되돌리기: 고치기 전 그대로)"""
     with _db() as conn, conn:
@@ -1095,7 +1179,7 @@ def _cut_act(action, params):
             if action == 'cut-update':
                 start, end = _range(r, params)
                 _add_cut(conn, sid, start, end, _title(params.get('label', c['label']), CUT_LABEL_MAX))
-    return session(sid)
+    return session(sid, user)
 
 
 def _int(v):

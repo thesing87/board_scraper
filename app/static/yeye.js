@@ -114,8 +114,9 @@
         $('auth').hidden = true;
         st.me = data.user;
         st.app = data.app;
-        // 앱 위쪽 '주식' 탭은 가계부 관리자에게만 (앱 1.40부터, LedgerApp.setStocksTab)
-        try { if (window.LedgerApp && window.LedgerApp.setStocksTab) window.LedgerApp.setStocksTab(!!st.me.admin); } catch (e) { /* 예전 앱 */ }
+        // 앱의 '주식'·'노래' 탭 (앱 1.40·1.42부터, LedgerApp.setStocksTab): 앱은 두 탭을 한 스위치로 켜고 꺼서
+        // 둘 중 하나라도 받았으면 켬 (받지 않은 쪽 탭은 그 화면이 '기능이 꺼져 있어요'를 보임)
+        try { if (window.LedgerApp && window.LedgerApp.setStocksTab) window.LedgerApp.setStocksTab(has('stocks') || has('karaoke')); } catch (e) { /* 예전 앱 */ }
         $('hnav').hidden = false;
         showSettings(location.hash === '#settings');
         const now = new Date();
@@ -206,10 +207,13 @@
                 <span class="a ${r.kind === 'income' ? 'in' : 'ex'}">${r.kind === 'income' ? '+' : ''}${won(r.amount)}</span></div>`).join('')
             : '<p class="none">아직 기록이 없어요</p>';
     }
-    // 주식 카드 (관리자만): 홈을 그린 뒤 따로 받음 (토스증권을 기다리느라 홈이 늦지 않게). 마지막 답을 먼저 보임
-    const STOCK_CACHE = 'home_stocks';
+    // 주식 카드 ('주식' 기능을 받은 회원마다 자기 것): 홈을 그린 뒤 따로 받음 (토스증권을 기다리느라 홈이 늦지 않게).
+    // 마지막 답(이 기기, 계정마다)을 먼저 보임
+    function has(f) { return !!st.me && (st.me.admin || (st.me.features || []).includes(f)); }
+    const stockCache = () => `home_stocks_${st.me.id}`;
     async function loadStocks(stale) {
-        if (!st.me || !st.me.admin) { $('stock-card').hidden = true; return; }
+        if (!has('stocks')) { $('stock-card').hidden = true; return; }
+        const STOCK_CACHE = stockCache();
         let last = null;
         try { last = JSON.parse(localStorage.getItem(STOCK_CACHE) || 'null'); } catch (e) { last = null; }
         if (last) renderStocks(last);
