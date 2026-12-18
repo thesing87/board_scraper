@@ -1772,7 +1772,8 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             // 접힌 채로도 분류는 바로 고를 수 있게: 분류가 없으면 줄 아래에 분류 한 줄 (옆으로 밀기)
             const quick = !x.cancel && cat == null ? `<div class="ib-quick">${expenseCats().map(c => `<span class="chip" data-ib-cat="${c.id}"
                 style="background:${chipBg(c.color)};color:${chipFg(c.color)}">${esc(iconOf(c))} ${esc(c.name)}</span>`).join('')}</div>` : '';
-            if (!open) return `<div class="ib${ibFlash === x.id ? ' flash' : ''}" data-item="${x.id}">${row}${rp}${quick}</div>`;
+            const names = namesRow(x, shop, cat);
+            if (!open) return `<div class="ib${ibFlash === x.id ? ' flash' : ''}" data-item="${x.id}">${row}${rp}${names}${quick}</div>`;
             // 금액·가게 칸 오른쪽 X: 한 번에 지우고 바로 입력 (글자가 있을 때만 보임). 휴대폰은 윗줄 금액·날짜, 아랫줄 가게 한 줄 전부
             const fields = x.cancel ? '' : `<div class="edit">
                 <span class="clr-wrap e-amt"><input id="ib-amount-${x.id}" data-f="amount" inputmode="numeric" value="${esc(t ? t.amount : x.amount.toLocaleString('ko-KR'))}" placeholder="금액" aria-label="금액">
@@ -1780,7 +1781,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
                 <span class="clr-wrap e-shop"><input id="ib-merchant-${x.id}" data-f="merchant" value="${esc(shop)}" maxlength="60" placeholder="가게 이름" aria-label="가게" autocomplete="off">
                     <button type="button" class="clr" data-clear="ib-merchant-${x.id}" aria-label="가게 이름 지우기">✕</button><div class="dd" hidden></div></span>
                 <input id="ib-date-${x.id}" data-f="date" class="e-date" type="date" value="${esc(t ? t.used_on : x.used_on)}" aria-label="날짜"></div>
-                <span class="note">가게 이름을 고치면 기억해 두고, 다음에 같은 가게 알림이 오면 고친 이름으로 바꿔요</span>`;
+                <span class="note">가게 이름을 고치면 분류와 함께 기억해 두고, 다음에 같은 가게 알림이 오면 그 이름·분류로 바꿔요</span>`;
             const chips = x.cancel ? '' : `<div class="cats">${expenseCats().map(c => `<span class="chip${c.id === cat ? ' on' : ''}" data-ib-cat="${c.id}"
                 style="background:${chipBg(c.color)};color:${chipFg(c.color)}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</span>`).join(' ')}
                 <span class="chip add${st.newCatFor === x.id ? ' on' : ''}" data-nb-open role="button" tabindex="0">＋ 새 분류</span></div>`;
@@ -1795,11 +1796,39 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             const canIgnore = appCanIgnore() && x.raw;
             const btns = (canRule ? `<button type="button" class="small" data-ib-rule>"${esc(suggestPattern(shop))}"는 늘 ${esc(catOf(cat).name)}</button>` : '')
                 + (canIgnore ? '<button type="button" class="small" data-ib-ignore>이런 알림 안 받기</button>' : '');
-            return `<div class="ib open" data-item="${x.id}">${row}${rp}<div class="body">
+            return `<div class="ib open" data-item="${x.id}">${row}${rp}${names}<div class="body">
                 ${note}${fields}${chips}${newCat}${(x.notices || []).length ? noticesHtml(x) : `<span class="raw">${esc(x.raw)}</span>`}
                 ${btns ? `<div class="btns">${btns}</div>` : ''}</div></div>`;
         }).join('');
         if (focus && $(focus)) $(focus).focus();
+    }
+    // 전에 바꾼 가게 이름이 여럿이면 줄 아래에 '이름 · 분류' 칩 (서버가 가장 많이 쓴 것을 미리 넣어 둠, 원래 이름도 끝에).
+    // 누르면 이름·분류가 함께 바뀌고 칩 줄은 사라짐 (✓로 확정)
+    const ibNamePicked = new Set();
+    function namesRow(x, shop, cat) {
+        const ns = x.names || [];
+        if (x.cancel || ns.length < 2 || ibNamePicked.has(x.id)) return '';
+        return `<div class="ib-names"><span class="cap">전에 바꾼 이름</span><div class="list">${ns.map((n, i) => {
+            const c = n.category_id != null ? catOf(n.category_id) : null, has = c && c.id != null;
+            const on = n.name === shop && (n.category_id == null || n.category_id === cat);
+            const style = has ? ` style="background:${chipBg(c.color)};color:${chipFg(c.color)}"` : '';
+            return `<span class="chip nm${on ? ' on' : ''}${has ? '' : ' plain'}" data-ib-name="${i}" role="button" tabindex="0"${style}>${has ? `${esc(iconOf(c))} ` : ''}${esc(n.name)}${n.original ? ' <i>(원래 이름)</i>' : ''}${has ? ` · ${esc(c.name)}` : ''}</span>`;
+        }).join('')}</div></div>`;
+    }
+    async function pickIbName(item, i) {
+        const n = (item.names || [])[i];
+        if (!n) return;
+        ibNamePicked.add(item.id);
+        const before = { merchant: item.merchant, category_id: item.category_id };
+        const extra = { merchant: n.name, ...(n.category_id != null ? { category_id: n.category_id } : {}) };
+        const f = ibField(item.id, 'merchant');
+        if (f) f.value = n.name;
+        Object.assign(item, extra); renderInbox();
+        if (!await saveIbFields(item.id, extra)) {
+            ibNamePicked.delete(item.id);
+            const now = (st.inbox || []).find(x => x.id === item.id);
+            if (now) { Object.assign(now, before); if (f) f.value = before.merchant; renderInbox(); }
+        }
     }
     // 같은 결제로 묶인 알림 (서버가 네이버페이·카드사 알림처럼 같은 금액이 5분 안에 다른 곳에서 오면 한 줄로 묶음):
     // 줄 아래 파란 한 줄, 펼치면 원문 칸 자리에 받은 알림 모두 ('이 내용으로'·'따로 나누기')
@@ -1930,6 +1959,8 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (e.target.closest('[data-nb-save]')) { await createIbCategory(id); return; }
         const chip = e.target.closest('[data-ib-cat]');
         if (chip) { await pickIbCat(item, Number(chip.dataset.ibCat)); return; }
+        const nm = e.target.closest('[data-ib-name]');
+        if (nm) { await pickIbName(item, Number(nm.dataset.ibName)); return; }
         // 확정은 고친 금액·가게·날짜도 함께 (서버가 고친 뒤 확정)
         if (e.target.closest('[data-ib-ok]')) { await confirmIb(item); return; }
         if (e.target.closest('[data-ib-del]')) { await discardIb(item); return; }

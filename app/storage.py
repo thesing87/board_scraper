@@ -434,13 +434,17 @@ def _create_schema(conn):
             category_id INTEGER NOT NULL REFERENCES ledger_categories(id) ON DELETE CASCADE,
             created_at  TEXT NOT NULL
         );
-        -- 가게 이름 바꾸기: 대기함에서 가게 이름을 고치면 원래 알림의 가게 글자(rule_key)마다 고친 이름을 기억해 두고,
-        -- 같은 가게의 알림이 오면 고친 이름으로 바로 (가계부를 함께 쓰는 사람 모두). 원래 이름으로 되돌리면 지움
-        CREATE TABLE IF NOT EXISTS ledger_merchant_alias (
-            key         TEXT PRIMARY KEY,
-            original    TEXT NOT NULL,
+        -- 가게 이름 바꾸기: 대기함에서 가게 이름을 고치면 원래 알림의 가게 글자(rule_key)마다 고친 이름을 그 분류와 함께 기억 (여러 개).
+        -- 같은 가게 알림이 오면 가장 많이 확정한 이름·분류로 바로, 대기함에 다른 이름들은 고를 수 있게 (가계부를 함께 쓰는 사람 모두).
+        -- 이름을 바꾼 적 있는 가게는 원래 이름도 한 줄 (원래 이름으로 확정한 횟수). uses: 확정한 횟수, seq: 마지막으로 쓴 순서
+        CREATE TABLE IF NOT EXISTS ledger_merchant_names (
+            key         TEXT NOT NULL,
             name        TEXT NOT NULL,
-            updated_at  TEXT NOT NULL
+            category_id INTEGER REFERENCES ledger_categories(id) ON DELETE SET NULL,
+            uses        INTEGER NOT NULL DEFAULT 0,
+            seq         INTEGER NOT NULL DEFAULT 0,
+            updated_at  TEXT NOT NULL,
+            PRIMARY KEY (key, name)
         );
         DROP TABLE IF EXISTS ledger_ai_guess;
 
@@ -1022,6 +1026,12 @@ def _add_missing_columns(conn):
         if name not in inbox_cols:
             conn.execute(f"ALTER TABLE ledger_inbox ADD COLUMN {name} {ddl}")
             log_msg(f"[DB] ledger_inbox.{name} 컬럼 추가")
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ledger_merchant_alias'").fetchone():
+        # 고친 가게 이름 하나만 기억하던 표 → 여러 이름·분류를 기억하는 ledger_merchant_names로 (한 번 확정한 것으로)
+        conn.execute("""INSERT OR IGNORE INTO ledger_merchant_names(key, name, uses, seq, updated_at)
+                        SELECT key, name, 1, rowid, updated_at FROM ledger_merchant_alias""")
+        conn.execute("DROP TABLE ledger_merchant_alias")
+        log_msg("[DB] ledger_merchant_alias → ledger_merchant_names")
     if 'kind' not in {row['name'] for row in conn.execute("PRAGMA table_info(ledger_categories)")}:
         # 가계부 수입: 그전까지의 분류는 모두 지출
         conn.execute("ALTER TABLE ledger_categories ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense'")
