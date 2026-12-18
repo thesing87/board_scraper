@@ -345,6 +345,14 @@ def board_key_from_input(text):
             return DC_BOARD_PREFIX + gallery
     return None
 
+# 접속자가 연결을 끊었거나 멈춘 것 (정상): 오류 기록·500 응답 없이 조용히 끝냄.
+# TimeoutError는 아래 연결 타임아웃(KeywordAPIServer.timeout) 동안 주고받는 것이 없었을 때
+CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError)
+
+# 소켓이 읽기·쓰기 한 번에 이만큼(초) 멈추면 연결을 끊음 (전체 요청 시간 제한이 아님: 영상·업로드처럼 계속 오가면 상관없음).
+# 없으면 연결만 열고 아무것도 보내지 않거나 받다 멈춘 접속이 스레드를 영원히 붙잡음
+CONNECTION_TIMEOUT = int(os.environ.get('WEB_CONNECTION_TIMEOUT') or 60)
+
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     """요청마다 새로운 스레드를 독립 할당하여 동기 블로킹 및 접속 지연을 차단"""
     daemon_threads = True
@@ -505,6 +513,8 @@ def _decorate_posts(posts):
     return posts
 
 class KeywordAPIServer(BaseHTTPRequestHandler):
+    timeout = CONNECTION_TIMEOUT
+
     def log_message(self, format, *args): return
 
     def _send_body(self, status, body, content_type, extra_headers=None,
@@ -938,7 +948,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             else:
                 self.send_response(404)
                 self.end_headers()
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+        except CLIENT_GONE:
             log_msg("[API] 응답 중 브라우저 연결 끊김", "DEBUG")
         except Exception as e:
             log_msg(f"[API] GET {pure_path} 오류: {short_err(e)}", "ERROR")
@@ -1100,7 +1110,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if pure_path == '/api/ledger/app-upload':
             try:
                 self._handle_ledger_app_upload()
-            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            except CLIENT_GONE:
                 pass
             except Exception as e:
                 log_msg(f"[API] 가계부 앱 올리기 오류: {short_err(e)}", "ERROR")
@@ -1113,7 +1123,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                     self._handle_memo_photo_upload()
                 else:
                     self._handle_ledger_photo_upload()
-            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            except CLIENT_GONE:
                 pass
             except Exception as e:
                 log_msg(f"[API] 가계부 사진 올리기 오류: {short_err(e)}", "ERROR")
@@ -1123,7 +1133,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if pure_path == '/api/ledger/karaoke-upload':
             try:
                 self._handle_karaoke_upload()
-            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            except CLIENT_GONE:
                 pass
             except Exception as e:
                 log_msg(f"[API] 노래 녹음 올리기 오류: {short_err(e)}", "ERROR")
@@ -1132,7 +1142,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if pure_path.startswith(self.LEDGER_HOOK_PREFIX):
             try:
                 self._handle_ledger_hook(pure_path[len(self.LEDGER_HOOK_PREFIX):])
-            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            except CLIENT_GONE:
                 pass
             except Exception as e:
                 log_msg(f"[API] 가계부 알림 받기 오류: {short_err(e)}", "ERROR")
@@ -1153,7 +1163,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         # 처리 중 예기치 못한 오류는 여기서 한 번에: 기록을 남기고 서버 오류(500)로 답함
         try:
             getattr(self, handler)()
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+        except CLIENT_GONE:
             log_msg("[API] 응답 중 브라우저 연결 끊김", "DEBUG")
         except Exception as e:
             log_msg(f"[API] {label} 오류: {short_err(e)}", "ERROR")
@@ -1888,7 +1898,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                                 self.wfile.write(chunk)
                                 left -= len(chunk)
                     pos += length
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+        except CLIENT_GONE:
             # 건너뛰기·창 닫기로 브라우저가 받던 요청을 끊은 것 (정상)
             pass
 
