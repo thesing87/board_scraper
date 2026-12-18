@@ -18,6 +18,7 @@ import hmac
 import re
 import secrets
 import sqlite3
+from datetime import datetime, timedelta
 
 from storage import _db, _now, _get_meta, _set_meta
 
@@ -29,6 +30,11 @@ NOTE_MAX = 100
 TEMP_PASSWORD_LEN = 8
 PBKDF2_ROUNDS = 120_000
 TOKEN_MAX = 200
+# 이 일수 동안 한 번도 쓰지 않은 로그인(세션)은 무효로 하고 하루 한 번 지워요 (쿠키 수명과 같음).
+# 휴대폰 앱은 위젯이 3시간마다 접속해 늘 살아 있어요. 세션에 묶인 푸시 토큰도 함께 지워져요
+SESSION_IDLE_DAYS = 180
+# 허락을 기다리는 가입 요청이 이만큼 쌓이면 새 요청을 받지 않아요 (관리자가 정리하면 다시 받음)
+PENDING_MAX = 20
 
 # 관리자가 회원에게 켜 줄 수 있는 기능 (화면 순서). 위쪽 바로가기 메뉴(static/nav.js ITEMS)와 같은 순서·묶음으로 둬요
 # (메뉴를 바꾸면 여기도). NAS 상태는 메뉴에 없고 대시보드 카드로만 보여 사이트 줄 맨 끝에 둬요.
@@ -151,6 +157,8 @@ def signup(login_id, name, password, note=''):
             raise AccountError('이미 쓰고 있는 아이디예요. 다른 아이디를 넣어 주세요.')
         if conn.execute("SELECT 1 FROM ledger_users WHERE name = ?", (name,)).fetchone():
             raise AccountError('이미 있는 이름이에요. 다른 이름을 넣어 주세요.')
+        if conn.execute("SELECT COUNT(*) FROM ledger_users WHERE status = 'pending'").fetchone()[0] >= PENDING_MAX:
+            raise AccountError('지금은 가입 요청이 많이 밀려 있어요. 나중에 다시 해 주세요.')
         digest, salt = hash_password(password)
         conn.execute("""INSERT INTO ledger_users(login_id, name, pw_hash, salt, status, note, created_at)
                         VALUES(?, ?, ?, ?, 'pending', ?, ?)""", (login_id, name, digest, salt, note, _now()))
@@ -204,10 +212,22 @@ def user_for_token(token):
                               WHERE s.token_hash = ?""", (th,)).fetchone()
         if not row or row['status'] != 'approved':
             return None
+        if (row['last_seen'] or '') < _idle_cutoff():
+            return None   # 오래 쓰지 않은 로그인 (prune_sessions가 지움)
         if (row['last_seen'] or '')[:10] != _now()[:10]:
             with conn:
                 conn.execute("UPDATE ledger_sessions SET last_seen = ? WHERE token_hash = ?", (_now(), th))
         return public_user(conn, row)
+
+
+def _idle_cutoff():
+    return (datetime.now() - timedelta(days=SESSION_IDLE_DAYS)).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def prune_sessions():
+    """SESSION_IDLE_DAYS 동안 쓰지 않은 로그인을 지우고 지운 수를 돌려줘요 (그 기기의 푸시 토큰도 함께)"""
+    with _db() as conn, conn:
+        return conn.execute("DELETE FROM ledger_sessions WHERE last_seen < ?", (_idle_cutoff(),)).rowcount
 
 
 def logout(token):

@@ -323,6 +323,27 @@ AUTH_LOCKOUT_SECONDS = 600
 auth_failures = {}
 auth_lock = threading.Lock()
 
+# 가입 요청 남발 방지: 같은 IP에서 이 시간(초) 안에 이 횟수까지만 가입 요청을 받음 (요청마다 비밀번호 해시로 CPU를 씀)
+SIGNUP_MAX_PER_IP = 3
+SIGNUP_WINDOW_SECONDS = 3600
+signup_times = {}   # {IP: [가입 요청을 받은 시각, ...]}
+
+
+def _signup_allowed(ip):
+    """이 IP가 지금 가입 요청을 더 보낼 수 있는지 (오래된 기록은 지움)"""
+    now = time.time()
+    with auth_lock:
+        for key in [k for k, times in signup_times.items() if times[-1] + SIGNUP_WINDOW_SECONDS < now]:
+            del signup_times[key]
+        recent = [t for t in signup_times.get(ip, []) if t + SIGNUP_WINDOW_SECONDS >= now]
+        return len(recent) < SIGNUP_MAX_PER_IP
+
+
+def _record_signup(ip):
+    now = time.time()
+    with auth_lock:
+        signup_times[ip] = [t for t in signup_times.get(ip, []) if t + SIGNUP_WINDOW_SECONDS >= now] + [now]
+
 # 관리자 암호는 없어요: 관리자는 로그인한 계정(원래 관리자·관리자 권한을 받은 회원)으로만 확인해요 (accounts.py).
 # 화면은 로그인 답의 token(자기 로그인 값)을 localStorage admin_token에 기억해 관리 요청에 씀 (로그아웃·권한을 빼면 풀림).
 # FM키워드 줄(에펨코리아에서 도는 스크립트)은 원래 관리자가 관리자 페이지에서 만든 스크립트 키를 씀
@@ -352,6 +373,9 @@ CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, Ti
 # 소켓이 읽기·쓰기 한 번에 이만큼(초) 멈추면 연결을 끊음 (전체 요청 시간 제한이 아님: 영상·업로드처럼 계속 오가면 상관없음).
 # 없으면 연결만 열고 아무것도 보내지 않거나 받다 멈춘 접속이 스레드를 영원히 붙잡음
 CONNECTION_TIMEOUT = int(os.environ.get('WEB_CONNECTION_TIMEOUT') or 60)
+
+# HTTPS 응답에 붙이는 HSTS: 브라우저가 180일 동안 이 사이트(모든 포트)를 HTTPS로만 엶. 하위 도메인은 건드리지 않음
+HSTS_HEADER = 'max-age=15552000'
 
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     """요청마다 새로운 스레드를 독립 할당하여 동기 블로킹 및 접속 지연을 차단"""
@@ -525,6 +549,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         refill, self._refill_cookie = getattr(self, '_refill_cookie', None), None
         if refill and 'Set-Cookie' not in extra_headers:
             extra_headers['Set-Cookie'] = refill
+        if self._is_https():
+            # HTTPS로 들어온 요청: 로그인 쿠키가 암호화되지 않은 연결로는 가지 않게(Secure), 브라우저가 이 사이트를 늘 HTTPS로 열게(HSTS).
+            # 집 안에서 http://NAS:8082로 들어오면 붙이지 않음 (Secure 쿠키는 http에서 저장되지 않아 로그인이 안 되므로)
+            cookies = extra_headers.get('Set-Cookie')
+            if cookies:
+                extra_headers['Set-Cookie'] = [c if '; Secure' in c else c + '; Secure'
+                                               for c in (cookies if isinstance(cookies, (list, tuple)) else (cookies,))]
+            extra_headers['Strict-Transport-Security'] = HSTS_HEADER
         if etag:
             extra_headers['ETag'] = etag
             if _etag_matches(self.headers, etag):
@@ -965,6 +997,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             ddns = (DDNS_URL or '').strip().lower()
             proto = 'https' if ddns.startswith('https://') and host.split(':')[0] in ddns else 'http'
         return f'{proto}://{host}'
+
+    def _is_https(self):
+        """이 요청이 HTTPS(역방향 프록시)로 들어왔는지 (_site_base와 같은 판단)"""
+        return self._site_base().startswith('https://')
 
     def _serve_userscript(self):
         """Tampermonkey 설치용 FM키워드 줄 스크립트: 사이트 주소를 넣어서 내려줌 (주소가 .user.js로 끝나야 설치 화면이 뜸)"""
@@ -1626,11 +1662,17 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if isinstance(name, str) and ' '.join(name.split()) == ledger.LEDGER_ADMIN_NAME:
             self._send_json(400, False, '❌ 이미 있는 이름이에요. 다른 이름을 넣어 주세요.')
             return
+        ip = client_ip(self.client_address[0], self.headers)
+        if not _signup_allowed(ip):
+            log_msg(f"[계정] 가입 요청이 너무 잦아 거절: {ip}", "WARN")
+            self._send_json(429, False, '❌ 가입 요청이 너무 잦아요. 한 시간 뒤에 다시 해 주세요.')
+            return
         try:
             login_id = accounts.signup(login_id, name, password, note)
         except accounts.AccountError as e:
             self._send_json(400, False, f'❌ {e}')
             return
+        _record_signup(ip)
         log_msg(f"[계정] 가입 요청: {login_id}")
         self._send_data(200, {'success': True, 'login_id': login_id,
                               'message': f'가입 요청을 보냈어요. 관리자가 허락하면 아이디 {login_id}로 로그인할 수 있어요.'})
@@ -3438,6 +3480,7 @@ def _watch_collector():
 
 def _ledger_recurring_loop():
     """매달 반복 결제: 아무도 가계부를 열지 않아도 그날 기록이 들어가고 휴대폰 알림이 가게 10분마다"""
+    pruned_on = None
     while True:
         try:
             made = ledger.run_recurring()
@@ -3445,6 +3488,16 @@ def _ledger_recurring_loop():
                 log_msg(f"[가계부] 반복 결제 {made}건 기록")
         except Exception as e:
             log_msg(f"[가계부] 반복 결제 기록 실패: {short_err(e)}", "WARN")
+        # 하루 한 번: 오래 쓰지 않은 로그인 지우기 (accounts.SESSION_IDLE_DAYS)
+        today = datetime.now().date()
+        if pruned_on != today:
+            try:
+                gone = accounts.prune_sessions()
+                if gone:
+                    log_msg(f"[계정] {accounts.SESSION_IDLE_DAYS}일 넘게 쓰지 않은 로그인 {gone}개 지움")
+                pruned_on = today
+            except Exception as e:
+                log_msg(f"[계정] 오래된 로그인 지우기 실패: {short_err(e)}", "WARN")
         time.sleep(600)
 
 def run_api_server():
