@@ -1,4 +1,4 @@
-// 노래 녹음 (/karaoke/, YeYe홈 앱의 '노래' 탭): 서버 karaoke.py (/api/ledger/karaoke, 가계부 관리자만)
+// 노래 녹음 (/karaoke/, YeYe홈 앱의 '노래' 탭): 서버 karaoke.py (/api/ledger/karaoke, '노래' 기능을 받은 회원마다 자기 녹음만)
 // - 목록: 녹음 시작(앱) · 녹음 기록(이 휴대폰에서 올리는 중인 것 먼저) · 즐겨찾기 곡
 // - 녹음 중(앱): 시간·소리 크기 막대·다음 곡·지금 곡 제목·일시정지·녹음 끝·이번 녹음 곡 목록. 녹음은 앱(KaraokeRecorder)이 하고
 //   페이지는 LedgerApp.karaokeState()를 읽어 그림 (녹음 중에는 0.15초마다, 아니면 2초마다 — 올리기 진행)
@@ -1045,7 +1045,7 @@
             text = n ? `AI 제안 · ${aiSummary(a)}` : `AI가 노래 ${a.songs}곡을 찾았어요 · 제안을 모두 반영했어요`;
             btn = n || (a.others || []).length ? '살펴보기' : '다시 찾기';   // 제안이 없어도 곡마다 제목 다시 찾기는 창에서
             btn2 = !a.by_song ? '제목 다시 찾기' : !n && btn === '살펴보기' ? '처음부터 다시' : '';
-        } else { text = 'AI로 노래 부분 찾기 · 멘트·반주만 나오는 곳·빈 부분을 골라 주고 곡 제목도 찾아요'; btn = '찾기'; }
+        } else { text = 'AI로 노래 부분 찾기 · 멘트·반주만 나오는 곳·빈 부분을 골라 주고 곡 제목도 찾아요 (녹음을 구글 Gemini 무료 등급으로 보내요)'; btn = '찾기'; }
         $('ai-text').textContent = text;
         $('ai-go').textContent = btn; $('ai-go').hidden = !btn;
         $('ai-go2').textContent = btn2; $('ai-go2').hidden = !btn2;

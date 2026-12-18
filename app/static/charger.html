@@ -24,12 +24,12 @@
     </header>
 
     <main class="wrap">
-        <p class="intro">충전하던 차가 커넥터를 뽑고 나가면 텔레그램으로 알려 드려요. 충전이 끝났어도 커넥터가 꽂혀 있으면 아직 쓰는 중으로 봐요.</p>
+        <p class="intro">충전하던 차가 커넥터를 뽑고 나가면 <span id="intro-via">텔레그램으로</span> 알려 드려요. 충전이 끝났어도 커넥터가 꽂혀 있으면 아직 쓰는 중으로 봐요.</p>
 
-        <!-- 관리자 로그인 안 된 기기 -->
+        <!-- 로그인 안 된 기기·'충전기' 기능이 꺼진 회원 -->
         <section class="panel" id="need-login" hidden>
-            <h2>관리자 로그인이 필요해요</h2>
-            <p class="muted">대시보드 오른쪽 위 '로그인'으로 관리자 로그인한 기기에서 쓸 수 있어요.</p>
+            <h2 id="need-login-title">로그인이 필요해요</h2>
+            <p class="muted" id="need-login-text">대시보드에서 로그인한 뒤 다시 열어 주세요.</p>
             <a class="btn is-primary" href="/">대시보드로</a>
         </section>
 

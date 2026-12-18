@@ -205,7 +205,7 @@ assert call('/api/ledger/karaoke', {'action': 'link', 'id': sid}, yeye)[0] == 40
 st, b, _ = act(action='delete', id=sid)
 assert st == 200 and b['sessions'] == [] and b['favorites'] == []
 assert not os.path.exists(karaoke.audio_path(sid, 'aac'))
-assert call(f'/api/ledger/karaoke/session?id={sid}', cookie=admin)[0] == 400
+assert call(f'/api/ledger/karaoke/session?id={sid}', cookie=admin)[0] == 404   # 없는 녹음
 
 # ---- 오래 아무것도 안 온 올리다 만 녹음은 정리
 call('/api/ledger/karaoke', {'action': 'begin', 'client': 'old-upload-1', 'started_at': '2026-11-01 20:00'}, admin)

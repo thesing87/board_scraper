@@ -127,7 +127,7 @@ function boardViewer() {
     }
     return boardAccess;
 }
-// 카드마다 필요한 기능 (관리자 전용 카드(충전기·주식·NAS)는 각자 관리자 로그인 키로 확인)
+// 카드마다 필요한 기능 (충전기·주식·NAS 카드는 각자 불러올 때 canSee로 확인)
 const FEATURE_CARDS = { 'card-board': 'board', 'card-popular': 'board', 'card-fmlinks': 'board', 'card-stats': 'stats',
                         'card-ev': 'ev', 'card-memes': 'memes', 'card-apt': 'apt', 'card-games': 'games' };
 function hasFeature(viewer, feature) {
@@ -154,6 +154,11 @@ function applyFeatureCards(viewer) {
             : '<span class="empty">관리자가 허락하면 보여요. 허락받은 기능은 여기와 위 메뉴에 나타나요.</span>';
     }
     if (changed) applyLayout();
+}
+// 충전기·주식·NAS 카드: 그 기능을 받은 회원(관리자는 늘). 서버에 닿지 않으면 관리자 기기에서만 (연결 오류를 보이게)
+async function canSee(feature) {
+    const viewer = await boardViewer();
+    return viewer.role === 'error' ? !!adminToken() : !!viewer.role && hasFeature(viewer, feature);
 }
 // feature: 이 카드에 필요한 기능. 로그인 전이면 게시판 카드에 로그인 안내
 async function boardAllowed(feature = 'board') {
@@ -374,9 +379,11 @@ function shortWon(v) {
     return v.toLocaleString('ko-KR') + '원';
 }
 
-function renderEv() {
-    let saved = null;
-    try { saved = JSON.parse(localStorage.getItem('evice') || 'null'); } catch (e) { saved = null; }
+function renderEv(fromAccount) {
+    let saved = fromAccount || null;
+    if (!saved) {
+        try { saved = JSON.parse(localStorage.getItem('evice') || 'null'); } catch (e) { saved = null; }
+    }
     const v = { ...EV_DEFAULTS, ...(saved || {}) };
     const loss = Math.min(v.evLoss, 95) / 100;
     const effEff = v.evEffIn * (1 - loss);
@@ -444,7 +451,7 @@ $('admin-btn').addEventListener('click', async () => {
 renderAdminButton();
 
 // ==========================================
-// NAS 상태 (관리자 기기에서만): CPU·메모리·스왑·디스크, 컨테이너가 살아 있는지, 동영상 변환 (/api/system, system_status.py)
+// NAS 상태 ('NAS 상태' 기능, 관리자는 늘): CPU·메모리·스왑·디스크, 컨테이너가 살아 있는지, 동영상 변환 (/api/system, system_status.py)
 // ==========================================
 const fmtBytes = b => b >= 1e12 ? `${(b / 1e12).toFixed(2)}TB` : b >= 1e9 ? `${(b / 1e9).toFixed(b >= 1e11 ? 0 : 1)}GB` : `${Math.round(b / 1e6)}MB`;
 const fmtAge = s => s == null ? '기록 없음' : s < 90 ? '방금' : s < 3600 ? `${Math.round(s / 60)}분 전` : s < 86400 ? `${Math.round(s / 3600)}시간 전` : `${Math.round(s / 86400)}일 전`;
@@ -464,16 +471,17 @@ function setSystemVisible(on) {
 }
 
 async function loadSystem() {
-    const token = adminToken();
-    setSystemVisible(!!token);
-    if (!token) return;
+    const on = await canSee('nas');
+    setSystemVisible(on);
+    if (!on) return;
     let data;
     try {
+        // 로그인 쿠키로 (관리자 기기는 로그인 키도 보냄)
         const res = await fetch('/api/system', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify({ password: token })
+            method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ password: adminToken() })
         });
-        if (res.status === 401) { setSystemVisible(false); return; }
+        if (res.status === 401 || res.status === 403) { setSystemVisible(false); return; }
         if (!res.ok) throw new Error(res.status);
         data = await res.json();
     } catch (e) {
@@ -508,8 +516,8 @@ async function loadSystem() {
 }
 
 // ==========================================
-// 주식 (관리자 기기에서만): 총 평가금액·오늘·총 수익, 오늘 많이 움직인 종목 3개 (/api/ledger/stocks, stocks.py).
-// 주식 API는 가계부 로그인(쿠키)이라, 없으면 관리자 로그인 키로 가계부 관리자 계정에 한 번 로그인하고 다시 받음
+// 주식 ('주식' 기능을 받은 회원마다 자기 것): 총 평가금액·오늘·총 수익, 오늘 많이 움직인 종목 3개 (/api/ledger/stocks, stocks.py).
+// 주식 API는 가계부 로그인(쿠키)이라, 없고 관리자 기기면 관리자 로그인 키로 한 번 로그인하고 다시 받음
 // ==========================================
 const STOCK_MOVERS = 3;
 const won = n => `${num(Math.round(Math.abs(n)))}원`;
@@ -528,7 +536,7 @@ function setStocksVisible(on) {
 async function stocksFetch() {
     const get = () => fetch('/api/ledger/stocks', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
     let res = await get();
-    if (res.status === 401) {
+    if (res.status === 401 && adminToken()) {
         const login = await fetch('/api/ledger/session', {
             method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'login', password: adminToken() })
@@ -540,8 +548,9 @@ async function stocksFetch() {
 }
 
 async function loadStocks() {
-    setStocksVisible(!!adminToken());
-    if (!adminToken()) return;
+    const on = await canSee('stocks');
+    setStocksVisible(on);
+    if (!on) return;
     let r;
     try { r = await stocksFetch(); } catch (e) { r = { status: 0 }; }
     if (r.status === 401 || r.status === 403) { setStocksVisible(false); return; }
@@ -550,7 +559,7 @@ async function loadStocks() {
         return;
     }
     const d = r.data, items = d.items || [];
-    if (!d.configured) {
+    if (!d.configured && !items.length) {
         $('stocks-sub').textContent = '토스증권 키가 없어요';
         $('stocks-body').innerHTML = '<span class="empty">토스증권 API 키를 넣으면 보여요</span>';
         return;
@@ -612,9 +621,9 @@ function fitStockMovers() {
 }
 
 // ==========================================
-// 충전기 빈자리 (관리자 기기에서만): 등록한 충전기마다 지금 상태와 알림 켬 여부 (/api/ev-charger, ev_charger.py)
+// 충전기 빈자리 ('충전기' 기능을 받은 회원마다 자기 것): 등록한 충전기마다 지금 상태와 알림 켬 여부 (/api/ev-charger, ev_charger.py)
 // ==========================================
-let chargerDenied = false;   // 로그인 키가 틀렸으면 다시 부르지 않음 (서버가 암호 실패를 세어 잠그므로)
+let chargerDenied = false;   // 거절됐으면 다시 부르지 않음 (서버가 틀린 로그인 키를 세어 잠그므로)
 function setChargerVisible(on) {
     const card = $('card-charger');
     if (card.hidden === !on) return;
@@ -624,12 +633,13 @@ function setChargerVisible(on) {
 
 const CHARGER_BADGE = { '2': ['is-free', '비어 있음'], '3': ['is-busy', '사용 중'] };
 async function loadCharger() {
-    setChargerVisible(!!adminToken() && !chargerDenied);
-    if (!adminToken() || chargerDenied) return;
+    const on = !chargerDenied && await canSee('charger');
+    setChargerVisible(on);
+    if (!on) return;
     let res, d = null;
     try {
         res = await fetch('/api/ev-charger', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
             body: JSON.stringify({ action: 'list', password: adminToken() })
         });
         d = res.ok ? await res.json() : null;
@@ -662,7 +672,8 @@ async function loadCharger() {
 }
 
 // ==========================================
-// 카드 배치 편집 (이동·크기·숨기기). 화면 크기가 기기마다 달라 이 기기에만 저장
+// 카드 배치 편집 (이동·크기·숨기기). 계정에 저장 (/api/prefs 'dashboard_layout', 어느 기기에서 로그인해도 같게)하고
+// 이 기기에도 둠 (서버 답이 오기 전 첫 화면). 처음 한 번은 이 기기에 있던 배치를 계정으로 올림 (syncPrefs)
 // ==========================================
 const LAYOUT_KEY = 'dashboard_layout_v1';
 const COLUMNS = 12;
@@ -680,9 +691,10 @@ const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 
 function defaultLayout() { return DEFAULT_LAYOUT.map(c => ({ ...c })); }
 
-function loadLayout() {
-    let saved = [];
-    try { saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '[]'); } catch (e) { saved = []; }
+function loadLayout(saved) {
+    if (saved === undefined) {
+        try { saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '[]'); } catch (e) { saved = []; }
+    }
     if (!Array.isArray(saved)) saved = [];
     // 저장 뒤에 카드가 늘거나 줄어도 동작하도록 아는 카드만 쓰고, 빠진 카드는 뒤에 붙임
     const used = new Set();
@@ -706,8 +718,47 @@ function loadLayout() {
 
 let layout = loadLayout();
 
+const prefsPost = body => fetch('/api/prefs', { method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(body) });
+let layoutTimer = null, prefsLoaded = false, layoutTouched = false;
 function saveLayout() {
+    layoutTouched = true;
     try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (e) { /* 저장 불가: 이번 화면에서만 적용 */ }
+    // 계정에도 (끌어서 옮기는 동안 여러 번 불려 멈춘 뒤 한 번만). 계정 값을 받기 전에는 보내지 않음 (덮어쓰지 않게)
+    if (!prefsLoaded) return;
+    clearTimeout(layoutTimer);
+    layoutTimer = setTimeout(() => prefsPost({ action: 'set', key: 'dashboard_layout', value: layout }).catch(() => {}), 800);
+}
+
+// 계정에 둔 배치·유지비 입력값을 받아 씀. 계정에 없고 이 기기에 있으면 계정으로 올림
+async function syncPrefs() {
+    let prefs = null;
+    try {
+        const res = await prefsPost({ action: 'get', keys: ['dashboard_layout', 'evice'] });
+        if (res.ok) prefs = (await res.json()).prefs || {};
+    } catch (e) { prefs = null; }
+    if (!prefs) return;   // 로그인 전·연결 끊김: 이 기기 값 그대로
+    prefsLoaded = true;
+    // 답을 기다리는 사이에 이 화면에서 배치를 바꿨으면 그것을 계정에 (늦게 온 답으로 덮지 않음)
+    if (layoutTouched) {
+        saveLayout();
+    } else if (Array.isArray(prefs.dashboard_layout)) {
+        layout = loadLayout(prefs.dashboard_layout);
+        try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (e) { /* 이번 화면에서만 */ }
+        applyLayout();
+    } else {
+        let local = null;
+        try { local = localStorage.getItem(LAYOUT_KEY); } catch (e) { local = null; }
+        if (local) saveLayout();
+    }
+    if (prefs.evice && typeof prefs.evice === 'object') {
+        try { localStorage.setItem('evice', JSON.stringify(prefs.evice)); } catch (e) { /* 이번 화면에서만 */ }
+        renderEv(prefs.evice);
+    } else {
+        let local = null;
+        try { local = JSON.parse(localStorage.getItem('evice') || 'null'); } catch (e) { local = null; }
+        if (local && typeof local === 'object') prefsPost({ action: 'set', key: 'evice', value: local }).catch(() => {});
+    }
 }
 
 function rowGap() { return narrowScreen.matches ? 12 : 14; }
@@ -1010,6 +1061,7 @@ renderEv();
 loadStats().then(applyLayout);
 loadAll();
 applyLayout();
+syncPrefs();
 setInterval(() => { renderClock(); loadAll(); }, REFRESH_MS);
 // 계산기에서 값을 바꾸고 돌아오면(다른 탭 포함) 다시 계산
 window.addEventListener('storage', e => { if (e.key === 'evice') renderEv(); });

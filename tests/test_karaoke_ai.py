@@ -96,7 +96,7 @@ def wait_done(sid):
 v = karaoke.session(sid)['ai']
 assert v == {'status': 'none'}, v
 try:
-    karaoke.act({'name': 't'}, {'action': 'ai-start', 'id': sid, 'titles': True})
+    karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-start', 'id': sid, 'titles': True})
     raise AssertionError('곡을 찾기 전에는 제목만 다시 찾기 거절')
 except karaoke.KaraokeError:
     pass
@@ -114,7 +114,7 @@ assert v['status'] == 'error' and '한도' in v['error'] and v['done'] == 1 and 
 with storage._db() as conn, conn:   # 최근에 부른 곡 힌트
     conn.execute("UPDATE karaoke_songs SET title = '예전 곡' WHERE id = (SELECT MIN(id) FROM karaoke_songs WHERE session_id != ?)", (sid,))
 other = make_session(400, [(0, '예전 곡')])
-karaoke.act({'name': 't'}, {'action': 'ai-start', 'id': sid})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-start', 'id': sid})
 wait_done(sid)
 assert asked == [0.0, 1170.0, 2340.0], asked
 assert titled == [(28.5, False, True), (618.5, False, True), (2398.5, False, True)], titled
@@ -134,43 +134,43 @@ assert v['titles'] == [
     {'k': 1, 'song': ids[1], 'n': 2, 'now': '', 'title': '모르는 곡', 'artist': '', 'sure': 'low', 'lyrics': '', 'alts': []}], v['titles']
 
 # ---- 하나 적용: 첫 빼기 → 나머지 제안에서 빠짐
-data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid, 'kind': 'cuts', 'i': 0})
+data = karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-apply', 'id': sid, 'kind': 'cuts', 'i': 0})
 assert [(c['start'], c['end'], c['label']) for c in data['cuts']] == [(0.0, 28.5, karaoke_ai.LABEL)]
 assert len(data['ai']['cuts']) == 3
 # 이미 빼낸 구간과 일부 겹치면 남은 부분만 제안
-karaoke.act({'name': 't'}, {'action': 'cut-add', 'id': sid, 'start': 300, 'end': 400})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'cut-add', 'id': sid, 'start': 300, 'end': 400})
 v = karaoke.session(sid)['ai']
 assert v['cuts'][0] == {'start': 271.5, 'end': 300.0} and v['cuts'][1] == {'start': 400.0, 'end': 618.5}, v['cuts']
 # 바뀐 번호로 오면 거절 · 빈 제목 거절
 for bad in ({'kind': 'splits', 'i': 5}, {'kind': 'titles', 'i': 0, 'title': '  '}):
     try:
-        karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid, **bad})
+        karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-apply', 'id': sid, **bad})
         raise AssertionError('거절해야 함')
     except karaoke.KaraokeError:
         pass
 
 # ---- 모두 적용: 빼기·나누기·확신 있는 제목만 (짐작 '모르는 곡'은 남음)
-data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid})
+data = karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-apply', 'id': sid})
 assert [g['start'] for g in data['items']] == [0, 600, 2398.5] and [g['title'] for g in data['items']] == ['좋니', '', '밤양갱'], data['items']
 v = data['ai']
 assert v['status'] == 'done' and not v['cuts'] and not v['splits'] and [t['title'] for t in v['titles']] == ['모르는 곡'], v
 # 남은 노래 길이 = 세 곡 (여유 포함)
 assert round(sum(g['length'] for g in data['items']), 1) == round((271.5 - 28.5) + (841.5 - 618.5) + (2641.5 - 2398.5), 1), data['items']
 # 짐작 제목은 직접 쓴 제목으로
-data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid, 'kind': 'titles', 'i': 0, 'title': ' 내  노래 '})
+data = karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-apply', 'id': sid, 'kind': 'titles', 'i': 0, 'title': ' 내  노래 '})
 assert [g['title'] for g in data['items']] == ['좋니', '내 노래', '밤양갱'] and not data['ai']['titles'], data['ai']
 # 사람이 직접 고친 제목은 AI가 바꾸자고 하지 않음 (그 곡을 ↻ 다시 찾기로 물었을 때만 바꾸기) · 모두 적용도 그대로
-karaoke.act({'name': 't'}, {'action': 'song-title', 'song': ids[0], 'title': '내 제목'})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'song-title', 'song': ids[0], 'title': '내 제목'})
 v = karaoke.session(sid)['ai']
 assert v['titles'] == [] and {'k': 0, 'n': 1, 'title': '내 제목'} in v['others'], v
-data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sid})
+data = karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-apply', 'id': sid})
 assert data['items'][0]['title'] == '내 제목'
 
 # ---- 제목만 다시 찾기: 조각은 다시 묻지 않고 곡마다 제목만 (검색을 다시 쓸 수 있게 되었으면 검색으로)
 karaoke_ai._search['on'] = True
 no_search['on'] = False
 titled.clear()
-karaoke.act({'name': 't'}, {'action': 'ai-start', 'id': sid, 'titles': True})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-start', 'id': sid, 'titles': True})
 wait_done(sid)
 assert asked == [0.0, 1170.0, 2340.0] and [t[:2] for t in titled] == [(28.5, True), (618.5, True), (2398.5, True)], (asked, titled)
 assert karaoke.session(sid)['ai']['status'] == 'done'
@@ -182,26 +182,26 @@ karaoke_ai._write(sr, {'status': 'done', 'duration': 1000, 'chunks': {}, 'songs'
 span = lambda v: [(c['start'], c['end']) for c in v['cuts']]
 v = karaoke.session(sr)['ai']
 assert span(v) == [(0, 100), (300, 400), (600, 1000)] and [t['k'] for t in v['titles']] == [0] and v['others'] == [], v
-v = karaoke.act({'name': 't'}, {'action': 'ai-skip', 'id': sr, 'i': 0})['ai']
+v = karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-skip', 'id': sr, 'i': 0})['ai']
 assert span(v) == [(300, 400), (600, 1000)], v
-v = karaoke.act({'name': 't'}, {'action': 'ai-skip', 'id': sr, 'start': 0, 'end': 100, 'back': True})['ai']
+v = karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-skip', 'id': sr, 'start': 0, 'end': 100, 'back': True})['ai']
 assert span(v) == [(0, 100), (300, 400), (600, 1000)], v
-data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sr, 'kind': 'cuts', 'i': 2, 'start': 650, 'end': 950, 'label': '잡담'})
+data = karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-apply', 'id': sr, 'kind': 'cuts', 'i': 2, 'start': 650, 'end': 950, 'label': '잡담'})
 assert [(c['start'], c['end'], c['label']) for c in data['cuts']] == [(650, 950, '잡담')] and span(data['ai']) == [(0, 100), (300, 400)], data
 try:
-    karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sr, 'kind': 'cuts', 'i': 0, 'start': 50, 'end': 50.2})
+    karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-apply', 'id': sr, 'kind': 'cuts', 'i': 0, 'start': 50, 'end': 50.2})
     raise AssertionError('너무 짧으면 거절')
 except karaoke.KaraokeError:
     pass
 # 첫 곡 제목을 넣은 뒤 하나만 다시: 앞서 준 'A곡'은 틀린 답으로 알려 빼고 → 'B곡'을 바꾸기로 제안
-karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': sr, 'kind': 'titles', 'i': 0})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-apply', 'id': sr, 'kind': 'titles', 'i': 0})
 v = karaoke.session(sr)['ai']
 assert v['titles'] == [] and v['others'] == [{'k': 0, 'n': 1, 'title': 'A곡'}], v
 title_replies[100.0] = {'lyrics': '비 가사', 'candidates': [{'title': 'A곡', 'artist': '', 'sure': 'high'}, {'title': 'B곡', 'artist': '가수', 'sure': 'high'}]}
 prompts = []
 real_fake = gemini.generate_json
 gemini.generate_json = lambda prompt, *a, **k: (prompts.append(prompt), real_fake(prompt, *a, **k))[1]
-karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 0})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-title', 'id': sr, 'k': 0})
 wait_done(sr)
 gemini.generate_json = real_fake
 assert len(prompts) == 1 and 'A곡(으)로 답했는데 틀렸다고' in prompts[0], prompts
@@ -209,11 +209,11 @@ v = karaoke.session(sr)['ai']
 assert v.get('asking') is None and [(t['now'], t['title'], t['artist']) for t in v['titles']] == [('A곡', 'B곡', '가수')], v
 # 실패하면 이유를 남김
 title_replies.pop(100.0)
-karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 0})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-title', 'id': sr, 'k': 0})
 wait_done(sr)
 assert '제목을 찾지 못했어요' in karaoke.session(sr)['ai']['title_error']
 try:
-    karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 9})
+    karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-title', 'id': sr, 'k': 9})
     raise AssertionError('없는 곡은 거절')
 except karaoke.KaraokeError:
     pass
@@ -229,12 +229,12 @@ def search_limited(prompt, schema, temperature=0.2, media=None, timeout=None, se
     return real_fake(prompt, schema, temperature, media, timeout, search, max_models)
 gemini.generate_json = search_limited
 karaoke_ai._search.update(on=True, until=0)
-karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 0})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-title', 'id': sr, 'k': 0})
 wait_done(sr)
 assert seen == [True, False] and not karaoke_ai.search_ok() and karaoke_ai._search['until'] > time.time() + 60, (seen, karaoke_ai._search)
 assert 'title_error' not in karaoke.session(sr)['ai']
 seen.clear()
-karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 0})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-title', 'id': sr, 'k': 0})
 wait_done(sr)
 assert seen == [False], seen    # 풀릴 때까지 검색 안 씀
 # 어떤 한도인지 알려 주지 않는 429도 검색 쪽이면 잠깐(SEARCH_PAUSE_SECONDS) 검색 안 씀 (곡마다 실패할 검색부터 묻지 않게)
@@ -246,7 +246,7 @@ def unknown_limited(prompt, schema, temperature=0.2, media=None, timeout=None, s
         raise gemini.GeminiError('한도 초과 (429)')
     return real_fake(prompt, schema, temperature, media, timeout, search, max_models)
 gemini.generate_json = unknown_limited
-karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 0})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-title', 'id': sr, 'k': 0})
 wait_done(sr)
 assert seen == [True, False] and not karaoke_ai.search_ok(), (seen, karaoke_ai._search)
 assert time.time() + karaoke_ai.SEARCH_PAUSE_SECONDS - 5 < karaoke_ai._search['until'] < time.time() + karaoke_ai.SEARCH_PAUSE_SECONDS + 5
@@ -256,7 +256,7 @@ rpm = [{'model': 'gemini-3.6-flash', 'what': '1분 요청 수', 'value': '10', '
 def rpm_limited(*a, **k):
     raise gemini.GeminiError('한도 초과 (429): ' + gemini.quota_text(rpm), rpm)
 gemini.generate_json = rpm_limited
-karaoke.act({'name': 't'}, {'action': 'ai-title', 'id': sr, 'k': 0})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-title', 'id': sr, 'k': 0})
 wait_done(sr)
 assert karaoke.session(sr)['ai']['title_error'] == '무료 한도에 걸렸어요 · 1분 요청 수 (한도 10) — gemini-3.6-flash · 약 34초 뒤 다시 돼요. 풀린 뒤 다시 눌러 주세요.', karaoke.session(sr)['ai']
 gemini.generate_json = real_fake
@@ -273,7 +273,7 @@ old = make_session(300, [(0, '')])
 karaoke_ai._write(old, {'status': 'done', 'duration': 300, 'songs': [{'start': 10, 'end': 250, 'title': 'Love'}], 'chunks': {}})
 v = karaoke.session(old)['ai']
 assert not v['by_song'] and [(t['title'], t['sure']) for t in v['titles']] == [('Love', 'low')], v
-data = karaoke.act({'name': 't'}, {'action': 'ai-apply', 'id': old})
+data = karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-apply', 'id': old})
 assert data['items'][0]['title'] == '' and len(data['cuts']) == 2, data
 
 # ---- 서버가 다시 켜져 '듣는 중'인 채 멈춘 것은 오류로 보임
@@ -286,11 +286,11 @@ assert v['status'] == 'error' and '멈췄' in v['error'], v
 sid3 = make_session(500, [(0, '')], kind='folder')
 assert 'ai' not in karaoke.session(sid3)
 try:
-    karaoke.act({'name': 't'}, {'action': 'ai-start', 'id': sid3})
+    karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-start', 'id': sid3})
     raise AssertionError('거절해야 함')
 except karaoke.KaraokeError:
     pass
-karaoke.act({'name': 't'}, {'action': 'delete', 'id': sid2})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'delete', 'id': sid2})
 assert not os.path.exists(karaoke_ai.ai_path(sid2))
 
 # ---- 올린 녹음은 준비되자마자 저절로 듣고 모두 적용 (빼기·빈 곡에 확신 있는 제목) · 다른 녹음을 듣는 중이면 기다렸다가 차례로
@@ -315,7 +315,7 @@ assert d['cuts'] == [] and d['ai']['cuts'] and [g['title'] for g in d['items']] 
 # 저절로 듣다 실패해 다시 누르면 이어 듣고, 끝나면 역시 적용
 s_retry = make_session(330, [(0, '')])
 karaoke_ai._write(s_retry, {'status': 'error', 'duration': 330, 'chunks': {}, 'done': 0, 'total': 1, 'auto': True})
-karaoke.act({'name': 't'}, {'action': 'ai-start', 'id': s_retry})
+karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-start', 'id': s_retry})
 wait_done(s_retry)
 assert len(karaoke.session(s_retry)['cuts']) == 2
 # 끄면 저절로 듣지 않음
@@ -329,7 +329,7 @@ karaoke_ai.AUTO = True
 gemini.GEMINI_API_KEY = ''
 assert karaoke.session(sid)['ai'] is None
 try:
-    karaoke.act({'name': 't'}, {'action': 'ai-start', 'id': sid, 'again': True})
+    karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-start', 'id': sid, 'again': True})
     raise AssertionError('거절해야 함')
 except karaoke.KaraokeError as e:
     assert 'Gemini' in str(e)

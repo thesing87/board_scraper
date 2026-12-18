@@ -1,4 +1,8 @@
-"""주식 텔레그램 알림 (키워드 알림과 같은 대화방). 웹서버 안에서 1분마다 따로 돎 (web_server.run_api_server)
+"""주식 알림. 웹서버 안에서 1분마다 따로 돎 (web_server.run_api_server)
+
+- 회원마다 따로: 자기 종목·관심 종목으로, 자기 설정대로. 원래 관리자는 텔레그램(키워드 알림과 같은 대화방)으로,
+  다른 회원은 YeYe홈 앱 알림으로 받음 (user_push.py, '밤에는 조용히' 시간에는 앱 알림을 보내지 않음)
+- 회원은 '주식' 기능을 받고 직접 넣은 종목이나 관심 종목이 있을 때만 확인함
 
 - 아침 8시: 지금 수익 현황 (어제 하루, 총 평가·총 수익, 종목별 수익률) — 매일, 8시대에 한 번
   어제 하루 = 어제 국내장(장 중·마감 때 남긴 국내 종목 오늘 손익) + 지난밤 미국장(아침에 받은 토스 값)과 많이 오르내린 종목.
@@ -19,6 +23,7 @@ import time
 from datetime import datetime, timedelta
 
 import stocks
+import user_push
 from config import log_msg, short_err, DDNS_URL
 from storage import _db, _get_meta, _set_meta
 
@@ -34,7 +39,7 @@ MORNING_ITEMS = 10
 MOVERS = 3                               # 어제 하루의 오른·내린 종목 수
 META_KEY = 'stock_alerts'
 SETTINGS_KEY = 'stock_alert_settings'
-# 알림 설정 (설정 탭, 텔레그램 대화방이 하나라 관리자 모두가 같이 씀). 처음 값은 예전에 고정이던 값 그대로
+# 알림 설정 (설정 탭, 회원마다. 원래 관리자는 예전 키 그대로). 처음 값은 예전에 고정이던 값 그대로
 DEFAULTS = {'on': True, 'morning': True, 'morning_hour': MORNING_HOUR, 'close': True,
             'move': True, 'move_levels': list(MOVE_LEVELS), 'watch': True, 'watch_levels': [5, 10],
             'total': True, 'total_levels': list(TOTAL_LEVELS), 'avg': True, 'error': True,
@@ -50,9 +55,9 @@ MINUS = '−'
 # ==========================================
 # 설정
 # ==========================================
-def settings():
+def settings(user=None):
     with _db() as conn:
-        raw = _get_meta(conn, SETTINGS_KEY)
+        raw = _get_meta(conn, stocks.meta_key(SETTINGS_KEY, user))
     try:
         saved = json.loads(raw) if raw else {}
     except ValueError:
@@ -61,12 +66,12 @@ def settings():
     return out
 
 
-def save_settings(params):
+def save_settings(params, user=None):
     """바꾼 칸만 받아 맞는지 보고 저장. 저장한 전체를 돌려줌"""
     new = params.get('alerts')
     if not isinstance(new, dict):
         raise stocks.StockError('잘못된 요청입니다.')
-    cur = settings()
+    cur = settings(user)
     for k, v in new.items():
         if k in SWITCHES:
             if not isinstance(v, bool):
@@ -89,7 +94,7 @@ def save_settings(params):
     if cur['quiet_from'] == cur['quiet_to']:
         raise stocks.StockError('조용히 할 시작과 끝 시각이 같아요.')
     with _db() as conn, conn:
-        _set_meta(conn, SETTINGS_KEY, json.dumps(cur, ensure_ascii=False))
+        _set_meta(conn, stocks.meta_key(SETTINGS_KEY, user), json.dumps(cur, ensure_ascii=False))
     return cur
 
 
@@ -101,13 +106,26 @@ def quiet_now(cfg, now):
     return a <= h < b if a < b else h >= a or h < b
 
 
-def send_test():
+def send_test(user=None):
+    if not stocks.is_owner(user):
+        if not user_push.ready(user['id']):
+            raise stocks.StockError('알림 받을 휴대폰이 없어요. YeYe홈 앱에 로그인하고 알림을 켜 주세요.')
+        if not user_push.send(user['id'], '🔔 주식 알림 시험이에요\n이 휴대폰으로 주식 알림이 와요.', 'stocks', label='주식 알림'):
+            raise stocks.StockError('휴대폰으로 보내지 못했어요. 잠시 뒤 다시 해 주세요.')
+        return {}
     from notifier import _configured
     if not _configured():
         raise stocks.StockError('텔레그램이 아직 연결되지 않았어요.')
     if not _default_send('🔔 주식 알림 시험이에요. 이 대화방으로 주식 알림이 와요.'):
         raise stocks.StockError('텔레그램으로 보내지 못했어요. 잠시 뒤 다시 해 주세요.')
     return {}
+
+
+def channel_info(user=None):
+    """설정 화면용: 알림이 어디로 가는지 {channel: telegram|push, telegram, push}"""
+    if stocks.is_owner(user):
+        return {'channel': 'telegram', 'telegram': telegram_ready(), 'push': False}
+    return {'channel': 'push', 'telegram': False, 'push': user_push.ready(user['id'])}
 
 
 def telegram_ready():
@@ -322,9 +340,9 @@ def build_avg(i, side, many):
 # ==========================================
 # 한 번 확인 (1분마다)
 # ==========================================
-def _load():
+def _load(user=None):
     with _db() as conn:
-        raw = _get_meta(conn, META_KEY)
+        raw = _get_meta(conn, stocks.meta_key(META_KEY, user))
     try:
         st = json.loads(raw) if raw else {}
     except ValueError:
@@ -335,11 +353,11 @@ def _load():
     return st
 
 
-def _save(st, today):
+def _save(st, today, user=None):
     oldest = (datetime.strptime(today, '%Y-%m-%d') - timedelta(days=KEEP_DAYS)).strftime('%Y-%m-%d')
     st['sent'] = {k: v for k, v in st['sent'].items() if v >= oldest}
     with _db() as conn, conn:
-        _set_meta(conn, META_KEY, json.dumps(st, ensure_ascii=False))
+        _set_meta(conn, stocks.meta_key(META_KEY, user), json.dumps(st, ensure_ascii=False))
 
 
 def _default_send(text, key='', silent=False):
@@ -355,17 +373,60 @@ def _default_send(text, key='', silent=False):
     return _send_html(base, text, "주식 알림")
 
 
+def _push_sender(user):
+    """회원의 앱 알림으로 보내는 send. 조용히(silent) 보낼 것은 앱 알림으로는 보내지 않음"""
+    def send(text, key='', silent=False):
+        if silent:
+            return False
+        return bool(user_push.send(user['id'], text, 'stocks', key, '주식 알림'))
+    return send
+
+
+def stock_users():
+    """알림을 확인할 사람: 원래 관리자, 그리고 '주식' 기능을 받고 종목이나 관심 종목이 있는 회원 [{id, name, owner}]"""
+    import accounts
+    with _db() as conn:
+        rows = conn.execute(f"""SELECT u.id, u.name, u.is_admin FROM ledger_users u WHERE u.status = 'approved'
+                                AND {accounts.has_feature_sql('u', 'stocks')}
+                                AND (u.is_admin = 1 OR EXISTS (SELECT 1 FROM stock_manual m WHERE m.user_id = u.id)
+                                     OR EXISTS (SELECT 1 FROM stock_watch w WHERE w.user_id = u.id))
+                                ORDER BY u.is_admin DESC, u.id""").fetchall()
+    return [{'id': r['id'], 'name': r['name'], 'owner': bool(r['is_admin'])} for r in rows]
+
+
 def tick(now=None, send=None):
-    """한 번 확인하고 보낼 알림을 보냄. 보낸 글 목록 반환 (시험용)"""
+    """한 번 확인하고 보낼 알림을 보냄 (사람마다). 보낸 글 목록 반환 (시험용). send를 주면 모든 사람의 알림을 그리로"""
     if not stocks.configured():
         return []
-    send = send or _default_send
     now = (now or datetime.now().astimezone()).astimezone(stocks.KST)
+    users = stock_users() or [None]
+    # 장 운영 정보는 모두 같음 (한 번만)
+    try:
+        open_ = stocks.market_open(now)
+        kr_close = [end for _, end in stocks.sessions('KR', now) if end.astimezone(stocks.KST).date() == now.date()]
+        us_closed_recently = any(now - timedelta(hours=12) <= end <= now for _, end in stocks.sessions('US', now))
+    except Exception as e:
+        log_msg(f"[주식 알림] 장 운영 정보 확인 실패: {short_err(e)}", "DEBUG")
+        open_ = {c: stocks._rough_open(now, c) for c in ('KR', 'US')}
+        kr_close, us_closed_recently = [], False
+    out = []
+    for user in users:
+        owner = user is None or user['owner']
+        try:
+            out += _tick_user(None if owner else user, now, send or (_default_send if owner else _push_sender(user)),
+                              open_, kr_close, us_closed_recently)
+        except Exception as e:
+            log_msg(f"[주식 알림] 확인 실패 ({'원래 관리자' if owner else user['name']}): {short_err(e)}", "WARN")
+    return out
+
+
+def _tick_user(user, now, send, open_, kr_close, us_closed_recently):
+    """한 사람(user None은 원래 관리자)의 알림"""
     today = now.strftime('%Y-%m-%d')
-    st = _load()
+    st = _load(user)
     sent = st['sent']
     out = []
-    cfg = settings()
+    cfg = settings(user)
     quiet = quiet_now(cfg, now)
 
     def fire(key, text, link='', kind=''):
@@ -381,23 +442,14 @@ def tick(now=None, send=None):
         out.append(text)
 
     morning_due = now.hour == cfg['morning_hour'] and sent.get('morning') != today
-    close_due = False
-    us_closed_recently = False
-    try:
-        open_ = stocks.market_open(now)
-        kr_close = [end for _, end in stocks.sessions('KR', now) if end.astimezone(stocks.KST).date() == now.date()]
-        close_due = bool(kr_close) and kr_close[-1] + CLOSE_DELAY <= now < kr_close[-1] + CLOSE_WINDOW and sent.get('close:KR') != today
-        us_closed_recently = any(now - timedelta(hours=12) <= end <= now for _, end in stocks.sessions('US', now))
-    except Exception as e:
-        log_msg(f"[주식 알림] 장 운영 정보 확인 실패: {short_err(e)}", "DEBUG")
-        open_ = {c: stocks._rough_open(now, c) for c in ('KR', 'US')}
+    close_due = bool(kr_close) and kr_close[-1] + CLOSE_DELAY <= now < kr_close[-1] + CLOSE_WINDOW and sent.get('close:KR') != today
     if not (morning_due or close_due or any(open_.values())):
         return out
 
-    s = stocks.state()
+    s = stocks.state(user)
     # ---- 자산 추이: 오늘 줄을 지금 값으로 (그날 마지막 값이 남음)
     try:
-        stocks.record_history(s, now)
+        stocks.record_history(s, now, user)
     except Exception as e:
         log_msg(f"[주식 알림] 자산 추이 저장 실패: {short_err(e)}", "WARN")
     # ---- 연결 오류: 잇달아 못 받으면 하루 한 번, 다시 받으면 한 번
@@ -406,7 +458,7 @@ def tick(now=None, send=None):
         if st['err'] >= ERROR_STREAK and sent.get('error') != today:
             fire('error', f"⚠️ 주식 시세를 못 받고 있어요\n{html.escape(s['errors'][0])}", kind='error')
             st['err_alerted'] = True
-        _save(st, today)
+        _save(st, today, user)
         if not s['items']:
             return out
     elif st['err'] or st.get('err_alerted'):
@@ -421,7 +473,9 @@ def tick(now=None, send=None):
         snap = _kr_snapshot(items, today)
         if snap:
             st['kr_day'] = snap
-    if morning_due:
+    if morning_due and not items:
+        sent['morning'] = today     # 관심 종목만 있는 회원은 아침 현황 없이 관심 종목 급등락만
+    elif morning_due:
         try:
             last, kr_today = last_sessions(now)
             yday = build_yesterday(items, st.get('kr_day'), now, last, kr_today, many)
@@ -474,10 +528,10 @@ def tick(now=None, send=None):
     if cfg['on'] and cfg['watch']:
         held = {(i['country'], i['symbol']) for i in items} if cfg['move'] else set()
         try:
-            _watch_moves(cfg, open_, held, sent, today, fire)
+            _watch_moves(cfg, open_, held, sent, today, fire, user)
         except Exception as e:
             log_msg(f"[주식 알림] 관심 종목 확인 실패: {short_err(e)}", "WARN")
-    _save(st, today)
+    _save(st, today, user)
     return out
 
 
@@ -487,10 +541,10 @@ def build_watch_move(w, level):
             f"현재가 {_price(w['price'], w['currency'])} · 전날 {_price(w['prev'], w['currency'])}")
 
 
-def _watch_moves(cfg, open_, held, sent, today, fire):
-    """모든 관리자의 관심 종목 중 장이 열린 것. 넘은 가장 높은 단계만 보내고 그 아래 단계도 보낸 것으로"""
+def _watch_moves(cfg, open_, held, sent, today, fire, user=None):
+    """그 사람의 관심 종목 중 장이 열린 것. 넘은 가장 높은 단계만 보내고 그 아래 단계도 보낸 것으로"""
     country = lambda w: 'US' if w['currency'] == 'USD' else 'KR'
-    watch = [w for w in stocks.watch_all() if open_.get(country(w)) and (country(w), w['symbol']) not in held]
+    watch = [w for w in stocks._watch_rows(stocks.user_id(user)) if open_.get(country(w)) and (country(w), w['symbol']) not in held]
     if not watch:
         return
     now_prices = stocks.prices([w['symbol'] for w in watch])

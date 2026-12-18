@@ -1,4 +1,5 @@
-// 충전기 빈자리 알림 (/charger/, 서버 ev_charger.py). 관리자 로그인 키(localStorage admin_token)로 /api/ev-charger를 부름.
+// 충전기 빈자리 알림 (/charger/, 서버 ev_charger.py). 로그인 쿠키(관리자 기기는 로그인 키 localStorage admin_token)로 /api/ev-charger를 부름.
+// '충전기' 기능을 받은 회원마다 자기가 등록한 충전기만. 알림은 원래 관리자는 텔레그램, 다른 회원은 YeYe홈 앱 알림 (답의 channel)
 // 시·군·구 목록은 아파트 실거래가와 같은 apt-regions.js (시군구 코드 5자리)
 'use strict';
 
@@ -7,6 +8,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const REGION_KEY = 'charger_region';
 const REFRESH_MS = 60 * 1000;
 let busy = false;
+let channel = 'telegram';   // 알림이 가는 곳 (서버 답)
 
 function token() {
     try { return localStorage.getItem('admin_token') || ''; } catch (e) { return ''; }
@@ -20,14 +22,16 @@ async function api(action, body = {}) {
     let data = null;
     try { data = await res.json(); } catch (e) { data = null; }
     if (res.status === 401 || res.status === 403) {
-        showLogin();
-        throw new Error('관리자 로그인이 필요해요.');
+        showLogin(res.status === 403);
+        throw new Error(res.status === 403 ? '충전기 기능이 꺼져 있어요.' : '로그인이 필요해요.');
     }
     if (!res.ok || !data || !data.success) throw new Error((data && data.message || '처리하지 못했어요.').replace(/^❌\s*/, ''));
     return data;
 }
 
-function showLogin() {
+function showLogin(denied) {
+    $('need-login-title').textContent = denied ? '충전기 기능이 꺼져 있어요' : '로그인이 필요해요';
+    $('need-login-text').textContent = denied ? "관리자에게 '충전기' 기능을 켜 달라고 해 주세요." : '대시보드에서 로그인한 뒤 다시 열어 주세요.';
     $('need-login').hidden = false;
     $('app').hidden = true;
 }
@@ -101,8 +105,14 @@ function note(w) {
 function renderWatches(d) {
     const list = d.watches || [];
     $('watch-count').textContent = `${list.length}/${d.max}`;
-    $('telegram-warn').hidden = !!d.telegram;
-    $('test-btn').disabled = !d.telegram;
+    const push = d.channel === 'push', ready = push ? d.push : d.telegram;
+    $('telegram-warn').textContent = push ? '알림 받을 휴대폰이 없어요. YeYe홈 앱에 이 계정으로 로그인하고 알림을 켜 주세요.'
+        : '텔레그램이 연결되지 않아 알림을 보낼 수 없어요 (서버의 TELEGRAM_TOKEN·TELEGRAM_CHAT_ID).';
+    $('telegram-warn').hidden = !!ready;
+    $('test-btn').textContent = push ? '휴대폰 시험 알림' : '텔레그램 시험 알림';
+    $('test-btn').disabled = !ready;
+    $('intro-via').textContent = push ? 'YeYe홈 앱 알림으로' : '텔레그램으로';
+    channel = d.channel;
     $('add-panel').hidden = !d.configured;
     $('need-key').hidden = !!d.configured;
     if (!list.length) {
@@ -171,7 +181,7 @@ $('watch-list').addEventListener('click', async e => {
 
 $('test-btn').addEventListener('click', async () => {
     $('test-btn').disabled = true;
-    try { await api('test'); alert('보냈어요. 텔레그램을 확인해 보세요.'); } catch (err) { alert(err.message); }
+    try { await api('test'); alert(channel === 'push' ? '보냈어요. 휴대폰 알림을 확인해 보세요.' : '보냈어요. 텔레그램을 확인해 보세요.'); } catch (err) { alert(err.message); }
     $('test-btn').disabled = false;
 });
 $('refresh-btn').addEventListener('click', load);

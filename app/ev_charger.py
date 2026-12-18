@@ -1,5 +1,9 @@
 """충전기 빈자리 알림 (/charger/, 대시보드 '충전기' 카드). 웹서버 안에서 따로 돎 (web_server.run_api_server)
 
+- '충전기' 기능을 받은 회원마다 자기가 등록한 충전기만 봄 (등록마다 user: 회원 id, 없으면 원래 관리자).
+  알림은 원래 관리자는 텔레그램, 다른 회원은 YeYe홈 앱 알림 (user_push.py). 등록은 사람마다 MAX_WATCHES개까지.
+  user를 받는 함수는 user가 None이면 원래 관리자 것 (예전에 부르던 대로)
+
 - 공공데이터포털 '한국환경공단_전기자동차 충전소 정보'(B552584/EvCharger getChargerInfo)로 등록한 충전기의 상태를 봄.
   상태 코드: 1 통신이상 · 2 충전대기 · 3 충전중 · 4 운영중지 · 5 점검중 · 9 상태미확인
 - 충전이 끝나도 커넥터가 꽂혀 있는 동안은 '충전중'(3)으로 남고, 커넥터를 뽑아야 '충전대기'(2)가 됨.
@@ -23,6 +27,7 @@ import requests
 
 from config import log_msg, short_err, DDNS_URL, EV_CHARGER_API_KEY
 from storage import _db, _get_meta, _set_meta
+import user_push
 
 API_URL = 'https://apis.data.go.kr/B552584/EvCharger/getChargerInfo'
 ROWS = 9999
@@ -183,8 +188,21 @@ def _store(key, value):
         _set_meta(conn, key, json.dumps(value, ensure_ascii=False))
 
 
-def watches():
-    return _load(WATCH_KEY, [])
+def watches(user=False):
+    """등록 목록. user를 주면 그 사람 것만 (None은 원래 관리자)"""
+    ws = _load(WATCH_KEY, [])
+    return ws if user is False else [w for w in ws if w.get('user') == _who(user)]
+
+
+def _who(user):
+    """등록에 적는 주인: 원래 관리자는 None (예전 등록과 같게), 다른 회원은 id"""
+    return None if user is None or user.get('owner') else user['id']
+
+
+def _watch_id(user, base):
+    """등록 id: 원래 관리자는 예전처럼 '충전소-충전기', 다른 회원은 앞에 'u회원id-' (같은 충전기를 여럿이 등록해도 겹치지 않게)"""
+    who = _who(user)
+    return base if who is None else f'u{who}-{base}'
 
 
 def states():
@@ -229,11 +247,11 @@ def _station_rows(w, s):
     return rows
 
 
-def overview():
-    """화면용: 등록한 충전기(또는 충전소 전체)마다 정보 + 지금 상태"""
+def overview(user=None):
+    """화면용: 그 사람이 등록한 충전기(또는 충전소 전체)마다 정보 + 지금 상태"""
     st = states()
     out = []
-    for w in watches():
+    for w in watches(user):
         s = st.get(w['id'], {})
         row = {**{k: '' for k in INFO_KEYS}, **w, 'code': watch_code(w), 'checked_at': s.get('checked_at'), 'error': s.get('error'), 'freed_at': s.get('freed_at')}
         if is_station(w):
@@ -246,8 +264,10 @@ def overview():
             row.update(stat=s.get('stat'), stat_name=STAT_NAMES.get(s.get('stat') or '', '확인 전'),
                        now_tsdt=s.get('now_tsdt') or '', stat_upd=s.get('stat_upd') or '')
         out.append(row)
-    return {'configured': configured(), 'telegram': telegram_ready(), 'watches': out,
-            'max': MAX_WATCHES, 'armed_seconds': ARMED_SECONDS}
+    who = _who(user)
+    return {'configured': configured(), 'telegram': telegram_ready() if who is None else False,
+            'channel': 'telegram' if who is None else 'push', 'push': False if who is None else user_push.ready(who),
+            'watches': out, 'max': MAX_WATCHES, 'armed_seconds': ARMED_SECONDS}
 
 
 def _type_summary(chargers):
@@ -258,14 +278,14 @@ def _type_summary(chargers):
     return ' · '.join(f'{t} {n}' for t, n in sorted(counts.items(), key=lambda x: -x[1]))
 
 
-def add(stat_id, chger_id, zscode, get=None):
+def add(stat_id, chger_id, zscode, get=None, user=None):
     """충전기 한 대(chger_id) 또는 충전소 전체(chger_id가 비었거나 'all') 등록"""
     stat_id, chger_id, zscode = str(stat_id or '').strip(), str(chger_id or '').strip(), str(zscode or '').strip()
     whole = chger_id in ('', 'all')
     if not re.fullmatch(r'[A-Za-z0-9]{2,20}', stat_id) or not (whole or re.fullmatch(r'\d{1,4}', chger_id)) or not re.fullmatch(r'\d{5}', zscode):
         raise ChargerError('충전기를 다시 골라 주세요.')
     with _lock:
-        ws = watches()
+        ws = watches(user)
         if whole and any(is_station(w) and w['stat_id'] == stat_id for w in ws):
             raise ChargerError('이미 전체를 등록한 충전소예요.')
         if not whole and any(not is_station(w) and w['stat_id'] == stat_id and _same_id(w['chger_id'], chger_id) for w in ws):
@@ -278,8 +298,8 @@ def add(stat_id, chger_id, zscode, get=None):
         if not items:
             raise ChargerError('그 충전소를 찾지 못했어요.')
         briefs = [_brief(i) for i in items]
-        wid = f'{stat_id}-all'
-        watch = {'id': wid, 'kind': 'station', 'stat_id': stat_id, 'chger_id': '', 'zscode': zscode, 'name': briefs[0]['name'],
+        wid = _watch_id(user, f'{stat_id}-all')
+        watch = {'id': wid, 'user': _who(user), 'kind': 'station', 'stat_id': stat_id, 'chger_id': '', 'zscode': zscode, 'name': briefs[0]['name'],
                  'addr': briefs[0]['addr'], 'type': _type_summary(briefs), 'output': '', 'on': False, 'once': True,
                  **_info(briefs), 'units': _units(briefs)}
         state = {'chargers': {b['chger_id']: _observe(None, i, now)[0] for b, i in zip(briefs, items)},
@@ -289,39 +309,41 @@ def add(stat_id, chger_id, zscode, get=None):
         if not c:
             raise ChargerError('그 충전기를 찾지 못했어요.')
         b = _brief(c)
-        wid = f'{stat_id}-{b["chger_id"]}'
-        watch = {'id': wid, 'stat_id': stat_id, 'chger_id': b['chger_id'], 'zscode': zscode, 'name': b['name'],
+        wid = _watch_id(user, f'{stat_id}-{b["chger_id"]}')
+        watch = {'id': wid, 'user': _who(user), 'stat_id': stat_id, 'chger_id': b['chger_id'], 'zscode': zscode, 'name': b['name'],
                  'addr': b['addr'], 'type': b['type'], 'output': b['output'], 'on': False, 'once': True, **_info([b])}
         state = _observe(None, c, now)[0]
     with _lock:
+        if any(w['id'] == wid for w in watches()):
+            raise ChargerError('이미 등록한 충전기예요.')
         ws = watches()
         ws.append(watch)
         _store(WATCH_KEY, ws)
         st = states()
         st[wid] = state
         _store(STATE_KEY, st)
-    return overview()
+    return overview(user)
 
 
-def remove(wid):
+def remove(wid, user=None):
     with _lock:
         ws = watches()
-        if not any(w['id'] == wid for w in ws):
+        if not any(w['id'] == wid and w.get('user') == _who(user) for w in ws):
             raise ChargerError('없는 충전기예요.')
         _store(WATCH_KEY, [w for w in ws if w['id'] != wid])
         st = states()
         st.pop(wid, None)
         _store(STATE_KEY, st)
-    return overview()
+    return overview(user)
 
 
-def update(wid, changes):
+def update(wid, changes, user=None):
     """알림 켜기·끄기(on), 한 번만(once)"""
     if not isinstance(changes, dict) or not changes or any(k not in ('on', 'once') or not isinstance(v, bool) for k, v in changes.items()):
         raise ChargerError('잘못된 요청이에요.')
     with _lock:
         ws = watches()
-        w = next((w for w in ws if w['id'] == wid), None)
+        w = next((w for w in ws if w['id'] == wid and w.get('user') == _who(user)), None)
         if not w:
             raise ChargerError('없는 충전기예요.')
         w.update(changes)
@@ -332,7 +354,7 @@ def update(wid, changes):
             if wid in st:
                 st[wid]['checked_ts'] = 0
                 _store(STATE_KEY, st)
-    return overview()
+    return overview(user)
 
 
 # ==========================================
@@ -377,6 +399,19 @@ def telegram_ready():
         return bool(_configured())
     except Exception:
         return False
+
+
+def _push(user_id):
+    """회원의 앱 알림으로 보내는 send"""
+    return lambda text: bool(user_push.send(user_id, text, 'charger', label='충전기 알림'))
+
+
+def _active_members():
+    """알림을 보낼 회원 id: 허락받고 '충전기' 기능이 있는 사람"""
+    import accounts
+    with _db() as conn:
+        return {r[0] for r in conn.execute(f"SELECT u.id FROM ledger_users u WHERE u.status = 'approved' "
+                                           f"AND {accounts.has_feature_sql('u', 'charger')}")}
 
 
 def _default_send(text):
@@ -452,8 +487,12 @@ def build_error(w, err):
 def tick(now_ts=None, send=None, get=None):
     """확인할 때가 된 충전기를 받아 상태를 고치고 알림. 보낸 글 목록 (시험용)"""
     now_ts = time.time() if now_ts is None else now_ts
-    send = send or _default_send
     ws, st = watches(), states()
+    # 회원 등록은 그 회원이 아직 '충전기' 기능을 가졌을 때만 (원래 관리자 등록은 늘)
+    members = _active_members() if any(w.get('user') is not None for w in ws) else set()
+    ws = [w for w in ws if w.get('user') is None or w['user'] in members]
+    # send를 주면 모든 알림을 그리로 (시험용), 아니면 원래 관리자는 텔레그램·회원은 앱 알림
+    pick = (lambda w: send) if send else (lambda w: _default_send if w.get('user') is None else _push(w['user']))
     due = [w for w in ws if now_ts - st.get(w['id'], {}).get('checked_ts', 0) >= (ARMED_SECONDS if w.get('on') else IDLE_SECONDS) - 5]
     if not due or not configured():
         return []
@@ -484,7 +523,7 @@ def tick(now_ts=None, send=None, get=None):
             if is_station(w):
                 text, freed = _tick_station(w, prev, items, err, st, now, now_ts)
                 if text:
-                    send(text)
+                    pick(w)(text)
                     sent.append(text)
                     if freed and w.get('once'):
                         off.add(w['id'])
@@ -496,7 +535,7 @@ def tick(now_ts=None, send=None, get=None):
                 st[w['id']] = {**prev, 'error': e, 'err': streak, 'checked_at': now, 'checked_ts': now_ts}
                 if w.get('on') and streak >= ERROR_STREAK and not prev.get('err_alerted'):
                     text = build_error(w, e)
-                    send(text)
+                    pick(w)(text)
                     sent.append(text)
                     st[w['id']]['err_alerted'] = True
                 continue
@@ -508,7 +547,7 @@ def tick(now_ts=None, send=None, get=None):
             if not w.get('on') or not event:
                 continue
             text = build_freed(w, prev) if event == 'freed' else build_unknown(w, new['stat'])
-            send(text)
+            pick(w)(text)
             sent.append(text)
             if event == 'freed' and w.get('once'):
                 off.add(w['id'])
@@ -554,13 +593,20 @@ def _tick_station(w, prev, items, err, st, now, now_ts):
     return None, False
 
 
-def send_test():
+def send_test(user=None):
+    who = _who(user)
+    if who is not None:
+        if not user_push.ready(who):
+            raise ChargerError('알림 받을 휴대폰이 없어요. YeYe홈 앱에 로그인하고 알림을 켜 주세요.')
+        if not _push(who)('🔔 충전기 알림 시험이에요\n이 휴대폰으로 충전기 빈자리 알림이 와요.'):
+            raise ChargerError('휴대폰으로 보내지 못했어요. 잠시 뒤 다시 해 주세요.')
+        return overview(user)
     from notifier import _configured
     if not _configured():
         raise ChargerError('텔레그램이 아직 연결되지 않았어요.')
     if not _default_send('🔔 충전기 알림 시험이에요. 이 대화방으로 충전기 빈자리 알림이 와요.'):
         raise ChargerError('텔레그램으로 보내지 못했어요. 잠시 뒤 다시 해 주세요.')
-    return overview()
+    return overview(user)
 
 
 def _run():
