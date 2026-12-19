@@ -9,7 +9,7 @@ os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PAS
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, ledger
-from ledger_parse import parse, rule_key, suggest_pattern
+from ledger_parse import parse, rule_key, suggest_pattern, marked
 
 # ==== 알림 글 읽기
 NOW = datetime(2026, 11, 26, 9, 0)
@@ -23,6 +23,21 @@ CASES = [
 for text, amount, merchant, card, day, hhmm, cancel in CASES:
     p = parse(text, NOW)
     assert p == {'amount': amount, 'merchant': merchant, 'card': card, 'used_on': day, 'time': hhmm, 'cancel': cancel}, (text, p)
+# 원래 알림에 읽은 낱말 표시 (가계부 고치기 창의 '📩 알림'): 카드·취소·할부도, 누적 금액은 표시하지 않음, 결제 알림이 아니면 표시 없음
+MARKS = [
+    ('[삼성카드] 임*범님 11/25 12:41 5,600원 일시불 스타벅스 강남점 누적 412,300원',
+     [['삼성카드', 'card'], ['11/25 12:41', 'when'], ['5,600원', 'amount'], ['스타벅스 강남점', 'merchant']]),
+    ('[현대카드] 승인취소 5,600원 스타벅스 강남점 11/25 13:02',
+     [['현대카드', 'card'], ['취소', 'cancel'], ['5,600원', 'amount'], ['스타벅스 강남점', 'merchant'], ['11/25 13:02', 'when']]),
+    ('삼성1234승인 홍*동\r\n12,000원 할부 3개월\n12/17 10:20 삼성전자(주)\n누적100,000원',
+     [['삼성', 'card'], ['12,000원', 'amount'], ['3개월', 'installments'], ['12/17 10:20', 'when'], ['삼성전자', 'merchant']]),
+    ('배터리가 부족합니다', []),
+]
+for text, want in MARKS:
+    got = marked(text, NOW)
+    assert ''.join(t for t, _ in got['parts']) == text.replace('\r\n', '\n'), got
+    assert [p for p in got['parts'] if p[1]] == want, (text, got['parts'])
+assert marked('', NOW) == {'parsed': None, 'parts': [['', None]]}
 # 가게 이름이 잘못 읽히던 실제 알림 모양: 이름표('사용처')의 '사용'을 지움, '￦'이 남음, 'OO에서 결제', '입출금'의 '입'이 남음, 앞의 '주식회사'
 MERCHANTS = [
     ('하나카드\n[Web발신] 금액 100,000원\n카드 하나1*2*\n손님명 홍*동\n거래종류 신용\n거래구분 일시불\n사용처 지자체세입금(네이\n거래시간 11/25 14:27\n누적금액 100,000원', '지자체세입금(네이'),
@@ -192,6 +207,14 @@ assert 'discarded' not in data and 'state' not in data            # 고치기 �
 code, data = call('/api/ledger/inbox', {'action': 'confirm', 'id': star, 'view': {'month': today.strftime('%Y-%m')}}, cookie=user)
 assert code == 200 and 'discarded' not in data and star not in [x['id'] for x in data['items']]
 assert data['state']['month'] == today.strftime('%Y-%m') and any(e['memo'] == '스타벅스 강남점' for e in data['state']['entries']), data['state']
+# 확정한 기록에 원래 알림이 남아 고치기 창(수정 이력과 함께)에서 보임: 쓴 사람·관리자만, 다른 사람은 빈 목록
+star_entry = next(e['id'] for e in data['state']['entries'] if e['memo'] == '스타벅스 강남점')
+code, h = call(f'/api/ledger/history?entry={star_entry}', cookie=user)
+assert code == 200 and [n['raw'] for n in h['notices']] == [pay] and h['notices'][0]['source'] and h['notices'][0]['received_at'], h
+assert h['notices'][0]['base'] is True
+assert call(f'/api/ledger/history?entry={star_entry}', cookie=admin)[1]['notices'][0]['raw'] == pay
+assert ledger.entry_notices({'id': -1, 'admin': False}, star_entry) == [] and ledger.entry_notices({'id': -1, 'admin': False}, 99999) == []
+assert call('/api/ledger/history?entry=x', cookie=user)[1]['notices'] == []
 # 버리기는 30일 동안 보관: 대기함에서 빠지고 버린 알림(discarded)에, 되살리면 대기함으로, 남의 것·대기 중인 것은 되살릴 수 없음
 code, data = call('/api/ledger/inbox', {'action': 'discard', 'id': emart}, cookie=user)
 assert code == 200 and emart not in [x['id'] for x in data['items']] and [x['id'] for x in data['discarded']] == [emart], data
@@ -325,6 +348,43 @@ entries = call(f'/api/ledger/state?month={month}', cookie=user)[1]['entries']
 assert len(entries) == before + 1 and any(e['amount'] == 39500 and e['memo'] == '투썸플레이스경주감포항점' for e in entries), entries
 with storage._db() as conn:
     assert not conn.execute("SELECT 1 FROM ledger_inbox WHERE id = ? OR merged_into = ?", (twosome, twosome)).fetchone()
+# 묶인 결제는 원래 알림 둘 다 (받은 순), 기록을 지우면 함께 지워짐
+entry = next(e['id'] for e in entries if e['amount'] == 39500 and e['memo'] == '투썸플레이스경주감포항점')
+notices = call(f'/api/ledger/history?entry={entry}', cookie=user)[1]['notices']
+assert [(n['source'], n['raw']) for n in notices] == [('네이버페이', NPAY), ('삼성카드', SAMSUNG)], notices
+assert [n['base'] for n in notices] == [False, True], notices          # 기록 내용은 카드사 알림에서 (대기함의 '이 내용으로')
+# 읽은 낱말 표시: 조각을 이으면 원래 글(보이지 않는 글자는 뺌), 금액·가게·날짜를 어디서 읽었는지
+assert ''.join(t for t, _ in notices[0]['parts']) == NPAY.replace('\u200e', '')
+assert [p for p in notices[0]['parts'] if p[1]] == [['투썸플레이스 경주감포항점', 'merchant'], ['39,500원', 'amount']], notices[0]['parts']
+assert [p for p in notices[1]['parts'] if p[1]] == [['39,500원', 'amount'], ['투썸플레이스경주감포항점', 'merchant'],
+                                                     [f'{today.month}.{today.day} 13:50', 'when']], notices[1]['parts']
+# 확정한 뒤 다시 고르기 ('이 내용으로'): 직접 고친 메모도 그 알림의 가게 이름으로, 카드 탭 결제도 그 알림 글 그대로, 수정 이력에 남음
+def card_pay():
+    with storage._db() as conn:
+        return dict(conn.execute("SELECT merchant, card, used_on, used_time FROM card_payments WHERE inbox_id = ?", (twosome,)).fetchone())
+assert card_pay()['card'] == '삼성카드' and card_pay()['used_time'] == '13:50', card_pay()
+e0 = next(e for e in entries if e['id'] == entry)
+assert call('/api/ledger/entry', {'action': 'edit', 'id': entry, 'amount': 39500, 'used_on': e0['used_on'], 'category_id': e0['category_id'],
+                                  'memo': '커피'}, cookie=user)[0] == 200
+code, data = call('/api/ledger/entry', {'action': 'use_notice', 'id': entry, 'notice': notices[0]['id']}, cookie=user)
+assert code == 200 and data['memo'] != '커피' and rule_key(data['memo']) == rule_key('투썸플레이스 경주감포항점') and data['used_on'] == e0['used_on'], data
+h = call(f'/api/ledger/history?entry={entry}', cookie=user)[1]
+assert [n['base'] for n in h['notices']] == [True, False] and h['history'][0]['after']['memo'] == data['memo'], h
+assert card_pay()['merchant'] == '투썸플레이스 경주감포항점' and card_pay()['card'] != '삼성카드', card_pay()      # 네이버페이 알림엔 카드 이름이 없음
+code, data = call('/api/ledger/entry', {'action': 'use_notice', 'id': entry, 'notice': notices[1]['id']}, cookie=user)   # 다시 카드사로
+assert code == 200 and card_pay() == {'merchant': '투썸플레이스경주감포항점', 'card': '삼성카드', 'used_on': e0['used_on'], 'used_time': '13:50'}, card_pay()
+assert [n['base'] for n in call(f'/api/ledger/history?entry={entry}', cookie=user)[1]['notices']] == [False, True]
+# 남의 기록·다른 기록의 알림·잘못된 요청은 거절
+assert call('/api/ledger/entry', {'action': 'use_notice', 'id': entry, 'notice': 99999}, cookie=user)[0] == 400
+assert call('/api/ledger/entry', {'action': 'use_notice', 'id': entry, 'notice': 'x'}, cookie=user)[0] == 400
+try:
+    ledger.use_entry_notice({'id': -1, 'admin': False}, entry, notices[0]['id'])
+    raise AssertionError('남의 기록을 바꿈')
+except ledger.LedgerError:
+    pass
+ledger.delete_entry({'id': jieun, 'admin': False}, entry)
+with storage._db() as conn:
+    assert not conn.execute("SELECT 1 FROM ledger_entry_notices WHERE entry_id = ?", (entry,)).fetchone()
 # 카드사가 먼저 오면 카드사 내용 그대로, 세 곳이면 다른 둘 모두. 5분 넘게 지나면 묶지 않음
 assert call(hook, raw=f'[신한카드] 승인 4,300원 {md} 12:02 수평적관계', ctype='text/plain')[1]['result'] == 'saved'
 assert call(hook, raw='[디지털온누리상품권]\n지은님, 수평적관계에서 4,300원이 결제되었습니다.', ctype='text/plain')[1]['result'] == 'merged'

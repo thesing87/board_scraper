@@ -562,6 +562,24 @@ def _create_schema(conn):
             orig_size  INTEGER
         );
         CREATE INDEX IF NOT EXISTS idx_ledger_photos_entry ON ledger_photos(entry_id);
+        -- 대기함에서 확정한 기록의 원래 알림 (같은 결제로 묶인 알림 모두, 받은 순). 고치기 창의 '📩 알림'으로 기록 주인만 봄.
+        -- base: 기록의 가게·카드·날짜를 가져온 알림 (대기함의 '이 내용으로', 묶인 알림 중 하나, 고치기 창에서 다시 고를 수 있음).
+        -- merchant·card·used_on·used_time: 확정할 때 그 알림 글 자기 내용 (다시 고르면 기록과 카드 탭 결제를 이것으로),
+        -- pay_id: 카드 탭 결제(card_payments.inbox_id, 대기함의 대표 알림 id)
+        CREATE TABLE IF NOT EXISTS ledger_entry_notices (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            entry_id    INTEGER NOT NULL REFERENCES ledger_entries(id) ON DELETE CASCADE,
+            source      TEXT NOT NULL DEFAULT '',
+            raw         TEXT NOT NULL,
+            received_at TEXT NOT NULL,
+            base        INTEGER NOT NULL DEFAULT 0,
+            merchant    TEXT NOT NULL DEFAULT '',
+            card        TEXT NOT NULL DEFAULT '',
+            used_on     TEXT NOT NULL DEFAULT '',
+            used_time   TEXT NOT NULL DEFAULT '',
+            pay_id      INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_ledger_entry_notices_entry ON ledger_entry_notices(entry_id);
 
         -- 메모 (memo.py, /memo/): 가계부 계정으로 함께 씀. private=1이면 받는 사람(memo_to)과 쓴 사람만 봄.
         -- remind_at('YYYY-MM-DD HH:MM')에 알림, repeat(day·week·month)이면 울린 뒤 다음 시각으로. done_at이 있으면 '지난 메모'
@@ -1058,6 +1076,12 @@ def _add_missing_columns(conn):
         # 매달 반복 결제가 넣은 기록 (ledger_recurring.id, 반복을 지우면 NULL)
         conn.execute("ALTER TABLE ledger_entries ADD COLUMN recurring_id INTEGER")
         log_msg("[DB] ledger_entries.recurring_id 컬럼 추가")
+    notice_cols = {row['name'] for row in conn.execute("PRAGMA table_info(ledger_entry_notices)")}
+    for name, ddl in (('base', 'INTEGER NOT NULL DEFAULT 0'), ('merchant', "TEXT NOT NULL DEFAULT ''"), ('card', "TEXT NOT NULL DEFAULT ''"),
+                      ('used_on', "TEXT NOT NULL DEFAULT ''"), ('used_time', "TEXT NOT NULL DEFAULT ''"), ('pay_id', 'INTEGER')):
+        if name not in notice_cols:
+            conn.execute(f"ALTER TABLE ledger_entry_notices ADD COLUMN {name} {ddl}")
+            log_msg(f"[DB] ledger_entry_notices.{name} 컬럼 추가")
     if 'installments' not in {row['name'] for row in conn.execute("PRAGMA table_info(ledger_entries)")}:
         # 할부 개월 (1 = 일시불). 금액은 전체 금액 그대로, '할부 나눠 보기'를 켜면 달마다 나눠 보임 (ledger._split_installments)
         conn.execute("ALTER TABLE ledger_entries ADD COLUMN installments INTEGER NOT NULL DEFAULT 1")

@@ -514,6 +514,47 @@ def history(entry_id):
     return shown[::-1][:HISTORY_LIMIT]
 
 
+def entry_notices(user, entry_id):
+    """대기함에서 확정한 기록의 원래 알림 (받은 순): [{source, raw, received_at, base, parts}].
+    base: 기록 내용(가게·카드·날짜)을 가져온 알림인지 (묶인 결제에서 대기함의 '이 내용으로'로 고른 것, 알림이 하나면 그것).
+    id: 다시 고를 때(use_entry_notice) 쓰는 알림 id.
+    parts: 지금의 알림 읽는 법으로 다시 읽어 금액·가게·카드·날짜 등을 어디서 읽었는지 [[조각, 칸]] (ledger_parse.marked).
+    알림 글에는 카드 번호 끝자리·누적 금액 등이 있어 기록을 고칠 수 있는 사람(쓴 사람·관리자)만, 아니면 []"""
+    from ledger_parse import marked
+    with _db() as conn:
+        row = conn.execute("SELECT user_id FROM ledger_entries WHERE id = ?", (entry_id,)).fetchone()
+        if not row or (row['user_id'] != user['id'] and not user['admin']):
+            return []
+        rows = conn.execute("SELECT id, source, raw, received_at, base FROM ledger_entry_notices WHERE entry_id = ? ORDER BY received_at, id",
+                            (entry_id,)).fetchall()
+    return [{'id': r['id'], 'source': r['source'] or '카드사', 'raw': r['raw'], 'received_at': r['received_at'], 'base': bool(r['base']),
+             'parts': marked(r['raw'], _row_time({'created_at': r['received_at']}))['parts']} for r in rows]
+
+
+def use_entry_notice(user, entry_id, notice_id):
+    """고치기 창의 원래 알림에서 '이 내용으로' (확정한 뒤 다시 고르기, 대기함의 use_notice와 같게): 기록의 메모(가게 이름)·날짜를
+    그 알림 내용으로 (가게 이름을 바꿔 둔 적 있으면 기억한 이름), 카드 탭 결제의 가게·카드·날짜·시각도 (글 그대로, cards.sync_user처럼).
+    직접 고친 메모·날짜도 덮어씀 (수정 이력에 남음). 분류·금액·할부는 그대로 → {memo, used_on}"""
+    with _db() as conn, conn:
+        _own_entry(conn, user, entry_id)
+        n = conn.execute("SELECT * FROM ledger_entry_notices WHERE id = ? AND entry_id = ?", (notice_id, entry_id)).fetchone()
+        if not n:
+            raise LedgerError('이 기록의 알림이 아니에요.')
+        entry = conn.execute("SELECT user_id, memo, used_on FROM ledger_entries WHERE id = ?", (entry_id,)).fetchone()
+        memo = (_alias(conn, n['merchant']) if n['merchant'] else entry['memo'])[:MEMO_MAX]
+        used_on = n['used_on'] or entry['used_on']
+        before = _snapshot(conn, entry_id)
+        conn.execute("UPDATE ledger_entries SET memo = ?, used_on = ?, updated_at = ? WHERE id = ?", (memo, used_on, _now(), entry_id))
+        after = _snapshot(conn, entry_id)
+        if after != before:
+            _log_change(conn, entry_id, user['id'], before, after)
+        conn.execute("UPDATE ledger_entry_notices SET base = (id = ?) WHERE entry_id = ?", (notice_id, entry_id))
+        if n['pay_id'] is not None:
+            conn.execute("""UPDATE card_payments SET merchant = ?, card = ?, used_on = ?, used_time = ? WHERE inbox_id = ? AND user_id = ?""",
+                         (n['merchant'] or entry['memo'], n['card'], used_on, n['used_time'], n['pay_id'], entry['user_id']))
+    return {'memo': memo, 'used_on': used_on}
+
+
 # ==========================================
 # 사진
 # ==========================================
@@ -1708,6 +1749,14 @@ def _confirm_row(conn, row, history=None):
                                    VALUES(?, ?, ?, ?, ?, ?, ?, ?)""", (row['user_id'], row['amount'], row['used_on'], category_id,
                                                                       memo[:MEMO_MAX], months, now, now)).lastrowid
         _log_change(conn, entry_id, row['user_id'], None, _snapshot(conn, entry_id))
+        # 원래 알림을 기록에 붙여 둠 (대기함에서는 지워지므로, 고치기 창에서 어떤 알림이었는지 보게)
+        # 알림마다 글 자기 내용도 (대표 알림의 줄은 고친 내용·고른 알림 내용일 수 있어 글을 다시 읽음, 고치기 창에서 다시 고를 때)
+        for n in conn.execute("SELECT * FROM ledger_inbox WHERE id = ? OR merged_into = ? ORDER BY created_at, id", (row['id'], row['id'])).fetchall():
+            own = _own_content(n)
+            conn.execute("""INSERT INTO ledger_entry_notices(entry_id, source, raw, received_at, base, merchant, card, used_on, used_time, pay_id)
+                            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                         (entry_id, n['source'], n['raw'], n['created_at'], 1 if n['id'] == _base_id(row) else 0, own['merchant'] or '',
+                          own['card'] or '', own['used_on'] or row['used_on'], own['time'] or '', row['id']))
         # 고친 이름(또는 바꾼 적 있는 가게의 원래 이름)으로 확정한 횟수·분류: 다음 알림에 가장 많이 쓴 것을 미리 넣음
         _remember_name(conn, _original_merchant(conn, row), memo[:MEMO_MAX], category_id, confirmed=True, skip_id=row['id'])
     ids = _group_ids(conn, row['id'])

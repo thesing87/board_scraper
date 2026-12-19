@@ -2072,9 +2072,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         elif pure_path == '/api/ledger/admin' and user['admin']:
             self._send_data(200, ledger.people())
         elif pure_path == '/api/ledger/history':
-            # 고치기 창의 수정 이력
+            # 고치기 창의 수정 이력과 원래 알림 (대기함에서 확정한 기록, 고칠 수 있는 사람만)
             entry = query.get('entry', [''])[0]
-            self._send_data(200, {'history': ledger.history(int(entry)) if entry.isdigit() else []})
+            self._send_data(200, {'history': ledger.history(int(entry)) if entry.isdigit() else [],
+                                  'notices': ledger.entry_notices(user, int(entry)) if entry.isdigit() else []})
         elif self.LEDGER_PHOTO_RE.fullmatch(pure_path):
             self._send_ledger_photo(self.LEDGER_PHOTO_RE.fullmatch(pure_path), query)
         elif pure_path == '/api/ledger/home':
@@ -2250,7 +2251,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies(token, self.LEDGER_COOKIE_AGE)[::-1]})
 
     def _handle_ledger_entry(self):
-        """{action: add|edit|delete, id, amount, used_on, category_id, memo, repeat_day, apply_future, installments}.
+        """{action: add|edit|delete|use_notice, id, amount, used_on, category_id, memo, repeat_day, apply_future, installments, notice}.
         installments: 할부 개월 (1 = 일시불, 고칠 때 빼면 그대로)
         repeat_day(1~31): 이 기록으로 매달 반복 결제 만들기, with_recurring: 지울 때 이어진 반복 결제도, apply_future: 반복이 넣은 기록을 고칠 때 반복도 같이"""
         user = self._ledger_user()
@@ -2265,6 +2266,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                                                          b.get('repeat_day'), b.get('apply_future') is True, b.get('installments')))
         elif action == 'delete' and type(b.get('id')) is int:
             self._ledger_reply(lambda: ledger.delete_entry(user, b['id'], b.get('with_recurring') is True))
+        elif action == 'use_notice' and type(b.get('id')) is int and type(b.get('notice')) is int:
+            # 고치기 창의 원래 알림에서 '이 내용으로' (기록 메모·날짜와 카드 탭 결제를 그 알림 내용으로)
+            self._ledger_reply(lambda: ledger.use_entry_notice(user, b['id'], b['notice']))
         else:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
 

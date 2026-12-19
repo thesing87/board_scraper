@@ -172,10 +172,13 @@
                     <div class="cat-pick-row"><span class="cat-pick-label">분류</span>
                         <button type="button" class="cat-pick" id="cat-pick" aria-expanded="false" aria-controls="cats"></button>
                         <div class="photos" id="photos"></div>
-                        <button type="button" class="hist-btn" id="hist" aria-expanded="false" aria-controls="hist-panel" aria-label="수정 이력" title="수정 이력" hidden>🕘 <span id="hist-n"></span></button></div>
+                        <button type="button" class="hist-btn" id="hist" aria-expanded="false" aria-controls="hist-panel" aria-label="수정 이력" title="수정 이력" hidden>🕘 <span id="hist-n"></span></button>
+                        <button type="button" class="hist-btn" id="ntc" aria-expanded="false" aria-controls="ntc-panel" aria-label="원래 알림" title="원래 알림" hidden>📩 알림</button></div>
                     <p class="msg" id="photo-msg" role="alert"></p>
                     <input type="file" id="photo-file" accept="image/*" multiple hidden>
                     <div class="hist" id="hist-panel" hidden><b class="hist-t">수정 이력</b><div id="hist-list"></div></div>
+                    <!-- 대기함에서 확정한 기록: 그때 받은 결제 알림 글 (같은 결제로 묶인 알림 모두) -->
+                    <div class="hist ntc" id="ntc-panel" hidden><b class="hist-t">원래 알림</b><div id="ntc-list"></div></div>
                     <div class="cat-list" id="cat-list" hidden>
                         <div class="cats" id="cats"></div>
                         <div class="cat-tools"><button type="button" class="link-btn" id="cat-edit">편집</button></div>

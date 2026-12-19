@@ -710,7 +710,9 @@
         setPhotos([]);
         st.histFor = null;
         $('hist').hidden = true;
+        $('ntc').hidden = true;
         showHist(false);
+        showNtc(false);
         resetRepeat(null);
         $('inst').value = '1';
         renderInstPer();
@@ -1042,14 +1044,63 @@
     async function loadHistory(entryId) {
         st.histFor = entryId;
         $('hist').hidden = true;
+        $('ntc').hidden = true;
         showHist(false);
+        showNtc(false);
         const { status, data } = await get(`/api/ledger/history?entry=${entryId}`);
         if (st.histFor !== entryId || status !== 200) return;
         const list = data.history || [];
         $('hist-n').textContent = list.length;
         $('hist-list').innerHTML = list.map(histHtml).join('');
         $('hist').hidden = !list.length;
+        // 대기함에서 확정한 기록: 📩 알림을 누르면 그때 받은 결제 알림 글 (묶인 알림이면 모두)
+        const ntc = data.notices || [];
+        $('ntc').textContent = ntc.length > 1 ? `📩 알림 ${ntc.length}` : '📩 알림';
+        $('ntc-list').innerHTML = ntc.map(ntcHtml).join('');
+        $('ntc').hidden = !ntc.length;
     }
+    // 읽은 낱말을 칸마다 색으로 (설정 > 알림 읽는 법의 낱말 색과 같게), 위에 이 알림에서 읽은 칸만 이름표로
+    const NTC_FIELDS = { amount: ['금액', 'r-amount'], merchant: ['가게', 'r-merchant'], card: ['카드', 'r-card'], when: ['날짜·시각', 'r-date'],
+                         installments: ['할부', 'r-inst'], cancel: ['취소', 'r-cancel'] };
+    // 묶인 결제(알림 둘 이상)는 기록 내용(가게·카드·날짜)을 가져온 알림에 '이 내용으로' (대기함과 같은 표시), 나머지는 흐리게.
+    // 나머지 알림의 '이 내용으로' 단추를 누르면 기록 메모·날짜와 카드 탭 결제가 그 알림 내용으로 (확정한 뒤 다시 고르기)
+    function ntcHtml(n, i, all) {
+        const parts = n.parts || [[n.raw, null]];
+        const read = Object.keys(NTC_FIELDS).filter(k => parts.some(p => p[1] === k));
+        const keys = read.length ? `<span class="keys">${read.map(k => `<mark class="${NTC_FIELDS[k][1]}">${NTC_FIELDS[k][0]}</mark>`).join('')}</span>`
+            : '<span class="keys none">읽은 낱말 없음</span>';
+        const body = parts.map(([t, f]) => f && NTC_FIELDS[f] ? `<mark class="${NTC_FIELDS[f][1]}">${esc(t)}</mark>` : esc(t)).join('');
+        const many = all.length > 1, base = many && n.base;
+        const use = many && !base ? `<div class="use"><button type="button" data-ntc-use="${n.id}">이 내용으로</button></div>` : '';
+        return `<div class="n${base ? ' base' : many ? ' other' : ''}"><small>${esc(n.source)} · ${md(n.received_at)} ${esc(n.received_at.slice(11, 16))}${base ? '<span class="base-tag">이 내용으로</span>' : ''}</small>${keys}<p>${body}</p>${use}</div>`;
+    }
+    function showNtc(on) {
+        $('ntc-panel').hidden = !on;
+        $('ntc').setAttribute('aria-expanded', String(on));
+        $('ntc').classList.toggle('on', on);
+    }
+    $('ntc-list').addEventListener('click', async e => {
+        const b = e.target.closest('[data-ntc-use]');
+        if (!b || !st.editId) return;
+        const entryId = st.editId;
+        b.disabled = true;
+        const { status, data } = await post('/api/ledger/entry', { action: 'use_notice', id: entryId, notice: Number(b.dataset.ntcUse) });
+        if (status === 401) { showAuth('login'); return; }
+        if (status !== 200) { b.disabled = false; $('entry-msg').textContent = msgOf(data); return; }
+        if (st.editId !== entryId) return;
+        // 고치기 창의 메모·날짜도 고른 알림 내용으로 (저장하지 않아도 이미 바뀜), 이력·알림 표시와 목록을 새로
+        $('memo').value = data.memo || '';
+        setUsedOn(data.used_on);
+        $('entry-msg').textContent = '';
+        await loadHistory(entryId);
+        if (st.editId === entryId) showNtc(true);
+        load();
+    });
+    $('ntc').addEventListener('click', () => {
+        const on = $('ntc-panel').hidden;
+        showNtc(on);
+        if (on) $('ntc-panel').scrollIntoView({ block: 'nearest' });
+    });
     // 🕘 n: 누르면 분류 줄 아래에 수정 이력 펼치기·접기
     function showHist(on) {
         $('hist-panel').hidden = !on;
@@ -2716,6 +2767,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (!$('sheet-wrap').hidden) {
             if (st.catOpen) { st.catOpen = false; renderCats(); return true; }
             if (!$('hist-panel').hidden) { showHist(false); return true; }
+            if (!$('ntc-panel').hidden) { showNtc(false); return true; }
             closeEntry(); return true;
         }
         // 설정: 그 페이지에서 펼친 분류 고치기·추가, 반복 결제 고치기부터 접음

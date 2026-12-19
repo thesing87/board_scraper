@@ -153,17 +153,23 @@ def config():
     return c
 
 
-def _card(text, c=None):
+def _card_match(text, c=None):
+    """글 속 카드 이름 → (카드 이름, 글에서 읽은 자리 match), 없으면 ('', None)"""
     for name in (c or config()).cards:
         for m in re.finditer(re.escape(name) + r'\s*(?:카드|체크카드|페이|뱅크)?', text):
             if name in CARD_STRICT and m.group(0) == name and not CARD_AFTER_RE.match(text, m.end()):
                 continue
             label = name if name not in ('국민', '농협', '비씨', '기업') else {'국민': 'KB국민', '농협': 'NH농협', '비씨': 'BC', '기업': 'IBK기업'}[name]
-            return label + ('카드' if '카드' not in label and '페이' not in m.group(0) and '뱅크' not in m.group(0) else '')
-    return ''
+            return label + ('카드' if '카드' not in label and '페이' not in m.group(0) and '뱅크' not in m.group(0) else ''), m
+    return '', None
 
 
-def _amount(text, c=None):
+def _card(text, c=None):
+    return _card_match(text, c)[0]
+
+
+def _amount_match(text, c=None):
+    """결제 금액으로 읽은 자리 (AMOUNT_RE의 match), 없으면 None"""
     not_before = (c or config()).not_pay_before
     for m in AMOUNT_RE.finditer(text):
         before = text[max(0, m.start() - 6):m.start()]
@@ -171,9 +177,14 @@ def _amount(text, c=None):
         if any(w in before for w in not_before) or re.search(r'누적\S*\s*$', text[max(0, m.start() - 12):m.start()]) \
                 or re.search(r'\(\s*-\s*$', before):
             continue
-        # 처음 나온 결제 금액이 0원이면 낸 돈이 없음 (할인으로 0원인 정기결제)
-        return int(m.group(1).replace(',', '')) or None
+        return m
     return None
+
+
+def _amount(text, c=None):
+    m = _amount_match(text, c)
+    # 처음 나온 결제 금액이 0원이면 낸 돈이 없음 (할인으로 0원인 정기결제)
+    return (int(m.group(1).replace(',', '')) or None) if m else None
 
 
 def _not_payment(text, cancel=False, c=None):
@@ -516,3 +527,66 @@ def installment_months(text):
         if m and 2 <= int(m.group(1)) <= INSTALLMENTS_MAX:
             return int(m.group(1))
     return 1
+
+
+# ==== 원래 알림에 읽은 낱말 표시 (가계부 고치기 창의 '📩 알림')
+MARK_FIELDS = ('amount', 'when', 'card', 'merchant', 'installments', 'cancel')   # 겹치면 앞의 것
+
+
+def _loose_find(text, value):
+    """value를 띄어쓰기는 상관없이 글에서 찾은 (시작, 끝), 없으면 None"""
+    chars = [ch for ch in str(value or '') if not ch.isspace()]
+    if not chars:
+        return None
+    m = re.search(r'\s*'.join(re.escape(ch) for ch in chars), text)
+    return m.span() if m else None
+
+
+def marked(text, now=None):
+    """결제 알림 글을 읽고, 무엇을 어디서 읽었는지: {parsed, parts}.
+    parsed: parse의 결과 (결제 알림이 아니면 None), parts: 글을 이어 붙이면 원래 글(보이지 않는 글자는 뺌)이 되는 [[조각, 칸]]
+    (칸: MARK_FIELDS 중 하나, 읽지 않은 곳은 None). 읽은 값을 글에서 다시 찾아 표시하므로 가게 이름을 다듬었거나
+    형식에 정한 카드처럼 글에 그대로 없는 값은 표시하지 않음"""
+    text = INVISIBLE_RE.sub('', (text or '').replace('\r\n', '\n').replace('\r', '\n'))
+    parsed = parse(text, now)
+    spans = []
+    if parsed:
+        c = config()
+        clean = _clean_text(text)
+        off = text.find(clean) if clean else 0     # parse는 앞뒤 빈칸을 뺀 글로 읽음
+        m = _amount_match(clean, c)
+        if m and int(m.group(1).replace(',', '')) == parsed['amount']:
+            spans.append((m.start(), m.end(), 'amount'))
+        else:
+            spans += [(a.start(), a.end(), 'amount') for a in AMOUNT_RE.finditer(clean)
+                      if int(a.group(1).replace(',', '')) == parsed['amount']][:1]
+        dt = DATE_TIME_RE.search(clean)
+        spans += [(dt.start(), dt.end(), 'when')] if dt else \
+            [(x.start(), x.end(), 'when') for x in (DATE_RE.search(clean), TIME_RE.search(clean)) if x]
+        label, cm = _card_match(clean, c)
+        if cm and label == parsed['card']:
+            spans.append((cm.start(), cm.end(), 'card'))
+        elif parsed['card'] and _loose_find(clean, parsed['card']):
+            spans.append((*_loose_find(clean, parsed['card']), 'card'))
+        if parsed['merchant'] and parsed['merchant'] != parsed['card'] and _loose_find(clean, parsed['merchant']):
+            spans.append((*_loose_find(clean, parsed['merchant']), 'merchant'))
+        if installment_months(clean) > 1:
+            spans += [(i.start(), i.end(), 'installments') for i in (r.search(clean) for r in _INSTALLMENT_RES) if i][:1]
+        if parsed['cancel']:
+            x = c.cancel_re.search(clean)
+            spans += [(x.start(), x.end(), 'cancel')] if x else []
+        spans = [(a + off, b + off, f) for a, b, f in spans]
+    taken, chosen = set(), []
+    for a, b, f in sorted(spans, key=lambda s: MARK_FIELDS.index(s[2])):
+        if b > a and not taken & set(range(a, b)):
+            taken |= set(range(a, b))
+            chosen.append((a, b, f))
+    parts, at = [], 0
+    for a, b, f in sorted(chosen):
+        if a > at:
+            parts.append([text[at:a], None])
+        parts.append([text[a:b], f])
+        at = b
+    if at < len(text) or not parts:
+        parts.append([text[at:], None])
+    return {'parsed': parsed, 'parts': parts}
