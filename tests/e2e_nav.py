@@ -51,26 +51,37 @@ try:
             assert js("return document.querySelector('.site-nav [aria-current=page]').dataset.nav") == key, path
             assert js("return document.documentElement.scrollWidth <= innerWidth"), (path, width)
             compact = js("return document.querySelector('.site-nav').classList.contains('is-compact')")
-            assert compact == (width < 820), (path, width)
-            # 묶음 밖 항목은 한 줄, 묶음 안 항목도 한 줄. 넓은 화면은 묶음이 같은 줄 맨 뒤, 휴대폰은 그 아랫줄
+            assert compact == (width <= 820), (path, width)
+            # 인테리어는 휴대폰에서 햄버거 버튼(.nav-tg) 안에 메뉴를 접어 둠
+            if compact and path == '/interior/':
+                js("document.querySelector('.nav-tg').click()"); time.sleep(.15)
+            # 묶음 밖 항목은 한 줄 (인테리어 모바일 햄버거 팝오버만 flex-wrap 허용)
             tops = js(f"return [...document.querySelectorAll('{PLAIN}')].map(a => Math.round(a.getBoundingClientRect().top))")
-            # 휴대폰은 한 줄 8칸까지 (관리자 아닌 기기로 만화를 열면 9칸이라 마지막 하나는 아랫줄)
-            if compact:
-                assert len(set(tops[:8])) == 1 and all(t > tops[0] for t in tops[8:]), (path, width, tops)
-            else:
+            if not (compact and path == '/interior/'):
                 assert len(set(tops)) == 1, (path, width, tops)
+            else:
+                assert all(t > 0 for t in tops), (path, width, tops)
             grouped = js(f"return [...document.querySelectorAll('{GROUPED}')].map(a => a.dataset.nav)")
             app = [k for k in expected if k in APP]
             assert grouped == (app if len(app) >= 2 else []), (path, grouped)
             if grouped:
+                # C안: YeYe홈 항목은 드롭다운/바텀 시트 안에 접혀 있다가 토글 버튼으로 열림
+                assert js("return document.querySelector('.site-nav-popover').hidden"), (path, width)
+                if not compact:
+                    gt = js("return Math.round(document.querySelector('.site-nav-group-toggle').getBoundingClientRect().top)")
+                    assert gt == tops[0], (path, width, tops, gt)
+                js("document.querySelector('.site-nav-group-toggle').click()"); time.sleep(.15)
+                assert js("return !document.querySelector('.site-nav-popover').hidden"), (path, width)
                 gtops = js(f"return [...document.querySelectorAll('{GROUPED}')].map(a => Math.round(a.getBoundingClientRect().top))")
-                assert len(set(gtops)) == 1, (path, width, gtops)
-                assert (gtops[0] > max(tops) + 20) == compact, (path, width, tops, gtops)
+                assert len(gtops) == len(grouped) and all(t > 0 for t in gtops), (path, width, gtops)
+                js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
+                assert js("return document.querySelector('.site-nav-popover').hidden"), (path, width)
             # 버튼 크기·글자도 페이지마다 같아야 함
             shapes.add(js("const a=document.querySelector('.site-nav [data-nav=ev]'), r=a.getBoundingClientRect(), s=getComputedStyle(a);"
                           " return [Math.round(r.height), s.fontSize, s.borderRadius, a.closest('.is-compact') ? 0 : Math.round(r.width)].join('|')"))
-            names = js("return [...document.querySelectorAll('.site-nav-short')].filter(e => e.offsetWidth > 0).length")
-            assert names == (len(expected) if compact else 0), (path, names)
+            names = js("return [...document.querySelectorAll('.site-nav > [data-nav] .site-nav-short')].filter(e => e.offsetWidth > 0).length")
+            plain_cnt = len(expected) - len(grouped)
+            assert names == (plain_cnt if compact else 0), (path, names, plain_cnt)
         assert len(shapes) == 1, (width, shapes)
     print('PAGES OK')
 
@@ -86,15 +97,16 @@ try:
     js("document.querySelector('.site-top-brand').click()"); time.sleep(.3)
     assert js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)") == KEYS
     assert js("return document.querySelector('.site-nav [data-nav=videos]').classList.contains('is-revealed')")
-    cols = js("return getComputedStyle(document.querySelector('.site-nav')).gridTemplateColumns.split(' ').length")
+    # C안: 휴대폰 1줄 슬림 칩 + YeYe홈 ▾ 바텀 시트 (3x3 타일)
     plain = [k for k in KEYS if k not in APP]
-    assert cols == min(len(plain), 8), cols                             # 한 줄 최대 8칸 (YeYe홈 묶음은 따로)
-    # 한 줄에 8개 (카드는 YeYe홈 묶음으로 옮김). 숨은 동영상까지 보이면 9개라 마지막 하나는 아랫줄 왼쪽, YeYe홈 묶음은 그 아래 한 줄
     tops = js(f"return [...document.querySelectorAll('{PLAIN}')].map(a => Math.round(a.getBoundingClientRect().top))")
-    lefts = js(f"return [...document.querySelectorAll('{PLAIN}')].map(a => Math.round(a.getBoundingClientRect().left))")
-    assert len(tops) == len(plain) and len(set(tops[:8])) == 1 and all(t > tops[0] for t in tops[8:]), (tops, lefts)
+    assert len(tops) == len(plain) and len(set(tops)) == 1, tops
+    js("document.querySelector('.site-nav-group-toggle').click()"); time.sleep(.15)
+    assert js("return !document.querySelector('.site-nav-popover').hidden && !document.querySelector('.site-nav-backdrop').hidden")
     gtops = js(f"return [...document.querySelectorAll('{GROUPED}')].map(a => Math.round(a.getBoundingClientRect().top))")
-    assert len(gtops) == len(APP) and len(set(gtops)) == 1 and gtops[0] > max(tops), gtops
+    assert len(gtops) == len(APP) and len(set(gtops)) == 3, gtops          # 3x3 격자
+    js("document.querySelector('.site-nav-backdrop').click()"); time.sleep(.1)
+    assert js("return document.querySelector('.site-nav-popover').hidden")
     assert js("return Math.round(document.querySelector('.site-nav [data-nav]').getBoundingClientRect().width)") >= 40   # 누르기 좋은 폭
     # 다른 페이지로 가면 숨겨지고, 대시보드를 다시 열어도(새로고침) 숨겨짐
     d.get(BASE + '/stats/'); time.sleep(1)
@@ -117,17 +129,19 @@ try:
     for _ in range(5):
         js("document.querySelector('.site-top-brand h1').click()")
     assert 'videos' not in js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
-    assert js("return getComputedStyle(document.querySelector('.site-nav')).gridTemplateColumns.split(' ').length") == len(KEYS) - len(ADMIN_ONLY)
+    assert js("return document.querySelectorAll('.site-nav > [data-nav]').length") == len(KEYS) - len(ADMIN_ONLY)
     print('ADMIN ONLY OK')
 
-    # 대시보드: 게시판 칸에 안 읽은 새 글 수 (위에서 게시판을 열어 읽은 글은 빠지므로 새 글을 하나 더 넣음)
+    # 대시보드: 게시판 칸에 안 읽은 새 글 수 (관리자 권한으로 '싼타페' 게시판 글 확인)
+    common.board_admin(d, BASE)
     d.set_window_size(1280, 900)
     d.get(BASE + '/'); time.sleep(1.5)
-    assert js("return document.querySelector('[data-badge=board]').hidden")
+    assert js("return document.querySelector('[data-badge=board]').textContent") == '1'
+    assert not js("return document.querySelector('[data-badge=board]').hidden")
     storage.save_keyword_post('car', '싼타페', {'id': '802', 'title': '새 글', 'author': 'a', 'date': 'd', 'views': '1', 'votes': '0',
                                                 'comment_count': '0', 'link': '/802', 'content': ['<p>본문</p>'], 'videos': [], 'comments': []}, is_new=True)
     d.get(BASE + '/'); time.sleep(1.5)
-    assert js("return document.querySelector('[data-badge=board]').textContent") == '1'
+    assert js("return document.querySelector('[data-badge=board]').textContent") == '2'
     assert not js("return document.querySelector('[data-badge=board]').hidden")
     # 대시보드에서 실거래가로
     js("document.querySelector('.site-nav [data-nav=apt]').click()"); time.sleep(1)
