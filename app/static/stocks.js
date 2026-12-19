@@ -857,8 +857,8 @@
             <text x="${W - 2}" y="${ay - 5}" text-anchor="end" font-size="11" fill="#5F6673">${esc(ref.label)}</text>` : ''}
             <polyline fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${line}"/>
             <circle cx="${x(points.length - 1)}" cy="${y(vals[vals.length - 1])}" r="3" fill="${color}"/>
-            <text x="1" y="${H - 4}" font-size="11" fill="#8B919C">${label(points[0][0])}</text>
-            <text x="${W - 1}" y="${H - 4}" text-anchor="end" font-size="11" fill="#8B919C">${label(points[points.length - 1][0])}</text>
+            <text x="1" y="${H - 4}" font-size="11" fill="#69717E">${label(points[0][0])}</text>
+            <text x="${W - 1}" y="${H - 4}" text-anchor="end" font-size="11" fill="#69717E">${label(points[points.length - 1][0])}</text>
             <g id="cross" display="none" pointer-events="none">
                 <rect id="cross-fade" y="0" height="${H - bottom + 2}" fill="#FFFFFF" fill-opacity="0.6"/>
                 <line id="cross-line" y1="${top - 4}" y2="${H - bottom + 2}" stroke="#5F6673" stroke-width="1"/>

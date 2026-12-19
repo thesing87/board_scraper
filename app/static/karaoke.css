@@ -1,7 +1,7 @@
 /* 노래 녹음. 색·글꼴은 YeYe홈 페이지들(메모·근무표)과 맞춤: 흰 카드, 검정 버튼, 녹음은 빨강 */
 :root {
     --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F0F1F3; --soft: #F3F4F6;
-    --text: #111827; --muted: #5F6673; --faint: #8B919C; --dim: #9CA3AF; --bad: #DC2626; --green: #0F6E56;
+    --text: #111827; --muted: #525A66; --faint: #69717E; --dim: #9CA3AF; --bad: #DC2626; --green: #0F6E56;
     --brand: #111111; --rec: #DC2626; --star: #D97706; --blue: #1E40AF;
     --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
 }
@@ -108,7 +108,7 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .controls { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 8px 0 2px; }
 .cbtn { width: 40px; height: 40px; padding: 0; border: 0; background: none; position: relative; display: flex; align-items: center; justify-content: center; }
 .cbtn svg { width: 22px; height: 22px; }
-.cbtn small { position: absolute; font-size: 8.5px; font-weight: 700; top: 15px; }
+.cbtn small { position: absolute; font-size: 10px; font-weight: 700; top: 15px; }
 .pp { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--brand); padding: 0; display: flex; align-items: center; justify-content: center; }
 .pp svg { width: 24px; height: 24px; fill: #fff; stroke: #fff; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }

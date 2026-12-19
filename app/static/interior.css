@@ -1,7 +1,7 @@
 /* 3D 인테리어 (/interior/): 왼쪽(휴대폰은 아래) 설정 칸 + 오른쪽 3D 화면. 맨 위는 공통 머리(nav.css) */
 :root {
   --bg: #F4F5F7; --surface: #FFFFFF; --surface-muted: #F6F7F9; --border: #E5E7EB;
-  --text: #111827; --text-2: #374151; --muted: #5F6673; --faint: #8B919C;
+  --text: #111827; --text-2: #374151; --muted: #525A66; --faint: #69717E;
   --accent: #2563EB; --accent-weak: #EEF3FE; --bad: #DC2626; --bad-weak: #FDECEC; --ok: #16A34A;
 }
 * { box-sizing: border-box; }
@@ -393,7 +393,7 @@ input[type=range] { padding: 0; border: 0; }
 .g-box h2 { margin: 0 0 10px; font-size: 17px; }
 .g-box ul { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
 .g-box li { display: flex; gap: 12px; align-items: center; padding: 6px 4px; border-radius: 12px; }
-.g-box li + li { border-top: 1px solid var(--line, #eef0f3); }
+.g-box li + li { border-top: 1px solid var(--border-soft, #EEF0F3); }
 .g-box svg { width: 56px; height: 56px; flex: none; }
 .g-box b { display: block; font-size: 14px; }
 .g-box span { font-size: 12.5px; color: var(--text-2, #555); line-height: 1.45; }
@@ -435,3 +435,8 @@ input[type=range] { padding: 0; border: 0; }
 .wbtns button:last-child { grid-column: span 2; }
 .wbtns i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .wallAt { font-size: 11px; color: #1e40af; background: rgba(255,255,255,.92); border: 1px solid #93c5fd; padding: 1px 6px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
+
+/* 터치 화면: 색상 스와치 버튼 누르기 편하게 */
+@media (pointer: coarse) {
+    .av-sw button { min-width: 34px; min-height: 34px; }
+}

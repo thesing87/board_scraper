@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안: 디자인 개선 B안 (Before / After)</title>
+<style>
+  :root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --text: #111827;
+    --muted: #525A66; --faint: #69717E;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; font-size: 14px; line-height: 1.5; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  .lead { margin: 0 0 22px; color: var(--muted); font-size: 13.5px; }
+  .sec { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .sec h2 { margin: 0 0 12px; font-size: 16px; }
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 720px) { .cmp { grid-template-columns: 1fr; } }
+  .box { border: 1px solid var(--border); border-radius: 12px; padding: 14px; background: #fff; }
+  .box.dark { background: #181B21; border-color: #2C313A; color: #E8EAED; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; margin-bottom: 10px; }
+  .tag.bef { background: #FEE2E2; color: #991B1B; }
+  .tag.aft { background: #DCFCE7; color: #166534; }
+  .sw-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0; border-top: 1px solid #F1F2F4; font-size: 13px; }
+  .dark .sw-row { border-top-color: #262A32; }
+  .sw-row:first-of-type { border-top: 0; }
+  .ratio { font-variant-numeric: tabular-nums; font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+  .ratio.bad { background: #FDECEC; color: #A11D1D; }
+  .ratio.ok { background: #ECFDF3; color: #166534; }
+  .brands { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .bcard { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
+  .bdot { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 13px; flex: 0 0 auto; }
+  .bname { font-weight: 700; font-size: 13px; }
+  .bhex { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .ev-btn { border: 0; border-radius: 10px; padding: 8px 14px; font-weight: 700; font-size: 13px; color: #fff; }
+  .cal-demo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .day { border: 1px solid var(--border); border-radius: 8px; padding: 6px; text-align: center; background: #fff; }
+  .day.hol { background: #FFF7F4; }
+  .day .n { font-size: 12px; font-weight: 700; }
+  .day .hn { display: block; margin-top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .group-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .group-pill.old { background: #E1F5EE; border: 1px solid #9FE1CB; color: #085041; }
+  .group-pill.new { background: #142B24; border: 1px solid #285E4E; color: #8DE2C5; }
+  .group-pill span { background: rgba(255,255,255,.12); padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .group-pill.old span { background: #fff; color: #374151; }
+  .tab-demo { display: flex; justify-content: space-around; border: 1px solid var(--border); border-radius: 10px; padding: 10px 6px; background: #fff; }
+  .tab-demo div { text-align: center; font-size: 11px; font-weight: 600; }
+  .touch-demo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .t-old { height: 24px; padding: 0 8px; border: 1px solid #E5E7EB; border-radius: 999px; font-size: 11px; background: #fff; }
+  .t-new { min-height: 34px; padding: 0 12px; border: 1px solid #E5E7EB; border-radius: 999px; font-size: 12px; background: #fff; }
+  .t-new:focus-visible { outline: 2px solid #2563EB; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>디자인 개선 B안 시안 (Before / After)</h1>
+  <p class="lead">브랜치: <code>design/plan-b-tokens-a11y</code> · 작업 지시서: <code>tasks/2026-12-20-design-plan-b.md</code> · 기존 화면 구조는 그대로 두고 대비·가독성·일관성·접근성만 끌어올린 비교입니다.</p>
+
+  <section class="sec">
+    <h2>1. 명도 대비 (WCAG 2.1 AA ≥ 4.5:1)</h2>
+    <div class="cmp">
+      <div class="box">
+        <span class="tag bef">Before</span>
+        <div class="sw-row"><span style="color:#8B919C">--faint (#8B919C) 보조 안내 글자</span><span class="ratio bad">3.17:1</span></div>
+        <div class="sw-row"><span style="color:#A0A6B1">--read-text (#A0A6B1) 읽은 글 제목</span><span class="ratio bad">2.45:1</span></div>
+        <div class="sw-row"><span style="color:#D85A30">일요일·공휴일 (#D85A30)</span><span class="ratio bad">3.87:1</span></div>
+        <div class="sw-row"><span style="color:#378ADD">토요일 (#378ADD)</span><span class="ratio bad">3.59:1</span></div>
+        <div class="sw-row"><span>EV 저장 버튼 <button class="ev-btn" style="background:#0F9D7A">저장</button></span><span class="ratio bad">3.43:1</span></div>
+        <div class="sw-row"><span style="display:inline-flex;align-items:center;gap:6px"><span style="width:24px;height:24px;border-radius:7px;background:#E3F5EF;color:#0F9D7A;display:grid;place-items:center;font-weight:800">⚡</span>EV 아이콘</span><span class="ratio bad">3.03:1</span></div>
+      </div>
+      <div class="box">
+        <span class="tag aft">After (B안)</span>
+        <div class="sw-row"><span style="color:#69717E">--faint (#69717E) 보조 안내 글자</span><span class="ratio ok">4.92:1</span></div>
+        <div class="sw-row"><span style="color:#6D7582">--read-text (#6D7582) 읽은 글 제목</span><span class="ratio ok">4.66:1</span></div>
+        <div class="sw-row"><span style="color:#C2410C">일요일·공휴일 (#C2410C)</span><span class="ratio ok">5.17:1</span></div>
+        <div class="sw-row"><span style="color:#1D4ED8">토요일 (#1D4ED8)</span><span class="ratio ok">6.70:1</span></div>
+        <div class="sw-row"><span>EV 저장 버튼 <button class="ev-btn" style="background:#0B7A5E">저장</button></span><span class="ratio ok">5.26:1</span></div>
+        <div class="sw-row"><span style="display:inline-flex;align-items:center;gap:6px"><span style="width:24px;height:24px;border-radius:7px;background:#E3F5EF;color:#0B7A5E;display:grid;place-items:center;font-weight:800">⚡</span>EV 아이콘</span><span class="ratio ok">4.67:1</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>2. 다크 모드(밈 화면 등) 가독성 &amp; YeYe홈 묶음 바</h2>
+    <div class="cmp">
+      <div class="box dark">
+        <span class="tag bef">Before</span>
+        <div class="sw-row"><span style="color:#6B7280">--faint (#6B7280) 보조 텍스트</span><span class="ratio bad">3.57:1</span></div>
+        <div class="sw-row"><span>YeYe홈 묶음</span><span class="group-pill old">YeYe홈 <span>가계부</span><span>근무표</span></span></div>
+      </div>
+      <div class="box dark">
+        <span class="tag aft">After (B안)</span>
+        <div class="sw-row"><span style="color:#868E9B">--faint (#868E9B) 보조 텍스트</span><span class="ratio ok">5.03:1</span></div>
+        <div class="sw-row"><span>YeYe홈 묶음</span><span class="group-pill new">YeYe홈 <span>가계부</span><span>근무표</span></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>3. 최소 글자 크기(10px+) · 터치 영역 · Android 비활성 탭</h2>
+    <div class="cmp">
+      <div class="box">
+        <span class="tag bef">Before</span>
+        <div class="cal-demo" style="margin-bottom:10px">
+          <div class="day hol"><span class="n" style="color:#D85A30">1</span><span class="hn" style="font-size:8.5px;color:#D85A30">신정 (8.5px)</span></div>
+          <div class="day"><span class="n" style="color:#378ADD">3</span><span class="hn" style="font-size:8px;color:#5F6673">일정 (8px)</span></div>
+          <div class="day"><span class="n">4</span><span class="hn" style="font-size:9px;color:#8B919C">공휴일 (9px)</span></div>
+        </div>
+        <div class="touch-demo" style="margin-bottom:10px">
+          <button class="t-old">칩 24px</button><button class="t-old">오늘 26px</button><button class="t-old">× 20px</button>
+        </div>
+        <div class="tab-demo">
+          <div style="color:#111111">홈 (활성)</div>
+          <div style="color:#9A9A9A">가계부 (2.81:1)</div>
+          <div style="color:#9A9A9A">근무표 (2.81:1)</div>
+        </div>
+      </div>
+      <div class="box">
+        <span class="tag aft">After (B안)</span>
+        <div class="cal-demo" style="margin-bottom:10px">
+          <div class="day hol"><span class="n" style="color:#C2410C">1</span><span class="hn" style="font-size:10px;color:#C2410C">신정 (10px)</span></div>
+          <div class="day"><span class="n" style="color:#1D4ED8">3</span><span class="hn" style="font-size:10px;color:#525A66">일정 (10px)</span></div>
+          <div class="day"><span class="n">4</span><span class="hn" style="font-size:10px;color:#69717E">공휴일 (10px)</span></div>
+        </div>
+        <div class="touch-demo" style="margin-bottom:10px">
+          <button class="t-new">칩 34px+</button><button class="t-new">오늘 34px+</button><button class="t-new">Tab 포커스</button>
+        </div>
+        <div class="tab-demo">
+          <div style="color:#111111">홈 (활성)</div>
+          <div style="color:#666666">가계부 (5.74:1)</div>
+          <div style="color:#666666">근무표 (5.74:1)</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>4. 브랜드 색 통일 (nav.js ↔ 상단 마크 ↔ 대시보드 카드)</h2>
+    <div class="brands">
+      <div class="bcard"><span class="bdot" style="background:#2563EB">홈</span><div><div class="bname">대시보드</div><div class="bhex">#2563EB 통일</div></div></div>
+      <div class="bcard"><span class="bdot" style="background:#993556">집</span><div><div class="bname">실거래가</div><div class="bhex">#993556 (카드 반영)</div></div></div>
+      <div class="bcard"><span class="bdot" style="background:#0B7A5E">⚡</span><div><div class="bname">유지비</div><div class="bhex">#0B7A5E 통일</div></div></div>
+      <div class="bcard"><span class="bdot" style="background:#0E9F6E">🔌</span><div><div class="bname">충전기</div><div class="bhex">#0E9F6E 통일</div></div></div>
+      <div class="bcard"><span class="bdot" style="background:#475569">📊</span><div><div class="bname">통계</div><div class="bhex">#475569 통일</div></div></div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

@@ -1,0 +1,64 @@
+/* 모든 페이지 공통 디자인 토큰·접근성 기본 규칙 (tasks/2026-12-20-design-plan-b.md).
+   스도쿠(sudoku.css) 등 의도된 고유 테마와 다크 모드(app.css body.theme-dark, memes.css)는
+   이 파일 뒤에서 페이지별 CSS가 필요한 변수만 덮어쓴다. */
+:root {
+    --bg: #F4F5F7;
+    --surface: #FFFFFF;
+    --surface-muted: #F6F7F9;
+    --soft: #F3F4F6;
+    --border: #E5E7EB;
+    --border-soft: #EEF0F3;
+    --border-strong: #CBD0D8;
+    --divider: #F1F2F4;
+
+    /* 텍스트 위계 (WCAG 2.1 AA >= 4.5:1 on #FFFFFF / #F4F5F7) */
+    --text: #111827;
+    --text-body: #1F2937;
+    --text-2: #374151;
+    --text-3: #4B5563;
+    --muted: #525A66;
+    --faint: #69717E;
+    --read-text: #6D7582;
+
+    /* 의미·브랜드 색 */
+    --accent: #2563EB;
+    --accent-ink: #1D4ED8;
+    --accent-weak: #EEF3FE;
+    --ok: #0B7A5E;
+    --bad: #DC2626;
+    --warn: #C2410C;
+    --orange: #C2410C;
+    --orange-weak: #FFF1E8;
+    --ev: #0B7A5E;
+    --ev-weak: #E3F5EF;
+
+    /* 모서리·레이어 체계 */
+    --radius-sm: 8px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-pill: 999px;
+    --z-sticky: 50;
+    --z-tabbar: 900;
+    --z-modal: 1000;
+    --z-sheet: 1100;
+    --z-toast: 2000;
+    --z-denied: 2100;
+
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+
+/* 키보드 탐색 포커스 표시 (전 페이지 공통) */
+:is(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid var(--accent, #2563EB);
+    outline-offset: 2px;
+}
+
+/* 모션 감소 설정 존중 (전 페이지 공통) */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

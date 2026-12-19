@@ -12,9 +12,9 @@
     --text-body: #1F2937;
     --text-2: #374151;
     --text-3: #4B5563;
-    --muted: #5F6673;
+    --muted: #525A66;
     /* 읽은 글 줄(인기글 목록): 안 읽은 글(굵은 검정)과 한눈에 갈리도록 연한 회색 */
-    --read-text: #A0A6B1;
+    --read-text: #6D7582;
     --accent: #2563EB;
     --accent-ink: #1D4ED8;
     --accent-weak: #EEF3FE;

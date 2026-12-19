@@ -10,12 +10,12 @@
     <!-- 위쪽 탭 줄: 흰 바탕, 아래 옅은 선, 고르지 않은 탭은 회색 -->
     <color name="bar">#FFFFFF</color>
     <color name="bar_line">#ECECEC</color>
-    <color name="tab_dim">#9A9A9A</color>
+    <color name="tab_dim">#666666</color>
     <color name="green_soft">#E1F5EE</color>
-    <color name="text">#1F2328</color>
-    <color name="muted">#6B7280</color>
-    <color name="bad">#C0392B</color>
-    <color name="bg">#F6F7F5</color>
+    <color name="text">#111827</color>
+    <color name="muted">#525A66</color>
+    <color name="bad">#DC2626</color>
+    <color name="bg">#F4F5F7</color>
     <color name="card">#FFFFFF</color>
 
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">

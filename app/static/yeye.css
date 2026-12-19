@@ -1,7 +1,7 @@
 /* YeYe홈 앱 홈 탭. 색·글꼴은 가계부·근무표와 맞춤 */
 :root {
     --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4; --soft: #F3F4F6;
-    --text: #111827; --muted: #5F6673; --faint: #8B919C; --bad: #DC2626; --green: #0F6E56;
+    --text: #111827; --muted: #525A66; --faint: #69717E; --bad: #DC2626; --green: #0F6E56;
     /* 앱 색 (노랑 아이콘에 맞춤): 버튼·링크·켜짐은 검정. 초록은 잘 됨 표시에만 */
     --brand: #111111; --brand-soft: #FFF3C4; --brand-line: #E0B400; --pop: #FFD43B;
     --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
@@ -11,7 +11,7 @@
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; -webkit-text-size-adjust: 100%; }
 input, button { font: inherit; color: inherit; }
 input { height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-button { height: 40px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+button { height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 button.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
 a { color: var(--brand); }
 button.small { height: 34px; padding: 0 12px; font-size: 13px; }

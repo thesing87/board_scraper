@@ -10,17 +10,17 @@
     const GRID = '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect>'
         + '<rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect>';
     const ITEMS = [
-        { key: 'home', href: '/', label: '대시보드', short: '홈', color: '#374151', icon: GRID },
+        { key: 'home', href: '/', label: '대시보드', short: '홈', color: '#2563EB', icon: GRID },
         { key: 'board', feature: 'board', href: '/board/#home', label: '게시판', short: '게시판', color: '#185FA5', icon: '<circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path>' },
         { key: 'popular', feature: 'board', href: '/board/#popular', label: '인기글', short: '인기글', color: '#C2410C', icon: '<path d="M12 3c.5 3 4 5.2 4 9.5a4 4 0 0 1-8 0c0-1.8.8-3 2-4 .2 1.7 1 2.6 2 2.8-.3-3 .2-5.6 0-8.3z"></path>' },
         { key: 'memes', feature: 'memes', href: '/memes/', label: '밈', short: '밈', color: '#E11D48', icon: '<circle cx="12" cy="12" r="8.5"></circle><path d="M8.5 14c.9 1.4 2.1 2 3.5 2s2.6-.6 3.5-2M9 9.5h.01M15 9.5h.01"></path>' },
         { key: 'apt', feature: 'apt', href: '/apt/', label: '실거래가', short: '실거래', color: '#993556', icon: '<rect x="5" y="3" width="14" height="18" rx="1.5"></rect><path d="M9 7h1.5M13.5 7H15M9 11h1.5M13.5 11H15M9 15h1.5M13.5 15H15"></path>' },
-        { key: 'ev', feature: 'ev', href: '/ev/', label: '유지비', short: '유지비', color: '#0F6E56', icon: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"></path>' },
+        { key: 'ev', feature: 'ev', href: '/ev/', label: '유지비', short: '유지비', color: '#0B7A5E', icon: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"></path>' },
         // 충전기 빈자리 알림: '충전기' 기능을 받은 회원마다 자기 것 (ev_charger.py). 아이콘은 대시보드 카드와 같은 플러그
         { key: 'charger', feature: 'charger', href: '/charger/', label: '충전기', short: '충전기', color: '#0E9F6E', icon: '<path d="M7 3v5M13 3v5M5 8h10v4a5 5 0 0 1-10 0z"></path><path d="M10 17v2a2 2 0 0 0 2 2h3a3 3 0 0 0 3-3v-6"></path>' },
         { key: 'comics', feature: 'comics', href: '/comics/', label: '만화', short: '만화', color: '#BE185D', icon: '<path d="M3 5.5C5.5 4.5 8.5 4.5 12 6c3.5-1.5 6.5-1.5 9-.5v13c-2.5-1-5.5-1-9 .5-3.5-1.5-6.5-1.5-9-.5z"></path><path d="M12 6v13.5"></path>' },
         { key: 'videos', feature: 'videos', secret: true, href: '/videos/', label: '동영상', short: '동영상', color: '#7C3AED', icon: '<rect x="3" y="5" width="18" height="14" rx="2.5"></rect><path d="M10 9.5v5l4.5-2.5z"></path>' },
-        { key: 'stats', feature: 'stats', href: '/stats/', label: '통계', short: '통계', color: '#5F5E5A', icon: '<path d="M5 20v-8M12 20V5M19 20v-5"></path>' },
+        { key: 'stats', feature: 'stats', href: '/stats/', label: '통계', short: '통계', color: '#475569', icon: '<path d="M5 20v-8M12 20V5M19 20v-5"></path>' },
         // ---- 여기부터 YeYe홈 앱(안드로이드)의 탭과 같은 화면 (app: true). 앱 탭 순서대로 두고, 바로가기 줄에서는 'YeYe홈' 묶음으로 맨 뒤에 모음
         // YeYe홈(근무표·가계부 요약, 아래 메뉴 '설정' = 앱 파일·로그아웃): 가계부와 같은 기기에서만
         { key: 'yeye', app: true, feature: 'yeye', href: '/yeye/', label: '홈', short: '홈', title: 'YeYe홈', color: '#0F6E56', icon: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path>' },

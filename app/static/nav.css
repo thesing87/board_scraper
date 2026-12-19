@@ -5,7 +5,7 @@ header:has(> .site-nav) { flex-wrap: wrap; }
 
 /* 넓은 화면: 작은 버튼 한 줄 */
 .site-nav-item { position: relative; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px;
-    border: 1px solid var(--border, #E5E7EB); border-radius: 999px; background: var(--surface, #FFFFFF); color: var(--muted, #5F6673);
+    border: 1px solid var(--border, #E5E7EB); border-radius: 999px; background: var(--surface, #FFFFFF); color: var(--muted, #525A66);
     font-size: 12.5px; font-weight: 600; line-height: 1; text-decoration: none; white-space: nowrap; }
 .site-nav-item svg { width: 15px; height: 15px; flex: 0 0 auto; color: var(--nav-color); }
 .site-nav-item:hover { border-color: var(--accent, #2563EB); color: var(--accent, #2563EB); }
@@ -25,8 +25,8 @@ header:has(> .site-nav) { flex-wrap: wrap; }
 .is-compact .site-nav-item.is-current svg { color: #0C447C; }
 .is-compact .site-nav-long { display: none; }
 .is-compact .site-nav-short { display: inline; }
-.is-compact .site-nav-badge { position: absolute; top: 0; left: calc(50% + 6px); min-width: 14px; height: 14px; padding: 0 3px;
-    border-radius: 7px; background: #E24B4A; color: #FFFFFF; font-size: 9px; line-height: 14px; text-align: center; }
+.is-compact .site-nav-badge { position: absolute; top: 0; left: calc(50% + 6px); min-width: 15px; height: 15px; padding: 0 3px;
+    border-radius: 8px; background: #E24B4A; color: #FFFFFF; font-size: 10px; line-height: 15px; text-align: center; }
 
 
 /* YeYe홈 묶음 (nav.js): 앱 탭과 같은 화면을 연한 초록 띠로 감쌈. 넓은 화면은 줄 맨 뒤, 휴대폰은 아랫줄 한 줄 */
@@ -64,7 +64,7 @@ header:has(> .site-nav) { flex-wrap: wrap; }
 .site-share-btn:hover { border-color: var(--accent, #2563EB); color: var(--accent, #2563EB); }
 .site-top > .site-nav { margin: -4px 0 0; padding: 0 20px 8px; }
 .site-top > .site-nav.is-compact { margin: 0 12px 8px; padding: 3px; }
-@media (max-width: 899px) {
+@media (max-width: 820px) {
     .site-top-row { height: 60px; padding: 0 8px 0 16px; }
     .site-top-mark { display: none; }
     .site-top h1 { font-size: 18px; }
@@ -87,8 +87,12 @@ header:has(> .site-nav) { flex-wrap: wrap; }
 .feature-denied-card b { font-size: 17px; }
 .feature-denied-card span { color: #57606a; }
 .feature-denied-card a { margin-top: 6px; padding: 9px 16px; border-radius: 8px; background: #2563eb; color: #fff; text-decoration: none; }
-@media (prefers-color-scheme: dark) {
-    .feature-denied { background: rgba(13, 17, 23, .96); }
-    .feature-denied-card { background: #161b22; color: #e6edf3; }
-    .feature-denied-card span { color: #9198a1; }
-}
+/* 다크 모드 페이지(body.theme-dark)의 YeYe홈 묶음 및 권한 안내 화면 */
+body.theme-dark .site-nav-group { background: #142B24; border-color: #285E4E; }
+body.theme-dark .site-nav-group-label { color: #8DE2C5; }
+body.theme-dark .site-nav-group .site-nav-item { border-color: #224B3E; }
+body.theme-dark .is-compact .site-nav-group .site-nav-item.is-current { background: #1F3B32; color: #E6F7F1; }
+body.theme-dark .is-compact .site-nav-group .site-nav-item.is-current svg { color: #E6F7F1; }
+body.theme-dark .feature-denied { background: rgba(13, 17, 23, .96); }
+body.theme-dark .feature-denied-card { background: #161b22; color: #e6edf3; }
+body.theme-dark .feature-denied-card span { color: #9198a1; }

@@ -254,7 +254,8 @@ STATIC_FILES = {
     '/interior.js': ('interior.js', 'application/javascript; charset=utf-8'),
     '/interior.css': ('interior.css', 'text/css; charset=utf-8'),
     '/interior-avatar.js': ('interior-avatar.js', 'application/javascript; charset=utf-8'),
-    # 모든 페이지 공통 바로가기 메뉴
+    # 모든 페이지 공통 디자인 토큰·바로가기 메뉴
+    '/tokens.css': ('tokens.css', 'text/css; charset=utf-8'),
     '/nav.js': ('nav.js', 'application/javascript; charset=utf-8'),
     # 가계부·메모 사진 (원본 올리기·크게 보기 확대·받기)
     '/photo-kit.js': ('photo-kit.js', 'application/javascript; charset=utf-8'),

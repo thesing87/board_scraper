@@ -1,7 +1,7 @@
 /* 주식. 색·글꼴은 가계부와 맞춤. 주식은 관례대로 오름·수익은 빨강(+), 내림·손실은 파랑(−) */
 :root {
     --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4; --soft: #F3F4F6;
-    --text: #111827; --muted: #5F6673; --faint: #8B919C; --bad: #DC2626; --green: #0F6E56;
+    --text: #111827; --muted: #525A66; --faint: #69717E; --bad: #DC2626; --green: #0F6E56;
     --up: #C8302B; --down: #1D5FD1; --hl: #EEF3FE; --up-bg: #FDECEC; --down-bg: #E6EEFC;
     --brand: #111111;
     --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
@@ -333,3 +333,10 @@ button.set-row:first-child { border-top: 0; }
     max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 999px; background: var(--text); color: #fff; font-size: 13px; white-space: nowrap; }
 .toast span { overflow: hidden; text-overflow: ellipsis; }
 .toast button { height: auto; padding: 0; border: 0; background: none; color: #FFD666; font-weight: 700; font-size: 13px; }
+
+/* 터치 화면: 작은 보기 전환·칩 버튼 누르기 편하게 */
+@media (pointer: coarse) {
+    .lv button, .view-tg button, .w-modes button, .chips button { min-height: 32px; }
+    .view-tg { height: auto; }
+    .view-tg button { min-width: 32px; }
+}

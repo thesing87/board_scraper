@@ -184,7 +184,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
     .tool svg { width: 20px; height: 20px; padding: 8px; }
     .pad { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
     .pad-btn { height: 52px; font-size: 24px; border-radius: 10px; }
-    .pad-left { top: 3px; right: 4px; font-size: 9.5px; }
+    .pad-left { top: 3px; right: 4px; font-size: 10.5px; }
     .keys { display: none; }
     .new-btn { height: 40px; }
 }
