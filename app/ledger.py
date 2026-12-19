@@ -981,9 +981,13 @@ def _is_sms(text, app=''):
 
 def _source(text, parsed, app=''):
     """보낸 곳 (화면에 보일 이름, 묶을 때 '다른 곳'인지 볼 때도): 페이 낱말 → 카드 이름 → 앱 이름 → '카드사',
-    문자로 왔으면 끝에 ' 문자' ('하나카드 문자'). (이름, 페이인지)"""
+    문자로 왔으면 끝에 ' 문자' ('하나카드 문자'). (이름, 페이인지)
+    페이 낱말은 가게 이름 자리 밖에서만 찾음: 카드사 알림의 사용처가 '네이버페이'면 페이 알림이 아니라 카드사 알림
+    (하나카드 앱·문자가 둘 다 '네이버페이'로 잡혀 같은 곳끼리라 묶이지 않던 것)"""
+    merchant = str(parsed.get('merchant') or '').strip()
+    rest = text.replace(merchant, ' ', 1) if merchant else text
     for word, name in PAY_SOURCES:
-        if word.casefold() in text.casefold():
+        if word.casefold() in rest.casefold():
             return name, True
     sms = _is_sms(text, app)
     app = '' if sms else ' '.join(str(app or '').split())[:SOURCE_MAX]
@@ -1128,6 +1132,9 @@ def receive_hook_detail(key, text, app=''):
                 if not is_pay and _is_pay(base['source']):
                     _apply_content(conn, head, {'merchant': parsed['merchant'], 'card': parsed['card'], 'used_on': parsed['used_on'],
                                                 'time': parsed['time']}, notice_id, keep_edits=True)
+                elif parsed['card'] and not head['card']:
+                    # 먼저 온 알림에 카드 이름이 없었으면 (앱 이름 없는 '(결제) …' 알림) 뒤에 온 알림의 카드로
+                    conn.execute("UPDATE ledger_inbox SET card = ? WHERE id = ?", (parsed['card'], head['id']))
                 notice_id, result = head['id'], 'merged'
             else:
                 notice_id = _store_notice(conn, user_id, text, parsed, source)

@@ -350,6 +350,19 @@ assert call(hook, {'text': HANA_SMS.replace('누적 300,000원', '누적 312,300
 assert call(hook, raw=HANA_SMS.replace('12,300', '4,500'), ctype='text/plain')[1]['result'] == 'saved'
 reply = call(hook, {'text': HANA_APP.replace('12,300', '4,500'), 'app': '하나카드'})[1]
 assert reply['result'] == 'merged' and reply['item']['sources'] == ['하나카드 문자', '하나카드'], reply
+# 사용처가 '네이버페이'인 카드사 알림은 페이 알림이 아님: 하나카드 앱('(결제) …') + 문자가 둘 다 '네이버페이'로 잡혀 묶이지 않던 것.
+# 진짜 네이버페이 알림(제목에 네이버페이)은 그대로 네이버페이. 앱 이름이 없어 카드를 모르는 알림은 뒤에 온 문자의 카드로
+HANA_NPAY_APP = f'(결제) 91,500원\n네이버페이 / 신용(일시불,5*2*) / {today.month}.{today.day} 00:49 / 누적이용금액 2,150,195원'
+HANA_NPAY_SMS = (f'\u2068하나카드\u2069\n[Web발신] 금액 91,500원\n카드 MG+ 하나5*2*\n손님명 홍*동\n거래종류 신용\n거래구분 일시불\n'
+                 f'사용처 네이버페이\n거래시간 {md} 00:49\n누적금액 2,150,195원')
+assert call(hook, {'text': HANA_NPAY_APP, 'app': '하나카드'})[1]['result'] == 'saved'
+reply = call(hook, {'text': HANA_NPAY_SMS, 'app': '메시지'})[1]
+assert reply['result'] == 'merged' and reply['item']['card'] == '하나카드' and reply['item']['sources'] == ['하나카드', '하나카드 문자'], reply
+reply = call(hook, {'text': HANA_NPAY_APP.replace('91,500', '8,100'), 'app': ''})[1]
+assert reply['result'] == 'saved' and reply['item']['card'] == '', reply
+reply = call(hook, {'text': HANA_NPAY_SMS.replace('91,500', '8,100'), 'app': '메시지'})[1]
+assert reply['result'] == 'merged' and reply['item']['card'] == '하나카드' and reply['item']['sources'] == ['카드사', '하나카드 문자'], reply
+assert ledger._source('\u200e네이버페이\n\u200e네이버페이 충전소에서 3,000원 결제되었습니다.', {'merchant': '네이버페이 충전소'}) == ('네이버페이', True)
 # 글에 카드 이름이 없는 문자: 보낸 곳은 '카드사 문자', 카드는 비움
 reply = call(hook, {'text': f'(결제) 2,200원 {md} 18:30 편의점', 'app': 'Messages'})[1]
 assert reply['result'] == 'saved' and reply['item']['card'] == '', reply
