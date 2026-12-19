@@ -1,6 +1,6 @@
-/* 모든 페이지 공통 디자인 토큰·접근성 기본 규칙 (tasks/2026-12-20-design-plan-b.md).
-   스도쿠(sudoku.css) 등 의도된 고유 테마와 다크 모드(app.css body.theme-dark, memes.css)는
-   이 파일 뒤에서 페이지별 CSS가 필요한 변수만 덮어쓴다. */
+/* 모든 페이지 공통 디자인 토큰·접근성·통합 다크 모드 (tasks/2026-12-20-design-plan-b.md, -c.md).
+   스도쿠(sudoku.css) 등 의도된 고유 테마는 이 파일 뒤에서 페이지별 CSS가 필요한 변수만 덮어쓰며,
+   다크 모드(html.theme-dark / body.theme-dark)는 nav.js가 localStorage.theme('auto'|'light'|'dark')로 제어한다. */
 :root {
     --bg: #F4F5F7;
     --surface: #FFFFFF;
@@ -46,6 +46,159 @@
 
     --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
 }
+
+/* 통합 다크 모드 토큰 (WCAG 2.1 AA >= 4.5:1 on #181B21 / #0F1115) */
+html.theme-dark,
+body.theme-dark {
+    --bg: #0F1115;
+    --surface: #181B21;
+    --surface-muted: #1F232B;
+    --soft: #252A33;
+    --border: #2C313A;
+    --border-soft: #262A32;
+    --border-strong: #3A404A;
+    --divider: #262A32;
+
+    --text: #E8EAED;
+    --text-body: #D6D9DE;
+    --text-2: #C3C7CE;
+    --text-3: #A4AAB4;
+    --muted: #9BA3B0;
+    --faint: #868E9B;
+    --read-text: #838B98;
+    --dim: #7C8492;
+
+    --accent: #6EA2FF;
+    --accent-ink: #93B8FF;
+    --accent-weak: #1C2740;
+    --ok: #34D399;
+    --bad: #F87171;
+    --warn: #FB923C;
+    --orange: #F59E6B;
+    --orange-weak: #2D1E15;
+    --ev: #34D399;
+    --ev-weak: #132C24;
+    --ice: #F59E6B;
+    --ice-soft: #2D1E15;
+
+    /* YeYe홈(가계부·근무표·카드·주식·메모·노래) 공통 토큰 */
+    --brand: #E8EAED;
+    --brand-soft: #3B3112;
+    --brand-line: #EAB308;
+    --pop: #FACC15;
+    --green: #34D399;
+    --green-bg: #132C24;
+    --green-line: #2E8B6E;
+    --green-text: #8DE2C5;
+    --amber: #F5B563;
+    --amber-bg: #2D2312;
+    --blue: #93C5FD;
+    --blue-bg: #172A45;
+    --up: #F87171;
+    --down: #60A5FA;
+    --up-bg: #3A1D20;
+    --down-bg: #172A45;
+    --hl: #1A2438;
+
+    /* ev.html 및 sudoku.css 호환 변수 */
+    --card: #181B21;
+    --ink: #E8EAED;
+    --sub: #9BA3B0;
+    --line: #2C313A;
+    --paper: #1C1E22;
+    --paper-2: #24272D;
+    --desk: #111317;
+    --ink-soft: #B4BCC8;
+    --pen: #8AB4FF;
+    --pen-soft: #1C2740;
+    --wrong: #F87171;
+    --line-strong: #CBD5E1;
+    --peer: #232730;
+    --sel: #1E3252;
+    --same: #24406B;
+
+    color-scheme: dark;
+}
+
+/* 다크 모드 공용 컴포넌트·파스텔 고정 배경 보정 */
+html.theme-dark body {
+    background-color: var(--bg);
+    color: var(--text);
+}
+html.theme-dark .tabbar {
+    background: var(--surface);
+    border-top-color: var(--border);
+}
+html.theme-dark .tabbar button { color: var(--muted); }
+html.theme-dark .tabbar button.on { color: var(--text); }
+
+/* 대시보드 고정 파스텔 카드 아이콘·칩 */
+html.theme-dark .card-icon.is-games { background: #332512; color: #F5B563; }
+html.theme-dark .card-icon.is-system { background: #232A36; color: #CBD5E1; }
+html.theme-dark .card-icon.is-stocks { background: #3A1F21; color: #F87171; }
+html.theme-dark .card-icon.is-memes { background: #3A1A26; color: #FB7185; }
+html.theme-dark .card-icon.is-apt { background: #361C27; color: #F472B6; }
+html.theme-dark .card-icon.is-fmlinks { background: #331F16; color: #FB923C; }
+html.theme-dark .meme-term .tag-new { background: #3B2B12; color: #FCD34D; }
+html.theme-dark .stk-chip.is-up, html.theme-dark .stk-line b.is-up { color: #F87171; }
+html.theme-dark .stk-chip.is-up { background: #3A1D20; }
+html.theme-dark .stk-chip.is-down, html.theme-dark .stk-line b.is-down { color: #60A5FA; }
+html.theme-dark .stk-chip.is-down { background: #172A45; }
+
+/* 가계부·YeYe홈·근무표·카드·주식·EV 고정 파스텔 보정 */
+html.theme-dark .inbox,
+html.theme-dark .inbox-card { background: #2D2414 !important; color: #F5D08A; }
+html.theme-dark .inbox-card .head b,
+html.theme-dark .inbox-card .more { color: #F5D08A; }
+html.theme-dark .ib .amt,
+html.theme-dark .sums .ex,
+html.theme-dark .sub b.ex,
+html.theme-dark .spend.ex { color: #F87171; }
+html.theme-dark .sums .in,
+html.theme-dark .sub b.in,
+html.theme-dark .spend.in { color: #60A5FA; }
+html.theme-dark .cal .day.hol { background: #2A1C19; }
+html.theme-dark .cal .day.sun .n,
+html.theme-dark .cal .wd.sun,
+html.theme-dark .cal .day.hol .n,
+html.theme-dark .cal .day .hn,
+html.theme-dark .hols b,
+html.theme-dark .today .next .hol { color: #FB923C; }
+html.theme-dark .cal .wd.sat,
+html.theme-dark .cal .day.sat .n { color: #60A5FA; }
+html.theme-dark .day-sec .day-head .hl { background: #3A2118; color: #FDBA74; }
+html.theme-dark .disc-box { background: #172638; }
+html.theme-dark .disc-box .dh { color: #93C5FD; }
+html.theme-dark .disc-box .mini { background: #23354A; }
+html.theme-dark .setup { background: #2D2614; border-color: #5C4B1E; }
+html.theme-dark .tag.admin-tag,
+html.theme-dark .yeye-tag { background: #252242; color: #C4B5FD; }
+html.theme-dark button.primary,
+html.theme-dark button.save,
+html.theme-dark .app-get,
+html.theme-dark .game-play { color: #0F1115; }
+html.theme-dark .summary { background: #181B21; color: #E8EAED; border: 1px solid var(--border); }
+html.theme-dark .summary .label { color: #8DE2C5; }
+html.theme-dark .summary .bar { background: #2C313A; }
+html.theme-dark .summary .period button { background: #252A33; color: #E8EAED; }
+html.theme-dark .summary .period button.on { background: #0B7A5E; color: #FFFFFF; }
+html.theme-dark .sum-met { background: #252A33; color: var(--muted); }
+html.theme-dark .sum-met b { color: var(--text); }
+html.theme-dark .loss-note { background: #132C24; color: #8DE2C5; }
+html.theme-dark .reset,
+html.theme-dark .back,
+html.theme-dark .preset-form input,
+html.theme-dark .preset-form button,
+html.theme-dark .preset-login input,
+html.theme-dark .preset-login button,
+html.theme-dark .preset-login-link,
+html.theme-dark .preset-load { background: var(--surface); color: var(--text); border-color: var(--border); }
+html.theme-dark .insight { color: var(--text-2); }
+html.theme-dark .seg { background: rgba(24, 27, 33, .92); }
+
+/* 스도쿠 다크 종이 텍스처 완화 */
+html.theme-dark body:has(.sd) { background-color: var(--desk); background-image: none; }
+html.theme-dark .diff-btn[aria-pressed="true"] { background: #E8EAED; color: #111827; }
 
 /* 키보드 탐색 포커스 표시 (전 페이지 공통) */
 :is(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {

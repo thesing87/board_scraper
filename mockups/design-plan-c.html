@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안: 디자인 개선 C안 (내비게이션 개편 + 통합 다크 모드)</title>
+<style>
+  :root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --soft: #F3F4F6; --border: #E5E7EB;
+    --text: #111827; --muted: #525A66; --faint: #69717E;
+    --accent: #2563EB; --accent-weak: #EEF3FE;
+    --group-bg: #E1F5EE; --group-line: #9FE1CB; --group-ink: #085041;
+  }
+  html[data-theme="dark"] {
+    --bg: #0F1115; --surface: #181B21; --soft: #252A33; --border: #2C313A;
+    --text: #E8EAED; --muted: #9BA3B0; --faint: #868E9B;
+    --accent: #6EA2FF; --accent-weak: #1C2740;
+    --group-bg: #142B24; --group-line: #285E4E; --group-ink: #8DE2C5;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; font-size: 14px; transition: background .2s, color .2s; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 20px 56px; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  h1 { margin: 0; font-size: 22px; }
+  .lead { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .theme-seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); gap: 2px; }
+  .theme-seg button { border: 0; background: none; color: var(--muted); padding: 6px 12px; border-radius: 7px; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+  .theme-seg button.on { background: var(--accent); color: #fff; }
+  .sec { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .sec h2 { margin: 0 0 10px; font-size: 16px; }
+  .sub { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; margin-right: 6px; }
+  .badge.bef { background: #FEE2E2; color: #991B1B; }
+  .badge.aft { background: #DCFCE7; color: #166534; }
+
+  /* Before desktop bar */
+  .bar-box { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 10px 14px; margin-bottom: 14px; }
+  .bar-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; font-weight: 700; }
+  .old-nav { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .old-item { height: 28px; padding: 0 9px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--muted); display: inline-flex; align-items: center; background: var(--surface); }
+  .old-item.on { background: #185FA5; border-color: #185FA5; color: #fff; }
+  .old-grp { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 3px 4px 3px 9px; border: 1px solid #9FE1CB; border-radius: 999px; background: #E1F5EE; }
+  .old-grp b { font-size: 11px; color: #085041; }
+
+  /* After desktop bar */
+  .new-nav-wrap { position: relative; }
+  .new-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .new-item { height: 32px; padding: 0 11px; border: 0; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--muted); background: transparent; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  .new-item:hover { background: var(--soft); color: var(--text); }
+  .new-item.on { background: #185FA5; color: #fff; }
+  html[data-theme="dark"] .new-item.on { background: #2B6CB0; }
+  .grp-btn { margin-left: auto; height: 32px; padding: 0 12px; border: 1px solid var(--group-line); border-radius: 999px; background: var(--group-bg); color: var(--group-ink); font: inherit; font-size: 12.5px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .popover { position: absolute; right: 0; top: 40px; width: 300px; padding: 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 12px 32px rgba(0,0,0,.18); display: none; z-index: 10; }
+  .popover.open { display: block; }
+  .pop-title { font-size: 11.5px; font-weight: 800; color: var(--faint); margin: 0 2px 8px; }
+  .pop-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .pop-tile { padding: 10px 6px; border-radius: 10px; background: var(--soft); color: var(--text); font-size: 12px; font-weight: 700; text-align: center; text-decoration: none; }
+  .pop-tile.on { background: var(--group-bg); color: var(--group-ink); outline: 1.5px solid var(--group-line); }
+
+  /* Mobile preview */
+  .phones { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .phone { width: 100%; max-width: 390px; margin: 0 auto; border: 1px solid var(--border); border-radius: 22px; background: var(--bg); overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,.1); position: relative; min-height: 360px; }
+  .p-top { background: var(--surface); border-bottom: 1px solid var(--border); padding: 10px 12px 8px; }
+  .p-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: 800; font-size: 15px; }
+  .p-grid-old { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; font-size: 9px; text-align: center; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 4px; }
+  .p-grid-new { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .p-chip { flex: 0 0 auto; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--muted); background: var(--soft); white-space: nowrap; }
+  .p-chip.on { background: #185FA5; color: #fff; }
+  .p-chip.grp { background: var(--group-bg); color: var(--group-ink); border: 1px solid var(--group-line); cursor: pointer; }
+  .p-body { padding: 14px; display: grid; gap: 10px; }
+  .p-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .p-card b { display: block; font-size: 14px; margin-bottom: 4px; }
+  .p-card span { font-size: 12px; color: var(--muted); }
+  .sheet-bg { position: absolute; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: flex-end; }
+  .sheet-bg.open { display: flex; }
+  .sheet { width: 100%; background: var(--surface); border-radius: 18px 18px 0 0; padding: 12px 14px 20px; border-top: 1px solid var(--border); }
+  .sheet-handle { width: 38px; height: 4px; border-radius: 999px; background: var(--border); margin: 0 auto 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>디자인 개선 C안 시안</h1>
+      <p class="lead">전 페이지 통합 다크 모드(<code>auto</code>/<code>light</code>/<code>dark</code>) + 조용한 고스트 탭 &amp; <code>YeYe홈 ▾</code> 3×3 드롭다운/바텀 시트</p>
+    </div>
+    <div class="theme-seg" role="group" aria-label="테마 미리보기">
+      <button type="button" data-t="light" class="on">밝게</button>
+      <button type="button" data-t="dark">어둡게</button>
+      <button type="button" data-t="auto">자동</button>
+    </div>
+  </div>
+
+  <section class="sec">
+    <h2>1. 데스크톱 상단 내비게이션 비교 (관리자 19개 메뉴 기준)</h2>
+    <p class="sub">Before는 19개 테두리 알약이 2줄로 감기며 시선을 분산시키고, After는 핵심 탭만 고스트 스타일로 남기고 <code>YeYe홈</code> 9개 앱을 버튼 1개(3×3 팝오버)로 접었습니다.</p>
+    <div class="bar-box">
+      <div class="bar-head"><span><span class="badge bef">Before</span>테두리 알약 19개 나열</span><span style="color:var(--faint)">세로 공간 큼</span></div>
+      <div class="old-nav">
+        <span class="old-item on">대시보드</span><span class="old-item">게시판</span><span class="old-item">인기글</span><span class="old-item">밈</span><span class="old-item">실거래가</span><span class="old-item">유지비</span><span class="old-item">충전기</span><span class="old-item">만화</span><span class="old-item">동영상</span><span class="old-item">통계</span>
+        <span class="old-grp"><b>YeYe홈</b><span class="old-item">홈</span><span class="old-item">주식</span><span class="old-item">가계부</span><span class="old-item">카드</span><span class="old-item">근무표</span><span class="old-item">메모</span><span class="old-item">인테리어</span><span class="old-item">노래</span><span class="old-item">게임</span></span>
+      </div>
+    </div>
+
+    <div class="bar-box new-nav-wrap">
+      <div class="bar-head"><span><span class="badge aft">After (C안)</span>고스트 탭 + <code>YeYe홈 ▾</code> 3×3 팝오버</span><span style="color:var(--faint)">클릭해 보세요 →</span></div>
+      <div class="new-nav">
+        <button class="new-item on">대시보드</button>
+        <button class="new-item">게시판</button>
+        <button class="new-item">인기글</button>
+        <button class="new-item">밈</button>
+        <button class="new-item">실거래가</button>
+        <button class="new-item">유지비</button>
+        <button class="new-item">충전기</button>
+        <button class="new-item">만화</button>
+        <button class="new-item">통계</button>
+        <button type="button" class="grp-btn" id="popToggle">YeYe홈 ▾</button>
+      </div>
+      <div class="popover open" id="pop">
+        <p class="pop-title">YeYe홈 앱</p>
+        <div class="pop-grid">
+          <a class="pop-tile" href="#yeye">홈</a>
+          <a class="pop-tile" href="#stocks">주식</a>
+          <a class="pop-tile on" href="#ledger">가계부</a>
+          <a class="pop-tile" href="#card">카드</a>
+          <a class="pop-tile" href="#duty">근무표</a>
+          <a class="pop-tile" href="#memo">메모</a>
+          <a class="pop-tile" href="#interior">인테리어</a>
+          <a class="pop-tile" href="#karaoke">노래</a>
+          <a class="pop-tile" href="#games">게임</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>2. 모바일(390px) 상단 바 높이 절감 &amp; 바텀 시트</h2>
+    <div class="phones">
+      <div class="phone">
+        <div class="p-top">
+          <div class="p-row"><span><span class="badge bef">Before</span>대시보드</span><span style="color:var(--faint);font-size:12px">높이 ~145px</span></div>
+          <div class="p-grid-old" style="margin-bottom:4px"><span>홈</span><span>게시</span><span>인기</span><span>밈</span><span>실거</span><span>유지</span><span>충전</span><span>만화</span><span>동영</span><span>통계</span></div>
+          <div class="p-grid-old" style="background:#E1F5EE;border-color:#9FE1CB;color:#085041;grid-template-columns:repeat(9,1fr)"><span>홈</span><span>주식</span><span>가계</span><span>카드</span><span>근무</span><span>메모</span><span>인테</span><span>노래</span><span>게임</span></div>
+        </div>
+        <div class="p-body">
+          <div class="p-card"><b>키워드 게시판</b><span>상단 메뉴가 화면 상단 20% 가까이 점유</span></div>
+        </div>
+      </div>
+
+      <div class="phone">
+        <div class="p-top">
+          <div class="p-row"><span><span class="badge aft">After</span>대시보드</span><span style="color:var(--faint);font-size:12px">높이 ~88px</span></div>
+          <div class="p-grid-new">
+            <span class="p-chip on">홈</span><span class="p-chip">게시판</span><span class="p-chip">인기글</span><span class="p-chip">밈</span><span class="p-chip">실거래</span><span class="p-chip">유지비</span>
+            <button type="button" class="p-chip grp" id="sheetOpen">YeYe홈 ▾</button>
+          </div>
+        </div>
+        <div class="p-body">
+          <div class="p-card"><b>키워드 게시판</b><span>첫 화면 콘텐츠 가시 영역이 크게 넓어집니다.</span></div>
+          <div class="p-card"><b>다크 모드 연동</b><span>상단 아이콘 한 번으로 모든 페이지가 동시에 밝게/어둡게/자동 전환됩니다.</span></div>
+        </div>
+        <div class="sheet-bg open" id="sheetBg">
+          <div class="sheet">
+            <div class="sheet-handle"></div>
+            <p class="pop-title" style="text-align:center;margin-bottom:10px">YeYe홈 앱 (바깥 터치로 닫기)</p>
+            <div class="pop-grid">
+              <a class="pop-tile" href="#yeye">홈</a>
+              <a class="pop-tile" href="#stocks">주식</a>
+              <a class="pop-tile on" href="#ledger">가계부</a>
+              <a class="pop-tile" href="#card">카드</a>
+              <a class="pop-tile" href="#duty">근무표</a>
+              <a class="pop-tile" href="#memo">메모</a>
+              <a class="pop-tile" href="#interior">인테리어</a>
+              <a class="pop-tile" href="#karaoke">노래</a>
+              <a class="pop-tile" href="#games">게임</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<script>
+  const btns = document.querySelectorAll('.theme-seg button');
+  const mq = matchMedia('(prefers-color-scheme: dark)');
+  let pref = 'light';
+  function apply() {
+    const dark = pref === 'dark' || (pref === 'auto' && mq.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    btns.forEach(b => b.classList.toggle('on', b.dataset.t === pref));
+  }
+  btns.forEach(b => b.onclick = () => { pref = b.dataset.t; apply(); });
+  mq.addEventListener('change', apply);
+  document.getElementById('popToggle').onclick = () => document.getElementById('pop').classList.toggle('open');
+  document.getElementById('sheetOpen').onclick = () => document.getElementById('sheetBg').classList.add('open');
+  document.getElementById('sheetBg').onclick = e => { if (e.target.id === 'sheetBg') e.target.classList.remove('open'); };
+</script>
+</body>
+</html>

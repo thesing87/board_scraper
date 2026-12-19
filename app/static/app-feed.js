@@ -720,19 +720,32 @@ const THEMES = [{ key: 'auto', label: '자동' }, { key: 'light', label: '밝게
 const THEME_KEY = 'theme';
 const DARK_QUERY = window.matchMedia('(prefers-color-scheme: dark)');
 function applyTheme() {
+    if (window.siteNav && typeof window.siteNav.applyTheme === 'function') {
+        window.siteNav.applyTheme();
+        return;
+    }
     const theme = storageGet(localStorage, THEME_KEY, 'auto');
-    const dark = isMobile() && (theme === 'dark' || (theme === 'auto' && DARK_QUERY.matches));
+    const dark = theme === 'dark' || (theme === 'auto' && DARK_QUERY.matches);
+    document.documentElement.classList.toggle('theme-dark', dark);
     document.body.classList.toggle('theme-dark', dark);
-    document.getElementById('theme-color').setAttribute('content', dark ? '#181B21' : '#FFFFFF');
+    const meta = document.getElementById('theme-color') || document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#181B21' : '#FFFFFF');
 }
 function setTheme(theme) {
     if (!THEMES.some(t => t.key === theme)) return;
-    storageSet(localStorage, THEME_KEY, theme);
-    applyTheme();
+    if (window.siteNav && typeof window.siteNav.setTheme === 'function') {
+        window.siteNav.setTheme(theme);
+    } else {
+        storageSet(localStorage, THEME_KEY, theme);
+        applyTheme();
+    }
     document.querySelectorAll('.theme-btn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
 }
 DARK_QUERY.addEventListener('change', applyTheme);
-window.matchMedia('(max-width: 899px)').addEventListener('change', applyTheme);
+window.addEventListener('site-theme-change', () => {
+    const cur = storageGet(localStorage, THEME_KEY, 'auto');
+    document.querySelectorAll('.theme-btn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === cur)));
+});
 function setFontSize(size) {
     if (!FONT_SIZES.some(f => f.key === size)) return;
     storageSet(localStorage, FONT_SIZE_KEY, size);

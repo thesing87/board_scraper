@@ -6,21 +6,12 @@
     --ai: #6D28D9; --ai-weak: #F3EEFF; --news: #475569; --news-weak: #EEF1F5;
     --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-    :root {
-        --bg: #0F1115; --surface: #181B21; --border: #2C313A; --divider: #262A32;
-        --text: #E8EAED; --muted: #8B929D; --faint: #868E9B; --accent: #6EA2FF; --accent-weak: #1C2740;
-        --hot: #F59E6B; --hot-weak: #2D1E15; --new: #F0B35E; --new-weak: #2D2615; --cool: #6EA2FF;
-        --ai: #B79CFF; --ai-weak: #241B3A; --news: #A5B1C2; --news-weak: #1E232B;
-    }
-    .site-nav-group { background: #142B24; border-color: #285E4E; }
-    .site-nav-group-label { color: #8DE2C5; }
-    .site-nav-group .site-nav-item { border-color: #224B3E; }
-    .is-compact .site-nav-group .site-nav-item.is-current { background: #1F3B32; color: #E6F7F1; }
-    .is-compact .site-nav-group .site-nav-item.is-current svg { color: #E6F7F1; }
-    .feature-denied { background: rgba(13, 17, 23, .96); }
-    .feature-denied-card { background: #161b22; color: #e6edf3; }
-    .feature-denied-card span { color: #9198a1; }
+html.theme-dark,
+body.theme-dark {
+    --bg: #0F1115; --surface: #181B21; --border: #2C313A; --divider: #262A32;
+    --text: #E8EAED; --muted: #9BA3B0; --faint: #868E9B; --accent: #6EA2FF; --accent-weak: #1C2740;
+    --hot: #F59E6B; --hot-weak: #2D1E15; --new: #F0B35E; --new-weak: #2D2615; --cool: #6EA2FF;
+    --ai: #B79CFF; --ai-weak: #241B3A; --news: #A5B1C2; --news-weak: #1E232B;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; -webkit-text-size-adjust: 100%; }
