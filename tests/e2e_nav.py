@@ -26,10 +26,10 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 PAGES = {'/': 'home', '/cards/': 'card', '/apt/': 'apt', '/stats/': 'stats', '/ev/': 'ev', '/charger/': 'charger', '/board/': 'board', '/games/': 'games', '/games/sudoku/': 'games', '/comics/': 'comics', '/yeye/': 'yeye', '/ledger/': 'ledger', '/duty/': 'duty', '/memo/': 'memo', '/stocks/': 'stocks', '/karaoke/': 'karaoke', '/memes/': 'memes', '/interior/': 'interior'}
 ADMIN_ONLY = ('charger', 'interior', 'card', 'yeye', 'ledger', 'duty', 'memo', 'stocks', 'karaoke', 'comics', 'videos')
 KEYS = ['home', 'board', 'popular', 'memes', 'apt', 'ev', 'charger', 'comics', 'videos', 'stats', 'yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'interior', 'karaoke', 'games']
-# YeYe홈 앱 탭과 같은 화면: 맨 뒤 'YeYe홈' 묶음 (이 기기에서 둘 이상 보일 때만 묶음)
+# YeYe홈 앱 탭과 같은 화면: 둘째 줄 'YeYe홈' (이 기기에서 둘 이상 보일 때만 두 줄, B안)
 APP = ('yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'interior', 'karaoke', 'games')
-PLAIN = ".site-nav [data-nav]:not(.site-nav-group *)"
-GROUPED = ".site-nav-group [data-nav]"
+PLAIN = ".site-nav [data-nav]:not(.site-nav-row-app *)"
+GROUPED = ".site-nav-row-app [data-nav]"
 o = Options()
 for a in ['--headless=new', '--window-size=1280,900']:
     o.add_argument(a)
@@ -55,7 +55,7 @@ try:
             # 인테리어는 휴대폰에서 햄버거 버튼(.nav-tg) 안에 메뉴를 접어 둠
             if compact and path == '/interior/':
                 js("document.querySelector('.nav-tg').click()"); time.sleep(.15)
-            # 묶음 밖 항목은 한 줄 (인테리어 모바일 햄버거 팝오버만 flex-wrap 허용)
+            # 윗줄(사이트 기능)은 한 줄 (인테리어 모바일 햄버거 팝오버만 flex-wrap 허용)
             tops = js(f"return [...document.querySelectorAll('{PLAIN}')].map(a => Math.round(a.getBoundingClientRect().top))")
             if not (compact and path == '/interior/'):
                 assert len(set(tops)) == 1, (path, width, tops)
@@ -65,23 +65,20 @@ try:
             app = [k for k in expected if k in APP]
             assert grouped == (app if len(app) >= 2 else []), (path, grouped)
             if grouped:
-                # C안: YeYe홈 항목은 드롭다운/바텀 시트 안에 접혀 있다가 토글 버튼으로 열림
-                assert js("return document.querySelector('.site-nav-popover').hidden"), (path, width)
-                if not compact:
-                    gt = js("return Math.round(document.querySelector('.site-nav-group-toggle').getBoundingClientRect().top)")
-                    assert gt == tops[0], (path, width, tops, gt)
-                js("document.querySelector('.site-nav-group-toggle').click()"); time.sleep(.15)
-                assert js("return !document.querySelector('.site-nav-popover').hidden"), (path, width)
+                # B안: YeYe홈 기능은 접지 않고 윗줄 바로 아래 둘째 줄에 펼쳐져 한 번에 누를 수 있음
+                assert not js("return !!document.querySelector('.site-nav-group, .site-nav-popover')"), (path, width)
+                assert js("return document.querySelector('.site-nav-row-label').textContent") == 'YeYe홈'
                 gtops = js(f"return [...document.querySelectorAll('{GROUPED}')].map(a => Math.round(a.getBoundingClientRect().top))")
-                assert len(gtops) == len(grouped) and all(t > 0 for t in gtops), (path, width, gtops)
-                js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
-                assert js("return document.querySelector('.site-nav-popover').hidden"), (path, width)
+                assert len(set(gtops)) == 1 and gtops[0] > tops[0], (path, width, tops, gtops)
+                # 지금 페이지가 YeYe홈 기능이면 휴대폰에서도 그 칩이 줄 안에 보임 (자동 스크롤)
+                if key in APP and compact and path != '/interior/':
+                    assert js("const a=document.querySelector('.site-nav [aria-current=page]'), r=a.getBoundingClientRect(),"
+                              " w=a.parentElement.getBoundingClientRect(); return r.left >= w.left - 1 && r.right <= w.right + 1"), (path, width)
             # 버튼 크기·글자도 페이지마다 같아야 함
             shapes.add(js("const a=document.querySelector('.site-nav [data-nav=ev]'), r=a.getBoundingClientRect(), s=getComputedStyle(a);"
                           " return [Math.round(r.height), s.fontSize, s.borderRadius, a.closest('.is-compact') ? 0 : Math.round(r.width)].join('|')"))
-            names = js("return [...document.querySelectorAll('.site-nav > [data-nav] .site-nav-short')].filter(e => e.offsetWidth > 0).length")
-            plain_cnt = len(expected) - len(grouped)
-            assert names == (plain_cnt if compact else 0), (path, names, plain_cnt)
+            names = js("return [...document.querySelectorAll('.site-nav [data-nav] .site-nav-short')].filter(e => e.offsetWidth > 0).length")
+            assert names == (len(expected) if compact else 0), (path, names, len(expected))
         assert len(shapes) == 1, (width, shapes)
     print('PAGES OK')
 
@@ -97,16 +94,12 @@ try:
     js("document.querySelector('.site-top-brand').click()"); time.sleep(.3)
     assert js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)") == KEYS
     assert js("return document.querySelector('.site-nav [data-nav=videos]').classList.contains('is-revealed')")
-    # C안: 휴대폰 1줄 슬림 칩 + YeYe홈 ▾ 바텀 시트 (3x3 타일)
+    # B안: 휴대폰 두 줄 슬림 칩 (윗줄 사이트 기능, 아랫줄 YeYe홈 기능 9개), 줄마다 가로 스크롤
     plain = [k for k in KEYS if k not in APP]
     tops = js(f"return [...document.querySelectorAll('{PLAIN}')].map(a => Math.round(a.getBoundingClientRect().top))")
     assert len(tops) == len(plain) and len(set(tops)) == 1, tops
-    js("document.querySelector('.site-nav-group-toggle').click()"); time.sleep(.15)
-    assert js("return !document.querySelector('.site-nav-popover').hidden && !document.querySelector('.site-nav-backdrop').hidden")
     gtops = js(f"return [...document.querySelectorAll('{GROUPED}')].map(a => Math.round(a.getBoundingClientRect().top))")
-    assert len(gtops) == len(APP) and len(set(gtops)) == 3, gtops          # 3x3 격자
-    js("document.querySelector('.site-nav-backdrop').click()"); time.sleep(.1)
-    assert js("return document.querySelector('.site-nav-popover').hidden")
+    assert len(gtops) == len(APP) and len(set(gtops)) == 1 and gtops[0] > tops[0], gtops
     assert js("return Math.round(document.querySelector('.site-nav [data-nav]').getBoundingClientRect().width)") >= 40   # 누르기 좋은 폭
     # 다른 페이지로 가면 숨겨지고, 대시보드를 다시 열어도(새로고침) 숨겨짐
     d.get(BASE + '/stats/'); time.sleep(1)
@@ -129,7 +122,8 @@ try:
     for _ in range(5):
         js("document.querySelector('.site-top-brand h1').click()")
     assert 'videos' not in js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
-    assert js("return document.querySelectorAll('.site-nav > [data-nav]').length") == len(KEYS) - len(ADMIN_ONLY)
+    assert js("return document.querySelectorAll('.site-nav [data-nav]').length") == len(KEYS) - len(ADMIN_ONLY)
+    assert not js("return document.querySelector('.site-nav').classList.contains('is-split')")   # YeYe홈 기능이 하나뿐이면 한 줄
     print('ADMIN ONLY OK')
 
     # 대시보드: 게시판 칸에 안 읽은 새 글 수 (관리자 권한으로 '싼타페' 게시판 글 확인)

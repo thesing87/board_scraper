@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안: 모바일 메뉴 — YeYe홈 기능 합치기</title>
+<style>
+  :root { --bg:#F4F5F7; --surface:#FFFFFF; --soft:#F3F4F6; --border:#E5E7EB; --text:#111827; --muted:#525A66; --accent:#185FA5; --yeye:#0F6E56; --yeye-bg:#E1F5EE; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif; font-size:14px; }
+  .wrap { max-width:1200px; margin:0 auto; padding:24px 16px 56px; }
+  h1 { margin:0 0 4px; font-size:22px; }
+  .lead { margin:0 0 20px; color:var(--muted); font-size:13px; line-height:1.6; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:16px; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; }
+  .card h2 { margin:0 0 4px; font-size:16px; }
+  .card .tag { display:inline-block; font-size:11px; font-weight:800; padding:2px 8px; border-radius:999px; margin-right:6px; background:#FEE2E2; color:#991B1B; }
+  .card .tag.new { background:#DCFCE7; color:#166534; }
+  .card p { margin:4px 0 12px; color:var(--muted); font-size:12.5px; line-height:1.55; }
+  .card ul { margin:10px 0 0; padding-left:18px; font-size:12.5px; line-height:1.6; color:var(--muted); }
+  .card ul b { color:var(--text); }
+
+  /* 폰 프레임 */
+  .phone { width:300px; height:520px; margin:0 auto; border:10px solid #1F2329; border-radius:34px; background:var(--bg); position:relative; overflow:hidden; }
+  .top { background:var(--surface); border-bottom:1px solid var(--border); padding:10px 10px 8px; }
+  .brand { font-weight:800; font-size:14px; margin-bottom:6px; }
+  .chips { display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; align-items:center; }
+  .chips::-webkit-scrollbar { display:none; }
+  .chip { flex:0 0 auto; height:30px; padding:0 10px; border-radius:999px; display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:600; color:var(--muted); background:transparent; border:0; white-space:nowrap; cursor:pointer; }
+  .chip i { width:12px; height:12px; border-radius:3px; background:var(--c,#999); display:inline-block; }
+  .chip.on { background:var(--accent); color:#fff; }
+  .chip.on i { background:#fff; }
+  .chip.yeye { color:var(--yeye); }
+  .chip.yeye.on { background:var(--yeye); color:#fff; }
+  .chip.group { border:1px solid #9FE1CB; background:var(--yeye-bg); color:#085041; font-weight:700; }
+  .chip.all { border:1px solid var(--border); background:var(--soft); color:var(--text); font-weight:700; }
+  .sep { flex:0 0 auto; width:1px; height:18px; background:var(--border); margin:0 4px; }
+  .sep-label { flex:0 0 auto; font-size:10.5px; font-weight:800; color:var(--yeye); padding:0 2px 0 4px; }
+  .row-label { font-size:10.5px; font-weight:800; color:var(--muted); margin:6px 2px 3px; }
+  .row-label.y { color:var(--yeye); }
+  .body { padding:12px; }
+  .ph { height:62px; border-radius:12px; background:var(--surface); border:1px solid var(--border); margin-bottom:10px; }
+  .ph.s { height:36px; }
+
+  /* 바텀 시트 */
+  .dim { position:absolute; inset:0; background:rgba(17,24,39,.42); }
+  .sheet { position:absolute; left:0; right:0; bottom:0; background:var(--surface); border-radius:18px 18px 0 0; padding:8px 12px 16px; }
+  .handle { width:36px; height:4px; border-radius:999px; background:#CBD0D8; margin:0 auto 8px; }
+  .sheet h3 { margin:6px 2px 8px; font-size:12px; color:var(--muted); }
+  .sheet h3.y { color:var(--yeye); }
+  .tiles { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; }
+  .tile { height:52px; border-radius:12px; background:var(--soft); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; font-size:11px; font-weight:600; }
+  .tile i { width:16px; height:16px; border-radius:4px; background:var(--c,#999); }
+  .tile.on { background:var(--yeye); color:#fff; }
+  .tile.on i { background:#fff; }
+  .note { font-size:11.5px; color:var(--muted); text-align:center; margin-top:10px; }
+
+  /* PC 바 */
+  .pc-sec { margin-top:28px; }
+  .pc-sec > h2 { font-size:18px; margin:0 0 4px; }
+  .pcs { display:flex; flex-direction:column; gap:16px; margin-top:14px; }
+  .pc { border:1px solid var(--border); border-radius:12px; background:var(--bg); overflow:hidden; position:relative; }
+  .pc .bar { background:var(--surface); border-bottom:1px solid var(--border); padding:0 20px 8px; }
+  .pc .row1 { height:50px; display:flex; align-items:center; justify-content:space-between; font-weight:800; font-size:15px; }
+  .pc .tools { display:flex; gap:6px; } .pc .tools span { width:30px; height:30px; border:1px solid var(--border); border-radius:8px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:2px; align-items:center; row-gap:6px; }
+  .tab { height:30px; padding:0 10px; border-radius:999px; display:inline-flex; align-items:center; gap:5px; font-size:12.5px; font-weight:600; color:var(--muted); white-space:nowrap; }
+  .tab i { width:13px; height:13px; border-radius:3px; background:var(--c,#999); }
+  .tab.on { background:var(--accent); color:#fff; } .tab.on i { background:#fff; }
+  .tab.yeye { color:var(--yeye); } .tab.yeye.on { background:var(--yeye); color:#fff; }
+  .tab.group { margin-left:auto; border:1px solid #9FE1CB; background:var(--yeye-bg); color:#085041; font-weight:800; }
+  .tab.group.on { background:var(--yeye); border-color:var(--yeye); color:#fff; }
+  .tab.all { border:1px solid var(--border); background:var(--soft); color:var(--text); font-weight:800; }
+  .pc .content { height:120px; padding:14px 20px; display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; }
+  .pc .content div { background:var(--surface); border:1px solid var(--border); border-radius:12px; }
+  .pc .pop { position:absolute; top:96px; background:var(--surface); border:1px solid var(--border); border-radius:16px; box-shadow:0 14px 36px rgba(15,23,42,.16); padding:12px; }
+  .pc .pop .tiles { grid-template-columns:repeat(3,72px); }
+  .pc .pop.mega .tiles { grid-template-columns:repeat(9,64px); }
+  .pc .pop.mega { left:20px; }
+  .pc-cap { font-size:13px; font-weight:800; margin:0 0 6px; }
+  .pc-cap small { font-weight:500; color:var(--muted); margin-left:6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>모바일 메뉴 — YeYe홈 기능 합치기 시안</h1>
+  <p class="lead">지금은 휴대폰에서 YeYe홈 기능(주식·가계부·카드·근무표·메모·인테리어·노래·게임)이 <b>YeYe홈 ▾</b> 바텀 시트 안에 따로 있어서 매번 두 번 눌러야 합니다.<br>
+  아래 A·B·C 중 하나를 골라 주세요. 칩 줄은 손가락으로 옆으로 밀어 볼 수 있습니다. 아래쪽에 같은 안을 PC에 적용한 모습도 있습니다.</p>
+
+  <div class="grid">
+    <!-- 현재 -->
+    <div class="card">
+      <h2><span class="tag">현재</span>YeYe홈 ▾ 바텀 시트</h2>
+      <p>YeYe홈 기능은 시트를 열어야 보임 → 가계부에서 근무표로 가려면 ▾ 누르고 → 근무표.</p>
+      <div class="phone">
+        <div class="top"><div class="brand">YeYe · 가계부</div>
+          <div class="chips">
+            <span class="chip"><i style="--c:#2563EB"></i>홈</span><span class="chip"><i style="--c:#185FA5"></i>게시판</span><span class="chip"><i style="--c:#C2410C"></i>인기글</span><span class="chip"><i style="--c:#E11D48"></i>밈</span><span class="chip"><i style="--c:#993556"></i>실거래</span><span class="chip"><i style="--c:#0B7A5E"></i>유지비</span><span class="chip"><i style="--c:#0E9F6E"></i>충전기</span><span class="chip"><i style="--c:#BE185D"></i>만화</span><span class="chip"><i style="--c:#475569"></i>통계</span><span class="chip group">YeYe홈 · 가계부 ▾</span>
+          </div></div>
+        <div class="body"><div class="ph"></div><div class="ph"></div><div class="ph s"></div></div>
+        <div class="dim"></div>
+        <div class="sheet"><div class="handle"></div><h3 class="y">YeYe홈 앱</h3>
+          <div class="tiles">
+            <span class="tile"><i style="--c:#0F6E56"></i>홈</span><span class="tile"><i style="--c:#C8463D"></i>주식</span><span class="tile on"><i></i>가계부</span><span class="tile"><i style="--c:#534AB7"></i>카드</span><span class="tile"><i style="--c:#D4537E"></i>근무표</span><span class="tile"><i style="--c:#B48A00"></i>메모</span><span class="tile"><i style="--c:#0E7490"></i>인테리어</span><span class="tile"><i style="--c:#DC2626"></i>노래</span><span class="tile"><i style="--c:#B45309"></i>게임</span>
+          </div></div>
+      </div>
+    </div>
+
+    <!-- A안 -->
+    <div class="card">
+      <h2><span class="tag new">A안</span>한 줄로 모두 펼치기</h2>
+      <p>▾ 버튼을 없애고 YeYe홈 기능도 같은 칩 줄에 바로 나열. 구분선 + 'YeYe홈' 글자로만 나눔. 지금 페이지 칩이 화면 가운데로 자동 스크롤.</p>
+      <div class="phone">
+        <div class="top"><div class="brand">YeYe · 가계부</div>
+          <div class="chips" id="chipsA">
+            <span class="chip"><i style="--c:#2563EB"></i>홈</span><span class="chip"><i style="--c:#185FA5"></i>게시판</span><span class="chip"><i style="--c:#C2410C"></i>인기글</span><span class="chip"><i style="--c:#E11D48"></i>밈</span><span class="chip"><i style="--c:#993556"></i>실거래</span><span class="chip"><i style="--c:#0B7A5E"></i>유지비</span><span class="chip"><i style="--c:#0E9F6E"></i>충전기</span><span class="chip"><i style="--c:#BE185D"></i>만화</span><span class="chip"><i style="--c:#475569"></i>통계</span>
+            <span class="sep"></span><span class="sep-label">YeYe홈</span>
+            <span class="chip yeye"><i style="--c:#0F6E56"></i>홈</span><span class="chip yeye"><i style="--c:#C8463D"></i>주식</span><span class="chip yeye on"><i></i>가계부</span><span class="chip yeye"><i style="--c:#534AB7"></i>카드</span><span class="chip yeye"><i style="--c:#D4537E"></i>근무표</span><span class="chip yeye"><i style="--c:#B48A00"></i>메모</span><span class="chip yeye"><i style="--c:#0E7490"></i>인테리어</span><span class="chip yeye"><i style="--c:#DC2626"></i>노래</span><span class="chip yeye"><i style="--c:#B45309"></i>게임</span>
+          </div></div>
+        <div class="body"><div class="ph"></div><div class="ph"></div><div class="ph"></div><div class="ph"></div><div class="ph s"></div></div>
+      </div>
+      <ul><li><b>장점</b> 모든 기능이 한 번 탭. 화면 높이 그대로.</li><li><b>단점</b> 칩이 18개라 끝쪽은 옆으로 밀어야 보임.</li></ul>
+    </div>
+
+    <!-- B안 -->
+    <div class="card">
+      <h2><span class="tag new">B안</span>두 줄 칩 (사이트 / YeYe홈)</h2>
+      <p>윗줄은 사이트 기능, 아랫줄은 YeYe홈 기능. 각 줄은 옆으로 밀기. YeYe홈 기능 9개가 대부분 한눈에 보임.</p>
+      <div class="phone">
+        <div class="top"><div class="brand">YeYe · 가계부</div>
+          <div class="chips">
+            <span class="chip"><i style="--c:#2563EB"></i>홈</span><span class="chip"><i style="--c:#185FA5"></i>게시판</span><span class="chip"><i style="--c:#C2410C"></i>인기글</span><span class="chip"><i style="--c:#E11D48"></i>밈</span><span class="chip"><i style="--c:#993556"></i>실거래</span><span class="chip"><i style="--c:#0B7A5E"></i>유지비</span><span class="chip"><i style="--c:#0E9F6E"></i>충전기</span><span class="chip"><i style="--c:#BE185D"></i>만화</span><span class="chip"><i style="--c:#475569"></i>통계</span>
+          </div>
+          <div class="chips" style="margin-top:4px">
+            <span class="sep-label" style="padding-left:2px">YeYe홈</span>
+            <span class="chip yeye"><i style="--c:#0F6E56"></i>홈</span><span class="chip yeye"><i style="--c:#C8463D"></i>주식</span><span class="chip yeye on"><i></i>가계부</span><span class="chip yeye"><i style="--c:#534AB7"></i>카드</span><span class="chip yeye"><i style="--c:#D4537E"></i>근무표</span><span class="chip yeye"><i style="--c:#B48A00"></i>메모</span><span class="chip yeye"><i style="--c:#0E7490"></i>인테리어</span><span class="chip yeye"><i style="--c:#DC2626"></i>노래</span><span class="chip yeye"><i style="--c:#B45309"></i>게임</span>
+          </div></div>
+        <div class="body"><div class="ph"></div><div class="ph"></div><div class="ph"></div><div class="ph s"></div></div>
+      </div>
+      <ul><li><b>장점</b> 한 번 탭 + 구분이 또렷함.</li><li><b>단점</b> 상단 메뉴가 한 줄(약 34px) 높아짐. (스크롤 시 숨김은 지금처럼 유지)</li></ul>
+    </div>
+
+    <!-- C안 -->
+    <div class="card">
+      <h2><span class="tag new">C안</span>'전체' 시트 하나로 통합</h2>
+      <p>칩 줄은 지금처럼 두되 맨 앞에 <b>☰ 전체</b> 버튼. 누르면 사이트 기능과 YeYe홈 기능이 한 시트에 함께 나옴. YeYe홈 ▾는 없앰.</p>
+      <div class="phone">
+        <div class="top"><div class="brand">YeYe · 가계부</div>
+          <div class="chips">
+            <span class="chip all">☰ 전체</span><span class="chip yeye on"><i></i>가계부</span><span class="chip"><i style="--c:#2563EB"></i>홈</span><span class="chip"><i style="--c:#185FA5"></i>게시판</span><span class="chip"><i style="--c:#C2410C"></i>인기글</span><span class="chip"><i style="--c:#E11D48"></i>밈</span>
+          </div></div>
+        <div class="body"><div class="ph"></div><div class="ph"></div></div>
+        <div class="dim"></div>
+        <div class="sheet"><div class="handle"></div>
+          <h3>사이트</h3>
+          <div class="tiles">
+            <span class="tile"><i style="--c:#2563EB"></i>홈</span><span class="tile"><i style="--c:#185FA5"></i>게시판</span><span class="tile"><i style="--c:#C2410C"></i>인기글</span><span class="tile"><i style="--c:#E11D48"></i>밈</span><span class="tile"><i style="--c:#993556"></i>실거래</span><span class="tile"><i style="--c:#0B7A5E"></i>유지비</span><span class="tile"><i style="--c:#0E9F6E"></i>충전기</span><span class="tile"><i style="--c:#BE185D"></i>만화</span><span class="tile"><i style="--c:#475569"></i>통계</span>
+          </div>
+          <h3 class="y">YeYe홈</h3>
+          <div class="tiles">
+            <span class="tile"><i style="--c:#0F6E56"></i>홈</span><span class="tile"><i style="--c:#C8463D"></i>주식</span><span class="tile on"><i></i>가계부</span><span class="tile"><i style="--c:#534AB7"></i>카드</span><span class="tile"><i style="--c:#D4537E"></i>근무표</span><span class="tile"><i style="--c:#B48A00"></i>메모</span><span class="tile"><i style="--c:#0E7490"></i>인테리어</span><span class="tile"><i style="--c:#DC2626"></i>노래</span><span class="tile"><i style="--c:#B45309"></i>게임</span>
+          </div></div>
+      </div>
+      <ul><li><b>장점</b> 모든 기능을 한 화면에서 고름. 상단은 가장 간결.</li><li><b>단점</b> 여전히 시트를 여는 두 번 탭 (대신 '어디에 있는지' 헷갈림은 사라짐).</li></ul>
+    </div>
+  </div>
+  <div class="pc-sec card"><h2>PC 화면 (같은 A·B·C안을 PC에 적용하면)</h2><p class="lead" style="margin:0">모바일에서 고른 안과 같은 방식으로 PC도 바꿉니다. (화면 폭이 좁으면 A안은 두 줄로 자동 줄바꿈)</p><div class="pcs"><div><p class="pc-cap">현재<small>사이트 탭 + 오른쪽 끝 YeYe홈 ▾ 드롭다운</small></p><div class="pc" style="min-height:330px"><div class="bar"><div class="row1">YeYe · 가계부<span class="tools"><span></span><span></span></span></div><div class="tabs"><span class="tab "><i style="--c:#2563EB"></i>홈</span><span class="tab "><i style="--c:#185FA5"></i>게시판</span><span class="tab "><i style="--c:#C2410C"></i>인기글</span><span class="tab "><i style="--c:#E11D48"></i>밈</span><span class="tab "><i style="--c:#993556"></i>실거래가</span><span class="tab "><i style="--c:#0B7A5E"></i>유지비</span><span class="tab "><i style="--c:#0E9F6E"></i>충전기</span><span class="tab "><i style="--c:#BE185D"></i>만화</span><span class="tab "><i style="--c:#475569"></i>통계</span><span class="tab group on">YeYe홈 · 가계부 ▾</span></div></div><div class="content"><div></div><div></div><div></div></div><div class="pop" style="right:20px"><h3 class="y" style="margin:0 0 8px;font-size:12px">YeYe홈 앱</h3><div class="tiles"><span class="tile"><i style="--c:#0F6E56"></i>홈</span><span class="tile"><i style="--c:#C8463D"></i>주식</span><span class="tile on"><i></i>가계부</span><span class="tile"><i style="--c:#534AB7"></i>카드</span><span class="tile"><i style="--c:#D4537E"></i>근무표</span><span class="tile"><i style="--c:#B48A00"></i>메모</span><span class="tile"><i style="--c:#0E7490"></i>인테리어</span><span class="tile"><i style="--c:#DC2626"></i>노래</span><span class="tile"><i style="--c:#B45309"></i>게임</span></div></div></div></div><div><p class="pc-cap">A안<small>▾ 없이 한 줄(넓으면)로 모두 펼침. 구분선 뒤 YeYe홈 탭</small></p><div class="pc"><div class="bar"><div class="row1">YeYe · 가계부<span class="tools"><span></span><span></span></span></div><div class="tabs"><span class="tab "><i style="--c:#2563EB"></i>홈</span><span class="tab "><i style="--c:#185FA5"></i>게시판</span><span class="tab "><i style="--c:#C2410C"></i>인기글</span><span class="tab "><i style="--c:#E11D48"></i>밈</span><span class="tab "><i style="--c:#993556"></i>실거래가</span><span class="tab "><i style="--c:#0B7A5E"></i>유지비</span><span class="tab "><i style="--c:#0E9F6E"></i>충전기</span><span class="tab "><i style="--c:#BE185D"></i>만화</span><span class="tab "><i style="--c:#475569"></i>통계</span><span class="sep"></span><span class="sep-label">YeYe홈</span><span class="tab yeye"><i style="--c:#0F6E56"></i>홈</span><span class="tab yeye"><i style="--c:#C8463D"></i>주식</span><span class="tab yeye on"><i></i>가계부</span><span class="tab yeye"><i style="--c:#534AB7"></i>카드</span><span class="tab yeye"><i style="--c:#D4537E"></i>근무표</span><span class="tab yeye"><i style="--c:#B48A00"></i>메모</span><span class="tab yeye"><i style="--c:#0E7490"></i>인테리어</span><span class="tab yeye"><i style="--c:#DC2626"></i>노래</span><span class="tab yeye"><i style="--c:#B45309"></i>게임</span></div></div><div class="content"><div></div><div></div><div></div></div></div></div><div><p class="pc-cap">B안<small>윗줄 사이트 / 아랫줄 YeYe홈</small></p><div class="pc"><div class="bar"><div class="row1">YeYe · 가계부<span class="tools"><span></span><span></span></span></div><div class="tabs"><span class="tab "><i style="--c:#2563EB"></i>홈</span><span class="tab "><i style="--c:#185FA5"></i>게시판</span><span class="tab "><i style="--c:#C2410C"></i>인기글</span><span class="tab "><i style="--c:#E11D48"></i>밈</span><span class="tab "><i style="--c:#993556"></i>실거래가</span><span class="tab "><i style="--c:#0B7A5E"></i>유지비</span><span class="tab "><i style="--c:#0E9F6E"></i>충전기</span><span class="tab "><i style="--c:#BE185D"></i>만화</span><span class="tab "><i style="--c:#475569"></i>통계</span></div><div class="tabs" style="margin-top:4px"><span class="sep-label" style="padding:0 6px 0 10px">YeYe홈</span><span class="tab yeye"><i style="--c:#0F6E56"></i>홈</span><span class="tab yeye"><i style="--c:#C8463D"></i>주식</span><span class="tab yeye on"><i></i>가계부</span><span class="tab yeye"><i style="--c:#534AB7"></i>카드</span><span class="tab yeye"><i style="--c:#D4537E"></i>근무표</span><span class="tab yeye"><i style="--c:#B48A00"></i>메모</span><span class="tab yeye"><i style="--c:#0E7490"></i>인테리어</span><span class="tab yeye"><i style="--c:#DC2626"></i>노래</span><span class="tab yeye"><i style="--c:#B45309"></i>게임</span></div></div><div class="content"><div></div><div></div><div></div></div></div></div><div><p class="pc-cap">C안<small>맨 앞 ☰ 전체 → 큰 메뉴(사이트 + YeYe홈)를 한 번에. 탭 줄엔 사이트 기능만</small></p><div class="pc" style="min-height:360px"><div class="bar"><div class="row1">YeYe · 가계부<span class="tools"><span></span><span></span></span></div><div class="tabs"><span class="tab all">☰ 전체</span><span class="tab "><i style="--c:#2563EB"></i>홈</span><span class="tab "><i style="--c:#185FA5"></i>게시판</span><span class="tab "><i style="--c:#C2410C"></i>인기글</span><span class="tab "><i style="--c:#E11D48"></i>밈</span><span class="tab "><i style="--c:#993556"></i>실거래가</span><span class="tab "><i style="--c:#0B7A5E"></i>유지비</span><span class="tab "><i style="--c:#0E9F6E"></i>충전기</span><span class="tab "><i style="--c:#BE185D"></i>만화</span><span class="tab "><i style="--c:#475569"></i>통계</span></div></div><div class="content"><div></div><div></div><div></div></div><div class="pop mega"><h3 style="margin:0 0 8px;font-size:12px;color:var(--muted)">사이트</h3><div class="tiles"><span class="tile"><i style="--c:#2563EB"></i>홈</span><span class="tile"><i style="--c:#185FA5"></i>게시판</span><span class="tile"><i style="--c:#C2410C"></i>인기글</span><span class="tile"><i style="--c:#E11D48"></i>밈</span><span class="tile"><i style="--c:#993556"></i>실거래가</span><span class="tile"><i style="--c:#0B7A5E"></i>유지비</span><span class="tile"><i style="--c:#0E9F6E"></i>충전기</span><span class="tile"><i style="--c:#BE185D"></i>만화</span><span class="tile"><i style="--c:#475569"></i>통계</span></div><h3 class="y" style="margin:12px 0 8px;font-size:12px">YeYe홈</h3><div class="tiles"><span class="tile"><i style="--c:#0F6E56"></i>홈</span><span class="tile"><i style="--c:#C8463D"></i>주식</span><span class="tile on"><i></i>가계부</span><span class="tile"><i style="--c:#534AB7"></i>카드</span><span class="tile"><i style="--c:#D4537E"></i>근무표</span><span class="tile"><i style="--c:#B48A00"></i>메모</span><span class="tile"><i style="--c:#0E7490"></i>인테리어</span><span class="tile"><i style="--c:#DC2626"></i>노래</span><span class="tile"><i style="--c:#B45309"></i>게임</span></div></div></div></div></div></div>
+  <p class="note">※ 실제로는 아이콘·다크 모드·권한(허락된 기능만 표시)·배지가 지금처럼 그대로 적용됩니다.</p>
+</div>
+<script>
+  // A안: 현재 칩을 가운데로 스크롤해 보여 주기
+  const a = document.getElementById('chipsA'); const on = a.querySelector('.on');
+  a.scrollLeft = on.offsetLeft - a.clientWidth / 2 + on.offsetWidth / 2;
+</script>
+</body>
+</html>
