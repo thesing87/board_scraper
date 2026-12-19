@@ -54,7 +54,7 @@ def inside(day):
             return r.bottom <= c.bottom + 0.5 && r.left >= c.left - 0.5 && r.right <= c.right + 0.5; })""", cell(day))
 def check(tag):
     assert js(f"return document.querySelector('{cell(H1)}').classList.contains('hol')")
-    assert js(f"return getComputedStyle(document.querySelector('{cell(H1)} .n')).color") == 'rgb(216, 90, 48)'
+    assert js(f"return getComputedStyle(document.querySelector('{cell(H1)} .n')).color") == 'rgb(194, 65, 12)'
     assert js(f"return document.querySelector('{cell(H1)} .hn').textContent") == '설날'
     assert js(f"return document.querySelector('{cell(H3)} .hn').textContent") == '대체휴일'
     # 순서: 날짜 → 근무 배지 → 공휴일 이름 (홈 화면 위젯과 같음)
