@@ -184,7 +184,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
     .tool svg { width: 20px; height: 20px; padding: 8px; }
     .pad { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
     .pad-btn { height: 52px; font-size: 24px; border-radius: 10px; }
-    .pad-left { top: 3px; right: 4px; font-size: 9.5px; }
+    .pad-left { top: 3px; right: 4px; font-size: 10.5px; }
     .keys { display: none; }
     .new-btn { height: 40px; }
 }
@@ -195,3 +195,22 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 @media (prefers-reduced-motion: reduce) {
     .cell.is-shake, .cell.is-shimmer::after, .cell.is-shimmer .val, .cell.is-reveal .val, .modal, .modal-card { animation: none; }
 }
+
+/* 다크 모드: 크림색으로 고정된 종이·멈춤 덮개·오답/힌트 칸·결과 창을 어두운 종이 톤으로 (변수는 tokens.css) */
+html.theme-dark .paper {
+    background: linear-gradient(180deg, #23262C, var(--paper));
+    box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 8px 24px rgba(0,0,0,.35), 0 24px 48px -24px rgba(0,0,0,.5);
+}
+html.theme-dark .paused { background: rgba(28,30,34,.92); color: var(--ink); }
+html.theme-dark .paused button,
+html.theme-dark .new-btn { background: #E8EAED; border-color: #E8EAED; color: #111827; }
+html.theme-dark .cell.is-hinted { color: #F5B563; }
+html.theme-dark .cell.is-wrong { background: #3A1D20; }
+html.theme-dark .cell.is-wrong.is-sel { background: #4A2226; }
+html.theme-dark .modal { background: rgba(0,0,0,.55); }
+html.theme-dark .modal-card { box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+html.theme-dark .modal-badge,
+html.theme-dark .result dd small { background: #3B2B12; color: #FCD34D; }
+html.theme-dark .result dd small { background: none; }
+html.theme-dark .modal-badge.is-bad { background: #3A1D20; color: var(--wrong); }
+html.theme-dark .modal-diff.is-on { background: #E8EAED; color: #111827; border-color: #E8EAED; }

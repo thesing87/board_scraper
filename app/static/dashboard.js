@@ -223,7 +223,7 @@ function aptSpark(points) {
     const min = Math.min(...values), span = (Math.max(...values) - min) || 1;
     const coords = points.map((p, i) => `${(i / (points.length - 1) * 68 + 2).toFixed(1)},${(22 - (p.amount - min) / span * 18).toFixed(1)}`);
     const first = values[0], last = values[values.length - 1];
-    const color = last > first ? '#C81E1E' : last < first ? '#1D4ED8' : '#8B919C';
+    const color = last > first ? '#C81E1E' : last < first ? '#1D4ED8' : '#69717E';
     return `<svg class="apt-spark" viewBox="0 0 72 26" role="img" aria-label="최근 1년 추이: ${last > first ? '상승' : last < first ? '하락' : '보합'}">
         <polyline points="${coords.join(' ')}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }

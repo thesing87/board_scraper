@@ -1,18 +1,17 @@
 /* 오늘의 밈 화면 (/memes/). 색·글꼴은 메인 대시보드와 맞춤 (mockups/memes-page.html) */
 :root {
     --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4;
-    --text: #111827; --muted: #5F6673; --faint: #8B919C; --accent: #2563EB; --accent-weak: #EEF3FE;
+    --text: #111827; --muted: #525A66; --faint: #69717E; --accent: #2563EB; --accent-weak: #EEF3FE;
     --hot: #C2410C; --hot-weak: #FFF1E8; --new: #B45309; --new-weak: #FEF3C7; --cool: #1E5FD1;
     --ai: #6D28D9; --ai-weak: #F3EEFF; --news: #475569; --news-weak: #EEF1F5;
     --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-    :root {
-        --bg: #0F1115; --surface: #181B21; --border: #2C313A; --divider: #262A32;
-        --text: #E8EAED; --muted: #8B929D; --faint: #6B7280; --accent: #6EA2FF; --accent-weak: #1C2740;
-        --hot: #F59E6B; --hot-weak: #2D1E15; --new: #F0B35E; --new-weak: #2D2615; --cool: #6EA2FF;
-        --ai: #B79CFF; --ai-weak: #241B3A; --news: #A5B1C2; --news-weak: #1E232B;
-    }
+html.theme-dark,
+body.theme-dark {
+    --bg: #0F1115; --surface: #181B21; --border: #2C313A; --divider: #262A32;
+    --text: #E8EAED; --muted: #9BA3B0; --faint: #868E9B; --accent: #6EA2FF; --accent-weak: #1C2740;
+    --hot: #F59E6B; --hot-weak: #2D1E15; --new: #F0B35E; --new-weak: #2D2615; --cool: #6EA2FF;
+    --ai: #B79CFF; --ai-weak: #241B3A; --news: #A5B1C2; --news-weak: #1E232B;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; -webkit-text-size-adjust: 100%; }

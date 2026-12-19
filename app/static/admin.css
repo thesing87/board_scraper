@@ -1,7 +1,7 @@
 /* 관리자 페이지 (/admin/). 색·글꼴은 대시보드·충전기 화면과 맞춤 */
 :root {
     --bg: #F4F5F7; --surface: #FFFFFF; --surface-muted: #F6F7F9; --border: #E5E7EB; --divider: #F1F2F4;
-    --text: #111827; --muted: #5F6673; --faint: #8B919C; --accent: #2563EB; --accent-weak: #EEF3FE;
+    --text: #111827; --muted: #525A66; --faint: #69717E; --accent: #2563EB; --accent-weak: #EEF3FE;
     --ok: #0F9D7A; --ok-weak: #E3F5EF; --warn: #C2410C; --warn-weak: #FFF1E8; --bad: #DC2626; --bad-weak: #FDECEC;
     --yeye: #0F6E56;
     --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;

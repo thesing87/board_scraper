@@ -1,7 +1,7 @@
 /* 카드 실적. 색·글꼴은 YeYe홈·가계부·메모와 맞춤: 흰 상자, 검정 버튼, 노랑 막대, 채운 것은 초록 */
 :root {
     --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4; --soft: #F3F4F6;
-    --text: #111827; --muted: #5F6673; --faint: #8B919C; --bad: #DC2626;
+    --text: #111827; --muted: #525A66; --faint: #69717E; --bad: #DC2626;
     --green: #0F6E56; --green-bg: #E1F5EE; --green-line: #5DCAA5; --green-text: #085041;
     --brand: #111111; --brand-soft: #FFF3C4; --brand-line: #E0B400; --pop: #FFD43B;
     --amber: #854F0B; --amber-bg: #FAEEDA; --blue-bg: #E6F1FB; --blue: #0C447C;
@@ -259,3 +259,9 @@ div.li > .li-b small { display: inline; margin: 0 0 0 6px; }
 .recent .rc .r b.off { color: var(--faint); font-weight: 600; }
 .recent .rc .r small.ok { color: var(--green-text); }
 .recent .rc .r small.est { color: var(--amber); font-weight: 600; }
+
+/* 터치 화면: 칩·추천·색 버튼 누르기 편하게 */
+@media (pointer: coarse) {
+    .chips .c button { min-width: 28px; min-height: 28px; }
+    .sugg button, .colors button { min-height: 32px; }
+}

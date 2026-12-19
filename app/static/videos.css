@@ -1,6 +1,6 @@
 /* 동영상 (색·글꼴은 대시보드·만화와 맞춤) */
 :root {
-    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --text: #111827; --muted: #5F6673; --accent: #2563EB; --divider: #F1F2F4;
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --text: #111827; --muted: #525A66; --accent: #2563EB; --divider: #F1F2F4;
     --vid: #7C3AED;
     --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
 }

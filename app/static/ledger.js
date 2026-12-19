@@ -317,7 +317,7 @@
             pv.setAttribute('style', `background:${chipBg(st.addColor)};color:${chipFg(st.addColor)};cursor:default`);
             pv.innerHTML = chipHtml({ name, color: st.addColor });
         } else {
-            pv.setAttribute('style', 'border:1px dashed #B6BBC4;color:#8B919C;cursor:default');
+            pv.setAttribute('style', 'border:1px dashed #B6BBC4;color:#69717E;cursor:default');
             pv.textContent = name;
         }
     }

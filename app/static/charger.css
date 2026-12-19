@@ -1,8 +1,8 @@
 /* 충전기 빈자리 알림 (/charger/). 색·글꼴은 대시보드(dashboard.css)와 맞춤 */
 :root {
     --bg: #F4F5F7; --surface: #FFFFFF; --surface-muted: #F6F7F9; --border: #E5E7EB; --divider: #F1F2F4;
-    --text: #111827; --muted: #5F6673; --faint: #8B919C; --accent: #2563EB; --accent-weak: #EEF3FE;
-    --ev: #0F9D7A; --ev-weak: #E3F5EF; --busy: #C2410C; --busy-weak: #FFF1E8; --bad: #DC2626; --bad-weak: #FDECEC;
+    --text: #111827; --muted: #525A66; --faint: #69717E; --accent: #2563EB; --accent-weak: #EEF3FE;
+    --ev: #0B7A5E; --ev-weak: #E3F5EF; --busy: #C2410C; --busy-weak: #FFF1E8; --bad: #DC2626; --bad-weak: #FDECEC;
     --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
