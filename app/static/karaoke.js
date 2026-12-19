@@ -530,6 +530,20 @@
         $('p-cur').textContent = clock(e);
         const bars = $('wave').children, upto = Math.round(e / Math.max(0.1, g.length) * bars.length);
         for (let k = 0; k < bars.length; k++) bars[k].classList.toggle('p', k < upto);
+        renderDock();
+    }
+    // ---- 목록 아래 작은 재생 줄: 목록 화면이고 듣던 녹음(st.s)이 있으면. 재생·이전·다음은 듣기 화면 단추와 같고, 곡 이름을 누르면 듣기 화면으로
+    function renderDock() {
+        if (st.view === 'list' && st.shuffle && !st.s) return;   // 랜덤 다음 곡의 녹음을 읽는 동안은 줄을 그대로 (깜빡이지 않게)
+        const g = st.s && cur(), on = st.view === 'list' && !!g && (isFolder() ? loadedSong >= 0 : !!audio.getAttribute('src'));
+        if ($('dock').hidden === on) { $('dock').hidden = !on; document.body.classList.toggle('has-dock', on); }
+        if (!on) return;
+        const e = Math.max(0, Math.min(g.length, effOf(g, nowT()))), sh = st.shuffle;
+        $('d-title').textContent = `${g.n} · ${songName(g)}`;
+        $('d-sub').textContent = [sh ? `랜덤 ${sh.pos + 1}/${sh.q.length}` : '', nameOf(st.s.session), `${clock(e)} / ${clock(g.length)}`].filter(Boolean).join(' · ');
+        $('d-pg').style.width = `${(g.length > 0 ? e / g.length * 100 : 0).toFixed(1)}%`;
+        $('d-play-i').innerHTML = audio.paused ? '<path d="M8 5l11 7-11 7z"/>' : '<path d="M8 5v14M16 5v14"/>';
+        $('d-play').setAttribute('aria-label', audio.paused ? '재생' : '일시정지');
     }
     // 재생: 빼낸 구간은 건너뜀. 경계·구간 창의 들어보기(st.preview)는 그 창이 정한 대로
     function playFrom(t) {
@@ -626,6 +640,7 @@
         clearInterval(tickTimer);
         if (!audio.paused) tickTimer = setInterval(tick, 50);   // 빼낸 구간 건너뛰기·곡 끝에서 멈추기를 정확히 (다음 곡이 들리지 않게) 자주
         markPlaying();
+        renderDock();
     }
     audio.addEventListener('play', setPlayIcon);
     audio.addEventListener('pause', setPlayIcon);
@@ -677,6 +692,10 @@
         if (audio.paused) audio.play().catch(() => {});
     }
     $('p-play').addEventListener('click', togglePlay);
+    $('d-play').addEventListener('click', togglePlay);
+    $('d-prev').addEventListener('click', () => $('p-prev').click());
+    $('d-next').addEventListener('click', () => $('p-next').click());
+    $('d-open').addEventListener('click', () => { if (st.s) go(`#s-${st.s.session.id}`); });   // 곡 주소(#s-id-곡id)로 가면 그 곡 처음부터라 녹음 주소로
     $('p-back10').addEventListener('click', () => seekBy(-10));
     $('p-fwd10').addEventListener('click', () => seekBy(10));
     $('p-prev').addEventListener('click', () => {
@@ -783,7 +802,8 @@
     window.karaokeKbdFlash = () => { const el = $('kbd-flash'); return el && !el.hidden ? el.textContent : null; };
 
     // ---- 전체 랜덤 재생: 모든 녹음의 곡(목록이 준 songs)을 섞어 하나씩. 다른 녹음의 곡이면 그 녹음을 열고 그 곡부터
-    //      (화면 기록은 바꿔치기라 뒤로 = 목록). 한 바퀴 돌면 멈춤. 목록·편집으로 가거나 '랜덤 끄기'면 끝
+    //      (화면 기록은 바꿔치기라 뒤로 = 목록). 목록으로 돌아오면 화면은 그대로 두고 아래 재생 줄로 이어 들음.
+    //      한 바퀴 돌면 멈춤. 편집으로 가거나 '랜덤 끄기'면 끝
     const SHUF_MODES = { all: ['모든 곡', () => true], fav: ['즐겨찾기 곡', x => x.f], titled: ['제목 있는 곡', x => !!x.t] };
     const shufPool = mode => ((st.list && st.list.songs) || []).filter(SHUF_MODES[mode][1]);
     function renderShufBtn() {
@@ -796,15 +816,16 @@
         if (!q.length) return;
         for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
         st.shuffle = { mode, q, pos: 0, at: 0 };
-        shufPlay();
+        shufPlay(true);
     }
-    function shufPlay() {
+    function shufPlay(start) {
         const it = st.shuffle.q[st.shuffle.pos];
         renderShuf();
         if (st.view === 'session' && st.s && st.s.session.id === it.s) {
             const g = st.s.items.find(x => x.id === it.id);
             if (g) { history.replaceState(null, '', `#s-${it.s}-${it.id}`); playFrom(g.start); return; }   // 같은 녹음이어도 주소는 지금 곡으로
         }
+        if (st.view === 'list' && !start) { openSession(it.s, it.id); return; }   // 처음 시작은 듣기 화면으로   // 목록에서 듣는 중: 화면은 그대로, 재생 줄만 바뀜
         const hash = `#s-${it.s}-${it.id}`;
         if (st.view === 'session') history.replaceState(null, '', hash); else history.pushState(null, '', hash);
         applyHash();
@@ -1504,7 +1525,7 @@
         $('session-view').hidden = st.view !== 'session';
         $('edit-view').hidden = st.view !== 'edit';
         $('toast').hidden = true;
-        if (st.view !== 'session' && st.shuffle) shufStop();   // 목록·편집으로 가면 랜덤 끝
+        if (st.view !== 'session' && st.view !== 'list' && st.shuffle) shufStop();   // 편집·녹음으로 가면 랜덤 끝 (목록에서는 아래 재생 줄로 이어 들음)
         // 재생 칸은 하나: 편집 화면이면 위쪽 고정 자리로, 아니면 듣기 화면으로 옮김 (폭이 달라 파형은 다시 그림)
         const home = st.view === 'edit' ? $('player-edit') : $('player-home');
         if ($('player').previousElementSibling !== home) home.after($('player'));
@@ -1512,6 +1533,7 @@
         if (st.view === 'list') { renderList(); if (load.routed) load(); if (normQ(st.q)) runSearch(); }   // 결과도 새로 (즐겨찾기·제목을 고쳤을 수 있음)   // 듣기에서 고친 것(즐겨찾기·곡 수)을 새로
         else if (st.view === 'rec') { renderRec.sig = ''; renderRec(); }
         else { renderEdit.sig = ''; openSession(+m[2], m[3] ? +m[3] : null); }
+        renderDock();
         window.scrollTo(0, 0);
     }
     window.addEventListener('popstate', applyHash);

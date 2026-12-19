@@ -213,8 +213,28 @@ try:
     click('#shuf-off'); wait(lambda: shuf() is None and not vis('shuf-bar') and not vis('p-nextup'))
     click('#s-back'); wait(lambda: vis('list-view'))
     click('#shuf-go'); wait(lambda: shuf() and vis('session-view'))
+    assert not vis('dock')                                                              # 듣기 화면에는 아래 재생 줄 없음
     assert js("return window.ledgerBack()") is True
-    wait(lambda: vis('list-view') and shuf() is None)
+    # ---- 목록 아래 재생 줄: 목록으로 돌아와도 랜덤은 이어서 (곡 이름 · 랜덤 n/6 · 녹음 이름 · 시간), ⏭은 목록 그대로 다음 랜덤 곡
+    paused = lambda: js("return document.getElementById('audio').paused")
+    name = lambda g: f"{g['n']} · {g['title'] or str(g['n']) + '번째 곡'}"
+    wait(lambda: vis('list-view') and shuf() and shuf()['pos'] == 0 and vis('dock'))
+    x, g = items[shuf()['ids'][0]]
+    assert txt('d-title') == name(g) and txt('d-sub').startswith('랜덤 1/6 · '), (txt('d-title'), txt('d-sub'))
+    assert js("return document.body.classList.contains('has-dock')") and not paused()
+    assert no_overflow()
+    d.save_screenshot(os.path.join(SHOTS, '1e-dock.png'))
+    time.sleep(.8); click('#d-next')
+    x, g = items[shuf()['ids'][1]]
+    wait(lambda: shuf()['pos'] == 1 and txt('d-title') == name(g) and txt('d-sub').startswith('랜덤 2/6') and not paused())
+    assert vis('list-view') and js("return location.hash") == ''                       # 화면은 목록 그대로
+    click('#d-play'); wait(lambda: paused() and js("return document.getElementById('d-play').getAttribute('aria-label')") == '재생')
+    click('#d-open')                                                                    # 곡 이름 = 듣기 화면으로 (듣던 자리 그대로)
+    wait(lambda: vis('session-view') and not vis('dock') and txt('p-title') == (g['title'] or f"{g['n']}번째 곡"))
+    assert js("return location.hash") == f'#s-{x}' and paused()
+    click('#shuf-off'); wait(lambda: shuf() is None)
+    click('#s-back'); wait(lambda: vis('list-view') and vis('dock') and not txt('d-sub').startswith('랜덤'))
+    click('#d-play'); wait(lambda: not paused())                                        # 랜덤이 아니어도 목록에서 이어 듣기
     js("document.getElementById('audio').pause()")
     karaoke.act(admin, {'action': 'delete', 'id': sid2})
     d.get(BASE + '/karaoke/')

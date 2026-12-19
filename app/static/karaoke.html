@@ -74,6 +74,17 @@
                 </div>
             </div>
 
+            <!-- 목록 아래에 붙는 작은 재생 줄: 듣던 녹음이 있으면 (진행 막대 · 곡 이름(누르면 듣기 화면) · 이전 · 재생 · 다음) -->
+            <div class="dock" id="dock" hidden>
+                <div class="dock-pg"><b id="d-pg"></b></div>
+                <div class="dock-in">
+                    <button type="button" class="dock-info" id="d-open"><b id="d-title"></b><span id="d-sub"></span></button>
+                    <button type="button" class="cbtn" id="d-prev" aria-label="이전 곡"><svg viewBox="0 0 24 24"><path d="M19 5l-9 7 9 7zM6 5v14"/></svg></button>
+                    <button type="button" class="pp" id="d-play" aria-label="재생"><svg viewBox="0 0 24 24" id="d-play-i"><path d="M8 5l11 7-11 7z"/></svg></button>
+                    <button type="button" class="cbtn" id="d-next" aria-label="다음 곡"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></svg></button>
+                </div>
+            </div>
+
             <!-- 녹음 중 (앱): 시간·소리 크기·다음 곡·제목·일시정지·녹음 끝·이번 녹음 곡 목록 -->
             <div id="rec-view" hidden>
                 <section class="card">
