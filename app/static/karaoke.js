@@ -70,6 +70,13 @@
         return title ? `<b class="d">${esc(title)}</b>`
             : `<b class="d">${dayLong(started)}${timeWord(started) ? ` <small>${timeWord(started)}</small>` : ''}</b>`;
     }
+    // 녹음 줄 아래 곡 칩: 부른 순서대로 모든 곡 (제목 없으면 'N번째 곡', ★ 곡은 노랗게). 누르면 그 곡부터 듣기
+    function chipsHtml(s, attr) {
+        const t = s.titles || [];
+        if (!t.length) return '';
+        return `<div class="chips">${t.map((g, i) => `<span class="chip${g.f ? ' fav' : ''}${g.t ? '' : ' none'}" ${attr}="${s.id}-${g.id}">`
+            + `${g.f ? '★ ' : ''}${g.t ? esc(g.t) : `${i + 1}번째 곡`}</span>`).join('')}</div>`;
+    }
     const monthKey = s => s.slice(0, 7);
     const monthName = s => `${s.slice(0, 4)}년 ${+s.slice(5, 7)}월`;
     const whenFull = s => { const d = parseDay(s); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WD[d.getDay()]}) ${s.slice(11, 16)}`; };
@@ -200,7 +207,7 @@
             lastMonth = mk;
             if (s.id === st.renaming) return head + renameRow(s);
             return head + `<div class="row" data-s="${s.id}" role="link" tabindex="0">${dtHtml(s.started_at)}<div class="grow">${rowHead(s.started_at, s.title)}`
-                + `<div class="sub">${s.title ? `${dayLong(s.started_at)} · ` : ''}${s.songs}곡 · ${minutes(s.duration - (s.cut || 0))}${s.kind === 'folder' ? '<span class="tag">폴더</span>' : ''}</div></div>`
+                + `<div class="sub">${s.title ? `${dayLong(s.started_at)} · ` : ''}${s.songs}곡 · ${minutes(s.duration - (s.cut || 0))}${s.kind === 'folder' ? '<span class="tag">폴더</span>' : ''}</div>${chipsHtml(s, 'data-g')}</div>`
                 + `<button type="button" class="pen" data-rn="${s.id}" aria-label="이름 바꾸기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>`
                 + (s.status === 'processing' ? '<span class="pill wait">정리 중</span>' : s.favorites ? STAR : CHEV) + '</div>';
         }).join('');
@@ -223,6 +230,8 @@
         if (up) { try { app.karaokeUploadNow(); } catch (err) { /* 예전 앱 */ } up.disabled = true; up.textContent = '올리는 중…'; return; }
         const pen = e.target.closest('[data-rn]');
         if (pen) { startRename(+pen.dataset.rn); return; }
+        const chip = e.target.closest('[data-g]');
+        if (chip) { go(`#s-${chip.dataset.g}`); return; }
         const row = e.target.closest('[data-s]');
         if (row) go(`#s-${row.dataset.s}`);
     });
@@ -268,7 +277,7 @@
             + `<div class="sub">${[shortDay(g.started_at), g.kind === 'folder' ? '폴더' : esc(g.session_title), clock(g.length)].filter(Boolean).join(' · ')}</div></div>${PLAY}</button>`).join('');
         const nSess = new Set(r.songs.map(g => g.session_id)).size;
         const sess = r.sessions.map(s => `<button type="button" class="row" data-hit="${s.id}">${dtHtml(s.started_at)}<div class="grow"><b class="d">${markHit(s.title, r.q)}</b>`
-            + `<div class="sub">${dayLong(s.started_at)} · ${s.songs}곡 · ${minutes(s.duration - (s.cut || 0))}</div></div>${CHEV}</button>`).join('');
+            + `<div class="sub">${dayLong(s.started_at)} · ${s.songs}곡 · ${minutes(s.duration - (s.cut || 0))}</div>${chipsHtml(s, 'data-hit')}</div>${CHEV}</button>`).join('');
         $('search-res').innerHTML = (!songs && !sess ? `<p class="none">'${esc(r.q.trim())}'(이)라는 노래나 녹음이 없어요</p>` : '')
             + (songs ? `<div class="sect sect-row"><span>곡 ${r.songs.length}${r.more ? '+' : ''}개 · ${nSess}번의 녹음</span><span>최근부터</span></div>${songs}` : '')
             + (sess ? `<div class="sect">녹음 이름 ${r.sessions.length}개</div>${sess}` : '');

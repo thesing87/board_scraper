@@ -263,6 +263,13 @@ html:not(.in-app) .two { grid-template-columns: 1fr; }
 .row b.d { font-size: 15px; font-weight: 700; }
 .row b.d small { font-weight: 400; font-size: 12px; color: var(--faint); margin-left: 2px; }
 .row .sub { margin-top: 3px; }
+/* 녹음 줄 아래 곡 칩: 모든 곡을 부른 순서대로 (★ 곡은 노랗게, 제목 없는 곡은 점선) */
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.chip { font-size: 12px; line-height: 1.3; padding: 3px 9px; border-radius: 999px; background: var(--soft); color: var(--muted); max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.chip:active { background: var(--border); }
+.chip.fav { background: #FEF3C7; color: #92400E; }
+.chip.none { background: none; border: 1px dashed var(--border); color: var(--faint); padding: 2px 8px; }
 .tag { display: inline-block; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: var(--soft); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
 
 /* 목록에서 바로 이름 바꾸기: 줄마다 연필, 바꾸는 줄은 입력 칸, 다른 줄은 흐리게 (누를 수 없음) */

@@ -97,6 +97,8 @@ assert [(i['n'], i['start'], i['end'], i['title']) for i in s['items']] == [(1, 
 assert not os.path.exists(karaoke.part_path(CL)) and os.path.isfile(karaoke.audio_path(sid, 'aac'))
 lst = call('/api/ledger/karaoke', cookie=admin)[1]
 assert [(x['id'], x['songs'], x['favorites']) for x in lst['sessions']] == [(sid, 3, 0)] and lst['ffmpeg'] is False
+# 목록 줄의 곡 칩: 녹음 안 모든 곡을 부른 순서대로 (제목 없는 곡은 '')
+assert [(t['id'], t['t'], t['f']) for t in lst['sessions'][0]['titles']] == [(i['id'], i['title'], False) for i in s['items']], lst['sessions'][0]
 assert call(f'/api/ledger/karaoke/peaks?id={sid}', cookie=admin)[1] == {'step': 0.5, 'peaks': []}
 
 # ---- 파일: 전체·Range, 관리자만

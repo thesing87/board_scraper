@@ -716,8 +716,12 @@ def _songs(conn, session_id, duration, cuts=None):
 def _brief(conn, r):
     counts = conn.execute("SELECT COUNT(*) AS n, SUM(favorite) AS f FROM karaoke_songs WHERE session_id = ?", (r['id'],)).fetchone()
     cut = round(r['duration'] - _length(0, r['duration'], _cuts(conn, r['id'])), 2)
+    # 목록 줄에 곡 칩으로 보여줄 곡들 (부른 순서): {id, t: 제목('' = 제목 없음), f: ★}
+    titles = [{'id': g['id'], 't': g['title'] or '', 'f': bool(g['favorite'])} for g in conn.execute(
+        "SELECT id, title, favorite FROM karaoke_songs WHERE session_id = ? ORDER BY start", (r['id'],))]
     return {'id': r['id'], 'title': r['title'], 'started_at': r['started_at'], 'duration': r['duration'], 'size': r['size'],
-            'status': r['status'], 'songs': counts['n'] or 0, 'favorites': counts['f'] or 0, 'cut': cut, 'kind': r['kind']}
+            'status': r['status'], 'songs': counts['n'] or 0, 'favorites': counts['f'] or 0, 'cut': cut, 'kind': r['kind'],
+            'titles': titles}
 
 
 SUGGEST_MIN_SECONDS = 20

@@ -96,7 +96,7 @@ try:
     # 브라우저: 녹음 단추 없이 안내, 녹음 줄 하나, 즐겨찾기 없음
     assert not vis('rec-start') and '앱의 \'노래\' 탭' in js("return document.querySelector('.web-only').textContent")
     rows = js("return [...document.querySelectorAll('#sessions .row')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())")
-    assert rows == ['29 일 11월 29일 일요일 저녁 7:20 3곡 · 1분'], rows
+    assert rows == ['29 일 11월 29일 일요일 저녁 7:20 3곡 · 1분 밤양갱 2번째 곡 Hype Boy'], rows
     # 달마다 머리줄, 날짜 칸은 숫자 + 요일 (일요일은 빨강)
     assert js("return [...document.querySelectorAll('#sessions .mh')].map(e => e.innerText.replace(/\\s+/g, ' ').trim())") == ['2026년 11월 1번 · 3곡']
     assert js("return document.querySelector('#sessions .row .day').classList.contains('sun')")
@@ -116,7 +116,7 @@ try:
     d.save_screenshot(os.path.join(SHOTS, '1b-rename.png'))
     d.find_element('id', 'rn-in').send_keys(Keys.ENTER)
     wait(lambda: not vis('rn-in') and first().startswith('29 일 코인노래방 · 홍대'))
-    assert first() == '29 일 코인노래방 · 홍대 11월 29일 일요일 · 3곡 · 1분', first()
+    assert first() == '29 일 코인노래방 · 홍대 11월 29일 일요일 · 3곡 · 1분 밤양갱 2번째 곡 Hype Boy', first()
     assert karaoke.session(sid)['session']['title'] == '코인노래방 · 홍대'
     # Esc는 그만두기 (바뀌지 않음)
     click('#sessions [data-rn]'); wait(lambda: vis('rn-in'))
@@ -132,7 +132,7 @@ try:
     # 이름 지우기 → 다시 날짜로
     click('#sessions [data-rn]'); wait(lambda: vis('rn-in'))
     click('#sessions [data-rn-clear]')
-    wait(lambda: not vis('rn-in') and first() == '29 일 11월 29일 일요일 저녁 7:20 3곡 · 1분')
+    wait(lambda: not vis('rn-in') and first() == '29 일 11월 29일 일요일 저녁 7:20 3곡 · 1분 밤양갱 2번째 곡 Hype Boy')
     assert karaoke.session(sid)['session']['title'] == ''
     d.save_screenshot(os.path.join(SHOTS, '1-list.png'))
     # ---- 노래 찾기: 치는 대로 곡·녹음 이름, 찾은 글자 노랑, 띄어쓰기·대소문자 무시, 곡을 누르면 그 곡부터
@@ -166,6 +166,14 @@ try:
     js("document.getElementById('audio').pause()")
     d.get(BASE + '/karaoke/')
     wait(lambda: vis('app') and len(js("return document.querySelectorAll('#sessions .row')")) == 1)
+    # ---- 녹음 줄의 곡 칩: 모든 곡을 부른 순서대로 (제목 없는 곡은 점선 'N번째 곡'), 누르면 그 곡부터
+    chips = js("return [...document.querySelectorAll('#sessions .row .chip')].map(c => c.textContent + (c.classList.contains('none') ? '(-)' : ''))")
+    assert chips == ['밤양갱', '2번째 곡(-)', 'Hype Boy'], chips
+    click('#sessions .row .chip:nth-child(3)')
+    wait(lambda: vis('session-view') and txt('p-title') == 'Hype Boy')
+    assert js("return location.hash") == f'#s-{sid}-' + str(karaoke.session(sid)['items'][2]['id'])
+    js("document.getElementById('audio').pause(); history.back()")
+    wait(lambda: vis('list-view') and vis('list-main'))
     # ---- 전체 랜덤 재생: 두 녹음의 곡을 섞어 이어서, ▾로 고르기, 곡 끝·⏭은 다음 랜덤 곡(다른 녹음이면 그 녹음을 엶), 한 바퀴면 멈춤
     sid2 = make_session('rec-20261129-2000-cd34')
     d.get(BASE + '/karaoke/')
