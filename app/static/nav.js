@@ -1,13 +1,13 @@
-// 모든 페이지 공통 바로가기 메뉴 + 통합 다크 모드(auto/light/dark) + 공유 버튼 (C안).
-//  - 넓은 화면: 조용한 고스트 탭 + 현재 페이지 강조 알약 + YeYe홈 ▾ 3x3 드롭다운 팝오버
-//  - 휴대폰(<=820px): 슬림 1줄 가로 스크롤 칩 + YeYe홈 ▾ 바텀 시트
+// 모든 페이지 공통 바로가기 메뉴 + 통합 다크 모드(auto/light/dark) + 공유 버튼.
+//  - 두 줄 메뉴(B안): 윗줄 사이트 기능, 아랫줄 'YeYe홈' 기능 (YeYe홈 기능이 둘 이상 보일 때). 모두 한 번 탭으로 이동
+//  - 넓은 화면: 조용한 고스트 탭 + 현재 페이지 강조 알약 (폭이 모자라면 줄 안에서 줄바꿈)
+//  - 휴대폰(<=820px): 줄마다 슬림 가로 스크롤 칩, 지금 페이지 칩이 보이게 자동 스크롤
 'use strict';
 
 (function () {
     const svg = body => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
     const GRID = '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect>'
         + '<rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect>';
-    const CHEV_DOWN = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>';
     const THEME_ICONS = {
         auto: svg('<rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path>'),
         light: svg('<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>'),
@@ -110,46 +110,15 @@
         } catch (e) { return null; }
     }
 
-    let backdropEl = null;
-    function getBackdrop() {
-        if (!backdropEl) {
-            backdropEl = document.createElement('div');
-            backdropEl.className = 'site-nav-backdrop';
-            backdropEl.hidden = true;
-            backdropEl.addEventListener('click', () => closeAllGroups());
-            document.body.appendChild(backdropEl);
-        }
-        return backdropEl;
-    }
-    function closeAllGroups() {
-        document.querySelectorAll('.site-nav-group.is-open').forEach(g => {
-            g.classList.remove('is-open');
-            const btn = g.querySelector('.site-nav-group-toggle');
-            const pop = g.querySelector('.site-nav-popover');
-            if (btn) btn.setAttribute('aria-expanded', 'false');
-            if (pop) pop.hidden = true;
+    // 휴대폰 칩 줄: 지금 페이지 칩이 줄 밖에 가려져 있으면 줄 가운데쯤 보이게 (이미 보이면 그대로)
+    function revealCurrent(nav) {
+        nav.querySelectorAll('.site-nav-row').forEach(row => {
+            const cur = row.querySelector('.is-current');
+            if (!cur || cur.offsetLeft + cur.offsetWidth <= row.scrollLeft + row.clientWidth) return;
+            row.scrollLeft = Math.max(0, cur.offsetLeft - (row.clientWidth - cur.offsetWidth) / 2);
         });
-        if (backdropEl) {
-            backdropEl.classList.remove('is-shown');
-            backdropEl.hidden = true;
-        }
-    }
-    function openGroup(group) {
-        closeAllGroups();
-        const btn = group.querySelector('.site-nav-group-toggle');
-        const pop = group.querySelector('.site-nav-popover');
-        if (!btn || !pop) return;
-        group.classList.add('is-open');
-        btn.setAttribute('aria-expanded', 'true');
-        pop.hidden = false;
-        if (narrow.matches) {
-            const bd = getBackdrop();
-            bd.hidden = false;
-            requestAnimationFrame(() => bd.classList.add('is-shown'));
-        }
     }
 
-    let popSeq = 0;
     function render(nav) {
         const current = nav.dataset.current || '';
         const got = features();
@@ -158,48 +127,28 @@
         const shown = ITEMS.filter(item => item.key === current
             || (item.adminOnly ? admin : (!item.feature || allowed(item)) && (!item.secret || revealed)));
         const app = shown.filter(item => item.app);
-        const grouped = app.length >= 2;
-        const plain = grouped ? shown.filter(item => !item.app) : shown;
-        const activeApp = app.find(item => item.key === current);
-        const popId = nav.dataset.popId || (nav.dataset.popId = `site-nav-pop-${++popSeq}`);
-
-        const groupHtml = grouped
-            ? `<span class="site-nav-group" role="group" aria-label="YeYe홈 앱">`
-            + `<button type="button" class="site-nav-group-toggle${activeApp ? ' is-current-group' : ''}" aria-expanded="false" aria-controls="${popId}" aria-haspopup="menu">`
-            + `<span class="site-nav-group-text">${activeApp ? `YeYe홈 · ${activeApp.short}` : 'YeYe홈'}</span>${CHEV_DOWN}</button>`
-            + `<div class="site-nav-popover" id="${popId}" role="menu" hidden>`
-            + `<div class="site-nav-pop-handle" aria-hidden="true"></div>`
-            + `<div class="site-nav-pop-head"><span>YeYe홈 앱</span><button type="button" class="site-nav-pop-close" aria-label="닫기">×</button></div>`
-            + `<div class="site-nav-group-items">${app.map(item => itemHtml(item, current)).join('')}</div>`
-            + `</div></span>`
-            : '';
+        const split = app.length >= 2;
+        const plain = split ? shown.filter(item => !item.app) : shown;
 
         nav.setAttribute('aria-label', '바로가기');
-        nav.innerHTML = plain.map(item => itemHtml(item, current)).join('') + groupHtml;
+        nav.classList.toggle('is-split', split);
+        nav.innerHTML = split
+            ? `<div class="site-nav-row site-nav-row-site">${plain.map(item => itemHtml(item, current)).join('')}</div>`
+            + `<div class="site-nav-row site-nav-row-app" role="group" aria-label="YeYe홈 앱">`
+            + `<span class="site-nav-row-label" aria-hidden="true">YeYe홈</span>`
+            + `${app.map(item => itemHtml(item, current)).join('')}</div>`
+            : plain.map(item => itemHtml(item, current)).join('');
         const compact = () => {
             nav.classList.toggle('is-compact', narrow.matches);
-            closeAllGroups();
+            if (narrow.matches) revealCurrent(nav);
         };
         compact();
         if (nav.dataset.rendered) return;
         nav.dataset.rendered = '1';
         narrow.addEventListener('change', compact);
         nav.addEventListener('click', e => {
-            const toggle = e.target.closest('.site-nav-group-toggle');
-            if (toggle) {
-                e.stopPropagation();
-                const group = toggle.closest('.site-nav-group');
-                if (group.classList.contains('is-open')) closeAllGroups();
-                else openGroup(group);
-                return;
-            }
-            if (e.target.closest('.site-nav-pop-close')) {
-                closeAllGroups();
-                return;
-            }
             const link = e.target.closest('a[data-nav]');
             if (!link) return;
-            closeAllGroups();
             const url = new URL(link.href);
             if (url.pathname !== window.location.pathname) return;
             if (typeof window.siteNav.onSamePage === 'function') {
@@ -213,13 +162,6 @@
         });
     }
 
-    document.addEventListener('click', e => {
-        if (!e.target.closest('.site-nav-group')) closeAllGroups();
-    });
-    document.addEventListener('keydown', e => {
-        if (e.key === 'Escape') closeAllGroups();
-    });
-
     window.siteNav = {
         onSamePage: null,
         getTheme,
@@ -232,12 +174,7 @@
                 a.classList.toggle('is-current', on);
                 if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
             });
-            const activeApp = ITEMS.find(i => i.app && i.key === key);
-            document.querySelectorAll('.site-nav-group-toggle').forEach(btn => {
-                btn.classList.toggle('is-current-group', !!activeApp);
-                const t = btn.querySelector('.site-nav-group-text');
-                if (t) t.textContent = activeApp ? `YeYe홈 · ${activeApp.short}` : 'YeYe홈';
-            });
+            document.querySelectorAll('.site-nav.is-compact').forEach(revealCurrent);
         },
         saveFeatures(list) {
             try {
@@ -418,7 +355,7 @@
             const y = window.scrollY;
             const hide = mobile.matches && y > top.offsetHeight && y > lastY;
             const show = !mobile.matches || y <= top.offsetHeight || y < lastY - 4;
-            if (hide) { top.classList.add('is-hidden'); closeAllGroups(); }
+            if (hide) top.classList.add('is-hidden');
             else if (show) top.classList.remove('is-hidden');
             if (Math.abs(y - lastY) > 4 || hide || show) lastY = y;
             document.documentElement.style.setProperty('--site-top-offset', (top.classList.contains('is-hidden') ? 0 : top.offsetHeight) + 'px');
