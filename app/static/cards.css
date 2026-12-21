@@ -148,7 +148,7 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .pay-acts select { width: auto; height: 30px; font-size: 12.5px; }
 .pay-acts .acts-lbl { align-self: center; font-size: 12px; font-weight: 700; color: var(--bad); }
 .pay-acts button.on { border-color: var(--brand); font-weight: 700; }
-/* 글자로 빼기: 알림 글 낱말 고르기 */
+/* 묶음으로 빼기: 알림 글 낱말 고르기 */
 .wsheet { margin: 0 0 10px 48px; padding: 10px 11px; border: 1.5px solid var(--brand); border-radius: 12px; font-size: 13px; }
 .wsheet .raw { margin: 6px 0; padding: 6px 8px; border-radius: 8px; background: var(--soft); color: var(--muted); font-size: 12px; line-height: 1.5; word-break: break-all; }
 .wsheet .raw mark { background: var(--pop); border-radius: 3px; padding: 0 2px; color: var(--text); }

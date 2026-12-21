@@ -1,6 +1,6 @@
 // 카드 실적 (/cards/, YeYe홈 앱의 '카드' 탭): 서버 cards.py (/api/ledger/cards, 가계부 로그인, 내 카드만)
 // - 목록: 그 달 카드마다 실적 막대(구간·혜택에 필요한 실적이 눈금)와 '이번 달 할인' 상자(혜택이 있으면), 카드에 안 붙은 결제 수 → #loose
-// - 카드 하나(#c아이디): 그 달 실적·받는 혜택·결제 (결제를 누르면 실적에서 빼기: 이 결제만·글자로, 다른 카드로 옮기기)
+// - 카드 하나(#c아이디): 그 달 실적·받는 혜택·결제 (결제를 누르면 실적에서 빼기: 이 결제만·묶음으로, 다른 카드로 옮기기)
 // - 카드 설정(#new·#e아이디): 이름·색, 알림 속 카드 이름, 전월/이번 달 실적·시작일, 실적 구간과 혜택 (함께), 뺄 가게
 // - 금액 맞추기(카드 설정 맨 위, 그 달): 카드사 앱의 '지금까지 쓴 금액'을 넣으면 그 기간 실적은 그 금액 + 넣은 뒤 결제,
 //   혜택마다 '받은 할인'을 넣으면 그 혜택 할인은 그 금액 + 넣은 뒤 결제로 어림한 할인 (서버 cards.set_manual).
@@ -516,16 +516,16 @@
             .concat(p.assigned != null ? ['<option value="auto">알림 이름대로</option>'] : []);
         const acts = [];
         if (here) {
-            // 앞에 '실적에서 빼기' 표시, 버튼은 이 결제만 · 글자로 (빠진 결제는 이 결제만 다시 넣기)
+            // 앞에 '실적에서 빼기' 표시, 버튼은 이 결제만 · 묶음으로 (빠진 결제는 이 결제만 다시 넣기)
             acts.push('<span class="acts-lbl">실적에서 빼기</span>');
             acts.push(`<button type="button" class="small" data-ex="${ex ? 'in' : 'out'}">${ex ? '이 결제만 다시 넣기' : '이 결제만 빼기'}</button>`);
             if (p.excluded != null) acts.push('<button type="button" class="small" data-ex="auto">설정대로</button>');
-            if (p.raw) acts.push(`<button type="button" class="small${st.wordPay === p.id ? ' on' : ''}" data-words>글자로 빼기</button>`);
+            if (p.raw) acts.push(`<button type="button" class="small${st.wordPay === p.id ? ' on' : ''}" data-words>묶음으로 빼기</button>`);
         }
         acts.push(`<select data-move aria-label="카드">${opts.join('')}</select>`);
         return row + `<div class="pay-acts" data-for="${p.id}">${acts.join('')}</div>` + (here && st.wordPay === p.id ? wordSheet(p, findCard(here)) : '');
     }
-    // ---------- 글자로 빼기: 결제 알림 글을 낱말로 나눠 보이고, 고른 낱말 묶음이 든 결제를 이 카드 실적에서 뺌
+    // ---------- 묶음으로 빼기: 결제 알림 글을 낱말로 나눠 보이고, 고른 낱말 묶음이 든 결제를 이 카드 실적에서 뺌
     // (st.wordPay 결제, st.picks 고른 낱말 번호들, st.word 그 묶음 글). 가계부 알림 형식처럼 붙은 낱말은 한 덩어리, 떨어지면 '…'
     const GAP = '…';
     const wKey = s => String(s || '').replace(/\s+/g, '').toLowerCase();

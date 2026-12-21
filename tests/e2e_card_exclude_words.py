@@ -1,4 +1,4 @@
-"""카드 하나 화면의 '글자로 빼기': 결제를 누르고 '글자로 빼기' → 알림 글 낱말을 골라 묶음(붙은 낱말은 한 덩어리, 떨어지면 …)을 만들면 이번 기간에 빠질 결제와 실적 미리보기 →
+"""카드 하나 화면의 '묶음으로 빼기': 결제를 누르고 '묶음으로 빼기' → 알림 글 낱말을 골라 묶음(붙은 낱말은 한 덩어리, 떨어지면 …)을 만들면 이번 기간에 빠질 결제와 실적 미리보기 →
 '실적에서 빼기'로 저장하면 그 결제들에 '실적 제외 글자' 표시, 카드 설정의 '실적에서 뺄 글자' 칩 → 칩을 지우고 저장하면 다시 실적 → 휴대폰 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -59,11 +59,11 @@ try:
     click(f'[data-card="{cid}"]'); time.sleep(1)
     assert vis('detail-view'), txt('list-view')[:300]
     assert perf() == 82200
-    # ---- 결제를 누르면 '글자로 빼기' → 알림 글 낱말
+    # ---- 결제를 누르면 '묶음으로 빼기' → 알림 글 낱말
     pid = js("return [...document.querySelectorAll('#detail [data-pay]')].find(b => b.textContent.includes('AMAZON')).dataset.pay")
     click(f'#detail [data-pay="{pid}"]'); time.sleep(.2)
     acts = js("return document.querySelector(arguments[0]).textContent", f'#detail [data-for="{pid}"]').replace(' ', '')
-    assert acts.startswith('실적에서빼기이결제만빼기글자로빼기'), acts
+    assert acts.startswith('실적에서빼기이결제만빼기묶음으로빼기'), acts
     click(f'#detail [data-for="{pid}"] [data-words]'); time.sleep(.2)
     assert '이 알림에서 뺄 낱말' in txt('detail'), txt('detail')
     words = js("return [...document.querySelectorAll('#detail [data-word]')].map(b => b.textContent)")
@@ -108,6 +108,6 @@ try:
     click('#e-save'); time.sleep(1.2)
     assert perf() == 82200
     assert next(c for c in cards.state({'id': me})['cards'] if c['id'] == cid)['exclude_words'] == []
-    print('글자로 빼기 화면 OK')
+    print('묶음으로 빼기 화면 OK')
 finally:
     d.quit()
