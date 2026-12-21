@@ -889,10 +889,16 @@ def _names(conn, key):
                                              WHERE n.key = ? ORDER BY n.uses DESC, n.seq DESC""", (key,))]
 
 
+def _is_off(conn, key):
+    """이 가게(key)는 자동 추천을 껐는지 (기억한 이름·분류를 미리 넣지 않고, 고쳐도 기억하지 않음)"""
+    return bool(key) and conn.execute("SELECT 1 FROM ledger_merchant_off WHERE key = ?", (key,)).fetchone() is not None
+
+
 def _auto(conn, merchant):
-    """같은 가게 알림이 오면 넣을 (이름, 분류): 가장 많이 확정한 이름과 그 분류. 기억한 게 없으면 (merchant, None)"""
+    """같은 가게 알림이 오면 넣을 (이름, 분류): 가장 많이 확정한 이름과 그 분류. 기억한 게 없거나 자동 추천을 끈 가게면 (merchant, None)"""
     from ledger_parse import rule_key
-    names = _names(conn, rule_key(merchant))
+    key = rule_key(merchant)
+    names = [] if _is_off(conn, key) else _names(conn, key)
     return (names[0]['name'], names[0]['category_id']) if names else (merchant, None)
 
 
@@ -911,7 +917,8 @@ def _original_merchant(conn, row):
 def _name_options(conn, original):
     """대기함에서 고를 이름들: 고친 이름이 둘 이상일 때만 [{name, category_id, uses, original}] (원래 이름도 끝에), 아니면 []"""
     from ledger_parse import rule_key
-    names = _names(conn, rule_key(original))
+    key = rule_key(original)
+    names = [] if _is_off(conn, key) else _names(conn, key)
     if sum(1 for n in names if n['name'] != original) < 2:
         return []
     if not any(n['name'] == original for n in names):
@@ -926,7 +933,7 @@ def _remember_name(conn, original, name, category_id, confirmed=False, skip_id=N
     replaced: 이번에 고치기 전의 이름 — 한 번도 확정하지 않은 이름을 원래 이름으로 되돌린 것이면 그 이름은 잊음"""
     from ledger_parse import rule_key
     key = rule_key(original)
-    if not key or not name:
+    if not key or not name or _is_off(conn, key):
         return
     before = _names(conn, key)
     if name == original and replaced and replaced != original:
@@ -964,10 +971,14 @@ def merchant_names():
             keys.setdefault(r['key'], '')
             if r['original'] or rule_key(r['name']) == r['key']:
                 keys[r['key']] = r['original'] or r['name']
+        off = {r['key']: r['original'] for r in conn.execute("SELECT key, original FROM ledger_merchant_off")}
+        for key, original in off.items():
+            if not keys.get(key):
+                keys[key] = original
         out = []
         for key, original in keys.items():
             original = original or key
-            out.append({'key': key, 'original': original,
+            out.append({'key': key, 'original': original, 'off': key in off,
                         'names': [{**n, 'original': n['name'] == original or rule_key(n['name']) == key} for n in _names(conn, key)]})
     return sorted(out, key=lambda g: g['original'].casefold())
 
@@ -980,12 +991,55 @@ def delete_merchant_name(key, name=None):
     with _db() as conn, conn:
         if name is None:
             gone = conn.execute("DELETE FROM ledger_merchant_names WHERE key = ?", (key,)).rowcount
+            gone += conn.execute("DELETE FROM ledger_merchant_off WHERE key = ?", (key,)).rowcount    # 통째로 지우면 끈 것도 잊음
         else:
             gone = conn.execute("DELETE FROM ledger_merchant_names WHERE key = ? AND name = ?", (key, str(name))).rowcount
             if not any(rule_key(r['name']) != key for r in conn.execute("SELECT name FROM ledger_merchant_names WHERE key = ?", (key,))):
                 conn.execute("DELETE FROM ledger_merchant_names WHERE key = ?", (key,))
         if not gone:
             raise LedgerError('없는 가게 이름이에요.')
+
+
+def set_name_off(user, off, key=None, item_id=None):
+    """가게 이름 자동 추천 끄기·켜기. 설정 > 가게 이름의 스위치는 key, 대기함의 '이 가게 자동 추천 끄기'는 item_id(내 대기함 결제)로.
+    끄면 확인 대기 중인 그 가게 결제 중 기억한 이름이 들어간 것은 알림의 원래 이름으로 되돌리고 (그 이름으로 넣은 분류도 빼고 규칙으로),
+    켜면 원래 이름 그대로인 결제에 다시 가장 많이 쓴 이름·분류를 넣음. 기억한 이름은 그대로 둠 (다시 켜면 돌아옴). → 그 가게 key"""
+    from ledger_parse import rule_key
+    with _db() as conn, conn:
+        if item_id is not None:
+            row = _own_item(conn, user, item_id)
+            original = _original_merchant(conn, row) or ''
+            key = rule_key(original)
+        else:
+            key = str(key or '')
+            r = conn.execute("""SELECT original, name FROM ledger_merchant_names WHERE key = ? ORDER BY original = '', seq""", (key,)).fetchone() \
+                or conn.execute("SELECT original, original AS name FROM ledger_merchant_off WHERE key = ?", (key,)).fetchone()
+            if not r:
+                raise LedgerError('없는 가게 이름이에요.')
+            original = r['original'] or (r['name'] if rule_key(r['name']) == key else key)
+        if not key:
+            raise LedgerError('가게 이름이 없는 알림이에요.')
+        names = {n['name']: n['category_id'] for n in _names(conn, key)}
+        if off:
+            conn.execute("""INSERT INTO ledger_merchant_off(key, original, created_at) VALUES(?, ?, ?)
+                            ON CONFLICT(key) DO NOTHING""", (key, original, _now()))
+        else:
+            conn.execute("DELETE FROM ledger_merchant_off WHERE key = ?", (key,))
+        auto_name, auto_cat = _auto(conn, original)
+        for r in conn.execute("SELECT * FROM ledger_inbox WHERE discarded_at IS NULL AND merged_into IS NULL").fetchall():
+            own = _original_merchant(conn, r)
+            if rule_key(own) != key or r['is_cancel']:
+                continue
+            if off and r['merchant'] != own and r['merchant'] in names:
+                cat = r['category_id']
+                if cat is not None and cat == names[r['merchant']]:
+                    cat = _rule_category(conn, own)
+                conn.execute("UPDATE ledger_inbox SET merchant = ?, category_id = ? WHERE id = ?", (own, cat, r['id']))
+            elif not off and r['merchant'] == own and auto_name != own:
+                cat = r['category_id'] if r['category_id'] is not None else auto_cat
+                conn.execute("UPDATE ledger_inbox SET merchant = ?, category_id = ? WHERE id = ?", (auto_name, cat, r['id']))
+        cards.sync_user(conn, user['id'])
+    return key
 
 
 def _store_notice(conn, user_id, text, parsed, source='', merged_into=None):
@@ -1644,7 +1698,7 @@ def inbox(user):
     같은 결제로 묶인 알림은 대표 알림 한 줄로: notices(받은 알림 모두, 받은 순 {id, source, raw, time, base}),
     merged(대표 내용으로 쓰지 않은 알림의 보낸 곳). 묶인 게 없으면 notices·merged는 빈 목록.
     다른 사람이 보내 준 결제는 sent_by에 보낸 사람 이름 (아니면 None)"""
-    from ledger_parse import matching_rule
+    from ledger_parse import matching_rule, rule_key
     with _db() as conn:
         names = _user_names(conn)
         rows = conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND discarded_at IS NULL AND merged_into IS NULL
@@ -1672,7 +1726,13 @@ def inbox(user):
             if item['cancel']:
                 item['match'] = _cancel_match(conn, r)
             item['suggest'] = _suggest(history, r)
-            item['names'] = [] if item['cancel'] else _name_options(conn, _original_merchant(conn, r))
+            original = _original_merchant(conn, r)
+            item['names'] = [] if item['cancel'] else _name_options(conn, original)
+            # 기억한 이름이 미리 들어간 결제: 대기함에 '이 가게 자동 추천 끄기' (original: 알림에서 읽은 원래 가게 이름)
+            item['original'] = original or ''
+            item['auto_name'] = bool(not item['cancel'] and original and r['merchant'] != original
+                                     and any(n['name'] == r['merchant'] for n in _names(conn, rule_key(original)))
+                                     and not _is_off(conn, rule_key(original)))
             item['recurring'] = None if item['cancel'] else _recurring_match(conn, r)
             items.append(item)
     return items

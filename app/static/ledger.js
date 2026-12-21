@@ -1891,8 +1891,11 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             const btns = (canRule ? `<button type="button" class="small" data-ib-rule>"${esc(suggestPattern(shop))}"는 늘 ${esc(catOf(cat).name)}</button>` : '')
                 + (canIgnore ? '<button type="button" class="small" data-ib-ignore>이런 알림 안 받기</button>' : '')
                 + (x.raw ? '<button type="button" class="small" data-ib-parse>🧩 이 알림 읽는 법 고치기</button>' : '');
+            // 기억한 이름이 미리 들어간 결제: 이 가게(알림의 원래 이름)는 자동 추천 끄기 (네이버페이처럼 가게가 매번 다른 곳)
+            const offBox = x.auto_name && x.original ? `<div class="ib-off"><span>'${esc(x.original)}' 결제는 가게가 매번 달라요?</span>
+                <button type="button" class="small" data-ib-off>이 가게 자동 추천 끄기</button></div>` : '';
             return `<div class="ib open" data-item="${x.id}">${row}${rp}${names}<div class="body">
-                ${note}${fields}${chips}${newCat}${(x.notices || []).length ? noticesHtml(x) : `<span class="raw">${esc(x.raw)}</span>`}
+                ${note}${fields}${offBox}${chips}${newCat}${(x.notices || []).length ? noticesHtml(x) : `<span class="raw">${esc(x.raw)}</span>`}
                 ${btns ? `<div class="btns">${btns}</div>` : ''}</div></div>`;
         }).join('');
         if (focus && $(focus)) $(focus).focus();
@@ -2038,6 +2041,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (!item) return;
         if (e.target.closest('[data-ib-ignore]')) { try { window.LedgerApp.pickIgnore(item.raw); } catch (err) { /* 예전 앱 */ } return; }
         if (e.target.closest('[data-ib-parse]')) { openParseFor(item); return; }
+        if (e.target.closest('[data-ib-off]')) { await nameOffIb(item); return; }
         const use = e.target.closest('[data-ib-use]');
         if (use) { await saveIbFields(id); delete st.ibDirty[id]; await inboxPost({ action: 'use', id, notice: Number(use.dataset.ibUse) }); return; }
         const split = e.target.closest('[data-ib-split]');
@@ -2078,6 +2082,22 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             applyInbox(data);
         }
     });
+    // '이 가게 자동 추천 끄기': 그 가게의 대기 결제가 모두 알림의 원래 이름으로 돌아감 (5초 동안 되돌리기, 다시 켜기는 설정 > 가게 이름)
+    async function nameOffIb(item) {
+        if (!await saveIbFields(item.id)) return;
+        delete ibKeep[item.id];
+        const { status, data } = await post('/api/ledger/rule', { action: 'name_off', id: item.id, off: true });
+        if (status !== 200) { $('inbox-msg').textContent = msgOf(data); return; }
+        const f = ibField(item.id, 'merchant');
+        if (f) f.value = item.original;
+        applyInbox(data);
+        const key = data.key;
+        showUndoMsg(`'${item.original}' 자동 추천을 껐어요 · 설정 › 가게 이름에서 다시 켤 수 있어요`, async () => {
+            const r = await post('/api/ledger/rule', { action: 'name_off', key, off: false });
+            if (r.status !== 200) { $('inbox-msg').textContent = msgOf(r.data); return; }
+            applyInbox(r.data);
+        });
+    }
     // 칸을 벗어나면(또는 날짜를 고르면) 바로 저장
     $('inbox').addEventListener('change', e => {
         if (!e.target.dataset || !e.target.dataset.f) return;
@@ -2214,17 +2234,34 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     function renderNames() {
         const gs = st.names || [];
         $('row-names').textContent = gs.length || '';
-        $('names-list').innerHTML = gs.length ? gs.map((g, gi) => `<div class="nm-g">
-            <div class="nm-h"><span class="t">${esc(g.original)}</span><button type="button" class="link-btn" data-nm-all="${gi}">모두 지우기</button></div>
-            <div class="set-grp">${g.names.map((n, ni) => {
+        // 가게마다 '자동 추천' 스위치: 끄면 그 가게 알림은 이름·분류를 미리 넣지 않고 고쳐도 기억하지 않음 (기억한 이름은 흐리게 남겨 둠)
+        $('names-list').innerHTML = gs.length ? gs.map((g, gi) => `<div class="nm-g${g.off ? ' off' : ''}">
+            <div class="nm-h"><span class="t">${esc(g.original)}</span>
+                <span class="nm-sw-l" aria-hidden="true">자동 추천</span>
+                <label class="nm-sw"><input type="checkbox" role="switch" data-nm-off="${gi}"${g.off ? '' : ' checked'} aria-label="${esc(g.original)} 자동 추천"><span></span></label>
+                <button type="button" class="link-btn" data-nm-all="${gi}">모두 지우기</button></div>
+            ${g.off ? `<p class="nm-offnote">꺼 둠 · ${esc(g.original)} 알림은 이름·분류를 미리 넣지 않고, 고쳐도 기억하지 않아요. 다시 켜면 기억한 이름이 돌아와요</p>` : ''}
+            ${g.names.length ? `<div class="set-grp">${g.names.map((n, ni) => {
                 const c = n.category_id != null ? catOf(n.category_id) : null, has = c && c.id != null;
                 return `<div class="set-row rule nm"><span class="n">${esc(n.name)}${n.original ? ' <i>(원래)</i>' : ''}</span>
                     <span class="rc"${has ? ` style="color:${chipFg(c.color)}"` : ''}>${has ? `${esc(iconOf(c))} ${esc(c.name)}` : '분류 없음'}</span>
                     <span class="cnt">${n.uses}번</span>
                     <button type="button" class="x" data-nm-del="${gi}:${ni}" aria-label="'${esc(n.name)}' 지우기">✕</button></div>`;
-            }).join('')}</div></div>`).join('')
+            }).join('')}</div>` : ''}</div>`).join('')
             : '<div class="set-grp"><p class="none">아직 없어요 · 확인할 결제에서 가게 이름을 고치면 여기에 생겨요</p></div>';
     }
+    $('names-list').addEventListener('change', async e => {
+        const sw = e.target.closest('[data-nm-off]');
+        if (!sw) return;
+        const g = st.names[Number(sw.dataset.nmOff)];
+        if (!g) return;
+        $('names-msg').textContent = '';
+        sw.disabled = true;
+        const { status, data } = await post('/api/ledger/rule', { action: 'name_off', key: g.key, off: !sw.checked });
+        sw.disabled = false;
+        if (status !== 200) { sw.checked = !sw.checked; $('names-msg').textContent = msgOf(data); return; }
+        applyInbox(data); renderNames();
+    });
     $('names-list').addEventListener('click', async e => {
         const one = e.target.closest('[data-nm-del]'), all = e.target.closest('[data-nm-all]');
         if (!one && !all) return;

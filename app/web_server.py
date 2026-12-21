@@ -2504,7 +2504,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
 
     def _handle_ledger_rule(self):
-        """가게 이름 규칙 {action: add|delete, pattern, category_id, id}, 기억한 가게 이름 지우기 {action: name_delete, key, name} (로그인한 사람 누구나)"""
+        """가게 이름 규칙 {action: add|delete, pattern, category_id, id}, 기억한 가게 이름 지우기 {action: name_delete, key, name},
+        가게 이름 자동 추천 끄기·켜기 {action: name_off, key 또는 id, off} (로그인한 사람 누구나)"""
         user = self._ledger_user()
         if not user:
             return
@@ -2516,6 +2517,11 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         elif action == 'name_delete' and isinstance(b.get('key'), str) and (b.get('name') is None or isinstance(b.get('name'), str)):
             # 설정 > 가게 이름: 기억한 이름 하나(name) 또는 그 가게 통째로 지우기
             self._ledger_reply(lambda: (ledger.delete_merchant_name(b['key'], b.get('name')), {'items': ledger.inbox(user), 'names': ledger.merchant_names()})[1])
+        elif action == 'name_off' and type(b.get('off')) is bool and (isinstance(b.get('key'), str) or type(b.get('id')) is int):
+            # 가게 이름 자동 추천 끄기·켜기: 설정 > 가게 이름의 스위치 {key, off} 또는 대기함 결제의 '이 가게 자동 추천 끄기' {id, off}
+            self._ledger_reply(lambda: {'key': ledger.set_name_off(user, b['off'], key=b.get('key') if b.get('id') is None else None,
+                                                                   item_id=b.get('id')),
+                                        'items': ledger.inbox(user), 'names': ledger.merchant_names()})
         elif action in ('parse_test', 'parse_save'):
             # 설정 > 알림 읽는 법: 형식 시험해 보기·저장 {template, card, skip, sample, name, id(고칠 때), reapply}
             rid = b.get('id') if type(b.get('id')) is int else None

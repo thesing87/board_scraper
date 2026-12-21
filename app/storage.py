@@ -457,6 +457,13 @@ def _create_schema(conn):
             original    TEXT NOT NULL DEFAULT '',   -- 알림에서 읽은 원래 가게 이름 (설정 > 가게 이름의 제목)
             PRIMARY KEY (key, name)
         );
+        -- 가게 이름 자동 추천 끄기 (설정 > 가게 이름의 스위치, 대기함의 '이 가게 자동 추천 끄기'): 이 가게 글자(rule_key)의 알림은
+        -- 기억한 이름·분류를 미리 넣지 않고, 고쳐도 기억하지 않음 (네이버페이처럼 가게가 매번 다른 곳). 기억한 이름은 그대로 둠 (모두 함께 씀)
+        CREATE TABLE IF NOT EXISTS ledger_merchant_off (
+            key         TEXT PRIMARY KEY,
+            original    TEXT NOT NULL DEFAULT '',   -- 알림에서 읽은 원래 가게 이름 (설정 > 가게 이름의 제목)
+            created_at  TEXT NOT NULL
+        );
         DROP TABLE IF EXISTS ledger_ai_guess;
         -- 알림 읽는 법 (설정 > 알림 읽는 법): 카드사 알림 형식을 사람이 정함. 기본 읽기(ledger_parse.py)보다 먼저 (모두 함께 씀).
         -- template: 본보기 알림에서 금액 등을 {금액}·{가게}·{날짜}·{시각}·{카드}·{*}로 바꾼 글, skip: 결제 알림이 아니라 넘김
