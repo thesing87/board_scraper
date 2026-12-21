@@ -33,6 +33,11 @@ w = kp.analyze(y)
 assert not any(w[int(1.05 / kp.STEP):int(2.5 / kp.STEP)]), w[20:50]
 assert w[int(3.0 / kp.STEP)] == 690
 assert kp.analyze(np.zeros(100)) == []
+# 0.15초 끊긴 같은 음은 이어 줌, 0.15초 끊긴 먼 음(반음 2개 넘게)이나 0.5초 끊긴 곳은 그대로
+z = kp.analyze(np.concatenate([tone(440, 1), np.zeros(int(R * .15)), tone(440, 1), np.zeros(int(R * .15)), tone(523.25, 1), np.zeros(R // 2), tone(523.25, 1)]))
+gaps = lambda u: [i for i in range(1, len(u) - 1) if not u[i] and u[i - 1]]
+assert len(gaps(z)) == 2, (gaps(z), z)
+assert all(x == 690 for x in z[int(.5 / kp.STEP):int(1.6 / kp.STEP)]), z[10:32]
 # 음 이름 · 음역 요약 (드물게 튄 음은 빼고, 2초 안 되면 없음)
 assert [kp.note_name(m) for m in (60, 69, 61, 47, 81)] == ['도4', '라4', '도#4', '시2', '라5']
 assert kp.summary([640] * 30 + [690] * 50 + [600] * 20 + [900]) == {'lo': '도4', 'hi': '라4', 'top': '라4', 'lo_m': 60, 'hi_m': 69}
@@ -122,6 +127,10 @@ finally:
     kp.compute = real
 assert done == [(karaoke.audio_path(sid, 'aac'), karaoke.pitch_path(sid))], done
 
+# ---- 예전 기준(ver 없음·다른 판)으로 계산한 파일은 시작 때 다시
+assert kp.stale(karaoke.pitch_path(sid)) and kp.stale('/없는/파일.json')
+kp.write(karaoke.pitch_path(sid), {'step': 0.05, 'ver': kp.VER, 'v': vals})
+assert not kp.stale(karaoke.pitch_path(sid))
 # ---- 녹음을 지우면 음정 파일도
 assert os.path.isfile(karaoke.pitch_path(sid))
 karaoke.act(me, {'action': 'delete', 'id': sid})

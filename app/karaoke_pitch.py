@@ -2,8 +2,9 @@
 
 - 계산은 NAS 뒤 작업(karaoke._pitch_loop)에서 녹음이 들어올 때 한 번. 화면은 곡 구간만 받아 그래프·지금 음·음역을 보여 줌
 - 방법: YIN (de Cheveigné & Kawahara 2002). ffmpeg로 8kHz 한 채널로 풀어 흘려 읽으며 60초씩 numpy로 계산 (메모리 적게)
-- 노래방 녹음이라 반주도 같이 들어감: 소리가 작은 곳·음이 또렷하지 않은 곳·0.2초도 안 되는 튀는 음은 '음 없음'으로 비움
-- 저장: {'step': 0.05, 'v': [음 × 10 (MIDI, 라4 = 690), 0 = 음 없음, ...]}. 실패하면 {'step', 'v': [], 'fail': true}
+- 노래방 녹음이라 반주도 같이 들어감: 소리가 작은 곳·음이 또렷하지 않은 곳·0.2초도 안 되는 튀는 음은 '음 없음'으로 비움.
+  0.2초 이하로 끊긴 곳은 앞뒤 음이 가까우면 이어 줌 (그래프 선이 잘게 끊기지 않게)
+- 저장: {'step': 0.05, 'ver': VER, 'v': [음 × 10 (MIDI, 라4 = 690), 0 = 음 없음, ...]}. 실패하면 {'step', 'ver', 'v': [], 'fail': true}
 - numpy는 계산할 때만 씀 (없으면 available()이 False → 화면은 음정 칸을 숨김). 곡 구간 자르기·음역 요약은 numpy 없이
 """
 import json
@@ -20,11 +21,14 @@ TAU_MIN = int(RATE / FMAX)
 TAU_MAX = int(RATE / FMIN) + 1
 FRAME = W + TAU_MAX         # 한 칸에 필요한 표본
 THRESH = 0.15               # YIN 문턱: 이보다 작은 첫 골짜기
-CLEAR = 0.22                # 고른 골짜기가 이보다 깊어야 '음이 또렷함'
+CLEAR = 0.4                 # 고른 골짜기가 이보다 깊어야 '음이 또렷함' (반주가 섞인 노래방 녹음 42번으로 맞춤: 0.22면 15%만 잡혀 선이 끊김)
 QUIET = 0.12                # 녹음에서 큰 소리(상위 5%)의 이만큼도 안 되면 '조용함'
 MIN_RUN = 4                 # 이만큼(0.2초) 안 이어지는 음은 튄 것으로 봄
+GAP = 4                     # 이만큼(0.2초) 이하로 끊긴 곳은 앞뒤 음이 GAP_JUMP 안이면 이어 줌
+GAP_JUMP = 15               # 반음 1.5개 (음 × 10)
 CHUNK = 1200                # 한 번에 계산하는 칸 수 (60초)
 SUMMARY_MIN = 40            # 음역 요약에 필요한 음 칸 (2초)
+VER = 2                     # 계산 기준을 바꾸면 올림 → 웹서버 시작 때 다른 판으로 계산한 파일은 다시 계산
 
 NAMES = ['도', '도#', '레', '레#', '미', '파', '파#', '솔', '솔#', '라', '라#', '시']
 
@@ -106,6 +110,19 @@ def _clean(np, midi, clear, rms):
             for k in range(i, j):
                 out[k] = 0
         i = j
+    # 짧게 끊긴 곳 잇기 (앞뒤 음 사이를 곧게)
+    i = 0
+    while i < n:
+        if out[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and not out[j]:
+            j += 1
+        if i > 0 and j < n and j - i <= GAP and abs(out[j] - out[i - 1]) <= GAP_JUMP:
+            for k in range(i, j):
+                out[k] = round(out[i - 1] + (out[j] - out[i - 1]) * (k - i + 1) / (j - i + 1))
+        i = j
     return out
 
 
@@ -143,7 +160,7 @@ def compute(ffmpeg, src, dst):
         proc.stdout.close()
         proc.wait(timeout=60)
     v = _clean(np, *(np.concatenate(p) for p in zip(*got))) if got else []
-    write(dst, {'step': STEP, 'v': v} if proc.returncode == 0 else {'step': STEP, 'v': [], 'fail': True})
+    write(dst, {'step': STEP, 'ver': VER, 'v': v} if proc.returncode == 0 else {'step': STEP, 'ver': VER, 'v': [], 'fail': True})
     return len(v)
 
 
@@ -151,6 +168,12 @@ def write(dst, data):
     with open(dst + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(data, f, separators=(',', ':'))
     os.replace(dst + '.tmp', dst)
+
+
+def stale(path):
+    """아직 없거나 다른 계산 기준(VER)으로 만든 파일이면 True"""
+    data = read(path)
+    return not data or data.get('ver') != VER
 
 
 def read(path):

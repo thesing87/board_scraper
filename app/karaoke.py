@@ -708,13 +708,14 @@ def start():
                 with _db() as conn:
                     for r in conn.execute("SELECT id FROM karaoke_sessions WHERE kind = 'app' AND status = 'ready'"):
                         _queue_work(r['id'], 'export')
-            # 음정을 아직 계산하지 않은 녹음·폴더 곡 (이 기능 전에 받은 것)
+            # 음정을 아직 계산하지 않았거나 예전 기준으로 계산한 녹음·폴더 곡
+            import karaoke_pitch
             with _db() as conn:
                 todo = [('session', r['id']) for r in conn.execute("SELECT id FROM karaoke_sessions WHERE kind = 'app' AND status = 'ready' ORDER BY id DESC")
-                        if not os.path.isfile(pitch_path(r['id']))]
+                        if karaoke_pitch.stale(pitch_path(r['id']))]
                 todo += [('song', r['id']) for r in conn.execute("SELECT g.id FROM karaoke_songs g JOIN karaoke_sessions s ON s.id = g.session_id "
                                                                     "WHERE s.kind = 'folder' AND g.file != '' ORDER BY g.id DESC")
-                         if not os.path.isfile(song_pitch_path(r['id']))]
+                         if karaoke_pitch.stale(song_pitch_path(r['id']))]
             for kind, num in todo:
                 _queue_pitch(num, kind)
         except Exception as e:
