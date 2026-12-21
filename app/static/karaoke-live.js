@@ -4,6 +4,11 @@
 //   → 봉우리 6개 중 '세기 − 바로 앞 음에서 뛴 만큼 벌점'이 가장 큰 것 (녹음 전체 비터비 대신 한 칸씩)
 //     뒤를 못 보므로 벌점은 작게(반음 2개까지), 쉬고 나면 앞 음을 잊고, 벌점 없이 가장 센 음이 0.15초 넘게 다르면 그쪽으로
 //     (안 그러면 쉼 없이 라3→미4→라3으로 갈 때 라3의 배음 자리인 미4에 붙잡혔음)
+//   · 아래 음 확인(1.69부터): 봉우리마다 한 옥타브 아래(f/2)·옥타브+5도 아래(f/3) 음의 '새 배음 자리'(그 봉우리의 배음이 아닌 곳,
+//     f/2면 홀수 배, f/3이면 3의 배수가 아닌 배, 2.5kHz 아래) 중 60% 이상에서 바로 옆 반 칸 사이 자리보다 SUB_TH배 넘게 센 소리가 있고
+//     아래 음의 배음 합도 SUB_SAL배 넘으면 아래 음으로 바꿈 (세기는 원래 봉우리 것). 자리마다 세는 것은 음이 바뀌는 순간 두 음이 겹친 칸
+//     (라3+미4는 라2의 배음처럼 보임)을 아래 음으로 읽지 않으려고 — 센 자리 몇 개만으로는 안 바꿈. 배음을 8개까지만 세니 2~3kHz가 센 목소리(휴대폰 마이크·노래 소리)에서는
+//     배음이 더 높이까지 닿는 한 옥타브 위(도3 → 도4)나 옥타브+5도 위가 이겼음. 맨 아래 솔2도 이걸로 잡힘 (끝 칸은 봉우리가 못 됨)
 //   · 목소리 있음: 배음 합을 그 칸 소리 전체 세기로 나눈 '또렷함'으로 (소리 크기와 무관하게, 시작은 높게·유지는 낮게)
 //   · 이어서 두 칸(0.1초) 안 되는 음은 안 보여 주고, 5칸 가운데값으로 튐을 누름
 //   · 방 소음 문턱(음정 연습만, LivePitch({ gate: true })): 목소리로 안 읽은 칸의 소리 크기로 방의 바탕 소리를 계속 재고
@@ -24,6 +29,7 @@
     const CLEAR_ON = 1.6, CLEAR_OFF = 1.25;   // 또렷함 시작·유지 기준 (시험: 목소리 12~20, 큰 잡음 섞인 목소리 2.7, 흰 잡음 0.8~1)
     const MIN_RMS = 0.003;                     // 이보다 작은 소리는 조용함 (-50dB)
     const MIN_RUN = 2;
+    const SUB_STEPS = [120, 190], SUB_Q = 11, SUB_FMAX = 2500, SUB_TH = 2, SUB_SAL = 0.6;   // 아래 음 확인: 한 옥타브·옥타브+5도 아래(칸), 볼 배음 수·높이, 기준
     const GATE_ON = 8, GATE_OFF = 5, GATE_MAX = 0.05, FLOOR_START = 6;   // 방 소음 문턱: 바탕 소리보다 이만큼(dB) 커야 목소리 (시작·유지)
     const FLOOR_DOWN = 0.08, FLOOR_UP = 0.04, FLOOR_VOICED = 0.15, GLIDE = 0.6;   // 0.05초마다 바탕 소리를 따라가는 몫 (목소리 칸: 음이 최근 0.3초 평균에서 GLIDE 반음 넘게 벗어날 때만 dB로 이만큼까지, 비브라토는 안 벗어남)
 
@@ -69,6 +75,23 @@
         const recent = [];   // 가운데값용 최근 음
         let floorDb = NaN, nFloor = 0;   // 방의 바탕 소리 (dB, 문턱을 쓸 때만)
         const raws = [];   // 최근 음 (문턱용, 쉬면 비움)
+        // 아래 음 확인: 봉우리 i의 한 옥타브 아래·옥타브+5도 아래 음의 새 배음 자리에 뚜렷한 소리가 있으면 그 음 (없으면 i)
+        function lower(i) {
+            for (let s = 0; s < SUB_STEPS.length; s++) {
+                const j = i - SUB_STEPS[s];
+                if (j < 0) continue;
+                const fl = f0[j], div = s + 2;
+                let hit = 0, cnt = 0;
+                for (let q = 1; q <= SUB_Q && q * fl < SUB_FMAX; q++) {
+                    if (q % div === 0) continue;
+                    const b = Math.floor(q * fl / perBin), bh = Math.floor((q + 0.5) * fl / perBin);
+                    cnt++;
+                    if (Math.max(mag[b], mag[b + 1]) > SUB_TH * Math.max(mag[bh], mag[bh + 1])) hit++;
+                }
+                if (cnt && hit * 5 >= cnt * 3 && sal[j] > SUB_SAL * sal[i]) return j;   // 60% 이상
+            }
+            return i;
+        }
         function room(db, voiced, moved) {
             if (floorDb !== floorDb) floorDb = db;
             if (nFloor < FLOOR_START) floorDb += 0.5 * (db - floorDb);
@@ -115,15 +138,18 @@
                 }
             }
             if (!peaks.length) { if (gate) room(db, false); raws.length = 0; return rest(rms, 0); }
-            let best = -1, bestScore = -Infinity, top1 = peaks[0];
-            for (const i of peaks) {
-                if (sal[i] > sal[top1]) top1 = i;
-                const s = Math.log(Math.max(sal[i], 1e-3)) - (prev === prev ? JUMP * Math.min(Math.abs(grid[i] - prev), JUMP_CAP) : 0);
-                if (s > bestScore) { bestScore = s; best = i; }
+            const val = peaks.map(i => sal[i]);   // 세기는 원래 봉우리 것 (아래 음으로 바꿔도)
+            for (let p = 0; p < peaks.length; p++) peaks[p] = lower(peaks[p]);
+            let bp = 0, bestScore = -Infinity, tp = 0;
+            for (let p = 0; p < peaks.length; p++) {
+                if (val[p] > val[tp]) tp = p;
+                const s = Math.log(Math.max(val[p], 1e-3)) - (prev === prev ? JUMP * Math.min(Math.abs(grid[peaks[p]] - prev), JUMP_CAP) : 0);
+                if (s > bestScore) { bestScore = s; bp = p; }
             }
-            if (best !== top1 && Math.abs(grid[best] - grid[top1]) > 0.5) { if (++stuck >= STUCK) { best = top1; stuck = 0; recent.length = 0; } }
+            if (peaks[bp] !== peaks[tp] && Math.abs(grid[peaks[bp]] - grid[peaks[tp]]) > 0.5) { if (++stuck >= STUCK) { bp = tp; stuck = 0; recent.length = 0; } }
             else stuck = 0;
-            const clear = band > 0 ? sal[best] / (band * wsum) : 0;
+            const best = peaks[bp];
+            const clear = band > 0 ? val[bp] / (band * wsum) : 0;
             on = clear >= (on ? CLEAR_OFF : CLEAR_ON);
             if (!on) { if (gate) room(db, false); raws.length = 0; return rest(rms, clear); }
             // 봉우리 꼭대기를 포물선으로 (10센트 칸 사이)

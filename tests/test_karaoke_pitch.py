@@ -54,7 +54,29 @@ assert o[30:36] == [500] * 6
 o = [620] * 3 + [500] * 6                           # 옆 덩어리가 더 짧으면 그쪽을 믿지 않음
 kp._octave(o)
 assert o[3:] == [500] * 6
-assert kp.VER == 5
+assert kp.VER == 6
+
+
+# 2~3kHz가 센 목소리 (휴대폰 마이크·노래 소리: 기본음·홀수 배음이 약함, 저음 손실) — 배음 8개만 세면 한 옥타브 위가 이겼음 (판 6: 아래 음 확인)
+def bright(m, sec, seed=0):
+    r = np.random.default_rng(seed)
+    t = np.arange(int(R * sec)) / R
+    f0 = 440 * 2 ** ((m - 69) / 12)
+    ph = np.cumsum(2 * np.pi * f0 * 2 ** (0.3 * np.sin(2 * np.pi * 5.5 * t) / 12) / R)
+    out = 0
+    for h in range(1, int(7800 / f0)):
+        f = h * f0
+        a = (f / 500) ** -0.8 if f > 500 else 1.0
+        a *= (1 + 6 * np.exp(-((f - 2800) / 900) ** 2)) * (f / 200) ** 2 / np.sqrt(1 + (f / 200) ** 4)
+        a *= .3 if h == 1 else .25 if h % 2 else 1
+        out = out + a * np.sin(h * ph + r.uniform(0, 6))
+    return .1 * out / np.sqrt(np.mean(out ** 2))
+
+
+for m in (45, 48, 52, 55):   # 라2 · 도3 · 미3 · 솔3
+    b = kp.analyze(np.concatenate([bright(m, 2), np.zeros(R // 2)]) + rng.normal(0, .002, int(R * 2.5)))
+    got = [q for q in b[5:35] if q]
+    assert len(got) > 25 and all(abs(q - m * 10) <= 3 for q in got), (m, sorted(set(got)))
 # 음 이름 · 음역 요약 (드물게 튄 음은 빼고, 2초 안 되면 없음)
 assert [kp.note_name(m) for m in (60, 69, 61, 47, 81)] == ['도4', '라4', '도#4', '시2', '라5']
 assert kp.summary([640] * 30 + [690] * 50 + [600] * 20 + [900]) == {'lo': '도4', 'hi': '라4', 'top': '라4', 'lo_m': 60, 'hi_m': 69}

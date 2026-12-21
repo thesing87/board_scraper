@@ -3,6 +3,8 @@
 · 멀리서 나는 말소리(TV)만 있으면 → 문턱 없을 땐 음으로 읽지만 문턱이 있으면 안 읽음
 · 그 위에서 가까이 부르면 → 바로 읽음 · 조용한 방의 작은 목소리도 읽음 · 처음부터 부르고 있었어도 숨 한 번 쉰 뒤엔 읽음
 · 말소리 위에서 12초 끄는 음(비브라토)도 안 끊김 · 도중에 켠 TV 말소리는 몇 초 뒤엔 안 읽음
+· 2~3kHz가 센 목소리(기본음·홀수 배음 약함)의 라2·도3·미3·솔3을 한 옥타브 위로 안 읽음 (1.69부터 아래 음 확인)
+· 음이 바뀌는 순간 두 음이 겹친 칸(라3+미4는 라2의 배음처럼 보임)을 한 옥타브 아래로 안 읽음
 · 웹과 앱의 계산 결과가 같음 (문턱 있을 때·없을 때)
 node나 javac가 없으면 그쪽은 건너뜀 (둘 다 없으면 실패)"""
 import os, sys
@@ -44,6 +46,32 @@ def noise(sec, amp):
     return rng.uniform(-amp, amp, int(RATE * sec))
 
 
+def bright(m, sec, seed=0):
+    """2~3kHz가 센 목소리 (휴대폰 마이크·노래 소리: 기본음·홀수 배음이 약하고 저음 손실, 비브라토 ±0.3반음)"""
+    r = np.random.default_rng(seed)
+    tt = t(sec)
+    f0 = 440 * 2 ** ((m - 69) / 12)
+    ph = np.cumsum(2 * np.pi * f0 * 2 ** (0.3 * np.sin(2 * np.pi * 5.5 * tt) / 12) / RATE)
+    out = 0
+    for h in range(1, int(7800 / f0)):
+        f = h * f0
+        a = (f / 500) ** -0.8 if f > 500 else 1.0
+        a *= (1 + 6 * np.exp(-((f - 2800) / 900) ** 2)) * (f / 200) ** 2 / np.sqrt(1 + (f / 200) ** 4)
+        a *= .3 if h == 1 else .25 if h % 2 else 1
+        out = out + a * np.sin(h * ph + r.uniform(0, 6))
+    return .05 * out / np.sqrt(np.mean(out ** 2))
+
+
+def overlap(notes, sec=2.0, over=0.3, amp=0.04):
+    """음마다 sec초, 앞뒤 음과 over초씩 겹쳐 이어 부름 (겹치는 동안 한쪽은 작아지고 한쪽은 커짐)"""
+    n, o = int(RATE * sec), int(RATE * over)
+    out = np.zeros(n * len(notes) - o * (len(notes) - 1))
+    fade = np.minimum(1, np.minimum(np.arange(n) / o, (n - np.arange(n)) / o))
+    for k, m in enumerate(notes):
+        out[k * (n - o):k * (n - o) + n] += voice(sec, m, amp) * fade
+    return out
+
+
 def cat(*parts):
     return np.concatenate(parts).astype(np.float32)
 
@@ -61,6 +89,10 @@ CASES = {
     'long_vibrato': cat(speech(1, 0.015) + noise(1, 0.002), voice(12, 62, 0.05, 0.5) + speech(12, 0.015, 1) + noise(12, 0.002)),
     # 조용하다가 2초에 TV 말소리가 켜짐
     'tv_turns_on': cat(noise(2, 0.0005), speech(14, 0.02) + noise(14, 0.0005)),
+    # 2~3kHz가 센 목소리: 1초 조용 → 라2 · 도3 · 미3 · 솔3 2초씩 (사이 0.4초 숨)
+    # 음이 바뀌는 순간 두 음이 0.3초 겹침 (울림·이어 부르기): 1초 조용 → 라3 · 미4 · 라3 · 레4 2초씩
+    'overlap': cat(noise(1, 0.0005), overlap((57, 64, 57, 62)) + noise(7.1, 0.0005)),
+    'bright': cat(noise(1, 0.0005), *[q for m in (45, 48, 52, 55) for q in (bright(m, 2) + noise(2, 0.0005), noise(0.4, 0.0005))]),
 }
 
 tmp = tempfile.mkdtemp()
@@ -167,6 +199,18 @@ for who, res in results.items():
     assert voiced(g('long_vibrato'), 11, 13) > 0.95, (who, voiced(g('long_vibrato'), 11, 13))
     # 도중에 켠 TV: 처음 몇 초는 읽혀도 10초 안에는 바탕 소리가 됨
     assert voiced(g('tv_turns_on'), 12, 16) < 0.03, (who, voiced(g('tv_turns_on'), 12, 16))
+    # 두 음이 겹친 칸을 한 옥타브(또는 옥타브+5도) 아래로 안 읽음 · 음마다 가운데는 맞게
+    for r in (old('overlap'), g('overlap')):
+        low = [m for m in span(r, 1, 8.1) if m is not None and m < 56]
+        assert not low, (who, low[:8])
+        for k, m in enumerate((57, 64, 57, 62)):
+            a = 1 + k * 1.7
+            assert correct(r, a + 0.5, a + 1.7, m) > 0.9, (who, m, correct(r, a + 0.5, a + 1.7, m))
+    # 2~3kHz가 센 목소리를 한 옥타브 위로 안 읽음 (문턱 있을 때·없을 때)
+    for k, m in enumerate((45, 48, 52, 55)):
+        a = 1 + k * 2.4
+        for r in (old('bright'), g('bright')):
+            assert correct(r, a + 0.4, a + 2, m) > 0.9, (who, m, correct(r, a + 0.4, a + 2, m), [x for x in span(r, a + 0.4, a + 2)][:8])
 
 # 웹과 앱이 같은 계산
 if len(results) == 2:

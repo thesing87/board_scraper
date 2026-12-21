@@ -5,6 +5,10 @@
   그래서 소리 그림(스펙트럼)에서 '배음을 가장 크게 모으는 음'을 찾음 (배음 합치기, harmonic summation):
   · ffmpeg로 16kHz 한 채널로 풀어 흘려 읽으며 30초씩: 0.128초 창 FFT → 세기를 제곱근으로 줄이고(큰 소리가 다 가져가지 않게)
     200Hz 아래(반주 베이스)는 줄여 둠 → 솔2~도6 후보마다 1~8배 배음 세기 합 (사이 자리에 소리가 있으면 뺌: 한 옥타브 아래로 잘못 잡지 않게)
+  · 아래 음 확인 (판 6): 봉우리마다 한 옥타브 아래(f/2)·옥타브+5도 아래(f/3) 음의 '새 배음 자리'(그 봉우리의 배음이 아닌 곳, 2.5kHz 아래)
+    중 60% 이상에서 반 칸 사이 자리보다 SUB_TH배 넘게 센 소리가 있고 아래 음의 배음 합도 SUB_SAL배 넘으면 아래 음으로 바꿈 (세기는 원래 봉우리 것).
+    자리마다 세는 것은 음이 바뀌는 순간 두 음이 겹친 칸(라3+미4는 라2의 배음처럼 보임)을 아래 음으로 읽지 않으려고.
+    배음을 8개까지만 세니 2~3kHz가 센 목소리에서 배음이 더 높이까지 닿는 한 옥타브 위(도3 → 도4)·옥타브+5도 위가 이겼음 (음정 연습과 같은 계산)
   · 칸마다 봉우리 6개 → 녹음 전체를 비터비로 이음 (음이 뛰면 벌점, 반음 4개부터는 같음: 반주로 잠깐 건너가지 않게)
   · 목소리 있음: 고른 음의 배음 세기가 녹음의 큰 쪽(상위 10%)의 ON배를 넘으면 시작, OFF배 아래로 내려가면 끝 (녹음 크기와 무관하게)
   · 소리가 작은 곳·0.2초도 안 되는 튀는 음은 비우고, 0.3초 이하로 끊긴 곳은 앞뒤 음이 가까우면 이어 줌
@@ -30,6 +34,9 @@ LOWCUT = 200                # 이 아래(반주 베이스)는 줄여서 셈 (100
 PEAKS = 6                   # 칸마다 남기는 후보 수
 JUMP = 0.35                 # 비터비 벌점 (반음 하나 뛸 때, 로그 세기 단위)
 JUMP_CAP = 4                # 반음 이만큼 넘게 뛰어도 벌점은 같음 (진짜로 멀리 뛰는 음을 한 옥타브 아래로 붙잡지 않게)
+SUB_STEPS = (120, 190)      # 아래 음 확인: 한 옥타브·옥타브+5도 아래 (칸)
+SUB_Q, SUB_FMAX = 11, 2500  # 볼 배음 수·높이 (Hz)
+SUB_TH, SUB_SAL = 2, 0.6    # 새 배음 자리 60% 이상이 반 칸 사이 자리의 이만큼 넘게 세고, 아래 음 배음 합이 원래의 이만큼 넘으면
 ON, OFF = 0.5, 0.30         # 목소리 시작·유지: 녹음 상위 10% 배음 세기의 이만큼
                             # (유지 0.38 → 0.30: 노래방 녹음 3개에서 끊긴 칸의 대부분이 0.31~0.42라 1초 이하 끊김이 절반 이하로)
 QUIET = 0.12                # 녹음에서 큰 소리(상위 5%)의 이만큼도 안 되면 '조용함'
@@ -39,7 +46,7 @@ GAP_JUMP = 15               # 반음 1.5개 (음 × 10)
 OCT_RUN = 20                # 이만큼(1초) 이하 덩어리가 옆 음과 한 옥타브(반음 11~13개) 차이면 옥타브 옮김
 CHUNK = 600                 # 한 번에 계산하는 칸 수 (30초)
 SUMMARY_MIN = 40            # 음역 요약에 필요한 음 칸 (2초)
-VER = 5                     # 계산 방법·기준을 바꾸면 올림 → 웹서버 시작 때 다른 판으로 계산한 파일은 다시 계산
+VER = 6                     # 계산 방법·기준을 바꾸면 올림 → 웹서버 시작 때 다른 판으로 계산한 파일은 다시 계산
 
 NAMES = ['도', '도#', '레', '레#', '미', '파', '파#', '솔', '솔#', '라', '라#', '시']
 
@@ -67,7 +74,32 @@ def _setup(np):
     weight = (np.clip((fq - LOWCUT / 2) / (LOWCUT / 2), 0, 1) * (fq < 5000)).astype(np.float32)
     per_bin = RATE / PAD
     harm = [(np.floor(f0 * h / per_bin).astype(int), np.floor(f0 * (h - 0.5) / per_bin).astype(int)) for h in range(1, HARM + 1)]
-    return {'grid': grid, 'weight': weight, 'harm': harm, 'win': np.hanning(N).astype(np.float32)}
+    # 아래 음 확인: 칸마다 새 배음 자리·반 칸 사이 자리의 FFT 칸 (SUB_Q × 칸)과 쓸지 여부 (f/2면 홀수 배, f/3이면 3의 배수 아닌 배)
+    sub = []
+    q = np.arange(1, SUB_Q + 1)[:, None]
+    for div in (2, 3):
+        use = (q % div != 0) & (q * f0[None, :] < SUB_FMAX)
+        sub.append((np.floor(q * f0 / per_bin).astype(int), np.floor((q + 0.5) * f0 / per_bin).astype(int), use))
+    return {'grid': grid, 'weight': weight, 'harm': harm, 'sub': sub, 'win': np.hanning(N).astype(np.float32)}
+
+
+def _lower(np, k, mag, sal, idx, val):
+    """봉우리 칸 번호(n×PEAKS) → 아래 음 확인을 거친 칸 번호 (아래 음이 아니면 그대로)"""
+    rows = np.arange(len(idx))[:, None]
+    out = idx.astype(int)
+    done = ~np.isfinite(val)
+    for step, (pb, hb, use) in zip(SUB_STEPS, k['sub']):
+        j = out - step
+        ok = ~done & (j >= 0)
+        jj = np.where(ok, j, 0)
+        r = rows[None]
+        b, h, u = pb[:, jj], hb[:, jj], use[:, jj]       # SUB_Q × n × PEAKS
+        strong = np.maximum(mag[r, b], mag[r, b + 1]) > SUB_TH * np.maximum(mag[r, h], mag[r, h + 1])
+        cnt = u.sum(axis=0)
+        hit = ok & (cnt > 0) & ((strong & u).sum(axis=0) * 5 >= cnt * 3) & (sal[rows, jj] > SUB_SAL * sal[rows, out])
+        out = np.where(hit, j, out)
+        done |= hit
+    return out
 
 
 def _frames(np, x, n, k):
@@ -89,7 +121,7 @@ def _frames(np, x, n, k):
     peak[:, 1:-1] = np.where(inner, sal[:, 1:-1], -np.inf)
     idx = np.argpartition(-peak, PEAKS - 1, axis=1)[:, :PEAKS]
     val = np.take_along_axis(peak, idx, axis=1)
-    return idx.astype(np.int16), val, rms
+    return _lower(np, k, mag, sal, idx, val).astype(np.int16), val, rms
 
 
 def _viterbi(np, idx, val, grid):

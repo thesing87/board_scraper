@@ -5,6 +5,9 @@ package kr.home.ledgernotify;
  * 웹의 음정 연습(app/static/karaoke-live.js의 LivePitch)과 같은 계산을 자바로 옮긴 것 — 숫자를 바꾸면 둘 다 바꿀 것:
  * 16kHz 0.128초 창 FFT → 세기 제곱근 · 200Hz 아래(반주 베이스) 줄임 → 솔2~도6 후보(반음당 10칸)마다 1~8배 배음 합(반 배음 자리는 뺌)
  * → 봉우리 6개 중 '세기 − 앞 음에서 뛴 만큼 벌점(반음 2개까지)'이 가장 큰 것, 가장 센 음이 0.15초 넘게 다르면 그쪽으로.
+ * 아래 음 확인(1.69부터): 봉우리마다 한 옥타브 아래(f/2)·옥타브+5도 아래(f/3) 음의 새 배음 자리(2.5kHz 아래) 중 60% 이상에서
+ * 반 칸 사이 자리보다 2배 넘게 센 소리가 있고 아래 음의 배음 합도 0.6배 넘으면 아래 음으로 (2~3kHz가 센 목소리에서 도3을 도4로 읽던 것).
+ * 자리마다 세는 것은 음이 바뀌는 순간 두 음이 겹친 칸(라3+미4는 라2의 배음처럼 보임)을 아래 음으로 읽지 않으려고.
  * 목소리 있음은 배음 합 ÷ 소리 전체 세기(또렷함)로, 두 칸 안 되는 음은 안 보이고 5칸 가운데값으로 튐을 누름.
  * 방 소음 문턱(1.68부터, 음정 연습만 new LivePitch(true)): 목소리로 안 읽은 칸의 소리 크기로 방의 바탕 소리를 재고
  * 그보다 8dB(이어 부를 때 5dB) 넘게 큰 소리만 음으로 읽음 (멀리 있는 TV·말소리 안 읽음). 녹음 중 지금 음(KaraokePcm)은 문턱 없음.
@@ -16,15 +19,21 @@ final class LivePitch {
     // 방 소음 문턱 (웹과 같은 숫자): 바탕 소리보다 이만큼(dB) 커야 목소리 (시작·유지) · 문턱 상한 · 처음 재기만 하는 칸 수
     private static final double GATE_ON = 8, GATE_OFF = 5, GATE_MAX = 0.05, FLOOR_DOWN = 0.08, FLOOR_UP = 0.04, FLOOR_VOICED = 0.15, GLIDE = 0.6;
     private static final int FLOOR_START = 6, RAWS = 6;
+    // 아래 음 확인 (웹과 같은 숫자): 한 옥타브·옥타브+5도 아래(칸) · 볼 배음 수·높이 · 기준
+    private static final int[] SUB_STEPS = {120, 190};
+    private static final int SUB_Q = 11;
+    private static final double SUB_FMAX = 2500, SUB_TH = 2, SUB_SAL = 0.6;
 
     private final int G = (HI - LO) * RES + 1, nb = PAD / 2 + 1, top = nb - 2;
-    private final double[] grid = new double[G], weight = new double[nb], win = new double[N];
+    private final double[] grid = new double[G], f0 = new double[G], weight = new double[nb], win = new double[N];
     private final int[][] hb = new int[HARM][G], hi = new int[HARM][G];
     private final double[] re = new double[PAD], im = new double[PAD], mag = new double[nb], sal = new double[G];
     private final double[] cos = new double[PAD / 2], sin = new double[PAD / 2];
     private final int[] rev = new int[PAD];
     private final double wsum;
     private final int[] peaks = new int[PEAKS];
+    private final double[] val = new double[PEAKS];
+    private final double perBin = (double) RATE / PAD;
     private final double[] recent = new double[5], sorted = new double[5];
     private int nRecent, run, stuck;
     private double prev = Double.NaN;
@@ -41,17 +50,18 @@ final class LivePitch {
     /** gate: 방 소음 문턱 (음정 연습) */
     LivePitch(boolean gate) {
         this.gate = gate;
-        double perBin = (double) RATE / PAD;
-        for (int i = 0; i < G; i++) grid[i] = LO + (double) i / RES;
+        for (int i = 0; i < G; i++) {
+            grid[i] = LO + (double) i / RES;
+            f0[i] = 440 * Math.pow(2, (grid[i] - 69) / 12);
+        }
         for (int b = 0; b < nb; b++) {
             double f = b * perBin;
             weight[b] = f < 5000 ? Math.min(1, Math.max(0, (f - LOWCUT / 2) / (LOWCUT / 2))) : 0;
         }
         for (int h = 1; h <= HARM; h++) {
             for (int i = 0; i < G; i++) {
-                double f0 = 440 * Math.pow(2, (grid[i] - 69) / 12);
-                hb[h - 1][i] = (int) Math.floor(f0 * h / perBin);
-                hi[h - 1][i] = (int) Math.floor(f0 * (h - 0.5) / perBin);
+                hb[h - 1][i] = (int) Math.floor(f0[i] * h / perBin);
+                hi[h - 1][i] = (int) Math.floor(f0[i] * (h - 0.5) / perBin);
             }
         }
         double w = 0;
@@ -88,6 +98,24 @@ final class LivePitch {
                 }
             }
         }
+    }
+
+    /** 아래 음 확인: 봉우리 i의 한 옥타브 아래·옥타브+5도 아래 음의 새 배음 자리에 뚜렷한 소리가 있으면 그 음 (없으면 i) */
+    private int lower(int i) {
+        for (int s = 0; s < SUB_STEPS.length; s++) {
+            int j = i - SUB_STEPS[s];
+            if (j < 0) continue;
+            double fl = f0[j];
+            int div = s + 2, hit = 0, cnt = 0;
+            for (int q = 1; q <= SUB_Q && q * fl < SUB_FMAX; q++) {
+                if (q % div == 0) continue;
+                int b = (int) Math.floor(q * fl / perBin), bh = (int) Math.floor((q + 0.5) * fl / perBin);
+                cnt++;
+                if (Math.max(mag[b], mag[b + 1]) > SUB_TH * Math.max(mag[bh], mag[bh + 1])) hit++;
+            }
+            if (cnt > 0 && hit * 5 >= cnt * 3 && sal[j] > SUB_SAL * sal[i]) return j;   // 60% 이상
+        }
+        return i;
     }
 
     private void room(double db, boolean voiced, boolean moved) {
@@ -148,18 +176,19 @@ final class LivePitch {
             }
         }
         if (np == 0) return quiet(db);
-        int best = -1, top1 = peaks[0];
+        for (int p = 0; p < np; p++) { val[p] = sal[peaks[p]]; peaks[p] = lower(peaks[p]); }   // 세기는 원래 봉우리 것
+        int bp = 0, tp = 0;
         double bestScore = Double.NEGATIVE_INFINITY;
         for (int p = 0; p < np; p++) {
-            int i = peaks[p];
-            if (sal[i] > sal[top1]) top1 = i;
-            double s = Math.log(Math.max(sal[i], 1e-3)) - (prev == prev ? JUMP * Math.min(Math.abs(grid[i] - prev), JUMP_CAP) : 0);
-            if (s > bestScore) { bestScore = s; best = i; }
+            if (val[p] > val[tp]) tp = p;
+            double s = Math.log(Math.max(val[p], 1e-3)) - (prev == prev ? JUMP * Math.min(Math.abs(grid[peaks[p]] - prev), JUMP_CAP) : 0);
+            if (s > bestScore) { bestScore = s; bp = p; }
         }
-        if (best != top1 && Math.abs(grid[best] - grid[top1]) > 0.5) {
-            if (++stuck >= STUCK) { best = top1; stuck = 0; nRecent = 0; }
+        if (peaks[bp] != peaks[tp] && Math.abs(grid[peaks[bp]] - grid[peaks[tp]]) > 0.5) {
+            if (++stuck >= STUCK) { bp = tp; stuck = 0; nRecent = 0; }
         } else stuck = 0;
-        double clear = band > 0 ? sal[best] / (band * wsum) : 0;
+        int best = peaks[bp];
+        double clear = band > 0 ? val[bp] / (band * wsum) : 0;
         on = clear >= (on ? CLEAR_OFF : CLEAR_ON);
         if (!on) return quiet(db);
         double m = grid[best];
