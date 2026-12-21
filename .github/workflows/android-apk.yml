@@ -1,0 +1,129 @@
+# YeYe홈 앱(android/ledger-notify) 자동 빌드
+# main에 앱 코드가 합쳐지면 원래 키로 서명한 정식 APK(assembleRelease)를 만들어 결과물 'yeye-apk-<versionCode>'로 3일 동안 둠.
+# NAS의 deploy/auto_update.sh가 5분마다 확인해 서버 것보다 새 버전이면 받아서 올림(deploy/app_apk.py fetch)
+# → 휴대폰 앱이 새 버전을 받아 설치 화면을 띄움. 앱 버전(versionCode)을 올려야 휴대폰에 새로 깔림.
+#
+# 저장소 Settings > Secrets and variables > Actions에 넣어 둘 비밀값 (PC의 android/ledger-notify에 있는 것):
+#   YEYE_KEYSTORE_BASE64       서명 키 파일(.jks)을 base64로 바꾼 글
+#   YEYE_STORE_PASSWORD        keystore.properties의 storePassword
+#   YEYE_KEY_ALIAS             keystore.properties의 keyAlias
+#   YEYE_KEY_PASSWORD          keystore.properties의 keyPassword
+#   YEYE_GOOGLE_SERVICES_JSON  app/google-services.json 내용 그대로 (없으면 근무표 등 푸시 알림을 못 받는 앱이 되므로 꼭 필요)
+# 비밀값은 포크의 끌어오기 요청에는 주어지지 않고, 이 작업은 main에 올라온 것과 손으로 돌릴 때(Run workflow)만 돎.
+# 저장소가 공개라 결과물(APK)은 보관하는 3일 동안 GitHub에 로그인한 누구나 받을 수 있음 (서버 주소·비밀번호는 APK에 없음).
+name: YeYe홈 앱 빌드
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/ledger-notify/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+env:
+  # 원래 키(CN=Ledger Notify)의 인증서 SHA-256 (deploy.ps1의 $ReleaseCert, app/ledger_app.py의 RELEASE_CERT와 같음)
+  RELEASE_CERT: ddb6e2c7a013a2c3e4ee8b2b7e169eb3a74768e16a1029c1aef612222918eea8
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android/ledger-notify
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # 저장소에 gradle 래퍼가 없어 정해진 버전을 받아 씀 (AGP 8.5는 Gradle 8.7 이상)
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: 서명 키·Firebase 설정 넣기
+        env:
+          YEYE_KEYSTORE_BASE64: ${{ secrets.YEYE_KEYSTORE_BASE64 }}
+          YEYE_STORE_PASSWORD: ${{ secrets.YEYE_STORE_PASSWORD }}
+          YEYE_KEY_ALIAS: ${{ secrets.YEYE_KEY_ALIAS }}
+          YEYE_KEY_PASSWORD: ${{ secrets.YEYE_KEY_PASSWORD }}
+          YEYE_GOOGLE_SERVICES_JSON: ${{ secrets.YEYE_GOOGLE_SERVICES_JSON }}
+        run: |
+          # 비밀값이 하나라도 없으면 디버그 키로 서명한 앱이 나오므로 여기서 멈춤
+          missing=''
+          for name in YEYE_KEYSTORE_BASE64 YEYE_STORE_PASSWORD YEYE_KEY_ALIAS YEYE_KEY_PASSWORD YEYE_GOOGLE_SERVICES_JSON; do
+            if [ -z "$(printenv "$name")" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::저장소 비밀값이 없어요:$missing (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$YEYE_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf '%s' "$YEYE_GOOGLE_SERVICES_JSON" > app/google-services.json
+          # 암호에 \ 나 한글이 있어도 Properties가 그대로 읽게 바꿔 씀
+          python3 - "$RUNNER_TEMP/release.jks" <<'PY'
+          import os, sys
+          def esc(v):
+              out = []
+              for i, ch in enumerate(v):
+                  if ch == '\\': out.append('\\\\')
+                  elif ch in '\r\n\t\f': out.append({'\r': '\\r', '\n': '\\n', '\t': '\\t', '\f': '\\f'}[ch])
+                  elif ch == ' ' and i == 0: out.append('\\ ')
+                  elif ord(ch) > 126 or ord(ch) < 32: out.append('\\u%04x' % ord(ch))
+                  else: out.append(ch)
+              return ''.join(out)
+          vals = {'storeFile': sys.argv[1], 'storePassword': os.environ['YEYE_STORE_PASSWORD'],
+                  'keyAlias': os.environ['YEYE_KEY_ALIAS'].strip(), 'keyPassword': os.environ['YEYE_KEY_PASSWORD']}
+          with open('keystore.properties', 'w', encoding='ascii') as f:
+              for k, v in vals.items():
+                  f.write(f'{k}={esc(v)}\n')
+          PY
+
+      - name: 정식 APK 빌드
+        run: gradle --no-daemon --stacktrace assembleRelease
+
+      - name: 원래 키 서명·패키지·버전 확인
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          certs=$("$bt/apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: \([0-9a-f]*\).*/\1/p' | sort -u)
+          if [ "$certs" != "$RELEASE_CERT" ]; then
+            echo "::error::원래 키로 서명되지 않았어요 (인증서: $certs)"
+            exit 1
+          fi
+          badge=$("$bt/aapt" dump badging "$apk" | head -n 1)
+          pkg=$(echo "$badge" | sed -n "s/.* name='\([^']*\)'.*/\1/p")
+          code=$(echo "$badge" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          ver=$(echo "$badge" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+          if [ "$pkg" != "kr.home.ledgernotify" ] || [ -z "$code" ]; then
+            echo "::error::YeYe홈 정식 앱이 아니에요 ($badge)"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$apk" "$RUNNER_TEMP/out/ledger-notify.apk"
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "### YeYe홈 $ver ($code) 빌드 완료 — NAS가 5분 안에 받아 올림" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yeye-apk-${{ env.VERSION_CODE }}
+          path: ${{ runner.temp }}/out/ledger-notify.apk
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+          overwrite: true
+
+      - name: 서명 키 지우기
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" keystore.properties app/google-services.json

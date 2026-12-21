@@ -19,6 +19,11 @@ APP_DIR = os.path.join(OUTPUT_DIR, 'ledger_app')
 APK_FILE = os.path.join(APP_DIR, 'ledger-notify.apk')
 INFO_FILE = os.path.join(APP_DIR, 'ledger-notify.json')
 
+# 정식 앱을 서명한 원래 키(CN=Ledger Notify)의 인증서 SHA-256 (deploy.ps1의 $ReleaseCert, GitHub 빌드 작업의 RELEASE_CERT와 같음)
+RELEASE_CERT = 'ddb6e2c7a013a2c3e4ee8b2b7e169eb3a74768e16a1029c1aef612222918eea8'
+# APK 서명 블록 안의 v2·v3 서명 묶음 번호
+SIG_BLOCK_IDS = (0x7109871A, 0xF05368C0)
+
 # 안드로이드 속성의 리소스 번호 (aapt2가 속성 이름을 비워 둘 때)
 ATTR_IDS = {0x0101021B: 'versionCode', 0x0101021C: 'versionName'}
 
@@ -94,6 +99,62 @@ def read_manifest(axml):
     except (struct.error, IndexError, ValueError, TypeError):
         pass
     raise AppFileError('앱 정보(AndroidManifest.xml)를 읽지 못했어요.')
+
+
+# ==========================================
+# APK 서명 블록(v2·v3)에서 서명한 인증서 읽기
+# ==========================================
+def _lp(data, pos, end):
+    """길이(4바이트)가 앞에 붙은 덩어리 → (시작, 끝)"""
+    n = struct.unpack_from('<I', data, pos)[0]
+    if pos + 4 + n > end:
+        raise ValueError
+    return pos + 4, pos + 4 + n
+
+
+def signer_certs(data):
+    """APK를 서명한 인증서들의 SHA-256 (v2·v3 서명 블록의 서명자마다 첫 인증서). 서명 블록이 없거나 읽지 못하면 AppFileError.
+    서명 값 자체를 검증하지는 않음: 휴대폰이 설치할 때 검증하고, 지금 앱과 다른 키면 설치를 거절함"""
+    try:
+        eocd = data.rfind(b'PK\x05\x06', max(0, len(data) - 65557))
+        if eocd < 0:
+            raise ValueError
+        cd = struct.unpack_from('<I', data, eocd + 16)[0]
+        if data[cd - 16:cd] != b'APK Sig Block 42':
+            raise ValueError
+        size = struct.unpack_from('<Q', data, cd - 24)[0]
+        start = cd - size - 8
+        if start < 0 or struct.unpack_from('<Q', data, start)[0] != size:
+            raise ValueError
+        certs, pos, end = [], start + 8, cd - 24
+        while pos < end:
+            n = struct.unpack_from('<Q', data, pos)[0]
+            if n < 4 or pos + 8 + n > end:
+                raise ValueError
+            block_id = struct.unpack_from('<I', data, pos + 8)[0]
+            if block_id in SIG_BLOCK_IDS:
+                s, e = _lp(data, pos + 12, pos + 8 + n)            # 서명자들
+                while s < e:
+                    s0, s1 = _lp(data, s, e)                       # 서명자 하나
+                    d0, d1 = _lp(data, s0, s1)                     # 서명한 내용
+                    _, after_digests = _lp(data, d0, d1)           # 요약값들(건너뜀)
+                    c0, c1 = _lp(data, after_digests, d1)          # 인증서들
+                    if c0 < c1:
+                        x0, x1 = _lp(data, c0, c1)
+                        certs.append(hashlib.sha256(data[x0:x1]).hexdigest())
+                    s = s1
+            pos += 8 + n
+        if certs:
+            return sorted(set(certs))
+    except (struct.error, ValueError):
+        pass
+    raise AppFileError('앱의 서명(v2·v3)을 읽지 못했어요.')
+
+
+def check_release_signed(data):
+    """원래 키 하나로만 서명했는지 확인. 아니면 AppFileError"""
+    if signer_certs(data) != [RELEASE_CERT]:
+        raise AppFileError('원래 키로 서명한 앱이 아니에요.')
 
 
 # ==========================================

@@ -14,7 +14,10 @@
 #   실패하면 종료 코드 1이라, 작업 스케줄러의 '비정상 종료 시에만 메일 보내기'를 켜 두면 메일로 알 수 있음
 # - 작업 스케줄러에서는 root가 아니라 PC가 ssh로 접속하는 그 계정으로 실행해야 함
 #   (GitHub 키가 그 계정 홈에 있고, 비밀번호 없는 sudo도 그 계정에 등록됨: setup_nas_sudo.ps1)
-# - PC에서 빌드하는 앱(APK) 올리기는 하지 않음. 앱 새 버전은 지금처럼 deploy.ps1이나 웹에서 올림
+# - YeYe홈 앱(APK): GitHub이 main의 앱 코드로 빌드해 둔 결과물(.github/workflows/android-apk.yml)이 서버 것보다
+#   새 버전이면 받아서 원래 키 서명을 확인하고 올림 (deploy/app_apk.py fetch). 프로젝트 폴더에 .apk_token이 있을 때만.
+#   .apk_token: 이 저장소의 Actions 읽기 권한만 준 GitHub 토큰 한 줄 (git에 안 올라감, chmod 600).
+#   못 받으면 같은 이유는 한 번만 기록. 앱은 예전처럼 PC의 deploy.ps1이나 웹에서 올려도 됨
 BRANCH=main
 RETRY_AFTER=3600   # 실패한 같은 커밋을 다시 시도하기까지 기다리는 초
 
@@ -75,6 +78,7 @@ main() {
     fi
     if [ "$remote" = "$head" ] && [ "$remote" = "$deployed" ]; then
         rm -f "$FAILED"
+        apk_check
         exit 0
     fi
 
@@ -83,6 +87,7 @@ main() {
         read -r failed_commit failed_at < "$FAILED"
         now=$(date +%s)
         if [ "$failed_commit" = "$remote" ] && [ $((now - ${failed_at:-0})) -lt "$RETRY_AFTER" ]; then
+            apk_check
             exit 0
         fi
     fi
@@ -109,11 +114,37 @@ main() {
         git rev-parse HEAD > .deployed_commit
         rm -f "$FAILED"
         log "[자동 배포] 끝 ($(git log -1 --format='%h'))"
+        apk_check
     else
         echo "$remote $(date +%s)" > "$FAILED"
         log "[자동 배포] 실패. 위 기록을 확인해 주세요. 같은 커밋은 $((RETRY_AFTER / 60))분 뒤에 다시 시도합니다."
         exit 1
     fi
+}
+
+# YeYe홈 앱: GitHub이 빌드한 새 버전이 있으면 웹 컨테이너 안에서 받아 올림. 배포 결과(종료 코드)에는 영향 없음
+apk_check() {
+    token="$PROJECT/.apk_token"
+    state="$PROJECT/.auto_update_apk"
+    [ -f "$token" ] || return 0
+    out=$(limit 600 sudo -n /usr/local/bin/docker exec -i fmkorea-web python /app/deploy/app_apk.py fetch < "$token" 2>&1 | tail -n 1)
+    case "$out" in
+        *'"ok": true'*)
+            log "[앱] 새 버전을 올렸습니다: $out"
+            rm -f "$state"
+            ;;
+        *'"skip"'*)
+            rm -f "$state"
+            ;;
+        *)
+            # 토큰 만료 등은 고칠 때까지 5분마다 같으므로 바뀔 때만 기록
+            if [ "$out" != "$(cat "$state" 2>/dev/null)" ]; then
+                log "[앱] GitHub의 새 앱을 받지 못했습니다: ${out:-답 없음}"
+                printf '%s\n' "$out" > "$state"
+            fi
+            ;;
+    esac
+    return 0
 }
 
 log() {
