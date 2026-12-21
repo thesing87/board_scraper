@@ -601,7 +601,7 @@
     const BLACK = [1, 3, 6, 8, 10];
     const noteName = m => PN[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
     const PSPAN = 10, PLEFT = 0.35;     // 그래프 창 (초) · 지금 자리는 왼쪽에서 35%
-    const pit = { id: null, data: null, ts: null, ms: null, sig: '', timer: null, lo: 60, hi: 72 };
+    const pit = { id: null, data: null, ts: null, ms: null, bars: [], sig: '', timer: null, lo: 60, hi: 72 };
     async function loadPitch(g) {
         if (!g) return;
         if (pit.id === g.id) { preparePitch(); return; }
@@ -633,7 +633,7 @@
                 ms.push(m);
                 if (m === m) { lo = Math.min(lo, m); hi = Math.max(hi, m); }
             });
-            pit.ts = ts; pit.ms = ms;
+            pit.ts = ts; pit.ms = ms; pit.bars = noteBars(ts, ms, d.step);
             // 그래프 높이: 음역(드문 튐 뺀)에 위아래 한 음 여유, 적어도 한 옥타브
             const s = d.sum;
             lo = s ? s.lo_m - 1 : Math.floor(lo) - 1; hi = s ? s.hi_m + 1 : Math.ceil(hi) + 1;
@@ -643,6 +643,52 @@
         }
         renderPitchMeta();
         updateProgress();
+    }
+    // 음표 막대: 0.05초마다 오르내리는 값을 노래방 점수 화면처럼 '낸 음' 막대로 묶음
+    //   0.35초 가운데값을 반음으로 반올림 → 같은 음끼리 묶음 → 0.15초도 안 되는 조각은 앞(없으면 뒤) 막대에 붙임
+    //   막대마다 {t0, t1, m: 음, c: 그 음보다 평균 몇 센트 높고 낮게 불렀나}
+    const BAR_MIN = 3;
+    function noteBars(ts, ms, step) {
+        const bars = [];
+        let i = 0;
+        while (i < ms.length) {
+            if (ms[i] !== ms[i]) { i++; continue; }
+            let j = i + 1;
+            while (j < ms.length && ms[j] === ms[j] && ts[j] - ts[j - 1] <= step * 1.5) j++;
+            const q = [];
+            for (let k = i; k < j; k++) {
+                const w = ms.slice(Math.max(i, k - 3), Math.min(j, k + 4)).sort((a, b) => a - b);
+                q.push(Math.round(w[w.length >> 1]));
+            }
+            const segs = [];
+            let carry = -1;
+            for (let k = 0; k < q.length;) {
+                let e = k + 1;
+                while (e < q.length && q[e] === q[k]) e++;
+                const a = carry >= 0 ? carry : k;
+                carry = -1;
+                if (e - k < BAR_MIN && segs.length) segs[segs.length - 1].b = e;
+                else if (e - k < BAR_MIN && e < q.length) carry = a;
+                else if (segs.length && segs[segs.length - 1].m === q[k]) segs[segs.length - 1].b = e;
+                else segs.push({ a, b: e, m: q[k] });
+                k = e;
+            }
+            if (!segs.length && j - i >= BAR_MIN) segs.push({ a: 0, b: j - i, m: q[(j - i) >> 1] });
+            for (const s of segs) {
+                let sum = 0;
+                for (let k = i + s.a; k < i + s.b; k++) sum += ms[k];
+                bars.push({ t0: ts[i + s.a] - step / 2, t1: ts[i + s.b - 1] + step / 2, m: s.m, c: Math.round((sum / (s.b - s.a) - s.m) * 100) });
+            }
+            i = j;
+        }
+        return bars;
+    }
+    // t를 지나는(또는 t 뒤의 첫) 막대 자리
+    function barIdx(t) {
+        const bs = pit.bars;
+        let a = 0, b = bs.length;
+        while (a < b) { const m = (a + b) >> 1; if (bs[m].t1 < t) a = m + 1; else b = m; }
+        return a;
     }
     function renderPitchMeta() {
         const d = pit.data, state = d ? d.state : 'loading';
@@ -702,39 +748,43 @@
             c.fillStyle = '#9CA3AF'; c.fillText(noteName(m), 4, y(m));
         }
         const e0 = e - PSPAN * PLEFT, x = t => (t - e0) / PSPAN * W, ts = pit.ts, ms = pit.ms, step = pit.data.step;
-        c.lineWidth = 3; c.lineJoin = 'round'; c.lineCap = 'round';
-        for (const past of [false, true]) {
-            c.strokeStyle = past ? '#1E40AF' : '#A5B4CF';
-            c.beginPath();
-            let pen = false;
-            for (let k = Math.max(0, pitchIdx(e0 - 1)); k < ts.length && ts[k] <= e0 + PSPAN + 1; k++) {
-                const m = ms[k];
-                // 음 없음·빼낸 구간·건너뛴 시간(빼낸 구간 경계)에서 끊음
-                if (m !== m || (k && ts[k] - ts[k - 1] > step * 1.5) || (past ? ts[k] > e + step : ts[k] < e - step)) { pen = false; continue; }
-                if (pen) c.lineTo(x(ts[k]), y(m)); else c.moveTo(x(ts[k]), y(m));
-                pen = true;
-            }
-            c.stroke();
+        // 흐린 선: 0.05초마다 계산한 그대로 (막대 뒤에서 음을 끌어올리고 흔든 모양만 보이게)
+        c.lineWidth = 1.5; c.lineJoin = 'round'; c.lineCap = 'round';
+        c.strokeStyle = 'rgba(30, 64, 175, .22)';
+        c.beginPath();
+        let pen = false;
+        for (let k = Math.max(0, pitchIdx(e0 - 1)); k < ts.length && ts[k] <= e0 + PSPAN + 1; k++) {
+            const m = ms[k];
+            // 음 없음·빼낸 구간·건너뛴 시간(빼낸 구간 경계)에서 끊음
+            if (m !== m || (k && ts[k] - ts[k - 1] > step * 1.5)) { pen = false; continue; }
+            if (pen) c.lineTo(x(ts[k]), y(m)); else c.moveTo(x(ts[k]), y(m));
+            pen = true;
+        }
+        c.stroke();
+        // 음표 막대: 지난 곳은 진하게, 앞으로 올 곳은 흐리게 (지금 자리에서 나눔)
+        const bh = Math.max(4, Math.min(row * 0.7, 12)), bs = pit.bars;
+        for (let k = barIdx(e0 - 1); k < bs.length && bs[k].t0 <= e0 + PSPAN + 1; k++) {
+            const b = bs[k], x0 = x(b.t0), x1 = Math.max(x(b.t1), x0 + 3), yy = y(b.m) - bh / 2, xn = Math.max(x0, Math.min(x1, x(e)));
+            if (xn > x0) { c.fillStyle = '#1E40AF'; c.beginPath(); c.roundRect(x0, yy, xn - x0, bh, xn < x1 ? [3, 0, 0, 3] : 3); c.fill(); }
+            if (x1 > xn) { c.fillStyle = '#A5B4CF'; c.beginPath(); c.roundRect(xn, yy, x1 - xn, bh, xn > x0 ? [0, 3, 3, 0] : 3); c.fill(); }
         }
         const px = Math.round(x(e)) + 0.5;
         c.fillStyle = '#DC2626'; c.fillRect(px - 0.75, 0, 1.5, H);
-        // 지금 음 (가장 가까운 점이 한 칸 안이면)
-        let k = pitchIdx(e);
-        if (k > 0 && (k >= ts.length || Math.abs(ts[k - 1] - e) < Math.abs(ts[k] - e))) k--;
-        const m = k < ts.length && Math.abs(ts[k] - e) <= step ? ms[k] : NaN;
-        if (m === m) {
-            c.beginPath(); c.arc(x(e), y(m), 4, 0, Math.PI * 2); c.fillStyle = '#DC2626'; c.fill();
+        // 지금 음: 지금 자리를 지나는 막대 (막대 안에서는 음 이름·센트가 바뀌지 않음)
+        const bk = barIdx(e), bar = bk < bs.length && bs[bk].t0 <= e ? bs[bk] : null;
+        if (bar) {
+            c.beginPath(); c.arc(x(e), y(bar.m), 4, 0, Math.PI * 2); c.fillStyle = '#DC2626'; c.fill();
             c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke();
         }
         const note = $('p-note');
         let html;
-        if (m !== m) html = '쉬는 중';
+        if (!bar) html = '쉬는 중';
         else {
-            const n = Math.round(m), cents = Math.round((m - n) * 100);
+            const n = bar.m, cents = bar.c;
             const cls = Math.abs(cents) <= 15 ? 'ok' : cents > 0 ? 'hi' : 'lo';
             html = `<b>${noteName(n)}</b><span class="c ${cls}">${cls === 'ok' ? '정확' : cents > 0 ? `▲ +${cents}` : `▼ ${cents}`}</span>`;
         }
-        if (note.innerHTML !== html) { note.innerHTML = html; note.classList.toggle('rest', m !== m); }
+        if (note.innerHTML !== html) { note.innerHTML = html; note.classList.toggle('rest', !bar); }
     }
     // 누르면 그 자리로, 끌면 끈 만큼 앞뒤로 (오른쪽으로 끌면 앞으로 = 지난 곳)
     const pdrag = { on: false, x0: 0, e0: 0, moved: false };

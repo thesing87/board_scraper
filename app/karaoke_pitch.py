@@ -8,6 +8,7 @@
   · 칸마다 봉우리 6개 → 녹음 전체를 비터비로 이음 (음이 뛰면 벌점, 반음 4개부터는 같음: 반주로 잠깐 건너가지 않게)
   · 목소리 있음: 고른 음의 배음 세기가 녹음의 큰 쪽(상위 10%)의 ON배를 넘으면 시작, OFF배 아래로 내려가면 끝 (녹음 크기와 무관하게)
   · 소리가 작은 곳·0.2초도 안 되는 튀는 음은 비우고, 0.3초 이하로 끊긴 곳은 앞뒤 음이 가까우면 이어 줌
+  · 1초 이하로 바로 옆 음보다 한 옥타브 낮게(높게) 잡힌 덩어리는 한 옥타브 옮김 (말끝에서 목소리가 잦아들 때 한 옥타브 아래를 잡음)
 - 저장: {'step': 0.05, 'ver': VER, 'v': [음 × 10 (MIDI, 라4 = 690), 0 = 음 없음, ...]}. 실패하면 {'step', 'ver', 'v': [], 'fail': true}
 - numpy는 계산할 때만 씀 (없으면 available()이 False → 화면은 음정 칸을 숨김). 곡 구간 자르기·음역 요약은 numpy 없이
 """
@@ -35,9 +36,10 @@ QUIET = 0.12                # 녹음에서 큰 소리(상위 5%)의 이만큼도
 MIN_RUN = 4                 # 이만큼(0.2초) 안 이어지는 음은 튄 것으로 봄
 GAP = 6                     # 이만큼(0.3초) 이하로 끊긴 곳은 앞뒤 음이 GAP_JUMP 안이면 이어 줌
 GAP_JUMP = 15               # 반음 1.5개 (음 × 10)
+OCT_RUN = 20                # 이만큼(1초) 이하 덩어리가 옆 음과 한 옥타브(반음 11~13개) 차이면 옥타브 옮김
 CHUNK = 600                 # 한 번에 계산하는 칸 수 (30초)
 SUMMARY_MIN = 40            # 음역 요약에 필요한 음 칸 (2초)
-VER = 4                     # 계산 방법·기준을 바꾸면 올림 → 웹서버 시작 때 다른 판으로 계산한 파일은 다시 계산
+VER = 5                     # 계산 방법·기준을 바꾸면 올림 → 웹서버 시작 때 다른 판으로 계산한 파일은 다시 계산
 
 NAMES = ['도', '도#', '레', '레#', '미', '파', '파#', '솔', '솔#', '라', '라#', '시']
 
@@ -148,6 +150,7 @@ def _clean(np, grid, pick, sal, rms):
             for k in range(i, j):
                 out[k] = 0
         i = j
+    _octave(out)
     # 짧게 끊긴 곳 잇기 (앞뒤 음 사이를 곧게)
     i = 0
     while i < n:
@@ -162,6 +165,43 @@ def _clean(np, grid, pick, sal, rms):
                 out[k] = round(out[i - 1] + (out[j] - out[i - 1]) * (k - i + 1) / (j - i + 1))
         i = j
     return out
+
+
+def _runs(out):
+    """음 덩어리 [시작, 끝) 목록 (음 없음이나 반음 3개 넘게 뛰는 곳으로 나눔)"""
+    runs, i, n = [], 0, len(out)
+    while i < n:
+        if not out[i]:
+            i += 1
+            continue
+        j = i + 1
+        while j < n and out[j] and abs(out[j] - out[j - 1]) <= 30:
+            j += 1
+        runs.append([i, j])
+        i = j
+    return runs
+
+
+def _octave(out):
+    """OCT_RUN 이하 덩어리가 바로 옆(GAP 칸 안) 더 긴 덩어리와 한 옥타브 차이면 그쪽으로 옮김 (out을 고침).
+    앞에서부터 고치므로 옮긴 덩어리가 다음 덩어리의 기준이 됨. 앞 덩어리를 먼저 보고 없으면 뒤 덩어리"""
+    runs = _runs(out)
+    mid = lambda a: sorted(a)[len(a) // 2]
+    for r, (i, j) in enumerate(runs):
+        if j - i > OCT_RUN:
+            continue
+        m = mid(out[i:j])
+        near = []
+        if r and i - runs[r - 1][1] <= GAP and runs[r - 1][1] - runs[r - 1][0] >= j - i:
+            near.append(mid(out[max(runs[r - 1][0], runs[r - 1][1] - 10):runs[r - 1][1]]))
+        if r + 1 < len(runs) and runs[r + 1][0] - j <= GAP and runs[r + 1][1] - runs[r + 1][0] >= j - i:
+            near.append(mid(out[runs[r + 1][0]:min(runs[r + 1][1], runs[r + 1][0] + 10)]))
+        for p in near:
+            if 110 <= abs(p - m) <= 130:
+                d = 120 if p > m else -120
+                for k in range(i, j):
+                    out[k] += d
+                break
 
 
 def _finish(np, k, parts):

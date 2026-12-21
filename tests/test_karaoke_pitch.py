@@ -38,6 +38,23 @@ z = kp.analyze(np.concatenate([tone(440, 1), np.zeros(int(R * .15)), tone(440, 1
 gaps = lambda u: [i for i in range(1, len(u) - 1) if not u[i] and u[i - 1]]
 assert len(gaps(z)) == 2, (gaps(z), z)
 assert all(x == 690 for x in z[int(.5 / kp.STEP):int(1.6 / kp.STEP)]), z[10:32]
+# 1초 이하로 옆 음보다 한 옥타브 낮게 잡힌 덩어리는 옮김 (말끝), 길거나 옆 음이 멀면 그대로
+o = [620] * 20 + [500] * 6 + [0] * 3 + [630] * 20
+kp._octave(o)
+assert o[20:26] == [620] * 6 and o[26:29] == [0] * 3, o
+o = [0] * 3 + [540] * 5 + [0] * 2 + [660] * 10
+kp._octave(o)
+assert o[3:8] == [660] * 5, o
+o = [620] * 20 + [500] * 25 + [620] * 20          # 1초 넘게 이어지면 진짜 낸 음으로 봄
+kp._octave(o)
+assert o[20:45] == [500] * 25
+o = [620] * 20 + [0] * 10 + [500] * 6 + [0] * 10 + [630] * 20  # 앞뒤 음과 0.5초씩 떨어져 있음
+kp._octave(o)
+assert o[30:36] == [500] * 6
+o = [620] * 3 + [500] * 6                           # 옆 덩어리가 더 짧으면 그쪽을 믿지 않음
+kp._octave(o)
+assert o[3:] == [500] * 6
+assert kp.VER == 5
 # 음 이름 · 음역 요약 (드물게 튄 음은 빼고, 2초 안 되면 없음)
 assert [kp.note_name(m) for m in (60, 69, 61, 47, 81)] == ['도4', '라4', '도#4', '시2', '라5']
 assert kp.summary([640] * 30 + [690] * 50 + [600] * 20 + [900]) == {'lo': '도4', 'hi': '라4', 'top': '라4', 'lo_m': 60, 'hi_m': 69}
