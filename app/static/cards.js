@@ -282,7 +282,10 @@
         const known = xs => xs.filter(x => x.amount != null);
         const sum = xs => known(xs).reduce((n, x) => n + x.amount, 0);
         const sumText = xs => !known(xs).length ? '—' : `${won(sum(xs))}원${known(xs).length < xs.length ? ' +' : ''}`;
-        const line = x => `${esc(x.name)} ${md(x.pay_date)}${x.amount != null ? ` · ${won(x.amount)}${x.manual != null ? '<span class="tag">직접 넣음</span>' : ''}` : ` ${waitTag}`}`;
+        // 카드 줄을 누르면 지난 알림에서 청구서 고르기 (청구서가 안 온 카드는 '청구서 기다리는 중 · 고르기')
+        const line = x => `<button type="button" class="pk" data-pick="${x.card}">${esc(x.name)} ${md(x.pay_date)}${x.amount != null
+            ? ` · ${won(x.amount)}${x.manual != null ? '<span class="tag">직접 넣음</span>' : x.notice && x.notice.picked ? '<span class="tag">고름</span>' : ''}`
+            : ` ${waitTag}<span class="tag">고르기 ›</span>`}</button>`;
         const rows = groups.map(g => `<div class="bk"><span class="dot" style="background:${esc(g.bank.color)}"></span><span>${esc(g.bank.name)}</span>
             <b>${sumText(g.items)}</b></div><div class="bc">${g.items.map(line).join(' · ')}</div>`).join('');
         // 가까운 결제일부터 먼 결제일까지: '1/14 출금' · '12/25 ~ 1/15 출금'
@@ -349,7 +352,65 @@
     });
     $('loose-note').addEventListener('click', e => { if (e.target.closest('#go-loose')) go('#loose'); });
     // 결제일을 정한 카드가 없을 때의 안내: 첫 카드의 설정으로
-    $('bills').addEventListener('click', e => { if (e.target.closest('[data-bills-hint]') && st.data.cards.length) go(`#e${st.data.cards[0].id}`); });
+    $('bills').addEventListener('click', e => {
+        if (e.target.closest('[data-bills-hint]') && st.data.cards.length) go(`#e${st.data.cards[0].id}`);
+        const p = e.target.closest('[data-pick]');
+        if (p) openPick(Number(p.dataset.pick), false);
+    });
+
+    // ==========================================
+    // 지난 알림에서 청구서 고르기 (서버 card_bills.candidates · pick · unpick)
+    // ==========================================
+    const pk = { id: null, all: false, data: null };
+    async function openPick(id, all) {
+        pk.id = id; pk.all = all;
+        $('pick-msg').textContent = '';
+        const { status, data } = await act({ action: 'bill_candidates', id, all });
+        if (status !== 200) { $('list-msg').textContent = msgOf(data); return; }
+        pk.data = data;
+        renderPick();
+        $('pick-bg').hidden = $('pick-sheet').hidden = false;
+    }
+    function closePick() { pk.id = null; $('pick-bg').hidden = $('pick-sheet').hidden = true; }
+    function renderPick() {
+        const d = pk.data, b = d.bill, card = findCard(pk.id);
+        $('pick-title').textContent = `${card ? card.name : ''}${b ? ` ${md(b.pay_date)} 결제분` : ''} 청구서 고르기`;
+        const n = b && b.notice;
+        $('pick-now').innerHTML = !b ? '결제일을 먼저 정해 주세요.'
+            : b.manual != null ? `지금은 직접 넣은 금액 ${won(b.manual)}원을 써요. 고르면 직접 넣은 금액을 먼저 지워 주세요 (카드 설정).`
+            : n && n.picked ? `지금 고른 청구서: <b>${won(n.amount)}원</b> <button type="button" class="small" id="pick-undo">고르기 취소</button>`
+            : n ? `${md(n.at.slice(0, 10))}에 온 청구서 알림 ${won(n.amount)}원을 쓰고 있어요. 다른 알림을 고르면 그걸로 바뀌어요.`
+            : `최근 30일 알림 중 ${d.all ? '모든 알림' : '이 카드 이름이 든 알림'}이에요. 청구서 같은 글이 위에 와요.`;
+        const items = d.items.map((it, i) => `<div class="pk-item${it.bill_like ? ' like' : ''}">
+            <div class="pk-top"><span>${md(it.at.slice(0, 10))} ${esc((it.at || '').slice(11, 16))}${it.source ? ` · ${esc(it.source)}` : ''}</span>${it.bill_like ? '<span class="tag">청구서 같아요</span>' : ''}</div>
+            <div class="pk-text">${esc(it.text)}</div>
+            <div class="pk-row"><input data-pk-amt="${i}" inputmode="numeric" value="${it.amount ? won(it.amount) : ''}" placeholder="금액" aria-label="청구 금액">원
+                <button type="button" class="small primary" data-pk-go="${i}">이걸로</button></div></div>`).join('');
+        $('pick-list').innerHTML = (items || '<p class="none">고를 알림이 없어요</p>')
+            + (!d.all ? '<button type="button" class="pk-more" id="pick-all">모든 알림 보기 (다른 카드 이름 포함)</button>' : '');
+    }
+    $('pick-close').addEventListener('click', closePick);
+    $('pick-bg').addEventListener('click', closePick);
+    $('pick-sheet').addEventListener('click', async e => {
+        const t = e.target.closest('button');
+        if (!t) return;
+        if (t.id === 'pick-all') { openPick(pk.id, true); return; }
+        let body = null;
+        if (t.id === 'pick-undo') body = { action: 'bill_unpick', id: pk.id };
+        else if (t.dataset.pkGo != null) {
+            const it = pk.data.items[Number(t.dataset.pkGo)], v = digits($('pick-sheet').querySelector(`[data-pk-amt="${t.dataset.pkGo}"]`).value);
+            if (!v) { $('pick-msg').textContent = '금액을 넣어 주세요.'; return; }
+            body = { action: 'bill_pick', id: pk.id, kind: it.kind, ref: it.ref, amount: v };
+        }
+        if (!body) return;
+        t.disabled = true;
+        const { status, data } = await act(body);
+        t.disabled = false;
+        if (status !== 200) { $('pick-msg').textContent = msgOf(data); return; }
+        closePick();
+        await load();
+    });
+    $('pick-sheet').addEventListener('focusout', e => { const t = e.target; if (t.dataset.pkAmt != null) t.value = digits(t.value) ? won(digits(t.value)) : ''; });
     $('add-btn').addEventListener('click', () => go('#new'));
 
     // ==========================================
@@ -906,6 +967,7 @@
     // 앱의 뒤로 단추: 목록이 아니면 한 단계 뒤로
     window.appBusy = () => st.view === 'edit';
     window.ledgerBack = () => {
+        if (pk.id != null) { closePick(); return true; }
         if (st.openPay != null) { st.openPay = null; render(); return true; }
         if (st.view !== 'list') { back(); return true; }
         return false;

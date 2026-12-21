@@ -769,7 +769,9 @@ def _create_schema(conn):
             source     TEXT NOT NULL DEFAULT '',     -- 보낸 앱 이름
             raw        TEXT NOT NULL DEFAULT '',
             pay_on     TEXT NOT NULL DEFAULT '',     -- 글에 적힌 결제일 (YYYY-MM-DD, 없으면 '')
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            card_id    INTEGER,                      -- 지난 알림에서 고른 청구서: 고른 카드 (NULL이면 알림 속 카드 이름대로)
+            picked     INTEGER NOT NULL DEFAULT 0    -- 지난 알림에서 고른 것 (그 결제분에서 알림보다 먼저)
         );
         CREATE INDEX IF NOT EXISTS idx_card_bill_notices_user ON card_bill_notices(user_id, created_at);
         -- 청구 금액 직접 넣기 (카드·결제 달마다): 청구서 알림이 안 오는 카드 등. 있으면 청구서 알림 금액 대신 이 금액
@@ -1180,6 +1182,12 @@ def _add_missing_columns(conn):
         conn.execute("ALTER TABLE cards ADD COLUMN bill_start INTEGER NOT NULL DEFAULT 0")
         conn.execute("ALTER TABLE cards ADD COLUMN bill_lag INTEGER NOT NULL DEFAULT 1")
         log_msg("[DB] cards.bank_id · pay_day · bill_start · bill_lag 컬럼 추가")
+    bill_cols = {row['name'] for row in conn.execute("PRAGMA table_info(card_bill_notices)")}
+    if bill_cols and 'picked' not in bill_cols:
+        # 지난 알림에서 청구서 고르기 (card_bills.pick): 고른 카드 · 고른 것
+        conn.execute("ALTER TABLE card_bill_notices ADD COLUMN card_id INTEGER")
+        conn.execute("ALTER TABLE card_bill_notices ADD COLUMN picked INTEGER NOT NULL DEFAULT 0")
+        log_msg("[DB] card_bill_notices.card_id · picked 컬럼 추가")
     card_set_cols = {row['name'] for row in conn.execute("PRAGMA table_info(card_settings)")}
     if card_set_cols and 'deadline' not in card_set_cols:
         # 카드 실적 마감 알림 (켜 둔 채로 시작)

@@ -216,4 +216,55 @@ assert bills(minsu)['bills'] == [] and bills(minsu)['loose'] == 0
 code, st = call('/api/ledger/cards', cookie=jieun)
 c = next(c for c in st['cards'] if c['id'] == samsung)
 assert (c['pay_day'], c['bank_id']) == (pay_day, kb), c
+
+# ---- 지난 알림에서 청구서 고르기
+with storage._db() as conn, conn:
+    conn.execute("INSERT INTO ledger_unread(user_id, raw, source, created_at) VALUES(?, '[현대카드] 이번 달 결제예정금액 440,000원', '현대카드', ?)", (uid['지은'], ago(600)))
+    conn.execute("INSERT INTO ledger_unread(user_id, raw, source, created_at) VALUES(?, '[현대카드] 혜택 안내 최대 10,000원 할인', '현대카드', ?)", (uid['지은'], ago(300)))
+    conn.execute("INSERT INTO ledger_unread(user_id, raw, source, created_at) VALUES(?, '[신한카드] 결제예정금액 1,000원', '신한카드', ?)", (uid['지은'], ago(300)))
+    conn.execute("INSERT INTO ledger_unread(user_id, raw, source, created_at) VALUES(?, '[현대카드] 오래된 결제예정금액 1원', '', ?)", (uid['지은'], '2000-01-01 00:00:00'))
+    conn.execute("INSERT INTO card_payments(user_id, amount, merchant, card, raw, used_on, created_at) VALUES(?, 450000, '청구금액', '현대카드', '현대카드 청구금액 450,000원', ?, ?)",
+                 (uid['지은'], today.isoformat(), ago(200)))
+    unread_id = conn.execute("SELECT id FROM ledger_unread WHERE raw LIKE '%440,000%'").fetchone()[0]
+    ad_id = conn.execute("SELECT id FROM ledger_unread WHERE raw LIKE '%혜택 안내%'").fetchone()[0]
+code, r = act(jieun, action='bill_candidates', id=hyundai)
+assert code == 200, r
+texts = [i['text'] for i in r['items']]
+assert all('현대카드' in t for t in texts) and not any('오래된' in t for t in texts), texts
+assert [i['bill_like'] for i in r['items']][:3] == [True, True, True] and r['items'][-1]['bill_like'] is False, r['items']
+it = next(i for i in r['items'] if i['ref'] == unread_id and i['kind'] == 'unread')
+assert it['amount'] == 440000 and r['bill']['card'] == hyundai
+code, r2 = act(jieun, action='bill_candidates', id=hyundai, all=True)
+assert any('신한카드' in i['text'] for i in r2['items'])
+assert act(minsu, action='bill_candidates', id=hyundai)[0] == 400
+# 고르면 그 금액이 이번 결제분 (같은 결제분의 청구서 알림보다 먼저)
+code, r = act(jieun, action='bill_pick', id=hyundai, kind='unread', ref=unread_id)
+assert code == 200 and r['amount'] == 440000 and r['month'] == ym, r
+hb = by_card(jieun)[hyundai]
+assert hb['amount'] == 440000 and hb['notice']['picked'] is True, hb
+# 다시 고르면 바꿈 (하나만), 금액을 넣어 고를 수도
+assert act(jieun, action='bill_pick', id=hyundai, kind='unread', ref=ad_id)[0] == 200
+assert by_card(jieun)[hyundai]['amount'] == 10000
+assert act(jieun, action='bill_pick', id=hyundai, kind='unread', ref=ad_id, amount=436000)[0] == 200
+assert by_card(jieun)[hyundai]['amount'] == 436000
+with storage._db() as conn:
+    assert conn.execute("SELECT COUNT(*) FROM card_bill_notices WHERE picked = 1").fetchone()[0] == 1
+pay_ref = next(i['ref'] for i in act(jieun, action='bill_candidates', id=hyundai)[1]['items'] if i['kind'] == 'pay')
+assert act(jieun, action='bill_pick', id=hyundai, kind='pay', ref=pay_ref)[0] == 200
+assert by_card(jieun)[hyundai]['amount'] == 450000
+assert act(minsu, action='bill_pick', id=hyundai, kind='pay', ref=pay_ref)[0] == 400       # 남의 카드
+assert act(jieun, action='bill_pick', id=hyundai, kind='nope', ref=1)[0] == 400
+assert act(jieun, action='bill_pick', id=hyundai, kind='unread', ref=999999)[0] == 400
+# 다른 카드 이름이 든 알림도 '모든 알림'에서 골라 이 카드로
+other = next(i for i in r2['items'] if '신한카드' in i['text'])
+assert act(jieun, action='bill_pick', id=samsung, kind=other['kind'], ref=other['ref'])[0] == 200
+assert by_card(jieun)[samsung]['amount'] == 1000 and by_card(jieun)[hyundai]['amount'] == 450000
+assert bills(jieun)['loose'] == 1          # 고른 것은 '카드 이름이 안 맞는 청구서'로 세지 않음 (우리카드 하나만)
+# 고르기 취소: 청구서 알림대로
+assert act(jieun, action='bill_unpick', id=hyundai)[0] == 200
+assert by_card(jieun)[hyundai]['amount'] == 435000 and by_card(jieun)[hyundai]['notice']['picked'] is False
+assert act(jieun, action='bill_unpick', id=samsung)[0] == 200
+assert by_card(jieun)[samsung]['amount'] == 812300
+with storage._db() as conn:
+    assert conn.execute("SELECT COUNT(*) FROM ledger_unread WHERE id = ?", (unread_id,)).fetchone()[0] == 1   # 원래 알림은 그대로
 print('OK 통장별 카드값 (청구서 알림)')

@@ -2690,7 +2690,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         · manual {id, month: 실적 기간의 달 YYYY-MM, amount: 지금까지 쓴 금액 · null 지우고 알림대로 (없으면 그대로),
                   discounts: {혜택 이름: 받은 할인 · null 지우고 알림대로}}
         · 통장별 카드값 (card_bills.py): bank_add {name, color} · bank_edit {id, name, color} · bank_delete {id}
-          · bill {id, month: 결제 달 YYYY-MM, amount: 명세서 청구 금액 · null 지우고 알림대로}}"""
+          · bill {id, month: 결제 달 YYYY-MM, amount: 청구 금액 직접 넣기 · null 지우고 알림대로}
+          · bill_candidates {id, all} → {bill, items: 고를 지난 알림} · bill_pick {id, kind: unread·pay·bill, ref, amount?} · bill_unpick {id}}"""
         user = self._ledger_user()
         if not user:
             return
@@ -2708,6 +2709,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             'bank_edit': lambda: card_bills.edit_bank(user, b.get('id'), b),
             'bank_delete': lambda: card_bills.delete_bank(user, b.get('id')),
             'bill': lambda: card_bills.set_bill_manual(user, b.get('id'), b.get('month'), b.get('amount')),
+            'bill_candidates': lambda: card_bills.candidates(user, b.get('id'), b.get('all') is True),
+            'bill_pick': lambda: card_bills.pick(user, b.get('id'), b.get('kind'), b.get('ref'), b.get('amount')),
+            'bill_unpick': lambda: card_bills.unpick(user, b.get('id')),
         }
         fn = handlers.get(action)
         if not fn:
