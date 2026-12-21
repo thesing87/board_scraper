@@ -464,6 +464,7 @@
     function applyData(data) {
         st.s = { ...st.s, session: data.session, items: data.items, cuts: data.cuts || [], suggest: data.suggest || [], recent: data.recent || [], ai: data.ai || null };
         st.songIdx = -1;
+        pit.id = null;   // 경계·빼낸 구간이 바뀌었을 수 있어 음정(음역 요약)도 다시
         renderSession();
         setSong(isFolder() && loadedSong >= 0 ? loadedSong : songAt(nowT()));
     }
@@ -508,6 +509,7 @@
         const g = cur();
         if (!g) return;
         const n = WAVE_N(), wave = $('wave');
+        if (rebuild) loadPitch(g);
         if (rebuild || wave.children.length !== n) {
             const p = st.peaks && st.peaks.peaks && st.peaks.peaks.length ? st.peaks : null;
             const vals = [];
@@ -530,8 +532,161 @@
         $('p-cur').textContent = clock(e);
         const bars = $('wave').children, upto = Math.round(e / Math.max(0.1, g.length) * bars.length);
         for (let k = 0; k < bars.length; k++) bars[k].classList.toggle('p', k < upto);
+        drawPitch(e);
         renderDock();
     }
+
+    // ==========================================
+    // 목소리 음정 (NAS가 녹음을 받을 때 미리 계산, karaoke_pitch.py): /pitch?id=곡 → {state, step, start, v(음×10, 0=없음), sum}
+    // 제목 아래 음역 · 파형 아래 지금 자리 앞뒤 10초 그래프 · 시간 줄 가운데 지금 음
+    // ==========================================
+    const PN = ['도', '도#', '레', '레#', '미', '파', '파#', '솔', '솔#', '라', '라#', '시'];
+    const BLACK = [1, 3, 6, 8, 10];
+    const noteName = m => PN[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+    const PSPAN = 10, PLEFT = 0.35;     // 그래프 창 (초) · 지금 자리는 왼쪽에서 35%
+    const pit = { id: null, data: null, ts: null, ms: null, sig: '', timer: null, lo: 60, hi: 72 };
+    async function loadPitch(g) {
+        if (!g) return;
+        if (pit.id === g.id) { preparePitch(); return; }
+        pit.id = g.id; pit.data = null; pit.ts = null; pit.sig = '';
+        clearTimeout(pit.timer);
+        renderPitchMeta();
+        const { status, data } = await req(`/api/ledger/karaoke/pitch?id=${g.id}`);
+        if (pit.id !== g.id) return;
+        pit.data = status === 200 && data ? data : { state: 'off' };
+        // 아직 계산 중이면 30초마다 다시 (화면을 보고 있는 동안만)
+        if (pit.data.state === 'wait') pit.timer = setTimeout(() => { if (pit.id === g.id && st.view !== 'list') { pit.id = null; loadPitch(cur()); } }, 30000);
+        preparePitch(true);
+    }
+    // 곡 안 시간(빼낸 구간을 뺀)으로 점을 옮겨 둠. 빼낸 구간·음 없는 곳은 NaN(선이 끊김)
+    function preparePitch(force) {
+        const g = cur(), d = pit.data;
+        const sig = g && d ? `${g.id}|${g.start}|${g.end}|${cutsOf().map(c => c.start + '-' + c.end).join(',')}` : '';
+        if (!force && sig === pit.sig) return;
+        pit.sig = sig; pit.ts = null;
+        if (g && d && d.state === 'ready') {
+            const ts = [], ms = [];
+            let lo = 999, hi = 0;
+            d.v.forEach((x, k) => {
+                const r = d.start + k * d.step;
+                if (r < g.start - 0.01 || r > g.end) return;
+                const cut = cutsOf().some(c => r >= c.start && r < c.end);
+                ts.push(effOf(g, r));
+                const m = cut || !x ? NaN : x / 10;
+                ms.push(m);
+                if (m === m) { lo = Math.min(lo, m); hi = Math.max(hi, m); }
+            });
+            pit.ts = ts; pit.ms = ms;
+            // 그래프 높이: 음역(드문 튐 뺀)에 위아래 한 음 여유, 적어도 한 옥타브
+            const s = d.sum;
+            lo = s ? s.lo_m - 1 : Math.floor(lo) - 1; hi = s ? s.hi_m + 1 : Math.ceil(hi) + 1;
+            if (!(hi > lo)) { lo = 59; hi = 72; }
+            while (hi - lo < 12) { lo--; if (hi - lo < 12) hi++; }
+            pit.lo = lo; pit.hi = hi;
+        }
+        renderPitchMeta();
+        updateProgress();
+    }
+    function renderPitchMeta() {
+        const d = pit.data, state = d ? d.state : 'loading';
+        const range = $('p-range'), box = $('p-pitch');
+        range.hidden = state === 'off' || state === 'loading';
+        if (state === 'wait') range.innerHTML = '<span class="wait">음정 계산 중…</span>';
+        else if (state === 'none' || (state === 'ready' && !d.sum)) range.innerHTML = '<span class="wait">목소리 음정을 찾지 못했어요</span>';
+        else if (state === 'ready') range.innerHTML = `<span>음역 <b>${esc(d.sum.lo)} ~ ${esc(d.sum.hi)}</b></span><span>많이 낸 음 <b>${esc(d.sum.top)}</b></span>`;
+        box.hidden = !(state === 'wait' || (state === 'ready' && d.sum));
+        $('p-pitch-wait').hidden = state !== 'wait';
+        if (state !== 'ready') $('p-note').innerHTML = '';
+    }
+    // 정렬된 ts에서 t 이상인 첫 자리
+    function pitchIdx(t) {
+        const ts = pit.ts;
+        let a = 0, b = ts.length;
+        while (a < b) { const m = (a + b) >> 1; if (ts[m] < t) a = m + 1; else b = m; }
+        return a;
+    }
+    function drawPitch(e) {
+        const box = $('p-pitch');
+        if (box.hidden || !pit.ts || box.offsetParent === null) return;
+        const cv = $('p-pitch-c'), W = box.clientWidth, H = box.clientHeight, dpr = window.devicePixelRatio || 1;
+        if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+        const c = cv.getContext('2d');
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        c.clearRect(0, 0, W, H);
+        const lo = pit.lo, hi = pit.hi, row = H / (hi - lo + 1), y = m => H - (m - lo + 0.5) * row;
+        c.font = '9.5px sans-serif'; c.textBaseline = 'middle';
+        for (let m = lo; m <= hi; m++) {
+            if (BLACK.includes(((m % 12) + 12) % 12)) { c.fillStyle = '#F1F2F5'; c.fillRect(0, y(m) - row / 2, W, row); }
+        }
+        for (let m = lo; m <= hi; m++) {
+            if (((m % 12) + 12) % 12) continue;
+            c.fillStyle = '#D9DCE1'; c.fillRect(0, Math.round(y(m) + row / 2), W, 1);
+            c.fillStyle = '#9CA3AF'; c.fillText(noteName(m), 4, y(m));
+        }
+        const e0 = e - PSPAN * PLEFT, x = t => (t - e0) / PSPAN * W, ts = pit.ts, ms = pit.ms, step = pit.data.step;
+        c.lineWidth = 3; c.lineJoin = 'round'; c.lineCap = 'round';
+        for (const past of [false, true]) {
+            c.strokeStyle = past ? '#1E40AF' : '#A5B4CF';
+            c.beginPath();
+            let pen = false;
+            for (let k = Math.max(0, pitchIdx(e0 - 1)); k < ts.length && ts[k] <= e0 + PSPAN + 1; k++) {
+                const m = ms[k];
+                // 음 없음·빼낸 구간·건너뛴 시간(빼낸 구간 경계)에서 끊음
+                if (m !== m || (k && ts[k] - ts[k - 1] > step * 1.5) || (past ? ts[k] > e + step : ts[k] < e - step)) { pen = false; continue; }
+                if (pen) c.lineTo(x(ts[k]), y(m)); else c.moveTo(x(ts[k]), y(m));
+                pen = true;
+            }
+            c.stroke();
+        }
+        const px = Math.round(x(e)) + 0.5;
+        c.fillStyle = '#DC2626'; c.fillRect(px - 0.75, 0, 1.5, H);
+        // 지금 음 (가장 가까운 점이 한 칸 안이면)
+        let k = pitchIdx(e);
+        if (k > 0 && (k >= ts.length || Math.abs(ts[k - 1] - e) < Math.abs(ts[k] - e))) k--;
+        const m = k < ts.length && Math.abs(ts[k] - e) <= step ? ms[k] : NaN;
+        if (m === m) {
+            c.beginPath(); c.arc(x(e), y(m), 4, 0, Math.PI * 2); c.fillStyle = '#DC2626'; c.fill();
+            c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke();
+        }
+        const note = $('p-note');
+        let html;
+        if (m !== m) html = '쉬는 중';
+        else {
+            const n = Math.round(m), cents = Math.round((m - n) * 100);
+            const cls = Math.abs(cents) <= 15 ? 'ok' : cents > 0 ? 'hi' : 'lo';
+            html = `<b>${noteName(n)}</b><span class="c ${cls}">${cls === 'ok' ? '정확' : cents > 0 ? `▲ +${cents}` : `▼ ${cents}`}</span>`;
+        }
+        if (note.innerHTML !== html) { note.innerHTML = html; note.classList.toggle('rest', m !== m); }
+    }
+    // 누르면 그 자리로, 끌면 끈 만큼 앞뒤로 (오른쪽으로 끌면 앞으로 = 지난 곳)
+    const pdrag = { on: false, x0: 0, e0: 0, moved: false };
+    function pitchSeekTo(e) {
+        const g = cur();
+        if (!g) return;
+        st.preview = null;
+        seekTo(Math.min(rawOf(g, Math.max(0, Math.min(g.length, e))), g.end - 0.1));
+        updateProgress();
+    }
+    $('p-pitch').addEventListener('pointerdown', ev => {
+        const g = cur();
+        if (!g) return;
+        Object.assign(pdrag, { on: true, x0: ev.clientX, e0: Math.max(0, Math.min(g.length, effOf(g, nowT()))), moved: false });
+        $('p-pitch').setPointerCapture(ev.pointerId);
+    });
+    $('p-pitch').addEventListener('pointermove', ev => {
+        if (!pdrag.on) return;
+        const dx = ev.clientX - pdrag.x0;
+        if (Math.abs(dx) > 6) pdrag.moved = true;
+        if (pdrag.moved) pitchSeekTo(pdrag.e0 - dx / $('p-pitch').clientWidth * PSPAN);
+    });
+    $('p-pitch').addEventListener('pointerup', ev => {
+        if (pdrag.on && !pdrag.moved) {
+            const rect = $('p-pitch').getBoundingClientRect();
+            pitchSeekTo(pdrag.e0 + ((ev.clientX - rect.left) / rect.width - PLEFT) * PSPAN);
+        }
+        pdrag.on = false;
+    });
+    $('p-pitch').addEventListener('pointercancel', () => { pdrag.on = false; });
     // ---- 목록 아래 작은 재생 줄: 목록 화면이고 듣던 녹음(st.s)이 있으면. 재생·이전·다음은 듣기 화면 단추와 같고, 곡 이름을 누르면 듣기 화면으로
     function renderDock() {
         if (st.view === 'list' && st.shuffle && !st.s) return;   // 랜덤 다음 곡의 녹음을 읽는 동안은 줄을 그대로 (깜빡이지 않게)

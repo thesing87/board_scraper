@@ -2821,7 +2821,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, **(result or {})})
 
     def _handle_karaoke_get(self, user, pure_path, query):
-        """/api/ledger/karaoke (목록) · /session?id= · /search?q= (노래 찾기) · /peaks?id= (파형) · /audio/{id} (녹음 파일, 건너뛰기 되게 Range) · /file/{곡 id} (폴더 곡 파일).
+        """/api/ledger/karaoke (목록) · /session?id= · /search?q= (노래 찾기) · /peaks?id= (파형) · /pitch?id={곡 id} (목소리 음정) · /audio/{id} (녹음 파일, 건너뛰기 되게 Range) · /file/{곡 id} (폴더 곡 파일).
         '노래' 기능을 받은 회원마다 자기 녹음만 (남의 것은 없는 것처럼 404)"""
         q = lambda k: query.get(k, [''])[0]
         audio = self.KARAOKE_AUDIO_RE.fullmatch(pure_path)
@@ -2833,6 +2833,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 karaoke.check(user, session_id=int(audio.group(1)))
             elif pure_path in ('/api/ledger/karaoke/session', '/api/ledger/karaoke/peaks') and q('id').isdigit():
                 karaoke.check(user, session_id=int(q('id')))
+            elif pure_path == '/api/ledger/karaoke/pitch' and q('id').isdigit():
+                karaoke.check(user, song_id=int(q('id')))
         except karaoke.KaraokeError as e:
             self._send_json(404, False, f'❌ {e}')
             return
@@ -2857,6 +2859,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._karaoke_reply(lambda: karaoke.search(q('q'), user))
         elif pure_path == '/api/ledger/karaoke/peaks' and q('id').isdigit():
             body = json.dumps(karaoke.peaks(int(q('id'))), separators=(',', ':')).encode('utf-8')
+            self._send_body(200, body, 'application/json; charset=utf-8', cache_control=REVALIDATE, etag=_etag(body))
+        elif pure_path == '/api/ledger/karaoke/pitch' and q('id').isdigit():
+            try:
+                data = karaoke.pitch(int(q('id')))
+            except karaoke.KaraokeError as e:
+                self._send_json(404, False, f'❌ {e}')
+                return
+            body = json.dumps(data, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
             self._send_body(200, body, 'application/json; charset=utf-8', cache_control=REVALIDATE, etag=_etag(body))
         else:
             self._send_json(404, False, '❌ 없는 요청입니다.')

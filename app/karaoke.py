@@ -131,6 +131,14 @@ def song_peaks_path(song_id):
     return os.path.join(DIR, f'song-{int(song_id)}.peaks.json')
 
 
+def pitch_path(session_id):
+    return os.path.join(DIR, f'{int(session_id)}.pitch.json')
+
+
+def song_pitch_path(song_id):
+    return os.path.join(DIR, f'song-{int(song_id)}.pitch.json')
+
+
 def music_path(name):
     return os.path.join(MUSIC_DIR, name)
 
@@ -344,10 +352,12 @@ def _work_loop():
             if kind == 'process':
                 process(num)
                 _queue_work(num, 'export')
+                _queue_pitch(num)
             elif kind == 'export':
                 export(num)
             elif kind == 'peaks':
                 song_peaks(num)
+                _queue_pitch(num, 'song')
             elif kind == 'scan':
                 scan()
         except Exception as e:
@@ -355,6 +365,60 @@ def _work_loop():
             if kind == 'process':
                 with _db() as conn, conn:
                     conn.execute("UPDATE karaoke_sessions SET status = 'ready' WHERE id = ? AND status = 'processing'", (num,))
+
+
+# ---- 목소리 음정 (karaoke_pitch): 녹음 처리·내보내기를 막지 않게 따로 한 줄로
+_pitch_queue, _pitch_lock, _pitch_event, _pitch_worker = [], threading.Lock(), threading.Event(), None
+
+
+def _queue_pitch(num, kind='session'):
+    global _pitch_worker
+    import karaoke_pitch
+    if not karaoke_pitch.available():
+        return
+    with _pitch_lock:
+        if (kind, num) not in _pitch_queue:
+            _pitch_queue.append((kind, num))
+        if _pitch_worker is None or not _pitch_worker.is_alive():
+            _pitch_worker = threading.Thread(target=_pitch_loop, name='karaoke-pitch', daemon=True)
+            _pitch_worker.start()
+    _pitch_event.set()
+
+
+def _pitch_loop():
+    while True:
+        with _pitch_lock:
+            item = _pitch_queue.pop(0) if _pitch_queue else None
+            if item is None:
+                _pitch_event.clear()
+        if item is None:
+            _pitch_event.wait()
+            continue
+        try:
+            compute_pitch(*item)
+        except Exception as e:
+            log_msg(f"[노래] 음정 {item} 실패: {short_err(e)}", "WARN")
+
+
+def compute_pitch(kind, num):
+    """녹음 하나(session) 또는 폴더 곡 하나(song)의 음정 파일"""
+    import karaoke_pitch
+    ffmpeg = _ffmpeg()
+    if not ffmpeg:
+        return
+    with _db() as conn:
+        if kind == 'song':
+            g = conn.execute("SELECT file FROM karaoke_songs WHERE id = ?", (int(num),)).fetchone()
+            src, dst = (music_path(g['file']) if g and g['file'] and MUSIC_DIR else ''), song_pitch_path(num)
+        else:
+            r = conn.execute("SELECT ext, status FROM karaoke_sessions WHERE id = ? AND kind = 'app'", (int(num),)).fetchone()
+            src, dst = (audio_path(num, r['ext']) if r and r['status'] == 'ready' else ''), pitch_path(num)
+    if not src or not os.path.isfile(src):
+        return
+    os.makedirs(DIR, exist_ok=True)
+    t0 = time.time()
+    n = karaoke_pitch.compute(ffmpeg, src, dst)
+    log_msg(f"[노래] 음정 {kind} {num}: {n}칸, {time.time() - t0:.0f}초")
 
 
 def _probe_duration(ffmpeg, path):
@@ -644,6 +708,15 @@ def start():
                 with _db() as conn:
                     for r in conn.execute("SELECT id FROM karaoke_sessions WHERE kind = 'app' AND status = 'ready'"):
                         _queue_work(r['id'], 'export')
+            # 음정을 아직 계산하지 않은 녹음·폴더 곡 (이 기능 전에 받은 것)
+            with _db() as conn:
+                todo = [('session', r['id']) for r in conn.execute("SELECT id FROM karaoke_sessions WHERE kind = 'app' AND status = 'ready' ORDER BY id DESC")
+                        if not os.path.isfile(pitch_path(r['id']))]
+                todo += [('song', r['id']) for r in conn.execute("SELECT g.id FROM karaoke_songs g JOIN karaoke_sessions s ON s.id = g.session_id "
+                                                                    "WHERE s.kind = 'folder' AND g.file != '' ORDER BY g.id DESC")
+                         if not os.path.isfile(song_pitch_path(r['id']))]
+            for kind, num in todo:
+                _queue_pitch(num, kind)
         except Exception as e:
             log_msg(f"[노래] 시작 정리 실패: {short_err(e)}", "WARN")
     threading.Thread(target=run, name='karaoke-start', daemon=True).start()
@@ -866,6 +939,33 @@ def peaks(session_id):
     return {'step': PEAK_STEP, 'peaks': out if any(out) else []}
 
 
+def pitch(song_id):
+    """곡 하나의 음정: {'state': 'ready'|'wait'|'off'|'none', 'step', 'start'(녹음 안 시각, v[0]의 자리), 'v', 'sum'(음역)}.
+    빼낸 구간도 v에는 그대로 있음 (화면이 건너뜀). 음역 요약은 빼낸 구간을 빼고"""
+    import karaoke_pitch
+    with _db() as conn:
+        g = conn.execute("SELECT g.id, g.start, g.session_id, s.kind, s.status, s.duration FROM karaoke_songs g "
+                         "JOIN karaoke_sessions s ON s.id = g.session_id WHERE g.id = ?", (int(song_id),)).fetchone()
+        if not g:
+            raise KaraokeError('없는 곡이에요.')
+        nxt = conn.execute("SELECT MIN(start) AS t FROM karaoke_songs WHERE session_id = ? AND start > ?", (g['session_id'], g['start'])).fetchone()
+        cuts = _cuts(conn, g['session_id'])
+    end = nxt['t'] if nxt and nxt['t'] is not None else g['duration']
+    folder = g['kind'] == 'folder'
+    data = karaoke_pitch.read(song_pitch_path(g['id']) if folder else pitch_path(g['session_id']))
+    if not data:
+        return {'state': 'wait' if karaoke_pitch.available() and _ffmpeg() else 'off'}
+    step, v = data.get('step') or karaoke_pitch.STEP, data.get('v') or []
+    if data.get('fail') or not v:
+        return {'state': 'none'}
+    base = g['start'] if folder else 0.0          # v[0]이 녹음 안 어느 시각인지 (폴더 곡은 곡 파일이 따로)
+    a = max(0, int((g['start'] - base) / step))
+    b = min(len(v), int((end - base) / step) + 1)
+    part = v[a:b]
+    kept = [x for k, x in enumerate(part) if not any(c['start'] <= base + (a + k) * step < c['end'] for c in cuts)]
+    return {'state': 'ready', 'step': step, 'start': round(base + a * step, 3), 'v': part, 'sum': karaoke_pitch.summary(kept)}
+
+
 def audio_file(session_id):
     """(경로, 형식) 또는 None"""
     with _db() as conn:
@@ -1016,7 +1116,7 @@ def _act(user, params):
             conn.execute("DELETE FROM karaoke_songs WHERE session_id = ?", (sid,))
             conn.execute("DELETE FROM karaoke_cuts WHERE session_id = ?", (sid,))
             conn.execute("DELETE FROM karaoke_sessions WHERE id = ?", (sid,))
-        for p in {audio_path(sid, 'aac'), audio_path(sid, 'm4a'), audio_path(sid, r['ext']), peaks_path(sid), part_path(r['client_id'])}:
+        for p in {audio_path(sid, 'aac'), audio_path(sid, 'm4a'), audio_path(sid, r['ext']), peaks_path(sid), pitch_path(sid), part_path(r['client_id'])}:
             try:
                 os.remove(p)
             except OSError:

@@ -1,0 +1,129 @@
+"""노래 녹음 목소리 음정 (karaoke_pitch.py · karaoke.pitch · /api/ledger/karaoke/pitch):
+사인파로 음 찾기(라4·도4·옥타브)·조용한 곳·튀는 음 지우기 → 음역 요약 → 곡 구간만 자르기(빼낸 구간은 요약에서 뺌)
+→ 계산 전·실패 상태 → 다른 회원·없는 곡 거절 → 녹음 지우면 음정 파일도"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: F401  (경로)
+import tempfile, threading, socket, json, urllib.request, urllib.error
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
+    os.environ[name] = ''
+import numpy as np
+import storage, web_server, ledger, karaoke, karaoke_pitch as kp
+
+# ---- 음 찾기: 배음 있는 사인파 + 잡음
+R = kp.RATE
+rng = np.random.default_rng(1)
+
+
+def tone(f, sec, amp=.4):
+    t = np.arange(int(R * sec)) / R
+    return amp * (np.sin(2 * np.pi * f * t) + .5 * np.sin(4 * np.pi * f * t) + .25 * np.sin(6 * np.pi * f * t))
+
+
+x = np.concatenate([tone(440, 1), np.zeros(R // 2), tone(261.63, 1), tone(880, 1), tone(110, 1), np.zeros(R // 2)])
+v = kp.analyze(x + rng.normal(0, .01, len(x)))
+at = lambda sec: v[int(sec / kp.STEP)]
+assert abs(len(v) - len(x) / R / kp.STEP) <= 3, len(v)
+assert at(0.5) == 690 and at(1.25) == 0 and abs(at(2.0) - 600) <= 1 and abs(at(3.0) - 810) <= 2 and abs(at(4.0) - 450) <= 1, [at(t) for t in (.5, 1.25, 2, 3, 4)]
+assert at(4.8) == 0   # 끝의 조용한 곳
+# 0.1초짜리 튀는 음은 지움, 아주 작은 소리(큰 소리의 12% 아래)도 지움
+y = np.concatenate([tone(440, 1), np.zeros(R // 4), tone(600, .1), np.zeros(R // 4), tone(330, 1, amp=.02), tone(440, 1)])
+w = kp.analyze(y)
+assert not any(w[int(1.05 / kp.STEP):int(2.5 / kp.STEP)]), w[20:50]
+assert w[int(3.0 / kp.STEP)] == 690
+assert kp.analyze(np.zeros(100)) == []
+# 음 이름 · 음역 요약 (드물게 튄 음은 빼고, 2초 안 되면 없음)
+assert [kp.note_name(m) for m in (60, 69, 61, 47, 81)] == ['도4', '라4', '도#4', '시2', '라5']
+assert kp.summary([640] * 30 + [690] * 50 + [600] * 20 + [900]) == {'lo': '도4', 'hi': '라4', 'top': '라4', 'lo_m': 60, 'hi_m': 69}
+assert kp.summary([690] * 39 + [0] * 100) is None
+
+# ---- 곡 음정 주소
+storage.init_db()
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = f'http://127.0.0.1:{port}'
+
+
+def call(path, body=None, cookie=''):
+    r = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None,
+                               method='POST' if body is not None else 'GET', headers={'Content-Type': 'application/json', 'Cookie': cookie})
+    try:
+        with urllib.request.urlopen(r) as res:
+            return res.status, json.loads(res.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def login(name, password):
+    r = urllib.request.Request(BASE + '/api/ledger/session', data=json.dumps({'action': 'login', 'name': name, 'password': password}).encode(),
+                               method='POST', headers={'Content-Type': 'application/json'})
+    with urllib.request.urlopen(r) as res:
+        return (res.headers.get('Set-Cookie') or '').split(';')[0]
+
+
+from common import owner_login
+owner_login()
+admin = login('임기범', 'Secr3t!')
+ledger.people()
+with storage._db() as conn:
+    me = {'id': conn.execute("SELECT id FROM ledger_users WHERE name = '임기범'").fetchone()['id'], 'name': '임기범'}
+karaoke._ffmpeg = lambda: None
+CL = 'rec-20261221-2000-pt'
+karaoke.begin(me, {'client': CL, 'started_at': '2026-12-21 20:00'})
+os.makedirs(karaoke.DIR, exist_ok=True)
+with open(karaoke.part_path(CL), 'wb') as f:
+    f.write(b'x' * 1000)
+sid = karaoke.finish(me, {'client': CL, 'size': 1000, 'duration': 30, 'songs': [{'at': 0, 'title': '첫 곡'}, {'at': 10, 'title': '둘째'}]})['id']
+import time
+for _ in range(50):
+    if karaoke.session(sid)['session']['status'] == 'ready':
+        break
+    time.sleep(.1)
+g1, g2 = [g['id'] for g in karaoke.session(sid)['items']]
+
+# 계산 전: ffmpeg가 없으면 'off'(화면은 숨김), 있으면 'wait'
+assert call(f'/api/ledger/karaoke/pitch?id={g2}', cookie=admin) == (200, {'state': 'off'})
+karaoke._ffmpeg = lambda: 'ffmpeg'
+assert call(f'/api/ledger/karaoke/pitch?id={g2}', cookie=admin)[1] == {'state': 'wait'}
+# 계산된 파일 (0.05초마다 600칸 = 30초): 둘째 곡(10초~)은 미4 → 솔4, 15~17초는 빼낸 구간이고 거기는 라5
+vals = [600] * 200 + [640] * 100 + [810] * 40 + [670] * 260
+kp.write(karaoke.pitch_path(sid), {'step': 0.05, 'v': vals})
+st, p = call(f'/api/ledger/karaoke/pitch?id={g2}', cookie=admin)
+assert st == 200 and p['state'] == 'ready' and p['start'] == 10.0 and p['step'] == 0.05 and p['v'] == vals[200:], (p['start'], len(p['v']))
+assert p['sum']['hi'] == '라5' and p['sum']['lo'] == '미4'
+with storage._db() as conn, conn:
+    conn.execute("INSERT INTO karaoke_cuts (session_id, start, end, label) VALUES (?, 15, 17, '')", (sid,))
+p = call(f'/api/ledger/karaoke/pitch?id={g2}', cookie=admin)[1]
+assert p['sum'] == {'lo': '미4', 'hi': '솔4', 'top': '솔4', 'lo_m': 64, 'hi_m': 67}, p['sum']   # 빼낸 구간의 라5는 요약에서 빠짐
+assert len(p['v']) == 400   # 그래프용 점은 그대로 (화면이 건너뜀)
+p = call(f'/api/ledger/karaoke/pitch?id={g1}', cookie=admin)[1]
+assert p['start'] == 0 and len(p['v']) == 201 and p['sum']['top'] == '도4'
+# 실패한 계산 → 'none'
+kp.write(karaoke.pitch_path(sid), {'step': 0.05, 'v': [], 'fail': True})
+assert call(f'/api/ledger/karaoke/pitch?id={g2}', cookie=admin)[1] == {'state': 'none'}
+# 로그인 없으면 401, 다른 회원은 403 ('노래' 기능 없음), 없는 곡은 404
+ledger.signup('예예', 'pw1234')
+ledger.approve(next(x['id'] for x in ledger.people()['pending'] if x['name'] == '예예'))
+assert call(f'/api/ledger/karaoke/pitch?id={g2}', cookie=login('예예', 'pw1234'))[0] == 403
+assert call(f'/api/ledger/karaoke/pitch?id={g2}')[0] == 401
+assert call('/api/ledger/karaoke/pitch?id=99999', cookie=admin)[0] == 404
+
+# ---- 작업 줄: numpy가 있고 ffmpeg가 있으면 음정 계산 (가짜 compute)
+done = []
+real = kp.compute
+kp.compute = lambda ff, src, dst: done.append((src, dst)) or 0
+try:
+    karaoke.compute_pitch('session', sid)
+finally:
+    kp.compute = real
+assert done == [(karaoke.audio_path(sid, 'aac'), karaoke.pitch_path(sid))], done
+
+# ---- 녹음을 지우면 음정 파일도
+assert os.path.isfile(karaoke.pitch_path(sid))
+karaoke.act(me, {'action': 'delete', 'id': sid})
+assert not os.path.exists(karaoke.pitch_path(sid))
+print('노래 음정 통과')
