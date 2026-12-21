@@ -1674,8 +1674,11 @@
         const h = location.hash;
         const m = h.match(/^#([se])-(\d+)(?:-(\d+))?$/);
         const recording = st.rec && st.rec.recording;
-        st.view = recording && (h === '#rec' || !m) ? 'rec' : m ? (m[1] === 'e' ? 'edit' : 'session') : 'list';
+        st.view = recording && (h === '#rec' || !m) ? 'rec' : m ? (m[1] === 'e' ? 'edit' : 'session') : h === '#practice' ? 'practice' : 'list';
         $('list-view').hidden = st.view !== 'list';
+        $('prac-view').hidden = st.view !== 'practice';
+        const live = window.KaraokeLive;   // 음정 연습 (karaoke-live.js): 이 화면에 있는 동안만 마이크
+        if (live && live.open) { if (st.view === 'practice') { if (!audio.paused) audio.pause(); live.open(); } else live.close(); }
         $('rec-view').hidden = st.view !== 'rec';
         $('session-view').hidden = st.view !== 'session';
         $('edit-view').hidden = st.view !== 'edit';
@@ -1687,12 +1690,15 @@
         if (st.s && (st.view === 'edit' || st.view === 'session')) requestAnimationFrame(() => drawWave(true));
         if (st.view === 'list') { renderList(); if (load.routed) load(); if (normQ(st.q)) runSearch(); }   // 결과도 새로 (즐겨찾기·제목을 고쳤을 수 있음)   // 듣기에서 고친 것(즐겨찾기·곡 수)을 새로
         else if (st.view === 'rec') { renderRec.sig = ''; renderRec(); }
+        else if (st.view === 'practice') { /* karaoke-live.js가 그림 */ }
         else { renderEdit.sig = ''; openSession(+m[2], m[3] ? +m[3] : null); }
         renderDock();
         window.scrollTo(0, 0);
     }
     window.addEventListener('popstate', applyHash);
     $('s-back').addEventListener('click', () => go(''));
+    $('prac-start').addEventListener('click', () => go('#practice'));
+    $('pr-back').addEventListener('click', () => go(''));
 
     // 앱(YeYe홈)과
     window.appBusy = () => !$('sheet-wrap').hidden || !!waveSeek.drag || !!zoomDrag.drag || st.renaming != null;
@@ -1700,7 +1706,7 @@
         if (!$('sheet-wrap').hidden) { closeSheet(); return true; }
         if (st.renaming != null) { stopRename(); return true; }
         if (st.view === 'edit') { go(`#s-${st.s ? st.s.session.id : ''}`); return true; }
-        if (st.view === 'session') { go(''); return true; }
+        if (st.view === 'session' || st.view === 'practice') { go(''); return true; }
         if (st.view === 'list' && st.q) { setQuery(''); return true; }   // 찾는 중이면 뒤로 = 찾기 끝
         return false;
     };

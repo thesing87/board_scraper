@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>노래 실시간 음정 시안</title>
+<style>
+/* 노래 화면(karaoke.css)의 색·글꼴 그대로 */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F0F1F3; --soft: #F3F4F6;
+    --text: #111827; --muted: #525A66; --faint: #69717E; --dim: #9CA3AF; --brand: #111111; --rec: #DC2626; --star: #D97706; --blue: #1E40AF;
+    --ok: #15803D; --hi: #DC2626; --lo: #2563EB;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #E6E8EC; color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1500px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.7; max-width: 1000px; }
+.lead b { color: var(--text); }
+.shots { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; }
+.shot { display: flex; flex-direction: column; gap: 10px; width: 380px; max-width: 100%; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; }
+.cap small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+.win { border-radius: 12px; background: var(--bg); border: 1px solid #D1D5DB; box-shadow: 0 20px 40px -24px rgba(0,0,0,.4); overflow: hidden; }
+.page { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+button { font: inherit; color: inherit; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; padding: 8px 10px; }
+svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; }
+.sub { color: var(--faint); font-size: 12px; }
+.center { text-align: center; }
+.new { outline: 2px dashed #F59E0B; outline-offset: 3px; border-radius: 10px; }
+.tag { display: inline-block; font-size: 10.5px; font-weight: 700; color: #92400E; background: #FEF3C7; border-radius: 4px; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
+
+/* 목록 위 시작 칸 */
+.rec-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--rec); color: #fff; border: 0; border-radius: 12px; padding: 14px; font-weight: 700; font-size: 15px; }
+.rec-btn svg { width: 20px; height: 20px; }
+.prac-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 11px; font-weight: 700; border-radius: 12px; }
+.prac-btn svg { width: 18px; height: 18px; }
+
+/* 연습 화면 머리 */
+.top { display: flex; align-items: center; gap: 8px; }
+.top b { font-size: 15px; }
+.ibtn { width: 34px; height: 34px; padding: 0; border: 0; background: none; display: flex; align-items: center; justify-content: center; }
+.ibtn svg { width: 22px; height: 22px; }
+.seg { display: flex; background: var(--soft); border-radius: 10px; padding: 3px; gap: 3px; }
+.seg span { flex: 1; text-align: center; padding: 7px 0; border-radius: 8px; font-size: 13px; color: var(--muted); }
+.seg span.on { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+/* 지금 음 크게 */
+.now { text-align: center; padding: 6px 0 2px; }
+.now .n { font-size: 44px; font-weight: 800; letter-spacing: -1px; line-height: 1.1; }
+.now .hz { font-size: 11.5px; color: var(--dim); margin-left: 4px; font-weight: 400; letter-spacing: 0; }
+.cents { position: relative; height: 26px; margin: 8px 6px 0; }
+.cents .bar { position: absolute; left: 0; right: 0; top: 11px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--lo) 0%, #DBEAFE 35%, #DCFCE7 42%, #DCFCE7 58%, #FEE2E2 65%, var(--hi) 100%); }
+.cents .mid { position: absolute; left: 50%; top: 4px; width: 2px; height: 18px; background: var(--ok); transform: translateX(-50%); }
+.cents .dot { position: absolute; top: 6px; width: 14px; height: 14px; border-radius: 50%; background: var(--text); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--text); transform: translateX(-50%); }
+.cents .l, .cents .r { position: absolute; top: -6px; font-size: 10px; color: var(--dim); }
+.cents .l { left: 0; } .cents .r { right: 0; }
+.verdict { margin-top: 4px; font-size: 13px; font-weight: 700; }
+.verdict.ok { color: var(--ok); } .verdict.hi { color: var(--hi); } .verdict.lo { color: var(--lo); }
+
+/* 흐름 그래프 */
+.pitch { position: relative; height: 150px; border-radius: 8px; overflow: hidden; background: #FBFBFC; border: 1px solid var(--divider); }
+.pitch svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: none; }
+.pitch .win-t { position: absolute; right: 6px; top: 4px; font-size: 9.5px; color: var(--dim); }
+.pitch .lab { position: absolute; left: 4px; font-size: 9.5px; color: var(--dim); transform: translateY(-50%); }
+
+/* 목표 음 고르기 */
+.keys { display: flex; align-items: center; gap: 6px; }
+.keys .oct { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.kb { position: relative; flex: 1; height: 58px; display: flex; }
+.kb i { flex: 1; border: 1px solid var(--border); border-left: 0; background: #fff; border-radius: 0 0 4px 4px; }
+.kb i:first-child { border-left: 1px solid var(--border); }
+.kb i.sel { background: #DBEAFE; border-color: #93C5FD; }
+.kb u { position: absolute; top: 0; width: 8.5%; height: 36px; background: #1F2937; border-radius: 0 0 3px 3px; transform: translateX(-50%); }
+.target { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; }
+.target b { font-size: 14px; }
+.chips { display: flex; gap: 6px; }
+.chip { font-size: 12px; border-radius: 999px; padding: 4px 10px; background: var(--soft); border: 0; }
+.score { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; }
+.score div { background: var(--soft); border-radius: 10px; padding: 8px 4px; }
+.score b { display: block; font-size: 17px; }
+.score span { font-size: 11px; color: var(--muted); }
+
+/* 녹음 중 화면 */
+.rec-top { display: flex; justify-content: space-between; font-size: 12.5px; }
+.rec-dot { color: var(--rec); font-weight: 700; }
+.rec-dot::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--rec); margin-right: 6px; }
+.big { font-size: 34px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; margin: 4px 0; }
+.meter { display: flex; gap: 3px; align-items: flex-end; height: 34px; }
+.meter i { flex: 1; background: var(--brand); border-radius: 2px; }
+.meter i.y { background: var(--star); }
+.live { display: flex; align-items: center; gap: 10px; }
+.live .n { font-size: 24px; font-weight: 800; min-width: 62px; }
+.live .c { font-size: 12.5px; font-weight: 700; }
+.live .pitch { flex: 1; height: 64px; }
+.row3 { display: flex; gap: 6px; }
+.row3 button { flex: 1; font-size: 13px; }
+.row3 .stop { background: var(--rec); color: #fff; border: 0; }
+.notes { max-width: 1000px; margin: 28px auto 0; background: #fff; border-radius: 12px; padding: 16px 20px; font-size: 13.5px; line-height: 1.75; color: var(--muted); }
+.notes h2 { font-size: 15px; color: var(--text); margin: 0 0 6px; }
+.notes b { color: var(--text); }
+.notes ol { margin: 4px 0 0; padding-left: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>노래 · 실시간 음정 시안</h1>
+<p class="lead">노란 점선이 새로 붙는 곳이에요. <b>① 노래 목록 위 '음정 연습' 버튼 → ② 연습 화면(지금 내 음 / 목표 음에 맞추기 두 칸) → ③ 녹음 중 화면에 지금 음 한 줄</b>.
+음정 계산은 들을 때 쓰는 방식(배음 합치기)을 실시간용으로 가볍게 줄여서, 연습 화면은 웹(JS)에서, 녹음 중은 앱(자바)에서 돌려요.</p>
+
+<div class="shots">
+
+<!-- ① 목록 -->
+<div class="shot">
+  <div class="cap">① 노래 목록 첫 칸<small>녹음 시작 아래에 '음정 연습'</small></div>
+  <div class="win"><div class="page">
+    <section class="card">
+      <button class="rec-btn"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>녹음 시작</button>
+      <p class="sub center" style="margin:6px 0 10px">화면을 꺼도 계속 녹음돼요</p>
+      <div class="new"><button class="prac-btn"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>음정 연습</button></div>
+      <p class="sub center" style="margin:6px 0 0">녹음 없이 마이크로 지금 음만 봐요 · PC에서도 돼요</p>
+    </section>
+    <section class="card" style="height:150px"><div class="sub">… 녹음 목록 (그대로)</div></section>
+  </div></div>
+</div>
+
+<!-- ② 연습: 지금 내 음 -->
+<div class="shot">
+  <div class="cap">② 연습 화면 · 지금 내 음<small>부르는 음 이름 · 정확/높음/낮음 · 최근 10초 선</small></div>
+  <div class="win"><div class="page new">
+    <div class="top"><button class="ibtn"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><b class="grow">음정 연습</b></div>
+    <div class="seg"><span class="on">지금 내 음</span><span>목표 음 맞추기</span></div>
+    <section class="card">
+      <div class="now"><span class="n">라4</span><span class="hz">443Hz</span></div>
+      <div class="cents"><span class="l">-50</span><span class="r">+50</span><div class="bar"></div><div class="mid"></div><div class="dot" style="left:62%"></div></div>
+      <div class="verdict ok center">정확 · +12센트</div>
+    </section>
+    <section class="card" style="padding:8px">
+      <div class="pitch">
+        <svg viewBox="0 0 340 150" preserveAspectRatio="none">
+          <rect x="0" y="0" width="340" height="12.5" fill="#F3F4F6"/><rect x="0" y="37.5" width="340" height="12.5" fill="#F3F4F6"/><rect x="0" y="62.5" width="340" height="12.5" fill="#F3F4F6"/><rect x="0" y="100" width="340" height="12.5" fill="#F3F4F6"/><rect x="0" y="125" width="340" height="12.5" fill="#F3F4F6"/>
+          <polyline points="20,105 40,104 60,98 80,93 100,92 120,92 140,88" fill="none" stroke="#111" stroke-width="3" stroke-linecap="round"/>
+          <polyline points="165,70 185,68 205,69 225,57 245,56 265,55 285,49 305,44 325,43" fill="none" stroke="#111" stroke-width="3" stroke-linecap="round"/>
+          <circle cx="325" cy="43" r="5" fill="#15803D"/>
+        </svg>
+        <span class="lab" style="top:44px">라4</span><span class="lab" style="top:94px">미4</span><span class="lab" style="top:131px">도4</span>
+        <span class="win-t">최근 10초 →</span>
+      </div>
+    </section>
+    <p class="sub center" style="margin:0">작은 소리·잡음은 비워요 · 이어폰으로 반주를 들으면 더 잘 잡혀요</p>
+  </div></div>
+</div>
+
+<!-- ② 연습: 목표 음 -->
+<div class="shot">
+  <div class="cap">② 연습 화면 · 목표 음 맞추기<small>건반에서 음 고르기 → 길게 내면 맞은 시간·흔들림</small></div>
+  <div class="win"><div class="page new">
+    <div class="top"><button class="ibtn"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><b class="grow">음정 연습</b></div>
+    <div class="seg"><span>지금 내 음</span><span class="on">목표 음 맞추기</span></div>
+    <section class="card">
+      <div class="keys"><span class="oct">◀ 4옥</span>
+        <div class="kb"><i></i><i></i><i></i><i></i><i></i><i class="sel"></i><i></i>
+          <u style="left:14.3%"></u><u style="left:28.6%"></u><u style="left:57.1%"></u><u style="left:71.4%"></u><u style="left:85.7%"></u></div>
+        <span class="oct">▶</span></div>
+      <div class="target" style="margin-top:10px"><span>목표 <b>라4</b> (440Hz)</span><div class="chips"><button class="chip">▶ 소리 듣기</button></div></div>
+    </section>
+    <section class="card">
+      <div class="now"><span class="n" style="color:var(--hi)">라4 ▲</span></div>
+      <div class="cents"><span class="l">-50</span><span class="r">+50</span><div class="bar"></div><div class="mid"></div><div class="dot" style="left:78%"></div></div>
+      <div class="verdict hi center">조금 높아요 · +28센트</div>
+    </section>
+    <section class="card" style="padding:8px">
+      <div class="pitch" style="height:96px">
+        <svg viewBox="0 0 340 96" preserveAspectRatio="none">
+          <rect x="0" y="36" width="340" height="24" fill="#DCFCE7"/><line x1="0" y1="48" x2="340" y2="48" stroke="#15803D" stroke-dasharray="4 4"/>
+          <polyline points="20,70 50,58 80,50 110,46 140,49 170,47 200,44 230,40 260,37 290,33 320,30" fill="none" stroke="#111" stroke-width="3"/>
+        </svg>
+        <span class="win-t">초록 띠 = 목표 ±20센트</span>
+      </div>
+    </section>
+    <div class="score"><div><b>6.2초</b><span>낸 시간</span></div><div><b>71%</b><span>초록 안에</span></div><div><b>±9</b><span>흔들림(센트)</span></div></div>
+  </div></div>
+</div>
+
+<!-- ③ 녹음 중 -->
+<div class="shot">
+  <div class="cap">③ 녹음 중 화면<small>소리 막대 아래 지금 음 · 짧은 선 (앱이 계산)</small></div>
+  <div class="win"><div class="page">
+    <section class="card">
+      <div class="rec-top"><span class="rec-dot">녹음 중</span><span>3번째 곡</span></div>
+      <div class="big">00:14:27</div>
+      <div class="meter"><i style="height:30%"></i><i style="height:45%"></i><i style="height:60%"></i><i style="height:52%"></i><i style="height:70%"></i><i class="y" style="height:84%"></i><i style="height:66%"></i><i style="height:58%"></i><i style="height:62%"></i><i style="height:48%"></i><i style="height:55%"></i><i style="height:40%"></i></div>
+      <div class="live new" style="margin-top:10px">
+        <span class="n">미4</span><span class="c" style="color:var(--lo)">▼ -18</span>
+        <div class="pitch"><svg viewBox="0 0 200 64" preserveAspectRatio="none"><polyline points="5,40 30,38 55,30 80,31 105,26 130,33 155,36 180,39 195,40" fill="none" stroke="#111" stroke-width="2.5"/></svg><span class="win-t">최근 5초</span></div>
+      </div>
+      <p class="sub center" style="margin:8px 0 0">반주가 크면 반주 음을 잡을 수 있어요</p>
+    </section>
+    <div class="row3"><button>지금 곡 제목</button><button>일시정지</button><button class="stop">녹음 끝</button></div>
+  </div></div>
+</div>
+
+</div>
+
+<div class="notes">
+<h2>어떻게 만들지</h2>
+<ol>
+<li><b>음정 계산(JS)</b> — karaoke_pitch.py의 배음 합치기를 실시간용으로: 마이크 소리를 0.05초마다 FFT → 솔2~도6 후보마다 배음 세기 합 → 가장 센 후보를 바로 앞 음 근처로 고르기(비터비 대신 짧게). 소리 작으면 비움.</li>
+<li><b>연습 화면(웹)</b> — getUserMedia로 마이크. 두 칸(지금 내 음 / 목표 음). 목표 음은 건반·옥타브 넘기기·'소리 듣기'(사인파 1초), 낸 시간·초록 안 비율·흔들림. 녹음·저장은 안 해요. PC 브라우저에서도 동작.</li>
+<li><b>앱: 웹뷰 마이크 권한</b> — WebChromeClient.onPermissionRequest에서 노래 페이지 주소일 때만 마이크 허락. (녹음 중엔 마이크를 앱이 쓰니 연습 버튼은 숨김)</li>
+<li><b>앱: 녹음 중 지금 음</b> — 지금 MediaRecorder는 소리 데이터를 못 줘서, AudioRecord로 소리를 받아 같은 계산(자바)을 하고 그 소리를 그대로 AAC로 인코딩해 파일에 쓰는 방식으로 바꿔요. karaokeState에 note·cents·최근 음 목록을 더하고 녹음 중 화면이 그려요. <b>녹음 파일을 만드는 부분이 바뀌는 큰 작업</b>이라 연습 화면을 먼저 끝내고 두 번째로 해요.</li>
+<li><b>앱 빌드</b> — C:\android의 원래 키·JDK17·Gradle 8.7로 assembleRelease (버전 올림).</li>
+</ol>
+</div>
+</div>
+</body>
+</html>

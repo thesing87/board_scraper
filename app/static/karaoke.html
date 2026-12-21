@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/karaoke.css">
     <link rel="stylesheet" href="/nav.css">
     <script src="/nav.js" defer></script>
+    <script src="/karaoke-live.js" defer></script>
     <script src="/karaoke.js" defer></script>
 </head>
 <body>
@@ -51,6 +52,8 @@
                     <p class="sub center in-app-only" id="rec-sub">화면을 꺼도 계속 녹음돼요</p>
                     <p class="sub center web-only">녹음은 휴대폰 YeYe홈 앱의 '노래' 탭에서 할 수 있어요</p>
                     <p class="msg center" id="rec-msg" role="alert"></p>
+                    <button type="button" class="prac-btn" id="prac-start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>음정 연습</button>
+                    <p class="sub center">녹음 없이 마이크로 지금 부르는 음만 봐요</p>
                 </section>
                 <!-- 노래 찾기: 곡 제목·녹음 이름 (치는 대로 바로), 찾는 동안은 녹음 기록 대신 결과 -->
                 <div class="search" role="search">
@@ -102,6 +105,40 @@
                 </div>
                 <div class="sect">이번 녹음</div>
                 <div id="rec-songs"></div>
+            </div>
+
+            <!-- 음정 연습 (karaoke-live.js): 녹음 없이 마이크로 지금 음 · 목표 음 맞추기 -->
+            <div id="prac-view" hidden>
+                <div class="s-head">
+                    <button type="button" class="ibtn" id="pr-back" aria-label="목록으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+                    <div class="grow"><b>음정 연습</b><div class="sub">녹음은 안 해요 · 이 화면에 있는 동안만 마이크를 써요</div></div>
+                </div>
+                <div class="seg pr-mode" id="pr-mode"><button type="button" data-m="free" class="on">지금 내 음</button><button type="button" data-m="target">목표 음 맞추기</button></div>
+                <section class="card pr-keys" id="pr-keys" hidden>
+                    <div class="pr-kb-row">
+                        <button type="button" class="ibtn" id="pr-oct-dn" aria-label="한 옥타브 아래"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+                        <div class="pr-kb" id="pr-kb" role="group" aria-label="목표 음 고르기"></div>
+                        <button type="button" class="ibtn" id="pr-oct-up" aria-label="한 옥타브 위"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+                    </div>
+                    <div class="pr-target"><span>목표 <b id="pr-tname"></b> <span class="sub" id="pr-thz"></span></span><button type="button" class="pill-btn" id="pr-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>소리 듣기</button></div>
+                </section>
+                <section class="card pr-now">
+                    <div class="pr-note"><b id="pr-n">–</b><span id="pr-hz"></span></div>
+                    <div class="pr-cents" aria-hidden="true"><span class="l">-50</span><span class="r">+50</span><i class="bar"></i><i class="mid"></i><i class="dot" id="pr-dot" hidden></i></div>
+                    <div class="pr-verdict" id="pr-verdict">소리를 내 보세요</div>
+                </section>
+                <section class="card pr-graph">
+                    <div class="pitch live" id="pr-box"><canvas id="pr-c" aria-label="최근 음정 그래프"></canvas><span class="win-t" id="pr-wt">최근 10초</span></div>
+                </section>
+                <div class="pr-score" id="pr-score" hidden>
+                    <div><b id="pr-s-time">0.0초</b><span>낸 시간</span></div>
+                    <div><b id="pr-s-in">–</b><span>정확한 비율</span></div>
+                    <div><b id="pr-s-wob">–</b><span>흔들림(센트)</span></div>
+                    <button type="button" class="link-btn" id="pr-s-reset">다시 재기</button>
+                </div>
+                <div class="pr-start" id="pr-go-wrap" hidden><button type="button" class="primary" id="pr-go">마이크 켜기</button></div>
+                <p class="msg center" id="pr-msg" role="alert"></p>
+                <p class="sub center" id="pr-hint">정확 = ±15센트 · 반주는 이어폰으로 들으면 더 잘 잡혀요</p>
             </div>
 
             <!-- 녹음 듣기 (듣기만, 고치기는 '편집'): 재생(파형·10초·이전/다음 곡) · 곡 목록(누르면 그 곡부터, 빼낸 구간은 흐린 줄) -->

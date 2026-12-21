@@ -1,0 +1,145 @@
+"""노래 '음정 연습' 화면: 크롬의 가짜 마이크에 아는 음을 내는 녹음을 꽂고
+· 목록의 '음정 연습' → 마이크가 켜지고 지금 음(라3 정확 / 도4 +30 조금 높아요 / 쉬는 중)
+· 그래프에 선 · 목표 음 맞추기(라3): 낸 시간·정확한 비율·흔들림이 쌓이고, 다른 음은 반음 몇 개 높다고
+· 건반·옥타브 넘기기 · 뒤로 가면 마이크가 꺼짐 · 휴대폰 폭 넘침 없음"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: F401  (경로)
+from common import shot_dir
+import tempfile, threading, socket, time, math, struct, wave
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
+    os.environ[name] = ''
+import storage, web_server, ledger, karaoke
+from selenium.webdriver import Chrome
+from selenium.webdriver.chrome.options import Options
+
+karaoke.start = lambda: None
+storage.init_db()
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+BASE = f'http://127.0.0.1:{port}'
+srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+ledger.people()
+SHOTS = shot_dir('karaoke_live')
+
+# ---- 가짜 마이크 소리 (되풀이): 0~2초 라3 · 2~4초 도4보다 30센트 높게 · 4~5초 조용 · 5~7초 미4
+RATE = 48000
+FORM = [1, 0.8, 0.9, 0.5, 0.6, 0.35, 0.2, 0.25, 0.15, 0.1, 0.08, 0.05]   # 목소리처럼 배음이 들쭉날쭉
+PLAN = [(2, 57), (2, 60.3), (1, None), (2, 64)]
+wav = os.path.join(tempfile.mkdtemp(), 'voice.wav')
+frames, ph = bytearray(), 0.0
+for sec, m in PLAN:
+    f = 440 * 2 ** ((m - 69) / 12) if m else 0
+    for i in range(int(RATE * sec)):
+        ph += 2 * math.pi * f / RATE
+        s = sum(a * math.sin((h + 1) * ph) for h, a in enumerate(FORM)) / 3 if m else 0
+        edge = min(1, i / 800, (RATE * sec - i) / 800)   # 음 사이 딸깍 소리 없게
+        frames += struct.pack('<h', int(9000 * s * edge))
+with wave.open(wav, 'wb') as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE); w.writeframes(bytes(frames))
+
+o = Options()
+for a in ['--headless=new', '--window-size=390,844', '--autoplay-policy=no-user-gesture-required',
+          '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', f'--use-file-for-fake-audio-capture={wav}']:
+    o.add_argument(a)
+d = Chrome(options=o)
+js = d.execute_script
+vis = lambda i: js(f"const e = document.getElementById('{i}'); return !!e && !e.hidden && e.offsetHeight > 0")
+txt = lambda i: js(f"return document.getElementById('{i}').textContent.replace(/\\s+/g, ' ').trim()")
+
+
+def wait(cond, seconds=10):
+    for _ in range(int(seconds * 10)):
+        if cond():
+            return
+        time.sleep(.1)
+    raise AssertionError('기다려도 안 됨')
+
+
+def watch(seconds):
+    """seconds 동안 (음, 판정) 쌍을 모음"""
+    seen = set()
+    for _ in range(int(seconds * 20)):
+        seen.add((txt('pr-n'), txt('pr-verdict')))
+        time.sleep(.05)
+    return seen
+
+
+try:
+    d.get(BASE + '/karaoke/'); time.sleep(.5)
+    js("localStorage.setItem('admin_token', arguments[0])", common.admin_device(d, BASE))
+    d.get(BASE + '/karaoke/')
+    wait(lambda: vis('app'))
+    assert vis('prac-start') and not vis('prac-view')
+    # 페이지가 연 마이크를 붙잡아 둠 (뒤로 가면 꺼지는지 보려고)
+    js("""window._streams = []; const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+          navigator.mediaDevices.getUserMedia = async c => { const s = await g(c); window._streams.push(s); return s; };""")
+    js("localStorage.removeItem('karaokePrMode'); localStorage.removeItem('karaokePrTarget')")
+    d.find_element('id', 'prac-start').click()
+    wait(lambda: vis('prac-view') and not vis('list-view'))
+    assert js("return location.hash") == '#practice'
+    wait(lambda: txt('pr-n') not in ('–', ''), 15)
+    assert txt('pr-msg') == '', txt('pr-msg')
+    assert not vis('pr-keys') and not vis('pr-score')
+    seen = watch(8)
+    notes = {n for n, _ in seen}
+    assert {'라3', '도4', '미4', '–'} <= notes, seen
+    assert any(n == '라3' and v.startswith('정확') for n, v in seen), seen
+    high = [v for n, v in seen if n == '도4' and v.startswith('조금 높아요')]
+    assert high and all(25 <= int(v.split('+')[1].rstrip('센트')) <= 35 for v in high), seen
+    assert ('–', '소리를 내 보세요') in seen, seen
+    # 지금 음이 바뀌는 데 걸린 시간 대신, 엉뚱한 음(옥타브 틀림 등)이 섞이지 않았는지
+    assert notes <= {'라3', '도4', '미4', '–', '시3', '레4', '레#4', '도#4'}, seen   # 음이 바뀌는 순간 한두 칸은 사이 음일 수 있음
+    blue = js("""const c = document.getElementById('pr-c'), x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+                 let n = 0; for (let i = 0; i < x.length; i += 4) if (x[i] < 60 && x[i + 1] < 90 && x[i + 2] > 150) n++; return n""")
+    assert blue > 200, blue
+    wait(lambda: txt('pr-n') == '도4')
+    d.save_screenshot(os.path.join(SHOTS, '1-free.png'))
+
+    # 목표 음 맞추기: 처음 목표는 라3
+    d.find_element('css selector', '#pr-mode [data-m=target]').click()
+    assert vis('pr-keys') and vis('pr-score')
+    assert txt('pr-tname') == '라3' and txt('pr-thz') == '220Hz', txt('pr-tname')
+    assert js("return document.querySelector('#pr-kb .sel').dataset.m") == '57'
+    t0 = time.time()
+    seen = watch(8)
+    spent = time.time() - t0
+    assert any(n == '라3' and v.startswith('정확') for n, v in seen), seen
+    assert any(n == '도4' and v == '반음 3개 높아요' for n, v in seen), seen
+    assert any(n == '미4' and v == '반음 7개 높아요' for n, v in seen), seen
+    t = float(txt('pr-s-time').rstrip('초')); pct = int(txt('pr-s-in').rstrip('%'))
+    assert spent * 0.6 <= t <= spent * 6 / 7 + 0.5, (t, spent)   # 7초마다 조용한 1초 빼고 낸 시간
+    assert 20 <= pct <= 45, pct           # 라3인 2초 / 낸 6초
+    assert txt('pr-s-wob').startswith('±'), txt('pr-s-wob')
+    d.save_screenshot(os.path.join(SHOTS, '2-target.png'))
+    # 다시 재기 → 0부터
+    d.find_element('id', 'pr-s-reset').click()
+    assert float(txt('pr-s-time').rstrip('초')) < 0.3
+    # 건반: 미 누르면 목표 미3, 옥타브 위로 → 미4 (그때 미4는 정확)
+    d.find_element('css selector', '#pr-kb [data-m="52"]').click()
+    assert txt('pr-tname') == '미3'
+    d.find_element('id', 'pr-oct-up').click()
+    assert txt('pr-tname') == '미4' and js("return localStorage.getItem('karaokePrTarget')") == '64'
+    seen = watch(8)
+    assert any(n == '미4' and v.startswith('정확') for n, v in seen), seen
+    assert any(n == '라3' and v == '반음 7개 낮아요' for n, v in seen), seen
+    assert js("return document.documentElement.scrollWidth <= window.innerWidth")
+    d.save_screenshot(os.path.join(SHOTS, '3-target-high.png'))
+
+    # 뒤로 → 목록, 마이크 꺼짐 · 다시 들어오면 고른 칸(목표 음)이 그대로
+    d.find_element('id', 'pr-back').click()
+    wait(lambda: vis('list-view') and not vis('prac-view'))
+    wait(lambda: js("return window._streams.length > 0 && window._streams.every(s => s.getTracks().every(t => t.readyState === 'ended'))"))
+    d.find_element('id', 'prac-start').click()
+    wait(lambda: vis('pr-keys') and txt('pr-tname') == '미4')
+    wait(lambda: txt('pr-n') not in ('–', ''), 15)
+    js("history.back()")
+    wait(lambda: vis('list-view'))
+    wait(lambda: js("return window._streams.every(s => s.getTracks().every(t => t.readyState === 'ended'))"))
+    print('노래 음정 연습 화면 통과')
+finally:
+    d.quit()
+    srv.shutdown()

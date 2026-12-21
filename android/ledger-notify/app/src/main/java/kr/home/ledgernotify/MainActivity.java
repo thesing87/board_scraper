@@ -334,6 +334,19 @@ public class MainActivity extends Activity implements Updater.Host {
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
             }
         }
+        if (code == ASK_WEB_MIC) {
+            android.webkit.PermissionRequest req = pendingWebMic;
+            pendingWebMic = null;
+            boolean ok = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (req != null) {
+                if (ok) req.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                else req.deny();
+            }
+            if (!ok && !shouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO)) {
+                toast("권한 → 마이크에서 허용해 주세요");
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            }
+        }
         if (code == ASK_CALENDAR) {
             boolean ok = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
             // '다시 묻지 않음'이라 창이 안 뜸: 앱 정보 화면에서 켜게 함
@@ -362,7 +375,8 @@ public class MainActivity extends Activity implements Updater.Host {
         }
     }
 
-    private static final int ASK_CALENDAR = 4, ASK_MIC = 6, ASK_CALENDAR_WRITE = 7, ASK_STORAGE = 8;
+    private static final int ASK_CALENDAR = 4, ASK_MIC = 6, ASK_CALENDAR_WRITE = 7, ASK_STORAGE = 8, ASK_WEB_MIC = 9;
+    private android.webkit.PermissionRequest pendingWebMic;   // 노래 음정 연습이 마이크를 달라고 했는데 앱 권한을 묻는 중
     private String pendingPhotoUrl;   // 8.x·9에서 저장소 권한을 물은 뒤 이어서 받을 사진
 
     /** 노래 녹음 시작: 마이크 권한(과 알림 권한)이 없으면 먼저 물음 (허락하면 onRequestPermissionsResult에서 다시) */
@@ -1246,6 +1260,30 @@ public class MainActivity extends Activity implements Updater.Host {
             if (view != web) return;
             progress.setProgress(p);
             progress.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
+        }
+
+        /** 노래 '음정 연습'(페이지의 getUserMedia): 우리 사이트가 마이크만 달라고 할 때만 허락.
+         *  앱에 마이크 권한이 없으면 먼저 물어보고, 답을 받으면 onRequestPermissionsResult(ASK_WEB_MIC)에서 이어서 */
+        @Override
+        public void onPermissionRequest(final android.webkit.PermissionRequest req) {
+            runOnUiThread(() -> {
+                String[] res = req.getResources();
+                boolean micOnly = res.length > 0;
+                for (String r : res) if (!android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) micOnly = false;
+                if (!micOnly || !sameSite(req.getOrigin())) { req.deny(); return; }
+                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    req.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                    return;
+                }
+                if (pendingWebMic != null) pendingWebMic.deny();
+                pendingWebMic = req;
+                requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, ASK_WEB_MIC);
+            });
+        }
+
+        @Override
+        public void onPermissionRequestCanceled(android.webkit.PermissionRequest req) {
+            if (pendingWebMic == req) pendingWebMic = null;
         }
 
         /** 관리자 칸의 앱 파일 올리기, 가계부 사진 붙이기(사진은 PhotoPick이 JPEG로 바꿔 넘김) 등 <input type=file> */

@@ -127,7 +127,7 @@ try:
     assert karaoke.session(sid)['session']['title'] == '코인노래방 · 홍대' and gesture('sessions') == 'v'
     # 바깥(녹음 안내 칸)을 눌러도 그만두기
     click('#sessions [data-rn]'); wait(lambda: vis('rn-in'))
-    ActionChains(d).move_to_element(d.find_element('css selector', '.start-card')).click().perform()
+    ActionChains(d).move_to_element(d.find_element('css selector', '.start-card p.web-only')).click().perform()   # 칸 가운데는 '음정 연습' 버튼
     wait(lambda: not vis('rn-in'))
     # 이름 지우기 → 다시 날짜로
     click('#sessions [data-rn]'); wait(lambda: vis('rn-in'))
