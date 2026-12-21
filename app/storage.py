@@ -760,7 +760,19 @@ def _create_schema(conn):
             position   INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
         );
-        -- 명세서 금액 맞추기 (카드·결제 달마다): 카드사 명세서의 청구 금액. 있으면 알림으로 센 금액 대신 이 금액
+        -- 카드 청구서 알림 ('결제예정금액 812,300원', 가계부에는 넣지 않음): 카드는 cards.aliases로 붙이고 그 금액을 그 결제분 카드값으로
+        CREATE TABLE IF NOT EXISTS card_bill_notices (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            amount     INTEGER NOT NULL,             -- 청구 금액
+            card       TEXT NOT NULL DEFAULT '',
+            source     TEXT NOT NULL DEFAULT '',     -- 보낸 앱 이름
+            raw        TEXT NOT NULL DEFAULT '',
+            pay_on     TEXT NOT NULL DEFAULT '',     -- 글에 적힌 결제일 (YYYY-MM-DD, 없으면 '')
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_card_bill_notices_user ON card_bill_notices(user_id, created_at);
+        -- 청구 금액 직접 넣기 (카드·결제 달마다): 청구서 알림이 안 오는 카드 등. 있으면 청구서 알림 금액 대신 이 금액
         CREATE TABLE IF NOT EXISTS card_bill_manual (
             card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
             month   TEXT NOT NULL,   -- 결제(출금) 달 YYYY-MM
