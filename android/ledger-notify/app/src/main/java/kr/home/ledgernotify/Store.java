@@ -7,6 +7,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -14,15 +18,21 @@ import java.util.List;
 final class Store {
     static final Object LOCK = new Object();
     static final int QUEUE_MAX = 200;       // 못 보내고 기다리는 알림 (넘치면 오래된 것부터 버림)
-    static final int LOG_MAX = 30;          // 화면의 '최근 보낸 알림'
+    static final int LOG_MAX = 1000;        // 화면의 '최근 알림' (1.62부터 한 달치, 많아도 이만큼까지)
+    static final long LOG_DAYS_MS = 31L * 24 * 60 * 60 * 1000;   // '최근 알림'을 남길 기간
     static final int RECENT_MAX = 60;       // 같은 알림 두 번 보내지 않기 위해 기억하는 수
     static final long DUP_MS = 10 * 60 * 1000L;
 
     private final SharedPreferences p;
+    /** '최근 알림' 기록 파일 (1.62부터: 한 달치라 SharedPreferences가 아니라 파일에, 읽은 것은 logCache에 둠) */
+    private final File logFile;
+    private static JSONArray logCache;
+    private static long logStamp;   // 기록이 바뀔 때마다 늘어남 (화면이 2초마다 다시 그릴지 볼 때)
 
     Store(Context c) {
         p = c.getApplicationContext().getSharedPreferences("ledger_notify", Context.MODE_PRIVATE);
         site = c.getApplicationContext().getString(R.string.site_url);
+        logFile = new File(c.getApplicationContext().getFilesDir(), "notify_log.json");
     }
 
     // ---------- 설정
@@ -336,7 +346,7 @@ final class Store {
     /** filtered: 무시할 표현에 걸려 보내지 않은 알림. full은 '이런 알림 안 받기'에서 낱말을 고를 때 쓰는 글 (휴대폰 안에만) */
     void log(String app, String text, String status, boolean ok, boolean filtered) {
         synchronized (LOCK) {
-            JSONArray old = arr("log"), log = new JSONArray();
+            JSONArray old = logArr(), log = new JSONArray();
             try {
                 String flat = text.replaceAll("\\s+", " ").trim();
                 String preview = flat.length() > 70 ? flat.substring(0, 70) + "…" : flat;
@@ -346,15 +356,20 @@ final class Store {
                         .put("text", preview).put("full", full)
                         .put("status", status).put("ok", ok).put("filtered", filtered));
             } catch (JSONException ignored) { }
-            for (int i = 0; i < old.length() && log.length() < LOG_MAX; i++) log.put(old.opt(i));
-            put("log", log);
+            // 한 달(LOG_DAYS_MS)이 지난 것은 버림, 많아도 LOG_MAX개까지 (새 것이 앞)
+            long since = System.currentTimeMillis() - LOG_DAYS_MS;
+            for (int i = 0; i < old.length() && log.length() < LOG_MAX; i++) {
+                JSONObject l = old.optJSONObject(i);
+                if (l != null && l.optLong("t") >= since) log.put(l);
+            }
+            putLog(log);
         }
     }
 
     /** 거른 알림을 '그래도 보내기'로 보냈다고 표시 (버튼을 숨겨 두 번 보내지 않게). 이미 보냈거나 없으면 false */
     boolean markResent(long t, String full) {
         synchronized (LOCK) {
-            JSONArray a = arr("log");
+            JSONArray a = logArr();
             for (int i = 0; i < a.length(); i++) {
                 JSONObject l = a.optJSONObject(i);
                 if (l == null || l.optLong("t") != t || !full.equals(l.optString("full")) || !l.optBoolean("filtered")) continue;
@@ -362,19 +377,78 @@ final class Store {
                 try {
                     l.put("resent", true).put("status", l.optString("status").replaceFirst(" — 휴대폰 밖으로 안 나감$", "") + " → 그래도 보냄");
                 } catch (JSONException ignored) { }
-                put("log", a);
+                putLog(a);
                 return true;
             }
             return false;
         }
     }
 
+    /** '최근 알림' 한 달치 (새 것이 앞). 한 달이 지난 것은 빼고 */
     List<JSONObject> logs() {
         synchronized (LOCK) {
-            JSONArray a = arr("log");
+            JSONArray a = logArr();
+            long since = System.currentTimeMillis() - LOG_DAYS_MS;
             List<JSONObject> out = new ArrayList<>();
-            for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i) != null) out.add(a.optJSONObject(i));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject l = a.optJSONObject(i);
+                if (l != null && l.optLong("t") >= since) out.add(l);
+            }
             return out;
+        }
+    }
+
+    /** 기록이 바뀐 차례 (같으면 화면을 다시 그리지 않아도 됨) */
+    long logStamp() {
+        synchronized (LOCK) { logArr(); return logStamp; }
+    }
+
+    /** 기록 읽기: 한 번 읽은 것은 logCache. 1.61까지 SharedPreferences "log"에 있던 30개는 처음 한 번 파일로 옮김 */
+    private JSONArray logArr() {
+        if (logCache != null) return logCache;
+        JSONArray a = null;
+        if (logFile.exists()) {
+            try (FileInputStream in = new FileInputStream(logFile)) {
+                byte[] buf = new byte[(int) logFile.length()];
+                int n = 0;
+                while (n < buf.length) {
+                    int r = in.read(buf, n, buf.length - n);
+                    if (r < 0) break;
+                    n += r;
+                }
+                a = new JSONArray(new String(buf, 0, n, StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                a = null;
+            }
+        }
+        if (a == null) {
+            a = arr("log");
+            if (a.length() > 0) writeLog(a);
+        }
+        if (p.contains("log")) p.edit().remove("log").commit();
+        logCache = a;
+        logStamp++;
+        return a;
+    }
+
+    private void putLog(JSONArray a) {
+        logCache = a;
+        logStamp++;
+        writeLog(a);
+    }
+
+    /** 파일에 새로 쓰고 바꿔 끼움 (쓰다 멈춰도 예전 기록이 남게) */
+    private void writeLog(JSONArray a) {
+        File tmp = new File(logFile.getPath() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(a.toString().getBytes(StandardCharsets.UTF_8));
+            out.getFD().sync();
+        } catch (Exception e) {
+            return;
+        }
+        if (!tmp.renameTo(logFile)) {
+            logFile.delete();
+            tmp.renameTo(logFile);
         }
     }
 

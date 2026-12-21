@@ -15,7 +15,9 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -34,9 +36,13 @@ import org.json.JSONObject;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /** 설정 화면: 권한 상태·연결 주소·시험 보내기·앱별 끄기·최근 보낸 알림 */
 public class SettingsActivity extends Activity implements Updater.Host {
@@ -58,6 +64,10 @@ public class SettingsActivity extends Activity implements Updater.Host {
     private LinearLayout appsBox, logBox, ignoreBox;
     private EditText ignoreInput;
     private String shownLogs = "", shownApps = "", shownIgnores = "";
+    // '최근 알림' (1.62부터 한 달치): 검색 칸, 펼친 날짜 (오늘·어제는 처음부터 펼침, 지난 날짜는 눌러서)
+    private EditText logSearch;
+    private final Set<String> openDays = new HashSet<>();
+    private final Set<String> closedDays = new HashSet<>();
 
     /** 어느 설정을 보일지: 앱(홈 탭의 '설정': 주소·버전·로그아웃), 휴대폰 결제 알림(가계부 설정에서), 모두(처음 쓸 때) */
     static final String EXTRA_SECTION = "section";
@@ -295,6 +305,17 @@ public class SettingsActivity extends Activity implements Updater.Host {
 
         // ---- 4. 기록
         LinearLayout logs = card(root, "최근 알림");
+        logs.addView(text("한 달(31일) 동안 받은 알림이 남아요. 오늘과 어제는 펼쳐 두고, 지난 날짜는 눌러서 펼쳐요.", 12, R.color.muted));
+        logSearch = new EditText(this);
+        logSearch.setHint("앱 이름이나 글로 찾기 (예: 결제예정)");
+        logSearch.setSingleLine(true);
+        logSearch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        logSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) { }
+            @Override public void afterTextChanged(Editable e) { drawLogs(store.logs()); }
+        });
+        logs.addView(logSearch, gap(6));
         logBox = new LinearLayout(this);
         logBox.setOrientation(LinearLayout.VERTICAL);
         logs.addView(logBox);
@@ -351,9 +372,9 @@ public class SettingsActivity extends Activity implements Updater.Host {
         if (!appsNow.equals(shownApps)) { shownApps = appsNow; drawApps(); }
         List<String> ignores = store.ignores();
         if (!ignores.toString().equals(shownIgnores)) { shownIgnores = ignores.toString(); drawIgnores(ignores); }
-        List<JSONObject> logs = store.logs();
-        String logsNow = logs.toString();
-        if (!logsNow.equals(shownLogs)) { shownLogs = logsNow; drawLogs(logs); }
+        // 기록이 바뀌었거나 날짜가 바뀌었을 때만 ('오늘'·'어제' 글이 바뀜) — 한 달치라 글을 비교하지 않음
+        String logsNow = store.logStamp() + "@" + dayKey(System.currentTimeMillis());
+        if (!logsNow.equals(shownLogs)) { shownLogs = logsNow; drawLogs(store.logs()); }
     }
 
     private void drawApps() {
@@ -377,44 +398,99 @@ public class SettingsActivity extends Activity implements Updater.Host {
         }
     }
 
+    private static String dayKey(long t) {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.KOREA).format(new Date(t));
+    }
+
+    /** 검색 글: 띄어쓰기를 무시하고 대소문자 구별 없이 */
+    private static String norm(String s) {
+        return s == null ? "" : s.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
+    }
+
+    /** '최근 알림' 한 달치를 날짜별로. 검색하면 맞는 알림만 날짜별로 모두 펼침, 아니면 오늘·어제만 펼치고 지난 날짜는 눌러서 */
     private void drawLogs(List<JSONObject> logs) {
         logBox.removeAllViews();
         if (logs.isEmpty()) {
             logBox.addView(text("아직 보낸 알림이 없어요.", 13, R.color.muted));
             return;
         }
-        SimpleDateFormat f = new SimpleDateFormat("M/d HH:mm", Locale.KOREA);
+        String q = logSearch == null ? "" : norm(logSearch.getText().toString());
+        Map<String, List<JSONObject>> days = new LinkedHashMap<>();
         for (JSONObject l : logs) {
-            LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setPadding(0, dp(8), 0, dp(8));
-            TextView head = text(f.format(new Date(l.optLong("t"))) + "  " + l.optString("app") + "  ·  " + l.optString("status"), 12,
-                    l.optBoolean("ok") ? R.color.green : R.color.bad);
-            item.addView(head);
-            item.addView(text(l.optString("text"), 13, R.color.text));
-            // 보낸 결제 알림이면 '이런 알림 안 받기' (그 알림 글의 낱말로 무시할 표현 넣기).
-            // 1.4 이하에서 쌓인 기록은 글 전체(full)가 없어 미리보기 글로
-            String full0 = l.optString("full", "");
-            final String full = full0.isEmpty() ? l.optString("text", "") : full0;
-            if (!l.optBoolean("filtered") && !"시험".equals(l.optString("app")) && !full.isEmpty()) {
-                Button no = button("이런 알림 안 받기", v -> pickIgnore(full));
-                no.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = dp(4);
-                item.addView(no, lp);
-            }
-            // 무시할 표현에 걸러진 알림: '그래도 보내기'로 이것만 가계부 확인 대기함에 (무시할 표현은 그대로, 한 번만)
-            if (l.optBoolean("filtered") && !l.optBoolean("resent") && !full.isEmpty()) {
-                final long t = l.optLong("t");
-                final String app = l.optString("app");
-                Button send = button("그래도 보내기", v -> resendFiltered(t, app, full));
-                send.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = dp(4);
-                item.addView(send, lp);
-            }
-            logBox.addView(item);
+            if (!q.isEmpty() && !norm(l.optString("app") + " " + l.optString("status") + " " + l.optString("text") + " " + l.optString("full")).contains(q)) continue;
+            String k = dayKey(l.optLong("t"));
+            List<JSONObject> d = days.get(k);
+            if (d == null) { d = new ArrayList<>(); days.put(k, d); }
+            d.add(l);
         }
+        if (days.isEmpty()) {
+            logBox.addView(text("'" + logSearch.getText().toString().trim() + "'이(가) 든 알림이 한 달 안에 없어요.", 13, R.color.muted), gap(8));
+            return;
+        }
+        long now = System.currentTimeMillis();
+        String today = dayKey(now), yesterday = dayKey(now - 24L * 60 * 60 * 1000);
+        SimpleDateFormat label = new SimpleDateFormat("M/d (E)", Locale.KOREA);
+        for (Map.Entry<String, List<JSONObject>> e : days.entrySet()) {
+            final String k = e.getKey();
+            List<JSONObject> list = e.getValue();
+            boolean recent = k.equals(today) || k.equals(yesterday);
+            boolean open = !q.isEmpty() || (recent ? !closedDays.contains(k) : openDays.contains(k));
+            String name = (k.equals(today) ? "오늘 " : k.equals(yesterday) ? "어제 " : "") + label.format(new Date(list.get(0).optLong("t")));
+            LinearLayout head = new LinearLayout(this);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(0, dp(10), 0, dp(6));
+            TextView title = text(name, 14, R.color.ink);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            head.addView(title, weight());
+            head.addView(text(list.size() + "개 " + (open ? "▾" : "›"), 13, R.color.muted));
+            head.setContentDescription(name + " 알림 " + list.size() + "개, " + (open ? "접기" : "펼치기"));
+            if (q.isEmpty()) {
+                head.setClickable(true);
+                head.setFocusable(true);
+                head.setOnClickListener(v -> {
+                    if (recent) { if (!closedDays.remove(k)) closedDays.add(k); }
+                    else if (!openDays.remove(k)) openDays.add(k);
+                    drawLogs(store.logs());
+                });
+            }
+            logBox.addView(head);
+            if (!open) continue;
+            for (JSONObject l : list) logBox.addView(logItem(l));
+        }
+    }
+
+    /** '최근 알림' 한 줄: 시각·앱·결과, 글, '이런 알림 안 받기'·'그래도 보내기' */
+    private LinearLayout logItem(JSONObject l) {
+        SimpleDateFormat f = new SimpleDateFormat("M/d HH:mm", Locale.KOREA);
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setPadding(0, dp(8), 0, dp(8));
+        TextView head = text(f.format(new Date(l.optLong("t"))) + "  " + l.optString("app") + "  ·  " + l.optString("status"), 12,
+                l.optBoolean("ok") ? R.color.green : R.color.bad);
+        item.addView(head);
+        item.addView(text(l.optString("text"), 13, R.color.text));
+        // 보낸 결제 알림이면 '이런 알림 안 받기' (그 알림 글의 낱말로 무시할 표현 넣기).
+        // 1.4 이하에서 쌓인 기록은 글 전체(full)가 없어 미리보기 글로
+        String full0 = l.optString("full", "");
+        final String full = full0.isEmpty() ? l.optString("text", "") : full0;
+        if (!l.optBoolean("filtered") && !"시험".equals(l.optString("app")) && !full.isEmpty()) {
+            Button no = button("이런 알림 안 받기", v -> pickIgnore(full));
+            no.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(4);
+            item.addView(no, lp);
+        }
+        // 무시할 표현에 걸러진 알림: '그래도 보내기'로 이것만 가계부 확인 대기함에 (무시할 표현은 그대로, 한 번만)
+        if (l.optBoolean("filtered") && !l.optBoolean("resent") && !full.isEmpty()) {
+            final long t = l.optLong("t");
+            final String app = l.optString("app");
+            Button send = button("그래도 보내기", v -> resendFiltered(t, app, full));
+            send.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(4);
+            item.addView(send, lp);
+        }
+        return item;
     }
 
     private void drawIgnores(List<String> ignores) {
