@@ -146,6 +146,7 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .tag.ok { background: var(--green-bg); color: var(--green-text); }
 .pay-acts { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 0 9px 48px; }
 .pay-acts select { width: auto; height: 30px; font-size: 12.5px; }
+.pay-acts .acts-lbl { align-self: center; font-size: 12px; font-weight: 700; color: var(--bad); }
 .pay-acts button.on { border-color: var(--brand); font-weight: 700; }
 /* 글자로 빼기: 알림 글 낱말 고르기 */
 .wsheet { margin: 0 0 10px 48px; padding: 10px 11px; border: 1.5px solid var(--brand); border-radius: 12px; font-size: 13px; }

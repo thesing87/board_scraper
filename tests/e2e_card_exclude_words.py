@@ -62,6 +62,8 @@ try:
     # ---- 결제를 누르면 '글자로 빼기' → 알림 글 낱말
     pid = js("return [...document.querySelectorAll('#detail [data-pay]')].find(b => b.textContent.includes('AMAZON')).dataset.pay")
     click(f'#detail [data-pay="{pid}"]'); time.sleep(.2)
+    acts = js("return document.querySelector(arguments[0]).textContent", f'#detail [data-for="{pid}"]').replace(' ', '')
+    assert acts.startswith('실적에서빼기이결제만빼기글자로빼기'), acts
     click(f'#detail [data-for="{pid}"] [data-words]'); time.sleep(.2)
     assert '이 알림에서 뺄 낱말' in txt('detail'), txt('detail')
     words = js("return [...document.querySelectorAll('#detail [data-word]')].map(b => b.textContent)")
@@ -83,6 +85,8 @@ try:
     assert not overflow()
     js("document.querySelector('#detail .wsheet').scrollIntoView({block: 'center'})"); time.sleep(.2)
     d.save_screenshot(os.path.join(SHOTS, '1-pick.png'))
+    js("document.querySelector('#detail .pay-acts').scrollIntoView({block: 'center'})"); time.sleep(.2)
+    d.save_screenshot(os.path.join(SHOTS, '0-acts.png'))
     # ---- 흔한 낱말만 고르면 안내
     clear(); pick('일시불')
     assert '거의 모든 결제 알림' in txt('detail'), txt('detail')
