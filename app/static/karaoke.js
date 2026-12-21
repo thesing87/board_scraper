@@ -645,9 +645,10 @@
         updateProgress();
     }
     // 음표 막대: 0.05초마다 오르내리는 값을 노래방 점수 화면처럼 '낸 음' 막대로 묶음
-    //   0.35초 가운데값을 반음으로 반올림 → 같은 음끼리 묶음 → 0.15초도 안 되는 조각은 앞(없으면 뒤) 막대에 붙임
+    //   0.15초 가운데값을 반음으로 반올림 → 같은 음끼리 묶음 → 0.1초도 안 되는 조각은 앞(없으면 뒤) 막대에 붙임
+    //   (0.35초·0.15초로 묶었더니 지나가는 음이 사라지고 막대가 길어져 뭉쳐 보였음)
     //   막대마다 {t0, t1, m: 음, c: 그 음보다 평균 몇 센트 높고 낮게 불렀나}
-    const BAR_MIN = 3;
+    const BAR_MIN = 2;
     function noteBars(ts, ms, step) {
         const bars = [];
         let i = 0;
@@ -657,7 +658,7 @@
             while (j < ms.length && ms[j] === ms[j] && ts[j] - ts[j - 1] <= step * 1.5) j++;
             const q = [];
             for (let k = i; k < j; k++) {
-                const w = ms.slice(Math.max(i, k - 3), Math.min(j, k + 4)).sort((a, b) => a - b);
+                const w = ms.slice(Math.max(i, k - 1), Math.min(j, k + 2)).sort((a, b) => a - b);
                 q.push(Math.round(w[w.length >> 1]));
             }
             const segs = [];
@@ -750,7 +751,7 @@
         const e0 = e - PSPAN * PLEFT, x = t => (t - e0) / PSPAN * W, ts = pit.ts, ms = pit.ms, step = pit.data.step;
         // 흐린 선: 0.05초마다 계산한 그대로 (막대 뒤에서 음을 끌어올리고 흔든 모양만 보이게)
         c.lineWidth = 1.5; c.lineJoin = 'round'; c.lineCap = 'round';
-        c.strokeStyle = 'rgba(30, 64, 175, .22)';
+        c.strokeStyle = 'rgba(30, 64, 175, .4)';
         c.beginPath();
         let pen = false;
         for (let k = Math.max(0, pitchIdx(e0 - 1)); k < ts.length && ts[k] <= e0 + PSPAN + 1; k++) {
@@ -761,12 +762,12 @@
             pen = true;
         }
         c.stroke();
-        // 음표 막대: 지난 곳은 진하게, 앞으로 올 곳은 흐리게 (지금 자리에서 나눔)
-        const bh = Math.max(4, Math.min(row * 0.7, 12)), bs = pit.bars;
+        // 음표 막대: 지난 곳은 진하게, 앞으로 올 곳은 흐리게 (지금 자리에서 나눔). 얇게(6px 이하) · 막대 사이 2px 띄움 (붙으면 덩어리로 보임)
+        const bh = Math.max(3, Math.min(row * 0.42, 6)), br = Math.min(3, bh / 2), bs = pit.bars;
         for (let k = barIdx(e0 - 1); k < bs.length && bs[k].t0 <= e0 + PSPAN + 1; k++) {
-            const b = bs[k], x0 = x(b.t0), x1 = Math.max(x(b.t1), x0 + 3), yy = y(b.m) - bh / 2, xn = Math.max(x0, Math.min(x1, x(e)));
-            if (xn > x0) { c.fillStyle = '#1E40AF'; c.beginPath(); c.roundRect(x0, yy, xn - x0, bh, xn < x1 ? [3, 0, 0, 3] : 3); c.fill(); }
-            if (x1 > xn) { c.fillStyle = '#A5B4CF'; c.beginPath(); c.roundRect(xn, yy, x1 - xn, bh, xn > x0 ? [0, 3, 3, 0] : 3); c.fill(); }
+            const b = bs[k], x0 = x(b.t0) + 1, x1 = Math.max(x(b.t1) - 1, x0 + 3), yy = y(b.m) - bh / 2, xn = Math.max(x0, Math.min(x1, x(e)));
+            if (xn > x0) { c.fillStyle = '#1E40AF'; c.beginPath(); c.roundRect(x0, yy, xn - x0, bh, xn < x1 ? [br, 0, 0, br] : br); c.fill(); }
+            if (x1 > xn) { c.fillStyle = '#A5B4CF'; c.beginPath(); c.roundRect(xn, yy, x1 - xn, bh, xn > x0 ? [0, br, br, 0] : br); c.fill(); }
         }
         const px = Math.round(x(e)) + 0.5;
         c.fillStyle = '#DC2626'; c.fillRect(px - 0.75, 0, 1.5, H);

@@ -25,6 +25,7 @@ with storage._db() as conn:
     admin = {'id': conn.execute("SELECT id FROM ledger_users WHERE name = '임기범'").fetchone()['id'], 'name': '임기범'}
 SHOTS = shot_dir('karaoke_pitch')
 karaoke.TYPES['wav'] = 'audio/wav'
+karaoke._queue_pitch = lambda *a, **k: None   # 진짜 음정 계산은 안 함 (numpy·ffmpeg가 있으면 사인파로 계산해 아래 음정 파일을 덮어씀)
 
 # ---- 70초 녹음, 곡 셋 (0·20·40초)
 CL = 'rec-20261221-2000-pz'
