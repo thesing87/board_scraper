@@ -20,7 +20,7 @@ final class PracticeMic implements Runnable {
     private final AudioRecord ar;
     private final Thread thread;
     private volatile boolean stop;
-    private final LivePitch pitch = new LivePitch();
+    private final LivePitch pitch = new LivePitch(true);   // 방 소음 문턱 (1.68부터)
     private final float[] ring = new float[LivePitch.N];
     private final double[] notes = new double[KEEP];
     private int count;
