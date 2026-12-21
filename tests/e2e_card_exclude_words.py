@@ -117,6 +117,24 @@ try:
     click('#e-save'); time.sleep(1.2)
     assert perf() == 82200
     assert next(c for c in cards.state({'id': me})['cards'] if c['id'] == cid)['exclude_words'] == []
+    # ---- '설정대로' 버튼이 함께 나와도 버튼 줄은 한 줄: 직접 넣은 결제(묶음으로 빠지는데 넣음) · 직접 뺀 결제
+    cards.add_exclude_word({'id': me}, cid, '해외')
+    with storage._db() as conn, conn:
+        ids = {r['merchant']: r['id'] for r in conn.execute("SELECT id, merchant FROM card_payments WHERE user_id = ?", (me,))}
+    cards.set_excluded({'id': me}, ids['AMAZON.COM'], False)
+    cards.set_excluded({'id': me}, ids['스타벅스 역삼점'], True)
+    d.get(BASE + f'/cards/#c{cid}'); d.refresh(); time.sleep(1.5)
+    for shop, want, shot in (('AMAZON.COM', '실적에서빼기이결제만묶음으로설정대로', '4-auto-in'), ('스타벅스 역삼점', '실적에서빠짐다시넣기묶음으로설정대로', '5-auto-out')):
+        pid = ids[shop]
+        click(f'#detail [data-pay="{pid}"]'); time.sleep(.3)
+        acts = js("return document.querySelector(arguments[0]).textContent", f'#detail [data-for="{pid}"]').replace(' ', '')
+        assert acts.startswith(want), acts
+        h = js("return document.querySelector('#detail .ex-row').offsetHeight")
+        js("document.querySelector('#detail .pay-acts').scrollIntoView({block: 'center'})"); time.sleep(.2)
+        d.save_screenshot(os.path.join(SHOTS, f'{shot}.png'))
+        assert h < 40, (shop, h)
+        assert not overflow()
+        click(f'#detail [data-pay="{pid}"]'); time.sleep(.2)
     print('묶음으로 빼기 화면 OK')
 finally:
     d.quit()
