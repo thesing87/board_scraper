@@ -265,3 +265,39 @@ div.li > .li-b small { display: inline; margin: 0 0 0 6px; }
     .chips .c button { min-width: 28px; min-height: 28px; }
     .sugg button, .colors button { min-height: 32px; }
 }
+
+/* 통장별 카드값 (맨 위 상자, card_bills.py): 통장마다 합계와 그 아래 카드별 결제일·금액 한 줄 */
+label.lbl { display: block; }
+.bills { margin-bottom: 10px; padding: 12px 13px; border-radius: 14px; background: var(--surface); border: 2px solid var(--blue); }
+.bills .bh { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.bills .bh b { font-size: 14.5px; }
+.bills .bh small { font-size: 11.5px; color: var(--muted); }
+.bills .bk { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13.5px; }
+.bills .bk .dot { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
+.bills .bk span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bills .bk b { font-variant-numeric: tabular-nums; }
+.bills .bc { margin: 2px 0 0 18px; font-size: 11.5px; color: var(--muted); line-height: 1.55; }
+.bills .bc .tag { margin-left: 3px; }
+.bills .bt { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider); font-size: 12.5px; }
+.bills .bt span { color: var(--muted); }
+.bills .bt b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.bills-hint { display: block; width: 100%; height: auto; margin-bottom: 10px; padding: 9px 12px; text-align: left; border: 1px dashed var(--border); border-radius: 12px; background: none; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.pay-line { margin: 4px 12px 0; font-size: 11.5px; color: var(--muted); }
+.pay-line b { color: var(--text); font-weight: 700; }
+/* 카드 설정의 카드값 결제 칸 */
+#e-pay select { margin-bottom: 4px; }
+.cyc { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border-radius: 9px; background: var(--soft); font-size: 12.5px; }
+.cyc span { flex: 1; min-width: 0; line-height: 1.5; }
+.cyc-edit { margin-top: 10px; }
+.cyc-edit .seg { margin-top: 6px; }
+.bill-man { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--divider); }
+.bill-man .row input { flex: 1; }
+/* 내 통장 (카드 설정) */
+.bank-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.bank-row .bdot { width: 30px; height: 30px; padding: 0; border-radius: 8px; flex: 0 0 auto; border: 0; }
+.bank-row input { flex: 1; }
+.bank-row .x { width: 34px; padding: 0; flex: 0 0 auto; color: var(--muted); }
+.bank-row small { flex: 0 0 auto; font-size: 11px; color: var(--muted); }
+.bank-add { display: flex; gap: 6px; }
+.bank-add input { flex: 1; }
+.bank-add button { height: 38px; flex: 0 0 auto; }

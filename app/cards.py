@@ -193,7 +193,9 @@ def _card_dict(r):
             'basis': r['basis'], 'start_day': r['start_day'], 'mode': r['mode'],
             'tiers': json.loads(r['tiers'] or '[]'), 'benefits': json.loads(r['benefits'] or '[]'),
             'excludes': json.loads(r['excludes'] or '[]'), 'minus_cancel': bool(r['minus_cancel']), 'skip_benefit': bool(r['skip_benefit']),
-            'count_always': bool(r['count_always']), 'other_label': r['other_label'] or ''}
+            'count_always': bool(r['count_always']), 'other_label': r['other_label'] or '',
+            # 카드값 결제 (card_bills.py): 결제 통장 · 결제일(0 안 정함) · 이용 기간 시작일(0 결제일로 어림) · 몇 달 전부터
+            'bank_id': r['bank_id'], 'pay_day': r['pay_day'] or 0, 'bill_start': r['bill_start'] or 0, 'bill_lag': r['bill_lag'] or 1}
 
 
 def _cards(conn, user_id):
@@ -1073,6 +1075,18 @@ def _clean(b):
     # 혜택에 안 맞는 알림을 모을 이름: 칸이 없는 요청이면 그대로 둠
     if 'other_label' in b:
         extra['other_label'] = _text(b['other_label'], NAME_MAX, '모을 이름')
+    # 카드값 결제 (card_bills.py): 칸이 없는 요청(예전 화면)이면 그대로 둠. 통장이 내 것인지는 add_card·edit_card에서
+    if 'pay_day' in b:
+        pay_day, start, lag, bank = b.get('pay_day') or 0, b.get('bill_start') or 0, b.get('bill_lag') or 1, b.get('bank_id')
+        if type(pay_day) is not int or not 0 <= pay_day <= 31:
+            raise CardError('결제일은 1~31일이에요.')
+        if type(start) is not int or not 0 <= start <= 31:
+            raise CardError('이용 기간 시작일은 1~31일이에요.')
+        if lag not in (1, 2):
+            raise CardError('잘못된 요청입니다.')
+        if bank is not None and type(bank) is not int:
+            raise CardError('잘못된 요청입니다.')
+        extra.update(pay_day=pay_day, bill_start=start, bill_lag=lag, bank_id=bank)
     return {**extra, 'name': name, 'color': color, 'aliases': json.dumps(aliases, ensure_ascii=False), 'basis': basis, 'start_day': start_day,
             'mode': mode, 'tiers': json.dumps(sorted(tiers, key=lambda t: t['amount']), ensure_ascii=False),
             'benefits': json.dumps(benefits, ensure_ascii=False),
@@ -1085,9 +1099,16 @@ def _own_card(conn, user, card_id):
         raise CardError('없는 카드예요.')
 
 
+def _own_bank(conn, user, v):
+    if v.get('bank_id') is not None and not conn.execute("SELECT 1 FROM card_banks WHERE id = ? AND user_id = ?",
+                                                         (v['bank_id'], user['id'])).fetchone():
+        raise CardError('없는 통장이에요. 다시 열어 주세요.')
+
+
 def add_card(user, b):
     v = _clean(b)
     with _db() as conn, conn:
+        _own_bank(conn, user, v)
         if conn.execute("SELECT COUNT(*) FROM cards WHERE user_id = ?", (user['id'],)).fetchone()[0] >= CARDS_MAX:
             raise CardError(f'카드는 {CARDS_MAX}장까지예요.')
         pos = conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM cards WHERE user_id = ?", (user['id'],)).fetchone()[0]
@@ -1101,6 +1122,7 @@ def edit_card(user, card_id, b):
     v = _clean(b)
     with _db() as conn, conn:
         _own_card(conn, user, card_id)
+        _own_bank(conn, user, v)
         sets = ', '.join(f'{k} = ?' for k in v)
         conn.execute(f"UPDATE cards SET {sets}, updated_at = ? WHERE id = ?", (*v.values(), _now(), card_id))
 

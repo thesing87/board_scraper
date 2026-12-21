@@ -723,6 +723,10 @@ def _create_schema(conn):
             count_always INTEGER NOT NULL DEFAULT 0,   -- 전월 실적을 못 채워도 혜택을 셈 (basis 'prev'만)
             notice_only  INTEGER,                      -- 예전 '할인은 카드사 알림으로만 세기' (이제 안 씀)
             other_label  TEXT NOT NULL DEFAULT '',     -- 혜택 가게에 안 맞는 할인 알림을 모을 이름 (비우면 '그 밖에 받은 할인')
+            bank_id      INTEGER,                      -- 카드값 결제 통장 (card_banks.id, NULL 안 정함)
+            pay_day      INTEGER NOT NULL DEFAULT 0,   -- 결제일 (0 안 정함)
+            bill_start   INTEGER NOT NULL DEFAULT 0,   -- 이용 기간 시작일 (0이면 결제일로 어림)
+            bill_lag     INTEGER NOT NULL DEFAULT 1,   -- 이용 기간이 결제 달보다 몇 달 앞에서 시작하는지 (1 전달 · 2 전전달)
             position     INTEGER NOT NULL DEFAULT 0,
             created_at   TEXT NOT NULL,
             updated_at   TEXT NOT NULL
@@ -747,6 +751,23 @@ def _create_schema(conn):
             created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_card_payments_user ON card_payments(user_id, used_on);
+        -- 카드값이 빠지는 통장 (사람마다, card_bills.py): 이름·색만 (계좌 번호·잔액은 두지 않음). cards.bank_id가 가리킴
+        CREATE TABLE IF NOT EXISTS card_banks (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            name       TEXT NOT NULL,
+            color      TEXT NOT NULL DEFAULT '#B45309',
+            position   INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+        -- 명세서 금액 맞추기 (카드·결제 달마다): 카드사 명세서의 청구 금액. 있으면 알림으로 센 금액 대신 이 금액
+        CREATE TABLE IF NOT EXISTS card_bill_manual (
+            card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+            month   TEXT NOT NULL,   -- 결제(출금) 달 YYYY-MM
+            amount  INTEGER NOT NULL,
+            set_at  TEXT NOT NULL,
+            PRIMARY KEY (card_id, month)
+        );
         -- 카드 탭 설정 (사람마다): 결제 알림에 실적 한 줄 · 실적 채움 알림 · 홈 카드
         CREATE TABLE IF NOT EXISTS card_settings (
             user_id  INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
@@ -1139,6 +1160,14 @@ def _add_missing_columns(conn):
         conn.execute("ALTER TABLE cards ADD COLUMN notice_only INTEGER")
         conn.execute("ALTER TABLE cards ADD COLUMN other_label TEXT NOT NULL DEFAULT ''")
         log_msg("[DB] cards.notice_only · other_label 컬럼 추가")
+    if card_cols and 'pay_day' not in card_cols:
+        # 카드값 결제 (card_bills.py): 결제 통장(card_banks.id, NULL 안 정함) · 결제일(0 안 정함) ·
+        # 이용 기간 시작일(0이면 결제일로 어림)과 몇 달 전부터(1 전달 · 2 전전달)
+        conn.execute("ALTER TABLE cards ADD COLUMN bank_id INTEGER REFERENCES card_banks(id) ON DELETE SET NULL")
+        conn.execute("ALTER TABLE cards ADD COLUMN pay_day INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE cards ADD COLUMN bill_start INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE cards ADD COLUMN bill_lag INTEGER NOT NULL DEFAULT 1")
+        log_msg("[DB] cards.bank_id · pay_day · bill_start · bill_lag 컬럼 추가")
     card_set_cols = {row['name'] for row in conn.execute("PRAGMA table_info(card_settings)")}
     if card_set_cols and 'deadline' not in card_set_cols:
         # 카드 실적 마감 알림 (켜 둔 채로 시작)

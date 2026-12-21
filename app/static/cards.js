@@ -12,6 +12,8 @@
 //   (payments[].discount) 또는 알림이 없으면 혜택 설정으로 어림한 할인 (est_discount), 둘 다 없으면 '할인 없음 (까닭)' (no_discount).
 //   할인 알림은 그 카드를 열어 보기 전까지 '새로' (본 할인 알림 id를 이 기기 localStorage cards_seen_discount에 카드마다)
 // - 카드 하나 맨 위 '최근 받은 실적·혜택': 그 기간 최근 결제 3건의 실적과 그 결제에 온 할인 (서버 payments[].discount)
+// - 통장별 카드값 (서버 card_bills.py, 응답의 bills): 목록 맨 위 '다음에 빠질 카드값' 상자(통장마다 합계, 그 아래 카드별 결제일·금액),
+//   카드마다 결제 한 줄. 카드 설정의 '카드값 결제' 칸(결제일·결제 통장·이용 기간·명세서 금액 맞추기), 설정의 '내 통장'(이름·색)
 // - 설정(#settings): 결제 알림에 실적 한 줄·실적 채움 알림·홈 카드·실적 마감 알림·할인 받음 알림(사람마다 서버에), 카드 순서
 'use strict';
 
@@ -261,6 +263,50 @@
     }
 
     // ==========================================
+    // 통장별 카드값 (card_bills.py)
+    // ==========================================
+    const billData = () => (st.data && st.data.bills) || { banks: [], bills: [], unset: 0 };
+    const billOf = id => billData().bills.find(b => b.card === id);
+    const bankOf = id => billData().banks.find(b => b.id === id);
+    // 이용 기간 글: '전달 1일 ~ 말일' · '전전달 18일 ~ 전달 17일' · '전달 12일 ~ 이번 달 11일'
+    function cycleText(start, lag) {
+        const from = lag === 2 ? '전전달' : '전달';
+        if (start === 1) return `${from} 1일 ~ 말일`;
+        return `${from} ${start}일 ~ ${lag === 2 ? '전달' : '이번 달'} ${start - 1}일`;
+    }
+    // 결제일로 어림한 이용 기간 (서버 card_bills.default_cycle과 같게)
+    const autoCycle = day => day >= 14 ? [day - 13, 1] : [day + 17, 2];
+    function billsBox() {
+        const d = billData(), cardsN = st.data.cards.length;
+        if (!cardsN) return '';
+        const list = [...d.bills].sort((a, b) => a.pay_date.localeCompare(b.pay_date));
+        if (!d.bills.length) return `<button type="button" class="bills-hint" data-bills-hint>카드마다 결제일과 결제 통장을 정하면 여기에 통장별로 빠질 카드값이 모여요 · 카드 설정 ›</button>`;
+        const groups = d.banks.map(b => ({ bank: b, items: list.filter(x => x.bank_id === b.id) })).filter(g => g.items.length);
+        const none = list.filter(x => x.bank_id == null);
+        if (none.length) groups.push({ bank: { name: '통장 안 정함', color: '#9CA3AF' }, items: none });
+        const total = d.bills.reduce((n, x) => n + x.amount, 0);
+        const manualN = d.bills.filter(x => x.manual != null).length;
+        const line = x => `${esc(x.name)} ${md(x.pay_date)} · ${won(x.amount)}${x.manual != null ? '<span class="tag ok">명세서</span>' : x.open ? '<span class="tag wait">쓰는 중</span>' : ''}`;
+        const rows = groups.map(g => `<div class="bk"><span class="dot" style="background:${esc(g.bank.color)}"></span><span>${esc(g.bank.name)}</span>
+            <b>${won(g.items.reduce((n, x) => n + x.amount, 0))}원</b></div><div class="bc">${g.items.map(line).join(' · ')}</div>`).join('');
+        // 가까운 결제일부터 먼 결제일까지: '1/14 출금' · '12/25 ~ 1/15 출금'
+        const first = list[0].pay_date, last = list[list.length - 1].pay_date;
+        const when = first === last ? `${md(first)} 출금` : `${md(first)} ~ ${md(last)} 출금`;
+        const note = manualN === d.bills.length ? '명세서 금액' : manualN ? `알림으로 셈 · 명세서 ${manualN}장` : '알림으로 셈 (명세서 나오면 카드 설정에서 맞추기)';
+        return `<section class="bills" aria-label="다음에 빠질 카드값"><div class="bh"><b>다음에 빠질 카드값</b><small>${when}</small></div>${rows}
+            <div class="bt"><span>합계 · ${note}</span><b>${won(total)}원</b></div>
+            ${d.unset ? `<div class="bc" style="margin-left:0">결제일을 안 정한 카드 ${d.unset}장은 빠져 있어요</div>` : ''}</section>`;
+    }
+    // 카드 목록의 결제 한 줄: '1/14 결제 · 국민 생활비 통장 · 812,300원'
+    function payLine(c) {
+        const b = billOf(c.id);
+        if (!b) return '';
+        const bank = b.bank_id != null && bankOf(b.bank_id);
+        const tail = b.manual != null ? ' (명세서)' : b.installments ? ` (할부 몫 ${won(b.installments)})` : '';
+        return `<div class="pay-line">${md(b.pay_date)} 결제 · ${bank ? esc(bank.name) : '통장 안 정함'} · <b>${won(b.amount)}원</b>${tail}</div>`;
+    }
+
+    // ==========================================
     // 목록
     // ==========================================
     function renderList() {
@@ -270,6 +316,7 @@
         $('month-label').textContent = `${m.slice(0, 4) === thisMonth().slice(0, 4) ? '' : `${m.slice(2, 4)}년 `}${+m.slice(5)}월`;
         $('next').disabled = isCurrent();
         $('add-btn').hidden = !cards.length;
+        $('bills').innerHTML = isCurrent() ? billsBox() : '';
         if (!cards.length) {
             $('sum').innerHTML = '';
             $('cards').innerHTML = `<div class="box empty"><b>카드를 더해 주세요</b><p class="hint">휴대폰이 읽은 카드 결제 알림으로 카드마다 이번 달 쓴 금액과 실적을 바로 세요.
@@ -286,13 +333,13 @@
                 <div class="cc-head"><span class="chip-ic" style="background:${esc(c.color)}"></span>
                     <span class="cc-name"><b>${esc(c.name)}</b><small>${esc(cardSub(c))}</small></span>
                     <span class="cc-used"><b>${won(c.summary.perf)}원</b><small>실적 · ${c.summary.manual ? '직접 맞춤' : `${c.summary.count}건`}</small></span></div>
-                ${recentPerf(c)}${recentDiscount(c)}<div class="cc-body">${perfBody(c, false)}</div></button>`).join('');
+                ${isCurrent() ? payLine(c) : ''}${recentPerf(c)}${recentDiscount(c)}<div class="cc-body">${perfBody(c, false)}</div></button>`).join('');
         }
         const n = d.loose.length;
         $('loose-note').innerHTML = n && cards.length ? `<p class="loose-note">카드에 안 붙은 결제 ${n}건 — <button type="button" id="go-loose">골라서 붙이기</button></p>` : '';
         $('order-btn').hidden = cards.length < 2;
         if (cards.length < 2) st.ordering = false;
-        for (const id of ['list-top', 'sum', 'loose-note']) $(id).hidden = st.ordering;
+        for (const id of ['list-top', 'bills', 'sum', 'loose-note']) $(id).hidden = st.ordering;
         for (const id of ['order-top', 'order-hint']) $(id).hidden = !st.ordering;
         if (st.ordering) renderOrder();
     }
@@ -302,6 +349,8 @@
         if (e.target.closest('[data-new]')) go('#new');
     });
     $('loose-note').addEventListener('click', e => { if (e.target.closest('#go-loose')) go('#loose'); });
+    // 결제일을 정한 카드가 없을 때의 안내: 첫 카드의 설정으로
+    $('bills').addEventListener('click', e => { if (e.target.closest('[data-bills-hint]') && st.data.cards.length) go(`#e${st.data.cards[0].id}`); });
     $('add-btn').addEventListener('click', () => go('#new'));
 
     // ==========================================
@@ -497,11 +546,14 @@
     function draftOf(c) {
         const colors = (st.data && st.data.colors) || ['#1D3A8A'];
         if (!c) return { id: null, name: '', color: colors[(st.data ? st.data.cards.length : 0) % colors.length], aliases: [], basis: 'prev', start_day: 1,
-                         tiers: [], benefits: [], excludes: [], minus_cancel: true, skip_benefit: false, count_always: false, other_label: '' };
+                         tiers: [], benefits: [], excludes: [], minus_cancel: true, skip_benefit: false, count_always: false, other_label: '',
+                         pay_day: 0, bill_start: 0, bill_lag: 1, bank_id: null, bill: '', cycleOpen: false };
+        const b = billOf(c.id);
         return { ...JSON.parse(JSON.stringify({ id: c.id, name: c.name, color: c.color, aliases: c.aliases, basis: c.basis, start_day: c.start_day, mode: c.mode,
                                            tiers: c.tiers, benefits: c.benefits, excludes: c.excludes, minus_cancel: c.minus_cancel, skip_benefit: c.skip_benefit, count_always: c.count_always,
-                                           other_label: c.other_label || '' })),
-                 manual: manualDraft(c.summary) };
+                                           other_label: c.other_label || '', pay_day: c.pay_day || 0, bill_start: c.bill_start || 0, bill_lag: c.bill_lag || 1,
+                                           bank_id: c.bank_id == null ? null : c.bank_id })),
+                 manual: manualDraft(c.summary), bill: b && b.manual != null ? won(b.manual) : '', cycleOpen: false };
     }
     // ---------- 금액 맞추기 (카드 설정 맨 위, 그 달): 칸의 글자는 st.draft.manual에 두고 '저장'에서 바뀐 칸만 보냄
     function manualDraft(s) {
@@ -608,6 +660,7 @@
         $('e-always').checked = d.count_always;
         if (document.activeElement !== $('e-other')) $('e-other').value = d.other_label;
         $('e-always-row').hidden = d.basis !== 'prev';   // 이번 달 실적 카드에는 없음
+        renderPay();
         // 실적 구간: 한 줄 요약 ('30만 · 받는 혜택'), 누르면 그 자리에서 고치기
         $('e-tier-n').textContent = d.tiers.length ? `${d.tiers.length}개` : '';
         $('e-tiers').innerHTML = d.tiers.length ? d.tiers.map((t, i) => st.ui.tier !== i
@@ -643,6 +696,24 @@
             <button type="button" class="ben-del" data-ben-x="${i}">이 혜택 빼기</button></div>`).join('')
             : '<p class="hint">혜택마다 필요한 실적이 다르면 넣어 주세요. 할인 가게와 월 한도를 넣으면 이번 달 할인을 예상해 한도를 세요.</p>';
     }
+    // 카드값 결제 칸: 결제일 · 결제 통장 · 이용 기간 (결제일로 어림, '고치기'로 시작일과 전달/전전달) · 다음 결제분 명세서 금액
+    function renderPay() {
+        const d = st.draft, banks = billData().banks;
+        if (document.activeElement !== $('e-payday')) $('e-payday').value = d.pay_day || '';
+        $('e-bank').innerHTML = `<option value="">안 정함</option>` + banks.map(b => `<option value="${b.id}"${b.id === d.bank_id ? ' selected' : ''}>${esc(b.name)}</option>`).join('');
+        if (!d.pay_day) { $('e-cycle').innerHTML = ''; $('e-bill').innerHTML = ''; return; }
+        const [aStart, aLag] = autoCycle(d.pay_day);
+        const start = d.bill_start || aStart, lag = d.bill_start ? d.bill_lag : aLag;
+        $('e-cycle').innerHTML = !d.cycleOpen
+            ? `<div class="cyc"><span>이용 기간: <b>${cycleText(start, lag)}</b>${d.bill_start ? '' : '<br><small>결제일로 어림했어요 · 명세서와 다르면 고쳐 주세요</small>'}</span><button type="button" class="small" data-cycle-open>고치기</button></div>`
+            : `<div class="cyc-edit"><div class="tog flat"><span>이용 기간 시작일</span><span class="row small-t"><input id="e-bstart" class="num-s" inputmode="numeric" maxlength="2" value="${start}" aria-label="이용 기간 시작일">일부터</span></div>
+                <div class="seg"><button type="button" data-lag="1"${lag === 1 ? ' class="on"' : ''}>전달부터</button><button type="button" data-lag="2"${lag === 2 ? ' class="on"' : ''}>전전달부터</button></div>
+                <div class="cyc"><span>${cycleText(start, lag)}</span><button type="button" class="small" data-cycle-auto>결제일로 어림</button></div></div>`;
+        const b = d.id && billOf(d.id), saved = d.id && (findCard(d.id) || {}).pay_day;
+        $('e-bill').innerHTML = b && saved ? `<div class="bill-man"><div class="lbl first">명세서 금액 맞추기 <small>${+b.month.slice(5)}월 ${+b.pay_date.slice(8)}일 결제분</small></div>
+            <div class="row"><input id="e-bill-amt" inputmode="numeric" value="${esc(d.bill)}" placeholder="${won(b.estimate)}" aria-label="명세서 청구 금액">원</div>
+            <p class="note">카드사 앱 명세서의 결제할 금액을 넣으면 그 금액으로 보여요. 비워 두면 알림으로 센 ${won(b.estimate)}원${b.installments ? ` (할부 몫 ${won(b.installments)}원 포함)` : ''}${b.discount ? ` · 할인 알림 ${won(b.discount)}원 뺌` : ''}.</p></div>` : '';
+    }
     // 혜택 한 줄 요약: '30만 이상 · 스타벅스 · 30% · 이용 3만까지'
     function benSummary(b) {
         const parts = [b.min ? `${short(b.min)} 이상` : '조건 없음', b.all ? '모든 가게' : ((b.shops || []).join(', ') || '가게 없음')];
@@ -664,6 +735,9 @@
         else if (t.id === 'e-name') d.name = t.value;
         else if (t.id === 'e-other') d.other_label = t.value;
         else if (t.id === 'e-day') d.start_day = digits(t.value);
+        else if (t.id === 'e-payday') { d.pay_day = Math.min(31, digits(t.value)); renderPay(); }
+        else if (t.id === 'e-bstart') { d.bill_start = Math.min(31, digits(t.value)) || 0; if (d.bill_start && !d.bill_lag) d.bill_lag = 1; }
+        else if (t.id === 'e-bill-amt') d.bill = t.value;
         else if (t.dataset.tier != null) {
             const tier = d.tiers[Number(t.dataset.tier)];
             tier[t.dataset.f] = t.dataset.f === 'amount' ? digits(t.value) : t.value;
@@ -677,9 +751,11 @@
     // 금액 칸은 칸을 떠날 때 쉼표를 붙여 다시 보임
     editView.addEventListener('focusout', e => {
         const t = e.target;
-        if (t.matches('input[inputmode="numeric"]') && t.id !== 'e-day') t.value = digits(t.value) ? won(digits(t.value)) : '';
+        if (t.id === 'e-bstart') { renderPay(); return; }
+        if (t.matches('input[inputmode="numeric"]') && !['e-day', 'e-payday'].includes(t.id)) t.value = digits(t.value) ? won(digits(t.value)) : '';
     });
     editView.addEventListener('change', e => {
+        if (e.target.id === 'e-bank') st.draft.bank_id = e.target.value ? Number(e.target.value) : null;
         if (e.target.id === 'e-cancel') st.draft.minus_cancel = e.target.checked;
         if (e.target.id === 'e-skip') st.draft.skip_benefit = e.target.checked;
         if (e.target.id === 'e-always') st.draft.count_always = e.target.checked;
@@ -711,6 +787,13 @@
         else if (btn.dataset.benClose != null) { ui.ben = -1; renderEdit(); }
         else if (btn.dataset.benAllV != null) { d.benefits[Number(btn.dataset.benAllV)].all = btn.dataset.v === '1'; renderEdit(); }
         else if (btn.dataset.manualClear != null) clearManual();
+        else if (btn.dataset.cycleOpen != null) {
+            // 고치기: 지금 보이는(어림한) 기간에서 시작
+            if (!d.bill_start) [d.bill_start, d.bill_lag] = autoCycle(d.pay_day);
+            d.cycleOpen = true; renderPay();
+        }
+        else if (btn.dataset.lag) { if (!d.bill_start) d.bill_start = autoCycle(d.pay_day)[0]; d.bill_lag = Number(btn.dataset.lag); renderPay(); }
+        else if (btn.dataset.cycleAuto != null) { d.bill_start = 0; d.bill_lag = 1; d.cycleOpen = false; renderPay(); }
         else if (btn.dataset.color) { d.color = btn.dataset.color; renderEdit(); }
         else if (btn.dataset.chipAdd) addChip(btn.dataset.chipAdd);
         else if (btn.dataset.chipX) { chipList(btn.dataset.chipX).splice(Number(btn.dataset.i), 1); renderEdit(); }
@@ -748,7 +831,9 @@
         if (dup >= 0) { bad('같은 이름의 혜택이 있어요.', 'ben', dup); return; }
         const body = { action: d.id ? 'edit' : 'add', id: d.id || undefined, name: d.name.trim(), color: d.color, aliases: d.aliases, basis: d.basis,
                        start_day: d.start_day || 1, mode: benefits.length && !tiers.length ? 'benefit' : 'amount', tiers, benefits, excludes: d.excludes, minus_cancel: d.minus_cancel, skip_benefit: d.skip_benefit, count_always: d.count_always,
-                       other_label: d.other_label.trim() };
+                       other_label: d.other_label.trim(),
+                       pay_day: d.pay_day || 0, bill_start: d.pay_day ? d.bill_start || 0 : 0, bill_lag: d.bill_start ? d.bill_lag || 1 : 1, bank_id: d.bank_id };
+        if (d.pay_day > 31) { msg.textContent = '결제일은 1~31일이에요.'; return; }
         $('e-save').disabled = true;
         // 금액 맞추기를 먼저 (지금 저장된 혜택 이름으로), 그다음 카드 설정
         const mc = d.id && findCard(d.id), mb = mc && d.manual ? manualBody(mc, d.manual) : null;
@@ -759,6 +844,12 @@
         const { status, data } = await act(body);
         $('e-save').disabled = false;
         if (status !== 200) { msg.textContent = msgOf(data) + (mb ? ' (금액 맞추기는 저장했어요)' : ''); return; }
+        // 명세서 금액 맞추기: 바뀌었을 때만 (비우면 지우고 알림대로)
+        const ob = d.id && billOf(d.id);
+        if (ob && d.pay_day && digits(d.bill) !== (ob.manual || 0)) {
+            const r = await act({ action: 'bill', id: d.id, month: ob.month, amount: String(d.bill).trim() ? digits(d.bill) : null });
+            if (r.status !== 200) { msg.textContent = msgOf(r.data) + ' (카드 설정은 저장했어요)'; await load(); return; }
+        }
         msg.textContent = '';
         const id = d.id || data.id;
         st.draft = null;
@@ -781,7 +872,47 @@
     function renderSet() {
         const s = st.data.settings;
         document.querySelectorAll('[data-set]').forEach(i => { i.checked = !!s[i.dataset.set]; });
+        renderBanks();
     }
+    // 내 통장: 색 점(누르면 다음 색) · 이름 칸(떠나면 저장) · 이 통장을 고른 카드 수 · ✕
+    const BANK_COLORS = ['#B45309', '#0F6E56', '#1D3A8A', '#A32D2D', '#534AB7', '#378ADD', '#D4537E', '#111827'];
+    function renderBanks() {
+        const banks = billData().banks;
+        $('banks').innerHTML = banks.length ? banks.map(b => {
+            const n = st.data.cards.filter(c => c.bank_id === b.id).length;
+            return `<div class="bank-row"><button type="button" class="bdot" data-bank-color="${b.id}" style="background:${esc(b.color)}" aria-label="${esc(b.name)} 색 바꾸기"></button>
+                <input data-bank-name="${b.id}" maxlength="20" value="${esc(b.name)}" aria-label="통장 이름"><small>카드 ${n}장</small>
+                <button type="button" class="x" data-bank-x="${b.id}" aria-label="${esc(b.name)} 지우기">✕</button></div>`;
+        }).join('') : '<p class="hint">카드값이 빠지는 통장을 더한 뒤, 카드 설정의 \'카드값 결제\'에서 고르세요.</p>';
+    }
+    async function bankSend(body) {
+        const { status, data } = await act(body);
+        $('set-msg').textContent = status === 200 ? '' : msgOf(data);
+        await load();
+        return status === 200;
+    }
+    async function addBank() {
+        const name = $('bank-new').value.trim();
+        if (!name) { $('bank-new').focus(); return; }
+        if (await bankSend({ action: 'bank_add', name })) $('bank-new').value = '';
+    }
+    $('bank-add').addEventListener('click', addBank);
+    $('bank-new').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addBank(); } });
+    $('banks').addEventListener('click', e => {
+        const t = e.target.closest('button');
+        if (!t) return;
+        const id = Number(t.dataset.bankColor || t.dataset.bankX), b = bankOf(id);
+        if (!b) return;
+        if (t.dataset.bankColor) bankSend({ action: 'bank_edit', id, name: b.name, color: BANK_COLORS[(BANK_COLORS.indexOf(b.color) + 1) % BANK_COLORS.length] });
+        else if (confirm(`'${b.name}' 통장을 지울까요?\n이 통장을 고른 카드는 '통장 안 정함'이 돼요.`)) bankSend({ action: 'bank_delete', id });
+    });
+    $('banks').addEventListener('change', e => {
+        const id = Number(e.target.dataset.bankName), b = bankOf(id);
+        if (!b) return;
+        const name = e.target.value.trim();
+        if (!name) { e.target.value = b.name; return; }
+        if (name !== b.name) bankSend({ action: 'bank_edit', id, name, color: b.color });
+    });
     $('set-view').addEventListener('change', e => {
         const k = e.target.dataset.set;
         if (k) send({ action: 'settings', [k]: e.target.checked });

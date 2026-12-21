@@ -52,6 +52,8 @@
                 <!-- 순서 바꾸기 중: 카드가 이름·금액·막대 한 칸으로 줄고, 손잡이를 끌어 놓으면 바로 저장 -->
                 <div class="top" id="order-top" hidden><b>카드 순서</b><button type="button" class="primary small" id="order-done">완료</button></div>
                 <p class="hint" id="order-hint" hidden>손잡이(≡)를 잡고 끌어서 옮기면 바로 저장돼요. 이름이 겹치는 결제는 위에 있는 카드로 세요.</p>
+                <!-- 통장별 카드값 (card_bills.py): 결제일을 정한 카드의 다음 결제분을 통장마다 모음 (이번 달 화면에서만) -->
+                <div id="bills"></div>
                 <div class="sum" id="sum"></div>
                 <div id="cards"></div>
                 <div id="loose-note"></div>
@@ -86,6 +88,15 @@
                     <div class="lbl">결제 알림 속 카드 이름 <small>알림에 이 이름이 있으면 이 카드 결제로 세요</small></div>
                     <div class="chips" data-chips="aliases"></div>
                     <div class="sugg" id="e-sugg"></div>
+                </section>
+                <!-- 카드값 결제: 결제일·결제 통장·이용 기간 (결제일로 어림, 고치기), 다음 결제분 명세서 금액 맞추기 -->
+                <section class="box" id="e-pay">
+                    <h3 class="sec-h">카드값 결제 <small>통장별 카드값에 모여요</small></h3>
+                    <div class="tog flat"><span>결제일<small>비워 두면 카드값을 세지 않아요</small></span><span class="row small-t">매달 <input id="e-payday" class="num-s" inputmode="numeric" maxlength="2" aria-label="결제일">일</span></div>
+                    <label class="lbl" for="e-bank">결제 통장 <small>통장은 카드 설정(톱니)에서 더해요</small></label>
+                    <select id="e-bank"></select>
+                    <div id="e-cycle"></div>
+                    <div id="e-bill"></div>
                 </section>
                 <section class="box">
                     <h3 class="sec-h">실적 기간</h3>
@@ -129,6 +140,12 @@
                     <div class="lbl">홈</div>
                     <label class="tog"><span>홈 화면에 이번 달 카드 실적 보이기</span><input type="checkbox" class="sw" data-set="home"></label>
                     <p class="hint in-app-only">위쪽 '카드' 탭은 홈 › 설정에서 숨길 수 있어요.</p>
+                </section>
+                <!-- 내 통장 (card_bills.py): 이름·색만. 이름은 칸을 떠나면 저장, 색 점을 누르면 다음 색 -->
+                <section class="box" id="banks-box">
+                    <div class="lbl first">내 통장 <small>카드값이 빠지는 통장 · 이름과 색만 저장해요</small></div>
+                    <div id="banks"></div>
+                    <div class="bank-add"><input id="bank-new" maxlength="20" placeholder="예: 국민 생활비 통장" aria-label="새 통장 이름"><button type="button" class="small" id="bank-add">＋ 더하기</button></div>
                 </section>
                 <p class="msg" id="set-msg" role="alert"></p>
             </div>
