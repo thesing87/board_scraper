@@ -311,3 +311,6 @@ label.lbl { display: block; }
 .pk-item .pk-row { display: flex; align-items: center; gap: 8px; }
 .pk-item .pk-row input { flex: 1; height: 34px; }
 .pk-more { width: 100%; margin-top: 2px; }
+.pk-manual { border-style: dashed; }
+.pk-manual .pk-row { margin-top: 6px; }
+#pick-list > .lbl { margin: 10px 2px 6px; }
