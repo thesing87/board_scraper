@@ -159,6 +159,24 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .nm-h { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 6px; }
 .nm-h .t { font-size: 13px; font-weight: 700; color: var(--text); }
 .nm-h .link-btn { font-size: 12px; color: var(--bad); }
+.nm-h { gap: 10px; }
+.nm-h .t { flex: 1; min-width: 0; }
+/* 가게마다 '자동 추천' 스위치 (끄면 기억한 이름을 흐리게) */
+.nm-sw-l { font-size: 12px; color: var(--muted); }
+.nm-sw { position: relative; display: inline-block; flex-shrink: 0; width: 44px; height: 26px; }
+.nm-sw input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.nm-sw span { position: absolute; inset: 0; border-radius: 999px; background: #C9CDD3; transition: background .2s; }
+.nm-sw span::before { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .2s; }
+.nm-sw input:checked + span { background: var(--brand); }
+.nm-sw input:checked + span::before { transform: translateX(18px); }
+.nm-sw input:focus-visible + span { outline: 2px solid var(--brand-line); outline-offset: 2px; }
+.nm-g.off .set-grp { opacity: .55; }
+.nm-offnote { margin: 0 4px 6px; font-size: 12px; line-height: 1.5; color: #B45309; }
+/* 대기함: 기억한 이름이 미리 들어간 결제의 '이 가게 자동 추천 끄기' */
+.ib-off { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--soft); font-size: 12px; }
+.ib-off span { flex: 1; min-width: 0; }
+.ib-off button { flex: 0 0 auto; }
+@media (prefers-reduced-motion: reduce) { .nm-sw span, .nm-sw span::before { transition: none; } }
 .nm .n i { font-style: normal; color: var(--faint); font-size: 12px; }
 .nm .rc.none, .nm .rc:not([style]) { color: var(--faint); font-weight: 400; }
 .nm .cnt { min-width: 34px; text-align: right; font-size: 12px; color: var(--muted); }
