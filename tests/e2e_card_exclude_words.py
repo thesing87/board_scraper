@@ -1,5 +1,5 @@
 """카드 하나 화면의 '묶음으로 빼기': 결제를 누르고 '묶음으로 빼기' → 알림 글 낱말을 골라 묶음(붙은 낱말은 한 덩어리, 떨어지면 …)을 만들면 이번 기간에 빠질 결제와 실적 미리보기 →
-'실적에서 빼기'로 저장하면 그 결제들에 '실적 제외 글자' 표시, 카드 설정의 '실적에서 뺄 글자' 칩 → 칩을 지우고 저장하면 다시 실적 → 휴대폰 넘침 없음"""
+'실적에서 빼기'로 저장하면 그 결제들에 '실적 제외 묶음' 표시, 카드 설정의 '실적에서 뺄 묶음' 칩 → 칩을 지우고 저장하면 다시 실적 → 휴대폰 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
@@ -63,7 +63,8 @@ try:
     pid = js("return [...document.querySelectorAll('#detail [data-pay]')].find(b => b.textContent.includes('AMAZON')).dataset.pay")
     click(f'#detail [data-pay="{pid}"]'); time.sleep(.2)
     acts = js("return document.querySelector(arguments[0]).textContent", f'#detail [data-for="{pid}"]').replace(' ', '')
-    assert acts.startswith('실적에서빼기이결제만빼기묶음으로빼기'), acts
+    assert acts.startswith('실적에서빼기이결제만묶음으로'), acts
+    assert js("return document.querySelector('#detail .ex-row').offsetHeight < 40"), '버튼 줄이 한 줄'
     click(f'#detail [data-for="{pid}"] [data-words]'); time.sleep(.2)
     assert '이 알림에서 뺄 낱말' in txt('detail'), txt('detail')
     words = js("return [...document.querySelectorAll('#detail [data-word]')].map(b => b.textContent)")
@@ -96,10 +97,18 @@ try:
     # ---- 저장하면 실적에서 빠지고 표시
     click('#detail [data-wsave]'); time.sleep(1.2)
     assert perf() == 34000
-    assert txt('detail').count("실적 제외 글자 '신한카드 … AMAZON.COM'") == 1, txt('detail')
+    assert txt('detail').count("실적 제외 묶음 '신한카드 … AMAZON.COM'") == 1, txt('detail')
     assert '이 알림에서 뺄 낱말' not in txt('detail')
     d.save_screenshot(os.path.join(SHOTS, '2-saved.png'))
-    # ---- 카드 설정의 '실적에서 뺄 글자' 칩: 지우고 저장하면 다시 실적
+    # 빠진 결제의 버튼 줄: '실적에서 빠짐' [다시 넣기] [묶음으로]
+    click(f'#detail [data-pay="{pid}"]'); time.sleep(.2)
+    acts = js("return document.querySelector(arguments[0]).textContent", f'#detail [data-for="{pid}"]').replace(' ', '')
+    assert acts.startswith('실적에서빠짐다시넣기묶음으로'), acts
+    assert js("const r = document.querySelector('#detail .ex-row'); return r.offsetHeight < 40"), '버튼 줄이 한 줄'
+    js("document.querySelector('#detail .pay-acts').scrollIntoView({block: 'center'})"); time.sleep(.2)
+    d.save_screenshot(os.path.join(SHOTS, '2b-acts-ex.png'))
+    click(f'#detail [data-pay="{pid}"]'); time.sleep(.2)
+    # ---- 카드 설정의 '실적에서 뺄 묶음' 칩: 지우고 저장하면 다시 실적
     d.get(BASE + f'/cards/#e{cid}'); time.sleep(1.2)
     assert js("return document.querySelector('[data-chips=\"exclude_words\"]').textContent").startswith('신한카드 … AMAZON.COM')
     d.save_screenshot(os.path.join(SHOTS, '3-edit.png'))

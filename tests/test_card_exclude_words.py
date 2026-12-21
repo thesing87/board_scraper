@@ -1,4 +1,4 @@
-"""실적에서 뺄 글자 (cards.exclude_words · exclude_word · add_exclude_word):
+"""실적에서 뺄 묶음 (cards.exclude_words · exclude_word · add_exclude_word):
 가게 이름이 아니라 결제 알림 글 전체(raw)에서 찾아 그 글자가 든 결제를 실적과 할인에서 뺌.
 띄어쓰기·대소문자 무시, 결제마다 직접 넣은 것이 먼저, 카드마다 따로, 예전 화면(칸 없는 요청)은 그대로 둠"""
 import common  # noqa
@@ -111,4 +111,4 @@ try:
 except cards.CardError:
     pass
 
-print('실적에서 뺄 글자 OK')
+print('실적에서 뺄 묶음 OK')

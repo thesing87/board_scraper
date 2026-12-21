@@ -499,7 +499,7 @@
         if (p.cancel) tags.push('<span class="tag x">취소</span>');
         if (p.excluded === 1) tags.push('<span class="tag x">직접 뺌</span>');
         else if (p.excluded === 0 && p.auto_excluded) tags.push('<span class="tag">직접 넣음</span>');
-        else if (p.auto_excluded) tags.push(`<span class="tag x">${p.exclude_word ? `실적 제외 글자 '${esc(p.exclude_word)}'` : p.discount != null ? '할인받아 실적 제외' : '실적 제외 가게'}</span>`);
+        else if (p.auto_excluded) tags.push(`<span class="tag x">${p.exclude_word ? `실적 제외 묶음 '${esc(p.exclude_word)}'` : p.discount != null ? '할인받아 실적 제외' : '실적 제외 가게'}</span>`);
         else if (p.over_limit) tags.push('<span class="tag">한도 다 써서 실적</span>');
         if (p.assigned != null) tags.push('<span class="tag">직접 고른 카드</span>');
         if (here && p.in_manual) tags.unshift('<span class="tag x">넣은 금액에 포함</span>');
@@ -516,11 +516,12 @@
             .concat(p.assigned != null ? ['<option value="auto">알림 이름대로</option>'] : []);
         const acts = [];
         if (here) {
-            // 앞에 '실적에서 빼기' 표시, 버튼은 이 결제만 · 묶음으로 (빠진 결제는 이 결제만 다시 넣기)
-            acts.push('<span class="acts-lbl">실적에서 빼기</span>');
-            acts.push(`<button type="button" class="small" data-ex="${ex ? 'in' : 'out'}">${ex ? '이 결제만 다시 넣기' : '이 결제만 빼기'}</button>`);
-            if (p.excluded != null) acts.push('<button type="button" class="small" data-ex="auto">설정대로</button>');
-            if (p.raw) acts.push(`<button type="button" class="small${st.wordPay === p.id ? ' on' : ''}" data-words>묶음으로 빼기</button>`);
+            // 한 줄: 앞에 '실적에서 빼기'(빠진 결제는 '실적에서 빠짐') + 짧은 버튼 [이 결제만·다시 넣기] [묶음으로] [설정대로]
+            const ex1 = [`<span class="acts-lbl">${ex ? '실적에서 빠짐' : '실적에서 빼기'}</span>`,
+                `<button type="button" class="small" data-ex="${ex ? 'in' : 'out'}">${ex ? '다시 넣기' : '이 결제만'}</button>`];
+            if (p.raw) ex1.push(`<button type="button" class="small${st.wordPay === p.id ? ' on' : ''}" data-words>묶음으로</button>`);
+            if (p.excluded != null) ex1.push('<button type="button" class="small" data-ex="auto">설정대로</button>');
+            acts.push(`<div class="ex-row">${ex1.join('')}</div>`);
         }
         acts.push(`<select data-move aria-label="카드">${opts.join('')}</select>`);
         return row + `<div class="pay-acts" data-for="${p.id}">${acts.join('')}</div>` + (here && st.wordPay === p.id ? wordSheet(p, findCard(here)) : '');
