@@ -390,6 +390,13 @@ public class MainActivity extends Activity implements Updater.Host {
     private android.webkit.PermissionRequest pendingWebMic;   // 노래 음정 연습이 마이크를 달라고 했는데 앱 권한을 묻는 중
     private String pendingPhotoUrl;   // 8.x·9에서 저장소 권한을 물은 뒤 이어서 받을 사진
     private volatile boolean inFront;   // 앱 화면이 앞에 있음 (음정 연습 마이크는 이때만 켬)
+    private boolean songAwake;   // 노래 탭이 화면을 켜 두라고 함 (녹음 음정 그래프를 보는 중, 1.67부터)
+
+    /** 노래 탭이 앞에 있고 페이지가 원할 때만 화면을 켜 둠 (앱이 뒤로 가면 안드로이드가 알아서 풂) */
+    private void applyAwake() {
+        if (songAwake && tab == TAB_SONG) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
 
     /** 노래 녹음 시작: 마이크 권한(과 알림 권한)이 없으면 먼저 물음 (허락하면 onRequestPermissionsResult에서 다시) */
     private void startKaraoke() {
@@ -582,6 +589,9 @@ public class MainActivity extends Activity implements Updater.Host {
             long now = System.currentTimeMillis();
             if (now - backAt < 2000) {
                 backAt = 0;
+                // 종료: 듣던 노래도 멈추고 알림바 재생기도 닫음 (홈 단추로 나가면 계속 재생)
+                webs[TAB_SONG].evaluateJavascript("window.karaokeMediaCmd && window.karaokeMediaCmd('pause', 0)",
+                        v -> KaraokePlayer.stop(MainActivity.this));
                 moveTaskToBack(true);
             } else {
                 backAt = now;
@@ -1108,6 +1118,7 @@ public class MainActivity extends Activity implements Updater.Host {
         web = webs[tab];
         for (int k = 0; k < PATHS.length; k++) webs[k].setVisibility(k == tab ? View.VISIBLE : View.GONE);
         paintTabs();
+        applyAwake();
         if (loaded[tab].isEmpty()) load(tab, null);
         // 다른 탭에서 로그인했는데 이 탭은 아직 로그인 화면이면 다시 읽음 (로그인은 탭들이 함께 씀). 홈은 늘 새 요약으로
         else web.evaluateJavascript("(function(){var a=document.getElementById('auth');if(a&&!a.hidden)location.reload();"
@@ -1607,6 +1618,16 @@ public class MainActivity extends Activity implements Updater.Host {
         @JavascriptInterface
         public String practiceRead() {
             return fromLedger() ? PracticeMic.read() : "{}";
+        }
+
+        /** 녹음 음정 그래프를 보는 동안 화면을 켜 둠 (1.67부터) */
+        @JavascriptInterface
+        public void keepScreenOn(boolean on) {
+            if (!fromLedger()) return;
+            ui.post(() -> {
+                songAwake = on;
+                applyAwake();
+            });
         }
 
         @JavascriptInterface

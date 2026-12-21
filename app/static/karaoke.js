@@ -654,6 +654,27 @@
         box.hidden = !(state === 'wait' || (state === 'ready' && d.sum));
         $('p-pitch-wait').hidden = state !== 'wait';
         if (state !== 'ready') $('p-note').innerHTML = '';
+        syncAwake();
+    }
+    // 음정 그래프를 보는 동안은 화면을 켜 둠: 앱(1.67부터)은 LedgerApp.keepScreenOn, 브라우저는 Wake Lock
+    const awake = { on: false, lock: null };
+    function syncAwake() {
+        const want = st.view === 'session' && !$('p-pitch').hidden && document.visibilityState === 'visible';
+        if (app && app.keepScreenOn) {
+            if (want !== awake.on) { try { app.keepScreenOn(want); } catch (e) { /* 예전 앱 */ } }
+        } else if (navigator.wakeLock) {
+            if (want && !awake.lock) {
+                const p = navigator.wakeLock.request('screen').then(l => {
+                    l.addEventListener('release', () => { if (awake.lock === p) awake.lock = null; });   // 화면을 내리면 저절로 풀림
+                    return l;
+                }).catch(() => { if (awake.lock === p) awake.lock = null; return null; });
+                awake.lock = p;
+            } else if (!want && awake.lock) {
+                const p = awake.lock; awake.lock = null;
+                p.then(l => l && l.release()).catch(() => {});
+            }
+        }
+        awake.on = want;
     }
     // 정렬된 ts에서 t 이상인 첫 자리
     function pitchIdx(t) {
@@ -1739,6 +1760,7 @@
         $('rec-view').hidden = st.view !== 'rec';
         $('session-view').hidden = st.view !== 'session';
         $('edit-view').hidden = st.view !== 'edit';
+        syncAwake();
         $('toast').hidden = true;
         if (st.view !== 'session' && st.view !== 'list' && st.shuffle) shufStop();   // 편집·녹음으로 가면 랜덤 끝 (목록에서는 아래 재생 줄로 이어 들음)
         // 재생 칸은 하나: 편집 화면이면 위쪽 고정 자리로, 아니면 듣기 화면으로 옮김 (폭이 달라 파형은 다시 그림)
@@ -1767,6 +1789,7 @@
         if (st.view === 'list' && st.q) { setQuery(''); return true; }   // 찾는 중이면 뒤로 = 찾기 끝
         return false;
     };
+    document.addEventListener('visibilitychange', syncAwake);   // 화면이 꺼졌다 켜지면 브라우저 Wake Lock은 풀려 있어 다시
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { poll(); if (st.view === 'list') load(); } });
     if (canRec) { st.rec = readRec(); }
     load();

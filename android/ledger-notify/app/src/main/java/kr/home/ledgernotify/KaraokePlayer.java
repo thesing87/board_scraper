@@ -135,6 +135,15 @@ public class KaraokePlayer extends Service {
         super.onDestroy();
     }
 
+    /** 최근 앱에서 밀어서 닫음: 앱을 끈 것이니 노래도 멈추고 재생기도 끝 (서비스가 살아 있으면 웹뷰 소리가 남음) */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        Listener l = listener;
+        if (l != null) l.command(PAUSE, 0);
+        quit();
+        super.onTaskRemoved(rootIntent);
+    }
+
     private void send(String cmd, double arg) {
         Listener l = listener;
         if (l == null) {
