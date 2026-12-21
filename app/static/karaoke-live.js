@@ -6,6 +6,11 @@
 //     (안 그러면 쉼 없이 라3→미4→라3으로 갈 때 라3의 배음 자리인 미4에 붙잡혔음)
 //   · 목소리 있음: 배음 합을 그 칸 소리 전체 세기로 나눈 '또렷함'으로 (소리 크기와 무관하게, 시작은 높게·유지는 낮게)
 //   · 이어서 두 칸(0.1초) 안 되는 음은 안 보여 주고, 5칸 가운데값으로 튐을 누름
+//   · 방 소음 문턱(음정 연습만, LivePitch({ gate: true })): 목소리로 안 읽은 칸의 소리 크기로 방의 바탕 소리를 계속 재고
+//     그보다 8dB(이어 부를 때는 5dB) 넘게 큰 소리만 음으로 읽음 → 멀리서 나는 TV·다른 사람 목소리·악기·기계 소리는 또렷해도 안 읽음
+//     바탕 소리는 작아지면 빨리, 커지면 천천히(1초쯤) 따라가고, 목소리로 읽는 칸에서는 음이 미끄러질 때만(말소리처럼) 조금씩 오름
+//     (길게 끄는 음은 안 끊기고, 도중에 켠 TV·말소리는 몇 초 뒤엔 바탕 소리가 됨). 처음 0.3초는 재기만 함.
+//     문턱은 -26dB를 안 넘음(아주 시끄러워도 가까이서 크게 부르면 읽힘). 녹음 중 지금 음(앱의 KaraokePcm)은 문턱 없음
 // - 화면(#practice): 지금 내 음(음 이름·센트·최근 10초 선) / 목표 음 맞추기(건반에서 고른 음과 비교, 낸 시간·맞은 비율·흔들림)
 //   마이크는 이 화면에 있는 동안만 (다른 화면·앱을 내리면 끔). 녹음·저장은 안 함
 // - 앱(1.66부터)에서는 웹뷰 마이크 대신 앱의 마이크(LedgerApp.practiceStart/Read/Stop, 같은 계산의 자바 LivePitch):
@@ -19,6 +24,8 @@
     const CLEAR_ON = 1.6, CLEAR_OFF = 1.25;   // 또렷함 시작·유지 기준 (시험: 목소리 12~20, 큰 잡음 섞인 목소리 2.7, 흰 잡음 0.8~1)
     const MIN_RMS = 0.003;                     // 이보다 작은 소리는 조용함 (-50dB)
     const MIN_RUN = 2;
+    const GATE_ON = 8, GATE_OFF = 5, GATE_MAX = 0.05, FLOOR_START = 6;   // 방 소음 문턱: 바탕 소리보다 이만큼(dB) 커야 목소리 (시작·유지)
+    const FLOOR_DOWN = 0.08, FLOOR_UP = 0.04, FLOOR_VOICED = 0.15, GLIDE = 0.6;   // 0.05초마다 바탕 소리를 따라가는 몫 (목소리 칸: 음이 최근 0.3초 평균에서 GLIDE 반음 넘게 벗어날 때만 dB로 이만큼까지, 비브라토는 안 벗어남)
 
     // 크기 PAD의 복소 FFT (제자리, 비트 뒤집기 + 나비)
     function makeFFT(n) {
@@ -40,7 +47,8 @@
         };
     }
 
-    function LivePitch() {
+    function LivePitch(opt) {
+        const gate = !!(opt && opt.gate);
         const G = (HI - LO) * RES + 1;
         const grid = new Float64Array(G), f0 = new Float64Array(G);
         for (let i = 0; i < G; i++) { grid[i] = LO + i / RES; f0[i] = 440 * Math.pow(2, (grid[i] - 69) / 12); }
@@ -59,12 +67,25 @@
         const fft = makeFFT(PAD), re = new Float64Array(PAD), im = new Float64Array(PAD), mag = new Float64Array(nb), sal = new Float64Array(G);
         let prev = NaN, on = false, run = 0, stuck = 0;
         const recent = [];   // 가운데값용 최근 음
+        let floorDb = NaN, nFloor = 0;   // 방의 바탕 소리 (dB, 문턱을 쓸 때만)
+        const raws = [];   // 최근 음 (문턱용, 쉬면 비움)
+        function room(db, voiced, moved) {
+            if (floorDb !== floorDb) floorDb = db;
+            if (nFloor < FLOOR_START) floorDb += 0.5 * (db - floorDb);
+            else if (voiced) { if (moved) floorDb += Math.max(0, Math.min(FLOOR_VOICED, db - floorDb)); }
+            else floorDb += (db < floorDb ? FLOOR_DOWN : FLOOR_UP) * (db - floorDb);
+            nFloor++;
+        }
 
         // x: 최근 N개 표본(16kHz, -1~1) → {m: 음(MIDI, 소수) 또는 NaN, clear, rms}
         function frame(x) {
             let ss = 0;
             for (let i = 0; i < N; i++) ss += x[i] * x[i];
-            const rms = Math.sqrt(ss / N);
+            const rms = Math.sqrt(ss / N), db = 20 * Math.log10(Math.max(rms, 1e-6));
+            if (gate) {
+                const need = nFloor < FLOOR_START ? Infinity : Math.min(GATE_MAX, Math.pow(10, (floorDb + (on ? GATE_OFF : GATE_ON)) / 20));
+                if (!(rms >= need)) { room(db, false); raws.length = 0; return rest(rms, 0); }
+            }
             if (!(rms >= MIN_RMS)) return rest(rms, 0);
             re.fill(0); im.fill(0);
             for (let i = 0; i < N; i++) re[i] = x[i] * win[i];
@@ -93,7 +114,7 @@
                     else { let w = 0; for (let j = 1; j < PEAKS; j++) if (sal[peaks[j]] < sal[peaks[w]]) w = j; if (sal[i] > sal[peaks[w]]) peaks[w] = i; }
                 }
             }
-            if (!peaks.length) return rest(rms, 0);
+            if (!peaks.length) { if (gate) room(db, false); raws.length = 0; return rest(rms, 0); }
             let best = -1, bestScore = -Infinity, top1 = peaks[0];
             for (const i of peaks) {
                 if (sal[i] > sal[top1]) top1 = i;
@@ -104,12 +125,17 @@
             else stuck = 0;
             const clear = band > 0 ? sal[best] / (band * wsum) : 0;
             on = clear >= (on ? CLEAR_OFF : CLEAR_ON);
-            if (!on) return rest(rms, clear);
+            if (!on) { if (gate) room(db, false); raws.length = 0; return rest(rms, clear); }
             // 봉우리 꼭대기를 포물선으로 (10센트 칸 사이)
             let m = grid[best];
             if (best > 0 && best < G - 1) {
                 const a = sal[best - 1], c = sal[best + 1], d = a - 2 * sal[best] + c;
                 if (d < 0) m += Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / d)) / RES;
+            }
+            if (gate) {
+                const avg = raws.length ? raws.reduce((p, q) => p + q, 0) / raws.length : NaN;
+                room(db, true, !(Math.abs(m - avg) <= GLIDE));
+                raws.push(m); if (raws.length > 6) raws.shift();
             }
             prev = m; run++;
             recent.push(m); if (recent.length > 5) recent.shift();
@@ -121,7 +147,7 @@
             on = false; run = 0; recent.length = 0; prev = NaN; stuck = 0;
             return { m: NaN, clear, rms };
         }
-        return { frame, reset() { rest(0, 0); } };
+        return { frame, reset() { rest(0, 0); floorDb = NaN; nFloor = 0; raws.length = 0; } };
     }
     const api = { LivePitch, RATE, HOP, N };
     if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
@@ -143,7 +169,7 @@
         open: false, mode: store('karaokePrMode') === 'target' ? 'target' : 'free',
         target: Math.min(HI, Math.max(LO, +store('karaokePrTarget') || 57)),
         ctx: null, stream: null, an: null, buf: null, native: false, waitPerm: false, lastTry: 0, x16: new Float32Array(N), timer: null, starting: false,
-        tracker: LivePitch(), hist: new Float32Array(SPAN).fill(NaN), lo: 55, hi: 72,
+        tracker: LivePitch({ gate: true }), hist: new Float32Array(SPAN).fill(NaN), lo: 55, hi: 72,
         sung: 0, hit: 0, wob: [], toneUntil: 0, ui: ''
     };
 
