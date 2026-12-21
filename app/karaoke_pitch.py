@@ -1,9 +1,13 @@
 """노래 녹음의 목소리 음정 (karaoke.py가 씀): 녹음을 0.05초마다 '무슨 음을 냈나'로 바꿔 {id}.pitch.json에 둠.
 
 - 계산은 NAS 뒤 작업(karaoke._pitch_loop)에서 녹음이 들어올 때 한 번. 화면은 곡 구간만 받아 그래프·지금 음·음역을 보여 줌
-- 방법: YIN (de Cheveigné & Kawahara 2002). ffmpeg로 8kHz 한 채널로 풀어 흘려 읽으며 60초씩 numpy로 계산 (메모리 적게)
-- 노래방 녹음이라 반주도 같이 들어감: 소리가 작은 곳·음이 또렷하지 않은 곳·0.2초도 안 되는 튀는 음은 '음 없음'으로 비움.
-  0.2초 이하로 끊긴 곳은 앞뒤 음이 가까우면 이어 줌 (그래프 선이 잘게 끊기지 않게)
+- 노래방 녹음은 반주(특히 낮은 베이스)가 같이 들어가서, 가장 또렷한 주기를 찾는 YIN은 목소리 대신 반주 베이스를 잡았음 (42번 녹음).
+  그래서 소리 그림(스펙트럼)에서 '배음을 가장 크게 모으는 음'을 찾음 (배음 합치기, harmonic summation):
+  · ffmpeg로 16kHz 한 채널로 풀어 흘려 읽으며 30초씩: 0.128초 창 FFT → 세기를 제곱근으로 줄이고(큰 소리가 다 가져가지 않게)
+    200Hz 아래(반주 베이스)는 줄여 둠 → 솔2~도6 후보마다 1~8배 배음 세기 합 (사이 자리에 소리가 있으면 뺌: 한 옥타브 아래로 잘못 잡지 않게)
+  · 칸마다 봉우리 6개 → 녹음 전체를 비터비로 이음 (음이 뛰면 벌점, 반음 4개부터는 같음: 반주로 잠깐 건너가지 않게)
+  · 목소리 있음: 고른 음의 배음 세기가 녹음의 큰 쪽(상위 10%)의 ON배를 넘으면 시작, OFF배 아래로 내려가면 끝 (녹음 크기와 무관하게)
+  · 소리가 작은 곳·0.2초도 안 되는 튀는 음은 비우고, 0.3초 이하로 끊긴 곳은 앞뒤 음이 가까우면 이어 줌
 - 저장: {'step': 0.05, 'ver': VER, 'v': [음 × 10 (MIDI, 라4 = 690), 0 = 음 없음, ...]}. 실패하면 {'step', 'ver', 'v': [], 'fail': true}
 - numpy는 계산할 때만 씀 (없으면 available()이 False → 화면은 음정 칸을 숨김). 곡 구간 자르기·음역 요약은 numpy 없이
 """
@@ -12,23 +16,27 @@ import os
 import subprocess
 import warnings
 
-RATE = 8000                 # 풀어 읽는 표본 수 (목소리 기본음은 1kHz 아래라 충분)
-HOP = 400                   # 0.05초
+RATE = 16000                # 풀어 읽는 표본 수
+HOP = 800                   # 0.05초
 STEP = HOP / RATE
-W = 320                     # 비교 창 0.04초
-FMIN, FMAX = 70.0, 1000.0   # 찾는 음 범위 (낮은 도#2 ~ 높은 시5 언저리)
-TAU_MIN = int(RATE / FMAX)
-TAU_MAX = int(RATE / FMIN) + 1
-FRAME = W + TAU_MAX         # 한 칸에 필요한 표본
-THRESH = 0.15               # YIN 문턱: 이보다 작은 첫 골짜기
-CLEAR = 0.4                 # 고른 골짜기가 이보다 깊어야 '음이 또렷함' (반주가 섞인 노래방 녹음 42번으로 맞춤: 0.22면 15%만 잡혀 선이 끊김)
+N = 2048                    # FFT 창 (0.128초)
+PAD = 8192                  # 0을 채워 FFT (칸 1.95Hz)
+LO, HI, RES = 43, 84, 10    # 찾는 음 MIDI 솔2(98Hz) ~ 도6(1047Hz), 반음당 10칸
+HARM = 8                    # 모으는 배음 수
+DECAY = 0.85                # 배음마다 무게를 이만큼씩 줄임
+INTER = 0.5                 # 배음 사이(반 배음 자리) 소리를 이만큼 뺌
+LOWCUT = 200                # 이 아래(반주 베이스)는 줄여서 셈 (100Hz에서 0, 200Hz부터 그대로. 낮은 목소리는 배음으로 찾음)
+PEAKS = 6                   # 칸마다 남기는 후보 수
+JUMP = 0.35                 # 비터비 벌점 (반음 하나 뛸 때, 로그 세기 단위)
+JUMP_CAP = 4                # 반음 이만큼 넘게 뛰어도 벌점은 같음 (진짜로 멀리 뛰는 음을 한 옥타브 아래로 붙잡지 않게)
+ON, OFF = 0.5, 0.38         # 목소리 시작·유지: 녹음 상위 10% 배음 세기의 이만큼
 QUIET = 0.12                # 녹음에서 큰 소리(상위 5%)의 이만큼도 안 되면 '조용함'
 MIN_RUN = 4                 # 이만큼(0.2초) 안 이어지는 음은 튄 것으로 봄
-GAP = 4                     # 이만큼(0.2초) 이하로 끊긴 곳은 앞뒤 음이 GAP_JUMP 안이면 이어 줌
+GAP = 6                     # 이만큼(0.3초) 이하로 끊긴 곳은 앞뒤 음이 GAP_JUMP 안이면 이어 줌
 GAP_JUMP = 15               # 반음 1.5개 (음 × 10)
-CHUNK = 1200                # 한 번에 계산하는 칸 수 (60초)
+CHUNK = 600                 # 한 번에 계산하는 칸 수 (30초)
 SUMMARY_MIN = 40            # 음역 요약에 필요한 음 칸 (2초)
-VER = 2                     # 계산 기준을 바꾸면 올림 → 웹서버 시작 때 다른 판으로 계산한 파일은 다시 계산
+VER = 3                     # 계산 방법·기준을 바꾸면 올림 → 웹서버 시작 때 다른 판으로 계산한 파일은 다시 계산
 
 NAMES = ['도', '도#', '레', '레#', '미', '파', '파#', '솔', '솔#', '라', '라#', '시']
 
@@ -49,47 +57,76 @@ def note_name(midi):
 # ==========================================
 # 계산 (numpy)
 # ==========================================
-def _frames(np, x, n):
-    """x의 앞 n칸 → (MIDI 음(못 찾으면 nan), 또렷함(작을수록 또렷), 소리 크기)"""
-    view = np.lib.stride_tricks.sliding_window_view(x[:(n - 1) * HOP + FRAME], FRAME)[::HOP][:n]
-    base = view[:, :W]
-    d = np.zeros((n, TAU_MAX + 1), dtype=np.float32)
-    for tau in range(1, TAU_MAX + 1):
-        diff = base - view[:, tau:tau + W]
-        d[:, tau] = np.einsum('ij,ij->i', diff, diff)
-    # 누적 평균으로 나눈 차이 (CMNDF)
-    cum = np.cumsum(d[:, 1:], axis=1)
-    cm = np.ones_like(d)
-    cm[:, 1:] = d[:, 1:] * np.arange(1, TAU_MAX + 1, dtype=np.float32) / np.maximum(cum, 1e-9)
-    rows = np.arange(n)
-    part = cm[:, TAU_MIN:TAU_MAX]
-    below = part < THRESH
-    first = np.where(below.any(axis=1), below.argmax(axis=1), part.argmin(axis=1)) + TAU_MIN
-    for _ in range(TAU_MAX):   # 골짜기 바닥까지 (문턱 아래로 들어간 뒤 더 내려가는 동안)
-        nxt = np.minimum(first + 1, TAU_MAX - 1)
-        go = cm[rows, nxt] < cm[rows, first]
-        if not go.any():
+def _setup(np):
+    grid = np.arange(LO * RES, HI * RES + 1) / RES
+    f0 = 440 * 2 ** ((grid - 69) / 12)
+    fq = np.fft.rfftfreq(PAD, 1 / RATE)
+    weight = (np.clip((fq - LOWCUT / 2) / (LOWCUT / 2), 0, 1) * (fq < 5000)).astype(np.float32)
+    per_bin = RATE / PAD
+    harm = [(np.floor(f0 * h / per_bin).astype(int), np.floor(f0 * (h - 0.5) / per_bin).astype(int)) for h in range(1, HARM + 1)]
+    return {'grid': grid, 'weight': weight, 'harm': harm, 'win': np.hanning(N).astype(np.float32)}
+
+
+def _frames(np, x, n, k):
+    """x의 앞 n칸 → (후보 음 칸 번호 n×PEAKS, 그 배음 세기 n×PEAKS, 소리 크기 n)"""
+    view = np.lib.stride_tricks.sliding_window_view(x[:(n - 1) * HOP + N], N)[::HOP][:n]
+    rms = np.sqrt(np.mean(view.astype(np.float64) ** 2, axis=1))
+    mag = np.sqrt(np.abs(np.fft.rfft(view * k['win'], PAD, axis=1))).astype(np.float32) * k['weight']
+    top = mag.shape[1] - 2
+    sal = np.zeros((n, len(k['grid'])), dtype=np.float32)
+    for h, (b, bi) in enumerate(k['harm']):
+        ok = b < top
+        if not ok.any():
             break
-        first = np.where(go, nxt, first)
-    # 이웃 세 점으로 골짜기 바닥을 더 곱게
-    a, b, c = cm[rows, first - 1], cm[rows, first], cm[rows, np.minimum(first + 1, TAU_MAX)]
-    den = a - 2 * b + c
-    shift = np.where(np.abs(den) > 1e-9, 0.5 * (a - c) / np.where(np.abs(den) > 1e-9, den, 1), 0)
-    tau = first + np.clip(shift, -1, 1)
-    with np.errstate(divide='ignore', invalid='ignore'):
-        midi = 69 + 12 * np.log2(RATE / tau / 440.0)
-    rms = np.sqrt(np.mean(base.astype(np.float64) ** 2, axis=1))
-    return midi, b, rms
+        bb, ii = b[ok], bi[ok]
+        sal[:, ok] += DECAY ** h * (np.maximum(mag[:, bb], mag[:, bb + 1]) - INTER * np.maximum(mag[:, ii], mag[:, ii + 1]))
+    # 봉우리(양옆보다 큰 칸)만 남겨 큰 것 PEAKS개
+    peak = np.full_like(sal, -np.inf)
+    inner = (sal[:, 1:-1] >= sal[:, :-2]) & (sal[:, 1:-1] >= sal[:, 2:])
+    peak[:, 1:-1] = np.where(inner, sal[:, 1:-1], -np.inf)
+    idx = np.argpartition(-peak, PEAKS - 1, axis=1)[:, :PEAKS]
+    val = np.take_along_axis(peak, idx, axis=1)
+    return idx.astype(np.int16), val, rms
 
 
-def _clean(np, midi, clear, rms):
-    """조용한 곳·또렷하지 않은 곳·튀는 음을 지우고 살짝 고르게 → 저장할 정수 목록"""
-    if not len(midi):
+def _viterbi(np, idx, val, grid):
+    """칸마다 후보 중 하나를 골라 녹음 전체를 이음 → (고른 칸 번호, 그 배음 세기)"""
+    n = len(idx)
+    if not n:
+        return np.zeros(0, dtype=int), np.zeros(0)
+    logv = np.log(np.maximum(val, 1e-3))
+    note = grid[idx.astype(int)]
+    back = np.zeros((n, PEAKS), dtype=np.int8)
+    score = logv[0].copy()
+    for t in range(1, n):
+        tot = score[None, :] - JUMP * np.minimum(np.abs(note[t][:, None] - note[t - 1][None, :]), JUMP_CAP)
+        b = tot.argmax(axis=1)
+        back[t] = b
+        score = tot[np.arange(PEAKS), b] + logv[t]
+    path = np.zeros(n, dtype=int)
+    path[-1] = int(score.argmax())
+    for t in range(n - 1, 0, -1):
+        path[t - 1] = back[t, path[t]]
+    rows = np.arange(n)
+    return idx[rows, path].astype(int), val[rows, path]
+
+
+def _clean(np, grid, pick, sal, rms):
+    """고른 음 → 목소리 있는 곳만 남기고 살짝 고르게 → 저장할 정수 목록"""
+    n = len(pick)
+    if not n:
         return []
-    loud = np.percentile(rms, 95) if len(rms) else 0
-    ok = (clear < CLEAR) & (rms >= QUIET * loud) & np.isfinite(midi) & (loud > 0)
-    v = np.where(ok, midi, np.nan)
-    # 5칸 가운데값 (한두 칸 옥타브 튐을 누름). 음 없는 칸은 그대로
+    loud = np.percentile(rms, 95)
+    ok = np.isfinite(sal) & (rms >= QUIET * loud) & (loud > 0)
+    strong = np.percentile(sal[ok], 90) if ok.any() else 0
+    midi = grid[pick]
+    v = np.full(n, np.nan)
+    on = False
+    for t in range(n):   # 시작은 높게, 유지는 낮게 (말끝·자음에서 잘게 끊기지 않게)
+        on = bool(ok[t]) and strong > 0 and sal[t] >= (OFF if on else ON) * strong
+        if on:
+            v[t] = midi[t]
+    # 5칸 가운데값 (한두 칸 튐을 누름). 음 없는 칸은 그대로
     pad = np.concatenate([[np.nan] * 2, v, [np.nan] * 2])
     win = np.lib.stride_tricks.sliding_window_view(pad, 5)
     with warnings.catch_warnings():
@@ -98,7 +135,7 @@ def _clean(np, midi, clear, rms):
     v = np.where(np.isnan(v), np.nan, med)
     out = [0 if np.isnan(x) else int(round(x * 10)) for x in v]
     # 짧게 이어진 음 덩어리(앞뒤가 음 없음이거나 반음 3개 넘게 뛰는 곳으로 나눔)는 지움
-    i, n = 0, len(out)
+    i = 0
     while i < n:
         if not out[i]:
             i += 1
@@ -126,20 +163,27 @@ def _clean(np, midi, clear, rms):
     return out
 
 
+def _finish(np, k, parts):
+    idx, val, rms = (np.concatenate(p) for p in zip(*parts))
+    pick, sal = _viterbi(np, idx, val, k['grid'])
+    return _clean(np, k['grid'], pick, sal, rms)
+
+
 def analyze(samples):
-    """8kHz 한 채널 표본(-1~1 float) → 저장할 정수 목록 (시험·짧은 것용, 한 번에)"""
+    """16kHz 한 채널 표본(-1~1 float) → 저장할 정수 목록 (시험·짧은 것용, 한 번에)"""
     import numpy as np
     x = np.asarray(samples, dtype=np.float32)
-    n = (len(x) - FRAME) // HOP + 1 if len(x) >= FRAME else 0
+    n = (len(x) - N) // HOP + 1 if len(x) >= N else 0
     if n <= 0:
         return []
-    parts = [_frames(np, x[k * HOP:], min(CHUNK, n - k)) for k in range(0, n, CHUNK)]
-    return _clean(np, *(np.concatenate(p) for p in zip(*parts)))
+    k = _setup(np)
+    return _finish(np, k, [_frames(np, x[s * HOP:], min(CHUNK, n - s), k) for s in range(0, n, CHUNK)])
 
 
 def compute(ffmpeg, src, dst):
     """src 녹음 → dst(.pitch.json). ffmpeg로 풀어 흘려 읽음. 실패하면 fail 표시를 남김 (같은 녹음을 되풀이해 붙잡지 않게)"""
     import numpy as np
+    k = _setup(np)
     proc = subprocess.Popen([ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-i', src, '-ac', '1', '-ar', str(RATE),
                              '-f', 's16le', '-'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     got, buf = [], np.zeros(0, dtype=np.float32)
@@ -148,10 +192,10 @@ def compute(ffmpeg, src, dst):
             data = proc.stdout.read(CHUNK * HOP * 2)
             if data:
                 buf = np.concatenate([buf, np.frombuffer(data[:len(data) // 2 * 2], dtype='<i2').astype(np.float32) / 32768.0])
-            n = (len(buf) - FRAME) // HOP + 1 if len(buf) >= FRAME else 0
+            n = (len(buf) - N) // HOP + 1 if len(buf) >= N else 0
             if n and (n >= CHUNK or not data):
                 n = min(n, CHUNK)
-                got.append(_frames(np, buf, n))
+                got.append(_frames(np, buf, n, k))
                 buf = buf[n * HOP:]
                 continue
             if not data:
@@ -159,7 +203,7 @@ def compute(ffmpeg, src, dst):
     finally:
         proc.stdout.close()
         proc.wait(timeout=60)
-    v = _clean(np, *(np.concatenate(p) for p in zip(*got))) if got else []
+    v = _finish(np, k, got) if got else []
     write(dst, {'step': STEP, 'ver': VER, 'v': v} if proc.returncode == 0 else {'step': STEP, 'ver': VER, 'v': [], 'fail': True})
     return len(v)
 
