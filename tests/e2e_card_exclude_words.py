@@ -1,4 +1,4 @@
-"""카드 하나 화면의 '글자로 빼기': 결제를 누르고 '글자로 빼기' → 알림 글 낱말 중 '해외'를 고르면 이번 기간에 빠질 결제와 실적 미리보기 →
+"""카드 하나 화면의 '글자로 빼기': 결제를 누르고 '글자로 빼기' → 알림 글 낱말을 골라 묶음(붙은 낱말은 한 덩어리, 떨어지면 …)을 만들면 이번 기간에 빠질 결제와 실적 미리보기 →
 '실적에서 빼기'로 저장하면 그 결제들에 '실적 제외 글자' 표시, 카드 설정의 '실적에서 뺄 글자' 칩 → 칩을 지우고 저장하면 다시 실적 → 휴대폰 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -63,31 +63,41 @@ try:
     pid = js("return [...document.querySelectorAll('#detail [data-pay]')].find(b => b.textContent.includes('AMAZON')).dataset.pay")
     click(f'#detail [data-pay="{pid}"]'); time.sleep(.2)
     click(f'#detail [data-for="{pid}"] [data-words]'); time.sleep(.2)
-    assert '이 알림에서 뺄 글자' in txt('detail'), txt('detail')
-    words = js("return [...document.querySelectorAll('#detail [data-word]')].map(b => b.dataset.word)")
+    assert '이 알림에서 뺄 낱말' in txt('detail'), txt('detail')
+    words = js("return [...document.querySelectorAll('#detail [data-word]')].map(b => b.textContent)")
     assert '해외' in words and 'AMAZON.COM' in words and '48,200' not in words, words
     assert js("return document.querySelector('#detail [data-wsave]').disabled")
-    # ---- '해외'를 고르면 이번 기간에 빠질 결제 둘과 실적 미리보기
-    click('#detail [data-word="해외"]'); time.sleep(.2)
+    pick = lambda w: js("[...document.querySelectorAll('#detail [data-word]')].find(b => b.textContent === arguments[0]).click()", w) or time.sleep(.2)
+    clear = lambda: click('#detail [data-wclear]') or time.sleep(.2)
+    group = lambda: js("return document.querySelector('#detail .wgroup b').textContent")
+    # ---- '해외' 하나: 이번 기간에 빠질 결제 둘과 실적 미리보기
+    pick('해외')
     t = txt('detail')
-    assert "'해외'가 든 결제 · 이번 기간 2건" in t and '82,200 → 20,000원' in t and 'APPLE.COM' in t, t
+    assert group() == '해외' and '이 묶음이 든 결제 · 이번 기간 2건' in t and '82,200 → 20,000원' in t and 'APPLE.COM' in t, t
     assert js("return document.querySelector('#detail .raw mark').textContent") == '해외'
+    # ---- 붙은 낱말은 한 덩어리: '해외' + 'AMAZON.COM' → AMAZON 결제 하나만
+    pick('AMAZON.COM')
+    t = txt('detail')
+    assert group() == '해외 AMAZON.COM' and '이번 기간 1건' in t and '82,200 → 34,000원' in t, t
+    assert js("return document.querySelectorAll('#detail .raw mark').length") == 2
     assert not overflow()
     js("document.querySelector('#detail .wsheet').scrollIntoView({block: 'center'})"); time.sleep(.2)
     d.save_screenshot(os.path.join(SHOTS, '1-pick.png'))
-    # ---- 흔한 낱말은 안내
-    click('#detail [data-word="일시불"]'); time.sleep(.2)
+    # ---- 흔한 낱말만 고르면 안내
+    clear(); pick('일시불')
     assert '거의 모든 결제 알림' in txt('detail'), txt('detail')
-    click('#detail [data-word="해외"]'); time.sleep(.2)
+    # ---- 떨어진 낱말은 '…': '신한카드 … AMAZON.COM'
+    clear(); pick('AMAZON.COM'); pick('신한카드')
+    assert group() == '신한카드 … AMAZON.COM' and '이번 기간 1건' in txt('detail'), group()
     # ---- 저장하면 실적에서 빠지고 표시
     click('#detail [data-wsave]'); time.sleep(1.2)
-    assert perf() == 20000
-    assert txt('detail').count("실적 제외 글자 '해외'") == 2, txt('detail')
-    assert '이 알림에서 뺄 글자' not in txt('detail')
+    assert perf() == 34000
+    assert txt('detail').count("실적 제외 글자 '신한카드 … AMAZON.COM'") == 1, txt('detail')
+    assert '이 알림에서 뺄 낱말' not in txt('detail')
     d.save_screenshot(os.path.join(SHOTS, '2-saved.png'))
     # ---- 카드 설정의 '실적에서 뺄 글자' 칩: 지우고 저장하면 다시 실적
     d.get(BASE + f'/cards/#e{cid}'); time.sleep(1.2)
-    assert js("return document.querySelector('[data-chips=\"exclude_words\"]').textContent").startswith('해외')
+    assert js("return document.querySelector('[data-chips=\"exclude_words\"]').textContent").startswith('신한카드 … AMAZON.COM')
     d.save_screenshot(os.path.join(SHOTS, '3-edit.png'))
     assert not overflow()
     click('[data-chip-x="exclude_words"]'); time.sleep(.1)

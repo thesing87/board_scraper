@@ -38,7 +38,7 @@
         seen[c.id] = id;
         storageSet('cards_seen_discount', JSON.stringify(seen));
     }
-    const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, ui: { manual: false, tier: -1, ben: -1 }, openPay: null, wordPay: null, word: '', busy: false, ordering: false };
+    const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, ui: { manual: false, tier: -1, ben: -1 }, openPay: null, wordPay: null, picks: [], word: '', busy: false, ordering: false };
 
     async function req(url, body) {
         let res;
@@ -120,7 +120,7 @@
         if (st.view === 'edit' && !(keepDraft && same && st.draft)) { st.draft = draftOf(findCard(st.id)); st.ui = { manual: false, tier: -1, ben: -1 }; }
         if (st.view !== 'edit') st.draft = null;
         if (st.view !== 'list') st.ordering = false;
-        if (!same) { st.openPay = null; st.wordPay = null; st.word = ''; window.scrollTo(0, 0); }
+        if (!same) { st.openPay = null; st.wordPay = null; st.picks = []; window.scrollTo(0, 0); }
         render();
     }
     window.addEventListener('popstate', () => { if (st.me) applyHash(); });
@@ -523,39 +523,60 @@
         acts.push(`<select data-move aria-label="카드">${opts.join('')}</select>`);
         return row + `<div class="pay-acts" data-for="${p.id}">${acts.join('')}</div>` + (here && st.wordPay === p.id ? wordSheet(p, findCard(here)) : '');
     }
-    // ---------- 글자로 빼기: 결제 알림 글을 낱말로 나눠 보이고, 고른 낱말이 든 결제를 이 카드 실적에서 뺌 (st.wordPay 결제, st.word 고른 낱말)
+    // ---------- 글자로 빼기: 결제 알림 글을 낱말로 나눠 보이고, 고른 낱말 묶음이 든 결제를 이 카드 실적에서 뺌
+    // (st.wordPay 결제, st.picks 고른 낱말 번호들, st.word 그 묶음 글). 가계부 알림 형식처럼 붙은 낱말은 한 덩어리, 떨어지면 '…'
+    const GAP = '…';
     const wKey = s => String(s || '').replace(/\s+/g, '').toLowerCase();
-    const COMMON_WORDS = ['승인', '원', '결제', '사용', '일시불', '누적', '카드', '체크', '신용'];
-    // 낱말: 숫자 덩어리(고를 수 없음)와 나머지 글자 (띄어쓰기·괄호에서 끊음), 같은 낱말은 한 번만
+    // 묶음의 덩어리가 알림 글에 차례대로 모두 있는지 (cards.py _word_hit과 같음)
+    function wordHit(raw, word) {
+        const text = wKey(raw), parts = String(word).split(GAP).map(wKey).filter(Boolean);
+        let pos = 0;
+        for (const part of parts) { const at = text.indexOf(part, pos); if (at < 0) return false; pos = at + part.length; }
+        return parts.length > 0;
+    }
+    const COMMON_WORDS = ['승인', '원', '결제', '사용', '일시불', '누적', '카드', '체크', '신용', '님'];
+    // 낱말: 숫자 덩어리(고를 수 없음)와 나머지 글자 (띄어쓰기·괄호에서 끊음), 알림 글 속 자리(at·end)와 함께
     function wordTokens(raw) {
-        const seen = new Set(), out = [];
-        for (const m of String(raw).matchAll(/\d[\d,]*(?:[/.:-]\d+)*|[^\s\d[\](){}<>]+/g)) {
-            const t = m[0], num = /^\d/.test(t);
-            if (!num && seen.has(t)) continue;
-            seen.add(t); out.push({ t, num });
+        return [...String(raw).matchAll(/\d[\d,]*(?:[/.:-]\d+)*|[^\s\d[\](){}<>]+/g)]
+            .map(m => ({ t: m[0], num: /^\d/.test(m[0]), at: m.index, end: m.index + m[0].length }));
+    }
+    // 고른 낱말 → 묶음 글: 바로 이어진 낱말(사이에 다른 낱말 없음)은 알림 글 그대로 한 덩어리, 떨어지면 ' … '
+    function wordOf(toks, raw, picks) {
+        const idx = [...picks].sort((x, y) => x - y), parts = [];
+        let from = null, last = null;
+        for (const i of idx) {
+            if (last != null && i === last + 1) { last = i; continue; }
+            if (from != null) parts.push(raw.slice(toks[from].at, toks[last].end));
+            from = last = i;
         }
-        return out;
+        if (from != null) parts.push(raw.slice(toks[from].at, toks[last].end));
+        return parts.map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).join(` ${GAP} `);
     }
     function wordSheet(p, c) {
-        const w = st.word, raw = p.raw.replace(/\s*\n\s*/g, ' ');
-        const marked = w ? esc(raw).split(esc(w)).join(`<mark>${esc(w)}</mark>`) : esc(raw);
-        const toks = wordTokens(raw).map(x => x.num ? `<span class="w num">${esc(x.t)}</span>`
-            : `<button type="button" class="w${x.t === w ? ' on' : ''}" data-word="${esc(x.t)}">${esc(x.t)}</button>`).join('');
-        let prev = '<p class="note">빼고 싶은 낱말을 누르세요. 그 글자가 든 결제는 이 카드 실적과 할인에서 빠져요.</p>';
+        const raw = p.raw.replace(/\s*\n\s*/g, ' '), toks = wordTokens(raw), picks = new Set(st.picks);
+        const w = st.word = wordOf(toks, raw, picks);
+        // 알림 글: 고른 낱말을 노랗게
+        let marked = '', at = 0;
+        toks.forEach((x, i) => { if (picks.has(i)) { marked += esc(raw.slice(at, x.at)) + `<mark>${esc(x.t)}</mark>`; at = x.end; } });
+        marked += esc(raw.slice(at));
+        const btns = toks.map((x, i) => x.num ? `<span class="w num">${esc(x.t)}</span>`
+            : `<button type="button" class="w${picks.has(i) ? ' on' : ''}" data-word="${i}">${esc(x.t)}</button>`).join('');
+        let prev = '<p class="note">빼고 싶은 낱말을 누르세요. 여러 개를 누르면 한 묶음이 되고, 묶음이 다 든 결제만 이 카드 실적과 할인에서 빠져요.</p>';
         if (w) {
-            const k = wKey(w), all = c.payments.filter(x => x.excluded == null && wKey(x.raw).includes(k));
+            const all = c.payments.filter(x => x.excluded == null && wordHit(x.raw, w));
             const hit = all.filter(x => !effExcluded(x)), cut = hit.reduce((t, x) => t + x.perf, 0);
-            const already = (c.exclude_words || []).some(x => wKey(x) === k);
-            const warn = COMMON_WORDS.includes(w) || (all.length > 1 && all.length === c.payments.filter(x => x.excluded == null).length)
-                ? '<p class="warn">이 낱말은 거의 모든 결제 알림에 들어 있어요. 결제가 다 빠질 수 있으니 더 드문 낱말을 골라 주세요.</p>' : '';
-            prev = `${warn}<div class="wprev"><b>'${esc(w)}'가 든 결제 · 이번 기간 ${hit.length}건${already ? ' (이미 빼는 글자)' : ''}</b>
+            const already = (c.exclude_words || []).some(x => wKey(x) === wKey(w));
+            const common = [...picks].every(i => COMMON_WORDS.includes(toks[i].t));
+            const warn = common || (all.length > 1 && all.length === c.payments.filter(x => x.excluded == null).length)
+                ? '<p class="warn">이 묶음은 거의 모든 결제 알림에 들어 있어요. 결제가 다 빠질 수 있으니 낱말을 더 골라 주세요.</p>' : '';
+            prev = `<div class="wgroup">묶음 <b>${esc(w)}</b></div>${warn}<div class="wprev"><b>이 묶음이 든 결제 · 이번 기간 ${hit.length}건${already ? ' (이미 빼는 묶음)' : ''}</b>
                 ${hit.map(x => `<div><span>${md(x.used_on)} ${esc(x.merchant || '(가게 이름 없음)')}</span><span>${x.cancel ? '−' : ''}${won(x.amount)}원</span></div>`).join('')}
                 ${hit.length ? `<div class="sum"><span>실적</span><b>${won(c.summary.perf)} → ${won(c.summary.perf - cut)}원</b></div>`
                              : '<div class="dim">이번 기간에 새로 빠질 결제는 없어요. 앞으로 오는 결제부터 빠져요.</div>'}</div>`;
         }
-        return `<div class="wsheet" data-wfor="${p.id}"><b>이 알림에서 뺄 글자를 누르세요</b>
-            <div class="raw">${marked}</div><div class="words">${toks}</div>${prev}
-            <div class="wacts"><button type="button" class="small" data-wclose>닫기</button>
+        return `<div class="wsheet" data-wfor="${p.id}"><b>이 알림에서 뺄 낱말을 누르세요 <small>여러 개 가능</small></b>
+            <div class="raw">${marked}</div><div class="words">${btns}</div>${prev}
+            <div class="wacts">${picks.size ? '<button type="button" class="small" data-wclear>다시 고르기</button>' : ''}<button type="button" class="small" data-wclose>닫기</button>
             <button type="button" class="small primary" data-wsave${w && !(c.exclude_words || []).some(x => wKey(x) === wKey(w)) ? '' : ' disabled'}>실적에서 빼기</button></div></div>`;
     }
     function renderDetail() {
@@ -605,17 +626,22 @@
     $('d-edit').addEventListener('click', () => go(`#e${st.id}`));
     async function payAction(box, e) {
         const row = e.target.closest('[data-pay]');
-        if (row) { st.openPay = st.openPay === Number(row.dataset.pay) ? null : Number(row.dataset.pay); st.wordPay = null; st.word = ''; render(); return; }
+        if (row) { st.openPay = st.openPay === Number(row.dataset.pay) ? null : Number(row.dataset.pay); st.wordPay = null; st.picks = []; render(); return; }
         if (e.target.closest('[data-words]')) {
             const id = Number(e.target.closest('[data-for]').dataset.for);
-            st.wordPay = st.wordPay === id ? null : id; st.word = ''; render(); return;
+            st.wordPay = st.wordPay === id ? null : id; st.picks = []; render(); return;
         }
         const word = e.target.closest('[data-word]');
-        if (word) { st.word = st.word === word.dataset.word ? '' : word.dataset.word; render(); return; }
-        if (e.target.closest('[data-wclose]')) { st.wordPay = null; st.word = ''; render(); return; }
+        if (word) {
+            const i = Number(word.dataset.word);
+            st.picks = st.picks.includes(i) ? st.picks.filter(x => x !== i) : [...st.picks, i];
+            render(); return;
+        }
+        if (e.target.closest('[data-wclear]')) { st.picks = []; render(); return; }
+        if (e.target.closest('[data-wclose]')) { st.wordPay = null; st.picks = []; render(); return; }
         if (e.target.closest('[data-wsave]') && st.word) {
             const body = { action: 'exclude_word', id: st.id, word: st.word };
-            st.wordPay = null; st.word = ''; st.openPay = null;
+            st.wordPay = null; st.picks = []; st.openPay = null;
             await send(body);
             return;
         }
@@ -750,7 +776,7 @@
     }
     function chipsHtml(list, key, placeholder) {
         return list.map((w, i) => `<span class="c">${esc(w)}<button type="button" data-chip-x="${key}" data-i="${i}" aria-label="빼기">✕</button></span>`).join('')
-            + `<span class="add"><input data-chip-in="${key}" maxlength="20" placeholder="${esc(placeholder)}"><button type="button" data-chip-add="${key}">넣기</button></span>`;
+            + `<span class="add"><input data-chip-in="${key}" maxlength="${key === 'exclude_words' ? 60 : 20}" placeholder="${esc(placeholder)}"><button type="button" data-chip-add="${key}">넣기</button></span>`;
     }
     // 칩 목록: 'aliases' · 'excludes' · 'exclude_words' · 'shops:혜택 번호'
     function chipList(key) {
@@ -1028,7 +1054,7 @@
     window.appBusy = () => st.view === 'edit';
     window.ledgerBack = () => {
         if (pk.id != null) { closePick(); return true; }
-        if (st.wordPay != null) { st.wordPay = null; st.word = ''; render(); return true; }
+        if (st.wordPay != null) { st.wordPay = null; st.picks = []; render(); return true; }
         if (st.openPay != null) { st.openPay = null; render(); return true; }
         if (st.view !== 'list') { back(); return true; }
         return false;

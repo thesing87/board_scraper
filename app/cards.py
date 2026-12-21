@@ -21,6 +21,7 @@
 - 전월 실적을 못 채워도 혜택 세기 (count_always, 전월 실적 카드만): 지난 기간 실적과 상관없이 이번 기간 할인·남은 한도를 셈
 - 실적 = 결제 합 − 취소(minus_cancel) − 실적에서 뺄 가게(excludes)·혜택 가게와 할인 알림이 온 결제(skip_benefit, '할인받은 결제 빼기')
   − 실적에서 뺄 글자(exclude_words)가 든 결제. 뺄 글자는 가게 이름이 아니라 결제 알림 글 전체(raw)에서 찾고 (띄어쓰기·대소문자 무시)
+  가계부 알림 형식처럼 낱말 묶음: '…'(GAP)으로 나뉜 덩어리가 알림 글에 차례대로 모두 있어야 맞음 ('해외 승인 … AMAZON.COM')
   뺄 가게처럼 할인도 세지 않음 (혜택 가게와 겹쳐도). 결제마다 직접 넣거나 뺀 것(excluded)이 먼저
   다만 할인 가게를 정한 혜택의 월 한도를 그 결제 전에 이미 다 채웠으면 (할인을 못 받는 결제라) 실적으로 셈 (_over_limit_ids)
 - 한도를 다 쓴 뒤 할인율 (after_rate, 받은 할인 한도 혜택만): 삼성카드처럼 3%로 한도를 다 쓰면 같은 가게에서 1%로 한도 없이 계속
@@ -65,6 +66,8 @@ CARDS_MAX = 20
 TIERS_MAX = 8
 BENEFITS_MAX = 12
 SHOPS_MAX = 12
+WORD_MAX = 60              # 실적에서 뺄 글자 한 묶음의 글자 수
+GAP = '…'                  # 실적에서 뺄 글자 묶음에서 떨어진 낱말 사이 ('해외 … AMAZON.COM')
 NOTE_MAX = 80
 AMOUNT_MAX = 10 ** 9
 RECENT_NAMES_DAYS = 90
@@ -268,7 +271,26 @@ def exclude_word(card, pay):
     words = card.get('exclude_words') or []
     raw = pay['raw'] if words and 'raw' in pay.keys() else ''
     text = _key(raw)
-    return next((w for w in words if _key(w) and _key(w) in text), None) if text else None
+    return next((w for w in words if _word_hit(text, w)), None) if text else None
+
+
+def _word_hit(text, word):
+    """낱말 묶음의 덩어리('…'로 나눔)가 text(_key한 알림 글)에 차례대로 모두 있는지"""
+    parts = [_key(p) for p in word.split(GAP)]
+    parts = [p for p in parts if p]
+    pos = 0
+    for p in parts:
+        at = text.find(p, pos)
+        if at < 0:
+            return False
+        pos = at + len(p)
+    return bool(parts)
+
+
+def _clean_word(v):
+    """실적에서 뺄 글자 묶음 다듬기: '...'도 '…'로, 덩어리마다 띄어쓰기 정리, 빈 덩어리는 버림"""
+    parts = [' '.join(p.split()) for p in str(v or '').replace('...', GAP).split(GAP)]
+    return f' {GAP} '.join(p for p in parts if p)
 
 
 def perf_dropped(card, pay):
@@ -1016,12 +1038,12 @@ def _amount(v, what='금액'):
     return v
 
 
-def _words(v, limit, what):
+def _words(v, limit, what, size=ALIAS_MAX, clean=None):
     if not isinstance(v, list):
         raise CardError(f'{what}이 올바르지 않아요.')
     out = []
     for w in v:
-        w = _text(w, ALIAS_MAX, what)
+        w = _text(clean(w) if clean else w, size, what)
         if w and w not in out:
             out.append(w)
     if len(out) > limit:
@@ -1088,7 +1110,7 @@ def _clean(b):
         extra['other_label'] = _text(b['other_label'], NAME_MAX, '모을 이름')
     # 실적에서 뺄 글자: 칸이 없는 요청(예전 화면)이면 그대로 둠
     if 'exclude_words' in b:
-        extra['exclude_words'] = json.dumps(_words(b['exclude_words'], SHOPS_MAX, '실적에서 뺄 글자'), ensure_ascii=False)
+        extra['exclude_words'] = json.dumps(_words(b['exclude_words'], SHOPS_MAX, '실적에서 뺄 글자', WORD_MAX, _clean_word), ensure_ascii=False)
     # 카드값 결제 (card_bills.py): 칸이 없는 요청(예전 화면)이면 그대로 둠. 통장이 내 것인지는 add_card·edit_card에서
     if 'pay_day' in b:
         pay_day, start, lag, bank = b.get('pay_day') or 0, b.get('bill_start') or 0, b.get('bill_lag') or 1, b.get('bank_id')
@@ -1184,8 +1206,8 @@ def set_excluded(user, pay_id, excluded):
 
 
 def add_exclude_word(user, card_id, word):
-    """결제 알림 글에서 고른 낱말을 그 카드의 '실적에서 뺄 글자'에 더함 (이미 있으면 그대로)"""
-    w = _text(word, ALIAS_MAX, '실적에서 뺄 글자') if isinstance(word, str) else ''
+    """결제 알림 글에서 고른 낱말 묶음을 그 카드의 '실적에서 뺄 글자'에 더함 (이미 있으면 그대로)"""
+    w = _text(_clean_word(word), WORD_MAX, '실적에서 뺄 글자') if isinstance(word, str) else ''
     if not w:
         raise CardError('뺄 글자를 골라 주세요.')
     with _db() as conn, conn:

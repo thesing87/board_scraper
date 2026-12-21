@@ -89,4 +89,26 @@ try:
 except cards.CardError:
     pass
 
+# ---- 낱말 묶음: '…'으로 나뉜 덩어리가 차례대로 모두 있어야 맞음 ('...'도 '…'로)
+c2 = card('국민 노리', '국민카드')
+amz = put('국민카드', 30000, 'AMAZON.COM', '[국민카드] 해외 승인 30,000원 AMAZON.COM', '09:00')
+apl = put('국민카드', 9000, 'APPLE.COM', '[국민카드] 해외 승인 9,000원 APPLE.COM', '09:10')
+rev = put('국민카드', 7000, 'AMAZON.COM', '[국민카드] AMAZON.COM 7,000원 해외 승인', '09:20')
+cards.add_exclude_word(user, c2, '해외  승인 ... AMAZON.COM')
+c, s, by = look(c2)
+assert c['exclude_words'] == ['해외 승인 … AMAZON.COM'], c['exclude_words']
+assert by[amz]['perf'] == 0 and by[amz]['exclude_word'] == '해외 승인 … AMAZON.COM', by[amz]
+assert by[apl]['perf'] == 9000 and by[rev]['perf'] == 7000, (by[apl], by[rev])   # 하나가 없거나 차례가 다르면 그대로
+assert cards._word_hit(cards._key('해외승인 30,000원 AMAZON'), '해외 승인 … amazon')
+assert not cards._word_hit(cards._key('해외'), ' … ')
+# 카드 고치기로 넣는 묶음도 같게 다듬음 (60자까지)
+cards.edit_card(user, c2, {**base, 'aliases': ['국민카드'], 'name': '국민 노리', 'exclude_words': ['해외...APPLE']})
+c, s, by = look(c2)
+assert c['exclude_words'] == ['해외 … APPLE'] and by[apl]['perf'] == 0 and by[amz]['perf'] == 30000, (c['exclude_words'], by[apl])
+try:
+    cards.add_exclude_word(user, c2, '가' * 61)
+    raise AssertionError('61자')
+except cards.CardError:
+    pass
+
 print('실적에서 뺄 글자 OK')
