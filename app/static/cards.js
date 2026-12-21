@@ -38,7 +38,7 @@
         seen[c.id] = id;
         storageSet('cards_seen_discount', JSON.stringify(seen));
     }
-    const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, ui: { manual: false, tier: -1, ben: -1 }, openPay: null, busy: false, ordering: false };
+    const st = { me: null, data: null, month: null, view: 'list', id: null, draft: null, ui: { manual: false, tier: -1, ben: -1 }, openPay: null, wordPay: null, word: '', busy: false, ordering: false };
 
     async function req(url, body) {
         let res;
@@ -120,7 +120,7 @@
         if (st.view === 'edit' && !(keepDraft && same && st.draft)) { st.draft = draftOf(findCard(st.id)); st.ui = { manual: false, tier: -1, ben: -1 }; }
         if (st.view !== 'edit') st.draft = null;
         if (st.view !== 'list') st.ordering = false;
-        if (!same) { st.openPay = null; window.scrollTo(0, 0); }
+        if (!same) { st.openPay = null; st.wordPay = null; st.word = ''; window.scrollTo(0, 0); }
         render();
     }
     window.addEventListener('popstate', () => { if (st.me) applyHash(); });
@@ -499,7 +499,7 @@
         if (p.cancel) tags.push('<span class="tag x">취소</span>');
         if (p.excluded === 1) tags.push('<span class="tag x">직접 뺌</span>');
         else if (p.excluded === 0 && p.auto_excluded) tags.push('<span class="tag">직접 넣음</span>');
-        else if (p.auto_excluded) tags.push(`<span class="tag x">${p.discount != null ? '할인받아 실적 제외' : '실적 제외 가게'}</span>`);
+        else if (p.auto_excluded) tags.push(`<span class="tag x">${p.exclude_word ? `실적 제외 글자 '${esc(p.exclude_word)}'` : p.discount != null ? '할인받아 실적 제외' : '실적 제외 가게'}</span>`);
         else if (p.over_limit) tags.push('<span class="tag">한도 다 써서 실적</span>');
         if (p.assigned != null) tags.push('<span class="tag">직접 고른 카드</span>');
         if (here && p.in_manual) tags.unshift('<span class="tag x">넣은 금액에 포함</span>');
@@ -518,9 +518,45 @@
         if (here) {
             acts.push(`<button type="button" class="small" data-ex="${ex ? 'in' : 'out'}">${ex ? '실적에 넣기' : '실적에서 빼기'}</button>`);
             if (p.excluded != null) acts.push('<button type="button" class="small" data-ex="auto">설정대로</button>');
+            if (p.raw) acts.push(`<button type="button" class="small${st.wordPay === p.id ? ' on' : ''}" data-words>글자로 빼기</button>`);
         }
         acts.push(`<select data-move aria-label="카드">${opts.join('')}</select>`);
-        return row + `<div class="pay-acts" data-for="${p.id}">${acts.join('')}</div>`;
+        return row + `<div class="pay-acts" data-for="${p.id}">${acts.join('')}</div>` + (here && st.wordPay === p.id ? wordSheet(p, findCard(here)) : '');
+    }
+    // ---------- 글자로 빼기: 결제 알림 글을 낱말로 나눠 보이고, 고른 낱말이 든 결제를 이 카드 실적에서 뺌 (st.wordPay 결제, st.word 고른 낱말)
+    const wKey = s => String(s || '').replace(/\s+/g, '').toLowerCase();
+    const COMMON_WORDS = ['승인', '원', '결제', '사용', '일시불', '누적', '카드', '체크', '신용'];
+    // 낱말: 숫자 덩어리(고를 수 없음)와 나머지 글자 (띄어쓰기·괄호에서 끊음), 같은 낱말은 한 번만
+    function wordTokens(raw) {
+        const seen = new Set(), out = [];
+        for (const m of String(raw).matchAll(/\d[\d,]*(?:[/.:-]\d+)*|[^\s\d[\](){}<>]+/g)) {
+            const t = m[0], num = /^\d/.test(t);
+            if (!num && seen.has(t)) continue;
+            seen.add(t); out.push({ t, num });
+        }
+        return out;
+    }
+    function wordSheet(p, c) {
+        const w = st.word, raw = p.raw.replace(/\s*\n\s*/g, ' ');
+        const marked = w ? esc(raw).split(esc(w)).join(`<mark>${esc(w)}</mark>`) : esc(raw);
+        const toks = wordTokens(raw).map(x => x.num ? `<span class="w num">${esc(x.t)}</span>`
+            : `<button type="button" class="w${x.t === w ? ' on' : ''}" data-word="${esc(x.t)}">${esc(x.t)}</button>`).join('');
+        let prev = '<p class="note">빼고 싶은 낱말을 누르세요. 그 글자가 든 결제는 이 카드 실적과 할인에서 빠져요.</p>';
+        if (w) {
+            const k = wKey(w), all = c.payments.filter(x => x.excluded == null && wKey(x.raw).includes(k));
+            const hit = all.filter(x => !effExcluded(x)), cut = hit.reduce((t, x) => t + x.perf, 0);
+            const already = (c.exclude_words || []).some(x => wKey(x) === k);
+            const warn = COMMON_WORDS.includes(w) || (all.length > 1 && all.length === c.payments.filter(x => x.excluded == null).length)
+                ? '<p class="warn">이 낱말은 거의 모든 결제 알림에 들어 있어요. 결제가 다 빠질 수 있으니 더 드문 낱말을 골라 주세요.</p>' : '';
+            prev = `${warn}<div class="wprev"><b>'${esc(w)}'가 든 결제 · 이번 기간 ${hit.length}건${already ? ' (이미 빼는 글자)' : ''}</b>
+                ${hit.map(x => `<div><span>${md(x.used_on)} ${esc(x.merchant || '(가게 이름 없음)')}</span><span>${x.cancel ? '−' : ''}${won(x.amount)}원</span></div>`).join('')}
+                ${hit.length ? `<div class="sum"><span>실적</span><b>${won(c.summary.perf)} → ${won(c.summary.perf - cut)}원</b></div>`
+                             : '<div class="dim">이번 기간에 새로 빠질 결제는 없어요. 앞으로 오는 결제부터 빠져요.</div>'}</div>`;
+        }
+        return `<div class="wsheet" data-wfor="${p.id}"><b>이 알림에서 뺄 글자를 누르세요</b>
+            <div class="raw">${marked}</div><div class="words">${toks}</div>${prev}
+            <div class="wacts"><button type="button" class="small" data-wclose>닫기</button>
+            <button type="button" class="small primary" data-wsave${w && !(c.exclude_words || []).some(x => wKey(x) === wKey(w)) ? '' : ' disabled'}>실적에서 빼기</button></div></div>`;
     }
     function renderDetail() {
         const c = findCard(st.id), s = c.summary;
@@ -569,7 +605,20 @@
     $('d-edit').addEventListener('click', () => go(`#e${st.id}`));
     async function payAction(box, e) {
         const row = e.target.closest('[data-pay]');
-        if (row) { st.openPay = st.openPay === Number(row.dataset.pay) ? null : Number(row.dataset.pay); render(); return; }
+        if (row) { st.openPay = st.openPay === Number(row.dataset.pay) ? null : Number(row.dataset.pay); st.wordPay = null; st.word = ''; render(); return; }
+        if (e.target.closest('[data-words]')) {
+            const id = Number(e.target.closest('[data-for]').dataset.for);
+            st.wordPay = st.wordPay === id ? null : id; st.word = ''; render(); return;
+        }
+        const word = e.target.closest('[data-word]');
+        if (word) { st.word = st.word === word.dataset.word ? '' : word.dataset.word; render(); return; }
+        if (e.target.closest('[data-wclose]')) { st.wordPay = null; st.word = ''; render(); return; }
+        if (e.target.closest('[data-wsave]') && st.word) {
+            const body = { action: 'exclude_word', id: st.id, word: st.word };
+            st.wordPay = null; st.word = ''; st.openPay = null;
+            await send(body);
+            return;
+        }
         const acts = e.target.closest('[data-for]');
         const ex = e.target.closest('[data-ex]');
         if (acts && ex) {
@@ -616,11 +665,11 @@
     function draftOf(c) {
         const colors = (st.data && st.data.colors) || ['#1D3A8A'];
         if (!c) return { id: null, name: '', color: colors[(st.data ? st.data.cards.length : 0) % colors.length], aliases: [], basis: 'prev', start_day: 1,
-                         tiers: [], benefits: [], excludes: [], minus_cancel: true, skip_benefit: false, count_always: false, other_label: '',
+                         tiers: [], benefits: [], excludes: [], exclude_words: [], minus_cancel: true, skip_benefit: false, count_always: false, other_label: '',
                          pay_day: 0, bank_id: null, bill: '' };
         const b = billOf(c.id);
         return { ...JSON.parse(JSON.stringify({ id: c.id, name: c.name, color: c.color, aliases: c.aliases, basis: c.basis, start_day: c.start_day, mode: c.mode,
-                                           tiers: c.tiers, benefits: c.benefits, excludes: c.excludes, minus_cancel: c.minus_cancel, skip_benefit: c.skip_benefit, count_always: c.count_always,
+                                           tiers: c.tiers, benefits: c.benefits, excludes: c.excludes, exclude_words: c.exclude_words || [], minus_cancel: c.minus_cancel, skip_benefit: c.skip_benefit, count_always: c.count_always,
                                            other_label: c.other_label || '', pay_day: c.pay_day || 0,
                                            bank_id: c.bank_id == null ? null : c.bank_id })),
                  manual: manualDraft(c.summary), bill: b && b.manual != null ? won(b.manual) : '' };
@@ -703,7 +752,7 @@
         return list.map((w, i) => `<span class="c">${esc(w)}<button type="button" data-chip-x="${key}" data-i="${i}" aria-label="빼기">✕</button></span>`).join('')
             + `<span class="add"><input data-chip-in="${key}" maxlength="20" placeholder="${esc(placeholder)}"><button type="button" data-chip-add="${key}">넣기</button></span>`;
     }
-    // 칩 목록: 'aliases' · 'excludes' · 'shops:혜택 번호'
+    // 칩 목록: 'aliases' · 'excludes' · 'exclude_words' · 'shops:혜택 번호'
     function chipList(key) {
         const d = st.draft;
         if (key.startsWith('shops:')) return d.benefits[Number(key.slice(6))].shops;
@@ -721,6 +770,7 @@
         $('e-colors').innerHTML = st.data.colors.map(c => `<button type="button" data-color="${c}" class="${c === d.color ? 'on' : ''}" style="background:${c}" aria-label="색"></button>`).join('');
         document.querySelector('[data-chips="aliases"]').innerHTML = chipsHtml(d.aliases, 'aliases', '예: 삼성카드');
         document.querySelector('[data-chips="excludes"]').innerHTML = chipsHtml(d.excludes, 'excludes', '예: 상품권');
+        document.querySelector('[data-chips="exclude_words"]').innerHTML = chipsHtml(d.exclude_words, 'exclude_words', '예: 해외');
         const sugg = st.data.card_names.filter(n => !d.aliases.includes(n));
         $('e-sugg').innerHTML = sugg.length ? `최근 알림의 카드 이름: ${sugg.map(n => `<button type="button" data-sugg="${esc(n)}">＋ ${esc(n)}</button>`).join('')}` : '';
         $('e-basis').querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === d.basis));
@@ -886,7 +936,7 @@
         const dup = d.benefits.findIndex((b, i) => (b.name || '').trim() && d.benefits.findIndex(x => (x.name || '').trim() === b.name.trim()) !== i);
         if (dup >= 0) { bad('같은 이름의 혜택이 있어요.', 'ben', dup); return; }
         const body = { action: d.id ? 'edit' : 'add', id: d.id || undefined, name: d.name.trim(), color: d.color, aliases: d.aliases, basis: d.basis,
-                       start_day: d.start_day || 1, mode: benefits.length && !tiers.length ? 'benefit' : 'amount', tiers, benefits, excludes: d.excludes, minus_cancel: d.minus_cancel, skip_benefit: d.skip_benefit, count_always: d.count_always,
+                       start_day: d.start_day || 1, mode: benefits.length && !tiers.length ? 'benefit' : 'amount', tiers, benefits, excludes: d.excludes, exclude_words: d.exclude_words, minus_cancel: d.minus_cancel, skip_benefit: d.skip_benefit, count_always: d.count_always,
                        other_label: d.other_label.trim(),
                        pay_day: d.pay_day || 0, bank_id: d.bank_id };
         if (d.pay_day > 31) { msg.textContent = '결제일은 1~31일이에요.'; return; }
@@ -978,6 +1028,7 @@
     window.appBusy = () => st.view === 'edit';
     window.ledgerBack = () => {
         if (pk.id != null) { closePick(); return true; }
+        if (st.wordPay != null) { st.wordPay = null; st.word = ''; render(); return true; }
         if (st.openPay != null) { st.openPay = null; render(); return true; }
         if (st.view !== 'list') { back(); return true; }
         return false;

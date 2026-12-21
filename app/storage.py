@@ -718,6 +718,7 @@ def _create_schema(conn):
             tiers        TEXT NOT NULL DEFAULT '[]',
             benefits     TEXT NOT NULL DEFAULT '[]',
             excludes     TEXT NOT NULL DEFAULT '[]',   -- 실적에서 뺄 가게
+            exclude_words TEXT NOT NULL DEFAULT '[]',  -- 실적에서 뺄 글자 (알림 글 전체에서 찾음)
             minus_cancel INTEGER NOT NULL DEFAULT 1,   -- 취소는 실적에서 뺌
             skip_benefit INTEGER NOT NULL DEFAULT 0,   -- 혜택 가게 결제는 실적에서 뺌
             count_always INTEGER NOT NULL DEFAULT 0,   -- 전월 실적을 못 채워도 혜택을 셈 (basis 'prev'만)
@@ -1174,6 +1175,10 @@ def _add_missing_columns(conn):
         conn.execute("ALTER TABLE cards ADD COLUMN notice_only INTEGER")
         conn.execute("ALTER TABLE cards ADD COLUMN other_label TEXT NOT NULL DEFAULT ''")
         log_msg("[DB] cards.notice_only · other_label 컬럼 추가")
+    if card_cols and 'exclude_words' not in card_cols:
+        # 실적에서 뺄 글자: 결제 알림 글 전체에서 찾아 그 글자가 든 결제를 실적에서 뺌 (빈 목록으로 시작)
+        conn.execute("ALTER TABLE cards ADD COLUMN exclude_words TEXT NOT NULL DEFAULT '[]'")
+        log_msg("[DB] cards.exclude_words 컬럼 추가")
     if card_cols and 'pay_day' not in card_cols:
         # 카드값 결제 (card_bills.py): 결제 통장(card_banks.id, NULL 안 정함) · 결제일(0 안 정함) ·
         # 이용 기간 시작일(0이면 결제일로 어림)과 몇 달 전부터(1 전달 · 2 전전달)

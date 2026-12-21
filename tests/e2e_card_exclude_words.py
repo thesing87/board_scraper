@@ -1,0 +1,99 @@
+"""카드 하나 화면의 '글자로 빼기': 결제를 누르고 '글자로 빼기' → 알림 글 낱말 중 '해외'를 고르면 이번 기간에 빠질 결제와 실적 미리보기 →
+'실적에서 빼기'로 저장하면 그 결제들에 '실적 제외 글자' 표시, 카드 설정의 '실적에서 뺄 글자' 칩 → 칩을 지우고 저장하면 다시 실적 → 휴대폰 넘침 없음"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: F401  (경로)
+from common import shot_dir
+import tempfile, threading, socket, time
+from datetime import date
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
+for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
+    os.environ[name] = ''
+import storage, web_server, ledger, cards, ledger_parse
+from selenium.webdriver import Chrome
+from selenium.webdriver.chrome.options import Options
+
+storage.init_db()
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+BASE = f'http://127.0.0.1:{port}'
+srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+SHOTS = shot_dir('card_exclude_words')
+
+ledger.people()
+with storage._db() as conn:
+    me = conn.execute("SELECT id FROM ledger_users WHERE is_admin = 1").fetchone()[0]
+today = date.today()
+md = f'{today.month}/{today.day}'
+
+
+def pay(amount, shop, minute, extra=''):
+    text = f'[신한카드] 임*범님 {md} 12:{minute:02d} {amount:,}원 일시불 {extra}{shop}'
+    with storage._db() as conn, conn:
+        ledger._store_notice(conn, me, text, ledger_parse.parse(text), '신한카드')
+        cards.sync_user(conn, me)
+
+
+pay(48200, 'AMAZON.COM', 1, '해외 ')
+pay(14000, 'APPLE.COM', 2, '해외 ')
+pay(20000, '스타벅스 역삼점', 3)
+cid = cards.add_card({'id': me}, {'name': '신한 Deep', 'aliases': ['신한카드'], 'basis': 'this', 'start_day': 1,
+                                  'tiers': [{'amount': 300000, 'note': ''}]})
+
+o = Options()
+for a in ['--headless=new', '--window-size=390,900']:
+    o.add_argument(a)
+d = Chrome(options=o)
+js = d.execute_script
+vis = lambda i: js(f"const e = document.getElementById('{i}'); return !!e && !e.hidden && e.offsetHeight > 0")
+txt = lambda i: js(f"return document.getElementById('{i}').textContent.replace(/\\s+/g, ' ').trim()")
+click = lambda sel: js("document.querySelector(arguments[0]).click()", sel)
+overflow = lambda: js("return document.documentElement.scrollWidth > window.innerWidth + 1")
+perf = lambda: next(c for c in cards.state({'id': me})['cards'] if c['id'] == cid)['summary']['perf']
+try:
+    d.get(BASE + '/cards/'); time.sleep(1.2)
+    js("localStorage.setItem('admin_token', arguments[0])", common.admin_device(d, BASE))
+    d.refresh(); time.sleep(1.5)
+    click(f'[data-card="{cid}"]'); time.sleep(1)
+    assert vis('detail-view'), txt('list-view')[:300]
+    assert perf() == 82200
+    # ---- 결제를 누르면 '글자로 빼기' → 알림 글 낱말
+    pid = js("return [...document.querySelectorAll('#detail [data-pay]')].find(b => b.textContent.includes('AMAZON')).dataset.pay")
+    click(f'#detail [data-pay="{pid}"]'); time.sleep(.2)
+    click(f'#detail [data-for="{pid}"] [data-words]'); time.sleep(.2)
+    assert '이 알림에서 뺄 글자' in txt('detail'), txt('detail')
+    words = js("return [...document.querySelectorAll('#detail [data-word]')].map(b => b.dataset.word)")
+    assert '해외' in words and 'AMAZON.COM' in words and '48,200' not in words, words
+    assert js("return document.querySelector('#detail [data-wsave]').disabled")
+    # ---- '해외'를 고르면 이번 기간에 빠질 결제 둘과 실적 미리보기
+    click('#detail [data-word="해외"]'); time.sleep(.2)
+    t = txt('detail')
+    assert "'해외'가 든 결제 · 이번 기간 2건" in t and '82,200 → 20,000원' in t and 'APPLE.COM' in t, t
+    assert js("return document.querySelector('#detail .raw mark').textContent") == '해외'
+    assert not overflow()
+    js("document.querySelector('#detail .wsheet').scrollIntoView({block: 'center'})"); time.sleep(.2)
+    d.save_screenshot(os.path.join(SHOTS, '1-pick.png'))
+    # ---- 흔한 낱말은 안내
+    click('#detail [data-word="일시불"]'); time.sleep(.2)
+    assert '거의 모든 결제 알림' in txt('detail'), txt('detail')
+    click('#detail [data-word="해외"]'); time.sleep(.2)
+    # ---- 저장하면 실적에서 빠지고 표시
+    click('#detail [data-wsave]'); time.sleep(1.2)
+    assert perf() == 20000
+    assert txt('detail').count("실적 제외 글자 '해외'") == 2, txt('detail')
+    assert '이 알림에서 뺄 글자' not in txt('detail')
+    d.save_screenshot(os.path.join(SHOTS, '2-saved.png'))
+    # ---- 카드 설정의 '실적에서 뺄 글자' 칩: 지우고 저장하면 다시 실적
+    d.get(BASE + f'/cards/#e{cid}'); time.sleep(1.2)
+    assert js("return document.querySelector('[data-chips=\"exclude_words\"]').textContent").startswith('해외')
+    d.save_screenshot(os.path.join(SHOTS, '3-edit.png'))
+    assert not overflow()
+    click('[data-chip-x="exclude_words"]'); time.sleep(.1)
+    click('#e-save'); time.sleep(1.2)
+    assert perf() == 82200
+    assert next(c for c in cards.state({'id': me})['cards'] if c['id'] == cid)['exclude_words'] == []
+    print('글자로 빼기 화면 OK')
+finally:
+    d.quit()

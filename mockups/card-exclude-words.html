@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>카드 실적에서 뺄 글자 고르기 시안</title>
+<meta name="claude:search" content="카드 실적 화면에서 결제 알림 글을 낱말로 나눠 보여 주고, 낱말을 눌러 그 글자가 든 결제를 실적에서 빼는 흐름을 휴대폰 화면 세 장으로 보여 주는 시안이에요.">
+<style>
+/* VOICE: 이 앱의 예전 시안(mockups/)과 같은 담백한 휴대폰 화면 견주기
+   IDEA: 휴대폰 세 대로 결제 누르기 → 낱말 고르기 → 뺀 뒤 화면 순서를 보여 줌
+   PICTURE: 실제 앱 색(흰 상자, 검정 버튼, 노랑 막대, 채운 것은 초록)으로 그린 화면
+   COLOUR and TYPE: 회색 바탕, 검정·노랑·초록, Noto Sans KR
+   LAYOUT: 위에 한 줄 설명, 아래 안 세 개가 줄 바꿈되며 나란히, 끝에 공통 규칙과 정할 것 */
+:root{color-scheme:light;--bg:#F2F3F5;--s:#fff;--b:#E5E7EB;--t:#111827;--m:#5F6673;--f:#8B919C;
+--g:#0F6E56;--gbg:#E1F5EE;--y:#FFD43B;--ysoft:#FFF3C4;--yline:#E0B400;--a:#854F0B;--abg:#FAEEDA}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--t);font:15px/1.55 'Noto Sans KR',-apple-system,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;padding:20px 16px 48px;overflow-x:clip}
+h1{font-size:22px;margin:0 0 6px;line-height:1.25}
+p.d{font-size:14px;color:var(--m);margin:0 0 6px;max-width:760px}
+p.ex{font-size:12.5px;color:var(--f);margin:0 0 18px}
+.wrap{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.opt{width:360px;max-width:100%}
+.opt h2{font-size:16px;margin:0 0 2px}
+.opt .why{font-size:13px;color:var(--m);margin:0 0 10px;min-height:40px}
+.best{display:inline-block;font-size:11.5px;font-weight:700;background:var(--t);color:#fff;border-radius:99px;padding:1px 8px;margin-left:4px;vertical-align:2px}
+.phone{background:var(--s);border-radius:20px;padding:14px 14px 16px;box-shadow:0 6px 20px -8px rgba(0,0,0,.25)}
+.cap{font-size:12px;font-weight:700;color:var(--m);margin:12px 0 6px}
+.cap:first-child{margin-top:0}
+.box{border:1px solid var(--b);border-radius:14px;padding:11px 12px;margin-bottom:8px}
+.row{display:flex;align-items:center;gap:9px}
+.chip{flex:0 0 auto;width:30px;height:21px;border-radius:5px;background:#1D3A8A}
+.nm{font-weight:700;font-size:14px}
+.sm{font-size:12.5px;color:var(--m)}
+.big{font-size:26px;font-weight:800;line-height:1.2;margin-top:2px}
+.big small{font-size:13px;font-weight:600;color:var(--m)}
+.bar{height:7px;background:#EEF0F2;border-radius:99px;overflow:hidden;margin:8px 0 4px}
+.bar i{display:block;height:100%;background:var(--y);border-radius:99px}
+.dd{margin-left:auto;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:99px;background:var(--abg);color:var(--a);white-space:nowrap}
+.btn{display:inline-block;border:1.5px solid var(--t);border-radius:9px;padding:3px 10px;font-size:12.5px;font-weight:700;background:#fff}
+.btn.p{background:var(--t);color:#fff}
+.sheet{border:1.5px solid var(--t);border-radius:14px;padding:11px 12px;margin-bottom:8px;background:#fff}
+.sheet b{font-size:14px}
+.inp{height:40px;border:1.5px solid var(--t);border-radius:10px;display:flex;align-items:center;justify-content:space-between;padding:0 11px;font-weight:800;font-size:17px;margin:7px 0}
+.inp span{font-size:13px;font-weight:600;color:var(--m)}
+.acts{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}
+.brk{font-size:12.5px;border-top:1px solid #F1F2F4;margin-top:8px;padding-top:7px}
+.brk div{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
+.brk .v{font-weight:700;white-space:nowrap}
+.pay{display:flex;gap:9px;align-items:center;padding:7px 0;border-top:1px solid #F1F2F4;font-size:13px}
+.pay:first-of-type{border-top:0}
+.pay .dt{flex:0 0 34px;font-size:11.5px;color:var(--f)}
+.pay .mm{flex:1}
+.pay .am{font-weight:700;white-space:nowrap}
+.pay.in{color:var(--f)}
+.pay.in .am{font-weight:500}
+.tag{display:inline-block;font-size:10.5px;font-weight:700;border-radius:5px;padding:0 5px;margin-right:4px;background:#EEF0F2;color:var(--m)}
+.tag.y{background:var(--ysoft);color:#6B4E00}
+.tag.g{background:var(--gbg);color:var(--g)}
+.tog{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;padding:6px 0}
+.sw{flex:0 0 38px;height:22px;border-radius:99px;background:var(--t);position:relative}
+.sw::after{content:'';position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:99px;background:#fff}
+.new{outline:2px dashed var(--yline);outline-offset:3px;border-radius:12px}
+.rule{font-size:12.5px;background:#F6F7F9;border-radius:10px;padding:8px 10px;margin-top:10px;color:#374151}
+.words{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0 4px}
+.w{border:1.5px solid var(--b);border-radius:8px;padding:2px 8px;font-size:13.5px;background:#fff}
+.w.num{color:var(--f)}
+.w.on{border-color:var(--t);background:var(--t);color:#fff;font-weight:700}
+.raw{font-size:12px;color:var(--m);background:#F6F7F9;border-radius:8px;padding:6px 8px;line-height:1.5}
+.raw mark{background:var(--y);border-radius:3px;padding:0 2px}
+.prev{font-size:12.5px;background:var(--ysoft);border-radius:10px;padding:7px 10px;margin-top:6px}
+.prev div{display:flex;justify-content:space-between;gap:8px;padding:1px 0}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.chips span{border:1.5px solid var(--t);border-radius:99px;padding:1px 9px;font-size:12.5px;font-weight:700}
+.chips span i{font-style:normal;color:var(--f);margin-left:4px}
+.lbl{font-size:13px;font-weight:700;margin-top:4px}
+.tag.x{background:#FCEBEB;color:#A32D2D}
+</style></head><body>
+<h1>카드 실적에서 뺄 글자 고르기 시안</h1>
+<p class="d">가계부의 '알림 읽는 법'처럼 결제 알림 글을 낱말로 나눠 보여 줘요. 그중 하나를 누르면 그 글자가 든 결제가 모두 이 카드 실적에서 빠져요. 점선 상자가 새로 생기는 곳이에요.</p>
+<p class="ex">숫자와 알림 글은 예시예요 (오늘 12/21, 이번 기간 12/1~12/31).</p>
+
+<div class="wrap">
+
+<section class="opt">
+<h2>① 결제를 누르면 '글자로 빼기'</h2>
+<p class="why">지금 있는 '실적에서 빼기'(이 결제 하나만) 옆에 버튼이 하나 더 생겨요.</p>
+<div class="phone">
+<div class="cap">카드 하나 화면 · 결제 목록</div>
+<div class="box">
+<div class="pay"><span class="dt">12/20</span><span class="mm">스타벅스 역삼점</span><span class="am">6,500원</span></div>
+<div class="pay"><span class="dt">12/19</span><span class="mm">AMAZON.COM<br><span class="sm">해외 승인</span></span><span class="am">48,200원</span></div>
+<div class="acts new" style="justify-content:flex-start;flex-wrap:wrap;padding:4px">
+<span class="btn">다른 카드로</span><span class="btn">실적에서 빼기</span><span class="btn p">글자로 빼기</span></div>
+<div class="pay"><span class="dt">12/18</span><span class="mm">GS25 강남점</span><span class="am">3,200원</span></div>
+<div class="pay"><span class="dt">12/15</span><span class="mm">APPLE.COM/BILL<br><span class="sm">해외 승인</span></span><span class="am">14,000원</span></div>
+</div>
+</div>
+</section>
+
+<section class="opt">
+<h2>② 알림 글에서 낱말 고르기</h2>
+<p class="why">숫자는 고를 수 없어 흐리게 보여요. 고르면 바로 아래에서 이번 기간에 빠질 결제를 보여 줘요.</p>
+<div class="phone">
+<div class="cap">글자로 빼기 · 신한 Deep Dream</div>
+<div class="sheet new">
+<b>이 알림에서 뺄 글자를 누르세요</b>
+<div class="raw">[신한카드] 신한(1234)승인 홍*동 48,200원 12/19 21:04 <mark>해외</mark> AMAZON.COM 누적 512,300원</div>
+<div class="words">
+<span class="w">신한카드</span><span class="w">신한</span><span class="w num">1234</span><span class="w">승인</span><span class="w">홍*동</span><span class="w num">48,200</span><span class="w">원</span><span class="w num">12/19</span><span class="w num">21:04</span><span class="w on">해외</span><span class="w">AMAZON.COM</span><span class="w">누적</span><span class="w num">512,300</span><span class="w">원</span>
+</div>
+<div class="sm">고른 낱말이 너무 흔하면(예: 승인·원) 모든 결제가 빠지니 안내해요.</div>
+<div class="prev">
+<b>'해외'가 든 결제 · 이번 기간 2건</b>
+<div><span>12/19 AMAZON.COM</span><span>48,200원</span></div>
+<div><span>12/15 APPLE.COM/BILL</span><span>14,000원</span></div>
+<div style="border-top:1px solid var(--yline);margin-top:3px;padding-top:3px"><span>실적</span><span><b>612,400 → 550,200원</b></span></div>
+</div>
+<div class="acts"><span class="btn">닫기</span><span class="btn p">실적에서 빼기</span></div>
+</div>
+</div>
+</section>
+
+<section class="opt">
+<h2>③ 뺀 뒤 카드 화면과 설정</h2>
+<p class="why">빠진 결제에 '실적 제외 글자' 표시가 붙어요. 결제 하나만 다시 넣으려면 지금처럼 '실적에 넣기'를 누르면 돼요.</p>
+<div class="phone">
+<div class="cap">카드 하나 화면</div>
+<div class="box">
+<div class="row"><span class="chip"></span><span class="nm">신한 Deep Dream</span><span class="dd">10일 남음</span></div>
+<div class="big">550,200<small>원 / 600,000원</small></div>
+<div class="bar"><i style="width:92%"></i></div>
+<div class="sm">쓴 금액 612,400원 − 실적 제외 62,200원 · 24건</div>
+</div>
+<div class="box">
+<div class="pay in"><span class="dt">12/19</span><span class="mm">AMAZON.COM<br><span class="tag x new">실적 제외 글자 '해외'</span></span><span class="am">48,200원</span></div>
+<div class="pay in"><span class="dt">12/15</span><span class="mm">APPLE.COM/BILL<br><span class="tag x new">실적 제외 글자 '해외'</span></span><span class="am">14,000원</span></div>
+</div>
+<div class="cap">카드 고치기 · 실적</div>
+<div class="box">
+<div class="lbl">실적에서 뺄 가게 <span class="sm">(가게 이름에서 찾음, 지금 있는 칸)</span></div>
+<div class="chips"><span>상품권<i>✕</i></span></div>
+<div class="new" style="margin-top:10px;padding:4px">
+<div class="lbl">실적에서 뺄 글자 <span class="sm">(알림 글 전체에서 찾음)</span></div>
+<div class="chips"><span>해외<i>✕</i></span><span>국세<i>✕</i></span></div>
+<div class="inp" style="font-size:13px;font-weight:500;color:var(--f)">글자 넣기 (예: 해외) <span>더하기</span></div>
+</div>
+</div>
+</div>
+</section>
+
+</div>
+
+<div class="todo">
+<h2>규칙</h2>
+<ul>
+<li>알림 글 전체에서 찾고 띄어쓰기는 무시해요 (가게 이름만 보는 '실적에서 뺄 가게'와 따로).</li>
+<li>빠진 결제는 '실적 제외 가게'와 같이 실적과 할인 셈에서 빠져요.</li>
+<li>결제마다 누른 '실적에 넣기'·'설정대로'가 글자 규칙보다 먼저예요.</li>
+<li>지난 기간도 바로 다시 세요. 글자를 지우면 원래대로 돌아와요.</li>
+<li>카드마다 따로예요. '해외'를 A카드에서 빼도 B카드 실적은 그대로예요.</li>
+</ul>
+</div>
+</body></html>

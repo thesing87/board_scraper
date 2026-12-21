@@ -2686,7 +2686,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_cards(self):
         """카드 실적 (cards.py, 내 카드만): {action: add {카드 설정} · edit {id, 카드 설정} · delete {id} · reorder {ids}
-        · assign {pay, card: 카드 id·0 카드 없음·null 알림 이름대로} · exclude {pay, excluded: true·false·null} · settings {line, goal, home, deadline, discount}
+        · assign {pay, card: 카드 id·0 카드 없음·null 알림 이름대로} · exclude {pay, excluded: true·false·null} · exclude_word {id: 카드, word: 알림 글에서 고른 실적에서 뺄 글자} · settings {line, goal, home, deadline, discount}
         · manual {id, month: 실적 기간의 달 YYYY-MM, amount: 지금까지 쓴 금액 · null 지우고 알림대로 (없으면 그대로),
                   discounts: {혜택 이름: 받은 할인 · null 지우고 알림대로}}
         · 통장별 카드값 (card_bills.py): bank_add {name, color} · bank_edit {id, name, color} · bank_delete {id}
@@ -2703,6 +2703,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             'reorder': lambda: cards.reorder(user, b.get('ids')),
             'assign': lambda: cards.assign(user, b.get('pay'), b.get('card')),
             'exclude': lambda: cards.set_excluded(user, b.get('pay'), b.get('excluded')),
+            'exclude_word': lambda: cards.add_exclude_word(user, b.get('id'), b.get('word')),
             'settings': lambda: cards.set_settings(user, b),
             'manual': lambda: cards.set_manual(user, b.get('id'), b.get('month'), b['amount'] if 'amount' in b else cards.KEEP, b.get('discounts')),
             'bank_add': lambda: {'id': card_bills.add_bank(user, b)},

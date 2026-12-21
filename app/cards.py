@@ -20,6 +20,8 @@
   shown (못 채웠으면 가장 낮은 것, 못 채워도 세는 카드는 맨 위). 할인 가게를 비운 단계는 같은 묶음의 것을 씀
 - 전월 실적을 못 채워도 혜택 세기 (count_always, 전월 실적 카드만): 지난 기간 실적과 상관없이 이번 기간 할인·남은 한도를 셈
 - 실적 = 결제 합 − 취소(minus_cancel) − 실적에서 뺄 가게(excludes)·혜택 가게와 할인 알림이 온 결제(skip_benefit, '할인받은 결제 빼기')
+  − 실적에서 뺄 글자(exclude_words)가 든 결제. 뺄 글자는 가게 이름이 아니라 결제 알림 글 전체(raw)에서 찾고 (띄어쓰기·대소문자 무시)
+  뺄 가게처럼 할인도 세지 않음 (혜택 가게와 겹쳐도). 결제마다 직접 넣거나 뺀 것(excluded)이 먼저
   다만 할인 가게를 정한 혜택의 월 한도를 그 결제 전에 이미 다 채웠으면 (할인을 못 받는 결제라) 실적으로 셈 (_over_limit_ids)
 - 한도를 다 쓴 뒤 할인율 (after_rate, 받은 할인 한도 혜택만): 삼성카드처럼 3%로 한도를 다 쓰면 같은 가게에서 1%로 한도 없이 계속
   할인. 한도 뒤 결제는 할인 알림이 와도 실적으로 세고, 그 할인은 한도와 따로 after_discount (합계·홈·할인 받음 알림에 듦).
@@ -192,7 +194,7 @@ def _card_dict(r):
     return {'id': r['id'], 'name': r['name'], 'color': r['color'], 'aliases': json.loads(r['aliases'] or '[]'),
             'basis': r['basis'], 'start_day': r['start_day'], 'mode': r['mode'],
             'tiers': json.loads(r['tiers'] or '[]'), 'benefits': json.loads(r['benefits'] or '[]'),
-            'excludes': json.loads(r['excludes'] or '[]'), 'minus_cancel': bool(r['minus_cancel']), 'skip_benefit': bool(r['skip_benefit']),
+            'excludes': json.loads(r['excludes'] or '[]'), 'exclude_words': json.loads(r['exclude_words'] or '[]'), 'minus_cancel': bool(r['minus_cancel']), 'skip_benefit': bool(r['skip_benefit']),
             'count_always': bool(r['count_always']), 'other_label': r['other_label'] or '',
             # 카드값 결제 (card_bills.py): 결제 통장 · 결제일(0 안 정함) · 이용 기간 시작일(0 결제일로 어림) · 몇 달 전부터
             'bank_id': r['bank_id'], 'pay_day': r['pay_day'] or 0, 'bill_start': r['bill_start'] or 0, 'bill_lag': r['bill_lag'] or 1}
@@ -261,12 +263,20 @@ def _drop_shop(card, merchant):
         not b.get('all') and _shop_hit(merchant, b.get('shops', [])) for b in card['benefits'])
 
 
+def exclude_word(card, pay):
+    """결제 알림 글(raw)에 든 '실적에서 뺄 글자' (처음 맞는 것, 없으면 None)"""
+    words = card.get('exclude_words') or []
+    raw = pay['raw'] if words and 'raw' in pay.keys() else ''
+    text = _key(raw)
+    return next((w for w in words if _key(w) and _key(w) in text), None) if text else None
+
+
 def perf_dropped(card, pay):
     """실적에서 빠져 할인도 세지 않는 결제인지: 직접 뺀 결제, 또는 직접 넣지 않았고 혜택 가게가 아닌 뺄 가게 결제(_drop_shop).
     '할인받은 결제 빼기'로 빠진 결제는 할인을 받아서 빠진 것이라 아님"""
     if pay['excluded'] is not None:
         return bool(pay['excluded'])
-    return _drop_shop(card, pay['merchant'])
+    return _drop_shop(card, pay['merchant']) or exclude_word(card, pay) is not None
 
 
 def counted_notices(card, pays):
@@ -302,7 +312,7 @@ def _benefit_groups(benefits):
 def auto_excluded(card, pay):
     """설정으로 실적에서 빠지는 결제인지 (뺄 가게 · '할인받은 결제 빼기'면 혜택 가게 결제와 카드사 할인 알림이 온 결제).
     혜택 가게 결제라도 그 혜택의 최소 결제금액보다 적으면 할인을 못 받으니 실적"""
-    if _shop_hit(pay['merchant'], card['excludes']):
+    if _shop_hit(pay['merchant'], card['excludes']) or exclude_word(card, pay) is not None:
         return True
     return card['skip_benefit'] and (any(not b.get('all') and b.get('shops') and _benefit_hit(card, b, pay) for b in card['benefits'])
                                      or got_discount(card, pay))
@@ -829,7 +839,7 @@ def pay_discounts(card, pays):
 
 
 def _pay_dict(p):
-    return {k: p[k] for k in ('id', 'amount', 'merchant', 'card', 'source', 'used_on', 'used_time', 'assigned', 'excluded')} | {
+    return {k: p[k] for k in ('id', 'amount', 'merchant', 'card', 'source', 'raw', 'used_on', 'used_time', 'assigned', 'excluded')} | {
         'cancel': bool(p['is_cancel']), 'pending': p['inbox_id'] is not None and p['in_inbox']}
 
 
@@ -895,6 +905,7 @@ def state(user, month=None):
         # no_discount: 할인 알림도 어림도 없는 결제의 할인 없는 까닭 {why, value} (pay_no_discount, 있으면 그 밖은 None)
         # est_discount: 할인 알림이 없는 결제를 혜택 설정으로 어림한 할인 (없으면 None)
         out.append({**c, 'summary': s, 'recent_discount': recent_discount(c, today) if current else None, 'payments': [_pay_dict(p) | {'auto_excluded': auto_excluded(c, p) and p['id'] not in over,
+                                                                     'exclude_word': exclude_word(c, p),
                                                                      'over_limit': p['id'] in over, 'in_manual': in_manual(man, p),
                                                                      'perf': 0 if in_manual(man, p) or is_excluded(c, p, over) else _signed(c, p),
                                                                      'discount': disc.get(p['id']), 'discount_id': notice_of[p['id']]['id'] if p['id'] in notice_of else None,
@@ -1075,6 +1086,9 @@ def _clean(b):
     # 혜택에 안 맞는 알림을 모을 이름: 칸이 없는 요청이면 그대로 둠
     if 'other_label' in b:
         extra['other_label'] = _text(b['other_label'], NAME_MAX, '모을 이름')
+    # 실적에서 뺄 글자: 칸이 없는 요청(예전 화면)이면 그대로 둠
+    if 'exclude_words' in b:
+        extra['exclude_words'] = json.dumps(_words(b['exclude_words'], SHOPS_MAX, '실적에서 뺄 글자'), ensure_ascii=False)
     # 카드값 결제 (card_bills.py): 칸이 없는 요청(예전 화면)이면 그대로 둠. 통장이 내 것인지는 add_card·edit_card에서
     if 'pay_day' in b:
         pay_day, start, lag, bank = b.get('pay_day') or 0, b.get('bill_start') or 0, b.get('bill_lag') or 1, b.get('bank_id')
@@ -1167,6 +1181,22 @@ def set_excluded(user, pay_id, excluded):
     with _db() as conn, conn:
         _own_pay(conn, user, pay_id)
         conn.execute("UPDATE card_payments SET excluded = ? WHERE id = ?", (None if excluded is None else int(excluded), pay_id))
+
+
+def add_exclude_word(user, card_id, word):
+    """결제 알림 글에서 고른 낱말을 그 카드의 '실적에서 뺄 글자'에 더함 (이미 있으면 그대로)"""
+    w = _text(word, ALIAS_MAX, '실적에서 뺄 글자') if isinstance(word, str) else ''
+    if not w:
+        raise CardError('뺄 글자를 골라 주세요.')
+    with _db() as conn, conn:
+        _own_card(conn, user, card_id)
+        words = json.loads(conn.execute("SELECT exclude_words FROM cards WHERE id = ?", (card_id,)).fetchone()[0] or '[]')
+        if any(_key(x) == _key(w) for x in words):
+            return
+        if len(words) >= SHOPS_MAX:
+            raise CardError(f'실적에서 뺄 글자는 {SHOPS_MAX}개까지예요.')
+        conn.execute("UPDATE cards SET exclude_words = ?, updated_at = ? WHERE id = ?",
+                     (json.dumps(words + [w], ensure_ascii=False), _now(), card_id))
 
 
 KEEP = object()   # set_manual: 쓴 금액은 그대로 두기
