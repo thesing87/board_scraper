@@ -104,6 +104,7 @@ import memo
 import interior
 import interior_live
 import cards
+import card_bills
 import karaoke
 import apt_trades
 import fm_digest
@@ -2092,7 +2093,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         elif pure_path == '/api/ledger/cards':
             # 카드 탭: 내 카드의 그 달 실적·결제 (month=YYYY-MM, 없으면 이번 달)
             try:
-                self._send_data(200, {'user': user, **cards.state(user, query.get('month', [''])[0] or None)})
+                # card_bills: 통장 목록과 카드마다 다음 결제분 (맨 위 '다음에 빠질 카드값' 상자)
+                self._send_data(200, {'user': user, **cards.state(user, query.get('month', [''])[0] or None), 'bills': card_bills.state(user)})
             except cards.CardError as e:
                 self._send_json(400, False, f'❌ {e}')
         elif pure_path == '/api/ledger/interior':
@@ -2686,7 +2688,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         """카드 실적 (cards.py, 내 카드만): {action: add {카드 설정} · edit {id, 카드 설정} · delete {id} · reorder {ids}
         · assign {pay, card: 카드 id·0 카드 없음·null 알림 이름대로} · exclude {pay, excluded: true·false·null} · settings {line, goal, home, deadline, discount}
         · manual {id, month: 실적 기간의 달 YYYY-MM, amount: 지금까지 쓴 금액 · null 지우고 알림대로 (없으면 그대로),
-                  discounts: {혜택 이름: 받은 할인 · null 지우고 알림대로}}}"""
+                  discounts: {혜택 이름: 받은 할인 · null 지우고 알림대로}}
+        · 통장별 카드값 (card_bills.py): bank_add {name, color} · bank_edit {id, name, color} · bank_delete {id}
+          · bill {id, month: 결제 달 YYYY-MM, amount: 명세서 청구 금액 · null 지우고 알림대로}}"""
         user = self._ledger_user()
         if not user:
             return
@@ -2700,6 +2704,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             'exclude': lambda: cards.set_excluded(user, b.get('pay'), b.get('excluded')),
             'settings': lambda: cards.set_settings(user, b),
             'manual': lambda: cards.set_manual(user, b.get('id'), b.get('month'), b['amount'] if 'amount' in b else cards.KEEP, b.get('discounts')),
+            'bank_add': lambda: {'id': card_bills.add_bank(user, b)},
+            'bank_edit': lambda: card_bills.edit_bank(user, b.get('id'), b),
+            'bank_delete': lambda: card_bills.delete_bank(user, b.get('id')),
+            'bill': lambda: card_bills.set_bill_manual(user, b.get('id'), b.get('month'), b.get('amount')),
         }
         fn = handlers.get(action)
         if not fn:
