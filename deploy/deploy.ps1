@@ -5,6 +5,7 @@
 #   .\deploy\deploy.ps1 -External  내부망 확인 없이 외부망(DDNS)으로 접속
 #   .\deploy\deploy.ps1 -Upload    예전 방식: 이 PC의 파일(커밋 전 코드 포함)을 그대로 보내 재시작 (시험용)
 # 배포 끝에 이 PC에 빌드한 정식 앱 APK(원래 키 서명)가 서버 것보다 새 버전이면 함께 올림 (맨 아래 'YeYe홈 앱' 참고)
+# (앱은 main에 합치면 GitHub이 빌드하고 NAS 자동 배포가 받아 올리기도 함: android/ledger-notify/README.md의 '자동 빌드·배포')
 # NAS는 GitHub main만 받으므로, 바꾼 코드는 커밋·푸시하고 main에 머지한 뒤 배포
 # 처음 한 번은 setup_nas_git.ps1로 NAS 프로젝트 폴더를 git 저장소로 만들어야 함
 # 접속은 ~/.ssh/config의 'nas'(내부망)·'nas-ext'(외부망, 공유기 DDNS) 별칭과 SSH 키를 사용하므로 비밀번호를 묻지 않음.

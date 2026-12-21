@@ -10,6 +10,9 @@ auto_update.log*
 .auto_update.lock/
 .auto_update_failed
 .deployed_commit
+# GitHub이 빌드한 앱을 받는 토큰(비밀값)과 받기 실패 기록 (auto_update.sh)
+.apk_token
+.auto_update_apk
 # 시놀로지가 폴더마다 만드는 썸네일·색인 폴더
 @eaDir/
 # 화면 테스트 스크린샷

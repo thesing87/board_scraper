@@ -7,6 +7,23 @@
 - 같은 알림이 10분 안에 또 오면 한 번만
 - 앱마다 끄기, 최근 보낸 알림과 서버의 답 보기, 시험 알림 보내기
 
+## 자동 빌드·배포 (GitHub)
+
+main에 이 폴더(`android/ledger-notify`)가 바뀌어 합쳐지면 GitHub(`.github/workflows/android-apk.yml`)이 원래 키로 서명한 정식 APK를 만들어
+결과물 `yeye-apk-<versionCode>`로 3일 동안 둠. NAS의 `deploy/auto_update.sh`가 5분마다 확인해 서버 것보다 새 버전이면 받아
+원래 키 서명을 확인하고 올림(`deploy/app_apk.py fetch`) → 휴대폰 앱이 업데이트 안내를 띄움. **새 버전을 내려면 `versionCode`를 올릴 것.**
+GitHub의 Actions 탭 > YeYe홈 앱 빌드 > Run workflow로 손으로 돌릴 수도 있음. PC의 `deploy.ps1`이나 웹에서 올리는 방법도 그대로.
+
+처음 한 번 (비밀값은 GitHub·NAS에 직접 넣고 어디에도 붙여 넣지 않기):
+1. 저장소 Settings > Secrets and variables > Actions > New repository secret으로 5개:
+   `YEYE_KEYSTORE_BASE64`(서명 키 .jks를 base64로: PowerShell `[Convert]::ToBase64String([IO.File]::ReadAllBytes('키.jks')) | Set-Clipboard`),
+   `YEYE_STORE_PASSWORD`·`YEYE_KEY_ALIAS`·`YEYE_KEY_PASSWORD`(keystore.properties의 값), `YEYE_GOOGLE_SERVICES_JSON`(app/google-services.json 내용)
+2. GitHub 토큰: Settings > Developer settings > Fine-grained tokens, 저장소는 board_scraper 하나만, 권한은 Actions: Read-only 하나만
+3. NAS 프로젝트 폴더(`/volume2/docker/fmkorea-scraper`)에 `.apk_token` 파일로 토큰 한 줄 저장, `chmod 600` (git에 안 올라감).
+   토큰이 만료되면 auto_update.log에 '[앱] GitHub의 새 앱을 받지 못했습니다'가 남음
+
+저장소가 공개라 결과물(APK)은 보관하는 3일 동안 GitHub에 로그인한 누구나 받을 수 있음. APK에 서버 주소·비밀번호는 없고, Firebase 설정(google-services.json)은 들어 있음.
+
 ## 금액 인식 알림 (1.5부터)
 
 결제 알림을 가계부 확인 대기함에 넣으면 서버가 넣은 내용(`item`: 금액·가게·카드·취소·분류)을 함께 답하고,

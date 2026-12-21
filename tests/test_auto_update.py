@@ -6,6 +6,8 @@
 - 앞 실행이 아직 도는 중이면 건너뛰고, 끝난 실행이 남긴 잠금은 치우고 진행
 - NAS에서 코드를 직접 고쳐 둔 경우 덮어쓰지 않고 실패로 기록
 - GitHub에 연결이 안 되면 기록만 하고 정상 종료 (메일이 5분마다 가지 않게)
+- .apk_token이 있으면 매번 웹 컨테이너에서 GitHub이 빌드한 앱을 확인(app_apk.py fetch, 토큰은 표준 입력으로)하고,
+  올리면 기록, 받을 것이 없으면 조용히, 못 받으면 같은 이유는 한 번만 기록. 배포 결과에는 영향 없음
 sh·git이 없는 곳(윈도우 PC 등)에서는 건너뜀"""
 import os, sys, shutil, subprocess, tempfile, time
 
@@ -24,7 +26,8 @@ calls = os.path.join(tmp, 'calls.txt')
 os.makedirs(stubs)
 
 env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t',
-           HOME=tmp, PATH=stubs + os.pathsep + os.environ.get('PATH', ''), CALLS=calls, DEPLOY_FAIL='')
+           HOME=tmp, PATH=stubs + os.pathsep + os.environ.get('PATH', ''), CALLS=calls, DEPLOY_FAIL='',
+           FAKE_APK='{"skip": "서버에 이미 1.68(69)"}')
 env.pop('GIT_SSH_COMMAND', None)
 
 
@@ -35,9 +38,10 @@ def stub(name, body):
     os.chmod(p, 0o755)
 
 
-# 테스트 환경이 root여도 NAS 계정처럼 보이게, sudo는 비밀번호 없이 통과하는 것처럼
+# 테스트 환경이 root여도 NAS 계정처럼 보이게, sudo는 비밀번호 없이 통과하는 것처럼.
+# 앱 확인(docker exec ... app_apk.py fetch)은 받은 토큰을 기록하고 FAKE_APK 답을 돌려줌
 stub('id', 'case "$1" in -u) echo 1026 ;; -un) echo tester ;; *) echo tester ;; esac\n')
-stub('sudo', 'exit 0\n')
+stub('sudo', 'case "$*" in *"app_apk.py fetch"*) echo "fetch token=$(cat)" >> "$CALLS"; echo "$FAKE_APK" ;; esac\nexit 0\n')
 
 
 def git(cwd, *args):
@@ -177,7 +181,33 @@ assert nas_file('.deployed_commit') == git(nas, 'rev-parse', 'HEAD')
 assert run() == 0
 assert len(deploys()) == 5
 
-# 8) root로 실행되면 바로 안내하고 실패
+# 8) 앱: 토큰 파일이 없으면 확인하지 않음 (위의 모든 실행). 있으면 바뀐 게 없어도 매번 확인
+assert not any(c.startswith('fetch') for c in deploys()), deploys()
+with open(os.path.join(nas, '.apk_token'), 'w') as f:
+    f.write('github_pat_TESTTOKEN\n')
+n = len(deploys())
+before_log = logtext()
+assert run() == 0
+assert deploys()[n:] == ['fetch token=github_pat_TESTTOKEN'], deploys()[n:]
+assert logtext() == before_log, '받을 것이 없는데 기록함'
+# 못 받으면 한 번만 기록하고, 배포는 정상 종료
+err = '{"error": "GitHub 토큰이 맞지 않아요"}'
+assert run(FAKE_APK=err) == 0 and run(FAKE_APK=err) == 0
+assert logtext().count('GitHub의 새 앱을 받지 못했습니다') == 1, logtext()
+assert '토큰이 맞지 않아요' in logtext()
+# 새 버전을 올리면 기록. 그 뒤 같은 오류가 다시 나면 다시 기록
+assert run(FAKE_APK='{"ok": true, "versionName": "1.69", "versionCode": 70}') == 0
+assert '[앱] 새 버전을 올렸습니다' in logtext() and '1.69' in logtext()
+assert run(FAKE_APK=err) == 0
+assert logtext().count('GitHub의 새 앱을 받지 못했습니다') == 2
+# main에 새 커밋이 온 실행에서도 배포가 끝난 뒤 앱을 확인
+n = len(deploys())
+commit('여섯째')
+assert run() == 0
+assert deploys()[n].startswith('deploy arg=[]') and deploys()[n + 1].startswith('fetch'), deploys()[n:]
+os.remove(os.path.join(nas, '.apk_token'))
+
+# 9) root로 실행되면 바로 안내하고 실패
 stub('id', 'case "$1" in -u) echo 0 ;; *) echo root ;; esac\n')
 assert run() == 1
 assert 'root로 실행' in logtext()
@@ -186,4 +216,4 @@ assert 'root로 실행' in logtext()
 assert git(nas, 'status', '--porcelain') == '', git(nas, 'status', '--porcelain')
 
 shutil.rmtree(tmp, ignore_errors=True)
-print('OK: 자동 배포 8가지 상황')
+print('OK: 자동 배포 9가지 상황')
