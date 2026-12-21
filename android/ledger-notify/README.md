@@ -15,7 +15,10 @@ main에 이 폴더(`android/ledger-notify`)가 바뀌어 합쳐지면 GitHub(`.g
 GitHub의 Actions 탭 > YeYe홈 앱 빌드 > Run workflow로 손으로 돌릴 수도 있음. PC의 `deploy.ps1`이나 웹에서 올리는 방법도 그대로.
 
 처음 한 번 (비밀값은 GitHub·NAS에 직접 넣고 어디에도 붙여 넣지 않기):
-1. 저장소 Settings > Secrets and variables > Actions > New repository secret으로 5개:
+1. 저장소 비밀값 5개. 서명 키·keystore.properties·google-services.json이 있는 PC에서
+   `powershell -ExecutionPolicy Bypass -File deploy\set_github_secrets.ps1` 한 번이면 다 들어감
+   (`-DryRun`을 붙이면 읽기만 확인, gh 로그인 필요, 키를 바꾸면 다시 돌리면 덮어씀).
+   손으로 넣으려면 Settings > Secrets and variables > Actions > New repository secret으로:
    `YEYE_KEYSTORE_BASE64`(서명 키 .jks를 base64로: PowerShell `[Convert]::ToBase64String([IO.File]::ReadAllBytes('키.jks')) | Set-Clipboard`),
    `YEYE_STORE_PASSWORD`·`YEYE_KEY_ALIAS`·`YEYE_KEY_PASSWORD`(keystore.properties의 값), `YEYE_GOOGLE_SERVICES_JSON`(app/google-services.json 내용)
 2. GitHub 토큰: Settings > Developer settings > Fine-grained tokens, 저장소는 board_scraper 하나만, 권한은 Actions: Read-only 하나만
