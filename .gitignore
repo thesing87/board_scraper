@@ -19,3 +19,6 @@ auto_update.log*
 tests/_shots/
 __pycache__/
 *.pyc
+# 노래 음정 정밀 계산(tools/pitch_hq): 이 PC의 가상환경·받은 모델 (setup.ps1이 만듦)
+.venv-pitch/
+tools/pitch_hq/models/

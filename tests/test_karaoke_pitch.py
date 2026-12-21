@@ -170,8 +170,46 @@ assert done == [(karaoke.audio_path(sid, 'aac'), karaoke.pitch_path(sid))], done
 assert kp.stale(karaoke.pitch_path(sid)) and kp.stale('/없는/파일.json')
 kp.write(karaoke.pitch_path(sid), {'step': 0.05, 'ver': kp.VER, 'v': vals})
 assert not kp.stale(karaoke.pitch_path(sid))
-# ---- 녹음을 지우면 음정 파일도
+# ---- 이 PC의 정밀 계산 (karaoke_hq): 할 일 목록 → 파일 받기 → 올리기(검사) → 화면은 정밀 파일을 먼저
+import io, karaoke_hq
+assert karaoke.session(sid)['session']['status'] == 'ready'
+assert [x for x in karaoke_hq.todo(1) if x['kind'] == 'session' and x['id'] == sid] == [
+    {'kind': 'session', 'id': sid, 'duration': 30, 'name': '2026-12-21 20:00'}], karaoke_hq.todo(1)
+real_out = sys.stdout
+sys.stdout = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
+try:
+    assert karaoke_hq.main(['cat', 'session', str(sid)]) == 0
+    sys.stdout.flush()
+    got = sys.stdout.buffer.getvalue()
+finally:
+    sys.stdout = real_out
+assert got == b'x' * 1000
+assert karaoke_hq.main(['cat', 'session', '99999']) == 1 and karaoke_hq.main(['nope']) == 2
+hq_vals = [610] * 200 + [650] * 400
+for bad in ({'step': 0.1, 'ver': 1, 'v': hq_vals}, {'step': 0.05, 'ver': '1', 'v': hq_vals}, {'step': 0.05, 'ver': 1, 'v': []},
+            {'step': 0.05, 'ver': 1, 'v': [610, 'x']}, {'step': 0.05, 'ver': 1, 'v': [610, -1]}, {'step': 0.05, 'ver': 1, 'v': [5000]},
+            {'step': 0.05, 'ver': 1, 'v': [610, True]}, {'step': 0.05, 'ver': 1, 'v': [610] * 1100}, [1, 2]):
+    try:
+        karaoke_hq.put('session', sid, bad)
+        raise AssertionError(f'받으면 안 됨: {str(bad)[:60]}')
+    except ValueError:
+        pass
+try:
+    karaoke_hq.put('session', 99999, {'step': 0.05, 'ver': 1, 'v': hq_vals})
+    raise AssertionError('없는 녹음')
+except ValueError:
+    pass
+assert not os.path.exists(karaoke.pitch_hq_path(sid))
+p = call(f'/api/ledger/karaoke/pitch?id={g2}', cookie=admin)[1]
+assert p['hq'] is False and p['v'] == vals[200:]
+karaoke_hq.put('session', sid, {'step': 0.05, 'ver': 1, 'v': hq_vals})
+assert kp.read(karaoke.pitch_hq_path(sid)) == {'step': 0.05, 'ver': 1, 'by': 'pc', 'v': hq_vals}
+p = call(f'/api/ledger/karaoke/pitch?id={g2}', cookie=admin)[1]
+assert p['hq'] is True and p['v'] == hq_vals[200:] and p['sum']['hi'] == '파4', (p['hq'], p['sum'])
+assert not [x for x in karaoke_hq.todo(1) if x['id'] == sid] and [x for x in karaoke_hq.todo(2) if x['id'] == sid]   # 판이 바뀌면 다시
+assert not kp.stale(karaoke.pitch_path(sid))   # NAS 빠른 계산 파일은 따로 (정밀 파일이 덮어쓰지 않음)
+# ---- 녹음을 지우면 음정 파일도 (정밀 파일까지)
 assert os.path.isfile(karaoke.pitch_path(sid))
 karaoke.act(me, {'action': 'delete', 'id': sid})
-assert not os.path.exists(karaoke.pitch_path(sid))
+assert not os.path.exists(karaoke.pitch_path(sid)) and not os.path.exists(karaoke.pitch_hq_path(sid))
 print('노래 음정 통과')
