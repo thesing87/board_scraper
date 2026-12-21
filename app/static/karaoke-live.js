@@ -8,6 +8,8 @@
 //   · 이어서 두 칸(0.1초) 안 되는 음은 안 보여 주고, 5칸 가운데값으로 튐을 누름
 // - 화면(#practice): 지금 내 음(음 이름·센트·최근 10초 선) / 목표 음 맞추기(건반에서 고른 음과 비교, 낸 시간·맞은 비율·흔들림)
 //   마이크는 이 화면에 있는 동안만 (다른 화면·앱을 내리면 끔). 녹음·저장은 안 함
+// - 앱(1.66부터)에서는 웹뷰 마이크 대신 앱의 마이크(LedgerApp.practiceStart/Read/Stop, 같은 계산의 자바 LivePitch):
+//   웹뷰가 마이크를 열면 휴대폰이 통화 모드가 되어 블루투스 이어폰 소리가 먹먹해졌음
 'use strict';
 
 (function (root) {
@@ -140,14 +142,36 @@
     const pr = {
         open: false, mode: store('karaokePrMode') === 'target' ? 'target' : 'free',
         target: Math.min(HI, Math.max(LO, +store('karaokePrTarget') || 57)),
-        ctx: null, stream: null, an: null, buf: null, x16: new Float32Array(N), timer: null, starting: false,
+        ctx: null, stream: null, an: null, buf: null, native: false, waitPerm: false, lastTry: 0, x16: new Float32Array(N), timer: null, starting: false,
         tracker: LivePitch(), hist: new Float32Array(SPAN).fill(NaN), lo: 55, hi: 72,
         sung: 0, hit: 0, wob: [], toneUntil: 0, ui: ''
     };
 
     function msg(t) { $('pr-msg').textContent = t || ''; }
+    const app = () => window.LedgerApp && window.LedgerApp.practiceStart ? window.LedgerApp : null;
+    // 앱의 마이크 켜기: ok 켜짐 · perm 권한 묻는 중 · later 앱이 뒤에 있음 (tick이 다시) · 그 밖은 못 켠 까닭
+    function nativeTry() {
+        pr.lastTry = performance.now();
+        const r = app().practiceStart();
+        if (r === 'perm') pr.waitPerm = true;
+        else if (r !== 'ok' && r !== 'later') { nativeOff(); msg(r || '마이크를 켜지 못했어요'); showGo(true); }
+    }
+    function nativeOff() {
+        if (!pr.native) return;
+        clearInterval(pr.timer); pr.timer = null;
+        pr.native = false; pr.waitPerm = false;
+        try { app().practiceStop(); } catch (e) { /* 앱 없음 */ }
+    }
     async function start() {
-        if (pr.stream || pr.starting) return;
+        if (pr.stream || pr.starting || pr.native) return;
+        if (app()) {
+            msg(''); showGo(false);
+            pr.native = true; pr.waitPerm = false;
+            pr.tracker.reset();
+            pr.timer = setInterval(tick, 50);
+            nativeTry();
+            return;
+        }
         const md = navigator.mediaDevices;
         if (!md || !md.getUserMedia) { msg('이 주소에서는 마이크를 쓸 수 없어요 (https 주소로 열어 주세요)'); showGo(true); return; }
         pr.starting = true; msg('');
@@ -183,6 +207,7 @@
         return pr.ctx;
     }
     function stop() {
+        nativeOff();
         clearInterval(pr.timer); pr.timer = null;
         if (pr.stream) pr.stream.getTracks().forEach(t => t.stop());
         try { if (pr.src) pr.src.disconnect(); if (pr.an) pr.an.disconnect(); if (pr.mute) pr.mute.disconnect(); } catch (e) { /* 이미 끊김 */ }
@@ -206,19 +231,39 @@
         return x;
     }
     function tick() {
+        if (pr.native) return tickNative();
         if (!pr.an) return;
         if (pr.ctx.state !== 'running') { showGo(true); return; }
-        const r = pr.tracker.frame(read16());
-        pr.hist.copyWithin(0, 1); pr.hist[SPAN - 1] = r.m;
-        if (pr.mode === 'target' && r.m === r.m && performance.now() > pr.toneUntil) {
-            const d = (r.m - pr.target) * 100;
+        const m = pr.tracker.frame(read16()).m;
+        push(m);
+        render(m);
+        draw();
+    }
+    // 앱의 마이크: 지난번 뒤로 계산한 음들을 가져옴 (0.05초마다 하나)
+    function tickNative() {
+        let o;
+        try { o = JSON.parse(app().practiceRead()); } catch (e) { o = {}; }
+        if (!o.on) {
+            if (o.error) { nativeOff(); msg(o.error); showGo(true); }
+            else if (!pr.waitPerm && performance.now() - pr.lastTry > 1000) nativeTry();   // 앱을 내렸다 돌아옴: 다시 켬
+            return;
+        }
+        pr.waitPerm = false;
+        const notes = (o.notes || []).map(v => v == null ? NaN : v);
+        if (!notes.length) return;
+        for (const m of notes) push(m);
+        render(notes[notes.length - 1]);
+        draw();
+    }
+    function push(m) {
+        pr.hist.copyWithin(0, 1); pr.hist[SPAN - 1] = m;
+        if (pr.mode === 'target' && m === m && performance.now() > pr.toneUntil) {
+            const d = (m - pr.target) * 100;
             pr.sung++; if (Math.abs(d) <= OK) pr.hit++;
             // 흔들림은 한 음을 끄는 동안만 (반음 0.6개 넘게 옮기면 새로)
             if (pr.wob.length && Math.abs(d - pr.wob[pr.wob.length - 1]) > 60) pr.wob = [];
             pr.wob.push(d); if (pr.wob.length > 30) pr.wob.shift();
         }
-        render(r.m);
-        draw();
     }
 
     // 지금 음 · 센트 막대 · 맞춤 기록
@@ -237,7 +282,7 @@
                 const st = Math.round(Math.abs(d) / 100);
                 v = `${st === 12 ? '한 옥타브' : st === 24 ? '두 옥타브' : `반음 ${st}개`} ${c > 0 ? '높아요' : '낮아요'}`;
             }
-        } else v = pr.an ? '소리를 내 보세요' : '';
+        } else v = pr.an || pr.native ? '소리를 내 보세요' : '';
         const score = pr.mode === 'target' ? [(pr.sung * 0.05).toFixed(1), pr.sung ? Math.round(pr.hit * 100 / pr.sung) : -1, wobble()] : [];
         const sig = [n, h, v, cls, dot == null ? '' : Math.round(dot), ...score].join('|');
         if (sig === pr.ui) return;

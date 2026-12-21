@@ -203,9 +203,9 @@ public class KaraokeRecorder extends Service {
         notifyNow();
     }
 
-    /** 마이크 종류 (차례로 열어 봄) */
-    private int[] sources() {
-        AudioManager am = getSystemService(AudioManager.class);
+    /** 마이크 종류 (차례로 열어 봄, 음정 연습 PracticeMic도 같이 씀) */
+    static int[] sources(Context c) {
+        AudioManager am = c.getSystemService(AudioManager.class);
         boolean unprocessed = am != null && "true".equals(am.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED));
         return unprocessed
                 ? new int[]{MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.CAMCORDER, MediaRecorder.AudioSource.MIC}
@@ -214,7 +214,7 @@ public class KaraokeRecorder extends Service {
 
     /** 새 방식으로 열어 봄. 도중에 멈추면 예전 MediaRecorder의 오류처럼 녹음을 끝냄 (그때까지 쓴 것은 올림) */
     private KaraokePcm openPcm(File out) {
-        for (int source : sources()) {
+        for (int source : sources(this)) {
             KaraokePcm p = KaraokePcm.open(source, out, why -> new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
                 synchronized (LOCK) {
                     lastError = why;
@@ -228,7 +228,7 @@ public class KaraokeRecorder extends Service {
 
     /** 예전 방식: 마이크 종류를 차례로 열어 봄 */
     private MediaRecorder open(File out) {
-        for (int source : sources()) {
+        for (int source : sources(this)) {
             MediaRecorder r = android.os.Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(this) : new MediaRecorder();
             try {
                 r.setAudioSource(source);

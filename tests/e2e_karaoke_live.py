@@ -139,6 +139,54 @@ try:
     js("history.back()")
     wait(lambda: vis('list-view'))
     wait(lambda: js("return window._streams.every(s => s.getTracks().every(t => t.readyState === 'ended'))"))
+
+    # 앱(1.66부터): 웹뷰 마이크(getUserMedia) 대신 앱의 마이크 (블루투스 이어폰이 통화 연결로 바뀌어 먹먹하던 것)
+    # 가짜 LedgerApp: 처음엔 권한을 묻는 중(perm) → 0.5초 뒤 켜져 0.05초마다 라3·도4+30센트를 번갈아 (1초씩)
+    d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': """
+        window._app = { starts: 0, stops: 0, on: false, error: '', t0: 0, sent: 0 };
+        window.LedgerApp = {
+            practiceStart() { _app.starts++; _app.error = ''; setTimeout(() => { _app.on = true; _app.t0 = Date.now(); _app.sent = 0; }, 500); return 'perm'; },
+            practiceStop() { _app.stops++; _app.on = false; },
+            practiceRead() {
+                if (!_app.on) return JSON.stringify({ on: false, error: _app.error, notes: [] });
+                const due = Math.floor((Date.now() - _app.t0) / 50), notes = [];
+                for (; _app.sent < due; _app.sent++) notes.push(Math.floor(_app.sent / 20) % 2 ? 60.3 : 57);
+                return JSON.stringify({ on: true, error: '', notes });
+            }
+        };
+        window._gum = 0;
+        const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = c => { window._gum++; return g(c); };"""})
+    js("localStorage.setItem('karaokePrMode', 'free')")
+    d.get(BASE + '/karaoke/')
+    wait(lambda: vis('app'))
+    d.find_element('id', 'prac-start').click()
+    wait(lambda: vis('prac-view'))
+    wait(lambda: txt('pr-n') not in ('–', ''), 10)
+    seen = watch(3)
+    assert any(n == '라3' and v.startswith('정확') for n, v in seen), seen
+    assert any(n == '도4' and v.startswith('조금 높아요') for n, v in seen), seen
+    assert js("return window._gum") == 0 and js("return window._app.starts") == 1
+    assert txt('pr-msg') == '', txt('pr-msg')
+    # 앱이 마이크를 놓음(앱을 내렸다 돌아옴) → 페이지가 다시 켬
+    js("window._app.on = false")
+    wait(lambda: js("return window._app.starts") == 2, 5)
+    wait(lambda: js("return window._app.on"), 5)
+    # 못 켬(권한 거절 등) → 까닭과 다시 켜기 단추
+    js("window._app.on = false; window._app.error = '마이크를 쓰게 허락해 주세요'; window.LedgerApp.practiceStart = () => { _app.starts++; return 'perm'; }")
+    wait(lambda: txt('pr-msg') == '마이크를 쓰게 허락해 주세요', 5)
+    assert vis('pr-go-wrap') and js("return window._app.stops") >= 1
+    starts = js("return window._app.starts")
+    time.sleep(1.5)
+    assert js("return window._app.starts") == starts   # 오류면 혼자 다시 켜지 않음
+    d.save_screenshot(os.path.join(SHOTS, '4-app-mic-error.png'))
+    # 뒤로 → 앱 마이크 끔
+    stops = js("return window._app.stops")
+    d.find_element('id', 'pr-go').click()
+    js("history.back()")
+    wait(lambda: vis('list-view'))
+    wait(lambda: js("return window._app.stops") > stops, 5)
+    assert js("return window._gum") == 0
     print('노래 음정 연습 화면 통과')
 finally:
     d.quit()

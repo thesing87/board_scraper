@@ -347,6 +347,17 @@ public class MainActivity extends Activity implements Updater.Host {
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
             }
         }
+        if (code == ASK_PRACTICE_MIC) {
+            boolean ok = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (ok) PracticeMic.start(this);   // 페이지는 practiceRead로 켜진 것을 봄
+            else {
+                PracticeMic.fail("마이크를 쓰게 허락해 주세요");
+                if (!shouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO)) {
+                    toast("권한 → 마이크에서 허용해 주세요");
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+                }
+            }
+        }
         if (code == ASK_CALENDAR) {
             boolean ok = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
             // '다시 묻지 않음'이라 창이 안 뜸: 앱 정보 화면에서 켜게 함
@@ -375,9 +386,10 @@ public class MainActivity extends Activity implements Updater.Host {
         }
     }
 
-    private static final int ASK_CALENDAR = 4, ASK_MIC = 6, ASK_CALENDAR_WRITE = 7, ASK_STORAGE = 8, ASK_WEB_MIC = 9;
+    private static final int ASK_CALENDAR = 4, ASK_MIC = 6, ASK_CALENDAR_WRITE = 7, ASK_STORAGE = 8, ASK_WEB_MIC = 9, ASK_PRACTICE_MIC = 10;
     private android.webkit.PermissionRequest pendingWebMic;   // 노래 음정 연습이 마이크를 달라고 했는데 앱 권한을 묻는 중
     private String pendingPhotoUrl;   // 8.x·9에서 저장소 권한을 물은 뒤 이어서 받을 사진
+    private volatile boolean inFront;   // 앱 화면이 앞에 있음 (음정 연습 마이크는 이때만 켬)
 
     /** 노래 녹음 시작: 마이크 권한(과 알림 권한)이 없으면 먼저 물음 (허락하면 onRequestPermissionsResult에서 다시) */
     private void startKaraoke() {
@@ -490,6 +502,7 @@ public class MainActivity extends Activity implements Updater.Host {
     @Override
     protected void onResume() {
         super.onResume();
+        inFront = true;
         Updater.resumed(this);   // 기다리던 업데이트 확인 창 (autoDue보다 먼저)
         for (WebView w : webs) w.onResume();
         // 앱 정보 화면에서 캘린더 권한을 켜고 돌아왔을 수 있음
@@ -521,6 +534,7 @@ public class MainActivity extends Activity implements Updater.Host {
         // 앱 화면이 없어지면 소리도 없어지므로 재생 컨트롤러도 끝
         KaraokePlayer.listener = null;
         KaraokePlayer.stop(this);
+        PracticeMic.stop();
         super.onDestroy();
     }
 
@@ -528,6 +542,8 @@ public class MainActivity extends Activity implements Updater.Host {
     protected void onPause() {
         super.onPause();
         Updater.paused(this);
+        inFront = false;
+        PracticeMic.stop();   // 음정 연습 마이크는 화면에 있는 동안만 (돌아오면 페이지가 다시 켬)
         // 노래를 재생 중이면 노래 탭 화면은 멈추지 않음 (화면을 꺼도·다른 앱으로 가도 계속 재생)
         for (int k = 0; k < webs.length; k++) if (!(k == TAB_SONG && KaraokePlayer.isPlaying())) webs[k].onPause();
         CookieManager.getInstance().flush();   // 가계부 로그인 쿠키를 바로 저장
@@ -1571,6 +1587,31 @@ public class MainActivity extends Activity implements Updater.Host {
             boolean perm = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
             ui.post(MainActivity.this::startKaraoke);
             return perm ? "ok" : "perm";
+        }
+
+        // ---- 노래 음정 연습 마이크 (1.66부터, PracticeMic: 웹뷰 마이크는 블루투스 이어폰을 통화 연결로 바꿔 소리가 먹먹했음)
+        /** 마이크를 켬: "ok" 켜짐 · "perm" 권한을 묻는 중 (practiceRead로 결과를 봄) · "later" 앱이 뒤에 있음 · 그 밖은 못 켠 까닭 */
+        @JavascriptInterface
+        public String practiceStart() {
+            if (!fromLedger()) return "마이크를 켜지 못했어요";
+            if (!inFront) return "later";   // 앱이 뒤에 있음: 돌아오면 페이지가 다시
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                PracticeMic.fail("");
+                ui.post(() -> requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, ASK_PRACTICE_MIC));
+                return "perm";
+            }
+            return PracticeMic.start(MainActivity.this) ? "ok" : PracticeMic.error();
+        }
+
+        /** {on, error, notes: 지난번 뒤로 0.05초마다 계산한 음(MIDI, 음 없음은 null)} */
+        @JavascriptInterface
+        public String practiceRead() {
+            return fromLedger() ? PracticeMic.read() : "{}";
+        }
+
+        @JavascriptInterface
+        public void practiceStop() {
+            PracticeMic.stop();
         }
 
         @JavascriptInterface

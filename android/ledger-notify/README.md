@@ -37,6 +37,16 @@
 - 어디서 확정하든(이 휴대폰·다른 휴대폰·PC) 같음. 알림 설정(근무표·가계부·메모)과 상관없이 서버에 토큰을 등록한 휴대폰이면 받음 — 셋 다 끈 휴대폰은 토큰이 없어 그대로 남음
 - 되살리기·고치기는 알림을 건드리지 않음. 예전 앱(1.52까지)은 모르는 알림이라 무시함
 
+## 노래 음정 연습은 앱의 마이크로 (1.66부터)
+
+1.64~1.65는 음정 연습이 웹뷰 `getUserMedia`로 마이크를 열었는데, 웹뷰(크롬)는 마이크를 여는 동안 휴대폰을 **통화 모드**로 바꿔
+블루투스 이어폰이 통화용 연결(HFP, 16kHz 모노)로 넘어가 노래·소리가 먹먹하게 들렸음 (마이크도 이어폰 것을 씀).
+그래서 앱에서는 **`PracticeMic`**이 `AudioRecord` 16kHz(녹음과 같은 마이크 종류 `KaraokeRecorder.sources`, 통화 모드 없음)로 휴대폰 마이크를 직접 열고
+`LivePitch`로 0.05초마다 음을 계산해 쌓아 둠 → 페이지(`karaoke-live.js`)가 `practiceStart`·`practiceRead`(지난번 뒤로 계산한 음들)·`practiceStop`으로 씀.
+- 앱 권한이 없으면 `practiceStart`가 `perm`을 돌려주고 묻고(`ASK_PRACTICE_MIC`), 거절하면 `practiceRead`의 `error`로 안내
+- 앱이 뒤로 가면(`onPause`) 마이크를 끄고, 돌아오면 페이지가 다시 켬 (앱이 뒤에 있을 때 `practiceStart`는 `later`). 녹음 중에는 켜지 않음
+- 브라우저와 1.63까지의 앱은 예전처럼 웹 마이크(`getUserMedia`)
+
 ## 노래 녹음 중 지금 부르는 음 (1.65부터)
 
 녹음을 `MediaRecorder`(소리를 바로 파일로, 앱은 소리를 못 봄) 대신 **`KaraokePcm`**으로: `AudioRecord` 48kHz 모노로 소리를 직접 받아
