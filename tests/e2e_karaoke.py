@@ -552,7 +552,8 @@ try:
         window.__k = { media: [], recording: sessionStorage.getItem('k_rec') === '1', paused: false, elapsed: 0, songs: [{ at: 0, title: '' }], calls: [], uploads: [] };
         window.LedgerApp = {
             karaokeState: () => { const k = window.__k; return JSON.stringify({ recording: k.recording, paused: k.paused, elapsed: k.elapsed,
-                amp: k.recording ? 33000 : 0, songs: k.songs, uploads: k.uploads, free: 58e6 * 41.5, bytesPerHour: 58e6 }); },
+                amp: k.recording ? 33000 : 0, songs: k.songs, uploads: k.uploads, free: 58e6 * 41.5, bytesPerHour: 58e6,
+                ...(k.pitch ? { note: k.paused ? null : k.note, pitch: k.pitch } : {}) }); },
             karaokeStart: () => { const k = window.__k; k.calls.push('start'); k.recording = true; k.elapsed = 0; k.songs = [{ at: 0, title: '' }]; return 'ok'; },
             karaokeNext: () => { const k = window.__k; k.calls.push('next'); k.songs.push({ at: k.elapsed, title: '' }); },
             karaokePause: on => { window.__k.calls.push('pause:' + on); window.__k.paused = on; },
@@ -576,6 +577,19 @@ try:
     assert txt('rec-count') == '1번째 곡' and txt('rec-state') == '녹음 중'
     # 꽉 찬 소리는 빨간 막대
     wait(lambda: js("return document.querySelectorAll('#meter i.r').length") >= 3)
+    # 지금 부르는 음 (앱 1.65부터 note·pitch): 예전 앱은 줄이 없음
+    assert not vis('rec-pitch')
+    js("window.__k.pitch = Array.from({ length: 100 }, (_, i) => i % 25 >= 20 ? 0 : [640, 670, 690, 692][Math.floor(i / 25)]); window.__k.note = 69.23")
+    wait(lambda: vis('rec-pitch') and txt('rp-n') == '라4' and txt('rp-c') == '▲ +23')
+    assert js("return document.getElementById('rp-c').className") == 'c hi'
+    blue = js("""const c = document.getElementById('rp-cv'), x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+                 let n = 0; for (let i = 0; i < x.length; i += 4) if (x[i] < 60 && x[i + 1] < 90 && x[i + 2] > 150) n++; return n""")
+    assert blue > 100, blue
+    js("window.__k.note = 64.04"); wait(lambda: txt('rp-n') == '미4' and txt('rp-c') == '정확')
+    js("window.__k.note = 61.8"); wait(lambda: txt('rp-n') == '레4' and txt('rp-c') == '▼ -20')
+    d.save_screenshot(os.path.join(SHOTS, '4a-rec-pitch.png'))
+    js("window.__k.note = null"); wait(lambda: txt('rp-n') == '–' and txt('rp-c') == '쉬는 중')
+    js("window.__k.note = 69.0")
     click('#rec-next')
     js("window.__k.elapsed = 2600")
     wait(lambda: txt('rec-count') == '2번째 곡')
@@ -593,6 +607,7 @@ try:
     # 일시정지 → 계속
     click('#rec-pause'); wait(lambda: txt('rec-state') == '일시정지' and txt('rec-pause') == '계속 녹음')
     assert js("return document.querySelectorAll('#meter i.r').length") < 18
+    wait(lambda: txt('rp-c') == '일시정지')
     click('#rec-pause'); wait(lambda: txt('rec-state') == '녹음 중')
     assert no_overflow()
     d.save_screenshot(os.path.join(SHOTS, '4-recording.png'))

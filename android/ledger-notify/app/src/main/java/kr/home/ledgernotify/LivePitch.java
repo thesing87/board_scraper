@@ -1,0 +1,150 @@
+package kr.home.ledgernotify;
+
+/**
+ * 노래 녹음 중 지금 부르는 음 (1.65부터, KaraokePcm이 0.05초마다 부름).
+ * 웹의 음정 연습(app/static/karaoke-live.js의 LivePitch)과 같은 계산을 자바로 옮긴 것 — 숫자를 바꾸면 둘 다 바꿀 것:
+ * 16kHz 0.128초 창 FFT → 세기 제곱근 · 200Hz 아래(반주 베이스) 줄임 → 솔2~도6 후보(반음당 10칸)마다 1~8배 배음 합(반 배음 자리는 뺌)
+ * → 봉우리 6개 중 '세기 − 앞 음에서 뛴 만큼 벌점(반음 2개까지)'이 가장 큰 것, 가장 센 음이 0.15초 넘게 다르면 그쪽으로.
+ * 목소리 있음은 배음 합 ÷ 소리 전체 세기(또렷함)로, 두 칸 안 되는 음은 안 보이고 5칸 가운데값으로 튐을 누름.
+ */
+final class LivePitch {
+    static final int RATE = 16000, HOP = 800, N = 2048;
+    private static final int PAD = 8192, LO = 43, HI = 84, RES = 10, HARM = 8, PEAKS = 6, JUMP_CAP = 2, STUCK = 3, MIN_RUN = 2;
+    private static final double DECAY = 0.85, INTER = 0.5, LOWCUT = 200, JUMP = 0.35, CLEAR_ON = 1.6, CLEAR_OFF = 1.25, MIN_RMS = 0.003;
+
+    private final int G = (HI - LO) * RES + 1, nb = PAD / 2 + 1, top = nb - 2;
+    private final double[] grid = new double[G], weight = new double[nb], win = new double[N];
+    private final int[][] hb = new int[HARM][G], hi = new int[HARM][G];
+    private final double[] re = new double[PAD], im = new double[PAD], mag = new double[nb], sal = new double[G];
+    private final double[] cos = new double[PAD / 2], sin = new double[PAD / 2];
+    private final int[] rev = new int[PAD];
+    private final double wsum;
+    private final int[] peaks = new int[PEAKS];
+    private final double[] recent = new double[5], sorted = new double[5];
+    private int nRecent, run, stuck;
+    private double prev = Double.NaN;
+    private boolean on;
+
+    LivePitch() {
+        double perBin = (double) RATE / PAD;
+        for (int i = 0; i < G; i++) grid[i] = LO + (double) i / RES;
+        for (int b = 0; b < nb; b++) {
+            double f = b * perBin;
+            weight[b] = f < 5000 ? Math.min(1, Math.max(0, (f - LOWCUT / 2) / (LOWCUT / 2))) : 0;
+        }
+        for (int h = 1; h <= HARM; h++) {
+            for (int i = 0; i < G; i++) {
+                double f0 = 440 * Math.pow(2, (grid[i] - 69) / 12);
+                hb[h - 1][i] = (int) Math.floor(f0 * h / perBin);
+                hi[h - 1][i] = (int) Math.floor(f0 * (h - 0.5) / perBin);
+            }
+        }
+        double w = 0;
+        for (int h = 0; h < HARM; h++) w += Math.pow(DECAY, h);
+        wsum = w;
+        for (int i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+        int lev = Integer.numberOfTrailingZeros(PAD);
+        for (int i = 0; i < PAD; i++) {
+            int r = 0;
+            for (int b = 0; b < lev; b++) r |= ((i >> b) & 1) << (lev - 1 - b);
+            rev[i] = r;
+        }
+        for (int i = 0; i < PAD / 2; i++) {
+            cos[i] = Math.cos(2 * Math.PI * i / PAD);
+            sin[i] = -Math.sin(2 * Math.PI * i / PAD);
+        }
+    }
+
+    private void fft() {
+        for (int i = 0; i < PAD; i++) {
+            int j = rev[i];
+            if (j > i) {
+                double t = re[i]; re[i] = re[j]; re[j] = t;
+                t = im[i]; im[i] = im[j]; im[j] = t;
+            }
+        }
+        for (int size = 2; size <= PAD; size <<= 1) {
+            int half = size >> 1, step = PAD / size;
+            for (int i = 0; i < PAD; i += size) {
+                for (int j = 0, k = 0; j < half; j++, k += step) {
+                    int a = i + j, b = a + half;
+                    double tr = re[b] * cos[k] - im[b] * sin[k], ti = re[b] * sin[k] + im[b] * cos[k];
+                    re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+                }
+            }
+        }
+    }
+
+    /** x: 최근 N개 표본(16kHz, -1~1, off부터 둥글게 N개) → 음(MIDI, 소수) 또는 NaN */
+    double frame(float[] x, int off) {
+        double ss = 0;
+        for (int i = 0; i < N; i++) { double v = x[(off + i) % x.length]; ss += v * v; }
+        if (!(Math.sqrt(ss / N) >= MIN_RMS)) return rest();
+        java.util.Arrays.fill(re, 0);
+        java.util.Arrays.fill(im, 0);
+        for (int i = 0; i < N; i++) re[i] = x[(off + i) % x.length] * win[i];
+        fft();
+        double band = 0;
+        int bandN = 0;
+        for (int b = 0; b < nb; b++) {
+            mag[b] = Math.sqrt(Math.hypot(re[b], im[b])) * weight[b];
+            if (weight[b] > 0) { band += mag[b]; bandN++; }
+        }
+        band /= bandN;
+        java.util.Arrays.fill(sal, 0);
+        for (int h = 0; h < HARM; h++) {
+            double d = Math.pow(DECAY, h);
+            int[] b = hb[h], bi = hi[h];
+            for (int i = 0; i < G; i++) {
+                int k = b[i];
+                if (k >= top) continue;
+                int ki = bi[i];
+                sal[i] += d * (Math.max(mag[k], mag[k + 1]) - INTER * Math.max(mag[ki], mag[ki + 1]));
+            }
+        }
+        int np = 0;
+        for (int i = 1; i < G - 1; i++) {
+            if (sal[i] >= sal[i - 1] && sal[i] >= sal[i + 1] && sal[i] > 0) {
+                if (np < PEAKS) peaks[np++] = i;
+                else {
+                    int w = 0;
+                    for (int j = 1; j < PEAKS; j++) if (sal[peaks[j]] < sal[peaks[w]]) w = j;
+                    if (sal[i] > sal[peaks[w]]) peaks[w] = i;
+                }
+            }
+        }
+        if (np == 0) return rest();
+        int best = -1, top1 = peaks[0];
+        double bestScore = Double.NEGATIVE_INFINITY;
+        for (int p = 0; p < np; p++) {
+            int i = peaks[p];
+            if (sal[i] > sal[top1]) top1 = i;
+            double s = Math.log(Math.max(sal[i], 1e-3)) - (prev == prev ? JUMP * Math.min(Math.abs(grid[i] - prev), JUMP_CAP) : 0);
+            if (s > bestScore) { bestScore = s; best = i; }
+        }
+        if (best != top1 && Math.abs(grid[best] - grid[top1]) > 0.5) {
+            if (++stuck >= STUCK) { best = top1; stuck = 0; nRecent = 0; }
+        } else stuck = 0;
+        double clear = band > 0 ? sal[best] / (band * wsum) : 0;
+        on = clear >= (on ? CLEAR_OFF : CLEAR_ON);
+        if (!on) return rest();
+        double m = grid[best];
+        if (best > 0 && best < G - 1) {
+            double a = sal[best - 1], c = sal[best + 1], d = a - 2 * sal[best] + c;
+            if (d < 0) m += Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / d)) / RES;
+        }
+        prev = m;
+        run++;
+        if (nRecent == 5) System.arraycopy(recent, 1, recent, 0, --nRecent);
+        recent[nRecent++] = m;
+        if (run < MIN_RUN) return Double.NaN;
+        System.arraycopy(recent, 0, sorted, 0, nRecent);
+        java.util.Arrays.sort(sorted, 0, nRecent);
+        return sorted[nRecent >> 1];
+    }
+
+    private double rest() {
+        on = false; run = 0; nRecent = 0; prev = Double.NaN; stuck = 0;
+        return Double.NaN;
+    }
+}

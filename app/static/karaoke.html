@@ -95,6 +95,11 @@
                     <div class="rec-top"><span class="rec-dot" id="rec-state">녹음 중</span><span id="rec-count"></span></div>
                     <div class="big" id="rec-time">00:00:00</div>
                     <div class="meter" id="meter" aria-hidden="true"></div>
+                    <!-- 지금 부르는 음 (앱 1.65부터: 앱이 녹음하면서 계산한 음, 예전 앱이면 숨김) -->
+                    <div class="rec-pitch" id="rec-pitch" hidden>
+                        <div class="rp-note"><b id="rp-n">–</b><span class="c" id="rp-c"></span></div>
+                        <div class="pitch rp-graph"><canvas id="rp-cv" aria-label="최근 5초 음정"></canvas><span class="win-t">최근 5초</span></div>
+                    </div>
                     <p class="sub center" id="meter-hint">빨간 칸이 자주 뜨면 휴대폰을 스피커에서 멀리</p>
                 </section>
                 <button type="button" class="next-btn" id="rec-next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l9 7-9 7zM18 5v14"/></svg>다음 곡</button>

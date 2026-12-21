@@ -338,6 +338,9 @@
             bars[i].style.height = h + '%';
             bars[i].className = a >= 32000 ? 'r' : a >= 22000 ? 'y' : '';
         }
+        // 지금 부르는 음 (앱 1.65부터 note·pitch가 옴)
+        $('rec-pitch').hidden = !Array.isArray(r.pitch);
+        if (Array.isArray(r.pitch)) renderRecPitch(r);
         const sig = JSON.stringify(songs.map(s => s.title)) + songs.length;
         const now = r.elapsed;
         if (renderRec.sig !== sig || renderRec.tick !== Math.floor(now)) {
@@ -534,6 +537,60 @@
         for (let k = 0; k < bars.length; k++) bars[k].classList.toggle('p', k < upto);
         drawPitch(e);
         renderDock();
+    }
+
+    // ---- 녹음 중 지금 음: 앱이 녹음하면서 0.05초마다 계산 (KaraokePcm·LivePitch, 웹의 음정 연습과 같은 계산)
+    //      note: 지금 음(MIDI, 없으면 null) · pitch: 최근 5초 음 × 10 (0 = 음 없음)
+    const rpi = { lo: 55, hi: 67, sig: '' };
+    function renderRecPitch(r) {
+        const m = r.paused ? NaN : typeof r.note === 'number' ? r.note : NaN;
+        let n = '–', c = r.paused ? '일시정지' : '쉬는 중', cls = 'rest';
+        if (m === m) {
+            const near = Math.round(m), cents = Math.round((m - near) * 100);
+            n = noteName(near);
+            cls = Math.abs(cents) <= 15 ? 'ok' : cents > 0 ? 'hi' : 'lo';
+            c = cls === 'ok' ? '정확' : cents > 0 ? `▲ +${cents}` : `▼ ${cents}`;
+        }
+        const sig = n + c;
+        if (rpi.sig !== sig) {
+            rpi.sig = sig;
+            $('rp-n').textContent = n; $('rp-n').className = cls;
+            $('rp-c').textContent = c; $('rp-c').className = 'c ' + cls;
+        }
+        const box = $('rp-cv').parentElement, cv = $('rp-cv');
+        if (box.offsetParent === null) return;
+        const W = box.clientWidth, H = box.clientHeight, dpr = window.devicePixelRatio || 1;
+        if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+        const g = cv.getContext('2d');
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, W, H);
+        const v = r.pitch.map(x => x ? x / 10 : NaN);
+        let mn = Infinity, mx = -Infinity;
+        for (const x of v) if (x === x) { mn = Math.min(mn, x); mx = Math.max(mx, x); }
+        // 보여 줄 음 범위는 부른 음을 따라가되 밖으로 나갈 때만 옮김 (흔들리지 않게)
+        if (mn <= mx && (mn < rpi.lo + 0.5 || mx > rpi.hi - 0.5 || rpi.hi - rpi.lo > Math.max(12, mx - mn + 6))) {
+            const span = Math.max(10, Math.ceil(mx - mn) + 4), mid = (mn + mx) / 2;
+            rpi.lo = Math.round(mid - span / 2); rpi.hi = rpi.lo + span;
+        }
+        const lo = rpi.lo, hi = rpi.hi, row = H / (hi - lo + 1), y = x => H - (x - lo + 0.5) * row;
+        g.font = '9.5px sans-serif'; g.textBaseline = 'middle';
+        for (let k = lo; k <= hi; k++) if (BLACK.includes(((k % 12) + 12) % 12)) { g.fillStyle = '#F1F2F5'; g.fillRect(0, y(k) - row / 2, W, row); }
+        for (let k = lo; k <= hi; k++) {
+            if (((k % 12) + 12) % 12) continue;
+            g.fillStyle = '#D9DCE1'; g.fillRect(0, Math.round(y(k) + row / 2), W, 1);
+            g.fillStyle = '#9CA3AF'; g.fillText(noteName(k), 4, y(k));
+        }
+        const x = i => 30 + i / (v.length - 1) * (W - 38);
+        g.lineWidth = 2.5; g.lineJoin = 'round'; g.lineCap = 'round'; g.strokeStyle = '#1E40AF';
+        g.beginPath();
+        let pen = false;
+        v.forEach((p, i) => { if (p !== p) { pen = false; return; } if (pen) g.lineTo(x(i), y(p)); else g.moveTo(x(i), y(p)); pen = true; });
+        g.stroke();
+        if (m === m && v[v.length - 1] === v[v.length - 1]) {
+            g.beginPath(); g.arc(x(v.length - 1), y(v[v.length - 1]), 4, 0, Math.PI * 2);
+            g.fillStyle = cls === 'ok' ? '#15803D' : cls === 'hi' ? '#DC2626' : '#2563EB'; g.fill();
+            g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke();
+        }
     }
 
     // ==========================================

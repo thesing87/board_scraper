@@ -253,11 +253,12 @@
             $('pr-s-wob').textContent = score[2] == null ? '–' : `±${score[2]}`;
         }
     }
+    // 음이 바뀐 직후(0.5초 안 됨)는 마지막 값을 그대로 (숫자가 깜빡이지 않게)
     function wobble() {
         const w = pr.wob;
-        if (w.length < 10) return null;
+        if (w.length < 10) return pr.lastWob;
         const mean = w.reduce((a, b) => a + b, 0) / w.length;
-        return Math.round(Math.sqrt(w.reduce((a, b) => a + (b - mean) * (b - mean), 0) / w.length));
+        return (pr.lastWob = Math.round(Math.sqrt(w.reduce((a, b) => a + (b - mean) * (b - mean), 0) / w.length)));
     }
 
     // 최근 10초 음정 선 (건반 줄 위에, 듣기 화면 그래프와 같은 모양)
@@ -335,7 +336,7 @@
         if (play) playTone();
         draw();
     }
-    function resetScore() { pr.sung = 0; pr.hit = 0; pr.wob = []; pr.ui = ''; render(NaN); }
+    function resetScore() { pr.sung = 0; pr.hit = 0; pr.wob = []; pr.lastWob = null; pr.ui = ''; render(NaN); }
     function playTone() {
         const ctx = audioCtx();
         if (ctx.state !== 'running') ctx.resume().catch(() => {});

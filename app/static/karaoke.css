@@ -412,3 +412,12 @@ body.has-dock .toast { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 .pr-score .link-btn { grid-column: 1 / -1; justify-self: center; }
 .pr-start { display: flex; justify-content: center; margin: 4px 0 8px; }
 .pr-start button { min-width: 160px; border-radius: 999px; }
+
+/* 녹음 중 지금 음 (앱 1.65부터) */
+.rec-pitch { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; }
+.rp-note { min-width: 64px; text-align: center; }
+.rp-note b { display: block; font-size: 24px; font-weight: 800; letter-spacing: -.5px; line-height: 1.2; }
+.rp-note b.ok { color: var(--green); } .rp-note b.hi { color: var(--rec); } .rp-note b.lo { color: #2563EB; } .rp-note b.rest { color: var(--dim); }
+.rp-note .c { font-size: 12px; font-weight: 700; color: var(--dim); }
+.rp-note .c.ok { color: var(--green); } .rp-note .c.hi { color: var(--rec); } .rp-note .c.lo { color: #2563EB; }
+.pitch.rp-graph { flex: 1; height: 72px; margin: 0; cursor: default; }

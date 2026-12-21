@@ -26,6 +26,8 @@ import java.util.Locale;
  * 노래방 녹음 (1.42부터, '노래' 탭): 화면이 꺼져도 계속 녹음하는 포그라운드 서비스 (마이크 종류).
  * 한 번 갈 때 처음부터 끝까지 끊지 않고 녹음하고, '다음 곡'은 곡이 바뀐 자리(녹음 시간, 초)만 표시.
  * - 파일은 AAC(ADTS, .aac) 48kHz 모노 128kbps: 녹음 중 앱이 죽어도 그때까지는 들을 수 있는 형식 (1시간에 약 58MB)
+ * - 1.65부터 소리를 직접 받아 줄여 씀(KaraokePcm): 같은 파일을 만들면서 지금 부르는 음을 계산해 녹음 중 화면에 줌.
+ *   그 방식이 안 열리는 휴대폰은 예전처럼 MediaRecorder로 (음정 표시만 없음)
  * - 마이크는 휴대폰이 소리를 다듬지 않는 UNPROCESSED(되는 휴대폰) → CAMCORDER → MIC 순서 (통화용 MIC는 큰 소리를 자동으로 줄여 음악이 뭉개짐)
  * - 녹음마다 곁 파일(.json: 시작 시각·곡 경계·제목·상태)을 같이 두고, 끝나면 KaraokeUpload가 NAS로 올림
  * - 알림바: 녹음 시간(흐르는 시계)·n번째 곡, 단추 '다음 곡 · 일시정지(계속) · 녹음 끝'. 누르면 노래 탭
@@ -45,7 +47,8 @@ public class KaraokeRecorder extends Service {
     /** 녹음을 시작하지 못한 까닭 (페이지가 보여 줌) */
     static volatile String lastError = "";
 
-    private MediaRecorder rec;
+    private MediaRecorder rec;     // 예전 방식 (새 방식이 안 열릴 때만)
+    private KaraokePcm pcm;        // 새 방식: 소리를 직접 받아 AAC로 줄이며 음정 계산
     private File file, meta;
     private String client, startedAt;
     private JSONArray songs = new JSONArray();
@@ -67,7 +70,7 @@ public class KaraokeRecorder extends Service {
         }
     }
 
-    /** {recording, paused, elapsed, amp, songs, started_at, client} */
+    /** {recording, paused, elapsed, amp, songs, started_at, client, (새 방식이면) note: 지금 음(MIDI, 없으면 null), pitch: 최근 5초 음×10} */
     static JSONObject state() {
         JSONObject o = new JSONObject();
         synchronized (LOCK) {
@@ -79,10 +82,18 @@ public class KaraokeRecorder extends Service {
                         .put("started_at", r.startedAt).put("client", r.client);
                 int amp = 0;
                 try {
-                    if (!r.paused && r.rec != null) amp = r.rec.getMaxAmplitude();
+                    if (!r.paused && r.pcm != null) amp = r.pcm.amp();
+                    else if (!r.paused && r.rec != null) amp = r.rec.getMaxAmplitude();
                 } catch (Exception ignored) {
                 }
                 o.put("amp", amp);
+                if (r.pcm != null) {
+                    double m = r.pcm.note();
+                    o.put("note", m == m ? Math.round(m * 100) / 100.0 : JSONObject.NULL);
+                    JSONArray h = new JSONArray();
+                    for (short v : r.pcm.history()) h.put(v);
+                    o.put("pitch", h);
+                }
             } catch (Exception ignored) {
             }
         }
@@ -170,8 +181,9 @@ public class KaraokeRecorder extends Service {
         client = "rec-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(now) + "-" + Integer.toHexString((int) (Math.random() * 0xFFFF));
         file = new File(dir, client + ".aac");
         meta = new File(dir, client + ".json");
-        rec = open(file);
-        if (rec == null) {
+        pcm = openPcm(file);
+        rec = pcm == null ? open(file) : null;
+        if (pcm == null && rec == null) {
             if (lastError.isEmpty()) lastError = "마이크를 열지 못했어요 (다른 앱이 쓰고 있지 않은지 확인해 주세요)";
             //noinspection ResultOfMethodCallIgnored
             file.delete();
@@ -191,14 +203,32 @@ public class KaraokeRecorder extends Service {
         notifyNow();
     }
 
-    /** 마이크 종류를 차례로 열어 봄 */
-    private MediaRecorder open(File out) {
+    /** 마이크 종류 (차례로 열어 봄) */
+    private int[] sources() {
         AudioManager am = getSystemService(AudioManager.class);
         boolean unprocessed = am != null && "true".equals(am.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED));
-        int[] sources = unprocessed
+        return unprocessed
                 ? new int[]{MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.CAMCORDER, MediaRecorder.AudioSource.MIC}
                 : new int[]{MediaRecorder.AudioSource.CAMCORDER, MediaRecorder.AudioSource.MIC};
-        for (int source : sources) {
+    }
+
+    /** 새 방식으로 열어 봄. 도중에 멈추면 예전 MediaRecorder의 오류처럼 녹음을 끝냄 (그때까지 쓴 것은 올림) */
+    private KaraokePcm openPcm(File out) {
+        for (int source : sources()) {
+            KaraokePcm p = KaraokePcm.open(source, out, why -> new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                synchronized (LOCK) {
+                    lastError = why;
+                    if (running == this) finish();
+                }
+            }));
+            if (p != null) return p;
+        }
+        return null;
+    }
+
+    /** 예전 방식: 마이크 종류를 차례로 열어 봄 */
+    private MediaRecorder open(File out) {
+        for (int source : sources()) {
             MediaRecorder r = android.os.Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(this) : new MediaRecorder();
             try {
                 r.setAudioSource(source);
@@ -245,13 +275,15 @@ public class KaraokeRecorder extends Service {
     }
 
     private void setPaused(boolean on) {
-        if (on == paused || rec == null) return;
+        if (on == paused || (rec == null && pcm == null)) return;
         try {
             if (on) {
-                rec.pause();
+                if (pcm != null) pcm.setPaused(true);
+                else rec.pause();
                 activeMs += SystemClock.elapsedRealtime() - resumedAt;
             } else {
-                rec.resume();
+                if (pcm != null) pcm.setPaused(false);
+                else rec.resume();
                 resumedAt = SystemClock.elapsedRealtime();
             }
             paused = on;
@@ -264,6 +296,10 @@ public class KaraokeRecorder extends Service {
     /** 녹음 끝: 파일을 닫고 곁 파일에 길이·크기를 적은 뒤 올리기를 맡김 */
     private void finish() {
         long ms = elapsedMs();
+        if (pcm != null) {
+            pcm.close();   // 남은 소리를 마저 써서 닫음
+            pcm = null;
+        }
         if (rec != null) {
             try {
                 if (paused) rec.resume();
