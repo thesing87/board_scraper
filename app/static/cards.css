@@ -286,10 +286,6 @@ label.lbl { display: block; }
 .pay-line b { color: var(--text); font-weight: 700; }
 /* 카드 설정의 카드값 결제 칸 */
 #e-pay select { margin-bottom: 4px; }
-.cyc { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border-radius: 9px; background: var(--soft); font-size: 12.5px; }
-.cyc span { flex: 1; min-width: 0; line-height: 1.5; }
-.cyc-edit { margin-top: 10px; }
-.cyc-edit .seg { margin-top: 6px; }
 .bill-man { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--divider); }
 .bill-man .row input { flex: 1; }
 /* 내 통장 (카드 설정) */

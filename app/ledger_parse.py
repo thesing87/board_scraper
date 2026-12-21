@@ -498,6 +498,60 @@ def parse_discount(text, now=None, card_hint=''):
             'used_on': used_on, 'time': hhmm}
 
 
+# 카드 청구서 알림 ('[삼성카드] 임*범님 01월 14일 결제예정금액 812,300원' · '[현대카드] 1월 청구금액 435,000원 결제일 1/15'):
+# 가계부에는 넣지 않고 카드 탭의 통장별 카드값으로 (ledger.receive_hook_detail → card_bill_notices, card_bills.py)
+# 청구 낱말이 있고 '승인'(결제 알림)·출금 끝남(이미 빠짐)·광고가 아니어야 함. 금액은 청구 이름표 뒤 금액, 없으면 글의 첫 금액
+BILL_WORDS = ('결제예정', '결제 예정', '청구금액', '청구 금액', '청구서', '청구액', '결제하실', '결제할 금액', '결제하실금액', '납부하실', '명세서')
+BILL_NOT_WORDS = ('승인', '(광고)', '출금완료', '출금되었', '출금 완료', '결제되었', '결제완료', '결제 완료', '납부완료', '납부되었', '이체완료')
+BILL_LABEL_RE = re.compile(r'(?:결제\s*예정\s*(?:금액|액)?|청구\s*(?:금액|액)|결제하실\s*금액|결제할\s*금액|납부하실\s*금액|청구서\s*금액|이번\s*달\s*결제\s*금액)'
+                           r'[^\d\n]{0,8}?(\d{1,3}(?:,\d{3})+|\d+)\s*원')
+# 결제일: '결제일 1/15' · '결제일: 2027.01.14' · '01월 14일 결제예정' · '1/14(화) 결제 예정'
+BILL_DAY_LABEL_RE = re.compile(r'(?:결제|출금|납부)\s*(?:일|예정일)\s*[:：]?\s*(?:(\d{4})\s*[.\-/년]\s*)?(\d{1,2})\s*[.\-/월]\s*(\d{1,2})')
+BILL_DAY_BEFORE_RE = re.compile(r'(?:(\d{4})\s*[.\-/년]\s*)?(?<!\d)(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?\s*(?:\([월화수목금토일]\))?\s*(?:에\s*)?(?:결제|출금|납부)\s*(?:예정|될|됩)')
+BILL_MAX = 400
+
+
+def _bill_day(text, now):
+    """청구서 알림에 적힌 결제일 (YYYY-MM-DD), 없으면 ''. 해가 없으면 지금에서 가장 가까운 앞날 (반년 넘게 지난 달이면 다음 해)"""
+    m = BILL_DAY_LABEL_RE.search(text) or BILL_DAY_BEFORE_RE.search(text)
+    if not m:
+        return ''
+    y, mo, d = (int(m.group(1)) if m.group(1) else None), int(m.group(2)), int(m.group(3))
+    if not (1 <= mo <= 12 and 1 <= d <= 31):
+        return ''
+    if y is None:
+        y = now.year
+        if mo < now.month - 6:
+            y += 1
+        elif mo > now.month + 6:
+            y -= 1
+    try:
+        return date(y, mo, d).isoformat()
+    except ValueError:
+        return ''
+
+
+def parse_bill(text, now=None, card_hint=''):
+    """카드 청구서 알림 글 → {amount(청구 금액), card, pay_on(글에 적힌 결제일 YYYY-MM-DD, 없으면 '')} 또는 None.
+    글에 카드 이름이 없고 card_hint(보낸 카드사 앱 이름)도 없으면 아님 (통신비·보험료 결제 예정 등)"""
+    now = now or datetime.now()
+    text = _clean_text(text)
+    if not text or len(re.sub(r'\s+', '', text)) > BILL_MAX:
+        return None
+    if not any(w in text for w in BILL_WORDS) or any(w in text for w in BILL_NOT_WORDS):
+        return None
+    card = _card(text) or card_hint
+    if not card:
+        return None
+    m = BILL_LABEL_RE.search(text) or AMOUNT_RE.search(text)
+    if not m:
+        return None
+    amount = int(m.group(1).replace(',', ''))
+    if amount <= 0:
+        return None
+    return {'amount': amount, 'card': card, 'pay_on': _bill_day(text, now)}
+
+
 def rule_key(merchant):
     """가게 이름 비교용 (띄어쓰기·(주) 등을 빼고 소문자)"""
     return re.sub(r'\(주\)|㈜|주식회사|\s+', '', merchant or '').casefold()

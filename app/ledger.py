@@ -1170,7 +1170,7 @@ def hook_key_valid(key):
 
 
 def receive_hook(key, text, app=''):
-    """연결 키로 온 알림 글. 결과: 'saved'·'merged'(같은 결제의 다른 알림과 묶음)·'sent'(가족카드 알림이라 그 사람에게 바로 보냄)·'discount'(카드 할인 알림, 카드 탭에만)·'ignored'(결제 알림 아님)·'duplicate'·'too_many',
+    """연결 키로 온 알림 글. 결과: 'saved'·'merged'(같은 결제의 다른 알림과 묶음)·'sent'(가족카드 알림이라 그 사람에게 바로 보냄)·'discount'(카드 할인 알림, 카드 탭에만)·'bill'(카드 청구서 알림, 카드 탭의 통장별 카드값에만)·'ignored'(결제 알림 아님)·'duplicate'·'too_many',
     모르는 키면 None"""
     found = receive_hook_detail(key, text, app)
     return found and found[0]
@@ -1181,7 +1181,7 @@ def receive_hook_detail(key, text, app=''):
     — 앱의 '금액 인식 알림'용. 묶었으면 내용은 묶인 결제의 대표 내용(카드사 우선)이고 merged는 묶인 다른 곳 이름들,
     inbox_id는 대표 알림 (앱이 그 결제의 알림을 새로 띄우지 않고 고침). 넣지 않았으면 내용은 None, 모르는 키면 None.
     app: 알림을 보낸 앱 이름 (YeYe홈 앱 1.52부터, 페이·카드 이름을 글에서 못 찾을 때 보낸 곳으로)"""
-    from ledger_parse import parse, parse_discount, matching_rule
+    from ledger_parse import parse, parse_discount, parse_bill, matching_rule
     if not key or len(key) > 100:
         return None
     with _db() as conn, conn:
@@ -1193,13 +1193,17 @@ def receive_hook_detail(key, text, app=''):
         text = str(text or '').strip()
         # 카드사 할인 알림은 가계부 대기함에 넣지 않고 카드 탭의 받은 할인으로만 ('discount', 앱은 '보냄'으로 적음)
         app_name = '' if _is_sms(text, app) else ' '.join(str(app or '').split())[:SOURCE_MAX]
-        discount = parse_discount(text, card_hint=_card_of_source(app_name))
-        parsed = None if discount else parse(text)
-        ruled = None if discount else matching_rule(text)
+        # 카드 청구서 알림('결제예정금액 812,300원')도 대기함에 넣지 않고 카드 탭의 통장별 카드값으로만 ('bill', 앱은 '보냄'으로 적음)
+        bill = None if matching_rule(text) else parse_bill(text, card_hint=_card_of_source(app_name))
+        discount = None if bill else parse_discount(text, card_hint=_card_of_source(app_name))
+        parsed = None if discount or bill else parse(text)
+        ruled = None if discount or bill else matching_rule(text)
         if ruled:
             conn.execute("UPDATE ledger_parse_rules SET hits = hits + 1, last_hit = ? WHERE id = ?", (now, ruled['id']))
         discount_id = None
-        if discount:
+        if bill:
+            result = _store_bill(conn, user_id, text, bill, app_name, now)
+        elif discount:
             result, discount_id = _store_discount(conn, user_id, text, discount, app_name, now)
         elif not parsed:
             result = 'ignored'
@@ -1312,6 +1316,16 @@ def _store_discount(conn, user_id, text, d, app_name, now):
                     VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                  (user_id, d['amount'], d['pay_amount'], d['merchant'], d['card'], app_name, text[:500], d['used_on'], d['time'], now))
     return 'discount', cur.lastrowid
+
+
+def _store_bill(conn, user_id, text, b, app_name, now):
+    """청구서 알림을 card_bill_notices에: 'bill' 또는 같은 글이 HOOK_DUPLICATE_MINUTES분 안에 또 오면 'duplicate'"""
+    if conn.execute("SELECT 1 FROM card_bill_notices WHERE user_id = ? AND raw = ? AND created_at >= datetime(?, ?)",
+                    (user_id, text[:500], now, f'-{HOOK_DUPLICATE_MINUTES} minutes')).fetchone():
+        return 'duplicate'
+    conn.execute("""INSERT INTO card_bill_notices(user_id, amount, card, source, raw, pay_on, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)""",
+                 (user_id, b['amount'], b['card'], app_name, text[:500], b['pay_on'], now))
+    return 'bill'
 
 
 def send_test_notice(user):
