@@ -4,3 +4,5 @@ beautifulsoup4==4.15.0
 requests==2.34.2
 python-dotenv==1.2.4
 numpy==2.5.5
+# 노래 음정 작업기(app/karaoke_sep.py)의 모델 실행기 (AVX가 없는 이 NAS의 Celeron에서도 돎)
+onnxruntime==1.32.0

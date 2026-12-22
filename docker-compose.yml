@@ -109,3 +109,37 @@ services:
       resources:
         limits:
           memory: 640M
+
+  # 노래 음정 작업기 (app/pitch_worker.py): 새 녹음의 음정을 목소리 분리(Spleeter) + RMVPE로 다시 계산해 output/karaoke에 저장.
+  # 1시간 녹음에 50분쯤 CPU를 쓰므로 변환 작업기처럼 CPU 몫을 가장 작게. 계산할 것이 없으면 모델을 메모리에 두지 않음. 인터넷은 쓰지 않음
+  # 모델(output/pitch_models)은 처음 한 번 웹서버 컨테이너에서 받음: docker exec fmkorea-web python /app/app/karaoke_sep.py download
+  fmkorea-pitch:
+    build: .
+    image: fmkorea-scraper:local
+    container_name: fmkorea-pitch
+    command: ["python", "-u", "app/pitch_worker.py"]
+    network_mode: none
+    env_file:
+      - .env
+    environment:
+      - OUTPUT_DIR=/output
+      - TZ=Asia/Seoul
+      - LOG_LEVEL=INFO
+      - PYTHONDONTWRITEBYTECODE=1
+      - DEBUG_LOG_NAME=pitch-debug.log
+      - KARAOKE_MUSIC_DIR=/music_rec
+    cpu_shares: 64
+    init: true
+    # 하던 계산을 끊고 정리할 시간 (넘기면 강제로 꺼져 실패 한 번으로 침)
+    stop_grace_period: 30s
+    group_add:
+      - "101"
+    restart: unless-stopped
+    volumes:
+      - /volume2/docker/fmkorea-scraper/output:/output
+      - .:/app:ro
+      - ${KARAOKE_MUSIC_HOST_DIR:-/volume2/music/녹음}:/music_rec:ro
+    deploy:
+      resources:
+        limits:
+          memory: 640M

@@ -148,6 +148,15 @@ def song_pitch_hq_path(song_id):
     return os.path.join(DIR, f'song-{int(song_id)}.pitch.hq.json')
 
 
+def pitch_sep_path(session_id):
+    """NAS가 뒤에서 다시 계산한 음정 (karaoke_sep, pitch_worker). 메인PC 것이 없으면 화면은 이것을"""
+    return os.path.join(DIR, f'{int(session_id)}.pitch.sep.json')
+
+
+def song_pitch_sep_path(song_id):
+    return os.path.join(DIR, f'song-{int(song_id)}.pitch.sep.json')
+
+
 def music_path(name):
     return os.path.join(MUSIC_DIR, name)
 
@@ -962,9 +971,11 @@ def pitch(song_id):
         cuts = _cuts(conn, g['session_id'])
     end = nxt['t'] if nxt and nxt['t'] is not None else g['duration']
     folder = g['kind'] == 'folder'
-    # 이 PC의 정밀 계산(목소리 분리 + RMVPE, karaoke_hq)이 있으면 그것, 없으면 NAS가 바로 한 계산
-    hq = karaoke_pitch.read(song_pitch_hq_path(g['id']) if folder else pitch_hq_path(g['session_id']))
-    data = hq if hq and hq.get('v') else karaoke_pitch.read(song_pitch_path(g['id']) if folder else pitch_path(g['session_id']))
+    # 메인PC의 정밀 계산(karaoke_hq) → NAS가 뒤에서 다시 한 계산(karaoke_sep) → NAS가 바로 한 빠른 계산 중 있는 것
+    num = g['id'] if folder else g['session_id']
+    hq = karaoke_pitch.read(song_pitch_hq_path(num) if folder else pitch_hq_path(num))
+    sep = karaoke_pitch.read(song_pitch_sep_path(num) if folder else pitch_sep_path(num))
+    data = next((d for d in (hq, sep) if d and d.get('v')), None) or karaoke_pitch.read(song_pitch_path(num) if folder else pitch_path(num))
     if not data:
         return {'state': 'wait' if karaoke_pitch.available() and _ffmpeg() else 'off'}
     step, v = data.get('step') or karaoke_pitch.STEP, data.get('v') or []
@@ -1129,7 +1140,7 @@ def _act(user, params):
             conn.execute("DELETE FROM karaoke_songs WHERE session_id = ?", (sid,))
             conn.execute("DELETE FROM karaoke_cuts WHERE session_id = ?", (sid,))
             conn.execute("DELETE FROM karaoke_sessions WHERE id = ?", (sid,))
-        for p in {audio_path(sid, 'aac'), audio_path(sid, 'm4a'), audio_path(sid, r['ext']), peaks_path(sid), pitch_path(sid), pitch_hq_path(sid),
+        for p in {audio_path(sid, 'aac'), audio_path(sid, 'm4a'), audio_path(sid, r['ext']), peaks_path(sid), pitch_path(sid), pitch_hq_path(sid), pitch_sep_path(sid),
                   part_path(r['client_id'])}:
             try:
                 os.remove(p)

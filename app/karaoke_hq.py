@@ -1,7 +1,8 @@
 """노래 음정 정밀 계산 — NAS 쪽 (계산은 이 PC의 tools/pitch_hq가 함: 목소리 분리 Demucs + RMVPE).
 
 - 왜: 노래방 녹음은 반주가 크게 들어가서 NAS의 빠른 계산(karaoke_pitch)은 반주 음을 목소리로 읽음. 정답 세트(8곡 × 30초)에서
-  빠른 계산 73% · 정밀 계산 97% (2026-12-22). 정밀 계산은 NAS(Celeron J3355, 메모리 1.8GB)에서 돌 수 없어 이 PC가 맡음
+  빠른 계산 73% · 정밀 계산 97% (2026-12-22). 정밀 계산은 NAS(Celeron J3355, 메모리 1.8GB)에서 돌 수 없어 이 PC가 맡음.
+  PC로 계산하기 전에는 NAS가 가벼운 모델로 계산한 것(karaoke_sep, {id}.pitch.sep.json)을 보임
 - 파일: output/karaoke/{녹음 id}.pitch.hq.json · song-{곡 id}.pitch.hq.json (폴더 곡)
   {'step': 0.05, 'ver': PC 계산 판, 'by': 'pc', 'v': [음 × 10 (MIDI), 0 = 음 없음, ...]} — 빠른 계산 파일과 같은 꼴
   빠른 계산 파일과 이름이 달라 NAS가 판을 올려 다시 계산해도 덮어쓰지 않음. 화면(karaoke.pitch)은 이 파일이 있으면 이것을
@@ -28,7 +29,7 @@ MIDI_MAX = 1300          # 음 × 10 (도9 넘으면 잘못 온 것)
 EXTRA = 400              # 녹음 길이보다 이만큼(20초) 넘게 길면 잘못 온 것
 
 
-def _source(kind, num):
+def source(kind, num):
     """(파일 경로, 길이 초, 이름) 또는 None"""
     with _db() as conn:
         if kind == 'song':
@@ -58,7 +59,7 @@ def todo(ver):
         data = karaoke_pitch.read(hq_path(kind, num))
         if data and data.get('ver') == ver:
             continue
-        src = _source(kind, num)
+        src = source(kind, num)
         if src and os.path.isfile(src[0]):
             out.append({'kind': kind, 'id': num, 'duration': src[1], 'name': src[2]})
     return out
@@ -66,7 +67,7 @@ def todo(ver):
 
 def check(kind, num, data):
     """올라온 결과를 검사해서 저장할 dict로 (잘못되면 ValueError)"""
-    src = _source(kind, num)
+    src = source(kind, num)
     if not src:
         raise ValueError(f'없는 {kind} {num}')
     if not isinstance(data, dict) or data.get('step') != STEP or not isinstance(data.get('ver'), int):
@@ -93,7 +94,7 @@ def main(argv):
     if cmd in ('cat', 'put') and len(argv) == 3 and argv[1] in ('session', 'song') and argv[2].isdigit():
         kind, num = argv[1], int(argv[2])
         if cmd == 'cat':
-            src = _source(kind, num)
+            src = source(kind, num)
             if not src or not os.path.isfile(src[0]):
                 print(f'없는 파일: {kind} {num}', file=sys.stderr)
                 return 1
