@@ -464,6 +464,20 @@ def _create_schema(conn):
             original    TEXT NOT NULL DEFAULT '',   -- 알림에서 읽은 원래 가게 이름 (설정 > 가게 이름의 제목)
             created_at  TEXT NOT NULL
         );
+        -- 상대방에게 보내기 규칙 (설정 > 상대방에게 보내기, 대기함 ↪의 '이런 알림은 앞으로 늘 보내기'): 내 휴대폰으로 온 결제 알림 글에
+        -- words(JSON 낱말 목록)가 모두 있으면 mode대로: mine 나만(가족카드 이름 알아보기도 하지 않음) · forward 바로 보내기(to_id 대기함으로만) ·
+        -- share 같이 보내기(두 사람 대기함에 다, 먼저 확정한 쪽만 기록). 사람마다 따로
+        CREATE TABLE IF NOT EXISTS ledger_send_rules (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id     INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            words       TEXT NOT NULL,
+            mode        TEXT NOT NULL,
+            to_id       INTEGER REFERENCES ledger_users(id) ON DELETE CASCADE,
+            sample      TEXT NOT NULL DEFAULT '',   -- 규칙을 만든 본보기 알림 글 (다시 고칠 때)
+            hits        INTEGER NOT NULL DEFAULT 0,
+            last_hit    TEXT,
+            created_at  TEXT NOT NULL
+        );
         DROP TABLE IF EXISTS ledger_ai_guess;
         -- 알림 읽는 법 (설정 > 알림 읽는 법): 카드사 알림 형식을 사람이 정함. 기본 읽기(ledger_parse.py)보다 먼저 (모두 함께 씀).
         -- template: 본보기 알림에서 금액 등을 {금액}·{가게}·{날짜}·{시각}·{카드}·{*}로 바꾼 글, skip: 결제 알림이 아니라 넘김
@@ -1139,8 +1153,11 @@ def _add_missing_columns(conn):
     # 같은 결제 묶기 (ledger.py): source 보낸 곳(네이버페이·삼성카드 등), merged_into 묶인 알림이면 대표 알림 ID,
     # based_on 대표 알림의 내용(가게·카드·시각)을 가져온 묶인 알림 ID (NULL이면 대표 알림 자기 내용)
     # 다른 사람에게 보내기 (ledger.send_item): sent_by 받은 알림이면 보낸 사람 ID, sent_to 보내고 버린 알림이면 받은 사람 ID
+    # 같이 보내기 (ledger_send_rules share): pair_id 다른 사람 대기함에 같이 넣은 짝 결제(대표 알림) ID, 짝이 먼저 확정해 빠지면
+    # taken_by 확정한 사람 ID (버린 알림으로), taken_seen 그 사실을 대기함에서 봤는지
     for name, ddl in (('source', "TEXT NOT NULL DEFAULT ''"), ('merged_into', 'INTEGER'), ('based_on', 'INTEGER'),
-                      ('sent_by', 'INTEGER'), ('sent_to', 'INTEGER')):
+                      ('sent_by', 'INTEGER'), ('sent_to', 'INTEGER'), ('pair_id', 'INTEGER'), ('taken_by', 'INTEGER'),
+                      ('taken_seen', 'INTEGER NOT NULL DEFAULT 0')):
         if name not in inbox_cols:
             conn.execute(f"ALTER TABLE ledger_inbox ADD COLUMN {name} {ddl}")
             log_msg(f"[DB] ledger_inbox.{name} 컬럼 추가")

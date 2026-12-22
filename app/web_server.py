@@ -2055,6 +2055,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         elif pure_path == '/api/ledger/inbox':
             self._send_data(200, {'items': ledger.inbox(user), 'rules': ledger.rules(), 'names': ledger.merchant_names(), 'discarded': ledger.discarded(user), 'hook': ledger.hook_info(user),
                                   'parse_rules': ledger.parse_rules(), 'unread': ledger.unread(user), 'parse_settings': ledger.parse_settings(),
+                                  'send': ledger.send_rules(user),
                                   'hook_base': self._site_base() + self.LEDGER_HOOK_PREFIX, 'app': ledger_app.info()})
         elif pure_path == '/api/ledger/app':
             # 앱이 연결 주소 없이 가계부 로그인만으로 새 버전을 확인할 때
@@ -2508,6 +2509,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_ledger_rule(self):
         """가게 이름 규칙 {action: add|delete, pattern, category_id, id}, 기억한 가게 이름 지우기 {action: name_delete, key, name},
+        상대방에게 보내기 규칙 {action: send_save|send_delete|send_family|send_taken_seen} (내 것만, 답에 send),
         가게 이름 자동 추천 끄기·켜기 {action: name_off, key 또는 id, off} (로그인한 사람 누구나)"""
         user = self._ledger_user()
         if not user:
@@ -2552,6 +2554,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._ledger_reply(lambda: (ledger.reset_parse_settings(b.get('key')), self._parse_rules_reply(user))[1])
         elif action == 'unread_delete' and type(b.get('id')) is int:
             self._ledger_reply(lambda: (ledger.delete_unread(user, b['id']), self._parse_rules_reply(user))[1])
+        elif action == 'send_save' and (b.get('id') is None or type(b.get('id')) is int) and isinstance(b.get('sample', ''), str):
+            # 설정 > 상대방에게 보내기: 규칙 넣기·고치기 {id(고칠 때), words: [낱말], mode: mine|forward|share, to: 받을 사람 id, sample}
+            self._ledger_reply(lambda: {'saved': ledger.save_send_rule(user, b.get('id'), b.get('words'), b.get('mode'), b.get('to'),
+                                                                       b.get('sample') or ''), 'send': ledger.send_rules(user)})
+        elif action == 'send_delete' and type(b.get('id')) is int:
+            self._ledger_reply(lambda: (ledger.delete_send_rule(user, b['id']), {'send': ledger.send_rules(user)})[1])
+        elif action == 'send_family' and type(b.get('on')) is bool:
+            self._ledger_reply(lambda: (ledger.set_family_forward(user, b['on']), {'send': ledger.send_rules(user)})[1])
+        elif action == 'send_taken_seen':
+            self._ledger_reply(lambda: (ledger.seen_taken(user), {'send': ledger.send_rules(user)})[1])
         else:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
 

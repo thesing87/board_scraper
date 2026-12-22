@@ -9,6 +9,7 @@
 - 휴대폰 토큰·FCM 보내기는 duty_push.py의 것을 같이 씀
 - inbox_done: 확인 대기함에서 확정·버린 결제는 그 사람 휴대폰에 데이터 알림을 보내 금액 인식 알림을 지우게 함 (앱 1.53부터)
 - inbox_sent: 대기함의 결제를 다른 사람에게 보내면(ledger.send_item) 받은 사람 휴대폰에 '결제를 보냈어요' 알림
+- inbox_shared: 같이 보내기 규칙으로 결제를 두 사람 대기함에 넣으면 받은 사람 휴대폰에 '결제가 같이 왔어요' 알림
 """
 import json
 import threading
@@ -149,6 +150,21 @@ def inbox_sent(sender, to_id, item):
     tokens = _phones(to_id)
     if tokens:
         _fire([{**sent_message(sender, item), 'tokens': tokens, 'channel': CHANNEL, 'data': {'kind': 'ledger'}}], SENT_LABEL)
+
+
+def shared_message(sender, item):
+    """같이 보내기로 받은 사람에게 갈 알림 내용 ('가계부 · 기범님 결제가 같이 왔어요' / '12/22(화) 09:14 이마트 48,200원 · 하나카드' …)"""
+    amount = f"{'취소 ' if item.get('is_cancel') else ''}{item['amount']:,}원"
+    head = ' '.join(x for x in (_day(item['used_on']), item.get('used_time') or '', item.get('merchant') or '가게 이름 없음', amount) if x)
+    card = f" · {item['card']}" if item.get('card') else ''
+    return {'title': f"가계부 · {sender}님 결제가 같이 왔어요", 'body': f"{head}{card}\n둘 중 먼저 확정한 사람 것으로 적어요"}
+
+
+def inbox_shared(sender, to_id, item):
+    """같이 보내기 규칙으로 대기함에 같이 넣은 결제: 받은 사람(to_id)의 휴대폰 모두에 (가계부 알림 채널, 누르면 가계부)"""
+    tokens = _phones(to_id)
+    if tokens:
+        _fire([{**shared_message(sender, item), 'tokens': tokens, 'channel': CHANNEL, 'data': {'kind': 'ledger'}}], SENT_LABEL)
 
 
 def forwarded_message(to_name, item):
