@@ -2745,7 +2745,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                   discounts: {혜택 이름: 받은 할인 · null 지우고 알림대로}}
         · 통장별 카드값 (card_bills.py): bank_add {name, color} · bank_edit {id, name, color} · bank_delete {id}
           · bill {id, month: 결제 달 YYYY-MM, amount: 청구 금액 직접 넣기 · null 지우고 알림대로}
-          · bill_candidates {id, all} → {bill, items: 고를 지난 알림} · bill_pick {id, kind: unread·pay·bill, ref, amount?} · bill_unpick {id}}"""
+          · bill_candidates {id, all} → {bill, items: 고를 지난 알림} · bill_pick {id, kind: unread·pay·bill, ref, amount?} · bill_unpick {id}
+          · 청구서 알림 규칙: bill_rule_samples → {items: 본보기로 고를 최근 알림} · bill_rule_test {words, amount_nth, card_id} → {total, hits, samples}
+            · bill_rule_save {id?: 고칠 규칙, words, amount_nth, card_id: null 알림 속 카드 이름대로, sample} → {id, moved}
+            · bill_rule_delete {id} · bill_builtin {on: 기본 낱말로도 알아보기}}"""
         user = self._ledger_user()
         if not user:
             return
@@ -2767,6 +2770,11 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             'bill_candidates': lambda: card_bills.candidates(user, b.get('id'), b.get('all') is True),
             'bill_pick': lambda: card_bills.pick(user, b.get('id'), b.get('kind'), b.get('ref'), b.get('amount')),
             'bill_unpick': lambda: card_bills.unpick(user, b.get('id')),
+            'bill_rule_samples': lambda: card_bills.rule_samples(user),
+            'bill_rule_test': lambda: card_bills.test_rule(user, b),
+            'bill_rule_save': lambda: card_bills.save_rule(user, b.get('id'), b),
+            'bill_rule_delete': lambda: card_bills.delete_rule(user, b.get('id')),
+            'bill_builtin': lambda: card_bills.set_builtin(user, b.get('on')),
         }
         fn = handlers.get(action)
         if not fn:

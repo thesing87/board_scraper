@@ -850,6 +850,25 @@ def _create_schema(conn):
             set_at  TEXT NOT NULL,
             PRIMARY KEY (card_id, month)
         );
+        -- 청구서 알림 규칙 (카드 설정 > 청구서 알림 알아보기, card_bills.py): words(JSON 낱말들)가 모두 든 알림을 청구서로.
+        -- amount_nth: 글 속 몇 번째 'N원'을 청구 금액으로 (0이면 '결제예정금액' 같은 이름 뒤, 없으면 첫 금액),
+        -- card_id: 그 카드의 청구서로 (NULL이면 알림 속 카드 이름대로). 기본 낱말(ledger_parse.parse_bill)보다 먼저
+        CREATE TABLE IF NOT EXISTS card_bill_rules (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id     INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            words       TEXT NOT NULL,
+            amount_nth  INTEGER NOT NULL DEFAULT 0,
+            card_id     INTEGER REFERENCES cards(id) ON DELETE SET NULL,
+            sample      TEXT NOT NULL DEFAULT '',
+            hits        INTEGER NOT NULL DEFAULT 0,
+            last_hit    TEXT,
+            created_at  TEXT NOT NULL
+        );
+        -- 청구서 알림을 기본 낱말로도 알아볼지 (없으면 켬)
+        CREATE TABLE IF NOT EXISTS card_bill_prefs (
+            user_id  INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
+            builtin  INTEGER NOT NULL DEFAULT 1
+        );
         -- 카드 탭 설정 (사람마다): 결제 알림에 실적 한 줄 · 실적 채움 알림 · 홈 카드
         CREATE TABLE IF NOT EXISTS card_settings (
             user_id  INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
