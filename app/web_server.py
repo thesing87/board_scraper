@@ -256,6 +256,8 @@ STATIC_FILES = {
     '/karaoke.js': ('karaoke.js', 'application/javascript; charset=utf-8'),
     '/karaoke.css': ('karaoke.css', 'text/css; charset=utf-8'),
     '/karaoke-live.js': ('karaoke-live.js', 'application/javascript; charset=utf-8'),
+    # 음정 연습에서 들려주는 피아노 소리 (단3도마다 하나, 파#2~도6)
+    **{f'/piano/{m}.mp3': (f'piano/{m}.mp3', 'audio/mpeg') for m in range(42, 85, 3)},
     # 오늘의 밈 (디시 실베·싱갤 개념글 제목에서 갑자기 많이 나온 말, 누구나)
     '/memes/': ('memes.html', 'text/html; charset=utf-8'),
     '/memes.js': ('memes.js', 'application/javascript; charset=utf-8'),

@@ -1,6 +1,7 @@
 """노래 '음정 연습' 화면: 크롬의 가짜 마이크에 아는 음을 내는 녹음을 꽂고
 · 목록의 '음정 연습' → 마이크가 켜지고 지금 음(라3 정확 / 도4 +30 조금 높아요 / 쉬는 중)
 · 그래프에 선 · 목표 음 맞추기(라3): 낸 시간·정확한 비율·흔들림이 쌓이고, 다른 음은 반음 몇 개 높다고
+· 목표 음을 누르면 피아노 소리, 울리는 동안은 내 노래로 안 셈
 · 최고음: 이번 연습 최고 · 내 최고 기록(남음, 넘으면 '새 기록', 지우기)
 · 건반·옥타브 넘기기 · 뒤로 가면 마이크가 꺼짐 · 휴대폰 폭 넘침 없음"""
 import os, sys
@@ -136,8 +137,12 @@ try:
     d.find_element('id', 'pr-s-reset').click()
     assert float(txt('pr-s-time').rstrip('초')) < 0.3
     # 건반: 미 누르면 목표 미3, 옥타브 위로 → 미4 (그때 미4는 정확)
+    assert vis('pr-credit') and 'Alexander Holm' in txt('pr-credit')   # 피아노 녹음 만든 사람 (사용 조건)
     d.find_element('css selector', '#pr-kb [data-m="52"]').click()
     assert txt('pr-tname') == '미3'
+    wait(lambda: js("return performance.getEntriesByType('resource').some(r => r.name.endsWith('/piano/51.mp3') && r.responseStatus === 200)"))
+    time.sleep(1.5)   # 피아노 소리가 울리는 동안(2초)과 바로 뒤에는 마이크 소리를 내 노래로 안 셈
+    assert txt('pr-s-time') == '0.0초', txt('pr-s-time')
     d.find_element('id', 'pr-oct-up').click()
     assert txt('pr-tname') == '미4' and js("return localStorage.getItem('karaokePrTarget')") == '64'
     seen = watch(8)
