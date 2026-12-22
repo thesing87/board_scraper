@@ -1184,6 +1184,7 @@ def receive_hook_detail(key, text, app=''):
     from ledger_parse import parse, parse_discount, parse_bill, matching_rule
     if not key or len(key) > 100:
         return None
+    shared = None
     with _db() as conn, conn:
         row = conn.execute("""SELECT k.user_id FROM ledger_hook_keys k JOIN ledger_users u ON u.id = k.user_id
                               WHERE k.key_hash = ? AND u.status = 'approved'""", (_token_hash(key),)).fetchone()
@@ -1219,7 +1220,18 @@ def receive_hook_detail(key, text, app=''):
             source, is_pay = _source(text, parsed, app)
             if not parsed['card'] and not is_pay and _card_of_source(source):
                 parsed['card'] = _card_of_source(source)    # 글에 카드 이름이 없는 카드사 앱 알림 ('(결제) 39,500원 …'): 보낸 앱 이름이 카드
-            owner = _notice_owner(conn, user_id, text)
+            # 상대방에게 보내기 규칙 (내가 정한 낱말): 나만 · 바로 보내기 · 같이 보내기. 규칙이 없으면 가족카드 이름 알아보기
+            send_rule = _send_rule(conn, user_id, text)
+            if send_rule:
+                conn.execute("UPDATE ledger_send_rules SET hits = hits + 1, last_hit = ? WHERE id = ?", (now, send_rule['id']))
+            mode = send_rule['mode'] if send_rule else ''
+            if mode == 'forward':
+                owner = send_rule['to']
+            elif mode or _family_off(conn, user_id):
+                owner = None
+            else:
+                owner = _notice_owner(conn, user_id, text)
+            share_to = send_rule['to'] if mode == 'share' else None
             head = None if owner else _merge_target(conn, user_id, parsed, source, now)
             if owner:
                 forwarded = _forward_notice(conn, user_id, owner, text, parsed, source, now)
@@ -1238,6 +1250,8 @@ def receive_hook_detail(key, text, app=''):
             else:
                 notice_id = _store_notice(conn, user_id, text, parsed, source)
                 result = 'saved'
+            if share_to:
+                shared = _share_notice(conn, user_id, share_to, text, parsed, source, now, notice_id)
         item = None
         if result in ('saved', 'merged'):
             row = conn.execute("SELECT i.*, c.name AS cat_name FROM ledger_inbox i LEFT JOIN ledger_categories c ON c.id = i.category_id "
@@ -1252,6 +1266,10 @@ def receive_hook_detail(key, text, app=''):
         conn.execute("UPDATE ledger_hook_keys SET last_used = ?, last_status = ? WHERE user_id = ?", (now, result, user_id))
         if item:
             cards.sync_user(conn, user_id)
+        if shared:
+            cards.sync_user(conn, shared['user_id'])
+            me_row = conn.execute("SELECT name FROM ledger_users WHERE id = ?", (user_id,)).fetchone()
+            me_name = me_row['name'] if me_row else '?'
         if result == 'sent':
             cards.sync_user(conn, user_id)
             cards.sync_user(conn, owner['id'])
@@ -1263,6 +1281,13 @@ def receive_hook_detail(key, text, app=''):
             import ledger_push
             ledger_push.inbox_sent(me['name'] if me else '?', owner['id'], forwarded)
             ledger_push.inbox_forwarded(owner['name'], user_id, forwarded)
+        except Exception:
+            pass
+    if shared:
+        # 같이 보내기: 받은 사람에게 '결제가 같이 왔어요' (나에게는 평소처럼 금액 인식 알림)
+        try:
+            import ledger_push
+            ledger_push.inbox_shared(me_name, shared['user_id'], shared)
         except Exception:
             pass
     if discount_id:
@@ -1305,6 +1330,187 @@ def _forward_notice(conn, user_id, to, text, parsed, source, now):
     if head:
         return None
     return dict(conn.execute("SELECT * FROM ledger_inbox WHERE id = ?", (theirs,)).fetchone())
+
+
+# ---------- 상대방에게 보내기 규칙 (설정 > 상대방에게 보내기): 내 휴대폰으로 온 결제 알림 글에 고른 낱말이 모두 있으면 ----------
+# mine 나만 (가족카드 이름 알아보기도 하지 않음) · forward 바로 보내기 (상대방 대기함으로만, 내 것은 보낸 버린 알림) ·
+# share 같이 보내기 (두 사람 대기함에 다 넣고 pair_id로 짝지음. 먼저 확정한 사람 것만 기록되고 짝은 버린 알림으로, taken_by)
+# 낱말은 띄어쓰기·대소문자를 무시하고 찾음. 여러 규칙이 맞으면 낱말이 많은 것(더 좁은 것) → 나중에 만든 것
+SEND_MODES = ('mine', 'forward', 'share')
+SEND_WORDS_MAX = 6
+SEND_WORD_MAX = 40
+SEND_RULES_MAX = 50
+SEND_RECENT_DAYS = 30
+SEND_RECENT_MAX = 60
+FAMILY_OFF_META = 'ledger_family_off:'
+
+
+def _send_norm(text):
+    return ''.join(str(text or '').split()).casefold()
+
+
+def _send_people(conn, user_id):
+    """보낼 수 있는 사람 (가계부를 쓰는 허락받은 사람, 나 빼고) {id: name}"""
+    return {r['id']: r['name'] for r in conn.execute(
+        f"SELECT id, name FROM ledger_users u WHERE status = 'approved' AND id != ? AND {accounts.has_feature_sql('u', 'ledger')} ORDER BY id",
+        (user_id,))}
+
+
+def _send_rule(conn, user_id, text):
+    """이 알림 글에 맞는 내 보내기 규칙 {id, mode, to: {id, name} 또는 None}. 받을 사람이 없어졌으면 그 규칙은 건너뜀"""
+    norm = _send_norm(text)
+    people = None
+    rows = conn.execute("SELECT * FROM ledger_send_rules WHERE user_id = ? ORDER BY id DESC", (user_id,)).fetchall()
+    hits = []
+    for r in rows:
+        words = [_send_norm(w) for w in json.loads(r['words'] or '[]')]
+        if words and all(w and w in norm for w in words):
+            hits.append((len(words), r))
+    for _, r in sorted(hits, key=lambda h: -h[0]):
+        if r['mode'] == 'mine':
+            return {'id': r['id'], 'mode': 'mine', 'to': None}
+        people = _send_people(conn, user_id) if people is None else people
+        if r['to_id'] in people:
+            return {'id': r['id'], 'mode': r['mode'], 'to': {'id': r['to_id'], 'name': people[r['to_id']]}}
+    return None
+
+
+def _family_off(conn, user_id):
+    return _get_meta(conn, FAMILY_OFF_META + str(user_id)) == '1'
+
+
+def _share_notice(conn, user_id, to, text, parsed, source, now, my_id):
+    """같이 보내기: 내 대기함의 결제(my_id, 대표 알림 또는 묶인 알림)와 같은 것을 to의 대기함에도 (sent_by = 나).
+    같은 결제의 다른 곳 알림을 이미 같이 보냈으면 그 결제에 묶음. 새로 넣었으면 받은 사람 쪽 결제(dict), 묶었으면 None"""
+    mine = conn.execute("SELECT * FROM ledger_inbox WHERE id = ?", (my_id,)).fetchone()
+    my_head = mine['merged_into'] or mine['id']
+    head = _merge_target(conn, to['id'], parsed, source, now, sent_by=user_id)
+    theirs = _store_notice(conn, to['id'], text, parsed, source, head['id'] if head else None)
+    conn.execute("UPDATE ledger_inbox SET sent_by = ? WHERE id = ?", (user_id, theirs))
+    if head:
+        return None
+    conn.execute("UPDATE ledger_inbox SET pair_id = ? WHERE id = ?", (my_head, theirs))
+    conn.execute("UPDATE ledger_inbox SET pair_id = ? WHERE id = ?", (theirs, my_head))
+    return dict(conn.execute("SELECT * FROM ledger_inbox WHERE id = ?", (theirs,)).fetchone())
+
+
+def _take_pair(conn, row, taken):
+    """확정한 결제(row)의 같이 받은 짝이 아직 대기 중이면 짝 대기함에서 뺌 (버린 알림으로, taken_by = 확정한 사람).
+    taken: [(짝 주인 id, 뺀 알림 id들)]에 더함 (확정이 끝난 뒤 짝 휴대폰의 금액 인식 알림을 지우게)"""
+    if not row['pair_id']:
+        return
+    pair = conn.execute("SELECT * FROM ledger_inbox WHERE id = ? AND discarded_at IS NULL AND merged_into IS NULL", (row['pair_id'],)).fetchone()
+    if not pair or pair['user_id'] == row['user_id']:
+        return
+    ids = _group_ids(conn, pair['id'])
+    conn.execute("UPDATE ledger_inbox SET discarded_at = ?, taken_by = ?, taken_seen = 0, pair_id = NULL WHERE id = ? OR merged_into = ?",
+                 (_now(), row['user_id'], pair['id'], pair['id']))
+    cards.sync_user(conn, pair['user_id'])
+    if taken is not None:
+        taken.append((pair['user_id'], ids))
+
+
+def _pair_name(conn, row, names):
+    """같이 받은 짝이 아직 대기 중이면 짝 주인 이름"""
+    if not row['pair_id']:
+        return None
+    pair = conn.execute("SELECT user_id FROM ledger_inbox WHERE id = ? AND discarded_at IS NULL AND merged_into IS NULL",
+                        (row['pair_id'],)).fetchone()
+    return names.get(pair['user_id'], '알 수 없음') if pair and pair['user_id'] != row['user_id'] else None
+
+
+def send_rules(user):
+    """설정 > 상대방에게 보내기: {rules: [{id, words, mode, to, to_name, sample, hits, last_hit}], family: 가족카드 이름 알아보기 켜짐,
+    people: [{id, name}] 보낼 수 있는 사람, recent: 최근 SEND_RECENT_DAYS일 내 결제 알림 글 [{raw, source, at, amount, merchant}] (본보기 고르기·맞는 수),
+    taken: 짝이 먼저 확정해 내 대기함에서 뺀 결제 중 아직 못 본 것 [{id, amount, merchant, used_on, by}]}"""
+    with _db() as conn:
+        people = _send_people(conn, user['id'])
+        names = _user_names(conn)
+        rules = [{'id': r['id'], 'words': json.loads(r['words'] or '[]'), 'mode': r['mode'], 'to': r['to_id'],
+                  'to_name': names.get(r['to_id']) if r['to_id'] is not None else None, 'sample': r['sample'],
+                  'hits': r['hits'], 'last_hit': r['last_hit']}
+                 for r in conn.execute("SELECT * FROM ledger_send_rules WHERE user_id = ? ORDER BY id", (user['id'],))]
+        since = conn.execute("SELECT datetime(?, ?)", (_now(), f'-{SEND_RECENT_DAYS} days')).fetchone()[0]
+        recent, seen = [], set()
+        rows = conn.execute("""SELECT raw, source, created_at AS at, amount, merchant FROM ledger_inbox
+                               WHERE user_id = ? AND sent_by IS NULL AND created_at >= ?
+                               UNION ALL
+                               SELECT n.raw, n.source, n.received_at AS at, e.amount, n.merchant FROM ledger_entry_notices n
+                               JOIN ledger_entries e ON e.id = n.entry_id WHERE e.user_id = ? AND n.received_at >= ?
+                               ORDER BY at DESC""", (user['id'], since, user['id'], since)).fetchall()
+        for r in rows:
+            if r['raw'] in seen or len(recent) >= SEND_RECENT_MAX:
+                continue
+            seen.add(r['raw'])
+            recent.append({'raw': r['raw'], 'source': r['source'] or '', 'at': r['at'], 'amount': r['amount'], 'merchant': r['merchant'] or ''})
+        taken = [{'id': r['id'], 'amount': r['amount'], 'merchant': r['merchant'], 'used_on': r['used_on'],
+                  'by': names.get(r['taken_by'], '알 수 없음')}
+                 for r in conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND taken_by IS NOT NULL AND taken_seen = 0
+                                          AND merged_into IS NULL AND discarded_at >= datetime(?, '-3 days') ORDER BY discarded_at DESC""",
+                                       (user['id'], _now()))]
+        return {'rules': rules, 'family': not _family_off(conn, user['id']),
+                'people': [{'id': i, 'name': n} for i, n in people.items()], 'recent': recent, 'taken': taken}
+
+
+def save_send_rule(user, rule_id, words, mode, to_id, sample=''):
+    """보내기 규칙 넣기·고치기 (rule_id가 있으면 고치기). words: 알림 글에서 고른 낱말 목록"""
+    if mode not in SEND_MODES:
+        raise LedgerError('보내는 방식을 골라 주세요.')
+    if not isinstance(words, list) or not all(isinstance(w, str) for w in words):
+        raise LedgerError('낱말을 골라 주세요.')
+    clean = []
+    for w in words:
+        w = ' '.join(w.split())[:SEND_WORD_MAX]
+        if _send_norm(w) and w not in clean:
+            clean.append(w)
+    if not clean:
+        raise LedgerError('알림을 알아볼 낱말을 하나 이상 골라 주세요.')
+    if len(clean) > SEND_WORDS_MAX:
+        raise LedgerError(f'낱말은 {SEND_WORDS_MAX}개까지 고를 수 있어요.')
+    if len(''.join(_send_norm(w) for w in clean)) < 2:
+        raise LedgerError('낱말을 두 글자 이상 골라 주세요.')
+    sample = str(sample or '')[:500]
+    with _db() as conn, conn:
+        if mode == 'mine':
+            to_id = None
+        else:
+            people = _send_people(conn, user['id'])
+            if type(to_id) is not int or to_id not in people:
+                raise LedgerError('받을 사람을 골라 주세요.')
+        if rule_id is not None:
+            row = conn.execute("SELECT id FROM ledger_send_rules WHERE id = ? AND user_id = ?", (rule_id, user['id'])).fetchone()
+            if not row:
+                raise LedgerError('없는 규칙이에요.')
+            conn.execute("UPDATE ledger_send_rules SET words = ?, mode = ?, to_id = ?, sample = CASE WHEN ? = '' THEN sample ELSE ? END WHERE id = ?",
+                         (json.dumps(clean, ensure_ascii=False), mode, to_id, sample, sample, rule_id))
+            return rule_id
+        if conn.execute("SELECT COUNT(*) FROM ledger_send_rules WHERE user_id = ?", (user['id'],)).fetchone()[0] >= SEND_RULES_MAX:
+            raise LedgerError(f'규칙은 {SEND_RULES_MAX}개까지 만들 수 있어요.')
+        same = conn.execute("SELECT id FROM ledger_send_rules WHERE user_id = ? AND words = ?",
+                            (user['id'], json.dumps(clean, ensure_ascii=False))).fetchone()
+        if same:
+            conn.execute("UPDATE ledger_send_rules SET mode = ?, to_id = ? WHERE id = ?", (mode, to_id, same['id']))
+            return same['id']
+        return conn.execute("INSERT INTO ledger_send_rules(user_id, words, mode, to_id, sample, created_at) VALUES(?, ?, ?, ?, ?, ?)",
+                            (user['id'], json.dumps(clean, ensure_ascii=False), mode, to_id, sample, _now())).lastrowid
+
+
+def delete_send_rule(user, rule_id):
+    with _db() as conn, conn:
+        if not conn.execute("DELETE FROM ledger_send_rules WHERE id = ? AND user_id = ?", (rule_id, user['id'])).rowcount:
+            raise LedgerError('없는 규칙이에요.')
+
+
+def set_family_forward(user, on):
+    """가족카드 알림을 이름으로 알아보고 바로 보내기 켜기·끄기 (내 휴대폰으로 온 알림만)"""
+    with _db() as conn, conn:
+        _set_meta(conn, FAMILY_OFF_META + str(user['id']), '0' if on else '1')
+
+
+def seen_taken(user):
+    """'○○님이 확정해서 뺐어요' 줄을 봤음"""
+    with _db() as conn, conn:
+        conn.execute("UPDATE ledger_inbox SET taken_seen = 1 WHERE user_id = ? AND taken_by IS NOT NULL", (user['id'],))
 
 
 def _store_discount(conn, user_id, text, d, app_name, now):
@@ -1737,6 +1943,7 @@ def inbox(user):
             ruled = matching_rule(base_raw)
             item['parse_rule'] = ruled['id'] if ruled else None     # 이 알림을 읽은 사용자 형식 ('이 알림 읽는 법 고치기')
             item['sent_by'] = names.get(r['sent_by'], '알 수 없음') if r['sent_by'] is not None else None
+            item['shared'] = _pair_name(conn, r, names)     # 같이 받은 결제: 짝 대기함 주인 이름 (먼저 확정한 쪽만 기록)
             if item['cancel']:
                 item['match'] = _cancel_match(conn, r)
             item['suggest'] = _suggest(history, r)
@@ -1797,7 +2004,7 @@ def _notice_installments(raws):
     return max([installment_months(t) for t in raws] or [1])
 
 
-def _confirm_row(conn, row, history=None):
+def _confirm_row(conn, row, history=None, taken=None):
     if row['is_cancel']:
         match = _cancel_match(conn, row)
         if match:
@@ -1833,6 +2040,7 @@ def _confirm_row(conn, row, history=None):
                           own['card'] or '', own['used_on'] or row['used_on'], own['time'] or '', row['id']))
         # 고친 이름(또는 바꾼 적 있는 가게의 원래 이름)으로 확정한 횟수·분류: 다음 알림에 가장 많이 쓴 것을 미리 넣음
         _remember_name(conn, _original_merchant(conn, row), memo[:MEMO_MAX], category_id, confirmed=True, skip_id=row['id'])
+    _take_pair(conn, row, taken)    # 같이 받은 결제면 짝 대기함에서 뺌 (가계부에 한 번만)
     ids = _group_ids(conn, row['id'])
     cards.sync_user(conn, row['user_id'])    # 카드 결제는 확정한 뒤에도 남김 (대기함에서 지우기 전에 마지막 내용으로)
     conn.execute("DELETE FROM ledger_inbox WHERE id = ? OR merged_into = ?", (row['id'], row['id']))
@@ -1855,24 +2063,29 @@ def _inbox_done(user_id, ids):
 
 def confirm_item(user, item_id):
     """확정: 결제는 기록으로(메모는 가게 이름), 취소는 맞는 기록을 지움"""
+    taken = []
     with _db() as conn, conn:
-        ids = _confirm_row(conn, _own_item(conn, user, item_id))
+        ids = _confirm_row(conn, _own_item(conn, user, item_id), taken=taken)
     _inbox_done(user['id'], ids)
+    for uid, pair_ids in taken:
+        _inbox_done(uid, pair_ids)
 
 
 def confirm_all(user):
     """분류가 정해진(지난 기록의 추천 포함) 결제와 지울 기록을 찾은 취소를 한꺼번에 확정. 확정한 수.
     추천은 확정을 시작할 때의 기록으로 (이번에 확정한 것이 뒤의 추천을 바꾸지 않게)"""
-    done, ids = 0, []
+    done, ids, taken = 0, [], []
     with _db() as conn, conn:
         history = _history_map(conn)
         for row in conn.execute("SELECT * FROM ledger_inbox WHERE user_id = ? AND discarded_at IS NULL AND merged_into IS NULL",
                                 (user['id'],)).fetchall():
             if (row['is_cancel'] and _cancel_match(conn, row)) or (not row['is_cancel'] and (row['category_id'] is not None
                                                                                            or _suggest(history, row))):
-                ids += _confirm_row(conn, row, history)
+                ids += _confirm_row(conn, row, history, taken)
                 done += 1
     _inbox_done(user['id'], ids)
+    for uid, pair_ids in taken:
+        _inbox_done(uid, pair_ids)
     return done
 
 
@@ -1893,7 +2106,8 @@ def restore_item(user, item_id):
     """버린 알림을 대기함으로 되살림 (묶인 알림도 함께)"""
     with _db() as conn, conn:
         _own_item(conn, user, item_id, discarded=True)
-        conn.execute("UPDATE ledger_inbox SET discarded_at = NULL, sent_to = NULL WHERE id = ? OR merged_into = ?", (item_id, item_id))
+        conn.execute("UPDATE ledger_inbox SET discarded_at = NULL, sent_to = NULL, taken_by = NULL WHERE id = ? OR merged_into = ?",
+                     (item_id, item_id))
         cards.sync_user(conn, user['id'])
 
 
@@ -1916,6 +2130,9 @@ def send_item(user, item_id, to_id):
                           (to_id,)).fetchone()
         if not to or to['id'] == user['id']:
             raise LedgerError('보낼 사람을 골라 주세요.')
+        if row['pair_id'] and conn.execute("""SELECT 1 FROM ledger_inbox WHERE id = ? AND user_id = ? AND discarded_at IS NULL
+                                              AND merged_into IS NULL""", (row['pair_id'], to['id'])).fetchone():
+            raise LedgerError(f"{to['name']}님 대기함에 같이 받은 결제가 이미 있어요.")
         group = _group_sources(conn, row)
         ids = [g['id'] for g in group]
         new = {}
@@ -2031,14 +2248,15 @@ def discarded(user):
         conn.execute("DELETE FROM ledger_inbox WHERE discarded_at IS NOT NULL AND discarded_at < datetime(?, ?)",
                      (_now(), f'-{DISCARD_KEEP_DAYS} days'))
         names = _user_names(conn)
-        rows = conn.execute("""SELECT id, raw, amount, merchant, card, used_on, used_time, is_cancel, discarded_at, sent_to FROM ledger_inbox
+        rows = conn.execute("""SELECT id, raw, amount, merchant, card, used_on, used_time, is_cancel, discarded_at, sent_to, taken_by FROM ledger_inbox
                                WHERE user_id = ? AND discarded_at IS NOT NULL AND merged_into IS NULL
                                ORDER BY discarded_at DESC, id DESC LIMIT 100""",
                             (user['id'],)).fetchall()
     # raw: 받은 알림 글 (앱의 '이런 알림 안 받기'에서 낱말을 고를 때, 300자까지)
     return [{**{k: r[k] for k in ('id', 'amount', 'merchant', 'card', 'used_on', 'used_time', 'discarded_at')},
              'cancel': bool(r['is_cancel']), 'raw': (r['raw'] or '')[:300],
-             'sent_to': names.get(r['sent_to'], '알 수 없음') if r['sent_to'] is not None else None}
+             'sent_to': names.get(r['sent_to'], '알 수 없음') if r['sent_to'] is not None else None,
+             'taken_by': names.get(r['taken_by'], '알 수 없음') if r['taken_by'] is not None else None}
             for r in rows]
 
 

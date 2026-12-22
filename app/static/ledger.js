@@ -1696,6 +1696,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (status !== 200 || !ibAccept(seq)) return;
         st.inbox = data.items; st.rules = data.rules; st.names = data.names || []; st.hook = data.hook; st.hookBase = data.hook_base; st.discarded = data.discarded || [];
         st.parseRules = data.parse_rules || []; st.unread = data.unread || []; st.parseSettings = data.parse_settings || null;
+        if (data.send) st.send = data.send;
         renderApp(data.app);
         renderInbox(); renderAuto();
     }
@@ -1707,6 +1708,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (data.parse_rules) st.parseRules = data.parse_rules;
         if (data.unread) st.unread = data.unread;
         if (data.parse_settings) st.parseSettings = data.parse_settings;
+        if (data.send) st.send = data.send;
         renderInbox(); renderAuto();
     }
     const expenseCats = () => (st.data ? st.data.categories.filter(c => c.kind !== 'income') : []);
@@ -1733,7 +1735,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const canIgnore = appCanIgnore();
         $('trash-list').innerHTML = list.map(x => `
             <div class="tr"><div class="m"><b>${x.cancel ? '취소 ' : ''}${won(x.amount)}</b> ${esc(x.merchant || '가게 이름 없음')}
-                <small>${+x.used_on.slice(5, 7)}/${+x.used_on.slice(8)} ${esc(x.used_time)} · ${esc(x.card || '카드')} · ${ago(x.discarded_at)} ${x.sent_to ? `${esc(x.sent_to)}님에게 보냄` : '버림'}</small></div>
+                <small>${+x.used_on.slice(5, 7)}/${+x.used_on.slice(8)} ${esc(x.used_time)} · ${esc(x.card || '카드')} · ${ago(x.discarded_at)} ${x.taken_by ? `${esc(x.taken_by)}님이 확정해서 뺌` : x.sent_to ? `${esc(x.sent_to)}님에게 보냄` : '버림'}</small></div>
                 <span class="bt">${canIgnore && x.raw ? `<button type="button" data-ignore="${x.id}">이런 알림 안 받기</button>` : ''}
                 <button type="button" data-restore="${x.id}">되살리기</button></span></div>`).join('');
     }
@@ -1795,6 +1797,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (st.ibSend !== x.id) return '';
         return `<div class="ib-pick"><span class="q">누구에게 보낼까요?</span>
             ${sendTargets().map(m => `<button type="button" class="pp" data-ib-to="${m.id}">${esc(m.name)}</button>`).join('')}
+            <button type="button" class="pp rule" data-ib-rule>이런 알림은 늘 ›</button>
             <button type="button" class="pp cancel" data-ib-send-cancel>취소</button></div>`;
     }
     /** 보내기: 줄을 바로 숨기고 보냄 (고친 금액·가게·날짜도 함께). 거절되면 줄을 되돌림 */
@@ -1810,7 +1813,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         $('inbox-msg').classList.add('ok');
     }
     function renderInbox() {
-        renderTrash();
+        renderTrash(); renderTaken();
         const items = (st.inbox || []).filter(x => !ibGone.has(x.id));
         // 다시 그려도 그대로 둘 것: 저장 전인 칸 값(확정이 거절돼 다시 보일 때는 숨기기 전에 적어 둔 값), 새 분류 이름, 커서가 있던 칸
         const typed = {};
@@ -1849,7 +1852,8 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             // 금액이 비슷한(10%·1,000원 안) 반복 결제가 앞뒤 3일 안에 있음 (알림 이름이 달라도): 두 번 기록하지 않게 버리기 쉽게. 금액이 다르면 차이도
             const rr = !x.cancel && x.recurring;
             const rpDiff = rr && rr.diff ? ` · ${won(Math.abs(rr.diff))} ${rr.diff > 0 ? '더 나옴' : '덜 나옴'}` : '';
-            const rp = (x.sent_by ? `<div class="ib-sent">↪ ${esc(x.sent_by)}님이 보낸 결제예요</div>` : '')
+            const rp = (x.shared ? `<div class="ib-sent">⇄ ${x.sent_by ? `${esc(x.sent_by)}님과 같이 받은 결제예요` : `${esc(x.shared)}님 대기함에도 있어요`} · 먼저 확정한 사람 것으로 적어요</div>`
+                : x.sent_by ? `<div class="ib-sent">↪ ${esc(x.sent_by)}님이 보낸 결제예요</div>` : '')
                 + (rr ? `<div class="ib-rp">🔁 ${md(rr.used_on)}에 '${esc(rr.memo || '반복 결제')}'(으)로 ${rr.done ? '이미 기록됨' : '기록될 예정'}${rpDiff} · 버려도 돼요</div>` : '')
                 + mergedLine(x);
             // 두 줄: 윗줄 가게 이름(넓게)·금액, 아랫줄 날짜·카드·분류와 오른쪽에 ↪ 보내기 · ✓ 확정 · ✕ 버리기
@@ -2068,6 +2072,13 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (e.target.closest('[data-ib-send-cancel]')) { st.ibSend = null; renderInbox(); return; }
         const to = e.target.closest('[data-ib-to]');
         if (to) { await sendIb(item, Number(to.dataset.ibTo)); return; }
+        // '이런 알림은 늘': 이 결제의 알림 글(대표 내용 알림)을 본보기로 설정 > 상대방에게 보내기의 규칙 만들기
+        if (e.target.closest('[data-ib-rule]')) {
+            const base = (item.notices || []).find(n => n.base);
+            st.ibSend = null; renderInbox();
+            openSettings('send'); srOpen(null, base ? base.raw : item.raw);
+            return;
+        }
         // 줄(가게·금액)을 누르면 펼치고 접기 (칸 값은 접기 전에 저장)
         if (e.target.closest('[data-ib-toggle]')) {
             if (st.ibOpen.has(id)) { await saveIbFields(id); st.ibOpen.delete(id); } else st.ibOpen.add(id);
@@ -2228,6 +2239,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
                 <button type="button" class="x" data-rule-del="${r.id}" aria-label="'${esc(r.pattern)}' 규칙 지우기">✕</button></div>`;
         }).join('') : '<p class="none">아직 없어요 · 확인할 결제에서 "○○는 늘 ○○"로도 만들어요</p>';
         renderNames();
+        renderSend();
         prRender();
     }
     // 설정 > 가게 이름: 대기함에서 고친 가게 이름을 가게(알림의 원래 이름)별로. 이름마다 분류·확정 횟수·✕, 제목 옆 '모두 지우기'
@@ -2279,6 +2291,168 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const { status, data } = await post('/api/ledger/rule', body);
         if (status !== 200) { $('names-msg').textContent = msgOf(data); return; }
         applyInbox(data); renderNames();
+    });
+
+    // ==========================================
+    // 설정 > 상대방에게 보내기: 내 휴대폰으로 온 결제 알림 글에 고른 낱말이 모두 있으면 나만 · 바로 보내기 · 같이 보내기 (서버 ledger.py).
+    // 규칙 목록(낱말 칩 · 방식 세 칸 · 받는 사람 · ✕)과 만들기 화면(최근 알림을 골라 낱말을 누름, '알림 읽는 법'처럼).
+    // 대기함 ↪의 '이런 알림은 늘'은 그 결제 알림 글을 본보기로 만들기 화면을 엶
+    // ==========================================
+    st.send = null; st.sr = null;
+    const SR_MODES = [['mine', '나만'], ['forward', '바로 보내기'], ['share', '같이 보내기']];
+    const SR_DESC = { mine: '내 대기함에만 (가족카드 이름 알아보기도 안 함)', forward: '님 대기함으로만, 나는 보낸 알림으로', share: '님과 두 사람 대기함에 다' };
+    const SR_RECENT_SHOWN = 6;
+    const srNorm = t => String(t || '').replace(/\s+/g, '').toLowerCase();
+    const srPeople = () => (st.send && st.send.people) || [];
+    const srName = id => (srPeople().find(p => p.id === id) || {}).name || '';
+    const srMatches = (words, raw) => { const n = srNorm(raw); return words.length > 0 && words.every(w => srNorm(w) && n.includes(srNorm(w))); };
+    const srDay = at => at ? `${+String(at).slice(5, 7)}/${+String(at).slice(8, 10)} ${String(at).slice(11, 16)}` : '';
+    function srSeg(mode, attr) {
+        return SR_MODES.map(([k, label]) => `<button type="button" role="radio" aria-checked="${mode === k}" class="${mode === k ? 'on' : ''}"
+            ${attr}="${k}"${k !== 'mine' && !srPeople().length ? ' disabled' : ''}>${label}</button>`).join('');
+    }
+    function renderSend() {
+        if (!$('sr-rules')) return;
+        const sd = st.send || { rules: [], people: [], recent: [], family: true };
+        $('row-send').textContent = sd.rules.length || '';
+        $('sr-family').checked = sd.family !== false;
+        $('sr-home').hidden = !!st.sr;
+        $('sr-edit').hidden = !st.sr;
+        $('sr-rules').innerHTML = sd.rules.length ? sd.rules.map(r => {
+            const toChips = r.mode !== 'mine' && srPeople().length > 1 ? `<div class="sr-to">받는 사람 ${srPeople().map(p => `<button type="button" class="pp${p.id === r.to ? ' on' : ''}"
+                data-sr-to="${r.id}:${p.id}" aria-pressed="${p.id === r.to}">${esc(p.name)}</button>`).join('')}</div>`
+                : r.mode !== 'mine' ? `<p class="sr-desc">${esc(r.to_name || '')}${SR_DESC[r.mode]}</p>` : `<p class="sr-desc">${SR_DESC.mine}</p>`;
+            return `<div class="sr-card" data-sr-rule="${r.id}">
+                <div class="sr-h"><span class="sr-words">${r.words.map(w => `<span class="sr-w">${esc(w)}</span>`).join('')}</span>
+                    <button type="button" class="link-btn" data-sr-edit="${r.id}">고치기</button>
+                    <button type="button" class="x" data-sr-del="${r.id}" aria-label="규칙 지우기">✕</button></div>
+                <div class="sr-seg" role="radiogroup" aria-label="보내는 방식">${srSeg(r.mode, 'data-sr-mode')}</div>
+                ${toChips}
+                <p class="sr-hits">${r.hits ? `지금까지 ${r.hits}번 맞음${r.last_hit ? ` · 마지막 ${srDay(r.last_hit)}` : ''}` : '아직 맞은 알림 없음'}</p></div>`;
+        }).join('') : '<div class="set-grp"><p class="none">아직 없어요 · 아래에서 알림을 골라 만들거나, 확인할 결제의 ↪에서 \'이런 알림은 늘\'로 만들어요</p></div>';
+        if (st.sr) srRenderEdit();
+    }
+    function srOpen(rule, sample) {
+        const recent = (st.send && st.send.recent) || [];
+        const raw = sample || (rule && rule.sample) || (recent[0] && recent[0].raw) || '';
+        st.sr = { id: rule ? rule.id : null, sample: '', tokens: [], sel: new Set(), extra: rule ? [...rule.words] : [], more: false,
+                  mode: rule ? rule.mode : (srPeople().length ? 'share' : 'mine'), to: rule && rule.to ? rule.to : (srPeople()[0] || {}).id || null };
+        srSetSample(raw);
+        $('sr-edit-msg').textContent = '';
+        renderSend(); window.scrollTo(0, 0);
+    }
+    function srClose() { st.sr = null; renderSend(); window.scrollTo(0, 0); }
+    function srSetSample(raw) {
+        const sr = st.sr;
+        const keep = [...sr.extra, ...[...sr.sel].map(i => sr.tokens[i] && sr.tokens[i].t).filter(Boolean)];
+        sr.sample = prText(raw);
+        sr.tokens = prTokens(sr.sample);
+        sr.sel = new Set();
+        sr.tokens.forEach((x, i) => { if (!x.sp && keep.includes(x.t)) sr.sel.add(i); });
+        sr.extra = keep.filter(w => !sr.tokens.some((x, i) => sr.sel.has(i) && x.t === w));
+    }
+    const srWords = () => [...st.sr.extra, ...[...st.sr.sel].sort((a, b) => a - b).map(i => st.sr.tokens[i].t)];
+    function srRenderEdit() {
+        const sr = st.sr, sd = st.send || { recent: [], people: [] };
+        let recent = sd.recent || [];
+        if (sr.sample && !recent.some(r => prText(r.raw) === sr.sample)) recent = [{ raw: sr.sample, source: '', at: '', amount: null, merchant: '' }, ...recent];
+        const shown = sr.more ? recent : recent.slice(0, SR_RECENT_SHOWN);
+        $('sr-pick').innerHTML = shown.length ? shown.map((r, i) => `<div class="pr-un${prText(r.raw) === sr.sample ? ' on' : ''}" data-sr-pick="${i}" role="button" tabindex="0">
+            <span class="src"><span>${esc(r.source || '알림')}${r.at ? ` · ${srDay(r.at)}` : ''}${r.amount != null ? ` · ${won(r.amount)}` : ''}${r.merchant ? ` · ${esc(r.merchant)}` : ''}</span></span>
+            <span class="raw">${esc(r.raw)}</span></div>`).join('')
+            + (!sr.more && recent.length > SR_RECENT_SHOWN ? `<button type="button" class="link-btn sr-more" data-sr-more>최근 알림 ${recent.length - SR_RECENT_SHOWN}개 더 보기</button>` : '')
+            : '<p class="none">최근 30일 동안 받은 결제 알림이 없어요</p>';
+        st.sr.shown = shown;
+        $('sr-tok').innerHTML = (sr.extra.length ? `<div class="sr-extra">${sr.extra.map((w, i) => `<button type="button" class="on" data-sr-extra="${i}" aria-pressed="true">${esc(w)} ✕</button>`).join('')}</div>` : '')
+            + (sr.tokens.length ? sr.tokens.map((x, i) => x.sp ? (x.nl ? '<span class="br"></span>' : '')
+                : `<button type="button" class="${sr.sel.has(i) ? 'on' : ''}" data-sr-tok="${i}" aria-pressed="${sr.sel.has(i)}">${esc(x.t)}</button>`).join('')
+                : '<p class="none">위에서 알림을 골라 주세요</p>');
+        const words = srWords();
+        const hit = (sd.recent || []).filter(r => srMatches(words, r.raw)).length;
+        $('sr-match').textContent = words.length ? `고른 낱말: ${words.join(' + ')} · 최근 알림 ${(sd.recent || []).length}개 중 ${hit}개가 맞아요` : '알림을 알아볼 낱말을 하나 이상 눌러 주세요';
+        $('sr-mode').innerHTML = srSeg(sr.mode, 'data-sr-emode');
+        const ppl = srPeople();
+        $('sr-to').innerHTML = sr.mode === 'mine' ? `<p class="sr-desc">${SR_DESC.mine}</p>`
+            : !ppl.length ? '<p class="sr-desc">함께 쓰는 사람이 없어 보낼 수 없어요</p>'
+            : `받는 사람 ${ppl.map(p => `<button type="button" class="pp${p.id === sr.to ? ' on' : ''}" data-sr-eto="${p.id}" aria-pressed="${p.id === sr.to}">${esc(p.name)}</button>`).join('')}
+                <span class="sr-desc">${sr.to ? esc(srName(sr.to)) + SR_DESC[sr.mode] : ''}</span>`;
+        $('sr-save').disabled = !words.length || (sr.mode !== 'mine' && !sr.to);
+    }
+    async function srPost(body, msgEl) {
+        msgEl.textContent = '';
+        const { status, data } = await post('/api/ledger/rule', body);
+        if (status !== 200) { msgEl.textContent = msgOf(data); return null; }
+        if (data.send) st.send = data.send;
+        return data;
+    }
+    $('sr-new').addEventListener('click', () => srOpen(null, ''));
+    $('sr-cancel').addEventListener('click', srClose);
+    $('sr-save').addEventListener('click', async () => {
+        const sr = st.sr;
+        if (!sr) return;
+        $('sr-save').disabled = true;
+        const data = await srPost({ action: 'send_save', id: sr.id, words: srWords(), mode: sr.mode, to: sr.mode === 'mine' ? null : sr.to, sample: sr.sample }, $('sr-edit-msg'));
+        if (!data) { srRenderEdit(); return; }
+        st.sr = null; renderSend(); window.scrollTo(0, 0);
+        $('sr-msg').textContent = '규칙을 저장했어요. 다음 알림부터 그대로 해요';
+        $('sr-msg').classList.add('ok');
+    });
+    $('sr-family').addEventListener('change', async e => {
+        e.target.disabled = true;
+        const data = await srPost({ action: 'send_family', on: e.target.checked }, $('sr-msg'));
+        e.target.disabled = false;
+        if (!data) e.target.checked = !e.target.checked;
+        renderSend();
+    });
+    $('sr-rules').addEventListener('click', async e => {
+        const card = e.target.closest('[data-sr-rule]');
+        const rule = card && ((st.send && st.send.rules) || []).find(r => r.id === Number(card.dataset.srRule));
+        if (!rule) return;
+        $('sr-msg').classList.remove('ok');
+        if (e.target.closest('[data-sr-edit]')) { srOpen(rule, rule.sample); return; }
+        if (e.target.closest('[data-sr-del]')) {
+            if (!window.confirm(`'${rule.words.join(' + ')}' 규칙을 지울까요?`)) return;
+            if (await srPost({ action: 'send_delete', id: rule.id }, $('sr-msg'))) renderSend();
+            return;
+        }
+        const m = e.target.closest('[data-sr-mode]'), t = e.target.closest('[data-sr-to]');
+        if (!m && !t) return;
+        const mode = m ? m.dataset.srMode : rule.mode;
+        const to = t ? Number(t.dataset.srTo.split(':')[1]) : (rule.to || (srPeople()[0] || {}).id || null);
+        if (mode === rule.mode && to === rule.to) return;
+        if (await srPost({ action: 'send_save', id: rule.id, words: rule.words, mode, to: mode === 'mine' ? null : to }, $('sr-msg'))) renderSend();
+    });
+    $('sr-edit').addEventListener('click', e => {
+        const sr = st.sr;
+        if (!sr) return;
+        const pick = e.target.closest('[data-sr-pick]');
+        if (pick) { const r = sr.shown[Number(pick.dataset.srPick)]; if (r) { srSetSample(r.raw); srRenderEdit(); } return; }
+        if (e.target.closest('[data-sr-more]')) { sr.more = true; srRenderEdit(); return; }
+        const tok = e.target.closest('[data-sr-tok]');
+        if (tok) { const i = Number(tok.dataset.srTok); sr.sel.has(i) ? sr.sel.delete(i) : sr.sel.add(i); srRenderEdit(); return; }
+        const ex = e.target.closest('[data-sr-extra]');
+        if (ex) { sr.extra.splice(Number(ex.dataset.srExtra), 1); srRenderEdit(); return; }
+        const em = e.target.closest('[data-sr-emode]');
+        if (em && !em.disabled) { sr.mode = em.dataset.srEmode; srRenderEdit(); return; }
+        const et = e.target.closest('[data-sr-eto]');
+        if (et) { sr.to = Number(et.dataset.srEto); srRenderEdit(); }
+    });
+    $('sr-edit').addEventListener('keydown', e => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-sr-pick]')) { e.preventDefault(); e.target.click(); }
+    });
+    // 같이 받은 결제를 상대방이 먼저 확정해 내 대기함에서 뺐으면 대기함 위에 한 줄씩 (✕로 닫으면 다시 안 보임)
+    function renderTaken() {
+        const list = (st.send && st.send.taken) || [];
+        $('ib-taken').hidden = !list.length;
+        $('ib-taken').innerHTML = list.length ? `<div class="ib-taken">${list.slice(0, 3).map(x => `<p>⇄ ${esc(x.by)}님이 '${esc(x.merchant || '가게 이름 없음')} ${won(x.amount)}'을 확정해서 대기함에서 뺐어요</p>`).join('')}
+            ${list.length > 3 ? `<p>외 ${list.length - 3}건</p>` : ''}<button type="button" class="x" data-taken-seen aria-label="닫기">✕</button></div>` : '';
+    }
+    $('ib-taken').addEventListener('click', async e => {
+        if (!e.target.closest('[data-taken-seen]')) return;
+        if (st.send) st.send.taken = [];
+        renderTaken();
+        const { status, data } = await post('/api/ledger/rule', { action: 'send_taken_seen' });
+        if (status === 200 && data.send) st.send = data.send;
     });
 
     // ==========================================
@@ -2846,7 +3020,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     // 설정 (머리줄 '설정' → 같은 페이지의 #settings): 목록(휴대폰 연결 · 가게 규칙 · 버린 알림 · 분류 · 함께 쓰는 사람 · 전체 설정),
     // 줄을 누르면 그 페이지(#settings/hook 등). 주소에 한 칸씩 넣어 두므로 ←·브라우저·앱의 뒤로가기로 목록, 다시 메인
     // ==========================================
-    const SET_TITLES = { hook: '휴대폰 연결', rules: '가게 규칙', names: '가게 이름', parse: '알림 읽는 법', trash: '버린 알림', repeat: '반복 결제', cats: '분류', users: '함께 쓰는 사람' };
+    const SET_TITLES = { hook: '휴대폰 연결', send: '상대방에게 보내기', rules: '가게 규칙', names: '가게 이름', parse: '알림 읽는 법', trash: '버린 알림', repeat: '반복 결제', cats: '분류', users: '함께 쓰는 사람' };
     function renderSetTabs() {
         const admin = !!(st.me && st.me.admin);
         if (!SET_TITLES[st.setTab] || (!admin && st.setTab === 'users')) st.setTab = null;
@@ -2869,6 +3043,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     }
     // ← (앱의 뒤로가기도): 페이지면 목록으로, 목록이면 메인으로
     function setBack() {
+        if (st.setTab === 'send' && st.sr) { srClose(); return; }
         if (st.setTab) {
             if (setLevel() >= 2) { history.back(); return; }
             history.replaceState(history.state, '', '#settings');
@@ -2923,6 +3098,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (inboxOpen() !== (location.hash === '#inbox')) { setInboxPage(location.hash === '#inbox'); if (inboxOpen()) loadInbox(); }
         const on = location.hash.startsWith('#settings');
         st.setTab = on ? location.hash.split('/')[1] || null : null;
+        if (st.setTab !== 'send' && st.sr) { st.sr = null; renderSend(); }
         showSettings(on);
         if (st.setTab === 'parse') prFromHistory();
     });
@@ -2938,6 +3114,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         pushSet(b.dataset.tab);
         st.setTab = b.dataset.tab;
         if (st.setTab === 'parse') { st.pr = null; st.pd = null; $('pr-home-msg').textContent = ''; prRender(); }
+        if (st.setTab === 'send') { st.sr = null; $('sr-msg').textContent = ''; renderSend(); }
         renderSetTabs();
         window.scrollTo(0, 0);
     });
