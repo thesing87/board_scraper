@@ -132,6 +132,11 @@
                     <div class="pr-cents" aria-hidden="true"><span class="l">-50</span><span class="r">+50</span><i class="bar"></i><i class="mid"></i><i class="dot" id="pr-dot" hidden></i></div>
                     <div class="pr-verdict" id="pr-verdict">소리를 내 보세요</div>
                 </section>
+                <!-- 최고음: 이번 연습(화면에 들어올 때마다 새로) · 내 최고 기록(이 기기에 남음) -->
+                <div class="pr-best" id="pr-best">
+                    <div><b id="pr-b-now">–</b><span>이번 연습 최고</span></div>
+                    <div class="rec" id="pr-b-rec-box"><b id="pr-b-rec">–</b><span id="pr-b-rec-sub">내 최고 기록</span></div>
+                </div>
                 <section class="card pr-graph">
                     <div class="pitch live" id="pr-box"><canvas id="pr-c" aria-label="최근 음정 그래프"></canvas><span class="win-t" id="pr-wt">최근 10초</span></div>
                 </section>
@@ -141,6 +146,7 @@
                     <div><b id="pr-s-wob">–</b><span>흔들림(센트)</span></div>
                     <button type="button" class="link-btn" id="pr-s-reset">다시 재기</button>
                 </div>
+                <div class="pr-b-reset"><button type="button" class="link-btn" id="pr-b-reset" hidden>최고 기록 지우기</button></div>
                 <div class="pr-start" id="pr-go-wrap" hidden><button type="button" class="primary" id="pr-go">마이크 켜기</button></div>
                 <p class="msg center" id="pr-msg" role="alert"></p>
                 <p class="sub center" id="pr-hint">정확 = ±15센트 · 반주는 이어폰으로 들으면 더 잘 잡혀요</p>

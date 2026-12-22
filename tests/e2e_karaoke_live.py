@@ -1,6 +1,7 @@
 """노래 '음정 연습' 화면: 크롬의 가짜 마이크에 아는 음을 내는 녹음을 꽂고
 · 목록의 '음정 연습' → 마이크가 켜지고 지금 음(라3 정확 / 도4 +30 조금 높아요 / 쉬는 중)
 · 그래프에 선 · 목표 음 맞추기(라3): 낸 시간·정확한 비율·흔들림이 쌓이고, 다른 음은 반음 몇 개 높다고
+· 최고음: 이번 연습 최고 · 내 최고 기록(남음, 넘으면 '새 기록', 지우기)
 · 건반·옥타브 넘기기 · 뒤로 가면 마이크가 꺼짐 · 휴대폰 폭 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -77,7 +78,7 @@ try:
     # 페이지가 연 마이크를 붙잡아 둠 (뒤로 가면 꺼지는지 보려고)
     js("""window._streams = []; const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
           navigator.mediaDevices.getUserMedia = async c => { const s = await g(c); window._streams.push(s); return s; };""")
-    js("localStorage.removeItem('karaokePrMode'); localStorage.removeItem('karaokePrTarget')")
+    js("localStorage.removeItem('karaokePrMode'); localStorage.removeItem('karaokePrTarget'); localStorage.removeItem('karaokePrBest')")
     d.find_element('id', 'prac-start').click()
     wait(lambda: vis('prac-view') and not vis('list-view'))
     assert js("return location.hash") == '#practice'
@@ -97,7 +98,23 @@ try:
                  let n = 0; for (let i = 0; i < x.length; i += 4) if (x[i] < 60 && x[i + 1] < 90 && x[i + 2] > 150) n++; return n""")
     assert blue > 200, blue
     wait(lambda: txt('pr-n') == '도4')
+    # 최고음: 0.3초 넘게 낸 음 중 가장 높은 미4 (이번 연습 · 내 최고 기록, 처음 재는 기록이라 '새 기록' 아님)
+    assert txt('pr-b-now') == '미4' and txt('pr-b-rec') == '미4', (txt('pr-b-now'), txt('pr-b-rec'))
+    assert txt('pr-b-rec-sub').startswith('내 최고 기록 · ') and '새 기록' not in txt('pr-b-rec-sub'), txt('pr-b-rec-sub')
+    assert js("return JSON.parse(localStorage.getItem('karaokePrBest')).m") == 64
+    assert vis('pr-b-reset')
     d.save_screenshot(os.path.join(SHOTS, '1-free.png'))
+    # 내 최고 기록이 라3이었다면 → 다시 들어와 미4를 내면 '새 기록' · 이번 연습 최고는 들어올 때 비움
+    js("localStorage.setItem('karaokePrBest', JSON.stringify({ m: 57, at: Date.now() - 86400000 })); KaraokeLive.close(); KaraokeLive.open()")
+    assert txt('pr-b-now') == '–' and txt('pr-b-rec') == '라3', (txt('pr-b-now'), txt('pr-b-rec'))
+    wait(lambda: txt('pr-b-rec') == '미4', 10)
+    assert txt('pr-b-rec-sub') == '내 최고 기록 · 새 기록!', txt('pr-b-rec-sub')
+    assert js("return document.getElementById('pr-b-rec-box').classList.contains('new')")
+    # 지우기: 확인 창에서 아니요 → 그대로 · 예 → 기록과 이번 연습 최고 모두 비움
+    assert js("window.confirm = () => false; document.getElementById('pr-b-reset').click(); return !!localStorage.getItem('karaokePrBest')")
+    r = js("""window.confirm = () => true; document.getElementById('pr-b-reset').click();
+              return [localStorage.getItem('karaokePrBest'), document.getElementById('pr-b-rec').textContent, document.getElementById('pr-b-now').textContent]""")
+    assert r == [None, '–', '–'], r
 
     # 목표 음 맞추기: 처음 목표는 라3
     d.find_element('css selector', '#pr-mode [data-m=target]').click()

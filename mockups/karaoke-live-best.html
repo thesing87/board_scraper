@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>음정 연습 최고음 표시 시안</title>
+<style>
+body { margin: 0; background: #E6E8EC; font-family: 'Noto Sans KR', -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; }
+.wrap { max-width: 1500px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { margin: 0 0 20px; color: #525A66; font-size: 13.5px; line-height: 1.7; }
+.shots { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; }
+.shot { display: flex; flex-direction: column; gap: 10px; }
+.cap { font-size: 13px; font-weight: 700; text-align: center; }
+.win { border-radius: 12px; border: 1px solid #D1D5DB; overflow: hidden; box-shadow: 0 20px 40px -24px rgba(0,0,0,.4); }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>음정 연습 최고음 표시 시안</h1>
+<p class="lead">주황 점선 = 새로 생기는 곳. 고른 안: <b>C안 (둘 다)</b>. 0.3초 넘게 낸 음만 최고음으로 셈.</p>
+<div class="shots">
+<div class="shot"><div class="cap">A안 · 이번 연습만</div><div class="win"><div style="width: 390px; height: 844px; box-sizing: border-box; background: #F4F5F7; color: #111827; font-family: 'Noto Sans KR', -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; font-size: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="목록으로" style="width: 44px; height: 44px; border: 0; background: none; padding: 0; display: flex; align-items: center; justify-content: center; color: #111827"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><path d="M15 5l-7 7 7 7"/></svg></button>
+<div style="flex: 1"><b style="font-size: 15px">음정 연습</b><div style="font-size: 12px; color: #69717E">녹음은 안 해요 · 이 화면에 있는 동안만 마이크를 써요</div></div>
+</div>
+<div style="display: flex; background: #F3F4F6; border-radius: 10px; padding: 3px; gap: 3px">
+<button type="button" style="flex: 1; min-height: 36px; border: 0; border-radius: 8px; background: #FFFFFF; font: inherit; font-size: 13px; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.08)">지금 내 음</button>
+<button type="button" style="flex: 1; min-height: 36px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13px; color: #525A66">목표 음 맞추기</button>
+</div>
+<section style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; padding: 12px 14px; text-align: center">
+<div style="display: flex; justify-content: center; align-items: baseline; gap: 6px"><b style="font-size: 46px; font-weight: 800; letter-spacing: -1px; line-height: 1.15; color: #0F6E56">미4</b><span style="font-size: 12px; color: #6B7280">330Hz</span></div>
+<div style="position: relative; height: 26px; margin: 10px 8px 0">
+<span style="position: absolute; left: 0; top: -8px; font-size: 10px; color: #6B7280">-50</span><span style="position: absolute; right: 0; top: -8px; font-size: 10px; color: #6B7280">+50</span>
+<div style="position: absolute; left: 0; right: 0; top: 11px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #2563EB 0%, #DBEAFE 34%, #D1FAE5 35%, #D1FAE5 65%, #FEE2E2 66%, #DC2626 100%)"></div>
+<div style="position: absolute; left: 50%; top: 4px; width: 2px; height: 18px; background: #0F6E56; transform: translateX(-50%)"></div>
+<div style="position: absolute; left: 56%; top: 6px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; transform: translateX(-50%); background: #0F6E56; box-shadow: 0 0 0 1px rgba(0,0,0,.2)"></div>
+</div>
+<div style="margin-top: 6px; font-size: 14px; font-weight: 700; color: #0F6E56">정확 · +6센트</div>
+<div style="outline: 2px dashed #D97706; outline-offset: 3px; border-radius: 10px; margin-top: 10px; display: flex; justify-content: center; align-items: center; gap: 6px; padding: 6px; font-size: 13px; color: #525A66"><span style="color: #B45309; display: flex"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>이번 최고음 <b style="font-size: 15px; color: #111827">솔4</b> <span style="font-size: 12px; color: #6B7280">392Hz</span><span style="display: inline-block; font-size: 10.5px; font-weight: 700; color: #92400E; background: #FEF3C7; border-radius: 4px; padding: 1px 6px; margin-left: 6px">새로 생김</span></div>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; padding: 12px 14px; padding: 8px; position: relative"><svg viewBox="0 0 340 190" width="100%" height="190" role="img" aria-label="최근 10초 음정 선"><rect x="0" y="162.9" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="122.1" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="95.0" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="54.3" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="27.1" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="-0.0" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="149.3" width="340" height="1" fill="#D9DCE1"/><text x="4" y="145.5" font-size="9.5" fill="#6B7280">도4</text><path d="M30.0,142.5 L60.0,141.1 L84.0,115.4 L120.0,88.2 L144.0,74.6 L165.0,46.8" fill="none" stroke="#1E40AF" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="M186.0,48.9 L216.0,88.2 L255.0,89.6 L285.0,87.5 L330.0,87.4" fill="none" stroke="#1E40AF" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="330.0" cy="87.4" r="5" fill="#0F6E56" stroke="#fff" stroke-width="1.5"/></svg><span style="position: absolute; left: 14px; bottom: 10px; font-size: 10.5px; color: #6B7280">최근 10초</span></section>
+<p style="margin: 0; font-size: 12px; color: #525A66; line-height: 1.6">화면을 나가거나 앱을 내리면 지워져요. 버튼 없음.</p>
+<p style="margin: 0; text-align: center; font-size: 12px; color: #69717E">정확 = ±15센트 · 반주는 이어폰으로 들으면 더 잘 잡혀요</p>
+</div>
+</div></div><div class="shot"><div class="cap">B안 · 계속 기록</div><div class="win"><div style="width: 390px; height: 844px; box-sizing: border-box; background: #F4F5F7; color: #111827; font-family: 'Noto Sans KR', -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; font-size: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="목록으로" style="width: 44px; height: 44px; border: 0; background: none; padding: 0; display: flex; align-items: center; justify-content: center; color: #111827"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><path d="M15 5l-7 7 7 7"/></svg></button>
+<div style="flex: 1"><b style="font-size: 15px">음정 연습</b><div style="font-size: 12px; color: #69717E">녹음은 안 해요 · 이 화면에 있는 동안만 마이크를 써요</div></div>
+</div>
+<div style="display: flex; background: #F3F4F6; border-radius: 10px; padding: 3px; gap: 3px">
+<button type="button" style="flex: 1; min-height: 36px; border: 0; border-radius: 8px; background: #FFFFFF; font: inherit; font-size: 13px; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.08)">지금 내 음</button>
+<button type="button" style="flex: 1; min-height: 36px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13px; color: #525A66">목표 음 맞추기</button>
+</div>
+<section style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; padding: 12px 14px; text-align: center">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end">
+<div><div style="font-size: 11.5px; color: #525A66">지금</div><b style="font-size: 46px; font-weight: 800; letter-spacing: -1px; line-height: 1.15; color: #0F6E56">미4</b><div style="font-size: 12px; color: #6B7280">330Hz</div></div>
+<div style="outline: 2px dashed #D97706; outline-offset: 3px; border-radius: 10px; padding: 4px 0"><div style="font-size: 11.5px; color: #B45309; font-weight: 700">최고 기록<span style="display: inline-block; font-size: 10.5px; font-weight: 700; color: #92400E; background: #FEF3C7; border-radius: 4px; padding: 1px 6px; margin-left: 6px">새로 생김</span></div><b style="font-size: 34px; font-weight: 800; letter-spacing: -1px; line-height: 1.3; color: #111827">솔4</b><div style="font-size: 12px; color: #6B7280">392Hz · 12월 18일</div></div>
+</div>
+<div style="position: relative; height: 26px; margin: 10px 8px 0">
+<span style="position: absolute; left: 0; top: -8px; font-size: 10px; color: #6B7280">-50</span><span style="position: absolute; right: 0; top: -8px; font-size: 10px; color: #6B7280">+50</span>
+<div style="position: absolute; left: 0; right: 0; top: 11px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #2563EB 0%, #DBEAFE 34%, #D1FAE5 35%, #D1FAE5 65%, #FEE2E2 66%, #DC2626 100%)"></div>
+<div style="position: absolute; left: 50%; top: 4px; width: 2px; height: 18px; background: #0F6E56; transform: translateX(-50%)"></div>
+<div style="position: absolute; left: 56%; top: 6px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; transform: translateX(-50%); background: #0F6E56; box-shadow: 0 0 0 1px rgba(0,0,0,.2)"></div>
+</div>
+<div style="margin-top: 6px; font-size: 14px; font-weight: 700; color: #0F6E56">정확 · +6센트</div>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; padding: 12px 14px; padding: 8px; position: relative"><svg viewBox="0 0 340 190" width="100%" height="190" role="img" aria-label="최근 10초 음정 선"><rect x="0" y="162.9" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="122.1" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="95.0" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="54.3" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="27.1" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="-0.0" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="149.3" width="340" height="1" fill="#D9DCE1"/><text x="4" y="145.5" font-size="9.5" fill="#6B7280">도4</text><path d="M30.0,142.5 L60.0,141.1 L84.0,115.4 L120.0,88.2 L144.0,74.6 L165.0,46.8" fill="none" stroke="#1E40AF" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="M186.0,48.9 L216.0,88.2 L255.0,89.6 L285.0,87.5 L330.0,87.4" fill="none" stroke="#1E40AF" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="330.0" cy="87.4" r="5" fill="#0F6E56" stroke="#fff" stroke-width="1.5"/></svg><span style="position: absolute; left: 14px; bottom: 10px; font-size: 10.5px; color: #6B7280">최근 10초</span></section>
+<div style="outline: 2px dashed #D97706; outline-offset: 3px; border-radius: 10px; display: flex; justify-content: center"><button type="button" style="min-height: 44px; border: 0; background: none; font: inherit; font-size: 13px; color: #1E40AF; text-decoration: underline">최고 기록 지우기</button></div>
+<p style="margin: 0; font-size: 12px; color: #525A66; line-height: 1.6">앱을 껐다 켜도 남아요 (휴대폰·PC 따로 기록). 지울 때만 처음부터.</p>
+<p style="margin: 0; text-align: center; font-size: 12px; color: #69717E">정확 = ±15센트 · 반주는 이어폰으로 들으면 더 잘 잡혀요</p>
+</div>
+</div></div><div class="shot"><div class="cap">C안 · 둘 다 (추천)</div><div class="win"><div style="width: 390px; height: 844px; box-sizing: border-box; background: #F4F5F7; color: #111827; font-family: 'Noto Sans KR', -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; font-size: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="목록으로" style="width: 44px; height: 44px; border: 0; background: none; padding: 0; display: flex; align-items: center; justify-content: center; color: #111827"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><path d="M15 5l-7 7 7 7"/></svg></button>
+<div style="flex: 1"><b style="font-size: 15px">음정 연습</b><div style="font-size: 12px; color: #69717E">녹음은 안 해요 · 이 화면에 있는 동안만 마이크를 써요</div></div>
+</div>
+<div style="display: flex; background: #F3F4F6; border-radius: 10px; padding: 3px; gap: 3px">
+<button type="button" style="flex: 1; min-height: 36px; border: 0; border-radius: 8px; background: #FFFFFF; font: inherit; font-size: 13px; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.08)">지금 내 음</button>
+<button type="button" style="flex: 1; min-height: 36px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13px; color: #525A66">목표 음 맞추기</button>
+</div>
+<section style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; padding: 12px 14px; text-align: center">
+<div style="display: flex; justify-content: center; align-items: baseline; gap: 6px"><b style="font-size: 46px; font-weight: 800; letter-spacing: -1px; line-height: 1.15; color: #0F6E56">미4</b><span style="font-size: 12px; color: #6B7280">330Hz</span></div>
+<div style="position: relative; height: 26px; margin: 10px 8px 0">
+<span style="position: absolute; left: 0; top: -8px; font-size: 10px; color: #6B7280">-50</span><span style="position: absolute; right: 0; top: -8px; font-size: 10px; color: #6B7280">+50</span>
+<div style="position: absolute; left: 0; right: 0; top: 11px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #2563EB 0%, #DBEAFE 34%, #D1FAE5 35%, #D1FAE5 65%, #FEE2E2 66%, #DC2626 100%)"></div>
+<div style="position: absolute; left: 50%; top: 4px; width: 2px; height: 18px; background: #0F6E56; transform: translateX(-50%)"></div>
+<div style="position: absolute; left: 56%; top: 6px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; transform: translateX(-50%); background: #0F6E56; box-shadow: 0 0 0 1px rgba(0,0,0,.2)"></div>
+</div>
+<div style="margin-top: 6px; font-size: 14px; font-weight: 700; color: #0F6E56">정확 · +6센트</div>
+</section>
+<div style="outline: 2px dashed #D97706; outline-offset: 3px; border-radius: 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; text-align: center">
+<div style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 12px; padding: 8px 4px"><b style="display: block; font-size: 20px">미4</b><span style="font-size: 11.5px; color: #525A66">이번 연습 최고</span></div>
+<div style="background: #FFFBEB; border: 1px solid #FCD34D; border-radius: 12px; padding: 8px 4px"><b style="display: block; font-size: 20px">솔4</b><span style="font-size: 11.5px; color: #92400E">내 최고 기록 · 12월 18일</span></div>
+</div>
+<section style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; padding: 12px 14px; padding: 8px; position: relative"><svg viewBox="0 0 340 190" width="100%" height="190" role="img" aria-label="최근 10초 음정 선"><rect x="0" y="162.9" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="122.1" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="95.0" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="54.3" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="27.1" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="-0.0" width="340" height="13.6" fill="#F1F2F5"/><rect x="0" y="149.3" width="340" height="1" fill="#D9DCE1"/><text x="4" y="145.5" font-size="9.5" fill="#6B7280">도4</text><path d="M30.0,142.5 L60.0,141.1 L84.0,115.4 L120.0,88.2 L144.0,74.6 L165.0,46.8" fill="none" stroke="#1E40AF" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="M186.0,48.9 L216.0,88.2 L255.0,89.6 L285.0,87.5 L330.0,87.4" fill="none" stroke="#1E40AF" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><line x1="0" x2="340" y1="47.5" y2="47.5" stroke="#D97706" stroke-width="1.5" stroke-dasharray="4 4"/><text x="336" y="42.5" font-size="10" fill="#B45309" text-anchor="end" font-weight="700">내 최고 솔4</text><circle cx="330.0" cy="87.4" r="5" fill="#0F6E56" stroke="#fff" stroke-width="1.5"/></svg><span style="position: absolute; left: 14px; bottom: 10px; font-size: 10.5px; color: #6B7280">최근 10초</span></section>
+<div style="outline: 2px dashed #D97706; outline-offset: 3px; border-radius: 10px; display: flex; justify-content: center"><button type="button" style="min-height: 44px; border: 0; background: none; font: inherit; font-size: 13px; color: #1E40AF; text-decoration: underline">최고 기록 지우기</button></div>
+<p style="margin: 0; font-size: 12px; color: #525A66; line-height: 1.6">이번 연습 칸은 화면을 나가면 지워지고, 내 최고 기록은 남아요. 이번에 기록을 넘으면 칸에 '새 기록' 표시.</p>
+<p style="margin: 0; text-align: center; font-size: 12px; color: #69717E">정확 = ±15센트 · 반주는 이어폰으로 들으면 더 잘 잡혀요</p>
+</div>
+</div></div>
+</div>
+</div>
+</body>
+</html>
