@@ -327,8 +327,11 @@
         $('rec-state').textContent = r.paused ? '일시정지' : '녹음 중';
         $('rec-state').classList.toggle('paused', !!r.paused);
         $('rec-pause').textContent = r.paused ? '계속 녹음' : '일시정지';
-        const songs = r.songs || [];
+        const songs = r.songs || [], auto = !!r.phase;
         $('rec-count').textContent = `${songs.length}번째 곡`;
+        $('rec-view').classList.toggle('auto', auto);
+        if (auto) renderRecAuto(r, songs);
+        $('meter').classList.toggle('quiet', auto && r.phase !== 'song');
         // 소리 크기: 최근 값들을 막대로 (꽉 찬 소리는 빨강 — 소리가 찢어지는 중)
         levels.push(r.paused ? 0 : r.amp || 0);
         while (levels.length > METER_N) levels.shift();
@@ -342,17 +345,63 @@
         // 지금 부르는 음 (앱 1.65부터 note·pitch가 옴)
         $('rec-pitch').hidden = !Array.isArray(r.pitch);
         if (Array.isArray(r.pitch)) renderRecPitch(r);
-        const sig = JSON.stringify(songs.map(s => s.title)) + songs.length;
+        const sig = JSON.stringify(songs.map(s => [s.title, s.end])) + songs.length + (r.phase || '');
         const now = r.elapsed;
         if (renderRec.sig !== sig || renderRec.tick !== Math.floor(now)) {
             renderRec.sig = sig; renderRec.tick = Math.floor(now);
             $('rec-songs').innerHTML = songs.map((s, i) => {
-                const end = i + 1 < songs.length ? songs[i + 1].at : now, live = i === songs.length - 1;
+                const live = i === songs.length - 1 && (!auto || r.phase === 'song');
+                const from = auto && i === 0 ? r.first || 0 : s.at, end = s.end != null ? s.end : i + 1 < songs.length ? songs[i + 1].at : now;
                 return `<div class="song${live ? ' live' : ''}" data-i="${i}"><span class="n">${i + 1}</span>`
-                    + `<span class="t${s.title ? '' : ' empty'}">${esc(s.title || (live ? '지금 부르는 곡' : '제목 없음'))}</span><span class="tm">${clock(end - s.at)}</span></div>`;
+                    + `<span class="t${s.title ? '' : ' empty'}">${esc(s.title || (live ? '지금 부르는 곡' : '제목 없음'))}</span><span class="tm">${clock(end - from)}</span></div>`;
             }).join('');
+            // 첫 곡을 기다리는 동안에는 목록이 아직 없음
+            $('rec-songs').hidden = $('rec-sect').hidden = auto && r.phase === 'wait';
         }
     }
+    // 저절로 나누기 (앱 1.71부터): 지금이 첫 곡 기다림(wait)·노래(song)·곡 사이(gap) 중 무엇인지
+    function renderRecAuto(r, songs) {
+        const n = songs.length, title = n ? songs[n - 1].title : '', ending = r.ending != null && r.ending >= 0;
+        let k, big, q = true, why, btn;
+        if (r.phase === 'wait') {
+            k = '첫 곡 기다리는 중'; big = '노래를 시작해 주세요';
+            why = title ? `1번째 곡 제목: ${title}` : '반주가 나오면 1번째 곡으로 시작해요';
+            btn = title ? '첫 곡 제목 고치기' : '첫 곡 제목 미리 넣기';
+        } else if (r.phase === 'gap') {
+            k = '곡 사이'; big = '다음 곡을 기다려요'; why = `${n}번째 곡이 끝났어요. 이 부분은 빼 둬요`; btn = '아직 안 끝났어요';
+        } else {
+            k = `${n}번째 곡`; q = !title; btn = title ? '제목 고치기' : '제목 넣기';
+            big = title || (r.name === 'look' ? '듣는 중…' : r.name === 'new' ? '처음 부르는 곡' : '제목 없음');
+            why = title ? (songs[n - 1].named === 'auto' ? '전에 부른 곡이라 제목을 넣었어요' : '') : r.name === 'look' ? '무슨 곡인지 알아보고 있어요' : '끝난 뒤에 제목을 넣어도 돼요';
+        }
+        if (ending) { why = `10분 동안 노래가 없어 ${r.ending}초 뒤 녹음을 끝내요`; btn = '계속 녹음'; }
+        const put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+        put('ra-dot', r.paused ? '일시정지' : '녹음 중');
+        $('ra-dot').classList.toggle('paused', !!r.paused);
+        put('ra-time', clockLong(r.elapsed));
+        put('ra-k', k);
+        put('ra-t', clock(Math.max(0, r.elapsed - (r.since || 0))));
+        put('ra-title', big);
+        $('ra-title').classList.toggle('q', q);
+        put('ra-why', why);
+        $('ra-why').classList.toggle('warn', ending);
+        put('ra-btn', btn);
+        $('ra-btn').dataset.do = ending ? 'keep' : r.phase === 'gap' ? 'notyet' : 'title';
+        put('ra-split', r.phase === 'wait' ? '지금 시작' : '여기서 나누기');
+    }
+    $('ra-btn').addEventListener('click', () => {
+        const what = $('ra-btn').dataset.do;
+        if (what === 'title') { askRecTitle(); return; }
+        try { if (what === 'keep') app.karaokeKeep(); else app.karaokeNotYet(); } catch (e) { /* 예전 앱 */ }
+        poll();
+    });
+    $('ra-split').addEventListener('click', () => {
+        const r = st.rec || {}, songs = r.songs || [], last = songs[songs.length - 1];
+        // 방금 저절로 나눴으면 같은 자리를 누른 것 (앱도 이때는 나누지 않음: KaraokeRecorder.JUST_SPLIT)
+        if (r.phase === 'song' && last && last.by === 'auto' && r.elapsed - last.at < 45) { toast(`방금 ${songs.length}번째 곡으로 나눴어요`); return; }
+        try { app.karaokeNext(); } catch (e) { /* 예전 앱 */ }
+        poll();
+    });
     $('rec-next').addEventListener('click', () => { try { app.karaokeNext(); } catch (e) { /* 예전 앱 */ } poll(); });
     $('rec-pause').addEventListener('click', () => { try { app.karaokePause(!(st.rec && st.rec.paused)); } catch (e) { /* 예전 앱 */ } poll(); });
     $('rec-stop').addEventListener('click', () => {
@@ -469,7 +518,7 @@
     }
     // 고친 뒤 서버가 준 녹음으로 다시 그림 (듣던 자리는 그대로)
     function applyData(data) {
-        st.s = { ...st.s, session: data.session, items: data.items, cuts: data.cuts || [], suggest: data.suggest || [], recent: data.recent || [], ai: data.ai || null };
+        st.s = { ...st.s, session: data.session, items: data.items, cuts: data.cuts || [], suggest: data.suggest || [], recent: data.recent || [], ai: data.ai || null, auto: data.auto || null };
         st.songIdx = -1;
         pit.id = null;   // 경계·빼낸 구간이 바뀌었을 수 있어 음정(음역 요약)도 다시
         renderSession();
@@ -479,17 +528,65 @@
         const s = st.s.session;
         $('s-title').textContent = nameOf(s);
         $('e-title').textContent = nameOf(s);
-        $('s-meta').textContent = `${whenFull(s.started_at)} · ${s.kind === 'folder' ? '폴더 · ' : ''}${st.s.items.length}곡 · 노래 ${minutes(s.duration - (s.cut || 0))}${s.cut ? ` (빼낸 구간 ${minutes(s.cut)})` : ''}`;
+        $('s-meta').textContent = `${whenFull(s.started_at)} · ${s.kind === 'folder' ? '폴더 · ' : ''}${st.s.items.length}곡 · 노래 ${minutes(s.duration - (s.cut || 0))}${st.s.auto ? ' · 저절로 나눔' : s.cut ? ` (빼낸 구간 ${minutes(s.cut)})` : ''}`;
         $('p-wait').hidden = s.status !== 'processing';
         // 곡 목록: 곡과 빼낸 구간을 시각 순서로
         const rows = st.s.items.map((g, i) => ({ t: g.start, html: `<div class="song${i === st.songIdx ? ' now' : ''}" data-g="${i}"><span class="n">${g.n}</span>`
             + `<span class="t${g.title ? '' : ' empty'}">${esc(g.title || '제목 없음')}</span>${g.favorite ? STAR : ''}<span class="tm">${clock(g.length)}</span></div>` }));
-        cutsOf().forEach(c => rows.push({ t: c.start + 0.001, html: `<div class="gap-row"><span>✂ 빼낸 구간 ${clock(c.end - c.start)}${c.label ? ` · ${esc(c.label)}` : ''}</span><span class="ln"></span></div>` }));
+        cutsOf().forEach(c => rows.push({ t: c.start + (c.start < 0.05 && c.label === '노래 시작 전' ? -0.001 : 0.001), html: `<div class="gap-row"><span>${AUTO_CUTS.includes(c.label) ? `${c.label} ${howLong(c.end - c.start)} 뺌` : `✂ 빼낸 구간 ${clock(c.end - c.start)}${c.label ? ` · ${esc(c.label)}` : ''}`}</span><span class="ln"></span></div>` }));
         rows.sort((a, b) => a.t - b.t);
         $('songs').innerHTML = rows.map(r => r.html).join('');
         renderPlayer();
+        renderAsk();
         if (st.view === 'edit') renderEdit();
     }
+    // ---- 저절로 나눈 녹음(karaoke_auto)에서 제목을 모르는 곡: 듣던 곡이 제목이 없으면 그 곡, 아니면 첫 곡부터 하나씩
+    const AUTO_CUTS = ['곡 사이', '노래 시작 전', '노래 끝난 뒤'];
+    const howLong = t => { t = Math.round(t); return t < 60 ? `${t}초` : `${Math.floor(t / 60)}분${t % 60 ? ` ${t % 60}초` : ''}`; };
+    let askTimer = null;
+    function renderAsk() {
+        const auto = st.s.auto, ai = st.s.ai || {}, left = st.s.items.filter(g => !g.title), guess = ai.titles || [];
+        const busy = !!auto && st.s.session.status === 'ready' && (auto.wait || (ai.status === 'running' && ai.phase === 'titles'));
+        clearTimeout(askTimer);
+        askTimer = busy || (st.s.session.status === 'processing' && !isFolder()) ? setTimeout(askAgain, 6000) : null;
+        const g = left.length ? left.find(x => x === cur()) || left.find(x => guess.some(t => t.song === x.id)) || left[0] : null;
+        const found = g && guess.find(t => t.song === g.id && !t.now);
+        $('ask-box').hidden = !g || isFolder() || st.s.session.status !== 'ready' || !(auto || found);
+        if ($('ask-box').hidden) return;
+        const picks = found ? [found, ...(found.alts || [])].slice(0, 3) : [];
+        $('ask-t').textContent = auto && auto.wait ? '무슨 곡인지 알아보고 있어요' : `${g.n}번 곡 제목을 골라 주세요`;
+        $('ask-p').textContent = auto && auto.wait ? '전에 부른 곡이면 제목을 저절로 넣어요. 몇 분 걸려요.'
+            : picks.length ? '처음 부른 곡이에요. AI 짐작이 맞으면 누르고, 아니면 직접 써요.'
+                : busy ? '처음 부른 곡이에요. AI가 제목을 찾는 중이에요. 직접 써도 돼요.' : '처음 부른 곡이에요. 제목을 써 주세요.';
+        if (left.length > 1 && !(auto && auto.wait)) $('ask-p').textContent += ` (제목 없는 곡 ${left.length}개)`;
+        $('ask-row').innerHTML = picks.map((c, i) => `<button type="button"${i ? '' : ' class="top"'} data-ask="${esc(c.title)}">${esc(c.title)}${c.artist ? ` · ${esc(c.artist)}` : ''}</button>`).join('')
+            + '<button type="button" data-own="1">직접 쓰기</button>';
+        $('ask-row').dataset.song = g.id;
+    }
+    // 제목을 맞히는 동안: 다 됐는지 다시 봄 (창을 열어 두었으면 다음에)
+    async function askAgain() {
+        const sid = st.s && st.s.session.id;
+        if (!sid || st.view !== 'session') return;
+        const { status, data } = await req(`/api/ledger/karaoke/session?id=${sid}`);
+        if (!st.s || st.s.session.id !== sid || st.view !== 'session') return;
+        const same = status !== 200 || !$('sheet-wrap').hidden || JSON.stringify([data.session.status, data.items, data.cuts, data.auto, data.ai])
+            === JSON.stringify([st.s.session.status, st.s.items, st.s.cuts, st.s.auto, st.s.ai]);
+        if (same) { askTimer = setTimeout(askAgain, 6000); return; }
+        const ready = st.s.session.status !== data.session.status;
+        applyData(data);
+        if (ready) loadPeaks(sid);
+    }
+    $('ask-row').addEventListener('click', e => {
+        const b = e.target.closest('button'), g = st.s && st.s.items.find(x => x.id === +$('ask-row').dataset.song);
+        if (!b || !g) return;
+        const put = t => edit('song-title', { song: g.id, title: t }, `${g.n}번 제목을 '${t}'(으)로 넣었어요`);
+        if (b.dataset.ask) { put(b.dataset.ask); return; }
+        openSheet(`${g.n}번 곡 제목`, `<div class="field"><input id="t-in" maxlength="60" placeholder="곡 제목" enterkeyhint="done"><button type="button" class="primary" id="t-ok">저장</button></div>`);
+        const save = async () => { const t = $('t-in').value.trim(); if (t && await put(t)) closeSheet(); };
+        $('t-ok').addEventListener('click', save);
+        $('t-in').addEventListener('keydown', ev => { if (ev.key === 'Enter') save(); });
+        setTimeout(() => $('t-in') && $('t-in').focus(), 50);
+    });
     function setSong(i) {
         if (!st.s) return;
         i = Math.max(0, Math.min(st.s.items.length - 1, i));
@@ -499,6 +596,7 @@
         $('songs').querySelectorAll('.song').forEach(el => el.classList.toggle('now', +el.dataset.g === i));
         markPlaying();
         renderPlayer();
+        renderAsk();
         drawWave(true);
     }
     function renderPlayer() {

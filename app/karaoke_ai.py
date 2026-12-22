@@ -18,7 +18,9 @@
   남겨 둔 부분이 다시 제안으로 뜨지 않게 함 (unskip으로 되살림)
 - 제목은 곡 하나씩 다시 물을 수 있음 (retitle): 앞서 준 후보는 '틀린 답'으로 알려 다른 곡을 찾게 함 (wrong)
 - 한 번에 한 녹음만 (따로 스레드)
-- 앱에서 녹음을 올리면 준비(m4a·파형)가 끝나자마자 저절로 듣고(auto_start), 다 들으면 모두 적용까지 (빼기·나누기·빈 곡에 확신 있는 제목).
+- 올린 녹음은 소리로 나누고 전에 부른 곡 제목을 넣은 뒤(karaoke_auto), 처음 부른 곡의 제목만 여기에 물음(ask_new). 답은 바로 넣지 않고 짐작으로 보여 줌
+  (2026-12-22에 재 보니 40%만 맞는데 거의 다 '확신 high'로 답함)
+- 소리로 나누지 못한 녹음만 예전처럼 준비가 끝나자마자 저절로 듣고(auto_start), 다 들으면 빼기·나누기까지 적용 (제목은 짐작으로만).
   다른 녹음을 듣는 중이면 줄 세워 두었다가 차례로. 실패해서 다시 누르면 이어 듣고 끝나면 역시 적용. KARAOKE_AI_AUTO=0이면 끔
 """
 import json
@@ -318,6 +320,33 @@ def auto_start(session_id):
             log_msg(f"[노래] AI 정리 {session_id}: 저절로 듣지 않음 ({e})")
 
 
+def ask_new(session_id, items, cuts, left):
+    """소리로 나눈 녹음(karaoke_auto)에서 처음 부른 곡(items의 left번째)의 제목만 물어 둠. 다른 녹음을 듣는 중이면 기다렸다가"""
+    if not AUTO or not gemini.configured() or not karaoke._ffmpeg():
+        return
+    songs = []
+    for g in items:
+        seg = karaoke.segments(g['start'], g['end'], cuts) or [(g['start'], g['end'])]
+        songs.append({'start': round(seg[0][0], 1), 'end': round(seg[-1][1], 1), 'title': ''})
+    with _db() as conn:
+        duration = karaoke._session(conn, session_id)['duration']
+    # 아는 곡은 물은 것으로 해 둠 (답 없음)
+    known = {str(k): {'lyrics': '', 'candidates': []} for k in range(len(songs)) if k not in left}
+    _write(session_id, {'status': 'running', 'phase': 'titles', 'split': True, 'duration': duration, 'chunks': {}, 'songs': songs,
+                        'titles': known, 'done': len(known), 'total': len(songs), 'started': time.time()})
+    with _lock:
+        if _running:
+            if session_id not in _waiting:
+                _waiting.append(session_id)
+            return
+        _running.add(session_id)
+    _spawn(session_id, True)
+
+
+def _spawn(sid, titles_only):
+    threading.Thread(target=_run, args=(sid, titles_only), name=f'karaoke-ai-{sid}', daemon=True).start()
+
+
 def start(session_id, again=False, titles_only=False, auto=False):
     """AI 정리 시작 (이미 하는 중이면 그대로). again: 저장된 답을 버리고 처음부터 · titles_only: 찾은 곡은 두고 제목만 다시
     auto: 다 들으면 모두 적용 (올리자마자 저절로 들을 때. 그 뒤 이어 들어도 아직 적용 전이면 그대로)"""
@@ -344,6 +373,10 @@ def start(session_id, again=False, titles_only=False, auto=False):
         _running.add(sid)
     if titles_only:
         data = {**old, 'status': 'running', 'phase': 'titles', 'titles': {}, 'done': 0, 'total': len(old['songs'])}
+    elif old.get('split') and same and not again:
+        # 처음 부른 곡 제목만 묻다가 멈춘 것: 남은 곡부터
+        titles_only = True
+        data = {**old, 'status': 'running', 'phase': 'titles'}
     else:
         keep = not again and same
         data = {'status': 'running', 'phase': 'songs', 'duration': r['duration'], 'chunks': (old.get('chunks') if keep else None) or {},
@@ -354,7 +387,7 @@ def start(session_id, again=False, titles_only=False, auto=False):
     data.pop('error', None)
     data['started'] = time.time()
     _write(sid, data)
-    threading.Thread(target=_run, args=(sid, titles_only), name=f'karaoke-ai-{sid}', daemon=True).start()
+    _spawn(sid, titles_only)
 
 
 def _run(sid, titles_only=False):
@@ -364,7 +397,12 @@ def _run(sid, titles_only=False):
         with _lock:
             _running.discard(sid)
             nxt = _waiting.pop(0) if _waiting else None
-        if nxt is not None:
+            split = nxt is not None and bool((_read(nxt) or {}).get('split'))   # 소리로 나눈 녹음: 모르는 곡 제목만
+            if split:
+                _running.add(nxt)
+        if split:
+            _spawn(nxt, True)
+        elif nxt is not None:
             auto_start(nxt)
 
 
@@ -430,18 +468,18 @@ def run(sid, titles_only=False):
 
 
 def _auto_apply(sid):
-    """저절로 들은 녹음: 모두 적용 (빼기·나누기·빈 곡에 확신 있는 제목) → 폴더의 곡 파일도 다시"""
+    """저절로 들은 녹음: 빼기·나누기만 적용 (제목은 화면에서 사람이 고름) → 폴더의 곡 파일도 다시"""
     try:
         with _db() as conn:
             r = karaoke._session(conn, sid)
             cuts = karaoke._cuts(conn, sid)
             items = karaoke._songs(conn, sid, r['duration'], cuts)
         v = view(sid, items, cuts, r['duration']) or {}
-        n = (len(v.get('cuts') or []), len(v.get('splits') or []), sum(auto_title(t) for t in v.get('titles') or []))
+        n = (len(v.get('cuts') or []), len(v.get('splits') or []))
         if any(n):
-            apply(sid)
+            apply(sid, titles=False)
             karaoke._queue_work(sid, 'export')
-        log_msg(f"[노래] AI 정리 {sid}: 저절로 적용 (빼기 {n[0]} · 나누기 {n[1]} · 제목 {n[2]})")
+        log_msg(f"[노래] AI 정리 {sid}: 저절로 적용 (빼기 {n[0]} · 나누기 {n[1]})")
     except Exception as e:
         log_msg(f"[노래] AI 정리 {sid}: 저절로 적용 못 함 ({short_err(e)})", "WARN")
 
@@ -593,7 +631,7 @@ def view(session_id, items, cuts, duration):
     if not data:
         return {'status': 'none'}
     status = data.get('status')
-    if status == 'running' and session_id not in _running:
+    if status == 'running' and session_id not in _running and session_id not in _waiting:
         status = 'error'
         data['error'] = '듣다가 멈췄어요 (서버가 다시 켜짐). 다시 누르면 남은 부분부터 들어요.'
     out = {'status': status, 'phase': data.get('phase', 'songs'), 'done': data.get('done', 0), 'total': data.get('total', 0)}
@@ -619,9 +657,9 @@ def auto_title(t):
     return not t['now'] and t['sure'] in ('high', 'mid')
 
 
-def apply(session_id, kind=None, index=None, title=None, span=None, label=None):
+def apply(session_id, kind=None, index=None, title=None, span=None, label=None, titles=True):
     """제안 적용: kind 없으면 모두, 있으면 그 종류의 index번째 하나 (제목은 title로 다른 후보·직접 쓴 것,
-    빼기는 span=(start, end)로 직접 고른 범위 → 그 제안은 handled)"""
+    빼기는 span=(start, end)로 직접 고른 범위 → 그 제안은 handled). titles=False면 제목은 빼고"""
     with _db() as conn:
         r = karaoke._session(conn, session_id)
         if r['kind'] != 'app':
@@ -651,7 +689,9 @@ def apply(session_id, kind=None, index=None, title=None, span=None, label=None):
             data['handled'] = (data.get('handled') or []) + [[orig['start'], orig['end']]]
             _write(r['id'], data)
     else:
-        pick['titles'] = [t for t in pick['titles'] if auto_title(t)]
+        pick['titles'] = [t for t in pick['titles'] if titles and auto_title(t)]
+        if not titles:
+            pick['splits'] = [{**s, 'title': ''} for s in pick['splits']]
     with _db() as conn, conn:
         for c in pick['cuts']:
             karaoke._add_cut(conn, r['id'], c['start'], c['end'], label if label is not None else LABEL)

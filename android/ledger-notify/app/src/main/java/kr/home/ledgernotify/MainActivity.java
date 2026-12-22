@@ -68,6 +68,7 @@ import java.io.File;
  * (창이 열렸거나 안쪽 스크롤 칸이 내려가 있으면 하지 않음). 1.30~1.49의 좌우로 밀어 탭 넘기기는 1.50에서 뺌
  * 1.61부터: 로그인해야 여는 화면(게임 등)이 사이트 로그인 창(/board/?next=탭 페이지)으로 보내면 막지 않고 그 탭 안에서 엶 (loginFor).
  * 로그인하면 로그인 창이 원래 화면으로 돌려보냄
+ * 1.71부터: 앱 아이콘을 길게 누르면 '노래 녹음 시작' (SongShortcut) → 노래 탭을 열고 바로 녹음
  */
 public class MainActivity extends Activity implements Updater.Host {
     private static final int PICK_FILE = 1, PICK_PHOTO = 2;
@@ -153,6 +154,8 @@ public class MainActivity extends Activity implements Updater.Host {
         // 홈부터 (금액 인식 알림·가계부 변경 알림을 눌러 열면 가계부, 근무표 위젯·근무표 변경 알림을 눌러 열면 근무표, 메모 알림이면 메모)
         selectTab(openInbox || isLedgerPush(getIntent()) ? TAB_LEDGER : isDutyPush(getIntent()) ? TAB_DUTY
                 : isMemoPush(getIntent()) || shared ? TAB_MEMO : getIntent().getIntExtra(EXTRA_TAB, TAB_HOME));
+        recordWanted = SongShortcut.take(this, getIntent()) && store.stocksTab();
+        SongShortcut.show(this, store.stocksTab());
         DutyPush.ensureChannel(this);
         Notifier.renameChannel(this);
         KaraokeUpload.moveOffWifi(this);
@@ -308,6 +311,7 @@ public class MainActivity extends Activity implements Updater.Host {
             webs[TAB_LEDGER].reload();
         } else if (intent.hasExtra(EXTRA_TAB)) {
             selectTab(intent.getIntExtra(EXTRA_TAB, TAB_HOME));
+            recordWanted = SongShortcut.take(this, intent) && store.stocksTab();
             if (takeDutyDay(intent) && dutyLoaded) openDutyDay();
         }
     }
@@ -411,6 +415,9 @@ public class MainActivity extends Activity implements Updater.Host {
         if (songAwake && tab == TAB_SONG) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
+
+    /** 앱 아이콘의 '노래 녹음 시작'으로 열었음: 화면이 앞에 온 뒤 녹음 (마이크는 앱이 앞에 있을 때만 켤 수 있음) */
+    private boolean recordWanted;
 
     /** 노래 녹음 시작: 마이크 권한(과 알림 권한)이 없으면 먼저 물음 (허락하면 onRequestPermissionsResult에서 다시) */
     private void startKaraoke() {
@@ -524,6 +531,10 @@ public class MainActivity extends Activity implements Updater.Host {
     protected void onResume() {
         super.onResume();
         inFront = true;
+        if (recordWanted) {
+            recordWanted = false;
+            ui.post(this::startKaraoke);
+        }
         Updater.resumed(this);   // 기다리던 업데이트 확인 창 (autoDue보다 먼저)
         for (WebView w : webs) w.onResume();
         // 앱 정보 화면에서 캘린더 권한을 켜고 돌아왔을 수 있음
@@ -790,6 +801,7 @@ public class MainActivity extends Activity implements Updater.Host {
     private void showStocksTab(boolean on) {
         if (store.stocksTab() == on) return;
         store.setStocksTab(on);
+        SongShortcut.show(this, on);
         if (bar == null) return;
         rebuildBar();
         if (!on && adminTab(tab)) selectTab(TAB_HOME);
@@ -1714,6 +1726,18 @@ public class MainActivity extends Activity implements Updater.Host {
         @JavascriptInterface
         public void karaokeNext() {
             if (fromLedger()) KaraokeRecorder.next();
+        }
+
+        /** 아직 안 끝났어요 (1.71부터): 곡 사이로 본 것을 되돌림 */
+        @JavascriptInterface
+        public void karaokeNotYet() {
+            if (fromLedger()) KaraokeRecorder.notYet();
+        }
+
+        /** 오래 조용해서 녹음을 끝내려던 것을 미룸 (1.71부터) */
+        @JavascriptInterface
+        public void karaokeKeep() {
+            if (fromLedger()) KaraokeRecorder.keep();
         }
 
         @JavascriptInterface

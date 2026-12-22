@@ -205,9 +205,11 @@ public class KaraokeUpload extends JobService {
                     SENT.put(client, received);
                 }
             }
-            JSONArray songs = m.optJSONArray("songs");
+            JSONArray songs = m.optJSONArray("songs"), joins = m.optJSONArray("joins");
             post(origin + "/api/ledger/karaoke", cookie, new JSONObject().put("action", "finish").put("client", client).put("size", size)
-                    .put("duration", m.optDouble("duration", 0)).put("songs", songs == null ? new JSONArray() : songs).put("title", m.optString("title")));
+                    .put("duration", m.optDouble("duration", 0)).put("songs", songs == null ? new JSONArray() : songs).put("title", m.optString("title"))
+                    // 1.71부터: 녹음하며 저절로 나눈 녹음 (서버가 전체를 보고 다시 나누되, 누른 자리는 지킴)
+                    .put("auto", m.optBoolean("auto")).put("joins", joins == null ? new JSONArray() : joins));
             //noinspection ResultOfMethodCallIgnored
             audio.delete();
             //noinspection ResultOfMethodCallIgnored

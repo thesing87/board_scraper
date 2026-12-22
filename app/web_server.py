@@ -108,6 +108,7 @@ import interior_live
 import cards
 import card_bills
 import karaoke
+import karaoke_auto
 import apt_trades
 import fm_digest
 import memes
@@ -2874,7 +2875,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, **(result or {})})
 
     def _handle_karaoke_get(self, user, pure_path, query):
-        """/api/ledger/karaoke (목록) · /session?id= · /search?q= (노래 찾기) · /peaks?id= (파형) · /pitch?id={곡 id} (목소리 음정) · /audio/{id} (녹음 파일, 건너뛰기 되게 Range) · /file/{곡 id} (폴더 곡 파일).
+        """/api/ledger/karaoke (목록) · /session?id= · /search?q= (노래 찾기) · /peaks?id= (파형) · /pitch?id={곡 id} (목소리 음정) · /refs (전에 부른 곡들의 음정, 앱이 녹음하며 제목을 맞힐 때) · /audio/{id} (녹음 파일, 건너뛰기 되게 Range) · /file/{곡 id} (폴더 곡 파일).
         '노래' 기능을 받은 회원마다 자기 녹음만 (남의 것은 없는 것처럼 404)"""
         q = lambda k: query.get(k, [''])[0]
         audio = self.KARAOKE_AUDIO_RE.fullmatch(pure_path)
@@ -2910,6 +2911,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._karaoke_reply(lambda: karaoke.session(int(q('id')), user))
         elif pure_path == '/api/ledger/karaoke/search':
             self._karaoke_reply(lambda: karaoke.search(q('q'), user))
+        elif pure_path == '/api/ledger/karaoke/refs':
+            body = json.dumps(karaoke_auto.phone_refs(user), separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+            self._send_body(200, body, 'application/json; charset=utf-8', cache_control=REVALIDATE, etag=_etag(body))
         elif pure_path == '/api/ledger/karaoke/peaks' and q('id').isdigit():
             body = json.dumps(karaoke.peaks(int(q('id'))), separators=(',', ':')).encode('utf-8')
             self._send_body(200, body, 'application/json; charset=utf-8', cache_control=REVALIDATE, etag=_etag(body))

@@ -18,7 +18,8 @@ import java.nio.ByteOrder;
  * MediaCodec으로 AAC-LC 128kbps로 줄이고 ADTS 머리를 붙여 .aac에 이어 씀 — 예전 MediaRecorder(AAC_ADTS)와 같은 파일이라
  * 올리기·NAS 처리·듣기는 그대로, 녹음 중 앱이 죽어도 그때까지는 들을 수 있음 (1초마다 파일에 내려 씀).
  * 소리를 직접 보므로 녹음하면서 지금 부르는 음(LivePitch, 16kHz로 줄여 0.05초마다)과 소리 크기를 계산해 화면에 줌.
- * 여는 데 실패하면 open이 null → KaraokeRecorder가 예전 MediaRecorder로 녹음 (음정 표시만 없음)
+ * 1.71부터 같은 소리로 곡이 끝나고 시작하는 자리(SongSplit)를 찾고, 제목을 맞힐 때 쓸 음정 줄을 처음부터 모아 둠.
+ * 여는 데 실패하면 open이 null → KaraokeRecorder가 예전 MediaRecorder로 녹음 (음정 표시·저절로 나누기만 없음)
  */
 final class KaraokePcm implements Runnable {
     static final int RATE = KaraokeRecorder.RATE, BITRATE = KaraokeRecorder.BITRATE;
@@ -41,9 +42,12 @@ final class KaraokePcm implements Runnable {
     private int ringPos, sinceHop;
     private final short[] hist = new short[HIST];         // 음 × 10 (0 = 음 없음), 오래된 것부터
     private volatile double note = Double.NaN;
+    final SongSplit split;
+    private short[] log = new short[20 * 60 * 30];        // 녹음 처음부터의 음 × 10 (0.05초마다, 모자라면 늘림)
+    private int logN;
 
     /** source 마이크로 녹음을 시작해 out 파일에 씀. 못 열면 null (파일은 만들지 않음) */
-    static KaraokePcm open(int source, File file, OnError onError) {
+    static KaraokePcm open(int source, File file, SongSplit.Listener songs, OnError onError) {
         AudioRecord ar = null;
         MediaCodec codec = null;
         try {
@@ -61,7 +65,7 @@ final class KaraokePcm implements Runnable {
             ar.startRecording();
             if (ar.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException("mic busy");
             OutputStream out = new BufferedOutputStream(new FileOutputStream(file), 64 * 1024);
-            return new KaraokePcm(ar, codec, out, onError);
+            return new KaraokePcm(ar, codec, out, songs, onError);
         } catch (Throwable e) {
             if (ar != null) try { ar.release(); } catch (Throwable ignored) { }
             if (codec != null) try { codec.release(); } catch (Throwable ignored) { }
@@ -69,8 +73,9 @@ final class KaraokePcm implements Runnable {
         }
     }
 
-    private KaraokePcm(AudioRecord ar, MediaCodec codec, OutputStream out, OnError onError) {
+    private KaraokePcm(AudioRecord ar, MediaCodec codec, OutputStream out, SongSplit.Listener songs, OnError onError) {
         this.ar = ar;
+        split = new SongSplit(songs);
         this.codec = codec;
         this.out = out;
         this.onError = onError;
@@ -92,6 +97,14 @@ final class KaraokePcm implements Runnable {
     short[] history() {
         synchronized (hist) {
             return hist.clone();
+        }
+    }
+
+    /** 녹음 안 from초부터 지금까지의 음정 (음 × 10, 0.05초마다, 0 = 음 없음) */
+    short[] pitchFrom(double from) {
+        synchronized (hist) {
+            int a = Math.max(0, Math.min(logN, (int) (from * 20)));
+            return java.util.Arrays.copyOfRange(log, a, logN);
         }
     }
 
@@ -202,7 +215,9 @@ final class KaraokePcm implements Runnable {
     /** 48kHz → 16kHz(셋씩 평균)로 줄여 둥근 버퍼에, 0.05초(800개)마다 음정 계산 */
     private void listen(short[] buf, int n) {
         for (int i = 0; i + 2 < n; i += 3) {
-            ring[ringPos] = (buf[i] + buf[i + 1] + buf[i + 2]) / (3 * 32768f);
+            float s = (buf[i] + buf[i + 1] + buf[i + 2]) / (3 * 32768f);
+            split.add(s);
+            ring[ringPos] = s;
             ringPos = (ringPos + 1) % ring.length;
             if (++sinceHop >= LivePitch.HOP) {
                 sinceHop = 0;
@@ -211,6 +226,8 @@ final class KaraokePcm implements Runnable {
                 synchronized (hist) {
                     System.arraycopy(hist, 1, hist, 0, HIST - 1);
                     hist[HIST - 1] = (short) (m == m ? Math.round(m * 10) : 0);
+                    if (logN == log.length) log = java.util.Arrays.copyOf(log, logN * 2);
+                    log[logN++] = hist[HIST - 1];
                 }
             }
         }

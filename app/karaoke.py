@@ -8,7 +8,7 @@
 - 녹음 파일은 AAC(ADTS, .aac): 녹음 중 앱이 죽어도 그때까지는 들을 수 있는 형식. 끝나면 휴대폰이 조각조각 올림
   begin(client_id) → 받은 바이트 수부터 karaoke-upload?client=&offset= 로 이어 붙임 → finish(크기·길이·곡 경계)
 - 다 받으면 따로 스레드에서 ffmpeg로 m4a로 다시 감쌈(다시 압축하지 않음, -c copy → 건너뛰기가 정확함)·길이·파형(0.5초마다 0~100).
-  ffmpeg가 없으면 .aac 그대로, 파형 없이
+  ffmpeg가 없으면 .aac 그대로, 파형 없이. 이때 소리로 곡을 나누고 곡 사이를 빼 두며, 음정이 나오면 전에 부른 곡 제목을 넣음 (karaoke_auto)
 - 곡은 경계(start)만 저장하고 파일은 자르지 않음 (경계를 고쳐도 바로). 곡 내려받기·공유 때만 ffmpeg로 잘라 cut/에 잠깐 둠
 - 앱 안에서 내려받기는 바깥 브라우저가 받으므로(로그인 쿠키 없음) 10분짜리 열쇠 주소(link)로
 - NAS music/녹음 폴더 (KARAOKE_MUSIC_DIR, 컨테이너에 쓰기로 연결):
@@ -319,6 +319,9 @@ def finish(user, params):
     duration = _seconds(params.get('duration', 0))
     songs = _clean_songs(params.get('songs'), duration)
     title = _title(params.get('title'), TITLE_MAX) if 'title' in params else row['title']
+    import karaoke_auto
+    os.makedirs(DIR, exist_ok=True)
+    karaoke_auto.keep(row['id'], params)   # 새 앱(1.71부터): 누른 자리·녹음하며 쓴 제목
     final = audio_path(row['id'], 'aac')
     os.replace(path, final)
     with _db() as conn, conn:
@@ -416,6 +419,17 @@ def _pitch_loop():
             compute_pitch(*item)
         except Exception as e:
             log_msg(f"[노래] 음정 {item} 실패: {short_err(e)}", "WARN")
+        if item[0] == 'session':
+            _name_songs(item[1])
+
+
+def _name_songs(num):
+    """저절로 나눈 녹음이면 전에 부른 곡 제목 넣기 (음정이 나온 뒤 한 번)"""
+    import karaoke_auto
+    try:
+        karaoke_auto.titles(num)
+    except Exception as e:
+        log_msg(f"[노래] 제목 맞히기 {num} 실패: {short_err(e)}", "WARN")
 
 
 def compute_pitch(kind, num):
@@ -473,7 +487,7 @@ def compute_peaks(ffmpeg, path):
 
 
 def process(session_id):
-    """받은 .aac → m4a (faststart), 진짜 길이, 파형. ffmpeg가 없거나 실패하면 .aac 그대로"""
+    """받은 .aac → m4a (faststart), 진짜 길이, 파형, 소리로 곡 나누기. ffmpeg가 없거나 실패하면 .aac 그대로"""
     with _db() as conn:
         row = _session(conn, session_id)
     src = audio_path(session_id, row['ext'])
@@ -500,13 +514,17 @@ def process(session_id):
         with open(peaks_path(session_id) + '.tmp', 'w', encoding='utf-8') as f:
             json.dump({'step': PEAK_STEP, 'peaks': peaks}, f, separators=(',', ':'))
         os.replace(peaks_path(session_id) + '.tmp', peaks_path(session_id))
+    import karaoke_auto
+    done = row['kind'] == 'app' and karaoke_auto.split(session_id, src, duration)
     with _db() as conn, conn:
         conn.execute("UPDATE karaoke_sessions SET status = 'ready', ext = ?, duration = ?, size = ?, updated_at = ? WHERE id = ?",
                      (ext, duration, os.path.getsize(src) if os.path.isfile(src) else row['size'], _now(), session_id))
         # 휴대폰이 알던 길이보다 짧으면 끝을 넘는 경계는 뺌 (첫 곡은 그대로)
         conn.execute("DELETE FROM karaoke_songs WHERE session_id = ? AND start > 0 AND start >= ?", (session_id, duration - MIN_SONG_SECONDS))
     log_msg(f"[노래] 녹음 {session_id} 준비됨 ({ext}, {duration:.0f}초)")
-    # 올린 녹음은 바로 AI가 듣고 자르기·제목까지 (karaoke_ai가 이 모듈을 씀).
+    if done:
+        return   # 제목은 음정이 나온 뒤 (_name_songs)
+    # 소리로 나누지 못했으면 AI가 듣고 자르기 (karaoke_ai가 이 모듈을 씀).
     # 무료 Gemini로 목소리를 보내도 된다고 정한 것은 원래 관리자 녹음뿐이라, 다른 회원은 편집 화면에서 직접 눌렀을 때만
     with _db() as conn:
         mine = row['user_id'] in _owner_ids(conn)
@@ -734,6 +752,11 @@ def start():
                 todo += [('song', r['id']) for r in conn.execute("SELECT g.id FROM karaoke_songs g JOIN karaoke_sessions s ON s.id = g.session_id "
                                                                     "WHERE s.kind = 'folder' AND g.file != '' ORDER BY g.id DESC")
                          if karaoke_pitch.stale(song_pitch_path(r['id']))]
+            # 나누기만 하고 제목을 맞히기 전에 서버가 다시 켜진 녹음 (음정을 다시 계산할 것은 그 뒤에 저절로)
+            import karaoke_auto
+            for sid in karaoke_auto.waiting():
+                if ('session', sid) not in todo:
+                    todo.insert(0, ('session', sid))
             for kind, num in todo:
                 _queue_pitch(num, kind)
         except Exception as e:
@@ -931,6 +954,8 @@ def session(session_id, user=None):
     if r['kind'] == 'app' and r['status'] == 'ready':
         import karaoke_ai   # AI 정리 (karaoke_ai가 이 모듈을 씀)
         out['ai'] = karaoke_ai.view(r['id'], items, cuts, r['duration'])
+        import karaoke_auto
+        out['auto'] = karaoke_auto.view(r['id'])   # 저절로 나눈 녹음인지
     return out
 
 
@@ -1151,6 +1176,8 @@ def _act(user, params):
         _remove_cuts(song_ids)
         import karaoke_ai
         karaoke_ai.remove(sid)
+        import karaoke_auto
+        karaoke_auto.remove(sid)
         _queue_work(sid, 'export')   # 폴더에 만든 곡 파일도 지움 (녹음이 없으면 모두)
         log_msg(f"[노래] 녹음 지움: {sid} by {user['name']}")
         return state(user)

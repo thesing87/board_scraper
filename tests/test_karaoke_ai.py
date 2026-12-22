@@ -293,7 +293,7 @@ except karaoke.KaraokeError:
 karaoke.act({'name': 't', 'id': 1}, {'action': 'delete', 'id': sid2})
 assert not os.path.exists(karaoke_ai.ai_path(sid2))
 
-# ---- 올린 녹음은 준비되자마자 저절로 듣고 모두 적용 (빼기·빈 곡에 확신 있는 제목) · 다른 녹음을 듣는 중이면 기다렸다가 차례로
+# ---- 소리로 나누지 못한 녹음은 준비되자마자 저절로 듣고 빼기·나누기까지 적용 (제목은 짐작으로만 보여 줌) · 다른 녹음을 듣는 중이면 기다렸다가 차례로
 karaoke_ai._search.update(on=True, until=0)
 s_auto = make_session(310, [(0, '')])
 s_manual = make_session(320, [(0, '')])
@@ -308,7 +308,7 @@ wait_done(s_auto)
 assert karaoke_ai._waiting == []
 d = karaoke.session(s_auto)
 assert [(c['start'], c['end']) for c in d['cuts']] == [(0.0, 28.5), (271.5, 310.0)], d['cuts']
-assert [g['title'] for g in d['items']] == ['좋니'], d['items']
+assert [g['title'] for g in d['items']] == [''] and [t['title'] for t in d['ai']['titles']] == ['좋니'], d
 assert d['ai']['status'] == 'done' and d['ai']['cuts'] == [] and 'auto' not in karaoke_ai._read(s_auto), d['ai']
 d = karaoke.session(s_manual)
 assert d['cuts'] == [] and d['ai']['cuts'] and [g['title'] for g in d['items']] == [''], d
@@ -318,6 +318,32 @@ karaoke_ai._write(s_retry, {'status': 'error', 'duration': 330, 'chunks': {}, 'd
 karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-start', 'id': s_retry})
 wait_done(s_retry)
 assert len(karaoke.session(s_retry)['cuts']) == 2
+# ---- 소리로 나눈 녹음(karaoke_auto): 모르는 곡의 제목만 묻고 답은 넣지 않음. 듣는 중이면 기다리고, 멈췄으면 이어서
+s_new = make_session(330, [(0, '아는 곡'), (150, '')])
+cut_new = [{'start': 0.0, 'end': 28.5, 'label': '노래 시작 전'}]
+with storage._db() as conn, conn:
+    karaoke._add_cut(conn, s_new, 0.0, 28.5, '노래 시작 전')
+    items = karaoke._songs(conn, s_new, 330)
+    cuts_new = karaoke._cuts(conn, s_new)
+title_replies[150.0] = {'lyrics': '모르는 노래', 'candidates': [{'title': '새 노래', 'artist': '가수', 'sure': 'high'}]}
+n_asked, n_titled = len(asked), len(titled)
+karaoke_ai._running.add(999999)
+karaoke_ai.ask_new(s_new, items, cuts_new, [1])
+assert karaoke_ai._waiting == [s_new] and karaoke.session(s_new)['ai']['status'] == 'running', karaoke.session(s_new)['ai']
+karaoke_ai._run(999999, True)                   # 듣던 것이 끝나면(여기서는 없는 녹음이라 바로 실패) 차례가 옴
+wait_done(s_new)
+d = karaoke.session(s_new)
+assert len(asked) == n_asked and len(titled) == n_titled + 1 and titled[-1][0] == 150.0, titled   # 모르는 곡 하나만 물음
+assert [g['title'] for g in d['items']] == ['아는 곡', ''] and d['ai']['status'] == 'done', d
+assert [(t['n'], t['title']) for t in d['ai']['titles']] == [(2, '새 노래')] and d['ai']['cuts'] == [] and d['ai']['splits'] == [], d['ai']
+data = karaoke_ai._read(s_new)
+data.update(status='running')
+data['titles'].pop('1')
+karaoke_ai._write(s_new, data)
+assert karaoke.session(s_new)['ai']['status'] == 'error'    # 서버가 다시 켜져 멈춤 → 다시 누르면 남은 곡만
+karaoke.act({'name': 't', 'id': 1}, {'action': 'ai-start', 'id': s_new})
+wait_done(s_new)
+assert len(asked) == n_asked and len(titled) == n_titled + 2 and karaoke.session(s_new)['ai']['titles'][0]['title'] == '새 노래'
 # 끄면 저절로 듣지 않음
 karaoke_ai.AUTO = False
 s_off = make_session(340, [(0, '')])

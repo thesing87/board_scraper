@@ -210,7 +210,15 @@ GitHub의 Actions 탭 > YeYe홈 앱 빌드 > Run workflow로 손으로 돌릴 �
 - 메모와 게임 사이 '노래' 탭(`/karaoke/`, 서버 `app/karaoke.py`). 주식 탭처럼 가계부 관리자로 로그인했을 때만 보임 (홈 페이지의 `setStocksTab`)
 - 녹음(`KaraokeRecorder`): 마이크 포그라운드 서비스라 화면이 꺼져도 계속. AAC(ADTS) 48kHz 모노 128kbps(1시간 약 58MB), 녹음 중 앱이 죽어도 그때까지는 남음.
   마이크는 UNPROCESSED(되는 휴대폰) → CAMCORDER → MIC 순서 (통화용 MIC는 큰 소리를 자동으로 줄여 음악이 뭉개짐). 처음 녹음 시작 때 마이크 권한을 물음
-- '다음 곡'은 녹음을 끊지 않고 곡이 바뀐 자리(초)만 표시. 알림바에 녹음 시간과 '다음 곡 · 일시정지(계속 녹음) · 녹음 끝'
+- 저절로 나누기 (1.71부터, `SongSplit`): 녹음을 끊지 않고 곡이 끝난 자리와 새 곡이 시작한 자리(초)를 소리로 찾아 표시. 곡이 끝나면 700Hz 위 소리만
+  떨어지는 것을 봄 (기준·숫자는 `SongSplit.java` 머리글). 화면·잠금 화면 알림에 몇 번째 곡인지·곡 사이인지 보이고,
+  '여기서 나누기'(첫 곡을 기다리는 중이면 '지금 시작')와 '아직 안 끝났어요'로 바로잡음. 올린 뒤 서버(`karaoke_auto`)가 전체를 보고 다시 나누되 누른 자리는 지킴
+  - 알림바: 녹음 시간과 '여기서 나누기 · 일시정지(계속 녹음) · 녹음 끝'. 1.70까지는 '다음 곡'을 직접 눌러야 나뉨. 소리를 직접 못 받는 휴대폰(`MediaRecorder` 예비 방식)은 지금도 그 방식
+  - 제목 (`SongNames`·`SongMatch`): 녹음을 시작할 때 전에 부른 곡들의 음정 줄(`/api/ledger/karaoke/refs`)을 받아(연결이 없으면 지난번 것) 노래한 지 1분쯤부터 견줘
+    같은 곡이면 제목을 넣음. 소리는 어디로도 보내지 않음. 직접 쓴 제목은 그대로
+  - 한 곡이라도 부른 뒤 10분 동안 조용하면 소리 나는 알림, 1분 안에 '계속 녹음'을 안 누르면 녹음을 끝냄. 첫 곡을 못 찾았으면 알리기만 하고 끝내지 않음
+  - 시험: `tests/test_karaoke_split.py`(서버와 같은 계산인지 javac로), `tests/e2e_karaoke_auto.py`(화면)
+- 바로 녹음 (1.71부터, `SongShortcut`): 앱 아이콘을 길게 누르면 '노래 녹음 시작'. 노래 탭이 보이는 휴대폰만
 - 녹음은 앱 저장소 `files/karaoke/`에 `.aac`와 곁 파일 `.json`(시작 시각·곡 경계·제목·상태)
 - 올리기(`KaraokeUpload`, JobScheduler): 녹음이 끝나면 어떤 연결이든 바로 2MB씩 이어 올림 (1.60부터, 그 전에는 Wi-Fi일 때만)(끊기면 서버가 받은 곳부터), 다 올라가면 휴대폰 파일은 지움.
   노래 탭의 '지금 올리기'는 못 올린 녹음을 다시. 로그인은 앱 안 화면의 가계부 쿠키
@@ -221,7 +229,7 @@ GitHub의 Actions 탭 > YeYe홈 앱 빌드 > Run workflow로 손으로 돌릴 �
   재생 중과 멈춘 뒤 10분은 미디어 재생 포그라운드 서비스 (멈추자마자 풀면 1분 뒤 시스템이 끝내 잠금 화면 카드가 사라졌음), 그 뒤 알림만 남아 밀어서 닫음.
   재생 중이면 앱을 떠나도 노래 탭 웹 화면은 `onPause`하지 않음 (화면을 끄거나 다른 앱으로 가도 계속). 앱 화면이 없어지면(onDestroy) 컨트롤러도 끝
   - 에뮬레이터에서 단추 확인은 `adb shell cmd media_session dispatch play|pause|next|previous` (실제 이어폰 단추와 같은 길). `input keyevent`는 앱 창으로 가서 앱이 뒤에 있으면 안 닿음
-- 페이지가 부르는 것: `karaokeState`(녹음 중·소리 크기·곡·올리기 목록·남은 공간) · `karaokeStart` · `karaokeNext` · `karaokePause` · `karaokeTitle` · `karaokeStop` · `karaokeUploadNow` · `karaokeShare`
+- 페이지가 부르는 것: `karaokeState`(녹음 중·소리 크기·곡·올리기 목록·남은 공간) · `karaokeStart` · `karaokeNext` · `karaokeNotYet`(아직 안 끝났어요) · `karaokeKeep`(계속 녹음) · `karaokePause` · `karaokeTitle` · `karaokeStop` · `karaokeUploadNow` · `karaokeShare`
 
 ## 가계부·근무표 탭 (1.6부터, 앱 이름 YeYe가계부 → YeYe홈)
 

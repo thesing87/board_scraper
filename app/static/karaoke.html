@@ -91,9 +91,16 @@
 
             <!-- 녹음 중 (앱): 시간·소리 크기·다음 곡·제목·일시정지·녹음 끝·이번 녹음 곡 목록 -->
             <div id="rec-view" hidden>
+                <!-- 앱 1.71부터 (저절로 나누기): 지금 상태(기다림·노래·곡 사이) 칸. 예전 앱이면 아래 .rec-old 모양 -->
+                <div class="rec-bar rec-auto"><span class="rec-dot" id="ra-dot">녹음 중</span><span id="ra-time">00:00:00</span></div>
                 <section class="card">
-                    <div class="rec-top"><span class="rec-dot" id="rec-state">녹음 중</span><span id="rec-count"></span></div>
-                    <div class="big" id="rec-time">00:00:00</div>
+                    <div class="rec-auto">
+                        <div class="ra-k"><span id="ra-k"></span><span id="ra-t"></span></div>
+                        <div class="ra-title" id="ra-title"></div>
+                        <div class="ra-why" id="ra-why"></div>
+                    </div>
+                    <div class="rec-top rec-old"><span class="rec-dot" id="rec-state">녹음 중</span><span id="rec-count"></span></div>
+                    <div class="big rec-old" id="rec-time">00:00:00</div>
                     <div class="meter" id="meter" aria-hidden="true"></div>
                     <!-- 지금 부르는 음 (앱 1.65부터: 앱이 녹음하면서 계산한 음, 예전 앱이면 숨김) -->
                     <div class="rec-pitch" id="rec-pitch" hidden>
@@ -101,14 +108,16 @@
                         <div class="pitch rp-graph"><canvas id="rp-cv" aria-label="최근 5초 음정"></canvas><span class="win-t">최근 5초</span></div>
                     </div>
                     <p class="sub center" id="meter-hint">빨간 칸이 자주 뜨면 휴대폰을 스피커에서 멀리</p>
+                    <button type="button" class="ra-btn rec-auto" id="ra-btn"></button>
                 </section>
-                <button type="button" class="next-btn" id="rec-next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l9 7-9 7zM18 5v14"/></svg>다음 곡</button>
+                <button type="button" class="next-btn rec-old" id="rec-next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l9 7-9 7zM18 5v14"/></svg>다음 곡</button>
                 <div class="btn3">
-                    <button type="button" id="rec-title">지금 곡 제목</button>
+                    <button type="button" class="rec-old" id="rec-title">지금 곡 제목</button>
+                    <button type="button" class="rec-auto" id="ra-split">여기서 나누기</button>
                     <button type="button" id="rec-pause">일시정지</button>
                     <button type="button" class="stop" id="rec-stop">녹음 끝</button>
                 </div>
-                <div class="sect">이번 녹음</div>
+                <div class="sect" id="rec-sect">이번 녹음</div>
                 <div id="rec-songs"></div>
             </div>
 
@@ -199,6 +208,8 @@
                 </section>
                 <!-- 다시 들어 볼 곳: 길게 낸 음의 정확·높음·낮음 비율, 많이 벗어난 음 다섯 곳 (karaoke.js renderSpots) -->
                 <section class="card spots" id="p-spots" hidden></section>
+                <!-- 저절로 나눈 녹음에서 제목을 모르는 곡: AI 짐작을 고르거나 직접 쓰기 (karaoke.js renderAsk) -->
+                <section class="card ask" id="ask-box" hidden><b id="ask-t"></b><p id="ask-p"></p><div class="ask-row" id="ask-row"></div></section>
                 <div class="sect">곡 목록 · 빼낸 구간은 건너뛰고 재생해요</div>
                 <div id="songs"></div>
                 <div class="two">
