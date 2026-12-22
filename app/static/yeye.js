@@ -26,9 +26,9 @@
     const inApp = !!window.LedgerApp;
     if (inApp) document.documentElement.classList.add('in-app');
     const st = { me: null, app: null, ordering: false };
-    // 카드 순서 (이 기기, localStorage home_cards: 'duty,spend,inbox,recent')
+    // 카드 순서 (이 기기, localStorage home_cards: 'duty,spend,recent'). '확인할 결제'는 있으면 늘 맨 위라 순서에 없음 (예전에 저장한 'inbox'는 무시)
     // 메모 카드는 맨 앞 (저장한 순서가 있어도 새 카드라 맨 위에 들어감)
-    const CARDS = ['memo', 'duty', 'spend', 'cards', 'stocks', 'inbox', 'recent', 'sudoku', 'seogo'], ORDER_KEY = 'home_cards';
+    const CARDS = ['memo', 'duty', 'spend', 'cards', 'stocks', 'recent', 'sudoku', 'seogo'], ORDER_KEY = 'home_cards';
     function cardOrder() {
         const order = [...new Set(storageGet(ORDER_KEY, '').split(',').filter(k => CARDS.includes(k)))];
         // 저장한 순서에 없는 카드(나중에 생긴 카드)는 기본 순서에서 바로 앞 카드 뒤에
@@ -335,7 +335,7 @@
         $('app').classList.toggle('ordering', st.ordering);
         $('order-bar').hidden = !st.ordering;
         $('order-btn').hidden = st.ordering;
-        $('inbox-card').hidden = !st.ordering && !st.inboxN;   // 확인할 결제가 없으면 숨김 (순서 바꿀 때는 보임)
+        $('inbox-card').hidden = st.ordering || !st.inboxN || !!st.noLedger;   // 확인할 결제가 있을 때만. 늘 맨 위라 순서 바꿀 때는 숨김
         $('game-card').hidden = !st.ordering && !st.gamePlaying;   // 하던 스도쿠 판이 없으면 숨김 (순서 바꿀 때는 보임)
         $('seogo-card').hidden = !has('games') || (!st.ordering && !st.seogoPlaying);
         $('perf-card').hidden = !st.ordering && !st.perfShown;   // 카드 탭에 카드가 없으면 숨김 (순서 바꿀 때는 보임)
@@ -343,7 +343,6 @@
         $('memo-card').hidden = storageGet('home_memo_hidden', '') === '1' || (!st.ordering && !st.memoShown);
         $('duty-card').hidden = !!st.noDuty;
         $('ledger-card').hidden = $('recent-card').hidden = !!st.noLedger;
-        if (st.noLedger) $('inbox-card').hidden = true;
     }
     $('order-btn').addEventListener('click', () => { st.ordering = true; renderOrdering(); });
     $('order-done').addEventListener('click', () => { saveOrder(); st.ordering = false; renderOrdering(); });
@@ -468,7 +467,8 @@
         $('tabs-card').hidden = !canEdit && cardTab == null;
         if (cardTab != null) $('ph-cardtab').checked = !!cardTab;
         if ($('notify-card').hidden) return;
-        $('ph-access-s').textContent = s.access ? `켜짐${s.battery ? ' · 배터리 제한 없음' : ' · 배터리 절약이 켜져 있어요'}` : '꺼짐 · 눌러서 켜 주세요';
+        $('ph-battery').hidden = !s.access || s.battery !== false;   // 권한부터 켜야 하면 그것만
+        $('ph-access-s').textContent = s.access ? `켜짐${s.battery ? ' · 배터리 제한 없음' : ''}` : '꺼짐 · 눌러서 켜 주세요';
         $('ph-access-s').className = s.access ? 'ok' : 'bad';
         $('ph-link-s').textContent = s.connected ? '가계부에 연결됨' : '아직 연결 안 됨 · 눌러서 주소 넣기';
         $('ph-link-s').className = s.connected ? 'ok' : 'bad';

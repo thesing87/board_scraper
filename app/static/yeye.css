@@ -25,7 +25,7 @@ button:disabled { opacity: .6; }
 .order-bar { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 10px; font-size: 15px; }
 .order-bar .link-btn { color: var(--brand); font-weight: 700; font-size: 15px; }
 /* 카드 (테두리 없이 흰 카드, 가계부와 같은 모양) */
-#cards .card { border: 0; }
+#cards .card, #inbox-card { border: 0; }
 .drag { display: none; color: var(--faint); font-size: 18px; letter-spacing: -3px; margin-left: 8px; }
 .ordering #cards .card { border: 1.5px dashed #CBD0D8; cursor: grab; touch-action: none; user-select: none; }
 .ordering #cards .card .drag { display: inline; }
@@ -69,6 +69,13 @@ button:disabled { opacity: .6; }
 .srow .n small.bad { color: var(--bad); }
 .srow .v { font-size: 13px; color: var(--muted); }
 .srow .chev { color: var(--faint); font-size: 18px; }
+/* 경고 한 줄 (배터리 절약) */
+.srow.bat { margin: 0 0 4px; padding: 9px 12px; border: 0; border-radius: 10px; background: #FFF1E0; color: #9A3412; }
+.srow.bat .n { font-weight: 700; }
+.srow.bat .n small { font-weight: 400; color: inherit; }
+.srow.bat .fix { flex: 0 0 auto; font-size: 13px; font-weight: 700; }
+.srow.bat svg { width: 20px; height: 20px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.srow.bat + .srow { border-top: 0; }
 .tgl { appearance: none; -webkit-appearance: none; position: relative; width: 44px; height: 26px; margin: 0; padding: 0; border: 0; border-radius: 13px; background: #D1D5DB; cursor: pointer; flex: 0 0 auto; }
 .tgl::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s; }
 .tgl:checked { background: var(--brand); }
@@ -134,7 +141,7 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .stale { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 9px 12px; border: 1px solid #FAC775; border-radius: 12px; background: #FFF7E8; color: #633806; font-size: 13px; }
 .stale span { flex: 1; min-width: 0; }
 .stale button { flex: 0 0 auto; height: 30px; padding: 0 12px; border: 1px solid #EF9F27; border-radius: 999px; background: #fff; color: #633806; font-size: 12.5px; font-weight: 700; }
-#app.is-stale #cards { opacity: .72; }
+#app.is-stale #cards, #app.is-stale #inbox-card { opacity: .72; }
 .rc .a { font-variant-numeric: tabular-nums; }
 .rc .a.in { color: #185FA5; }
 .rc .a.ex { color: #A32D2D; }

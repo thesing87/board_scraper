@@ -294,7 +294,7 @@
     const CL_SHOWN = 4;
     function checklistHtml(m, all) {
         const items = all ? m.items : m.items.slice(0, CL_SHOWN);
-        return `<ul class="cl">${items.map(i => `<li class="${i.checked_by != null ? 'on' : ''}"><button type="button" class="cb${i.checked_by != null ? ' on' : ''}" data-check="${m.id}:${i.id}" aria-label="${esc(i.text)} ${i.checked_by != null ? '체크 풀기' : '체크'}">${i.checked_by != null ? '✓' : ''}</button><span class="it">${esc(i.text)}</span>${i.checked_by != null ? `<small>${i.checked_by === st.me.id ? '나' : esc(nameOf(i.checked_by))}${all ? ' ' + shortTime(i.checked_at).slice(-5) : ''}</small>` : ''}</li>`).join('')}`
+        return `<ul class="cl${all && !m.done_at ? ' tap' : ''}">${items.map(i => `<li class="${i.checked_by != null ? 'on' : ''}"><button type="button" class="cb${i.checked_by != null ? ' on' : ''}" data-check="${m.id}:${i.id}" aria-label="${esc(i.text)} ${i.checked_by != null ? '체크 풀기' : '체크'}">${i.checked_by != null ? '✓' : ''}</button><span class="it">${esc(i.text)}</span>${i.checked_by != null ? `<small>${i.checked_by === st.me.id ? '나' : esc(nameOf(i.checked_by))}${all ? ' ' + shortTime(i.checked_at).slice(-5) : ''}</small>` : ''}</li>`).join('')}`
             + (!all && m.items.length > CL_SHOWN ? `<li class="more">…${m.items.length - CL_SHOWN}개 더</li>` : '') + '</ul>';
     }
     function cardHtml(m, past) {
@@ -478,7 +478,9 @@
     $('detail-back').addEventListener('click', back);
     $('detail').addEventListener('click', async e => {
         const cb = e.target.closest('[data-check]');
-        if (cb) { const [mid, iid] = cb.dataset.check.split(':').map(Number); toggleCheck(mid, iid); return; }
+        // 글씨를 눌러도 체크. 지난 메모는 칸만 (잘못 눌러 도로 꺼내지지 않게)
+        const li = e.target.closest('.cl.tap li'), box = cb || (li && li.querySelector('[data-check]'));
+        if (box) { const [mid, iid] = box.dataset.check.split(':').map(Number); toggleCheck(mid, iid); return; }
         const pv = e.target.closest('[data-pv]');
         if (pv) { const m = findMemo(st.openId); openViewer(m.photos.map(p => photoUrl(p, false)), Number(pv.dataset.pv)); return; }
         if (e.target.closest('#unsnooze')) { await act('unsnooze', st.openId); await load(); }

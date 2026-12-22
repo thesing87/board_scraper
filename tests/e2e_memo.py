@@ -56,6 +56,11 @@ try:
     assert cards() == [shop]
     click('#search-x'); time.sleep(.2)
     assert cards() == [pin, shop, old]
+    # ---- 체크칸의 누르는 자리: 44 x 36px (메모 왼쪽 끝부터 글씨 앞까지), 글씨는 메모 열기
+    hit = js("const b = document.querySelector(arguments[0]), r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;"
+             " const at = (dx, dy) => { const e = document.elementFromPoint(x + dx, y + dy); return !!e && e.closest('[data-check]') === b; };"
+             " return [at(-23, 0), at(19, 0), at(0, -17), at(0, 17), at(26, 0)]", f'.sw[data-id="{shop}"] [data-check]')
+    assert hit == [True, True, True, True, False], hit
     # ---- 목록에서 바로 체크 (누가 했는지)
     click(f'.sw[data-id="{shop}"] [data-check]'); time.sleep(1)
     with storage._db() as conn:
@@ -67,6 +72,15 @@ try:
     time.sleep(.5)
     with storage._db() as conn:
         assert conn.execute("SELECT 1 FROM memo_reads WHERE memo_id = ? AND user_id = ?", (shop, me['id'])).fetchone()
+    # 열어 본 화면에서는 글씨를 눌러도 체크 (다시 누르면 풀림)
+    second = lambda: js("return document.querySelectorAll('#detail .cl li')[1].classList.contains('on')")
+    assert not second()
+    click('#detail .cl li:nth-child(2) .it'); time.sleep(.8)
+    assert second()
+    with storage._db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM memo_items WHERE memo_id = ? AND checked_by = ?", (shop, me['id'])).fetchone()[0] == 2
+    click('#detail .cl li:nth-child(2) .it'); time.sleep(.8)
+    assert not second()
     # 다시 알림 (나에게만): 1시간 뒤
     click('#detail-acts [data-d="snooze"]'); time.sleep(.2)
     assert vis('snooze-row')
@@ -164,6 +178,20 @@ try:
     assert vis('detail-view') and '다시 꺼내기' in txt('detail-acts')
     click('#detail-acts [data-d="undone"]'); time.sleep(1)
     assert '끝냄' in txt('detail-acts')
+    # ---- 연 화면에서 글씨를 눌러 다 체크하면 저절로 끝냄 (목록으로). 지난 메모에서는 글씨를 눌러도 안 풀림 (칸만, 누르는 자리도 칸 크기)
+    one = memo.add(me, {'kind': 'check', 'title': '건전지 사기', 'items': ['건전지']})
+    d.get(BASE + '/memo/'); time.sleep(1.5)
+    click(f'.sw[data-id="{one}"] .memo'); time.sleep(.6)
+    click('#detail .cl .it'); time.sleep(1.2)
+    assert vis('list-view') and one not in cards(), cards()
+    click('#mnav [data-mv="past"]'); time.sleep(1)
+    assert js("const b = document.querySelector(arguments[0]), r = b.getBoundingClientRect(); return document.elementFromPoint(r.left - 6, r.top + r.height / 2).closest('[data-check]')", f'#past .sw[data-id="{one}"] [data-check]') is None
+    click(f'#past .sw[data-id="{one}"] .memo'); time.sleep(.6)
+    assert vis('detail-view') and '다시 꺼내기' in txt('detail-acts'), txt('detail-acts')
+    click('#detail .cl .it'); time.sleep(.8)
+    assert '다시 꺼내기' in txt('detail-acts') and js("return document.querySelector('#detail .cl li').classList.contains('on')")
+    memo.delete(me, one)
+    d.get(BASE + '/memo/'); time.sleep(1.5)
     # ---- 밀어서 나온 단추로 지우기 (확인 창은 받아들임)
     js("window.confirm = () => true")
     js("history.replaceState(null, '', location.pathname); window.dispatchEvent(new PopStateEvent('popstate'))"); time.sleep(.5)

@@ -91,13 +91,17 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .thumb .n { position: absolute; right: 3px; bottom: 3px; font-size: 10px; color: #fff; background: rgba(0,0,0,.55); border-radius: 4px; padding: 0 4px; }
 .cl { margin: 4px 0 0; padding: 0; list-style: none; font-size: 13.5px; }
-.cl li { display: flex; align-items: center; gap: 7px; padding: 3px 0; }
+.cl li { display: flex; align-items: center; gap: 12px; min-height: 36px; }
 .cb { width: 18px; height: 18px; border-radius: 4px; border: 1.5px solid #B8BDC6; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #fff; background: #fff; padding: 0; }
-.cb.on { background: var(--green); border-color: var(--green); }
+/* 체크리스트의 칸: 22px, 누르는 자리(::before)는 44 x 36px (메모 왼쪽 끝부터 글씨 앞까지, 줄 높이만큼이라 안 겹침) */
+.cl .cb { position: relative; width: 22px; height: 22px; border-color: #8A919D; border-radius: 5px; font-size: 14px; cursor: pointer; }
+.cl .cb::before { content: ''; position: absolute; top: 50%; left: 50%; width: 44px; height: 36px; margin: -18px 0 0 -24px; }
+#past .cl .cb::before, .dt .cl:not(.tap) .cb::before { content: none; }   /* 지난 메모는 칸만: 풀면 도로 지금 메모가 되어서 */
+.cb.on, .cl .cb.on { background: var(--green); border-color: var(--green); }
 .cl li.on .it { color: var(--faint); text-decoration: line-through; }
-.cl li .it { min-width: 0; word-break: break-word; }
+.cl li .it { min-width: 0; padding: 4px 0; word-break: break-word; }
 .cl li small { margin-left: auto; font-size: 11px; color: var(--faint); white-space: nowrap; padding-left: 6px; }
-.cl li.more { color: var(--faint); font-size: 12px; padding-left: 25px; }
+.cl li.more { min-height: 26px; color: var(--faint); font-size: 12px; padding-left: 34px; }
 .fab { position: fixed; right: max(16px, calc(50% - 344px)); bottom: calc(env(safe-area-inset-bottom) + 72px); z-index: 50; height: 48px; padding: 0 18px 0 14px; border: 0; border-radius: 999px;
     background: var(--brand); color: #fff; font-weight: 700; display: flex; align-items: center; gap: 6px; box-shadow: 0 8px 18px -8px rgba(0,0,0,.5); font-size: 14px; }
 .fab svg { width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; }
@@ -111,9 +115,9 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .dt h3 { margin: 6px 0 4px; font-size: 17px; word-break: break-word; }
 .dt .body { margin: 8px 0 0; font-size: 15px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 .dt .cl { font-size: 15px; }
-.dt .cl li { padding: 7px 0; border-top: 1px solid var(--divider); }
+.dt .cl li { min-height: 40px; border-top: 1px solid var(--divider); }
 .dt .cl li:first-child { border-top: 0; }
-.dt .cl .cb { width: 22px; height: 22px; font-size: 14px; cursor: pointer; }
+.dt .cl.tap li { cursor: pointer; }
 .prog { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; margin: 6px 0 8px; }
 .prog i { display: block; height: 100%; background: var(--green); }
 .dt .pics { margin-top: 10px; }

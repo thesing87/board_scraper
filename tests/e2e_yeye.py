@@ -45,7 +45,7 @@ try:
     d.get(BASE + '/yeye/'); time.sleep(2)
     # 인사 · 카드 (확인할 결제가 없으면 그 카드는 숨김) · 아래 메뉴
     assert vis('app') and '안녕하세요, 임기범님' in txt('greet-name') and txt('greet-date').endswith('요일')
-    assert order() == ['duty', 'spend', 'recent'], order()
+    assert order() == ['duty', 'spend', 'recent'] and not vis('inbox-card'), order()
     assert txt('ledger-title') == '이번 달 총합' and txt('ledger-body').startswith('5,600원') and '지출 5,600원' in txt('ledger-body')
     assert js("return document.querySelector('#ledger-body .spend').classList.contains('ex')") and '−' not in txt('recent-body')
     assert '☕' in txt('recent-body') and '스타벅스' in txt('recent-body')
@@ -61,25 +61,31 @@ try:
     key = ledger.create_hook_key(user)
     ledger.receive_hook_detail(key, f'[삼성카드] {date.today().month}/{date.today().day} 12:30 13,000원 일시불 블루보틀 성수점')
     js("document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(1.2)
-    assert order() == ['duty', 'spend', 'inbox', 'recent'] and txt('inbox-n') == '1'
+    # 확인할 결제가 있으면 카드 순서와 상관없이 맨 위 (예전에 저장한 순서에 'inbox'가 있어도)
+    top = lambda: js("const c = document.getElementById('inbox-card'), g = document.querySelector('.greet').getBoundingClientRect(), r = c.getBoundingClientRect(); return r.height > 0 && r.top >= g.bottom && r.bottom <= document.getElementById('cards').getBoundingClientRect().top")
+    assert order() == ['duty', 'spend', 'recent'] and txt('inbox-n') == '1' and top(), order()
+    js("localStorage.setItem('home_cards', 'spend,duty,inbox,recent')"); d.refresh(); time.sleep(2)
+    assert order() == ['spend', 'duty', 'recent'] and top(), order()
+    js("localStorage.removeItem('home_cards')"); d.refresh(); time.sleep(2)
     # ---- 카드 순서 바꾸기: 바꾸는 중엔 카드 이름과 ⋮⋮만, 눌러도 이동 안 함, 끌어 옮기면 이 기기에 저장
     click('#order-btn'); time.sleep(.2)
     assert vis('order-bar') and not vis('order-btn') and not vis('duty-body') and js("return getComputedStyle(document.querySelector('#duty-card .drag')).display") != 'none'
     click('#ledger-card'); time.sleep(.3)
     assert js("return location.pathname") == '/yeye/'
-    js("window.homeMoveCard('inbox', 0)")
+    assert not vis('inbox-card')     # 늘 맨 위라 순서 바꾸는 목록에는 없음
+    js("window.homeMoveCard('recent', 0)")
     # 순서 바꾸는 중엔 숨은 카드(메모가 없을 때의 메모, 카드가 없을 때의 카드 실적, 하던 판이 없을 때의 스도쿠·서고의 밤)도 보임 (주식은 관리자만이라 안 보임)
-    assert order() == ['inbox', 'memo', 'duty', 'spend', 'cards', 'recent', 'sudoku', 'seogo'] and js("return localStorage.getItem('home_cards')") == 'inbox,memo,duty,spend,cards,stocks,recent,sudoku,seogo', order()
+    assert order() == ['recent', 'memo', 'duty', 'spend', 'cards', 'sudoku', 'seogo'] and js("return localStorage.getItem('home_cards')") == 'recent,memo,duty,spend,cards,stocks,sudoku,seogo', order()
     click('#order-done'); time.sleep(.2)
-    assert not vis('order-bar') and vis('order-btn') and vis('duty-body')
+    assert not vis('order-bar') and vis('order-btn') and vis('duty-body') and top()
     d.refresh(); time.sleep(2)
-    assert order() == ['inbox', 'duty', 'spend', 'recent'], order()     # 다시 열어도 그 순서
+    assert order() == ['recent', 'duty', 'spend'] and top(), order()     # 다시 열어도 그 순서
     # ---- 하던 스도쿠 판이 있으면 스도쿠 카드 (보통 · 시간 · 채움, 진행 막대), 누르면 스도쿠로
     js("localStorage.setItem('sudoku_state_v1', JSON.stringify({status: 'playing', diff: 'medium', elapsed: 462000, mistakes: 1,"
        " puzzle: Array(81).fill(0).map((_, i) => i % 2 ? 1 : 0), solution: Array(81).fill(1), values: Array(81).fill(0).map((_, i) => i < 20 ? 1 : 0)}))")
     js("localStorage.setItem('sudoku_stats_v1', JSON.stringify({medium: {best: 680000, won: 2}}))")
     d.refresh(); time.sleep(2)
-    assert order() == ['inbox', 'duty', 'spend', 'recent', 'sudoku'], order()
+    assert order() == ['recent', 'duty', 'spend', 'sudoku'], order()
     assert txt('game-status') == '보통 · 07:42 · 24% 채움' and txt('game-rec') == '최고 기록 보통 11:20', (txt('game-status'), txt('game-rec'))
     assert js("return document.getElementById('game-bar').style.width") == '24%'
     click('#game-card'); time.sleep(1.5)
@@ -87,12 +93,12 @@ try:
     d.back(); time.sleep(1.5)
     js("localStorage.removeItem('sudoku_state_v1')")
     d.refresh(); time.sleep(2)
-    assert order() == ['inbox', 'duty', 'spend', 'recent'], order()
+    assert order() == ['recent', 'duty', 'spend'], order()
     # ---- 하던 '서고의 밤' 판이 계정에 있으면 그 카드 (레벨 · 새벽까지 남은 시간, 진행 막대), 끝난 판이면 숨김
     import games
     games.save(admin['id'], 'run-home-1', 1, {'v': 1, 'w': [['quill', 3, 0]], 't': 340.4, 'lv': 14})
     d.refresh(); time.sleep(2)
-    assert order() == ['inbox', 'duty', 'spend', 'recent', 'seogo'], order()
+    assert order() == ['recent', 'duty', 'spend', 'seogo'], order()
     assert txt('seogo-status') == '레벨 14, 새벽까지 4:20' and txt('seogo-rec') == '', (txt('seogo-status'), txt('seogo-rec'))
     assert js("return document.getElementById('seogo-bar').style.width") == '57%'
     click('#seogo-card'); time.sleep(1.5)
@@ -100,7 +106,7 @@ try:
     games.finish(admin['id'], 'run-home-1', {'secs': 340, 'kills': 900, 'level': 14, 'bosses': 1, 'win': False, 'gold': 90, 'ranked': True})
     d.back(); time.sleep(1.5)
     d.refresh(); time.sleep(2)
-    assert order() == ['inbox', 'duty', 'spend', 'recent'], order()
+    assert order() == ['recent', 'duty', 'spend'], order()
     print('GAME CARD OK')
     # ---- 메모가 있으면 메모 카드 (저장한 순서에서 메모 자리, 받은 새 메모는 굵게 · '새 n'), 줄을 누르면 메모 탭에서 그 메모
     import memo
@@ -112,7 +118,7 @@ try:
     mid = memo.add({**yy, 'admin': False}, {'kind': 'check', 'title': '퇴근길 장보기', 'items': ['우유', '계란'], 'to': [me['id']]})
     memo.add(me, {'body': '나만 보는 메모', 'to': [me['id']]})
     d.refresh(); time.sleep(2)
-    assert order() == ['inbox', 'memo', 'duty', 'spend', 'recent'], order()
+    assert order() == ['recent', 'memo', 'duty', 'spend'] and top(), order()
     assert txt('memo-new') == '새 1' and '퇴근길 장보기' in txt('memo-body') and '☑ 0/2' in txt('memo-body') and '🔒 나에게' in txt('memo-body'), txt('memo-body')
     assert js("return document.querySelector('#memo-body .mrow p').classList.contains('new')")
     click('#memo-body .mrow'); time.sleep(2)
@@ -122,7 +128,7 @@ try:
     d.get(BASE + '/yeye/'); time.sleep(2)
     assert js("return document.getElementById('memo-new').hidden"), '열어 본 메모는 읽음'
     js("localStorage.setItem('home_memo_hidden', '1')"); d.refresh(); time.sleep(2)
-    assert order() == ['inbox', 'duty', 'spend', 'recent'], order()     # 메모 설정에서 끈 기기
+    assert order() == ['recent', 'duty', 'spend'], order()     # 메모 설정에서 끈 기기
     js("localStorage.removeItem('home_memo_hidden')")
     with storage._db() as conn, conn:
         conn.execute("DELETE FROM memos")
@@ -149,15 +155,23 @@ try:
     d.get(BASE + '/yeye/#settings'); time.sleep(2)
     assert not js("return document.querySelector('.site-top').offsetHeight > 0")   # 앱 안: 제목 줄·사이트 메뉴 숨김 (앱의 위쪽 탭)
     assert vis('phone-card') and vis('notify-card') and 'YeYe홈 1.11' in txt('phone-state'), txt('phone-state')
-    assert '켜짐' in txt('ph-access-s') and '배터리 절약' in txt('ph-access-s') and js("return document.getElementById('ph-alert').checked") and txt('ph-ignore-n') == '3'
+    # 배터리 절약이 켜져 있으면 맨 위에 주황 경고 한 줄, '켜짐'에는 배터리 말이 없음
+    assert txt('ph-access-s') == '켜짐' and vis('ph-battery') and '배터리 절약이 켜져 있어요' in txt('ph-battery') and '끄기' in txt('ph-battery'), txt('ph-access-s')
+    assert js("const b = document.getElementById('ph-battery').getBoundingClientRect(), a = document.getElementById('ph-access').getBoundingClientRect(); return b.bottom <= a.top")
+    assert js("return document.getElementById('ph-alert').checked") and txt('ph-ignore-n') == '3'
     assert '연결됨' in txt('ph-link-s')
     click('#ph-alert'); click('#ph-ignore'); time.sleep(.2)
     assert js("return window.__calls") == ['alert:false', 'phone'], js("return window.__calls")   # 예전 앱(1.12까지): 전체 화면
     # 1.13부터: 줄마다 그 칸만 보이는 화면
     js("window.LedgerApp.openPhoneSection = s => window.__calls.push('sec:' + s); window.__calls = []")
-    for r in ('access', 'link', 'ignore', 'apps', 'logs'): click('#ph-' + r)
+    for r in ('battery', 'access', 'link', 'ignore', 'apps', 'logs'): click('#ph-' + r)
     time.sleep(.2)
-    assert js("return window.__calls") == ['sec:access', 'sec:link', 'sec:ignore', 'sec:apps', 'sec:logs'], js("return window.__calls")
+    assert js("return window.__calls") == ['sec:access', 'sec:access', 'sec:link', 'sec:ignore', 'sec:apps', 'sec:logs'], js("return window.__calls")   # 배터리 단추는 '알림 읽기 권한' 화면에
+    # 배터리 제한이 없거나, 권한부터 켜야 하면 경고 줄은 숨김
+    phone = lambda **k: (js("const s = arguments[0]; window.LedgerApp.phoneState = () => JSON.stringify(s); window.appOpenSettings()", {'access': True, 'battery': True, 'alertOn': True, 'ignores': 3, 'connected': True, **k}), time.sleep(.3))
+    phone(); assert not vis('ph-battery') and txt('ph-access-s') == '켜짐 · 배터리 제한 없음', txt('ph-access-s')
+    phone(access=False, battery=False); assert not vis('ph-battery') and '꺼짐' in txt('ph-access-s'), txt('ph-access-s')
+    phone(battery=False); assert vis('ph-battery')
     assert not vis('tabs-card')   # 1.53까지: 위쪽 탭 설정 없음
     # 위쪽 탭: 1.54~1.57은 '카드 탭 보이기', 1.58부터는 '위쪽 탭 편집'(앱의 편집 화면). 설정을 다시 열면(앱의 appOpenSettings) 다시 그림
     reopen = lambda: (js("window.appOpenSettings()"), time.sleep(.5))

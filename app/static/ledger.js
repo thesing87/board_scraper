@@ -253,6 +253,7 @@
             if (b.dataset.view === on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
         });
         document.querySelectorAll('#app .pane').forEach(p => { p.hidden = p.dataset.pane !== st.view; });
+        if (st.view === 'cal') fitAmounts();   // 숨어 있을 때는 폭을 잴 수 없음
         foldInbox();
     }
     $('views').addEventListener('click', e => {
@@ -437,6 +438,24 @@
     // 합계: 일별(이 달 달력)·월별(올해 달마다). 사람 거르기를 따름
     // ==========================================
     const shortWon = n => n >= 10000 ? `${(Math.round(n / 1000) / 10).toLocaleString('ko-KR')}만` : Math.round(n).toLocaleString('ko-KR');
+    // 달력 칸(휴대폰은 폭 33px쯤)에 들어가게 짧게: 100만 원부터 소수점 없이, 1억부터 억
+    const calWon = n => n >= 99995000 ? `${(Math.round(n / 1e7) / 10).toLocaleString('ko-KR')}억` : n >= 1000000 ? `${Math.round(n / 10000)}만` : shortWon(n);
+    // 그래도 안 들어가는 금액(휴대폰 글자를 크게 쓰거나 아주 큰 돈)은 '…'로 자르지 않고 들어갈 만큼만 작게 (CSS의 --k). 달력은 칸마다, 월별 표는 모두 같은 크기로
+    function fitAmounts() {
+        const ratio = e => {
+            const r = document.createRange(), c = getComputedStyle(e);
+            r.selectNodeContents(e);
+            return (e.getBoundingClientRect().width - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) - 0.2) / (r.getBoundingClientRect().width || 1);
+        };
+        const fit = (box, cells) => {
+            box.style.removeProperty('--k');
+            const k = Math.min(1, ...cells.map(ratio));
+            if (k < 1) box.style.setProperty('--k', k.toFixed(3));
+        };
+        if ($('cal').offsetWidth) $('cal').querySelectorAll('.v').forEach(v => fit(v, [v]));
+        if ($('mtable').offsetWidth) fit($('mtable').parentElement, [...$('mtable').querySelectorAll('td')]);
+    }
+    window.addEventListener('resize', fitAmounts);
     function renderTotals() {
         $('tot-seg').querySelectorAll('[data-tot]').forEach(b => b.classList.toggle('on', b.dataset.tot === st.totView));
         $('tot-day').hidden = st.totView !== 'day';
@@ -460,10 +479,11 @@
             const key = `${y}-${pad(m + 1)}-${pad(d)}`, s = sums[key] || { in: 0, ex: 0 };
             const cls = ['dc', s.in || s.ex ? '' : 'none', key === today ? 'today' : '', key === selected ? 'sel' : ''].filter(Boolean).join(' ');
             html += `<button type="button" class="${cls}" data-day="${key}" title="${m + 1}월 ${d}일${s.in ? ` 수입 ${won(s.in)}` : ''}${s.ex ? ` 지출 ${won(s.ex)}` : ''}">
-                <span class="n">${d}</span>${s.in ? `<span class="v plus">+${shortWon(s.in)}</span>` : ''}${s.ex ? `<span class="v minus">${shortWon(s.ex)}</span>` : ''}
+                <span class="n">${d}</span>${s.in ? `<span class="v plus">${calWon(s.in)}</span>` : ''}${s.ex ? `<span class="v minus">${calWon(s.ex)}</span>` : ''}
                 ${s.ex ? `<span class="heat" style="width:${Math.max(12, Math.round(s.ex / maxEx * 100))}%"></span>` : ''}</button>`;
         }
         $('cal').innerHTML = html;
+        fitAmounts();
     }
     async function loadYear() {
         const year = st.year;
@@ -481,7 +501,9 @@
             months[+t.month.slice(5, 7) - 1][t.kind === 'income' ? 'in' : 'ex'] += t.total;
         });
         const yIn = months.reduce((s, x) => s + x.in, 0), yEx = months.reduce((s, x) => s + x.ex, 0);
-        $('y-in-label').textContent = `${st.year === new Date().getFullYear() ? '올해' : `${st.year}년`} 수입${st.who ? ` · ${nameOf(st.who)}` : ''}`;
+        const yl = st.year === new Date().getFullYear() ? '올해' : `${st.year}년`;
+        document.querySelectorAll('#tot-month .yl').forEach(e => { e.textContent = `${yl} `; });
+        $('y-who').textContent = st.who ? ` · ${nameOf(st.who)}` : '';
         $('y-in').textContent = `+${won(yIn)}`;
         $('y-ex').textContent = won(yEx);
         $('y-net').innerHTML = signed(yIn - yEx);
@@ -498,13 +520,17 @@
                 + `<text x="${gx + gw / 2}" y="${H + 18}" text-anchor="middle" font-size="11" fill="${i === curM ? '#111827' : '#5F6673'}" font-weight="${i === curM ? 700 : 400}">${i + 1}월</text></g>`;
         });
         $('mbars').innerHTML = svg;
+        // 휴대폰에서는 '원'(.w)을 숨김: 네 칸에 큰 금액이 다 들어가게
+        const cell = (amount, cls) => `<td class="${cls}">${amount.replace('원', '<i class="w">원</i>')}</td>`;
+        const cells = (a, b) => cell(`+${won(a)}`, 'plus') + cell(won(b), 'minus') + cell(signed(a - b), '');
         let rows = '';
         months.forEach((x, i) => {
             if (!x.in && !x.ex) return;
-            rows += `<tr class="row${i === curM ? ' cur' : ''}" data-month="${i + 1}"><td>${i + 1}월</td><td class="plus">+${won(x.in)}</td><td class="minus">${won(x.ex)}</td><td>${signed(x.in - x.ex)}</td></tr>`;
+            rows += `<tr class="row${i === curM ? ' cur' : ''}" data-month="${i + 1}"><td>${i + 1}월</td>${cells(x.in, x.ex)}</tr>`;
         });
-        rows += `<tr class="sum"><td>${st.year === new Date().getFullYear() ? '올해' : `${st.year}년`}</td><td class="plus">+${won(yIn)}</td><td class="minus">${won(yEx)}</td><td>${signed(yIn - yEx)}</td></tr>`;
+        rows += `<tr class="sum"><td>${yl}</td>${cells(yIn, yEx)}</tr>`;
         $('mtable').innerHTML = yd ? rows : '<tr><td colspan="4" class="hint">불러오는 중</td></tr>';
+        fitAmounts();
     }
     $('tot-seg').addEventListener('click', e => {
         const b = e.target.closest('[data-tot]');

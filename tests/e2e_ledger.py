@@ -300,7 +300,7 @@ try:
     assert js("return [...document.querySelectorAll('#list .it .ci')].length") == rows()
     # 합계(일별 달력): 오늘 칸에 수입·지출, 누르면 그날 기록만, 다시 누르면 이 달
     cell = js(f"return document.querySelector('#cal [data-day=\"{TODAY}\"]').textContent.replace(/\\s+/g, ' ').trim()")
-    assert '+320만' in cell and '5.7만' in cell and '−' not in cell, cell
+    assert '320만' in cell and '5.7만' in cell and '+' not in cell and '−' not in cell, cell     # 수입은 '+' 없이 파랑
     view('cal')
     click(f'#cal [data-day="{TODAY}"]'); time.sleep(.3)      # 그날 내역으로
     assert '이날' in txt('m-label') and js(f"return document.querySelector('#cal [data-day=\"{TODAY}\"]').classList.contains('sel')")
