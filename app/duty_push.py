@@ -69,6 +69,17 @@ def recipients(conn, kind='duty'):
             AND {accounts.has_feature_sql('u', column)}""")]
 
 
+def card_recipients(conn):
+    """카드 알림(할인 받음·실적 마감)을 받을 [(토큰, 사람 id, 가계부 변경 알림도 켠 휴대폰인지)].
+    카드 알림은 사람마다 카드 설정(card_settings)으로 켜고 꺼서, 그 휴대폰의 '가계부 변경 알림'이 꺼져 있어도 보냄.
+    가계부·근무표·메모 알림을 모두 끈 휴대폰은 앱이 토큰을 지워서 여기에 없음"""
+    ledger = f"(t.ledger = 1 AND {accounts.has_feature_sql('u', 'ledger')})"
+    return [(r['token'], r['user_id'], bool(r['on_ledger'])) for r in conn.execute(
+        f"""SELECT t.token, s.user_id, {ledger} AS on_ledger FROM duty_push_tokens t JOIN ledger_sessions s ON s.token_hash = t.session_hash
+            JOIN ledger_users u ON u.id = s.user_id WHERE u.status = 'approved'
+            AND ({ledger} OR {accounts.has_feature_sql('u', 'card')})""")]
+
+
 # ==========================================
 # 모으기
 # ==========================================

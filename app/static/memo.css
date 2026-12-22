@@ -17,7 +17,6 @@ button.small { height: 32px; font-size: 12.5px; padding: 0 10px; }
 a { color: var(--brand); }
 .page { max-width: 720px; margin: 0 auto; padding: 12px 12px calc(env(safe-area-inset-bottom) + 24px); }
 .in-app .site-top { display: none !important; }
-html:not(.in-app) .in-app-only { display: none !important; }
 .hint { margin: 4px 2px 8px; font-size: 12px; color: var(--muted); line-height: 1.5; }
 .msg { margin: 6px 2px 0; font-size: 13px; color: var(--bad); }
 .msg:empty { display: none; }
@@ -137,19 +136,6 @@ body .nav-toast { bottom: calc(env(safe-area-inset-bottom) + 132px); }   /* 떠 
 .snooze-row span { flex: 1 1 100%; }
 
 /* 설정 줄 */
-.srow { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; min-height: 48px; padding: 8px 0; border: 0; border-top: 1px solid var(--divider); border-radius: 0;
-    background: none; text-align: left; font-size: 14px; cursor: pointer; }
-.card .head + .srow { border-top: 0; }
-.srow .n { flex: 1; min-width: 0; }
-.srow .n small { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); }
-.srow .n small.bad { color: var(--bad); }
-.srow .v { font-size: 13px; color: var(--muted); }
-.srow .chev { color: var(--faint); font-size: 18px; }
-.srow select { height: 34px; }
-.tgl { appearance: none; -webkit-appearance: none; position: relative; width: 44px; height: 26px; margin: 0; padding: 0; border: 0; border-radius: 13px; background: #D1D5DB; cursor: pointer; flex: 0 0 auto; }
-.tgl::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s; }
-.tgl:checked { background: var(--brand); }
-.tgl:checked::after { left: 21px; }
 
 /* 쓰기 창 */
 .sheet-wrap { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-end; justify-content: center; background: rgba(17, 24, 39, .45); }

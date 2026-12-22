@@ -1,5 +1,5 @@
 """할인 받음 알림 (cards.discount_due · discount_message) · 카드 목록의 '받은 할인' 줄 (recent_discount):
-카드사 할인 알림이 오면 내 휴대폰('가계부 변경 알림'을 켠 것)에만, 받은 금액·혜택·이번 달 받은 할인과 남은 한도,
+카드사 할인 알림이 오면 내 휴대폰에만 ('가계부 변경 알림'을 꺼도, 카드 기능을 받은 사람), 받은 금액·혜택·이번 달 받은 할인과 남은 한도,
 기타 할인·카드 탭에 없는 카드, 설정에서 끄기, 같은 글이 또 오면(duplicate) 안 보냄, 목록엔 3일 안의 가장 최근 알림"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server, ledger, cards, duty_push
+import accounts, storage, web_server, ledger, cards, duty_push
 
 storage.init_db()
 with socket.socket() as s:
@@ -84,13 +84,38 @@ assert call(hook, {'text': STAR})[1]['result'] == 'duplicate' and len(sent) == 1
 
 assert duty_push.register(tok(jieun), 'phone-jieun', True, True)
 assert duty_push.register(tok(jieun), 'phone-jieun-off', True, False)    # 가계부 알림을 끈 휴대폰
+assert duty_push.register(tok(jieun), 'phone-jieun-memo', False, False, True)   # 메모 알림만 켠 휴대폰
 assert duty_push.register(tok(minsu), 'phone-minsu', True, True)         # 남의 휴대폰
 
-# ---- 내 휴대폰(가계부 알림 켬)에만, 받은 금액·이용처·결제금액·혜택, 이번 달 받은 할인(알림 1,800 + 어림 4,500)과 남은 한도
+# ---- 내 휴대폰에만, 받은 금액·이용처·결제금액·혜택, 이번 달 받은 할인(알림 1,800 + 어림 4,500)과 남은 한도.
+#      가계부 변경 알림을 끈 휴대폰에도 (그 앱이 버리지 않는 회원 알림 칸으로)
 m = cards.discount_due(uid['지은'], first)
-assert len(m) == 1 and m[0]['tokens'] == ['phone-jieun'] and m[0]['channel'] == 'ledger_change' and m[0]['data'] == {'kind': 'ledger'}, m
+assert len(m) == 2 and m[0]['tokens'] == ['phone-jieun'] and m[0]['channel'] == 'ledger_change' and m[0]['data'] == {'kind': 'ledger'}, m
+assert m[1]['tokens'] == ['phone-jieun-memo', 'phone-jieun-off'] and m[1]['channel'] == 'user_alert' and m[1]['data'] == {'kind': 'charger'}, m
+assert (m[1]['title'], m[1]['body']) == (m[0]['title'], m[0]['body'])
 assert m[0]['title'] == '💸 삼성 iD 1,800원 할인 받음', m
 assert m[0]['body'] == '스타벅스 6,000원 결제 · 스타벅스 30%\n이번 달 받은 할인 6,300 / 10,000원 · 3,700원 남음', m[0]['body']
+
+# ---- 알림을 모두 끄면 앱이 토큰을 지움 → 그 휴대폰만 안 옴
+duty_push.unregister('phone-jieun-memo')
+assert [x['tokens'] for x in cards.discount_due(uid['지은'], first)] == [['phone-jieun'], ['phone-jieun-off']]
+
+# ---- 카드 기능이 없으면 끈 휴대폰엔 안 보냄 (카드 설정을 볼 수 없어 끌 수도 없음). 가계부 알림을 켠 휴대폰엔 예전처럼.
+#      카드 기능만 있으면 가계부 탭을 볼 수 없으니 켠 휴대폰에도 회원 알림 칸으로
+with storage._db() as conn, conn:
+    was = accounts.features_of(conn, uid['지은'])
+    conn.execute("DELETE FROM user_features WHERE user_id = ? AND feature = 'card'", (uid['지은'],))
+assert [x['tokens'] for x in cards.discount_due(uid['지은'], first)] == [['phone-jieun']]
+with storage._db() as conn, conn:
+    conn.execute("DELETE FROM user_features WHERE user_id = ? AND feature = 'ledger'", (uid['지은'],))
+assert cards.discount_due(uid['지은'], first) == []
+with storage._db() as conn, conn:
+    conn.execute("INSERT INTO user_features(user_id, feature) VALUES(?, 'card')", (uid['지은'],))
+m = cards.discount_due(uid['지은'], first)
+assert len(m) == 1 and m[0]['tokens'] == ['phone-jieun', 'phone-jieun-off'] and m[0]['channel'] == 'user_alert', m
+with storage._db() as conn, conn:
+    conn.execute("INSERT INTO user_features(user_id, feature) VALUES(?, 'ledger')", (uid['지은'],))
+    assert accounts.features_of(conn, uid['지은']) == was
 
 # ---- 한도를 다 채우면 '한도 다 채움'
 put(40000, '스타벅스 선릉')

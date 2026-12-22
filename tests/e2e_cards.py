@@ -131,6 +131,11 @@ try:
     with storage._db() as conn:
         assert conn.execute("SELECT home FROM card_settings WHERE user_id = ?", (me,)).fetchone()[0] == 0
     click('[data-set="home"]'); time.sleep(1)
+    # 알림 네 가지 (settings.js): 누르면 서버에 저장
+    click('[data-al="goal"]'); time.sleep(.8)
+    with storage._db() as conn:
+        assert tuple(conn.execute("SELECT line, goal, home FROM card_settings WHERE user_id = ?", (me,)).fetchone()) == (1, 0, 1)
+    click('[data-al="goal"]'); time.sleep(.6)
     d.save_screenshot(os.path.join(SHOTS, '7-settings.png'))
     d.back(); time.sleep(.6)
     # ---- 목록: 제목 줄 ↕ → 같은 목록에서 카드가 이름·막대 한 칸으로 줄고, 둘째 카드 손잡이를 맨 위로 끌어 놓으면 저장, '완료'로 펼침

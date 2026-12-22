@@ -79,7 +79,7 @@ assert code == 200 and 'pick' not in d and d['settings']['deadline'] is True, d
 assert cards.deadline_due(datetime(2027, 3, 11, 9, 30)) == []
 assert duty_push.register(tok(jieun), 'phone-jieun', True, True)
 assert duty_push.register(tok(minsu), 'phone-minsu', True, True)
-assert duty_push.register(tok(minsu), 'phone-minsu-off', True, False)   # 가계부 알림을 끈 휴대폰
+assert duty_push.register(tok(minsu), 'phone-minsu-off', True, False)   # 가계부 변경 알림을 끈 휴대폰
 
 # 아침 9시 전이면 아직, 마감 4일 전이면 아직
 assert cards.deadline_due(datetime(2027, 3, 11, 8, 59)) == []
@@ -115,11 +115,23 @@ assert call('/api/ledger/cards', {'action': 'settings', 'deadline': True}, jieun
 m = cards.deadline_due(datetime(2027, 5, 12, 9, 0))
 assert len(m) == 1 and m[0]['tokens'] == ['phone-jieun'] and m[0]['body'].startswith('삼성 taptap · 50만까지 50,000원'), m
 
-# ---- 민수의 카드는 민수 휴대폰 (가계부 알림을 켠 것)에만
+# ---- 민수의 카드는 민수 휴대폰에만. 가계부 변경 알림을 끈 휴대폰에도 (회원 알림 칸으로), 기간마다 한 번은 그대로
 add(minsu, name='민수 카드', aliases=['국민카드'], start_day=1, tiers=[{'amount': 300000, 'note': ''}])
 put('민수', '2027-06-02', 250000, '국민카드')
 m = cards.deadline_due(datetime(2027, 6, 28, 9, 0))
-assert len(m) == 1 and m[0]['tokens'] == ['phone-minsu'] and m[0]['body'] == '민수 카드 · 30만까지 50,000원 남음 (6/30까지)', m
+assert len(m) == 2 and all(x['body'] == '민수 카드 · 30만까지 50,000원 남음 (6/30까지)' for x in m), m
+assert [(x['tokens'], x['channel'], x['data']['kind']) for x in m] == [
+    (['phone-minsu'], 'ledger_change', 'ledger'), (['phone-minsu-off'], 'user_alert', 'charger')], m
+assert cards.deadline_due(datetime(2027, 6, 29, 9, 0)) == []
+
+# ---- 가계부 변경 알림을 끈 휴대폰뿐이어도 옴, 알림을 모두 끄면(토큰이 지워짐) 안 오고 보낸 것으로 기억하지도 않음
+put('민수', '2027-07-02', 250000, '국민카드')
+duty_push.unregister('phone-minsu')
+duty_push.unregister('phone-minsu-off')
+assert cards.deadline_due(datetime(2027, 7, 29, 9, 0)) == []
+assert duty_push.register(tok(minsu), 'phone-minsu-off', False, False, True)   # 메모 알림만 켬
+m = cards.deadline_due(datetime(2027, 7, 29, 9, 0))
+assert len(m) == 1 and m[0]['tokens'] == ['phone-minsu-off'] and m[0]['channel'] == 'user_alert', m
 
 # ---- 카드를 지우면 보낸 기록도 지워짐
 call('/api/ledger/cards', {'action': 'delete', 'id': samsung}, jieun)

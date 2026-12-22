@@ -2,7 +2,7 @@
 // - 로그인은 가계부 계정 (관리자 기기는 대시보드 로그인 키로 자동 로그인). 허락받은 멤버 누구나 고침
 // - 평소엔 보기만. '고치기'를 누르면 아래 '근무 칠하기'가 나오고, 근무를 고르고 날짜를 누르면 바로 들어감
 //   (같은 근무를 다시 누르면 지움, 잠깐 모았다가 한 번에 저장). 완료·뒤로가기·앱의 다른 탭으로 가면 끝
-// - 설정(#settings): 근무 종류(글자·이름·시간·색)와 사람(근무표 주인) 고치기
+// - 설정(#settings): 알림(앱 안에서만, settings.js), 근무 종류(글자·이름·시간·색)와 사람(근무표 주인) 고치기, 구글 캘린더(앱), 홈에 처음 보일 사람
 'use strict';
 
 (function () {
@@ -12,7 +12,7 @@
     const storageSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { /* 저장 불가 */ } };
     const LEDGER_FLAG = 'ledger_user';        // 메뉴(nav.js)가 가계부·근무표를 보이게 하는 표시 (가계부와 같음)
     const PERSON_KEY = 'duty_person';         // 이 기기에서 마지막으로 본 사람
-    const HOME_PERSON_KEY = 'duty_home_person';   // YeYe홈 앱의 홈 탭·위젯에 처음 보일 사람 (설정 > 이 휴대폰)
+    const HOME_PERSON_KEY = 'duty_home_person';   // YeYe홈 앱의 홈 탭·위젯에 처음 보일 사람 (설정 > 홈 화면)
     const PRESET = ['#EF9F27', '#D4537E', '#534AB7', '#888780', '#1D9E75', '#378ADD', '#E24B4A', '#D85A30', '#639922', '#2BA7B8', '#9B5DE5', '#5F5E5A'];
     const WD = '일월화수목금토';
     const SAVE_DELAY = 500;
@@ -679,24 +679,19 @@
         if (!inApp) return;
         let s = null;
         try { if (appHas('calendarState')) s = JSON.parse(window.LedgerApp.calendarState()); } catch (e) { s = null; }
-        if (!s || s.on == null) { $('gcal-body').innerHTML = '<p class="hint">YeYe홈 앱을 1.16 이상으로 올리면 쓸 수 있어요. (홈 &gt; 설정 &gt; 새 버전 확인)</p>'; return; }
-        let html = `<label class="gcal-on"><input type="checkbox" id="gcal-on"${s.on ? ' checked' : ''}> 달력에 캘린더 일정 보이기</label>`;
-        if (s.on && !s.allowed) {
-            html += '<p class="hint gcal-warn">캘린더를 읽을 권한이 없어 일정을 못 보여요. <button type="button" class="small" id="gcal-ask">권한 허용하기</button></p>';
-        } else if (s.on) {
-            const cals = s.calendars || [];
-            if (!cals.length) html += '<p class="hint">이 휴대폰에 캘린더가 없어요. 휴대폰 설정 &gt; 계정 &gt; 구글에서 캘린더 동기화를 켜 주세요.</p>';
-            let acc = null;
-            html += cals.map(c => {
-                const head = c.account !== acc ? `<div class="gcal-acc">${esc(c.account)}</div>` : '';
-                acc = c.account;
-                return `${head}<label class="gcal-row"><input type="checkbox" data-gcal="${esc(c.id)}"${c.shown ? ' checked' : ''}><i style="background:${esc(c.color)}"></i>${esc(c.name)}</label>`;
-            }).join('');
+        let html = '<p class="set-hint">YeYe홈 앱을 1.16 이상으로 올리면 쓸 수 있어요. (홈 &gt; 설정 &gt; 새 버전 확인)</p>';
+        const known = s && s.on != null, cals = (known && s.on && s.allowed && s.calendars) || [], many = new Set(cals.map(c => c.account)).size > 1;
+        if (known) {
+            let rows = '<label class="set-row"><span class="n">달력에 일정 보이기</span><input type="checkbox" class="tgl" id="gcal-on"></label>';
+            if (s.on && !s.allowed) rows += '<div class="set-why"><span>캘린더를 읽을 권한이 없어 일정을 못 보여요</span><button type="button" id="gcal-ask">허용하기 ›</button></div>';
+            else if (s.on && !cals.length) rows += '<p class="none">이 휴대폰에 캘린더가 없어요. 휴대폰 설정 &gt; 계정 &gt; 구글에서 캘린더 동기화를 켜 주세요.</p>';
+            rows += cals.map(c => `<label class="set-row gcal-row"><i style="background:${esc(c.color)}"></i><span class="n">${esc(c.name)}${many && c.account !== c.name ? `<small>${esc(c.account)}</small>` : ''}</span><input type="checkbox" class="tgl" data-gcal="${esc(c.id)}"></label>`).join('');
+            html = `<div class="set-grp">${rows}</div><p class="set-hint">일정은 서버로 보내지 않아서 이 휴대폰에서만 보여요.${appHas('calendarSave') ? ' 근무표에서 넣은 일정은 그 캘린더에 저장돼요.' : ''}</p>`;
         }
-        html += appHas('calendarSave')
-            ? '<p class="hint">휴대폰에 연결된 계정의 캘린더를 읽고, 근무표에서 넣은 일정은 그 캘린더(구글 캘린더 등)에 저장해요. 서버로는 보내지 않아서 근무표에서는 이 휴대폰에서만 보여요.</p>'
-            : '<p class="hint">휴대폰에 연결된 계정의 캘린더를 읽기만 하고 서버로 보내지 않아요. 그래서 이 휴대폰에서만 보여요.</p>';
-        $('gcal-body').innerHTML = html;
+        // 줄이 달라졌을 때만 새로 그림 (스위치가 움직이는 것이 보이게)
+        if (st.gcalHtml !== html) { st.gcalHtml = html; $('gcal-body').innerHTML = html; }
+        if (known) $('gcal-on').checked = !!s.on;
+        cals.forEach((c, i) => { $('gcal-body').querySelectorAll('[data-gcal]')[i].checked = !!c.shown; });
     }
     $('gcal-body').addEventListener('change', e => {
         try {
@@ -921,7 +916,7 @@
         renderSettings();
     }
     function closeSettings() {
-        st.typeDraft = null;
+        st.typeDraft = st.typeOpen = st.peOpen = null;
         if (location.hash === '#settings' && (history.state || {}).dutySettings) history.back();
         else {
             if (location.hash === '#settings') history.replaceState(null, '', location.pathname + location.search);
@@ -934,7 +929,8 @@
     $('set-back').addEventListener('click', () => { if (okToLeave()) closeSettings(); });
 
     // ==========================================
-    // 근무 종류: 고친 것을 모아 두었다가 '모두 저장'으로 한 번에 (고친 줄은 노랗게). 지우기(✕)만 바로.
+    // 근무 종류: 한 줄씩 접어 두고 누르면 그 자리에서 펼침 (한 번에 하나, st.typeOpen = 줄의 key).
+    // 고친 것을 모아 두었다가 '모두 저장'으로 한 번에 (고친 줄은 노랗게, 접어도 그대로). 지우기만 바로.
     // 시간 칸: 휴대폰은 휴대폰의 시간 고르기 그대로, PC는 글자 칸 + 30분 간격 목록 (숫자로 치기·↑↓·휠로 10분씩)
     // ==========================================
     const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
@@ -952,29 +948,57 @@
         if (touch) return `<input data-f="${f}" type="time" value="${esc(r[f])}" aria-label="${label}">`;
         return `<span class="tpick"><input data-f="${f}" class="tinput" value="${esc(r[f])}" placeholder="--:--" maxlength="5" autocomplete="off" aria-label="${label}"><span class="tlist" hidden></span></span>`;
     }
-    function typeRow(r, bad) {
-        return `<div class="trow${rowChanged(r) ? ' changed' : ''}${bad ? ' bad' : ''}" data-key="${r.key}">
-            <input class="code" data-f="code" maxlength="4" placeholder="글자" value="${esc(r.code)}" aria-label="짧은 글자">
-            <input data-f="name" maxlength="10" placeholder="이름 (예: 데이)" value="${esc(r.name)}" aria-label="이름">
-            <div class="times"><span>시간</span>${timeField(r, 'start_time', '시작 시간')}<span>~</span>${timeField(r, 'end_time', '끝 시간')}</div>
-            <div class="acts"><button type="button" class="small ${r.id != null ? 'danger' : ''}" data-type-del aria-label="${r.id != null ? '이 근무 종류 지우기' : '이 줄 빼기'}">✕</button></div>
-            <div class="colors"><span class="badge prev" style="${badgeStyle(r.color)}">${esc(r.code || '글자')}</span>
-                ${PRESET.map(c => `<button type="button" class="sw${c === r.color ? ' on' : ''}" data-color="${c}" style="background:${c}" aria-label="색 ${c}"></button>`).join('')}</div>
-        </div>`;
+    function typeHead(r) {
+        const time = r.start_time || r.end_time ? `${esc(r.start_time)} ~ ${esc(r.end_time)}` : '';
+        return `<span class="badge" style="${badgeStyle(r.color)}">${esc(r.code.trim() || '글자')}</span><span class="n">${esc(r.name.trim()) || '<i>새 근무 종류</i>'}</span><span class="v">${time}</span><span class="chev">›</span>`;
     }
-    function renderTypes(badKey) {
+    function typeEdit(r) {
+        return `<div class="set-edit">
+            <div class="f"><span>이름</span><input class="code" data-f="code" maxlength="4" placeholder="글자" value="${esc(r.code)}" aria-label="짧은 글자"><input data-f="name" maxlength="10" placeholder="이름 (예: 데이)" value="${esc(r.name)}" aria-label="이름"></div>
+            <div class="f"><span>시간</span>${timeField(r, 'start_time', '시작 시간')}~${timeField(r, 'end_time', '끝 시간')}</div>
+            <div class="f"><span>색</span><div class="cs">${PRESET.map(c => `<button type="button" class="sw${c === r.color ? ' on' : ''}" data-color="${c}" aria-label="색 ${c}" aria-pressed="${c === r.color}"><i style="background:${c}"></i></button>`).join('')}</div></div>
+            <p class="msg" role="alert"></p>
+            <div class="end"><button type="button" class="small danger" data-type-del>${r.id != null ? '이 종류 지우기' : '이 줄 빼기'}</button></div></div>`;
+    }
+    function typeRow(r) {
+        const open = st.typeOpen === r.key;
+        return `<div class="trow" data-key="${r.key}"><button type="button" class="set-row" data-type-open aria-expanded="${open}"></button>${open ? typeEdit(r) : ''}</div>`;
+    }
+    const typeEl = r => $('types').querySelector(`[data-key="${r.key}"]`);
+    function renderTypes() {
         if (!st.typeDraft) st.typeDraft = (st.data.types || []).map(draftOf);
-        $('types').innerHTML = st.typeDraft.map(r => typeRow(r, r.key === badKey)).join('');
+        $('types').innerHTML = st.typeDraft.map(typeRow).join('');
         renderSaveBtn();
     }
+    // 줄 이름(글자·이름·시간)과 노란 표시, 저장 단추를 지금 고친 값에 맞춤
     function renderSaveBtn() {
         const n = changedCount();
-        $('type-save').textContent = n ? `모두 저장 (${n}개 바뀜)` : '바뀐 것 없음';
-        $('type-save').classList.toggle('primary', !!n);
-        document.querySelectorAll('#types .trow').forEach(el => {
-            const r = st.typeDraft.find(x => String(x.key) === el.dataset.key);
-            if (r) el.classList.toggle('changed', rowChanged(r));
+        $('type-save').hidden = !n;
+        $('type-save').textContent = `모두 저장 (${n}개 바뀜)`;
+        $('set-view').classList.toggle('has-save', !!n);
+        st.typeDraft.forEach(r => {
+            const el = typeEl(r);
+            el.classList.toggle('changed', rowChanged(r));
+            el.querySelector('[data-type-open]').innerHTML = typeHead(r);
         });
+    }
+    // 그 줄을 펼치고(이미 펼쳤으면 접고) 누른 줄은 보던 자리에 그대로 둠
+    function openType(r, on) {
+        const y = typeEl(r) && typeEl(r).getBoundingClientRect().top;
+        st.typeOpen = on ? r.key : null;
+        renderTypes();
+        const el = typeEl(r), box = el.querySelector('.set-edit');
+        if (y != null) window.scrollBy(0, el.getBoundingClientRect().top - y);
+        el.querySelector('[data-type-open]').focus({ preventScroll: true });
+        if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+    // 그 줄에서 안 된 까닭: 줄을 펼쳐 빨갛게, 지우기 단추 위에 글로
+    function typeBad(r, text) {
+        if (st.typeOpen !== r.key) openType(r, true);
+        const el = typeEl(r);
+        el.classList.add('bad');
+        el.querySelector('.msg').textContent = text;
+        el.querySelector('.set-edit').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
     const rowOf = el => st.typeDraft.find(x => String(x.key) === el.closest('.trow').dataset.key);
     $('types').addEventListener('input', e => {
@@ -982,7 +1006,9 @@
         if (!f) return;
         const r = rowOf(e.target);
         r[f] = e.target.value;
-        if (f === 'code') e.target.closest('.trow').querySelector('.prev').textContent = e.target.value.trim() || '글자';
+        const el = typeEl(r);
+        el.classList.remove('bad');
+        el.querySelector('.msg').textContent = '';
         if (e.target.classList.contains('tinput')) showTimes(e.target);
         renderSaveBtn();
     });
@@ -990,11 +1016,11 @@
         const row = e.target.closest('.trow');
         if (!row) return;
         const r = rowOf(row);
+        if (e.target.closest('[data-type-open]')) { $('type-msg').textContent = ''; openType(r, st.typeOpen !== r.key); return; }
         const sw = e.target.closest('[data-color]');
         if (sw) {
             r.color = sw.dataset.color;
-            row.querySelectorAll('.sw').forEach(b => b.classList.toggle('on', b === sw));
-            row.querySelector('.prev').setAttribute('style', badgeStyle(r.color));
+            row.querySelectorAll('.sw').forEach(b => { b.classList.toggle('on', b === sw); b.setAttribute('aria-pressed', b === sw); });
             renderSaveBtn();
             return;
         }
@@ -1005,9 +1031,9 @@
         const t = typeOf(r.id);
         if (!confirm(`'${t ? t.name : r.name}' 근무 종류를 지울까요?`)) return;
         const { status, data } = await act({ action: 'type-delete', id: r.id });
-        $('type-msg').classList.toggle('ok', status === 200);
-        $('type-msg').textContent = status === 200 ? '지웠어요.' : msgOf(data);
-        if (status !== 200) return;
+        if (status !== 200) { typeBad(r, msgOf(data)); return; }
+        $('type-msg').classList.add('ok');
+        $('type-msg').textContent = '지웠어요.';
         st.typeDraft = st.typeDraft.filter(x => x !== r);   // 다른 줄의 고친 것은 그대로
         st.data.types = st.data.types.filter(x => x.id !== r.id);
         renderTypes();
@@ -1016,10 +1042,11 @@
     });
     $('type-add').addEventListener('click', () => {
         const used = new Set(st.typeDraft.map(t => t.color));
-        st.typeDraft.push(draftOf({ color: PRESET.find(c => !used.has(c)) || PRESET[5] }));
+        const r = draftOf({ color: PRESET.find(c => !used.has(c)) || PRESET[5] });
+        st.typeDraft.push(r);
         $('type-msg').textContent = '';
-        renderTypes();
-        $('types').querySelector('.trow:last-child [data-f="code"]').focus();
+        openType(r, true);
+        typeEl(r).querySelector('[data-f="code"]').focus({ preventScroll: true });
     });
     $('type-save').addEventListener('click', async () => {
         if (!changedCount()) return;
@@ -1029,14 +1056,12 @@
         const { status, data } = await act({ action: 'type-save', types });
         $('type-save').disabled = false;
         $('type-msg').classList.toggle('ok', status === 200);
+        $('type-msg').textContent = status === 200 ? '저장했어요.' : rows[data.row] ? '' : msgOf(data);
         if (status !== 200) {
-            const bad = rows[data.row];
-            $('type-msg').textContent = (bad ? `${bad.code || '새'} 줄: ` : '') + msgOf(data);
-            renderTypes(bad && bad.key);
+            if (rows[data.row]) typeBad(rows[data.row], msgOf(data)); else $('type-msg').scrollIntoView({ block: 'center', behavior: 'smooth' });
             return;
         }
-        $('type-msg').textContent = '저장했어요.';
-        st.typeDraft = null;
+        st.typeDraft = st.typeOpen = null;
         tellApp();
         await load();
         renderTypes();
@@ -1107,13 +1132,21 @@
         $('home-person').innerHTML = st.data.people.length
             ? st.data.people.map((p, i) => `<option value="${p.id}"${p.id === hp || (!hp && i === 0) ? ' selected' : ''}>${esc(p.name)}</option>`).join('')
             : '<option value="">(사람이 없어요)</option>';
+        window.siteAlerts.refresh();
         renderGcal();
         if (!st.typeDraft) renderTypes();   // 고치는 중이면 칸을 다시 그리지 않음 (친 글자·커서 그대로)
-        $('people-edit').innerHTML = st.data.people.map(p => `<div class="prow" data-pe="${p.id}">
-            <input maxlength="20" value="${esc(p.name)}" aria-label="이름"><button type="button" class="small" data-pe-save>이름 바꾸기</button>
-            <button type="button" class="small danger" data-pe-del>지우기</button></div>`).join('')
-            || '<p class="hint">아직 사람이 없어요. 근무표 화면에서 더할 수 있어요.</p>';
+        if (!$('people-edit').querySelector('input:focus')) renderPeople();
     }
+    // 사람도 한 줄씩, 누르면 펼쳐 이름 바꾸기·지우기 (st.peOpen = 사람 id, st.peName = 치던 이름)
+    function renderPeople() {
+        $('people-edit').innerHTML = st.data.people.map(p => {
+            const open = st.peOpen === p.id;
+            return `<div class="prow" data-pe="${p.id}"><button type="button" class="set-row" data-pe-open aria-expanded="${open}"><span class="n">${esc(p.name)}</span><span class="chev">›</span></button>${open ? `<div class="set-edit">
+                <div class="f"><input maxlength="20" value="${esc(st.peName)}" aria-label="이름"><button type="button" class="small" data-pe-save>이름 바꾸기</button></div>
+                <div class="end"><button type="button" class="small danger" data-pe-del>이 사람 지우기</button></div></div>` : ''}</div>`;
+        }).join('') || '<p class="none">아직 사람이 없어요. 근무표 화면에서 더할 수 있어요.</p>';
+    }
+    $('people-edit').addEventListener('input', e => { st.peName = e.target.value; });
     $('home-person').addEventListener('change', e => {
         storageSet(HOME_PERSON_KEY, e.target.value);
         try { if (window.LedgerApp && window.LedgerApp.setDutyPerson) window.LedgerApp.setDutyPerson(Number(e.target.value) || 0); } catch (err) { /* 예전 앱 */ }
@@ -1122,6 +1155,16 @@
         const row = e.target.closest('[data-pe]');
         if (!row) return;
         const id = Number(row.dataset.pe), person = st.data.people.find(p => p.id === id);
+        if (e.target.closest('[data-pe-open]')) {
+            st.peOpen = st.peOpen === id ? null : id;
+            st.peName = person.name;
+            $('pe-msg').textContent = '';
+            renderPeople();
+            $('people-edit').querySelector(`[data-pe="${id}"] [data-pe-open]`).focus({ preventScroll: true });
+            const box = $('people-edit').querySelector('.set-edit');
+            if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            return;
+        }
         let res;
         if (e.target.closest('[data-pe-save]')) {
             res = await act({ action: 'person-rename', id, name: row.querySelector('input').value.trim() });
@@ -1133,7 +1176,7 @@
         } else return;
         $('pe-msg').classList.toggle('ok', res.status === 200);
         $('pe-msg').textContent = res.status === 200 ? res.ok : msgOf(res.data);
-        if (res.status === 200) { tellApp(); load(); }
+        if (res.status === 200) { st.peOpen = null; renderPeople(); tellApp(); load(); }
     });
 
     // ==========================================

@@ -10,9 +10,11 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <meta name="theme-color" content="#F4F5F7">
     <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/settings.css">
     <link rel="stylesheet" href="/cards.css">
     <link rel="stylesheet" href="/nav.css">
     <script src="/nav.js" defer></script>
+    <script src="/settings.js" defer></script>
     <script src="/cards.js" defer></script>
 </head>
 <body>
@@ -128,26 +130,23 @@
                 <p class="msg" id="edit-msg" role="alert"></p>
             </div>
 
-            <!-- 카드 탭 설정 -->
-            <div id="set-view" hidden>
-                <div class="top"><button type="button" class="back" data-back>‹</button><b>카드 설정</b></div>
-                <section class="box">
-                    <div class="lbl first">알림 <small>내 휴대폰으로만 와요</small></div>
-                    <label class="tog"><span>결제 알림에 이번 달 실적도 보여 주기<small>'삼성카드 · 이번 달 41만 원 — 50만까지 8.7만 원'</small></span><input type="checkbox" class="sw" data-set="line"></label>
-                    <label class="tog"><span>실적을 채우면 알려 주기<small>목표 실적을 넘긴 결제 때 한 번만 알려요</small></span><input type="checkbox" class="sw" data-set="goal"></label>
-                    <label class="tog"><span>실적 마감이 다가오면 알려 주기<small>마감 3일 전부터, 10만 원 안쪽만 더 쓰면 될 때 아침 9시에 한 번</small></span><input type="checkbox" class="sw" data-set="deadline"></label>
-                    <label class="tog"><span>할인 받으면 바로 알려 주기<small>받은 할인과 남은 한도를 알려요</small></span><input type="checkbox" class="sw" data-set="discount"></label>
-                    <p class="hint">위 두 알림은 '금액 인식 알림'을, 아래 두 알림은 '가계부 변경 알림'을 켠 휴대폰으로 와요.</p>
-                    <div class="lbl">홈</div>
-                    <label class="tog"><span>홈 화면에 이번 달 카드 실적 보이기</span><input type="checkbox" class="sw" data-set="home"></label>
-                    <p class="hint in-app-only">위쪽 '카드' 탭은 홈 › 설정에서 숨길 수 있어요.</p>
-                </section>
-                <!-- 내 통장 (card_bills.py): 이름·색만. 이름은 칸을 떠나면 저장, 색 점을 누르면 다음 색 -->
-                <section class="box" id="banks-box">
-                    <div class="lbl first">내 통장 <small>카드값이 빠지는 통장 · 이름과 색만 저장해요</small></div>
-                    <div id="banks"></div>
-                    <div class="bank-add"><input id="bank-new" maxlength="20" placeholder="예: 국민 생활비 통장" aria-label="새 통장 이름"><button type="button" class="small" id="bank-add">＋ 더하기</button></div>
-                </section>
+            <!-- 카드 탭 설정 (모양 settings.css, 알림 스위치 settings.js: 홈 › 설정 › 알림과 같은 스위치) -->
+            <div class="set-view" id="set-view" hidden>
+                <div class="st-top"><button type="button" data-back aria-label="뒤로">←</button><b>카드 설정</b></div>
+                <div class="set-caps">
+                    <div data-alerts="card" data-cap="알림"></div>
+                    <!-- 내 통장 (card_bills.py): 이름·색만. 이름은 칸을 떠나면 저장, 색 네모를 누르면 다음 색 -->
+                    <p class="set-cap">내 통장</p>
+                    <div class="set-grp" id="banks-box">
+                        <div id="banks"></div>
+                        <button type="button" class="set-row add" id="bank-open">＋ 통장 더하기</button>
+                        <div class="set-row bank" id="bank-new-row" hidden><input id="bank-new" maxlength="20" placeholder="예: 국민 생활비 통장" aria-label="새 통장 이름"><button type="button" class="small" id="bank-add">더하기</button></div>
+                    </div>
+                    <p class="set-hint">카드값이 빠지는 통장이에요. 이름과 색만 저장해요.</p>
+                    <p class="set-cap">홈 화면</p>
+                    <div class="set-grp"><label class="set-row"><span class="n">홈에 카드 실적 보이기</span><input type="checkbox" class="tgl" data-set="home"></label></div>
+                    <p class="set-hint in-app-only">위쪽 '카드' 탭은 홈 설정의 '위쪽 탭 편집'에서 숨길 수 있어요.</p>
+                </div>
                 <p class="msg" id="set-msg" role="alert"></p>
             </div>
             <!-- 청구서 넣기 (맨 위 상자의 카드 줄을 누르면 아래에서 올라옴): 금액 직접 넣기 (action bill) · 지난 알림에서 고르기 (card_bills.candidates·pick) -->

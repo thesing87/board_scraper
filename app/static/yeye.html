@@ -10,16 +10,18 @@
     <meta name="robots" content="noindex, nofollow">
     <meta name="theme-color" content="#F4F5F7">
     <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/settings.css">
     <link rel="stylesheet" href="/yeye.css">
     <link rel="stylesheet" href="/nav.css">
     <link rel="stylesheet" href="/tabbar.css">
     <script src="/nav.js" defer></script>
     <script src="/games.js" defer></script>
+    <script src="/settings.js" defer></script>
     <script src="/yeye.js" defer></script>
 </head>
 <body class="has-tabbar">
     <!-- YeYe홈 앱의 홈 탭: 메모 · 오늘 근무 · 이번 달 총합 · 확인할 결제 · 최근 내역 · 스도쿠와 서고의 밤(하던 판이 있을 때) 카드 (순서는 이 기기에서 바꿈, 가계부 로그인). 카드를 누르면 그 탭으로.
-         아래 메뉴 '설정'(#settings): 앱 파일(관리자 올리기·앱 받기) · 이 휴대폰 앱(버전·새 버전 확인) · 로그아웃 -->
+         아래 메뉴 '설정'(#settings): 알림(모든 탭의 스위치) · 결제 자동 기록 · 이 휴대폰 앱(위쪽 탭·버전) · 계정(로그아웃, 관리자는 앱 파일 올리기) -->
     <!-- 브라우저(PC 등)에서 열면 다른 페이지처럼 제목 줄과 사이트 메뉴. YeYe홈 앱 안에서는 숨김 (앱의 위쪽 탭) -->
     <header class="site-top" data-no-share>
         <div class="site-top-row">
@@ -121,51 +123,65 @@
             <p class="msg" id="msg" role="alert"></p>
         </div>
 
-        <div id="set-view" hidden>
-            <div class="set-top"><button type="button" class="small" id="set-back">‹ 홈</button><b>설정</b></div>
-            <section class="card" id="appfile-card">
-                <div class="head"><b>앱 파일</b><span class="tag" id="appfile-tag">관리자</span></div>
-                <p class="hint" id="app-state"></p>
-                <a class="app-get" id="app-get" href="/api/ledger/app.apk" hidden>YeYe홈 앱 받기</a>
-                <div class="app-up" id="app-up" hidden>
-                    <input type="file" id="app-file" accept=".apk,application/vnd.android.package-archive" aria-label="APK 파일">
-                    <button type="button" class="small primary" id="app-upload" disabled>올리기</button>
-                    <p class="hint">빌드한 YeYe홈 APK를 올리면 모두의 앱이 열 때 저절로 새 버전으로 바뀌어요.</p>
-                </div>
-                <p class="msg" id="app-msg" role="alert"></p>
-            </section>
-            <!-- 앱 안에서만: 이 휴대폰 앱(버전·새 버전) · 결제 알림(권한·금액 인식 알림·무시할 알림·최근 알림, 상태는 앱이 알려 줌) -->
-            <section class="card in-app-only" id="phone-card">
-                <div class="head"><b>이 휴대폰 앱</b></div>
-                <div class="srow"><span class="n" id="phone-state"></span><button type="button" class="small" id="update-check">새 버전 확인</button></div>
-            </section>
-            <section class="card in-app-only" id="notify-card" hidden>
-                <div class="head"><b>결제 알림 (이 휴대폰)</b></div>
+        <!-- 설정 (#settings): 첫 화면에서 줄을 누르면 알림(#settings/alerts) · 결제 자동 기록(#settings/auto) · 앱 파일 올리기(#settings/file) -->
+        <div class="set-view" id="set-view" hidden>
+            <div class="st-top"><button type="button" id="set-back" aria-label="뒤로">←</button><b id="set-title">설정</b></div>
+            <div data-set-pane="home">
                 <!-- 배터리 절약이 켜져 있으면 앱이 멈춰 결제 알림을 놓칠 수 있음: 맨 위에 주황 한 줄 (끄면 사라짐). 배터리 단추는 앱의 '알림 읽기 권한' 화면에 있음 -->
-                <button type="button" class="srow bat" data-phone="access" id="ph-battery" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17.2v.1"/></svg><span class="n">배터리 절약이 켜져 있어요<small>결제 알림을 놓칠 수 있어요</small></span><span class="fix">끄기 ›</span></button>
-                <button type="button" class="srow" data-phone="access" id="ph-access"><span class="n">알림 읽기 권한<small id="ph-access-s"></small></span><span class="chev">›</span></button>
-                <button type="button" class="srow" data-phone="link" id="ph-link"><span class="n">연결<small id="ph-link-s"></small></span><span class="chev">›</span></button>
-                <label class="srow"><span class="n">금액 인식 알림<small>결제를 받으면 휴대폰에 알려 줘요</small></span><input type="checkbox" class="tgl" id="ph-alert"></label>
-                <button type="button" class="srow" data-phone="ignore" id="ph-ignore"><span class="n">무시할 알림</span><span class="v" id="ph-ignore-n"></span><span class="chev">›</span></button>
-                <button type="button" class="srow" data-phone="apps" id="ph-apps"><span class="n">결제 알림을 보낸 앱</span><span class="chev">›</span></button>
-                <button type="button" class="srow" data-phone="logs" id="ph-logs"><span class="n">최근 알림</span><span class="chev">›</span></button>
-            </section>
-            <!-- 위쪽 탭 (앱 1.54부터): 카드 탭을 이 휴대폰에서 숨기기 -->
-            <section class="card in-app-only" id="tabs-card" hidden>
-                <div class="head"><b>위쪽 탭 (이 휴대폰)</b></div>
-                <button type="button" class="srow" id="ph-tabs" hidden><span class="n">위쪽 탭 편집<small>위쪽에 둘 화면과 순서를 고르고, 나머지는 더보기에</small></span><span class="chev">›</span></button>
-                <label class="srow" id="ph-cardtab-row" hidden><span class="n">카드 탭 보이기<small>카드마다 이번 달 실적을 보는 탭</small></span><input type="checkbox" class="tgl" id="ph-cardtab"></label>
-            </section>
-            <section class="card in-app-only" id="duty-push-card" hidden>
-                <div class="head"><b>근무표·가계부 변경 알림 (이 휴대폰)</b></div>
-                <label class="srow"><span class="n">근무표 변경 알림<small id="ph-duty-s">다른 사람이 근무표를 고치면 바로 알려 줘요</small></span><input type="checkbox" class="tgl" id="ph-duty"></label>
-                <label class="srow" id="ph-ledger-row" hidden><span class="n">가계부 변경 알림<small id="ph-ledger-s">다른 사람이 가계부 기록을 넣거나 고치거나 지우면 알려 줘요</small></span><input type="checkbox" class="tgl" id="ph-ledger"></label>
-            </section>
-            <section class="card">
-                <div class="head"><b>로그인</b></div>
-                <p class="hint" id="who"></p>
-                <button type="button" class="small" id="logout">로그아웃</button>
-            </section>
+                <button type="button" class="set-warn" data-phone="access" id="ph-battery" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17.2v.1"/></svg><span class="n">배터리 절약이 켜져 있어요<small>결제 알림을 놓칠 수 있어요</small></span><span class="fix">끄기 ›</span></button>
+                <div class="set-grp set-lead" id="row-top">
+                    <button type="button" class="set-row" data-set-go="alerts" id="row-alerts"><span class="sico" style="background:#FFF3C4">🔔</span><span class="n">알림</span><span class="v" id="alerts-n"></span><span class="chev">›</span></button>
+                    <button type="button" class="set-row" data-set-go="auto" id="row-auto" hidden><span class="sico" style="background:#E1F5EE">💳</span><span class="n">결제 자동 기록<small id="row-auto-s"></small></span><span class="chev">›</span></button>
+                </div>
+                <!-- 앱 안에서만: 위쪽 탭(1.58부터 편집 화면, 1.54~1.57은 카드 탭 보이기) · 버전. 상태는 앱이 알려 줌 -->
+                <div class="in-app-only" id="phone-card">
+                    <p class="set-cap">이 휴대폰 앱</p>
+                    <div class="set-grp">
+                        <button type="button" class="set-row" id="ph-tabs" hidden><span class="sico" style="background:#EEEDFE">📑</span><span class="n">위쪽 탭 편집<small>위쪽에 둘 화면과 순서</small></span><span class="chev">›</span></button>
+                        <label class="set-row" id="ph-cardtab-row" hidden><span class="sico" style="background:#EEEDFE">📑</span><span class="n">카드 탭 보이기<small>카드마다 이번 달 실적을 보는 탭</small></span><input type="checkbox" class="tgl" id="ph-cardtab"></label>
+                        <div class="set-row"><span class="sico" style="background:#E6F1FB">📱</span><span class="n"><span id="phone-ver"></span><small id="phone-state"></small></span><button type="button" class="small" id="update-check">새 버전 확인</button></div>
+                    </div>
+                </div>
+                <!-- 앱 밖에서만: 앱 받기 -->
+                <div id="app-get-box" hidden>
+                    <p class="set-cap">휴대폰 앱</p>
+                    <div class="set-grp"><a class="set-row" id="app-get" href="/api/ledger/app.apk"><span class="sico" style="background:#E6F1FB">📱</span><span class="n">YeYe홈 앱 받기<small id="app-get-s"></small></span><span class="chev">›</span></a></div>
+                </div>
+                <p class="set-cap">계정</p>
+                <div class="set-grp">
+                    <div class="set-row"><span class="sico" style="background:#FAECE7">👤</span><span class="n" id="who"></span><button type="button" class="small" id="logout">로그아웃</button></div>
+                    <button type="button" class="set-row" data-set-go="file" id="row-file" hidden><span class="sico" style="background:#F1EFE8">📦</span><span class="n">앱 파일 올리기<small>관리자만 보여요</small></span><span class="chev">›</span></button>
+                </div>
+            </div>
+            <!-- 모든 탭의 알림 (settings.js가 그림, 각 탭의 설정에도 같은 스위치). 쓸 수 없는 기능의 묶음은 안 보임 -->
+            <div class="set-caps" data-set-pane="alerts" hidden>
+                <div data-alerts="ledger" data-cap="가계부"></div>
+                <div data-alerts="card" data-cap="카드"></div>
+                <div data-alerts="duty" data-cap="근무표"></div>
+                <div data-alerts="memo" data-cap="메모"></div>
+                <div data-alerts="stocks" data-cap="주식"></div>
+                <p class="set-hint in-app-only">카드와 주식은 내 휴대폰 모두에서, 나머지는 이 휴대폰에서만 켜지고 꺼져요.</p>
+                <p class="set-hint outside-only">가계부·근무표·메모 알림은 휴대폰의 YeYe홈 앱 설정에서 켜고 꺼요.</p>
+            </div>
+            <!-- 휴대폰에서 해야 하는 것: 줄을 누르면 앱의 그 화면 -->
+            <div data-set-pane="auto" id="notify-card" hidden>
+                <div class="set-grp set-lead">
+                    <button type="button" class="set-row" data-phone="access" id="ph-access"><span class="n">알림 읽기 권한<small id="ph-access-s"></small></span><span class="chev">›</span></button>
+                    <button type="button" class="set-row" data-phone="link" id="ph-link"><span class="n">연결<small id="ph-link-s"></small></span><span class="chev">›</span></button>
+                    <button type="button" class="set-row" data-phone="ignore" id="ph-ignore"><span class="n">무시할 알림</span><span class="v" id="ph-ignore-n"></span><span class="chev">›</span></button>
+                    <button type="button" class="set-row" data-phone="apps" id="ph-apps"><span class="n">결제 알림을 보낸 앱</span><span class="chev">›</span></button>
+                    <button type="button" class="set-row" data-phone="logs" id="ph-logs"><span class="n">최근 알림</span><span class="chev">›</span></button>
+                </div>
+                <p class="set-hint">카드사와 은행이 보낸 알림을 읽어 가계부의 '확인할 결제'에 넣어요.</p>
+            </div>
+            <div data-set-pane="file" id="app-up" hidden>
+                <div class="set-grp set-lead">
+                    <div class="set-row"><span class="n">서버에 올라간 앱<small id="app-state"></small></span></div>
+                    <div class="set-row"><input type="file" id="app-file" accept=".apk,application/vnd.android.package-archive" aria-label="APK 파일"><button type="button" class="small" id="app-upload" disabled>올리기</button></div>
+                </div>
+                <p class="set-hint">빌드한 YeYe홈 APK를 올리면 모두의 앱이 열 때 저절로 새 버전으로 바뀌어요.</p>
+                <p class="msg" id="app-msg" role="alert"></p>
+            </div>
         </div>
     </main>
     <!-- 아래 메뉴: 홈 · 설정 (tabbar.css, 가계부·근무표와 같은 모양). 로그인 전엔 숨김 -->

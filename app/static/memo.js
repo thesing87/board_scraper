@@ -3,7 +3,7 @@
 //   왼쪽으로 밀면 고정·끝냄·지우기(지우기는 쓴 사람·관리자만)
 // - 메모 열기(?open=id 또는 앱이 window.appOpenMemo): 열면 읽음. 체크·사진 크게·고정·다시 알림(나에게만)·끝냄·고치기·지우기
 // - 쓰기·고치기 창: 글/체크리스트, 사진 4장(휴대폰에서 줄여 저장 뒤 올림), 받는 사람(안 고르면 모두), 알림(빠른 칩·날짜·시각·반복), 고정
-// - 지난 메모(#past), 설정(#settings: 이 휴대폰 알림(앱 1.37부터), 지난 메모 보관 일수(모두 함께), 홈 카드 보이기(이 기기))
+// - 지난 메모(#past), 설정(#settings: 이 휴대폰 알림(앱 1.37부터, settings.js), 지난 메모 보관 일수(모두 함께), 홈 카드 보이기(이 기기))
 // - 앱에 안 읽은 수를 알림 (LedgerApp.setMemoBadge, 위쪽 탭의 빨간 수)
 // - 알림바 고정 (서버): 메모 열기의 '알림바' → 고르는 줄(#bar-row) '모두에게'(볼 수 있는 사람 모두의 휴대폰, 앱 1.48부터) ·
 //   '나에게만'(내 휴대폰들만) → action bar {scope}. 고정한 것을 다시 누르면 바로 내림 (모두에게 고정은 모두에게서)
@@ -981,29 +981,14 @@
     }
     function renderSettings() {
         const s = phoneState();
-        const has = !!(s && s.memoPush != null);
-        $('push-card').hidden = !has;
-        $('push-web').hidden = !!app;
-        if (has) {
-            $('ps-alarm').checked = !!s.memoAlarm;
-            $('ps-new').checked = !!s.memoNew;
-            $('ps-done').checked = !!s.memoDone;
-            const off = s.memoPush && !s.notifyAllowed;
-            $('ps-alarm-s').textContent = off ? '휴대폰 알림 권한이 꺼져 있어요 · 껐다 켜면 물어봐요' : '정한 시각이 되면 알려 줘요';
-            $('ps-alarm-s').className = off ? 'bad' : '';
-        } else if (app) {
-            // 예전 앱: 알림 칸 대신 안내
-            $('push-web').hidden = false;
-            $('push-web').querySelector('.hint').textContent = '앱을 새 버전으로 바꾸면 여기서 메모 알림을 켜고 끌 수 있어요. (지금은 근무표 변경 알림과 함께 와요)';
-        }
+        window.siteAlerts.refresh();
+        $('push-hint').textContent = !app ? '메모 알림은 휴대폰의 YeYe홈 앱에서 받아요.'
+            : s && s.memoPush != null ? "알림의 '1시간 뒤 다시'·'내일 아침'은 누른 사람에게만 다시 울려요."
+                : '앱을 새 버전으로 바꾸면 여기서 메모 알림을 켜고 끌 수 있어요. (지금은 근무표 알림과 함께 와요)';
         $('keep-days').value = String(st.data.keep_days);
-        $('past-n').textContent = st.data.past_count ? `${st.data.past_count}개` : '';
         $('home-card').checked = storageGet('home_memo_hidden', '') !== '1';
     }
-    [['ps-alarm', 'alarm'], ['ps-new', 'new'], ['ps-done', 'done']].forEach(([id, kind]) => $(id).addEventListener('change', e => {
-        try { app.setMemoPushOn(kind, e.target.checked); } catch (err) { /* 예전 앱 */ }
-        setTimeout(renderSettings, 300);
-    }));
+    $('set-back').addEventListener('click', back);
     $('keep-days').addEventListener('change', async () => {
         const { status, data } = await act('keep', null, { days: Number($('keep-days').value) });
         $('set-msg').classList.toggle('ok', status === 200);
@@ -1011,7 +996,6 @@
         setTimeout(() => { $('set-msg').textContent = ''; }, 2000);
         if (status === 200) st.data.keep_days = Number($('keep-days').value);
     });
-    $('go-past').addEventListener('click', () => { history.replaceState({ memo: 1 }, '', '#past'); applyHash(); });
     $('home-card').addEventListener('change', e => storageSet('home_memo_hidden', e.target.checked ? null : '1'));
 
     // ==========================================

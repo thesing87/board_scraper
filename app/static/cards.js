@@ -15,7 +15,7 @@
 // - 통장별 카드값 (서버 card_bills.py, 응답의 bills): 카드사 청구서 알림 금액으로. 목록 맨 위 '다음에 빠질 카드값' 상자(통장마다 합계,
 //   그 아래 카드별 결제일·금액, 청구서가 안 온 카드는 '청구서 기다리는 중'), 카드마다 결제 한 줄.
 //   카드 설정의 '카드값 결제' 칸(결제일·결제 통장·청구 금액 직접 넣기), 설정의 '내 통장'(이름·색)
-// - 설정(#settings): 결제 알림에 실적 한 줄·실적 채움 알림·홈 카드·실적 마감 알림·할인 받음 알림(사람마다 서버에), 카드 순서
+// - 설정(#settings): 알림 네 가지(settings.js)·내 통장·홈 카드 (사람마다 서버에)
 'use strict';
 
 (function () {
@@ -1006,19 +1006,19 @@
     // ==========================================
     function renderSet() {
         const s = st.data.settings;
+        window.siteAlerts.set({ card: s });     // 알림 네 가지 (settings.js가 저장, s도 함께 바뀜)
         document.querySelectorAll('[data-set]').forEach(i => { i.checked = !!s[i.dataset.set]; });
         renderBanks();
     }
-    // 내 통장: 색 점(누르면 다음 색) · 이름 칸(떠나면 저장) · 이 통장을 고른 카드 수 · ✕
+    // 내 통장: 색 네모(누르면 다음 색) · 이름 칸(떠나면 저장) · 이 통장을 고른 카드 수 · ✕
     const BANK_COLORS = ['#B45309', '#0F6E56', '#1D3A8A', '#A32D2D', '#534AB7', '#378ADD', '#D4537E', '#111827'];
     function renderBanks() {
-        const banks = billData().banks;
-        $('banks').innerHTML = banks.length ? banks.map(b => {
+        $('banks').innerHTML = billData().banks.map(b => {
             const n = st.data.cards.filter(c => c.bank_id === b.id).length;
-            return `<div class="bank-row"><button type="button" class="bdot" data-bank-color="${b.id}" style="background:${esc(b.color)}" aria-label="${esc(b.name)} 색 바꾸기"></button>
-                <input data-bank-name="${b.id}" maxlength="20" value="${esc(b.name)}" aria-label="통장 이름"><small>카드 ${n}장</small>
+            return `<div class="set-row bank"><button type="button" class="bdot" data-bank-color="${b.id}" style="background:${esc(b.color)}" aria-label="${esc(b.name)} 색 바꾸기"></button>
+                <input data-bank-name="${b.id}" maxlength="20" value="${esc(b.name)}" aria-label="통장 이름"><span class="v">카드 ${n}장</span>
                 <button type="button" class="x" data-bank-x="${b.id}" aria-label="${esc(b.name)} 지우기">✕</button></div>`;
-        }).join('') : '<p class="hint">카드값이 빠지는 통장을 더한 뒤, 카드 설정의 \'카드값 결제\'에서 고르세요.</p>';
+        }).join('');
     }
     async function bankSend(body) {
         const { status, data } = await act(body);
@@ -1026,13 +1026,21 @@
         await load();
         return status === 200;
     }
+    // '＋ 통장 더하기'를 누르면 그 자리에 이름 칸이 나옴 (비운 채 떠나면 다시 닫힘)
+    function openBankNew(on) {
+        $('bank-open').hidden = on;
+        $('bank-new-row').hidden = !on;
+        if (on) $('bank-new').focus(); else $('bank-new').value = '';
+    }
     async function addBank() {
         const name = $('bank-new').value.trim();
         if (!name) { $('bank-new').focus(); return; }
-        if (await bankSend({ action: 'bank_add', name })) $('bank-new').value = '';
+        if (await bankSend({ action: 'bank_add', name })) openBankNew(false);
     }
+    $('bank-open').addEventListener('click', () => openBankNew(true));
     $('bank-add').addEventListener('click', addBank);
     $('bank-new').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addBank(); } });
+    $('bank-new-row').addEventListener('focusout', e => { if (!$('bank-new').value.trim() && !$('bank-new-row').contains(e.relatedTarget)) openBankNew(false); });
     $('banks').addEventListener('click', e => {
         const t = e.target.closest('button');
         if (!t) return;

@@ -3061,7 +3061,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         const tab = st.setTab;
         document.querySelectorAll('#set-view .admin-only').forEach(b => { if (!b.classList.contains('set-pane')) b.hidden = !admin; });
         $('set-home').hidden = !!tab;
-        $('set-title').textContent = tab ? SET_TITLES[tab] : '설정';
+        $('set-title').textContent = tab ? SET_TITLES[tab] : '가계부 설정';
         document.querySelectorAll('#set-view .set-pane').forEach(p => { p.hidden = p.dataset.pane !== tab; });
     }
     function showSettings(on) {

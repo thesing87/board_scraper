@@ -284,6 +284,9 @@ STATIC_FILES = {
     '/photo-kit.js': ('photo-kit.js', 'application/javascript; charset=utf-8'),
     '/nav.css': ('nav.css', 'text/css; charset=utf-8'),
     '/tabbar.css': ('tabbar.css', 'text/css; charset=utf-8'),
+    # YeYe홈 탭들의 설정 화면이 함께 쓰는 모양과 알림 스위치
+    '/settings.css': ('settings.css', 'text/css; charset=utf-8'),
+    '/settings.js': ('settings.js', 'application/javascript; charset=utf-8'),
     # 카드 실적 (가계부 계정, YeYe홈 앱의 카드 탭). 예전 '카드 혜택 한도'(/card/)는 여기로 보냄
     '/cards/': ('cards.html', 'text/html; charset=utf-8'),
     '/cards.js': ('cards.js', 'application/javascript; charset=utf-8'),
@@ -2126,6 +2129,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                                   'ledger': self._ledger_summary(user) if has('ledger') else None,
                                   'memo': memo.home(user) if has('memo') else None,
                                   'cards': cards.home(user) if has('card') else None,
+                                  # 설정 › 알림에서 켜고 끄는 것 중 서버에 저장하는 것 (나머지는 휴대폰 앱이 앎, settings.js)
+                                  'alerts': {'card': cards.settings(user) if has('card') else None,
+                                             'stocks': stock_alerts.switch(user) if has('stocks') else None},
                                   'app': ledger_app.info()})
         elif pure_path == '/api/ledger/cards':
             # 카드 탭: 내 카드의 그 달 실적·결제 (month=YYYY-MM, 없으면 이번 달)

@@ -141,7 +141,7 @@ try:
     # 가계부 설정에는 앱 파일 탭이 없음 (전체 설정으로 옮김)
     assert not js("return !!document.querySelector('[data-tab=appfile]')")
     click('#set-back'); time.sleep(.5)                                  # ← 또는 뒤로가기로 목록
-    assert vis('set-home') and not vis('admin') and txt('set-title') == '설정' and js("return location.hash") == '#settings'
+    assert vis('set-home') and not vis('admin') and txt('set-title') == '가계부 설정' and js("return location.hash") == '#settings'
     assert not vis('pending-count') and txt('row-cats') == '10'        # 목록 오른쪽에 상태 (기다리는 사람 없음, 분류 10개)
     assert '연결 안 됨' in txt('row-hook')
     click('#set-back'); time.sleep(.5)                                  # 한 번 더 → 메인
@@ -152,10 +152,12 @@ try:
     assert not js("return !!document.getElementById('row-all')")      # 전체 설정 줄 없음 (홈의 설정으로)
     click('#views [data-view="list"]'); time.sleep(.5)
     assert not vis('set-view') and vis('pane-list') and js("return location.hash") == ''
-    # 앱 파일 올리기 (전체 설정 /yeye/#settings, 관리자): 고르기 전엔 버튼 꺼짐, APK가 아니면 거절, 올리면 받기 버튼
+    # 앱 파일 올리기 (홈의 설정 › 앱 파일 올리기, 관리자): 고르기 전엔 버튼 꺼짐, APK가 아니면 거절, 올리면 받기 버튼
     d.get(BASE + '/yeye/#settings'); time.sleep(1.5)
-    assert vis('set-view') and vis('app-up') and not vis('phone-card') and '임기범 (관리자)' in txt('who')
-    assert '아직 올라간 앱이 없어요' in txt('app-state') and js("return document.getElementById('app-upload').disabled") and not vis('app-get')
+    assert vis('set-view') and not vis('app-up') and not vis('phone-card') and not vis('app-get') and '임기범 (관리자)' in txt('who')
+    click('#row-file'); time.sleep(.4)
+    assert vis('app-up') and js("return location.hash") == '#settings/file'
+    assert '아직 올라간 앱이 없어요' in txt('app-state') and js("return document.getElementById('app-upload').disabled")
     bad = os.path.join(tempfile.mkdtemp(), 'x.apk'); open(bad, 'wb').write(b'not apk')
     d.find_element('id', 'app-file').send_keys(bad); time.sleep(.2)
     click('#app-upload'); time.sleep(1)
@@ -163,7 +165,8 @@ try:
     d.find_element('id', 'app-file').send_keys(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'ledger-notify-1.0.apk')); time.sleep(.2)
     click('#app-upload'); time.sleep(1.5)
     assert '올렸어요: 1.0' in txt('app-msg') and '1.0 · 24KB' in txt('app-state') and '임기범' in txt('app-state'), txt('app-state')
-    assert vis('app-get') and js("return document.getElementById('app-get').getAttribute('href')") == '/api/ledger/app.apk'
+    click('#set-back'); time.sleep(.6)
+    assert vis('app-get') and '1.0 · 24KB' in txt('app-get-s') and js("return document.getElementById('app-get').getAttribute('href')") == '/api/ledger/app.apk'
     click('#set-back'); time.sleep(.6)
     assert not vis('set-view') and vis('duty-card') and vis('ledger-card')
     # 가계부의 결제 알림 연결 칸(앱 밖)에는 받기 버튼만 그대로

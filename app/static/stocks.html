@@ -10,10 +10,12 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <meta name="theme-color" content="#F4F5F7">
     <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/settings.css">
     <link rel="stylesheet" href="/stocks.css">
     <link rel="stylesheet" href="/nav.css">
     <link rel="stylesheet" href="/tabbar.css">
     <script src="/nav.js" defer></script>
+    <script src="/settings.js" defer></script>
     <script src="/stocks.js" defer></script>
 </head>
 <body class="has-tabbar">
@@ -147,16 +149,19 @@
         </div>
 
         <!-- 설정 (#settings): 알림(사람마다, 원래 관리자는 텔레그램·다른 회원은 휴대폰 앱) · 시장 지표·화면(이 기기에만) · 연결 -->
-        <div id="settings-view" hidden>
-            <p class="set-cap" id="s-cap">알림</p>
-            <div id="s-alerts"></div>
-            <p class="msg" id="s-msg" role="alert"></p>
-            <p class="set-cap">시장 지표 <small>· ⋮⋮ 끌어서 순서 · 이 기기에만</small></p>
-            <div class="set-grp" id="s-mk"></div>
-            <p class="set-cap">화면 <small>· 이 기기에만</small></p>
-            <div class="set-grp" id="s-view"></div>
-            <p class="set-cap">연결</p>
-            <div class="set-grp" id="s-conn"></div>
+        <div class="set-view" id="settings-view" hidden>
+            <div class="st-top"><button type="button" id="set-back" aria-label="뒤로">←</button><b>주식 설정</b></div>
+            <div class="set-caps">
+                <p class="set-cap">알림 <span class="set-tag" id="s-cap"></span></p>
+                <div id="s-alerts"></div>
+                <p class="msg" id="s-msg" role="alert"></p>
+                <p class="set-cap">시장 지표 <span class="set-tag this">이 휴대폰만</span><span class="r">⋮⋮ 끌어서 순서</span></p>
+                <div class="set-grp" id="s-mk"></div>
+                <p class="set-cap">화면 <span class="set-tag this">이 휴대폰만</span></p>
+                <div class="set-grp" id="s-view"></div>
+                <p class="set-cap">연결</p>
+                <div class="set-grp" id="s-conn"></div>
+            </div>
             <section class="sec setup" id="setup-help" hidden>
                 <b>토스증권 API 키를 넣어 주세요</b>
                 <p class="hint">토스증권 PC 웹 → 설정 → Open API에서 키를 받고, 허용 IP에 NAS 공인 IP를 넣은 뒤 NAS의 .env에

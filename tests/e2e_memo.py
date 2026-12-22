@@ -234,7 +234,7 @@ try:
     # 남의 메모에는 지우기 단추가 없음 (예예가 쓴 고정 메모: 관리자는 있음 → 예예로 확인은 API 시험에서)
     # ---- 설정 (브라우저): 휴대폰 알림 안내, 보관 일수, 홈 카드
     click('#mnav [data-mv="set"]'); time.sleep(.5)
-    assert vis('set-view') and vis('push-web') and not vis('push-card') and js("return document.getElementById('keep-days').value") == '30'
+    assert vis('set-view') and '앱에서 받아요' in txt('push-hint') and not js("return !!document.querySelector('[data-al]')") and js("return document.getElementById('keep-days').value") == '30'
     js("const k = document.getElementById('keep-days'); k.value = '90'; k.dispatchEvent(new Event('change'))"); time.sleep(.8)
     with storage._db() as conn:
         assert storage._get_meta(conn, 'memo_keep_days') == '90'
@@ -284,9 +284,9 @@ try:
     d.get(BASE + '/stats/'); time.sleep(.5)
     d.get(BASE + '/memo/#settings'); time.sleep(2)
     assert not js("return document.querySelector('.site-top').offsetHeight > 0")
-    assert vis('push-card') and not vis('push-web')
-    assert js("return [document.getElementById('ps-alarm').checked, document.getElementById('ps-new').checked, document.getElementById('ps-done').checked]") == [True, False, True]
-    click('#ps-new'); time.sleep(.4)
+    assert '누른 사람에게만' in txt('push-hint')
+    assert js("return ['alarm', 'new', 'done'].map(k => document.querySelector(`[data-al=${k}]`).checked)") == [True, False, True]
+    click('[data-al="new"]'); time.sleep(.4)
     assert 'new:true' in js("return window.__calls") and 'badge:2' in js("return window.__calls"), js("return window.__calls")
     js("window.appOpenMemo(arguments[0])", shop); time.sleep(1)
     assert vis('detail-view') and js("return location.hash") == f'#m{shop}'

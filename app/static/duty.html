@@ -10,10 +10,12 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <meta name="theme-color" content="#F4F5F7">
     <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/settings.css">
     <link rel="stylesheet" href="/duty.css">
     <link rel="stylesheet" href="/nav.css">
     <link rel="stylesheet" href="/tabbar.css">
     <script src="/nav.js" defer></script>
+    <script src="/settings.js" defer></script>
     <script src="/duty.js" defer></script>
 </head>
 <body class="has-tabbar">
@@ -131,32 +133,31 @@
                 <div class="pop day-sec" id="dp" role="dialog" aria-modal="true" aria-label="그날 일정"></div>
             </div>
 
-            <!-- 설정 (#settings): 근무 종류 · 사람 -->
-            <div id="set-view" hidden>
-                <div class="set-top"><button type="button" class="tool" id="set-back">‹ 근무표</button><b>설정</b></div>
-                <section class="sec">
-                    <div class="sec-title">근무 종류 <span class="sub">모두 함께 써요</span></div>
-                    <div id="types"></div>
-                    <button type="button" class="small" id="type-add">＋ 근무 종류 더하기</button>
+            <!-- 설정 (#settings, 모양 settings.css): 알림(앱 안에서만, settings.js) · 근무 종류 · 사람 · 구글 캘린더(앱 안에서만) · 홈 화면 -->
+            <div class="set-view" id="set-view" hidden>
+                <div class="st-top"><button type="button" id="set-back" aria-label="뒤로">←</button><b>근무표 설정</b></div>
+                <div class="set-caps">
+                    <div data-alerts="duty" data-cap="알림" data-tag="이 휴대폰만"></div>
+                    <!-- 근무 종류·사람: 한 줄씩, 누르면 그 자리에서 펼쳐 고침 -->
+                    <p class="set-cap">근무 종류 <span class="set-tag all">모두 함께</span></p>
+                    <div class="set-grp types-grp">
+                        <div id="types"></div>
+                        <button type="button" class="set-row add" id="type-add">＋ 근무 종류 더하기</button>
+                    </div>
                     <p class="msg" id="type-msg" role="alert"></p>
-                    <!-- 고친 것을 한 번에 저장 (휴대폰은 화면 아래에 붙어 있음) -->
-                    <button type="button" class="type-save" id="type-save">바뀐 것 없음</button>
-                </section>
-                <section class="sec">
-                    <div class="sec-title">사람 <span class="sub">근무표 주인</span></div>
-                    <div id="people-edit"></div>
+                    <p class="set-cap">사람 <span class="set-tag all">모두 함께</span></p>
+                    <div class="set-grp" id="people-edit"></div>
                     <p class="msg" id="pe-msg" role="alert"></p>
-                </section>
-                <section class="sec">
-                    <div class="sec-title">이 휴대폰 <span class="sub">이 기기에만 저장돼요</span></div>
-                    <label class="home-person">YeYe홈 앱의 홈 탭·위젯에 처음 보일 사람
-                        <select id="home-person"></select></label>
-                </section>
-                <!-- YeYe홈 앱 안에서만: 휴대폰에 연결된 구글 계정 캘린더를 달력에 함께 (서버로 보내지 않음) -->
-                <section class="sec" id="gcal-set" hidden>
-                    <div class="sec-title">구글 캘린더 <span class="sub">이 휴대폰의 캘린더 일정을 달력에 함께 보여요</span></div>
-                    <div id="gcal-body"></div>
-                </section>
+                    <!-- YeYe홈 앱 안에서만: 휴대폰에 연결된 구글 계정 캘린더를 달력에 함께 (서버로 보내지 않음) -->
+                    <div id="gcal-set" hidden>
+                        <p class="set-cap">구글 캘린더 <span class="set-tag">이 휴대폰만</span></p>
+                        <div id="gcal-body"></div>
+                    </div>
+                    <p class="set-cap">홈 화면 <span class="set-tag this">이 휴대폰만</span></p>
+                    <div class="set-grp"><label class="set-row"><span class="n">홈과 위젯에 처음 보일 사람</span><select id="home-person"></select></label></div>
+                </div>
+                <!-- 고친 근무 종류를 한 번에 저장: 고친 것이 있을 때만 아래 메뉴 위에 떠 있음 -->
+                <button type="button" class="primary type-save" id="type-save" hidden></button>
             </div>
         </div>
     </main>

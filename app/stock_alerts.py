@@ -121,6 +121,12 @@ def send_test(user=None):
     return {}
 
 
+def switch(user=None):
+    """홈의 설정 › 알림 화면용: {on 주식 알림을 켰는지, channel telegram|push, ready 받을 곳이 있는지}"""
+    c = channel_info(user)
+    return {'on': bool(settings(user)['on']), 'channel': c['channel'], 'ready': c['telegram'] or c['push']}
+
+
 def channel_info(user=None):
     """설정 화면용: 알림이 어디로 가는지 {channel: telegram|push, telegram, push}"""
     if stocks.is_owner(user):

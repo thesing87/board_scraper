@@ -10,11 +10,13 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <meta name="theme-color" content="#F4F5F7">
     <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/settings.css">
     <link rel="stylesheet" href="/ledger.css">
     <link rel="stylesheet" href="/nav.css">
     <link rel="stylesheet" href="/tabbar.css">
     <script src="/nav.js" defer></script>
     <script src="/photo-kit.js" defer></script>
+    <script src="/settings.js" defer></script>
     <script src="/ledger.js" defer></script>
 </head>
 <body class="has-tabbar">
@@ -76,7 +78,7 @@
                 <div class="hero-cmp" id="m-cmp" hidden></div>
             </section>
             <!-- 결제 확인 화면 (홈 탭의 '확인할 결제'를 누르면, #inbox): 이 머리줄과 아래 확인할 결제만 보임. ←·뒤로가기로 가계부 첫 화면 -->
-            <div class="set-head ib-page-head" id="ib-page-head"><button type="button" class="set-back" id="ib-back" aria-label="뒤로">←</button><span>결제 확인 <b id="ib-page-n"></b></span></div>
+            <div class="st-top" id="ib-page-head"><button type="button" id="ib-back" aria-label="뒤로">←</button><b>결제 확인 <span id="ib-page-n"></span></b></div>
             <!-- 달력·분석에서는 확인할 결제를 한 줄로만 (foldInbox). 누르면 결제 확인 화면, 닫으면 보던 자리로 -->
             <button type="button" class="ib-bar" id="ib-bar" hidden><span>확인할 결제 <b id="ib-bar-n"></b></span><i>보기 ›</i></button>
             <!-- 확인할 결제 (휴대폰 결제 알림, ledger.py inbox): 한 줄에 ✓ 확정 · ✕ 버리기, 줄을 누르면 고치기 -->
@@ -255,8 +257,10 @@
             <nav class="tabbar" id="views" aria-label="아래 메뉴"><div class="tabbar-in"><button type="button" data-view="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg><span>내역</span></button><button type="button" data-view="cal"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>달력</span></button><button type="button" data-view="ana"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z"/></svg><span>분석</span></button><button type="button" data-view="set"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>설정</span></button></div></nav>
             <!-- 설정 (머리줄 '설정' → #settings, 뒤로가기로 메인): 휴대폰 설정처럼 목록 → 줄을 누르면 그 페이지(#settings/hook 등), ←·뒤로가기로 목록 -->
             <div class="set-view" id="set-view">
-                <div class="set-head"><button type="button" class="set-back" id="set-back" aria-label="뒤로">←</button><span id="set-title">설정</span></div>
-                <div class="set-home" id="set-home">
+                <div class="st-top"><button type="button" id="set-back" aria-label="뒤로">←</button><b id="set-title">가계부 설정</b></div>
+                <div class="set-caps" id="set-home">
+                    <!-- 앱 안에서만 (settings.js, 홈 › 설정 › 알림과 같은 스위치) -->
+                    <div data-alerts="ledger" data-cap="알림" data-tag="이 휴대폰만"></div>
                     <p class="set-cap">자동 기록</p>
                     <div class="set-grp">
                         <button type="button" class="set-row" data-tab="hook"><span class="sico" style="background:#E1F5EE">📱</span><span class="n">휴대폰 연결<small id="row-hook"></small></span><span class="chev">›</span></button>

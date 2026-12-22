@@ -42,13 +42,13 @@
   '그 밖에 받은 할인') 아래 이용처별로 (other_discount · other_groups)
   알림이 오기 전까지는 할인율로 어림하고, 알림이 뒤늦게 오면 그 결제는 알림 금액으로 바뀜. 할인 알림이 한 번이라도 온 카드(notice_card)는
   어림한 결제에 '알림 기다리는 중'(AWAIT_DAYS일 안) · '알림 안 옴' 표시 (pay_awaits). cards.notice_only 칸은 더 쓰지 않음
-- 할인 받음 알림: 카드사 할인 알림이 오면 바로 내 휴대폰에 ('가계부 변경 알림'을 켠 휴대폰, 설정 discount로 끄기).
+- 할인 받음 알림: 카드사 할인 알림이 오면 바로 내 휴대폰에 (설정 discount로 끄기. 휴대폰의 '가계부 변경 알림'과 상관없음, to_phones).
   '💸 삼성카드 1,800원 할인 받음 / 스타벅스 6,000원 결제 · 스타벅스 30% / 이번 달 받은 할인 6,300 / 10,000원 · 3,700원 남음'.
   카드 목록의 실적·할인 줄은 카드마다 가장 최근 결제 하나 기준 (payments[].perf·discount·discount_id·est_discount). recent_discount는 3일 안에 온 가장 최근 할인 알림
 - 어림 할인 (pay_estimates): 할인 알림이 안 온 결제는 지금 받는 혜택의 할인율·월 한도로 어림해 결제마다 est_discount
   (하나카드처럼 할인 알림이 없는 카드도 목록·카드 화면에 'N원 할인 예상', 주황)
 - 실적 마감 알림: 마감 DEADLINE_DAYS일 전부터 DEADLINE_HOUR시 넘어, 다음 실적까지 DEADLINE_LEFT원 이하 남은 카드를 내 휴대폰에
-  한 번 (기간마다 카드마다 한 번, card_deadline_sent). '가계부 변경 알림'을 켠 휴대폰으로, 그 알림 칸(ledger_change)에
+  한 번 (기간마다 카드마다 한 번, card_deadline_sent). 설정 deadline으로 끄기, 휴대폰은 할인 받음 알림과 같음
 - 예전 '카드 혜택 한도'(/card/, 삼성카드 메일) 기록은 card_benefits 등에 그대로 두고 더 쓰지 않음
 """
 import json
@@ -903,6 +903,12 @@ def _settings(conn, user_id):
     return {k: bool(r[k]) if r else True for k in SETTINGS}
 
 
+def settings(user):
+    """그 사람의 카드 알림·홈 카드 스위치 {line, goal, home, deadline, discount}"""
+    with _db() as conn:
+        return _settings(conn, user['id'])
+
+
 def _current(cards, pays, today):
     """[(카드, 오늘이 든 실적 기간의 요약)]"""
     out = []
@@ -1373,15 +1379,24 @@ def discount_message(user_id, discount_id, today=None):
             'body': f"{head} · {b['name'] if b else s['other_label']}\n{line}"}
 
 
+def to_phones(message, phones):
+    """카드 알림 하나 {title, body}를 휴대폰 [(토큰, 가계부 변경 알림을 켰는지)]에 맞춰 [{title, body, tokens, channel, data}]로.
+    켠 휴대폰: 가계부 알림 칸(ledger_change), 누르면 가계부. 끈 휴대폰: 회원 알림 칸(user_alert), 누르면 홈
+    (가계부 알림을 끈 앱은 앞에 떠 있을 때 온 'ledger' 종류를 버리고, 'charger' 종류는 스위치와 상관없이 띄움: DutyPush.java)"""
+    on, off = (sorted({t for t, ledger in phones if ledger is want}) for want in (True, False))
+    return ([{**message, 'tokens': on, 'channel': 'ledger_change', 'data': {'kind': 'ledger'}}] if on else []) + (
+        [{**message, 'tokens': off, 'channel': 'user_alert', 'data': {'kind': 'charger'}}] if off else [])
+
+
 def discount_due(user_id, discount_id, today=None):
-    """보낼 할인 받음 알림 [{title, body, tokens, channel, data}]: 그 사람의 '가계부 변경 알림'을 켠 휴대폰에"""
+    """보낼 할인 받음 알림 [{title, body, tokens, channel, data}]: 그 사람의 휴대폰에"""
     import duty_push   # duty_push → ledger → cards 순서로 불러서 여기서
     with _db() as conn:
-        tokens = sorted({t for t, uid in duty_push.recipients(conn, 'ledger') if uid == user_id})
-    if not tokens:
+        phones = [(t, ledger) for t, uid, ledger in duty_push.card_recipients(conn) if uid == user_id]
+    if not phones:
         return []
     m = discount_message(user_id, discount_id, today)
-    return [{**m, 'tokens': tokens, 'channel': 'ledger_change', 'data': {'kind': 'ledger'}}] if m else []
+    return to_phones(m, phones) if m else []
 
 
 def discount_push(user_id, discount_id):
@@ -1421,10 +1436,10 @@ def deadline_due(now=None):
     today = now.date()
     messages = []
     with _db() as conn, conn:
-        tokens = {}
-        for t, uid in duty_push.recipients(conn, 'ledger'):
-            tokens.setdefault(uid, []).append(t)
-        for uid in sorted(tokens):
+        phones = {}
+        for t, uid, ledger in duty_push.card_recipients(conn):
+            phones.setdefault(uid, []).append((t, ledger))
+        for uid in sorted(phones):
             if not _settings(conn, uid)['deadline']:
                 continue
             cards = _cards(conn, uid)
@@ -1443,7 +1458,7 @@ def deadline_due(now=None):
             for c, s in due:
                 conn.execute("INSERT OR IGNORE INTO card_deadline_sent(card_id, period, sent_at) VALUES(?, ?, ?)", (c['id'], s['start'], _now()))
             due.sort(key=lambda x: (days_to_end(x[1]), x[1]['left']))
-            messages.append({**deadline_message(due), 'tokens': sorted(set(tokens[uid])), 'channel': 'ledger_change', 'data': {'kind': 'ledger'}})
+            messages += to_phones(deadline_message(due), phones[uid])
     return messages
 
 

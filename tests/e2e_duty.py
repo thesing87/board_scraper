@@ -155,17 +155,20 @@ try:
     assert vis('set-view') and not vis('main-view') and js("return location.hash") == '#settings' and vis('dnav')
     assert js("return document.querySelector('#dnav .on').dataset.dv") == 'set'
     # 근무 종류: 줄마다 저장 없이 고친 것을 모아 '모두 저장' 한 번 (고친 줄은 노랗게)
+    opened = lambda n: js("const r = [...document.querySelectorAll('#types .trow')].at(arguments[0]), b = r.querySelector('[data-type-open]'); if (b.getAttribute('aria-expanded') !== 'true') b.click()", n)   # 그 줄을 펼침 (한 번에 하나)
     def tset(row, f, v):   # row: 줄 번호(-1은 마지막), 칸에 치기
+        opened(row)
         js("const r = [...document.querySelectorAll('#types .trow')].at(arguments[0]), i = r.querySelector(`[data-f=${arguments[1]}]`);"
            "i.value = arguments[2]; i.dispatchEvent(new Event('input', {bubbles: true}))", row, f, v)
     def types_db():
         with storage._db() as conn:
             return {r['code']: dict(r) for r in conn.execute("SELECT code, name, start_time, end_time FROM duty_types")}
-    assert txt('type-save') == '바뀐 것 없음' and not js("return [...document.querySelectorAll('#types [data-type-save]')].length")
+    assert not vis('type-save') and not js("return [...document.querySelectorAll('#types [data-type-save]')].length")
     click('#type-add'); time.sleep(.2)
     assert txt('type-save') == '모두 저장 (1개 바뀜)' and js("return document.querySelector('#types .trow:last-child').classList.contains('changed')")
     click('#type-save'); time.sleep(.6)                                   # 글자가 없는 줄 → 아무것도 안 바뀌고 그 줄이 빨갛게
-    assert '짧은 글자' in txt('type-msg') and js("return document.querySelector('#types .trow:last-child').classList.contains('bad')")
+    bad = lambda: js("const m = document.querySelector('#types .trow.bad .msg'); return m ? m.textContent : ''")   # 안 된 까닭은 그 줄 안에
+    assert '짧은 글자' in bad() and js("return document.querySelector('#types .trow:last-child').classList.contains('bad')")
     before = types_db()
     tset(-1, 'code', '교육'); tset(-1, 'name', '교육'); tset(-1, 'start_time', '09:00'); tset(-1, 'end_time', '18:00')
     tset(0, 'name', '데이 근무')                                           # 다른 줄도 함께
@@ -174,21 +177,23 @@ try:
     click('#type-save'); time.sleep(1.2)
     db = types_db()
     assert '저장했어요' in txt('type-msg') and db['교육']['start_time'] == '09:00' and db['교육']['end_time'] == '18:00' and db['D']['name'] == '데이 근무', db
-    assert txt('type-save') == '바뀐 것 없음' and not js("return !!document.querySelector('#types .trow.changed')")
+    assert not vis('type-save') and not js("return !!document.querySelector('.set-edit')") and not js("return !!document.querySelector('#types .trow.changed')")
     # 글자가 겹치면 거절 (아무것도 안 바뀜)
     tset(0, 'code', 'E'); click('#type-save'); time.sleep(.6)
-    assert '겹쳐요' in txt('type-msg') and types_db() == db
+    assert '겹쳐요' in bad() and types_db() == db
     # 쓰인 종류(OFF)는 못 지움 (✕는 확인 후 바로), 고치던 다른 줄은 그대로
     js("window.confirm = () => true")
-    js("[...document.querySelectorAll('#types .trow')].find(r => r.querySelector('[data-f=code]').value === 'OFF').querySelector('[data-type-del]').click()"); time.sleep(.6)
-    assert '지울 수 없어요' in txt('type-msg') and js("return document.querySelector('#types .trow [data-f=code]').value") == 'E'
+    opened(js("return [...document.querySelectorAll('#types .trow')].findIndex(r => r.querySelector('.badge').textContent === 'OFF')"))
+    js("document.querySelector('#types [data-type-del]').click()"); time.sleep(.6)
+    assert '지울 수 없어요' in bad() and js("return document.querySelector('#types .trow .badge').textContent") == 'E'
     # 저장하지 않고 나가려 하면 물음 (취소하면 그대로, 버리면 원래대로)
     js("window.confirm = () => false"); click('#set-back'); time.sleep(.3)
     assert vis('set-view')
     js("window.confirm = () => true"); click('#set-back'); time.sleep(.6)
     assert not vis('set-view') and types_db() == db
     click('#dnav [data-dv="set"]'); time.sleep(.5)
-    assert js("return document.querySelector('#types .trow [data-f=code]').value") == 'D' and txt('type-save') == '바뀐 것 없음'
+    assert js("return document.querySelector('#types .trow .badge').textContent") == 'D' and not vis('type-save')
+    click('[data-pe-open]'); time.sleep(.2)
     js("const r = document.querySelector('[data-pe]'); r.querySelector('input').value = '예예쌤'; r.querySelector('[data-pe-save]').click()"); time.sleep(1)
     assert '바꿨어요' in txt('pe-msg')
     d.save_screenshot(os.path.join(SHOTS, 'duty_settings.png'))
@@ -197,7 +202,7 @@ try:
     tc = d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source':
         "const mm0 = window.matchMedia.bind(window); window.matchMedia = q => /pointer:\\s*coarse/.test(q) ? mm0('all') : mm0(q);"})
     d.set_window_size(400, 900); d.refresh(); time.sleep(2)
-    assert vis('set-view')
+    assert vis('set-view'); opened(0); time.sleep(.3)
     boxes = js("return [...document.querySelectorAll('#types .trow')][0].querySelectorAll('input[type=time]').length ? [...[...document.querySelectorAll('#types .trow')][0].querySelectorAll('input[type=time]')].map(i => { const r = i.getBoundingClientRect(); return [r.left, r.right, r.top]; }) : []")
     assert len(boxes) == 2 and boxes[0][1] <= boxes[1][0] and boxes[0][2] == boxes[1][2], boxes
     assert js("return document.documentElement.scrollWidth <= window.innerWidth")
@@ -209,6 +214,7 @@ try:
     pc = d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source':
         "const mm = window.matchMedia.bind(window); window.matchMedia = q => /pointer:\\s*coarse/.test(q) ? mm('(max-width: 0px)') : mm(q);"})
     d.refresh(); time.sleep(2)
+    opened(1); time.sleep(.3)
     assert vis('set-view') and not js("return !!document.querySelector('#types input[type=time]')") and js("return document.querySelectorAll('#types .tinput').length") > 0
     S = "#types .trow:nth-child(2) [data-f=start_time]"; E = "#types .trow:nth-child(2) [data-f=end_time]"   # E 이브닝
     js(f"document.querySelector('{S}').focus()"); time.sleep(.2)

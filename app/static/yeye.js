@@ -5,8 +5,8 @@
 // - 오늘 일정: 앱 안에서 근무표 설정의 휴대폰 캘린더를 켰으면 근무 카드 아래에 (LedgerApp.calendarEvents, 서버로는 안 보냄)
 // - 불러오지 못하면(연결 끊김 등) 이 기기에 둔 마지막 답(localStorage home_cache)을 흐리게 보이고 '다시 시도', 인터넷이 되면 저절로
 // - 카드를 누르면 그 페이지로 (앱은 그 탭으로 바꿈). 앱이 홈 탭을 다시 보일 때 window.homeRefresh()로 새로
-// - 전체 설정(#settings, 앱 홈 탭의 위쪽 '설정' = window.appOpenSettings): 앱 파일(관리자는 APK 올리기, 앱 밖에서는 앱 받기),
-//   이 휴대폰 앱(버전·새 버전 확인, 앱 안에서만), 로그아웃
+// - 설정(#settings, 아래 메뉴 '설정' = window.appOpenSettings): 알림(모든 탭의 스위치, settings.js) · 결제 자동 기록 · 이 휴대폰 앱(위쪽 탭·버전)은
+//   앱 안에서만, 계정(로그아웃, 관리자는 앱 파일 올리기). 앱 밖에서는 앱 받기
 'use strict';
 
 (function () {
@@ -114,11 +114,11 @@
         $('auth').hidden = true;
         st.me = data.user;
         st.app = data.app;
+        st.alerts = data.alerts;
         // 앱의 '주식'·'노래' 탭 (앱 1.40·1.42부터, LedgerApp.setStocksTab): 앱은 두 탭을 한 스위치로 켜고 꺼서
         // 둘 중 하나라도 받았으면 켬 (받지 않은 쪽 탭은 그 화면이 '기능이 꺼져 있어요'를 보임)
         try { if (window.LedgerApp && window.LedgerApp.setStocksTab) window.LedgerApp.setStocksTab(has('stocks') || has('karaoke')); } catch (e) { /* 예전 앱 */ }
         $('hnav').hidden = false;
-        showSettings(location.hash === '#settings');
         const now = new Date();
         $('greet-date').textContent = `${now.getMonth() + 1}월 ${now.getDate()}일 ${WD[now.getDay()]}요일`;
         $('greet-name').textContent = `안녕하세요, ${st.me.name}님`;
@@ -136,6 +136,7 @@
         if (!staleAt) loadKept();
         renderOrdering();
         renderSettings();
+        showSettings(inSettings());
     }
     // 불러오지 못함: 마지막 답이 있으면 그것을 흐리게, 없으면 안내만. 둘 다 '다시 시도'
     function showStale(status) {
@@ -385,39 +386,78 @@
     $('hnav').addEventListener('click', e => {
         const b = e.target.closest('[data-hv]');
         if (!b) return;
-        if (b.dataset.hv === 'set') { if ($('set-view').hidden) openSettings(); }
+        if (b.dataset.hv === 'set') openSettings();
         else if (!$('set-view').hidden) closeSettings();
     });
 
     // ==========================================
-    // 전체 설정 (#settings)
+    // 설정 (#settings) · 알림(#settings/alerts) · 결제 자동 기록(#settings/auto) · 앱 파일 올리기(#settings/file)
+    // 주소에 한 칸씩 넣어 두어 ←·브라우저·앱의 뒤로가기로 한 단계씩 돌아감
     // ==========================================
+    const SET_PAGES = { home: '설정', alerts: '알림', auto: '결제 자동 기록', file: '앱 파일 올리기' };
+    const inSettings = () => /^#settings(\/|$)/.test(location.hash);
+    // 지금 주소의 설정 화면. 볼 수 없는 것(앱 밖의 결제 자동 기록, 관리자가 아닌데 앱 파일)이면 첫 화면
+    function setPage() {
+        const p = location.hash.split('/')[1];
+        if (!SET_PAGES[p] || (p === 'auto' && !st.canAuto) || (p === 'file' && !st.me.admin)) return 'home';
+        return p;
+    }
     function showSettings(on) {
         $('app').hidden = on;
         $('set-view').hidden = !on;
-        if (on) window.scrollTo(0, 0);
+        if (on) {
+            const p = setPage();
+            if (p !== st.setShown) window.scrollTo(0, 0);
+            st.setShown = p;
+            $('set-title').textContent = SET_PAGES[p];
+            document.querySelectorAll('[data-set-pane]').forEach(x => { x.hidden = x.dataset.setPane !== p; });
+        } else st.setShown = null;
         if (on && st.ordering) { saveOrder(); st.ordering = false; renderOrdering(); }
         renderNav();
     }
-    function openSettings() {
-        if (location.hash !== '#settings') history.pushState({ homeSettings: 1 }, '', '#settings');
-        showSettings(true);
+    // 이 페이지에서 쌓은 설정 칸 수 (#settings 1, #settings/alerts 2). 주소로 바로 들어왔으면 0
+    const setLevel = () => (history.state || {}).homeSettings || 0;
+    function pushSettings(page) {
+        history.pushState({ homeSettings: setLevel() + 1, homeSetSub: !!page }, '', page ? `#settings/${page}` : '#settings');
         renderSettings();
+        showSettings(true);
+    }
+    // 첫 화면으로 (알림 등을 보고 있었으면 한 단계 위로)
+    function openSettings() {
+        if (!inSettings()) pushSettings(null);
+        else if (setPage() !== 'home') settingsUp();
+        else { renderSettings(); showSettings(true); }
+    }
+    function settingsUp() {
+        if ((history.state || {}).homeSetSub) { history.back(); return; }
+        history.replaceState(history.state, '', '#settings');
+        showSettings(true);
     }
     function closeSettings() {
-        if (location.hash === '#settings' && (history.state || {}).homeSettings) history.back();
-        else {
-            if (location.hash === '#settings') history.replaceState(null, '', location.pathname + location.search);
-            showSettings(false);
-        }
+        const lv = setLevel();
+        if (inSettings() && lv) { st.closing = true; history.go(-lv); return; }
+        if (inSettings()) history.replaceState(null, '', location.pathname + location.search);
+        showSettings(false);
     }
-    window.addEventListener('popstate', () => { if (st.me) showSettings(location.hash === '#settings'); });
-    $('set-back').addEventListener('click', closeSettings);
-    // 앱이 부름: 홈 탭 위쪽 '설정' → 전체 설정 (로그인 전이면 false → 앱이 자기 설정을 엶), 뒤로가기 → 설정부터 닫음
+    const setBack = () => { if (setPage() === 'home') closeSettings(); else settingsUp(); };
+    window.addEventListener('popstate', () => {
+        const closing = st.closing;
+        st.closing = false;
+        if (!st.me) return;
+        if (closing && inSettings()) { closeSettings(); return; }   // 주소로 바로 #settings에 들어왔던 칸까지 돌아옴
+        renderSettings();
+        showSettings(inSettings());
+    });
+    $('set-back').addEventListener('click', setBack);
+    $('set-view').addEventListener('click', e => {
+        const b = e.target.closest('[data-set-go]');
+        if (b) pushSettings(b.dataset.setGo);
+    });
+    // 앱이 부름: 홈 탭 위쪽 '설정' → 설정 (로그인 전이면 false → 앱이 자기 설정을 엶), 뒤로가기 → 설정부터 닫음
     window.appOpenSettings = () => { if (!st.me) return false; openSettings(); return true; };
     window.appBusy = () => !$('set-view').hidden || !!st.ordering;   // 앱(1.30부터)의 좌우 밀기·새로고침을 막음
     window.ledgerBack = () => {
-        if (!$('set-view').hidden) { closeSettings(); return true; }
+        if (!$('set-view').hidden) { setBack(); return true; }
         if (st.ordering) { saveOrder(); st.ordering = false; renderOrdering(); return true; }
         return false;
     };
@@ -425,75 +465,61 @@
     function renderSettings() {
         if (!st.me) return;
         const admin = !!st.me.admin, app = st.app;
-        const text = app ? `YeYe홈 ${app.versionName} · ${kb(app.size)} · ${String(app.uploaded_at).slice(5, 10).replace('-', '/')} 올림` : '';
-        // 앱 파일: 관리자는 올리기, 앱 밖의 멤버는 받기, 앱 안의 멤버에게는 칸을 숨김 (앱은 저절로 새 버전으로)
-        $('appfile-card').hidden = !admin && inApp;
-        $('appfile-tag').hidden = !admin;
-        $('app-state').textContent = app ? `서버에 올라간 앱: ${text}${admin && app.uploaded_by ? ` (${app.uploaded_by})` : ''}` : '아직 올라간 앱이 없어요.';
-        $('app-up').hidden = !admin;
-        $('app-get').hidden = !app || inApp;
-        $('who').textContent = `${st.me.name}${admin ? ' (관리자)' : ''}로 로그인했어요.`;
+        const date = app ? `${String(app.uploaded_at).slice(5, 10).replace('-', '/')} 올림` : '';
+        // 앱 파일: 관리자는 올리기, 앱 밖에서는 받기 (앱 안에서는 저절로 새 버전으로 바뀜)
+        $('row-file').hidden = !admin;
+        $('app-state').textContent = app ? `YeYe홈 ${app.versionName} · ${kb(app.size)} · ${date}${app.uploaded_by ? ` (${app.uploaded_by})` : ''}` : '아직 올라간 앱이 없어요';
+        $('app-get-box').hidden = !app || inApp;
+        $('app-get-s').textContent = app ? `${app.versionName} · ${kb(app.size)} · ${date}` : '';
+        $('who').textContent = `${st.me.name}${admin ? ' (관리자)' : ''}`;
+        // 알림 스위치: 서버에 저장하는 것은 홈 답의 alerts에 있음 (앱이 아는 것은 settings.js가 앱에 물음)
+        window.siteAlerts.set({ ...(st.alerts || {}), has });
+        renderAlertCount();
         if (inApp) {
             let v = '';
             try { v = window.LedgerApp.version(); } catch (e) { /* 예전 앱 */ }
             const newer = app && v && app.versionName !== v;
-            $('phone-state').textContent = `YeYe홈 ${v || '?'}` + (app ? (newer ? ` · 새 버전 ${app.versionName}이 있어요` : ' · 최신 버전이에요') : '');
+            $('phone-ver').textContent = `YeYe홈 ${v || '?'}`;
+            $('phone-state').textContent = app ? (newer ? `새 버전 ${app.versionName}이 있어요` : '최신 버전이에요') : '';
             renderPhone();
         }
+        $('row-top').hidden = $('row-alerts').hidden && $('row-auto').hidden;
     }
-    // 결제 알림 (이 휴대폰): 앱이 알려 준 상태 (1.11부터, 예전 앱이면 칸을 숨김)
+    function renderAlertCount() {
+        const n = window.siteAlerts.count();
+        $('row-alerts').hidden = n == null;
+        $('alerts-n').textContent = n ? `${n}개 켜짐` : '모두 꺼짐';
+    }
+    window.siteAlerts.onchange = renderAlertCount;
+    // 결제 자동 기록 (이 휴대폰): 앱이 알려 준 상태 (1.11부터, 예전 앱이면 숨김)
     function renderPhone() {
         let s = null;
         try { s = window.LedgerApp.phoneState ? JSON.parse(window.LedgerApp.phoneState()) : null; } catch (e) { s = null; }
-        $('notify-card').hidden = !s || s.access == null;
-        // 근무표 변경 알림 (1.12부터, Firebase 설정이 든 앱만)
-        $('duty-push-card').hidden = !s || s.dutyPush == null;
-        if (!$('duty-push-card').hidden) {
-            $('ph-duty').checked = !!s.dutyPush;
-            const off = s.dutyPush && !s.notifyAllowed;
-            $('ph-duty-s').textContent = off ? '휴대폰 알림 권한이 꺼져 있어요 · 껐다 켜면 물어봐요' : '다른 사람이 근무표를 고치면 바로 알려 줘요';
-            $('ph-duty-s').className = off ? 'bad' : '';
-            // 가계부 변경 알림 (1.14부터)
-            $('ph-ledger-row').hidden = s.ledgerPush == null;
-            $('ph-ledger').checked = !!s.ledgerPush;
-            const offL = s.ledgerPush && !s.notifyAllowed;
-            $('ph-ledger-s').textContent = offL ? '휴대폰 알림 권한이 꺼져 있어요 · 껐다 켜면 물어봐요' : '다른 사람이 가계부 기록을 넣거나 고치거나 지우면 알려 줘요';
-            $('ph-ledger-s').className = offL ? 'bad' : '';
-        }
         // 위쪽 탭: 앱 1.58부터는 '위쪽 탭 편집'(고른 것만 위쪽, 나머지는 더보기), 1.54~1.57은 '카드 탭 보이기'
         let cardTab = null;
         const canEdit = !!(window.LedgerApp && window.LedgerApp.editTabs);
         try { cardTab = !canEdit && window.LedgerApp.cardTab ? window.LedgerApp.cardTab() : null; } catch (e) { cardTab = null; }
         $('ph-tabs').hidden = !canEdit;
         $('ph-cardtab-row').hidden = cardTab == null;
-        $('tabs-card').hidden = !canEdit && cardTab == null;
         if (cardTab != null) $('ph-cardtab').checked = !!cardTab;
-        if ($('notify-card').hidden) return;
-        $('ph-battery').hidden = !s.access || s.battery !== false;   // 권한부터 켜야 하면 그것만
-        $('ph-access-s').textContent = s.access ? `켜짐${s.battery ? ' · 배터리 제한 없음' : ''}` : '꺼짐 · 눌러서 켜 주세요';
-        $('ph-access-s').className = s.access ? 'ok' : 'bad';
-        $('ph-link-s').textContent = s.connected ? '가계부에 연결됨' : '아직 연결 안 됨 · 눌러서 주소 넣기';
-        $('ph-link-s').className = s.connected ? 'ok' : 'bad';
-        $('ph-alert').checked = !!s.alertOn;
+        st.canAuto = !!s && s.access != null;
+        $('row-auto').hidden = !st.canAuto;
+        $('ph-battery').hidden = !st.canAuto || !s.access || s.battery !== false;   // 권한부터 켜야 하면 그것만
+        if (!st.canAuto) return;
+        const put = (id, text, ok) => { $(id).textContent = text; $(id).className = ok ? 'ok' : 'bad'; };
+        put('row-auto-s', !s.access ? '꺼짐 · 눌러서 켜 주세요' : s.connected ? '켜짐 · 가계부에 연결됨' : '아직 가계부에 연결 안 됨', s.access && s.connected);
+        put('ph-access-s', s.access ? `켜짐${s.battery ? ' · 배터리 제한 없음' : ''}` : '꺼짐 · 눌러서 켜 주세요', s.access);
+        put('ph-link-s', s.connected ? '가계부에 연결됨' : '아직 연결 안 됨 · 눌러서 주소 넣기', s.connected);
         $('ph-ignore-n').textContent = s.ignores ? String(s.ignores) : '';
     }
-    $('ph-alert').addEventListener('change', e => {
-        try { window.LedgerApp.setAlertOn(e.target.checked); } catch (err) { /* 예전 앱 */ }
-    });
-    $('ph-ledger').addEventListener('change', e => {
-        try { window.LedgerApp.setLedgerPushOn(e.target.checked); } catch (err) { /* 예전 앱 */ }
-    });
     $('ph-tabs').addEventListener('click', () => {
         try { window.LedgerApp.editTabs(); } catch (err) { /* 예전 앱 */ }
     });
     $('ph-cardtab').addEventListener('change', e => {
         try { window.LedgerApp.setCardTab(e.target.checked); } catch (err) { /* 예전 앱 */ }
     });
-    $('ph-duty').addEventListener('change', e => {
-        try { window.LedgerApp.setDutyPushOn(e.target.checked); } catch (err) { /* 예전 앱 */ }
-    });
     // 휴대폰에서 해야 하는 것(권한·연결·무시할 알림·보낸 앱·최근 알림)은 앱 화면에서, 줄마다 그 칸만 (1.13부터, 예전 앱은 전체 화면)
-    $('notify-card').addEventListener('click', e => {
+    $('set-view').addEventListener('click', e => {
         const row = e.target.closest('[data-phone]');
         if (!row) return;
         try {
@@ -527,7 +553,7 @@
         renderSettings();
     });
     $('update-check').addEventListener('click', () => {
-        try { window.LedgerApp.checkUpdate(); } catch (e) { $('phone-state').textContent = '이 앱 버전에서는 새 버전을 확인할 수 없어요.'; return; }
+        try { window.LedgerApp.checkUpdate(); } catch (e) { $('phone-state').textContent = '이 앱 버전에서는 새 버전을 확인할 수 없어요'; return; }
         $('phone-state').textContent = '새 버전 확인 중…';
         // 확인 결과는 앱이 알려 줌 (몇 번 물어봄)
         let n = 0;
@@ -543,7 +569,7 @@
         try { localStorage.removeItem('ledger_user'); localStorage.removeItem(CACHE_KEY); } catch (e) { /* 저장 불가 */ }
         // 앱 안이면 가계부·근무표 탭도 다시 읽음
         try { if (window.LedgerApp && window.LedgerApp.loggedOut) window.LedgerApp.loggedOut(); } catch (e) { /* 예전 앱 */ }
-        if (location.hash === '#settings') history.replaceState(null, '', location.pathname);
+        if (inSettings()) history.replaceState(null, '', location.pathname);
         load.triedToken = true;     // 관리자 기기여도 방금 로그아웃했으면 자동으로 다시 로그인하지 않음
         load();
     });

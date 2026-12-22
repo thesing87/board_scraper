@@ -177,7 +177,10 @@
         const key = decodeURIComponent(location.hash.slice(1));
         if (TABS.includes(key) || !key) {
             st.tab = key || 'my';
-            storageSet('stocks_tab', st.tab === 'my' ? '' : st.tab);
+            if (st.tab !== 'settings') {        // 설정은 '마지막에 본 탭'이 아님. ←로 돌아갈 탭
+                st.lastTab = st.tab;
+                storageSet('stocks_tab', st.tab === 'my' ? '' : st.tab);
+            }
         }
         if (key.startsWith('i-')) { showIndex(key.slice(2)); return; }
         if (key.startsWith('w-')) { showWatchDetail(key.slice(2)); return; }
@@ -213,6 +216,13 @@
         const b = e.target.closest('[data-tab]');
         if (b) goTab(b.dataset.tab);
     });
+    // 설정의 ←, 앱의 뒤로가기: 보던 탭으로 (설정으로 바로 들어왔으면 내 주식)
+    $('set-back').addEventListener('click', () => goTab(st.lastTab || 'my'));
+    window.ledgerBack = () => {
+        if ($('settings-view').hidden || !$('sheet').hidden) return false;
+        goTab(st.lastTab || 'my');
+        return true;
+    };
     // 처음 여는 탭 (설정, 이 기기에만): last(마지막에 본 탭) · my · watch · trend · weight
     function startTab() {
         if (location.hash) return;
@@ -1288,7 +1298,7 @@
         ['error', '⚠️', '#F1EFE8', '연결 오류', '토스에서 시세를 못 받을 때'],
     ];
     const LEVELS = { move_levels: [3, 5, 10, 15], watch_levels: [3, 5, 10, 15], total_levels: [2, 3, 6, 10] };
-    const sw = (k, on, extra = '') => `<button type="button" class="sw${on ? ' on' : ''}" role="switch" aria-checked="${on}" data-k="${k}"${extra}></button>`;
+    const sw = (k, on, extra = '') => `<button type="button" class="tgl sw${on ? ' on' : ''}" role="switch" aria-checked="${on}" data-k="${k}"${extra}></button>`;
     async function showSettings() {
         showView('settings-view');
         renderSettings();
@@ -1299,7 +1309,7 @@
     }
     function renderSettings() {
         const s = st.settings, a = s && s.alerts, push = viaPush();
-        $('s-cap').textContent = push ? '휴대폰 앱 알림' : '텔레그램 알림';
+        $('s-cap').textContent = push ? '휴대폰으로 와요' : '텔레그램으로 와요';
         $('s-alerts').innerHTML = !a ? '<div class="set-grp"><p class="none">불러오는 중…</p></div>' : `
             <div class="set-grp"><div class="set-row"><span class="sico" style="background:#E1F5EE">🔔</span>
                 <span class="n"><b>주식 알림</b><small>${alertReady(s) ? '끄면 아래 알림이 모두 멈춰요' : push ? 'YeYe홈 앱에 로그인해 알림을 켠 휴대폰이 없어 알림이 오지 않아요' : '텔레그램이 아직 연결되지 않아 알림이 오지 않아요'}</small></span>${sw('on', a.on)}</div></div>

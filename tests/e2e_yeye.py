@@ -166,33 +166,52 @@ try:
         "openPhoneSettings: () => window.__calls.push('phone'), checkUpdate: () => {}, updateText: () => ''};"})
     d.get(BASE + '/yeye/#settings'); time.sleep(2)
     assert not js("return document.querySelector('.site-top').offsetHeight > 0")   # 앱 안: 제목 줄·사이트 메뉴 숨김 (앱의 위쪽 탭)
-    assert vis('phone-card') and vis('notify-card') and 'YeYe홈 1.11' in txt('phone-state'), txt('phone-state')
+    assert vis('phone-card') and vis('row-auto') and '가계부에 연결됨' in txt('row-auto-s') and txt('phone-ver') == 'YeYe홈 1.11', txt('phone-ver')
     # 배터리 절약이 켜져 있으면 맨 위에 주황 경고 한 줄, '켜짐'에는 배터리 말이 없음
     assert txt('ph-access-s') == '켜짐' and vis('ph-battery') and '배터리 절약이 켜져 있어요' in txt('ph-battery') and '끄기' in txt('ph-battery'), txt('ph-access-s')
-    assert js("const b = document.getElementById('ph-battery').getBoundingClientRect(), a = document.getElementById('ph-access').getBoundingClientRect(); return b.bottom <= a.top")
-    assert js("return document.getElementById('ph-alert').checked") and txt('ph-ignore-n') == '3'
-    assert '연결됨' in txt('ph-link-s')
-    click('#ph-alert'); click('#ph-ignore'); time.sleep(.2)
+    assert js("const b = document.getElementById('ph-battery').getBoundingClientRect(), a = document.getElementById('row-auto').getBoundingClientRect(); return b.bottom <= a.top")
+    # 설정 › 알림: 모든 탭의 스위치 (이 앱 버전에 없는 근무표·메모 묶음은 안 보임). 결제 알림을 끄면 실적 두 가지에 안 오는 까닭
+    al = lambda k: js("const e = document.querySelector(`[data-al=${arguments[0]}]`); return e && e.checked", k)
+    why = lambda k: js("return document.querySelector(`[data-al-why=${arguments[0]}]`).offsetHeight > 0", k)
+    n_on = txt('alerts-n')
+    click('[data-set-go="alerts"]'); time.sleep(.3)
+    assert js("return location.hash") == '#settings/alerts' and txt('set-title') == '알림' and al('pay') is True and al('duty') is None and al('alarm') is None
+    assert al('line') is True and al('deadline') is True and al('stocks') is not None and not why('pay')
+    js("const p = JSON.parse(LedgerApp.phoneState()); LedgerApp.phoneState = () => JSON.stringify(p); const f = LedgerApp.setAlertOn; LedgerApp.setAlertOn = v => { p.alertOn = v; f(v); }")
+    click('[data-al="pay"]'); time.sleep(.2)
+    assert al('pay') is False and why('pay') and txt('alerts-n') != n_on
+    # 카드 마감 알림은 서버에 저장 (휴대폰을 바꿔도 그대로)
+    click('[data-al="deadline"]'); time.sleep(.8)
+    with storage._db() as conn:
+        assert conn.execute("SELECT deadline FROM card_settings").fetchone()[0] == 0
+    # ←·뒤로가기는 한 단계씩
+    click('#set-back'); time.sleep(.4)
+    assert js("return location.hash") == '#settings' and vis('row-alerts')
+    click('[data-set-go="auto"]'); time.sleep(.3)
+    assert vis('notify-card') and txt('ph-ignore-n') == '3' and '연결됨' in txt('ph-link-s')
+    click('#ph-ignore'); time.sleep(.2)
     assert js("return window.__calls") == ['alert:false', 'phone'], js("return window.__calls")   # 예전 앱(1.12까지): 전체 화면
     # 1.13부터: 줄마다 그 칸만 보이는 화면
     js("window.LedgerApp.openPhoneSection = s => window.__calls.push('sec:' + s); window.__calls = []")
     for r in ('battery', 'access', 'link', 'ignore', 'apps', 'logs'): click('#ph-' + r)
     time.sleep(.2)
     assert js("return window.__calls") == ['sec:access', 'sec:access', 'sec:link', 'sec:ignore', 'sec:apps', 'sec:logs'], js("return window.__calls")   # 배터리 단추는 '알림 읽기 권한' 화면에
+    assert js('return window.ledgerBack()') is True; time.sleep(.4)
+    assert js("return location.hash") == '#settings' and not vis('notify-card')
     # 배터리 제한이 없거나, 권한부터 켜야 하면 경고 줄은 숨김
     phone = lambda **k: (js("const s = arguments[0]; window.LedgerApp.phoneState = () => JSON.stringify(s); window.appOpenSettings()", {'access': True, 'battery': True, 'alertOn': True, 'ignores': 3, 'connected': True, **k}), time.sleep(.3))
     phone(); assert not vis('ph-battery') and txt('ph-access-s') == '켜짐 · 배터리 제한 없음', txt('ph-access-s')
     phone(access=False, battery=False); assert not vis('ph-battery') and '꺼짐' in txt('ph-access-s'), txt('ph-access-s')
     phone(battery=False); assert vis('ph-battery')
-    assert not vis('tabs-card')   # 1.53까지: 위쪽 탭 설정 없음
+    assert not vis('ph-tabs') and not vis('ph-cardtab-row')   # 1.53까지: 위쪽 탭 설정 없음
     # 위쪽 탭: 1.54~1.57은 '카드 탭 보이기', 1.58부터는 '위쪽 탭 편집'(앱의 편집 화면). 설정을 다시 열면(앱의 appOpenSettings) 다시 그림
     reopen = lambda: (js("window.appOpenSettings()"), time.sleep(.5))
     js("window.LedgerApp.cardTab = () => false; window.LedgerApp.setCardTab = v => window.__calls.push('card:' + v); window.__calls = []")
     reopen()
-    assert vis('tabs-card') and vis('ph-cardtab-row') and not vis('ph-tabs') and not js("return document.getElementById('ph-cardtab').checked")
+    assert vis('ph-cardtab-row') and not vis('ph-tabs') and not js("return document.getElementById('ph-cardtab').checked")
     js("window.LedgerApp.editTabs = () => window.__calls.push('tabs')")
     reopen()
-    assert vis('tabs-card') and vis('ph-tabs') and not vis('ph-cardtab-row')
+    assert vis('ph-tabs') and not vis('ph-cardtab-row')
     click('#ph-tabs'); time.sleep(.2)
     assert js("return window.__calls") == ['tabs'], js("return window.__calls")
     # ---- 휴대폰: 넘침 없음, 아래 메뉴는 맨 아래

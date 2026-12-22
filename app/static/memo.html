@@ -10,11 +10,13 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <meta name="theme-color" content="#F4F5F7">
     <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/settings.css">
     <link rel="stylesheet" href="/memo.css">
     <link rel="stylesheet" href="/nav.css">
     <link rel="stylesheet" href="/tabbar.css">
     <script src="/nav.js" defer></script>
     <script src="/photo-kit.js" defer></script>
+    <script src="/settings.js" defer></script>
     <script src="/memo.js" defer></script>
 </head>
 <body class="has-tabbar">
@@ -77,30 +79,20 @@
                 <p class="msg" id="detail-msg" role="alert"></p>
             </div>
 
-            <!-- 설정 -->
-            <div id="set-view" hidden>
-                <div class="ttl"><b>메모 설정</b></div>
-                <section class="card in-app-only" id="push-card" hidden>
-                    <div class="head"><b>알림 (이 휴대폰)</b></div>
-                    <label class="srow"><span class="n">메모 알림<small id="ps-alarm-s">정한 시각이 되면 알려 줘요</small></span><input type="checkbox" class="tgl" id="ps-alarm"></label>
-                    <label class="srow"><span class="n">새 메모 알림<small>나에게 메모가 오면 바로</small></span><input type="checkbox" class="tgl" id="ps-new"></label>
-                    <label class="srow"><span class="n">체크 알림<small>내 체크리스트를 다른 사람이 다 끝내면</small></span><input type="checkbox" class="tgl" id="ps-done"></label>
-                    <p class="hint">알림의 '1시간 뒤 다시'·'내일 아침'은 누른 사람에게만 다시 울려요.</p>
-                </section>
-                <section class="card" id="push-web" hidden>
-                    <div class="head"><b>알림</b></div>
-                    <p class="hint">휴대폰 알림은 YeYe홈 앱에서 받아요.</p>
-                </section>
-                <section class="card">
-                    <div class="head"><b>지난 메모</b></div>
-                    <label class="srow"><span class="n">끝냈거나 울린 메모<small>이만큼 지나면 저절로 지워요 (고정한 건 빼고, 모두 함께)</small></span>
-                        <select id="keep-days"><option value="7">7일</option><option value="30">30일</option><option value="90">90일</option><option value="0">안 지움</option></select></label>
-                    <button type="button" class="srow" id="go-past"><span class="n">지난 메모 보기</span><span class="v" id="past-n"></span><span class="chev">›</span></button>
-                </section>
-                <section class="card">
-                    <div class="head"><b>홈 탭 <small class="sub">이 기기에만 저장돼요</small></b></div>
-                    <label class="srow"><span class="n">홈에 메모 카드 보이기</span><input type="checkbox" class="tgl" id="home-card"></label>
-                </section>
+            <!-- 설정 (모양 settings.css, 알림 스위치 settings.js: 홈 › 설정 › 알림과 같은 스위치) -->
+            <div class="set-view" id="set-view" hidden>
+                <div class="st-top"><button type="button" id="set-back" aria-label="뒤로">←</button><b>메모 설정</b></div>
+                <div class="set-caps">
+                    <div data-alerts="memo" data-cap="알림" data-tag="이 휴대폰만"></div>
+                    <p class="set-hint" id="push-hint"></p>
+                    <p class="set-cap">지난 메모 <span class="set-tag all">모두 함께</span></p>
+                    <div class="set-grp">
+                        <label class="set-row"><span class="n">보관 기간<small>고정한 메모 말고는 저절로 지워요</small></span>
+                            <select id="keep-days"><option value="7">7일</option><option value="30">30일</option><option value="90">90일</option><option value="0">안 지움</option></select></label>
+                    </div>
+                    <p class="set-cap">홈 화면 <span class="set-tag this">이 휴대폰만</span></p>
+                    <div class="set-grp"><label class="set-row"><span class="n">홈에 메모 보이기</span><input type="checkbox" class="tgl" id="home-card"></label></div>
+                </div>
                 <p class="msg" id="set-msg" role="alert"></p>
             </div>
 
