@@ -25,7 +25,8 @@
   뺄 가게처럼 할인도 세지 않음 (혜택 가게와 겹쳐도). 결제마다 직접 넣거나 뺀 것(excluded)이 먼저
   다만 할인 가게를 정한 혜택의 월 한도를 그 결제 전에 이미 다 채웠으면 (할인을 못 받는 결제라) 실적으로 셈 (_over_limit_ids)
 - 한도를 다 쓴 뒤 할인율 (after_rate, 받은 할인 한도 혜택만): 삼성카드처럼 3%로 한도를 다 쓰면 같은 가게에서 1%로 한도 없이 계속
-  할인. 한도 뒤 결제는 할인 알림이 와도 실적으로 세고, 그 할인은 한도와 따로 after_discount (합계·홈·할인 받음 알림에 듦).
+  할인. 받은 할인이 결제금액의 한도 뒤 할인율에 더 가까운 알림(1%)이 오면 앱이 센 한도가 남아 있어도 카드사 기준으로 한도를 다 쓴
+  것으로 봄 (after_notice: 그 결제부터 한도 뒤, 그 할인은 한도 뒤 할인). 한도 뒤 결제는 할인 알림이 와도 실적으로 세고, 그 할인은 한도와 따로 after_discount (합계·홈·할인 받음 알림에 듦).
   알림이 안 온 한도 뒤 결제는 그 할인율로 어림
 - 혜택 월 한도의 기준 (limit_by): 'discount'(받은 할인, 처음 값) · 'spend'(이용금액, 스타벅스처럼 '이용금액 3만 원까지 30%').
   이용금액 한도면 할인 가게 이용금액(취소는 뺌)을 한도까지 쌓아 그 할인율만큼이 할인이고, 직접 넣는 값도 이용금액.
@@ -484,8 +485,14 @@ def _over_limit_ids(card, pays, month):
             spend = spend_limited(b)
             for kind, x in sorted(events, key=lambda e: key(e[1])):
                 if kind == 'notice':
+                    # 한도 뒤 할인율로 온 알림(삼성카드 1%): 카드사 기준으로 한도를 다 씀
+                    if not spend and after_notice(b, x['amount'], x['pay_amount']):
+                        total = max(total, b['limit'])
+                        continue
                     total += (x['pay_amount'] or 0) if spend else x['amount']
                     continue
+                if not spend and x['id'] in pay_notice and after_notice(b, pay_notice[x['id']], x['amount']):
+                    total = max(total, b['limit'])   # 이 결제부터 한도 뒤 (그래서 실적)
                 if x['is_cancel'] and spend:
                     total = max(0, total - x['amount'])
                     continue
@@ -565,7 +572,7 @@ def _discount(card, benefit, pays, month, manual=None, notices=(), estimate=True
         return int(base * benefit.get('rate', 0) / 100) + fixed, len(hits), len(got), n_est, spend, 0
     if after_rate(benefit):
         acc, extra = _after_walk(benefit, (manual['amount'] if manual else 0) + fixed,
-                                 [('pay', p) for p in est] + [('notice', {**dict(p), 'amount': matched[p['id']]}) for p in after if p['id'] in matched]
+                                 [('pay', p) for p in est] + [('notice', {**dict(p), 'amount': matched[p['id']], 'pay_amount': p['amount']}) for p in after if p['id'] in matched]
                                  + [('notice', n) for n in loose])
         return acc, len(hits), len(got), n_est, None, extra
     total = sum((-1 if p['is_cancel'] else 1) * p['amount'] for p in est) * benefit.get('rate', 0) / 100 + fixed
@@ -575,12 +582,16 @@ def _discount(card, benefit, pays, month, manual=None, notices=(), estimate=True
 
 def _after_walk(benefit, start, events):
     """한도 뒤 할인율이 있는 혜택: 일어난 순서로 할인을 쌓아 (한도까지 받은 할인, 한도 뒤 할인).
-    알림은 받은 금액 그대로 (한도를 넘친 부분은 한도 뒤로), 알림이 안 온 결제는 할인율로 어림하고 한도를 넘는 결제 금액은 한도 뒤 할인율로.
+    알림은 받은 금액 그대로 (한도를 넘친 부분은 한도 뒤로, 한도 뒤 할인율로 온 알림은 한도를 다 채우고 모두 한도 뒤로), 알림이 안 온 결제는 할인율로 어림하고 한도를 넘는 결제 금액은 한도 뒤 할인율로.
     취소는 한도 뒤 할인이 있으면 거기서, 없으면 한도 안 할인에서 뺌"""
     limit, rate, ar = benefit['limit'], benefit.get('rate', 0), after_rate(benefit)
     acc, extra = min(start, limit), max(0, start - limit)
     for kind, x in sorted(events, key=lambda e: _ev_key(e[1])):
         if kind == 'notice':
+            # 한도 뒤 할인율로 온 알림(1%): 카드사가 한도를 다 썼다는 뜻 → 한도는 다 찬 것으로, 그 할인은 한도 뒤로
+            if after_notice(benefit, x['amount'], x.get('pay_amount')):
+                acc, extra = limit, extra + x['amount']
+                continue
             acc += x['amount']
             if acc > limit:
                 extra, acc = extra + acc - limit, limit
@@ -614,6 +625,17 @@ def _after_rate(x):
 def after_rate(benefit):
     """한도를 다 쓴 뒤 계속 받는 할인율 (받은 할인 한도가 있는 혜택만, 없으면 0)"""
     return (benefit.get('after_rate') or 0) if benefit.get('limit') and not spend_limited(benefit) else 0
+
+
+def after_notice(benefit, amount, pay_amount):
+    """할인 알림이 한도 뒤 할인(삼성카드 3% 한도를 다 쓴 뒤 1%)인지: 받은 할인이 결제금액의 할인율보다 한도 뒤 할인율에 가까움.
+    카드사가 한도 뒤 할인율로 할인했다는 것은 그 혜택 한도를 다 썼다는 뜻이라, 앱이 센 한도가 남아 있어도 다 쓴 것으로 봄.
+    결제금액을 모르거나 한도 뒤 할인율이 없거나 할인율보다 높으면 아님"""
+    ar, rate = after_rate(benefit), benefit.get('rate', 0) or 0
+    if not ar or not pay_amount or not amount or ar >= rate:
+        return False
+    pct = amount * 100 / pay_amount
+    return abs(pct - ar) < abs(pct - rate)
 
 
 def _ev_key(x):
@@ -771,7 +793,11 @@ def pay_estimates(card, s, pays, notice_disc, early=None):
                 out[p['id']] = est
             continue
         if p['id'] in notice_disc:
-            acc[b['name']] += notice_disc[p['id']]
+            # 한도 뒤 할인율로 온 알림(1%)이면 한도를 다 쓴 것으로 (뒤 결제는 한도 뒤 할인율로 어림)
+            if b.get('limit') and after_notice(b, notice_disc[p['id']], p['amount']):
+                acc[b['name']] = max(acc[b['name']], b['limit'])
+            else:
+                acc[b['name']] += notice_disc[p['id']]
             continue
         if p['is_cancel'] or not b.get('rate'):
             continue
