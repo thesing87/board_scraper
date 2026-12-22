@@ -1086,7 +1086,7 @@
     });
     $('p-pitch').addEventListener('pointercancel', () => { pdrag.on = false; });
 
-    // ---- 귀로 확인 (듣기 화면): 느리게 듣기(음 높이는 그대로) · 지금 소절만 되풀이 · 기준음(그래프에 막대로 보이는 음마다 그 음의 정확한 소리를 같이).
+    // ---- 귀로 확인 (듣기 화면): 느리게 듣기(음 높이는 그대로) · 지금 소절만 되풀이 · 기준음(길게 낸 음마다 그 음의 정확한 소리를 같이).
     //      소절·기준음은 음정이 있는 곡만. 다른 화면으로 가면 모두 꺼짐 (단추가 안 보이는 곳에서 느리게 나오거나 되풀이되지 않게)
     //      loop: 되풀이할 곳 [시작, 끝] (곡 안 초) · song: 그 곡 · on: 기준음을 내는 중 · src·gain: 울리는 피아노 음 하나 · m·v: 그 음과 크기
     //      bar·e·at: 마지막으로 친 막대·그때그때 곡 자리·친 때(ctx 초) · hits: 친 횟수(시험용) · bufs: 받아 둔 피아노 녹음 (ts: 그 음정으로 받음)
@@ -1125,7 +1125,7 @@
         renderEar(); updateProgress();
     });
     $('t-tone').addEventListener('click', () => { ear.tone = !ear.tone; renderEar(); syncTone(); });
-    // 기준음: 재생 중 그래프의 막대마다(짧은 음도), 그 음이 시작될 때 피아노를 한 번 침 (음정 연습과 같은 녹음, karaoke-live.js의 pianoNote).
+    // 기준음: 재생 중 길게 낸 음(0.3초 이상)에서만, 그 음이 시작될 때 피아노를 한 번 침. 짧은 음까지 다 쳐 봤더니 원하지 않아 뺌 (음정 연습과 같은 녹음, karaoke-live.js의 pianoNote).
     //   진짜 피아노는 1초면 20dB쯤 작아져 노래에 묻히므로 천천히 작아지게 고친 녹음(piano/long/, 6초)을 씀. 음이 그보다 길면(느리게 들을 때) 다시 침
     const TONE_VOL = 0.8, TONE_LONG = 5.5;
     function syncTone() {
@@ -1135,7 +1135,7 @@
         const ctx = vol.ctx, t = ctx.currentTime, live = audio.readyState > 2 && !audio.seeking;
         if (ear.ts !== pit.ts) {   // 새 곡: 나올 음을 미리 받음
             ear.ts = pit.ts; ear.bar = null;
-            for (const m of new Set(pit.bars.map(x => x.m))) pianoBuf(KaraokeLive.pianoNote(m).key);
+            for (const m of new Set(pit.bars.filter(x => x.long).map(x => x.m))) pianoBuf(KaraokeLive.pianoNote(m).key);
         }
         // 스피커(특히 블루투스)로 나가기까지 걸리는 만큼 앞의 음을 냄. 녹음도 같은 ctx로 나가면(소리 키움) 똑같이 늦으므로 그대로
         const e = nowE(g) + (vol.gain ? 0 : (ctx.outputLatency || 0) * ear.rate);
@@ -1145,14 +1145,14 @@
         if (b && ear.bar && b !== ear.bar && b.t0 < ear.bar.t0) b = ear.bar;
         ear.e = e;
         const v = vol.muted ? 0 : TONE_VOL * Math.min(1, vol.level / 100);
-        if (!b || !v) { toneDamp(); if (!v) ear.bar = null; return; }
+        if (!b || !b.long || !v) { toneDamp(); if (!v) ear.bar = null; return; }
         if (b === ear.bar && t - ear.at < TONE_LONG) {
             if (ear.gain && v !== ear.v) { ear.gain.gain.setTargetAtTime(v, t, 0.02); ear.v = v; }
             return;
         }
         const note = KaraokeLive.pianoNote(b.m), buf = pianoBuf(note.key);
         if (buf === undefined) { toneDamp(); return; }   // 아직 받는 중: 다 받으면 그때부터
-        toneDamp(0.02);   // 짧은 음이 이어질 때 앞 음과 섞여 뭉개지지 않게 빨리
+        toneDamp(0.02);   // 음이 바로 이어질 때 앞 음과 섞이지 않게 빨리
         const gain = ctx.createGain(); let src;
         if (buf) { src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = note.rate; gain.gain.value = v; }
         else {   // 녹음을 못 받으면 전자음 (배음을 넣은 소리: 삼각파는 휴대폰 스피커에서 낮은 음이 10dB쯤 작게 들림)
