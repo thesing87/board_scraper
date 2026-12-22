@@ -17,6 +17,8 @@
 //     (길게 끄는 음은 안 끊기고, 도중에 켠 TV·말소리는 몇 초 뒤엔 바탕 소리가 됨). 처음 0.3초는 재기만 함.
 //     문턱은 -26dB를 안 넘음(아주 시끄러워도 가까이서 크게 부르면 읽힘). 녹음 중 지금 음(앱의 KaraokePcm)은 문턱 없음
 // - 화면(#practice): 지금 내 음(음 이름·센트·최근 10초 선) / 목표 음 맞추기(건반에서 고른 음과 비교, 낸 시간·맞은 비율·흔들림)
+//   · 최고음(두 칸 모두): 이번 연습 최고(화면에 들어올 때마다 새로) · 내 최고 기록(localStorage karaokePrBest, 기기마다 따로, 지우기 단추)
+//     0.3초 넘게 반음 하나 안에서 낸 음만 셈 (BestNote: 잠깐 튄 소리·목표 음 들려주는 소리는 안 셈). 그래프에 내 최고 기록 점선
 //   마이크는 이 화면에 있는 동안만 (다른 화면·앱을 내리면 끔). 녹음·저장은 안 함
 // - 앱(1.66부터)에서는 웹뷰 마이크 대신 앱의 마이크(LedgerApp.practiceStart/Read/Stop, 같은 계산의 자바 LivePitch):
 //   웹뷰가 마이크를 열면 휴대폰이 통화 모드가 되어 블루투스 이어폰 소리가 먹먹해졌음
@@ -175,7 +177,22 @@
         }
         return { frame, reset() { rest(0, 0); floorDb = NaN; nFloor = 0; raws.length = 0; } };
     }
-    const api = { LivePitch, RATE, HOP, N };
+    // 최고음으로 셀 음: 최근 HOLD칸(0.3초)이 모두 음이고 반음 하나 안에 있으면 그 가운데값(가장 가까운 음), 아니면 NaN
+    const HOLD = 6;
+    function BestNote() {
+        const run = [];
+        return {
+            push(m) {
+                if (!(m === m)) { run.length = 0; return NaN; }
+                run.push(m); if (run.length > HOLD) run.shift();
+                if (run.length < HOLD) return NaN;
+                const s = run.slice().sort((a, b) => a - b);
+                return s[HOLD - 1] - s[0] > 1 ? NaN : Math.round(s[HOLD >> 1]);
+            },
+            reset() { run.length = 0; }
+        };
+    }
+    const api = { LivePitch, BestNote, RATE, HOP, N };
     if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
     root.KaraokeLive = api;
     if (typeof document === 'undefined' || !document.getElementById('prac-view')) return;
@@ -196,8 +213,14 @@
         target: Math.min(HI, Math.max(LO, +store('karaokePrTarget') || 57)),
         ctx: null, stream: null, an: null, buf: null, native: false, waitPerm: false, lastTry: 0, x16: new Float32Array(N), timer: null, starting: false,
         tracker: LivePitch({ gate: true }), hist: new Float32Array(SPAN).fill(NaN), lo: 55, hi: 72,
-        sung: 0, hit: 0, wob: [], toneUntil: 0, ui: ''
+        sung: 0, hit: 0, wob: [], toneUntil: 0, ui: '',
+        bestT: BestNote(), best: NaN, rec: loadRec(), recOpen: NaN, newRec: false, bestUi: ''
     };
+    // 내 최고 기록 {m: 음(MIDI 정수), at: 언제(ms)}
+    function loadRec() {
+        try { const o = JSON.parse(store('karaokePrBest')); if (o && o.m >= LO - 1 && o.m <= HI + 1) return { m: Math.round(o.m), at: +o.at || 0 }; } catch (e) { /* 없음 */ }
+        return null;
+    }
 
     function msg(t) { $('pr-msg').textContent = t || ''; }
     const app = () => window.LedgerApp && window.LedgerApp.practiceStart ? window.LedgerApp : null;
@@ -289,6 +312,7 @@
         const m = pr.tracker.frame(read16()).m;
         push(m);
         render(m);
+        renderBest();
         draw();
     }
     // 앱의 마이크: 지난번 뒤로 계산한 음들을 가져옴 (0.05초마다 하나)
@@ -305,10 +329,12 @@
         if (!notes.length) return;
         for (const m of notes) push(m);
         render(notes[notes.length - 1]);
+        renderBest();
         draw();
     }
     function push(m) {
         pr.hist.copyWithin(0, 1); pr.hist[SPAN - 1] = m;
+        if (performance.now() > pr.toneUntil) { const b = pr.bestT.push(m); if (b === b) noteBest(b); } else pr.bestT.reset();
         if (pr.mode === 'target' && m === m && performance.now() > pr.toneUntil) {
             const d = (m - pr.target) * 100;
             pr.sung++; if (Math.abs(d) <= OK) pr.hit++;
@@ -350,6 +376,29 @@
             $('pr-s-wob').textContent = score[2] == null ? '–' : `±${score[2]}`;
         }
     }
+    // 최고음: 이번 연습보다 높으면 바꾸고, 내 최고 기록보다 높으면 기록도
+    function noteBest(b) {
+        if (pr.best === pr.best && b <= pr.best) return;
+        pr.best = b;
+        if (!pr.rec || b > pr.rec.m) {
+            pr.newRec = pr.recOpen === pr.recOpen;   // 화면에 들어올 때 있던 기록을 넘음 (처음 재는 기록은 '새 기록' 아님)
+            pr.rec = { m: b, at: Date.now() };
+            store('karaokePrBest', JSON.stringify(pr.rec));
+        }
+    }
+    const day = t => { const d = new Date(t); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
+    function renderBest() {
+        const r = pr.rec, sig = [pr.best, r ? r.m : '', r ? r.at : '', pr.newRec].join('|');
+        if (sig === pr.bestUi) return;
+        pr.bestUi = sig;
+        $('pr-b-now').textContent = pr.best === pr.best ? noteName(pr.best) : '–';
+        $('pr-b-rec').textContent = r ? noteName(r.m) : '–';
+        $('pr-b-rec-sub').textContent = !r ? '내 최고 기록' : pr.newRec ? '내 최고 기록 · 새 기록!' : r.at ? `내 최고 기록 · ${day(r.at)}` : '내 최고 기록';
+        $('pr-b-rec-box').classList.toggle('new', pr.newRec);
+        $('pr-b-reset').hidden = !r;
+    }
+    function resetBest() { pr.best = NaN; pr.newRec = false; pr.recOpen = pr.rec ? pr.rec.m : NaN; pr.bestT.reset(); pr.bestUi = ''; renderBest(); }
+
     // 음이 바뀐 직후(0.5초 안 됨)는 마지막 값을 그대로 (숫자가 깜빡이지 않게)
     function wobble() {
         const w = pr.wob;
@@ -393,6 +442,13 @@
             c.strokeStyle = '#15803D'; c.lineWidth = 1; c.setLineDash([4, 4]);
             c.beginPath(); c.moveTo(0, Math.round(y(t)) + 0.5); c.lineTo(W, Math.round(y(t)) + 0.5); c.stroke(); c.setLineDash([]);
             c.fillStyle = '#15803D'; c.textAlign = 'right'; c.fillText(noteName(t), W - 4, y(t) - row); c.textAlign = 'left';
+        }
+        // 내 최고 기록 점선 (보이는 범위 안일 때만)
+        if (pr.rec && pr.rec.m >= lo && pr.rec.m <= hi) {
+            const by = Math.round(y(pr.rec.m)) + 0.5;
+            c.strokeStyle = '#D97706'; c.lineWidth = 1.5; c.setLineDash([4, 4]);
+            c.beginPath(); c.moveTo(0, by); c.lineTo(W, by); c.stroke(); c.setLineDash([]);
+            c.fillStyle = '#B45309'; c.textAlign = 'right'; c.fillText(`내 최고 ${noteName(pr.rec.m)}`, W - 4, by + Math.max(8, row * 0.8)); c.textAlign = 'left';
         }
         const x = i => 30 + i / (SPAN - 1) * (W - 40);
         c.lineWidth = 3; c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = '#1E40AF';
@@ -461,6 +517,12 @@
     $('pr-oct-up').addEventListener('click', () => setTarget(pr.target + 12, true));
     $('pr-play').addEventListener('click', playTone);
     $('pr-s-reset').addEventListener('click', resetScore);
+    $('pr-b-reset').addEventListener('click', () => {
+        if (!window.confirm('내 최고 기록을 지울까요?')) return;
+        pr.rec = null;
+        try { localStorage.removeItem('karaokePrBest'); } catch (e) { /* 저장 불가 */ }
+        resetBest(); draw();
+    });
     $('pr-go').addEventListener('click', () => { if (pr.ctx && pr.stream) pr.ctx.resume().then(() => showGo(false)).catch(() => {}); else start(); });
     window.addEventListener('resize', () => { if (pr.open) draw(); });
     document.addEventListener('visibilitychange', () => {
@@ -471,6 +533,7 @@
     api.open = () => {
         if (pr.open) return;
         pr.open = true; pr.hist.fill(NaN); msg(''); showGo(false);
+        pr.rec = loadRec(); resetBest();
         setMode(pr.mode);
         start();
     };
