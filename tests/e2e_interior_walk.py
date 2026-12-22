@@ -55,11 +55,15 @@ def pos():
     return ps[0] if ps else None
 
 
-def push(dx, dy, sec):
-    """조이스틱 손잡이를 가운데에서 (dx, dy)만큼 끌어 sec초 동안"""
+def push(dx, dy, sec, until=None):
+    """조이스틱 손잡이를 가운데에서 (dx, dy)만큼 끌어 sec초 동안. until(자리)이 있으면 거기 닿을 때까지 더 (많아야 15초:
+    그래픽 카드 없이 그리는 시험 크롬은 PC가 바쁘면 느리게 걸음)"""
     joy = d.find_element(By.ID, 'joy')
     ActionChains(d).move_to_element(joy).click_and_hold().move_by_offset(dx, dy).perform()
     time.sleep(sec)
+    end = time.time() + 15
+    while until and not until(pos()) and time.time() < end:
+        time.sleep(0.1)
     ActionChains(d).release().perform()
     time.sleep(0.5)
 
@@ -68,6 +72,9 @@ try:
     d.get(BASE + f'/interior/#{pid}')
     time.sleep(1.5)
     if d.find_element(By.ID, 'auth').is_displayed():
+        # 로그인 전에 도면을 읽으려다 받은 401은 로그인 창을 띄우는 정상 답. 그것만 있는지 보고 비워 둠 (맨 끝에서는 로그인 뒤 오류만 봄)
+        early = [x for x in d.get_log('browser') if x['level'] == 'SEVERE']
+        assert all(API in x['message'] and '401' in x['message'] for x in early), early
         d.find_element(By.ID, 'loginName').send_keys(OWNER_LOGIN_ID)
         d.find_element(By.ID, 'loginPw').send_keys(common.OWNER_PASSWORD)
         d.find_element(By.CSS_SELECTOR, '#loginForm button[type=submit]').click()
@@ -84,7 +91,7 @@ try:
     p0 = pos()
     assert 80 < p0['x'] < 200 and p0['z'] > 250, p0
     # 위로 밀면 앞(-z)으로 걷다가 닫힌 칸막이 문에 막힘
-    push(0, -60, 3)
+    push(0, -60, 3, lambda p: p['z'] < 215)
     p1 = pos()
     assert 190 < p1['z'] < 215, p1
     btn = d.find_element(By.ID, 'doorBtn')
@@ -94,11 +101,11 @@ try:
     time.sleep(0.8)
     assert interior_live.HUB.doors.get(pid) == {'p14'}, interior_live.HUB.doors
     assert btn.text.replace('🚪', '').strip() == '닫기'
-    push(0, -60, 2)
+    push(0, -60, 2, lambda p: p['z'] < 140)
     p2 = pos()
     assert p2['z'] < 140, p2
     # 열린 문짝(경첩 x 75에서 안쪽 방으로 선 판)에도 부딪힘: 왼쪽으로 밀어도 문짝 앞에서 멈춤
-    push(-60, 0, 1.5)
+    push(-60, 0, 1.5, lambda p: p['x'] < 105)
     p2b = pos()
     assert 95 < p2b['x'] < 105, p2b
     push(0, -40, 0.3)   # 다시 앞을 봄 (아래 '되돌아가기'가 카메라 쪽 = +z가 되게)
@@ -114,11 +121,15 @@ try:
         interior_live.HUB.doors[pid] = {'p14'}
         interior_live.HUB._send(pid, 'door', {'id': 999, 'what': 'p14', 'open': True})
     time.sleep(0.4)
-    push(0, 60, 2)
+    push(0, 60, 2, lambda p: p['z'] > 200)
     p4 = pos()
     assert p4['z'] > 200, p4
     # 휴대폰: 조이스틱은 왼쪽 아래, 채팅은 그 위
     d.set_window_size(390, 844)
+    # 아래 시트가 다 접힐 때까지 (0.22초에 걸쳐 접히며 조이스틱도 따라 내려감)
+    end = time.time() + 10
+    while time.time() < end and not js("return document.getElementById('side').classList.contains('collapsed') && document.getElementById('side').getAnimations().length === 0"):
+        time.sleep(0.1)
     time.sleep(0.6)
     jr = js("return document.getElementById('joy').getBoundingClientRect().toJSON()")
     cr = js("return document.getElementById('chatBox').getBoundingClientRect().toJSON()")

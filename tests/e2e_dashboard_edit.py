@@ -88,19 +88,25 @@ try:
     assert small[3] >= 119 and small[2] > 200, small
     print('DRAG OK')
 
-    # 방향키로도 이동
-    for _ in range(5):   # 사이의 숨은 칸(주식·시스템), 오늘의 밈, 통계를 지나 게시판 앞으로
+    # 방향키로도 이동: 한 번에 한 칸씩, 게시판 앞까지. 사이에 다른 카드와 숨은 칸이 있어 몇 칸인지 세어서 누름 (카드가 늘어도 되게)
+    slot = lambda i: int(js(f"return document.getElementById('{i}').style.order"))
+    start = slot('card-apt')
+    for n in range(start - slot('card-board')):
         el('#card-apt .card-grip').send_keys(Keys.ARROW_LEFT); time.sleep(.2)
+        assert slot('card-apt') == start - n - 1, (start, n, slot('card-apt'))
     assert order() == ['card-ev', 'card-apt', 'card-board'], order()
 
-    # 다시 열어도 유지
+    # 다시 열어도 유지. 계정에는 0.8초 뒤에 저장하므로 일부러 쉬지 않고 바로 다시 엶 (떠날 때 보내고, 늦게 닿아도 옛 배치로 덮이지 않아야 함)
     saved = order(); saved_w = rect('card-ev')[2]
     d.get(BASE + '/'); time.sleep(1.5)
     assert order() == saved and abs(rect('card-ev')[2] - saved_w) < 2
     assert not js("return document.body.classList.contains('is-editing')")
     no_overlap()
-    # 잘못 저장된 값이 있어도 동작
-    js("localStorage.setItem('dashboard_layout_v1', '[{\"id\":\"없음\"},{\"id\":\"card-ev\",\"w\":99,\"h\":\"x\"},5]')")
+    # 잘못 저장된 값이 있어도 동작 (이 기기와 계정 둘 다)
+    assert js("""const bad = [{id: '없음'}, {id: 'card-ev', w: 99, h: 'x'}, 5];
+        localStorage.setItem('dashboard_layout_v1', JSON.stringify(bad));
+        return fetch('/api/prefs', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({action: 'set', key: 'dashboard_layout', value: bad})}).then(r => r.status)""") == 200
     d.get(BASE + '/'); time.sleep(1.5)
     assert order() == ['card-ev', 'card-board', 'card-apt'] and rect('card-ev')[2] > 900
     print('SAVE OK')

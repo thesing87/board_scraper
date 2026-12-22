@@ -37,6 +37,16 @@ def typ(i, v):
     js("const e = document.getElementById(arguments[0]); e.value = arguments[1]; e.dispatchEvent(new Event('input', {bubbles: true}))", i, v)
 def click(sel):
     js("document.querySelector(arguments[0]).click()", sel)
+def until(cond):
+    """될 때까지 (많아야 10초). 정한 시간만 쉬면 PC가 바쁠 때 저장이 끝나기 전에 확인함. 끝내 안 되면 바로 뒤의 assert가 알려 줌"""
+    end = time.time() + 10
+    while not cond() and time.time() < end:
+        time.sleep(.1)
+def save(sel='#save'):
+    """저장(또는 묻는 창의 단추)을 누르고 입력 창이 닫힐 때까지. 같은 반복이 있으면 묻는 창이 뜰 때까지"""
+    click(sel); time.sleep(.2)
+    until(lambda: not vis('sheet-wrap') or (sel == '#save' and vis('ask-wrap')))
+    time.sleep(.8)   # 목록을 다시 읽어 그릴 때까지
 def shot(name):
     d.save_screenshot(os.path.join(SHOTS, name + '.png'))
 def recs():
@@ -74,7 +84,7 @@ try:
     js("const e = document.getElementById('rp-day'); e.value = '25'; e.dispatchEvent(new Event('change', {bubbles: true}))")
     typ('amount', '55000'); typ('memo', '신한은행 자동이체')
     shot('1_entry_repeat')
-    click('#save'); time.sleep(1.2)
+    save()
     assert not vis('sheet-wrap')
     r = recs()
     assert len(r) == 1 and (r[0]['day'], r[0]['amount'], r[0]['memo']) == (25, 55000, '신한은행 자동이체'), r
@@ -89,12 +99,12 @@ try:
     assert js("return document.getElementById('rp-future').checked")
     typ('memo', 'XX 보험')
     shot('2_edit_linked')
-    click('#save'); time.sleep(1.2)
+    save()
     assert recs()[0]['memo'] == 'XX 보험'
     # 날짜만 바꾸면 반복은 그대로
     click(f'[data-entry="{first["id"]}"]'); time.sleep(.5)
     typ('amount', '60000'); click('#rp-future')   # 이번만 (체크 끔)
-    click('#save'); time.sleep(1.2)
+    save()
     assert recs()[0]['amount'] == 55000 and entries()[-1]['amount'] == 60000
 
     # ---- '반복 결제 고치기 ›' → 설정 > 반복 결제, 그 반복이 펼쳐짐
@@ -104,16 +114,17 @@ try:
     assert '매월 25일' in txt('rec-list') and 'XX 보험' in txt('rec-list') and vis('rec-amount')
     shot('3_settings_open')
     typ('rec-amount', '57000')
-    js("document.getElementById('rec-day').value = '20'")
-    click('[data-rec-save]'); time.sleep(1.2)
-    assert (recs()[0]['amount'], recs()[0]['day']) == (57000, 20) and not js("return !!document.getElementById('rec-amount')")
-    assert '57,000원' in txt('rec-list') and '매월 20일' in txt('rec-list')
+    # 25일 → 28일. 25일보다 앞날로 바꾸면 그 날이 이미 지난 날짜(예: 20일로, 오늘이 20~24일)에는 이번 달 것을 바로 넣어 기록이 하나 늘어남
+    js("document.getElementById('rec-day').value = '28'")
+    click('[data-rec-save]'); until(lambda: not js("return !!document.getElementById('rec-amount')"))
+    assert (recs()[0]['amount'], recs()[0]['day']) == (57000, 28) and not js("return !!document.getElementById('rec-amount')")
+    assert '57,000원' in txt('rec-list') and '매월 28일' in txt('rec-list')
     # 멈추기 → '멈춤', 다시 시작
     click('.rec-row'); time.sleep(.3)
-    click('[data-rec-pause]'); time.sleep(1)
+    click('[data-rec-pause]'); until(lambda: '멈춤' in txt('rec-list'))
     assert recs()[0]['paused'] == 1 and '멈춤' in txt('rec-list')
     shot('4_settings_paused')
-    click('[data-rec-pause]'); time.sleep(1)
+    click('[data-rec-pause]'); until(lambda: recs()[0]['paused'] == 0); time.sleep(.5)
     assert recs()[0]['paused'] == 0
     # 설정 목록 줄에 개수
     click('#set-back'); time.sleep(.4)
@@ -126,7 +137,7 @@ try:
     assert not js("return document.getElementById('app').classList.contains('settings-open')")
     click('#kind-income'); time.sleep(.2)
     typ('amount', '3000000'); typ('memo', '월급')
-    click('#save'); time.sleep(1.2)
+    save()
     assert len(recs()) == 2 and recs()[1]['memo'] == '월급'
 
     # ---- 확인할 결제: 같은 금액·앞뒤 3일 안이면 '이미 기록됨 · 버려도 돼요'
@@ -188,7 +199,7 @@ try:
     def add_tkd():
         click('#fab'); time.sleep(.3); click('#rp-check'); time.sleep(.1)
         typ('amount', '170000'); typ('memo', '태권도'); js("document.getElementById('memo-dd').hidden = true")
-        click('#save'); time.sleep(1.2)
+        save()
     add_tkd()
     tkd = [r for r in recs() if r['memo'] == '태권도']
     assert len(tkd) == 1 and not vis('ask-wrap')
@@ -196,12 +207,12 @@ try:
     add_tkd()
     assert vis('ask-wrap') and txt('ask-title') == '같은 반복 결제가 이미 있어요' and '태권도' in txt('ask-entry') and txt('ask-yes') == '기록만 넣기'
     shot('8_dup_ask')
-    click('#ask-yes'); time.sleep(1.2)
+    save('#ask-yes')
     assert not vis('ask-wrap') and not vis('sheet-wrap') and len(entries()) == n + 1 and entries()[-1]['recurring_id'] is None
     assert len([r for r in recs() if r['memo'] == '태권도']) == 1
     plain = entries()[-1]['id']
     add_tkd()
-    click('#ask-no'); time.sleep(1.2)
+    save('#ask-no')
     tkd = [r for r in recs() if r['memo'] == '태권도']
     assert len(tkd) == 2 and entries()[-1]['recurring_id'] == tkd[1]['id']
     # ---- 반복과 이어진 기록 지우기: 그 반복의 기록이 하나뿐이면 '반복 결제도 지우기'가 기본
@@ -210,7 +221,7 @@ try:
     assert vis('ask-wrap') and txt('ask-title') == '이 기록을 지울까요?' and '매달' in txt('ask-entry')
     assert js("return document.querySelector('#ask-opts input:checked').value") == 'rec' and '반복 결제도 지우기' in txt('ask-opts')
     shot('9_delete_only')
-    click('#ask-yes'); time.sleep(1.2)
+    save('#ask-yes')
     assert not vis('sheet-wrap') and [r['id'] for r in recs() if r['memo'] == '태권도'] == [tkd[0]['id']] and dup not in [e['id'] for e in entries()]
     # 여러 달 이어진 반복이면 '이 기록만'이 기본, Esc·뒤로가기는 아무것도 지우지 않고 묻는 창만 닫음
     with storage._db() as conn:
@@ -223,7 +234,7 @@ try:
     assert not vis('ask-wrap') and vis('sheet-wrap') and plain in [e['id'] for e in entries()]
     click('#edit-delete'); time.sleep(.3)
     assert js("return window.appBusy()") and js("return window.ledgerBack()") is True and not vis('ask-wrap') and vis('sheet-wrap')
-    click('#edit-delete'); time.sleep(.3); click('#ask-yes'); time.sleep(1.2)
+    click('#edit-delete'); time.sleep(.3); save('#ask-yes')
     assert plain not in [e['id'] for e in entries()] and [r for r in recs() if r['id'] == tkd[0]['id']]
     click('#views [data-view="list"]'); time.sleep(.2)
 
@@ -268,7 +279,7 @@ try:
     # 지우기: 기록은 그대로
     n, before = len(entries()), {r['id'] for r in recs()}
     js("window.confirm = () => true")
-    click('[data-rec-del]'); time.sleep(1)
+    click('[data-rec-del]'); until(lambda: len(recs()) < len(before))
     gone = before - {r['id'] for r in recs()}
     assert len(gone) == 1 and len(entries()) == n and not [e for e in entries() if e['recurring_id'] in gone]
     print('LEDGER RECURRING UI OK')

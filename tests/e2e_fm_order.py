@@ -87,7 +87,7 @@ def run(mobile):
     if mobile:
         o.add_experimental_option('mobileEmulation', {'deviceMetrics': {'width': 400, 'height': 860, 'pixelRatio': 2, 'touch': True}})
     d = Chrome(options=o)
-    board_admin(d, BASE)
+    common.admin_device(d, BASE)   # 진짜 로그인처럼 쿠키 둘 다 (대시보드의 주식 카드는 ledger_session으로 읽음)
     js = d.execute_script
     try:
         d.get(BASE + '/board/'); time.sleep(2.5)
@@ -163,7 +163,8 @@ def run(mobile):
         d.get(BASE + '/'); time.sleep(2.5)
         names = js("return [...document.querySelectorAll('#fmlinks-body .fm-groups > *')].map(g => g.textContent.trim().split(/\\s+/)[0])")
         assert names[:3] == ['AI', '자동차', '축구'], names
-        assert not [m for m in d.get_log('browser') if m['level'] == 'SEVERE'], d.get_log('browser')
+        severe = [m for m in d.get_log('browser') if m['level'] == 'SEVERE']   # 한 번 읽으면 비워지므로 담아 둠
+        assert not severe, severe
     finally:
         d.quit()
     # 다음 실행을 위해 처음 순서로

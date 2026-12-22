@@ -147,16 +147,21 @@ document.querySelectorAll('input[type=range]').forEach(r=>{
 let saved={};try{saved=JSON.parse(localStorage.getItem('evice')||'{}')}catch(e){}
 ids.forEach(id=>set(id,saved[id]??DEF[id]));
 // 입력값은 계정에 저장 (어느 기기에서 로그인해도 같게). 자주 바뀌므로 멈춘 뒤 1초에 한 번만 보냄
-const prefsPost=body=>fetch('/api/prefs',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(body)});
-let prefTimer=null,prefReady=false;
+const prefsPost=(body,leaving)=>fetch('/api/prefs',{method:'POST',credentials:'same-origin',keepalive:!!leaving,headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(body)});
+let prefTimer=null,prefReady=false,prefValue=null;
+function sendPref(leaving){clearTimeout(prefTimer);prefTimer=null;prefsPost({action:'set',key:'evice',value:prefValue},leaving===true).catch(()=>{})}
+// 바꾸자마자 나가면 기다리던 것을 바로 보냄 (안 그러면 다음에 열 때 계정의 옛 값이 덮음)
+// 그 저장이 다음 화면의 읽기보다 늦게 닿기도 해서, 떠난 지 5초 안에 연 화면(대시보드도)은 이 기기 값을 씀
+window.addEventListener('pagehide',()=>{if(prefTimer){try{sessionStorage.setItem('left_evice',Date.now())}catch(e){}sendPref(true)}});
+const justLeft=()=>{try{return Date.now()-Number(sessionStorage.getItem('left_evice'))<5000}catch(e){return false}};
 const _calc=calc;calc=function(){_calc();try{const o={};ids.forEach(id=>o[id]=get(id));localStorage.setItem('evice',JSON.stringify(o));
-  if(prefReady){clearTimeout(prefTimer);prefTimer=setTimeout(()=>prefsPost({action:'set',key:'evice',value:o}).catch(()=>{}),1000)}}catch(e){}};
+  if(prefReady){prefValue=o;clearTimeout(prefTimer);prefTimer=setTimeout(sendPref,1000)}}catch(e){}};
 calc();
 // 계정에 저장한 값이 있으면 그것으로, 없으면 이 기기 값을 계정에 한 번 올림
 prefsPost({action:'get',keys:['evice']}).then(r=>r.ok?r.json():null).then(d=>{
   const v=d&&d.prefs&&d.prefs.evice;
   prefReady=!!d;
-  if(v&&typeof v==='object'){ids.forEach(id=>{if(v[id]!=null)set(id,v[id])});calc()}
+  if(v&&typeof v==='object'&&!justLeft()){ids.forEach(id=>{if(v[id]!=null)set(id,v[id])});calc()}
   else if(d&&Object.keys(saved).length)calc();
 }).catch(()=>{});
 

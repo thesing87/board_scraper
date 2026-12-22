@@ -718,17 +718,27 @@ function loadLayout(saved) {
 
 let layout = loadLayout();
 
-const prefsPost = body => fetch('/api/prefs', { method: 'POST', credentials: 'same-origin',
+const prefsPost = (body, leaving) => fetch('/api/prefs', { method: 'POST', credentials: 'same-origin', keepalive: !!leaving,
     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(body) });
-let layoutTimer = null, prefsLoaded = false, layoutTouched = false;
+// 떠나며 보낸 저장이 다음 화면의 읽기보다 늦게 닿기도 해서, 떠난 지 5초 안에 연 화면은 계정 값 대신 이 기기 값을 씀 (유지비 계산기 ev.js도 같은 표시를 남김)
+const markLeft = key => { try { sessionStorage.setItem(`left_${key}`, Date.now()); } catch (e) { /* 표시 없이 보내기만 */ } };
+const justLeft = key => { try { return Date.now() - Number(sessionStorage.getItem(`left_${key}`)) < 5000; } catch (e) { return false; } };
+let layoutTimer = null, prefsLoaded = false, layoutTouched = justLeft('dashboard_layout');
 function saveLayout() {
     layoutTouched = true;
     try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (e) { /* 저장 불가: 이번 화면에서만 적용 */ }
     // 계정에도 (끌어서 옮기는 동안 여러 번 불려 멈춘 뒤 한 번만). 계정 값을 받기 전에는 보내지 않음 (덮어쓰지 않게)
     if (!prefsLoaded) return;
     clearTimeout(layoutTimer);
-    layoutTimer = setTimeout(() => prefsPost({ action: 'set', key: 'dashboard_layout', value: layout }).catch(() => {}), 800);
+    layoutTimer = setTimeout(sendLayout, 800);
 }
+function sendLayout(leaving) {
+    clearTimeout(layoutTimer);
+    layoutTimer = null;
+    prefsPost({ action: 'set', key: 'dashboard_layout', value: layout }, leaving === true).catch(() => {});
+}
+// 바꾸자마자 새로 고치거나 다른 화면으로 가면 기다리던 것을 바로 보냄 (안 그러면 다음에 열 때 계정의 옛 배치가 덮음)
+window.addEventListener('pagehide', () => { if (layoutTimer) { markLeft('dashboard_layout'); sendLayout(true); } });
 
 // 계정에 둔 배치·유지비 입력값을 받아 씀. 계정에 없고 이 기기에 있으면 계정으로 올림
 async function syncPrefs() {
@@ -751,7 +761,7 @@ async function syncPrefs() {
         try { local = localStorage.getItem(LAYOUT_KEY); } catch (e) { local = null; }
         if (local) saveLayout();
     }
-    if (prefs.evice && typeof prefs.evice === 'object') {
+    if (prefs.evice && typeof prefs.evice === 'object' && !justLeft('evice')) {
         try { localStorage.setItem('evice', JSON.stringify(prefs.evice)); } catch (e) { /* 이번 화면에서만 */ }
         renderEv(prefs.evice);
     } else {

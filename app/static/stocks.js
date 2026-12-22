@@ -1027,8 +1027,11 @@
     // ==========================================
     // 관심 종목 (#watch)
     // ==========================================
+    let watchSeq = 0;
     async function fetchWatch() {
+        const seq = ++watchSeq;
         const { status, data } = await req('/api/ledger/stocks/watch');
+        if (seq !== watchSeq) return st.watch;   // 뒤에 다시 물은 것이 있으면, 늦게 온 옛 목록으로 덮지 않음
         if (status !== 200) { st.watchError = msgOf(data); return null; }
         st.watch = data;
         st.watchError = '';
@@ -1237,7 +1240,7 @@
             const p = toggleWatch(star.dataset.star, s ? s.name : star.dataset.star);
             renderResults();   // 별은 바로 바꿈
             await p;
-            renderResults();
+            refreshWatchView();   // 기다리는 사이 '취소'로 목록에 돌아갔으면 목록도 다시 그림
             return;
         }
         const row = e.target.closest('.row[data-sym]');

@@ -170,8 +170,10 @@ try:
     tip = js("return document.getElementById('cross-text').textContent")
     assert tip.endswith('· $265.00'), tip                       # 가짜 3달 차트의 가장 오래된 점 (265)
     assert txt('d-price') == '$265.00' and '종가' in txt('d-change') and '평단 대비 +33.8%' in txt('d-change'), (txt('d-price'), txt('d-change'))
-    ActionChains(d).move_to_element_with_offset(chart, w // 2 - 2, 0).perform(); time.sleep(.3)    # 맨 오른쪽 = 마지막 날
-    assert js("return document.getElementById('cross-text').textContent").endswith('· $200.00')
+    # 맨 오른쪽 = 마지막 날. 하루가 5px쯤이라 끝에서 3px만 떨어져도 전날이 잡힘 → 너비가 홀수여도 맨 끝 1px 안을 짚음
+    ActionChains(d).move_to_element_with_offset(chart, (w - 1) // 2, 0).perform(); time.sleep(.3)
+    tip = js("return document.getElementById('cross-text').textContent")
+    assert tip.endswith('· $200.00'), tip
     assert float(js("return document.getElementById('cross-fade').getAttribute('width')")) < 3
     ActionChains(d).move_to_element_with_offset(chart, -w // 6, 0).perform(); time.sleep(.3)
     d.save_screenshot(os.path.join(SHOTS, '2b_cross.png'))
@@ -287,6 +289,9 @@ try:
     assert txt('toast-text') == '애플을 관심 종목에 넣었어요' and [r['symbol'] for r in stocks._watch_rows(1)][-1] == 'AAPL'
     click('#toast-undo')
     wait(lambda: 'AAPL' not in [r['symbol'] for r in stocks._watch_rows(1)])
+    # 별표를 누르고 목록 답이 오기 전에 '취소'로 돌아가도, 답이 오면 새 종목이 목록에 보임 (답을 0.8초 늦춤)
+    js("""const f = window.fetch; window.fetch = async (u, o) => { const r = await f(u, o);
+        if (String(u).startsWith('/api/ledger/stocks/watch')) await new Promise(k => setTimeout(k, 800)); return r; }""")
     click('#wf-results [data-star="AAPL"]')
     wait(lambda: 'AAPL' in [r['symbol'] for r in stocks._watch_rows(1)])
     click('#wf-cancel'); time.sleep(.3)

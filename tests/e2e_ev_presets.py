@@ -106,6 +106,17 @@ try:
     d.get(BASE + '/ev/'); time.sleep(1.2)
     assert len(js("return [...document.querySelectorAll('.preset-name')]")) == 2
 
+    # 값을 바꾸고 바로 나가도 (계정에는 1초 뒤에 저장) 다음에 열면 바꾼 값. 대시보드에 먼저 들러도
+    price = "const e = document.getElementById('evPrice'); e.value = arguments[0]; e.dispatchEvent(new Event('input'))"
+    js(price, 300); time.sleep(1.8)
+    js(price, 321)
+    d.get(BASE + '/ev/'); time.sleep(1.2)
+    assert val('evPrice') == '321', val('evPrice')
+    js(price, 322)
+    d.get(BASE + '/'); time.sleep(1.2)
+    d.get(BASE + '/ev/'); time.sleep(1.2)
+    assert val('evPrice') == '322', val('evPrice')
+
     # 삭제
     js("document.querySelector('.preset-del').click()"); time.sleep(1)
     assert js("return [...document.querySelectorAll('.preset-name')].map(e => e.textContent)") == ['집밥 충전']

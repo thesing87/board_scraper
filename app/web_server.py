@@ -407,6 +407,7 @@ HSTS_HEADER = 'max-age=15552000'
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     """요청마다 새로운 스레드를 독립 할당하여 동기 블로킹 및 접속 지연을 차단"""
     daemon_threads = True
+    request_queue_size = 128   # 받아 주기를 기다리는 연결 수. 파이썬 기본값 5로는 화면이 파일 수십 개를 한꺼번에 부르면 넘쳐서 거부되거나 0.5~1초씩 늦음
 
 def client_ip(peer, headers, trust_proxy=None):
     """암호 실패 잠금·로그에 쓸 접속자 IP. 역방향 프록시를 믿도록 설정했고(TRUST_PROXY_HEADERS) 내부 주소에서 온 요청이면
