@@ -1,6 +1,6 @@
 """노래 듣기 화면의 목소리 음정: 음역 요약 · 곡 전체 지도(파형 자리) · 앞뒤 5초(3·10초) 그래프와 지금 음(정확/▲/▼/쉬는 중) · 누르거나 끌어 옮기기
 · 보이는 음은 위아래로 안 잘림 (음역 요약에 안 드는 잠깐 나온 음도), 그래프는 보이는 음을 따라 부드럽게 옮김 · 잠깐 튄 음은 안 보임
-· 다시 들어 볼 곳(비율·많이 벗어난 음) · 배속 · 소절 반복 · 기준음(짧은 음까지 막대마다) · 다른 화면으로 가면 꺼짐
+· 다시 들어 볼 곳(비율·많이 벗어난 음) · 배속 · 소절 반복 · 기준음(길게 낸 음에서만) · 다른 화면으로 가면 꺼짐
 · 다른 곡으로 가면 그 곡 음정 · 목소리 없는 곡 · 계산 전 안내 · 편집 화면은 파형만 · 폴더 녹음 · 어두운 화면 · 좁은 폭 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -218,7 +218,7 @@ try:
     # 아래로 내려가 있었어도 그래프가 보이는 곳으로 (위에 고정된 메뉴에 안 가림)
     wait(lambda: js("const r = document.getElementById('p-pitch').getBoundingClientRect(), hit = y => document.elementFromPoint(r.left + r.width / 2, y); return [hit(r.top + 5), hit(r.bottom - 5)].every(e => e && e.id === 'p-pitch-c')"), 4)
 
-    # ---- 기준음: 막대마다 그 음을, 쉬는 곳에서는 조용히. 멈추거나 화면을 내리면 꺼짐
+    # ---- 기준음: 길게 낸 음에서만 그 음을, 쉬는 곳에서는 조용히. 멈추거나 화면을 내리면 꺼짐
     hear = """const done = arguments[arguments.length - 1], out = [], t0 = performance.now(), a = document.getElementById('audio');
         a.currentTime = 4.1; a.play(); const f = () => { const s = window.karaokePitch(); out.push([s.e, s.tone ? s.tone.m : null, s.tone ? s.tone.v : 0]); performance.now() - t0 < 2600 ? requestAnimationFrame(f) : done(out); }; f();"""
     def check_tone():
@@ -231,11 +231,11 @@ try:
     assert P()['tone']['piano'] or P()['tone']['m'] is None   # 전자음이 아니라 피아노 녹음
     h = P()['tone']['hits']; time.sleep(3); assert 2 <= P()['tone']['hits'] - h <= 4, P()['tone']   # 음마다 한 번씩만 침 (1초에 한 음)
     click('p-play'); time.sleep(.3); assert P()['tone'] is None
-    # 짧은 음이 이어지는 곳(30초부터 0.15초씩 다섯 음): 막대마다 한 번씩 모두 침
+    # 짧은 음이 이어지는 곳(30초부터 0.15초씩 다섯 음): 그래프에는 보이지만 안 침
     quick = d.execute_async_script("""const done = arguments[0], a = document.getElementById('audio'), out = []; a.currentTime = 29.82; a.play();
         const f = () => { const s = window.karaokePitch().tone; if (s && s.m != null && (!out.length || out[out.length - 1][0] !== s.hits)) out.push([s.hits, s.m]); if (a.currentTime < 30.78) requestAnimationFrame(f); else { a.pause(); done(out.map(x => x[1])); } }; f();""")
     want = [m for t, m in P()['notes'] if 9.9 < t < 10.7]   # 그래프에 보이는 막대 그대로 (곡 안 초)
-    assert len(want) >= 4 and quick[-len(want):] == want, (quick, want)
+    assert len(want) >= 4 and not quick, (quick, want)
     js("document.getElementById('audio').currentTime = 5")
     soon = d.execute_async_script("const done = arguments[0], a = document.getElementById('audio'); a.currentTime = 7.1; a.play(); setTimeout(() => done(window.karaokePitch()), 350)")
     assert soon['tone'] and soon['tone']['m'] == 67, soon
