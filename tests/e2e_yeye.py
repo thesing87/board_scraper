@@ -68,8 +68,8 @@ try:
     click('#ledger-card'); time.sleep(.3)
     assert js("return location.pathname") == '/yeye/'
     js("window.homeMoveCard('inbox', 0)")
-    # 순서 바꾸는 중엔 숨은 카드(메모가 없을 때의 메모, 카드가 없을 때의 카드 실적, 하던 스도쿠 판이 없을 때의 스도쿠)도 보임 (주식은 관리자만이라 안 보임)
-    assert order() == ['inbox', 'memo', 'duty', 'spend', 'cards', 'recent', 'sudoku'] and js("return localStorage.getItem('home_cards')") == 'inbox,memo,duty,spend,cards,stocks,recent,sudoku', order()
+    # 순서 바꾸는 중엔 숨은 카드(메모가 없을 때의 메모, 카드가 없을 때의 카드 실적, 하던 판이 없을 때의 스도쿠·서고의 밤)도 보임 (주식은 관리자만이라 안 보임)
+    assert order() == ['inbox', 'memo', 'duty', 'spend', 'cards', 'recent', 'sudoku', 'seogo'] and js("return localStorage.getItem('home_cards')") == 'inbox,memo,duty,spend,cards,stocks,recent,sudoku,seogo', order()
     click('#order-done'); time.sleep(.2)
     assert not vis('order-bar') and vis('order-btn') and vis('duty-body')
     d.refresh(); time.sleep(2)
@@ -86,6 +86,19 @@ try:
     assert js("return location.pathname") == '/games/sudoku/'
     d.back(); time.sleep(1.5)
     js("localStorage.removeItem('sudoku_state_v1')")
+    d.refresh(); time.sleep(2)
+    assert order() == ['inbox', 'duty', 'spend', 'recent'], order()
+    # ---- 하던 '서고의 밤' 판이 계정에 있으면 그 카드 (레벨 · 새벽까지 남은 시간, 진행 막대), 끝난 판이면 숨김
+    import games
+    games.save(admin['id'], 'run-home-1', 1, {'v': 1, 'w': [['quill', 3, 0]], 't': 340.4, 'lv': 14})
+    d.refresh(); time.sleep(2)
+    assert order() == ['inbox', 'duty', 'spend', 'recent', 'seogo'], order()
+    assert txt('seogo-status') == '레벨 14, 새벽까지 4:20' and txt('seogo-rec') == '', (txt('seogo-status'), txt('seogo-rec'))
+    assert js("return document.getElementById('seogo-bar').style.width") == '57%'
+    click('#seogo-card'); time.sleep(1.5)
+    assert js("return location.pathname") == '/games/seogo/'
+    games.finish(admin['id'], 'run-home-1', {'secs': 340, 'kills': 900, 'level': 14, 'bosses': 1, 'win': False, 'gold': 90, 'ranked': True})
+    d.back(); time.sleep(1.5)
     d.refresh(); time.sleep(2)
     assert order() == ['inbox', 'duty', 'spend', 'recent'], order()
     print('GAME CARD OK')

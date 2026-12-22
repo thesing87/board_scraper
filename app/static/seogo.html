@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>서고의 밤</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232A1E36'/%3E%3Cpath d='M20 5a7 7 0 1 0 6 10 6 6 0 0 1-6-10z' fill='%23FFD27A'/%3E%3Cpath d='M16 19c-3-2-7-2-10-1v9c3-1 7-1 10 1 3-2 7-2 10-1v-9c-3-1-7-1-10 1z' fill='%23F7ECD7'/%3E%3C/svg%3E">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#F4F5F7">
+    <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/seogo.css">
+    <link rel="stylesheet" href="/nav.css">
+    <script src="/nav.js" defer></script>
+    <script src="/seogo-sim.js" defer></script>
+    <script src="/seogo-art.js" defer></script>
+    <script src="/seogo-pen.js" defer></script>
+    <script src="/seogo-draw.js" defer></script>
+    <script src="/seogo.js" defer></script>
+</head>
+<body>
+<div id="app">
+    <!-- 공통 상단 바 (nav.css·nav.js). 게임을 하는 동안에는 숨김 -->
+    <header class="site-top" id="site-top">
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <a class="back-link" href="/games/" aria-label="게임 목록으로"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></a>
+                <span class="site-top-mark" style="background:#2A1E36" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7c-2.6-1.6-5.4-1.8-8-1v12c2.6-.8 5.4-.6 8 1 2.6-1.6 5.4-1.8 8-1V6c-2.6-.8-5.4-.6-8 1zM12 7v12"></path></svg></span>
+                <h1>서고의 밤</h1>
+            </div>
+        </div>
+        <nav class="site-nav" data-current="games"></nav>
+    </header>
+
+    <main class="stage" id="stage">
+        <canvas id="cv" aria-label="서고의 밤 게임 화면"></canvas>
+        <div class="vig"></div>
+        <div class="sun"></div>
+
+        <!-- 하는 동안 위에 보이는 것 (seogo.js의 hud) -->
+        <div class="hud">
+            <div class="bar xp"><i id="xp"></i></div>
+            <div class="top">
+                <div class="left">
+                    <div class="lv" id="lv">레벨 1</div>
+                    <div class="slots" id="slots"></div>
+                </div>
+                <div class="clock"><small>새벽까지</small><b id="time">10:00</b></div>
+                <div class="right">
+                    <div class="tools">
+                        <button type="button" class="round" id="mute" aria-label="소리 끄기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="onn" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
+                        <button type="button" class="round" id="pause" aria-label="멈추기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.5 6v12"/></svg></button>
+                    </div>
+                    <span id="kills">0마리</span>
+                    <span class="gold"><img id="coin" alt="금화"><b id="gold">0</b></span>
+                </div>
+            </div>
+            <div class="boss" id="boss"><span id="boss-name"></span><div class="bar"><i id="boss-hp"></i></div></div>
+            <div class="toast" id="toast" role="status"></div>
+            <div class="hint" id="hint"></div>
+            <div class="fps" id="fps"></div>
+        </div>
+
+        <!-- 덮는 화면: 처음 화면·레벨업·멈춤·결과·힘 키우기·도감 (seogo.js의 show) -->
+        <div class="ov" id="ov"></div>
+    </main>
+</div>
+
+<!-- 손으로 그린 제목: '의'의 ㅇ은 달, '밤'의 ㅁ은 펼친 책 -->
+<template id="logo">
+    <svg viewBox="0 0 446 112" role="img" aria-label="서고의 밤">
+        <defs>
+            <g id="logo-strokes" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M37 15C38 38 29 60 9 77M35 43C40 56 48 67 59 74M60 41H82M85 9C84 38 84 68 86 97"/>
+                <path d="M124 18C144 17 165 17 185 18C185 33 181 45 174 54M151 47C151 57 151 66 151 78M109 82C137 80 170 80 199 82"/>
+                <path d="M221 77C242 74 263 74 283 76M301 9C300 38 300 68 302 97"/>
+                <path d="M351 9C351 22 351 34 352 46M389 9C389 22 389 34 388 46M352 27H388M352 46H388M414 7C413 23 413 39 414 56M416 29H433"/>
+            </g>
+            <path id="logo-book" d="M384 70C372 61 359 60 347 63V96C359 93 372 95 384 103C396 95 409 93 421 96V63C409 60 396 61 384 70Z"/>
+        </defs>
+        <g stroke="#1c1226" transform="translate(0 4)">
+            <use href="#logo-strokes" stroke-width="23"/>
+            <circle cx="252" cy="37" r="22" fill="#1c1226" stroke-width="10"/>
+            <use href="#logo-book" fill="#1c1226" stroke-width="12" stroke-linejoin="round"/>
+        </g>
+        <use href="#logo-strokes" stroke="#1c1226" stroke-width="23"/>
+        <circle cx="252" cy="37" r="22" fill="#1c1226" stroke="#1c1226" stroke-width="10"/>
+        <use href="#logo-book" fill="#1c1226" stroke="#1c1226" stroke-width="12" stroke-linejoin="round"/>
+        <use href="#logo-strokes" stroke="#fff3da" stroke-width="13"/>
+        <circle cx="252" cy="37" r="22" fill="#ffd27a"/>
+        <path d="M259 17A22 22 0 1 0 272 46A18 18 0 0 1 259 17Z" fill="#fff0bd"/>
+        <circle cx="262" cy="33" r="3.4" fill="#eab45c"/>
+        <circle cx="255" cy="45" r="2.4" fill="#eab45c"/>
+        <use href="#logo-book" fill="#e5483f" stroke="#e5483f" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M384 69C373 61 361 60 350 63V91C361 89 373 90 384 97Z" fill="#fff3da"/>
+        <path d="M384 69C395 61 407 60 418 63V91C407 89 395 90 384 97Z" fill="#ecd9b8"/>
+        <path d="M357 71C363 70 369 71 375 74M357 80C363 79 369 80 375 83M411 71C405 70 399 71 393 74M411 80C405 79 399 80 393 83" fill="none" stroke="#8d6f66" stroke-width="2.6" stroke-linecap="round"/>
+    </svg>
+</template>
+</body>
+</html>

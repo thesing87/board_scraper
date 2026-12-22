@@ -1032,28 +1032,35 @@ new ResizeObserver(() => fitStockMovers()).observe(cardOf('card-stocks'));
 narrowScreen.addEventListener('change', applyLayout);
 
 // ==========================================
-// 게임 카드: 스도쿠 진행 상태·기록 (스도쿠가 이 기기에 저장한 값, 요약은 games.js sudokuSummary)
+// 게임 카드: 게임마다 한 줄 (요약은 games.js). 스도쿠는 이 기기에, 서고의 밤은 계정에 저장한 값
 // ==========================================
-function renderGames() {
-    if (!window.sudokuSummary) return;
-    const s = window.sudokuSummary();
-    $('games-body').innerHTML = `
-        <a class="game-row" href="/games/sudoku/">
-            <span class="game-mini" aria-hidden="true"></span>
+let seogo = null;     // 서고의 밤 요약 (서버에서 받기 전이나 닿지 않으면 null)
+const gameRow = (href, name, art, s) => `
+        <a class="game-row" href="${href}">
+            ${art}
             <span class="game-text">
-                <span class="game-name">스도쿠</span>
+                <span class="game-name">${name}</span>
                 <span class="game-line">${esc(s.status)}${s.mistakes ? ` · 실수 ${s.mistakes}` : ''}</span>
                 ${s.playing ? `<span class="game-bar"><i style="width:${Math.round(s.progress * 100)}%"></i></span>` : ''}
                 ${s.records ? `<span class="game-line">${esc(s.records)}</span>` : ''}
             </span>
             <span class="game-go">${s.playing ? '이어서' : '시작'}</span>
         </a>`;
+function renderGames() {
+    if (!window.sudokuSummary) return;
+    $('games-body').innerHTML = gameRow('/games/sudoku/', '스도쿠', '<span class="game-mini" aria-hidden="true"></span>', window.sudokuSummary())
+        + gameRow('/games/seogo/', '서고의 밤', '<img class="game-pic" src="/seogo.svg" alt="">', seogo || { status: '새벽까지 10분 버티기' });
+}
+async function loadGames() {
+    renderGames();
+    if (!window.seogoSummary || !(await canSee('games'))) return;
+    seogo = await window.seogoSummary() || seogo;
+    renderGames();
 }
 
 // 카드 내용을 새로 그린 뒤에는 최소 높이(내용 높이)가 달라질 수 있어 높이를 다시 맞춤
 function loadAll() {
-    renderGames();
-    return Promise.all([loadBoard(), loadStocks(), loadCharger(), loadSystem(), loadPopular(), loadApt(), loadMemes()]).then(applyLayout);
+    return Promise.all([loadGames(), loadBoard(), loadStocks(), loadCharger(), loadSystem(), loadPopular(), loadApt(), loadMemes()]).then(applyLayout);
 }
 
 renderClock();
@@ -1065,5 +1072,5 @@ syncPrefs();
 setInterval(() => { renderClock(); loadAll(); }, REFRESH_MS);
 // 계산기에서 값을 바꾸고 돌아오면(다른 탭 포함) 다시 계산
 window.addEventListener('storage', e => { if (e.key === 'evice') renderEv(); });
-window.addEventListener('pageshow', () => { renderEv(); renderGames(); });
+window.addEventListener('pageshow', e => { renderEv(); if (e.persisted) loadGames(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderClock(); renderEv(); loadAll(); } });

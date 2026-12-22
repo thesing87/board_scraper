@@ -275,6 +275,34 @@ def _create_schema(conn):
             PRIMARY KEY (user_id, key)
         );
 
+        -- 게임 '서고의 밤' (games.py): 회원마다 금화·키운 힘 {이름: 단계}·하던 판 (판 번호, 저장할 때마다 커지는 순번, 내용)
+        CREATE TABLE IF NOT EXISTS seogo_saves (
+            user_id    INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
+            gold       INTEGER NOT NULL DEFAULT 0,
+            power      TEXT NOT NULL DEFAULT '{}',
+            run_id     TEXT,
+            run_seq    INTEGER NOT NULL DEFAULT 0,
+            run_json   TEXT,
+            updated_at TEXT NOT NULL
+        );
+        -- 끝난 판. ranked: 키운 힘 없이 한 판이면 1 (이번 주 가족 순위는 이것만)
+        CREATE TABLE IF NOT EXISTS seogo_scores (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            run_id     TEXT NOT NULL,
+            score      INTEGER NOT NULL,
+            secs       INTEGER NOT NULL,
+            kills      INTEGER NOT NULL,
+            level      INTEGER NOT NULL,
+            bosses     INTEGER NOT NULL,
+            win        INTEGER NOT NULL,
+            ranked     INTEGER NOT NULL,
+            gold       INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (user_id, run_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_seogo_scores_week ON seogo_scores(ranked, created_at);
+
         -- 만화 뷰어(/comics/)의 읽던 위치. path는 만화 폴더(COMICS_DIR) 기준 상대 경로, page는 0부터
         -- 동영상 이어 보기 위치 (초)
         CREATE TABLE IF NOT EXISTS video_progress (

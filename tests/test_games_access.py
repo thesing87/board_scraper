@@ -112,9 +112,9 @@ assert 'games' not in feats(mom)
 # 새로 허락하는 가족(가계부에서 허락)은 처음부터 게임도
 assert 'games' in accounts.FAMILY_FEATURES
 
-# 6) 게임 기능이 있으면 게시판 쿠키로 게임 목록·스도쿠가 열림
+# 6) 게임 기능이 있으면 게시판 쿠키로 게임 목록과 게임들이 열림
 accounts.set_features(mom, ['yeye', 'ledger', 'games'])
-for path in ('/games/', '/games/sudoku/'):
+for path in ('/games/', '/games/sudoku/', '/games/seogo/'):
     code, body, _, _ = get(path, {'board_session': mom_token}, ua=APP_UA)
     assert code == 200 and '<html' in body.lower(), (path, code)
 

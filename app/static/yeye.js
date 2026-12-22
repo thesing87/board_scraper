@@ -28,7 +28,7 @@
     const st = { me: null, app: null, ordering: false };
     // 카드 순서 (이 기기, localStorage home_cards: 'duty,spend,inbox,recent')
     // 메모 카드는 맨 앞 (저장한 순서가 있어도 새 카드라 맨 위에 들어감)
-    const CARDS = ['memo', 'duty', 'spend', 'cards', 'stocks', 'inbox', 'recent', 'sudoku'], ORDER_KEY = 'home_cards';
+    const CARDS = ['memo', 'duty', 'spend', 'cards', 'stocks', 'inbox', 'recent', 'sudoku', 'seogo'], ORDER_KEY = 'home_cards';
     function cardOrder() {
         const order = [...new Set(storageGet(ORDER_KEY, '').split(',').filter(k => CARDS.includes(k)))];
         // 저장한 순서에 없는 카드(나중에 생긴 카드)는 기본 순서에서 바로 앞 카드 뒤에
@@ -133,6 +133,7 @@
         renderPerf(data.cards);
         renderGame();
         loadStocks(!!staleAt);
+        if (!staleAt) loadSeogo();
         renderOrdering();
         renderSettings();
     }
@@ -319,13 +320,25 @@
         $('game-bar').style.width = `${Math.round(s.progress * 100)}%`;
         $('game-rec').textContent = s.records;
     }
+    // 하던 '서고의 밤' 판 (계정에 저장된 것). 하던 판이 없거나 '게임' 기능을 받지 않았으면 카드를 숨김
+    async function loadSeogo() {
+        const s = has('games') && window.seogoSummary ? await window.seogoSummary() : null;
+        st.seogoPlaying = !!(s && s.playing);
+        if (st.seogoPlaying) {
+            $('seogo-status').textContent = s.status;
+            $('seogo-bar').style.width = `${Math.round(s.progress * 100)}%`;
+            $('seogo-rec').textContent = s.records;
+        }
+        renderOrdering();
+    }
     function renderOrdering() {
         $('app').classList.toggle('ordering', st.ordering);
         $('order-bar').hidden = !st.ordering;
         $('order-btn').hidden = st.ordering;
         $('inbox-card').hidden = !st.ordering && !st.inboxN;   // 확인할 결제가 없으면 숨김 (순서 바꿀 때는 보임)
-        $('game-card').hidden = !st.ordering && !st.gamePlaying;
-        $('perf-card').hidden = !st.ordering && !st.perfShown;   // 카드 탭에 카드가 없으면 숨김 (순서 바꿀 때는 보임)   // 하던 스도쿠 판이 없으면 숨김 (순서 바꿀 때는 보임)
+        $('game-card').hidden = !st.ordering && !st.gamePlaying;   // 하던 스도쿠 판이 없으면 숨김 (순서 바꿀 때는 보임)
+        $('seogo-card').hidden = !has('games') || (!st.ordering && !st.seogoPlaying);
+        $('perf-card').hidden = !st.ordering && !st.perfShown;   // 카드 탭에 카드가 없으면 숨김 (순서 바꿀 때는 보임)
         // 메모가 없으면 숨김 (순서 바꿀 때는 보임), 메모 설정에서 끈 기기는 늘 숨김
         $('memo-card').hidden = storageGet('home_memo_hidden', '') === '1' || (!st.ordering && !st.memoShown);
         $('duty-card').hidden = !!st.noDuty;

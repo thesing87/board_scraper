@@ -1,0 +1,750 @@
+// 서고의 밤: 화면·소리·조작·저장. 규칙은 seogo-sim.js, 그림은 seogo-art.js, 그리기는 seogo-draw.js
+// - 하던 판·금화·키운 힘·순위는 계정에 둠 (/api/games/seogo, 서버 games.py). 하던 판은 이 기기에도 사본을 두어 연결이 끊겨도 잃지 않음
+// - YeYe홈 앱: 다른 탭으로 옮기면 window.appTabHidden, 뒤로가기는 window.ledgerBack이 불림. 끌어내려 새로고침은 window.appGesture로 막음
+'use strict';
+
+/* ───────── 이 기기에 두는 것: 소리 끔, 키운 힘 쓰기, 하던 판 사본, 아직 못 보낸 결과 ───────── */
+const store = {
+    get(k, d = null) { try { return JSON.parse(localStorage.getItem('seogo-' + k)) ?? d; } catch (e) { return d; } },
+    set(k, v) {
+        try { if (v === null) localStorage.removeItem('seogo-' + k); else localStorage.setItem('seogo-' + k, JSON.stringify(v)); } catch (e) { /* 저장이 막힌 곳에서는 그냥 넘어감 */ }
+    },
+};
+
+/* ───────── 소리 (화면을 한 번 누른 뒤부터, 모두 합성음) ───────── */
+let AC = null, master = null, noise = null;     // 소리 장치, 전체 크기, 잡음 한 토막
+let muted = store.get('mute', false);
+const heard = {};                               // 소리마다 마지막으로 난 시각
+function audio() {
+    if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+    try {
+        AC = new (window.AudioContext || window.webkitAudioContext)();
+        master = AC.createGain();
+        master.gain.value = muted ? 0 : .55;
+        master.connect(AC.createDynamicsCompressor()).connect(AC.destination);
+        noise = AC.createBuffer(1, AC.sampleRate * .6, AC.sampleRate);
+        const d = noise.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    } catch (e) { AC = null; }
+}
+/* 높이 f에서 to까지 d초 동안 나는 음 */
+function tone(f, d, type = 'triangle', v = .15, to = f, at = 0) {
+    const t = AC.currentTime + at, o = AC.createOscillator(), g = AC.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    if (to !== f) o.frequency.exponentialRampToValueAtTime(to, t + d);
+    g.gain.setValueAtTime(.0001, t);
+    g.gain.linearRampToValueAtTime(v, t + .006);
+    g.gain.exponentialRampToValueAtTime(.0006, t + d);
+    o.connect(g).connect(master);
+    o.start(t);
+    o.stop(t + d + .03);
+}
+/* 쉭 하는 잡음 */
+function hiss(d, f, v, to = f, at = 0) {
+    const t = AC.currentTime + at, s = AC.createBufferSource(), b = AC.createBiquadFilter(), g = AC.createGain();
+    s.buffer = noise;
+    b.type = 'bandpass';
+    b.Q.value = .9;
+    b.frequency.setValueAtTime(f, t);
+    b.frequency.exponentialRampToValueAtTime(to, t + d);
+    g.gain.setValueAtTime(v, t);
+    g.gain.exponentialRampToValueAtTime(.0006, t + d);
+    s.connect(b).connect(g).connect(master);
+    s.start(t, Math.random() * .2, d + .03);
+}
+const key = m => 440 * 2 ** ((m - 69) / 12);     // 미디 번호 → 높이
+const tune = (notes, d, type, v, gap) => notes.forEach((m, i) => tone(key(m), d, type, v, undefined, i * gap));
+/* 같은 소리가 겹쳐 시끄럽지 않게 둔 사이 (초) */
+const GAP = { hit: .06, pop: .05, gem: .035, coin: .05, quill: .09, jet: .09, type: .12, plane: .15, slam: .07, hurt: .1, blot: .1, fire: .12, warn: .5, swish: .1, splash: .08, boom: .08, cat: .12, roar: .4 };
+const SOUND = {
+    hit() { tone(230, .045, 'square', .022, 130); },
+    pop() { tone(300 + rnd(90), .1, 'triangle', .085, 95); },
+    gem() { const n = Math.min(G.combo, 14); tone(key(76 + [0, 2, 4, 7, 9][n % 5] + 12 * (n / 5 | 0)), .1, 'sine', .075); },
+    coin() { tone(key(88), .07, 'square', .028); tone(key(93), .16, 'square', .028, undefined, .06); },
+    quill() { hiss(.07, 2600, .1, 4200); },
+    jet() { hiss(.06, 1500, .05, 2600); },
+    plane() { hiss(.2, 900, .12, 2600); },
+    type() { tone(1250, .03, 'square', .03, 700); hiss(.03, 3200, .05); },
+    slam() { tone(150, .16, 'sine', .3, 48); hiss(.08, 500, .16, 200); },
+    slamBig() { tone(120, .34, 'sine', .45, 34); hiss(.2, 420, .3, 120); },
+    splash() { tone(320, .13, 'sine', .11, 120); hiss(.12, 620, .08, 260); },
+    swish() { hiss(.13, 1700, .13, 560); },
+    boom() { tone(140, .2, 'sine', .22, 48); hiss(.16, 480, .18, 140); },
+    cat() { hiss(.06, 3800, .08, 2100); },
+    roar() { tone(150, .26, 'sawtooth', .07, 82); hiss(.2, 420, .1, 190); },
+    blot() { tone(260, .16, 'sine', .12, 90); },
+    fire() { hiss(.14, 760, .09, 300); },
+    warn() { tone(620, .1, 'square', .04); tone(620, .1, 'square', .04, undefined, .16); },
+    hurt() { tone(200, .16, 'sawtooth', .12, 80); hiss(.1, 800, .14, 300); },
+    heal() { tune([72, 76, 79], .16, 'sine', .12, .06); },
+    wipe() { hiss(.45, 700, .3, 4200); },
+    level() { tune([69, 72, 76, 81], .22, 'triangle', .13, .07); },
+    pick() { tune([76, 83], .13, 'triangle', .13, .06); },
+    evolve() { tune([62, 69, 74, 78, 81, 86], .5, 'triangle', .14, .075); },
+    big() { tone(82, .5, 'sawtooth', .13, 60); hiss(.4, 200, .2, 90); },
+    boss() { tune([50, 51, 44], .7, 'sawtooth', .13, .24); hiss(.9, 180, .25, 80); },
+    win() { tune([74, 78, 81, 86], .3, 'triangle', .14, .09); },
+    dawn() { tune([62, 66, 69, 74, 78, 81], 1.5, 'sine', .11, .17); },
+    lose() { tune([69, 65, 62, 57], .5, 'triangle', .14, .19); },
+};
+function sound(k) {
+    if (!AC || muted) return;
+    const now = AC.currentTime;
+    if (now - (heard[k] ?? -9) < (GAP[k] || 0)) return;
+    heard[k] = now;
+    SOUND[k]();
+}
+/* 배경 음악: 오르골처럼 화음을 하나씩 뜯음. 네 화음이 두 번 돌 때마다 다른 묶음으로 바뀌고, 새벽이 가까울수록 조금 빨라짐 */
+const CHORDS = [[[50, 57, 62, 65], [46, 53, 58, 62], [41, 53, 57, 60], [45, 52, 57, 61]], [[43, 55, 58, 62], [50, 57, 62, 65], [48, 55, 60, 64], [45, 52, 57, 61]]];
+const PLUCK = [1, 2, 3, 2, 1, 3, 2, 3];
+let beat = 0, note = 0;
+function music() {
+    if (!AC || muted || AC.state !== 'running') return;
+    const gap = G.boss ? .17 : .27 - Math.min(.07, G.t / RUN * .07);
+    if (beat < AC.currentTime) beat = AC.currentTime + .05;
+    while (beat < AC.currentTime + .15) {
+        const c = CHORDS[(note >> 7) & 1][(note >> 4) & 3], i = note & 15, at = beat - AC.currentTime;
+        if (i % 8 === 0) tone(key(c[0] - 12), 1.1, 'triangle', .1, undefined, at);
+        if (![3, 7, 14].includes(i)) tone(key(c[PLUCK[i & 7]] + (i > 7 ? 12 : 0)), .5, 'sine', .045, undefined, at);
+        if (G.boss && i % 4 === 0) tone(62, .14, 'sine', .22, 40, at);
+        note++;
+        beat += gap;
+    }
+}
+
+/* ───────── 계정에 저장 ───────── */
+const API = '/api/games/seogo';
+let me = null;          // 서버가 준 내 상태 {me 회원 번호, gold, power, shop, run, best, plays, wins, week}. 닿지 않으면 null
+let ready = false;      // 처음 읽기가 끝났는지
+let run = null;         // 지금 하는 판 {id 판 번호, seq 저장할 때마다 커지는 순번, data 담은 내용}
+let held = null;        // 이어서 할 수 있는 판 (모양은 run과 같음)
+let keptAt = 0, sentAt = 0;     // 이 기기에 담은 때(판 안의 시각), 서버에 보낸 때
+async function call(body) {
+    const res = await fetch(API, body
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true }     // keepalive: 창을 닫아도 마저 보냄
+        : { cache: 'no-store', signal: AbortSignal.timeout?.(8000) });
+    const data = await res.json();
+    if (!res.ok) throw Object.assign(new Error(data.message || ''), { status: res.status });
+    return data;
+}
+const who = () => me ? me.me : store.get('who', 0);
+/* 끝난 판의 결과를 줄에 세우고 차례로 보냄. 닿지 않으면 줄에 남겨 두었다가 다음에 다시 (서버는 같은 판을 한 번만 셈) */
+const queue = (id, result) => store.set('unsent', [...store.get('unsent', []), { who: who(), id, result }].slice(-20));
+async function flush() {
+    let out = null;
+    for (const x of store.get('unsent', [])) {
+        if (me && x.who && x.who !== me.me) continue;     // 같은 기기를 쓰는 다른 가족의 것
+        try { out = me = await call({ action: 'finish', run: x.id, result: x.result }); } catch (e) { if (e.status !== 400) throw e; }
+        store.set('unsent', store.get('unsent', []).filter(y => y.id !== x.id));
+    }
+    return out;
+}
+const result = win => ({ secs: Math.floor(Math.min(G.t, RUN)), kills: G.kills, level: G.lv, bosses: G.down, win, gold: purse(win), ranked: !Object.values(G.power).some(Boolean) });
+
+/* 하던 판 담아 두기: 이 기기에는 5초마다, 서버에는 15초마다. now면 둘 다 바로 */
+function keep(now = false) {
+    if (!run || G.bot || !['play', 'level', 'pause'].includes(G.mode)) return;
+    keptAt = G.t;
+    run.data = pack(G.mode === 'level' ? cards : null);
+    run.seq++;
+    store.set('run', { who: who(), ...run });
+    if (now || performance.now() - sentAt > 15000) send(run);
+}
+async function send({ id, seq, data }) {
+    sentAt = performance.now();
+    try {
+        const out = await call({ action: 'save', run: id, seq, data });
+        if (out.stale) elsewhere(id, out.state);
+    } catch (e) { /* 이 기기에 사본이 있으니 다음에 다시 보냄 */ }
+}
+/* 서버에 더 새로운 것이 있음: 다른 기기에서 그 판을 더 했거나 끝냄 */
+function elsewhere(id, state) {
+    const mine = [run, held].find(r => r && r.id === id), there = state.run;
+    if (!mine || (there && there.id === id && there.seq <= mine.seq)) return;     // 내가 보낸 것끼리 순서가 바뀌었을 뿐
+    me = state;
+    held = there;
+    run = null;
+    store.set('run', null);
+    if (page === 'home' || app.classList.contains('playing')) {
+        notice = there ? '다른 기기에서 더 진행한 판이 있어요' : '이 판은 다른 기기에서 끝났어요';
+        home();
+    }
+}
+/* 처음 열 때와 처음 화면으로 돌아왔을 때: 서버 상태를 읽고, 이 기기에 남은 것(못 보낸 결과와 저장)부터 맞춤 */
+let seenAt = 0;
+async function connect() {
+    seenAt = performance.now();
+    const before = held;
+    try {
+        me = await call();
+        await flush();
+        if (run) {     // 기다리는 사이에 이어서 하기 시작함: 다른 기기에서 더 했거나 끝낸 판인지만 봄
+            if (before && run.id === before.id) elsewhere(run.id, me);
+            return;
+        }
+        const mine = store.get('run');
+        if (mine && (!mine.who || mine.who === me.me)) {
+            const there = me.run;
+            if (there && there.id !== mine.id) {     // 그사이 다른 기기에서 새 판을 시작함: 이 기기의 판은 끝난 것으로 보내 점수와 금화를 받음
+                giveUp(mine);
+                await flush();
+            } else if (!there || there.seq < mine.seq) {
+                const out = await call({ action: 'save', run: mine.id, seq: mine.seq, data: mine.data });
+                me = out.stale ? out.state : { ...me, run: mine };
+            }
+            store.set('run', null);
+        }
+        store.set('who', me.me);
+        held = me.run;
+    } catch (e) {
+        if (e.status === 401) { location.reload(); return; }     // 로그인이 풀림: 서버가 로그인 창으로 보냄
+        if (run) return;
+        held = store.get('run') || (me && me.run);
+    }
+    ready = true;
+    if (page === 'home') home();
+}
+/* 이어서 하지 않을 판을 끝난 것으로 줄에 세움 */
+function giveUp(r) {
+    if (unpack(r.data)) queue(r.id, result(false));
+    store.set('run', null);
+    demo();
+}
+
+/* ───────── 화면 위 글자 ───────── */
+const TOUCH = /Android|iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);     // 휴대폰·태블릿 (아이패드는 맥이라고 알림). 터치되는 PC는 키보드 안내를 봄
+const ov = $('ov'), was = {};
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const num = n => Math.round(n).toLocaleString('ko-KR');
+const clock = s => { s = Math.max(0, Math.ceil(s)); return `${s / 60 | 0}:${String(s % 60).padStart(2, '0')}`; };
+const pic = k => `<img src="${icon(k)}" alt="">`;
+const each = (...list) => list.map(t => `<i class="one">${t}</i>`).join(' ');     // 줄이 넘치면 문장 사이에서 바뀌게
+const coins = n => `<span class="gold">${pic('coin')}${num(n)}</span>`;
+const pips = (n, max) => `<span class="pips">${'<i class="on"></i>'.repeat(n)}${'<i></i>'.repeat(max - n)}</span>`;
+/* 바뀐 것만 고침 */
+const text = (id, v) => { if (was[id] !== v) { was[id] = v; $(id).textContent = v; } };
+const wide = (id, v) => { v = Math.round(clamp(v, 0, 1) * 500) / 500; if (was[id] !== v) { was[id] = v; $(id).style.transform = `scaleX(${v})`; } };
+const flag = (el, name, v) => { const k = name + el.id; if (was[k] !== v) { was[k] = v; el.classList.toggle(name, v); } };
+/* 지금 든 무기(위 줄)와 도구(아래 줄) */
+const slots = () => [
+    ...G.w.map(w => `<span class="${w.e ? 'evo' : ''}">${pic(w.e ? WEAP[w.k].ei : WEAP[w.k].ic)}${w.e ? '' : pips(w.l, TOP)}</span>`),
+    ...Array(SLOTS - G.w.length).fill('<span></span>'),
+    ...Object.keys(G.tl).map(k => `<span class="tool">${pic(k)}${pips(G.tl[k], TOOL[k].max)}</span>`),
+].join('');
+let hudAt = 0, dirty = true;     // dirty: 멈춰 있어도 한 번은 다시 그림
+function hud() {
+    const now = performance.now();
+    if (now - hudAt < 90 && !dirty) return;     // 글자는 1초에 열 번이면 충분
+    hudAt = now;
+    flag(stage, 'low', G.mode === 'play' && !G.bot && G.hp / G.m.max < .3);
+    flag(stage, 'dawning', G.mode === 'dawn');
+    if (G.bot === 'show') return;
+    wide('xp', G.xp / G.need);
+    text('lv', `레벨 ${G.lv}`);
+    text('time', clock(RUN - G.t));
+    text('kills', `${num(G.kills)}마리`);
+    text('gold', num(G.gold));
+    flag($('boss'), 'on', !!G.boss);
+    if (G.boss) { text('boss-name', G.boss.b.n); wide('boss-hp', G.boss.hp / G.boss.mh); }
+    const sig = G.w.map(w => w.k + w.l + w.e).join() + JSON.stringify(G.tl);
+    if (was.slots !== sig) { was.slots = sig; $('slots').innerHTML = slots(); }
+}
+let toastT = 0;
+function toast(t) {
+    $('toast').textContent = t;
+    $('toast').classList.add('on');
+    clearTimeout(toastT);
+    toastT = setTimeout(() => $('toast').classList.remove('on'), 2300);
+}
+
+/* ───────── 덮는 화면 ───────── */
+let page = '';           // home · shop · book · play · level · pause · ask · over
+let front = '';          // 지금 그려 둔 처음 화면
+let notice = '';         // 처음 화면에 한 번 보여 줄 말
+function show(name, html, inRun = name === 'level' || name === 'pause') {
+    page = name;
+    ov.className = 'ov on ' + name;
+    ov.innerHTML = html;
+    ov.scrollTop = 0;
+    app.classList.toggle('playing', inRun);
+    app.classList.remove('fighting');
+    joy.on = false;
+    dirty = true;
+    if (name !== 'level') awake(false);
+}
+/* 덮은 것을 걷고 판으로 */
+function fight() {
+    page = 'play';
+    ov.className = 'ov';
+    ov.innerHTML = '';
+    app.classList.add('playing', 'fighting');
+    dirty = true;
+    awake(true);
+}
+/* 하는 동안 화면이 꺼지지 않게 (브라우저만. 앱은 노래 탭에서만 켜 둘 수 있음) */
+let lock = null;
+function awake(on) {
+    if (!navigator.wakeLock || on === !!lock) return;
+    if (on) lock = navigator.wakeLock.request('screen').catch(() => null);
+    else { lock.then(l => l && l.release()).catch(() => {}); lock = null; }
+}
+
+/* 처음 화면. 뒤에서는 저절로 하는 판이 돌아감 */
+function demo() {
+    reset('show');
+    G.t = 66;
+    G.ev = EVENTS.findIndex(e => e[0] > G.t);
+    G.w.length = 0;
+    for (const [k, l] of [['quill', 4], ['orbit', 4], ['lamp', 3], ['cat', 3]]) { arm(k); G.w[G.w.length - 1].l = l; }
+}
+const grown = () => !!me && Object.values(me.power).some(Boolean);
+const powered = () => grown() && store.get('power', true);     // 새 판에 키운 힘을 쓸지
+function rank() {
+    const title = '<h3>이번 주 가족 순위<small>일요일 밤까지</small></h3>';
+    if (!ready) return `<section class="rank">${title}<p>불러오는 중이에요</p></section>`;
+    if (!me) return `<section class="rank">${title}<p>지금은 서버에 닿지 않아요. 기록은 이 기기에 두었다가 연결되면 올릴게요.</p></section>`;
+    const { rows, last } = me.week, mine = rows.findIndex(r => r.me);
+    const row = (r, i) => `<li class="${r.me ? 'mine' : ''}"><i>${i + 1}</i><b>${esc(r.name)}</b><small>${r.win ? '새벽까지' : clock(r.secs)}</small><span>${num(r.score)}</span></li>`;
+    const list = rows.slice(0, 3).map(row).join('') + (mine > 2 ? row(rows[mine], mine) : '');
+    return `<section class="rank">${title}${rows.length ? `<ol>${list}</ol>` : '<p>아직 아무도 없어요. 첫 기록을 남겨 보세요.</p>'}${last ? `<p>지난주 1등은 ${esc(last.name)}, ${num(last.score)}점</p>` : ''}</section>`;
+}
+function home() {
+    if (!G || G.bot !== 'show') demo();
+    run = null;
+    const d = held && held.data, html = `<div class="box">
+        <div class="title"><a class="to-list" href="/games/">‹ 게임</a>${$('logo').innerHTML}<p class="lead">자정이 되면 책벌레 떼가 깨어나요. <br>견습 사서가 되어 새벽까지 버티세요.</p></div>
+        <div class="go">
+            ${notice ? `<p class="word">${notice}</p>` : ''}
+            ${!ready ? '<button type="button" class="btn main" disabled>불러오는 중</button>'
+        : d ? `<button type="button" class="btn main" data-do="resume">이어서 하기<small>레벨 ${num(d.lv)}, 새벽까지 ${clock(RUN - d.t)}</small></button><button type="button" class="btn" data-do="again">새로 시작</button>`
+            : '<button type="button" class="btn main" data-do="begin">시작하기</button>'}
+            ${grown() ? `<button type="button" class="switch" role="switch" aria-checked="${powered()}" data-do="power"><b>${d ? '새 판에 ' : ''}키운 힘 쓰기</b><small>${powered() ? '이 판은 가족 순위에 안 올라가요' : '끄고 한 판은 가족 순위에 올라가요'}</small><i></i></button>` : ''}
+            ${!me || !me.plays ? `<p class="how">${each(TOUCH ? '화면을 누른 채 끌면 움직이고,' : '방향키나 W A S D로, 또는 누른 채 끌어서 움직여요.', '공격은 저절로 나가요.')}</p>` : ''}
+        </div>
+        <div class="side">${rank()}<div class="pair">
+            <button type="button" class="btn" data-do="shop" ${me ? '' : 'disabled'}>힘 키우기${me ? coins(me.gold) : ''}</button><button type="button" class="btn" data-do="book">도감</button></div></div>
+    </div>`;
+    if (page === 'home' && front === html) return;     // 달라진 것이 없으면 그대로 둠 (누르던 단추가 바뀌지 않게)
+    front = html;
+    show('home', html);
+    notice = '';
+    lift();
+}
+/* 처음 화면에서는 주인공을 제목과 단추 사이에 그림 (화면 가운데에서 위나 아래로 옮김) */
+function lift() {
+    const top = ov.querySelector('.title').getBoundingClientRect().bottom, bottom = ov.querySelector('.go').getBoundingClientRect().top;
+    view.lift = (stage.clientHeight - top - bottom) / 2 * view.h / stage.clientHeight;
+}
+
+/* ───────── 판 시작·이어 하기 ───────── */
+function enter() {
+    audio();
+    fresh();
+    was.slots = '';
+    keptAt = G.t;
+    moved = 0;
+    fight();
+}
+function begin() {
+    run = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 10), seq: 0, data: null };
+    held = null;
+    reset(false, powered() ? me.power : {});
+    enter();
+    keep(true);
+    $('hint').textContent = TOUCH ? '화면을 누른 채 끌어 보세요' : '방향키나 W A S D로, 또는 누른 채 끌어서 움직여요';
+    $('hint').classList.add('on');
+}
+function resume() {
+    if (!held || !unpack(held.data)) { held = null; notice = '하던 판을 열 수 없어요. 새로 시작해 주세요'; home(); return; }
+    run = held;
+    held = null;
+    enter();
+    if (run.data.cards) { G.mode = 'level'; openLevel(run.data.cards); }     // 고르던 카드는 그대로
+    keep(true);     // 다른 기기에서 더 했거나 끝낸 판이면 바로 알게
+}
+/* 저장해 두고 처음 화면으로 */
+function later() {
+    if (G.mode === 'level') keep(true);
+    held = run;
+    home();
+}
+
+/* ───────── 레벨업: 셋 중 하나 ───────── */
+let cards = [], openAt = 0, fromChest = false;
+const has = k => !!G.tl[k], partner = k => WK.find(w => WEAP[w].pair === k);
+function cardOf(o, i) {
+    let im, name, tag = '', txt, hint = '';
+    if (o.t === 'tea') [im, name, txt] = ['tea', '따뜻한 차', '체력을 40 회복해요'];
+    else if (o.t === 'm') [im, name, txt] = [MORE[o.k].ic, MORE[o.k].n, MORE[o.k].d];
+    else if (o.t === 't') {
+        const T = TOOL[o.k], l = G.tl[o.k] || 0, p = partner(o.k), w = weapon(p);
+        [im, name, tag, txt] = [o.k, T.n, l ? `레벨 ${l + 1}` : '새 도구', T.d];
+        if (w && !w.e) hint = `${pic(WEAP[p].ic)}<span>${WEAP[p].n}의 짝이에요</span>`;
+    } else {
+        const W = WEAP[o.k], w = weapon(o.k), l = w ? w.l : 0, mate = TOOL[W.pair].n;
+        if (o.t === 'e') {
+            [im, name, tag, txt] = [W.ei, W.en, '진화', W.ed];
+            hint = `${pic(W.ic)}${pic(W.pair)}<span>${josa(W.n, '과', '와')} ${josa(mate, '이', '가')} 만났어요</span>`;
+        } else {
+            [im, name, tag, txt] = [W.ic, W.n, l ? `레벨 ${l + 1}` : '새 무기', W.d[l]];
+            hint = `${pic(W.pair)}<span>${has(W.pair) ? `${mate} 있음 · 5레벨 뒤 진화` : `짝 도구: ${mate}`}</span>`;
+        }
+    }
+    return `<button type="button" class="card ${o.t === 'e' ? 'evo' : ''}" data-card="${i}"><span class="pic">${pic(im)}</span>
+        <span class="tx"><span class="nm"><b>${name}</b>${tag ? `<em>${tag}</em>` : ''}</span><span>${txt}</span>${hint ? `<small>${hint}</small>` : ''}</span></button>`;
+}
+/* list: 이어서 할 때 고르던 카드. again: 다시 뽑기 */
+function openLevel(list = null, again = false) {
+    if (!again) {
+        fromChest = G.chests > 0 && !list;
+        if (fromChest) G.chests--;
+        sound('level');
+    }
+    cards = list || choices();
+    openAt = performance.now();
+    show('level', `<div class="box"><h2>${fromChest ? '상자를 열었어요' : '레벨이 올랐어요'}</h2><p class="sub">하나를 고르세요${TOUCH ? '' : ' (1·2·3)'}</p>
+        <div class="cards">${cards.map(cardOf).join('')}</div>
+        <button type="button" class="btn" data-do="roll" ${G.roll ? '' : 'disabled'}>다시 뽑기 · ${G.roll ? `${G.roll}번 남음` : '다 썼어요'}</button>
+        <div class="have"><div class="slots">${slots()}</div></div></div>`);
+    keep();
+}
+function choose(i) {
+    const o = cards[i];
+    if (G.mode !== 'level' || !o || performance.now() - openAt < 280) return;     // 움직이던 손가락에 잘못 눌리지 않게
+    take(o);
+    cards = [];
+    G.mode = 'play';
+    fight();
+    if (o.t === 'e') { sound('evolve'); toast(`${WEAP[o.k].en} 완성`); G.shake = 8; } else sound('pick');
+}
+
+/* ───────── 멈춤 ───────── */
+/* 무기 + 짝 도구 → 진화. live면 이 판에서 가진 것을 밝게 */
+function combo(k, live) {
+    const W = WEAP[k], w = live && weapon(k), on = v => !live || v ? 'own' : '';
+    return `<li class="${w && w.e ? 'done' : ''}"><span class="${on(w)}">${pic(W.ic)}<b>${W.n}</b>${w ? `<small>${w.e ? '진화함' : `레벨 ${w.l}`}</small>` : ''}</span><i>+</i>
+        <span class="${on(live && has(W.pair))}">${pic(W.pair)}<b>${TOOL[W.pair].n}</b></span><i>→</i><span class="${on(w && w.e)}">${pic(W.ei)}<b>${W.en}</b></span></li>`;
+}
+function pause() {
+    if (G.mode !== 'play' || G.bot) return;
+    G.mode = 'pause';
+    keep(true);
+    paused();
+}
+function paused() {
+    const mine = G.w.map(w => w.k), rest = WK.filter(k => !mine.includes(k));
+    show('pause', `<div class="box"><h2>잠시 멈춤</h2><p class="sub">무기를 5레벨까지 올리고 짝 도구를 가지면 진화해요</p>
+        <ul class="combo">${mine.map(k => combo(k, true)).join('')}</ul>
+        <details class="more"><summary>다른 조합 보기</summary><ul class="combo">${rest.map(k => combo(k, true)).join('')}</ul></details>
+        <div class="acts"><button type="button" class="btn main" data-do="go">계속하기</button>
+        <div class="pair"><button type="button" class="btn" data-do="later">저장하고 나가기</button><button type="button" class="btn" data-do="stop">여기서 끝내기</button></div></div></div>`);
+}
+function go() {
+    if (G.mode !== 'pause') return;
+    G.mode = 'play';
+    G.inv = Math.max(G.inv, .6);
+    fight();
+}
+/* 되묻기. yes를 누르면 act, 취소는 back */
+let answer = null;
+function ask(title, body, yes, act, back) {
+    answer = { act, back };
+    show('ask', `<div class="box"><h2>${title}</h2><p class="sub">${body}</p><button type="button" class="btn main" data-do="yes">${yes}</button><div class="pair"><button type="button" class="btn" data-do="no">취소</button></div></div>`,
+        app.classList.contains('playing'));
+}
+
+/* ───────── 결과 ───────── */
+const grew = k => !!weapon(k) && weapon(k).e;     // 진화한 무기인지
+/* 순위에 대한 한 줄 */
+function standing(out) {
+    const rows = out.week.rows, i = rows.findIndex(r => r.me), mine = rows[i], up = rows[i - 1];
+    if (!mine) return '';
+    if (mine.score > out.score) return each(`이번 주 가족 <b>${i + 1}위</b>예요.`, `이번 주 내 최고는 ${num(mine.score)}점이에요`);
+    return up ? each(`이번 주 가족 <b>${i + 1}위</b>예요.`, `${esc(up.name)}까지 ${num(up.score - mine.score + 1)}점 남았어요`) : `이번 주 가족 <b>1위</b>예요`;
+}
+async function finish(win, quit = false) {
+    if (G.bench || !run) return;
+    const { id } = run, res = result(win), total = score(win), list = Object.entries(G.dmg).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    run = null;
+    store.set('run', null);
+    queue(id, res);
+    sound(win ? 'win' : 'lose');
+    const left = clock(RUN - G.t);
+    const why = win ? (G.down === BOSSES.length ? '보스 셋을 모두 잠재우고 서고를 지켰어요' : each('무사히 버텼어요.', '다음에는 보스도 모두 잠재워 보세요'))
+        : quit ? `새벽까지 ${left} 남기고 마쳤어요` : each(`${G.by}에게 당했어요.`, `새벽까지 ${left} 남았어요`);
+    show('over', `<div class="box twin"><div><h2>${win ? '새벽이 왔어요' : quit ? '여기서 마쳤어요' : '쓰러졌어요'}</h2><p class="sub">${why}</p>
+        <dl class="sum"><div><dt>버틴 시간</dt><dd>${clock(res.secs)}</dd></div><div><dt>처치</dt><dd>${num(G.kills)}</dd></div><div><dt>레벨</dt><dd>${G.lv}</dd></div><div><dt>점수</dt><dd>${num(total)}</dd></div></dl>
+        <div class="gain" id="gain"><span class="gold">${pic('coin')}금화 ${num(res.gold)}닢</span><span>기록을 올리는 중이에요</span></div></div>
+        <div><ul class="dmg">${list.map(([k, v]) => `<li>${pic(grew(k) ? WEAP[k].ei : WEAP[k].ic)}<span>${grew(k) ? WEAP[k].en : WEAP[k].n}</span><i><u style="width:${Math.max(2, v / list[0][1] * 100)}%"></u></i><b>${num(v)}</b></li>`).join('')}</ul>
+        <button type="button" class="btn main" data-do="begin">한 판 더</button><div class="pair"><button type="button" class="btn" data-do="shop" id="to-shop">힘 키우기</button><button type="button" class="btn" data-do="home">처음 화면</button></div></div></div>`);
+    const box = $('gain');
+    let out = null;
+    try { out = await flush(); } catch (e) { /* 줄에 남아 있어 다음에 다시 보냄 */ }
+    if (!box.isConnected) return;     // 그사이 다른 화면으로 넘어감
+    $('to-shop').disabled = !me;
+    if (!out) { box.lastElementChild.innerHTML = each('서버에 닿지 않아요.', '기록은 연결되면 올릴게요'); return; }
+    box.innerHTML = `<span class="gold">${pic('coin')}금화 ${num(out.again ? res.gold : out.earned)}닢을 받아 모두 ${num(out.gold)}닢</span>${out.record ? '<span><b>내 최고 점수</b>를 새로 세웠어요</span>' : ''}
+        <span>${res.ranked ? standing(out) : '키운 힘을 쓴 판이라 순위에는 안 올라가요'}</span>`;
+}
+
+/* ───────── 힘 키우기 ───────── */
+function shop(top = 0, focus = '', word = '') {
+    if (!me) { home(); return; }
+    const row = ([k, p]) => {
+        const prices = me.shop[k], l = me.power[k] || 0, cost = prices[l];
+        return `<li>${pic(p.ic)}<div><b>${p.n}</b><small>${p.d}</small>${pips(l, prices.length)}</div>${cost === undefined ? '<button type="button" disabled>다 키움</button>'
+            : `<button type="button" data-buy="${k}" aria-label="${p.n} 키우기, 금화 ${cost}닢" ${me.gold < cost ? 'disabled' : ''}>${pic('coin')}${num(cost)}</button>`}</li>`;
+    };
+    show('shop', `<div class="box"><header class="head"><button type="button" data-do="home">‹ 처음으로</button><h2>힘 키우기</h2>${coins(me.gold)}</header>
+        <p class="note">${word || '한 단계 키울 때마다 적힌 만큼 늘어요. 키운 힘은 처음 화면에서 켜고 끌 수 있고, 가족 순위는 키운 힘 없이 한 판으로 겨뤄요.'}</p>
+        <ul class="powers">${Object.entries(POWER).map(row).join('')}</ul></div>`);
+    ov.scrollTop = top;
+    if (focus) ov.querySelector(`[data-buy="${focus}"]`)?.focus({ preventScroll: true });
+}
+let buying = false;
+async function buy(k) {
+    if (buying) return;
+    buying = true;
+    let word = '';
+    try {
+        me = await call({ action: 'buy', key: k, level: me.power[k] || 0 });
+        store.set('power', true);     // 키웠으면 바로 쓰게 켜 둠
+        sound('pick');
+    } catch (e) { word = e.status ? esc(e.message) : '서버에 닿지 않아요. 잠시 뒤에 다시 눌러 주세요.'; }
+    buying = false;
+    if (page === 'shop') shop(ov.scrollTop, k, word);
+}
+
+/* ───────── 도감 ───────── */
+const FOES = {
+    worm: '느리지만 끝없이 몰려와요', bat: '무리 지어 화면을 가로질러요', ink: '쓰러지면 둘로 갈라져요', mimic: '웅크렸다가 껑충 뛰어 물어요', crane: '붉은 선을 보인 뒤 그쪽으로 돌진해요',
+    scribe: '멀찍이 서서 먹물을 쏴요', ember: '다가와 부풀다가 터져요. 그 전에 쓰러뜨리세요', ghost: '밀려나지 않고, 오래 둘수록 빨라져요', golem: '아주 단단해요. 쓰러뜨리면 상자가 나와요',
+    queen: '3분에 깨어나요. 새끼를 부르고 돌진해요', candle: '6분에 깨어나요. 발밑에 불기둥을 피워요', boss: '마지막 보스예요. 먹물을 뿌리며 사라졌다 나타나요',
+};
+function book() {
+    const thing = (im, n, d) => `<li>${pic(im)}<div><b>${n}</b><span>${d}</span></div></li>`;
+    show('book', `<div class="box"><header class="head"><button type="button" data-do="home">‹ 처음으로</button><h2>도감</h2></header>
+        <h3>무기와 진화</h3><p class="note">무기 다섯, 도구 다섯까지 들 수 있어요. 무기를 5레벨까지 올리고 짝 도구를 가지면 다음 레벨업이나 상자에서 진화해요.</p>
+        <ul class="combo">${WK.map(k => combo(k)).join('')}</ul>
+        <h3>도구</h3><ul class="things">${Object.entries(TOOL).map(([k, t]) => thing(k, t.n, t.d)).join('')}</ul>
+        <h3>나오는 적</h3><ul class="things">${Object.entries(FOES).map(([k, d]) => thing(k, MOB[k].n, d)).join('')}</ul>
+        <button type="button" class="btn" data-do="bench">이 기기에서 부드러운지 재기 (10초)</button></div>`);
+}
+
+/* ───────── 속도 재기: 적 300마리와 무기 넷을 한꺼번에 그림 ───────── */
+let laps = [];
+function bench() {
+    reset(true);
+    G.bench = true;
+    G.w.length = 0;
+    for (const k of ['orbit', 'lamp', 'type', 'quill']) { arm(k); G.w[G.w.length - 1].l = TOP; }
+    laps = [];
+    enter();
+    toast('적 300마리로 재는 중이에요');
+}
+function benchEnd() {
+    G.mode = 'over';
+    const fps = list => Math.round(1000 * list.length / list.reduce((a, b) => a + b, 0));
+    const avg = fps(laps), low = fps(laps.sort((a, b) => b - a).slice(0, Math.ceil(laps.length / 20))), ok = avg >= 50 && low >= 25;     // low: 가장 느린 20분의 1의 평균
+    show('over', `<div class="box"><h2>${ok ? '부드럽게 돌아요' : '조금 끊겨요'}</h2><p class="sub">${ok ? '이 기기에서는 적이 가장 많을 때도 괜찮아요' : '하는 동안 화질을 저절로 낮춰 맞출게요'}</p>
+        <dl class="sum"><div><dt>평균</dt><dd>${avg}<small>fps</small></dd></div><div><dt>느릴 때</dt><dd>${low}<small>fps</small></dd></div><div><dt>적</dt><dd>300</dd></div><div><dt>화질</dt><dd>${Math.round(quality * 100)}<small>%</small></dd></div></dl>
+        <p class="gain">평균 50, 느릴 때 25를 넘으면 부드러운 편이에요</p><button type="button" class="btn main" data-do="home">처음 화면</button><div class="pair"><button type="button" class="btn" data-do="bench">다시 재기</button></div></div>`);
+}
+
+/* ───────── 조작 ───────── */
+Object.assign(say, {
+    toast(t) { if (!G.bot) toast(t); },
+    sound(k) { if (!G.bot) sound(k); },
+    open() { openLevel(); },
+    end(win) { finish(win); },
+    buzz(ms) { if (TOUCH && !G.bot) try { navigator.vibrate(ms); } catch (e) { /* 진동이 없는 기기 */ } },
+});
+const DO = {
+    begin, resume, later, go, bench, home, book,
+    shop() { shop(); },
+    again() { ask('새로 시작할까요?', '하던 판은 여기서 끝나고, 지금까지의 점수와 금화를 받아요.', '새로 시작', () => { giveUp(held); begin(); flush().catch(() => {}); }, home); },
+    stop() { ask('여기서 끝낼까요?', '이 판은 더 이어서 할 수 없고, 지금까지의 점수와 금화를 받아요.', '끝내기', () => finish(false, true), paused); },
+    yes() { answer.act(); },
+    no() { answer.back(); },
+    power() { store.set('power', !powered()); home(); ov.querySelector('.switch').focus({ preventScroll: true }); },
+    roll() { if (G.roll > 0 && performance.now() - openAt > 280) { G.roll--; sound('pick'); openLevel(null, true); } },
+};
+ov.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    audio();
+    if (b.dataset.card) choose(+b.dataset.card);
+    else if (b.dataset.buy) buy(b.dataset.buy);
+    else if (b.dataset.do) DO[b.dataset.do]();
+});
+$('pause').addEventListener('click', pause);
+function voice() {
+    flag(app, 'mute', muted);
+    $('mute').setAttribute('aria-label', muted ? '소리 켜기' : '소리 끄기');
+    if (master) master.gain.value = muted ? 0 : .55;
+}
+$('mute').addEventListener('click', () => { muted = !muted; store.set('mute', muted); audio(); voice(); });
+
+/* 손가락·마우스: 누른 곳이 막대의 가운데가 되고, 멀리 끌면 가운데가 따라옴 */
+const STICK = 52;
+const spot = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+cv.addEventListener('pointerdown', e => {
+    if (G.mode !== 'play' || G.bot || joy.on) return;
+    e.preventDefault();
+    audio();
+    [joy.x0, joy.y0] = [joy.x, joy.y] = spot(e);
+    joy.on = true;
+    joy.id = e.pointerId;
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* 이미 뗀 손가락 */ }
+});
+cv.addEventListener('pointermove', e => {
+    if (!joy.on || e.pointerId !== joy.id) return;
+    [joy.x, joy.y] = spot(e);
+    const dx = joy.x - joy.x0, dy = joy.y - joy.y0, d = hyp(dx, dy);
+    if (d > STICK) { joy.x0 = joy.x - dx / d * STICK; joy.y0 = joy.y - dy / d * STICK; }
+});
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) cv.addEventListener(name, e => { if (e.pointerId === joy.id) joy.on = false; });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+
+const keys = new Set();
+const WAY = { KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0], KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1] };
+addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const c = e.code;
+    if (WAY[c] && G.mode === 'play' && !G.bot) { keys.add(c); e.preventDefault(); audio(); return; }
+    if (e.repeat) return;
+    if (page === 'level') {
+        const i = ['Digit1', 'Digit2', 'Digit3', 'Numpad1', 'Numpad2', 'Numpad3'].indexOf(c);
+        if (i >= 0) choose(i % 3);
+        else if (c === 'KeyR') DO.roll();
+        else if (WAY[c]) {     // 방향키로 카드를 옮겨 다니고 Enter로 고름
+            const list = [...ov.querySelectorAll('.card')], at = list.indexOf(document.activeElement), to = at < 0 ? 0 : (at + WAY[c][0] + WAY[c][1] + list.length) % list.length;
+            list[to].focus();
+            e.preventDefault();
+        }
+    } else if (c === 'KeyP' || c === 'Escape') {
+        if (page === 'play') pause(); else if (page === 'pause') go(); else if (page === 'ask') DO.no(); else if (page === 'shop' || page === 'book') home();
+    }
+});
+addEventListener('keyup', e => keys.delete(e.code));
+
+/* 다른 앱·탭으로 가거나 창을 닫을 때: 멈추고 저장 */
+let asleep = false;
+function leave() {
+    pause();
+    if (G.mode === 'level') keep(true);
+    awake(false);
+    asleep = true;
+    keys.clear();
+    joy.on = false;
+    if (AC) AC.suspend();
+}
+/* 돌아왔을 때. 앱은 게임 탭을 열어 둔 채로 두므로 그사이 바뀐 순위와 하던 판을 새로 읽음 */
+const wakeUp = () => {
+    asleep = false;
+    if (page === 'home' && ready && performance.now() - seenAt > 15000) connect();
+};
+addEventListener('blur', () => { keys.clear(); joy.on = false; pause(); });
+addEventListener('pagehide', leave);
+document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); else wakeUp(); });
+for (const name of ['pointerdown', 'keydown', 'focus', 'pageshow', 'online']) addEventListener(name, wakeUp, true);
+/* YeYe홈 앱 */
+if (window.LedgerApp) document.documentElement.classList.add('in-app');
+window.appTabHidden = leave;
+window.appGesture = () => '';
+window.ledgerBack = () => {
+    if (page === 'home') return false;     // 게임 목록으로
+    if (page === 'play') { if (G.bot) home(); else pause(); }
+    else if (page === 'level' || page === 'pause') later();
+    else if (page === 'ask') DO.no();
+    else home();
+    return true;
+};
+
+/* 누른 방향을 규칙에 넘김 */
+let moved = 0;     // 이 판에서 움직인 시간 (1초 움직이면 안내를 치움)
+function steer(dt) {
+    if (G.bot) return;
+    let x = 0, y = 0;
+    for (const k of keys) { x += WAY[k][0]; y += WAY[k][1]; }
+    if (x && y) { x *= .7071; y *= .7071; }
+    else if (!x && !y && joy.on) {
+        const dx = joy.x - joy.x0, dy = joy.y - joy.y0, d = hyp(dx, dy);
+        if (d > 6) { x = dx / d * Math.min(1, d / 30); y = dy / d * Math.min(1, d / 30); }
+    }
+    G.ix = x;
+    G.iy = y;
+    if ((x || y) && moved < 1 && (moved += dt) >= 1) $('hint').classList.remove('on');
+}
+
+/* ───────── 돌리기 ───────── */
+let last = 0, fpsT = 0, fpsN = 0;
+let sum = 0, cnt = 0, quick = 0, slow = 0;     // 빠르기 재기: 잰 시간, 장면 수, 100Hz가 넘는 화면에서만 나오는 짧은 장면 수, 잇따라 느렸던 횟수
+let half = false, tried = 0, settled = false;     // 한 장면 걸러 그리기, 해상도를 낮추기 전 빠르기, 해상도는 다 맞췄는지
+/* 판마다 처음부터 다시 맞춤 */
+function fresh() {
+    sum = cnt = quick = slow = tried = 0;
+    half = settled = lite = false;
+    if (quality < 1) { quality = 1; resize(); }
+}
+/* 느린 기기에 맞추기. 0.9초씩 재어 두 번 잇따라 느리면 하나씩: 120Hz 화면이면 한 장면 걸러 그림 (들쭉날쭉한 것보다 고른 60이 나음)
+   → 그릴 것을 줄임 → 해상도를 낮춤 (낮춰도 빨라지지 않으면 되돌림) */
+function adapt(ms) {
+    sum += ms;
+    cnt++;
+    if (ms < 9.5) quick++;
+    if (sum < 900) return;
+    const avg = sum / cnt, fast = quick > cnt * .2;
+    sum = cnt = quick = 0;
+    if (tried) {
+        if (avg > tried * .93) { quality = Math.min(1, quality + .2); settled = true; resize(); }
+        tried = 0;
+        return;
+    }
+    slow = avg > (fast ? 10 : 18.5) ? slow + 1 : 0;
+    if (slow < 2) return;
+    slow = 0;
+    if (fast) half = true;
+    else if (!lite) lite = true;
+    else if (avg > 21 && !settled && quality > .61) { tried = avg; quality = Math.round((quality - .2) * 10) / 10; resize(); }
+}
+function frame(now) {
+    requestAnimationFrame(frame);
+    if ((half || G.bot === 'show') && now - last < 12) return;     // 처음 화면 뒤에서 도는 판도 60이면 넉넉함
+    const ms = now - last;
+    last = now;
+    if (document.hidden || ms <= 0 || !ATLAS) return;
+    const live = ['play', 'down', 'dawn'].includes(G.mode) && !(G.bot === 'show' && (page !== 'home' || asleep));     // 처음 화면이 아니면 뒤의 판을 세워 둠
+    if (!live && !dirty) return;
+    if (live) {
+        if (ms < 200 && (!G.bench || G.t > 3)) { adapt(ms); if (G.bench) laps.push(ms); }
+        const dt = Math.min(.05, ms / 1000), n = dt > .024 ? 2 : 1;
+        steer(dt);
+        for (let i = 0; i < n; i++) step(dt / n);
+        if (G.mode === 'play' && !G.bot) { music(); if (G.t - keptAt > 5) keep(); }
+        if (G.bench) {
+            fpsT += ms;
+            fpsN++;
+            if (fpsT > 500) { text('fps', `${Math.round(fpsN * 1000 / fpsT)} fps`); fpsT = fpsN = 0; }
+            if (G.t >= 10.5 && G.mode === 'play') { text('fps', ''); benchEnd(); }
+        }
+        if (G.bot === 'show' && G.t > 170) demo();
+    }
+    draw();
+    hud();
+    dirty = false;
+}
+
+$('coin').src = icon('coin');
+voice();
+resize();
+home();
+connect();
+const settle = () => { if (page === 'home') lift(); dirty = true; };
+new ResizeObserver(() => { resize(); settle(); }).observe(stage);
+new ResizeObserver(() => { stage.style.setProperty('--sg-head', $('site-top').offsetHeight + 'px'); settle(); }).observe($('site-top'));     // 위쪽 바 높이만큼 덮는 화면을 내림
+requestAnimationFrame(frame);
+/* 단추에 쓸 작은 그림을 한가할 때 미리 만들어 둠 (첫 레벨업에서 멈칫하지 않게) */
+const later1 = window.requestIdleCallback || (f => setTimeout(f, 60)), names = Object.keys(ART);
+(function warm() { const k = names.shift(); if (k) { icon(k); later1(warm); } })();

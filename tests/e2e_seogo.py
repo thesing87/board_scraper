@@ -1,0 +1,339 @@
+"""게임 '서고의 밤'(/games/seogo/) 화면: 게임 목록에서 열기 → 손가락으로 움직이기 → 레벨업에서 고르기 → 멈춤 → 저장하고 나갔다가 이어서 하기
+→ 쓰러짐·새벽과 점수·금화·가족 순위 → 힘 키우기 → 다른 기기에서 더 한 판 → 연결이 끊겼을 때 → 앱의 뒤로가기·탭 옮기기 → PC 키보드
+→ 화면 크기마다 넘침 없음 → 속도 재기 → 그래픽 장치를 잃었을 때. 규칙 자체는 sim_seogo.py, 서버 저장은 test_games_seogo.py
+둘로 나눠 동시에 돌리려면 python tests/e2e_seogo.py play (앱까지), python tests/e2e_seogo.py look (키보드부터)"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common
+import tempfile, threading, time, socket, json
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
+for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
+    os.environ[name] = ''
+import storage, web_server, accounts, games
+from selenium.webdriver import Chrome, ActionChains
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.chrome.options import Options
+
+storage.init_db()
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+BASE = f'http://127.0.0.1:{port}'
+srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+mom = accounts.user_for_token(common.member_login(login_id='mama1', features=['yeye', 'games']))['id']
+games.finish(mom, 'run-mom-1', {'secs': 400, 'kills': 2000, 'level': 25, 'bosses': 2, 'win': False, 'gold': 100, 'ranked': True})     # 12,250점
+
+o = Options()
+for a in ['--headless=new', '--window-size=390,844', '--mute-audio']:
+    o.add_argument(a)
+o.set_capability('goog:loggingPrefs', {'browser': 'ALL'})
+d = Chrome(options=o)
+me = accounts.user_for_token(common.member_login(d, BASE, 'namu1', ['yeye', 'games']))['id']
+js = d.execute_script
+cdp = d.execute_cdp_cmd
+
+
+def wait(cond, sec=6):
+    end = time.time() + sec
+    while time.time() < end:
+        if js('return ' + cond):
+            return
+        time.sleep(.03)
+    raise AssertionError(f'기다려도 안 됨: {cond} · 지금 {js("return typeof page === `undefined` ? location.href : [page, G.mode, ov.textContent.slice(0, 200)]")}')
+
+
+def touch(kind, *points):
+    cdp('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': x, 'y': y} for x, y in points]})
+
+
+def tap(sel):
+    """그 단추를 화면에서 실제로 누름 (다른 것에 가려 있으면 눌리지 않음)"""
+    x, y = js("const e = document.querySelector(arguments[0]); e.scrollIntoView({block: 'nearest'}); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]", sel)
+    touch('touchStart', (x, y))
+    touch('touchEnd')
+    time.sleep(.05)
+
+
+def load(path, ready='true'):
+    for _ in range(4):      # 크롬이 막 떴을 때 첫 연결이 끊겨 오류 화면이 뜨는 일이 가끔 있음
+        d.get(BASE + path)
+        if js('return location.protocol') == 'http:':
+            break
+        time.sleep(.5)
+    wait(ready)
+
+
+def open_game(query=''):
+    load('/games/seogo/' + query, "typeof page !== 'undefined' && page === 'home' && ready")
+
+
+def step(name):
+    print(f'{time.time() - started:5.1f}s {name}', flush=True)
+
+
+def painted():
+    """한 장면을 그려 보고 색이 몇 가지인지 (아무것도 안 그려졌으면 1)"""
+    return js("draw(); const c = document.createElement('canvas'); c.width = c.height = 40; const x = c.getContext('2d'); x.drawImage(cv, 0, 0, 40, 40); return new Set(new Uint32Array(x.getImageData(0, 0, 40, 40).data.buffer)).size")
+
+
+text = lambda sel: js("const e = document.querySelector(arguments[0]); return e ? e.innerText.replace(/\\s+/g, ' ').trim() : null", sel)
+saved = lambda: games.state(me)['run']
+SWARM = "for (let i = 0; i < 14; i++) spawn('worm', G.x + i - 7, G.y + 4);"
+started = time.time()
+
+
+def device(phone):
+    cdp('Emulation.setTouchEmulationEnabled', {'enabled': phone, 'maxTouchPoints': 5})
+    cdp('Emulation.setUserAgentOverride', {'userAgent': 'Mozilla/5.0 (%s) AppleWebKit/537.36 Chrome/159.0 Safari/537.36' % ('Linux; Android 15' if phone else 'Windows NT 10.0; Win64; x64')})
+
+
+def as_app():
+    """주소에 ?web이 없으면 YeYe홈 앱 안인 것처럼"""
+    cdp('Page.addScriptToEvaluateOnNewDocument', {'source': "if (!location.search.includes('web')) window.LedgerApp = {}"})
+
+
+def play():
+    device(phone=True)
+
+    # ---- 게임 목록 → 처음 화면
+    load('/games/', "document.getElementById('seogo-play').textContent !== ''"); time.sleep(.4)
+    assert text('#seogo-status') == '새 게임을 시작해 보세요' and text('#seogo-play') == '시작' and text('#seogo-records') == ''
+    assert js("return document.querySelector('#game-seogo img').naturalWidth > 0")
+    tap('#game-seogo')
+    wait("location.pathname === '/games/seogo/' && typeof ready !== 'undefined' && ready")
+    assert text('.go') == '시작하기 화면을 누른 채 끌면 움직이고, 공격은 저절로 나가요.', text('.go')
+    assert text('.rank').startswith('이번 주 가족 순위') and 'mama1 6:40 12,250' in text('.rank'), text('.rank')
+    assert js("return document.getElementById('site-top').offsetHeight > 0")
+    step('처음 화면')
+
+    # ---- 시작: 위쪽 바가 사라지고, 누른 채 끌면 움직이고, 1초 움직이면 안내가 사라지고, 떼면 멈춤
+    tap('[data-do=begin]')
+    wait("G.mode === 'play' && !G.bot && page === 'play'")
+    assert js("return document.getElementById('site-top').offsetHeight") == 0 and text('#time') in ('10:00', '9:59')
+    assert text('#hint') == '화면을 누른 채 끌어 보세요' and js("return document.getElementById('hint').classList.contains('on')")
+    touch('touchStart', (200, 600)); touch('touchMove', (240, 600)); touch('touchMove', (262, 600)); time.sleep(1.2)
+    x, y = js('return [G.x, G.y]')
+    assert x > 100 and abs(y) < 5, (x, y)
+    assert not js("return document.getElementById('hint').classList.contains('on')")
+    touch('touchMove', (262, 520)); touch('touchMove', (210, 480)); time.sleep(.4)
+    assert js('return G.y') < y - 20
+    touch('touchEnd'); time.sleep(.12)
+    a = js('return [G.x, G.y]'); time.sleep(.25)
+    assert a == js('return [G.x, G.y]')
+    step('손가락으로 움직이기')
+
+    # ---- 레벨업: 셋 중 하나, 고르는 동안 시간이 멈춤, 다시 뽑기, 누른 것이 들어옴
+    js('G.pend = 1; G.hp = 100'); wait("page === 'level'")
+    t = js('return G.t'); time.sleep(.35)
+    assert js("return document.querySelectorAll('.card').length") == 3 and js('return G.t') == t
+    tap('[data-do=roll]')
+    assert js('return G.roll') == 1 and text('[data-do=roll]') == '다시 뽑기 · 1번 남음'
+    name = text('.card b')
+    had = js('return JSON.stringify([G.w.map(w => w.k + w.l), G.tl])')
+    tap('.card'); assert js('return page') == 'level'      # 열리자마자 닿은 손가락은 고르지 않음
+    time.sleep(.3); tap('.card'); wait("page === 'play'")
+    assert js('return JSON.stringify([G.w.map(w => w.k + w.l), G.tl])') != had, name
+    # 고르던 채로 닫아도 같은 카드가 그대로
+    js('G.pend = 1'); wait("page === 'level'")
+    names = js("return [...document.querySelectorAll('.card b')].map(b => b.textContent)")
+    js("window.dispatchEvent(new Event('pagehide'))"); time.sleep(.2)
+    open_game()
+    assert '이어서 하기 레벨 1, 새벽까지 9:5' in text('.go'), text('.go')
+    tap('[data-do=resume]'); wait("page === 'level'")
+    assert js("return [...document.querySelectorAll('.card b')].map(b => b.textContent)") == names
+    time.sleep(.3); tap('.card'); wait("page === 'play'")
+    step('레벨업')
+
+    # ---- 멈춤: 서버에 바로 저장, 계속하기, 소리 끔은 기억
+    js("G.t = 200; G.ev = EVENTS.findIndex(e => e[0] > 200); G.lv = 14; G.w[0].l = 4; G.hp = 80; G.gold = 33; G.kills = 700")
+    tap('#pause'); wait("page === 'pause'"); time.sleep(.2)
+    run = saved()
+    assert run['data']['lv'] == 14 and run['data']['kills'] >= 700 and run['data']['t'] >= 200, run
+    tap('[data-do=go]'); wait("page === 'play'")
+    tap('#mute'); assert js('return muted') and js("return document.getElementById('mute').getAttribute('aria-label')") == '소리 켜기'
+    # 저장하고 나가기 → 처음 화면·게임 목록에 하던 판 → 새로 열어 이어서
+    tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'")
+    assert text('.go').startswith('이어서 하기 레벨 14, 새벽까지 6:'), text('.go')
+    load('/games/', "document.getElementById('seogo-play').textContent === '이어서'")
+    assert text('#seogo-status').startswith('하던 판: 레벨 14, 새벽까지 6:') and text('#seogo-play') == '이어서', text('#seogo-status')
+    open_game()
+    assert js('return muted')
+    tap('[data-do=resume]'); wait("page === 'play' && !G.bot")
+    now = js('return [G.lv, G.t, G.w[0].l, Math.round(G.hp), Math.floor(G.gold), G.kills]')
+    assert now[0] == 14 and 200 < now[1] < 210 and now[2] == 4 and now[4] == 33 and now[5] >= 700, now
+    step('저장하고 이어서 하기')
+
+    # ---- 쓰러짐: 한 번은 다시 일어나고, 두 번째에 끝. 점수는 서버와 같고 순위에 오름
+    js('G.pend = 0; G.xp = 0; G.hp = 1; G.inv = 0;' + SWARM); wait('G.life === 0')
+    assert js("return G.mode === 'play' && G.hp >= 50") and '한 번 더 일어났어요' in text('#toast')
+    js('G.pend = 0; G.xp = 0; G.hp = 1; G.inv = 0;' + SWARM); wait("page === 'over' && document.getElementById('gain').textContent.includes('모두')")
+    out = js("return [score(false), purse(false), document.querySelector('.over h2').textContent, [...document.querySelectorAll('.sum dd')].map(e => e.textContent)]")
+    st = games.state(me)
+    assert out[2] == '쓰러졌어요' and st['best']['score'] == out[0] == int(out[3][3].replace(',', '')) and st['gold'] == out[1] and st['run'] is None, (out, st['best'], st['gold'])
+    assert '내 최고 점수를 새로 세웠어요' in text('.gain') and '이번 주 가족 2위예요. mama1까지' in text('.gain'), text('.gain')
+    step('쓰러짐과 점수')
+
+    # ---- 새벽: 한 판 더 → 10분을 버티면 이김, 1위
+    tap('[data-do=begin]'); wait("page === 'play' && G.t < 2")
+    js('G.t = 599.8; G.ev = EVENTS.length; G.down = 3; G.kills = 9000; G.lv = 40; G.inv = 99; G.gold = 500')
+    wait("page === 'over' && document.getElementById('gain').textContent.includes('모두')")
+    st = games.state(me)
+    assert text('.over h2') == '새벽이 왔어요' and st['wins'] == 1 and st['best']['score'] == js('return score(true)') >= 33500, st['best']
+    assert '이번 주 가족 1위예요' in text('.gain') and st['gold'] >= 700, (text('.gain'), st['gold'])
+    # ---- 힘 키우기: 금화가 줄고, 모자라면 못 누르고, 다음 판에 쓰이고, 그 판은 순위에 안 오름
+    gold = st['gold']
+    tap('#to-shop'); wait("page === 'shop'")
+    assert js("return document.querySelectorAll('.powers li').length") == 9 and js("return document.querySelector('[data-buy=life]').disabled")
+    tap('[data-buy=hp]'); wait('me.power.hp === 1')
+    assert games.state(me)['gold'] == gold - 100 and text('.head .gold') == f'{gold - 100:,}' and text('[data-buy=hp]') == '200'
+    tap('[data-do=home]'); wait("page === 'home'")
+    assert text('.switch') == '키운 힘 쓰기 이 판은 가족 순위에 안 올라가요' and js("return document.querySelector('.switch').getAttribute('aria-checked')") == 'true'
+    tap('[data-do=begin]'); wait("page === 'play'")
+    assert js('return [G.hp, G.m.max]') == [110, 110]
+    tap('#pause'); wait("page === 'pause'"); tap('[data-do=stop]'); wait("page === 'ask'"); tap('[data-do=yes]')
+    wait("page === 'over' && document.getElementById('gain').textContent.includes('모두')")
+    assert '키운 힘을 쓴 판이라 순위에는 안 올라가요' in text('.gain') and text('.over h2') == '여기서 마쳤어요'
+    with storage._db() as c:
+        assert [r[0] for r in c.execute('SELECT ranked FROM seogo_scores WHERE user_id = ? ORDER BY id', (me,))] == [1, 1, 0]
+    tap('[data-do=home]'); wait("page === 'home'"); tap('.switch')
+    assert text('.switch').endswith('끄고 한 판은 가족 순위에 올라가요')
+    tap('[data-do=begin]'); wait("page === 'play'"); assert js('return G.m.max') == 100
+    step('새벽·힘 키우기')
+
+    # ---- 다른 기기에서 그 판을 더 했으면: 이어서 하려 할 때 바로 알리고 그 판으로 바꿔 놓음
+    tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'"); time.sleep(.2)
+    run = saved()
+    games.save(me, run['id'], run['seq'] + 20, {**run['data'], 't': 333.0, 'lv': 21, 'ev': 27})
+    tap('[data-do=resume]'); wait("page === 'home' && !!document.querySelector('.word')")
+    assert text('.word') == '다른 기기에서 더 진행한 판이 있어요' and '레벨 21, 새벽까지 4:27' in text('.go'), text('.go')
+    tap('[data-do=resume]'); wait("page === 'play'"); assert js('return G.lv') == 21
+    # 하는 중에 다른 기기가 그 판을 끝냄 → 다음 저장 때 알리고 멈춤
+    games.finish(me, run['id'], {'secs': 340, 'kills': 1500, 'level': 21, 'bosses': 1, 'win': False, 'gold': 90, 'ranked': True})
+    js('keep(true)'); wait("page === 'home' && !!document.querySelector('.word')")
+    assert text('.word') == '이 판은 다른 기기에서 끝났어요' and text('.go .main') == '시작하기' and js("return store.get('run')") is None
+    # 새로 시작: 하던 판은 끝난 것으로 셈
+    tap('[data-do=begin]'); wait("page === 'play'"); js('G.t = 100; G.kills = 300'); tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'")
+    plays = games.state(me)['plays']; old = saved()['id']
+    tap('[data-do=again]'); wait("page === 'ask'"); tap('[data-do=yes]'); wait("page === 'play' && G.t < 3"); time.sleep(.4)
+    assert games.state(me)['plays'] == plays + 1 and saved()['id'] != old
+    step('다른 기기')
+
+    # ---- 연결이 끊김: 하던 판과 결과를 이 기기에 두었다가, 다시 닿으면 한 번만 올림
+    cdp('Network.enable', {})
+    net = lambda off: cdp('Network.emulateNetworkConditions', {'offline': off, 'latency': 0, 'downloadThroughput': -1, 'uploadThroughput': -1})
+    st = games.state(me)
+    net(True)
+    js("G.t = 120; G.kills = 400; G.life = 0; G.hp = 1; G.inv = 0; G.pend = 0;" + SWARM)
+    wait("page === 'over' && document.getElementById('gain').textContent.includes('닿지')")
+    want, n = js("return [score(false), store.get('unsent').length]")
+    assert n == 1 and games.state(me)['plays'] == st['plays']
+    tap('[data-do=home]'); wait("page === 'home'")
+    net(False)
+    js("seenAt = -1e6; window.appTabHidden()"); time.sleep(.1); js("window.dispatchEvent(new Event('online'))")
+    wait("store.get('unsent').length === 0"); time.sleep(.2)
+    now = games.state(me)
+    assert now['plays'] == st['plays'] + 1 and now['gold'] > st['gold'] and now['run'] is None, now
+    with storage._db() as c:
+        assert c.execute('SELECT score FROM seogo_scores ORDER BY id DESC LIMIT 1').fetchone()[0] == want
+    # 끊긴 채 멈춘 판: 이 기기의 사본이 더 새것이면 그것으로 이어서
+    tap('[data-do=begin]'); wait("page === 'play'"); time.sleep(.3)
+    net(True); js('G.t = 250; G.ev = 21; G.lv = 17'); tap('#pause'); wait("page === 'pause'"); time.sleep(.2); net(False)
+    assert saved()['data']['lv'] == 1
+    open_game()
+    assert '레벨 17, 새벽까지 5:' in text('.go') and saved()['data']['lv'] == 17, (text('.go'), saved()['data']['lv'])
+    step('연결이 끊겼을 때')
+
+    # ---- 앱: 탭을 옮기면 멈추고 저장, 뒤로가기는 멈춤 → 저장하고 처음 화면 → 게임 목록(앱이 처리)
+    tap('[data-do=resume]'); wait("page === 'play'")
+    js('window.appTabHidden()'); assert js("return page === 'pause' && window.appGesture(1, 1) === ''")
+    tap('[data-do=go]'); wait("page === 'play'")
+    assert js('return window.ledgerBack()') is True and js('return page') == 'pause'
+    assert js('return window.ledgerBack()') is True and js('return page') == 'home'
+    tap('[data-do=book]'); assert js('return page') == 'book' and js("return document.querySelectorAll('.book .combo li').length") == 10
+    assert js('return window.ledgerBack()') is True and js('return window.ledgerBack()') is False
+    as_app(); open_game()
+    assert js("return document.getElementById('site-top').offsetHeight") == 0 and text('.to-list') == '‹ 게임'
+    step('앱')
+
+
+def look():
+    # ---- 화면 크기마다: 가로로 넘치지 않고, 꼭 눌러야 할 단추가 화면 안에 있음.
+    #      처음 화면은 가장 길 때로: 하던 판과 키운 힘이 있고, 순위에 넷과 지난주 1등이 있고, 나는 꼴찌
+    device(phone=True); as_app()
+    end = {'secs': 600, 'kills': 9000, 'level': 40, 'bosses': 3, 'win': True, 'gold': 300, 'ranked': True}
+    for uid in ('papa1', 'kid01'):
+        games.finish(accounts.user_for_token(common.member_login(login_id=uid, features=['yeye', 'games']))['id'], f'run-{uid}', end)
+    games.finish(mom, 'run-mom-0', end)
+    with storage._db() as c, c:
+        c.execute("UPDATE seogo_scores SET created_at = datetime(created_at, '-7 days') WHERE run_id = 'run-mom-0'")
+    games.finish(me, 'run-look-1', {**end, 'secs': 100, 'kills': 100, 'win': False}); games.buy(me, 'hp', 0)
+    LOOK = {'home': "held = { id: 'run-look-2', seq: 1, data: pack() }; home()", 'level': "begin(); G.pend = 1", 'pause': "begin(); for (const k of ['orbit', 'lamp', 'cat', 'mail']) arm(k); pause()",
+            'over': "begin(); G.dmg = {quill: 9, orbit: 8, lamp: 7, cat: 6, mail: 5}; finish(false, true)", 'shop': 'shop()', 'book': 'book()'}
+    for query in ('', '?web'):      # 앱, 브라우저(위쪽 바가 있음)
+        open_game(query)
+        assert js("return document.querySelectorAll('.rank li').length") >= 3 and '지난주 1등' in text('.rank')
+        for w, h in ((360, 640), (390, 844), (844, 390), (820, 1180), (1280, 800)):
+            d.set_window_size(w, h); wait(f'innerWidth === {w} && innerHeight === {h} && view.w > 0')
+            for name, go in LOOK.items():
+                js(go); wait(f"page === '{name}'"); time.sleep(.03)
+                over, low = js("""const main = ov.querySelector('.btn.main, .card'), r = main && main.getBoundingClientRect();
+                    return [Math.max(document.documentElement.scrollWidth - innerWidth, ov.scrollWidth - ov.clientWidth), r ? Math.round(r.bottom - innerHeight) : 0]""")
+                assert over <= 0 and low <= 0, (w, h, query, name, over, low)
+                if name == 'home':      # 뒤에서 도는 판의 주인공이 제목과 단추 사이에 보임
+                    gap = js("const at = s => ov.querySelector(s).getBoundingClientRect(); return (at('.title').bottom + at('.go').top) / 2 - (.5 - view.lift / view.h) * stage.clientHeight")
+                    assert abs(gap) < 2, (w, h, query, gap)
+    step('화면 크기')
+
+    # ---- PC: 방향키·W A S D, Esc·P로 멈춤, 숫자로 고르기, R로 다시 뽑기, 창을 벗어나면 멈춤
+    device(phone=False)
+    open_game('?web'); js('held = null; begin()')
+    assert text('#hint').startswith('방향키나 W A S D로')
+    key = lambda k, sec: (ActionChains(d).key_down(k).perform(), time.sleep(sec), ActionChains(d).key_up(k).perform())
+    x, y = js('return [G.x, G.y]'); key('d', .35); key(Keys.ARROW_UP, .35); a = js('return [G.x, G.y]')
+    assert a[0] > x + 20 and a[1] < y - 20, (x, y, a)
+    ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert js('return page') == 'pause'
+    ActionChains(d).send_keys('p').perform(); assert js('return page') == 'play'
+    js('G.pend = 1'); wait("page === 'level'"); time.sleep(.3)
+    ActionChains(d).send_keys('r').perform(); assert js('return G.roll') == 1
+    time.sleep(.3); ActionChains(d).send_keys('2').perform(); assert js('return page') == 'play'
+    js("window.dispatchEvent(new Event('blur'))"); assert js('return page') == 'pause'
+    step('키보드')
+
+    # ---- 진화한 무기를 다섯씩 들고 적과 보스를 한 화면에 그려도 오류가 없고 모두 적을 맞힘. 적 300마리 속도 재기가 끝남
+    js("""go(); G.inv = 1e9; G.need = 1e9; window.hold = list => { G.w = []; G.dmg = {}; for (const k of list) { arm(k); Object.assign(G.w[G.w.length - 1], { l: 5, e: true }); } };
+        for (const k in MOB) if (!MOB[k].boss) for (let i = 0; i < 4; i++) spawn(k); wake('candle'); G.boss.y = G.y - 200;""")
+    for five in ('0, 5', '5, 10'):
+        js(f'hold(WK.slice({five}))')
+        wait("(G.mode === 'level' && choose(0), G.w.every(w => G.dmg[w.k]))", 12)      # 골렘의 상자를 주우면 하나 고르고 이어서
+    assert painted() > 200, painted()
+    js('home(); bench()'); wait("page === 'over'", 40)
+    fps = text('.sum'); assert '평균' in fps and 'fps' in fps, fps
+    step('속도 재기: ' + fps)
+
+    # ---- 그래픽 장치를 잃으면 멈췄다가 되돌려 받는 대로 이어 가고, 보고 있는데도 안 돌아오면 2D 캔버스로 다시 열려 하던 판을 이어서
+    js('begin(); G.inv = 1e9')
+    if js('return !!gl'):
+        js("window.kit = gl.getExtension('WEBGL_lose_context'); kit.loseContext()"); wait('!ATLAS')
+        t = js('return G.t'); time.sleep(.3); assert js('return G.t') == t
+        js('kit.restoreContext()'); wait(f'ATLAS && G.t > {t}'); assert painted() > 100
+        js('kit.loseContext()'); time.sleep(4); assert js('return !!gl')
+    else:
+        js("sessionStorage.setItem('seogo-flat', '1'); location.reload()")
+    wait("typeof gl !== 'undefined' && gl === null && page === 'home' && ready", 10)
+    assert '이어서 하기' in text('.go')
+    tap('[data-do=resume]') if js("return matchMedia('(pointer: coarse)').matches") else js("document.querySelector('[data-do=resume]').click()")
+    wait("page === 'play'"); assert painted() > 100, painted()
+    js('home()'); step('그래픽 장치를 잃었을 때')
+
+
+try:
+    for part in sys.argv[1:] or ('play', 'look'):
+        {'play': play, 'look': look}[part]()
+    # 끊어 본 연결과, 아직 누르지 않은 화면의 진동 안내 말고는 오류가 없음
+    log = [m for m in d.get_log('browser') if m['level'] == 'SEVERE' and not any(w in m['message'] for w in ('ERR_INTERNET_DISCONNECTED', 'vibrate'))]
+    assert not log, log[:3]
+    print('OK e2e_seogo')
+finally:
+    d.quit()
+    srv.shutdown()
