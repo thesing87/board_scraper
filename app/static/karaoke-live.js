@@ -200,11 +200,24 @@
     const PIANO_CENTS = { 42: -4.4, 45: -3.3, 48: -4.7, 51: -2.2, 54: -3.1, 57: 0.7, 60: 0.2, 63: 1.9, 66: -2.2, 69: 2.4, 72: 6.1, 75: 3.4, 78: 5.5, 81: 7.7, 84: 9 };
     const TONE_SEC = 2, TONE_FADE = 0.45, TONE_GUARD = 0.4;   // 울리는 길이(끝은 서서히 작게) · 끝난 뒤에도 이만큼은 내 노래로 안 셈 (방 울림·마이크 늦음)
     function pianoNote(m) {
-        const key = Math.round(m / 3) * 3;
+        const key = Math.max(42, Math.min(84, Math.round(m / 3) * 3));
         return { key, rate: Math.pow(2, (m - key) / 12 - PIANO_CENTS[key] / 1200) };
     }
+    // 녹음 하나 받아 풀기 (한 번 받은 것은 기억, 실패하면 다음에 다시). long: 노래 듣기의 기준음용 (길게 울리는 것, piano/long/)
+    const piano = {};
+    function loadPiano(key, long) {
+        const url = `/piano/${long ? 'long/' : ''}${key}.mp3`;
+        if (!piano[url]) {
+            const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+            piano[url] = fetch(url)
+                .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+                .then(b => new Promise((ok, no) => new OAC(1, 1, 44100).decodeAudioData(b, ok, no)));
+            piano[url].catch(() => { delete piano[url]; });
+        }
+        return piano[url];
+    }
 
-    const api = { LivePitch, BestNote, pianoNote, TONE_SEC, TONE_GUARD, RATE, HOP, N, LO, HI };
+    const api = { LivePitch, BestNote, pianoNote, loadPiano, TONE_SEC, TONE_GUARD, RATE, HOP, N, LO, HI };
     if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
     root.KaraokeLive = api;
     if (typeof document === 'undefined' || !document.getElementById('prac-view')) return;
@@ -505,18 +518,6 @@
         draw();
     }
     function resetScore() { pr.sung = 0; pr.hit = 0; pr.wob = []; pr.lastWob = null; pr.ui = ''; render(NaN); }
-    // 녹음 하나 받아 풀기 (한 번 받은 것은 기억, 실패하면 다음에 다시)
-    const piano = {};
-    function loadPiano(key) {
-        if (!piano[key]) {
-            const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-            piano[key] = fetch(`/piano/${key}.mp3`)
-                .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
-                .then(b => new Promise((ok, no) => new OAC(1, 1, 44100).decodeAudioData(b, ok, no)));
-            piano[key].catch(() => { delete piano[key]; });
-        }
-        return piano[key];
-    }
     // 소리는 마이크용(16kHz)과 따로 연 기기 원래 음질로 냄. 누른 그 순간에 열어야 소리가 나는 브라우저가 있어 받기 전에 엶
     async function playTone() {
         const seq = ++pr.toneSeq, m = pr.target, note = pianoNote(m);

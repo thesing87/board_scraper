@@ -1088,8 +1088,9 @@
 
     // ---- 귀로 확인 (듣기 화면): 느리게 듣기(음 높이는 그대로) · 지금 소절만 되풀이 · 기준음(길게 낸 음마다 그 음의 정확한 소리를 같이).
     //      소절·기준음은 음정이 있는 곡만. 다른 화면으로 가면 모두 꺼짐 (단추가 안 보이는 곳에서 느리게 나오거나 되풀이되지 않게)
-    //      loop: 되풀이할 곳 [시작, 끝] (곡 안 초) · song: 그 곡 · osc·gain: 울리는 중인 기준음 · m·v: 지금 울리는 음과 크기
-    const ear = { rate: 1, loop: null, song: null, tone: false, osc: null, gain: null, m: null, v: 0 };
+    //      loop: 되풀이할 곳 [시작, 끝] (곡 안 초) · song: 그 곡 · on: 기준음을 내는 중 · src·gain: 울리는 피아노 음 하나 · m·v: 그 음과 크기
+    //      bar·e·at: 마지막으로 친 막대·그때그때 곡 자리·친 때(ctx 초) · hits: 친 횟수(시험용) · bufs: 받아 둔 피아노 녹음 (ts: 그 음정으로 받음)
+    const ear = { rate: 1, loop: null, song: null, tone: false, on: false, src: null, gain: null, m: null, v: 0, bar: null, e: 0, at: 0, hits: 0, bufs: {}, ts: null };
     const hz = m => 440 * 2 ** ((m - 69) / 12);
     function renderEar() {
         $('t-rate').textContent = `${ear.rate}배속`;
@@ -1124,40 +1125,76 @@
         renderEar(); updateProgress();
     });
     $('t-tone').addEventListener('click', () => { ear.tone = !ear.tone; renderEar(); syncTone(); });
-    // 기준음: 재생 중 길게 낸 음에서만. 배음을 넣은 소리 (삼각파는 휴대폰 스피커에서 낮은 음이 10dB쯤 작게 들림)
+    // 기준음: 재생 중 길게 낸 음에서만, 그 음이 시작될 때 피아노를 한 번 침 (음정 연습과 같은 녹음, karaoke-live.js의 pianoNote).
+    //   진짜 피아노는 1초면 20dB쯤 작아져 노래에 묻히므로 천천히 작아지게 고친 녹음(piano/long/, 6초)을 씀. 음이 그보다 길면(느리게 들을 때) 다시 침
+    const TONE_VOL = 0.8, TONE_LONG = 5.5;
     function syncTone() {
         const g = cur();
         if (!ear.tone || !g || !pit.ts || st.view !== 'session' || audio.paused || document.visibilityState !== 'visible') { toneStop(); return; }
-        if (!ear.osc && !toneStart()) return;
-        const ctx = vol.ctx, t = ctx.currentTime;
+        if (!ear.on && !toneStart()) return;
+        const ctx = vol.ctx, t = ctx.currentTime, live = audio.readyState > 2 && !audio.seeking;
+        if (ear.ts !== pit.ts) {   // 새 곡: 나올 음을 미리 받음
+            ear.ts = pit.ts; ear.bar = null;
+            for (const m of new Set(pit.bars.filter(x => x.long).map(x => x.m))) pianoBuf(KaraokeLive.pianoNote(m).key);
+        }
         // 스피커(특히 블루투스)로 나가기까지 걸리는 만큼 앞의 음을 냄. 녹음도 같은 ctx로 나가면(소리 키움) 똑같이 늦으므로 그대로
-        const b = audio.readyState > 2 && !audio.seeking ? barAt(nowE(g) + (vol.gain ? 0 : (ctx.outputLatency || 0) * ear.rate)) : null;
-        const m = b && b.long ? b.m : null, v = m == null || vol.muted ? 0 : 0.25 * Math.min(1, vol.level / 100);
-        if (m === ear.m && v === ear.v) return;
-        if (m != null) { if (ear.v) ear.osc.frequency.setTargetAtTime(hz(m), t, 0.004); else ear.osc.frequency.setValueAtTime(hz(m), t); }
-        ear.gain.gain.cancelScheduledValues(t);
-        ear.gain.gain.setTargetAtTime(v, t, 0.02);
-        ear.m = m; ear.v = v;
+        const e = nowE(g) + (vol.gain ? 0 : (ctx.outputLatency || 0) * ear.rate);
+        if (!live || e < ear.e - 0.15 || e > ear.e + 0.5) ear.bar = null;   // 옮겼거나 되풀이로 돌아감: 같은 음이라도 새로 침
+        let b = live ? barAt(e) : null;
+        // 늦는 시간이 조금씩 흔들려 막대 경계를 되넘어가도 앞 음을 또 치지 않게
+        if (b && ear.bar && b !== ear.bar && b.t0 < ear.bar.t0) b = ear.bar;
+        ear.e = e;
+        const v = vol.muted ? 0 : TONE_VOL * Math.min(1, vol.level / 100);
+        if (!b || !b.long || !v) { toneDamp(); if (!v) ear.bar = null; return; }
+        if (b === ear.bar && t - ear.at < TONE_LONG) {
+            if (ear.gain && v !== ear.v) { ear.gain.gain.setTargetAtTime(v, t, 0.02); ear.v = v; }
+            return;
+        }
+        const note = KaraokeLive.pianoNote(b.m), buf = pianoBuf(note.key);
+        if (buf === undefined) { toneDamp(); return; }   // 아직 받는 중: 다 받으면 그때부터
+        toneDamp();
+        const gain = ctx.createGain(); let src;
+        if (buf) { src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = note.rate; gain.gain.value = v; }
+        else {   // 녹음을 못 받으면 전자음 (배음을 넣은 소리: 삼각파는 휴대폰 스피커에서 낮은 음이 10dB쯤 작게 들림)
+            src = ctx.createOscillator(); src.frequency.value = hz(b.m);
+            src.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(8), Float32Array.of(0, 1, 0.6, 0.45, 0.3, 0.2, 0.12, 0.07)));
+            gain.gain.setValueAtTime(0, t); gain.gain.setTargetAtTime(v * 0.3, t, 0.02);
+        }
+        src.connect(gain); gain.connect(ctx.destination); src.onended = () => gain.disconnect();
+        src.start();
+        Object.assign(ear, { src, gain, m: b.m, v, bar: b, at: t, hits: ear.hits + 1 });
+    }
+    // 받아 둔 녹음 · undefined 받는 중 · null 못 받음 (10초 뒤에 다시 받아 봄)
+    function pianoBuf(key) {
+        const b = ear.bufs[key] || (ear.bufs[key] = { buf: undefined, busy: false, again: 0 });
+        if (!b.buf && !b.busy && performance.now() >= b.again) {
+            b.busy = true;
+            KaraokeLive.loadPiano(key, true).then(x => { b.buf = x; }, () => { b.buf = null; b.again = performance.now() + 10000; }).then(() => { b.busy = false; });
+        }
+        return b.buf;
+    }
+    // 울리는 음을 건반에서 손을 뗀 것처럼 멈춤
+    function toneDamp() {
+        if (!ear.src) return;
+        const { src, gain } = ear, t = vol.ctx.currentTime;
+        gain.gain.cancelScheduledValues(t); gain.gain.setTargetAtTime(0, t, 0.05);
+        src.stop(t + 0.35);
+        Object.assign(ear, { src: null, gain: null, m: null, v: 0 });
     }
     function toneStart() {
         try {
-            const ctx = audioCtx(), osc = ctx.createOscillator(), gain = ctx.createGain();
+            const ctx = audioCtx();
             if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-            osc.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(8), Float32Array.of(0, 1, 0.6, 0.45, 0.3, 0.2, 0.12, 0.07)));
-            gain.gain.value = 0;
-            osc.connect(gain); gain.connect(ctx.destination); osc.start();
-            Object.assign(ear, { osc, gain, m: null, v: 0 });
+            Object.assign(ear, { on: true, bar: null, ts: null });
             return true;
         } catch (e) { ear.tone = false; renderEar(); return false; }   // Web Audio를 못 쓰는 기기
     }
     function toneStop() {
-        if (!ear.osc) return;
-        const { osc, gain } = ear, ctx = vol.ctx, t = ctx.currentTime;
-        Object.assign(ear, { osc: null, gain: null, m: null, v: 0 });
-        gain.gain.cancelScheduledValues(t); gain.gain.setTargetAtTime(0, t, 0.02);   // 툭 끊기지 않게
-        osc.stop(t + 0.15);
-        const idle = () => !ear.osc && !vol.gain;
-        osc.onended = () => { gain.disconnect(); if (idle()) ctx.suspend().then(() => { if (!idle()) ctx.resume(); }).catch(() => {}); };   // 안 쓰는 동안 쉬게 (배터리). 쉬러 가는 사이 다시 쓰면 깨움
+        if (!ear.on) return;
+        toneDamp();
+        Object.assign(ear, { on: false, bar: null });
+        const ctx = vol.ctx, idle = () => !ear.on && !vol.gain;
+        setTimeout(() => { if (idle()) ctx.suspend().then(() => { if (!idle()) ctx.resume(); }).catch(() => {}); }, 500);   // 안 쓰는 동안 쉬게 (배터리). 쉬러 가는 사이 다시 쓰면 깨움
     }
     document.addEventListener('visibilitychange', syncTone);
     // 밝은·어두운 화면이 바뀌면 그래프도 바로 (위쪽 단추 · 휴대폰 설정)
@@ -1168,7 +1205,7 @@
         const g = cur(), e = g ? nowE(g) : 0, on = !!pit.ts && !!g, v = on ? viewAt(viewOf(), e) : null;
         return { on, e, span: pspan, now: on ? nowText(barAt(e)) : '', lo: v && v.lo, hi: v && v.hi, bars: pit.ts ? pit.bars.length : 0, share: pit.share,
             off: pit.off.map(b => [b.t0, noteName(b.m), b.c]), named: Object.values(pit.tags).map(t => t.filter(Boolean).length), phrases: pit.phrases,
-            rate: ear.rate, loop: ear.loop, tone: ear.osc ? { m: ear.m, v: ear.v, state: vol.ctx.state } : null };
+            rate: ear.rate, loop: ear.loop, tone: ear.on ? { m: ear.m, v: ear.v, state: vol.ctx.state, hits: ear.hits, piano: !!ear.src && !!ear.src.buffer } : null };
     };
     // ---- 목록 아래 작은 재생 줄: 목록 화면이고 듣던 녹음(st.s)이 있으면. 재생·이전·다음은 듣기 화면 단추와 같고, 곡 이름을 누르면 듣기 화면으로
     function renderDock() {
