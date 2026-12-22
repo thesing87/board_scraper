@@ -227,6 +227,8 @@ try:
         assert len(on) > 30 and all(x[1] == melody[int(x[0])] and x[2] > .1 for x in on), [x for x in on if x[1] != melody[int(x[0])] or x[2] <= .1][:5]
         assert rest and all(x[1] is None and not x[2] for x in rest), rest[:5]
     click('t-tone'); check_tone()
+    assert P()['tone']['piano'] or P()['tone']['m'] is None   # 전자음이 아니라 피아노 녹음
+    h = P()['tone']['hits']; time.sleep(3); assert 2 <= P()['tone']['hits'] - h <= 4, P()['tone']   # 음마다 한 번씩만 침 (1초에 한 음)
     click('p-play'); time.sleep(.3); assert P()['tone'] is None
     soon = d.execute_async_script("const done = arguments[0], a = document.getElementById('audio'); a.currentTime = 7.1; a.play(); setTimeout(() => done(window.karaokePitch()), 350)")
     assert soon['tone'] and soon['tone']['m'] == 67, soon
