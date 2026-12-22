@@ -19,6 +19,7 @@
 // - 화면(#practice): 지금 내 음(음 이름·센트·최근 10초 선) / 목표 음 맞추기(건반에서 고른 음과 비교, 낸 시간·맞은 비율·흔들림)
 //   · 최고음(두 칸 모두): 이번 연습 최고(화면에 들어올 때마다 새로) · 내 최고 기록(localStorage karaokePrBest, 기기마다 따로, 지우기 단추)
 //     0.3초 넘게 반음 하나 안에서 낸 음만 셈 (BestNote: 잠깐 튄 소리·목표 음 들려주는 소리는 안 셈). 그래프에 내 최고 기록 점선
+//   · 목표 음 들려주는 소리: 그랜드 피아노 녹음 2초 (piano/, 못 받으면 전자음). 울리는 동안과 그 뒤 0.4초는 내 노래로 안 셈
 //   마이크는 이 화면에 있는 동안만 (다른 화면·앱을 내리면 끔). 녹음·저장은 안 함
 // - 앱(1.66부터)에서는 웹뷰 마이크 대신 앱의 마이크(LedgerApp.practiceStart/Read/Stop, 같은 계산의 자바 LivePitch):
 //   웹뷰가 마이크를 열면 휴대폰이 통화 모드가 되어 블루투스 이어폰 소리가 먹먹해졌음
@@ -192,7 +193,18 @@
             reset() { run.length = 0; }
         };
     }
-    const api = { LivePitch, BestNote, RATE, HOP, N };
+    // ==========================================
+    // 목표 음 들려주기: 그랜드 피아노 녹음 (piano/, 만든 사람·사용 조건은 그 폴더의 README.txt)
+    // ==========================================
+    // 단3도마다 하나씩 있는 녹음의 원래 조율(그 음에서 벗어난 센트). 사이 음은 가까운 녹음을 빠르거나 느리게 틀어서 냄
+    const PIANO_CENTS = { 42: -4.4, 45: -3.3, 48: -4.7, 51: -2.2, 54: -3.1, 57: 0.7, 60: 0.2, 63: 1.9, 66: -2.2, 69: 2.4, 72: 6.1, 75: 3.4, 78: 5.5, 81: 7.7, 84: 9 };
+    const TONE_SEC = 2, TONE_FADE = 0.45, TONE_GUARD = 0.4;   // 울리는 길이(끝은 서서히 작게) · 끝난 뒤에도 이만큼은 내 노래로 안 셈 (방 울림·마이크 늦음)
+    function pianoNote(m) {
+        const key = Math.round(m / 3) * 3;
+        return { key, rate: Math.pow(2, (m - key) / 12 - PIANO_CENTS[key] / 1200) };
+    }
+
+    const api = { LivePitch, BestNote, pianoNote, TONE_SEC, TONE_GUARD, RATE, HOP, N, LO, HI };
     if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
     root.KaraokeLive = api;
     if (typeof document === 'undefined' || !document.getElementById('prac-view')) return;
@@ -211,7 +223,7 @@
     const pr = {
         open: false, mode: store('karaokePrMode') === 'target' ? 'target' : 'free',
         target: Math.min(HI, Math.max(LO, +store('karaokePrTarget') || 57)),
-        ctx: null, stream: null, an: null, buf: null, native: false, waitPerm: false, lastTry: 0, x16: new Float32Array(N), timer: null, starting: false,
+        ctx: null, toneCtx: null, tone: null, toneSeq: 0, stream: null, an: null, buf: null, native: false, waitPerm: false, lastTry: 0, x16: new Float32Array(N), timer: null, starting: false,
         tracker: LivePitch({ gate: true }), hist: new Float32Array(SPAN).fill(NaN), lo: 55, hi: 72,
         sung: 0, hit: 0, wob: [], toneUntil: 0, ui: '',
         bestT: BestNote(), best: NaN, rec: loadRec(), recOpen: NaN, newRec: false, bestUi: ''
@@ -288,6 +300,8 @@
         try { if (pr.src) pr.src.disconnect(); if (pr.an) pr.an.disconnect(); if (pr.mute) pr.mute.disconnect(); } catch (e) { /* 이미 끊김 */ }
         pr.stream = pr.an = pr.src = pr.mute = null;
         if (pr.ctx) { pr.ctx.close().catch(() => {}); pr.ctx = null; }
+        pr.toneSeq++; pr.tone = null;
+        if (pr.toneCtx) { pr.toneCtx.close().catch(() => {}); pr.toneCtx = null; }
     }
     function showGo(on) { $('pr-go-wrap').hidden = !on; }
 
@@ -480,6 +494,7 @@
         $('pr-thz').textContent = `${Math.round(hz(pr.target))}Hz`;
         $('pr-oct-dn').disabled = pr.target - 12 < LO;
         $('pr-oct-up').disabled = pr.target + 12 > HI;
+        for (let m = base; m <= base + 12; m += 3) if (PIANO_CENTS[m] !== undefined) loadPiano(m).catch(() => {});   // 이 옥타브 소리를 미리 받아 누르면 바로 나게
     }
     function setTarget(m, play) {
         pr.target = Math.min(HI, Math.max(LO, m));
@@ -490,21 +505,50 @@
         draw();
     }
     function resetScore() { pr.sung = 0; pr.hit = 0; pr.wob = []; pr.lastWob = null; pr.ui = ''; render(NaN); }
-    function playTone() {
-        const ctx = audioCtx();
+    // 녹음 하나 받아 풀기 (한 번 받은 것은 기억, 실패하면 다음에 다시)
+    const piano = {};
+    function loadPiano(key) {
+        if (!piano[key]) {
+            const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+            piano[key] = fetch(`/piano/${key}.mp3`)
+                .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+                .then(b => new Promise((ok, no) => new OAC(1, 1, 44100).decodeAudioData(b, ok, no)));
+            piano[key].catch(() => { delete piano[key]; });
+        }
+        return piano[key];
+    }
+    // 소리는 마이크용(16kHz)과 따로 연 기기 원래 음질로 냄. 누른 그 순간에 열어야 소리가 나는 브라우저가 있어 받기 전에 엶
+    async function playTone() {
+        const seq = ++pr.toneSeq, m = pr.target, note = pianoNote(m);
+        if (!pr.toneCtx) pr.toneCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const ctx = pr.toneCtx;
         if (ctx.state !== 'running') ctx.resume().catch(() => {});
-        const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
-        o.type = 'triangle'; o.frequency.value = hz(pr.target);
-        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.3, t + 0.03);
-        g.gain.setValueAtTime(0.3, t + 0.9); g.gain.linearRampToValueAtTime(0, t + 1.2);
-        o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 1.25);
-        pr.toneUntil = performance.now() + 1500;   // 들려주는 소리를 내 노래로 세지 않게
+        let buf = null;
+        try { buf = await loadPiano(note.key); } catch (e) { /* 못 받으면 아래 전자음으로 */ }
+        if (seq !== pr.toneSeq || !pr.open) return;   // 그사이 다른 음을 눌렀거나 화면을 나감
+        const t = ctx.currentTime, g = ctx.createGain();
+        if (pr.tone) { pr.tone.gain.cancelScheduledValues(t); pr.tone.gain.setTargetAtTime(0, t, 0.02); }   // 앞 음은 바로 줄임 (겹쳐 울리지 않게)
+        let src;
+        if (buf) {
+            src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = note.rate;
+            g.gain.setValueAtTime(1, t);
+            g.gain.setValueAtTime(1, t + TONE_SEC - TONE_FADE);
+        } else {
+            src = ctx.createOscillator(); src.type = 'triangle'; src.frequency.value = hz(m);
+            g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.3, t + 0.03);
+            g.gain.setValueAtTime(0.3, t + TONE_SEC - TONE_FADE);
+        }
+        g.gain.linearRampToValueAtTime(0, t + TONE_SEC);
+        src.connect(g); g.connect(ctx.destination); src.start(t); src.stop(t + TONE_SEC + 0.05);
+        pr.tone = g;
+        pr.toneUntil = performance.now() + (TONE_SEC + TONE_GUARD + (ctx.outputLatency || 0)) * 1000;   // 들려주는 소리를 내 노래로 세지 않게 (블루투스는 늦게 들림)
     }
     function setMode(mode) {
         pr.mode = mode; store('karaokePrMode', mode);
         for (const b of $('pr-mode').children) b.classList.toggle('on', b.dataset.m === mode);
         $('pr-keys').hidden = mode !== 'target';
         $('pr-score').hidden = mode !== 'target';
+        $('pr-credit').hidden = mode !== 'target';
         $('pr-wt').textContent = mode === 'target' ? `최근 10초 · 초록 띠 = 목표 ±${OK}센트` : '최근 10초';
         if (mode === 'target') renderKeys();
         resetScore();

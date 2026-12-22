@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>음정 연습 피아노음 시안</title>
+<meta name="claude:search" content="음정 연습에서 들려줄 피아노음을 건반을 눌러 들어 보고 고르는 시안 페이지예요. 실제 피아노 녹음 짧게와 길게, 코드로 만든 피아노음, 지금 전자음을 같은 음으로 비교해요. 검은 피아노 위 건반과 그 아래 소리 목록이 있어요. Piano tone comparison, sound picker.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161313);--ink:light-dark(#1a1414,#f5efec);--mute:light-dark(#655a58,#b7a9a5);--line:light-dark(#e2dad7,#3a3130);--felt:#a3152b;--feltink:light-dark(#a3152b,#ff8e9c);--sel:light-dark(#fbeff0,#2d1a1d);--bar:light-dark(#1a1414,#efe6e2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;overflow-x:clip;word-break:keep-all}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button:focus-visible{outline:3px solid #ff8e9c;outline-offset:2px}
+header{background:linear-gradient(#0c0a0a,#231d1c);color:#fff}
+.in{max-width:760px;margin:0 auto;padding-inline:16px}
+h1{font-size:clamp(26px,7vw,38px);line-height:1.15;font-weight:800;margin:0;padding-top:26px;letter-spacing:-.5px}
+header p{margin:8px 0 18px;color:#d8cecb}
+.ctl{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:12px}
+.ctl button{height:44px;min-width:44px;border:1px solid #5b504d;border-radius:10px;background:#2e2725;color:#fff;padding:0 14px}
+.ctl button:disabled{opacity:.35;cursor:default}
+.ctl b{font-size:22px;font-variant-numeric:tabular-nums}.ctl b small{font-size:14px;font-weight:400;color:#d8cecb;margin-left:6px}
+.kb{position:relative;display:flex;height:clamp(170px,44vw,230px);border-top:7px solid var(--felt);background:#0c0a0a;padding:0 2px}
+.kb button{padding:0;border:0}
+.kb .w{flex:1;margin:0 1px;border-radius:0 0 7px 7px;background:linear-gradient(#e9e4e1,#fff 12%,#fff 90%,#dcd5d2);color:#655a58;display:flex;align-items:flex-end;justify-content:center;padding-bottom:12px;font-size:15px;font-weight:500}
+.kb .w.on{background:linear-gradient(#eab9c0,#f9dfe2 14%,#f9dfe2);color:var(--felt);font-weight:800}
+.kb .b{position:absolute;top:0;width:8.6%;height:60%;transform:translateX(-50%);z-index:1;border-radius:0 0 5px 5px;background:linear-gradient(90deg,#000,#3a3230 18%,#1c1716 80%,#000);box-shadow:0 5px 4px #0006}
+.kb .b.on{background:var(--felt)}
+.kb button:disabled{opacity:.3;cursor:default}
+main{padding-block:24px 40px}
+h2{font-size:20px;margin:0 0 4px}main>p{margin:0 0 14px;color:var(--mute)}
+#opts{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+#opts li{border-bottom:1px solid var(--line)}
+#opts button{display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 14px;width:100%;text-align:left;background:none;border:0;padding:16px 10px 18px;border-radius:0}
+#opts button[aria-pressed=true]{background:var(--sel)}
+.ic{width:44px;height:44px;border-radius:50%;border:2px solid var(--ink);display:grid;place-items:center;grid-row:span 3}
+.ic svg{width:18px;fill:currentColor;margin-left:3px}
+[aria-pressed=true] .ic{background:var(--felt);border-color:var(--felt);color:#fff}
+.nm{font-weight:700;font-size:17px}.nm em{font-style:normal;font-size:13px;font-weight:700;color:var(--feltink);margin-left:8px}
+.ds{color:var(--mute);font-size:15px}
+.tm{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);margin-top:6px}
+.tr{flex:1;height:8px;border-radius:4px;background:var(--line);overflow:hidden}.tr i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--bar) 25%,color-mix(in srgb,var(--bar) 25%,transparent))}
+.tm span:last-child{width:64px;text-align:right;font-variant-numeric:tabular-nums}
+#all{width:100%;height:50px;margin-top:18px;border:0;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:700}
+#msg{min-height:24px;margin:8px 0 0;font-size:14px;color:var(--feltink)}
+footer{border-top:1px solid var(--line);padding-block:16px 32px;font-size:13px;color:var(--mute)}footer a{color:inherit}
+</style></head><body>
+<header><div class="in">
+<h1>음정 연습 피아노음</h1>
+<p>건반을 누르면 아래에서 고른 소리로 울려요.</p>
+<div class="ctl"><button id="dn" aria-label="한 옥타브 아래">◀ 낮게</button><b id="nt"></b><button id="up" aria-label="한 옥타브 위">높게 ▶</button></div>
+</div><div class="in"><div class="kb" id="kb" role="group" aria-label="건반"></div></div></header>
+<main class="in">
+<h2>소리 고르기</h2>
+<p>눌러서 같은 음을 바꿔 들어 보세요. 막대는 소리가 울리는 시간이고, 울리는 동안은 내 노래로 세지 않아요.</p>
+<ul id="opts"></ul>
+<button id="all">네 소리 차례로 듣기</button>
+<p id="msg" role="status"></p>
+</main>
+<footer class="in">녹음 소리: Salamander Grand Piano V3, Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. 길이와 크기를 줄이고 음 높이를 맞췄어요.</footer>
+<script>
+// 음정 연습 소리 시안: 녹음 피아노(mp3) · 코드로 만든 피아노 · 지금 전자음
+'use strict';
+(function (root) {
+  const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+  // 코드로 만든 피아노: 조금씩 벌어진 배음(현의 뻣뻣함) + 높은 배음일수록 빨리 줄어듦 + 두 현의 미세한 어긋남 + 해머 소리
+  function synth(m, sr, sec) {
+    const n = Math.floor(sr * sec), x = new Float32Array(n), f0 = hz(m), B = 0.0003 * Math.pow(2, (m - 60) / 7.5);
+    const fix = 1 / Math.sqrt(1 + B);
+    for (let k = 1; k <= 24; k++) {
+      const f = k * f0 * Math.sqrt(1 + B * k * k) * fix;
+      if (f > Math.min(9000, sr * 0.45)) break;
+      const strike = 0.35 + 0.65 * Math.abs(Math.sin(Math.PI * k / 7.3));          // 해머가 치는 자리
+      let a = strike * Math.pow(k, -1.05) * Math.exp(-f / 2600);
+      if (f < 150) a *= f / 150;                                                  // 울림판은 아주 낮은 소리를 덜 냄
+      const slow = 0.9 + 420 / (f + 90), fast = slow * 0.22, ph = k * 1.7;          // 초 (e분의 1로 줄어드는 때)
+      const w1 = 2 * Math.PI * f / sr, w2 = w1 * Math.pow(2, 0.5 / 1200);
+      const da = Math.exp(-1 / (fast * sr)), db = Math.exp(-1 / (slow * sr));
+      let ea = a * 0.62, eb = a * 0.38;
+      for (let i = 0; i < n; i++) { x[i] += ea * Math.sin(w1 * i + ph) + eb * Math.sin(w2 * i + ph); ea *= da; eb *= db; }
+    }
+    let lp = 0, lp2 = 0, seed = 7 + m, e = 0.5;                                    // 해머가 닿는 짧은 '톡'
+    const c = 1 - Math.exp(-2 * Math.PI * 900 / sr), de = Math.exp(-1 / (0.018 * sr));
+    for (let i = 0; i < Math.min(n, sr * 0.12); i++) {
+      seed = (seed * 16807) % 2147483647;
+      lp += c * (seed / 1073741824 - 1 - lp); lp2 += c * (lp - lp2); x[i] += lp2 * e; e *= de;
+    }
+    const at = Math.floor(0.003 * sr); for (let i = 0; i < at; i++) x[i] *= i / at;
+    let s = 0, p = 0; const q = Math.min(n, Math.floor(0.8 * sr));
+    for (let i = 0; i < n; i++) p = Math.max(p, Math.abs(x[i]));
+    for (let i = 0; i < q; i++) s += x[i] * x[i];
+    const g = Math.min(0.13 / Math.sqrt(s / q), 0.95 / p);
+    for (let i = 0; i < n; i++) x[i] *= g;
+    return x;
+  }
+  root.Tones = { hz, synth };
+  if (typeof module !== 'undefined') module.exports = root.Tones;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+{
+const $=i=>document.getElementById(i),{hz,synth}=Tones;
+const PN=['도','도#','레','레#','미','파','파#','솔','솔#','라','라#','시'],LO=43,HI=84;
+// 녹음마다 원래 조율이 조금씩 달라서(센트) 재생 빠르기로 맞춤
+const CENTS={"42":-4.4,"45":-3.3,"48":-4.7,"51":-2.2,"54":-3.1,"57":0.7,"60":0.2,"63":1.9,"66":-2.2,"69":2.4,"72":6.1,"75":3.4,"78":5.5,"81":7.7,"84":9.0};
+const OPTS=[
+ {id:'rec',n:'1. 진짜 피아노, 짧게',tag:'추천',d:'그랜드 피아노 녹음이에요. 바로 따라 부르기 좋아요.',s:2},
+ {id:'long',n:'2. 진짜 피아노, 길게',d:'같은 녹음이 더 오래 울려요. 대신 내 노래를 세는 것도 그만큼 늦게 시작해요.',s:4},
+ {id:'syn',n:'3. 코드로 만든 피아노음',d:'녹음 파일 없이 계산으로 흉내 낸 소리예요.',s:2},
+ {id:'old',n:'지금 소리',d:'지금 앱에서 나는 전자음이에요.',s:1.2}];
+let ctx,cur=[],m=60,base=60,pick='rec',run=0;const bufs={},syn={};
+const name=k=>PN[k%12]+(Math.floor(k/12)-1);
+const ac=()=>{ctx=ctx||new(window.AudioContext||window.webkitAudioContext)();if(ctx.state!=='running')ctx.resume();return ctx};
+const load=k=>bufs[k]=bufs[k]||fetch('../app/static/piano/'+k+'.mp3').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>ac().decodeAudioData(b)).catch(e=>{delete bufs[k];throw e});
+function hush(){const t=ac().currentTime;for(const g of cur){g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(0,t,.02)}cur=[]}
+async function play(id){
+ const c=ac(),my=++run,o=OPTS.find(q=>q.id===id),k=m;hush();$('msg').textContent='';
+ let src;
+ if(id==='old'){src=c.createOscillator();src.type='triangle';src.frequency.value=hz(k)}
+ else{src=c.createBufferSource();
+  if(id==='syn'){if(!syn[k]){const x=synth(k,c.sampleRate,2);syn[k]=c.createBuffer(1,x.length,c.sampleRate);syn[k].getChannelData(0).set(x)}src.buffer=syn[k]}
+  else{const s=Math.round(k/3)*3;try{src.buffer=await load(s)}catch(e){$('msg').textContent='녹음 소리를 불러오지 못했어요. 다시 눌러 주세요.';return}
+   if(my!==run)return;src.playbackRate.value=Math.pow(2,(k-s)/12-CENTS[s]/1200)}}
+ const g=c.createGain(),t=c.currentTime+.01;
+ if(id==='old'){g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.3,t+.03);g.gain.setValueAtTime(.3,t+.9);g.gain.linearRampToValueAtTime(0,t+1.2)}
+ else{g.gain.setValueAtTime(1.3,t);g.gain.setValueAtTime(1.3,t+o.s-.45);g.gain.linearRampToValueAtTime(0,t+o.s)}
+ src.connect(g);g.connect(c.destination);src.start(t);src.stop(t+o.s+.05);cur.push(g);
+}
+function keys(){
+ const W=[0,2,4,5,7,9,11],B=[[1,1],[3,2],[6,4],[8,5],[10,6]],off=k=>k<LO||k>HI?' disabled':'',on=k=>k===m?' on':'';
+ $('kb').innerHTML=W.map(k=>`<button class="w${on(base+k)}" data-k="${base+k}"${off(base+k)} aria-label="${name(base+k)}">${PN[k]}</button>`).join('')+B.map(([k,a])=>`<button class="b${on(base+k)}" style="left:${a/7*100}%" data-k="${base+k}"${off(base+k)} aria-label="${name(base+k)}"></button>`).join('');
+ $('nt').innerHTML=`${name(m)}<small>${Math.round(hz(m))}Hz</small>`;$('dn').disabled=m-12<LO;$('up').disabled=m+12>HI;
+}
+function list(){$('opts').innerHTML=OPTS.map(o=>`<li><button data-o="${o.id}" id="o-${o.id}" aria-pressed="${o.id===pick}"><span class="ic"><svg viewBox="0 0 24 24"><path d="M5 3l16 9-16 9z"/></svg></span><span class="nm">${o.n}${o.tag?`<em>${o.tag}</em>`:''}</span><span class="ds">${o.d}</span><span class="tm"><span class="tr"><i style="width:${o.s/4*100}%"></i></span><span>${o.s}초</span></span></button></li>`).join('')}
+function choose(id){pick=id;for(const b of document.querySelectorAll('[data-o]'))b.setAttribute('aria-pressed',b.dataset.o===id)}
+let seq=0;const stopSeq=()=>{seq++};
+$('kb').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;stopSeq();m=+b.dataset.k;keys();play(pick)};
+const oct=d=>{stopSeq();m+=d;base=Math.floor(m/12)*12;keys();play(pick)};
+$('dn').onclick=()=>oct(-12);$('up').onclick=()=>oct(12);
+$('opts').onclick=e=>{const b=e.target.closest('[data-o]');if(!b)return;stopSeq();choose(b.dataset.o);play(pick)};
+$('all').onclick=async()=>{const s=++seq;ac();for(const o of OPTS){if(s!==seq)return;choose(o.id);await play(o.id);await new Promise(r=>setTimeout(r,Math.min(o.s,2.6)*1000+350))}};
+keys();list();
+}
+</script></body></html>
