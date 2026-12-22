@@ -497,12 +497,14 @@
         }
     }
 
-    // 목표 음: 한 옥타브 건반 (옥타브는 화살표로), 누르면 그 음을 들려줌
+    // 목표 음: 한 옥타브 건반, 누르면 그 음을 들려줌. 화살표로 옥타브를 넘길 때는 소리 없이 (넘기기만 했는데 다른 옥타브 음이 났음)
+    //   낼 수 있는 음(솔2~도6) 밖의 건반은 못 누름 (누르면 끝 음으로 바뀌어 엉뚱한 음이 났음)
     function renderKeys() {
         const base = Math.floor(pr.target / 12) * 12;
+        const off = m => m < LO || m > HI ? ' disabled' : '';
         const whites = [0, 2, 4, 5, 7, 9, 11], blacks = [[1, 1], [3, 2], [6, 4], [8, 5], [10, 6]];
-        $('pr-kb').innerHTML = whites.map(k => `<button type="button" class="w${base + k === pr.target ? ' sel' : ''}" data-m="${base + k}" aria-label="${noteName(base + k)}"><span>${PN[k]}</span></button>`).join('')
-            + blacks.map(([k, at]) => `<button type="button" class="b${base + k === pr.target ? ' sel' : ''}" data-m="${base + k}" style="left:${at / 7 * 100}%" aria-label="${noteName(base + k)}"></button>`).join('');
+        $('pr-kb').innerHTML = whites.map(k => `<button type="button" class="w${base + k === pr.target ? ' sel' : ''}" data-m="${base + k}"${off(base + k)} aria-label="${noteName(base + k)}"><span>${PN[k]}</span></button>`).join('')
+            + blacks.map(([k, at]) => `<button type="button" class="b${base + k === pr.target ? ' sel' : ''}" data-m="${base + k}"${off(base + k)} style="left:${at / 7 * 100}%" aria-label="${noteName(base + k)}"></button>`).join('');
         $('pr-tname').textContent = noteName(pr.target);
         $('pr-thz').textContent = `${Math.round(hz(pr.target))}Hz`;
         $('pr-oct-dn').disabled = pr.target - 12 < LO;
@@ -558,8 +560,8 @@
 
     $('pr-mode').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.m); });
     $('pr-kb').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTarget(+b.dataset.m, true); });
-    $('pr-oct-dn').addEventListener('click', () => setTarget(pr.target - 12, true));
-    $('pr-oct-up').addEventListener('click', () => setTarget(pr.target + 12, true));
+    $('pr-oct-dn').addEventListener('click', () => setTarget(pr.target - 12, false));
+    $('pr-oct-up').addEventListener('click', () => setTarget(pr.target + 12, false));
     $('pr-play').addEventListener('click', playTone);
     $('pr-s-reset').addEventListener('click', resetScore);
     $('pr-b-reset').addEventListener('click', () => {
