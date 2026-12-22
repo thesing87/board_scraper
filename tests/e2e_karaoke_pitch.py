@@ -1,4 +1,5 @@
 """노래 듣기 화면의 목소리 음정: 음역 요약 · 앞뒤 10초 그래프 · 지금 음(정확/▲/▼/쉬는 중) · 그래프를 눌러 옮기기
+· 보이는 음은 위아래로 안 잘림 (음역 요약에 안 드는 잠깐 나온 음도), 그래프는 보이는 음을 따라 부드럽게 옮김
 · 다른 곡으로 가면 그 곡 음정 · 목소리 없는 곡 · 계산 전 안내 · 편집 화면 위 작은 재생 칸엔 없음 · 휴대폰 폭 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -46,6 +47,7 @@ with storage._db() as conn, conn:
 with open(karaoke.peaks_path(sid), 'w') as f:
     json.dump({'step': 0.5, 'peaks': [20 + (i * 7) % 80 for i in range(140)]}, f)
 # 첫 곡(0~20초) 음정: 1초마다 음을 바꾸며 0.8초 내고 0.2초 쉼. 5초 언저리는 도5를 +30 높게, 8초 언저리는 솔4를 -30 낮게. 셋째 곡은 목소리 없음
+# 2.2초에 솔3, 15.2초에 라5를 0.4초씩 (쉬지 않고 이어서): 3%가 안 돼 음역 요약에는 안 들지만 그래프에서 잘리면 안 됨
 v = []
 melody = [64, 64, 67, 69, 67, 72, 69, 67, 67, 64, 62, 64, 67, 69, 71, 72, 74, 72, 69, 67]
 for k in range(70 * 20):
@@ -54,6 +56,7 @@ for k in range(70 * 20):
         v.append(0)
         continue
     m = melody[int(t) % 20] if t < 20 else 60 + int(t) % 5
+    m = 55 if 2.199 < t < 2.599 else 81 if 15.199 < t < 15.599 else m
     off = 3 if int(t) == 5 else -3 if int(t) == 8 else 0
     v.append(m * 10 + off)
 kp.write(karaoke.pitch_path(sid), {'step': 0.05, 'v': v})
@@ -105,6 +108,27 @@ try:
     blue = js("""const c = document.getElementById('p-pitch-c'), x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
                  let n = 0; for (let i = 0; i < x.length; i += 4) if (x[i] < 60 && x[i + 1] < 90 && x[i + 2] > 150) n++; return n""")
     assert blue > 50, blue
+    # 위아래로 안 잘림: 곡을 0.05초씩 훑으며 그래프 맨 위·아래 2px에 파란 선·막대가 닿는 때가 없음.
+    # 도 줄(가로선)의 높이도 재서: 그래프가 옮겨 가되 한 번에 뛰지 않음, 같은 자리로 돌아오면 같은 그림 (지나온 길과 무관)
+    scan = """const a = document.getElementById('audio'), c = document.getElementById('p-pitch-c'), x = c.getContext('2d'), W = c.width, H = c.height;
+        const at = t => { a.currentTime = t; a.dispatchEvent(new Event('timeupdate')); };
+        const blue = y => { const d = x.getImageData(0, y, W, 2).data; for (let i = 0; i < d.length; i += 4) if (d[i + 2] - d[i] > 30) return true; return false; };
+        const lines = () => { const d = x.getImageData(60, 0, 1, H).data, r = []; for (let y = 0; y < H; y++) if (d[y * 4] === 217 && d[y * 4 + 1] === 220 && d[y * 4 + 2] === 225) r.push(y); return r; };
+        a.pause(); at(3.4); const first = lines(), cut = [], ys = new Set(); let last = first, jump = 0;
+        for (let t = 0; t < 19.8; t += 0.05) {
+            at(t);
+            if (blue(0) || blue(H - 2)) cut.push(+t.toFixed(2));
+            const now = lines();
+            if (t && now.length && last.length) jump = Math.max(jump, Math.min(...now.flatMap(p => last.map(q => Math.abs(p - q)))));
+            now.forEach(p => ys.add(p)); if (now.length) last = now;
+        }
+        at(3.4); return { cut, jump, moved: ys.size, same: JSON.stringify(first) === JSON.stringify(lines()), first, h: c.parentElement.clientHeight }"""
+    r = js(scan)
+    assert not r['cut'], f"그래프 끝에 닿은 때 {len(r['cut'])}번: {r['cut'][:8]}"
+    assert r['first'] and r['moved'] > 5 and r['jump'] <= 8, r
+    assert r['same'], r
+    at(12.5)
+    d.save_screenshot(os.path.join(SHOTS, '4-high-and-low.png'))
     # 그래프를 누르면 그 자리로: 오른쪽 끝 가까이(폭의 95%)
     at(3.0)
     r = js("const r = document.getElementById('p-pitch').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]")

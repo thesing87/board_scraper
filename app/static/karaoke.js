@@ -595,13 +595,13 @@
 
     // ==========================================
     // 목소리 음정 (NAS가 녹음을 받을 때 미리 계산, karaoke_pitch.py): /pitch?id=곡 → {state, step, start, v(음×10, 0=없음), sum}
-    // 제목 아래 음역 · 파형 아래 지금 자리 앞뒤 10초 그래프 · 시간 줄 가운데 지금 음
+    // 제목 아래 음역 · 파형 아래 지금 자리 앞뒤 10초 그래프 (위아래는 보이는 음을 따라감) · 시간 줄 가운데 지금 음
     // ==========================================
     const PN = ['도', '도#', '레', '레#', '미', '파', '파#', '솔', '솔#', '라', '라#', '시'];
     const BLACK = [1, 3, 6, 8, 10];
     const noteName = m => PN[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
     const PSPAN = 10, PLEFT = 0.35;     // 그래프 창 (초) · 지금 자리는 왼쪽에서 35%
-    const pit = { id: null, data: null, ts: null, ms: null, bars: [], sig: '', timer: null, lo: 60, hi: 72 };
+    const pit = { id: null, data: null, ts: null, ms: null, bars: [], view: [], sig: '', timer: null };
     async function loadPitch(g) {
         if (!g) return;
         if (pit.id === g.id) { preparePitch(); return; }
@@ -623,26 +623,68 @@
         pit.sig = sig; pit.ts = null;
         if (g && d && d.state === 'ready') {
             const ts = [], ms = [];
-            let lo = 999, hi = 0;
             d.v.forEach((x, k) => {
                 const r = d.start + k * d.step;
                 if (r < g.start - 0.01 || r > g.end) return;
                 const cut = cutsOf().some(c => r >= c.start && r < c.end);
                 ts.push(effOf(g, r));
-                const m = cut || !x ? NaN : x / 10;
-                ms.push(m);
-                if (m === m) { lo = Math.min(lo, m); hi = Math.max(hi, m); }
+                ms.push(cut || !x ? NaN : x / 10);
             });
-            pit.ts = ts; pit.ms = ms; pit.bars = noteBars(ts, ms, d.step);
-            // 그래프 높이: 음역(드문 튐 뺀)에 위아래 한 음 여유, 적어도 한 옥타브
-            const s = d.sum;
-            lo = s ? s.lo_m - 1 : Math.floor(lo) - 1; hi = s ? s.hi_m + 1 : Math.ceil(hi) + 1;
-            if (!(hi > lo)) { lo = 59; hi = 72; }
-            while (hi - lo < 12) { lo--; if (hi - lo < 12) hi++; }
-            pit.lo = lo; pit.hi = hi;
+            pit.ts = ts; pit.ms = ms; pit.bars = noteBars(ts, ms, d.step); pit.view = viewRanges(ts, ms);
         }
         renderPitchMeta();
         updateProgress();
+    }
+    // 그래프가 보여 줄 음 범위: 보이는 10초의 음이 늘 다 들어가게, 되도록 안 움직이게
+    //   (음역 요약에 한 음 여유로 고정했더니 204곡 중 203곡에서 가장 높은·낮은 음이 칸 밖으로 잘렸음.
+    //    곡 전체 음에 맞춰 고정하면 잠깐 튄 음 하나 때문에 곡 내내 음표가 다닥다닥 붙음)
+    //   곡을 다 알고 있으니 미리 정함: 1초 칸마다 그 1초 동안 보일 음의 아래·위 줄을 구하고 (아래 한 줄, 위는 '앞뒤 10초' 글자 자리까지 두 줄 여유),
+    //   이어지는 칸들을 한 범위로 묶되 '옮기는 횟수 + VROWS줄보다 넓은 줄 수 × 초 × VWIDE'의 합이 가장 작게 (뒤에서부터 계산).
+    //   옮기는 칸은 앞뒤 범위에 모두 들어가게 묶으므로, 그 1초 동안 부드럽게 옮기는 중에도 잘리지 않음
+    //   → [{t: 옮기기 시작하는 초, lo, hi: 맨 아래·위 줄의 음}, ...]
+    const VROWS = 20, VWIDE = 0.02, VMAX = 300;   // VMAX: 한 범위로 묶어 보는 길이 (초, 곡을 안 나눈 몇 시간짜리 녹음에서 오래 걸리지 않게)
+    function viewRanges(ts, ms) {
+        const n = Math.floor(ts.length ? ts[ts.length - 1] : 0) + 1, lo = new Array(n).fill(Infinity), hi = new Array(n).fill(-Infinity);
+        ts.forEach((t, k) => {
+            const m = ms[k];
+            if (m !== m) return;
+            // 이 음이 그래프에 보이는 동안의 칸들 (0.1초: 막대·선의 끝)
+            const b = Math.min(n - 1, Math.floor(t + PSPAN * PLEFT + 0.1));
+            for (let i = Math.max(0, Math.floor(t - PSPAN * (1 - PLEFT) - 0.1)); i <= b; i++) {
+                lo[i] = Math.min(lo[i], Math.floor(m - 0.5)); hi[i] = Math.max(hi[i], Math.ceil(m + 0.5) + 1);
+            }
+        });
+        const best = new Array(n + 1).fill(0), next = new Array(n).fill(n);
+        for (let i = n - 1; i >= 0; i--) {
+            let a = Infinity, b = -Infinity;
+            best[i] = Infinity;
+            for (let j = i; j < n && j <= i + VMAX; j++) {
+                a = Math.min(a, lo[j]); b = Math.max(b, hi[j]);
+                const wide = Math.max(0, b - a + 1 - VROWS) * (j - i + 1) * VWIDE;
+                if (wide >= best[i]) break;
+                const all = j === n - 1 ? wide : j > i ? wide + 1 + best[j] : Infinity;   // 끝까지 한 범위로 · j칸에서 다음 범위로
+                if (all < best[i]) { best[i] = all; next[i] = j === n - 1 ? n : j; }
+            }
+        }
+        const out = [];
+        for (let i = 0; i < n; i = next[i]) {
+            let a = Infinity, b = -Infinity;
+            for (let j = i; j <= Math.min(n - 1, next[i]); j++) { a = Math.min(a, lo[j]); b = Math.max(b, hi[j]); }
+            if (a === Infinity) continue;   // 목소리 없는 곳은 앞 범위 그대로
+            // 앞 범위에서 가장 덜 옮긴 자리로
+            const p = out[out.length - 1], rows = Math.max(VROWS, b - a + 1), mid = p ? (p.lo + p.hi) / 2 : (a + b) / 2;
+            const s = Math.min(a, Math.max(b - rows + 1, Math.round(mid - (rows - 1) / 2)));
+            if (!p || p.lo !== s || p.hi !== s + rows - 1) out.push({ t: i, lo: s, hi: s + rows - 1 });
+        }
+        return out.length ? out : [{ t: 0, lo: 55, hi: 54 + VROWS }];
+    }
+    // 곡 안 e초에 보여 줄 범위 (옮기는 1초 동안은 앞 범위와 사이 값)
+    function viewAt(e) {
+        const vs = pit.view;
+        let k = 0;
+        while (k + 1 < vs.length && vs[k + 1].t <= e) k++;
+        const v = vs[k], p = vs[k - 1], f = p ? Math.min(1, e - v.t) : 1, s = f * f * (3 - 2 * f);
+        return s < 1 ? { lo: p.lo + (v.lo - p.lo) * s, hi: p.hi + (v.hi - p.hi) * s } : v;
     }
     // 음표 막대: 0.05초마다 오르내리는 값을 노래방 점수 화면처럼 '낸 음' 막대로 묶음
     //   0.15초 가운데값을 반음으로 반올림 → 같은 음끼리 묶음 → 0.1초도 안 되는 조각은 앞(없으면 뒤) 막대에 붙임
@@ -738,12 +780,12 @@
         const c = cv.getContext('2d');
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
         c.clearRect(0, 0, W, H);
-        const lo = pit.lo, hi = pit.hi, row = H / (hi - lo + 1), y = m => H - (m - lo + 0.5) * row;
+        const { lo, hi } = viewAt(e), row = H / (hi - lo + 1), y = m => H - (m - lo + 0.5) * row, m0 = Math.floor(lo), m1 = Math.ceil(hi);
         c.font = '9.5px sans-serif'; c.textBaseline = 'middle';
-        for (let m = lo; m <= hi; m++) {
+        for (let m = m0; m <= m1; m++) {
             if (BLACK.includes(((m % 12) + 12) % 12)) { c.fillStyle = '#F1F2F5'; c.fillRect(0, y(m) - row / 2, W, row); }
         }
-        for (let m = lo; m <= hi; m++) {
+        for (let m = m0; m <= m1; m++) {
             if (((m % 12) + 12) % 12) continue;
             c.fillStyle = '#D9DCE1'; c.fillRect(0, Math.round(y(m) + row / 2), W, 1);
             c.fillStyle = '#9CA3AF'; c.fillText(noteName(m), 4, y(m));

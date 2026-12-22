@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>녹음 듣기 음정 그래프 위아래 잘림 시안</title>
+<style>
+/* 노래 화면(karaoke.css)의 색·글꼴·재생 칸 그대로 */
+:root {
+    --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F0F1F3; --soft: #F3F4F6;
+    --text: #111827; --muted: #525A66; --faint: #69717E; --dim: #6B7280; --brand: #111111; --rec: #DC2626; --star: #D97706; --blue: #1E40AF; --green: #0F6E56;
+    --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; word-break: keep-all; background: #E6E8EC; color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 6px; }
+.lead { margin: 0 0 14px; color: var(--muted); font-size: 13.5px; line-height: 1.7; max-width: 900px; }
+.lead b { color: var(--text); }
+button { font: inherit; color: inherit; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
+svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* 시안에서만: 세 그래프를 함께 재생하는 줄 */
+.bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin: 0 0 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.bar button { flex: 0 0 auto; min-width: 92px; min-height: 44px; font-weight: 700; background: var(--brand); color: #fff; border-color: var(--brand); }
+.bar input { flex: 1; min-width: 0; height: 44px; accent-color: var(--blue); }
+.bar span { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.shots { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; }
+.shot { width: 351px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; }
+.cap { text-align: center; font-size: 15px; font-weight: 700; }
+.cap small { display: block; margin-top: 3px; font-size: 13px; font-weight: 400; color: var(--muted); line-height: 1.55; min-height: 40px; }
+.cut { text-align: center; font-size: 13px; font-weight: 700; color: var(--green); }
+.cut.bad { color: var(--rec); }
+.list { margin: 0; padding: 0 4px 0 20px; font-size: 13px; line-height: 1.75; color: var(--muted); }
+.list b { color: var(--text); }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; }
+.p-title b { font-size: 15px; }
+.range { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.range span { display: inline-flex; gap: 4px; background: var(--soft); border-radius: 999px; padding: 2px 9px; }
+.range b { color: var(--text); }
+.wave { display: flex; gap: 2px; align-items: center; height: 56px; margin: 10px 0 4px; }
+.wave i { flex: 1; background: #CBD5E1; border-radius: 1px; min-height: 3px; }
+.wave i.p { background: var(--brand); }
+.pitch { position: relative; margin: 6px 0 4px; border-radius: 8px; overflow: hidden; background: #FBFBFC; border: 1px solid var(--divider); }
+.pitch canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pitch .win-t { position: absolute; right: 6px; top: 4px; font-size: 9.5px; color: var(--dim); }
+.p-times { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.now-note { font-size: 13px; color: var(--dim); }
+.now-note b { font-size: 15px; font-weight: 800; color: var(--text); }
+.controls { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 8px 0 2px; }
+.controls span { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
+.controls span svg { width: 22px; height: 22px; }
+.controls .pp { width: 52px; height: 52px; border-radius: 50%; background: var(--brand); color: #fff; }
+.controls .pp svg { width: 24px; height: 24px; fill: #fff; }
+</style>
+</head>
+<body>
+<div class="wrap">
+    <h1>녹음 듣기 음정 그래프 위아래 잘림 시안</h1>
+    <p class="lead">지금은 그래프 높이를 <b>'음역'(위아래 3%씩 뺀 범위)</b>에 맞춰서, 그보다 높거나 낮은 음은 칸 밖에 그려져 안 보여요. 노래에서 잠깐 나오는 가장 높은 음과 낮은 음이 여기에 걸려요.<br>
+        <b>재생</b>을 누르거나 줄을 끌면 세 그래프가 함께 움직여요. (소리는 없고, 만든 노래예요)<br>
+        고른 안: <b>B안 (보이는 곳을 따라가기)</b>.</p>
+    <div class="bar"><button type="button" id="play">▶ 재생</button><input type="range" id="seek" min="0" max="960" value="575" aria-label="위치"><span id="clock"></span></div>
+    <div class="shots" id="shots"></div>
+</div>
+<script>
+'use strict';
+const PN = ['도', '도#', '레', '레#', '미', '파', '파#', '솔', '솔#', '라', '라#', '시'], BLACK = [1, 3, 6, 8, 10];
+const noteName = m => PN[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+const PSPAN = 10, PLEFT = 0.35, STEP = 0.05, LEN = 96;
+
+// 만든 노래: [시작 초, [[음, 길이], ...]] — 낮은 절 · 올라가는 후렴 · 잠깐 나오는 높은 음 · 떨어지는 말끝
+const SONG = [
+    [2, [[53, .5], [55, .4], [57, .9], [55, .5], [53, 1.1], [50, .9]]], [8, [[50, .4], [53, .5], [55, .8], [57, .5], [60, 1.1], [57, 1.2]]],
+    [15, [[53, .5], [55, .4], [57, .8], [55, .6], [53, .7], [48, .5], [46, .35]]], [21, [[55, .6], [57, .6], [60, 1], [62, .6], [60, 1.4]]],
+    [28, [[60, .5], [62, .5], [64, 1.1], [62, .4], [60, .6], [64, 1.6]]], [34.5, [[64, .4], [65, .5], [67, 1.3], [65, .5], [64, .6], [62, 1.4]]],
+    [41, [[62, .4], [64, .5], [67, 1.2], [69, .5], [67, 1.6]]], [47.5, [[55, .5], [57, .7], [60, .9], [57, .5], [53, .8], [47, .35]]],
+    [53, [[62, .4], [64, .4], [67, .7], [69, .5], [67, .4], [69, .6], [72, .4], [76, .85], [74, .35], [72, .4], [69, .9]]], [61.5, [[67, .5], [69, .7], [67, .6], [64, 1.2], [62, 1]]],
+    [68, [[60, .5], [62, .5], [64, 1], [67, .8], [64, .6], [62, 1.2]]], [75, [[57, .6], [60, .7], [57, .5], [55, 1], [53, .9], [45, .4]]],
+    [82, [[53, .5], [55, .5], [57, 1], [55, .5], [53, 1.6]]], [88.5, [[50, .6], [53, .7], [50, 2]]],
+];
+const ms = [], ts = [];
+{
+    const seg = [];
+    for (const [t0, notes] of SONG) { let t = t0; notes.forEach(([m, d], k) => { seg.push([t, t + d, m, k ? notes[k - 1][0] : m - 2]); t += d; }); seg[seg.length - 1].end = true; }
+    let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    for (let k = 0; k < LEN / STEP; k++) {
+        const t = k * STEP, s = seg.find(x => t >= x[0] && t < x[1]);
+        ts.push(t);
+        if (!s) { ms.push(NaN); continue; }
+        const into = t - s[0], left = s[1] - t;
+        let v = s[2] + (rnd() - .5) * .14;
+        if (into < .12) v += (s[3] - s[2]) * (1 - into / .12) * .8;             // 앞 음에서 미끄러져 들어감
+        if (s[1] - s[0] > .8 && into > .35) v += .3 * Math.sin(into * 35);     // 긴 음은 떨림
+        if (s.end && left < .16) v -= (1 - left / .16) * 4;                    // 말끝은 떨어짐
+        ms.push(v);
+    }
+}
+// 음역 요약 (karaoke_pitch.summary와 같은 계산: 위아래 3%씩 뺌)
+const sorted = ms.filter(m => m === m).map(Math.round).sort((a, b) => a - b);
+const LOm = sorted[Math.floor(sorted.length * .03)], HIm = sorted[Math.floor(sorted.length * .97)], MIN = Math.min(...ms.filter(m => m === m)), MAX = Math.max(...ms.filter(m => m === m));
+// 음표 막대 (karaoke.js의 noteBars와 같은 계산)
+const bars = [];
+for (let i = 0; i < ms.length;) {
+    if (ms[i] !== ms[i]) { i++; continue; }
+    let j = i + 1; while (j < ms.length && ms[j] === ms[j]) j++;
+    const q = []; for (let k = i; k < j; k++) { const w = ms.slice(Math.max(i, k - 1), Math.min(j, k + 2)).sort((a, b) => a - b); q.push(Math.round(w[w.length >> 1])); }
+    const segs = []; let carry = -1;
+    for (let k = 0; k < q.length;) {
+        let e = k + 1; while (e < q.length && q[e] === q[k]) e++;
+        const a = carry >= 0 ? carry : k; carry = -1;
+        if (e - k < 2 && segs.length) segs[segs.length - 1].b = e; else if (e - k < 2 && e < q.length) carry = a;
+        else if (segs.length && segs[segs.length - 1].m === q[k]) segs[segs.length - 1].b = e; else segs.push({ a, b: e, m: q[k] });
+        k = e;
+    }
+    for (const s of segs) bars.push({ t0: ts[i + s.a] - STEP / 2, t1: ts[i + s.b - 1] + STEP / 2, m: s.m });
+    i = j;
+}
+// ===== B안: 보이는 범위(건반 줄 위·아래 끝): 화면에 보이는 앞뒤 10초의 음이 늘 다 들어가게, 되도록 안 움직이게.
+//   곡의 음을 다 알고 있으니 미리 정해 둠: VCELL초 칸마다 보일 음의 위아래를 구하고, 이어지는 칸들을 한 범위로 묶되
+//   '옮기는 횟수 + VROWS줄보다 넓어진 만큼 × 시간 × VWIDE'가 가장 작게 나눔 (뒤에서부터 최적 자리)
+//   옮기는 칸은 앞뒤 범위 모두에 들어가므로 그 칸 동안 부드럽게 옮겨도 잘리지 않음
+const VROWS = 20, VCELL = 1, VWIDE = 0.02;
+function viewRanges(ts, ms, back, fwd) {
+    const n = Math.max(1, Math.ceil((ts.length ? ts[ts.length - 1] : 0) / VCELL) + 1), bl = new Array(n).fill(Infinity), bh = new Array(n).fill(-Infinity);
+    ts.forEach((t, k) => { const m = ms[k], b = Math.min(n - 1, Math.max(0, Math.floor(t / VCELL))); if (m === m) { bl[b] = Math.min(bl[b], m); bh[b] = Math.max(bh[b], m); } });
+    // 칸 k 동안 보이는 시간: k칸 시작 − back ~ k칸 끝 + fwd
+    const nb = Math.ceil(back / VCELL), nf = Math.ceil(fwd / VCELL), lo = [], hi = [];
+    for (let k = 0; k < n; k++) {
+        let a = Infinity, b = -Infinity;
+        for (let j = Math.max(0, k - nb); j <= Math.min(n - 1, k + nf); j++) { a = Math.min(a, bl[j]); b = Math.max(b, bh[j]); }
+        lo.push(a === Infinity ? a : Math.floor(a - 0.5)); hi.push(a === Infinity ? -a : Math.ceil(b + 0.5) + 1);   // 아래 한 줄, 위 두 줄 여유 (위에는 '앞뒤 10초' 글자)
+    }
+    const best = new Array(n + 1).fill(0), next = new Array(n + 1).fill(n);
+    for (let i = n - 1; i >= 0; i--) {
+        let a = Infinity, b = -Infinity; best[i] = Infinity;
+        for (let j = i; j < n; j++) {
+            a = Math.min(a, lo[j]); b = Math.max(b, hi[j]);
+            const c = (a === Infinity ? 0 : Math.max(0, b - a + 1 - VROWS)) * (j - i + 1) * VCELL * VWIDE;
+            if (c >= best[i]) break;
+            if (j === n - 1) { best[i] = c; next[i] = n; } else if (j > i && c + 1 + best[j] < best[i]) { best[i] = c + 1 + best[j]; next[i] = j; }
+        }
+    }
+    const out = [];
+    for (let i = 0; i < n; i = next[i]) {
+        let a = Infinity, b = -Infinity;
+        for (let j = i; j <= Math.min(n - 1, next[i]); j++) { a = Math.min(a, lo[j]); b = Math.max(b, hi[j]); }
+        const p = out[out.length - 1];
+        if (a === Infinity) { if (!p) out.push({ t: 0, lo: 55, hi: 55 + VROWS - 1 }); continue; }
+        const rows = Math.max(VROWS, b - a + 1), mid = p ? (p.lo + p.hi) / 2 : (a + b) / 2;                    // 앞 범위에서 가장 덜 옮긴 자리
+        const s = Math.min(a, Math.max(b - rows + 1, Math.round(mid - (rows - 1) / 2)));
+        if (!p || p.lo !== s || p.hi !== s + rows - 1) out.push({ t: i * VCELL, lo: s, hi: s + rows - 1 });
+    }
+    return out;
+}
+function rangeAt(rs, e) {
+    let k = 0;
+    while (k + 1 < rs.length && rs[k + 1].t <= e) k++;
+    const r = rs[k], p = rs[k - 1], f = p ? Math.min(1, (e - r.t) / VCELL) : 1, s = f * f * (3 - 2 * f);
+    return s >= 1 ? r : { lo: p.lo + (r.lo - p.lo) * s, hi: p.hi + (r.hi - p.hi) * s };
+}
+// ===== 세 가지: 높이와 '보이는 음 범위'만 다르고 그리는 것은 같음
+const VIEW = viewRanges(ts, ms, PSPAN * PLEFT, PSPAN * (1 - PLEFT));
+const KINDS = [
+    { h: 132, cap: '지금', sub: '음역에서 벗어난 음은 칸 밖으로 나가 안 보임', range: () => ({ lo: LOm - 1, hi: HIm + 1 }),
+      list: [] },
+    { h: 200, cap: 'A안 · 곡 전체를 고정해서', sub: '곡에서 가장 높은 음·낮은 음까지 늘 한 칸에. 그래프 높이는 지금의 1.5배', range: () => ({ lo: Math.floor(MIN - .5), hi: Math.ceil(MAX + .5) + 1 }),
+      list: ['<b>안 움직여요.</b> 같은 음은 늘 같은 높이', '재생 칸이 길어져 아래 곡 목록이 그만큼 밀려요', '한 번 튄 음이 있으면 곡 내내 음표 간격이 좁아져요'] },
+    { h: 160, cap: 'B안 · 보이는 곳을 따라가기 (추천)', sub: '보이는 10초의 음이 다 들어가게 위아래로 옮겨 감. 그래프 높이는 지금의 1.2배', range: e => rangeAt(VIEW, e),
+      list: ['<b>음표 간격이 대체로 지금보다 넓어요.</b> 튄 음이 있어도 그때만 좁아져요', '1분에 두세 번, 1초에 걸쳐 부드럽게 옮겨요', '같은 음의 높이가 곡 안에서 달라질 수 있어요 (왼쪽 도4·도5 글자도 같이 움직임)'] },
+];
+const ICONS = '<div class="controls"><span><svg viewBox="0 0 24 24"><path d="M19 5l-9 7 9 7zM6 5v14"/></svg></span><span class="pp"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg></span><span><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></svg></span></div>';
+const PEAKS = Array.from({ length: 72 }, (_, k) => ms.slice(k * ms.length / 72, (k + 1) * ms.length / 72).some(m => m === m) ? 45 + k * 53 % 50 : 7);
+document.getElementById('shots').innerHTML = KINDS.map((k, i) => `<div class="shot"><div class="cap">${k.cap}<small>${k.sub}</small></div>
+    <section class="card"><div class="p-title"><b>1. 만든 노래</b></div><div class="range"><span>음역 <b>${noteName(LOm)} ~ ${noteName(HIm)}</b></span></div>
+    <div class="wave">${PEAKS.map(v => `<i style="height:${v}%"></i>`).join('')}</div>
+    <div class="pitch" style="height:${k.h}px"><canvas></canvas><span class="win-t">앞뒤 10초</span></div>
+    <div class="p-times"><span class="t"></span><span class="now-note"></span><span>1:36</span></div>${ICONS}</section>
+    <div class="cut"></div>${k.list.length ? `<ul class="list">${k.list.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}</div>`).join('');
+const EL = [...document.querySelectorAll('.shot')].map(s => ({ box: s.querySelector('.pitch'), cv: s.querySelector('canvas'), t: s.querySelector('.t'), note: s.querySelector('.now-note'), cut: s.querySelector('.cut'), wave: s.querySelector('.wave').children }));
+const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+function draw(e) {
+    KINDS.forEach((kind, i) => {
+        const el = EL[i], { lo, hi } = kind.range(e), W = el.box.clientWidth, H = el.box.clientHeight, dpr = window.devicePixelRatio || 1, c = el.cv.getContext('2d');
+        el.cv.width = Math.round(W * dpr); el.cv.height = Math.round(H * dpr); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const row = H / (hi - lo + 1), y = m => H - (m - lo + .5) * row, e0 = e - PSPAN * PLEFT, x = t => (t - e0) / PSPAN * W;
+        c.font = '9.5px sans-serif'; c.textBaseline = 'middle';
+        for (let m = Math.floor(lo); m <= Math.ceil(hi); m++) if (BLACK.includes(((m % 12) + 12) % 12)) { c.fillStyle = '#F1F2F5'; c.fillRect(0, y(m) - row / 2, W, row); }
+        for (let m = Math.floor(lo); m <= Math.ceil(hi); m++) { if (m % 12) continue; c.fillStyle = '#D9DCE1'; c.fillRect(0, Math.round(y(m) + row / 2), W, 1); c.fillStyle = '#6B7280'; c.fillText(noteName(m), 4, y(m)); }
+        c.lineWidth = 1.5; c.lineJoin = c.lineCap = 'round'; c.strokeStyle = 'rgba(30, 64, 175, .4)'; c.beginPath();
+        let pen = false;
+        for (let k = Math.max(0, Math.floor((e0 - 1) / STEP)); k < ts.length && ts[k] <= e0 + PSPAN + 1; k++) { const m = ms[k]; if (m !== m) { pen = false; continue; } if (pen) c.lineTo(x(ts[k]), y(m)); else c.moveTo(x(ts[k]), y(m)); pen = true; }
+        c.stroke();
+        const bh = Math.max(3, Math.min(row * .42, 6)), br = Math.min(3, bh / 2);
+        let now = null, out = 0;
+        for (const b of bars) {
+            if (b.t1 < e0 || b.t0 > e0 + PSPAN) continue;
+            if (b.m > hi + .5 || b.m < lo - .5) out++;
+            const x0 = x(b.t0) + 1, x1 = Math.max(x(b.t1) - 1, x0 + 3), yy = y(b.m) - bh / 2, xn = Math.max(x0, Math.min(x1, x(e)));
+            if (xn > x0) { c.fillStyle = '#1E40AF'; c.beginPath(); c.roundRect(x0, yy, xn - x0, bh, xn < x1 ? [br, 0, 0, br] : br); c.fill(); }
+            if (x1 > xn) { c.fillStyle = '#A5B4CF'; c.beginPath(); c.roundRect(xn, yy, x1 - xn, bh, xn > x0 ? [0, br, br, 0] : br); c.fill(); }
+            if (b.t0 <= e && e <= b.t1) now = b;
+        }
+        c.fillStyle = '#DC2626'; c.fillRect(Math.round(x(e)) - .25, 0, 1.5, H);
+        if (now) { c.beginPath(); c.arc(x(e), y(now.m), 4, 0, Math.PI * 2); c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke(); }
+        el.t.textContent = clock(e); el.note.innerHTML = now ? `<b>${noteName(now.m)}</b>` : '쉬는 중';
+        el.cut.textContent = out ? `지금 이 순간 안 보이는 음 ${out}개` : '안 보이는 음 없음'; el.cut.classList.toggle('bad', out > 0);
+        [...el.wave].forEach((b, k) => b.classList.toggle('p', k < e / LEN * PEAKS.length));
+    });
+    document.getElementById('clock').textContent = `${clock(e)} / ${clock(LEN)}`;
+}
+const seek = document.getElementById('seek'), play = document.getElementById('play');
+let at = seek.value / 10, last = 0, on = false;
+function frame(now) { if (!on) return; at += Math.min(.1, (now - last) / 1000); last = now; if (at >= LEN) at = 0; seek.value = at * 10; draw(at); requestAnimationFrame(frame); }
+play.addEventListener('click', () => { on = !on; play.textContent = on ? '⏸ 멈춤' : '▶ 재생'; last = performance.now(); if (on) requestAnimationFrame(frame); });
+seek.addEventListener('input', () => { at = seek.value / 10; draw(at); });
+window.addEventListener('resize', () => draw(at));
+draw(at);
+</script>
+</body>
+</html>
