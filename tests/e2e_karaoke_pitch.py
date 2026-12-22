@@ -1,6 +1,6 @@
 """노래 듣기 화면의 목소리 음정: 음역 요약 · 앞뒤 10초 그래프 · 지금 음(정확/▲/▼/쉬는 중) · 그래프를 눌러 옮기기
 · 보이는 음은 위아래로 안 잘림 (음역 요약에 안 드는 잠깐 나온 음도), 그래프는 보이는 음을 따라 부드럽게 옮김
-· 다른 곡으로 가면 그 곡 음정 · 목소리 없는 곡 · 계산 전 안내 · 편집 화면 위 작은 재생 칸엔 없음 · 휴대폰 폭 넘침 없음"""
+· 잠깐 튄 음은 안 보임 · 다른 곡으로 가면 그 곡 음정 · 목소리 없는 곡 · 계산 전 안내 · 편집 화면 위 작은 재생 칸엔 없음 · 휴대폰 폭 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
@@ -59,6 +59,7 @@ for k in range(70 * 20):
     m = 55 if 2.199 < t < 2.599 else 81 if 15.199 < t < 15.599 else m
     off = 3 if int(t) == 5 else -3 if int(t) == 8 else 0
     v.append(m * 10 + off)
+v[68] = v[69] = 990          # 3.4초에 0.1초 튄 음: 지우고 앞뒤 음으로 이음 (아래 '라4 정확')
 kp.write(karaoke.pitch_path(sid), {'step': 0.05, 'v': v})
 karaoke._ffmpeg = lambda: 'ffmpeg'   # 계산 전 곡은 '계산 중'으로 (진짜 ffmpeg는 부르지 않음)
 karaoke.start = lambda: None

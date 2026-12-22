@@ -81,6 +81,18 @@ for m in (45, 48, 52, 55):   # 라2 · 도3 · 미3 · 솔3
 assert [kp.note_name(m) for m in (60, 69, 61, 47, 81)] == ['도4', '라4', '도#4', '시2', '라5']
 assert kp.summary([640] * 30 + [690] * 50 + [600] * 20 + [900]) == {'lo': '도4', 'hi': '라4', 'top': '라4', 'lo_m': 60, 'hi_m': 69}
 assert kp.summary([690] * 39 + [0] * 100) is None
+# ---- 화면에 보낼 때 튀는 음·외딴 점 지우기 (tidy)
+A, Q = [600] * 20, [0] * 20
+src = A + [720] + A
+assert kp.tidy(src) == A + [600] + A and src[20] == 720                    # 노래 한가운데 튄 한 칸은 지우고 곧게 이음, 받은 목록은 그대로
+assert kp.tidy(A + [480] * 6 + Q + A) == A + [0] * 6 + Q + A               # 끝에 붙어 0.3초 아래로 떨어진 것도
+assert kp.tidy(A + [720] * 7 + A) == A + [720] * 7 + A                     # 0.3초 넘게 낸 음은 진짜
+assert kp.tidy(A + [645] * 3 + A) == A + [645] * 3 + A                     # 반음 5개 안쪽은 진짜
+assert kp.tidy([600] * 20 + [660] * 4 + [700] * 20) == [600] * 20 + [660] * 4 + [700] * 20   # 한쪽과 가까우면 올라가는 길에 지나간 음
+assert kp.tidy(A + Q + [610] * 5 + Q + A) == A + Q + [0] * 5 + Q + A       # 조용한 곳에 혼자 난 0.25초 점
+assert kp.tidy(A + Q + [610] * 6 + Q + A) == A + Q + [610] * 6 + Q + A     # 그보다 길면 그대로
+assert kp.tidy(A + [0] * 3 + [610] * 3 + Q) == A + [0] * 3 + [610] * 3 + Q # 노래에서 0.2초 안이면 이어 부른 것
+assert kp.tidy(Q + [610] * 3) == Q + [0] * 3 and kp.tidy([]) == [] and kp.tidy(Q) == Q
 
 # ---- 곡 음정 주소
 storage.init_db()
@@ -146,6 +158,13 @@ assert p['sum'] == {'lo': '미4', 'hi': '솔4', 'top': '솔4', 'lo_m': 64, 'hi_m
 assert len(p['v']) == 400   # 그래프용 점은 그대로 (화면이 건너뜀)
 p = call(f'/api/ledger/karaoke/pitch?id={g1}', cookie=admin)[1]
 assert p['start'] == 0 and len(p['v']) == 201 and p['sum']['top'] == '도4'
+# 튀는 음은 지워서 주고 저장된 파일은 그대로. 곡 끝에 0.25초만 걸친 음은 다음 곡까지 이어진 것이라 남김
+spiky = [600] * 195 + [660] * 40 + [960] * 2 + [660] * 63 + [0] * 300
+kp.write(karaoke.pitch_path(sid), {'step': 0.05, 'v': spiky})
+assert call(f'/api/ledger/karaoke/pitch?id={g1}', cookie=admin)[1]['v'] == spiky[:201]
+p = call(f'/api/ledger/karaoke/pitch?id={g2}', cookie=admin)[1]
+assert p['v'] == [660] * 100 + [0] * 300 and p['sum']['hi'] == '파#4', p
+assert kp.read(karaoke.pitch_path(sid))['v'] == spiky
 # 실패한 계산 → 'none'
 kp.write(karaoke.pitch_path(sid), {'step': 0.05, 'v': [], 'fail': True})
 assert call(f'/api/ledger/karaoke/pitch?id={g2}', cookie=admin)[1] == {'state': 'none'}

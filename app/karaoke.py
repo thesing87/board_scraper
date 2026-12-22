@@ -960,7 +960,8 @@ def peaks(session_id):
 
 def pitch(song_id):
     """곡 하나의 음정: {'state': 'ready'|'wait'|'off'|'none', 'step', 'start'(녹음 안 시각, v[0]의 자리), 'v', 'sum'(음역)}.
-    빼낸 구간도 v에는 그대로 있음 (화면이 건너뜀). 음역 요약은 빼낸 구간을 빼고"""
+    빼낸 구간도 v에는 그대로 있음 (화면이 건너뜀). 음역 요약은 빼낸 구간을 빼고.
+    짧게 튄 음과 외딴 점은 지워서 줌 (karaoke_pitch.tidy, 저장된 파일은 그대로)"""
     import karaoke_pitch
     with _db() as conn:
         g = conn.execute("SELECT g.id, g.start, g.session_id, s.kind, s.status, s.duration FROM karaoke_songs g "
@@ -984,7 +985,8 @@ def pitch(song_id):
     base = g['start'] if folder else 0.0          # v[0]이 녹음 안 어느 시각인지 (폴더 곡은 곡 파일이 따로)
     a = max(0, int((g['start'] - base) / step))
     b = min(len(v), int((end - base) / step) + 1)
-    part = v[a:b]
+    pad = min(a, karaoke_pitch.TIDY_PAD)
+    part = karaoke_pitch.tidy(v[a - pad:b + karaoke_pitch.TIDY_PAD])[pad:pad + max(0, b - a)]   # 튀는 음·외딴 점은 지우고 보냄
     kept = [x for k, x in enumerate(part) if not any(c['start'] <= base + (a + k) * step < c['end'] for c in cuts)]
     return {'state': 'ready', 'step': step, 'start': round(base + a * step, 3), 'v': part, 'sum': karaoke_pitch.summary(kept),
             'hq': data is hq}

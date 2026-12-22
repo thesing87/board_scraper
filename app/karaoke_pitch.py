@@ -14,7 +14,8 @@
   · 소리가 작은 곳·0.2초도 안 되는 튀는 음은 비우고, 0.3초 이하로 끊긴 곳은 앞뒤 음이 가까우면 이어 줌
   · 1초 이하로 바로 옆 음보다 한 옥타브 낮게(높게) 잡힌 덩어리는 한 옥타브 옮김 (말끝에서 목소리가 잦아들 때 한 옥타브 아래를 잡음)
 - 저장: {'step': 0.05, 'ver': VER, 'v': [음 × 10 (MIDI, 라4 = 690), 0 = 음 없음, ...]}. 실패하면 {'step', 'ver', 'v': [], 'fail': true}
-- numpy는 계산할 때만 씀 (없으면 available()이 False → 화면은 음정 칸을 숨김). 곡 구간 자르기·음역 요약은 numpy 없이
+- 화면에 보낼 때(karaoke.pitch) 튀는 음과 외딴 점을 지움 (tidy). 저장된 파일은 그대로라 기준을 바꿔도 다시 계산하지 않음
+- numpy는 계산할 때만 씀 (없으면 available()이 False → 화면은 음정 칸을 숨김). 곡 구간 자르기·튀는 음 지우기·음역 요약은 numpy 없이
 """
 import json
 import os
@@ -46,6 +47,13 @@ GAP_JUMP = 15               # 반음 1.5개 (음 × 10)
 OCT_RUN = 20                # 이만큼(1초) 이하 덩어리가 옆 음과 한 옥타브(반음 11~13개) 차이면 옥타브 옮김
 CHUNK = 600                 # 한 번에 계산하는 칸 수 (30초)
 SUMMARY_MIN = 40            # 음역 요약에 필요한 음 칸 (2초)
+# 화면에 보낼 때 튀는 음·외딴 점 지우기 (tidy). 칸 수는 0.05초 칸
+SPIKE = 6                   # 이만큼(0.3초) 이하로 짧고
+SPIKE_FAR = 50              # 앞뒤 노래보다 이만큼(반음 5개) 이상 떨어진 음은 튄 것
+SPIKE_NEAR = 20             # 앞뒤 노래는 이만큼(1초) 안에 있는 것만 봄
+SPIKE_LOOK = 10             # 앞뒤 노래의 음: 가까운 쪽 이만큼(0.5초)의 가운데값
+DOT, DOT_QUIET = 5, 4       # 이어진 소리 전체가 0.25초 이하이고 앞뒤가 0.2초 이상 비었으면 외딴 점
+TIDY_PAD = 40               # 곡 구간을 자를 때 앞뒤로 이만큼(2초) 더 보고 지움 (곡 끝에 걸친 음을 짧다고 보지 않게)
 VER = 6                     # 계산 방법·기준을 바꾸면 올림 → 웹서버 시작 때 다른 판으로 계산한 파일은 다시 계산
 
 NAMES = ['도', '도#', '레', '레#', '미', '파', '파#', '솔', '솔#', '라', '라#', '시']
@@ -302,8 +310,54 @@ def read(path):
 
 
 # ==========================================
-# 곡 구간 (numpy 없이)
+# 화면에 보낼 때: 튀는 음 지우기·음역 요약 (numpy 없이)
 # ==========================================
+def tidy(values):
+    """음 × 10 목록 → 튀는 음과 외딴 점을 0으로 지운 새 목록 (화면용).
+    - 튀는 음: SPIKE칸 이하인 덩어리가 가까운 앞뒤 노래(SPIKE칸보다 긴 덩어리) 모두에서 SPIKE_FAR 이상 떨어짐.
+      한쪽이라도 가까우면 진짜로 뛰어 오르내린 음으로 보고 남김. 앞뒤가 바로 붙어 있고 음이 가까우면 곧게 이음
+    - 외딴 점: 앞뒤가 조용한데 혼자 짧게 난 소리
+    왜: 정밀 계산에도 음이 시작·끝나는 순간 0.05초쯤 멀리 뛰는 값이 있어 세로줄로 보였음. 앱 녹음 18개(2.8시간)에서
+    0.05초 사이 반음 7개 이상 뛰는 줄 1,252 → 346개, 지워지는 음 1.8% (2026-12-22)"""
+    v, n = list(values), len(values)
+    runs = _runs(v)
+    songs = [r for r in runs if r[1] - r[0] > SPIKE]
+    mid = lambda a: sorted(a)[len(a) // 2]
+    spikes, s = [], 0
+    for i, j in runs:
+        if j - i > SPIKE:
+            s += 1                                  # songs[s - 1]: 바로 앞 노래, songs[s]: 바로 뒤 노래
+            continue
+        near = []
+        if s and i - songs[s - 1][1] <= SPIKE_NEAR:
+            a, b = songs[s - 1]
+            near.append(mid(v[max(a, b - SPIKE_LOOK):b]))
+        if s < len(songs) and songs[s][0] - j <= SPIKE_NEAR:
+            a, b = songs[s]
+            near.append(mid(v[a:min(b, a + SPIKE_LOOK)]))
+        if near and all(abs(mid(v[i:j]) - x) >= SPIKE_FAR for x in near):
+            spikes.append((i, j))
+    for i, j in spikes:
+        v[i:j] = [0] * (j - i)
+    # 외딴 점 (튀는 음을 지운 뒤에 봄)
+    sounds, i = [], 0
+    while i < n:
+        j = i
+        while j < n and v[j]:
+            j += 1
+        if j > i:
+            sounds.append((i, j))
+        i = j + 1
+    for k, (i, j) in enumerate(sounds):
+        if j - i <= DOT and (not k or i - sounds[k - 1][1] >= DOT_QUIET) and (k + 1 == len(sounds) or sounds[k + 1][0] - j >= DOT_QUIET):
+            v[i:j] = [0] * (j - i)
+    for i, j in spikes:
+        if 0 < i and j < n and v[i - 1] and v[j] and abs(v[j] - v[i - 1]) <= GAP_JUMP:
+            a, b = v[i - 1], v[j]
+            v[i:j] = [round(a + (b - a) * (k + 1) / (j - i + 1)) for k in range(j - i)]
+    return v
+
+
 def summary(values):
     """곡에서 낸 음들(정수 목록, 0 빼고) → {'lo', 'hi', 'top'} 음 이름 (드물게 튄 음은 빼고) 또는 None"""
     notes = sorted(round(x / 10) for x in values if x)
