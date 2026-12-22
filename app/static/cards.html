@@ -143,6 +143,14 @@
                         <div class="set-row bank" id="bank-new-row" hidden><input id="bank-new" maxlength="20" placeholder="예: 국민 생활비 통장" aria-label="새 통장 이름"><button type="button" class="small" id="bank-add">더하기</button></div>
                     </div>
                     <p class="set-hint">카드값이 빠지는 통장이에요. 이름과 색만 저장해요.</p>
+                    <!-- 청구서 알림 알아보기 (card_bills.py 규칙): 진짜 알림에서 고른 낱말이 모두 든 알림을 청구서로. 내 규칙이 기본 낱말보다 먼저 -->
+                    <p class="set-cap">청구서 알림 알아보기</p>
+                    <div class="set-grp" id="rules-box">
+                        <label class="set-row"><span class="n">기본 낱말로도 알아보기<small>결제예정 · 청구금액 · 결제하실 금액 …</small></span><input type="checkbox" class="tgl" id="rule-builtin"></label>
+                        <div id="rules"></div>
+                        <button type="button" class="set-row add" id="rule-open">＋ 알림 골라 규칙 만들기</button>
+                    </div>
+                    <p class="set-hint">고른 낱말이 모두 든 알림을 청구서로 봐요. 띄어쓰기는 무시하고, 내 규칙을 기본 낱말보다 먼저 봐요.</p>
                     <p class="set-cap">홈 화면</p>
                     <div class="set-grp"><label class="set-row"><span class="n">홈에 카드 실적 보이기</span><input type="checkbox" class="tgl" data-set="home"></label></div>
                     <p class="set-hint in-app-only">위쪽 '카드' 탭은 홈 설정의 '위쪽 탭 편집'에서 숨길 수 있어요.</p>
@@ -156,6 +164,13 @@
                 <p class="hint" id="pick-now"></p>
                 <div id="pick-list"></div>
                 <p class="msg" id="pick-msg" role="alert"></p>
+            </section>
+            <!-- 청구서 알림 규칙 만들기·고치기: 1 본보기 알림 고르기 (bill_rule_samples) · 2 낱말과 금액 누르기 (bill_rule_test로 맞는 알림 수) · 3 카드 -->
+            <div class="sheet-bg" id="rule-bg" hidden></div>
+            <section class="sheet" id="rule-sheet" role="dialog" aria-modal="true" aria-labelledby="rule-title" hidden>
+                <div class="sheet-h"><b id="rule-title">청구서 알림 규칙</b><button type="button" class="small" id="rule-close">닫기</button></div>
+                <div id="rule-body"></div>
+                <p class="msg" id="rule-msg" role="alert"></p>
             </section>
         </div>
     </main>

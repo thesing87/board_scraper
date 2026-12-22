@@ -385,7 +385,8 @@
             <div class="pk-top"><span>${md(it.at.slice(0, 10))} ${esc((it.at || '').slice(11, 16))}${it.source ? ` · ${esc(it.source)}` : ''}</span>${it.bill_like ? '<span class="tag">청구서 같아요</span>' : ''}</div>
             <div class="pk-text">${esc(it.text)}</div>
             <div class="pk-row"><input data-pk-amt="${i}" inputmode="numeric" value="${it.amount ? won(it.amount) : ''}" placeholder="금액" aria-label="청구 금액">원
-                <button type="button" class="small primary" data-pk-go="${i}">이걸로</button></div></div>`).join('');
+                <button type="button" class="small primary" data-pk-go="${i}">이걸로</button></div>
+            <button type="button" class="pk-rule" data-pk-rule="${i}">이런 알림은 앞으로 늘 청구서로 ›</button></div>`).join('');
         // 알림 없이 금액만 직접 넣기 (카드 설정의 '청구 금액 직접 넣기'와 같은 값, 넣으면 청구서 알림보다 먼저)
         const manual = b ? `<div class="pk-item pk-manual"><div class="pk-top"><b>금액 직접 넣기</b>${b.manual != null ? '<span class="tag">직접 넣음</span>' : ''}</div>
             <div class="pk-row"><input id="pk-manual" inputmode="numeric" value="${b.manual != null ? won(b.manual) : ''}" placeholder="청구 금액" aria-label="청구 금액 직접 넣기">원
@@ -400,6 +401,7 @@
         const t = e.target.closest('button');
         if (!t) return;
         if (t.id === 'pick-all') { openPick(pk.id, true); return; }
+        if (t.dataset.pkRule != null) { const it = pk.data.items[Number(t.dataset.pkRule)], card = pk.id; closePick(); openRule({ sample: it.text, card }); return; }
         let body = null;
         if (t.id === 'pick-undo') body = { action: 'bill_unpick', id: pk.id };
         else if (t.id === 'pk-manual-save' || t.id === 'pk-manual-clear') {
@@ -1009,6 +1011,7 @@
         window.siteAlerts.set({ card: s });     // 알림 네 가지 (settings.js가 저장, s도 함께 바뀜)
         document.querySelectorAll('[data-set]').forEach(i => { i.checked = !!s[i.dataset.set]; });
         renderBanks();
+        renderRules();
     }
     // 내 통장: 색 네모(누르면 다음 색) · 이름 칸(떠나면 저장) · 이 통장을 고른 카드 수 · ✕
     const BANK_COLORS = ['#B45309', '#0F6E56', '#1D3A8A', '#A32D2D', '#534AB7', '#378ADD', '#D4537E', '#111827'];
@@ -1056,6 +1059,152 @@
         if (!name) { e.target.value = b.name; return; }
         if (name !== b.name) bankSend({ action: 'bank_edit', id, name, color: b.color });
     });
+
+    // ==========================================
+    // 청구서 알림 알아보기 (card_bills.py 규칙): 진짜 알림에서 낱말을 눌러 '이 낱말이 모두 든 알림은 청구서'
+    // ==========================================
+    const rnorm = v => String(v || '').replace(/\s+/g, '').toLowerCase();
+    const rs = { open: false, id: null, sample: '', words: [], nth: 0, card: null, samples: null, test: null, seq: 0, timer: null };
+    function amountText(r) { return r.amount_nth ? `${r.amount_nth}번째 금액` : "'결제예정금액' 같은 이름 뒤 금액 (없으면 첫 금액)"; }
+    function renderRules() {
+        const d = billData();
+        $('rule-builtin').checked = d.builtin !== false;
+        $('rules').innerHTML = (d.rules || []).map(r => `<div class="set-row rule"><div class="n">
+                <div class="rwords">${r.words.map(w => `<span class="rw">${esc(w)}</span>`).join('')}</div>
+                <small>카드: ${r.card_name ? esc(r.card_name) : '알림 속 카드 이름대로'} · 금액: ${esc(amountText(r))}</small>
+                <small>${r.hits ? `지금까지 ${r.hits}번 맞음${r.last_hit ? ` · 마지막 ${md(r.last_hit)}` : ''}` : '아직 맞은 알림 없음'}</small></div>
+            <button type="button" class="small" data-rule-edit="${r.id}">고치기</button>
+            <button type="button" class="x" data-rule-x="${r.id}" aria-label="규칙 지우기">✕</button></div>`).join('');
+    }
+    $('rule-builtin').addEventListener('change', async e => {
+        const { status, data } = await act({ action: 'bill_builtin', on: e.target.checked });
+        $('set-msg').textContent = status === 200 ? '' : msgOf(data);
+        await load();
+    });
+    $('rule-open').addEventListener('click', () => openRule({}));
+    $('rules').addEventListener('click', async e => {
+        const t = e.target.closest('button');
+        if (!t) return;
+        const r = (billData().rules || []).find(x => x.id === Number(t.dataset.ruleEdit || t.dataset.ruleX));
+        if (!r) return;
+        if (t.dataset.ruleEdit) { openRule({ id: r.id, sample: r.sample, words: r.words, nth: r.amount_nth, card: r.card_id }); return; }
+        if (!confirm(`'${r.words.join(' + ')}' 규칙을 지울까요?\n이미 청구서로 넣은 알림은 그대로 있어요.`)) return;
+        const { status, data } = await act({ action: 'bill_rule_delete', id: r.id });
+        $('set-msg').textContent = status === 200 ? '' : msgOf(data);
+        await load();
+    });
+    // 규칙 만들기 창: o {id?, sample?, words?, nth?, card?}
+    async function openRule(o) {
+        Object.assign(rs, { open: true, id: o.id || null, sample: o.sample || '', words: [...(o.words || [])], nth: o.nth || 0,
+                            card: o.card == null ? null : o.card, test: null });
+        $('rule-msg').textContent = '';
+        $('rule-title').textContent = rs.id ? '청구서 알림 규칙 고치기' : '청구서 알림 규칙 만들기';
+        $('rule-bg').hidden = $('rule-sheet').hidden = false;
+        if (!rs.sample) await loadSamples(); else { renderRule(); testRule(); }
+    }
+    function closeRule() { rs.open = false; clearTimeout(rs.timer); $('rule-bg').hidden = $('rule-sheet').hidden = true; }
+    async function loadSamples() {
+        rs.sample = '';
+        $('rule-body').innerHTML = '<p class="hint">최근 알림을 불러오는 중…</p>';
+        const { status, data } = await act({ action: 'bill_rule_samples' });
+        if (status !== 200) { $('rule-msg').textContent = msgOf(data); return; }
+        rs.samples = data.items;
+        renderRule();
+    }
+    // 낱말: 숫자 덩어리와 나머지 글자 (띄어쓰기·괄호에서 끊음). 'N원'의 숫자는 몇 번째 금액인지 (서버 AMOUNT_RE와 같은 차례)
+    function ruleTokens(raw) {
+        const amts = [...raw.matchAll(/(?<![\d,])(\d{1,3}(?:,\d{3})+|\d+)\s*원/g)].map(m => m.index);
+        const toks = [...raw.matchAll(/\d[\d,]*(?:[/.:-]\d+)*|[^\s\d[\](){}<>]+/g)]
+            .map(m => ({ t: m[0], num: /^\d/.test(m[0]), nth: /^\d/.test(m[0]) ? amts.indexOf(m.index) + 1 : 0 }));
+        // 금액 단추가 '원'까지 보여 주니, 바로 뒤 낱말의 앞 '원'은 뗌 ('원입니다' → '입니다')
+        toks.forEach((x, i) => { if (i && toks[i - 1].nth && !x.num && x.t.startsWith('원')) x.t = x.t.slice(1); });
+        return toks.filter(x => x.t);
+    }
+    function renderRule() {
+        if (!rs.sample) {
+            const items = (rs.samples || []).map((it, i) => `<div class="pk-item${it.bill_like ? ' like' : ''}">
+                <div class="pk-top"><span>${md(it.at.slice(0, 10))} ${esc((it.at || '').slice(11, 16))}${it.source ? ` · ${esc(it.source)}` : ''}</span>${it.bill_like ? '<span class="tag">청구서 같아요</span>' : ''}</div>
+                <div class="pk-text">${esc(it.text)}</div><div class="pk-row"><span class="sp"></span><button type="button" class="small primary" data-rule-sample="${i}">이 알림으로</button></div></div>`).join('');
+            $('rule-body').innerHTML = `<p class="hint">1. 청구서 알림을 하나 고르세요. 최근 30일에 받은 알림이에요.</p>${items || '<p class="none">고를 알림이 없어요. 청구서 알림을 한 번 받은 뒤에 만들어 주세요.</p>'}`;
+            return;
+        }
+        const raw = rs.sample.replace(/\s*\n\s*/g, ' '), toks = ruleTokens(raw), on = new Set(rs.words.map(rnorm));
+        const btns = toks.map(x => x.num
+            ? (x.nth ? `<button type="button" class="w amt${rs.nth === x.nth ? ' on' : ''}" data-rule-nth="${x.nth}">${esc(x.t)}원</button>` : `<span class="w num">${esc(x.t)}</span>`)
+            : (`<button type="button" class="w${on.has(rnorm(x.t)) ? ' on' : ''}" data-rule-word="${esc(x.t)}">${esc(x.t)}</button>`)).join('');
+        const extra = rs.words.filter(w => !toks.some(x => !x.num && rnorm(x.t) === rnorm(w)));
+        const t = rs.test;
+        const test = !rs.words.length ? '<p class="note">알아볼 낱말을 하나 이상 눌러 주세요.</p>'
+            : !t ? '<p class="note">최근 알림에 맞춰 보는 중…</p>'
+            : `<div class="wprev"><b>최근 알림 ${t.total}개 중 ${t.hits}개가 맞아요</b>${t.samples.map(x => `<div><span>${md(x.at.slice(0, 10))} ${esc(x.text.slice(0, 40))}${x.text.length > 40 ? '…' : ''}</span><span>${x.amount ? won(x.amount) + '원' : '금액 없음'}</span></div>`).join('')}</div>
+               ${t.pay_hits ? `<p class="warn">결제 알림 ${t.pay_hits}개도 맞아요. 저장하면 앞으로 이런 결제 알림도 청구서가 되니, 청구서에만 있는 낱말을 더 골라 주세요.</p>`
+                 : t.hits > 10 ? '<p class="warn">맞는 알림이 많아요. 결제 알림까지 청구서가 될 수 있으니 낱말을 더 골라 주세요.</p>' : ''}`;
+        const cardsOpt = st.data.cards.map(c => `<option value="${c.id}"${rs.card === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+        $('rule-body').innerHTML = `<div class="wsheet rule-sheet">
+            <b>1. 본보기 알림</b><div class="raw">${esc(raw)}</div><button type="button" class="pk-more" data-rule-resample>다른 알림 고르기</button>
+            <b>2. 알아볼 낱말 누르기 <small>모두 들어 있어야 해요</small></b>
+            <div class="words">${btns}</div>
+            ${extra.length ? `<div class="words">${extra.map(w => `<button type="button" class="w on" data-rule-word="${esc(w)}">${esc(w)} ✕</button>`).join('')}</div>` : ''}
+            <p class="note">고른 낱말: ${rs.words.length ? rs.words.map(esc).join(' + ') : '없음'} · 금액: ${rs.nth ? `${rs.nth}번째 금액 (초록 금액)` : "'결제예정금액' 같은 이름 뒤, 없으면 첫 금액"}. 초록 금액을 누르면 그 자리의 금액을 써요.</p>
+            ${test}
+            <b>3. 어느 카드의 청구서인가요</b>
+            <select id="rule-card" aria-label="청구서 카드"><option value="">알림 속 카드 이름대로</option>${cardsOpt}</select>
+            <div class="wacts">${rs.id ? '<button type="button" class="small" data-rule-del>지우기</button>' : ''}<button type="button" class="small" data-rule-cancel>취소</button>
+                <button type="button" class="small primary" data-rule-save${rs.words.length ? '' : ' disabled'}>저장</button></div></div>`;
+    }
+    function testRule() {
+        clearTimeout(rs.timer);
+        rs.test = null;
+        if (!rs.words.length) return;
+        const seq = ++rs.seq;
+        rs.timer = setTimeout(async () => {
+            const { status, data } = await act({ action: 'bill_rule_test', words: rs.words, amount_nth: rs.nth, card_id: rs.card });
+            if (seq !== rs.seq || !rs.open) return;
+            if (status !== 200) { $('rule-msg').textContent = msgOf(data); return; }
+            rs.test = data;
+            renderRule();
+        }, 250);
+    }
+    $('rule-close').addEventListener('click', closeRule);
+    $('rule-bg').addEventListener('click', closeRule);
+    $('rule-sheet').addEventListener('change', e => {
+        if (e.target.id !== 'rule-card') return;
+        rs.card = e.target.value ? Number(e.target.value) : null;
+    });
+    $('rule-sheet').addEventListener('click', async e => {
+        const t = e.target.closest('button');
+        if (!t) return;
+        $('rule-msg').textContent = '';
+        if (t.dataset.ruleSample != null) { rs.sample = rs.samples[Number(t.dataset.ruleSample)].text; rs.words = []; rs.nth = 0; renderRule(); return; }
+        if (t.dataset.ruleResample != null) { loadSamples(); return; }
+        if (t.dataset.ruleCancel != null) { closeRule(); return; }
+        if (t.dataset.ruleWord != null) {
+            const w = t.dataset.ruleWord, i = rs.words.findIndex(x => rnorm(x) === rnorm(w));
+            if (i >= 0) rs.words.splice(i, 1); else if (rs.words.length >= 8) { $('rule-msg').textContent = '낱말은 8개까지 고를 수 있어요.'; return; } else rs.words.push(w);
+            testRule(); renderRule(); return;
+        }
+        if (t.dataset.ruleNth != null) { const n = Number(t.dataset.ruleNth); rs.nth = rs.nth === n ? 0 : n; testRule(); renderRule(); return; }
+        if (t.dataset.ruleDel != null) {
+            if (!confirm('이 규칙을 지울까요?\n이미 청구서로 넣은 알림은 그대로 있어요.')) return;
+            const { status, data } = await act({ action: 'bill_rule_delete', id: rs.id });
+            if (status !== 200) { $('rule-msg').textContent = msgOf(data); return; }
+            closeRule(); await load(); return;
+        }
+        if (t.dataset.ruleSave != null) {
+            t.disabled = true;
+            const body = { action: 'bill_rule_save', words: rs.words, amount_nth: rs.nth, card_id: rs.card, sample: rs.sample };
+            if (rs.id) body.id = rs.id;
+            const { status, data } = await act(body);
+            t.disabled = false;
+            if (status !== 200) { $('rule-msg').textContent = msgOf(data); return; }
+            closeRule();
+            await load();
+            const m = data.moved ? `지난 알림 ${data.moved}개를 청구서로 넣었어요.` : '';
+            if ($('set-msg')) $('set-msg').textContent = m;
+            if (m && st.view === 'list') $('list-msg').textContent = m;
+        }
+    });
+
     $('set-view').addEventListener('change', e => {
         const k = e.target.dataset.set;
         if (k) send({ action: 'settings', [k]: e.target.checked });
@@ -1064,6 +1213,7 @@
     // 앱의 뒤로 단추: 목록이 아니면 한 단계 뒤로
     window.appBusy = () => st.view === 'edit';
     window.ledgerBack = () => {
+        if (rs.open) { closeRule(); return true; }
         if (pk.id != null) { closePick(); return true; }
         if (st.wordPay != null) { st.wordPay = null; st.picks = []; render(); return true; }
         if (st.openPay != null) { st.openPay = null; render(); return true; }
