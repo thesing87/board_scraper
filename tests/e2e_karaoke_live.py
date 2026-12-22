@@ -143,7 +143,11 @@ try:
     wait(lambda: js("return performance.getEntriesByType('resource').some(r => r.name.endsWith('/piano/51.mp3') && r.responseStatus === 200)"))
     time.sleep(1.5)   # 피아노 소리가 울리는 동안(2초)과 바로 뒤에는 마이크 소리를 내 노래로 안 셈
     assert txt('pr-s-time') == '0.0초', txt('pr-s-time')
-    d.find_element('id', 'pr-oct-up').click()
+    # 옥타브를 넘길 때는 소리가 안 남. 듣기를 누르면 남
+    js("window._plays = 0; const st = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { window._plays++; return st.apply(this, a); }")
+    d.find_element('id', 'pr-oct-up').click(); time.sleep(.4)
+    assert js("return window._plays") == 0
+    d.find_element('id', 'pr-play').click(); wait(lambda: js("return window._plays") == 1)
     assert txt('pr-tname') == '미4' and js("return localStorage.getItem('karaokePrTarget')") == '64'
     seen = watch(8)
     assert any(n == '미4' and v.startswith('정확') for n, v in seen), seen

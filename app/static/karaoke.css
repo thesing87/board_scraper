@@ -411,6 +411,7 @@ body.has-dock .toast { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 .pr-kb button { padding: 0; border-radius: 0 0 6px 6px; }
 .pr-kb .w { flex: 1; height: 100%; border-left-width: 0; background: #fff; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-size: 11.5px; color: var(--faint); }
 .pr-kb .w:first-child { border-left-width: 1px; }
+.pr-kb button:disabled { cursor: default; } .pr-kb .w:disabled { background: var(--soft); color: var(--dim); } .pr-kb .b:disabled { background: #C5CAD3; border-color: #C5CAD3; }
 .pr-kb .w.sel { background: #DBEAFE; color: var(--blue); font-weight: 700; }
 .pr-kb .b { position: absolute; top: 0; width: 9%; height: 58%; transform: translateX(-50%); background: #1F2937; border-color: #1F2937; z-index: 1; }
 .pr-kb .b.sel { background: var(--blue); border-color: var(--blue); }
