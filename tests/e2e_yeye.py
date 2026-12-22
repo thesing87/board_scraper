@@ -74,8 +74,8 @@ try:
     assert js("return location.pathname") == '/yeye/'
     assert not vis('inbox-card')     # 늘 맨 위라 순서 바꾸는 목록에는 없음
     js("window.homeMoveCard('recent', 0)")
-    # 순서 바꾸는 중엔 숨은 카드(메모가 없을 때의 메모, 카드가 없을 때의 카드 실적, 하던 판이 없을 때의 스도쿠·서고의 밤·까치네 과일청)도 보임 (주식은 관리자만이라 안 보임)
-    assert order() == ['recent', 'memo', 'duty', 'spend', 'cards', 'sudoku', 'seogo', 'kkachi'] and js("return localStorage.getItem('home_cards')") == 'recent,memo,duty,spend,cards,stocks,sudoku,seogo,kkachi', order()
+    # 순서 바꾸는 중엔 숨은 카드(메모가 없을 때의 메모, 카드가 없을 때의 카드 실적, 하던 판이 없을 때의 스도쿠·서고의 밤·까치네 과일청·배낭 기사)도 보임 (주식은 관리자만이라 안 보임)
+    assert order() == ['recent', 'memo', 'duty', 'spend', 'cards', 'sudoku', 'seogo', 'kkachi', 'bagknight'] and js("return localStorage.getItem('home_cards')") == 'recent,memo,duty,spend,cards,stocks,sudoku,seogo,kkachi,bagknight', order()
     click('#order-done'); time.sleep(.2)
     assert not vis('order-bar') and vis('order-btn') and vis('duty-body') and top()
     d.refresh(); time.sleep(2)
@@ -116,6 +116,18 @@ try:
     click('#kkachi-card'); time.sleep(1.5)
     assert js("return location.pathname") == '/games/kkachi/'
     kkachi.finish(admin['id'], 'run-home-2', {'made': [0, 9] + [0] * 9, 'drops': 18, 'long': 1, 'jar': []})
+    d.back(); time.sleep(1.5)
+    d.refresh(); time.sleep(2)
+    assert order() == ['recent', 'duty', 'spend'], order()
+    # ---- 하던 '배낭 기사' 모험도 같음 (어느 방, 막대는 방 열둘까지)
+    import bagknight
+    bagknight.save(admin['id'], 'run-home-3', 1, {'v': 1, 'who': 'boy', 'depth': 1, 'n': 6, 'items': [['sword', 0, 0, 0, 0]]})
+    d.refresh(); time.sleep(2)
+    assert order() == ['recent', 'duty', 'spend', 'bagknight'], order()
+    assert txt('bagknight-status') == '수정 동굴 3번째 방' and js("return document.getElementById('bagknight-bar').style.width") == '50%', txt('bagknight-status')
+    click('#bagknight-card'); time.sleep(1.5)
+    assert js("return location.pathname") == '/games/bagknight/'
+    bagknight.finish(admin['id'], 'run-home-3', {'depth': 1, 'rooms': 6, 'bosses': 1, 'kills': 40, 'secs': 300, 'win': False, 'gems': 50, 'who': 'boy'})
     d.back(); time.sleep(1.5)
     d.refresh(); time.sleep(2)
     assert order() == ['recent', 'duty', 'spend'], order()

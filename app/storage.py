@@ -328,6 +328,35 @@ def _create_schema(conn):
         );
         CREATE INDEX IF NOT EXISTS idx_kkachi_scores_week ON kkachi_scores(created_at);
 
+        -- 게임 '배낭 기사' (bagknight.py): 회원마다 모은 보석, 마을 집의 단계 {smith, herb, pack}, 하던 모험 (번호, 저장할 때마다 커지는 순번, 내용)
+        CREATE TABLE IF NOT EXISTS bagknight_saves (
+            user_id    INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
+            gems       INTEGER NOT NULL DEFAULT 0,
+            home       TEXT NOT NULL DEFAULT '{}',
+            run_id     TEXT,
+            run_seq    INTEGER NOT NULL DEFAULT 0,
+            run_json   TEXT,
+            updated_at TEXT NOT NULL
+        );
+        -- 끝난 모험. rooms: 깬 방 (모두 12), bosses: 이긴 대장 (모두 3), gems: 가져온 보석 (온 가족의 합이 성을 고침)
+        CREATE TABLE IF NOT EXISTS bagknight_scores (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            run_id     TEXT NOT NULL,
+            score      INTEGER NOT NULL,
+            depth      INTEGER NOT NULL,
+            rooms      INTEGER NOT NULL,
+            bosses     INTEGER NOT NULL,
+            kills      INTEGER NOT NULL,
+            secs       INTEGER NOT NULL,
+            win        INTEGER NOT NULL,
+            gems       INTEGER NOT NULL,
+            who        TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (user_id, run_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_bagknight_scores_week ON bagknight_scores(created_at);
+
         -- 만화 뷰어(/comics/)의 읽던 위치. path는 만화 폴더(COMICS_DIR) 기준 상대 경로, page는 0부터
         -- 동영상 이어 보기 위치 (초)
         CREATE TABLE IF NOT EXISTS video_progress (

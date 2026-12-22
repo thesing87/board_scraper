@@ -1,0 +1,2 @@
+from toon4 import *
+put('t4g_king',[J('w_kingj',"The same slime king from the reference image, but with its mouth wide open in a huge excited roar showing fangs, eyes wide open, the round jelly body stretched a bit taller, crown on its head, cape flying up. It is a round slime drop: absolutely no arms, no hands, no legs, no feet. Keep exactly the same character design, colors, proportions and the same drawing style. Full body completely visible with margin around, "+BG['m'],s,1024,1024,['x_king_11']) for s in (11,12,13,14)]); os.utime('jobs/t4g_king.json',(5,5))

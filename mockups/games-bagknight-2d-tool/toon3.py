@@ -1,0 +1,10 @@
+from toon2 import *
+POSEREF=dict(idle='n_boy_idle_1',run1='n_boy_run1_2',run2='n_boy_run2_1',run3='n_boy_run3_1',wind='n_boy_wind_1',slash='n_boy_slash_1',after='n_boy_after_2',roll='n_boy_roll_1',hurt='n_boy_hurt_2',down='n_boy_down_1')
+SAY=dict(idle='standing, front fist held forward',run1='running with a wide stride',run2='mid-run, one leg straight on the ground, the other knee raised',run3='running, both feet off the ground',wind='attack wind-up, one fist raised high behind the head, shouting',slash='lunging forward with the front arm stretched out straight to the right, shouting',after='leaning forward in a wide stance, front fist low',roll='tucked into a tight forward roll, looking down',hurt='flinching in pain while stumbling',down='lying on his back on the ground, dizzy and defeated')
+WHO=dict(
+ helm=('d_helm_1','g',"the chibi knight from the first reference image, with the round steel helmet, dark visor, bright blue eyes, fluffy red plume, red scarf, steel gauntlets, navy tunic with gold trim, beige trousers, brown boots, brown backpack with the red blanket roll"),
+ girl=('d_girl_1','m',"the chibi girl from the first reference image, with the long orange ponytail tied high at the back of her head, orange bangs, green eyes, light blue scarf, navy tunic with gold trim, brown gloves, beige trousers, brown boots, brown backpack with the red blanket roll"))
+def twin(who,seeds,only=None):
+    f,b,d=WHO[who]; return [J(f'n_{who}_{k}',f"Draw {d}, in exactly the same body pose, same view and same position as the character in the second reference image: {SAY[k]}. Keep the character design, face, hair, headgear, outfit and colors of the first reference image and the same drawing style. Do not copy the hair, face or green scarf of the boy. Empty closed fists, no weapon. Facing right, full body completely visible with margin around, {BG[b]}.",s,768,768,[f,r]) for k,r in POSEREF.items() if not only or k in only for s in seeds]
+if __name__=='__main__':
+    put('t2b_twin',twin('helm',[1,2])+twin('girl',[1,2])); os.utime('jobs/t2b_twin.json',(1,1))

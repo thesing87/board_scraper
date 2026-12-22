@@ -1042,9 +1042,9 @@ new ResizeObserver(() => fitStockMovers()).observe(cardOf('card-stocks'));
 narrowScreen.addEventListener('change', applyLayout);
 
 // ==========================================
-// 게임 카드: 게임마다 한 줄 (요약은 games.js). 스도쿠는 이 기기에, 서고의 밤과 까치네 과일청은 계정에 저장한 값
+// 게임 카드: 게임마다 한 줄 (요약은 games.js). 스도쿠는 이 기기에, 나머지는 계정에 저장한 값
 // ==========================================
-let seogo = null, kkachi = null;     // 두 게임의 요약 (서버에서 받기 전이나 닿지 않으면 null)
+let seogo = null, kkachi = null, bagknight = null;     // 계정에 저장한 게임의 요약 (서버에서 받기 전이나 닿지 않으면 null)
 const gameRow = (href, name, art, s) => `
         <a class="game-row" href="${href}">
             ${art}
@@ -1060,14 +1060,16 @@ function renderGames() {
     if (!window.sudokuSummary) return;
     $('games-body').innerHTML = gameRow('/games/sudoku/', '스도쿠', '<span class="game-mini" aria-hidden="true"></span>', window.sudokuSummary())
         + gameRow('/games/seogo/', '서고의 밤', '<img class="game-pic" src="/seogo.svg" alt="">', seogo || { status: '새벽까지 10분 버티기' })
-        + gameRow('/games/kkachi/', '까치네 과일청', '<img class="game-pic" src="/kkachi.svg" alt="">', kkachi || { status: '같은 과일끼리 합쳐 수박까지' });
+        + gameRow('/games/kkachi/', '까치네 과일청', '<img class="game-pic" src="/kkachi.svg" alt="">', kkachi || { status: '같은 과일끼리 합쳐 수박까지' })
+        + gameRow('/games/bagknight/', '배낭 기사', '<img class="game-pic" src="/bagknight/icon.webp?v=1" alt="">', bagknight || { status: '가방을 꾸려 붉은 용 물리치기' });
 }
 async function loadGames() {
     renderGames();
     if (!window.seogoSummary || !(await canSee('games'))) return;
-    const [s, k] = await Promise.all([window.seogoSummary(), window.kkachiSummary()]);
+    const [s, k, b] = await Promise.all([window.seogoSummary(), window.kkachiSummary(), window.bagknightSummary()]);
     seogo = s || seogo;
     kkachi = k || kkachi;
+    bagknight = b || bagknight;
     renderGames();
 }
 

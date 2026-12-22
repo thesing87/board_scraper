@@ -91,6 +91,7 @@ import system_status
 import user_prefs
 import games
 import kkachi
+import bagknight
 import ledger
 import accounts
 import ledger_app
@@ -119,7 +120,7 @@ from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
 MAX_BODY_BYTES = 10 * 1024
 # 주소마다 더 큰 본문을 받는 곳: FM키워드 줄이 찾은 새 글 제목(found)을 보내는 바로가기 요청, 보고 있던 글 화면을 보내는 보관
-MAX_BODY_BYTES_BY_PATH = {'/api/games/seogo': 64 * 1024, '/api/games/kkachi': 32 * 1024, '/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
+MAX_BODY_BYTES_BY_PATH = {'/api/games/seogo': 64 * 1024, '/api/games/kkachi': 32 * 1024, '/api/games/bagknight': 32 * 1024, '/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
 MAX_READ_IDS = 500
 MAX_QUERY_LENGTH = 50
 MAX_GROUP_NAME_LENGTH = 30
@@ -210,7 +211,7 @@ STATIC_FILES = {
     '/apt.js': ('apt.js', 'application/javascript; charset=utf-8'),
     '/apt-regions.js': ('apt-regions.js', 'application/javascript; charset=utf-8'),
     '/apt.css': ('apt.css', 'text/css; charset=utf-8'),
-    # 게임 (목록 /games/, 스도쿠 /games/sudoku/, 서고의 밤 /games/seogo/, 까치네 과일청 /games/kkachi/)
+    # 게임 (목록 /games/, 스도쿠 /games/sudoku/, 서고의 밤 /games/seogo/, 까치네 과일청 /games/kkachi/, 배낭 기사 /games/bagknight/)
     '/games/': ('games.html', 'text/html; charset=utf-8'),
     '/games.js': ('games.js', 'application/javascript; charset=utf-8'),
     '/games.css': ('games.css', 'text/css; charset=utf-8'),
@@ -233,6 +234,10 @@ STATIC_FILES = {
     '/kkachi-draw.js': ('kkachi-draw.js', 'application/javascript; charset=utf-8'),
     '/kkachi.css': ('kkachi.css', 'text/css; charset=utf-8'),
     '/kkachi.svg': ('kkachi.svg', 'image/svg+xml; charset=utf-8'),
+    '/games/bagknight/': ('bagknight.html', 'text/html; charset=utf-8'),
+    '/bagknight.css': ('bagknight.css', 'text/css; charset=utf-8'),
+    **{f'/{name}.js': (f'{name}.js', 'application/javascript; charset=utf-8')
+       for name in ('bagknight-rules', 'bagknight-art', 'bagknight-draw', 'bagknight-bag', 'bagknight-play', 'bagknight-scene', 'bagknight')},
     # 만화 뷰어 (NAS 만화 폴더, 로그인 필요)
     '/videos/': ('videos.html', 'text/html; charset=utf-8'),
     '/videos.js': ('videos.js', 'application/javascript; charset=utf-8'),
@@ -765,7 +770,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     # 로그인해야 들어오는 화면과 필요한 기능 (None은 로그인만). 로그인 전이면 로그인 창(/board/?next=화면)으로 보내고
     # 로그인하면 그 화면으로 돌아감 (app-admin.js gateNext). 기능이 없으면 403 안내 화면
     SITE_LOCKED_PAGES = {'/': None, '/memes/': 'memes', '/apt/': 'apt', '/ev/': 'ev', '/stats/': 'stats',
-                         '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games'}
+                         '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games', '/games/bagknight/': 'games'}
     # 그 화면들이 쓰는 데이터와 필요한 기능 (로그인 전이면 401, 기능이 없으면 403)
     SITE_GET_PATHS = {'/api/memes': 'memes', '/api/community-best': 'board', '/api/community-preview': 'board',
                       '/api/community-image': 'board', '/api/apt': 'apt', '/api/apt/detail': 'apt', '/api/apt/lookup': 'apt'}
@@ -817,13 +822,15 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path in ('/card', '/card/'):
                 # 예전 '카드 혜택 한도' 화면 → 카드 실적
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
-            elif pure_path in ('/admin', '/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/games/seogo', '/games/kkachi', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
+            elif pure_path in ('/admin', '/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/games/seogo', '/games/kkachi', '/games/bagknight', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
             elif self.VENDOR_RE.fullmatch(pure_path):
                 self._serve_vendor(pure_path)
             elif self.AVATAR_RE.fullmatch(pure_path):
                 self._serve_avatar(self.AVATAR_RE.fullmatch(pure_path))
+            elif self.BAGKNIGHT_RE.fullmatch(pure_path):
+                self._serve_bagknight(self.BAGKNIGHT_RE.fullmatch(pure_path))
             elif pure_path in ('/index.html/board', '/index.html/board/'):
                 # DDNS_URL에 index.html이 붙어 있을 때 보낸 예전 알림 링크 (#post-ID는 브라우저가 그대로 넘겨 줌)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/board/'})
@@ -885,6 +892,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 if user:
                     one_line = query.get('brief', ['0'])[0] == '1'
                     self._send_data(200, {'success': True, **(kkachi.brief if one_line else kkachi.state)(user['id'])})
+            elif pure_path == '/api/games/bagknight':
+                # 게임 '배낭 기사': 하던 모험·보석·마을·이번 주 가족 순위 (brief=1이면 목록 카드에 쓸 한 줄만)
+                user = self._feature_user(None, 'games', '배낭 기사')
+                if user:
+                    one_line = query.get('brief', ['0'])[0] == '1'
+                    self._send_data(200, {'success': True, **(bagknight.brief if one_line else bagknight.state)(user['id'])})
             elif pure_path == '/api/popular':
                 # 게시판별 인기글: 최근 하루·일주일·한 달 동안 수집한 글 중 게시판마다 추천+댓글이 많은 글
                 # (키워드 게시판의 '인기글' 보기는 5개, 메인 대시보드 카드는 3개). group·folder가 있으면 그 게시판·묶음만
@@ -1083,6 +1096,20 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_body(200, content, 'model/gltf-binary' if match.group(2) == 'glb' else 'image/png',
                         cache_control='public, max-age=2592000')
 
+    # 게임 '배낭 기사'의 그림과 글꼴 (app/static/bagknight/). 화면이 주소에 판 번호(?v=)를 붙이니 오래 보관
+    BAGKNIGHT_RE = re.compile(r'/bagknight/([a-z0-9-]{1,40})\.(webp|woff2)')
+
+    def _serve_bagknight(self, match):
+        path = os.path.join(STATIC_DIR, 'bagknight', f'{match.group(1)}.{match.group(2)}')
+        if not os.path.isfile(path):
+            self.send_response(404)
+            self.end_headers()
+            return
+        with open(path, 'rb') as f:
+            content = f.read()
+        self._send_body(200, content, 'image/webp' if match.group(2) == 'webp' else 'font/woff2',
+                        cache_control='public, max-age=2592000')
+
     def _interior_live(self, user, query):
         """인테리어 함께 보기 (SSE): plan=도면 id. 처음에 hello(들어와 있는 사람·지난 채팅), 그 뒤 join·move·look·leave·chat.
         보낼 게 없으면 PING초마다 빈 줄을 보내 끊긴 연결을 알아챔"""
@@ -1152,6 +1179,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/prefs': ('_handle_prefs', '내 화면 설정 저장'),
         '/api/games/seogo': ('_handle_seogo', '서고의 밤 저장'),
         '/api/games/kkachi': ('_handle_kkachi', '까치네 과일청 저장'),
+        '/api/games/bagknight': ('_handle_bagknight', '배낭 기사 저장'),
         '/api/ev-charger': ('_handle_ev_charger', '충전기 알림 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
         '/api/comics/session': ('_handle_comics_session', '만화 로그인 처리'),
@@ -3238,6 +3266,25 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 out = kkachi.save(user['id'], params.get('run'), params.get('seq'), params.get('data'))
             elif params.get('action') == 'finish':
                 out = kkachi.finish(user['id'], params.get('run'), params.get('result'))
+            else:
+                raise games.GameError('잘못된 요청입니다.')
+            self._send_data(200, {'success': True, **out})
+        except games.GameError as e:
+            self._send_json(400, False, f'❌ {e}')
+
+    def _handle_bagknight(self):
+        """게임 '배낭 기사' (bagknight.py): {action: save {run, seq, data} · finish {run, result} · fix {key, level}}. 로그인 쿠키로"""
+        user = self._feature_user(None, 'games', '배낭 기사')
+        if not user:
+            return
+        params = self._body
+        try:
+            if params.get('action') == 'save':
+                out = bagknight.save(user['id'], params.get('run'), params.get('seq'), params.get('data'))
+            elif params.get('action') == 'finish':
+                out = bagknight.finish(user['id'], params.get('run'), params.get('result'))
+            elif params.get('action') == 'fix':
+                out = bagknight.fix(user['id'], params.get('key'), params.get('level'))
             else:
                 raise games.GameError('잘못된 요청입니다.')
             self._send_data(200, {'success': True, **out})

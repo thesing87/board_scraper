@@ -29,7 +29,7 @@
     const st = { me: null, app: null, ordering: false };
     // 카드 순서 (이 기기, localStorage home_cards: 'duty,spend,recent'). '확인할 결제'는 있으면 늘 맨 위라 순서에 없음 (예전에 저장한 'inbox'는 무시)
     // 메모 카드는 맨 앞 (저장한 순서가 있어도 새 카드라 맨 위에 들어감)
-    const CARDS = ['memo', 'duty', 'spend', 'cards', 'stocks', 'recent', 'sudoku', 'seogo', 'kkachi'], ORDER_KEY = 'home_cards';
+    const CARDS = ['memo', 'duty', 'spend', 'cards', 'stocks', 'recent', 'sudoku', 'seogo', 'kkachi', 'bagknight'], ORDER_KEY = 'home_cards';
     function cardOrder() {
         const order = [...new Set(storageGet(ORDER_KEY, '').split(',').filter(k => CARDS.includes(k)))];
         // 저장한 순서에 없는 카드(나중에 생긴 카드)는 기본 순서에서 바로 앞 카드 뒤에
@@ -322,8 +322,8 @@
         $('game-bar').style.width = `${Math.round(s.progress * 100)}%`;
         $('game-rec').textContent = s.records;
     }
-    // 하던 '서고의 밤' 판과 담던 '까치네 과일청' 병 (계정에 저장된 것). 없거나 '게임' 기능을 받지 않았으면 카드를 숨김
-    const KEPT = { seogo: 'seogoSummary', kkachi: 'kkachiSummary' };
+    // 하던 '서고의 밤' 판, 담던 '까치네 과일청' 병, 하던 '배낭 기사' 모험 (계정에 저장된 것). 없거나 '게임' 기능을 받지 않았으면 카드를 숨김
+    const KEPT = { seogo: 'seogoSummary', kkachi: 'kkachiSummary', bagknight: 'bagknightSummary' };
     async function loadKept() {
         await Promise.all(Object.entries(KEPT).map(async ([game, ask]) => {
             const s = has('games') && window[ask] ? await window[ask]() : null;
