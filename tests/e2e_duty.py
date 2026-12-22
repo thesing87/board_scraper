@@ -86,11 +86,14 @@ try:
     click(cell(T)); time.sleep(.2)
     assert '근무 입력' in txt('cal-msg') and days() == {}
     click('#dnav [data-dv="edit"]'); time.sleep(.2)
-    assert vis('brush-sec') and on() == 'edit' and vis('edit-btn') and txt('edit-btn') == '완료' and vis('edit-done') and '고치는 중 · 예예' in txt('edit-label')
+    assert vis('brush-sec') and on() == 'edit' and vis('edit-done') and txt('brush-hint').startswith('예예 · 근무를 고르고')
     assert js("return document.getElementById('cal-sec').classList.contains('editing')")
+    # 넣는 동안에는 오늘 칸을 치우고 칸을 낮춰 한 달이 한 화면에. '완료'는 고르는 판에 하나만
+    assert not vis('today') and vis('cal-sec') and js("return Math.max(...[...document.querySelectorAll('#cal .day')].map(e => e.offsetHeight))") <= 62
+    assert js("return [...document.querySelectorAll('button')].filter(b => b.offsetHeight && b.textContent.trim() === '완료').length") == 1
     # 완료(칠하기 칸)로 끝 → 다시 '근무 입력'
     click('#edit-done'); time.sleep(.2)
-    assert not vis('brush-sec') and on() == 'cal'
+    assert not vis('brush-sec') and vis('today') and on() == 'cal'
     click('#dnav [data-dv="edit"]'); time.sleep(.2)
     # 근무를 안 고르고 날짜를 누르면 안내, 고르면 바로 들어가고 잠깐 뒤 저장
     click(cell(T)); time.sleep(.2)

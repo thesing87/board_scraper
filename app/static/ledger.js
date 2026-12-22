@@ -253,11 +253,17 @@
             if (b.dataset.view === on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
         });
         document.querySelectorAll('#app .pane').forEach(p => { p.hidden = p.dataset.pane !== st.view; });
+        foldInbox();
     }
     $('views').addEventListener('click', e => {
         const b = e.target.closest('[data-view]');
         if (!b) return;
-        if (inboxOpen()) closeInbox();
+        if (inboxOpen()) {
+            st.ibFrom = 0;   // 다른 메뉴로 가면 맨 위부터
+            closeInbox();
+            // 닫기(history.back)가 끝난 뒤에 설정을 엶. 바로 열면 그 주소까지 같이 되돌아가 아무것도 안 열림
+            if (b.dataset.view === 'set' && inboxOpen()) { window.addEventListener('popstate', () => openSettings(), { once: true }); return; }
+        }
         if (b.dataset.view === 'set') { if (!$('app').classList.contains('settings-open')) openSettings(); else if (st.setTab) setBack(); return; }
         if ($('app').classList.contains('settings-open')) closeSettings();
         // 달력은 한 달 모양이라 기간으로 보던 중이면 그 기간 끝 달로
@@ -1812,9 +1818,17 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         $('inbox-msg').textContent = `↪ '${item.merchant || '가게 이름 없음'} ${won(item.amount)}'을 ${data.sent_to || name}님에게 보냈어요`;
         $('inbox-msg').classList.add('ok');
     }
+    const ibItems = () => (st.inbox || []).filter(x => !ibGone.has(x.id));
+    /** 확인할 결제는 내역에서만 펼침. 달력·분석(과 달력에서 연 그날 내역)에서는 한 줄 — 몇 건만 쌓여도 달력·그래프가 한 화면 넘게 밀려 메뉴를 눌러도 그대로인 것 같았음 */
+    function foldInbox() {
+        const n = ibItems().length, page = inboxOpen(), fold = !page && (st.view !== 'list' || !!st.dayFrom);
+        $('inbox-sec').hidden = fold || (!n && !page);
+        $('ib-bar').hidden = !fold || !n;
+        $('ib-bar-n').textContent = n;
+    }
     function renderInbox() {
         renderTrash(); renderTaken();
-        const items = (st.inbox || []).filter(x => !ibGone.has(x.id));
+        const items = ibItems();
         // 다시 그려도 그대로 둘 것: 저장 전인 칸 값(확정이 거절돼 다시 보일 때는 숨기기 전에 적어 둔 값), 새 분류 이름, 커서가 있던 칸
         const typed = {};
         items.forEach(x => {
@@ -1826,7 +1840,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (st.newCatFor != null && !items.some(x => x.id === st.newCatFor)) st.newCatFor = null;
         const act = document.activeElement;
         const focus = act && act.id && $('inbox').contains(act) ? act.id : '';
-        $('inbox-sec').hidden = !items.length && !inboxOpen();
+        foldInbox();
         $('inbox-count').textContent = items.length;
         $('ib-page-n').textContent = items.length ? `${items.length}건` : '';
         $('ib-empty').hidden = !!items.length;
@@ -3050,6 +3064,13 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         $('app').classList.toggle('inbox-open', on);
         if (on) window.scrollTo(0, 0);
         renderInbox();
+        // 한 줄(ib-bar)을 눌러 왔으면 보던 자리로, 다른 메뉴로 가면 맨 위로. 브라우저가 popstate 뒤에 예전 스크롤로 되돌려서 그다음에 한 번 더
+        if (!on && st.ibFrom != null) {
+            const y = st.ibFrom;
+            st.ibFrom = null;
+            window.scrollTo(0, y);
+            setTimeout(() => window.scrollTo(0, y));
+        }
     }
     function showInboxPage() {
         if (location.hash === '#inbox') history.replaceState(history.state, '', location.pathname + location.search);
@@ -3069,6 +3090,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         setInboxPage(false);
     }
     $('ib-back').addEventListener('click', closeInbox);
+    $('ib-bar').addEventListener('click', () => { st.ibFrom = window.scrollY; showInboxPage(); });
     // 앱(YeYe홈)이 부름: 가계부 탭이 이미 열려 있을 때 홈 탭의 '확인할 결제'를 누름
     window.appShowInbox = () => { if (st.me) showInboxPage(); };
     function openSettings(tab) {

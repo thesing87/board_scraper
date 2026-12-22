@@ -565,6 +565,32 @@ try:
     assert '블루보틀 성수점' in txt('inbox') and js("return location.hash") == '#inbox'
     click('#ib-back'); time.sleep(.5)
     assert not page_open() and vis('hero') and vis('inbox-sec') and not vis('ib-page-head') and js("return location.hash") == ''
+    # 달력·분석에서는 한 줄로만 (펼치면 달력·그래프가 화면 밖으로 밀림). 누르면 결제 확인 화면, 닫으면 보던 달력으로
+    line = lambda: (vis('ib-bar'), vis('inbox-sec'))
+    assert line() == (False, True)
+    for v in ('ana', 'cal'):
+        click(f'#views [data-view="{v}"]'); time.sleep(.2)
+        assert line() == (True, False) and txt('ib-bar').startswith('확인할 결제 1'), (v, line(), txt('ib-bar'))
+    click('#ib-bar'); time.sleep(.5)
+    assert page_open() and line() == (False, True) and not vis('hero')
+    assert js("return [...document.querySelectorAll('#inbox .ib-acts button')].every(b => b.offsetWidth === 40 && b.offsetHeight === 40)")   # ↪ ✓ ✕ 누르는 자리
+    assert js('return window.ledgerBack()') is True; time.sleep(.5)
+    assert not page_open() and vis('totals') and line() == (True, False)
+    # 결제 확인에서 아래 메뉴 '설정': 결제 확인을 닫고 설정이 열림, 뒤로가기로 보던 달력
+    click('#ib-bar'); time.sleep(.5); click('#views [data-view="set"]'); time.sleep(.6)
+    assert not page_open() and vis('set-view') and js("return location.hash") == '#settings'
+    assert js('return window.ledgerBack()') is True; time.sleep(.5)
+    assert not vis('set-view') and vis('totals') and line() == (True, False)
+    # 달력에서 연 그날 내역도 한 줄 (그날 기록이 밀리지 않게), 내역 메뉴를 누르면 펼침
+    js("document.querySelector('#cal [data-day]').click()"); time.sleep(.2)
+    assert vis('pane-list') and line() == (True, False)
+    click('#views [data-view="list"]'); time.sleep(.3)
+    assert vis('pane-list') and line() == (False, True)
+    # 앱은 결제 알림을 누르면 가계부를 새로 읽고 #inbox-sec가 보이면 거기로 옮겨 감 (MainActivity.scrollToInbox) → 달력에 있었어도 새로 열면 펼친 내역
+    click('#views [data-view="cal"]'); time.sleep(.2)
+    assert line() == (True, False)
+    d.refresh(); time.sleep(2)
+    assert vis('pane-list') and line() == (False, True)
     # 가계부 탭이 이미 열려 있을 때 (앱이 appShowInbox를 부름), 뒤로가기로 닫힘
     js("window.appShowInbox()"); time.sleep(.5)
     assert page_open() and not vis('hero')

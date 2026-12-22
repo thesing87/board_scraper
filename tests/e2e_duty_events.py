@@ -117,15 +117,31 @@ try:
     click(f'#cal [data-day="{T}"]'); time.sleep(.3)
     click('#dp-close'); time.sleep(.2)
     assert not vis('dp-wrap') and js("return document.querySelector('#cal .day.sel').dataset.day") == T
-    # 근무를 고치는 중·고친 기록에서는 ＋ 없음 (고치는 중엔 날짜를 눌러도 일정 창 없음)
+    # ＋ 꼬리표는 화면을 열 때·날짜를 고를 때 3초만 (늘 떠 있으면 밑의 날짜를 가림)
+    tag_on = lambda: js("return !document.getElementById('ev-fab-tag').classList.contains('off')")
+    click(f'#cal [data-day="{OTHER}"]'); time.sleep(.2)
+    assert tag_on() and txt('ev-fab-tag') == f'{m}/{od} 일정 넣기'
+    time.sleep(3.2)
+    assert not tag_on() and vis('ev-fab')
+    click(f'#cal [data-day="{T}"]'); time.sleep(.2)
+    assert tag_on()
+    click('#dp-close'); time.sleep(.2)
+    # 칸 높이는 주마다: 일정이 있는 주(오늘)만 일정 줄 수만큼 높음
+    rows = lambda: js("const m = {}; for (const e of document.querySelectorAll('#cal .day')) (m[e.offsetTop] ??= []).push(e); return Object.values(m).map(r => [r[0].offsetHeight, r.some(e => e.classList.contains('evd'))])")
+    weeks = rows()
+    assert [ev for _, ev in weeks].count(True) == 1 and max(h for h, ev in weeks if not ev) < max(h for h, ev in weeks if ev) <= 120, weeks
+    # 근무를 고치는 중·고친 기록에서는 ＋ 없음 (고치는 중엔 날짜를 눌러도 일정 창 없음). 고치는 중에는 일정 이름 대신 점만, 칸은 모두 낮게
     click('#dnav [data-dv="edit"]'); time.sleep(.2)
     assert not vis('ev-fab') and not vis('ev-fab-tag')
+    assert not vis('today') and js("return [...document.querySelectorAll('#cal .evs, #cal .evbar')].every(e => !e.offsetHeight)") and max(h for h, _ in rows()) <= 62, rows()
+    assert js(f"return getComputedStyle(document.querySelector('#cal [data-day=\"{T}\"]'), '::after').width") == '5px'
     click(f'#cal [data-day="{T}"]'); time.sleep(.2)
     assert not vis('ev-wrap')
     click('#dnav [data-dv="history"]'); time.sleep(.2)
     assert not vis('ev-fab')
     click('#dnav [data-dv="cal"]'); time.sleep(.3)
     assert vis('ev-fab') and day_rows() == ['치과', '운동· 반복'], day_rows()
+    assert vis('today') and rows() == weeks, rows()
 
     # ---- ＋ 일정: 오늘로 새 일정 창, 쓸 수 있고 달력에 보이는 캘린더만 (기본은 계정 이름 캘린더)
     click('#ev-add'); time.sleep(.3)
@@ -170,6 +186,11 @@ try:
         js(f"return [...document.querySelectorAll('#cal [data-day=\"{T}\"] .evc:not(.sp)')].map(c => c.textContent)")
     bar = js("const b = [...document.querySelectorAll('#cal .evbar')].find(b => b.textContent === '치과'), c = document.querySelector(`#cal [data-day=\"${arguments[0]}\"]`).getBoundingClientRect(), r = b.getBoundingClientRect(); return [r.left >= c.left, r.right <= c.right, r.top >= c.top, r.bottom <= c.bottom]", T)
     assert all(bar), bar                                                # 그 날 칸 안에
+    # 근무를 넣다 나와도 띠는 제자리
+    at = lambda: js("const c = document.getElementById('cal').getBoundingClientRect(); return [...document.querySelectorAll('#cal .evbar')].map(b => { const r = b.getBoundingClientRect(); return [r.left - c.left, r.top - c.top, r.width].map(v => Math.round(v)); })")
+    was = at()
+    click('#dnav [data-dv="edit"]'); time.sleep(.2); click('#edit-done')
+    assert was and at() == was, (was, at())
 
     # ---- 반복 일정은 보기만 + 캘린더 앱에서 열기
     ev_row('운동'); time.sleep(.3)
@@ -215,6 +236,12 @@ try:
     assert vis('dp-wrap') and js("const r = document.getElementById('dp').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight")
     d.save_screenshot(os.path.join(SHOTS, 'duty_event_pop.png'))
     js("window.ledgerBack()"); time.sleep(.2)
+    # 근무를 넣는 동안 한 달이 다 보임 (고르는 판이 마지막 날을 안 가림)
+    click('#dnav [data-dv="edit"]'); time.sleep(.3)
+    fit = js("const c = [...document.querySelectorAll('#cal .day')].map(e => e.getBoundingClientRect()); return [Math.round(c[0].top), Math.round(c[c.length - 1].bottom), Math.round(document.getElementById('brush-sec').getBoundingClientRect().top)]")
+    assert 0 <= fit[0] and fit[1] <= fit[2], fit
+    d.save_screenshot(os.path.join(SHOTS, 'duty_event_edit.png'))
+    click('#edit-done'); time.sleep(.2)
 
     # ---- 예전 앱(1.43, calendarSave 없음): '＋ 일정' 없고 일정 줄도 그냥 글
     js("delete window.LedgerApp.calendarSave; window.appCalendarChanged()"); time.sleep(.3)

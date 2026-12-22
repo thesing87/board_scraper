@@ -167,7 +167,8 @@
         });
         // 사람이 없으면 '근무 입력' 없음
         document.querySelector('#dnav [data-dv="edit"]').hidden = !st.data || !(st.data.people || []).length;
-        $('today').hidden = $('cal-sec').hidden = !cal;
+        $('cal-sec').hidden = !cal;
+        $('today').hidden = !cal || st.editing;   // 근무를 넣는 동안에는 한 달이 다 보이게 자리를 내줌
         $('changes-sec').hidden = cal;
         if (!cal) $('brush-sec').hidden = true;
         if (st.data) renderDay(); else renderEvFab();
@@ -221,13 +222,12 @@
             if (tid != null) counts[tid] = (counts[tid] || 0) + 1;
             const t = typeOf(tid);
             const evs = (st.cal && st.cal[key]) || [], h = holOf(key);
-            html += `<div class="day${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}${h ? ' hol' : ''}${key === d.today ? ' today' : ''}${st.cal && key === selDay() ? ' sel' : ''}" data-day="${key}" role="button" aria-label="${m}월 ${day}일${h ? ' ' + esc(h.name) : ''}${t ? ' ' + esc(t.name) : ''}${evs.length ? ` 일정 ${evs.length}개` : ''}">
+            html += `<div class="day${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}${h ? ' hol' : ''}${key === d.today ? ' today' : ''}${st.cal && key === selDay() ? ' sel' : ''}${evs.length ? ' evd' : ''}" data-day="${key}" role="button" aria-label="${m}월 ${day}일${h ? ' ' + esc(h.name) : ''}${t ? ' ' + esc(t.name) : ''}${evs.length ? ` 일정 ${evs.length}개` : ''}">
                 <span class="n">${day}</span>${t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span>` : st.cal ? '<span class="badge ph">&nbsp;</span>' : ''}${h ? `<span class="hn" title="${esc(h.name)}">${esc(h.short)}</span>` : ''}${st.cal ? evCell(key, day, max, Math.floor((first + day - 1) / 7)) : ''}</div>`;
         }
         $('cal').innerHTML = html;
-        $('cal').classList.toggle('has-ev', !!st.cal);   // 캘린더 일정 이름 서너 줄 자리만큼 칸을 높게
-        fitCells();
-        placeBars();
+        $('cal').classList.toggle('has-ev', !!st.cal);   // 일정이 있는 주는 일정 줄 수만큼 칸이 높아짐
+        fitEvents();
         $('counts').innerHTML = d.types.filter(t => counts[t.id]).map(t => `<span>${esc(t.name)}<b>${counts[t.id]}</b></span>`).join('')
             || '<span>이 달은 아직 넣은 근무가 없어요</span>';
         const runs = [];
@@ -313,6 +313,12 @@
         return html || hidden ? `<span class="evs" data-hidden="${hidden}">${html}${hidden ? `<b>+${hidden}</b>` : ''}</span>` : '';
     }
 
+    // 일정 줄·띠 자리 맞추기. 근무를 넣는 동안에는 일정을 숨기므로(점만) 재지 않고, 끝나면 setEditing이 다시 부름
+    function fitEvents() {
+        if (st.editing) return;
+        fitCells();
+        placeBars();
+    }
     // 일정 이름은 잘리면 두 줄까지 이어 씀 → 칸에 다 안 들어가면 아래 것부터 숨기고 +n에 더함 (칸 크기가 바뀌면 다시)
     function fitCells() {
         if (!st.cal) return;
@@ -367,7 +373,7 @@
         clearTimeout(resizeWait);
         resizeWait = setTimeout(() => {
             if (evMax() !== st.segMax || `${st.month}|${Math.round($('cal').clientWidth)}` !== st.twoKey) renderCal();
-            else { fitCells(); placeBars(); }
+            else fitEvents();
         }, 150);
     }).observe($('cal'));
     function evTime(e, day) {
@@ -381,11 +387,20 @@
     const selDay = () => (st.sel && st.sel.startsWith(st.month) ? st.sel : st.data.today.startsWith(st.month) ? st.data.today : null);
     // 오른쪽 아래 ＋ 일정 넣기: 달력 화면에서 앱의 캘린더를 켰을 때만 (근무를 고치는 중·설정·고친 기록에서는 숨김). 옆 꼬리표는 넣을 날
     const evFabDay = () => selDay() || `${st.month}-01`;
+    // 꼬리표는 화면을 열 때와 날짜를 고를 때 잠깐만 (늘 떠 있으면 아래쪽 날짜의 근무를 가림)
+    const FAB_TAG_MS = 3000;
+    let fabTagDay = '', fabTagWait = 0;
     function renderEvFab() {
         const show = !!st.data && !!(st.data.people || []).length && $('set-view').hidden && st.dview === 'cal' && !st.editing && canWriteEv();
         $('ev-fab').hidden = $('ev-fab-tag').hidden = !show;
-        if (!show) return;
-        const d = parse(evFabDay());
+        if (!show) { fabTagDay = ''; return; }
+        const day = evFabDay(), d = parse(day);
+        if (fabTagDay !== day) {
+            fabTagDay = day;
+            $('ev-fab-tag').classList.remove('off');
+            clearTimeout(fabTagWait);
+            fabTagWait = setTimeout(() => $('ev-fab-tag').classList.add('off'), FAB_TAG_MS);
+        }
         $('ev-fab-tag').textContent = `${d.getMonth() + 1}/${d.getDate()} 일정 넣기`;
         $('ev-fab').setAttribute('aria-label', `${d.getMonth() + 1}월 ${d.getDate()}일 일정 넣기`);
     }
@@ -705,13 +720,12 @@
         const person = (st.data.people || []).find(p => p.id === st.personId);
         $('cal-sec').classList.toggle('editing', st.editing);
         $('brush-sec').hidden = !st.editing || st.dview !== 'cal';
-        $('edit-btn').textContent = st.editing ? '완료' : '고치기';
-        $('edit-label').textContent = st.editing ? `고치는 중 · ${person ? person.name : ''}` : '달력';
         $('brush').innerHTML = st.data.types.map(t => `<button type="button" data-brush="${t.id}" class="${st.brush === t.id ? 'on' : ''}" style="${badgeStyle(t.color)}" title="${esc(t.name)} ${timeOf(t)}">${esc(t.code)}</button>`).join('')
             + `<button type="button" data-brush="clear" class="clear${st.brush === 'clear' ? ' on' : ''}">지우기</button>`;
         const t = st.brush && st.brush !== 'clear' && typeOf(st.brush);
-        $('brush-hint').textContent = st.brush === 'clear' ? '누르는 날의 근무를 지워요'
-            : t ? `${t.name}${timeOf(t) ? ` ${timeOf(t)}` : ''} · 날짜를 누르면 들어가요 (다시 누르면 지움)` : '근무를 고르고 날짜를 누르면 들어가요';
+        $('brush-hint').innerHTML = st.brush === 'clear' ? '<b>지우기</b> · 날짜를 누르면 지워요'
+            : t ? `<b>${esc(t.name)}${timeOf(t) ? ` ${timeOf(t)}` : ''}</b> · 날짜를 누르면 들어가요 (다시 누르면 지움)`
+            : `<b>${esc(person ? person.name : '')}</b> · 근무를 고르고 날짜를 눌러요`;
         $('undo').hidden = !st.undo.length;
     }
 
@@ -833,8 +847,8 @@
         $('cal-msg').textContent = '';
         renderBrush();
         if (st.data && (st.data.people || []).length) renderDView();
+        if (on) window.scrollTo(0, 0); else fitEvents();   // 시작하면 한 달이 다 보이게 위로, 끝나면 숨겼던 일정 띠 자리를 다시
     }
-    $('edit-btn').addEventListener('click', () => setEditing(!st.editing));
     $('edit-done').addEventListener('click', () => setEditing(false));
 
     // 달 넘기기
@@ -1168,7 +1182,7 @@
     // 다른 화면에 갔다 오면 새로 (다른 멤버가 고쳤을 수 있음). 떠날 때는 칠한 것을 바로 저장
     document.addEventListener('visibilitychange', () => {
         if (!st.me) return;
-        if (document.visibilityState === 'hidden') flush();
+        if (document.visibilityState === 'hidden') { fabTagDay = ''; flush(); }   // 돌아오면 ＋ 꼬리표를 다시 잠깐
         else if (hasPending()) flush();
         else if ($('set-view').hidden) load();
     });
