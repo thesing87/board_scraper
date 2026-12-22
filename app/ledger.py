@@ -1140,7 +1140,7 @@ def _apply_content(conn, head, content, based_on, keep_edits):
 
 def _merge_target(conn, user_id, parsed, source, now, sent_by=None):
     """새 알림과 같은 결제인 대기 중 대표 알림 (같은 곳에서 온 알림이 이미 묶여 있으면 그 결제가 아님 — 커피 두 잔 따로 결제 등).
-    sent_by: 그 사람이 바로 보내 준 결제 중에서 (가족카드 알림이 카드사 앱 + 문자로 두 번 올 때)"""
+    sent_by: 그 사람이 바로 보내 준 결제 중에서 (바로 보내기 알림이 카드사 앱 + 문자로 두 번 올 때)"""
     rows = conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND merged_into IS NULL AND discarded_at IS NULL AND sent_by IS ?
                            AND amount = ? AND is_cancel = ? AND created_at >= datetime(?, ?) ORDER BY created_at DESC, id DESC""",
                         (user_id, sent_by, parsed['amount'], 1 if parsed['cancel'] else 0, now, f'-{MERGE_MINUTES} minutes')).fetchall()
@@ -1170,7 +1170,7 @@ def hook_key_valid(key):
 
 
 def receive_hook(key, text, app=''):
-    """연결 키로 온 알림 글. 결과: 'saved'·'merged'(같은 결제의 다른 알림과 묶음)·'sent'(가족카드 알림이라 그 사람에게 바로 보냄)·'discount'(카드 할인 알림, 카드 탭에만)·'bill'(카드 청구서 알림, 카드 탭의 통장별 카드값에만)·'ignored'(결제 알림 아님)·'duplicate'·'too_many',
+    """연결 키로 온 알림 글. 결과: 'saved'·'merged'(같은 결제의 다른 알림과 묶음)·'sent'(바로 보내기 규칙이라 그 사람에게 바로 보냄)·'discount'(카드 할인 알림, 카드 탭에만)·'bill'(카드 청구서 알림, 카드 탭의 통장별 카드값에만)·'ignored'(결제 알림 아님)·'duplicate'·'too_many',
     모르는 키면 None"""
     found = receive_hook_detail(key, text, app)
     return found and found[0]
@@ -1220,17 +1220,12 @@ def receive_hook_detail(key, text, app=''):
             source, is_pay = _source(text, parsed, app)
             if not parsed['card'] and not is_pay and _card_of_source(source):
                 parsed['card'] = _card_of_source(source)    # 글에 카드 이름이 없는 카드사 앱 알림 ('(결제) 39,500원 …'): 보낸 앱 이름이 카드
-            # 상대방에게 보내기 규칙 (내가 정한 낱말): 나만 · 바로 보내기 · 같이 보내기. 규칙이 없으면 가족카드 이름 알아보기
+            # 상대방에게 보내기 규칙 (내가 정한 낱말): 나만 · 바로 보내기 · 같이 보내기. 규칙이 없으면 내 대기함에만
             send_rule = _send_rule(conn, user_id, text)
             if send_rule:
                 conn.execute("UPDATE ledger_send_rules SET hits = hits + 1, last_hit = ? WHERE id = ?", (now, send_rule['id']))
             mode = send_rule['mode'] if send_rule else ''
-            if mode == 'forward':
-                owner = send_rule['to']
-            elif mode or _family_off(conn, user_id):
-                owner = None
-            else:
-                owner = _notice_owner(conn, user_id, text)
+            owner = send_rule['to'] if mode == 'forward' else None
             share_to = send_rule['to'] if mode == 'share' else None
             head = None if owner else _merge_target(conn, user_id, parsed, source, now)
             if owner:
@@ -1300,26 +1295,8 @@ def receive_hook_detail(key, text, app=''):
     return result, item
 
 
-def _notice_owner(conn, user_id, text):
-    """알림 속 가려진 이름('삼성가족0363승인 윤*지')이 나 아닌 다른 사람 한 명과만 맞으면 그 사람 {id, name}: 가족카드 알림이라
-    그 사람에게 바로 보냄. 글자 수·첫 글자·끝 글자가 같으면 맞음 ('윤*지' = 윤현지). 내 이름과도 맞거나 여럿이면 None"""
-    from ledger_parse import masked_names
-    masks = masked_names(text)
-    if not masks:
-        return None
-    hits = {}
-    for u in conn.execute(f"SELECT id, name FROM ledger_users u WHERE status = 'approved' AND "
-                          f"({accounts.has_feature_sql('u', 'ledger')} OR {accounts.has_feature_sql('u', 'card')})"):
-        name = u['name'] or ''
-        if any(len(name) == n + 2 and name[0] == first and name[-1] == last for first, n, last in masks):
-            hits[u['id']] = u
-    if user_id in hits or len(hits) != 1:
-        return None
-    return dict(next(iter(hits.values())))
-
-
 def _forward_notice(conn, user_id, to, text, parsed, source, now):
-    """가족카드 알림을 받는 순간 to의 대기함에 (sent_by = 나, '보내기'와 같음). 내 대기함에는 보낸 버린 알림으로 (되살릴 수 있음).
+    """바로 보내기 규칙에 맞는 알림을 받는 순간 to의 대기함에 (sent_by = 나, '보내기'와 같음). 내 대기함에는 보낸 버린 알림으로 (되살릴 수 있음).
     같은 결제의 다른 곳 알림(카드사 앱 + 문자)을 이미 보냈으면 그 결제에 묶음.
     새로 보냈으면 받은 사람 쪽 결제(dict), 묶었으면 None"""
     mine = _store_notice(conn, user_id, text, parsed, source)
@@ -1333,7 +1310,7 @@ def _forward_notice(conn, user_id, to, text, parsed, source, now):
 
 
 # ---------- 상대방에게 보내기 규칙 (설정 > 상대방에게 보내기): 내 휴대폰으로 온 결제 알림 글에 고른 낱말이 모두 있으면 ----------
-# mine 나만 (가족카드 이름 알아보기도 하지 않음) · forward 바로 보내기 (상대방 대기함으로만, 내 것은 보낸 버린 알림) ·
+# mine 나만 · forward 바로 보내기 (상대방 대기함으로만, 내 것은 보낸 버린 알림) ·
 # share 같이 보내기 (두 사람 대기함에 다 넣고 pair_id로 짝지음. 먼저 확정한 사람 것만 기록되고 짝은 버린 알림으로, taken_by)
 # 낱말은 띄어쓰기·대소문자를 무시하고 찾음. 여러 규칙이 맞으면 낱말이 많은 것(더 좁은 것) → 나중에 만든 것
 SEND_MODES = ('mine', 'forward', 'share')
@@ -1342,7 +1319,6 @@ SEND_WORD_MAX = 40
 SEND_RULES_MAX = 50
 SEND_RECENT_DAYS = 30
 SEND_RECENT_MAX = 60
-FAMILY_OFF_META = 'ledger_family_off:'
 
 
 def _send_norm(text):
@@ -1373,10 +1349,6 @@ def _send_rule(conn, user_id, text):
         if r['to_id'] in people:
             return {'id': r['id'], 'mode': r['mode'], 'to': {'id': r['to_id'], 'name': people[r['to_id']]}}
     return None
-
-
-def _family_off(conn, user_id):
-    return _get_meta(conn, FAMILY_OFF_META + str(user_id)) == '1'
 
 
 def _share_notice(conn, user_id, to, text, parsed, source, now, my_id):
@@ -1420,7 +1392,7 @@ def _pair_name(conn, row, names):
 
 
 def send_rules(user):
-    """설정 > 상대방에게 보내기: {rules: [{id, words, mode, to, to_name, sample, hits, last_hit}], family: 가족카드 이름 알아보기 켜짐,
+    """설정 > 상대방에게 보내기: {rules: [{id, words, mode, to, to_name, sample, hits, last_hit}],
     people: [{id, name}] 보낼 수 있는 사람, recent: 최근 SEND_RECENT_DAYS일 내 결제 알림 글 [{raw, source, at, amount, merchant}] (본보기 고르기·맞는 수),
     taken: 짝이 먼저 확정해 내 대기함에서 뺀 결제 중 아직 못 본 것 [{id, amount, merchant, used_on, by}]}"""
     with _db() as conn:
@@ -1448,7 +1420,7 @@ def send_rules(user):
                  for r in conn.execute("""SELECT * FROM ledger_inbox WHERE user_id = ? AND taken_by IS NOT NULL AND taken_seen = 0
                                           AND merged_into IS NULL AND discarded_at >= datetime(?, '-3 days') ORDER BY discarded_at DESC""",
                                        (user['id'], _now()))]
-        return {'rules': rules, 'family': not _family_off(conn, user['id']),
+        return {'rules': rules,
                 'people': [{'id': i, 'name': n} for i, n in people.items()], 'recent': recent, 'taken': taken}
 
 
@@ -1499,12 +1471,6 @@ def delete_send_rule(user, rule_id):
     with _db() as conn, conn:
         if not conn.execute("DELETE FROM ledger_send_rules WHERE id = ? AND user_id = ?", (rule_id, user['id'])).rowcount:
             raise LedgerError('없는 규칙이에요.')
-
-
-def set_family_forward(user, on):
-    """가족카드 알림을 이름으로 알아보고 바로 보내기 켜기·끄기 (내 휴대폰으로 온 알림만)"""
-    with _db() as conn, conn:
-        _set_meta(conn, FAMILY_OFF_META + str(user['id']), '0' if on else '1')
 
 
 def seen_taken(user):

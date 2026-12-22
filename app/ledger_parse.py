@@ -283,15 +283,6 @@ def _merchant_pieces(text, card, c=None):
     return max(cands, key=lambda c: (len(re.findall(r'[가-힣A-Za-z]', c)) >= 2, len(c)))[:40]
 
 
-# 알림 속 가려진 받는 사람 이름 '윤*지'·'윤*지님' (가족카드 알림은 쓴 사람 이름)
-MASKED_NAME_RE = re.compile(r'(?<![가-힣*])([가-힣])(\*+)([가-힣])(?=님|[^가-힣*]|$)')
-
-
-def masked_names(text):
-    """가려진 이름들 [(첫 글자, 가린 글자 수, 끝 글자)] ('윤*지' → ('윤', 1, '지'))"""
-    return [(m.group(1), len(m.group(2)), m.group(3)) for m in MASKED_NAME_RE.finditer(text or '')]
-
-
 # ---------- 사용자가 만든 알림 형식 (설정 > 알림 읽는 법, ledger.py가 DB에서 읽어 넘김) ----------
 # 형식 글: 본보기 알림에서 금액·가게 등을 {금액}·{가게}·{날짜}·{시각}·{카드}·{*}(매번 바뀜)로 바꾼 것
 #  '현대카드 임기범 님, 현대 네이버 승인 {금액}원 일시불, {날짜} {시각} {가게} 누적{*}원'

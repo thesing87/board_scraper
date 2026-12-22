@@ -1,6 +1,6 @@
-"""가족카드 알림 바로 보내기: '삼성가족0363승인 윤*지'처럼 가려진 이름이 다른 사람 한 명과 맞으면 그 사람 대기함에 바로 넣고
-(보낸 사람 쪽은 보낸 버린 알림), 받은 사람에게 '결제를 보냈어요', 카드 주인에게는 '○○님에게 보냈어요'만.
-같은 결제의 문자 알림은 보낸 결제에 묶음, 내 이름·맞는 사람 없음·여럿과 맞으면 지금처럼 내 대기함"""
+"""가족카드 알림 바로 보내기 (사람이 만든 '바로 보내기' 규칙, 가려진 이름을 알아서 보내던 기능은 없앰): 규칙 낱말이 든 알림은
+그 사람 대기함에 바로 넣고 (보낸 사람 쪽은 보낸 버린 알림), 받은 사람에게 '결제를 보냈어요', 카드 주인에게는 '○○님에게 보냈어요'만.
+같은 결제의 문자 알림은 보낸 결제에 묶음, 규칙에 안 맞으면 (가려진 이름이 맞아도) 내 대기함"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
@@ -11,7 +11,6 @@ os.environ.update(OUTPUT_DIR=out, LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!'
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
 import storage, web_server, ledger, ledger_push
-from ledger_parse import masked_names
 
 storage.init_db()
 with socket.socket() as s:
@@ -46,12 +45,6 @@ def rows(user_id):
         return [dict(r) for r in conn.execute("SELECT * FROM ledger_inbox WHERE user_id = ? ORDER BY id", (user_id,))]
 
 
-# ---- 가려진 이름 읽기
-assert masked_names('삼성가족0363승인 윤*지\n16,000원') == [('윤', 1, '지')]
-assert masked_names('[현대카드] 윤*지님 승인') == [('윤', 1, '지')]
-assert masked_names('홍**동 승인') == [('홍', 2, '동')]
-assert masked_names('승인 1,000원 a*b 12*34') == []
-
 from common import owner_login
 owner_login()   # 원래 관리자 비밀번호를 정함 (관리자 암호는 없어요)
 admin = login('임기범', 'Secr3t!')
@@ -69,7 +62,14 @@ key = ledger.create_hook_key({'id': ME, 'name': '임기범', 'admin': True})
 
 NOTICE = '삼성가족0363승인 윤*지\n16,000원 일시불\n11/24 13:36 연월\n누적3,554,925원'
 
-# ---- 윤*지 → 윤현지 대기함에 바로, 나는 보낸 버린 알림, 앱에는 내용 없이 'sent' (금액 인식 알림 안 띄움)
+# ---- 규칙이 없으면 가려진 이름이 맞아도 내 대기함 (예전처럼 알아서 보내지 않음)
+assert ledger.receive_hook(key, NOTICE.replace('16,000', '1,000')) == 'saved'
+assert rows(HJ) == [] and fired == []
+with storage._db() as conn, conn:
+    conn.execute("DELETE FROM ledger_inbox")
+ledger.save_send_rule({'id': ME, 'name': '임기범'}, None, ['삼성가족', '0363'], 'forward', HJ)
+
+# ---- 삼성가족 + 0363 → 윤현지 대기함에 바로, 나는 보낸 버린 알림, 앱에는 내용 없이 'sent' (금액 인식 알림 안 띄움)
 assert ledger.receive_hook_detail(key, NOTICE, '삼성카드') == ('sent', None)
 mine, theirs = rows(ME), rows(HJ)
 assert len(mine) == 1 and mine[0]['discarded_at'] and mine[0]['sent_to'] == HJ, mine
@@ -101,15 +101,9 @@ assert ledger.receive_hook(key, '삼성가족0363취소 윤*지\n16,000원\n11/2
 assert rows(HJ)[-1]['is_cancel'] == 1 and rows(HJ)[-1]['merged_into'] is None
 fired.clear()
 
-# ---- 내 이름, 가린 이름 없음 → 지금처럼 내 대기함
+# ---- 규칙 낱말이 없으면 내 대기함
 assert ledger.receive_hook(key, '삼성1234승인 임*범\n7,000원 일시불\n11/24 15:00 김밥천국\n누적100,000원') == 'saved'
 assert ledger.receive_hook(key, '[신한카드] 승인 8,800원 일시불 11/24 12:30 국밥집') == 'saved'
 assert len(call('/api/ledger/inbox', None, admin)[1]['items']) == 2
-
-# ---- 윤*지가 두 사람과 맞으면 누구 것인지 몰라 내 대기함
-ledger.signup('윤미지', 'pw1234')
-ledger.approve(next(p['id'] for p in ledger.people()['pending'] if p['name'] == '윤미지'))
-assert ledger.receive_hook(key, '삼성가족0363승인 윤*지\n5,000원 일시불\n11/24 16:00 빵집\n누적1,000원') == 'saved'
-assert fired == [], fired
 
 print('OK')
