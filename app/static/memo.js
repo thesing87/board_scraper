@@ -84,7 +84,10 @@
         : m.alerts.length === 1 && !m.alerts[0] ? '' : '🔔 ' + [...m.alerts].sort((a, b) => b - a).map(beforeLabel).join(', ');
 
     // ---------- 불러오기
+    // 체크: 누른 횟수(n), 답을 기다리는 수(wait), 방금 다 끝낸 메모(done)
+    const chk = { n: 0, wait: 0, done: 0 };
     async function load() {
+        const n = chk.n;
         const { status, data } = await req('/api/ledger/memo');
         if (status === 401) {
             st.me = null;
@@ -94,6 +97,7 @@
         }
         if (status === 403) { if (window.siteNav) window.siteNav.denied(); return; }
         if (status !== 200) { $('list-msg').textContent = status ? '불러오지 못했어요 · 잠시 뒤 다시 해 주세요' : '연결이 안 돼요 · 인터넷을 확인해 주세요'; return; }
+        if (n !== chk.n || chk.wait) return;   // 읽는 사이에 체크를 눌렀음: 옛 내용이라 버림 (방금 누른 칸이 풀려 보임). 그 체크의 답이 오면 다시 읽음
         $('list-msg').textContent = '';
         st.me = data.user;
         st.data = data;
@@ -108,6 +112,7 @@
         render();
         if (st.view === 'past') loadPast();
         takeShared();
+        return true;
     }
     async function loadPast() {
         const { status, data } = await req('/api/ledger/memo?view=past');
@@ -215,6 +220,7 @@
     function render() {
         if (!st.me || !st.data) return;
         const v = st.view;
+        if (v !== 'list') stay.clear();
         $('list-view').hidden = v !== 'list';
         $('past-view').hidden = v !== 'past';
         $('set-view').hidden = v !== 'set';
@@ -237,6 +243,13 @@
         const text = [m.title, m.body, ...m.items.map(i => i.text)].join('\n').toLowerCase().replace(/\s+/g, '');
         return text.includes(q.toLowerCase().replace(/\s+/g, ''));
     }
+    // 목록에서 체크하면 읽은 메모가 되지만, 목록을 보고 있는 동안에는 새 메모 자리에 그대로 둠 (손가락 밑에 다른 메모가 오지 않게)
+    const stay = new Set(), seen = m => m.read && !stay.has(m.id);
+    function settle() {   // 다른 화면에 갔다 오면 제자리로
+        if (!stay.size) return;
+        stay.clear();
+        if (st.view === 'list') render();
+    }
     function renderList() {
         const all = st.data.memos;
         $('filters').innerHTML = FILTERS.map(([k, label, fn]) => {
@@ -250,8 +263,8 @@
             return;
         }
         const pinned = list.filter(m => m.pinned);
-        const hot = list.filter(m => !m.pinned && (!m.read || m.remind_at || m.snooze))
-            .sort((a, b) => (a.read - b.read) || String(a.snooze || a.remind_at || '9').localeCompare(String(b.snooze || b.remind_at || '9')) || b.id - a.id);
+        const hot = list.filter(m => !m.pinned && (!seen(m) || m.remind_at || m.snooze))
+            .sort((a, b) => (seen(a) - seen(b)) || String(a.snooze || a.remind_at || '9').localeCompare(String(b.snooze || b.remind_at || '9')) || b.id - a.id);
         const rest = list.filter(m => !pinned.includes(m) && !hot.includes(m));
         let html = pinned.map(cardHtml).join('');
         if (hot.length) html += `<div class="sect">새 메모 · 다가오는 일</div>` + hot.map(cardHtml).join('');
@@ -349,17 +362,21 @@
         // 바로 그림 (답을 기다리지 않음), 틀리면 다시 읽음
         item.checked_by = checked ? st.me.id : null;
         item.checked_at = checked ? whenStr(new Date()) + ':00' : null;
+        if (!m.read) stay.add(mid);
         render();
+        chk.n++;
+        chk.wait++;
         const { status, data } = await act('check', mid, { item_id: iid, checked });
-        if (status !== 200) { $(st.view === 'detail' ? 'detail-msg' : 'list-msg').textContent = msgOf(data); }
-        if (data && data.done) {
-            const el = $(st.view === 'detail' ? 'detail-msg' : 'list-msg');
-            el.classList.add('ok');
-            el.textContent = '다 끝냈어요 · 지난 메모로 옮겼어요';
-            setTimeout(() => { el.textContent = ''; el.classList.remove('ok'); }, 2500);
+        chk.wait--;
+        // 안내는 화면 아래에 띄움 (목록이 길면 목록 끝의 list-msg는 안 보이고, 다시 읽을 때 지워짐)
+        if (status !== 200) window.siteNav.toast(msgOf(data), 2500);
+        else if (data.done) chk.done = mid;
+        if (chk.wait || !await load()) return;   // 이어서 누르는 중이면 마지막 답이 온 뒤에 한 번만 다시 읽음
+        if (chk.done && !st.data.memos.some(x => x.id === chk.done)) {
+            if (st.view === 'list' && location.hash) back();   // 연 화면에서 끝냄: 주소의 #m도 되돌림 ('끝냄' 단추처럼)
+            window.siteNav.toast('다 끝냈어요 · 지난 메모로 옮겼어요', 2500);
         }
-        await load();
-        if (st.view === 'past') loadPast();
+        chk.done = 0;
     }
 
     // ---------- 왼쪽으로 밀기 (휴대폰): 단추 셋(또는 둘)이 나옴, 다른 곳을 누르면 닫힘
@@ -1009,8 +1026,8 @@
         if (st.view !== 'list') { back(); return true; }
         return false;
     };
-    window.appTabHidden = () => closeSwipes();
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !st.edit) load(); });
+    window.appTabHidden = () => { closeSwipes(); settle(); };
+    document.addEventListener('visibilitychange', () => { settle(); if (document.visibilityState === 'visible' && !st.edit) load(); });
     // 시각 표시(몇 분 뒤)가 맞게 1분마다 다시 그림
     setInterval(() => { if (st.me && !st.edit && st.view === 'list') renderList(); }, 60000);
     load();

@@ -106,6 +106,7 @@ html:not(.in-app) .in-app-only { display: none !important; }
     background: var(--brand); color: #fff; font-weight: 700; display: flex; align-items: center; gap: 6px; box-shadow: 0 8px 18px -8px rgba(0,0,0,.5); font-size: 14px; }
 .fab svg { width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; }
 #list-view { padding-bottom: 60px; }
+body .nav-toast { bottom: calc(env(safe-area-inset-bottom) + 132px); }   /* 떠 있는 안내(nav.js)는 ＋ 메모 버튼 위로 */
 
 /* 메모 열기 */
 .back-row { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }

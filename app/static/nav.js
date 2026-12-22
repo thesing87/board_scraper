@@ -164,6 +164,7 @@
 
     window.siteNav = {
         onSamePage: null,
+        toast: navToast,   // 화면 아래에 잠깐 뜨는 안내 (글, 보일 시간 ms)
         getTheme,
         applyTheme,
         setTheme,
@@ -266,7 +267,7 @@
 
     const SHARE_ICON = svg('<circle cx="18" cy="5" r="2.5"></circle><circle cx="6" cy="12" r="2.5"></circle><circle cx="18" cy="19" r="2.5"></circle>'
         + '<path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"></path>');
-    function navToast(message) {
+    function navToast(message, ms = 1800) {
         let toast = document.querySelector('.nav-toast');
         if (!toast) {
             toast = document.createElement('div');
@@ -277,7 +278,7 @@
         toast.textContent = message;
         toast.classList.add('is-shown');
         clearTimeout(toast.hideTimer);
-        toast.hideTimer = setTimeout(() => toast.classList.remove('is-shown'), 1800);
+        toast.hideTimer = setTimeout(() => toast.classList.remove('is-shown'), ms);
     }
     async function copyText(text) {
         try {

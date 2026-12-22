@@ -179,11 +179,16 @@ try:
     click('#detail-acts [data-d="undone"]'); time.sleep(1)
     assert '끝냄' in txt('detail-acts')
     # ---- 연 화면에서 글씨를 눌러 다 체크하면 저절로 끝냄 (목록으로). 지난 메모에서는 글씨를 눌러도 안 풀림 (칸만, 누르는 자리도 칸 크기)
+    # 안내는 화면 아래(＋ 메모 버튼 위)에 떠서 목록이 길어도 보이고, 다시 읽어도 안 지워짐. 주소의 #m도 되돌려서 뒤로가기가 헛돌지 않음
+    toast = lambda: js("const t = document.querySelector('.nav-toast'); if (!t || !t.classList.contains('is-shown')) return ''; const r = t.getBoundingClientRect();"
+                       " return r.top >= 0 && r.bottom <= document.getElementById('add-btn').getBoundingClientRect().top ? t.textContent : '가려짐'")
     one = memo.add(me, {'kind': 'check', 'title': '건전지 사기', 'items': ['건전지']})
     d.get(BASE + '/memo/'); time.sleep(1.5)
     click(f'.sw[data-id="{one}"] .memo'); time.sleep(.6)
     click('#detail .cl .it'); time.sleep(1.2)
     assert vis('list-view') and one not in cards(), cards()
+    assert toast() == '다 끝냈어요 · 지난 메모로 옮겼어요', toast()
+    assert js("return location.hash") == '' and js("return window.ledgerBack()") is False
     click('#mnav [data-mv="past"]'); time.sleep(1)
     assert js("const b = document.querySelector(arguments[0]), r = b.getBoundingClientRect(); return document.elementFromPoint(r.left - 6, r.top + r.height / 2).closest('[data-check]')", f'#past .sw[data-id="{one}"] [data-check]') is None
     click(f'#past .sw[data-id="{one}"] .memo'); time.sleep(.6)
@@ -191,6 +196,35 @@ try:
     click('#detail .cl .it'); time.sleep(.8)
     assert '다시 꺼내기' in txt('detail-acts') and js("return document.querySelector('#detail .cl li').classList.contains('on')")
     memo.delete(me, one)
+    # ---- 목록에서 체크해도 그 메모는 제자리 (손가락 밑에 다른 메모가 오지 않게), 다른 화면에 갔다 오면 읽은 메모 자리로
+    low = memo.add(yy, {'body': '먼저 온 메모'})
+    buy = memo.add(yy, {'kind': 'check', 'title': '이어서 체크', 'items': ['하나', '둘', '셋']})
+    d.get(BASE + '/memo/'); time.sleep(1.5)
+    pair = lambda: [i for i in cards() if i in (low, buy)]
+    ons = lambda: js(f"return [...document.querySelectorAll('.sw[data-id=\"{buy}\"] [data-check]')].map(b => b.classList.contains('on'))")
+    assert pair() == [buy, low], cards()
+    # 다시 읽는 사이에 둘째 칸을 누름 (그 체크는 서버에 0.5초 늦게 닿음): 먼저 읽은 옛 내용이 둘째 칸을 풀어 보이지 않음
+    js("const id = arguments[0], box = i => document.querySelectorAll(`.sw[data-id=\"${id}\"] [data-check]`)[i], real = window.fetch; let tapped = false;"
+       " window.fetch = async (u, o) => { const post = !!(o && o.method === 'POST'); if (post && tapped) await new Promise(r => setTimeout(r, 500));"
+       " const r = real(u, o); if (!post && !tapped) { tapped = true; box(1).click(); } return r; }; box(0).click();", buy)
+    time.sleep(.4); assert ons() == [True, True, False], ons()
+    time.sleep(1.2); assert ons() == [True, True, False] and pair() == [buy, low], (ons(), pair())
+    with storage._db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM memo_items WHERE memo_id = ? AND checked_by = ?", (buy, me['id'])).fetchone()[0] == 2
+    click('#mnav [data-mv="set"]'); time.sleep(.3); click('#mnav [data-mv="list"]'); time.sleep(.5)
+    assert pair() == [low, buy], cards()
+    # 목록에서 다 체크: 안내가 2.5초 떴다 사라짐
+    click(f'.sw[data-id="{buy}"] [data-check]:not(.on)'); time.sleep(1.5)
+    assert buy not in cards() and toast() == '다 끝냈어요 · 지난 메모로 옮겼어요', (cards(), toast())
+    time.sleep(2.5); assert toast() == ''
+    # 그사이 지워진 메모를 체크: 이유를 알려 줌
+    gone = memo.add(yy, {'kind': 'check', 'title': '곧 지울 메모', 'items': ['하나', '둘']})
+    d.get(BASE + '/memo/'); time.sleep(1.5)
+    memo.delete(yy, gone)
+    click(f'.sw[data-id="{gone}"] [data-check]'); time.sleep(.8)
+    assert gone not in cards() and toast() not in ('', '가려짐'), (cards(), toast())
+    print('CHECK IN LIST OK', toast())
+    memo.delete(yy, low); memo.delete(yy, buy)
     d.get(BASE + '/memo/'); time.sleep(1.5)
     # ---- 밀어서 나온 단추로 지우기 (확인 창은 받아들임)
     js("window.confirm = () => true")
