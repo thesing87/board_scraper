@@ -616,6 +616,26 @@ try:
     assert '"블루보틀"는 늘 카페' in rule_btn, rule_btn
     click('#inbox [data-ib-rule]'); time.sleep(1)
     assert '블루보틀' in txt('rules') and '카페' in txt('rules') and '규칙 "블루보틀" → 카페' in txt('inbox') and txt('row-rules') == '1'
+    assert not vis('set-view')
+    # ↪의 '이런 알림은 늘'은 다른 일: 이 알림을 본보기로 설정 > 상대방에게 보내기의 규칙 만들기 (두 버튼의 이름이 겹쳐 '늘 카페'도 여기로 갔던 적이 있음)
+    click('#inbox [data-ib-send]'); time.sleep(.3)
+    assert '이런 알림은 늘' in txt('inbox')
+    click('#inbox [data-ib-always]'); time.sleep(.6)
+    assert vis('set-view') and txt('set-title') == '상대방에게 보내기' and vis('sr-edit') and '블루보틀' in txt('sr-tok'), txt('sr-tok')
+    for _ in range(3):
+        if not vis('set-view'): break
+        js('window.ledgerBack()'); time.sleep(.5)
+    assert not vis('set-view') and vis('inbox-sec') and txt('row-rules') == '1'
+    # 결제 확인 화면에서 눌러도 설정이 보이고, 뒤로 가면 결제 확인 화면으로
+    js("window.appShowInbox()"); time.sleep(.6)
+    click('#inbox [data-ib-send]'); time.sleep(.3); click('#inbox [data-ib-always]'); time.sleep(.6)
+    assert not page_open() and vis('set-view') and vis('sr-edit')
+    for _ in range(4):
+        if page_open(): break
+        js('window.ledgerBack()'); time.sleep(.5)
+    assert page_open() and vis('inbox-sec') and not vis('set-view')
+    js("history.back()"); time.sleep(.6)
+    assert not page_open() and vis('hero')
     # 늘 고치는 모드: 금액·가게·날짜 칸이 처음부터 열려 있음 ('고치기' 버튼 없음). 칸 이름은 항목마다 (ib-amount-<id>)
     iid = js("return document.querySelector('#inbox [data-item]').dataset.item")
     A, M, D = f'ib-amount-{iid}', f'ib-merchant-{iid}', f'ib-date-{iid}'

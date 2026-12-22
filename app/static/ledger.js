@@ -1803,7 +1803,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (st.ibSend !== x.id) return '';
         return `<div class="ib-pick"><span class="q">누구에게 보낼까요?</span>
             ${sendTargets().map(m => `<button type="button" class="pp" data-ib-to="${m.id}">${esc(m.name)}</button>`).join('')}
-            <button type="button" class="pp rule" data-ib-rule>이런 알림은 늘 ›</button>
+            <button type="button" class="pp rule" data-ib-always>이런 알림은 늘 ›</button>
             <button type="button" class="pp cancel" data-ib-send-cancel>취소</button></div>`;
     }
     /** 보내기: 줄을 바로 숨기고 보냄 (고친 금액·가게·날짜도 함께). 거절되면 줄을 되돌림 */
@@ -2086,10 +2086,11 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         if (e.target.closest('[data-ib-send-cancel]')) { st.ibSend = null; renderInbox(); return; }
         const to = e.target.closest('[data-ib-to]');
         if (to) { await sendIb(item, Number(to.dataset.ibTo)); return; }
-        // '이런 알림은 늘': 이 결제의 알림 글(대표 내용 알림)을 본보기로 설정 > 상대방에게 보내기의 규칙 만들기
-        if (e.target.closest('[data-ib-rule]')) {
+        // '이런 알림은 늘': 이 결제의 알림 글(대표 내용 알림)을 본보기로 설정 > 상대방에게 보내기의 규칙 만들기 ('늘 카페'는 아래 data-ib-rule)
+        if (e.target.closest('[data-ib-always]')) {
             const base = (item.notices || []).find(n => n.base);
             st.ibSend = null; renderInbox();
+            if (inboxOpen()) $('app').classList.remove('inbox-open');   // 결제 확인 화면이 설정을 가리지 않게 (뒤로 가면 popstate가 다시 엶)
             openSettings('send'); srOpen(null, base ? base.raw : item.raw);
             return;
         }
@@ -2099,6 +2100,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
             renderInbox();
             return;
         }
+        // '"가게"는 늘 카페': 가게 규칙 (다음부터 그 가게는 이 분류로)
         if (e.target.closest('[data-ib-rule]')) {
             const cat = item.category_id != null ? item.category_id : item.suggest ? item.suggest.category_id : null;
             const v = ibValues(id);
