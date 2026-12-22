@@ -131,7 +131,8 @@ def play():
     assert js('return G.roll') == 1 and text('[data-do=roll]') == '다시 뽑기 · 1번 남음'
     name = text('.card b')
     had = js('return JSON.stringify([G.w.map(w => w.k + w.l), G.tl])')
-    tap('.card'); assert js('return page') == 'level'      # 열리자마자 닿은 손가락은 고르지 않음
+    # 열리자마자(0.28초 안) 누른 것은 고르지 않음. PC가 바빠도 같은 결과가 나오게 여는 순간과 누르는 것을 한 번에
+    js("openAt = performance.now(); document.querySelector('.card').click()"); assert js('return page') == 'level'
     time.sleep(.3); tap('.card'); wait("page === 'play'")
     assert js('return JSON.stringify([G.w.map(w => w.k + w.l), G.tl])') != had, name
     # 고르던 채로 닫아도 같은 카드가 그대로
