@@ -2300,7 +2300,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     // ==========================================
     st.send = null; st.sr = null;
     const SR_MODES = [['mine', '나만'], ['forward', '바로 보내기'], ['share', '같이 보내기']];
-    const SR_DESC = { mine: '내 대기함에만 (가족카드 이름 알아보기도 안 함)', forward: '님 대기함으로만, 나는 보낸 알림으로', share: '님과 두 사람 대기함에 다' };
+    const SR_DESC = { mine: '내 대기함에만', forward: '님 대기함으로만, 나는 보낸 알림으로', share: '님과 두 사람 대기함에 다' };
     const SR_RECENT_SHOWN = 6;
     const srNorm = t => String(t || '').replace(/\s+/g, '').toLowerCase();
     const srPeople = () => (st.send && st.send.people) || [];
@@ -2313,9 +2313,8 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     }
     function renderSend() {
         if (!$('sr-rules')) return;
-        const sd = st.send || { rules: [], people: [], recent: [], family: true };
+        const sd = st.send || { rules: [], people: [], recent: [] };
         $('row-send').textContent = sd.rules.length || '';
-        $('sr-family').checked = sd.family !== false;
         $('sr-home').hidden = !!st.sr;
         $('sr-edit').hidden = !st.sr;
         $('sr-rules').innerHTML = sd.rules.length ? sd.rules.map(r => {
@@ -2396,13 +2395,6 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         st.sr = null; renderSend(); window.scrollTo(0, 0);
         $('sr-msg').textContent = '규칙을 저장했어요. 다음 알림부터 그대로 해요';
         $('sr-msg').classList.add('ok');
-    });
-    $('sr-family').addEventListener('change', async e => {
-        e.target.disabled = true;
-        const data = await srPost({ action: 'send_family', on: e.target.checked }, $('sr-msg'));
-        e.target.disabled = false;
-        if (!data) e.target.checked = !e.target.checked;
-        renderSend();
     });
     $('sr-rules').addEventListener('click', async e => {
         const card = e.target.closest('[data-sr-rule]');

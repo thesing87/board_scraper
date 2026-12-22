@@ -2509,7 +2509,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_ledger_rule(self):
         """가게 이름 규칙 {action: add|delete, pattern, category_id, id}, 기억한 가게 이름 지우기 {action: name_delete, key, name},
-        상대방에게 보내기 규칙 {action: send_save|send_delete|send_family|send_taken_seen} (내 것만, 답에 send),
+        상대방에게 보내기 규칙 {action: send_save|send_delete|send_taken_seen} (내 것만, 답에 send),
         가게 이름 자동 추천 끄기·켜기 {action: name_off, key 또는 id, off} (로그인한 사람 누구나)"""
         user = self._ledger_user()
         if not user:
@@ -2560,8 +2560,6 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                                                                        b.get('sample') or ''), 'send': ledger.send_rules(user)})
         elif action == 'send_delete' and type(b.get('id')) is int:
             self._ledger_reply(lambda: (ledger.delete_send_rule(user, b['id']), {'send': ledger.send_rules(user)})[1])
-        elif action == 'send_family' and type(b.get('on')) is bool:
-            self._ledger_reply(lambda: (ledger.set_family_forward(user, b['on']), {'send': ledger.send_rules(user)})[1])
         elif action == 'send_taken_seen':
             self._ledger_reply(lambda: (ledger.seen_taken(user), {'send': ledger.send_rules(user)})[1])
         else:

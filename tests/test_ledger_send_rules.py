@@ -1,6 +1,6 @@
 """상대방에게 보내기 규칙: 내 휴대폰으로 온 결제 알림 글에 고른 낱말이 모두 있으면 나만 · 바로 보내기 · 같이 보내기.
 바로 보내기는 가족카드처럼 상대방 대기함으로만, 같이 보내기는 두 사람 대기함에 다 넣고 먼저 확정한 사람 것만 기록 (짝은 버린 알림으로).
-나만 규칙은 가족카드 이름 알아보기보다 먼저, 가족카드 이름 알아보기는 끌 수 있음"""
+규칙에 안 맞는 알림은 내 대기함에만 (가려진 이름을 알아서 보내던 가족카드 기능은 없앰)"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
@@ -69,7 +69,7 @@ food = next(iter(cats.values()))
 
 # ---- 처음: 규칙 없음, 가족카드 알아보기 켜짐, 보낼 사람은 윤현지
 code, r = call('/api/ledger/inbox', None, admin)
-assert code == 200 and r['send']['rules'] == [] and r['send']['family'] is True, r['send']
+assert code == 200 and r['send']['rules'] == [] and 'family' not in r['send'], r['send']
 assert r['send']['people'] == [{'id': HJ, 'name': '윤현지'}], r['send']
 
 # ---- 잘못된 규칙
@@ -158,8 +158,10 @@ fired.clear()
 assert ledger.receive_hook(key, '[신한카드] 승인 5,000원 일시불 12/21 21:10 국밥집') == 'saved'     # 쿠팡 없음 → 나만
 assert call('/api/ledger/inbox', {'action': 'discard', 'id': pending(ME)[0]['id']}, admin)[0] == 200
 
-# ---- 나만: 가족카드 이름 알아보기보다 먼저, 낱말이 많은 규칙이 먼저
+# ---- 규칙 없으면 가족카드 알림도 내 대기함, 나만 규칙, 낱말이 많은 규칙이 먼저
 FAMILY = '삼성가족0363승인 윤*지\n16,000원 일시불\n12/22 13:36 연월\n누적3,554,925원'
+assert ledger.receive_hook(key, FAMILY.replace('16,000', '15,000')) == 'saved'
+assert call('/api/ledger/inbox', {'action': 'discard', 'id': pending(ME)[0]['id']}, admin)[0] == 200
 code, r = call('/api/ledger/rule', {'action': 'send_save', 'words': ['삼성가족0363승인'], 'mode': 'mine'}, admin)
 assert code == 200 and r['send']['rules'][-1]['to'] is None, r
 assert ledger.receive_hook(key, FAMILY) == 'saved'
@@ -181,11 +183,6 @@ code, r = call('/api/ledger/rule', {'action': 'send_save', 'words': ['하나Pay'
 assert call('/api/ledger/rule', {'action': 'send_delete', 'id': r['saved']}, admin)[0] == 400
 assert call('/api/ledger/inbox', None, admin)[1]['send']['rules'] == []
 
-# ---- 가족카드 이름 알아보기 끄기 → 내 대기함, 다시 켜기 → 바로 보냄
-code, r = call('/api/ledger/rule', {'action': 'send_family', 'on': False}, admin)
-assert code == 200 and r['send']['family'] is False
-assert ledger.receive_hook(key, FAMILY.replace('16,000', '18,000')) == 'saved'
-assert call('/api/ledger/rule', {'action': 'send_family', 'on': True}, admin)[1]['send']['family'] is True
-assert ledger.receive_hook(key, FAMILY.replace('16,000', '19,000')) == 'sent'
+assert call('/api/ledger/rule', {'action': 'send_family', 'on': False}, admin)[0] == 400
 
 print('OK')

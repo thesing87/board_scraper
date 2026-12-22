@@ -168,7 +168,7 @@ def inbox_shared(sender, to_id, item):
 
 
 def forwarded_message(to_name, item):
-    """가족카드 결제를 바로 보낸 사람(카드 주인)에게 갈 알림 내용 ('가계부 · 윤현지님에게 보냈어요' / '12/17(목) 13:36 연월 16,000원 · 삼성카드')"""
+    """바로 보내기 규칙으로 결제를 보낸 사람(카드 주인)에게 갈 알림 내용 ('가계부 · 윤현지님에게 보냈어요' / '12/17(목) 13:36 연월 16,000원 · 삼성카드')"""
     amount = f"{'취소 ' if item.get('is_cancel') else ''}{item['amount']:,}원"
     head = ' '.join(x for x in (_day(item['used_on']), item.get('used_time') or '', item.get('merchant') or '가게 이름 없음', amount) if x)
     card = f" · {item['card']}" if item.get('card') else ''
@@ -176,7 +176,7 @@ def forwarded_message(to_name, item):
 
 
 def inbox_forwarded(to_name, user_id, item):
-    """가족카드 알림을 받는 순간 to_name에게 보냈음을 카드 주인(user_id)의 휴대폰 모두에 (금액 인식 알림 대신)"""
+    """바로 보내기 규칙에 맞는 알림을 받는 순간 to_name에게 보냈음을 카드 주인(user_id)의 휴대폰 모두에 (금액 인식 알림 대신)"""
     tokens = _phones(user_id)
     if tokens:
         _fire([{**forwarded_message(to_name, item), 'tokens': tokens, 'channel': CHANNEL, 'data': {'kind': 'ledger'}}], SENT_LABEL)
