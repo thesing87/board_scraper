@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>배낭 기사 2D 그림체 시안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Noto+Sans+KR:wght@400;600;700&display=swap">
+<style>
+:root{--night:#151b36;--night2:#1f284d;--line:#39457a;--gold:#f2c14e;--leaf:#35c46f;--red:#e2473c;--cream:#f7efdc;--soft:#b9c0de}
+*{box-sizing:border-box}
+body{margin:0;background:var(--night);color:var(--cream);font:400 16px/1.65 'Noto Sans KR',system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere;padding-inline:env(safe-area-inset-left) env(safe-area-inset-right)}
+main{max-width:1120px;margin:0 auto;padding:22px 16px 60px}
+h1,h2,h3,.tab b{font-family:'Do Hyeon','Noto Sans KR',sans-serif;font-weight:400;line-height:1.2;text-wrap:balance}
+h1{font-size:clamp(30px,7vw,46px);margin:0 0 6px;color:var(--gold)}
+h2{font-size:28px;margin:52px 0 8px}
+h3{font-size:21px;margin:0}
+p{margin:0 0 12px;max-width:62ch}
+.lead{color:var(--soft)}
+#tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:18px 0 12px}
+.tab{appearance:none;border:2px solid var(--line);border-radius:14px;background:var(--night2);color:inherit;font:inherit;padding:8px 6px 9px;min-height:64px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;text-align:left}
+.tab canvas{width:56px;height:56px;flex:none}
+.tab b{font-size:19px;display:block}
+.tab small{display:block;color:var(--soft);font-size:13px;line-height:1.35}
+.tab[aria-pressed=true]{border-color:var(--leaf);background:#1c4a45}
+.tab[aria-pressed=true] small{color:#c9ecd8}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#show{display:grid;gap:18px}
+#stage{position:relative;height:min(560px,70vh);min-height:420px;border-radius:18px;overflow:hidden;background:#0c1022;border:2px solid var(--line)}
+#stage canvas{position:absolute;left:0;top:0;cursor:pointer}
+#hint{position:absolute;left:10px;bottom:10px;padding:5px 12px;border-radius:99px;background:rgba(14,18,38,.78);font-size:14px;pointer-events:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{appearance:none;border:2px solid var(--line);border-radius:99px;background:none;color:inherit;font:600 15px/1.2 'Noto Sans KR',sans-serif;min-height:44px;padding:0 18px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--cream);border-color:var(--cream);color:var(--night)}
+#boss[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+#say{align-self:start}
+.port{display:grid;place-items:end center;height:270px;margin-bottom:14px;border-radius:18px;background:radial-gradient(circle at 50% 62%,#3b4a86,var(--night2) 68%);overflow:hidden}
+.port img{height:240px;width:auto;margin-bottom:12px}.port canvas{height:232px;width:auto;margin-bottom:14px;image-rendering:pixelated}
+#say ul{margin:10px 0 0;padding:0;list-style:none}
+#say li{padding:9px 0;border-top:1px solid var(--line)}
+#say li b{display:block;color:var(--gold);font-weight:700;font-size:14px}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(6,minmax(0,1fr));margin-top:14px}
+.cell{grid-column:span 2;background:var(--night2);border-radius:14px;padding:8px 6px 8px;text-align:center;font-size:14px;color:var(--soft)}
+.cell.wide{grid-column:span 3}
+.cell canvas{display:block;width:100%;height:124px}
+.cell.big{grid-column:1/-1}.cell.big canvas{height:280px}
+.maps{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));margin-top:14px}
+.maps figure{margin:0}.maps img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:14px;background:var(--night2)}
+.maps figcaption{padding-top:6px;color:var(--soft);font-size:15px}
+table{border-collapse:collapse;width:100%;margin-top:14px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400}
+thead th{font-family:'Do Hyeon','Noto Sans KR',sans-serif;font-size:19px;color:var(--gold)}
+tbody th{color:var(--soft);white-space:nowrap}
+ol{padding-left:22px;margin:10px 0}ol li{margin:8px 0;max-width:62ch}ol b{color:var(--gold)}
+@media (min-width:900px){#show{grid-template-columns:640px minmax(0,1fr);gap:28px}#stage{height:560px}.grid{grid-template-columns:repeat(30,minmax(0,1fr))}.cell{grid-column:span 5}.cell.foe,.cell.wide{grid-column:span 6}.cell canvas{height:150px}.cell.big{grid-column:1/-1}.cell.big canvas{height:352px}}
+@media (max-width:620px){.tab{flex-direction:column;text-align:center;gap:2px}.tab small{display:none}.tab b{font-size:17px}thead{display:none}tbody tr{display:block;padding:10px 0;border-bottom:1px solid var(--line)}tbody th,tbody td{display:block;border:0;padding:2px 0}tbody th{color:var(--gold);font-weight:700}tbody td::before{content:attr(data-l) ' · ';color:var(--soft)}}
+</style>
+</head>
+<body>
+<main>
+<h1>배낭 기사, 2D로 새로 그렸어요</h1>
+<p class="lead">주인공, 괴물, 맵을 모두 세 가지 2D 그림체로 그렸어요. 단추를 눌러 같은 전투를 견주어 보세요.</p>
+<div id="tabs" role="group" aria-label="그림체"></div>
+<div id="show">
+  <div>
+    <div id="stage"><canvas id="c" aria-label="전투 장면"></canvas><div id="hint">누른 곳으로 달려가요</div></div>
+    <div class="row" id="maps" role="group" aria-label="맵"></div>
+  </div>
+  <section id="say"></section>
+</div>
+<h2>동작과 괴물</h2>
+<p class="lead">위에서 고른 그림체로 보여요.</p>
+<div class="grid" id="cells"></div>
+<h2>맵 세 곳</h2>
+<div class="maps" id="rooms"></div>
+<h2>세 그림체 견주기</h2>
+<table><thead><tr><th scope="col"><span hidden>견줄 것</span></th><th scope="col">또렷한 만화</th><th scope="col">점 그림</th><th scope="col">동화책 그림</th></tr></thead><tbody id="cmp"></tbody></table>
+<h2>어떻게 그렸나요</h2>
+<p>이 PC에 그림 AI(FLUX.2 klein)를 설치해서 그렸어요. 만든 그림을 상업적으로 써도 되는 라이선스예요. 주인공을 먼저 정한 다음, 같은 캐릭터로 자세만 바꿔 그리게 하고 잘 나온 장을 골라 다듬었어요. 보내 주신 그림은 넣지 않았어요.</p>
+<h2>정해 주세요</h2>
+<ol><li><b>그림체</b> 셋 중 하나를 골라 주세요. 게임 전체를 그 그림체로 바꿀게요.</li><li><b>주인공</b> 이 소년의 얼굴과 옷이 마음에 드는지 알려 주세요. 투구 기사와 꽁지머리 소녀도 같은 그림체로 그릴 수 있어요.</li></ol>
+</main>
+<script src="art.js"></script>
+<script src="play.js"></script>
+</body>
+</html>
