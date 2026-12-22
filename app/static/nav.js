@@ -18,15 +18,22 @@
     const THEME_KEY = 'theme';
     const DARK_MQ = window.matchMedia('(prefers-color-scheme: dark)');
 
+    // YeYe홈 앱(1.70부터): 고른 것은 앱이 기억하고(위쪽 탭 줄도 같이 바뀜), 휴대폰이 어두운지도 앱이 알려 줌 (앱의 웹 화면은 늘 밝다고 답하는 휴대폰이 있음)
+    const APP = window.LedgerApp && window.LedgerApp.setTheme ? window.LedgerApp : null;
+    function systemDark() {
+        try { if (APP) return !!APP.systemDark(); } catch (e) { /* 아래로 */ }
+        return DARK_MQ.matches;
+    }
     function getTheme() {
         try {
+            if (APP) { const a = APP.theme(); return THEME_ORDER.includes(a) ? a : 'auto'; }
             const v = localStorage.getItem(THEME_KEY);
             return THEME_ORDER.includes(v) ? v : 'auto';
         } catch (e) { return 'auto'; }
     }
     function applyTheme() {
         const pref = getTheme();
-        const dark = pref === 'dark' || (pref === 'auto' && DARK_MQ.matches);
+        const dark = pref === 'dark' || (pref === 'auto' && systemDark());
         document.documentElement.classList.toggle('theme-dark', dark);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         document.documentElement.dataset.themePref = pref;
@@ -47,9 +54,12 @@
     }
     function setTheme(pref) {
         if (!THEME_ORDER.includes(pref)) return;
-        try { localStorage.setItem(THEME_KEY, pref); } catch (e) { /* 저장 불가 */ }
+        try { if (APP) APP.setTheme(pref); else localStorage.setItem(THEME_KEY, pref); } catch (e) { /* 저장 불가 */ }
+        themeChanged();
+    }
+    function themeChanged() {
         applyTheme();
-        window.dispatchEvent(new CustomEvent('site-theme-change', { detail: { theme: pref } }));
+        window.dispatchEvent(new CustomEvent('site-theme-change', { detail: { theme: getTheme() } }));
     }
     function cycleTheme() {
         const cur = getTheme();
@@ -58,8 +68,28 @@
         navToast(`화면 테마: ${THEME_LABELS[next]}`);
     }
     applyTheme();
-    DARK_MQ.addEventListener('change', applyTheme);
-    window.addEventListener('storage', e => { if (e.key === THEME_KEY) applyTheme(); });
+    DARK_MQ.addEventListener('change', themeChanged);
+    window.addEventListener('storage', e => { if (e.key === THEME_KEY) themeChanged(); });
+    window.appThemeChanged = themeChanged;   // 앱: 다른 탭에서 골랐거나 휴대폰이 어두워졌을 때
+    window.siteTheme = { get: getTheme, set: setTheme };
+
+    // 스크립트가 직접 칠하는 색(근무·분류·사람 색): 밝을 때와 어두울 때 색을 함께 적어 두면 화면 모드를 바꿔도 다시 그리지 않아도 됨 (tokens.css의 --lt·--dk)
+    const both = (light, dark) => `var(--lt, ${light}) var(--dk, ${dark})`;
+    function hueSat(hex) {
+        const [r, g, b] = [1, 3, 5].map(i => parseInt(String(hex).slice(i, i + 2), 16) / 255);
+        const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+        if (!d) return [0, 0];
+        const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+        return [Math.round(h * 60), Math.round(d / (1 - Math.abs(max + min - 1)) * 100)];
+    }
+    const tone = (hex, most, k, l) => { const [h, s] = hueSat(hex); return `hsl(${h}, ${Math.round(Math.min(s, most) * k)}%, ${l}%)`; };
+    window.siteTint = {
+        both,
+        bg: (hex, light) => both(light, tone(hex, 62, 0.72, 19)),      // 색 바탕
+        ink: (hex, light) => both(light, tone(hex, 62, 1, 80)),        // 그 바탕 위 글씨
+        text: (hex, light) => both(light, tone(hex, 75, 1, 74)),       // 바탕 없이 색만 있는 글씨
+        row: (hex, light) => both(light, tone(hex, 50, 0.46, 14.5)),   // 줄 전체의 옅은 바탕
+    };
 
     const ITEMS = [
         { key: 'home', href: '/', label: '대시보드', short: '홈', color: '#2563EB', icon: GRID },

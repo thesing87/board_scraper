@@ -434,12 +434,18 @@
         return (pr.lastWob = Math.round(Math.sqrt(w.reduce((a, b) => a + (b - mean) * (b - mean), 0) / w.length)));
     }
 
+    // 그래프 색 (밝은 화면 · 어두운 화면, karaoke.js의 PCOL과 같은 색)
+    const PRCOL = {
+        light: { black: '#F1F2F5', octave: '#D9DCE1', scale: '#9CA3AF', band: 'rgba(21,128,61,.16)', line: '#1E40AF', best: '#B45309', ok: '#15803D', hi: '#DC2626', lo: '#2563EB' },
+        dark: { black: '#1C2028', octave: '#363C47', scale: '#7C8492', band: 'rgba(47,168,102,.22)', line: '#93C5FD', best: '#F5B563', ok: '#2FA866', hi: '#F26060', lo: '#5B97FA' }
+    };
     // 최근 10초 음정 선 (건반 줄 위에, 듣기 화면 그래프와 같은 모양)
     function draw() {
         const box = $('pr-box'), cv = $('pr-c');
         if (box.offsetParent === null) return;
         const W = box.clientWidth, H = box.clientHeight, dpr = window.devicePixelRatio || 1;
         if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+        const dark = document.documentElement.classList.contains('theme-dark'), col = PRCOL[dark ? 'dark' : 'light'];
         const c = cv.getContext('2d');
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
         c.clearRect(0, 0, W, H);
@@ -456,29 +462,29 @@
         const lo = pr.lo, hi = pr.hi, row = H / (hi - lo + 1), y = m => H - (m - lo + 0.5) * row;
         c.font = '9.5px sans-serif'; c.textBaseline = 'middle';
         for (let m = lo; m <= hi; m++) {
-            if (BLACK.includes(((m % 12) + 12) % 12)) { c.fillStyle = '#F1F2F5'; c.fillRect(0, y(m) - row / 2, W, row); }
+            if (BLACK.includes(((m % 12) + 12) % 12)) { c.fillStyle = col.black; c.fillRect(0, y(m) - row / 2, W, row); }
         }
         for (let m = lo; m <= hi; m++) {
             if (((m % 12) + 12) % 12) continue;
-            c.fillStyle = '#D9DCE1'; c.fillRect(0, Math.round(y(m) + row / 2), W, 1);
-            c.fillStyle = '#9CA3AF'; c.fillText(noteName(m), 4, y(m));
+            c.fillStyle = col.octave; c.fillRect(0, Math.round(y(m) + row / 2), W, 1);
+            c.fillStyle = col.scale; c.fillText(noteName(m), 4, y(m));
         }
         if (pr.mode === 'target') {
             const t = pr.target;
-            c.fillStyle = 'rgba(21,128,61,.16)'; c.fillRect(0, y(t + OK / 100), W, y(t - OK / 100) - y(t + OK / 100));
-            c.strokeStyle = '#15803D'; c.lineWidth = 1; c.setLineDash([4, 4]);
+            c.fillStyle = col.band; c.fillRect(0, y(t + OK / 100), W, y(t - OK / 100) - y(t + OK / 100));
+            c.strokeStyle = col.ok; c.lineWidth = 1; c.setLineDash([4, 4]);
             c.beginPath(); c.moveTo(0, Math.round(y(t)) + 0.5); c.lineTo(W, Math.round(y(t)) + 0.5); c.stroke(); c.setLineDash([]);
-            c.fillStyle = '#15803D'; c.textAlign = 'right'; c.fillText(noteName(t), W - 4, y(t) - row); c.textAlign = 'left';
+            c.fillStyle = col.ok; c.textAlign = 'right'; c.fillText(noteName(t), W - 4, y(t) - row); c.textAlign = 'left';
         }
         // 내 최고 기록 점선 (보이는 범위 안일 때만)
         if (pr.rec && pr.rec.m >= lo && pr.rec.m <= hi) {
             const by = Math.round(y(pr.rec.m)) + 0.5;
             c.strokeStyle = '#D97706'; c.lineWidth = 1.5; c.setLineDash([4, 4]);
             c.beginPath(); c.moveTo(0, by); c.lineTo(W, by); c.stroke(); c.setLineDash([]);
-            c.fillStyle = '#B45309'; c.textAlign = 'right'; c.fillText(`내 최고 ${noteName(pr.rec.m)}`, W - 4, by + Math.max(8, row * 0.8)); c.textAlign = 'left';
+            c.fillStyle = col.best; c.textAlign = 'right'; c.fillText(`내 최고 ${noteName(pr.rec.m)}`, W - 4, by + Math.max(8, row * 0.8)); c.textAlign = 'left';
         }
         const x = i => 30 + i / (SPAN - 1) * (W - 40);
-        c.lineWidth = 3; c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = '#1E40AF';
+        c.lineWidth = 3; c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = col.line;
         c.beginPath();
         let pen = false;
         for (let i = 0; i < SPAN; i++) {
@@ -492,7 +498,7 @@
         if (last === last) {
             const d = pr.mode === 'target' ? (last - pr.target) * 100 : (last - Math.round(last)) * 100;
             c.beginPath(); c.arc(x(SPAN - 1), y(last), 5, 0, Math.PI * 2);
-            c.fillStyle = Math.abs(d) <= OK ? '#15803D' : d > 0 ? '#DC2626' : '#2563EB'; c.fill();
+            c.fillStyle = Math.abs(d) <= OK ? col.ok : d > 0 ? col.hi : col.lo; c.fill();
             c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke();
         }
     }
@@ -572,6 +578,7 @@
     });
     $('pr-go').addEventListener('click', () => { if (pr.ctx && pr.stream) pr.ctx.resume().then(() => showGo(false)).catch(() => {}); else start(); });
     window.addEventListener('resize', () => { if (pr.open) draw(); });
+    window.addEventListener('site-theme-change', () => { if (pr.open) draw(); });
     document.addEventListener('visibilitychange', () => {
         if (!pr.open) return;
         if (document.visibilityState === 'visible') start(); else stop();   // 앱·탭을 내리면 마이크를 끔

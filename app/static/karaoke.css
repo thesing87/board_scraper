@@ -11,7 +11,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 input, button, select, textarea { font: inherit; color: inherit; }
 input { height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); min-width: 0; width: 100%; }
 button { height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
-button.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+button.primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); font-weight: 700; }
 button.small { height: 30px; font-size: 12px; padding: 0 10px; }
 button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 .link-btn { height: auto; padding: 2px 2px; border: 0; background: none; color: var(--muted); font-size: 12px; }
@@ -68,9 +68,9 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .meter i { width: 7px; border-radius: 2px; background: #22C55E; height: 6%; transition: height .12s; }
 .meter i.y { background: #EAB308; }
 .meter i.r { background: var(--rec); }
-.next-btn { width: 100%; height: 68px; border-radius: 16px; border: 0; background: var(--brand); color: #fff; font-size: 17px; font-weight: 700;
+.next-btn { width: 100%; height: 68px; border-radius: 16px; border: 0; background: var(--brand); color: var(--on-brand); font-size: 17px; font-weight: 700;
     display: flex; align-items: center; justify-content: center; gap: 8px; }
-.next-btn svg { width: 22px; height: 22px; fill: #fff; stroke: #fff; }
+.next-btn svg { width: 22px; height: 22px; fill: currentColor; stroke: currentColor; }
 .next-btn:active { transform: scale(.98); }
 .btn3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 8px; }
 .btn3 button { padding: 0 6px; font-size: 13px; }
@@ -145,7 +145,7 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .sp-g .hi em { color: #DC2626; } .sp-g .lo em { color: #2563EB; }
 /* 어두운 화면 (그래프·지도 안의 색은 karaoke.js PCOL.dark) */
 html.theme-dark .map { background: #20242C; }
-html.theme-dark .pitch.big, html.theme-dark .pitch.big .empty { background: #121419; }
+html.theme-dark .pitch, html.theme-dark .pitch .empty { background: #121419; }
 html.theme-dark .pitch .span-btn { background: rgba(42, 47, 56, .94); color: #D6D9DE; }
 html.theme-dark .key i { background: #626D7C; }
 html.theme-dark :is(.key, .mix) .ok { background: #2FA866; } html.theme-dark :is(.key, .mix) .hi { background: #F26060; } html.theme-dark :is(.key, .mix) .lo { background: #5B97FA; }
@@ -155,7 +155,7 @@ html.theme-dark .sp-g .hi em { color: #F87171; } html.theme-dark .sp-g .lo em { 
 .cbtn svg { width: 22px; height: 22px; }
 .cbtn small { position: absolute; font-size: 10px; font-weight: 700; top: 15px; }
 .pp { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--brand); padding: 0; display: flex; align-items: center; justify-content: center; }
-.pp svg { width: 24px; height: 24px; fill: #fff; stroke: #fff; }
+.pp svg { width: 24px; height: 24px; fill: var(--on-brand); stroke: var(--on-brand); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 html:not(.in-app) .two { grid-template-columns: 1fr; }
 .two button { display: flex; align-items: center; justify-content: center; gap: 6px; }
@@ -194,7 +194,7 @@ body.has-dock .toast { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 /* ---- 듣기 화면 고치기 단추 · 빼낸 구간 줄 */
 .pill-btn { height: 32px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 .pill-btn svg { width: 14px; height: 14px; }
-.pill-btn.on { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+.pill-btn.on { background: var(--brand); border-color: var(--brand); color: var(--on-brand); font-weight: 700; }
 .gap-row { display: flex; align-items: center; gap: 6px; margin: 0 0 0 28px; padding: 3px 0; font-size: 11.5px; color: var(--dim); }
 .gap-row .ln { flex: 1; border-top: 1.5px dotted #D1D5DB; }
 .wave i.x { background: #FCA5A5; }
@@ -278,7 +278,7 @@ body.has-dock .toast { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 .nud button { height: 36px; padding: 0; font-size: 12.5px; }
 .seg { display: flex; gap: 6px; margin-top: 10px; }
 .seg button { flex: 1; height: 32px; font-size: 12.5px; }
-.seg button.on { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+.seg button.on { background: var(--brand); border-color: var(--brand); color: var(--on-brand); font-weight: 700; }
 .sheet .wide { width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 8px; }
 .sheet .wide.bad { background: #B91C1C; border-color: #B91C1C; color: #fff; font-weight: 700; }
 .sheet .hint-line { font-size: 12px; color: var(--muted); text-align: center; margin-top: 8px; }
@@ -461,3 +461,40 @@ body.has-dock .toast { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 .rp-note .c { font-size: 12px; font-weight: 700; color: var(--dim); }
 .rp-note .c.ok { color: var(--green); } .rp-note .c.hi { color: var(--rec); } .rp-note .c.lo { color: #2563EB; }
 .pitch.rp-graph { flex: 1; height: 72px; margin: 0; cursor: default; }
+
+/* 어두운 화면 (음정 그래프·지도의 색은 karaoke.js의 PCOL) */
+html.theme-dark :is(.btn3 .stop, .song.live, .rec-dot, .pr-note b.hi, .pr-verdict.hi, .rp-note b.hi, .rp-note .c.hi, .zl b, .erow .ic.del, .day.sun span) { color: #F87171; }
+html.theme-dark :is(.pr-note b.lo, .pr-verdict.lo, .rp-note b.lo, .rp-note .c.lo, .day.sat span) { color: #7DB0FF; }
+html.theme-dark :is(.btn3 .stop, .erow.play input) { border-color: #7A3A3D; }
+html.theme-dark .pill { background: #172A45; }
+html.theme-dark .pill.bad { background: #3A1D20; color: #FCA5A5; }
+html.theme-dark .wave i:not(.p):not(.x) { background: #4B5566; }
+html.theme-dark :is(.wave, .zoom) i.x { background: #8A474B; }
+html.theme-dark .chip.red { border-color: #6B3034; background: #3A1D20; color: #FCA5A5; }
+html.theme-dark .chip.blue { border-color: #2B4A75; background: #172A45; color: #93C5FD; }
+html.theme-dark :is(.chip.fav, .erow .ic.on) { border-color: #8A6D12; background: #3B3112; color: #F2CF63; }
+html.theme-dark .shuf-bar .chip { background: #172A45; }
+html.theme-dark .sugg { border-color: #2B4A75; background: #172A45; color: #BFDBFE; }
+html.theme-dark .sugg.ai { border-color: #443D73; background: #252242; color: #D5CCFF; }
+html.theme-dark .sheet .ai-h .link-btn { color: #C4B5FD; }
+html.theme-dark .ai-low { color: #F5B563; }
+html.theme-dark .rp-bar::before { background: #3A404A; }
+html.theme-dark .rp-head { box-shadow: 0 0 0 2px var(--surface); }
+html.theme-dark .rp-mark { background: #A78BFA; }
+html.theme-dark .erow.play input { background: #2D1B1E; }
+html.theme-dark .cutrow { background: repeating-linear-gradient(135deg, #252A33 0 6px, #2C313A 6px 8px); color: #B4BCC8; }
+html.theme-dark .zoom { background: #121419; }
+html.theme-dark .zoom i:not(.x) { background: #626D7C; }
+html.theme-dark .zoom .line::after { box-shadow: 0 0 0 3px var(--surface); }
+html.theme-dark .zoom .line.sel::after { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--rec); }
+html.theme-dark #search-res mark { background: #5C4B12; }
+html.theme-dark .kbd-keys kbd { border-color: #4B525E; background: var(--soft); }
+html.theme-dark .pp.kbd-hit { box-shadow: 0 0 0 4px #4B525E; }
+html.theme-dark .pr-kb .w:not(:disabled):not(.sel) { background: #2A2F38; color: #C3C7CE; }
+html.theme-dark .pr-kb .w.sel { background: #1E3A66; }
+html.theme-dark .pr-kb .b:not(.sel) { border-color: #454C58; background: #0B0D10; }
+html.theme-dark .pr-cents .bar { background: linear-gradient(90deg, #5B97FA 0%, #22344F 34%, #1B4A35 35%, #1B4A35 65%, #4A2529 66%, #F26060 100%); }
+html.theme-dark .pr-best .rec { border-color: #5C4B1E; background: #2D2614; }
+html.theme-dark .pr-best .rec.new { border-color: var(--star); background: #3B3112; }
+html.theme-dark .pr-best .rec span { color: #F2CF63; }
+html.theme-dark .toast { background: #2C313A; }

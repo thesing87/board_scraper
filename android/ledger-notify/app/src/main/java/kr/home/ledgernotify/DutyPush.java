@@ -160,16 +160,13 @@ public class DutyPush extends FirebaseMessagingService {
     static void ensureChannel(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "근무표 변경 알림", NotificationManager.IMPORTANCE_HIGH);
-            ch.setDescription("다른 사람이 근무표를 고치면 알려 줘요");
-            nm.createNotificationChannel(ch);
-        }
-        if (nm.getNotificationChannel(LEDGER_CHANNEL) == null) {
-            NotificationChannel ch = new NotificationChannel(LEDGER_CHANNEL, "가계부 변경 알림", NotificationManager.IMPORTANCE_HIGH);
-            ch.setDescription("다른 사람이 가계부에 기록을 넣거나 고치거나 지우면 알려 줘요");
-            nm.createNotificationChannel(ch);
-        }
+        // 두 채널은 1.70에서 이름을 바꿈: 이미 있으면 이름·설명만 바뀜 (사람이 고친 소리·중요도는 그대로)
+        NotificationChannel duty = new NotificationChannel(CHANNEL, "다른 사람이 근무표를 고치면", NotificationManager.IMPORTANCE_HIGH);
+        duty.setDescription("다른 사람이 근무표를 고치면 알려 줘요");
+        nm.createNotificationChannel(duty);
+        NotificationChannel book = new NotificationChannel(LEDGER_CHANNEL, "다른 사람이 가계부를 고치면", NotificationManager.IMPORTANCE_HIGH);
+        book.setDescription("다른 사람이 가계부에 기록을 넣거나 고치거나 지우면 알려 줘요");
+        nm.createNotificationChannel(book);
         if (nm.getNotificationChannel(MEMO_CHANNEL) == null) {
             NotificationChannel ch = new NotificationChannel(MEMO_CHANNEL, "메모 알림", NotificationManager.IMPORTANCE_HIGH);
             ch.setDescription("정한 시각의 메모, 나에게 온 새 메모, 다 끝낸 체크리스트를 알려 줘요");

@@ -2,6 +2,7 @@ package kr.home.ledgernotify;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
@@ -27,6 +28,7 @@ final class TabEditor {
     interface Done { void onDone(List<Integer> top); }
 
     private final Activity a;
+    private final Context look;   // 지금 화면 모드의 색 (Look)
     private final Dialog dialog;
     private final List<Integer> top, all;   // all: 고를 수 있는 탭 전부 (홈 빼고, 더보기에 보이는 순서)
     private final String[] names;
@@ -34,26 +36,27 @@ final class TabEditor {
     private final LinearLayout topList, moreList;
     private final TextView moreHead;
 
-    TabEditor(Activity a, List<Integer> top, List<Integer> all, String[] names, int[] icons, Done done) {
+    TabEditor(Activity a, Context look, boolean dark, List<Integer> top, List<Integer> all, String[] names, int[] icons, Done done) {
         this.a = a;
+        this.look = look;
         this.top = new ArrayList<>(top);
         this.all = all;
         this.names = names;
         this.icons = icons;
-        dialog = new Dialog(a, android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+        dialog = new Dialog(a, dark ? android.R.style.Theme_Material_Dialog_NoActionBar : android.R.style.Theme_Material_Light_Dialog_NoActionBar);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(a.getColor(R.color.card));
+        root.setBackgroundColor(look.getColor(R.color.card));
 
         LinearLayout head = new LinearLayout(a);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(18), dp(14), dp(10), dp(8));
-        TextView title = text("위쪽 탭 편집", 17, a.getColor(R.color.ink));
+        TextView title = text("위쪽 탭 편집", 17, look.getColor(R.color.ink));
         title.setTypeface(Typeface.DEFAULT_BOLD);
         head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView ok = text("완료", 15, a.getColor(R.color.ink));
+        TextView ok = text("완료", 15, look.getColor(R.color.ink));
         ok.setTypeface(Typeface.DEFAULT_BOLD);
         ok.setPadding(dp(12), dp(8), dp(12), dp(8));
         ok.setBackgroundResource(ripple());
@@ -106,7 +109,7 @@ final class TabEditor {
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(dp(14), 0, dp(10), 0);
         r.setMinimumHeight(dp(50));
-        r.setBackgroundColor(a.getColor(R.color.card));
+        r.setBackgroundColor(look.getColor(R.color.card));
         if (inTop != null) {
             TextView sign = text(inTop ? "−" : "+", 18, 0xFFFFFFFF);
             sign.setGravity(Gravity.CENTER);
@@ -114,7 +117,7 @@ final class TabEditor {
             sign.setIncludeFontPadding(false);
             GradientDrawable dot = new GradientDrawable();
             dot.setShape(GradientDrawable.OVAL);
-            dot.setColor(inTop ? 0xFFDC2626 : a.getColor(R.color.green));
+            dot.setColor(inTop ? 0xFFDC2626 : look.getColor(R.color.green));
             sign.setBackground(dot);
             sign.setContentDescription(names[tab] + (inTop ? " 더보기로" : " 위쪽으로"));
             LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(22), dp(22));
@@ -136,13 +139,13 @@ final class TabEditor {
         }
         ImageView i = new ImageView(a);
         i.setImageResource(icons[tab]);
-        i.setColorFilter(a.getColor(R.color.ink));
+        i.setColorFilter(look.getColor(R.color.ink));
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(22), dp(22));
         ip.rightMargin = dp(12);
         r.addView(i, ip);
-        r.addView(text(names[tab], 15, a.getColor(R.color.text)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        r.addView(text(names[tab], 15, look.getColor(R.color.text)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (note != null) {
-            TextView n = text(note, 12, a.getColor(R.color.muted));
+            TextView n = text(note, 12, look.getColor(R.color.muted));
             n.setPadding(0, 0, dp(8), 0);
             r.addView(n);
         } else if (Boolean.TRUE.equals(inTop)) {
@@ -174,7 +177,7 @@ final class TabEditor {
                     startY = e.getRawY();
                     row.getParent().requestDisallowInterceptTouchEvent(true);
                     row.setElevation(dp(6));
-                    row.setBackgroundColor(a.getColor(R.color.brand_soft));
+                    row.setBackgroundColor(look.getColor(R.color.brand_soft));
                     return true;
                 case MotionEvent.ACTION_MOVE: {
                     float dy = e.getRawY() - startY;
@@ -204,7 +207,7 @@ final class TabEditor {
                 case MotionEvent.ACTION_CANCEL:
                     row.animate().translationY(0).setDuration(120).start();
                     row.setElevation(0);
-                    row.setBackgroundColor(a.getColor(R.color.card));
+                    row.setBackgroundColor(look.getColor(R.color.card));
                     return true;
             }
             return false;
@@ -212,7 +215,7 @@ final class TabEditor {
     }
 
     private TextView section(String s) {
-        TextView t = text(s, 12, a.getColor(R.color.muted));
+        TextView t = text(s, 12, look.getColor(R.color.muted));
         t.setPadding(dp(18), dp(12), dp(18), dp(4));
         return t;
     }

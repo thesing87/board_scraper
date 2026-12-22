@@ -32,7 +32,8 @@
         const t = toWhite ? 255 : 0;
         return '#' + c.map(v => Math.round(v + (t - v) * f).toString(16).padStart(2, '0')).join('');
     }
-    const chipBg = h => mix(h, true, 0.84), chipFg = h => mix(h, false, 0.45);
+    const tint = window.siteTint;
+    const chipBg = h => tint.bg(h, mix(h, true, 0.84)), chipFg = h => tint.ink(h, mix(h, false, 0.45));
     // 분류 아이콘: 고른 이모지, 없으면 이름으로 짐작, 그것도 없으면 이름 첫 글자
     const ICONS = ['🍚', '☕', '🍺', '🍜', '🍕', '🍗', '🍔', '🍣', '🍞', '🍰', '🍦', '🍎', '🧋', '🍷', '🏪', '🧺', '🏠', '💡', '📦', '🧴', '🧻', '🧹', '🛋️', '🔧', '💧', '🔥', '🌱', '🛍️', '💄', '👕', '👟', '👜', '💇', '🚌', '🚗', '✈️', '🚕', '🚇', '🚄', '⛽', '🅿️', '💊', '🏥', '🦷', '🏋️', '🎬', '📚', '🎮', '🎵', '🎤', '⚽', '⛳', '🏕️', '📺', '🎁', '👶', '🐶', '🎉', '💝', '💐', '🎂', '💒', '🙏', '🐱', '💳', '💰', '💵', '🏦', '🐷', '📈', '🛡️', '🧾', '💸', '📱', '💻', '💼'];
     const GUESS = [[/식|밥|외식|배달/, '🍚'], [/카페|커피/, '☕'], [/교통|버스|지하철|택시/, '🚌'], [/생활|마트|장보/, '🧺'], [/쇼핑|옷/, '🛍️'],
@@ -211,12 +212,12 @@
         ['#FDF6F3', '#F0997B', '#4A1B0C', '#993C1D']];
     function userTint(id) {
         const [bg, band, ink, sub] = USER_TINT[memberIndex(id) % USER_TINT.length];
-        return `--u-bg:${bg};--u-band:${band};--u-ink:${ink};--u-sub:${sub}`;
+        return `--u-bg:${tint.row(band, bg)};--u-band:${band};--u-ink:${tint.both(ink, '#E8EAED')};--u-sub:${tint.both(sub, '#A4AAB4')}`;
     }
     function avatarOf(id, name) {
         const [bg, fg] = AVATAR[memberIndex(id) % AVATAR.length];
         const letter = [...((name || '?').trim() || '?')][0];   // 이름 첫 글자 (이모지 등 두 칸짜리 글자도 한 글자로)
-        return `<span class="av" style="background:${bg};color:${fg}">${esc(letter)}</span>`;
+        return `<span class="av" style="background:${tint.bg(fg, bg)};color:${tint.ink(fg, fg)}">${esc(letter)}</span>`;
     }
     const selected = () => st.sels[st.kind];
     const kindCats = () => st.data.categories.filter(c => c.kind === st.kind);
@@ -410,7 +411,7 @@
     function renderDonut(parts, total, whoName) {
         const R = 70, r = 44, cx = 85, cy = 85;
         let svg = '';
-        if (!total) svg = `<circle cx="85" cy="85" r="57" fill="none" stroke="#E5E7EB" stroke-width="26"/>`;
+        if (!total) svg = `<circle cx="85" cy="85" r="57" fill="none" stroke="var(--border)" stroke-width="26"/>`;
         else if (parts.length === 1) svg = `<circle cx="85" cy="85" r="57" fill="none" stroke="${catOf(parts[0][0]).color}" stroke-width="26"/>`;
         else {
             let a0 = -Math.PI / 2;
@@ -418,12 +419,12 @@
             parts.forEach(([id, v]) => {
                 const a1 = a0 + v / total * Math.PI * 2, big = a1 - a0 > Math.PI ? 1 : 0;
                 const [x1, y1] = p(a0, R), [x2, y2] = p(a1, R), [x3, y3] = p(a1, r), [x4, y4] = p(a0, r);
-                svg += `<path d="M${x1} ${y1}A${R} ${R} 0 ${big} 1 ${x2} ${y2}L${x3} ${y3}A${r} ${r} 0 ${big} 0 ${x4} ${y4}Z" fill="${catOf(id).color}" stroke="#fff" stroke-width="2"${st.cdFor != null && st.cdFor !== id ? ' class="dim"' : ''}><title>${esc(catOf(id).name)} ${won(v)}</title></path>`;
+                svg += `<path d="M${x1} ${y1}A${R} ${R} 0 ${big} 1 ${x2} ${y2}L${x3} ${y3}A${r} ${r} 0 ${big} 0 ${x4} ${y4}Z" fill="${catOf(id).color}" stroke="var(--surface)" stroke-width="2"${st.cdFor != null && st.cdFor !== id ? ' class="dim"' : ''}><title>${esc(catOf(id).name)} ${won(v)}</title></path>`;
                 a0 = a1;
             });
         }
-        svg += `<text x="85" y="80" text-anchor="middle" font-size="12" fill="#5F6673">${esc(whoName || '모두')}</text>
-            <text x="85" y="101" text-anchor="middle" font-size="15" font-weight="700" fill="#111827">${won(total)}</text>`;
+        svg += `<text x="85" y="80" text-anchor="middle" font-size="12" fill="${tint.both('#5F6673', '#9BA3B0')}">${esc(whoName || '모두')}</text>
+            <text x="85" y="101" text-anchor="middle" font-size="15" font-weight="700" fill="var(--text)">${won(total)}</text>`;
         $('donut').innerHTML = svg;
     }
 
@@ -513,11 +514,11 @@
         let svg = '';
         months.forEach((x, i) => {
             const gx = i * gw, hi = x.in / max * (H - 8), he = x.ex / max * (H - 8);
-            if (i === curM) svg += `<rect x="${gx + 1}" y="0" width="${gw - 2}" height="${H + 4}" rx="4" fill="#FAEEDA"/>`;
+            if (i === curM) svg += `<rect x="${gx + 1}" y="0" width="${gw - 2}" height="${H + 4}" rx="4" fill="${tint.both('#FAEEDA', '#33291A')}"/>`;
             svg += `<g data-month="${i + 1}"><rect x="${gx}" y="0" width="${gw}" height="${H + 26}" fill="transparent"/>`
                 + (x.in ? `<rect x="${gx + gw * 0.18}" y="${H - hi}" width="${gw * 0.3}" height="${hi}" rx="2" fill="#378ADD"><title>${i + 1}월 수입 ${won(x.in)}</title></rect>` : '')
                 + (x.ex ? `<rect x="${gx + gw * 0.52}" y="${H - he}" width="${gw * 0.3}" height="${he}" rx="2" fill="#D85A30"><title>${i + 1}월 지출 ${won(x.ex)}</title></rect>` : '')
-                + `<text x="${gx + gw / 2}" y="${H + 18}" text-anchor="middle" font-size="11" fill="${i === curM ? '#111827' : '#5F6673'}" font-weight="${i === curM ? 700 : 400}">${i + 1}월</text></g>`;
+                + `<text x="${gx + gw / 2}" y="${H + 18}" text-anchor="middle" font-size="11" fill="${i === curM ? 'var(--text)' : tint.both('#5F6673', '#9BA3B0')}" font-weight="${i === curM ? 700 : 400}">${i + 1}월</text></g>`;
         });
         $('mbars').innerHTML = svg;
         // 휴대폰에서는 '원'(.w)을 숨김: 네 칸에 큰 금액이 다 들어가게
@@ -2226,7 +2227,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         let on, title, sub;
         if (inApp) {
             on = appConnected();
-            $('app-hint').hidden = on;
+            $('app-hint').hidden = on || !!window.LedgerApp.setTheme;   // 1.70부터는 앱의 위쪽 안내 줄이 같은 말을 함
             let ver = '';
             try { ver = window.LedgerApp.version(); } catch (e) { /* 예전 앱 */ }
             title = on ? '이 휴대폰이 연결됐어요' : '아직 연결되지 않았어요';
@@ -3086,6 +3087,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
     }
     // 앱(YeYe홈)이 부름: 위쪽 '설정' → 가계부 설정 (로그인 전이면 false → 앱이 자기 설정을 엶)
     window.appOpenSettings = () => { if (!st.me) return false; openSettings(); return true; };
+    window.appOpenHook = () => { if (!st.me) return false; openSettings('hook'); return true; };   // 앱(1.70부터) 위쪽 안내 줄 '눌러서 연결하기'
     // ---- 결제 확인 화면 (#inbox): 홈 탭의 '확인할 결제'를 눌러 옴. 주소에 #inbox 한 칸을 넣어 ←·뒤로가기로 가계부 첫 화면
     const inboxOpen = () => $('app').classList.contains('inbox-open');
     function setInboxPage(on) {

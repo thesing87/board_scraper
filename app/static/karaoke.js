@@ -582,21 +582,22 @@
         }
         const lo = rpi.lo, hi = rpi.hi, row = H / (hi - lo + 1), y = x => H - (x - lo + 0.5) * row;
         g.font = '9.5px sans-serif'; g.textBaseline = 'middle';
-        for (let k = lo; k <= hi; k++) if (BLACK.includes(((k % 12) + 12) % 12)) { g.fillStyle = '#F1F2F5'; g.fillRect(0, y(k) - row / 2, W, row); }
+        const col = PCOL[themeNow()];
+        for (let k = lo; k <= hi; k++) if (BLACK.includes(((k % 12) + 12) % 12)) { g.fillStyle = col.black; g.fillRect(0, y(k) - row / 2, W, row); }
         for (let k = lo; k <= hi; k++) {
             if (((k % 12) + 12) % 12) continue;
-            g.fillStyle = '#D9DCE1'; g.fillRect(0, Math.round(y(k) + row / 2), W, 1);
-            g.fillStyle = '#9CA3AF'; g.fillText(noteName(k), 4, y(k));
+            g.fillStyle = col.octave; g.fillRect(0, Math.round(y(k) + row / 2), W, 1);
+            g.fillStyle = col.scale; g.fillText(noteName(k), 4, y(k));
         }
         const x = i => 30 + i / (v.length - 1) * (W - 38);
-        g.lineWidth = 2.5; g.lineJoin = 'round'; g.lineCap = 'round'; g.strokeStyle = '#1E40AF';
+        g.lineWidth = 2.5; g.lineJoin = 'round'; g.lineCap = 'round'; g.strokeStyle = col.live;
         g.beginPath();
         let pen = false;
         v.forEach((p, i) => { if (p !== p) { pen = false; return; } if (pen) g.lineTo(x(i), y(p)); else g.moveTo(x(i), y(p)); pen = true; });
         g.stroke();
         if (m === m && v[v.length - 1] === v[v.length - 1]) {
             g.beginPath(); g.arc(x(v.length - 1), y(v[v.length - 1]), 4, 0, Math.PI * 2);
-            g.fillStyle = cls === 'ok' ? '#15803D' : cls === 'hi' ? '#DC2626' : '#2563EB'; g.fill();
+            g.fillStyle = col.bar[cls]; g.fill();
             g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke();
         }
     }
@@ -618,11 +619,11 @@
         light: { bar: { ok: '#15803D', hi: '#DC2626', lo: '#2563EB', mid: '#94A3B8' }, soft: { hi: '#F2A0A0', lo: '#93B4F8' },
             black: '#F1F2F5', octave: '#D9DCE1', ink: '#1F2937', halo: '255, 255, 255', name: '#111827', name2: '#475569', veil: 'rgba(251, 251, 252, .42)', cover: 'rgba(229, 231, 235, .72)',
             key: '#FFFFFF', key2: '#374151', keyText: '#4B5563', keyLine: '#D1D5DB', edge: '#E5E7EB', rest: '#525A66',
-            win: '#FFFFFF', winLine: '#9CA3AF', past: ['#334155', '#A3AEBD'], next: ['#94A3B8', '#CBD3DD'] },
+            win: '#FFFFFF', winLine: '#9CA3AF', scale: '#9CA3AF', live: '#1E40AF', best: '#B45309', past: ['#334155', '#A3AEBD'], next: ['#94A3B8', '#CBD3DD'] },
         dark: { bar: { ok: '#2FA866', hi: '#F26060', lo: '#5B97FA', mid: '#626D7C' }, soft: { hi: '#8A474B', lo: '#3D5F9E' },
             black: '#1C2028', octave: '#363C47', ink: '#E8EAED', halo: '18, 20, 25', name: '#E8EAED', name2: '#A4AAB4', veil: 'rgba(18, 20, 25, .42)', cover: 'rgba(52, 58, 69, .72)',
             key: '#2A2F38', key2: '#0B0D10', keyText: '#C3C7CE', keyLine: '#454C58', edge: '#363C47', rest: '#C3C7CE',
-            win: '#343A46', winLine: '#6B7482', past: ['#D6D9DE', '#838B98'], next: ['#7C8492', '#4D5562'] }
+            win: '#343A46', winLine: '#6B7482', scale: '#7C8492', live: '#93C5FD', best: '#F5B563', past: ['#D6D9DE', '#838B98'], next: ['#7C8492', '#4D5562'] }
     };
     const themeNow = () => document.documentElement.classList.contains('theme-dark') ? 'dark' : 'light';
     let pspan = Number(storageGet('karaoke_span', '5'));   // 그래프에 보이는 초 (이 기기에 기억)
@@ -1806,7 +1807,7 @@
         if (!a || (!aiCount(a) && !(a.others || []).length)) { closeSheet(); return; }
         const row = (text, kind, k, act, hear) => `<div class="srow"><span class="grow">${text}</span>`
             + (hear ? `<button type="button" class="small" data-hear='${JSON.stringify(hear)}'>들어보기</button>` : '')
-            + `<button type="button" class="small" data-kind="${kind}" data-k="${k}"${kind === 'cuts' ? ' style="color:#B91C1C"' : ''}>${act}</button></div>`;
+            + `<button type="button" class="small" data-kind="${kind}" data-k="${k}"${kind === 'cuts' ? ' style="color:var(--lt, #B91C1C) var(--dk, #F87171)"' : ''}>${act}</button></div>`;
         const who = x => `${esc(x.title)}${x.artist ? ` · ${esc(x.artist)}` : ''}${x.sure === 'low' ? ' <span class="ai-low">?</span>' : ''}`;
         let html = `<p class="sub">AI가 녹음을 듣고 고른 곳이에요. 들어보고 하나씩 고르거나 모두 적용해요 · 원본은 그대로라 언제든 되살릴 수 있어요.</p>`;
         if ((a.cuts || []).length) html += `<div class="ai-h">노래가 아닌 곳 (빼기)</div>`
@@ -1814,7 +1815,7 @@
                 + `<button type="button" class="small" data-hear='${JSON.stringify({ a: x.start, b: x.end, cut: 1 })}'>들어보기</button>`
                 + `<button type="button" class="small" data-range="${k}">범위</button>`
                 + `<button type="button" class="small" data-skip="${k}">안 빼기</button>`
-                + `<button type="button" class="small" data-kind="cuts" data-k="${k}" style="color:#B91C1C">빼기</button></div>`).join('');
+                + `<button type="button" class="small" data-kind="cuts" data-k="${k}" style="color:var(--lt, #B91C1C) var(--dk, #F87171)">빼기</button></div>`).join('');
         if ((a.splits || []).length) html += `<div class="ai-h">새 곡이 시작하는 곳 (나누기)</div>`
             + a.splits.map((x, k) => row(`${clock(x.at)}부터 새 곡${x.title ? ` · ${esc(x.title)}` : ''}`, 'splits', k, '나누기',
                 { a: Math.max(0, x.at - 15), b: Math.min(dur(), x.at + 15), mark: x.at, from: Math.max(0, x.at - 3) })).join('');
@@ -1822,7 +1823,7 @@
             : `<button type="button" class="chip" data-retitle="${k}"${a.asking != null ? ' disabled' : ''}>↻ 다시 찾기</button>`;
         if ((a.titles || []).length || (a.others || []).length) {
             html += `<div class="ai-h">곡 제목 (가사로 찾은 것)<button type="button" class="link-btn" id="ai-retitle">모든 곡 다시 찾기</button></div>`;
-            if (a.title_error) html += `<p class="hint-line" style="color:#B91C1C">${esc(a.title_error)}</p>`;
+            if (a.title_error) html += `<p class="hint-line" style="color:var(--lt, #B91C1C) var(--dk, #F87171)">${esc(a.title_error)}</p>`;
             a.titles.forEach((x, k) => {
                 const g = st.s.items.find(i => i.id === x.song);
                 html += `<div class="trow" data-trow="${k}">`
@@ -2014,7 +2015,7 @@
             + `<div class="nud"><button type="button" data-d="-1">−1초</button><button type="button" data-d="-0.2">−0.2초</button><button type="button" data-d="0.2">+0.2초</button><button type="button" data-d="1">+1초</button></div>`
             + `<button type="button" class="wide" id="z-listen">🎧 경계 앞뒤 들어보기 (3초씩)</button>`
             + `<button type="button" class="wide primary" id="z-save">이 자리로 저장</button>`
-            + (q != null ? `<p class="hint-line">조용한 곳으로 맞추기 · <button type="button" class="link-btn" id="z-rec" style="color:#1D4ED8">${clockT(q)} 추천</button></p>` : ''));
+            + (q != null ? `<p class="hint-line">조용한 곳으로 맞추기 · <button type="button" class="link-btn" id="z-rec" style="color:var(--lt, #1D4ED8) var(--dk, #93C5FD)">${clockT(q)} 추천</button></p>` : ''));
         const show = () => {
             $('z-line').style.left = pct(val, w0, w1);
             $('z-side').style.width = pct(val, w0, w1);
@@ -2051,7 +2052,7 @@
             + `<div class="field" style="margin-top:8px"><select id="z-label" aria-label="구간 이름">${LABELS.map(l => `<option value="${esc(l)}"${(o.cut ? o.cut.label : '') === l ? ' selected' : ''}>${l ? `이름: ${esc(l)}` : '이름 없음'}</option>`).join('')}`
             + (o.cut && o.cut.label && !LABELS.includes(o.cut.label) ? `<option value="${esc(o.cut.label)}" selected>이름: ${esc(o.cut.label)}</option>` : '')
             + (aiLabel ? `<option value="${esc(aiLabel)}" selected>이름: ${esc(aiLabel)}</option>` : '')
-            + `</select><button type="button" class="primary grow bad-btn" id="z-save" style="background:#B91C1C;border-color:#B91C1C">${o.cut ? '저장' : '이 구간 빼기'}</button></div>`
+            + `</select><button type="button" class="primary grow bad-btn" id="z-save" style="background:#B91C1C;border-color:#B91C1C;color:#fff">${o.cut ? '저장' : '이 구간 빼기'}</button></div>`
             + (o.cut ? `<button type="button" class="wide" id="z-back">되살리기 (빼지 않기)</button>` : '')
             + (o.ai != null ? `<button type="button" class="wide" id="z-ai">← AI 제안으로 (빼지 않고)</button>` : ''));
         const show = () => {
@@ -2098,7 +2099,7 @@
         if (!sg.length) return;
         openSheet(`조용한 구간 ${sg.length}곳`, `<p class="sub">곡 사이 소리가 작은 곳이에요. 들어보고 노래가 아니면 빼 주세요.</p>`
             + sg.map((x, k) => `<div class="srow"><span class="grow">${clock(x.start)}–${clock(x.end)} (${clock(x.end - x.start)})</span>`
-                + `<button type="button" class="small" data-hear="${k}">들어보기</button><button type="button" class="small" data-take="${k}" style="color:#B91C1C">빼기</button></div>`).join('')
+                + `<button type="button" class="small" data-hear="${k}">들어보기</button><button type="button" class="small" data-take="${k}" style="color:var(--lt, #B91C1C) var(--dk, #F87171)">빼기</button></div>`).join('')
             + `<button type="button" class="wide primary" id="sg-all">모두 빼기 (${minutes(sg.reduce((n, x) => n + x.end - x.start, 0))})</button>`);
         $('sheet-body').addEventListener('click', async e => {
             const b = e.target.closest('button');
@@ -2161,7 +2162,7 @@
             if (o.dataset.o === 'dl') { closeSheet(); download({ id: s.id }); }
             else if (o.dataset.o === 'del') {
                 $('sheet-body').innerHTML = `<p class="sub">${esc(nameOf(s))} (${st.s.items.length}곡 · ${minutes(s.duration)})을 NAS에서 지워요. 되돌릴 수 없어요.</p>`
-                    + `<div class="field"><button type="button" class="grow" data-x>그만두기</button><button type="button" class="primary grow" id="del-ok" style="background:#DC2626;border-color:#DC2626">지우기</button></div>`;
+                    + `<div class="field"><button type="button" class="grow" data-x>그만두기</button><button type="button" class="primary grow" id="del-ok" style="background:#DC2626;border-color:#DC2626;color:#fff">지우기</button></div>`;
                 $('sheet-body').querySelector('[data-x]').addEventListener('click', closeSheet);
                 $('del-ok').addEventListener('click', async () => {
                     const { status, data } = await act('delete', { id: s.id });

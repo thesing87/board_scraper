@@ -80,6 +80,12 @@ public class SettingsActivity extends Activity implements Updater.Host {
     static final List<String> ONE_SECTIONS = java.util.Arrays.asList(SECTION_ACCESS, SECTION_LINK, SECTION_IGNORE, SECTION_APPS, SECTION_LOGS);
     private String section = SECTION_ALL;
 
+    /** 고른 화면 모드(Look)의 색과 테마로 */
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(Look.of(base, Look.dark(base, new Store(base))));
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -199,7 +205,7 @@ public class SettingsActivity extends Activity implements Updater.Host {
 
         // ---- 2. 연결 주소
         LinearLayout link = card(root, "2. 연결 주소");
-        link.addView(text("가계부 탭 → 위쪽 '설정' → 결제 알림 연결 → '이 휴대폰 앱에 연결'을 누르면 저절로 들어가요. 직접 넣으려면 받은 연결 주소를 붙여 넣으세요.", 12, R.color.muted));
+        link.addView(text("가계부 탭 → 아래쪽 '설정' → 휴대폰 연결 → '연결하기'를 누르면 저절로 들어가요. 직접 넣으려면 받은 연결 주소를 붙여 넣으세요.", 12, R.color.muted));
         urlInput = new EditText(this);
         urlInput.setHint("https://…/api/ledger/hook/…");
         urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -223,10 +229,10 @@ public class SettingsActivity extends Activity implements Updater.Host {
         retryBtn = button("지금 다시 보내기", v -> Sender.flushAsync(this, () -> ui.post(this::refresh)));
         link.addView(retryBtn, gap(4));
 
-        // ---- 금액 인식 알림
-        LinearLayout alert = card(root, "금액 인식 알림");
+        // ---- 금액 인식 알림 (이름은 웹 설정 › 알림과 같게)
+        LinearLayout alert = card(root, "결제 알림");
         alertSwitch = new Switch(this);
-        alertSwitch.setText("금액 인식 알림");
+        alertSwitch.setText("결제가 들어오면");
         alertSwitch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         alertSwitch.setOnCheckedChangeListener((sw, on) -> {
             store.setAlertOn(on);
@@ -249,9 +255,9 @@ public class SettingsActivity extends Activity implements Updater.Host {
         alert.addView(alertState, gap(10));
 
         // ---- 근무표·가계부 변경 알림 (FCM, DutyPush)
-        LinearLayout dutyCard = card(root, "근무표·가계부 변경 알림");
+        LinearLayout dutyCard = card(root, "근무표·가계부 알림");
         dutyPushSwitch = new Switch(this);
-        dutyPushSwitch.setText("근무표 변경 알림");
+        dutyPushSwitch.setText("다른 사람이 근무표를 고치면");
         dutyPushSwitch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         dutyPushSwitch.setOnCheckedChangeListener((sw, on) -> {
             if (on == store.dutyPushOn()) return;
@@ -264,7 +270,7 @@ public class SettingsActivity extends Activity implements Updater.Host {
                 ? "다른 사람이 근무표를 고치면 바로 알려 줘요 (내가 고친 것은 안 알려요). 누르면 근무표가 열려요."
                 : "이 앱 파일에는 알림 받기 설정(Firebase)이 들어 있지 않아 알림을 받을 수 없어요.", 12, R.color.muted), gap(2));
         ledgerPushSwitch = new Switch(this);
-        ledgerPushSwitch.setText("가계부 변경 알림");
+        ledgerPushSwitch.setText("다른 사람이 가계부를 고치면");
         ledgerPushSwitch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         ledgerPushSwitch.setOnCheckedChangeListener((sw, on) -> {
             if (on == store.ledgerPushOn()) return;
@@ -573,7 +579,7 @@ public class SettingsActivity extends Activity implements Updater.Host {
                     GradientDrawable bg = new GradientDrawable();
                     bg.setCornerRadius(dp(14));
                     bg.setColor(getColor(end ? R.color.brand_soft : mid ? R.color.bg : R.color.card));
-                    bg.setStroke(dp(1), end ? getColor(R.color.ink) : 0xFFD1D5DB);
+                    bg.setStroke(dp(1), end ? getColor(R.color.ink) : getColor(R.color.chip_line));
                     chipViews.get(i).setBackground(bg);
                     chipViews.get(i).setTextColor(getColor(end ? R.color.ink : R.color.text));
                 }
@@ -745,7 +751,7 @@ public class SettingsActivity extends Activity implements Updater.Host {
 
     private static String introFor(String sec) {
         switch (sec) {
-            case SECTION_APP: return "앱 전체에 쓰는 설정이에요. 가계부·근무표 설정은 그 탭에서 위쪽 '설정'을 누르세요.";
+            case SECTION_APP: return "앱 전체에 쓰는 설정이에요. 가계부·근무표 설정은 그 탭에서 아래쪽 '설정'을 누르세요.";
             case SECTION_ACCESS: return "휴대폰에 뜨는 결제 알림을 읽으려면 이 권한이 있어야 해요. 배터리 절약을 끄면 앱이 멈추지 않아요.";
             case SECTION_LINK: return "이 휴대폰의 결제 알림을 보낼 가계부 주소예요.";
             case SECTION_IGNORE: return "가계부로 보내지 않을 알림을 표현으로 골라요.";
@@ -765,7 +771,7 @@ public class SettingsActivity extends Activity implements Updater.Host {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(getColor(R.color.card));
         bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1), 0xFFE3E5E1);
+        bg.setStroke(dp(1), getColor(R.color.line));
         c.setBackground(bg);
         TextView h = text(head, 15, R.color.ink);
         h.setTypeface(Typeface.DEFAULT_BOLD);

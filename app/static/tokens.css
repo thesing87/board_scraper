@@ -32,6 +32,12 @@
     --ev: #0B7A5E;
     --ev-weak: #E3F5EF;
 
+    /* 강조 색(--brand·--accent) 위 글씨 */
+    --on-brand: #FFFFFF;
+    /* 스크립트가 직접 칠하는 색: var(--lt, 밝을 때) var(--dk, 어두울 때) 중 하나만 남음 (nav.js의 siteTint) */
+    --lt: initial;
+    --dk: ;
+
     /* 모서리·레이어 체계 */
     --radius-sm: 8px;
     --radius-md: 10px;
@@ -80,6 +86,10 @@ body.theme-dark {
     --ev-weak: #132C24;
     --ice: #F59E6B;
     --ice-soft: #2D1E15;
+
+    --on-brand: #0F1115;
+    --lt: ;
+    --dk: initial;
 
     /* YeYe홈(가계부·근무표·카드·주식·메모·노래) 공통 토큰 */
     --brand: #E8EAED;

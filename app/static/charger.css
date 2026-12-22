@@ -25,7 +25,7 @@ code { background: var(--surface-muted); padding: 1px 5px; border-radius: 5px; f
 
 .btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .btn:hover { border-color: #CBD0D8; }
-.btn.is-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.is-primary { background: var(--accent); border-color: var(--accent); color: var(--on-brand); }
 .btn.is-small { padding: 5px 9px; font-size: 12px; }
 .btn.is-danger { color: var(--bad); }
 .btn:disabled { opacity: .5; cursor: default; }
@@ -88,3 +88,7 @@ select, input[type=search] { font: inherit; font-size: 14px; padding: 9px 10px; 
 .unit-main b { color: var(--text); }
 .unit-sub { display: block; font-size: 11px; color: var(--faint); margin-top: 1px; }
 .station-info { margin-top: 3px; }
+
+/* 어두운 화면 */
+html.theme-dark .notice { border-color: #5C4B1E; background: #2D2614; }
+html.theme-dark .switch input:not(:checked) { background: #4B525E; }

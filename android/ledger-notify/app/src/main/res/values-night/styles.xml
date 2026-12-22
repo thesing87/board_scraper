@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 어두운 화면 (1.70부터). 웹의 어두운 색(app/static/tokens.css)과 맞춤. 아이콘 바탕(icon_bg)은 그대로 -->
+    <color name="green">#34D399</color>
+    <color name="ink">#E8EAED</color>
+    <color name="brand_soft">#3B3112</color>
+    <color name="bar">#181B21</color>
+    <color name="bar_line">#2C313A</color>
+    <color name="tab_dim">#9BA3B0</color>
+    <color name="green_soft">#132C24</color>
+    <color name="text">#E8EAED</color>
+    <color name="muted">#9BA3B0</color>
+    <color name="bad">#F87171</color>
+    <color name="bg">#0F1115</color>
+    <color name="card">#181B21</color>
+    <color name="line">#2C313A</color>
+    <color name="chip_line">#3A404A</color>
+    <color name="banner">#2D2414</color>
+    <color name="banner_text">#F5D08A</color>
+    <color name="pull">#2C313A</color>
+
+    <style name="AppTheme" parent="AppThemeDark" />
+</resources>

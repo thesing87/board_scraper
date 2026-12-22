@@ -29,7 +29,8 @@
         const t = toWhite ? 255 : 0;
         return '#' + c.map(v => Math.round(v + (t - v) * f).toString(16).padStart(2, '0')).join('');
     }
-    const badgeStyle = h => `background:${mix(h, true, 0.8)};color:${mix(h, false, 0.5)}`;
+    const tint = window.siteTint;
+    const badgeStyle = h => `background:${tint.bg(h, mix(h, true, 0.8))};color:${tint.ink(h, mix(h, false, 0.5))}`;
 
     const st = {
         me: null, data: null, month: ymd(new Date()).slice(0, 7), personId: Number(storageGet(PERSON_KEY, 0)) || null,
@@ -198,7 +199,7 @@
             return `<div${h ? ` class="hol" title="${esc(h.name)}"` : ''}>${n === 1 ? '내일' : WD[parse(day).getDay()]}${badge(d.near[day])}</div>`;
         }).join('');
         $('today').innerHTML = `<div class="main"><div class="lbl">${esc(person ? person.name : '')} · 오늘 ${short(d.today)}</div>
-            <div class="big" ${t ? `style="color:${mix(t.color, false, 0.4)}"` : ''}>${big}</div></div><div class="next">${next}</div>`;
+            <div class="big" ${t ? `style="color:${tint.text(t.color, mix(t.color, false, 0.4))}"` : ''}>${big}</div></div><div class="next">${next}</div>`;
     }
 
     function renderCal() {

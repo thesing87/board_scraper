@@ -14,7 +14,7 @@ input, button, select { font: inherit; color: inherit; }
 input { height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); min-width: 0; }
 input:focus { outline: 2px solid #ED93B1; outline-offset: -1px; }
 button { height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
-button.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+button.primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); font-weight: 700; }
 button.small { height: 30px; font-size: 12px; padding: 0 10px; }
 button.danger { color: var(--bad); }
 button.link { height: auto; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; }
@@ -48,7 +48,7 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 /* 사람 고르기 */
 .people { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .people button { height: 32px; border-radius: 999px; padding: 0 14px; font-size: 13px; }
-.people button.on { background: var(--text); border-color: var(--text); color: #fff; font-weight: 700; }
+.people button.on { background: var(--text); border-color: var(--text); color: var(--on-brand); font-weight: 700; }
 .people button.add { color: var(--muted); border-style: dashed; }
 .add-person { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
 .add-person input { flex: 1 1 180px; height: 34px; }
@@ -145,10 +145,10 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .day-sec .ev .go { flex: none; align-self: center; color: var(--faint); font-size: 16px; line-height: 1; }
 .day-sec .ev .rep { margin-left: 4px; font-size: 11px; color: var(--faint); }
 .sheet-wrap { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-end; justify-content: center; background: rgba(17, 24, 39, .45); }
-.sheet { width: 100%; max-width: 560px; max-height: 94vh; overflow-y: auto; background: #fff; border-radius: 18px 18px 0 0; padding: 12px 16px calc(env(safe-area-inset-bottom) + 16px); }
+.sheet { width: 100%; max-width: 560px; max-height: 94vh; overflow-y: auto; background: var(--surface); border-radius: 18px 18px 0 0; padding: 12px 16px calc(env(safe-area-inset-bottom) + 16px); }
 /* 날짜 팝업 (일정이 있는 날을 누름): 가운데 작은 창, 안쪽은 고른 날 칸(.day-sec)과 같은 줄 모양 */
 .pop-wrap { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(17, 24, 39, .45); }
-.pop { width: 100%; max-width: 380px; max-height: 80vh; overflow-y: auto; background: #fff; border-radius: 16px; padding: 12px 16px 16px; box-shadow: 0 10px 30px rgba(0, 0, 0, .2); }
+.pop { width: 100%; max-width: 380px; max-height: 80vh; overflow-y: auto; background: var(--surface); border-radius: 16px; padding: 12px 16px 16px; box-shadow: 0 10px 30px rgba(0, 0, 0, .2); }
 .pop .day-head { flex-wrap: wrap; margin-bottom: 8px; font-size: 16px; }
 .pop .day-head .x { margin-left: auto; width: 34px; height: 30px; padding: 0; border: 0; background: none; font-size: 16px; color: var(--muted); }
 .pop .ev { padding: 10px 0; font-size: 14px; }
@@ -159,7 +159,7 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .ev-sheet .ev-name { width: 100%; height: 42px; font-size: 16px; font-weight: 700; margin-bottom: 10px; }
 .ev-sheet .kind { display: grid; grid-template-columns: 1fr 1fr; background: var(--soft); border-radius: 10px; padding: 3px; }
 .ev-sheet .kind button { height: 32px; border: 0; border-radius: 8px; background: none; font-size: 13px; color: var(--muted); }
-.ev-sheet .kind button.on { background: #fff; color: var(--text); font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.ev-sheet .kind button.on { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
 .ev-sheet .lbl { font-size: 12px; color: var(--muted); margin: 12px 0 5px; display: flex; justify-content: space-between; }
 .ev-sheet .lbl small { color: var(--faint); }
 .ev-sheet .when { display: flex; gap: 6px; }
@@ -186,10 +186,10 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .brush-sec { padding: 9px 11px 11px; position: sticky; bottom: calc(env(safe-area-inset-bottom) + 64px); z-index: 5; box-shadow: 0 -4px 16px rgba(17, 24, 39, .08); }
 /* ＋ 일정 넣기 (아래 메뉴 위, 노랑에 검정 ＋). 옆에 어느 날로 넣는지 작은 꼬리표. 근무 고치기는 아래 메뉴 '근무 입력' */
 .fab { position: fixed; right: max(18px, calc(50vw - 342px)); bottom: calc(env(safe-area-inset-bottom) + 72px); z-index: 30; width: 56px; height: 56px; padding: 0;
-    border: 0; border-radius: 50%; background: var(--brand); color: #fff; box-shadow: 0 6px 16px rgba(0, 0, 0, .25);
+    border: 0; border-radius: 50%; background: var(--brand); color: var(--on-brand); box-shadow: 0 6px 16px rgba(0, 0, 0, .25);
     display: flex; align-items: center; justify-content: center; }
 .fab svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; display: block; }
-.fab.ev-fab { background: var(--pop); color: var(--brand); }
+.fab.ev-fab { background: var(--pop); color: #111111; }
 .fab-tag { position: fixed; right: calc(max(18px, calc(50vw - 342px)) + 64px); bottom: calc(env(safe-area-inset-bottom) + 87px); z-index: 30; pointer-events: none;
     padding: 4px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0, 0, 0, .1);
     font-size: 12px; font-weight: 700; color: var(--text); white-space: nowrap; transition: opacity .3s; }
@@ -279,3 +279,8 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 @media (pointer: coarse) {
     .today-btn { min-height: 32px; padding: 0 12px; }
 }
+
+/* 어두운 화면 (달력의 휴일·주말은 tokens.css) */
+html.theme-dark .ev-sheet .kind button.on { background: #3A404A; }
+html.theme-dark .cal .evbar { background: color-mix(in srgb, var(--c) 62%, #0F1115); }
+html.theme-dark .tlist button.sel { background: #172A45; color: #93C5FD; }

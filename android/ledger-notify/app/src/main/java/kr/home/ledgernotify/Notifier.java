@@ -222,10 +222,16 @@ final class Notifier {
                 .setShowWhen(true);
     }
 
+    /** 앱을 켤 때: 예전 이름('금액 인식 알림')으로 만든 채널의 이름을 바꿈 */
+    static void renameChannel(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm != null && nm.getNotificationChannel(CHANNEL) != null) ensureChannel(nm);
+    }
+
     private static void ensureChannel(NotificationManager nm) {
         if (nm.getNotificationChannel(OLD_CHANNEL) != null) nm.deleteNotificationChannel(OLD_CHANNEL);
-        if (nm.getNotificationChannel(CHANNEL) != null) return;
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "금액 인식 알림", NotificationManager.IMPORTANCE_HIGH);
+        // 이미 있으면 이름·설명만 바뀜 (사람이 고친 소리·중요도는 그대로)
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "결제가 들어오면", NotificationManager.IMPORTANCE_HIGH);
         ch.setDescription("결제를 확인 대기함에 넣으면 금액과 가게를 알려 줘요");
         nm.createNotificationChannel(ch);
     }

@@ -161,9 +161,9 @@ try:
     assert js("return location.pathname + location.hash") == '/ledger/#inbox' or js("return location.pathname") == '/ledger/'
     # ---- 앱 안 (YeYe홈 1.11, window.LedgerApp 흉내): 설정에 이 휴대폰 앱·결제 알림(권한·금액 인식 알림·무시할 알림), 줄을 누르면 앱 화면
     d.get(BASE + '/stats/'); time.sleep(.5)
-    d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': "window.__calls = []; window.LedgerApp = {version: () => '1.11', connected: () => true, "
+    app111 = d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': "window.__calls = []; window.LedgerApp = {version: () => '1.11', connected: () => true, "
         "phoneState: () => JSON.stringify({access: true, battery: false, alertOn: true, ignores: 3, connected: true}), setAlertOn: v => window.__calls.push('alert:' + v), "
-        "openPhoneSettings: () => window.__calls.push('phone'), checkUpdate: () => {}, updateText: () => ''};"})
+        "openPhoneSettings: () => window.__calls.push('phone'), checkUpdate: () => {}, updateText: () => ''};"})['identifier']
     d.get(BASE + '/yeye/#settings'); time.sleep(2)
     assert not js("return document.querySelector('.site-top').offsetHeight > 0")   # 앱 안: 제목 줄·사이트 메뉴 숨김 (앱의 위쪽 탭)
     assert vis('phone-card') and vis('row-auto') and '가계부에 연결됨' in txt('row-auto-s') and txt('phone-ver') == 'YeYe홈 1.11', txt('phone-ver')
@@ -214,6 +214,36 @@ try:
     assert vis('ph-tabs') and not vis('ph-cardtab-row')
     click('#ph-tabs'); time.sleep(.2)
     assert js("return window.__calls") == ['tabs'], js("return window.__calls")
+    # ---- 화면(자동·밝게·어둡게). 예전 앱은 위쪽 탭 줄이 못 따라와서 이 줄이 안 보임
+    dark = lambda: js("return document.documentElement.classList.contains('theme-dark')")
+    on = lambda: js("return [...document.querySelectorAll('#theme-seg button.on')].map(b => b.dataset.themeSet).join()")
+    media = lambda v: (d.execute_cdp_cmd('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-color-scheme', 'value': v}]}), time.sleep(.3))
+    d.get(BASE + '/yeye/?0'); d.get(BASE + '/yeye/#settings'); time.sleep(1.5)
+    assert not vis('row-theme') and not dark()
+    media('dark')
+    # 1.70부터: 고르면 앱에 저장하고 바로 바뀜, '자동'은 앱이 알려 주는 휴대폰의 모드 (웹뷰의 prefers-color-scheme가 아님)
+    app170 = d.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': """(() => { const k = 'app_theme', g = () => sessionStorage.getItem(k) || 'auto'; window.__dark = false;
+        Object.assign(window.LedgerApp, {theme: g, systemDark: () => window.__dark, setTheme: v => { sessionStorage.setItem(k, v); setTimeout(() => window.appThemeChanged()); }}); })()"""})['identifier']
+    d.get(BASE + '/yeye/?a'); d.get(BASE + '/yeye/#settings'); time.sleep(1.5)
+    assert vis('row-theme') and on() == 'auto' and not dark() and '휴대폰' in txt('theme-s'), (on(), txt('theme-s'))
+    js("window.__dark = true; window.appThemeChanged()"); time.sleep(.2)
+    assert dark() and on() == 'auto'
+    click('[data-theme-set="light"]'); time.sleep(.3)
+    assert not dark() and on() == 'light' and js("return sessionStorage.getItem('app_theme')") == 'light'
+    click('[data-theme-set="dark"]'); time.sleep(.3)
+    assert dark() and on() == 'dark' and js("return getComputedStyle(document.body).backgroundColor") == 'rgb(15, 17, 21)', js("return getComputedStyle(document.body).backgroundColor")
+    for page in ('/ledger/', '/duty/', '/memo/'):   # 다른 탭도 처음부터 어둡게
+        d.get(BASE + page); time.sleep(.6); assert dark(), page
+    d.execute_cdp_cmd('Page.removeScriptToEvaluateOnNewDocument', {'identifier': app170})
+    # 브라우저: 이 브라우저에 저장, '자동'은 기기의 어두운 모드
+    d.execute_cdp_cmd('Page.removeScriptToEvaluateOnNewDocument', {'identifier': app111})
+    d.get(BASE + '/yeye/?b'); d.get(BASE + '/yeye/#settings'); time.sleep(1.5)
+    assert vis('row-theme') and on() == 'auto' and dark() and '이 기기' in txt('theme-s'), (on(), txt('theme-s'))
+    media('light'); assert not dark()
+    click('[data-theme-set="dark"]'); time.sleep(.3)
+    assert dark() and js("return localStorage.getItem('theme')") == 'dark'
+    d.refresh(); time.sleep(1.5); assert dark() and on() == 'dark'
+    click('[data-theme-set="auto"]'); time.sleep(.3); assert not dark()
     # ---- 휴대폰: 넘침 없음, 아래 메뉴는 맨 아래
     d.set_window_size(390, 844); d.get(BASE + '/yeye/'); time.sleep(2)
     assert js("return document.documentElement.scrollWidth <= innerWidth + 1")

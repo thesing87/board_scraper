@@ -130,27 +130,29 @@
                 <!-- 배터리 절약이 켜져 있으면 앱이 멈춰 결제 알림을 놓칠 수 있음: 맨 위에 주황 한 줄 (끄면 사라짐). 배터리 단추는 앱의 '알림 읽기 권한' 화면에 있음 -->
                 <button type="button" class="set-warn" data-phone="access" id="ph-battery" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17.2v.1"/></svg><span class="n">배터리 절약이 켜져 있어요<small>결제 알림을 놓칠 수 있어요</small></span><span class="fix">끄기 ›</span></button>
                 <div class="set-grp set-lead" id="row-top">
-                    <button type="button" class="set-row" data-set-go="alerts" id="row-alerts"><span class="sico" style="background:#FFF3C4">🔔</span><span class="n">알림</span><span class="v" id="alerts-n"></span><span class="chev">›</span></button>
-                    <button type="button" class="set-row" data-set-go="auto" id="row-auto" hidden><span class="sico" style="background:#E1F5EE">💳</span><span class="n">결제 자동 기록<small id="row-auto-s"></small></span><span class="chev">›</span></button>
+                    <button type="button" class="set-row" data-set-go="alerts" id="row-alerts"><span class="sico" style="background:var(--lt, #FFF3C4) var(--dk, hsl(48, 45%, 19%))">🔔</span><span class="n">알림</span><span class="v" id="alerts-n"></span><span class="chev">›</span></button>
+                    <button type="button" class="set-row" data-set-go="auto" id="row-auto" hidden><span class="sico" style="background:var(--lt, #E1F5EE) var(--dk, hsl(159, 36%, 19%))">💳</span><span class="n">결제 자동 기록<small id="row-auto-s"></small></span><span class="chev">›</span></button>
+                    <!-- 화면 밝기 모드 (nav.js의 siteTheme). 앱 안에서는 1.70부터: 위쪽 탭 줄도 함께 바뀜 -->
+                    <div class="set-row" id="row-theme" hidden><span class="sico" style="background:var(--lt, #E8E6F7) var(--dk, hsl(247, 37%, 19%))">🌙</span><span class="n">화면<small id="theme-s"></small></span><span class="scr-seg" id="theme-seg" role="group" aria-label="화면"><button type="button" data-theme-set="auto">자동</button><button type="button" data-theme-set="light">밝게</button><button type="button" data-theme-set="dark">어둡게</button></span></div>
                 </div>
                 <!-- 앱 안에서만: 위쪽 탭(1.58부터 편집 화면, 1.54~1.57은 카드 탭 보이기) · 버전. 상태는 앱이 알려 줌 -->
                 <div class="in-app-only" id="phone-card">
                     <p class="set-cap">이 휴대폰 앱</p>
                     <div class="set-grp">
-                        <button type="button" class="set-row" id="ph-tabs" hidden><span class="sico" style="background:#EEEDFE">📑</span><span class="n">위쪽 탭 편집<small>위쪽에 둘 화면과 순서</small></span><span class="chev">›</span></button>
-                        <label class="set-row" id="ph-cardtab-row" hidden><span class="sico" style="background:#EEEDFE">📑</span><span class="n">카드 탭 보이기<small>카드마다 이번 달 실적을 보는 탭</small></span><input type="checkbox" class="tgl" id="ph-cardtab"></label>
-                        <div class="set-row"><span class="sico" style="background:#E6F1FB">📱</span><span class="n"><span id="phone-ver"></span><small id="phone-state"></small></span><button type="button" class="small" id="update-check">새 버전 확인</button></div>
+                        <button type="button" class="set-row" id="ph-tabs" hidden><span class="sico" style="background:var(--lt, #EEEDFE) var(--dk, hsl(244, 45%, 19%))">📑</span><span class="n">위쪽 탭 편집<small>위쪽에 둘 화면과 순서</small></span><span class="chev">›</span></button>
+                        <label class="set-row" id="ph-cardtab-row" hidden><span class="sico" style="background:var(--lt, #EEEDFE) var(--dk, hsl(244, 45%, 19%))">📑</span><span class="n">카드 탭 보이기<small>카드마다 이번 달 실적을 보는 탭</small></span><input type="checkbox" class="tgl" id="ph-cardtab"></label>
+                        <div class="set-row"><span class="sico" style="background:var(--lt, #E6F1FB) var(--dk, hsl(209, 45%, 19%))">📱</span><span class="n"><span id="phone-ver"></span><small id="phone-state"></small></span><button type="button" class="small" id="update-check">새 버전 확인</button></div>
                     </div>
                 </div>
                 <!-- 앱 밖에서만: 앱 받기 -->
                 <div id="app-get-box" hidden>
                     <p class="set-cap">휴대폰 앱</p>
-                    <div class="set-grp"><a class="set-row" id="app-get" href="/api/ledger/app.apk"><span class="sico" style="background:#E6F1FB">📱</span><span class="n">YeYe홈 앱 받기<small id="app-get-s"></small></span><span class="chev">›</span></a></div>
+                    <div class="set-grp"><a class="set-row" id="app-get" href="/api/ledger/app.apk"><span class="sico" style="background:var(--lt, #E6F1FB) var(--dk, hsl(209, 45%, 19%))">📱</span><span class="n">YeYe홈 앱 받기<small id="app-get-s"></small></span><span class="chev">›</span></a></div>
                 </div>
                 <p class="set-cap">계정</p>
                 <div class="set-grp">
-                    <div class="set-row"><span class="sico" style="background:#FAECE7">👤</span><span class="n" id="who"></span><button type="button" class="small" id="logout">로그아웃</button></div>
-                    <button type="button" class="set-row" data-set-go="file" id="row-file" hidden><span class="sico" style="background:#F1EFE8">📦</span><span class="n">앱 파일 올리기<small>관리자만 보여요</small></span><span class="chev">›</span></button>
+                    <div class="set-row"><span class="sico" style="background:var(--lt, #FAECE7) var(--dk, hsl(16, 45%, 19%))">👤</span><span class="n" id="who"></span><button type="button" class="small" id="logout">로그아웃</button></div>
+                    <button type="button" class="set-row" data-set-go="file" id="row-file" hidden><span class="sico" style="background:var(--lt, #F1EFE8) var(--dk, hsl(47, 17%, 19%))">📦</span><span class="n">앱 파일 올리기<small>관리자만 보여요</small></span><span class="chev">›</span></button>
                 </div>
             </div>
             <!-- 모든 탭의 알림 (settings.js가 그림, 각 탭의 설정에도 같은 스위치). 쓸 수 없는 기능의 묶음은 안 보임 -->

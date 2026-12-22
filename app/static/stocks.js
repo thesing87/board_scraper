@@ -336,6 +336,7 @@
         }
     }
     // ---- 비중 원그래프: 지금 거른 종목(국내/해외·계좌)으로. 종목은 같은 종목을 증권사가 달라도 합침, 4위까지 따로 나머지는 기타
+    const lightDark = window.siteTint.both;
     const PIE_COLORS = ['#1D9E75', '#7F77DD', '#EF9F27', '#D4537E', '#378ADD'], PIE_REST = '#B4B2A9', PIE_TOP = 4;
     const man = n => hidden() ? `${MASK}만` : `${fmt(Math.round(n / 10000))}만`;
     const manyBrokers = () => new Set(((st.data && st.data.items) || []).map(i => i.broker)).size > 1;
@@ -411,8 +412,8 @@
         }).join('') : '';
         $('w-pie').innerHTML = `<svg viewBox="0 0 100 100" role="img" aria-label="비중 원그래프">
             <g transform="rotate(-90 50 50)" fill="none" stroke-width="16">${arcs}</g>
-            <text x="50" y="46" text-anchor="middle" font-size="9" fill="#5F6673">${items.length}종목</text>
-            <text x="50" y="60" text-anchor="middle" font-size="11.5" font-weight="700" fill="#111827">${man(total)}</text></svg>`;
+            <text x="50" y="46" text-anchor="middle" font-size="9" fill="${lightDark('#5F6673', '#9BA3B0')}">${items.length}종목</text>
+            <text x="50" y="60" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">${man(total)}</text></svg>`;
         $('w-legend').innerHTML = list.map((g, n) => `<button type="button" class="w-row" data-i="${n}"${g.rest || mode !== 'item' ? ' disabled' : ''}>
             <i style="background:${g.color}"></i><span>${esc(g.label)}</span><b>${(total ? g.value / total * 100 : 0).toFixed(1)}%</b></button>`).join('');
         const merged = mode === 'item' && [...groups.values()].some(g => new Set(g.items.map(i => i.broker)).size > 1);
@@ -545,7 +546,7 @@
     function drawTrend(rows) {
         const box = $('t-chart');
         const W = Math.max(200, box.clientWidth), H = box.clientHeight || 170, pad = 10;
-        const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+        const css = v => `var(${v})`;
         const valueMode = st.tMode === 'value';
         const ys = valueMode ? rows.flatMap(r => [r.value, r.purchase]) : rows.map(r => r.pl).concat([0]);
         let lo = Math.min(...ys), hi = Math.max(...ys);
@@ -572,7 +573,7 @@
         }
         if (ri > 0) svg += `<line x1="${bx}" x2="${bx}" y1="0" y2="${H}" stroke="#B45309" stroke-width="1" stroke-dasharray="2 2"/>`;
         svg += `<g id="t-cross" display="none"><line id="t-cross-line" y1="0" y2="${H}" stroke="${css('--faint')}" stroke-width="1"/>
-            <circle id="t-cross-dot" r="4" fill="#fff" stroke="${css('--text')}" stroke-width="2"/></g></svg>`;
+            <circle id="t-cross-dot" r="4" fill="var(--surface)" stroke="${css('--text')}" stroke-width="2"/></g></svg>`;
         box.innerHTML = svg + '<div class="t-tip" id="t-tip" hidden></div>';
         const est = ri !== 0 && rows.some(r => r.est) ? `<span class="est"><i class="faint"></i>${dayLabel(st.trend.record_start || rows[ri < 0 ? rows.length - 1 : ri].day).replace(/ \(.\)$/, '')} 전은 어림</span>` : '';
         $('t-legend').innerHTML = (valueMode ? '<span><i></i>평가금액</span><span><i class="dash"></i>투자 원금</span>'
@@ -853,7 +854,7 @@
         const x = i => (i / (points.length - 1)) * W;
         const y = v => top + (1 - (v - lo) / (hi - lo)) * (H - top - bottom);
         const up = vals[vals.length - 1] >= vals[0];
-        const color = getComputedStyle(document.documentElement).getPropertyValue(up ? '--up' : '--down').trim();
+        const color = up ? 'var(--up)' : 'var(--down)';
         const line = points.map((p, i) => `${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ');
         const label = s => {
             const d = new Date(s);
@@ -864,17 +865,17 @@
         const ay = showAvg ? y(avg) : 0;
         box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="가격 그래프">
             ${showAvg ? `<line x1="0" y1="${ay}" x2="${W}" y2="${ay}" stroke="#9AA0AA" stroke-width="1" stroke-dasharray="4 4"/>
-            <text x="${W - 2}" y="${ay - 5}" text-anchor="end" font-size="11" fill="#5F6673">${esc(ref.label)}</text>` : ''}
+            <text x="${W - 2}" y="${ay - 5}" text-anchor="end" font-size="11" fill="${lightDark('#5F6673', '#9BA3B0')}">${esc(ref.label)}</text>` : ''}
             <polyline fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${line}"/>
             <circle cx="${x(points.length - 1)}" cy="${y(vals[vals.length - 1])}" r="3" fill="${color}"/>
-            <text x="1" y="${H - 4}" font-size="11" fill="#69717E">${label(points[0][0])}</text>
-            <text x="${W - 1}" y="${H - 4}" text-anchor="end" font-size="11" fill="#69717E">${label(points[points.length - 1][0])}</text>
+            <text x="1" y="${H - 4}" font-size="11" fill="var(--faint)">${label(points[0][0])}</text>
+            <text x="${W - 1}" y="${H - 4}" text-anchor="end" font-size="11" fill="var(--faint)">${label(points[points.length - 1][0])}</text>
             <g id="cross" display="none" pointer-events="none">
-                <rect id="cross-fade" y="0" height="${H - bottom + 2}" fill="#FFFFFF" fill-opacity="0.6"/>
-                <line id="cross-line" y1="${top - 4}" y2="${H - bottom + 2}" stroke="#5F6673" stroke-width="1"/>
-                <circle id="cross-dot" r="4.5" fill="${color}" stroke="#FFFFFF" stroke-width="2"/>
-                <rect id="cross-tip" y="0" height="20" rx="5" fill="#111827"/>
-                <text id="cross-text" y="14" text-anchor="middle" font-size="11" fill="#FFFFFF"></text>
+                <rect id="cross-fade" y="0" height="${H - bottom + 2}" fill="var(--surface)" fill-opacity="0.6"/>
+                <line id="cross-line" y1="${top - 4}" y2="${H - bottom + 2}" stroke="${lightDark('#5F6673', '#9BA3B0')}" stroke-width="1"/>
+                <circle id="cross-dot" r="4.5" fill="${color}" stroke="var(--surface)" stroke-width="2"/>
+                <rect id="cross-tip" y="0" height="20" rx="5" fill="var(--text)"/>
+                <text id="cross-text" y="14" text-anchor="middle" font-size="11" fill="var(--on-brand)"></text>
             </g></svg>`;
         $('chart-note').hidden = !showAvg;
         $('chart-note').textContent = st.detail.kind === 'hold' ? '차트의 점선은 내 평균 단가' : '차트의 점선은 전날 종가';
@@ -1314,11 +1315,11 @@
         const s = st.settings, a = s && s.alerts, push = viaPush();
         $('s-cap').textContent = push ? '휴대폰으로 와요' : '텔레그램으로 와요';
         $('s-alerts').innerHTML = !a ? '<div class="set-grp"><p class="none">불러오는 중…</p></div>' : `
-            <div class="set-grp"><div class="set-row"><span class="sico" style="background:#E1F5EE">🔔</span>
+            <div class="set-grp"><div class="set-row"><span class="sico" style="background:var(--lt, #E1F5EE) var(--dk, hsl(159, 36%, 19%))">🔔</span>
                 <span class="n"><b>주식 알림</b><small>${alertReady(s) ? '끄면 아래 알림이 모두 멈춰요' : push ? 'YeYe홈 앱에 로그인해 알림을 켠 휴대폰이 없어 알림이 오지 않아요' : '텔레그램이 아직 연결되지 않아 알림이 오지 않아요'}</small></span>${sw('on', a.on)}</div></div>
             <div class="set-grp">${ALERT_ROWS.map(([k, ico, bg, name, sub]) => {
                 const dim = a.on ? '' : ' dim';
-                let row = `<div class="set-row${dim}"><span class="sico" style="background:${bg}">${ico}</span><span class="n">${name}${sub ? `<small>${sub}</small>` : ''}</span>`
+                let row = `<div class="set-row${dim}"><span class="sico" style="background:${window.siteTint.bg(bg, bg)}">${ico}</span><span class="n">${name}${sub ? `<small>${sub}</small>` : ''}</span>`
                     + `${sw(k, a[k])}</div>`;
                 if (k === 'morning') row += `<div class="set-row sub${a.on && a.morning ? '' : ' dim'}"><span class="n">시각</span><div class="lv">${[7, 8, 9].map(h =>
                     `<button type="button" data-hour="${h}" class="${a.morning_hour === h ? 'on' : ''}">${h}시</button>`).join('')}</div></div>`;
@@ -1327,7 +1328,7 @@
                     `<button type="button" data-lv="${lk}" data-v="${v}" class="${a[lk].includes(v) ? 'on' : ''}">±${v}%</button>`).join('')}</div></div>`;
                 return row;
             }).join('')}</div>
-            <div class="set-grp"><div class="set-row${a.on ? '' : ' dim'}"><span class="sico" style="background:#E6F1FB">🌙</span>
+            <div class="set-grp"><div class="set-row${a.on ? '' : ' dim'}"><span class="sico" style="background:var(--lt, #E6F1FB) var(--dk, hsl(209, 45%, 19%))">🌙</span>
                 <span class="n">밤에는 조용히<small>${push ? '이 시간 급등락·평단·오류 알림은 보내지 않아요 (미국장)' : '이 시간 급등락·평단·오류 알림은 소리 없이 보내요 (미국장)'}</small></span>${sw('quiet', a.quiet)}</div>
                 <div class="set-row sub${a.on && a.quiet ? '' : ' dim'}"><span class="n">시간</span>
                     <select id="q-from" aria-label="시작">${hours(a.quiet_from)}</select> ~ <select id="q-to" aria-label="끝">${hours(a.quiet_to)}</select></div></div>`;
@@ -1337,10 +1338,10 @@
         // 화면 (이 기기에만)
         const startPref = storageGet('stocks_start', 'last');
         $('s-view').innerHTML = `
-            <div class="set-row"><span class="sico" style="background:#F1EFE8">🙈</span><span class="n">금액 가리기<small>평가금액·수익을 ●●●로, '보기'를 누르면 잠깐 보여요 (등락률은 보임)</small></span>${sw('mask', st.mask)}</div>
-            <div class="set-row"><span class="sico" style="background:#E6F1FB">💱</span><span class="n">해외 주식 금액<small>목록·상세의 평가·수익</small></span>
+            <div class="set-row"><span class="sico" style="background:var(--lt, #F1EFE8) var(--dk, hsl(47, 17%, 19%))">🙈</span><span class="n">금액 가리기<small>평가금액·수익을 ●●●로, '보기'를 누르면 잠깐 보여요 (등락률은 보임)</small></span>${sw('mask', st.mask)}</div>
+            <div class="set-row"><span class="sico" style="background:var(--lt, #E6F1FB) var(--dk, hsl(209, 45%, 19%))">💱</span><span class="n">해외 주식 금액<small>목록·상세의 평가·수익</small></span>
                 <div class="lv"><button type="button" data-usd="0" class="${st.usdView ? '' : 'on'}">원화</button><button type="button" data-usd="1" class="${st.usdView ? 'on' : ''}">달러</button></div></div>
-            <div class="set-row"><span class="sico" style="background:#FAEEDA">📌</span><span class="n">처음 여는 탭</span>
+            <div class="set-row"><span class="sico" style="background:var(--lt, #FAEEDA) var(--dk, hsl(38, 45%, 19%))">📌</span><span class="n">처음 여는 탭</span>
                 <select id="s-start" aria-label="처음 여는 탭">${[['last', '마지막에 본 탭'], ['my', '내 주식'], ['watch', '관심'], ['trend', '자산 추이'], ['weight', '비중']]
                     .map(([v, l]) => `<option value="${v}"${v === startPref ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`;
         renderConn();
@@ -1358,8 +1359,8 @@
         const push = viaPush(), off = s && !alertReady(s);
         // 다른 회원은 토스 계좌 없이 시세만 토스에서 받음
         const tossName = d && d.toss === false ? '시세 (토스증권)' : '토스증권';
-        $('s-conn').innerHTML = `<div class="set-row"><span class="sico" style="background:#E1F5EE">🔗</span><span class="n">${tossName}${toss}</span></div>
-            <button type="button" class="set-row" id="s-test"${off ? ' disabled' : ''}><span class="sico" style="background:#EEEDFE">${push ? '📱' : '✈️'}</span>
+        $('s-conn').innerHTML = `<div class="set-row"><span class="sico" style="background:var(--lt, #E1F5EE) var(--dk, hsl(159, 36%, 19%))">🔗</span><span class="n">${tossName}${toss}</span></div>
+            <button type="button" class="set-row" id="s-test"${off ? ' disabled' : ''}><span class="sico" style="background:var(--lt, #EEEDFE) var(--dk, hsl(244, 45%, 19%))">${push ? '📱' : '✈️'}</span>
                 <span class="n">시험 알림 보내기<small>${off ? (push ? '알림 받을 휴대폰이 없어요 (YeYe홈 앱에 로그인하고 알림을 켜 주세요)' : '텔레그램이 아직 연결되지 않았어요')
                     : (push ? '이 계정으로 로그인한 휴대폰으로 한 통' : '텔레그램 대화방으로 한 통')}</small></span><span class="chev">›</span></button>`;
         $('setup-help').hidden = !(d && !d.configured);

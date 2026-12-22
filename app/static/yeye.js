@@ -22,7 +22,8 @@
         const t = toWhite ? 255 : 0;
         return '#' + c.map(v => Math.round(v + (t - v) * f).toString(16).padStart(2, '0')).join('');
     }
-    const badgeStyle = h => `background:${mix(h, true, 0.8)};color:${mix(h, false, 0.5)}`;
+    const tint = window.siteTint;
+    const badgeStyle = h => `background:${tint.bg(h, mix(h, true, 0.8))};color:${tint.ink(h, mix(h, false, 0.5))}`;
     const inApp = !!window.LedgerApp;
     if (inApp) document.documentElement.classList.add('in-app');
     const st = { me: null, app: null, ordering: false };
@@ -162,7 +163,7 @@
         const who = d.people.find(p => p.id === d.person_id) || d.people[0];
         const big = p => {
             const t = types[p.today], n = types[p.tomorrow];
-            return `<div class="big-duty"><span class="lbl">${esc(p.name)}</span><span class="v"${t ? ` style="color:${mix(t.color, false, 0.4)}"` : ''}>${t ? esc(t.name) : '근무 없음'}</span>
+            return `<div class="big-duty"><span class="lbl">${esc(p.name)}</span><span class="v"${t ? ` style="color:${tint.text(t.color, mix(t.color, false, 0.4))}"` : ''}>${t ? esc(t.name) : '근무 없음'}</span>
                 ${t && t.start_time ? `<span class="tm">${t.start_time}–${t.end_time}</span>` : ''}<span class="nx">내일 ${n ? esc(n.name) : '–'}</span></div>`;
         };
         const rows = d.people.filter(p => p !== who).map(p => {
@@ -204,7 +205,7 @@
         st.inboxN = l.inbox;
         // 최근 기록: 날짜(오늘·어제·11/22) · 분류 · 쓴 사람, 누르면 가계부에서 그 기록 (내 기록은 고치기)
         $('recent-body').innerHTML = l.recent.length ? l.recent.map(r => `<div class="rc go" data-go="/ledger/?entry=${Number(r.id) || 0}&day=${esc(r.used_on)}" role="link" tabindex="0">
-                <span class="ci" style="background:${mix(r.color || '#888780', true, 0.84)}">${esc(iconOf(r.icon, r.category))}</span>
+                <span class="ci" style="background:${tint.bg(r.color || '#888780', mix(r.color || '#888780', true, 0.84))}">${esc(iconOf(r.icon, r.category))}</span>
                 <span class="m">${esc(r.memo)}<small>${dayLabel(r.used_on)} · ${esc(r.category)}${r.who ? ` · ${esc(r.who)}` : ''}</small></span>
                 <span class="a ${r.kind === 'income' ? 'in' : 'ex'}">${r.kind === 'income' ? '+' : ''}${won(r.amount)}</span></div>`).join('')
             : '<p class="none">아직 기록이 없어요</p>';
@@ -483,8 +484,24 @@
             $('phone-state').textContent = app ? (newer ? `새 버전 ${app.versionName}이 있어요` : '최신 버전이에요') : '';
             renderPhone();
         }
-        $('row-top').hidden = $('row-alerts').hidden && $('row-auto').hidden;
+        renderTheme();
+        $('row-top').hidden = $('row-alerts').hidden && $('row-auto').hidden && $('row-theme').hidden;
     }
+    // 화면: 자동(휴대폰이 어두우면 어둡게) · 밝게 · 어둡게. 예전 앱(1.69까지)은 위쪽 탭 줄이 못 따라와서 안 보임
+    function renderTheme() {
+        const now = window.siteTheme.get();
+        $('row-theme').hidden = inApp && !window.LedgerApp.setTheme;
+        $('theme-s').textContent = { auto: `${inApp ? '휴대폰' : '이 기기'} 설정을 따라가요`, light: '늘 밝은 화면이에요', dark: '늘 어두운 화면이에요' }[now];
+        $('theme-seg').querySelectorAll('button').forEach(b => {
+            b.classList.toggle('on', b.dataset.themeSet === now);
+            b.setAttribute('aria-pressed', b.dataset.themeSet === now);
+        });
+    }
+    $('theme-seg').addEventListener('click', e => {
+        const b = e.target.closest('[data-theme-set]');
+        if (b) window.siteTheme.set(b.dataset.themeSet);
+    });
+    window.addEventListener('site-theme-change', renderTheme);
     function renderAlertCount() {
         const n = window.siteAlerts.count();
         $('row-alerts').hidden = n == null;

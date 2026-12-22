@@ -17,7 +17,35 @@
     <color name="bad">#DC2626</color>
     <color name="bg">#F4F5F7</color>
     <color name="card">#FFFFFF</color>
+    <!-- 앱 설정의 칸 테두리 · 낱말 칩 테두리 -->
+    <color name="line">#E3E5E1</color>
+    <color name="chip_line">#D1D5DB</color>
+    <!-- 위쪽 할 일 한 줄 · 끌어내려 새로고침 동그라미 -->
+    <color name="banner">#FAEEDA</color>
+    <color name="banner_text">#633806</color>
+    <color name="pull">#FFFFFF</color>
 
+    <!-- 앱 화면(MainActivity)은 고른 화면 모드에 따라 둘 중 하나를 직접 씌우므로(Look) 색을 바로 적음 -->
+    <style name="AppThemeLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#111111</item>
+        <item name="android:colorPrimaryDark">#FFFFFF</item>
+        <item name="android:colorAccent">#111111</item>
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@color/bg_light</item>
+    </style>
+    <style name="AppThemeDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#E8EAED</item>
+        <item name="android:colorPrimaryDark">#181B21</item>
+        <item name="android:colorAccent">#E8EAED</item>
+        <item name="android:statusBarColor">#181B21</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">@color/bg_dark</item>
+    </style>
+    <color name="bg_light">#F4F5F7</color>
+    <color name="bg_dark">#0F1115</color>
+
+    <!-- 처음 뜰 때와 앱 설정: 어두우면 values-night의 것 -->
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">@color/ink</item>
         <item name="android:colorPrimaryDark">@color/bar</item>

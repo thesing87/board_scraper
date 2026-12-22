@@ -80,6 +80,9 @@ final class Store {
         for (int t : tabs) b.append(b.length() == 0 ? "" : ",").append(t);
         p.edit().putString("top_tabs", b.toString()).remove("card_tab").apply();
     }
+    /** 화면 모드 (1.70부터): auto·light·dark (Look) */
+    String theme() { return p.getString("theme", Look.AUTO); }
+    void setTheme(String t) { p.edit().putString("theme", t).apply(); }
     boolean alertOn() { return p.getBoolean("alert", true); }
     void setAlertOn(boolean on) { p.edit().putBoolean("alert", on).apply(); }
     boolean alertPendingOn() { return p.getBoolean("alert_pending", false); }

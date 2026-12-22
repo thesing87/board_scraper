@@ -2,6 +2,7 @@ package kr.home.ledgernotify;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
@@ -128,10 +129,22 @@ public class MainActivity extends Activity implements Updater.Host {
     private volatile String updateText = "";
     private boolean updateNeedsPermission;
 
+    private Context look;       // 지금 화면 모드의 색 (Look)
+    private boolean dark, sysDark;
+
+    /** 지금 화면 모드의 색 */
+    private int col(int id) {
+        return look.getColor(id);
+    }
+
     @Override
     protected void onCreate(Bundle b) {
-        super.onCreate(b);
         store = new Store(this);
+        sysDark = Look.systemDark(this);
+        dark = Look.dark(this, store);
+        look = Look.of(this, dark);
+        setTheme(dark ? R.style.AppThemeDark : R.style.AppThemeLight);
+        super.onCreate(b);
         setContentView(build());
         openInbox = getIntent().getBooleanExtra(Notifier.EXTRA_INBOX, false);
         takeDutyDay(getIntent());
@@ -141,6 +154,7 @@ public class MainActivity extends Activity implements Updater.Host {
         selectTab(openInbox || isLedgerPush(getIntent()) ? TAB_LEDGER : isDutyPush(getIntent()) ? TAB_DUTY
                 : isMemoPush(getIntent()) || shared ? TAB_MEMO : getIntent().getIntExtra(EXTRA_TAB, TAB_HOME));
         DutyPush.ensureChannel(this);
+        Notifier.renameChannel(this);
         KaraokeUpload.moveOffWifi(this);
         // 노래 재생 컨트롤러의 단추 → 노래 탭 페이지
         KaraokePlayer.listener = (cmd, arg) -> ui.post(() -> webs[TAB_SONG].evaluateJavascript(
@@ -614,34 +628,90 @@ public class MainActivity extends Activity implements Updater.Host {
     }
 
     // ==========================================
+    // 화면 모드 (자동·밝게·어둡게, 1.70부터)
+    // ==========================================
+    /** 휴대폰이 어두워지거나 밝아짐: 화면을 새로 만들지 않고 색만 바꿈 (매니페스트의 configChanges uiMode) */
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (Look.systemDark(this) == sysDark) return;
+        sysDark = !sysDark;
+        applyLook();
+    }
+
+    /** 고른 모드가 바뀜 · 휴대폰이 어두워짐: 탭 줄을 새 색으로 다시 만들고 모든 탭의 페이지에 알림 (부르던 노래·쓰던 메모는 그대로) */
+    private void applyLook() {
+        boolean now = Look.dark(this, store);
+        if (now != dark) {
+            dark = now;
+            look = Look.of(this, dark);
+            setTheme(dark ? R.style.AppThemeDark : R.style.AppThemeLight);
+            closeMore();
+            android.view.Window w = getWindow();
+            w.setStatusBarColor(col(R.color.bar));
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(col(R.color.bg)));
+            View decor = w.getDecorView();
+            android.view.WindowInsetsController wic = android.os.Build.VERSION.SDK_INT >= 30 ? decor.getWindowInsetsController() : null;
+            if (wic != null) {
+                int on = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+                wic.setSystemBarsAppearance(dark ? 0 : on, on);
+            } else {
+                int f = decor.getSystemUiVisibility(), light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                decor.setSystemUiVisibility(dark ? f & ~light : f | light);
+            }
+            for (int k = 0; k < PATHS.length; k++) tabViews[k] = tabButton(k, TAB_NAMES[k], TAB_ICONS[k]);
+            moreTab = moreButton();
+            paintLook();
+            rebuildBar();
+            showMemoBadge();
+        }
+        for (WebView w : webs) w.evaluateJavascript("window.appThemeChanged && window.appThemeChanged()", null);
+    }
+
+    /** 탭 줄 바탕·선, 할 일 한 줄, 새로고침 동그라미, 더보기 판, 페이지가 뜨기 전 바탕 */
+    private void paintLook() {
+        root.setBackgroundColor(col(R.color.bg));
+        bar.setBackgroundColor(col(R.color.bar));
+        barLine.setBackgroundColor(col(R.color.bar_line));
+        banner.setTextColor(col(R.color.banner_text));
+        banner.setBackgroundColor(col(R.color.banner));
+        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(col(R.color.ink)));
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(col(R.color.pull));
+        pullDot.setBackground(dot);
+        pullIcon.setColorFilter(col(R.color.ink));
+        morePanel.setBackgroundColor(col(R.color.bar));
+        for (WebView w : webs) w.setBackgroundColor(col(R.color.bg));
+    }
+
+    // ==========================================
     // 화면
     // ==========================================
+    private View root, barLine;
+
     private View build() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(getColor(R.color.bg));
+        this.root = root;
 
         // ---- 위쪽 한 줄: 탭(홈 | 주식(관리자만) | 가계부 | 근무표 | 메모 | 게임, 아이콘 위·이름 아래, 고른 탭은 검정 + 검정 밑줄, 나머지는 회색)
         // 보이는 탭끼리 폭을 똑같이 나눔 (여섯 칸이면 칸마다 고정 폭으로는 넘침)
-        // 흰 바탕, 아래에 옅은 선. 제목·새로고침 버튼은 없음 (새로고침은 페이지 맨 위에서 끌어내리기)
+        // 흰 바탕(어두운 화면이면 짙은 회색, 색은 paintLook), 아래에 옅은 선. 제목·새로고침 버튼은 없음 (새로고침은 페이지 맨 위에서 끌어내리기)
         // (설정은 각 페이지의 아래 메뉴에, 이 휴대폰의 것도 홈 > 설정. 페이지를 못 열면 위 안내 줄을 눌러 앱 설정)
         bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(getColor(R.color.bar));
         bar.setPadding(dp(8), 0, dp(8), 0);
         for (int k = 0; k < PATHS.length; k++) tabViews[k] = tabButton(k, TAB_NAMES[k], TAB_ICONS[k]);
         moreTab = moreButton();
         rebuildBar();
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
-        View barLine = new View(this);
-        barLine.setBackgroundColor(getColor(R.color.bar_line));
+        barLine = new View(this);
         root.addView(barLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
 
         // ---- 할 일 한 줄 (누르면 그 화면으로)
         banner = new TextView(this);
         banner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        banner.setTextColor(0xFF633806);
-        banner.setBackgroundColor(0xFFFAEEDA);
         banner.setPadding(dp(16), dp(10), dp(16), dp(10));
         banner.setVisibility(View.GONE);
         root.addView(banner, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -661,14 +731,9 @@ public class MainActivity extends Activity implements Updater.Host {
         }
         // 끌어내려 새로고침 표시: 페이지 위쪽 가운데, 평소에는 위로 숨어 있음
         pullDot = new FrameLayout(this);
-        GradientDrawable dot = new GradientDrawable();
-        dot.setShape(GradientDrawable.OVAL);
-        dot.setColor(0xFFFFFFFF);
-        pullDot.setBackground(dot);
         pullDot.setElevation(dp(4));
         pullIcon = new ImageView(this);
         pullIcon.setImageResource(R.drawable.ic_refresh);
-        pullIcon.setColorFilter(getColor(R.color.ink));
         pullIcon.setPadding(dp(9), dp(9), dp(9), dp(9));
         pullDot.addView(pullIcon, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         pages.addView(pullDot, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
@@ -681,13 +746,13 @@ public class MainActivity extends Activity implements Updater.Host {
         moreWrap.setOnClickListener(v -> closeMore());
         morePanel = new LinearLayout(this);
         morePanel.setOrientation(LinearLayout.VERTICAL);
-        morePanel.setBackgroundColor(getColor(R.color.bar));
         morePanel.setPadding(dp(8), dp(6), dp(8), dp(4));
         morePanel.setClickable(true);
         moreWrap.addView(morePanel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
         pages.addView(moreWrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web = webs[TAB_HOME];
         root.addView(pages, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        paintLook();
         return root;
     }
 
@@ -770,7 +835,7 @@ public class MainActivity extends Activity implements Updater.Host {
     /** 고른 탭은 검정 + 밑줄, 나머지는 회색. 더보기에 있는 탭을 보고 있으면 더보기 칸이 검정 + 밑줄 */
     private void paintTabs() {
         for (int k = 0; k < PATHS.length; k++) {
-            int color = getColor(k == tab ? R.color.ink : R.color.tab_dim);
+            int color = col(k == tab ? R.color.ink : R.color.tab_dim);
             tabIcons[k].setColorFilter(color);
             tabLabels[k].setTextColor(color);
             tabLabels[k].setTypeface(k == tab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -781,7 +846,7 @@ public class MainActivity extends Activity implements Updater.Host {
         // 아이콘·이름은 늘 '더보기' (1.59부터, 1.58은 보고 있는 탭의 아이콘·이름으로 바뀌었음)
         moreIcon.setImageResource(R.drawable.ic_tab_more);
         moreLabel.setText("더보기");
-        int color = getColor(inMore || open ? R.color.ink : R.color.tab_dim);
+        int color = col(inMore || open ? R.color.ink : R.color.tab_dim);
         moreIcon.setColorFilter(color);
         moreLabel.setTextColor(color);
         moreLabel.setTypeface(inMore || open ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -810,7 +875,7 @@ public class MainActivity extends Activity implements Updater.Host {
         b.addView(moreLabel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(17)));
         f.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         moreLine = new View(this);
-        moreLine.setBackgroundColor(getColor(R.color.ink));
+        moreLine.setBackgroundColor(col(R.color.ink));
         f.addView(moreLine, new FrameLayout.LayoutParams(dp(40), dp(3), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         moreDot = new View(this);
         GradientDrawable red = new GradientDrawable();
@@ -848,7 +913,7 @@ public class MainActivity extends Activity implements Updater.Host {
         TextView edit = new TextView(this);
         edit.setText("✎ 탭 편집");
         edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        edit.setTextColor(getColor(R.color.muted));
+        edit.setTextColor(col(R.color.muted));
         edit.setPadding(dp(12), dp(8), dp(12), dp(8));
         TypedValue tv = new TypedValue();
         getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
@@ -862,6 +927,14 @@ public class MainActivity extends Activity implements Updater.Host {
         morePanel.addView(edit, ep);
         moreWrap.setVisibility(View.VISIBLE);
         paintTabs();
+    }
+
+    /** 메모 탭의 안 읽은 수 */
+    private void showMemoBadge() {
+        if (memoBadge == null) return;
+        memoBadge.setText(memoUnread > 99 ? "99+" : String.valueOf(memoUnread));
+        memoBadge.setVisibility(memoUnread > 0 ? View.VISIBLE : View.GONE);
+        paintTabs();   // 메모가 더보기에 있으면 더보기 칸에 빨간 점
     }
 
     private void closeMore() {
@@ -879,7 +952,7 @@ public class MainActivity extends Activity implements Updater.Host {
         LinearLayout b = new LinearLayout(this);
         b.setOrientation(LinearLayout.VERTICAL);
         b.setGravity(Gravity.CENTER);
-        int color = getColor(which == tab ? R.color.ink : R.color.text);
+        int color = col(which == tab ? R.color.ink : R.color.text);
         ImageView i = new ImageView(this);
         i.setImageResource(TAB_ICONS[which]);
         i.setColorFilter(color);
@@ -923,7 +996,7 @@ public class MainActivity extends Activity implements Updater.Host {
     /** 탭 편집 화면: 완료하면 저장하고 탭 줄을 다시 그림 */
     private void editTabs() {
         closeMore();
-        new TabEditor(this, topTabs(), allowedTabs(), TAB_NAMES, TAB_ICONS, picked -> {
+        new TabEditor(this, look, dark, topTabs(), allowedTabs(), TAB_NAMES, TAB_ICONS, picked -> {
             // 관리자가 아니라 안 보이던 탭(주식·노래)은 고른 자리에 그대로 둠 (다시 관리자로 로그인하면 보이게)
             java.util.List<Integer> keep = new java.util.ArrayList<>(picked);
             for (int t : store.topTabs()) if (!tabAllowed(t) && !keep.contains(t) && keep.size() < TOP_MAX) keep.add(t);
@@ -960,7 +1033,7 @@ public class MainActivity extends Activity implements Updater.Host {
         b.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(17)));
         f.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         View line = new View(this);
-        line.setBackgroundColor(getColor(R.color.ink));
+        line.setBackgroundColor(col(R.color.ink));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(40), dp(3), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         f.addView(line, lp);
         tabLines[which] = line;
@@ -1143,7 +1216,7 @@ public class MainActivity extends Activity implements Updater.Host {
             text = "알림 읽기 권한이 꺼져 있어 결제 알림을 못 받아요 — 눌러서 켜기";
             go = v -> openSettings(SettingsActivity.SECTION_PHONE);
         } else if (store.alertOn() && store.askedNotifyPermission() && !Notifier.allowed(this)) {
-            text = "알림 권한이 꺼져 있어 금액 인식 알림을 못 띄워요 — 눌러서 켜기 (설정에서 이 알림을 끌 수도 있어요)";
+            text = "알림 권한이 꺼져 있어 결제가 들어와도 못 알려 드려요 — 눌러서 켜기";
             go = v -> startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
         } else if (updateNeedsPermission && !getPackageManager().canRequestPackageInstalls()) {
             text = "새 버전이 있어요 — 눌러서 '이 앱의 설치 허용' 켜기";
@@ -1151,7 +1224,10 @@ public class MainActivity extends Activity implements Updater.Host {
         } else if (updateText.contains("설치 중") || updateText.contains("받는 중")) {
             text = updateText;
         } else if (store.url().isEmpty() && tab == TAB_LEDGER) {
-            text = "결제 알림이 아직 가계부로 안 가요 — 위쪽 '설정' → 결제 알림 연결 → '이 휴대폰 앱에 연결'을 누르세요";
+            text = "결제가 아직 가계부로 안 가요 — 눌러서 연결하기";
+            go = v -> web.evaluateJavascript("!!(window.appOpenHook && window.appOpenHook())", r -> {   // 가계부 설정의 '휴대폰 연결'
+                if (!"true".equals(r)) toast("가계부에 로그인한 뒤 다시 눌러 주세요");
+            });
         }
         banner.setText(text == null ? "" : text);
         banner.setOnClickListener(go);
@@ -1698,12 +1774,29 @@ public class MainActivity extends Activity implements Updater.Host {
         public void setMemoBadge(int n) {
             if (!fromLedger()) return;
             ui.post(() -> {
-                if (memoBadge == null) return;
-                memoBadge.setText(n > 99 ? "99+" : String.valueOf(n));
-                memoBadge.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
                 memoUnread = n;
-                paintTabs();   // 메모가 더보기에 있으면 더보기 칸에 빨간 점
+                showMemoBadge();
             });
+        }
+
+        /** 화면 모드 (1.70부터): auto·light·dark. 페이지가 처음 그려지기 전에 물어보므로 주소를 따지지 않음 (감출 것이 아님) */
+        @JavascriptInterface
+        public String theme() {
+            return store.theme();
+        }
+
+        /** 휴대폰이 어두운 모드인지 (웹뷰의 prefers-color-scheme는 앱이 켜질 때의 테마를 따라가 틀릴 수 있음) */
+        @JavascriptInterface
+        public boolean systemDark() {
+            return Look.systemDark(MainActivity.this);
+        }
+
+        /** 홈 설정의 '화면': 고르면 위쪽 탭 줄과 모든 탭의 페이지가 바로 바뀜 */
+        @JavascriptInterface
+        public void setTheme(String t) {
+            if (!fromLedger() || t == null || !t.matches("auto|light|dark")) return;
+            store.setTheme(t);
+            ui.post(MainActivity.this::applyLook);
         }
 
         /** 켜거나 끈 것을 서버에 알리고, 켰는데 알림 권한이 없으면 물음 */

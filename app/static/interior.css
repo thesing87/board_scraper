@@ -28,7 +28,7 @@ input:focus, select:focus { outline: 2px solid var(--accent-weak); border-color:
 button { font: inherit; font-size: 13px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
   border-radius: 8px; padding: 7px 10px; cursor: pointer; white-space: nowrap; }
 button:hover { background: var(--surface-muted); }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-brand); font-weight: 600; }
 button.primary:hover { filter: brightness(1.08); }
 button.primary.placing { background: #DBEAFE; color: #1D4ED8; border: 2px solid var(--accent); }
 button.danger { color: var(--bad); }
@@ -55,7 +55,7 @@ button.danger { color: var(--bad); }
 .seg { display: flex; background: rgba(255,255,255,.92); border: 1px solid var(--border); border-radius: 10px; padding: 3px;
   box-shadow: 0 2px 10px rgba(15,23,42,.08); backdrop-filter: blur(6px); align-items: center; }
 .seg button { border: 0; background: transparent; padding: 6px 10px; border-radius: 7px; }
-.seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.seg button.on { background: var(--accent); color: var(--on-brand); font-weight: 600; }
 .seg select { border: 0; padding: 4px 6px; width: auto; background: transparent; }
 .seg .lb { font-size: 12px; color: var(--muted); padding: 0 4px 0 8px; }
 .seg label.ck { flex-direction: row; align-items: center; gap: 4px; padding: 0 8px; color: var(--text-2); font-size: 13px; cursor: pointer; }
@@ -86,7 +86,7 @@ button.danger { color: var(--bad); }
 #walkPad { position: absolute; right: 16px; bottom: 56px; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
 #walkPad button { height: 40px; padding: 0 14px; font-size: 18px; background: rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.15); touch-action: none; user-select: none; }
 /* 문 열기 버튼: 문 가까이 가면 뜨는 큰 동그라미 (모바일 게임의 행동 버튼처럼) */
-#walkPad button.door { width: 76px; height: 76px; padding: 0; border-radius: 50%; border: 3px solid #fff; background: var(--accent); color: #fff;
+#walkPad button.door { width: 76px; height: 76px; padding: 0; border-radius: 50%; border: 3px solid #fff; background: var(--accent); color: var(--on-brand);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 13px; font-weight: 700;
   box-shadow: 0 4px 14px rgba(37,99,235,.45); animation: doorIn .18s ease-out; }
 #walkPad button.door b { font-size: 26px; line-height: 1; }
@@ -164,7 +164,7 @@ button.danger { color: var(--bad); }
 .ck-row input { width: auto; vertical-align: middle; }
 .u-btns { flex-wrap: wrap; }
 .u-btns button { flex: 1 1 auto; padding: 7px 6px; }
-button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.on { background: var(--accent); border-color: var(--accent); color: var(--on-brand); }
 input[type=range] { padding: 0; border: 0; }
 
 /* 설정 칸: 탭마다 한 묶음만 보이고, 고른 것(선택한 가구·문·벽·나무)은 그 탭 맨 위 */
@@ -226,7 +226,7 @@ input[type=range] { padding: 0; border: 0; }
   #sheetGrip i { width: 40px; height: 4px; border-radius: 4px; background: #C5CAD3; }
   #sheetTabs { display: flex; gap: 4px; padding: 0 10px 8px; }
   #sheetTabs button { flex: 1; padding: 8px 0; font-size: 13px; white-space: nowrap; border: 0; background: var(--surface-muted); border-radius: 9px; }
-  #sheetTabs button.on { background: var(--accent); color: #fff; font-weight: 600; }
+  #sheetTabs button.on { background: var(--accent); color: var(--on-brand); font-weight: 600; }
   #sideBody { overscroll-behavior: contain; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
   #side.collapsed #sideBody, #side.collapsed #planBar { display: none; }
   #planBar { display: none; }
@@ -356,7 +356,7 @@ input[type=range] { padding: 0; border: 0; }
   .chat.fold .chat-head > i, .chat.fold #chatWho { display: none; }
   .chat.fold .chat-ico { display: inline; font-size: 19px; }
   .chat.fold #chatN { display: block; position: absolute; right: -2px; bottom: -2px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px;
-    background: var(--accent); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+    background: var(--accent); color: var(--on-brand); font-size: 11px; line-height: 18px; text-align: center; }
   .chat.fold #chatN:empty { display: none; }
   .chat.fold .chat-head em { position: absolute; top: -4px; right: -4px; }
 }
@@ -372,7 +372,7 @@ input[type=range] { padding: 0; border: 0; }
 .exp-box { background: var(--surface, #fff); border-radius: 14px; padding: 12px; width: min(1000px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
 .exp-head { display: flex; align-items: center; gap: 8px; }
 .exp-head b { flex: 1; }
-#expSave { padding: 7px 14px; border-radius: 8px; background: var(--accent, #2563eb); color: #fff; text-decoration: none; font-weight: 600; }
+#expSave { padding: 7px 14px; border-radius: 8px; background: var(--accent, #2563eb); color: var(--on-brand); text-decoration: none; font-weight: 600; }
 #expSave.hidden { display: none; }
 #expClose { min-width: 36px; min-height: 36px; }
 #expImg { width: 100%; height: auto; min-height: 0; max-height: calc(100vh - 140px); object-fit: contain; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; -webkit-touch-callout: default; }
@@ -441,3 +441,21 @@ input[type=range] { padding: 0; border: 0; }
 @media (pointer: coarse) {
     .av-sw button { min-width: 34px; min-height: 34px; }
 }
+
+/* 어두운 화면: 3D 위에 뜨는 흰 칸·단추 (.seg는 tokens.css) */
+html.theme-dark :is(#ctx, #hint, #camBtns button, #walkPad button:not(.door), .ptb, .extpop, .av-bubble, .chat-peek) { border-color: var(--border); background: rgba(24, 27, 33, .94); color: var(--text); }
+html.theme-dark .chat { background: rgba(24, 27, 33, var(--chat-a, .94)); }
+html.theme-dark .chat-form input { background: var(--surface-muted); }
+html.theme-dark .extpop button:hover { background: var(--soft); }
+html.theme-dark .jtag.ext { border-color: #6EA2FF; background: #181B21; color: #93B8FF; }
+html.theme-dark :is(.roomlb, .wallAt) { border-color: #2B4A75; background: rgba(24, 27, 33, .86); }
+html.theme-dark .wallAt { color: #93C5FD; }
+html.theme-dark .tag { background: rgba(24, 27, 33, .72); color: var(--text); text-shadow: none; }
+html.theme-dark .tag.bad { color: var(--bad); }
+html.theme-dark .conflict { border-color: #6B3F1E; background: #2D1E15; color: #FDBA74; }
+html.theme-dark .auth-wrap { background: rgba(15, 17, 21, .9); }
+html.theme-dark button.primary.placing { background: #1C2740; color: #93B8FF; }
+html.theme-dark #sheetGrip i { background: #4B525E; }
+html.theme-dark .dim input { color: var(--text); }
+html.theme-dark .g-box .ph { fill: #252A33; stroke: #6B7380; }
+html.theme-dark .g-box :is(.ar, .ring) { stroke: #6EA2FF; }
