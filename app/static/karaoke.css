@@ -105,22 +105,51 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .wave i.p { background: var(--brand); }
 .wave.flat i { min-height: 2px; }
 .p-times { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
-/* 목소리 음정: 제목 아래 음역 · 파형 아래 그래프(건반 줄 + 목소리 선, 보통 20줄이 보임) · 시간 줄 가운데 지금 음 */
+/* 목소리 음정: 제목 아래 음역 · 파형 자리에 곡 전체 지도 · 그래프(왼쪽 건반 + 음표 막대) · 시간 줄 가운데 색 설명 */
 .range { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--muted); }
 .range span { display: inline-flex; align-items: center; gap: 4px; background: var(--soft); border-radius: 999px; padding: 2px 9px; }
 .range b { color: var(--text); font-weight: 700; }
 .range .wait { color: var(--faint); background: none; padding: 2px 0; }
+.range.busy, .spots.busy { opacity: .4; pointer-events: none; }   /* 다음 곡의 음정을 읽는 동안 */
+.map { display: block; width: 100%; height: 56px; margin: 10px 0 4px; border-radius: 6px; background: #EEF1F5; cursor: pointer; touch-action: none;
+    -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .pitch { position: relative; height: 160px; margin: 6px 0 4px; border-radius: 8px; overflow: hidden; background: #FBFBFC; border: 1px solid var(--divider); cursor: pointer; touch-action: none; }
+.pitch.big { height: 240px; touch-action: pan-y; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }   /* 화면을 많이 차지하므로 위아래로 밀면 화면이 움직이게 */
 .pitch canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .pitch .win-t { position: absolute; right: 6px; top: 4px; font-size: 9.5px; color: var(--dim); pointer-events: none; }
+.pitch .span-btn { position: absolute; right: 3px; top: 1px; height: 21px; padding: 0 8px; border-radius: 7px; background: rgba(255, 255, 255, .94); font-size: 11.5px; line-height: 1; font-weight: 700; color: #525A66; }
+.pitch .span-btn::after { content: ''; position: absolute; inset: -2px -4px -17px -12px; }   /* 누르는 자리는 넓게 */
 .pitch .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12.5px; color: var(--faint); background: #FBFBFC; }
-.now-note { display: inline-flex; align-items: baseline; gap: 5px; font-size: 13px; color: var(--text); }
-.now-note b { font-size: 15px; font-weight: 800; letter-spacing: -.2px; }
-.now-note .c { font-size: 11.5px; font-weight: 700; }
-.now-note .c.hi { color: var(--rec); }
-.now-note .c.lo { color: var(--blue); }
-.now-note .c.ok { color: var(--green); }
-.now-note.rest { color: var(--dim); }
+.key { display: inline-flex; align-items: center; gap: 9px; color: var(--muted); }
+.key span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.key i { width: 12px; height: 7px; border-radius: 2px; background: #94A3B8; }
+.key .ok, .mix .ok { background: #15803D; } .key .hi, .mix .hi { background: #DC2626; } .key .lo, .mix .lo { background: #2563EB; }
+/* 귀로 확인: 느리게 · 소절 반복 · 기준음 */
+.tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 10px; }
+.tools button { height: 36px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; }
+.tools .rate { min-width: 78px; }
+.tools button.on { background: var(--brand); border-color: var(--brand); color: var(--surface); }
+/* 다시 들어 볼 곳 */
+.sp-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.sp-h b { font-size: 14px; }
+.sp-h span { font-size: 12px; color: var(--faint); }
+.mix { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.mix > div { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; }
+.mix p { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.mix b { color: var(--text); }
+.sp-g { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.sp-g > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sp-g button { height: 36px; padding: 0 8px; border-radius: 999px; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+.sp-g button b { color: var(--text); }
+.sp-g em { font-style: normal; font-weight: 700; }
+.sp-g .hi em { color: #DC2626; } .sp-g .lo em { color: #2563EB; }
+/* 어두운 화면 (그래프·지도 안의 색은 karaoke.js PCOL.dark) */
+html.theme-dark .map { background: #20242C; }
+html.theme-dark .pitch.big, html.theme-dark .pitch.big .empty { background: #121419; }
+html.theme-dark .pitch .span-btn { background: rgba(42, 47, 56, .94); color: #D6D9DE; }
+html.theme-dark .key i { background: #626D7C; }
+html.theme-dark :is(.key, .mix) .ok { background: #2FA866; } html.theme-dark :is(.key, .mix) .hi { background: #F26060; } html.theme-dark :is(.key, .mix) .lo { background: #5B97FA; }
+html.theme-dark .sp-g .hi em { color: #F87171; } html.theme-dark .sp-g .lo em { color: #7DB0FF; }
 .controls { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 8px 0 2px; }
 .cbtn { width: 40px; height: 40px; padding: 0; border: 0; background: none; position: relative; display: flex; align-items: center; justify-content: center; }
 .cbtn svg { width: 22px; height: 22px; }
@@ -176,7 +205,7 @@ body.has-dock .toast { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 /* 편집 화면 위의 재생 칸: 듣기 화면과 같은 칸 (나누기·빼기는 아래 칩) */
 .mini .player { margin: 0; padding: 8px 12px; }
 .mini .player #p-wait { display: none; }
-.mini .player .range, .mini .player .pitch { display: none; }   /* 편집 화면 위에 붙은 작은 재생 칸에는 음정 그래프 없이 */
+.mini .player .range, .mini .player .pitch, .mini .player .tools { display: none; }   /* 편집 화면 위에 붙은 작은 재생 칸에는 음정·귀로 확인 없이 */
 .mini .player .wave { height: 46px; margin: 6px 0 2px; }
 .mini .player .controls { margin: 4px 0 0; }
 .chips { display: flex; gap: 6px; padding: 8px 0; overflow-x: auto; scrollbar-width: none; }

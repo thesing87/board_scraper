@@ -170,10 +170,12 @@
                 <section class="card player" id="player">
                     <div class="p-title"><b id="p-title"></b><button type="button" class="star" id="p-star" aria-label="즐겨찾기"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button></div>
                     <div class="range" id="p-range" hidden></div>
+                    <!-- 파형. 음정이 있는 곡은 그 자리에 곡 전체 음정 지도. 둘 다 누르거나 끌면 그 자리로 -->
                     <div class="wave" id="wave"></div>
-                    <!-- 목소리 음정 (NAS가 미리 계산): 지금 자리 앞뒤 10초. 누르면 그 자리로, 끌면 앞뒤로 -->
-                    <div class="pitch" id="p-pitch" hidden><canvas id="p-pitch-c" aria-label="목소리 음정 그래프"></canvas><span class="win-t">앞뒤 10초</span><div class="empty" id="p-pitch-wait" hidden>음정을 계산하고 있어요</div></div>
-                    <div class="p-times"><span id="p-cur">0:00</span><span class="now-note" id="p-note"></span><span id="p-len">0:00</span></div>
+                    <canvas class="map" id="p-map" aria-label="곡 전체 음정 지도" hidden></canvas>
+                    <!-- 목소리 음정 (NAS가 미리 계산): 지금 자리 앞뒤 5초(3·10초). 누르면 그 자리로, 끌면 앞뒤로 -->
+                    <div class="pitch big" id="p-pitch" hidden><canvas id="p-pitch-c" aria-label="목소리 음정 그래프"></canvas><button type="button" class="span-btn" id="p-span" title="보이는 길이 바꾸기"></button><div class="empty" id="p-pitch-wait" hidden>음정을 계산하고 있어요</div></div>
+                    <div class="p-times"><span id="p-cur">0:00</span><span class="key" id="p-key" hidden><span><i class="ok"></i>정확</span><span><i class="hi"></i>높음</span><span><i class="lo"></i>낮음</span><span><i></i>짧은 음</span></span><span id="p-len">0:00</span></div>
                     <div class="controls">
                         <button type="button" class="cbtn" id="p-prev" aria-label="이전 곡"><svg viewBox="0 0 24 24"><path d="M19 5l-9 7 9 7zM6 5v14"/></svg></button>
                         <button type="button" class="cbtn" id="p-back10" aria-label="10초 뒤로"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg><small>10</small></button>
@@ -181,6 +183,8 @@
                         <button type="button" class="cbtn" id="p-fwd10" aria-label="10초 앞으로"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4"/></svg><small>10</small></button>
                         <button type="button" class="cbtn" id="p-next" aria-label="다음 곡"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></svg></button>
                     </div>
+                    <!-- 귀로 확인: 느리게 듣기(음 높이는 그대로) · 지금 소절만 되풀이 · 길게 낸 음마다 그 음의 정확한 소리를 같이 -->
+                    <div class="tools" id="p-tools"><button type="button" class="rate" id="t-rate" title="재생 속도">1배속</button><button type="button" id="t-loop" aria-pressed="false" hidden>소절 반복</button><button type="button" id="t-tone" aria-pressed="false" hidden>기준음</button></div>
                     <!-- 볼륨: 스피커 = 음소거, 0~200% (100%를 넘으면 소리를 키움), 이 기기에 기억 -->
                     <div class="vol">
                         <button type="button" class="spk" id="v-mute" aria-label="음소거" aria-pressed="false"><svg viewBox="0 0 24 24" id="v-icon"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
@@ -191,6 +195,8 @@
                     <p class="sub center" id="p-nextup" hidden></p>
                     <p class="sub center" id="p-wait" hidden>파일을 정리하는 중이에요 · 조금 뒤 파형이 보여요</p>
                 </section>
+                <!-- 다시 들어 볼 곳: 길게 낸 음의 정확·높음·낮음 비율, 많이 벗어난 음 다섯 곳 (karaoke.js renderSpots) -->
+                <section class="card spots" id="p-spots" hidden></section>
                 <div class="sect">곡 목록 · 빼낸 구간은 건너뛰고 재생해요</div>
                 <div id="songs"></div>
                 <div class="two">
