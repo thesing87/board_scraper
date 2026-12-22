@@ -303,6 +303,31 @@ def _create_schema(conn):
         );
         CREATE INDEX IF NOT EXISTS idx_seogo_scores_week ON seogo_scores(ranked, created_at);
 
+        -- 게임 '까치네 과일청' (kkachi.py): 회원마다 담던 병 (병 번호, 저장할 때마다 커지는 순번, 내용)
+        CREATE TABLE IF NOT EXISTS kkachi_saves (
+            user_id    INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
+            run_id     TEXT,
+            run_seq    INTEGER NOT NULL DEFAULT 0,
+            run_json   TEXT,
+            updated_at TEXT NOT NULL
+        );
+        -- 다 담은 병. big: 가장 큰 과일 (0 앵두 ~ 10 수박), chain: 가장 길게 이어 합친 횟수, jar: 병에 남은 과일 [[종류, x, y, 각도], …]
+        CREATE TABLE IF NOT EXISTS kkachi_scores (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            run_id     TEXT NOT NULL,
+            score      INTEGER NOT NULL,
+            big        INTEGER NOT NULL,
+            merges     INTEGER NOT NULL,
+            chain      INTEGER NOT NULL,
+            drops      INTEGER NOT NULL,
+            secs       INTEGER NOT NULL,
+            jar        TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (user_id, run_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_kkachi_scores_week ON kkachi_scores(created_at);
+
         -- 만화 뷰어(/comics/)의 읽던 위치. path는 만화 폴더(COMICS_DIR) 기준 상대 경로, page는 0부터
         -- 동영상 이어 보기 위치 (초)
         CREATE TABLE IF NOT EXISTS video_progress (

@@ -90,6 +90,7 @@ import video_convert
 import system_status
 import user_prefs
 import games
+import kkachi
 import ledger
 import accounts
 import ledger_app
@@ -117,7 +118,7 @@ from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
 MAX_BODY_BYTES = 10 * 1024
 # 주소마다 더 큰 본문을 받는 곳: FM키워드 줄이 찾은 새 글 제목(found)을 보내는 바로가기 요청, 보고 있던 글 화면을 보내는 보관
-MAX_BODY_BYTES_BY_PATH = {'/api/games/seogo': 64 * 1024, '/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
+MAX_BODY_BYTES_BY_PATH = {'/api/games/seogo': 64 * 1024, '/api/games/kkachi': 32 * 1024, '/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
 MAX_READ_IDS = 500
 MAX_QUERY_LENGTH = 50
 MAX_GROUP_NAME_LENGTH = 30
@@ -208,7 +209,7 @@ STATIC_FILES = {
     '/apt.js': ('apt.js', 'application/javascript; charset=utf-8'),
     '/apt-regions.js': ('apt-regions.js', 'application/javascript; charset=utf-8'),
     '/apt.css': ('apt.css', 'text/css; charset=utf-8'),
-    # 게임 (목록 /games/, 스도쿠 /games/sudoku/, 서고의 밤 /games/seogo/)
+    # 게임 (목록 /games/, 스도쿠 /games/sudoku/, 서고의 밤 /games/seogo/, 까치네 과일청 /games/kkachi/)
     '/games/': ('games.html', 'text/html; charset=utf-8'),
     '/games.js': ('games.js', 'application/javascript; charset=utf-8'),
     '/games.css': ('games.css', 'text/css; charset=utf-8'),
@@ -224,6 +225,13 @@ STATIC_FILES = {
     '/seogo-draw.js': ('seogo-draw.js', 'application/javascript; charset=utf-8'),
     '/seogo.css': ('seogo.css', 'text/css; charset=utf-8'),
     '/seogo.svg': ('seogo.svg', 'image/svg+xml; charset=utf-8'),
+    '/games/kkachi/': ('kkachi.html', 'text/html; charset=utf-8'),
+    '/kkachi.js': ('kkachi.js', 'application/javascript; charset=utf-8'),
+    '/kkachi-sim.js': ('kkachi-sim.js', 'application/javascript; charset=utf-8'),
+    '/kkachi-art.js': ('kkachi-art.js', 'application/javascript; charset=utf-8'),
+    '/kkachi-draw.js': ('kkachi-draw.js', 'application/javascript; charset=utf-8'),
+    '/kkachi.css': ('kkachi.css', 'text/css; charset=utf-8'),
+    '/kkachi.svg': ('kkachi.svg', 'image/svg+xml; charset=utf-8'),
     # 만화 뷰어 (NAS 만화 폴더, 로그인 필요)
     '/videos/': ('videos.html', 'text/html; charset=utf-8'),
     '/videos.js': ('videos.js', 'application/javascript; charset=utf-8'),
@@ -752,7 +760,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     # 로그인해야 들어오는 화면과 필요한 기능 (None은 로그인만). 로그인 전이면 로그인 창(/board/?next=화면)으로 보내고
     # 로그인하면 그 화면으로 돌아감 (app-admin.js gateNext). 기능이 없으면 403 안내 화면
     SITE_LOCKED_PAGES = {'/': None, '/memes/': 'memes', '/apt/': 'apt', '/ev/': 'ev', '/stats/': 'stats',
-                         '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games'}
+                         '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games'}
     # 그 화면들이 쓰는 데이터와 필요한 기능 (로그인 전이면 401, 기능이 없으면 403)
     SITE_GET_PATHS = {'/api/memes': 'memes', '/api/community-best': 'board', '/api/community-preview': 'board',
                       '/api/community-image': 'board', '/api/apt': 'apt', '/api/apt/detail': 'apt', '/api/apt/lookup': 'apt'}
@@ -804,7 +812,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path in ('/card', '/card/'):
                 # 예전 '카드 혜택 한도' 화면 → 카드 실적
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
-            elif pure_path in ('/admin', '/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/games/seogo', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
+            elif pure_path in ('/admin', '/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/games/seogo', '/games/kkachi', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
             elif self.VENDOR_RE.fullmatch(pure_path):
@@ -866,6 +874,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 if user:
                     one_line = query.get('brief', ['0'])[0] == '1'
                     self._send_data(200, {'success': True, **(games.brief if one_line else games.state)(user['id'])})
+            elif pure_path == '/api/games/kkachi':
+                # 게임 '까치네 과일청': 담던 병·최고 점수·이번 주 가족 선반 (brief=1이면 목록 카드에 쓸 한 줄만)
+                user = self._feature_user(None, 'games', '까치네 과일청')
+                if user:
+                    one_line = query.get('brief', ['0'])[0] == '1'
+                    self._send_data(200, {'success': True, **(kkachi.brief if one_line else kkachi.state)(user['id'])})
             elif pure_path == '/api/popular':
                 # 게시판별 인기글: 최근 하루·일주일·한 달 동안 수집한 글 중 게시판마다 추천+댓글이 많은 글
                 # (키워드 게시판의 '인기글' 보기는 5개, 메인 대시보드 카드는 3개). group·folder가 있으면 그 게시판·묶음만
@@ -1132,6 +1146,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/ev': ('_handle_ev', '유지비 저장 처리'),
         '/api/prefs': ('_handle_prefs', '내 화면 설정 저장'),
         '/api/games/seogo': ('_handle_seogo', '서고의 밤 저장'),
+        '/api/games/kkachi': ('_handle_kkachi', '까치네 과일청 저장'),
         '/api/ev-charger': ('_handle_ev_charger', '충전기 알림 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
         '/api/comics/session': ('_handle_comics_session', '만화 로그인 처리'),
@@ -3187,6 +3202,23 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 out = games.finish(user['id'], params.get('run'), params.get('result'))
             elif params.get('action') == 'buy':
                 out = games.buy(user['id'], params.get('key'), params.get('level'))
+            else:
+                raise games.GameError('잘못된 요청입니다.')
+            self._send_data(200, {'success': True, **out})
+        except games.GameError as e:
+            self._send_json(400, False, f'❌ {e}')
+
+    def _handle_kkachi(self):
+        """게임 '까치네 과일청' (kkachi.py): {action: save {run, seq, data} · finish {run, result}}. 로그인 쿠키로"""
+        user = self._feature_user(None, 'games', '까치네 과일청')
+        if not user:
+            return
+        params = self._body
+        try:
+            if params.get('action') == 'save':
+                out = kkachi.save(user['id'], params.get('run'), params.get('seq'), params.get('data'))
+            elif params.get('action') == 'finish':
+                out = kkachi.finish(user['id'], params.get('run'), params.get('result'))
             else:
                 raise games.GameError('잘못된 요청입니다.')
             self._send_data(200, {'success': True, **out})

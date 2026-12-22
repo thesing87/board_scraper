@@ -19,8 +19,10 @@ a { color: inherit; text-decoration: none; }
 .game-desc { font-size: 12.5px; color: var(--muted); }
 .game-status { margin-top: 6px; font-size: 13px; font-weight: 700; color: #1F4E9C; }
 #seogo-status { color: #6D4A9C; }
+#kkachi-status { color: #2C7440; }
 html.theme-dark .game-status { color: #8AB4FF; }
 html.theme-dark #seogo-status { color: #C9B2F2; }
+html.theme-dark #kkachi-status { color: #93D8A2; }
 .game-records { font-size: 12px; color: var(--muted); }
 .game-records:empty { display: none; }
 .game-play { height: 36px; padding: 0 16px; border-radius: 999px; background: #2B2B2B; color: #FBF8F1; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; white-space: nowrap; }

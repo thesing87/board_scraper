@@ -1,4 +1,4 @@
-// 게임 목록: 게임마다 진행 상태와 기록. 스도쿠는 이 기기에 저장한 값을 읽고, 서고의 밤은 계정에 저장한 값을 서버에 물어봄
+// 게임 목록: 게임마다 진행 상태와 기록. 스도쿠는 이 기기에 저장한 값을 읽고, 서고의 밤과 까치네 과일청은 계정에 저장한 값을 서버에 물어봄
 'use strict';
 
 (function () {
@@ -6,7 +6,7 @@
     const read = key => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } };
     const fmt = ms => { const s = Math.floor(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 
-    // 두 요약은 모양이 같고, 대시보드 카드(dashboard.js)와 홈 카드(yeye.js)도 씀
+    // 요약 셋은 모양이 같고, 대시보드 카드(dashboard.js)와 홈 카드(yeye.js)도 씀
     window.sudokuSummary = function () {
         const state = read('sudoku_state_v1'), stats = read('sudoku_stats_v1') || {};
         const playing = state && state.status === 'playing' && DIFFS[state.diff];
@@ -25,22 +25,25 @@
         };
     };
 
-    // 서고의 밤 (서버 games.py의 brief). 닿지 않거나 볼 수 없으면 null
-    window.seogoSummary = async function () {
+    // 계정에 저장한 게임 (서버 games.py·kkachi.py의 brief). 닿지 않거나 볼 수 없으면 null. playing(run)은 하던 판의 한 줄과 진행 정도
+    const kept = (game, playing) => async () => {
         let d = null;
         try {
-            const res = await fetch('/api/games/seogo?brief=1', { cache: 'no-store', credentials: 'same-origin' });
+            const res = await fetch(`/api/games/${game}?brief=1`, { cache: 'no-store', credentials: 'same-origin' });
             if (!res.ok) return null;
             d = await res.json();
         } catch (e) { return null; }
         const { run, rank, best } = d;
         return {
             playing: !!run,
-            status: run ? `레벨 ${run.level}, 새벽까지 ${Math.floor(run.left / 60)}:${String(run.left % 60).padStart(2, '0')}` : '새 게임을 시작해 보세요',
-            progress: run ? 1 - run.left / 600 : 0,
+            status: '새 게임을 시작해 보세요',
+            progress: 0,
+            ...run && playing(run),
             records: [rank ? `이번 주 가족 ${rank}위` : '', best ? `최고 ${best.toLocaleString('ko-KR')}점` : ''].filter(Boolean).join(' · '),
         };
     };
+    window.seogoSummary = kept('seogo', run => ({ status: `레벨 ${run.level}, 새벽까지 ${Math.floor(run.left / 60)}:${String(run.left % 60).padStart(2, '0')}`, progress: 1 - run.left / 600 }));
+    window.kkachiSummary = kept('kkachi', run => ({ status: `${run.score.toLocaleString('ko-KR')}점, 가장 큰 과일 ${run.fruit}`, progress: run.big / 10 }));      // 막대는 수박(열째)까지
 
     if (!document.getElementById('game-sudoku')) return;
     if (window.LedgerApp) document.documentElement.classList.add('in-app');
@@ -49,11 +52,11 @@
         document.getElementById(`${game}-records`).textContent = records;
         document.getElementById(`${game}-play`).textContent = playing ? '이어서' : '시작';
     };
-    async function render() {
+    function render() {
         const s = window.sudokuSummary();
         fill('sudoku', s.status, [s.records, s.won ? `완성 ${s.won}판` : ''].filter(Boolean).join(' · '), s.playing);
-        const g = await window.seogoSummary();
-        if (g) fill('seogo', (g.playing ? '하던 판: ' : '') + g.status, g.records, g.playing);
+        for (const [game, ask, name] of [['seogo', window.seogoSummary, '하던 판'], ['kkachi', window.kkachiSummary, '담던 병']])
+            ask().then(g => { if (g) fill(game, (g.playing ? `${name}: ` : '') + g.status, g.records, g.playing); });
     }
     render();
     window.addEventListener('pageshow', e => { if (e.persisted) render(); });     // 게임에서 뒤로 돌아왔을 때

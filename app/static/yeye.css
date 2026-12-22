@@ -153,14 +153,18 @@ html:not(.in-app) .in-app-only { display: none !important; }
 .game-mini-info { flex: 1; min-width: 0; }
 .game-mini-status { font-size: 13px; font-weight: 700; color: #1F4E9C; }
 #seogo-status { color: #6D4A9C; }
+#kkachi-status { color: #2C7440; }
 .game-mini-bar { height: 4px; border-radius: 2px; background: #E9E3D6; overflow: hidden; margin-top: 6px; }
 .game-mini-bar i { display: block; height: 100%; width: 0; background: #1F4E9C; }
 #seogo-bar { background: #6D4A9C; }
+#kkachi-bar { background: #2C7440; }
 html.theme-dark .game-mini-status { color: #8AB4FF; }
 html.theme-dark #seogo-status { color: #C9B2F2; }
+html.theme-dark #kkachi-status { color: #93D8A2; }
 html.theme-dark .game-mini-bar { background: #2C313A; }
 html.theme-dark .game-mini-bar i { background: #8AB4FF; }
 html.theme-dark #seogo-bar { background: #C9B2F2; }
+html.theme-dark #kkachi-bar { background: #93D8A2; }
 .game-mini-rec { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .game-mini-rec:empty { display: none; }
 

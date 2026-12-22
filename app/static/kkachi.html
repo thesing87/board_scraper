@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>까치네 과일청</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%238ACCF0'/%3E%3Ccircle cx='16' cy='18' r='11' fill='%23A51230'/%3E%3Ccircle cx='16' cy='18' r='9.6' fill='%23EE2F3B'/%3E%3Cpath d='M16 8c0-3 1-5 4-6' stroke='%237D9A3F' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='12.6' cy='18' r='1.5' fill='%2343202F'/%3E%3Ccircle cx='19.4' cy='18' r='1.5' fill='%2343202F'/%3E%3Cpath d='M14 21.4q2 2 4 0' stroke='%2343202F' stroke-width='1.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#F4F5F7">
+    <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/kkachi.css">
+    <link rel="stylesheet" href="/nav.css">
+    <script src="/nav.js" defer></script>
+    <script src="/kkachi-sim.js" defer></script>
+    <script src="/kkachi-art.js" defer></script>
+    <script src="/kkachi-draw.js" defer></script>
+    <script src="/kkachi.js" defer></script>
+</head>
+<body>
+<div id="app">
+    <!-- 공통 상단 바 (nav.css·nav.js). 게임을 하는 동안에는 숨김 -->
+    <header class="site-top" id="site-top">
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <a class="back-link" href="/games/" aria-label="게임 목록으로"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></a>
+                <span class="site-top-mark" style="background:#D5362A" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v3l2 2.5V18a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18V9.5L7 7zM7 7h10"></path><circle cx="12" cy="14" r="3"></circle></svg></span>
+                <h1>까치네 과일청</h1>
+            </div>
+        </div>
+        <nav class="site-nav" data-current="games"></nav>
+    </header>
+
+    <main class="stage" id="stage">
+        <canvas id="cv" aria-label="까치네 과일청 게임 화면"></canvas>
+
+        <!-- 하는 동안 보이는 것 (kkachi.js의 hud) -->
+        <div id="hud">
+            <div class="score"><b id="score">0</b><small id="best">최고 0</small></div>
+            <div class="next"><small>다음</small><img id="next" alt=""></div>
+            <button type="button" id="pause" aria-label="멈추기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.5 6v12"/></svg></button>
+            <div id="hint" role="status"></div>
+        </div>
+        <div id="foot">
+            <ol id="order" aria-label="과일이 커지는 순서"></ol>
+            <button type="button" id="shake"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v3l1.5 2v9a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2V9L8 7zM3 8.5v7M21 8.5v7"/></svg><span><i>병 </i>흔들기</span><b id="shakes">2</b></button>
+        </div>
+
+        <!-- 덮는 화면: 처음 화면·멈춤·되묻기·결과 (kkachi.js의 show) -->
+        <div id="ov"></div>
+    </main>
+</div>
+
+<!-- 손으로 그린 제목: '일'의 ㅇ은 귤, '청'의 ㅇ은 자른 수박. BOX·AAA·BBB는 한 줄일 때와 두 줄일 때의 자리 (kkachi.js의 logo) -->
+<template id="logo">
+    <svg viewBox="BOX" role="img" aria-label="까치네 과일청">
+        <defs><g id="logo-strokes" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <g transform="AAA"><path d="M6 26H31C31 47 24 65 8 80M41 26H65C65 49 58 67 43 83M83 6V97M83 50H101"/>
+            <path d="M151 7H165M124 28H186M156 30C154 52 144 70 125 84M158 52C164 65 173 76 186 82M205 6V97"/>
+            <path d="M236 20V70C250 72 262 70 273 66M271 43H291M293 12V91M316 6V97"/></g>
+            <g transform="BBB"><path d="M10 12H60C60 24 58 35 54 45M35 43V66M4 75C27 74 49 72 70 67M85 4V98M85 46H103"/>
+            <path d="M184 4V49M122 62H184V77H124V94C146 95 168 94 188 92"/>
+            <path d="M233 4H249M213 20H267M240 22C238 35 229 46 212 53M243 34C249 43 256 48 267 51M269 34H288M290 4V57"/></g>
+        </g></defs>
+        <use href="#logo-strokes" stroke="var(--kk-out)" stroke-width="25" transform="translate(0 4)"/>
+        <use href="#logo-strokes" stroke="var(--kk-out)" stroke-width="25"/>
+        <g transform="BBB"><circle cx="140" cy="29" r="26" fill="var(--kk-out)"/><circle cx="254" cy="81" r="24" fill="var(--kk-out)"/></g>
+        <use href="#logo-strokes" stroke="#fff" stroke-width="13.5"/>
+        <g transform="BBB"><circle cx="140" cy="29" r="20.5" fill="#ff9416"/><path d="M156 16A20.5 20.5 0 0 1 127 45A22 22 0 0 0 156 16Z" fill="#dd6d08"/><path d="M142 11C146 -2 158 -7 169 -4C166 7 155 13 142 11Z" fill="#5bb546" stroke="var(--kk-out)" stroke-width="3"/><ellipse cx="131" cy="20" rx="5" ry="3" fill="#fff" fill-opacity=".85" transform="rotate(-40 131 20)"/>
+        <circle cx="254" cy="81" r="18.5" fill="#2f9e4c"/><circle cx="254" cy="81" r="15" fill="#f4fbe6"/><circle cx="254" cy="81" r="12.6" fill="#ff4a55"/><g fill="#43202f"><ellipse cx="248" cy="77" rx="1.5" ry="2.3"/><ellipse cx="258" cy="75" rx="1.5" ry="2.3"/><ellipse cx="254" cy="84" rx="1.5" ry="2.3"/><ellipse cx="261" cy="85" rx="1.5" ry="2.3"/><ellipse cx="247" cy="87" rx="1.5" ry="2.3"/></g></g>
+    </svg>
+</template>
+</body>
+</html>

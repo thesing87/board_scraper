@@ -74,8 +74,8 @@ try:
     assert js("return location.pathname") == '/yeye/'
     assert not vis('inbox-card')     # 늘 맨 위라 순서 바꾸는 목록에는 없음
     js("window.homeMoveCard('recent', 0)")
-    # 순서 바꾸는 중엔 숨은 카드(메모가 없을 때의 메모, 카드가 없을 때의 카드 실적, 하던 판이 없을 때의 스도쿠·서고의 밤)도 보임 (주식은 관리자만이라 안 보임)
-    assert order() == ['recent', 'memo', 'duty', 'spend', 'cards', 'sudoku', 'seogo'] and js("return localStorage.getItem('home_cards')") == 'recent,memo,duty,spend,cards,stocks,sudoku,seogo', order()
+    # 순서 바꾸는 중엔 숨은 카드(메모가 없을 때의 메모, 카드가 없을 때의 카드 실적, 하던 판이 없을 때의 스도쿠·서고의 밤·까치네 과일청)도 보임 (주식은 관리자만이라 안 보임)
+    assert order() == ['recent', 'memo', 'duty', 'spend', 'cards', 'sudoku', 'seogo', 'kkachi'] and js("return localStorage.getItem('home_cards')") == 'recent,memo,duty,spend,cards,stocks,sudoku,seogo,kkachi', order()
     click('#order-done'); time.sleep(.2)
     assert not vis('order-bar') and vis('order-btn') and vis('duty-body') and top()
     d.refresh(); time.sleep(2)
@@ -104,6 +104,18 @@ try:
     click('#seogo-card'); time.sleep(1.5)
     assert js("return location.pathname") == '/games/seogo/'
     games.finish(admin['id'], 'run-home-1', {'secs': 340, 'kills': 900, 'level': 14, 'bosses': 1, 'win': False, 'gold': 90, 'ranked': True})
+    d.back(); time.sleep(1.5)
+    d.refresh(); time.sleep(2)
+    assert order() == ['recent', 'duty', 'spend'], order()
+    # ---- 담던 '까치네 과일청' 병도 같음 (점수 · 가장 큰 과일, 막대는 수박까지)
+    import kkachi
+    kkachi.save(admin['id'], 'run-home-2', 1, {'v': 1, 'score': 1240, 'big': 7, 'f': []})
+    d.refresh(); time.sleep(2)
+    assert order() == ['recent', 'duty', 'spend', 'kkachi'], order()
+    assert txt('kkachi-status') == '1,240점, 가장 큰 과일 복숭아' and js("return document.getElementById('kkachi-bar').style.width") == '70%', txt('kkachi-status')
+    click('#kkachi-card'); time.sleep(1.5)
+    assert js("return location.pathname") == '/games/kkachi/'
+    kkachi.finish(admin['id'], 'run-home-2', {'made': [0, 9] + [0] * 9, 'drops': 18, 'long': 1, 'jar': []})
     d.back(); time.sleep(1.5)
     d.refresh(); time.sleep(2)
     assert order() == ['recent', 'duty', 'spend'], order()
