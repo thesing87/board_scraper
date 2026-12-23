@@ -243,6 +243,7 @@ STATIC_FILES = {
     '/kkachi-atlas.js': ('kkachi-atlas.js', 'application/javascript; charset=utf-8'),
     '/kkachi-art.js': ('kkachi-art.js', 'application/javascript; charset=utf-8'),
     '/kkachi-draw.js': ('kkachi-draw.js', 'application/javascript; charset=utf-8'),
+    '/kkachi-sound.js': ('kkachi-sound.js', 'application/javascript; charset=utf-8'),
     '/kkachi.css': ('kkachi.css', 'text/css; charset=utf-8'),
     '/games/bagknight/': ('bagknight.html', 'text/html; charset=utf-8'),
     '/bagknight.css': ('bagknight.css', 'text/css; charset=utf-8'),

@@ -1,4 +1,4 @@
-// 까치네 과일청: 규칙 (화면·소리·저장은 kkachi.js, 그림은 kkachi-art.js, 그리기는 kkachi-draw.js)
+// 까치네 과일청: 규칙 (화면·저장은 kkachi.js, 소리는 kkachi-sound.js, 그림은 kkachi-art.js, 그리기는 kkachi-draw.js)
 // - 병 안쪽은 가로 0~W, 세로 0(테두리)~H(바닥). 화면과 상관없이 1/60초씩 똑같이 나아가서, 씨앗과 떨어뜨린 자리가 같으면 어느 기기에서나 결과가 같음
 // - 화면이 없어도 돌아감: tests/sim_kkachi.py가 이 파일만 불러 저절로 여러 판을 해 봄
 // - 과일 이름·점수·병 크기는 서버(app/kkachi.py)에도 있음. 바꾸면 함께 바꾸기

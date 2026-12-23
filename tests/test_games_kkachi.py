@@ -125,7 +125,7 @@ assert f'const PUNCH = {kkachi.PUNCH};' in sim and f'const extra = n => {kkachi.
 assert f'const W = {kkachi.WIDE}, H = {kkachi.DEEP},' in sim
 
 # 화면에 쓰는 파일이 모두 열림. 한 번도 못 합친 0점 병은 선반에 오르지 않음
-for path in ('/kkachi.js', '/kkachi-sim.js', '/kkachi-atlas.js', '/kkachi-art.js', '/kkachi-draw.js', '/kkachi.css'):
+for path in ('/kkachi.js', '/kkachi-sim.js', '/kkachi-atlas.js', '/kkachi-art.js', '/kkachi-draw.js', '/kkachi-sound.js', '/kkachi.css'):
     with urllib.request.urlopen(f'http://127.0.0.1:{port}{path}') as res:
         assert res.status == 200 and len(res.read()) > 1000, path
 # 그림(과일·까치 한 장, 네 철의 낮밤을 세로·가로로, 목록 카드와 아이콘)이 모두 열리고 오래 보관하게 줌. 폴더 밖은 열리지 않음

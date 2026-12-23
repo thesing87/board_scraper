@@ -1,4 +1,4 @@
-// 까치네 과일청: 화면·소리·조작·저장. 규칙은 kkachi-sim.js, 그림은 kkachi-art.js, 그리기는 kkachi-draw.js
+// 까치네 과일청: 화면·조작·저장. 규칙은 kkachi-sim.js, 그림은 kkachi-art.js, 그리기는 kkachi-draw.js, 소리는 kkachi-sound.js
 // - 담던 병·기록·가족 선반은 계정에 둠 (/api/games/kkachi, 서버 kkachi.py). 담던 병은 이 기기에도 사본을 두어 연결이 끊겨도 잃지 않음
 // - YeYe홈 앱: 다른 탭으로 옮기면 window.appTabHidden, 뒤로가기는 window.ledgerBack이 불림. 끌어내려 새로고침은 window.appGesture로 막음
 'use strict';
@@ -14,82 +14,35 @@ let page = '';               // home · play · pause · ask · end(끝난 뒤 �
 let demo = true;             // 처음 화면에서 까치가 혼자 담는 중
 let falling = null;          // 방금 떨어뜨린 과일 (다른 과일이 쳐다봄)
 
-/* ───────── 소리 (화면을 한 번 누른 뒤부터, 모두 합성음) ───────── */
-let AC = null, out = null, noise = null, quiet = store.get('mute', false), still = store.get('still', false);     // 소리 장치, 전체 크기, 잡음 한 토막, 소리 끔, 음악 끔
+/* ───────── 소리 (화면을 한 번 누른 뒤부터. 효과음과 음악은 kkachi-sound.js) ───────── */
+let AC = null, out = null, quiet = store.get('mute', false), still = store.get('still', false);     // 소리 장치, 전체 크기, 소리 끔, 음악 끔
+SOUND.load(SEASON, '/kkachi-sound.js');     // 그림을 받는 동안 뒤쪽 일꾼이 만들어 둠
 function audio() {
     if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
     try {
         AC = new (window.AudioContext || window.webkitAudioContext)();
         out = AC.createGain();
         out.gain.value = quiet ? 0 : 1;
-        out.connect(AC.createDynamicsCompressor()).connect(AC.destination);
-        noise = AC.createBuffer(1, AC.sampleRate * .5, AC.sampleRate);
-        const d = noise.getChannelData(0);
-        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        const cap = AC.createDynamicsCompressor();     // 여러 소리가 겹쳐 튀는 것만 누름
+        for (const [k, v] of Object.entries({ threshold: -9, knee: 6, ratio: 12, attack: .002, release: .14 })) cap[k].value = v;
+        out.connect(cap).connect(AC.destination);
+        SOUND.open(AC, out);
     } catch (e) { AC = null; }
 }
-/* 높이 f에서 to까지 d초 동안 나는 음 */
-function tone(f, d, type, v, to = f, at = 0) {
-    const t = AC.currentTime + at, o = AC.createOscillator(), g = AC.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(f, t);
-    if (to !== f) o.frequency.exponentialRampToValueAtTime(to, t + d);
-    g.gain.setValueAtTime(.0001, t);
-    g.gain.linearRampToValueAtTime(v, t + .005);
-    g.gain.exponentialRampToValueAtTime(.0005, t + d);
-    o.connect(g).connect(out);
-    o.start(t);
-    o.stop(t + d + .03);
-}
-/* 쉭 하는 잡음 */
-function hiss(d, f, v, to = f, at = 0) {
-    const t = AC.currentTime + at, s = AC.createBufferSource(), b = AC.createBiquadFilter(), g = AC.createGain();
-    s.buffer = noise;
-    b.type = 'bandpass';
-    b.Q.value = 1.1;
-    b.frequency.setValueAtTime(f, t);
-    b.frequency.exponentialRampToValueAtTime(to, t + d);
-    g.gain.setValueAtTime(v, t);
-    g.gain.exponentialRampToValueAtTime(.0005, t + d);
-    s.connect(b).connect(g).connect(out);
-    s.start(t, Math.random() * .2, d + .03);
-}
-const key = m => 440 * 2 ** ((m - 69) / 12);     // 미디 번호 → 높이
-const FIVE = [0, 2, 4, 7, 9], scale = n => 60 + FIVE[n % 5] + 12 * (n / 5 | 0);     // 다섯 음 음계
+const side = x => (x / W * 2 - 1) * .5;     // 병 안의 가로 자리 → 소리가 나는 쪽
 const heard = {};            // 소리마다 마지막으로 난 시각
-const SOUND = {
-    drop() { tone(520, .09, 'sine', .1, 300); },
-    hit(l, v) { const p = Math.min(1, v / 900); tone(300 - l * 19, .07 + l * .008, 'sine', .05 + .16 * p, (300 - l * 19) * .55); hiss(.03, 1500 - l * 90, .05 * p); },     // 클수록 낮고 묵직하게
-    merge(l, n) { const m = scale(n + 3); tone(key(m), .17, 'triangle', .15); tone(key(m + 12), .1, 'sine', .07, undefined, .02); tone(190 - l * 9, .11, 'sine', .2, 420 - l * 22); hiss(.07, 1300, .09, 2600); if (l > 6) tone(key(m - 24), .4, 'triangle', .2); },     // 이어질수록 한 음씩 올라감
-    big() { [0, 2, 4, 5, 7].forEach((k, i) => tone(key(scale(k + 5)), .5, 'triangle', .12, undefined, i * .075)); },
-    call() { for (let i = 0; i < 4; i++) { hiss(.045, 2300, .2, 1700, i * .075); tone(980, .045, 'square', .025, 700, i * .075); } },     // 깍깍
-    shake() { for (let i = 0; i < 6; i++) hiss(.09, i % 2 ? 900 : 1500, .12, 600, i * .15); },
-    warn() { tone(330, .1, 'square', .035); tone(330, .1, 'square', .035, undefined, .15); },
-    over() { [9, 7, 5, 3].forEach((k, i) => tone(key(scale(k)), .45, 'triangle', .14, undefined, i * .17)); },
-    lid() { tone(170, .16, 'sine', .35, 70); hiss(.08, 700, .2, 300); },
-    pick() { tone(key(76), .1, 'triangle', .1); },
-};
-const GAP = { hit: .035, warn: .75 };     // 같은 소리가 겹쳐 시끄럽지 않게 둔 사이 (초)
+const GAP = { hit: () => .035, warn: () => Math.max(.36, .82 - G.danger * .16) };     // 같은 소리가 겹쳐 시끄럽지 않게 둔 사이 (초). 넘칠 때는 끝이 가까울수록 잦게
 function sound(k, ...a) {
     if (!AC || quiet || demo) return;
     const now = AC.currentTime;
-    if (now - (heard[k] ?? -9) < (GAP[k] || 0)) return;
+    if (now - (heard[k] ?? -9) < (GAP[k]?.() || 0)) return;
     heard[k] = now;
-    SOUND[k](...a);
+    SOUND.play[k](...a);
 }
-/* 배경 음악: 줄을 뜯는 소리로 느긋한 다섯 음 가락. 네 마디가 돌고, 가끔 쉼 */
-const TUNE = [[0, 4, 7, 4, 5, 4, 2, 4], [2, 5, 7, 5, 9, 7, 5, 4], [0, 4, 5, 7, 5, 4, 2, 0], [2, 4, 2, 0, 2, -1, 0, -1]], ROOT = [0, 3, 4, 0];
-let beat = 0, note = 0;
+/* 배경 음악: 하는 동안만. 사과(5)와 참외(8)가 나오면 악기가 늘고, 넘치려고 하면 먹먹해짐 */
 function music() {
-    if (!AC || quiet || still || AC.state !== 'running') return;
-    if (beat < AC.currentTime) beat = AC.currentTime + .1;
-    while (beat < AC.currentTime + .2) {
-        const bar = (note >> 3) % 4, i = note & 7, at = beat - AC.currentTime, m = TUNE[bar][i];
-        if (i % 4 === 0) tone(key(scale(ROOT[bar]) - 12), .9, 'triangle', .07, undefined, at);
-        if (m >= 0 && !((note >> 5) % 3 === 2 && i % 2)) { tone(key(scale(m) + 12), .55, 'triangle', .035, undefined, at); tone(key(scale(m) + 24), .2, 'sine', .015, undefined, at); }
-        note++;
-        beat += i % 2 ? .2 : .3;
-    }
+    if (page === 'play' && !quiet && !still) SOUND.music({ part: G.big > 7 ? 2 : G.big > 4 ? 1 : 0, hush: G.danger > .6 });
+    else SOUND.rest();
 }
 const buzz = ms => { if (TOUCH && !demo) try { navigator.vibrate?.(ms); } catch (e) { /* 진동이 없는 기기 */ } };
 
@@ -274,18 +227,18 @@ function happen(e) {
             if (e.v > 220) { f.jt = clockT; f.jq = Math.min(.13, e.v / 9000 + .02); f.ja = Math.atan2(e.ny, e.nx); }
             f.woke = clockT;
         }
-        if (e.b === falling || e.a === falling || e.v > 260) sound('hit', (e.a && e.a.l > e.b.l ? e.a : e.b).l, e.v);
+        if (e.b === falling || e.a === falling || e.v > 260) sound('hit', (e.a && e.a.l > e.b.l ? e.a : e.b).l, e.v, side(e.b.x), !e.a);
     } else if (e.e === 'merge') {
         const { l, x, y, f, chain } = e, r = FRUIT[Math.min(l, TOP)].r;
         splash(x, y, l, 9 + l * 2, r * .86);
         pop(x, y - r * .2, `+${num(e.gain)}`, 20 + Math.min(l, 10) * 2.6, '#fff', 1);
         if (chain > 1) pop(W / 2, 40, `${chain}번 연달아!`, 26 + Math.min(chain, 8) * 3, '#ffd83d', 1.1, 'chain');
         if (f) { f.joy = clockT + 1; f.woke = clockT; f.px = f.x; f.py = f.y; f.pa = f.a; }
-        sound('merge', l, chain);
+        sound('merge', l, chain, side(x));
         buzz(l > 6 ? 30 : 9);
         if (l > 6 || chain > 3) feel('joy', 1.1);
         if (l === TOP) { sound('big'); sound('call'); pop(W / 2, 110, '수박이다!', 50, '#ff6a5c', 1.7); slow = .7; }
-        if (l > TOP) { sound('big'); splash(W / 2, y, 5, 60, 90); splash(W / 2, y, 8, 40, 60); pop(W / 2, 110, '화채 완성!', 54, '#ff6a5c', 2); slow = .8; }
+        if (l > TOP) { sound('punch'); splash(W / 2, y, 5, 60, 90); splash(W / 2, y, 8, 40, 60); pop(W / 2, 110, '화채 완성!', 54, '#ff6a5c', 2); slow = .8; }
         if (!demo && G.merges === 1 && !store.get('knew')) { store.set('knew', true); hint('합쳐졌어요! 수박까지 키워 보세요'); }
     } else if (e.e === 'over') {
         if (demo) showcase();
@@ -395,6 +348,7 @@ function enter() {
     glide();
     fresh();
     feel('joy', .7);
+    SOUND.begin();
     sound('call');
 }
 function begin() {
@@ -439,7 +393,7 @@ function finish() {
     const sent = flush().then(got => got || Promise.reject()).catch(() => null);
     setTimeout(async () => {
         if (page !== 'end') return;     // 그사이 다른 화면으로 넘어감
-        sound('lid');
+        sound('lid', !!before && end.score > before);
         show('over', `<div class="card result"><h2>${before && end.score > before ? '최고 기록이에요!' : '병이 가득 찼어요'}</h2><p>${left.length ? '넘친 과일은 까치밥으로 남겨 둘게요.' : '잘 담았어요.'}</p>
             <div class="jar"><img src="${url(jarPic(end.jar, 190, [`${num(end.score)}점`, `까치네 과일청 · ${d.getMonth() + 1}월 ${d.getDate()}일`]))}" alt="다 담은 병, ${num(end.score)}점">${left.length ? `<span class="left">${left.slice(0, 2).map(f => pic(f.l, 96, 'joy')).join('')}</span>` : ''}</div>
             <dl><div><dt>가장 큰 과일</dt><dd>${pic(end.big, 64)}${FRUIT[end.big].n}</dd></div><div><dt>합친 횟수</dt><dd>${num(G.merges)}번</dd></div><div><dt>연달아 합치기</dt><dd>${G.long > 1 ? `${G.long}번까지` : '없음'}</dd></div></dl>
@@ -486,7 +440,7 @@ function release() {
     if (G.wait > 0) { queued = G.wait < .4; return; }
     bird.x = inside(aim, G.now);
     falling = drop(aim);
-    sound('drop');
+    sound('drop', side(falling.x));
     hint('');
     saveAt = clockT + .6;
 }
@@ -503,6 +457,7 @@ cv.addEventListener('pointermove', e => { if (page === 'play' && (finger === e.p
 cv.addEventListener('pointerup', e => { if (finger !== e.pointerId) return; finger = null; aim = toX(e); release(); });
 cv.addEventListener('pointercancel', e => { if (finger === e.pointerId) finger = null; });
 cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('touchmove', e => e.preventDefault(), { passive: false });     // 휙 밀어 놓은 것을 크롬이 던지기로 여기면 바로 다음 단추 누름을 삼킴
 const keys = new Set(), WAY = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 };
 addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -571,9 +526,9 @@ function frame(now) {
         }
         if (queued && G.wait <= 0) { queued = false; release(); }
         if (saveAt && clockT > saveAt) { saveAt = 0; keep(); }
-        if (G.danger > .6) { sound('warn'); if (!warned && !demo) { warned = true; hint('넘치려고 해요! 3초가 지나면 끝나요', 3); } } else if (!G.danger) warned = false;
-        if (page === 'play') music();
+        if (G.danger > .6) { sound('warn', G.danger); if (!warned && !demo) { warned = true; hint('넘치려고 해요! 3초가 지나면 끝나요', 3); } } else if (!G.danger) warned = false;
     }
+    music();
     draw(live ? spare / DT : 1, dt);
     hud();
 }

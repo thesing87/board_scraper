@@ -145,12 +145,25 @@ def play():
     wait('G.shake <= 0'); tap('#shake'); wait("G.shakes === 0 && document.getElementById('shake').disabled")
     step('떨어뜨리기·합치기·흔들기')
 
+    # ---- 소리: 뒤에서 미리 만들어 둔 것을 틂. 하는 동안 음악이 흐르고, 큰 과일이 나오면 악기가 늘고, 멈추면 잦아듦
+    js("window.ear = AC.createAnalyser(); ear.fftSize = 8192; out.connect(ear); window.loud = () => { const b = new Float32Array(8192); ear.getFloatTimeDomainData(b); return b.reduce((m, v) => Math.max(m, Math.abs(v)), 0); };"
+       "window.asked = []; const was = SOUND.music; SOUND.music = w => { asked.push(w.part); was(w); }")
+    wait('loud() > .02')
+    big = js('return G.big'); js('G.big = 5'); wait('asked.at(-1) === 1'); js('G.big = 9'); wait('asked.at(-1) === 2'); js('G.big = arguments[0]', big)
+    for name, args in [('drop', '0'), ('hit', '8, 900, .3, true'), ('merge', '3, 1, 0'), ('merge', '9, 6, 0'), ('big', ''), ('punch', ''), ('call', ''), ('shake', ''), ('warn', '2.5'), ('over', ''), ('lid', 'false'), ('lid', 'true'), ('pick', '')]:
+        js(f'SOUND.play.{name}({args})'); time.sleep(.05)
+    tap('#pause'); wait("page === 'pause'"); wait('loud() < .003', 9)
+    tap('[data-do=tune]'); assert js('return still') and text('[data-do=tune]') == '음악 꺼짐'
+    tap('[data-do=go]'); wait("page === 'play'"); n = js('return asked.length'); time.sleep(.3); assert js('return asked.length') == n
+    tap('#pause'); wait("page === 'pause'"); tap('[data-do=tune]'); tap('[data-do=go]'); wait("page === 'play'"); wait('loud() > .02')
+    step('소리')
+
     # ---- 멈춤: 서버에 바로 저장, 소리 끔은 기억 → 나갔다가 새로 열어도 과일 자리까지 그대로
     wait('G.shake <= 0'); merge(); score(340); time.sleep(.8)
     tap('#pause'); wait("page === 'pause'"); time.sleep(.25)
     assert saved()['data']['score'] == 340, saved()
     t = js('return G.t'); time.sleep(.3); assert js('return G.t') == t
-    tap('[data-do=mute]'); assert js('return quiet') and text('[data-do=mute]') == '소리 꺼짐'
+    tap('[data-do=mute]'); assert js('return quiet && out.gain.value === 0') and text('[data-do=mute]') == '소리 꺼짐'
     tap('[data-do=go]'); wait("page === 'play'"); tap('#pause'); wait("page === 'pause'")
     tap('[data-do=later]'); wait("page === 'home'")
     was = js('return held.data.f')
