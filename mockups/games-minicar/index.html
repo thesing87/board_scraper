@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>거실 그랑프리 시안</title>
+<meta name="claude:search" content="게임 탭에 넣을 3D 미니카 경주 '거실 그랑프리'를 직접 달려 볼 수 있는 시안. 장난감 자동차로 소파, 식탁 다리, 잠든 고양이 사이를 세 바퀴 돌며 유령 차와 겨뤄요. 낮 거실, 밤 거실, 장난감 나라 세 모습을 바꿔 보며 고를 수 있어요.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;600;800&display=swap">
+<link rel="modulepreload" href="./three.module.min.js">
+<style>
+:root{--ink:#14213a;--road:#ff6a1a;--sky:#1f86d8;--sun:#ffd23f;--white:#fff;--dim:#c9d6ea;color-scheme:dark;--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;margin:0;padding:0;min-width:0}
+html,body{height:100%}
+body{overflow:hidden;background:var(--ink);color:var(--white);font:400 16px/1.55 "Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif;word-break:keep-all;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+ul,ol{list-style:none}img{display:block}[hidden]{display:none!important}
+h1,h2,h3,.big,.go{font-family:"Black Han Sans","Noto Sans KR",sans-serif;font-weight:400;line-height:1.08}
+#stage{position:relative;height:100%;height:100dvh;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .5s}
+.ready #cv{opacity:1}[data-mode=play] #cv{touch-action:none}
+.pane{position:absolute;inset:0;display:none}
+[data-mode=title] #title,[data-mode=sheet] #sheet,[data-mode=done] #done,[data-mode=pause] #pause{display:grid}
+[data-mode=play] #hud{visibility:visible}
+.go{min-height:58px;padding:12px 32px 10px;border-radius:14px;background:var(--road);color:#fff;font-size:26px;box-shadow:inset 0 -5px 0 #c94700,0 8px 20px rgba(10,16,32,.35)}
+.go:active{transform:translateY(2px);box-shadow:inset 0 -3px 0 #c94700}
+.line{min-height:46px;padding:0 18px;border-radius:14px;background:rgba(20,33,58,.74);font-weight:600}
+.pickrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:16px;background:rgba(20,33,58,.74)}
+.pickrow button{min-height:44px;border-radius:12px;font-weight:600;padding:0 4px}
+.pickrow button[aria-pressed=true]{background:#fff;color:var(--ink)}
+.busy .pickrow{opacity:.6;pointer-events:none}
+
+#title{grid-template-rows:auto 1fr auto;padding:calc(26px + var(--st)) 20px calc(18px + var(--sb));pointer-events:none;background:linear-gradient(rgba(16,26,48,.46),transparent 34%,transparent 52%,rgba(16,26,48,.74))}
+#title>*{pointer-events:auto}
+#title h1{font-size:clamp(46px,14.5vw,92px);text-shadow:0 3px 18px rgba(16,26,48,.45)}
+#title p{text-shadow:0 1px 8px rgba(16,26,48,.8)}
+.low{display:grid;gap:10px;width:min(100%,440px)}
+.cars{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.cars button{height:70px;border-radius:14px;background:rgba(20,33,58,.62);display:grid;place-items:center}.cars img{width:86%;max-height:62px;object-fit:contain}
+.cars button[aria-pressed=true]{background:var(--sun)}
+.who{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.who b{font-size:19px;font-weight:800}
+.two{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+.small{font-size:14px;color:var(--dim)}
+#load{position:absolute;inset:0;display:grid;place-items:center;font-size:18px;background:var(--road);font-weight:600;transition:opacity .5s}.ready #load{opacity:0;pointer-events:none}
+#fail{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;color:var(--ink);padding:14px 20px;border-radius:14px;font-weight:600;text-align:center}
+
+#hud{position:absolute;inset:0;pointer-events:none;visibility:hidden;font-variant-numeric:tabular-nums;text-shadow:0 2px 8px rgba(10,16,32,.7)}
+.tl{position:absolute;left:16px;top:calc(12px + var(--st))}.tl .big{font-size:58px}.tl .big small{font-size:24px}.tl div{font-weight:800;font-size:17px;line-height:1.3}
+.tr{position:absolute;right:14px;top:calc(12px + var(--st));display:grid;justify-items:end;gap:8px}
+.round{pointer-events:auto;width:46px;height:46px;border-radius:14px;background:rgba(20,33,58,.66);display:grid;place-items:center}.round svg{width:20px;height:20px}
+#map{width:112px;height:69px;overflow:visible}#road{fill:none;stroke:rgba(255,255,255,.85);stroke-width:5;stroke-linejoin:round}#dots circle{fill:var(--sky);stroke:#fff;stroke-width:.8}#dots .me{fill:var(--road);stroke-width:1.2}#dots .old{fill:#bfe8ff}
+#speed{position:absolute;left:16px;bottom:calc(18px + var(--sb));font-weight:800;line-height:1}#speed .big{font-size:42px;display:block}#speed.on .big{color:var(--sun)}
+#drift{position:absolute;right:18px;bottom:calc(20px + var(--sb));width:104px;height:104px;border-radius:50%;pointer-events:auto;touch-action:none;font-weight:800;font-size:17px;text-shadow:none;background:conic-gradient(#38c6ff calc(var(--c,0)*360deg),rgba(255,255,255,.28) 0);display:grid;place-items:center}
+#drift span{width:86px;height:86px;border-radius:50%;background:rgba(20,33,58,.86);display:grid;place-items:center}#drift.on span{background:var(--road)}#drift.hot{background:conic-gradient(var(--sun) calc(var(--c,0)*360deg),rgba(255,255,255,.28) 0)}
+#stick{position:absolute;left:0;top:0;width:0;height:0;opacity:0}#stick.on{opacity:1}#stick::before{content:"";position:absolute;left:-66px;top:-20px;width:132px;height:40px;border-radius:20px;background:rgba(255,255,255,.2)}#stick i{position:absolute;left:-19px;top:-19px;width:38px;height:38px;border-radius:50%;background:#fff}
+#say{position:absolute;left:50%;top:22%;transform:translate(-50%,8px);width:max-content;max-width:86%;padding:9px 18px;border-radius:12px;background:rgba(20,33,58,.84);font-weight:800;text-align:center;text-shadow:none;opacity:0;transition:opacity .15s,transform .15s}#say.on{opacity:1;transform:translate(-50%,0)}
+#count{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);font-size:104px;white-space:nowrap;opacity:0}#count.on{animation:pop .72s ease-out}@keyframes pop{0%{opacity:0;transform:translate(-50%,-50%) scale(1.7)}25%,70%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0}}
+
+.over{overflow-y:auto;overscroll-behavior:contain;background:rgba(18,29,54,.86);padding:calc(22px + var(--st)) 20px calc(22px + var(--sb));align-content:safe center;justify-items:center}
+.over>div{width:min(100%,520px);display:grid;gap:16px}.over h2{font-size:36px}
+#r-list{display:grid;gap:6px}#r-list li{display:grid;grid-template-columns:28px 58px 1fr auto;gap:10px;align-items:center;padding:6px 14px;border-radius:12px;background:rgba(255,255,255,.09)}#r-list b{font:400 24px/1 "Black Han Sans",sans-serif}#r-list img{width:58px;height:40px;object-fit:contain}#r-list em{font-style:normal;font-weight:800;font-variant-numeric:tabular-nums}#r-list .mine{background:var(--road)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#sheet{align-content:start;background:var(--ink)}#sheet>div{width:min(100%,980px);gap:34px}#sheet h1{font-size:40px}#sheet h2{font-size:27px;margin-bottom:12px}#sheet p{max-width:44em}
+.pics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.pics img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:14px;background:#22345a}.pics h3{font-size:22px;margin:10px 0 2px}.pics p{font-size:15px;color:var(--dim)}
+.pick{color:var(--sun);font-weight:800}.ask{display:grid;gap:16px}.ask b{display:block;font-size:18px}.ask span{color:var(--dim)}.ask .pick{color:var(--sun)}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}.cols li{padding:6px 0;border-bottom:1px solid rgba(255,255,255,.14)}
+.stay{position:sticky;bottom:calc(-22px - var(--sb));margin-bottom:calc(-22px - var(--sb));padding:30px 0 calc(18px + var(--sb));background:linear-gradient(transparent,var(--ink) 34%)}
+@media(max-width:640px){.pics{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -20px;padding:0 20px}.pics>*{flex:0 0 72%;scroll-snap-align:center}.cols{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:900px){#title{padding-left:56px;padding-bottom:40px}}
+@media(max-height:480px){#title h1{font-size:42px}.cars button{height:52px}.low{gap:7px}.tl .big{font-size:42px}#count{font-size:80px}}
+@media(prefers-reduced-motion:reduce){#count.on{animation-timing-function:step-end}}
+</style>
+</head>
+<body data-mode="title">
+<main id="stage">
+  <canvas id="cv" aria-label="장난감 자동차로 거실을 달리는 화면"></canvas>
+  <div id="load">거실을 치우고 있어요</div>
+
+  <section id="title" class="pane">
+    <div><h1>거실 그랑프리</h1><p id="best"></p></div>
+    <i></i>
+    <div class="low">
+      <div class="who"><b id="carname"></b><span class="small" id="carnote"></span></div>
+      <div class="cars" role="group" aria-label="자동차"><button data-car="red" aria-label="빨간 로드스터"><img data-i="red" alt=""></button><button data-car="blue" aria-label="파란 랠리카"><img data-i="blue" alt=""></button><button data-car="yellow" aria-label="노란 승합차"><img data-i="yellow" alt=""></button><button data-car="green" aria-label="초록 트럭"><img data-i="green" alt=""></button></div>
+      <div class="pickrow" role="group" aria-label="모습"><button data-look="day">낮 거실</button><button data-look="night">밤 거실</button><button data-look="toy">장난감 나라</button></div>
+      <div class="two"><button class="go" data-go="race">달리기</button><button class="line" data-go="sheet">정할 것 보기</button></div>
+    </div>
+  </section>
+
+  <section id="hud">
+    <div class="tl"><span class="big"><span id="rank">4</span><small>등 <span id="of">/4</span></small></span><div id="lap">1/3바퀴</div><div><span id="time">0.0</span>초</div></div>
+    <div class="tr"><button class="round" data-go="pause" aria-label="잠깐 멈추기"><svg viewBox="0 0 20 20"><path d="M6 3v14M14 3v14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg></button>
+      <svg id="map" viewBox="-43 -26 86 53" aria-hidden="true"><path id="road"/><g id="dots"><circle/><circle/><circle/><circle/><circle/></g></svg></div>
+    <div id="count" class="big"></div><div id="say" role="status"></div>
+    <div id="speed"><span class="big" id="kmh">0</span>km/h</div>
+    <div id="stick"><i></i></div>
+    <button id="drift"><span>드리프트</span></button>
+  </section>
+
+  <section id="done" class="pane over"><div>
+    <div><h2 id="r-title"></h2><p id="r-note"></p></div>
+    <ol id="r-list"></ol>
+    <p id="r-laps"></p>
+    <div class="row"><button class="go" data-go="race">한 번 더</button><button class="line" data-go="title">차 바꾸기</button><button class="line" data-go="sheet">정할 것 보기</button></div>
+    <p class="small" id="r-fps"></p>
+  </div></section>
+
+  <section id="pause" class="pane over"><div>
+    <h2>잠깐 멈춤</h2>
+    <div class="pickrow" role="group" aria-label="모습"><button data-look="day">낮 거실</button><button data-look="night">밤 거실</button><button data-look="toy">장난감 나라</button></div>
+    <div class="row"><button class="go" data-go="play">이어서 하기</button><button class="line" data-go="race">처음부터</button><button class="line" id="mute">소리 끄기</button><button class="line" data-go="title">그만하기</button></div>
+  </div></section>
+
+  <section id="sheet" class="pane over"><div>
+    <div><h1>고르실 것 네 가지</h1><p>가구와 바닥은 지금 앱의 3D 인테리어 것을 그대로 썼고, 자동차와 고양이, 곰 인형은 이 PC의 로컬 AI로 새로 만들었어요.</p></div>
+    <section><h2>1. 모습</h2><div class="pics">
+      <article><img src="./shot_day.jpg" alt="낮 거실에서 달리는 모습"><h3>낮 거실</h3><p>진짜 우리 집을 작은 차로 달리는 느낌이 가장 커요. 길도 제일 잘 보여요.</p></article>
+      <article><img src="./shot_night.jpg" alt="밤 거실에서 달리는 모습"><h3>밤 거실</h3><p>전조등과 빛나는 테이프 길이 멋져요. 대신 가구가 어둡게 보여요.</p></article>
+      <article><img src="./shot_toy.jpg" alt="장난감 나라에서 달리는 모습"><h3>장난감 나라</h3><p>밝고 귀여운 색이에요. 우리 집이라는 느낌은 덜해요.</p></article>
+    </div></section>
+    <section class="cols">
+      <div><h2>시안에 있는 것</h2><ul><li>거실 한 곳, 세 바퀴</li><li>성격이 다른 차 네 대</li><li>유령 차 셋과 내 최고 기록 유령</li><li>그림책 점프대, 가속 발판, 드리프트 가속</li><li>로봇청소기와 날아가는 블록</li><li>소리는 임시로 코드로 만든 것</li></ul></div>
+      <div><h2>정식 게임에 더할 것</h2><ul><li>부엌, 아이 방 같은 다른 길</li><li>내가 꾸민 3D 인테리어 도면에서 달리기</li><li>가족이 세운 기록이 유령 차로 등장</li><li>이번 주 가족 순위와 차 모으기</li><li>로컬 AI로 만든 배경음악과 엔진 소리</li></ul></div>
+    </section>
+    <section><h2>2~4. 나머지</h2><ul class="ask">
+      <li><b>달리는 곳</b><span><span class="pick">추천: 잘 짠 길 몇 개를 먼저.</span> 꾸민 도면에서 바로 달리게 할 수도 있지만, 집마다 재미가 들쭉날쭉해서 그다음이 좋아요.</span></li>
+      <li><b>조작</b><span>지금은 끌어서 돌고 단추로 드리프트해요. <span class="pick">추천: 이대로.</span> 드리프트를 저절로 되게 해서 한 손으로 할 수도 있어요.</span></li>
+      <li><b>물건 던지기</b><span><span class="pick">추천: 넣지 않기.</span> 유령과 겨루는 방식이라 기록이 공평해요. 넣으면 더 시끌벅적하지만 운이 커져요.</span></li>
+    </ul></section>
+    <div class="row stay"><button class="go" data-go="race">달리기</button><button class="line" data-go="title">첫 화면</button></div>
+  </div></section>
+  <div id="fail" hidden>그림을 받지 못했어요.<br>화면을 새로 열어 주세요.</div>
+</main>
+<script type="module" src="./game.js"></script>
+</body>
+</html>

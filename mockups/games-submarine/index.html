@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>심해 잠수정 시안</title>
+<meta name="claude:search" content="게임 탭에 넣을 3D 잠수 게임 '심해 잠수정'을 직접 몰아 볼 수 있는 시안. 산소가 떨어지기 전에 물고기와 보물을 모아 배로 돌아오고, 번 돈으로 잠수정을 키워 더 깊이 내려가요. 실사풍, 장난감풍, 만화풍 세 그림체를 바꿔 보며 고를 수 있어요.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<link rel="modulepreload" href="./three.module.min.js">
+<style>
+:root{--ink:#04212b;--sea:#0a4256;--foam:#eafaf6;--dim:#b4d6d8;--hull:#ffc52e;--coral:#ff6a55;color-scheme:dark;--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;margin:0;padding:0;min-width:0}
+html,body{height:100%}
+body{overflow:hidden;background:var(--ink);color:var(--foam);font:400 16px/1.55 "IBM Plex Sans KR","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif;word-break:keep-all;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--foam);outline-offset:2px}
+ul{list-style:none}img{display:block}[hidden]{display:none!important}
+h1,h2,h3,.num,.go{font-family:"Do Hyeon","IBM Plex Sans KR",sans-serif;font-weight:400;line-height:1.1}
+#stage{position:relative;height:100%;height:100dvh;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .6s}
+.ready #cv{opacity:1}[data-mode=play] #cv{touch-action:none}
+.pane{position:absolute;inset:0;display:none}
+[data-mode=title] #title,[data-mode=sheet] #sheet,[data-mode=dock] #dock,[data-mode=pause] #pause{display:grid}
+[data-mode=play] #hud,[data-mode=pause] #hud{visibility:visible}
+.go{min-height:58px;padding:10px 30px 8px;border-radius:29px;background:var(--hull);color:#2b1c00;font-size:25px;box-shadow:inset 0 -5px 0 #d99200,0 8px 22px rgba(0,16,24,.35)}
+.go:active{transform:translateY(2px);box-shadow:inset 0 -3px 0 #d99200}
+.line{min-height:46px;padding:0 18px;border-radius:23px;background:rgba(3,30,40,.62);font-weight:600}
+.looks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:26px;background:rgba(3,30,40,.62)}
+.looks button{min-height:44px;border-radius:22px;font-weight:600;padding:0 6px}
+.looks button[aria-pressed=true]{background:var(--foam);color:var(--ink)}
+.busy .looks{opacity:.6;pointer-events:none}
+
+#title{grid-template-rows:auto 1fr auto;padding:calc(30px + var(--st)) 20px calc(20px + var(--sb));pointer-events:none;background:linear-gradient(rgba(2,26,36,.34),transparent 32%,transparent 58%,rgba(2,22,32,.72))}
+#title>*{pointer-events:auto}
+#title h1{font-size:clamp(46px,14vw,92px);letter-spacing:-.01em;text-shadow:0 3px 24px rgba(0,30,44,.5)}
+#title p{max-width:22em;font-size:17px;text-shadow:0 1px 10px rgba(0,30,44,.8)}
+.dock-row{display:grid;gap:10px;width:min(100%,430px)}
+.two{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+.small{font-size:14px;color:var(--dim)}
+#load{position:absolute;inset:0;display:grid;place-items:center;font-size:18px;background:linear-gradient(#0d5a70,#03202b);transition:opacity .6s}.ready #load{opacity:0;pointer-events:none}
+#fail{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--coral);color:#2a0500;padding:14px 20px;border-radius:14px;font-weight:600;text-align:center}
+
+#hud{position:absolute;inset:0;pointer-events:none;visibility:hidden;font-variant-numeric:tabular-nums;text-shadow:0 1px 6px rgba(0,20,30,.8)}
+.top{position:absolute;left:14px;right:14px;top:calc(12px + var(--st));display:grid;grid-template-columns:1fr auto 46px;gap:12px;align-items:start}
+.o2 div:first-child{display:flex;align-items:baseline;gap:8px;font-weight:600}.o2 .num{font-size:34px}
+.tank{height:14px;border-radius:7px;background:rgba(2,24,34,.66);overflow:hidden;max-width:300px}
+.tank i{display:block;height:100%;border-radius:7px;background:linear-gradient(90deg,#4fe0d0,#c8fff4);transform-origin:0 50%}
+.low .tank i{background:var(--coral)}.low .o2 .num{color:var(--coral);animation:beat .5s infinite alternate}
+@keyframes beat{to{opacity:.45}}
+.home{display:grid;justify-items:center;font-weight:600;font-size:15px;line-height:1.2}
+#arrow{width:38px;height:38px}
+.round{pointer-events:auto;width:46px;height:46px;border-radius:50%;background:rgba(3,30,40,.6);display:grid;place-items:center}
+.round svg{width:20px;height:20px}
+.depth{position:absolute;right:14px;top:27%;height:38%;width:58px}
+.depth .bar{position:absolute;right:0;top:0;bottom:0;width:5px;border-radius:3px;background:linear-gradient(#a6f2e6,#1479a0 50%,#07163f)}
+#needle{position:absolute;right:11px;transform:translateY(-50%);white-space:nowrap;text-align:right;line-height:1.05}#needle .num{font-size:30px}#needle small{display:block;font-size:13px;color:var(--dim)}
+#lim{position:absolute;right:-3px;width:15px;height:3px;border-radius:2px;background:var(--coral)}
+#bag{position:absolute;left:14px;bottom:calc(16px + var(--sb));display:grid;grid-template-columns:repeat(6,34px);gap:4px}
+#bag span{height:34px;border-radius:10px;background:rgba(2,24,34,.55);display:grid;place-items:center}#bag img{width:30px;height:30px}
+.pop{animation:pop .4s}@keyframes pop{40%{transform:scale(1.5)}}
+#say{position:absolute;left:50%;top:21%;transform:translate(-50%,8px);width:max-content;max-width:min(84%,440px);padding:10px 18px;border-radius:20px;background:rgba(3,30,40,.8);font-weight:600;text-align:center;opacity:0;transition:opacity .2s,transform .2s}
+#say.on{opacity:1;transform:translate(-50%,0)}#say.bad{background:var(--coral);color:#2a0500;text-shadow:none}
+#ring,.mark,#stick{position:absolute;left:0;top:0;opacity:0;will-change:transform}
+#ring.on,.mark.on,#stick.on{opacity:1}
+#ring svg{position:absolute;left:-32px;top:-32px;width:64px;height:64px;transform:rotate(-90deg)}#ring circle{fill:none;stroke:rgba(234,250,246,.4);stroke-width:4}#ring circle:last-child{stroke:var(--hull);stroke-width:6;stroke-linecap:round;stroke-dasharray:157}
+.mark i{position:absolute;left:-9px;top:-9px;width:18px;height:18px;border-radius:5px;background:var(--hull);transform:rotate(45deg);box-shadow:0 0 0 4px rgba(255,197,46,.32)}.mark b{position:absolute;top:14px;left:0;transform:translateX(-50%);font-size:14px}
+#stick{width:0;height:0}#stick::before{content:"";position:absolute;left:-52px;top:-52px;width:104px;height:104px;border-radius:50%;border:2px solid rgba(234,250,246,.35)}#stick i{position:absolute;left:-19px;top:-19px;width:38px;height:38px;border-radius:50%;background:rgba(234,250,246,.6)}
+#sonar{position:absolute;right:14px;bottom:calc(16px + var(--sb));font-weight:600;font-size:15px;padding:8px 14px;border-radius:18px;background:rgba(3,30,40,.6)}#sonar.wait{opacity:.45}
+#hurt{position:absolute;inset:0;box-shadow:inset 0 0 90px 24px rgba(255,80,60,.75);opacity:0;transition:opacity .25s}#hurt.on{opacity:1}
+
+.over{overflow-y:auto;overscroll-behavior:contain;background:rgba(2,26,36,.84);padding:calc(22px + var(--st)) 20px calc(22px + var(--sb));align-content:safe center;justify-items:center}
+.over>div{width:min(100%,560px);display:grid;gap:16px}
+.over h2{font-size:36px}
+#r-list{display:flex;flex-wrap:wrap;gap:8px 18px}#r-list li{display:grid;grid-template-columns:44px auto;column-gap:8px;align-items:center}#r-list img{width:44px;height:44px;grid-row:span 2}#r-list b,#r-list span{line-height:1.2}#r-list span{color:var(--dim);font-size:15px}
+.purse{display:flex;justify-content:space-between;align-items:baseline;border-top:2px solid rgba(234,250,246,.22);padding-top:12px}.purse .num{font-size:34px;color:var(--hull)}
+#shop{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#shop button{position:relative;text-align:left;padding:12px 14px;border-radius:16px;background:var(--sea);display:grid;gap:1px;min-height:92px;align-content:start}
+#shop b{font:400 21px/1.1 "Do Hyeon","IBM Plex Sans KR",sans-serif}#shop span{font-size:14px;color:var(--dim)}#shop em{font-style:normal;font-weight:700;color:var(--hull)}
+#shop i{position:absolute;right:14px;top:16px;width:42px;height:10px;background:linear-gradient(90deg,var(--hull) calc(var(--n)*33.34%),rgba(234,250,246,.2) 0);-webkit-mask:radial-gradient(circle 5px at 7px 5px,#000 96%,transparent) 0 0/14px 10px;mask:radial-gradient(circle 5px at 7px 5px,#000 96%,transparent) 0 0/14px 10px}
+#shop button:disabled{cursor:default;background:rgba(10,66,86,.45)}#shop button:disabled em{color:var(--dim)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+
+#sheet{align-content:start;background:#062c39;pointer-events:auto}
+#sheet>div{width:min(100%,980px);gap:34px}
+#sheet h1{font-size:40px}#sheet h2{font-size:28px;margin-bottom:12px}#sheet p{max-width:44em}
+.pics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.pics img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:16px;background:var(--sea)}.pics h3{font-size:22px;margin:10px 0 2px}.pics p{font-size:15px;color:var(--dim)}
+.pick{color:var(--hull);font-weight:700}
+.ask{display:grid;gap:16px}.ask b{display:block;font-size:18px}.ask span{color:var(--dim)}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}.cols li{padding:6px 0;border-bottom:1px solid rgba(234,250,246,.14)}
+.stay{position:sticky;bottom:calc(-22px - var(--sb));margin-bottom:calc(-22px - var(--sb));padding:30px 0 calc(18px + var(--sb));background:linear-gradient(transparent,#062c39 34%)}
+@media(max-width:640px){.pics{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -20px;padding:0 20px}.pics>*{flex:0 0 72%;scroll-snap-align:center}.cols{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:900px){#title{padding-left:56px;padding-bottom:44px}#bag{grid-template-columns:repeat(12,38px)}}
+@media(max-height:480px){#title h1{font-size:44px}.depth{top:22%;height:50%}#say{top:25%}}
+@media(prefers-reduced-motion:reduce){.pop,.low .o2 .num{animation:none}}
+</style>
+</head>
+<body data-mode="title">
+<main id="stage">
+  <canvas id="cv" aria-label="잠수정을 모는 바닷속 화면"></canvas>
+  <div id="load">바다를 채우고 있어요</div>
+
+  <section id="title" class="pane">
+    <div><h1>심해 잠수정</h1><p>산소가 떨어지기 전에 모으고, 돌아오고, 더 깊이.</p></div>
+    <i></i>
+    <div class="dock-row">
+      <div class="looks" role="group" aria-label="그림체"><button data-style="r">실사풍</button><button data-style="s">장난감풍</button><button data-style="t">만화풍</button></div>
+      <div class="two"><button class="go" data-go="dive">잠수하기</button><button class="line" data-go="sheet">정할 것 보기</button></div>
+    </div>
+  </section>
+
+  <section id="hud" aria-hidden="true">
+    <div id="hurt"></div>
+    <div class="top">
+      <div class="o2"><div>산소 <b class="num" id="airn">75</b></div><div class="tank"><i id="air"></i></div></div>
+      <div class="home"><svg id="arrow" viewBox="0 0 38 38"><path d="M19 4 31 31 19 25 7 31Z" fill="#ffc52e" stroke="#04212b" stroke-width="2" stroke-linejoin="round"/></svg><span>배 <span id="dist"></span></span></div>
+      <button class="round" data-go="pause" aria-label="잠깐 멈추기"><svg viewBox="0 0 20 20"><path d="M6 3v14M14 3v14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="depth"><div class="bar"></div><div id="lim"></div><div id="needle"><b class="num" id="deep">0</b>m<small id="limit"></small></div></div>
+    <div id="say" role="status"></div>
+    <div id="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="25"/><circle cx="32" cy="32" r="25"/></svg></div>
+    <div id="stick"><i></i></div>
+    <div id="bag"></div>
+    <div id="sonar">톡 누르면 음파</div>
+  </section>
+
+  <section id="dock" class="pane over"><div>
+    <div><h2 id="r-title"></h2><p id="r-note"></p></div>
+    <ul id="r-list"></ul>
+    <div class="purse"><span>이번에 <b id="r-sum"></b></span><span>가진 돈 <b class="num" id="coins">0</b></span></div>
+    <div id="shop"><button data-k="air"><b></b><i></i><span></span><em></em></button><button data-k="hull"><b></b><i></i><span></span><em></em></button><button data-k="engine"><b></b><i></i><span></span><em></em></button><button data-k="bag"><b></b><i></i><span></span><em></em></button></div>
+    <div class="row"><button class="go" data-go="dive">다시 잠수</button><button class="line" data-go="sheet">정할 것 보기</button></div>
+    <p class="small" id="r-fps"></p>
+  </div></section>
+
+  <section id="pause" class="pane over"><div>
+    <h2>잠깐 멈춤</h2>
+    <div class="looks" role="group" aria-label="그림체"><button data-style="r">실사풍</button><button data-style="s">장난감풍</button><button data-style="t">만화풍</button></div>
+    <p class="small">그림체를 바꿔도 하던 잠수는 그대로 이어져요.</p>
+    <div class="row"><button class="go" data-go="play">이어서 하기</button><button class="line" id="mute">소리 끄기</button><button class="line" data-go="title">그만하기</button></div>
+  </div></section>
+
+  <section id="sheet" class="pane over"><div>
+    <div><h1>고르실 것 네 가지</h1><p>모양과 색은 모두 이 PC의 로컬 AI로 만들었고, 세 그림체의 규칙과 물건 자리는 똑같아요.</p></div>
+    <section><h2>1. 그림체</h2><div class="pics">
+      <article><img src="./shot_r.jpg" alt="실사풍으로 본 바닷속"><h3>실사풍</h3><p>깊이 내려갈수록 어두워지는 긴장감이 가장 커요. 인테리어 화면과 결이 같아요.</p></article>
+      <article><img src="./shot_s.jpg" alt="장난감풍으로 본 바닷속"><h3>장난감풍</h3><p>밝고 귀여워서 가족이 함께 하기 좋아요. 까치네 과일청과 결이 같아요.</p></article>
+      <article><img src="./shot_t.jpg" alt="만화풍으로 본 바닷속"><h3>만화풍</h3><p>색이 진하고 물건이 또렷해 작은 화면에서 찾기 쉬워요. 배낭 기사와 결이 같아요.</p></article>
+    </div></section>
+    <section class="cols">
+      <div><h2>시안에 있는 것</h2><ul><li>바다 한 곳, 산호밭에서 난파선, 해구까지</li><li>물고기 세 종류, 보물 세 종류</li><li>해파리와 상어, 음파로 쫓기</li><li>산소통, 짐칸, 엔진, 선체 세 단계씩</li><li>소리는 임시로 코드로 만든 것</li></ul></div>
+      <div><h2>정식 게임에 더할 것</h2><ul><li>더 깊은 바다 세 곳과 큰 바다 생물</li><li>물고기 도감과 새 잠수정</li><li>계정에 저장, PC와 휴대폰에서 이어 하기</li><li>이번 주 가족 순위</li><li>로컬 AI로 만든 배경음악과 효과음</li></ul></div>
+    </section>
+    <section><h2>2~4. 나머지</h2><ul class="ask">
+      <li><b>한 번 잠수하는 시간</b><span>지금은 1분 15초에서 시작해 2분 10초까지 늘어나요. <span class="pick">추천: 이대로.</span> 더 느긋하게 하려면 두 배로 늘릴 수 있어요.</span></li>
+      <li><b>위험한 정도</b><span>지금은 산소, 해파리, 상어가 있어요. <span class="pick">추천: 이대로.</span> 상어를 빼고 구경 위주로 할 수도 있어요.</span></li>
+      <li><b>가족 순위로 겨룰 것</b><span><span class="pick">추천: 한 번 잠수로 번 값.</span> 가장 깊이 내려간 곳으로 겨룰 수도 있어요.</span></li>
+    </ul></section>
+    <div class="row stay"><button class="go" data-go="dive">잠수하기</button><button class="line" data-go="title">첫 화면</button><button class="line" data-go="reset">처음부터 다시</button></div>
+  </div></section>
+  <div id="fail" hidden>그림을 받지 못했어요.<br>화면을 새로 열어 주세요.</div>
+</main>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
