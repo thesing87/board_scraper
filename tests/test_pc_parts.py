@@ -15,6 +15,7 @@ except ImportError:
     sys.exit(0)
 import fake_pc
 from fake_pc import agent, box_glb
+import bones
 import parts
 
 
@@ -29,6 +30,32 @@ BAG = {'name': '배낭', 'thing': 'backpack', 'look': 'brown leather', 'place': 
 SWORD = {'name': '검', 'thing': 'sword', 'look': 'steel blade', 'place': 'right_hand', 'hold': 'handle_end', 'box': [300, 50, 700, 250]}
 LAMP = {'name': '등불', 'thing': 'lantern', 'look': 'small brass', 'place': 'waist_left', 'hold': 'none', 'box': [550, 580, 700, 680]}
 WHO = [20, 200, 980, 800]
+
+# ---- 뼈대에 물건을 쥘 손가락이 있는지 (없으면 skeleton.py가 다시 만듦)
+def skeleton(left, right, legs=2):
+    joints, parents = [[0, 0, .5]], [-1]
+
+    def add(parent, *at):
+        joints.append(at)
+        parents.append(parent)
+        return len(joints) - 1
+    for sign in (1, -1)[:legs]:
+        add(add(0, sign * .1, 0, .45), sign * .1, 0, .25)
+    chest = add(0, 0, 0, .7)
+    add(chest, 0, 0, .9)
+    for sign, count in ((1, left), (-1, right)):
+        arm = chest
+        for x in (.05, .1, .17, .24):
+            arm = add(arm, sign * x, 0, .72)
+        for i in range(count):
+            add(add(arm, sign * (.26 + .01 * (i > 0)), .02 * i, .72), sign * .3, .02 * i, .72)
+    return np.array(joints, float), np.array(parents)
+
+
+assert bones.finger_count(*skeleton(5, 5)) == (5, 5) and bones.finger_count(*skeleton(4, 5)) == (4, 5) and bones.finger_count(*skeleton(0, 0)) == (0, 0)
+assert bones.finger_count(*skeleton(5, 5, legs=1)) is None
+order = [bones.grade(*skeleton(*s)) for s in ((5, 5, 1), (0, 0), (0, 5), (4, 4), (5, 5))]
+assert order == sorted(order) and len(set(order)) == 5 and [bones.good(g) for g in order] == [False, False, False, True, True], order
 
 # ---- 대화 모델의 답 바로잡기: 뒤집힌 자리, 모르는 값, 같은 이름, 너무 많은 것
 assert parts.tidy_box([900, 700, 100, -5]) == [100, 0, 900, 700] and parts.tidy_box([1, 1, 2, 900]) is None and parts.tidy_box([1, 2, 3]) is None and parts.tidy_box('x') is None

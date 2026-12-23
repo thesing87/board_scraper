@@ -14,6 +14,7 @@ Windows가 켜질 때 로그인 전에도 도는 예약 작업 '\\LocalAI\\Agent
 보안: config.json의 allow에 적힌 주소(NAS)에서 온, 함께 가진 키로 서명한 요청만 받음 (서명: signature()).
 키는 서명에만 쓰고 랜으로 보내지 않으며, 시각과 한 번만 쓰는 값(nonce)이 있어 엿본 요청을 다시 보내도 받지 않음."""
 import base64
+import contextlib
 import ctypes
 import ctypes.wintypes as wt
 import glob
@@ -973,17 +974,20 @@ def build_piece(job, engines, blender, picture, label, folder, resolution, optio
 
 
 def add_skeleton(job, engines, folder):
-    """몸에 넣을 뼈대를 만듦 (skeleton.py, 1분쯤). SkinTokens가 없거나 실패하면 뼈대 없이 조립함"""
+    """몸에 넣을 뼈대를 만듦 (skeleton.py, 1~2분: 손가락이 없으면 다시 만듦). SkinTokens가 없거나 실패하면 뼈대 없이 조립함"""
     if not os.path.isfile(SKIN_PYTHON):
         log.warning('SkinTokens is not installed: no skeleton')
         return
-    job.note('뼈대를 넣는 중 (1분쯤 걸려요)')
+    job.note('뼈대를 넣는 중 (1~2분 걸려요)')
     make_room(job, 6000)
     try:
         run_program(job, engines, [SKIN_PYTHON, '-X', 'utf8', SKELETON, os.path.join(folder, 'mesh.npz'), os.path.join(folder, 'rig.npz')], folder, SKELETON_TIMEOUT)
     except (OSError, RuntimeError):
         job.check()
         log.exception('skeleton failed')
+    with contextlib.suppress(OSError):
+        with open(os.path.join(folder, 'log.txt'), encoding='utf-8', errors='replace') as f:
+            log.info('skeleton: %s', ' / '.join(line.strip() for line in f if 'fingers' in line or 'failed' in line)[:600])
 
 
 def make_split(job, engines, prompt, detail, pictures, upright, body, chosen, kept):
