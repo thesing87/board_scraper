@@ -5,6 +5,7 @@
 
 바로 세우기: 모델을 감싼 볼록한 겉면에서 아래쪽 35도 안의 가장 넓은 평평한 면을 바닥으로 봄 (내려다본 사진이면 모델이 앞으로 기울어 나옴).
 그런 면이 뚜렷하지 않으면(공, 나는 새) 그대로 둠.
+설정에 paint가 있으면 다듬는 대신, 이미 다듬은 model.blend의 색과 금속·거칠기를 새로 칠한 color.jpg·metal.jpg로 바꿔 model.glb·model.blend·네 방향 그림을 다시 남김.
 설정에 part가 있으면 나눠 만드는 부품 하나: 네 방향 그림 대신 뼈대를 만들 때 쓸 mesh.npz를 남김. print_faces가 있으면 STL도 그만큼으로 줄임. 조립은 assemble.py가 이 파일의 함수를 빌려서 함."""
 import json
 import math
@@ -326,7 +327,41 @@ def finish(obj):
     say(f'done {result}')
 
 
+def paint():
+    """새로 칠한 색과 금속·거칠기로 갈아 끼움. 모양과 요철, STL은 그대로"""
+    with open(path('result.json'), encoding='utf-8') as f:
+        result.update(json.load(f))
+    bpy.ops.wm.open_mainfile(filepath=path('model.blend'))
+    scene = bpy.context.scene
+    obj = next(o for o in scene.objects if o.type == 'MESH')
+    for file, title in (('color', '색'), ('metal', '금속과 거칠기')):
+        node = next(n for n in obj.data.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE' and n.image.name == title)
+        old = node.image
+        space = old.colorspace_settings.name
+        bpy.data.images.remove(old)
+        node.image = bpy.data.images.load(path(file + '.jpg'))
+        node.image.name = title
+        node.image.colorspace_settings.name = space
+        node.image.pack()
+    only(obj)
+    bpy.ops.export_scene.gltf(filepath=path('model.glb'), use_selection=True, export_image_format='AUTO')
+    say('painted glb saved')
+    if not OPTIONS.get('part'):
+        for other in list(scene.objects):                  # 조명과 카메라는 studio가 새로 놓음
+            if other is not obj:
+                bpy.data.objects.remove(other)
+        bpy.data.worlds.remove(scene.world)
+        bpy.data.orphans_purge(do_recursive=True)
+        use_gpu(scene)
+        co = points(obj.data)
+        studio(scene, Vector((co.max(0) - co.min(0)).tolist()))
+    finish(obj)
+
+
 def main():
+    if OPTIONS.get('paint'):
+        paint()
+        return
     scene, high = load()
     result['from'] = len(high.data.polygons)
     say(f"{result['from']} faces read")

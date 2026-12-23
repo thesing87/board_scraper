@@ -145,6 +145,12 @@ assert pc.specs[-1]['messages'][1]['tool_calls'][0]['function'] == {'name': 'mak
 only = localai.ask(ME, 'model', '', None, [photo], detail='fast', upright=False)
 assert done(only)['made']['upright'] is False and pc.specs[-1]['upright'] is False and pc.specs[-1]['detail'] == 'fast' and pc.specs[-1]['images'] == [photo]
 assert localai.thread(ME, only['thread_id'])['title'] == '사진으로 만든 3D'
+# 색 다시 칠하기: 켰을 때만 보냄. 예전 관리 프로그램이면 까닭을 알림
+assert 'repaint' not in pc.specs[-1] and 'repaint' not in m['made']
+assert done(localai.ask(ME, 'model', '', None, [photo], repaint=True))['made']['repaint'] is True and pc.specs[-1]['repaint'] is True
+agent.VERSION, newest = 7, agent.VERSION
+assert '색을 다시 칠할 수 없어요' in done(localai.ask(ME, 'model', '', None, [photo], repaint=True), 'error')['error'] and done(localai.ask(ME, 'model', '투구'))
+agent.VERSION = newest
 refused(lambda: localai.ask(ME, 'model', ' '), '사진을 붙여')
 refused(lambda: localai.ask(ME, 'model', '', None, [photo] * 2), '한 장')
 refused(lambda: localai.ask(ME, 'model', 'x', detail='max'), '세밀함')
@@ -170,6 +176,10 @@ assert [x['name'] for x in pc.specs[-1]['parts']] == ['배낭', '등불'] and pc
 again = done(localai.ask(ME, 'parts', '배낭은 갈색으로', from_id=p['id']))
 assert (pc.specs[-1]['kind'], pc.specs[-1]['said'], pc.specs[-1]['prompt'], len(sent())) == ('parts', '배낭은 갈색으로', '배낭 멘 드워프', 3) and again['made']['parts'][0]['name'] == '큰 배낭'
 assert again['made']['detail'] == 'fast' and again['made']['upright'] is False
+assert 'repaint' not in s and 'repaint' not in p['made']
+color = done(localai.ask(ME, 'parts', '드워프', repaint=True))            # 찾을 때 고른 것이 만들 때와 다시 그릴 때까지 이어짐
+assert color['made']['repaint'] is True and done(localai.ask(ME, 'model', '', from_id=color['id'], picks=[1]))['made']['repaint'] is True and pc.specs[-1]['repaint'] is True
+assert done(localai.ask(ME, 'parts', '배낭은 갈색으로', from_id=color['id']))['made']['repaint'] is True
 same = localai.ask(ME, 'parts', '', from_id=p['id'])
 done(same)
 assert pc.specs[-1]['said'] == '' and [x['text'] for x in localai.thread(ME, plan['thread_id'])['messages'] if x['role'] == 'user'][-1] == '부품 그림을 새로 그리기'

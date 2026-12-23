@@ -152,17 +152,17 @@ class FakePC:
         job.add_file('sound.mp3', SOUND)
         job.made = {'kind': kind, 'prompt': prompt, **({'lyrics': lyrics} if lyrics else {})}
 
-    def _make_model(self, job, engines, prompt, detail, pictures, upright=True):
+    def _make_model(self, job, engines, prompt, detail, pictures, upright=True, repaint=False):
         self.specs.append(job.spec)
         engines.need('comfyui', job)
         job.note('3D 모델을 만드는 중')
         self._wait(job)
-        job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'upright': upright, 'faces': 60042, **({'tilt': 11.4} if upright else {}),
+        job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'upright': upright, 'faces': 60042, **({'repaint': True} if repaint else {}), **({'tilt': 11.4} if upright else {}),
                     'sizes': {'glb': 9_000_000, 'blend': 10_400_000, 'stl': 34_200_000}}
         for name, data in (('light.glb', box_glb()), ('model.glb', box_glb()), ('model.blend', b'BLENDER'), ('model.stl', b'solid'), ('source.jpg', pictures[0] if pictures else JPG), ('views.jpg', JPG), ('small.jpg', JPG)):
             job.add_file(name, data)
 
-    def _plan_parts(self, job, engines, prompt, pictures, detail, upright, known, body, said):
+    def _plan_parts(self, job, engines, prompt, pictures, detail, upright, known, body, said, repaint=False):
         """배낭과 등불을 찾음. 고칠 말에 '빼'가 있으면 첫 부품을 빼고, 아니면 첫 부품의 이름에 적음. 배경만 있는 그림이면 못 찾음"""
         self.specs.append(job.spec)
         engines.need('comfyui', job)
@@ -176,9 +176,9 @@ class FakePC:
             found = []
         for name, data in (('source.jpg', JPG), ('cut.png', PNG), *((f'part{i}.jpg', JPG + bytes([i])) for i in range(1, len(found) + 1)), *([('small.jpg', JPG)] if found else [])):
             job.add_file(name, data)
-        job.made = {'kind': 'parts', 'prompt': prompt, 'detail': detail or 'fine', 'upright': upright, 'body': [20, 200, 980, 800], 'parts': found}
+        job.made = {'kind': 'parts', 'prompt': prompt, 'detail': detail or 'fine', 'upright': upright, 'body': [20, 200, 980, 800], 'parts': found, **({'repaint': True} if repaint else {})}
 
-    def _make_split(self, job, engines, prompt, detail, pictures, upright, body, chosen, kept):
+    def _make_split(self, job, engines, prompt, detail, pictures, upright, body, chosen, kept, repaint=False):
         self.specs.append(job.spec)
         engines.need('comfyui', job)
         job.note(f"3D로 만드는 중: 몸 ({len(chosen) + 1}개 중 1번째)")
@@ -186,7 +186,7 @@ class FakePC:
         for name, data in (('light.glb', box_glb()), ('model.glb', box_glb()), ('model.blend', b'BLENDER'), ('model.stl', b'solid'), ('parts.zip', b'PK'), ('source.jpg', JPG),
                            *((f'part{i}.jpg', JPG) for i in range(len(chosen) + 1)), ('views.jpg', JPG), ('small.jpg', JPG)):
             job.add_file(name, data)
-        job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'upright': upright, 'faces': 60042, 'bones': 52, 'pieces': [p['name'] for p in chosen],
+        job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'upright': upright, 'faces': 60042, 'bones': 52, 'pieces': [p['name'] for p in chosen], **({'repaint': True} if repaint else {}),
                     'sizes': {'glb': 9_000_000, 'blend': 10_400_000, 'stl': 34_200_000, 'zip': 9_300_000}}
 
     def _make_dots(self, job, engines, prompt, what, pictures):

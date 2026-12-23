@@ -4,6 +4,7 @@
 - PC 절전·종료 (켜기는 NAS가 랜으로 신호를 보냄)
 - 대화·그림·영상·소리·3D·도트 작업을 하나씩 차례로 (그래픽 카드가 하나라). 필요하면 AI를 먼저 켬
 - 3D는 Blender가 깔려 있으면 바로 세우고 면을 줄여 .blend까지 만듦 (tidy.py). 없거나 실패하면 만든 모델 그대로 보냄
+- 3D 색 다시 칠하기: 다듬은 모델의 색을 원본 그림을 보고 UltraTex로 새로 칠해 갈아 끼움 (paint_model). 하지 못하면 원래 색 그대로
 - 3D 부품 나누기: 캐릭터가 든 물건을 찾아 따로 그려 보여 주고(plan_parts), 확인하면 몸과 물건을 하나씩 만들어 뼈대를 넣고 조립함
   (make_split. 규칙은 parts.py, 뼈대는 SkinTokens로 skeleton.py, 조립은 Blender로 assemble.py)
 - 도트는 그림 네 장을 세 크기의 투명 PNG로, 걷기는 영상에서 여덟 장을 골라 시트로 (dots.py)
@@ -40,7 +41,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 
-VERSION = 7                   # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7)
+VERSION = 8                   # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7, 3D 색 다시 칠하기 8)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\LocalAI
 SCRIPTS = os.path.join(ROOT, 'scripts')
@@ -54,6 +55,7 @@ SKIN_PYTHON = os.path.join(ROOT, 'skintokens', '.venv', 'Scripts', 'python.exe')
 LOCAL = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Local')
 OLLAMA_EXE = os.path.join(LOCAL, 'Programs', 'Ollama', 'ollama.exe')
 COMFY_OUTPUT = os.path.join(LOCAL, 'Comfy-Desktop', 'ComfyUI-Shared', 'output')
+COMFY_INPUT = os.path.join(LOCAL, 'Comfy-Desktop', 'ComfyUI-Shared', 'input')
 OLLAMA, COMFY, WEBUI = 'http://127.0.0.1:11434', 'http://127.0.0.1:8188', 'http://127.0.0.1:8080'
 
 MODEL = 'gemma4:12b'
@@ -499,8 +501,14 @@ def previews(job, data, video):
 
 def upload_picture(data, job, index):
     """ComfyUI의 입력 그림으로 올리고 그 이름을 돌려줌"""
+    return upload(data, f'yeye-{job.id}-{index}.png')
+
+
+def upload(data, name, folder=''):
+    """ComfyUI의 입력 폴더(folder: 그 안의 폴더)에 올리고 그 이름을 돌려줌"""
     edge = 'yeye' + os.urandom(12).hex()
-    head = (f'--{edge}\r\nContent-Disposition: form-data; name="image"; filename="yeye-{job.id}-{index}.png"\r\n'
+    head = ((f'--{edge}\r\nContent-Disposition: form-data; name="subfolder"\r\n\r\n{folder}\r\n' if folder else '')
+            + f'--{edge}\r\nContent-Disposition: form-data; name="image"; filename="{name}"\r\n'
             'Content-Type: application/octet-stream\r\n\r\n').encode()
     tail = f'\r\n--{edge}\r\nContent-Disposition: form-data; name="overwrite"\r\n\r\ntrue\r\n--{edge}--\r\n'.encode()
     got = call(COMFY + '/upload/image', head + data + tail, 30, headers={'Content-Type': f'multipart/form-data; boundary={edge}'})
@@ -789,8 +797,51 @@ def run_blender(job, engines, blender, script, folder, options):
     run_program(job, engines, [blender, '-b', '--factory-startup', '--python-exit-code', '3', '-P', script, '--', folder, json.dumps(options)], folder, TIDY_TIMEOUT)
 
 
-def refine_model(job, engines, blender, data, detail, upright):
-    """Blender로 바로 세우고(upright) 면을 줄여 다시 구움 (tidy.py, 1분쯤). ({파일 이름: 내용}, 네 방향 그림, 알아낸 것)을, 실패하면 None을 돌려줌"""
+def paint_model(job, engines, blender, picture, folder, side, label):
+    """다듬은 모델의 색과 금속·거칠기를 정면 그림 picture를 보고 UltraTex로 새로 칠함 (1분 반쯤. 모양과 요철은 그대로).
+    folder에 있는 tidy.py의 결과를 새 색으로 바꾸고 True를, 하지 못하면 folder를 그대로 두고 False를 돌려줌"""
+    model, inside = None, os.path.join(folder, 'paint')
+    try:
+        borrow_imaging()
+        from PIL import Image
+        with open(os.path.join(folder, 'model.glb'), 'rb') as f:
+            model = upload(f.read(), f'yeye-{job.id}.glb', '3d')
+        flow = build_workflow('repaint', '', pictures=[upload_picture(picture, job, 0)])
+        for node in flow.values():
+            if 'model_file' in node['inputs']:
+                node['inputs']['model_file'] = model
+            if node['class_type'] == 'BakeTextureFromViews':
+                node['inputs']['resolution'] = side
+        maps = {node: data for node, data, _ in run_workflow(job, engines, flow, label)}
+        os.makedirs(inside, exist_ok=True)
+        for name in ('color', 'metal'):                    # 다듬을 때처럼 JPEG로
+            with open(os.path.join(inside, name + '.jpg'), 'wb') as f:
+                f.write(jpeg(Image.open(io.BytesIO(maps[name])).convert('RGB'), side, 93))
+        for name in ('model.blend', 'result.json'):
+            shutil.copy(os.path.join(folder, name), inside)
+        job.note('새 색을 입히는 중')
+        make_room(job)
+        run_blender(job, engines, blender, TIDY, inside, {'paint': True, 'part': not os.path.isfile(os.path.join(folder, 'view_0.png'))})
+        for name in os.listdir(inside):
+            if name in ('model.glb', 'model.blend', 'result.json') or name.startswith('view_'):
+                os.replace(os.path.join(inside, name), os.path.join(folder, name))
+        return True
+    except Stop:
+        raise
+    except Exception:                                      # 칠하지 못해도 만든 모델은 보내야 함
+        job.check()
+        log.exception('repainting failed')
+        return False
+    finally:
+        shutil.rmtree(inside, ignore_errors=True)
+        if model:
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(COMFY_INPUT, *model.split('/')))
+
+
+def refine_model(job, engines, blender, data, detail, upright, picture=None):
+    """Blender로 바로 세우고(upright) 면을 줄여 다시 구움 (tidy.py, 1분쯤). picture가 있으면 그것을 보고 색을 다시 칠함.
+    ({파일 이름: 내용}, 네 방향 그림, 알아낸 것)을, 실패하면 None을 돌려줌"""
     folder = os.path.join(job.dir, 'tidy')
     os.makedirs(folder, exist_ok=True)
     job.note('Blender로 다듬는 중 (1분쯤 걸려요)')
@@ -804,7 +855,9 @@ def refine_model(job, engines, blender, data, detail, upright):
             f.write(data)
         make_room(job)
         run_blender(job, engines, blender, TIDY, folder, options)
+        painted = picture is not None and paint_model(job, engines, blender, picture, folder, TIDY_SIDES[detail], '색을 다시 칠하는 중 (1분 반쯤 걸려요)')
         got = {n: read(n) for n in ('model.glb', 'model.blend', 'model.stl')}, [read(f'view_{i}.png') for i in range(4)], json.loads(read('result.json'))
+        got[2]['repaint'] = painted
         log.info('model refined: %s', got[2])
         return got
     except Stop:
@@ -816,8 +869,9 @@ def refine_model(job, engines, blender, data, detail, upright):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def make_model(job, engines, prompt, detail, pictures, upright=True):
-    """사진 한 장을 3D 모델로. 사진이 없으면 prompt로 그림을 먼저 그림. upright: 기울어 나온 모델을 바로 세움"""
+def make_model(job, engines, prompt, detail, pictures, upright=True, repaint=False):
+    """사진 한 장을 3D 모델로. 사진이 없으면 prompt로 그림을 먼저 그림. upright: 기울어 나온 모델을 바로 세움. repaint: 색을 다시 칠함.
+    job.made의 repaint는 다시 칠해 달라고 했을 때만 있고, 칠하지 못했으면 False"""
     detail = detail if detail in DETAILS else 'fine'
     if pictures:
         picture = pictures[0]
@@ -835,8 +889,8 @@ def make_model(job, engines, prompt, detail, pictures, upright=True):
     pick = lambda made, name: [data for node, data, _ in made if node == name]
     if blender:                                            # 가벼운 모델과 네 방향 그림은 다듬은 것으로 만드므로 빼고 맡김
         whole = pick(run_workflow(job, engines, {n: v for n, v in flow.items() if n not in ('light', 'views')}, label), 'model')[0]
-        better = refine_model(job, engines, blender, whole, detail, upright)
-    job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'upright': upright}
+        better = refine_model(job, engines, blender, whole, detail, upright, picture if repaint else None)
+    job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'upright': upright, **({'repaint': bool(better and better[2].get('repaint'))} if repaint else {})}
     if better:
         files, views, about = better
         job.made.update(faces=about['faces'], **({'tilt': about['tilt']} if 'tilt' in about else {}))
@@ -901,7 +955,7 @@ def find_parts(job, engines, picture, known, said):
     return found
 
 
-def plan_parts(job, engines, prompt, pictures, detail, upright, known, body, said):
+def plan_parts(job, engines, prompt, pictures, detail, upright, known, body, said, repaint=False):
     """3D 부품 나누기의 첫 단계: 부품을 찾아 하나씩 따로 그려 보여 줌. 만드는 것은 사용자가 확인한 뒤 make_split.
     다시 그릴 때(body가 있음): pictures는 [오려 낸 그림, 앞서 그린 부품들], known은 그 목록, said는 고칠 말(비었으면 같은 목록을 새로 그림)"""
     if not find_blender():
@@ -948,11 +1002,12 @@ def plan_parts(job, engines, prompt, pictures, detail, upright, known, body, sai
         for i, picture in enumerate(drawn):
             board.paste(picture, (392 * i, 0))
         add_small(job, board)
-    job.made = {'kind': 'parts', 'prompt': prompt, 'detail': detail if detail in DETAILS else 'fine', 'upright': upright, 'body': body, 'parts': found}
+    job.made = {'kind': 'parts', 'prompt': prompt, 'detail': detail if detail in DETAILS else 'fine', 'upright': upright, 'body': body, 'parts': found, **({'repaint': True} if repaint else {})}
 
 
-def build_piece(job, engines, blender, picture, label, folder, resolution, options):
-    """그림 한 장 → 다듬은 3D 하나 (folder에 model.blend·model.glb·model.stl). 다듬지 못하면 한 번 더 만들어 봄"""
+def build_piece(job, engines, blender, picture, label, folder, resolution, options, paint_label=''):
+    """그림 한 장 → 다듬은 3D 하나 (folder에 model.blend·model.glb·model.stl). 다듬지 못하면 한 번 더 만들어 봄.
+    paint_label이 있으면 색도 다시 칠함. 칠했는지를 돌려줌"""
     os.makedirs(folder, exist_ok=True)
     for attempt in (1, 2):
         flow = {n: v for n, v in build_workflow('model', '', pictures=[upload_picture(picture, job, 0)]).items() if n not in ('light', 'views')}
@@ -966,7 +1021,7 @@ def build_piece(job, engines, blender, picture, label, folder, resolution, optio
             make_room(job)
             run_blender(job, engines, blender, TIDY, folder, {'part': True, 'print_mm': PRINT_MM, **options})
             os.remove(os.path.join(folder, 'raw.glb'))
-            return
+            return bool(paint_label) and paint_model(job, engines, blender, picture, folder, options['side'], paint_label)
         except (OSError, RuntimeError):
             job.check()
             log.exception('refining a part failed (%s)', attempt)
@@ -990,7 +1045,7 @@ def add_skeleton(job, engines, folder):
             log.info('skeleton: %s', ' / '.join(line.strip() for line in f if 'fingers' in line or 'failed' in line)[:600])
 
 
-def make_split(job, engines, prompt, detail, pictures, upright, body, chosen, kept):
+def make_split(job, engines, prompt, detail, pictures, upright, body, chosen, kept, repaint=False):
     """확인한 부품을 나눠 만들어 조립함. pictures: [오려 낸 그림, 고른 부품의 그림들], chosen: 고른 부품, kept: 몸에 붙여 두기로 한 것"""
     blender = find_blender()
     if not blender:
@@ -1007,12 +1062,14 @@ def make_split(job, engines, prompt, detail, pictures, upright, body, chosen, ke
     def read(*names):
         with open(inside(*names), 'rb') as f:
             return f.read()
+    said = lambda what, name, i: f'{what} 중: {name} ({count}개 중 {i + 1}번째)'
+    painting = lambda name, i: said('색을 다시 칠하는', name, i) if repaint else ''
     try:
-        build_piece(job, engines, blender, alone, f'3D로 만드는 중: 몸 ({count}개 중 1번째)', inside('body'), DETAILS[detail],
-                    {'upright': upright, 'faces': BODY_FACES, 'side': TIDY_SIDES[detail]})
+        painted = [build_piece(job, engines, blender, alone, said('3D로 만드는', '몸', 0), inside('body'), DETAILS[detail],
+                               {'upright': upright, 'faces': BODY_FACES, 'side': TIDY_SIDES[detail]}, painting('몸', 0))]
         for i, (p, picture) in enumerate(zip(chosen, pictures[1:]), 1):
-            build_piece(job, engines, blender, picture, f"3D로 만드는 중: {p['name']} ({count}개 중 {i + 1}번째)", inside(f'part{i}'), PART_DETAIL,
-                        {'upright': False, 'faces': PARTS_FACES // len(chosen), 'side': TIDY_SIDES[detail] // 2, 'print_faces': PART_PRINT_FACES})
+            painted.append(build_piece(job, engines, blender, picture, said('3D로 만드는', p['name'], i), inside(f'part{i}'), PART_DETAIL,
+                                       {'upright': False, 'faces': PARTS_FACES // len(chosen), 'side': TIDY_SIDES[detail] // 2, 'print_faces': PART_PRINT_FACES}, painting(p['name'], i)))
         add_skeleton(job, engines, inside('body'))
         job.note('조립하는 중')
         make_room(job)
@@ -1043,7 +1100,7 @@ def make_split(job, engines, prompt, detail, pictures, upright, body, chosen, ke
         job.add_file('views.jpg', jpeg(sheet, 1280, 84))
         add_small(job, sheet)
         job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'upright': upright, 'faces': about['faces'], 'bones': about['bones'], 'pieces': [p['name'] for p in chosen],
-                    **({'tilt': about['tilt']} if 'tilt' in about else {}), 'sizes': {('zip' if n == 'parts.zip' else n.split('.')[1]): len(d) for n, d in files.items()}}
+                    **({'repaint': all(painted)} if repaint else {}), **({'tilt': about['tilt']} if 'tilt' in about else {}), 'sizes': {('zip' if n == 'parts.zip' else n.split('.')[1]): len(d) for n, d in files.items()}}
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -1053,13 +1110,13 @@ def split_model(job, engines, prompt, pictures):
     import parts
     spec = job.spec
     clean = lambda key: [p for p in map(parts.tidy_part, spec.get(key) or []) if p][:parts.MOST]
-    known, body, upright = clean('parts'), parts.tidy_box(spec.get('body')), spec.get('upright') is not False
+    known, body, upright, repaint = clean('parts'), parts.tidy_box(spec.get('body')), spec.get('upright') is not False, spec.get('repaint') is True
     if (known or body) and (body is None or len(pictures) != len(known) + 1):
         raise Refused('부품 목록이 맞지 않아요. 부품을 다시 찾아 주세요.')
     if spec['kind'] == 'parts':
-        plan_parts(job, engines, prompt, pictures, spec.get('detail'), upright, known, body, str(spec.get('said') or '').strip())
+        plan_parts(job, engines, prompt, pictures, spec.get('detail'), upright, known, body, str(spec.get('said') or '').strip(), repaint)
     else:
-        make_split(job, engines, prompt, spec.get('detail'), pictures, upright, body, known, clean('kept'))
+        make_split(job, engines, prompt, spec.get('detail'), pictures, upright, body, known, clean('kept'), repaint)
 
 
 def dot_ideas(job, engines, prompt, what):
@@ -1352,7 +1409,7 @@ class Jobs:
                     elif spec['kind'] == 'parts' or spec['kind'] == 'model' and spec.get('parts'):
                         split_model(job, self.engines, prompt, pictures)
                     elif spec['kind'] == 'model':
-                        make_model(job, self.engines, prompt, spec.get('detail'), pictures, spec.get('upright') is not False)
+                        make_model(job, self.engines, prompt, spec.get('detail'), pictures, spec.get('upright') is not False, spec.get('repaint') is True)
                     else:
                         make(job, self.engines, spec['kind'], prompt, spec.get('shape'), pictures)
                 job.state = 'done'

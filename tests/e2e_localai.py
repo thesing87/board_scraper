@@ -220,6 +220,20 @@ try:
     assert js("return [...document.querySelectorAll('.model-from')].at(-1).textContent") == '이 그림으로 만듦'
     assert js("return !document.getElementById('text').hidden && document.getElementById('text').value") == '적던 글'
     js("document.getElementById('text').value = ''")
+    # 색 다시 칠하기: 처음에는 꺼져 있고, 켜면 적힌 시간이 늘어남. 칠한 것을 다시 만들면 체크를 껐어도 칠함
+    assert 'repaint' not in pc.specs[-1] and not js("return document.getElementById('repaint').checked")
+    assert js("const b=document.getElementById('detail-box'); return b.offsetHeight < 60 && b.scrollWidth <= b.clientWidth")
+    times = "return [...document.querySelectorAll('[data-detail]')].map(b => b.textContent)"
+    assert js(times) == ['세밀하게 · 3분', '빠르게 · 2분']
+    js("document.getElementById('repaint').click()")
+    assert js(times) == ['세밀하게 · 5분', '빠르게 · 4분']
+    shot('model-repaint')
+    say('칠한 드워프')
+    until("document.querySelectorAll('.model-views').length === 4 && !document.querySelector('[data-cancel]')")
+    assert pc.specs[-1]['repaint'] is True and js("return [...document.querySelectorAll('.model-from')].at(-1).textContent") == '이 그림으로 만듦 · 색을 다시 칠함'
+    js("document.getElementById('repaint').click(); [...document.querySelectorAll('.msg [data-again]')].at(-1).click()")
+    until("document.querySelectorAll('.model-views').length === 5 && !document.querySelector('[data-cancel]')")
+    assert pc.specs[-1]['repaint'] is True and js(times) == ['세밀하게 · 3분', '빠르게 · 2분']
     # 3D 부품 나누기: 켜면 먼저 찾은 부품을 보여 주고, 고른 것만 따로 만듦. 고르지 않은 것은 몸에
     idle = "!document.querySelector('[data-cancel]')"
     assert not js("return document.getElementById('split').checked") and js("return document.querySelector('[data-detail=fast] span').offsetWidth > 0")
@@ -476,9 +490,10 @@ try:
     assert js("return document.documentElement.scrollWidth <= innerWidth")
     shot('phone-sound')
     js("document.querySelector('[data-mode=model]').click()")
-    assert js("return document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ai-modes').offsetHeight < 40 && document.getElementById('detail-box').offsetHeight < 60")
+    assert js("return document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ai-modes').offsetHeight < 40 && document.getElementById('detail-box').offsetHeight < 100")
     d.set_window_size(360, 800)
-    assert js("return document.documentElement.scrollWidth <= innerWidth && innerWidth <= 360 && document.getElementById('detail-box').offsetHeight < 60")
+    assert js("return document.documentElement.scrollWidth <= innerWidth && innerWidth <= 360 && document.getElementById('detail-box').offsetHeight < 100")
+    assert js("const t=[...document.querySelectorAll('#detail-box .ai-check')].map(x => x.offsetTop); return new Set(t).size === 1 && document.querySelector('.ai-checks').scrollWidth <= document.querySelector('.ai-checks').clientWidth")
     shot('phone-model-new')
     js("document.getElementById('split').click()")
     say('배낭 멘 드워프')

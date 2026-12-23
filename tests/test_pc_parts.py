@@ -192,6 +192,19 @@ with zipfile.ZipFile(io.BytesIO(read(job, 'parts.zip'))) as z:
 assert job.made == {'kind': 'model', 'prompt': '드워프', 'detail': 'fine', 'upright': False, 'faces': 60000, 'bones': 52, 'pieces': ['배낭', '등불/작은:것'], 'tilt': 3.2,
                     'sizes': {'glb': len(glb), 'blend': 7, 'stl': 3, 'zip': len(read(job, 'parts.zip'))}}, job.made
 assert not os.path.exists(os.path.join(job.dir, 'pieces'))
+# 색 다시 칠하기: 몸과 부품을 저마다 제 그림으로 칠한 뒤에 뼈대와 조립. 하나라도 못 칠하면 그렇다고 남김
+real_paint, painted, results = agent.paint_model, [], [True, True]
+agent.paint_model = lambda job, engines, blender, picture, folder, side, label: steps.append(('paint', os.path.basename(folder), side)) or painted.append((picture, label)) or results[len(painted) - 1]
+steps.clear()
+job, names = run([cut, old[0]], kind='model', parts=[BAG], body=WHO, repaint=True)
+assert [s[:2] for s in steps] == [('tidy.py', 'body'), ('paint', 'body'), ('tidy.py', 'part1'), ('paint', 'part1'), ('skeleton.py', 'body'), ('assemble.py', 'pieces')] and job.made['repaint'] is True, steps
+assert painted[1] == (old[0], '색을 다시 칠하는 중: 배낭 (2개 중 2번째)') and painted[0][0] == picture((10, 80, 80)) and (steps[1][2], steps[3][2]) == (256, 128)
+painted.clear()
+results[:] = [True, False]
+assert run([cut, old[0]], kind='model', parts=[BAG], body=WHO, repaint=True)[0].made['repaint'] is False
+agent.paint_model = real_paint
+answer.update(body=WHO, parts=[BAG])
+assert run(kind='parts', prompt='드워프', repaint=True)[0].made['repaint'] is True
 # 다듬다가 한 번 실패하면 다시 만들어 보고, 두 번이면 까닭을 알림. 만들던 것은 치움
 agent.log.disabled, fails = True, [1]
 

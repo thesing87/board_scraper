@@ -53,7 +53,7 @@ DETAILS = ('fine', 'fast')    # 3D(model)의 세밀함 (pc_agent/agent.py의 DET
 SOUNDS = {'music': (15, 240), 'sfx': (1, 60)}      # 소리 길이(초)의 범위 (pc_agent/agent.py의 SOUNDS와 같게)
 MAX_SOUND_TEXT, MAX_LYRICS = 1000, 3000
 DOT_KINDS = ('item', 'hero')  # 도트(dots)로 만드는 것: 아이템·캐릭터. 걷기(walk)는 캐릭터만 (pc_agent/agent.py의 DOT_KINDS와 같게)
-NEEDS = {'dots': (5, '도트를 만들'), 'walk': (5, '도트를 만들'), 'parts': (6, '3D 부품을 나눌'), 'again': (7, '걷기를 다시 만들')}      # 할 수 있는 관리 프로그램의 첫 버전 (pc_agent/agent.py의 VERSION)
+NEEDS = {'dots': (5, '도트를 만들'), 'walk': (5, '도트를 만들'), 'parts': (6, '3D 부품을 나눌'), 'again': (7, '걷기를 다시 만들'), 'repaint': (8, '3D 색을 다시 칠할')}      # 할 수 있는 관리 프로그램의 첫 버전 (pc_agent/agent.py의 VERSION)
 WALK_AGAIN = {'right': '오른쪽·왼쪽', 'front': '아래쪽', 'back': '위쪽', 'front-right': '아래 대각선', 'back-right': '위 대각선'}      # 걷기를 다시 만드는 단위 (왼쪽은 오른쪽을 뒤집은 것이라 함께, pc_agent/dots.py의 TURN)
 MAX_CHANGE = 300              # 3D 부품을 다시 그릴 때 고칠 말의 길이
 SHAPES = ('square', 'landscape', 'portrait')
@@ -671,12 +671,12 @@ def _parts_from(user_id, message_id, picks=None):
 
 
 def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='web', system=None, alone=False,
-        lyrics=None, seconds=None, docs=(), detail=None, upright=True, what=None, from_id=None, pick=None, picks=None, view=None):
+        lyrics=None, seconds=None, docs=(), detail=None, upright=True, what=None, from_id=None, pick=None, picks=None, view=None, repaint=False):
     """맡기기: 내 말과 기다리는 답을 적고 스레드를 띄움. {thread_id, message_id(답)}를 돌려줌.
     alone이면 지난 대화를 모델에 보내지 않음 (Claude가 한 번씩 묻는 것).
     docs: 대화에 붙인 문서 (stage가 준 id들).
     음악의 lyrics: None이면 대화 모델이 알아서, ''이면 연주곡, 글이면 그 가사. seconds: 소리 길이 (None이면 보통 길이).
-    3D(model)는 사진 한 장으로 만들고(글은 없어도 됨), 사진이 없으면 글로 그림을 먼저 그림. detail: 세밀함 (None이면 fine), upright: 기울어 나온 모델을 바로 세움.
+    3D(model)는 사진 한 장으로 만들고(글은 없어도 됨), 사진이 없으면 글로 그림을 먼저 그림. detail: 세밀함 (None이면 fine), upright: 기울어 나온 모델을 바로 세움, repaint: 원본 그림을 보고 색을 다시 칠함.
     3D 부품 나누기: mode가 parts면 든 물건을 찾아 따로 그려 보여 줌 (from_id가 있으면 그 답의 부품을 text대로 고쳐 다시 그림).
     확인하면 mode를 model로, from_id와 picks(고른 부품의 번호들)로 나눠 만들어 조립함.
     도트(dots)는 what(item·hero) 네 장. 사진이 있으면 그것을 도트로 (글은 없어도 됨). 걷기(walk)는 from_id의 pick번째 캐릭터, view: 그 방향만 다시 (_walk_from)"""
@@ -796,11 +796,11 @@ def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='we
         plan, shown, chosen, *said = split
         spec.update(prompt=plan['prompt'], images=[base64.b64encode(p).decode() for p in shown], detail=plan['detail'], upright=plan['upright'], body=plan['body'],
                     parts=[plan['parts'][n - 1] for n in chosen],
-                    **({'said': said[0]} if said else {'kept': [p for n, p in enumerate(plan['parts'], 1) if n not in chosen]}))
+                    **({'repaint': True} if plan.get('repaint') else {}), **({'said': said[0]} if said else {'kept': [p for n, p in enumerate(plan['parts'], 1) if n not in chosen]}))
     elif mode == 'dots':
         spec.update(prompt=text, images=[base64.b64encode(p).decode() for p in raw], what=what)
     else:
-        spec.update(prompt=text, images=[base64.b64encode(p).decode() for p in raw], **({'detail': detail or DETAILS[0], 'upright': bool(upright)} if mode in ('model', 'parts') else {'shape': shape}))
+        spec.update(prompt=text, images=[base64.b64encode(p).decode() for p in raw], **({'detail': detail or DETAILS[0], 'upright': bool(upright), **({'repaint': True} if repaint else {})} if mode in ('model', 'parts') else {'shape': shape}))
     _watch(answer, job, spec)
     return {'thread_id': thread_id, 'message_id': answer}
 
@@ -889,7 +889,7 @@ def _watch(message_id, job, spec):
                     _finish(message_id, 'cancelled')
                     return
                 note('맡기는 중')
-                first, what = NEEDS.get('parts' if spec.get('parts') else 'again' if spec.get('again') else spec['kind'], (0, ''))
+                first, what = max(NEEDS.get(k, (0, '')) for k in (spec['kind'], *(k for k in ('parts', 'again', 'repaint') if spec.get(k))))
                 if first and call('GET', '/status').get('version', 0) < first:
                     raise LocalAIError(f'PC의 관리 프로그램이 예전 것이라 {what} 수 없어요. PC에서 pc_agent의 install.ps1을 다시 실행해 주세요.')
                 call('POST', '/jobs', spec, timeout=60)

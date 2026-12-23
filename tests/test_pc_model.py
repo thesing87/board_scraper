@@ -87,7 +87,38 @@ if blender:
             assert 'tilt' not in about and size[1] > 40, (about, size)
         assert Image.open(io.BytesIO(views[0])).size == (640, 640) and agent.read_glb(files['model.glb'])[0]['images'][0]['mimeType'] == 'image/jpeg'
         assert files['model.blend'][:4] == b'\x28\xb5\x2f\xfd' or files['model.blend'][:7] == b'BLENDER'
+    # 색 다시 칠하기: 칠한 그림(가짜)이 GLB·.blend·네 방향 그림에 들어가고 모양과 기울기 기록은 그대로. 올린 모델은 지움. 실패하면 원래 색
+    with open(os.path.join(agent.WORKFLOWS, 'repaint.json'), 'w') as f:
+        json.dump({'file': {'class_type': 'Load3DAdvanced', 'inputs': {'model_file': 'x'}}, 'p': {'class_type': 'LoadImage', 'inputs': {'image': 'x'}}, 'b': {'class_type': 'BakeTextureFromViews', 'inputs': {'resolution': 1}},
+                   'color': {'class_type': 'SaveImage', 'inputs': {'filename_prefix': 'x'}}}, f)
+    real, agent.COMFY_INPUT, sent = (agent.run_workflow, agent.upload, agent.upload_picture), tempfile.mkdtemp(), []
+    flat = lambda c: (lambda out: (Image.new('RGB', (256, 256), c).save(out, 'PNG'), out.getvalue())[1])(io.BytesIO())
+
+    def upload(data, name, folder=''):
+        os.makedirs(os.path.join(agent.COMFY_INPUT, folder), exist_ok=True)
+        open(os.path.join(agent.COMFY_INPUT, folder, name), 'wb').close()
+        return folder + '/' + name
+
+    def painter(job, engines, flow, label):
+        sent.append((flow, os.listdir(os.path.join(agent.COMFY_INPUT, '3d'))))
+        if job.id == 'dull':
+            raise agent.Refused('x')
+        return [('color', flat((10, 200, 30)), '.png'), ('metal', flat((255, 230, 0)), '.png')]
+    agent.run_workflow, agent.upload, agent.upload_picture = painter, upload, lambda data, job, i: 'photo.png'
+    pictures = {}
     agent.log.disabled = True
+    for name in ('bright', 'dull'):
+        files, views, about = agent.refine_model(agent.Job({'id': name}), Quiet(), blender, leaning, 'fast', True, PNG)
+        info, body = agent.read_glb(files['model.glb'])
+        skin = info['materials'][0]['pbrMetallicRoughness']
+        pictures[name] = [Image.open(io.BytesIO(part(info, body, info['images'][info['textures'][skin[k]['index']]['source']]['bufferView']))).convert('RGB').getpixel((128, 128)) for k in ('baseColorTexture', 'metallicRoughnessTexture')]
+        middle = Image.open(io.BytesIO(views[0])).convert('RGB').getpixel((320, 320))
+        assert (about['repaint'], abs(about['tilt'] - 12) < .2, len(views), 'normalTexture' in info['materials'][0]) == (name == 'bright', True, 4, True), about
+        assert (middle[1] > 2 * middle[0]) == (name == 'bright') and not os.listdir(os.path.join(agent.COMFY_INPUT, '3d')), middle
+        assert len(files['model.blend']) > 1000
+    assert np.abs(np.array(pictures['bright']) - [(10, 200, 30), (255, 230, 0)]).max() < 6 and pictures['dull'][0][1] < 120, pictures
+    assert (sent[0][0]['file']['inputs']['model_file'], sent[0][0]['p']['inputs']['image'], sent[0][0]['b']['inputs']['resolution'], sent[0][1]) == ('3d/yeye-bright.glb', 'photo.png', 256, ['yeye-bright.glb'])
+    agent.run_workflow, agent.upload, agent.upload_picture = real
     assert agent.refine_model(agent.Job({'id': 'bad'}), Quiet(), blender, b'not a model', 'fast', True) is None
     stopped = agent.Job({'id': 'stop'})
     stopped.cancelled = True
@@ -136,11 +167,16 @@ assert len(flows) == 1 and flows[0]['2']['inputs']['target_resolution'] == 1536 
 # Blender가 있으면: 모델만 맡기고 다듬은 것을 보냄. 다듬지 못하면 받은 모델은 두고 가벼운 것과 그림만 더 맡김
 agent.find_blender = lambda: 'blender.exe'
 better, asked = ({'model.glb': slim, 'model.blend': b'BLENDER', 'model.stl': stl}, [view((400, 100, 599, 899))] * 4, {'faces': 60000, 'tilt': 11.4}), []
-agent.refine_model = lambda job, engines, blender, data, detail, upright: asked.append((data, detail, upright)) or better
+agent.refine_model = lambda job, engines, blender, data, detail, upright, picture=None: asked.append((data, detail, upright, picture)) or better
 job = make('e', '', 'fast', [PNG], False)
-assert [f['name'] for f in job.files] == ['light.glb', 'model.glb', 'model.blend', 'model.stl', 'source.jpg', 'views.jpg', 'small.jpg'] and asked == [(glb, 'fast', False)]
-assert (job.made['upright'], job.made['tilt'], job.made['faces'], job.made['sizes']['blend']) == (False, 11.4, 60000, 7) and [set(f) & {'model', 'light', 'views'} for f in flows] == [{'model'}]
+assert [f['name'] for f in job.files] == ['light.glb', 'model.glb', 'model.blend', 'model.stl', 'source.jpg', 'views.jpg', 'small.jpg'] and asked == [(glb, 'fast', False, None)]
+assert (job.made['upright'], job.made['tilt'], job.made['faces'], job.made['sizes']['blend']) == (False, 11.4, 60000, 7) and 'repaint' not in job.made and [set(f) & {'model', 'light', 'views'} for f in flows] == [{'model'}]
+better[2]['repaint'] = True
+assert make('h', '', 'fast', [PNG], True, True).made['repaint'] is True and asked[-1][3] == PNG
+better[2]['repaint'] = False
+assert make('i', '', 'fast', [PNG], True, True).made['repaint'] is False
 better = None
+assert make('j', '', 'fast', [PNG], True, True).made['repaint'] is False
 job = make('f', '', 'fast', [PNG])
 assert [f['name'] for f in job.files] == ['light.glb', 'model.glb', 'model.stl', 'source.jpg', 'views.jpg', 'small.jpg'] and asked[-1][2] is True and 'tilt' not in job.made
 assert [set(f) & {'model', 'light', 'views'} for f in flows] == [{'model'}, {'light', 'views'}]
@@ -161,7 +197,7 @@ assert [f['name'] for f in make('c', '', 'fine', [PNG]).files] == ['light.glb', 
 
 # ---- 대화에서: 붙인 사진이나 마지막 그림을 3D로, 아니면 새로
 called, answer = [], {}
-agent.make_model = lambda job, engines, prompt, detail, pictures, upright=True: called.append((prompt, pictures))
+agent.make_model = lambda job, engines, prompt, detail, pictures, upright=True, repaint=False: called.append((prompt, pictures))
 agent.stream_chat = lambda job, engines, body: answer
 import base64
 photo = base64.b64encode(PNG).decode()

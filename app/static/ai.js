@@ -125,13 +125,13 @@ function toggleSaves(button) {
     const under = box.getBoundingClientRect().bottom + 10 - $('form').getBoundingClientRect().top;      // 아래에 붙어 있는 입력 칸에 가려지지 않게
     if (under > 0) window.scrollBy({ top: under });
 }
-const modelHtml = m => `${m.files.includes('source.jpg') ? `<div class="model-from"><a href="${fileUrl(m, 'source.jpg')}" target="_blank" rel="noopener"><img src="${fileUrl(m, 'source.jpg')}" alt="3D로 만든 그림" loading="lazy"></a>이 그림으로 만듦${m.made.tilt >= 1 ? ` · ${Math.round(m.made.tilt)}° 기울어진 것을 바로 세움` : ''}</div>` : ''}
+const modelHtml = m => `${m.files.includes('source.jpg') ? `<div class="model-from"><a href="${fileUrl(m, 'source.jpg')}" target="_blank" rel="noopener"><img src="${fileUrl(m, 'source.jpg')}" alt="3D로 만든 그림" loading="lazy"></a>이 그림으로 만듦${m.made.tilt >= 1 ? ` · ${Math.round(m.made.tilt)}° 기울어진 것을 바로 세움` : ''}${m.made.repaint ? ' · 색을 다시 칠함' : m.made.repaint === false ? ' · 색은 다시 칠하지 못함' : ''}</div>` : ''}
     ${m.files.includes('views.jpg') ? `<div class="msg-made"><button type="button" class="model-views" data-turn aria-label="3D 모델 돌려 보기"><img src="${fileUrl(m, 'views.jpg')}" alt="${esc(m.made.prompt.slice(0, 200)) || '3D 모델'}을 앞, 왼쪽, 뒤, 오른쪽에서 본 모습" loading="lazy"><i>앞</i><i>왼쪽</i><i>뒤</i><i>오른쪽</i></button></div>` : ''}
     ${m.made.pieces && m.files.includes('part0.jpg') ? `<div class="part-strip">${['몸', ...m.made.pieces].map((name, i) => `<figure><img src="${fileUrl(m, `part${i}.jpg`)}" alt="" loading="lazy"><figcaption>${esc(name)}</figcaption></figure>`).join('')}</div>` : ''}
     <div class="msg-acts"><button type="button" class="ai-act is-main" data-turn>돌려 보기</button>${modelActs(m)}</div>${modelSaves(m)}`;
 // 3D 부품 나누기: AI가 찾아 그린 부품을 확인하고 고르는 카드. 고른 것은 그대로 두고 다시 그리면 새 카드가 아래에 생김
 const PLACES = { back: '등', waist_left: '허리 왼쪽', waist_right: '허리 오른쪽', waist_front: '허리 앞', right_hand: '오른손', left_hand: '왼손', head: '머리' };
-const buildMinutes = (m, count) => Math.round((m.made.detail === 'fast' ? 3.5 : 4.5) + 1.3 * count);
+const buildMinutes = (m, count) => Math.round((m.made.detail === 'fast' ? 3.5 : 4.5) + 1.3 * count + (m.made.repaint ? count + 1 : 0));
 const partsHtml = m => {
     const found = m.made.parts;
     return `<div class="part-pick"><b>${found.length ? '따로 만들 부품을 확인해 주세요' : '따로 만들 부품을 찾지 못했어요'}</b>
@@ -269,6 +269,7 @@ function showComposer() {
     $('shape-box').hidden = !['image', 'video'].includes(mode) || !!photos.length;
     $('detail-box').hidden = mode !== 'model';
     $('detail-box').classList.toggle('is-split', $('split').checked);      // 나눠 만들면 적힌 시간이 맞지 않아 숨김 (시간은 부품을 확인할 때)
+    document.querySelectorAll('[data-detail] [data-time]').forEach(x => { x.textContent = Number(x.dataset.time) + ($('repaint').checked ? 2 : 0); });
     $('dots-box').hidden = mode !== 'dots';
     // 3D는 붙인 사진 그대로 만듦: 적던 글은 두었다가 사진을 빼거나 다른 것을 고르면 다시 보임
     $('text').hidden = mode === 'model' && !!photos.length;
@@ -308,6 +309,7 @@ $('detail-box').addEventListener('click', e => {
     document.querySelectorAll('[data-detail]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
 });
 $('split').addEventListener('change', showComposer);
+$('repaint').addEventListener('change', showComposer);
 $('dots-box').addEventListener('click', e => {
     const b = e.target.closest('[data-what]');
     if (!b) return;
@@ -467,7 +469,7 @@ $('model-acts').addEventListener('click', e => {
     $('model').close();
     makeAgain(m, b);
 });
-// 같은 그림으로(나눠 만든 것은 같은 부품으로) 새로 만듦 (무작위 값이 달라 모양이 조금씩 다르게 나옴). 바로 세우기는 처음이나 지금 껐으면 끔
+// 같은 그림으로(나눠 만든 것은 같은 부품으로) 새로 만듦 (무작위 값이 달라 모양이 조금씩 다르게 나옴). 바로 세우기는 처음이나 지금 껐으면 끄고, 색 다시 칠하기는 처음이나 지금 켰으면 켬
 async function makeAgain(m, button) {
     if (sending) return;
     if (m.made.pieces) {
@@ -485,7 +487,7 @@ async function makeAgain(m, button) {
         const blob = await res.blob();
         const picture = await new Promise((done, bad) => { const r = new FileReader(); r.onload = () => done(r.result.split(',')[1]); r.onerror = bad; r.readAsDataURL(blob); });
         await openThread((await request({ action: 'send', mode: 'model', text: '', thread_id: current ? current.id : null, pictures: [picture], detail: m.made.detail,
-                                            upright: m.made.upright !== false && $('upright').checked })).thread_id);
+                                            upright: m.made.upright !== false && $('upright').checked, repaint: 'repaint' in m.made || $('repaint').checked })).thread_id);
         loadStatus();
     } catch (e) { fail(e); }
     sending = button.disabled = false;
@@ -512,7 +514,7 @@ $('form').addEventListener('submit', async e => {
     try {
         const got = await request({ action: 'send', ...making, text, thread_id: current ? current.id : null, pictures: photos.map(p => p.split(',')[1]),
                                     docs: mode === 'chat' ? docs.map(d => d.id) : [],
-                                    shape: ['image', 'video'].includes(mode) ? $('shape').value : null, detail: mode === 'model' ? detail : null, upright: $('upright').checked });
+                                    shape: ['image', 'video'].includes(mode) ? $('shape').value : null, detail: mode === 'model' ? detail : null, upright: $('upright').checked, repaint: $('repaint').checked });
         if (!fromPhoto) $('text').value = '';
         $('words').value = '';
         photos = [];
