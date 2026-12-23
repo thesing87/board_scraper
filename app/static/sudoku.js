@@ -549,7 +549,9 @@ setInterval(() => {
     ui.lastTick = now;
 }, 1000);
 // YeYe홈 앱(게임 탭)에서 다른 탭으로 옮기면 화면이 숨기만 해서 visibilitychange가 오지 않음: 앱이 알려 줄 때 멈추고 저장
-if (window.LedgerApp) { document.documentElement.classList.add('in-app'); document.querySelector('.app-back').append($('sizes')); }     // 앱에서는 판 크기를 '‹ 게임' 줄 오른쪽에 (보드가 안 줄어듦)
+const sizesOnTop = on => { if (on) document.querySelector('.app-back').append($('sizes')); else $('diffs').before($('sizes')); };     // 앱과 전체화면에서는 판 크기를 '‹ 게임' 줄 오른쪽에 (보드가 안 줄어듦)
+if (window.LedgerApp) { document.documentElement.classList.add('in-app'); sizesOnTop(true); }
+window.addEventListener('game-full', e => sizesOnTop(e.detail));     // 브라우저 전체화면 (game-full.js)
 window.appTabHidden = () => { if (game && game.status === 'playing') { setPaused(true); save(); } };
 document.addEventListener('visibilitychange', () => {
     if (document.hidden && game && game.status === 'playing') { setPaused(true); save(); }

@@ -9,12 +9,13 @@ a { color: inherit; text-decoration: none; }
 .site-top .back-link { display: flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 8px; color: var(--muted); }
 .site-top p { margin: 0; font-size: 16px; font-weight: 700; color: var(--text); }
 .in-app .site-top, .playing .site-top { display: none !important; }
+.in-app body { background: #000; }     /* 전체화면으로 눕힌 휴대폰: 카메라 구멍 옆 띠 */
 
 .stage {
     --bk-line: #131936; --bk-ink: #fff8e6; --bk-dim: #c3cdf2; --bk-navy: #1f2a5e; --bk-navy2: #2c3a7c; --bk-navy3: #3f52a6; --bk-gold: #ffb21a; --bk-gold2: #ffd84a;
     --bk-page: #fff3d8; --bk-page2: #ffe3b0; --bk-edge: #e9b873; --bk-word: #3a2318; --bk-hide: #7a4526; --bk-hide2: #5d3219;
     --bk-top: env(safe-area-inset-top, 0px); --bk-low: env(safe-area-inset-bottom, 0px);
-    position: fixed; inset: 0; overflow: hidden; container-type: size; background: #16261c; color: var(--bk-ink); color-scheme: dark;
+    position: fixed; inset: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); overflow: hidden; container-type: size; background: #16261c; color: var(--bk-ink); color-scheme: dark;
     font: 400 16px/1.45 "Bag Jua", var(--font); word-break: keep-all; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .stage :is(h1, h2, h3, p, ol, ul, dl, dt, dd) { margin: 0; padding: 0; font-weight: 400; }
@@ -86,7 +87,9 @@ a { color: inherit; text-decoration: none; }
 /* ───────── 마을 ───────── */
 #town { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
 .play #town { display: none; }
-#town button { pointer-events: auto; }
+#town :is(button, a) { pointer-events: auto; }
+.to-list { display: none; width: max-content; min-height: 36px; margin-bottom: 6px; padding: 0 12px; align-items: center; border-radius: 10px; background: rgba(19, 25, 54, .84); font: 700 14px/1 var(--font); }     /* 앱·전체화면에서 게임 목록으로 */
+.in-app .to-list { display: flex; }
 .name { padding: calc(var(--bk-top) + var(--nav, 0px) + 10px) 16px 0; text-align: center; }
 .name h1 { position: relative; display: inline-block; font-size: 58px; line-height: 1.1; letter-spacing: .01em; color: #a3400c; -webkit-text-stroke: 14px var(--bk-line); paint-order: stroke fill; }      /* 남색 테두리 위에 밤색 두께, 그 위에 금빛 얼굴 */
 .name h1::after { content: attr(data-t); position: absolute; left: 0; top: -4px; background: linear-gradient(#fff3a6 8%, #ffd23e 46%, #ff9d1c 52%, #ffb93a 92%); background-clip: text; -webkit-background-clip: text; color: transparent; -webkit-text-stroke: 0; }

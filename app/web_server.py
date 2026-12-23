@@ -226,6 +226,7 @@ STATIC_FILES = {
     '/games/': ('games.html', 'text/html; charset=utf-8'),
     '/games.js': ('games.js', 'application/javascript; charset=utf-8'),
     '/games.css': ('games.css', 'text/css; charset=utf-8'),
+    '/game-full.js': ('game-full.js', 'application/javascript; charset=utf-8'),
     '/games/sudoku/': ('sudoku.html', 'text/html; charset=utf-8'),
     '/sudoku.js': ('sudoku.js', 'application/javascript; charset=utf-8'),
     '/sudoku-engine.js': ('sudoku-engine.js', 'application/javascript; charset=utf-8'),

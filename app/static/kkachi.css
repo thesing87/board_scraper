@@ -6,10 +6,11 @@ html.theme-dark body { background: #1d3266; }
 a { color: inherit; text-decoration: none; }
 .site-top .back-link { display: flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 8px; color: var(--muted); }
 .in-app .site-top, .playing .site-top { display: none !important; }
+html.in-app body { background: #000; }     /* 전체화면으로 눕힌 휴대폰: 카메라 구멍 옆 띠 */
 
 .stage {
     --kk-ink: #14305c; --kk-dim: #4a6488; --kk-paper: #fff; --kk-soft: #eaf4fb; --kk-line: #c7deee; --kk-red: #d5362a; --kk-red2: #b3261b; --kk-out: #14305c; --kk-me: #c22f24; --kk-veil: rgba(20, 48, 92, .5);
-    position: fixed; inset: 0; overflow: hidden; container-type: size; color: var(--kk-ink); color-scheme: light;
+    position: fixed; inset: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); overflow: hidden; container-type: size; color: var(--kk-ink); color-scheme: light;
     line-height: 1.6; word-break: keep-all; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .theme-dark .stage { --kk-ink: #eef3ff; --kk-dim: #aebfe2; --kk-paper: #1c2a52; --kk-soft: #26376a; --kk-line: #3a4d86; --kk-red: #cf4334; --kk-red2: #a63226; --kk-out: #0a1230; --kk-me: #ff9a8a; --kk-veil: rgba(8, 14, 36, .62); color-scheme: dark; }
@@ -62,6 +63,8 @@ a { color: inherit; text-decoration: none; }
 /* ───────── 덮는 화면 ───────── */
 #ov { position: absolute; inset: var(--kk-head, 0px) 0 0; display: none; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 #ov:is(.home, .pause, .ask, .over) { display: flex; }
+:is(.in-app, .playing) #ov:not(.home) { padding-top: env(safe-area-inset-top, 0px); }     /* 카메라 구멍 아래로. 위쪽 바가 있으면 바가 비킴 */
+.in-app #title { margin-top: env(safe-area-inset-top, 0px); }
 /* 처음 화면: 위에 제목, 가운데는 뒤의 병이 보이는 자리, 아래에 판 */
 #ov.home { flex-direction: column; justify-content: space-between; pointer-events: none; }
 #ov.home :is(button, a, #panel) { pointer-events: auto; }

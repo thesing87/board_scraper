@@ -68,6 +68,7 @@ import java.io.File;
  * (창이 열렸거나 안쪽 스크롤 칸이 내려가 있으면 하지 않음). 1.30~1.49의 좌우로 밀어 탭 넘기기는 1.50에서 뺌
  * 1.61부터: 로그인해야 여는 화면(게임 등)이 사이트 로그인 창(/board/?next=탭 페이지)으로 보내면 막지 않고 그 탭 안에서 엶 (loginFor).
  * 로그인하면 로그인 창이 원래 화면으로 돌려보냄
+ * 1.73부터: 게임 탭에서 게임을 여는 동안 전체화면 (applyFull). 게임 목록·다른 탭으로 가면 원래대로
  * 1.71부터: 앱 아이콘을 길게 누르면 '노래 녹음 시작' (SongShortcut) → 노래 탭을 열고 바로 녹음
  */
 public class MainActivity extends Activity implements Updater.Host {
@@ -1223,6 +1224,7 @@ public class MainActivity extends Activity implements Updater.Host {
     /** 할 일 한 줄: 알림 읽기 권한 → 페이지를 못 엶 → 알림 권한(금액 인식 알림) → 새 버전 설치 허용 → 앱 연결 순서로 하나만 */
     private void showBanner() {
         if (banner == null) return;
+        applyFull();
         String text = null;
         View.OnClickListener go = null;
         if (store.site().isEmpty()) {
@@ -1250,7 +1252,76 @@ public class MainActivity extends Activity implements Updater.Host {
         }
         banner.setText(text == null ? "" : text);
         banner.setOnClickListener(go);
-        banner.setVisibility(text == null ? View.GONE : View.VISIBLE);
+        banner.setVisibility(text == null || full ? View.GONE : View.VISIBLE);
+    }
+
+    // ==========================================
+    // 게임 전체화면 (1.73부터): 게임 탭에서 게임 하나(/games/seogo/ 등)를 여는 동안 상태 표시줄·탭 줄·안내 줄·아래 단추 줄을 숨김.
+    // 화면 가장자리를 밀면 상태 표시줄과 단추가 잠깐 나왔다 숨음. 카메라 구멍 옆까지 쓰고, 구멍은 페이지가 비킴 (env(safe-area-inset-…))
+    // ==========================================
+    private boolean gamePage;   // 게임 탭이 게임 하나를 보고 있음 (게임 목록·로그인 창이 아님)
+    private boolean full;       // 지금 전체화면
+
+    private boolean isGame(String url) {
+        Uri u = Uri.parse(url == null ? "" : url);
+        String path = u.getPath() == null ? "" : u.getPath(), list = PATHS[TAB_GAME];
+        return sameSite(u) && path.startsWith(list) && path.length() > list.length();
+    }
+
+    private void applyFull() {
+        // 화면을 나눠 쓰는 중에는 안드로이드가 상태 표시줄을 숨겨 주지 않으므로 그대로 둠
+        boolean on = tab == TAB_GAME && gamePage && !loadFailed && !isInMultiWindowMode();
+        if (on == full) return;
+        full = on;
+        if (on) {
+            closeMore();
+            progress.setVisibility(View.GONE);
+            banner.setVisibility(View.GONE);
+        }
+        bar.setVisibility(on ? View.GONE : View.VISIBLE);
+        barLine.setVisibility(on ? View.GONE : View.VISIBLE);
+        android.view.Window w = getWindow();
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams p = w.getAttributes();
+            p.layoutInDisplayCutoutMode = on ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+            w.setAttributes(p);
+        }
+        hideSystemBars();
+    }
+
+    /** 상태 표시줄과 아래 단추 줄을 full에 맞게 숨기거나 보임 */
+    private void hideSystemBars() {
+        View decor = getWindow().getDecorView();
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(!full);   // 숨기는 동안에는 구멍 옆까지 페이지가 그림
+            android.view.WindowInsetsController wic = decor.getWindowInsetsController();
+            if (wic == null) return;
+            if (full) {
+                wic.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                wic.hide(android.view.WindowInsets.Type.systemBars());
+            } else {
+                wic.show(android.view.WindowInsets.Type.systemBars());
+            }
+        } else {
+            int hide = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+            int f = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(full ? f | hide : f & ~hide);
+        }
+    }
+
+    /** 다른 창(업데이트 확인·알림 등)을 닫고 돌아오면 다시 숨김 */
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has && full) hideSystemBars();
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean on, android.content.res.Configuration c) {
+        super.onMultiWindowModeChanged(on, c);
+        showBanner();   // applyFull도 함께
     }
 
     // ==========================================
@@ -1342,6 +1413,10 @@ public class MainActivity extends Activity implements Updater.Host {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             pageOrigin = Store.origin(url);
+            if (view == webs[TAB_GAME]) {
+                gamePage = isGame(url);
+                applyFull();
+            }
         }
 
         @Override
@@ -1368,6 +1443,7 @@ public class MainActivity extends Activity implements Updater.Host {
             if (!req.isForMainFrame()) return;
             // 못 연 탭은 다음에 그 탭을 볼 때 다시 엶 (앱을 켤 때 인터넷이 잠깐 끊겼던 경우 등)
             for (int k = 0; k < PATHS.length; k++) if (webs[k] == view) loaded[k] = "";
+            if (view == webs[TAB_GAME]) gamePage = false;
             if (view == web) {
                 stopRefresh();
                 loadFailed = true;
@@ -1381,7 +1457,7 @@ public class MainActivity extends Activity implements Updater.Host {
         public void onProgressChanged(WebView view, int p) {
             if (view != web) return;
             progress.setProgress(p);
-            progress.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
+            progress.setVisibility(p < 100 && !full ? View.VISIBLE : View.GONE);   // 게임에서는 화면 크기가 바뀌지 않게
         }
 
         /** 노래 '음정 연습'(페이지의 getUserMedia): 우리 사이트가 마이크만 달라고 할 때만 허락.

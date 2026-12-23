@@ -25,7 +25,7 @@ mom = accounts.user_for_token(common.member_login(login_id='mama1', features=['y
 games.finish(mom, 'run-mom-1', {'secs': 400, 'kills': 2000, 'level': 25, 'bosses': 2, 'win': False, 'gold': 100, 'ranked': True})     # 12,250점
 
 o = Options()
-for a in ['--headless=new', '--window-size=390,844', '--mute-audio']:
+for a in ['--headless=new', '--window-size=390,844', '--mute-audio', '--screen-info={1600x1200}']:     # 가상 화면(기본 800×600)이 작으면 전체화면(game-full.js)이 됐을 때 그 아래를 누른 것이 창 밖으로 처리됨
     o.add_argument(a)
 o.set_capability('goog:loggingPrefs', {'browser': 'ALL'})
 d = Chrome(options=o)

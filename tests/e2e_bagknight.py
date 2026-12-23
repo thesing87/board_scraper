@@ -27,7 +27,7 @@ mom = person('mama1')
 bagknight.finish(mom, 'run-mom-1', ended(6))
 
 o = Options()
-for a in ['--headless=new', '--window-size=390,844', '--mute-audio']:
+for a in ['--headless=new', '--window-size=390,844', '--mute-audio', '--screen-info={1600x1200}']:     # 가상 화면(기본 800×600)이 작으면 전체화면(game-full.js)이 됐을 때 그 아래를 누른 것이 창 밖으로 처리됨
     o.add_argument(a)
 o.set_capability('goog:loggingPrefs', {'browser': 'ALL'})
 d = Chrome(options=o)

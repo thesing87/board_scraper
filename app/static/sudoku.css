@@ -34,7 +34,8 @@ body {
 }
 /* 나무 책상. 위쪽 바에 가리는 만큼 내려서 깖 */
 body::before { content: ''; position: absolute; z-index: -1; inset: 86px 0 0; background: linear-gradient(var(--desk-dim), var(--desk-dim)), var(--desk-pic) center top / cover no-repeat; }
-.in-app body::before { inset: 44px 0 0; }
+.in-app body::before { inset: calc(env(safe-area-inset-top, 0px) + 44px) 0 0; }
+.in-app body { padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }     /* 전체화면으로 눕힌 휴대폰의 카메라 구멍 */
 @media (min-aspect-ratio: 1/1) { :root { --desk-pic: url("/sudoku/desk-w.webp?v=1"); } }
 button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .site-top .back-link { display: flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 8px; color: var(--muted); }
@@ -42,7 +43,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 /* YeYe홈 앱 안(게임 탭): 사이트 제목 줄·바로가기는 숨기고 '‹ 게임' 한 줄 */
 .app-back { display: none; }
 .in-app .site-top { display: none !important; }
-.in-app .app-back { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.in-app .app-back { display: flex; align-items: center; gap: 10px; height: calc(env(safe-area-inset-top, 0px) + 44px); padding: env(safe-area-inset-top, 0px) 12px 0; background: var(--surface); border-bottom: 1px solid var(--border); }
 .app-back-btn { height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink-soft); font-size: 13px; text-decoration: none; display: flex; align-items: center; }
 .app-back b { font-size: 15px; }
 
@@ -193,7 +194,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
     .sd-status { gap: 8px; }
     .icon-btn { width: 34px; height: 34px; }
     .sd-play { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-    .paper { padding: 6px; border-radius: 12px; width: min(100%, calc(100svh - 360px)); max-width: var(--board); min-width: 280px; }
+    .paper { padding: 6px; border-radius: 12px; width: min(100%, calc(100svh - 360px - env(safe-area-inset-top, 0px))); max-width: var(--board); min-width: 280px; }
     .paused { inset: 6px; }
     .sd-side { gap: 10px; width: 100%; max-width: 560px; justify-self: center; }
     .tool svg { width: 20px; height: 20px; padding: 8px; }
