@@ -281,9 +281,9 @@ def look():
                 over, low = js("""const main = ov.querySelector('.btn.main, .card'), r = main && main.getBoundingClientRect();
                     return [Math.max(document.documentElement.scrollWidth - innerWidth, ov.scrollWidth - ov.clientWidth), r ? Math.round(r.bottom - innerHeight) : 0]""")
                 assert over <= 0 and low <= 0, (w, h, query, name, over, low)
-                if name == 'home':      # 뒤에서 도는 판의 주인공이 제목과 단추 사이에 보임
-                    gap = js("const at = s => ov.querySelector(s).getBoundingClientRect(); return (at('.title').bottom + at('.go').top) / 2 - (.5 - view.lift / view.h) * stage.clientHeight")
-                    assert abs(gap) < 2, (w, h, query, gap)
+                if name == 'home' and h > 480:      # 주인공과 책벌레 그림이 제목과 단추 사이에 보임 (눕힌 화면은 배경만)
+                    top, tall, under = js("const at = s => ov.querySelector(s).getBoundingClientRect(), c = at('.cast'); return [c.top - at('.title').bottom, c.height, at('.go').top - c.bottom]")
+                    assert top > -2 and tall > 60 and under > -2, (w, h, query, top, tall, under)
     step('화면 크기')
 
     # ---- PC: 방향키·W A S D, Esc·P로 멈춤, 숫자로 고르기, R로 다시 뽑기, 창을 벗어나면 멈춤

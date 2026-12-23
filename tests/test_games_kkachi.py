@@ -125,9 +125,19 @@ assert f'const PUNCH = {kkachi.PUNCH};' in sim and f'const extra = n => {kkachi.
 assert f'const W = {kkachi.WIDE}, H = {kkachi.DEEP},' in sim
 
 # 화면에 쓰는 파일이 모두 열림. 한 번도 못 합친 0점 병은 선반에 오르지 않음
-for path in ('/kkachi.js', '/kkachi-sim.js', '/kkachi-art.js', '/kkachi-draw.js', '/kkachi.css', '/kkachi.svg'):
+for path in ('/kkachi.js', '/kkachi-sim.js', '/kkachi-atlas.js', '/kkachi-art.js', '/kkachi-draw.js', '/kkachi.css'):
     with urllib.request.urlopen(f'http://127.0.0.1:{port}{path}') as res:
         assert res.status == 200 and len(res.read()) > 1000, path
+# 그림(과일·까치 한 장, 네 철의 낮밤을 세로·가로로, 목록 카드와 아이콘)이 모두 열리고 오래 보관하게 줌. 폴더 밖은 열리지 않음
+for name in ('sheet', 'card', 'icon', *(f'{s}{w}{n}' for s in ('spring', 'summer', 'autumn', 'winter') for w in ('', '-w') for n in ('', '-night'))):
+    with urllib.request.urlopen(f'http://127.0.0.1:{port}/kkachi/{name}.webp?v=1') as res:
+        assert res.status == 200 and res.headers['Content-Type'] == 'image/webp' and 'max-age=2592000' in res.headers['Cache-Control'], name
+for path in ('/kkachi/nope.webp', '/kkachi/../kkachi.js', '/kkachi/%2e%2e/kkachi.js', '/kkachi/sheet.py'):
+    try:
+        status = urllib.request.urlopen(f'http://127.0.0.1:{port}{path}').status
+    except urllib.error.HTTPError as e:
+        status = e.code
+    assert status == 404, (path, status)
 call(dad_key, {'action': 'finish', 'run': 'run-dad03', 'result': {'drops': 3}})
 assert [r['name'] for r in call(mom_key)[1]['week']['rows']] == ['엄마']
 

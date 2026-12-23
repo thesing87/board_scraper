@@ -226,14 +226,13 @@ STATIC_FILES = {
     '/seogo-pen.js': ('seogo-pen.js', 'application/javascript; charset=utf-8'),
     '/seogo-draw.js': ('seogo-draw.js', 'application/javascript; charset=utf-8'),
     '/seogo.css': ('seogo.css', 'text/css; charset=utf-8'),
-    '/seogo.svg': ('seogo.svg', 'image/svg+xml; charset=utf-8'),
     '/games/kkachi/': ('kkachi.html', 'text/html; charset=utf-8'),
     '/kkachi.js': ('kkachi.js', 'application/javascript; charset=utf-8'),
     '/kkachi-sim.js': ('kkachi-sim.js', 'application/javascript; charset=utf-8'),
+    '/kkachi-atlas.js': ('kkachi-atlas.js', 'application/javascript; charset=utf-8'),
     '/kkachi-art.js': ('kkachi-art.js', 'application/javascript; charset=utf-8'),
     '/kkachi-draw.js': ('kkachi-draw.js', 'application/javascript; charset=utf-8'),
     '/kkachi.css': ('kkachi.css', 'text/css; charset=utf-8'),
-    '/kkachi.svg': ('kkachi.svg', 'image/svg+xml; charset=utf-8'),
     '/games/bagknight/': ('bagknight.html', 'text/html; charset=utf-8'),
     '/bagknight.css': ('bagknight.css', 'text/css; charset=utf-8'),
     **{f'/{name}.js': (f'{name}.js', 'application/javascript; charset=utf-8')
@@ -829,8 +828,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._serve_vendor(pure_path)
             elif self.AVATAR_RE.fullmatch(pure_path):
                 self._serve_avatar(self.AVATAR_RE.fullmatch(pure_path))
-            elif self.BAGKNIGHT_RE.fullmatch(pure_path):
-                self._serve_bagknight(self.BAGKNIGHT_RE.fullmatch(pure_path))
+            elif self.GAME_ART_RE.fullmatch(pure_path):
+                self._serve_game_art(self.GAME_ART_RE.fullmatch(pure_path))
             elif pure_path in ('/index.html/board', '/index.html/board/'):
                 # DDNS_URL에 index.html이 붙어 있을 때 보낸 예전 알림 링크 (#post-ID는 브라우저가 그대로 넘겨 줌)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/board/'})
@@ -1096,18 +1095,18 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_body(200, content, 'model/gltf-binary' if match.group(2) == 'glb' else 'image/png',
                         cache_control='public, max-age=2592000')
 
-    # 게임 '배낭 기사'의 그림과 글꼴 (app/static/bagknight/). 화면이 주소에 판 번호(?v=)를 붙이니 오래 보관
-    BAGKNIGHT_RE = re.compile(r'/bagknight/([a-z0-9-]{1,40})\.(webp|woff2)')
+    # 게임의 그림과 글꼴 (app/static/게임이름/). 화면이 주소에 판 번호(?v=)를 붙이니 오래 보관
+    GAME_ART_RE = re.compile(r'/(sudoku|seogo|kkachi|bagknight)/([a-z0-9-]{1,40})\.(webp|woff2)')
 
-    def _serve_bagknight(self, match):
-        path = os.path.join(STATIC_DIR, 'bagknight', f'{match.group(1)}.{match.group(2)}')
+    def _serve_game_art(self, match):
+        path = os.path.join(STATIC_DIR, match.group(1), f'{match.group(2)}.{match.group(3)}')
         if not os.path.isfile(path):
             self.send_response(404)
             self.end_headers()
             return
         with open(path, 'rb') as f:
             content = f.read()
-        self._send_body(200, content, 'image/webp' if match.group(2) == 'webp' else 'font/woff2',
+        self._send_body(200, content, 'image/webp' if match.group(3) == 'webp' else 'font/woff2',
                         cache_control='public, max-age=2592000')
 
     def _interior_live(self, user, query):

@@ -1,5 +1,28 @@
-// 서고의 밤: 그리기. 규칙(seogo-sim.js)의 지금 모습을 붓(seogo-pen.js)으로 그림. 그림은 처음에 한 번 구워 큰 한 장(ATLAS)에 모아 두고 잘라 씀
+// 서고의 밤: 그리기. 규칙(seogo-sim.js)의 지금 모습을 붓(seogo-pen.js)으로 그림.
+// 받은 그림(seogo/sheet.webp, 자리는 seogo-art.js)은 화면 배율에 맞게 한 번만 구워 큰 한 장(ATLAS)에 모아 두고 잘라 씀
 'use strict';
+
+const OUT = '#1c1226', CREAM = '#fff3da', SEAL = '#e5483f';
+/* 길(path)을 칠함 · 선을 그음 · 타원 */
+const fill = (c, d, f) => { c.fillStyle = f; c.fill(new Path2D(d)); };
+const line = (c, d, s, w) => { c.strokeStyle = s; c.lineWidth = w; c.lineCap = c.lineJoin = 'round'; c.stroke(new Path2D(d)); };
+const oval = (c, x, y, a, b, f, r = 0) => { c.fillStyle = f; c.beginPath(); c.ellipse(x, y, a, b, r, 0, TAU); c.fill(); };
+
+/* ───────── 그림 받기 ───────── */
+const picture = k => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = `/seogo/${k}.webp?v=${ART_V}`; });
+let SHEET = null, BOARDS = null;     // 그림 묶음, 마룻바닥
+const loaded = Promise.all([picture('sheet'), picture('floor')]).then(([a, b]) => { SHEET = a; BOARDS = b; });
+/* 글쇠에 새길 글자 */
+[...'ㄱㄴㄷㄹㅁㅂㅅㅎ'].forEach((t, i) => { ART['type' + i] = { ...ART.key, t }; });
+/* 그림 한 장면을 가운데가 (0,0)이 되게 찍음 */
+function stick(c, k, f = 0) {
+    const { w, h, at, t } = ART[k];
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(SHEET, ...at[f], -w / 2, -h / 2, w, h);
+    if (!t) return;
+    c.fillStyle = '#4b2a7c'; c.font = '700 12px "Noto Sans KR","Malgun Gothic",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(t, 0, -1.6);
+}
 
 const app = $('app'), stage = $('stage');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -13,54 +36,33 @@ const sheet = (w, h) => {
     return v;
 };
 const free = (...list) => { for (const v of list) v.width = v.height = 0; };     // 다 쓴 캔버스는 기다리지 않고 바로 돌려줌
-/* 움직이는 그림의 장면 수. 모두 오른쪽을 봄 (왼쪽은 뒤집어 찍음) */
-const FRAMES = { hero: 3, worm: 2, bat: 2, ink: 2, crane: 2, mimic: 2, scribe: 2, ember: 2, ghost: 2, golem: 2, queen: 2, candle: 2, boss: 2, cat: 2, tiger: 2 };
-const PETS = new Set(['cat', 'tiger']);     // 맞지 않으므로 하얗게 번쩍이는 그림이 없어도 됨
 /* 화면 글자 옆에만 쓰는 그림 (게임판에는 나오지 않음) */
-const ONLY_ICON = new Set(['coffee', 'mark', 'glass', 'shoes', 'coat', 'clip', 'sand', 'pencil', 'wax', 'milk', 'bag', 'lampI', 'penE', 'moonE', 'sealE', 'pressE', 'swampE', 'compassE']);
+const ONLY_ICON = new Set(['rug', 'key', 'coffee', 'mark', 'glass', 'shoes', 'coat', 'clip', 'sand', 'pencil', 'wax', 'milk', 'bag', 'lampI', 'penE', 'moonE', 'sealE', 'pressE', 'swampE', 'compassE']);
 
 /* 그림 하나를 배율 s로 구움 → { r 그림, rh 맞아서 하얘진 것 } */
 function bake(k, f, s, hot) {
-    const [w, h, d, o = 1.6, shadow = 0] = ART[k], W = (w + 10) * s, H = (h + 10) * s;
-    const raw = sheet(W, H), c = raw.getContext('2d');
-    c.translate(raw.width / 2, raw.height / 2);
+    const { w, h, foot, wide } = ART[k], W = (w + 4) * s, H = (h + 4 + (foot ? wide * .16 : 0)) * s, out = { r: sheet(W, H) };
+    const c = out.r.getContext('2d');
+    c.translate(out.r.width / 2, out.r.height / 2);
     c.scale(s, s);
-    d(c, f);
-    const tint = color => {
-        const v = sheet(W, H), x = v.getContext('2d');
-        x.drawImage(raw, 0, 0);
-        x.globalCompositeOperation = 'source-in';
-        x.fillStyle = color;
-        x.fillRect(0, 0, v.width, v.height);
-        return v;
-    };
-    const dark = tint(OUT), r = sheet(W, H), y = r.getContext('2d');
-    if (shadow) {
-        y.fillStyle = 'rgba(12,6,20,.4)';
-        y.beginPath();
-        y.ellipse(r.width / 2, r.height / 2 + shadow * s, w * .34 * s, w * .12 * s, 0, 0, TAU);
-        y.fill();
-    }
-    for (let i = 0; i < 12; i++) y.drawImage(dark, Math.cos(i * TAU / 12) * o * s, Math.sin(i * TAU / 12) * o * s);     // 테두리: 둘레로 조금씩 밀어 찍음
-    const out = { r };
+    if (foot) oval(c, 0, foot, wide * .36, wide * .12, 'rgba(12,6,20,.42)');     // 발밑 그림자
+    stick(c, k, f);
     if (hot) {
-        const white = tint('#ffffff');
         out.rh = sheet(W, H);
         const z = out.rh.getContext('2d');
-        z.drawImage(r, 0, 0);
-        z.drawImage(white, 0, 0);
-        free(white);
+        z.drawImage(out.r, 0, 0);
+        z.globalCompositeOperation = 'source-atop';
+        z.fillStyle = `rgba(255,255,255,${hot})`;
+        z.fillRect(0, 0, W, H);
     }
-    y.drawImage(raw, 0, 0);
-    free(raw, dark);
     return out;
 }
 /* 단추와 카드에 쓰는 작은 그림 (data 주소). 납작한 그림은 비스듬히 놓아 칸을 채움 */
-const TILT = { quill: [-.78, 1.2], plane: [-.55, 1.12], paperDragon: [-.5, 1.1], ruler: [-.7, 1.22], pencil: [-.78, 1.2], queen: [0, 1.05] };
+const TILT = { quill: [-.78, 1.24], plane: [-.55, 1.12], paperDragon: [-.35, 1.1], ruler: [-.7, 1.26], pencil: [-.78, 1.24] };
 const icons = {};
 function icon(k) {
     if (icons[k]) return icons[k];
-    const [w, h] = ART[k], [turn, zoom] = TILT[k] || [0, 1], im = bake(k, 0, 96 * zoom / Math.max(w, h)).r;
+    const { w, h } = ART[k], [turn, zoom] = TILT[k] || [0, 1], im = bake(k, 0, 96 * zoom / Math.max(w, h)).r;
     let v = im;
     if (turn) {
         v = sheet(116, 116);
@@ -74,14 +76,7 @@ function icon(k) {
 
 /* 바닥에 깔린 것: 양탄자 · 창으로 든 달빛 · 흩어진 종이 · 펼친 책 · 먹물 웅덩이 둘 (테두리 없이 구움) */
 const FLOORART = {
-    rug: [250, 170, c => {
-        c.globalAlpha = .82;
-        fill(c, 'M-112 -72H112V72H-112Z', '#6d2f4a');
-        c.strokeStyle = '#a65a63'; c.lineWidth = 5; c.strokeRect(-100, -60, 200, 120);
-        c.strokeStyle = '#87405a'; c.lineWidth = 2; c.strokeRect(-90, -50, 180, 100);
-        fill(c, 'M0 -40L62 0L0 40L-62 0Z', '#87405a'); fill(c, 'M0 -24L36 0L0 24L-36 0Z', '#a65a63'); fill(c, 'M0 -10L15 0L0 10L-15 0Z', '#6d2f4a');
-        for (let i = -68; i <= 68; i += 8) line(c, `M-112 ${i}H-120M112 ${i}H120`, '#a65a63', 1.6);
-    }],
+    rug: [ART.rug.w, ART.rug.h, c => { stick(c, 'rug'); c.globalCompositeOperation = 'source-atop'; c.fillStyle = 'rgba(28,12,40,.42)'; c.fillRect(-200, -200, 400, 400); }],     // 적보다 튀지 않게 가라앉힘
     moon: [270, 230, c => {
         for (let r = 0; r < 3; r++) for (let q = 0; q < 2; q++) {
             const x = -92 + q * 82 + r * 26, y = -96 + r * 64;
@@ -120,26 +115,11 @@ function puddle(c, rim, deep, light) {
 }
 const LAY = ['rug', 'moon', 'papers', 0, 'moon', 'open', 'papers', 0, 'moon', 'rug', 0, 'open'];     // 330칸마다 하나씩, 자리에 따라 정해짐
 const hash = (x, y) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return (h ^ h >>> 16) >>> 0; };
-/* 마룻바닥 한 칸 (이어 붙임) */
+/* 마룻바닥 한 칸 (이어 붙임): 그림의 네 가장자리가 서로 이어짐 */
 function planks(z) {
-    const n = Math.max(48, Math.round(256 * z)), v = sheet(n, n), c = v.getContext('2d');
-    c.scale(n / 256, n / 256);
-    ['#42303f', '#3b2b3a', '#453341', '#382837', '#3f2e3d', '#433240', '#3a2a39', '#3e2d3c'].forEach((color, r) => {
-        const y = r * 32, j = r * 97 % 256, w = 92 + r * 23 % 70;
-        c.fillStyle = color;
-        c.fillRect(0, y, 256, 32);
-        c.fillStyle = 'rgba(255,206,196,.03)';
-        c.fillRect(j, y, w, 32);
-        if (j + w > 256) c.fillRect(0, y, j + w - 256, 32);
-        c.strokeStyle = 'rgba(20,8,24,.2)';
-        c.lineWidth = .9;
-        for (const q of [10, 21]) { c.beginPath(); c.moveTo(0, y + q); c.bezierCurveTo(85, y + q - 4, 170, y + q + 4, 256, y + q); c.stroke(); }
-        c.fillStyle = '#291c2a';
-        c.fillRect(0, y, 256, 1.6);
-        for (const x of [j, (j + w) % 256]) c.fillRect(x, y, 1.6, 32);
-        c.fillStyle = 'rgba(255,220,215,.05)';
-        c.fillRect(0, y + 1.6, 256, 1);
-    });
+    const n = Math.max(64, Math.round(380 * z)), v = sheet(n, n), c = v.getContext('2d');
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(BOARDS, 0, 0, n, n);
     return v;
 }
 
@@ -158,7 +138,7 @@ function bakeAll() {
     SPR = {};
     for (const k in ART) {
         if (ONLY_ICON.has(k)) continue;
-        SPR[k] = Array.from({ length: FRAMES[k] || 1 }, (_, f) => bake(k, f, z, FRAMES[k] && !PETS.has(k)));
+        SPR[k] = ART[k].at.map((_, f) => bake(k, f, z, ART[k].hot));
         for (const s of SPR[k]) for (const side in s) all.push([s, side]);
     }
     DECO = {};
@@ -176,6 +156,12 @@ function bakeAll() {
     }));
     const letters = (c, color, px, t) => { c.font = `800 ${px}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = color; c.fillText(t, 0, 2); };
     PAPER = { seal: panel(110, 110, z, c => { c.strokeStyle = SEAL; c.lineWidth = 6; c.strokeRect(-41, -41, 82, 82); c.lineWidth = 2; c.strokeRect(-34, -34, 68, 68); letters(c, SEAL, 32, '확인'); }) };     // 도장이 찍힌 자국
+    PAPER.night = panel(100, 100, z, c => {     // 등불 둘레는 따뜻하게, 바깥은 어둡게 (바닥에만 덮어 적은 또렷하게 보임)
+        const g = c.createRadialGradient(0, 0, 0, 0, 0, 50);
+        for (const [at, color] of [[0, 'rgba(255,196,104,.2)'], [.2, 'rgba(255,176,92,.1)'], [.38, 'rgba(30,14,44,0)'], [1, 'rgba(12,5,26,.56)']]) g.addColorStop(at, color);
+        c.fillStyle = g;
+        c.fillRect(-50, -50, 100, 100);
+    });
     PAPER.pointer = panel(60, 60, z, c => { oval(c, 0, 0, 17, 17, CREAM); fill(c, 'M26 0L13.6 8.4V-8.4Z', CREAM); });     // 화면 밖의 물건을 가리키는 것
     PAPER.white = panel(4 / z, 4 / z, z, c => { c.fillStyle = '#fff'; c.fillRect(-4, -4, 8, 8); });     // 붓이 도형을 칠할 때 쓰는 흰 점
     DIGIT = [['#ffffff', 12], ['#ffd86e', 17]].map(([color, px]) => Array.from({ length: 10 }, (_, i) => panel(px * .62 + 5, px + 6, z, c => {
@@ -212,7 +198,7 @@ let quality = 1;             // 느린 기기에서는 해상도를 낮춤 (seog
 let full = 0, baked = 0;     // 화질을 낮추지 않았을 때의 배율, 그림을 구운 배율
 function resize(force) {
     const w = stage.clientWidth, h = stage.clientHeight;
-    if (!w || !h) return;
+    if (!w || !h || !SHEET) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1), want = clamp(Math.sqrt(w * h) / 545, .82, 1.7) * dpr;     // 어느 기기에서나 비슷한 넓이가 보이게
     if (force === true || !full || Math.abs(want / full - 1) > .06) {
         full = want;
@@ -253,7 +239,7 @@ function drawFoe(e) {
         hoop(e.x, e.y, BLAST, 2.4, '#ff9650', .4 + p * .5);
     } else if (e.k === 'ghost') { alpha = .86; y += Math.sin(e.ph * .7) * 5; }
     else if (e.b.boss && e.st === 1) { x += Math.sin(e.tm * 70) * 2.4; aim(e, 330, 9, .22 + (.95 - e.tm) * .5); }
-    const s = SPR[e.b.art || e.k][frame];
+    const set = SPR[e.b.art || e.k], s = set[frame % set.length];
     put(hot ? s.rh : s.r, x, y, size * swell * (1 - q) * (e.dir < 0 ? -1 : 1), size * swell * (1 + q), 0, alpha);
     if (e.k === 'golem' && e.hp < e.mh) bar(e.x, e.y + 45, 46, e.hp / e.mh, '#ff5d52', 4);
 }
@@ -280,6 +266,8 @@ function drawFloor(hw, hh) {
         const h = hash(gx, gy), k = LAY[h % 12];
         if (k) put(DECO[k], gx * 330 + 100 + (h >> 5 & 127), gy * 330 + 100 + (h >> 13 & 127));
     }
+    const wide = Math.hypot(hw, hh) * 2.1 / 100;
+    if (!lite) put(PAPER.night, G.x, G.y, wide, wide);
 }
 /* 바닥에 붙은 것: 얼룩 · 웅덩이 · 등불 빛 · 터질 자리 · 조각 · 물건 */
 function drawGround() {
@@ -385,7 +373,7 @@ function draw() {
     let cx = G.x, cy = G.y;
     if (G.shake > .3 && !calm) { cx += rnd(-1, 1) * G.shake * .7; cy += rnd(-1, 1) * G.shake * .7; }
     ox = Math.round((cx - hw) * z) / z;
-    oy = Math.round((cy - hh + (G.bot === 'show' ? view.lift : 0)) * z) / z;
+    oy = Math.round((cy - hh) * z) / z;
     drawFloor(hw, hh);
     drawGround();
     seen.length = 0;

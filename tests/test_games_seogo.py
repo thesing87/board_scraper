@@ -130,6 +130,10 @@ assert 'G.kills * 2 + G.lv * 50 + G.down * 1500 + (win ? 3000 : 0)' in sim and g
 for path in ('/seogo.js', '/seogo-sim.js', '/seogo-art.js', '/seogo-pen.js', '/seogo-draw.js', '/seogo.css'):
     with urllib.request.urlopen(f'http://127.0.0.1:{port}{path}') as r:
         assert r.status == 200 and len(r.read()) > 500, path
+# 그림이 모두 열리고 오래 보관하게 줌 (스도쿠의 책상과 목록 카드도 여기서)
+for path in (*(f'/seogo/{n}.webp' for n in ('sheet', 'floor', 'hall', 'hall-w', 'cast', 'card', 'icon')), *(f'/sudoku/{n}.webp' for n in ('desk', 'desk-w', 'card')), '/bagknight/card.webp'):
+    with urllib.request.urlopen(f'http://127.0.0.1:{port}{path}?v=1') as r:
+        assert r.status == 200 and r.headers['Content-Type'] == 'image/webp' and 'max-age=2592000' in r.headers['Cache-Control'], path
 with _db() as conn, conn:
     accounts._delete(conn, kid)
     assert not conn.execute("SELECT 1 FROM seogo_scores WHERE user_id = ?", (kid,)).fetchone()

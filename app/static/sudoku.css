@@ -2,7 +2,11 @@
 :root {
     --paper: #FBF8F1;
     --paper-2: #F4EEE2;
-    --desk: #EEE7D8;
+    --desk: #DD9A48;
+    --desk-pic: url("/sudoku/desk.webp?v=1");
+    --desk-dim: transparent;
+    --on-desk: #3D2408;        /* 책상 위에 바로 놓인 글자 */
+    --bar: rgba(255,253,248,.94);
     --ink: #2B2B2B;
     --ink-soft: #5E5A52;
     --pen: #1F4E9C;
@@ -26,10 +30,12 @@
 html { -webkit-text-size-adjust: 100%; }
 body {
     margin: 0; color: var(--ink); font-family: var(--sans);
-    background-color: var(--desk);
-    /* 종이 결: 아주 옅은 노이즈 */
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .22 0 0 0 .08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    position: relative; min-height: 100vh; background: var(--desk);
 }
+/* 나무 책상. 위쪽 바에 가리는 만큼 내려서 깖 */
+body::before { content: ''; position: absolute; z-index: -1; inset: 86px 0 0; background: linear-gradient(var(--desk-dim), var(--desk-dim)), var(--desk-pic) center top / cover no-repeat; }
+.in-app body::before { inset: 44px 0 0; }
+@media (min-aspect-ratio: 1/1) { :root { --desk-pic: url("/sudoku/desk-w.webp?v=1"); } }
 button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .site-top .back-link { display: flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 8px; color: var(--muted); }
 
@@ -43,7 +49,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .sd { max-width: 980px; margin: 0 auto; padding: 16px 20px calc(env(safe-area-inset-bottom) + 28px); }
 
 /* 위 줄 */
-.sd-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.sd-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px 10px; flex-wrap: wrap; margin: 0 -8px 14px; padding: 6px 8px; border-radius: 16px; background: var(--bar); box-shadow: 0 4px 14px rgba(60,30,5,.25); }
 .diffs { display: inline-flex; padding: 3px; border-radius: 12px; background: var(--paper-2); border: 1px solid var(--border); }
 .diff-btn { height: 32px; padding: 0 13px; border: 0; border-radius: 9px; background: none; font-size: 13px; font-weight: 600; color: var(--ink-soft); transition: background .2s, color .2s; }
 .diff-btn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
@@ -62,7 +68,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
     /* 보드가 화면 높이 안에 들어오도록 (상단 바·위 줄 높이를 뺀 만큼) */
     position: relative; width: 100%; max-width: min(560px, calc(100svh - 200px)); min-width: 300px; justify-self: center; padding: 12px; border-radius: 16px;
     background: linear-gradient(180deg, #FFFEFA, var(--paper));
-    box-shadow: 0 1px 0 rgba(255,255,255,.8) inset, 0 1px 2px rgba(60,45,20,.12), 0 8px 24px rgba(60,45,20,.12), 0 24px 48px -24px rgba(60,45,20,.25);
+    box-shadow: 0 1px 0 rgba(255,255,255,.8) inset, 0 2px 4px rgba(60,30,5,.3), 0 20px 36px -8px rgba(60,30,5,.55);
 }
 .board {
     display: grid; grid-template-columns: repeat(9, 1fr); aspect-ratio: 1; width: 100%;
@@ -123,14 +129,13 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 
 .sd-side { display: flex; flex-direction: column; gap: 14px; }
 .tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-.tool { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px; border: 0; border-radius: 12px; background: none; color: var(--ink-soft); font-size: 11.5px; font-weight: 600; transition: background .15s, transform .12s; }
-.tool svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; padding: 9px; box-sizing: content-box; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); }
-.tool em { font-style: normal; display: block; font-size: 10.5px; color: var(--muted); font-weight: 500; }
+.tool { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px; border: 0; border-radius: 12px; background: none; color: var(--on-desk); font-size: 11.5px; font-weight: 600; transition: background .15s, transform .12s; }
+.tool svg { color: var(--ink-soft); box-shadow: 0 3px 8px rgba(60,30,5,.28); width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; padding: 9px; box-sizing: content-box; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); }
+.tool em { font-style: normal; display: block; font-size: 10.5px; font-weight: 500; }
 .tool span { text-align: center; line-height: 1.2; }
 .tool:active { transform: scale(.95); }
-.tool[aria-pressed="true"] { color: var(--pen); }
 .tool[aria-pressed="true"] svg { background: var(--pen); border-color: var(--pen); color: #fff; }
-.tool[aria-pressed="true"] em { color: var(--pen); font-weight: 700; }
+.tool[aria-pressed="true"] em { font-weight: 800; }
 .tool:disabled { opacity: .4; cursor: default; }
 
 .pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -145,7 +150,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .pad-btn.is-locked { background: var(--pen); border-color: var(--pen); color: #fff; box-shadow: 0 6px 16px -6px rgba(31,78,156,.6); }
 .pad-btn.is-locked .pad-left { color: rgba(255,255,255,.8); }
 .new-btn { height: 44px; border: 1px solid var(--ink); border-radius: 12px; background: var(--ink); color: var(--paper); font-weight: 700; font-size: 14px; }
-.keys { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--muted); }
+.keys { margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--bar); font-size: 11.5px; line-height: 1.6; color: var(--muted); }
 
 /* 결과 모달 */
 .modal { position: fixed; inset: 0; z-index: 100; background: rgba(40, 32, 20, .35); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 20px; animation: fade .2s ease-out; }
@@ -197,6 +202,8 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 }
 
 /* 다크 모드: 크림색으로 고정된 종이·멈춤 덮개·오답/힌트 칸·결과 창을 어두운 종이 톤으로 (변수는 tokens.css) */
+@media (min-width: 861px) { .tools { --on-desk: var(--ink-soft); padding: 6px; border-radius: 16px; background: var(--bar); box-shadow: 0 4px 14px rgba(60,30,5,.25); } }     /* 옆에 놓인 전등·책과 겹쳐도 읽히게 */
+html.theme-dark { --desk-dim: rgba(12,9,18,.66); --on-desk: #F1E6D6; --bar: rgba(28,30,34,.92); }
 html.theme-dark .paper {
     background: linear-gradient(180deg, #23262C, var(--paper));
     box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 8px 24px rgba(0,0,0,.35), 0 24px 48px -24px rgba(0,0,0,.5);

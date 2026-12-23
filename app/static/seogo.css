@@ -88,7 +88,8 @@ a { color: inherit; text-decoration: none; }
 @media (hover: hover) { .btn:not(:disabled):hover { border-color: var(--sg-paper); } .card:hover { background: var(--sg-plum2); } .card.evo:hover { background: #523c37; } }
 
 /* 처음 화면 */
-.ov.home { background: rgba(18, 11, 26, .46); }
+.ov.home { background: linear-gradient(rgba(18, 9, 30, .5), rgba(18, 9, 30, .1) 34%, rgba(18, 9, 30, .3) 58%, rgba(18, 9, 30, .82)), var(--sg-hall) center / cover no-repeat, var(--sg-night); }
+.cast { min-height: 0; background: var(--sg-cast) center bottom / contain no-repeat; filter: drop-shadow(0 10px 12px rgba(10, 4, 20, .5)); }     /* 처음 화면의 주인공과 적들 */
 .home .box { display: grid; grid-template-rows: auto minmax(96px, 1fr) auto auto; gap: 8px; min-height: 100%; padding-top: 14px; }
 .title { text-align: center; }
 .title svg { display: block; width: min(100%, 340px); height: auto; margin: 0 auto 6px; overflow: visible; }
@@ -197,6 +198,8 @@ a { color: inherit; text-decoration: none; }
 .things span { font-size: 14px; color: var(--sg-dim); }
 .book .btn { margin-top: 22px; }
 
+/* 가로로 긴 화면에는 넓은 서고 그림 */
+@container (min-aspect-ratio: 1/1) { .ov.home { --sg-hall: var(--sg-hall-w); } }
 /* 넓은 화면 */
 @container (min-width: 700px) {
     .slots { grid-template-columns: repeat(5, 31px); }
@@ -211,7 +214,7 @@ a { color: inherit; text-decoration: none; }
     .shop .box, .book .box { width: min(100%, 880px); }
     .powers, .things, .book .combo { grid-template-columns: repeat(2, 1fr); }
     .home .box { width: min(100%, 860px); grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(40px, 1fr) auto; column-gap: 26px; }
-    .title { grid-column: 1 / -1; }
+    .title, .cast { grid-column: 1 / -1; }
     .title svg { width: 400px; }
     .side { grid-row: 3; }
     .go { align-content: end; }
@@ -227,11 +230,18 @@ a { color: inherit; text-decoration: none; }
     .pause .sub { margin: 0 0 8px !important; font-size: 14px; }
     .home .box { grid-template-rows: auto minmax(20px, 1fr) auto auto; }
 }
+@container (max-height: 660px) {
+    .title svg { width: min(100%, 250px); margin-bottom: 2px; }
+    .home .box { grid-template-rows: auto minmax(76px, 1fr) auto auto; }
+    .home .box:has([data-do=resume]) .lead { display: none; }     /* 하던 판이 있으면 소개 글 대신 그림이 보이게 */
+}
 @container (max-height: 480px) {
-    .title svg { width: 260px; margin-bottom: 2px; }
+    .title svg { width: 260px; }
+    .home .box { grid-template-rows: auto minmax(20px, 1fr) auto auto; }
     .lead { font-size: 14px; }
     .lead br { display: none; }
     .toast { top: 70px; bottom: auto; }
+    .cast { visibility: hidden; }
     .level .box { padding: 8px 14px; }
     .card { padding: 9px 10px; gap: 5px; }
     .pic { width: 46px; height: 46px; }

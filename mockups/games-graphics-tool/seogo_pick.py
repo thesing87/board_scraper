@@ -1,0 +1,6 @@
+import json
+P=dict(hero=['hero_1','hero_a_1','hero_b_1'],worm=['worm_1','worm_a_3'],bat=['bat_1','bat_a_3'],ink=['ink_1','ink_1~squash'],crane=['crane_1','crane_a_2'],mimic=['mimic_1','mimic_a_1'],scribe=['scribe_1','scribe_a_1'],ember=['ember_1','ember_a_1'],ghost=['ghost_1','ghost_a_2'],golem=['golem_1','golem_a_3'],queen=['queen_1','queen_1~squash'],candle=['candle_a_3','candle_a_2'],boss=['boss_a_1','boss_a_3'],cat=['cat_1','cat_a_3'],tiger=['tiger_1','tiger_a_3'],rug='rug_2',floor='floor_2',hall='library_1',hall_w='w_library_1',solo=[])
+one=dict(quill=4,drop=4,book=1,tomeE=2,plane=1,stampF=1,paperDragon=4,paperBody=2,blot=1,gem1=2,gem2=2,gem3=1,tea=1,eraser=4,magnet=1,chest=2,coffee=2,mark=1,glass=1,shoes=1,coat=1,clip=2,lampI=1,penE=1,moonE=2,sealE=4,pressE=1,pot=1,ruler=4,leg=1,mail=1,parcel=1,fire=1,sand=1,pencil=1,wax=1,milk=1,coin=1,bag=1,swampE=1,compassE=2,key=1)
+P.update({k:f'i_{k}_{n}' for k,n in one.items()}); P['sealF']='i_sealE_4'
+P['cast']=[['ghost',160,250,150,False],['crane',905,170,130,True],['worm',190,560,150,False],['bat',330,140,110,False],['mimic',800,590,170,True],['ink',975,520,150,True],['hero',560,615,430,False]]
+json.dump(P,open('seogo_pick.json','w'),indent=1)

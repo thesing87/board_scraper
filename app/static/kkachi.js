@@ -259,7 +259,6 @@ function hud() {
     if (was.shakes !== G.shakes) { was.shakes = G.shakes; $('shake').disabled = !G.shakes; $('shakes').textContent = G.shakes; $('shake').setAttribute('aria-label', G.shakes ? `병 흔들기, ${G.shakes}번 남음` : '병 흔들기를 다 썼어요'); }
     if (was.big !== G.big) { was.big = G.big; [...$('order').children].forEach((li, l) => li.classList.toggle('got', l < ODDS.length || l <= G.big)); }
 }
-$('order').innerHTML = FRUIT.map((f, l) => `<li style="--n:${l}" title="${f.n}">${pic(l, 96)}</li>`).join('');
 let hintT = 0;
 function hint(t, sec = 4) {
     $('hint').textContent = t;
@@ -378,7 +377,7 @@ function show(name, html) {
     ov.className = name;
     ov.innerHTML = html;
     ov.scrollTop = 0;
-    app.classList.toggle('playing', name !== 'home');
+    app.classList.toggle('playing', name !== 'home' && name !== 'lost');
     hint('');
     awake(name === 'play');
 }
@@ -455,6 +454,7 @@ function finish() {
 /* ───────── 조작 ───────── */
 const DO = {
     begin, resume, home,
+    reload() { location.reload(); },
     go() { show('play', ''); },
     /* 처음 화면의 새로 시작: 한 번 더 눌러야 */
     anew(b) { if (b.dataset.sure) { giveUp(held); begin(); flush().catch(() => {}); } else { b.dataset.sure = 1; b.innerHTML = '한 번 더 누르면 새로 시작해요<small>담던 병은 지금 점수로 기록에 남겨요</small>'; settle(); } },
@@ -541,7 +541,7 @@ if (window.LedgerApp) document.documentElement.classList.add('in-app');
 window.appTabHidden = leave;
 window.appGesture = () => '';
 window.ledgerBack = () => {
-    if (page === 'home') return false;     // 게임 목록으로
+    if (page === 'home' || page === 'lost' || !page) return false;     // 게임 목록으로
     if (page === 'play') pause();
     else if (page === 'pause') DO.later();
     else if (page === 'ask') paused();
@@ -582,15 +582,24 @@ function theme() {
     const now = document.documentElement.classList.contains('theme-dark');
     if (now === dark) return;
     dark = now;
-    if (back) back = scene(want || view);
+    repaint();
 }
+const repaint = () => { if (back) back = scene(want || view); };     // 낮밤이 바뀌거나 풍경 그림이 왔을 때
 new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
+/* 그림을 받은 뒤에 열음. 못 받으면(연결이 끊김) 다시 받을 단추를 보임 */
+const lost = () => show('lost', '<div class="card"><h2>그림을 받지 못했어요</h2><p>인터넷 연결을 확인하고 다시 받아 주세요.</p><button type="button" class="main" data-do="reload">다시 받기</button></div>');
 theme();
 measure();
-home();
-resize();
-connect();
-new ResizeObserver(() => { if (stage.clientWidth !== view.w || stage.clientHeight !== view.h) resize(); }).observe(stage);
-new ResizeObserver(() => { stage.style.setProperty('--kk-head', roof() + 'px'); settle(); }).observe($('site-top'));     // 위쪽 바 높이만큼 덮는 화면을 내림
-requestAnimationFrame(frame);
+picture('sheet').then(i => {
+    SHEET = i;
+    return scenery().wait;
+}).then(() => {
+    $('order').innerHTML = FRUIT.map((f, l) => `<li style="--n:${l}" title="${f.n}">${pic(l, 96)}</li>`).join('');
+    home();
+    resize();
+    connect();
+    new ResizeObserver(() => { if (stage.clientWidth !== view.w || stage.clientHeight !== view.h) resize(); }).observe(stage);
+    new ResizeObserver(() => { stage.style.setProperty('--kk-head', roof() + 'px'); settle(); }).observe($('site-top'));     // 위쪽 바 높이만큼 덮는 화면을 내림
+    requestAnimationFrame(frame);
+}, lost);

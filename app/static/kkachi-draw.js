@@ -1,5 +1,6 @@
 // 까치네 과일청: 그리기. 캔버스 한 장에 풍경 → 떠다니는 것 → 병 뒤쪽 → 과일 → 병 앞쪽 → 까치 차례로 그림
 // - 풍경은 철(봄·여름·가을·겨울)과 낮밤(사이트의 밝은·어두운 화면)에 따라 다르고, 자리가 바뀔 때만 한 장으로 구워 둠
+// - 풍경과 까치·과일 껍질은 받은 그림(app/static/kkachi/), 병과 얼굴은 코드로 그림
 // - 과일·얼굴·병·까치도 처음에 구워 두고 다음부터는 찍기만 함 (휴대폰에서 끊기지 않게)
 'use strict';
 
@@ -16,143 +17,37 @@ let skins = [], lights = [], baked = 0;
 /* ───────── 철과 낮밤 ───────── */
 const SEASON = ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'][new Date().getMonth()];
 const SNOW = SEASON === 'winter';
-/* 하늘(위·가운데·아래), 먼 산과 가까운 산(위·아래). 겨울 산은 눈이 덮임 */
-const SKY = {
-    spring: { sky: ['#5bb0ea', '#a4d8f5', '#fdf0f3'], far: ['#d3ead9', '#93c4b4'], near: ['#a9d98c', '#6cae66'] },
-    summer: { sky: ['#1f86dc', '#62bdf2', '#d8f4fc'], far: ['#8fcab0', '#549f8b'], near: ['#55b25a', '#24803f'] },
-    autumn: { sky: ['#2f86d2', '#86c4ec', '#fdf0d8'], far: ['#e2b98f', '#a98b8a'], near: ['#f0a047', '#b85a30'] },
-    winter: { sky: ['#3f9fe0', '#8accf0', '#e2f4fb'], far: ['#f7fcff', '#9cc8e2'], near: ['#eef8fd', '#7fb4d2'] },
-}[SEASON];
 const mix = (a, b, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
-/* ink: 꽃·잎처럼 낮 색만 정해 둔 것. 밤에는 남색을 섞음 */
-const DAY = { ...SKY, ink: v => v, cloud: '#ffffff', cloud2: '#d5ebf7', tile: '#44506b', tile2: '#5e6c8c', tile3: '#2f3950', wall: '#e8d6b8', stone: ['#cdb48d', '#d9c4a0', '#bfa67f'], snow: '#ffffff', snow2: '#cfe3f1', wood: ['#e0a262', '#b06f38'], seam: '#8f5528', bark: '#5d3d30', pot: ['#8a4a2c', '#5b2d1c', '#c98a5c'], glass: ['rgba(247,252,255,.9)', 'rgba(222,240,249,.93)'], tint: '#a9dcf2', guide: 'rgba(20,48,92,.42)', shade: 'rgba(70,35,10,.3)' };
-const NIGHT = { sky: ['#0b1433', '#1d3266', '#4a679f'], far: SNOW ? ['#7f9bd0', '#31497f'] : SKY.far.map(v => mix(v, '#1b2f66', .68)), near: SNOW ? ['#5f7bb4', '#22366a'] : SKY.near.map(v => mix(v, '#142350', .68)), ink: v => mix(v, '#1c2a5c', .46), cloud: 'rgba(120,146,200,.4)', cloud2: 'rgba(70,96,156,.4)', tile: '#1b2442', tile2: '#2d3a62', tile3: '#10172e', wall: '#4d4a66', stone: ['#3f3d58', '#5a5675', '#36344e'], snow: '#c3d4f4', snow2: '#7e96c9', wood: ['#7a5238', '#432b20'], seam: '#2c1b15', bark: '#2a1c22', pot: ['#4a2c29', '#2a181b', '#8a5e4a'], glass: ['rgba(38,56,108,.9)', 'rgba(24,36,76,.94)'], tint: '#7fa9e6', guide: 'rgba(214,228,255,.5)', shade: 'rgba(5,6,20,.5)' };
+/* ink: 떠다니는 꽃잎·잎의 색 (밤에는 남색을 섞음), sky: 풍경 그림이 오기 전에 깔아 둘 하늘 */
+const DAY = { ink: v => v, sky: ['#5db4ea', '#e6f3fa'], glass: ['rgba(247,252,255,.7)', 'rgba(226,242,250,.78)'], tint: '#a9dcf2', guide: 'rgba(20,48,92,.5)', shade: 'rgba(70,35,10,.34)' };
+const NIGHT = { ink: v => mix(v, '#1c2a5c', .46), sky: ['#0b1433', '#33508c'], glass: ['rgba(44,64,122,.5)', 'rgba(30,42,88,.4)'], tint: '#7fa9e6', guide: 'rgba(214,228,255,.6)', shade: 'rgba(5,6,20,.55)' };
 const hues = () => dark ? NIGHT : DAY;
 
-/* 부드럽게 이은 선 */
-const smooth = p => { let d = `M${p[0][0]} ${p[0][1]}`; for (let i = 1; i < p.length - 1; i++) d += `Q${p[i][0]} ${p[i][1]} ${(p[i][0] + p[i + 1][0]) / 2} ${(p[i][1] + p[i + 1][1]) / 2}`; return d + `L${p.at(-1)[0]} ${p.at(-1)[1]}`; };
-/* 담장 위로 늘어진 꽃과 잎: x에서 시작해 옆으로 휘어 내려오는 줄기. fn(x, y, i)이 줄기마다 놓일 것을 그림 */
-function trail(c, x, y, way, long, color, wide, step, fn) {
-    const pts = [];
-    for (let i = 0; i <= 12; i++) { const k = i / 12; pts.push([x + way * long * .62 * Math.sin(k * 1.9), y - long * .3 * Math.sin(Math.min(1, k * 2.4) * Math.PI) + long * k * k]); }
-    line(c, 'M' + pts.map(p => p.join(' ')).join('L'), color, wide);
-    for (let i = 1; i <= 12; i += step) fn(...pts[i], i);
+/* ───────── 풍경 ───────── 철·낮밤·가로세로마다 한 장. 쓸 것만 받고, 늦게 오면 하늘색을 깔아 두었다가 바꿈 */
+const picture = k => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = `/kkachi/${k}.webp?v=${ART_V}`; });
+const scenes = {};
+function scenery() {
+    const wide = view.w > view.h * .9, k = SEASON + (wide ? '-w' : '') + (dark ? '-night' : ''), s = scenes[k] ||= { line: wide ? .895 : .872 };     // line: 그림에서 평상의 뒤쪽 끝이 있는 높이
+    s.wait ||= picture(k).then(i => { s.im = i; repaint(); }, () => { s.wait = null; });     // repaint는 kkachi.js
+    return s;
 }
-/* 담장 가운데는 병이 가리니 양옆부터 촘촘히 */
-function onWall(c, w, top, u, T) {
-    const q = fixed(23);
-    if (SEASON === 'spring') for (let x = -10 * u; x < w + 20 * u; x += (22 + q() * 16) * u) trail(c, x, top + 4 * u, q() < .5 ? -1 : 1, (44 + q() * 44) * u, T.ink('#8a7a3a'), 1.8 * u, 1, (a, b, i) => { for (const s of [-1, 1]) goldbell(c, a + s * (2 + q() * 3) * u, b + (q() - .5) * 5 * u, (5.4 + q() * 2) * u, q() * TAU, T); });
-    else if (SEASON === 'summer') for (let x = -10 * u; x < w + 20 * u; x += (30 + q() * 22) * u) trail(c, x, top + 6 * u, q() < .5 ? -1 : 1, (40 + q() * 46) * u, T.ink('#4d7a2e'), 2 * u, 1, (a, b, i) => {
-        for (const s of [-1, 1]) leaf(c, a, b, s * .5 + Math.PI / 2 + (q() - .5), (13 + q() * 6) * u, T.ink(i % 3 ? '#3f9c45' : '#57b352'), T.ink('#2a7434'));
-        if (i % 4 === 2 || i > 10) trumpet(c, a + (q() - .5) * 8 * u, b + 3 * u, (7.5 + q() * 2.5) * u, q() * TAU, T);
-    });
-    else if (SEASON === 'autumn') for (let x = -10 * u; x < w + 20 * u; x += (30 + q() * 24) * u) trail(c, x, top + 6 * u, q() < .5 ? -1 : 1, (34 + q() * 44) * u, T.ink('#7a4a2e'), 1.8 * u, 1, (a, b) => { for (const s of [-1, 1]) maple(c, a + s * (3 + q() * 4) * u, b + (q() - .5) * 6 * u, (6 + q() * 3) * u, Math.PI + (q() - .5) * 1.6, T.ink(LEAVES[q() * 4 | 0])); });
-}
-/* 가까운 산의 나무: 봄 벚나무, 여름 숲, 가을 단풍. 뒤(위)에서 앞(아래)으로 */
-function onHill(c, w, y, u, T) {
-    const q = fixed(41), pal = { spring: [['#f6b3cc', '#ffd6e4'], ['#f29fbf', '#fcc4d8'], ['#8ec873', '#b4df95']], summer: [['#2f8d45', '#4fae58'], ['#3a9b4c', '#64bd63'], ['#277d3f', '#459f50']], autumn: [['#d9452a', '#f2703c'], ['#e89a1f', '#fcc64a'], ['#c23a2c', '#e35f42'], ['#e5762a', '#f7a04e']] }[SEASON];
-    if (!pal) return;
-    for (let row = 0; row < 4; row++) for (let x = -20 * u + q() * 30 * u; x < w + 20 * u; x += (26 + q() * 34) * u) {
-        const r = (8 + row * 1.6 + q() * 4) * u, b = y + (row * 21 + q() * 12) * u, [dim, lit] = pal[q() * pal.length | 0].map(T.ink);
-        line(c, `M${x} ${b + r * .4}V${b + r * 1.5}`, T.ink('#6b4a34'), 2.2 * u);
-        for (const [f, k, up] of [[dim, 1, 0], [lit, .7, .2]]) { c.fillStyle = f; c.beginPath(); for (const [a, h, o] of [[-.62, .1, .62], [.6, .12, .6], [0, -.42, .74], [0, .22, .7]]) { c.moveTo(x + (a - up) * r + o * r * k, b + (h - up) * r); c.arc(x + (a - up) * r, b + (h - up) * r, o * r * k, 0, TAU); } c.fill(); }
-    }
-}
-/* 감나무 가지의 마디마다: 봄 벚꽃, 여름 푸른 잎과 풋감, 가을 물든 잎과 감, 겨울 까치밥과 눈 */
-const TWIG = [[-8, -33], [-20, -26], [-34, -20], [-48, -16], [-62, -15], [-78, -17], [-92, -20], [-104, -24], [-114, -31], [-121, -41], [-124, -49], [-60, -10], [-74, -5], [-90, -1], [-106, 0], [-122, -2], [-34, -28], [-40, -40], [-43, -52], [-44, -61]];
-function bough(c, T) {
-    const q = fixed(9);
-    line(c, 'M8 -34C-26 -18 -58 -14 -92 -20', T.bark, 9); line(c, 'M-52 -16C-72 -4 -92 2 -124 -2M-92 -20C-108 -26 -118 -36 -124 -48M-28 -20C-40 -34 -44 -48 -44 -60', T.bark, 5);
-    const hang = (list, raw) => { for (const [x, y, r] of list) { line(c, `M${x} ${y - r}V${y - r - 14}`, T.bark, 3); kaki(c, x, y, r, T, raw); if (SNOW) oval(c, x, y - r * .82, r * .62, r * .26, T.snow); } };
-    const leaves = (skip, pick) => { for (const [x, y] of TWIG) for (let i = 0; i < 2; i++) { if (q() < skip) continue; const [a, b] = pick(); leaf(c, x, y, .25 + q() * 2.6, 22 + q() * 13, T.ink(a), T.ink(b)); } };
-    if (SEASON === 'spring') {
-        leaves(.86, () => ['#9ccf5a', '#6ea83a']);
-        for (const [x, y] of TWIG) for (let i = 0; i < 3; i++) blossom(c, x + (q() - .5) * 22, y + (q() - .5) * 20, 6.5 + q() * 3.6, q() * TAU, T);
-    } else if (SEASON === 'summer') { hang([[-62, 17, 12], [-114, 20, 11], [-20, 10, 12]], true); leaves(.12, () => q() < .5 ? ['#46a24a', '#2c7a38'] : ['#62b858', '#3a8b41']); }
-    else if (SEASON === 'autumn') { leaves(.5, () => [['#e8622a', '#b03a1a'], ['#f2a02a', '#bf6d14'], ['#d8452c', '#9a2418']][q() * 3 | 0]); hang([[-60, 16, 15], [-112, 18, 13], [-22, 8, 14], [-86, 24, 12], [-40, -14, 11]]); }
-    else {
-        line(c, 'M4 -38C-28 -23 -58 -19 -88 -25', T.snow, 5); line(c, 'M-62 -14C-78 -5 -94 -2 -118 -5', T.snow, 3.4);
-        hang([[-60, 16, 15], [-112, 18, 13], [-22, 8, 14]]);
-    }
-}
-/* 풍경: 하늘 · 산 · 기와 담장 · 장독 · 평상 · 감나무 가지. at은 병이 놓일 자리 */
+/* at은 병이 놓일 자리. 병 바닥이 평상 위에 닿도록 그림의 배율과 높이를 맞춤 */
 function scene(at) {
-    /* u: 풍경 배율, base: 병 바닥이 닿는 높이, bar: 위쪽 바에 가리는 높이 */
-    const v = document.createElement('canvas'), { w, h, d } = view, T = hues(), u = Math.max(at.s, .55), base = at.y + (H + 14) * at.s, q = fixed(7), bar = page === 'home' ? roof() : 0;
+    const v = document.createElement('canvas'), { w, h, d } = view, T = hues(), u = Math.max(at.s, .55), base = at.y + (H + 14) * at.s, { im, line: edge } = scenery();
     v.width = Math.round(w * d);
     v.height = Math.round(h * d);
     const c = v.getContext('2d');
     c.scale(d, d);
-    const down = (list, y0, y1) => { const g = c.createLinearGradient(0, y0, 0, y1); list.forEach((f, i) => g.addColorStop(i / (list.length - 1), f)); return g; };
-    c.fillStyle = down(T.sky, 0, base - 120 * u);
-    c.fillRect(0, 0, w, h);
-    if (dark) {
-        for (let i = 0; i < 70; i++) { const r = .5 + q() * 1.1; c.globalAlpha = .35 + q() * .6; oval(c, q() * w, q() * base * .62, r, r, '#fff'); }
-        c.globalAlpha = 1;
-        const low = page === 'home' && !wideNow(), mx = w * (low ? .15 : .5), my = low ? at.y * .82 : bar + Math.max(54, (at.y - bar) * .36), r = 30 * u;     // 제목과 겹치지 않게
-        const g = c.createRadialGradient(mx, my, r * .8, mx, my, r * 4); g.addColorStop(0, 'rgba(255,238,190,.4)'); g.addColorStop(1, 'rgba(255,238,190,0)');
-        c.fillStyle = g; c.fillRect(mx - r * 4, my - r * 4, r * 8, r * 8);
-        oval(c, mx, my, r, r, '#ffe9b0'); oval(c, mx - r * .2, my - r * .16, r * .74, r * .74, '#fff6d8'); oval(c, mx + r * .3, my + r * .26, r * .2, r * .2, '#f1d592'); oval(c, mx - r * .3, my + r * .34, r * .12, r * .12, '#f1d592');
-    } else { const g = c.createRadialGradient(0, 0, 0, 0, 0, Math.max(w, h) * .7); g.addColorStop(0, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h); }
-    const cloud = (x, y, k) => { for (const [f, o] of [[T.cloud2, 5], [T.cloud, 0]]) { c.fillStyle = f; c.beginPath(); for (const [a, b, r] of [[-46, 0, 20], [-20, -14, 28], [16, -20, 32], [46, -4, 23], [0, 2, 26]]) c.moveTo(x + a * k + r * k, y + b * k + o * k), c.arc(x + a * k, y + b * k + o * k, r * k, 0, TAU); c.fill(); } };
-    cloud(w * .16, base - 455 * u, .95 * u); cloud(w * .86, base - 330 * u, 1.15 * u); cloud(w * .04, base - 290 * u, .8 * u);
-    if (w > h) { cloud(w * .3, base - 560 * u, .8 * u); cloud(w * .72, base - 520 * u, .7 * u); }
-    /* 산 두 겹 */
-    for (const [k, [a, b], step] of [[270, T.far, 210], [205, T.near, 260]]) {
-        const p = [[-60, base]];
-        for (let x = -60, i = 0; x < w + step * u; x += step * u * .5, i++) p.push([x, base - (k + (i & 1 ? 66 : -34) + q() * 40) * u]);
-        p.push([w + 60, base]);
-        const hill = new Path2D(smooth(p) + `V${base}H-60Z`);
-        c.fillStyle = down([a, b], base - (k + 80) * u, base - (k - 90) * u);
-        c.fill(hill);
-        if (k === 205) { c.save(); c.clip(hill); onHill(c, w, base - k * u, u, T); c.restore(); }
-    }
-    /* 기와 담장 */
-    const top = base - 176 * u, tw = 22 * u;
-    c.fillStyle = T.wall; c.fillRect(0, top + 34 * u, w, 200 * u);
-    for (let row = 0; row < 5; row++) for (let x = -20 * u + (row & 1) * 22 * u; x < w + 30 * u;) { const a = (28 + q() * 26) * u, b = 20 * u, y = top + (52 + row * 27) * u; c.fillStyle = T.stone[q() * 3 | 0]; c.beginPath(); c.roundRect(x, y + q() * 3 * u, a, b, 9 * u); c.fill(); x += a + 7 * u; }
-    c.fillStyle = T.shade; c.fillRect(0, top + 34 * u, w, 9 * u);
-    c.fillStyle = T.tile; c.fillRect(0, top + 6 * u, w, 26 * u);
-    for (let x = (w / 2 % tw) - tw; x < w + tw; x += tw) {
-        c.fillStyle = T.tile3; c.fillRect(x + tw * .64, top + 6 * u, tw * .36, 25 * u);
-        c.fillStyle = T.tile2; c.fillRect(x + tw * .16, top + 6 * u, tw * .16, 25 * u);
-        oval(c, x + tw * .32, top + 32 * u, tw * .34, tw * .34, T.tile3); oval(c, x + tw * .32, top + 32 * u, tw * .22, tw * .22, T.tile2);
-    }
-    c.fillStyle = T.tile3; c.fillRect(0, top - 3 * u, w, 11 * u);
-    if (SNOW) {
-        const p = [[-20, top + 6 * u]], hang = [];
-        for (let x = -20; x < w + 60; x += 34 * u) { p.push([x, top - (11 + q() * 7) * u]); hang.unshift([x, top + (4 + q() * 11) * u]); }
-        fill(c, smooth(p) + 'L' + smooth(hang).slice(1) + 'Z', T.snow);
-        line(c, smooth(hang.map(([x, y]) => [x, y - 2 * u])), T.snow2, 3 * u);
-    } else onWall(c, w, top, u, T);
-    /* 장독대: 옆이 넓을 때만 */
-    const side = Math.min(at.x, w - at.x - W * at.s) / u;
-    if (side > 130) { onggi(c, at.x - 84 * u, base - 6 * u, 62 * u, T, SNOW); onggi(c, at.x + W * at.s + 92 * u, base - 4 * u, 72 * u, T, SNOW); }
-    if (side > 250) { onggi(c, at.x - 196 * u, base + 8 * u, 84 * u, T, SNOW); onggi(c, at.x + W * at.s + 208 * u, base + 10 * u, 56 * u, T, SNOW); }
-    /* 평상 */
-    const y0 = base - 17 * u;
-    c.fillStyle = down(T.wood, y0, h + 40); c.fillRect(0, y0, w, h - y0);
-    for (let i = -9; i <= 9; i++) line(c, `M${w / 2 + i * 74 * u} ${y0}L${w / 2 + i * 74 * u * (1 + (h - y0) / (190 * u))} ${h}`, T.seam, 1.6 * u);
-    c.fillStyle = 'rgba(255,255,255,.22)'; c.fillRect(0, y0, w, 2.5 * u);
-    c.fillStyle = T.shade; c.fillRect(0, y0 - 3 * u, w, 3 * u);
-    /* 평상에 떨어진 꽃잎과 잎 */
-    if (SEASON === 'spring' || SEASON === 'autumn') for (let i = 0; i < w / 17 / u; i++) {
-        const x = q() * w, y = y0 + (4 + q() * Math.max(20, h - y0 - 8)), r = (3.4 + q() * 2.6) * u;
-        if (SEASON === 'spring') pin(c, x, y, r, q() * TAU, () => { c.scale(1, .6); fill(c, PETAL, T.ink(i & 1 ? '#ffc9db' : '#ffe0ea')); });
-        else { c.save(); c.translate(x, y); c.scale(1, .62); if (i % 3) maple(c, 0, 0, r * 1.9, q() * TAU, T.ink(LEAVES[i % 4])); else ginkgo(c, 0, 0, r * 1.7, q() * TAU, T); c.restore(); }
-    }
-    if (dark) { const g = c.createRadialGradient(w * .5, base, 0, w * .5, base, 330 * u); g.addColorStop(0, 'rgba(255,190,100,.3)'); g.addColorStop(1, 'rgba(255,190,100,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h); }
-    /* 감나무 가지: 오른쪽 위에서 뻗어 나옴 */
-    c.save();
-    c.translate(w + 6, w > h * 1.15 ? bar + 58 * u : Math.max(at.y - 84 * u, page === 'home' ? $('title').getBoundingClientRect().bottom + 62 * u : 0));     // 제목 아래로
-    const k = u * (w > h * 1.15 ? 1.5 : 1);
-    c.scale(k, k);
-    bough(c, T);
-    c.restore();
+    c.imageSmoothingQuality = 'high';
+    if (im) {
+        const y0 = base - 17 * u, z = Math.max(w / im.width, y0 / (edge * im.height)), y = y0 - edge * im.height * z, end = y + im.height * z;
+        c.drawImage(im, (w - im.width * z) / 2, y, im.width * z, im.height * z);
+        if (end < h) c.drawImage(im, 0, im.height - 6, im.width, 6, (w - im.width * z) / 2, end - 1, im.width * z, h - end + 1);     // 그림보다 아래는 평상 앞면을 늘려 채움
+    } else { const g = c.createLinearGradient(0, 0, 0, h); T.sky.forEach((f, i) => g.addColorStop(i, f)); c.fillStyle = g; c.fillRect(0, 0, w, h); }
     /* 병 그림자 */
-    c.save(); c.translate(at.x, at.y); c.scale(at.s, at.s);
+    c.translate(at.x, at.y); c.scale(at.s, at.s);
+    c.filter = 'blur(6px)';
     oval(c, W / 2 + 26, H + 15, W / 2 + 34, 13, T.shade); oval(c, W / 2, H + 13, W / 2 - 14, 8, T.shade);
-    c.restore();
     return v;
 }
 
@@ -236,11 +131,11 @@ function bakeAll(s) {
     if (s < baked * 1.01 && s > baked * .62) return;     // 조금 작아진 것은 줄여서 찍어도 깨끗함
     baked = s;
     stamps = new Map();
-    skins = FRUIT.map(({ r }, l) => bake(r * s, c => skin(c, l, r * s)));
+    skins = FRUIT.map(({ r }, l) => bake(r * s, c => skin(c, l)));
     lights = FRUIT.map(({ r }, l) => bake(r * s, c => light(c, l)));
     for (let l = 0; l <= TOP; l++) for (const [mood, shut] of MOODS) mask(null, l, mood, shut);
-    for (const [mood, open, blink] of [['', 0, false], ['', 0, true], ['joy', 0, false], ['joy', 1, false], ['joy', 2, false], ['scare', 2, false], ['scare', 2, true]]) torso(null, mood, open, blink);
-    for (const on of [false, true]) { glass(null, on); feather(null, on); }
+    for (const on of [false, true]) glass(null, on);
+    for (let i = 0; i < BIRDS.length; i++) magpie(null, i);
     for (let k = 0; k < 4; k++) speck(null, k);
 }
 /* 다 담은 병 한 개 (결과·선반). list: [종류, x, y, 각도]. 넘친 병은 뚜껑이 비스듬히 얹힘 */
@@ -350,8 +245,8 @@ const bird = { x: W / 2, dir: 1, beat: 0, mood: '', until: 0, open: 0, y: 0 };
 let aim = W / 2;             // 떨어뜨릴 자리
 let clockT = 0;              // 그림이 움직이는 시각
 const glass = (c, front) => stamp(c, `jar ${front} ${dark}`, -20, -24, W + 40, H + 44, 1, q => (front ? jarFront : jarBack)(q));
-const feather = (c, dim) => stamp(c, 'wing ' + dim, -54, -66, 66, 82, .82, q => wing(q, dim));
-const torso = (c, mood, open, blink) => stamp(c, `body ${mood} ${open} ${blink}`, -100, -78, 164, 82, .82, q => body(q, mood, open / 2, blink));
+/* 까치. 발끝이 (0, 0). i는 날개(위·가운데·아래) x 5 + 표정(보통·깜빡·기쁨·노래·놀람) */
+const SPAN = 128, magpie = (c, i) => stamp(c, `bird ${i}`, -SPAN * BIRD_FOOT, 3 - SPAN * BIRD_TALL, SPAN, SPAN * BIRD_TALL, 1, q => { q.imageSmoothingQuality = 'high'; q.drawImage(SHEET, ...BIRDS[i], -SPAN * BIRD_FOOT, 3 - SPAN * BIRD_TALL, SPAN, SPAN * BIRD_TALL); });
 const feel = (mood, sec) => { bird.mood = mood; bird.until = clockT + sec; };
 function fly(c, dt) {
     const l = G.now, r = FRUIT[l].r, to = inside(aim, l), gap = to - bird.x;
@@ -368,12 +263,9 @@ function fly(c, dt) {
     if (held > 0) fruit(c, l, bird.x, -16 - r + bob, r * held, Math.max(-.35, Math.min(.35, -gap * .012)), '', clockT % 3.1 < .1, 0, .6);
     c.save();
     c.translate(bird.x, y);
-    c.scale((Math.abs(bird.dir) < .15 ? .15 : bird.dir) * .82, .82);
-    const flap = -.62 + Math.sin(bird.beat) * .82, open = Math.round(bird.open * 2);
-    const plume = (a, dim) => { c.save(); c.translate(-5, -42); c.rotate(a); feather(c, dim); c.restore(); };
-    plume(flap * .8 + .28, true);
-    torso(c, mood, open, mood !== 'joy' && clockT % 3.7 < .1);
-    plume(flap, false);
+    c.scale(Math.abs(bird.dir) < .15 ? .15 : bird.dir, 1);
+    const up = Math.sin(bird.beat), wing = up > .4 ? 0 : up > -.4 ? 1 : 2, face = mood === 'scare' ? 4 : bird.open > .4 ? 3 : mood === 'joy' ? 2 : clockT % 3.7 < .1 ? 1 : 0;
+    magpie(c, wing * 5 + face);
     c.restore();
 }
 

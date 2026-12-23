@@ -1,0 +1,162 @@
+{
+ "hero": [
+  "hero_1",
+  "hero_a_1",
+  "hero_b_1"
+ ],
+ "worm": [
+  "worm_1",
+  "worm_a_3"
+ ],
+ "bat": [
+  "bat_1",
+  "bat_a_3"
+ ],
+ "ink": [
+  "ink_1",
+  "ink_1~squash"
+ ],
+ "crane": [
+  "crane_1",
+  "crane_a_2"
+ ],
+ "mimic": [
+  "mimic_1",
+  "mimic_a_1"
+ ],
+ "scribe": [
+  "scribe_1",
+  "scribe_a_1"
+ ],
+ "ember": [
+  "ember_1",
+  "ember_a_1"
+ ],
+ "ghost": [
+  "ghost_1",
+  "ghost_a_2"
+ ],
+ "golem": [
+  "golem_1",
+  "golem_a_3"
+ ],
+ "queen": [
+  "queen_1",
+  "queen_1~squash"
+ ],
+ "candle": [
+  "candle_a_3",
+  "candle_a_2"
+ ],
+ "boss": [
+  "boss_a_1",
+  "boss_a_3"
+ ],
+ "cat": [
+  "cat_1",
+  "cat_a_3"
+ ],
+ "tiger": [
+  "tiger_1",
+  "tiger_a_3"
+ ],
+ "rug": "rug_2",
+ "floor": "floor_2",
+ "hall": "library_1",
+ "hall_w": "w_library_1",
+ "solo": [],
+ "quill": "i_quill_4",
+ "drop": "i_drop_4",
+ "book": "i_book_1",
+ "tomeE": "i_tomeE_2",
+ "plane": "i_plane_1",
+ "stampF": "i_stampF_1",
+ "paperDragon": "i_paperDragon_4",
+ "paperBody": "i_paperBody_2",
+ "blot": "i_blot_1",
+ "gem1": "i_gem1_2",
+ "gem2": "i_gem2_2",
+ "gem3": "i_gem3_1",
+ "tea": "i_tea_1",
+ "eraser": "i_eraser_4",
+ "magnet": "i_magnet_1",
+ "chest": "i_chest_2",
+ "coffee": "i_coffee_2",
+ "mark": "i_mark_1",
+ "glass": "i_glass_1",
+ "shoes": "i_shoes_1",
+ "coat": "i_coat_1",
+ "clip": "i_clip_2",
+ "lampI": "i_lampI_1",
+ "penE": "i_penE_1",
+ "moonE": "i_moonE_2",
+ "sealE": "i_sealE_4",
+ "pressE": "i_pressE_1",
+ "pot": "i_pot_1",
+ "ruler": "i_ruler_4",
+ "leg": "i_leg_1",
+ "mail": "i_mail_1",
+ "parcel": "i_parcel_1",
+ "fire": "i_fire_1",
+ "sand": "i_sand_1",
+ "pencil": "i_pencil_1",
+ "wax": "i_wax_1",
+ "milk": "i_milk_1",
+ "coin": "i_coin_1",
+ "bag": "i_bag_1",
+ "swampE": "i_swampE_1",
+ "compassE": "i_compassE_2",
+ "key": "i_key_1",
+ "sealF": "i_sealE_4",
+ "cast": [
+  [
+   "ghost",
+   160,
+   250,
+   150,
+   false
+  ],
+  [
+   "crane",
+   905,
+   170,
+   130,
+   true
+  ],
+  [
+   "worm",
+   190,
+   560,
+   150,
+   false
+  ],
+  [
+   "bat",
+   330,
+   140,
+   110,
+   false
+  ],
+  [
+   "mimic",
+   800,
+   590,
+   170,
+   true
+  ],
+  [
+   "ink",
+   975,
+   520,
+   150,
+   true
+  ],
+  [
+   "hero",
+   560,
+   615,
+   430,
+   false
+  ]
+ ]
+}

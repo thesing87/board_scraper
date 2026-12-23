@@ -290,14 +290,8 @@ function awake(on) {
     else { lock.then(l => l && l.release()).catch(() => {}); lock = null; }
 }
 
-/* 처음 화면. 뒤에서는 저절로 하는 판이 돌아감 */
-function demo() {
-    reset('show');
-    G.t = 66;
-    G.ev = EVENTS.findIndex(e => e[0] > G.t);
-    G.w.length = 0;
-    for (const [k, l] of [['quill', 4], ['orbit', 4], ['lamp', 3], ['cat', 3]]) { arm(k); G.w[G.w.length - 1].l = l; }
-}
+/* 처음 화면에서는 판을 비워 둠 (뒤에는 서고 그림이 보임: seogo.css의 .home) */
+const demo = () => reset('show');
 const grown = () => !!me && Object.values(me.power).some(Boolean);
 const powered = () => grown() && store.get('power', true);     // 새 판에 키운 힘을 쓸지
 function rank() {
@@ -314,6 +308,7 @@ function home() {
     run = null;
     const d = held && held.data, html = `<div class="box">
         <div class="title"><a class="to-list" href="/games/">‹ 게임</a>${$('logo').innerHTML}<p class="lead">자정이 되면 책벌레 떼가 깨어나요. <br>견습 사서가 되어 새벽까지 버티세요.</p></div>
+        <div class="cast" aria-hidden="true"></div>
         <div class="go">
             ${notice ? `<p class="word">${notice}</p>` : ''}
             ${!ready ? '<button type="button" class="btn main" disabled>불러오는 중</button>'
@@ -329,12 +324,6 @@ function home() {
     front = html;
     show('home', html);
     notice = '';
-    lift();
-}
-/* 처음 화면에서는 주인공을 제목과 단추 사이에 그림 (화면 가운데에서 위나 아래로 옮김) */
-function lift() {
-    const top = ov.querySelector('.title').getBoundingClientRect().bottom, bottom = ov.querySelector('.go').getBoundingClientRect().top;
-    view.lift = (stage.clientHeight - top - bottom) / 2 * view.h / stage.clientHeight;
 }
 
 /* ───────── 판 시작·이어 하기 ───────── */
@@ -566,6 +555,7 @@ const DO = {
     again() { ask('새로 시작할까요?', '하던 판은 여기서 끝나고, 지금까지의 점수와 금화를 받아요.', '새로 시작', () => { giveUp(held); begin(); flush().catch(() => {}); }, home); },
     stop() { ask('여기서 끝낼까요?', '이 판은 더 이어서 할 수 없고, 지금까지의 점수와 금화를 받아요.', '끝내기', () => finish(false, true), paused); },
     yes() { answer.act(); },
+    reload() { location.reload(); },
     no() { answer.back(); },
     power() { store.set('power', !powered()); home(); ov.querySelector('.switch').focus({ preventScroll: true }); },
     roll() { if (G.roll > 0 && performance.now() - openAt > 280) { G.roll--; sound('pick'); openLevel(null, true); } },
@@ -654,7 +644,7 @@ if (window.LedgerApp) document.documentElement.classList.add('in-app');
 window.appTabHidden = leave;
 window.appGesture = () => '';
 window.ledgerBack = () => {
-    if (page === 'home') return false;     // 게임 목록으로
+    if (page === 'home' || page === 'lost' || !page) return false;     // 게임 목록으로
     if (page === 'play') { if (G.bot) home(); else pause(); }
     else if (page === 'level' || page === 'pause') later();
     else if (page === 'ask') DO.no();
@@ -711,11 +701,11 @@ function adapt(ms) {
 }
 function frame(now) {
     requestAnimationFrame(frame);
-    if ((half || G.bot === 'show') && now - last < 12) return;     // 처음 화면 뒤에서 도는 판도 60이면 넉넉함
+    if (half && now - last < 12) return;
     const ms = now - last;
     last = now;
     if (document.hidden || ms <= 0 || !ATLAS) return;
-    const live = ['play', 'down', 'dawn'].includes(G.mode) && !(G.bot === 'show' && (page !== 'home' || asleep));     // 처음 화면이 아니면 뒤의 판을 세워 둠
+    const live = ['play', 'down', 'dawn'].includes(G.mode) && G.bot !== 'show';     // 처음 화면과 그 옆 화면에서는 판이 돌지 않음
     if (!live && !dirty) return;
     if (live) {
         if (ms < 200 && (!G.bench || G.t > 3)) { adapt(ms); if (G.bench) laps.push(ms); }
@@ -729,22 +719,27 @@ function frame(now) {
             if (fpsT > 500) { text('fps', `${Math.round(fpsN * 1000 / fpsT)} fps`); fpsT = fpsN = 0; }
             if (G.t >= 10.5 && G.mode === 'play') { text('fps', ''); benchEnd(); }
         }
-        if (G.bot === 'show' && G.t > 170) demo();
     }
     draw();
     hud();
     dirty = false;
 }
 
-$('coin').src = icon('coin');
-voice();
-resize();
-home();
-connect();
-const settle = () => { if (page === 'home') lift(); dirty = true; };
-new ResizeObserver(() => { resize(); settle(); }).observe(stage);
-new ResizeObserver(() => { stage.style.setProperty('--sg-head', $('site-top').offsetHeight + 'px'); settle(); }).observe($('site-top'));     // 위쪽 바 높이만큼 덮는 화면을 내림
-requestAnimationFrame(frame);
-/* 단추에 쓸 작은 그림을 한가할 때 미리 만들어 둠 (첫 레벨업에서 멈칫하지 않게) */
-const later1 = window.requestIdleCallback || (f => setTimeout(f, 60)), names = Object.keys(ART);
-(function warm() { const k = names.shift(); if (k) { icon(k); later1(warm); } })();
+/* 그림을 받은 뒤에 열음. 못 받으면(연결이 끊김) 다시 받을 단추를 보임 */
+const later1 = window.requestIdleCallback || (f => setTimeout(f, 60)), names = Object.keys(ART).filter(k => k !== 'rug' && k !== 'key');
+demo();
+for (const [k, file] of [['hall', 'hall'], ['hall-w', 'hall-w'], ['cast', 'cast']]) stage.style.setProperty('--sg-' + k, `url("/seogo/${file}.webp?v=${ART_V}")`);
+loaded.then(() => {
+    $('coin').src = icon('coin');
+    voice();
+    resize();
+    home();
+    connect();
+    new ResizeObserver(() => { resize(); dirty = true; }).observe(stage);
+    new ResizeObserver(() => { stage.style.setProperty('--sg-head', $('site-top').offsetHeight + 'px'); dirty = true; }).observe($('site-top'));     // 위쪽 바 높이만큼 덮는 화면을 내림
+    requestAnimationFrame(frame);
+    /* 단추에 쓸 작은 그림을 한가할 때 미리 만들어 둠 (첫 레벨업에서 멈칫하지 않게) */
+    (function warm() { const k = names.shift(); if (k) { icon(k); later1(warm); } })();
+}, () => {
+    show('lost', '<div class="box"><h2>그림을 받지 못했어요</h2><p class="sub">인터넷 연결을 확인하고 다시 받아 주세요.</p><button type="button" class="btn main" data-do="reload">다시 받기</button></div>');
+});

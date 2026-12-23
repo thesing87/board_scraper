@@ -1,0 +1,18 @@
+{
+ "winter": "winter_1",
+ "winter-night": "winter_night_1",
+ "spring": "spring_2",
+ "spring-night": "spring_night_1",
+ "summer": "summer_2",
+ "summer-night": "summer_night_1",
+ "autumn": "autumn_2",
+ "autumn-night": "autumn_night_1",
+ "winter-w": "w_winter_1",
+ "winter-w-night": "w_winter_night_1",
+ "spring-w": "w_spring_2",
+ "spring-w-night": "w_spring_night_1",
+ "summer-w": "w_summer_2",
+ "summer-w-night": "w_summer_night_1",
+ "autumn-w": "w_autumn_2",
+ "autumn-w-night": "w_autumn_night_1"
+}

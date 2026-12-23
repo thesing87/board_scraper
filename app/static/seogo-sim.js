@@ -143,7 +143,7 @@ const foes = new Pool, bolts = new Pool, gems = new Pool, blots = new Pool;     
 const drops = new Pool, pools = new Pool, cuts = new Pool, traps = new Pool;    // 떨어지는 도장과 잉크병 · 먹물 웅덩이 · 휘두르거나 터진 자리 · 곧 터질 자리
 const bits = new Pool, nums = new Pool, marks = new Pool;                       // 튀는 조각 · 피해 숫자 · 바닥 자국
 let items = [];                                                                 // 바닥에 놓인 물건 (차·자석·지우개·상자)
-const view = { w: 410, h: 760, z: 1, lift: 0 };                                 // 보이는 넓이(게임 안의 길이)와 배율: seogo-draw.js가 채움. lift는 처음 화면에서 주인공을 올려 그리는 만큼
+const view = { w: 410, h: 760, z: 1 };                                          // 보이는 넓이(게임 안의 길이)와 배율: seogo-draw.js가 채움
 /* 화면 쪽이 채움. 자동 시험 때는 아무 일도 하지 않음 */
 const say = { toast() {}, sound() {}, open() {}, end() {}, buzz() {} };
 let G;                        // 지금 판

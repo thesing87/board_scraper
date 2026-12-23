@@ -187,8 +187,6 @@ html.theme-dark .yeye-tag { background: #252242; color: #C4B5FD; }
 html.theme-dark button.primary,
 html.theme-dark button.save,
 html.theme-dark .app-get,
-html.theme-dark .game-play { color: #0F1115; }
-html.theme-dark .game-play { background: #E8EAED; }     /* 바탕이 어두운 채라 글자가 안 보이던 것 */
 html.theme-dark .summary { background: #181B21; color: #E8EAED; border: 1px solid var(--border); }
 html.theme-dark .summary .label { color: #8DE2C5; }
 html.theme-dark .summary .bar { background: #2C313A; }
