@@ -1,0 +1,384 @@
+// 거실 그랑프리: 조작, 세 바퀴 달리기, 유령 차, 첫 화면과 덮는 화면들, 저장. 값은 minicar-rules.js, 길은 minicar-tracks.js, 그리기는 minicar-view.js, 소리는 minicar-sound.js
+// - 동전·차·메달·최고 기록·가족의 유령은 계정에 둠 (/api/games/minicar, 서버 minicar.py). 끝난 판은 보낼 줄에 세워 두어 연결이 끊겨도 잃지 않음
+// - YeYe홈 앱: 다른 탭으로 옮기면 window.appTabHidden, 뒤로가기는 window.ledgerBack이 불림. 끌어내려 새로고침은 window.appGesture로 막음
+import { CARS, FIRST, LAPS, MEDALS, PAY, RECORD, TRACKS, TRY, medalOf, sec } from '/minicar-rules.js';
+import { HW, N, clamp, ease, lerp, makeTrack, paceOf, wrap } from '/minicar-tracks.js';
+import * as VIEW from '/minicar-view.js';
+import { sound } from '/minicar-sound.js';
+
+const $ = id => document.getElementById(id), { sin, cos, min, max, abs, PI, hypot, exp, sign, round } = Math, { V3, cam } = VIEW;
+const app = $('app'), stage = $('stage'), cv = $('cv'), root = document.documentElement;
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), num = n => Number(n).toLocaleString('ko-KR'), icon = k => VIEW.ART('i-' + k);
+const finger = matchMedia('(pointer: coarse)').matches;
+const store = {
+    get(k, d = null) { try { return JSON.parse(localStorage.getItem('minicar-' + k)) ?? d; } catch (e) { return d; } },
+    set(k, v) { try { if (v === null) localStorage.removeItem('minicar-' + k); else localStorage.setItem('minicar-' + k, JSON.stringify(v)); } catch (e) { /* 저장이 막힌 곳에서는 그냥 넘어감 */ } },
+};
+const opt = { music: true, fx: true, ...store.get('opt', {}) };
+
+/* ───────── 계정 ───────── */
+const API = '/api/games/minicar';
+const NEW = { me: 0, coins: 0, cars: ['red'], car: 'red', best: [null, null, null, null], medals: [3, 3, 3, 3], open: 1, runs: [0, 0, 0, 0], races: 0, week: { tracks: [[], [], [], []], total: [], last: null } };
+let me = { ...NEW, ...store.get('me', {}) }, online = false, seenAt = 0;      // 서버가 준 내 상태. 닿기 전에는 이 기기의 사본
+async function call(body, query = '') {
+    const res = await fetch(API + query, body
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true }      // keepalive: 창을 닫아도 마저 보냄
+        : { cache: 'no-store', signal: AbortSignal.timeout?.(8000) });
+    const data = await res.json();
+    if (!res.ok) throw Object.assign(new Error((data.message || '').replace(/^❌ /, '')), { status: res.status });
+    return data;
+}
+function learn(s) { me = Object.fromEntries(Object.keys(NEW).map(k => [k, s[k] ?? NEW[k]])); online = true; store.set('me', me); return s; }
+/* 끝난 판을 줄에 세우고 차례로 보냄. 닿지 않으면 줄에 남겨 두었다가 다음에 다시 (서버는 같은 판을 한 번만 셈) */
+function queue(id, result) { store.set('unsent', [...store.get('unsent', []), { who: me.me, id, result }].slice(-12)); }
+let sending = Promise.resolve();
+const flush = () => sending = sending.catch(() => { /* 앞의 것은 앞에서 다룸 */ }).then(async () => {
+    for (const x of store.get('unsent', [])) {
+        if (me.me && x.who && x.who !== me.me) continue;                      // 같은 기기를 쓰는 다른 가족의 것
+        try { learn(await call({ action: 'finish', run: x.id, result: x.result })); } catch (e) { if (e.status !== 400) throw e; }
+        store.set('unsent', store.get('unsent', []).filter(y => y.id !== x.id)); delete family[x.result.track];
+    }
+});
+async function connect() {
+    seenAt = performance.now();
+    try { learn(await call()); await flush(); } catch (e) {
+        if (e.status === 401) { location.reload(); return; }                  // 로그인이 풀림: 서버가 로그인 창으로 보냄
+        online = false;
+    }
+    if (mode !== 'play') { title(); if (['cars', 'rank'].includes(page)) turn(page); if (mode === 'title') dressMine(); }
+}
+let busy = false;
+/* 차 고르기·사기: 동전은 서버가 셈하므로 닿을 때만 */
+async function choose(key) {
+    if (busy) return; busy = true;
+    try { await flush(); learn(await call({ action: 'choose', key })); sound.coin(); dressMine(); } catch (e) { toast(e.status ? e.message : '연결되지 않아 지금은 바꿀 수 없어요'); }
+    busy = false; title(); turn(page);
+}
+/* 그 길에서 가족이 세운 기록 (유령 차). 받아 둔 것은 1분 동안 그대로 씀 */
+const family = {};
+async function kin(track) {
+    const f = family[track]; if (f && performance.now() - f.at < 60000) return f.list;
+    try { const list = (await call(null, `?ghosts=${track}`)).ghosts; family[track] = { at: performance.now(), list }; return list; } catch (e) { return f?.list || []; }
+}
+
+/* ───────── 달리기의 자리들 ───────── */
+const car = { x: 0, z: 0, y: 0, vy: 0, h: 0, vx: 0, vz: 0, v: 0, steer: 0, idx: 0, prog: 0, off: 0, drift: 0, side: 0, charge: 0, boost: 0, air: 0, lost: 0, far: -1e9, stall: 0, jam: 0, safe: 0, tilt: 0, roll: 0, wet: 0 };
+let mode = 'title', page = '', here = 0, T = null, clock = 0, start = Infinity;      // here: 고른 길, T: 지금 화면에 있는 길
+let laps = [], ghosts = [], trail = [], tape = 0, shake = 0, rank = 1, over = 0, run = null, done = null, frames = [], fps = store.get('fps', 0);
+let wearing = 0;
+/* 길 i의 방을 화면에 둠 (받는 동안에는 지금 방이 그대로 보임) */
+async function wear(i) {
+    const turnNo = ++wearing; app.classList.add('busy'); $('fail').hidden = true;
+    try {
+        const t = makeTrack(i); await Promise.all([VIEW.dress(t, () => turnNo === wearing), mine ? null : dressMine()]); if (turnNo !== wearing) return false;
+        T = t; tidy(); drawMap(); VIEW.warm(); camSnap = true; app.classList.add('ready');
+    } catch (e) { if (turnNo === wearing) $('fail').hidden = false; console.error(e); return false; } finally { if (turnNo === wearing) app.classList.remove('busy'); }
+    return true;
+}
+
+/* ───────── 건드리면 날아가는 것 ───────── */
+const HALF = { block: .5, domino: .5, duck: .43, mug: .42, milk: .5, lemon: .42, soap: .3, bottle: .5 };      // 크기 1일 때 가운데의 높이
+let state = [];
+function tidy() {
+    state = T.things.map(t => ({ p: V3(t.x, (t.up ? t.y : HALF[t.k] * t.s) + T.floorY(t.x, t.z), t.z), v: V3(), q: new VIEW.Quat().setFromAxisAngle(V3(0, 1, 0), t.a), w: V3(), on: false }));
+}
+const dq = new VIEW.Quat(), ax = V3();
+function toys(dt) {
+    state.forEach((s, i) => {
+        const t = T.things[i], R = HALF[t.k] * t.s;
+        if (s.on) {
+            s.v.y -= 9.8 * dt * .75; s.p.addScaledVector(s.v, dt); const w = s.w.length(); if (w > .01) { dq.setFromAxisAngle(ax.copy(s.w).divideScalar(w), w * dt); s.q.premultiply(dq); }
+            const y = T.floorY(s.p.x, s.p.z) + R; if (s.p.y < y) { s.p.y = y; if (s.v.y < -.35) { s.v.y *= -.32; s.w.multiplyScalar(.6); } else s.v.y = 0; s.v.x *= exp(-dt * 5); s.v.z *= exp(-dt * 5); s.w.multiplyScalar(exp(-dt * 7)); if (hypot(s.v.x, s.v.z) < .04 && w < .6) s.on = false; }
+            s.p.x = clamp(s.p.x, -T.RX + R, T.RX - R); s.p.z = clamp(s.p.z, -T.RZ + R, T.RZ - R);
+        } else if (t.up && s.p.y > R * 1.5 && state.some((b, j) => j < i && T.things[j].k === t.k && (T.things[j].up || 0) < t.up && hypot(T.things[j].x - t.x, T.things[j].z - t.z) < t.s && (b.on || hypot(b.p.x - T.things[j].x, b.p.z - T.things[j].z) > .03))) { s.on = true; s.w.set((i % 3 - 1) * 3, 0, (i % 2 - .5) * 5); }      // 받치던 것이 빠지면 무너짐
+    });
+}
+function knock(c) {                                                           // 차가 건드린 것을 날림
+    let n = 0; const v = hypot(c.vx, c.vz); if (v < .3) return;
+    state.forEach((s, i) => {
+        const t = T.things[i], r = t.s * .5 + .055, dx = s.p.x - c.x, dz = s.p.z - c.z, d = hypot(dx, dz); if (d > r || abs(s.p.y - c.y - .03) > t.s * .5 + .06) return;
+        s.on = true; s.v.set(c.vx * 1.05 + dx / (d + .01) * .5, .35 + v * .22 + Math.random() * .3, c.vz * 1.05 + dz / (d + .01) * .5); s.w.set((Math.random() - .5) * 22, (Math.random() - .5) * 14, (Math.random() - .5) * 22); n++;
+    });
+    if (n) { c.v *= 1 - min(.12, n * .035); sound.block(); }
+}
+
+/* ───────── 출발 ───────── */
+const COMPS = [['금메달 유령', 'blue'], ['은메달 유령', 'green'], ['동메달 유령', 'yellow']];
+/* 출발선에 세움. others: 가족의 기록 [{name, ms, car, tape, me}] 빠른 차례 */
+function grid(others = []) {
+    const m = T.slot(2, .10), ms = me.best[T.index]?.ms, mineTape = others.find(g => g.me), rest = others.filter(g => !g.me), ahead = rest.filter(g => !ms || g.ms < ms);
+    Object.assign(car, { x: m.x, z: m.z, y: T.floorY(m.x, m.z), vy: 0, h: m.h, vx: 0, vz: 0, v: 0, steer: 0, idx: (m.s + N) % N, prog: m.s - T.START, off: 0, drift: 0, charge: 0, boost: 0, air: 0, lost: 0, far: -1e9, stall: 0, jam: 0, safe: 0, tilt: 0, roll: 0, wet: 0 });
+    ghosts = COMPS.map(([name, c], i) => { const o = [0, .1, -.1][i], g = T.slot([1, 0, 0][i], [-.1, .1, -.1][i]); return { name, c, medal: i, pace: paceOf(T, g.s, TRACKS[T.index].goal[i]), done: TRACKS[T.index].goal[i], o, off: [-.1, .1, -.1][i], s: g.s, y: 0, vy: 0, v: 0 }; });
+    // 가족은 둘까지: 나보다 바로 앞선 사람과 가장 빠른 사람. 그리고 내 최고 기록
+    const pick = [...new Set([ahead.at(-1), rest[0]])].filter(Boolean).slice(0, 2);
+    for (const g of [...pick, ...(mineTape ? [mineTape] : [])]) ghosts.push({ name: g.me ? '내 최고 기록' : g.name, kin: !g.me, mine: g.me, c: CARS[g.car] ? g.car : 'red', tape: g.tape, done: g.ms / 1000, s: m.s, x: m.x, z: m.z, h: m.h, y: 0, v: 0 });
+    laps = []; trail = []; tape = 0; frames = []; over = 0; shake = 0; clock = 0; start = Infinity; T.move(0); tidy(); rivals(0);
+}
+let countT = [], starting = false;
+async function race() {
+    if (starting || busy) return;
+    if (here >= me.open) { toast(`${TRACKS[here - 1].name}에서 메달을 따거나 ${TRY}번 끝까지 달리면 열려요`); return; }
+    starting = true; sound.wake();
+    try {
+        const others = kin(here); if (T?.index !== here && !await wear(here)) return;
+        const list = await Promise.race([others, new Promise(ok => setTimeout(ok, 2500, family[here]?.list || []))]);      // 연결이 느리면 가족 유령 없이 출발
+        if (mine.userData.key !== me.car) await dressMine();
+        grid(list); await dressGhosts(); VIEW.warm();
+    } catch (e) { console.error(e); toast('차를 받지 못했어요. 다시 눌러 주세요'); return; } finally { starting = false; }
+    run = { id: `car-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, bumps: 0 };
+    camSnap = true; show('play'); countT.forEach(clearTimeout); countT = [];
+    const first = !me.races, n = $('count');
+    ['3', '2', '1', '출발!'].forEach((s, i) => countT.push(setTimeout(() => {
+        n.textContent = s; n.className = 'num'; void n.offsetWidth; n.classList.add('on'); sound.beep(i === 3); if (i < 3) return;
+        start = clock; const talk = first ? [[0, finger ? '누른 채 좌우로 끌면 돌아요' : '왼쪽·오른쪽 화살표 키로 돌아요', 3], [4.2, finger ? '굽은 길에서는 드리프트를 함께 눌러요' : '굽은 길에서는 스페이스로 드리프트해요', 3.5], [9, '파란 원이 찰 때까지 버티다 놓으면 빨라져요', 3.5]] : [];
+        hints = talk.map(([at, s2, long]) => ({ at: clock + at, s: s2, long }));
+    }, 500 + i * 700)));
+}
+let hints = [];
+const stopCount = () => { countT.forEach(clearTimeout); countT = []; $('count').classList.remove('on'); };
+
+/* ───────── 매 순간: 내 차 ───────── */
+let touch = null, driftOn = false; const keys = {}, CAR_R = .052;
+function drive(dt) {
+    const K = CARS[me.car], c = car, go = clock >= start && !over;
+    let st = touch ? touch.x : 0; const kx = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0); if (kx) st = kx;
+    const want = driftOn || keys.Space || keys.ShiftLeft || keys.ShiftRight; c.steer = lerp(c.steer, st, ease(kx ? 9 : 14, dt));
+    const onWay = c.off < HW * 1.12, ground = c.air <= 0, wet = ground && T.wet(c.x, c.z);
+    if (wet && !c.wet) { sound.splash(); VIEW.dust(c, 14, 3); } c.wet = wet ? .35 : max(0, c.wet - dt);                      // 물에서 나와도 바퀴가 잠깐 젖어 있음
+    // 빠르기
+    let top = K.top * (c.boost > 0 ? 1.36 : 1) * (onWay ? 1 : .68) * (wet ? .93 : 1) * (1 - abs(c.steer) * (c.drift ? .03 : .085)); if (over) top = .9;
+    const acc = c.boost > 0 ? 6 : K.acc * (1.15 - c.v / K.top * .6);
+    if (go || over) c.v = c.v < top ? min(top, c.v + acc * dt) : lerp(c.v, top, ease(2.6, dt)); else c.v = 0;
+    // 드리프트: 누르고 있는 동안 힘이 차고, 놓으면 찬 만큼 빨라짐
+    if (want && ground && c.v > 1.2 && abs(c.steer) > .22 && !c.drift) { c.drift = 1; c.side = sign(c.steer); c.charge = 0; c.vy = .32; c.air = .01; }
+    if (c.drift && (!want || c.v < .8)) { if (c.charge > .55) { c.boost = c.charge > 1.25 ? 1.0 : .55; sound.boost(); say(c.charge > 1.25 ? '큰 가속!' : '가속!', .8); } c.drift = 0; c.charge = 0; }
+    const rate = K.turn * clamp(c.v / .9, 0, 1) * (c.drift ? 1 : .93), bend = c.drift ? (c.side * .62 + c.steer * .72) * 1.22 : c.steer; c.h -= bend * rate * dt * (ground ? 1 : .35); if (c.drift && ground) c.charge += dt * (.65 + abs(c.steer) * .5) * (K.charge || 1);
+    // 나아가는 쪽은 보는 쪽을 조금 늦게 따라감 (붙는 힘만큼)
+    const fx = sin(c.h), fz = cos(c.h), grip = !ground ? .4 : (c.drift ? 3.1 : K.grip) * (c.wet ? .36 : 1), sp = hypot(c.vx, c.vz), e = ease(grip, dt), dx = lerp(sp > .05 ? c.vx / sp : fx, fx, e), dz = lerp(sp > .05 ? c.vz / sp : fz, fz, e), dl = hypot(dx, dz) || 1;
+    c.vx = dx / dl * c.v; c.vz = dz / dl * c.v; c.x += c.vx * dt; c.z += c.vz * dt; c.boost = max(0, c.boost - dt);
+    // 부딪힘. 움직이는 것에 잠깐 넘게 막히면 1초 남짓 그냥 지나가게 함 (기차나 발에 밀려 끼지 않게)
+    c.safe = max(0, c.safe - dt); c.jam = max(0, c.jam - dt * .5);
+    for (let n = 0; n < 2; n++) {
+        const b = T.hits(c.x, c.z, c.y, CAR_R, c.safe > 0); if (!b) break;
+        const [nx, nz, m, mover, statue] = b; if (mover && (c.jam += dt * 1.5) > .45) { c.jam = 0; c.safe = 1.2; }
+        const vn = c.vx * nx + c.vz * nz; c.x += nx * m; c.z += nz * m; if (vn >= 0) continue;
+        const f = abs(vn) / max(c.v, .1); c.vx -= nx * vn * 1.35; c.vz -= nz * vn * 1.35;
+        if (f > .18) { c.v *= 1 - f * (K.heavy ? .45 : .72); if (abs(vn) > .5) { shake = min(.5, abs(vn) * .16); (mover === 'ducks' ? sound.quack : mover === 'train' ? sound.toot : statue === 'cat' ? sound.meow : sound.bump)(abs(vn)); navigator.vibrate?.(20); c.drift = 0; if (run) run.bumps++; } }
+        c.h += wrap(Math.atan2(c.vx + nx * .25, c.vz + nz * .25) - c.h) * min(1, f * .55);
+    }
+    // 바닥의 높낮이와 뛰기
+    const fy = T.floorY(c.x, c.z), was = c.y;
+    if (c.air > 0 || c.y > fy + .004) { c.air += dt; c.vy -= 9.8 * dt * .62; c.y += c.vy * dt; if (c.y <= fy) { if (c.vy < -.55) { shake = max(shake, .14); sound.land(); VIEW.dust(c, 10); } c.y = fy; c.vy = 0; c.air = 0; } }
+    else { c.vy = clamp((fy - was) / max(dt, .001), 0, 1.15); c.y = fy; const next = T.floorY(c.x + c.vx * dt * 1.5, c.z + c.vz * dt * 1.5); if (next < fy - .02 && c.vy > .1) { c.air = .01; if (c.vy > .3) sound.whoosh(); } }
+    const nose = T.floorY(c.x + fx * .06, c.z + fz * .06), tail = T.floorY(c.x - fx * .06, c.z - fz * .06);
+    c.tilt = lerp(c.tilt, c.air > 0 ? clamp(-c.vy * .28, -.35, .3) : -Math.atan2(nose - tail, .12), ease(c.air > 0 ? 5 : 16, dt)); c.roll = lerp(c.roll, bend * c.v * .045, ease(8, dt));
+    // 길에서의 자리. 오래 벗어나 있거나 앞으로 못 나가면 길 위로 옮김
+    const [k, d] = T.near(c.x, c.z, c.idx, 26); c.idx = (c.idx + k + N) % N; c.prog += k; c.off = d;
+    if (go && d > HW * 3) c.lost += dt; else c.lost = 0; if (!go || c.prog > c.far) { c.far = c.prog; c.stall = 0; } else c.stall += dt;
+    if (c.lost > 2 || c.stall > 3) { const p = T.way[c.idx]; Object.assign(c, { x: p.x, z: p.z, h: p.h, vx: 0, vz: 0, v: .4, y: T.floorY(p.x, p.z), lost: 0, stall: 0, far: c.prog, drift: 0, safe: 1.5 }); camSnap = true; say('길 위로 옮겨 드렸어요', 1.6); }
+    for (const i of T.pads) for (let j = 0; j < 2; j++) { const p = T.at(i + j * 3.5); if (c.air <= 0 && hypot(p.x - c.x, p.z - c.z) < .115 && c.boost < .5) { c.boost = .75; sound.boost(); } }
+    knock(c);
+    if (c.drift && c.air <= 0 && Math.random() < dt * 60) VIEW.dust(c, 1, c.charge > 1.25 ? 2 : c.charge > .55 ? 1 : 0); if (c.boost > 0 && Math.random() < dt * 70) VIEW.dust(c, 1, 2); if (c.wet && c.v > 1 && Math.random() < dt * 40) VIEW.dust(c, 1, 3);
+    if (!go) return;
+    if ((tape += dt) > .1) { tape -= .1; trail.push(round(c.x * 1000), round(c.z * 1000), round(c.y * 1000), round(wrap(c.h) * 1000)); }
+    const n = Math.floor(c.prog / N); if (n <= laps.length) return;
+    const t = clock - start - laps.reduce((a, b) => a + b, 0); laps.push(t);
+    if (laps.length >= LAPS) finish(); else { sound.lap(); say(laps.length === LAPS - 1 ? `마지막 바퀴! ${t.toFixed(2)}초` : `한 바퀴 ${t.toFixed(2)}초`, 2); }
+}
+/* 유령 차들: 컴퓨터는 메달의 시간에 꼭 맞춰, 가족과 나는 달린 자취 그대로 */
+function rivals(dt) {
+    const t = clock - start;
+    for (const g of ghosts) {
+        if (g.tape) {
+            const q = g.tape, n = q.length / 4, f = clamp(t / .1 - 1, 0, n - 1.001), i = Math.floor(f), k = f - i, a = i * 4, b = a + 4;
+            g.x = lerp(q[a], q[b], k) / 1000; g.z = lerp(q[a + 1], q[b + 1], k) / 1000; g.y = lerp(q[a + 2], q[b + 2], k) / 1000; g.h = q[a + 3] / 1000 + wrap((q[b + 3] - q[a + 3]) / 1000) * k; g.v = t > 0 ? 2.3 : 0;
+            const [k2] = T.near(g.x, g.z, ((round(g.s) % N) + N) % N, 26); g.s += k2; continue;
+        }
+        const old = g.s; g.s = g.pace(isFinite(t) ? t : 0); g.v = dt ? (g.s - old) * T.seg / dt : 0;
+        const i = Math.floor(g.s), f = g.s - i, p = T.at(i), q = T.at(i + 1); g.off = lerp(g.off, clamp(g.o - p.c * .05, -.16, .16), ease(.9, dt)); g.x = lerp(p.x, q.x, f) + p.tz * g.off; g.z = lerp(p.z, q.z, f) - p.tx * g.off; g.h = p.h + wrap(q.h - p.h) * f + p.c * .10;
+        const y = T.floorY(g.x, g.z); if (g.y > y + .004) { g.vy -= 6 * dt; g.y = max(y, g.y + g.vy * dt); } else { g.vy = dt ? clamp((y - g.y) / dt, 0, 1.1) : 0; g.y = y; }
+    }
+}
+/* 세 바퀴를 마침. 서버와 같은 셈을 먼저 이 기기에서 해서 바로 보여 주고, 보낸 뒤 서버 것으로 맞춤 */
+function finish() {
+    over = clock; const i = T.index, ms = round(laps.reduce((a, b) => a + b, 0) * 1000), lap = round(min(...laps) * 1000), medal = medalOf(i, ms), had = me.best[i], record = !had || ms < had.ms;
+    rank = 1 + ghosts.filter(g => g.done * 1000 < ms).length;
+    const fresh = [0, 1, 2].filter(m => m >= medal && m < me.medals[i]), medals = me.medals.map((m, k) => k === i ? min(m, medal) : m), best = me.best.map((b, k) => k === i ? { ms: record ? ms : had.ms, lap: min(lap, had?.lap ?? 1e9), car: record ? me.car : had.car } : b);
+    const runs = me.runs.map((n, k) => n + (k === i)); let open = 1; while (open < TRACKS.length && (medals[open - 1] < 3 || runs[open - 1] >= TRY)) open++;
+    const parts = [[`${medal < 3 ? MEDALS[medal] : '끝까지 달림'}`, PAY[medal], medal], ...fresh.map(m => [`${TRACKS[i].name}에서 처음 딴 ${MEDALS[m]}`, FIRST[m], m]), ...(had && record ? [['내 기록을 앞당김', RECORD, 3]] : [])], pay = parts.reduce((a, p) => a + p[1], 0), gift = !medals.some(Boolean) && !me.cars.includes('gold');
+    done = { track: i, ms, laps: [...laps], medal, had, record, parts, pay, opened: open > me.open ? open - 1 : null, gift, rank, rows: [...ghosts.map(g => ({ name: g.name, sec: g.done, car: g.c })), { name: '나', sec: ms / 1000, car: me.car, me: true }].sort((a, b) => a.sec - b.sec) };
+    const result = { track: i, ms, lap, car: me.car, tape: trail.slice(0, 5000) };
+    me = { ...me, coins: me.coins + pay, medals, best, open, runs, races: me.races + 1, cars: gift ? [...me.cars, 'gold'] : me.cars }; store.set('me', me);
+    queue(run.id, result); flush().then(() => { if (page !== 'done') turn(page); title(); }).catch(e => { if (e.status === 401) location.reload(); online = false; });
+    const f = frames.filter(x => x > 0); if (f.length > 200) { fps = round(1000 / (f.reduce((a, b) => a + b, 0) / f.length)); store.set('fps', fps); }
+    if (done.opened !== null) here = done.opened; store.set('here', here);
+    sound.done(medal); const n = $('count'); n.textContent = medal < 3 ? `${MEDALS[medal]}!` : '도착!'; n.className = 'num'; void n.offsetWidth; n.classList.add('on');
+    setTimeout(() => { if (mode === 'play' && over) { run = null; open_('done'); } }, 1900);
+}
+
+/* ───────── 손가락 · 마우스 · 자판 ───────── */
+cv.addEventListener('pointerdown', e => { if (mode !== 'play' || touch) return; touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0 }; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ } stick(); });
+cv.addEventListener('pointermove', e => {
+    if (!touch || e.pointerId !== touch.id) return; const R = 62; let x = e.clientX - touch.x0;
+    if (abs(x) > R) { touch.x0 += x - sign(x) * R; x = sign(x) * R; } touch.x = sign(x) * Math.pow(abs(x) / R, 1.2); stick();      // 멀리 끌면 가운데가 따라옴
+});
+for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { if (touch && e.pointerId === touch.id) { touch = null; stick(); } });
+const db = $('drift'), setDrift = v => { driftOn = v; db.classList.toggle('on', v); };
+db.addEventListener('pointerdown', e => { e.preventDefault(); setDrift(true); try { db.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ } });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) db.addEventListener(t, () => setDrift(false));
+for (const el of [cv, db]) { el.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); el.addEventListener('contextmenu', e => e.preventDefault()); }      // 휙 뗀 뒤 다음 단추가 안 눌리는 일을 막음
+function stick() { const s = $('stick'); s.classList.toggle('on', !!touch); if (!touch) return; const b = stage.getBoundingClientRect(); s.style.transform = `translate(${touch.x0 - b.left}px,${touch.y0 - b.top}px)`; s.firstElementChild.style.transform = `translateX(${touch.x * 44}px)`; }
+addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (mode === 'play' && /^(Arrow|Space)/.test(e.code)) e.preventDefault();
+    if (e.repeat) return; keys[e.code] = 1; if (e.code === 'Escape' && !document.fullscreenElement) back();
+});
+addEventListener('keyup', e => { delete keys[e.code]; });
+const release = () => { for (const k in keys) delete keys[k]; touch = null; stick(); setDrift(false); };
+addEventListener('blur', release);
+
+/* ───────── 카메라 ───────── */
+let mine = null, others = [], camSnap = true, camH = 0, fov = 66; const camP = V3(), camL = V3(), T1 = V3(), T2 = V3();
+let dressing = 0;
+async function dressMine() { const n = ++dressing, o = await VIEW.makeCar(me.car); if (n !== dressing) { VIEW.drop(o); return; } VIEW.drop(mine); mine = o; VIEW.scene.add(o); }
+async function dressGhosts() {
+    others.forEach(VIEW.drop); others = [];
+    const list = await Promise.all(ghosts.map(g => VIEW.makeCar(g.c, { ghost: g.tape ? .42 : .55, name: g.name, tint: g.mine ? '#bfe8ff' : g.kin ? '#d4ffd9' : '' })));
+    others = list; for (const o of list) VIEW.scene.add(o);
+}
+function camera(dt) {
+    const tall = VIEW.W < VIEW.HH;
+    if (mode === 'title' || !run && page !== 'done') {                        // 첫 화면: 출발선에 선 차를 천천히 둘러봄
+        const p = T.at(T.START + 6), a = p.h + PI + 2.35 + sin(clock * .16) * .5, d = tall ? .5 : .46, s = tall ? 0 : .16; Object.assign(car, { x: p.x, z: p.z, y: 0, h: p.h, v: 0, tilt: 0, roll: 0, steer: sin(clock * .5) * .5 });
+        cam.position.set(p.x + sin(a) * d, .13 + sin(clock * .21) * .015, p.z + cos(a) * d); T1.set(p.x - cos(a) * s, tall ? .035 : .06, p.z + sin(a) * s); cam.lookAt(T1); VIEW.lens(tall ? 52 : 40); return;
+    }
+    const c = car, vh = c.v > .15 ? Math.atan2(c.vx, c.vz) : c.h, wantH = c.h + wrap(vh - c.h) * .45; camH = camSnap ? wantH : camH + wrap(wantH - camH) * ease(6.5, dt);
+    const back = (tall ? .40 : .37) + c.v * .022 + (c.boost > 0 ? .05 : 0); T1.set(c.x - sin(camH) * back, c.y * .7 + (tall ? .16 : .145), c.z - cos(camH) * back);
+    const b = T.hits(T1.x, T1.z, T1.y, .05); if (b && !b[3]) { T1.x += b[0] * b[2]; T1.z += b[1] * b[2]; }      // 가구 속으로 들어가지 않게
+    T1.x = clamp(T1.x, -T.RX + .05, T.RX - .05); T1.z = clamp(T1.z, -T.RZ + .05, T.RZ - .05); T1.y = max(T1.y, T.floorY(T1.x, T1.z) + .1);
+    T2.set(c.x + sin(camH) * .42, c.y * .8 + .06, c.z + cos(camH) * .42); if (camSnap) { camP.copy(T1); camL.copy(T2); camSnap = false; } else { camP.lerp(T1, ease(13, dt)); camL.lerp(T2, ease(15, dt)); }
+    cam.position.copy(camP); if (shake > 0) { shake -= dt; cam.position.x += (Math.random() - .5) * shake * .05; cam.position.y += (Math.random() - .5) * shake * .05; } cam.lookAt(camL);
+    fov = lerp(fov, (tall ? 72 : 58) + clamp(c.v - 1.5, 0, 2) * 7 + (c.boost > 0 ? 6 : 0), ease(5, dt)); VIEW.lens(fov);
+}
+
+/* ───────── 달리는 동안의 글자 ───────── */
+let sayT = 0, toastT = 0, hudT = 0;
+function say(s, long) { const e = $('say'); e.textContent = s; e.classList.add('on'); clearTimeout(sayT); sayT = setTimeout(() => e.classList.remove('on'), long * 1000); }
+function toast(s) { const e = $('toast'); e.textContent = s; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2400); }
+function drawMap() { $('road').setAttribute('d', T.way.filter((_, i) => i % 5 === 0).map((p, i) => `${i ? 'L' : 'M'}${(p.x * 10).toFixed(1)} ${(p.z * 10).toFixed(1)}`).join('') + 'Z'); }
+function hud(dt) {
+    if ((hudT -= dt) > 0) return; hudT = .08;
+    if (hints[0]?.at < clock) { const h = hints.shift(); say(h.s, h.long); }
+    const t = (over || clock) - start, all = ghosts.length + 1; if (!over) rank = 1 + ghosts.filter(g => g.s - T.START > car.prog).length;
+    $('rank').textContent = rank; $('of').textContent = `/${all}`; $('lap').textContent = `${min(LAPS, laps.length + 1)}/${LAPS}바퀴`; $('time').textContent = max(0, isFinite(t) ? t : 0).toFixed(1); $('kmh').textContent = round(hypot(car.vx, car.vz) * 3.6 * 22);
+    const box2 = $('dots'); while (box2.childElementCount < all) box2.append(document.createElementNS('http://www.w3.org/2000/svg', 'circle')); while (box2.childElementCount > all) box2.lastChild.remove();
+    [...ghosts, car].forEach((g, i) => { const e = box2.children[i], c = i === all - 1; e.setAttribute('cx', (g.x * 10).toFixed(1)); e.setAttribute('cy', (g.z * 10).toFixed(1)); e.setAttribute('r', c ? 3.6 : 2.4); e.setAttribute('class', c ? 'me' : g.kin ? 'kin' : ''); });
+    db.style.setProperty('--c', clamp(car.charge / 1.25, 0, 1)); db.classList.toggle('hot', car.charge > .55); $('speed').classList.toggle('on', car.boost > 0);
+}
+
+/* ───────── 화면 바꾸기 ───────── */
+function show(m) {
+    mode = m; stage.dataset.mode = m; root.classList.toggle('playing', m === 'play' || !!run);
+    if (m === 'play') { page = ''; last = 0; hudT = 0; } else { release(); if (!run) { stopCount(); hints = []; $('say').classList.remove('on'); } }
+    sound.music(run || page === 'done' ? String(TRACKS[(T?.index ?? 0)].song) : 'menu'); sound.hush(m !== 'play' && (!!run || page === 'done')); awake(m === 'play'); bar();
+}
+const goals = i => `<div class="goals">${TRACKS[i].goal.map((g, m) => `<span class="${me.medals[i] <= m ? 'won' : ''}"><i class="medal m${m}"></i>${g}초</span>`).join('')}</div>`;
+const josa = (w, a, b) => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? a : b);
+const canBuy = () => Object.entries(CARS).some(([k, c]) => c.cost && !me.cars.includes(k) && me.coins >= c.cost);
+function title() {                                                            // 첫 화면의 글자
+    const R = TRACKS[here], open = here < me.open, b = me.best[here]; $('purse').textContent = num(me.coins);
+    const got = me.medals.filter(m => m < 3).length; $('hello').textContent = me.races ? `길 네 곳 가운데 ${got}곳에서 메달을 땄어요.` : '장난감 자동차로 우리 집을 세 바퀴 돌아요.';
+    const arrow = (to, d, name) => `<button type="button" data-track="${to}" aria-label="${name}"${to < 0 || to >= TRACKS.length ? ' disabled' : ''}><svg viewBox="0 0 24 24"><path d="${d}"/></svg></button>`;
+    $('tracks').innerHTML = arrow(here - 1, 'M15 5l-7 7 7 7', '앞 길') + `<div><h2>${R.name}${me.medals[here] < 3 ? `<i class="medal m${me.medals[here]}" role="img" aria-label="${MEDALS[me.medals[here]]}"></i>` : ''}</h2>${open ? `<p>${b ? `내 최고 기록 ${sec(b.ms)}` : R.about}</p>${goals(here)}` : `<p class="lock">${TRACKS[here - 1].name}에서 메달을 하나라도 따면 열려요${me.runs[here - 1] ? `. 메달이 없어도 ${TRY - me.runs[here - 1]}번 더 끝까지 달리면 열려요` : ''}</p>`}</div>` + arrow(here + 1, 'M9 5l7 7-7 7', '다음 길');
+    $('go').disabled = !open; $('go').textContent = open ? '달리기' : '아직 닫혀 있어요'; document.querySelector('[data-open=cars]').classList.toggle('new', canBuy());
+}
+async function look(i) { here = clamp(i, 0, TRACKS.length - 1); title(); if (here < me.open) store.set('here', here); if (T?.index !== here) await wear(here); }      // 닫힌 길도 구경은 할 수 있게
+function open_(p) { page = p; show('over'); turn(p); $('over').scrollTop = 0; }
+function turn(p) { if (PAGES[p]) $('page').innerHTML = PAGES[p](); long(); }
+const long = () => { const o = $('over'); o.classList.toggle('long', o.scrollHeight > o.clientHeight + 2); };      // 넘칠 때만 아래 단추 뒤를 어둡게
+function toTitle() { run = null; page = ''; over = 0; others.forEach(VIEW.drop); others = []; ghosts = []; start = Infinity; if (T) tidy(); show('title'); title(); if (T?.index !== here) wear(here); }
+function pause() { if (mode === 'play' && !over && clock >= start) open_('pause'); else if (mode === 'play' && !over) toTitle(); }      // 출발 전이면 첫 화면으로
+/* 뒤로가기: 달리는 동안에는 멈춤, 덮은 화면은 닫음 */
+function back() {
+    if (mode === 'play') { pause(); return true; }
+    if (page === 'pause') { DO.resume(); return true; }
+    if (mode === 'over') { toTitle(); return true; }
+    return false;
+}
+
+/* ───────── 덮는 화면들 ───────── */
+let tab = 4;
+const head = (t, right = '') => `<div class="head"><h2>${t}</h2>${right}</div>`, purse = () => `<span class="purse num">${num(me.coins)}</span>`;
+const foot = '<div class="row stay"><button type="button" class="go" data-do="race">달리기</button><button type="button" class="line" data-do="title">첫 화면</button></div>';
+const toggles = () => `<div class="row"><button type="button" class="line" data-do="music" aria-pressed="${opt.music}">음악 ${opt.music ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="fx" aria-pressed="${opt.fx}">효과음 ${opt.fx ? '켜짐' : '꺼짐'}</button></div>`;
+const bars = c => `<div class="bars">${[['빠르기', (c.top - 2.36) / .4], ['힘', (c.acc - 1.5) / 1.6], ['돌기', (c.turn * c.grip / 9 - 2) / 1.5]].map(([n, v]) => `<span>${n}<i style="--n:${clamp(v, .08, 1).toFixed(2)}"></i></span>`).join('')}</div>`;
+const PAGES = {
+    pause: () => `${head('잠깐 멈췄어요')}${toggles()}<div class="row stay"><button type="button" class="go" data-do="resume">이어서</button><button type="button" class="line" data-do="race">처음부터</button><button type="button" class="line" data-do="title">그만하기</button></div>`,
+    set: () => `${head('소리와 조작')}${toggles()}<ul class="how"><li><b>돌기</b> ${finger ? '화면을 누른 채 좌우로 끌어요. 차는 저절로 앞으로 가요.' : '왼쪽·오른쪽 화살표 키를 누르거나, 마우스를 누른 채 좌우로 끌어요. 차는 저절로 앞으로 가요.'}</li><li><b>드리프트</b> ${finger ? '돌면서 오른쪽 아래 단추를 누르고 있어요.' : '돌면서 스페이스를 누르고 있어요.'} 놓는 순간, 찬 만큼 빨라져요.</li><li><b>발판과 물</b> 주황 화살표를 밟으면 빨라지고, 젖은 바닥에서는 미끄러져요.</li><li><b>메달</b> 정해진 시간 안에 세 바퀴를 돌면 받아요. 메달을 하나라도 따거나 ${TRY}번 끝까지 달리면 다음 길이 열려요.</li><li><b>유령 차</b> 가족이 세운 기록이 함께 달려요. 부딪히지 않아요.</li></ul>${fps ? `<p class="small">지난 판에서 이 기기는 1초에 평균 ${fps}장을 그렸어요.</p>` : ''}<div class="row stay"><button type="button" class="go" data-do="title">첫 화면</button></div>`,
+    done: () => {
+        const d = done, R = TRACKS[d.track], next = d.medal ? R.goal[min(d.medal, 3) - 1] : 0;
+        const h = d.medal < 3 ? `${MEDALS[d.medal]}이에요!` : `${d.rank}등으로 들어왔어요`, note = d.had && d.record ? `내 최고 기록을 ${((d.had.ms - d.ms) / 1000).toFixed(2)}초 앞당겼어요.` : d.record ? '첫 기록이에요. 다음 판부터 이 기록이 유령 차로 함께 달려요.' : `내 최고 기록은 ${sec(d.had.ms)}예요.`;
+        const news = [d.opened !== null && `${josa(TRACKS[d.opened].name, '이', '가')} 열렸어요!`, d.gift && '네 길에서 금메달을 모두 땄어요! 황금 레이스카를 받았어요'].filter(Boolean);
+        return `${head(h)}<p>${note}${d.medal ? ` ${josa(MEDALS[d.medal - 1], '은', '는')} ${next}초 안이에요.` : ''}</p>${news.length ? `<div class="news">${news.map(n => `<p>${n}</p>`).join('')}</div>` : ''}<ol class="board">${d.rows.map((r, i) => `<li class="${r.me ? 'me' : ''}"><span class="num">${i + 1}</span><img src="${icon(r.car)}" alt=""><span>${esc(r.name)}</span><em>${sec(round(r.sec * 1000))}</em></li>`).join('')}</ol><p class="small">바퀴마다 ${d.laps.map(x => x.toFixed(2)).join(' · ')}초</p><ul class="pay">${d.parts.map(([n, v, m]) => `<li class="fresh"><span>${m < 3 ? `<i class="medal m${m}"></i>` : ''}${n}</span><span class="num">+${v}</span></li>`).join('')}${d.parts.length > 1 ? `<li class="all"><span>받은 동전</span><span class="num">+${num(d.pay)}</span></li>` : ''}</ul><div class="row stay"><button type="button" class="go" data-do="${d.opened !== null ? 'race' : 'again'}">${d.opened !== null ? `${TRACKS[d.opened].name} 달리기` : '한 번 더'}</button>${canBuy() ? '<button type="button" class="line" data-open="cars">새 차 사기</button>' : ''}<button type="button" class="line" data-do="title">첫 화면</button></div>`;
+    },
+    cars: () => `${head('차고', purse())}<ul class="fleet">${Object.entries(CARS).map(([k, c]) => {
+        const have = me.cars.includes(k), on = me.car === k;
+        return `<li class="${on ? 'on' : ''}${have || c.cost ? '' : ' shut'}"><img src="${icon(k)}" alt=""><div><b>${c.name}</b><p>${c.note}</p>${have || c.cost ? bars(c) : ''}</div>${on ? '<button type="button" disabled>타는 중</button>' : have ? `<button type="button" data-car="${k}">타기</button>` : c.cost ? `<button type="button" data-car="${k}"${me.coins < c.cost ? ' disabled' : ''} aria-label="${c.name} ${num(c.cost)}에 사기"><span class="cost">${num(c.cost)}</span></button>` : ''}</li>`;
+    }).join('')}</ul>${foot}`,
+    rank: () => {
+        const w = me.week, tabs = `<div class="tabs">${['합계', ...TRACKS.map(t => t.name)].map((n, i) => { const v = (i + 4) % 5; return `<button type="button" data-tab="${v}" aria-pressed="${v === tab}">${n}</button>`; }).join('')}</div>`, none = `<p>${online ? '이번 주에는 아직 달린 사람이 없어요. 첫 기록을 남겨 보세요.' : '연결되면 순위가 보여요.'}</p>`;
+        const list = tab === 4 ? (w.total.length ? `<ol class="board plain">${w.total.map((r, i) => `<li class="${r.me ? 'me' : ''}"><span class="num">${i + 1}</span><span>${esc(r.name)}</span><em>${r.points}점</em></li>`).join('')}</ol><p class="small">길마다 빠른 차례대로 10점, 7점, 5점…을 받아 더해요. 월요일마다 새로 시작해요.</p>` : none) : w.tracks[tab].length ? `<ol class="board">${w.tracks[tab].map((r, i) => `<li class="${r.me ? 'me' : ''}"><span class="num">${i + 1}</span><img src="${icon(CARS[r.car] ? r.car : 'red')}" alt=""><span>${esc(r.name)}</span><em>${sec(r.ms)}</em></li>`).join('')}</ol>` : none;
+        return `${head('이번 주 가족 순위')}${tabs}${list}${w.last ? `<p class="small">지난주 1등은 ${esc(w.last.name)}, ${w.last.points}점이에요.</p>` : ''}${foot}`;
+    },
+};
+
+/* ───────── 단추 ───────── */
+const DO = {
+    race, pause, title: toTitle, resume() { if (run) show('play'); }, set() { open_('set'); }, retry() { wear(here); },
+    again() { here = done.track; race(); }, music() { opt.music = !opt.music; hear(); }, fx() { opt.fx = !opt.fx; hear(); },
+};
+function hear() { store.set('opt', opt); sound.set(opt.music, opt.fx); turn(page); }
+stage.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset; sound.wake();
+    if (d.do) DO[d.do](); else if (d.open) { tab = 4; open_(d.open); if (d.open === 'rank') connect(); } else if (d.track) look(+d.track); else if (d.tab) { tab = +d.tab; turn('rank'); } else if (d.car) choose(d.car);
+});
+
+/* ───────── 떠나고 돌아오기 ───────── */
+let lock = null;
+function awake(on) {                                                          // 달리는 동안 화면이 꺼지지 않게
+    if (!navigator.wakeLock || on === !!lock) return;
+    if (on) lock = navigator.wakeLock.request('screen').catch(() => null); else { lock.then(l => l && l.release()).catch(() => { /* 이미 풀림 */ }); lock = null; }
+}
+let away = false;
+function leave() { away = true; pause(); sound.sleep(); }
+function wakeUp() { if (document.hidden) return; if (away) { away = false; sound.wake(); last = 0; } if (mode !== 'play' && performance.now() - seenAt > 60000) connect(); }      // 다른 기기에서 한 것을 맞춤
+function bar() { stage.style.setProperty('--mc-bar', `${$('site-top').offsetHeight}px`); }
+addEventListener('pagehide', leave); document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); else wakeUp(); });
+for (const n of ['focus', 'pageshow', 'online']) addEventListener(n, wakeUp);
+addEventListener('pointerdown', () => { if (away) wakeUp(); }, true);
+new ResizeObserver(bar).observe($('site-top')); addEventListener('resize', long);
+if (window.LedgerApp) root.classList.add('in-app');
+window.appTabHidden = leave; window.appGesture = () => ''; window.ledgerBack = back;
+
+/* ───────── 돌리기 ───────── */
+let last = 0, slowT = 0, slowN = 0;
+function step(dt) {
+    clock += dt; T.move(run ? clock : clock + 1000);
+    if (mode === 'play') { drive(dt); rivals(dt); sound.run(car.v, car.drift && car.air <= 0, car.air > .08); } else sound.idle();
+    toys(dt); VIEW.puff(dt);
+}
+function frame(now) {
+    requestAnimationFrame(frame); if (!T || VIEW.view?.T !== T || !mine) return;
+    const raw = last ? now - last : 16, dt = min(.05, raw / 1000), still = page === 'pause'; last = now;
+    if (!still) { if (dt > .02) { step(dt / 2); step(dt / 2); } else step(dt); }
+    if (mode === 'play' && clock > start && raw < 400) { frames.push(raw); slowT += raw; if (++slowN === 90) { if (slowT / 90 > 21) VIEW.lighter(); slowT = slowN = 0; } }
+    if (!still) camera(dt); VIEW.pose(mine, car, still ? 0 : dt, car.v); mine.visible = !(mode === 'play' && car.safe > 0 && clock * 9 % 1 < .35);      // 그냥 지나가는 동안은 깜빡임
+   
+    others.forEach((o, i) => { const g = ghosts[i]; if (g) VIEW.pose(o, g, still ? 0 : dt, g.v, min(clamp((hypot(g.x - car.x, g.z - car.z) - .05) / .16, 0, 1), clamp((hypot(g.x - cam.position.x, g.z - cam.position.z) - .14) / .14, 0, 1))); });      // 내 차나 눈앞과 겹치면 비켜 줌
+    VIEW.draw(still ? 0 : dt, clock, state); if (mode === 'play') hud(dt);
+}
+
+VIEW.open(cv, stage); sound.set(opt.music, opt.fx); sound.music('menu');
+here = clamp(store.get('here', 0), 0, me.open - 1); show('title'); title(); connect(); requestAnimationFrame(frame); wear(here);
+/* 시험(tests/)에서 씀 */
+window.minicar = { car, keys, step, race, look, show, open: open_, grid, choose, refresh: connect, VIEW, go() { stopCount(); start = clock; }, play() { run = { id: `car-test-${Date.now().toString(36)}`, bumps: 0 }; show('play'); }, get S() { return { mode, page, here, T, me, laps, ghosts, others, trail, clock, start, over, rank, run, done, state, online, frames }; }, set me(v) { me = v; } };

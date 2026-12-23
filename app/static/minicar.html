@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>거실 그랑프리</title>
+    <link rel="icon" href="/minicar/icon.webp?v=1" type="image/webp">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#F4F5F7">
+    <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/minicar.css">
+    <link rel="stylesheet" href="/nav.css">
+    <link rel="modulepreload" href="/vendor/three/three.module.min.js">
+    <script src="/nav.js" defer></script>
+    <script src="/game-full.js" defer></script>
+    <script type="module" src="/minicar.js"></script>
+</head>
+<body>
+<div id="app">
+    <!-- 공통 상단 바 (nav.css·nav.js). 달리는 동안에는 숨김 -->
+    <header class="site-top" id="site-top">
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <a class="back-link" href="/games/" aria-label="게임 목록으로"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></a>
+                <span class="site-top-mark" style="background:#D8480A" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15v-3l3-1 3-4h6l4 4 2 1v3h-2M9 15h6M3 15h2"></path><circle cx="7" cy="16" r="2"></circle><circle cx="17" cy="16" r="2"></circle></svg></span>
+                <p>거실 그랑프리</p>
+            </div>
+            <div class="site-top-tools"></div>
+        </div>
+        <nav class="site-nav" data-current="games"></nav>
+    </header>
+
+    <main class="stage" id="stage" data-mode="title">
+        <canvas id="cv" aria-label="장난감 자동차로 집 안을 달리는 화면"></canvas>
+        <div id="load" role="status">방을 치우고 있어요</div>
+
+        <!-- 달리는 동안 보이는 것 (minicar.js의 hud) -->
+        <section id="hud" aria-hidden="true">
+            <div class="tl"><span class="big num"><span id="rank">4</span><small>등 <span id="of">/4</span></small></span><div id="lap">1/3바퀴</div><div><span id="time">0.0</span>초</div></div>
+            <div class="tr">
+                <button type="button" class="round" data-do="pause" aria-label="잠깐 멈추기"><svg viewBox="0 0 20 20"><path d="M6 3v14M14 3v14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg></button>
+                <svg id="map" viewBox="-46 -34 92 68"><path id="road"/><g id="dots"></g></svg>
+            </div>
+            <div id="count" class="num"></div>
+            <div id="say" role="status"></div>
+            <div id="speed"><span class="num" id="kmh">0</span>km/h</div>
+            <div id="stick"><i></i></div>
+            <button type="button" id="drift" tabindex="-1"><span>드리프트</span></button>
+        </section>
+
+        <!-- 첫 화면: 길을 고르고 달림 -->
+        <section id="title" class="pane">
+            <div class="name"><a class="to-list" href="/games/">‹ 게임</a><h1>거실 그랑프리</h1><p id="hello"></p></div>
+            <div class="side"><div class="purse num" id="purse"></div><button type="button" class="round" data-do="set" aria-label="소리와 조작"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg></button></div>
+            <div class="desk">
+                <div class="tracks" id="tracks"></div>
+                <button type="button" class="go" id="go" data-do="race">달리기</button>
+                <nav class="tools" aria-label="메뉴"><button type="button" data-open="cars">차고</button><button type="button" data-open="rank">가족 순위</button></nav>
+            </div>
+        </section>
+
+        <!-- 멈춤·결과·차고·순위·소리 (minicar.js의 PAGES) -->
+        <section id="over" class="pane"><div id="page"></div></section>
+        <div id="toast" role="status"></div>
+        <div id="fail" hidden>방을 받지 못했어요.<button type="button" class="line" data-do="retry">다시 받기</button></div>
+    </main>
+</div>
+</body>
+</html>

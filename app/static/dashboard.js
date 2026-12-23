@@ -1083,7 +1083,7 @@ narrowScreen.addEventListener('change', applyLayout);
 // ==========================================
 // 게임 카드: 게임마다 한 줄 (요약은 games.js). 스도쿠는 이 기기에, 나머지는 계정에 저장한 값
 // ==========================================
-let seogo = null, kkachi = null, bagknight = null, submarine = null;     // 계정에 저장한 게임의 요약 (서버에서 받기 전이나 닿지 않으면 null)
+let seogo = null, kkachi = null, bagknight = null, submarine = null, minicar = null;     // 계정에 저장한 게임의 요약 (서버에서 받기 전이나 닿지 않으면 null)
 const gameRow = (href, name, art, s) => `
         <a class="game-row" href="${href}">
             ${art}
@@ -1101,16 +1101,18 @@ function renderGames() {
         + gameRow('/games/seogo/', '서고의 밤', '<img class="game-pic" src="/seogo/icon.webp?v=1" alt="">', seogo || { status: '새벽까지 10분 버티기' })
         + gameRow('/games/kkachi/', '까치네 과일청', '<img class="game-pic" src="/kkachi/icon.webp?v=2" alt="">', kkachi || { status: '같은 과일끼리 합쳐 수박까지' })
         + gameRow('/games/bagknight/', '배낭 기사', '<img class="game-pic" src="/bagknight/icon.webp?v=2" alt="">', bagknight || { status: '가방을 꾸려 붉은 용 물리치기' })
-        + gameRow('/games/submarine/', '심해 잠수정', '<img class="game-pic" src="/submarine/icon.webp?v=1" alt="">', submarine || { status: '보물을 건져 더 깊은 바다로' });
+        + gameRow('/games/submarine/', '심해 잠수정', '<img class="game-pic" src="/submarine/icon.webp?v=1" alt="">', submarine || { status: '보물을 건져 더 깊은 바다로' })
+        + gameRow('/games/minicar/', '거실 그랑프리', '<img class="game-pic" src="/minicar/icon.webp?v=1" alt="">', minicar || { status: '장난감 자동차로 우리 집 세 바퀴' });
 }
 async function loadGames() {
     renderGames();
     if (!window.seogoSummary || !(await canSee('games'))) return;
-    const [s, k, b, u] = await Promise.all([window.seogoSummary(), window.kkachiSummary(), window.bagknightSummary(), window.submarineSummary()]);
+    const [s, k, b, u, m] = await Promise.all([window.seogoSummary(), window.kkachiSummary(), window.bagknightSummary(), window.submarineSummary(), window.minicarSummary()]);
     seogo = s || seogo;
     kkachi = k || kkachi;
     bagknight = b || bagknight;
     submarine = u || submarine;
+    minicar = m || minicar;
     renderGames();
 }
 

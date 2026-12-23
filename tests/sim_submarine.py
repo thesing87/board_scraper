@@ -82,7 +82,7 @@ if __name__ == '__main__':
     base = f'http://127.0.0.1:{port}'
     threading.Thread(target=web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer).serve_forever, daemon=True).start()
     o = Options()
-    for a in ['--headless=new', '--window-size=390,844', '--mute-audio', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']:
+    for a in ['--headless=new', '--window-size=390,844', '--mute-audio', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-direct-composition']:
         o.add_argument(a)
     d = Chrome(options=o); d.set_script_timeout(120)
     me = accounts.user_for_token(common.member_login(d, base, 'namu1', ['yeye', 'games']))['id']

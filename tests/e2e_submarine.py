@@ -25,7 +25,7 @@ dived = lambda *items, sea=0, **k: {'sea': sea, 'sub': 'yellow', 'items': [[i, 5
 submarine.finish(person('mama1'), 'run-mom-1', dived('chest', 'vase'))
 
 o = Options()
-for a in ['--headless=new', '--window-size=390,844', '--mute-audio', '--screen-info={1600x1200}', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']:
+for a in ['--headless=new', '--window-size=390,844', '--mute-audio', '--screen-info={1600x1200}', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-direct-composition']:
     o.add_argument(a)
 o.set_capability('goog:loggingPrefs', {'browser': 'ALL'})
 d = Chrome(options=o)
@@ -261,7 +261,7 @@ try:
     if 'play' in what: play()
     if 'look' in what: look()
     if 'look' in what: spots()
-    print('OK e2e_submarine')
+    print('OK e2e_submarine', flush=True)
 finally:
     d.quit()
 os._exit(0)

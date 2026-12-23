@@ -440,6 +440,41 @@ def _create_schema(conn):
         );
         CREATE INDEX IF NOT EXISTS idx_submarine_dives_week ON submarine_dives(created_at);
 
+        -- 게임 '거실 그랑프리' (minicar.py): 회원마다 모은 동전, 산 차 {이름: 산 때}와 타는 차
+        CREATE TABLE IF NOT EXISTS minicar_saves (
+            user_id    INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
+            coins      INTEGER NOT NULL DEFAULT 0,
+            cars       TEXT NOT NULL DEFAULT '{}',
+            car        TEXT NOT NULL DEFAULT 'red',
+            updated_at TEXT NOT NULL
+        );
+        -- 끝까지 달린 판. track: 길 0~3, ms: 세 바퀴의 시간(1/1000초), lap: 가장 빠른 한 바퀴, medal: 0 금 · 1 은 · 2 동 · 3 없음
+        CREATE TABLE IF NOT EXISTS minicar_runs (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            run_id     TEXT NOT NULL,
+            track      INTEGER NOT NULL,
+            ms         INTEGER NOT NULL,
+            lap        INTEGER NOT NULL,
+            medal      INTEGER NOT NULL,
+            pay        INTEGER NOT NULL,
+            car        TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (user_id, run_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_minicar_runs_week ON minicar_runs(created_at);
+        CREATE INDEX IF NOT EXISTS idx_minicar_runs_best ON minicar_runs(user_id, track, ms);
+        -- 길마다 내 최고 기록의 달린 자취 (유령 차). tape: 0.1초마다 [x, z, y, 보는 쪽]을 1/1000로 이어 적은 것
+        CREATE TABLE IF NOT EXISTS minicar_tapes (
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            track      INTEGER NOT NULL,
+            ms         INTEGER NOT NULL,
+            car        TEXT NOT NULL,
+            tape       TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, track)
+        );
+
         -- 만화 뷰어(/comics/)의 읽던 위치. path는 만화 폴더(COMICS_DIR) 기준 상대 경로, page는 0부터
         -- 동영상 이어 보기 위치 (초)
         CREATE TABLE IF NOT EXISTS video_progress (

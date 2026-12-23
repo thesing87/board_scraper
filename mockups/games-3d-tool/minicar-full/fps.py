@@ -1,0 +1,8 @@
+"""찍지 않고 달릴 때 1초에 몇 장: fps.py [길 번호] [늦추는 배수]"""
+from g import *
+i = int(sys.argv[1]) if len(sys.argv) > 1 else 0; slow = float(sys.argv[2]) if len(sys.argv) > 2 else 1
+size(390, 844); rich(1234, 4, ['police'], 'police'); open_game(); d.execute_async_script("const [i, done] = arguments; minicar.look(i).then(done)", i)
+cdp('Emulation.setCPUThrottlingRate', dict(rate=slow)); js("minicar.race()"); wait("minicar.S.clock > minicar.S.start")
+js("""setInterval(() => { const S = minicar.S, c = minicar.car, K = minicar.keys; if (S.mode !== 'play' || S.over) return; const p = S.T.way[(c.idx + Math.round(13 + c.v * 7)) % 640]; let e = c.h - Math.atan2(p.x - c.x, p.z - c.z); e -= 2 * Math.PI * Math.round(e / 2 / Math.PI); delete K.ArrowLeft; delete K.ArrowRight; if (e > .07) K.ArrowRight = 1; else if (e < -.07) K.ArrowLeft = 1; }, 16)""")
+r = d.execute_async_script("""const done = arguments[0]; let n = 0, t0 = performance.now(), last = t0, all = [], calls = 0, tri = 0; const gl = minicar.VIEW.gl; (function f(t) { all.push(performance.now() - last); last = performance.now(); calls = Math.max(calls, gl.info.render.calls); tri = Math.max(tri, gl.info.render.triangles); if (last - t0 > 12000) { all.sort((a, b) => a - b); done({장: Math.round(all.length / 12), 가운데: all[all.length >> 1].toFixed(1), 느린5: all[Math.floor(all.length * .95)].toFixed(1), 가장느림: all.at(-1).toFixed(0), 그리기: calls, 세모: tri, 그림: gl.info.memory, 힙: Math.round(performance.memory.usedJSHeapSize / 1e6), 배율: gl.getPixelRatio(), 게임: minicar.S.clock - minicar.S.start}); } else requestAnimationFrame(f); })()""")
+print(i, slow, json.dumps(r, ensure_ascii=False), logs()); bye()

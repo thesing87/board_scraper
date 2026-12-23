@@ -18,15 +18,16 @@ BASE = f'http://127.0.0.1:{port}'
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 o = Options()
-for a in ['--headless=new', '--window-size=1280,800', '--mute-audio', '--screen-info={1600x1200}']:     # 가상 화면(기본 800×600)이 작으면 전체화면(game-full.js)이 됐을 때 그 아래를 누른 것이 창 밖으로 처리됨
+for a in ['--headless=new', '--window-size=1280,800', '--mute-audio', '--screen-info={1600x1200}', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-direct-composition']:     # 가상 화면(기본 800×600)이 작으면 전체화면(game-full.js)이 됐을 때 그 아래를 누른 것이 창 밖으로 처리됨
     o.add_argument(a)
 d = Chrome(options=o)
 common.member_login(d, BASE, 'namu1', ['yeye', 'games'])
 js, cdp = d.execute_script, d.execute_cdp_cmd
 READY = {'seogo': "typeof page !== 'undefined' && page === 'home' && ready", 'kkachi': "typeof page !== 'undefined' && page === 'home' && ready",
          'bagknight': "document.documentElement.classList.contains('ready') || !!document.querySelector('.ready')", 'sudoku': "typeof game !== 'undefined' && !!game",
-         'submarine': "document.getElementById('app').classList.contains('ready') && submarine.S.mode === 'port'"}
-START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go'}
+         'submarine': "document.getElementById('app').classList.contains('ready') && submarine.S.mode === 'port'",
+         'minicar': "document.getElementById('app').classList.contains('ready') && minicar.S.mode === 'title'"}
+START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go', 'minicar': '#go'}
 FULL = "document.fullscreenElement === document.documentElement && document.documentElement.classList.contains('in-app')"
 
 
@@ -128,7 +129,7 @@ try:
             time.sleep(.8)
             assert not js('return !!document.fullscreenElement'), g
             # 하는 동안의 단추와 글자
-            for sel in {'seogo': ['#lv', '#time', '#pause'], 'kkachi': ['#score', '#pause'], 'bagknight': ['#stop', '#hp'], 'sudoku': ['#board', '#timer'], 'submarine': ['#airn', '#hud [data-do=pause]']}[g]:
+            for sel in {'seogo': ['#lv', '#time', '#pause'], 'kkachi': ['#score', '#pause'], 'bagknight': ['#stop', '#hp'], 'sudoku': ['#board', '#timer'], 'submarine': ['#airn', '#hud [data-do=pause]'], 'minicar': ['#rank', '#time', '#hud [data-do=pause]', '#drift']}[g]:
                 r = js("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.left, r.top, r.width]", sel)
                 assert r[2] > 0 and r[0] >= left and r[1] >= top, (g, sel, w, r)
             assert js("return document.documentElement.scrollWidth <= innerWidth"), (g, w)
