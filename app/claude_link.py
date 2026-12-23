@@ -383,7 +383,15 @@ TOOLS = [
           'Blender, and STL for 3D printing) on the dashboard. The shape is a plausible guess, not exact dimensions. To try again, call it with the job_id of the 3D result.',
           prompt={'type': 'string', 'description': 'What to make, best in English: the subject, pose, materials and colours. Ignored when job_id is given.', 'maxLength': localai.MAX_TEXT}, job_id=_JOB,
           detail={'type': 'string', 'enum': list(localai.DETAILS), 'default': localai.DETAILS[0], 'description': 'fine takes about 3 minutes, fast about 2'},
-          upright={'type': 'boolean', 'default': True, 'description': 'Stands a model that came out tilted (from a photo taken from above) on its flat base. false keeps the pose, for a subject that leans on purpose'}),
+          upright={'type': 'boolean', 'default': True, 'description': 'Stands a model that came out tilted (from a photo taken from above) on its flat base. false keeps the pose, for a subject that leans on purpose'},
+          parts={'type': 'string', 'maxLength': 20, 'description': 'Only with the job_id of find_3d_parts: the numbers of the objects to build separately, such as "1,3". The body and each object are built on their own, '
+                 'a skeleton is added and the objects are attached to it. Takes about 5 minutes and 1 to 2 more per object. detail and upright come from find_3d_parts then.'}),
+    _tool('find_3d_parts', '3D 부품 나누기', 'First step for a 3D character whose backpack, weapon, shield, lantern or hat should be separate pieces that can be moved or taken off. Finds the objects the character '
+          'carries in a picture and draws each one alone. Takes about a minute. Returns the numbered list and the drawings, in the same order. Show them to the user, then call generate_3d_model with this job_id and parts. '
+          'To change the list or a drawing, call this again with the job_id of its result and the change in prompt, such as "make the backpack brown leather" or "leave out the goggles".',
+          prompt={'type': 'string', 'description': 'What character to draw first, best in English. With the job_id of an earlier find_3d_parts: the change, at most %d characters.' % localai.MAX_CHANGE, 'maxLength': localai.MAX_TEXT}, job_id=_JOB,
+          detail={'type': 'string', 'enum': list(localai.DETAILS), 'default': localai.DETAILS[0], 'description': 'How fine the body will be built'},
+          upright={'type': 'boolean', 'default': True, 'description': 'Stands a body that came out tilted on its feet'}),
     _tool('get_result', '맡긴 일 결과 보기', 'Waits up to 45 seconds for a job and returns its result, or says that it is still running.', read=True, required=('job_id',), job_id=_JOB),
     _tool('cancel_job', '맡긴 일 취소', 'Cancels a job that is still running.', destructive=True, required=('job_id',), job_id=_JOB),
 ]
@@ -427,9 +435,17 @@ def _result(user, job_id, base):
         return _text(f"{'Music' if got['made']['kind'] == 'music' else 'Sound effect'} ready (job_id {job_id}). The user can play and download it on the dashboard (login needed): {link}"
                      + (f'\n\nLyrics:\n{lyrics}' if lyrics else ''))
     video = got['made']['kind'] == 'video'
-    if got['made']['kind'] == 'model':
+    if got['made']['kind'] == 'parts':
+        found = got['made']['parts']
+        if not found:
+            return _text(f'No separate objects were found (job_id {job_id}). Call find_3d_parts again with this job_id and name the object in prompt, or use generate_3d_model with this job_id to build it in one piece.')
+        out = _text(f'Parts found (job_id {job_id}). The picture shows them in this order:\n' + '\n'.join(f"{i}. {p['name']} ({p['thing']}, {p['place'].replace('_', ' ')}): {p['look']}" for i, p in enumerate(found, 1))
+                    + f"\nNothing is built yet. After the user agrees, call generate_3d_model with job_id {job_id} and parts. The user can also choose on the dashboard (login needed): {link}")
+    elif got['made']['kind'] == 'model':
+        built = got['made'].get('pieces')
         out = _text(f"3D model ready (job_id {job_id}). The picture shows it from the front, its left side (top row), the back and its right side (bottom row). "
                     f"{TILTED.format(round(got['made']['tilt'])) if got['made'].get('tilt', 0) >= 1 else ''}"
+                    f"{'Built from separate pieces: body, ' + ', '.join(built) + (', attached to a skeleton. ' if got['made'].get('bones') else '. ') if built else ''}"
                     f"The user can turn it and download it as GLB, {'.blend ' if 'model.blend' in got['files'] else ''}or STL (longest side {PRINT_CM} cm) on the dashboard (login needed): {link}")
     else:
         out = _text(f"{'Video' if video else 'Picture'} ready (job_id {job_id}). "
@@ -498,6 +514,18 @@ def _call(user, name, args, base):
         return ask('music', lyrics=args.get('lyrics'), seconds=args.get('seconds'))
     if name == 'generate_sound_effect':
         return ask('sfx', seconds=args.get('seconds'))
+    if name == 'find_3d_parts':
+        options = {'detail': args.get('detail'), 'upright': args.get('upright', True)}
+        if 'job_id' not in args:
+            return ask('parts', **options)
+        if (localai.message(user['id'], args['job_id'])['made'] or {}).get('kind') == 'parts':
+            return ask('parts', from_id=args['job_id'])
+        args.pop('prompt', None)
+        return ask('parts', pictures=[_source_picture(user, args['job_id'])], **options)
+    if name == 'generate_3d_model' and 'parts' in args:
+        if 'job_id' not in args or not re.fullmatch(r'\s*\d\s*(,\s*\d\s*)*', args['parts']):
+            raise localai.LocalAIError('parts에는 find_3d_parts의 job_id와 "1,3" 같은 번호가 필요해요.')
+        return ask('model', from_id=args['job_id'], picks=[int(n) for n in args['parts'].split(',')])
     if name == 'generate_3d_model':
         return ask('model', pictures=[_source_picture(user, args['job_id'])] if 'job_id' in args else [], detail=args.get('detail'), upright=args.get('upright', True))
     if name == 'cancel_job':

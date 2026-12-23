@@ -101,6 +101,7 @@ class FakePC:
         agent.Engines = FakeEngines
         agent.chat, agent.make, agent.make_sound, agent.make_model = self._chat, self._make, self._make_sound, self._make_model
         agent.make_dots, agent.make_walk = self._make_dots, self._make_walk
+        agent.plan_parts, agent.make_split = self._plan_parts, self._make_split
         agent.gpu_memory = lambda: {'used': 1400, 'total': 16303}
         agent.someone_active = lambda: self.user_active
         agent.keep_awake = lambda on: None
@@ -160,6 +161,33 @@ class FakePC:
                     'sizes': {'glb': 9_000_000, 'blend': 10_400_000, 'stl': 34_200_000}}
         for name, data in (('light.glb', box_glb()), ('model.glb', box_glb()), ('model.blend', b'BLENDER'), ('model.stl', b'solid'), ('source.jpg', pictures[0] if pictures else JPG), ('views.jpg', JPG), ('small.jpg', JPG)):
             job.add_file(name, data)
+
+    def _plan_parts(self, job, engines, prompt, pictures, detail, upright, known, body, said):
+        """배낭과 등불을 찾음. 고칠 말에 '빼'가 있으면 첫 부품을 빼고, 아니면 첫 부품의 이름에 적음. 배경만 있는 그림이면 못 찾음"""
+        self.specs.append(job.spec)
+        engines.need('comfyui', job)
+        job.note('나눌 부품을 찾는 중')
+        self._wait(job)
+        found = [{'name': '배낭', 'thing': 'backpack', 'look': 'brown leather', 'place': 'back', 'hold': 'none', 'box': [100, 300, 400, 700]},
+                 {'name': '등불', 'thing': 'lantern', 'look': 'small brass', 'place': 'waist_left', 'hold': 'none', 'box': [500, 600, 650, 700]}]
+        if body:
+            found = known[1:] if '빼' in said else [{**known[0], 'name': '큰 배낭', 'look': said}, *known[1:]] if known else found[:1]
+        elif '돌멩이' in prompt:
+            found = []
+        for name, data in (('source.jpg', JPG), ('cut.png', PNG), *((f'part{i}.jpg', JPG + bytes([i])) for i in range(1, len(found) + 1)), *([('small.jpg', JPG)] if found else [])):
+            job.add_file(name, data)
+        job.made = {'kind': 'parts', 'prompt': prompt, 'detail': detail or 'fine', 'upright': upright, 'body': [20, 200, 980, 800], 'parts': found}
+
+    def _make_split(self, job, engines, prompt, detail, pictures, upright, body, chosen, kept):
+        self.specs.append(job.spec)
+        engines.need('comfyui', job)
+        job.note(f"3D로 만드는 중: 몸 ({len(chosen) + 1}개 중 1번째)")
+        self._wait(job)
+        for name, data in (('light.glb', box_glb()), ('model.glb', box_glb()), ('model.blend', b'BLENDER'), ('model.stl', b'solid'), ('parts.zip', b'PK'), ('source.jpg', JPG),
+                           *((f'part{i}.jpg', JPG) for i in range(len(chosen) + 1)), ('views.jpg', JPG), ('small.jpg', JPG)):
+            job.add_file(name, data)
+        job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'upright': upright, 'faces': 60042, 'bones': 52, 'pieces': [p['name'] for p in chosen],
+                    'sizes': {'glb': 9_000_000, 'blend': 10_400_000, 'stl': 34_200_000, 'zip': 9_300_000}}
 
     def _make_dots(self, job, engines, prompt, what, pictures):
         """그림마다 색이 다른 동그라미"""

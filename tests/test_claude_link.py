@@ -210,6 +210,22 @@ assert not use('generate_3d_model', job_id=int(re.search(r'job_id (\d+)', solid[
 assert not use('generate_3d_model', prompt='a turtle')['isError'] and pc.specs[-1]['images'] == [] and pc.specs[-1]['detail'] == 'fine'
 flat = use('generate_3d_model', prompt='a leaning tower', upright=False)
 assert pc.specs[-1]['upright'] is False and 'leaning by' not in flat['content'][0]['text'] and use('generate_3d_model', prompt='x', upright='no')['isError']
+# 3D 부품 나누기: 찾은 것을 번호와 그림으로 보여 준 뒤, 고른 번호만 따로 만듦. 고칠 말은 앞의 결과에 이어서
+number = lambda got: int(re.search(r'job_id (\d+)', got['content'][0]['text'])[1])
+found = use('find_3d_parts', prompt='a dwarf with a backpack', detail='fast')
+assert not found['isError'] and '1. 배낭 (backpack, back)' in found['content'][0]['text'] and '2. 등불 (lantern, waist left)' in found['content'][0]['text'] and found['content'][1]['type'] == 'image', found
+assert (pc.specs[-1]['kind'], pc.specs[-1]['detail'], pc.specs[-1]['images']) == ('parts', 'fast', [])
+assert not use('find_3d_parts', job_id=job)['isError'] and len(pc.specs[-1]['images']) == 1 and pc.specs[-1]['prompt'] == ''
+fixed = use('find_3d_parts', job_id=number(found), prompt='배낭은 빼 줘')
+assert pc.specs[-1]['said'] == '배낭은 빼 줘' and '1. 등불' in fixed['content'][0]['text'] and '배낭' not in fixed['content'][0]['text']
+whole = use('generate_3d_model', job_id=number(found), parts='2, 1')
+assert not whole['isError'] and 'body, 배낭, 등불, attached to a skeleton' in whole['content'][0]['text'] and [p['name'] for p in pc.specs[-1]['parts']] == ['배낭', '등불'], whole
+assert not use('generate_3d_model', job_id=number(found))['isError'] and pc.specs[-1].get('parts') is None and len(pc.specs[-1]['images']) == 1      # 나누지 않고
+stone = use('find_3d_parts', prompt='돌멩이')
+assert 'No separate objects' in stone['content'][0]['text'] and not stone['isError']
+for args in (dict(job_id=number(found), parts='3'), dict(job_id=number(found), parts='x'), dict(parts='1'), dict(job_id=job, parts='1'), dict(job_id=number(found), parts='')):
+    assert use('generate_3d_model', **args)['isError'], args
+assert use('find_3d_parts')['isError'] and use('find_3d_parts', job_id=999999)['isError']
 assert use('generate_3d_model')['isError'] and use('generate_3d_model', prompt='x', detail='max')['isError'] and use('generate_3d_model', job_id=999999)['isError']
 # 오래 걸리면 번호를 주고, get_result로 이어서 받음
 claude_link.WAIT_SECONDS = 0.3

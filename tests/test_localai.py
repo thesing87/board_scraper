@@ -151,6 +151,47 @@ refused(lambda: localai.ask(ME, 'model', 'x', detail='max'), '세밀함')
 refused(lambda: localai.ask(ME, 'model', 'x' * 8001), '8,000자')
 assert set(localai.DETAILS) == set(agent.DETAILS) and localai.DETAILS[0] == 'fine'
 
+# ---- 3D 부품 나누기: 찾아 그린 부품을 확인한 뒤 고른 것만 따로 만듦. 고칠 말로 다시 그릴 수 있고, 고르지 않은 것은 몸에 붙임
+plan = localai.ask(ME, 'parts', '배낭 멘 드워프', detail='fast', upright=False)
+p = done(plan)
+assert (pc.specs[-1]['kind'], pc.specs[-1]['prompt'], pc.specs[-1]['detail'], pc.specs[-1]['upright'], pc.specs[-1]['images']) == ('parts', '배낭 멘 드워프', 'fast', False, [])
+assert p['files'] == ['source.jpg', 'cut.png', 'part1.jpg', 'part2.jpg', 'small.jpg'] and [x['name'] for x in p['made']['parts']] == ['배낭', '등불'], p
+sent = lambda: [base64.b64decode(x) for x in pc.specs[-1]['images']]
+built = localai.ask(ME, 'model', '', from_id=p['id'], picks=[2])
+assert built['thread_id'] == plan['thread_id']
+b = done(built)
+s = pc.specs[-1]
+assert (s['kind'], s['prompt'], s['detail'], s['upright'], s['body']) == ('model', '배낭 멘 드워프', 'fast', False, [20, 200, 980, 800]) and sent() == [PNG, JPG + bytes([2])]
+assert [x['name'] for x in s['parts']] == ['등불'] and [x['name'] for x in s['kept']] == ['배낭']
+assert (b['made']['pieces'], b['made']['from'], b['made']['picks'], b['made']['bones']) == (['등불'], p['id'], [2], 52) and localai.file_path(ME, b['id'], 'parts.zip')[1] == 'application/zip', b
+assert localai.thread(ME, plan['thread_id'])['messages'][2]['text'] == '등불 따로 만들어 조립하기'
+done(localai.ask(ME, 'model', '', from_id=p['id'], picks=[2, 1, 2]))
+assert [x['name'] for x in pc.specs[-1]['parts']] == ['배낭', '등불'] and pc.specs[-1]['kept'] == [] and sent() == [PNG, JPG + bytes([1]), JPG + bytes([2])]
+again = done(localai.ask(ME, 'parts', '배낭은 갈색으로', from_id=p['id']))
+assert (pc.specs[-1]['kind'], pc.specs[-1]['said'], pc.specs[-1]['prompt'], len(sent())) == ('parts', '배낭은 갈색으로', '배낭 멘 드워프', 3) and again['made']['parts'][0]['name'] == '큰 배낭'
+assert again['made']['detail'] == 'fast' and again['made']['upright'] is False
+same = localai.ask(ME, 'parts', '', from_id=p['id'])
+done(same)
+assert pc.specs[-1]['said'] == '' and [x['text'] for x in localai.thread(ME, plan['thread_id'])['messages'] if x['role'] == 'user'][-1] == '부품 그림을 새로 그리기'
+none = localai.ask(ME, 'parts', '', None, [photo])
+done(none)
+assert pc.specs[-1]['images'] == [photo] and localai.thread(ME, none['thread_id'])['title'] == '사진으로 만든 3D'
+bare = done(localai.ask(ME, 'parts', '돌멩이'))                       # 하나도 못 찾은 뒤에도 말로 넣을 수 있음
+assert bare['made']['parts'] == [] and bare['files'] == ['source.jpg', 'cut.png']
+assert len(done(localai.ask(ME, 'parts', '허리의 도끼', from_id=bare['id']))['made']['parts']) == 1 and sent() == [PNG]
+done(localai.ask(ME, 'chat', '고마워', plan['thread_id']))
+assert 'separate parts of a character' in json.dumps(pc.specs[-1]['messages'])
+refused(lambda: localai.ask(ME, 'model', '', from_id=p['id'], picks=[]), '하나는 골라')
+refused(lambda: localai.ask(ME, 'model', '', from_id=bare['id']), '하나는 골라')
+for picks in ([3], [0], [True], ['1'], 'x', 1):
+    refused(lambda: localai.ask(ME, 'model', '', from_id=p['id'], picks=picks), '다시 골라')
+refused(lambda: localai.ask(ME, 'model', '', from_id=m['id'], picks=[1]), '다시 찾아')
+refused(lambda: localai.ask(OTHER, 'model', '', from_id=p['id'], picks=[1]), '없는 작업')
+refused(lambda: localai.ask(ME, 'parts', '가' * 301, from_id=p['id']), '300자')
+refused(lambda: localai.ask(ME, 'parts', ' '), '사진을 붙여')
+refused(lambda: localai.ask(ME, 'parts', '', None, [photo] * 2), '한 장')
+refused(lambda: localai.ask(ME, 'parts', 'x', detail='max'), '세밀함')
+
 # ---- 도트: 네 장, 사진 한 장만으로도. 이어지는 대화에는 만들었다고만 적음
 hero = localai.ask(ME, 'dots', '초록 코트 드워프', what='hero')
 m = done(hero)
@@ -164,7 +205,7 @@ assert done(thing)['made']['what'] == 'item' and pc.specs[-1]['images'] == [phot
 refused(lambda: localai.ask(ME, 'dots', '투구'), '아이템과 캐릭터')
 refused(lambda: localai.ask(ME, 'dots', ' ', what='item'), '적어 주세요')
 refused(lambda: localai.ask(ME, 'dots', '', None, [photo] * 2, what='item'), '한 장')
-assert set(localai.DOT_KINDS) == set(agent.DOT_KINDS) and localai.DOTS_VERSION <= agent.VERSION
+assert set(localai.DOT_KINDS) == set(agent.DOT_KINDS) and all(first <= agent.VERSION for first, _ in localai.NEEDS.values())
 
 # ---- 걷기: 고른 캐릭터의 원래 그림을 보내고, 그 대화에 적힘. 만든 걷기에서는 나머지 방향을 오른쪽 걷기와 함께
 walk = localai.ask(ME, 'walk', None, from_id=m['id'], pick=3)
@@ -195,6 +236,9 @@ pc.walk_error = ''
 # 관리 프로그램이 예전 것이면 까닭을 알려 줌
 agent.VERSION, newest = 4, agent.VERSION
 assert 'install.ps1' in done(localai.ask(ME, 'dots', '투구', what='item'), 'error')['error']
+agent.VERSION = 5
+assert done(localai.ask(ME, 'dots', '투구', what='item')) and done(localai.ask(ME, 'model', '투구'))
+assert '부품을 나눌 수 없어요' in done(localai.ask(ME, 'parts', '드워프'), 'error')['error'] and 'install.ps1' in done(localai.ask(ME, 'model', '', from_id=p['id'], picks=[1]), 'error')['error']
 agent.VERSION = newest
 
 # ---- 문서: 올리면 글자를 꺼내 두고, 대화에 붙이면 함께 보내고, 이어 묻는 말에도 다시 넣음. 긴 것은 질문에 맞는 부분만

@@ -4,7 +4,8 @@
 같은 폴더에 model.glb · model.blend · model.stl(줄이기 전 모양, 가장 긴 쪽 print_mm) · view_0~3.png(앞·왼쪽·뒤·오른쪽) · result.json을 남김.
 
 바로 세우기: 모델을 감싼 볼록한 겉면에서 아래쪽 35도 안의 가장 넓은 평평한 면을 바닥으로 봄 (내려다본 사진이면 모델이 앞으로 기울어 나옴).
-그런 면이 뚜렷하지 않으면(공, 나는 새) 그대로 둠."""
+그런 면이 뚜렷하지 않으면(공, 나는 새) 그대로 둠.
+설정에 part가 있으면 나눠 만드는 부품 하나: 네 방향 그림 대신 뼈대를 만들 때 쓸 mesh.npz를 남김. print_faces가 있으면 STL도 그만큼으로 줄임. 조립은 assemble.py가 이 파일의 함수를 빌려서 함."""
 import json
 import math
 import os
@@ -35,6 +36,13 @@ def say(text):
 def points(mesh):
     out = np.empty(len(mesh.vertices) * 3, 'f4')
     mesh.vertices.foreach_get('co', out)
+    return out.reshape(-1, 3)
+
+
+def triangles(mesh):
+    mesh.calc_loop_triangles()
+    out = np.empty(len(mesh.loop_triangles) * 3, 'i4')
+    mesh.loop_triangles.foreach_get('vertices', out)
     return out.reshape(-1, 3)
 
 
@@ -303,24 +311,8 @@ def studio(scene, size):
     look(0)
 
 
-def main():
-    scene, high = load()
-    result['from'] = len(high.data.polygons)
-    say(f"{result['from']} faces read")
-    if OPTIONS['upright']:
-        stand(high)
-    size = to_origin(high)
-    high.data.shade_smooth()
-    bpy.ops.wm.stl_export(filepath=path('model.stl'), global_scale=OPTIONS['print_mm'] / max(size), export_selected_objects=True)
-    say('stl saved')
-    scene.render.engine = 'CYCLES'
-    use_gpu(scene)
-    obj = lighter(scene, high, size.z)
-    result['faces'] = len(obj.data.polygons)
-    only(obj)
-    bpy.ops.export_scene.gltf(filepath=path('model.glb'), use_selection=True, export_image_format='AUTO')
-    say('glb saved')
-    studio(scene, size)
+def finish(obj):
+    """.blend와 result.json을 남김"""
     for screen in bpy.data.screens:                        # 열자마자 색이 보이게
         for area in screen.areas:
             for space in area.spaces:
@@ -334,4 +326,34 @@ def main():
     say(f'done {result}')
 
 
-main()
+def main():
+    scene, high = load()
+    result['from'] = len(high.data.polygons)
+    say(f"{result['from']} faces read")
+    if OPTIONS['upright']:
+        stand(high)
+    size = to_origin(high)
+    high.data.shade_smooth()
+    count, most = len(triangles(high.data)), OPTIONS.get('print_faces')
+    if most and count > most:                              # 작은 부품은 프린트용도 줄임 (조립한 STL이 100MB를 넘지 않게)
+        high.modifiers.new('print', 'DECIMATE').ratio = most / count
+    bpy.ops.wm.stl_export(filepath=path('model.stl'), global_scale=OPTIONS['print_mm'] / max(size), export_selected_objects=True, apply_modifiers=True)
+    high.modifiers.clear()
+    result['print_scale'] = OPTIONS['print_mm'] / max(size)
+    say('stl saved')
+    scene.render.engine = 'CYCLES'
+    use_gpu(scene)
+    obj = lighter(scene, high, size.z)
+    result['faces'] = len(obj.data.polygons)
+    only(obj)
+    bpy.ops.export_scene.gltf(filepath=path('model.glb'), use_selection=True, export_image_format='AUTO')
+    say('glb saved')
+    if OPTIONS.get('part'):
+        np.savez(path('mesh.npz'), vertices=points(obj.data), faces=triangles(obj.data))
+    else:
+        studio(scene, size)
+    finish(obj)
+
+
+if __name__ == '__main__':
+    main()

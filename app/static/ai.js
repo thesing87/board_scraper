@@ -88,6 +88,7 @@ function messageHtml(m) {
     if (m.state === 'cancelled') html += '<div class="msg-step" style="--ai:var(--border-strong)">취소했어요</div>';
     html += readHtml(m);
     if (m.state === 'done' && m.made && ['dots', 'walk'].includes(m.made.kind)) return html + window.aiDots.html(m);
+    if (m.state === 'done' && m.made && m.made.kind === 'parts') return html + partsHtml(m);
     if (m.made && m.files.includes('model.glb')) return html + modelHtml(m);
     const main = m.files.find(f => /^(image|video|sound)\./.test(f));
     if (m.made && main) {
@@ -108,10 +109,11 @@ function messageHtml(m) {
     return html;
 }
 // 3D 모델: 만든 그림, 네 방향에서 본 모습(누르면 돌려 보는 창), 받기
-const SAVES = [['glb', 'GLB', '게임, 웹, 3D 보기'], ['blend', '블렌더 (.blend)', 'Blender에서 고치기'], ['stl', 'STL', '3D 프린트 · 가장 긴 쪽 10cm']];
+const SAVES = [['glb', 'GLB', '게임, 웹, 3D 보기'], ['blend', '블렌더 (.blend)', 'Blender에서 고치기'], ['stl', 'STL', '3D 프린트 · 가장 긴 쪽 10cm'], ['zip', '부품별 GLB (.zip)', '몸과 부품을 따로']];
+const saveFile = ext => ext === 'zip' ? 'parts.zip' : 'model.' + ext;
 const modelSizes = m => m.made.sizes || { glb: m.made.size, stl: m.made.faces && 84 + 50 * m.made.faces };      // 크기를 적지 않던 때의 결과도 있음
-const modelSaves = m => `<div class="model-saves" hidden>${SAVES.filter(([ext]) => m.files.includes('model.' + ext)).map(([ext, name, use]) =>
-    `<a href="${fileUrl(m, 'model.' + ext)}" download="local-ai-${m.id}.${ext}"><span><b>${name}</b><small>${use}</small></span><em>${modelSizes(m)[ext] ? sizeText(modelSizes(m)[ext]) : ''}</em></a>`).join('')}</div>`;
+const modelSaves = m => `<div class="model-saves" hidden>${SAVES.filter(([ext]) => m.files.includes(saveFile(ext))).map(([ext, name, use]) =>
+    `<a href="${fileUrl(m, saveFile(ext))}" download="local-ai-${m.id}.${ext}"><span><b>${name}</b><small>${use}</small></span><em>${modelSizes(m)[ext] ? sizeText(modelSizes(m)[ext]) : ''}</em></a>`).join('')}</div>`;
 const modelActs = m => `<button type="button" class="ai-act" data-save aria-expanded="false">받기</button>${
     m.files.includes('source.jpg') ? '<button type="button" class="ai-act" data-again>다시 만들기</button>' : ''}`;
 function toggleSaves(button) {
@@ -125,7 +127,36 @@ function toggleSaves(button) {
 }
 const modelHtml = m => `${m.files.includes('source.jpg') ? `<div class="model-from"><a href="${fileUrl(m, 'source.jpg')}" target="_blank" rel="noopener"><img src="${fileUrl(m, 'source.jpg')}" alt="3D로 만든 그림" loading="lazy"></a>이 그림으로 만듦${m.made.tilt >= 1 ? ` · ${Math.round(m.made.tilt)}° 기울어진 것을 바로 세움` : ''}</div>` : ''}
     ${m.files.includes('views.jpg') ? `<div class="msg-made"><button type="button" class="model-views" data-turn aria-label="3D 모델 돌려 보기"><img src="${fileUrl(m, 'views.jpg')}" alt="${esc(m.made.prompt.slice(0, 200)) || '3D 모델'}을 앞, 왼쪽, 뒤, 오른쪽에서 본 모습" loading="lazy"><i>앞</i><i>왼쪽</i><i>뒤</i><i>오른쪽</i></button></div>` : ''}
+    ${m.made.pieces && m.files.includes('part0.jpg') ? `<div class="part-strip">${['몸', ...m.made.pieces].map((name, i) => `<figure><img src="${fileUrl(m, `part${i}.jpg`)}" alt="" loading="lazy"><figcaption>${esc(name)}</figcaption></figure>`).join('')}</div>` : ''}
     <div class="msg-acts"><button type="button" class="ai-act is-main" data-turn>돌려 보기</button>${modelActs(m)}</div>${modelSaves(m)}`;
+// 3D 부품 나누기: AI가 찾아 그린 부품을 확인하고 고르는 카드. 고른 것은 그대로 두고 다시 그리면 새 카드가 아래에 생김
+const PLACES = { back: '등', waist_left: '허리 왼쪽', waist_right: '허리 오른쪽', waist_front: '허리 앞', right_hand: '오른손', left_hand: '왼손', head: '머리' };
+const buildMinutes = (m, count) => Math.round((m.made.detail === 'fast' ? 3.5 : 4.5) + 1.3 * count);
+const partsHtml = m => {
+    const found = m.made.parts;
+    return `<div class="part-pick"><b>${found.length ? '따로 만들 부품을 확인해 주세요' : '따로 만들 부품을 찾지 못했어요'}</b>
+        <p>${found.length ? '고르지 않은 것은 몸에 붙여 만들어요.' : '나누고 싶은 물건이 있으면 적어 주세요.'}</p>
+        ${found.map((p, i) => `<label class="part-row"><input type="checkbox" data-part="${i + 1}" checked><img src="${fileUrl(m, `part${i + 1}.jpg`)}" alt="AI가 그린 ${esc(p.name)}"><span>${esc(p.name)}<small>${PLACES[p.place] || ''}</small></span></label>`).join('')}
+        <div class="part-more"><input type="text" data-change maxlength="300" aria-label="고칠 점이나 빠진 부품" placeholder="${found.length ? '예: 배낭은 갈색 가죽으로' : '예: 허리의 도끼'}"><button type="button" class="ai-act" data-redraw>${found.length ? '다시 그리기' : '찾아 그리기'}</button></div>
+        <div class="part-end">${found.length ? '<button type="button" class="ai-act is-main" data-build>만들기</button>' : ''}<button type="button" class="ai-act" data-whole>${found.length ? '나누지 않기' : '나누지 않고 만들기'}</button>
+        ${found.length ? `<em>약 <span data-minutes>${buildMinutes(m, found.length)}</span>분</em>` : ''}</div></div>`;
+};
+async function partsAct(m, card, button) {
+    const picks = [...card.querySelectorAll('[data-part]:checked')].map(x => Number(x.dataset.part));
+    if (button.matches('[data-whole]')) { makeAgain(m, button); return; }
+    if (button.matches('[data-build]') && !picks.length) { fail(new Error('따로 만들 부품을 하나는 골라 주세요. 나누지 않으려면 나누지 않기를 눌러 주세요.')); return; }
+    button.disabled = true;
+    fail();
+    try { await sendNext(button.matches('[data-build]') ? { mode: 'model', text: '', from: m.id, picks } : { mode: 'parts', text: card.querySelector('[data-change]').value.trim(), from: m.id }); } catch (e) { fail(e); }
+    button.disabled = false;
+}
+$('talk').addEventListener('change', e => {
+    const card = e.target.closest('.part-pick'), m = card && current && current.messages.find(x => 'm' + x.id === card.closest('.msg').id);
+    if (m && e.target.matches('[data-part]')) card.querySelector('[data-minutes]').textContent = buildMinutes(m, card.querySelectorAll('[data-part]:checked').length);
+});
+$('talk').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing && e.target.matches('[data-change]')) { e.preventDefault(); e.target.closest('.part-pick').querySelector('[data-redraw]').click(); }
+});
 function renderTalk() {
     const talk = $('talk'), list = current ? current.messages : [];
     const stick = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
@@ -201,9 +232,11 @@ $('talk').addEventListener('click', async e => {
     if (e.target.closest('[data-walk]')) window.aiDots.open(m, null, 'walk');
     if (moreDots) {
         moreDots.disabled = true;
-        try { fail(); await sendDots(await window.aiDots.more(m)); } catch (err) { fail(err); }
+        try { fail(); await sendNext(await window.aiDots.more(m)); } catch (err) { fail(err); }
         moreDots.disabled = false;
     }
+    const partButton = e.target.closest('[data-build], [data-redraw], [data-whole]');
+    if (partButton) partsAct(m, partButton.closest('.part-pick'), partButton);
     if (e.target.closest('[data-turn]')) openModel(m);
     if (e.target.closest('[data-save]')) toggleSaves(e.target.closest('[data-save]'));
     if (e.target.closest('[data-again]')) makeAgain(m, e.target.closest('[data-again]'));
@@ -235,10 +268,12 @@ function showComposer() {
     if (mode === 'sound') $('text').placeholder = ownWords && sound === 'song' ? '어떤 분위기의 노래로 부를까요?' : SOUNDS[sound].hint;
     $('shape-box').hidden = !['image', 'video'].includes(mode) || !!photos.length;
     $('detail-box').hidden = mode !== 'model';
+    $('detail-box').classList.toggle('is-split', $('split').checked);      // 나눠 만들면 적힌 시간이 맞지 않아 숨김 (시간은 부품을 확인할 때)
     $('dots-box').hidden = mode !== 'dots';
     // 3D는 붙인 사진 그대로 만듦: 적던 글은 두었다가 사진을 빼거나 다른 것을 고르면 다시 보임
     $('text').hidden = mode === 'model' && !!photos.length;
     $('text-note').hidden = !$('text').hidden;
+    $('text-note').textContent = $('split').checked ? '이 사진에서 나눌 부품을 찾아요' : '이 사진을 그대로 3D로 만들어요';
     $('sound-box').hidden = mode !== 'sound';
     $('attach').hidden = mode === 'sound';
     $('words-btn').hidden = mode !== 'sound' || sound !== 'song';
@@ -272,6 +307,7 @@ $('detail-box').addEventListener('click', e => {
     detail = b.dataset.detail;
     document.querySelectorAll('[data-detail]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
 });
+$('split').addEventListener('change', showComposer);
 $('dots-box').addEventListener('click', e => {
     const b = e.target.closest('[data-what]');
     if (!b) return;
@@ -279,8 +315,8 @@ $('dots-box').addEventListener('click', e => {
     document.querySelectorAll('[data-what]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
     showComposer();
 });
-// 도트 창과 '네 장 더'가 맡기는 일 (입력 칸의 글과 사진은 건드리지 않음)
-async function sendDots(body) {
+// 도트 창과 '네 장 더', 3D 부품 확인이 맡기는 일 (입력 칸의 글과 사진은 건드리지 않음)
+async function sendNext(body) {
     if (sending) throw new Error('앞의 부탁을 보내는 중이에요. 잠시 뒤에 다시 눌러 주세요.');
     sending = true;
     try {
@@ -288,7 +324,7 @@ async function sendDots(body) {
         loadStatus();
     } finally { sending = false; }
 }
-window.aiDots.start({ messages: () => current ? current.messages : [], send: sendDots, cancel: id => request({ action: 'cancel', id }).catch(fail) });
+window.aiDots.start({ messages: () => current ? current.messages : [], send: sendNext, cancel: id => request({ action: 'cancel', id }).catch(fail) });
 $('words-btn').addEventListener('click', () => { ownWords = !ownWords; showComposer(); if (ownWords) $('words').focus(); });
 
 // 사진은 긴 쪽 1536까지 줄인 JPEG로
@@ -431,9 +467,16 @@ $('model-acts').addEventListener('click', e => {
     $('model').close();
     makeAgain(m, b);
 });
-// 같은 그림으로 새로 만듦 (무작위 값이 달라 모양이 조금씩 다르게 나옴). 바로 세우기는 처음이나 지금 껐으면 끔
+// 같은 그림으로(나눠 만든 것은 같은 부품으로) 새로 만듦 (무작위 값이 달라 모양이 조금씩 다르게 나옴). 바로 세우기는 처음이나 지금 껐으면 끔
 async function makeAgain(m, button) {
     if (sending) return;
+    if (m.made.pieces) {
+        button.disabled = true;
+        fail();
+        try { await sendNext({ mode: 'model', text: '', from: m.made.from, picks: m.made.picks }); } catch (e) { fail(e); }
+        button.disabled = false;
+        return;
+    }
     sending = button.disabled = true;
     fail();
     try {
@@ -463,7 +506,7 @@ $('form').addEventListener('submit', async e => {
     const isSong = mode === 'sound' && sound === 'song', words = isSong && ownWords ? $('words').value.trim() : null;
     if (mode === 'chat' && docs.some(d => !d.id)) { fail(new Error('문서를 아직 읽는 중이에요. 잠시 뒤에 보내 주세요.')); return; }
     if (words === '') { fail(new Error('가사를 적어 주세요.')); $('words').focus(); return; }
-    const making = mode === 'sound' ? { mode: SOUNDS[sound].mode, seconds: Number($('seconds').value), lyrics: sound === 'tune' ? '' : words } : mode === 'dots' ? { mode, what } : { mode };
+    const making = mode === 'sound' ? { mode: SOUNDS[sound].mode, seconds: Number($('seconds').value), lyrics: sound === 'tune' ? '' : words } : mode === 'dots' ? { mode, what } : { mode: mode === 'model' && $('split').checked ? 'parts' : mode };
     sending = $('send').disabled = true;
     fail();
     try {

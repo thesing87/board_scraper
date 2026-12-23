@@ -219,7 +219,47 @@ try:
     assert (pc.specs[-1]['detail'], pc.specs[-1]['prompt'], len(pc.specs[-1]['images']), pc.specs[-1]['upright']) == ('fast', '', 1, False)
     assert js("return [...document.querySelectorAll('.model-from')].at(-1).textContent") == '이 그림으로 만듦'
     assert js("return !document.getElementById('text').hidden && document.getElementById('text').value") == '적던 글'
-    js("document.getElementById('text').value = ''; document.querySelector('[data-mode=sound]').click()")
+    js("document.getElementById('text').value = ''")
+    # 3D 부품 나누기: 켜면 먼저 찾은 부품을 보여 주고, 고른 것만 따로 만듦. 고르지 않은 것은 몸에
+    idle = "!document.querySelector('[data-cancel]')"
+    assert not js("return document.getElementById('split').checked") and js("return document.querySelector('[data-detail=fast] span').offsetWidth > 0")
+    js("document.getElementById('split').click()")
+    assert js("return document.querySelector('[data-detail=fast] span').offsetWidth === 0 && document.querySelector('[data-detail=fast]').textContent.startsWith('빠르게')")
+    say('배낭 멘 드워프')
+    until("document.querySelectorAll('.part-pick img').length === 2 && [...document.querySelectorAll('.part-pick img')].every(i => i.naturalWidth > 0)")
+    assert (pc.specs[-1]['kind'], pc.specs[-1]['detail'], pc.specs[-1]['upright']) == ('parts', 'fast', False)
+    assert js("return [...document.querySelectorAll('.part-row span')].map(s => s.textContent)") == ['배낭등', '등불허리 왼쪽'] and js("return document.querySelectorAll('.part-row input:checked').length") == 2
+    both = int(js("return document.querySelector('[data-minutes]').textContent"))
+    js("document.querySelector('[data-part=\"1\"]').click()")
+    assert int(js("return document.querySelector('[data-minutes]').textContent")) < both
+    time.sleep(.2); shot('parts-pick')
+    js("document.querySelector('[data-part=\"2\"]').click(); document.querySelector('[data-build]').click()")
+    until("document.getElementById('error')?.textContent.includes('하나는 골라') || document.body.innerText.includes('하나는 골라 주세요')")
+    pc.hold.clear()
+    js("document.querySelector('[data-part=\"2\"]').click(); document.querySelector('[data-build]').click()")
+    until("[...document.querySelectorAll('.msg-step')].some(s => s.textContent.includes('몸 (2개 중 1번째)'))")
+    pc.hold.set()
+    until("document.querySelectorAll('.part-strip img').length === 2 && " + idle)
+    assert [p['name'] for p in pc.specs[-1]['parts']] == ['등불'] and [p['name'] for p in pc.specs[-1]['kept']] == ['배낭']
+    assert js("return [...document.querySelectorAll('.part-strip figcaption')].map(f => f.textContent)") == ['몸', '등불']
+    last = "[...document.querySelectorAll('.msg')].at(-1)"
+    js(f"{last}.querySelector('[data-save]').click()")
+    assert js(f"return [...{last}.querySelectorAll('.model-saves a')].map(a => a.getAttribute('href').split('/').at(-1) + ' ' + (a.offsetHeight >= 44))") == ['model.glb true', 'model.blend true', 'model.stl true', 'parts.zip true']
+    time.sleep(.2); shot('parts-done')
+    js(f"{last}.querySelector('[data-again]').click()")                 # 다시 만들기: 같은 부품으로
+    until("document.querySelectorAll('.part-strip').length === 2 && " + idle)
+    assert [p['name'] for p in pc.specs[-1]['parts']] == ['등불'] and pc.specs[-1]['kind'] == 'model'
+    # 다시 그리기: 고칠 말은 Enter로도. 새 카드가 아래에 생김. 나누지 않기는 전처럼 한 덩어리로
+    d.find_element('css selector', '[data-change]').send_keys('배낭은 갈색으로', Keys.ENTER)
+    until("document.querySelectorAll('.part-pick').length === 2 && " + idle)
+    assert pc.specs[-1]['said'] == '배낭은 갈색으로' and '큰 배낭' in js(f"return {last}.textContent")
+    js(f"{last}.querySelector('[data-whole]').click()")
+    until(f"{last}.querySelector('.model-views') && " + idle)
+    assert pc.specs[-1]['kind'] == 'model' and 'parts' not in pc.specs[-1] and pc.specs[-1]['detail'] == 'fast' and js("return document.querySelectorAll('.part-strip').length") == 2
+    say('돌멩이')
+    until("document.querySelectorAll('.part-pick').length === 3 && " + idle)
+    assert '찾지 못했어요' in js(f"return {last}.textContent") and not js(f"return {last}.querySelector('[data-build]')") and js(f"return {last}.querySelector('[data-whole]').textContent") == '나누지 않고 만들기'
+    js("document.getElementById('split').click(); document.querySelector('[data-mode=sound]').click()")
     # 도트: 아이템 네 장 → 하나를 누르면 창에서 크기를 바꿔 보고 받기
     js("document.querySelector('[data-mode=dots]').click()")
     assert js("return !document.getElementById('dots-box').hidden && document.getElementById('sound-box').hidden && document.getElementById('shape-box').hidden && !document.getElementById('attach').hidden")
@@ -418,6 +458,18 @@ try:
     d.set_window_size(360, 800)
     assert js("return document.documentElement.scrollWidth <= innerWidth && innerWidth <= 360 && document.getElementById('detail-box').offsetHeight < 60")
     shot('phone-model-new')
+    js("document.getElementById('split').click()")
+    say('배낭 멘 드워프')
+    until("document.querySelectorAll('.part-pick img').length === 2 && document.querySelector('.part-pick img').naturalWidth > 0")
+    js("document.querySelector('.part-pick').scrollIntoView({block: 'center'})"); time.sleep(.3)
+    assert js("return document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.part-pick button')].every(b => b.offsetHeight >= 36 && b.scrollWidth <= b.clientWidth + 1)")
+    shot('phone-parts')
+    js("document.querySelector('[data-build]').click()")
+    until("document.querySelectorAll('.part-strip img').length === 3 && " + idle)
+    js("document.querySelector('.part-strip').scrollIntoView({block: 'center'})"); time.sleep(.3)
+    assert js("return document.documentElement.scrollWidth <= innerWidth")
+    shot('phone-parts-done')
+    js("document.getElementById('split').click(); document.getElementById('new-btn').click()")
     d.set_window_size(390, 844)
     js("document.querySelector('[data-mode=dots]').click(); document.querySelector('[data-what=hero]').click()")
     for wide in (360, 390):

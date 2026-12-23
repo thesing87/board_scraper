@@ -4,6 +4,8 @@
 - PC 절전·종료 (켜기는 NAS가 랜으로 신호를 보냄)
 - 대화·그림·영상·소리·3D·도트 작업을 하나씩 차례로 (그래픽 카드가 하나라). 필요하면 AI를 먼저 켬
 - 3D는 Blender가 깔려 있으면 바로 세우고 면을 줄여 .blend까지 만듦 (tidy.py). 없거나 실패하면 만든 모델 그대로 보냄
+- 3D 부품 나누기: 캐릭터가 든 물건을 찾아 따로 그려 보여 주고(plan_parts), 확인하면 몸과 물건을 하나씩 만들어 뼈대를 넣고 조립함
+  (make_split. 규칙은 parts.py, 뼈대는 SkinTokens로 skeleton.py, 조립은 Blender로 assemble.py)
 - 도트는 그림 네 장을 세 크기의 투명 PNG로, 걷기는 영상에서 여덟 장을 골라 시트로 (dots.py)
 
 Windows가 켜질 때 로그인 전에도 도는 예약 작업 '\\LocalAI\\Agent'로 실행 (install.ps1). 표준 라이브러리만 쓰고,
@@ -33,10 +35,11 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 
-VERSION = 5                   # app/localai.py의 DOTS_VERSION: 도트를 만들 수 있는 첫 버전
+VERSION = 6                   # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\LocalAI
 SCRIPTS = os.path.join(ROOT, 'scripts')
@@ -44,6 +47,9 @@ WORKFLOWS = os.path.join(ROOT, 'workflows')
 WORK = os.path.join(HERE, 'work')                 # 만든 파일을 NAS가 가져갈 때까지 두는 곳
 STATE_FILE = os.path.join(HERE, 'state.json')
 TIDY = os.path.join(HERE, 'tidy.py')              # Blender 안에서 도는 것 (install.ps1이 agent.py와 함께 복사)
+ASSEMBLE = os.path.join(HERE, 'assemble.py')      # 이것도 Blender 안에서: 나눠 만든 부품 조립
+SKELETON = os.path.join(HERE, 'skeleton.py')      # SkinTokens의 파이썬에서 도는 것: 뼈대 만들기
+SKIN_PYTHON = os.path.join(ROOT, 'skintokens', '.venv', 'Scripts', 'python.exe')
 LOCAL = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Local')
 OLLAMA_EXE = os.path.join(LOCAL, 'Programs', 'Ollama', 'ollama.exe')
 COMFY_OUTPUT = os.path.join(LOCAL, 'Comfy-Desktop', 'ComfyUI-Shared', 'output')
@@ -88,6 +94,12 @@ TIDY_SIDES = {'fine': 4096, 'fast': 2048}         # 다시 굽는 무늬의 크�
 TIDY_TIMEOUT = 5 * 60
 TIDY_MEMORY = 4000            # Blender가 쓸 그래픽 메모리 (MB). 모자라면 ComfyUI의 모델을 내림
 LIGHT_SIDE = 2048             # 화면에서 돌려 보는 모델의 무늬
+# 부품 나누기 (parts → 고른 뒤 model): 몸은 고른 세밀함으로, 부품은 하나가 그림을 꽉 채우므로 1024로도 충분함
+PART_DETAIL = 1024
+BODY_FACES, PARTS_FACES = 42000, 18000            # 합쳐서 TIDY_FACES. 부품 몫은 부품 수로 나눔
+PART_PRINT_FACES = 200000     # 부품 하나의 프린트용 STL. 몸은 줄이지 않음 (70만 면쯤)
+SKELETON_TIMEOUT = 4 * 60
+FIND_MEMORY = 9000            # 대화 모델이 그림을 볼 때 비워 둘 그래픽 메모리 (MB). 모자라면 프로세서로 돌아 1분 가까이 걸림
 VIEW_BACK = (236, 238, 242)   # workflows/model.json이 네 방향 그림에 칠하는 바탕 (#eceef2)
 MODEL_PICTURE = (' Show one single subject, complete and centered with space around it, seen straight from the front at eye level, on a plain white background '
                  'with soft even light and no shadow on the ground.')
@@ -732,12 +744,12 @@ def find_blender():
     return max(found)[1] if found else None
 
 
-def make_room(job):
+def make_room(job, need=TIDY_MEMORY):
     """그래픽 메모리가 모자라면 ComfyUI가 쥐고 있는 모델을 내림 (다음에 만들 때 다시 올림)"""
     def enough():
         _gpu['at'] = 0
         got = gpu_memory()
-        return got['total'] is None or got['total'] - got['used'] > TIDY_MEMORY
+        return got['total'] is None or got['total'] - got['used'] > need
     if enough():
         return
     try:
@@ -750,6 +762,32 @@ def make_room(job):
         time.sleep(1)
 
 
+def run_program(job, engines, command, folder, limit):
+    """Blender나 SkinTokens를 화면 없이 끝까지 돌림. 하는 말은 folder의 log.txt에. 실패하면 RuntimeError, 너무 오래 걸리면 TimeoutError"""
+    name, process = os.path.join(folder, 'log.txt'), None
+    try:
+        with open(name, 'wb') as out:
+            process = subprocess.Popen(command, stdout=out, stderr=out, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+            until = time.time() + limit
+            while process.poll() is None:
+                job.check()
+                if time.time() > until:
+                    raise TimeoutError(f'{os.path.basename(command[0])} took too long')
+                engines.touch()
+                time.sleep(0.5)
+        if process.returncode:
+            with open(name, encoding='utf-8', errors='replace') as f:
+                raise RuntimeError(f'{os.path.basename(command[0])} ended with {process.returncode}: ' + f.read()[-1500:])
+    finally:
+        if process and process.poll() is None:
+            kill_tree(process.pid)
+            process.wait(10)
+
+
+def run_blender(job, engines, blender, script, folder, options):
+    run_program(job, engines, [blender, '-b', '--factory-startup', '--python-exit-code', '3', '-P', script, '--', folder, json.dumps(options)], folder, TIDY_TIMEOUT)
+
+
 def refine_model(job, engines, blender, data, detail, upright):
     """Blender로 바로 세우고(upright) 면을 줄여 다시 구움 (tidy.py, 1분쯤). ({파일 이름: 내용}, 네 방향 그림, 알아낸 것)을, 실패하면 None을 돌려줌"""
     folder = os.path.join(job.dir, 'tidy')
@@ -760,23 +798,11 @@ def refine_model(job, engines, blender, data, detail, upright):
     def read(name):
         with open(os.path.join(folder, name), 'rb') as f:
             return f.read()
-    process = None
     try:
         with open(os.path.join(folder, 'raw.glb'), 'wb') as f:
             f.write(data)
         make_room(job)
-        with open(os.path.join(folder, 'log.txt'), 'wb') as out:
-            process = subprocess.Popen([blender, '-b', '--factory-startup', '--python-exit-code', '3', '-P', TIDY, '--', folder, json.dumps(options)],
-                                       stdout=out, stderr=out, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
-            until = time.time() + TIDY_TIMEOUT
-            while process.poll() is None:
-                job.check()
-                if time.time() > until:
-                    raise TimeoutError('Blender took too long')
-                engines.touch()
-                time.sleep(0.5)
-        if process.returncode:
-            raise RuntimeError(f'Blender ended with {process.returncode}: ' + read('log.txt').decode('utf-8', 'replace')[-1500:])
+        run_blender(job, engines, blender, TIDY, folder, options)
         got = {n: read(n) for n in ('model.glb', 'model.blend', 'model.stl')}, [read(f'view_{i}.png') for i in range(4)], json.loads(read('result.json'))
         log.info('model refined: %s', got[2])
         return got
@@ -786,9 +812,6 @@ def refine_model(job, engines, blender, data, detail, upright):
         log.exception('refining failed')
         return None
     finally:
-        if process and process.poll() is None:
-            kill_tree(process.pid)
-            process.wait(10)
         shutil.rmtree(folder, ignore_errors=True)
 
 
@@ -853,6 +876,186 @@ def make_model(job, engines, prompt, detail, pictures, upright=True):
             job.add_file(name, data)
             job.made['sizes'][name.split('.')[1]] = len(data)
     attempt(show)
+
+
+def find_parts(job, engines, picture, known, said):
+    """그림을 대화 모델에게 보여 주고 따로 만들 부품을 찾음. known이 있으면 said대로 그 목록을 고침. (몸의 자리, 부품들)"""
+    import parts
+    from PIL import Image
+    text = parts.CHANGE.format(known=json.dumps(known, ensure_ascii=False), said=said) if said else 'List the parts of this character.'
+    shown = base64.b64encode(jpeg(Image.open(io.BytesIO(picture)).convert('RGB'), 1024, 92)).decode()
+    engines.need('ollama', job)
+    job.note('나눌 부품을 찾는 중')
+    make_room(job, FIND_MEMORY)
+    try:
+        got = call(OLLAMA + '/api/chat', {'model': MODEL, 'stream': False, 'think': False, 'keep_alive': 0, 'options': {'num_ctx': CONTEXT, 'temperature': 0}, 'format': parts.FORM,
+                                          'messages': [{'role': 'system', 'content': parts.FIND}, {'role': 'user', 'content': text, 'images': [shown]}]}, 240)
+        found = parts.tidy_found(json.loads(got['message']['content']))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        job.check()
+        log.warning('finding parts failed: %s', e)
+        raise Refused('부품을 찾지 못했어요. 다시 해 주세요.') from None
+    job.check()
+    log.info('parts found: %s', [(p['thing'], p['place'], p['hold']) for p in found[1]])
+    return found
+
+
+def plan_parts(job, engines, prompt, pictures, detail, upright, known, body, said):
+    """3D 부품 나누기의 첫 단계: 부품을 찾아 하나씩 따로 그려 보여 줌. 만드는 것은 사용자가 확인한 뒤 make_split.
+    다시 그릴 때(body가 있음): pictures는 [오려 낸 그림, 앞서 그린 부품들], known은 그 목록, said는 고칠 말(비었으면 같은 목록을 새로 그림)"""
+    if not find_blender():
+        raise Refused('부품을 나눠 만들려면 PC에 Blender가 있어야 해요.')
+    borrow_imaging()
+    import parts
+    from PIL import Image
+    if body:
+        cut, old = pictures[0], dict(zip((p['look'] for p in known), pictures[1:]))
+        if said or not known:
+            _, found = find_parts(job, engines, cut, known, said)
+        else:
+            found, old = known, {}
+        job.add_file('source.jpg', jpeg(Image.open(io.BytesIO(cut)).convert('RGB'), 1024, 90))
+        engines.need('comfyui', job)
+    else:
+        old = {}
+        if pictures:
+            picture = pictures[0]
+            engines.need('comfyui', job)
+        else:
+            english = in_english(job, engines, prompt)
+            engines.need('comfyui', job)
+            _, picture, _ = run_workflow(job, engines, build_workflow('klein_t2i', english.rstrip(' .') + '.' + MODEL_PICTURE, SHAPES['square']), '먼저 그림을 그리는 중')[0]
+        job.add_file('source.jpg', jpeg(Image.open(io.BytesIO(picture)).convert('RGB'), 1024, 90))
+        _, cut, _ = run_workflow(job, engines, parts.cut_workflow(build_workflow('model', '', pictures=[upload_picture(picture, job, 0)])), '배경을 지우는 중')[0]
+        body, found = find_parts(job, engines, cut, None, '')
+        engines.need('comfyui', job)
+    job.add_file('cut.png', cut)
+    drawn, name = [], None
+    for i, p in enumerate(found, 1):
+        data = old.get(p['look'])                          # 고치지 않은 부품은 그린 것을 그대로
+        if data is None:
+            text, seen = parts.part_text(p)
+            if seen:
+                name = name or upload_picture(cut, job, 1)
+            flow = build_workflow('klein_edit', text, None, [name]) if seen else build_workflow('klein_t2i', text, SHAPES['square'])
+            _, data, _ = run_workflow(job, engines, flow, f"부품을 그리는 중: {p['name']} ({len(found)}개 중 {i}번째)")[0]
+            data = jpeg(Image.open(io.BytesIO(data)).convert('RGB'), 1024, 94)
+        job.add_file(f'part{i}.jpg', data)
+        drawn.append(Image.open(io.BytesIO(data)).convert('RGB').resize((384, 384)))
+    if drawn:                                              # Claude에게 보여 줄 것: 부품을 차례로 한 줄에
+        board = Image.new('RGB', (392 * len(drawn) - 8, 384), (255, 255, 255))
+        for i, picture in enumerate(drawn):
+            board.paste(picture, (392 * i, 0))
+        add_small(job, board)
+    job.made = {'kind': 'parts', 'prompt': prompt, 'detail': detail if detail in DETAILS else 'fine', 'upright': upright, 'body': body, 'parts': found}
+
+
+def build_piece(job, engines, blender, picture, label, folder, resolution, options):
+    """그림 한 장 → 다듬은 3D 하나 (folder에 model.blend·model.glb·model.stl). 다듬지 못하면 한 번 더 만들어 봄"""
+    os.makedirs(folder, exist_ok=True)
+    for attempt in (1, 2):
+        flow = {n: v for n, v in build_workflow('model', '', pictures=[upload_picture(picture, job, 0)]).items() if n not in ('light', 'views')}
+        for node in flow.values():
+            if 'target_resolution' in node['inputs']:
+                node['inputs']['target_resolution'] = resolution
+        data = next(d for node, d, _ in run_workflow(job, engines, flow, label) if node == 'model')
+        try:
+            with open(os.path.join(folder, 'raw.glb'), 'wb') as f:
+                f.write(data)
+            make_room(job)
+            run_blender(job, engines, blender, TIDY, folder, {'part': True, 'print_mm': PRINT_MM, **options})
+            os.remove(os.path.join(folder, 'raw.glb'))
+            return
+        except (OSError, RuntimeError):
+            job.check()
+            log.exception('refining a part failed (%s)', attempt)
+    raise Refused('부품을 다듬지 못했어요. 다시 만들어 주세요.')
+
+
+def add_skeleton(job, engines, folder):
+    """몸에 넣을 뼈대를 만듦 (skeleton.py, 1분쯤). SkinTokens가 없거나 실패하면 뼈대 없이 조립함"""
+    if not os.path.isfile(SKIN_PYTHON):
+        log.warning('SkinTokens is not installed: no skeleton')
+        return
+    job.note('뼈대를 넣는 중 (1분쯤 걸려요)')
+    make_room(job, 6000)
+    try:
+        run_program(job, engines, [SKIN_PYTHON, '-X', 'utf8', SKELETON, os.path.join(folder, 'mesh.npz'), os.path.join(folder, 'rig.npz')], folder, SKELETON_TIMEOUT)
+    except (OSError, RuntimeError):
+        job.check()
+        log.exception('skeleton failed')
+
+
+def make_split(job, engines, prompt, detail, pictures, upright, body, chosen, kept):
+    """확인한 부품을 나눠 만들어 조립함. pictures: [오려 낸 그림, 고른 부품의 그림들], chosen: 고른 부품, kept: 몸에 붙여 두기로 한 것"""
+    blender = find_blender()
+    if not blender:
+        raise Refused('부품을 나눠 만들려면 PC에 Blender가 있어야 해요.')
+    borrow_imaging()
+    import parts
+    from PIL import Image
+    detail = detail if detail in DETAILS else 'fine'
+    engines.need('comfyui', job)
+    _, alone, _ = run_workflow(job, engines, build_workflow('klein_edit', parts.body_text(chosen, kept), None, [upload_picture(pictures[0], job, 0)]), '몸만 따로 그리는 중')[0]
+    folder, count = os.path.join(job.dir, 'pieces'), len(chosen) + 1
+    inside = lambda *names: os.path.join(folder, *names)
+
+    def read(*names):
+        with open(inside(*names), 'rb') as f:
+            return f.read()
+    try:
+        build_piece(job, engines, blender, alone, f'3D로 만드는 중: 몸 ({count}개 중 1번째)', inside('body'), DETAILS[detail],
+                    {'upright': upright, 'faces': BODY_FACES, 'side': TIDY_SIDES[detail]})
+        for i, (p, picture) in enumerate(zip(chosen, pictures[1:]), 1):
+            build_piece(job, engines, blender, picture, f"3D로 만드는 중: {p['name']} ({count}개 중 {i + 1}번째)", inside(f'part{i}'), PART_DETAIL,
+                        {'upright': False, 'faces': PARTS_FACES // len(chosen), 'side': TIDY_SIDES[detail] // 2, 'print_faces': PART_PRINT_FACES})
+        add_skeleton(job, engines, inside('body'))
+        job.note('조립하는 중')
+        make_room(job)
+        try:
+            run_blender(job, engines, blender, ASSEMBLE, folder, {'print_mm': PRINT_MM, 'who': body, 'parts': [{**p, 'folder': f'part{i}'} for i, p in enumerate(chosen, 1)]})
+        except (OSError, RuntimeError):
+            job.check()
+            log.exception('assembling failed')
+            raise Refused('부품을 조립하지 못했어요. 다시 만들어 주세요.') from None
+        about, whole = json.loads(read('result.json')), read('model.glb')
+        log.info('parts assembled: %s', about)
+        job.note('마무리하는 중')
+        pack = io.BytesIO()
+        with zipfile.ZipFile(pack, 'w', zipfile.ZIP_STORED) as box:             # GLB는 이미 눌려 있음
+            for i, name in enumerate(['몸', *(p['name'] for p in chosen)]):
+                clean = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '', name).strip(' .') or '부품'
+                box.write(inside(f'part{i}' if i else 'body', 'model.glb'), f'{i + 1}_{clean}.glb')
+        files = {'model.glb': whole, 'model.blend': read('model.blend'), 'model.stl': read('model.stl'), 'parts.zip': pack.getvalue()}
+        job.add_file('light.glb', slim_glb(whole, LIGHT_SIDE))
+        for name, data in files.items():
+            job.add_file(name, data)
+        flat = lambda data, side: jpeg(Image.open(io.BytesIO(data)).convert('RGB'), side, 84)
+        job.add_file('source.jpg', flat(pictures[0], 1024))
+        job.add_file('part0.jpg', flat(alone, 512))
+        for i, picture in enumerate(pictures[1:], 1):
+            job.add_file(f'part{i}.jpg', flat(picture, 512))
+        sheet = views_sheet([read(f'view_{i}.png') for i in range(4)])
+        job.add_file('views.jpg', jpeg(sheet, 1280, 84))
+        add_small(job, sheet)
+        job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'upright': upright, 'faces': about['faces'], 'bones': about['bones'], 'pieces': [p['name'] for p in chosen],
+                    **({'tilt': about['tilt']} if 'tilt' in about else {}), 'sizes': {('zip' if n == 'parts.zip' else n.split('.')[1]): len(d) for n, d in files.items()}}
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def split_model(job, engines, prompt, pictures):
+    """부품 나누기로 온 요청을 바르게 고쳐 plan_parts(찾아 그리기)나 make_split(만들기)로"""
+    import parts
+    spec = job.spec
+    clean = lambda key: [p for p in map(parts.tidy_part, spec.get(key) or []) if p][:parts.MOST]
+    known, body, upright = clean('parts'), parts.tidy_box(spec.get('body')), spec.get('upright') is not False
+    if (known or body) and (body is None or len(pictures) != len(known) + 1):
+        raise Refused('부품 목록이 맞지 않아요. 부품을 다시 찾아 주세요.')
+    if spec['kind'] == 'parts':
+        plan_parts(job, engines, prompt, pictures, spec.get('detail'), upright, known, body, str(spec.get('said') or '').strip())
+    else:
+        make_split(job, engines, prompt, spec.get('detail'), pictures, upright, body, known, clean('kept'))
 
 
 def dot_ideas(job, engines, prompt, what):
@@ -1104,7 +1307,7 @@ class Jobs:
         return self.current is not None or not self.line.empty()
 
     def add(self, spec):
-        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video', 'model', 'dots', 'walk', *SOUNDS):
+        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video', 'model', 'parts', 'dots', 'walk', *SOUNDS):
             raise Refused('잘못된 요청이에요.')
         with self.lock:
             if spec['id'] in self.all:                     # 같은 요청을 다시 보냄: 하던 것을 그대로
@@ -1133,6 +1336,8 @@ class Jobs:
                         make_dots(job, self.engines, prompt, spec.get('what'), pictures)
                     elif spec['kind'] == 'walk':
                         make_walk(job, self.engines, pictures, spec.get('rest') is True)
+                    elif spec['kind'] == 'parts' or spec['kind'] == 'model' and spec.get('parts'):
+                        split_model(job, self.engines, prompt, pictures)
                     elif spec['kind'] == 'model':
                         make_model(job, self.engines, prompt, spec.get('detail'), pictures, spec.get('upright') is not False)
                     else:
