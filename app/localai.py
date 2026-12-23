@@ -1,4 +1,4 @@
-"""로컬 AI (/ai/, 대시보드 '로컬 AI' 카드, Claude 연결): 집 PC를 켜고 끄고, PC의 AI에게 대화·그림·영상·소리·3D를 맡겨요. 관리자만.
+"""로컬 AI (/ai/, 대시보드 '로컬 AI' 카드, Claude 연결): 집 PC를 켜고 끄고, PC의 AI에게 대화·그림·영상·소리·3D·도트를 맡겨요. 관리자만.
 
 - PC에는 관리 프로그램(pc_agent/agent.py)이 떠 있고, 여기서 서명한 요청만 받아요. AI는 평소에 꺼져 있다가 맡길 때 켜져요
 - PC가 꺼져 있으면 랜으로 켜기 신호(WoL)를 보내요 (웹서버 컨테이너가 NAS 네트워크를 직접 써서 집 안 전체로 보낼 수 있음)
@@ -48,14 +48,16 @@ PIECE = 1000                  # 다 못 읽는 긴 문서를 나누는 조각의
 COMMON = re.compile('알려|요약|정리|설명|보여|찾아|말해|해 ?줘|해 ?주세요|주세요|얼마|무엇|뭐야|뭔지|뭐가|어떻게|어떤|어디|언제|누구|있어|있나|있는지|인가요|이야|대해|대한|관련|'
                     '문서|파일|첨부|내용|전체|전부|부분|자세히|간단히|이거|이것|그거|그것|여기|그럼|그러면|그리고')
 STAGED_SECONDS = 24 * 3600    # 올리기만 하고 보내지 않은 문서를 두는 시간
-MODES = ('chat', 'image', 'edit', 'video', 'music', 'sfx', 'model')
+MODES = ('chat', 'image', 'edit', 'video', 'music', 'sfx', 'model', 'dots', 'walk')
 DETAILS = ('fine', 'fast')    # 3D(model)의 세밀함 (pc_agent/agent.py의 DETAILS와 같게)
 SOUNDS = {'music': (15, 240), 'sfx': (1, 60)}      # 소리 길이(초)의 범위 (pc_agent/agent.py의 SOUNDS와 같게)
 MAX_SOUND_TEXT, MAX_LYRICS = 1000, 3000
+DOT_KINDS = ('item', 'hero')  # 도트(dots)로 만드는 것: 아이템·캐릭터. 걷기(walk)는 캐릭터만 (pc_agent/agent.py의 DOT_KINDS와 같게)
+DOTS_VERSION = 5              # 도트를 만들 수 있는 관리 프로그램의 첫 버전 (pc_agent/agent.py의 VERSION)
 SHAPES = ('square', 'landscape', 'portrait')
-FILE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm',
+FILE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm',
               '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.glb': 'model/gltf-binary', '.stl': 'model/stl', '.blend': 'application/x-blender', '.txt': 'text/plain; charset=utf-8', '.bin': 'application/octet-stream'}
-FILE_NAME = re.compile(r'[a-z0-9_-]{1,30}\.(?:png|jpg|webp|mp4|webm|mp3|flac|glb|stl|blend)')
+FILE_NAME = re.compile(r'[a-z0-9_-]{1,30}\.(?:png|jpg|webp|gif|mp4|webm|mp3|flac|glb|stl|blend)')
 DOC_NAME = re.compile(r'doc-[1-9]\.(?:txt|bin)')      # 붙인 문서: 꺼낸 글(txt)과 받은 그대로(bin, 늘 내려받기로만)
 CLAUDE_TITLE = 'Claude가 부른 작업'
 
@@ -620,17 +622,44 @@ def _picture(data):
     return raw
 
 
+def _walk_from(user_id, message_id, pick):
+    """걷게 할 캐릭터: 도트 답과 몇 번째 그림(pick), 또는 이미 만든 걷기(그러면 나머지 방향). (대화 번호, 보낼 그림들, 적어 둘 것)을 돌려줌"""
+    m = message(user_id, message_id)
+    made, rest = m['made'] or {}, None
+    if made.get('kind') == 'walk' and m['state'] == 'done':
+        rest, message_id, pick = m, made['from'], made['pick']
+        made = message(user_id, message_id)['made'] or {}
+    if made.get('kind') != 'dots' or made.get('what') != 'hero' or type(pick) is not int or not 1 <= pick <= made['count']:
+        raise LocalAIError('걷게 할 캐릭터를 다시 골라 주세요.')
+    paths = [os.path.join(_folder(message_id), f'raw{pick}.jpg')] + ([os.path.join(_folder(rest['id']), 'walk-right.png')] if rest else [])
+    try:
+        raw = []
+        for path in paths:
+            with open(path, 'rb') as f:
+                raw.append(f.read())
+    except OSError:
+        raise LocalAIError('캐릭터 그림을 찾지 못했어요. 캐릭터를 다시 만들어 주세요.') from None
+    return thread_of(user_id, message_id), raw, {'kind': 'walk', 'from': message_id, 'pick': pick, 'rest': bool(rest)}
+
+
 def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='web', system=None, alone=False,
-        lyrics=None, seconds=None, docs=(), detail=None, upright=True):
+        lyrics=None, seconds=None, docs=(), detail=None, upright=True, what=None, from_id=None, pick=None):
     """맡기기: 내 말과 기다리는 답을 적고 스레드를 띄움. {thread_id, message_id(답)}를 돌려줌.
     alone이면 지난 대화를 모델에 보내지 않음 (Claude가 한 번씩 묻는 것).
     docs: 대화에 붙인 문서 (stage가 준 id들).
     음악의 lyrics: None이면 대화 모델이 알아서, ''이면 연주곡, 글이면 그 가사. seconds: 소리 길이 (None이면 보통 길이).
-    3D(model)는 사진 한 장으로 만들고(글은 없어도 됨), 사진이 없으면 글로 그림을 먼저 그림. detail: 세밀함 (None이면 fine), upright: 기울어 나온 모델을 바로 세움"""
+    3D(model)는 사진 한 장으로 만들고(글은 없어도 됨), 사진이 없으면 글로 그림을 먼저 그림. detail: 세밀함 (None이면 fine), upright: 기울어 나온 모델을 바로 세움.
+    도트(dots)는 what(item·hero) 네 장. 사진이 있으면 그것을 도트로 (글은 없어도 됨). 걷기(walk)는 from_id의 pick번째 캐릭터 (_walk_from)"""
     text = str(text or '').strip()
+    planned = None
+    if mode == 'walk':
+        thread_id, walkers, planned = _walk_from(user_id, from_id, pick)
+        text, pictures, docs = '나머지 방향도 걷게 하기' if planned['rest'] else '걷게 하기', (), ()
     if mode == 'model' and not text and not pictures:
         raise LocalAIError('무엇을 만들지 적거나 사진을 붙여 주세요.')
-    if mode not in MODES or not (text or mode == 'model') or len(text) > MAX_TEXT:
+    if mode == 'dots' and what not in DOT_KINDS:
+        raise LocalAIError('아이템과 캐릭터 가운데 골라 주세요.')
+    if mode not in MODES or not (text or mode == 'model' or mode == 'dots' and pictures) or len(text) > MAX_TEXT:
         raise LocalAIError(f'할 말을 {MAX_TEXT:,}자까지 적어 주세요.')
     if shape is not None and shape not in SHAPES:
         raise LocalAIError('그림 모양을 다시 골라 주세요.')
@@ -653,6 +682,8 @@ def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='we
             raise LocalAIError(f'가사는 {MAX_LYRICS:,}자까지 적어 주세요.')
     if mode == 'model' and len(raw) > 1:
         raise LocalAIError('3D는 사진 한 장으로 만들어요. 한 장만 남겨 주세요.')
+    if mode == 'dots' and len(raw) > 1:
+        raise LocalAIError('도트는 사진 한 장으로 만들어요. 한 장만 남겨 주세요.')
     if detail is not None and detail not in DETAILS:
         raise LocalAIError('세밀함을 다시 골라 주세요.')
     if mode == 'image' and raw:
@@ -678,7 +709,7 @@ def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='we
         elif thread_id is not None:
             _own_thread(conn, user_id, thread_id)
         if thread_id is None:
-            title = CLAUDE_TITLE if source == 'claude' else ' '.join(text.split())[:40] or '사진으로 만든 3D'
+            title = CLAUDE_TITLE if source == 'claude' else ' '.join(text.split())[:40] or ('사진으로 만든 도트' if mode == 'dots' else '사진으로 만든 3D')
             thread_id = conn.execute("INSERT INTO localai_threads(user_id, title, source, created_at, updated_at) VALUES(?, ?, ?, ?, ?)",
                                      (user_id, title, source, now, now)).lastrowid
         add = """INSERT INTO localai_messages(thread_id, role, mode, text, state, job, files_json, docs_json, created_at, updated_at)
@@ -686,6 +717,8 @@ def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='we
         names = [f'photo-{i + 1}' + ('.png' if p.startswith(b'\x89') else '.webp' if p.startswith(b'RIFF') else '.jpg') for i, p in enumerate(raw)]
         mine = conn.execute(add, (thread_id, 'user', mode, text, 'done', None, json.dumps(names), json.dumps(papers, ensure_ascii=False), now, now)).lastrowid
         answer = conn.execute(add, (thread_id, 'assistant', mode, '', 'waiting', job, '[]', '[]', now, now)).lastrowid
+        if planned:                        # 기다리는 동안에도 어느 캐릭터의 걷기인지 화면이 알게
+            conn.execute("UPDATE localai_messages SET made_json = ? WHERE id = ?", (json.dumps(planned), answer))
         conn.execute("UPDATE localai_threads SET updated_at = ? WHERE id = ?", (now, thread_id))
         if raw:
             os.makedirs(_folder(mine), exist_ok=True)
@@ -711,6 +744,10 @@ def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='we
             spec['tools'] = False          # Claude는 그림·영상·소리·3D 도구를 직접 부름
     elif mode in SOUNDS:
         spec.update(prompt=text, lyrics=lyrics.strip() if lyrics is not None else None, seconds=seconds)
+    elif mode == 'walk':
+        spec.update(images=[base64.b64encode(p).decode() for p in walkers], rest=planned['rest'])
+    elif mode == 'dots':
+        spec.update(prompt=text, images=[base64.b64encode(p).decode() for p in raw], what=what)
     else:
         spec.update(prompt=text, images=[base64.b64encode(p).decode() for p in raw], **({'detail': detail or DETAILS[0], 'upright': bool(upright)} if mode == 'model' else {'shape': shape}))
     _watch(answer, job, spec)
@@ -755,7 +792,10 @@ def _chat_spec(thread_id, mine, question, text, raw, alone, room):
                     if os.path.isfile(path):
                         with open(path, 'rb') as f:
                             last_image = base64.b64encode(f.read()).decode()
-                name = {'image': 'make_picture', 'edit': 'edit_picture', 'video': 'make_video', 'music': 'make_music', 'sfx': 'make_sound', 'model': 'make_3d_model'}[made['kind']]
+                name = {'image': 'make_picture', 'edit': 'edit_picture', 'video': 'make_video', 'music': 'make_music', 'sfx': 'make_sound', 'model': 'make_3d_model'}.get(made['kind'])
+                if name is None:           # 도트와 걷기는 대화 모델이 부르는 도구가 아님
+                    history.append({'role': 'assistant', 'content': f"[Showed the user {'pixel art: ' + (made['prompt'] or 'from a photo') if made['kind'] == 'dots' else 'a walking animation of the character'}]"})
+                    continue
                 history.append({'role': 'tool', 'tool_name': name, 'content': 'Done. The result was shown to the user.'})
                 history.append({'role': 'assistant', 'content': r['text'], 'tool_calls': [{'function': {'name': name, 'arguments': {k: made[k] for k in ('prompt', 'lyrics') if made.get(k)}}}]})
             elif r['role'] == 'user' and r['docs_json'] != '[]':
@@ -773,6 +813,9 @@ def _chat_spec(thread_id, mine, question, text, raw, alone, room):
 def _finish(message_id, state, text='', error='', made=None, files=()):
     now = _now()
     with _db() as conn, conn:
+        planned = conn.execute("SELECT made_json FROM localai_messages WHERE id = ?", (message_id,)).fetchone()
+        if planned and planned[0]:          # 걷기: 맡길 때 적어 둔 캐릭터 (실패해도 남김)
+            made = {**(made or {}), **json.loads(planned[0])}
         conn.execute("UPDATE localai_messages SET state = ?, text = ?, error = ?, made_json = ?, files_json = ?, updated_at = ? WHERE id = ?",
                      (state, text, error, json.dumps(made, ensure_ascii=False) if made else None, json.dumps(list(files)), now, message_id))
         conn.execute("UPDATE localai_threads SET updated_at = ? WHERE id = (SELECT thread_id FROM localai_messages WHERE id = ?)", (now, message_id))
@@ -794,6 +837,8 @@ def _watch(message_id, job, spec):
                     _finish(message_id, 'cancelled')
                     return
                 note('맡기는 중')
+                if spec['kind'] in ('dots', 'walk') and call('GET', '/status').get('version', 0) < DOTS_VERSION:
+                    raise LocalAIError('PC의 관리 프로그램이 예전 것이라 도트를 만들 수 없어요. PC에서 pc_agent의 install.ps1을 다시 실행해 주세요.')
                 call('POST', '/jobs', spec, timeout=60)
             lost = None
             while True:

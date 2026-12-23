@@ -220,6 +220,86 @@ try:
     assert js("return [...document.querySelectorAll('.model-from')].at(-1).textContent") == '이 그림으로 만듦'
     assert js("return !document.getElementById('text').hidden && document.getElementById('text').value") == '적던 글'
     js("document.getElementById('text').value = ''; document.querySelector('[data-mode=sound]').click()")
+    # 도트: 아이템 네 장 → 하나를 누르면 창에서 크기를 바꿔 보고 받기
+    js("document.querySelector('[data-mode=dots]').click()")
+    assert js("return !document.getElementById('dots-box').hidden && document.getElementById('sound-box').hidden && document.getElementById('shape-box').hidden && !document.getElementById('attach').hidden")
+    assert js("return document.getElementById('text').placeholder") == '어떤 아이템을 만들까요?'
+    say('뿔 달린 <b>투구</b>')
+    until("[...document.querySelectorAll('.dot-picks img')].filter(i => i.naturalWidth === 48 && i.width === 144).length === 4")
+    assert (pc.specs[-1]['kind'], pc.specs[-1]['what'], pc.specs[-1]['images']) == ('dots', 'item', [])
+    shot('dots-picks')
+    js("document.querySelector('[data-dot=\"2\"]').click()")
+    until("document.getElementById('dots').open && document.querySelector('#dots-stage .dot').naturalWidth === 48")
+    assert js("return document.getElementById('dots-name').textContent") == '뿔 달린 <b>투구</b>' and not js("return !!document.querySelector('#dots [data-look]')")
+    whole = "const i=document.querySelector('#dots-stage .dot'), s=document.getElementById('dots-stage'); return i.width % i.naturalWidth === 0 && i.width > 150 && i.width <= Math.min(s.clientWidth, s.clientHeight)"
+    assert js(whole) and '48×48 · 색 21가지' in js("return document.getElementById('dots-end').textContent")
+    js("document.querySelector('[data-size=\"64\"]').focus(); document.querySelector('[data-size=\"64\"]').click()")
+    until("document.querySelector('#dots-stage .dot').naturalWidth === 64")
+    assert js(whole) and '색 31가지' in js("return document.getElementById('dots-end').textContent") and js("return document.activeElement.dataset.size") == '64'
+    js("document.querySelector('#dots [data-pick=\"4\"]').click()")
+    assert js("const a=document.querySelector('#dots-end a[download]'); return [a.getAttribute('href').split('/').at(-1), a.download.split('-').slice(2).join('-')]") == ['dot4_64.png', '4-64.png']
+    assert js("return fetch(document.querySelector('#dots-end a[download]').href).then(r => r.blob()).then(createImageBitmap).then(b => [b.width, b.height])") == [64, 64]
+    shot('dots-open')
+    count = len(pc.specs)
+    js("document.querySelector('#dots [data-more]').click()")
+    until("!document.getElementById('dots').open && document.querySelectorAll('.dot-picks').length === 2 && !document.querySelector('[data-cancel]')")
+    assert len(pc.specs) == count + 1 and pc.specs[-1]['prompt'] == '뿔 달린 <b>투구</b>' and pc.specs[-1]['what'] == 'item'
+    # 사진 한 장으로 캐릭터: 글이 없어도 됨. 네 장 더도 그 사진으로
+    js("document.querySelector('[data-what=hero]').click(); document.querySelector('[data-reuse=image]').click()")
+    until("document.querySelectorAll('.ai-photo').length === 1")
+    js("document.querySelector('[data-mode=dots]').click()")
+    assert js("return document.getElementById('text').placeholder").startswith('덧붙일 말')
+    say('')
+    until("document.querySelectorAll('.dot-picks').length === 3 && !document.querySelector('[data-cancel]')")
+    assert (pc.specs[-1]['what'], pc.specs[-1]['prompt'], len(pc.specs[-1]['images'])) == ('hero', '', 1)
+    sent = pc.specs[-1]['images']
+    js("[...document.querySelectorAll('.msg [data-more]')].at(-1).click()")
+    until("document.querySelectorAll('.dot-picks').length === 4 && !document.querySelector('[data-cancel]')")
+    assert pc.specs[-1]['images'] == sent and pc.specs[-1]['what'] == 'hero'
+    # 걷기: 창에서 만들고, 만드는 동안 진행과 취소, 다 되면 창에서 바로 걸음
+    js("[...document.querySelectorAll('.dot-picks')].at(-1).querySelector('[data-dot=\"3\"]').click()")
+    until("document.querySelector('#dots-stage .dot')?.naturalWidth === 64")
+    assert js("return document.getElementById('dots-name').textContent") == '사진으로 만든 도트'
+    js("document.querySelector('#dots [data-look=walk]').click()")
+    pc.hold.clear()
+    js("document.querySelector('#dots [data-make]').click()")
+    until("document.querySelector('#dots .msg-step')?.textContent.includes('걷는 모습')")
+    shot('dots-walk-wait')
+    js("document.querySelector('#dots [data-stop]').click()")
+    until("document.querySelector('#dots [data-make]')")
+    pc.hold.set()
+    pc.walk_error = '걷는 모습이 <i>제대로</i> 나오지 않았어요.'
+    js("document.querySelector('#dots [data-make]').click()")
+    assert '<i>제대로</i>' in until("document.querySelector('#dots .msg-error')?.textContent")
+    pc.walk_error = ''
+    js("document.querySelector('#dots [data-make]').click()")
+    until("document.querySelector('#dots-stage .dot-walk') && document.querySelectorAll('#dots [data-view]:not(:disabled)').length === 2")
+    assert base64.b64decode(pc.specs[-1]['images'][0]) == fake_pc.JPG + bytes([3]) and pc.specs[-1]['rest'] is False
+    look = "return getComputedStyle(document.querySelector('#dots-stage .dot-walk')).backgroundImage.split('/').at(-1)"
+    assert js(look).startswith('walk-right.png')
+    before = js("return getComputedStyle(document.querySelector('#dots-stage .dot-walk')).backgroundPositionX"); time.sleep(.4)
+    assert js("return getComputedStyle(document.querySelector('#dots-stage .dot-walk')).backgroundPositionX") != before      # 걷고 있음
+    js("document.querySelector('#dots [data-view=left]').click()")
+    assert js(look).startswith('walk-left.png')
+    js("document.querySelector('#dots [data-save]').click()")
+    assert js("return [...document.querySelectorAll('#dots .model-saves a')].map(a => [a.getAttribute('href').split('/').at(-1), a.querySelector('em').textContent, a.offsetHeight >= 44].join(' '))") == [
+        'sheet.png 512×128 true', 'walk-left.gif 384×384 true']
+    shot('dots-walk')
+    js("document.querySelector('#dots [data-make]').click()")
+    until("document.querySelectorAll('#dots [data-view]:not(:disabled)').length === 8 && !document.querySelector('#dots [data-make]')")
+    assert pc.specs[-1]['rest'] is True and len(pc.specs[-1]['images']) == 2 and js(look).startswith('walk-left.png')      # 보던 방향 그대로
+    js("document.querySelector('#dots [data-view=back]').click()")
+    assert '512×512' in js("return document.querySelector('#dots .model-saves').textContent")
+    shot('dots-walk-all')
+    d.switch_to.active_element.send_keys(Keys.ESCAPE)
+    until("!document.getElementById('dots').open && !document.querySelector('#dots-stage *')")
+    # 대화 속 걷기를 누르면 그 캐릭터의 창이 걷는 모습으로
+    js("document.querySelector('.dot-walks').click()")
+    until("document.getElementById('dots').open && document.querySelector('#dots-stage .dot-walk')")
+    js("document.getElementById('dots-close').click()")
+    until("!document.getElementById('dots').open")
+    js("scrollTo(0, 1e6)"); time.sleep(.3); shot('dots-walk-talk')
+    js("document.querySelector('[data-mode=sound]').click()")
     # 소리를 고른 채 앞의 그림을 고치기: 그림으로 바뀌고 사진이 붙음
     js("document.querySelector('[data-reuse=image]').click()")
     until("document.querySelectorAll('.ai-photo').length === 1")
@@ -334,6 +414,25 @@ try:
     assert js("return document.documentElement.scrollWidth <= innerWidth && innerWidth <= 360 && document.getElementById('detail-box').offsetHeight < 60")
     shot('phone-model-new')
     d.set_window_size(390, 844)
+    js("document.querySelector('[data-mode=dots]').click(); document.querySelector('[data-what=hero]').click()")
+    for wide in (360, 390):
+        d.set_window_size(wide, 844)
+        assert js("return document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ai-modes').offsetHeight < 40"), wide
+    say('초록 코트를 입은 드워프')
+    until("document.querySelectorAll('.dot-picks img').length === 4 && document.querySelector('.dot-picks img').naturalWidth === 64")
+    assert js("return document.documentElement.scrollWidth <= innerWidth && document.querySelector('.dot-pick').offsetWidth > 140")
+    js("document.querySelector('.dot-picks').scrollIntoView({block: 'center'})"); time.sleep(.3); shot('phone-dots')
+    js("document.querySelector('[data-dot]').click()")
+    fits = "const r=document.getElementById('dots').getBoundingClientRect(), s=document.getElementById('dots-stage').getBoundingClientRect(), e=document.getElementById('dots-end'); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && s.height > 200 && e.scrollWidth <= e.clientWidth && document.documentElement.scrollWidth <= innerWidth"
+    until("document.querySelector('#dots-stage .dot')?.naturalWidth === 64")
+    assert js(fits) and js("return document.getElementById('dots-end').scrollHeight <= document.getElementById('dots-end').clientHeight")
+    shot('phone-dots-open')
+    js("document.querySelector('#dots [data-look=walk]').click(); document.querySelector('#dots [data-make]').click()")
+    until("document.querySelector('#dots-stage .dot-walk')")
+    js("document.querySelector('#dots [data-save]').click()")
+    assert js(fits), js("return [document.getElementById('dots-stage').clientHeight, document.getElementById('dots-end').clientHeight, innerHeight]")
+    shot('phone-dots-walk')
+    js("document.getElementById('dots-close').click(); document.querySelector('[data-mode=model]').click()")
     say('거북이 탐험가')
     until("document.querySelector('.model-views img')?.naturalWidth > 0")
     js("document.querySelector('.model-views').scrollIntoView({block: 'center'})"); time.sleep(.3)
@@ -390,6 +489,6 @@ try:
     errors = [e['message'] for e in d.get_log('browser') if e['level'] == 'SEVERE' and '403' not in e['message'] and 'favicon' not in e['message']
               and '/api/ai/upload - Failed to load resource: the server responded with a status of 400' not in e['message']]      # 일부러 붙인 zip
     assert not errors, errors
-    print('로컬 AI 화면: 카드·전원·대화·그림·영상·소리·3D·지난 대화·Claude 허락 모두 통과')
+    print('로컬 AI 화면: 카드·전원·대화·그림·영상·소리·3D·도트·지난 대화·Claude 허락 모두 통과')
 finally:
     d.quit()

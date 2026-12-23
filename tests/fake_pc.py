@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import time
+import zlib
 from http.server import ThreadingHTTPServer
 
 from common import ROOT
@@ -55,6 +56,13 @@ def box_glb():
     return struct.pack('<4sIII4s', b'glTF', 2, 28 + len(head) + len(body), len(head), b'JSON') + head + struct.pack('<I4s', len(body), b'BIN\0') + body
 
 
+def dot_png(wide, tall, color):
+    """투명한 바탕에 color(열, 줄)가 준 색(없으면 None)을 찍은 진짜 PNG"""
+    rows = b''.join(b'\0' + b''.join(bytes((*c, 255)) if (c := color(x, y)) else bytes(4) for x in range(wide)) for y in range(tall))
+    part = lambda name, data: struct.pack('>I', len(data)) + name + data + struct.pack('>I', zlib.crc32(name + data))
+    return b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', wide, tall, 8, 6, 0, 0, 0)) + part(b'IDAT', zlib.compress(rows)) + part(b'IEND', b'')
+
+
 class FakeEngines:
     def __init__(self):
         self.state, self.on, self.starting, self.stopping, self.last_used = 'off', False, False, False, time.time()
@@ -88,10 +96,11 @@ class FakePC:
         self.port, self.server, self.specs, self.powers = port, None, [], []
         self.hold = threading.Event()
         self.hold.set()
-        self.user_active = False
+        self.user_active, self.walk_error = False, ''
         agent.WORK = os.path.join(tempfile.mkdtemp(), 'work')
         agent.Engines = FakeEngines
         agent.chat, agent.make, agent.make_sound, agent.make_model = self._chat, self._make, self._make_sound, self._make_model
+        agent.make_dots, agent.make_walk = self._make_dots, self._make_walk
         agent.gpu_memory = lambda: {'used': 1400, 'total': 16303}
         agent.someone_active = lambda: self.user_active
         agent.keep_awake = lambda on: None
@@ -151,6 +160,35 @@ class FakePC:
                     'sizes': {'glb': 9_000_000, 'blend': 10_400_000, 'stl': 34_200_000}}
         for name, data in (('light.glb', box_glb()), ('model.glb', box_glb()), ('model.blend', b'BLENDER'), ('model.stl', b'solid'), ('source.jpg', pictures[0] if pictures else JPG), ('views.jpg', JPG), ('small.jpg', JPG)):
             job.add_file(name, data)
+
+    def _make_dots(self, job, engines, prompt, what, pictures):
+        """그림마다 색이 다른 동그라미"""
+        self.specs.append(job.spec)
+        engines.need('comfyui', job)
+        job.note('그림을 그리는 중 (4장 중 1번째)')
+        self._wait(job)
+        for i, color in enumerate(((179, 24, 44), (42, 85, 176), (47, 116, 64), (242, 197, 61)), 1):
+            for n in (32, 48, 64):
+                job.add_file(f'dot{i}_{n}.png', dot_png(n, n, lambda x, y: color if (x - n / 2) ** 2 + (y - n / 2) ** 2 < (n * .45) ** 2 else None))
+            job.add_file(f'raw{i}.jpg', JPG + bytes([i]))
+        job.add_file('small.jpg', JPG)
+        job.made = {'kind': 'dots', 'prompt': prompt, 'what': what, 'count': 4, 'colors': [{32: 10 + i, 48: 20 + i, 64: 30 + i} for i in range(4)]}
+
+    def _make_walk(self, job, engines, pictures, rest):
+        """장마다 한 칸씩 옆으로 가는 막대. 방향마다 색이 다름"""
+        self.specs.append(job.spec)
+        engines.need('comfyui', job)
+        job.note('걷는 모습을 만드는 중')
+        self._wait(job)
+        if self.walk_error:
+            raise agent.Refused(self.walk_error)
+        views = ['front', 'front-right', 'right', 'back-right', 'back', 'back-left', 'left', 'front-left'] if rest else ['right', 'left']
+        for i, view in enumerate(views):
+            job.add_file(f'walk-{view}.png', dot_png(512, 64, lambda x, y: (30 * i, 90, 200) if x // 64 * 6 + 4 <= x % 64 < x // 64 * 6 + 16 and 8 < y < 60 else None))
+            job.add_file(f'walk-{view}.gif', b'GIF89a')
+        job.add_file('sheet.png', dot_png(64, 8 * len(views), lambda x, y: (1, 2, 3)))
+        job.add_file('small.jpg', JPG)
+        job.made = {'kind': 'walk', 'prompt': '', 'views': views, 'ms': 120}
 
     def _make(self, job, engines, kind, prompt, shape, pictures):
         if kind != 'image' or job.spec.get('kind') != 'chat':

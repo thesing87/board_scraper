@@ -151,6 +151,52 @@ refused(lambda: localai.ask(ME, 'model', 'x', detail='max'), '세밀함')
 refused(lambda: localai.ask(ME, 'model', 'x' * 8001), '8,000자')
 assert set(localai.DETAILS) == set(agent.DETAILS) and localai.DETAILS[0] == 'fine'
 
+# ---- 도트: 네 장, 사진 한 장만으로도. 이어지는 대화에는 만들었다고만 적음
+hero = localai.ask(ME, 'dots', '초록 코트 드워프', what='hero')
+m = done(hero)
+assert (pc.specs[-1]['kind'], pc.specs[-1]['what'], pc.specs[-1]['prompt'], pc.specs[-1]['images']) == ('dots', 'hero', '초록 코트 드워프', [])
+assert m['made']['count'] == 4 and m['made']['colors'][1]['48'] == 21 and len(m['files']) == 17 and localai.file_path(ME, m['id'], 'dot4_64.png')[1] == 'image/png', m
+assert localai.file_path(OTHER, m['id'], 'dot1_48.png') is None
+done(localai.ask(ME, 'chat', '고마워', hero['thread_id']))
+assert 'pixel art: 초록 코트 드워프' in pc.specs[-1]['messages'][1]['content'] and pc.specs[-1]['last_image'] is None
+thing = localai.ask(ME, 'dots', '', None, [photo], what='item')
+assert done(thing)['made']['what'] == 'item' and pc.specs[-1]['images'] == [photo] and localai.thread(ME, thing['thread_id'])['title'] == '사진으로 만든 도트'
+refused(lambda: localai.ask(ME, 'dots', '투구'), '아이템과 캐릭터')
+refused(lambda: localai.ask(ME, 'dots', ' ', what='item'), '적어 주세요')
+refused(lambda: localai.ask(ME, 'dots', '', None, [photo] * 2, what='item'), '한 장')
+assert set(localai.DOT_KINDS) == set(agent.DOT_KINDS) and localai.DOTS_VERSION <= agent.VERSION
+
+# ---- 걷기: 고른 캐릭터의 원래 그림을 보내고, 그 대화에 적힘. 만든 걷기에서는 나머지 방향을 오른쪽 걷기와 함께
+walk = localai.ask(ME, 'walk', None, from_id=m['id'], pick=3)
+assert walk['thread_id'] == hero['thread_id']
+w = done(walk)
+assert (w['made']['from'], w['made']['pick'], w['made']['rest'], w['made']['views'], w['made']['ms']) == (m['id'], 3, False, ['right', 'left'], 120), w
+assert pc.specs[-1]['rest'] is False and [base64.b64decode(p) for p in pc.specs[-1]['images']] == [JPG + bytes([3])]
+assert localai.file_path(ME, w['id'], 'walk-right.gif')[1] == 'image/gif'
+full = done(localai.ask(ME, 'walk', None, from_id=w['id']))
+assert len(full['made']['views']) == 8 and full['made']['from'] == m['id'] and full['made']['pick'] == 3 and pc.specs[-1]['rest'] is True
+assert base64.b64decode(pc.specs[-1]['images'][1]) == open(localai.file_path(ME, w['id'], 'walk-right.png')[0], 'rb').read()
+done(localai.ask(ME, 'chat', '고마워', hero['thread_id']))
+assert 'walking animation' in json.dumps(pc.specs[-1]['messages'])
+for given in (dict(from_id=m['id'], pick=5), dict(from_id=m['id'], pick=None), dict(from_id=m['id'], pick=True), dict(from_id=thing['message_id'], pick=1), dict(from_id=solid['message_id'], pick=1)):
+    refused(lambda: localai.ask(ME, 'walk', None, **given), '다시 골라')
+refused(lambda: localai.ask(OTHER, 'walk', None, from_id=m['id'], pick=1), '없는 작업')
+# 기다리는 동안과 실패한 뒤에도 어느 캐릭터의 걷기인지 남음
+pc.hold.clear()
+pc.walk_error = '걷는 모습이 제대로 나오지 않았어요.'
+walk = localai.ask(ME, 'walk', None, from_id=m['id'], pick=1)
+until(lambda: localai.message(ME, walk['message_id'])['step'] == '걷는 모습을 만드는 중')
+assert localai.message(ME, walk['message_id'])['made'] == {'kind': 'walk', 'from': m['id'], 'pick': 1, 'rest': False}
+pc.hold.set()
+w = done(walk, 'error')
+assert '제대로 나오지' in w['error'] and w['made']['pick'] == 1
+refused(lambda: localai.ask(ME, 'walk', None, from_id=w['id']), '다시 골라')
+pc.walk_error = ''
+# 관리 프로그램이 예전 것이면 까닭을 알려 줌
+agent.VERSION, newest = 4, agent.VERSION
+assert 'install.ps1' in done(localai.ask(ME, 'dots', '투구', what='item'), 'error')['error']
+agent.VERSION = newest
+
 # ---- 문서: 올리면 글자를 꺼내 두고, 대화에 붙이면 함께 보내고, 이어 묻는 말에도 다시 넣음. 긴 것은 질문에 맞는 부분만
 def stage(name, data, user=None):
     def save(path):

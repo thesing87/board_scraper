@@ -14,10 +14,11 @@
     <link rel="stylesheet" href="/nav.css">
     <script src="/nav.js" defer></script>
     <script src="/ai-power.js" defer></script>
+    <script src="/ai-dots.js" defer></script>
     <script src="/ai.js" defer></script>
 </head>
 <body>
-    <!-- 로컬 AI (관리자만): 집 PC 전원, 대화·그림·영상·소리·3D, Claude 연결 (localai.py, claude_link.py) -->
+    <!-- 로컬 AI (관리자만): 집 PC 전원, 대화·그림·영상·소리·3D·도트, Claude 연결 (localai.py, claude_link.py) -->
     <header class="site-top" data-no-share>
         <div class="site-top-row">
             <div class="site-top-brand">
@@ -66,6 +67,7 @@
                 <button type="button" data-mode="video" aria-pressed="false">영상</button>
                 <button type="button" data-mode="sound" aria-pressed="false">소리</button>
                 <button type="button" data-mode="model" aria-pressed="false">3D</button>
+                <button type="button" data-mode="dots" aria-pressed="false">도트</button>
             </div>
             <div class="ai-sound" id="shape-box" hidden>
                 <label class="ai-shape">모양
@@ -77,6 +79,12 @@
                     <button type="button" data-detail="fast" aria-pressed="false">빠르게 · 2분</button>
                 </div>
                 <label class="ai-check ai-right" title="내려다본 사진이라 기울어 나온 모델을 세워요. 일부러 기울인 자세라면 꺼 주세요."><input type="checkbox" id="upright" checked>바로 세우기</label>
+            </div>
+            <div class="ai-sound" id="dots-box" hidden>
+                <div class="ai-kinds" role="group" aria-label="무엇을 도트로">
+                    <button type="button" data-what="item" aria-pressed="true">아이템</button>
+                    <button type="button" data-what="hero" aria-pressed="false">캐릭터</button>
+                </div>
             </div>
             <div class="ai-sound" id="sound-box" hidden>
                 <div class="ai-kinds" role="group" aria-label="어떤 소리">
@@ -119,6 +127,13 @@
             <button type="button" class="ai-act" id="model-close" autofocus>닫기</button></div>
         <div class="ai-model-stage" id="model-stage" role="img"></div>
         <div class="ai-model-end"><span class="ai-model-tip" id="model-tip" role="status"></span><p id="model-info"></p><div class="msg-acts" id="model-acts"></div><div id="model-saves"></div></div>
+    </dialog>
+
+    <!-- 도트 창: 크게 보면서 크기를 바꾸고, 걷기를 만들고, 받기 (ai-dots.js) -->
+    <dialog class="ai-doc ai-dots" id="dots" aria-labelledby="dots-name">
+        <div class="ai-doc-top"><b id="dots-name"></b><button type="button" class="ai-act ai-right" id="dots-close" autofocus>닫기</button></div>
+        <div class="dot-stage" id="dots-stage"></div>
+        <div class="dot-end" id="dots-end"></div>
     </dialog>
 </body>
 </html>

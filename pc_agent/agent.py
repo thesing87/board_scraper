@@ -2,11 +2,12 @@
 
 - AI(Ollama·ComfyUI·Open WebUI)를 켜고 끔. 평소에는 모두 꺼져 있고, 켠 뒤 IDLE_MINUTES 동안 아무도 쓰지 않으면 저절로 끔
 - PC 절전·종료 (켜기는 NAS가 랜으로 신호를 보냄)
-- 대화·그림·영상·소리·3D 작업을 하나씩 차례로 (그래픽 카드가 하나라). 필요하면 AI를 먼저 켬
+- 대화·그림·영상·소리·3D·도트 작업을 하나씩 차례로 (그래픽 카드가 하나라). 필요하면 AI를 먼저 켬
 - 3D는 Blender가 깔려 있으면 바로 세우고 면을 줄여 .blend까지 만듦 (tidy.py). 없거나 실패하면 만든 모델 그대로 보냄
+- 도트는 그림 네 장을 세 크기의 투명 PNG로, 걷기는 영상에서 여덟 장을 골라 시트로 (dots.py)
 
 Windows가 켜질 때 로그인 전에도 도는 예약 작업 '\\LocalAI\\Agent'로 실행 (install.ps1). 표준 라이브러리만 쓰고,
-미리보기 그림을 만들고 효과음·3D 파일을 다듬을 때만 Open WebUI에 이미 있는 Pillow·PyAV·numpy를 빌려 씀 (없으면 그 단계 없이).
+미리보기 그림을 만들고 효과음·3D·도트를 다듬을 때만 Open WebUI에 이미 있는 Pillow·PyAV·numpy·scipy를 빌려 씀 (없으면 그 단계 없이).
 
 보안: config.json의 allow에 적힌 주소(NAS)에서 온, 함께 가진 키로 서명한 요청만 받음 (서명: signature()).
 키는 서명에만 쓰고 랜으로 보내지 않으며, 시각과 한 번만 쓰는 값(nonce)이 있어 엿본 요청을 다시 보내도 받지 않음."""
@@ -35,7 +36,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 
-VERSION = 4
+VERSION = 5                   # app/localai.py의 DOTS_VERSION: 도트를 만들 수 있는 첫 버전
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\LocalAI
 SCRIPTS = os.path.join(ROOT, 'scripts')
@@ -90,6 +91,14 @@ LIGHT_SIDE = 2048             # 화면에서 돌려 보는 모델의 무늬
 VIEW_BACK = (236, 238, 242)   # workflows/model.json이 네 방향 그림에 칠하는 바탕 (#eceef2)
 MODEL_PICTURE = (' Show one single subject, complete and centered with space around it, seen straight from the front at eye level, on a plain white background '
                  'with soft even light and no shadow on the ground.')
+
+# 도트: 한 번에 그리는 장 수. 말로 부탁하면 대화 모델이 조금씩 다르게 풀어 적음 (같은 글로는 비슷한 그림만 나옴)
+DOTS = 4
+DOT_IDEAS = ('The user wants {what} as pixel art. Write exactly {count} English descriptions of it for an image model, 12 to 35 words each. '
+             'Every description must follow everything the user asked. Vary only what the user left open, such as shape, details, colors and materials, so that the user gets {count} clearly different choices. '
+             'Describe only the {thing} itself and how it looks: no background, no scene, no art style, no camera, no text.{more}')
+DOT_KINDS = {'item': ('one game item', 'object', ''), 'hero': ('one game character', 'character', ' Always name body type, hair, face, clothes, shoes and colors. One character standing, no animals or people beside it.')}
+VIEW_NAMES = {'right': '옆모습', 'front': '앞모습', 'back': '뒷모습', 'front-right': '앞쪽 대각선', 'back-right': '뒤쪽 대각선'}
 
 log = logging.getLogger('agent')
 
@@ -405,7 +414,7 @@ class Engines:
 
 
 # ==========================================
-# 작업 (대화·그림·영상·소리·3D)
+# 작업 (대화·그림·영상·소리·3D·도트)
 # ==========================================
 class Job:
     def __init__(self, spec):
@@ -846,6 +855,116 @@ def make_model(job, engines, prompt, detail, pictures, upright=True):
     attempt(show)
 
 
+def dot_ideas(job, engines, prompt, what):
+    """부탁받은 것을 조금씩 다르게 풀어 쓴 영어 설명 DOTS개. 대화 모델이 못 하면 옮기기만 한 같은 글로"""
+    noun, thing, more = DOT_KINDS[what]
+    rules = DOT_IDEAS.format(what=noun, thing=thing, count=DOTS, more=more)
+    props = {'descriptions': {'type': 'array', 'items': {'type': 'string'}, 'minItems': DOTS, 'maxItems': DOTS}}
+    engines.need('ollama', job)
+    job.note('네 가지 모습을 구상하는 중')
+    try:
+        got = call(OLLAMA + '/api/chat', {'model': MODEL, 'stream': False, 'think': False, 'options': {'num_ctx': CONTEXT, 'temperature': 0.8},
+                                          'format': {'type': 'object', 'properties': props, 'required': list(props)},
+                                          'messages': [{'role': 'system', 'content': rules}, {'role': 'user', 'content': prompt}]}, 120)
+        ideas = [str(i).strip().rstrip('.') for i in json.loads(got['message']['content'])['descriptions'] if str(i).strip()][:DOTS]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        log.warning('dot ideas failed: %s', e)
+        ideas = []
+    job.check()
+    if len(ideas) < DOTS:
+        ideas += [in_english(job, engines, prompt).rstrip(' .')] * (DOTS - len(ideas))
+    return ideas
+
+
+def make_dots(job, engines, prompt, what, pictures):
+    """도트 네 장: 그림마다 dots.SIZES 크기의 투명 PNG(dot1_48.png)와 걷기를 만들 때 쓸 원래 그림(raw1.jpg). 붙인 사진이 있으면 그것을 다시 그림"""
+    borrow_imaging()
+    import dots
+    from PIL import Image
+    what = what if what in DOT_KINDS else 'item'
+    style = dots.HERO if what == 'hero' else dots.ITEM
+    if pictures:
+        said = in_english(job, engines, prompt).rstrip(' .') if prompt else ''
+        ideas = [('the same subject. ' + said).rstrip(' .')] * DOTS
+    else:
+        ideas = dot_ideas(job, engines, prompt, what)
+    engines.need('comfyui', job)
+    names = [upload_picture(p, job, i) for i, p in enumerate(pictures[:1])]
+    made, colors, spare = [], [], 2                        # spare: 도트로 바꾸지 못한 그림을 다시 그려 보는 횟수
+    line = list(ideas)
+    while line:
+        idea = line.pop(0)
+        words = style.format(what=idea, back=dots.backdrop(idea))
+        flow = build_workflow('klein_edit', dots.REDRAW + words, None, names) if names else build_workflow('klein_t2i', words, SHAPES['square'])
+        data = run_workflow(job, engines, flow, f'그림을 그리는 중 ({len(ideas)}장 중 {len(made) + 1}번째)')[0][1]
+        try:
+            got = dots.picture(data)
+        except dots.NotFound:
+            log.warning('no subject in the picture: %s', idea[:200])
+            if spare:
+                spare -= 1
+                line.append(idea)
+            continue
+        made.append(got)
+        n = len(made)
+        colors.append({size: dots.colors_of(p) for size, p in got.items()})
+        for size, p in got.items():
+            job.add_file(f'dot{n}_{size}.png', dots.png(p))
+        job.add_file(f'raw{n}.jpg', jpeg(Image.open(io.BytesIO(data)).convert('RGB'), 1024, 92))
+    if not made:
+        raise Refused('도트로 바꿀 그림이 나오지 않았어요. 설명을 바꿔 다시 해 주세요.')
+    add_small(job, dots.board([p[64 if what == 'hero' else 48] for p in made], 2, 264))
+    job.made = {'kind': 'dots', 'prompt': prompt, 'what': what, 'count': len(made), 'colors': colors}
+
+
+def make_walk(job, engines, pictures, rest):
+    """캐릭터의 걷기. pictures[0]은 make_dots의 raw 그림. 옆모습으로 고쳐 그림 → 제자리에서 걷는 영상 → 여덟 장.
+    오른쪽을 만들고 왼쪽은 뒤집음. rest: 나머지 여섯 방향을 만들어 pictures[1](먼저 만든 walk-right.png)과 한 시트로"""
+    borrow_imaging()
+    import dots
+    from PIL import Image
+    if not pictures or rest and len(pictures) < 2:
+        raise Refused('걷게 할 캐릭터 그림이 없어요.')
+    source = pictures[0]
+    engines.need('comfyui', job)
+    try:
+        allowed = dots.used_colors(dots.picture(source, (dots.WALK_SIZE,))[dots.WALK_SIZE])
+        # 그림의 바탕 색: 왼쪽 위 구석. 초록이 가장 세면 초록 바탕
+        red, green, _ = Image.open(io.BytesIO(source)).convert('RGB').resize((64, 64)).getpixel((1, 1))
+    except dots.NotFound:
+        raise Refused('이 그림에서 캐릭터를 찾지 못했어요.') from None
+    back, lines, times = 'green' if green > red else 'magenta', {}, {}
+    if rest:
+        lines['right'] = dots.cut(Image.open(io.BytesIO(pictures[1])).convert('RGBA'))
+        lines['left'] = dots.flip(lines['right'])
+    views = [v for v in dots.TURN if (v != 'right') == rest]
+    for i, view in enumerate(views):
+        where = f' ({len(views)}방향 중 {i + 1}번째)' if rest else ''
+        side = run_workflow(job, engines, build_workflow('klein_edit', dots.TURN[view] + dots.KEEP.format(back=back), None, [upload_picture(source, job, 0)]),
+                            f'{VIEW_NAMES[view]}을 그리는 중{where}')[0][1]
+        seen, facing = dots.SEEN[view]
+        flow = build_workflow('video', dots.WALK.format(view=seen, facing=facing, back=back), SHAPES['square'], [upload_picture(side, job, 1)])
+        film = run_workflow(job, engines, flow, f'걷는 모습을 만드는 중{where}')[0][1]
+        job.note(f'도트로 바꾸는 중{where}')
+        try:
+            lines[view], times[view] = dots.walk(dots.frames_of(film), allowed)
+        except dots.NotFound:
+            log.warning('no walk found: %s', view)
+            continue
+        if view in dots.MIRROR:
+            lines[dots.MIRROR[view]], times[dots.MIRROR[view]] = dots.flip(lines[view]), times[view]
+    if not times:
+        raise Refused('걷는 모습이 제대로 나오지 않았어요. 다시 해 주세요.')
+    ms = round(sum(times.values()) / len(times) / 10) * 10  # 방향마다 걸음의 빠르기가 같게 (GIF는 10ms 단위)
+    order = [v for v in dots.VIEWS if v in lines]
+    for view in order:
+        job.add_file(f'walk-{view}.png', dots.png(dots.strip(lines[view])))
+        job.add_file(f'walk-{view}.gif', dots.gif(lines[view], ms))
+    job.add_file('sheet.png', dots.png(dots.stack([dots.strip(lines[v]) for v in order])))
+    add_small(job, dots.board([f for v in order for f in lines[v]], dots.FRAMES, 96))
+    job.made = {'kind': 'walk', 'prompt': '', 'views': order, 'ms': ms}
+
+
 def run_workflow(job, engines, flow, label):
     """ComfyUI에 맡기고 끝날 때까지 기다려 결과 파일을 모두 [(만든 노드의 번호, 내용, 확장자)]로 돌려줌"""
     try:
@@ -985,7 +1104,7 @@ class Jobs:
         return self.current is not None or not self.line.empty()
 
     def add(self, spec):
-        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video', 'model', *SOUNDS):
+        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video', 'model', 'dots', 'walk', *SOUNDS):
             raise Refused('잘못된 요청이에요.')
         with self.lock:
             if spec['id'] in self.all:                     # 같은 요청을 다시 보냄: 하던 것을 그대로
@@ -1010,7 +1129,11 @@ class Jobs:
                     make_sound(job, self.engines, spec['kind'], str(spec.get('prompt') or ''), None if lyrics is None else str(lyrics), spec.get('seconds'))
                 else:
                     pictures, prompt = [base64.b64decode(p) for p in spec.get('images') or []], str(spec.get('prompt') or '')
-                    if spec['kind'] == 'model':
+                    if spec['kind'] == 'dots':
+                        make_dots(job, self.engines, prompt, spec.get('what'), pictures)
+                    elif spec['kind'] == 'walk':
+                        make_walk(job, self.engines, pictures, spec.get('rest') is True)
+                    elif spec['kind'] == 'model':
                         make_model(job, self.engines, prompt, spec.get('detail'), pictures, spec.get('upright') is not False)
                     else:
                         make(job, self.engines, spec['kind'], prompt, spec.get('shape'), pictures)

@@ -1,4 +1,4 @@
-// 로컬 AI 화면 (/ai/): 전원, 대화·그림·영상·소리·3D 맡기기 (돌려 보기는 ai-model.js), 지난 대화, Claude 연결. 서버는 localai.py·claude_link.py (/api/ai)
+// 로컬 AI 화면 (/ai/): 전원, 대화·그림·영상·소리·3D·도트 맡기기 (돌려 보기는 ai-model.js, 도트 창은 ai-dots.js), 지난 대화, Claude 연결. 서버는 localai.py·claude_link.py (/api/ai)
 'use strict';
 
 const $ = id => document.getElementById(id);
@@ -6,12 +6,13 @@ const { request, esc } = window.aiPower;
 const MAX_PHOTOS = 3, PHOTO_SIDE = 1536;
 const MAX_DOCS = 3, MAX_DOC_MB = 20;      // localai.py와 같게
 const HINTS = { chat: '로컬 AI에게 말하기', image: '어떤 그림을 만들까요?', video: '어떤 영상을 만들까요? (몇 분 걸려요)', model: '무엇을 3D로 만들까요?' };
+const DOT_HINTS = { item: '어떤 아이템을 만들까요?', hero: '어떤 캐릭터를 만들까요?' };
 const SOUNDS = {      // 소리 종류: 서버의 mode, 고를 수 있는 길이(초, localai.py의 SOUNDS 안), 처음 길이
     song: { mode: 'music', hint: '어떤 노래를 만들까요? 가사는 알아서 써요', lengths: [30, 60, 120, 180, 240], usual: 60 },
     tune: { mode: 'music', hint: '어떤 연주곡을 만들까요?', lengths: [30, 60, 120, 180, 240], usual: 60 },
     sfx: { mode: 'sfx', hint: '어떤 소리를 만들까요? 예: 빗소리', lengths: [3, 5, 10, 30, 60], usual: 10 },
 };
-let status = { paired: true, pc: 'off' }, current = null, mode = 'chat', sound = 'song', ownWords = false, detail = 'fine', photos = [], docs = [], sending = false;
+let status = { paired: true, pc: 'off' }, current = null, mode = 'chat', sound = 'song', ownWords = false, detail = 'fine', what = 'item', photos = [], docs = [], sending = false;
 let statusTimer = null, talkTimer = null, ticket = 0;
 const shown = new Map();     // 화면에 있는 말 {id: {el, key}} (바뀐 것만 다시 그림: 보던 영상이 끊기지 않게)
 
@@ -86,6 +87,7 @@ function messageHtml(m) {
     if (m.state === 'error') html += `<div class="msg-error">${esc(m.error || '하지 못했어요.')}</div>`;
     if (m.state === 'cancelled') html += '<div class="msg-step" style="--ai:var(--border-strong)">취소했어요</div>';
     html += readHtml(m);
+    if (m.state === 'done' && m.made && ['dots', 'walk'].includes(m.made.kind)) return html + window.aiDots.html(m);
     if (m.made && m.files.includes('model.glb')) return html + modelHtml(m);
     const main = m.files.find(f => /^(image|video|sound)\./.test(f));
     if (m.made && main) {
@@ -152,6 +154,7 @@ function renderTalk() {
         item.el.innerHTML = messageHtml(m);
     });
     if (added || stick) window.scrollTo({ top: document.documentElement.scrollHeight });
+    window.aiDots.refresh();
 }
 async function openThread(id, focus) {
     const mine = ++ticket;
@@ -193,6 +196,14 @@ $('talk').addEventListener('click', async e => {
             openDoc(d, await res.text(), fileUrl(m, d.file + '.bin'));
         } catch (err) { fail(err); }
     }
+    const dotPick = e.target.closest('[data-dot]'), moreDots = e.target.closest('[data-more]');
+    if (dotPick) window.aiDots.open(m, Number(dotPick.dataset.dot));
+    if (e.target.closest('[data-walk]')) window.aiDots.open(m, null, 'walk');
+    if (moreDots) {
+        moreDots.disabled = true;
+        try { fail(); await sendDots(await window.aiDots.more(m)); } catch (err) { fail(err); }
+        moreDots.disabled = false;
+    }
     if (e.target.closest('[data-turn]')) openModel(m);
     if (e.target.closest('[data-save]')) toggleSaves(e.target.closest('[data-save]'));
     if (e.target.closest('[data-again]')) makeAgain(m, e.target.closest('[data-again]'));
@@ -220,9 +231,11 @@ function setMode(next) {
 function showComposer() {
     const edit = mode === 'image' && photos.length;
     $('text').placeholder = edit ? '사진을 어떻게 고칠까요?' : mode === 'video' && photos.length ? '사진이 어떻게 움직일까요? (몇 분 걸려요)' : HINTS[mode];
+    if (mode === 'dots') $('text').placeholder = photos.length ? '덧붙일 말 (없어도 돼요)' : DOT_HINTS[what];
     if (mode === 'sound') $('text').placeholder = ownWords && sound === 'song' ? '어떤 분위기의 노래로 부를까요?' : SOUNDS[sound].hint;
     $('shape-box').hidden = !['image', 'video'].includes(mode) || !!photos.length;
     $('detail-box').hidden = mode !== 'model';
+    $('dots-box').hidden = mode !== 'dots';
     // 3D는 붙인 사진 그대로 만듦: 적던 글은 두었다가 사진을 빼거나 다른 것을 고르면 다시 보임
     $('text').hidden = mode === 'model' && !!photos.length;
     $('text-note').hidden = !$('text').hidden;
@@ -259,12 +272,29 @@ $('detail-box').addEventListener('click', e => {
     detail = b.dataset.detail;
     document.querySelectorAll('[data-detail]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
 });
+$('dots-box').addEventListener('click', e => {
+    const b = e.target.closest('[data-what]');
+    if (!b) return;
+    what = b.dataset.what;
+    document.querySelectorAll('[data-what]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    showComposer();
+});
+// 도트 창과 '네 장 더'가 맡기는 일 (입력 칸의 글과 사진은 건드리지 않음)
+async function sendDots(body) {
+    if (sending) throw new Error('앞의 부탁을 보내는 중이에요. 잠시 뒤에 다시 눌러 주세요.');
+    sending = true;
+    try {
+        await openThread((await request({ action: 'send', thread_id: current ? current.id : null, ...body })).thread_id);
+        loadStatus();
+    } finally { sending = false; }
+}
+window.aiDots.start({ messages: () => current ? current.messages : [], send: sendDots, cancel: id => request({ action: 'cancel', id }).catch(fail) });
 $('words-btn').addEventListener('click', () => { ownWords = !ownWords; showComposer(); if (ownWords) $('words').focus(); });
 
 // 사진은 긴 쪽 1536까지 줄인 JPEG로
 async function addPhoto(blob) {
     if (mode === 'sound') throw new Error('소리를 만들 때는 사진을 붙일 수 없어요.');
-    if (mode === 'model' && photos.length) throw new Error('3D는 사진 한 장으로 만들어요.');
+    if (['model', 'dots'].includes(mode) && photos.length) throw new Error(`${mode === 'model' ? '3D는' : '도트는'} 사진 한 장으로 만들어요.`);
     if (photos.length >= MAX_PHOTOS) throw new Error(`사진은 ${MAX_PHOTOS}장까지 붙일 수 있어요.`);
     let bitmap;
     try { bitmap = await createImageBitmap(blob); } catch (e) { throw new Error('이 사진은 읽을 수 없어요. JPG나 PNG로 붙여 주세요.'); }
@@ -428,11 +458,12 @@ $('form').addEventListener('submit', async e => {
     const fromPhoto = mode === 'model' && photos.length > 0, text = fromPhoto ? '' : $('text').value.trim();
     if (sending) return;
     if (fromPhoto && photos.length > 1) { fail(new Error('3D는 사진 한 장으로 만들어요. 한 장만 남겨 주세요.')); return; }
-    if (!text && !fromPhoto) { fail(new Error(mode === 'model' ? '무엇을 만들지 적거나 사진을 붙여 주세요.' : '할 말을 적어 주세요.')); $('text').focus(); return; }
+    if (mode === 'dots' && photos.length > 1) { fail(new Error('도트는 사진 한 장으로 만들어요. 한 장만 남겨 주세요.')); return; }
+    if (!text && !fromPhoto && !(mode === 'dots' && photos.length)) { fail(new Error(['model', 'dots'].includes(mode) ? '무엇을 만들지 적거나 사진을 붙여 주세요.' : '할 말을 적어 주세요.')); $('text').focus(); return; }
     const isSong = mode === 'sound' && sound === 'song', words = isSong && ownWords ? $('words').value.trim() : null;
     if (mode === 'chat' && docs.some(d => !d.id)) { fail(new Error('문서를 아직 읽는 중이에요. 잠시 뒤에 보내 주세요.')); return; }
     if (words === '') { fail(new Error('가사를 적어 주세요.')); $('words').focus(); return; }
-    const making = mode === 'sound' ? { mode: SOUNDS[sound].mode, seconds: Number($('seconds').value), lyrics: sound === 'tune' ? '' : words } : { mode };
+    const making = mode === 'sound' ? { mode: SOUNDS[sound].mode, seconds: Number($('seconds').value), lyrics: sound === 'tune' ? '' : words } : mode === 'dots' ? { mode, what } : { mode };
     sending = $('send').disabled = true;
     fail();
     try {
@@ -469,7 +500,7 @@ $('list').addEventListener('click', async e => {
     const open = e.target.closest('[data-open]'), del = e.target.closest('[data-del]');
     fail();
     if (open) { toggle('list-btn', 'list'); openThread(Number(open.dataset.open)); }
-    if (del && window.confirm('이 대화와 만든 그림·영상·소리·3D, 붙인 문서를 지울까요? 되돌릴 수 없어요.')) {
+    if (del && window.confirm('이 대화와 만든 그림·영상·소리·3D·도트, 붙인 문서를 지울까요? 되돌릴 수 없어요.')) {
         try {
             await request({ action: 'delete', id: Number(del.dataset.del) });
             if (current && current.id === Number(del.dataset.del)) newThread();
