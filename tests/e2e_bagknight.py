@@ -183,6 +183,7 @@ def play():
     assert text('[data-do=resume]') == '이어서 하기 배낭 소년, 잊힌 숲 유적 2번째 방', text('#leave')
     load('/games/', "document.getElementById('bagknight-play').textContent === '이어서'")
     assert text('#bagknight-status') == '하던 모험: 잊힌 숲 유적 2번째 방', text('#bagknight-status')
+    assert js("return [...document.querySelectorAll('.game.ybox')].map(e => e.id)") == ['game-bagknight']      # 하던 게임 하나만 굵은 테두리
     open_game(); assert js('return quiet')
     tap('[data-do=resume]'); wait('live'); assert js('return [play.n, play.hero.hp, play.arms[0].k, Math.floor(play.gem)]') == [1, 3, 'flame', 41]
     clear_room()

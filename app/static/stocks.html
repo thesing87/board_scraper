@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="/stocks.css">
     <link rel="stylesheet" href="/nav.css">
     <link rel="stylesheet" href="/tabbar.css">
+    <link rel="stylesheet" href="/yellow.css">
     <script src="/nav.js" defer></script>
     <script src="/settings.js" defer></script>
     <script src="/stocks.js" defer></script>
@@ -30,7 +31,7 @@
         <nav class="site-nav" data-current="stocks"></nav>
     </header>
 
-    <main class="page">
+    <main class="page yband">
         <section class="sec auth" id="auth" hidden>
             <form id="login-form" autocomplete="on">
                 <b class="auth-title">YeYe홈 계정으로 로그인</b>
@@ -48,7 +49,7 @@
         <!-- 내 주식 (# 없음) -->
         <div id="list-view" hidden>
             <button type="button" class="sec setup setup-line" id="setup" hidden><b>토스증권이 아직 연결되지 않았어요</b><span>설정에서 보기 ›</span></button>
-            <section class="sec sum">
+            <section class="sec sum ybox">
                 <div class="sum-top"><span class="lbl">총 평가금액 <button type="button" class="link-btn reveal" id="reveal" hidden>보기</button></span><button type="button" class="link-btn" id="refresh"><span id="updated"></span> ↻</button></div>
                 <div class="big" id="sum-value">–</div>
                 <div class="line"><span class="lbl">총 수익</span> <b id="sum-pl"></b></div>
@@ -87,7 +88,7 @@
         <!-- 비중 화면 (#weight): 종목(같은 종목은 증권사가 달라도 합침)·국내/해외·증권사. 4위까지 따로, 나머지는 기타.
              목록에서 고른 국내/해외·계좌 그대로 -->
         <div id="weight-view" hidden>
-            <section class="sec weight" id="weight-sec">
+            <section class="sec weight ybox" id="weight-sec">
                 <div class="w-head"><b>비중 <small id="w-scope"></small></b><div class="w-modes" id="w-modes">
                     <button type="button" data-w="item">종목</button><button type="button" data-w="country">국내·해외</button><button type="button" data-w="broker">증권사</button>
                 </div></div>
@@ -99,7 +100,7 @@
         <!-- 자산 추이 (#trend): 날마다 남긴 기록(stock_history), 첫 기록 전 1년은 지금 수량 × 그날 종가로 어림(흐린 선·≈).
              모든 계좌·국내외 합계 (목록의 필터는 안 걸림) -->
         <div id="trend-view" hidden>
-            <section class="sec">
+            <section class="sec ybox">
                 <div class="w-head"><b>자산 추이</b><div class="w-modes" id="t-modes">
                     <button type="button" data-m="value">평가금액</button><button type="button" data-m="pl">수익</button>
                 </div></div>
@@ -172,7 +173,7 @@
         <!-- 상세: 보유 종목(#toss-…·#m-…) · 관심 종목(#w-심볼, 갖고 있지 않은 것) · 시장 지표(#i-KOSPI) -->
         <div id="detail-view" hidden>
             <button type="button" class="back" id="back">‹ 뒤로</button>
-            <section class="sec">
+            <section class="sec ybox">
                 <div class="d-title"><div class="d-tt"><b id="d-name"></b><span id="d-sub"></span></div>
                     <button type="button" class="star-btn" id="d-star" aria-label="관심 종목에 넣기" hidden>☆</button></div>
                 <div class="big" id="d-price"></div>

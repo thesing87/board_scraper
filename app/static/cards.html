@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/settings.css">
     <link rel="stylesheet" href="/cards.css">
     <link rel="stylesheet" href="/nav.css">
+    <link rel="stylesheet" href="/yellow.css">
     <script src="/nav.js" defer></script>
     <script src="/settings.js" defer></script>
     <script src="/cards.js" defer></script>
@@ -43,7 +44,7 @@
 
         <div id="app" hidden>
             <!-- 카드 목록 (이번 달) -->
-            <div id="list-view">
+            <div class="yband" id="list-view">
                 <div class="top" id="list-top">
                     <b>내 카드 <span class="me" id="me"></span></b>
                     <span class="month"><button type="button" class="mbtn" id="prev" aria-label="이전 달">‹</button><span id="month-label"></span><button type="button" class="mbtn" id="next" aria-label="다음 달">›</button></span>
@@ -63,7 +64,7 @@
             </div>
 
             <!-- 카드 하나: 그 달 실적·혜택·결제 -->
-            <div id="detail-view" hidden>
+            <div class="yband" id="detail-view" hidden>
                 <div class="top"><button type="button" class="back" data-back>‹</button><b id="d-name"></b><button type="button" class="small" id="d-edit">설정</button></div>
                 <div id="detail"></div>
                 <p class="msg" id="detail-msg" role="alert"></p>

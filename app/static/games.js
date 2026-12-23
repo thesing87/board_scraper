@@ -52,6 +52,10 @@
         document.getElementById(`${game}-status`).textContent = status;
         document.getElementById(`${game}-records`).textContent = records;
         document.getElementById(`${game}-play`).textContent = playing ? '이어서' : '시작';
+        // 하던 게임 가운데 맨 위 하나만 굵은 테두리
+        document.getElementById(`game-${game}`).classList.toggle('going', !!playing);
+        const first = document.querySelector('.game.going');
+        for (const card of document.querySelectorAll('.game')) card.classList.toggle('ybox', card === first);
     };
     function render() {
         const s = window.sudokuSummary();

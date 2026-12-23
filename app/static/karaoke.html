@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/tokens.css">
     <link rel="stylesheet" href="/karaoke.css">
     <link rel="stylesheet" href="/nav.css">
+    <link rel="stylesheet" href="/yellow.css">
     <script src="/nav.js" defer></script>
     <script src="/karaoke-live.js" defer></script>
     <script src="/karaoke.js" defer></script>
@@ -46,8 +47,8 @@
             <!-- 녹음 파일 재생: 재생 칸을 듣기·편집 화면 사이로 옮겨도 끊기지 않게 칸 밖에 둠 -->
             <audio id="audio" preload="metadata"></audio>
             <!-- 목록: 녹음 시작(앱) · 녹음 기록(올리는 중 포함) · 즐겨찾기 곡 -->
-            <div id="list-view">
-                <section class="card start-card">
+            <div class="yband" id="list-view">
+                <section class="card start-card ybox">
                     <button type="button" class="rec-btn in-app-only" id="rec-start"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>녹음 시작</button>
                     <p class="sub center in-app-only" id="rec-sub">화면을 꺼도 계속 녹음돼요</p>
                     <p class="sub center web-only">녹음은 휴대폰 YeYe홈 앱의 '노래' 탭에서 할 수 있어요</p>
@@ -90,10 +91,10 @@
             </div>
 
             <!-- 녹음 중 (앱): 시간·소리 크기·다음 곡·제목·일시정지·녹음 끝·이번 녹음 곡 목록 -->
-            <div id="rec-view" hidden>
+            <div class="yband" id="rec-view" hidden>
                 <!-- 앱 1.71부터 (저절로 나누기): 지금 상태(기다림·노래·곡 사이) 칸. 예전 앱이면 아래 .rec-old 모양 -->
                 <div class="rec-bar rec-auto"><span class="rec-dot" id="ra-dot">녹음 중</span><span id="ra-time">00:00:00</span></div>
-                <section class="card">
+                <section class="card ybox">
                     <div class="rec-auto">
                         <div class="ra-k"><span id="ra-k"></span><span id="ra-t"></span></div>
                         <div class="ra-title" id="ra-title"></div>
@@ -122,7 +123,7 @@
             </div>
 
             <!-- 음정 연습 (karaoke-live.js): 녹음 없이 마이크로 지금 음 · 목표 음 맞추기 -->
-            <div id="prac-view" hidden>
+            <div class="yband" id="prac-view" hidden>
                 <div class="s-head">
                     <button type="button" class="ibtn" id="pr-back" aria-label="목록으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
                     <div class="grow"><b>음정 연습</b><div class="sub">녹음은 안 해요 · 이 화면에 있는 동안만 마이크를 써요</div></div>
@@ -136,7 +137,7 @@
                     </div>
                     <div class="pr-target"><span>목표 <b id="pr-tname"></b> <span class="sub" id="pr-thz"></span></span><button type="button" class="pill-btn" id="pr-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>소리 듣기</button></div>
                 </section>
-                <section class="card pr-now">
+                <section class="card pr-now ybox">
                     <div class="pr-note"><b id="pr-n">–</b><span id="pr-hz"></span></div>
                     <div class="pr-cents" aria-hidden="true"><span class="l">-50</span><span class="r">+50</span><i class="bar"></i><i class="mid"></i><i class="dot" id="pr-dot" hidden></i></div>
                     <div class="pr-verdict" id="pr-verdict">소리를 내 보세요</div>
@@ -164,7 +165,7 @@
             </div>
 
             <!-- 녹음 듣기 (듣기만, 고치기는 '편집'): 재생(파형·10초·이전/다음 곡) · 곡 목록(누르면 그 곡부터, 빼낸 구간은 흐린 줄) -->
-            <div id="session-view" hidden>
+            <div class="yband" id="session-view" hidden>
                 <div class="s-head">
                     <button type="button" class="ibtn" id="s-back" aria-label="목록으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
                     <div class="grow"><b id="s-title"></b><div class="sub" id="s-meta"></div></div>
@@ -178,7 +179,7 @@
                 </div>
                 <div id="player-home"></div>
                 <!-- 재생 칸: 듣기 화면과 편집 화면(위에 고정)이 같은 칸을 씀 (화면을 옮길 때 이 칸을 옮김) -->
-                <section class="card player" id="player">
+                <section class="card player ybox" id="player">
                     <div class="p-title"><b id="p-title"></b><button type="button" class="star" id="p-star" aria-label="즐겨찾기"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button></div>
                     <div class="range" id="p-range" hidden></div>
                     <!-- 파형. 음정이 있는 곡은 그 자리에 곡 전체 음정 지도. 둘 다 누르거나 끌면 그 자리로 -->

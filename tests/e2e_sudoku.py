@@ -171,6 +171,7 @@ try:
     d.get(BASE + '/games/'); time.sleep(1)
     assert '이어서 하기 · 보통' in js("return document.getElementById('sudoku-status').textContent")
     assert js("return document.getElementById('sudoku-play').textContent") == '이어서'
+    assert js("return [...document.querySelectorAll('.game.ybox')].map(e => e.id)") == ['game-sudoku']      # 하던 게임 하나만 굵은 테두리
     d.get(BASE + '/'); time.sleep(1.5)
     body = js("return document.getElementById('games-body').textContent")
     assert '스도쿠' in body and '이어서' in body and '실수 1' in body, body

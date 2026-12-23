@@ -295,7 +295,7 @@
         const note = !wait ? `청구서 ${got}장` : got ? `청구서 ${got}장 · ${wait}장은 아직 안 옴` : '아직 청구서 알림이 안 왔어요';
         const extra = [d.unset ? `결제일을 안 정한 카드 ${d.unset}장은 빠져 있어요` : '',
                        d.loose ? `카드 이름이 안 맞는 청구서 알림 ${d.loose}건 · 카드 설정의 '결제 알림 속 카드 이름'을 확인해 주세요` : ''].filter(Boolean);
-        return `<section class="bills" aria-label="다음에 빠질 카드값"><div class="bh"><b>다음에 빠질 카드값</b><small>${when}</small></div>${rows}
+        return `<section class="bills ybox" aria-label="다음에 빠질 카드값"><div class="bh"><b>다음에 빠질 카드값</b><small>${when}</small></div>${rows}
             <div class="bt"><span>${note}</span><b>${sumText(list)}</b></div>
             ${extra.map(t => `<div class="bc" style="margin-left:0">${t}</div>`).join('')}</section>`;
     }
@@ -598,7 +598,7 @@
                         : p.below_min ? `<small class="dim">${short(p.below_min)}원 미만이라 할인 없음</small>` : ''}</span></div>`).join('')}
                 ${c.payments.length > 3 ? '<p class="note">나머지는 아래 \'결제\' 목록에 있어요</p>' : ''}</div>`);
         }
-        parts.push(`<div class="box"><h3>${+s.month.slice(5)}월 실적 <span>${md(s.start)} ~ ${md(s.end)}${s.days_left != null ? ` · 남은 ${s.days_left}일` : ''}</span></h3>
+        parts.push(`<div class="box ybox"><h3>${+s.month.slice(5)}월 실적 <span>${md(s.start)} ~ ${md(s.end)}${s.days_left != null ? ` · 남은 ${s.days_left}일` : ''}</span></h3>
             <div class="big">${won(s.perf)}<small> 원 실적</small></div>
             ${s.manual ? '' : `<div class="note">쓴 금액 ${won(s.used)}원${s.excluded ? ` − 실적 제외 ${won(s.excluded)}원` : ''} · ${s.count}건</div>`}
             ${s.goals.length ? amountBar(s) + amountState(c, true) : ''}

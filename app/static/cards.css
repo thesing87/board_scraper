@@ -1,4 +1,4 @@
-/* 카드 실적. 색·글꼴은 YeYe홈·가계부·메모와 맞춤: 흰 상자, 검정 버튼, 노랑 막대, 채운 것은 초록 */
+/* 카드 실적. 색·글꼴은 YeYe홈·가계부·메모와 맞춤: 흰 상자, 검정 버튼, 검정 막대, 채운 것은 초록. 노란 머리·굵은 테두리는 yellow.css */
 :root {
     --bg: #F4F5F7; --surface: #FFFFFF; --border: #E5E7EB; --divider: #F1F2F4; --soft: #F3F4F6;
     --text: #111827; --muted: #525A66; --faint: #69717E; --bad: #DC2626;
@@ -29,31 +29,41 @@ a { color: var(--blue); }
 .msg:empty { display: none; }
 .msg.ok { color: var(--green); }
 .none { color: var(--faint); font-size: 13px; text-align: center; padding: 22px 0; }
-.box { margin-bottom: 10px; padding: 12px 13px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
-.box h3 { margin: 0 0 6px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.box { margin-bottom: 12px; padding: 13px 14px; border-radius: 18px; background: var(--surface); border: 1px solid var(--border); }
+.box h3 { margin: 0 0 6px; font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
 .box h3 span { margin-left: auto; font-size: 11.5px; font-weight: 400; color: var(--muted); }
 .auth { max-width: 380px; margin: 40px auto; }
 .auth form { display: flex; flex-direction: column; gap: 8px; }
 
 /* 제목 줄 */
 .top { display: flex; align-items: center; gap: 8px; padding: 4px 2px 10px; }
-.top > b { font-size: 18px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.top .me { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--brand-soft); font-size: 12px; font-weight: 700; vertical-align: 2px; }
+/* 노란 머리: 목록은 제목 줄과 첫 상자 중간까지, 카드 하나를 열면 이름 줄까지 */
+#list-view { --pt: 12px; --band-h: 118px; }
+#detail-view { --pt: 12px; --band-h: 92px; }
+:is(#list-view, #detail-view) .top { color: var(--band-ink); }
+:is(#list-view, #detail-view) .top .back, .top .ibtn { border: 0; background: none; }
+#list-top { gap: 4px; }
+.top > b { font-size: 21px; font-weight: 900; letter-spacing: -.03em; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top .me { display: inline-block; margin-left: 2px; padding: 1px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--text); font-size: 12px; font-weight: 700; letter-spacing: 0; vertical-align: 2px; }
 .top .back { width: 36px; padding: 0; font-size: 18px; flex: 0 0 auto; }
 .month { display: inline-flex; align-items: center; gap: 2px; font-size: 13.5px; font-weight: 700; white-space: nowrap; }
-.mbtn { width: 30px; height: 30px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 18px; }
+.mbtn { width: 28px; height: 30px; padding: 0; border: 0; background: none; color: inherit; font-size: 18px; }
 .mbtn:disabled { visibility: hidden; }
 .ibtn { width: 34px; height: 34px; padding: 0; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-.ibtn svg { width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ibtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* 합계 줄 */
 .sum { display: flex; gap: 8px; margin-bottom: 10px; }
-.sum div { flex: 1; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.sum div { flex: 1; padding: 11px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); }
 .sum small { display: block; font-size: 11px; color: var(--muted); }
-.sum b { font-size: 15.5px; font-variant-numeric: tabular-nums; }
+.sum b { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+/* 카드값 상자가 없는 달·처음에는 합계가 가장 먼저 볼 하나 */
+#bills:not(:has(.bills)) + .sum:not(:empty) { gap: 0; margin: 0 4px 14px 0; border: 2.5px solid var(--edge); border-radius: 18px; background: var(--surface); box-shadow: var(--drop); }
+html.theme-dark #bills:not(:has(.bills)) + .sum:not(:empty) { margin-right: 0; }
+#bills:not(:has(.bills)) + .sum div { border: 0; background: none; }
 
 /* 카드 한 장 */
-.cc { display: block; width: 100%; height: auto; margin-bottom: 10px; padding: 0; text-align: left; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; }
+.cc { display: block; width: 100%; height: auto; margin-bottom: 12px; padding: 0; text-align: left; border-radius: 18px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; }
 .cc-head { display: flex; align-items: center; gap: 10px; padding: 11px 12px 4px; }
 .chip-ic { flex: 0 0 auto; width: 34px; height: 24px; border-radius: 5px; position: relative; }
 .chip-ic::after { content: ''; position: absolute; left: 5px; top: 8px; width: 9px; height: 7px; border-radius: 2px; background: rgba(255,255,255,.75); }
@@ -78,8 +88,8 @@ a { color: var(--blue); }
 .set-goal { font-size: 12px; color: var(--muted); padding: 4px 0 2px; }
 
 /* 금액별 실적 막대: 구간 눈금 */
-.bar { position: relative; height: 10px; margin: 20px 0 7px; border-radius: 999px; background: var(--soft); }
-.bar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--pop); }
+.bar { position: relative; height: 10px; margin: 20px 0 7px; border-radius: 999px; background: var(--track); }
+.bar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--fill); }
 .bar > i.done { background: var(--green-line); }
 .bar .tick { position: absolute; top: -17px; transform: translateX(-50%); font-size: 10px; color: var(--muted); white-space: nowrap; }
 .bar .tick.end { transform: translateX(-100%); }
@@ -102,8 +112,8 @@ a { color: var(--blue); }
 .bf .t b { display: block; font-weight: 600; }
 .bf .t small { display: block; font-size: 10.5px; color: var(--muted); }
 .bf.faded { opacity: .55; }
-.mini { height: 5px; margin-top: 4px; border-radius: 999px; background: var(--soft); position: relative; overflow: hidden; }
-.mini i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--pop); border-radius: 999px; }
+.mini { height: 5px; margin-top: 4px; border-radius: 999px; background: var(--track); position: relative; overflow: hidden; }
+.mini i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--fill); border-radius: 999px; }
 .mini i.done { background: var(--green-line); }
 .mini i.lim { background: #85B7EB; }
 /* 이번 달 할인: 합계와 혜택마다 받은 할인 막대 */
@@ -129,8 +139,8 @@ a { color: var(--blue); }
 .disc-box .dh .tag { font-weight: 400; }
 
 /* 상세 */
-.big { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.big small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.big { font-size: 33px; font-weight: 900; letter-spacing: -.045em; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.big small { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
 .pay { display: flex; align-items: center; gap: 8px; width: 100%; height: auto; padding: 8px 0; border: 0; border-top: 1px solid var(--divider); border-radius: 0; background: none; text-align: left; font-size: 12.5px; }
 .pay .d { width: 40px; flex: 0 0 auto; font-size: 11px; color: var(--muted); line-height: 1.3; }
 .pay .m { flex: 1; min-width: 0; }
@@ -175,8 +185,9 @@ a { color: var(--blue); }
 }
 
 /* 안 붙은 결제 · 목록 아래 안내 */
-.loose-note { margin: 2px 4px 10px; font-size: 12px; color: var(--muted); }
-.loose-note button { height: auto; padding: 0; border: 0; background: none; color: var(--blue); text-decoration: underline; font-size: 12px; }
+/* 카드에 안 붙은 결제: 할 일이라 분홍 (가계부의 확인할 결제와 같은 색) */
+.loose-note { margin: 0 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--todo); color: var(--todo-ink); font-size: 14px; font-weight: 800; }
+.loose-note button { height: auto; padding: 0; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; font-size: 14px; }
 
 /* 카드 순서 바꾸기 */
 .oc { margin-bottom: 8px; padding: 2px 0 10px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); font-size: 14px; }
@@ -295,9 +306,9 @@ div.li > .li-b small { display: inline; margin: 0 0 0 6px; }
 
 /* 통장별 카드값 (맨 위 상자, card_bills.py): 통장마다 합계와 그 아래 카드별 결제일·금액 한 줄 */
 label.lbl { display: block; }
-.bills { margin-bottom: 10px; padding: 12px 13px; border-radius: 14px; background: var(--surface); border: 2px solid var(--blue); }
+.bills { margin-bottom: 14px; padding: 13px 14px; }   /* 굵은 테두리는 .ybox */
 .bills .bh { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
-.bills .bh b { font-size: 14.5px; }
+.bills .bh b { font-size: 16px; font-weight: 800; }
 .bills .bh small { font-size: 11.5px; color: var(--muted); }
 .bills .bk { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13.5px; }
 .bills .bk .dot { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
@@ -307,7 +318,7 @@ label.lbl { display: block; }
 .bills .bc .tag { margin-left: 3px; }
 .bills .bt { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider); font-size: 12.5px; }
 .bills .bt span { color: var(--muted); }
-.bills .bt b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.bills .bt b { font-size: 17px; font-weight: 900; font-variant-numeric: tabular-nums; }
 .bills-hint { display: block; width: 100%; height: auto; margin-bottom: 10px; padding: 9px 12px; text-align: left; border: 1px dashed var(--border); border-radius: 12px; background: none; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .pay-line { margin: 4px 12px 0; font-size: 11.5px; color: var(--muted); }
 .pay-line b { color: var(--text); font-weight: 700; }

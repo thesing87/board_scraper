@@ -10,6 +10,9 @@ a { color: inherit; text-decoration: none; }
 .in-app .site-top { display: none !important; }
 
 .games { max-width: 1120px; margin: 0 auto; padding: 20px 24px 40px; display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 18px; }
+/* 노란 머리 (yellow.css): 첫 그림 뒤로. 하던 게임 하나에는 굵은 테두리 (.ybox, games.js가 붙임) */
+#games-band { --pt: 0px; --band-h: 118px; }
+.game.ybox, .game.ybox:hover { background: #2A2036; box-shadow: var(--drop); }
 /* 카드: 게임 그림이 통째로 깔리고 (그림체는 게임마다 그대로), 아래 어두운 곳에 글과 단추. 그림 위라서 어두운 화면에서도 색이 같음 */
 .game { position: relative; display: flex; align-items: flex-end; gap: 12px; min-height: 226px; padding: 76px 16px 16px; border-radius: 20px; overflow: hidden; background: #2A2036; color: #FFF; box-shadow: 0 8px 22px -8px rgba(20,16,40,.45); transition: transform .15s, box-shadow .15s; }
 .game:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -10px rgba(20,16,40,.55); }
@@ -23,7 +26,7 @@ a { color: inherit; text-decoration: none; }
 .game-status { font-size: 14px; font-weight: 700; color: #FFE08A; }
 .game-records { font-size: 12.5px; color: #E6DDF0; }
 .game-records:empty { display: none; }
-.game-play { height: 42px; padding: 0 22px; border-radius: 999px; background: #FFD257; color: #3A2100; font-size: 15px; font-weight: 800; display: inline-flex; align-items: center; white-space: nowrap; box-shadow: 0 3px 0 #B97A12; }
+.game-play { height: 42px; padding: 0 22px; border-radius: 999px; background: #FFD43B; color: #111111; font-size: 15px; font-weight: 800; display: inline-flex; align-items: center; white-space: nowrap; box-shadow: 0 3px 0 #B97A12; }
 .game:active .game-play { transform: translateY(2px); box-shadow: 0 1px 0 #B97A12; }
 @media (max-width: 820px) {
     .games { padding: 14px 14px 28px; grid-template-columns: minmax(0, 1fr); gap: 14px; }

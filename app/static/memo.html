@@ -46,7 +46,7 @@
 
         <div id="app" hidden>
             <!-- 메모 목록: 거르기 · 고정 → 새 메모·알림 예정 → 그 밖 · 왼쪽으로 밀면 고정·끝냄·지우기 -->
-            <div id="list-view">
+            <div class="yband" id="list-view">
                 <div class="ttl"><b>메모</b><button type="button" class="ibtn" id="search-btn" aria-label="찾기"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></button></div>
                 <div class="search" id="search-box" hidden><input id="search" type="search" placeholder="메모·항목에서 찾기" maxlength="40"><button type="button" class="small" id="search-x">닫기</button></div>
                 <div class="filters" id="filters"></div>
@@ -56,7 +56,7 @@
             </div>
 
             <!-- 지난 메모: 끝냈거나 울린 한 번짜리 메모 (보관 일수가 지나면 저절로 지움) -->
-            <div id="past-view" hidden>
+            <div class="yband" id="past-view" hidden>
                 <div class="ttl"><b>지난 메모</b></div>
                 <p class="hint" id="past-hint"></p>
                 <div id="past"></div>
