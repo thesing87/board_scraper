@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>까치네 과일청 새 그림 시안</title>
+<meta name="claude:search" content="과일 합치기 게임 '까치네 과일청'의 그림을 새로 그린 시안. 실제 게임처럼 까치가 물어 온 과일을 유리병에 떨어뜨려 합쳐 볼 수 있고, 봄·여름·가을·겨울과 낮밤을 바꾸거나 지금 모습과 나란히 견주어 볼 수 있어요. 한옥 마당 풍경과 말랑한 3D 과일, 수박 게임과 비슷한 합치기 퍼즐.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root { --font: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; --muted: #4a6488; --text: #14305c; }
+/*CSS*/
+/* ───────── 시안에만 있는 것 ───────── */
+#mock { position: fixed; left: 0; right: 0; top: 0; z-index: 50; height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: #3a1d12; color: #fff3dc; }
+#mock select, #mock button { height: 36px; min-width: 0; padding: 0 12px; border: 1.5px solid #cf9a5b; border-radius: 10px; background: #5a3020; color: #fff3dc; font: 600 15px/1.2 var(--font); cursor: pointer; white-space: nowrap; }
+#mock select { font-size: 16px; padding: 0 6px; }
+#cmp { margin-left: auto; }
+#mock :is(select, button):focus-visible { outline: 3px solid #ffd83d; outline-offset: 2px; }
+.stage { top: 48px; }
+#seen { position: fixed; inset: 48px 0 0; z-index: 49; display: none; overflow-y: auto; padding: 18px 14px 28px; background: #4a2617; color: #fff3dc; font: 400 16px/1.5 var(--font); word-break: keep-all; }
+#seen.on { display: block; }
+#seen section { max-width: 860px; margin: 0 auto 26px; }
+#seen h2 { margin: 0 0 8px; font-size: 22px; font-weight: 800; }
+#seen .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+#seen figure { margin: 0; }
+#seen img { display: block; width: 100%; border-radius: 12px; }
+#seen figcaption { padding: 6px 0 0; text-align: center; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="mock">
+    <select id="season" aria-label="철 고르기"><option value="spring">봄</option><option value="summer">여름</option><option value="autumn">가을</option><option value="winter">겨울</option></select>
+    <button type="button" id="day">밤으로</button>
+    <button type="button" id="cmp" aria-expanded="false">지금과 견주기</button>
+</div>
+<div id="app">
+    <header id="site-top" hidden></header>
+    <!--STAGE-->
+</div>
+<div id="seen" aria-label="지금 모습과 새 모습"></div>
+<script>
+/*PICS*/
+/*PAIRS*/
+</script>
+<script>
+/*SIM*/
+</script>
+<script>
+/*ATLAS*/
+</script>
+<script>
+/*ART*/
+</script>
+<script>
+/*DRAW*/
+</script>
+<script>
+/*MOCK*/
+</script>
+<script>
+/*UI*/
+</script>
+<script>
+/*BAR*/
+</script>
+</body>
+</html>

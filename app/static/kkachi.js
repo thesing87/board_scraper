@@ -149,7 +149,7 @@ function giveUp(r) {
 }
 
 /* ───────── 화면 맞추기 ───────── 까치가 날 자리(위)와 바닥 두께까지 셈해 병이 들어갈 자리를 정함 */
-const HEAD = 158, WING = 190, FOOT = 22;     // WING: 큰 과일을 물고 날개를 폈을 때까지. 위에 점수 줄이 있는 세로 화면은 날개가 그쪽으로 조금 나가도 되어 HEAD
+const HEAD = 158, WING = 212, FOOT = 22;     // WING: 큰 과일을 물고 날개를 폈을 때까지. 위에 점수 줄이 있는 세로 화면은 날개가 그쪽으로 조금 나가도 되어 HEAD
 const wideNow = () => view.w > view.h * 1.15;
 const roof = () => $('site-top').offsetHeight;     // 위쪽 바 (하는 동안과 앱에서는 0)
 function fit(x, y, w, h, head, low) {     // 이 네모 안에 병을 놓음. low면 아래에 붙임
@@ -285,11 +285,8 @@ function fresh() {
     shown = G.score;
     aim = bird.x = Math.min(W - 60, Math.max(60, bird.x));
 }
-/* 손으로 그린 제목: '일'의 ㅇ은 귤, '청'의 ㅇ은 자른 수박. 세로 화면은 한 줄, 넓은 화면은 두 줄 */
-function logo() {
-    const one = !wideNow(), a = one ? '' : 'translate(34 0) scale(.78)', b = one ? 'translate(354 0)' : 'translate(0 92)';
-    return $('logo').innerHTML.replace('BOX', one ? '-14 -13 676 128' : '-8 -10 324 206').replace('AAA', a).replaceAll('BBB', b);
-}
+/* 그림 제목: 세로 화면은 한 줄, 넓은 화면은 까치가 앉은 두 줄 */
+const logo = () => wideNow() ? '<img class="two-line" src="/kkachi/logo2.webp?v=' + ART_V + '" width="485" height="437" alt="까치네 과일청">' : '<img src="/kkachi/logo1.webp?v=' + ART_V + '" width="750" height="138" alt="까치네 과일청">';
 const url = v => v.toDataURL('image/png');
 const jars = {};             // 선반에 놓인 병 그림
 const jarOf = list => jars[JSON.stringify(list)] ||= url(jarPic(list, 92));

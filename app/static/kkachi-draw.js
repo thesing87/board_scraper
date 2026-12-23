@@ -19,15 +19,15 @@ const SEASON = ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'sum
 const SNOW = SEASON === 'winter';
 const mix = (a, b, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
 /* ink: 떠다니는 꽃잎·잎의 색 (밤에는 남색을 섞음), sky: 풍경 그림이 오기 전에 깔아 둘 하늘 */
-const DAY = { ink: v => v, sky: ['#5db4ea', '#e6f3fa'], glass: ['rgba(247,252,255,.7)', 'rgba(226,242,250,.78)'], tint: '#a9dcf2', guide: 'rgba(20,48,92,.5)', shade: 'rgba(70,35,10,.34)' };
-const NIGHT = { ink: v => mix(v, '#1c2a5c', .46), sky: ['#0b1433', '#33508c'], glass: ['rgba(44,64,122,.5)', 'rgba(30,42,88,.4)'], tint: '#7fa9e6', guide: 'rgba(214,228,255,.6)', shade: 'rgba(5,6,20,.55)' };
+const DAY = { ink: v => v, sky: ['#5db4ea', '#e6f3fa'], glass: ['rgba(238,248,255,.34)', 'rgba(226,240,250,.5)'], rim: 'rgba(104,150,182,.34)', edge: 'rgba(62,104,138,.5)', guide: 'rgba(20,48,92,.6)', shade: 'rgba(40,18,6,.5)' };
+const NIGHT = { ink: v => mix(v, '#1c2a5c', .46), sky: ['#0b1433', '#33508c'], glass: ['rgba(52,72,132,.3)', 'rgba(30,42,88,.42)'], rim: 'rgba(120,160,220,.22)', edge: 'rgba(10,18,52,.5)', guide: 'rgba(226,236,255,.75)', shade: 'rgba(3,4,14,.62)' };
 const hues = () => dark ? NIGHT : DAY;
 
 /* ───────── 풍경 ───────── 철·낮밤·가로세로마다 한 장. 쓸 것만 받고, 늦게 오면 하늘색을 깔아 두었다가 바꿈 */
 const picture = k => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = `/kkachi/${k}.webp?v=${ART_V}`; });
 const scenes = {};
 function scenery() {
-    const wide = view.w > view.h * .9, k = SEASON + (wide ? '-w' : '') + (dark ? '-night' : ''), s = scenes[k] ||= { line: wide ? .895 : .872 };     // line: 그림에서 평상의 뒤쪽 끝이 있는 높이
+    const wide = view.w > view.h * .9, k = SEASON + (wide ? '-w' : '') + (dark ? '-night' : ''), s = scenes[k] ||= { line: wide ? .835 : .81 };     // line: 그림에서 병 바닥이 닿을 높이
     s.wait ||= picture(k).then(i => { s.im = i; repaint(); }, () => { s.wait = null; });     // repaint는 kkachi.js
     return s;
 }
@@ -55,35 +55,24 @@ function scene(at) {
 const BOWL = `M0 -2V${H - CORNER}A${CORNER} ${CORNER} 0 0 0 ${CORNER} ${H}H${W - CORNER}A${CORNER} ${CORNER} 0 0 0 ${W} ${H - CORNER}V-2`;
 const SHELL = `M-9 -2V${H - CORNER}A${CORNER + 9} ${CORNER + 15} 0 0 0 ${CORNER} ${H + 15}H${W - CORNER}A${CORNER + 9} ${CORNER + 15} 0 0 0 ${W + 9} ${H - CORNER}V-2`;
 const bowl = new Path2D(BOWL + 'Z'), shell = new Path2D(SHELL + 'Z'), rind = new Path2D(SHELL + 'Z' + BOWL + 'Z');
-const lip = (c, a, b, color, wide, cap = 'butt') => { c.beginPath(); c.ellipse(W / 2, -3, W / 2 + 11, 11, 0, a, b); c.strokeStyle = color; c.lineWidth = wide; c.lineCap = cap; c.stroke(); };
 function jarBack(c, T = hues()) {
     const g = c.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, T.glass[0]); g.addColorStop(1, T.glass[1]);
     c.fillStyle = g;
     c.fill(bowl);
-    oval(c, W / 2, -3, W / 2 + 9, 10, T.glass[0]);
-    lip(c, Math.PI, TAU, T.tint, 8); lip(c, Math.PI, TAU, 'rgba(255,255,255,.75)', 4);
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(SHEET, ...JAR_BACK, -24, -30, W + 48, 40);
 }
-function jarFront(c, T = hues()) {
-    c.globalAlpha = .62; c.fillStyle = T.tint; c.fill(rind, 'evenodd'); c.globalAlpha = 1;
-    c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 3; c.stroke(shell);
-    c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 1.6; c.stroke(new Path2D(BOWL));
-    line(c, `M17 58V${H - 150}`, 'rgba(255,255,255,.5)', 11); line(c, `M17 ${H - 118}V${H - 96}`, 'rgba(255,255,255,.5)', 11); line(c, `M36 74V${H - 250}`, 'rgba(255,255,255,.26)', 5);
-    line(c, `M${W - 14} 120V${H - 70}`, 'rgba(255,255,255,.3)', 6);
-    line(c, `M${CORNER + 16} ${H + 7}H${W - CORNER - 40}`, 'rgba(255,255,255,.6)', 4);
-    lip(c, 0, Math.PI, T.tint, 11); lip(c, 0, Math.PI, 'rgba(255,255,255,.82)', 6); lip(c, .1 * Math.PI, .42 * Math.PI, 'rgba(255,255,255,.55)', 3, 'round');
+function jarFront(c, T = hues()) {     // 받은 그림은 유리의 빛뿐이라, 밝은 풍경에서도 보이게 옅은 색과 테를 먼저 깖
+    c.fillStyle = T.rim; c.fill(rind, 'evenodd');
+    c.strokeStyle = T.edge; c.lineWidth = 1.6; c.stroke(shell);
+    c.imageSmoothingQuality = 'high';
+    c.globalAlpha = .84; c.drawImage(SHEET, ...JAR, -24, -30, W + 48, H + 56); c.globalAlpha = 1;
 }
-/* 뚜껑. (0, 0)이 병 테두리 가운데 */
+/* 천 뚜껑. (0, 0)이 병 테두리 가운데 */
 function lid(c) {
-    const w = W / 2 + 20;
-    c.save();
-    c.beginPath(); c.roundRect(-w, -64, w * 2, 70, [30, 30, 8, 8]); c.clip();
-    c.fillStyle = '#d5362a'; c.fillRect(-w, -64, w * 2, 80);
-    c.fillStyle = '#ee5443'; c.fillRect(-w, -64, w * 2, 20);
-    for (let x = -w; x < w; x += 20) { c.fillStyle = '#b82519'; c.fillRect(x, -38, 6, 50); c.fillStyle = '#e8503f'; c.fillRect(x + 9, -38, 4, 50); }
-    c.fillStyle = 'rgba(90,0,20,.25)'; c.fillRect(w * .5, -64, w, 80); c.fillRect(-w, -4, w * 2, 20);
-    c.restore();
-    line(c, `M${-w + 34} -54H${-w * .2}`, 'rgba(255,255,255,.75)', 8);
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(SHEET, ...LID, -W / 2 - 28, -142, W + 56, 206);
 }
 
 /* ── 구워 둔 그림 ── 화면 배율(baked)에 맞게 처음 한 번만 그려 두고 다음부터는 찍기만 함 (휴대폰에서 끊기지 않게).
@@ -104,9 +93,9 @@ function stamp(c, key, x, y, w, h, size, fn, mx = 0, my = 0) {     // c가 없�
     if (c) c.drawImage(v, x + mx, y + my, w, h);
 }
 function mask(c, l, mood, shut, gx = 0, gy = 0) {     // 얼굴. (gx, gy)는 눈동자가 보는 쪽
-    const { ex, ey, er } = FACE[l], x = ex + er * 2.7 + 5, top = ey - er * 2.7 - 4, low = ey + er * 1.5 + 5 + er * 2.2 + 4, size = FRUIT[l].r / 100, wide = wideEyed(mood);
+    const { ex, ey, er } = FACE[l], x = ex + er * 3 + 5, top = ey - er * 2.7 - 4, low = ey + er * 1.5 + 5 + er * 2.2 + 4, size = FRUIT[l].r / 100, wide = wideEyed(mood);
     stamp(c, `face ${l} ${mood} ${shut}`, -x, top, x * 2, low - top, size, q => face(q, l, mood, shut));
-    if (seeing(mood, shut)) for (const s of [-1, 1]) stamp(c, `eye ${l} ${wide}`, -er, -er * 1.2, er * 2, er * 2.4, size, q => pupil(q, er, wide), s * ex + gx * er * .35, ey + gy * er * .4);
+    if (seeing(mood, shut)) for (const s of [-1, 1]) stamp(c, `eye ${l} ${wide}`, -er * 1.25, -er * 1.5, er * 2.5, er * 3, size, q => pupil(q, er, wide, FACE[l].w), s * ex + gx * er * .35, ey + gy * er * .4);
 }
 const MOODS = [['', false], ['', true], ['joy', false], ['sleep', false], ['fall', false], ['worry', false]];
 
@@ -140,7 +129,7 @@ function bakeAll(s) {
 }
 /* 다 담은 병 한 개 (결과·선반). list: [종류, x, y, 각도]. 넘친 병은 뚜껑이 비스듬히 얹힘 */
 function jarPic(list, wide, label = '') {
-    const v = document.createElement('canvas'), k = wide * 2 / (W + 60), most = Math.min(0, ...list.map(([l, , y]) => y - FRUIT[l].r)), room = 78 - most;
+    const v = document.createElement('canvas'), k = wide * 2 / (W + 60), most = Math.min(0, ...list.map(([l, , y]) => y - FRUIT[l].r)), room = 146 - most;
     v.width = wide * 2;
     v.height = Math.round((H + 24 + room) * k);
     const c = v.getContext('2d');
@@ -151,15 +140,15 @@ function jarPic(list, wide, label = '') {
     c.save(); c.clip(bowl); const g = c.createLinearGradient(0, H * .18, 0, H); g.addColorStop(0, 'rgba(255,190,60,.12)'); g.addColorStop(.03, 'rgba(255,184,50,.3)'); g.addColorStop(1, 'rgba(240,140,20,.42)'); c.fillStyle = g; c.fillRect(0, H * .18, W, H); c.restore();
     jarFront(c, DAY);
     c.save();
-    c.translate(W / 2, Math.min(0, most + 6) - 2);
-    if (most < -6) c.rotate(-.07);
+    c.translate(W / 2, Math.min(0, most + 26) - 2);
+    if (most < -26) c.rotate(-.07);
     lid(c);
     c.restore();
     if (label) {
         c.save(); c.translate(W / 2, H * .66); c.rotate(-.02);
         c.fillStyle = 'rgba(40,20,10,.25)'; c.beginPath(); c.roundRect(-126, -54, 260, 122, 12); c.fill();
-        c.fillStyle = '#fff'; c.beginPath(); c.roundRect(-130, -60, 260, 122, 12); c.fill();
-        c.strokeStyle = '#d5362a'; c.lineWidth = 4; c.beginPath(); c.roundRect(-121, -51, 242, 104, 7); c.stroke();
+        c.fillStyle = '#fff6e2'; c.beginPath(); c.roundRect(-130, -60, 260, 122, 12); c.fill();
+        c.strokeStyle = '#c8362b'; c.lineWidth = 3; c.setLineDash([9, 6]); c.beginPath(); c.roundRect(-121, -51, 242, 104, 7); c.stroke(); c.setLineDash([]);
         c.textAlign = 'center'; c.fillStyle = '#14305c'; c.font = `900 54px ${FONT}`; c.fillText(label[0], 0, 6, 226); c.fillStyle = '#4d6788'; c.font = `600 21px ${FONT}`; c.fillText(label[1], 0, 40, 226);
         c.restore();
     }
@@ -203,19 +192,17 @@ function word(c, p) {
 let air = [], airWas = null;
 const FLY = SEASON === 'summer';
 /* k: 네 가지 가운데 몇 번째 */
-const speck = (c, k) => stamp(c, `speck ${k} ${dark}`, ...(FLY && !dark ? [-22, -20, 44, 40, 1] : [-12, -12, 24, 24, .8]), q => {
-    const T = hues();
-    if (SNOW) oval(q, 0, 0, 10, 10, dark ? 'rgba(214,226,255,.75)' : '#fff');
-    else if (SEASON === 'spring') { q.translate(0, 6); fill(q, PETAL, T.ink(k & 1 ? '#ffd3e2' : '#ffbfd5')); }
-    else if (SEASON === 'autumn') { if (k === 3) ginkgo(q, 0, 0, 10, 0, T); else maple(q, 0, 0, 10, 0, T.ink(LEAVES[k])); }
+const speck = (c, k) => stamp(c, `speck ${k} ${dark}`, ...(FLY && !dark ? [-24, -24, 48, 48, 1] : [-13, -13, 26, 26, 1]), q => {
+    if (SNOW) { if (k === 3) bit(q, BITS.winter, 12, false); else glow(q, 0, 0, 11, dark ? 'rgba(226,236,255,.95)' : '#fff'); }
+    else if (!FLY) bit(q, BITS[SEASON][k], 12, dark);
     else if (dark) { glow(q, 0, 0, 12, 'rgba(226,255,130,.95)', 'rgba(190,255,90,0)'); oval(q, 0, 0, 2.6, 2.6, '#fbffd8'); }
-    else dragonfly(q, T);
+    else { q.rotate(Math.PI / 2); bit(q, BITS.summer, 22, false); }     // 위를 보는 그림이라 오른쪽을 보게 돌림
 });
 function drift(c, w, h, dt) {
     if (calm.matches) return;
     if (airWas !== dark) {     // 낮밤이 바뀌면 새로 (여름은 낮과 밤에 나오는 것이 다름)
         airWas = dark;
-        air = Array.from({ length: SNOW ? 34 : FLY ? dark ? 16 : 3 : SEASON === 'spring' ? 20 : 12 }, (_, i) => ({ x: Math.random(), y: Math.random() * (FLY && !dark ? .3 : 1), r: SNOW ? .8 + Math.random() * 1.9 : FLY ? 1 : 5 + Math.random() * 3, v: .03 + Math.random() * .05, p: Math.random() * 7, k: i % 4, at: 0, way: 1 }));
+        air = Array.from({ length: SNOW ? 34 : FLY ? dark ? 16 : 3 : SEASON === 'spring' ? 20 : 12 }, (_, i) => ({ x: Math.random(), y: Math.random() * (FLY && !dark ? .3 : 1), r: SNOW ? i % 4 === 3 ? 4 + Math.random() * 3 : 1.6 + Math.random() * 2.6 : FLY ? 1 : 7 + Math.random() * 5, v: .03 + Math.random() * .05, p: Math.random() * 7, k: i % 4, at: 0, way: 1 }));
     }
     for (const f of air) {
         c.save();
@@ -233,7 +220,7 @@ function drift(c, w, h, dt) {
             if (f.y > 1.03) { f.y = -.03; f.x = Math.random(); }
             c.translate((f.x + Math.sin(clockT * .7 + f.p) * (SNOW ? .02 : .045)) * w, f.y * h);
             if (!SNOW) { c.rotate(f.p + Math.sin(clockT * .8 + f.p) * 1.3); c.scale(f.r / 10 * (.3 + .7 * Math.abs(Math.sin(clockT * .9 + f.p))), f.r / 10); }     // 팔랑팔랑 뒤집히며
-            else c.scale(f.r / 10, f.r / 10);
+            else { if (f.k === 3) c.rotate(f.p + clockT * .3); c.scale(f.r / 10, f.r / 10); }
         }
         speck(c, f.k);
         c.restore();
@@ -244,9 +231,9 @@ function drift(c, w, h, dt) {
 const bird = { x: W / 2, dir: 1, beat: 0, mood: '', until: 0, open: 0, y: 0 };
 let aim = W / 2;             // 떨어뜨릴 자리
 let clockT = 0;              // 그림이 움직이는 시각
-const glass = (c, front) => stamp(c, `jar ${front} ${dark}`, -20, -24, W + 40, H + 44, 1, q => (front ? jarFront : jarBack)(q));
+const glass = (c, front) => stamp(c, `jar ${front} ${dark}`, -24, -30, W + 48, H + 56, 1, q => (front ? jarFront : jarBack)(q));
 /* 까치. 발끝이 (0, 0). i는 날개(위·가운데·아래) x 5 + 표정(보통·깜빡·기쁨·노래·놀람) */
-const SPAN = 128, magpie = (c, i) => stamp(c, `bird ${i}`, -SPAN * BIRD_FOOT, 3 - SPAN * BIRD_TALL, SPAN, SPAN * BIRD_TALL, 1, q => { q.imageSmoothingQuality = 'high'; q.drawImage(SHEET, ...BIRDS[i], -SPAN * BIRD_FOOT, 3 - SPAN * BIRD_TALL, SPAN, SPAN * BIRD_TALL); });
+const SPAN = 152, magpie = (c, i) => stamp(c, `bird ${i}`, -SPAN * BIRD_FOOT, 3 - SPAN * BIRD_DROP, SPAN, SPAN * BIRD_TALL, 1, q => { q.imageSmoothingQuality = 'high'; q.drawImage(SHEET, ...BIRDS[i], -SPAN * BIRD_FOOT, 3 - SPAN * BIRD_DROP, SPAN, SPAN * BIRD_TALL); });
 const feel = (mood, sec) => { bird.mood = mood; bird.until = clockT + sec; };
 function fly(c, dt) {
     const l = G.now, r = FRUIT[l].r, to = inside(aim, l), gap = to - bird.x;
