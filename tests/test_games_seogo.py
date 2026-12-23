@@ -180,7 +180,7 @@ for g, what in (('stage', 'STAGES'), ('hero', 'HERO'), ('skill', 'SKILL'), ('wea
 assert re.findall(r"^    (\w+): \{[^\n]*\n\s+n: '[^']+', shut: true", sim, re.M) == [k.split('.')[1] for k in games.LOCKS if k.startswith('weapon.')]
 
 # 9) 화면 파일과 잠금: 로그인 전에는 로그인 창으로, 사람을 지우면 기록도 함께 지워짐
-for path in ('/seogo.js', '/seogo-sim.js', '/seogo-art.js', '/seogo-art2.js', '/seogo-pen.js', '/seogo-draw.js', '/seogo.css'):
+for path in ('/seogo.js', '/seogo-sim.js', '/seogo-art.js', '/seogo-art2.js', '/seogo-pen.js', '/seogo-draw.js', '/seogo-music.js', '/seogo.css'):
     with urllib.request.urlopen(f'http://127.0.0.1:{port}{path}') as r:
         assert r.status == 200 and len(r.read()) > 500, path
 # 그림이 모두 열리고 오래 보관하게 줌 (스도쿠의 책상과 목록 카드도 여기서)

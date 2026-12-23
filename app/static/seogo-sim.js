@@ -218,7 +218,7 @@ function reset(bot = false, power = {}, { stage = 'lib', hero = 'lib', skill = '
         w: [], tl: {}, more: { atk: 0, hp: 0 }, power,                                 // 무기, 도구, 끝없는 강화, 금화로 키운 힘
         kills: 0, gold: 0, down: 0, dmg: {},                                           // 처치, 금화, 잠재운 보스 수, 무기마다 준 피해
         ev: 0, sp: 0, boss: null, uid: 0, odd: 0, dragon: null, cat: null,
-        shake: 0, wipe: 0, pulse: 0, combo: 0, comboT: 0, think: 0, clumsy: false,
+        shake: 0, wipe: 0, pulse: 0, think: 0, clumsy: false,
         stage, hero, skill, open, boxes: 0, beat: false,                               // 고른 것, 연 상자 수, 마지막 보스를 잠재웠는지
         scd: 0, dash: 0, dx: 1, dy: 0, freeze: 0, twin: 0, buff: 0, hop: 0,            // 재주를 다시 쓸 때까지, 구르는·멈춘·분신이 있는·공격이 두 배인·깡충 뛰는 시간
         next: 6, gust: 0, gdir: 1, dodged: -99, guarded: -99, luck: false, demo: 0,    // 스테이지의 다음 일, 눈보라와 그 쪽, 달토끼와 골무가 막은 시각, 금화 방망이, 보여 주기 판의 적 수
@@ -1200,7 +1200,6 @@ function moveCuts(dt) {
 
 /* ───────── 줍기·레벨 ───────── */
 function loot(dt) {
-    if (G.comboT > 0 && (G.comboT -= dt) <= 0) G.combo = 0;
     if (G.m.regen && G.hp < G.m.max) G.hp = Math.min(G.m.max, G.hp + G.m.regen * dt);
     for (let i = gems.a.length - 1; i >= 0; i--) {
         const g = gems.a[i], dx = G.x - g.x, dy = G.y - g.y, d = hyp(dx, dy);
@@ -1209,7 +1208,7 @@ function loot(dt) {
         const m = Math.min(d, g.p * dt);
         if (d > 1) { g.x += dx / d * m; g.y += dy / d * m; }
         if (d >= 16) continue;
-        if (g.coin) { G.gold += g.v * G.m.gold; if (G.tl.yeop) G.hp = Math.min(G.m.max, G.hp + .5 * G.tl.yeop); say.sound('coin'); } else { G.combo++; G.comboT = .6; say.sound('gem'); gain(g.v); }
+        if (g.coin) { G.gold += g.v * G.m.gold; if (G.tl.yeop) G.hp = Math.min(G.m.max, G.hp + .5 * G.tl.yeop); say.sound('coin'); } else { gain(g.v); say.sound('gem'); }
         gems.cut(i);
     }
     for (let i = items.length - 1; i >= 0; i--) {

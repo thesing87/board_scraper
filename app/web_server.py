@@ -235,6 +235,7 @@ STATIC_FILES = {
     '/seogo-art2.js': ('seogo-art2.js', 'application/javascript; charset=utf-8'),
     '/seogo-pen.js': ('seogo-pen.js', 'application/javascript; charset=utf-8'),
     '/seogo-draw.js': ('seogo-draw.js', 'application/javascript; charset=utf-8'),
+    '/seogo-music.js': ('seogo-music.js', 'application/javascript; charset=utf-8'),
     '/seogo.css': ('seogo.css', 'text/css; charset=utf-8'),
     '/games/kkachi/': ('kkachi.html', 'text/html; charset=utf-8'),
     '/kkachi.js': ('kkachi.js', 'application/javascript; charset=utf-8'),

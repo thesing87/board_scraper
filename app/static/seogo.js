@@ -11,7 +11,7 @@ const store = {
     },
 };
 
-/* ───────── 소리 (화면을 한 번 누른 뒤부터, 모두 합성음) ───────── */
+/* ───────── 소리 (화면을 한 번 누른 뒤부터, 모두 합성음. 배경음악은 seogo-music.js) ───────── */
 let AC = null, master = null, noise = null;     // 소리 장치, 전체 크기, 잡음 한 토막
 let muted = store.get('mute', false);
 const heard = {};                               // 소리마다 마지막으로 난 시각
@@ -25,6 +25,10 @@ function audio() {
         noise = AC.createBuffer(1, AC.sampleRate * .6, AC.sampleRate);
         const d = noise.getChannelData(0);
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        const low = AC.createGain();
+        low.gain.value = .5;     // 효과음보다 작게
+        low.connect(master);
+        MUSIC.open(AC, low, lite, '/seogo-music.js');
     } catch (e) { AC = null; }
 }
 /* 높이 f에서 to까지 d초 동안 나는 음 */
@@ -54,14 +58,14 @@ function hiss(d, f, v, to = f, at = 0) {
     s.start(t, Math.random() * .2, d + .03);
 }
 const key = m => 440 * 2 ** ((m - 69) / 12);     // 미디 번호 → 높이
-const tune = (notes, d, type, v, gap) => notes.forEach((m, i) => tone(key(m), d, type, v, undefined, i * gap));
+const tune = (notes, d, type, v, gap) => { const up = MUSIC.shift(G.stage); notes.forEach((m, i) => tone(key(m + up), d, type, v, undefined, i * gap)); };     // 라단조로 적은 음을 스테이지의 조로 옮김
 /* 같은 소리가 겹쳐 시끄럽지 않게 둔 사이 (초) */
-const GAP = { hit: .06, pop: .05, gem: .035, coin: .05, quill: .09, jet: .09, type: .12, plane: .15, slam: .07, hurt: .1, blot: .1, fire: .12, warn: .5, swish: .1, splash: .08, boom: .08, cat: .12, roar: .4, bell: .15 };
+const GAP = { hit: .06, pop: .05, coin: .05, quill: .09, jet: .09, type: .12, plane: .15, slam: .07, hurt: .1, blot: .1, fire: .12, warn: .5, swish: .1, splash: .08, boom: .08, cat: .12, roar: .4, bell: .15 };
 const SOUND = {
     hit() { tone(230, .045, 'square', .022, 130); },
     pop() { tone(300 + rnd(90), .1, 'triangle', .085, 95); },
-    gem() { const n = Math.min(G.combo, 14); tone(key(76 + [0, 2, 4, 7, 9][n % 5] + 12 * (n / 5 | 0)), .1, 'sine', .075); },
-    coin() { tone(key(88), .07, 'square', .028); tone(key(93), .16, 'square', .028, undefined, .06); },
+    gem() { climb.got = true; },     // 소리는 바가 찬 만큼 gems1이 냄
+    coin() { tune([88, 93], .11, 'square', .028, .06); },
     quill() { hiss(.07, 2600, .1, 4200); },
     jet() { hiss(.06, 1500, .05, 2600); },
     plane() { hiss(.2, 900, .12, 2600); },
@@ -80,12 +84,12 @@ const SOUND = {
     heal() { tune([72, 76, 79], .16, 'sine', .12, .06); },
     wipe() { hiss(.45, 700, .3, 4200); },
     level() { tune([69, 72, 76, 81], .22, 'triangle', .13, .07); },
-    pick() { tune([76, 83], .13, 'triangle', .13, .06); },
-    evolve() { tune([62, 69, 74, 78, 81, 86], .5, 'triangle', .14, .075); },
+    pick() { tune([77, 84], .13, 'triangle', .13, .06); },
+    evolve() { tune([65, 72, 77, 81, 84, 89], .5, 'triangle', .14, .075); },
     big() { tone(82, .5, 'sawtooth', .13, 60); hiss(.4, 200, .2, 90); },
     boss() { tune([50, 51, 44], .7, 'sawtooth', .13, .24); hiss(.9, 180, .25, 80); },
     win() { tune([74, 78, 81, 86], .3, 'triangle', .14, .09); },
-    bell() { tone(key(81), .7, 'sine', .1); tone(key(93), .45, 'sine', .04); },
+    bell() { tune([81], .7, 'sine', .1, 0); tune([93], .45, 'sine', .04, 0); },
     dawn() { tune([62, 66, 69, 74, 78, 81], 1.5, 'sine', .11, .17); },
     lose() { tune([69, 65, 62, 57], .5, 'triangle', .14, .19); },
 };
@@ -96,22 +100,30 @@ function sound(k) {
     heard[k] = now;
     SOUND[k]();
 }
-/* 배경 음악: 오르골처럼 화음을 하나씩 뜯음. 네 화음이 두 번 돌 때마다 다른 묶음으로 바뀌고, 새벽이 가까울수록 조금 빨라짐 */
-const CHORDS = [[[50, 57, 62, 65], [46, 53, 58, 62], [41, 53, 57, 60], [45, 52, 57, 61]], [[43, 55, 58, 62], [50, 57, 62, 65], [48, 55, 60, 64], [45, 52, 57, 61]]];
-const PLUCK = [1, 2, 3, 2, 1, 3, 2, 3];
-let beat = 0, note = 0;
+/* 배경음악(seogo-music.js): 판을 하는 동안 흐르고, 카드를 고르는 동안에는 작고 먹먹하게, 멈추거나 끝나면 잦아듦 */
 function music() {
     if (!AC || muted || AC.state !== 'running') return;
-    const gap = G.boss ? .17 : .27 - Math.min(.07, G.t / RUN * .07);
-    if (beat < AC.currentTime) beat = AC.currentTime + .05;
-    while (beat < AC.currentTime + .15) {
-        const c = CHORDS[(note >> 7) & 1][(note >> 4) & 3], i = note & 15, at = beat - AC.currentTime;
-        if (i % 8 === 0) tone(key(c[0] - 12), 1.1, 'triangle', .1, undefined, at);
-        if (![3, 7, 14].includes(i)) tone(key(c[PLUCK[i & 7]] + (i > 7 ? 12 : 0)), .5, 'sine', .045, undefined, at);
-        if (G.boss && i % 4 === 0) tone(62, .14, 'sine', .22, 40, at);
-        note++;
-        beat += gap;
-    }
+    const inRun = !G.bot && (G.mode === 'play' && page === 'play' || G.mode === 'level' && page === 'level');
+    if (inRun) MUSIC.play({ stage: G.stage, boss: !!G.boss, part: G.t < 100 ? 0 : G.t < 270 ? 1 : 2, hush: page === 'level' });
+    else { MUSIC.rest(); if (page === 'home') MUSIC.tune(); }
+}
+/* 조각 소리: 경험치바가 찬 만큼 높은 음. 바가 조금씩 차면 같은 음이 작게 이어지다 한 칸씩 오르고,
+   한꺼번에 많이 차면 사이 음을 빠르게 훑고 올라감. 레벨이 오르면 다시 낮은 음부터 */
+const climb = { step: -1, lv: 0, stage: '', got: false, at: 0, notes: [] };
+function gems1() {
+    if (!AC || muted || G.mode !== 'play' || G.bot) return;
+    if (climb.lv !== G.lv || climb.stage !== G.stage) Object.assign(climb, { step: -1, lv: G.lv, stage: G.stage, notes: MUSIC.scale(G.stage) });
+    const top = climb.notes.length - 1, goal = Math.min(top, Math.floor(G.xp / G.need * (top + 1))), now = AC.currentTime;
+    if (!climb.got && climb.step >= goal || now - climb.at < .045) return;
+    if (climb.step < 0 && !climb.got) return;     // 새 레벨에서는 처음 하나를 주운 때부터
+    const up = goal > climb.step;
+    if (up) climb.step = climb.step < 0 ? goal : climb.step + Math.ceil((goal - climb.step) / 3);
+    else if (now - climb.at < .07) return;
+    climb.got = false;
+    climb.at = now;
+    const f = key(climb.notes[climb.step]);
+    tone(f, .15, 'sine', up ? .12 : .07);
+    tone(f * 2, .08, 'sine', up ? .03 : .014);
 }
 
 /* ───────── 계정에 저장 ───────── */
@@ -464,6 +476,8 @@ function enter() {
     audio();
     fresh();
     was.slots = '';
+    climb.lv = -1;
+    MUSIC.begin();
     keptAt = G.t;
     moved = 0;
     fight();
@@ -874,6 +888,7 @@ function frame(now) {
     const ms = now - last;
     last = now;
     if (document.hidden || ms <= 0 || !ATLAS) return;
+    music();
     const live = ['play', 'down', 'dawn'].includes(G.mode) && (G.bot !== 'show' || page === 'pick');     // 처음 화면과 그 옆 화면에서는 판이 돌지 않음 (고르기 화면은 보여 주는 판이 돎)
     if (!live && !dirty) return;
     if (live) {
@@ -882,7 +897,7 @@ function frame(now) {
         steer(dt);
         for (let i = 0; i < n; i++) step(dt / n);
         if (page === 'pick') paradeStep(dt);
-        if (G.mode === 'play' && !G.bot) { music(); if (G.t - keptAt > 5) keep(); }
+        if (G.mode === 'play' && !G.bot) { gems1(); if (G.t - keptAt > 5) keep(); }
         if (G.bench) {
             fpsT += ms;
             fpsN++;
