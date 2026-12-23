@@ -54,8 +54,8 @@ SOUNDS = {'music': (15, 240), 'sfx': (1, 60)}      # 소리 길이(초)의 범�
 MAX_SOUND_TEXT, MAX_LYRICS = 1000, 3000
 SHAPES = ('square', 'landscape', 'portrait')
 FILE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm',
-              '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.glb': 'model/gltf-binary', '.stl': 'model/stl', '.txt': 'text/plain; charset=utf-8', '.bin': 'application/octet-stream'}
-FILE_NAME = re.compile(r'[a-z0-9_-]{1,30}\.(?:png|jpg|webp|mp4|webm|mp3|flac|glb|stl)')
+              '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.glb': 'model/gltf-binary', '.stl': 'model/stl', '.blend': 'application/x-blender', '.txt': 'text/plain; charset=utf-8', '.bin': 'application/octet-stream'}
+FILE_NAME = re.compile(r'[a-z0-9_-]{1,30}\.(?:png|jpg|webp|mp4|webm|mp3|flac|glb|stl|blend)')
 DOC_NAME = re.compile(r'doc-[1-9]\.(?:txt|bin)')      # 붙인 문서: 꺼낸 글(txt)과 받은 그대로(bin, 늘 내려받기로만)
 CLAUDE_TITLE = 'Claude가 부른 작업'
 
@@ -621,12 +621,12 @@ def _picture(data):
 
 
 def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='web', system=None, alone=False,
-        lyrics=None, seconds=None, docs=(), detail=None):
+        lyrics=None, seconds=None, docs=(), detail=None, upright=True):
     """맡기기: 내 말과 기다리는 답을 적고 스레드를 띄움. {thread_id, message_id(답)}를 돌려줌.
     alone이면 지난 대화를 모델에 보내지 않음 (Claude가 한 번씩 묻는 것).
     docs: 대화에 붙인 문서 (stage가 준 id들).
     음악의 lyrics: None이면 대화 모델이 알아서, ''이면 연주곡, 글이면 그 가사. seconds: 소리 길이 (None이면 보통 길이).
-    3D(model)는 사진 한 장으로 만들고(글은 없어도 됨), 사진이 없으면 글로 그림을 먼저 그림. detail: 세밀함 (None이면 fine)"""
+    3D(model)는 사진 한 장으로 만들고(글은 없어도 됨), 사진이 없으면 글로 그림을 먼저 그림. detail: 세밀함 (None이면 fine), upright: 기울어 나온 모델을 바로 세움"""
     text = str(text or '').strip()
     if mode == 'model' and not text and not pictures:
         raise LocalAIError('무엇을 만들지 적거나 사진을 붙여 주세요.')
@@ -712,7 +712,7 @@ def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='we
     elif mode in SOUNDS:
         spec.update(prompt=text, lyrics=lyrics.strip() if lyrics is not None else None, seconds=seconds)
     else:
-        spec.update(prompt=text, images=[base64.b64encode(p).decode() for p in raw], **({'detail': detail or DETAILS[0]} if mode == 'model' else {'shape': shape}))
+        spec.update(prompt=text, images=[base64.b64encode(p).decode() for p in raw], **({'detail': detail or DETAILS[0], 'upright': bool(upright)} if mode == 'model' else {'shape': shape}))
     _watch(answer, job, spec)
     return {'thread_id': thread_id, 'message_id': answer}
 

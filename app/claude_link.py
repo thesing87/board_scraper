@@ -41,6 +41,7 @@ PENDING_MAX = 200
 RETRY_SECONDS = 120           # 갱신 답을 못 받은 Claude가 바로 앞 갱신 키로 다시 물어도 되는 시간
 WAIT_SECONDS = 45             # NAS의 역방향 프록시가 60초에 끊으므로 그 전에 답하고, 덜 됐으면 get_result로 이어서
 PRINT_CM = 10                 # STL의 가장 긴 쪽 (pc_agent/agent.py의 PRINT_MM)
+TILTED = 'It came out leaning by {} degrees and was stood upright; if the lean was wanted, call generate_3d_model again with upright false. '
 ID_RE = re.compile(r'[0-9a-f]{32}')
 
 _lock = threading.Lock()
@@ -378,10 +379,11 @@ TOOLS = [
           seconds={'type': 'integer', 'description': 'Longest length in seconds. Silence at the end is cut.', 'minimum': localai.SOUNDS['sfx'][0],
                    'maximum': localai.SOUNDS['sfx'][1], 'default': 10}),
     _tool('generate_3d_model', '3D 모델 만들기', 'Makes a 3D model of one object or character on the home PC (Pixal3D). Give job_id to turn a picture made earlier into 3D, or a '
-          'prompt to draw a picture first and turn that into 3D. Takes 1 to 3 minutes. Returns four views; the user can turn the model and download it (GLB, and STL for '
-          '3D printing) on the dashboard. The shape is a plausible guess, not exact dimensions. To try again, call it with the job_id of the 3D result.',
+          'prompt to draw a picture first and turn that into 3D. Takes 2 to 4 minutes. Returns four views; the user can turn the model and download it (GLB, .blend for '
+          'Blender, and STL for 3D printing) on the dashboard. The shape is a plausible guess, not exact dimensions. To try again, call it with the job_id of the 3D result.',
           prompt={'type': 'string', 'description': 'What to make, best in English: the subject, pose, materials and colours. Ignored when job_id is given.', 'maxLength': localai.MAX_TEXT}, job_id=_JOB,
-          detail={'type': 'string', 'enum': list(localai.DETAILS), 'default': localai.DETAILS[0], 'description': 'fine takes about 2 minutes, fast about 1'}),
+          detail={'type': 'string', 'enum': list(localai.DETAILS), 'default': localai.DETAILS[0], 'description': 'fine takes about 3 minutes, fast about 2'},
+          upright={'type': 'boolean', 'default': True, 'description': 'Stands a model that came out tilted (from a photo taken from above) on its flat base. false keeps the pose, for a subject that leans on purpose'}),
     _tool('get_result', '맡긴 일 결과 보기', 'Waits up to 45 seconds for a job and returns its result, or says that it is still running.', read=True, required=('job_id',), job_id=_JOB),
     _tool('cancel_job', '맡긴 일 취소', 'Cancels a job that is still running.', destructive=True, required=('job_id',), job_id=_JOB),
 ]
@@ -398,7 +400,7 @@ def _check(spec, args):
         rule = props.get(name)
         if not rule:
             return f'Unknown argument: {name}'
-        if rule['type'] == 'integer' and type(value) is not int or rule['type'] == 'string' and not isinstance(value, str):
+        if rule['type'] == 'integer' and type(value) is not int or rule['type'] == 'string' and not isinstance(value, str) or rule['type'] == 'boolean' and type(value) is not bool:
             return f"{name} must be a {rule['type']}"
         if 'enum' in rule and value not in rule['enum']:
             return f"{name} must be one of: {', '.join(rule['enum'])}"
@@ -427,7 +429,8 @@ def _result(user, job_id, base):
     video = got['made']['kind'] == 'video'
     if got['made']['kind'] == 'model':
         out = _text(f"3D model ready (job_id {job_id}). The picture shows it from the front, its left side (top row), the back and its right side (bottom row). "
-                    f"The user can turn it and download it as GLB or STL (longest side {PRINT_CM} cm) on the dashboard (login needed): {link}")
+                    f"{TILTED.format(round(got['made']['tilt'])) if got['made'].get('tilt', 0) >= 1 else ''}"
+                    f"The user can turn it and download it as GLB, {'.blend ' if 'model.blend' in got['files'] else ''}or STL (longest side {PRINT_CM} cm) on the dashboard (login needed): {link}")
     else:
         out = _text(f"{'Video' if video else 'Picture'} ready (job_id {job_id}). "
                     f"{'This is its first frame. ' if video else ''}Full quality on the user's dashboard (login needed): {link}")
@@ -496,7 +499,7 @@ def _call(user, name, args, base):
     if name == 'generate_sound_effect':
         return ask('sfx', seconds=args.get('seconds'))
     if name == 'generate_3d_model':
-        return ask('model', pictures=[_source_picture(user, args['job_id'])] if 'job_id' in args else [], detail=args.get('detail'))
+        return ask('model', pictures=[_source_picture(user, args['job_id'])] if 'job_id' in args else [], detail=args.get('detail'), upright=args.get('upright', True))
     if name == 'cancel_job':
         localai.cancel(user['id'], args['job_id'])
         return _text('Cancelled.')

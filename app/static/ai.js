@@ -106,12 +106,24 @@ function messageHtml(m) {
     return html;
 }
 // 3D 모델: 만든 그림, 네 방향에서 본 모습(누르면 돌려 보는 창), 받기
-const modelActs = m => `${['glb:받기 (GLB)', 'stl:프린트용 (STL)'].map(x => x.split(':')).filter(([ext]) => m.files.includes('model.' + ext))
-    .map(([ext, name]) => `<a class="ai-act" href="${fileUrl(m, 'model.' + ext)}" download="local-ai-${m.id}.${ext}">${name}</a>`).join('')}${
+const SAVES = [['glb', 'GLB', '게임, 웹, 3D 보기'], ['blend', '블렌더 (.blend)', 'Blender에서 고치기'], ['stl', 'STL', '3D 프린트 · 가장 긴 쪽 10cm']];
+const modelSizes = m => m.made.sizes || { glb: m.made.size, stl: m.made.faces && 84 + 50 * m.made.faces };      // 크기를 적지 않던 때의 결과도 있음
+const modelSaves = m => `<div class="model-saves" hidden>${SAVES.filter(([ext]) => m.files.includes('model.' + ext)).map(([ext, name, use]) =>
+    `<a href="${fileUrl(m, 'model.' + ext)}" download="local-ai-${m.id}.${ext}"><span><b>${name}</b><small>${use}</small></span><em>${modelSizes(m)[ext] ? sizeText(modelSizes(m)[ext]) : ''}</em></a>`).join('')}</div>`;
+const modelActs = m => `<button type="button" class="ai-act" data-save aria-expanded="false">받기</button>${
     m.files.includes('source.jpg') ? '<button type="button" class="ai-act" data-again>다시 만들기</button>' : ''}`;
-const modelHtml = m => `${m.files.includes('source.jpg') ? `<div class="model-from"><a href="${fileUrl(m, 'source.jpg')}" target="_blank" rel="noopener"><img src="${fileUrl(m, 'source.jpg')}" alt="3D로 만든 그림" loading="lazy"></a>이 그림으로 만듦</div>` : ''}
+function toggleSaves(button) {
+    const box = button.closest('.msg, .ai-model-end').querySelector('.model-saves');
+    box.hidden = !box.hidden;
+    button.setAttribute('aria-expanded', String(!box.hidden));
+    if (box.hidden) return;
+    if (button.closest('dialog')) { box.scrollIntoView({ block: 'nearest' }); return; }
+    const under = box.getBoundingClientRect().bottom + 10 - $('form').getBoundingClientRect().top;      // 아래에 붙어 있는 입력 칸에 가려지지 않게
+    if (under > 0) window.scrollBy({ top: under });
+}
+const modelHtml = m => `${m.files.includes('source.jpg') ? `<div class="model-from"><a href="${fileUrl(m, 'source.jpg')}" target="_blank" rel="noopener"><img src="${fileUrl(m, 'source.jpg')}" alt="3D로 만든 그림" loading="lazy"></a>이 그림으로 만듦${m.made.tilt >= 1 ? ` · ${Math.round(m.made.tilt)}° 기울어진 것을 바로 세움` : ''}</div>` : ''}
     ${m.files.includes('views.jpg') ? `<div class="msg-made"><button type="button" class="model-views" data-turn aria-label="3D 모델 돌려 보기"><img src="${fileUrl(m, 'views.jpg')}" alt="${esc(m.made.prompt.slice(0, 200)) || '3D 모델'}을 앞, 왼쪽, 뒤, 오른쪽에서 본 모습" loading="lazy"><i>앞</i><i>왼쪽</i><i>뒤</i><i>오른쪽</i></button></div>` : ''}
-    <div class="msg-acts"><button type="button" class="ai-act is-main" data-turn>돌려 보기</button>${modelActs(m)}</div>`;
+    <div class="msg-acts"><button type="button" class="ai-act is-main" data-turn>돌려 보기</button>${modelActs(m)}</div>${modelSaves(m)}`;
 function renderTalk() {
     const talk = $('talk'), list = current ? current.messages : [];
     const stick = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
@@ -182,6 +194,7 @@ $('talk').addEventListener('click', async e => {
         } catch (err) { fail(err); }
     }
     if (e.target.closest('[data-turn]')) openModel(m);
+    if (e.target.closest('[data-save]')) toggleSaves(e.target.closest('[data-save]'));
     if (e.target.closest('[data-again]')) makeAgain(m, e.target.closest('[data-again]'));
     const reuse = e.target.closest('[data-reuse]');
     if (reuse) {
@@ -344,14 +357,15 @@ function openDoc(d, text, url) {
 $('doc-close').addEventListener('click', () => $('doc').close());
 $('doc').addEventListener('click', e => { if (e.target === $('doc')) $('doc').close(); });      // 바깥을 누름
 
-// 3D 모델 돌려 보기: 창을 열 때 보는 코드와 가벼운 모델(light.glb, 약 8MB)을 받음
+// 3D 모델 돌려 보기: 창을 열 때 보는 코드와 가벼운 모델(light.glb, 약 5MB)을 받음
 let viewer = null, viewing = null;      // 띄운 모델, 지금 연 창 {m, stop(받기 그만두기)}
 const faces = n => n >= 10000 ? `${Math.round(n / 10000)}만 면` : `${n}면`;
 const tip = text => { $('model-tip').textContent = text; };
 async function openModel(m) {
     const mine = viewing = { m, stop: new AbortController() };
-    $('model-info').textContent = [m.made.faces && `약 ${faces(m.made.faces)}`, m.made.size && `GLB ${sizeText(m.made.size)}`, m.files.includes('model.stl') && 'STL은 가장 긴 쪽이 10cm'].filter(Boolean).join(' · ');
+    $('model-info').textContent = [m.made.faces && `약 ${faces(m.made.faces)}`, modelSizes(m).glb && `GLB ${sizeText(modelSizes(m).glb)}`].filter(Boolean).join(' · ');
     $('model-acts').innerHTML = modelActs(m);
+    $('model-saves').innerHTML = modelSaves(m);
     $('model-stage').ariaLabel = `3D 모델: ${m.made.prompt.slice(0, 200) || '사진으로 만든 것'}`;
     document.querySelectorAll('[data-look]').forEach(b => { b.disabled = true; b.setAttribute('aria-pressed', String(b.dataset.look === 'color')); });
     tip('불러오는 중');
@@ -380,13 +394,14 @@ $('model-look').addEventListener('click', e => {
     document.querySelectorAll('[data-look]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
 });
 $('model-acts').addEventListener('click', e => {
+    if (e.target.closest('[data-save]')) toggleSaves(e.target.closest('[data-save]'));
     const b = e.target.closest('[data-again]');
     if (!b || !viewing) return;
     const m = viewing.m;
     $('model').close();
     makeAgain(m, b);
 });
-// 같은 그림으로 새로 만듦 (무작위 값이 달라 모양이 조금씩 다르게 나옴)
+// 같은 그림으로 새로 만듦 (무작위 값이 달라 모양이 조금씩 다르게 나옴). 바로 세우기는 처음이나 지금 껐으면 끔
 async function makeAgain(m, button) {
     if (sending) return;
     sending = button.disabled = true;
@@ -396,7 +411,8 @@ async function makeAgain(m, button) {
         if (!res.ok) throw new Error('그림을 불러오지 못했어요.');
         const blob = await res.blob();
         const picture = await new Promise((done, bad) => { const r = new FileReader(); r.onload = () => done(r.result.split(',')[1]); r.onerror = bad; r.readAsDataURL(blob); });
-        await openThread((await request({ action: 'send', mode: 'model', text: '', thread_id: current ? current.id : null, pictures: [picture], detail: m.made.detail })).thread_id);
+        await openThread((await request({ action: 'send', mode: 'model', text: '', thread_id: current ? current.id : null, pictures: [picture], detail: m.made.detail,
+                                            upright: m.made.upright !== false && $('upright').checked })).thread_id);
         loadStatus();
     } catch (e) { fail(e); }
     sending = button.disabled = false;
@@ -422,7 +438,7 @@ $('form').addEventListener('submit', async e => {
     try {
         const got = await request({ action: 'send', ...making, text, thread_id: current ? current.id : null, pictures: photos.map(p => p.split(',')[1]),
                                     docs: mode === 'chat' ? docs.map(d => d.id) : [],
-                                    shape: ['image', 'video'].includes(mode) ? $('shape').value : null, detail: mode === 'model' ? detail : null });
+                                    shape: ['image', 'video'].includes(mode) ? $('shape').value : null, detail: mode === 'model' ? detail : null, upright: $('upright').checked });
         if (!fromPhoto) $('text').value = '';
         $('words').value = '';
         photos = [];

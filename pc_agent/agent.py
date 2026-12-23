@@ -3,6 +3,7 @@
 - AI(Ollama·ComfyUI·Open WebUI)를 켜고 끔. 평소에는 모두 꺼져 있고, 켠 뒤 IDLE_MINUTES 동안 아무도 쓰지 않으면 저절로 끔
 - PC 절전·종료 (켜기는 NAS가 랜으로 신호를 보냄)
 - 대화·그림·영상·소리·3D 작업을 하나씩 차례로 (그래픽 카드가 하나라). 필요하면 AI를 먼저 켬
+- 3D는 Blender가 깔려 있으면 바로 세우고 면을 줄여 .blend까지 만듦 (tidy.py). 없거나 실패하면 만든 모델 그대로 보냄
 
 Windows가 켜질 때 로그인 전에도 도는 예약 작업 '\\LocalAI\\Agent'로 실행 (install.ps1). 표준 라이브러리만 쓰고,
 미리보기 그림을 만들고 효과음·3D 파일을 다듬을 때만 Open WebUI에 이미 있는 Pillow·PyAV·numpy를 빌려 씀 (없으면 그 단계 없이).
@@ -12,6 +13,7 @@ Windows가 켜질 때 로그인 전에도 도는 예약 작업 '\\LocalAI\\Agent
 import base64
 import ctypes
 import ctypes.wintypes as wt
+import glob
 import hashlib
 import hmac
 import io
@@ -33,13 +35,14 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 
-VERSION = 3
+VERSION = 4
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\LocalAI
 SCRIPTS = os.path.join(ROOT, 'scripts')
 WORKFLOWS = os.path.join(ROOT, 'workflows')
 WORK = os.path.join(HERE, 'work')                 # 만든 파일을 NAS가 가져갈 때까지 두는 곳
 STATE_FILE = os.path.join(HERE, 'state.json')
+TIDY = os.path.join(HERE, 'tidy.py')              # Blender 안에서 도는 것 (install.ps1이 agent.py와 함께 복사)
 LOCAL = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Local')
 OLLAMA_EXE = os.path.join(LOCAL, 'Programs', 'Ollama', 'ollama.exe')
 COMFY_OUTPUT = os.path.join(LOCAL, 'Comfy-Desktop', 'ComfyUI-Shared', 'output')
@@ -76,9 +79,14 @@ SONG_LYRICS = ('lyrics: when the request wants a song with singing, write singab
                'on their own lines and at most {lines} short sung lines in total. If the request already contains lyrics, use them unchanged. '
                'When the request asks for instrumental or background music, or only names instruments, lyrics is an empty string.')
 
-# 3D: Pixal3D (model). 세밀함마다 모양을 만드는 해상도. 결과는 원본(model.glb)·화면에서 돌려 보는 가벼운 것(light.glb)·프린트용(model.stl)·네 방향 그림
+# 3D: Pixal3D (model). 세밀함마다 모양을 만드는 해상도. 결과는 받는 것(model.glb·model.blend·프린트용 model.stl)·화면에서 돌려 보는 가벼운 것(light.glb)·네 방향 그림
 DETAILS = {'fine': 1536, 'fast': 1024}
 PRINT_MM = 100                # STL의 가장 긴 쪽
+TIDY_FACES = 60000            # Blender로 줄인 뒤의 면 (Pixal3D는 약 70만)
+TIDY_SIDES = {'fine': 4096, 'fast': 2048}         # 다시 굽는 무늬의 크기
+TIDY_TIMEOUT = 5 * 60
+TIDY_MEMORY = 4000            # Blender가 쓸 그래픽 메모리 (MB). 모자라면 ComfyUI의 모델을 내림
+LIGHT_SIDE = 2048             # 화면에서 돌려 보는 모델의 무늬
 VIEW_BACK = (236, 238, 242)   # workflows/model.json이 네 방향 그림에 칠하는 바탕 (#eceef2)
 MODEL_PICTURE = (' Show one single subject, complete and centered with space around it, seen straight from the front at eye level, on a plain white background '
                  'with soft even light and no shadow on the ground.')
@@ -635,12 +643,12 @@ def read_glb(data):
     return json.loads(data[20:20 + size]), data[28 + size:]
 
 
-def slim_glb(data):
-    """GLB 안의 PNG 무늬를 JPEG로 바꿔 크기를 줄임 (64MB → 37MB. 모양은 그대로)"""
+def slim_glb(data, side=None):
+    """GLB 안의 PNG 무늬를 JPEG로 바꿔 크기를 줄임 (64MB → 37MB. 모양은 그대로). side: 화면용. 무늬를 이 크기까지 줄이고 더 눌러 담음"""
     borrow_imaging()
     from PIL import Image
     info, body = read_glb(data)
-    pictures = {m['bufferView']: m for m in info.get('images', []) if m.get('mimeType') == 'image/png'}
+    pictures = {m['bufferView']: m for m in info.get('images', []) if m.get('mimeType') == 'image/png' or side}
     out = bytearray()
     for i, view in enumerate(info['bufferViews']):
         start = view.get('byteOffset', 0)
@@ -649,7 +657,9 @@ def slim_glb(data):
             picture = Image.open(io.BytesIO(part))
             if picture.mode == 'RGB':                      # 투명한 곳이 있는 무늬는 그대로
                 small = io.BytesIO()
-                picture.save(small, 'JPEG', quality=90)
+                if side:
+                    picture.thumbnail((side, side))
+                picture.save(small, 'JPEG', quality=85 if side else 90)
                 part, pictures[i]['mimeType'] = small.getvalue(), 'image/jpeg'
         view.update(byteOffset=len(out), byteLength=len(part))
         out += part + bytes(-len(part) % 4)
@@ -687,7 +697,11 @@ def views_sheet(pictures):
     """네 방향 그림(앞·왼쪽·뒤·오른쪽)을 2×2 한 장으로. 넷에서 모델이 차지하는 자리만 같은 크기로 남김"""
     borrow_imaging()
     from PIL import Image, ImageChops
-    sides = [Image.open(io.BytesIO(p)).convert('RGB') for p in pictures]
+
+    def flat(data):                                        # Blender가 그린 것은 바탕이 투명함
+        picture = Image.open(io.BytesIO(data)).convert('RGBA')
+        return Image.alpha_composite(Image.new('RGBA', picture.size, (*VIEW_BACK, 255)), picture).convert('RGB')
+    sides = [flat(p) for p in pictures]
     boxes = [b for b in (ImageChops.difference(p, Image.new('RGB', p.size, VIEW_BACK)).getbbox() for p in sides) if b]
     if boxes:
         wide, tall = sides[0].size
@@ -702,8 +716,75 @@ def views_sheet(pictures):
     return sheet
 
 
-def make_model(job, engines, prompt, detail, pictures):
-    """사진 한 장을 3D 모델로. 사진이 없으면 prompt로 그림을 먼저 그림"""
+def find_blender():
+    """깔려 있는 가장 새 Blender. 없으면 None"""
+    found = [(tuple(int(n) for n in m[1].split('.')), p) for p in glob.glob(os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), 'Blender Foundation', 'Blender *', 'blender.exe'))
+             if (m := re.search(r'Blender (\d+(?:\.\d+)*)\\blender\.exe$', p))]
+    return max(found)[1] if found else None
+
+
+def make_room(job):
+    """그래픽 메모리가 모자라면 ComfyUI가 쥐고 있는 모델을 내림 (다음에 만들 때 다시 올림)"""
+    def enough():
+        _gpu['at'] = 0
+        got = gpu_memory()
+        return got['total'] is None or got['total'] - got['used'] > TIDY_MEMORY
+    if enough():
+        return
+    try:
+        call(COMFY + '/free', {'unload_models': True, 'free_memory': True}, raw=True)
+    except OSError:
+        return
+    until = time.time() + 15
+    while time.time() < until and not enough():
+        job.check()
+        time.sleep(1)
+
+
+def refine_model(job, engines, blender, data, detail, upright):
+    """Blender로 바로 세우고(upright) 면을 줄여 다시 구움 (tidy.py, 1분쯤). ({파일 이름: 내용}, 네 방향 그림, 알아낸 것)을, 실패하면 None을 돌려줌"""
+    folder = os.path.join(job.dir, 'tidy')
+    os.makedirs(folder, exist_ok=True)
+    job.note('Blender로 다듬는 중 (1분쯤 걸려요)')
+    options = {'upright': upright, 'faces': TIDY_FACES, 'side': TIDY_SIDES[detail], 'print_mm': PRINT_MM}
+
+    def read(name):
+        with open(os.path.join(folder, name), 'rb') as f:
+            return f.read()
+    process = None
+    try:
+        with open(os.path.join(folder, 'raw.glb'), 'wb') as f:
+            f.write(data)
+        make_room(job)
+        with open(os.path.join(folder, 'log.txt'), 'wb') as out:
+            process = subprocess.Popen([blender, '-b', '--factory-startup', '--python-exit-code', '3', '-P', TIDY, '--', folder, json.dumps(options)],
+                                       stdout=out, stderr=out, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+            until = time.time() + TIDY_TIMEOUT
+            while process.poll() is None:
+                job.check()
+                if time.time() > until:
+                    raise TimeoutError('Blender took too long')
+                engines.touch()
+                time.sleep(0.5)
+        if process.returncode:
+            raise RuntimeError(f'Blender ended with {process.returncode}: ' + read('log.txt').decode('utf-8', 'replace')[-1500:])
+        got = {n: read(n) for n in ('model.glb', 'model.blend', 'model.stl')}, [read(f'view_{i}.png') for i in range(4)], json.loads(read('result.json'))
+        log.info('model refined: %s', got[2])
+        return got
+    except Stop:
+        raise
+    except Exception:
+        log.exception('refining failed')
+        return None
+    finally:
+        if process and process.poll() is None:
+            kill_tree(process.pid)
+            process.wait(10)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def make_model(job, engines, prompt, detail, pictures, upright=True):
+    """사진 한 장을 3D 모델로. 사진이 없으면 prompt로 그림을 먼저 그림. upright: 기울어 나온 모델을 바로 세움"""
     detail = detail if detail in DETAILS else 'fine'
     if pictures:
         picture = pictures[0]
@@ -716,10 +797,25 @@ def make_model(job, engines, prompt, detail, pictures):
     for node in flow.values():
         if 'target_resolution' in node['inputs']:
             node['inputs']['target_resolution'] = DETAILS[detail]
-    made = run_workflow(job, engines, flow, f"3D 모델을 만드는 중 ({'2' if detail == 'fine' else '1'}분쯤 걸려요)")
+    label, blender, better = f"3D 모델을 만드는 중 ({'2' if detail == 'fine' else '1'}분쯤 걸려요)", find_blender(), None
+    whole, made = None, []
+    pick = lambda made, name: [data for node, data, _ in made if node == name]
+    if blender:                                            # 가벼운 모델과 네 방향 그림은 다듬은 것으로 만드므로 빼고 맡김
+        whole = pick(run_workflow(job, engines, {n: v for n, v in flow.items() if n not in ('light', 'views')}, label), 'model')[0]
+        better = refine_model(job, engines, blender, whole, detail, upright)
+    job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'upright': upright}
+    if better:
+        files, views, about = better
+        job.made.update(faces=about['faces'], **({'tilt': about['tilt']} if 'tilt' in about else {}))
+    else:
+        try:                                               # Blender가 없거나 실패함: ComfyUI로. 이미 받은 모델은 다시 맡기지 않음 (가져온 파일을 지웠으므로)
+            made = run_workflow(job, engines, {n: v for n, v in flow.items() if n != 'model' or whole is None}, label)
+        except (Refused, OSError):
+            if whole is None:
+                raise
+            log.exception('light model failed')
+        whole, views = whole or pick(made, 'model')[0], pick(made, 'views')
     job.note('마무리하는 중')
-    whole, light = (next(data for node, data, _ in made if node == name) for name in ('model', 'light'))
-    job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail}
 
     def attempt(work):                                     # 다듬지 못해도 만든 모델은 보내야 함
         try:
@@ -730,17 +826,23 @@ def make_model(job, engines, prompt, detail, pictures):
     def show():
         from PIL import Image
         job.add_file('source.jpg', jpeg(Image.open(io.BytesIO(picture)).convert('RGB'), 1024, 84))
-        sheet = views_sheet([data for node, data, _ in made if node == 'views'])
+        sheet = views_sheet(views)
         job.add_file('views.jpg', jpeg(sheet, 1280, 84))
         add_small(job, sheet)
-    slim = attempt(lambda: slim_glb(whole)) or whole
-    job.add_file('model.glb', slim)
-    job.add_file('light.glb', attempt(lambda: slim_glb(light)) or light)
-    stl = attempt(lambda: glb_to_stl(whole))
-    if stl:
-        job.add_file('model.stl', stl)
-        job.made['faces'] = (len(stl) - 84) // 50
-    job.made['size'] = len(slim)
+    if better:
+        light = attempt(lambda: slim_glb(files['model.glb'], LIGHT_SIDE)) or files['model.glb']
+    else:
+        files = {'model.glb': attempt(lambda: slim_glb(whole)) or whole, 'model.stl': attempt(lambda: glb_to_stl(whole))}
+        if files['model.stl']:
+            job.made['faces'] = (len(files['model.stl']) - 84) // 50
+        light = next(iter(pick(made, 'light')), None)
+        light = (attempt(lambda: slim_glb(light)) or light) if light else files['model.glb']
+    job.add_file('light.glb', light)
+    job.made['sizes'] = {}
+    for name, data in files.items():
+        if data:
+            job.add_file(name, data)
+            job.made['sizes'][name.split('.')[1]] = len(data)
     attempt(show)
 
 
@@ -909,7 +1011,7 @@ class Jobs:
                 else:
                     pictures, prompt = [base64.b64decode(p) for p in spec.get('images') or []], str(spec.get('prompt') or '')
                     if spec['kind'] == 'model':
-                        make_model(job, self.engines, prompt, spec.get('detail'), pictures)
+                        make_model(job, self.engines, prompt, spec.get('detail'), pictures, spec.get('upright') is not False)
                     else:
                         make(job, self.engines, spec['kind'], prompt, spec.get('shape'), pictures)
                 job.state = 'done'

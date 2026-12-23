@@ -73,9 +73,10 @@
             </div>
             <div class="ai-sound" id="detail-box" hidden>
                 <div class="ai-kinds" role="group" aria-label="얼마나 세밀하게">
-                    <button type="button" data-detail="fine" aria-pressed="true">세밀하게 · 2분</button>
-                    <button type="button" data-detail="fast" aria-pressed="false">빠르게 · 1분</button>
+                    <button type="button" data-detail="fine" aria-pressed="true">세밀하게 · 3분</button>
+                    <button type="button" data-detail="fast" aria-pressed="false">빠르게 · 2분</button>
                 </div>
+                <label class="ai-check ai-right" title="내려다본 사진이라 기울어 나온 모델을 세워요. 일부러 기울인 자세라면 꺼 주세요."><input type="checkbox" id="upright" checked>바로 세우기</label>
             </div>
             <div class="ai-sound" id="sound-box" hidden>
                 <div class="ai-kinds" role="group" aria-label="어떤 소리">
@@ -117,7 +118,7 @@
             </div>
             <button type="button" class="ai-act" id="model-close" autofocus>닫기</button></div>
         <div class="ai-model-stage" id="model-stage" role="img"></div>
-        <div class="ai-model-end"><span class="ai-model-tip" id="model-tip" role="status"></span><p id="model-info"></p><div class="msg-acts" id="model-acts"></div></div>
+        <div class="ai-model-end"><span class="ai-model-tip" id="model-tip" role="status"></span><p id="model-info"></p><div class="msg-acts" id="model-acts"></div><div id="model-saves"></div></div>
     </dialog>
 </body>
 </html>

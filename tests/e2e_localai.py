@@ -167,13 +167,25 @@ try:
     assert '사진을 붙여' in until("document.getElementById('error').textContent")
     say('거북이 탐험가')
     until("document.querySelector('.model-views img')?.naturalWidth > 0 && document.querySelector('.model-from img')?.naturalWidth > 0")
-    assert (pc.specs[-1]['kind'], pc.specs[-1]['detail'], pc.specs[-1]['images'], pc.specs[-1]['prompt']) == ('model', 'fine', [], '거북이 탐험가')
+    assert (pc.specs[-1]['kind'], pc.specs[-1]['detail'], pc.specs[-1]['images'], pc.specs[-1]['prompt'], pc.specs[-1]['upright']) == ('model', 'fine', [], '거북이 탐험가', True)
+    assert '11° 기울어진 것을 바로 세움' in js("return document.querySelector('.model-from').textContent")
     assert js("return [...document.querySelectorAll('.model-views i')].map(i => i.textContent)") == ['앞', '왼쪽', '뒤', '오른쪽']
-    assert js("return [...document.querySelectorAll('.msg-acts a[download*=glb], .msg-acts a[download*=stl]')].map(a => a.getAttribute('href').split('/').at(-1))") == ['model.glb', 'model.stl']
+    # 받기를 누르면 파일마다 쓰는 곳과 크기가 나오고, 다시 누르면 접힘
+    assert js("return document.querySelector('.msg .model-saves').offsetHeight") == 0
+    js("document.querySelector('.msg [data-save]').click()")
+    assert js("return [...document.querySelectorAll('.msg .model-saves a')].map(a => [a.getAttribute('href').split('/').at(-1), a.download.split('.').at(-1), a.querySelector('em').textContent, a.offsetHeight >= 44].join(' '))") == [
+        'model.glb glb 8.6MB true', 'model.blend blend 9.9MB true', 'model.stl stl 32.6MB true']
+    assert js("return document.querySelector('.msg [data-save]').getAttribute('aria-expanded')") == 'true'
+    assert js("return fetch(document.querySelector('.msg .model-saves a[href$=blend]').href).then(r => r.text())") == 'BLENDER'
+    seen = "const r=[...document.querySelectorAll('.msg .model-saves')].find(b => b.offsetHeight).getBoundingClientRect(); return r.top > 0 && r.bottom <= document.getElementById('form').getBoundingClientRect().top"
+    assert js(seen)
+    shot('model-saves')
+    js("document.querySelector('.msg [data-save]').click()")
+    assert js("return document.querySelector('.msg .model-saves').offsetHeight") == 0
     assert js("const at=[...document.querySelectorAll('.model-views i')].map(i => [i.offsetLeft > 0, i.offsetTop > 0].join()); return at.join(' ')") == 'false,false true,false false,true true,true'
     js("document.querySelector('.model-views').click()")
     until("document.getElementById('model').open && document.querySelector('#model-stage canvas') && !document.querySelector('[data-look=shape]').disabled", 20)
-    assert '약 70만 면' in js("return document.getElementById('model-info').textContent") and '돌리고' in js("return document.getElementById('model-tip').textContent")
+    assert '약 6만 면 · GLB 8.6MB' in js("return document.getElementById('model-info').textContent") and '돌리고' in js("return document.getElementById('model-tip').textContent")
     stage = d.find_element('id', 'model-stage')
     front = stage.screenshot_as_base64
     ActionChains(d).move_to_element(stage).click_and_hold().move_by_offset(160, 0).release().perform(); time.sleep(.3)
@@ -181,6 +193,8 @@ try:
     assert turned != front and js("return document.getElementById('model-tip').textContent") == ''
     js("document.querySelector('[data-look=shape]').click()"); time.sleep(.2)
     assert stage.screenshot_as_base64 != turned
+    js("document.querySelector('#model-acts [data-save]').click()")
+    assert js("const r=document.querySelector('#model-saves .model-saves').getBoundingClientRect(); return r.height > 100 && r.bottom <= innerHeight && document.querySelector('.msg .model-saves').hidden")
     shot('model-open')
     js("document.getElementById('model-close').click()")
     until("!document.getElementById('model').open && !document.querySelector('#model-stage canvas')")
@@ -193,16 +207,17 @@ try:
     until("document.querySelector('#model-stage canvas')")
     js("document.querySelector('#model-acts [data-again]').click()")
     until("document.querySelectorAll('.model-views').length === 2 && !document.querySelector('[data-cancel]')")
-    assert not js("return document.getElementById('model').open") and base64.b64decode(pc.specs[-1]['images'][0]) == fake_pc.JPG and pc.specs[-1]['prompt'] == ''
+    assert not js("return document.getElementById('model').open") and base64.b64decode(pc.specs[-1]['images'][0]) == fake_pc.JPG and pc.specs[-1]['prompt'] == '' and pc.specs[-1]['upright']
     # 전에 만든 그림에서: 적던 글은 남겨 두고 사진만 보냄. 사진은 한 장만
     js("const t=document.getElementById('text'); t.value='적던 글'; document.querySelector('[data-reuse=model]').click()")
     until("document.querySelectorAll('.ai-photo').length === 1 && !document.getElementById('text-note').hidden && document.getElementById('text').hidden")
     assert js("return document.activeElement.id") == 'send'
-    js("document.querySelector('[data-detail=fast]').click()")
+    js("document.querySelector('[data-detail=fast]').click(); document.getElementById('upright').click()")
     shot('model-photo')
     js("document.getElementById('form').requestSubmit()")
     until("document.querySelectorAll('.model-views').length === 3 && !document.querySelector('[data-cancel]')")
-    assert (pc.specs[-1]['detail'], pc.specs[-1]['prompt'], len(pc.specs[-1]['images'])) == ('fast', '', 1)
+    assert (pc.specs[-1]['detail'], pc.specs[-1]['prompt'], len(pc.specs[-1]['images']), pc.specs[-1]['upright']) == ('fast', '', 1, False)
+    assert js("return [...document.querySelectorAll('.model-from')].at(-1).textContent") == '이 그림으로 만듦'
     assert js("return !document.getElementById('text').hidden && document.getElementById('text').value") == '적던 글'
     js("document.getElementById('text').value = ''; document.querySelector('[data-mode=sound]').click()")
     # 소리를 고른 채 앞의 그림을 고치기: 그림으로 바뀌고 사진이 붙음
@@ -314,11 +329,17 @@ try:
     assert js("return document.documentElement.scrollWidth <= innerWidth")
     shot('phone-sound')
     js("document.querySelector('[data-mode=model]').click()")
-    assert js("return document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ai-modes').offsetHeight < 40")
+    assert js("return document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ai-modes').offsetHeight < 40 && document.getElementById('detail-box').offsetHeight < 60")
+    d.set_window_size(360, 800)
+    assert js("return document.documentElement.scrollWidth <= innerWidth && innerWidth <= 360 && document.getElementById('detail-box').offsetHeight < 60")
+    shot('phone-model-new')
+    d.set_window_size(390, 844)
     say('거북이 탐험가')
     until("document.querySelector('.model-views img')?.naturalWidth > 0")
     js("document.querySelector('.model-views').scrollIntoView({block: 'center'})"); time.sleep(.3)
     assert js("return document.documentElement.scrollWidth <= innerWidth")
+    js("document.querySelector('.msg [data-save]').click()"); time.sleep(.2)
+    assert js("return document.documentElement.scrollWidth <= innerWidth") and js(seen)
     shot('phone-model')
     js("document.querySelector('[data-turn]').click()")
     until("document.querySelector('#model-stage canvas') && !document.querySelector('[data-look=shape]').disabled", 20)

@@ -1,8 +1,9 @@
 """PC 관리 프로그램이 3D 결과를 다듬는 부분 (pc_agent/agent.py): GLB 줄이기, 프린트용 STL, 네 방향 그림, 대화에서 부르기.
+Blender가 깔려 있으면 진짜로 바로 세워 보기까지 함(20초쯤).
 Pillow·numpy가 필요해, 없는 파이썬이면 로컬 AI에 깔린 파이썬(Open WebUI)으로 다시 실행함. AI는 켜지 않음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import io, json, struct, subprocess, tempfile
+import io, json, math, struct, subprocess, tempfile
 try:
     import numpy as np
     from PIL import Image, ImageDraw
@@ -28,6 +29,9 @@ part = lambda info, body, i: body[info['bufferViews'][i]['byteOffset']:][:info['
 assert all(part(before, old, i) == part(after, new, i) for i in range(4)) and part(before, old, 4) == PNG
 assert after['images'][0]['mimeType'] == 'image/jpeg' and Image.open(io.BytesIO(part(after, new, 4))).size == (8, 8)
 assert after['buffers'][0]['byteLength'] == len(new)
+tiny = agent.read_glb(agent.slim_glb(slim, 4))             # 화면용: JPEG도 정한 크기로 줄임. 이미 작으면 크기는 그대로
+assert Image.open(io.BytesIO(part(*tiny, 4))).size == (4, 4) and all(part(before, old, i) == part(*tiny, i) for i in range(4))
+assert Image.open(io.BytesIO(part(*agent.read_glb(agent.slim_glb(slim, 99)), 4))).size == (8, 8)
 
 # ---- STL: 가장 긴 쪽(높이)이 100mm, 위가 Z, 바닥이 0, 면은 바깥을 봄
 stl = agent.glb_to_stl(glb)
@@ -52,17 +56,56 @@ sheet = agent.views_sheet([view((400, 100, 599, 899)), view((450, 100, 549, 899)
 assert sheet.size == ((200 + 80) * 2 + 6, (800 + 80) * 2 + 6), sheet.size
 assert sheet.getpixel((140, 400))[0] == 200 and sheet.getpixel((286 + 140, 886 + 400))[0] == 200
 assert agent.views_sheet([view()] * 4).size == (2006, 2006)
+clear = io.BytesIO()                                       # Blender가 그린 투명한 바탕도 같은 색으로
+Image.new('RGBA', (1000, 1000), (0, 0, 0, 0)).save(clear, 'PNG')
+assert agent.views_sheet([clear.getvalue()] * 4).getpixel((5, 5)) == agent.VIEW_BACK
 
-
-# ---- 만들기: 사진이 있으면 그림을 그리지 않고, 없으면 그린 뒤에. 세밀함이 그대로 가고, 다듬기에 실패해도 모델은 남음
+# ---- Blender로 다듬기 (깔려 있을 때만): 12도 숙인 상자를 바로 세우고, 받을 파일 셋과 네 방향 그림을 만듦
 class Quiet:
     def need(self, name, job): pass
     def touch(self): pass
 
 
 agent.WORK, agent.WORKFLOWS = tempfile.mkdtemp(), tempfile.mkdtemp()
+blender, agent.make_room, agent.TIDY_SIDES = agent.find_blender(), lambda job: None, {'fine': 256, 'fast': 256}
+if blender:
+    info, body = agent.read_glb(glb)
+    count, a = 24, math.radians(12)
+    turn = np.array([[1, 0, 0], [0, math.cos(a), math.sin(a)], [0, -math.sin(a), math.cos(a)]], '<f4')
+    leaning = np.frombuffer(body, '<f4', count * 6).reshape(-1, 3) @ turn
+    leaning = glb.replace(body[:count * 24], leaning.astype('<f4').tobytes())
+    for upright in (True, False):
+        job = agent.Job({'id': f'real{upright}'})
+        files, views, about = agent.refine_model(job, Quiet(), blender, leaning, 'fast', upright)
+        assert list(files) == ['model.glb', 'model.blend', 'model.stl'] and len(views) == 4 and not os.path.exists(os.path.join(job.dir, 'tidy'))
+        rows = np.frombuffer(files['model.stl'], [('normal', '<f4', 3), ('corners', '<f4', (3, 3)), ('extra', '<u2')], offset=84)
+        size = np.ptp(rows['corners'].reshape(-1, 3), axis=0)
+        assert abs(size.max() - 100) < .1 and abs(rows['corners'].min((0, 1))[2]) < .01, size
+        if upright:
+            assert abs(about['tilt'] - 12) < .2 and np.allclose(size, [50, 25, 100], atol=.7), (about, size)
+        else:
+            assert 'tilt' not in about and size[1] > 40, (about, size)
+        assert Image.open(io.BytesIO(views[0])).size == (640, 640) and agent.read_glb(files['model.glb'])[0]['images'][0]['mimeType'] == 'image/jpeg'
+        assert files['model.blend'][:4] == b'\x28\xb5\x2f\xfd' or files['model.blend'][:7] == b'BLENDER'
+    agent.log.disabled = True
+    assert agent.refine_model(agent.Job({'id': 'bad'}), Quiet(), blender, b'not a model', 'fast', True) is None
+    stopped = agent.Job({'id': 'stop'})
+    stopped.cancelled = True
+    try:
+        agent.refine_model(stopped, Quiet(), blender, leaning, 'fast', True)
+        raise SystemExit('취소했는데 계속함')
+    except agent.Stop:
+        assert not os.path.exists(os.path.join(stopped.dir, 'tidy'))
+    agent.log.disabled = False
+else:
+    print('Blender가 없어 바로 세우기는 건너뜀')
+
+
+# ---- 만들기: 사진이 있으면 그림을 그리지 않고, 없으면 그린 뒤에. 세밀함이 그대로 가고, 다듬기에 실패해도 모델은 남음
+agent.find_blender = lambda: None
 with open(os.path.join(agent.WORKFLOWS, 'model.json'), 'w') as f:
-    json.dump({'1': {'class_type': 'LoadImage', 'inputs': {'image': 'x'}}, '2': {'class_type': 'Trellis2UpsampleStage', 'inputs': {'target_resolution': 1, 'image': ['1', 0]}}}, f)
+    json.dump({'1': {'class_type': 'LoadImage', 'inputs': {'image': 'x'}}, '2': {'class_type': 'Trellis2UpsampleStage', 'inputs': {'target_resolution': 1, 'image': ['1', 0]}},
+               **{n: {'class_type': 'SaveGLB', 'inputs': {}} for n in ('model', 'light', 'views')}}, f)
 with open(os.path.join(agent.WORKFLOWS, 'klein_t2i.json'), 'w') as f:
     json.dump({'4': {'class_type': 'CLIPTextEncode', 'inputs': {'text': ''}}}, f)
 flows = []
@@ -70,7 +113,8 @@ flows = []
 
 def workflow(job, engines, flow, label):
     flows.append(flow)
-    return [('9', PNG, '.png')] if '4' in flow else [('light', glb, '.glb'), *(('views', view((400, 100, 599, 899)), '.png'),) * 4, ('model', glb, '.glb')]
+    made = [('light', glb, '.glb'), *(('views', view((400, 100, 599, 899)), '.png'),) * 4, ('model', glb, '.glb')]
+    return [('9', PNG, '.png')] if '4' in flow else [m for m in made if m[0] in flow]
 
 
 agent.run_workflow, agent.upload_picture = workflow, lambda data, job, i: 'up.png'
@@ -84,18 +128,40 @@ def make(number, *args):
 
 
 job = make('a', 'a turtle.', 'fast', [])
-assert [f['name'] for f in job.files] == ['model.glb', 'light.glb', 'model.stl', 'source.jpg', 'views.jpg', 'small.jpg'], job.files
-assert job.made == {'kind': 'model', 'prompt': 'a turtle.', 'detail': 'fast', 'faces': 12, 'size': len(slim)}
+assert [f['name'] for f in job.files] == ['light.glb', 'model.glb', 'model.stl', 'source.jpg', 'views.jpg', 'small.jpg'], job.files
+assert job.made == {'kind': 'model', 'prompt': 'a turtle.', 'detail': 'fast', 'upright': True, 'faces': 12, 'sizes': {'glb': len(slim), 'stl': len(stl)}}, job.made
 assert flows[0]['4']['inputs']['text'].startswith('a turtle. Show one single subject') and flows[1]['2']['inputs']['target_resolution'] == 1024 and flows[1]['1']['inputs']['image'] == 'up.png'
 job = make('b', '', None, [PNG])
 assert len(flows) == 1 and flows[0]['2']['inputs']['target_resolution'] == 1536 and job.made['detail'] == 'fine'
+# Blender가 있으면: 모델만 맡기고 다듬은 것을 보냄. 다듬지 못하면 받은 모델은 두고 가벼운 것과 그림만 더 맡김
+agent.find_blender = lambda: 'blender.exe'
+better, asked = ({'model.glb': slim, 'model.blend': b'BLENDER', 'model.stl': stl}, [view((400, 100, 599, 899))] * 4, {'faces': 60000, 'tilt': 11.4}), []
+agent.refine_model = lambda job, engines, blender, data, detail, upright: asked.append((data, detail, upright)) or better
+job = make('e', '', 'fast', [PNG], False)
+assert [f['name'] for f in job.files] == ['light.glb', 'model.glb', 'model.blend', 'model.stl', 'source.jpg', 'views.jpg', 'small.jpg'] and asked == [(glb, 'fast', False)]
+assert (job.made['upright'], job.made['tilt'], job.made['faces'], job.made['sizes']['blend']) == (False, 11.4, 60000, 7) and [set(f) & {'model', 'light', 'views'} for f in flows] == [{'model'}]
+better = None
+job = make('f', '', 'fast', [PNG])
+assert [f['name'] for f in job.files] == ['light.glb', 'model.glb', 'model.stl', 'source.jpg', 'views.jpg', 'small.jpg'] and asked[-1][2] is True and 'tilt' not in job.made
+assert [set(f) & {'model', 'light', 'views'} for f in flows] == [{'model'}, {'light', 'views'}]
+
+
+def broken(job, engines, flow, label):
+    if 'model' not in flow:
+        raise agent.Refused('x')
+    return workflow(job, engines, flow, label)
+
+
+agent.run_workflow, agent.log.disabled = broken, True
+assert [f['name'] for f in make('g', '', 'fast', [PNG]).files] == ['light.glb', 'model.glb', 'model.stl', 'source.jpg']
+agent.find_blender, agent.run_workflow = lambda: None, workflow
 agent.slim_glb = agent.glb_to_stl = agent.views_sheet = lambda *a: 1 / 0
 agent.log.disabled = True
-assert [f['name'] for f in make('c', '', 'fine', [PNG]).files] == ['model.glb', 'light.glb', 'source.jpg']
+assert [f['name'] for f in make('c', '', 'fine', [PNG]).files] == ['light.glb', 'model.glb', 'source.jpg']
 
 # ---- 대화에서: 붙인 사진이나 마지막 그림을 3D로, 아니면 새로
 called, answer = [], {}
-agent.make_model = lambda job, engines, prompt, detail, pictures: called.append((prompt, pictures))
+agent.make_model = lambda job, engines, prompt, detail, pictures, upright=True: called.append((prompt, pictures))
 agent.stream_chat = lambda job, engines, body: answer
 import base64
 photo = base64.b64encode(PNG).decode()

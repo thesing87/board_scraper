@@ -204,10 +204,12 @@ assert 'Sound effect ready' in heard['content'][0]['text'] and len(heard['conten
 assert use('generate_music', prompt='x', seconds=999)['isError'] and use('edit_image', job_id=int(re.search(r'job_id (\d+)', heard['content'][0]['text'])[1]), prompt='x')['isError']
 # 3D: 앞서 만든 그림으로, 글로, 3D 결과로 다시. 네 방향 그림 한 장을 함께 돌려줌
 solid = use('generate_3d_model', job_id=job, detail='fast')
-assert '3D model ready' in solid['content'][0]['text'] and '10 cm' in solid['content'][0]['text'] and solid['content'][1]['mimeType'] == 'image/jpeg', solid
+assert '3D model ready' in solid['content'][0]['text'] and '10 cm' in solid['content'][0]['text'] and 'leaning by 11 degrees' in solid['content'][0]['text'] and '.blend' in solid['content'][0]['text'] and solid['content'][1]['mimeType'] == 'image/jpeg', solid
 assert (pc.specs[-1]['kind'], pc.specs[-1]['detail'], len(pc.specs[-1]['images'])) == ('model', 'fast', 1) and claude_link.PRINT_CM * 10 == agent.PRINT_MM
 assert not use('generate_3d_model', job_id=int(re.search(r'job_id (\d+)', solid['content'][0]['text'])[1]))['isError'] and len(pc.specs[-1]['images']) == 1
 assert not use('generate_3d_model', prompt='a turtle')['isError'] and pc.specs[-1]['images'] == [] and pc.specs[-1]['detail'] == 'fine'
+flat = use('generate_3d_model', prompt='a leaning tower', upright=False)
+assert pc.specs[-1]['upright'] is False and 'leaning by' not in flat['content'][0]['text'] and use('generate_3d_model', prompt='x', upright='no')['isError']
 assert use('generate_3d_model')['isError'] and use('generate_3d_model', prompt='x', detail='max')['isError'] and use('generate_3d_model', job_id=999999)['isError']
 # 오래 걸리면 번호를 주고, get_result로 이어서 받음
 claude_link.WAIT_SECONDS = 0.3

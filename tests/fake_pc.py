@@ -142,13 +142,14 @@ class FakePC:
         job.add_file('sound.mp3', SOUND)
         job.made = {'kind': kind, 'prompt': prompt, **({'lyrics': lyrics} if lyrics else {})}
 
-    def _make_model(self, job, engines, prompt, detail, pictures):
+    def _make_model(self, job, engines, prompt, detail, pictures, upright=True):
         self.specs.append(job.spec)
         engines.need('comfyui', job)
         job.note('3D 모델을 만드는 중')
         self._wait(job)
-        job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'faces': 699900, 'size': 37_000_000}
-        for name, data in (('model.glb', box_glb()), ('light.glb', box_glb()), ('model.stl', b'solid'), ('source.jpg', pictures[0] if pictures else JPG), ('views.jpg', JPG), ('small.jpg', JPG)):
+        job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'upright': upright, 'faces': 60042, **({'tilt': 11.4} if upright else {}),
+                    'sizes': {'glb': 9_000_000, 'blend': 10_400_000, 'stl': 34_200_000}}
+        for name, data in (('light.glb', box_glb()), ('model.glb', box_glb()), ('model.blend', b'BLENDER'), ('model.stl', b'solid'), ('source.jpg', pictures[0] if pictures else JPG), ('views.jpg', JPG), ('small.jpg', JPG)):
             job.add_file(name, data)
 
     def _make(self, job, engines, kind, prompt, shape, pictures):
