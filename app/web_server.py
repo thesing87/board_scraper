@@ -1108,8 +1108,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         self._serve_static(os.path.relpath(path, STATIC_DIR), 'application/javascript; charset=utf-8')
 
-    # 인테리어 아바타 파일 (app/static/avatar/: 캐릭터 GLB·동작·같이 쓰는 그림). 파일은 바뀌지 않으니 오래 보관 (바꾸면 화면이 ?v=를 올림)
-    AVATAR_RE = re.compile(r'/avatar/([A-Za-z0-9_]{1,40})\.(glb|png)')
+    # 인테리어 아바타 파일 (app/static/avatar/: 캐릭터·동작 GLB와 색·요철·머리카락 자리·얼굴 그림). 파일은 바뀌지 않으니 오래 보관 (바꾸면 화면이 ?v=를 올림)
+    AVATAR_RE = re.compile(r'/avatar/([a-z0-9_]{1,40})\.(glb|webp)')
 
     def _serve_avatar(self, match):
         path = os.path.join(STATIC_DIR, 'avatar', f'{match.group(1)}.{match.group(2)}')
@@ -1119,7 +1119,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         with open(path, 'rb') as f:
             content = f.read()
-        self._send_body(200, content, 'model/gltf-binary' if match.group(2) == 'glb' else 'image/png',
+        self._send_body(200, content, 'model/gltf-binary' if match.group(2) == 'glb' else 'image/webp',
                         cache_control='public, max-age=2592000')
 
     # 인테리어의 재질 그림과 가구 모델 (app/static/interior/). 화면이 주소에 판 번호(?v=)를 붙이니 오래 보관

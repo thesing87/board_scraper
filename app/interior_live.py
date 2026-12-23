@@ -1,6 +1,6 @@
 """3D 인테리어 함께 보기 (/interior/): 아바타 꾸미기 · 같은 도면을 보는 사람들의 움직임 · 채팅
 
-- 아바타: 사람마다 하나 (표 interior_avatars). 캐릭터는 RG Poly Cartoon City 무료판(CC0) 16명 중 하나 + 머리색
+- 아바타: 사람마다 하나 (표 interior_avatars). 캐릭터는 로컬 AI로 만든 12명 중 하나 + 머리색
 - 함께 보기: 화면이 /api/ledger/interior/live?plan=ID 를 SSE(EventSource)로 열어 두면 그 도면을 보는 사람들의
   들어옴·움직임·나감·꾸밈·채팅을 받음. 내 움직임·채팅은 POST /api/ledger/interior {action: move|chat|avatar}
 - 위치·동작은 메모리에만 둠 (서버를 다시 켜면 처음 자리). 마지막 자리는 하루 동안 기억해 다시 들어오면 그 자리
@@ -21,10 +21,12 @@ import interior
 from interior import InteriorError, _id, _num
 from storage import _db, _now
 
-CHARS = ('Character_1_2_2', 'Character_2_1_3', 'Character_3_2_3', 'Character_4_1_1', 'Character_5_2_3', 'Character_5_3_1',
-         'Character_6_2_2', 'Character_8_3_1', 'Character_9_3_4', 'Character_9_5_7', 'Character_10_4_3', 'Character_11_3_1',
-         'Character_B_1', 'PoliceMan_A_4_1', 'Character_Z_4', 'Character_Z_9')
-EVERYDAY = CHARS[:14]          # 처음 고르는 캐릭터 (좀비 빼고)
+CHARS = ('knit', 'cardigan', 'hoodie', 'overall', 'pajama', 'grandma', 'sweat', 'shirt', 'grayhood', 'check', 'mustard', 'grandpa')
+# 예전 만화 캐릭터로 저장한 모습 → 비슷한 새 캐릭터 (2026-12-24에 바꿈)
+OLD_CHARS = {'Character_1_2_2': 'mustard', 'Character_2_1_3': 'check', 'Character_3_2_3': 'hoodie', 'Character_4_1_1': 'grandma',
+             'Character_5_2_3': 'grandpa', 'Character_5_3_1': 'grayhood', 'Character_6_2_2': 'shirt', 'Character_8_3_1': 'sweat',
+             'Character_9_3_4': 'grandpa', 'Character_9_5_7': 'check', 'Character_10_4_3': 'sweat', 'Character_11_3_1': 'knit',
+             'Character_B_1': 'check', 'PoliceMan_A_4_1': 'shirt', 'Character_Z_4': 'pajama', 'Character_Z_9': 'grayhood'}
 HAIR_RE = re.compile(r'^#[0-9a-f]{6}$')
 ANIMS = ('idle', 'walk', 'run', 'look', 'stretch', 'jump', 'pose', 'fall')
 CHAT_LEN = 200                 # 글자
@@ -45,16 +47,18 @@ PING = 10                      # 초, 이만큼 보낼 게 없으면 빈 줄을 
 
 
 def default_look(user):
-    return {'char': EVERYDAY[user['id'] % len(EVERYDAY)], 'hair': ''}
+    return {'char': CHARS[user['id'] % len(CHARS)], 'hair': ''}
 
 
 def clean_look(v):
-    if not isinstance(v, dict) or v.get('char') not in CHARS:
+    char = v.get('char') if isinstance(v, dict) else None
+    char = OLD_CHARS.get(char, char) if isinstance(char, str) else None
+    if char not in CHARS:
         raise InteriorError('캐릭터가 올바르지 않아요.')
     hair = v.get('hair', '')
     if hair != '' and (not isinstance(hair, str) or not HAIR_RE.fullmatch(hair.lower())):
         raise InteriorError('머리색이 올바르지 않아요.')
-    return {'char': v['char'], 'hair': hair.lower()}
+    return {'char': char, 'hair': hair.lower()}
 
 
 def get_look(user):

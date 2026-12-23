@@ -4101,7 +4101,6 @@ function setSideTab(t) {
   if (t === 'plan' && !phoneMQ.matches) t = 'items';  // PC는 도면 탭 대신 맨 위 도면 줄
   if (side.dataset.tab === t) return;
   sideTab = t; side.dataset.tab = t; storeSet('interior_tab', t);
-  if (AV) AV.onTab(t);
   document.querySelectorAll('#sheetTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('sideBody').scrollTop = 0;
 }
@@ -4199,6 +4198,6 @@ AV = initAvatars({ scene, SX: v => SX(v), SZ: v => SZ(v), view: () => view, spaw
   // 함께 고치기: 다른 사람이 고친 조각 · 도면 전체 저장 · 다시 이었을 때 놓친 것 맞추기
   onEdit: applyRemote, onReload: m => { if (m.cid !== CID) resync(); },
   onHello: h => { openDoors.clear(); for (const k of h.doors || []) openDoors.add(k); setNearDoor(null); if (plan.id && h.rev !== plan.rev) resync(); },
-  onDoor: m => setDoor(m.what, m.open, false) }); AV.onTab(sideTab);
+  onDoor: m => setDoor(m.what, m.open, false) });
 computeEdges(); fillRoom(); fillNewPart(); setView('3d'); applyLook(); buildRoom(); rebuildAll(); refresh(); fit3d(); updUndo(); loop();
 boot();

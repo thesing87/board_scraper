@@ -1,9 +1,9 @@
 """인테리어 함께 보기 (interior_live.py): 아바타 꾸밈 저장, /api/ledger/interior/live(SSE)로 같은 도면을 보는 사람의
-들어옴·움직임·꾸밈·채팅·나감을 받음. 로그인이 있어야 하고, 들어와 있지 않으면 움직임·채팅을 받지 않음. 아바타 파일은 /avatar/ 아래 GLB·PNG만"""
+들어옴·움직임·꾸밈·채팅·나감을 받음. 로그인이 있어야 하고, 들어와 있지 않으면 움직임·채팅을 받지 않음. 아바타 파일은 /avatar/ 아래 GLB·WebP만"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
-import tempfile, threading, socket, json, queue, http.client, urllib.request, urllib.error, time
+import tempfile, threading, socket, json, queue, re, http.client, urllib.request, urllib.error, time
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
@@ -90,18 +90,23 @@ class Live:
 
 
 # ---- 아바타 파일: /avatar/ 아래 캐릭터·동작·그림만, 오래 보관
-st, ct, n = status('/avatar/Character_1_2_2.glb')
+st, ct, n = status('/avatar/knit.glb')
 assert st == 200 and ct == 'model/gltf-binary' and n > 10000
-assert status('/avatar/atlas.png')[:2] == (200, 'image/png') and status('/avatar/anims.glb')[0] == 200
+assert status('/avatar/moves.glb')[0] == 200
 for name in interior_live.CHARS:
     assert status(f'/avatar/{name}.glb')[0] == 200, name
-for bad in ('/avatar/nope.glb', '/avatar/../web_server.py', '/avatar/%2e%2e/x.glb', '/avatar/Character_1_2_2.js'):
+    for k in ('c', 'n', 'h', 't'):   # 색 · 요철 · 머리카락 자리 · 얼굴 그림
+        assert status(f'/avatar/{name}_{k}.webp')[:2] == (200, 'image/webp'), (name, k)
+for bad in ('/avatar/nope.glb', '/avatar/../web_server.py', '/avatar/%2e%2e/x.glb', '/avatar/knit.js', '/avatar/README.md'):
     assert status(bad)[0] == 404, bad
+# 화면이 아는 캐릭터와 서버가 받는 캐릭터가 같음
+js = open(os.path.join(os.path.dirname(interior_live.__file__), 'static', 'interior-avatar.js'), encoding='utf-8').read()
+assert tuple(re.findall(r"^  (\w+): \['", js[js.index('const WHO = {'):js.index('export const CHARS')], re.M)) == interior_live.CHARS
 assert status('/vendor/three/addons/loaders/GLTFLoader.js')[0] == 200 and status('/vendor/three/addons/utils/SkeletonUtils.js')[0] == 200
 
 # ---- 로그인 없으면 거절
 assert call(f'{API}/live?plan=1')[0] == 401
-assert call(API, {'action': 'avatar', 'look': {'char': 'Character_1_2_2', 'hair': ''}})[0] == 401
+assert call(API, {'action': 'avatar', 'look': {'char': 'knit', 'hair': ''}})[0] == 401
 
 from common import owner_login
 owner_login()   # 원래 관리자 비밀번호를 정함 (관리자 암호는 없어요)
@@ -115,13 +120,21 @@ pid = call(API, {'action': 'add', 'name': '우리 집', 'data': PLAN}, admin)[1]
 
 # ---- 아바타: 처음엔 정해 준 일상 캐릭터, 고르면 저장, 정해진 캐릭터·색만
 look = call(API, cookie=yeye)[1]['avatar']
-assert look['char'] in interior_live.EVERYDAY and look['hair'] == '', look
-st, r = call(API, {'action': 'avatar', 'look': {'char': 'PoliceMan_A_4_1', 'hair': '#AA3300'}}, yeye)
-assert st == 200 and r['look'] == {'char': 'PoliceMan_A_4_1', 'hair': '#aa3300'}, r
-assert call(API, cookie=yeye)[1]['avatar'] == {'char': 'PoliceMan_A_4_1', 'hair': '#aa3300'}
-for bad in ({'char': '../x', 'hair': ''}, {'char': 'Character_1_2_2', 'hair': 'red'}, {'char': 'Character_1_2_2', 'hair': '#12345'},
-            {'char': 'Character_1_2_2', 'hair': 3}, 'x', None):
+assert look['char'] in interior_live.CHARS and look['hair'] == '', look
+st, r = call(API, {'action': 'avatar', 'look': {'char': 'shirt', 'hair': '#AA3300'}}, yeye)
+assert st == 200 and r['look'] == {'char': 'shirt', 'hair': '#aa3300'}, r
+assert call(API, cookie=yeye)[1]['avatar'] == {'char': 'shirt', 'hair': '#aa3300'}
+for bad in ({'char': '../x', 'hair': ''}, {'char': 'knit', 'hair': 'red'}, {'char': 'knit', 'hair': '#12345'},
+            {'char': 'knit', 'hair': 3}, 'x', None):
     assert call(API, {'action': 'avatar', 'look': bad}, yeye)[0] == 400, bad
+
+# 예전 만화 캐릭터로 저장해 둔 모습은 비슷한 새 캐릭터로 (머리색은 그대로)
+assert set(interior_live.OLD_CHARS.values()) <= set(interior_live.CHARS)
+from storage import _db
+with _db() as conn, conn:
+    conn.execute("UPDATE interior_avatars SET look = ?", (json.dumps({'char': 'Character_4_1_1', 'hair': '#5b7fd6'}),))
+assert call(API, cookie=yeye)[1]['avatar'] == {'char': 'grandma', 'hair': '#5b7fd6'}
+assert call(API, {'action': 'avatar', 'look': {'char': 'PoliceMan_A_4_1', 'hair': '#AA3300'}}, yeye)[1]['look'] == {'char': 'shirt', 'hair': '#aa3300'}
 
 # ---- 들어와 있지 않으면 움직임·채팅 안 받음, 없는 도면은 거절
 assert call(API, {'action': 'move', 'id': pid, 'x': 10, 'z': 10, 'yaw': 0, 'a': 'idle'}, yeye)[0] == 400
@@ -138,7 +151,7 @@ b = Live(pid, admin)
 h = b.get('hello')
 people = {p['name']: p for p in h['people']}
 assert set(people) == {'예예', '임기범'} and people['예예']['pos'] == {'x': 120, 'z': 80.5, 'yaw': 1.2, 'a': 'walk'}
-assert people['예예']['look']['char'] == 'PoliceMan_A_4_1'
+assert people['예예']['look']['char'] == 'shirt'
 j = a.get('join')
 assert j['name'] == '임기범' and j['pos'] is None
 
@@ -151,8 +164,8 @@ for bad in ({'x': 'a', 'z': 1}, {'x': 1, 'z': 1, 'a': 'dance'}, {'x': 1e9, 'z': 
 
 # 꾸밈을 바꾸면 들어와 있는 사람에게 알림
 time.sleep(0.1)
-assert call(API, {'action': 'avatar', 'look': {'char': 'Character_Z_4', 'hair': ''}}, admin)[0] == 200
-assert a.get('look')['look']['char'] == 'Character_Z_4'
+assert call(API, {'action': 'avatar', 'look': {'char': 'grandpa', 'hair': ''}}, admin)[0] == 200
+assert a.get('look')['look']['char'] == 'grandpa'
 
 # 채팅: 모두에게(보낸 사람 포함), 공백은 하나로·길이 제한, 빈 말은 거절, 너무 빨리 보내면 거절
 st, r = call(API, {'action': 'chat', 'id': pid, 'text': '  소파는   여기 <b>어때</b>  '}, admin)

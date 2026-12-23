@@ -1,5 +1,5 @@
 // 3D 인테리어 아바타 · 함께 보기 · 채팅 (서버 interior_live.py). interior.js가 initAvatars(ctx)로 붙임
-// - 캐릭터: RG Poly Cartoon City 무료판(CC0) 16명, /avatar/<이름>.glb (그림은 /avatar/atlas.png 하나를 같이 씀), 동작은 /avatar/anims.glb
+// - 캐릭터: 로컬 AI로 만든 애니메이션 영화풍 12명, /avatar/<이름>.glb + 색(_c)·요철(_n)·머리카락 자리(_h)·얼굴 그림(_t) webp, 동작은 모두 /avatar/moves.glb 하나를 같이 씀
 // - 같은 도면을 보는 사람: /api/ledger/interior/live (SSE)로 들어옴·움직임·꾸밈·채팅·나감을 받음. 내 움직임은 0.15초마다 바뀐 것만 보냄
 // - 걸어 보기 문: door(누가 문을 열고 닫음) 소식은 ctx.onDoor로, hello의 doors(지금 열린 문)는 ctx.onHello에서 받음
 // - 함께 고치기: 같은 SSE로 edit(다른 사람이 고친 조각)·reload(도면 전체 저장)·hold(누가 어느 가구를 잡고 있는지)를 받아 ctx.onEdit·onReload·onHold로 넘김
@@ -9,46 +9,70 @@ import { GLTFLoader } from '/vendor/three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from '/vendor/three/addons/utils/SkeletonUtils.js';
 import { CSS2DObject } from '/vendor/three/addons/renderers/CSS2DRenderer.js';
 
-const V = 1;   // 아바타 파일을 바꾸면 올림 (브라우저가 오래 보관함)
-export const CHARS = ['Character_1_2_2', 'Character_2_1_3', 'Character_3_2_3', 'Character_4_1_1', 'Character_5_2_3', 'Character_5_3_1',
-  'Character_6_2_2', 'Character_8_3_1', 'Character_9_3_4', 'Character_9_5_7', 'Character_10_4_3', 'Character_11_3_1',
-  'Character_B_1', 'PoliceMan_A_4_1', 'Character_Z_4', 'Character_Z_9'];
+const V = 2;   // 아바타 파일을 바꾸면 올림 (브라우저가 오래 보관함)
+// 이름 → [부르는 말, 키(m), 원래 머리카락의 밝기(머리색을 바꿀 때 결을 살리는 기준)]
+const WHO = {
+  knit: ['크림 니트', 1.63, 0.0304],
+  cardigan: ['카디건', 1.65, 0.033],
+  hoodie: ['보라 후드', 1.66, 0.0517],
+  overall: ['멜빵바지', 1.6, 0.0461],
+  pajama: ['잠옷', 1.62, 0.026],
+  grandma: ['할머니', 1.55, 0.3392],
+  sweat: ['맨투맨', 1.75, 0.027],
+  shirt: ['흰 셔츠', 1.78, 0.0403],
+  grayhood: ['회색 후드', 1.74, 0.0211],
+  check: ['체크 남방', 1.77, 0.0293],
+  mustard: ['겨자 니트', 1.72, 0.0066],
+  grandpa: ['할아버지', 1.68, 0.5044],
+};
+export const CHARS = Object.keys(WHO);
 const HAIRS = ['', '#262626', '#5a3825', '#8b5a2b', '#c9a27a', '#efd08a', '#a3a3a3', '#f2f2f2', '#e07aa0', '#5b7fd6', '#c0392b'];
 const CLIP = { idle: 'Idle_A', walk: 'Walk_A', run: 'Runing_A', look: 'LookingAround', stretch: 'Idle_B', jump: 'Jump_B_Full', pose: 'FightM_Pose', fall: 'Death_A' };
 const ONCE = new Set(['look', 'stretch', 'jump', 'fall']);   // 한 번 하고 멈춤 (나머지는 되풀이)
 export const EMOTES = [['look', '두리번'], ['stretch', '기지개'], ['jump', '점프'], ['pose', '포즈'], ['fall', '쓰러지기']];
-export const HEIGHT = 1.7;   // m, 아바타 키 (실제 성인 정도 · 문 높이 2.1m)
-const SLIM = 0.8, HEAD = 0.85;  // 만화 캐릭터를 사람 비율에 가깝게: 몸 폭·두께 80%, 머리 85% (작아진 만큼 키에 맞춰 몸이 길어짐)
+export const HEIGHT = 1.7;   // m, 눈높이·카메라의 기준 키 (캐릭터마다 실제 키는 WHO에, 문 높이 2.1m)
+const STEP = { walk: 1.486, run: 2.889 };   // 동작 그대로일 때 엉덩이 높이 1m마다 1초에 나가는 거리(m). 실제로 움직인 만큼 재생 빠르기를 맞춰 발이 미끄러지지 않게 함
 const API = '/api/ledger/interior';
 
 const loader = new GLTFLoader();
-let atlas = null, atlasReady = null;
-const atlasTex = () => atlas || (atlas = Object.assign(new THREE.TextureLoader().load(`/avatar/atlas.png?v=${V}`, () => atlasDone()), { flipY: false, colorSpace: THREE.SRGBColorSpace }));
-let atlasDone = () => {};
-atlasReady = new Promise(r => { atlasDone = r; });
-const tmpl = {};             // 캐릭터 이름 → Promise<{scene, scale}>
-let animsP = null;           // Promise<AnimationClip[]>
+const texLoader = new THREE.TextureLoader();
+const tmpl = {}, pics = {};  // 이름 → Promise<scene>, 그림 이름 → Promise<Texture>
+let movesP = null;           // Promise<AnimationClip[]>
 function loadChar(name) {
-  return tmpl[name] || (tmpl[name] = loader.loadAsync(`/avatar/${name}.glb?v=${V}`).then(g => g.scene));
+  return tmpl[name] || (tmpl[name] = loader.loadAsync(`/avatar/${name}.glb?v=${V}`).then(g => g.scene).catch(err => { delete tmpl[name]; throw err; }));
 }
-function loadAnims() {
-  return animsP || (animsP = loader.loadAsync(`/avatar/anims.glb?v=${V}`).then(g => g.animations));
+function loadMoves() {
+  return movesP || (movesP = loader.loadAsync(`/avatar/moves.glb?v=${V}`).then(g => g.animations).catch(err => { movesP = null; throw err; }));
 }
-// 캐릭터에 없는 뼈(Root·IK)의 움직임은 빼고 붙임. 머리 크기 움직임도 뺌 (줄여 둔 머리가 되돌아가지 않게)
-function clipsFor(model, clips) {
-  const names = new Set(); model.traverse(o => names.add(o.name));
-  return clips.map(c => new THREE.AnimationClip(c.name, c.duration, c.tracks.filter(t => names.has(t.name.split('.')[0]) && t.name !== 'Head.scale')));
+function loadPic(file, srgb) {
+  return pics[file] || (pics[file] = texLoader.loadAsync(`/avatar/${file}.webp?v=${V}`).then(t => Object.assign(t, { flipY: false, anisotropy: 4, colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace })).catch(err => { delete pics[file]; throw err; }));
 }
-// 머리를 줄임 (동작을 붙이기 전에, 키를 재기 전에 한 번)
-function smallHead(model) { const h = model.getObjectByName('Head'); if (h) h.scale.multiplyScalar(HEAD); }
-function paint(model, hair) {
-  model.traverse(o => {
-    if (!o.isMesh) return;
-    o.castShadow = true; o.frustumCulled = false;   // 걷는 동안 몸이 처음 자리 밖으로 나가도 그림
-    const m = o.material = o.material.clone();
-    if (m.name === 'Hair' && hair) { m.map = null; m.color.set(hair); } else { m.map = atlasTex(); m.color.set('#ffffff'); }
-    m.roughness = 0.85; m.metalness = 0; m.needsUpdate = true;
-  });
+// 동작의 엉덩이 자리는 '엉덩이 높이 = 1'로 적혀 있어 캐릭터의 엉덩이 높이를 곱함 (캐릭터마다 한 번)
+function clipsFor(src, clips) {
+  if (src.userData.clips) return src.userData.clips;
+  const h = src.getObjectByName('Hips').position;
+  return src.userData.clips = clips.map(c => new THREE.AnimationClip(c.name, c.duration, c.tracks.map(t => {
+    if (t.name !== 'Hips.position') return t;
+    const v = t.values.slice();
+    for (let i = 0; i < v.length; i += 3) { v[i] = h.x + v[i] * h.y; v[i + 1] = h.y + v[i + 1] * h.y; v[i + 2] = h.z + v[i + 2] * h.y; }
+    return new THREE.VectorKeyframeTrack(t.name, t.times, v);
+  })));
+}
+// 겉면 재질. 머리색을 고르면 머리카락 자리(_h)만 그 색으로 물들이고, 밝고 어두운 결은 그대로 둠
+async function makeSkin(name, hair) {
+  const [map, normalMap, hairMap] = await Promise.all([loadPic(name + '_c', true), loadPic(name + '_n'), hair ? loadPic(name + '_h') : null]);
+  const m = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 0.88, metalness: 0 });
+  if (hairMap) {
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, { hairMap: { value: hairMap }, hairColor: { value: new THREE.Color(hair) }, hairLum: { value: WHO[name][2] } });
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D hairMap;\nuniform vec3 hairColor;\nuniform float hairLum;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+  float hairK = texture2D(hairMap, vMapUv).r, hairL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / hairLum;
+  diffuseColor.rgb = mix(diffuseColor.rgb, min(hairColor * clamp(0.4 + 0.6 * hairL, 0.3, 1.9), vec3(1.0)), hairK);`);
+    };
+    m.customProgramCacheKey = () => 'avatar-hair';
+  }
+  return m;
 }
 
 // 아바타 하나 (나 · 다른 사람)
@@ -59,26 +83,23 @@ function makeAvatar(name, mine) {
   const nm = document.createElement('span'); nm.className = 'av-name'; nm.textContent = name;
   tagEl.append(bubble, nm);
   const tag = new CSS2DObject(tagEl); tag.position.y = HEIGHT + 0.22; root.add(tag);
-  return { root, tag, tagEl, bubble, nm, name, mine, wrap: null, mixer: null, acts: {}, cur: null, a: 'idle', look: null, loading: 0,
+  return { root, tag, tagEl, bubble, nm, name, mine, wrap: null, skin: null, mixer: null, acts: {}, cur: null, a: 'idle', look: null, loading: 0, hip: 0.88, v: 0, px: null, pz: 0,
     x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, placed: false, bubbleT: 0 };
 }
 async function setLook(av, look) {
-  const key = look.char + '|' + look.hair; if (av.look === key) return;
+  const name = WHO[look.char] ? look.char : CHARS[0], key = name + '|' + look.hair; if (av.look === key) return;
   av.look = key; const n = ++av.loading;
-  const [src, clips] = await Promise.all([loadChar(look.char), loadAnims()]);
-  if (n !== av.loading) return;   // 그사이 또 바꿈
-  const model = cloneSkinned(src); paint(model, look.hair); smallHead(model);
-  const wrap = new THREE.Group(); wrap.add(model);
-  if (av.wrap) av.root.remove(av.wrap);
-  av.wrap = wrap; av.root.add(wrap);
+  let src, clips, skin;
+  try { [src, clips, skin] = await Promise.all([loadChar(name), loadMoves(), makeSkin(name, look.hair)]); } catch (err) { if (n === av.loading) av.look = null; return; }   // 못 받으면 지금 모습 그대로
+  if (n !== av.loading) { skin.dispose(); return; }   // 그사이 또 바꿈
+  const model = cloneSkinned(src), tall = WHO[name][1];
+  model.traverse(o => { if (o.isMesh) { o.material = skin; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });   // 걷는 동안 몸이 처음 자리 밖으로 나가도 그림
+  const wrap = new THREE.Group(); wrap.add(model); wrap.scale.setScalar(tall);   // 파일은 키가 1
+  if (av.wrap) { av.root.remove(av.wrap); av.mixer.stopAllAction(); av.skin.dispose(); }
+  av.wrap = wrap; av.skin = skin; av.root.add(wrap); av.tag.position.y = tall + 0.2; av.hip = src.getObjectByName('Hips').position.y * tall;
   av.mixer = new THREE.AnimationMixer(model); av.acts = {};
-  for (const c of clipsFor(model, clips)) av.acts[c.name] = av.mixer.clipAction(c);
+  for (const c of clipsFor(src, clips)) av.acts[c.name] = av.mixer.clipAction(c);
   av.cur = null; play(av, av.a, true); av.mixer.update(0.3);
-  if (!src.userData.scale) {   // 서 있는 모양으로 키를 재서 맞춤 (캐릭터마다 한 번)
-    model.updateMatrixWorld(true);
-    const bb = new THREE.Box3().setFromObject(model, true); src.userData.scale = HEIGHT / Math.max(0.1, bb.max.y - bb.min.y);
-  }
-  wrap.scale.set(src.userData.scale * SLIM, src.userData.scale, src.userData.scale * SLIM);
 }
 function play(av, a, now) {
   av.a = a;
@@ -111,7 +132,7 @@ export function initAvatars(ctx) {
 
   // ── 왼쪽 '나' 탭: 캐릭터 고르기 · 머리색 · 함께 보는 사람
   const charsEl = $('avChars'), hairEl = $('avHair');
-  charsEl.innerHTML = CHARS.map((c, i) => `<button type="button" data-v="${c}" title="${c.includes('_Z_') ? '좀비' : c.startsWith('Police') ? '경찰' : i + 1 + '번'}"><img alt=""><span>${c.includes('_Z_') ? '좀비' : c.startsWith('Police') ? '경찰' : i + 1}</span></button>`).join('');
+  charsEl.innerHTML = CHARS.map(c => `<button type="button" data-v="${c}" title="${WHO[c][0]}"><img src="/avatar/${c}_t.webp?v=${V}" width="120" height="150" loading="lazy" alt=""><span>${WHO[c][0]}</span></button>`).join('');
   hairEl.innerHTML = HAIRS.map(c => `<button type="button" data-v="${c}" class="${c ? '' : 'orig'}" style="${c ? 'background:' + c : ''}" title="${c ? c : '원래 색'}" aria-label="${c ? '머리색 ' + c : '원래 머리색'}"></button>`).join('');
   function markLook() {
     if (!myLook) return;
@@ -126,29 +147,6 @@ export function initAvatars(ctx) {
   }
   charsEl.onclick = e => { const b = e.target.closest('button'); if (b && myLook) chooseLook({ ...myLook, char: b.dataset.v }); };
   hairEl.onclick = e => { const b = e.target.closest('button'); if (b && myLook) chooseLook({ ...myLook, hair: b.dataset.v }); };
-  // 캐릭터 얼굴 그림: 작은 화면 하나로 한 번씩 찍어 둠 ('나' 탭을 처음 열 때)
-  let thumbsDone = false;
-  async function makeThumbs() {
-    if (thumbsDone) return; thumbsDone = true;
-    const W = 120, H = 150, r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-    r.setSize(W, H); r.outputColorSpace = THREE.SRGBColorSpace;
-    const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight('#ffffff', '#9a8a78', 2.2));
-    const d = new THREE.DirectionalLight('#fff', 1.6); d.position.set(1, 2, 3); sc.add(d);
-    const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 20);
-    atlasTex(); const [clips] = await Promise.all([loadAnims(), atlasReady]);   // 그림이 오기 전에 찍으면 까맣게 나옴
-    for (const b of charsEl.querySelectorAll('button')) {
-      const src = await loadChar(b.dataset.v), model = cloneSkinned(src); paint(model, ''); smallHead(model); model.scale.set(SLIM, 1, SLIM);
-      const mx = new THREE.AnimationMixer(model), idle = clipsFor(model, clips).find(c => c.name === CLIP.idle);
-      if (idle) { mx.clipAction(idle).play(); mx.update(0.5); }
-      sc.add(model); model.updateMatrixWorld(true);
-      const bb = new THREE.Box3().setFromObject(model, true), h = bb.max.y - bb.min.y, cy = bb.min.y + h * 0.72;
-      cam.position.set(0, cy, -h * 1.25); cam.lookAt(0, cy - h * 0.06, 0);   // 얼굴은 -z 쪽
-      r.render(sc, cam); b.querySelector('img').src = r.domElement.toDataURL('image/png');
-      sc.remove(model);
-    }
-    r.dispose(); r.forceContextLoss();
-  }
-
   function renderPeople() {
     const ul = $('avPeople'); ul.innerHTML = '';
     for (const av of people.values()) {
@@ -178,7 +176,7 @@ export function initAvatars(ctx) {
   }
   function drop(id) {
     const av = people.get(id); if (!av) return;
-    group.remove(av.root); av.tag.element.remove(); people.delete(id);
+    group.remove(av.root); av.tag.element.remove(); if (av.skin) av.skin.dispose(); av.loading++; people.delete(id);
     if (av === me) me = null;
   }
   function clearAll() { for (const id of [...people.keys()]) drop(id); seenChat.clear(); holds.clear(); sentHold = 'null'; if (ctx.onHold) ctx.onHold(); $('chatLog').innerHTML = ''; delete $('chatLog').dataset.day; renderPeople(); }
@@ -340,7 +338,14 @@ export function initAvatars(ctx) {
       av.root.position.set(ctx.SX(av.x), 0, ctx.SZ(av.z)); av.root.rotation.y = av.yaw;
       av.root.visible = !(av.mine && walking && (!third || camClose));   // 1인칭이거나 카메라가 몸에 붙으면 내 몸은 숨김
       av.tag.visible = av.root.visible;
-      if (av.mixer) av.mixer.update(dt);
+      if (av.mixer) {
+        // 걷기·뛰기는 실제로 움직인 빠르기에 맞춰 발을 디딤
+        const go = av.px === null || dt <= 0 ? av.v : Math.min(4, Math.hypot(av.x - av.px, av.z - av.pz) / 100 / dt), k = STEP[av.a];
+        av.v += (go - av.v) * Math.min(1, dt * 8);
+        if (k && av.cur) av.cur.timeScale = clampN(av.v / (k * av.hip), 0.35, 1.5);
+        av.mixer.update(dt);
+      }
+      av.px = av.x; av.pz = av.z;
     }
   }
   // 걸어 보기: interior.js의 walkStep이 부름. 내 아바타를 걸음 자리에 두고, 3인칭이면 카메라를 뒤에
@@ -413,6 +418,5 @@ export function initAvatars(ctx) {
     // 걸어 보기에서 문을 열고 닫음 → 같은 도면을 보는 사람에게 (도면엔 저장하지 않음)
     door: async (what, open) => { if (esPlan && meId) await ctx.req(API, { action: 'door', id: esPlan, what, open }); },
     emote,
-    onTab: t => { if (t === 'me') makeThumbs(); },
   };
 }
