@@ -51,17 +51,20 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 
 /* 달력·분석에서 확인할 결제 한 줄 (홈의 '확인할 결제' 카드와 같은 모양) */
 .ib-bar { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 48px; margin: 0 0 14px; padding: 0 14px; border: 0; border-radius: 14px;
-    background: #FAEEDA; color: #633806; font-size: 15px; font-weight: 700; }
+    background: var(--todo); color: var(--todo-ink); font-size: 15px; font-weight: 800; }
 .ib-bar i { font-style: normal; font-size: 13px; font-weight: 400; }
-/* 확인할 결제: 노란 카드, 한 줄에 가게·때·카드·분류 / 금액 / ✓ 확정 / ✕ 버리기, 줄을 누르면 펼쳐 고치기 */
-.inbox { margin-bottom: 14px; padding: 10px 10px 4px; border-radius: 16px; background: #FAEEDA; color: #633806; }
-.inbox-head { display: flex; align-items: center; gap: 8px; padding: 0 4px 8px; font-size: 14px; }
-.inbox-head span { flex: 1; font-weight: 700; }
+/* 확인할 결제: 분홍 머리줄(할 일) 아래 흰 줄들, 한 줄에 가게·때·카드·분류 / 금액 / ✓ 확정 / ✕ 버리기, 줄을 누르면 펼쳐 고치기 */
+.inbox { margin-bottom: 14px; border-radius: 18px; background: var(--surface); }
+.inbox-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 18px 18px 0 0; background: var(--todo); color: var(--todo-ink); font-size: 16px; }
+.inbox-head span { flex: 1; font-weight: 800; }
 .inbox-head b { margin-left: 2px; }
 .link-btn { height: auto; padding: 2px 4px; border: 0; background: none; color: inherit; font-size: 13px; }
 .inbox-head .link-btn { height: 40px; margin: -10px -6px -8px 0; padding: 0 10px; }   /* 글자 자리는 그대로, 누르는 자리만 크게 */
+.inbox .msg { margin: 0; padding: 8px 14px 12px; }
 .inbox .msg:empty { display: none; }
-.ib { margin-bottom: 6px; border-radius: 12px; background: var(--surface); color: var(--text); overflow: hidden; }
+.ib { color: var(--text); overflow: hidden; }
+.ib + .ib { border-top: 1px solid var(--divider); }
+.ib:last-child { border-radius: 0 0 18px 18px; }
 .ib-row { display: flex; align-items: center; gap: 10px; padding: 9px 8px 9px 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background .12s; }
 /* 눌림 표시: 줄의 빈 곳(펼치기)은 줄 배경만, ✓·✕는 그 버튼만 (휴대폰 기본 회색 표시가 줄 전체에 잡히던 것) */
 .ib-row:active:not(:has(button:active)) { background: var(--soft); }
@@ -224,8 +227,9 @@ html:not(.in-app) .app-only { display: none !important; }
 #app.inbox-open > :not(#ib-page-head):not(#inbox-sec):not(#undo):not(#views):not(#sheet-wrap):not(#pv) { display: none !important; }
 #app:not(.inbox-open) > #ib-page-head { display: none; }
 #app.inbox-open .inbox-head > span { visibility: hidden; }
+#app.inbox-open .inbox-head { background: none; color: var(--text); border-bottom: 1px solid var(--divider); }   /* 결제 확인 화면은 제목이 따로 있어 분홍 줄 없이 */
 #ib-page-n { color: #854F0B; }
-.ib-empty { margin: 4px 4px 10px; font-size: 14px; }
+.ib-empty { margin: 0; padding: 14px; font-size: 14px; }
 .tab-n { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--soft); color: var(--muted); font-size: 11.5px; line-height: 20px; text-align: center; }
 .tab-n.warm { background: #D85A30; color: #fff; }
 .tab-n[hidden] { display: none; }
@@ -277,17 +281,20 @@ button.wide { width: 100%; height: 44px; margin-bottom: 10px; border-radius: 12p
 .minus { color: #A32D2D !important; }
 
 /* 맨 위 요약 */
-.hero { padding: 4px 2px 16px; }
-.period { display: flex; align-items: center; gap: 2px; margin: 0 0 12px -6px; }
-.period-label { height: 32px; padding: 0 4px; border: 0; background: none; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; }
+/* 노란 머리 위에 기간, 그 아래 총합 상자 (yellow.css). 노랑은 상자 중간까지 */
+.hero { --pt: 16px; --band-h: 118px; padding: 0 0 16px; }
+.period { display: flex; align-items: center; gap: 2px; margin: 0 0 10px -6px; color: var(--band-ink); }
+.period .icon { color: var(--band-ink); }
+.hero-box { padding: 13px 16px 14px; }
+.period-label { height: 32px; padding: 0 4px; border: 0; background: none; font-size: 19px; font-weight: 900; letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; }
 .period-label.day { cursor: pointer; color: #185FA5; }
 .icon { width: 32px; height: 32px; padding: 0; border: 0; background: none; font-size: 20px; line-height: 1; color: var(--muted); }
 .hero-label { font-size: 13px; color: var(--muted); }
-.hero-amt { margin-top: 2px; font-size: 30px; font-weight: 700; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
-.hero-sub { display: flex; gap: 14px; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.hero-amt { margin-top: 1px; font-size: 34px; font-weight: 900; letter-spacing: -.045em; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.hero-sub { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; margin-top: 9px; font-size: 13px; color: var(--muted); }
 .hero-sub b { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
-.hero-bar { height: 6px; margin-top: 12px; border-radius: 3px; background: #E5E7EB; overflow: hidden; }
-.hero-bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: #E24B4A; transition: width .3s; }
+.hero-bar { height: 9px; margin-top: 8px; border-radius: 9px; background: var(--track); overflow: hidden; }
+.hero-bar i { display: block; height: 100%; width: 0; border-radius: 9px; background: var(--fill); transition: width .3s; }
 /* 지난달과 비교: ▲ 더 씀(빨강) ▼ 덜 씀(초록) */
 .hero-cmp { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
 .hero-cmp b { font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -633,7 +640,7 @@ button.wide { width: 100%; height: 44px; margin-bottom: 10px; border-radius: 12p
     .alt { font-size: 11.5px; }
     .period-label { font-size: 16px; }
     .hero-label { font-size: 12px; }
-    .hero-amt { font-size: 29px; }
+    .hero-amt { font-size: 33px; }
     .hero-sub { font-size: 12px; }
     .pp { font-size: 12px; }
     .seg button { font-size: 11.5px; }
@@ -865,7 +872,7 @@ html.theme-dark :is(.plus, .period-label.day, .period-label.range, .dc.today .n,
 html.theme-dark :is(.cmp-dn, .ib .note.rec) { color: #34D399; }
 html.theme-dark :is(.cmp-new, .set-dot, .tab-n.warm) { background: #C53030; }
 html.theme-dark :is(#ib-page-n, .nm-offnote) { color: #F5B563; }
-html.theme-dark :is(.seg, .hero-bar) { background: #2C313A; }
+html.theme-dark .seg { background: #2C313A; }
 html.theme-dark .seg button.on { background: #4A515D; color: #FFFFFF; }
 html.theme-dark .kind button.ex.on { background: #7F2A2E; color: #FFE3E3; }
 html.theme-dark .kind button.in.on { background: #1E4A86; color: #E3EEFF; }

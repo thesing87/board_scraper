@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 금액 인식 알림의 상태 표시줄 아이콘 (한 가지 색 영수증 모양) -->
+<!-- 상태 표시줄의 알림 아이콘 (한 가지 색): 앱 아이콘과 같은 겹친 두 집 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -7,5 +7,5 @@
     android:viewportHeight="24">
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M6,2h12a1,1 0,0 1,1 1v18l-2.5,-1.5L14,21l-2,-1.5L10,21l-2.5,-1.5L5,21V3a1,1 0,0 1,1 -1zM8,7v2h8V7zM8,11v2h8v-2zM8,15v2h5v-2z" />
+        android:pathData="M8.5,3.5L15,9v11.500H2V9zM15.5,3.5L22,9v11.500h-5.500V8.300L13.160,5.480z" />
 </vector>

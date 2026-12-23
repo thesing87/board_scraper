@@ -78,6 +78,9 @@ public class MainActivity extends Activity implements Updater.Host {
     static final String[] TAB_NAMES = {"가계부", "근무표", "홈", "게임", "메모", "주식", "노래", "카드", "인테리어"};
     static final int[] TAB_ICONS = {R.drawable.ic_tab_ledger, R.drawable.ic_tab_duty, R.drawable.ic_tab_home, R.drawable.ic_tab_game,
             R.drawable.ic_tab_memo, R.drawable.ic_tab_stock, R.drawable.ic_tab_song, R.drawable.ic_tab_card, R.drawable.ic_tab_room};
+    /** 고른 탭의 안쪽을 희게 채운 아이콘 (밝은 화면, 1.72부터). 선만 있는 주식은 없음(0) */
+    private static final int[] TAB_ICONS_ON = {R.drawable.ic_tab_ledger_on, R.drawable.ic_tab_duty_on, R.drawable.ic_tab_home_on, R.drawable.ic_tab_game_on,
+            R.drawable.ic_tab_memo_on, 0, R.drawable.ic_tab_song_on, R.drawable.ic_tab_card_on, R.drawable.ic_tab_room_on};
     /** 홈 말고 고를 수 있는 탭, 더보기 판·편집 화면에 놓는 순서 (1.58부터) */
     static final int[] TAB_ORDER = {TAB_STOCK, TAB_LEDGER, TAB_CARD, TAB_DUTY, TAB_MEMO, TAB_ROOM, TAB_SONG, TAB_GAME};
     /** 위쪽 줄에 홈 말고 둘 수 있는 탭 수 (홈 + 이만큼 + 더보기) */
@@ -692,7 +695,7 @@ public class MainActivity extends Activity implements Updater.Host {
         dot.setColor(col(R.color.pull));
         pullDot.setBackground(dot);
         pullIcon.setColorFilter(col(R.color.ink));
-        morePanel.setBackgroundColor(col(R.color.bar));
+        morePanel.setBackgroundColor(col(R.color.panel));
         for (WebView w : webs) w.setBackgroundColor(col(R.color.bg));
     }
 
@@ -706,9 +709,9 @@ public class MainActivity extends Activity implements Updater.Host {
         root.setOrientation(LinearLayout.VERTICAL);
         this.root = root;
 
-        // ---- 위쪽 한 줄: 탭(홈 | 주식(관리자만) | 가계부 | 근무표 | 메모 | 게임, 아이콘 위·이름 아래, 고른 탭은 검정 + 검정 밑줄, 나머지는 회색)
+        // ---- 위쪽 한 줄: 탭(홈 | 주식(관리자만) | 가계부 | 근무표 | 메모 | 게임, 아이콘 위·이름 아래, 고른 탭은 검정 + 검정 밑줄, 나머지는 짙은 밤색)
         // 보이는 탭끼리 폭을 똑같이 나눔 (여섯 칸이면 칸마다 고정 폭으로는 넘침)
-        // 흰 바탕(어두운 화면이면 짙은 회색, 색은 paintLook), 아래에 옅은 선. 제목·새로고침 버튼은 없음 (새로고침은 페이지 맨 위에서 끌어내리기)
+        // 노란 바탕(1.72부터, 어두운 화면이면 짙은 회색과 옅은 선, 색은 paintLook). 제목·새로고침 버튼은 없음 (새로고침은 페이지 맨 위에서 끌어내리기)
         // (설정은 각 페이지의 아래 메뉴에, 이 휴대폰의 것도 홈 > 설정. 페이지를 못 열면 위 안내 줄을 눌러 앱 설정)
         bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -848,7 +851,11 @@ public class MainActivity extends Activity implements Updater.Host {
     private void paintTabs() {
         for (int k = 0; k < PATHS.length; k++) {
             int color = col(k == tab ? R.color.ink : R.color.tab_dim);
-            tabIcons[k].setColorFilter(color);
+            // 밝은 화면에서 고른 탭은 안쪽을 희게 채운 아이콘 (1.72부터, 노란 줄 위)
+            boolean fill = k == tab && !dark && TAB_ICONS_ON[k] != 0;
+            tabIcons[k].setImageResource(fill ? TAB_ICONS_ON[k] : TAB_ICONS[k]);
+            if (fill) tabIcons[k].clearColorFilter();
+            else tabIcons[k].setColorFilter(color);
             tabLabels[k].setTextColor(color);
             tabLabels[k].setTypeface(k == tab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             tabLines[k].setVisibility(k == tab ? View.VISIBLE : View.INVISIBLE);

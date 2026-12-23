@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 고른 탭(밝은 화면, 1.72부터): ic_tab_game과 같은 선에 안쪽만 흰색 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M8,7h8a5.5,5.5 0,0 1,0 11h-8a5.5,5.5 0,0 1,0 -11z" />
+    <path
+        android:strokeColor="#FF111111"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8,7h8a5.5,5.5 0,0 1,0 11h-8a5.5,5.5 0,0 1,0 -11zM7,11v3M5.5,12.5h3" />
+    <path
+        android:fillColor="#FF111111"
+        android:pathData="M15.5,11.5m-1,0a1,1 0,1 1,2 0a1,1 0,1 1,-2 0M17.5,13.8m-1,0a1,1 0,1 1,2 0a1,1 0,1 1,-2 0" />
+</vector>

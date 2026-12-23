@@ -2,15 +2,16 @@
 <resources>
     <!-- 성공·연결됨 같은 '잘 됨' 표시에만 쓰는 초록 (꾸밈 색은 아래 ink·brand) -->
     <color name="green">#0F6E56</color>
-    <!-- 앱 아이콘 바탕 (노랑) -->
-    <color name="icon_bg">#FFD43B</color>
-    <!-- 앱 색 (아이콘에 맞춘 흰·검정·노랑): 글자·고른 탭·제목은 ink, 고른 칩 바탕은 brand_soft -->
+    <!-- 앱 아이콘 바탕 (그림 가장자리와 같은 크림색) -->
+    <color name="icon_bg">#FCF8EB</color>
+    <!-- 앱 색 (흰·검정·노랑): 글자·고른 탭·제목은 ink, 고른 칩 바탕은 brand_soft -->
     <color name="ink">#111111</color>
     <color name="brand_soft">#FFF3C4</color>
-    <!-- 위쪽 탭 줄: 흰 바탕, 아래 옅은 선, 고르지 않은 탭은 회색 -->
-    <color name="bar">#FFFFFF</color>
-    <color name="bar_line">#ECECEC</color>
-    <color name="tab_dim">#666666</color>
+    <!-- 위쪽 탭 줄(1.72부터 노랑): 아래 페이지의 노란 머리(app/static/yellow.css)와 이어지게 선도 노랑, 고르지 않은 탭은 짙은 밤색. 더보기 판은 흰색 -->
+    <color name="bar">#FFD43B</color>
+    <color name="bar_line">#FFD43B</color>
+    <color name="tab_dim">#5C4B00</color>
+    <color name="panel">#FFFFFF</color>
     <color name="green_soft">#E1F5EE</color>
     <color name="text">#111827</color>
     <color name="muted">#525A66</color>
@@ -20,17 +21,17 @@
     <!-- 앱 설정의 칸 테두리 · 낱말 칩 테두리 -->
     <color name="line">#E3E5E1</color>
     <color name="chip_line">#D1D5DB</color>
-    <!-- 위쪽 할 일 한 줄 · 끌어내려 새로고침 동그라미 -->
-    <color name="banner">#FAEEDA</color>
-    <color name="banner_text">#633806</color>
+    <!-- 위쪽 할 일 한 줄(페이지의 '확인할 결제'와 같은 분홍) · 끌어내려 새로고침 동그라미 -->
+    <color name="banner">#FF9DBA</color>
+    <color name="banner_text">#111111</color>
     <color name="pull">#FFFFFF</color>
 
     <!-- 앱 화면(MainActivity)은 고른 화면 모드에 따라 둘 중 하나를 직접 씌우므로(Look) 색을 바로 적음 -->
     <style name="AppThemeLight" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">#111111</item>
-        <item name="android:colorPrimaryDark">#FFFFFF</item>
+        <item name="android:colorPrimaryDark">#FFD43B</item>
         <item name="android:colorAccent">#111111</item>
-        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:statusBarColor">#FFD43B</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowBackground">@color/bg_light</item>
     </style>
@@ -50,9 +51,13 @@
         <item name="android:colorPrimary">@color/ink</item>
         <item name="android:colorPrimaryDark">@color/bar</item>
         <item name="android:colorAccent">@color/ink</item>
-        <!-- 위쪽 상태 표시줄도 흰 바탕에 어두운 아이콘 -->
+        <!-- 위쪽 상태 표시줄도 노란 바탕에 어두운 아이콘 -->
         <item name="android:statusBarColor">@color/bar</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowBackground">@color/bg</item>
+    </style>
+    <!-- 앱 설정: 탭 줄이 없어 상태 표시줄도 화면 바탕색 -->
+    <style name="AppTheme.Plain" parent="AppTheme">
+        <item name="android:statusBarColor">@color/bg</item>
     </style>
 </resources>

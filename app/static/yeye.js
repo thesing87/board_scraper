@@ -163,8 +163,8 @@
         const who = d.people.find(p => p.id === d.person_id) || d.people[0];
         const big = p => {
             const t = types[p.today], n = types[p.tomorrow];
-            return `<div class="big-duty"><span class="lbl">${esc(p.name)}</span><span class="v"${t ? ` style="color:${tint.text(t.color, mix(t.color, false, 0.4))}"` : ''}>${t ? esc(t.name) : '근무 없음'}</span>
-                ${t && t.start_time ? `<span class="tm">${t.start_time}–${t.end_time}</span>` : ''}<span class="nx">내일 ${n ? esc(n.name) : '–'}</span></div>`;
+            return `<div class="big-duty"><div class="bd-top"><span class="lbl">${esc(p.name)}, 오늘</span><span class="nx">내일 ${n ? esc(n.name) : '–'}</span></div><span class="v">${t ? esc(t.name) : '근무 없음'}</span>
+                ${t && t.start_time ? `<span class="tm">${t.start_time}–${t.end_time}</span>` : ''}</div>`;
         };
         const rows = d.people.filter(p => p !== who).map(p => {
             const t = types[p.today], n = types[p.tomorrow];
@@ -268,7 +268,6 @@
         if (!mm) return;
         $('memo-new').hidden = !mm.unread;
         $('memo-new').textContent = `새 ${mm.unread}`;
-        $('memo-card').classList.toggle('has-new', !!mm.unread);
         const ids = mm.members || [];
         const color = id => MEMO_COLORS[(ids.includes(id) ? ids.indexOf(id) : id || 0) % MEMO_COLORS.length];
         $('memo-body').innerHTML = mm.memos.map(m => {

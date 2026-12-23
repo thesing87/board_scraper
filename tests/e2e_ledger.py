@@ -107,7 +107,7 @@ try:
               "return Math.abs((b.top + b.bottom) / 2 - (i.top + i.bottom) / 2) < 1 && Math.abs((b.left + b.right) / 2 - (i.left + i.right) / 2) < 1")   # ＋는 정가운데
     assert txt('period') == f'{date.today().year}년 {date.today().month}월' and txt('m-label') == '이번 달 총합'
     font = lambda sel: js(f"return getComputedStyle(document.querySelector('{sel}')).fontSize")
-    assert font('body') == '14px' and font('.hero-amt') == '30px'      # PC
+    assert font('body') == '14px' and font('.hero-amt') == '34px'      # PC
     # 보기: 달력·분석을 누르면 그 칸만
     view('cal'); assert vis('totals') and not vis('pane-list') and not vis('type-seg')
     view('ana'); assert vis('pane-ana') and not vis('totals')
@@ -674,7 +674,7 @@ try:
     d.set_window_size(400, 860); time.sleep(.5)
     # 휴대폰 폭: 가계부 안의 글자 1px 작게 (위쪽 사이트 메뉴는 그대로)
     font = lambda sel: js(f"return getComputedStyle(document.querySelector('{sel}')).fontSize")
-    assert font('body') == '13px' and font('.hero-amt') == '29px', (font('body'), font('.hero-amt'))
+    assert font('body') == '13px' and font('.hero-amt') == '33px', (font('body'), font('.hero-amt'))
     assert box('e-amt')[0] == box('e-date')[0] < box('e-shop')[0] and box('e-shop')[1] > 250, (box('e-amt'), box('e-shop'), box('e-date'))
     assert js("return document.documentElement.scrollWidth <= window.innerWidth")
     d.set_window_size(1280, 900); time.sleep(.5)

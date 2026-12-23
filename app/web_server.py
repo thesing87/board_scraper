@@ -289,6 +289,8 @@ STATIC_FILES = {
     '/photo-kit.js': ('photo-kit.js', 'application/javascript; charset=utf-8'),
     '/nav.css': ('nav.css', 'text/css; charset=utf-8'),
     '/tabbar.css': ('tabbar.css', 'text/css; charset=utf-8'),
+    # YeYe홈 '노란 집' 모습 (홈·가계부·근무표·메모)
+    '/yellow.css': ('yellow.css', 'text/css; charset=utf-8'),
     # YeYe홈 탭들의 설정 화면이 함께 쓰는 모양과 알림 스위치
     '/settings.css': ('settings.css', 'text/css; charset=utf-8'),
     '/settings.js': ('settings.js', 'application/javascript; charset=utf-8'),

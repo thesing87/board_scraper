@@ -7,6 +7,7 @@
     <color name="bar">#181B21</color>
     <color name="bar_line">#2C313A</color>
     <color name="tab_dim">#9BA3B0</color>
+    <color name="panel">#181B21</color>
     <color name="green_soft">#132C24</color>
     <color name="text">#E8EAED</color>
     <color name="muted">#9BA3B0</color>
@@ -15,8 +16,8 @@
     <color name="card">#181B21</color>
     <color name="line">#2C313A</color>
     <color name="chip_line">#3A404A</color>
-    <color name="banner">#2D2414</color>
-    <color name="banner_text">#F5D08A</color>
+    <color name="banner">#5A2438</color>
+    <color name="banner_text">#FFD3E0</color>
     <color name="pull">#2C313A</color>
 
     <style name="AppTheme" parent="AppThemeDark" />

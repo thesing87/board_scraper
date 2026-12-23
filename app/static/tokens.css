@@ -156,11 +156,6 @@ html.theme-dark .stk-chip.is-down, html.theme-dark .stk-line b.is-down { color: 
 html.theme-dark .stk-chip.is-down { background: #172A45; }
 
 /* 가계부·YeYe홈·근무표·카드·주식·EV 고정 파스텔 보정 */
-html.theme-dark .inbox,
-html.theme-dark .ib-bar,
-html.theme-dark .inbox-card { background: #2D2414 !important; color: #F5D08A; }
-html.theme-dark .inbox-card .head b,
-html.theme-dark .inbox-card .more { color: #F5D08A; }
 html.theme-dark .ib .amt,
 html.theme-dark .sums .ex,
 html.theme-dark .sub b.ex,

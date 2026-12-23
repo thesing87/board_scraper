@@ -29,16 +29,20 @@ a { color: var(--brand); }
 .head b { font-size: 13px; color: var(--muted); font-weight: 600; }
 .head .sub { font-weight: 400; color: var(--faint); margin-left: 4px; }
 
-/* 제목 줄 · 찾기 · 거르기 */
-.ttl { display: flex; align-items: center; gap: 8px; margin: 2px 2px 10px; }
-.ttl b { font-size: 18px; flex: 1; }
+/* 제목 줄 · 찾기 · 거르기 (노란 머리 위, yellow.css). 노랑은 거르기 칩 중간까지 */
+#list-view { --pt: 12px; --band-h: 76px; }
+#past-view { --pt: 12px; --band-h: 52px; }
+.ttl { display: flex; align-items: center; gap: 8px; margin: 2px 4px 10px; color: var(--band-ink); }
+.ttl b { font-size: 22px; font-weight: 900; letter-spacing: -.03em; flex: 1; }
+.ttl .ibtn { border: 0; background: none; }
+.ttl .ibtn svg { width: 22px; height: 22px; stroke: var(--band-ink); }
 .ibtn { width: 34px; height: 34px; padding: 0; display: flex; align-items: center; justify-content: center; }
 .ibtn svg { width: 17px; height: 17px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; }
 .search { display: flex; gap: 6px; margin-bottom: 10px; }
 .search input { flex: 1; }
-.filters { display: flex; gap: 6px; margin-bottom: 4px; overflow-x: auto; scrollbar-width: none; }
+.filters { display: flex; gap: 6px; margin-bottom: 14px; overflow-x: auto; scrollbar-width: none; }
 .filters::-webkit-scrollbar { display: none; }
-.f { flex: 0 0 auto; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; color: var(--muted); }
+.f { flex: 0 0 auto; height: 34px; padding: 0 13px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--text); }
 .f.on { background: var(--brand); border-color: var(--brand); color: var(--on-brand); font-weight: 700; }
 .f .n { margin-left: 4px; font-size: 11px; opacity: .8; }
 .sect { font-size: 12px; color: var(--faint); margin: 12px 2px 6px; }
@@ -71,6 +75,10 @@ a { color: var(--brand); }
 .sw.open .memo, .sw.moving .memo { border-radius: 14px 0 0 14px; }
 .sw.moving .memo { transition: none; }
 .memo.pin { background: #FFFBEA; }
+/* 맨 위 고정 메모 하나만 굵은 테두리 */
+#memos > .sw:first-child:has(> .memo.pin) { border: 2.5px solid var(--edge); border-radius: 18px; box-shadow: var(--drop); margin: 0 4px 14px 0; }
+#memos > .sw:first-child > .memo.pin { background: var(--surface); box-shadow: none; }
+html.theme-dark #memos > .sw:first-child:has(> .memo.pin) { margin-right: 0; }
 .memo.unread { box-shadow: inset 0 0 0 1.5px var(--u, #D6497A); }
 .memo .top { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
 .memo .top .tm { margin-left: auto; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
@@ -102,7 +110,7 @@ a { color: var(--brand); }
 .cl li small { margin-left: auto; font-size: 11px; color: var(--faint); white-space: nowrap; padding-left: 6px; }
 .cl li.more { min-height: 26px; color: var(--faint); font-size: 12px; padding-left: 34px; }
 .fab { position: fixed; right: max(16px, calc(50% - 344px)); bottom: calc(env(safe-area-inset-bottom) + 72px); z-index: 50; height: 48px; padding: 0 18px 0 14px; border: 0; border-radius: 999px;
-    background: var(--brand); color: var(--on-brand); font-weight: 700; display: flex; align-items: center; gap: 6px; box-shadow: 0 8px 18px -8px rgba(0,0,0,.5); font-size: 14px; }
+    font-weight: 700; display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .fab svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 #list-view { padding-bottom: 60px; }
 body .nav-toast { bottom: calc(env(safe-area-inset-bottom) + 132px); }   /* 떠 있는 안내(nav.js)는 ＋ 메모 버튼 위로 */

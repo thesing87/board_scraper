@@ -199,7 +199,7 @@
             return `<div${h ? ` class="hol" title="${esc(h.name)}"` : ''}>${n === 1 ? '내일' : WD[parse(day).getDay()]}${badge(d.near[day])}</div>`;
         }).join('');
         $('today').innerHTML = `<div class="main"><div class="lbl">${esc(person ? person.name : '')} · 오늘 ${short(d.today)}</div>
-            <div class="big" ${t ? `style="color:${tint.text(t.color, mix(t.color, false, 0.4))}"` : ''}>${big}</div></div><div class="next">${next}</div>`;
+            <div class="big">${big}</div></div><div class="next">${next}</div>`;
     }
 
     function renderCal() {

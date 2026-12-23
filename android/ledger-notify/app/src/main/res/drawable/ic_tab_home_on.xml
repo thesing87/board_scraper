@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 고른 탭(밝은 화면, 1.72부터): ic_tab_home과 같은 선에 안쪽만 흰색 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,10.5L12,4l8,6.5V19a1,1 0,0 1,-1 1h-4.5v-5.5h-5V20H5a1,1 0,0 1,-1 -1z" />
+    <path
+        android:strokeColor="#FF111111"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M4,10.5L12,4l8,6.5V19a1,1 0,0 1,-1 1h-4.5v-5.5h-5V20H5a1,1 0,0 1,-1 -1z" />
+</vector>

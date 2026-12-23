@@ -72,6 +72,7 @@
         <!-- 설정: 가계부 주소·권한·연결 주소·앱별 끄기·최근 보낸 알림 -->
         <activity
             android:name=".SettingsActivity"
+            android:theme="@style/AppTheme.Plain"
             android:exported="false"
             android:label="YeYe홈 설정"
             android:parentActivityName=".MainActivity" />

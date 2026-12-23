@@ -1,0 +1,33 @@
+/* YeYe홈 '노란 집' 모습 (홈·가계부·근무표·메모가 함께 씀, 각 화면의 CSS와 tabbar.css 뒤에 읽음).
+   - 노랑: 앱의 노란 위쪽 탭 줄(1.72부터)에서 화면 머리까지 이어짐
+   - 굵은 테두리: 화면마다 가장 먼저 볼 하나에만 (홈 오늘 근무 · 가계부 총합 · 근무표 오늘 · 메모 맨 위 고정)
+   - 분홍: 할 일 (확인할 결제)
+   어두운 화면에서는 노란 머리 없이, 테두리는 흰색 */
+:root {
+    --bg: #F7F6F2;
+    --band: #FFD43B; --band-ink: #111111; --band-dim: #5C4B00;
+    --edge: #111111; --drop: 4px 4px 0 var(--edge);
+    --todo: #FF9DBA; --todo-ink: #111111;
+    --fill: #111111; --track: #EBE8DE;
+}
+html.theme-dark {
+    --bg: #0F1115;
+    --band: transparent; --band-ink: #E8EAED; --band-dim: #9BA3B0;
+    --edge: #E8EAED; --drop: none;
+    --todo: #5A2438; --todo-ink: #FFD3E0;
+    --fill: #E8EAED; --track: #2C313A;
+}
+
+/* 노란 머리: 화면 맨 위(페이지 여백 --pt)부터 --band-h만큼, 옆은 화면 끝까지. 내용은 그 위에 얹힘 */
+:is(.yhome, .hero, #roster, #list-view, #past-view)::before { content: ''; display: block; position: relative; z-index: -1;
+    height: var(--band-h); margin: calc(-1 * var(--pt)) 0 calc(var(--pt) - var(--band-h)); background: var(--band);
+    box-shadow: 0 0 0 100vmax var(--band); clip-path: inset(0 -100vmax); pointer-events: none; }
+
+/* 가장 먼저 볼 하나 */
+.ybox { border: 2.5px solid var(--edge); border-radius: 18px; background: var(--surface); box-shadow: var(--drop); margin-right: 4px; }
+html.theme-dark .ybox { margin-right: 0; }
+
+/* ＋ 단추: 노랑에 굵은 테두리. 어두우면 흰색 (근무표의 ＋만 노랑) */
+.fab { border: 2.5px solid var(--edge); border-radius: 20px; background: #FFD43B; color: #111111; box-shadow: 3px 3px 0 var(--edge); }
+html.theme-dark .fab { border: 0; background: #E8EAED; box-shadow: 0 6px 16px rgba(0, 0, 0, .4); }
+html.theme-dark .fab.ev-fab { background: var(--pop); }

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 아이콘 (1.72부터): 유리로 된 두 집이 겹친 그림. 그림은 바탕까지 한 장이고, 바탕색은 그림 가장자리의 크림색과 같음.
+     monochrome은 배경화면 색을 따르는 테마 아이콘(안드로이드 13부터) -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/icon_bg" />
-    <foreground android:drawable="@drawable/ic_launcher_fg" />
+    <foreground android:drawable="@drawable/ic_launcher_art" />
+    <monochrome android:drawable="@drawable/ic_launcher_mono" />
 </adaptive-icon>
