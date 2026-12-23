@@ -277,8 +277,13 @@ try:
     assert base64.b64decode(pc.specs[-1]['images'][0]) == fake_pc.JPG + bytes([3]) and pc.specs[-1]['rest'] is False
     look = "return getComputedStyle(document.querySelector('#dots-stage .dot-walk')).backgroundImage.split('/').at(-1)"
     assert js(look).startswith('walk-right.png')
-    before = js("return getComputedStyle(document.querySelector('#dots-stage .dot-walk')).backgroundPositionX"); time.sleep(.4)
-    assert js("return getComputedStyle(document.querySelector('#dots-stage .dot-walk')).backgroundPositionX") != before      # 걷고 있음
+    for motion in ('no-preference', 'reduce'):                                       # 걷고 있음. Windows에서 애니메이션을 끈 화면에서도
+        d.execute_cdp_cmd('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': motion}]})
+        steps = set()
+        for _ in range(8):
+            steps.add(js("return getComputedStyle(document.querySelector('#dots-stage .dot-walk')).backgroundPositionX")); time.sleep(.13)
+        assert len(steps) >= 4, (motion, steps)
+    d.execute_cdp_cmd('Emulation.setEmulatedMedia', {'features': []})
     js("document.querySelector('#dots [data-view=left]').click()")
     assert js(look).startswith('walk-left.png')
     js("document.querySelector('#dots [data-save]').click()")

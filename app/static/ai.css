@@ -120,6 +120,8 @@ button, select, textarea { font: inherit; color: inherit; }
 :root { --dot-back: #DDE1E8; --dot-line: #B9C0CC; }
 .dot { display: block; image-rendering: pixelated; }
 .dot-walk { display: block; width: var(--side); height: var(--side); background: 0 0 / calc(var(--side) * 8) var(--side) no-repeat; image-rendering: pixelated; animation: dot-walk var(--ms) steps(8) infinite; }
+/* 움직임을 줄인 화면에서도 걸음: 꾸밈이 아니라 보려고 만든 내용이고 GIF처럼 제자리에서만 움직임 (tokens.css가 모든 움직임을 멈추므로 되돌림) */
+@media (prefers-reduced-motion: reduce) { .dot-walk { animation-duration: var(--ms) !important; animation-iteration-count: infinite !important; } }
 @keyframes dot-walk { to { background-position-x: calc(var(--side) * -8); } }
 .dot-say { color: var(--muted); font-size: 13.5px; }
 .dot-picks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 680px; margin-top: 6px; }
