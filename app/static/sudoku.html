@@ -34,7 +34,12 @@
     <main class="sd">
         <!-- 위: 난이도·실수·시간·일시정지·소리 -->
         <div class="sd-bar">
-            <div class="diffs" role="group" aria-label="난이도 (누르면 새 게임)">
+            <div class="diffs sizes" id="sizes" role="group" aria-label="판 크기">
+                <button type="button" class="size-btn" data-size="4">4×4</button>
+                <button type="button" class="size-btn" data-size="6">6×6</button>
+                <button type="button" class="size-btn" data-size="9">9×9</button>
+            </div>
+            <div class="diffs" id="diffs" role="group" aria-label="난이도 (누르면 새 게임)">
                 <button type="button" class="diff-btn" data-diff="easy">쉬움</button>
                 <button type="button" class="diff-btn" data-diff="medium">보통</button>
                 <button type="button" class="diff-btn" data-diff="hard">어려움</button>
@@ -97,7 +102,7 @@
                     <button type="button" class="pad-btn" data-d="9">9<span class="pad-left"></span></button>
                 </div>
                 <button type="button" class="new-btn" id="new-btn">새 게임</button>
-                <p class="keys">방향키 이동 · 1–9 입력 · Backspace 지우기 · N 메모 · Ctrl+Z 취소 · P 일시정지 · 숫자를 길게 누르면 고정</p>
+                <p class="keys">방향키 이동 · <span id="key-digits">1–9</span> 입력 · Backspace 지우기 · N 메모 · Ctrl+Z 취소 · P 일시정지 · 숫자를 길게 누르면 고정</p>
             </div>
         </div>
     </main>

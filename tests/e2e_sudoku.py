@@ -13,7 +13,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.chrome.options import Options
 
-# 스도쿠: 유일해 생성기, 입력·메모·실수·실행 취소·힌트·숫자 고정·키보드·일시정지·저장, 완성·게임 오버, 게임 목록·대시보드 카드
+# 스도쿠: 유일해 생성기, 판 크기(4×4·6×6·9×9), 입력·메모·실수·실행 취소·힌트·숫자 고정·키보드·일시정지·저장, 완성·게임 오버, 게임 목록·대시보드 카드
 storage.init_db()
 with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
@@ -56,7 +56,27 @@ try:
     assert avg['easy'] > avg['medium'] > avg['hard'] > avg['expert'], avg
     assert max(max(v['ms']) for v in report.values()) < 3000
 
-    # ---- 시작: 보통, 실수 0, 시간 흐름
+    # 작은 판도 정답이 하나뿐이고, 행·열·박스마다 1~n이 한 번씩
+    small = js("""
+        const out = {};
+        for (const n of [4, 6]) for (const diff of ['easy', 'medium', 'hard', 'expert']) {
+            const X = SudokuEngine.of(n), givens = [];
+            for (let k = 0; k < 10; k++) {
+                const g = X.generate(diff);
+                if (X.countSolutions(g.puzzle, 3) !== 1 || X.solve(g.puzzle).join('') !== g.solution.join('')) return 'not unique ' + n + diff;
+                for (const u of [...X.UNITS.row, ...X.UNITS.col, ...X.UNITS.box]) if (u.length !== n || new Set(u.map(i => g.solution[i])).size !== n) return 'unit ' + n;
+                givens.push(g.puzzle.filter(Boolean).length);
+            }
+            out[n + diff] = givens.reduce((a, b) => a + b) / givens.length;
+        }
+        return out;""")
+    assert isinstance(small, dict), small
+    for n in '46':
+        assert small[n + 'easy'] > small[n + 'medium'] > small[n + 'hard'] > small[n + 'expert'], small
+    print('small', json.dumps(small))
+
+    # ---- 시작: 9×9 보통, 실수 0, 시간 흐름
+    assert js("return [E.n, document.querySelector('.size-btn[aria-pressed=true]').textContent]") == [9, '9×9']
     assert js("return game.diff") == 'medium' and js("return game.status") == 'playing'
     givens = js("return game.puzzle.filter(Boolean).length")
     assert js("return document.querySelectorAll('.cell.is-given').length") == givens
@@ -147,8 +167,8 @@ try:
     left = [i for i in row if not js(f"return game.values[{i}] === game.solution[{i}]")]
     for i in left[:-1]:
         js(f"enter(game.solution[{i}], {i})")
-    js(f"enter(game.solution[{left[-1]}], {left[-1]})")
-    assert js(f"return {json.dumps(row)}.every(i => document.querySelectorAll('.cell')[i].classList.contains('is-shimmer'))")
+    # 물결은 0.75초 뒤 저절로 꺼지므로 채우기와 확인을 한 번에 (PC가 바쁘면 따로 보낸 확인이 늦게 닿음)
+    assert js(f"enter(game.solution[{left[-1]}], {left[-1]}); return {json.dumps(row)}.every(i => document.querySelectorAll('.cell')[i].classList.contains('is-shimmer'))")
 
     # ---- 일시정지: 보드 가림, 시간 멈춤
     d.find_element(By.ID, 'pause-btn').click()
@@ -169,7 +189,7 @@ try:
 
     # ---- 게임 목록·대시보드 카드: 진행 중 표시
     d.get(BASE + '/games/'); time.sleep(1)
-    assert '이어서 하기 · 보통' in js("return document.getElementById('sudoku-status').textContent")
+    assert '이어서 하기 · 9×9 보통' in js("return document.getElementById('sudoku-status').textContent")
     assert js("return document.getElementById('sudoku-play').textContent") == '이어서'
     assert js("return [...document.querySelectorAll('.game.ybox')].map(e => e.id)") == ['game-sudoku']      # 하던 게임 하나만 굵은 테두리
     d.get(BASE + '/'); time.sleep(1.5)
@@ -212,6 +232,52 @@ try:
     assert js("return game.diff") == 'hard'
     print('LOSE DIFF OK')
 
+    # ---- 작은 판: 크기를 옮겨도 9×9의 하던 판이 남고, 숫자판·메모·키보드·힌트가 크기에 맞음. 기록과 목록도 크기마다
+    size = lambda n: d.find_element(By.CSS_SELECTOR, f'.size-btn[data-size="{n}"]').click()
+    i = empty_cells()[0]
+    js(f"enter(game.solution[{i}], {i})")
+    nine = js("return JSON.stringify([game.diff, game.puzzle, game.values])")
+    for n in (6, 4):
+        size(n)
+        assert js("return [E.n, game.size, game.diff, cells.length, game.values.length]") == [n, n, 'hard', n * n, n * n]
+        assert js("return [...document.querySelectorAll('.pad-btn')].filter(b => b.offsetHeight).length") == n
+        assert js("return [...document.querySelectorAll('.board .edge-r')].length") == n and js("return document.querySelectorAll('.board .edge-b').length") == n * (n // 2 - 1)
+        i = empty_cells()[0]
+        cell(i).click()
+        ActionChains(d).send_keys(str(n + 1)).perform()     # 없는 숫자는 아무 일도 없음
+        assert js(f"return [game.values[{i}], game.mistakes]") == [0, 0]
+        ActionChains(d).send_keys('n1' + str(n) + 'n').perform()
+        assert js(f"return game.notes[{i}]") == 2 | 1 << n and js(f"return cells[{i}].querySelectorAll('.notes i').length") == n
+        sol = js(f"return game.solution[{i}]")
+        ActionChains(d).send_keys(str(sol % n + 1)).send_keys(str(sol)).perform()
+        assert js(f"return [game.values[{i}], game.mistakes]") == [sol, 1]
+        js("select(0, true)")
+        ActionChains(d).send_keys(Keys.ARROW_LEFT).send_keys(Keys.ARROW_UP).perform()
+        assert js("return ui.sel") == n * n - 1     # 끝에서 반대쪽으로
+        d.find_element(By.ID, 'hint-btn').click()
+        assert js("return game.hints") == 1
+    four = js("return JSON.stringify(game.values)")
+    size(9)
+    assert js("return JSON.stringify([game.diff, game.puzzle, game.values])") == nine
+    size(4)
+    d.refresh(); time.sleep(1)
+    assert js("return E.n") == 4 and js("return JSON.stringify(game.values)") == four      # 마지막 크기로 열림
+    d.get(BASE + '/games/'); time.sleep(1)
+    assert '이어서 하기 · 4×4 어려움' in js("return document.getElementById('sudoku-status').textContent")
+    d.get(BASE + '/games/sudoku/'); time.sleep(1)
+    js("setPaused(false); game.puzzle.forEach((v, i) => { if (!v && game.values[i] !== game.solution[i]) enter(game.solution[i], i); })")
+    time.sleep(1)
+    modal = js("return document.getElementById('modal-card').textContent")
+    assert '4×4 어려움' in modal and '최고 기록' in modal, modal
+    stats = js("return JSON.parse(localStorage.getItem('sudoku_stats_v1'))")
+    assert stats['4-hard']['won'] == 1 and stats['medium']['won'] == 1 and not stats['hard']['won'], stats     # 9×9 기록과 안 섞임
+    d.get(BASE + '/games/'); time.sleep(1)
+    records = js("return document.getElementById('sudoku-records').textContent")
+    assert records.startswith('4×4 최고 기록 어려움') and '완성 2판' in records, records
+    d.get(BASE + '/games/sudoku/'); time.sleep(1)
+    size(9)
+    print('SMALL OK')
+
     # ---- 소리 끄기 유지
     d.find_element(By.ID, 'mute-btn').click()
     d.refresh(); time.sleep(1.2)
@@ -225,6 +291,10 @@ try:
         assert r[0] >= 0 and r[1] <= r[4] and r[3] <= r[5] + 1, (w, h, r)
         assert abs((r[0] + r[1]) / 2 - js("return document.querySelector('.paper').parentElement.getBoundingClientRect().left + document.querySelector('.paper').parentElement.getBoundingClientRect().width / 2") if w < 860 else 0) < 3 or w >= 860
         assert js("return document.documentElement.scrollWidth <= innerWidth"), (w, h)
+        for n in (4, 6, 9):     # 작은 판도 칸이 네모나고 화면 안에
+            size(n)
+            r = js("const r = document.getElementById('board').getBoundingClientRect(), c = cells[0].getBoundingClientRect(); return [r.left, r.right, innerWidth, c.width, c.height, r.bottom, cells[cells.length - 1].getBoundingClientRect().bottom]")
+            assert r[0] >= 0 and r[1] <= r[2] and abs(r[3] - r[4]) < 1.5 and r[6] <= r[5] + 1, (w, h, n, r)
     print('LAYOUT OK')
 
     # ---- YeYe홈 앱 안(게임 탭, window.LedgerApp 흉내): 사이트 제목 줄 대신 '‹ 게임' 한 줄, 보드·숫자판 위에서는 좌우 밀기로 탭이 안 넘어감,
@@ -237,6 +307,7 @@ try:
     js("document.getElementById('game-sudoku').click()"); time.sleep(1.5)
     assert js("return location.pathname") == '/games/sudoku/'
     assert js("return document.querySelector('.site-top').offsetHeight === 0 && document.querySelector('.app-back').offsetHeight > 0")
+    assert js("return document.querySelector('.app-back').contains(document.getElementById('sizes'))")      # 앱에서는 판 크기가 '‹ 게임' 줄에
     gest = lambda sel: js("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return window.appGesture(r.left + r.width / 2, r.top + r.height / 2)", sel)
     assert all('h' not in gest(s) and 'r' not in gest(s) for s in ('#board', '#pad', '.app-back')), (gest('#board'), gest('#pad'), gest('.app-back'))   # 탭 넘기기 없음 (1.50)
     js("setPaused(false); ui.lastTick = performance.now()")

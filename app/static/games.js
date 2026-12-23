@@ -3,24 +3,26 @@
 
 (function () {
     const DIFFS = { easy: '쉬움', medium: '보통', hard: '어려움', expert: '전문가' };
+    const SUDOKU = { 9: ['sudoku_state_v1', ''], 6: ['sudoku_state_6', '6-'], 4: ['sudoku_state_4', '4-'] };      // 판 크기마다 하던 판과 기록 이름 앞머리 (sudoku.js)
     const read = key => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } };
     const fmt = ms => { const s = Math.floor(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 
     // 요약들은 모양이 같고, 대시보드 카드(dashboard.js)와 홈 카드(yeye.js)도 씀
     window.sudokuSummary = function () {
-        const state = read('sudoku_state_v1'), stats = read('sudoku_stats_v1') || {};
+        const last = read('sudoku_size'), size = SUDOKU[last] ? last : 9, [stateKey, pre] = SUDOKU[size], board = `${size}×${size}`;      // 마지막에 고른 크기 (열면 나오는 판)
+        const state = read(stateKey), stats = read('sudoku_stats_v1') || {};
         const playing = state && state.status === 'playing' && DIFFS[state.diff];
         let filled = 0, empty = 0;
         if (playing) state.puzzle.forEach((g, i) => { if (!g) { empty++; if (state.values[i] && state.values[i] === state.solution[i]) filled++; } });
-        const records = Object.keys(DIFFS).filter(d => stats[d] && stats[d].best != null).map(d => `${DIFFS[d]} ${fmt(stats[d].best)}`);
+        const records = Object.keys(DIFFS).filter(d => stats[pre + d] && stats[pre + d].best != null).map(d => `${DIFFS[d]} ${fmt(stats[pre + d].best)}`);
         const won = Object.values(stats).reduce((n, s) => n + (s.won || 0), 0);
         return {
             playing: !!playing,
-            status: playing ? `이어서 하기 · ${DIFFS[state.diff]} · ${fmt(state.elapsed || 0)} · ${empty ? Math.round(filled / empty * 100) : 0}% 채움`
+            status: playing ? `이어서 하기 · ${board} ${DIFFS[state.diff]} · ${fmt(state.elapsed || 0)} · ${empty ? Math.round(filled / empty * 100) : 0}% 채움`
                 : '새 게임을 시작해 보세요',
             progress: playing && empty ? filled / empty : 0,
             mistakes: playing ? state.mistakes || 0 : 0,
-            records: records.length ? `최고 기록 ${records.join(' · ')}` : '',
+            records: records.length ? `${board} 최고 기록 ${records.join(' · ')}` : '',
             won,
         };
     };

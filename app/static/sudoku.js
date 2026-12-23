@@ -1,8 +1,8 @@
 // 스도쿠 화면 (퍼즐 생성·풀이는 sudoku-engine.js). 진행 상태는 이 기기의 localStorage에 저장해 새로고침해도 이어서 함
 'use strict';
 
-const E = SudokuEngine;
-const STATE_KEY = 'sudoku_state_v1';
+const STATE_KEYS = { 9: 'sudoku_state_v1', 6: 'sudoku_state_6', 4: 'sudoku_state_4' };   // 크기마다 하던 판을 따로 둠
+const SIZE_KEY = 'sudoku_size';
 const STATS_KEY = 'sudoku_stats_v1';
 const MUTE_KEY = 'sudoku_muted';
 const MAX_MISTAKES = 3;
@@ -23,16 +23,20 @@ const fmtTime = ms => {
 // ==========================================
 // 상태
 // ==========================================
+let E = SudokuEngine.of(SudokuEngine.SIZES.includes(store.get(SIZE_KEY, 9)) ? store.get(SIZE_KEY, 9) : 9);
+const statKey = diff => (E.n === 9 ? diff : `${E.n}-${diff}`);      // 9×9 기록은 예전 이름 그대로
+const levelName = diff => `${E.n}×${E.n} ${DIFFS[diff]}`;
 let game = null;          // 저장되는 게임 상태
 const ui = { sel: -1, noteMode: false, lockMode: false, lockDigit: 0, paused: false, muted: store.get(MUTE_KEY, false), lastTick: 0 };
 
 function newGame(diff) {
     const { puzzle, solution } = E.generate(diff);
-    game = { diff, puzzle, solution, values: puzzle.slice(), notes: new Array(81).fill(0), hinted: [],
+    game = { size: E.n, diff, puzzle, solution, values: puzzle.slice(), notes: new Array(E.CELLS).fill(0), hinted: [],
              mistakes: 0, hints: 0, elapsed: 0, status: 'playing', undo: [] };
     const stats = store.get(STATS_KEY, {});
-    stats[diff] = { ...(stats[diff] || { played: 0, won: 0, best: null }) };
-    stats[diff].played++;
+    const key = statKey(diff);
+    stats[key] = { ...(stats[key] || { played: 0, won: 0, best: null }) };
+    stats[key].played++;
     store.set(STATS_KEY, stats);
     ui.sel = -1; ui.paused = false; ui.lockDigit = 0;
     closeModal();
@@ -41,7 +45,7 @@ function newGame(diff) {
 }
 
 function restart() {
-    game = { ...game, values: game.puzzle.slice(), notes: new Array(81).fill(0), hinted: [], mistakes: 0, hints: 0,
+    game = { ...game, values: game.puzzle.slice(), notes: new Array(E.CELLS).fill(0), hinted: [], mistakes: 0, hints: 0,
              elapsed: 0, status: 'playing', undo: [] };
     ui.sel = -1; ui.paused = false;
     closeModal();
@@ -49,11 +53,11 @@ function restart() {
     render();
 }
 
-function save() { if (game) store.set(STATE_KEY, game); }
+function save() { if (game) store.set(STATE_KEYS[E.n], game); }
 
 function load() {
-    const s = store.get(STATE_KEY, null);
-    const valid = s && DIFFS[s.diff] && [s.puzzle, s.solution, s.values, s.notes].every(a => Array.isArray(a) && a.length === 81);
+    const s = store.get(STATE_KEYS[E.n], null);
+    const valid = s && DIFFS[s.diff] && [s.puzzle, s.solution, s.values, s.notes].every(a => Array.isArray(a) && a.length === E.CELLS);
     if (!valid) return false;
     game = { hinted: [], hints: 0, undo: [], ...s };
     return true;
@@ -104,24 +108,34 @@ const sound = {
 // 보드 그리기
 // ==========================================
 const board = $('board');
-const cells = [];
-for (let i = 0; i < 81; i++) {
-    const cell = document.createElement('button');
-    cell.type = 'button';
-    cell.className = 'cell';
-    cell.dataset.i = i;
-    const r = E.ROW(i), c = E.COL(i);
-    if (c % 3 === 2 && c < 8) cell.classList.add('edge-r');
-    if (r % 3 === 2 && r < 8) cell.classList.add('edge-b');
-    cell.innerHTML = '<span class="val"></span><span class="notes">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<i data-d="${d}"></i>`).join('') + '</span>';
-    board.appendChild(cell);
-    cells.push(cell);
+let cells = [];
+function buildBoard() {
+    const digits = Array.from({ length: E.n }, (_, k) => k + 1);
+    document.querySelector('.sd').dataset.size = E.n;
+    board.setAttribute('aria-label', `스도쿠 보드 ${E.n}×${E.n}`);
+    cells = Array.from({ length: E.CELLS }, (_, i) => {
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = 'cell';
+        cell.dataset.i = i;
+        const r = E.ROW(i), c = E.COL(i), last = E.n - 1;
+        cell.classList.toggle('edge-r', c % E.bw === E.bw - 1 && c < last);
+        cell.classList.toggle('edge-b', r % E.bh === E.bh - 1 && r < last);
+        cell.classList.toggle('end-r', c === last);
+        cell.classList.toggle('end-b', r === last);
+        cell.innerHTML = '<span class="val"></span><span class="notes">' + digits.map(d => `<i data-d="${d}"></i>`).join('') + '</span>';
+        return cell;
+    });
+    board.replaceChildren(...cells);
+    document.querySelectorAll('.pad-btn').forEach(b => { b.hidden = +b.dataset.d > E.n; });
+    $('key-digits').textContent = `1–${E.n}`;
 }
+buildBoard();
 
 const isGiven = i => game.puzzle[i] !== 0;
 const isCorrect = i => game.values[i] !== 0 && game.values[i] === game.solution[i];
 
-function placedCount(d) { let n = 0; for (let i = 0; i < 81; i++) if (game.values[i] === d && isCorrect(i)) n++; return n; }
+function placedCount(d) { let n = 0; for (let i = 0; i < E.CELLS; i++) if (game.values[i] === d && isCorrect(i)) n++; return n; }
 
 function render() {
     if (!game) return;
@@ -130,7 +144,7 @@ function render() {
     const focusDigit = ui.lockDigit || selVal;
     const peers = sel >= 0 ? new Set(E.PEERS[sel]) : new Set();
     const hinted = new Set(game.hinted);
-    for (let i = 0; i < 81; i++) {
+    for (let i = 0; i < E.CELLS; i++) {
         const cell = cells[i], v = game.values[i];
         cell.querySelector('.val').textContent = v || '';
         const cl = cell.classList;
@@ -143,7 +157,7 @@ function render() {
         cl.toggle('is-same', !!focusDigit && v === focusDigit && i !== sel);
         cl.toggle('has-notes', !v && game.notes[i] !== 0);
         const notes = cell.querySelectorAll('.notes i');
-        for (let d = 1; d <= 9; d++) {
+        for (let d = 1; d <= E.n; d++) {
             const on = !v && (game.notes[i] & (1 << d));
             notes[d - 1].textContent = on ? d : '';
             notes[d - 1].classList.toggle('is-hit', !!on && d === focusDigit);
@@ -152,7 +166,7 @@ function render() {
     }
     // 숫자 패드: 남은 개수, 다 채운 숫자는 흐리게, 고정한 숫자 표시
     document.querySelectorAll('.pad-btn').forEach(b => {
-        const d = +b.dataset.d, left = 9 - placedCount(d);
+        const d = +b.dataset.d, left = E.n - placedCount(d);
         b.querySelector('.pad-left').textContent = left > 0 ? left : '';
         b.classList.toggle('is-done', left <= 0);
         b.classList.toggle('is-locked', ui.lockDigit === d);
@@ -167,6 +181,7 @@ function render() {
     $('mistakes').classList.toggle('is-bad', game.mistakes > 0);
     $('timer').textContent = fmtTime(game.elapsed);
     document.querySelectorAll('.diff-btn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.diff === game.diff)));
+    document.querySelectorAll('.size-btn').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.size === E.n)));
     $('pause-btn').setAttribute('aria-pressed', String(ui.paused));
     $('pause-btn').setAttribute('aria-label', ui.paused ? '계속하기' : '일시정지');
     $('pause-icon').innerHTML = ui.paused ? '<path d="M8 5l11 7-11 7z"></path>' : '<path d="M8 5v14M16 5v14"></path>';
@@ -335,9 +350,9 @@ function hint() {
 }
 
 function moveSel(dr, dc) {
-    const i = ui.sel < 0 ? 40 : ui.sel;
-    const r = (E.ROW(i) + dr + 9) % 9, c = (E.COL(i) + dc + 9) % 9;
-    select(r * 9 + c);
+    const i = ui.sel < 0 ? Math.floor(E.n / 2) * E.n + Math.floor(E.n / 2) : ui.sel;
+    const r = (E.ROW(i) + dr + E.n) % E.n, c = (E.COL(i) + dc + E.n) % E.n;
+    select(r * E.n + c);
 }
 
 function setPaused(on) {
@@ -366,7 +381,8 @@ function diffButtons(current) {
 function win() {
     game.status = 'won';
     const stats = store.get(STATS_KEY, {});
-    const s = stats[game.diff] = { ...(stats[game.diff] || { played: 1, won: 0, best: null }) };
+    const key = statKey(game.diff);
+    const s = stats[key] = { ...(stats[key] || { played: 1, won: 0, best: null }) };
     s.won++;
     const record = s.best == null || game.elapsed < s.best;
     if (record) s.best = game.elapsed;
@@ -381,7 +397,7 @@ function win() {
             <h2 id="modal-title">퍼즐을 풀었어요</h2>
             <dl class="result">
                 <div><dt>소요 시간</dt><dd>${fmtTime(game.elapsed)}${record ? '<small>최고 기록</small>' : ''}</dd></div>
-                <div><dt>난이도</dt><dd>${DIFFS[game.diff]}</dd></div>
+                <div><dt>난이도</dt><dd>${levelName(game.diff)}</dd></div>
                 <div><dt>실수</dt><dd>${game.mistakes}회</dd></div>
                 <div><dt>힌트</dt><dd>${game.hints}회</dd></div>
             </dl>
@@ -397,7 +413,7 @@ function lose() {
     openModal(`
         <div class="modal-badge is-bad">게임 오버</div>
         <h2 id="modal-title">실수를 ${MAX_MISTAKES}번 했어요</h2>
-        <p class="modal-text">${DIFFS[game.diff]} · ${fmtTime(game.elapsed)} 동안 플레이</p>
+        <p class="modal-text">${levelName(game.diff)} · ${fmtTime(game.elapsed)} 동안 플레이</p>
         <div class="modal-actions">
             <button type="button" class="modal-primary" data-restart>같은 퍼즐 다시 풀기</button>
         </div>
@@ -472,12 +488,29 @@ $('mute-btn').addEventListener('click', () => {
     render();
     sound.select();
 });
-document.querySelector('.diffs').addEventListener('click', e => {
+$('diffs').addEventListener('click', e => {
     const b = e.target.closest('.diff-btn');
     if (!b) return;
     const inProgress = game && game.status === 'playing' && game.values.some((v, i) => v && !isGiven(i));
     if (inProgress && !window.confirm(`진행 중인 게임을 끝내고 ${DIFFS[b.dataset.diff]} 새 게임을 시작할까요?`)) return;
     newGame(b.dataset.diff);
+});
+// 판 크기: 하던 판은 그대로 두고 옮김 (크기마다 따로 저장). 그 크기에 하던 판이 없으면 같은 난이도로 새 판
+$('sizes').addEventListener('click', e => {
+    const b = e.target.closest('.size-btn');
+    if (!b || +b.dataset.size === E.n) return;
+    save();
+    const diff = game ? game.diff : 'medium';
+    E = SudokuEngine.of(+b.dataset.size);
+    store.set(SIZE_KEY, E.n);
+    ui.sel = -1; ui.lockDigit = 0; ui.lockMode = false;
+    closeModal();
+    buildBoard();
+    if (load() && game.status === 'playing') {
+        ui.paused = game.elapsed > 0;
+        ui.lastTick = performance.now();
+        render();
+    } else newGame(diff);
 });
 $('new-btn').addEventListener('click', () => {
     const inProgress = game && game.status === 'playing' && game.values.some((v, i) => v && !isGiven(i));
@@ -499,7 +532,7 @@ document.addEventListener('keydown', e => {
     if (!playable()) return;
     const moves = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
     if (moves[key]) { e.preventDefault(); moveSel(...moves[key]); return; }
-    if (/^[1-9]$/.test(key)) { e.preventDefault(); enter(+key); return; }
+    if (/^[1-9]$/.test(key)) { e.preventDefault(); if (+key <= E.n) enter(+key); return; }
     if (key === 'Backspace' || key === 'Delete' || key === '0') { e.preventDefault(); erase(); return; }
     if (key === 'n' || key === 'N') { ui.noteMode = !ui.noteMode; sound.note(); render(); return; }
     if (key === 'Escape') { ui.sel = -1; ui.lockDigit = 0; ui.lockMode = false; render(); }
@@ -516,7 +549,7 @@ setInterval(() => {
     ui.lastTick = now;
 }, 1000);
 // YeYe홈 앱(게임 탭)에서 다른 탭으로 옮기면 화면이 숨기만 해서 visibilitychange가 오지 않음: 앱이 알려 줄 때 멈추고 저장
-if (window.LedgerApp) document.documentElement.classList.add('in-app');
+if (window.LedgerApp) { document.documentElement.classList.add('in-app'); document.querySelector('.app-back').append($('sizes')); }     // 앱에서는 판 크기를 '‹ 게임' 줄 오른쪽에 (보드가 안 줄어듦)
 window.appTabHidden = () => { if (game && game.status === 'playing') { setPaused(true); save(); } };
 document.addEventListener('visibilitychange', () => {
     if (document.hidden && game && game.status === 'playing') { setPaused(true); save(); }
