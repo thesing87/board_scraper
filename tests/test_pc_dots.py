@@ -195,6 +195,26 @@ job = new()
 agent.make_walk(job, Engines(), [raw, dots.png(right)], True)
 assert job.made['views'] == ['front', 'front-right', 'right', 'back-right', 'back-left', 'left', 'front-left'] and len(asked) == 8, job.made
 assert Image.open(io.BytesIO(read(job, 'sheet.png'))).size == (512, 64 * 7) and read(job, 'walk-right.png') == dots.png(right)
+# 한 방향만 다시: 그 방향과 뒤집은 쪽만 바뀌고, 나머지 줄과 빠르기는 그대로
+have, before = job.made['views'], Image.open(io.BytesIO(read(job, 'sheet.png')))
+flat = dots.stack([Image.new('RGBA', (512, 64), (87, 48, 31, 255)) for _ in have])
+row = lambda sheet, view: sheet.crop((0, have.index(view) * 64, 512, have.index(view) * 64 + 64)).tobytes()
+asked.clear()
+job = new()
+agent.make_walk(job, Engines(), [raw, dots.png(flat)], False, {'view': 'front-right', 'views': have, 'ms': 130})
+after = Image.open(io.BytesIO(read(job, 'sheet.png')))
+assert job.made == {'kind': 'walk', 'prompt': '', 'views': have, 'ms': 130} and [k for k, *_ in asked] == ['klein_edit', 'video'] and '방향 중' not in asked[0][3], (job.made, asked)
+assert [v for v in have if row(after, v) != row(flat, v)] == ['front-right', 'front-left'] and row(after, 'front-right') == row(before, 'front-right')
+job = new()                                                 # 오른쪽·왼쪽뿐이면 새 걸음의 빠르기로
+agent.make_walk(job, Engines(), [raw, dots.png(dots.stack([right, left]))], False, {'view': 'right', 'views': ['right', 'left'], 'ms': 130})
+assert job.made['views'] == ['right', 'left'] and job.made['ms'] == 160
+for again in ({'view': 'left', 'views': have, 'ms': 130}, {'view': 'right', 'views': have[:2], 'ms': 130}, {'view': 'right', 'views': 'x', 'ms': 130}, {'view': 'right', 'views': ['../x'] * len(have)}, {}):
+    try:
+        agent.make_walk(new(), Engines(), [raw, dots.png(flat)], False, again or {'view': None})
+    except agent.Refused as e:
+        assert '다시 만들' in str(e), e
+    else:
+        raise AssertionError(again)
 for bad, why in (([], '캐릭터 그림'), ([data(Image.new('RGB', (256, 256), MAGENTA))], '찾지 못했어요')):
     try:
         agent.make_walk(new(), Engines(), bad, False)

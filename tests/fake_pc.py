@@ -202,8 +202,8 @@ class FakePC:
         job.add_file('small.jpg', JPG)
         job.made = {'kind': 'dots', 'prompt': prompt, 'what': what, 'count': 4, 'colors': [{32: 10 + i, 48: 20 + i, 64: 30 + i} for i in range(4)]}
 
-    def _make_walk(self, job, engines, pictures, rest):
-        """장마다 한 칸씩 옆으로 가는 막대. 방향마다 색이 다름"""
+    def _make_walk(self, job, engines, pictures, rest, again=None):
+        """장마다 한 칸씩 옆으로 가는 막대. 방향마다 색이 다르고, 다시 만든 방향은 붉음"""
         self.specs.append(job.spec)
         engines.need('comfyui', job)
         job.note('걷는 모습을 만드는 중')
@@ -211,8 +211,11 @@ class FakePC:
         if self.walk_error:
             raise agent.Refused(self.walk_error)
         views = ['front', 'front-right', 'right', 'back-right', 'back', 'back-left', 'left', 'front-left'] if rest else ['right', 'left']
+        fresh = []
+        if again:
+            views, fresh = again['views'], [again['view'], {'right': 'left', 'front-right': 'front-left', 'back-right': 'back-left'}.get(again['view'])]
         for i, view in enumerate(views):
-            job.add_file(f'walk-{view}.png', dot_png(512, 64, lambda x, y: (30 * i, 90, 200) if x // 64 * 6 + 4 <= x % 64 < x // 64 * 6 + 16 and 8 < y < 60 else None))
+            job.add_file(f'walk-{view}.png', dot_png(512, 64, lambda x, y: ((230, 40, 40) if view in fresh else (30 * i, 90, 200)) if x // 64 * 6 + 4 <= x % 64 < x // 64 * 6 + 16 and 8 < y < 60 else None))
             job.add_file(f'walk-{view}.gif', b'GIF89a')
         job.add_file('sheet.png', dot_png(64, 8 * len(views), lambda x, y: (1, 2, 3)))
         job.add_file('small.jpg', JPG)

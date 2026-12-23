@@ -53,7 +53,8 @@ DETAILS = ('fine', 'fast')    # 3D(model)의 세밀함 (pc_agent/agent.py의 DET
 SOUNDS = {'music': (15, 240), 'sfx': (1, 60)}      # 소리 길이(초)의 범위 (pc_agent/agent.py의 SOUNDS와 같게)
 MAX_SOUND_TEXT, MAX_LYRICS = 1000, 3000
 DOT_KINDS = ('item', 'hero')  # 도트(dots)로 만드는 것: 아이템·캐릭터. 걷기(walk)는 캐릭터만 (pc_agent/agent.py의 DOT_KINDS와 같게)
-NEEDS = {'dots': (5, '도트를 만들'), 'walk': (5, '도트를 만들'), 'parts': (6, '3D 부품을 나눌')}      # 할 수 있는 관리 프로그램의 첫 버전 (pc_agent/agent.py의 VERSION)
+NEEDS = {'dots': (5, '도트를 만들'), 'walk': (5, '도트를 만들'), 'parts': (6, '3D 부품을 나눌'), 'again': (7, '걷기를 다시 만들')}      # 할 수 있는 관리 프로그램의 첫 버전 (pc_agent/agent.py의 VERSION)
+WALK_AGAIN = {'right': '오른쪽·왼쪽', 'front': '아래쪽', 'back': '위쪽', 'front-right': '아래 대각선', 'back-right': '위 대각선'}      # 걷기를 다시 만드는 단위 (왼쪽은 오른쪽을 뒤집은 것이라 함께, pc_agent/dots.py의 TURN)
 MAX_CHANGE = 300              # 3D 부품을 다시 그릴 때 고칠 말의 길이
 SHAPES = ('square', 'landscape', 'portrait')
 FILE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm',
@@ -623,16 +624,21 @@ def _picture(data):
     return raw
 
 
-def _walk_from(user_id, message_id, pick):
-    """걷게 할 캐릭터: 도트 답과 몇 번째 그림(pick), 또는 이미 만든 걷기(그러면 나머지 방향). (대화 번호, 보낼 그림들, 적어 둘 것)을 돌려줌"""
+def _walk_from(user_id, message_id, pick, view=None):
+    """걷게 할 캐릭터: 도트 답과 몇 번째 그림(pick), 또는 이미 만든 걷기(그러면 나머지 방향, view가 있으면 그 방향만 다시).
+    (대화 번호, 보낼 그림들, 적어 둘 것, 다시 만들기에 보낼 것)을 돌려줌"""
     m = message(user_id, message_id)
-    made, rest = m['made'] or {}, None
+    made, rest, again = m['made'] or {}, None, None
     if made.get('kind') == 'walk' and m['state'] == 'done':
         rest, message_id, pick = m, made['from'], made['pick']
+        if view is not None:
+            if view not in WALK_AGAIN or view not in made['views']:
+                raise LocalAIError('다시 만들 방향을 골라 주세요.')
+            again = {'view': view, 'views': made['views'], 'ms': made['ms']}
         made = message(user_id, message_id)['made'] or {}
-    if made.get('kind') != 'dots' or made.get('what') != 'hero' or type(pick) is not int or not 1 <= pick <= made['count']:
+    if view is not None and not again or made.get('kind') != 'dots' or made.get('what') != 'hero' or type(pick) is not int or not 1 <= pick <= made['count']:
         raise LocalAIError('걷게 할 캐릭터를 다시 골라 주세요.')
-    paths = [os.path.join(_folder(message_id), f'raw{pick}.jpg')] + ([os.path.join(_folder(rest['id']), 'walk-right.png')] if rest else [])
+    paths = [os.path.join(_folder(message_id), f'raw{pick}.jpg')] + ([os.path.join(_folder(rest['id']), 'sheet.png' if again else 'walk-right.png')] if rest else [])
     try:
         raw = []
         for path in paths:
@@ -640,7 +646,8 @@ def _walk_from(user_id, message_id, pick):
                 raw.append(f.read())
     except OSError:
         raise LocalAIError('캐릭터 그림을 찾지 못했어요. 캐릭터를 다시 만들어 주세요.') from None
-    return thread_of(user_id, message_id), raw, {'kind': 'walk', 'from': message_id, 'pick': pick, 'rest': bool(rest)}
+    planned = {'kind': 'walk', 'from': message_id, 'pick': pick, 'rest': bool(rest) and not again}
+    return thread_of(user_id, message_id), raw, {**planned, 'again': view} if again else planned, again
 
 
 def _parts_from(user_id, message_id, picks=None):
@@ -664,7 +671,7 @@ def _parts_from(user_id, message_id, picks=None):
 
 
 def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='web', system=None, alone=False,
-        lyrics=None, seconds=None, docs=(), detail=None, upright=True, what=None, from_id=None, pick=None, picks=None):
+        lyrics=None, seconds=None, docs=(), detail=None, upright=True, what=None, from_id=None, pick=None, picks=None, view=None):
     """맡기기: 내 말과 기다리는 답을 적고 스레드를 띄움. {thread_id, message_id(답)}를 돌려줌.
     alone이면 지난 대화를 모델에 보내지 않음 (Claude가 한 번씩 묻는 것).
     docs: 대화에 붙인 문서 (stage가 준 id들).
@@ -672,12 +679,13 @@ def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='we
     3D(model)는 사진 한 장으로 만들고(글은 없어도 됨), 사진이 없으면 글로 그림을 먼저 그림. detail: 세밀함 (None이면 fine), upright: 기울어 나온 모델을 바로 세움.
     3D 부품 나누기: mode가 parts면 든 물건을 찾아 따로 그려 보여 줌 (from_id가 있으면 그 답의 부품을 text대로 고쳐 다시 그림).
     확인하면 mode를 model로, from_id와 picks(고른 부품의 번호들)로 나눠 만들어 조립함.
-    도트(dots)는 what(item·hero) 네 장. 사진이 있으면 그것을 도트로 (글은 없어도 됨). 걷기(walk)는 from_id의 pick번째 캐릭터 (_walk_from)"""
+    도트(dots)는 what(item·hero) 네 장. 사진이 있으면 그것을 도트로 (글은 없어도 됨). 걷기(walk)는 from_id의 pick번째 캐릭터, view: 그 방향만 다시 (_walk_from)"""
     text = str(text or '').strip()
     planned = None
     if mode == 'walk':
-        thread_id, walkers, planned = _walk_from(user_id, from_id, pick)
-        text, pictures, docs = '나머지 방향도 걷게 하기' if planned['rest'] else '걷게 하기', (), ()
+        thread_id, walkers, planned, again = _walk_from(user_id, from_id, pick, view)
+        text = f'{WALK_AGAIN[view]} 걷기 다시 만들기' if again else '나머지 방향도 걷게 하기' if planned['rest'] else '걷게 하기'
+        pictures, docs = (), ()
     split = None                           # 부품을 찾아 둔 답에서 이어 할 때: (made, 보낼 그림들, 고른 번호들)
     if mode in ('model', 'parts') and from_id:
         if mode == 'parts' and len(text) > MAX_CHANGE:
@@ -783,7 +791,7 @@ def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='we
     elif mode in SOUNDS:
         spec.update(prompt=text, lyrics=lyrics.strip() if lyrics is not None else None, seconds=seconds)
     elif mode == 'walk':
-        spec.update(images=[base64.b64encode(p).decode() for p in walkers], rest=planned['rest'])
+        spec.update(images=[base64.b64encode(p).decode() for p in walkers], rest=planned['rest'], **({'again': again} if again else {}))
     elif split:
         plan, shown, chosen, *said = split
         spec.update(prompt=plan['prompt'], images=[base64.b64encode(p).decode() for p in shown], detail=plan['detail'], upright=plan['upright'], body=plan['body'],
@@ -881,7 +889,7 @@ def _watch(message_id, job, spec):
                     _finish(message_id, 'cancelled')
                     return
                 note('맡기는 중')
-                first, what = NEEDS.get('parts' if spec.get('parts') else spec['kind'], (0, ''))
+                first, what = NEEDS.get('parts' if spec.get('parts') else 'again' if spec.get('again') else spec['kind'], (0, ''))
                 if first and call('GET', '/status').get('version', 0) < first:
                     raise LocalAIError(f'PC의 관리 프로그램이 예전 것이라 {what} 수 없어요. PC에서 pc_agent의 install.ps1을 다시 실행해 주세요.')
                 call('POST', '/jobs', spec, timeout=60)

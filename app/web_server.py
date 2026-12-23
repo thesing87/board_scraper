@@ -3103,7 +3103,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_ai(self):
         """{action: status | power_on {ai} | ai_off | power_off {mode} | threads | thread {id} | locate {id} | delete {id}
-        | send {mode, text, thread_id, pictures, docs, shape, lyrics, seconds, detail, upright, what, from, pick} | cancel {id} | links | unlink {id}}"""
+        | send {mode, text, thread_id, pictures, docs, shape, lyrics, seconds, detail, upright, what, from, pick, view} | cancel {id} | links | unlink {id}}"""
         viewer = self._ai_user()
         if not viewer:
             return
@@ -3136,7 +3136,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 thread_id = b.get('thread_id')
                 out.update(localai.ask(me, b.get('mode'), b.get('text'), thread_id if type(thread_id) is int else None,
                                        b.get('pictures') or [], b.get('shape'), lyrics=b.get('lyrics'), seconds=b.get('seconds'), docs=b.get('docs') or [], detail=b.get('detail'),
-                                       upright=b.get('upright') is not False, what=b.get('what'), from_id=b.get('from') if type(b.get('from')) is int else 0, pick=b.get('pick'), picks=b.get('picks')))
+                                       upright=b.get('upright') is not False, what=b.get('what'), from_id=b.get('from') if type(b.get('from')) is int else 0, pick=b.get('pick'), picks=b.get('picks'), view=b.get('view')))
             elif action == 'cancel':
                 localai.cancel(me, target)
             elif action == 'links':

@@ -39,7 +39,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 
-VERSION = 6                   # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6)
+VERSION = 7                   # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\LocalAI
 SCRIPTS = os.path.join(ROOT, 'scripts')
@@ -1120,13 +1120,14 @@ def make_dots(job, engines, prompt, what, pictures):
     job.made = {'kind': 'dots', 'prompt': prompt, 'what': what, 'count': len(made), 'colors': colors}
 
 
-def make_walk(job, engines, pictures, rest):
+def make_walk(job, engines, pictures, rest, again=None):
     """캐릭터의 걷기. pictures[0]은 make_dots의 raw 그림. 옆모습으로 고쳐 그림 → 제자리에서 걷는 영상 → 여덟 장.
-    오른쪽을 만들고 왼쪽은 뒤집음. rest: 나머지 여섯 방향을 만들어 pictures[1](먼저 만든 walk-right.png)과 한 시트로"""
+    오른쪽을 만들고 왼쪽은 뒤집음. rest: 나머지 여섯 방향을 만들어 pictures[1](먼저 만든 walk-right.png)과 한 시트로.
+    again: {'view': 다시 만들 방향(dots.TURN), 'views': 이미 있는 방향들, 'ms'}. pictures[1]은 그 시트이고, 그 방향(뒤집은 쪽도)만 새로 만들어 바꿈"""
     borrow_imaging()
     import dots
     from PIL import Image
-    if not pictures or rest and len(pictures) < 2:
+    if not pictures or (rest or again) and len(pictures) < 2:
         raise Refused('걷게 할 캐릭터 그림이 없어요.')
     source = pictures[0]
     engines.need('comfyui', job)
@@ -1141,6 +1142,12 @@ def make_walk(job, engines, pictures, rest):
         lines['right'] = dots.cut(Image.open(io.BytesIO(pictures[1])).convert('RGBA'))
         lines['left'] = dots.flip(lines['right'])
     views = [v for v in dots.TURN if (v != 'right') == rest]
+    if again:
+        have, views = again.get('views'), [again.get('view')]
+        sheet = Image.open(io.BytesIO(pictures[1])).convert('RGBA')
+        if views[0] not in dots.TURN or not isinstance(have, list) or not set(have) <= set(dots.VIEWS) or sheet.size != (dots.WALK_SIZE * dots.FRAMES, dots.WALK_SIZE * len(have)):
+            raise Refused('다시 만들 걷기를 찾지 못했어요.')
+        lines = {v: dots.cut(sheet.crop((0, i * dots.WALK_SIZE, sheet.width, (i + 1) * dots.WALK_SIZE))) for i, v in enumerate(have)}
     for i, view in enumerate(views):
         where = f' ({len(views)}방향 중 {i + 1}번째)' if rest else ''
         side = run_workflow(job, engines, build_workflow('klein_edit', dots.TURN[view] + dots.KEEP.format(back=back), None, [upload_picture(source, job, 0)]),
@@ -1159,6 +1166,8 @@ def make_walk(job, engines, pictures, rest):
     if not times:
         raise Refused('걷는 모습이 제대로 나오지 않았어요. 다시 해 주세요.')
     ms = round(sum(times.values()) / len(times) / 10) * 10  # 방향마다 걸음의 빠르기가 같게 (GIF는 10ms 단위)
+    if again and set(lines) - set(times) and type(again.get('ms')) is int and 20 <= again['ms'] <= 1000:
+        ms = again['ms']                                    # 그대로 두는 방향의 빠르기에 맞춤
     order = [v for v in dots.VIEWS if v in lines]
     for view in order:
         job.add_file(f'walk-{view}.png', dots.png(dots.strip(lines[view])))
@@ -1335,7 +1344,7 @@ class Jobs:
                     if spec['kind'] == 'dots':
                         make_dots(job, self.engines, prompt, spec.get('what'), pictures)
                     elif spec['kind'] == 'walk':
-                        make_walk(job, self.engines, pictures, spec.get('rest') is True)
+                        make_walk(job, self.engines, pictures, spec.get('rest') is True, spec['again'] if isinstance(spec.get('again'), dict) else None)
                     elif spec['kind'] == 'parts' or spec['kind'] == 'model' and spec.get('parts'):
                         split_model(job, self.engines, prompt, pictures)
                     elif spec['kind'] == 'model':

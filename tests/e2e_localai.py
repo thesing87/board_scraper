@@ -336,11 +336,33 @@ try:
     js("document.querySelector('#dots [data-view=back]').click()")
     assert '512×512' in js("return document.querySelector('#dots .model-saves').textContent")
     shot('dots-walk-all')
+    # 보고 있는 방향만 다시: 왼쪽을 보고 있으면 오른쪽·왼쪽을 한 벌로. 만드는 동안 단추는 숨고, 다 되면 그 방향 그대로 새 걷기
+    assert js("return document.querySelector('#dots [data-again]').textContent") == '위쪽 다시 만들기 · 3분'
+    js("document.querySelector('#dots [data-view=front-left]').click()")
+    assert js("return document.querySelector('#dots [data-again]').textContent") == '아래 대각선 다시 만들기 · 3분'
+    old = js("return getComputedStyle(document.querySelector('#dots-stage .dot-walk')).backgroundImage")
+    pc.hold.clear()
+    js("document.querySelector('#dots [data-again]').click()")
+    until("document.querySelector('#dots .msg-step')?.textContent.includes('걷는 모습') && !document.querySelector('#dots [data-again]')")
+    assert js("return document.querySelectorAll('#dots [data-view]:not(:disabled)').length") == 8       # 만드는 동안에도 지금 걷기를 볼 수 있음
+    shot('dots-again-wait')
+    pc.hold.set()
+    until("document.querySelector('#dots [data-again]') && document.querySelector('#dots .dot-dirs p').textContent.includes('바꾸기 전 걷기')")
+    assert pc.specs[-1]['again']['view'] == 'front-right' and js(look).startswith('walk-front-left.png')
+    assert js("return getComputedStyle(document.querySelector('#dots-stage .dot-walk')).backgroundImage") != old
+    shot('dots-again')
     d.switch_to.active_element.send_keys(Keys.ESCAPE)
     until("!document.getElementById('dots').open && !document.querySelector('#dots-stage *')")
-    # 대화 속 걷기를 누르면 그 캐릭터의 창이 걷는 모습으로
-    js("document.querySelector('.dot-walks').click()")
-    until("document.getElementById('dots').open && document.querySelector('#dots-stage .dot-walk')")
+    # 대화 속 걷기를 누르면 그 캐릭터의 창이 걷는 모습으로: 예전 것을 누르면 예전 것
+    for i, count in ((0, 2), (1, 8), (2, 8)):
+        js("document.querySelectorAll('.dot-walks')[arguments[0]].click()", i)
+        until("document.getElementById('dots').open && document.querySelector('#dots-stage .dot-walk')")
+        same = "const id = s => s.split('/file/')[1].split('/')[0]; return id(getComputedStyle(document.querySelector('#dots-stage .dot-walk')).backgroundImage) === id(getComputedStyle(document.querySelectorAll('.dot-walks')[arguments[0]].querySelector('.dot-walk')).backgroundImage)"
+        assert js(same, i) and js("return document.querySelectorAll('#dots [data-view]:not(:disabled)').length") == count
+        assert js(look).startswith('walk-front-right.png' if i == 2 else 'walk-right.png')
+        if i < 2:
+            js("document.getElementById('dots-close').click()")
+            until("!document.getElementById('dots').open")
     js("document.getElementById('dots-close').click()")
     until("!document.getElementById('dots').open")
     js("scrollTo(0, 1e6)"); time.sleep(.3); shot('dots-walk-talk')

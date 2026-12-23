@@ -217,6 +217,16 @@ assert localai.file_path(ME, w['id'], 'walk-right.gif')[1] == 'image/gif'
 full = done(localai.ask(ME, 'walk', None, from_id=w['id']))
 assert len(full['made']['views']) == 8 and full['made']['from'] == m['id'] and full['made']['pick'] == 3 and pc.specs[-1]['rest'] is True
 assert base64.b64decode(pc.specs[-1]['images'][1]) == open(localai.file_path(ME, w['id'], 'walk-right.png')[0], 'rb').read()
+# 한 방향만 다시: 원래 그림과 지금 시트를 보내고, 나머지 방향과 빠르기는 그대로
+redo = done(localai.ask(ME, 'walk', None, from_id=full['id'], view='back'))
+assert (redo['made']['again'], redo['made']['rest'], redo['made']['from'], redo['made']['pick'], redo['made']['views']) == ('back', False, m['id'], 3, full['made']['views']), redo
+assert pc.specs[-1]['again'] == {'view': 'back', 'views': full['made']['views'], 'ms': 120} and pc.specs[-1]['rest'] is False
+assert base64.b64decode(pc.specs[-1]['images'][1]) == open(localai.file_path(ME, full['id'], 'sheet.png')[0], 'rb').read()
+assert localai.thread(ME, hero['thread_id'])['messages'][-2]['text'] == '위쪽 걷기 다시 만들기'
+for given, why in ((dict(from_id=full['id'], view='left'), '방향을 골라'), (dict(from_id=w['id'], view='back'), '방향을 골라'), (dict(from_id=w['id'], view=5), '방향을 골라'),
+                   (dict(from_id=m['id'], pick=1, view='right'), '다시 골라')):
+    refused(lambda: localai.ask(ME, 'walk', None, **given), why)
+refused(lambda: localai.ask(OTHER, 'walk', None, from_id=full['id'], view='back'), '없는 작업')
 done(localai.ask(ME, 'chat', '고마워', hero['thread_id']))
 assert 'walking animation' in json.dumps(pc.specs[-1]['messages'])
 for given in (dict(from_id=m['id'], pick=5), dict(from_id=m['id'], pick=None), dict(from_id=m['id'], pick=True), dict(from_id=thing['message_id'], pick=1), dict(from_id=solid['message_id'], pick=1)):
@@ -234,7 +244,10 @@ assert '제대로 나오지' in w['error'] and w['made']['pick'] == 1
 refused(lambda: localai.ask(ME, 'walk', None, from_id=w['id']), '다시 골라')
 pc.walk_error = ''
 # 관리 프로그램이 예전 것이면 까닭을 알려 줌
-agent.VERSION, newest = 4, agent.VERSION
+agent.VERSION, newest = 6, agent.VERSION
+assert '걷기를 다시' in done(localai.ask(ME, 'walk', None, from_id=full['id'], view='front'), 'error')['error']
+done(localai.ask(ME, 'dots', '투구', what='item'))
+agent.VERSION = 4
 assert 'install.ps1' in done(localai.ask(ME, 'dots', '투구', what='item'), 'error')['error']
 agent.VERSION = 5
 assert done(localai.ask(ME, 'dots', '투구', what='item')) and done(localai.ask(ME, 'model', '투구'))
