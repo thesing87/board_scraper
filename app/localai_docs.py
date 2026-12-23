@@ -1,7 +1,8 @@
 """로컬 AI에 붙인 문서에서 글자를 꺼냄 (localai.py가 부름): PDF·워드·엑셀·파워포인트·한글(hwp, hwpx)·텍스트.
 
 읽기는 따로 띄운 프로세스에서 함: 깨진 문서가 웹서버를 붙잡거나 메모리(컨테이너 384MB)를 다 쓰지 않게 시간·메모리를 정해 둠.
-쪽·시트가 바뀌는 자리에는 '[3쪽]', '[시트: 이름]' 줄을 넣음 (AI가 어디인지 말할 수 있고, 화면도 이 줄로 나눠 보여 줌)
+쪽·시트·제목이 바뀌는 자리에는 '[3쪽]', '[시트: 이름]', '[제목2: 이름]'(숫자는 깊이) 줄을 넣음
+(AI가 어디인지 말할 수 있고, 긴 문서는 이 줄로 나눠 질문에 맞는 부분을 고르고, 화면도 이 줄로 나눠 보여 줌)
 
     python localai_docs.py <파일> <확장자>  → {"text", "unit", "count", "cut"} 또는 {"error"} JSON
 """
@@ -15,17 +16,19 @@ import subprocess
 import sys
 import zipfile
 import zlib
+from html.parser import HTMLParser
 from xml.etree import ElementTree
 
 TEXT_EXTS = ('txt', 'md', 'csv', 'tsv', 'log', 'json', 'xml', 'html', 'htm', 'yaml', 'yml', 'ini', 'srt', 'py', 'js', 'ts', 'css', 'java', 'kt', 'c', 'cpp', 'h',
              'cs', 'go', 'rs', 'sh', 'ps1', 'bat', 'sql')
 EXTS = ('pdf', 'docx', 'xlsx', 'xlsm', 'xls', 'pptx', 'hwp', 'hwpx') + TEXT_EXTS
 OLD = {'doc': '워드에서 .docx로', 'ppt': '파워포인트에서 .pptx로'}
-MAX_CHARS = 300_000           # 보관하는 글자 수 (AI에게는 이 중 앞부분만: localai.py)
+MAX_CHARS = 600_000           # 보관하는 글자 수 (다 못 읽으면 AI에게는 질문에 맞는 부분만: localai.py)
+LONG_PAGE = 60_000            # 웹페이지는 이보다 길면 태그를 빼고 읽음 (짧으면 코드를 물어보는 것일 수 있어 그대로)
 MAX_PART = 60 * 1024 * 1024   # 압축을 푼 한 조각의 크기 (작은 파일이 끝없이 부푸는 것을 막음)
 TIMEOUT = 60
 MEMORY = 320 * 1024 * 1024
-MARK = re.compile(r'^\[(?:(\d+)(쪽|장)|시트: .*)\]$', re.M)
+MARK = re.compile(r'^\[(?:(\d+)(쪽|장)|시트: (.*)|제목(\d): (.*))\]$', re.M)
 
 
 class DocError(ValueError):
@@ -406,14 +409,167 @@ def decode(data):
     return data.decode('utf-8', 'replace')
 
 
-def read_text(data, out):
+def _plain(data):
     if b'\0' in data[:4096] and not data.startswith((b'\xff\xfe', b'\xfe\xff')):
         raise DocError('글자로 된 파일이 아니에요.')
-    out.add(decode(data))
+    return decode(data)
+
+
+def read_text(data, out):
+    out.add(_plain(data))
     return '', 0
 
 
-READERS = {'pdf': read_pdf, 'docx': read_docx, 'xlsx': read_xlsx, 'xlsm': read_xlsx, 'xls': read_xlsx, 'pptx': read_pptx, 'hwp': read_hwp, 'hwpx': read_hwpx}
+# ==========================================
+# 태그로 된 글: 전자공시(DART) 보고서 XML, 긴 웹페이지
+# ==========================================
+class Tagged(HTMLParser):
+    """태그를 빼고 제목·글·표만. 공시 XML은 문법이 어긋난 것이 있어(글 속의 & 등) 느슨하게 읽음"""
+    CELLS = ('td', 'th', 'te', 'tu')          # te·tu: 공시 XML의 값이 든 칸
+    BLOCKS = ('p', 'div', 'li', 'br', 'table', 'section', 'article', 'dt', 'dd', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+              'document-name', 'company-name', 'cover-title', 'img-caption', 'pgbrk')
+
+    def __init__(self, out, page):
+        super().__init__(convert_charrefs=True)
+        self.out = out
+        self.quiet = ('script', 'style', 'noscript', 'template', 'a-title') if page else ('summary', 'formula-version', 'img')
+        self.hush, self.words = None, []
+        self.sections = []                    # 열린 section마다 제목이 나왔는지. 그 뒤의 제목은 한 단계 아래 (재무제표 주석 하나하나)
+        self.tables = []                      # 열린 표마다 {row: 지금 줄, held: 위에서 내려온 합친 칸}
+        self.cell = None                      # 지금 칸 {words, down, across, inner: 칸 속에 열린 표의 수 (속의 표는 그 칸의 글로)}
+
+    def _say(self, before='', after='\n'):
+        text = ' '.join(''.join(self.words).split())
+        self.words = []
+        if text:
+            self.out.add(before + text + after)
+
+    def handle_starttag(self, tag, attrs):
+        if self.hush:
+            return
+        if tag in self.quiet:
+            self.hush = tag
+        elif tag.startswith('section-'):
+            self.sections.append(False)
+        elif self.cell and (tag == 'table' or self.cell['inner']):
+            self.cell['inner'] += tag == 'table'
+            self.cell['words'].append(' ')
+        elif tag == 'table':
+            self._say()
+            self.tables.append({'row': None, 'held': {}})
+        elif tag == 'tr' and self.tables:
+            self._end_row()                   # 웹페이지는 칸·줄을 닫지 않고 다음 것을 여는 때가 많음
+            self._say()
+            self.tables[-1]['row'] = []
+        elif tag in self.CELLS and self.tables and self.tables[-1]['row'] is not None:
+            self._end_cell()
+            size = {k: int(v) for k, v in attrs if k in ('rowspan', 'colspan') and str(v).isdigit()}
+            self.cell = {'words': [], 'down': min(size.get('rowspan', 1), 1000), 'across': min(size.get('colspan', 1), 100), 'inner': 0}
+        elif tag == 'a-title' or tag in self.BLOCKS:
+            if self.cell:
+                self.cell['words'].append(' ')
+            else:
+                self._say()
+
+    def handle_endtag(self, tag):
+        if self.hush:
+            self.hush = None if tag == self.hush else self.hush
+        elif self.cell and self.cell['inner']:
+            self.cell['inner'] -= tag == 'table'
+            self.cell['words'].append(' ')
+        elif tag.startswith('section-'):
+            del self.sections[-1:]
+        elif tag == 'a-title':
+            if not self.cell:
+                level = len(self.sections)
+                if self.sections:
+                    level += self.sections[-1]
+                    self.sections[-1] = True
+                self._say(f'\n[제목{min(max(level, 1), 9)}: ', ']\n')
+        elif tag in self.CELLS:
+            self._end_cell()
+        elif tag == 'tr' and self.tables:
+            self._end_row()
+        elif tag == 'table' and self.tables:
+            self._end_row()
+            self.tables.pop()
+            self.out.add('\n')
+        elif tag in self.BLOCKS and not self.cell:
+            self._say()
+
+    def handle_data(self, data):
+        if not self.hush:
+            (self.cell['words'] if self.cell else self.words).append(data)
+
+    def _held(self, table):
+        """위 줄에서 내려온 합친 칸을 지금 줄의 그 자리에 다시 적음: 줄마다 무엇의 값인지 알 수 있게"""
+        row, held = table['row'], table['held']
+        while len(row) in held:
+            at = len(row)
+            text, left = held[at]
+            row.append(text)
+            if left > 1:
+                held[at] = (text, left - 1)
+            else:
+                del held[at]
+
+    def _end_cell(self):
+        if not self.cell:
+            return
+        cell, table = self.cell, self.tables[-1]
+        self.cell = None
+        self._held(table)
+        text = ' '.join(''.join(cell['words']).split())
+        for i in range(cell['across']):
+            if cell['down'] > 1:
+                table['held'][len(table['row'])] = ('' if i else text, cell['down'] - 1)
+            table['row'].append('' if i else text)
+
+    def _end_row(self):
+        self._end_cell()
+        table = self.tables[-1]
+        if table['row'] is None:
+            return
+        self._held(table)
+        if any(table['row']):
+            self.out.add('\t'.join(table['row']).rstrip('\t') + '\n')
+        table['row'] = None
+
+    def close(self):
+        super().close()
+        if self.tables:
+            self._end_row()
+        self._say()
+
+
+def _untag(text, out, page):
+    # title은 HTMLParser가 속의 태그를 글자로 다루는 이름이라 바꿔서 읽음. &cr;: 공시 XML의 줄바꿈
+    if not page and re.search(r'>[\d. ]*연결재무제표<', text):
+        # 공시에서 '연결'이 안 붙은 재무제표는 별도 재무제표인데, 그 말이 어디에도 없어 AI가 모름
+        text = re.sub(r'(?i)(<title\b[^>]*>[\d. ]*재무제표(?: 주석)?)(?=</title>)', r'\1 (별도)', text)
+    reader = Tagged(out, page)
+    reader.feed(re.sub(r'(?i)(</?)title\b', r'\1a-title', text).replace('&cr;', ' '))
+    reader.close()
+    return '', 0
+
+
+def read_xml(data, out):
+    text = _plain(data)
+    if re.search(r'<(?:DOCUMENT-NAME|TR|tr)\b', text):
+        return _untag(text, out, False)
+    out.add(text)                             # 설정·자료 XML은 태그와 속성이 곧 내용
+    return '', 0
+
+
+def read_page(data, out):
+    text = _plain(data)
+    if len(text) > LONG_PAGE:
+        return _untag(text, out, True)
+    out.add(text)
+    return '', 0
+
+
+READERS = {'xml': read_xml, 'html': read_page, 'htm': read_page, 'pdf': read_pdf, 'docx': read_docx, 'xlsx': read_xlsx, 'xlsm': read_xlsx, 'xls': read_xlsx, 'pptx': read_pptx, 'hwp': read_hwp, 'hwpx': read_hwpx}
 
 
 def read(data, ext):

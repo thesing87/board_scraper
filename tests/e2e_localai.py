@@ -241,6 +241,29 @@ try:
     assert js("const r=document.getElementById('doc').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth")
     shot('phone-doc-open')
     js("document.getElementById('doc-close').click()")
+    # 한 번에 못 읽는 공시 보고서(XML): 질문에 맞는 부분만 읽고, 답 아래에서 어디를 읽었는지 보임
+    fill = '<P>' + '가나다 라마바 사아자 ' * 60 + '</P>'
+    with open(os.path.join(made, '반기보고서.xml'), 'w', encoding='utf-8') as f:
+        f.write('<DOCUMENT><DOCUMENT-NAME>반기보고서</DOCUMENT-NAME><BODY>' + ''.join(
+            f'<SECTION-1><TITLE>{i}. {"임원의 보수 등" if i == 180 else "일반 사항"}</TITLE>{fill}<TABLE><TR><TD>구분</TD><TD>값</TD></TR><TR><TD>{i}번</TD><TD>{i * 7}</TD></TR></TABLE></SECTION-1>'
+            for i in range(1, 240)) + '</BODY></DOCUMENT>')
+    pick('반기보고서.xml')
+    assert '질문에 맞는 부분만 읽어요' in until("document.querySelector('#docs [data-show] small')?.textContent")
+    shot('phone-long-picked')
+    say('임원 보수 알려 줘')
+    until("document.querySelector('.msg:last-child .msg-words') && !document.querySelector('[data-cancel]')")
+    js("document.querySelector('.msg:last-child .msg-words').open = true; scrollTo(0, 1e6)")
+    words = js("return document.querySelector('.msg:last-child .msg-words').innerText")
+    assert words.startswith('AI가 읽은 부분 · 문서의 ') and '180. 임원의 보수 등' in words, words
+    assert '질문에 맞는 ' in js("return [...document.querySelectorAll('.msg [data-doc] small')].at(-1).textContent")
+    assert '1260' in ''.join(m['content'] for m in pc.specs[-1]['messages']) and js("return document.documentElement.scrollWidth <= innerWidth")
+    time.sleep(.3)
+    shot('phone-long-read')
+    js("[...document.querySelectorAll('.msg [data-doc]')].at(-1).click()")
+    until("document.getElementById('doc').open")
+    assert js("return document.querySelector('#doc-body h3').textContent") == '1. 일반 사항'
+    shot('phone-long-open')
+    js("document.getElementById('doc-close').click()")
     js("document.querySelector('[data-mode=sound]').click()")
     assert js("return document.documentElement.scrollWidth <= innerWidth")
     shot('phone-sound')

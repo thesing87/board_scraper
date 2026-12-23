@@ -99,7 +99,7 @@ class FakePC:
             job.text = ''
             self._make(job, engines, 'image', 'a snowy village', None, [])
             return
-        job.text += said
+        job.text += said[-2000:]
 
     def _make_sound(self, job, engines, kind, prompt, lyrics, seconds):
         self.specs.append(job.spec)

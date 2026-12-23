@@ -132,7 +132,7 @@ refused(lambda: localai.ask(ME, 'sfx', 'x' * 1001), '소리 설명은')
 for kind, (low, high) in localai.SOUNDS.items():
     assert agent.SOUNDS[kind][:2] == (low, high)
 
-# ---- 문서: 올리면 글자를 꺼내 두고, 대화에 붙이면 함께 보내고, 이어 묻는 말에도 다시 넣음. 긴 것은 앞부분만 (어디까지인지 남김)
+# ---- 문서: 올리면 글자를 꺼내 두고, 대화에 붙이면 함께 보내고, 이어 묻는 말에도 다시 넣음. 긴 것은 질문에 맞는 부분만
 def stage(name, data, user=None):
     def save(path):
         with open(path, 'wb') as f:
@@ -161,16 +161,46 @@ refused(lambda: localai.ask(ME, 'chat', 'x', docs=[paper['id']]), '찾지 못했
 done(localai.ask(ME, 'chat', '고마워', asked['thread_id']))
 sent = pc.specs[-1]
 assert sent['docs'] is True and '제5조' in sent['messages'][0]['content'] and sent['messages'][-1]['content'] == '고마워'
-long = stage('긴 글.txt', '\n'.join(f'[{i}쪽]\n' + '가나다 라마바 ' * 100 for i in range(1, 201)).encode())
-assert not long['read']['all'] and 20 < long['read']['upto'] < 200, long['read']
+# 한 번에 못 읽는 긴 문서: 차례와 질문에 맞는 부분만 골라 보내고, 무엇을 읽었는지 문서와 답에 남김. 이어 묻는 말에는 그 말에 맞춰 다시 고름
+fill = '가나다 라마바 사아자 ' * 60
+body = '\n'.join(f'[제목1: {i}장]\n{fill}\n[제목2: {i}-1. {name}]\n{fill}\n{fact}' for i, (name, fact) in
+                 enumerate([('일반 사항', '')] * 60 + [('임원의 보수', '이사\t715백만원')] + [('일반 사항', '')] * 60 + [('직원의 현황', '직원 수 321명')] + [('일반 사항', '')] * 20))
+long = stage('긴 글.txt', body.encode())
+assert long['read'] == {'all': False}, long['read']
 short = stage('짧은 글.txt', '짧다'.encode())
-both = localai.ask(ME, 'chat', '견줘 줘', asked['thread_id'], docs=[long['id'], short['id']])
+both = localai.ask(ME, 'chat', '임원 보수는 얼마야?', asked['thread_id'], docs=[long['id'], short['id']])
 done(both)
-sent = pc.specs[-1]['messages']
-read = [d['read'] for d in localai.thread(ME, both['thread_id'])['messages'][-2]['docs']]
-assert read[1] == {'all': True} and '짧다' in sent[-1]['content'] and f"only up to page {read[0]['upto']} of" not in sent[-1]['content']      # 글 파일은 쪽수를 모름
-assert f"only the first {read[0]['percent']}%" in sent[-1]['content'] and localai.tokens(sent[-1]['content']) < localai.DOC_TOKENS + 300
-assert sent[0]['content'].startswith('[Attached earlier: 계약 서.txt]')                          # 자리가 모자라면 앞선 문서는 이름만
+sent, talk = pc.specs[-1]['messages'], localai.thread(ME, both['thread_id'])['messages']
+read = [d['read'] for d in talk[-2]['docs']]
+assert read[1] == {'all': True} and '짧다' in sent[-1]['content'] and read[0]['how'] == 'ask' and read[0]['parts'][0] == '60-1. 임원의 보수' and 5 < read[0]['percent'] < 60, read
+assert talk[-1]['docs'] == [{'name': d['name'], 'read': d['read']} for d in talk[-2]['docs']] + [{'name': '계약 서.txt', 'read': {'all': True}}]       # 남은 자리에 앞선 문서도
+said = sent[-1]['content']
+assert '715백만원' in said and '[60장 > 60-1. 임원의 보수]' in said and '321명' not in said and '[...]' in said and f"only {read[0]['percent']}% of it" in said
+assert 'Outline of the whole file:' in said
+assert localai.tokens(said) < localai.DOC_TOKENS + 400, localai.tokens(said)
+with localai._db() as conn:
+    row = conn.execute("SELECT * FROM localai_messages WHERE id = ?", (mine['id'],)).fetchone()
+assert localai._old_docs(row, 400, [('x', 1)]) == ('[Attached earlier: 계약 서.txt]\n언제 알려?', 0, [])                 # 자리가 모자라면 앞선 문서는 이름만
+done(localai.ask(ME, 'chat', '직원은 몇 명이야?', both['thread_id']))
+sent, talk = pc.specs[-1]['messages'], localai.thread(ME, both['thread_id'])['messages']
+assert sent[-1]['content'] == '직원은 몇 명이야?' and '321명' in ''.join(m['content'] for m in sent) and pc.specs[-1]['docs'] is True
+assert talk[-1]['docs'][0]['read']['parts'][0] == '121-1. 직원의 현황' and talk[-2]['docs'] == []
+assert localai.file_path(ME, talk[-1]['id'], 'doc-1.txt') is None                             # 답에는 문서 파일이 없음
+# 꼭 집어 찾을 말이 없으면 앞부분과 뒤에서 고르게. 쪽·시트로 된 문서도 그 자리를 적고, 시트 중간만 골라도 칸 이름을 붙임. 줄바꿈 없는 글도 나뉨
+whole = {'cut': False}
+text, read = localai._choose(whole, body, 9000, [('이 문서 요약해 줘', 1)])
+assert read['how'] == 'spread' and read['parts'] == [] and '[0장]' in text and any(f'[{i}장' in text for i in range(100, 142)), read
+sheet = '[시트: 매출]\n날짜\t품목\t금액\n' + '\n'.join(f'{i}일\t품목{i}\t{i * 1000}' for i in range(4000)) + '\n[시트: 메모]\n끝'
+text, read = localai._choose(whole, sheet, 5000, [('품목3777 금액', 1)])
+assert '품목3777\t' in text and text.count('날짜\t품목\t금액') >= 2 and read['parts'] == ['매출'] and 'Outline of the whole file:\n매출\n메모' in text, text[:300]
+text, read = localai._choose(whole, '\n'.join(f'[{i}쪽]\n{fill}' + (' 해지 통보' if i == 77 else '') for i in range(1, 100)), 5000, [('해지는 언제 통보해?', 1)])
+assert read['parts'] == ['77쪽'] and '[77쪽]' in text, read
+text, read = localai._choose(whole, '가나다라 ' * 50_000, 5000, [('없는말씀', 1)])
+assert 0 < localai.tokens(text) <= 5000 and read['how'] == 'spread'
+assert localai._choose({'cut': True}, '짧은 앞부분', 5000, [('x', 1)])[1]['all'] is False             # 뒤를 버린 문서는 다 읽었다고 하지 않음
+for room in (600, 3000, 14600, 44000):
+    for ask in ('임원 보수', '요약해 줘', '가나다 라마바'):
+        assert localai.tokens(localai._choose(whole, body, room, [(ask, 1)])[0]) <= room, (room, ask)
 done(localai.ask(ME, 'chat', '새 얘기'))
 assert pc.specs[-1]['docs'] is False
 for name, data, why in (('a.exe', b'x', '붙일 수 없는'), ('b.pdf', b'x', '깨져'), ('c.txt', b'', '빈 파일')):

@@ -61,10 +61,20 @@ const KINDS = { pdf: 'pdf', docx: 'doc', hwp: 'doc', hwpx: 'doc', xlsx: 'xls', x
 const kindHtml = d => `<i class="file-kind is-${KINDS[d.ext] || 'txt'}" aria-hidden="true">${esc(d.ext.slice(0, 4).toUpperCase())}</i>`;
 const sizeText = n => n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024)).toLocaleString()}KB` : `${(n / 1024 / 1024).toFixed(1)}MB`;
 const countText = d => !d.count ? '' : d.unit === '시트' ? `시트 ${d.count}개` : `${d.count}${d.unit}`;
-const readText = d => d.read.all ? '' : d.read.upto && d.count ? `앞 ${d.read.upto}${d.unit}까지만 읽음` : `앞 ${d.read.percent}%만 읽음`;
+// 긴 문서: how가 있으면 질문에 맞는 부분을 골라 읽은 것(보내기 전에는 아직 percent가 없음), 없으면 앞부분만 읽던 때의 기록
+const readText = d => d.read.all ? '' : !d.read.percent ? '길어서 질문에 맞는 부분만 읽어요' : d.read.how ? `${d.read.how === 'ask' ? '질문에 맞는' : '앞부분과 군데군데'} ${d.read.percent}% 읽음` : d.read.upto && d.count ? `앞 ${d.read.upto}${d.unit}까지만 읽음` : `앞 ${d.read.percent}%만 읽음`;
 const docInfo = d => [countText(d), sizeText(d.size), readText(d)].filter(Boolean).join(' · ');
 const docHtml = (d, attr) => `<button type="button" class="file-card" ${attr} aria-label="${esc(d.name)} 열기">${kindHtml(d)}<span class="file-name"><b>${esc(d.name)}</b><small>${docInfo(d)}</small></span></button>`;
 
+// 답 아래: 긴 문서에서 AI가 어디를 보고 답했는지
+function readHtml(m) {
+    const long = m.docs.filter(d => d.read && !d.read.all);
+    if (!long.length || m.state === 'waiting') return '';
+    const where = d => d.read.how === 'spread' ? '문서에서 꼭 집어 찾을 말이 없는 질문이라, 앞부분과 그 뒤 군데군데를 읽었어요'
+        : d.read.parts.length ? d.read.parts.join('\n') + (d.read.more ? `\n외 ${d.read.more}곳` : '') : '질문과 같은 말이 나오는 부분을 읽었어요';
+    return `<details class="msg-words"><summary>AI가 읽은 부분${long.length === 1 ? ` · 문서의 ${long[0].read.percent}%` : ''}</summary>${long.map(d =>
+        esc((long.length > 1 ? `${d.name} · ${d.read.percent}%\n` : '') + where(d))).join('\n\n')}</details>`;
+}
 function messageHtml(m) {
     if (m.role === 'user') {
         const pics = m.files.map(f => `<img src="${fileUrl(m, f)}" alt="붙인 사진" loading="lazy">`).join('');
@@ -75,6 +85,7 @@ function messageHtml(m) {
     if (m.state === 'waiting') html += `<div class="msg-step"><span>${esc(m.step || '기다리는 중')}</span><button type="button" class="ai-act" data-cancel>취소</button></div>`;
     if (m.state === 'error') html += `<div class="msg-error">${esc(m.error || '하지 못했어요.')}</div>`;
     if (m.state === 'cancelled') html += '<div class="msg-step" style="--ai:var(--border-strong)">취소했어요</div>';
+    html += readHtml(m);
     const main = m.files.find(f => /^(image|video|sound)\./.test(f));
     if (m.made && main) {
         const url = fileUrl(m, main), poster = m.files.includes('preview.jpg') ? fileUrl(m, 'preview.jpg') : '';
@@ -274,11 +285,11 @@ $('docs').addEventListener('click', e => {
     if (show) { const d = docs[Number(show.dataset.show)]; openDoc(d, d.text); }
 });
 
-// 문서 열기: 꺼낸 글. '[3쪽]'·'[시트: 이름]' 줄은 작은 제목으로, 탭이 있는 줄은 표로
+// 문서 열기: 꺼낸 글. '[3쪽]'·'[시트: 이름]'·'[제목2: 이름]' 줄은 작은 제목으로, 탭이 있는 줄은 표로
 function openDoc(d, text, url) {
     $('doc-kind').outerHTML = kindHtml(d).replace('<i ', '<i id="doc-kind" ');
     $('doc-name').textContent = d.name;
-    $('doc-info').textContent = ['AI가 읽는 글', countText(d), readText(d)].filter(Boolean).join(' · ');
+    $('doc-info').textContent = [d.read.all ? 'AI가 읽는 글' : '문서의 글', countText(d), readText(d)].filter(Boolean).join(' · ');
     $('doc-save').hidden = !url;
     if (url) { $('doc-save').href = url; $('doc-save').download = d.name; }
     const body = $('doc-body'), rows = [];
@@ -297,9 +308,9 @@ function openDoc(d, text, url) {
     let words = [];
     const speak = () => { const said = words.join('\n').replace(/^\n+|\n+$/g, ''); if (said) add('p', said); words = []; };
     text.split('\n').forEach(line => {
-        const mark = /^\[(\d+(?:쪽|장)|시트: .*)\]$/.exec(line);
+        const mark = /^\[(\d+(?:쪽|장)|시트: .*|제목\d: .*)\]$/.exec(line);
         if (mark || !line.includes('\t')) flush();
-        if (mark) { speak(); add('h3', mark[1].replace(/^시트: /, '')); }
+        if (mark) { speak(); add('h3', mark[1].replace(/^(시트|제목\d): /, '')); }
         else if (line.includes('\t')) { speak(); rows.push(line); }
         else words.push(line);
     });

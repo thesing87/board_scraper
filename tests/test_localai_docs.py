@@ -178,11 +178,48 @@ refused(pdf(['One'], 'secret'), 'pdf', '암호')
 refused(pdf(['', '']), 'pdf', '스캔')
 refused(b'%PDF-1.7 broken', 'pdf', '깨져')
 
+# ---- 전자공시(DART) XML: 태그를 빼고 제목(깊이)·글·표만. 합친 칸은 줄마다 풀어 적고, 문법이 어긋나도(T&L) 읽음
+dart = '''<?xml version="1.0" encoding="utf-8"?>
+<DOCUMENT><DOCUMENT-NAME ACODE="11012">반기보고서</DOCUMENT-NAME><FORMULA-VERSION>6.7</FORMULA-VERSION><SUMMARY><EXTRACTION ACODE="X">숨은값</EXTRACTION></SUMMARY>
+<BODY><SECTION-1><TITLE ATOC="Y">III. 재무</TITLE><P>"T&L Co." 와&cr;<SPAN USERMARK="B">1 < 2</SPAN> &lt;참고&gt;</P>
+<SECTION-2><TITLE>2. <SPAN>주석</SPAN></TITLE><LIBRARY><TITLE>9. 유형자산</TITLE>
+<TABLE><THEAD><TR><TH ROWSPAN="2">연도</TH><TH COLSPAN="2">보수</TH></TR><TR><TH>이사</TH><TH>감사</TH></TR></THEAD>
+<TBODY><TR><TD ROWSPAN="2">당기</TD><TE>4<P>명</P></TE><TU>1</TU></TR><TR><TD>4,000</TD><TD></TD></TR><TR><TD></TD><TD></TD><TD></TD></TR></TBODY></TABLE>
+<IMG WIDTH="5">확인서.jpg</IMG></LIBRARY></SECTION-2></SECTION-1><SECTION-1><TITLE>IV. 의견</TITLE><P>끝</P></SECTION-1></BODY></DOCUMENT>'''
+want = '''반기보고서
+
+[제목1: III. 재무]
+"T&L Co." 와 1 < 2 <참고>
+
+[제목2: 2. 주석]
+
+[제목3: 9. 유형자산]
+연도\t보수
+연도\t이사\t감사
+당기\t4 명\t1
+당기\t4,000
+
+[제목1: IV. 의견]
+끝'''
+got = docs.read(dart.encode(), 'xml')
+assert got == {'text': want, 'unit': '', 'count': 0, 'cut': False}, got['text']
+assert docs.read(dart.replace('utf-8', 'euc-kr').encode('cp949'), 'xml')['text'] == want
+# '연결'이 안 붙은 재무제표는 별도라고 적어 줌 (연결재무제표도 있는 보고서에서만)
+both = '<DOCUMENT><DOCUMENT-NAME>보고서</DOCUMENT-NAME><TITLE>2. 연결재무제표</TITLE><TITLE ATOC="Y">4. 재무제표</TITLE><TITLE>5. 재무제표 주석</TITLE><P>재무제표</P></DOCUMENT>'
+assert docs.read(both.encode(), 'xml')['text'].split('\n\n')[2:] == ['[제목1: 4. 재무제표 (별도)]', '[제목1: 5. 재무제표 주석 (별도)]\n재무제표']
+assert '별도' not in docs.read(both.replace('2. 연결', '2. ').encode(), 'xml')['text']
+# 표가 없는 자료 XML과 짧은 웹페이지는 태그째 (속성이 곧 내용이거나 코드를 묻는 것일 수 있음). 긴 웹페이지는 태그를 뺌
+assert docs.read(b'<set><item name="a" value="3"/></set>', 'xml')['text'] == '<set><item name="a" value="3"/></set>'
+page = '<html><head><title>탭</title><style>p{}</style><script>var x="<p>";</script><body><h1>큰 제목</h1><p>글<br>둘째<table><tr><td>가<td>나<tr><td>다</table>' + '<p class="long">채움</p>' * 4000
+assert docs.read('<p>코드</p>'.encode(), 'html')['text'] == '<p>코드</p>'
+assert docs.read(page.encode(), 'htm')['text'].startswith('큰 제목\n글\n둘째\n가\t나\n다\n\n채움\n채움'), docs.read(page.encode(), 'htm')['text'][:80]
+assert docs.read(b'<TABLE><TR><TD>a<TABLE><TR><TD>b</TD><TD>c</TD></TR></TABLE>d</TD><TD>e</TD></TR><TR><TD>f', 'xml')['text'] == 'a b c d\te\nf'
+
 # ---- 텍스트: 한국어 윈도우 글자(cp949)도, 아주 긴 글은 앞부분만 보관
 assert docs.read('이름,나이'.encode('cp949'), 'csv')['text'] == '이름,나이' and docs.read('메모'.encode('utf-16'), 'txt')['text'] == '메모'
 refused(b'\x7fELF\0\0', 'txt', '글자로 된')
 refused(b' \n ', 'txt', '글자가 없')
-long = docs.read(('가나다라 ' * 100_000).encode(), 'txt')
+long = docs.read(('가나다라 ' * 200_000).encode(), 'txt')
 assert long['cut'] and len(long['text']) <= docs.MAX_CHARS
 
 # ---- 따로 띄워 읽기: 같은 답, 모르는 형식과 옛 형식은 띄우지 않고 거절. 오래 걸리면 멈춤
