@@ -1,5 +1,5 @@
 // 서고의 밤: 그리기. 규칙(seogo-sim.js)의 지금 모습을 붓(seogo-pen.js)으로 그림.
-// 받은 그림(seogo/sheet.webp, 자리는 seogo-art.js)은 화면 배율에 맞게 한 번만 구워 큰 한 장(ATLAS)에 모아 두고 잘라 씀
+// 받은 그림(seogo/sheet.webp·sheet2.webp, 자리는 seogo-art.js·seogo-art2.js)은 화면 배율에 맞게 한 번만 구워 큰 한 장(ATLAS)에 모아 두고 잘라 씀
 'use strict';
 
 const OUT = '#1c1226', CREAM = '#fff3da', SEAL = '#e5483f';
@@ -9,16 +9,19 @@ const line = (c, d, s, w) => { c.strokeStyle = s; c.lineWidth = w; c.lineCap = c
 const oval = (c, x, y, a, b, f, r = 0) => { c.fillStyle = f; c.beginPath(); c.ellipse(x, y, a, b, r, 0, TAU); c.fill(); };
 
 /* ───────── 그림 받기 ───────── */
-const picture = k => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = `/seogo/${k}.webp?v=${ART_V}`; });
-let SHEET = null, BOARDS = null;     // 그림 묶음, 마룻바닥
-const loaded = Promise.all([picture('sheet'), picture('floor')]).then(([a, b]) => { SHEET = a; BOARDS = b; });
+const picture = k => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = artUrl(k); });
+const artUrl = k => `/seogo/${k}.webp?v=${['sheet', 'floor', 'hall', 'hall-w', 'cast'].includes(k) ? ART_V : ART2_V}`;
+let SHEET = null, SHEET2 = null, CAST = null;     // 그림 묶음, 해금한 것들의 그림 묶음, 처음 화면의 견습 사서와 적들
+const FLOORS = {};                                // 스테이지마다 바닥
+const loaded = Promise.all(['sheet', 'sheet2', 'cast', 'floor', 'floor-yard', 'floor-press', 'floor-sky', 'logo'].map(picture))
+    .then(([a, b, c, ...floors]) => { [SHEET, SHEET2, CAST] = [a, b, c]; ['lib', 'yard', 'press', 'sky'].forEach((k, i) => { FLOORS[k] = floors[i]; }); });
 /* 글쇠에 새길 글자 */
 [...'ㄱㄴㄷㄹㅁㅂㅅㅎ'].forEach((t, i) => { ART['type' + i] = { ...ART.key, t }; });
 /* 그림 한 장면을 가운데가 (0,0)이 되게 찍음 */
 function stick(c, k, f = 0) {
-    const { w, h, at, t } = ART[k];
+    const { w, h, at, t, more } = ART[k];
     c.imageSmoothingQuality = 'high';
-    c.drawImage(SHEET, ...at[f], -w / 2, -h / 2, w, h);
+    c.drawImage(more ? SHEET2 : SHEET, ...at[f], -w / 2, -h / 2, w, h);
     if (!t) return;
     c.fillStyle = '#4b2a7c'; c.font = '700 12px "Noto Sans KR","Malgun Gothic",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(t, 0, -1.6);
@@ -37,7 +40,11 @@ const sheet = (w, h) => {
 };
 const free = (...list) => { for (const v of list) v.width = v.height = 0; };     // 다 쓴 캔버스는 기다리지 않고 바로 돌려줌
 /* 화면 글자 옆에만 쓰는 그림 (게임판에는 나오지 않음) */
-const ONLY_ICON = new Set(['rug', 'key', 'coffee', 'mark', 'glass', 'shoes', 'coat', 'clip', 'sand', 'pencil', 'wax', 'milk', 'bag', 'lampI', 'penE', 'moonE', 'sealE', 'pressE', 'swampE', 'compassE']);
+const ONLY_ICON = new Set(['rug', 'key', 'coffee', 'mark', 'glass', 'shoes', 'coat', 'clip', 'sand', 'pencil', 'wax', 'milk', 'bag', 'lampI', 'penE', 'moonE', 'sealE', 'pressE', 'swampE', 'compassE',
+    'scissorsE', 'needle', 'needleE', 'bell', 'bellE', 'clubE', 'stone', 'thimble', 'tassel', 'yeop', 'sRoll', 'sWind', 'sClock', 'sTwin', 'stLib', 'stYard', 'stPress', 'stSky', 'lock', ...DECOS]);
+/* 그 스테이지에만 나오는 것은 거기서만 구움 (큰 그림이 많아 메모리를 아낌) */
+const PLACE = { boss: 'lib', rug: 'lib', papers: 'lib press', open: 'lib', moon: 'lib sky', snow: 'yard', icicle: 'yard', snowman: 'yard', ice: 'yard', steps: 'yard', plum: 'yard', jars: 'yard', gear: 'press', soldier: 'press', presser: 'press', cogs: 'press', vent: 'press', ink1: 'press', comet: 'sky', fox: 'sky', dial: 'sky', chart: 'sky', lens: 'sky' };
+const here = k => !PLACE[k] || PLACE[k].split(' ').includes(G.stage);
 
 /* 그림 하나를 배율 s로 구움 → { r 그림, rh 맞아서 하얘진 것 } */
 function bake(k, f, s, hot) {
@@ -58,7 +65,7 @@ function bake(k, f, s, hot) {
     return out;
 }
 /* 단추와 카드에 쓰는 작은 그림 (data 주소). 납작한 그림은 비스듬히 놓아 칸을 채움 */
-const TILT = { quill: [-.78, 1.24], plane: [-.55, 1.12], paperDragon: [-.35, 1.1], ruler: [-.7, 1.26], pencil: [-.78, 1.24] };
+const TILT = { quill: [-.78, 1.24], plane: [-.55, 1.12], paperDragon: [-.35, 1.1], ruler: [-.7, 1.26], pencil: [-.78, 1.24], scissors: [-.6, 1.1], club: [.5, 1.05] };
 const icons = {};
 function icon(k) {
     if (icons[k]) return icons[k];
@@ -74,52 +81,35 @@ function icon(k) {
     return icons[k] = v.toDataURL();
 }
 
-/* 바닥에 깔린 것: 양탄자 · 창으로 든 달빛 · 흩어진 종이 · 펼친 책 · 먹물 웅덩이 둘 (테두리 없이 구움) */
+/* 바닥에 놓인 것: 적보다 튀지 않게 바닥 빛깔로 가라앉힘 */
+const lay = (k, shade, turn = 0) => { const { w, h } = ART[k], s = turn ? Math.hypot(w, h) : 0; return [s || w, s || h, c => { c.rotate(turn); stick(c, k); c.rotate(-turn); c.globalCompositeOperation = 'source-atop'; c.fillStyle = shade; c.fillRect(-200, -200, 400, 400); }]; };
+const WOOD = 'rgba(40,20,44,.52)', SNOW = 'rgba(84,102,158,.44)', IRON = 'rgba(52,30,34,.52)', NIGHT = 'rgba(46,42,96,.56)';
 const FLOORART = {
-    rug: [ART.rug.w, ART.rug.h, c => { stick(c, 'rug'); c.globalCompositeOperation = 'source-atop'; c.fillStyle = 'rgba(28,12,40,.42)'; c.fillRect(-200, -200, 400, 400); }],     // 적보다 튀지 않게 가라앉힘
+    rug: lay('rug', 'rgba(28,12,40,.42)'),
     moon: [270, 230, c => {
         for (let r = 0; r < 3; r++) for (let q = 0; q < 2; q++) {
             const x = -92 + q * 82 + r * 26, y = -96 + r * 64;
             fill(c, `M${x} ${y}H${x + 72}L${x + 94} ${y + 54}H${x + 22}Z`, 'rgba(150,176,255,.15)');
         }
     }],
-    papers: [90, 74, c => {
-        for (const [x, y, r] of [[-16, 6, -.4], [14, -8, .25], [6, 14, .8]]) {
-            c.save(); c.translate(x, y); c.rotate(r);
-            fill(c, 'M-13 -17H13V17H-13Z', 'rgba(222,208,214,.42)'); line(c, 'M-8 -10H8M-8 -4H8M-8 2H3', 'rgba(60,40,66,.5)', 1.4);
-            c.restore();
-        }
-    }],
-    open: [80, 54, c => {
-        c.rotate(-.12);
-        fill(c, 'M-32 -17H32V19H-32Z', 'rgba(74,38,70,.9)');
-        fill(c, 'M-29 -17Q-14 -22 0 -15V17Q-14 11 -29 16Z', 'rgba(214,200,208,.55)'); fill(c, 'M29 -17Q14 -22 0 -15V17Q14 11 29 16Z', 'rgba(190,174,190,.5)');
-        line(c, 'M-24 -10Q-14 -13 -5 -9M-24 -3Q-14 -6 -5 -2M24 -10Q14 -13 5 -9M24 -3Q14 -6 5 -2', 'rgba(60,40,66,.5)', 1.4);
-    }],
-    puddle: [120, 120, c => puddle(c, '#6f8cff', '#2a2f86', '#3f4bc0')],
-    swamp: [120, 120, c => puddle(c, '#b08cff', '#2b1c5e', '#4b3696')],
+    papers: lay('papers', WOOD, -.2), open: lay('open', WOOD, -.12),
+    puddle: [120, 120, c => { c.globalAlpha = .74; stick(c, 'puddle'); }], swamp: [120, 120, c => { c.globalAlpha = .84; stick(c, 'swamp'); }],
+    ice: lay('ice', 'rgba(110,132,190,.3)'), steps: lay('steps', 'rgba(84,102,158,.5)', .5), jars: lay('jars', SNOW), plum: lay('plum', SNOW),
+    cogs: lay('cogs', IRON), vent: lay('vent', 'rgba(52,30,34,.34)'), ink1: lay('inkpool', IRON),
+    dial: lay('dial', NIGHT), chart: lay('chart', NIGHT), lens: lay('lens', NIGHT),
 };
-function puddle(c, rim, deep, light) {
-    const blob = r => { let d = ''; for (let i = 0; i <= 18; i++) { const a = i / 18 * TAU, q = r * (1 + Math.sin(a * 3 + 1) * .06 + Math.sin(a * 5) * .045); d += `${i ? 'L' : 'M'}${Math.cos(a) * q} ${Math.sin(a) * q}`; } return d + 'Z'; };
-    c.lineJoin = 'round';
-    c.globalAlpha = .8;
-    fill(c, blob(50), deep);
-    c.globalAlpha = .9;
-    line(c, blob(50), rim, 3);
-    c.globalAlpha = .5;
-    fill(c, blob(33), light);
-    c.globalAlpha = .85;
-    oval(c, -20, -22, 11, 4.4, rim, -.5);
-    oval(c, 24, 16, 4, 4, rim);
-    oval(c, 12, 28, 2.4, 2.4, rim);
-}
-const LAY = ['rug', 'moon', 'papers', 0, 'moon', 'open', 'papers', 0, 'moon', 'rug', 0, 'open'];     // 330칸마다 하나씩, 자리에 따라 정해짐
+const LAYS = {     // 스테이지마다 330칸에 하나씩, 자리에 따라 정해짐
+    lib: ['rug', 'moon', 'papers', 0, 'moon', 'open', 'papers', 0, 'moon', 'rug', 0, 'open'],
+    yard: ['ice', 'steps', 'plum', 0, 'ice', 'jars', 'steps', 0, 'ice', 'plum', 0, 'jars'],
+    press: ['cogs', 'vent', 'papers', 0, 'ink1', 'vent', 'papers', 0, 'cogs', 'ink1', 0, 'vent'],
+    sky: ['dial', 'chart', 'lens', 0, 'moon', 'chart', 'moon', 0, 'dial', 'lens', 0, 'chart'],
+};
 const hash = (x, y) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return (h ^ h >>> 16) >>> 0; };
-/* 마룻바닥 한 칸 (이어 붙임): 그림의 네 가장자리가 서로 이어짐 */
+/* 바닥 한 칸 (이어 붙임): 그림의 네 가장자리가 서로 이어짐 */
 function planks(z) {
     const n = Math.max(64, Math.round(380 * z)), v = sheet(n, n), c = v.getContext('2d');
     c.imageSmoothingQuality = 'high';
-    c.drawImage(BOARDS, 0, 0, n, n);
+    c.drawImage(FLOORS[G.stage], 0, 0, n, n);
     return v;
 }
 
@@ -137,12 +127,12 @@ function bakeAll() {
     const z = baked, all = [];
     SPR = {};
     for (const k in ART) {
-        if (ONLY_ICON.has(k)) continue;
+        if (ONLY_ICON.has(k) || !here(k)) continue;
         SPR[k] = ART[k].at.map((_, f) => bake(k, f, z, ART[k].hot));
         for (const s of SPR[k]) for (const side in s) all.push([s, side]);
     }
     DECO = {};
-    for (const k in FLOORART) DECO[k] = panel(FLOORART[k][0], FLOORART[k][1], z, FLOORART[k][2]);
+    for (const k in FLOORART) if (here(k)) DECO[k] = panel(FLOORART[k][0], FLOORART[k][1], z, FLOORART[k][2]);
     SPLAT = {};
     for (const color of [...new Set(Object.values(MOB).map(m => m.c)), '#1c0f18']) SPLAT[color] = panel(60, 60, z, c => {     // 쓰러진 자리의 얼룩 (맨 끝 색은 불에 탄 자리)
         for (const [x, y, r] of [[0, 0, 12], [13, 5, 6], [-14, -4, 5], [5, -14, 4.4], [-7, 14, 5.4], [20, -8, 2.6], [-21, 9, 2.4]]) oval(c, x, y, r, r, color);
@@ -195,14 +185,15 @@ function packAtlas(all) {
 
 /* ───────── 화면 크기와 화질 ───────── */
 let quality = 1;             // 느린 기기에서는 해상도를 낮춤 (seogo.js의 adapt)
-let full = 0, baked = 0;     // 화질을 낮추지 않았을 때의 배율, 그림을 구운 배율
-function resize(force) {
+let full = 0, baked = 0, bakedAt = '';     // 화질을 낮추지 않았을 때의 배율, 그림을 구운 배율과 스테이지
+function resize(force = false) {
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h || !SHEET) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1), want = clamp(Math.sqrt(w * h) / 545, .82, 1.7) * dpr;     // 어느 기기에서나 비슷한 넓이가 보이게
-    if (force === true || !full || Math.abs(want / full - 1) > .06) {
+    if (force || bakedAt !== G.stage || Math.abs(want / full - 1) > .06) {
         full = want;
         baked = Math.min(full, pen.limit / 1500);     // 그림 한 장의 크기에 한도가 있는 기기에서는 조금 작게 구워 늘려 그림
+        bakedAt = G.stage;
         bakeAll();
     }
     const z = full * quality;
@@ -225,12 +216,12 @@ function bar(x, y, w, v, color, h = 5) {
 }
 const aim = (e, length, width, alpha) => dash(e.x, e.y, e.ax, e.ay, length, width, '#ff5046', alpha);     // 돌진하기 전의 붉은 선
 function drawFoe(e) {
-    const still = e.stun > 0, size = e.b.sc || 1;
+    const still = e.stun > 0, size = (e.b.sc || 1) * e.grow;
     let frame = still ? 0 : (e.ph * .8 | 0) & 1, x = e.x, y = e.y, swell = 1, hot = e.fl > 0, alpha = 1;
     let q = still ? 0 : Math.sin(e.ph * 1.7) * .055;     // 숨 쉬듯 조금씩 늘고 줄어듦
-    if (e.k === 'crane' && e.st === 1) { x += Math.sin(e.tm * 70) * 1.8; aim(e, 217, 3, .25 + (.7 - e.tm) * .6); }
+    if ((e.k === 'crane' || e.k === 'gear') && e.st === 1) { x += Math.sin(e.tm * 70) * 1.8; aim(e, 217, 3, .25 + (.7 - e.tm) * .6); }
     else if (e.k === 'bat') y += Math.sin(e.ph * 1.1) * 4;
-    else if (e.k === 'mimic') { frame = e.st; if (e.st) y -= Math.sin(clamp(e.tm / .42, 0, 1) * Math.PI) * 13; q *= e.st ? 0 : 2; }
+    else if (e.k === 'mimic' || e.k === 'icicle') { frame = e.st; if (e.st) y -= Math.sin(clamp(e.tm / .42, 0, 1) * Math.PI) * 13; q *= e.st ? 0 : 2; }
     else if (e.k === 'ember' && e.st === 1) {     // 부풀며 깜빡임: 터질 자리도 보여 줌
         const p = 1 - e.tm / FUSE;
         swell = 1 + p * .55;
@@ -244,10 +235,13 @@ function drawFoe(e) {
     if (e.k === 'golem' && e.hp < e.mh) bar(e.x, e.y + 45, 46, e.hp / e.mh, '#ff5d52', 4);
 }
 function drawHero() {
-    if (G.mode === 'down') { const p = Math.min(1, (1.3 - G.end) * 2.4); put(SPR.hero[0].r, G.x, G.y + p * 10, G.face, 1, G.face * p * 1.45); return; }
-    const walking = G.walk > 0, s = SPR.hero[walking ? 1 + (G.walk | 0) % 2 : 0];
-    const hop = walking ? Math.abs(Math.sin(G.walk * Math.PI)) * 2.6 : Math.sin(G.t * 2.4) * .6, blink = G.hit > 0 && (G.hit * 14 | 0) % 2;
-    put(blink ? s.rh : s.r, G.x, G.y - hop, G.face, 1, 0, blink ? .85 : 1);
+    const art = SPR[HERO[G.hero].art], f = G.face;
+    if (G.mode === 'down') { const p = Math.min(1, (1.3 - G.end) * 2.4); put(art[0].r, G.x, G.y + p * 10, f, 1, f * p * 1.45); return; }
+    const walking = G.walk > 0, s = art[walking ? 1 + (G.walk | 0) % 2 : 0], hop = (walking ? Math.abs(Math.sin(G.walk * Math.PI)) * 2.6 : Math.sin(G.t * 2.4) * .6) + (G.hop > 0 ? Math.sin(G.hop / .4 * Math.PI) * 34 : 0), blink = G.hit > 0 && (G.hit * 14 | 0) % 2;
+    if (G.buff > 0) { disc(G.x, G.y + 4, 42, '#ffd84f', .2 + Math.sin(G.t * 9) * .07); hoop(G.x, G.y + 4, 42, 2.6, '#ff6a4a', .75); }
+    if (G.twin > 0) put(SPR.shade[walking ? (G.walk | 0) % 2 : 0].r, G.x - f * 32, G.y - hop, f, 1, 0, Math.min(1, G.twin) * .85);
+    if (G.dash > 0) { const turn = (1 - G.dash / .3) * TAU * f; for (const [k, a] of [[34, .18], [17, .34]]) put(s.r, G.x - G.dx * k, G.y - G.dy * k, f, 1, turn - .5, a); put(s.r, G.x, G.y, f, 1, turn); return; }
+    put(blink ? s.rh : s.r, G.x, G.y - hop, f, 1, 0, blink ? .85 : 1);
 }
 function drawCat() {
     const w = weapon('cat'), p = G.cat;
@@ -263,7 +257,7 @@ function drawFloor(hw, hh) {
     const inside = n => (Math.round(n * view.z) % TILE + TILE) % TILE;
     pen.floor(inside(ox), inside(oy), TILE);
     for (let gy = Math.floor((oy - 130) / 330); gy * 330 < oy + hh * 2 + 130; gy++) for (let gx = Math.floor((ox - 140) / 330); gx * 330 < ox + hw * 2 + 140; gx++) {
-        const h = hash(gx, gy), k = LAY[h % 12];
+        const h = hash(gx, gy), k = LAYS[G.stage][h % 12];
         if (k) put(DECO[k], gx * 330 + 100 + (h >> 5 & 127), gy * 330 + 100 + (h >> 13 & 127));
     }
     const wide = Math.hypot(hw, hh) * 2.1 / 100;
@@ -297,11 +291,38 @@ function drawGround() {
     }
     for (const s of drops.a) if (s.k === 'stamp' && s.t < s.w) disc(s.x, s.y, s.r * (1 - s.t / s.w * .6), SEAL, .26);
 }
+/* 해금 무기: 바늘의 실, 종소리, 방망이 */
+const DRAWCUT = {
+    thread(q, p) {
+        const n = q.pts.length - 1, at = Math.min(1, p * 2.2) * n, fade = Math.min(1, (1 - p) * 2.4);
+        for (let i = 0; i < n && i < at; i++) {
+            const [x0, y0] = q.pts[i], [x1, y1] = q.pts[i + 1], k = Math.min(1, at - i), dx = (x1 - x0) * k, dy = (y1 - y0) * k, l = hyp(dx, dy) || 1, w = q.e ? 2.4 : 1.8;
+            for (const [m, color] of [[1.9, OUT], [1, q.c]]) slab(x0 + dx / 2, y0 + dy / 2, dx / 2, dy / 2, -dy / l * w * m, dx / l * w * m, color, fade);
+            if (k === 1) { if (q.e) { hoop(x1, y1, 10 + p * 22, 2.4, '#ffe14f', fade * .8); disc(x1, y1, 6, '#fffbe2', fade); } else disc(x1, y1, 4, '#ffffff', fade); }
+            else if (!q.e) put(SPR.pin[0].r, x0 + dx, y0 + dy, 1, 1, Math.atan2(dy, dx), fade);
+        }
+    },
+    bell(q, p) {
+        const r = q.r * Math.min(1, p * 1.1), a = Math.min(1, (1 - p) * 1.8);
+        disc(G.x, G.y, r, q.c, .1 * a);
+        hoop(G.x, G.y, r, q.e ? 8 : 6, q.c, .75 * a);
+        hoop(G.x, G.y, r * .82, 2.4, q.c, .45 * a);
+        const w = SPR[q.e ? 'bellE1' : 'bell1'][0].r;
+        put(w, G.x, G.y - 62, .9, .9, Math.sin(p * 22) * .5 * (1 - p), Math.min(1, (1 - p) * 3));
+    },
+};
+function drawClub(s) {
+    if (s.t > s.w) return;
+    const p = 1 - s.t / s.w, k = s.r / 40;
+    disc(s.x, s.y, s.r * p, '#ffd24a', .2);
+    put(SPR[s.e ? 'clubG' : 'club'][0].r, s.x - 8 * k, s.y - 34 * k * (1 - p) - 20 * k, k, k, -1.3 + p * p * 2.2, Math.min(1, p * 4));
+}
 /* 휘두르거나 터진 자리 */
 function drawCut(q) {
     if (q.t < 0) return;
     const p = clamp(q.t / q.w, 0, 1);
-    if (q.k === 'boom') {
+    if (DRAWCUT[q.k]) DRAWCUT[q.k](q, p);
+    else if (q.k === 'boom') {
         const r = q.r * (.4 + .6 * Math.sqrt(p));
         disc(q.x, q.y, r, q.c, (1 - p) * .3);
         hoop(q.x, q.y, r, 1 + 6 * (1 - p), q.c, 1 - p);
@@ -330,11 +351,13 @@ function drawShots() {
     for (const q of cuts.a) drawCut(q);
     for (const s of bolts.a) {
         if (s.k === 'mail' || s.k === 'parcel') { put(SPR[s.k][0].r, s.x, s.y, s.sc, s.sc, Math.sin(s.t * 13) * .16 + .001); continue; }
+        if (s.k === 'scissors') { put(SPR[s.e ? 'scissorsG' : 'scissors'][(s.t * 9 | 0) & 1].r, s.x, s.y, s.sc, s.sc, s.a); continue; }
         const flip = s.k === 'plane' && Math.cos(s.a) < 0 ? -1 : 1;
         put(SPR[s.k === 'type' ? 'type' + s.g : s.k][0].r, s.x, s.y, s.sc, s.sc * flip, s.k === 'type' ? s.t * 6 : s.a);
     }
     for (const s of drops.a) {
-        if (s.k === 'pot') {     // 포물선으로 날아가는 잉크병
+        if (s.k === 'club') drawClub(s);
+        else if (s.k === 'pot') {     // 포물선으로 날아가는 잉크병
             const p = clamp(1 - s.t / s.w, 0, 1);
             put(SPR.pot[0].r, s.x0 + (s.x - s.x0) * p, s.y0 + (s.y - s.y0) * p - Math.sin(p * Math.PI) * 70, .9, .9, p * 7);
         } else if (s.t < s.w * .5) {     // 위에서 내려찍는 도장. 큰 관인은 화면을 가리지 않게 조금 작게 (맞는 넓이는 바닥의 붉은 원)
@@ -351,6 +374,19 @@ function drawNumbers() {
         const k = n.t < .08 ? .7 + n.t * 5 : 1.1 - Math.min(.1, n.t * .3), alpha = n.t > .34 ? 1 - (n.t - .34) / .16 : 1;
         for (let i = 0; i < str.length; i++) put(DIGIT[big][+str[i]], n.x + (i - (str.length - 1) / 2) * w * k, n.y, k, k, 0, alpha);
     }
+}
+/* 떨어지는 별똥별, 눈, 시간 멈춤 (모두 위에 덧그림) */
+function drawSky() {
+    const t = performance.now() / 1000;
+    for (const z of traps.a) if (z.k === 'star' && z.t < .55) { const k = z.t / .55; put(SPR.meteor[0].r, z.x + k * 190, z.y - k * 430, 1, 1, Math.PI - 1.16); }
+    if (G.stage === 'yard' && !calm) {
+        const wind = G.gust > 0 ? Math.min(1, G.gust, 5 - G.gust) * G.gdir : 0, n = lite ? 26 : 60;
+        for (let i = 0; i < n; i++) {
+            const h = hash(i, 99), v = 34 + (h >> 20 & 31), far = ((h & 1023) / 1023 * view.w + t * (12 + wind * 520) * (.6 + (h >> 10 & 7) / 10) - G.x * .6) % view.w, x = ox + (far + view.w) % view.w, y = oy + (((h >> 5 & 1023) / 1023 * view.h + t * v - G.y * .6) % view.h + view.h) % view.h, r = 1.1 + (h >> 25 & 3) * .5;
+            slab(x, y, r + Math.abs(wind) * 11, 0, 0, r, '#ffffff', .75);
+        }
+    }
+    if (G.freeze > 0 && G.mode === 'play') { const a = Math.min(1, G.freeze) * .2; slab(ox + view.w / 2, oy + view.h / 2, view.w / 2, 0, 0, view.h / 2, '#6f8cff', a); hoop(G.x, G.y, 30 + (3 - G.freeze) * 60, 3, '#dfe8ff', a * 2.4); }
 }
 /* 화면 밖에 있는 물건은 가장자리에서 방향을 알려 줌 */
 function drawPointers(hw, hh) {
@@ -369,11 +405,12 @@ function drawStick() {
     disc(ox + joy.x * k, oy + joy.y * k, 21 * k, CREAM, .62);
 }
 function draw() {
+    if (bakedAt !== G.stage) resize();
     const z = view.z, hw = view.w / 2, hh = view.h / 2, playing = G.mode === 'play' && !G.bot;
     let cx = G.x, cy = G.y;
     if (G.shake > .3 && !calm) { cx += rnd(-1, 1) * G.shake * .7; cy += rnd(-1, 1) * G.shake * .7; }
     ox = Math.round((cx - hw) * z) / z;
-    oy = Math.round((cy - hh) * z) / z;
+    oy = Math.round((cy - hh + view.lift) * z) / z;
     drawFloor(hw, hh);
     drawGround();
     seen.length = 0;
@@ -384,9 +421,27 @@ function draw() {
     if (!hero) drawHero();
     drawCat();
     drawShots();
+    drawSky();
     if (G.mode === 'play' || G.mode === 'level' || G.mode === 'pause') bar(G.x, G.y + 34, 40, G.hp / G.m.max, G.hp / G.m.max < .3 ? '#ff5d52' : '#6fdc5a');
     drawNumbers();
     if (G.wipe > 0) slab(ox + view.w * ((1 - G.wipe / .5) * 1.9 - .33) - view.h * .175, oy + hh, view.w * .17, 0, -view.h * .175, hh, '#fff0f6', .45);     // 지우개가 화면을 비스듬히 쓸고 지나감
     if (playing) { drawPointers(hw, hh); if (joy.on) drawStick(); }
     pen.done();
+}
+
+/* ───────── 처음 화면의 주인공과 적들: 고른 스테이지와 캐릭터로 ───────── */
+function castOn(v, stage, hero) {
+    const box = v.getBoundingClientRect(), k = clamp(Math.min(box.width / 1000, box.height / 600) * Math.min(3, window.devicePixelRatio || 1), .12, 1);     // 보이는 크기 그대로 그려야 가장자리가 매끈함
+    v.width = 1000 * k; v.height = 600 * k;
+    const c = v.getContext('2d'), S = STAGES[stage];
+    c.scale(k, k);
+    c.imageSmoothingQuality = 'high';
+    if (stage === 'lib' && hero === 'lib') { const i = CAST, z = Math.min(1000 / i.width, 600 / i.height); c.drawImage(i, 500 - i.width * z / 2, 600 - i.height * z, i.width * z, i.height * z); return; }
+    const stand = (k, x, y, tall, flip = 1) => { const z = tall / ART[k].h; c.save(); c.translate(x, y - tall / 2); c.scale(flip * z, z); stick(c, k); c.restore(); };
+    const [a, b] = S.foes, up = { lib: 'bat', yard: 'crane', press: 'ember', sky: 'scribe' }[stage];
+    stand(S.boss, 610, 560, 520, S.boss === 'snowman' ? -1 : 1);
+    stand(up, 212, 210, 150);
+    stand(a, 895, 580, 185, -1);
+    stand(b, 106, 575, 190);
+    stand(HERO[hero].art, 335, 598, hero === 'rabbit' ? 370 : 330);
 }

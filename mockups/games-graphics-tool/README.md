@@ -8,5 +8,7 @@
 4. `pack_kkachi.py` (풍경 `kkachi_scene.*`): 까치네 과일청 → `app/static/kkachi/`, `kkachi-atlas.js`
 5. `card_kkachi.py`(게임 화면의 그리기 함수로 카드 그림을 만듦) 다음에 `pack_cards.py`: 목록 카드, 아이콘, 스도쿠 책상
 
+6. `unlock/`: 서고의 밤에 해금으로 들어간 것(스테이지·캐릭터·재주·무기·물건)과 제목 글씨. 대시보드의 로컬 AI로 그린 원본은 깃에 없는 `output/art_unlock`에 있고, `pack_unlock.py`(배경 지우기는 `cut.py`)와 `pack_logo.py`가 `sheet2.webp`·`logo.webp`로 묶음. 배경 셋(`hall-*.webp`)은 같은 폴더의 `orig/`를 줄인 것
+
 그림체: 까치네 과일청만 말랑한 3D(clay), 나머지는 또렷한 만화(toon).
 카드·아이콘·책상 그림을 바꾸면 쓰는 곳의 `?v=1`을 올려야 새 그림이 보임 (30일 보관). 게임 안 그림은 묶는 도구가 판 번호를 저절로 바꿈.

@@ -33,13 +33,13 @@
             if (!res.ok) return null;
             d = await res.json();
         } catch (e) { return null; }
-        const { run, rank, best } = d;
+        const { run, rank, best, where } = d;
         return {
             playing: !!run,
             status: '새 게임을 시작해 보세요',
             progress: 0,
             ...run && playing(run),
-            records: [rank ? `이번 주 가족 ${rank}위` : '', best ? `최고 ${best.toLocaleString('ko-KR')}점` : ''].filter(Boolean).join(' · '),
+            records: [rank ? `이번 주 ${where || '가족'} ${rank}위` : '', best ? `최고 ${best.toLocaleString('ko-KR')}점` : ''].filter(Boolean).join(' · '),
         };
     };
     window.seogoSummary = kept('seogo', run => ({ status: `레벨 ${run.level}, 새벽까지 ${Math.floor(run.left / 60)}:${String(run.left % 60).padStart(2, '0')}`, progress: 1 - run.left / 600 }));

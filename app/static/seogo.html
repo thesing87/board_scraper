@@ -14,6 +14,7 @@
     <script src="/nav.js" defer></script>
     <script src="/seogo-sim.js" defer></script>
     <script src="/seogo-art.js" defer></script>
+    <script src="/seogo-art2.js" defer></script>
     <script src="/seogo-pen.js" defer></script>
     <script src="/seogo-draw.js" defer></script>
     <script src="/seogo.js" defer></script>
@@ -56,46 +57,15 @@
                 </div>
             </div>
             <div class="boss" id="boss"><span id="boss-name"></span><div class="bar"><i id="boss-hp"></i></div></div>
+            <div class="skill" id="skill-box"><button type="button" id="use"><img id="use-pic" alt=""><i></i><b id="use-left"></b></button></div>
             <div class="toast" id="toast" role="status"></div>
             <div class="hint" id="hint"></div>
             <div class="fps" id="fps"></div>
         </div>
 
-        <!-- 덮는 화면: 처음 화면·레벨업·멈춤·결과·힘 키우기·도감 (seogo.js의 show) -->
+        <!-- 덮는 화면: 처음 화면·고르기와 해금·레벨업·멈춤·결과·힘 키우기·도감 (seogo.js의 show) -->
         <div class="ov" id="ov"></div>
     </main>
 </div>
-
-<!-- 손으로 그린 제목: '의'의 ㅇ은 달, '밤'의 ㅁ은 펼친 책 -->
-<template id="logo">
-    <svg viewBox="0 0 446 112" role="img" aria-label="서고의 밤">
-        <defs>
-            <g id="logo-strokes" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M37 15C38 38 29 60 9 77M35 43C40 56 48 67 59 74M60 41H82M85 9C84 38 84 68 86 97"/>
-                <path d="M124 18C144 17 165 17 185 18C185 33 181 45 174 54M151 47C151 57 151 66 151 78M109 82C137 80 170 80 199 82"/>
-                <path d="M221 77C242 74 263 74 283 76M301 9C300 38 300 68 302 97"/>
-                <path d="M351 9C351 22 351 34 352 46M389 9C389 22 389 34 388 46M352 27H388M352 46H388M414 7C413 23 413 39 414 56M416 29H433"/>
-            </g>
-            <path id="logo-book" d="M384 70C372 61 359 60 347 63V96C359 93 372 95 384 103C396 95 409 93 421 96V63C409 60 396 61 384 70Z"/>
-        </defs>
-        <g stroke="#1c1226" transform="translate(0 4)">
-            <use href="#logo-strokes" stroke-width="23"/>
-            <circle cx="252" cy="37" r="22" fill="#1c1226" stroke-width="10"/>
-            <use href="#logo-book" fill="#1c1226" stroke-width="12" stroke-linejoin="round"/>
-        </g>
-        <use href="#logo-strokes" stroke="#1c1226" stroke-width="23"/>
-        <circle cx="252" cy="37" r="22" fill="#1c1226" stroke="#1c1226" stroke-width="10"/>
-        <use href="#logo-book" fill="#1c1226" stroke="#1c1226" stroke-width="12" stroke-linejoin="round"/>
-        <use href="#logo-strokes" stroke="#fff3da" stroke-width="13"/>
-        <circle cx="252" cy="37" r="22" fill="#ffd27a"/>
-        <path d="M259 17A22 22 0 1 0 272 46A18 18 0 0 1 259 17Z" fill="#fff0bd"/>
-        <circle cx="262" cy="33" r="3.4" fill="#eab45c"/>
-        <circle cx="255" cy="45" r="2.4" fill="#eab45c"/>
-        <use href="#logo-book" fill="#e5483f" stroke="#e5483f" stroke-width="3" stroke-linejoin="round"/>
-        <path d="M384 69C373 61 361 60 350 63V91C361 89 373 90 384 97Z" fill="#fff3da"/>
-        <path d="M384 69C395 61 407 60 418 63V91C407 89 395 90 384 97Z" fill="#ecd9b8"/>
-        <path d="M357 71C363 70 369 71 375 74M357 80C363 79 369 80 375 83M411 71C405 70 399 71 393 74M411 80C405 79 399 80 393 83" fill="none" stroke="#8d6f66" stroke-width="2.6" stroke-linecap="round"/>
-    </svg>
-</template>
 </body>
 </html>

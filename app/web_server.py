@@ -232,6 +232,7 @@ STATIC_FILES = {
     '/seogo.js': ('seogo.js', 'application/javascript; charset=utf-8'),
     '/seogo-sim.js': ('seogo-sim.js', 'application/javascript; charset=utf-8'),
     '/seogo-art.js': ('seogo-art.js', 'application/javascript; charset=utf-8'),
+    '/seogo-art2.js': ('seogo-art2.js', 'application/javascript; charset=utf-8'),
     '/seogo-pen.js': ('seogo-pen.js', 'application/javascript; charset=utf-8'),
     '/seogo-draw.js': ('seogo-draw.js', 'application/javascript; charset=utf-8'),
     '/seogo.css': ('seogo.css', 'text/css; charset=utf-8'),
@@ -3439,7 +3440,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(400, False, f'❌ {e}')
 
     def _handle_seogo(self):
-        """게임 '서고의 밤' (games.py): {action: save {run, seq, data} · finish {run, result} · buy {key, level}}. 로그인 쿠키로"""
+        """게임 '서고의 밤' (games.py): {action: save {run, seq, data} · finish {run, result} · buy {key, level} · unlock {key}}. 로그인 쿠키로"""
         user = self._feature_user(None, 'games', '서고의 밤')
         if not user:
             return
@@ -3451,6 +3452,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 out = games.finish(user['id'], params.get('run'), params.get('result'))
             elif params.get('action') == 'buy':
                 out = games.buy(user['id'], params.get('key'), params.get('level'))
+            elif params.get('action') == 'unlock':
+                out = games.unlock(user['id'], params.get('key'))
             else:
                 raise games.GameError('잘못된 요청입니다.')
             self._send_data(200, {'success': True, **out})
