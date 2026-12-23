@@ -115,12 +115,16 @@ import fm_digest
 import memes
 import community_preview
 import ev_charger
+import localai
+import claude_link
 from fm_archive import parse_archive
 from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
 MAX_BODY_BYTES = 10 * 1024
 # 주소마다 더 큰 본문을 받는 곳: FM키워드 줄이 찾은 새 글 제목(found)을 보내는 바로가기 요청, 보고 있던 글 화면을 보내는 보관
-MAX_BODY_BYTES_BY_PATH = {'/api/games/seogo': 64 * 1024, '/api/games/kkachi': 32 * 1024, '/api/games/bagknight': 32 * 1024, '/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
+MAX_BODY_BYTES_BY_PATH = {'/api/ai': 9 * 1024 * 1024, '/api/games/seogo': 64 * 1024, '/api/games/kkachi': 32 * 1024, '/api/games/bagknight': 32 * 1024, '/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
+# Claude 연결 (/mcp·/oauth/)이 보내는 본문
+MAX_CLAUDE_BODY = 256 * 1024
 MAX_READ_IDS = 500
 MAX_QUERY_LENGTH = 50
 MAX_GROUP_NAME_LENGTH = 30
@@ -202,6 +206,11 @@ STATIC_FILES = {
     '/charger/': ('charger.html', 'text/html; charset=utf-8'),
     '/charger.js': ('charger.js', 'application/javascript; charset=utf-8'),
     '/charger.css': ('charger.css', 'text/css; charset=utf-8'),
+    # 로컬 AI (관리자만, localai.py): 집 PC 전원, 대화·그림·영상
+    '/ai/': ('ai.html', 'text/html; charset=utf-8'),
+    '/ai.js': ('ai.js', 'application/javascript; charset=utf-8'),
+    '/ai-power.js': ('ai-power.js', 'application/javascript; charset=utf-8'),
+    '/ai.css': ('ai.css', 'text/css; charset=utf-8'),
     # 수집 통계
     '/stats/': ('stats.html', 'text/html; charset=utf-8'),
     '/stats.js': ('stats.js', 'application/javascript; charset=utf-8'),
@@ -772,6 +781,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     # 로그인하면 그 화면으로 돌아감 (app-admin.js gateNext). 기능이 없으면 403 안내 화면
     SITE_LOCKED_PAGES = {'/': None, '/memes/': 'memes', '/apt/': 'apt', '/ev/': 'ev', '/stats/': 'stats',
                          '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games', '/games/bagknight/': 'games'}
+    # 관리자만 들어오는 화면
+    SITE_ADMIN_PAGES = ('/ai/',)
     # 그 화면들이 쓰는 데이터와 필요한 기능 (로그인 전이면 401, 기능이 없으면 403)
     SITE_GET_PATHS = {'/api/memes': 'memes', '/api/community-best': 'board', '/api/community-preview': 'board',
                       '/api/community-image': 'board', '/api/apt': 'apt', '/api/apt/detail': 'apt', '/api/apt/lookup': 'apt'}
@@ -791,13 +802,15 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
         log_msg(f"[API] GET {pure_path} ({client_ip(self.client_address[0], self.headers)})", "DEBUG")
 
-        if pure_path in self.SITE_LOCKED_PAGES:
+        if self._claude_get(pure_path, query):
+            return
+        if pure_path in self.SITE_LOCKED_PAGES or pure_path in self.SITE_ADMIN_PAGES:
             viewer = self._board_viewer()
             if not viewer:
                 self._send_body(302, b'', 'text/plain; charset=utf-8', {'Location': '/board/?next=' + quote(pure_path)})
                 return
-            feature = self.SITE_LOCKED_PAGES[pure_path]
-            if feature and feature not in viewer['features']:
+            feature = self.SITE_LOCKED_PAGES.get(pure_path)
+            if (feature and feature not in viewer['features']) or (pure_path in self.SITE_ADMIN_PAGES and viewer['role'] != 'admin'):
                 self._send_denied_page()
                 return
         if pure_path in self.SITE_GET_PATHS and not self._board_access(feature=self.SITE_GET_PATHS[pure_path]):
@@ -823,9 +836,11 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path in ('/card', '/card/'):
                 # 예전 '카드 혜택 한도' 화면 → 카드 실적
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
-            elif pure_path in ('/admin', '/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/games/seogo', '/games/kkachi', '/games/bagknight', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
+            elif pure_path in ('/ai', '/admin', '/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/games/seogo', '/games/kkachi', '/games/bagknight', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
+            elif pure_path.startswith('/api/ai/file/'):
+                self._send_ai_file(pure_path)
             elif self.VENDOR_RE.fullmatch(pure_path):
                 self._serve_vendor(pure_path)
             elif self.AVATAR_RE.fullmatch(pure_path):
@@ -1191,6 +1206,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/videos/favorite': ('_handle_videos_favorite', '동영상 즐겨찾기 처리'),
         '/api/videos/view': ('_handle_videos_view', '동영상 조회수 처리'),
         '/api/system': ('_handle_system', 'NAS 상태 조회'),
+        '/api/ai': ('_handle_ai', '로컬 AI 처리'),
         '/api/ledger/session': ('_handle_ledger_session', '가계부 로그인 처리'),
         '/api/ledger/entry': ('_handle_ledger_entry', '가계부 기록 처리'),
         '/api/ledger/photo': ('_handle_ledger_photo', '가계부 사진 처리'),
@@ -1255,6 +1271,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             except Exception as e:
                 log_msg(f"[API] 가계부 알림 받기 오류: {short_err(e)}", "ERROR")
                 self._send_json(500, False, '❌ 처리하지 못했습니다.')
+            return
+        if pure_path == '/mcp' or pure_path.startswith('/oauth/'):
+            self._claude_post(pure_path)
             return
         handler, label = self.POST_HANDLERS.get(pure_path, (None, None))
         if handler is None:
@@ -3056,6 +3075,188 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         self._send_data(200, system_status.snapshot())
 
+    # ==========================================
+    # 로컬 AI (/ai/, localai.py): 관리자만. 집 PC 전원, 대화·그림·영상 맡기기
+    # ==========================================
+    def _ai_user(self):
+        """관리자로 로그인한 사람 (_board_viewer), 아니면 응답을 보낸 뒤 None"""
+        viewer = self._board_access(admin_only=True)
+        if viewer and not viewer.get('user_id'):     # 스크립트 키는 사람이 아니라 쓸 수 없음
+            self._send_json(403, False, '❌ 관리자로 로그인해 주세요.')
+            return None
+        return viewer
+
+    def _handle_ai(self):
+        """{action: status | power_on {ai} | ai_off | power_off {mode} | threads | thread {id} | locate {id} | delete {id}
+        | send {mode, text, thread_id, pictures, shape} | cancel {id} | links | unlink {id}}"""
+        viewer = self._ai_user()
+        if not viewer:
+            return
+        b, me = self._body, viewer['user_id']
+        action, target = b.get('action'), b.get('id')
+        if action in ('thread', 'locate', 'delete', 'cancel', 'unlink') and type(target) is not int:
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        try:
+            out = {}
+            if action == 'status':
+                out['status'] = localai.status()
+            elif action == 'power_on':
+                localai.power_on(b.get('ai') is True)
+                out['status'] = localai.status()
+            elif action == 'ai_off':
+                localai.ai_off()
+            elif action == 'power_off':
+                localai.power_off(b.get('mode'))
+                out['status'] = localai.status()
+            elif action == 'threads':
+                out['threads'] = localai.threads(me)
+            elif action == 'thread':
+                out['thread'] = localai.thread(me, target)
+            elif action == 'locate':
+                out['thread_id'] = localai.thread_of(me, target)
+            elif action == 'delete':
+                localai.delete_thread(me, target)
+            elif action == 'send':
+                thread_id = b.get('thread_id')
+                out.update(localai.ask(me, b.get('mode'), b.get('text'), thread_id if type(thread_id) is int else None,
+                                       b.get('pictures') or [], b.get('shape')))
+            elif action == 'cancel':
+                localai.cancel(me, target)
+            elif action == 'links':
+                out.update(links=claude_link.links(me), url=self._claude_base() + '/mcp')
+            elif action == 'unlink':
+                claude_link.unlink(me, target)
+                out['links'] = claude_link.links(me)
+            else:
+                self._send_json(400, False, '❌ 잘못된 요청입니다.')
+                return
+        except localai.LocalAIError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        self._send_data(200, {'success': True, **out})
+
+    def _send_ai_file(self, pure_path):
+        """만든 그림·영상과 붙인 사진: /api/ai/file/{메시지 id}/{이름}. 자기 대화의 것만"""
+        viewer = self._ai_user()
+        if not viewer:
+            return
+        match = re.fullmatch(r'/api/ai/file/(\d{1,12})/([a-z0-9_.-]{1,40})', pure_path)
+        found = match and localai.file_path(viewer['user_id'], int(match.group(1)), match.group(2))
+        if not found:
+            self.send_response(404)
+            self.end_headers()
+            return
+        self._stream_file(*found)
+
+    # ==========================================
+    # Claude 연결 (claude_link.py): 로그인 안내 문서, 허락 화면, 키 주고받기, 도구 부르기(/mcp)
+    # ==========================================
+    def _claude_base(self):
+        """Claude에 알려 줄 이 사이트 주소. 집 안 주소로 들어와도 늘 바깥 HTTPS 주소 (DDNS_URL)"""
+        u = urlparse((DDNS_URL or '').strip())
+        return f'https://{u.netloc}' if u.scheme == 'https' and u.netloc else self._site_base()
+
+    def _claude_page(self, status, html, csp="default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"):
+        self._send_body(status, html.encode('utf-8'), 'text/html; charset=utf-8', {'Content-Security-Policy': csp})
+
+    def _claude_go(self, location):
+        self._send_body(303, b'', 'text/plain; charset=utf-8', {'Location': location})
+
+    def _claude_get(self, pure_path, query):
+        """Claude 연결 주소면 답하고 True"""
+        base = self._claude_base()
+        if pure_path in ('/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'):
+            self._send_data(200, claude_link.resource_metadata(base))
+        elif pure_path == '/.well-known/oauth-authorization-server':
+            self._send_data(200, claude_link.server_metadata(base))
+        elif pure_path == '/mcp':
+            # 서버가 먼저 말을 거는 연결(SSE)은 없음
+            self._send_body(405, b'', 'text/plain; charset=utf-8', {'Allow': 'POST'})
+        elif pure_path == '/oauth/authorize':
+            try:
+                got = claude_link.authorize({k: v[0] for k, v in query.items()}, base)
+            except claude_link.OAuthError as e:
+                log_msg(f"[Claude 연결] 허락 요청 거절: {e.why}", "WARN")
+                self._claude_page(e.status, claude_link.error_page('연결 요청이 올바르지 않아요. Claude에서 연결을 다시 눌러 주세요.'))
+                return True
+            self._claude_go(got.get('redirect') or f"/oauth/go/{got['id']}")
+        elif pure_path.startswith('/oauth/go/'):
+            number = pure_path[len('/oauth/go/'):]
+            waiting = claude_link.pending(number)
+            viewer = self._board_viewer()
+            if not waiting:
+                self._claude_page(410, claude_link.error_page('시간이 지났어요. Claude에서 연결을 다시 눌러 주세요.'))
+            elif not viewer:
+                self._claude_go(claude_link.login_path(number))
+            elif viewer['role'] != 'admin' or not viewer.get('user_id'):
+                self._send_denied_page()
+            else:
+                self._claude_page(200, claude_link.consent_page(number, waiting, self._board_cookie_value(), viewer['name']),
+                                  claude_link.consent_csp(waiting))
+        else:
+            return False
+        return True
+
+    def _claude_post(self, pure_path):
+        base = self._claude_base()
+        try:
+            size = int(self.headers.get('Content-Length') or 0)
+            if not 0 < size <= MAX_CLAUDE_BODY:
+                raise ValueError('size')
+            raw = self.rfile.read(size).decode('utf-8')
+            if pure_path == '/mcp':
+                self._claude_mcp(raw, base)
+                return
+            if pure_path == '/oauth/register':
+                body = json.loads(raw)
+                if not isinstance(body, dict):
+                    raise ValueError('body')
+                self._send_data(201, claude_link.register(body))
+                return
+            form = {k: v[0] for k, v in parse_qs(raw).items()}
+            if pure_path == '/oauth/token':
+                self._send_data(200, claude_link.token(form))
+            elif pure_path.startswith('/oauth/go/'):
+                viewer = self._board_viewer()
+                if not viewer or viewer['role'] != 'admin' or not viewer.get('user_id'):
+                    self._send_denied_page()
+                    return
+                try:
+                    self._claude_go(claude_link.decide(pure_path[len('/oauth/go/'):], self._board_cookie_value(), viewer['user_id'], form))
+                except claude_link.OAuthError as e:
+                    self._claude_page(e.status, claude_link.error_page(e.why))
+            else:
+                self.send_response(404)
+                self.end_headers()
+        except claude_link.OAuthError as e:
+            log_msg(f"[Claude 연결] {pure_path} 거절: {e.why}", "WARN")
+            self._send_data(e.status, {'error': e.code, 'error_description': e.why})
+        except ValueError:
+            self._send_data(400, {'error': 'invalid_request', 'error_description': 'Malformed request.'})
+        except CLIENT_GONE:
+            log_msg("[API] 응답 중 브라우저 연결 끊김", "DEBUG")
+        except Exception as e:
+            log_msg(f"[Claude 연결] {pure_path} 오류: {short_err(e)}", "ERROR")
+            self._send_data(500, {'error': 'server_error'})
+
+    def _claude_mcp(self, raw, base):
+        """Claude가 도구를 부름 (JSON-RPC 하나 → JSON 하나). 로그인 쿠키는 보지 않고 접근 키만"""
+        if not claude_link.origin_ok(self.headers.get('Origin'), base):
+            self._send_data(403, {'error': 'forbidden_origin'})
+            return
+        header = self.headers.get('Authorization')
+        user = claude_link.user_for(header)
+        if not user:
+            self._send_body(401, json.dumps({'error': 'invalid_token' if header else 'unauthorized'}).encode(), 'application/json; charset=utf-8',
+                            {'WWW-Authenticate': claude_link.challenge(base, bool(header))})
+            return
+        reply = claude_link.handle(user, json.loads(raw), base)
+        if reply is None:
+            self._send_body(202, b'', 'application/json; charset=utf-8')
+        else:
+            self._send_data(200, reply)
+
     def _handle_videos_convert(self):
         """변환 넣기·취소·폴더를 자동 변환에 넣기 (관리자만). {action: 'start'|'cancel'|'folder', path}"""
         if not self._videos_authorized():
@@ -3700,6 +3901,7 @@ def run_api_server():
     karaoke.start()
     stock_alerts.start()
     ev_charger.start()
+    localai.start()
     cards.start()
     threading.Thread(target=_ledger_recurring_loop, daemon=True).start()
     if COLLECTOR_STALL_MINUTES:

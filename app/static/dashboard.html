@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="/nav.css">
     <script src="/nav.js" defer></script>
     <script src="/games.js" defer></script>
+    <script src="/ai-power.js" defer></script>
     <script src="/dashboard.js" defer></script>
 </head>
 <body>
@@ -132,6 +133,21 @@
                     </span>
                 </div>
                 <div class="card-body" id="system-body"><div class="skeleton"></div></div>
+            </section>
+
+            <!-- 로컬 AI (관리자만): 집 PC와 AI의 상태, 켜고 끄기 (dashboard.js loadAi, ai-power.js) -->
+            <section class="card" id="card-ai" aria-labelledby="ai-title" hidden>
+                <a class="card-head" href="/ai/">
+                    <span class="card-icon is-ai" aria-hidden="true">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect><path d="M9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3"></path></svg>
+                    </span>
+                    <span class="card-name">
+                        <span class="card-title" id="ai-title">로컬 AI</span>
+                        <span class="card-sub" id="ai-sub">불러오는 중</span>
+                    </span>
+                    <span class="card-open">열기<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"></path></svg></span>
+                </a>
+                <div class="card-body" id="ai-body"><div class="skeleton"></div></div>
             </section>
 
             <!-- 아파트 실거래가: 관심 단지마다 최근 거래가·직전 대비·추이 한 줄, 누르면 그 단지 상세로 (dashboard.js loadApt) -->

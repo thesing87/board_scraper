@@ -1,0 +1,208 @@
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common
+from common import shot_dir
+import base64, hashlib, json, socket, tempfile, threading, time, urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlencode, urlparse
+with socket.socket() as s, socket.socket() as t:
+    s.bind(('127.0.0.1', 0)); t.bind(('127.0.0.1', 0))
+    port, pc_port = s.getsockname()[1], t.getsockname()[1]
+BASE = f'http://127.0.0.1:{port}'
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', DDNS_URL='')
+import localai, storage, web_server
+import fake_pc
+from fake_pc import FakePC, KEY
+from selenium.webdriver import Chrome
+from selenium.webdriver.chrome.options import Options
+
+# 로컬 AI: 대시보드 카드(관리자만), /ai/ 화면의 전원·대화·그림·사진·지난 대화, Claude 허락 화면. AI와 PC는 가짜 (fake_pc.py)
+storage.init_db()
+localai.WAKE_EVERY, localai.STATUS_CACHE = 0.05, 0
+pc = FakePC(pc_port)
+srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+SHOTS = shot_dir('localai')
+
+# Claude Code 흉내: 허락한 뒤 돌아오는 주소
+came = []
+
+
+class Callback(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith('/callback'):
+            came.append(parse_qs(urlparse(self.path).query))
+        self.send_response(200); self.end_headers(); self.wfile.write(b'done')
+
+    def log_message(self, *a):
+        pass
+
+
+back = HTTPServer(('127.0.0.1', 0), Callback)
+threading.Thread(target=back.serve_forever, daemon=True).start()
+
+o = Options()
+for a in ['--headless=new', '--window-size=1280,900', '--force-device-scale-factor=1']:
+    o.add_argument(a)
+o.set_capability('goog:loggingPrefs', {'browser': 'ALL'})
+d = Chrome(options=o)
+js = d.execute_script
+
+
+def until(script, seconds=10):
+    end = time.time() + seconds
+    while True:
+        got = js('return ' + script)
+        if got:
+            return got
+        assert time.time() < end, (script, js("return document.body.innerText.slice(0, 900)"))
+        time.sleep(.1)
+
+
+def shot(name):
+    d.save_screenshot(os.path.join(SHOTS, name + '.png'))
+
+
+def say(text):
+    js("const t=document.getElementById('text'); t.value=arguments[0]; t.dispatchEvent(new Event('input')); document.getElementById('form').requestSubmit()", text)
+
+
+try:
+    # ---- 관리자가 아닌 사람: 카드도 메뉴도 없고, 주소로 들어가도 막힘
+    common.member_login(d, BASE, 'member1', ['board', 'stats'])
+    d.get(BASE + '/'); time.sleep(1.5)
+    assert js("return document.getElementById('card-ai').hidden && !document.querySelector('.site-nav [data-nav=ai]:not([hidden])')")
+    d.get(BASE + '/ai/')
+    assert not js("return !!document.getElementById('talk')")
+
+    # ---- 관리자: 짝짓기 전 카드, 짝지은 뒤 꺼진 PC
+    common.admin_device(d, BASE)
+    d.get(BASE + '/')
+    until("!document.getElementById('card-ai').hidden && document.getElementById('ai-body').textContent.includes('관리 프로그램')")
+    localai.pair({'host': '127.0.0.1', 'port': pc_port, 'mac': 'aabbcc001122', 'key': KEY})
+    d.refresh()
+    until("document.getElementById('ai-sub').textContent === 'PC 꺼짐'")
+    assert js("return [...document.querySelectorAll('#ai-body [data-ai-act]')].map(b => b.dataset.aiAct)") == ['ai_on', 'pc_on']
+    assert js("return document.querySelector('.site-nav [data-nav=ai]').getAttribute('href')") == '/ai/'
+    # 카드에서 켜기 → 켜는 중 → 켜짐
+    localai.send_wake = lambda: None
+    js("document.querySelector('#ai-body [data-ai-act=ai_on]').click()")
+    until("document.getElementById('ai-sub').textContent === 'PC 켜는 중'")
+    localai.send_wake = pc.on
+    until("document.getElementById('ai-sub').textContent.startsWith('PC 켜짐 · AI 켜짐')", 15)
+    js("document.getElementById('card-ai').scrollIntoView({block: 'center'})"); time.sleep(.3)
+    shot('card')
+    # 절전: 쓰는 사람이 있으면 알려 주고, 취소하면 그대로
+    pc.user_active = True
+    d.refresh()
+    until("document.querySelector('#ai-body [data-ai-act=sleep]')")
+    js("window.asked=[]; window.confirm = t => { asked.push(t); return false; }; document.querySelector('#ai-body [data-ai-act=sleep]').click()")
+    assert '열려 있어요' in until("asked[0]") and not pc.powers
+    pc.user_active = False
+
+    # ---- /ai/ 화면
+    d.get(BASE + '/ai')
+    assert d.current_url == BASE + '/ai/'
+    until("document.getElementById('ai-summary').textContent.includes('AI 켜짐')")
+    assert js("return document.querySelector('.site-nav [aria-current=page]').dataset.nav") == 'ai'
+    shot('empty')
+    say('안녕 <b>하세요</b>')
+    until("document.querySelector('.msg.is-assistant .msg-text')?.textContent === '받은 말: 안녕 <b>하세요</b>'")
+    assert not js("return !!document.querySelector('.msg.is-user b')")      # 태그는 글자로
+    say('눈 오는 마을 그려 줘')
+    until("document.querySelector('.msg-made img')?.naturalWidth > 0")
+    assert js("return document.querySelectorAll('.msg').length") == 4
+    # 이 그림 고치기 → 사진이 붙고 '그림'으로
+    js("document.querySelector('[data-reuse=image]').click()")
+    until("document.querySelectorAll('.ai-photo').length === 1")
+    assert js("return document.querySelector('[data-mode=image]').getAttribute('aria-pressed')") == 'true'
+    assert js("return document.getElementById('text').placeholder").startswith('사진을 어떻게')
+    pc.hold.clear()
+    say('밤으로 바꿔 줘')
+    until("document.querySelector('.msg-step')?.textContent.includes('그리는 중')")
+    shot('working')
+    pc.hold.set()
+    until("document.querySelectorAll('.msg-made').length === 2 && !document.querySelector('.msg-step')")
+    assert pc.specs[-1]['kind'] == 'edit' and js("return document.querySelectorAll('.ai-photo').length") == 0
+    # 영상, 취소, 실패
+    js("document.querySelector('[data-mode=video]').click()")
+    pc.hold.clear()
+    say('눈이 내림')
+    until("document.querySelector('[data-cancel]')")
+    js("document.querySelector('[data-cancel]').click()")
+    until("[...document.querySelectorAll('.msg')].at(-1).textContent.includes('취소했어요')")
+    pc.hold.set()
+    say('실패')
+    until("document.querySelector('.msg-error')?.textContent.includes('오류')")
+    say('눈이 내림')
+    until("document.querySelector('.msg-made video')")
+    # 빈 말은 보내지 않음
+    say('  ')
+    assert '적어 주세요' in until("document.getElementById('error').textContent")
+
+    # ---- 지난 대화, 새 대화, 지우기, Claude가 알려 준 주소
+    message = js("return document.querySelector('.msg-made').closest('.msg').id")
+    js("document.getElementById('new-btn').click()")
+    until("document.querySelector('.ai-hello') && !document.querySelector('.msg')")
+    d.get(BASE + '/ai/#' + message); d.refresh()
+    until(f"document.getElementById('{message}')?.querySelector('.msg-made')")
+    js("document.getElementById('list-btn').click()")
+    assert until("document.querySelector('[data-open] b')?.textContent") == '안녕 <b>하세요</b>'
+    js("window.confirm = () => true; document.querySelector('[data-del]').click()")
+    until("document.querySelector('#list .ai-none') && document.querySelector('.ai-hello')")
+
+    # ---- 휴대폰: 넘치지 않고, 말하기 칸이 화면 안에 있음
+    d.set_window_size(390, 844)
+    d.get(BASE + '/ai/')
+    until("document.getElementById('ai-summary').textContent.includes('AI 켜짐')")
+    say('눈 오는 마을 그려 줘')
+    until("document.querySelector('.msg-made img')?.naturalWidth > 0")
+    assert js("return document.documentElement.scrollWidth <= innerWidth")
+    assert js("const r=document.getElementById('send').getBoundingClientRect(); return r.bottom <= innerHeight && r.right <= innerWidth && r.width >= 36")
+    shot('phone')
+    js("document.getElementById('claude-btn').click()")
+    until("document.getElementById('claude-url').textContent.endsWith('/mcp') && document.querySelector('#links .ai-none')")
+    assert js("return document.documentElement.scrollWidth <= innerWidth")
+    js("scrollTo(0, 0)"); time.sleep(.2); shot('phone-claude')
+
+    # ---- Claude 허락 화면: 허락을 누르면 (보안 정책에 막히지 않고) Claude로 돌아가고, 연결 목록에 보임
+    uri = f'http://127.0.0.1:{back.server_port}/callback'
+    req = urllib.request.Request(BASE + '/oauth/register', json.dumps({'client_name': 'Claude Code', 'redirect_uris': [uri]}).encode(), {'Content-Type': 'application/json'})
+    client = json.load(urllib.request.urlopen(req))['client_id']
+    verifier = 'v' * 50
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+    d.get(BASE + '/oauth/authorize?' + urlencode({'response_type': 'code', 'client_id': client, 'redirect_uri': uri, 'state': 's1', 'code_challenge': challenge,
+                                                  'code_challenge_method': 'S256'}))
+    assert '허락할까요' in js("return document.querySelector('h1').textContent")
+    assert js("return document.documentElement.scrollWidth <= innerWidth")
+    shot('consent')
+    d.find_element('css selector', 'button.go').click()
+    end = time.time() + 5
+    while not came and time.time() < end:
+        time.sleep(.05)
+    assert came and came[0]['state'] == ['s1'], came
+    form = urlencode({'grant_type': 'authorization_code', 'code': came[0]['code'][0], 'client_id': client, 'redirect_uri': uri, 'code_verifier': verifier}).encode()
+    assert json.load(urllib.request.urlopen(BASE + '/oauth/token', form))['access_token']
+    d.set_window_size(1280, 900)
+    d.get(BASE + '/ai/')
+    js("document.getElementById('claude-btn').click()")
+    until("document.querySelector('.ai-link')?.textContent.includes('Claude Code')")
+    shot('claude')
+    js("window.confirm = () => true; document.querySelector('[data-unlink]').click()")
+    until("document.querySelector('#links .ai-none')")
+
+    # ---- 전원: 화면에서 절전
+    js("document.querySelector('[data-ai-act=sleep]').click()")
+    until("document.getElementById('ai-summary').textContent === 'PC 끄는 중'")
+    assert pc.powers == ['sleep']
+    pc.off(); localai._state['leaving_until'] = 0
+    until("document.getElementById('ai-summary').textContent === 'PC 절전'", 12)
+
+    # 어두운 화면
+    d.execute_cdp_cmd('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-color-scheme', 'value': 'dark'}]})
+    js("localStorage.setItem('theme', 'dark')"); d.refresh(); time.sleep(1); shot('dark')
+    errors = [e['message'] for e in d.get_log('browser') if e['level'] == 'SEVERE' and '403' not in e['message'] and 'favicon' not in e['message']]
+    assert not errors, errors
+    print('로컬 AI 화면: 카드·전원·대화·그림·영상·지난 대화·Claude 허락 모두 통과')
+finally:
+    d.quit()

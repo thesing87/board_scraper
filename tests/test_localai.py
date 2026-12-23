@@ -1,0 +1,238 @@
+"""로컬 AI (app/localai.py)와 PC 관리 프로그램(pc_agent/agent.py)의 약속: 서명, 켜기, 맡기기, 결과 가져오기, 취소, 다시 시작한 뒤 이어 보기.
+가짜 PC(fake_pc.py)를 쓰므로 AI나 이 PC의 전원은 건드리지 않음"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common
+import base64, json, socket, tempfile, time, urllib.error, urllib.request
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
+import accounts, localai, storage
+from fake_pc import FakePC, KEY, JPG, PNG, agent
+
+storage.init_db()
+common.owner_login()
+with storage._db() as conn:
+    ME = conn.execute("SELECT id FROM ledger_users WHERE is_admin = 1").fetchone()['id']
+accounts.signup('other1', '다른 사람', 'pw1234')
+with storage._db() as conn:
+    OTHER = conn.execute("SELECT id FROM ledger_users WHERE login_id = 'other1'").fetchone()['id']
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    PORT = s.getsockname()[1]
+localai.WAKE_EVERY, localai.STATUS_CACHE = 0.05, 0
+
+
+def refused(work, part):
+    try:
+        work()
+    except localai.LocalAIError as e:
+        assert part in str(e), str(e)
+    else:
+        raise AssertionError('거절해야 함: ' + part)
+
+
+def done(got, state='done', seconds=8):
+    m = localai.wait(ME, got['message_id'], seconds)
+    assert m['state'] == state, m
+    return m
+
+
+def until(check, seconds=5):
+    end = time.time() + seconds
+    while not check():
+        assert time.time() < end, '기다리다 끝남'
+        time.sleep(0.02)
+
+
+# ---- 짝짓기 전
+assert localai.status() == {'paired': False, 'pc': 'off'}
+refused(lambda: localai.ask(ME, 'chat', '안녕'), '연결하지 않았어요')
+refused(lambda: localai.pair({'host': '127.0.0.1', 'port': PORT, 'mac': '12', 'key': KEY}), '짝짓기')
+refused(lambda: localai.pair({'host': '127.0.0.1', 'port': PORT, 'mac': 'AA-BB-CC-00-11-22', 'key': 'short'}), '짝짓기')
+localai.pair({'host': '127.0.0.1', 'port': PORT, 'mac': 'AA-BB-CC-00-11-22', 'key': KEY})
+assert localai.config() == {'host': '127.0.0.1', 'port': PORT, 'mac': 'aabbcc001122', 'key': KEY}
+
+# ---- 서명: 두 프로그램이 같은 글자를 만들고, 틀린 키·지난 시각·두 번 쓴 요청은 받지 않음
+sample = ('POST', '/jobs', '1700000000', 'ab' * 16, '{"a": "가"}'.encode())
+assert localai.signature(KEY, *sample) == agent.signature(KEY, *sample)
+pc = FakePC(PORT)
+pc.on()
+
+
+def raw(when=None, nonce='1' * 32, key=KEY, path='/status', signed_path=None):
+    when = str(int(time.time())) if when is None else when
+    sign = localai.signature(key, 'GET', signed_path or path, when, nonce, b'')
+    req = urllib.request.Request(f'http://127.0.0.1:{PORT}{path}', headers={'X-Time': when, 'X-Nonce': nonce, 'X-Sign': sign})
+    try:
+        return urllib.request.urlopen(req, timeout=5).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+assert raw() == 200 and raw() == 401                                   # 같은 요청 다시 보내기
+assert raw(nonce='2' * 32, key='x' * 43) == 401
+assert raw(nonce='3' * 32, when=str(int(time.time()) - 300)) == 401
+assert raw(nonce='4' * 32, signed_path='/jobs') == 401
+pc.agent.allow = {'192.0.2.1'}
+assert raw(nonce='5' * 32) == 403                                      # NAS가 아닌 주소
+pc.agent.allow = {'127.0.0.1'}
+
+# ---- 켜져 있을 때의 상태, 대화
+s = localai.status()
+assert s['pc'] == 'on' and s['ai']['state'] == 'off' and s['gpu']['total'] == 16303, s
+first = localai.ask(ME, 'chat', '안녕')
+assert done(first)['text'] == '받은 말: 안녕'
+assert localai.status()['ai']['state'] == 'on'
+until(lambda: not pc.agent.jobs.all)                                   # 끝난 일은 PC에서 지움
+
+# ---- 그림: 결과를 가져오고, 다음 말에는 그림을 만든 것과 마지막 그림을 함께 보냄
+drew = localai.ask(ME, 'chat', '눈 오는 마을 그려 줘', first['thread_id'])
+m = done(drew)
+assert m['made'] == {'kind': 'image', 'prompt': 'a snowy village'} and m['files'] == ['image.png', 'preview.jpg', 'small.jpg'], m
+path, kind = localai.file_path(ME, m['id'], 'image.png')
+assert kind == 'image/png' and open(path, 'rb').read() == PNG
+assert localai.file_path(OTHER, m['id'], 'image.png') is None and localai.file_path(ME, m['id'], '../x.png') is None
+assert localai.file_path(ME, m['id'], 'localai.json') is None
+done(localai.ask(ME, 'chat', '고마워', first['thread_id']))
+sent = pc.specs[-1]
+assert [x['role'] for x in sent['messages']] == ['user', 'assistant', 'user', 'assistant', 'tool', 'user'], sent['messages']
+assert sent['messages'][3]['tool_calls'][0]['function'] == {'name': 'make_picture', 'arguments': {'prompt': 'a snowy village'}}
+assert base64.b64decode(sent['last_image']) == JPG
+
+# ---- 사진을 붙이면 고치기로. 그림이 아닌 파일·너무 많은 사진은 거절
+photo = base64.b64encode(PNG).decode()
+fixed = localai.ask(ME, 'image', '밤으로', None, [photo], 'square')
+assert done(fixed)['made']['kind'] == 'edit' and pc.specs[-1]['images'] == [photo]
+mine = localai.thread(ME, fixed['thread_id'])['messages'][0]
+assert mine['files'] == ['photo-1.png'] and localai.file_path(ME, mine['id'], 'photo-1.png')
+refused(lambda: localai.ask(ME, 'image', 'x', None, [base64.b64encode(b'<svg onload=1>').decode()]), 'JPG')
+refused(lambda: localai.ask(ME, 'image', 'x', None, [photo] * 4), '3장')
+refused(lambda: localai.ask(ME, 'edit', 'x'), '사진을 붙여')
+refused(lambda: localai.ask(ME, 'chat', '  '), '적어 주세요')
+refused(lambda: localai.ask(ME, 'image', 'x', shape='round'), '모양')
+assert done(localai.ask(ME, 'video', '눈'))['files'][0] == 'video.mp4'
+assert '오류' in done(localai.ask(ME, 'image', '실패'), 'error')['error']
+
+# ---- 남의 대화는 볼 수도, 이어 말할 수도, 지울 수도 없음
+for work in (lambda: localai.thread(OTHER, first['thread_id']), lambda: localai.ask(OTHER, 'chat', 'x', first['thread_id']),
+             lambda: localai.delete_thread(OTHER, first['thread_id'])):
+    refused(work, '없는 대화')
+refused(lambda: localai.cancel(OTHER, drew['message_id']), '없는 작업')
+refused(lambda: localai.thread_of(OTHER, drew['message_id']), '없는 결과')
+assert localai.thread_of(ME, drew['message_id']) == first['thread_id'] and not localai.threads(OTHER)
+
+# ---- 하는 중: 쓰던 글이 보이고, 취소하면 PC의 일도 멈춤. 한꺼번에 맡기는 수는 정해져 있음
+pc.hold.clear()
+slow = localai.ask(ME, 'chat', '긴 얘기')
+until(lambda: localai.message(ME, slow['message_id'])['text'] == '받은 말: ')
+assert localai.message(ME, slow['message_id'])['step'] == '생각하는 중' and localai.threads(ME)[0]['busy']
+more = [localai.ask(ME, 'chat', f'{i}') for i in range(localai.MAX_WAITING - 1)]
+refused(lambda: localai.ask(ME, 'chat', '또'), '기다리는 작업')
+for got in [slow] + more:
+    localai.cancel(ME, got['message_id'])
+for got in [slow] + more:
+    done(got, 'cancelled')
+pc.hold.set()
+until(lambda: not pc.agent.jobs.busy())
+assert done(localai.ask(ME, 'chat', '다시'))['text'] == '받은 말: 다시'
+
+# ---- 웹서버를 다시 시작해도 맡긴 일을 이어서 봄. PC가 그사이 다시 켜져 일을 잊었으면 실패로
+pc.hold.clear()
+keep = localai.ask(ME, 'image', '이어서')
+until(lambda: localai.message(ME, keep['message_id'])['step'] == '그림을 그리는 중')
+job_id = pc.agent.jobs.current.id
+with storage._db() as conn, conn:
+    conn.execute("INSERT INTO localai_messages(thread_id, role, mode, state, job, created_at, updated_at) VALUES(?, 'assistant', 'image', 'waiting', ?, 'x', 'x')",
+                 (keep['thread_id'], 'f' * 32))
+    lost = conn.execute("SELECT MAX(id) FROM localai_messages").fetchone()[0]
+real_watch, resumed = localai._watch, []
+localai._watch = lambda mid, job, spec: resumed.append((mid, job, spec))
+localai.start()
+localai._watch = real_watch
+assert resumed == [(keep['message_id'], job_id, None), (lost, 'f' * 32, None)], resumed
+localai._watch(lost, 'f' * 32, None)
+assert '잃어버렸어요' in done({'message_id': lost}, 'error')['error']
+pc.hold.set()
+assert done(keep)['files'][0] == 'image.png'
+
+# ---- 전원: 절전·종료는 시킨 대로만, 꺼진 PC는 '꺼짐'이고 끄기는 거절
+refused(lambda: localai.power_off('reboot'), '골라')
+localai.power_off('sleep')
+assert pc.powers == ['sleep'] and localai.status()['pc'] == 'leaving'
+pc.off()
+localai._state['leaving_until'] = 0
+s = localai.status()
+assert s['pc'] == 'off' and s['power'] == 'sleep', s
+refused(lambda: localai.power_off('sleep'), '이미 꺼져')
+refused(localai.ai_off, '이미 꺼져')
+
+# ---- 꺼진 PC에 맡기면 켜기 신호를 보내고, 켜지면 이어서 함
+signals = []
+
+
+def wake_after(n):
+    def send():
+        signals.append(1)
+        if len(signals) == n:
+            pc.boot()
+            pc.on()
+    return send
+
+
+real_wake, localai.send_wake = localai.send_wake, wake_after(3)
+woke = localai.ask(ME, 'chat', '일어나')
+until(lambda: localai.message(ME, woke['message_id'])['step'] == 'PC를 켜는 중' or signals)
+assert done(woke, seconds=20)['text'] == '받은 말: 일어나' and len(signals) >= 3
+assert pc.agent.awake_until > time.time() + 60                         # 곧바로 다시 잠들지 않게
+localai.ai_off()
+until(lambda: localai.status()['ai']['state'] == 'off')
+pc.off()
+signals.clear()
+localai.send_wake = wake_after(1)
+localai.power_on(with_ai=True)
+until(lambda: localai.status()['pc'] == 'on' and localai.status()['ai']['state'] == 'on', 15)
+
+# ---- 켜지지 않으면 이유를 알려 줌
+pc.off()
+localai.send_wake, localai.WAKE_SECONDS = (lambda: None), 1
+assert '켜지지 않았어요' in done(localai.ask(ME, 'chat', '안 켜짐'), 'error', 20)['error']
+assert localai.status()['pc'] == 'off'
+
+# ---- 켜기 신호의 모양 (FF 6번 + MAC 16번, 집 안 전체로)
+sent = []
+
+
+class FakeSocket:
+    def __init__(self, *a): pass
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+    def setsockopt(self, *a): pass
+    def sendto(self, data, to): sent.append((data, to))
+
+
+class FakeSocketModule:
+    AF_INET = SOCK_DGRAM = SOL_SOCKET = SO_BROADCAST = 0
+    socket = FakeSocket
+
+
+real_socket, localai.socket = localai.socket, FakeSocketModule
+real_wake()
+assert {d for d, _ in sent} == {b'\xff' * 6 + bytes.fromhex('aabbcc001122') * 16}
+assert ('127.0.0.255', 9) in [t for _, t in sent]
+
+# ---- 공유기가 다른 주소를 주면 MAC으로 새 주소를 찾아 저장
+import io
+arp = 'IP address HW type Flags HW address Mask Device\n127.0.0.7 0x1 0x2 aa:bb:cc:00:11:22 * eth0\n127.0.0.8 0x1 0x2 aa:bb:cc:00:11:23 * eth0\n'
+localai.open = lambda path, *a, **k: io.StringIO(arp) if path == '/proc/net/arp' else open(path, *a, **k)
+localai._find_pc()
+del localai.open
+localai.socket = real_socket
+until(lambda: localai.config()['host'] == '127.0.0.7')
+assert localai.config()['key'] == KEY
+
+# ---- 지우면 만든 파일도 없어짐
+folder = localai._folder(drew['message_id'])
+assert os.path.isdir(folder)
+localai.delete_thread(ME, first['thread_id'])
+assert not os.path.exists(folder)
+refused(lambda: localai.thread(ME, first['thread_id']), '없는 대화')
+print('로컬 AI: 서명·켜기·대화·그림·취소·이어 보기·전원 모두 통과')

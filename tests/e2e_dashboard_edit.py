@@ -134,7 +134,8 @@ try:
     assert el('#card-apt').is_displayed() and abs(rect('card-apt')[2] - apt_w) < 2
     assert order() == before_hide
     assert not d.find_elements(By.CSS_SELECTOR, '.hidden-chip')
-    # 기본값은 숨긴 위젯도 되돌림
+    # 기본값은 숨긴 위젯도 되돌림 (되살린 위젯으로 내려간 화면을 맨 위로: 크롬드라이버가 고정된 위 메뉴 밑으로 스크롤해 단추가 가려짐)
+    js("scrollTo(0, 0)")
     el('#card-ev .card-hide').click(); time.sleep(.3)
     assert not el('#card-ev').is_displayed()
     el('#layout-edit').click()

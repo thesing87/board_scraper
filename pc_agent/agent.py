@@ -1,0 +1,825 @@
+"""내 PC의 로컬 AI 관리 프로그램: NAS의 대시보드(app/localai.py)가 시키는 일만 해요.
+
+- AI(Ollama·ComfyUI·Open WebUI)를 켜고 끔. 평소에는 모두 꺼져 있고, 켠 뒤 IDLE_MINUTES 동안 아무도 쓰지 않으면 저절로 끔
+- PC 절전·종료 (켜기는 NAS가 랜으로 신호를 보냄)
+- 대화·그림·영상 작업을 하나씩 차례로 (그래픽 카드가 하나라). 필요하면 AI를 먼저 켬
+
+Windows가 켜질 때 로그인 전에도 도는 예약 작업 '\\LocalAI\\Agent'로 실행 (install.ps1). 표준 라이브러리만 쓰고,
+미리보기 그림을 만들 때만 Open WebUI에 이미 있는 Pillow·PyAV를 빌려 씀 (없으면 미리보기 없이).
+
+보안: config.json의 allow에 적힌 주소(NAS)에서 온, 함께 가진 키로 서명한 요청만 받음 (서명: signature()).
+키는 서명에만 쓰고 랜으로 보내지 않으며, 시각과 한 번만 쓰는 값(nonce)이 있어 엿본 요청을 다시 보내도 받지 않음."""
+import base64
+import ctypes
+import ctypes.wintypes as wt
+import hashlib
+import hmac
+import io
+import json
+import logging
+import os
+import queue
+import random
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from logging.handlers import RotatingFileHandler
+
+VERSION = 1
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)                      # ...\LocalAI
+SCRIPTS = os.path.join(ROOT, 'scripts')
+WORKFLOWS = os.path.join(ROOT, 'workflows')
+WORK = os.path.join(HERE, 'work')                 # 만든 파일을 NAS가 가져갈 때까지 두는 곳
+STATE_FILE = os.path.join(HERE, 'state.json')
+LOCAL = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Local')
+OLLAMA_EXE = os.path.join(LOCAL, 'Programs', 'Ollama', 'ollama.exe')
+COMFY_OUTPUT = os.path.join(LOCAL, 'Comfy-Desktop', 'ComfyUI-Shared', 'output')
+OLLAMA, COMFY, WEBUI = 'http://127.0.0.1:11434', 'http://127.0.0.1:8188', 'http://127.0.0.1:8080'
+
+MODEL = 'gemma4:12b'
+CONTEXT = 16384
+IDLE_MINUTES = 30
+AWAKE_MINUTES = 30            # 원격으로 깨운 뒤 Windows가 곧바로 다시 잠들지 않게 붙잡아 두는 시간
+START_TIMEOUT = 240
+MAKE_TIMEOUT = 30 * 60
+MAX_BODY = 40 * 1024 * 1024
+CLOCK_SKEW = 120
+KEEP_JOBS_SECONDS = 24 * 3600
+NO_WINDOW = 0x08000000
+
+SHAPES = {'square': (1024, 1024), 'landscape': (1280, 720), 'portrait': (720, 1280)}
+SYSTEM = ("You are a helpful assistant running on the user's own PC. Answer in the user's language. "
+          'When the user asks for a picture, a change to a picture, or a video, call the matching tool with a detailed English prompt '
+          'instead of describing it. Otherwise just answer.')
+
+log = logging.getLogger('agent')
+
+
+class Stop(Exception):
+    """작업을 취소함"""
+
+
+class Refused(Exception):
+    """화면에 그대로 보여 줄 수 있는 실패 이유"""
+
+
+# ==========================================
+# 작은 도구
+# ==========================================
+def call(url, body=None, timeout=10, raw=False, headers=None):
+    data = body if isinstance(body, bytes) else None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data, headers or {'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        got = r.read()
+    return got if raw else json.loads(got or b'{}')
+
+
+def port_open(port):
+    try:
+        with socket.create_connection(('127.0.0.1', port), 0.3):
+            return True
+    except OSError:
+        return False
+
+
+def healthy(url, timeout=3):
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return r.status == 200
+    except (OSError, ValueError):
+        return False
+
+
+def signature(key, method, path, when, nonce, body):
+    text = '\n'.join((method, path, when, nonce, hashlib.sha256(body).hexdigest()))
+    return hmac.new(key.encode(), text.encode(), hashlib.sha256).hexdigest()
+
+
+# ==========================================
+# Windows: 프로세스·절전·로그인한 사람
+# ==========================================
+kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+kernel32.OpenProcess.restype = wt.HANDLE
+kernel32.OpenProcess.argtypes = (wt.DWORD, wt.BOOL, wt.DWORD)
+kernel32.CloseHandle.argtypes = (wt.HANDLE,)
+kernel32.QueryFullProcessImageNameW.argtypes = (wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD))
+kernel32.GetTickCount64.restype = ctypes.c_ulonglong
+
+
+def boot_time():
+    return time.time() - kernel32.GetTickCount64() / 1000
+
+
+def exe_of(pid):
+    handle = kernel32.OpenProcess(0x1000, False, pid)     # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ''
+    try:
+        size = wt.DWORD(1024)
+        buf = ctypes.create_unicode_buffer(size.value)
+        return buf.value if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)) else ''
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def run(*args, timeout=30):
+    return subprocess.run(args, capture_output=True, text=True, errors='replace', timeout=timeout, creationflags=NO_WINDOW)
+
+
+def listening_pid(port):
+    for line in run('netstat', '-ano', '-p', 'TCP').stdout.splitlines():
+        parts = line.split()
+        # 'TCP  127.0.0.1:8188  0.0.0.0:0  LISTENING  1234' (상태 글자는 Windows 언어에 따라 달라 상대 주소로 확인)
+        if len(parts) >= 5 and parts[0] == 'TCP' and parts[1].endswith(f':{port}') and parts[2].endswith(':0') and parts[-1].isdigit():
+            return int(parts[-1])
+    return None
+
+
+def pids_named(name):
+    out = run('tasklist', '/FI', f'IMAGENAME eq {name}', '/FO', 'CSV', '/NH').stdout
+    return [int(m) for m in re.findall(r'^"[^"]+","(\d+)"', out, re.M)]
+
+
+def kill_tree(pid):
+    run('taskkill', '/T', '/F', '/PID', str(pid))
+
+
+def keep_awake(on):
+    """붙잡는 동안 Windows가 스스로 절전에 들어가지 않음 (화면은 꺼져도 됨). 부른 스레드가 살아 있는 동안만 유지됨"""
+    kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
+
+
+def someone_active():
+    """지금 화면을 쓰고 있는 로그인(직접 또는 원격 데스크톱)이 있는지"""
+    class Info(ctypes.Structure):
+        _fields_ = [('id', wt.DWORD), ('name', wt.LPWSTR), ('state', ctypes.c_int)]
+    wts = ctypes.WinDLL('wtsapi32')
+    wts.WTSEnumerateSessionsW.argtypes = (wt.HANDLE, wt.DWORD, wt.DWORD, ctypes.POINTER(ctypes.POINTER(Info)), ctypes.POINTER(wt.DWORD))
+    wts.WTSQuerySessionInformationW.argtypes = (wt.HANDLE, wt.DWORD, ctypes.c_int, ctypes.POINTER(wt.LPWSTR), ctypes.POINTER(wt.DWORD))
+    wts.WTSFreeMemory.argtypes = (ctypes.c_void_p,)
+    rows, count = ctypes.POINTER(Info)(), wt.DWORD()
+    if not wts.WTSEnumerateSessionsW(None, 0, 1, ctypes.byref(rows), ctypes.byref(count)):
+        return False
+    try:
+        for i in range(count.value):
+            if rows[i].state != 0:                         # WTSActive
+                continue
+            name, size = wt.LPWSTR(), wt.DWORD()
+            if wts.WTSQuerySessionInformationW(None, rows[i].id, 5, ctypes.byref(name), ctypes.byref(size)):   # WTSUserName
+                user = name.value
+                wts.WTSFreeMemory(name)
+                if user:
+                    return True
+        return False
+    finally:
+        wts.WTSFreeMemory(rows)
+
+
+def allow_shutdown():
+    """절전에 필요한 권한(SeShutdownPrivilege)을 켬"""
+    class Luid(ctypes.Structure):
+        _fields_ = [('low', wt.DWORD), ('high', wt.LONG)]
+
+    class Privs(ctypes.Structure):
+        _fields_ = [('count', wt.DWORD), ('luid', Luid), ('attr', wt.DWORD)]
+    adv = ctypes.WinDLL('advapi32', use_last_error=True)
+    adv.OpenProcessToken.argtypes = (wt.HANDLE, wt.DWORD, ctypes.POINTER(wt.HANDLE))
+    adv.LookupPrivilegeValueW.argtypes = (wt.LPCWSTR, wt.LPCWSTR, ctypes.POINTER(Luid))
+    adv.AdjustTokenPrivileges.argtypes = (wt.HANDLE, wt.BOOL, ctypes.POINTER(Privs), wt.DWORD, ctypes.c_void_p, ctypes.c_void_p)
+    kernel32.GetCurrentProcess.restype = wt.HANDLE
+    token, privs = wt.HANDLE(), Privs(1, Luid(), 2)
+    if not adv.OpenProcessToken(kernel32.GetCurrentProcess(), 0x28, ctypes.byref(token)):
+        return False
+    try:
+        adv.LookupPrivilegeValueW(None, 'SeShutdownPrivilege', ctypes.byref(privs.luid))
+        ctypes.set_last_error(0)
+        return bool(adv.AdjustTokenPrivileges(token, False, ctypes.byref(privs), 0, None, None)) and ctypes.get_last_error() == 0
+    finally:
+        kernel32.CloseHandle(token)
+
+
+_gpu = {'at': 0, 'used': None, 'total': None}
+
+
+def gpu_memory():
+    if time.time() - _gpu['at'] > 5:
+        _gpu['at'] = time.time()
+        try:
+            out = run('nvidia-smi', '--query-gpu=memory.used,memory.total', '--format=csv,noheader,nounits', timeout=5).stdout
+            _gpu['used'], _gpu['total'] = (int(v) for v in out.strip().splitlines()[0].split(','))
+        except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+            _gpu['used'] = _gpu['total'] = None
+    return {'used': _gpu['used'], 'total': _gpu['total']}
+
+
+# ==========================================
+# AI 켜고 끄기
+# ==========================================
+class Engines:
+    PORTS = {'ollama': 11434, 'comfyui': 8188, 'webui': 8080}
+    HEALTH = {'ollama': OLLAMA + '/api/version', 'comfyui': COMFY + '/system_stats', 'webui': WEBUI + '/health'}
+    # 끌 때 이 폴더의 프로그램일 때만 끔 (같은 포트를 다른 프로그램이 쓰고 있으면 건드리지 않음)
+    OWNED = (os.path.join(LOCAL, 'Programs', 'Ollama'), os.path.join(LOCAL, 'Comfy-Desktop'), ROOT)
+
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.starting = False
+        self.stopping = False
+        self.on = self._load()        # 이 프로그램이 켜 둔 상태인지 (저절로 끄기는 이때만)
+        self.last_used = time.time()
+        self.launched = []           # 켠 프로세스 (아직 포트를 열지 않았어도 끌 수 있게)
+
+    def _load(self):
+        """이 프로그램만 다시 시작했을 때: PC를 다시 켜지 않았으면 켜 둔 상태를 이어받음"""
+        try:
+            with open(STATE_FILE, encoding='utf-8') as f:
+                saved = json.load(f)
+            return bool(saved.get('on')) and abs(saved.get('boot', 0) - boot_time()) < 120
+        except (OSError, ValueError):
+            return False
+
+    def _save(self, on):
+        self.on = on
+        with open(STATE_FILE, 'w', encoding='utf-8') as f:
+            json.dump({'on': on, 'boot': boot_time()}, f)
+
+    def touch(self):
+        self.last_used = time.time()
+
+    def ready(self, name):
+        return port_open(self.PORTS[name]) and healthy(self.HEALTH[name])
+
+    def status(self):
+        up = {name: port_open(port) for name, port in self.PORTS.items()}
+        if self.stopping:
+            state = 'stopping'
+        elif self.starting:
+            state = 'starting'
+        elif up['ollama'] and up['comfyui']:
+            state = 'on'
+        else:
+            state = 'partial' if any(up.values()) else 'off'
+        left = None
+        if self.on and state == 'on':
+            left = max(0, int(IDLE_MINUTES * 60 - (time.time() - self.last_used)))
+        return {'state': state, 'engines': up, 'off_in': left}
+
+    def _launch(self, name):
+        env = dict(os.environ, PYTHONUTF8='1')
+        if name == 'ollama':
+            env['OLLAMA_CONTEXT_LENGTH'] = str(CONTEXT)
+            with open(os.path.join(ROOT, 'logs', 'ollama.log'), 'ab') as out:
+                self.launched.append(subprocess.Popen([OLLAMA_EXE, 'serve'], env=env, stdout=out, stderr=out, stdin=subprocess.DEVNULL,
+                                                      creationflags=NO_WINDOW))
+            return
+        script = {'comfyui': 'start-comfyui.ps1', 'webui': 'start-open-webui.ps1'}[name]
+        self.launched.append(subprocess.Popen(
+            ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', os.path.join(SCRIPTS, script)],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW))
+
+    def start(self):
+        """셋을 켬 (이미 켜진 것은 그대로). 준비를 기다리지 않음"""
+        with self.lock:
+            if self.stopping:
+                raise Refused('AI를 끄는 중이에요. 잠시 뒤에 다시 해 주세요.')
+            self.touch()
+            missing = [n for n, port in self.PORTS.items() if not port_open(port)]
+            if self.starting or not missing:
+                self._save(True)
+                return
+            self.starting = True
+            self._save(True)
+            log.info('starting %s', ', '.join(missing))
+            for name in missing:
+                self._launch(name)
+        threading.Thread(target=self._watch_start, daemon=True).start()
+
+    def _watch_start(self):
+        try:
+            until = time.time() + START_TIMEOUT
+            while time.time() < until and self.on:
+                if self.ready('ollama') and self.ready('comfyui'):
+                    log.info('ready')
+                    break
+                time.sleep(1)
+            else:
+                if self.on:                                # 켜는 도중에 끈 것이 아닐 때만
+                    log.warning('not ready after %ss', START_TIMEOUT)
+        finally:
+            self.touch()
+            self.starting = False
+
+    def need(self, name, job):
+        """작업에 필요한 엔진이 답할 때까지 기다림 (꺼져 있으면 켬)"""
+        if self.ready(name):
+            self._save(True)
+            return
+        job.note('AI를 켜는 중')
+        self.start()
+        until = time.time() + START_TIMEOUT
+        while time.time() < until:
+            job.check()
+            if self.ready(name):
+                return
+            time.sleep(0.5)
+        raise Refused('AI가 켜지지 않았어요. PC의 LocalAI\\logs 폴더를 확인해 주세요.')
+
+    def stop(self):
+        with self.lock:
+            if self.stopping:
+                return
+            self.stopping = True
+        try:
+            log.info('stopping')
+            self._save(False)
+            for pid in pids_named('ollama app.exe'):      # 트레이 앱이 살아 있으면 서버를 다시 켬
+                kill_tree(pid)
+            for process in self.launched:
+                if process.poll() is None:
+                    kill_tree(process.pid)
+            self.launched.clear()
+            for port in self.PORTS.values():
+                for _ in range(3):
+                    pid = listening_pid(port)
+                    if not pid:
+                        break
+                    exe = exe_of(pid)
+                    if not exe.lower().startswith(tuple(p.lower() for p in self.OWNED)):
+                        log.warning('port %s belongs to %s: left alone', port, exe or pid)
+                        break
+                    kill_tree(pid)
+                    time.sleep(0.5)
+        finally:
+            self.stopping = False
+
+    def in_use(self):
+        """Open WebUI에서 직접 쓰는 중인지: 대화 모델이 올라가 있거나 ComfyUI가 일하는 중"""
+        try:
+            if port_open(11434) and call(OLLAMA + '/api/ps', timeout=3).get('models'):
+                return True
+            if port_open(8188):
+                q = call(COMFY + '/queue', timeout=3)
+                return bool(q.get('queue_running') or q.get('queue_pending'))
+        except (OSError, ValueError):
+            pass
+        return False
+
+
+# ==========================================
+# 작업 (대화·그림·영상)
+# ==========================================
+class Job:
+    def __init__(self, spec):
+        self.id, self.spec = spec['id'], spec
+        self.state, self.step = 'queued', '차례를 기다리는 중'
+        self.text, self.error, self.files, self.made = '', '', [], None
+        self.created = self.finished = time.time()
+        self.cancelled = False
+        self.dir = os.path.join(WORK, self.id)
+
+    def note(self, step):
+        self.step = step
+
+    def check(self):
+        if self.cancelled:
+            raise Stop()
+
+    def view(self):
+        return {'id': self.id, 'state': self.state, 'step': self.step, 'text': self.text, 'error': self.error,
+                'files': self.files, 'made': self.made}
+
+    def add_file(self, name, data):
+        os.makedirs(self.dir, exist_ok=True)
+        with open(os.path.join(self.dir, name), 'wb') as f:
+            f.write(data)
+        self.files.append({'name': name, 'size': len(data)})
+
+
+def borrow_imaging():
+    """Open WebUI에 이미 깔린 Pillow·PyAV를 씀 (둘 다 파이썬 3.12용)"""
+    path = os.path.join(ROOT, 'open-webui', 'venv', 'Lib', 'site-packages')
+    if path not in sys.path:
+        sys.path.append(path)
+
+
+def previews(job, data, video):
+    """화면용(preview.jpg, 긴 쪽 1024)과 Claude에게 보여 줄 작은 것(small.jpg, 90KB 이하). 영상은 첫 장면"""
+    try:
+        borrow_imaging()
+        from PIL import Image
+        if video:
+            import av
+            with av.open(io.BytesIO(data)) as box:
+                picture = next(box.decode(video=0)).to_image()
+        else:
+            picture = Image.open(io.BytesIO(data))
+        picture = picture.convert('RGB')
+
+        def jpeg(side, quality):
+            small, out = picture.copy(), io.BytesIO()
+            small.thumbnail((side, side))
+            small.save(out, 'JPEG', quality=quality)
+            return out.getvalue()
+        job.add_file('preview.jpg', jpeg(1024, 84))
+        for side, quality in ((768, 80), (768, 65), (640, 60), (512, 50)):
+            small = jpeg(side, quality)
+            if len(small) <= 90_000:
+                break
+        job.add_file('small.jpg', small)
+    except Exception:                                      # 미리보기가 없어도 결과는 보내야 함
+        log.exception('preview failed')
+
+
+def upload_picture(data, job, index):
+    """ComfyUI의 입력 그림으로 올리고 그 이름을 돌려줌"""
+    edge = 'yeye' + os.urandom(12).hex()
+    head = (f'--{edge}\r\nContent-Disposition: form-data; name="image"; filename="yeye-{job.id}-{index}.png"\r\n'
+            'Content-Type: application/octet-stream\r\n\r\n').encode()
+    tail = f'\r\n--{edge}\r\nContent-Disposition: form-data; name="overwrite"\r\n\r\ntrue\r\n--{edge}--\r\n'.encode()
+    got = call(COMFY + '/upload/image', head + data + tail, 30, headers={'Content-Type': f'multipart/form-data; boundary={edge}'})
+    return (got['subfolder'] + '/' if got.get('subfolder') else '') + got['name']
+
+
+def build_workflow(name, prompt, size=None, pictures=()):
+    """workflows/*.json에 이번 요청의 글·크기·무작위 값·사진을 넣음 (안 쓰는 사진 자리는 뺌)"""
+    with open(os.path.join(WORKFLOWS, name + '.json'), encoding='utf-8') as f:
+        flow = json.load(f)
+    loaders = [k for k, n in flow.items() if n['class_type'] == 'LoadImage']
+    for node in flow.values():
+        inputs = node['inputs']
+        if 'text' in inputs:
+            inputs['text'] = prompt
+        for key in ('seed', 'noise_seed'):
+            if key in inputs:
+                inputs[key] = random.randrange(2 ** 32)
+        if size and node['class_type'] == 'EmptyFlux2LatentImage':
+            inputs['width'], inputs['height'] = size
+        if 'filename_prefix' in inputs:
+            inputs['filename_prefix'] = 'yeye/' + name
+    for key, picture in zip(loaders, pictures):
+        flow[key]['inputs']['image'] = picture
+    for key in loaders[len(pictures):]:
+        del flow[key]
+        for node in flow.values():
+            node['inputs'] = {a: b for a, b in node['inputs'].items() if not (isinstance(b, list) and b and b[0] == key)}
+    return flow
+
+
+def make(job, engines, kind, prompt, shape, pictures):
+    """그림(image)·고치기(edit)·영상(video)을 만들어 job에 붙임"""
+    engines.need('comfyui', job)
+    names = [upload_picture(p, job, i) for i, p in enumerate(pictures[:1 if kind == 'video' else 3])]
+    size = SHAPES.get(shape) or (SHAPES['landscape'] if kind == 'video' else SHAPES['square'])
+    flow = build_workflow({'image': 'klein_t2i', 'edit': 'klein_edit', 'video': 'video'}[kind], prompt, size, names)
+    try:
+        pid = call(COMFY + '/prompt', {'prompt': flow}, 30)['prompt_id']
+    except urllib.error.HTTPError as e:
+        log.error('workflow rejected: %s', e.read()[:1500])
+        raise Refused('ComfyUI가 요청을 받지 않았어요.') from None
+    label = {'image': '그림을 그리는 중', 'edit': '그림을 고치는 중', 'video': '영상을 만드는 중 (몇 분 걸려요)'}[kind]
+    job.note(label)
+    until, result = time.time() + MAKE_TIMEOUT, None
+    while result is None:
+        if job.cancelled or time.time() > until:
+            call(COMFY + '/queue', {'delete': [pid]}, raw=True)
+            call(COMFY + '/interrupt', {}, raw=True)
+            job.check()
+            raise Refused('너무 오래 걸려 멈췄어요.')
+        engines.touch()
+        time.sleep(0.7)
+        got = call(COMFY + '/history/' + pid, timeout=30).get(pid)
+        status = (got or {}).get('status') or {}
+        if status.get('status_str') == 'error':
+            why = next((m[1].get('exception_message', '') for m in status.get('messages', []) if m[0] == 'execution_error'), '')
+            log.error('workflow failed: %s', why[:1500])
+            raise Refused('만들다가 오류가 났어요. ' + why.strip().split('\n')[0][:160])
+        if status.get('completed'):
+            result = got
+    made = [f for out in result['outputs'].values() for v in out.values() if isinstance(v, list)
+            for f in v if isinstance(f, dict) and f.get('filename') and f.get('type') == 'output']
+    if not made:
+        raise Refused('결과 파일이 없어요.')
+    path = os.path.normpath(os.path.join(COMFY_OUTPUT, made[0].get('subfolder') or '', made[0]['filename']))
+    if not path.startswith(COMFY_OUTPUT + os.sep):
+        raise Refused('결과 파일을 찾지 못했어요.')
+    with open(path, 'rb') as f:
+        data = f.read()
+    ext = os.path.splitext(path)[1].lower() or ('.mp4' if kind == 'video' else '.png')
+    job.note('마무리하는 중')
+    job.add_file(('video' if kind == 'video' else 'image') + ext, data)
+    previews(job, data, kind == 'video')
+    os.remove(path)                                        # NAS가 보관하므로 PC에는 남기지 않음
+    job.made = {'kind': kind, 'prompt': prompt}
+
+
+def tool(name, description, **props):
+    return {'type': 'function', 'function': {'name': name, 'description': description, 'parameters': {
+        'type': 'object', 'required': ['prompt'],
+        'properties': {'prompt': {'type': 'string', 'description': 'Detailed description in English'}, **props}}}}
+
+
+SHAPE_PROP = {'type': 'string', 'enum': list(SHAPES), 'description': 'square unless the user or the subject calls for another shape'}
+
+
+def chat(job, engines):
+    """Gemma와 대화. 그림·영상을 부탁하면 모델이 도구를 불러 바로 만듦"""
+    spec = job.spec
+    messages = spec.get('messages') or []
+    attached = [base64.b64decode(p) for p in (messages[-1].get('images') or [])] if messages else []
+    last = [base64.b64decode(spec['last_image'])] if spec.get('last_image') else []
+    tools = []
+    if spec.get('tools', True):
+        tools = [tool('make_picture', 'Draws a new picture and shows it to the user.', shape=SHAPE_PROP),
+                 tool('make_video', 'Makes a 5 second video and shows it to the user. Starts from the attached picture if there is one.')]
+        if attached or last:
+            tools.append(tool('edit_picture', 'Changes the attached picture, or the last picture shown, and shows the result.'))
+    engines.need('ollama', job)
+    job.note('생각하는 중')
+    body = {'model': MODEL, 'stream': True, 'think': False, 'options': {'num_ctx': CONTEXT},
+            'messages': [{'role': 'system', 'content': spec.get('system') or SYSTEM}] + messages}
+    if tools:
+        body['tools'] = tools
+    for attempt in (1, 2):
+        try:
+            wanted = stream_chat(job, engines, body)
+            break
+        except (OSError, Refused) as e:                    # 그래픽 메모리가 모자라 모델이 못 올라옴: ComfyUI 것을 비우고 한 번 더
+            job.check()
+            log.warning('chat failed (%s): %s', attempt, e)
+            if attempt == 2:
+                raise Refused('대화 모델이 답하지 못했어요. AI를 껐다가 다시 켜 주세요.') from None
+            job.text = ''
+            try:
+                call(COMFY + '/free', {'unload_models': True, 'free_memory': True}, raw=True)
+            except OSError:
+                pass
+            time.sleep(3)
+    if not wanted:
+        return
+    args = wanted.get('arguments') or {}
+    prompt = str(args.get('prompt') or '').strip() or messages[-1].get('content', '')
+    kind = {'make_picture': 'image', 'edit_picture': 'edit', 'make_video': 'video'}.get(wanted.get('name'))
+    if kind is None:
+        raise Refused('대화 모델이 없는 기능을 불렀어요. 다시 말해 주세요.')
+    pictures = {'image': [], 'edit': attached or last, 'video': attached}[kind]
+    if kind == 'edit' and not pictures:
+        kind = 'image'
+    make(job, engines, kind, prompt, args.get('shape'), pictures)
+
+
+def stream_chat(job, engines, body):
+    """답을 받는 대로 job.text에 쌓고, 모델이 부른 첫 도구를 돌려줌 (없으면 None)"""
+    req = urllib.request.Request(OLLAMA + '/api/chat', json.dumps(body).encode(), {'Content-Type': 'application/json'})
+    wanted = None
+    with urllib.request.urlopen(req, timeout=300) as r:
+        for line in r:
+            job.check()
+            engines.touch()
+            part = json.loads(line)
+            if part.get('error'):
+                raise Refused(part['error'])
+            message = part.get('message') or {}
+            if message.get('content'):
+                job.note('답하는 중')
+                job.text += message['content']
+            for c in message.get('tool_calls') or []:
+                wanted = wanted or c.get('function')
+    return wanted
+
+
+class Jobs:
+    def __init__(self, engines):
+        self.engines, self.all, self.line = engines, {}, queue.Queue()
+        self.lock, self.current = threading.Lock(), None
+        shutil.rmtree(WORK, ignore_errors=True)
+        threading.Thread(target=self._work, daemon=True).start()
+
+    def busy(self):
+        return self.current is not None or not self.line.empty()
+
+    def add(self, spec):
+        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video'):
+            raise Refused('잘못된 요청이에요.')
+        with self.lock:
+            if spec['id'] in self.all:                     # 같은 요청을 다시 보냄: 하던 것을 그대로
+                return self.all[spec['id']]
+            job = self.all[spec['id']] = Job(spec)
+        self.line.put(job)
+        return job
+
+    def _work(self):
+        while True:
+            job = self.line.get()
+            self.current = job
+            try:
+                job.check()
+                job.state = 'running'
+                self.engines.touch()
+                spec = job.spec
+                if spec['kind'] == 'chat':
+                    chat(job, self.engines)
+                else:
+                    pictures = [base64.b64decode(p) for p in spec.get('images') or []]
+                    make(job, self.engines, spec['kind'], str(spec.get('prompt') or ''), spec.get('shape'), pictures)
+                job.state = 'done'
+            except Stop:
+                job.state = 'cancelled'
+            except Refused as e:
+                job.state, job.error = 'error', str(e)
+            except Exception as e:
+                log.exception('job failed')
+                job.state, job.error = ('cancelled', '') if job.cancelled else ('error', f'오류가 났어요. ({type(e).__name__})')
+            finally:
+                job.spec = {}                              # 첨부 사진을 메모리에 붙잡지 않게
+                job.finished = time.time()
+                self.engines.touch()
+                self.current = None
+
+    def drop(self, job_id):
+        job = self.all.get(job_id)
+        if job:
+            job.cancelled = True
+            if job.state not in ('queued', 'running'):
+                self.all.pop(job_id, None)
+                shutil.rmtree(job.dir, ignore_errors=True)
+
+    def cancel_all(self):
+        for job in list(self.all.values()):
+            job.cancelled = True
+
+    def tidy(self):
+        for job in list(self.all.values()):
+            if job.state not in ('queued', 'running') and time.time() - job.finished > KEEP_JOBS_SECONDS:
+                self.drop(job.id)
+
+
+# ==========================================
+# 전체: 저절로 끄기, 전원, 요청 받기
+# ==========================================
+class Agent:
+    def __init__(self, config):
+        self.key, self.allow, self.port = config['key'], set(config['allow']), int(config['port'])
+        self.engines = Engines()
+        self.jobs = Jobs(self.engines)
+        self.awake_until = 0
+        self.nonces, self.nonce_lock = {}, threading.Lock()
+        threading.Thread(target=self._tick, daemon=True).start()
+
+    def _tick(self):
+        while True:
+            try:
+                e = self.engines
+                if e.on and not e.starting and not e.stopping:
+                    if self.jobs.busy() or e.in_use():
+                        e.touch()
+                    elif time.time() - e.last_used > IDLE_MINUTES * 60:
+                        log.info('idle for %s minutes', IDLE_MINUTES)
+                        e.stop()
+                self.jobs.tidy()
+                keep_awake(e.on or self.jobs.busy() or time.time() < self.awake_until)
+            except Exception:
+                log.exception('tick failed')
+            time.sleep(10)
+
+    def status(self):
+        return {'version': VERSION, 'ai': self.engines.status(), 'gpu': gpu_memory(), 'user_active': someone_active(),
+                'busy': self.jobs.busy(), 'idle_minutes': IDLE_MINUTES, 'up_seconds': int(time.time() - boot_time())}
+
+    def power(self, mode):
+        if mode not in ('sleep', 'shutdown'):
+            raise Refused('잘못된 요청이에요.')
+
+        def go():
+            time.sleep(1)                                  # 답이 NAS에 닿을 시간
+            self.jobs.cancel_all()
+            self.engines.stop()
+            self.awake_until = 0
+            log.info('power: %s', mode)
+            if mode == 'shutdown':
+                # /t 0은 강제로 닫지 않음: 저장하지 않은 창이 있으면 Windows가 멈춰 세움
+                got = run('shutdown', '/s', '/t', '0')
+                if got.returncode:
+                    log.error('shutdown failed: %s %s', got.returncode, got.stderr.strip())
+            elif not allow_shutdown() or not ctypes.WinDLL('powrprof', use_last_error=True).SetSuspendState(0, 0, 0):
+                log.error('sleep failed: %s', ctypes.get_last_error())
+        threading.Thread(target=go, daemon=True).start()
+
+    def signed(self, headers, method, path, body):
+        when, nonce, sign = (headers.get(h) or '' for h in ('X-Time', 'X-Nonce', 'X-Sign'))
+        if not when.isdigit() or abs(time.time() - int(when)) > CLOCK_SKEW or not re.fullmatch(r'[0-9a-f]{32}', nonce):
+            return False
+        if not hmac.compare_digest(sign, signature(self.key, method, path, when, nonce, body)):
+            return False
+        now = time.time()
+        with self.nonce_lock:
+            self.nonces = {n: t for n, t in self.nonces.items() if now - t < CLOCK_SKEW * 2 + 10}
+            if nonce in self.nonces:
+                return False
+            self.nonces[nonce] = now
+        return True
+
+
+class Handler(BaseHTTPRequestHandler):
+    agent = None
+    timeout = 60
+    protocol_version = 'HTTP/1.1'
+    server_version, sys_version = 'agent', ''
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, status, data):
+        body = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/octet-stream' if isinstance(data, bytes) else 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def handle_any(self):
+        a = self.agent
+        size = self.headers.get('Content-Length') or '0'
+        if self.client_address[0] not in a.allow or not size.isdigit() or int(size) > MAX_BODY:
+            self.close_connection = True
+            self.reply(403, {'error': 'forbidden'})
+            return
+        body = self.rfile.read(int(size))
+        if not a.signed(self.headers, self.command, self.path, body):
+            log.warning('bad signature from %s', self.client_address[0])
+            self.close_connection = True
+            self.reply(401, {'error': 'unauthorized'})
+            return
+        try:
+            data = json.loads(body) if body else {}
+            self.route(a, self.command, self.path.strip('/').split('/'), data)
+        except Refused as e:
+            self.reply(400, {'error': str(e)})
+        except (ConnectionError, TimeoutError):
+            pass
+        except Exception:
+            log.exception('request failed: %s %s', self.command, self.path)
+            self.reply(500, {'error': 'PC에서 오류가 났어요.'})
+
+    do_GET = do_POST = do_DELETE = handle_any
+
+    def route(self, a, method, parts, data):
+        what = (method, *parts)
+        if what == ('GET', 'status'):
+            return self.reply(200, a.status())
+        if what == ('POST', 'awake'):
+            a.awake_until = time.time() + AWAKE_MINUTES * 60
+            return self.reply(200, {})
+        if what == ('POST', 'ai', 'start'):
+            a.engines.start()
+            return self.reply(200, a.engines.status())
+        if what == ('POST', 'ai', 'stop'):
+            a.jobs.cancel_all()
+            threading.Thread(target=a.engines.stop, daemon=True).start()
+            return self.reply(200, {})
+        if what == ('POST', 'power'):
+            a.power(data.get('mode'))
+            return self.reply(200, {})
+        if what == ('POST', 'jobs'):
+            return self.reply(200, a.jobs.add(data).view())
+        if parts[0] == 'jobs' and len(parts) >= 2:
+            job = a.jobs.all.get(parts[1])
+            if not job:
+                return self.reply(404, {'error': 'no such job'})
+            if method == 'GET' and len(parts) == 2:
+                return self.reply(200, job.view())
+            if method == 'DELETE' and len(parts) == 2:
+                a.jobs.drop(job.id)
+                return self.reply(200, {})
+            if method == 'GET' and len(parts) == 3 and any(f['name'] == parts[2] for f in job.files):
+                with open(os.path.join(job.dir, parts[2]), 'rb') as f:
+                    return self.reply(200, f.read())
+        self.reply(404, {'error': 'not found'})
+
+
+def main():
+    os.makedirs(os.path.join(ROOT, 'logs'), exist_ok=True)
+    handler = RotatingFileHandler(os.path.join(ROOT, 'logs', 'agent.log'), maxBytes=1_000_000, backupCount=2, encoding='utf-8')
+    handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    with open(os.path.join(HERE, 'config.json'), encoding='utf-8-sig') as f:
+        config = json.load(f)
+    if len(config['key']) < 32:
+        raise SystemExit('config.json: key too short')
+    Handler.agent = Agent(config)
+    server = ThreadingHTTPServer((config.get('listen', '0.0.0.0'), Handler.agent.port), Handler)
+    server.daemon_threads = True
+    log.info('agent %s listening on %s', VERSION, Handler.agent.port)
+    server.serve_forever()
+
+
+if __name__ == '__main__':
+    main()

@@ -516,6 +516,44 @@ async function loadSystem() {
 }
 
 // ==========================================
+// 로컬 AI (관리자만): 집 PC와 AI의 상태, 켜고 끄기 (/api/ai, 상태 글과 단추는 ai-power.js). 켜지거나 꺼지는 동안은 3초마다 다시 확인
+// ==========================================
+let aiStatus = null, aiTimer = null;
+function renderAi(error) {
+    $('ai-sub').textContent = aiStatus ? window.aiPower.summary(aiStatus) : '잠시 후 다시 확인합니다';
+    if (!aiStatus) return;
+    $('ai-body').innerHTML = aiStatus.paired
+        ? `<div>${window.aiPower.pills(aiStatus)}<div class="ai-acts">${window.aiPower.buttons(aiStatus)}</div>${error ? `<div class="ai-err" role="alert">${esc(error)}</div>` : ''}</div>`
+        : '<span class="empty">PC에 관리 프로그램을 설치하면 여기서 켜고 끌 수 있어요</span>';
+    applyLayout();
+}
+async function loadAi() {
+    clearTimeout(aiTimer);
+    const viewer = await boardViewer();
+    const on = viewer.role === 'admin';
+    if ($('card-ai').hidden === on) { $('card-ai').hidden = !on; applyLayout(); }
+    if (!on) return;
+    try {
+        aiStatus = (await window.aiPower.request({ action: 'status' })).status;
+    } catch (e) {
+        aiStatus = null;
+    }
+    renderAi();
+    if (aiStatus && window.aiPower.changing(aiStatus) && !document.hidden) aiTimer = setTimeout(loadAi, 3000);
+}
+$('ai-body').addEventListener('click', async e => {
+    const button = e.target.closest('[data-ai-act]');
+    if (!button || !aiStatus) return;
+    button.disabled = true;
+    try {
+        const next = await window.aiPower.act(button.dataset.aiAct, aiStatus);
+        if (next) aiStatus = next;
+        renderAi();
+        if (next) { clearTimeout(aiTimer); aiTimer = setTimeout(loadAi, 2000); }
+    } catch (err) { renderAi(err.message); }
+});
+
+// ==========================================
 // 주식 ('주식' 기능을 받은 회원마다 자기 것): 총 평가금액·오늘·총 수익, 오늘 많이 움직인 종목 3개 (/api/ledger/stocks, stocks.py).
 // 주식 API는 가계부 로그인(쿠키)이라, 없고 관리자 기기면 관리자 로그인 키로 한 번 로그인하고 다시 받음
 // ==========================================
@@ -680,9 +718,10 @@ const COLUMNS = 12;
 const MIN_COLUMNS = 3;
 const DEFAULT_LAYOUT = [{ id: 'card-board', w: 7, h: null }, { id: 'card-ev', w: 5, h: null },
                         { id: 'card-charger', w: 5, h: null }, { id: 'card-stocks', w: 7, h: null }, { id: 'card-memes', w: 5, h: null }, { id: 'card-system', w: 7, h: null },
+                        { id: 'card-ai', w: 5, h: null },
                         { id: 'card-stats', w: 7, h: null }, { id: 'card-apt', w: 5, h: null }, { id: 'card-popular', w: 12, h: null },
                         { id: 'card-games', w: 5, h: null }, { id: 'card-fmlinks', w: 7, h: null }];
-const NEW_CARDS = ['card-stocks', 'card-memes', 'card-charger'];
+const NEW_CARDS = ['card-stocks', 'card-memes', 'card-charger', 'card-ai'];
 const MIN_HEIGHT = 120, MAX_HEIGHT = 1200, HEIGHT_STEP = 10;
 const narrowScreen = window.matchMedia('(max-width: 820px)');
 const grid = $('dash-grid');
@@ -1075,7 +1114,7 @@ async function loadGames() {
 
 // 카드 내용을 새로 그린 뒤에는 최소 높이(내용 높이)가 달라질 수 있어 높이를 다시 맞춤
 function loadAll() {
-    return Promise.all([loadGames(), loadBoard(), loadStocks(), loadCharger(), loadSystem(), loadPopular(), loadApt(), loadMemes()]).then(applyLayout);
+    return Promise.all([loadGames(), loadBoard(), loadStocks(), loadCharger(), loadSystem(), loadAi(), loadPopular(), loadApt(), loadMemes()]).then(applyLayout);
 }
 
 renderClock();

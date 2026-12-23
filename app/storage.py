@@ -275,6 +275,53 @@ def _create_schema(conn):
             PRIMARY KEY (user_id, key)
         );
 
+        -- 로컬 AI (localai.py, /ai/): 대화와 그 안의 말·결과. 관리자마다 자기 것만. 만든 파일은 output/localai/{메시지 id}/
+        -- source: web(화면)·claude(Claude가 부른 작업을 모아 두는 대화)
+        CREATE TABLE IF NOT EXISTS localai_threads (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            title      TEXT NOT NULL,
+            source     TEXT NOT NULL DEFAULT 'web',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_localai_threads_user ON localai_threads(user_id, updated_at);
+        -- role: user·assistant. mode: chat·image·edit·video. state(답): waiting → done·error·cancelled. job: PC에 맡긴 작업 번호
+        -- made_json: 만든 것 {kind, prompt}, files_json: [이름, …]
+        CREATE TABLE IF NOT EXISTS localai_messages (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            thread_id  INTEGER NOT NULL REFERENCES localai_threads(id) ON DELETE CASCADE,
+            role       TEXT NOT NULL,
+            mode       TEXT NOT NULL DEFAULT 'chat',
+            text       TEXT NOT NULL DEFAULT '',
+            state      TEXT NOT NULL DEFAULT 'done',
+            error      TEXT NOT NULL DEFAULT '',
+            job        TEXT,
+            made_json  TEXT,
+            files_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_localai_messages_thread ON localai_messages(thread_id, id);
+
+        -- Claude 연결 (claude_link.py, /mcp): 허락한 Claude마다 한 줄. 키는 sha256만 저장.
+        -- pw_mark: 허락할 때의 비밀번호 표시 (비밀번호를 바꾸면 연결도 끊김), old_refresh: 바로 앞 갱신 키 (답을 못 받고 다시 물을 때)
+        CREATE TABLE IF NOT EXISTS claude_links (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id      INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            client_id    TEXT NOT NULL,
+            client_name  TEXT NOT NULL,
+            host         TEXT NOT NULL,
+            pw_mark      TEXT NOT NULL,
+            access_hash  TEXT NOT NULL UNIQUE,
+            access_until INTEGER NOT NULL,
+            refresh_hash TEXT NOT NULL UNIQUE,
+            old_refresh  TEXT,
+            refreshed_at INTEGER NOT NULL,
+            created_at   TEXT NOT NULL,
+            last_used    TEXT NOT NULL
+        );
+
         -- 게임 '서고의 밤' (games.py): 회원마다 금화·키운 힘 {이름: 단계}·하던 판 (판 번호, 저장할 때마다 커지는 순번, 내용)
         CREATE TABLE IF NOT EXISTS seogo_saves (
             user_id    INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,

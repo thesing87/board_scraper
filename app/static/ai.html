@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <title>로컬 AI</title>
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234F46E5'/%3E%3Crect x='10' y='10' width='12' height='12' rx='2.5' fill='none' stroke='white' stroke-width='2.2'/%3E%3Cpath d='M13.5 6v4M18.5 6v4M13.5 22v4M18.5 22v4M6 13.5h4M6 18.5h4M22 13.5h4M22 18.5h4' stroke='white' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#F4F5F7">
+    <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/ai.css">
+    <link rel="stylesheet" href="/nav.css">
+    <script src="/nav.js" defer></script>
+    <script src="/ai-power.js" defer></script>
+    <script src="/ai.js" defer></script>
+</head>
+<body>
+    <!-- 로컬 AI (관리자만): 집 PC 전원, 대화·그림·영상, Claude 연결 (localai.py, claude_link.py) -->
+    <header class="site-top" data-no-share>
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <span class="site-top-mark" style="background:#4F46E5" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect><path d="M9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3"></path></svg></span>
+                <h1>로컬 AI</h1>
+            </div>
+        </div>
+        <nav class="site-nav" data-current="ai"></nav>
+    </header>
+
+    <main class="ai">
+        <section class="ai-panel" aria-label="PC와 AI 전원">
+            <div class="ai-state">
+                <i class="ai-dot" id="ai-dot" aria-hidden="true"></i>
+                <span id="ai-summary" role="status">상태를 확인하는 중</span>
+            </div>
+            <div class="ai-acts" id="ai-acts"></div>
+        </section>
+
+        <div class="ai-bar">
+            <button type="button" class="ai-act" id="new-btn">새 대화</button>
+            <button type="button" class="ai-act" id="list-btn" aria-expanded="false" aria-controls="list">지난 대화</button>
+            <button type="button" class="ai-act ai-right" id="claude-btn" aria-expanded="false" aria-controls="claude">Claude 연결</button>
+        </div>
+
+        <section class="ai-drop" id="list" aria-label="지난 대화" hidden></section>
+
+        <section class="ai-drop ai-claude" id="claude" aria-label="Claude 연결" hidden>
+            <p>claude.ai(웹·휴대폰·데스크톱)와 Claude Code에서 이 PC의 AI를 부를 수 있어요.</p>
+            <ol>
+                <li>claude.ai에서 <b>설정 → 커넥터 → 커스텀 커넥터 추가</b>를 열어요.</li>
+                <li>이름은 <b>로컬 AI</b>, 주소는 아래 것을 넣어요.
+                    <span class="ai-url"><code id="claude-url"></code><button type="button" class="ai-act" id="copy-btn">복사</button></span></li>
+                <li><b>연결</b>을 누르고, 뜨는 화면에서 <b>허락</b>을 눌러요.</li>
+            </ol>
+            <h2>연결된 Claude</h2>
+            <div id="links"></div>
+        </section>
+
+        <div class="ai-talk" id="talk" aria-live="polite"></div>
+
+        <form class="ai-form" id="form">
+            <div class="ai-modes" role="group" aria-label="무엇을 할까요">
+                <button type="button" data-mode="chat" aria-pressed="true">대화</button>
+                <button type="button" data-mode="image" aria-pressed="false">그림</button>
+                <button type="button" data-mode="video" aria-pressed="false">영상</button>
+                <label class="ai-shape" id="shape-box" hidden>모양
+                    <select id="shape"><option value="square">정사각형</option><option value="landscape">가로</option><option value="portrait">세로</option></select></label>
+            </div>
+            <div class="ai-photos" id="photos" hidden></div>
+            <div class="ai-line">
+                <label class="ai-attach" title="사진 붙이기"><input type="file" id="file" accept="image/*" multiple aria-label="사진 붙이기">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"></rect><circle cx="8.5" cy="10" r="1.5"></circle><path d="M4 17l5-4.5 3.5 3 3-2.5L20 17"></path></svg></label>
+                <textarea id="text" rows="1" maxlength="8000" aria-label="할 말" placeholder="로컬 AI에게 말하기"></textarea>
+                <button type="submit" class="ai-send" id="send" aria-label="보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"></path></svg></button>
+            </div>
+            <p class="ai-error" id="error" role="alert"></p>
+        </form>
+    </main>
+</body>
+</html>

@@ -102,6 +102,8 @@
         { key: 'comics', feature: 'comics', href: '/comics/', label: '만화', short: '만화', color: '#BE185D', icon: '<path d="M3 5.5C5.5 4.5 8.5 4.5 12 6c3.5-1.5 6.5-1.5 9-.5v13c-2.5-1-5.5-1-9 .5-3.5-1.5-6.5-1.5-9-.5z"></path><path d="M12 6v13.5"></path>' },
         { key: 'videos', feature: 'videos', secret: true, href: '/videos/', label: '동영상', short: '동영상', color: '#7C3AED', icon: '<rect x="3" y="5" width="18" height="14" rx="2.5"></rect><path d="M10 9.5v5l4.5-2.5z"></path>' },
         { key: 'stats', feature: 'stats', href: '/stats/', label: '통계', short: '통계', color: '#475569', icon: '<path d="M5 20v-8M12 20V5M19 20v-5"></path>' },
+        // 관리자만 (localai.py): 집 PC 전원과 로컬 AI
+        { key: 'ai', adminOnly: true, href: '/ai/', label: '로컬 AI', short: 'AI', color: '#4F46E5', icon: '<rect x="6" y="6" width="12" height="12" rx="2.5"></rect><path d="M9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3"></path>' },
         // ---- 여기부터 YeYe홈 앱(안드로이드)의 탭과 같은 화면 (app: true)
         { key: 'yeye', app: true, feature: 'yeye', href: '/yeye/', label: '홈', short: '홈', title: 'YeYe홈', color: '#0F6E56', icon: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path>' },
         { key: 'stocks', app: true, feature: 'stocks', href: '/stocks/', label: '주식', short: '주식', color: '#C8463D', icon: '<path d="M3 17l6-6 4 4 8-8"></path><path d="M15 7h6v6"></path>' },

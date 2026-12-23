@@ -1,0 +1,533 @@
+"""Claude 연결 (/mcp): claude.ai(웹·휴대폰·데스크톱)와 Claude Code가 로컬 AI(localai.py)를 도구로 부르게 해요.
+
+Claude의 '커스텀 커넥터' 규격(MCP Streamable HTTP + OAuth 2.1)을 따라요:
+1. Claude가 /mcp를 부르면 401과 함께 로그인 안내 주소를 받고, /oauth/register로 자기를 알림
+2. 사람이 이 사이트에 관리자로 로그인해 '허락'을 누르면 (/oauth/authorize → /oauth/go/{번호}) 한 번 쓰는 코드를 받아 감
+3. 코드를 접근 키(1시간)와 갱신 키로 바꿈 (/oauth/token, PKCE). 갱신 키는 쓸 때마다 새것으로 바뀜
+
+지키는 것
+- 코드를 돌려보내는 곳은 Claude의 주소와 이 기기(Claude Code)만 (CALLBACKS·_loopback). 다른 사이트로는 보내지 않음
+- 키는 DB에 sha256만. 관리자 권한을 빼거나 비밀번호를 바꾸거나 /ai/에서 '연결 끊기'를 누르면 바로 못 씀
+- 접근 키로는 /mcp만 쓸 수 있음 (사이트의 다른 기능은 로그인 쿠키만 받음)
+"""
+import base64
+import binascii
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from datetime import datetime, timedelta
+from html import escape
+from urllib.parse import quote, urlencode, urlparse
+
+import accounts
+import localai
+from config import log_msg, short_err
+from storage import _db, _get_meta, _now
+
+PROTOCOLS = ('2025-11-25', '2025-06-18', '2025-03-26')
+SCOPE = 'localai'
+CALLBACKS = ('https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback')
+LOOPBACK_HOSTS = ('localhost', '127.0.0.1', '::1')
+ACCESS_SECONDS = 3600
+IDLE_DAYS = 180
+CODE_SECONDS = 300
+PENDING_SECONDS = 900
+PENDING_MAX = 200
+RETRY_SECONDS = 120           # 갱신 답을 못 받은 Claude가 바로 앞 갱신 키로 다시 물어도 되는 시간
+WAIT_SECONDS = 45             # NAS의 역방향 프록시가 60초에 끊으므로 그 전에 답하고, 덜 됐으면 get_result로 이어서
+ID_RE = re.compile(r'[0-9a-f]{32}')
+
+_lock = threading.Lock()
+_pending, _codes = {}, {}     # 허락을 기다리는 요청 {번호: …}, 아직 바꾸지 않은 코드 {sha256: …}
+
+
+class OAuthError(Exception):
+    def __init__(self, code, why, status=400):
+        super().__init__(why)
+        self.code, self.why, self.status = code, why, status
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def _secret():
+    """등록 번호와 허락 화면에 서명하는 값 (처음 한 번 만듦)"""
+    with _db() as conn:
+        got = _get_meta(conn, 'claude_link_secret')
+        if not got:
+            with conn:
+                conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES('claude_link_secret', ?)", (secrets.token_hex(32),))
+            got = _get_meta(conn, 'claude_link_secret')
+    return got.encode()
+
+
+def _sign(*parts):
+    return hmac.new(_secret(), '\n'.join(parts).encode('utf-8'), hashlib.sha256).hexdigest()[:40]
+
+
+# ==========================================
+# 안내 문서 (Claude가 로그인 방법을 찾는 곳)
+# ==========================================
+def resource_metadata(base):
+    return {'resource': base + '/mcp', 'authorization_servers': [base], 'scopes_supported': [SCOPE],
+            'bearer_methods_supported': ['header'], 'resource_name': '내 PC의 로컬 AI'}
+
+
+def server_metadata(base):
+    return {'issuer': base, 'authorization_endpoint': base + '/oauth/authorize', 'token_endpoint': base + '/oauth/token',
+            'registration_endpoint': base + '/oauth/register', 'scopes_supported': [SCOPE], 'response_types_supported': ['code'],
+            'grant_types_supported': ['authorization_code', 'refresh_token'], 'code_challenge_methods_supported': ['S256'],
+            'token_endpoint_auth_methods_supported': ['none'], 'authorization_response_iss_parameter_supported': True}
+
+
+# ==========================================
+# 등록: 돌려보낼 주소가 Claude의 것일 때만. 서버에 쌓아 두지 않고 내용과 서명을 번호에 담음
+# ==========================================
+def _loopback(uri):
+    """이 기기에서 도는 Claude Code의 주소면 포트를 뺀 모양, 아니면 None (포트는 켤 때마다 달라서 견주지 않음, RFC 8252)"""
+    try:
+        u = urlparse(uri)
+        port_ok = u.port is None or u.port > 0
+    except ValueError:
+        return None
+    if u.scheme != 'http' or u.hostname not in LOOPBACK_HOSTS or u.username or u.password or not port_ok or u.query or u.fragment or u.params:
+        return None
+    return f'http://{u.hostname}{u.path}' if re.fullmatch(r'(?:/[A-Za-z0-9_-]+){1,4}', u.path) else None
+
+
+def _callback(uri):
+    """받아 주는 주소면 견줄 모양, 아니면 None"""
+    if not isinstance(uri, str) or len(uri) > 300:
+        return None
+    return uri if uri in CALLBACKS else _loopback(uri)
+
+
+def register(body):
+    uris = body.get('redirect_uris')
+    if not isinstance(uris, list) or not 1 <= len(uris) <= 5 or any(_callback(u) is None for u in uris):
+        raise OAuthError('invalid_redirect_uri', 'Only Claude callback URLs are accepted.')
+    name = ' '.join(str(body.get('client_name') or 'Claude').split())[:40]
+    packed = base64.urlsafe_b64encode(json.dumps({'r': uris, 'n': name}, ensure_ascii=False).encode()).decode().rstrip('=')
+    return {'client_id': f"{packed}.{_sign('client', packed)}", 'client_id_issued_at': int(time.time()), 'client_name': name,
+            'redirect_uris': uris, 'grant_types': ['authorization_code', 'refresh_token'], 'response_types': ['code'],
+            'token_endpoint_auth_method': 'none', 'scope': SCOPE}
+
+
+def _client(client_id):
+    packed, _, sign = str(client_id or '').partition('.')
+    if not packed or len(packed) > 3000 or not hmac.compare_digest(sign.encode(), _sign('client', packed).encode()):
+        raise OAuthError('invalid_client', 'Unknown client.', 401)
+    try:
+        return json.loads(base64.urlsafe_b64decode(packed + '=' * (-len(packed) % 4)))
+    except (ValueError, binascii.Error):
+        raise OAuthError('invalid_client', 'Unknown client.', 401) from None
+
+
+# ==========================================
+# 허락 받기
+# ==========================================
+def _add(uri, **params):
+    return uri + '?' + urlencode({k: v for k, v in params.items() if v})
+
+
+def authorize(q, base):
+    """Claude가 보낸 허락 요청을 확인하고 번호를 붙여 둠. 돌려보낼 주소를 믿을 수 없으면 OAuthError (그 주소로 보내지 않음),
+    그 밖의 잘못은 {'redirect': 오류를 담은 Claude 주소}, 맞으면 {'id': 번호}"""
+    client = _client(q.get('client_id'))
+    uri = q.get('redirect_uri')
+    shape = _callback(uri)
+    if shape is None or shape not in [_callback(u) for u in client['r']]:
+        raise OAuthError('invalid_request', 'redirect_uri does not match.')
+    state = str(q.get('state') or '')[:2000]
+
+    def refuse(code):
+        return {'redirect': _add(uri, error=code, state=state, iss=base)}
+    if q.get('response_type') != 'code':
+        return refuse('unsupported_response_type')
+    if q.get('code_challenge_method') != 'S256' or not re.fullmatch(r'[A-Za-z0-9_-]{43}', q.get('code_challenge') or ''):
+        return refuse('invalid_request')
+    if q.get('resource') and q['resource'].rstrip('/') not in (base + '/mcp', base):
+        return refuse('invalid_target')
+    number = secrets.token_hex(16)
+    with _lock:
+        now = time.time()
+        for k in [k for k, p in _pending.items() if p['until'] < now]:
+            del _pending[k]
+        while len(_pending) >= PENDING_MAX:
+            del _pending[next(iter(_pending))]
+        _pending[number] = {'until': now + PENDING_SECONDS, 'client_id': q['client_id'], 'name': client['n'], 'uri': uri, 'state': state,
+                            'challenge': q['code_challenge'], 'base': base}
+    return {'id': number}
+
+
+def pending(number):
+    with _lock:
+        p = _pending.get(number)
+    return p if p and p['until'] > time.time() else None
+
+
+def consent_page(number, p, session, name):
+    """허락 화면 (HTML). session: 로그인 쿠키 값 (다른 사이트가 몰래 누르지 못하게 서명에 넣음)"""
+    host = urlparse(p['uri']).hostname
+    where = '이 기기에서 실행 중인 프로그램 (Claude Code)' if host in LOOPBACK_HOSTS else host
+    return f"""<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>Claude 연결 허락</title>
+<style>:root{{color-scheme:light dark;--bg:#F4F5F7;--card:#fff;--text:#111827;--muted:#525A66;--line:#E5E7EB;--go:#2563EB}}
+@media(prefers-color-scheme:dark){{:root{{--bg:#0F1115;--card:#181B21;--text:#E8EAED;--muted:#9BA3B0;--line:#2C313A}}}}
+*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg);color:var(--text);
+font:15px/1.6 'Noto Sans KR',system-ui,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif}}
+main{{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px 24px}}
+h1{{margin:0 0 12px;font-size:19px}}p{{margin:0 0 12px}}ul{{margin:0 0 14px;padding-left:20px}}
+dl{{margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;font-size:13.5px}}dt{{color:var(--muted)}}dd{{margin:0 0 6px;font-weight:700;overflow-wrap:anywhere}}dd:last-child{{margin:0}}
+.note{{color:var(--muted);font-size:13px}}form{{display:flex;gap:8px;margin-top:18px}}
+button{{flex:1;height:46px;border-radius:10px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}}
+button.go{{background:var(--go);border-color:var(--go);color:#fff}}</style></head>
+<body><main><h1>Claude가 내 PC의 로컬 AI를 쓰도록 허락할까요?</h1>
+<p>허락하면 이 Claude가 할 수 있는 일:</p>
+<ul><li>집 PC 켜기 · 절전 · 종료</li><li>로컬 AI 켜기 · 끄기</li><li>대화 · 그림 · 영상 만들기</li></ul>
+<dl><dt>돌아갈 곳</dt><dd>{escape(where)}</dd><dt>로그인한 사람</dt><dd>{escape(name)}</dd></dl>
+<p class="note">방금 직접 Claude에서 '연결'을 누른 것이 아니면 거절해 주세요. 허락한 뒤에도 대시보드의 로컬 AI 화면에서 끊을 수 있어요.</p>
+<form method="post" action="/oauth/go/{number}"><input type="hidden" name="check" value="{_sign('consent', number, session)}">
+<button name="answer" value="no">거절</button><button class="go" name="answer" value="yes">허락</button></form></main></body></html>"""
+
+
+def consent_csp(p):
+    """허락 화면의 보안 정책: 스크립트 없음, 답을 보낸 뒤 그 Claude 주소로만 넘어감"""
+    u = urlparse(p['uri'])
+    return ("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; "
+            f"form-action 'self' {u.scheme}://{u.netloc}")
+
+
+def decide(number, session, user_id, form):
+    """허락 화면의 답 → 돌아갈 주소"""
+    if not hmac.compare_digest(str(form.get('check') or '').encode(), _sign('consent', number, session).encode()):
+        raise OAuthError('access_denied', '화면이 오래됐어요. Claude에서 연결을 다시 눌러 주세요.', 403)
+    with _lock:
+        p = _pending.pop(number, None)
+    if not p or p['until'] < time.time():
+        raise OAuthError('access_denied', '시간이 지났어요. Claude에서 연결을 다시 눌러 주세요.', 410)
+    if form.get('answer') != 'yes':
+        return _add(p['uri'], error='access_denied', state=p['state'], iss=p['base'])
+    code = secrets.token_urlsafe(32)
+    with _lock:
+        now = time.time()
+        for k in [k for k, c in _codes.items() if c['until'] < now]:
+            del _codes[k]
+        _codes[_sha(code)] = {**p, 'until': now + CODE_SECONDS, 'user_id': user_id}
+    log_msg(f"[Claude 연결] 허락함: {p['name']} ({urlparse(p['uri']).hostname})")
+    return _add(p['uri'], code=code, state=p['state'], iss=p['base'])
+
+
+# ==========================================
+# 키 주고받기
+# ==========================================
+def _user_row(conn, user_id):
+    row = conn.execute("SELECT * FROM ledger_users WHERE id = ?", (user_id,)).fetchone()
+    return row if row and row['status'] == 'approved' and (row['is_admin'] or row['is_manager']) else None
+
+
+def _mark(row):
+    return _sha('pw:' + (row['pw_hash'] or ''))
+
+
+def _keys():
+    access, refresh = 'lai_' + secrets.token_urlsafe(32), 'lar_' + secrets.token_urlsafe(32)
+    return access, refresh, {'access_token': access, 'token_type': 'Bearer', 'expires_in': ACCESS_SECONDS, 'refresh_token': refresh, 'scope': SCOPE}
+
+
+def token(form):
+    """/oauth/token: 코드 → 키, 갱신 키 → 새 키"""
+    _client(form.get('client_id'))
+    if form.get('grant_type') == 'authorization_code':
+        return _from_code(form)
+    if form.get('grant_type') == 'refresh_token':
+        return _from_refresh(form)
+    raise OAuthError('unsupported_grant_type', 'Use authorization_code or refresh_token.')
+
+
+def _from_code(form):
+    with _lock:
+        c = _codes.pop(_sha(form.get('code') or ''), None)     # 맞든 틀리든 한 번만
+    verifier = form.get('code_verifier') or ''
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+    if (not c or c['until'] < time.time() or c['client_id'] != form.get('client_id') or c['uri'] != form.get('redirect_uri')
+            or not 43 <= len(verifier) <= 128 or not hmac.compare_digest(challenge, c['challenge'])):
+        raise OAuthError('invalid_grant', 'The code is invalid or expired.')
+    if form.get('resource') and form['resource'].rstrip('/') not in (c['base'] + '/mcp', c['base']):
+        raise OAuthError('invalid_target', 'Unknown resource.')
+    access, refresh, reply = _keys()
+    now, stamp = int(time.time()), _now()
+    with _db() as conn, conn:
+        user = _user_row(conn, c['user_id'])
+        if not user:
+            raise OAuthError('invalid_grant', 'The user is no longer allowed.')
+        conn.execute("""INSERT INTO claude_links(user_id, client_id, client_name, host, pw_mark, access_hash, access_until, refresh_hash,
+                                                 refreshed_at, created_at, last_used) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                     (user['id'], _sha(c['client_id']), c['name'], urlparse(c['uri']).hostname, _mark(user), _sha(access), now + ACCESS_SECONDS,
+                      _sha(refresh), now, stamp, stamp))
+    return reply
+
+
+def _from_refresh(form):
+    given, now = _sha(form.get('refresh_token') or ''), int(time.time())
+    access, refresh, reply = _keys()
+    with _db() as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")                        # 같은 키로 동시에 물어도 하나씩
+        link = conn.execute("SELECT * FROM claude_links WHERE refresh_hash = ? OR old_refresh = ?", (given, given)).fetchone()
+        if link and link['client_id'] == _sha(form.get('client_id') or '') and _link_user(conn, link):
+            if link['refresh_hash'] == given or now - link['refreshed_at'] <= RETRY_SECONDS:
+                conn.execute("""UPDATE claude_links SET access_hash = ?, access_until = ?, refresh_hash = ?, old_refresh = ?, refreshed_at = ?, last_used = ?
+                                WHERE id = ?""", (_sha(access), now + ACCESS_SECONDS, _sha(refresh), given, now, _now(), link['id']))
+                return reply
+            # 이미 바꾼 옛 키를 한참 뒤에 누가 다시 씀: 새어 나갔을 수 있으므로 연결을 끊음
+            conn.execute("DELETE FROM claude_links WHERE id = ?", (link['id'],))
+            log_msg(f"[Claude 연결] 옛 갱신 키가 다시 쓰여 연결을 끊음: {link['client_name']}", "WARN")
+    raise OAuthError('invalid_grant', 'The refresh token is no longer valid.')
+
+
+def _link_user(conn, link):
+    """그 연결을 허락한 사람 (아직 관리자이고, 비밀번호가 그대로이고, 오래 비워 두지 않았을 때)"""
+    row = _user_row(conn, link['user_id'])
+    old = (datetime.now() - timedelta(days=IDLE_DAYS)).strftime('%Y-%m-%d %H:%M:%S')
+    return row if row and hmac.compare_digest(_mark(row), link['pw_mark']) and link['last_used'] >= old else None
+
+
+def user_for(header):
+    """'Bearer 키' → 그 사람 (accounts.public_user), 못 쓰는 키면 None"""
+    kind, _, key = (header or '').partition(' ')
+    if kind.lower() != 'bearer' or not key.startswith('lai_') or len(key) > 200:
+        return None
+    with _db() as conn:
+        link = conn.execute("SELECT * FROM claude_links WHERE access_hash = ?", (_sha(key),)).fetchone()
+        if not link or link['access_until'] < time.time():
+            return None
+        row = _link_user(conn, link)
+        if not row:
+            return None
+        if link['last_used'][:16] != _now()[:16]:
+            with conn:
+                conn.execute("UPDATE claude_links SET last_used = ? WHERE id = ?", (_now(), link['id']))
+        return accounts.public_user(conn, row)
+
+
+def links(user_id):
+    with _db() as conn:
+        rows = conn.execute("SELECT * FROM claude_links WHERE user_id = ? ORDER BY last_used DESC", (user_id,)).fetchall()
+        return [{'id': r['id'], 'name': r['client_name'], 'host': '이 기기' if r['host'] in LOOPBACK_HOSTS else r['host'],
+                 'created_at': r['created_at'], 'last_used': r['last_used']} for r in rows if _link_user(conn, r)]
+
+
+def unlink(user_id, link_id):
+    with _db() as conn, conn:
+        conn.execute("DELETE FROM claude_links WHERE id = ? AND user_id = ?", (link_id, user_id))
+
+
+# ==========================================
+# MCP: 도구 목록과 부르기
+# ==========================================
+INSTRUCTIONS = (
+    "These tools run on the user's own home PC. The PC and its AI are normally off to save power. chat, generate_image, edit_image and "
+    "generate_video switch on whatever they need by themselves, so do not call turn_on_pc or start_ai first. Waking the PC can take up to "
+    "3 minutes. Each call returns within about 45 seconds: when the result says the job is still running, call get_result with its job_id "
+    "until it is done. The AI switches itself off after 30 idle minutes. Every result is also kept on the user's dashboard; give them the link.")
+
+
+def _tool(name, title, description, read=False, destructive=False, required=(), **props):
+    return {'name': name, 'title': title, 'description': description,
+            'inputSchema': {'type': 'object', 'properties': props, 'required': list(required), 'additionalProperties': False},
+            'annotations': {'title': title, 'readOnlyHint': read, 'destructiveHint': destructive, 'openWorldHint': False}}
+
+
+_JOB = {'type': 'integer', 'description': 'job_id from an earlier result'}
+_SHAPE = {'type': 'string', 'enum': list(localai.SHAPES), 'default': 'square'}
+TOOLS = [
+    _tool('get_status', 'PC와 AI 상태 보기', "Whether the home PC and its local AI are on, GPU memory in use, and whether someone is using the PC now.", read=True),
+    _tool('turn_on_pc', 'PC 켜기', 'Wakes the home PC over the network without starting the AI. Takes from a few seconds (sleep) to about 2 minutes (shut down).'),
+    _tool('start_ai', '로컬 AI 켜기', 'Starts the local AI (waking the PC if needed) without giving it a job. Uses GPU memory until it is stopped or idle for 30 minutes.'),
+    _tool('stop_ai', '로컬 AI 끄기', 'Stops the local AI and frees GPU memory. The PC stays on. Cancels jobs that are still running.', destructive=True),
+    _tool('turn_off_pc', 'PC 끄기', 'Puts the home PC to sleep, or shuts it down. Only when the user asked for it. Check get_status first: if someone is using the '
+          'PC, tell the user and ask before going on. Prefer sleep, which keeps open windows and wakes quickly.', destructive=True, required=('mode',),
+          mode={'type': 'string', 'enum': ['sleep', 'shutdown']}),
+    _tool('chat', '로컬 AI에게 묻기', 'Asks the local language model (Gemma, 12B) one question and returns its answer. It does not see this conversation, so put everything it needs in the prompt.',
+          required=('prompt',), prompt={'type': 'string', 'maxLength': localai.MAX_TEXT}, system={'type': 'string', 'description': 'Optional instructions for the model'}),
+    _tool('generate_image', '그림 만들기', 'Draws a picture on the home PC (FLUX). Returns a preview and a job_id that edit_image and generate_video accept.', required=('prompt',),
+          prompt={'type': 'string', 'description': 'Detailed description, best in English', 'maxLength': localai.MAX_TEXT}, shape=_SHAPE),
+    _tool('edit_image', '그림 고치기', 'Changes a picture made earlier with these tools.', required=('job_id', 'prompt'), job_id=_JOB,
+          prompt={'type': 'string', 'description': 'What to change, best in English', 'maxLength': localai.MAX_TEXT}),
+    _tool('generate_video', '영상 만들기', 'Makes a 5 second video on the home PC (Wan). Takes a few minutes. Give job_id to start from a picture made earlier.', required=('prompt',),
+          prompt={'type': 'string', 'description': 'Detailed description of the scene and motion, best in English', 'maxLength': localai.MAX_TEXT}, job_id=_JOB),
+    _tool('get_result', '맡긴 일 결과 보기', 'Waits up to 45 seconds for a job and returns its result, or says that it is still running.', read=True, required=('job_id',), job_id=_JOB),
+    _tool('cancel_job', '맡긴 일 취소', 'Cancels a job that is still running.', destructive=True, required=('job_id',), job_id=_JOB),
+]
+_BY_NAME = {t['name']: t for t in TOOLS}
+
+
+def _check(spec, args):
+    """도구 값 확인 (Claude에게 돌려줄 이유 또는 None)"""
+    props = spec['inputSchema']['properties']
+    for name in spec['inputSchema']['required']:
+        if name not in args:
+            return f'Missing argument: {name}'
+    for name, value in args.items():
+        rule = props.get(name)
+        if not rule:
+            return f'Unknown argument: {name}'
+        if rule['type'] == 'integer' and type(value) is not int or rule['type'] == 'string' and not isinstance(value, str):
+            return f"{name} must be a {rule['type']}"
+        if 'enum' in rule and value not in rule['enum']:
+            return f"{name} must be one of: {', '.join(rule['enum'])}"
+    return None
+
+
+def _text(text, error=False):
+    return {'content': [{'type': 'text', 'text': text}], 'isError': error}
+
+
+def _result(user, job_id, base):
+    got = localai.wait(user['id'], job_id, WAIT_SECONDS)
+    link = f'{base}/ai/#m{job_id}'
+    if got['state'] == 'waiting':
+        return _text(f"Still running (job_id {job_id}): {got['step']}. Call get_result with this job_id to keep waiting.")
+    if got['state'] == 'cancelled':
+        return _text(f'Job {job_id} was cancelled.', True)
+    if got['state'] == 'error':
+        return _text(f"Job {job_id} failed: {got['error']}", True)
+    if not got['made']:
+        return _text(got['text'] or '(empty answer)')
+    video = got['made']['kind'] == 'video'
+    out = _text(f"{'Video' if video else 'Picture'} ready (job_id {job_id}). "
+                f"{'This is its first frame. ' if video else ''}Full quality on the user's dashboard (login needed): {link}")
+    found = localai.file_path(user['id'], job_id, 'small.jpg')
+    if found:
+        with open(found[0], 'rb') as f:
+            out['content'].append({'type': 'image', 'data': base64.b64encode(f.read()).decode(), 'mimeType': 'image/jpeg'})
+    return out
+
+
+def _source_picture(user, job_id):
+    """앞서 만든 그림 (원본이 붙일 수 있는 크기를 넘으면 미리보기)"""
+    for name in ('image.png', 'preview.jpg'):
+        found = localai.file_path(user['id'], job_id, name)
+        if found and os.path.getsize(found[0]) <= localai.MAX_PICTURE_BYTES:
+            with open(found[0], 'rb') as f:
+                return f.read()
+    raise localai.LocalAIError('이 job_id에는 그림이 없어요.')
+
+
+def _status_text():
+    s = localai.status(True)
+    if not s['paired']:
+        return 'The PC has not been paired with the dashboard yet.'
+    pc = {'on': 'on', 'off': {'sleep': 'asleep', 'shutdown': 'shut down'}.get(s['power'], 'off'), 'waking': 'waking up', 'leaving': 'turning off'}[s['pc']]
+    if s['pc'] != 'on' or s.get('problem'):
+        return f"PC: {pc}" + (f" ({s['problem']})" if s.get('problem') else '')
+    gpu = s['gpu']
+    left = s['ai'].get('off_in')
+    return '\n'.join(filter(None, (
+        'PC: on', f"AI: {s['ai']['state']}" + (f', switches off in {left // 60 + 1} min if unused' if left is not None else ''),
+        'A job is running.' if s['busy'] else '', f"GPU memory: {gpu['used'] / 1024:.1f} of {gpu['total'] / 1024:.1f} GB" if gpu['total'] else '',
+        'Someone is signed in and using the PC screen right now.' if s['user_active'] else 'Nobody is using the PC screen.')))
+
+
+def _call(user, name, args, base):
+    ask = lambda mode, **k: _result(user, localai.ask(user['id'], mode, args['prompt'], source='claude', alone=True, **k)['message_id'], base)
+    if name == 'get_status':
+        return _text(_status_text())
+    if name in ('turn_on_pc', 'start_ai'):
+        with_ai = name == 'start_ai'
+        localai.power_on(with_ai)
+        until = time.time() + WAIT_SECONDS
+        while time.time() < until:
+            s = localai.status(True)
+            if s['pc'] == 'on' and (not with_ai or s.get('ai', {}).get('state') == 'on'):
+                return _text(_status_text())
+            time.sleep(1)
+        return _text('Still starting. Check again with get_status in a moment.\n' + _status_text())
+    if name == 'stop_ai':
+        localai.ai_off()
+        return _text('The AI is stopping. The PC stays on.')
+    if name == 'turn_off_pc':
+        localai.power_off(args['mode'])
+        return _text('The PC is going to sleep.' if args['mode'] == 'sleep' else 'The PC is shutting down. Unsaved windows can hold it up.')
+    if name == 'chat':
+        return ask('chat', system=args.get('system'))
+    if name == 'generate_image':
+        return ask('image', shape=args.get('shape'))
+    if name == 'edit_image':
+        return ask('edit', pictures=[_source_picture(user, args['job_id'])])
+    if name == 'generate_video':
+        return ask('video', pictures=[_source_picture(user, args['job_id'])] if 'job_id' in args else [])
+    if name == 'cancel_job':
+        localai.cancel(user['id'], args['job_id'])
+        return _text('Cancelled.')
+    return _result(user, args['job_id'], base)
+
+
+def handle(user, msg, base):
+    """JSON-RPC 요청 하나 → 답 (알림이면 None)"""
+    if not isinstance(msg, dict) or msg.get('jsonrpc') != '2.0' or not isinstance(msg.get('method'), str):
+        return {'jsonrpc': '2.0', 'id': None, 'error': {'code': -32600, 'message': 'Invalid request'}}
+    if 'id' not in msg:
+        return None
+    method, params = msg['method'], msg.get('params') if isinstance(msg.get('params'), dict) else {}
+    answer = lambda result: {'jsonrpc': '2.0', 'id': msg['id'], 'result': result}
+    fail = lambda code, why: {'jsonrpc': '2.0', 'id': msg['id'], 'error': {'code': code, 'message': why}}
+    if method == 'initialize':
+        wanted = params.get('protocolVersion')
+        return answer({'protocolVersion': wanted if wanted in PROTOCOLS else PROTOCOLS[0], 'capabilities': {'tools': {}},
+                       'serverInfo': {'name': 'yeye-local-ai', 'title': '내 PC의 로컬 AI', 'version': '1.0.0'}, 'instructions': INSTRUCTIONS})
+    if method == 'ping':
+        return answer({})
+    if method == 'tools/list':
+        return answer({'tools': TOOLS})
+    if method != 'tools/call':
+        return fail(-32601, 'Method not found')
+    name, args = params.get('name'), params.get('arguments') or {}
+    if name not in _BY_NAME or not isinstance(args, dict):
+        return fail(-32602, 'Unknown tool')
+    wrong = _check(_BY_NAME[name], args)
+    if wrong:
+        return answer(_text(wrong, True))
+    log_msg(f"[Claude 연결] {user['login_id']}: {name}")
+    try:
+        return answer(_call(user, name, args, base))
+    except (localai.LocalAIError, localai.PCDown) as e:
+        return answer(_text(str(e) if isinstance(e, localai.LocalAIError) else 'The PC did not answer.', True))
+    except Exception as e:
+        log_msg(f"[Claude 연결] {name} 오류: {short_err(e)}", "ERROR")
+        return answer(_text('The dashboard could not handle this call.', True))
+
+
+def challenge(base, bad):
+    """401과 함께 보내는 머리글: 로그인 안내 문서가 있는 곳"""
+    return (f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource/mcp", scope="{SCOPE}"'
+            + (', error="invalid_token"' if bad else ''))
+
+
+def origin_ok(origin, base):
+    """브라우저가 보낸 요청이면 Claude나 이 사이트에서 온 것만 (Claude 서버·Claude Code는 이 머리글을 보내지 않음)"""
+    if not origin or origin == base:
+        return True
+    try:
+        u = urlparse(origin)
+        host = u.hostname or ''
+    except ValueError:
+        return False
+    return host in LOOPBACK_HOSTS or u.scheme == 'https' and (host in ('claude.ai', 'claude.com') or host.endswith(('.claude.ai', '.claude.com', '.anthropic.com')))
+
+
+def error_page(why):
+    return ('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>연결하지 못했어요</title></head><body style="font-family:system-ui,sans-serif;padding:40px 20px;text-align:center">'
+            f'<h1 style="font-size:19px">연결하지 못했어요</h1><p>{escape(why)}</p></body></html>')
+
+
+def login_path(number):
+    return '/board/?next=' + quote(f'/oauth/go/{number}')
