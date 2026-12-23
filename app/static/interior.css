@@ -55,6 +55,19 @@ button.danger { color: var(--bad); }
 #tools { position: absolute; top: 0; left: 0; right: 0; padding: 9px 12px; background: var(--band); display: flex; gap: 8px; flex-wrap: wrap; z-index: 2; }
 html.theme-dark #tools { background: none; pointer-events: none; }   /* 투명하니 빈 곳을 끌면 3D 화면이 움직이게 */
 html.theme-dark #tools > * { pointer-events: auto; }
+/* 가구 넣기: 분류 단추 + 그림 카드 */
+.fcats { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
+.fcats button { padding: 5px 11px; border-radius: 999px; font-size: 13px; }
+.fcats button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-brand); font-weight: 600; }
+.fgrid { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 322px; margin: 0 -4px 10px; padding: 4px; overflow-y: auto; overscroll-behavior: contain; }
+.fcard { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 4px 2px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-2); font-size: 12px; line-height: 1.25; }
+.fcard[hidden] { display: none; }
+.fcard img { width: 100%; max-width: 92px; height: auto; aspect-ratio: 1; border-radius: 7px; background: #E6E9EE; }
+.fcard span { width: 100%; text-align: center; word-break: keep-all; }
+.fcard[aria-checked="true"] { border-color: var(--accent); background: var(--accent-weak); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--accent); }
+.trees button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; font-size: 13px; }
+.trees img { width: 56px; height: 56px; }
+html.theme-dark .fcard img { background: #3A404B; }
 .seg { display: flex; background: rgba(255,255,255,.92); border: 1px solid var(--border); border-radius: 10px; padding: 3px;
   box-shadow: 0 2px 10px rgba(15,23,42,.08); backdrop-filter: blur(6px); align-items: center; }
 .seg button { border: 0; background: transparent; padding: 6px 10px; border-radius: 7px; }

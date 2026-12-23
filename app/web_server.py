@@ -296,6 +296,8 @@ STATIC_FILES = {
     '/interior.js': ('interior.js', 'application/javascript; charset=utf-8'),
     '/interior.css': ('interior.css', 'text/css; charset=utf-8'),
     '/interior-avatar.js': ('interior-avatar.js', 'application/javascript; charset=utf-8'),
+    '/interior-art.js': ('interior-art.js', 'application/javascript; charset=utf-8'),
+    '/interior-furniture.js': ('interior-furniture.js', 'application/javascript; charset=utf-8'),
     # 모든 페이지 공통 디자인 토큰·바로가기 메뉴
     '/tokens.css': ('tokens.css', 'text/css; charset=utf-8'),
     '/nav.js': ('nav.js', 'application/javascript; charset=utf-8'),
@@ -850,6 +852,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._serve_vendor(pure_path)
             elif self.AVATAR_RE.fullmatch(pure_path):
                 self._serve_avatar(self.AVATAR_RE.fullmatch(pure_path))
+            elif self.INTERIOR_ART_RE.fullmatch(pure_path):
+                self._serve_interior_art(self.INTERIOR_ART_RE.fullmatch(pure_path))
             elif self.GAME_ART_RE.fullmatch(pure_path):
                 self._serve_game_art(self.GAME_ART_RE.fullmatch(pure_path))
             elif pure_path in ('/index.html/board', '/index.html/board/'):
@@ -1115,6 +1119,20 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         with open(path, 'rb') as f:
             content = f.read()
         self._send_body(200, content, 'model/gltf-binary' if match.group(2) == 'glb' else 'image/png',
+                        cache_control='public, max-age=2592000')
+
+    # 인테리어의 재질 그림과 가구 모델 (app/static/interior/). 화면이 주소에 판 번호(?v=)를 붙이니 오래 보관
+    INTERIOR_ART_RE = re.compile(r'/interior/([a-z0-9_]{1,40})\.(webp|glb|json)')
+
+    def _serve_interior_art(self, match):
+        path = os.path.join(STATIC_DIR, 'interior', f'{match.group(1)}.{match.group(2)}')
+        if not os.path.isfile(path):
+            self.send_response(404)
+            self.end_headers()
+            return
+        with open(path, 'rb') as f:
+            content = f.read()
+        self._send_body(200, content, {'webp': 'image/webp', 'glb': 'model/gltf-binary', 'json': 'application/json'}[match.group(2)],
                         cache_control='public, max-age=2592000')
 
     # 게임의 그림과 글꼴 (app/static/게임이름/). 화면이 주소에 판 번호(?v=)를 붙이니 오래 보관

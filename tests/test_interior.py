@@ -61,6 +61,28 @@ assert status('/interior/') == 200 and status('/interior.js') == 200
 assert status('/vendor/three/three.module.min.js') == 200 and status('/vendor/three/addons/controls/OrbitControls.js') == 200
 for bad in ('/vendor/three/LICENSE', '/vendor/three/../../web_server.py', '/vendor/three/%2e%2e/x.js', '/vendor/other.js'):
     assert status(bad) == 404, bad
+# 실사풍 그림·모델: 화면이 부르는 이름마다 파일이 있고(카드 그림·재질·모델), 그 폴더 밖은 못 엶
+import re as _re
+_static = lambda n: open(os.path.join(common.ROOT, 'app', 'static', n), encoding='utf-8').read()
+_main, _art, _shape = _static('interior.js'), _static('interior-art.js'), _static('interior-furniture.js')
+types = _re.findall(r'^  (\w+):\s+\{ name:', _main[_main.index('const TYPES = {'):_main.index('function exampleState')], _re.M)
+models = _re.findall(r'(\w+): \{ size:', _art)
+tiles = _re.findall(r'(\w+): \[([\d.]+), ([\d.]+)\]', _art[_art.index('const TILE'):_art.index('// kind 무늬')])
+assert len(types) == 32 and len(models) >= 9 and len(tiles) >= 10, (len(types), models, tiles)
+for t in types:
+    assert _re.search(rf'^  {t}\(g, w, d, h, c', _shape, _re.M), f'{t} 모양 없음'
+files = [f't_{t}.webp' for t in types + ['pine', 'round', 'bush']] + [f'{m}{e}' for m in models for e in ('.glb', '_c.webp', '_m.webp', '_n.webp')]
+files += [f'{n}.webp' for n, _, _ in tiles] + [f'{n}_n.webp' for n, _, k in tiles if float(k)] + ['models.json', 'books.json', 'books.webp', 'pano.webp', 'pano_s.webp', 'leaf.webp', 'spray.webp', 'tv.webp']
+files += [f'{n}.webp' for n in _re.findall(r"face\(g, '(\w+)'", _shape)]
+for f in files:
+    assert status('/interior/' + f) == 200, f
+unused = set(os.listdir(os.path.join(common.ROOT, 'app', 'static', 'interior'))) - set(files)
+assert not unused, f'안 쓰는 파일: {unused}'
+with urllib.request.urlopen(BASE + '/interior/t_bed.webp?v=1') as res:
+    assert res.headers['Content-Type'] == 'image/webp' and 'max-age=2592000' in res.headers['Cache-Control']
+assert status('/interior-art.js') == 200 and status('/interior-furniture.js') == 200
+for bad in ('/interior/nope.webp', '/interior/../interior.js', '/interior/%2e%2e/interior.js', '/interior/bed.py'):
+    assert status(bad) == 404, bad
 
 from common import owner_login
 owner_login()   # 원래 관리자 비밀번호를 정함 (관리자 암호는 없어요)
