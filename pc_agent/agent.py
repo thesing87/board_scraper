@@ -60,6 +60,10 @@ SYSTEM = ("You are a helpful assistant running on the user's own PC. Answer in t
           'When the user asks for a picture, a change to a picture, or a video, call the matching tool with a detailed English prompt '
           'instead of describing it. Otherwise just answer.')
 
+TRANSLATE = ('Translate the request for an image or video model into English. Say exactly what the user asked, as a direct instruction, and add nothing. '
+             'Keep any text that should be written in the picture in its original language, inside double quotes. Reply with the English only.')
+HANGUL = re.compile('[\u3131-\u318e\uac00-\ud7a3]')
+
 log = logging.getLogger('agent')
 
 
@@ -473,12 +477,31 @@ def build_workflow(name, prompt, size=None, pictures=()):
     return flow
 
 
+def in_english(job, engines, prompt):
+    """한글로 쓴 요청을 대화 모델이 영어로 옮김. 그림 모델은 한국어 지시를 잘 몰라 '숟가락을 지워줘'에 아무것도 바꾸지 않음.
+    따옴표 안 한글(그림에 쓸 글자)만 있으면 그대로 두고, 옮기지 못하면 원래 글로 만듦"""
+    if not HANGUL.search(re.sub(r'"[^"]*"', '', prompt)):
+        return prompt
+    try:
+        engines.need('ollama', job)
+        job.note('요청을 영어로 옮기는 중')
+        got = call(OLLAMA + '/api/chat', {'model': MODEL, 'stream': False, 'think': False, 'options': {'num_ctx': CONTEXT, 'temperature': 0},
+                                          'messages': [{'role': 'system', 'content': TRANSLATE}, {'role': 'user', 'content': prompt}]}, 120)
+        return got['message']['content'].strip() or prompt
+    except (OSError, ValueError, KeyError, Refused) as e:
+        log.warning('translation failed: %s', e)
+        return prompt
+    finally:
+        job.check()
+
+
 def make(job, engines, kind, prompt, shape, pictures):
     """그림(image)·고치기(edit)·영상(video)을 만들어 job에 붙임"""
+    english = in_english(job, engines, prompt)
     engines.need('comfyui', job)
     names = [upload_picture(p, job, i) for i, p in enumerate(pictures[:1 if kind == 'video' else 3])]
     size = SHAPES.get(shape) or (SHAPES['landscape'] if kind == 'video' else SHAPES['square'])
-    flow = build_workflow({'image': 'klein_t2i', 'edit': 'klein_edit', 'video': 'video'}[kind], prompt, size, names)
+    flow = build_workflow({'image': 'klein_t2i', 'edit': 'klein_edit', 'video': 'video'}[kind], english, size, names)
     try:
         pid = call(COMFY + '/prompt', {'prompt': flow}, 30)['prompt_id']
     except urllib.error.HTTPError as e:

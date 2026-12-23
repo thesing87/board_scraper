@@ -112,6 +112,31 @@ refused(lambda: localai.ask(ME, 'image', 'x', shape='round'), '모양')
 assert done(localai.ask(ME, 'video', '눈'))['files'][0] == 'video.mp4'
 assert '오류' in done(localai.ask(ME, 'image', '실패'), 'error')['error']
 
+# ---- 그림 모델은 한국어 지시를 몰라 PC가 영어로 옮김. 영어와 따옴표 안 한글은 그대로, 옮기지 못하면 원래 글로
+class QuietJob:
+    def note(self, step):
+        pass
+
+    def check(self):
+        pass
+
+
+asked, real_call = [], agent.call
+agent.call = lambda url, body=None, *a, **k: asked.append(body['messages'][-1]['content']) or {'message': {'content': ' Remove the spoon.\n'}}
+english = lambda text: agent.in_english(QuietJob(), pc.agent.engines, text)
+assert english('숟가락을 지워줘') == 'Remove the spoon.' and asked == ['숟가락을 지워줘']
+assert english('Remove the spoon') == 'Remove the spoon' and english('A sign reading "행복한 빵집"') == 'A sign reading "행복한 빵집"' and len(asked) == 1
+assert english('간판을 "빵집"으로') == 'Remove the spoon.' and len(asked) == 2
+
+
+def broken(*a, **k):
+    raise OSError('꺼짐')
+
+
+agent.call = broken
+assert english('숟가락을 지워줘') == '숟가락을 지워줘'
+agent.call = real_call
+
 # ---- 남의 대화는 볼 수도, 이어 말할 수도, 지울 수도 없음
 for work in (lambda: localai.thread(OTHER, first['thread_id']), lambda: localai.ask(OTHER, 'chat', 'x', first['thread_id']),
              lambda: localai.delete_thread(OTHER, first['thread_id'])):
