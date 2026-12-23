@@ -17,7 +17,7 @@
     <script src="/ai.js" defer></script>
 </head>
 <body>
-    <!-- 로컬 AI (관리자만): 집 PC 전원, 대화·그림·영상·소리, Claude 연결 (localai.py, claude_link.py) -->
+    <!-- 로컬 AI (관리자만): 집 PC 전원, 대화·그림·영상·소리·3D, Claude 연결 (localai.py, claude_link.py) -->
     <header class="site-top" data-no-share>
         <div class="site-top-row">
             <div class="site-top-brand">
@@ -65,8 +65,17 @@
                 <button type="button" data-mode="image" aria-pressed="false">그림</button>
                 <button type="button" data-mode="video" aria-pressed="false">영상</button>
                 <button type="button" data-mode="sound" aria-pressed="false">소리</button>
-                <label class="ai-shape" id="shape-box" hidden>모양
+                <button type="button" data-mode="model" aria-pressed="false">3D</button>
+            </div>
+            <div class="ai-sound" id="shape-box" hidden>
+                <label class="ai-shape">모양
                     <select id="shape"><option value="square">정사각형</option><option value="landscape">가로</option><option value="portrait">세로</option></select></label>
+            </div>
+            <div class="ai-sound" id="detail-box" hidden>
+                <div class="ai-kinds" role="group" aria-label="얼마나 세밀하게">
+                    <button type="button" data-detail="fine" aria-pressed="true">세밀하게 · 2분</button>
+                    <button type="button" data-detail="fast" aria-pressed="false">빠르게 · 1분</button>
+                </div>
             </div>
             <div class="ai-sound" id="sound-box" hidden>
                 <div class="ai-kinds" role="group" aria-label="어떤 소리">
@@ -74,7 +83,7 @@
                     <button type="button" data-sound="tune" aria-pressed="false">연주곡</button>
                     <button type="button" data-sound="sfx" aria-pressed="false">효과음</button>
                 </div>
-                <label class="ai-shape">길이 <select id="seconds"></select></label>
+                <label class="ai-shape ai-right">길이 <select id="seconds"></select></label>
             </div>
             <button type="button" class="ai-words-btn" id="words-btn" aria-expanded="false" aria-controls="words" hidden>가사 직접 쓰기</button>
             <textarea class="ai-words" id="words" rows="5" maxlength="3000" aria-label="가사" placeholder="부를 가사를 줄을 나눠 적어 주세요" hidden></textarea>
@@ -84,6 +93,7 @@
                 <label class="ai-attach" id="attach" title="파일 붙이기"><input type="file" id="file" multiple aria-label="파일 붙이기">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"></path></svg></label>
                 <textarea id="text" rows="1" maxlength="8000" aria-label="할 말" placeholder="로컬 AI에게 말하기"></textarea>
+                <span class="ai-line-note" id="text-note" hidden>이 사진을 그대로 3D로 만들어요</span>
                 <button type="submit" class="ai-send" id="send" aria-label="보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"></path></svg></button>
             </div>
             <p class="ai-error" id="error" role="alert"></p>
@@ -96,6 +106,18 @@
             <span class="file-name"><b id="doc-name"></b><small id="doc-info"></small></span>
             <a class="ai-act" id="doc-save" download>받기</a><button type="button" class="ai-act" id="doc-close" autofocus>닫기</button></div>
         <div class="ai-doc-body" id="doc-body" tabindex="0"></div>
+    </dialog>
+
+    <!-- 3D 모델 돌려 보기 (ai-model.js) -->
+    <dialog class="ai-doc ai-model" id="model" aria-labelledby="model-name">
+        <div class="ai-doc-top"><b id="model-name">3D 모델</b>
+            <div class="ai-kinds ai-right" id="model-look" role="group" aria-label="보는 방법">
+                <button type="button" data-look="color" aria-pressed="true">색</button>
+                <button type="button" data-look="shape" aria-pressed="false">모양만</button>
+            </div>
+            <button type="button" class="ai-act" id="model-close" autofocus>닫기</button></div>
+        <div class="ai-model-stage" id="model-stage" role="img"></div>
+        <div class="ai-model-end"><span class="ai-model-tip" id="model-tip" role="status"></span><p id="model-info"></p><div class="msg-acts" id="model-acts"></div></div>
     </dialog>
 </body>
 </html>

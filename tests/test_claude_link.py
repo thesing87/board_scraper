@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 SITE = 'https://home.example.test'
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', DDNS_URL=SITE + '/index.html')
 import accounts, claude_link, localai, storage, web_server
-from fake_pc import FakePC, KEY, JPG
+from fake_pc import FakePC, KEY, JPG, agent
 
 storage.init_db()
 OWNER = common.owner_login()
@@ -202,6 +202,13 @@ assert 'Music ready' in sung['content'][0]['text'] and 'Lyrics:\n[Verse 1]\nla' 
 heard = use('generate_sound_effect', prompt='rain')
 assert 'Sound effect ready' in heard['content'][0]['text'] and len(heard['content']) == 1 and '/ai/#m' in heard['content'][0]['text']
 assert use('generate_music', prompt='x', seconds=999)['isError'] and use('edit_image', job_id=int(re.search(r'job_id (\d+)', heard['content'][0]['text'])[1]), prompt='x')['isError']
+# 3D: 앞서 만든 그림으로, 글로, 3D 결과로 다시. 네 방향 그림 한 장을 함께 돌려줌
+solid = use('generate_3d_model', job_id=job, detail='fast')
+assert '3D model ready' in solid['content'][0]['text'] and '10 cm' in solid['content'][0]['text'] and solid['content'][1]['mimeType'] == 'image/jpeg', solid
+assert (pc.specs[-1]['kind'], pc.specs[-1]['detail'], len(pc.specs[-1]['images'])) == ('model', 'fast', 1) and claude_link.PRINT_CM * 10 == agent.PRINT_MM
+assert not use('generate_3d_model', job_id=int(re.search(r'job_id (\d+)', solid['content'][0]['text'])[1]))['isError'] and len(pc.specs[-1]['images']) == 1
+assert not use('generate_3d_model', prompt='a turtle')['isError'] and pc.specs[-1]['images'] == [] and pc.specs[-1]['detail'] == 'fine'
+assert use('generate_3d_model')['isError'] and use('generate_3d_model', prompt='x', detail='max')['isError'] and use('generate_3d_model', job_id=999999)['isError']
 # 오래 걸리면 번호를 주고, get_result로 이어서 받음
 claude_link.WAIT_SECONDS = 0.3
 pc.hold.clear()

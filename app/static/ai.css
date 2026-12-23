@@ -94,11 +94,26 @@ button, select, textarea { font: inherit; color: inherit; }
 .ai-doc-table table { border-collapse: collapse; font-size: 13.5px; }
 .ai-doc-table td { padding: 5px 9px; border: 1px solid var(--border); white-space: nowrap; vertical-align: top; }
 
+/* 3D 모델: 네 방향 그림과 돌려 보는 창. 바탕은 어두운 화면에서도 밝게 (어두운 모델이 묻히지 않게) */
+.model-from { display: flex; align-items: center; gap: 9px; margin: 6px 0 8px; color: var(--muted); font-size: 13px; }
+.model-from img { width: 46px; height: 46px; border-radius: 9px; object-fit: cover; display: block; }
+.model-views { position: relative; display: inline-block; max-width: 100%; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: #ECEEF2; cursor: pointer; vertical-align: top; }
+.model-views i { position: absolute; left: 0; top: 0; padding: 6px 9px; color: #525A66; font-size: 12px; font-style: normal; font-weight: 700; line-height: 1.2; }
+.model-views i:nth-of-type(2n) { left: 50%; }
+.model-views i:nth-of-type(n+3) { top: 50%; }
+.ai-model-stage { flex: 1 1 auto; min-height: 0; background: #ECEEF2; cursor: grab; overflow: hidden; }
+.ai-model-stage:active { cursor: grabbing; }
+.ai-model-stage canvas { display: block; }
+.ai-model-tip { position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: rgba(17, 24, 39, .74); color: #FFFFFF; font-size: 12.5px; white-space: nowrap; pointer-events: none; }
+.ai-model-tip:empty { display: none; }
+.ai-model-end { position: relative; padding: 10px 14px calc(env(safe-area-inset-bottom) + 14px); border-top: 1px solid var(--border); }
+.ai-model-end p { margin: 0; color: var(--muted); font-size: 13px; }
+
 .ai-form { position: sticky; bottom: 0; z-index: 5; padding: 10px 0 calc(env(safe-area-inset-bottom) + 14px); background: var(--bg); }
-.ai-modes { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
-.ai-modes button { min-height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 700; cursor: pointer; }
+.ai-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.ai-modes button { min-height: 32px; padding: 0 13px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 700; cursor: pointer; }
 .ai-modes button[aria-pressed="true"] { background: var(--ai); border-color: var(--ai); color: #FFFFFF; }
-.ai-shape { margin-left: auto; font-size: 13px; color: var(--muted); }
+.ai-shape { font-size: 13px; color: var(--muted); }
 .ai-shape select { height: 32px; margin-left: 4px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .ai-sound { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .ai-kinds { display: flex; padding: 3px; border-radius: 10px; background: var(--surface-muted); border: 1px solid var(--border); }
@@ -115,6 +130,7 @@ button, select, textarea { font: inherit; color: inherit; }
 .ai-line textarea { flex: 1 1 auto; min-width: 0; max-height: 180px; padding: 7px 4px; border: 0; outline: 0; background: none; resize: none; font-size: 16px; line-height: 1.5; }
 /* 테두리는 칸 전체(.ai-line:focus-within)에 한 번만 */
 .ai-line textarea:focus-visible { outline: 0; }
+.ai-line-note { flex: 1 1 auto; align-self: center; min-width: 0; padding: 0 4px; color: var(--muted); font-size: 15px; }
 .ai-attach, .ai-send { flex: 0 0 auto; width: 38px; height: 38px; border: 0; border-radius: 11px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .ai-attach { color: var(--muted); }
 .ai-attach:hover { background: var(--surface-muted); }

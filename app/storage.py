@@ -286,8 +286,8 @@ def _create_schema(conn):
             updated_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_localai_threads_user ON localai_threads(user_id, updated_at);
-        -- role: user·assistant. mode: chat·image·edit·video·music·sfx. state(답): waiting → done·error·cancelled. job: PC에 맡긴 작업 번호
-        -- made_json: 만든 것 {kind, prompt, lyrics(노래)}, files_json: [이름, …]
+        -- role: user·assistant. mode: chat·image·edit·video·music·sfx·model(3D). state(답): waiting → done·error·cancelled. job: PC에 맡긴 작업 번호
+        -- made_json: 만든 것 {kind, prompt, lyrics(노래), detail·faces·size(3D)}, files_json: [이름, …]
         -- docs_json: 붙인 문서 [{file(doc-1), name, ext, size, unit, count, cut, read(AI가 읽은 만큼)}, …], 답에는 그 답을 하며 읽은 문서 [{name, read}, …]
         CREATE TABLE IF NOT EXISTS localai_messages (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,

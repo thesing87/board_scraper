@@ -1,0 +1,114 @@
+"""PC 관리 프로그램이 3D 결과를 다듬는 부분 (pc_agent/agent.py): GLB 줄이기, 프린트용 STL, 네 방향 그림, 대화에서 부르기.
+Pillow·numpy가 필요해, 없는 파이썬이면 로컬 AI에 깔린 파이썬(Open WebUI)으로 다시 실행함. AI는 켜지 않음"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import io, json, struct, subprocess, tempfile
+try:
+    import numpy as np
+    from PIL import Image, ImageDraw
+except ImportError:
+    other = os.path.expanduser(r'~\LocalAI\open-webui\venv\Scripts\python.exe')
+    if os.path.isfile(other) and os.path.abspath(sys.executable).lower() != os.path.abspath(other).lower():
+        sys.exit(subprocess.run([other, '-X', 'utf8', os.path.abspath(__file__)]).returncode)
+    print('건너뜀: Pillow·numpy가 있는 파이썬이 없음')
+    sys.exit(0)
+import fake_pc
+from fake_pc import agent, box_glb
+
+ready = io.BytesIO()
+Image.new('RGB', (8, 8), (120, 90, 60)).save(ready, 'PNG')
+fake_pc.PNG = PNG = ready.getvalue()
+
+# ---- GLB 줄이기: 무늬만 JPEG로, 모양은 그대로
+glb = box_glb()
+slim = agent.slim_glb(glb)
+assert struct.unpack_from('<4sII', slim) == (b'glTF', 2, len(slim)) and len(slim) % 4 == 0
+(before, old), (after, new) = agent.read_glb(glb), agent.read_glb(slim)
+part = lambda info, body, i: body[info['bufferViews'][i]['byteOffset']:][:info['bufferViews'][i]['byteLength']]
+assert all(part(before, old, i) == part(after, new, i) for i in range(4)) and part(before, old, 4) == PNG
+assert after['images'][0]['mimeType'] == 'image/jpeg' and Image.open(io.BytesIO(part(after, new, 4))).size == (8, 8)
+assert after['buffers'][0]['byteLength'] == len(new)
+
+# ---- STL: 가장 긴 쪽(높이)이 100mm, 위가 Z, 바닥이 0, 면은 바깥을 봄
+stl = agent.glb_to_stl(glb)
+assert struct.unpack_from('<I', stl, 80)[0] == 12 and len(stl) == 84 + 12 * 50 and not stl.startswith(b'solid')
+rows = np.frombuffer(stl, [('normal', '<f4', 3), ('corners', '<f4', (3, 3)), ('extra', '<u2')], offset=84)
+low, high = rows['corners'].min((0, 1)), rows['corners'].max((0, 1))
+assert np.allclose(low, [-25, -12.5, 0]) and np.allclose(high, [25, 12.5, 100]), (low, high)
+assert ((rows['corners'].mean(1) - [0, 0, 50]) * rows['normal']).sum(1).min() > 0
+volume = np.einsum('ij,ij->i', rows['corners'][:, 0], np.cross(rows['corners'][:, 1], rows['corners'][:, 2])).sum() / 6
+assert abs(volume - 50 * 25 * 100) < 1, volume
+
+# ---- 네 방향 그림: 모델이 있는 자리만 넷 다 같은 크기로. 아무것도 없는 그림도 됨
+def view(box=None):
+    picture, out = Image.new('RGB', (1000, 1000), agent.VIEW_BACK), io.BytesIO()
+    if box:
+        ImageDraw.Draw(picture).rectangle(box, fill=(200, 30, 30))
+    picture.save(out, 'PNG')
+    return out.getvalue()
+
+
+sheet = agent.views_sheet([view((400, 100, 599, 899)), view((450, 100, 549, 899))] * 2)
+assert sheet.size == ((200 + 80) * 2 + 6, (800 + 80) * 2 + 6), sheet.size
+assert sheet.getpixel((140, 400))[0] == 200 and sheet.getpixel((286 + 140, 886 + 400))[0] == 200
+assert agent.views_sheet([view()] * 4).size == (2006, 2006)
+
+
+# ---- 만들기: 사진이 있으면 그림을 그리지 않고, 없으면 그린 뒤에. 세밀함이 그대로 가고, 다듬기에 실패해도 모델은 남음
+class Quiet:
+    def need(self, name, job): pass
+    def touch(self): pass
+
+
+agent.WORK, agent.WORKFLOWS = tempfile.mkdtemp(), tempfile.mkdtemp()
+with open(os.path.join(agent.WORKFLOWS, 'model.json'), 'w') as f:
+    json.dump({'1': {'class_type': 'LoadImage', 'inputs': {'image': 'x'}}, '2': {'class_type': 'Trellis2UpsampleStage', 'inputs': {'target_resolution': 1, 'image': ['1', 0]}}}, f)
+with open(os.path.join(agent.WORKFLOWS, 'klein_t2i.json'), 'w') as f:
+    json.dump({'4': {'class_type': 'CLIPTextEncode', 'inputs': {'text': ''}}}, f)
+flows = []
+
+
+def workflow(job, engines, flow, label):
+    flows.append(flow)
+    return [('9', PNG, '.png')] if '4' in flow else [('light', glb, '.glb'), *(('views', view((400, 100, 599, 899)), '.png'),) * 4, ('model', glb, '.glb')]
+
+
+agent.run_workflow, agent.upload_picture = workflow, lambda data, job, i: 'up.png'
+
+
+def make(number, *args):
+    job = agent.Job({'id': number})
+    flows.clear()
+    agent.make_model(job, Quiet(), *args)
+    return job
+
+
+job = make('a', 'a turtle.', 'fast', [])
+assert [f['name'] for f in job.files] == ['model.glb', 'light.glb', 'model.stl', 'source.jpg', 'views.jpg', 'small.jpg'], job.files
+assert job.made == {'kind': 'model', 'prompt': 'a turtle.', 'detail': 'fast', 'faces': 12, 'size': len(slim)}
+assert flows[0]['4']['inputs']['text'].startswith('a turtle. Show one single subject') and flows[1]['2']['inputs']['target_resolution'] == 1024 and flows[1]['1']['inputs']['image'] == 'up.png'
+job = make('b', '', None, [PNG])
+assert len(flows) == 1 and flows[0]['2']['inputs']['target_resolution'] == 1536 and job.made['detail'] == 'fine'
+agent.slim_glb = agent.glb_to_stl = agent.views_sheet = lambda *a: 1 / 0
+agent.log.disabled = True
+assert [f['name'] for f in make('c', '', 'fine', [PNG]).files] == ['model.glb', 'light.glb', 'source.jpg']
+
+# ---- 대화에서: 붙인 사진이나 마지막 그림을 3D로, 아니면 새로
+called, answer = [], {}
+agent.make_model = lambda job, engines, prompt, detail, pictures: called.append((prompt, pictures))
+agent.stream_chat = lambda job, engines, body: answer
+import base64
+photo = base64.b64encode(PNG).decode()
+
+
+def talk(arguments, images=(), last=None):
+    answer.update(name='make_3d_model', arguments={'prompt': 'a fox', **arguments})
+    job = agent.Job({'id': 'd', 'messages': [{'role': 'user', 'content': '3D로', **({'images': list(images)} if images else {})}], 'last_image': last})
+    agent.chat(job, Quiet())
+    return called.pop()
+
+
+assert talk({}) == ('a fox', []) and talk({}, last=photo) == ('a fox', []) and talk({}, [photo]) == ('a fox', [PNG])
+assert talk({'from_picture': True}, last=photo) == ('a fox', [PNG]) and talk({'from_picture': 'true'}, last=photo)[1] == [PNG]
+assert talk({'from_picture': False}, [photo]) == ('a fox', []) and talk({'from_picture': True}) == ('a fox', [])
+print('PC의 3D 다듬기: GLB·STL·네 방향 그림·대화에서 부르기 모두 통과')

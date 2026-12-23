@@ -132,6 +132,24 @@ refused(lambda: localai.ask(ME, 'sfx', 'x' * 1001), '소리 설명은')
 for kind, (low, high) in localai.SOUNDS.items():
     assert agent.SOUNDS[kind][:2] == (low, high)
 
+# ---- 3D: 글로도, 사진 한 장만으로도. 결과 파일을 모두 가져오고, 다음 말에는 3D를 만든 그림을 마지막 그림으로 보냄
+solid = localai.ask(ME, 'model', '거북이 탐험가')
+m = done(solid)
+assert m['files'] == ['model.glb', 'light.glb', 'model.stl', 'source.jpg', 'views.jpg', 'small.jpg'] and m['made']['faces'] == 699900, m
+assert (pc.specs[-1]['kind'], pc.specs[-1]['detail'], pc.specs[-1]['images'], pc.specs[-1]['prompt']) == ('model', 'fine', [], '거북이 탐험가')
+assert localai.file_path(ME, m['id'], 'light.glb')[1] == 'model/gltf-binary' and localai.file_path(ME, m['id'], 'model.stl')[1] == 'model/stl'
+assert localai.file_path(OTHER, m['id'], 'model.glb') is None
+done(localai.ask(ME, 'chat', '고마워', solid['thread_id']))
+assert pc.specs[-1]['messages'][1]['tool_calls'][0]['function'] == {'name': 'make_3d_model', 'arguments': {'prompt': '거북이 탐험가'}} and base64.b64decode(pc.specs[-1]['last_image']) == JPG
+only = localai.ask(ME, 'model', '', None, [photo], detail='fast')
+assert done(only)['made']['detail'] == 'fast' and pc.specs[-1]['images'] == [photo]
+assert localai.thread(ME, only['thread_id'])['title'] == '사진으로 만든 3D'
+refused(lambda: localai.ask(ME, 'model', ' '), '사진을 붙여')
+refused(lambda: localai.ask(ME, 'model', '', None, [photo] * 2), '한 장')
+refused(lambda: localai.ask(ME, 'model', 'x', detail='max'), '세밀함')
+refused(lambda: localai.ask(ME, 'model', 'x' * 8001), '8,000자')
+assert set(localai.DETAILS) == set(agent.DETAILS) and localai.DETAILS[0] == 'fine'
+
 # ---- 문서: 올리면 글자를 꺼내 두고, 대화에 붙이면 함께 보내고, 이어 묻는 말에도 다시 넣음. 긴 것은 질문에 맞는 부분만
 def stage(name, data, user=None):
     def save(path):
@@ -377,4 +395,4 @@ assert os.path.isdir(folder)
 localai.delete_thread(ME, first['thread_id'])
 assert not os.path.exists(folder)
 refused(lambda: localai.thread(ME, first['thread_id']), '없는 대화')
-print('로컬 AI: 서명·켜기·대화·그림·취소·이어 보기·전원 모두 통과')
+print('로컬 AI: 서명·켜기·대화·그림·소리·3D·취소·이어 보기·전원 모두 통과')

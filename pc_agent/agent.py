@@ -2,10 +2,10 @@
 
 - AI(Ollama·ComfyUI·Open WebUI)를 켜고 끔. 평소에는 모두 꺼져 있고, 켠 뒤 IDLE_MINUTES 동안 아무도 쓰지 않으면 저절로 끔
 - PC 절전·종료 (켜기는 NAS가 랜으로 신호를 보냄)
-- 대화·그림·영상·소리 작업을 하나씩 차례로 (그래픽 카드가 하나라). 필요하면 AI를 먼저 켬
+- 대화·그림·영상·소리·3D 작업을 하나씩 차례로 (그래픽 카드가 하나라). 필요하면 AI를 먼저 켬
 
 Windows가 켜질 때 로그인 전에도 도는 예약 작업 '\\LocalAI\\Agent'로 실행 (install.ps1). 표준 라이브러리만 쓰고,
-미리보기 그림을 만들고 효과음을 다듬을 때만 Open WebUI에 이미 있는 Pillow·PyAV를 빌려 씀 (없으면 그 단계 없이).
+미리보기 그림을 만들고 효과음·3D 파일을 다듬을 때만 Open WebUI에 이미 있는 Pillow·PyAV·numpy를 빌려 씀 (없으면 그 단계 없이).
 
 보안: config.json의 allow에 적힌 주소(NAS)에서 온, 함께 가진 키로 서명한 요청만 받음 (서명: signature()).
 키는 서명에만 쓰고 랜으로 보내지 않으며, 시각과 한 번만 쓰는 값(nonce)이 있어 엿본 요청을 다시 보내도 받지 않음."""
@@ -23,6 +23,7 @@ import random
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -32,7 +33,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 
-VERSION = 2
+VERSION = 3
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\LocalAI
 SCRIPTS = os.path.join(ROOT, 'scripts')
@@ -58,7 +59,7 @@ NO_WINDOW = 0x08000000
 
 SHAPES = {'square': (1024, 1024), 'landscape': (1280, 720), 'portrait': (720, 1280)}
 SYSTEM = ("You are a helpful assistant running on the user's own PC. Answer in the user's language. "
-          'When the user asks for a picture, a change to a picture, a video, music, a song or a sound effect, call the matching tool with a detailed English prompt '
+          'When the user asks for a picture, a change to a picture, a video, music, a song, a sound effect or a 3D model, call the matching tool with a detailed English prompt '
           'instead of describing it. Otherwise just answer.')
 
 TRANSLATE = ('Translate the request for an image or video model into English. Say exactly what the user asked, as a direct instruction, and add nothing. '
@@ -74,6 +75,13 @@ SONG = ('Prepare the input for a song generation model from the user request. '
 SONG_LYRICS = ('lyrics: when the request wants a song with singing, write singable lyrics in the language of the request unless it asks for another one, with [Verse 1], [Chorus] and [Outro] '
                'on their own lines and at most {lines} short sung lines in total. If the request already contains lyrics, use them unchanged. '
                'When the request asks for instrumental or background music, or only names instruments, lyrics is an empty string.')
+
+# 3D: Pixal3D (model). 세밀함마다 모양을 만드는 해상도. 결과는 원본(model.glb)·화면에서 돌려 보는 가벼운 것(light.glb)·프린트용(model.stl)·네 방향 그림
+DETAILS = {'fine': 1536, 'fast': 1024}
+PRINT_MM = 100                # STL의 가장 긴 쪽
+VIEW_BACK = (236, 238, 242)   # workflows/model.json이 네 방향 그림에 칠하는 바탕 (#eceef2)
+MODEL_PICTURE = (' Show one single subject, complete and centered with space around it, seen straight from the front at eye level, on a plain white background '
+                 'with soft even light and no shadow on the ground.')
 
 log = logging.getLogger('agent')
 
@@ -389,7 +397,7 @@ class Engines:
 
 
 # ==========================================
-# 작업 (대화·그림·영상·소리)
+# 작업 (대화·그림·영상·소리·3D)
 # ==========================================
 class Job:
     def __init__(self, spec):
@@ -419,14 +427,30 @@ class Job:
 
 
 def borrow_imaging():
-    """Open WebUI에 이미 깔린 Pillow·PyAV를 씀 (둘 다 파이썬 3.12용)"""
+    """Open WebUI에 이미 깔린 Pillow·PyAV·numpy를 씀 (둘 다 파이썬 3.12용)"""
     path = os.path.join(ROOT, 'open-webui', 'venv', 'Lib', 'site-packages')
     if path not in sys.path:
         sys.path.append(path)
 
 
+def jpeg(picture, side, quality):
+    small, out = picture.copy(), io.BytesIO()
+    small.thumbnail((side, side))
+    small.save(out, 'JPEG', quality=quality)
+    return out.getvalue()
+
+
+def add_small(job, picture):
+    """Claude에게 보여 줄 작은 그림 (small.jpg, 90KB 이하)"""
+    for side, quality in ((768, 80), (768, 65), (640, 60), (512, 50)):
+        small = jpeg(picture, side, quality)
+        if len(small) <= 90_000:
+            break
+    job.add_file('small.jpg', small)
+
+
 def previews(job, data, video):
-    """화면용(preview.jpg, 긴 쪽 1024)과 Claude에게 보여 줄 작은 것(small.jpg, 90KB 이하). 영상은 첫 장면"""
+    """화면용(preview.jpg, 긴 쪽 1024)과 Claude에게 보여 줄 작은 것. 영상은 첫 장면"""
     try:
         borrow_imaging()
         from PIL import Image
@@ -437,18 +461,8 @@ def previews(job, data, video):
         else:
             picture = Image.open(io.BytesIO(data))
         picture = picture.convert('RGB')
-
-        def jpeg(side, quality):
-            small, out = picture.copy(), io.BytesIO()
-            small.thumbnail((side, side))
-            small.save(out, 'JPEG', quality=quality)
-            return out.getvalue()
-        job.add_file('preview.jpg', jpeg(1024, 84))
-        for side, quality in ((768, 80), (768, 65), (640, 60), (512, 50)):
-            small = jpeg(side, quality)
-            if len(small) <= 90_000:
-                break
-        job.add_file('small.jpg', small)
+        job.add_file('preview.jpg', jpeg(picture, 1024, 84))
+        add_small(job, picture)
     except Exception:                                      # 미리보기가 없어도 결과는 보내야 함
         log.exception('preview failed')
 
@@ -586,7 +600,7 @@ def make_sound(job, engines, kind, prompt, lyrics, seconds):
     engines.need('comfyui', job)
     # 효과음 모델은 끝을 1~2초 비워 두는 일이 많아 조금 길게 만들고 자름
     flow = build_workflow(kind, text, lyrics=lyrics, seconds=seconds if kind == 'music' else seconds + 2)
-    data, ext = run_workflow(job, engines, flow, '음악을 만드는 중' if kind == 'music' else '효과음을 만드는 중')
+    _, data, ext = run_workflow(job, engines, flow, '음악을 만드는 중' if kind == 'music' else '효과음을 만드는 중')[0]
     job.note('마무리하는 중')
     if kind == 'sfx':
         try:
@@ -608,15 +622,130 @@ def make(job, engines, kind, prompt, shape, pictures):
     size = SHAPES.get(shape) or (SHAPES['landscape'] if kind == 'video' else SHAPES['square'])
     flow = build_workflow({'image': 'klein_t2i', 'edit': 'klein_edit', 'video': 'video'}[kind], english, size, names)
     label = {'image': '그림을 그리는 중', 'edit': '그림을 고치는 중', 'video': '영상을 만드는 중 (몇 분 걸려요)'}[kind]
-    data, ext = run_workflow(job, engines, flow, label)
+    _, data, ext = run_workflow(job, engines, flow, label)[0]
     job.note('마무리하는 중')
     job.add_file(('video' if kind == 'video' else 'image') + ext, data)
     previews(job, data, kind == 'video')
     job.made = {'kind': kind, 'prompt': prompt}
 
 
+def read_glb(data):
+    """GLB → (설명 JSON, 이진 부분)"""
+    size = struct.unpack_from('<I', data, 12)[0]
+    return json.loads(data[20:20 + size]), data[28 + size:]
+
+
+def slim_glb(data):
+    """GLB 안의 PNG 무늬를 JPEG로 바꿔 크기를 줄임 (64MB → 37MB. 모양은 그대로)"""
+    borrow_imaging()
+    from PIL import Image
+    info, body = read_glb(data)
+    pictures = {m['bufferView']: m for m in info.get('images', []) if m.get('mimeType') == 'image/png'}
+    out = bytearray()
+    for i, view in enumerate(info['bufferViews']):
+        start = view.get('byteOffset', 0)
+        part = body[start:start + view['byteLength']]
+        if i in pictures:
+            picture = Image.open(io.BytesIO(part))
+            if picture.mode == 'RGB':                      # 투명한 곳이 있는 무늬는 그대로
+                small = io.BytesIO()
+                picture.save(small, 'JPEG', quality=90)
+                part, pictures[i]['mimeType'] = small.getvalue(), 'image/jpeg'
+        view.update(byteOffset=len(out), byteLength=len(part))
+        out += part + bytes(-len(part) % 4)
+    info['buffers'][0]['byteLength'] = len(out)
+    head = json.dumps(info, separators=(',', ':')).encode()
+    head += b' ' * (-len(head) % 4)
+    return (struct.pack('<4sIII4s', b'glTF', 2, 28 + len(head) + len(out), len(head), b'JSON') + head
+            + struct.pack('<I4s', len(out), b'BIN\0') + bytes(out))
+
+
+def glb_to_stl(data):
+    """3D 프린트용 STL (단위 mm): 가장 긴 쪽을 PRINT_MM로, 위쪽을 Z로 세우고 바닥을 0에 맞춤"""
+    borrow_imaging()
+    import numpy as np
+    info, body = read_glb(data)
+    shape = info['meshes'][0]['primitives'][0]
+
+    def numbers(index):                                    # 점(x, y, z)이나 삼각형의 점 번호를 셋씩
+        a = info['accessors'][index]
+        kind = {5126: np.float32, 5125: np.uint32, 5123: np.uint16}[a['componentType']]
+        start = info['bufferViews'][a['bufferView']].get('byteOffset', 0) + a.get('byteOffset', 0)
+        return np.frombuffer(body, kind, a['count'] * {'SCALAR': 1, 'VEC3': 3}[a['type']], start).reshape(-1, 3)
+    points = numbers(shape['attributes']['POSITION'])[:, [0, 2, 1]] * np.array([1, -1, 1], 'float32')
+    low, high = points.min(0), points.max(0)
+    points = (points - [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, low[2]]) * (PRINT_MM / (high - low).max())
+    corners = points[numbers(shape['indices'])].astype('<f4')
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    rows = np.zeros(len(corners), [('normal', '<f4', 3), ('corners', '<f4', (3, 3)), ('extra', '<u2')])
+    rows['normal'], rows['corners'] = normals, corners
+    return b'local-ai'.ljust(80) + struct.pack('<I', len(rows)) + rows.tobytes()
+
+
+def views_sheet(pictures):
+    """네 방향 그림(앞·왼쪽·뒤·오른쪽)을 2×2 한 장으로. 넷에서 모델이 차지하는 자리만 같은 크기로 남김"""
+    borrow_imaging()
+    from PIL import Image, ImageChops
+    sides = [Image.open(io.BytesIO(p)).convert('RGB') for p in pictures]
+    boxes = [b for b in (ImageChops.difference(p, Image.new('RGB', p.size, VIEW_BACK)).getbbox() for p in sides) if b]
+    if boxes:
+        wide, tall = sides[0].size
+        gap = wide // 25
+        box = (max(0, min(b[0] for b in boxes) - gap), max(0, min(b[1] for b in boxes) - gap),
+               min(wide, max(b[2] for b in boxes) + gap), min(tall, max(b[3] for b in boxes) + gap))
+        sides = [p.crop(box) for p in sides]
+    w, h = sides[0].size
+    sheet = Image.new('RGB', (w * 2 + 6, h * 2 + 6), (216, 220, 227))
+    for i, p in enumerate(sides[:4]):
+        sheet.paste(p, (i % 2 * (w + 6), i // 2 * (h + 6)))
+    return sheet
+
+
+def make_model(job, engines, prompt, detail, pictures):
+    """사진 한 장을 3D 모델로. 사진이 없으면 prompt로 그림을 먼저 그림"""
+    detail = detail if detail in DETAILS else 'fine'
+    if pictures:
+        picture = pictures[0]
+        engines.need('comfyui', job)
+    else:
+        english = in_english(job, engines, prompt)
+        engines.need('comfyui', job)
+        _, picture, _ = run_workflow(job, engines, build_workflow('klein_t2i', english.rstrip(' .') + '.' + MODEL_PICTURE, SHAPES['square']), '먼저 그림을 그리는 중')[0]
+    flow = build_workflow('model', '', pictures=[upload_picture(picture, job, 0)])
+    for node in flow.values():
+        if 'target_resolution' in node['inputs']:
+            node['inputs']['target_resolution'] = DETAILS[detail]
+    made = run_workflow(job, engines, flow, f"3D 모델을 만드는 중 ({'2' if detail == 'fine' else '1'}분쯤 걸려요)")
+    job.note('마무리하는 중')
+    whole, light = (next(data for node, data, _ in made if node == name) for name in ('model', 'light'))
+    job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail}
+
+    def attempt(work):                                     # 다듬지 못해도 만든 모델은 보내야 함
+        try:
+            return work()
+        except Exception:
+            log.exception('model file failed')
+
+    def show():
+        from PIL import Image
+        job.add_file('source.jpg', jpeg(Image.open(io.BytesIO(picture)).convert('RGB'), 1024, 84))
+        sheet = views_sheet([data for node, data, _ in made if node == 'views'])
+        job.add_file('views.jpg', jpeg(sheet, 1280, 84))
+        add_small(job, sheet)
+    slim = attempt(lambda: slim_glb(whole)) or whole
+    job.add_file('model.glb', slim)
+    job.add_file('light.glb', attempt(lambda: slim_glb(light)) or light)
+    stl = attempt(lambda: glb_to_stl(whole))
+    if stl:
+        job.add_file('model.stl', stl)
+        job.made['faces'] = (len(stl) - 84) // 50
+    job.made['size'] = len(slim)
+    attempt(show)
+
+
 def run_workflow(job, engines, flow, label):
-    """ComfyUI에 맡기고 끝날 때까지 기다려 (결과 파일 내용, 확장자)를 돌려줌"""
+    """ComfyUI에 맡기고 끝날 때까지 기다려 결과 파일을 모두 [(만든 노드의 번호, 내용, 확장자)]로 돌려줌"""
     try:
         pid = call(COMFY + '/prompt', {'prompt': flow}, 30)['prompt_id']
     except urllib.error.HTTPError as e:
@@ -640,17 +769,19 @@ def run_workflow(job, engines, flow, label):
             raise Refused('만들다가 오류가 났어요. ' + why.strip().split('\n')[0][:160])
         if status.get('completed'):
             result = got
-    made = [f for out in result['outputs'].values() for v in out.values() if isinstance(v, list)
+    made = [(node, f) for node, out in result['outputs'].items() for v in out.values() if isinstance(v, list)
             for f in v if isinstance(f, dict) and f.get('filename') and f.get('type') == 'output']
     if not made:
         raise Refused('결과 파일이 없어요.')
-    path = os.path.normpath(os.path.join(COMFY_OUTPUT, made[0].get('subfolder') or '', made[0]['filename']))
-    if not path.startswith(COMFY_OUTPUT + os.sep):
-        raise Refused('결과 파일을 찾지 못했어요.')
-    with open(path, 'rb') as f:
-        data = f.read()
-    os.remove(path)                                        # NAS가 보관하므로 PC에는 남기지 않음
-    return data, os.path.splitext(path)[1].lower()
+    got = []
+    for node, item in made:
+        path = os.path.normpath(os.path.join(COMFY_OUTPUT, item.get('subfolder') or '', item['filename']))
+        if not path.startswith(COMFY_OUTPUT + os.sep):
+            raise Refused('결과 파일을 찾지 못했어요.')
+        with open(path, 'rb') as f:
+            got.append((node, f.read(), os.path.splitext(path)[1].lower()))
+        os.remove(path)                                    # NAS가 보관하므로 PC에는 남기지 않음
+    return got
 
 
 def tool(name, description, **props):
@@ -664,7 +795,7 @@ SHAPE_PROP = {'type': 'string', 'enum': list(SHAPES), 'description': 'square unl
 
 
 def chat(job, engines):
-    """Gemma와 대화. 그림·영상·소리를 부탁하면 모델이 도구를 불러 바로 만듦"""
+    """Gemma와 대화. 그림·영상·소리·3D를 부탁하면 모델이 도구를 불러 바로 만듦"""
     spec = job.spec
     messages = spec.get('messages') or []
     attached = [base64.b64decode(p) for p in (messages[-1].get('images') or [])] if messages else []
@@ -676,6 +807,8 @@ def chat(job, engines):
                  tool('make_music', 'Makes a song or instrumental music and plays it to the user.', seconds=SECONDS_PROP,
                       lyrics={'type': 'string', 'description': "Only for a song with singing: short lyrics in the user's language with [Verse 1] and [Chorus] on their own lines"}),
                  tool('make_sound', 'Makes a sound effect or ambient sound (not music, not speech) and plays it to the user.', seconds=SECONDS_PROP)]
+        about = {'from_picture': {'type': 'boolean', 'description': 'true: turn the attached picture, or the last picture shown, into 3D. false: make something new from the prompt'}}
+        tools.append(tool('make_3d_model', 'Makes a 3D model of one object or character, for viewing, games or 3D printing, and shows it to the user.', **(about if attached or last else {})))
         if attached or last:
             tools.append(tool('edit_picture', 'Changes the attached picture, or the last picture shown, and shows the result.'))
     engines.need('ollama', job)
@@ -703,11 +836,15 @@ def chat(job, engines):
         return
     args = wanted.get('arguments') or {}
     prompt = str(args.get('prompt') or '').strip() or messages[-1].get('content', '')
-    kind = {'make_picture': 'image', 'edit_picture': 'edit', 'make_video': 'video', 'make_music': 'music', 'make_sound': 'sfx'}.get(wanted.get('name'))
+    kind = {'make_picture': 'image', 'edit_picture': 'edit', 'make_video': 'video', 'make_music': 'music', 'make_sound': 'sfx', 'make_3d_model': 'model'}.get(wanted.get('name'))
     if kind is None:
         raise Refused('대화 모델이 없는 기능을 불렀어요. 다시 말해 주세요.')
     if kind in SOUNDS:
         make_sound(job, engines, kind, prompt, str(args.get('lyrics') or ''), args.get('seconds'))
+        return
+    if kind == 'model':
+        from_picture = str(args.get('from_picture', bool(attached))).lower() == 'true'
+        make_model(job, engines, prompt, None, (attached or last)[:1] if from_picture else [])
         return
     pictures = {'image': [], 'edit': attached or last, 'video': attached}[kind]
     if kind == 'edit' and not pictures:
@@ -746,7 +883,7 @@ class Jobs:
         return self.current is not None or not self.line.empty()
 
     def add(self, spec):
-        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video', *SOUNDS):
+        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video', 'model', *SOUNDS):
             raise Refused('잘못된 요청이에요.')
         with self.lock:
             if spec['id'] in self.all:                     # 같은 요청을 다시 보냄: 하던 것을 그대로
@@ -770,8 +907,11 @@ class Jobs:
                     lyrics = spec.get('lyrics')
                     make_sound(job, self.engines, spec['kind'], str(spec.get('prompt') or ''), None if lyrics is None else str(lyrics), spec.get('seconds'))
                 else:
-                    pictures = [base64.b64decode(p) for p in spec.get('images') or []]
-                    make(job, self.engines, spec['kind'], str(spec.get('prompt') or ''), spec.get('shape'), pictures)
+                    pictures, prompt = [base64.b64decode(p) for p in spec.get('images') or []], str(spec.get('prompt') or '')
+                    if spec['kind'] == 'model':
+                        make_model(job, self.engines, prompt, spec.get('detail'), pictures)
+                    else:
+                        make(job, self.engines, spec['kind'], prompt, spec.get('shape'), pictures)
                 job.state = 'done'
             except Stop:
                 job.state = 'cancelled'

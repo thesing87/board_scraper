@@ -1,7 +1,9 @@
 """시험용 가짜 PC: pc_agent/agent.py의 진짜 요청 처리(주소·서명·작업 번호 확인)에 가짜 AI를 붙임.
 AI를 켜거나 이 PC의 전원을 건드리지 않음 (전원 명령은 powers에 적기만 함)"""
 import base64
+import json
 import os
+import struct
 import sys
 import tempfile
 import threading
@@ -21,6 +23,36 @@ JPG = base64.b64decode('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQN
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGNoaGjAihgGlwQAnPdgAUVMxPEAAAAASUVORK5CYII=')
 
 SOUND = b'ID3' + b'\0' * 2000
+
+
+def box_glb():
+    """무늬(PNG)가 든 진짜 GLB: 너비 1, 높이 2, 깊이 0.5인 상자 (면 12개)"""
+    points, normals, uvs, corners = [], [], [], []
+    for axis in range(3):
+        for side in (1, -1):
+            start = len(points)
+            for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                p = [0, 0, 0]
+                p[axis], p[(axis + 1) % 3], p[(axis + 2) % 3] = side, u * side, v
+                points.append((p[0] * .5, p[1], p[2] * .25))
+                normals.append([side if i == axis else 0 for i in range(3)])
+                uvs.append(((u + 1) / 2, (v + 1) / 2))
+            corners += [start, start + 1, start + 2, start, start + 2, start + 3]
+    parts = [b''.join(struct.pack(f'<{len(r)}f', *r) for r in rows) for rows in (points, normals, uvs)] + [struct.pack(f'<{len(corners)}I', *corners), PNG]
+    views, body = [], b''
+    for part in parts:
+        views.append({'buffer': 0, 'byteOffset': len(body), 'byteLength': len(part)})
+        body += part + bytes(-len(part) % 4)
+    kinds = (('VEC3', 24, 5126), ('VEC3', 24, 5126), ('VEC2', 24, 5126), ('SCALAR', 36, 5125))
+    info = {'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0}],
+            'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'NORMAL': 1, 'TEXCOORD_0': 2}, 'indices': 3, 'material': 0}]}],
+            'accessors': [{'bufferView': i, 'componentType': c, 'count': n, 'type': t} for i, (t, n, c) in enumerate(kinds)],
+            'materials': [{'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}, 'metallicFactor': 0}}], 'textures': [{'source': 0}],
+            'images': [{'bufferView': 4, 'mimeType': 'image/png'}], 'bufferViews': views, 'buffers': [{'byteLength': len(body)}]}
+    info['accessors'][0].update(min=[-.5, -1, -.25], max=[.5, 1, .25])
+    head = json.dumps(info).encode()
+    head += b' ' * (-len(head) % 4)
+    return struct.pack('<4sIII4s', b'glTF', 2, 28 + len(head) + len(body), len(head), b'JSON') + head + struct.pack('<I4s', len(body), b'BIN\0') + body
 
 
 class FakeEngines:
@@ -59,7 +91,7 @@ class FakePC:
         self.user_active = False
         agent.WORK = os.path.join(tempfile.mkdtemp(), 'work')
         agent.Engines = FakeEngines
-        agent.chat, agent.make, agent.make_sound = self._chat, self._make, self._make_sound
+        agent.chat, agent.make, agent.make_sound, agent.make_model = self._chat, self._make, self._make_sound, self._make_model
         agent.gpu_memory = lambda: {'used': 1400, 'total': 16303}
         agent.someone_active = lambda: self.user_active
         agent.keep_awake = lambda on: None
@@ -109,6 +141,15 @@ class FakePC:
         lyrics = '' if kind == 'sfx' else '[Verse 1]\n눈이 와요' if lyrics is None else lyrics
         job.add_file('sound.mp3', SOUND)
         job.made = {'kind': kind, 'prompt': prompt, **({'lyrics': lyrics} if lyrics else {})}
+
+    def _make_model(self, job, engines, prompt, detail, pictures):
+        self.specs.append(job.spec)
+        engines.need('comfyui', job)
+        job.note('3D 모델을 만드는 중')
+        self._wait(job)
+        job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'faces': 699900, 'size': 37_000_000}
+        for name, data in (('model.glb', box_glb()), ('light.glb', box_glb()), ('model.stl', b'solid'), ('source.jpg', pictures[0] if pictures else JPG), ('views.jpg', JPG), ('small.jpg', JPG)):
+            job.add_file(name, data)
 
     def _make(self, job, engines, kind, prompt, shape, pictures):
         if kind != 'image' or job.spec.get('kind') != 'chat':

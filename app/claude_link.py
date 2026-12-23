@@ -40,6 +40,7 @@ PENDING_SECONDS = 900
 PENDING_MAX = 200
 RETRY_SECONDS = 120           # 갱신 답을 못 받은 Claude가 바로 앞 갱신 키로 다시 물어도 되는 시간
 WAIT_SECONDS = 45             # NAS의 역방향 프록시가 60초에 끊으므로 그 전에 답하고, 덜 됐으면 get_result로 이어서
+PRINT_CM = 10                 # STL의 가장 긴 쪽 (pc_agent/agent.py의 PRINT_MM)
 ID_RE = re.compile(r'[0-9a-f]{32}')
 
 _lock = threading.Lock()
@@ -334,7 +335,7 @@ def unlink(user_id, link_id):
 # ==========================================
 INSTRUCTIONS = (
     "These tools run on the user's own home PC. The PC and its AI are normally off to save power. chat, generate_image, edit_image, "
-    "generate_video, generate_music and generate_sound_effect switch on whatever they need by themselves, so do not call turn_on_pc or start_ai first. Waking the PC can take up to "
+    "generate_video, generate_music, generate_sound_effect and generate_3d_model switch on whatever they need by themselves, so do not call turn_on_pc or start_ai first. Waking the PC can take up to "
     "3 minutes. Each call returns within about 45 seconds: when the result says the job is still running, call get_result with its job_id "
     "until it is done. The AI switches itself off after 30 idle minutes. Every result is also kept on the user's dashboard; give them the link.")
 
@@ -376,6 +377,11 @@ TOOLS = [
           prompt={'type': 'string', 'description': 'What is heard, where and how close, best in English', 'maxLength': localai.MAX_SOUND_TEXT},
           seconds={'type': 'integer', 'description': 'Longest length in seconds. Silence at the end is cut.', 'minimum': localai.SOUNDS['sfx'][0],
                    'maximum': localai.SOUNDS['sfx'][1], 'default': 10}),
+    _tool('generate_3d_model', '3D 모델 만들기', 'Makes a 3D model of one object or character on the home PC (Pixal3D). Give job_id to turn a picture made earlier into 3D, or a '
+          'prompt to draw a picture first and turn that into 3D. Takes 1 to 3 minutes. Returns four views; the user can turn the model and download it (GLB, and STL for '
+          '3D printing) on the dashboard. The shape is a plausible guess, not exact dimensions. To try again, call it with the job_id of the 3D result.',
+          prompt={'type': 'string', 'description': 'What to make, best in English: the subject, pose, materials and colours. Ignored when job_id is given.', 'maxLength': localai.MAX_TEXT}, job_id=_JOB,
+          detail={'type': 'string', 'enum': list(localai.DETAILS), 'default': localai.DETAILS[0], 'description': 'fine takes about 2 minutes, fast about 1'}),
     _tool('get_result', '맡긴 일 결과 보기', 'Waits up to 45 seconds for a job and returns its result, or says that it is still running.', read=True, required=('job_id',), job_id=_JOB),
     _tool('cancel_job', '맡긴 일 취소', 'Cancels a job that is still running.', destructive=True, required=('job_id',), job_id=_JOB),
 ]
@@ -419,8 +425,12 @@ def _result(user, job_id, base):
         return _text(f"{'Music' if got['made']['kind'] == 'music' else 'Sound effect'} ready (job_id {job_id}). The user can play and download it on the dashboard (login needed): {link}"
                      + (f'\n\nLyrics:\n{lyrics}' if lyrics else ''))
     video = got['made']['kind'] == 'video'
-    out = _text(f"{'Video' if video else 'Picture'} ready (job_id {job_id}). "
-                f"{'This is its first frame. ' if video else ''}Full quality on the user's dashboard (login needed): {link}")
+    if got['made']['kind'] == 'model':
+        out = _text(f"3D model ready (job_id {job_id}). The picture shows it from the front, its left side (top row), the back and its right side (bottom row). "
+                    f"The user can turn it and download it as GLB or STL (longest side {PRINT_CM} cm) on the dashboard (login needed): {link}")
+    else:
+        out = _text(f"{'Video' if video else 'Picture'} ready (job_id {job_id}). "
+                    f"{'This is its first frame. ' if video else ''}Full quality on the user's dashboard (login needed): {link}")
     found = localai.file_path(user['id'], job_id, 'small.jpg')
     if found:
         with open(found[0], 'rb') as f:
@@ -429,8 +439,8 @@ def _result(user, job_id, base):
 
 
 def _source_picture(user, job_id):
-    """앞서 만든 그림 (원본이 붙일 수 있는 크기를 넘으면 미리보기)"""
-    for name in ('image.png', 'preview.jpg'):
+    """앞서 만든 그림 (원본이 붙일 수 있는 크기를 넘으면 미리보기). 3D는 그것을 만든 그림"""
+    for name in ('image.png', 'preview.jpg', 'source.jpg'):
         found = localai.file_path(user['id'], job_id, name)
         if found and os.path.getsize(found[0]) <= localai.MAX_PICTURE_BYTES:
             with open(found[0], 'rb') as f:
@@ -454,7 +464,7 @@ def _status_text():
 
 
 def _call(user, name, args, base):
-    ask = lambda mode, **k: _result(user, localai.ask(user['id'], mode, args['prompt'], source='claude', alone=True, **k)['message_id'], base)
+    ask = lambda mode, **k: _result(user, localai.ask(user['id'], mode, args.get('prompt', ''), source='claude', alone=True, **k)['message_id'], base)
     if name == 'get_status':
         return _text(_status_text())
     if name in ('turn_on_pc', 'start_ai'):
@@ -485,6 +495,8 @@ def _call(user, name, args, base):
         return ask('music', lyrics=args.get('lyrics'), seconds=args.get('seconds'))
     if name == 'generate_sound_effect':
         return ask('sfx', seconds=args.get('seconds'))
+    if name == 'generate_3d_model':
+        return ask('model', pictures=[_source_picture(user, args['job_id'])] if 'job_id' in args else [], detail=args.get('detail'))
     if name == 'cancel_job':
         localai.cancel(user['id'], args['job_id'])
         return _text('Cancelled.')

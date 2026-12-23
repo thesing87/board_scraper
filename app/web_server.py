@@ -206,10 +206,11 @@ STATIC_FILES = {
     '/charger/': ('charger.html', 'text/html; charset=utf-8'),
     '/charger.js': ('charger.js', 'application/javascript; charset=utf-8'),
     '/charger.css': ('charger.css', 'text/css; charset=utf-8'),
-    # 로컬 AI (관리자만, localai.py): 집 PC 전원, 대화·그림·영상·소리
+    # 로컬 AI (관리자만, localai.py): 집 PC 전원, 대화·그림·영상·소리·3D (돌려 보는 화면 ai-model.js는 three.js를 씀: /vendor/three/)
     '/ai/': ('ai.html', 'text/html; charset=utf-8'),
     '/ai.js': ('ai.js', 'application/javascript; charset=utf-8'),
     '/ai-power.js': ('ai-power.js', 'application/javascript; charset=utf-8'),
+    '/ai-model.js': ('ai-model.js', 'application/javascript; charset=utf-8'),
     '/ai.css': ('ai.css', 'text/css; charset=utf-8'),
     # 수집 통계
     '/stats/': ('stats.html', 'text/html; charset=utf-8'),
@@ -1088,7 +1089,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         extra = {'Content-Security-Policy': CONTENT_SECURITY_POLICY} if filename.endswith('.html') else None
         self._send_body(200, content, content_type, extra, cache_control=REVALIDATE, etag=etag, gzipped=gzipped)
 
-    # 그대로 가져다 쓰는 라이브러리 (app/static/vendor/, 지금은 3D 인테리어의 three.js만). 주소의 폴더·파일 이름 글자를 좁혀 밖으로 못 나가게
+    # 그대로 가져다 쓰는 라이브러리 (app/static/vendor/, 지금은 3D 인테리어와 로컬 AI의 three.js만). 주소의 폴더·파일 이름 글자를 좁혀 밖으로 못 나가게
     VENDOR_RE = re.compile(r'/vendor/three/(?:[A-Za-z0-9_-]+/){0,3}[A-Za-z0-9_.-]+\.js')
 
     def _serve_vendor(self, pure_path):
@@ -3089,7 +3090,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, system_status.snapshot())
 
     # ==========================================
-    # 로컬 AI (/ai/, localai.py): 관리자만. 집 PC 전원, 대화·그림·영상·소리 맡기기
+    # 로컬 AI (/ai/, localai.py): 관리자만. 집 PC 전원, 대화·그림·영상·소리·3D 맡기기
     # ==========================================
     def _ai_user(self):
         """관리자로 로그인한 사람 (_board_viewer), 아니면 응답을 보낸 뒤 None"""
@@ -3101,7 +3102,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_ai(self):
         """{action: status | power_on {ai} | ai_off | power_off {mode} | threads | thread {id} | locate {id} | delete {id}
-        | send {mode, text, thread_id, pictures, docs, shape, lyrics, seconds} | cancel {id} | links | unlink {id}}"""
+        | send {mode, text, thread_id, pictures, docs, shape, lyrics, seconds, detail} | cancel {id} | links | unlink {id}}"""
         viewer = self._ai_user()
         if not viewer:
             return
@@ -3133,7 +3134,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif action == 'send':
                 thread_id = b.get('thread_id')
                 out.update(localai.ask(me, b.get('mode'), b.get('text'), thread_id if type(thread_id) is int else None,
-                                       b.get('pictures') or [], b.get('shape'), lyrics=b.get('lyrics'), seconds=b.get('seconds'), docs=b.get('docs') or []))
+                                       b.get('pictures') or [], b.get('shape'), lyrics=b.get('lyrics'), seconds=b.get('seconds'), docs=b.get('docs') or [], detail=b.get('detail')))
             elif action == 'cancel':
                 localai.cancel(me, target)
             elif action == 'links':
@@ -3174,7 +3175,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(400, False, f'❌ {e}')
 
     def _send_ai_file(self, pure_path):
-        """만든 그림·영상·소리와 붙인 사진·문서: /api/ai/file/{메시지 id}/{이름}. 자기 대화의 것만"""
+        """만든 그림·영상·소리·3D와 붙인 사진·문서: /api/ai/file/{메시지 id}/{이름}. 자기 대화의 것만"""
         viewer = self._ai_user()
         if not viewer:
             return

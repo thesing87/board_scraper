@@ -13,8 +13,9 @@ os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_
 import localai, storage, web_server
 import fake_pc
 from fake_pc import FakePC, KEY
-from selenium.webdriver import Chrome
+from selenium.webdriver import ActionChains, Chrome
 from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.keys import Keys
 
 # 로컬 AI: 대시보드 카드(관리자만), /ai/ 화면의 전원·대화·그림·사진·지난 대화, Claude 허락 화면. AI와 PC는 가짜 (fake_pc.py)
 storage.init_db()
@@ -159,6 +160,51 @@ try:
     until("document.querySelectorAll('.msg-made audio').length === 4")
     assert (pc.specs[-1]['kind'], pc.specs[-1]['seconds']) == ('sfx', 5)
     shot('sound')
+    # 3D: 말로 만들면 네 방향 그림이 먼저 보이고, 누르면 창에서 돌려 봄 (무늬까지 진짜로 그려지는지 화면의 색으로 확인)
+    js("document.querySelector('[data-mode=model]').click()")
+    assert js("return !document.getElementById('detail-box').hidden && document.getElementById('shape-box').hidden && document.getElementById('sound-box').hidden && !document.getElementById('attach').hidden")
+    say(' ')
+    assert '사진을 붙여' in until("document.getElementById('error').textContent")
+    say('거북이 탐험가')
+    until("document.querySelector('.model-views img')?.naturalWidth > 0 && document.querySelector('.model-from img')?.naturalWidth > 0")
+    assert (pc.specs[-1]['kind'], pc.specs[-1]['detail'], pc.specs[-1]['images'], pc.specs[-1]['prompt']) == ('model', 'fine', [], '거북이 탐험가')
+    assert js("return [...document.querySelectorAll('.model-views i')].map(i => i.textContent)") == ['앞', '왼쪽', '뒤', '오른쪽']
+    assert js("return [...document.querySelectorAll('.msg-acts a[download*=glb], .msg-acts a[download*=stl]')].map(a => a.getAttribute('href').split('/').at(-1))") == ['model.glb', 'model.stl']
+    assert js("const at=[...document.querySelectorAll('.model-views i')].map(i => [i.offsetLeft > 0, i.offsetTop > 0].join()); return at.join(' ')") == 'false,false true,false false,true true,true'
+    js("document.querySelector('.model-views').click()")
+    until("document.getElementById('model').open && document.querySelector('#model-stage canvas') && !document.querySelector('[data-look=shape]').disabled", 20)
+    assert '약 70만 면' in js("return document.getElementById('model-info').textContent") and '돌리고' in js("return document.getElementById('model-tip').textContent")
+    stage = d.find_element('id', 'model-stage')
+    front = stage.screenshot_as_base64
+    ActionChains(d).move_to_element(stage).click_and_hold().move_by_offset(160, 0).release().perform(); time.sleep(.3)
+    turned = stage.screenshot_as_base64
+    assert turned != front and js("return document.getElementById('model-tip').textContent") == ''
+    js("document.querySelector('[data-look=shape]').click()"); time.sleep(.2)
+    assert stage.screenshot_as_base64 != turned
+    shot('model-open')
+    js("document.getElementById('model-close').click()")
+    until("!document.getElementById('model').open && !document.querySelector('#model-stage canvas')")
+    # 다시 열기, Esc로 닫기, 창에서 다시 만들기: 같은 그림으로 새 작업
+    js("document.querySelector('[data-turn]').click()")
+    until("document.querySelector('#model-stage canvas')")
+    d.switch_to.active_element.send_keys(Keys.ESCAPE)
+    until("!document.getElementById('model').open && !document.querySelector('#model-stage canvas')")
+    js("document.querySelector('[data-turn]').click()")
+    until("document.querySelector('#model-stage canvas')")
+    js("document.querySelector('#model-acts [data-again]').click()")
+    until("document.querySelectorAll('.model-views').length === 2 && !document.querySelector('[data-cancel]')")
+    assert not js("return document.getElementById('model').open") and base64.b64decode(pc.specs[-1]['images'][0]) == fake_pc.JPG and pc.specs[-1]['prompt'] == ''
+    # 전에 만든 그림에서: 적던 글은 남겨 두고 사진만 보냄. 사진은 한 장만
+    js("const t=document.getElementById('text'); t.value='적던 글'; document.querySelector('[data-reuse=model]').click()")
+    until("document.querySelectorAll('.ai-photo').length === 1 && !document.getElementById('text-note').hidden && document.getElementById('text').hidden")
+    assert js("return document.activeElement.id") == 'send'
+    js("document.querySelector('[data-detail=fast]').click()")
+    shot('model-photo')
+    js("document.getElementById('form').requestSubmit()")
+    until("document.querySelectorAll('.model-views').length === 3 && !document.querySelector('[data-cancel]')")
+    assert (pc.specs[-1]['detail'], pc.specs[-1]['prompt'], len(pc.specs[-1]['images'])) == ('fast', '', 1)
+    assert js("return !document.getElementById('text').hidden && document.getElementById('text').value") == '적던 글'
+    js("document.getElementById('text').value = ''; document.querySelector('[data-mode=sound]').click()")
     # 소리를 고른 채 앞의 그림을 고치기: 그림으로 바뀌고 사진이 붙음
     js("document.querySelector('[data-reuse=image]').click()")
     until("document.querySelectorAll('.ai-photo').length === 1")
@@ -267,6 +313,18 @@ try:
     js("document.querySelector('[data-mode=sound]').click()")
     assert js("return document.documentElement.scrollWidth <= innerWidth")
     shot('phone-sound')
+    js("document.querySelector('[data-mode=model]').click()")
+    assert js("return document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ai-modes').offsetHeight < 40")
+    say('거북이 탐험가')
+    until("document.querySelector('.model-views img')?.naturalWidth > 0")
+    js("document.querySelector('.model-views').scrollIntoView({block: 'center'})"); time.sleep(.3)
+    assert js("return document.documentElement.scrollWidth <= innerWidth")
+    shot('phone-model')
+    js("document.querySelector('[data-turn]').click()")
+    until("document.querySelector('#model-stage canvas') && !document.querySelector('[data-look=shape]').disabled", 20)
+    assert js("const r=document.getElementById('model').getBoundingClientRect(), s=document.getElementById('model-stage').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && s.height > 300")
+    time.sleep(.3); shot('phone-model-open')
+    js("document.getElementById('model-close').click()")
     js("document.getElementById('claude-btn').click()")
     until("document.getElementById('claude-url').textContent.endsWith('/mcp') && document.querySelector('#links .ai-none')")
     assert js("return document.documentElement.scrollWidth <= innerWidth")
@@ -311,6 +369,6 @@ try:
     errors = [e['message'] for e in d.get_log('browser') if e['level'] == 'SEVERE' and '403' not in e['message'] and 'favicon' not in e['message']
               and '/api/ai/upload - Failed to load resource: the server responded with a status of 400' not in e['message']]      # 일부러 붙인 zip
     assert not errors, errors
-    print('로컬 AI 화면: 카드·전원·대화·그림·영상·지난 대화·Claude 허락 모두 통과')
+    print('로컬 AI 화면: 카드·전원·대화·그림·영상·소리·3D·지난 대화·Claude 허락 모두 통과')
 finally:
     d.quit()
