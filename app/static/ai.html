@@ -78,15 +78,24 @@
             </div>
             <button type="button" class="ai-words-btn" id="words-btn" aria-expanded="false" aria-controls="words" hidden>가사 직접 쓰기</button>
             <textarea class="ai-words" id="words" rows="5" maxlength="3000" aria-label="가사" placeholder="부를 가사를 줄을 나눠 적어 주세요" hidden></textarea>
+            <div class="ai-files" id="docs" aria-live="polite" hidden></div>
             <div class="ai-photos" id="photos" hidden></div>
             <div class="ai-line">
-                <label class="ai-attach" id="attach" title="사진 붙이기"><input type="file" id="file" accept="image/*" multiple aria-label="사진 붙이기">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"></rect><circle cx="8.5" cy="10" r="1.5"></circle><path d="M4 17l5-4.5 3.5 3 3-2.5L20 17"></path></svg></label>
+                <label class="ai-attach" id="attach" title="파일 붙이기"><input type="file" id="file" multiple aria-label="파일 붙이기">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"></path></svg></label>
                 <textarea id="text" rows="1" maxlength="8000" aria-label="할 말" placeholder="로컬 AI에게 말하기"></textarea>
                 <button type="submit" class="ai-send" id="send" aria-label="보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"></path></svg></button>
             </div>
             <p class="ai-error" id="error" role="alert"></p>
         </form>
     </main>
+
+    <!-- 붙인 문서 열기: AI가 읽는 글 그대로 -->
+    <dialog class="ai-doc" id="doc" aria-labelledby="doc-name">
+        <div class="ai-doc-top"><i class="file-kind" id="doc-kind" aria-hidden="true"></i>
+            <span class="file-name"><b id="doc-name"></b><small id="doc-info"></small></span>
+            <a class="ai-act" id="doc-save" download>받기</a><button type="button" class="ai-act" id="doc-close" autofocus>닫기</button></div>
+        <div class="ai-doc-body" id="doc-body" tabindex="0"></div>
+    </dialog>
 </body>
 </html>

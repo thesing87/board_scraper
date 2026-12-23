@@ -4,13 +4,14 @@
 const $ = id => document.getElementById(id);
 const { request, esc } = window.aiPower;
 const MAX_PHOTOS = 3, PHOTO_SIDE = 1536;
+const MAX_DOCS = 3, MAX_DOC_MB = 20;      // localai.py와 같게
 const HINTS = { chat: '로컬 AI에게 말하기', image: '어떤 그림을 만들까요?', video: '어떤 영상을 만들까요? (몇 분 걸려요)' };
 const SOUNDS = {      // 소리 종류: 서버의 mode, 고를 수 있는 길이(초, localai.py의 SOUNDS 안), 처음 길이
     song: { mode: 'music', hint: '어떤 노래를 만들까요? 가사는 알아서 써요', lengths: [30, 60, 120, 180, 240], usual: 60 },
     tune: { mode: 'music', hint: '어떤 연주곡을 만들까요?', lengths: [30, 60, 120, 180, 240], usual: 60 },
     sfx: { mode: 'sfx', hint: '어떤 소리를 만들까요? 예: 빗소리', lengths: [3, 5, 10, 30, 60], usual: 10 },
 };
-let status = { paired: true, pc: 'off' }, current = null, mode = 'chat', sound = 'song', ownWords = false, photos = [], sending = false;
+let status = { paired: true, pc: 'off' }, current = null, mode = 'chat', sound = 'song', ownWords = false, photos = [], docs = [], sending = false;
 let statusTimer = null, talkTimer = null, ticket = 0;
 const shown = new Map();     // 화면에 있는 말 {id: {el, key}} (바뀐 것만 다시 그림: 보던 영상이 끊기지 않게)
 
@@ -55,10 +56,20 @@ function pretty(text) {
         : part.replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
             .replace(/^#{1,4} (.+)$/gm, '<b>$1</b>').replace(/^(\s*)[*-] /gm, '$1• ')).join('');
 }
+// 붙인 문서: 종류 딱지, 크기, AI가 어디까지 읽는지
+const KINDS = { pdf: 'pdf', docx: 'doc', hwp: 'doc', hwpx: 'doc', xlsx: 'xls', xlsm: 'xls', xls: 'xls', csv: 'xls', tsv: 'xls', pptx: 'ppt' };
+const kindHtml = d => `<i class="file-kind is-${KINDS[d.ext] || 'txt'}" aria-hidden="true">${esc(d.ext.slice(0, 4).toUpperCase())}</i>`;
+const sizeText = n => n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024)).toLocaleString()}KB` : `${(n / 1024 / 1024).toFixed(1)}MB`;
+const countText = d => !d.count ? '' : d.unit === '시트' ? `시트 ${d.count}개` : `${d.count}${d.unit}`;
+const readText = d => d.read.all ? '' : d.read.upto && d.count ? `앞 ${d.read.upto}${d.unit}까지만 읽음` : `앞 ${d.read.percent}%만 읽음`;
+const docInfo = d => [countText(d), sizeText(d.size), readText(d)].filter(Boolean).join(' · ');
+const docHtml = (d, attr) => `<button type="button" class="file-card" ${attr} aria-label="${esc(d.name)} 열기">${kindHtml(d)}<span class="file-name"><b>${esc(d.name)}</b><small>${docInfo(d)}</small></span></button>`;
+
 function messageHtml(m) {
     if (m.role === 'user') {
         const pics = m.files.map(f => `<img src="${fileUrl(m, f)}" alt="붙인 사진" loading="lazy">`).join('');
-        return (pics ? `<div class="msg-pics">${pics}</div>` : '') + esc(m.text);
+        const papers = m.docs.map(d => docHtml(d, `data-doc="${d.file}"`)).join('');
+        return (papers ? `<div class="ai-files">${papers}</div>` : '') + (pics ? `<div class="msg-pics">${pics}</div>` : '') + esc(m.text);
     }
     let html = m.text ? `<div class="msg-text">${pretty(m.text)}</div>` : '';
     if (m.state === 'waiting') html += `<div class="msg-step"><span>${esc(m.step || '기다리는 중')}</span><button type="button" class="ai-act" data-cancel>취소</button></div>`;
@@ -87,7 +98,7 @@ function renderTalk() {
     const stick = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
     if (!list.length) {
         shown.clear();
-        talk.innerHTML = '<div class="ai-hello"><b>무엇을 할까요?</b>PC와 AI가 꺼져 있으면 알아서 켜고 시작해요.<br>대화에서 “눈 오는 한옥 마을 그려 줘”라고 말해도 돼요.</div>';
+        talk.innerHTML = '<div class="ai-hello"><b>무엇을 할까요?</b>PC와 AI가 꺼져 있으면 알아서 켜고 시작해요.<br>대화에서 “눈 오는 한옥 마을 그려 줘”라고 말하거나<br>PDF·한글·엑셀 같은 문서를 붙이고 물어봐도 돼요.</div>';
         return;
     }
     if (!shown.size) talk.innerHTML = '';
@@ -142,6 +153,15 @@ $('talk').addEventListener('click', async e => {
         e.target.closest('[data-cancel]').disabled = true;
         request({ action: 'cancel', id: m.id }).catch(fail);
     }
+    const paper = e.target.closest('[data-doc]');
+    if (paper) {
+        const d = m.docs.find(x => x.file === paper.dataset.doc);
+        try {
+            const res = await fetch(fileUrl(m, d.file + '.txt'), { credentials: 'same-origin' });
+            if (!res.ok) throw new Error('문서를 불러오지 못했어요.');
+            openDoc(d, await res.text(), fileUrl(m, d.file + '.bin'));
+        } catch (err) { fail(err); }
+    }
     const reuse = e.target.closest('[data-reuse]');
     if (reuse) {
         try {
@@ -174,6 +194,13 @@ function showComposer() {
     $('words').hidden = $('words-btn').hidden || !ownWords;
     $('words-btn').textContent = ownWords ? '가사 알아서 쓰기' : '가사 직접 쓰기';
     $('words-btn').setAttribute('aria-expanded', String(ownWords));
+    // 문서는 대화에만 (다른 것을 골라도 버리지 않고 두었다가 대화로 돌아오면 다시 보임).
+    // 대화에서는 고를 수 있는 종류를 정해 두지 않음: 한글 문서는 휴대폰이 모르는 종류라 회색으로 막힘
+    $('file').accept = mode === 'chat' ? '' : 'image/*';
+    $('attach').title = $('file').ariaLabel = mode === 'chat' ? '파일 붙이기' : '사진 붙이기';
+    $('docs').hidden = mode !== 'chat' || !docs.length;
+    $('docs').innerHTML = docs.map((d, i) => `<span class="file-chip">${d.id ? docHtml(d, `data-show="${i}"`)
+        : `<span class="file-card is-busy">${kindHtml(d)}<span class="file-name"><b>${esc(d.name)}</b><small>읽는 중</small></span></span>`}<button type="button" class="file-drop" data-undoc="${i}" aria-label="${esc(d.name)} 빼기">×</button></span>`).join('');
     $('photos').hidden = !photos.length;
     $('photos').innerHTML = photos.map((p, i) => `<span class="ai-photo"><img src="${p}" alt="붙인 사진 ${i + 1}"><button type="button" data-drop="${i}" aria-label="사진 ${i + 1} 빼기">×</button></span>`).join('');
 }
@@ -207,15 +234,83 @@ async function addPhoto(blob) {
     photos.push(canvas.toDataURL('image/jpeg', 0.86));
     showComposer();
 }
-async function addPhotos(files) {
-    fail();
-    try { for (const f of files) await addPhoto(f); } catch (e) { fail(e); }
+// 문서는 고르자마자 올려 글자를 꺼냄: 읽지 못하는 문서면 보내기 전에 알려 줌
+async function addDoc(file) {
+    if (docs.length >= MAX_DOCS) throw new Error(`문서는 ${MAX_DOCS}개까지 붙일 수 있어요.`);
+    if (file.size > MAX_DOC_MB * 1024 * 1024) throw new Error(`문서는 한 개에 ${MAX_DOC_MB}MB까지 붙일 수 있어요.`);
+    const doc = { name: file.name, ext: (/\.([^.]+)$/.exec(file.name) || ['', ''])[1].toLowerCase() };
+    docs.push(doc);
+    showComposer();
+    try {
+        const res = await fetch('/api/ai/upload', { method: 'POST', credentials: 'same-origin', headers: { 'X-Name': encodeURIComponent(file.name), 'Content-Type': 'application/octet-stream' }, body: file });
+        const got = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error((got.message || '문서를 올리지 못했어요.').replace(/^❌\s*/, ''));
+        Object.assign(doc, got.doc);
+    } catch (e) {
+        docs = docs.filter(d => d !== doc);
+        throw e instanceof TypeError ? new Error('문서를 올리지 못했어요. 인터넷 연결을 확인해 주세요.') : e;
+    } finally { showComposer(); }
 }
-$('file').addEventListener('change', async e => { await addPhotos([...e.target.files]); e.target.value = ''; });
+const isPhoto = f => f.type.startsWith('image/') && f.type !== 'image/svg+xml';
+async function addFiles(files) {
+    fail();
+    try {
+        for (const f of files) {
+            if (isPhoto(f)) await addPhoto(f);
+            else if (mode === 'chat') await addDoc(f);
+            else throw new Error('문서는 대화에만 붙일 수 있어요.');
+        }
+    } catch (e) { fail(e); }
+}
+$('file').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; addFiles(files); });
 $('text').addEventListener('paste', e => {
-    const files = [...(e.clipboardData ? e.clipboardData.files : [])].filter(f => f.type.startsWith('image/'));
-    if (files.length) { e.preventDefault(); addPhotos(files); }
+    // 워드·엑셀에서 복사한 글에는 그 모습의 그림도 함께 들어 있음: 글이 있으면 글로 붙임
+    const files = [...(e.clipboardData ? e.clipboardData.files : [])];
+    if (files.length && !e.clipboardData.getData('text/plain')) { e.preventDefault(); addFiles(files); }
 });
+$('docs').addEventListener('click', e => {
+    const drop = e.target.closest('[data-undoc]'), show = e.target.closest('[data-show]');
+    if (drop) { docs.splice(Number(drop.dataset.undoc), 1); showComposer(); }
+    if (show) { const d = docs[Number(show.dataset.show)]; openDoc(d, d.text); }
+});
+
+// 문서 열기: 꺼낸 글. '[3쪽]'·'[시트: 이름]' 줄은 작은 제목으로, 탭이 있는 줄은 표로
+function openDoc(d, text, url) {
+    $('doc-kind').outerHTML = kindHtml(d).replace('<i ', '<i id="doc-kind" ');
+    $('doc-name').textContent = d.name;
+    $('doc-info').textContent = ['AI가 읽는 글', countText(d), readText(d)].filter(Boolean).join(' · ');
+    $('doc-save').hidden = !url;
+    if (url) { $('doc-save').href = url; $('doc-save').download = d.name; }
+    const body = $('doc-body'), rows = [];
+    body.textContent = '';
+    const add = (tag, value) => { const el = document.createElement(tag); el.textContent = value; body.appendChild(el); return el; };
+    const flush = () => {
+        if (!rows.length) return;
+        const table = add('div', '');
+        table.className = 'ai-doc-table';
+        table.appendChild(document.createElement('table')).append(...rows.splice(0).map(line => {
+            const tr = document.createElement('tr');
+            tr.append(...line.split('\t').map(cell => { const td = document.createElement('td'); td.textContent = cell; return td; }));
+            return tr;
+        }));
+    };
+    let words = [];
+    const speak = () => { const said = words.join('\n').replace(/^\n+|\n+$/g, ''); if (said) add('p', said); words = []; };
+    text.split('\n').forEach(line => {
+        const mark = /^\[(\d+(?:쪽|장)|시트: .*)\]$/.exec(line);
+        if (mark || !line.includes('\t')) flush();
+        if (mark) { speak(); add('h3', mark[1].replace(/^시트: /, '')); }
+        else if (line.includes('\t')) { speak(); rows.push(line); }
+        else words.push(line);
+    });
+    flush();
+    speak();
+    if (d.cut) add('h3', '문서가 아주 길어 여기까지만 보관했어요');
+    $('doc').showModal();
+    body.scrollTop = 0;
+}
+$('doc-close').addEventListener('click', () => $('doc').close());
+$('doc').addEventListener('click', e => { if (e.target === $('doc')) $('doc').close(); });      // 바깥을 누름
 function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
 $('text').addEventListener('input', grow);
 // 넓은 화면(키보드)에서는 Enter로 보내고 Shift+Enter로 줄바꿈. 한글 조합 중 Enter는 보내지 않음
@@ -228,15 +323,18 @@ $('form').addEventListener('submit', async e => {
     if (sending) return;
     if (!text) { fail(new Error('할 말을 적어 주세요.')); $('text').focus(); return; }
     const isSong = mode === 'sound' && sound === 'song', words = isSong && ownWords ? $('words').value.trim() : null;
+    if (mode === 'chat' && docs.some(d => !d.id)) { fail(new Error('문서를 아직 읽는 중이에요. 잠시 뒤에 보내 주세요.')); return; }
     if (words === '') { fail(new Error('가사를 적어 주세요.')); $('words').focus(); return; }
     const making = mode === 'sound' ? { mode: SOUNDS[sound].mode, seconds: Number($('seconds').value), lyrics: sound === 'tune' ? '' : words } : { mode };
     sending = $('send').disabled = true;
     fail();
     try {
         const got = await request({ action: 'send', ...making, text, thread_id: current ? current.id : null, pictures: photos.map(p => p.split(',')[1]),
+                                    docs: mode === 'chat' ? docs.map(d => d.id) : [],
                                     shape: mode === 'chat' || mode === 'sound' ? null : $('shape').value });
         $('text').value = $('words').value = '';
         photos = [];
+        if (mode === 'chat') docs = [];
         grow();
         showComposer();
         await openThread(got.thread_id);
@@ -263,7 +361,7 @@ $('list').addEventListener('click', async e => {
     const open = e.target.closest('[data-open]'), del = e.target.closest('[data-del]');
     fail();
     if (open) { toggle('list-btn', 'list'); openThread(Number(open.dataset.open)); }
-    if (del && window.confirm('이 대화와 만든 그림·영상·소리를 지울까요? 되돌릴 수 없어요.')) {
+    if (del && window.confirm('이 대화와 만든 그림·영상·소리, 붙인 문서를 지울까요? 되돌릴 수 없어요.')) {
         try {
             await request({ action: 'delete', id: Number(del.dataset.del) });
             if (current && current.id === Number(del.dataset.del)) newThread();

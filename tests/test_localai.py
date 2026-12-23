@@ -88,8 +88,8 @@ until(lambda: not pc.agent.jobs.all)                                   # 끝난 
 drew = localai.ask(ME, 'chat', '눈 오는 마을 그려 줘', first['thread_id'])
 m = done(drew)
 assert m['made'] == {'kind': 'image', 'prompt': 'a snowy village'} and m['files'] == ['image.png', 'preview.jpg', 'small.jpg'], m
-path, kind = localai.file_path(ME, m['id'], 'image.png')
-assert kind == 'image/png' and open(path, 'rb').read() == PNG
+path, kind, name = localai.file_path(ME, m['id'], 'image.png')
+assert kind == 'image/png' and name is None and open(path, 'rb').read() == PNG
 assert localai.file_path(OTHER, m['id'], 'image.png') is None and localai.file_path(ME, m['id'], '../x.png') is None
 assert localai.file_path(ME, m['id'], 'localai.json') is None
 done(localai.ask(ME, 'chat', '고마워', first['thread_id']))
@@ -131,6 +131,59 @@ refused(lambda: localai.ask(ME, 'sfx', 'x', lyrics='라'), '가사는')
 refused(lambda: localai.ask(ME, 'sfx', 'x' * 1001), '소리 설명은')
 for kind, (low, high) in localai.SOUNDS.items():
     assert agent.SOUNDS[kind][:2] == (low, high)
+
+# ---- 문서: 올리면 글자를 꺼내 두고, 대화에 붙이면 함께 보내고, 이어 묻는 말에도 다시 넣음. 긴 것은 앞부분만 (어디까지인지 남김)
+def stage(name, data, user=None):
+    def save(path):
+        with open(path, 'wb') as f:
+            f.write(data)
+    return localai.stage(user or ME, name, len(data), save)
+
+
+paper = stage(' ../계약 "서".txt ', '제5조 두 달 전에 알린다.'.encode())
+assert (paper['name'], paper['ext'], paper['read'], paper['text']) == ('계약 서.txt', 'txt', {'all': True}, '제5조 두 달 전에 알린다.'), paper
+refused(lambda: localai.ask(OTHER, 'chat', 'x', docs=[paper['id']]), '찾지 못했어요')
+refused(lambda: localai.ask(ME, 'image', 'x', docs=[paper['id']]), '대화에만')
+refused(lambda: localai.ask(ME, 'chat', 'x', docs=['../..']), '찾지 못했어요')
+refused(lambda: localai.ask(ME, 'chat', 'x', docs=[paper['id']] * 4), '3개')
+asked = localai.ask(ME, 'chat', '언제 알려?', docs=[paper['id'], paper['id']])
+done(asked)
+sent = pc.specs[-1]
+assert sent['docs'] is True and sent['messages'][-1]['content'].startswith('=== Attached file: 계약 서.txt ===\n제5조') and sent['messages'][-1]['content'].endswith('언제 알려?')
+mine = localai.thread(ME, asked['thread_id'])['messages'][0]
+assert mine['text'] == '언제 알려?' and mine['files'] == [] and [d['file'] for d in mine['docs']] == ['doc-1'], mine
+path, kind, name = localai.file_path(ME, mine['id'], 'doc-1.bin')
+assert (kind, name) == ('application/octet-stream', '계약 서.txt') and open(path, encoding='utf-8').read() == paper['text']
+assert localai.file_path(ME, mine['id'], 'doc-1.txt')[1:] == ('text/plain; charset=utf-8', None)
+assert localai.file_path(OTHER, mine['id'], 'doc-1.txt') is None and localai.file_path(ME, mine['id'], 'doc-2.txt') is None
+assert not os.path.exists(localai._staged(paper['id']))
+refused(lambda: localai.ask(ME, 'chat', 'x', docs=[paper['id']]), '찾지 못했어요')                # 이미 보낸 것
+done(localai.ask(ME, 'chat', '고마워', asked['thread_id']))
+sent = pc.specs[-1]
+assert sent['docs'] is True and '제5조' in sent['messages'][0]['content'] and sent['messages'][-1]['content'] == '고마워'
+long = stage('긴 글.txt', '\n'.join(f'[{i}쪽]\n' + '가나다 라마바 ' * 100 for i in range(1, 201)).encode())
+assert not long['read']['all'] and 20 < long['read']['upto'] < 200, long['read']
+short = stage('짧은 글.txt', '짧다'.encode())
+both = localai.ask(ME, 'chat', '견줘 줘', asked['thread_id'], docs=[long['id'], short['id']])
+done(both)
+sent = pc.specs[-1]['messages']
+read = [d['read'] for d in localai.thread(ME, both['thread_id'])['messages'][-2]['docs']]
+assert read[1] == {'all': True} and '짧다' in sent[-1]['content'] and f"only up to page {read[0]['upto']} of" not in sent[-1]['content']      # 글 파일은 쪽수를 모름
+assert f"only the first {read[0]['percent']}%" in sent[-1]['content'] and localai.tokens(sent[-1]['content']) < localai.DOC_TOKENS + 300
+assert sent[0]['content'].startswith('[Attached earlier: 계약 서.txt]')                          # 자리가 모자라면 앞선 문서는 이름만
+done(localai.ask(ME, 'chat', '새 얘기'))
+assert pc.specs[-1]['docs'] is False
+for name, data, why in (('a.exe', b'x', '붙일 수 없는'), ('b.pdf', b'x', '깨져'), ('c.txt', b'', '빈 파일')):
+    refused(lambda: stage(name, data), why)
+refused(lambda: localai.stage(ME, 'a.txt', localai.MAX_DOC_BYTES + 1, None), '20MB')
+left = stage('안 보냄.txt', b'abc')
+localai.clean_staged()
+assert os.path.exists(localai._staged(left['id'])) and sum(n.startswith('up-') for n in os.listdir(localai.FILES_DIR)) == 1      # 읽지 못한 것은 바로 지움
+localai.clean_staged(-1)
+assert not os.path.exists(localai._staged(left['id']))
+folder = localai._folder(mine['id'])
+localai.delete_thread(ME, asked['thread_id'])
+assert not os.path.exists(folder)
 
 # ---- 그림 모델은 한국어 지시를 몰라 PC가 영어로 옮김. 영어와 따옴표 안 한글은 그대로, 옮기지 못하면 원래 글로
 class QuietJob:

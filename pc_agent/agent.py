@@ -32,7 +32,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 
-VERSION = 1
+VERSION = 2
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\LocalAI
 SCRIPTS = os.path.join(ROOT, 'scripts')
@@ -46,6 +46,7 @@ OLLAMA, COMFY, WEBUI = 'http://127.0.0.1:11434', 'http://127.0.0.1:8188', 'http:
 
 MODEL = 'gemma4:12b'
 CONTEXT = 16384
+CONTEXT_DOCS = 65536          # 문서를 붙인 대화 (그래픽 메모리를 0.9GB쯤 더 씀. 보내는 양은 app/localai.py의 DOC_TOKENS가 맞춤)
 IDLE_MINUTES = 30
 AWAKE_MINUTES = 30            # 원격으로 깨운 뒤 Windows가 곧바로 다시 잠들지 않게 붙잡아 두는 시간
 START_TIMEOUT = 240
@@ -679,7 +680,7 @@ def chat(job, engines):
             tools.append(tool('edit_picture', 'Changes the attached picture, or the last picture shown, and shows the result.'))
     engines.need('ollama', job)
     job.note('생각하는 중')
-    body = {'model': MODEL, 'stream': True, 'think': False, 'options': {'num_ctx': CONTEXT},
+    body = {'model': MODEL, 'stream': True, 'think': False, 'options': {'num_ctx': CONTEXT_DOCS if spec.get('docs') else CONTEXT},
             'messages': [{'role': 'system', 'content': spec.get('system') or SYSTEM}] + messages}
     if tools:
         body['tools'] = tools

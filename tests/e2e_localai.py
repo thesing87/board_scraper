@@ -4,7 +4,7 @@ import common
 from common import shot_dir
 import base64, hashlib, json, socket, tempfile, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 with socket.socket() as s, socket.socket() as t:
     s.bind(('127.0.0.1', 0)); t.bind(('127.0.0.1', 0))
     port, pc_port = s.getsockname()[1], t.getsockname()[1]
@@ -122,7 +122,7 @@ try:
     until("document.querySelector('.msg-step')?.textContent.includes('그리는 중')")
     shot('working')
     pc.hold.set()
-    until("document.querySelectorAll('.msg-made').length === 2 && !document.querySelector('.msg-step')")
+    until("document.querySelectorAll('.msg-made').length === 2 && !document.querySelector('[data-cancel]')")
     assert pc.specs[-1]['kind'] == 'edit' and js("return document.querySelectorAll('.ai-photo').length") == 0
     # 영상, 취소, 실패
     js("document.querySelector('[data-mode=video]').click()")
@@ -167,6 +167,49 @@ try:
     say('  ')
     assert '적어 주세요' in until("document.getElementById('error').textContent")
 
+    # ---- 문서: 크롬이 만든 진짜 한국어 PDF와 글 파일을 붙이고, 읽지 못하는 것은 바로 알려 줌
+    js("document.querySelector('[data-mode=chat]').click()")
+    assert js("return document.getElementById('file').accept") == ''
+    main = d.current_window_handle
+    d.switch_to.new_window('tab')
+    d.get('data:text/html;charset=utf-8,' + quote('<style>h2{break-before:page}</style><h1>임대차계약서</h1><p>보증금은 5,000원</p><h2>제5조 갱신</h2><p>두 달 전에 알린다</p>'))
+    made = tempfile.mkdtemp()
+    with open(os.path.join(made, '계약서.pdf'), 'wb') as f:
+        f.write(base64.b64decode(d.print_page()))
+    d.close(); d.switch_to.window(main)
+    with open(os.path.join(made, '표 <b>.csv'.replace('<', '(').replace('>', ')')), 'w', encoding='cp949') as f:
+        f.write('이름\t나이\n가나\t3\n<img src=x onerror=alert(1)>\t5')
+    with open(os.path.join(made, '그림.zip'), 'wb') as f:
+        f.write(b'PK')
+    pick = lambda *names: d.find_element('id', 'file').send_keys('\n'.join(os.path.join(made, n) for n in names))
+    pick('그림.zip')
+    assert '붙일 수 없는' in until("document.getElementById('error').textContent") and js("return document.getElementById('docs').hidden")
+    pick('계약서.pdf', '표 (b).csv')
+    until("document.querySelectorAll('#docs [data-show]').length === 2", 20)
+    assert '2쪽' in js("return document.querySelector('#docs small').textContent") and not js("return document.getElementById('error').textContent")
+    shot('docs-picked')
+    js("document.querySelector('#docs [data-show=\"0\"]').click()")
+    until("document.getElementById('doc').open")
+    assert js("return [...document.querySelectorAll('#doc-body h3')].map(h => h.textContent)") == ['1쪽', '2쪽']
+    assert '두 달 전에 알린다' in js("return document.getElementById('doc-body').textContent") and js("return document.getElementById('doc-save').hidden")
+    js("document.getElementById('doc-close').click()")
+    # 다른 것을 골라도 버리지 않고, 대화로 돌아오면 그대로
+    js("document.querySelector('[data-mode=image]').click()")
+    assert js("return document.getElementById('docs').hidden && document.getElementById('file').accept === 'image/*'")
+    js("document.querySelector('[data-mode=chat]').click()")
+    say('언제 알려야 해?')
+    until("document.querySelectorAll('.msg [data-doc]').length === 2 && !document.querySelector('[data-cancel]')")
+    sent = pc.specs[-1]
+    assert sent['docs'] and '두 달 전에 알린다' in sent['messages'][-1]['content'] and '가나\t3' in sent['messages'][-1]['content']
+    assert js("return document.getElementById('docs').hidden")
+    js("document.querySelectorAll('.msg [data-doc]')[1].click()")
+    until("document.getElementById('doc').open && document.querySelectorAll('#doc-body tr').length === 3")
+    assert not js("return !!document.querySelector('#doc-body img')") and js("return document.querySelector('#doc-body td').textContent") == '이름'
+    got = js("const r = await fetch(document.getElementById('doc-save').href); return [r.headers.get('content-disposition'), r.headers.get('content-type'), (await r.arrayBuffer()).byteLength]")
+    assert got[0].startswith('attachment') and got[1] == 'application/octet-stream' and got[2] > 30, got
+    shot('doc-open')
+    js("document.getElementById('doc-close').click()")
+
     # ---- 지난 대화, 새 대화, 지우기, Claude가 알려 준 주소
     message = js("return document.querySelector('.msg-made').closest('.msg').id")
     js("document.getElementById('new-btn').click()")
@@ -187,6 +230,17 @@ try:
     assert js("return document.documentElement.scrollWidth <= innerWidth")
     assert js("const r=document.getElementById('send').getBoundingClientRect(); return r.bottom <= innerHeight && r.right <= innerWidth && r.width >= 36")
     shot('phone')
+    pick('계약서.pdf', '표 (b).csv')
+    until("document.querySelectorAll('#docs [data-show]').length === 2", 20)
+    assert js("return document.documentElement.scrollWidth <= innerWidth")
+    shot('phone-docs')
+    say('요약해 줘')
+    until("document.querySelectorAll('.msg [data-doc]').length === 2 && !document.querySelector('[data-cancel]')")
+    js("document.querySelector('.msg [data-doc]').click()")
+    until("document.getElementById('doc').open")
+    assert js("const r=document.getElementById('doc').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth")
+    shot('phone-doc-open')
+    js("document.getElementById('doc-close').click()")
     js("document.querySelector('[data-mode=sound]').click()")
     assert js("return document.documentElement.scrollWidth <= innerWidth")
     shot('phone-sound')
@@ -231,7 +285,8 @@ try:
     # 어두운 화면
     d.execute_cdp_cmd('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-color-scheme', 'value': 'dark'}]})
     js("localStorage.setItem('theme', 'dark')"); d.refresh(); time.sleep(1); shot('dark')
-    errors = [e['message'] for e in d.get_log('browser') if e['level'] == 'SEVERE' and '403' not in e['message'] and 'favicon' not in e['message']]
+    errors = [e['message'] for e in d.get_log('browser') if e['level'] == 'SEVERE' and '403' not in e['message'] and 'favicon' not in e['message']
+              and '/api/ai/upload - Failed to load resource: the server responded with a status of 400' not in e['message']]      # 일부러 붙인 zip
     assert not errors, errors
     print('로컬 AI 화면: 카드·전원·대화·그림·영상·지난 대화·Claude 허락 모두 통과')
 finally:

@@ -1256,6 +1256,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 log_msg(f"[API] 가계부 사진 올리기 오류: {short_err(e)}", "ERROR")
                 self._send_json(500, False, '❌ 처리하지 못했습니다.')
             return
+        # 로컬 AI에 붙일 문서: 본문이 파일 그대로
+        if pure_path == '/api/ai/upload':
+            try:
+                self._handle_ai_upload()
+            except CLIENT_GONE:
+                pass
+            except Exception as e:
+                log_msg(f"[API] 로컬 AI 문서 올리기 오류: {short_err(e)}", "ERROR")
+                self._send_json(500, False, '❌ 처리하지 못했습니다.')
+            return
         # 노래 녹음 올리기: 본문이 녹음 파일 조각 그대로
         if pure_path == '/api/ledger/karaoke-upload':
             try:
@@ -3091,7 +3101,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_ai(self):
         """{action: status | power_on {ai} | ai_off | power_off {mode} | threads | thread {id} | locate {id} | delete {id}
-        | send {mode, text, thread_id, pictures, shape, lyrics, seconds} | cancel {id} | links | unlink {id}}"""
+        | send {mode, text, thread_id, pictures, docs, shape, lyrics, seconds} | cancel {id} | links | unlink {id}}"""
         viewer = self._ai_user()
         if not viewer:
             return
@@ -3123,7 +3133,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif action == 'send':
                 thread_id = b.get('thread_id')
                 out.update(localai.ask(me, b.get('mode'), b.get('text'), thread_id if type(thread_id) is int else None,
-                                       b.get('pictures') or [], b.get('shape'), lyrics=b.get('lyrics'), seconds=b.get('seconds')))
+                                       b.get('pictures') or [], b.get('shape'), lyrics=b.get('lyrics'), seconds=b.get('seconds'), docs=b.get('docs') or []))
             elif action == 'cancel':
                 localai.cancel(me, target)
             elif action == 'links':
@@ -3139,8 +3149,32 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         self._send_data(200, {'success': True, **out})
 
+    def _handle_ai_upload(self):
+        """대화에 붙일 문서 하나. 본문은 파일 그대로, X-Name(encodeURIComponent)은 이름. 글자를 꺼내 돌려줌 (localai.stage)"""
+        name, length = self.headers.get('X-Name'), self.headers.get('Content-Length') or ''
+        if name is None or not length.isdigit():           # X-Name은 이 사이트의 화면만 붙일 수 있음 (다른 사이트가 몰래 보내지 못하게)
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        viewer = self._ai_user()
+        if not viewer:
+            return
+
+        def save(path):
+            left = int(length)
+            with open(path, 'wb') as f:
+                while left > 0:
+                    chunk = self.rfile.read(min(self.STREAM_CHUNK, left))
+                    if not chunk:
+                        raise localai.LocalAIError('문서를 끝까지 받지 못했어요. 다시 붙여 주세요.')
+                    f.write(chunk)
+                    left -= len(chunk)
+        try:
+            self._send_data(200, {'success': True, 'doc': localai.stage(viewer['user_id'], unquote(name), int(length), save)})
+        except localai.LocalAIError as e:
+            self._send_json(400, False, f'❌ {e}')
+
     def _send_ai_file(self, pure_path):
-        """만든 그림·영상·소리와 붙인 사진: /api/ai/file/{메시지 id}/{이름}. 자기 대화의 것만"""
+        """만든 그림·영상·소리와 붙인 사진·문서: /api/ai/file/{메시지 id}/{이름}. 자기 대화의 것만"""
         viewer = self._ai_user()
         if not viewer:
             return
@@ -3150,7 +3184,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
             return
-        self._stream_file(*found)
+        path, kind, name = found
+        self._stream_file(path, kind, download=name is not None, filename=name)
 
     # ==========================================
     # Claude 연결 (claude_link.py): 로그인 안내 문서, 허락 화면, 키 주고받기, 도구 부르기(/mcp)

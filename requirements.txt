@@ -6,3 +6,7 @@ python-dotenv==1.2.4
 numpy==2.5.5
 # 노래 음정 작업기(app/karaoke_sep.py)의 모델 실행기 (AVX가 없는 이 NAS의 Celeron에서도 돎)
 onnxruntime==1.32.0
+# 로컬 AI에 붙인 문서 읽기(app/localai_docs.py): PDF(cryptography는 인쇄·복사를 막은 PDF에 필요), 한글 hwp
+pypdf==6.21.4
+cryptography==48.0.1
+olefile==0.47

@@ -288,6 +288,7 @@ def _create_schema(conn):
         CREATE INDEX IF NOT EXISTS idx_localai_threads_user ON localai_threads(user_id, updated_at);
         -- role: user·assistant. mode: chat·image·edit·video·music·sfx. state(답): waiting → done·error·cancelled. job: PC에 맡긴 작업 번호
         -- made_json: 만든 것 {kind, prompt, lyrics(노래)}, files_json: [이름, …]
+        -- docs_json: 붙인 문서 [{file(doc-1), name, ext, size, unit, count, cut, read(AI가 읽은 만큼)}, …]
         CREATE TABLE IF NOT EXISTS localai_messages (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
             thread_id  INTEGER NOT NULL REFERENCES localai_threads(id) ON DELETE CASCADE,
@@ -299,6 +300,7 @@ def _create_schema(conn):
             job        TEXT,
             made_json  TEXT,
             files_json TEXT NOT NULL DEFAULT '[]',
+            docs_json  TEXT NOT NULL DEFAULT '[]',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
@@ -1275,6 +1277,9 @@ def _add_missing_columns(conn):
             conn.execute(f"ALTER TABLE seogo_scores ADD COLUMN {name} {ddl}")
             if name == 'beat':
                 conn.execute("UPDATE seogo_scores SET beat = 1 WHERE bosses >= 3")
+    # 로컬 AI: 대화에 붙인 문서
+    if 'docs_json' not in {row['name'] for row in conn.execute("PRAGMA table_info(localai_messages)")}:
+        conn.execute("ALTER TABLE localai_messages ADD COLUMN docs_json TEXT NOT NULL DEFAULT '[]'")
     # 노래 녹음: kind 'app'(앱으로 녹음) · 'folder'(music/녹음 폴더의 파일을 날짜별로 묶음), 폴더 곡의 파일 이름·길이·바뀜 표시
     karaoke_cols = {row['name'] for row in conn.execute("PRAGMA table_info(karaoke_sessions)")}
     if karaoke_cols and 'kind' not in karaoke_cols:
