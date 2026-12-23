@@ -9,7 +9,7 @@
 # - 재시작·재빌드 판단은 PC의 deploy.ps1과 똑같이 update.sh·deploy_remote.sh가 함
 # - NAS가 이미 쓰는 읽기 전용 deploy key(setup_nas_git.sh)로 받기만 하므로 새 비밀값·열리는 포트 없음
 # - 기록: 프로젝트 폴더의 auto_update.log (배포·오류 때만, 1MB가 넘으면 auto_update.log.1로 넘김)
-# - 앞 실행이 아직 배포 중(재빌드는 10분 이상)이면 이번 실행은 건너뜀
+# - 앞 실행이나 PC에서 한 배포(update.sh)가 아직 도는 중(재빌드는 10분 이상)이면 이번 실행은 건너뜀
 # - 배포가 실패하면 같은 커밋은 1시간 뒤에 다시 시도 (깨진 배포·재빌드를 5분마다 되풀이하지 않게).
 #   실패하면 종료 코드 1이라, 작업 스케줄러의 '비정상 종료 시에만 메일 보내기'를 켜 두면 메일로 알 수 있음
 # - 작업 스케줄러에서는 root가 아니라 PC가 ssh로 접속하는 그 계정으로 실행해야 함
@@ -45,6 +45,8 @@ main() {
     # 겹침 방지: 잠금 폴더를 만든 실행만 진행. 남은 잠금의 주인이 이미 끝났으면(전원 꺼짐 등) 치우고 진행
     if ! mkdir "$LOCK" 2>/dev/null; then
         pid=$(cat "$LOCK/pid" 2>/dev/null)
+        # 막 만들어져 아직 번호를 안 쓴 잠금일 수 있으므로 잠깐 뒤 다시 확인
+        if [ -z "$pid" ]; then sleep 2; pid=$(cat "$LOCK/pid" 2>/dev/null); fi
         if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
             exit 0
         fi
@@ -52,6 +54,9 @@ main() {
         mkdir "$LOCK" 2>/dev/null || exit 0
     fi
     echo $$ > "$LOCK/pid"
+    # update.sh도 같은 잠금을 쓰므로, 여기서 부른 것임을 알려 자기 자신을 기다리지 않게 함
+    DEPLOY_LOCK_PID=$$
+    export DEPLOY_LOCK_PID
     trap 'rm -rf "$LOCK"' EXIT
     trap 'exit 1' HUP INT TERM
 

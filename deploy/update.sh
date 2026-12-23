@@ -4,9 +4,12 @@
 #   sh deploy/update.sh restart    새 커밋이 없어도 재시작
 #   sh deploy/update.sh rebuild    최신 코드를 받고 이미지를 강제로 재빌드
 # NAS 작업 스케줄러의 auto_update.sh가 main이 바뀌면 이 스크립트를 자동으로 실행 (설정 방법은 auto_update.sh 맨 위)
+# 자동 배포와 동시에 돌면 컨테이너를 서로 바꾸다가 실패하므로 같은 잠금(.auto_update.lock)을 씀: 자동 배포가 도는 중이면
+# 끝날 때까지 기다렸다가 이어서 하고, 이 배포가 도는 동안의 자동 배포는 건너뜀
 # 처음 한 번은 setup_nas_git.ps1로 NAS 프로젝트 폴더를 git 저장소로 만들어야 함
 set -e
 BRANCH=main
+LOCK_WAIT=${LOCK_WAIT:-7200}   # 다른 배포가 끝나기를 기다리는 최대 초 (자동 배포의 제한 시간과 같음)
 
 # git pull이 이 파일 자체를 바꿀 수 있으므로, 전체를 함수로 읽어 들인 뒤 마지막 줄에서 실행
 main() {
@@ -15,6 +18,8 @@ main() {
         echo '[오류] NAS 프로젝트 폴더가 아직 git 저장소가 아닙니다. PC에서 deploy\setup_nas_git.ps1을 먼저 실행해 주세요.'
         exit 1
     fi
+    take_lock
+
     # NAS에서 코드 파일을 직접 고쳤거나 예전 방식(deploy.ps1 -Upload)으로 덮어쓴 경우: 덮어쓰지 않고 멈춤
     if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
         echo '[오류] NAS의 코드 파일이 GitHub 버전과 다르게 바뀌어 있어 받지 않았습니다:'
@@ -47,6 +52,42 @@ main() {
     sh deploy/deploy_remote.sh "$1"
     # 배포가 끝까지 된 커밋을 남겨, 자동 배포(auto_update.sh)가 같은 커밋을 다시 배포하지 않게 함
     git rev-parse HEAD > .deployed_commit
+}
+
+take_lock() {
+    LOCK="$PWD/.auto_update.lock"
+    # auto_update.sh가 부른 경우: 그쪽이 이미 잡은 잠금 안에서 도는 것이므로 그대로 진행 (푸는 것도 그쪽이 함)
+    if [ -n "$DEPLOY_LOCK_PID" ] && [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$DEPLOY_LOCK_PID" ]; then
+        return 0
+    fi
+    waited=0
+    told=''
+    gone=''
+    while ! mkdir "$LOCK" 2>/dev/null; do
+        pid=$(cat "$LOCK/pid" 2>/dev/null || true)
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            gone=''
+            if [ -z "$told" ]; then
+                echo '[대기] 다른 배포(NAS 자동 배포 등)가 도는 중이라 끝나면 이어서 합니다. (그만두려면 Ctrl+C)'
+                told=1
+            fi
+        elif [ "$gone" = "pid=$pid" ]; then
+            # 주인이 이미 끝난 잠금(전원 꺼짐 등). 막 만들어져 아직 번호를 안 쓴 잠금일 수 있어 두 번 확인한 뒤에 치움
+            rm -rf "$LOCK"
+            gone=''
+        else
+            gone="pid=$pid"
+        fi
+        if [ "$waited" -ge "$LOCK_WAIT" ]; then
+            echo "[오류] $((LOCK_WAIT / 60))분을 기다려도 다른 배포가 끝나지 않아 배포하지 않았습니다. NAS의 auto_update.log를 확인해 주세요."
+            exit 1
+        fi
+        sleep 2
+        waited=$((waited + 2))
+    done
+    echo $$ > "$LOCK/pid"
+    trap 'rm -rf "$LOCK"' EXIT
+    trap 'exit 1' HUP INT TERM
 }
 
 main "$@"

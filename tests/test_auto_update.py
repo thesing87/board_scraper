@@ -4,6 +4,7 @@
 - main에 새 커밋이 오면 한 번 받아서 배포하고, 다음 실행에서는 다시 배포하지 않음
 - 배포가 실패하면 실패로 끝나고, 같은 커밋은 1시간 동안 다시 시도하지 않다가 그 뒤 재시작만 다시 함
 - 앞 실행이 아직 도는 중이면 건너뛰고, 끝난 실행이 남긴 잠금은 치우고 진행
+- PC에서 한 배포(update.sh 직접 실행)도 같은 잠금을 씀: 자동 배포가 도는 중이면 기다렸다가 하고, 그 배포 중의 자동 배포는 건너뜀
 - NAS에서 코드를 직접 고쳐 둔 경우 덮어쓰지 않고 실패로 기록
 - GitHub에 연결이 안 되면 기록만 하고 정상 종료 (메일이 5분마다 가지 않게)
 - .apk_token이 있으면 매번 웹 컨테이너에서 GitHub이 빌드한 앱을 확인(app_apk.py fetch, 토큰은 표준 입력으로)하고,
@@ -26,7 +27,8 @@ calls = os.path.join(tmp, 'calls.txt')
 os.makedirs(stubs)
 
 env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t',
-           HOME=tmp, PATH=stubs + os.pathsep + os.environ.get('PATH', ''), CALLS=calls, DEPLOY_FAIL='',
+           HOME=tmp, PATH=stubs + os.pathsep + os.environ.get('PATH', ''), CALLS=calls, DEPLOY_FAIL='', DEPLOY_SLEEP='0',
+           LOCK_WAIT='20',  # 잠금을 잘못 기다려도 시험이 오래 멈추지 않게
            FAKE_APK='{"skip": "서버에 이미 1.68(69)"}')
 env.pop('GIT_SSH_COMMAND', None)
 
@@ -42,6 +44,10 @@ def stub(name, body):
 # 앱 확인(docker exec ... app_apk.py fetch)은 받은 토큰을 기록하고 FAKE_APK 답을 돌려줌
 stub('id', 'case "$1" in -u) echo 1026 ;; -un) echo tester ;; *) echo tester ;; esac\n')
 stub('sudo', 'case "$*" in *"app_apk.py fetch"*) echo "fetch token=$(cat)" >> "$CALLS"; echo "$FAKE_APK" ;; esac\nexit 0\n')
+# 임시 폴더에서 실행이 막혀 있으면(NAS의 /tmp 등) 가짜 대신 진짜 sudo가 불리므로, 그때는 아무것도 하지 않고 멈춤
+if shutil.which('sudo', path=env['PATH']) != os.path.join(stubs, 'sudo'):
+    shutil.rmtree(tmp, ignore_errors=True)
+    sys.exit(f'{tmp}에서는 실행이 막혀 있어 시험할 수 없음. TMPDIR을 다른 폴더로 정해 다시 실행')
 
 
 def git(cwd, *args):
@@ -68,6 +74,7 @@ for name in ('auto_update.sh', 'update.sh'):
 shutil.copy(os.path.join(ROOT, '.gitignore'), os.path.join(seed, '.gitignore'))
 with open(os.path.join(seed, 'deploy', 'deploy_remote.sh'), 'w', newline='\n') as f:
     f.write('#!/bin/sh\necho "deploy arg=[$1] changed=[$CHANGED_FILES]" >> "$CALLS"\n'
+            'sleep "$DEPLOY_SLEEP"\n'
             'if [ -n "$DEPLOY_FAIL" ]; then echo "[오류] 가짜 배포 실패"; exit 1; fi\necho 가짜 배포 끝\n')
 first = commit('처음')
 git(tmp, 'clone', '-q', origin, nas)
@@ -207,7 +214,60 @@ assert run() == 0
 assert deploys()[n].startswith('deploy arg=[]') and deploys()[n + 1].startswith('fetch'), deploys()[n:]
 os.remove(os.path.join(nas, '.apk_token'))
 
-# 9) root로 실행되면 바로 안내하고 실패
+# 9) PC에서 한 배포(update.sh 직접 실행)도 같은 잠금을 씀
+UPDATE = [SH, os.path.join(nas, 'deploy', 'update.sh')]
+
+
+def update(*args, **extra):
+    return subprocess.run([*UPDATE, *args], env=dict(env, **extra), capture_output=True, text=True, encoding='utf-8')
+
+
+def hold():
+    p = subprocess.Popen(['sleep', '60'])
+    os.makedirs(lock)
+    with open(os.path.join(lock, 'pid'), 'w') as f:
+        f.write(str(p.pid))
+    return p
+
+
+# 자동 배포가 도는 중이면 기다렸다가, 끝나면 이어서 배포하고 잠금을 품
+n = len(deploys())
+holder = hold()
+p = subprocess.Popen([*UPDATE, 'restart'], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8')
+time.sleep(3)
+assert p.poll() is None and len(deploys()) == n, '다른 배포가 도는 중인데 배포함'
+shutil.rmtree(lock)
+holder.kill()
+holder.wait()
+out = p.communicate(timeout=30)[0]
+assert p.returncode == 0 and out.count('[대기]') == 1, out
+assert len(deploys()) == n + 1 and not os.path.exists(lock), out
+# 끝까지 안 끝나면 배포하지 않고 실패. 남의 잠금은 그대로 둠. 엉뚱한 번호를 넘겨도 통과하지 않음
+holder = hold()
+r = update('restart', LOCK_WAIT='2', DEPLOY_LOCK_PID='1')
+assert r.returncode == 1 and '다른 배포가 끝나지 않아' in r.stdout, r.stdout
+assert len(deploys()) == n + 1 and os.path.isdir(lock)
+# 주인이 끝난 잠금, 번호 없이 남은 잠금은 치우고 진행
+holder.kill()
+holder.wait()
+assert update('restart').returncode == 0 and len(deploys()) == n + 2 and not os.path.exists(lock)
+os.makedirs(lock)
+assert update('restart').returncode == 0 and len(deploys()) == n + 3 and not os.path.exists(lock)
+# PC 배포가 도는 동안의 자동 배포는 건너뜀 (새 커밋이 있어도). 끝난 뒤의 자동 배포가 그 커밋을 배포
+p = subprocess.Popen([*UPDATE, 'restart'], env=dict(env, DEPLOY_SLEEP='5'), stdout=subprocess.PIPE, text=True, encoding='utf-8')
+while len(deploys()) == n + 3 and p.poll() is None:
+    time.sleep(0.1)
+last = commit('일곱째')
+assert run() == 0 and p.poll() is None, 'PC 배포가 먼저 끝나 시험이 안 됨'
+assert len(deploys()) == n + 4, 'PC 배포가 도는 중인데 자동 배포가 배포함'
+p.communicate(timeout=30)
+assert p.returncode == 0 and not os.path.exists(lock)
+assert run() == 0 and len(deploys()) == n + 5 and nas_file('.deployed_commit') == last
+# 배포가 실패하거나 받을 것이 없어 바로 끝나도 잠금이 남지 않음
+assert update('restart', DEPLOY_FAIL='1').returncode == 1 and not os.path.exists(lock)
+assert update().returncode == 0 and not os.path.exists(lock)
+
+# 10) root로 실행되면 바로 안내하고 실패
 stub('id', 'case "$1" in -u) echo 0 ;; *) echo root ;; esac\n')
 assert run() == 1
 assert 'root로 실행' in logtext()
@@ -216,4 +276,4 @@ assert 'root로 실행' in logtext()
 assert git(nas, 'status', '--porcelain') == '', git(nas, 'status', '--porcelain')
 
 shutil.rmtree(tmp, ignore_errors=True)
-print('OK: 자동 배포 9가지 상황')
+print('OK: 자동 배포 10가지 상황')
