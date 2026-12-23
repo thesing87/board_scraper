@@ -381,6 +381,7 @@ const chosen = () => { const w = store.get('hero', 'boy'); return HERO[w] && HER
 const canFix = () => Object.keys(HOME).some(k => me.home[k] < COST.length && me.gems >= COST[me.home[k]]);
 function panel() {
     const who = chosen(), depth = Math.min(store.get('depth', me.depth), me.depth), d = saved && saved.data;
+    if ($('idol').dataset.who !== who) { $('idol').dataset.who = who; $('idol').src = file('b-' + who); }
     fill($('leave'), d
         ? `<button type="button" class="btn hot" data-do="resume">이어서 하기<small>${HERO[d.who].n}, ${placeOf(d.n)}${d.depth > 1 ? `, 깊이 ${d.depth}` : ''}</small></button><button type="button" class="btn" data-do="anew">새로 떠나기</button>`
         : `<button type="button" class="btn hot" data-do="begin"${ready ? '' : ' disabled'}>모험 떠나기</button>`);
@@ -427,7 +428,7 @@ const town = {
         this.y = Math.min(this.y, y0);
         this.z = clamp(Math.min(W / 390, H / 470), .6, 1.5);
         const mid = this.y + T.h * this.s * .5;                          // 아래가 판에 가리면 언덕 위의 것들을 그만큼 위로 모음
-        this.squash = Math.min(1, (H - 16 - mid) / (T.h * this.s * (T.lane - .5)));
+        this.squash = Math.min(1, (H - 34 - mid) / (T.h * this.s * (Math.max(...Object.values(T.at).map(p => p[1])) - .5)));
     },
     pic() {
         const f = this.T.pic[castleAt(me.castle.sum)];
@@ -445,23 +446,24 @@ const town = {
         c.imageSmoothingQuality = 'high';
         c.drawImage(m, this.x, this.y, T.w * s, T.h * s);
         const l = Object.keys(HOME).map(k => {
-            const [x, y] = at(T.at[k]), n = level(k);
+            const [x, y] = at([lerp(T.low[k], T.at[k][0], clamp((this.squash - .15) / .6, 0, 1)), T.at[k][1]]), n = level(k);      // 낮은 화면에서는 옆으로 나란히
             return [y, () => {
-                disc(c, x, y - 4 * z, 46 * z, 'rgba(12, 50, 24, .28)', 11 * z);
+                disc(c, x, y - 24 * z, 58 * z, 'rgba(12, 40, 24, .3)', 25 * z);
                 put(c, k + n, x, y, { z });
-                if (n && k === 'smith') for (let i = 0; i < 4; i++) { const q = (t * .28 + i / 4) % 1; c.globalAlpha = (1 - q) * .75; disc(c, x + (n > 1 ? 14 : 18) * z + Math.sin(q * 5 + i) * 4 + q * 7, y - 100 * z - q * 30, (3 + q * 6) * z, '#fff'); }
+                if (n && k === 'smith') for (let i = 0; i < 4; i++) { const q = (t * .28 + i / 4) % 1; c.globalAlpha = (1 - q) * .75; disc(c, x - 25 * z + Math.sin(q * 5 + i) * 4 + q * 7, y - 106 * z - q * 30, (3 + q * 6) * z, '#fff'); }
                 c.globalAlpha = 1;
             }];
         });
-        /* 고른 주인공이 길을 거닒 */
-        const [x0, y] = at([T.walk[0], T.lane]), [x1] = at([T.walk[1], T.lane]), p = t * .3, x = (x0 + x1) / 2 + Math.sin(p) * (x1 - x0) / 2, rest = Math.abs(Math.cos(p)) < .22, k = 1.35 * z;
-        if (!rest) this.side = Math.cos(p) > 0 ? 1 : -1;
+        /* 고른 주인공이 성까지 난 길을 오르내림. 멀어질수록 작아짐 */
+        const P = T.path.map(at), n = P.length - 1, p = t * .16, u = (.5 - Math.cos(p) / 2) * n, i = Math.min(n - 1, Math.floor(u)), rest = Math.abs(Math.sin(p)) < .16;
+        const x = lerp(P[i][0], P[i + 1][0], u - i), y = lerp(P[i][1], P[i + 1][1], u - i), k = lerp(.62, 1.4, clamp(u / n, 0, 1)) * z;
+        if (!rest) this.side = (P[i + 1][0] - P[i][0]) * Math.sin(p) >= 0 ? 1 : -1;
         l.push([y, () => { c.save(); c.translate(x, y); c.scale(k, k); disc(c, 0, 1, 13, 'rgba(12, 40, 24, .34)', 4.4); hero(c, chosen(), 0, 0, rest ? 'idle' : 'walk', rest ? t : t * 7.5, this.side || 1, HERO[chosen()].arm, false, RS * k); c.restore(); }]);
         l.sort((a, b) => a[0] - b[0]);
         for (const o of l) o[1]();
-        for (let i = 0; i < 4; i++) {      // 나비
-            const X = W * (.14 + i * .22) + Math.sin(t * .8 + i * 2) * 18, Y = this.y + T.h * s * (.6 + i * .37 % .3) + Math.sin(t * 1.7 + i) * 7, f = Math.abs(Math.sin(t * 9 + i)) * 4 + 1;
-            for (const q of [-1, 1]) { disc(c, X + q * f * .6, Y, f * .7 + .8, INK, 3.4); disc(c, X + q * f * .6, Y, f * .7, ['#fff', '#ffe066', '#ffb0d0'][i % 3], 2.6); }
+        for (let i = 0; i < 9; i++) {      // 반딧불
+            const X = W * (.06 + i * .11) + Math.sin(t * .5 + i * 2) * 16, Y = this.y + T.h * s * (.46 + i * .37 % .36) + Math.sin(t * .9 + i) * 9, f = .5 + Math.sin(t * 1.8 + i * 1.7) * .5;
+            glow(c, X, Y, 9 * z, '#ffe27a', f * .8); disc(c, X, Y, 1.2 * z, `rgba(255, 250, 205, ${f})`);
         }
     },
 };

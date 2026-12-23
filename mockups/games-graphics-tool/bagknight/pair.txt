@@ -1,0 +1,11 @@
+window.go=(who,n)=>{const d=play.fresh(who,1,{smith:1,herb:1,pack:1},0); d.seed=7; d.n=n; enter({id:'x'+n,seq:0,data:d}); $('how').style.display='none';}; Object.assign(me,{home:{smith:4,herb:4,pack:4},gems:640,bosses:3,castle:{sum:6400,mine:0},depth:2}); store.set('hero','boy'); saved=null; panel(); town.fit(); clock=13; //town 1.3
+---
+go('boy',1); setTimeout(()=>{const a=play.a,h=play.hero; play.foes.length=0; play.wave=1; ['slime','bat','goblin','goblin'].forEach((k,i)=>{const e=play.spawn(k,a.x+90+i*75,a.y+150+(i%2)*80);}); h.x=a.x+a.w/2; h.y=a.y+330;},500); //forest 2.5
+---
+go('boy',3); setTimeout(()=>{const a=play.a,h=play.hero; h.x=a.x+a.w*.42; h.y=a.y+a.h*.72;},900); //king 2.2
+---
+go('girl',11); setTimeout(()=>{const a=play.a,h=play.hero; h.x=a.x+a.w*.5; h.y=a.y+a.h*.74;},900); //dragon 2.5
+---
+go('boy',2); pack.show([['axe',0],['fire',0],['clover',1]],()=>{}); //bag 1
+---
+pack.close(); home(); Object.assign(me,{home:{smith:3,herb:1,pack:2},gems:640,castle:{sum:3200,mine:0}}); panel(); fixing(); //fix 1

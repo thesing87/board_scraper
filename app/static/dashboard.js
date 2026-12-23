@@ -1100,7 +1100,7 @@ function renderGames() {
     $('games-body').innerHTML = gameRow('/games/sudoku/', '스도쿠', '<span class="game-mini" aria-hidden="true"></span>', window.sudokuSummary())
         + gameRow('/games/seogo/', '서고의 밤', '<img class="game-pic" src="/seogo/icon.webp?v=1" alt="">', seogo || { status: '새벽까지 10분 버티기' })
         + gameRow('/games/kkachi/', '까치네 과일청', '<img class="game-pic" src="/kkachi/icon.webp?v=1" alt="">', kkachi || { status: '같은 과일끼리 합쳐 수박까지' })
-        + gameRow('/games/bagknight/', '배낭 기사', '<img class="game-pic" src="/bagknight/icon.webp?v=1" alt="">', bagknight || { status: '가방을 꾸려 붉은 용 물리치기' });
+        + gameRow('/games/bagknight/', '배낭 기사', '<img class="game-pic" src="/bagknight/icon.webp?v=2" alt="">', bagknight || { status: '가방을 꾸려 붉은 용 물리치기' });
 }
 async function loadGames() {
     renderGames();

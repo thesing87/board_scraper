@@ -456,7 +456,7 @@ const play = {
     },
     mouth(e) { return [e.x + (e.right ? 1 : -1) * MOUTH[0], e.y - MOUTH[1]]; },
 };
-const MOUTH = [56, 92];      // 용의 입 자리 (발에서)
+const MOUTH = [42, 80];      // 용의 입 자리 (발에서)
 
 /* 괴물마다 하는 짓. st: go 다가오기 · set 준비 · 그 밖은 괴물마다. s = { h 나, a 바닥, dx, dy, l 거리, to 방향, go(빠르기, 방향) } */
 const BRAIN = {

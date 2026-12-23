@@ -119,8 +119,8 @@ const tall = k => ART.spr[k][6] * ART.spr[k][7];
 
 /* ───────── 물건 ───────── 손에 들 때 쥐는 곳(그림 속 비율)과 화면에서의 길이 */
 const GRIP = {
-    sword: [.5, .83, 31], flame: [.5, .83, 33], dagger: [.5, .84, 23], fang: [.5, .84, 25], axe: [.5, .8, 33], thunder: [.5, .8, 36], spear: [.5, .6, 56], frost: [.5, .6, 60],
-    bow: [.72, .5, 38], icebow: [.72, .5, 40], staff: [.5, .62, 47], bolt: [.5, .62, 47],
+    sword: [.5, .83, 36], flame: [.5, .83, 39], dagger: [.5, .8, 27], fang: [.5, .77, 29], axe: [.5, .78, 38], thunder: [.5, .74, 42], spear: [.44, .6, 62], frost: [.44, .6, 66],
+    bow: [.87, .5, 42], icebow: [.8, .48, 45], staff: [.5, .62, 54], bolt: [.5, .62, 54],
 };
 const isBow = k => k === 'bow' || k === 'icebow', isLong = k => ['staff', 'bolt', 'spear', 'frost'].includes(k) || isBow(k);
 function wield(c, k, x, y, a, rs = RS) {
@@ -171,7 +171,7 @@ function hero(c, who, x, y, act = 'idle', f = 0, side = 1, hold = null, white = 
         wield(c, hold, X + push, Y, a, rs);
         c.save();
         c.beginPath();
-        c.arc(X, Y, 4.4, 0, TAU);
+        c.arc(X, Y, 3.5, 0, TAU);
         c.clip();
         put(c, n, 0, 0, o);
         c.restore();
@@ -274,7 +274,7 @@ function bakeRoom(mood, W, H, a, rs, then) {
     c.scale(rs, rs);
     box(c, 0, 0, W, H, M.void);
     if (im) {
-        const [x0, y0, x1, y1] = m[1], w = a.w / (x1 - x0), h = a.h / (y1 - y0), X = a.x - x0 * w, Y = a.y - y0 * h, e = 26;
+        const [x0, y0, x1, y1] = m[1], w = a.w / (x1 - x0), h = a.h / (y1 - y0), X = a.x - x0 * w, Y = a.y - y0 * h;
         const fade = (xa, ya, xb, yb, x, y, fw, fh) => {
             const G = c.createLinearGradient(xa, ya, xb, yb);
             G.addColorStop(0, M.void);
@@ -283,26 +283,27 @@ function bakeRoom(mood, W, H, a, rs, then) {
             c.fillRect(x, y, fw, fh);
         };
         c.imageSmoothingQuality = 'high';
-        c.drawImage(im, X, Y, w, h);
-        if (Y > 0) fade(0, Y, 0, Y + e, 0, Y, W, e);
-        if (Y + h < H) fade(0, Y + h, 0, Y + h - e, 0, Y + h - e, W, e);
-        if (X > 0) fade(X, 0, X + e, 0, X, 0, e, H);
-        if (X + w < W) fade(X + w, 0, X + w - e, 0, X + w - e, 0, e, H);
+        /* 그림이 모자라는 가장자리는 뒤집은 그림으로 잇고 바깥으로 갈수록 어둡게 */
+        for (const [sx, tx] of [[-1, 2 * X], [-1, 2 * (X + w)], [1, 0]]) for (const [sy, ty] of [[-1, 2 * Y], [-1, 2 * (Y + h)], [1, 0]]) { c.save(); c.translate(tx, ty); c.scale(sx, sy); c.drawImage(im, X, Y, w, h); c.restore(); }
+        if (Y > 0) fade(0, Y - 70, 0, Y + 6, 0, 0, W, Y + 6);
+        if (Y + h < H) fade(0, Y + h + 70, 0, Y + h - 6, 0, Y + h - 6, W, H - Y - h + 6);
+        if (X > 0) fade(X - 90, 0, X + 6, 0, 0, 0, X + 6, H);
+        if (X + w < W) fade(X + w + 90, 0, X + w - 6, 0, X + w - 6, 0, W - X - w + 6, H);
     }
-    const lamps = M.lamp ? [.25, .75].flatMap(q => [a.x + a.w * q - 46, a.x + a.w * q + 46]).filter(x => x > a.x + 14 && x < a.x + a.w - 14 && Math.abs(x - a.x - a.w / 2) > 42) : [];
+    const lamps = M.lamp ? [.25, .75].flatMap(q => [a.x + a.w * q - 52, a.x + a.w * q + 52]).filter(x => x > a.x + 14 && x < a.x + a.w - 14 && Math.abs(x - a.x - a.w / 2) > 42) : [];
     for (const x of lamps) put(c, M.lamp, x, a.y - 14, { rs });
     return { bg: v, lamps: lamps.map(x => [x, a.y - 14 - tall(M.lamp)]) };
 }
 /* 문: 열리면 다음 방의 보상이 떠오름 */
 function gate(c, mood, x, y, prize, t) {
     const M = MOOD[mood], k = 'door_' + (mood === 'lair' ? 'ember' : mood);
-    disc(c, x, y + 1, 27, 'rgba(8, 10, 28, .35)', 5);
+    disc(c, x, y + 1, 33, 'rgba(8, 10, 28, .4)', 6);
     put(c, prize ? k + '2' : k, x, y + 2);
     if (!prize) return;
-    glow(c, x, y - 26, 36, M.glow, .55);
+    glow(c, x, y - 30, 48, M.glow, .55);
     for (let i = 0; i < 7; i++) { const j = (t * 24 + i * 9) % 42; disc(c, x - 13 + i * 4.4, y - j, 1.5 * (1 - j / 46), '#fff6c8'); }
     const b = Math.sin(t * 4) * 1.8;
-    disc(c, x, y - 27 + b, 16, 'rgba(19, 25, 54, .78)');
-    ring(c, x, y - 27 + b, 16, '#ffd23e', 2.4);
-    icon(c, prize, x, y - 27 + b, prize === 'sword' ? 28 : 21);
+    disc(c, x, y - 31 + b, 16, 'rgba(19, 25, 54, .82)');
+    ring(c, x, y - 31 + b, 16, '#ffd23e', 2.4);
+    icon(c, prize, x, y - 31 + b, prize === 'sword' ? 29 : 22);
 }

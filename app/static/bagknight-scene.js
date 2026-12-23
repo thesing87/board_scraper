@@ -16,7 +16,7 @@ Object.assign(play, {
         this.gateX.forEach((q, i) => gate(c, this.plan.mood, a.x + a.w * q, a.y + 1, this.gates && this.gates[i] ? PRIZE[this.gates[i].p][0] : null, t));
         for (const [x, y] of this.lamps) {
             if (M.lamp === 'lamp') glow(c, x, y + 16, 40 + Math.sin(t * 2 + x) * 3, M.glow, .45);
-            else { glow(c, x, y - 4, 40 + Math.sin(t * 9 + x) * 2, M.glow, .5); flame(c, x, y + 4, t + x, FIRE, .8); }
+            else { glow(c, x, y - 4, 40 + Math.sin(t * 9 + x) * 2, M.glow, .5); flame(c, x, y + 6, t + x, FIRE, .8); }
         }
         for (const m of this.mark) this.warn(c, m, t);
         for (const e of this.foes) this.aim(c, e);
@@ -42,9 +42,9 @@ Object.assign(play, {
         if (s && finger) { ring(c, s.ox, s.oy, 36 / unit, 'rgba(255, 248, 230, .55)', 3 / unit); disc(c, s.x, s.y, 15 / unit, 'rgba(255, 248, 230, .55)'); }
     },
     pillar(c, o, M, t) {
-        disc(c, o.x, o.y + 2, 19, 'rgba(8, 10, 28, .36)', 7);
+        disc(c, o.x, o.y + 2, 21, 'rgba(8, 10, 28, .4)', 8);
         put(c, M.prop, o.x, o.y + 7);
-        if (M.prop === 'brazier') { glow(c, o.x, o.y - 32, 44, M.glow, .5); flame(c, o.x, o.y - 24, t + o.x, FIRE, 1.5); }
+        if (M.prop === 'brazier') { glow(c, o.x, o.y - 40, 50, M.glow, .55); flame(c, o.x, o.y - 32, t + o.x, FIRE, 1.6); }
         else if (M.prop === 'cluster') glow(c, o.x, o.y - 22, 46, M.glow, .28 + Math.sin(t * 2) * .06);
     },
     chestbox(c) {
@@ -59,13 +59,15 @@ Object.assign(play, {
     lifebar(c, D) {
         const w = Math.min(VW - 64, 260), X = (VW - w) / 2 + 8, Y = 100 / unit, H = 12, q = Math.max(0, D.hp) / D.max;
         D.lag = Math.max(q, (D.lag ?? 1) - .004);
-        box(c, X - 3, Y - 3, w + 6, H + 6, INK, 9);
+        box(c, X - 6, Y - 6, w + 12, H + 12, INK, 12);
+        box(c, X - 4, Y - 4, w + 8, H + 8, '#e0a93b', 10);
+        box(c, X - 2, Y - 2, w + 4, H + 4, INK, 8);
         box(c, X, Y, w, H, '#4a1a2e', 6);
         box(c, X, Y, w * D.lag, H, '#ffd98a', 6);
         box(c, X, Y, w * q, H, '#e8332a', 6);
         box(c, X + 4, Y + 2, w * q - 8, 3, 'rgba(255, 255, 255, .45)', 2);
-        icon(c, 'skull', X - 4, Y + H / 2, 30);
-        say(c, D.F.n, X + w / 2 + 8, Y + H + 16, 14, '#fff');
+        icon(c, 'skull', X - 6, Y + H / 2 - 1, 40);
+        say(c, D.F.n, X + w / 2 + 8, Y + H + 20, 15, '#ffe9a8');
     },
 
     /* ───────── 바닥에 미리 알려 주는 자리 ───────── */
