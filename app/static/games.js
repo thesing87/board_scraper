@@ -1,4 +1,4 @@
-// 게임 목록: 게임마다 진행 상태와 기록. 스도쿠는 이 기기에 저장한 값을 읽고, 서고의 밤·까치네 과일청·배낭 기사는 계정에 저장한 값을 서버에 물어봄
+// 게임 목록: 게임마다 진행 상태와 기록. 스도쿠는 이 기기에 저장한 값을 읽고, 나머지는 계정에 저장한 값을 서버에 물어봄
 'use strict';
 
 (function () {
@@ -27,8 +27,9 @@
         };
     };
 
-    // 계정에 저장한 게임 (서버 games.py·kkachi.py·bagknight.py의 brief). 닿지 않거나 볼 수 없으면 null. playing(run)은 하던 판의 한 줄과 진행 정도
-    const kept = (game, playing) => async () => {
+    // 계정에 저장한 게임 (서버 games.py·kkachi.py·bagknight.py·submarine.py의 brief). 닿지 않거나 볼 수 없으면 null.
+    // playing(run)은 하던 판의 한 줄과 진행 정도, idle(d)는 하던 판이 없을 때의 한 줄, score(best)는 최고 기록을 적는 법
+    const kept = (game, playing, idle = () => '새 게임을 시작해 보세요', score = best => `최고 ${best.toLocaleString('ko-KR')}점`) => async () => {
         let d = null;
         try {
             const res = await fetch(`/api/games/${game}?brief=1`, { cache: 'no-store', credentials: 'same-origin' });
@@ -38,15 +39,16 @@
         const { run, rank, best, where } = d;
         return {
             playing: !!run,
-            status: '새 게임을 시작해 보세요',
+            status: idle(d),
             progress: 0,
             ...run && playing(run),
-            records: [rank ? `이번 주 ${where || '가족'} ${rank}위` : '', best ? `최고 ${best.toLocaleString('ko-KR')}점` : ''].filter(Boolean).join(' · '),
+            records: [rank ? `이번 주 ${where || '가족'} ${rank}위` : '', best ? score(best) : ''].filter(Boolean).join(' · '),
         };
     };
     window.seogoSummary = kept('seogo', run => ({ status: `레벨 ${run.level}, 새벽까지 ${Math.floor(run.left / 60)}:${String(run.left % 60).padStart(2, '0')}`, progress: 1 - run.left / 600 }));
     window.kkachiSummary = kept('kkachi', run => ({ status: `${run.score.toLocaleString('ko-KR')}점, 가장 큰 과일 ${run.fruit}`, progress: run.big / 10 }));      // 막대는 수박(열째)까지
     window.bagknightSummary = kept('bagknight', run => ({ status: `${run.depth > 1 ? `깊이 ${run.depth}, ` : ''}${run.place}`, progress: run.room / 12 }));
+    window.submarineSummary = kept('submarine', null, d => d.dives ? `${d.where_to}까지 열었어요, 전설의 보물 ${d.legends}/4` : '산호 바다에서 첫 잠수를 해 보세요', best => `한 번에 최고 ${best.toLocaleString('ko-KR')}`);
 
     if (!document.getElementById('game-sudoku')) return;
     if (window.LedgerApp) document.documentElement.classList.add('in-app');
@@ -62,7 +64,7 @@
     function render() {
         const s = window.sudokuSummary();
         fill('sudoku', s.status, [s.records, s.won ? `완성 ${s.won}판` : ''].filter(Boolean).join(' · '), s.playing);
-        for (const [game, ask, name] of [['seogo', window.seogoSummary, '하던 판'], ['kkachi', window.kkachiSummary, '담던 병'], ['bagknight', window.bagknightSummary, '하던 모험']])
+        for (const [game, ask, name] of [['seogo', window.seogoSummary, '하던 판'], ['kkachi', window.kkachiSummary, '담던 병'], ['bagknight', window.bagknightSummary, '하던 모험'], ['submarine', window.submarineSummary]])
             ask().then(g => { if (g) fill(game, (g.playing ? `${name}: ` : '') + g.status, g.records, g.playing); });
     }
     render();

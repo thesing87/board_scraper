@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>심해 잠수정</title>
+    <link rel="icon" href="/submarine/i-subf.webp?v=1" type="image/webp">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#F4F5F7">
+    <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/submarine.css">
+    <link rel="stylesheet" href="/nav.css">
+    <link rel="modulepreload" href="/vendor/three/three.module.min.js">
+    <script src="/nav.js" defer></script>
+    <script src="/game-full.js" defer></script>
+    <script type="module" src="/submarine.js"></script>
+</head>
+<body>
+<div id="app">
+    <!-- 공통 상단 바 (nav.css·nav.js). 잠수하는 동안에는 숨김 -->
+    <header class="site-top" id="site-top">
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <a class="back-link" href="/games/" aria-label="게임 목록으로"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></a>
+                <span class="site-top-mark" style="background:#0B6484" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14a6 5 0 0 1 6-5h6a6 5 0 0 1 0 10H9a6 5 0 0 1-6-5zM10 9V6h4v3M12 6V4h2M21 11v6"></path><circle cx="9" cy="14" r="1.6"></circle></svg></span>
+                <p>심해 잠수정</p>
+            </div>
+            <div class="site-top-tools"></div>
+        </div>
+        <nav class="site-nav" data-current="games"></nav>
+    </header>
+
+    <main class="stage" id="stage" data-mode="port">
+        <canvas id="cv" aria-label="잠수정을 모는 바닷속 화면"></canvas>
+        <div id="load" role="status">바다를 채우고 있어요</div>
+
+        <!-- 잠수하는 동안 보이는 것 (submarine.js의 hud) -->
+        <section id="hud" aria-hidden="true">
+            <div id="hurt"></div>
+            <div class="top">
+                <div class="o2"><div>산소 <b class="num" id="airn">75</b></div><div class="tank"><i id="air"></i></div></div>
+                <div class="to"><svg id="arrow" viewBox="0 0 38 38"><path d="M19 4 31 31 19 25 7 31Z" fill="#ffc52e" stroke="#04212b" stroke-width="2" stroke-linejoin="round"/></svg><span><i id="homen">배</i> <span id="dist"></span></span></div>
+                <button type="button" class="round" data-do="pause" aria-label="잠깐 멈추기"><svg viewBox="0 0 20 20"><path d="M6 3v14M14 3v14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg></button>
+            </div>
+            <div class="depth"><div class="bar"></div><div id="lim"></div><div id="needle"><b class="num" id="deep">0</b>m<small id="limit"></small></div></div>
+            <div id="say" role="status"></div>
+            <div id="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="25"/><circle cx="32" cy="32" r="25"/></svg></div>
+            <div id="stick"><i></i></div>
+            <div id="bag"></div>
+            <div id="sonar">톡 누르면 음파</div>
+        </section>
+
+        <!-- 기지 (첫 화면): 바다를 고르고 떠남 -->
+        <section id="port" class="pane">
+            <div class="name"><a class="to-list" href="/games/">‹ 게임</a><h1>심해 잠수정</h1><p id="hello"></p></div>
+            <div class="side"><div class="purse num" id="purse"></div><button type="button" class="round" data-do="set" aria-label="소리와 조작"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg></button></div>
+            <div class="desk">
+                <div class="seas" id="seas"></div>
+                <button type="button" class="go" id="go" data-do="dive">잠수하기</button>
+                <nav class="tools" aria-label="기지"><button type="button" data-open="shop">키우기</button><button type="button" data-open="subs">잠수정</button><button type="button" data-open="book">도감</button><button type="button" data-open="rank">순위</button></nav>
+            </div>
+        </section>
+
+        <!-- 멈춤·결과·키우기·잠수정·도감·순위 (submarine.js의 PAGES) -->
+        <section id="over" class="pane"><div id="page"></div></section>
+        <div id="toast" role="status"></div>
+        <div id="fail" hidden>바다를 받지 못했어요.<button type="button" class="line" data-do="retry">다시 받기</button></div>
+    </main>
+</div>
+</body>
+</html>

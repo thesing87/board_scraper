@@ -412,6 +412,34 @@ def _create_schema(conn):
         );
         CREATE INDEX IF NOT EXISTS idx_bagknight_scores_week ON bagknight_scores(created_at);
 
+        -- 게임 '심해 잠수정' (submarine.py): 회원마다 모은 돈, 키운 단계 {air, hull, engine, bag}, 산 잠수정 {이름: 산 때}와 타는 것, 도감 {이름: [수, 가장 큰 크기 0~100]}
+        CREATE TABLE IF NOT EXISTS submarine_saves (
+            user_id    INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
+            coins      INTEGER NOT NULL DEFAULT 0,
+            levels     TEXT NOT NULL DEFAULT '{}',
+            subs       TEXT NOT NULL DEFAULT '{}',
+            sub        TEXT NOT NULL DEFAULT 'yellow',
+            found      TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT NOT NULL
+        );
+        -- 끝난 잠수. pay: 건진 것의 값, sea: 바다 0~3, safe: 배로 돌아왔는지, legend: 그 바다의 전설의 보물을 가져왔는지 (다음 바다가 열림), items: [[이름, 크기]]
+        CREATE TABLE IF NOT EXISTS submarine_dives (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            run_id     TEXT NOT NULL,
+            pay        INTEGER NOT NULL,
+            sea        INTEGER NOT NULL,
+            depth      INTEGER NOT NULL,
+            secs       INTEGER NOT NULL,
+            safe       INTEGER NOT NULL,
+            legend     INTEGER NOT NULL,
+            sub        TEXT NOT NULL,
+            items      TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (user_id, run_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_submarine_dives_week ON submarine_dives(created_at);
+
         -- 만화 뷰어(/comics/)의 읽던 위치. path는 만화 폴더(COMICS_DIR) 기준 상대 경로, page는 0부터
         -- 동영상 이어 보기 위치 (초)
         CREATE TABLE IF NOT EXISTS video_progress (

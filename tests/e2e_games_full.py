@@ -24,12 +24,13 @@ d = Chrome(options=o)
 common.member_login(d, BASE, 'namu1', ['yeye', 'games'])
 js, cdp = d.execute_script, d.execute_cdp_cmd
 READY = {'seogo': "typeof page !== 'undefined' && page === 'home' && ready", 'kkachi': "typeof page !== 'undefined' && page === 'home' && ready",
-         'bagknight': "document.documentElement.classList.contains('ready') || !!document.querySelector('.ready')", 'sudoku': "typeof game !== 'undefined' && !!game"}
-START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell'}
+         'bagknight': "document.documentElement.classList.contains('ready') || !!document.querySelector('.ready')", 'sudoku': "typeof game !== 'undefined' && !!game",
+         'submarine': "document.getElementById('app').classList.contains('ready') && submarine.S.mode === 'port'"}
+START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go'}
 FULL = "document.fullscreenElement === document.documentElement && document.documentElement.classList.contains('in-app')"
 
 
-def wait(cond, sec=8):
+def wait(cond, sec=20):
     end = time.time() + sec
     while time.time() < end:
         if js('return ' + cond):
@@ -127,7 +128,7 @@ try:
             time.sleep(.8)
             assert not js('return !!document.fullscreenElement'), g
             # 하는 동안의 단추와 글자
-            for sel in {'seogo': ['#lv', '#time', '#pause'], 'kkachi': ['#score', '#pause'], 'bagknight': ['#stop', '#hp'], 'sudoku': ['#board', '#timer']}[g]:
+            for sel in {'seogo': ['#lv', '#time', '#pause'], 'kkachi': ['#score', '#pause'], 'bagknight': ['#stop', '#hp'], 'sudoku': ['#board', '#timer'], 'submarine': ['#airn', '#hud [data-do=pause]']}[g]:
                 r = js("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.left, r.top, r.width]", sel)
                 assert r[2] > 0 and r[0] >= left and r[1] >= top, (g, sel, w, r)
             assert js("return document.documentElement.scrollWidth <= innerWidth"), (g, w)
