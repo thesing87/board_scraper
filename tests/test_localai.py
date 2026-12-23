@@ -112,6 +112,26 @@ refused(lambda: localai.ask(ME, 'image', 'x', shape='round'), '모양')
 assert done(localai.ask(ME, 'video', '눈'))['files'][0] == 'video.mp4'
 assert '오류' in done(localai.ask(ME, 'image', '실패'), 'error')['error']
 
+# ---- 소리: 노래(가사는 알아서·연주곡·직접)와 효과음. 길이와 가사가 그대로 가고, 틀린 값은 거절
+song = localai.ask(ME, 'music', '눈 노래', seconds=45)
+m = done(song)
+assert m['made'] == {'kind': 'music', 'prompt': '눈 노래', 'lyrics': '[Verse 1]\n눈이 와요'} and m['files'] == ['sound.mp3'], m
+assert pc.specs[-1]['lyrics'] is None and pc.specs[-1]['seconds'] == 45
+assert localai.file_path(ME, m['id'], 'sound.mp3')[1] == 'audio/mpeg' and localai.file_path(OTHER, m['id'], 'sound.mp3') is None
+assert 'lyrics' not in done(localai.ask(ME, 'music', '피아노', lyrics=''))['made'] and pc.specs[-1]['lyrics'] == ''
+assert done(localai.ask(ME, 'music', '발라드', lyrics=' 라라라 '))['made']['lyrics'] == '라라라'
+assert done(localai.ask(ME, 'sfx', '빗소리', seconds=5))['made'] == {'kind': 'sfx', 'prompt': '빗소리'} and pc.specs[-1]['seconds'] == 5
+done(localai.ask(ME, 'chat', '고마워', song['thread_id']))
+call = pc.specs[-1]['messages'][1]['tool_calls'][0]['function']
+assert call['name'] == 'make_music' and call['arguments']['lyrics'].endswith('눈이 와요') and pc.specs[-1]['last_image'] is None
+for bad, why in ((dict(seconds=5), '15초에서'), (dict(seconds=241), '240초'), (dict(seconds=True), '초에서'), (dict(seconds='30'), '초에서'),
+                 (dict(lyrics='가' * 3001), '가사는'), (dict(lyrics=5), '가사는'), (dict(pictures=[photo]), '사진을 붙일 수')):
+    refused(lambda: localai.ask(ME, 'music', 'x', **bad), why)
+refused(lambda: localai.ask(ME, 'sfx', 'x', lyrics='라'), '가사는')
+refused(lambda: localai.ask(ME, 'sfx', 'x' * 1001), '소리 설명은')
+for kind, (low, high) in localai.SOUNDS.items():
+    assert agent.SOUNDS[kind][:2] == (low, high)
+
 # ---- 그림 모델은 한국어 지시를 몰라 PC가 영어로 옮김. 영어와 따옴표 안 한글은 그대로, 옮기지 못하면 원래 글로
 class QuietJob:
     def note(self, step):
@@ -133,8 +153,22 @@ def broken(*a, **k):
     raise OSError('꺼짐')
 
 
+# 노래: 가사를 맡기면 대화 모델이 설명과 가사를 함께, 쓴 가사는 그대로. 연주곡은 노래 없이라고 적음
+plan = lambda text, lyrics: agent.plan_song(QuietJob(), pc.agent.engines, text, lyrics, 60)
+answers = [{'caption': 'Warm ballad', 'lyrics': '눈이 와'}, {'caption': 'Calm piano', 'lyrics': ''}, {'caption': 'Pop'}]
+agent.call = lambda url, body=None, *a, **k: {'message': {'content': json.dumps(answers.pop(0))}}
+assert plan('겨울 노래', None) == ('Warm ballad', '[Verse 1]\n눈이 와')
+assert plan('잔잔한 피아노', None) == ('Calm piano Instrumental, no vocals.', '')
+assert plan('신나는 노래', '[Chorus]\n랄라') == ('Pop', '[Chorus]\n랄라') and not answers
+assert plan('Calm piano, no vocals', '') == ('Calm piano, no vocals', '')                # 영어 설명이면 그대로
+assert len(plan('x' * 5000, '가' * 3000)[0]) + 3000 < 4096
 agent.call = broken
 assert english('숟가락을 지워줘') == '숟가락을 지워줘'
+try:
+    plan('겨울 노래', None)
+    raise AssertionError('거절해야 함')
+except agent.Refused as e:
+    assert '구상하지 못했어요' in str(e)
 agent.call = real_call
 
 # ---- 남의 대화는 볼 수도, 이어 말할 수도, 지울 수도 없음

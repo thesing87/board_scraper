@@ -2,10 +2,10 @@
 
 - AI(Ollama·ComfyUI·Open WebUI)를 켜고 끔. 평소에는 모두 꺼져 있고, 켠 뒤 IDLE_MINUTES 동안 아무도 쓰지 않으면 저절로 끔
 - PC 절전·종료 (켜기는 NAS가 랜으로 신호를 보냄)
-- 대화·그림·영상 작업을 하나씩 차례로 (그래픽 카드가 하나라). 필요하면 AI를 먼저 켬
+- 대화·그림·영상·소리 작업을 하나씩 차례로 (그래픽 카드가 하나라). 필요하면 AI를 먼저 켬
 
 Windows가 켜질 때 로그인 전에도 도는 예약 작업 '\\LocalAI\\Agent'로 실행 (install.ps1). 표준 라이브러리만 쓰고,
-미리보기 그림을 만들 때만 Open WebUI에 이미 있는 Pillow·PyAV를 빌려 씀 (없으면 미리보기 없이).
+미리보기 그림을 만들고 효과음을 다듬을 때만 Open WebUI에 이미 있는 Pillow·PyAV를 빌려 씀 (없으면 그 단계 없이).
 
 보안: config.json의 allow에 적힌 주소(NAS)에서 온, 함께 가진 키로 서명한 요청만 받음 (서명: signature()).
 키는 서명에만 쓰고 랜으로 보내지 않으며, 시각과 한 번만 쓰는 값(nonce)이 있어 엿본 요청을 다시 보내도 받지 않음."""
@@ -57,12 +57,22 @@ NO_WINDOW = 0x08000000
 
 SHAPES = {'square': (1024, 1024), 'landscape': (1280, 720), 'portrait': (720, 1280)}
 SYSTEM = ("You are a helpful assistant running on the user's own PC. Answer in the user's language. "
-          'When the user asks for a picture, a change to a picture, or a video, call the matching tool with a detailed English prompt '
+          'When the user asks for a picture, a change to a picture, a video, music, a song or a sound effect, call the matching tool with a detailed English prompt '
           'instead of describing it. Otherwise just answer.')
 
 TRANSLATE = ('Translate the request for an image or video model into English. Say exactly what the user asked, as a direct instruction, and add nothing. '
              'Keep any text that should be written in the picture in its original language, inside double quotes. Reply with the English only.')
 HANGUL = re.compile('[\u3131-\u318e\uac00-\ud7a3]')
+
+# 소리: ACE Music V1 Flash(music: 노래·연주곡)와 Stable Audio 3(sfx: 효과음·배경 소리). 길이(초)는 (가장 짧게, 가장 길게, 말하지 않으면)
+SOUNDS = {'music': (15, 240, 60), 'sfx': (1, 60, 10)}
+SONG_CHARS = 4000             # ACE Music이 한 번에 받는 설명과 가사를 더한 글자 수(4096) 안쪽
+SONG = ('Prepare the input for a song generation model from the user request. '
+        'caption: 40 to 80 English words naming genre, mood, BPM, key, instruments and song structure. For a song with singing, also name the voice and the language it sings in. '
+        'For instrumental music, say "Instrumental, no vocals". Never put lyrics in the caption. ')
+SONG_LYRICS = ('lyrics: when the request wants a song with singing, write singable lyrics in the language of the request unless it asks for another one, with [Verse 1], [Chorus] and [Outro] '
+               'on their own lines and at most {lines} short sung lines in total. If the request already contains lyrics, use them unchanged. '
+               'When the request asks for instrumental or background music, or only names instruments, lyrics is an empty string.')
 
 log = logging.getLogger('agent')
 
@@ -378,7 +388,7 @@ class Engines:
 
 
 # ==========================================
-# 작업 (대화·그림·영상)
+# 작업 (대화·그림·영상·소리)
 # ==========================================
 class Job:
     def __init__(self, spec):
@@ -452,15 +462,19 @@ def upload_picture(data, job, index):
     return (got['subfolder'] + '/' if got.get('subfolder') else '') + got['name']
 
 
-def build_workflow(name, prompt, size=None, pictures=()):
-    """workflows/*.json에 이번 요청의 글·크기·무작위 값·사진을 넣음 (안 쓰는 사진 자리는 뺌)"""
+def build_workflow(name, prompt, size=None, pictures=(), lyrics='', seconds=None):
+    """workflows/*.json에 이번 요청의 글·크기·길이·무작위 값·사진을 넣음 (안 쓰는 사진 자리는 뺌)"""
     with open(os.path.join(WORKFLOWS, name + '.json'), encoding='utf-8') as f:
         flow = json.load(f)
     loaders = [k for k, n in flow.items() if n['class_type'] == 'LoadImage']
     for node in flow.values():
         inputs = node['inputs']
-        if 'text' in inputs:
+        if 'text' in inputs and node.get('_meta', {}).get('title') != 'negative':
             inputs['text'] = prompt
+        if 'caption' in inputs:
+            inputs.update(caption=prompt, lyrics=lyrics, duration=seconds)
+        if node['class_type'] == 'EmptyLatentAudio':
+            inputs['seconds'] = seconds
         for key in ('seed', 'noise_seed'):
             if key in inputs:
                 inputs[key] = random.randrange(2 ** 32)
@@ -495,6 +509,96 @@ def in_english(job, engines, prompt):
         job.check()
 
 
+def plan_song(job, engines, prompt, lyrics, seconds):
+    """요청을 노래 모델에 넣을 (영어 설명, 가사)로. lyrics가 None이면 가사도 대화 모델이 정하고(연주곡이면 빈 글), ''이면 연주곡, 글이면 그 가사 그대로"""
+    if lyrics is not None and not HANGUL.search(prompt):
+        caption = prompt
+    else:
+        rules, props = SONG, {'caption': {'type': 'string'}}
+        if lyrics is None:
+            rules += SONG_LYRICS.format(lines=max(4, seconds // 7))
+            props['lyrics'] = {'type': 'string'}
+        else:
+            rules += 'The song has singing; the user wrote the lyrics separately.' if lyrics else 'This request is for instrumental music.'
+        said = prompt + (f'\n\nLyrics of the user:\n{lyrics[:600]}' if lyrics else '')
+        engines.need('ollama', job)
+        job.note('곡을 구상하는 중')
+        try:
+            got = call(OLLAMA + '/api/chat', {'model': MODEL, 'stream': False, 'think': False, 'options': {'num_ctx': CONTEXT, 'temperature': 0.7},
+                                              'format': {'type': 'object', 'properties': props, 'required': list(props)},
+                                              'messages': [{'role': 'system', 'content': rules}, {'role': 'user', 'content': said}]}, 120)
+            made = json.loads(got['message']['content'])
+            caption = str(made['caption']).strip() or prompt
+            if lyrics is None:
+                lyrics = str(made['lyrics']).strip()
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            job.check()
+            log.warning('song plan failed: %s', e)
+            raise Refused('곡을 구상하지 못했어요. 다시 해 주세요.') from None
+        job.check()
+    if lyrics and not lyrics.lstrip().startswith('['):
+        lyrics = '[Verse 1]\n' + lyrics
+    if not lyrics and 'no vocals' not in caption.lower():
+        caption += ' Instrumental, no vocals.'
+    return caption[:max(200, SONG_CHARS - len(lyrics))], lyrics
+
+
+def trim_sound(data, seconds):
+    """효과음 뒤쪽의 조용한 부분을 자르고 seconds초까지만 남겨 (mp3, 길이)로. 소리가 전혀 없으면 Refused"""
+    borrow_imaging()
+    import av
+    import numpy as np
+    with av.open(io.BytesIO(data)) as box:
+        rate = box.streams.audio[0].rate
+        convert = av.AudioResampler(format='fltp', layout='stereo', rate=rate)
+        wave = np.concatenate([f.to_ndarray() for part in box.decode(audio=0) for f in convert.resample(part)], axis=1)
+    step = rate // 50
+    loud = [i for i in range(0, wave.shape[1], step) if np.abs(wave[:, i:i + step]).max() > 0.003]       # 약 -50dB
+    if not loud:
+        raise Refused('소리가 만들어지지 않았어요. 설명을 바꿔 다시 해 주세요.')
+    wave = np.ascontiguousarray(wave[:, :min(loud[-1] + step + rate // 5, int(seconds * rate))]).clip(-1, 1).astype('float32')
+    fade = min(rate // 20, wave.shape[1])
+    wave[:, -fade:] *= np.linspace(1, 0, fade, dtype='float32')
+    out = io.BytesIO()
+    with av.open(out, 'w', format='mp3') as box:
+        stream = box.add_stream('mp3', rate=rate, layout='stereo')
+        stream.bit_rate = 256_000
+        for i in range(0, wave.shape[1], 1152):
+            frame = av.AudioFrame.from_ndarray(np.ascontiguousarray(wave[:, i:i + 1152]), format='fltp', layout='stereo')
+            frame.sample_rate, frame.pts = rate, i
+            box.mux(stream.encode(frame))
+        box.mux(stream.encode(None))
+    return out.getvalue(), wave.shape[1] / rate
+
+
+def make_sound(job, engines, kind, prompt, lyrics, seconds):
+    """음악(music)·효과음(sfx)을 만들어 job에 붙임. lyrics는 plan_song과 같음"""
+    low, high, usual = SOUNDS[kind]
+    try:
+        seconds = min(high, max(low, int(seconds or usual)))
+    except (TypeError, ValueError):
+        seconds = usual
+    if kind == 'music':
+        text, lyrics = plan_song(job, engines, prompt, lyrics, seconds)
+    else:
+        text, lyrics = in_english(job, engines, prompt), ''
+    engines.need('comfyui', job)
+    # 효과음 모델은 끝을 1~2초 비워 두는 일이 많아 조금 길게 만들고 자름
+    flow = build_workflow(kind, text, lyrics=lyrics, seconds=seconds if kind == 'music' else seconds + 2)
+    data, ext = run_workflow(job, engines, flow, '음악을 만드는 중' if kind == 'music' else '효과음을 만드는 중')
+    job.note('마무리하는 중')
+    if kind == 'sfx':
+        try:
+            data, _ = trim_sound(data, seconds)
+            ext = '.mp3'
+        except Refused:
+            raise
+        except Exception:                                  # 다듬지 못해도 만든 소리는 보내야 함
+            log.exception('trim failed')
+    job.add_file('sound' + ext, data)
+    job.made = {'kind': kind, 'prompt': prompt, **({'lyrics': lyrics} if lyrics else {})}
+
+
 def make(job, engines, kind, prompt, shape, pictures):
     """그림(image)·고치기(edit)·영상(video)을 만들어 job에 붙임"""
     english = in_english(job, engines, prompt)
@@ -502,12 +606,21 @@ def make(job, engines, kind, prompt, shape, pictures):
     names = [upload_picture(p, job, i) for i, p in enumerate(pictures[:1 if kind == 'video' else 3])]
     size = SHAPES.get(shape) or (SHAPES['landscape'] if kind == 'video' else SHAPES['square'])
     flow = build_workflow({'image': 'klein_t2i', 'edit': 'klein_edit', 'video': 'video'}[kind], english, size, names)
+    label = {'image': '그림을 그리는 중', 'edit': '그림을 고치는 중', 'video': '영상을 만드는 중 (몇 분 걸려요)'}[kind]
+    data, ext = run_workflow(job, engines, flow, label)
+    job.note('마무리하는 중')
+    job.add_file(('video' if kind == 'video' else 'image') + ext, data)
+    previews(job, data, kind == 'video')
+    job.made = {'kind': kind, 'prompt': prompt}
+
+
+def run_workflow(job, engines, flow, label):
+    """ComfyUI에 맡기고 끝날 때까지 기다려 (결과 파일 내용, 확장자)를 돌려줌"""
     try:
         pid = call(COMFY + '/prompt', {'prompt': flow}, 30)['prompt_id']
     except urllib.error.HTTPError as e:
         log.error('workflow rejected: %s', e.read()[:1500])
         raise Refused('ComfyUI가 요청을 받지 않았어요.') from None
-    label = {'image': '그림을 그리는 중', 'edit': '그림을 고치는 중', 'video': '영상을 만드는 중 (몇 분 걸려요)'}[kind]
     job.note(label)
     until, result = time.time() + MAKE_TIMEOUT, None
     while result is None:
@@ -535,12 +648,8 @@ def make(job, engines, kind, prompt, shape, pictures):
         raise Refused('결과 파일을 찾지 못했어요.')
     with open(path, 'rb') as f:
         data = f.read()
-    ext = os.path.splitext(path)[1].lower() or ('.mp4' if kind == 'video' else '.png')
-    job.note('마무리하는 중')
-    job.add_file(('video' if kind == 'video' else 'image') + ext, data)
-    previews(job, data, kind == 'video')
     os.remove(path)                                        # NAS가 보관하므로 PC에는 남기지 않음
-    job.made = {'kind': kind, 'prompt': prompt}
+    return data, os.path.splitext(path)[1].lower()
 
 
 def tool(name, description, **props):
@@ -549,11 +658,12 @@ def tool(name, description, **props):
         'properties': {'prompt': {'type': 'string', 'description': 'Detailed description in English'}, **props}}}}
 
 
+SECONDS_PROP = {'type': 'integer', 'description': 'Length in seconds, only if the user gave one'}
 SHAPE_PROP = {'type': 'string', 'enum': list(SHAPES), 'description': 'square unless the user or the subject calls for another shape'}
 
 
 def chat(job, engines):
-    """Gemma와 대화. 그림·영상을 부탁하면 모델이 도구를 불러 바로 만듦"""
+    """Gemma와 대화. 그림·영상·소리를 부탁하면 모델이 도구를 불러 바로 만듦"""
     spec = job.spec
     messages = spec.get('messages') or []
     attached = [base64.b64decode(p) for p in (messages[-1].get('images') or [])] if messages else []
@@ -561,7 +671,10 @@ def chat(job, engines):
     tools = []
     if spec.get('tools', True):
         tools = [tool('make_picture', 'Draws a new picture and shows it to the user.', shape=SHAPE_PROP),
-                 tool('make_video', 'Makes a 5 second video and shows it to the user. Starts from the attached picture if there is one.')]
+                 tool('make_video', 'Makes a 5 second video and shows it to the user. Starts from the attached picture if there is one.'),
+                 tool('make_music', 'Makes a song or instrumental music and plays it to the user.', seconds=SECONDS_PROP,
+                      lyrics={'type': 'string', 'description': "Only for a song with singing: short lyrics in the user's language with [Verse 1] and [Chorus] on their own lines"}),
+                 tool('make_sound', 'Makes a sound effect or ambient sound (not music, not speech) and plays it to the user.', seconds=SECONDS_PROP)]
         if attached or last:
             tools.append(tool('edit_picture', 'Changes the attached picture, or the last picture shown, and shows the result.'))
     engines.need('ollama', job)
@@ -589,9 +702,12 @@ def chat(job, engines):
         return
     args = wanted.get('arguments') or {}
     prompt = str(args.get('prompt') or '').strip() or messages[-1].get('content', '')
-    kind = {'make_picture': 'image', 'edit_picture': 'edit', 'make_video': 'video'}.get(wanted.get('name'))
+    kind = {'make_picture': 'image', 'edit_picture': 'edit', 'make_video': 'video', 'make_music': 'music', 'make_sound': 'sfx'}.get(wanted.get('name'))
     if kind is None:
         raise Refused('대화 모델이 없는 기능을 불렀어요. 다시 말해 주세요.')
+    if kind in SOUNDS:
+        make_sound(job, engines, kind, prompt, str(args.get('lyrics') or ''), args.get('seconds'))
+        return
     pictures = {'image': [], 'edit': attached or last, 'video': attached}[kind]
     if kind == 'edit' and not pictures:
         kind = 'image'
@@ -629,7 +745,7 @@ class Jobs:
         return self.current is not None or not self.line.empty()
 
     def add(self, spec):
-        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video'):
+        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video', *SOUNDS):
             raise Refused('잘못된 요청이에요.')
         with self.lock:
             if spec['id'] in self.all:                     # 같은 요청을 다시 보냄: 하던 것을 그대로
@@ -649,6 +765,9 @@ class Jobs:
                 spec = job.spec
                 if spec['kind'] == 'chat':
                     chat(job, self.engines)
+                elif spec['kind'] in SOUNDS:
+                    lyrics = spec.get('lyrics')
+                    make_sound(job, self.engines, spec['kind'], str(spec.get('prompt') or ''), None if lyrics is None else str(lyrics), spec.get('seconds'))
                 else:
                     pictures = [base64.b64decode(p) for p in spec.get('images') or []]
                     make(job, self.engines, spec['kind'], str(spec.get('prompt') or ''), spec.get('shape'), pictures)

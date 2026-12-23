@@ -1,11 +1,16 @@
-// 로컬 AI 화면 (/ai/): 전원, 대화·그림·영상 맡기기, 지난 대화, Claude 연결. 서버는 localai.py·claude_link.py (/api/ai)
+// 로컬 AI 화면 (/ai/): 전원, 대화·그림·영상·소리 맡기기, 지난 대화, Claude 연결. 서버는 localai.py·claude_link.py (/api/ai)
 'use strict';
 
 const $ = id => document.getElementById(id);
 const { request, esc } = window.aiPower;
 const MAX_PHOTOS = 3, PHOTO_SIDE = 1536;
 const HINTS = { chat: '로컬 AI에게 말하기', image: '어떤 그림을 만들까요?', video: '어떤 영상을 만들까요? (몇 분 걸려요)' };
-let status = { paired: true, pc: 'off' }, current = null, mode = 'chat', photos = [], sending = false;
+const SOUNDS = {      // 소리 종류: 서버의 mode, 고를 수 있는 길이(초, localai.py의 SOUNDS 안), 처음 길이
+    song: { mode: 'music', hint: '어떤 노래를 만들까요? 가사는 알아서 써요', lengths: [30, 60, 120, 180, 240], usual: 60 },
+    tune: { mode: 'music', hint: '어떤 연주곡을 만들까요?', lengths: [30, 60, 120, 180, 240], usual: 60 },
+    sfx: { mode: 'sfx', hint: '어떤 소리를 만들까요? 예: 빗소리', lengths: [3, 5, 10, 30, 60], usual: 10 },
+};
+let status = { paired: true, pc: 'off' }, current = null, mode = 'chat', sound = 'song', ownWords = false, photos = [], sending = false;
 let statusTimer = null, talkTimer = null, ticket = 0;
 const shown = new Map();     // 화면에 있는 말 {id: {el, key}} (바뀐 것만 다시 그림: 보던 영상이 끊기지 않게)
 
@@ -59,11 +64,16 @@ function messageHtml(m) {
     if (m.state === 'waiting') html += `<div class="msg-step"><span>${esc(m.step || '기다리는 중')}</span><button type="button" class="ai-act" data-cancel>취소</button></div>`;
     if (m.state === 'error') html += `<div class="msg-error">${esc(m.error || '하지 못했어요.')}</div>`;
     if (m.state === 'cancelled') html += '<div class="msg-step" style="--ai:var(--border-strong)">취소했어요</div>';
-    const main = m.files.find(f => /^(image|video)\./.test(f));
+    const main = m.files.find(f => /^(image|video|sound)\./.test(f));
     if (m.made && main) {
         const url = fileUrl(m, main), poster = m.files.includes('preview.jpg') ? fileUrl(m, 'preview.jpg') : '';
         const alt = esc(m.made.prompt.slice(0, 200));
         const ext = main.split('.').pop();
+        if (main.startsWith('sound')) {
+            return html + `<div class="msg-made"><audio src="${url}" controls preload="metadata" aria-label="${alt}"></audio></div>
+                ${m.made.lyrics ? `<details class="msg-words"><summary>가사</summary>${esc(m.made.lyrics)}</details>` : ''}
+                <div class="msg-acts"><a class="ai-act" href="${url}" download="local-ai-${m.id}.${ext}">받기</a></div>`;
+        }
         html += `<div class="msg-made">${main.startsWith('video')
             ? `<video src="${url}" ${poster ? `poster="${poster}"` : ''} controls loop playsinline preload="none" aria-label="${alt}"></video>`
             : `<a href="${url}" target="_blank" rel="noopener"><img src="${poster || url}" alt="${alt}" loading="lazy"></a>`}</div>
@@ -138,9 +148,9 @@ $('talk').addEventListener('click', async e => {
             const name = m.files.includes('preview.jpg') ? 'preview.jpg' : m.files.find(f => f.startsWith('image.'));
             const res = await fetch(fileUrl(m, name), { credentials: 'same-origin' });
             if (!res.ok) throw new Error('그림을 불러오지 못했어요.');
+            setMode(reuse.dataset.reuse);
             photos = [];
             await addPhoto(await res.blob());
-            setMode(reuse.dataset.reuse);
             $('text').focus();
         } catch (err) { fail(err); }
     }
@@ -149,21 +159,40 @@ $('talk').addEventListener('click', async e => {
 // ---- 말하기
 function setMode(next) {
     mode = next;
+    if (mode === 'sound') photos = [];
     document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
     showComposer();
 }
 function showComposer() {
     const edit = mode === 'image' && photos.length;
     $('text').placeholder = edit ? '사진을 어떻게 고칠까요?' : mode === 'video' && photos.length ? '사진이 어떻게 움직일까요? (몇 분 걸려요)' : HINTS[mode];
-    $('shape-box').hidden = mode === 'chat' || !!photos.length;
+    if (mode === 'sound') $('text').placeholder = ownWords && sound === 'song' ? '어떤 분위기의 노래로 부를까요?' : SOUNDS[sound].hint;
+    $('shape-box').hidden = mode === 'chat' || mode === 'sound' || !!photos.length;
+    $('sound-box').hidden = mode !== 'sound';
+    $('attach').hidden = mode === 'sound';
+    $('words-btn').hidden = mode !== 'sound' || sound !== 'song';
+    $('words').hidden = $('words-btn').hidden || !ownWords;
+    $('words-btn').textContent = ownWords ? '가사 알아서 쓰기' : '가사 직접 쓰기';
+    $('words-btn').setAttribute('aria-expanded', String(ownWords));
     $('photos').hidden = !photos.length;
     $('photos').innerHTML = photos.map((p, i) => `<span class="ai-photo"><img src="${p}" alt="붙인 사진 ${i + 1}"><button type="button" data-drop="${i}" aria-label="사진 ${i + 1} 빼기">×</button></span>`).join('');
 }
 document.querySelector('.ai-modes').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
 $('photos').addEventListener('click', e => { const b = e.target.closest('[data-drop]'); if (b) { photos.splice(Number(b.dataset.drop), 1); showComposer(); } });
 
+function setSound(next) {
+    sound = next;
+    document.querySelectorAll('[data-sound]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sound === sound)));
+    const { lengths, usual } = SOUNDS[sound];
+    $('seconds').innerHTML = lengths.map(s => `<option value="${s}" ${s === usual ? 'selected' : ''}>${s < 60 ? s + '초' : s / 60 + '분'}</option>`).join('');
+    showComposer();
+}
+$('sound-box').addEventListener('click', e => { const b = e.target.closest('[data-sound]'); if (b) setSound(b.dataset.sound); });
+$('words-btn').addEventListener('click', () => { ownWords = !ownWords; showComposer(); if (ownWords) $('words').focus(); });
+
 // 사진은 긴 쪽 1536까지 줄인 JPEG로
 async function addPhoto(blob) {
+    if (mode === 'sound') throw new Error('소리를 만들 때는 사진을 붙일 수 없어요.');
     if (photos.length >= MAX_PHOTOS) throw new Error(`사진은 ${MAX_PHOTOS}장까지 붙일 수 있어요.`);
     let bitmap;
     try { bitmap = await createImageBitmap(blob); } catch (e) { throw new Error('이 사진은 읽을 수 없어요. JPG나 PNG로 붙여 주세요.'); }
@@ -198,12 +227,15 @@ $('form').addEventListener('submit', async e => {
     const text = $('text').value.trim();
     if (sending) return;
     if (!text) { fail(new Error('할 말을 적어 주세요.')); $('text').focus(); return; }
+    const isSong = mode === 'sound' && sound === 'song', words = isSong && ownWords ? $('words').value.trim() : null;
+    if (words === '') { fail(new Error('가사를 적어 주세요.')); $('words').focus(); return; }
+    const making = mode === 'sound' ? { mode: SOUNDS[sound].mode, seconds: Number($('seconds').value), lyrics: sound === 'tune' ? '' : words } : { mode };
     sending = $('send').disabled = true;
     fail();
     try {
-        const got = await request({ action: 'send', mode, text, thread_id: current ? current.id : null, pictures: photos.map(p => p.split(',')[1]),
-                                    shape: mode === 'chat' ? null : $('shape').value });
-        $('text').value = '';
+        const got = await request({ action: 'send', ...making, text, thread_id: current ? current.id : null, pictures: photos.map(p => p.split(',')[1]),
+                                    shape: mode === 'chat' || mode === 'sound' ? null : $('shape').value });
+        $('text').value = $('words').value = '';
         photos = [];
         grow();
         showComposer();
@@ -231,7 +263,7 @@ $('list').addEventListener('click', async e => {
     const open = e.target.closest('[data-open]'), del = e.target.closest('[data-del]');
     fail();
     if (open) { toggle('list-btn', 'list'); openThread(Number(open.dataset.open)); }
-    if (del && window.confirm('이 대화와 만든 그림·영상을 지울까요? 되돌릴 수 없어요.')) {
+    if (del && window.confirm('이 대화와 만든 그림·영상·소리를 지울까요? 되돌릴 수 없어요.')) {
         try {
             await request({ action: 'delete', id: Number(del.dataset.del) });
             if (current && current.id === Number(del.dataset.del)) newThread();
@@ -278,6 +310,6 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('hashchange', openHash);
 renderTalk();
-showComposer();
+setSound(sound);
 loadStatus();
 openHash();

@@ -333,8 +333,8 @@ def unlink(user_id, link_id):
 # MCP: 도구 목록과 부르기
 # ==========================================
 INSTRUCTIONS = (
-    "These tools run on the user's own home PC. The PC and its AI are normally off to save power. chat, generate_image, edit_image and "
-    "generate_video switch on whatever they need by themselves, so do not call turn_on_pc or start_ai first. Waking the PC can take up to "
+    "These tools run on the user's own home PC. The PC and its AI are normally off to save power. chat, generate_image, edit_image, "
+    "generate_video, generate_music and generate_sound_effect switch on whatever they need by themselves, so do not call turn_on_pc or start_ai first. Waking the PC can take up to "
     "3 minutes. Each call returns within about 45 seconds: when the result says the job is still running, call get_result with its job_id "
     "until it is done. The AI switches itself off after 30 idle minutes. Every result is also kept on the user's dashboard; give them the link.")
 
@@ -363,6 +363,19 @@ TOOLS = [
           prompt={'type': 'string', 'description': 'What to change, best in English', 'maxLength': localai.MAX_TEXT}),
     _tool('generate_video', '영상 만들기', 'Makes a 5 second video on the home PC (Wan). Takes a few minutes. Give job_id to start from a picture made earlier.', required=('prompt',),
           prompt={'type': 'string', 'description': 'Detailed description of the scene and motion, best in English', 'maxLength': localai.MAX_TEXT}, job_id=_JOB),
+    _tool('generate_music', '음악 만들기', 'Makes a song with singing or instrumental music on the home PC (ACE Music). Takes about a minute. You cannot hear the result; the user '
+          'plays it on the dashboard.', required=('prompt',),
+          prompt={'type': 'string', 'description': 'Genre, mood, tempo, key, instruments and, for a song, the voice and its language. Best in English. No lyrics here.',
+                  'maxLength': localai.MAX_SOUND_TEXT},
+          lyrics={'type': 'string', 'description': 'For a song: the lyrics, with [Verse 1], [Chorus] and [Outro] on their own lines, about one short line per 7 seconds. '
+                  'Empty string for instrumental music. Leave out to let the local model decide and write them.', 'maxLength': localai.MAX_LYRICS},
+          seconds={'type': 'integer', 'description': 'Longest length in seconds. The music may end earlier.', 'minimum': localai.SOUNDS['music'][0],
+                   'maximum': localai.SOUNDS['music'][1], 'default': 60}),
+    _tool('generate_sound_effect', '효과음 만들기', 'Makes a sound effect or ambient sound on the home PC (Stable Audio), not music or speech. Takes some seconds. You cannot hear the '
+          'result; the user plays it on the dashboard.', required=('prompt',),
+          prompt={'type': 'string', 'description': 'What is heard, where and how close, best in English', 'maxLength': localai.MAX_SOUND_TEXT},
+          seconds={'type': 'integer', 'description': 'Longest length in seconds. Silence at the end is cut.', 'minimum': localai.SOUNDS['sfx'][0],
+                   'maximum': localai.SOUNDS['sfx'][1], 'default': 10}),
     _tool('get_result', '맡긴 일 결과 보기', 'Waits up to 45 seconds for a job and returns its result, or says that it is still running.', read=True, required=('job_id',), job_id=_JOB),
     _tool('cancel_job', '맡긴 일 취소', 'Cancels a job that is still running.', destructive=True, required=('job_id',), job_id=_JOB),
 ]
@@ -401,6 +414,10 @@ def _result(user, job_id, base):
         return _text(f"Job {job_id} failed: {got['error']}", True)
     if not got['made']:
         return _text(got['text'] or '(empty answer)')
+    if got['made']['kind'] in localai.SOUNDS:
+        lyrics = got['made'].get('lyrics')
+        return _text(f"{'Music' if got['made']['kind'] == 'music' else 'Sound effect'} ready (job_id {job_id}). The user can play and download it on the dashboard (login needed): {link}"
+                     + (f'\n\nLyrics:\n{lyrics}' if lyrics else ''))
     video = got['made']['kind'] == 'video'
     out = _text(f"{'Video' if video else 'Picture'} ready (job_id {job_id}). "
                 f"{'This is its first frame. ' if video else ''}Full quality on the user's dashboard (login needed): {link}")
@@ -464,6 +481,10 @@ def _call(user, name, args, base):
         return ask('edit', pictures=[_source_picture(user, args['job_id'])])
     if name == 'generate_video':
         return ask('video', pictures=[_source_picture(user, args['job_id'])] if 'job_id' in args else [])
+    if name == 'generate_music':
+        return ask('music', lyrics=args.get('lyrics'), seconds=args.get('seconds'))
+    if name == 'generate_sound_effect':
+        return ask('sfx', seconds=args.get('seconds'))
     if name == 'cancel_job':
         localai.cancel(user['id'], args['job_id'])
         return _text('Cancelled.')

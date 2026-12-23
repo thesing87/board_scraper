@@ -20,6 +20,8 @@ JPG = base64.b64decode('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQN
                        'RkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/APn+v//Z')
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGNoaGjAihgGlwQAnPdgAUVMxPEAAAAASUVORK5CYII=')
 
+SOUND = b'ID3' + b'\0' * 2000
+
 
 class FakeEngines:
     def __init__(self):
@@ -57,7 +59,7 @@ class FakePC:
         self.user_active = False
         agent.WORK = os.path.join(tempfile.mkdtemp(), 'work')
         agent.Engines = FakeEngines
-        agent.chat, agent.make = self._chat, self._make
+        agent.chat, agent.make, agent.make_sound = self._chat, self._make, self._make_sound
         agent.gpu_memory = lambda: {'used': 1400, 'total': 16303}
         agent.someone_active = lambda: self.user_active
         agent.keep_awake = lambda on: None
@@ -98,6 +100,15 @@ class FakePC:
             self._make(job, engines, 'image', 'a snowy village', None, [])
             return
         job.text += said
+
+    def _make_sound(self, job, engines, kind, prompt, lyrics, seconds):
+        self.specs.append(job.spec)
+        engines.need('comfyui', job)
+        job.note('음악을 만드는 중' if kind == 'music' else '효과음을 만드는 중')
+        self._wait(job)
+        lyrics = '' if kind == 'sfx' else '[Verse 1]\n눈이 와요' if lyrics is None else lyrics
+        job.add_file('sound.mp3', SOUND)
+        job.made = {'kind': kind, 'prompt': prompt, **({'lyrics': lyrics} if lyrics else {})}
 
     def _make(self, job, engines, kind, prompt, shape, pictures):
         if kind != 'image' or job.spec.get('kind') != 'chat':

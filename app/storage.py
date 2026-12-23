@@ -286,8 +286,8 @@ def _create_schema(conn):
             updated_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_localai_threads_user ON localai_threads(user_id, updated_at);
-        -- role: user·assistant. mode: chat·image·edit·video. state(답): waiting → done·error·cancelled. job: PC에 맡긴 작업 번호
-        -- made_json: 만든 것 {kind, prompt}, files_json: [이름, …]
+        -- role: user·assistant. mode: chat·image·edit·video·music·sfx. state(답): waiting → done·error·cancelled. job: PC에 맡긴 작업 번호
+        -- made_json: 만든 것 {kind, prompt, lyrics(노래)}, files_json: [이름, …]
         CREATE TABLE IF NOT EXISTS localai_messages (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
             thread_id  INTEGER NOT NULL REFERENCES localai_threads(id) ON DELETE CASCADE,

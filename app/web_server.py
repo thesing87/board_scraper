@@ -206,7 +206,7 @@ STATIC_FILES = {
     '/charger/': ('charger.html', 'text/html; charset=utf-8'),
     '/charger.js': ('charger.js', 'application/javascript; charset=utf-8'),
     '/charger.css': ('charger.css', 'text/css; charset=utf-8'),
-    # 로컬 AI (관리자만, localai.py): 집 PC 전원, 대화·그림·영상
+    # 로컬 AI (관리자만, localai.py): 집 PC 전원, 대화·그림·영상·소리
     '/ai/': ('ai.html', 'text/html; charset=utf-8'),
     '/ai.js': ('ai.js', 'application/javascript; charset=utf-8'),
     '/ai-power.js': ('ai-power.js', 'application/javascript; charset=utf-8'),
@@ -3078,7 +3078,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, system_status.snapshot())
 
     # ==========================================
-    # 로컬 AI (/ai/, localai.py): 관리자만. 집 PC 전원, 대화·그림·영상 맡기기
+    # 로컬 AI (/ai/, localai.py): 관리자만. 집 PC 전원, 대화·그림·영상·소리 맡기기
     # ==========================================
     def _ai_user(self):
         """관리자로 로그인한 사람 (_board_viewer), 아니면 응답을 보낸 뒤 None"""
@@ -3090,7 +3090,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_ai(self):
         """{action: status | power_on {ai} | ai_off | power_off {mode} | threads | thread {id} | locate {id} | delete {id}
-        | send {mode, text, thread_id, pictures, shape} | cancel {id} | links | unlink {id}}"""
+        | send {mode, text, thread_id, pictures, shape, lyrics, seconds} | cancel {id} | links | unlink {id}}"""
         viewer = self._ai_user()
         if not viewer:
             return
@@ -3122,7 +3122,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif action == 'send':
                 thread_id = b.get('thread_id')
                 out.update(localai.ask(me, b.get('mode'), b.get('text'), thread_id if type(thread_id) is int else None,
-                                       b.get('pictures') or [], b.get('shape')))
+                                       b.get('pictures') or [], b.get('shape'), lyrics=b.get('lyrics'), seconds=b.get('seconds')))
             elif action == 'cancel':
                 localai.cancel(me, target)
             elif action == 'links':
@@ -3139,7 +3139,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, **out})
 
     def _send_ai_file(self, pure_path):
-        """만든 그림·영상과 붙인 사진: /api/ai/file/{메시지 id}/{이름}. 자기 대화의 것만"""
+        """만든 그림·영상·소리와 붙인 사진: /api/ai/file/{메시지 id}/{이름}. 자기 대화의 것만"""
         viewer = self._ai_user()
         if not viewer:
             return

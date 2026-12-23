@@ -197,6 +197,11 @@ for args, why in (({}, 'Missing'), ({'prompt': 1}, 'must be'), ({'prompt': 'x', 
     got = use('generate_image', **args)
     assert got['isError'] and why in got['content'][0]['text'], got
 assert use('edit_image', job_id=999999, prompt='x')['isError'] and use('get_result', job_id=999999)['isError']
+sung = use('generate_music', prompt='winter song', lyrics='[Verse 1]\nla', seconds=40)
+assert 'Music ready' in sung['content'][0]['text'] and 'Lyrics:\n[Verse 1]\nla' in sung['content'][0]['text'] and pc.specs[-1]['seconds'] == 40
+heard = use('generate_sound_effect', prompt='rain')
+assert 'Sound effect ready' in heard['content'][0]['text'] and len(heard['content']) == 1 and '/ai/#m' in heard['content'][0]['text']
+assert use('generate_music', prompt='x', seconds=999)['isError'] and use('edit_image', job_id=int(re.search(r'job_id (\d+)', heard['content'][0]['text'])[1]), prompt='x')['isError']
 # 오래 걸리면 번호를 주고, get_result로 이어서 받음
 claude_link.WAIT_SECONDS = 0.3
 pc.hold.clear()

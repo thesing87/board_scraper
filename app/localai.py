@@ -1,4 +1,4 @@
-"""로컬 AI (/ai/, 대시보드 '로컬 AI' 카드, Claude 연결): 집 PC를 켜고 끄고, PC의 AI에게 대화·그림·영상을 맡겨요. 관리자만.
+"""로컬 AI (/ai/, 대시보드 '로컬 AI' 카드, Claude 연결): 집 PC를 켜고 끄고, PC의 AI에게 대화·그림·영상·소리를 맡겨요. 관리자만.
 
 - PC에는 관리 프로그램(pc_agent/agent.py)이 떠 있고, 여기서 서명한 요청만 받아요. AI는 평소에 꺼져 있다가 맡길 때 켜져요
 - PC가 꺼져 있으면 랜으로 켜기 신호(WoL)를 보내요 (웹서버 컨테이너가 NAS 네트워크를 직접 써서 집 안 전체로 보낼 수 있음)
@@ -38,10 +38,13 @@ MAX_PICTURES = 3
 MAX_PICTURE_BYTES = 2 * 1024 * 1024
 HISTORY = 16                  # 대화 모델에 함께 보내는 지난 말 수와 글자 수
 HISTORY_CHARS = 16000
-MODES = ('chat', 'image', 'edit', 'video')
+MODES = ('chat', 'image', 'edit', 'video', 'music', 'sfx')
+SOUNDS = {'music': (15, 240), 'sfx': (1, 60)}      # 소리 길이(초)의 범위 (pc_agent/agent.py의 SOUNDS와 같게)
+MAX_SOUND_TEXT, MAX_LYRICS = 1000, 3000
 SHAPES = ('square', 'landscape', 'portrait')
-FILE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm'}
-FILE_NAME = re.compile(r'[a-z0-9_-]{1,30}\.(?:png|jpg|webp|mp4|webm)')
+FILE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm',
+              '.mp3': 'audio/mpeg', '.flac': 'audio/flac'}
+FILE_NAME = re.compile(r'[a-z0-9_-]{1,30}\.(?:png|jpg|webp|mp4|webm|mp3|flac)')
 CLAUDE_TITLE = 'Claude가 부른 작업'
 
 
@@ -374,9 +377,11 @@ def _picture(data):
     return raw
 
 
-def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='web', system=None, alone=False):
+def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='web', system=None, alone=False,
+        lyrics=None, seconds=None):
     """맡기기: 내 말과 기다리는 답을 적고 스레드를 띄움. {thread_id, message_id(답)}를 돌려줌.
-    alone이면 지난 대화를 모델에 보내지 않음 (Claude가 한 번씩 묻는 것)"""
+    alone이면 지난 대화를 모델에 보내지 않음 (Claude가 한 번씩 묻는 것).
+    음악의 lyrics: None이면 대화 모델이 알아서, ''이면 연주곡, 글이면 그 가사. seconds: 소리 길이 (None이면 보통 길이)"""
     text = str(text or '').strip()
     if mode not in MODES or not (text and len(text) <= MAX_TEXT):
         raise LocalAIError(f'할 말을 {MAX_TEXT:,}자까지 적어 주세요.')
@@ -385,6 +390,16 @@ def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='we
     if not isinstance(pictures, (list, tuple)) or len(pictures) > MAX_PICTURES:
         raise LocalAIError(f'사진은 {MAX_PICTURES}장까지 붙일 수 있어요.')
     raw = [p if isinstance(p, bytes) else _picture(p) for p in pictures]
+    if mode in SOUNDS:
+        if len(text) > MAX_SOUND_TEXT:
+            raise LocalAIError(f'소리 설명은 {MAX_SOUND_TEXT:,}자까지 적어 주세요.')
+        if raw:
+            raise LocalAIError('소리를 만들 때는 사진을 붙일 수 없어요.')
+        low, high = SOUNDS[mode]
+        if seconds is not None and not (type(seconds) is int and low <= seconds <= high):
+            raise LocalAIError(f'길이는 {low}초에서 {high}초 사이로 골라 주세요.')
+        if lyrics is not None and not (mode == 'music' and isinstance(lyrics, str) and len(lyrics) <= MAX_LYRICS):
+            raise LocalAIError(f'가사는 {MAX_LYRICS:,}자까지 적어 주세요.')
     if mode == 'image' and raw:
         mode = 'edit'
     if mode == 'edit' and not raw:
@@ -423,7 +438,9 @@ def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='we
         if system:
             spec['system'] = str(system)[:MAX_TEXT]
         if source == 'claude':
-            spec['tools'] = False          # Claude는 그림·영상 도구를 직접 부름
+            spec['tools'] = False          # Claude는 그림·영상·소리 도구를 직접 부름
+    elif mode in SOUNDS:
+        spec.update(prompt=text, lyrics=lyrics.strip() if lyrics is not None else None, seconds=seconds)
     else:
         spec.update(prompt=text, shape=shape, images=[base64.b64encode(p).decode() for p in raw])
     _watch(answer, job, spec)
@@ -444,14 +461,14 @@ def _chat_spec(thread_id, mine, text, raw, alone):
                 break
             made = json.loads(r['made_json']) if r['made_json'] else None
             if made and r['state'] == 'done':
-                if last_image is None and made['kind'] != 'video':
+                if last_image is None and made['kind'] in ('image', 'edit'):
                     path = os.path.join(_folder(r['id']), 'preview.jpg')
                     if os.path.isfile(path):
                         with open(path, 'rb') as f:
                             last_image = base64.b64encode(f.read()).decode()
-                name = {'image': 'make_picture', 'edit': 'edit_picture', 'video': 'make_video'}[made['kind']]
+                name = {'image': 'make_picture', 'edit': 'edit_picture', 'video': 'make_video', 'music': 'make_music', 'sfx': 'make_sound'}[made['kind']]
                 history.append({'role': 'tool', 'tool_name': name, 'content': 'Done. The result was shown to the user.'})
-                history.append({'role': 'assistant', 'content': r['text'], 'tool_calls': [{'function': {'name': name, 'arguments': {'prompt': made['prompt']}}}]})
+                history.append({'role': 'assistant', 'content': r['text'], 'tool_calls': [{'function': {'name': name, 'arguments': {k: made[k] for k in ('prompt', 'lyrics') if made.get(k)}}}]})
             elif r['text']:
                 history.append({'role': r['role'], 'content': r['text']})
     now = {'role': 'user', 'content': text}
