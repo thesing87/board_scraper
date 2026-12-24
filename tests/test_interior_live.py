@@ -95,7 +95,9 @@ assert st == 200 and ct == 'model/gltf-binary' and n > 10000
 assert status('/avatar/moves.glb')[0] == 200
 for name in interior_live.CHARS:
     assert status(f'/avatar/{name}.glb')[0] == 200, name
-    assert status(f'/avatar/{name}_run.glb')[0] == 200, name   # 뛰기 동작 (없으면 아바타가 안 나옴)
+    assert status(f'/avatar/{name}_run.glb')[0] == 200, name   # 걷기·뛰기 동작 (없으면 아바타가 안 나옴)
+    raw = open(os.path.join(os.path.dirname(web_server.__file__), 'static', 'avatar', f'{name}_run.glb'), 'rb').read()
+    assert {a['name'] for a in json.loads(raw[20:20 + int.from_bytes(raw[12:16], 'little')])['animations']} == {'Walk_A', 'Runing_A'}, name
     for k in ('c', 'n', 'h', 't'):   # 색 · 요철 · 머리카락 자리 · 얼굴 그림
         assert status(f'/avatar/{name}_{k}.webp')[:2] == (200, 'image/webp'), (name, k)
 for bad in ('/avatar/nope.glb', '/avatar/../web_server.py', '/avatar/%2e%2e/x.glb', '/avatar/knit.js', '/avatar/README.md'):

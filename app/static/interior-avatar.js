@@ -31,13 +31,13 @@ const CLIP = { idle: 'Idle_A', walk: 'Walk_A', run: 'Runing_A', look: 'LookingAr
 const ONCE = new Set(['look', 'stretch', 'jump', 'fall']);   // 한 번 하고 멈춤 (나머지는 되풀이)
 export const EMOTES = [['look', '두리번'], ['stretch', '기지개'], ['jump', '점프'], ['pose', '포즈'], ['fall', '쓰러지기']];
 export const HEIGHT = 1.7;   // m, 눈높이·카메라의 기준 키 (캐릭터마다 실제 키는 WHO에, 문 높이 2.1m)
-const STEP = { walk: 1.486, run: 3.17 };   // 동작 그대로일 때 엉덩이 높이 1m마다 1초에 나가는 거리(m). 실제로 움직인 만큼 재생 빠르기를 맞춰 발이 미끄러지지 않게 함
-const RUN_V = 1;   // 뛰기 파일(<이름>_run.glb)을 바꾸면 올림
+const STEP = { walk: 1.6, run: 3.17 };   // 동작 그대로일 때 엉덩이 높이 1m마다 1초에 나가는 거리(m). 실제로 움직인 만큼 재생 빠르기를 맞춰 발이 미끄러지지 않게 함
+const RUN_V = 2;   // 걷기·뛰기 파일(<이름>_run.glb)을 바꾸면 올림
 const API = '/api/ledger/interior';
 
 const loader = new GLTFLoader();
 const texLoader = new THREE.TextureLoader();
-const tmpl = {}, pics = {}, runs = {};  // 이름 → Promise<scene>, 그림 이름 → Promise<Texture>, 이름 → Promise<뛰기 AnimationClip>
+const tmpl = {}, pics = {}, gaits = {};  // 이름 → Promise<scene>, 그림 이름 → Promise<Texture>, 이름 → Promise<걷기·뛰기 AnimationClip[]>
 let movesP = null;           // Promise<AnimationClip[]>
 function loadChar(name) {
   return tmpl[name] || (tmpl[name] = loader.loadAsync(`/avatar/${name}.glb?v=${V}`).then(g => g.scene).catch(err => { delete tmpl[name]; throw err; }));
@@ -45,17 +45,18 @@ function loadChar(name) {
 function loadMoves() {
   return movesP || (movesP = loader.loadAsync(`/avatar/moves.glb?v=${V}`).then(g => g.animations).catch(err => { movesP = null; throw err; }));
 }
-function loadRun(name) {
-  return runs[name] || (runs[name] = loader.loadAsync(`/avatar/${name}_run.glb?v=${RUN_V}`).then(g => g.animations[0]).catch(err => { delete runs[name]; throw err; }));
+function loadGait(name) {
+  return gaits[name] || (gaits[name] = loader.loadAsync(`/avatar/${name}_run.glb?v=${RUN_V}`).then(g => g.animations).catch(err => { delete gaits[name]; throw err; }));
 }
 function loadPic(file, srgb) {
   return pics[file] || (pics[file] = texLoader.loadAsync(`/avatar/${file}.webp?v=${V}`).then(t => Object.assign(t, { flipY: false, anisotropy: 4, colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace })).catch(err => { delete pics[file]; throw err; }));
 }
 // 동작의 엉덩이 자리는 '엉덩이 높이 = 1'로 적혀 있어 캐릭터의 엉덩이 높이를 곱함 (캐릭터마다 한 번)
-function clipsFor(src, moves, run) {
+// 걷기·뛰기는 그 캐릭터의 것(다리 길이에 맞춤), 나머지는 모두 같이 쓰는 것
+function clipsFor(src, moves, gait) {
   if (src.userData.clips) return src.userData.clips;
   const h = src.getObjectByName('Hips').position;
-  return src.userData.clips = [...moves.filter(c => c.name !== run.name), run].map(c => new THREE.AnimationClip(c.name, c.duration, c.tracks.map(t => {
+  return src.userData.clips = [...moves.filter(c => !gait.some(o => o.name === c.name)), ...gait].map(c => new THREE.AnimationClip(c.name, c.duration, c.tracks.map(t => {
     if (t.name !== 'Hips.position') return t;
     const v = t.values.slice();
     for (let i = 0; i < v.length; i += 3) { v[i] = h.x + v[i] * h.y; v[i + 1] = h.y + v[i + 1] * h.y; v[i + 2] = h.z + v[i + 2] * h.y; }
@@ -93,8 +94,8 @@ function makeAvatar(name, mine) {
 async function setLook(av, look) {
   const name = WHO[look.char] ? look.char : CHARS[0], key = name + '|' + look.hair; if (av.look === key) return;
   av.look = key; const n = ++av.loading;
-  let src, moves, run, skin;
-  try { [src, moves, run, skin] = await Promise.all([loadChar(name), loadMoves(), loadRun(name), makeSkin(name, look.hair)]); } catch (err) { if (n === av.loading) av.look = null; return; }   // 못 받으면 지금 모습 그대로
+  let src, moves, gait, skin;
+  try { [src, moves, gait, skin] = await Promise.all([loadChar(name), loadMoves(), loadGait(name), makeSkin(name, look.hair)]); } catch (err) { if (n === av.loading) av.look = null; return; }   // 못 받으면 지금 모습 그대로
   if (n !== av.loading) { skin.dispose(); return; }   // 그사이 또 바꿈
   const model = cloneSkinned(src), tall = WHO[name][1];
   model.traverse(o => { if (o.isMesh) { o.material = skin; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });   // 걷는 동안 몸이 처음 자리 밖으로 나가도 그림
@@ -102,7 +103,7 @@ async function setLook(av, look) {
   if (av.wrap) { av.root.remove(av.wrap); av.mixer.stopAllAction(); av.skin.dispose(); }
   av.wrap = wrap; av.skin = skin; av.root.add(wrap); av.tag.position.y = tall + 0.2; av.hip = src.getObjectByName('Hips').position.y * tall;
   av.mixer = new THREE.AnimationMixer(model); av.acts = {};
-  for (const c of clipsFor(src, moves, run)) av.acts[c.name] = av.mixer.clipAction(c);
+  for (const c of clipsFor(src, moves, gait)) av.acts[c.name] = av.mixer.clipAction(c);
   av.cur = null; play(av, av.a, true); av.mixer.update(0.3);
 }
 function play(av, a, now) {
