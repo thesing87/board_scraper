@@ -100,11 +100,12 @@ button.site-nav-item { margin: 0; appearance: none; font-family: inherit; letter
 .site-theme-btn svg { width: 15px; height: 15px; flex: 0 0 auto; }
 .site-share-btn:hover,
 .site-full-btn:hover,
+.site-theme-btn:hover { border-color: var(--accent, #2563EB); color: var(--accent, #2563EB); }
+
 /* YeYe홈 페이지들의 로그인 칸 아래 '처음이면 회원가입' (사이트 로그인 창으로) */
 .auth-join { align-self: center; justify-self: center; padding: 8px 10px; color: #1D4ED8; font-size: 13.5px; text-decoration: none; }
 html.theme-dark .auth-join { color: #93B8FF; }
 .auth-join:hover { text-decoration: underline; }
-.site-theme-btn:hover { border-color: var(--accent, #2563EB); color: var(--accent, #2563EB); }
 
 .site-top > .site-nav { margin: -2px 0 0; padding: 0 20px 8px; }
 .site-top > .site-nav.is-compact { margin: 0; padding: 0 12px 8px; }
