@@ -11,10 +11,13 @@ const post = (path, body, more) => fetch(path, { method: 'POST', headers: { 'Con
 
 /* 달리는 동안 고르는 말. 수를 바꾸면 minicar_live.py의 WORDS도 함께 */
 export const WORDS = ['빨리 와!', '기다려!', '잘한다!', '아깝다!', '미안!', '비켜 줘!'];
+const LOG = 50;         // 기억하는 지난 대화. 수를 바꾸면 minicar_live.py의 LOG도 함께
 let es = null, key = '', wait = 0, seq = 0, flying = 0;
+const keep = line => { live.log = [...live.log, line].slice(-LOG); live.on.log(); };
 export const live = {
     me: 0, room: null, down: false,      // room: 서버가 준 방의 모습 {id, track, members, race}. 들어와 있지 않으면 null
-    on: { room() {}, start() {}, move() {}, say() {}, gone() {} },
+    log: [],                             // 이 방의 지난 대화 [{n 차례, id, name, say} · {n, track} 달리기 시작 · {n, won, name} 그 판의 1등]
+    on: { room() {}, start() {}, move() {}, say() {}, log() {}, gone() {} },
     /* 함께 달릴 사람을 기다리는 방들 */
     async waiting() { const res = await fetch(`${API}?rooms=1`, { cache: 'no-cache', signal: AbortSignal.timeout?.(6000) }); return res.ok ? (await res.json()).rooms : []; },
     /* 방에 들어감. id가 없으면 기다리는 방으로, 그런 방도 없으면 track으로 새 방을 엶 */
@@ -24,16 +27,17 @@ export const live = {
         await new Promise((ok, no) => {
             const s = es = new EventSource(`${API}/live?room=${encodeURIComponent(data.room)}&cid=${cid}`), hear = (name, act) => s.addEventListener(name, e => { if (es === s) act(JSON.parse(e.data)); });
             const late = setTimeout(() => { if (es === s && !live.room) { live.shut(); no(new Error('')); } }, 9000);
-            hear('hello', h => { clearTimeout(late); live.me = h.me; key = h.key; live.room = h.room; live.down = false; ok(); live.on.room(); });
+            hear('hello', h => { clearTimeout(late); live.me = h.me; key = h.key; live.room = h.room; live.log = h.log; live.down = false; ok(); live.on.room(); live.on.log(); });
             hear('room', r => { live.room = r; live.on.room(); });
             hear('start', r => { seq = 0; live.on.start(r); });
             hear('m', m => live.on.move(m));
-            hear('say', s => live.on.say(s));
+            hear('say', s => { keep(s); live.on.say(s); });
+            hear('mark', keep);
             hear('bye', () => { live.shut(); live.on.gone('다른 창에서 함께 달리기를 열었어요'); });
             s.onerror = () => { if (es !== s) return; live.down = true; if (s.readyState === EventSource.CLOSED) { clearTimeout(late); const was = live.room; live.shut(); if (was) live.on.gone('방과 연결이 끊어졌어요'); else no(new Error('')); } else if (live.room) live.on.room(); };
         });
     },
-    shut() { es?.close(); es = null; key = ''; live.room = null; live.down = false; },
+    shut() { es?.close(); es = null; key = ''; live.room = null; live.log = []; live.down = false; },
     leave() { if (key) post(`${API}/live`, { k: key, leave: 1 }, { keepalive: true }).catch(() => { /* 연결이 끊기면 서버가 알아챔 */ }); live.shut(); },
     /* 방에 알림: {ready} · {track} · {done, ms} · {quit} */
     async tell(body) { if (!key) return; try { const res = await post(`${API}/live`, { k: key, ...body }); if (!res.ok) throw new Error(((await res.json()).message || '').replace(/^❌ /, '')); return true; } catch (e) { return false; } },

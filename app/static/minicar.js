@@ -152,7 +152,7 @@ let gathering = false, seated = '';
 /* 기다리는 방이 있으면 그 방으로, 없으면 새로 엶 */
 async function gather(id) {
     if (gathering || starting || busy) return; gathering = true; sound.wake(); $('stage').classList.add('calling');
-    try { await flush().catch(() => { /* 못 보낸 판은 다음에 */ }); await live.enter(id, here); } catch (e) { if (e.status === 401) location.reload(); toast(e.message || '연결되지 않아 지금은 함께 달릴 수 없어요'); seek(); } finally { gathering = false; $('stage').classList.remove('calling'); }
+    try { await flush().catch(() => { /* 못 보낸 판은 다음에 */ }); await live.enter(id, here); seenLine = live.log.at(-1)?.n || 0; logs(); } catch (e) { if (e.status === 401) location.reload(); toast(e.message || '연결되지 않아 지금은 함께 달릴 수 없어요'); seek(); } finally { gathering = false; $('stage').classList.remove('calling'); }
 }
 /* 출발선에 모인 자리: 나는 늘 왼쪽 앞, 다른 사람은 온 차례대로 */
 function lobbySeat(i) { const a = T.START - 9, [back, off, turn] = [[3, -.085, .12], [3, .085, -.12], [9.5, -.1, .1], [9.5, .1, -.1]][i], p = T.at(a - back); return { x: p.x + p.tz * off, z: p.z - p.tx * off, h: p.h + turn, s: a - back }; }
@@ -203,7 +203,7 @@ function nudge(dt) {
         if (hit < -.3 && clock - bumpAt > .35) { bumpAt = clock; shake = min(.25, -hit * .12); sound.bump(min(.8, -hit)); navigator.vibrate?.(12); }
     }
 }
-/* ───────── 함께 달리는 사람과 채팅: 대기방은 차 위의 말풍선, 달리는 동안은 차례 목록의 이름 옆, 결과 화면은 이름 아래. 어디에도 남기지 않음 ───────── */
+/* ───────── 함께 달리는 사람과 채팅: 대기방은 차 위의 말풍선, 달리는 동안은 차례 목록의 이름 옆, 결과 화면은 이름 아래. 사라진 말은 지난 대화에 ───────── */
 const said = new Map(), bubs = $('bubs'), words = $('words'), spot = V3();      // said: 사람 → {text, until, el 말풍선}
 const saying = id => { const s = said.get(id); return s && s.until > performance.now() ? s.text : ''; };
 live.on.say = ({ id, say: what }) => {
@@ -229,6 +229,31 @@ let pickT = 0; words.innerHTML = WORDS.map((w, i) => `<button type="button" tabi
 function pick(on) { words.hidden = !on; $('talk').classList.toggle('on', on); clearTimeout(pickT); if (on) pickT = setTimeout(pick, 6000, false); }
 async function speak(n) { pick(false); const bad = await live.say(n); if (bad) toast(bad); }
 words.addEventListener('pointerup', e => { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-word]'); if (b) speak(+b.dataset.word); });
+/* 지난 대화: 적는 칸 위에 최근 두 줄, 누르면 위로 펼쳐짐. 낮은 화면(.low)에서는 두 줄 대신 적는 칸 왼쪽의 단추에 안 본 말의 수. 목록은 방에 있는 동안만(live.log) */
+let past = null, seenLine = 0;      // past: 펼친 판, seenLine: 여기까지 봄 (줄의 차례 n)
+for (const f of document.querySelectorAll('.chat')) f.insertAdjacentHTML('afterbegin', `<div class="past" hidden><header><b>지난 대화</b><button type="button" data-do="log" aria-label="지난 대화 닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header><ol></ol></div>
+    <button type="button" class="log" data-do="log" aria-expanded="false" hidden><span></span><svg class="up" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg><svg class="talk" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4zM8.5 10.5h7"/></svg><em hidden></em></button>`);
+const chatForm = () => mode === 'room' ? document.querySelector('#room .chat') : page === 'done' && live.room ? $('chat-over') : null;
+const line = (l, tag) => l.say === undefined ? `<li class="mark">${l.won === undefined ? `${TRACKS[l.track].name} 달리기` : l.won === live.me ? '내가 1등' : `${esc(l.name)} 1등`}</li>` : `<${tag}${l.id === live.me ? ' class="me"' : ''}><b>${l.id === live.me ? '나' : esc(l.name)}</b>${esc(typeof l.say === 'number' ? WORDS[l.say] : l.say)}</${tag}>`;
+function logs(mine = false) {      // mine: 방금 내가 한 말이면 맨 아래로
+    const f = chatForm(); if (!f) return; const talk = live.log.filter(l => l.say !== undefined), low = stage.classList.contains('low');
+    if (past || !low) seenLine = live.log.at(-1)?.n || 0; const fresh = talk.filter(l => l.n > seenLine && l.id !== live.me).length;
+    const b = f.querySelector('.log'), em = b.querySelector('em'); b.hidden = !talk.length; b.firstElementChild.innerHTML = talk.slice(-2).map(l => line(l, 'i')).join(''); em.hidden = !fresh; em.textContent = fresh; b.setAttribute('aria-label', fresh ? `지난 대화 펼치기, 안 본 말 ${fresh}개` : '지난 대화 펼치기');
+    if (past) { const o = past.querySelector('ol'), low = o.scrollHeight - o.scrollTop - o.clientHeight < 40; o.innerHTML = live.log.map(l => line(l, 'li')).join(''); if (low || mine) o.scrollTop = 1e6; }      // 위로 올려 읽는 동안에는 그 자리에
+    long();
+}
+live.on.log = () => logs(live.log.at(-1)?.id === live.me);
+function unfold(on) {
+    if (on && typing && innerWidth > innerHeight) typing.blur();      // 누운 휴대폰은 자판과 펼친 판을 함께 놓을 데가 없음
+    if (past) { past.hidden = true; past.parentNode.querySelector('.log').setAttribute('aria-expanded', false); past = null; }
+    const f = on && chatForm(); if (!f) return; past = f.querySelector('.past'); past.hidden = false; f.querySelector('.log').setAttribute('aria-expanded', true); logs(); roomy(); past.querySelector('ol').scrollTop = 1e6;
+}
+/* 펼친 판의 자리: 적는 칸 바로 위에서, 제목 아래까지. 좁으면 제목도 덮고, 누운 휴대폰처럼 위가 거의 없으면 적는 칸 아래로 */
+function roomy() {
+    if (!past) return; const box = e => e.getBoundingClientRect(), f = past.parentNode, pad = getComputedStyle(f.closest('.pane')), word = box(f.elements.word), s = box(stage), foot = word.top - 8, name = box(document.querySelector('#room .name')), under = mode === 'room' && name.right > box(f).left ? name.bottom + 8 : 0;
+    const up = foot - (under && foot - under >= 220 ? under : s.top + parseFloat(pad.paddingTop) - 10), down = s.bottom - parseFloat(pad.paddingBottom) - word.bottom - 8, below = up < 170 && down > up;
+    past.style.top = below ? `${word.bottom + 8 - box(f).top}px` : 'auto'; past.style.bottom = below ? 'auto' : `${box(f).bottom - foot}px`; past.style.maxHeight = `${min(420, below ? down : up)}px`;
+}
 /* 직접 적기: 보낸 뒤에도 자판을 그대로 둠. 못 보내면 적은 말을 돌려놓음 */
 stage.addEventListener('submit', async e => { e.preventDefault(); const f = e.target.elements.word, t = f.value.trim(); if (!t) return; f.value = ''; const bad = await live.say(t); if (bad) { toast(bad); f.value ||= t; } });
 for (const b of document.querySelectorAll('.chat button')) b.addEventListener('mousedown', e => e.preventDefault());
@@ -238,11 +263,14 @@ function keyboard() {
     if (!typing) return; if (innerWidth !== wide0) { typing.blur(); return; }
     const v = window.visualViewport, under = v ? innerHeight - v.offsetTop - v.height : 0; let kb = 0;
     if (under > 100 || tall0 - innerHeight > 100) { risen = true; kb = max(0, under); } else if (risen) { typing.blur(); return; } else if (performance.now() - since > 440) kb = innerHeight * (innerHeight > innerWidth ? .5 : .64);      // 자판이 내려갔으면 그만 적는 것
-    lift = kb / innerHeight; stage.style.setProperty('--kb', `${round(kb)}px`); if (page === 'done') setTimeout(() => { $('over').scrollTop = 1e6; }, 60);
+    lift = kb / innerHeight; stage.style.setProperty('--kb', `${round(kb)}px`); if (page === 'done') setTimeout(() => { $('over').scrollTop = 1e6; }, 60); roomy();
 }
-stage.addEventListener('focusin', e => { if (!finger || !e.target.matches('.chat input')) return; typing = e.target; tall0 = innerHeight; wide0 = innerWidth; since = performance.now(); risen = false; stage.classList.add('typing'); keyboard(); setTimeout(keyboard, 450); });
-stage.addEventListener('focusout', () => { if (!typing) return; typing = null; lift = 0; stage.classList.remove('typing'); stage.style.removeProperty('--kb'); });
+stage.addEventListener('focusin', e => { if (!finger || !e.target.matches('.chat input')) return; if (innerWidth > innerHeight) unfold(false); typing = e.target; tall0 = innerHeight; wide0 = innerWidth; since = performance.now(); risen = false; stage.classList.add('typing'); keyboard(); setTimeout(keyboard, 450); });
+stage.addEventListener('focusout', () => { if (!typing) return; typing = null; lift = 0; stage.classList.remove('typing'); stage.style.removeProperty('--kb'); roomy(); });
 for (const [t, ev] of [[window, 'resize'], [window.visualViewport, 'resize'], [window.visualViewport, 'scroll']]) t?.addEventListener(ev, keyboard);
+/* 두 줄을 놓을 높이가 없는 화면. 자판이 창을 줄여도 원래 높이로 봄 */
+function lowness() { const h = stage.clientHeight + (typing ? max(0, tall0 - innerHeight) : 0), low = h <= 480 || h < 560 && innerWidth < innerHeight; if (low !== stage.classList.contains('low')) { stage.classList.toggle('low', low); logs(); } roomy(); }
+new ResizeObserver(lowness).observe(stage);
 /* 첫 화면에서: 함께 달릴 사람을 기다리는 방이 있으면 알려 줌 */
 let calls = [];
 async function seek() {
@@ -448,9 +476,9 @@ function hud(dt) {
 
 /* ───────── 화면 바꾸기 ───────── */
 function show(m) {
-    mode = m; stage.dataset.mode = m; stage.querySelector('.chat input:focus')?.blur(); pick(false); $('talk').hidden = !run?.live; root.classList.toggle('playing', m === 'play' || !!run);
+    mode = m; stage.dataset.mode = m; stage.querySelector('.chat input:focus')?.blur(); unfold(false); pick(false); $('talk').hidden = !run?.live; root.classList.toggle('playing', m === 'play' || !!run);
     if (m === 'play') { page = ''; last = 0; hudT = 0; } else { release(); if (!run) { stopCount(); hints = []; $('say').classList.remove('on'); } }
-    sound.music(run || page === 'done' ? String(TRACKS[(T?.index ?? 0)].song) : 'menu'); sound.hush(m !== 'play' && (!!run || page === 'done')); awake(m === 'play' || m === 'room'); bar();
+    sound.music(run || page === 'done' ? String(TRACKS[(T?.index ?? 0)].song) : 'menu'); sound.hush(m !== 'play' && (!!run || page === 'done')); awake(m === 'play' || m === 'room'); bar(); logs();
 }
 const goals = i => `<div class="goals">${TRACKS[i].goal.map((g, m) => `<span class="${me.medals[i] <= m ? 'won' : ''}"><i class="medal m${m}"></i>${g}초</span>`).join('')}</div>`;
 const josa = (w, a, b) => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? a : b);
@@ -464,13 +492,14 @@ function title() {                                                            //
 }
 async function look(i) { here = clamp(i, 0, TRACKS.length - 1); title(); if (here < me.open) store.set('here', here); if (T?.index !== here) await wear(here); }      // 닫힌 길도 구경은 할 수 있게
 function open_(p) { page = p; show('over'); turn(p); $('over').scrollTop = 0; }
-function turn(p) { if (PAGES[p]) $('page').innerHTML = PAGES[p](); const on = p === 'done' && !!done?.live && !!live.room; $('chat-over').hidden = !on; $('over').classList.toggle('talks', on); told(); long(); }
+function turn(p) { if (PAGES[p]) $('page').innerHTML = PAGES[p](); const on = p === 'done' && !!done?.live && !!live.room; $('chat-over').hidden = !on; $('over').classList.toggle('talks', on); if (past && !on) unfold(false); told(); logs(); long(); }
 const long = () => { const o = $('over'); o.classList.toggle('long', o.scrollHeight > o.clientHeight + 2); };      // 넘칠 때만 아래 단추 뒤를 어둡게
 function toTitle() { if (live.room) live.leave(); said.clear(); bubs.replaceChildren(); run = null; done = null; page = ''; over = 0; others.forEach(VIEW.drop); others = []; ghosts = []; start = Infinity; if (T) tidy(); show('title'); title(); if (T?.index !== here) wear(here); seek(); }
 function pause() { if (mode === 'play' && run?.live) { if (!over) open_('pause'); } else if (mode === 'play' && !over && clock >= start) open_('pause'); else if (mode === 'play' && !over) toTitle(); }      // 출발 전이면 첫 화면으로
 /* 뒤로가기: 달리는 동안에는 멈춤, 덮은 화면은 닫음 */
 function back() {
     if (typing) { typing.blur(); return true; }
+    if (past) { unfold(false); return true; }
     if (mode === 'play') { pause(); return true; }
     if (page === 'pause') { DO.resume(); return true; }
     if (mode === 'room') { toTitle(); return true; }
@@ -510,7 +539,7 @@ const PAGES = {
 
 /* ───────── 단추 ───────── */
 const DO = {
-    race, pause, title: toTitle, gather() { gather(); }, lobby: toRoom, ready() { live.tell({ ready: myself()?.state !== 'ready' }); }, quit() { live.tell({ quit: 1 }); stopCount(); toRoom(); }, resume() { if (run) show('play'); }, set() { open_('set'); }, retry() { wear(live.room ? live.room.track : here).then(ok => ok && lobby()); },
+    race, pause, title: toTitle, gather() { gather(); }, lobby: toRoom, ready() { live.tell({ ready: myself()?.state !== 'ready' }); }, quit() { live.tell({ quit: 1 }); stopCount(); toRoom(); }, resume() { if (run) show('play'); }, log() { unfold(!past); }, set() { open_('set'); }, retry() { wear(live.room ? live.room.track : here).then(ok => ok && lobby()); },
     again() { here = done.track; race(); }, music() { opt.music = !opt.music; hear(); }, fx() { opt.fx = !opt.fx; hear(); }, help() { opt.help = !opt.help; hear(); },
 };
 function hear() { store.set('opt', opt); sound.set(opt.music, opt.fx); turn(page); }

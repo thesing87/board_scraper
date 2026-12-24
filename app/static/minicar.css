@@ -89,12 +89,31 @@ html:not(.in-app):not(.playing) .stage { top: var(--mc-bar, 0px); }     /* 위�
 #room > * { pointer-events: auto; } #room .name { justify-self: start; }
 @media (orientation: landscape) { #room { grid-template: 1fr / minmax(0, 1fr) minmax(0, 400px); column-gap: 20px; } #room .desk { grid-column: 2; } }      /* 누운 화면: 차들은 왼쪽, 판은 오른쪽 */
 /* 채팅: 적는 칸, 차 위의 말풍선 */
-.chat { display: grid; grid-template-columns: minmax(0, 1fr) 52px; gap: 8px; }
+.chat { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 52px; gap: 8px; }
 .chat input { min-width: 0; height: 50px; padding: 0 16px; border: 0; border-radius: 14px; background: rgba(255, 255, 255, .95); color: var(--mc-ink); font: 600 16px/1.3 var(--font); }
+.chat input:placeholder-shown { text-overflow: ellipsis; }
 .chat input::placeholder { color: #5b6680; opacity: 1; }
 .chat input:focus { outline: 3px solid var(--mc-sun); outline-offset: 0; }
 .chat button { height: 50px; min-height: 0; padding: 0; border-radius: 14px; background: #1766ab; display: grid; place-items: center; }
 .chat svg { width: 24px; height: 24px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+/* 지난 대화: 적는 칸 위의 최근 두 줄(.log)과 누르면 펼쳐지는 판(.past). 낮은 화면(.low)에서는 두 줄 대신 적는 칸 왼쪽의 단추 */
+.stage .chat .log { grid-column: 1 / -1; position: relative; grid-template-columns: minmax(0, 1fr) 24px; gap: 8px; width: 100%; height: 60px; padding: 0 9px 0 14px; background: var(--mc-glass); font-weight: 600; font-size: 15px; line-height: 1.55; text-align: left; }
+.log span { width: 100%; }
+.log i { display: block; font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log em { position: absolute; right: -2px; top: -7px; min-width: 23px; height: 23px; padding: 0 6px; border-radius: 12px; background: var(--mc-road); font: 800 13px/23px var(--font); text-align: center; }
+.log .talk, .stage:not(.low) .log em { display: none; }
+.low .chat:has(.log:not([hidden])) { grid-template-columns: 50px minmax(0, 1fr) 52px; }
+.stage.low .chat .log { grid-column: auto; grid-template-columns: 1fr; height: 50px; padding: 0; background: rgba(20, 33, 58, .86); }
+.low .log :is(span, .up) { display: none; } .low .log .talk { display: block; }
+:is(.log, .past li) b { margin-right: 8px; color: #a9d2ff; font-weight: 800; }
+:is(.log, .past) .me b { color: var(--mc-sun); }
+.past { position: absolute; left: 0; right: 0; z-index: 3; display: grid; grid-template-rows: auto minmax(0, 1fr); border-radius: 16px; background: rgb(24, 37, 65); box-shadow: 0 8px 26px rgba(10, 16, 32, .5); }
+.past header { display: flex; justify-content: space-between; align-items: center; padding: 3px 3px 0 16px; }
+.stage .past button { width: 46px; height: 46px; background: none; }
+.stage .past ol { display: grid; gap: 5px; align-content: start; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 13px; }
+.past li { font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.past .mark { display: flex; align-items: center; gap: 10px; margin: 5px 0; font-size: 14px; font-weight: 700; color: var(--mc-dim); }
+.past .mark::before, .past .mark::after { content: ''; flex: 1; height: 1px; background: var(--mc-line); }
 #bubs { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none !important; }
 #room .desk, #room .out { position: relative; z-index: 2; }
 .bub { position: absolute; left: 0; top: 0; width: max-content; max-width: min(240px, 62%); padding: 7px 13px 8px; border-radius: 14px; background: #fff; color: var(--mc-ink); font-weight: 800; font-size: 15px; line-height: 1.35; text-align: center; word-break: keep-all; overflow-wrap: anywhere; box-shadow: 0 4px 14px rgba(10, 16, 32, .35); }
@@ -210,6 +229,8 @@ html:not(.in-app):not(.playing) .stage { top: var(--mc-bar, 0px); }     /* 위�
 #chat-over { position: sticky; bottom: 0; width: min(100%, 560px); padding: 0 0 calc(14px + var(--sb)); background: rgb(18, 29, 54); }
 .typing #chat-over { padding: 10px 0 12px; }
 .talks .stay { bottom: calc(64px + var(--sb)); padding-bottom: 10px; }
+.stage:not(.low) .talks:has(.log:not([hidden])) .stay { bottom: calc(132px + var(--sb)); }
+#chat-over .log { background: #2c3a5c; }      /* 아래에 붙은 칸 뒤로 지나가는 글자가 비치지 않게 */
 .board em { font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; }
 .board .me { background: var(--mc-road); }
 .board.plain li { grid-template-columns: 26px minmax(0, 1fr) auto; }

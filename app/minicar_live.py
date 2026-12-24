@@ -1,11 +1,11 @@
 """게임 '거실 그랑프리'의 함께 달리기: 방에 모여 출발선에 서고, 같은 순간에 출발해 서로의 차를 보며 달려요. 기록·동전은 minicar.py
 
-- 화면이 /api/games/minicar/live?room=ID&cid=창 이름 을 SSE(EventSource)로 열어 두면 방의 소식을 받음: hello · room(방의 모습 전체) · start · m(차의 자리) · say(누가 한 말) · bye
+- 화면이 /api/games/minicar/live?room=ID&cid=창 이름 을 SSE(EventSource)로 열어 두면 방의 소식을 받음: hello · room(방의 모습 전체) · start · m(차의 자리) · say(누가 한 말) · mark(지난 대화에 끼는 줄) · bye
 - 방은 POST /api/games/minicar/live {action: gather, room, track}로 찾거나 엶. 손님 주소(guests.py)로 들어온 사람은 혼자만 달림
 - 보내는 것은 POST /api/games/minicar/live {k: 열쇠, …}: ready · track · m · say · done · quit · leave. 로그인은 들어올 때 한 번만 확인하고
   그때 준 열쇠로 그 사람을 알아봄 (한 사람이 1초에 8번 보내므로, 그때마다 DB를 읽으면 NAS에 무거움)
 - 차는 저마다 자기 기기에서 몰고 서버는 자리를 옮겨 주기만 함. 시간도 자기 기기에서 재므로 연결이 느려도 기록은 그대로
-- 방은 메모리에만 있음 (서버를 다시 켜면 없어짐). 연결이 끊겨도 GRACE초 동안은 자리를 남겨 두어, 다시 이어지면 그대로 달림
+- 방과 그 방의 지난 대화(LOG개)는 메모리에만 있음 (모두 나가거나 서버를 다시 켜면 없어짐). 연결이 끊겨도 GRACE초 동안은 자리를 남겨 두어, 다시 이어지면 그대로 달림
 - 두 사람 이상이 모두 준비하면 출발. 출발선의 앞자리는 지난 판에 늦게 들어온 사람부터"""
 import secrets
 import threading
@@ -26,6 +26,7 @@ RACES = 200                    # 달린 판을 이만큼 기억함 (아직 안 �
 MOVE = 13                      # 자리 한 번의 수: 차례, 시간, x, z, y, 보는 쪽, x·z·y로 가는 빠르기, 나아간 칸, 빠르기, 핸들, 표시
 WORDS = 6                      # 달리는 동안 고르는 말의 수 (minicar-live.js의 WORDS와 같아야 함)
 SAY_MAX, SAY_MOST, SAY_WINDOW = 60, 5, 6      # 한 번에 60자까지, 6초에 다섯 번까지
+LOG = 50                       # 방마다 기억하는 지난 대화 (minicar-live.js의 LOG와 같아야 함)
 JOINER = '\u200d'              # 그림 글자 여럿을 하나로 잇는 보이지 않는 글자
 
 
@@ -45,11 +46,18 @@ class Room:
     def __init__(self, track):
         self.id, self.track, self.made = secrets.token_hex(4), track, time.monotonic()
         self.members = []              # 들어온 차례. 맨 앞이 길을 고르는 사람
-        self.race = None               # 지금(또는 바로 앞) 판 {run, track, at, rows: [{id, name, car, ms, state}]}
+        self.race = None               # 지금(또는 바로 앞) 판 {run, track, at, over, rows: [{id, name, car, ms, state}]}
+        self.log, self.count = [], 0   # 지난 대화 [{n 차례, id, name, say} · {n, track} 달리기 시작 · {n, won, name} 그 판의 1등]
 
     def view(self):
         return {'id': self.id, 'track': self.track, 'members': [{'id': m.id, 'name': m.name, 'car': m.car, 'state': m.state} for m in self.members],
                 'race': {k: self.race[k] for k in ('run', 'track', 'rows')} if self.race else None}
+
+    def note(self, event, line):
+        """지난 대화에 한 줄 더하고 모두에게 알림"""
+        self.count += 1
+        self.log = [*self.log, {'n': self.count, **line}][-LOG:]      # 새 목록: 들어온 사람에게 준 hello는 잠금 밖에서 보내므로
+        self.send(event, self.log[-1])
 
     def row(self, user_id):
         return next((r for r in self.race['rows'] if r['id'] == user_id), None) if self.race else None
@@ -93,7 +101,19 @@ class Hub:
         row = room.row(member.id)
         if member.state == 'race' and row and row['ms'] is None:
             row['state'] = why
+            Hub._over(room)
         member.state = 'room'
+
+    @staticmethod
+    def _over(room):
+        """모두 들어오거나 그만두었으면 지난 대화에 1등을 적음 (한 판에 한 번)"""
+        race = room.race
+        if race['over'] or any(r['state'] == 'race' for r in race['rows']):
+            return
+        race['over'] = True
+        best = min((r for r in race['rows'] if r['ms'] is not None), key=lambda r: r['ms'], default=None)
+        if best:
+            room.note('mark', {'won': best['id'], 'name': best['name']})
 
     def _sweep(self):
         now = time.monotonic()
@@ -116,13 +136,14 @@ class Hub:
         last = {r['id']: r['ms'] or minicar.SLOW + 1 for r in room.race['rows']} if room.race else {}
         order = sorted(room.members, key=lambda m: -last.get(m.id, 0))
         run = 'live-' + secrets.token_hex(8)
-        room.race = {'run': run, 'track': room.track, 'at': time.monotonic(),
+        room.race = {'run': run, 'track': room.track, 'at': time.monotonic(), 'over': False,
                      'rows': [{'id': m.id, 'name': m.name, 'car': m.car, 'ms': None, 'state': 'race'} for m in order]}
         self.races[run] = (room.track, {m.id for m in order})
         while len(self.races) > RACES:
             del self.races[next(iter(self.races))]
         for m in room.members:
             m.state, m.seq = 'race', -1
+        room.note('mark', {'track': room.track})
         self._news(room)
         room.send('start', {'run': run, 'track': room.track, 'in': COUNT})
 
@@ -190,7 +211,7 @@ class Hub:
             self.keys[member.key] = (room, member)
             room.send('room', room.view(), skip=member.id)
             self._try_start(room)          # 준비한 채 끊겼다가 돌아온 사람을 기다리던 방
-            return member.conn, {'me': member.id, 'key': member.key, 'room': room.view()}
+            return member.conn, {'me': member.id, 'key': member.key, 'room': room.view(), 'log': room.log}
 
     def drop(self, conn):
         """연결이 끊김: 잠깐은 자리를 남겨 둠"""
@@ -271,7 +292,7 @@ class Hub:
 
     @staticmethod
     def _say(room, me, what):
-        """방에 모인 사람 모두에게(나에게도) 말함. 숫자는 고른 말(minicar-live.js의 WORDS), 글은 직접 적은 말. 어디에도 남기지 않음"""
+        """방에 모인 사람 모두에게(나에게도) 말함. 숫자는 고른 말(minicar-live.js의 WORDS), 글은 직접 적은 말. 방의 지난 대화에만 남음"""
         if type(what) is int:
             if not 0 <= what < WORDS:
                 raise GameError('보낼 수 없는 말이에요.')
@@ -288,7 +309,7 @@ class Hub:
         if len(me.said) >= SAY_MOST:
             raise GameError('조금만 천천히 말해 주세요.')
         me.said.append(now)
-        room.send('say', {'id': me.id, 'say': what})
+        room.note('say', {'id': me.id, 'name': me.name, 'say': what})
 
     def _done(self, room, me, run, ms):
         row = room.row(me.id)
@@ -296,6 +317,7 @@ class Hub:
             raise GameError('기록할 수 없는 판이에요.')
         if row['ms'] is None:
             row['ms'], row['state'] = ms, 'done'
+            self._over(room)
             if me.state == 'race':
                 me.state = 'room'
             self._news(room)

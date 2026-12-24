@@ -1,5 +1,5 @@
 """거실 그랑프리 함께 달리기의 서버 (minicar_live.py, /api/games/minicar/live): 방 찾기·열기, 모두 준비하면 출발, 자리 전달(뒤늦은 것은 버림), 결과,
-길 고르기는 맨 먼저 온 사람만, 나가기·끊김·다른 창, 아직 안 열린 길을 함께 달린 기록 받기, 권한과 이상한 값 막기"""
+길 고르기는 맨 먼저 온 사람만, 나가기·끊김·다른 창, 아직 안 열린 길을 함께 달린 기록 받기, 권한과 이상한 값 막기, 채팅과 지난 대화"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -162,6 +162,7 @@ assert r['id'] not in HUB.rooms and not HUB.keys and mom.gather(room=r['id'])[0]
 minicar_live.EMPTY = 0; time.sleep(.02); HUB.tick(); assert not HUB.rooms; minicar_live.EMPTY = 15
 mom.enter(); dad.enter(); mom.tell(ready=True); dad.tell(ready=True); mom.wait('start'); next(iter(HUB.rooms.values())).race['at'] -= 700
 r = mom.room(lambda r: states(r) == {'mom1': 'room', 'dad1': 'room'}); assert [x['state'] for x in r['race']['rows']] == ['quit', 'quit']
+assert [x for x in next(iter(HUB.rooms.values())).log if 'track' in x] and not [x for x in next(iter(HUB.rooms.values())).log if 'won' in x]      # 아무도 끝까지 못 간 판에는 1등이 없음
 
 # 12) 채팅: 모인 사람 모두에게(나에게도), 다른 방에는 안 감. 달리는 동안에는 고른 말만. 빈 말·긴 말·너무 잦은 말은 받지 않음
 says = lambda p: [x['say'] for e, x in p.news if e == 'say']
@@ -169,7 +170,7 @@ def quiet():
     for r in HUB.rooms.values():
         for m in r.members: m.said = []
 HUB.rooms['other'] = far = minicar_live.Room(0); far.id = 'other'; uncle.listen('other', 'u')
-assert mom.tell(say='  오늘은\n내가\t이긴다 ')[0] == 200 and dad.wait('say') == {'id': mom.id, 'say': '오늘은 내가 이긴다'} and mom.wait('say')['say'] == '오늘은 내가 이긴다'
+assert mom.tell(say='  오늘은\n내가\t이긴다 ')[0] == 200 and {k: v for k, v in dad.wait('say').items() if k != 'n'} == {'id': mom.id, 'name': 'mom1', 'say': '오늘은 내가 이긴다'} and mom.wait('say')['say'] == '오늘은 내가 이긴다'
 for bad in ('', '   ', '\u200d', '가' * 61, None, True, 1.5, ['a'], {'a': 1}, -1, 6):
     assert mom.tell(say=bad)[0] == 400, bad
 for good in ('가' * 60, '<b>굵게</b>', '👨\u200d👩\u200d👧 좋아', '\ud83d 반쪽', '거꾸로\u202e글'):
@@ -177,9 +178,21 @@ for good in ('가' * 60, '<b>굵게</b>', '👨\u200d👩\u200d👧 좋아', '\u
 time.sleep(.1); assert not says(uncle) and says(dad)[1:] == ['가' * 60, '<b>굵게</b>', '👨\u200d👩\u200d👧 좋아', '반쪽', '거꾸로 글'], says(dad)
 quiet(); assert [mom.tell(say=0)[0] for _ in range(7)] == [200] * 5 + [400] * 2 and '천천히' in mom.tell(say=0)[1]['message'] and dad.tell(say=5)[0] == 200      # 저마다 따로 셈
 quiet(); mom.news.clear(); mom.tell(ready=True); dad.tell(ready=True); mom.wait('start'); status, out = dad.tell(say='직접 적은 말'); assert status == 400 and '고른 말' in out['message']
-assert dad.tell(say=2)[0] == 200 and mom.wait('say') == {'id': dad.id, 'say': 2}
+assert dad.tell(say=2)[0] == 200 and {k: v for k, v in mom.wait('say').items() if k in ('id', 'say')} == {'id': dad.id, 'say': 2}
 kid.enter(); assert kid.tell(say='구경 왔어')[0] == 200 and mom.wait('say', lambda x: x['id'] == kid.id)['say'] == '구경 왔어'      # 기다리는 사람은 적어 보낼 수 있음
 gone = kid.key; kid.tell(leave=1); assert ask('POST', '/api/games/minicar/live', None, {'k': gone, 'say': '나갔는데'})[0] == 400
+
+# 13) 지난 대화: 들어온 사람은(다시 이어져도) 앞에 한 말을 받음. 출발과 1등도 한 줄씩. 최근 LOG개만, 모두 나가면 없어짐
+run = mom.room()['race']['run']; mom.tell(done=run, ms=52000); time.sleep(.1); assert not [x for e, x in mom.news if e == 'mark' and 'won' in x]; dad.tell(done=run, ms=51000); mom.tell(done=run, ms=30000)
+won = mom.wait('mark', lambda x: 'won' in x); assert (won['won'], won['name']) == (dad.id, 'dad1')
+log = kid.enter()['log']; bare = [{k: v for k, v in x.items() if k not in ('n', 'id')} for x in log]; assert bare[-4:] == [{'track': 0}, {'name': 'dad1', 'say': 2}, {'name': 'kid1', 'say': '구경 왔어'}, {'won': dad.id, 'name': 'dad1'}], bare[-5:]
+assert [x['n'] for x in log] == list(range(log[0]['n'], log[0]['n'] + len(log))) and {'name': 'mom1', 'say': '오늘은 내가 이긴다'} in bare
+quiet(); dad.drop(); time.sleep(.2); mom.tell(say='끊긴 사이에 한 말'); assert dad.listen(mom.room()['id'], 'win1')[1]['log'][-1]['say'] == '끊긴 사이에 한 말'
+minicar_live.LOG = 3; quiet(); [mom.tell(say=f'{i}') for i in range(5)]; assert [x['say'] for x in gran.enter()['log']] == ['2', '3', '4']; minicar_live.LOG = 50
+for p in (mom, dad, kid, gran): p.tell(leave=1)
+assert mom.enter()['log'] == []
+assert re.search(r'const LOG = (\d+);', open(os.path.join(common.ROOT, 'app/static/minicar-live.js'), encoding='utf-8').read()).group(1) == str(minicar_live.LOG)
+
 words = re.search(r"export const WORDS = \[(.*?)\];", open(os.path.join(common.ROOT, 'app/static/minicar-live.js'), encoding='utf-8').read()).group(1); assert len(re.findall(r"'[^']+'", words)) == minicar_live.WORDS
 assert set(re.findall(r'maxlength="(\d+)"', open(os.path.join(common.ROOT, 'app/static/minicar.html'), encoding='utf-8').read())) == {str(minicar_live.SAY_MAX)}
 

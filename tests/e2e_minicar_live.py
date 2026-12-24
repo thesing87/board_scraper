@@ -1,6 +1,6 @@
 """거실 그랑프리 '함께 달리기' 화면: 브라우저 둘로 첫 화면의 초록 줄 → 출발선에 모이기 → 차·길 바꾸기 → 같은 순간에 출발 → 서로의 차가 제자리에 보임 → 닿으면 밀려남
 → 쉬는 동안에도 계속 → 결과와 저장 → 한 판 더, 그만 달리기, 끊겼다 잇기, 앱의 뒤로가기. 그리고 화면 크기마다 넘치거나 가려지지 않는지. 서버는 test_games_minicar_live.py
-chat은 채팅: 출발선의 말풍선, 달리는 동안의 고른 말, 결과 화면, 자판이 올라온 동안의 자리, 바로 뒤에 붙은 차가 앞을 가리지 않는지.
+chat은 채팅: 출발선의 말풍선, 지난 대화(두 줄과 펼친 판), 달리는 동안의 고른 말, 결과 화면, 자판이 올라온 동안의 자리, 바로 뒤에 붙은 차가 앞을 가리지 않는지.
 나눠서 동시에 돌리려면 python tests/e2e_minicar_live.py room, race, chat, look"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -171,6 +171,17 @@ def chat():
     for i in range(4): write(mom, '#room .chat', f'빨리 {i}'); time.sleep(.05)
     mom.wait("document.getElementById('toast').textContent.includes('천천히')"); mom.wait("document.querySelector('#room .chat input').value === '빨리 3'"); mom.js("document.querySelector('#room .chat input').value = ''"); both(lambda p: p.wait("document.querySelectorAll('.bub').length === 0", 9)); assert all('400' in x['message'] for x in mom.d.get_log('browser') if x['level'] == 'SEVERE'); step('출발선의 말풍선')      # 너무 빨라 거절된 것(400)만
 
+    # 1-2) 지난 대화: 말풍선이 사라져도 적는 칸 위에 최근 두 줄이 남고, 누르면 모두 펼쳐짐. 닫기나 뒤로가기로 닫음. 펼쳐 둔 동안 온 말도 보임
+    LOG = "return [...document.querySelectorAll('#room .log i')].map(e => [e.querySelector('b').textContent, e.lastChild.textContent, e.className])"; PAST = "return [...document.querySelectorAll('.past:not([hidden]) li')].map(e => e.className === 'mark' ? e.textContent : e.querySelector('b').textContent + ': ' + e.lastChild.textContent)"
+    assert mom.js(LOG) == [['나', '빨리 1', 'me'], ['나', '빨리 2', 'me']] and dad.js(LOG) == [['mama1', '빨리 1', ''], ['mama1', '빨리 2', '']], (mom.js(LOG), dad.js(LOG)); assert mom.js(PAST) == []
+    dad.tap('#room .log'); talk = ['mama1: <b>오늘은</b> 내가 이긴다', '나: 좋아', 'mama1: 시작!', 'mama1: 빨리 0', 'mama1: 빨리 1', 'mama1: 빨리 2']; assert dad.js(PAST) == talk, dad.js(PAST); write(dad, '#room .chat', '그래'); dad.wait("document.querySelector('#room .past li:last-child').textContent === '나그래'")
+    r = dad.js("const b = q => document.querySelector(q).getBoundingClientRect(), p = b('#room .past'), l = b('#room .past li:last-child'), n = b('#room .name'), w = b('#room .chat input'); return [p.top - n.bottom, w.top - p.bottom, p.bottom - l.bottom, p.left, innerWidth - p.right]"); assert r[0] >= 0 and 0 < r[1] < 12 and r[2] > 0 and r[3] >= 0 and r[4] >= 0, r
+    dad.tap('#room .past button'); assert dad.js(PAST) == []; dad.tap('#room .log'); assert dad.js(PAST) and dad.js('return window.ledgerBack()') is True and dad.js(PAST) == [] and dad.js('return minicar.S.mode') == 'room'
+    # 휴대폰을 눕히면 두 줄 대신 단추, 안 본 말의 수가 붙었다가 펼치면 사라짐. 나갔다 다시 온 사람도 앞의 말을 봄
+    dad.screen(844, 390); dad.wait("document.querySelector('.stage.low')"); mom.tap('#room .log'); write(mom, '#room .chat', '눕혔어?'); dad.wait("document.querySelector('#room .log em:not([hidden])')?.textContent === '1'"); mom.wait("document.querySelector('#room .past li:last-child').textContent === '나눕혔어?'"); mom.tap('#room .past button')
+    dad.tap('#room .log'); assert dad.js(PAST)[-1] == 'mama1: 눕혔어?' and dad.js("return document.querySelector('#room .log em').hidden"); dad.tap('#room .chat input'); time.sleep(.5); assert dad.js(PAST) == [] and dad.js("return document.querySelector('.stage').classList.contains('typing')"); dad.tap('#room .log'); assert dad.js(PAST) and not dad.js("return document.querySelector('.stage').classList.contains('typing')"); dad.tap('#room .log'); assert dad.js(PAST) == []; dad.screen(390, 844); dad.wait("!document.querySelector('.stage.low')")
+    dad.js("document.querySelector('#room .out').click()"); dad.wait("minicar.S.mode === 'title'"); dad.js(f"minicar.gather('{next(iter(HUB.rooms))}')"); both(lambda p: p.wait("minicar.S.mode === 'room' && minicar.S.others.length === 1", 20)); assert dad.js(LOG) == [['나', '그래', 'me'], ['mama1', '눕혔어?', '']], dad.js(LOG); step('지난 대화')
+
     # 2) 휴대폰에서 적는 동안: 칸은 자판 위에, 차가 보임. 적는 글자가 게임 키로 먹지 않음. 뒤로가기는 자판만 닫음. 자판이 창을 줄이는 휴대폰에서도
     mom.tap('#room .chat input'); time.sleep(.7); y = mom.js("const r = document.querySelector('#room .chat').getBoundingClientRect(); return [r.top, r.bottom, innerHeight, getComputedStyle(document.getElementById('ready')).display === 'none' || !document.getElementById('ready').offsetWidth]"); assert y[1] <= y[2] * .5 + 2 and y[0] > y[2] * .3 and y[3], y
     mom.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyW', bubbles: true}))"); assert not mom.js("return minicar.keys.KeyW"); assert mom.js('return window.ledgerBack()') is True and mom.js('return minicar.S.mode') == 'room'; time.sleep(.15); assert mom.js("return document.getElementById('ready').offsetWidth > 0 && document.activeElement === document.body")
@@ -191,17 +202,23 @@ def chat():
     both(lambda p: p.js('minicar.S.run.go -= 60000; minicar.S.laps.push(20, 20)')); time.sleep(.3)
     for p in phones: p.js("minicar.car.prog = 640 * 3 - 1; minicar.keys.ArrowUp = 1; for (let i = 0; i < 200 && !minicar.S.over; i++) minicar.step(1 / 60); delete minicar.keys.ArrowUp")
     both(lambda p: p.wait("minicar.S.page === 'done'", 9)); write(dad, '#chat-over', '한 판 더 하자'); both(lambda p: p.wait("[...document.querySelectorAll('.board q:not([hidden])')].map(e => e.textContent).join() === '한 판 더 하자'")); assert mom.js("return document.querySelector('.board q:not([hidden])').closest('li').innerText.includes('papa1')")
+    mom.wait("[...document.querySelectorAll('#chat-over .log i')].map(e => e.lastChild.textContent).join() === '잘한다!,한 판 더 하자'"); mom.tap('#chat-over .log'); got = mom.js(PAST); won = [x for x in got if x.endswith('1등')]; assert len(won) == 1 and won[0] in ('내가 1등', 'papa1 1등') and got[got.index('거실 달리기'):] == ['거실 달리기', 'papa1: 미안!', '나: 잘한다!', won[0], 'papa1: 한 판 더 하자'], got
+    mom.tap('#chat-over .past button'); assert mom.js(PAST) == []; step('결과 화면의 지난 대화')
     mom.tap('.stay [data-do=title]'); mom.wait("minicar.S.mode === 'title'"); assert mom.js("return minicar.live.say(1)") == '방과 연결이 끊어졌어요'; mom.js("minicar.race()"); mom.wait("minicar.S.mode === 'play'", 9); assert mom.js("return document.getElementById('talk').hidden"); step('결과 화면과 혼자 달릴 때')
 
 
 # 보이는 글자와 단추가 화면 밖으로 나가거나 서로 덮지 않는지 (e2e_minicar.py의 것을 씀)
 FITS = re.search(r'FITS = r"""(.*?)"""', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'e2e_minicar.py'), encoding='utf-8').read(), re.S).group(1)
 FITS = FITS.replace("arguments[0] === 'title' ? '#title' : '#page'", "arguments[0] === 'title' ? '#title' : arguments[0] === 'room' ? '#room' : '#page'").replace("'#drift', '#aside']", "'#drift', '#aside', '#order']").replace("['.name', '.side', '.desk'] : []", "['.name', '.side', '.desk'] : pane === '#room' ? ['.name', '.desk'] : []")
-SIZES = ((320, 568), (360, 780), (390, 844), (430, 932), (780, 360), (844, 390), (820, 1180), (1280, 800))
+# 지난 대화의 두 줄(낮은 화면에서는 단추)과 펼친 판이 화면 안에 있고 다른 것을 덮지 않는지
+HANG = """const [q, low] = arguments, s = document.getElementById('cv').getBoundingClientRect(), b = e => e.getBoundingClientRect(), f = document.querySelector(q), log = b(f.querySelector('.log')), word = b(f.elements.word), past = f.querySelector('.past'), out = [], hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+if (log.height < 44 || log.left < s.left || log.right > s.right || log.top < s.top) out.push('지난 대화가 화면 밖'); if (low ? log.right > word.left || word.width < 150 : log.bottom > word.top) out.push('두 줄이 칸을 덮음'); if (!low && f.querySelectorAll('.log i').length !== 2) out.push('두 줄이 아님'); for (const e of document.querySelectorAll('.stay button')) if (hit(b(e), log)) out.push(e.textContent + '를 덮음');
+f.querySelector('.log').click(); const p = b(past), o = past.querySelector('ol'), l = b(o.lastElementChild); if (p.top < s.top || p.left < s.left || p.right > s.right || p.bottom > s.bottom || p.bottom > word.top && p.top < word.bottom || p.height < 150) out.push('펼친 판 ' + [p.left, p.top, p.right, p.bottom].map(Math.round)); if (o.scrollWidth > o.clientWidth) out.push('펼친 판이 옆으로 넘침'); if (l.bottom > p.bottom) out.push('마지막 말이 안 보임'); return out;"""
+SIZES = ((320, 568), (360, 780), (360, 664), (430, 740), (390, 844), (430, 932), (780, 360), (844, 390), (820, 1180), (1280, 800))
 
 
 def look():
-    """화면 크기 여덟 가지를 두 브라우저가 나눠 봄. 상대는 서버에 바로 넣은 셋 (이름이 긴 사람도)"""
+    """화면 크기 열 가지를 두 브라우저가 나눠 봄. 상대는 서버에 바로 넣은 셋 (이름이 긴 사람도)"""
     names = ['이름이아주아주긴사람', '아빠', 'grandmother', '이름이아주아주긴사람2', '엄마', 'grandfather2']; bots = [accounts.user_for_token(common.member_login(login_id=f'bot{i}aa', features=['games'])) for i in range(6)]
     with _db() as c, c:
         for i, b in enumerate(bots): c.execute('UPDATE ledger_users SET name = ? WHERE id = ?', (names[i], b['id']))
@@ -216,6 +233,8 @@ def look():
             me.js('return minicar.refresh()'); me.wait("!document.getElementById('call').hidden"); time.sleep(.1); bad['title'] = me.js(FITS, 'title'); save('title', w, h); me.js(f"minicar.gather('{room.id}')"); me.wait("minicar.S.mode === 'room' && minicar.S.others.length === 3", 20); HUB.act({'k': keys[1], 'ready': True}); [HUB.act({'k': k, 'say': t}) for k, t in zip(keys, ('좋아', '여섯 살 때부터 이 차만 몰았으니까 오늘은 꼭 내가 이길 거야', 'ㅋㅋ'))]; time.sleep(.3); bad['room'] = me.js(FITS, 'room')
             bad['bubs'] = me.js("const s = document.getElementById('cv').getBoundingClientRect(), out = document.querySelector('#room .out').getBoundingClientRect(), all = [...document.querySelectorAll('.bub')]; return (all.length === 3 ? [] : ['말풍선 ' + all.length]).concat(all.filter(e => { const r = e.getBoundingClientRect(); return r.left < s.left || r.right > s.right || r.top < s.top || r.bottom > s.bottom || r.left < out.right && r.top < out.bottom; }).map(e => e.textContent))")
             save('room', w, h)
+            LOW = me.js("return document.querySelector('.stage').classList.contains('low')"); bad['log'] = [] if LOW == ((w, h) in ((320, 568), (780, 360), (844, 390))) else [f'낮은 화면 {LOW}']
+            me.js("minicar.live.log = [...arguments[0].map((t, i) => ({ n: 0, id: -1, name: arguments[1], say: t })), ...minicar.live.log]", [f'앞에 한 말 {i}' if i % 4 else '지난번에 한 말이 줄을 넘길 만큼 길면 어떻게 되는지도 봄' for i in range(12)], names[0]); bad['log'] += me.js(HANG, '#room .chat', LOW); time.sleep(.15); save('past', w, h); me.js("document.querySelector('#room .past button').click()")
             for q in (0, 2): HUB.act({'k': keys[q], 'ready': True})
             me.wait('!document.getElementById("ready").disabled'); me.js("minicar.live.tell({ ready: true })"); me.wait("minicar.S.mode === 'play' && minicar.S.clock > minicar.S.start + .3", 15); bad['play'] = me.js(FITS, 'play')
             for q in (0, 1): HUB.act({'k': keys[q], 'say': 5})
@@ -226,14 +245,14 @@ def look():
             me.js("minicar.open('pause')"); bad['pause'] = me.js(FITS, 'pause'); me.js("minicar.show('play')")
             run = room.race['run']; HUB.act({'k': keys[0], 'done': run, 'ms': 48210}); HUB.act({'k': keys[1], 'quit': 1})
             me.js("minicar.S.run.go -= 45000; minicar.S.laps.push(16, 16)"); time.sleep(.2); me.js("minicar.car.prog = 640 * 3 - 1; minicar.keys.ArrowUp = 1"); me.js("for (let i = 0; i < 200 && !minicar.S.over; i++) minicar.step(1 / 60); delete minicar.keys.ArrowUp"); me.wait("minicar.S.page === 'done'", 8); time.sleep(.2); bad['done'] = me.js(FITS, 'done')
-            bad['done chat'] = me.js("""const box = q => document.querySelector(q).getBoundingClientRect(), hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, s = box('#cv'), c = [box('#chat-over input'), box('#chat-over button')]; return [...document.querySelectorAll('.stay button')].filter(b => c.some(r => hit(r, b.getBoundingClientRect()))).map(b => b.textContent + ' 겹침').concat(c.some(r => r.bottom > s.bottom || r.left < s.left || r.right > s.right || r.height < 44) ? ['칸이 화면 밖'] : []);""")
-            save('done', w, h)
+            bad['done chat'] = me.js("""const box = q => document.querySelector(q).getBoundingClientRect(), hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, s = box('#cv'), c = [box('#chat-over input'), box('#chat-over [type=submit]')]; return [...document.querySelectorAll('.stay button')].filter(b => c.some(r => hit(r, b.getBoundingClientRect()))).map(b => b.textContent + ' 겹침').concat(c.some(r => r.bottom > s.bottom || r.left < s.left || r.right > s.right || r.height < 44) ? ['칸이 화면 밖'] : []);""")
+            save('done', w, h); bad['done log'] = me.js(HANG, '#chat-over', LOW); time.sleep(.1); save('done-past', w, h); me.js("document.querySelector('#chat-over .past button').click()")
             for q in keys: HUB.act({'k': q, 'leave': 1})
             me.tap('.stay [data-do=title]'); me.wait("minicar.S.mode === 'title'")
             out[w, h] = {n: v[:4] for n, v in bad.items() if v}
         return out
     bad = {k: v for part in both(seen) for k, v in part.items() if v}; assert not bad, bad
-    step('화면 크기 여덟 가지')
+    step('화면 크기 열 가지')
 
 
 shots = os.environ.get('SHOTS')
