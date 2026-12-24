@@ -9,4 +9,5 @@
 - `moves.glb`: 모든 캐릭터가 같이 쓰는 동작 (Idle_A·Idle_B·Walk_A·Runing_A·LookingAround·Jump_B_Full·FightM_Pose·Death_A). 엉덩이 자리는 '엉덩이 높이 = 1'로 적혀 있어 화면이 캐릭터에 맞춰 곱함
   - 두리번·기지개·점프·포즈·쓰러지기는 RG Poly **Cartoon City Massive Pack – Characters** 무료판(CC0, https://rg-poly.itch.io/cartoon-city-massive-pack-characters)의 동작을 새 뼈대로 옮긴 것
 - 이름을 더하거나 바꾸면 `interior-avatar.js`의 `WHO`와 `interior_live.py`의 `CHARS`를 같이 고침 (저장된 옛 이름은 `OLD_CHARS`가 이어 줌)
+- `<이름>_run.glb`: 그 캐릭터의 뛰기(Runing_A). 발이 바닥을 딛는 자리를 먼저 정하고 다리를 길이에 맞춰 풀어, 디딘 발이 미끄러지거나 뜨지 않음 (`moves.glb`의 Runing_A는 쓰지 않음). 저장소 밖 `output/art_avatar/run/export_run.py`가 만들고, 바꾸면 `interior-avatar.js`의 `RUN_V`를 올림. 몸의 뼈대(다리 길이)를 바꾸면 다시 만듦
 - 파일을 바꾸면 `interior-avatar.js`의 `V`를 올려 브라우저가 새로 받게 함 (오래 보관하도록 보냄)
