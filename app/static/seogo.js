@@ -311,9 +311,10 @@ function toast(t) {
 /* ───────── 덮는 화면 ───────── */
 let page = '';           // home · pick · shop · book · play · level · pause · ask · over
 let front = '';          // 지금 그려 둔 처음 화면
-let notice = '';         // 처음 화면에 한 번 보여 줄 말
+let notice = '';         // 처음 화면에 보여 줄 말. 서버 답이 늦게 와서 처음 화면을 다시 그려도 남아 있고, 다른 화면으로 가거나 판을 시작하면 비움
 function show(name, html, inRun = name === 'level' || name === 'pause') {
     page = name;
+    if (name !== 'home') notice = '';
     ov.className = 'ov on ' + name;
     ov.innerHTML = html;
     ov.scrollTop = 0;
@@ -384,7 +385,6 @@ function home() {
     stage.style.setProperty('--sg-hall-w', `url("${artUrl('hall' + end + '-w')}")`);
     show('home', html);
     castOn(ov.querySelector('.cast'), now.stage, now.hero);
-    notice = '';
 }
 
 /* ───────── 고르기·해금: 위에는 고른 것이 도는 모습, 아래에는 목록 ───────── */
@@ -475,6 +475,7 @@ async function unlock() {
 /* ───────── 판 시작·이어 하기 ───────── */
 function enter() {
     audio();
+    notice = '';
     fresh();
     was.slots = '';
     climb.lv = -1;

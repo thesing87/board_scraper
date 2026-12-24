@@ -258,16 +258,24 @@ def play():
     step('고르기·해금·재주')
 
     # ---- 다른 기기에서 그 판을 더 했으면: 이어서 하려 할 때 바로 알리고 그 판으로 바꿔 놓음
-    tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'"); time.sleep(.2)
+    tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'")
+    end = time.time() + 6
+    while (saved() or {}).get('seq') != js('return held.seq'):      # 마지막 저장이 서버에 닿을 때까지
+        assert time.time() < end, saved(); time.sleep(.03)
     run = saved()
     games.save(me, run['id'], run['seq'] + 20, {**run['data'], 't': 333.0, 'lv': 21, 'ev': 27})
-    tap('[data-do=resume]'); wait("page === 'home' && !!document.querySelector('.word')")
+    # 처음 화면을 15초 넘게 열어 두었으면 누르는 순간 상태도 새로 읽음. 그 답이 저장의 답보다 늦게 와도 알림이 남아 있어야 함
+    js("seenAt = -1e6; window.late = 0; const real = window.fetch; window.fetch = async (u, o) => { const r = await real(u, o); if (!o || o.method !== 'POST') { while (!document.querySelector('.word')) await new Promise(f => setTimeout(f, 20)); await new Promise(f => setTimeout(f, 200)); window.fetch = real; setTimeout(() => window.late++, 100); } return r; }")
+    tap('[data-do=resume]'); wait("page === 'home' && !!document.querySelector('.word')"); wait('late === 1')
     assert text('.word') == '다른 기기에서 더 진행한 판이 있어요' and '레벨 21, 새벽까지 4:27' in text('.go'), text('.go')
     tap('[data-do=resume]'); wait("page === 'play'"); assert js('return G.lv') == 21
     # 하는 중에 다른 기기가 그 판을 끝냄 → 다음 저장 때 알리고 멈춤
     games.finish(me, run['id'], {'secs': 340, 'kills': 1500, 'level': 21, 'bosses': 1, 'win': False, 'gold': 90, 'ranked': True})
     js('keep(true)'); wait("page === 'home' && !!document.querySelector('.word')")
     assert text('.word') == '이 판은 다른 기기에서 끝났어요' and text('.go .main') == '시작하기' and js("return store.get('run')") is None
+    # 다른 화면에 다녀오면 지난 알림은 안 나옴
+    tap('[data-do=book]'); wait("page === 'book'"); tap('[data-do=home]'); wait("page === 'home'")
+    assert text('.word') is None, text('.word')
     # 새로 시작: 하던 판은 끝난 것으로 셈
     tap('[data-do=begin]'); wait("page === 'play'"); js('G.t = 100; G.kills = 300'); tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'")
     plays = games.state(me)['plays']; old = saved()['id']
