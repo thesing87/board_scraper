@@ -4,6 +4,7 @@
   - 그림 FLUX.2 klein → 3D 몸 Pixal3D → 면 줄이기·색 굽기(Blender) → 뼈대 SkinTokens. 손가락 뼈가 빠진 캐릭터만 Blender로 넣은 뼈대
   - 색: 로컬 AI(UltraTex)가 3D 몸을 여섯 방향에서 보고 새로 그린 2D 그림을 온몸에 입힘 (온몸 한 번 + 머리만 크게 한 번). 안 보인 자리 메우기·살색 맞추기·머리카락 자리는 코드로
   - 만드는 도구는 저장소 밖 `output/art_avatar/` (몸·뼈대: make.py · face2.py · export.py, 색: over.py → wear.py → hair.py --over → dress_app.py)
+  - 멜빵바지는 뒷머리 모양도 다시 빚음: 3D로 만들 때 나온 철사 같은 고리가 면을 줄이며 부서져 뾰족했던 것을 도톰한 컬로 메움 (`output/art_avatar/shape/`: sdf → cast → prep → low → carry, 색을 다시 입힌 뒤 dress_shape.py)
 - 캐릭터마다: `<이름>.glb`(몸·뼈대, 키가 1) · `_c.webp`(색) · `_n.webp`(요철) · `_h.webp`(머리카락 자리, 머리색을 고른 때만 받음) · `_t.webp`(고르는 칸의 얼굴 그림)
 - `moves.glb`: 모든 캐릭터가 같이 쓰는 동작 (Idle_A·Idle_B·Walk_A·Runing_A·LookingAround·Jump_B_Full·FightM_Pose·Death_A). 엉덩이 자리는 '엉덩이 높이 = 1'로 적혀 있어 화면이 캐릭터에 맞춰 곱함
   - 두리번·기지개·점프·포즈·쓰러지기는 RG Poly **Cartoon City Massive Pack – Characters** 무료판(CC0, https://rg-poly.itch.io/cartoon-city-massive-pack-characters)의 동작을 새 뼈대로 옮긴 것
