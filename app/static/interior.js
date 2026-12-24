@@ -346,7 +346,61 @@ function legacyEdges() {
 // 벽 목록: 방마다 네 변 (key 'r'+방 번호+변 t 뒤·b 앞·l 왼·r 오른). 가로 벽은 왼쪽 끝(A)→오른쪽 끝(B), 세로 벽은 뒤(A)→앞(B). n = 그 방 안쪽 방향
 // segs: 변 위 구간 [a0, a1, 맞닿은 방 번호 | null(바깥 벽)] (a는 A에서 cm)
 const SIDE_TYPE = { t: 'back', b: 'front', l: 'left', r: 'right' }, SIDE_N = { t: [0, 1], b: [0, -1], l: [1, 0], r: [-1, 0] };
-const WALL_T = 12;   // 벽 두께 cm (바깥 벽과 방 사이 벽이 같아야 만나는 곳에 턱이 안 생김)
+// 벽 두께(cm): 집 전체 값 S.room.wt {out 바깥 벽, in 방 사이 벽}, 따로 정한 벽 S.room.wx {'r13t' 바깥 벽 | '13-14' 방 사이 벽: 두께}. 없으면(옛 도면) 12
+const WALL_T = 12, WT_MIN = 5, WT_MAX = 40;
+const wtAll = k => (S.room.wt && S.room.wt[k]) || WALL_T;
+const outRaw = e => (S.room.wx && S.room.wx[e.key]) || wtAll('out');
+const inThick = key => (S.room.wx && S.room.wx[key]) || wtAll('in');
+const outMax = () => Math.max(WALL_T, wtAll('out'), ...Object.entries(S.room.wx || {}).filter(([k]) => k[0] === 'r').map(([, v]) => v));
+// 바깥 벽(변 e의 s0..s1) 바로 밖에 마주 보는 다른 방들: [[그 방의 변, 떨어진 거리]]
+function facing(e, s0, s1) {
+  const out = [], nn = e.horiz ? e.n[1] : e.n[0], a = startOf(e) + s0, b = startOf(e) + s1;
+  for (const f of EDGES) {
+    if (f.room === e.room || f.horiz !== e.horiz || (f.horiz ? f.n[1] : f.n[0]) !== -nn) continue;
+    const g = (lineOf(e) - lineOf(f)) * nn;
+    if (g > 0.5 && Math.min(b, startOf(f) + f.len) - Math.max(a, startOf(f)) > 0.5) out.push([f, g]);
+  }
+  return out;
+}
+// 두 방의 바깥 벽이 같은 자리에 겹쳐 서는 틈인지 (기본 두께만큼 떨어졌거나, 벽이 두꺼워져 틈을 채움)
+const sharedGap = (e, f, g) => g >= WALL_T - 0.5 && g <= Math.max(WALL_T, outRaw(e), outRaw(f)) + 0.5;
+// 실제로 서는 바깥 벽 두께: 바로 옆에 다른 방이 있으면 그 방 안으로 뚫고 들어가지 않게 틈까지만 (좁은 틈은 꽉 채움)
+function outThick(e, s0, s1) {
+  const raw = outRaw(e); let t = null, max = Infinity;
+  for (const [, g] of facing(e, s0, s1)) {
+    if (g < WALL_T - 0.5) max = WALL_T;
+    else if (g <= Math.max(WALL_T, raw) + 0.5) t = Math.min(t ?? Infinity, Math.abs(g - WALL_T) <= 0.5 ? WALL_T : g);
+  }
+  return Math.min(t ?? raw, max);
+}
+function outThickAt(e, a) { const s = e.segs.find(([s0, s1, id]) => id == null && a >= s0 && a <= s1); return s ? outThick(e, s[0], s[1]) : outRaw(e); }
+// 바깥 벽 구간의 끝(end 0 시작·1 끝)이 모서리면 그 옆 벽 두께, 아니면 null
+function cornerThick(e, s, end) {
+  if (end ? s[1] < e.len - 0.5 : s[0] > 0.5) return null;
+  const v = EDGE['r' + e.room.id + (e.horiz ? 'lr' : 'tb')[end]], a = e.side === 't' || e.side === 'l' ? 0.5 : v.len - 0.5;
+  return exposedAt(v, a) ? outThickAt(v, a) : null;
+}
+// 모서리를 메우려고 벽을 늘리는 길이: 대각선 쪽 다른 방을 파고들지 않게
+function cornerExt(e, s, end, t) {
+  const c = cornerThick(e, s, end); if (c == null) return 0;
+  const P = a => [e.A[0] + (e.horiz ? a : 0), e.A[1] + (e.horiz ? 0 : a)], p = P(end ? s[1] : s[0]), dir = end ? 1 : -1; let ext = c;
+  if (c <= WALL_T && t <= WALL_T) return c;
+  const [i, L, j, M] = e.horiz ? ['x', 'w', 'z', 'd'] : ['z', 'd', 'x', 'w'], a0 = e.horiz ? p[0] : p[1], l = lineOf(e), o1 = l - (e.horiz ? e.n[1] : e.n[0]) * t;
+  for (const q of S.room.rooms) {
+    if (q === e.room || Math.min(q[j] + q[M], Math.max(l, o1)) - Math.max(q[j], Math.min(l, o1)) <= 0.5) continue;
+    const d = dir > 0 ? q[i] - a0 : a0 - q[i] - q[L];
+    if (d > -0.5 && d < ext) ext = Math.max(d, Math.min(WALL_T, ext));
+  }
+  return ext;
+}
+// 문·창문이 달린 벽: 방 쪽 벽면(변)에서 바깥 면까지와 벽 가운데까지 (cm)
+function wallReach(o) {
+  const e = EDGE[o.wall], a = o.off + o.w / 2;
+  if (exposedAt(e, a)) { const t = outThickAt(e, a); return { out: t, mid: t / 2, t }; }
+  const pt = S.parts.find(p => p.rj && partOps(p).some(r => r.o === o)); if (!pt) return { out: WALL_T, mid: WALL_T / 2, t: WALL_T };
+  const up = (e.horiz ? e.n[1] : e.n[0]) > 0, c = lineOf(e);
+  return { out: up ? c - pt.at : pt.at + pt.t - c, mid: up ? c - pt.at - pt.t / 2 : pt.at + pt.t / 2 - c, t: pt.t };
+}
 function edgeSegs(q, s) {
   const horiz = s === 't' || s === 'b', len = horiz ? q.w : q.d, sh = [];
   for (const o of S.room.rooms) {
@@ -433,6 +487,7 @@ const jointState = key => (S.room.open.includes(key) ? 'open' : (S.parts.find(p 
 // 방 사이 벽 맞추기: 맞닿은 변마다 하나 (트임이면 없음), 변이 없어진 벽은 지움. 문 설정은 그대로
 function syncJoints() {
   const R = S.room.rooms, ids = new Set(R.map(q => q.id));
+  for (const k of Object.keys(S.room.wx || {})) if (!k.match(/\d+/g).every(x => ids.has(+x))) delete S.room.wx[k];   // 뺀 방의 벽
   S.room.open = S.room.open.filter(k => k.split('-').every(x => ids.has(+x)));
   const seen = new Set(), E = sharedEdgesOf(R);
   // 방의 그 변 가운데 다른 방과 맞닿지 않은 곳(바깥 벽)이 남는지
@@ -460,8 +515,8 @@ function syncJoints() {
     if (seen.has(e.key)) continue; seen.add(e.key);
     if (S.room.open.includes(e.key)) continue;
     let pt = S.parts.find(p => p.rj === e.key);
-    if (!pt) { pt = { id: S.nextId++, axis: e.axis, at: 0, a0: 0, len: 0, t: WALL_T, dw: 0, doff: null, dh: 210, rj: e.key }; S.parts.push(pt); }
-    pt.t = WALL_T;
+    if (!pt) { pt = { id: S.nextId++, axis: e.axis, at: 0, a0: 0, len: 0, t: inThick(e.key), dw: 0, doff: null, dh: 210, rj: e.key }; S.parts.push(pt); }
+    pt.t = inThick(e.key);
     // 칸막이 자리: 바깥 벽이 이어지는 방 쪽 벽면에 맞추고 두께는 다른 방으로 (그래야 벽면에 턱이 안 생김), 둘 다 같으면 가운데
     const [xl, xh] = side.get(e);
     pt.axis = e.axis; pt.at = xl && !xh ? e.c : xh && !xl ? e.c - pt.t : e.c - pt.t / 2; pt.a0 = e.a; pt.len = e.b - e.a; clampPart(pt);
@@ -505,7 +560,7 @@ function fitToParts(q, useFace) {
     const a = q[A0], b = q[A0] + q[AL];
     if (!(Math.abs(a - e.b) < 1 || Math.abs(b - e.a) < 1)) continue;   // 그 벽 끝에 이어지는 자리만
     if (mine.some(o => o.axis === e.axis && Math.abs(o.c - e.c) < 0.5)) continue;   // 그 줄에서 다른 방과 맞닿아 있으면 그대로
-    const pt = useFace && S.parts.find(p => p.rj === e.key), half = WALL_T / 2;
+    const pt = useFace && S.parts.find(p => p.rj === e.key), half = inThick(e.key) / 2;
     if (Math.abs(q[P0] + q[L] - e.c) < 0.5 || (useFace && pt && Math.abs(q[P0] + q[L] - (e.c - half)) < 0.5)) {   // 붙인 방이 줄의 앞쪽(작은 쪽)
       const to = pt ? pt.at : e.c - half, n = to - q[P0];
       if (n >= 60 && Math.abs(q[P0] + q[L] - to) > 0.01) { q[L] = n; moved = true; }
@@ -541,7 +596,7 @@ function roomOp(fn, opt = {}) {
   clearTapes(); buildRoom();
   if (ortho.top !== top0) { ortho.zoom *= ortho.top / top0; ortho.updateProjectionMatrix(); }  // 위에서 보기 크기도 그대로
   if (opt.items) rebuildAll(); else S.items.forEach(syncItem);
-  fillRoom(); refresh();
+  fillRoom(); fillThick(); refresh();
   if (fitted) toast(`${opt.fit.name}을 옆 방 사이 벽에 맞췄어요 · ${mm(opt.fit.w)}×${mm(opt.fit.d)}`);
 }
 // 방 사이 벽(rj) 위에 단 문·창문 (두 방 어느 쪽 변에 단 것이든): 그 벽 길이 방향 자리 s0..s1(cm)
@@ -596,12 +651,12 @@ function partSwingName(pt) {
   return `${pt.dside > 0 ? (v ? '오른쪽' : '앞쪽') : (v ? '왼쪽' : '뒤쪽')} 칸으로 · 경첩 ${pt.dlo ? (v ? '뒤쪽' : '왼쪽') : (v ? '앞쪽' : '오른쪽')}`;
 }
 const rectItem = r => ({ type: 'box', x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, w: r.x1 - r.x0, d: r.z1 - r.z0, h: 9999, y: 0, rot: 0 });
-// 벽 두께만큼 떨어져 마주 보는 두 방: 서로 바깥 벽이 같은 자리에 겹쳐 섬 → 한쪽에 단 문·창문은 다른 쪽 벽에도 구멍 [문·창문, 이 변에서의 off, true]
+// 벽 하나를 사이에 두고 마주 보는 두 방 (sharedGap): 서로 바깥 벽이 같은 자리에 겹쳐 섬 → 한쪽에 단 문·창문은 다른 쪽 벽에도 구멍 [문·창문, 이 변에서의 off, true]
 const lineOf = e => (e.horiz ? e.A[1] : e.A[0]), startOf = e => (e.horiz ? e.A[0] : e.A[1]);
 function facingOps(e) {
-  const out = [], nn = e.horiz ? e.n[1] : e.n[0];
-  for (const f of EDGES) {
-    if (f.room === e.room || f.horiz !== e.horiz || (f.horiz ? f.n[1] : f.n[0]) !== -nn || Math.abs(lineOf(f) - (lineOf(e) - nn * WALL_T)) > 0.5) continue;
+  const out = [];
+  for (const [f, g] of facing(e, 0, e.len)) {
+    if (!sharedGap(e, f, g)) continue;
     for (const o of S.openings) if (o.wall === f.key && exposedAt(f, o.off + o.w / 2)) out.push([o, startOf(f) + o.off - startOf(e), true]);
   }
   return out;
@@ -612,7 +667,8 @@ function solidCuts() {
   for (const o of S.openings) {
     if (!PASS.includes(o.type)) continue;
     const e = EDGE[o.wall]; if (!e || !exposedAt(e, o.off + o.w / 2)) continue;
-    const a0 = startOf(e) + o.off, a1 = a0 + o.w, l = lineOf(e), nn = e.horiz ? e.n[1] : e.n[0], c0 = Math.min(l, l - nn * WALL_T), c1 = Math.max(l, l - nn * WALL_T);
+    const a0 = startOf(e) + o.off, a1 = a0 + o.w, l = lineOf(e), nn = e.horiz ? e.n[1] : e.n[0];
+    const T = Math.max(outThickAt(e, o.off + o.w / 2), ...facing(e, o.off, o.off + o.w).filter(([f, g]) => sharedGap(e, f, g)).map(([, g]) => g)), c0 = Math.min(l, l - nn * T), c1 = Math.max(l, l - nn * T);
     const h = e.horiz ? { x0: a0, x1: a1, z0: c0, z1: c1 } : { x0: c0, x1: c1, z0: a0, z1: a1 };
     rs = rs.flatMap(r => {
       if (h.x1 <= r.x0 || h.x0 >= r.x1 || h.z1 <= r.z0 || h.z0 >= r.z1) return [r];
@@ -702,7 +758,7 @@ function defaultOutside() {
 function ensureOutside() { if (!Array.isArray(S.outside)) S.outside = defaultOutside(); }
 // 방(벽 포함) 안으로는 못 들어가게, 잔디 밖으로도 못 나가게
 function clampOut(o) {
-  const r = o.kind === 'bush' ? 52 * o.s : 45 * o.s, x0 = -12 - r, x1 = S.room.w + 12 + r, z0 = -12 - r, z1 = S.room.d + 12 + r;
+  const r = o.kind === 'bush' ? 52 * o.s : 45 * o.s, m = outMax(), x0 = -m - r, x1 = S.room.w + m + r, z0 = -m - r, z1 = S.room.d + m + r;
   if (o.x > x0 && o.x < x1 && o.z > z0 && o.z < z1) {
     const d = [[o.x - x0, 'x', x0], [x1 - o.x, 'x', x1], [o.z - z0, 'z', z0], [z1 - o.z, 'z', z1]].sort((a, b) => a[0] - b[0])[0];
     o[d[1]] = d[2];
@@ -905,7 +961,7 @@ function disposeTree(o) {
 }
 function buildRoom() {
   disposeTree(roomG); roomG.clear(); walls = []; roomLabels = []; doorPivots.clear();
-  const W = S.room.w / 100, D = S.room.d / 100, t = WALL_T / 100;
+  const W = S.room.w / 100, D = S.room.d / 100, tm = outMax() / 100;
   computeEdges();
   const sx = SX, sz = SZ;
   // 바닥·천장: 방마다 따로 (바닥 종류·천장 높이). 욕실·베란다·현관은 따로 정하지 않으면 타일
@@ -968,19 +1024,14 @@ function buildRoom() {
     }
   };
   const opRec = (o, s0, mid, H, ins) => ({ o, x0: (s0 - mid) / 100, x1: (s0 + o.w - mid) / 100, b: o.sill / 100, tp: Math.min(H, (o.sill + o.h) / 100), ins });
-  // 바깥 벽: 방마다 변의 바깥 구간에, 방 바깥쪽으로 두께 t. 볼록한 모서리는 가로 벽을 t만큼 늘려 메움
+  // 바깥 벽: 방마다 변의 바깥 구간에, 방 바깥쪽으로 두께 t. 볼록한 모서리는 가로 벽을 옆 벽 두께만큼 늘려 메움
   for (const e of EDGES) {
     const q = e.room, H = roomH(q) / 100, wm = wmOf(roomWall(q), q);
     const onBox = e.horiz ? (e.A[1] < 0.5 || e.A[1] > S.room.d - 0.5) : (e.A[0] < 0.5 || e.A[0] > S.room.w - 0.5);
-    const crossKey = e.side === 't' ? ['l', 'r', 0, 0] : e.side === 'b' ? ['l', 'r', 1, 1] : null;  // 가로 벽 양 끝의 세로 변 (뒤 변이면 세로 변 시작, 앞 변이면 끝)
     e.segs.forEach(([s0, s1, other], si) => {
       if (other != null) return;
-      let x0 = s0, x1 = s1;
-      if (crossKey) {
-        const at = (k, end) => { const v = EDGE['r' + q.id + k]; return exposedAt(v, end ? v.len - 0.5 : 0.5); };
-        if (s0 < 0.5 && at(crossKey[0], crossKey[2])) x0 -= WALL_T;
-        if (s1 > e.len - 0.5 && at(crossKey[1], crossKey[3])) x1 += WALL_T;
-      }
+      const tc = outThick(e, s0, s1), t = tc / 100;
+      const x0 = e.horiz ? s0 - cornerExt(e, [s0, s1], 0, tc) : s0, x1 = e.horiz ? s1 + cornerExt(e, [s0, s1], 1, tc) : s1;
       const mid = (s0 + s1) / 2, ins = e.horiz ? e.n[1] : -e.n[0], key = e.key + ':' + si;
       const g = new THREE.Group();
       if (e.horiz) g.position.set(sx(e.A[0] + mid), 0, sz(e.A[1]) - e.n[1] * t / 2);
@@ -1114,8 +1165,8 @@ function buildRoom() {
   roomG.add(gridG);
   // 방 치수 글씨
   const lb = (text, x, z) => { const e = document.createElement('div'); e.className = 'roomlb'; e.textContent = text; const o = new CSS2DObject(e); o.position.set(x, 0, z); roomG.add(o); roomLabels.push(o); };
-  lb(`가로 ${mm(S.room.w)} mm`, 0, -D / 2 - t - 0.22);
-  lb(`세로 ${mm(S.room.d)} mm`, -W / 2 - t - 0.45, 0);
+  lb(`가로 ${mm(S.room.w)} mm`, 0, -D / 2 - tm - 0.22);
+  lb(`세로 ${mm(S.room.d)} mm`, -W / 2 - tm - 0.45, 0);
   // 방 이름 (방이 여럿이거나 방 고치는 중) · 방 사이 벽·문·트임 표시 (방 고치는 중, 누르면 바뀜)
   roomNames = [];
   if (S.room.rooms.length > 1 || roomOn) for (const q of S.room.rooms) {
@@ -1137,7 +1188,7 @@ function buildRoom() {
     // 바깥 벽: + 를 누르면 문·현관문·창문·샷시창·베란다 입구 고르기
     for (const e of EDGES) e.segs.forEach(([s0, s1, other]) => {
       if (other != null || s1 - s0 < 60) return;
-      const a = s0 + (s1 - s0) * 0.72, p = [e.A[0] + (e.horiz ? a : 0) - e.n[0] * 28, e.A[1] + (e.horiz ? 0 : a) - e.n[1] * 28];
+      const a = s0 + (s1 - s0) * 0.72, far = Math.max(28, outThick(e, s0, s1) + 12), p = [e.A[0] + (e.horiz ? a : 0) - e.n[0] * far, e.A[1] + (e.horiz ? 0 : a) - e.n[1] * far];
       const b = document.createElement('button'); b.type = 'button'; b.className = 'jtag ext'; b.textContent = '+ 문·창'; b.title = `${e.name}에 문·창문 달기`;
       b.addEventListener('pointerdown', ev => ev.stopPropagation());
       b.onclick = ev => { ev.stopPropagation(); extMenu(b, e.key, a); };
@@ -1411,9 +1462,10 @@ function pickWall() {
   let best = null, bd = Infinity;
   for (const e of EDGES) {
     const a = along(p, e), out = -((p[0] - e.A[0]) * e.n[0] + (p[1] - e.A[1]) * e.n[1]);   // 벽 바깥쪽으로 떨어진 거리 (n은 방 안쪽)
-    if (out < -25 || out > WALL_T + 25) continue;
+    if (out < -25 || out > WT_MAX + 25) continue;
     if (!e.segs.some(([s0, s1, id]) => id == null && a >= s0 && a <= s1)) continue;
-    const dd = Math.abs(out - WALL_T / 2);
+    const t = outThickAt(e, a); if (out > t + 25) continue;
+    const dd = Math.abs(out - t / 2);
     if (dd < bd) { bd = dd; best = { key: e.key, a: Math.round(clamp(a, 0, e.len)) }; }
   }
   return best;
@@ -2665,7 +2717,7 @@ function selectWall(w) {
   for (const id of ['selPanel', 'openPanel', 'partPanel', 'outPanel']) $(id).classList.add('hidden');
   $('wallPanel').classList.remove('hidden');
   if (had) buildRoom(); else { if (hadT) buildOutside(); drawWallSel(); }
-  fillWall(); refresh();
+  fillWall(); fillThick(); refresh();
 }
 // 고른 벽(진한 파랑)·마우스 올린 벽(옅은 파랑)을 벽 위에 덧그리고, 누른 자리에 점과 거리
 function drawWallSel() {
@@ -2678,13 +2730,13 @@ function drawWallSel() {
     const H = roomH(e.room) / 100, mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     for (const [s0, s1, other] of e.segs) {
       if (other != null) continue;
-      const mid = (s0 + s1) / 2, cx = e.A[0] + (e.horiz ? mid : 0) - e.n[0] * WALL_T / 2, cz = e.A[1] + (e.horiz ? 0 : mid) - e.n[1] * WALL_T / 2;
-      const m = new THREE.Mesh(new THREE.BoxGeometry((s1 - s0) / 100 + 0.03, H + 0.02, WALL_T / 100 + 0.03), mat);
+      const T = outThick(e, s0, s1), mid = (s0 + s1) / 2, cx = e.A[0] + (e.horiz ? mid : 0) - e.n[0] * T / 2, cz = e.A[1] + (e.horiz ? 0 : mid) - e.n[1] * T / 2;
+      const m = new THREE.Mesh(new THREE.BoxGeometry((s1 - s0) / 100 + 0.03, H + 0.02, T / 100 + 0.03), mat);
       m.position.set(SX(cx), H / 2, SZ(cz)); if (!e.horiz) m.rotation.y = Math.PI / 2; m.renderOrder = 6; wallSelG.add(m);
     }
   }
   const e = selWall && EDGE[selWall.key]; if (!e) return;
-  const H = roomH(e.room) / 100, a = selWall.a, px = e.A[0] + (e.horiz ? a : 0) - e.n[0] * WALL_T / 2, pz = e.A[1] + (e.horiz ? 0 : a) - e.n[1] * WALL_T / 2;
+  const H = roomH(e.room) / 100, a = selWall.a, T = outThickAt(e, a), px = e.A[0] + (e.horiz ? a : 0) - e.n[0] * T / 2, pz = e.A[1] + (e.horiz ? 0 : a) - e.n[1] * T / 2;
   for (const [r, col, y] of [[0.11, '#1D4ED8', 0.02], [0.07, '#ffffff', 0.03]]) {
     const d = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.01, 32), new THREE.MeshBasicMaterial({ color: col, depthTest: false }));
     d.position.set(SX(px), H + y, SZ(pz)); d.renderOrder = 9; wallSelG.add(d);
@@ -2696,7 +2748,7 @@ function fillWall() {
   const e = selWall && EDGE[selWall.key]; if (!e) return;
   const open = e.segs.filter(s => s[2] == null).reduce((n, [a, b]) => n + b - a, 0), cnt = S.openings.filter(o => o.wall === e.key).length;
   $('wTitle').textContent = e.name;
-  $('wInfo').textContent = `바깥 벽 · 길이 ${mm(open)} · 문·창 ${cnt}개`;
+  $('wInfo').textContent = `바깥 벽 · 길이 ${mm(open)} · 두께 ${mm(outThickAt(e, selWall.a))} · 문·창 ${cnt}개`;
   $('wAt').textContent = `누른 자리(${e.horiz ? '왼쪽' : '뒤쪽'} 끝에서 ${mm(selWall.a)})에 달기`;
 }
 (() => {
@@ -2712,6 +2764,50 @@ function fillWall() {
     box.appendChild(b);
   }
 })();
+// ───────── 벽 두께: 집 전체 값(벽 탭) + 고른 벽만 따로(바깥 벽 판 · 방 사이 벽 판) ─────────
+const WT_CHIPS = [10, 12, 15, 20, 25], wtBoxes = [];
+// 두께 고치는 칸: − 숫자 + 와 자주 쓰는 두께. get → cm, set(cm)
+function thickBox(id, name, get, set) {
+  const box = $(id), b = (t, lb, fn) => { const x = document.createElement('button'); x.type = 'button'; x.textContent = t; if (lb) x.setAttribute('aria-label', lb); x.onclick = fn; return x; };
+  const put = v => { v = Math.round(v * 10) / 10; if (isFinite(v)) set(clamp(v, WT_MIN, WT_MAX)); fillThick(); };
+  const inp = document.createElement('input'), lab = document.createElement('label'), nm = document.createElement('span'), st = document.createElement('div'), ch = document.createElement('div');
+  Object.assign(inp, { type: 'number', min: WT_MIN * 10, max: WT_MAX * 10, step: 'any', inputMode: 'numeric' }); inp.id = id + 'In';
+  inp.onchange = () => put(parseFloat(inp.value) / 10);
+  nm.textContent = `${name} (mm)`; lab.append(nm, inp); st.className = 'wt-step'; ch.className = 'wt-chips';
+  st.append(b('−', `${name} 10mm 얇게`, () => put(get() - 1)), lab, b('+', `${name} 10mm 두껍게`, () => put(get() + 1)));
+  const chips = WT_CHIPS.map(v => { const x = b(mm(v), `${name} ${mm(v)}mm`, () => put(v)); ch.append(x); return [v, x]; });
+  box.append(st, ch);
+  wtBoxes.push(() => { const v = get(); if (v == null) return; inp.value = mm(v); chips.forEach(([c, x]) => x.setAttribute('aria-pressed', Math.abs(c - v) < 0.05)); });
+}
+function editThick(fn) {
+  const was = live().filter(partHit).length;
+  fn(S.room); if (S.room.wx && !Object.keys(S.room.wx).length) delete S.room.wx;
+  syncJoints(); buildRoom(); fillPart(); fillWall(); fillThick(); refresh();
+  const n = live().filter(partHit).length; if (n > was) toast(`가구 ${n}개가 벽과 겹쳐요 · 빨간 가구를 옮겨 주세요`);
+}
+const wtKey = () => (selWall && EDGE[selWall.key] ? selWall.key : selP() && selP().rj) || null;   // 두께를 따로 정할 수 있는 고른 벽
+const wtOf = k => (EDGE[k] ? outRaw(EDGE[k]) : inThick(k));
+const setOwn = v => { const k = wtKey(); if (k) editThick(r => { r.wx = { ...r.wx, [k]: v }; }); };
+const dropOwn = () => { const k = wtKey(); if (k) editThick(r => { if (r.wx) delete r.wx[k]; }); };
+thickBox('wtOut', '바깥 벽', () => wtAll('out'), v => editThick(r => { r.wt = { ...r.wt, out: v }; }));
+thickBox('wtIn', '방 사이 벽', () => wtAll('in'), v => editThick(r => { r.wt = { ...r.wt, in: v }; }));
+for (const id of ['wThick', 'qThick']) thickBox(id, '이 벽 두께', () => { const k = wtKey(); return k ? wtOf(k) : null; }, setOwn);
+$('wBack').onclick = $('qBack').onclick = dropOwn;
+$('wtClear').onclick = () => { editThick(r => { delete r.wx; }); toast('모든 벽을 집 전체 두께로 되돌렸어요'); };
+// 옆 방에 막혀 정한 두께와 다르게 서는 구간의 실제 두께 (없으면 null)
+const cramped = e => { for (const [s0, s1, id] of e.segs) if (id == null) { const t = outThick(e, s0, s1); if (Math.abs(t - outRaw(e)) > 0.05) return t; } return null; };
+function fillThick() {
+  wtBoxes.forEach(f => f());
+  const own = S.room.wx || {}, n = Object.keys(own).length, k = wtKey();
+  $('wtClear').classList.toggle('hidden', !n); $('wtClear').textContent = `따로 정한 벽 ${n}곳 모두 되돌리기`;
+  const c = EDGES.filter(e => cramped(e) != null).length;
+  $('wtNote').classList.toggle('hidden', !c); $('wtNote').textContent = `옆 방과 가까이 떨어져 있는 바깥 벽 ${c}곳은 두 방 사이 틈에 맞춰 서요.`;
+  if (!k) return;
+  const e = EDGE[k], all = wtAll(e ? 'out' : 'in'), mine = own[k] != null, t = e && cramped(e);
+  const back = $(e ? 'wBack' : 'qBack'), note = $(e ? 'wNote' : 'qNote');
+  back.classList.toggle('hidden', !mine); back.textContent = `집 전체 값(${mm(all)}mm)으로 되돌리기`;
+  note.textContent = t ? `옆 방이 바로 옆에 있어서 지금은 ${mm(t)}mm로 서 있어요.` : mine ? '이 벽만 따로 정했어요.' : '집 전체 값을 따라가요. 바꾸면 이 벽만 따로 정해져요.';
+}
 function selectOut(id) {
   if (id != null && roomOn) setRoomMode(false);
   clearWallSel();
@@ -2760,7 +2856,7 @@ function selectPart(id) {
   clearWallSel();
   selId = null; selOpen = null; selPart = id; selOut = null; if (id != null) pickedTab('parts');
   $('outPanel').classList.add('hidden'); $('selPanel').classList.add('hidden'); $('openPanel').classList.add('hidden'); $('partPanel').classList.toggle('hidden', !selP());
-  buildRoom(); fillPart(); refresh();
+  buildRoom(); fillPart(); fillThick(); refresh();
 }
 function fillPart(posOnly) {
   const p = selP(); if (!p) return;
@@ -2769,6 +2865,7 @@ function fillPart(posOnly) {
   if (posOnly) return;
   $('qTitle').textContent = p.rj ? partName(p) : '선택한 칸막이 벽';
   for (const id of ['qAxis', 'qAt', 'qA0', 'qLen']) $(id).disabled = !!p.rj;  // 방 사이 벽은 방을 따라감
+  $('qTL').classList.toggle('hidden', !!p.rj); $('qOwn').classList.toggle('hidden', !p.rj);  // 방 사이 벽 두께는 집 전체 값 또는 따로
   $('qRjNote').classList.toggle('hidden', !p.rj); $('qDel').textContent = p.rj ? '벽 없애기 (트임)' : '삭제';
   set('qLen', fmt(p.len)); set('qT', fmt(p.t)); set('qDw', fmt(p.dw)); set('qDo', fmt(p.doff)); set('qDh', fmt(p.dh));
   set('qDk', !p.dw ? 'none' : pLeaf(p) ? (p.dd ? 'door2' : 'door') : 'hole');
@@ -2809,7 +2906,7 @@ function renderPartList() {
   const ul = $('plist'); ul.innerHTML = '';
   S.parts.forEach(p => {
     const li = document.createElement('li'); if (p.id === selPart) li.className = 'on';
-    li.innerHTML = `<span class="dot" style="background:${S.room.wall}"></span><span class="nm"></span><span class="dm">${p.axis === 'v' ? '세로' : '가로'} · ${mm(p.len)}mm${p.dw ? ` · ${pLeaf(p) ? '문' : '문 구멍'} ${mm(p.dw)}` : ''}</span>`;
+    li.innerHTML = `<span class="dot" style="background:${S.room.wall}"></span><span class="nm"></span><span class="dm">${p.axis === 'v' ? '세로' : '가로'} · ${mm(p.len)}mm${p.rj && S.room.wx && S.room.wx[p.rj] ? ` · 두께 ${mm(p.t)}` : ''}${p.dw ? ` · ${pLeaf(p) ? '문' : '문 구멍'} ${mm(p.dw)}` : ''}</span>`;
     li.querySelector('.nm').textContent = partName(p);
     if (badPart.has(p.id)) { const s = document.createElement('span'); s.className = 'bad'; s.textContent = '!'; s.title = '문 열리는 자리를 가구가 막음'; li.appendChild(s); }
     li.onclick = () => selectPart(p.id);
@@ -3304,7 +3401,8 @@ function openLeafRects() {
     const g = wallGeo(o.wall); if (!g) continue;
     const out = o.swing === 'out', n = out ? [-g.n[0], -g.n[1]] : g.n, a0 = o.off + LEAF_IN, a1 = o.off + o.w - LEAF_IN;
     const hinges = o.dd ? [a0, a1] : [hingeAtEnd1(o) ? a1 : a0], len = (a1 - a0) / hinges.length;
-    for (const a of hinges) { const p = g.p(a); leaf(p[0] - (out ? g.n[0] * WALL_T : 0), p[1] - (out ? g.n[1] * WALL_T : 0), n[0], n[1], len); }
+    const T = out ? wallReach(o).out : 0;
+    for (const a of hinges) { const p = g.p(a); leaf(p[0] - g.n[0] * T, p[1] - g.n[1] * T, n[0], n[1], len); }
   }
   return rs;
 }
@@ -3315,7 +3413,7 @@ function doorList() {
   for (const o of S.openings) {
     if (!DOORISH.includes(o.type)) continue;
     const g = wallGeo(o.wall); if (!g) continue;
-    const [x, z] = g.p(o.off + o.w / 2); out.push({ key: 'o' + o.id, x: x - g.n[0] * WALL_T / 2, z: z - g.n[1] * WALL_T / 2, w: o.w });
+    const [x, z] = g.p(o.off + o.w / 2), m = wallReach(o).mid; out.push({ key: 'o' + o.id, x: x - g.n[0] * m, z: z - g.n[1] * m, w: o.w });
   }
   return out;
 }
@@ -3491,7 +3589,7 @@ function afterPieces(keys) {
     if (it) buildItem(it); else dropMesh(id);
   }
   if (keys.some(k => k.startsWith('outside:'))) buildOutside();
-  fillSel(); fillOpen(); fillPart(); fillOut(); refresh(); updUndo();
+  fillSel(); fillOpen(); fillPart(); fillWall(); fillThick(); fillOut(); refresh(); updUndo();
 }
 function dropMesh(id) { const g = meshes.get(id); if (g) { disposeTree(g); itemsG.remove(g); meshes.delete(id); } }
 // 길게 눌러 메뉴를 열 때: 누르는 순간 시작된 끌기를 없던 일로 (그사이 바뀐 조각만 snap 때로)
@@ -3988,13 +4086,14 @@ function loadPlan(p) {
   const newOut = !Array.isArray(p.data && p.data.outside);
   if (roomOn) setRoomMode(false); if (underMode) setUnderMode(null);
   const converted = !(p.data && p.data.room && Array.isArray(p.data.room.rooms));
-  S = normalize(p.data); ensureOutside(); syncJoints();
-  base = pieces(S); sync.srv = new Set(pieces(normalize(JSON.parse(JSON.stringify(p.data)))).keys()); hist.length = 0; fut.length = 0;
+  S = normalize(p.data); const onSrv = new Set(pieces(S).keys());   // 아래에서 저절로 생기는 방 사이 벽은 아직 서버에 없음
+  ensureOutside(); syncJoints();
+  base = pieces(S); sync.srv = onSrv; hist.length = 0; fut.length = 0;
   selId = null; selOpen = null; selPart = null; selOut = null; selRoom = null; foldRooms();
   underImg = p.under || null; loadUnderTex(underImg);
   $('selPanel').classList.add('hidden'); $('openPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); $('outPanel').classList.add('hidden');
   if (view === 'walk') setView('3d');
-  clearTapes(); computeEdges(); fillRoom(); fillNewPart(); buildRoom(); rebuildAll(); refresh(); fit3d(); updUndo();
+  clearTapes(); computeEdges(); fillRoom(); fillNewPart(); buildRoom(); rebuildAll(); fillThick(); refresh(); fit3d(); updUndo();
   renderPlans(); setSaveState('ok', '저장됨');
   if (AV) AV.setPlan(p.id);   // 이 도면을 보는 사람들과 함께 보기
   if (newOut || converted) flushSave();  // 옛 도면을 방 목록으로 바꿨으면 바로 저장 (전체)
@@ -4085,7 +4184,7 @@ function drawPlan(opt = {}) {
   const pr = !!opt.print, rooms = S.room.rooms;
   let x0 = Math.min(...rooms.map(q => q.x)), z0 = Math.min(...rooms.map(q => q.z)), x1 = Math.max(...rooms.map(q => q.x + q.w)), z1 = Math.max(...rooms.map(q => q.z + q.d));
   const W = x1 - x0, D = z1 - z0, k = clamp(2400 / Math.max(W, D), 0.8, 3);   // 1cm = k px
-  const pad = 70 * Math.max(1, k / 1.5), head = 64;
+  const pad0 = 70 * Math.max(1, k / 1.5), xt = (outMax() - WALL_T) * k, pad = pad0 + xt, head = 64;   // 두꺼운 바깥 벽만큼 둘레를 넓힘
   const cv = document.createElement('canvas'); cv.width = Math.round(W * k + pad * 2); cv.height = Math.round(D * k + pad * 2 + head);
   const g = cv.getContext('2d'), X = x => pad + (x - x0) * k, Z = z => head + pad + (z - z0) * k, fs = Math.max(11, Math.round(5.5 * k));
   g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
@@ -4107,18 +4206,19 @@ function drawPlan(opt = {}) {
   for (const pt of S.parts) for (const r of partRects(pt)) g.fillRect(X(r.x0), Z(r.z0), (r.x1 - r.x0) * k, (r.z1 - r.z0) * k);
   g.lineCap = 'butt'; g.strokeStyle = '#2b2b2b';
   for (const e of EDGES) for (const [s0, s1, id] of e.segs) {
-    if (id != null && S.room.open.includes(jKey(e.room.id, id))) continue;
-    const off = id != null ? 0 : WALL_T / 2, ax = e.A[0] - e.n[0] * off, az = e.A[1] - e.n[1] * off, ex = id != null ? 0 : WALL_T;
-    g.lineWidth = WALL_T * k; g.beginPath();
-    if (e.horiz) { g.moveTo(X(ax + s0 - ex), Z(az)); g.lineTo(X(ax + s1 + ex), Z(az)); } else { g.moveTo(X(ax), Z(az + s0 - ex)); g.lineTo(X(ax), Z(az + s1 + ex)); }
+    if (id != null) continue;   // 방 사이 벽은 위에서 칸막이로 그림
+    const T = outThick(e, s0, s1), ax = e.A[0] - e.n[0] * T / 2, az = e.A[1] - e.n[1] * T / 2;
+    const ex = end => (cornerThick(e, [s0, s1], end) == null ? Math.min(T, WALL_T) : cornerExt(e, [s0, s1], end, T)), a0 = s0 - ex(0), a1 = s1 + ex(1);
+    g.lineWidth = T * k; g.beginPath();
+    if (e.horiz) { g.moveTo(X(ax + a0), Z(az)); g.lineTo(X(ax + a1), Z(az)); } else { g.moveTo(X(ax), Z(az + a0)); g.lineTo(X(ax), Z(az + a1)); }
     g.stroke();
   }
   // 문·창문: 벽을 비우고 색 선, 문은 열리는 반원
   for (const o of S.openings) {
     const wg = wallGeo(o.wall); if (!wg) continue;
-    const e = wg.e, off = WALL_T / 2, sh = [-e.n[0] * off, -e.n[1] * off], a = wg.p(o.off), b = wg.p(o.off + o.w);
+    const e = wg.e, { mid: off, t: T } = wallReach(o), sh = [-e.n[0] * off, -e.n[1] * off], a = wg.p(o.off), b = wg.p(o.off + o.w);
     const line = (w, col) => { g.lineWidth = w; g.strokeStyle = col; g.beginPath(); g.moveTo(X(a[0] + sh[0]), Z(a[1] + sh[1])); g.lineTo(X(b[0] + sh[0]), Z(b[1] + sh[1])); g.stroke(); };
-    line(WALL_T * k + 2, '#fff');
+    line(T * k + 2, '#fff');
     if (DOORISH.includes(o.type)) {
       const h = hingeAtEnd1(o) ? b : a, f = hingeAtEnd1(o) ? a : b, sgn = o.swing === 'out' ? -1 : 1, n = [e.n[0] * sgn, e.n[1] * sgn];
       const leaves = o.dd ? [[a, b, o.w / 2], [b, a, o.w / 2]] : [[h, f, o.w]];
@@ -4129,7 +4229,7 @@ function drawPlan(opt = {}) {
         g.beginPath(); g.moveTo(X(hp[0]), Z(hp[1])); g.lineTo(X(hp[0] + n[0] * r), Z(hp[1] + n[1] * r)); g.stroke();
         g.setLineDash([5, 4]); g.beginPath(); g.arc(X(hp[0]), Z(hp[1]), r * k, ang0, ang0 + d, d < 0); g.stroke(); g.setLineDash([]);
       }
-    } else line(Math.max(3, WALL_T * k * 0.45), pr ? '#777' : '#5aa9e6');
+    } else line(Math.max(3, T * k * 0.45), pr ? '#777' : '#5aa9e6');
   }
   // 가구 이름 · 치수
   g.textAlign = 'center';
@@ -4149,11 +4249,11 @@ function drawPlan(opt = {}) {
   g.strokeStyle = pr ? '#000' : '#1d4ed8'; g.fillStyle = g.strokeStyle; g.lineWidth = 1.2; g.font = `600 ${fs}px sans-serif`;
   const dimH = (a, b, y, label) => { g.beginPath(); g.moveTo(X(a), y); g.lineTo(X(b), y); for (const v of [a, b]) { g.moveTo(X(v), y - 6); g.lineTo(X(v), y + 6); } g.stroke(); g.fillText(label, (X(a) + X(b)) / 2, y - fs * 0.7); };
   const dimV = (a, b, x, label) => { g.beginPath(); g.moveTo(x, Z(a)); g.lineTo(x, Z(b)); for (const v of [a, b]) { g.moveTo(x - 6, Z(v)); g.lineTo(x + 6, Z(v)); } g.stroke(); g.save(); g.translate(x - fs * 0.7, (Z(a) + Z(b)) / 2); g.rotate(-Math.PI / 2); g.fillText(label, 0, 0); g.restore(); };
-  dimH(x0, x1, Z(z0) - pad * 0.55, `${mm(W)}`); dimV(z0, z1, X(x0) - pad * 0.55, `${mm(D)}`);
+  dimH(x0, x1, Z(z0) - xt - pad0 * 0.55, `${mm(W)}`); dimV(z0, z1, X(x0) - xt - pad0 * 0.55, `${mm(D)}`);
   const xs = [...new Set(rooms.flatMap(q => [q.x, q.x + q.w]))].sort((a, b) => a - b);
-  if (xs.length > 2) for (let i = 0; i + 1 < xs.length; i++) if (xs[i + 1] - xs[i] > 20) dimH(xs[i], xs[i + 1], Z(z1) + pad * 0.5, mm(xs[i + 1] - xs[i]));
+  if (xs.length > 2) for (let i = 0; i + 1 < xs.length; i++) if (xs[i + 1] - xs[i] > 20) dimH(xs[i], xs[i + 1], Z(z1) + xt + pad0 * 0.5, mm(xs[i + 1] - xs[i]));
   // 축척 막대 1m
-  g.textAlign = 'left'; g.lineWidth = 3; const sy = cv.height - pad * 0.25;
+  g.textAlign = 'left'; g.lineWidth = 3; const sy = cv.height - pad0 * 0.25;
   g.beginPath(); g.moveTo(cv.width - pad - 100 * k, sy); g.lineTo(cv.width - pad, sy); g.stroke();
   g.font = `${fs * 0.85}px sans-serif`; g.fillText('1m', cv.width - pad - 100 * k, sy - fs * 0.8); g.fillText('단위 mm', pad, sy - fs * 0.3);
   return cv;

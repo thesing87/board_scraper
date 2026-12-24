@@ -174,7 +174,17 @@
       <p class="small" id="wInfo"></p>
       <p class="small" id="wAt"></p>
       <div class="wbtns" id="wBtns"></div>
+      <div class="wt-own"><div class="wt" id="wThick"></div><p class="small" id="wNote"></p><div class="row"><button id="wBack" type="button" class="hidden"></button></div></div>
       <p class="small help">벽을 다시 누르면 달 자리가 바뀌어요. 빈 곳을 누르거나 Esc를 누르면 끝나요.</p>
+    </section>
+
+    <section data-tab="parts" class="card" id="thickCard">
+      <h3>집 전체 벽 두께</h3>
+      <div class="wt" id="wtOut"></div>
+      <div class="wt" id="wtIn"></div>
+      <div class="row"><button id="wtClear" type="button" class="hidden"></button></div>
+      <p class="small hidden" id="wtNote"></p>
+      <p class="small help">벽 하나만 다르게 하려면 집에서 그 벽을 누르세요. 바깥 벽은 바깥쪽으로 두꺼워져서 방 크기는 그대로이고, 방 사이 벽은 방 안쪽으로 두꺼워져요.</p>
     </section>
 
     <section data-tab="parts" class="card">
@@ -194,7 +204,8 @@
 
     <section data-tab="parts" class="card hidden" id="partPanel">
       <h3 id="qTitle">선택한 칸막이 벽</h3>
-      <p class="small hidden" id="qRjNote" style="margin:-4px 2px 8px">두 방 사이 벽이라 자리·길이는 방을 따라가요. 문만 여기서 고쳐요.</p>
+      <p class="small hidden" id="qRjNote" style="margin:-4px 2px 8px">두 방 사이 벽이라 자리·길이는 방을 따라가요. 두께와 문을 여기서 고쳐요.</p>
+      <div id="qOwn" class="wt-own"><div class="wt" id="qThick"></div><p class="small" id="qNote"></p><div class="row"><button id="qBack" type="button" class="hidden"></button></div></div>
       <div class="row">
         <label>방향<select id="qAxis"><option value="v">세로 (앞뒤로 긴 벽)</option><option value="h">가로 (좌우로 긴 벽)</option></select></label>
         <label><span id="qAtL">왼쪽 벽에서</span><input data-mm type="number" id="qAt" step="any"></label>
@@ -202,7 +213,7 @@
       <div class="row3">
         <label><span id="qA0L">뒷벽에서</span><input data-mm type="number" id="qA0" step="any"></label>
         <label>길이 (mm)<input data-mm type="number" id="qLen" min="200"></label>
-        <label>두께 (mm)<input data-mm type="number" id="qT" min="50"></label>
+        <label id="qTL">두께 (mm)<input data-mm type="number" id="qT" min="50"></label>
       </div>
       <div class="row3">
         <label>문<select id="qDk"><option value="none">없음</option><option value="hole">구멍만</option><option value="door">문 달기</option><option value="door2">양문 달기</option></select></label>
