@@ -239,6 +239,20 @@ function findFree(it) {
   for (const [x, z] of c) { it.x = x; it.z = z; if (!outside(it) && !partHit(it) && !live().some(o => o !== it && overlap(it, o))) return; }
   it.x = W / 2; it.z = D / 2;
 }
+// 복제·붙여넣기: 원래 가구(o)와 같은 방에서 바로 옆(오른쪽·왼쪽·앞·뒤)부터, 막혔으면 가까운 빈 자리. 그 방에 자리가 없으면 집 전체에서
+function findBeside(it, o) {
+  const e = ext(it), q = roomAt([o.x, o.z]), ox = o.x, oz = o.z; if (!q) { findFree(it); return; }
+  const c = [];
+  for (let x = q.x + e.hx; x <= q.x + q.w - e.hx + 0.01; x += 10) for (let z = q.z + e.hz; z <= q.z + q.d - e.hz + 0.01; z += 10) c.push([x, z]);
+  c.sort((a, b) => Math.hypot(a[0] - ox, a[1] - oz) - Math.hypot(b[0] - ox, b[1] - oz));
+  const mine = box(o), hit = (a, b) => a.x0 < b.x1 - 0.5 && b.x0 < a.x1 - 0.5 && a.z0 < b.z1 - 0.5 && b.z0 < a.z1 - 0.5;   // 러그·커튼도 원래 것 위에 겹쳐 놓지 않게
+  for (const [x, z] of [[ox + 2 * e.hx, oz], [ox - 2 * e.hx, oz], [ox, oz + 2 * e.hz], [ox, oz - 2 * e.hz], ...c]) {
+    if (x - e.hx < q.x - 0.5 || x + e.hx > q.x + q.w + 0.5 || z - e.hz < q.z - 0.5 || z + e.hz > q.z + q.d + 0.5) continue;
+    it.x = x; it.z = z;
+    if (!hit(box(it), mine) && !outside(it) && !partHit(it) && !live().some(a => a !== it && overlap(it, a))) return;
+  }
+  findFree(it);
+}
 
 // ───────── 방 모양: 바깥 네모에서 잘라 낸 자리 + 칸막이 벽 ─────────
 const SX = v => (v - S.room.w / 2) / 100, SZ = v => (v - S.room.d / 2) / 100;
@@ -1492,14 +1506,13 @@ function updateHover() {
   } else ghost.visible = false;
   el.style.cursor = g ? 'grab' : ph ? 'copy' : k ? 'pointer' : '';
 }
-function pickGizmo() {
-  if (!gizmo.visible) return false;
-  if (lastPtr && knobLb.visible) {   // ↻ 단추: 화면에서 비켜 놓은 자리 그대로 (손가락은 둘레 12px 더)
-    const r = knobEl.getBoundingClientRect(), pad = lastPtr.type === 'mouse' ? 2 : 12;
-    if (r.width > 0 && lastPtr.x >= r.left - pad && lastPtr.x <= r.right + pad && lastPtr.y >= r.top - pad && lastPtr.y <= r.bottom + pad) return true;
-  }
-  return ray.intersectObjects(gzParts, false).length > 0;
+// ↻ 단추: 화면에서 비켜 놓은 자리 그대로 (손가락은 둘레 12px 더)
+function pickKnob() {
+  if (!gizmo.visible || !lastPtr || !knobLb.visible) return false;
+  const r = knobEl.getBoundingClientRect(), pad = lastPtr.type === 'mouse' ? 2 : 12;
+  return r.width > 0 && lastPtr.x >= r.left - pad && lastPtr.x <= r.right + pad && lastPtr.y >= r.top - pad && lastPtr.y <= r.bottom + pad;
 }
+function pickGizmo() { return gizmo.visible && (pickKnob() || ray.intersectObjects(gzParts, false).length > 0); }
 function hoverGizmo(on) { gzMat.opacity = on ? 1 : 0.75; knobEl.classList.toggle('on', on); }
 
 // 화면을 누르고 있는 동안은 이름표를 흐리게: 손가락·마우스 아래 뒤 사물이 보이게
@@ -1749,7 +1762,7 @@ el.addEventListener('wheel', e => {
 }, { passive: false, capture: true });
 function endDrag(e) {
   if (wt.has(e.pointerId)) { walkTouchUp(e); return; }
-  if (lpFired) { lpFired = false; downAt = null; return; }  // 길게 눌러 메뉴를 연 손가락을 뗀 것
+  if (e.pointerId === lpFired) { lpFired = null; downAt = null; return; }  // 길게 눌러 메뉴를 연 손가락을 뗀 것 (그 손가락만: 다음 끌기의 손 떼기를 삼키지 않게)
   if (drag && e.pointerId === drag.id) {
     if (drag.mode === 'look' || drag.mode === 'orbit') { drag = null; downAt = null; el.style.cursor = 'grab'; return; }
     if (drag.mode === 'draw') { endDraw(); downAt = null; return; }
@@ -2201,7 +2214,7 @@ $('rotL').onclick = () => edit(it => rotate(it, 90));
 $('rotR').onclick = () => edit(it => rotate(it, -90));
 $('hideBtn').onclick = () => setHidden(sel(), true);
 $('showAll').onclick = () => { S.items.forEach(i => { if (i.hidden) { delete i.hidden; syncItem(i); } }); refresh(); };
-$('dupBtn').onclick = () => { const it = sel(); if (!it) return; const c = { ...it, id: S.nextId++, name: it.name, y: it.yAuto ? 0 : it.y, yAuto: false }; S.items.push(c); findFree(c); buildItem(c); select(c.id); };
+$('dupBtn').onclick = () => { const it = sel(); if (!it) return; const c = { ...it, id: S.nextId++, name: it.name, y: it.yAuto ? 0 : it.y, yAuto: false }; S.items.push(c); findBeside(c, it); buildItem(c); select(c.id); };
 function setHidden(it, on) {
   if (!it) return;
   if (on) it.hidden = true; else delete it.hidden;
@@ -2501,7 +2514,10 @@ $('rAll').onclick = () => {   // 고른 방의 바닥·벽 색·천장을 모든
 };
 $('grid').onchange = () => (gridStep = +$('grid').value);
 $('magnet').onchange = () => (magnet = $('magnet').checked);
-$('resetBtn').onclick = () => { S = exampleState(); selRoom = null; selId = null; selOpen = null; selPart = null; selOut = null; $('outPanel').classList.add('hidden'); $('selPanel').classList.add('hidden'); $('openPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); clearTapes(); fillRoom(); fillNewPart(); buildRoom(); rebuildAll(); fit3d(); refresh(); };
+$('resetBtn').onclick = () => {
+  if (!confirm(`'${planName()}' 도면을 처음 예시로 바꿀까요? 지금 방과 가구가 모두 예시로 바뀌고, 함께 쓰는 사람에게도 그렇게 보여요.`)) return;
+  S = exampleState(); selRoom = null; selId = null; selOpen = null; selPart = null; selOut = null; $('outPanel').classList.add('hidden'); $('selPanel').classList.add('hidden'); $('openPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); clearTapes(); fillRoom(); fillNewPart(); buildRoom(); rebuildAll(); fit3d(); refresh();
+};
 
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && !ctxEl.classList.contains('hidden')) { hideCtx(); return; }
@@ -3493,7 +3509,7 @@ function pasteAt(p) {
   if (!clip) return;
   const c = { ...clip, id: S.nextId++, y: 0, yAuto: false };
   S.items.push(c);
-  if (p) place(c, p[0], p[1]); else findFree(c);
+  if (p) place(c, p[0], p[1]); else findBeside(c, clip);
   buildItem(c); select(c.id);
 }
 function addAt(p) {
@@ -3613,14 +3629,14 @@ el.addEventListener('contextmenu', e => {
 });
 
 // ───────── 휴대폰: 길게 누르면 메뉴 ─────────
-let lp = null, lpFired = false, lastTouchT = 0;
+let lp = null, lpFired = null, lpOpened = false, lastTouchT = 0;   // lpFired: 메뉴를 연 손가락 (pointerId), lpOpened: 그 손가락이 아직 화면에 있음
 const lpEl = document.createElement('div'); lpEl.className = 'lp hidden'; $('view').appendChild(lpEl);
 function lpCancel() { if (lp) { clearTimeout(lp.t); lp = null; } lpEl.classList.add('hidden'); }
 function lpFire() {
-  const { x, y, snap } = lp; lpCancel(); lpFired = true; moveEl.classList.remove('on');
+  const { x, y, id, snap } = lp; lpCancel(); lpFired = id; lpOpened = true; moveEl.classList.remove('on');
   if (drag) {  // 누르는 순간 시작된 끌기는 없던 일로
-    const id = drag.id; drag = null; riders = []; ctl().enabled = true;
-    try { el.releasePointerCapture(id); } catch (err) {}
+    // 손가락은 화면이 계속 잡고 있음: 놓아 주면 손을 뗄 때 그 밑에 뜬 메뉴가 눌림
+    drag = null; riders = []; ctl().enabled = true;
     if (JSON.stringify(S) !== snap) restoreSnap(snap);
     rmPrev.visible = false; tag.visible = false; updateRoomUI();
   }
@@ -3632,6 +3648,8 @@ el.addEventListener('pointerdown', e => {
   lastTouchT = Date.now();
   if (lp) { lpCancel(); return; }  // 두 손가락(확대·이동)이면 취소
   if (view === 'walk') return;
+  // ✥·↻·■·● 손잡이는 누르고 있다가 끌기도 하므로 메뉴를 띄우지 않음 (가구 몸통 뒤로 지나가는 고리는 빼고: 몸통을 길게 누르면 메뉴)
+  setNdc(e); if (pickMoveBtn(e) || pickHandle(e) || pickRoomHandle(e) || pickKnob() || (pickGizmo() && !pickItemId(selId))) return;
   const r = $('view').getBoundingClientRect();
   lpEl.style.left = (e.clientX - r.left) + 'px'; lpEl.style.top = (e.clientY - r.top) + 'px';
   lpEl.classList.remove('hidden'); lpEl.style.animation = 'none'; void lpEl.offsetWidth; lpEl.style.animation = '';
@@ -3639,6 +3657,8 @@ el.addEventListener('pointerdown', e => {
 }, true);
 el.addEventListener('pointermove', e => { if (lp && e.pointerId === lp.id && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) lpCancel(); }, true);
 for (const ev of ['pointerup', 'pointercancel']) el.addEventListener(ev, e => { if (lp && e.pointerId === lp.id) lpCancel(); }, true);
+// 메뉴를 연 손가락을 뗄 때 생기는 누르기(click)를 막음: 손가락 밑에 막 뜬 메뉴 항목이 눌리지 않게
+for (const ev of ['touchend', 'touchcancel']) el.addEventListener(ev, e => { if (!lpOpened) return; if (!e.touches.length) lpOpened = false; if (e.cancelable) e.preventDefault(); }, { passive: false });
 
 // ───────── 서버: 로그인 · 도면 목록 · 자동 저장 ─────────
 async function req(url, body) {
@@ -4178,7 +4198,7 @@ $('gAgain').onclick = () => showGuide(true);
 if ((phoneMQ.matches || matchMedia('(pointer: coarse)').matches) && !storeGet(GUIDE_KEY, '')) setTimeout(() => showGuide(true), 600);
 
 // ───────── YeYe홈 앱 (1.55부터 '인테리어' 탭) ─────────
-// 위쪽 머리·바로가기는 앱 탭이 대신. 뒤로 버튼은 열린 것부터 닫고(메뉴·이름 칸·줄자·걸어 보기·고른 것), 닫을 게 없으면 앱이 홈 탭으로
+// 위쪽 머리·바로가기는 앱 탭이 대신. 뒤로 버튼은 열린 것부터 닫고(메뉴·이름 칸·가구 놓기·벽 그리기·줄자·걸어 보기·고른 것), 닫을 게 없으면 앱이 홈 탭으로
 if (window.LedgerApp) document.documentElement.classList.add('in-app');
 // 3D 화면은 끌어서 돌리고 옮기므로 앱의 '아래로 끌어 새로고침'은 늘 끔 (nav.js의 appGesture를 덮어씀, nav.js가 먼저 실행됨)
 window.appGesture = () => '';
@@ -4187,6 +4207,8 @@ window.ledgerBack = () => {
   if (!$('gesture').classList.contains('hidden')) { $('gOk').click(); return true; }
   if (!ctxEl.classList.contains('hidden')) { hideCtx(); return true; }
   if (planMode) { planForm(null); return true; }
+  if (placing) { endPlace(); return true; }
+  if (drawOn) { setDraw(false); return true; }
   if (tapeOn) { setTapeMode(false); return true; }
   if (underMode) { setUnderMode(null); return true; }
   if (roomOn) { setRoomMode(false); return true; }
