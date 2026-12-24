@@ -71,9 +71,9 @@ const pack = {
         return l.filter(Boolean).slice(0, n).map(k => [k, kind === 'boss' || Math.random() < [0, .14, .28][region] ? 1 : 0]);
     },
 
-    /* wares가 없으면 정리만 */
-    show(wares, done) {
-        Object.assign(this, { open: true, done, wares, items: this.mine(), sel: null });
+    /* wares가 없으면 정리만. price가 있으면 상인에게서 사는 것 */
+    show(wares, done, price = 0) {
+        Object.assign(this, { open: true, done, wares, price, got: 0, items: this.mine(), sel: null });
         for (const o of this.items) o.was = true;
         for (const [k, s] of wares || []) this.put(k, 0, 0, 0, s, false);
         $('pack').classList.add('on');
@@ -178,11 +178,11 @@ const pack = {
     },
     about(pairs = this.pairs()) {
         const o = this.sel, n = this.took(), mine = k => this.all(k).length ? 0 : 1, l = o ? MIX.filter(m => m.includes(o.k) && opened(m[0], this.home) && opened(m[1], this.home)).sort((p, q) => mine(p[0]) - mine(q[0])).slice(0, 2) : [];      // 이것으로 만들 수 있는 새 무기 둘까지. 룬이면 지금 가진 무기의 것부터
-        fill($('packtop'), `<h2>${this.wares ? '전리품' : '가방 정리'}</h2><p>${this.wares ? `${this.many()} 개까지 가방에 넣을 수 있어요 <b>${n}/${this.picks}</b>` : '자리를 바꾸거나 버릴 수 있어요'}</p>`);
+        fill($('packtop'), `<h2>${this.price ? '떠돌이 상인' : this.wares ? '전리품' : '가방 정리'}</h2><p>${this.price ? `가방에 넣으면 보석 <b>${num(this.price)}</b>개를 내요` : this.wares ? `${this.many()} 개까지 가방에 넣을 수 있어요 <b>${n}/${this.picks}</b>` : '자리를 바꾸거나 버릴 수 있어요'}</p>`);
         fill($('about'), o
             ? `<span><b>${THING[o.k].n}${stars(o.s)}</b><small>${describe(o)}${l.length ? `. <em>${l.map(m => m[0] === o.k ? `${THING[m[1]].n}을 붙이면 ${THING[m[2]].n}` : `${THING[m[0]].n}에 붙이면 ${THING[m[2]].n}`).join(', ')}</em>` : ''}</small></span><span class="acts">${GEAR[o.k][0] !== GEAR[o.k][1] ? '<button type="button" class="btn" data-c="turn">돌리기</button>' : ''}<button type="button" class="btn" data-c="${o.own ? 'drop' : 'take'}">${o.own ? '빼기' : '넣기'}</button></span>`
             : `<span><b>붙이면 힘이 생겨요</b><small>숫돌과 룬은 무기 옆 칸에, 같은 물건은 둘씩 붙여 두세요.${finger ? ' 물건을 누르면 설명이 나와요.' : ' 끌면서 R을 누르면 돌아가요.'}</small></span>`);
-        fill($('packgo'), pairs.length ? '합치고 떠나기' : this.wares && !n ? '그냥 떠나기' : '가방 메고 떠나기');
+        fill($('packgo'), this.price ? (!n ? '사지 않기' : pairs.length ? '사서 합치기' : '사기') : pairs.length ? '합치고 떠나기' : this.wares && !n ? '그냥 떠나기' : '가방 메고 떠나기');
         $('packgo').classList.toggle('glow', !!pairs.length);
     },
 
@@ -285,6 +285,7 @@ const pack = {
         return made.filter(o => this.items.includes(o));
     },
     go() {
+        this.got = this.took();
         const end = () => { this.items = this.mine(); this.close(); this.done(); }, made = this.merge();
         if (!made.length) { SFX.tap(); end(); return; }
         this.sel = made[0];

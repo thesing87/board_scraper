@@ -40,7 +40,7 @@ Object.assign(play, {
         c.save();
         c.translate(-Math.round(cx * RS) / RS, -Math.round(cy * RS) / RS);
         c.drawImage(this.bg, 0, 0, this.W, this.H);
-        this.gateX.forEach((q, i) => gate(c, this.plan.mood, a.x + a.w * q, a.y + 1, this.gates && this.gates[i] ? PRIZE[this.gates[i].p][0] : null, t));
+        this.gateX.forEach(q => gate(c, this.plan.mood, a.x + a.w * q, a.y + 1, this.ph === 'door', t));
         for (const [x, y] of this.lamps) {
             if (M.lamp === 'lamp') glow(c, x, y + 16, 40 + Math.sin(t * 2 + x) * 3, M.glow, .45);
             else { glow(c, x, y - 4, 40 + Math.sin(t * 9 + x) * 2, M.glow, .5); flame(c, x, y + 6, t + x, FIRE, .8); }
@@ -68,12 +68,34 @@ Object.assign(play, {
         fx.words(c);
         c.restore();
         hud.hp(h);
-        const D = this.foes.find(e => e.boss);
+        const D = this.foes.find(e => e.boss || e.big > 1 && e.st !== 'in');
         if (D) this.lifebar(c, D);
         const s = this.stick;
         if (s && finger) { ring(c, s.ox, s.oy, 36 / unit, 'rgba(255, 248, 230, .55)', 3 / unit); disc(c, s.x, s.y, 15 / unit, 'rgba(255, 248, 230, .55)'); }
     },
+    /* 사건 방의 상인·모루·샘 */
+    npc(c, o, t) {
+        const K = KIND[o.calm], h = { shop: 66, forge: 60, spring: 50 }[o.calm], wait = this.ph === 'event', top = o.y + 10 - h;
+        disc(c, o.x, o.y + 4, { shop: 22, forge: 24, spring: 33 }[o.calm], 'rgba(8, 10, 28, .4)', { shop: 7, forge: 8, spring: 12 }[o.calm]);
+        if (o.calm !== 'shop') glow(c, o.x, o.y - h * .5, 62, o.calm === 'forge' ? '#ff9a3a' : '#5ff0ff', wait ? .55 + Math.sin(t * 3) * .1 : .2);
+        const q = o.calm === 'shop' ? 1 + Math.sin(t * 3.2) * .018 : 1;
+        c.save();
+        c.translate(o.x, o.y + 10);
+        c.scale(2 - q, q);
+        icon(c, K[0], 0, -h / 2, h);
+        c.restore();
+        if (o.calm === 'spring') for (let i = 0; i < 6; i++) { const j = (t * .4 + i / 6) % 1; c.globalAlpha = 1 - j; star(c, o.x + Math.sin(i * 2.4) * 22, o.y - 22 - j * 34, 3.4 * (1 - j * .5), '#d9fdff', t + i); c.globalAlpha = 1; }
+        if (o.calm === 'forge') for (let i = 0; i < 5; i++) { const j = (t * .8 + i / 5) % 1; disc(c, o.x - 6 + Math.sin(i * 3.1) * 10 * j, o.y - 40 - j * 26, 1.7 * (1 - j), '#ffd23e'); }
+        if (!wait) return;
+        say(c, K[1], o.x, top - 8, 13, '#ffe9a8');
+        const y = o.y + 26 + Math.abs(Math.sin(t * 4)) * 5;      // 이리로 오라는 표시
+        c.globalAlpha = .9;
+        line(c, o.x - 7, y + 6, o.x, y, '#ffd23e', 4);
+        line(c, o.x, y, o.x + 7, y + 6, '#ffd23e', 4);
+        c.globalAlpha = 1;
+    },
     pillar(c, o, M, t) {
+        if (o.calm) { this.npc(c, o, t); return; }
         disc(c, o.x, o.y + 2, 21, 'rgba(8, 10, 28, .4)', 8);
         put(c, M.prop, o.x, o.y + 7);
         if (M.prop === 'brazier') { glow(c, o.x, o.y - 40, 50, M.glow, .55); flame(c, o.x, o.y - 32, t + o.x, FIRE, 1.6); }
@@ -99,7 +121,7 @@ Object.assign(play, {
         box(c, X, Y, w * q, H, '#e8332a', 6);
         box(c, X + 4, Y + 2, w * q - 8, 3, 'rgba(255, 255, 255, .45)', 2);
         icon(c, 'skull', X - 6, Y + H / 2 - 1, 40);
-        say(c, D.F.n, X + w / 2 + 8, Y + H + 20, 15, '#ffe9a8');
+        say(c, D.F.n || REGION[this.plan.region].rival, X + w / 2 + 8, Y + H + 20, 15, '#ffe9a8');
     },
 
     /* ───────── 바닥에 미리 알려 주는 자리 ───────── */
@@ -148,7 +170,8 @@ Object.assign(play, {
             ring(c, e.x, e.y, r * .6, '#efdcff', 2, r * .27);
             return;
         }
-        if (e.big) ring(c, e.x, e.y, e.r * 1.5 + Math.sin(clock * 5) * 1.5, '#ffd23e', 2.4, e.r * .62);
+        if (e.big > 1) glow(c, e.x, e.y - e.r, e.r * 3.4, '#ff5a3a', .34 + Math.sin(clock * 4) * .08);
+        if (e.big) ring(c, e.x, e.y, e.r * 1.5 + Math.sin(clock * 5) * 1.5, e.big > 1 ? '#ff5a3a' : '#ffd23e', 2.4, e.r * .62);
         if (e.st === 'set' && e.k === 'goblin') this.lane(c, e.x, e.y - 4, e.an, 104);
         if (e.st === 'set' && e.k === 'beetle') this.lane(c, e.x, e.y - 4, e.an, 200);
         if (e.st === 'aim' && e.k === 'golem') for (const o of [-20, 0, 20]) this.lane(c, e.x - Math.sin(e.an) * o, e.y - 6 + Math.cos(e.an) * o, e.an, 230);
@@ -395,7 +418,7 @@ Object.assign(play, {
         if (e.slow > 0) for (let i = 0; i < 4; i++) { const q = e.ph * 2 + i * 1.57; disc(c, e.x + Math.cos(q) * e.r * 1.2, e.y - 12 + Math.sin(q) * 6 - i * 3, 2, i % 2 ? '#bdf3ff' : '#fff'); }
         if (e.held > 0 && e.iced) { c.globalAlpha = .82 * Math.min(1, e.held / .15); put(c, 'cluster', e.x, e.y + 5, { z: .62 * e.r / 11, sy: 1.15 }); c.globalAlpha = 1; }
         else if (e.st === 'dizzy' || e.held > 0) for (let i = 0, n = e.boss ? 4 : 3; i < n; i++) { const q = t * 5 + i * TAU / n; star(c, e.x + (e.k === 'dragon' ? (e.right ? 34 : -34) : 0) + Math.cos(q) * (e.boss ? 22 : 12), e.y - (e.boss ? e.F.top * .84 : tall(e.k) * e.zoom + 4) + Math.sin(q) * (e.boss ? 6 : 3.5), e.boss ? 5.5 : 3.8, '#ffd23e', q); }
-        if (!e.boss && e.hp < e.max) {
+        if (!e.boss && e.big < 2 && e.hp < e.max) {
             const y = e.y - tall(e.k) * e.zoom - up - 6, q = Math.max(0, e.hp) / e.max, w = 13 * e.zoom;
             box(c, e.x - w - 2, y, w * 2 + 4, 7, INK, 3.5);
             box(c, e.x - w, y + 2, w * 2 * q, 3, '#ff5a4a', 1.5);

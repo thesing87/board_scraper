@@ -1,4 +1,4 @@
-// 배낭 기사: 화면·소리·조작·저장. 규칙표는 bagknight-rules.js, 가방은 bagknight-bag.js, 싸움은 bagknight-play.js·bagknight-skill.js·bagknight-arms.js, 그리기는 bagknight-draw.js·bagknight-scene.js, 그림 자리표는 bagknight-art.js
+// 배낭 기사: 화면·소리·조작·저장. 규칙표는 bagknight-rules.js, 가방은 bagknight-bag.js, 싸움은 bagknight-play.js·bagknight-skill.js·bagknight-arms.js, 지도와 사건 방은 bagknight-map.js, 그리기는 bagknight-draw.js·bagknight-scene.js, 그림 자리표는 bagknight-art.js
 // - 하던 모험·보석·마을·가족 순위는 계정에 둠 (/api/games/bagknight, 서버 bagknight.py). 하던 모험은 이 기기에도 사본을 두어 연결이 끊겨도 잃지 않음
 // - YeYe홈 앱: 다른 탭으로 옮기면 window.appTabHidden, 뒤로가기는 window.ledgerBack이 불림. 끌어내려 새로고침은 window.appGesture로 막음
 'use strict';
@@ -136,6 +136,7 @@ function fit() {
     cv.style.height = VH * unit + 'px';
     if (live) play.fit(); else town.fit();
     if (pack.open) pack.fit();
+    if (page === 'map') chartcard();
 }
 /* 느린 기기에서는 그림을 조금 덜 촘촘하게 */
 let quality = 1, lag = 0;
@@ -189,16 +190,17 @@ const hud = {
 
 /* ───────── 덮는 화면 ───────── */
 const busy = () => ov.classList.contains('on') || pack.open;
-let page = '';               // 덮은 화면의 이름: fix · book · rank · pause · ask · over
+let page = '', shownAt = 0;  // 덮은 화면의 이름: fix · book · rank · pause · ask · over · gift · map · shop · forge · spring, 나타난 때
 function shut() { page = ''; ov.classList.remove('on'); ov.innerHTML = ''; }
 function card(name, html) {
     const same = page === name, top = ov.scrollTop;
     page = name;
-    $('toast').classList.remove('on');
-    ov.innerHTML = `<div class="card ${name}${same ? '' : ' pop'}" role="dialog" aria-modal="true">${html}</div>`;
+    if (!same) shownAt = performance.now();
+    if (!ROAD.includes(name)) $('toast').classList.remove('on');
+    ov.innerHTML = `<div class="card ${name}${same ? '' : ' pop'}" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
     ov.classList.add('on');
     ov.scrollTop = same ? top : 0;
-    const f = !finger && ov.querySelector('.hot:not(:disabled), button:not(:disabled)');
+    const f = !finger && (CALM.includes(name) ? ov.firstChild : ov.querySelector('.hot:not(:disabled), button:not(:disabled)'));      // 사건 방에서는 단추를 미리 고르지 않음: 구르며 다가가다 스페이스로 눌리지 않게
     if (f) f.focus({ preventScroll: true });
 }
 function fadeTo(fn) { $('fade').classList.add('on'); setTimeout(() => { fn(); $('fade').classList.remove('on'); }, calm ? 0 : 200); }
@@ -337,6 +339,44 @@ function home() {
 function gift(l) {
     card('gift', `<h2>유물을 하나 골라요</h2><p>${play.plan.boss ? '대장이 지키던 보물이에요.' : '깊은 곳으로 떠나는 선물이에요.'} 이번 모험 동안 함께해요.</p>${l.map(k => `<button type="button" class="btn pick" data-relic="${k}">${img(k)}<span><b>${RELIC[k].n}</b>${RELIC[k].d}</span></button>`).join('')}`);
 }
+/* ───────── 갈림길 지도와 사건 방 (bagknight-map.js가 부름) ───────── */
+const ROAD = ['map', 'shop', 'forge', 'spring'];      // 모험하다 저절로 뜨는 화면. 닫으면 싸움판이 다시 띄움
+let chart = null;
+/* 지도: 아래에서 위로 올라감. 눕힌 휴대폰에서는 왼쪽에서 오른쪽으로 */
+function chartcard(m = chart) {
+    chart = m;
+    const { region, step, rows, trail, ways } = m, side = stage.clientWidth > stage.clientHeight && stage.clientHeight < 620, lead = rows[0].length > 1 ? 1 : 0, n = rows.length - 1 + lead;
+    const at = (r, i) => { const u = 9 + (r + lead) / n * 80, v = 50 + (r < 0 ? 0 : i - (rows[r].length - 1) / 2) * 33; return side ? [u, v] : [v, 100 - u]; };
+    const wire = (r, i, j, cls) => { const [x, y] = at(r, i), [X, Y] = at(r + 1, j); return `<line class="${cls}" x1="${x}%" y1="${y}%" x2="${X}%" y2="${Y}%"/>`; };
+    const lines = [], on = (r, i) => r < 0 || trail[r] === i;      // 지나온 길은 굵게, 지금 갈 수 있는 길은 금빛
+    for (let r = -lead; r < rows.length - 1; r++) (r < 0 ? [0] : rows[r].map((_, i) => i)).forEach(i => {
+        for (const j of r < 0 ? rows[0].map((_, k) => k) : roads(rows, r, i)) lines.push([r === step - 1 && on(r, i) && ways.includes(j) ? 2 : on(r, i) && trail[r + 1] === j ? 1 : 0, r, i, j]);
+    });
+    const node = (r, i) => {
+        const k = rows[r][i], [pic, name, say] = KIND[k], [x, y] = at(r, i), open = r === step && ways.includes(i), past = r < step && trail[r] === i, title = k === 'boss' ? FOE[LETTER[REGION[region].boss]].n : name;
+        return `<button type="button" class="node ${k}${open ? ' open' : past ? ' past' : ''}" style="left:${x}%;top:${y}%" data-go="${i}"${open ? '' : ' disabled'} aria-label="${title}${open ? `, ${say}` : past ? ', 지나온 곳' : ''}"><i>${img(pic)}</i><b>${title}</b>${open ? `<small>${say}</small>` : ''}</button>`;
+    };
+    const start = lead ? at(-1, 0) : null;
+    card('map', `<h2>갈림길 지도</h2><p>${REGION[region].n}, 어느 길로 갈까요?</p><div class="chart" style="height:${side ? clamp(stage.clientHeight - 150, 190, 330) : clamp(stage.clientHeight - 260, 330, 480)}px"><svg aria-hidden="true">${lines.sort((p, q) => p[0] - q[0]).map(([c, r, i, j]) => wire(r, i, j, ['', 'past', 'open'][c])).join('')}</svg>${start ? `<span class="node past" style="left:${start[0]}%;top:${start[1]}%"><i>${img('bag')}</i><b>들머리</b></span>` : ''}${rows.map((l, r) => l.map((_, i) => node(r, i)).join('')).join('')}</div>
+        <div class="two"><button type="button" class="btn" data-do="sort">가방 정리</button><button type="button" class="btn" data-do="rest">잠시 멈춤</button></div>`);
+    ov.firstChild.classList.toggle('side', side);
+}
+const host = (pic, say) => `<div class="host"><img src="${file('i-' + pic)}" alt=""><p>${say}</p></div>`;
+function shopcard(stock, gem) {
+    const sold = stock.some(q => q[3]);
+    card('shop', `<h2>떠돌이 상인</h2>${host('shopman', sold ? '고마워! 더 필요한 건 없니?' : '어서 와! 이번 모험에서 모은 보석이면 뭐든 살 수 있어.')}<div class="won small">${img('gem')}<b>${num(Math.floor(gem))}</b></div><ul>${stock.map(([k, s, cost, done], i) => {
+        const star = k === 'star', none = star && !play.dull().length;
+        return `<li><span>${star ? '<span class="stars"><i></i></span>' : img(k)}</span><p><b>${star ? '별 붙이기' : THING[k].n + stars(s)}</b>${star ? '가진 물건 하나에 별을 하나 붙여요' : describe({ k, s })}</p>${done ? '<em>샀어요</em>' : `<button type="button" class="btn hot" data-buy="${i}"${gem < cost || none ? ' disabled' : ''} aria-label="${star ? '별 붙이기' : THING[k].n} 사기, 보석 ${cost}개">${gems(cost)}</button>`}</li>`;
+    }).join('')}</ul><button type="button" class="btn" data-do="pass">${sold ? '다시 길을 떠나기' : '그냥 지나가기'}</button>`);
+}
+/* 별을 붙일 물건 고르기. cost가 있으면 상인에게서, 없으면 대장간에서 */
+function forgecard(l, cost) {
+    card('forge', `<h2>${cost ? '별 붙이기' : '대장간'}</h2>${host(cost ? 'shopman' : 'forge', !l.length ? '더 붙일 수 있는 물건이 없어요.' : cost ? `어느 물건에 붙일까? 보석 ${num(cost)}개야.` : '불이 아직 뜨거워요. 물건 하나를 두드려 별을 하나 붙여요.')}<div class="tray">${l.map(o => `<button type="button" class="btn" data-star="${o.id}" aria-label="${THING[o.k].n}에 별 붙이기">${img(o.k)}${stars(o.s)}<span>${THING[o.k].n}</span></button>`).join('')}</div><button type="button" class="btn" data-do="${cost ? 'on' : 'pass'}">${cost ? '돌아가기' : '그냥 지나가기'}</button>`);
+}
+function springcard() {
+    const h = play.hero, full = h.hp >= h.max;
+    card('spring', `<h2>요정 샘</h2>${host('fountain', '맑은 물이 반짝여요. 한 모금만 마실 수 있어요.')}<button type="button" class="btn pick" data-drink="full"${full ? ' disabled' : ''}>${img('potion')}<span><b>하트 모두 채우기</b>${full ? '하트가 이미 가득해요' : `지금 ${h.max}개 가운데 ${h.hp}개예요`}</span></button><button type="button" class="btn pick" data-drink="more">${img('ruby')}<span><b>하트 하나 늘리기</b>이번 모험 동안 ${h.max + 1}개가 돼요</span></button>`);
+}
 function pause() {
     if (!live || busy() || play.ended) return;
     keep(true);
@@ -422,7 +462,7 @@ function book() {
     const row = k => opened(k, me.home) ? `<li><span>${img(k)}</span><p><b>${THING[k].n}</b>${THING[k].d}</p></li>` : `<li class="shut"><span>${img(k)}</span><p><b>아직 몰라요</b>${lock_(k)}</p></li>`;
     const of = t => Object.keys(THING).filter(k => THING[k].t === t).map(row).join('');
     card('book', `<h2>물건 도감</h2><h3>붙이면 새 무기가 돼요</h3><ul class="mix">${MIX.map(([a, b, r]) => { const open = opened(a, me.home) && opened(b, me.home); return `<li class="${open ? '' : 'shut'}"><span>${img(a)}</span>+<span>${img(b)}</span>=<span>${img(r)}</span><p><b>${open ? THING[r].n : '아직 몰라요'}</b>${open ? THING[r].d : `${THING[a].n}을 찾아야 해요`}</p></li>`; }).join('')}</ul>
-        <p class="tip">같은 물건 둘을 붙이면 별이 하나 붙어요. 별은 둘까지예요.</p><h3>무기</h3><ul>${of('arm')}</ul><h3>대장의 유물</h3><p class="tip">대장을 이기면 셋 가운데 하나를 골라요.</p><ul>${Object.keys(RELIC).filter(k => !RELIC[k].hide).map(k => `<li><span>${img(k)}</span><p><b>${RELIC[k].n}</b>${RELIC[k].d}</p></li>`).join('')}</ul><h3>숫돌과 룬</h3><ul>${of('rune')}</ul><h3>도움 물건</h3><ul>${of('gear')}</ul><button type="button" class="btn" data-do="close">닫기</button>`);
+        <p class="tip">같은 물건 둘을 붙이면 별이 하나 붙어요. 별은 둘까지예요.</p><h3>무기</h3><ul>${of('arm')}</ul><h3>대장의 유물</h3><p class="tip">대장을 이기면 셋 가운데 하나를 골라요.</p><ul>${Object.keys(RELIC).filter(k => !RELIC[k].hide).map(k => `<li><span>${img(k)}</span><p><b>${RELIC[k].n}</b>${RELIC[k].d}</p></li>`).join('')}</ul><h3>갈림길에서 만나는 곳</h3><ul>${[['shop', '이번 모험에서 모은 보석으로 물건을 사요. 쓴 만큼 마을로 가져갈 보석이 줄어요'], ['forge', '물건 하나에 별을 하나 붙여 줘요'], ['spring', '하트를 모두 채우거나 하트를 하나 늘려요'], ['elite', '크고 튼튼한 괴물이 나와요. 이기면 별 붙은 전리품을 줘요']].map(([k, d]) => `<li><span>${img(KIND[k][0])}</span><p><b>${KIND[k][1]}</b>${d}</p></li>`).join('')}</ul><h3>숫돌과 룬</h3><ul>${of('rune')}</ul><h3>도움 물건</h3><ul>${of('gear')}</ul><button type="button" class="btn" data-do="close">닫기</button>`);
 }
 function ranks() {
     const { rows, last } = me.week;
@@ -497,6 +537,7 @@ const DO = {
     down() { store.set('depth', Math.min(me.depth, Math.min(store.get('depth', me.depth), me.depth) + 1)); panel(); },
     fix: fixing, book, rank: ranks,
     later() { saved = run && run.data ? run : null; run = null; home(); },
+    sort() { shut(); play.bag(null); }, rest() { keep(true); paused(); }, pass() { shut(); play.pass(); },
     town() { home(); connect(); if (canFix()) fixing(); },
     again() { home(); if (saved) return; begin(); },
     mute() { quiet = !quiet; store.set('mute', quiet); audio(); if (out) out.gain.value = quiet ? 0 : 1; paused(); ov.querySelector('[data-do=mute]').focus({ preventScroll: true }); },
@@ -513,8 +554,14 @@ document.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
     audio();
+    const d = b.dataset;
+    if ((d.go || d.relic || d.buy || d.star || d.drink || d.do === 'pass') && performance.now() - shownAt < 220) return;      // 저절로 뜬 화면을 모르고 누른 것
     if (b.dataset.do) { SFX.tap(); DO[b.dataset.do](b); }
-    else if (b.dataset.relic) { shut(); play.bless(b.dataset.relic); }
+    else if (d.relic) { shut(); play.bless(d.relic); }
+    else if (d.go) { shut(); play.go(+d.go); }
+    else if (d.buy) { shut(); play.buy(+d.buy); }
+    else if (d.star) { shut(); play.temper(+d.star); }
+    else if (d.drink) { shut(); play.drink(d.drink); }
     else if (b.dataset.fix) repair(b.dataset.fix, b);
     else if (b.dataset.who) {
         const H = HERO[b.dataset.who];
@@ -554,6 +601,11 @@ addEventListener('keydown', e => {
     audio();
     if (e.key === 'Escape') { if (!e.repeat) back(); return; }
     if (pack.open) { if (e.code === 'KeyR') { pack.press(); e.preventDefault(); } return; }
+    if (busy() && /^Arrow/.test(e.code) && (ROAD.includes(page) || page === 'gift')) {      // 고르는 화면에서는 방향키로 옮겨 다님
+        const l = [...ov.querySelectorAll('button:not(:disabled)')], i = l.indexOf(document.activeElement);
+        l[(i + (/Right|Down/.test(e.code) ? 1 : l.length - 1)) % l.length].focus();
+        e.preventDefault();
+    }
     if (busy() || !live) return;
     held[e.code] = true;
     if (['Space', 'ShiftLeft', 'ShiftRight', 'KeyK'].includes(e.code)) { if (!e.repeat) play.dash(); e.preventDefault(); }
@@ -569,6 +621,7 @@ function back() {
     if (pack.open) { toast(pack.wares ? '전리품을 고르고 아래 단추를 눌러 주세요' : '아래 단추로 가방을 닫아 주세요'); return true; }
     if (page === 'gift') { toast('유물을 하나 골라 주세요'); return true; }
     if (page === 'pause') { if (live) shut(); return true; }
+    if (ROAD.includes(page)) { DO.rest(); return true; }
     if (page === 'over') { DO.town(); return true; }
     if (page) { shut(); return true; }
     if (live) { pause(); return true; }

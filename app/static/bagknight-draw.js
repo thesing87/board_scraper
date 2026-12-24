@@ -339,15 +339,11 @@ function bakeRoom(mood, W, H, a, rs, then) {
     return { bg: v, lamps: lamps.map(x => [x, a.y - 14 - tall(M.lamp)]) };
 }
 /* 문: 열리면 다음 방의 보상이 떠오름 */
-function gate(c, mood, x, y, prize, t) {
+function gate(c, mood, x, y, open, t) {
     const M = MOOD[mood], k = 'door_' + (mood === 'lair' ? 'ember' : mood);
     disc(c, x, y + 1, 33, 'rgba(8, 10, 28, .4)', 6);
-    put(c, prize ? k + '2' : k, x, y + 2);
-    if (!prize) return;
+    put(c, open ? k + '2' : k, x, y + 2);
+    if (!open) return;
     glow(c, x, y - 30, 48, M.glow, .55);
     for (let i = 0; i < 7; i++) { const j = (t * 24 + i * 9) % 42; disc(c, x - 13 + i * 4.4, y - j, 1.5 * (1 - j / 46), '#fff6c8'); }
-    const b = Math.sin(t * 4) * 1.8;
-    disc(c, x, y - 31 + b, 16, 'rgba(19, 25, 54, .82)');
-    ring(c, x, y - 31 + b, 16, '#ffd23e', 2.4);
-    icon(c, prize, x, y - 31 + b, prize === 'sword' ? 29 : 22);
 }

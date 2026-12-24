@@ -1,5 +1,5 @@
-// 배낭 기사: 싸움. 나는 움직이고 구르고 필살기를 쓰고, 가방에 든 무기는 저마다 저절로 나감. 괴물·방의 숫자는 bagknight-rules.js, 필살기는 bagknight-skill.js, 새 무기와 유물은 bagknight-arms.js, 그림은 bagknight-draw.js
-// - 한 판은 방 열둘(지역 셋마다 방 셋과 대장). 방에 들어설 때, 방을 깼을 때, 문을 열었을 때마다 pack()한 것을 저장해 이어서 할 수 있음
+// 배낭 기사: 싸움. 나는 움직이고 구르고 필살기를 쓰고, 가방에 든 무기는 저마다 저절로 나감. 괴물·방의 숫자는 bagknight-rules.js, 필살기는 bagknight-skill.js, 새 무기와 유물은 bagknight-arms.js, 지도와 사건 방은 bagknight-map.js, 그림은 bagknight-draw.js
+// - 한 판은 방 열둘(지역 셋마다 방 셋과 대장). 방에 들어설 때, 방을 깼을 때, 문이 열렸을 때마다 pack()한 것을 저장해 이어서 할 수 있음
 'use strict';
 const play = {
     /* ───────── 시작하고 이어서 하기 ───────── */
@@ -7,18 +7,18 @@ const play = {
         const power = powerOf(home, castle);
         pack.load([], home, power);
         for (const k of [HERO[who].arm, 'potion', ...(power.ruby ? ['ruby'] : [])]) { const o = pack.put(k, 0, 0, 0, 0, false), q = pack.room(o); Object.assign(o, { x: q[0], y: q[1], own: true }); }
-        return { v: 1, seed: Math.floor(Math.random() * 2 ** 31), who, depth, n: 0, ph: depth > 1 ? 'relic' : 'fight', prize: 'first', hp: 99, items: pack.dump(), loot: null, doors: null, gem: 0, kills: 0, secs: 0, rooms: 0, bosses: 0, relics: [], offer: null };
+        return { v: 1, seed: Math.floor(Math.random() * 2 ** 31), who, depth, n: 0, ph: depth > 1 ? 'relic' : 'fight', prize: 'first', hp: 99, items: pack.dump(), loot: null, gem: 0, kills: 0, secs: 0, rooms: 0, bosses: 0, relics: [], offer: null, trail: [0], more: 0, stock: null };
     },
     /* 저장할 모양 */
     data() {
-        const { seed, who, depth, n, ph, prize, wares, doors, kills, rooms, bosses, relics, offer } = this;
-        return { v: 1, seed, who, depth, n, ph, prize, hp: this.hero.hp, items: pack.open && this.before || pack.dump(), loot: wares, doors, gem: Math.round(this.gem * 100) / 100, kills, secs: Math.round(this.time), rooms, bosses, relics, offer, fury: Math.round(this.hero.fury * 100) / 100 };
+        const { seed, who, depth, n, ph, prize, wares, kills, rooms, bosses, relics, offer, trail, more, stock } = this;
+        return { v: 1, seed, who, depth, n, ph, prize, hp: this.hero.hp, items: pack.open && this.before || pack.dump(), loot: wares, gem: Math.round(this.gem * 100) / 100, kills, secs: Math.round(this.time), rooms, bosses, relics, offer, trail, more, stock, fury: Math.round(this.hero.fury * 100) / 100 };
     },
     start(d, home, castle) {
         const W = HERO[d.who], power = powerOf(home, castle);
-        Object.assign(this, { seed: d.seed, who: d.who, depth: d.depth, prize: d.prize, wares: d.loot, doors: d.doors, gem: d.gem, kills: d.kills, time: d.secs, rooms: d.rooms, bosses: d.bosses, deep: deep(d.depth), power, stick: null, moved: 0, arms: [], pets: [], tolls: 0, beat: 0, ended: false, before: null, relics: (d.relics || []).filter(k => RELIC[k]), offer: d.offer || null });
+        Object.assign(this, { seed: d.seed, who: d.who, depth: d.depth, prize: d.prize, wares: d.loot, gem: d.gem, kills: d.kills, time: d.secs, rooms: d.rooms, bosses: d.bosses, deep: deep(d.depth), power, stick: null, moved: 0, arms: [], pets: [], tolls: 0, beat: 0, ended: false, before: null, relics: (d.relics || []).filter(k => RELIC[k]), offer: d.offer || null, trail: d.trail || null, more: d.more || 0, stock: d.stock || null });
         pack.load(d.items, home, power);
-        const base = W.hp + power.hp;
+        const base = W.hp + power.hp + this.more;
         this.hero = { x: 0, y: 0, hp: d.hp, max: base, base, inv: 0, roll: 0, rcd: 0, kx: 0, ky: 0, walk: 0, swing: 0, T: .3, face: 0, side: 1, guard: 1, gcd: 0, fury: d.fury || 0, ult: null, sore: 0, lean: 0, turn: 0, land: 0 };
         this.equip();
         hud.skill(this.who, this.hero.fury);
@@ -61,12 +61,14 @@ const play = {
         this.bg = b.bg;
         this.lamps = b.lamps;
         this.obs = this.plan.pillars.map(([x, y]) => ({ x: this.a.x + w * x, y: this.a.y + h * y, r: 13 }));
+        if (this.plan.calm) this.obs.push({ x: this.a.x + w / 2, y: this.a.y + h * .4, r: 21, calm: this.plan.calm });
         this.gateX = this.n === ROOMS - 1 ? [] : this.plan.step === 2 ? [.5] : [.25, .75];
     },
     enter(n, ph = 'fight') {
-        const h = this.hero;
-        Object.assign(this, { n, ph, plan: planOf(this.seed, n, this.depth), wave: 0, foes: [], shots: [], mark: [], gems: [], gates: null, box: null, wait: .7, stop: 0, slow: 0, cam: null, fell: [], pows: [], ghosts: [] });
-        $('stage').classList.toggle('boss', this.plan.boss);
+        const h = this.hero, plan = planOf(this.seed, n, this.depth, this.prize);
+        if (plan.calm && ph === 'fight') ph = 'event';
+        Object.assign(this, { n, ph, plan, off: false, wave: 0, foes: [], shots: [], mark: [], gems: [], box: null, wait: .7, stop: 0, slow: 0, cam: null, fell: [], pows: [], ghosts: [] });
+        $('stage').classList.toggle('boss', plan.boss || !!plan.elite);
         fx.clear();
         this.size();
         h.x = this.a.x + this.a.w / 2;
@@ -75,16 +77,17 @@ const play = {
         h.ult = null;
         this.call();
         hud.way();
-        toast(placeOf(n), 1500);
-        tune(this.plan.boss ? 'boss' : REGION[this.plan.region].mood);
+        if (!plan.calm) toast(plan.elite ? `${REGION[plan.region].rival}이 나타나요!` : placeOf(n), 1500);
+        tune(plan.boss ? 'boss' : plan.calm ? 'home' : REGION[this.plan.region].mood);
         if (ph === 'loot') this.treasure(500);
-        else if (ph === 'door') this.unlock(this.doors);
+        else if (ph === 'door') this.unlock();
         else if (ph === 'relic') this.altar();
         keep(true);
         if (n + 1 < ROOMS) { const next = planOf(this.seed, n + 1, this.depth).mood; if (next !== this.plan.mood) wantRoom(roomPic(next, this.a)); }      // 다음 지역 그림을 미리
     },
-    spawn(k, x, y, big = false) {
-        const F = FOE[k], hp = F.hp * this.deep.hp * (F.boss ? 1 : REGION[this.plan.region].hp) * (big ? RULE.big[0] : 1), z = big ? RULE.big[1] : 1;
+    /* big: 1 큰 괴물, 2 강적 */
+    spawn(k, x, y, big = 0) {
+        const F = FOE[k], size = big > 1 ? RULE.elite : RULE.big, hp = F.hp * this.deep.hp * (F.boss ? 1 : REGION[this.plan.region].hp) * (big ? size[0] : 1), z = big ? size[1] : 1;
         const e = { k, F, x, y, hp, max: hp, r: F.r * z, v: F.v, zoom: z, big, boss: !!F.boss, z: 0, vx: 0, vy: 0, st: 'in', t: .7, hit: 0, burn: 0, tick: 0, dose: 0, slow: 0, ph: rnd(6), right: false, n: 0 };
         this.foes.push(e);
         return e;
@@ -92,12 +95,16 @@ const play = {
     /* 한 무리가 나옴: 나와 너무 가깝지도 멀지도 않은 곳에 */
     come(letters) {
         const a = this.a, h = this.hero;
+        let star = 0;
         for (const c of letters) {
+            if (c === '*') { star = 1; continue; }      // 다음 것이 강적
             const k = LETTER[c.toLowerCase()];
             let x, y, n = 0;
             do { x = a.x + rnd(24, a.w - 24); y = a.y + rnd(34, a.h * .72); } while (n++ < 40 && (Math.hypot(x - h.x, y - h.y) < 120 || Math.hypot(x - h.x, y - h.y) > 300 || this.obs.some(o => Math.hypot(o.x - x, o.y - y) < 32) || this.foes.some(o => Math.hypot(o.x - x, o.y - y) < 34)));
             if (FOE[k].boss) { x = a.x + a.w / 2; y = a.y + a.h * .42; SFX.roar(); }
-            this.spawn(k, x, y, c !== c.toLowerCase());
+            if (star) SFX.roar();
+            this.spawn(k, x, y, star ? 2 : c !== c.toLowerCase() ? 1 : 0);
+            star = 0;
         }
     },
 
@@ -165,7 +172,7 @@ const play = {
         if (e.hp <= 0) this.kill(e);
     },
     kill(e) {
-        const F = e.F, n = F.gem * (e.big ? 3 : 1);
+        const F = e.F, n = F.gem * [1, 3, 8][e.big];
         if (e.dead) return;
         e.dead = true;
         this.kills++;
@@ -320,12 +327,7 @@ const play = {
             if (this.wait > 0) return;
             if (more) { this.come(this.plan.waves[this.wave++]); this.wait = .6; } else this.clear();
         }
-        if (this.gates && !busy()) for (const q of this.gates) if (Math.abs(h.x - q.x) < 16 && h.y < a.y + 16) {
-            this.gates = [];
-            SFX.take();
-            fadeTo(() => { if (live && this.hero === h) { this.prize = q.p; this.enter(this.n + 1); } });
-            break;
-        }
+        this.idle(dt);
     },
     walk(dt) {
         const h = this.hero;
@@ -407,7 +409,7 @@ const play = {
         if (this.n === ROOMS - 1) { this.finish(true); return; }
         this.ph = 'loot';
         this.shots = [];
-        this.wares = pack.loot(boss ? 'boss' : this.prize, region);
+        this.wares = pack.loot(boss || this.plan.elite ? 'boss' : this.prize, region);
         SFX.win();
         const heal = boss ? RULE.heal.boss : this.prize === 'rest' ? RULE.heal.rest : this.depth > 7 ? 0 : RULE.heal.room;
         if (heal) { h.hp = Math.min(h.max, h.hp + heal); fx.burst(h.x, h.y - 24, ['#ff7a6a', '#fff'], 14, 70); }
@@ -420,7 +422,8 @@ const play = {
         this.box = { x: this.a.x + this.a.w / 2, y: this.a.y + this.a.h * .46, t: 0 };
         setTimeout(() => { if (live && this.hero === h && h.hp > 0 && this.ph === 'loot') this.bag(this.wares); }, ms);
     },
-    bag(wares) {
+    /* 가방 열기. sale은 상인에게서 고른 것 [이름, 별, 값, 팔았는지]: 가방에 넣었을 때만 값을 냄 */
+    bag(wares, sale) {
         this.stick = null;
         this.before = pack.dump();
         pack.show(wares, () => {
@@ -429,24 +432,17 @@ const play = {
             this.box = null;
             this.equip();
             if (h.max > was) h.hp += h.max - was;
-            if (wares) { if (this.plan.boss) this.altar(); else this.unlock(); }
+            if (sale) { if (pack.got) this.pay(sale); } else if (wares) { if (this.plan.boss) this.altar(); else this.unlock(); }
             keep(true);
-        });
+        }, sale ? sale[2] : 0);
+        if (!sale) return;
+        const o = pack.items.find(o => !o.own), q = pack.room(o);      // 산 것은 빈자리에 저절로. 마음에 안 들면 옮기거나 빼면 됨
+        if (q) pack.take(o, ...q); else toast('넣을 자리가 없어요. 자리를 비워 보세요', 2400);
     },
     peek() {
         if (!live || busy()) return;
-        if (this.ph === 'door' && this.gates && this.gates.length) this.bag(null);
+        if (this.ph === 'door' || this.ph === 'event') this.bag(null);
         else if (this.ph === 'fight') toast('싸우는 동안에는 가방을 열 수 없어요', 1300);
-    },
-    unlock(doors) {
-        const h = this.hero;
-        if (!doors) {
-            const hurt = h.hp <= h.max - 2, l = shuffle(['arm', 'rune', 'gear', 'gem', ...(hurt ? ['rest', 'rest'] : [])]);
-            doors = this.plan.step === 2 ? ['boss'] : l.filter((k, i) => l.indexOf(k) === i).slice(0, 2);
-        }
-        Object.assign(this, { ph: 'door', doors, wares: null });
-        this.gates = this.gateX.map((q, i) => ({ x: this.a.x + this.a.w * q, p: doors[i] }));
-        toast(this.plan.step === 2 ? `${FOE[LETTER[REGION[this.plan.region].boss]].n}에게 가는 문이 열렸어요` : '문의 그림이 다음 방의 전리품이에요', 2600);
     },
     finish(win) {
         if (this.ended) return;

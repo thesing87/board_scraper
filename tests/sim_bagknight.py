@@ -1,6 +1,6 @@
-"""게임 '배낭 기사'의 규칙(bagknight-rules.js·bagknight-bag.js·bagknight-play.js·bagknight-skill.js·bagknight-arms.js)만 화면 없이 빠르게 돌려 보는 시험. 저절로 피하고 가방을 꾸리는 사람이 여러 모험을 떠남
+"""게임 '배낭 기사'의 규칙(bagknight-rules.js·bagknight-bag.js·bagknight-play.js·bagknight-skill.js·bagknight-arms.js·bagknight-map.js)만 화면 없이 빠르게 돌려 보는 시험. 저절로 피하고 가방을 꾸리는 사람이 여러 모험을 떠남
 (크롬 하나에서 일꾼 여덟이 나눠 돌려 40초쯤, 씨앗을 정해 두어 돌릴 때마다 같은 결과)
- - 어떤 모험도 끝없이 이어지지 않고, 방마다 문이 열리고, 가방 속 물건은 겹치거나 밖으로 나가지 않음
+ - 어떤 모험도 끝없이 이어지지 않고, 방마다 문이 열리고, 지도에서 이어진 길로만 가고, 가방 속 물건은 겹치거나 밖으로 나가지 않음
  - 난이도: 처음에는 잘해도 끝까지 가기 어렵고, 마을을 고칠수록 멀리 감. 잘 피하면 서툰 쪽보다 훨씬 멀리 가고, 서툴러도 마을을 다 고치면 용을 만남
  - 쌓이는 재미: 마을이 무너진 처음부터 시작해 모은 보석으로 고쳐 가면 몇 판째에 처음 이기는지
  - 화면이 센 점수·보석과 서버(app/bagknight.py)가 받는 점수·보석이 늘 같음 (제대로 한 모험을 서버가 깎지 않음)
@@ -26,9 +26,10 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b
 let VW = 390, VH = 844, unit = 1, wide = false, live = true, RS = 1, clock = 0, last = null, saves = 0;
 const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a), pickOne = l => l[Math.floor(Math.random() * l.length)];
 const shuffle = l => { l = [...l]; for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
-const toast = () => {}, tune = () => {}, hint = () => {}, beep = () => {}, buzz = () => {}, fadeTo = f => f(), roomPic = () => [], wantRoom = () => {}, bakeRoom = () => ({ bg: null, lamps: [] }), busy = () => pack.open;
+const toast = () => {}, tune = () => {}, hint = () => {}, beep = () => {}, buzz = () => {}, fadeTo = f => f(), roomPic = () => [], wantRoom = () => {}, bakeRoom = () => ({ bg: null, lamps: [] }), busy = () => pack.open || !!asked;
 const keep = () => { saves++; play.data(); }, ended = (win, r, place) => { last = r; };
-let later = [];
+let later = [], asked = null;      // asked: 지금 떠 있는 카드에서 할 일
+const num = String;
 const held = {};
 const setTimeout = f => later.push(f);
 """
@@ -64,11 +65,8 @@ function think() {
         }
     }
     if (!ax && !ay) {
-        if (play.gates && play.gates.length) {
-            const hurt = h.hp <= h.max - 2, want = k => ({ rest: hurt ? 5 : 0, arm: 3, rune: 3, gear: 2, gem: 1 }[k] || 0), q = [...play.gates].sort((p, q) => want(q.p) - want(p.p))[0];
-            ax = q.x - h.x; ay = a.y + 4 - h.y;
-            if (Math.abs(ax) < 14) ax = 0; else if (h.y < a.y + 40) ay = 0;
-        } else {
+        if (play.ph === 'event') { ax = play.obs[0].x - h.x; ay = play.obs[0].y - h.y; }
+        else {
             const e = play.near(h.x, h.y, 999)[0];
             if (e) {
                 const R = Math.max(...play.arms.map(a => ['slash', 'spin', 'thrust', 'slam', 'orbit'].includes(a.do) ? a.r : 0)) || 120, G = play.gap(e, h.x, h.y), dx = e.x - h.x, dy = e.y - h.y;
@@ -93,6 +91,20 @@ const gift = l => {
     const k = wit < .5 ? pickOne(l) : [...l].sort((p, q) => (LIKE[q] + Math.random()) - (LIKE[p] + Math.random()))[0];
     later.push(() => play.bless(k));
 };
+/* 갈림길: 잘하는 쪽은 다친 정도와 가진 보석을 보고, 서툰 쪽은 아무 데나 */
+const met = {}, tried = new Set();
+const chartcard = ({ rows, step, ways, region }) => {
+    const h = play.hero, row = rows[step], hurt = h.max - h.hp;
+    if (!ways.length || ways.some(i => !row[i])) throw Error('갈 길이 이상함 ' + JSON.stringify([rows, step, ways]));
+    if (rows.length !== 4 || rows[3][0] !== 'boss') throw Error('지도가 이상함 ' + rows);
+    const want = k => ({ arm: 3, rune: 3, gear: 2.4, gem: 1.4, elite: hurt < 3 ? 4 : 1, forge: 3.6, spring: hurt > 2 ? 5 : 2.2, shop: play.gem > COSTS.ware[region] * play.deep.gem * 2 ? 3.8 : 1 }[k] || 0) + Math.random();
+    const i = wit < .5 ? pickOne(ways) : [...ways].sort((p, q) => want(row[q]) - want(row[p]))[0];
+    met[row[i]] = (met[row[i]] || 0) + 1;
+    asked = () => play.go(i);
+};
+const shopcard = stock => { const l = stock.map((q, i) => [q, i]).filter(([q, i]) => !q[3] && play.gem >= q[2] && !tried.has(play.n + '/' + i) && (q[0] !== 'star' || play.dull().length)), at = l.length ? pickOne(l) : null; if (at) tried.add(play.n + '/' + at[1]); asked = () => at ? play.buy(at[1]) : play.pass(); };
+const forgecard = l => { const best = [...l].sort((p, q) => (THING[q.k].hit ? THING[q.k].hit / THING[q.k].cd : 3) - (THING[p.k].hit ? THING[p.k].hit / THING[p.k].cd : 3))[0], o = wit < .5 && l.length ? pickOne(l) : best; asked = () => o ? play.temper(o.id) : play.pass(); };
+const springcard = () => { const h = play.hero; asked = () => play.drink(h.max - h.hp > 2 ? 'full' : 'more'); };
 const WORTH = { rang: 3.6, book: 3.4 };      // 피해만으로 셈하기 어려운 무기
 /* 전리품을 둘까지: 힘이 되는 것과 합쳐지는 자리를 고름. 서툰 쪽은 아무거나 */
 function pick() {
@@ -133,11 +145,15 @@ function trip(o, seed) {
     wit = o.wit;
     last = null;
     casts = 0;
+    asked = null;
+    tried.clear();
+    for (const k in met) delete met[k];
     let s = 0;
     const lost = [];
     play.start(play.fresh(o.who, o.depth, o.home, o.castle), o.home, o.castle);
     while (!last && s < 60 * 1500) {
         if (later.length) { const l = later; later = []; for (const f of l) f(); }
+        if (asked) { const f = asked; asked = null; f(); if (play.gem < 0) throw Error('보석보다 많이 씀'); continue; }
         if (pack.open) { pick(); if (o.resume) play.start(JSON.parse(JSON.stringify(play.data())), o.home, o.castle); continue; }
         const hp = play.hero.hp;
         think();
@@ -146,8 +162,8 @@ function trip(o, seed) {
         s++;
     }
     later = [];
-    if (!last) return { stuck: JSON.stringify([play.n, play.ph, play.wave, play.gates, play.foes.map(e => [e.k, e.st, e.x | 0, e.y | 0, e.hp | 0])]) };
-    return { ...last, n: play.n, hp: play.hero.hp, real: Math.round(s / 60), score: scoreOf(last), lost, casts, relics: play.relics.join('+'), bag: play.arms.map(a => a.k).join('+') };
+    if (!last) return { stuck: JSON.stringify([play.n, play.ph, play.wave, play.prize, play.foes.map(e => [e.k, e.st, e.x | 0, e.y | 0, e.hp | 0])]) };
+    return { ...last, n: play.n, hp: play.hero.hp, real: Math.round(s / 60), score: scoreOf(last), lost, casts, relics: play.relics.join('+'), met: { ...met }, bag: play.arms.map(a => a.k).join('+') };
 }
 /* 처음부터 마을을 고쳐 가며 여러 모험: 싼 것부터 */
 function career(o, seed) {
@@ -178,7 +194,7 @@ for (let i = 0; i < 8; i++) {
     go();
 }
 """
-SRC = '\n'.join([STAGE, *(read(f'bagknight-{k}.js') for k in ('rules', 'bag', 'play', 'skill', 'arms')), BOT])
+SRC = '\n'.join([STAGE, *(read(f'bagknight-{k}.js') for k in ('rules', 'bag', 'play', 'skill', 'arms', 'map')), BOT])
 GOOD, POOR = .78, .35
 
 
@@ -197,7 +213,7 @@ def run(jobs):
 def tell(name, l):
     w = [r for r in l if r['win']]
     print(f"  {name}: {len(l)}판 {len(w)}승 ({len(w) / len(l):.0%}) · 깬 방 {sum(r['rooms'] for r in l) / len(l):.1f} · 쓰러진 방 {dict(sorted(Counter(r['n'] + 1 for r in l if not r['win']).items()))} · 걸린 시간 {median(r['secs'] for r in l) / 60:.1f}분"
-          f"{f' (이긴 판 {median(r["secs"] for r in w) / 60:.1f}분, 남은 하트 {sum(r["hp"] for r in w) / len(w):.1f})' if w else ''} · 보석 {median(r['gems'] for r in l)} · 필살기 {sum(r['casts'] for r in l) / len(l):.1f}번 · 맞은 방 {dict(sorted(Counter(n + 1 for r in l for n in r['lost']).items()))}", flush=True)
+          f"{f' (이긴 판 {median(r["secs"] for r in w) / 60:.1f}분, 남은 하트 {sum(r["hp"] for r in w) / len(w):.1f})' if w else ''} · 보석 {median(r['gems'] for r in l)} · 필살기 {sum(r['casts'] for r in l) / len(l):.1f}번 · 간 곳 {dict(sum((Counter(r['met']) for r in l), Counter()))} · 맞은 방 {dict(sorted(Counter(n + 1 for r in l for n in r['lost']).items()))}", flush=True)
 
 
 if __name__ == '__main__':

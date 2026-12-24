@@ -128,50 +128,66 @@ const FOE = {
     shroom: { hp: 44, r: 11, v: 0, gem: 1, kb: 0, ch: 13, col: ['#d8392c', '#fbeccb'] },
     imp: { hp: 40, r: 9, v: 58, gem: 2, kb: 1, ch: 26, up: 12, col: ['#8f55d8', '#c79bff', '#ffb43a'] },
     bones: { hp: 62, r: 10, v: 40, gem: 2, kb: .6, ch: 13, col: ['#d9c9ac', '#f5ead0', '#fff'] },
-    king: { n: '임금 슬라임', boss: 1, hp: 1050, r: 30, v: 0, gem: 12, kb: 0, ch: 34, top: 66, col: ['#3fc84a', '#8cf07a', '#e4ffd0', '#ffd23e'] },
-    golem: { n: '수정 골렘', boss: 1, hp: 7600, r: 31, v: 30, gem: 18, kb: 0, ch: 44, top: 100, col: ['#4a5a8c', '#59c8f5', '#dffaff', '#fff'] },
-    dragon: { n: '붉은 용', boss: 1, hp: 23000, r: 36, v: 36, gem: 30, kb: 0, ch: 42, top: 128, col: ['#d8392c', '#f26a3e', '#f0ae0b', '#f9e130', '#fff'] },
+    king: { n: '임금 슬라임', boss: 1, hp: 1150, r: 30, v: 0, gem: 12, kb: 0, ch: 34, top: 66, col: ['#3fc84a', '#8cf07a', '#e4ffd0', '#ffd23e'] },
+    golem: { n: '수정 골렘', boss: 1, hp: 9000, r: 31, v: 30, gem: 18, kb: 0, ch: 44, top: 100, col: ['#4a5a8c', '#59c8f5', '#dffaff', '#fff'] },
+    dragon: { n: '붉은 용', boss: 1, hp: 28500, r: 36, v: 36, gem: 30, kb: 0, ch: 42, top: 128, col: ['#d8392c', '#f26a3e', '#f0ae0b', '#f9e130', '#fff'] },
 };
 const LETTER = { s: 'slime', b: 'bat', g: 'goblin', t: 'beetle', m: 'shroom', i: 'imp', k: 'bones', 1: 'king', 2: 'golem', 3: 'dragon' };      // 대문자는 큰 괴물
-const RULE = { inv: 1.4, breath: 190, burst: [128, 150], cool: [.9, .45], big: [2.6, 1.3], heal: { room: 1, rest: 3, boss: 2 } };      // 맞은 뒤 안 맞는 시간, 용의 불덩이 빠르기와 쉬는 시간, 큰 괴물의 체력과 크기, 방을 깨면 차는 하트
+const RULE = { inv: 1.4, breath: 190, burst: [128, 150], cool: [.9, .45], big: [2.6, 1.3], elite: [7.5, 1.6], heal: { room: 1, rest: 3, boss: 2 } };      // 맞은 뒤 안 맞는 시간, 용의 불덩이 빠르기와 쉬는 시간, 큰 괴물과 강적의 체력과 크기(배), 방을 깨면 차는 하트
 
 /* ───────── 방 ───────── 지역마다 방 셋과 대장 하나. 방마다 괴물 무리는 여러 가지 가운데 하나.
-   hp·speed는 그 지역 괴물의 체력과 빠르기(배), rush는 몇 마리 남았을 때 다음 무리가 나오는지 */
+   elite는 강적(rival은 그 이름), hp·speed는 그 지역 괴물의 체력과 빠르기(배), rush는 몇 마리 남았을 때 다음 무리가 나오는지 */
 const ROOMS = 12;
 const REGION = [
-    { mood: 'forest', n: '잊힌 숲 유적', s: '숲', boss: '1', hp: 1.3, speed: 1, rush: 0, waves: [
+    { mood: 'forest', n: '잊힌 숲 유적', s: '숲', boss: '1', elite: 'g', rival: '고블린 두목', hp: 1.35, speed: 1, rush: 0, waves: [
         [['ss', 'ssb', 'sb'], ['sb', 'ssb', 'bb'], ['bb', 'sbs', 'ss']],
         [['ssbb', 'gss', 'gb'], ['sbbb', 'sgs', 'gg'], ['gsb', 'ssbbs', 'gs']],
         [['gsbb', 'sgbbs', 'gg'], ['ggs', 'gsbbb', 'ggb'], ['ssbbs', 'ggs', 'ggbb']]] },
-    { mood: 'crystal', n: '수정 동굴', s: '동굴', boss: '2', hp: 5.4, speed: 1.12, rush: 1, waves: [
+    { mood: 'crystal', n: '수정 동굴', s: '동굴', boss: '2', elite: 't', rival: '딱정벌레 대왕', hp: 6.2, speed: 1.12, rush: 1, waves: [
         [['tbb', 'tgbb', 'tg'], ['mbb', 'tmbg', 'tt'], ['gtb', 'ggbb', 'tmb']],
         [['tmb', 'ggtb', 'mmbb'], ['gmbb', 'ttb', 'tmg'], ['tgbb', 'gmms', 'ttg']],
         [['tmbb', 'ttgb', 'mmgb'], ['ggmt', 'tmgbb', 'tttb'], ['ttbb', 'mgtbb', 'ttmg']]] },
-    { mood: 'ember', n: '불의 성', s: '성', boss: '3', hp: 15.5, speed: 1.25, rush: 2, waves: [
+    { mood: 'ember', n: '불의 성', s: '성', boss: '3', elite: 'k', rival: '해골 장군', hp: 18.5, speed: 1.25, rush: 2, waves: [
         [['ibb', 'kibb', 'kki'], ['kgg', 'iibb', 'kig'], ['kib', 'kggbb', 'iik']],
         [['kkib', 'iikg', 'kkbb'], ['iigg', 'kkibb', 'kkii'], ['kgii', 'kimbb', 'kkgg']],
         [['kkbb', 'iikkb', 'kkgg'], ['kigg', 'kkiib', 'kktt'], ['ggkib', 'kikgb', 'kkii']]] },
 ];
 const PILLARS = [[[.24, .42], [.77, .66]], [[.5, .44], [.18, .74]], [[.26, .5], [.74, .5]], [[.3, .32], [.72, .36], [.5, .7]], [[.5, .5]]];      // 기둥 자리 (바닥에 대한 비율)
 const stageOf = n => ({ region: Math.floor(n / 4), step: n % 4, boss: n % 4 === 3 });
-/* n번째 방(0부터)의 생김새. 씨앗이 같으면 늘 같음 */
-function planOf(seed, n, depth) {
+/* n번째 방(0부터)의 생김새. 씨앗이 같으면 늘 같음. kind는 지도에서 고른 종류(KIND) */
+function planOf(seed, n, depth, kind) {
     const { region, step, boss } = stageOf(n), G = REGION[region], r = rng(seed + n * 7919), one = l => l[Math.floor(r() * l.length)];
     if (boss) return { region, step, boss, mood: region === 2 ? 'lair' : G.mood, pillars: [], waves: [G.boss] };
+    if (CALM.includes(kind)) return { region, step, boss, calm: kind, mood: G.mood, pillars: [], waves: [] };
     const waves = [...one(G.waves[step])], kinds = [...new Set(G.waves.flat(2).join(''))];
     if (depth > 4) for (let i = 0; i < waves.length; i++) waves[i] += one(kinds);                                   // 깊어질수록 한 마리씩 더
     if (depth > 2 && step === 2 || depth > 6) waves[waves.length - 1] = waves[waves.length - 1].replace(/^./, c => c.toUpperCase());      // 큰 괴물
-    return { region, step, boss, mood: G.mood, pillars: one(PILLARS), waves };
+    if (kind === 'elite') waves[waves.length - 1] = '*' + G.elite + waves[0].slice(0, 2).toLowerCase();              // 마지막 무리에 강적(*)이 부하 둘과 함께
+    return { region, step, boss, elite: kind === 'elite', mood: G.mood, pillars: one(PILLARS), waves };
 }
 const placeOf = n => { const { region, step, boss } = stageOf(n); return boss ? FOE[LETTER[REGION[region].boss]].n : `${REGION[region].n} ${step + 1}번째 방`; };
 
 /* ───────── 깊이 ───────── 붉은 용을 이기면 한 단계 더 깊은 곳이 열림 */
 const DEPTHS = 10;
-const deep = d => ({ hp: 1 + (d - 1) * .28, speed: 1 + (d - 1) * .03, gem: 1 + (d - 1) * .25 });
+const deep = d => ({ hp: 1 + (d - 1) * .24, speed: 1 + (d - 1) * .03, gem: 1 + (d - 1) * .25 });
 const DEPTH_SAY = ['처음 모습 그대로예요', '괴물이 더 튼튼해요', '큰 괴물이 나타나요', '괴물이 더 빨라요', '괴물이 더 많이 몰려와요', '괴물이 더 튼튼해요', '큰 괴물이 방마다 나와요', '방을 깨도 하트가 저절로 차지 않아요', '괴물이 더 빨라요', '가장 깊은 곳이에요'];
 
-/* 문에 보이는 보상 */
-const PRIZE = { arm: ['sword', '무기'], rune: ['fire', '룬'], gear: ['shield', '도움 물건'], rest: ['heart', '하트 셋'], gem: ['gem', '보석'], boss: ['skull', '대장'] };
+/* ───────── 갈림길 지도 ───────── 방의 종류: [그림, 이름, 고를 수 있을 때 붙는 한마디]. 싸움 방의 이름은 그 방의 전리품 */
+const KIND = {
+    first: ['sword', '첫 싸움', '모험의 시작'], arm: ['sword', '무기 방', '싸우고 무기'], rune: ['fire', '룬 방', '싸우고 룬'], gear: ['shield', '물건 방', '싸우고 물건'], gem: ['gem', '보석 방', '싸우고 보석 잔뜩'], rest: ['heart', '하트 방', '싸우고 하트 셋'],
+    elite: ['skull', '강적', '별 붙은 전리품'], shop: ['shopman', '떠돌이 상인', '보석으로 사기'], forge: ['forge', '대장간', '별 하나 붙이기'], spring: ['fountain', '요정 샘', '하트 채우기'], boss: ['skull', '대장', '유물을 지켜요'],
+};
+const CALM = ['shop', 'forge', 'spring'];         // 싸움이 없는 사건 방
+const COSTS = { ware: [12, 20, 30], potion: [8, 12, 16], star: [16, 28, 42] };      // 떠돌이 상인의 값 (지역마다, 깊을수록 보석이 많이 나오는 만큼 비쌈)
+/* 지역 하나의 지도: 방 셋(둘·셋·둘 가운데 하나씩)과 대장. 씨앗이 같으면 늘 같음. 어느 길로 가도 싸움이 적어도 두 번 */
+function mapOf(seed, region) {
+    const r = rng(seed + 977 * (region + 1)), mix = l => { l = [...l]; for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
+    const f = mix(['arm', 'rune', 'gear', 'gem']), [p, q] = region ? mix(CALM) : [mix(['forge', 'spring'])[0], 'shop'], rows = [region ? [f[0], f[1]] : ['first'], [f[2], 'elite', p], [q, f[3]]];      // 첫 지역의 상인은 보석이 좀 모인 뒤에
+    if (r() < .5) { rows[1].reverse(); rows[2].reverse(); }
+    return [...rows, ['boss']];
+}
+/* 지도에서 r번째 줄의 i번째 칸과 이어진 다음 줄의 칸들 */
+const roads = (rows, r, i) => rows[r + 1].map((_, j) => j).filter(j => { const n = rows[r].length, m = rows[r + 1].length; return i < 0 || n === 1 || m === 1 || j === i || j === (m > n ? i + 1 : i - 1); });
 
 /* 점수. rooms 지나온 방(대장 방 포함), bosses 이긴 대장 */
 function scoreOf({ depth, rooms, bosses, kills, secs, win }) {

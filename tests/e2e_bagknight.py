@@ -135,7 +135,7 @@ def bless():
 
 def clear_room():
     """방을 깨고 전리품은 그냥 두고 떠남"""
-    js(SAFE); wait('play.wave > 0'); js(WIN); wait('pack.open'); time.sleep(.1); tap('#packgo'); wait("!pack.open && play.ph === 'door'")
+    js(SAFE); wait('play.wave > 0'); js(WIN); wait('pack.open'); time.sleep(.1); tap('#packgo'); wait("!pack.open && play.ph === 'door'"); wait("page === 'map'"); time.sleep(.25)
 
 
 def play():
@@ -148,7 +148,7 @@ def play():
     tap('#game-bagknight')
     wait("location.pathname === '/games/bagknight/' && typeof ready !== 'undefined' && ready && document.body.classList.contains('ready')", 15)
     assert text('#leave') == '모험 떠나기' and text('#picker') == '배낭 소년 잠김 잠김' and text('#deep') == '' and js("return document.getElementById('site-top').offsetHeight > 0")
-    tap('[data-who=helm]'); assert js("return document.getElementById('toast').classList.contains('on')") and js('return chosen()') == 'boy'
+    tap('[data-who=helm]'); wait("document.getElementById('toast').classList.contains('on')"); assert js('return chosen()') == 'boy'
     tap('[data-do=rank]'); assert 'mama1 수정 동굴 3번째 방 1,210' in text('.card'), text('.card')
     tap('[data-do=close]'); tap('[data-do=book]'); assert '화염검' in text('.card') and '아직 몰라요' in text('.card'); tap('[data-do=close]')
     tap('[data-do=fix]'); assert js("return [...document.querySelectorAll('[data-fix]')].every(b => b.disabled)"); tap('[data-do=close]'); assert js('return page') == ''
@@ -211,16 +211,18 @@ def play():
     tap('[data-c=take]'); assert js('return pack.took()') == 2
     drag(ware('boots'), cell('boots', 2, 2)); assert js('return pack.took()') == 2 and '두 개까지만' in js("return document.getElementById('toast').textContent")
     tap('#packgo'); wait("!pack.open && play.ph === 'door'", 4)
-    assert js("return play.arms.map(a => a.k)") == ['flame'] and js("return pack.all('stone').length") == 1 and len(js('return play.gates')) == 2, js('return pack.dump()')
-    # 문이 열린 뒤에는 가방을 다시 정리할 수 있고, 무기를 모두 버릴 수는 없음
-    tap('#bagb'); wait('pack.open'); assert text('#packtop').startswith('가방 정리')
+    assert js("return play.arms.map(a => a.k)") == ['flame'] and js("return pack.all('stone').length") == 1, js('return pack.dump()')
+    wait("page === 'map'"); time.sleep(.25); assert '잊힌 숲 유적' in text('#ov') and js("return document.querySelectorAll('.node.open').length") == 3 and js("return document.querySelectorAll('.node.past').length") == 1
+    # 지도에서 가방을 다시 정리할 수 있고(닫으면 지도로 돌아옴), 무기를 모두 버릴 수는 없음
+    tap('[data-do=sort]'); wait('pack.open'); assert text('#packtop').startswith('가방 정리')
     touch('touchStart', js("const r = pack.items.find(o => o.k === 'flame').el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]")); touch('touchEnd'); time.sleep(.08)
-    tap('[data-c=drop]'); assert len(js('return play.arms')) == 1 and js("return pack.items.find(o => o.k === 'flame').own"); tap('#packgo'); wait('!pack.open')
-    # 문으로 걸어 들어감
-    gate = js('return play.gates[0]'); js('play.hero.x = arguments[0]; play.hero.y = play.a.y + 60', gate['x'])
-    touch('touchStart', (190, 600)); touch('touchMove', (190, 520)); wait('play.n === 1', 4); touch('touchEnd')
-    assert js('return play.prize') == gate['p'] and kept()['data']['n'] == 1
-    step('전리품·합치기·문')
+    tap('[data-c=drop]'); assert len(js('return play.arms')) == 1 and js("return pack.items.find(o => o.k === 'flame').own"); tap('#packgo'); wait("page === 'map'"); time.sleep(.25)
+    # 뒤로가기는 멈춤, 계속하면 다시 지도. 길을 골라 다음 방으로
+    js('window.ledgerBack()'); assert js('return page') == 'pause'; tap('[data-do=on]'); wait("page === 'map'"); time.sleep(.25)
+    spot = js("const e = document.querySelector('.node.open:is(.arm, .rune, .gear, .gem)'); return [+e.dataset.go, e.className.split(' ')[1]]")
+    tap('.node.open:is(.arm, .rune, .gear, .gem)'); wait('play.n === 1', 4); until(lambda: kept()['data']['n'] == 1)
+    assert js('return play.prize') == spot[1] == kept()['data']['prize'] and kept()['data']['trail'] == [0, spot[0]], spot
+    step('전리품·합치기·지도')
 
     # ---- 멈춤: 서버에 바로 저장, 소리 끔은 기억 → 나갔다가 새로 열어도 그 방부터
     js('play.gem = 41.5; play.hero.hp = 3'); tap('#stop'); wait("page === 'pause'"); time.sleep(.25)
@@ -263,11 +265,33 @@ def play():
     tap('#stop'); assert js('return RELIC[arguments[0]].n', l[0]) in text('.kept'); tap('[data-do=on]'); wait("page === ''")
     # 대장을 이기면 가방 다음에 유물, 그다음에 문이 열림
     had = js("play.enter(3); play.hero.inv = 1e6; return play.relics.length"); wait('play.foes.length'); js(WIN); wait('pack.open', 6); time.sleep(.1); tap('#packgo'); wait("page === 'gift'")
-    assert l[0] not in js("return [...document.querySelectorAll('[data-relic]')].map(e => e.dataset.relic)"); time.sleep(.25); tap('[data-relic]'); wait("play.ph === 'door' && play.gates.length === 2"); assert js('return play.relics.length') == had + 1
+    assert l[0] not in js("return [...document.querySelectorAll('[data-relic]')].map(e => e.dataset.relic)"); time.sleep(.25); tap('[data-relic]'); wait("play.ph === 'door' && page === 'map'"); time.sleep(.25); assert js('return play.relics.length') == had + 1 and '수정 동굴' in text('#ov') and '들머리' in text('.chart')
+
+    # ---- 사건 방: 다가가면 카드가 열림. 상인에게서 산 것은 가방에 넣었을 때만 값을 내고, 나갔다 와도 같은 물건
+    visit = lambda k, n, trail: (js("shut(); play.prize = arguments[0]; play.trail = arguments[2]; play.stock = null; play.enter(arguments[1])", k, n, trail), js("play.hero.x = play.obs[0].x; play.hero.y = play.obs[0].y + 40"), wait(f"page === '{k}'"), time.sleep(.3))
+    js("play.gem = 500; play.home0 = pack.dump(); pack.load([['sword', 0, 0, 0, 0], ['potion', 1, 0, 0, 0]], me.home, powerOf({ pack: 5 }, 0)); play.equip()")
+    visit('shop', 5, [0, 0]); r = js('return play.stock'); rooms = js('return play.rooms'); assert len(r) == 4 and js('return play.foes.length') == 0 and '어서 와' in text('.host'), r
+    tap('[data-buy="0"]'); wait('pack.open'); assert text('#packgo').startswith('사') and str(r[0][2]) in text('#packtop'); tap('[data-c=drop]'); assert text('#packgo') == '사지 않기'; tap('#packgo'); wait("page === 'shop'"); time.sleep(.3)
+    assert js('return play.gem') == 500 and js('return play.stock[0][3]') == 0
+    tap('[data-buy="0"]'); wait('pack.open'); time.sleep(.1); tap('#packgo'); wait("page === 'shop'", 5); time.sleep(.3); assert js('return play.gem') == 500 - r[0][2] and js('return play.stock[0][3]') == 1 and '고마워' in text('.host') and '샀어요' in text('.shop li')
+    js('window.ledgerBack()'); assert js('return page') == 'pause'; tap('[data-do=later]'); wait('!live'); tap('[data-do=resume]'); wait("live && play.ph === 'event'"); assert js('return play.stock.map(q => q[3])') == [1, 0, 0, 0]
+    js("play.hero.x = play.obs[0].x; play.hero.y = play.obs[0].y + 40"); wait("page === 'shop'"); time.sleep(.3)
+    tap('[data-buy="3"]'); wait("page === 'forge'"); time.sleep(.3); had = js('return [play.gem, pack.mine().reduce((n, o) => n + o.s, 0)]'); tap('[data-star]'); wait("page === 'shop'"); time.sleep(.3)
+    assert js('return [play.gem, pack.mine().reduce((n, o) => n + o.s, 0)]') == [had[0] - r[3][2], had[1] + 1]
+    js('play.gem = 0; play.visit()'); assert js("return [...document.querySelectorAll('[data-buy]')].every(b => b.disabled)"); tap('[data-do=pass]'); wait("page === 'map'"); assert js('return [play.rooms, play.ph]') == [rooms + 1, 'door']
+    visit('forge', 5, [0, 0]); had = js('return pack.mine().reduce((n, o) => n + o.s, 0)'); tap('[data-star]'); wait("page === 'map'"); assert js('return pack.mine().reduce((n, o) => n + o.s, 0)') == had + 1
+    visit('spring', 5, [0, 0]); js('play.hero.hp = 1; springcard()'); time.sleep(.05); tap('[data-drink=full]'); wait("page === 'map'"); assert js('return play.hero.hp === play.hero.max')
+    visit('spring', 5, [0, 0]); had = js('return play.hero.max'); tap('[data-drink=more]'); wait("page === 'map'"); assert js('return [play.hero.max, play.hero.hp, play.more]') == [had + 1, had + 1, 1]
+    # 강적: 마지막 무리에 나오고, 이기면 별 붙은 전리품. 지도가 생기기 전에 저장한 모험(지나온 길이 없음)은 어느 칸으로든 갈 수 있음
+    js("shut(); play.prize = 'elite'; play.trail = [0, 1]; play.enter(5); play.hero.inv = 1e6"); assert js("return play.plan.elite && play.plan.waves.at(-1)[0] === '*'")
+    js('play.wave = play.plan.waves.length - 1; play.wait = 0'); wait('play.foes.some(e => e.big === 2)'); time.sleep(.9); js(WIN); wait('pack.open', 6); assert js('return play.wares.every(q => q[1] === 1)')
+    assert js("play.trail = null; const l = play.ways(); play.trail = [0, 1]; return [l, play.ways()]") == [[0, 1], [0, 1]] and js("play.trail = [0, 0]; const l = play.ways(); play.trail = [0, 1]; return l") == [0]
+    time.sleep(.1); tap('#packgo'); wait("page === 'map'", 5); js("pack.load(play.home0, me.home, powerOf(me.home, 0)); play.equip()"); time.sleep(.25)
+    step('사건 방과 강적')
     step('용을 이긴 뒤')
 
     # ---- 새로 떠나기: 하던 모험은 여기까지로 기록하고 보석을 받음
-    js('play.gems = []; play.gem = 30'); had = state()['gems']; tap('#stop'); tap('[data-do=later]'); wait('!live')
+    js('play.gems = []; play.gem = 30'); had = state()['gems']; tap('[data-do=rest]'); tap('[data-do=later]'); wait('!live')
     tap('[data-do=anew]'); assert js('return page') == 'ask'; tap('[data-do=yes]'); wait('live && play.n === 0 && play.rooms === 0'); bless()
     st = state(); assert st['plays'] == 3 and st['gems'] == had + 30, (st, had)
     step('새로 떠나기')
@@ -328,7 +352,8 @@ def look():
             if (r.left < -.5 || r.top < -.5 || r.right > innerWidth + .5 || r.bottom > innerHeight + .5 || !e || !b.contains(e) && b !== e) out.push([b.id || b.dataset.do || b.dataset.who || b.className, Math.round(r.x), Math.round(r.y), Math.round(r.right), Math.round(r.bottom), e && (e.id || e.className)]); }
         if (document.documentElement.scrollWidth > innerWidth) out.push('가로로 넘침'); return out"""
     BIG = "pack.show([['bow', 0], ['spear', 1], ['shield', 0], ['glass', 0]], () => {})"
-    LOOK = {'마을': ('', '#town button'), '싸움': ("DO.resume()", '#stop, #bagb, #roll, #ult'), '유물': ("gift(['belt', 'compass', 'feather'])", '#ov button'), '멈춤': ('shut(); pause()', '#ov button'), '가방': (f"shut(); {BIG}", '#packgo, .thing'), '설명': ("pack.sel = pack.items.find(o => o.k === 'spear'); pack.lay()", '#packgo, [data-c]'),
+    LOOK = {'마을': ('', '#town button'), '싸움': ("DO.resume()", '#stop, #bagb, #roll, #ult'), '유물': ("gift(['belt', 'compass', 'feather'])", '#ov button'), '지도': ("play.n = 4; play.trail = [0]; play.chart()", '#ov .btn, .node.open'), '첫 지도': ("play.n = 3; play.trail = [0, 0, 0]; play.chart()", '#ov .btn, .node.open'),
+            '상인': ("play.n = 2; shopcard([['axe', 1, 32, 0], ['bow', 0, 20, 0], ['potion', 0, 8, 0], ['star', 0, 16, 1]], 99)", '#ov button'), '대장간': ('forgecard(play.dull(), 0)', '#ov button'), '샘': ('springcard()', '#ov button'), '멈춤': ('shut(); pause()', '#ov button'), '가방': (f"shut(); {BIG}", '#packgo, .thing'), '설명': ("pack.sel = pack.items.find(o => o.k === 'spear'); pack.lay()", '#packgo, [data-c]'),
             '결과': ("pack.close(); play.hero.guard = 0; play.hero.inv = 0; play.hero.hp = 1; pack.items = pack.items.filter(o => o.k !== 'potion'); play.ouch(0, 0)", None)}
     for query in ('', '?web'):      # 앱, 브라우저(위쪽 바가 있음)
         for w, h in ((360, 640), (390, 844), (844, 390), (820, 1180), (1280, 760)):
@@ -340,7 +365,7 @@ def look():
                 if name == '결과':
                     wait("page === 'over' && !document.getElementById('word').textContent.includes('올리는')")
                     js("document.getElementById('ov').scrollTop = 1e4"); time.sleep(.05); sel = '#ov button'
-                bad = js(hid, sel, name == '마을' and h == 390 and query); assert not bad, (w, h, query, name, bad)      # 눕힌 휴대폰의 브라우저에서는 위쪽 바 때문에 마을 판을 밀어서 봄
+                bad = js(hid, sel, name in ('상인', '대장간', '샘') or name == '마을' and h == 390 and query); assert not bad, (w, h, query, name, bad)      # 눕힌 휴대폰의 브라우저에서는 위쪽 바 때문에 마을 판을 밀어서 봄
             js('home()')
             for k in ('fix', 'book', 'rank'):      # 긴 것은 밀어서 볼 수 있고 끝에 닫기 단추
                 js(f"DO.{k}(); document.getElementById('ov').scrollTop = 1e4"); time.sleep(.04); bad = js(hid, '#ov [data-do=close]'); assert not bad, (w, h, query, k, bad)
@@ -358,7 +383,7 @@ def look():
 
     # ---- PC: 방향키와 WASD, 스페이스로 구르기, 가방에서 끄는 중 R로 돌리기, Esc·P로 멈춤
     device(phone=False); d.set_window_size(1280, 800)
-    js('try { localStorage.clear() } catch (e) {}'); open_game('?web'); js("saved = null; begin()"); wait("page === 'gift'"); ActionChains(d).send_keys(Keys.ENTER).perform(); wait("page === '' && play.relics.length === 1"); js(SAFE)      # 첫 유물이 골라져 있음
+    js('try { localStorage.clear() } catch (e) {}'); open_game('?web'); js("saved = null; begin()"); wait("page === 'gift'"); time.sleep(.3); ActionChains(d).send_keys(Keys.ENTER).perform(); wait("page === '' && play.relics.length === 1"); js(SAFE)      # 첫 유물이 골라져 있음
     assert text('#how').startswith('방향키나 WASD로')
     send = lambda k: ActionChains(d).send_keys(k).perform()
     x, y = js('return [play.hero.x, play.hero.y]')
@@ -377,7 +402,10 @@ def look():
     mouse('mouseMoved', b); mouse('mouseReleased', b, 0)
     assert js("const o = pack.items.find(o => o.k === 'bow'); return [o.own, o.r, o.y]") == [True, 1, 3], js('return pack.dump()')
     js("Object.defineProperty(document, 'hidden', { get: () => true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'))"); assert js('return asleep')
-    js("delete document.hidden; wakeUp()"); js('pack.go()'); wait("play.ph === 'door'")
+    js("delete document.hidden; wakeUp()"); js('pack.go()'); wait("page === 'map'", 5); time.sleep(.3)
+    a = js('return document.activeElement.dataset.go'); send(Keys.ARROW_RIGHT); b = js('return document.activeElement.dataset.go'); assert a != b and js('return play.ways()').__contains__(int(b)); send(Keys.ENTER); wait('play.n === 1'); assert js('return play.trail') == [0, int(b)]      # 방향키로 길을 고름
+    js("shut(); play.prize = 'spring'; play.enter(5); play.hero.x = play.obs[0].x; play.hero.y = play.obs[0].y + 40"); wait("page === 'spring'"); time.sleep(.3); send(' '); time.sleep(.1); assert js('return page') == 'spring'      # 구르던 스페이스로는 골라지지 않고
+    send(Keys.ARROW_DOWN); send(Keys.ENTER); wait("page === 'map'")      # 방향키로 고른 다음에
     step('마우스와 키보드')
 
     # ---- 속도: 괴물이 많은 방과 대장 방에서 화면이 바뀌는 사이 시간 (이 PC의 헤드리스 크롬은 그래픽카드 없이 그림. 그리는 함수의 시간만 재면 실제보다 짧게 나옴)
@@ -385,7 +413,7 @@ def look():
     for name, w, h, r in (('휴대폰', 390, 844, 2), ('PC', 1280, 760, 1)):
         cdp('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': r, 'mobile': False}); time.sleep(.3)
         for n in (2, 10, 11):
-            js("play.enter(arguments[0]); play.hero.inv = 1e9; play.wait = 0", n); time.sleep(1.2)
+            js("shut(); play.prize = 'arm'; play.enter(arguments[0]); play.hero.inv = 1e9; play.wait = 0", n); time.sleep(1.2)
             js("if (play.n !== 11) for (const k of ['slime', 'goblin', 'bones', 'imp', 'bat', 'slime', 'imp', 'bones']) { const e = play.spawn(k, play.hero.x + rnd(-90, 90), play.hero.y - rnd(40, 200)); e.hp = e.max = 1e6; }")
             slow[name, n] = d.execute_async_script("const done = arguments[0], l = []; let a = performance.now(); const f = t => { const b = performance.now(); l.push(b - a); a = b; if (l.length < 90) requestAnimationFrame(f); else done(l.slice(5).reduce((p, q) => p + q) / 85); }; requestAnimationFrame(f)")
     print('      화면 사이', {f'{k[0]} {k[1] + 1}번째 방': f'{v:.1f}ms' for k, v in slow.items()}, '그림 촘촘함', js('return quality'))
