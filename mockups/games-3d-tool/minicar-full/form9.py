@@ -87,7 +87,7 @@ if os.path.basename(OUT)[2:] not in FLOAT: bpy.ops.mesh.primitive_plane_add(size
 old.hide_render = True; bpy.ops.object.select_all(action='DESELECT'); new.select_set(True); bpy.context.view_layer.objects.active = new; bpy.ops.object.bake(type='AO'); im.file_format = 'PNG'; im.save(filepath=OUT + '_ao.png')
 if 'floor' in globals(): bpy.data.objects.remove(floor)
 if bsdf.inputs['Normal'].links and os.path.basename(OUT)[2:] in BUMP: i3, _ = bake('bump', 'bump'); i3.file_format = 'PNG'; i3.save(filepath=OUT + '_n.png')
-me_ = os.path.basename(OUT); HI = f'{os.path.dirname(os.path.abspath(__file__))}/mend/high9/{me_}.npz'; NEW9 = set('subf sub2 sub3 sub4 wreck'.split())
+me_ = os.path.basename(OUT); HI = f'{os.path.dirname(os.path.abspath(__file__))}/mend/high9/{me_}.npz'; NEW9 = set('subf sub2 sub3 sub4 wreck red blue yellow green police ice fire gold'.split())
 if me_[2:] in NEW9:      # 새로 다듬은 것의 요철: 원본(high9)이 있으면 거기서, 없으면(난파선) 널마다 결을 따라 나뭇결을 새김
     i3 = bpy.data.images.new('요철', 1536, 1536); i3.colorspace_settings.name = 'Non-Color'; nd = tn.nodes.new('ShaderNodeTexImage'); nd.image = i3; tn.nodes.active = nd; scene.cycles.samples = 8; bpy.ops.object.select_all(action='DESELECT')
     if os.path.exists(HI):

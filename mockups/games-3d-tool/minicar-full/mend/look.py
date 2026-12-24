@@ -16,10 +16,10 @@ for r, p in enumerate(L):
     else: bpy.ops.import_scene.gltf(filepath=os.path.abspath(p))
     obs = [o for o in s.objects if o not in before and o.type == 'MESH']
     if os.environ.get('GAME9'):
-        import json, numpy as np; HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/../art_submarine'; src = open(HERE + '/pack.py', encoding='utf-8').read(); i = src.index('def turn'); sp = dict(np=np); exec(src[i:src.index('b64 = ', i)], sp); yaw = json.load(open(HERE + '/yaw.json')); k9 = os.path.basename(p).split('.')[0]
+        import json, numpy as np; HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/../art_submarine'; src = open(HERE + '/pack.py', encoding='utf-8').read(); i = src.index('def turn'); sp = dict(np=np); exec(src[i:src.index('b64 = ', i)], sp); yaw = {**json.load(open(HERE + '/yaw.json')), **json.load(open(HERE + '/../art_minicar/yaw.json'))}; k9 = os.path.basename(p).split('.')[0]
         for o in obs:
             o.data.transform(o.matrix_world); o.parent = None; o.matrix_world = Matrix.Identity(4); me = o.data; q = np.empty(len(me.vertices) * 3, 'f4'); me.vertices.foreach_get('co', q); q = q.reshape(-1, 3); g = np.stack([q[:, 0], q[:, 2], -q[:, 1]], 1)
-            if k9 in yaw: g = g @ np.array(yaw[k9]) if isinstance(yaw[k9][0], list) else sp['turn'](g, *yaw[k9])
+            if k9 in yaw and not os.environ.get('POSED9'): g = g @ np.array(yaw[k9]) if isinstance(yaw[k9][0], list) else sp['turn'](g, *yaw[k9])
             me.vertices.foreach_set('co', np.stack([g[:, 0], -g[:, 2], g[:, 1]], 1).astype('f4').ravel()); me.update()
     bpy.context.view_layer.update()
     co = [o.matrix_world @ Vector(c) for o in obs for c in o.bound_box]; lo = Vector(min(c[i] for c in co) for i in range(3)); hi = Vector(max(c[i] for c in co) for i in range(3)); mid = (lo + hi) / 2; k = .84 / (hi - lo).length * 1.12; tris = sum(len(o.data.polygons) for o in obs); print('look', os.path.basename(p), tris, '면', [round(x, 3) for x in hi - lo], flush=True)

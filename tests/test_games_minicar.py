@@ -146,17 +146,19 @@ view, sound, place, main, page, css = (open(os.path.join(ROOT, 'app/static', n),
 statues = {k for block in re.findall(r'statue: \[(\[.*?\])\],', place) for k in re.findall(r"\['(\w+)'", block)}
 toys = (set(re.findall(r"put\.(?:one|stack|pins)\('(\w+)'", place)) | set(re.findall(r"put\.pyramid\([^)]*?'(\w+)'\)", place))) - {'block', 'domino'}
 shapes = set(minicar.CARS) | statues | toys | {k for k in ('engine', 'wagon', 'duck') if f"'{k}'" in view}
-pictures = {'wheel'} | set(re.findall(r"'([\w-]+)'", re.search(r"const arts = \[(.*?)\.\.\.", view).group(1))) | set(re.findall(r"art: '(\w+)'", place)) | {'card', 'icon'} | {f'i-{k}' for k in minicar.CARS}
+pictures = {f'{k}-n' for k in minicar.CARS} | set(re.findall(r"'([\w-]+)'", re.search(r"const arts = \[(.*?)\.\.\.", view).group(1))) | set(re.findall(r"art: '(\w+)'", place)) | {'card', 'icon'} | {f'i-{k}' for k in minicar.CARS}
 sounds = {'menu', '1', '2', '3', '4'} | set(re.findall(r"once\('(\w+)'", sound)) | set(re.findall(r"spin\('(\w+)'", sound))
 have = set(os.listdir(os.path.join(ROOT, 'app/static/minicar')))
-files = {f'm-{k}.json' for k in shapes} | {f'{k}.webp' for k in shapes | pictures} | {f's-{k}.mp3' for k in sounds} | {'title.woff2'}
+rims = dict(re.findall(r"(\w+): \['(\w+)', '#", re.search(r'const RIM = \{(.*?)\};', view).group(1)))
+assert set(rims) == set(minicar.CARS), rims
+files = {f'm-{k}.json' for k in shapes} | {f'w-{k}.json' for k in rims.values()} | {f'{k}.webp' for k in shapes | pictures} | {f's-{k}.mp3' for k in sounds} | {'title.woff2'}
 assert files <= have, ('없음', sorted(files - have))
 assert have <= files, ('안 쓰는 것', sorted(have - files))
 for name in sorted(files):
     res = fetch('/minicar/' + name); body = res.read()
     assert res.status == 200 and res.headers['Content-Type'] == {'webp': 'image/webp', 'json': 'application/json', 'mp3': 'audio/mpeg', 'woff2': 'font/woff2'}[name.split('.')[-1]] and len(body) > 100, (name, res.status)
     if name.endswith('.json'):
-        assert {'size', 'p', 'n', 'u', 'i'} <= set(json.loads(body)), name
+        assert ({'groups', 'p', 'n', 'i'} if name.startswith('w-') else {'size', 'p', 'n', 'u', 'i'}) <= set(json.loads(body)), name
 for path in ('/minicar/nothing.webp', '/minicar/../web_server.py', '/minicar/title.js'):
     assert fetch(path).status in (404, 403, 400), path
 

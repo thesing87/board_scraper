@@ -10,8 +10,8 @@ import { HW, N, clamp, ease, lerp } from '/minicar-tracks.js';
 const { sin, cos, min, max, abs, PI, hypot } = Math;
 export const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const Quat = THREE.Quaternion;
-const FIRST = /^(cover-|blocks|vac|wheel|board|playmat|bathmat)/;                // 처음 그대로인 그림. 나머지(차·소품)는 2026-12-24에 두 번 바꿔 3 (오래 보관하게 주므로 바꾸면 번호를 올림)
-export const ART = (name, ext = 'webp') => `/minicar/${name}.${ext}?v=${FIRST.test(name) ? 1 : 3}`;
+const FIRST = /^(cover-|blocks|vac|board|playmat|bathmat)/, CAR = /^([mi]-)?(red|blue|yellow|green|police|ice|fire|gold)(-n)?$/;                // 처음 그대로인 그림. 나머지(차·소품)는 2026-12-24에 두 번 바꿔 3 (오래 보관하게 주므로 바꾸면 번호를 올림)
+export const ART = (name, ext = 'webp') => `/minicar/${name}.${ext}?v=${FIRST.test(name) ? 1 : CAR.test(name) ? 4 : 3}`;
 const LEN = .17;                                                               // 차의 길이(m)
 
 /* ───────── 그리는 틀 ───────── */
@@ -42,13 +42,20 @@ export const lens = fov => { if (abs(cam.fov - fov) > .02) { cam.fov = fov; cam.
 const tl = new THREE.TextureLoader(), models = {}, pics = {};
 const retry = (bag, key, make) => bag[key] ||= make().catch(e => { delete bag[key]; throw e; });      // 받지 못했으면 다음에 다시 받게
 const pic = (name, flat = false) => retry(pics, name, async () => { const t = await tl.loadAsync(ART(name)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; if (flat) { t.flipY = false; t.needsUpdate = true; } return t; });
+const relief = name => retry(pics, name, async () => { const t = await tl.loadAsync(ART(name)); t.flipY = false; t.anisotropy = 4; return t; });      // 요철 그림(차마다 이름-n)
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-/* 모델 하나: {g 모양 (바닥이 y 0, 차는 길이가 1, 나머지는 가장 긴 쪽이 1), map 색, size, wheel} */
+/* 모델 하나: {g 모양 (바닥이 y 0, 차는 길이가 1, 나머지는 가장 긴 쪽이 1), map 색, bump 요철(차만), size, wheel} */
 const model = name => retry(models, name, async () => {
-    const [d, map] = await Promise.all([fetch(ART('m-' + name, 'json')).then(r => { if (!r.ok) throw Error(r.status); return r.json(); }), pic(name, true)]);
+    const [d, map, bump] = await Promise.all([fetch(ART('m-' + name, 'json')).then(r => { if (!r.ok) throw Error(r.status); return r.json(); }), pic(name, true), CAR.test(name) ? relief(name + '-n') : null]);
     const g = new THREE.BufferGeometry(), at = (k, T, w) => new THREE.BufferAttribute(new T(bytes(d[k]).buffer), w, true);
     g.setAttribute('position', at('p', Int16Array, 3)); g.setAttribute('normal', at('n', Int8Array, 3)); g.setAttribute('uv', at('u', Uint16Array, 2)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(d.i).buffer), 1));
-    g.scale(32767 / 32000, 32767 / 32000, 32767 / 32000); return { g, map, size: d.size, wheel: d.wheel };
+    g.scale(32767 / 32000, 32767 / 32000, 32767 / 32000); return { g, map, bump, size: d.size, wheel: d.wheel };
+});
+/* 바퀴: 축이 x, 반지름 1, 폭 1. 묶음 셋(고무, 휠, 쇠) */
+const tyre = kind => retry(models, 'w-' + kind, async () => {
+    const d = await fetch(ART('w-' + kind, 'json')).then(r => { if (!r.ok) throw Error(r.status); return r.json(); }), g = new THREE.BufferGeometry(); let a = 0;
+    g.setAttribute('position', new THREE.BufferAttribute(new Int16Array(bytes(d.p).buffer), 3, true)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(bytes(d.n).buffer), 3, true)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(d.i).buffer), 1));
+    d.groups.forEach((n, i) => { g.addGroup(a, n, i); a += n; }); g.scale(32767 / 32000, 32767 / 32000, 32767 / 32000); return g;
 });
 /* 인테리어 가구 모델은 저쪽에서 따로 받으므로, 이 방에 쓰는 것이 다 올 때까지 기다림 */
 const furniture = new Map();
@@ -212,18 +219,22 @@ export function warm() {
 }
 
 /* ───────── 차 ───────── */
-const wheels = {};
-/* 차 한 대: AI로 만든 몸통 + 도는 바퀴. ghost는 유령 차의 비치는 정도, name을 주면 머리 위에 이름표 */
+const RIM = { red: ['sport', '#dfe3e8'], blue: ['sport', '#f2f4f6'], green: ['sport', '#54585e'], gold: ['sport', '#e0b040'], yellow: ['classic', '#f6f0df'], police: ['classic', '#26282c'], ice: ['classic', '#fbf3ef'], fire: ['classic', '#b5232c'] };      // 휠의 모양과 색
+/* 차 한 대: 몸통 + 도는 바퀴. ghost는 유령 차의 비치는 정도, name을 주면 머리 위에 이름표 */
 export async function makeCar(key, { ghost = 0, name = '', tint = '' } = {}) {
-    const [k, face] = await Promise.all([model(key), pic('wheel')]), o = new THREE.Group(), body = new THREE.Group(), w = k.wheel || { f: .30, b: -.29, x: .86, r: .145 }, r = w.r * LEN, veil = { transparent: !!ghost, opacity: ghost || 1 };
-    const mats = [new THREE.MeshPhysicalMaterial({ map: k.map, roughness: key === 'gold' ? .22 : .32, metalness: key === 'gold' ? .35 : .05, clearcoat: ghost ? 0 : .8, clearcoatRoughness: .12, envMapIntensity: 1.6, ...veil }), new THREE.MeshStandardMaterial({ map: face, color: '#c6cbd2', roughness: .4, ...veil }), new THREE.MeshStandardMaterial({ color: '#1b1c1f', roughness: .85, ...veil })];
+    const [shape, paint] = RIM[key] || RIM.red, [k, wg] = await Promise.all([model(key), tyre(shape)]), o = new THREE.Group(), body = new THREE.Group(), w = k.wheel || { f: .30, b: -.29, x: .86, r: .145 }, r = w.r * LEN, veil = { transparent: !!ghost, opacity: ghost || 1 };
+    const mats = [new THREE.MeshPhysicalMaterial({ map: k.map, normalMap: k.bump, normalScale: new THREE.Vector2(1, -1), roughness: key === 'gold' ? .22 : .32, metalness: key === 'gold' ? .35 : .05, clearcoat: ghost ? 0 : .8, clearcoatRoughness: .12, envMapIntensity: 1.6, ...veil }), new THREE.MeshStandardMaterial({ color: '#1b1c1f', roughness: .85, ...veil }), new THREE.MeshStandardMaterial({ color: paint, roughness: .34, metalness: .25, envMapIntensity: 1.6, ...veil }), new THREE.MeshStandardMaterial({ color: '#e8ebef', roughness: .18, metalness: .85, envMapIntensity: 2, ...veil })];
     if (tint) mats[0].color.set(tint);
-    const hull = new THREE.Mesh(k.g, mats[0]); hull.scale.setScalar(LEN); hull.position.y = r * (w.up ?? .62); body.add(hull); o.add(body);
-    const wg = wheels[key] ||= new THREE.CylinderGeometry(r, r, LEN * .13, 24).rotateZ(PI / 2), u = o.userData = { key, body, wheels: [], blob: blob(LEN * .95, LEN * 1.45), mats, ghost, r };
-    for (const [z, front] of [[w.f, 1], [w.b, 0]]) for (const s of [-1, 1]) { const h = new THREE.Group(), q = new THREE.Mesh(wg, [mats[2], mats[1], mats[1]]); h.position.set(s * k.size[0] * w.x * .5 * LEN, r, z * LEN); h.add(q); body.add(h); u.wheels.push([h, q, front]); }
+    const hull = new THREE.Mesh(k.g, mats[0]); hull.scale.setScalar(LEN); hull.position.y = r * (w.up ?? .62); body.add(hull); o.add(body); if (ghost) veiled(hull);
+    else if (key === 'ice' || key === 'fire') { const m = new THREE.MeshStandardMaterial({ map: k.map, side: THREE.BackSide, roughness: .7 }), a = new THREE.Mesh(k.g, m); mats.push(m); a.scale.setScalar(.96); a.position.y = .012; hull.add(a); }      // 창이 뚫린 차: 벽의 안쪽을 조금 작게 그려 건너편이 비치지 않게
+    const u = o.userData = { key, body, wheels: [], blob: blob(LEN * .95, LEN * 1.45), mats, ghost, r };
+    for (const [z, front] of [[w.f, 1], [w.b, 0]]) for (const s of [-1, 1]) { const h = new THREE.Group(), q = new THREE.Mesh(wg, mats.slice(1)); q.scale.set(s * LEN * .13, r, r); h.position.set(s * k.size[0] * w.x * .5 * LEN, r, z * LEN); h.add(q); body.add(h); if (ghost) veiled(q); u.wheels.push([h, q, front]); }
     o.add(u.blob); if (name) { u.tag = tag(name); o.add(u.tag); }
     return o;
 }
+/* 유령은 겉면만 비치게: 깊이를 먼저 그려 속과 뒷바퀴를 가림 */
+const HIDE = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true });
+function veiled(m) { const a = new THREE.Mesh(m.geometry, HIDE); a.renderOrder = 3.5; m.renderOrder = 4; m.add(a); }
 function tag(name) {
     const c = document.createElement('canvas'), x = c.getContext('2d'), font = '700 40px "Minicar", sans-serif'; x.font = font; c.width = Math.ceil(x.measureText(name).width) + 36; c.height = 60; x.font = font;
     x.fillStyle = 'rgba(20, 33, 58, .78)'; x.beginPath(); x.roundRect(0, 0, c.width, c.height, 18); x.fill(); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(name, 18, 32);

@@ -155,7 +155,7 @@ const skin = (name, color = true) => once('t-' + name, async () => { const t = a
 const BUMPY = new Set(['subf', 'sub2', 'sub3', 'sub4', 'wreck', 'rock', 'spire', 'gate', 'statue', 'whale', 'levi', 'skull']);      // 요철 그림(이름-n)도 있는 것
 async function model(name, o = {}, p = {}) {
     const [g, map, bump] = await Promise.all([shape(name), skin(name), BUMPY.has(name) ? skin(name + '-n', false) : null]);
-    return { g, m: wet(new THREE.MeshStandardMaterial({ map, normalMap: bump, roughness: .85, metalness: 0, ...p }), { ...o, key: (o.key || 'wet') + (bump ? 'n' : '') }) };
+    return { g, m: wet(new THREE.MeshStandardMaterial({ map, normalMap: bump, normalScale: new THREE.Vector2(1, -1), roughness: .85, metalness: 0, ...p }), { ...o, key: (o.key || 'wet') + (bump ? 'n' : '') }) };
 }
 const NEAR = (a, b) => `if(fract(dot(floor(gl_FragCoord.xy),vec2(.754877,.569840)))>smoothstep(${a.toFixed(1)},${b.toFixed(1)},length(vW-cameraPosition))) discard;`;      // 카메라에 바짝 붙은 것은 성기게 비침
 /* 헤엄: 몸을 흔드는 것은 그래픽카드가 함 (머리가 -x). 고래·거북은 위아래로, 물고기는 좌우로, 문어·오징어는 다리만 */
