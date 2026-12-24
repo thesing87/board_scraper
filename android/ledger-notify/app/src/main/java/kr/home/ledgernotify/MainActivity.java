@@ -1877,6 +1877,21 @@ public class MainActivity extends Activity implements Updater.Host {
             });
         }
 
+        /** 글과 주소를 다른 앱으로 보내기: 게임을 외부인에게 공유 (1.74부터, 페이지는 game-share.js) */
+        @JavascriptInterface
+        public void share(String title, String text) {
+            if (!fromLedger() || text == null || text.trim().isEmpty() || text.length() > 1000) return;
+            ui.post(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+                if (title != null && !title.isEmpty()) send.putExtra(Intent.EXTRA_SUBJECT, title);
+                try {
+                    startActivity(Intent.createChooser(send, "공유하기"));
+                } catch (ActivityNotFoundException e) {
+                    toast("공유할 앱이 없어요");
+                }
+            });
+        }
+
         @JavascriptInterface
         public void setMemoBadge(int n) {
             if (!fromLedger()) return;

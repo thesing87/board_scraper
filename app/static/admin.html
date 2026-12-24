@@ -72,6 +72,13 @@
                 <p class="muted small">체크하면 바로 저장돼요. 게시판·인기글을 켜면 볼 게시판을 골라 주세요.</p>
                 <div class="list" id="member-list"></div>
             </section>
+            <!-- 게임을 외부인에게 공유하는 주소 (guests.py, admin.js renderLinks) -->
+            <section class="panel" id="links-panel" hidden>
+                <div class="panel-head"><h2>게임 손님 주소</h2></div>
+                <p class="muted small">게임의 공유 버튼으로 보내는 주소예요. 받은 사람은 로그인 없이 그 게임만 할 수 있고, 가족의 기록은 볼 수 없어요.
+                    끄거나 새 주소로 바꾸면 예전 주소로는 바로 들어올 수 없어요.</p>
+                <div class="list" id="links-list"></div>
+            </section>
             <!-- FM키워드 줄(에펨코리아에서 도는 스크립트)이 관리 요청에 쓰는 키. 원래 관리자만 (admin.js renderScriptKey) -->
             <section class="panel" id="script-panel" hidden>
                 <div class="panel-head">

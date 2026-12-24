@@ -151,12 +151,12 @@ sounds = {'menu', '1', '2', '3', '4'} | set(re.findall(r"once\('(\w+)'", sound))
 have = set(os.listdir(os.path.join(ROOT, 'app/static/minicar')))
 rims = dict(re.findall(r"(\w+): \['(\w+)', '#", re.search(r'const RIM = \{(.*?)\};', view).group(1)))
 assert set(rims) == set(minicar.CARS), rims
-files = {f'm-{k}.json' for k in shapes} | {f'w-{k}.json' for k in rims.values()} | {f'{k}.webp' for k in shapes | pictures} | {f's-{k}.mp3' for k in sounds} | {'title.woff2'}
+files = {f'm-{k}.json' for k in shapes} | {f'w-{k}.json' for k in rims.values()} | {f'{k}.webp' for k in shapes | pictures} | {f's-{k}.mp3' for k in sounds} | {'title.woff2', 'share.jpg'}
 assert files <= have, ('없음', sorted(files - have))
 assert have <= files, ('안 쓰는 것', sorted(have - files))
 for name in sorted(files):
     res = fetch('/minicar/' + name); body = res.read()
-    assert res.status == 200 and res.headers['Content-Type'] == {'webp': 'image/webp', 'json': 'application/json', 'mp3': 'audio/mpeg', 'woff2': 'font/woff2'}[name.split('.')[-1]] and len(body) > 100, (name, res.status)
+    assert res.status == 200 and res.headers['Content-Type'] == {'webp': 'image/webp', 'jpg': 'image/jpeg', 'json': 'application/json', 'mp3': 'audio/mpeg', 'woff2': 'font/woff2'}[name.split('.')[-1]] and len(body) > 100, (name, res.status)
     if name.endswith('.json'):
         assert ({'groups', 'p', 'n', 'i'} if name.startswith('w-') else {'size', 'p', 'n', 'u', 'i'}) <= set(json.loads(body)), name
 for path in ('/minicar/nothing.webp', '/minicar/../web_server.py', '/minicar/title.js'):

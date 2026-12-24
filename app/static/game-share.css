@@ -1,0 +1,53 @@
+/* 게임 공유 버튼과 '주소 복사 / 공유하기' 창 (game-share.js). 게임마다의 CSS 뒤에 읽음 */
+
+/* 게임 첫 화면의 버튼: 앱과 전체화면에서만 (브라우저는 위쪽 바의 '공유'가 같은 창을 엶) */
+button.game-share { display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0; border: 0; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+html:not(.in-app) button.game-share:not(.on-card) { display: none; }
+.game-share svg { width: 20px; height: 20px; fill: none; stroke-width: 2.2; }
+button.game-share:is(.on-card, .on-top) { position: absolute; z-index: 4; width: 42px; height: 42px; border-radius: 50%; background: rgba(14, 10, 28, .62); color: #FFF; }
+button.game-share.on-top { top: calc(env(safe-area-inset-top, 0px) + 10px); right: calc(env(safe-area-inset-right, 0px) + 12px); }
+.in-app #stage > button.game-share.on-top { display: none; }      /* 서고·까치: 첫 화면(#ov.home)일 때만 */
+.in-app #stage > #ov.home ~ button.game-share.on-top { display: inline-flex; }
+.side:has(> .game-share) { position: relative; }
+.side > button.game-share { position: absolute; top: 50px; right: 0; }      /* 잠수정·그랑프리: 소리 단추 아래. 옆에 두면 좁은 화면에서 제목이 눌림 */
+button.game-share.in-row { width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink-soft, inherit); }
+.game-share.in-row svg { width: 17px; height: 17px; }
+.game-share:focus-visible { outline: 3px solid #FFD43B; outline-offset: 2px; }
+
+/* 게임 목록: 카드(링크) 위에 버튼을 따로 얹음 */
+.game-slot { position: relative; display: grid; min-width: 0; }
+button.game-share.on-card { top: 12px; right: 12px; }
+.game.ybox + button.game-share.on-card { right: 16px; }
+@media (hover: hover) { button.game-share:is(.on-card, .on-top):hover { background: rgba(14, 10, 28, .85); } }
+
+/* 손님 주소로 들어온 화면의 위쪽 바 */
+.guest-tag { flex: none; padding: 3px 9px; border-radius: 999px; background: #FFD43B; color: #111; font-size: 12px; font-weight: 700; white-space: nowrap; }
+
+/* 창: 휴대폰은 아래에서, 넓은 화면은 가운데 */
+.share-sheet { --sheet: #FFF; --ink: #111; --dim: #525A66; --edge: #111; --drop: #111; width: 100%; max-width: none; margin: auto 0 0; padding: 0; border: 0; background: none; color: var(--ink); overflow: visible;
+    font: 400 14px/1.45 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; word-break: keep-all; }
+html.theme-dark .share-sheet { --sheet: #181B21; --ink: #E8EAED; --dim: #9BA3B0; --edge: #E8EAED; --drop: transparent; }
+.share-sheet::backdrop { background: rgba(10, 8, 20, .55); }
+.share-box { padding: 20px 18px calc(env(safe-area-inset-bottom, 0px) + 24px); border-radius: 24px 24px 0 0; background: var(--sheet); }
+.share-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.share-head > div { flex: 1; min-width: 0; }
+.share-head img { flex: none; width: 96px; height: 60px; border-radius: 12px; object-fit: cover; background: #2A2036; }
+.share-head b { display: block; font-size: 18px; font-weight: 800; line-height: 1.3; }
+.share-head span { display: block; margin-top: 2px; color: var(--dim); font-size: 13px; text-wrap: balance; }
+.share-x { flex: none; align-self: flex-start; display: grid; place-items: center; width: 40px; height: 40px; margin: -8px -8px 0 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--dim); cursor: pointer; }
+.share-x svg { width: 20px; height: 20px; }
+.share-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.share-two button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 56px; padding: 0 10px; border: 2.5px solid var(--edge); border-radius: 16px; background: var(--sheet); color: var(--ink); font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; touch-action: manipulation; }
+.share-two .main { background: #FFD43B; color: #111; box-shadow: 3px 3px 0 var(--drop); }
+.share-two .main:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--drop); }
+.share-two button:disabled { opacity: .4; cursor: default; }
+.share-two svg { flex: none; width: 20px; height: 20px; }
+.share-box:focus { outline: none; }
+.share-sheet button:focus-visible { outline: 3px solid #2563EB; outline-offset: 2px; }
+.share-sheet[open] .share-box { animation: share-up .2s ease-out; }
+@keyframes share-up { from { transform: translateY(40px); opacity: 0; } }
+@media (min-width: 560px) {
+    .share-sheet { width: 440px; margin: auto; }
+    .share-box { padding: 20px; border: 2.5px solid var(--edge); border-radius: 24px; }
+}
+@media (prefers-reduced-motion: reduce) { .share-sheet[open] .share-box { animation: none; } }

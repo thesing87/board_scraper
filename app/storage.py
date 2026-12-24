@@ -324,6 +324,14 @@ def _create_schema(conn):
             last_used    TEXT NOT NULL
         );
 
+        -- 게임을 외부인에게 공유하는 손님 주소 (guests.py): 게임마다 하나. is_on: 관리자가 끄면 0. 손님의 기록은 여기가 아니라 guests.db에
+        CREATE TABLE IF NOT EXISTS game_links (
+            game    TEXT PRIMARY KEY,
+            key     TEXT NOT NULL,
+            is_on   INTEGER NOT NULL DEFAULT 1,
+            made_at TEXT NOT NULL
+        );
+
         -- 게임 '서고의 밤' (games.py): 회원마다 금화·키운 힘 {이름: 단계}·금화로 바로 연 것 {이름: 연 때}·하던 판 (판 번호, 저장할 때마다 커지는 순번, 내용)
         CREATE TABLE IF NOT EXISTS seogo_saves (
             user_id    INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
@@ -1798,7 +1806,21 @@ def init_db():
             _mark_legacy_migrated(path)
         _initialized = True
 
+_borrowed = threading.local()
+
+@contextmanager
+def borrow_db(opener):
+    """with 안에서는(이 스레드만) _db()가 board.db 대신 opener가 여는 DB를 줌. 손님의 게임 기록에 씀 (guests.py)"""
+    _borrowed.opener = opener
+    try:
+        yield
+    finally:
+        _borrowed.opener = None
+
 def _db():
+    opener = getattr(_borrowed, 'opener', None)
+    if opener:
+        return closing(opener())
     init_db()
     return closing(_connect())
 

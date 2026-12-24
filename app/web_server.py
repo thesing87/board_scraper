@@ -94,6 +94,7 @@ import kkachi
 import bagknight
 import minicar
 import submarine
+import guests
 import ledger
 import accounts
 import ledger_app
@@ -229,6 +230,8 @@ STATIC_FILES = {
     '/games.js': ('games.js', 'application/javascript; charset=utf-8'),
     '/games.css': ('games.css', 'text/css; charset=utf-8'),
     '/game-full.js': ('game-full.js', 'application/javascript; charset=utf-8'),
+    '/game-share.js': ('game-share.js', 'application/javascript; charset=utf-8'),
+    '/game-share.css': ('game-share.css', 'text/css; charset=utf-8'),
     '/games/sudoku/': ('sudoku.html', 'text/html; charset=utf-8'),
     '/sudoku.js': ('sudoku.js', 'application/javascript; charset=utf-8'),
     '/sudoku-engine.js': ('sudoku-engine.js', 'application/javascript; charset=utf-8'),
@@ -851,6 +854,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         try:
             if pure_path in STATIC_FILES:
                 self._serve_static(*STATIC_FILES[pure_path])
+            elif self.PLAY_RE.fullmatch(pure_path):
+                self._serve_play(*self.PLAY_RE.fullmatch(pure_path).groups())
             elif pure_path in ('/card', '/card/'):
                 # 예전 '카드 혜택 한도' 화면 → 카드 실적
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
@@ -916,37 +921,13 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path == '/api/apt/lookup':
                 # 등록 없이 찾아보기 (누구나): lawd_cd만 있으면 그 지역의 단지 목록, apt_seq도 있으면 그 단지의 모든 거래
                 self._handle_apt_lookup(query.get('lawd_cd', [''])[0].strip(), query.get('apt_seq', [''])[0])
-            elif pure_path == '/api/games/seogo':
-                # 게임 '서고의 밤': 하던 판·금화·이번 주 순위 (brief=1이면 목록 카드에 쓸 한 줄만)
-                user = self._feature_user(None, 'games', '서고의 밤')
-                if user:
-                    one_line = query.get('brief', ['0'])[0] == '1'
-                    self._send_data(200, {'success': True, **(games.brief if one_line else games.state)(user['id'])})
-            elif pure_path == '/api/games/kkachi':
-                # 게임 '까치네 과일청': 담던 병·최고 점수·이번 주 가족 선반 (brief=1이면 목록 카드에 쓸 한 줄만)
-                user = self._feature_user(None, 'games', '까치네 과일청')
-                if user:
-                    one_line = query.get('brief', ['0'])[0] == '1'
-                    self._send_data(200, {'success': True, **(kkachi.brief if one_line else kkachi.state)(user['id'])})
-            elif pure_path == '/api/games/bagknight':
-                # 게임 '배낭 기사': 하던 모험·보석·마을·이번 주 가족 순위 (brief=1이면 목록 카드에 쓸 한 줄만)
-                user = self._feature_user(None, 'games', '배낭 기사')
-                if user:
-                    one_line = query.get('brief', ['0'])[0] == '1'
-                    self._send_data(200, {'success': True, **(bagknight.brief if one_line else bagknight.state)(user['id'])})
-            elif pure_path == '/api/games/submarine':
-                # 게임 '심해 잠수정': 돈·키운 잠수정·도감·이번 주 가족 순위 (brief=1이면 목록 카드에 쓸 한 줄만)
-                user = self._feature_user(None, 'games', '심해 잠수정')
-                if user:
-                    one_line = query.get('brief', ['0'])[0] == '1'
-                    self._send_data(200, {'success': True, **(submarine.brief if one_line else submarine.state)(user['id'])})
-            elif pure_path == '/api/games/minicar':
-                # 게임 '거실 그랑프리': 동전·차·메달·이번 주 가족 순위 (brief=1이면 목록 카드에 쓸 한 줄만, ghosts=길 번호면 그 길에서 가족이 세운 기록의 달린 자취)
-                user = self._feature_user(None, 'games', '거실 그랑프리')
-                if user:
-                    track = query.get('ghosts', [''])[0]
-                    one_line = query.get('brief', ['0'])[0] == '1'
-                    self._send_data(200, {'success': True, **(minicar.ghosts(user['id'], track) if track else (minicar.brief if one_line else minicar.state)(user['id']))})
+            elif pure_path == '/api/games/links':
+                # 게임을 외부인에게 공유하는 손님 주소 (guests.py). 게임을 볼 수 있는 가족만
+                if self._feature_user(None, 'games', '게임 공유'):
+                    base = self._claude_base()
+                    self._send_data(200, {'success': True, 'links': {g: f"{base}/play/{g}/{v['key']}" if v['on'] else None for g, v in guests.links().items()}})
+            elif pure_path.startswith('/api/games/') and pure_path[len('/api/games/'):] in self.GAME_API:
+                self._game_get(pure_path[len('/api/games/'):], query)
             elif pure_path == '/api/popular':
                 # 게시판별 인기글: 최근 하루·일주일·한 달 동안 수집한 글 중 게시판마다 추천+댓글이 많은 글
                 # (키워드 게시판의 '인기글' 보기는 5개, 메인 대시보드 카드는 3개). group·folder가 있으면 그 게시판·묶음만
@@ -1160,8 +1141,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                         cache_control='public, max-age=2592000')
 
     # 게임의 그림과 글꼴, 3D 모양과 소리 (app/static/게임이름/). 화면이 주소에 판 번호(?v=)를 붙이니 오래 보관
-    GAME_ART_RE = re.compile(r'/(sudoku|seogo|kkachi|bagknight|submarine|minicar)/([a-z0-9-]{1,40})\.(webp|woff2|json|mp3)')
-    GAME_ART_TYPES = {'webp': 'image/webp', 'woff2': 'font/woff2', 'json': 'application/json', 'mp3': 'audio/mpeg'}
+    GAME_ART_RE = re.compile(r'/(sudoku|seogo|kkachi|bagknight|submarine|minicar)/([a-z0-9-]{1,40})\.(webp|jpg|woff2|json|mp3)')
+    GAME_ART_TYPES = {'webp': 'image/webp', 'jpg': 'image/jpeg', 'woff2': 'font/woff2', 'json': 'application/json', 'mp3': 'audio/mpeg'}
 
     def _serve_game_art(self, match):
         path = os.path.join(STATIC_DIR, match.group(1), f'{match.group(2)}.{match.group(3)}')
@@ -1239,13 +1220,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/login': ('_handle_login', '로그인 처리'),
         '/api/board/session': ('_handle_board_session', '게시판 로그인 처리'),
         '/api/admin/users': ('_handle_admin_users', '사용자 관리'),
+        '/api/admin/games': ('_handle_admin_games', '게임 손님 주소'),
         '/api/ev': ('_handle_ev', '유지비 저장 처리'),
         '/api/prefs': ('_handle_prefs', '내 화면 설정 저장'),
-        '/api/games/seogo': ('_handle_seogo', '서고의 밤 저장'),
-        '/api/games/kkachi': ('_handle_kkachi', '까치네 과일청 저장'),
-        '/api/games/bagknight': ('_handle_bagknight', '배낭 기사 저장'),
-        '/api/games/submarine': ('_handle_submarine', '심해 잠수정 저장'),
-        '/api/games/minicar': ('_handle_minicar', '거실 그랑프리 저장'),
+        '/api/games/seogo': ('_handle_game', '서고의 밤 저장'),
+        '/api/games/kkachi': ('_handle_game', '까치네 과일청 저장'),
+        '/api/games/bagknight': ('_handle_game', '배낭 기사 저장'),
+        '/api/games/submarine': ('_handle_game', '심해 잠수정 저장'),
+        '/api/games/minicar': ('_handle_game', '거실 그랑프리 저장'),
         '/api/ev-charger': ('_handle_ev_charger', '충전기 알림 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
         '/api/comics/session': ('_handle_comics_session', '만화 로그인 처리'),
@@ -3531,98 +3513,105 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         except user_prefs.PrefError as e:
             self._send_json(400, False, f'❌ {e}')
 
-    def _handle_seogo(self):
-        """게임 '서고의 밤' (games.py): {action: save {run, seq, data} · finish {run, result} · buy {key, level} · unlock {key}}. 로그인 쿠키로"""
-        user = self._feature_user(None, 'games', '서고의 밤')
-        if not user:
-            return
-        params = self._body
-        try:
-            if params.get('action') == 'save':
-                out = games.save(user['id'], params.get('run'), params.get('seq'), params.get('data'))
-            elif params.get('action') == 'finish':
-                out = games.finish(user['id'], params.get('run'), params.get('result'))
-            elif params.get('action') == 'buy':
-                out = games.buy(user['id'], params.get('key'), params.get('level'))
-            elif params.get('action') == 'unlock':
-                out = games.unlock(user['id'], params.get('key'))
-            else:
-                raise games.GameError('잘못된 요청입니다.')
-            self._send_data(200, {'success': True, **out})
-        except games.GameError as e:
-            self._send_json(400, False, f'❌ {e}')
+    # ==========================================
+    # 게임: 로그인한 가족, 또는 손님 주소로 들어온 사람 (guests.py)
+    # ==========================================
+    # 게임: (모듈, 이름, {화면이 부르는 일: 함께 보내는 값}). 일의 이름이 곧 모듈의 함수
+    GAME_API = {
+        'seogo': (games, '서고의 밤', {'save': ('run', 'seq', 'data'), 'finish': ('run', 'result'), 'buy': ('key', 'level'), 'unlock': ('key',)}),
+        'kkachi': (kkachi, '까치네 과일청', {'save': ('run', 'seq', 'data'), 'finish': ('run', 'result')}),
+        'bagknight': (bagknight, '배낭 기사', {'save': ('run', 'seq', 'data'), 'finish': ('run', 'result'), 'fix': ('key', 'level')}),
+        'submarine': (submarine, '심해 잠수정', {'finish': ('run', 'result'), 'upgrade': ('key', 'level'), 'choose': ('key',)}),
+        'minicar': (minicar, '거실 그랑프리', {'finish': ('run', 'result'), 'choose': ('key',)}),
+    }
+    PLAY_RE = re.compile(rf'/play/({"|".join(guests.GAMES)})/([A-Za-z0-9]{{1,40}})/?')
 
-    def _handle_kkachi(self):
-        """게임 '까치네 과일청' (kkachi.py): {action: save {run, seq, data} · finish {run, result}}. 로그인 쿠키로"""
-        user = self._feature_user(None, 'games', '까치네 과일청')
-        if not user:
-            return
-        params = self._body
+    def _guest_token(self, game, key=None):
+        """손님 쿠키(비밀글자.손님열쇠)의 열쇠. key를 주지 않으면 그 비밀글자가 지금 쓰는 주소의 것일 때만. 없으면 빈 글"""
         try:
-            if params.get('action') == 'save':
-                out = kkachi.save(user['id'], params.get('run'), params.get('seq'), params.get('data'))
-            elif params.get('action') == 'finish':
-                out = kkachi.finish(user['id'], params.get('run'), params.get('result'))
-            else:
-                raise games.GameError('잘못된 요청입니다.')
-            self._send_data(200, {'success': True, **out})
-        except games.GameError as e:
-            self._send_json(400, False, f'❌ {e}')
+            morsel = SimpleCookie(self.headers.get('Cookie') or '').get(f'guest_{game}')
+        except CookieError:
+            return ''
+        had, _, token = (morsel.value if morsel else '').partition('.')
+        return token if guests.token_ok(token) and (key or guests.key_ok(game, had)) else ''
 
-    def _handle_bagknight(self):
-        """게임 '배낭 기사' (bagknight.py): {action: save {run, seq, data} · finish {run, result} · fix {key, level}}. 로그인 쿠키로"""
-        user = self._feature_user(None, 'games', '배낭 기사')
-        if not user:
+    def _serve_play(self, game, key):
+        """손님 주소: 로그인 없이 그 게임만. 게임을 볼 수 있는 가족이 열면 자기 기록으로 하게 원래 화면으로"""
+        if self._member_has('games'):
+            self._send_body(302, b'', 'text/plain; charset=utf-8', {'Location': f'/games/{game}/'})
             return
-        params = self._body
-        try:
-            if params.get('action') == 'save':
-                out = bagknight.save(user['id'], params.get('run'), params.get('seq'), params.get('data'))
-            elif params.get('action') == 'finish':
-                out = bagknight.finish(user['id'], params.get('run'), params.get('result'))
-            elif params.get('action') == 'fix':
-                out = bagknight.fix(user['id'], params.get('key'), params.get('level'))
-            else:
-                raise games.GameError('잘못된 요청입니다.')
-            self._send_data(200, {'success': True, **out})
-        except games.GameError as e:
-            self._send_json(400, False, f'❌ {e}')
+        if not guests.key_ok(game, key):
+            self._send_body(404, guests.CLOSED_PAGE.encode('utf-8'), 'text/html; charset=utf-8')
+            return
+        content = load_static(os.path.join(STATIC_DIR, f'{game}.html'))[0].decode('utf-8')
+        html = guests.page(game, content, self._claude_base(), f'/play/{game}/{key}').encode('utf-8')
+        # 주소를 새로 바꿔도 하던 기록은 이어지게 열쇠는 그대로 둠
+        token = self._guest_token(game, key) or guests.new_token()
+        self._send_body(200, html, 'text/html; charset=utf-8', {
+            'Content-Security-Policy': CONTENT_SECURITY_POLICY, 'X-Robots-Tag': 'noindex',
+            'Set-Cookie': f'guest_{game}={key}.{token}; Path=/; Max-Age={guests.KEEP_DAYS * 24 * 3600}; HttpOnly; SameSite=Lax'}, cache_control='private, no-store')
 
-    def _handle_submarine(self):
-        """게임 '심해 잠수정' (submarine.py): {action: finish {run, result} · upgrade {key, level} · choose {key}}. 로그인 쿠키로"""
-        user = self._feature_user(None, 'games', '심해 잠수정')
-        if not user:
-            return
-        params = self._body
+    def _game_call(self, game, work, write=False):
+        """work(그 사람의 번호)의 결과를 보냄. 게임을 볼 수 있는 가족이 아니면 손님 쿠키를 보고, 손님이면 손님의 기록에서"""
+        token = '' if self._member_has('games') else self._guest_token(game)
         try:
-            if params.get('action') == 'finish':
-                out = submarine.finish(user['id'], params.get('run'), params.get('result'))
-            elif params.get('action') == 'upgrade':
-                out = submarine.upgrade(user['id'], params.get('key'), params.get('level'))
-            elif params.get('action') == 'choose':
-                out = submarine.choose(user['id'], params.get('key'))
+            if token:
+                guest = guests.enter(game, token, client_ip(self.client_address[0], self.headers)) if write else guests.find(game, token)
+                with guests.records(guest):
+                    out = work(guest)
             else:
-                raise games.GameError('잘못된 요청입니다.')
-            self._send_data(200, {'success': True, **out})
+                user = self._feature_user(None, 'games', self.GAME_API[game][1])
+                if not user:
+                    return
+                out = work(user['id'])
         except games.GameError as e:
             self._send_json(400, False, f'❌ {e}')
+            return
+        except guests.Busy:
+            self._send_json(429, False, '❌ 지금은 기록을 올릴 수 없어요. 잠시 뒤에 다시 올릴게요.')
+            return
+        self._send_data(200, {'success': True, **out})
 
-    def _handle_minicar(self):
-        """게임 '거실 그랑프리' (minicar.py): {action: finish {run, result} · choose {key}}. 로그인 쿠키로"""
-        user = self._feature_user(None, 'games', '거실 그랑프리')
-        if not user:
+    def _game_get(self, game, query):
+        """하던 판·모은 것·이번 주 순위. brief=1이면 목록 카드에 쓸 한 줄만, 거실 그랑프리의 ghosts=길 번호면 그 길에서 세운 기록의 달린 자취"""
+        module = self.GAME_API[game][0]
+        track = query.get('ghosts', [''])[0] if game == 'minicar' else ''
+        if track:
+            self._game_call(game, lambda who: module.ghosts(who, track))
+        else:
+            self._game_call(game, module.brief if query.get('brief', ['0'])[0] == '1' else module.state)
+
+    def _handle_game(self):
+        """게임의 저장: {action: GAME_API에 적은 일, …함께 보내는 값}"""
+        game = self.path.split('?')[0].rsplit('/', 1)[1]
+        module, _, actions = self.GAME_API[game]
+        action = self._body.get('action')
+        if not isinstance(action, str) or action not in actions:
+            self._game_call(game, self._unknown_action)
             return
-        params = self._body
-        try:
-            if params.get('action') == 'finish':
-                out = minicar.finish(user['id'], params.get('run'), params.get('result'))
-            elif params.get('action') == 'choose':
-                out = minicar.choose(user['id'], params.get('key'))
+        self._game_call(game, lambda who: getattr(module, action)(who, *(self._body.get(k) for k in actions[action])), write=True)
+
+    @staticmethod
+    def _unknown_action(who):
+        raise games.GameError('잘못된 요청입니다.')
+
+    def _handle_admin_games(self):
+        """관리자 페이지의 '게임 손님 주소' {action: list|on|off|renew, game}. 답은 늘 바뀐 뒤의 목록"""
+        if not self._authorize(self._body.get('password', ''), '게임 손님 주소'):
+            return
+        action, game = self._body.get('action'), self._body.get('game')
+        if action != 'list':
+            if action not in ('on', 'off', 'renew') or not isinstance(game, str) or game not in guests.GAMES:
+                self._send_json(400, False, '❌ 잘못된 요청입니다.')
+                return
+            if action == 'renew':
+                guests.renew(game)
             else:
-                raise games.GameError('잘못된 요청입니다.')
-            self._send_data(200, {'success': True, **out})
-        except games.GameError as e:
-            self._send_json(400, False, f'❌ {e}')
+                guests.set_on(game, action == 'on')
+            log_msg(f"[게임] 손님 주소 {action}: {guests.GAMES[game][0]}")
+        links, counts = guests.links(), guests.counts()
+        self._send_data(200, {'success': True, 'games': [
+            {'game': g, 'name': guests.GAMES[g][0], 'on': v['on'], 'made_at': v['made_at'], 'saves': g in self.GAME_API, **counts[g]} for g, v in links.items()]})
 
     def _handle_ev(self):
         """유지비 계산기의 저장한 조건 보기·저장·삭제. 폰과 PC가 함께 쓰도록 서버에 두고, '유지비' 기능을 받은 회원마다 자기 것"""

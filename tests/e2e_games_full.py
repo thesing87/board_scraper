@@ -124,6 +124,8 @@ try:
         for g in START:
             open_game(g)
             assert js("return document.querySelector('.site-full-btn')") is None, g
+            settled = f"document.querySelector('a.to-list, a.app-back-btn').getBoundingClientRect().left >= {left}"      # 흉내 낸 안전 영역은 화면이 뜬 뒤 조금 늦게 들어옴
+            wait(settled, 3)
             r = js("const r = document.querySelector('a.to-list, a.app-back-btn').getBoundingClientRect(); return [r.left, r.top, r.height]")
             assert r[0] >= left and r[1] >= top and r[2] >= 30, (g, w, r)
             tap(START[g])
@@ -135,6 +137,7 @@ try:
                 assert r[2] > 0 and r[0] >= left and r[1] >= top, (g, sel, w, r)
             assert js("return document.documentElement.scrollWidth <= innerWidth"), (g, w)
             open_game(g)
+            wait(settled, 3)
             tap('a.to-list, a.app-back-btn')
             wait("location.pathname === '/games/'")
     print('APP OK')

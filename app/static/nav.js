@@ -323,6 +323,8 @@
     window.siteNav = {
         onSamePage: null,
         toast: navToast,   // 화면 아래에 잠깐 뜨는 안내 (글, 보일 시간 ms)
+        copy: copyText,
+        onShare: null,
         getTheme,
         applyTheme,
         setTheme,
@@ -445,7 +447,8 @@
         clearTimeout(toast.hideTimer);
         toast.hideTimer = setTimeout(() => toast.classList.remove('is-shown'), ms);
     }
-    async function copyText(text) {
+    // host: 창(dialog)이 떠 있으면 그 안에 숨긴 입력칸을 두어야 골라짐
+    async function copyText(text, host = document.body) {
         try {
             await navigator.clipboard.writeText(text);
             return true;
@@ -454,7 +457,7 @@
             area.value = text;
             area.setAttribute('readonly', '');
             area.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
-            document.body.appendChild(area);
+            host.appendChild(area);
             area.select();
             let ok = false;
             try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
@@ -463,6 +466,7 @@
         }
     }
     async function sharePage() {
+        if (window.siteNav.onShare) { window.siteNav.onShare(); return; }     // 화면이 따로 보내는 것이 있음 (게임: game-share.js)
         const heading = document.querySelector('.site-top h1');
         const title = `${heading ? heading.textContent.trim() : document.title} · 키워드 모니터`;
         const url = window.location.href;

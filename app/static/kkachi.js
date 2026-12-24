@@ -130,7 +130,7 @@ async function connect() {
         store.set('who', me.me);
         held = usable(me.run);
     } catch (e) {
-        if (e.status === 401) { location.reload(); return; }     // 로그인이 풀림: 서버가 로그인 창으로 보냄
+        if (e.status === 401 && !window.GUEST) { location.reload(); return; }     // 로그인이 풀림: 서버가 로그인 창으로 보냄
         if (run) return;
         held = usable(store.get('run')) || usable(me && me.run);
     }
@@ -292,14 +292,14 @@ const jars = {};             // 선반에 놓인 병 그림
 const jarOf = list => jars[JSON.stringify(list)] ||= url(jarPic(list, 92));
 /* 이번 주 가족 선반: 저마다 가장 잘 담은 병. 넷까지 놓고, 내가 그 밖이면 셋과 나 */
 function shelf() {
-    const title = '<h3>이번 주 가족 선반<small>일요일 밤까지</small></h3>', say = t => `<section class="shelf">${title}<p>${t}</p></section>`;
+    const title = `<h3>이번 주 ${window.GUEST ? '내' : '가족'} 선반<small>일요일 밤까지</small></h3>`, say = t => `<section class="shelf">${title}<p>${t}</p></section>`;
     if (!ready) return say('불러오는 중이에요');
     if (!me) return say('지금은 서버에 닿지 않아요. 기록은 이 기기에 두었다가 연결되면 올릴게요.');
     const { rows, last } = me.week, list = rows.map((r, i) => ({ ...r, at: i + 1 }));
     if (!list.some(r => r.me)) list.push({ me: true });
     const mine = list.findIndex(r => r.me), few = mine > 3 ? [...list.slice(0, 3), list[mine]] : list.slice(0, 4);
-    const jar = r => `<li class="${r.me ? 'me' : ''}">${r.at ? `<img src="${jarOf(r.jar)}" alt="">` : `<span class="none">${pic(0, 60, 'sleep')}</span>`}<b>${r.at ? `${r.at}위 ` : ''}${r.me ? '나' : esc(r.name)}</b><span>${r.at ? `${num(r.score)}점` : '아직 없어요'}</span></li>`;
-    return `<section class="shelf">${title}<ol style="--n:${few.length}">${few.map(jar).join('')}</ol>${last ? `<p>지난주 1등은 ${esc(last.name)}, ${num(last.score)}점</p>` : ''}</section>`;
+    const jar = r => `<li class="${r.me ? 'me' : ''}">${r.at ? `<img src="${jarOf(r.jar)}" alt="">` : `<span class="none">${pic(0, 60, 'sleep')}</span>`}<b>${r.at && !window.GUEST ? `${r.at}위 ` : ''}${r.me ? '나' : esc(r.name)}</b><span>${r.at ? `${num(r.score)}점` : '아직 없어요'}</span></li>`;
+    return `<section class="shelf">${title}<ol style="--n:${few.length}">${few.map(jar).join('')}</ol>${last && !window.GUEST ? `<p>지난주 1등은 ${esc(last.name)}, ${num(last.score)}점</p>` : ''}</section>`;
 }
 let front = '';              // 지금 그려 둔 처음 화면
 let notice = '';             // 처음 화면에 한 번 보여 줄 말
@@ -307,7 +307,7 @@ function home() {
     run = null;
     if (!demo || !fs.length) { demo = true; showcase(); }
     const d = held && held.data;
-    const html = `<header id="title"><a class="to-list" href="/games/">‹ 게임</a>${logo()}<p>같은 과일끼리 닿으면 더 큰 과일이 돼요</p></header>
+    const html = `<header id="title">${window.GAME_BACK}${logo()}<p>같은 과일끼리 닿으면 더 큰 과일이 돼요</p></header>
         <div id="panel">${notice ? `<p class="word">${notice}</p>` : ''}
         ${!ready ? '<button type="button" class="main" disabled>불러오는 중</button>'
         : d ? `<button type="button" class="main" data-do="resume">이어서 담기<small>${num(d.score)}점, 가장 큰 과일은 ${FRUIT[Math.max(d.big, ...d.f.map(f => f[0]))].n}</small></button><button type="button" data-do="anew">새로 시작</button>`
@@ -377,6 +377,7 @@ function paused() {
 function standing(score) {
     const rows = me.week.rows, i = rows.findIndex(r => r.me), mine = rows[i], up = rows[i - 1];
     if (!mine) return '기록을 올렸어요';
+    if (window.GUEST) return mine.score > score ? `이번 주 내 최고는 ${num(mine.score)}점이에요` : '이번 주 내 최고 기록이에요';      // 손님(game-share.js)에게는 자기 것만 있음
     if (mine.score > score) return each(`이번 주 가족 <b>${i + 1}위</b>예요.`, `이번 주 내 최고는 ${num(mine.score)}점이에요`);
     return up ? each(`이번 주 가족 <b>${i + 1}위</b>예요.`, `${esc(up.name)}까지 ${num(up.score - mine.score + 1)}점 남았어요`) : '이번 주 가족 <b>1위</b>예요';
 }

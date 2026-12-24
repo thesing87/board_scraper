@@ -275,7 +275,7 @@ async function connect() {
         }
         saved = usable(me.run);
     } catch (e) {
-        if (e.status === 401) { location.reload(); return; }      // 로그인이 풀림: 서버가 로그인 창으로 보냄
+        if (e.status === 401 && !window.GUEST) { location.reload(); return; }      // 로그인이 풀림: 서버가 로그인 창으로 보냄
         online = false;
         if (run) return;
         saved = usable(store.get('run')) || usable(me.run);
@@ -366,13 +366,14 @@ function news(was, now) {
     const l = [];
     for (const k in HERO) if (HERO[k].need > was.bosses && HERO[k].need <= now.bosses) l.push(`<b>${HERO[k].n}</b>가 함께하기로 했어요!`);
     if (now.depth > was.depth) l.push(`이제 <b>깊이 ${now.depth}</b>까지 갈 수 있어요. 더 어렵고 보석이 더 많아요.`);
-    if (castleAt(now.castle.sum) > castleAt(was.castle.sum)) l.push('온 가족의 성이 한 단계 고쳐졌어요!');
+    if (castleAt(now.castle.sum) > castleAt(was.castle.sum)) l.push(`${window.GUEST ? '' : '온 가족의 '}성이 한 단계 고쳐졌어요!`);
     return l;
 }
 function standing(s) {
     const rows = s.week.rows, i = rows.findIndex(r => r.me), up = rows[i - 1];
     if (s.record && s.plays > 1) return '내 최고 기록이에요!';
     if (i < 0) return '기록을 올렸어요.';
+    if (window.GUEST) return `이번 주 내 최고는 ${num(rows[i].score)}점이에요.`;      // 손님(game-share.js)에게는 자기 것만 있음
     return up ? `이번 주 가족 <b>${i + 1}위</b>예요. ${esc(up.name)}까지 ${num(up.score - rows[i].score + 1)}점 남았어요.` : '이번 주 가족 <b>1위</b>예요.';
 }
 
@@ -390,7 +391,7 @@ function panel() {
         const open = H.need <= me.bosses;
         return `<button type="button" class="${k === who ? 'on' : ''}${open ? '' : ' shut'}" data-who="${k}" aria-pressed="${k === who}"><img src="${file('f-' + k)}" alt=""><span>${open ? H.n : '잠김'}</span></button>`;
     }).join(''));
-    fill($('row'), `<button type="button" class="btn${canFix() ? ' glow' : ''}" data-do="fix">마을 고치기${gems(me.gems)}</button><button type="button" class="btn" data-do="book">도감</button><button type="button" class="btn" data-do="rank">순위</button>`);
+    fill($('row'), `<button type="button" class="btn${canFix() ? ' glow' : ''}" data-do="fix">마을 고치기${gems(me.gems)}</button><button type="button" class="btn" data-do="book">도감</button><button type="button" class="btn" data-do="rank">${window.GUEST ? '기록' : '순위'}</button>`);
     if (!live) town.fit();
 }
 const level = k => Math.min(2, Math.ceil(me.home[k] / 2));      // 집 그림: 무너짐(0) → 고침(1~2단계) → 멋짐(3단계부터)
@@ -401,7 +402,7 @@ function fixing() {
         const l = me.home[k], cost = COST[l];
         return `<section><img src="${file(`h-${k}${level(k)}`)}" alt=""><b>${H.n}${lamps(l, COST.length)}</b><small>${l ? `지금: ${H.up[l - 1]}` : '무너져 있어요'}${cost ? `<br><em>고치면: ${H.up[l]}</em>` : ''}</small>${cost ? `<button type="button" class="btn${me.gems >= cost ? ' hot' : ''}" data-fix="${k}"${me.gems >= cost ? '' : ' disabled'} aria-label="${H.n} 고치기, 보석 ${cost}개">${gems(cost)}</button>` : '<span class="full">다 고침</span>'}</section>`;
     }).join('')}
-        <section class="castle"><b>온 가족의 성${lamps(c, CASTLE.length)}</b><small>가족이 모험에서 가져온 보석이 저절로 쌓여요. 마을을 고치는 데 쓴 것도 세요.${goal ? `<br><em>${num(goal)}개가 되면: ${CASTLE_UP[c]}</em>` : ''}</small>
+        <section class="castle"><b>${window.GUEST ? '' : '온 가족의 '}성${lamps(c, CASTLE.length)}</b><small>${window.GUEST ? '' : '가족이 '}모험에서 가져온 보석이 저절로 쌓여요. 마을을 고치는 데 쓴 것도 세요.${goal ? `<br><em>${num(goal)}개가 되면: ${CASTLE_UP[c]}</em>` : ''}</small>
         <div class="bar" role="img" aria-label="보석 ${num(me.castle.sum)}개"><i style="width:${goal ? clamp((me.castle.sum - from) / (goal - from) * 100, 3, 100) : 100}%"></i><span>${num(me.castle.sum)}${goal ? ` / ${num(goal)}` : ''}</span></div></section>
         <button type="button" class="btn" data-do="close">닫기</button>`);
 }
@@ -414,8 +415,8 @@ function book() {
 }
 function ranks() {
     const { rows, last } = me.week;
-    card('rank', `<h2>이번 주 가족 순위</h2>${rows.length ? `<ol>${rows.map((r, i) => `<li class="${r.me ? 'me' : ''}"><b>${i + 1}</b><img src="${file('f-' + r.who)}" alt=""><p><b>${esc(r.name)}</b>${r.depth > 1 ? `깊이 ${r.depth}, ` : ''}${r.place}</p><strong>${num(r.score)}</strong></li>`).join('')}</ol>` : `<p>${online ? '아직 아무도 떠나지 않았어요. 먼저 떠나 보세요.' : '서버에 닿지 않아 순위를 볼 수 없어요.'}</p>`}
-        ${last ? `<p>지난주 1위는 ${esc(last.name)}, ${num(last.score)}점이었어요.</p>` : ''}${me.best ? `<p>내 최고 점수는 ${num(me.best.score)}점이에요.</p>` : ''}<small>월요일마다 새로 시작해요.</small><button type="button" class="btn" data-do="close">닫기</button>`);
+    card('rank', `<h2>이번 주 ${window.GUEST ? '내 기록' : '가족 순위'}</h2>${rows.length ? `<ol>${rows.map((r, i) => `<li class="${r.me ? 'me' : ''}"><b>${i + 1}</b><img src="${file('f-' + r.who)}" alt=""><p><b>${esc(r.name)}</b>${r.depth > 1 ? `깊이 ${r.depth}, ` : ''}${r.place}</p><strong>${num(r.score)}</strong></li>`).join('')}</ol>` : `<p>${online ? window.GUEST ? '이번 주에는 아직 떠나지 않았어요.' : '아직 아무도 떠나지 않았어요. 먼저 떠나 보세요.' : '서버에 닿지 않아 순위를 볼 수 없어요.'}</p>`}
+        ${last && !window.GUEST ? `<p>지난주 1위는 ${esc(last.name)}, ${num(last.score)}점이었어요.</p>` : ''}${me.best ? `<p>내 최고 점수는 ${num(me.best.score)}점이에요.</p>` : ''}<small>월요일마다 새로 시작해요.</small><button type="button" class="btn" data-do="close">닫기</button>`);
 }
 /* 마을 그림. 집 자리는 그림에 대한 비율(ART.town)로 잡음 */
 const town = {

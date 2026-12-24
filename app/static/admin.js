@@ -1,5 +1,6 @@
 // 관리자 페이지 (/admin/): 가입 요청 허락·거절, 회원마다 쓸 기능 켜고 끄기, 게시판을 켜면 볼 게시판 고르기,
-// '같은 사람?' 합치기·따로 두기, 비밀번호 초기화·허락 취소·지우기, 관리자 권한 주기·빼기 (서버 /api/admin/users, accounts.py).
+// '같은 사람?' 합치기·따로 두기, 비밀번호 초기화·허락 취소·지우기, 관리자 권한 주기·빼기 (서버 /api/admin/users, accounts.py),
+// 게임을 외부인에게 공유하는 손님 주소 끄기·켜기·바꾸기 (서버 /api/admin/games, guests.py).
 // 관리자 인증은 관리자 아이디로 로그인한 쿠키, 또는 다른 화면과 같은 로그인 키(localStorage admin_token). 관리자 암호는 없어요.
 // 관리자 권한을 주고 빼는 일과 그 사람을 바꾸는 일, FM키워드 줄 스크립트 키 만들기는 원래 관리자만 (서버가 막음)
 'use strict';
@@ -12,7 +13,7 @@
     const token = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } };
     const setToken = value => { try { if (value) localStorage.setItem(TOKEN_KEY, value); else localStorage.removeItem(TOKEN_KEY); } catch (e) { /* 저장 불가 */ } };
 
-    const st = { data: null, temp: null, busy: false };
+    const st = { data: null, temp: null, busy: false, links: null };
 
     async function postJson(url, body) {
         const res = await fetch(url, { method: 'POST', credentials: 'same-origin',
@@ -58,7 +59,19 @@
 
     async function start() {
         $('need-login').hidden = true;
-        if (await request({ action: 'list' })) $('app').hidden = false;
+        if (!await request({ action: 'list' })) return;
+        $('app').hidden = false;
+        links({ action: 'list' });
+    }
+
+    /* 게임 손님 주소: 답은 늘 바뀐 뒤의 목록. 되었으면 true */
+    async function links(body, button) {
+        if (button) button.disabled = true;
+        let data = {};
+        try { ({ data } = await postJson('/api/admin/games', { ...body, password: token() })); } catch (e) { /* 아래에서 알림 */ }
+        if (data.success) st.links = data.games; else if (body.action !== 'list') say(msgOf(data), true);
+        renderLinks();
+        return !!data.success;
     }
 
     // ==========================================
@@ -176,6 +189,23 @@
         }).join('');
     }
 
+    function renderLinks() {
+        $('links-panel').hidden = !st.links;
+        $('links-list').innerHTML = (st.links || []).map(g => `
+            <div class="person" data-link="${esc(g.game)}">
+                <div class="person-head">
+                    <div class="person-who">
+                        <span class="person-name">${esc(g.name)}<span class="tag ${g.on ? 'is-admin' : 'is-none'}">${g.on ? '열림' : '꺼 둠'}</span></span>
+                        <span class="person-sub">${!g.saves ? '기록은 손님 기기에만 남아요' : g.guests ? `손님 ${g.guests}명 · 마지막 ${day(g.last)}` : '아직 기록을 남긴 손님이 없어요'}</span>
+                    </div>
+                    <div class="person-actions">
+                        ${g.on ? `<button type="button" class="btn is-small" data-op="link-renew" data-game="${esc(g.game)}">새 주소로 바꾸기</button>` : ''}
+                        <button type="button" class="btn is-small${g.on ? ' is-danger' : ''}" data-op="link-${g.on ? 'off' : 'on'}" data-game="${esc(g.game)}">${g.on ? '끄기' : '켜기'}</button>
+                    </div>
+                </div>
+            </div>`).join('');
+    }
+
     function renderScriptKey() {
         $('script-panel').hidden = !st.data.owner;
         $('script-state').textContent = st.data.script_key_set ? '키 있음' : '아직 없음';
@@ -244,6 +274,11 @@
             if (data && data.script_key) { st.scriptKey = data.script_key; render(); }
         } else if (op === 'apart') {
             await request({ action: 'apart', user_id: userId }, button);
+        } else if (op.startsWith('link-')) {
+            const action = op.slice(5), game = button.dataset.game, title = st.links.find(g => g.game === game).name;
+            if (action === 'off' && !confirm(`'${title}'의 손님 주소를 끌까요? 이미 받은 사람도 바로 못 해요. 다시 켜면 같은 주소로 할 수 있어요.`)) return;
+            if (action === 'renew' && !confirm(`'${title}'의 손님 주소를 새로 바꿀까요? 예전에 보낸 주소는 바로 막히고 되돌릴 수 없어요.`)) return;
+            if (await links({ action, game }, button)) say({ off: `'${title}'의 손님 주소를 껐어요.`, on: `'${title}'의 손님 주소를 켰어요.`, renew: `'${title}'의 주소를 바꿨어요. 공유 버튼으로 새 주소를 보내 주세요.` }[action]);
         }
     });
 

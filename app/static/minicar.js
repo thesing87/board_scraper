@@ -42,7 +42,7 @@ const flush = () => sending = sending.catch(() => { /* 앞의 것은 앞에서 �
 async function connect() {
     seenAt = performance.now();
     try { learn(await call()); await flush(); } catch (e) {
-        if (e.status === 401) { location.reload(); return; }                  // 로그인이 풀림: 서버가 로그인 창으로 보냄
+        if (e.status === 401 && !window.GUEST) { location.reload(); return; }                  // 로그인이 풀림: 서버가 로그인 창으로 보냄
         online = false;
     }
     if (mode !== 'play') { title(); if (['cars', 'rank'].includes(page)) turn(page); if (mode === 'title') dressMine(); }
@@ -226,7 +226,7 @@ function finish() {
     done = { track: i, ms, laps: [...laps], medal, had, record, parts, pay, opened: open > me.open ? open - 1 : null, gift, rank, rows: [...ghosts.map(g => ({ name: g.name, sec: g.done, car: g.c })), { name: '나', sec: ms / 1000, car: me.car, me: true }].sort((a, b) => a.sec - b.sec) };
     const result = { track: i, ms, lap, car: me.car, tape: trail.slice(0, 5000) };
     me = { ...me, coins: me.coins + pay, medals, best, open, runs, races: me.races + 1, cars: gift ? [...me.cars, 'gold'] : me.cars }; store.set('me', me);
-    queue(run.id, result); flush().then(() => { if (page !== 'done') turn(page); title(); }).catch(e => { if (e.status === 401) location.reload(); online = false; });
+    queue(run.id, result); flush().then(() => { if (page !== 'done') turn(page); title(); }).catch(e => { if (e.status === 401 && !window.GUEST) location.reload(); online = false; });
     const f = frames.filter(x => x > 0); if (f.length > 200) { fps = round(1000 / (f.reduce((a, b) => a + b, 0) / f.length)); store.set('fps', fps); }
     if (done.opened !== null) here = done.opened; store.set('here', here);
     sound.done(medal); const n = $('count'); n.textContent = medal < 3 ? `${MEDALS[medal]}!` : '도착!'; n.className = 'num'; void n.offsetWidth; n.classList.add('on');
@@ -352,9 +352,9 @@ const PAGES = {
         return `<li class="${on ? 'on' : ''}${have || c.cost ? '' : ' shut'}"><img src="${icon(k)}" alt=""><div><b>${c.name}</b><p>${c.note}</p>${have || c.cost ? bars(c) : ''}</div>${on ? '<button type="button" disabled>타는 중</button>' : have ? `<button type="button" data-car="${k}">타기</button>` : c.cost ? `<button type="button" data-car="${k}"${me.coins < c.cost ? ' disabled' : ''} aria-label="${c.name} ${num(c.cost)}에 사기"><span class="cost">${num(c.cost)}</span></button>` : ''}</li>`;
     }).join('')}</ul>${foot}`,
     rank: () => {
-        const w = me.week, tabs = `<div class="tabs">${['합계', ...TRACKS.map(t => t.name)].map((n, i) => { const v = (i + 4) % 5; return `<button type="button" data-tab="${v}" aria-pressed="${v === tab}">${n}</button>`; }).join('')}</div>`, none = `<p>${online ? '이번 주에는 아직 달린 사람이 없어요. 첫 기록을 남겨 보세요.' : '연결되면 순위가 보여요.'}</p>`;
+        const w = me.week, tabs = `<div class="tabs">${['합계', ...TRACKS.map(t => t.name)].map((n, i) => { const v = (i + 4) % 5; return v === 4 && window.GUEST ? '' : `<button type="button" data-tab="${v}" aria-pressed="${v === tab}">${n}</button>`; }).join('')}</div>`, none = `<p>${online ? `이번 주에는 아직 달린 ${window.GUEST ? '적이' : '사람이'} 없어요. 첫 기록을 남겨 보세요.` : '연결되면 순위가 보여요.'}</p>`;
         const list = tab === 4 ? (w.total.length ? `<ol class="board plain">${w.total.map((r, i) => `<li class="${r.me ? 'me' : ''}"><span class="num">${i + 1}</span><span>${esc(r.name)}</span><em>${r.points}점</em></li>`).join('')}</ol><p class="small">길마다 빠른 차례대로 10점, 7점, 5점…을 받아 더해요. 월요일마다 새로 시작해요.</p>` : none) : w.tracks[tab].length ? `<ol class="board">${w.tracks[tab].map((r, i) => `<li class="${r.me ? 'me' : ''}"><span class="num">${i + 1}</span><img src="${icon(CARS[r.car] ? r.car : 'red')}" alt=""><span>${esc(r.name)}</span><em>${sec(r.ms)}</em></li>`).join('')}</ol>` : none;
-        return `${head('이번 주 가족 순위')}${tabs}${list}${w.last ? `<p class="small">지난주 1등은 ${esc(w.last.name)}, ${w.last.points}점이에요.</p>` : ''}${foot}`;
+        return `${head(window.GUEST ? '이번 주 내 기록' : '이번 주 가족 순위')}${tabs}${list}${w.last && !window.GUEST ? `<p class="small">지난주 1등은 ${esc(w.last.name)}, ${w.last.points}점이에요.</p>` : ''}${foot}`;
     },
 };
 
@@ -366,7 +366,7 @@ const DO = {
 function hear() { store.set('opt', opt); sound.set(opt.music, opt.fx); turn(page); }
 stage.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset; sound.wake();
-    if (d.do) DO[d.do](); else if (d.open) { tab = 4; open_(d.open); if (d.open === 'rank') connect(); } else if (d.track) look(+d.track); else if (d.tab) { tab = +d.tab; turn('rank'); } else if (d.car) choose(d.car);
+    if (d.do) DO[d.do](); else if (d.open) { tab = window.GUEST ? here : 4; open_(d.open); if (d.open === 'rank') connect(); } else if (d.track) look(+d.track); else if (d.tab) { tab = +d.tab; turn('rank'); } else if (d.car) choose(d.car);
 });
 
 /* ───────── 떠나고 돌아오기 ───────── */

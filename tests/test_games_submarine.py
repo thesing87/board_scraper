@@ -149,13 +149,13 @@ used = {k for k, *_ in kinds if not re.match(r'chest\d', k)} | set(re.findall(r"
 bumpy = set(re.findall(r"'(\w+)'", re.search(r'BUMPY = new Set\(\[(.*?)\]\)', view).group(1)))
 icons = {'i-' + k for k in [k for k, *_ in kinds if not re.match(r'chest\d', k)] + list(submarine.BIGS) + list(arts)}
 songs = {f's-{n}.mp3' for n in ('port', '1', '2', '3', '4', 'bed', 'hum', 'vent', *re.findall(r"once\('(\w+)'", sound))}
-files = {f'{k}.{e}' for k in used for e in ('json', 'webp')} | {f'{k}-n.webp' for k in used & bumpy} | {f'{k}.webp' for k in icons} | {f'{k}{n}.webp' for k in ('sand', 'cliff') for n in ('', '2', '3', '4')} | songs | {'kelp.webp', 'jelly.webp', 'title.woff2', 'card.webp', 'icon.webp'}
+files = {f'{k}.{e}' for k in used for e in ('json', 'webp')} | {f'{k}-n.webp' for k in used & bumpy} | {f'{k}.webp' for k in icons} | {f'{k}{n}.webp' for k in ('sand', 'cliff') for n in ('', '2', '3', '4')} | songs | {'kelp.webp', 'jelly.webp', 'title.woff2', 'card.webp', 'icon.webp', 'share.jpg'}
 have = set(os.listdir(os.path.join(ROOT, 'app/static/submarine')))
 assert files <= have, ('없음', sorted(files - have))
 assert have <= files, ('안 쓰는 것', sorted(have - files))
 for name in sorted(files):
     res = fetch('/submarine/' + name); body = res.read()
-    assert res.status == 200 and res.headers['Content-Type'] == {'webp': 'image/webp', 'json': 'application/json', 'mp3': 'audio/mpeg', 'woff2': 'font/woff2'}[name.split('.')[-1]] and len(body) > 100, (name, res.status, res.headers['Content-Type'])
+    assert res.status == 200 and res.headers['Content-Type'] == {'webp': 'image/webp', 'jpg': 'image/jpeg', 'json': 'application/json', 'mp3': 'audio/mpeg', 'woff2': 'font/woff2'}[name.split('.')[-1]] and len(body) > 100, (name, res.status, res.headers['Content-Type'])
     if name.endswith('.json'):
         assert set(json.loads(body)) == {'size', 'p', 'n', 'u', 'i'}, name
 for path in ('/submarine/nothing.webp', '/submarine/../web_server.py', '/submarine/title.js'):

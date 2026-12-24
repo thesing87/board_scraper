@@ -212,7 +212,7 @@ async function connect() {
         store.set('who', me.me);
         held = me.run;
     } catch (e) {
-        if (e.status === 401) { location.reload(); return; }     // 로그인이 풀림: 서버가 로그인 창으로 보냄
+        if (e.status === 401 && !window.GUEST) { location.reload(); return; }     // 로그인이 풀림: 서버가 로그인 창으로 보냄
         if (run) return;
         held = store.get('run') || (me && me.run);
     }
@@ -345,14 +345,15 @@ function awake(on) {
 const demo = () => reset('show', {}, chosen());
 const grown = () => !!me && Object.values(me.power).some(Boolean);
 const powered = () => grown() && store.get('power', true);     // 새 판에 키운 힘을 쓸지
+const OURS = window.GUEST ? '내 기록' : '가족 순위';           // 손님(game-share.js)에게는 자기 것만 있음
 function rank() {
-    const at = chosen().stage, title = `<h3>이번 주 가족 순위<small>${STAGES[at].n}, 일요일 밤까지</small></h3>`;
+    const at = chosen().stage, title = `<h3>이번 주 ${OURS}<small>${STAGES[at].n}, 일요일 밤까지</small></h3>`;
     if (!ready) return `<section class="rank">${title}<p>불러오는 중이에요</p></section>`;
     if (!me) return `<section class="rank">${title}<p>지금은 서버에 닿지 않아요. 기록은 이 기기에 두었다가 연결되면 올릴게요.</p></section>`;
     const { rows, last } = me.week[at], mine = rows.findIndex(r => r.me);
     const row = (r, i) => `<li class="${r.me ? 'mine' : ''}"><i>${i + 1}</i><b>${esc(r.name)}</b><small>${r.win ? '새벽까지' : clock(r.secs)}</small><span>${num(r.score)}</span></li>`;
     const list = rows.slice(0, 3).map(row).join('') + (mine > 2 ? row(rows[mine], mine) : '');
-    return `<section class="rank">${title}${rows.length ? `<ol>${list}</ol>` : '<p>아직 아무도 없어요. 첫 기록을 남겨 보세요.</p>'}${last ? `<p>지난주 1등은 ${esc(last.name)}, ${num(last.score)}점</p>` : ''}</section>`;
+    return `<section class="rank">${title}${rows.length ? `<ol>${list}</ol>` : `<p>아직 ${window.GUEST ? '' : '아무도 '}없어요. 첫 기록을 남겨 보세요.</p>`}${last && !window.GUEST ? `<p>지난주 1등은 ${esc(last.name)}, ${num(last.score)}점</p>` : ''}</section>`;
 }
 const LOCK = () => `<img class="lock" src="${icon('lock')}" alt="잠김">`;
 function home() {
@@ -363,14 +364,14 @@ function home() {
     const choice = (g, im, name) => `<button type="button" class="choice" data-tab="${g}" ${me ? '' : 'disabled'}>${im}<span><small>${GROUP[g]}</small><b>${name}</b></span></button>`;
     const choices = !ready ? '' : `<div class="choices">${choice('stage', pic(S.ic), S.n)}${choice('hero', pic(HERO[now.hero].art), HERO[now.hero].n)}${choice('skill', K ? pic(K.ic) : LOCK(), K ? K.n : '아직 없어요')}</div>`;
     const html = `<div class="box">
-        <div class="title"><a class="to-list" href="/games/">‹ 게임</a><img class="logo" src="${artUrl('logo')}" width="1033" height="365" alt="서고의 밤"></div>
+        <div class="title">${window.GAME_BACK}<img class="logo" src="${artUrl('logo')}" width="1033" height="365" alt="서고의 밤"></div>
         <canvas class="cast" aria-hidden="true"></canvas>
         <div class="go">
             ${notice ? `<p class="word">${notice}</p>` : ''}
             ${!ready ? '<button type="button" class="btn main" disabled>불러오는 중</button>'
         : d ? `<button type="button" class="btn main" data-do="resume">이어서 하기<small>${d.stage && d.stage !== 'lib' && STAGES[d.stage] ? `${STAGES[d.stage].n}, ` : ''}레벨 ${num(d.lv)}, 새벽까지 ${clock(RUN - d.t)}</small></button>${choices}<button type="button" class="btn" data-do="again">새로 시작</button>`
             : `${choices}<button type="button" class="btn main" data-do="begin">시작하기</button>`}
-            ${grown() ? `<button type="button" class="switch" role="switch" aria-checked="${powered()}" data-do="power"><b>${d ? '새 판에 ' : ''}키운 힘 쓰기</b><small>${powered() ? '이 판은 가족 순위에 안 올라가요' : '끄고 한 판은 가족 순위에 올라가요'}</small><i></i></button>` : ''}
+            ${grown() ? `<button type="button" class="switch" role="switch" aria-checked="${powered()}" data-do="power"><b>${d ? '새 판에 ' : ''}키운 힘 쓰기</b><small>${powered() ? `이 판은 ${OURS}에 안 올라가요` : `끄고 한 판은 ${OURS}에 올라가요`}</small><i></i></button>` : ''}
             ${!me || !me.plays ? `<p class="how">${each(TOUCH ? '화면을 누른 채 끌면 움직이고,' : '방향키나 W A S D로, 또는 누른 채 끌어서 움직여요.', '공격은 저절로 나가요.')}</p>` : ''}
         </div>
         <div class="side">${rank()}<div class="pair three">
@@ -596,6 +597,7 @@ const grew = k => !!weapon(k) && weapon(k).e;     // 진화한 무기인지
 function standing(out) {
     const at = STAGES[G.stage].n, rows = out.week[G.stage].rows, i = rows.findIndex(r => r.me), mine = rows[i], up = rows[i - 1];
     if (!mine) return '';
+    if (window.GUEST) return mine.score > out.score ? `이번 주 내 최고는 ${num(mine.score)}점이에요` : `${at}에서 이번 주 내 최고 기록이에요`;
     if (mine.score > out.score) return each(`${at}에서 이번 주 가족 <b>${i + 1}위</b>예요.`, `이번 주 내 최고는 ${num(mine.score)}점이에요`);
     return up ? each(`${at}에서 이번 주 가족 <b>${i + 1}위</b>예요.`, `${esc(up.name)}까지 ${num(up.score - mine.score + 1)}점 남았어요`) : `${at}에서 이번 주 가족 <b>1위</b>예요`;
 }
@@ -638,7 +640,7 @@ async function finish(win, quit = false) {
     $('to-shop').disabled = !me;
     if (!out) { box.lastElementChild.innerHTML = each('서버에 닿지 않아요.', '기록은 연결되면 올릴게요'); return; }
     box.innerHTML = `<span class="gold">${pic('coin')}금화 ${num(out.again ? res.gold : out.earned)}닢을 받아 모두 ${num(out.gold)}닢</span>${out.record ? '<span><b>내 최고 점수</b>를 새로 세웠어요</span>' : ''}
-        <span>${res.ranked ? standing(out) : '키운 힘을 쓴 판이라 순위에는 안 올라가요'}</span>`;
+        <span>${res.ranked ? standing(out) : `키운 힘을 쓴 판이라 ${window.GUEST ? '내 기록' : '순위'}에는 안 올라가요`}</span>`;
     if (known) newly(before);
 }
 
@@ -651,7 +653,7 @@ function shop(top = 0, focus = '', word = '') {
             : `<button type="button" data-buy="${k}" aria-label="${p.n} 키우기, 금화 ${cost}닢" ${me.gold < cost ? 'disabled' : ''}>${pic('coin')}${num(cost)}</button>`}</li>`;
     };
     show('shop', `<div class="box"><header class="head"><button type="button" data-do="home">‹ 처음으로</button><h2>힘 키우기</h2>${coins(me.gold)}</header>
-        <p class="note">${word || '한 단계 키울 때마다 적힌 만큼 늘어요. 키운 힘은 처음 화면에서 켜고 끌 수 있고, 가족 순위는 키운 힘 없이 한 판으로 겨뤄요.'}</p>
+        <p class="note">${word || '한 단계 키울 때마다 적힌 만큼 늘어요. 키운 힘은 처음 화면에서 켜고 끌 수 있고, ' + (window.GUEST ? '이번 주 내 기록에는 키운 힘 없이 한 판만 올라가요.' : '가족 순위는 키운 힘 없이 한 판으로 겨뤄요.')}</p>
         <ul class="powers">${Object.entries(POWER).map(row).join('')}</ul></div>`);
     ov.scrollTop = top;
     if (focus) ov.querySelector(`[data-buy="${focus}"]`)?.focus({ preventScroll: true });

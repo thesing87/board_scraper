@@ -47,7 +47,7 @@ const flush = () => sending = sending.catch(() => { /* 앞의 것은 앞에서 �
 async function connect() {
     seenAt = performance.now();
     try { learn(await call()); await flush(); } catch (e) {
-        if (e.status === 401) { location.reload(); return; }                  // 로그인이 풀림: 서버가 로그인 창으로 보냄
+        if (e.status === 401 && !window.GUEST) { location.reload(); return; }                  // 로그인이 풀림: 서버가 로그인 창으로 보냄
         online = false;
     }
     if (mode !== 'play') { port(); aboard(); if (['shop', 'subs', 'book', 'rank'].includes(page)) turn(page); }
@@ -142,7 +142,7 @@ function end(safe) {
     const full = !had && all.every(k => found[k]) ? S.page : 0, legends = me.legends.map((v, i) => v || legend && i === sea.index), before = me.seas; let open = 1; while (open < SEAS.length && legends[open - 1]) open++;
     done = { sea: sea.index, items, lost, safe, pay, fresh, page: full, first: legend && !me.legends[sea.index], opened: open > before ? open - 1 : null, record: me.best && pay > me.best.pay, deep: result.depth };
     me = { ...me, coins: me.coins + pay + full, found, legends, seas: open, dives: me.dives + 1, deepest: max(me.deepest, result.depth), best: pay > (me.best?.pay || 0) ? { pay, sea: S.name } : me.best }; store.set('me', me);
-    queue(run.id, result); flush().then(() => { if (page === 'shop') turn(page); port(); }).catch(e => { if (e.status === 401) location.reload(); online = false; });
+    queue(run.id, result); flush().then(() => { if (page === 'shop') turn(page); port(); }).catch(e => { if (e.status === 401 && !window.GUEST) location.reload(); online = false; });
     const f = frames.filter(x => x > 0); if (f.length > 200) { fps = round(1000 / (f.reduce((a, b) => a + b, 0) / f.length)); store.set('fps', fps); }
     if (done.opened !== null) here = done.opened; store.set('here', here);
     run = null; sound.home(); if (legend) sound.grand(); else sound.done(safe);
@@ -404,7 +404,7 @@ const PAGES = {
     },
     rank: () => {
         const w = me.week;
-        return `${head('이번 주 가족 순위')}<p class="small">한 번 잠수로 번 값이에요. 월요일마다 새로 시작해요.</p>${w.rows.length ? `<ol class="board">${w.rows.map((r, i) => `<li class="${r.me ? 'me' : ''}"><b class="num">${i + 1}</b><div>${esc(r.name)}<span>${r.sea} ${num(r.depth)}m, ${SUBS[r.sub]?.name || ''}</span></div><b class="num">${num(r.pay)}</b></li>`).join('')}</ol>` : `<p>${online ? '이번 주에는 아직 잠수한 사람이 없어요. 첫 기록을 남겨 보세요.' : '연결되면 순위가 보여요.'}</p>`}${w.last ? `<p class="small">지난주 1등은 ${esc(w.last.name)}, ${num(w.last.pay)}이에요.</p>` : ''}${me.best ? `<p class="small">내 최고 기록은 ${me.best.sea}에서 번 ${num(me.best.pay)}이에요.</p>` : ''}${foot}`;
+        return `${head(window.GUEST ? '이번 주 내 기록' : '이번 주 가족 순위')}<p class="small">한 번 잠수로 번 값이에요. 월요일마다 새로 시작해요.</p>${w.rows.length ? `<ol class="board">${w.rows.map((r, i) => `<li class="${r.me ? 'me' : ''}"><b class="num">${i + 1}</b><div>${esc(r.name)}<span>${r.sea} ${num(r.depth)}m, ${SUBS[r.sub]?.name || ''}</span></div><b class="num">${num(r.pay)}</b></li>`).join('')}</ol>` : `<p>${online ? `이번 주에는 아직 잠수한 ${window.GUEST ? '적이' : '사람이'} 없어요. 첫 기록을 남겨 보세요.` : '연결되면 순위가 보여요.'}</p>`}${w.last && !window.GUEST ? `<p class="small">지난주 1등은 ${esc(w.last.name)}, ${num(w.last.pay)}이에요.</p>` : ''}${me.best ? `<p class="small">내 최고 기록은 ${me.best.sea}에서 번 ${num(me.best.pay)}이에요.</p>` : ''}${foot}`;
     },
 };
 const josa = w => (w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? '이' : '가';
