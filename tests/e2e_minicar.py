@@ -1,4 +1,4 @@
-"""게임 '거실 그랑프리'(/games/minicar/) 화면: 게임 목록에서 열기 → 손가락으로 돌고 드리프트 → 멈춤 → 세 바퀴를 끝내 메달과 동전 → 다음 길 → 차고·순위 → 가족의 유령 차 → 연결이 끊겼을 때
+"""게임 '거실 그랑프리'(/games/minicar/) 화면: 게임 목록에서 열기 → 발판(가속·브레이크·후진)과 손가락으로 돌기, 드리프트 → 멈춤 → 세 바퀴를 끝내 메달과 동전 → 다음 길 → 차고·순위 → 가족의 유령 차 → 연결이 끊겼을 때
 → 앱의 뒤로가기·탭 옮기기 → 길 네 곳이 모두 그려지는지 → 화면 크기마다 넘치거나 가려지지 않음 → PC 자판 → 한 장면을 그리는 시간. 난이도는 sim_minicar.py, 서버 저장은 test_games_minicar.py
 나눠서 동시에 돌리려면 python tests/e2e_minicar.py play, look, speed (speed는 혼자 돌려야 제대로 잼)"""
 import os, sys
@@ -80,7 +80,7 @@ state = lambda: minicar.state(me)
 raced = lambda ms, track=0, **k: {'track': track, 'ms': ms, 'lap': ms // 3, 'car': 'red', 'tape': [0, 0, 0, 0] * 20, **k}
 # 저절로 몰아서 끝까지 (화면을 그리지 않고 셈만). arguments[0]은 가장 많이 셈할 초
 DRIVE = """for (let k = 0; k < arguments[0] * 60 && !minicar.S.over; k++) { const S = minicar.S, c = minicar.car, K = minicar.keys, p = S.T.way[(c.idx + Math.round(13 + c.v * 7)) % 640]; let e = c.h - Math.atan2(p.x - c.x, p.z - c.z);
-    e -= 2 * Math.PI * Math.round(e / 2 / Math.PI); delete K.ArrowLeft; delete K.ArrowRight; if (e > .07) K.ArrowRight = 1; else if (e < -.07) K.ArrowLeft = 1; minicar.step(1 / 60); } delete minicar.keys.ArrowLeft; delete minicar.keys.ArrowRight; return minicar.S.laps.length"""
+    e -= 2 * Math.PI * Math.round(e / 2 / Math.PI); delete K.ArrowLeft; delete K.ArrowRight; if (e > .07) K.ArrowRight = 1; else if (e < -.07) K.ArrowLeft = 1; K.ArrowUp = 1; minicar.step(1 / 60); } delete minicar.keys.ArrowUp; delete minicar.keys.ArrowLeft; delete minicar.keys.ArrowRight; return minicar.S.laps.length"""
 
 
 def rich(coins, medals=0):
@@ -107,15 +107,24 @@ def play():
     tap('[data-track="1"]'); assert js("return document.getElementById('go').disabled") and '거실에서 메달' in text('#tracks'); wait('minicar.S.T.index === 1', 20)      # 닫힌 길도 구경은 할 수 있음
     tap('[data-track="0"]'); wait('minicar.S.T.index === 0', 20); step('목록에서 열기')
 
-    # 2) 손가락으로 돌기와 드리프트. 처음 온 사람에게는 하는 법이 나옴. 가족의 유령 차도 함께
+    # 2) 발판, 손가락으로 돌기와 드리프트. 처음 온 사람에게는 하는 법이 나옴. 가족의 유령 차도 함께
     go(); assert js("return document.documentElement.classList.contains('playing') && getComputedStyle(document.getElementById('site-top')).display === 'none'")
     assert js('return minicar.S.ghosts.map(g => g.name)') == ['금메달 유령', '은메달 유령', '동메달 유령', 'mama1']
-    wait("document.getElementById('say').textContent.includes('끌면')"); a = js('return minicar.car.h')
-    touch('touchStart', [120, 560]); touch('touchMove', [150, 560]); touch('touchMove', [185, 560]); time.sleep(.35)
-    assert js("return document.getElementById('stick').classList.contains('on')") and js('return minicar.car.steer') > .5 and js('return minicar.car.h') < a - .15      # 오른쪽
-    p = js("const r = document.getElementById('drift').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]")
-    touch('touchStart', [185, 560], p); wait('minicar.car.drift === 1', 3); touch('touchEnd'); wait('minicar.car.drift === 0', 3)
-    assert not js("return document.getElementById('stick').classList.contains('on')"); step('손가락으로 돌고 드리프트')
+    wait("document.getElementById('say').textContent.includes('오른손으로 가속')"); time.sleep(.3); assert js('return minicar.car.v') == 0 and text('#brake') == '후진'      # 밟기 전에는 서 있음
+    gas, brake, drift = (js("const r = document.getElementById(arguments[0]).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]", k) for k in ('gas', 'brake', 'drift'))
+    touch('touchStart', gas); wait('minicar.car.v > 1.3', 5); assert text('#brake') == '브레이크'; a = js('return minicar.car.h')
+    touch('touchStart', gas, [60, 560]); touch('touchMove', gas, [90, 560]); touch('touchMove', gas, [130, 560]); wait('minicar.car.steer > .5', 3)
+    assert js("return document.getElementById('stick').classList.contains('on')") and js('return minicar.pedal.gas'); wait(f'minicar.car.h < {a} - .15', 3)      # 가속하면서 오른쪽
+    touch('touchMove', drift, [130, 560]); wait('minicar.car.drift === 1', 3)                # 손가락을 떼지 않고 드리프트로 미끄러짐
+    touch('touchMove', brake, [130, 560]); wait('minicar.car.drift === 0 && minicar.car.v === 0', 5); wait('minicar.car.back > .1', 3); touch('touchEnd')      # 멈춘 뒤 계속 밟으면 후진
+    wait('minicar.car.back === 0 && minicar.car.v === 0', 3); assert not js("return document.getElementById('stick').classList.contains('on')"); step('발판·돌기·드리프트·후진')
+
+    # 2-1) 후진은 곧게 뒤로 가고 바퀴 수를 세지 않으며, 서 있거나 후진하는 동안에는 길 위로 옮기지 않음. 가속을 밟은 채 막혀 있을 때만 옮김
+    js("minicar.play(); minicar.grid([]); minicar.go()")
+    assert js("const c = minicar.car, x = c.x, z = c.z, p = c.prog; minicar.keys.ArrowDown = 1; for (let k = 0; k < 60; k++) minicar.step(1 / 60); const q = [(c.x - x) * Math.sin(c.h) + (c.z - z) * Math.cos(c.h), c.prog - p, c.safe, minicar.S.laps.length]; delete minicar.keys.ArrowDown; return q[0] < -.3 && q[1] < 0 && !q[2] && !q[3]")
+    assert js("const c = minicar.car; for (let k = 0; k < 300; k++) minicar.step(1 / 60); return c.safe === 0 && c.v === 0")
+    assert js("const c = minicar.car; minicar.keys.ArrowUp = 1; const x = c.x, z = c.z; for (let k = 0; k < 260 && !c.safe; k++) { Object.assign(c, { x, z }); minicar.step(1 / 60); } delete minicar.keys.ArrowUp; return c.safe > 0")
+    step('후진과 길 위로 옮기기')
 
     # 3) 멈춤과 이어 하기, 끝까지 달려 메달
     tap('[data-do=pause]'); assert text('#page h2') == '잠깐 멈췄어요'; t = js('return minicar.S.clock'); time.sleep(.4); assert js('return minicar.S.clock') == t
@@ -137,7 +146,7 @@ def play():
 
     # 5) 내 최고 기록도 유령 차로. 오래 벗어나 있으면 길 위로 옮김
     js("return minicar.look(0)"); wait('minicar.S.T.index === 0', 20); go(); assert '내 최고 기록' in js('return minicar.S.ghosts.map(g => g.name)')
-    js("Object.assign(minicar.car, { x: 0, z: 0, v: 0, vx: 0, vz: 0 }); for (let k = 0; k < 150 && minicar.car.safe === 0; k++) { Object.assign(minicar.car, { x: -4.3, z: 2.0 }); minicar.step(1 / 60); } minicar.step(1 / 60)")
+    js("Object.assign(minicar.car, { x: 0, z: 0, v: 0, vx: 0, vz: 0 }); for (let k = 0; k < 150 && minicar.car.safe === 0; k++) { minicar.keys.ArrowUp = 1; Object.assign(minicar.car, { x: -4.3, z: 2.0 }); minicar.step(1 / 60); } delete minicar.keys.ArrowUp; minicar.step(1 / 60)")
     assert js('return minicar.car.safe > 0 && minicar.car.off < .3'); tap('[data-do=pause]'); tap('.stay [data-do=title]'); step('내 유령과 길 위로 옮기기')
 
     # 6) 연결이 끊긴 채 끝난 판은 남겨 두었다가 보냄
@@ -168,7 +177,7 @@ for (const e of document.querySelectorAll(`${pane} :is(button, h1, h2, p, b, spa
     if (pane !== '#page' && (r.top < -1 || r.bottom > H + 1)) bad.push('위아래로 나감 ' + what);
     if (e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline') bad.push('글자가 넘침 ' + what);
 }
-const parts = pane === '#hud' ? ['.tl', '.tr', '#speed', '#drift'] : pane === '#title' ? ['.name', '.side', '.desk'] : [];
+const parts = pane === '#hud' ? ['.tl', '.tr', '#speed', '#pads'] : pane === '#title' ? ['.name', '.side', '.desk'] : [];
 parts.forEach((a, i) => parts.slice(i + 1).forEach(b => { const p = document.querySelector(pane + ' ' + a).getBoundingClientRect(), q = document.querySelector(pane + ' ' + b).getBoundingClientRect(); if (p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1) bad.push(a + '와 ' + b + '가 겹침'); }));
 for (const b of document.querySelectorAll(`${pane} button`)) { if (!seen(b)) continue; const r = b.getBoundingClientRect(); if (r.height < 40 || r.width < 40) bad.push('단추가 작음 ' + b.textContent.slice(0, 12) + Math.round(r.width) + '×' + Math.round(r.height)); }
 return bad;
@@ -200,8 +209,8 @@ def speed():
     rich(0, medals=3)
     # PC 자판
     screen(1280, 800, False); load('/games/minicar/'); js("minicar.race()"); wait("minicar.S.mode === 'play' && minicar.S.clock > minicar.S.start + .4"); a = js('return minicar.car.h')
-    ActionChains(d).key_down(Keys.ARROW_LEFT).key_down(' ').pause(.4).perform(); assert js('return minicar.car.h') > a + .1 and js("return document.getElementById('drift').offsetWidth >= 0")
-    ActionChains(d).key_up(Keys.ARROW_LEFT).key_up(' ').send_keys(Keys.ESCAPE).perform(); assert js('return minicar.S.page') == 'pause'; ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert js('return minicar.S.mode') == 'play'
+    ActionChains(d).key_down(Keys.ARROW_UP).pause(.6).key_down(Keys.ARROW_LEFT).key_down(' ').pause(.4).perform(); assert js('return minicar.car.h') > a + .1 and js("return document.getElementById('drift').offsetWidth >= 0")
+    assert js('return minicar.car.v') > .5; ActionChains(d).key_up(Keys.ARROW_UP).key_up(Keys.ARROW_LEFT).key_up(' ').send_keys(Keys.ESCAPE).perform(); assert js('return minicar.S.page') == 'pause'; ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert js('return minicar.S.mode') == 'play'
     step('PC 자판')
 
     # 한 장면을 그리는 시간: 휴대폰 크기에서 처리 속도를 4배 늦춰, 길 네 곳
