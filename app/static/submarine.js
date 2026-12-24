@@ -15,7 +15,7 @@ const store = {
     get(k, d = null) { try { return JSON.parse(localStorage.getItem('submarine-' + k)) ?? d; } catch (e) { return d; } },
     set(k, v) { try { if (v === null) localStorage.removeItem('submarine-' + k); else localStorage.setItem('submarine-' + k, JSON.stringify(v)); } catch (e) { /* 저장이 막힌 곳에서는 그냥 넘어감 */ } },
 };
-const opt = { music: true, fx: true, help: true, ...store.get('opt', {}) };      // help: 건지기 도움
+const opt = { music: true, fx: true, help: true, drive: 'drag', ...store.get('opt', {}) };      // help: 건지기 도움, drive: 조종 방식 (drag 끌어서 몰기, keys 방향키로 몰기)
 
 /* ───────── 계정 ───────── */
 const API = '/api/games/submarine';
@@ -98,11 +98,17 @@ async function dive() {
     Object.assign(sub, { yaw: 0, pitch: -.1, roll: 0, go: 0, turn: 0 }); sub.p.set(0, here ? -8 : -4.2, -3); sub.v.set(0, 0, 0); camP.set(0, sub.p.y + 2.5, 6); camL.set(0, sub.p.y, -9);
     air = stat('air'); bag = []; aimed = null; hold = 0; left = false; ping = pingAt = 9; shake = 0; frames = []; deepest = 0; sinceHit = 9; hot = 0; told = {};
     show('play'); sound.dive(); if (here === 2) sound.fire();
-    if (!me.dives || !store.get('hands')) {
-        store.set('hands', 1); say(finger ? '왼손으로 끌어 앞으로 가고 돌아요' : '화살표 키로 앞뒤로 가고 돌아요', 5); later(6, finger ? '오른손 단추로 떠오르고 가라앉아요' : 'E로 떠오르고 Q로 가라앉아요', 4);
-        later(11, `${finger ? '음파 단추를' : '스페이스를'} 누르면 보물 자리가 보여요`, 4); if (!me.dives) later(16, '물고기와 보물에 다가가면 저절로 건져요', 4);
-    }
+    if (teach(!me.dives)) { if (!me.dives) later(16, '물고기와 보물에 다가가면 저절로 건져요', 4); }
+    else if (opt.drive === 'drag' && !store.get('drive-told')) { store.set('drive-told', 1); say('방향키로도 몰 수 있어요. 잠깐 멈추면 바꿀 수 있어요', 5); }
     else say(limitOf() < 66 ? `${num(stat('hull'))}m까지 내려갈 수 있어요` : `${SEAS[here].name}로 내려가요`, 3);
+}
+/* 조종 방식마다 처음 몰 때 한 번 알려 줌 */
+function teach(again) {
+    const two = opt.drive === 'keys', k = two ? 'hands-keys' : 'hands'; if (store.get(k) && !again) return false;
+    store.set(k, 1); hints = [];
+    if (two) { say(finger ? '오른손 단추로 앞뒤로 가요' : 'W로 앞으로, S로 뒤로 가요', 5); later(6, finger ? '왼손 방향키로 돌고, 떠오르고 가라앉아요' : '화살표 키로 돌고, 떠오르고 가라앉아요', 4); }
+    else { say(finger ? '왼손으로 끌어 앞으로 가고 돌아요' : '화살표 키로 앞뒤로 가고 돌아요', 5); later(6, finger ? '오른손 단추로 떠오르고 가라앉아요' : 'E로 떠오르고 Q로 가라앉아요', 4); }
+    later(11, `${finger ? '음파 단추를' : '스페이스를'} 누르면 보물 자리가 보여요`, 4); return true;
 }
 const limitOf = () => stat('hull') - SEAS[sea.index].base;                    // 바다 안에서 버티는 깊이
 let hints = []; const later = (sec, s, long) => hints.push({ at: clock + sec, s, long });
@@ -144,10 +150,11 @@ function end(safe) {
 let done = null, frames = [];
 
 /* ───────── 손가락 · 마우스 · 자판 ─────────
-   왼손: 화면 아무 데나 끌어 앞·뒤·돌기, 오른손: 떠오르기·가라앉기·음파 단추 (자판은 화살표나 WASD, E·Q, 스페이스) */
-let touch = null; const keys = {}, pad = { up: false, down: false };
+   끌어서 몰기(drag): 왼손으로 화면 아무 데나 끌어 앞·뒤·돌기, 오른손은 떠오르기·가라앉기·음파 단추 (자판은 화살표나 WASD, E·Q, 스페이스)
+   방향키로 몰기(keys): 왼손 십자로 떠오르기·가라앉기·돌기, 오른손은 앞으로·뒤로·음파 단추 (자판은 화살표, W·S, 스페이스) */
+let touch = null; const keys = {}, pad = { up: false, down: false, left: false, right: false, fore: false, aft: false };
 cv.addEventListener('pointerdown', e => {
-    if (mode !== 'play' || touch) return;
+    if (mode !== 'play' || touch || opt.drive === 'keys') return;
     touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, y: 0 };
     try { cv.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ }
     stick();
@@ -159,17 +166,25 @@ cv.addEventListener('pointermove', e => {
     touch.x = x / R; touch.y = y / R; stick();
 });
 for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { if (touch && e.pointerId === touch.id) { touch = null; stick(); } });
-/* 오른손 단추: 가장 가까운 단추를 누른 것으로 침. 떠오르기와 가라앉기는 손가락을 떼지 않고 미끄러져 바꿔도 됨. 음파는 누르는 순간 한 번 */
-const pads = $('pads'), held = new Map(); pads.classList.toggle('keyed', !finger);      // keyed: 단추에 자판 이름도 적음
-function press() { const on = new Set(held.values()); pad.up = on.has('up'); pad.down = on.has('down'); for (const b of pads.children) b.classList.toggle('on', on.has(b.id)); }
+/* 오른손 단추: 가장 가까운 단추를 누른 것으로 침. 위아래 두 단추는 손가락을 떼지 않고 미끄러져 바꿔도 됨. 음파는 누르는 순간 한 번 */
+const pads = $('pads'), cross = $('cross'), arms = cross.querySelectorAll('.arm'), held = new Map(), shown = () => [...pads.children].filter(b => b.offsetWidth); pads.classList.toggle('keyed', !finger);      // keyed: 단추에 자판 이름도 적음
+function press() { const on = new Set([...held.values()].flatMap(k => k.split(' '))); for (const k in pad) pad[k] = on.has(k); for (const b of pads.children) b.classList.toggle('on', on.has(b.id)); for (const a of arms) a.classList.toggle('on', on.has(a.dataset.k)); }
 function onPad(e, from) {
     let far = 1e9, k = ''; for (const b of from) { const r = b.getBoundingClientRect(), d = hypot(max(0, abs(e.clientX - r.x - r.width / 2) - r.width / 2), max(0, abs(e.clientY - r.y - r.height / 2) - r.height / 2)); if (d < far) { far = d; k = b.id; } }
     if (held.get(e.pointerId) !== k) { held.set(e.pointerId, k); press(); if (k === 'sonar') sonar(); }
 }
-pads.addEventListener('pointerdown', e => { e.preventDefault(); if (mode !== 'play') return; try { pads.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ } onPad(e, pads.children); });
-pads.addEventListener('pointermove', e => { if (held.has(e.pointerId) && held.get(e.pointerId) !== 'sonar') onPad(e, [$('up'), $('down')]); });
-for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pads.addEventListener(t, e => { if (held.delete(e.pointerId)) press(); });
-for (const el of [cv, pads]) { el.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); el.addEventListener('contextmenu', e => e.preventDefault()); }      // 휙 뗀 뒤 다음 단추가 안 눌리는 일을 막음
+pads.addEventListener('pointerdown', e => { e.preventDefault(); if (mode !== 'play') return; try { pads.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ } onPad(e, shown()); });
+pads.addEventListener('pointermove', e => { if (held.has(e.pointerId) && held.get(e.pointerId) !== 'sonar') onPad(e, shown().filter(b => b.id !== 'sonar')); });
+/* 왼손 십자: 가운데에서 본 방향으로 침. 모서리 쪽은 두 방향이 함께 눌리고, 누른 채 미끄러져 바꿔도 됨 */
+function onCross(e) {
+    const r = cross.getBoundingClientRect(), x = e.clientX - r.x - r.width / 2, y = e.clientY - r.y - r.height / 2, far = hypot(x, y), edge = far * .42;
+    const k = far < r.width * .07 ? '' : [y < -edge && 'up', y > edge && 'down', x < -edge && 'left', x > edge && 'right'].filter(Boolean).join(' ');
+    if (held.get(e.pointerId) !== k) { held.set(e.pointerId, k); press(); }
+}
+cross.addEventListener('pointerdown', e => { e.preventDefault(); if (mode !== 'play') return; try { cross.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ } onCross(e); });
+cross.addEventListener('pointermove', e => { if (held.has(e.pointerId)) onCross(e); });
+for (const el of [pads, cross]) for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, e => { if (held.delete(e.pointerId)) press(); });
+for (const el of [cv, pads, cross]) { el.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); el.addEventListener('contextmenu', e => e.preventDefault()); }      // 휙 뗀 뒤 다음 단추가 안 눌리는 일을 막음
 /* 멈춤: 다른 손가락이 화면을 누르고 있으면 click이 오지 않아 손을 떼는 순간을 씀 */
 { const b = document.querySelector('#hud [data-do=pause]'); b.addEventListener('pointerup', e => { const r = b.getBoundingClientRect(); if ((held.size || touch) && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) pause(); }); }
 function stick() {
@@ -200,9 +215,10 @@ function ahead() {
     return best;
 }
 function steer(dt, t) {
-    const key = (a, b) => keys[a] || keys[b] ? 1 : 0, kx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA'), ky = key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW'), hand = kx || ky || !touch ? { x: kx, y: ky } : touch;
+    const two = opt.drive === 'keys', key = (a, b) => keys[a] || keys[b] ? 1 : 0, kx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA'), ky = two ? key('KeyS') - key('KeyW') : key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW');
+    const hand = two ? { x: kx || pad.right - pad.left, y: ky || pad.aft - pad.fore } : kx || ky || !touch ? { x: kx, y: ky } : touch;
     const curve = (v, k) => Math.sign(v) * Math.pow(max(0, abs(v) - .1) / .9, k), ease = k => 1 - exp(-dt * k);      // 가운데 가까이는 비워 두어, 앞으로 밀 때 옆으로 새지 않게
-    const x = curve(hand.x, 1.35), go = -curve(hand.y, 1.1), rise = max(pad.up ? 1 : 0, key('KeyE')) - max(pad.down ? 1 : 0, key('KeyQ')), top = stat('engine');
+    const x = curve(hand.x, 1.35), go = -curve(hand.y, 1.1), rise = max(pad.up ? 1 : 0, key('KeyE', two && 'ArrowUp')) - max(pad.down ? 1 : 0, key('KeyQ', two && 'ArrowDown')), top = stat('engine');
     let slow = 1, pull = 0, lift = 0; const o = go > 0 || rise ? ahead() : null;      // 도움: 가까울수록 늦추고, 앞으로 가는 동안 그쪽으로 조금 돌리고 높이를 맞춤
     if (o) { rel.copy(o.p).sub(sub.p); const f = clamp(go * 2, 0, 1); slow = min(1, max(4.2, rel.length() * .9 - .3) / top); pull = clamp(wrap(Math.atan2(-rel.x, -rel.z) - sub.yaw), -.6, .6) * 1.3 * f * (1 - abs(x) * .7); lift = rise ? 0 : clamp(rel.y * 1.2, -3.5, 3.5) * f; }
     sub.turn = lerp(sub.turn, -x * 1.75 + pull, ease(6)); sub.yaw += sub.turn * dt; sub.pitch = lerp(sub.pitch, rise * .42 + lift * .08, ease(3.6)); sub.roll = lerp(sub.roll, sub.turn * .26, ease(4)); sub.go = lerp(sub.go, (go > 0 ? go : go * BACK) * slow, ease(go ? 3 : 3.6));
@@ -355,9 +371,19 @@ const head = (t, right = '') => `<div class="head"><h2>${t}</h2>${right}</div>`,
 const foot = '<div class="row stay"><button type="button" class="go" data-do="dive">잠수하기</button><button type="button" class="line" data-do="port">기지로</button></div>';
 const cm = (k, size) => { const [a, b] = KINDS[k].cm; return `${round(lerp(a, b, size / 100))}cm`; };
 const toggles = () => `<div class="row"><button type="button" class="line" data-do="music" aria-pressed="${opt.music}">음악 ${opt.music ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="fx" aria-pressed="${opt.fx}">효과음 ${opt.fx ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="help" aria-pressed="${opt.help}">건지기 도움 ${opt.help ? '켜짐' : '꺼짐'}</button></div>`;
+/* 조종 방식 고르기: 작은 그림은 왼손과 오른손이 쓰는 것 */
+const spot = '<circle cx="117" cy="23" r="13"/><circle cx="117" cy="53" r="13"/>', line = 'fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"';
+const DRIVES = [
+    ['drag', '끌어서 몰기', finger ? '왼손은 끌기<br>오른손은 위아래' : '화살표로 앞뒤와 돌기<br>E·Q로 위아래', `<circle class="rim" cx="38" cy="38" r="21" stroke-width="2"/><circle class="lit" cx="44" cy="29" r="9"/>${spot}<path ${line} d="M111 26l6-6 6 6M111 50l6 6 6-6"/>`],
+    ['keys', '방향키로 몰기', finger ? '왼손은 방향키<br>오른손은 앞뒤' : '화살표로 위아래와 돌기<br>W·S로 앞뒤', `<path d="M33 11h10a4 4 0 0 1 4 4v14h14a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H47v14a4 4 0 0 1-4 4H33a4 4 0 0 1-4-4V47H15a4 4 0 0 1-4-4V33a4 4 0 0 1 4-4h14V15a4 4 0 0 1 4-4z"/><path ${line} d="M34 21l4-4 4 4M34 55l4 4 4-4M21 34l-4 4 4 4M55 34l4 4-4 4"/>${spot}<text class="lit" x="117" y="27.300">앞</text><text class="lit" x="117" y="57.300">뒤</text>`],
+];
+const drives = () => `<div class="drive"><h3>조종 방식</h3>${DRIVES.map(([k, name, about, art]) => `<button type="button" data-drive-to="${k}" aria-pressed="${opt.drive === k}"><svg viewBox="0 0 150 76" aria-hidden="true">${art}</svg><span><b>${name}</b><small>${about}</small></span></button>`).join('')}</div>`;
+const how = () => opt.drive === 'keys'
+    ? `<li><b>앞뒤로 가기</b> ${finger ? '오른손으로 앞으로·뒤로 단추를 눌러요.' : 'W로 앞으로, S로 뒤로 가요.'} 떼면 멈춰요.</li><li><b>돌고 떠오르고 가라앉기</b> ${finger ? '왼손으로 방향키를 눌러요.' : '화살표 키를 눌러요.'} 왼쪽과 오른쪽은 돌기, 위는 떠오르기, 아래는 가라앉기예요.${finger ? ' 모서리를 누르면 두 방향이 함께 눌려요.' : ''}</li>`
+    : `<li><b>앞뒤로 가고 돌기</b> ${finger ? '왼손으로 화면을 끌어요. 위는 앞으로, 아래는 뒤로, 옆은 돌기예요. 조금만 끌면 천천히 가고, 떼면 멈춰요.' : '화살표 키나 WASD를 눌러요. 마우스로 화면을 끌어도 돼요.'}</li><li><b>떠오르고 가라앉기</b> ${finger ? '오른손으로 위아래 화살표 단추를 눌러요.' : 'E로 떠오르고 Q로 가라앉아요.'}</li>`;
 const PAGES = {
-    pause: () => `${head('잠깐 멈췄어요')}<p>지금 올라가면 짐의 반을 바다에 두고 구조돼요.</p>${toggles()}<div class="row stay"><button type="button" class="go" data-do="resume">이어서</button><button type="button" class="line" data-do="giveup">그만하고 올라가기</button></div>`,
-    set: () => `${head('소리와 조작')}${toggles()}<ul class="how"><li><b>앞뒤로 가고 돌기</b> ${finger ? '왼손으로 화면을 끌어요. 위는 앞으로, 아래는 뒤로, 옆은 돌기예요. 조금만 끌면 천천히 가고, 떼면 멈춰요.' : '화살표 키나 WASD를 눌러요. 마우스로 화면을 끌어도 돼요.'}</li><li><b>떠오르고 가라앉기</b> ${finger ? '오른손으로 위아래 화살표 단추를 눌러요.' : 'E로 떠오르고 Q로 가라앉아요.'}</li><li><b>음파</b> ${finger ? '음파 단추를 눌러요.' : '스페이스를 눌러요.'} 보물 자리가 보이고, 사나운 생물이 달아나요.</li><li><b>건지기</b> 물고기와 보물에 가까이 가면 저절로 건져요. 건지기 도움을 켜면 가까이에서 저절로 느려지고 그쪽으로 조금 돌아요. 짐칸이 가득 차면 더 값진 것과 바꿔 담아요.</li><li><b>돌아오기</b> 산소가 떨어지기 전에 노란 빛기둥으로 올라와요. 늦으면 짐의 반을 잃어요.</li></ul>${fps ? `<p class="small">지난 잠수에서 이 기기는 1초에 평균 ${fps}장을 그렸어요.</p>` : ''}<div class="row stay"><button type="button" class="go" data-do="port">기지로</button></div>`,
+    pause: () => `${head('잠깐 멈췄어요')}<p>지금 올라가면 짐의 반을 바다에 두고 구조돼요.</p>${drives()}${toggles()}<div class="row stay"><button type="button" class="go" data-do="resume">이어서</button><button type="button" class="line" data-do="giveup">그만하고 올라가기</button></div>`,
+    set: () => `${head('소리와 조작')}${drives()}${toggles()}<ul class="how">${how()}<li><b>음파</b> ${finger ? '음파 단추를 눌러요.' : '스페이스를 눌러요.'} 보물 자리가 보이고, 사나운 생물이 달아나요.</li><li><b>건지기</b> 물고기와 보물에 가까이 가면 저절로 건져요. 건지기 도움을 켜면 가까이에서 저절로 느려지고 그쪽으로 조금 돌아요. 짐칸이 가득 차면 더 값진 것과 바꿔 담아요.</li><li><b>돌아오기</b> 산소가 떨어지기 전에 노란 빛기둥으로 올라와요. 늦으면 짐의 반을 잃어요.</li></ul>${fps ? `<p class="small">지난 잠수에서 이 기기는 1초에 평균 ${fps}장을 그렸어요.</p>` : ''}<div class="row stay"><button type="button" class="go" data-do="port">기지로</button></div>`,
     done: () => {
         const d = done, S = SEAS[d.sea], count = {}; for (const [k, size] of d.items) { const c = count[k] ||= { n: 0, top: 0 }; c.n++; c.top = max(c.top, size); }
         const news = [d.opened !== null && `${SEAS[d.opened].name}${josa(SEAS[d.opened].name)} 열렸어요! ${me.levels.hull < SEAS[d.opened].hull ? '선체를 키우면 들어갈 수 있어요' : ''}`, d.first && d.sea === 3 && '전설의 보물 넷을 모두 건졌어요! 노틸러스호를 살 수 있어요', d.page && `${S.name} 도감을 다 채워 ${num(d.page)}을 더 받았어요`, d.record && `한 번 잠수로 번 값이 가장 커요`].filter(Boolean);
@@ -389,16 +415,18 @@ const josa = w => (w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? '이' : '가';
 
 /* ───────── 단추 ───────── */
 const DO = {
-    dive, pause, port: toPort, resume() { if (run) show('play'); }, giveup() { if (run) end(false); }, set() { open_('set'); },
+    dive, pause, port: toPort, resume() { if (run) { show('play'); teach(); } }, giveup() { if (run) end(false); }, set() { open_('set'); },
     retry() { wear(here < me.seas ? here : 0); },
     music() { opt.music = !opt.music; hear(); }, fx() { opt.fx = !opt.fx; hear(); }, help() { opt.help = !opt.help; hear(); },
 };
+function drive(k) { opt.drive = k; stage.dataset.drive = k; }
 function hear() { store.set('opt', opt); sound.set(opt.music, opt.fx); turn(page); }
 stage.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     const d = b.dataset; sound.wake();
     if (d.do) DO[d.do]();
     else if (d.open) { if (d.open === 'book') tab = here; open_(d.open); if (d.open === 'rank') connect(); }
+    else if (d.driveTo) { drive(d.driveTo); store.set('drive-told', 1); hear(); }
     else if (d.sea) look(+d.sea);
     else if (d.tab) { tab = +d.tab; turn('book'); }
     else if (d.up) buy({ action: 'upgrade', key: d.up, level: me.levels[d.up] });
@@ -449,7 +477,7 @@ function frame(now) {
     hud(dt);
 }
 
-VIEW.open(cv, stage); sound.set(opt.music, opt.fx); sound.music('port');
+VIEW.open(cv, stage); drive(opt.drive); sound.set(opt.music, opt.fx); sound.music('port');
 here = clamp(store.get('here', 0), 0, me.seas - 1); show('port'); port(); connect();
 wear(here).then(ok => { if (ok) requestAnimationFrame(frame); else { const wait = setInterval(() => { if (sea) { clearInterval(wait); requestAnimationFrame(frame); } }, 400); } });
 /* 시험(tests/)에서 씀 */
