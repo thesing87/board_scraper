@@ -41,7 +41,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 
-VERSION = 8                   # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7, 3D 색 다시 칠하기 8)
+VERSION = 9                   # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7, 3D 색 다시 칠하기 8)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\LocalAI
 SCRIPTS = os.path.join(ROOT, 'scripts')
@@ -99,7 +99,7 @@ TIDY_MEMORY = 4000            # Blender가 쓸 그래픽 메모리 (MB). 모자�
 LIGHT_SIDE = 2048             # 화면에서 돌려 보는 모델의 무늬
 # 부품 나누기 (parts → 고른 뒤 model): 몸은 고른 세밀함으로, 부품은 하나가 그림을 꽉 채우므로 1024로도 충분함
 PART_DETAIL = 1024
-BODY_FACES, PARTS_FACES = 42000, 18000            # 합쳐서 TIDY_FACES. 부품 몫은 부품 수로 나눔
+BODY_FACES, PART_FACES, THIN_FACES = 42000, 20000, 40000      # 몸, 부품 하나, 벽이 얇은 부품 하나 (속이 빈 통으로 나온 것은 성기게 줄이면 안쪽 벽과 바깥 벽이 엇갈려 부서짐)
 PART_PRINT_FACES = 200000     # 부품 하나의 프린트용 STL. 몸은 줄이지 않음 (70만 면쯤)
 SKELETON_TIMEOUT = 4 * 60
 FIND_MEMORY = 9000            # 대화 모델이 그림을 볼 때 비워 둘 그래픽 메모리 (MB). 모자라면 프로세서로 돌아 1분 가까이 걸림
@@ -1069,7 +1069,7 @@ def make_split(job, engines, prompt, detail, pictures, upright, body, chosen, ke
                                {'upright': upright, 'faces': BODY_FACES, 'side': TIDY_SIDES[detail]}, painting('몸', 0))]
         for i, (p, picture) in enumerate(zip(chosen, pictures[1:]), 1):
             painted.append(build_piece(job, engines, blender, picture, said('3D로 만드는', p['name'], i), inside(f'part{i}'), PART_DETAIL,
-                                       {'upright': False, 'faces': PARTS_FACES // len(chosen), 'side': TIDY_SIDES[detail] // 2, 'print_faces': PART_PRINT_FACES}, painting(p['name'], i)))
+                                       {'upright': False, 'faces': PART_FACES, 'thin_faces': THIN_FACES, 'side': TIDY_SIDES[detail] // 2, 'print_faces': PART_PRINT_FACES}, painting(p['name'], i)))
         add_skeleton(job, engines, inside('body'))
         job.note('조립하는 중')
         make_room(job)

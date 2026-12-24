@@ -6,7 +6,7 @@
 바로 세우기: 모델을 감싼 볼록한 겉면에서 아래쪽 35도 안의 가장 넓은 평평한 면을 바닥으로 봄 (내려다본 사진이면 모델이 앞으로 기울어 나옴).
 그런 면이 뚜렷하지 않으면(공, 나는 새) 그대로 둠.
 설정에 paint가 있으면 다듬는 대신, 이미 다듬은 model.blend의 색과 금속·거칠기를 새로 칠한 color.jpg·metal.jpg로 바꿔 model.glb·model.blend·네 방향 그림을 다시 남김.
-설정에 part가 있으면 나눠 만드는 부품 하나: 네 방향 그림 대신 뼈대를 만들 때 쓸 mesh.npz를 남김. print_faces가 있으면 STL도 그만큼으로 줄임. 조립은 assemble.py가 이 파일의 함수를 빌려서 함."""
+설정에 part가 있으면 나눠 만드는 부품 하나: 네 방향 그림 대신 뼈대를 만들 때 쓸 mesh.npz를 남김. print_faces가 있으면 STL도 그만큼으로 줄임. thin_faces가 있으면 벽이 얇은 것은 faces 대신 그만큼 남김. 조립은 assemble.py가 이 파일의 함수를 빌려서 함."""
 import json
 import math
 import os
@@ -22,6 +22,7 @@ FOLDER, OPTIONS = sys.argv[sys.argv.index('--') + 1], json.loads(sys.argv[sys.ar
 STARTED = time.time()
 FLOOR_SHARE = 0.12            # 바닥으로 볼 면이 위에서 본 크기의 이만큼은 되어야 세움
 FLOOR_BEND = 5                # 바닥이 살짝 둥글어도(신발 밑창) 이 각도 안은 한 면으로 봄
+THIN_WALL, THIN_SHARE = 0.01, 0.3      # 겉면의 이만큼이 크기의 1%보다 얇은 벽이면 얇은 것으로 봄 (속이 빈 배낭 0.6, 속이 찬 배낭 0.1)
 FLOOR_CUT = 0.006             # 세운 뒤 바닥을 평평하게 자르는 높이 (키의 비율)
 result = {}
 
@@ -138,6 +139,20 @@ def to_origin(obj):
     obj.location = (-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2])
     bpy.ops.object.transform_apply(location=True)
     return Vector(high - low)
+
+
+def thin_share(obj):
+    """벽이 얇은 겉면의 비율: 겉면의 점 4000개에서 안쪽으로 곧장 갔을 때 크기의 THIN_WALL 안에서 반대쪽 벽에 닿는 것"""
+    co, tri = points(obj.data), triangles(obj.data)
+    corner = co[tri]
+    normal = np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0]).astype(float)
+    area = np.linalg.norm(normal, axis=1)
+    picked = np.random.default_rng(1).choice(len(tri), 4000, p=area / area.sum())
+    size = float(np.ptp(co, axis=0).max())
+    bpy.context.view_layer.update()
+    into = -normal[picked] / area[picked, None]
+    start = corner[picked].mean(1) + into * size * 1e-4
+    return sum(obj.ray_cast(a, b, distance=size * THIN_WALL)[0] for a, b in zip(start.tolist(), into.tolist())) / len(picked)
 
 
 def use_gpu(scene):
@@ -369,6 +384,11 @@ def main():
         stand(high)
     size = to_origin(high)
     high.data.shade_smooth()
+    if OPTIONS.get('thin_faces'):
+        result['thin'] = round(thin_share(high), 2)
+        if result['thin'] > THIN_SHARE:
+            OPTIONS['faces'] = OPTIONS['thin_faces']
+        say(f"thin walls {result['thin']}: {OPTIONS['faces']} faces")
     count, most = len(triangles(high.data)), OPTIONS.get('print_faces')
     if most and count > most:                              # 작은 부품은 프린트용도 줄임 (조립한 STL이 100MB를 넘지 않게)
         high.modifiers.new('print', 'DECIMATE').ratio = most / count

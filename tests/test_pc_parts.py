@@ -180,7 +180,8 @@ slash = {**LAMP, 'name': '등불/작은:것'}
 job, names = run([cut, *old], kind='model', prompt='드워프', detail='fine', parts=[BAG, slash], kept=[SWORD], body=WHO, upright=False)
 assert names == ['light.glb', 'model.glb', 'model.blend', 'model.stl', 'parts.zip', 'source.jpg', 'part0.jpg', 'part1.jpg', 'part2.jpg', 'views.jpg', 'small.jpg'], names
 assert [s[:2] for s in steps] == [('tidy.py', 'body'), ('tidy.py', 'part1'), ('tidy.py', 'part2'), ('skeleton.py', 'body'), ('assemble.py', 'pieces')], steps
-assert (steps[0][2]['upright'], steps[0][2]['faces'], steps[1][2]['upright'], steps[1][2]['faces'], steps[0][2]['part']) == (False, 42000, False, 9000, True)
+assert (steps[0][2]['upright'], steps[0][2]['faces'], steps[1][2]['upright'], steps[1][2]['faces'], steps[0][2]['part']) == (False, 42000, False, agent.PART_FACES, True)
+assert 'thin_faces' not in steps[0][2] and steps[1][2]['thin_faces'] == agent.THIN_FACES > agent.PART_FACES
 assert 'print_faces' not in steps[0][2] and steps[1][2]['print_faces'] == agent.PART_PRINT_FACES
 assert steps[-1][2]['who'] == WHO and [p['folder'] for p in steps[-1][2]['parts']] == ['part1', 'part2'] and steps[-1][2]['parts'][0]['box'] == BAG['box']
 assert [label for label, _ in ran] == ['몸만 따로 그리는 중', '3D로 만드는 중: 몸 (3개 중 1번째)', '3D로 만드는 중: 배낭 (3개 중 2번째)', '3D로 만드는 중: 등불/작은:것 (3개 중 3번째)']
@@ -238,6 +239,19 @@ if blender:
         agent.run_blender(agent.Job({'id': 'real' + name}), Quiet(), blender, agent.TIDY, os.path.join(folder, name), {'part': True, 'upright': False, 'faces': 9000, 'side': 256, 'print_mm': 100})
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(shape, ('body', 'part1', 'part2', 'part3')))
+    # 벽이 얇은지: 상자는 아니고, 두께가 크기의 0.5%인 판은 얇아서 thin_faces를 받음
+    info, body = agent.read_glb(glb)
+    plate = np.frombuffer(body, '<f4', 24 * 6).reshape(-1, 3).copy()
+    plate[:24, 2] *= .02
+    for name, data, thin in (('solid', glb, 0), ('plate', glb.replace(body[:24 * 24], plate.tobytes()), 1)):
+        os.makedirs(os.path.join(folder, name))
+        with open(os.path.join(folder, name, 'raw.glb'), 'wb') as f:
+            f.write(data)
+        agent.run_blender(agent.Job({'id': 'real' + name}), Quiet(), blender, agent.TIDY, os.path.join(folder, name), {'part': True, 'upright': False, 'faces': 9000, 'thin_faces': 18000, 'side': 64, 'print_mm': 100})
+        with open(os.path.join(folder, name, 'result.json')) as f:
+            assert abs(json.load(f)['thin'] - thin) < .1, name
+        with open(os.path.join(folder, name, 'log.txt'), encoding='utf-8', errors='replace') as f:
+            assert f'{18000 if thin else 9000} faces' in f.read(), name
     spots = np.load(os.path.join(folder, 'body', 'mesh.npz'))['vertices']
     tall = spots[:, 2].max()
     # 엉덩이 하나, 다리 둘, 가슴, 머리, 팔 둘(쇄골·위팔·아래팔·손)
