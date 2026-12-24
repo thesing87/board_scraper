@@ -1,7 +1,7 @@
 """게임 '구름섬 날씨지기'(/games/skyisle/) 화면: 게임 목록에서 열기 → 카드를 누르거나 끌어 친구 부르기 → 겹쳐서 진화하고 갈래 고르기 → 하늬 걷기·연·날씨·덩굴 → 무리를 막고 저장
 → 나갔다가 이어서 하기 → 이기면 별과 조각, 다음 판 → 섬 가꾸기 → 지면 결과 → 다른 기기 → 연결이 끊겼을 때 → 앱의 뒤로가기·탭 옮기기
 → 화면 크기마다 넘치거나 가려지지 않음 → PC 마우스와 자판 → 한 장면을 그리는 시간. 규칙과 난이도는 sim_skyisle.py, 서버 저장은 test_games_skyisle.py
-셋으로 나눠 동시에 돌리려면 python tests/e2e_skyisle.py play (앱까지), sizes (앱의 화면 크기), rest (브라우저의 화면 크기부터 끝까지)"""
+넷으로 나눠 동시에 돌리려면 python tests/e2e_skyisle.py play (앱까지), more (함께 갈 친구와 영웅 고르기, 새 두 지역), sizes (앱의 화면 크기), rest (브라우저의 화면 크기부터 끝까지)"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -356,6 +356,92 @@ def play():
     step('앱')
 
 
+def more():
+    """열두 판을 지킨 뒤: 새 친구와 영웅을 만나고, 판마다 다섯을 골라 가고, 번개 바위·얼음길·새 공격이 화면에서 오류 없이 돎"""
+    device(phone=True)
+    as_app()
+    for i in range(11):
+        skyisle.finish(me, f'run-more-{i}', won(i))
+    open_game()
+    assert js("return document.querySelectorAll('#tabs button').length") == 4 and js('return me.open') == 12
+    js("DO.begin()")      # 아직 고를 것이 없으면 바로 시작
+    wait('live && war && war.stage === 11')
+    assert js('return [war.five.length, war.who]') == [5, 'hani']
+    js('war.w = 14; war.secs = 700; war.keep()')
+    tap('#next')
+    wait('war.foes.length')
+    js(WIN)
+    wait("page === 'over' && document.querySelector('#onward [data-play]')")
+    assert '깜빡반디와 영웅 우르가' in text('#word') and '번개 봉우리가 열렸어요' in text('#word') and state()['open'] == 13, text('#word')
+    time.sleep(.4)
+    # ---- 다음 판: 누구와 갈지 먼저 고름
+    tap('#onward [data-play]')
+    wait("page === 'team'")
+    on = lambda: js("return [...document.querySelectorAll('.mate.on')].map(b => b.dataset.mate)")
+    assert len(on()) == 5 and js("return document.querySelectorAll('.mate').length") == 10 and js("return document.querySelectorAll('.mate:not([disabled])').length") == 6 and js("return document.querySelectorAll('.man').length") == 2
+    if 'fly' in on():
+        tap('[data-mate=bolt]')      # 같은 날씨끼리 바뀜
+    tap('[data-mate=fly]')
+    assert 'fly' in on() and 'bolt' not in on() and len(on()) == 5, on()
+    tap('[data-mate=sun]')
+    assert len(on()) == 4 and js("return document.querySelector('[data-do=depart]').disabled")
+    tap('[data-mate=sun]')
+    tap('[data-man=uru]')
+    assert '북' in text('#ov .art')
+    tap('[data-do=depart]')
+    wait('live && war && war.stage === 12')
+    assert js('return war.who') == 'uru' and js('return war.five.includes("fly")') and js('return war.pads.filter(p => p.rod).length') == 2 and '번개 바위' in text('#say')
+    until(lambda: kept() and kept()['data']['who'] == 'uru' and 'fly' in kept()['data']['five'])
+    open_game()      # 이어서 해도 같은 친구와 영웅
+    tap('[data-do=resume]')
+    wait('live && war')
+    assert js('return [war.who, war.five.includes("fly")]') == ['uru', True]
+    step('함께 갈 친구 고르기')
+
+    # ---- 새 친구 다섯의 모든 모습이 새 먹구름단 여섯과 싸움. 우르의 북은 둘레 친구를 신나게
+    js('''home(); saved = null; begin(12)''')
+    wait('live && war')
+    FIGHT = '''const [ks, st, end, foes] = arguments; war.gold = 900; war.pads.forEach(p => { p.mate = null; }); war.pads.slice(0, 10).forEach((p, i) => war.stand(ks[i % ks.length], st, st > 1 ? end : null, p)); war.lone();
+        if (war.phase === 'ready') war.begin(); war.queue = []; war.foes = []; war.hp = war.max = 1e6; foes.forEach((k, i) => war.enter({ k, way: i % war.paths.length }, 120 + i * 45)); for (const f of war.foes) f.hp = f.most = f.most * 4;'''
+    new = ['fly', 'quill', 'glide', 'hare', 'duck']
+    foes = ['beetle', 'bat', 'ball', 'jelly', 'boar', 'mammoth', 'cloud', 'whale', 'turtle']
+    for st, end in ((0, 0), (1, 0), (2, 0), (2, 1)):
+        js(FIGHT, new, st, end, foes)
+        time.sleep(1.6)
+        assert js('return war.foes.some(f => f.hp < f.most) || war.foes.length < 9'), (st, end)
+    for who, check in (('uru', 'war.mates.some(m => m.thrill > 0)'), ('sobok', '!!war.wall'), ('hani', 'war.foes.some(f => f.air > 0)')):
+        js("war.who = arguments[0]; war.H = HEROES[war.who]; const f = arguments[0] === 'uru' ? war.mates[0] : war.foes.find(f => !f.F.fly && !f.F.boss); war.hero.x = war.hero.tx = f.x + 20; war.hero.y = war.hero.ty = f.y; war.hero.skill = 0; war.kite()", who)
+        assert js(f'return {check}'), who
+        time.sleep(.5)
+    step('새 친구와 영웅의 싸움')
+    # ---- 얼음길: 해가 뜨면 녹음. 매머드의 눈보라는 친구를 느리게
+    for i in range(12, 18):
+        skyisle.finish(me, f'run-more-{i}', won(i))
+    open_game()
+    js('''home(); saved = null; begin(18)''')
+    wait('live && war')
+    assert '얼음' in text('#say')
+    js(FIGHT, new, 2, 0, foes)
+    js('war.foes.find(f => f.k === "mammoth").skill = 0; war.foes.find(f => f.k === "boar").skill = 0')
+    wait('war.cold > 0')
+    time.sleep(1.2)
+    fast = js('''const f = war.foes.find(f => f.F.fly !== true && !f.F.boss) || war.foes[0], out = []; war.pads.forEach(p => { p.mate = null; }); war.zones = []; war.wall = null; war.orbs = []; war.leaves = []; war.shots = [];
+        const at = f.path.ice.indexOf(true) * 4; for (const sky of ['snow', 'sun']) { Object.assign(f, { s: at + 8, stop: 0, air: 0, slowT: 0, roll: 0, held: -9, k: 'cloud' }); war.called = sky; const a = f.s; war.march(f, .1); out.push(f.s - a); } war.called = null; return out''')
+    assert fast[0] > fast[1] * 1.4, fast
+    time.sleep(.4)
+    step('얼음길과 눈보라')
+    tap('#stop')
+    tap('[data-do=later]')
+    wait('!live')
+    for k in ('book', 'help'):
+        js(f'DO.{k}()')
+        time.sleep(.2)
+    js('DO.book()')
+    assert '우르' in text('#ov') and '번개 봉우리' in text('#ov') and '깜빡반디' in text('#ov') and '퐁오리' not in text('#ov')
+    js('shut()')
+    step('도감')
+
+
 def look(part):
     # ---- 화면 크기마다: 가로로 넘치지 않고, 눌러야 할 단추가 화면 안에 있고 다른 것에 가리지 않고, 글이 단추를 넘치지 않음
     device(phone=True)
@@ -396,7 +482,11 @@ def look(part):
             wait("page === 'over' && !/올리는/.test(document.getElementById('word').innerText)")
             bad = js(hid, '#ov button', True)
             assert not bad, (w, h, query, '결과', bad)
-            js('home()')
+            js('home(); me.open = 24; pick = { stage: 20, five: [...bestFive(20, 24)], who: "sobok" }; crew()')      # 함께 갈 친구 고르기
+            time.sleep(.28)
+            bad = js(hid, '#ov button:not([disabled])', True)
+            assert not bad and js("return ov.scrollWidth <= ov.clientWidth"), (w, h, query, '함께 갈 친구', bad)
+            js('shut(); home()')
             for k in ('isle', 'book', 'rank', 'help'):      # 긴 것은 밀어서 볼 수 있고 끝에 닫기 단추
                 js(f"DO.{k}()")
                 time.sleep(.28)
@@ -486,7 +576,12 @@ try:
     part = sys.argv[1] if len(sys.argv) > 1 else ''
     if part in ('', 'play'):
         play()
-    if part != 'play':
+    if part in ('', 'more'):
+        if not part:
+            with storage._db() as c, c:
+                c.execute('DELETE FROM skyisle_saves WHERE user_id = ?', (me,))
+        more()
+    if part not in ('play', 'more'):
         look(part)
     print('OK e2e_skyisle')
 finally:

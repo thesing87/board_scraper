@@ -20,6 +20,8 @@ MUSIC = {
  'sky-home': (72, 'Bright warm orchestral adventure theme for a floating cloud island game title screen. 92 BPM, F major. Airy flute and glockenspiel melody, harp arpeggios, pizzicato strings, soft french horn, light tambourine, hopeful and breezy.'),
  'sky-1': (80, 'Cheerful playful tower defense battle music on a sunny cloud meadow. 116 BPM, G major. Bouncy pizzicato strings, marimba, recorder and accordion melody, light marching snare, hand claps, upbeat and cute.'),
  'sky-2': (80, 'Mystical rainy forest battle music for a cute game. 104 BPM, A minor. Kalimba and wooden xylophone patterns like raindrops, low clarinet and bassoon melody, soft taiko, plucked strings, mysterious but playful.'),
+ 'sky-3': (80, 'Tense but playful mountain storm battle music for a cute game. 126 BPM, E minor. Driving hand drums and taiko, staccato low strings, xylophone and piccolo melody, short brass stabs, electric crackling energy, adventurous.'),
+ 'sky-4': (80, 'Sparkling snowy highland battle music for a cute game. 112 BPM, D major with wistful minor turns. Celesta and glockenspiel melody, sleigh bells, light pizzicato strings, warm clarinet, soft snare march, frosty and brave.'),
  'sky-boss': (72, 'Exciting stormy boss battle music for a cute adventure game. 144 BPM, D minor. Fast string ostinato, bold brass melody, timpani and taiko rolls, crash of drums, choir hits without words, heroic and urgent.'),
 }
 SFX = {
@@ -46,6 +48,9 @@ SFX = {
  'sky-bite': (1, 'Dull magical impact with a splash of water, warning hit, short, game sound effect'),
  'sky-vine': (1, 'Rustling leaves and vines being cut and pulled away, short, game sound effect'),
  'sky-roar': (3, 'Deep rumbling growl of a huge friendly looking storm whale with distant thunder, game sound effect'),
+ 'sky-drum': (2, 'Two strong hits on a big festival drum, deep and warm, short, game sound effect'),
+ 'sky-thud': (1, 'Soft heavy thump landing in deep snow, short, game sound effect'),
+ 'sky-boar': (2, 'Angry wild boar snort and grunt, big animal, short, game sound effect'),
  'sky-cheer': (3, 'Small group of children cheering happily, short, game victory'),
  'car-splash': (1, 'Small toy car splashing through a shallow water puddle, short wet splash, game sound effect'),
  'car-quack': (1, 'One short cute rubber duck squeak quack, close up, clean'),

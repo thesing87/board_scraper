@@ -61,7 +61,7 @@ for token, want in ((None, 401), (guest_key, 403)):
 
 # 2) 처음: 첫 판만 열려 있고 섬은 아직 가꾸지 않음
 code, s = call(mom_key)
-assert code == 200 and (s['shards'], s['isle'], s['stars'], s['open'], s['run'], s['plays']) == (0, dict.fromkeys(skyisle.ISLE, 0), [0] * 12, 1, None, 0) and s['week'] == {'rows': [], 'last': None}, s
+assert code == 200 and (s['shards'], s['isle'], s['stars'], s['open'], s['run'], s['plays']) == (0, dict.fromkeys(skyisle.ISLE, 0), [0] * 24, 1, None, 0) and s['week'] == {'rows': [], 'last': None}, s
 b = call(mom_key, query='?brief=1')[1]
 assert (b['run'], b['rank'], b['best'], b['plays'], b['where_to']) == (None, None, None, 0, '첫 바람 언덕') and 'week' not in b, b
 
@@ -129,7 +129,7 @@ rows = s['week']['rows']
 assert [(r['name'], r['me'], r['place']) for r in rows] == [('엄마', True, '우박 고개'), ('아빠', False, '첫 바람 언덕'), ('막내', False, '첫 바람 언덕')], rows
 assert rows[0]['score'] == sum(s['best']) and rows[0]['stars'] == 3 + 2 + 2 and rows[2]['score'] == 20, rows
 b = call(mom_key, query='?brief=1')[1]
-assert (b['rank'], b['players'], b['best'], b['most'], b['where_to']) == (1, 3, 7, 36, '풍차 마을'), b
+assert (b['rank'], b['players'], b['best'], b['most'], b['where_to']) == (1, 3, 7, 72, '풍차 마을'), b
 accounts.set_features(kid, ['yeye'])
 assert len(call(mom_key)[1]['week']['rows']) == 2
 monday = games.week_start()
@@ -142,7 +142,7 @@ assert call(dad_key)[1]['open'] == 2      # 열린 판은 그대로
 # 8) 화면(skyisle-rules.js)과 서버가 같은 숫자를 쓰는지
 read = lambda *p: open(os.path.join(ROOT, 'app', 'static', *p), encoding='utf-8').read()
 rules = read('skyisle-rules.js')
-stages = re.findall(r"\{ map: '(\w+)', n: '(.*?)', team: (\w+), gold: \d+,(?: vines: \d,)? hp: \d+, up: [\d.]+, waves: \[(.*?)\] \}", rules)
+stages = re.findall(r"\{ map: '(\w+)', n: '(.*?)', team: (\w+), gold: \d+,(?: vines: \d,| rods: \d,| ice: true,)? hp: \d+, up: [\d.]+, waves: \[(.*?)\] \}", rules)
 assert tuple((n, w.count("'") // 2) for _, n, _, w in stages) == skyisle.STAGES, stages
 assert f"const COST = [{', '.join(map(str, skyisle.COST))}];" in rules and f'const SPRING = {skyisle.SPRING};' in rules and f'const STAR_PAY = {skyisle.STAR_PAY};' in rules
 assert tuple(re.findall(r'^    (\w+): \{', re.search(r'const ISLE = \{(.*?)\n\};', rules, re.S).group(1), re.M)) == skyisle.ISLE
@@ -162,18 +162,22 @@ for k, v in pics.items():
     assert res.status == 200 and 'max-age=2592000' in res.headers['Cache-Control'] and res.headers['Content-Type'].startswith('image/'), k
 friends = re.findall(r"pic: '(\w+)'", rules)
 foes = re.findall(r'^    (\w+): \{ n:', re.search(r'const FOE = \{(.*?)\n\};', rules, re.S).group(1), re.M)
-assert len(friends) == 20 and len(foes) == 9 and {*friends, *foes, *(f'm-{m}' for m, *_ in stages), *re.findall(r"pic: '(h-\w+)'", rules)} <= set(pics)
+heroes = re.findall(r"pic: '(\w+)', act: '(\w+)'", rules)
+assert len(friends) == 40 + 3 and len(heroes) == 3 and len(foes) == 15 and {*sum(heroes, ()), 'rod', 'snowman', 'vine'} <= set(pics) and {*friends, *foes, *(f'm-{m}' for m, *_ in stages), *re.findall(r"pic: '(h-\w+)'", rules)} <= set(pics)
 for f, body in ((f, read(f)) for f in ('skyisle.html', 'games.html', 'dashboard.js')):      # 화면 글에 바로 적힌 판 번호
     assert all(pics[k][0] == v for k, v in re.findall(r'/skyisle/([\w-]+)\.webp\?v=(\w+)', body)) and '/skyisle/' in body, f
-for s_ in ('home', '1', '2', 'boss', 'sun', 'drop', 'zap', 'bolt', 'ice', 'wind', 'gust', 'poof', 'bite', 'vine', 'roar', 'cheer'):
+for s_ in ('home', '1', '2', '3', '4', 'boss', 'drum', 'thud', 'boar', 'sun', 'drop', 'zap', 'bolt', 'ice', 'wind', 'gust', 'poof', 'bite', 'vine', 'roar', 'cheer'):
     res = fetch(f'/skyisle/s-{s_}.mp3')
     assert res.status == 200 and res.headers['Content-Type'] == 'audio/mpeg' and len(res.read()) > 2000, s_
 for path in ('/skyisle/nope.webp', '/skyisle/../skyisle.js', '/skyisle/%2e%2e/skyisle.js', '/skyisle/icon.py'):
     assert fetch(path).status in (301, 302, 401, 403, 404), path
 # 길: 판마다 쓰는 지도가 있고, 덩굴은 자리 위에. 자리끼리, 자리와 길이 너무 붙지 않음 (손가락으로 고를 수 있게)
-maps = {k: (json.loads(p), json.loads(v), json.loads(w)) for k, v, p, w in re.findall(r'^    (m\d): \{ goal: \[.*?\], vines: (\[.*?\]), pads: (\[\[.*?\]\]),\s*ways: (\[\[.*?\]\])', roads, re.M | re.S)}
+maps = {k: (json.loads(p), json.loads(v), json.loads(w)) for k, v, p, w in re.findall(r'^    (m\d): \{ goal: \[.*?\], vines: (\[.*?\]),.*? pads: (\[\[.*?\]\]),\s*ways: (\[\[.*?\]\])', roads, re.M | re.S)}
+extra = {m: {n: json.loads(v) for n, v in re.findall(r'(rods|ice): (\[\[?.*?\]\]?), (?=pads|ice)', line)} for m, line in re.findall(r'^    (m\d): (.*)$', roads, re.M)}      # 번개 바위와 얼음길
 assert set(maps) == {m for m, *_ in stages}, maps.keys()
 for m, (pads, vines, ways) in maps.items():
+    need = max([int(n) for q, n in re.findall(r"map: '(m\d)'.*? rods: (\d)", rules) if q == m] or [0])
+    assert len(extra[m].get('rods', [])) >= need and all(i < len(pads) for i in extra[m].get('rods', [])) and bool(extra[m].get('ice')) == bool(re.search(rf"map: '{m}'[^\n]* ice: true", rules)), m
     dist = lambda a, b: ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5
     road = [w[i:i + 2] for w in ways for i in range(0, len(w), 2)]
     assert len(pads) >= 12 and all(v < len(pads) for v in vines), m

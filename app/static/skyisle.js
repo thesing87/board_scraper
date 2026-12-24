@@ -48,7 +48,7 @@ function adapt(gap) {
 }
 
 /* ───────── 알림과 덮는 화면 ───────── */
-let toastTimer = 0, page = '', shownAt = 0;      // page: 덮은 화면의 이름 pause · over · bloom · wx · isle · book · rank · help · ask
+let toastTimer = 0, page = '', shownAt = 0;      // page: 덮은 화면의 이름 pause · over · bloom · wx · team · isle · book · rank · help · ask
 function toast(s, ms = 1700) {
     const t = $('toast');
     t.textContent = s;
@@ -68,14 +68,16 @@ function card(name, html) {
     ov.classList.add('on');
     ov.scrollTop = same ? was : 0;
     sound.hush(live);
-    if (!finger) (['bloom', 'book', 'help', 'wx'].includes(name) ? ov.firstChild : ov.querySelector('.hot:not(:disabled), button:not(:disabled)') || ov.firstChild).focus({ preventScroll: true });
+    if (!finger) (['bloom', 'book', 'help', 'wx', 'team'].includes(name) ? ov.firstChild : ov.querySelector('.hot:not(:disabled), button:not(:disabled)') || ov.firstChild).focus({ preventScroll: true });
 }
 const btn = (act, text, cls = '') => `<button type="button" class="btn ${cls}" data-do="${act}">${text}</button>`;
 
 /* ───────── 계정에 저장 ───────── */
 const API = '/api/games/skyisle';
 const NEW = { me: 0, shards: 0, isle: NOISLE, stars: STAGES.map(() => 0), open: 1, run: null, best: STAGES.map(() => 0), plays: 0, wins: 0, week: { rows: [], last: null } };
+const full = l => STAGES.map((_, i) => l && l[i] || 0);      // 판이 늘기 전에 이 기기에 둔 사본은 짧음
 let me = { ...NEW, ...store.get('me', {}) };      // 서버가 준 내 상태. 닿기 전에는 이 기기의 사본
+me.stars = full(me.stars); me.best = full(me.best);
 let online = false, ready = false;                // 서버에 닿았는지, 처음 읽기가 끝났는지
 let run = null, saved = null;                     // 지금 하는 판과 이어서 할 수 있는 판 {id, seq 저장할 때마다 커지는 순번, data}
 let sentAt = 0, seenAt = 0;
@@ -176,19 +178,20 @@ function awake(on) {
     if (on) lock = navigator.wakeLock.request('screen').catch(() => null);
     else { lock.then(l => l && l.release()).catch(() => {}); lock = null; }
 }
-const songOf = n => STAGES[n].waves.at(-1).match(/[XY]/) ? 'boss' : n < 6 ? '1' : '2';
+const placeOf = n => REGION.findIndex(r => n >= r.from && n < r.to);
+const songOf = n => bossOf(n) ? 'boss' : String(placeOf(n) + 1);
 /* 그 판에 나오는 그림을 모두 받고 나서 시작 */
-function gather(n) {
-    const S = STAGES[n], foes = new Set(S.waves.flatMap(s => waveOf(s).list.map(o => o.k)));
+function gather({ stage: n, five, who }) {
+    const S = STAGES[n], foes = new Set(foesOf(n)), H = HEROES[who] || HEROES.hani;
     if (foes.has('stack')) foes.add('cloud');
     if (foes.has('turtle')) foes.add('frog');
-    return Promise.all(['m-' + S.map, 'kid', 'kid2', 'vine', 'drop', 'star', ...S.team.flatMap(k => [1, 2, 3, 4].map(i => k + i)), ...foes, ...SKIES.map(k => 'k-' + k)].map(want));
+    return Promise.all(['m-' + S.map, H.pic, H.act, ...S.vines ? ['vine'] : [], ...S.rods ? ['rod'] : [], ...H.wall ? ['snowman'] : [], 'drop', 'star', ...(five || S.team).flatMap(k => [1, 2, 3, 4].map(i => k + i)), ...foes, ...SKIES.map(k => 'k-' + k)].map(want));
 }
 async function enter(r) {
     sound.wake();
     shut();
     document.body.classList.remove('ready');
-    await gather(r.data.stage);
+    await gather(r.data);
     if (live) return;
     document.body.classList.add('ready');
     run = r;
@@ -208,11 +211,19 @@ async function enter(r) {
     awake(true);
     sound.music(songOf(war.stage));
     keep(true);
+    rule();
     if (window.innerHeight < 480 && finger && !store.get('turned')) { store.set('turned', 1); toast('휴대폰을 세우면 더 크게 보여요', 2600); }
 }
+/* 고른 다섯과 영웅으로 바로 시작 */
+const heroNow = () => { const k = store.get('who', 'hani'); return heroesOf(me.open).includes(k) ? k : 'hani'; };
 function begin(n = chosen()) {
     if (saved) { giveUp(saved); saved = null; me.run = null; flush().catch(() => null); }
-    enter({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 10), seq: 0, data: War.fresh(n, me.isle) });
+    enter({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 10), seq: 0, data: War.fresh(n, me.isle, teamFor(n, me.open, store.get('five')), heroNow()) });
+}
+/* 고를 것이 있으면 누구와 갈지 먼저 물어봄 */
+function depart(n = chosen()) {
+    if (friendsOf(me.open).length > TEAM || heroesOf(me.open).length > 1) { pick = { stage: n, five: [...teamFor(n, me.open, store.get('five'))], who: heroNow() }; crew(); }
+    else begin(n);
 }
 function home() {
     shut();
@@ -242,6 +253,9 @@ function tell(what, o) {
     else if (what === 'bite') buzz(60);
     else if (what === 'thunder') toast('천둥에 친구들이 깜짝 놀랐어요!');
     else if (what === 'shell') toast('장마거북이 껍데기에 숨었어요');
+    else if (what === 'stamp') toast('천둥멧돼지가 돌진하려고 해요!');
+    else if (what === 'blizzard') toast('눈보라에 친구들이 느려졌어요!');
+    else if (what === 'rod') { if (!told.rod) { told.rod = true; toast(o.good ? '벼락을 맞은 번개 친구가 신났어요!' : '번개 바위에 벼락이 떨어졌어요!'); } }
     else if (what === 'wave') meet();
     else if (what === 'over') ended(o);
     if (what === 'fell' && o.f.F.boss) sound.roar();
@@ -254,6 +268,13 @@ function meet() {
     store.set('met', [...met, k]);
     const F = FOE[k], b = F.sky && beater(F.sky);
     note(k, `<b>${josa(F.n, '이', '가')} 와요.</b> ${F.d}.${b ? ` ${SKY[b].n} 친구에게 약해요.` : ''}`, 6500);
+}
+/* 그 지역에 처음 왔을 때 지역의 규칙을 알려 줌 */
+function rule() {
+    const S = war.S, k = S.rods ? 'rods' : S.ice ? 'ice' : '', met = store.get('met', []);
+    if (!k || met.includes(k)) return;
+    store.set('met', [...met, k]);
+    note(k === 'rods' ? 'rod' : 'k-snow', REGION[placeOf(war.stage)].d, 9000);
 }
 /* 지도 위의 말풍선. 때가 지나면 사라짐 (ms가 없으면 다른 말이 나올 때까지) */
 let noteEnd = 0;
@@ -272,11 +293,11 @@ function guide() {
         : !n ? '아래에서 부르고 싶은 친구 카드를 눌러 보세요.'
         : !fight && !w && rich ? '한 친구 더 불러요. 같은 친구 둘을 겹치면 진화해요.'
         : !fight && !w ? '준비됐어요. <b>시작</b>을 눌러 먹구름단을 맞아요.'
-        : fight && !w && !told.walk ? '땅을 누르면 하늬가 걸어가서 도와줘요. 먹구름단이 오는 길에 세워 보세요.'
+        : fight && !w && !told.walk ? `땅을 누르면 ${josa(war.H.n, '이', '가')} 걸어가서 도와줘요. 먹구름단이 오는 길에 세워 보세요.`
         : !fight && w === 1 ? '날씨가 바뀌었어요! 바람 부는 날에는 바람 친구가 더 세져요.'
-        : fight && w && !told.kite && war.hero.skill <= 0 && war.foes.length > 2 ? '<b>연 날리기</b>를 누르면 하늬 둘레의 먹구름단이 하늘로 붕 떠요.'
+        : fight && w && !told.kite && war.hero.skill <= 0 && war.foes.length > 2 ? `<b>${josa(war.H.art, '을', '를')}</b> 눌러 보세요. ${war.H.d}.`
         : !fight && w === 2 ? '친구를 끌어서 옮기거나, 눌러서 돌려보낼 수도 있어요.' : '';
-    if (say_ !== told.now) { told.now = say_; note(say_ ? 'kid' : null, say_); }
+    if (say_ !== told.now) { told.now = say_; note(say_ ? war.H.pic : null, say_); }
 }
 
 /* ───────── 싸우는 동안 보이는 것 ───────── */
@@ -295,11 +316,11 @@ function hud() {
         fill($('fore'), `<span class="sky" style="--c:${SKY[w.sky].c}"><i>${img('k-' + w.sky)}</i>${w.called ? '부른 날씨 ' : ''}${SKY[w.sky].n}</span><span class="foes">${B ? `<span class="chief"><i>${img(B.k)}</i>${B.F.n}</span><b class="life" style="--q:${Math.ceil(B.hp / B.most * 50) * 2}%"></b>` : fight ? next ? `다음 ${skyTag(waveOf(next).sky)}${waveOf(next).list.map(o => chip(o, o.n)).join('')}` : '마지막 무리예요' : wave.list.map(o => chip(o, o.n)).join('')}</span>`);
     }
     /* 단추들 */
-    const h = w.hero, q = h.skill / skillWait(isle), K = $('kite');
-    fill(K, `${img('kid2')}<span>${h.skill > 0 && fight ? Math.ceil(h.skill) + '초' : '연 날리기'}</span>`);
+    const h = w.hero, q = h.skill / skillWait(isle, w.who), K = $('kite');
+    fill(K, `${img(w.H.act)}<span>${h.skill > 0 && fight ? Math.ceil(h.skill) + '초' : w.H.art}</span>`);
     K.style.setProperty('--q', q.toFixed(2));
     K.classList.toggle('full', h.skill <= 0 && fight && w.foes.length > 0);
-    K.setAttribute('aria-label', '연 날리기');
+    K.setAttribute('aria-label', w.H.art);
     fill($('call'), `<span class="five">${['rain', 'sun', 'snow'].map(k => img('k-' + k)).join('')}</span><span>날씨 ${calls}번</span>`);
     $('call').disabled = !calls;
     $('call').setAttribute('aria-label', `날씨 부르기, ${calls}번 남음`);
@@ -312,14 +333,14 @@ function hud() {
     /* 카드 셋 */
     fill($('cards'), w.cards.map((k, i) => {
         const F = FRIEND[k], pair = w.mates.some(m => m.k === k && !m.stage);
-        return `<button type="button" class="cardb${w.gold < F.cost ? ' poor' : ''}${hand.card === i ? ' on' : ''}" style="--c:${SKY[k].c}" data-card="${i}" aria-pressed="${hand.card === i}" aria-label="${F.forms[0].n}, 빗방울 ${F.cost}개">${img(F.forms[0].pic)}${skyTag(k, true)}${pair ? '<em>짝</em>' : ''}<p>${F.forms[0].n}${cnt('drop', F.cost)}</p></button>`;
+        return `<button type="button" class="cardb${w.gold < F.cost ? ' poor' : ''}${hand.card === i ? ' on' : ''}" style="--c:${hueOf(k)}" data-card="${i}" aria-pressed="${hand.card === i}" aria-label="${F.forms[0].n}, 빗방울 ${F.cost}개">${img(F.forms[0].pic)}${skyTag(F.sky, true)}${pair ? '<em>짝</em>' : ''}<p>${F.forms[0].n}${cnt('drop', F.cost)}</p></button>`;
     }).join('') + `<button type="button" class="again" data-do="reroll"><b>다시<br>뽑기</b>${cnt('drop', REROLL)}</button>`);
     /* 고른 친구 */
     const m = hand.pick;
     stage.classList.toggle('picked', !!m);
     if (m) {
         const A = w.form(m);
-        fill($('mate'), `${img(A.pic)}<p><b>${A.n}${skyTag(m.k)}</b>${m.stage === 2 ? A.d : FRIEND[m.k].say}</p><span class="acts"><button type="button" class="btn" data-do="sell">보내기 ${cnt('drop', worth(m.k, m.stage))}</button><button type="button" class="btn" data-do="unpick">닫기</button></span>`);
+        fill($('mate'), `${img(A.pic)}<p><b>${A.n}${skyTag(skyOf(m.k))}</b>${m.stage === 2 ? A.d : FRIEND[m.k].say}</p><span class="acts"><button type="button" class="btn" data-do="sell">보내기 ${cnt('drop', worth(m.k, m.stage))}</button><button type="button" class="btn" data-do="unpick">닫기</button></span>`);
     }
 }
 
@@ -453,6 +474,7 @@ function ended(win) {
         if (!word.isConnected) return;
         if (got) saved = usable(got.run);
         const n = W.stage + 1, next = win && n < STAGES.length && got && got.open > n;
+        if (got && got.open > was.open && friendsOf(got.open).length > friendsOf(was.open).length) fresh = friendsOf(got.open).at(-1);
         word.innerHTML = got ? [...news(was, got), standing(got)].map(s => `<p>${s}</p>`).join('') : '<p>서버에 닿지 않아요. 기록은 연결되면 올릴게요.</p>';
         if (got) $('won').innerHTML = `${img('shard')}<b>+${got.earned}</b>`;
         $('onward').innerHTML = next ? `<button type="button" class="btn hot" data-play="${n}" style="width:100%">다음 판으로: ${STAGES[n].n}</button>` : canGrow() ? btn('grow', '섬 가꾸러 가기', 'hot').replace('data-do', 'style="width:100%" data-do') : '';
@@ -462,11 +484,11 @@ function ended(win) {
 function news(was, now) {
     const l = [];
     if (now.open > was.open) {
-        const n = now.open - 1, k = STAGES[n].team.find(x => !STAGES[n - 1].team.includes(x));
-        if (k) l.push(`<b>${josa(FRIEND[k].forms[0].n, '이', '가')}</b> 다음 판부터 함께해요!`);
-        if (REGION.some(r => r.from === n)) l.push(`새로운 곳, <b>${REGION.find(r => r.from === n).n}</b>${(REGION.find(r => r.from === n).n.charCodeAt(REGION.find(r => r.from === n).n.length - 1) - 44032) % 28 ? '이' : '가'} 열렸어요!`);
+        const n = now.open - 1, R = REGION.find(r => r.from === n), came = [...friendsOf(now.open).filter(k => joinOf(k) >= was.open).map(k => FRIEND[k].forms[0].n), ...heroesOf(now.open).filter(k => HEROES[k].from >= was.open).map(k => `영웅 ${HEROES[k].n}`)];
+        if (came.length) l.push(`<b>${came.length > 1 ? `${josa(came[0], '과', '와')} ${josa(came[1], '이', '가')}` : josa(came[0], '이', '가')}</b> 다음 판부터 함께해요!`);
+        if (R) l.push(`새로운 곳, <b>${josa(R.n, '이', '가')}</b> 열렸어요!`);
     }
-    if (now.stars.every((s, i) => s && (i < 11 || !was.stars[11])) && !was.stars[11]) l.push('구름섬에 맑은 하늘이 돌아왔어요. 번개 봉우리는 준비하고 있어요!');
+    if (now.stars.at(-1) && !was.stars.at(-1)) l.push(`구름섬에 맑은 하늘이 돌아왔어요. ${josa(SOON, '은', '는')} 준비하고 있어요!`);
     return l;
 }
 function standing(s) {
@@ -482,16 +504,43 @@ const canGrow = () => Object.keys(ISLE).some(k => me.isle[k] < COST.length && me
 const chosen = () => clamp(store.get('stage', me.open - 1), 0, me.open - 1);
 let tab = null;      // 보고 있는 지역 (고르지 않았으면 고른 판의 지역)
 function panel() {
-    const n = chosen(), at = tab ?? REGION.findIndex(r => n >= r.from && n < r.to), R = REGION[at], d = saved && saved.data, S = STAGES[n];
-    fill($('tabs'), REGION.map((r, i) => `<button type="button" class="${i === at ? 'on' : ''}" data-tab="${i}" aria-pressed="${i === at}">${r.n}</button>`).join('') + `<button type="button" data-tab="soon">${SOON[0]}<small>준비하고 있어요</small></button>`);
+    const n = chosen(), at = tab ?? placeOf(n), R = REGION[at], d = saved && saved.data, S = STAGES[n];
+    fill($('tabs'), REGION.map((r, i) => `<button type="button" class="${i === at ? 'on' : ''}" data-tab="${i}" aria-pressed="${i === at}">${r.n}</button>`).join(''));
     fill($('map'), STAGES.slice(R.from, R.to).map((s, i) => {
         const j = R.from + i, open = j < me.open;
-        return `<button type="button" class="spot${j === n ? ' on' : ''}${open ? '' : ' shut'}${/[XY]/.test(s.waves.at(-1)) ? ' boss' : ''}" data-stage="${j}" aria-pressed="${j === n}">${s.n}${open ? starRow(me.stars[j]) : '<small>잠김</small>'}</button>`;
+        return `<button type="button" class="spot${j === n ? ' on' : ''}${open ? '' : ' shut'}${bossOf(j) ? ' boss' : ''}" data-stage="${j}" aria-pressed="${j === n}">${s.n}${open ? starRow(me.stars[j]) : '<small>잠김</small>'}</button>`;
     }).join(''));
     fill($('leave'), d
         ? `<button type="button" class="btn hot" data-do="resume">이어서 하기<small>${STAGES[d.stage].n}, 무리 ${d.w + 1} / ${STAGES[d.stage].waves.length}</small></button>${btn('anew', '새로 시작')}`
         : `<button type="button" class="btn hot" data-do="begin"${ready ? '' : ' disabled'}>시작하기<small>${S.n}, 무리 ${S.waves.length}개</small></button>`);
     fill($('row'), `<button type="button" class="btn${canGrow() ? ' glow' : ''}" data-do="isle">섬 가꾸기${cnt('shard', me.shards)}</button>${btn('book', '도감')}${btn('rank', window.GUEST ? '기록' : '순위')}${btn('help', '도움말')}`);
+}
+/* 누구와 갈까: 영웅 하나와 친구 다섯. 고르는 동안은 pick에 두고 출발할 때 기억함 */
+let pick = null, fresh = null;      // fresh: 막 만난 친구 (한 번 '새 친구' 표시)
+const FIVES = ['sun', 'rain', 'bolt', 'snow', 'wind'];      // 친구를 늘어놓는 차례. 윗줄이 처음 만난 친구, 아랫줄이 새 친구
+function crew() {
+    const { stage: n, five, who } = pick, S = STAGES[n], R = REGION[placeOf(n)], have = friendsOf(me.open), men = heroesOf(me.open), H = HEROES[who], skies = {};
+    for (const w of S.waves) for (const o of waveOf(w).list) if (FOE[o.k].sky) skies[FOE[o.k].sky] = (skies[FOE[o.k].sky] || 0) + o.n * FOE[o.k].hp * (o.chief ? CHIEF.hp : 1);
+    const most = Object.keys(skies).sort((a, b) => skies[b] - skies[a]).slice(0, 3);
+    const face = k => { const F = FRIEND[k], open = have.includes(k), on = five.includes(k); return `<button type="button" class="mate${on ? ' on' : ''}${open ? '' : ' shut'}" style="--c:${hueOf(k)}" data-mate="${k}" aria-pressed="${on}"${open ? '' : ' disabled'} aria-label="${open ? F.forms[0].n : '아직 못 만난 친구'}">${img(F.forms[0].pic)}${skyTag(F.sky, true)}${open && k === fresh ? '<em>새 친구</em>' : ''}<span>${open ? F.forms[0].n : '아직'}</span></button>`; };
+    card('team', `<h2>누구와 갈까요?</h2><p>${S.n}</p><div class="need"><p>많이 와요${most.map(k => skyTag(k)).join('')}</p><p>이기는 친구${most.map(k => skyTag(beater(k), true)).join('')}</p></div>
+        ${men.length > 1 ? `<div class="men">${men.map(k => `<button type="button" class="man${k === who ? ' on' : ''}" data-man="${k}" aria-pressed="${k === who}">${img(HEROES[k].pic)}<b>${HEROES[k].n}</b></button>`).join('')}</div><p class="art"><b>${H.art}</b> ${H.d}.</p>` : ''}
+        <h3>친구 다섯<span>${five.length} / ${TEAM}</span></h3><div class="mates">${[0, 1].map(i => FIVES.map(k => KINDS.filter(o => skyOf(o) === k)[i]).map(face).join('')).join('')}</div>
+        ${S.rods || S.ice ? `<small class="rule">${img(S.rods ? 'rod' : 'k-snow')}<span>${R.d}</span></small>` : ''}
+        <div class="go2">${btn('close', '닫기')}${btn('auto', '알아서 고르기')}<button type="button" class="btn hot" data-do="depart"${five.length === TEAM ? '' : ' disabled'}>출발</button></div>`);
+}
+function swap(k) {
+    const l = pick.five;
+    if (l.includes(k)) pick.five = l.filter(x => x !== k);
+    else if (l.length < TEAM) pick.five = [...l, k];
+    else {      // 다섯이 차 있으면 같은 날씨의 친구와 바꿈
+        const o = l.find(x => skyOf(x) === skyOf(k));
+        if (!o) { no('다섯까지예요. 먼저 하나를 빼 주세요'); return; }
+        pick.five = l.map(x => x === o ? k : x);
+    }
+    sound.tap();
+    crew();
+    ov.querySelector(`[data-mate=${k}]`).focus({ preventScroll: true });
 }
 const lamps = (n, all) => `<span class="lamps" role="img" aria-label="${all}단계 가운데 ${n}단계">${Array.from({ length: all }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
 function isle() {
@@ -513,11 +562,12 @@ function wheel() {
     return `<div class="wheel" role="img" aria-label="해는 눈을, 눈은 바람을, 바람은 번개를, 번개는 비를, 비는 해를 이겨요"><svg viewBox="0 0 236 218">${l.map((_, i) => { const [x, y] = at(i + .3, 84), [X, Y] = at(i + .68, 84), a = Math.atan2(Y - y, X - x); return `<path d="M${x} ${y}L${X} ${Y}M${X + Math.cos(a + 2.5) * 11} ${Y + Math.sin(a + 2.5) * 11}L${X} ${Y}L${X + Math.cos(a - 2.5) * 11} ${Y + Math.sin(a - 2.5) * 11}"/>`; }).join('')}</svg>${l.map((k, i) => { const [x, y] = at(i, 84); return `<span style="left:${x}px;top:${y}px;--c:${SKY[k].d}">${img('k-' + k)}${SKY[k].n}</span>`; }).join('')}</div>`;
 }
 function book() {
-    const first = k => STAGES.findIndex(s => s.waves.some(w => waveOf(w).list.some(o => o.k === k))), join = k => STAGES.findIndex(s => s.team.includes(k));
+    const first = k => STAGES.findIndex((_, i) => foesOf(i).includes(k)), join = joinOf;
     card('book', `<h2>도감</h2><h3>이기는 날씨</h3>${wheel()}<p>화살표가 가리키는 쪽을 이겨요. 이기는 친구가 때리면 1.5배 아파해요.</p><h3>날씨 친구들</h3>${KINDS.map(k => {
         const F = FRIEND[k], open = join(k) < me.open;
-        return `<div class="kin${open ? '' : ' shut'}"><p>${skyTag(k)}${open ? F.say : `${STAGES[join(k)].n}에서 만나요`}</p>${[...F.forms, ...F.ends].map(f => `<div>${img(f.pic)}${open ? f.n : '아직 몰라요'}</div>`).join('')}${open ? `<small>${F.ends.map(e => `${e.n}: ${e.d}`).join('<br>')}</small>` : ''}</div>`;
-    }).join('')}<h3>먹구름단</h3><ul class="mob">${Object.entries(FOE).map(([k, F]) => {
+        return `<div class="kin${open ? '' : ' shut'}"><p>${skyTag(F.sky)}${open ? F.say : `${STAGES[join(k)].n}에서 만나요`}</p>${[...F.forms, ...F.ends].map(f => `<div>${img(f.pic)}${open ? f.n : '아직 몰라요'}</div>`).join('')}${open ? `<small>${F.ends.map(e => `${e.n}: ${e.d}`).join('<br>')}</small>` : ''}</div>`;
+    }).join('')}<h3>영웅</h3><ul class="mob">${Object.values(HEROES).map(H => { const open = H.from < me.open; return `<li class="${open ? '' : 'shut'}">${img(H.pic)}<p><b>${open ? H.n : '아직 몰라요'}</b>${open ? `${H.art}: ${H.d}` : `${STAGES[H.from].n}에서 만나요`}</p></li>`; }).join('')}</ul>
+    <h3>지역</h3><ul class="mob">${REGION.map(R => { const open = R.from < me.open; return `<li class="land${open ? '' : ' shut'}"><p><b>${R.n}</b>${open ? R.d : '아직 못 가 봤어요'}</p></li>`; }).join('')}</ul><h3>먹구름단</h3><ul class="mob">${Object.entries(FOE).map(([k, F]) => {
         const open = first(k) < me.open, b = F.sky && beater(F.sky);
         return `<li class="${open ? '' : 'shut'}">${img(k)}<p><b>${open ? F.n : '아직 몰라요'}${open && F.sky ? skyTag(F.sky) : ''}</b>${open ? `${F.d}${b ? `. ${SKY[b].n} 친구에게 약해요` : ''}` : `${STAGES[first(k)].n}에서 나와요`}</p></li>`;
     }).join('')}</ul>${btn('close', '닫기')}`);
@@ -532,10 +582,10 @@ function help() {
         <li>${img('sun1')}<span>빗방울로 친구를 불러 밝은 자리에 세워요. 친구들은 저절로 싸워요.</span></li>
         <li>${img('sun2')}<span>같은 친구 둘을 겹치면 진화해요. 한 번 더 진화할 때는 두 모습 가운데 하나를 골라요.</span></li>
         <li>${img('k-rain')}<span>무리마다 날씨가 바뀌고, 그 날씨의 친구는 40% 더 세져요. 날씨 부르기로 바꿀 수도 있어요.</span></li>
-        <li>${img('kid')}<span>땅을 누르면 하늬가 걸어가요. 연 날리기는 하늬 둘레의 먹구름단을 하늘로 띄워요.</span></li>
+        <li>${img('kid')}<span>땅을 누르면 영웅이 걸어가요. 영웅마다 재주가 하나씩 있어요. 하늬는 연을 날려 둘레의 먹구름단을 하늘로 띄워요.</span></li>
         <li>${img('h-spring')}<span>먹구름단이 무지개 샘에 들어가면 샘의 힘이 줄어요. 많이 남을수록 별을 더 받아요.</span></li>
         <li>${img('shard')}<span>판이 끝나면 받는 무지개 조각으로 섬을 가꾸면 다음 판이 쉬워져요.</span></li></ul>
-        <h3>이기는 날씨</h3>${wheel()}${finger ? '' : '<small>자판: 1 2 3 친구 고르기, R 다시 뽑기, 스페이스 다음 무리, Q 연 날리기, W 날씨 부르기, F 빠르기, Esc 멈춤</small>'}
+        <h3>이기는 날씨</h3>${wheel()}${finger ? '' : '<small>자판: 1 2 3 친구 고르기, R 다시 뽑기, 스페이스 다음 무리, Q 영웅 재주, W 날씨 부르기, F 빠르기, Esc 멈춤</small>'}
         ${live ? btn('back', '돌아가기') : `<div class="two">${btn('mute', `소리 ${mute ? '꺼짐' : '켜짐'}`)}${btn('tune', `음악 ${still ? '꺼짐' : '켜짐'}`)}</div>${btn('close', '닫기')}`}`);
 }
 /* 첫 화면의 그림: 섬 위에서 노는 친구들 */
@@ -556,7 +606,8 @@ function drawHome(t) {
 
 /* ───────── 단추 ───────── */
 const DO = {
-    begin() { begin(); }, close: shut, isle, book, rank: ranks, help,
+    begin() { depart(); }, close: shut, auto() { pick.five = [...bestFive(pick.stage, me.open)]; crew(); },
+    depart() { store.set('five', pick.five); store.set('who', pick.who); fresh = null; begin(pick.stage); }, isle, book, rank: ranks, help,
     resume() { if (saved) enter({ ...saved }); },
     anew() { card('ask', `<h2>새로 시작할까요?</h2><p>하던 판은 여기까지로 하고, 막아 낸 만큼 무지개 조각을 받아요.</p>${btn('yes', '새로 시작하기', 'hot')}${btn('close', '그대로 두기')}`); },
     yes() { if (saved) giveUp(saved); saved = null; me.run = null; flush().catch(() => null).then(() => { if (!live) panel(); }); shut(); panel(); },
@@ -593,8 +644,9 @@ document.addEventListener('click', e => {
     else if (d.end) { shut(); war.choose(+d.end); keep(); }
     else if (d.sky) { shut(); if (war.callSky(d.sky)) { toast(`${josa(SKY[d.sky].n, '을', '를')} 불렀어요!`); keep(); } }
     else if (d.grow) grow(d.grow, b);
-    else if (d.play) { const n = +d.play; store.set('stage', n); tab = null; home(); if (!saved) begin(n); }
-    else if (d.tab === 'soon') toast('번개 봉우리와 눈꽃 고원은 준비하고 있어요');
+    else if (d.play) { const n = +d.play; store.set('stage', n); tab = null; home(); if (!saved) depart(n); }
+    else if (d.mate) swap(d.mate);
+    else if (d.man) { pick.who = d.man; sound.tap(); crew(); ov.querySelector(`[data-man=${d.man}]`).focus({ preventScroll: true }); }
     else if (d.tab) { tab = +d.tab; sound.tap(); panel(); }
     else if (d.stage) {
         const n = +d.stage;

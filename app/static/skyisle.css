@@ -1,6 +1,6 @@
 /* 구름섬 날씨지기. 색은 이름표에서: 남빛 테두리, 흰 구름, 햇살 노랑. 날씨마다 색이 하나씩 (skyisle-rules.js의 SKY)
    게임 화면(.stage)은 밝은·어두운 화면에서 같은 색이고, 위쪽 바만 다른 화면과 같은 tokens.css·nav.css. 색 이름은 따로 둠(--sk-…) */
-@font-face { font-family: "Sky Jua"; src: url("/skyisle/jua.woff2?v=eff8d14e") format("woff2"); font-display: swap; }      /* 게임에 나오는 글자만 담음 (OFL). 글을 바꾸면 mockups/games-graphics-tool/skyisle/font.py로 다시 만들기 */
+@font-face { font-family: "Sky Jua"; src: url("/skyisle/jua.woff2?v=cf1b1371") format("woff2"); font-display: swap; }      /* 게임에 나오는 글자만 담음 (OFL). 글을 바꾸면 mockups/games-graphics-tool/skyisle/font.py로 다시 만들기 */
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { overflow: hidden; background: #8fcdf2; font-family: var(--font); font-size: 16px; -webkit-text-size-adjust: 100%; }
@@ -143,10 +143,9 @@ a { color: inherit; text-decoration: none; }
 .name h1 img { width: min(58cqw, 27cqh, 300px); margin: 0 auto; }
 .in-app .name h1 { margin-top: -30px; }
 #panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 12px calc(var(--sk-low) + 13px); border-top: 3px solid var(--sk-line); border-radius: 24px 24px 0 0; background: linear-gradient(#f5fcff, #d8eefc); pointer-events: auto; }
-#tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.stage #tabs button { min-height: 40px; padding: 2px 4px 4px; border-radius: 13px; background: #cfe5f4; color: #35557f; font-size: 16px; line-height: 1.15; }
+#tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.stage #tabs button { min-height: 40px; padding: 2px 2px 4px; border-radius: 13px; background: #cfe5f4; color: #35557f; font-size: 15px; line-height: 1.15; }
 .stage #tabs .on { background: var(--sk-line); color: #fff; }
-#tabs small { display: block; font-size: 12px; }
 #map { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .stage .spot { position: relative; min-height: 66px; display: grid; align-content: center; justify-items: center; gap: 3px; padding: 5px 3px 7px; border: 3px solid var(--sk-line); border-radius: 15px; background: var(--sk-page); font-size: 15px; line-height: 1.15; }
 .spot.on { background: linear-gradient(#fff6c9, #ffdf74); box-shadow: 0 0 0 3px var(--sk-gold); }
@@ -223,6 +222,32 @@ a { color: inherit; text-decoration: none; }
 .kin small { grid-column: 1 / -1; padding: 2px 8px 0; text-align: left; line-height: 1.4; }
 .shut > img, .kin.shut div img { filter: brightness(0) opacity(.28); }
 .mob { display: grid; gap: 6px; }
+/* 누구와 갈까 */
+.need { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; }
+.card .need p { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--sk-dim); }
+.men { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 7px; }
+.stage :is(.man, .mate) { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: end; border: 3px solid var(--sk-edge); border-radius: 15px; background: var(--sk-page2); }
+.stage .man { min-height: 88px; padding: 5px 2px 4px; font-size: 16px; line-height: 1.2; }
+.man img { height: 58px; max-width: 100%; object-fit: contain; }
+.stage .mate { min-height: 84px; padding: 4px 1px 4px; font-size: 13px; line-height: 1.2; }
+.mate > img { height: 50px; max-width: 94%; object-fit: contain; }
+.mate .sky { position: absolute; left: 3px; top: 3px; }
+.mate em { position: absolute; right: -3px; top: -9px; padding: 0 6px 1px; border-radius: 8px; background: var(--sk-bad); color: #fff; font-size: 12px; }
+.stage :is(.man, .mate).on { border-color: var(--sk-line); background: linear-gradient(#fff6c9, #ffdf74); box-shadow: 0 0 0 2px var(--sk-gold); }
+.mate:not(.on):not(.shut) > img { opacity: .72; }
+.mates { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px 5px; }
+.team h3 { display: flex; justify-content: space-between; align-items: baseline; margin-top: 2px; font-size: 18px; }
+.team h3 span { font-size: 16px; color: var(--sk-dim); font-variant-numeric: tabular-nums; }
+.card .art { font-size: 15px; line-height: 1.35; }
+.card .art b { color: var(--sk-good); }
+.card .rule { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 8px; padding: 7px 10px; border-radius: 14px; background: var(--sk-page2); text-align: left; line-height: 1.35; }
+.rule img { width: 34px; height: 36px; object-fit: contain; }
+.go2 { position: sticky; bottom: calc(-20px - var(--sk-low)); z-index: 2; display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 8px; margin: 0 -11px -13px; padding: 12px 11px 13px; border-radius: 0 0 20px 20px; background: linear-gradient(transparent, var(--sk-page) 12px); }      /* 밀지 않아도 늘 보임 */
+.go2 .btn { padding-inline: 12px; font-size: 18px; white-space: nowrap; }
+.go2 .hot { font-size: 21px; }
+@media (max-height: 480px) { .go2 { position: static; } }
+.team :is(.man, .mate) { scroll-margin-bottom: 84px; }
+.mob .land { grid-template-columns: minmax(0, 1fr); }
 .mob li { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; gap: 10px; padding: 6px 10px; border-radius: 15px; background: var(--sk-page2); font-size: 15px; line-height: 1.35; }
 .mob img:not(.sky img) { width: 58px; height: 52px; object-fit: contain; }
 .mob b { display: flex; align-items: center; gap: 7px; font-size: 17px; }
@@ -254,7 +279,6 @@ a { color: inherit; text-decoration: none; }
     .wide #home { --panel: 370px; }
     .wide #panel { padding-bottom: calc(var(--sk-low) + 8px); }
     .stage #tabs button { min-height: 35px; }
-    #tabs small { display: none; }
     .stage .spot { min-height: 47px; padding: 3px 3px 5px; font-size: 14px; }
     .stage #leave .hot { min-height: 48px; font-size: 19px; }
     #row .btn { min-height: 40px; padding: 3px 8px 6px; font-size: 15px; }

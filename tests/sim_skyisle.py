@@ -2,6 +2,8 @@
 진짜 게임의 규칙(skyisle-rules.js·roads.js·sim.js)을 화면 없이 빨리 돌림
 python tests/sim_skyisle.py [서툰|보통|잘하는|모두] [사람 수]. 사람마다 창을 나눠 동시에 돌리면 빠름
 python tests/sim_skyisle.py stage 번호 [사람 수]: 그 판만, 섬을 가꾼 정도를 바꿔 가며
+python tests/sim_skyisle.py part 처음 끝 실력 [사람 수] [단계]: 그 사이의 판마다, 섬을 그 단계까지 가꾼 채로 한 번씩 (새 판의 숫자를 고를 때. 여럿을 동시에 돌리기)
+friend 친구이름: 데려갈 다섯에 그 친구를 꼭 넣음, hero=0|1|2: 영웅 (하늬·우르·소복)
 끝에 hp=1.5 up=.01 처럼 적으면 먹구름단의 힘을 그만큼 바꿔서 (숫자를 고를 때)"""
 import os, sys
 from selenium.webdriver import Chrome
@@ -10,8 +12,10 @@ from selenium.webdriver.chrome.options import Options
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app', 'static')
 code = '\n'.join(open(os.path.join(HERE, f'skyisle-{n}.js'), encoding='utf-8').read().replace("'use strict';", '') for n in ('rules', 'roads', 'sim'))
 tune = {a.split('=')[0]: float(a.split('=')[1]) for a in sys.argv[1:] if '=' in a}
-arg = [a for a in sys.argv[1:] if '=' not in a] + [''] * 3
-code += f"\nfor (const s of STAGES) {{ s.hp *= {tune.get('hp', 1)}; s.up += {tune.get('up', 0)}; }}\n"
+arg = [a for a in sys.argv[1:] if '=' not in a]
+must = arg[arg.index('friend') + 1] if 'friend' in arg else ''
+arg = (arg[:arg.index('friend')] if must else arg) + [''] * 6
+code += f"\nfor (const s of STAGES) {{ s.hp *= {tune.get('hp', 1)}; s.up += {tune.get('up', 0)}; }}\nconst MUST = '{must}', WHO = {int(tune.get('hero', -1))};\n"
 # wait: 다시 손대기까지 걸리는 시간(초), plan: 좋은 자리를 고르는 정도, pair: 겹치기를 알아채는 정도, kite·sky·hero: 연·날씨·하늬를 쓰는 정도, type: 다음 무리를 보고 고르는 정도, early: 미리 부르기
 SKILL = {'서툰': dict(wait=2.6, plan=.35, pair=.55, kite=.3, sky=.15, hero=.2, type=.1, early=0, idle=.35),
          '보통': dict(wait=1.4, plan=.75, pair=.9, kite=.7, sky=.5, hero=.6, type=.5, early=0, idle=.1),
@@ -20,7 +24,11 @@ BOT = r"""
 const R = Math.random, DT = 1 / 30;
 const cover = (war, p, r) => { let n = 0; for (const q of war.paths) for (const [x, y] of q.p) if (Math.hypot(x - p.x, y - p.y) <= r) n++; return n / war.paths.length; };
 function play(stage, isle, S, notes) {
-    const war = new War(War.fresh(stage, isle), isle, (w, o) => { if (w === 'bite') notes.bite[o.f.k] = (notes.bite[o.f.k] || 0) + o.bite; });
+    /* 함께 갈 다섯: 잘하는 사람은 알아서 고르기(bestFive), 아니면 날씨마다 하나씩 아무나. 영웅은 만난 영웅 가운데 하나 */
+    const have = friendsOf(stage + 1), men = heroesOf(stage + 1), H = WHO >= 0 ? Object.keys(HEROES)[WHO] : men[Math.floor(R() * men.length)];
+    let five = have.length <= TEAM ? undefined : R() < S.type ? [...bestFive(stage, stage + 1)] : SKIES.map(k => { const l = have.filter(o => skyOf(o) === k); return l[Math.floor(R() * l.length)]; });
+    if (MUST && five && !five.includes(MUST)) five = five.map(k => skyOf(k) === skyOf(MUST) ? MUST : k);
+    const war = new War(War.fresh(stage, isle, five, H), isle, (w, o) => { if (w === 'bite') notes.bite[o.f.k] = (notes.bite[o.f.k] || 0) + o.bite; });
     const best = war.pads.map(p => [p, cover(war, p, 95)]);
     let wait = 0, waveAt = [];
     const spot = () => { const l = war.pads.filter(p => !p.vine && !p.mate); if (!l.length) return null; if (R() > S.plan) return l[Math.floor(R() * l.length)]; return l.sort((a, b) => best[b.i][1] - best[a.i][1])[0]; };
@@ -31,8 +39,8 @@ function play(stage, isle, S, notes) {
         if (R() < S.pair) {      // 같은 모습 둘을 겹침
             for (const m of M) { if (m.stage > 1) continue; const o = M.find(x => x !== m && x.k === m.k && x.stage === m.stage); if (o) { const [a, b] = best[m.pad.i][1] < best[o.pad.i][1] ? [m, o] : [o, m]; war.drop(a, b.pad); return; } }
         }
-        if (S.sky > R() && war.phase === 'ready' && war.w > 2 && war.calls < callsOf(isle) && war.wave.list.some(o => o.chief || FOE[o.k].boss)) { const c = {}; for (const m of M) c[m.k] = (c[m.k] || 0) + 2 ** m.stage; const k = Object.keys(c).sort((a, b) => c[b] - c[a])[0]; if (k && k !== war.sky) { war.callSky(k); return; } }
-        if (war.phase === 'fight' && S.kite > R() && war.hero.skill <= 0 && war.reach(war.hero.x, war.hero.y, 84).length >= 3) { war.kite(); return; }
+        if (S.sky > R() && war.phase === 'ready' && war.w > 2 && war.calls < callsOf(isle) && war.wave.list.some(o => o.chief || FOE[o.k].boss)) { const c = {}; for (const m of M) c[skyOf(m.k)] = (c[skyOf(m.k)] || 0) + 2 ** m.stage; const k = Object.keys(c).sort((a, b) => c[b] - c[a])[0]; if (k && k !== war.sky) { war.callSky(k); return; } }
+        if (war.phase === 'fight' && S.kite > R() && war.hero.skill <= 0 && war.reach(war.hero.x, war.hero.y, war.H.wall ? 70 : war.H.skillR).length >= 3) { war.kite(); return; }
         if (war.phase === 'fight' && S.hero > R()) { const f = war.foes.slice().sort((a, b) => b.s - b.path.long - a.s + a.path.long)[0]; if (f) { const [x, y] = spotOn(f.path, Math.min(f.path.long - 70, f.s + 26)); war.walk(x, y); } }
         const can = war.cards.map((k, i) => ({ k, i })).filter(o => FRIEND[o.k].cost <= war.gold), want = need();
         const mateOf = k => M.find(m => m.k === k && !m.stage);
@@ -41,7 +49,7 @@ function play(stage, isle, S, notes) {
             if (pair && R() < S.pair) { war.place(pair.i, mateOf(pair.k).pad); return; }
             const p = spot();
             if (p) {
-                const kinds = new Set(M.map(m => m.k)), l = can.map(o => [o, (want[o.k] || 0) * S.type + (kinds.has(o.k) ? 3 : 1.5 * S.type) + R() * 6]).sort((a, b) => b[1] - a[1]);
+                const kinds = new Set(M.map(m => m.k)), l = can.map(o => [o, (want[skyOf(o.k)] || 0) * S.type + (kinds.has(o.k) ? 3 : 1.5 * S.type) + R() * 6]).sort((a, b) => b[1] - a[1]);
                 if (M.length < 9 || war.gold > 160) { war.place(l[0][0].i, p); return; }
             }
         }
@@ -96,11 +104,18 @@ try:
             for deep in (0, 1, 2, 3, 4):
                 l = d.execute_script(code + BOT + 'const [n, S, times, deep] = arguments, isle = { spring: deep, jar: deep, nest: deep, kite: deep, bell: deep }, out = []; for (let i = 0; i < times; i++) { const r = play(n, isle, S, { bite: {} }); out.push([r.win, r.w, r.hp / r.max]); } return out;', n, S, times, deep)
                 print(who, f'섬 {deep}단계', f'이김 {sum(x[0] for x in l) / len(l) * 100:.0f}%', '남은 샘', f'{sum(x[2] for x in l if x[0]) / max(1, sum(x[0] for x in l)) * 100:.0f}%', '막은 무리', sorted(x[1] for x in l)[len(l) // 2], flush=True)
+    elif arg[0] == 'part':
+        a, b, S, times, deep = int(arg[1]), int(arg[2]), SKILL[arg[3]], int(arg[4] or 12), int(arg[5] or 2)
+        for n in range(a, b):
+            l = d.execute_script(code + BOT + 'const [n, S, times, deep] = arguments, isle = { spring: deep, jar: deep, nest: deep, kite: deep, bell: deep }, bite = {}, out = []; for (let i = 0; i < times; i++) { const r = play(n, isle, S, { bite }); out.push([r.win, r.w, r.hp / r.max, r.t, r.forms.join("/"), r.gold]); } return [out, bite];', n, S, times, deep)
+            l, bite = l
+            top = sorted(bite.items(), key=lambda q: -q[1])[:4]
+            print(f'{arg[3]} 섬{deep} {n + 1:2d}판 이김 {sum(x[0] for x in l) / len(l) * 100:3.0f}% 남은 샘 {sum(x[2] for x in l if x[0]) / max(1, sum(x[0] for x in l)) * 100:3.0f}% 막은 무리 {sorted(x[1] for x in l)[len(l) // 2]} {median([x[3] for x in l]):.0f}초 친구 {median([x[4] for x in l])} 빗방울 {median([x[5] for x in l])} 샌 것 {", ".join(f"{k}{v}" for k, v in top)}', flush=True)
     else:
         for who in SKILL if arg[0] in ('', '모두') else [arg[0]]:
             people = d.execute_script(code + BOT + 'const [S, n] = arguments; return Array.from({ length: n }, () => career(S));', SKILL[who], int(arg[1] or 12))
             print(f'\n{who} {len(people)}명')
-            for n in range(12):
+            for n in range(24):
                 l = [p[n] for p in people if len(p) > n]
                 if not l:
                     print(n + 1, '아무도 못 옴'); break

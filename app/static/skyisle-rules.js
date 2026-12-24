@@ -15,12 +15,13 @@ const STRONG = 1.5, WEAK = .7, BLESS = 1.4;      // 이기는 기운, 지는 기
 const versus = (a, b) => !a || !b ? 1 : SKY[a].beat === b ? STRONG : SKY[b].beat === a ? WEAK : 1;
 const beater = k => SKIES.find(s => SKY[s].beat === k) || null;
 
-/* ───────── 친구 ───────── 같은 친구 둘을 겹치면 다음 모습. 셋째 모습은 두 갈래 가운데 하나
+/* ───────── 친구 ───────── 날씨마다 둘. 같은 친구 둘을 겹치면 다음 모습. 셋째 모습은 두 갈래 가운데 하나. from: 이 판이 열리면 함께함 (없으면 판의 team에 처음 나올 때)
    do: ring 둘레 모두 · beam 센 햇살 · drop 퍼지는 물방울 · chain 이어지는 번개 · strike 벼락 한 방 · shot 멀리 한 발 · slash 칼바람
+       line 한 줄로 꿰뚫기 · boom 갔다가 돌아오는 부메랑 / 땅으로만 가서 나는 적은 못 맞힘: pool 물웅덩이 · roll 길을 거슬러 구르는 구슬 · hop 뛰어내리기
    r 닿는 거리, cd 쉬는 시간(초), hit 피해 */
 const FRIEND = {
     sun: {
-        cost: 55, say: '가까이 온 먹구름단 모두에게 햇살을 쏘아요', forms: [
+        sky: 'sun', cost: 55, say: '가까이 온 먹구름단 모두에게 햇살을 쏘아요', forms: [
             { n: '햇뭉이', pic: 'sun1', do: 'ring', r: 62, cd: 1.15, hit: 9 },
             { n: '햇갈기', pic: 'sun2', do: 'ring', r: 70, cd: 1.1, hit: 21 }],
         ends: [
@@ -28,7 +29,7 @@ const FRIEND = {
             { n: '노을갈기', pic: 'sun4', do: 'beam', r: 112, cd: 1.5, hit: 92, count: 3, burn: .5, d: '멀리 있는 셋을 태워서 3초 동안 더 아프게 해요' }],
     },
     rain: {
-        cost: 55, say: '물방울이 퍼지며 느리게 만들어요', forms: [
+        sky: 'rain', cost: 55, say: '물방울이 퍼지며 느리게 만들어요', forms: [
             { n: '빗달팽', pic: 'rain1', do: 'drop', r: 96, cd: 1.35, hit: 10, area: 28, slow: .3 },
             { n: '소낙달팽', pic: 'rain2', do: 'drop', r: 104, cd: 1.3, hit: 23, area: 32, slow: .36 }],
         ends: [
@@ -36,7 +37,7 @@ const FRIEND = {
             { n: '이슬달팽', pic: 'rain4', do: 'drop', r: 114, cd: 1.1, hit: 36, area: 42, slow: .6, soak: .3, d: '아주 느려지고, 젖은 동안 30% 더 아파해요' }],
     },
     bolt: {
-        cost: 60, say: '번개가 옆으로 이어져요', forms: [
+        sky: 'bolt', cost: 60, say: '번개가 옆으로 이어져요', forms: [
             { n: '찌릿염', pic: 'bolt1', do: 'chain', r: 90, cd: 1.2, hit: 12, count: 2 },
             { n: '번쩍염', pic: 'bolt2', do: 'chain', r: 98, cd: 1.15, hit: 26, count: 3 }],
         ends: [
@@ -44,7 +45,7 @@ const FRIEND = {
             { n: '우레염', pic: 'bolt4', do: 'chain', r: 108, cd: 1.1, hit: 46, count: 7, d: '번개가 일곱까지 이어져요' }],
     },
     snow: {
-        cost: 60, say: '멀리 있는 튼튼한 적부터 맞혀요', forms: [
+        sky: 'snow', heavy: true, cost: 60, say: '멀리 있는 튼튼한 적부터 맞혀요', forms: [
             { n: '눈부엉', pic: 'snow1', do: 'shot', r: 138, cd: 1.9, hit: 27 },
             { n: '서리부엉', pic: 'snow2', do: 'shot', r: 150, cd: 1.8, hit: 60 }],
         ends: [
@@ -52,12 +53,52 @@ const FRIEND = {
             { n: '눈꽃부엉', pic: 'snow4', do: 'shot', r: 160, cd: 1.6, hit: 104, area: 46, d: '맞은 자리에서 눈꽃이 터져 둘레도 다쳐요' }],
     },
     wind: {
-        cost: 50, say: '아주 빠르게 칼바람을 날려요', forms: [
+        sky: 'wind', cost: 50, say: '아주 빠르게 칼바람을 날려요', forms: [
             { n: '휘담비', pic: 'wind1', do: 'slash', r: 82, cd: .5, hit: 7.4 },
             { n: '돌개담비', pic: 'wind2', do: 'slash', r: 90, cd: .46, hit: 15.4 }],
         ends: [
             { n: '회오리담비', pic: 'wind3', do: 'slash', r: 98, cd: .42, hit: 30, push: 34, every: 11, d: '가끔 회오리를 일으켜 뒤로 날려 보내요' },
             { n: '산들담비', pic: 'wind4', do: 'slash', r: 98, cd: .5, hit: 25, cheer: .3, d: '가까이 있는 친구들이 30% 빨라져요' }],
+    },
+    fly: {
+        sky: 'bolt', from: 12, cost: 65, say: '번개 구슬이 길을 거슬러 굴러가요', forms: [
+            { n: '깜빡반디', pic: 'fly1', do: 'roll', r: 92, cd: 2.2, hit: 17, size: 13, run: 150 },
+            { n: '반짝반디', pic: 'fly2', do: 'roll', r: 98, cd: 2.1, hit: 37, size: 15, run: 170 }],
+        ends: [
+            { n: '천둥반디', pic: 'fly3', do: 'roll', r: 106, cd: 2.2, hit: 92, size: 20, run: 190, burst: 46, d: '커다란 구슬이 끝까지 굴러가서 펑 터져요' },
+            { n: '별빛반디', pic: 'fly4', do: 'roll', r: 106, cd: 2.1, hit: 50, size: 15, run: 190, twin: true, stun: .45, d: '별 구슬 둘이 굴러가며 잠깐씩 멈춰 세워요' }],
+    },
+    quill: {
+        sky: 'sun', from: 13, cost: 60, say: '햇살 가시가 한 줄로 꿰뚫어요', forms: [
+            { n: '볕도치', pic: 'quill1', do: 'line', r: 100, cd: 1.5, hit: 16, wide: 11 },
+            { n: '햇도치', pic: 'quill2', do: 'line', r: 108, cd: 1.45, hit: 35, wide: 12 }],
+        ends: [
+            { n: '한낮도치', pic: 'quill3', do: 'line', r: 148, cd: 1.5, hit: 98, wide: 15, pierce: true, d: '아주 멀리까지 꿰뚫고, 단단한 껍데기도 소용없어요' },
+            { n: '해바라기도치', pic: 'quill4', do: 'line', r: 110, cd: 1.4, hit: 54, wide: 13, rays: 3, d: '햇살 가시가 세 갈래로 퍼져요' }],
+    },
+    glide: {
+        sky: 'wind', from: 15, cost: 55, say: '나뭇잎 부메랑이 갔다가 돌아와요', forms: [
+            { n: '살랑다람', pic: 'glide1', do: 'boom', r: 92, cd: 1.3, hit: 8.5 },
+            { n: '휘휘다람', pic: 'glide2', do: 'boom', r: 100, cd: 1.25, hit: 18 }],
+        ends: [
+            { n: '태풍다람', pic: 'glide3', do: 'boom', r: 112, cd: 1.3, hit: 31, rays: 3, d: '부메랑 셋을 한꺼번에 던져요' },
+            { n: '보따리다람', pic: 'glide4', do: 'boom', r: 106, cd: 1.15, hit: 34, tip: 2, d: '가까이에서 쓰러진 먹구름단마다 빗방울을 2개 더 모아요' }],
+    },
+    hare: {
+        sky: 'snow', from: 18, cost: 60, say: '쿵 뛰어내려 단단한 껍데기를 깨요', forms: [
+            { n: '눈토깽', pic: 'hare1', do: 'hop', r: 80, cd: 2.4, hit: 22, area: 28 },
+            { n: '함박토깽', pic: 'hare2', do: 'hop', r: 86, cd: 2.3, hit: 48, area: 32 }],
+        ends: [
+            { n: '빙하토깽', pic: 'hare3', do: 'hop', r: 92, cd: 2.4, hit: 116, area: 52, stun: .7, d: '아주 넓게 쿵! 맞으면 잠깐 얼어붙어요' },
+            { n: '눈보라토깽', pic: 'hare4', do: 'hop', r: 92, cd: 2, hit: 84, area: 42, field: 3, slow: .45, d: '내려앉은 곳에 눈밭이 남아 느려지게 해요' }],
+    },
+    duck: {
+        sky: 'rain', from: 20, cost: 60, say: '길에 물웅덩이를 깔아요', forms: [
+            { n: '퐁오리', pic: 'duck1', do: 'pool', r: 88, cd: 2.6, hit: 5, area: 26, last: 3, slow: .15 },
+            { n: '비오리', pic: 'duck2', do: 'pool', r: 94, cd: 2.5, hit: 11, area: 30, last: 3.2, slow: .15 }],
+        ends: [
+            { n: '파도오리', pic: 'duck3', do: 'pool', r: 102, cd: 2.6, hit: 28, area: 42, last: 3.4, slow: .15, push: 20, d: '웅덩이에서 파도가 솟아 뒤로 밀어내요' },
+            { n: '안개오리', pic: 'duck4', do: 'pool', r: 102, cd: 2.6, hit: 17, area: 44, last: 5, slow: .35, soak: .25, d: '안개가 오래 남고, 그 안에서는 25% 더 아파해요' }],
     },
 };
 const KINDS = Object.keys(FRIEND);
@@ -65,6 +106,7 @@ const CHEER_R = 92;                                  // 산들담비가 북돋�
 const formOf = (k, stage, end) => stage < 2 ? FRIEND[k].forms[stage] : FRIEND[k].ends[end];
 const REROLL = 10, BACK = .6;                        // 다시 뽑기 값, 보낼 때 돌려받는 몫
 const worth = (k, stage) => Math.round(FRIEND[k].cost * 2 ** stage * BACK);
+const skyOf = k => FRIEND[k].sky, hueOf = k => SKY[skyOf(k)].c;
 
 /* ───────── 먹구름단 ───────── hp·v(1초에 가는 칸)·pay(빗방울)·bite(샘을 다치게 하는 만큼)·h(키) */
 const FOE = {
@@ -77,13 +119,19 @@ const FOE = {
     stack: { n: '겹구름', hp: 2.7, v: 19, pay: 6, bite: 2, h: 58, d: '쓰러지면 심술구름 셋으로 갈라져요' },
     whale: { n: '폭풍고래', sky: 'bolt', boss: true, hp: 20, v: 13, pay: 60, bite: 10, h: 104, d: '천둥을 울려 친구들을 깜짝 놀라게 해요' },
     turtle: { n: '장마거북', sky: 'rain', boss: true, hp: 26, v: 12, pay: 80, bite: 10, h: 104, d: '껍데기에 숨었다가 웅덩이개굴을 불러요' },
+    beetle: { n: '방패풍뎅', sky: 'bolt', hp: 1.6, v: 24, pay: 6, bite: 1, h: 42, guard: 4, d: '처음 네 번은 맞아도 끄떡없어요' },
+    bat: { n: '회오리박쥐', sky: 'wind', fly: true, hp: .85, v: 38, pay: 4, bite: 1, h: 38, d: '날아다녀서 웅덩이와 구슬, 눈사람을 그냥 지나가요' },
+    boar: { n: '천둥멧돼지', sky: 'bolt', boss: true, hp: 25, v: 12, pay: 90, bite: 10, h: 104, d: '발을 구르다가 돌진해요. 그때 멈춰 세우면 그만둬요' },
+    ball: { n: '눈덩이굴렁', sky: 'snow', hp: 1.65, v: 17, pay: 6, bite: 2, h: 42, d: '구를수록 빨라지고, 멈춰 세우면 다시 느려져요' },
+    jelly: { n: '진눈해파리', sky: 'rain', hp: 1.5, v: 23, pay: 6, bite: 1, h: 46, d: '쓰러지면서 가까운 친구를 꽁꽁 얼려요' },
+    mammoth: { n: '눈보라매머드', sky: 'snow', boss: true, hp: 30, v: 11, pay: 110, bite: 10, h: 114, d: '눈보라를 일으켜 친구들을 느리게 해요' },
 };
 const CHIEF = { hp: 5, v: .8, pay: 6, bite: 4, z: 1.55 };      // 우두머리: 보통보다 크고 튼튼함
 
 /* ───────── 판 ───────── 무리 하나는 '날씨 적수 적수…'. 날씨 S해 R비 B번개 N눈 W바람,
-   적 c심술구름 k찌직벌레 f안개도둑 h우박게 g웅덩이개굴 p땡볕버섯 t겹구름 X폭풍고래 Y장마거북, 대문자 앞의 !는 우두머리
-   hp: 심술구름 한 마리의 힘, up: 무리마다 세지는 만큼, team: 부를 수 있는 친구 */
-const LETTER = { c: 'cloud', k: 'spark', f: 'fog', h: 'hail', g: 'frog', p: 'parasol', t: 'stack', X: 'whale', Y: 'turtle' };
+   적 c심술구름 k찌직벌레 f안개도둑 h우박게 g웅덩이개굴 p땡볕버섯 t겹구름 b방패풍뎅 v회오리박쥐 o눈덩이굴렁 j진눈해파리, 대장 X폭풍고래 Y장마거북 Z천둥멧돼지 M눈보라매머드. 앞의 !는 우두머리
+   hp: 심술구름 한 마리의 힘, up: 무리마다 세지는 만큼, team: 부를 수 있는 친구 (함께할 친구가 다섯을 넘으면 골라서 감), vines·rods: 덩굴·번개 바위의 수, ice: 얼음길 */
+const LETTER = { c: 'cloud', k: 'spark', f: 'fog', h: 'hail', g: 'frog', p: 'parasol', t: 'stack', b: 'beetle', v: 'bat', o: 'ball', j: 'jelly', X: 'whale', Y: 'turtle', Z: 'boar', M: 'mammoth' };
 const WX = { S: 'sun', R: 'rain', B: 'bolt', N: 'snow', W: 'wind' };
 const T3 = ['sun', 'rain', 'wind'], T4 = [...T3, 'bolt'], T5 = [...T4, 'snow'];
 const STAGES = [
@@ -99,24 +147,63 @@ const STAGES = [
     { map: 'm4', n: '폭포 가는 길', team: T5, gold: 240, vines: 2, hp: 455, up: 1.135, waves: ['R c14', 'W k18', 'B g10', 'S h8', 'R p7', 'N t6', 'W f12', 'R p5 g8', 'S h8 c8', 'B k22', 'R t5 p4', 'N h6 !h2'] },
     { map: 'm4', n: '젖은 돌계단', team: T5, gold: 240, vines: 3, hp: 450, up: 1.13, waves: ['B g9', 'S h8', 'R p7 c6', 'W f12', 'N t6', 'B k24', 'R p8', 'S h9 g5', 'W f12 k8', 'R t7', 'B g14', 'S h8 p5', 'N t5 !t1 !f2'] },
     { map: 'm4', n: '장마거북의 연못', team: T5, gold: 250, vines: 3, hp: 490, up: 1.125, waves: ['R c16', 'B g10', 'S h9', 'W k24', 'R p8', 'N t7', 'W f14', 'B g12 k8', 'S h10', 'R p8 t3', 'W k20 !k3', 'N t8', 'B f12 g8', 'S h8 p3 !p1', 'R g8 Y1'] },
+    { map: 'm5', n: '번개 오솔길', team: T5, gold: 250, rods: 2, hp: 630, up: 1.125, waves: ['B c14', 'W v6', 'R k18', 'B b4', 'S h8', 'W v8 c6', 'B b6', 'N t5', 'R f10 k8', 'B b6 v6', 'W c10 !b1'] },
+    { map: 'm5', n: '보랏빛 벼랑', team: T5, gold: 250, rods: 3, hp: 660, up: 1.125, waves: ['W v8', 'B b5', 'S c14 h3', 'R k22', 'B b6 c6', 'N t6', 'W v12', 'S h9', 'B b8', 'R f10 v6', 'N t5 b4', 'B k16 !v1'] },
+    { map: 'm5', n: '벼락 바위 언덕', team: T5, gold: 260, rods: 3, hp: 690, up: 1.125, waves: ['B b6', 'R f12', 'W v10', 'S h9 c6', 'B k24', 'N t7', 'B b9', 'W v12 k8', 'R p7 c8', 'B b8 v6', 'S h10', 'N t6 !b1 !v1'] },
+    { map: 'm6', n: '지름길 소동', team: T5, gold: 270, rods: 2, hp: 690, up: 1.12, waves: ['B c14', 'W v9', 'S b6', 'R k22', 'N t6', 'B v8 b4', 'W f12', 'S h10', 'B b9', 'R g12 k6', 'W v14', 'N t6 b4', 'B v8 !b1 !k1'] },
+    { map: 'm6', n: '천둥 골짜기', team: T5, gold: 270, rods: 3, hp: 660, up: 1.12, waves: ['W v10', 'B b7', 'R p7', 'S h10', 'B k26', 'N t7', 'W v14', 'B b10', 'R f12 g6', 'S h10 v6', 'N t8', 'B b10 k10', 'W v12 !b2'] },
+    { map: 'm6', n: '천둥멧돼지의 산마루', team: T5, gold: 280, rods: 3, hp: 620, up: 1.11, waves: ['B c16', 'W v12', 'B b8', 'S h10', 'R k26', 'N t8', 'B b10 v4', 'W v16', 'R p8 f6', 'S h11', 'B b12', 'N t8 b4', 'W v14 k12', 'R f10 !b1 !v1', 'B b6 Z1'] },
+    { map: 'm7', n: '첫눈 들판', team: T5, gold: 380, ice: true, hp: 405, up: 1.11, waves: ['N c16', 'S o4', 'W v10', 'N j7', 'R k24', 'S h10', 'N o8', 'W v12 j4', 'B b10', 'N j10', 'S t8', 'N o8 !j1'] },
+    { map: 'm7', n: '얼음 연못', team: T5, gold: 380, ice: true, hp: 400, up: 1.11, waves: ['S o5', 'N j8', 'W f14', 'N h10', 'B k28', 'S o9', 'R j10 g6', 'N t8', 'W v16', 'S o9 h5', 'N j12', 'B b10 c8', 'N o8 !o1'] },
+    { map: 'm7', n: '두 갈래 눈길', team: T5, gold: 390, ice: true, hp: 355, up: 1.1, waves: ['N o5', 'R g10', 'S j9', 'W v14', 'N o10 c6', 'B b10', 'S h11', 'N j12 k8', 'R p8 c8', 'W f14 v6', 'N o12', 'S t9', 'R j12 g8', 'N o10 !h1 !j1'] },
+    { map: 'm8', n: '고리 얼음길', team: T5, gold: 300, ice: true, hp: 790, up: 1.115, waves: ['N c18', 'S o9', 'N j10', 'W v16', 'B b10', 'N o12', 'R k30', 'S h12', 'N j12 o4', 'W v18', 'N t9', 'S o12', 'R p9 j6', 'N o12 !o2'] },
+    { map: 'm8', n: '오로라 골짜기', team: T5, gold: 310, ice: true, hp: 810, up: 1.11, waves: ['S o10', 'W v16', 'N j12', 'B b12', 'R g16', 'N o12 h4', 'W f16', 'S t9', 'N j14', 'B k32', 'N o14', 'R p9 g8', 'W v20', 'S h12 j6', 'N t9 !o1 !j1 !b1'] },
+    { map: 'm8', n: '눈보라매머드의 언덕', team: T5, gold: 320, ice: true, hp: 840, up: 1.11, waves: ['N c20', 'S o11', 'W v18', 'N j13', 'B b12', 'R k32', 'N o13 j4', 'S h13', 'W f16 v8', 'N t10', 'B b13 k10', 'R p10 j6', 'N o16', 'S t10 h4', 'W v20 !v1', 'N o8 j6 M1'] },
 ];
 const REGION = [
     { n: '구름 들판', d: '하늘에 뜬 풀밭이에요. 길이 갈라졌다 다시 만나요.', from: 0, to: 6 },
     { n: '비 오는 숲', d: '비가 자주 와요. 덩굴이 자리를 막고 있어요.', from: 6, to: 12 },
+    { n: '번개 봉우리', d: '번개 바위에 선 친구는 30% 빨라져요. 번개 치는 날에는 벼락을 맞아 잠깐 멈추지만, 번개 친구는 더 빨라져요.', from: 12, to: 18 },
+    { n: '눈꽃 고원', d: '얼음길에서는 먹구름단이 미끄러져 빨라져요. 해가 뜨면 녹아서 괜찮아요.', from: 18, to: 24 },
 ];
-const SOON = ['번개 봉우리', '눈꽃 고원', '폭풍의 눈'];
+const SOON = '폭풍의 눈';                            // 다음에 만들 곳
 const VINE = 40;                                     // 덩굴을 걷는 값
 /* '무리 글' → { sky, list: [{ k, n, chief }] } */
 const waveOf = s => { const [w, ...l] = s.split(' '); return { sky: WX[w], list: l.map(x => { const chief = x[0] === '!', y = chief ? x.slice(1) : x; return { k: LETTER[y[0]], n: +y.slice(1), chief }; }) }; };
 const powerOf = (stage, w) => STAGES[stage].hp * STAGES[stage].up ** w;
+const foesOf = stage => [...new Set(STAGES[stage].waves.flatMap(s => waveOf(s).list.map(o => o.k)))];
+const bossOf = stage => foesOf(stage).find(k => FOE[k].boss) || null;
 
-/* ───────── 섬 가꾸기 ───────── 무지개 조각으로 넷을 네 단계까지 */
+/* ───────── 함께 갈 친구 다섯 ───────── open: 열린 판의 수. 다섯을 넘게 만난 뒤부터는 판마다 골라서 감 */
+const TEAM = 5;
+const joinOf = k => FRIEND[k].from ?? STAGES.findIndex(s => s.team.includes(k));
+const friendsOf = open => KINDS.filter(k => joinOf(k) < open);
+/* 그 판에 많이 오는 먹구름단을 이기는 친구부터. 같은 날씨만 몰리지 않게 둘째부터는 조금 덜 침 */
+function bestFive(stage, open) {
+    const l = friendsOf(open), need = {}, got = [];
+    if (l.length <= TEAM) return STAGES[stage].team;
+    for (const s of STAGES[stage].waves) {
+        const { sky, list } = waveOf(s);
+        need[sky] = (need[sky] || 0) + 3;
+        for (const o of list) { const b = FOE[o.k].sky && beater(FOE[o.k].sky); if (b) need[b] = (need[b] || 0) + o.n * FOE[o.k].hp * (o.chief ? CHIEF.hp : 1); }
+    }
+    const point = k => (need[skyOf(k)] || 0) * (got.some(o => skyOf(o) === skyOf(k)) ? .45 : 1) + (FRIEND[k].from ? .5 : 0);
+    while (got.length < TEAM) got.push(l.filter(k => !got.includes(k)).sort((a, b) => point(b) - point(a))[0]);
+    return KINDS.filter(k => got.includes(k));
+}
+/* 고른 다섯을 쓸 수 있으면 그대로, 아니면 알아서 */
+function teamFor(stage, open, five) {
+    const l = friendsOf(open);
+    return l.length > TEAM && Array.isArray(five) && five.length === TEAM && new Set(five).size === TEAM && five.every(k => l.includes(k)) ? KINDS.filter(k => five.includes(k)) : bestFive(stage, open);
+}
+
+/* ───────── 섬 가꾸기 ───────── 무지개 조각으로 다섯 곳을 네 단계까지 */
 const COST = [50, 110, 200, 320];
 const ISLE = {
     spring: { n: '무지개 샘', pic: 'h-spring', up: ['샘의 힘 +3', '샘의 힘 +6', '샘의 힘 +9', '샘의 힘 +12'] },
     jar: { n: '빗물 항아리', pic: 'h-jar', up: ['시작할 때 빗방울 +20', '시작할 때 빗방울 +40', '시작할 때 빗방울 +60', '시작할 때 빗방울 +80'] },
     nest: { n: '친구 둥지', pic: 'h-nest', up: ['친구들 힘 +5%', '친구들 힘 +10%', '친구들 힘 +15%', '친구들 힘 +20%'] },
-    kite: { n: '연 공방', pic: 'h-kite', up: ['하늬 힘 +30%, 연을 더 자주', '하늬 힘 +60%, 연을 더 자주', '하늬 힘 +90%, 연을 더 자주', '하늬 힘 +120%, 연을 더 자주'] },
+    kite: { n: '연 공방', pic: 'h-kite', up: ['영웅 힘 +30%, 재주를 더 자주', '영웅 힘 +60%, 재주를 더 자주', '영웅 힘 +90%, 재주를 더 자주', '영웅 힘 +120%, 재주를 더 자주'] },
     bell: { n: '날씨 종', pic: 'h-bell', up: ['날씨 부르기 한 판에 2번', '날씨 부르기 한 판에 3번', '부른 날씨의 친구가 더 세져요', '날씨 부르기 한 판에 4번'] },
 };
 const NOISLE = { spring: 0, jar: 0, nest: 0, kite: 0, bell: 0 };
@@ -124,8 +211,14 @@ const SPRING = 20;
 const springOf = isle => SPRING + isle.spring * 3;
 const callsOf = isle => [1, 2, 3, 3, 4][isle.bell];
 const blessOf = (isle, called) => BLESS + (called && isle.bell >= 3 ? .2 : 0);
-const HERO = { v: 92, r: 62, cd: .6, hit: .32, skill: 26, skillR: 84, skillHit: 1.6, lift: 2.2 };      // 하늬 (hit·skillHit는 그 판 심술구름의 처음 힘에 견준 몫)
-const skillWait = isle => HERO.skill - isle.kite * 2;
+/* ───────── 영웅 ───────── from: 이 판이 열리면 함께함. v 걷는 빠르기, r 닿는 거리, many 한 번에 맞히는 수, skill 재주를 쉬는 시간 (hit·skillHit는 그 판 심술구름의 처음 힘에 견준 몫) */
+const HEROES = {
+    hani: { n: '하늬', from: 0, pic: 'kid', act: 'kid2', v: 92, r: 62, cd: .6, hit: .32, skill: 26, skillR: 84, skillHit: 1.6, lift: 2.2, art: '연 날리기', d: '연을 날려 둘레의 먹구름단을 하늘로 띄워요' },
+    uru: { n: '우르', from: 12, pic: 'uru', act: 'uru2', v: 84, r: 74, cd: .95, hit: .22, many: 3, skill: 28, skillR: 112, skillHit: .9, beat: 6, fast: .6, art: '천둥북', d: '북을 울려 둘레의 친구들을 6초 동안 60% 빠르게 해요. 멈춘 친구도 깨워요' },
+    sobok: { n: '소복', from: 18, pic: 'sobok', act: 'sobok2', v: 86, r: 104, cd: .85, hit: .38, slow: .25, skill: 30, skillR: 60, skillHit: .8, wall: 5, art: '눈사람', d: '가까운 길에 눈사람을 세워 5초 동안 막아요' },
+};
+const heroesOf = open => Object.keys(HEROES).filter(k => HEROES[k].from < open);
+const skillWait = (isle, who = 'hani') => HEROES[who].skill - isle.kite * 2;
 
 /* ───────── 별·조각·점수 ───────── left: 남은 샘의 몫(0~1), waves: 막아 낸 무리의 수 */
 const starsOf = left => left >= .9 ? 3 : left >= .5 ? 2 : 1;

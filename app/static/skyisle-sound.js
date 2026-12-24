@@ -1,9 +1,9 @@
-// 구름섬 날씨지기: 소리. 배경음악 넷과 효과음(로컬 AI로 만든 mp3, mockups/games-3d-tool/minicar-full/sound.py·mix.py의 sky), 가락은 합성음
+// 구름섬 날씨지기: 소리. 배경음악 여섯과 효과음(로컬 AI로 만든 mp3, mockups/games-3d-tool/minicar-full/sound.py·mix.py의 sky), 가락은 합성음
 // 화면을 한 번 누른 뒤부터 남. 받지 못한 소리는 없는 대로 넘어감
 'use strict';
 
 const sound = (() => {
-    const LOUD = { sun: .3, drop: .32, zap: .3, bolt: .5, ice: .3, wind: .16, gust: .6, poof: .32, bite: .7, vine: .6, roar: .8, cheer: .6 };
+    const LOUD = { sun: .3, drop: .32, zap: .3, bolt: .5, ice: .3, wind: .16, gust: .6, poof: .32, bite: .7, vine: .6, roar: .8, cheer: .6, drum: .8, thud: .5, boar: .8 };
     const got = {}, lately = {};
     let ac = null, out = null, song = null, fx = null, now = null, wanted = null, off = { music: false, fx: false }, low = false;
     const load = n => got[n] ||= fetch(`/skyisle/s-${n}.mp3?v=1`).then(r => { if (!r.ok) throw Error(r.status); return r.arrayBuffer(); }).then(b => ac.decodeAudioData(b)).catch(() => { delete got[n]; return null; });
@@ -54,16 +54,17 @@ const sound = (() => {
         o.connect(g); o.start(n); o.stop(n + t + .05);
     }
     const tune = (l, t, v, gap, type) => l.forEach((f, i) => tone(f, f, t, v, type, i * gap));
-    const SHOT = { ring: ['sun', .12], beam: ['sun', .2], chain: ['zap', .13], strike: ['bolt', .3] };
+    const SHOT = { ring: ['sun', .12], beam: ['sun', .2], chain: ['zap', .13], strike: ['bolt', .3], line: ['sun', .14], roll: ['zap', .2], boom: ['wind', .16] };
     const HEAR = {
         cast({ m, A }) { const q = SHOT[A.do]; if (q) once(q[0], 1.12 - m.stage * .1, .75 + m.stage * .18, q[1]); },
-        land({ A, m, gust }) { if (gust) once('gust', 1.25, .5, .5); else if (A.do === 'slash') once('wind', 1.1 - m.stage * .06, .8 + m.stage * .2, .14); else once(A.do === 'drop' ? 'drop' : 'ice', 1.1 - m.stage * .1, .8 + m.stage * .2, .1); },
+        land({ A, m, gust }) { if (gust) once('gust', 1.25, .5, .5); else if (A.do === 'slash') once('wind', 1.1 - m.stage * .06, .8 + m.stage * .2, .14); else if (A.do === 'hop') once('thud', 1.2 - m.stage * .12, .7 + m.stage * .2, .1); else once(A.do === 'drop' || A.do === 'pool' ? 'drop' : 'ice', 1.1 - m.stage * .1, .8 + m.stage * .2, .1); },
         fell({ f }) { once('poof', f.F.boss ? .6 : f.chief ? .8 : 1.1, f.F.boss || f.chief ? 1.8 : 1, .07); if (f.F.boss) once('bolt', .8, 1.2); },
         come() { tone(420, 640, .1, .16); tone(640, 960, .12, .12, 'triangle', .07); }, move() { tone(520, 420, .09, .12); },
         grow() { tune([523, 659, 784, 1047], .22, .13, .07); }, bloom() { tune([523, 659, 784, 1047, 1319, 1568], .3, .14, .08); once('cheer', 1.1, .5); },
         sell() { tune([784, 587], .14, .12, .08); }, clear() { once('vine'); }, reroll() { tune([700, 880, 760], .06, .09, .04, 'square'); }, early() { tune([988, 1319], .12, .1, .06); },
         sky() { tune([880, 1175, 1480, 1760], .5, .1, .09); }, wave() { tune([392, 523], .22, .13, .13); }, pass() { tune([659, 784, 1047], .2, .12, .09); },
-        bite() { once('bite', 1, 1, .2); tone(240, 90, .3, .2, 'sawtooth'); }, kite() { once('gust', 1, 1, .5); }, thunder() { once('bolt', .9, 1); }, shell() { once('roar', 1.3, .6, 2); }, hatch() { once('drop', .7, 1.4); }, swing() { once('wind', 1.3, .7, .2); },
+        bite() { once('bite', 1, 1, .2); tone(240, 90, .3, .2, 'sawtooth'); }, kite() { once('gust', 1, 1, .5); }, drum() { once('drum', 1, 1.2, .5); tone(150, 60, .35, .3, 'sine'); tone(150, 60, .35, .3, 'sine', .28); }, wall() { once('thud', .8, 1.5); tune([784, 1047], .16, .1, .08); }, melt() { once('drop', .7, .8); }, guard() { tone(1500, 900, .06, .05, 'square'); }, burst(o) { if (o.A.burst) once('bolt', 1.5, .45, .2); },
+        chill() { once('ice', .7, 1.4, .2); }, rod() { once('bolt', 1.2, .8, .5); }, stamp() { once('boar', 1, 1, 2); }, blizzard() { once('gust', .6, 1.6, 2); }, thunder() { once('bolt', .9, 1); }, shell() { once('roar', 1.3, .6, 2); }, hatch() { once('drop', .7, 1.4); }, swing() { once('wind', 1.3, .7, .2); },
         over(win) { if (win) { once('cheer', 1, 1.2, 1); tune([523, 659, 784, 1047, 784, 1047, 1319], .32, .15, .12); } else tune([392, 330, 294, 220], .4, .16, .2); },
     };
     return {
