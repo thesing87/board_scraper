@@ -1,5 +1,5 @@
 // 3D 인테리어의 가구 32종 모양 (interior.js가 씀). 치수 m, 앞면 = +z, 바닥 중심 = 원점
-// 통짜 가구(소파·침대·변기 등)는 로컬 AI로 만든 모델, 칸이 치수대로 나뉘는 가구(옷장·주방장·선반 등)는 여기서 짜고 AI 재질을 입힘 (interior-art.js)
+// 통짜 가구는 로컬 AI(소파·침대·화분·옷)나 Blender(의자·변기·화장대)로 만든 모델, 서랍장은 Blender로 만든 부품을 조립, 칸이 치수대로 나뉘는 가구(옷장·주방장·선반 등)는 여기서 짜고 AI 재질을 입힘 (interior-art.js)
 import * as THREE from '/vendor/three/three.module.min.js';
 import { RoundedBoxGeometry } from '/vendor/three/addons/geometries/RoundedBoxGeometry.js';
 import * as ART from '/interior-art.js';
@@ -28,12 +28,11 @@ const cloth = (c, k = 1) => ART.skin('cloth', c, 0.95, k);
 const stone = () => ART.skin('stone', '#f4f2ee', 0.22);
 const chrome = () => M('#d3d7dc', 0.15, 0.9), steel = (c = '#a7adb5') => M(c, 0.3, 0.85);
 
-// AI 모델로 그림. 아직 못 받았으면 그동안 같은 크기의 흐린 상자 (다 받으면 interior.js가 다시 그림)
-function put(g, name, w, h, d, c) {
-  const m = ART.model(name, w, h, d, c); if (m) { g.add(m); return m; }
+// 모델로 그림. 아직 못 받았으면 그동안 같은 크기의 흐린 상자 (다 받으면 interior.js가 다시 그림)
+function soon(g, w, h, d, c) {
   const b = rb(g, w, h, d, M(c, 0.9), 0, h / 2, 0, Math.min(w, h, d) * 0.18); b.material.transparent = true; b.material.opacity = 0.35; b.material.depthWrite = false; b.userData.noShadow = true;
-  return null;
 }
+function put(g, name, w, h, d, c) { const m = ART.model(name, w, h, d, c); if (m) g.add(m); else soon(g, w, h, d, c); return m; }
 // 앞판(문·서랍)들: 사이를 띄워 그림자 틈이 생기게. knob(가운데 x, y, 폭, 높이, 열, 줄)
 function fronts(g, w, d, h, y0, cols, rows, mat, knob) {
   const gap = 0.004, pw = w / cols, ph = h / rows;
@@ -123,11 +122,27 @@ export const B = {
     fronts(g, w - 0.006, d, h - 0.07, 0.063, n, 1, body, (x, y, pw, ph, i) => rb(g, 0.014, hl, 0.022, bar, x + (n === 1 || i % 2 === 0 ? 1 : -1) * (pw / 2 - 0.035), h * 0.52, d / 2 + 0.012, 0.005));
   },
   shoecab(g, w, d, h, c) { B.wardrobe(g, w, d, h, c); },
+  // 서랍장: Blender로 빚은 앞판·손잡이·다리를 치수대로 조립 (넓으면 두 줄, 높으면 칸이 늘고 아래 서랍일수록 깊음)
   dresser(g, w, d, h, c) {
-    const lg = Math.min(0.09, h * 0.15), n = Math.max(1, Math.round((h - lg) / 0.22)), knob = steel('#b59a6a');
-    rb(g, w, h - lg, d - 0.02, furn(shade(c, -0.04), 0.6), 0, lg + (h - lg) / 2, -0.01, 0.006);
-    legs4(g, w / 2 - 0.05, d / 2 - 0.06, lg, 0.02, 0.013, wood('#b98a5e', 0.6));
-    fronts(g, w - 0.03, d, h - lg - 0.03, lg + 0.012, w > 0.9 ? 2 : 1, n, furn(c, 0.55), (x, y) => { cyl(g, 0.012, 0.012, 0.02, knob, x, y, d / 2 + 0.01, 16).rotation.x = Math.PI / 2; });
+    const P = ART.parts('dresser'); if (!P) return soon(g, w, h, d, c);
+    const lg = Math.min(0.13, h * 0.16), t = Math.min(0.022, w * 0.1, h * 0.08), tt = Math.min(0.026, h * 0.1), o = Math.min(0.008, w * 0.02), D = Math.max(d - 0.022, d * 0.6), z0 = -0.004, body = furn(c, 0.55), y0 = lg, y1 = h - tt, cols = w > 0.9 ? 2 : 1, n = Math.max(1, Math.round((h - lg) / 0.22));
+    rb(g, w, tt, d - 0.016, body, 0, h - tt / 2, -0.003, 0.008);
+    for (const s of [-1, 1]) rb(g, t, y1 - y0, D, body, s * (w / 2 - o - t / 2), (y0 + y1) / 2, z0, 0.003);
+    const iw = w - 2 * o - 2 * t, zf = z0 + D / 2 - 0.002;   // zf: 앞판의 앞면
+    rb(g, iw, t, D - 0.004, body, 0, y0 + t / 2, z0, 0.003); bx(g, iw, y1 - y0 - t, 0.012, body, 0, (y0 + t + y1) / 2, z0 - D / 2 + 0.01);
+    bx(g, iw, y1 - y0 - t, Math.max(D - 0.05, D * 0.4), M('#2f2a24', 0.95), 0, (y0 + t + y1) / 2, z0);
+    if (cols === 2) rb(g, t, y1 - y0 - t, D - 0.006, body, 0, (y0 + t + y1) / 2, z0, 0.003);
+    const face = furn(c, 0.5), knobs = M('#b98f4f', 0.3, 1), all = y1 - y0 - t, gap = Math.min(0.005, all / n * 0.1), cw = (iw - (cols - 1) * t) / cols, fw = cw - Math.min(0.006, cw * 0.1), sum = n + 0.12 * n * (n - 1) / 2; face.vertexColors = true; face.userData.shade = true;
+    for (let k = 0, y = y1; k < n; k++) {
+      const fh = all * (1 + 0.12 * k) / sum, cy = y - fh / 2; y -= fh;
+      for (let i = 0; i < cols; i++) {
+        const x = (i - (cols - 1) / 2) * (cw + t), m = new THREE.Mesh(ART.spread(ART.fit(P.front, fw, fh - gap, 0.07), face, x, cy, zf), face); m.position.set(x, cy, zf); g.add(m);
+        for (const s of fw > 0.5 ? [-1, 1] : [0]) { const b = new THREE.Mesh(P.knob, knobs); b.position.set(x + s * fw * 0.27, cy, zf - 0.0075); g.add(b); }
+      }
+    }
+    const leg = wood('#c1915f', 0.5), k = lg / 0.13;
+    for (const s of [-1, 1]) rb(g, w - 0.1, 0.028, 0.03, leg, 0, y0 - 0.012, z0 + s * (D / 2 - 0.05), 0.004);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const [q, mat] of [[P.leg, leg], [P.foot, knobs]]) { const m = new THREE.Mesh(q, mat); m.scale.set(sx, k, sz); m.position.set(sx * Math.max(w / 2 - 0.075, w * 0.3), lg, z0 + sz * Math.max(D / 2 - 0.06, D * 0.3)); g.add(m); }
   },
   tvstand(g, w, d, h, c) {
     const lg = Math.min(0.12, h * 0.28), n = w > 1.2 ? 4 : 2, body = furn(c, 0.5), bh = h - lg, slot = steel('#4a4238');

@@ -1,11 +1,11 @@
 // 3D 인테리어의 재질·가구 모델·바깥 나무 (interior.js·interior-furniture.js가 씀)
-// 그림과 모델은 집 PC의 로컬 AI로 만들어 app/static/interior/에 둠 (만드는 법: mockups/interior-art-tool/README.md)
+// 그림과 모델은 집 PC의 로컬 AI와 Blender(의자·변기·화장대·서랍장 부품)로 만들어 app/static/interior/에 둠 (만드는 법: mockups/interior-art-tool/README.md)
 // - 재질: 결만 남긴 무늬라 고른 색을 곱하면 그 색의 나무·천이 됨. 실제 크기(m)대로 펴 발라 가구를 늘려도 무늬는 안 늘어남
 // - 모델: 크기를 바꾸면 양 끝(팔걸이·다리)은 그대로 두고 가운데만 늘림. 고른 색은 가림막이 있는 곳(천·잎·몸통)에만 입힘
 import * as THREE from '/vendor/three/three.module.min.js';
 import { GLTFLoader } from '/vendor/three/addons/loaders/GLTFLoader.js';
 
-const V = 1;   // 그림·모델 파일을 바꾸면 올림 (브라우저가 오래 보관함)
+const V = 2;   // 그림·모델 파일을 바꾸면 올림 (브라우저가 오래 보관함)
 const url = f => `/interior/${f}?v=${V}`;
 const small = matchMedia('(pointer: coarse)').matches;   // 휴대폰·태블릿: 먼 풍경은 작은 그림으로
 export const thumb = type => url(`t_${type}.webp`);
@@ -78,14 +78,14 @@ export const cornerFloor = (m, r, on) => corner(m, 'floor', { uR: { value: new T
   'vec4 e = vec4(vAt.xz - uR.xy, uR.zw - vAt.xz); e = mix(vec4(1.0), mix(vec4(0.66), vec4(1.0), smoothstep(-0.04, 0.55, e)), uOn); diffuseColor.rgb *= e.x * e.y * e.z * e.w;');
 
 // ───────── 가구 모델 ─────────
-// size: 이 크기(m)일 때 본디 모양. cap: 늘릴 때 그대로 둘 양 끝의 비율 [x, y, z]. hue: 고른 색을 따르는 정도, gain: 가장 밝게 할 배수
+// size: 이 크기(m)일 때 본디 모양. cap: 늘릴 때 그대로 둘 양 끝의 비율 [x, y, z]. hue: 고른 색을 따르는 정도, gain: 가장 밝게 할 배수, metal: 금속 칸의 세기(없으면 0.6)
 const MODELS = {
   sofa: { size: [2.0, 0.8, 0.88], cap: [0.16, 0.3, 0.3] },
   bed: { size: [1.5, 0.95, 2.0], cap: [0.12, 0.3, 0.2] },
   chair: { size: [0.45, 0.85, 0.5], cap: [0.3, 0.3, 0.3] },
   plant: { size: [0.45, 1.1, 0.45], hue: 0.3, gain: 1.7 },
-  wc: { size: [0.4, 0.8, 0.7] },
-  vanity: { size: [1.0, 1.4, 0.45], cap: [0.1, 0, 0] },
+  wc: { size: [0.4, 0.8, 0.7], metal: 1 },
+  vanity: { size: [1.0, 1.4, 0.45], cap: [0.4, 0, 0], metal: 1 },
   shirt: { size: [0.5, 0.8, 0.12] }, coat: { size: [0.5, 1.1, 0.12] },
   fold: { size: [0.3, 0.2, 0.28] },
 };
@@ -106,7 +106,7 @@ export function load(name, tries = 3) {
     const b = geo.boundingBox, size = MODELS[name].size, s = b.getSize(new THREE.Vector3());
     geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
     geo.scale(size[0] / s.x, size[1] / s.y, size[2] / s.z);
-    got[name] = { geo, ref: info[name]?.ref, cut: new Map(), mat: new THREE.MeshStandardMaterial({ map, roughnessMap: rm, metalnessMap: rm, normalMap: nm, roughness: 1, metalness: 0.6, envMapIntensity: 0.9 }) };
+    got[name] = { geo, ref: info[name]?.ref, cut: new Map(), mat: new THREE.MeshStandardMaterial({ map, roughnessMap: rm, metalnessMap: rm, normalMap: nm, roughness: 1, metalness: MODELS[name].metal ?? 0.6, envMapIntensity: 0.9 }) };
     onReady(name);
   }).catch(() => { asked.delete(name); infoP = null; if (tries > 1) setTimeout(() => load(name, tries - 1), 2000); });
 }
@@ -120,6 +120,29 @@ function sized(m, M, w, h, d) {   // 같은 크기는 모양을 같이 씀 (의�
   if (m.cut.size > 30) { const k = m.cut.keys().next().value; m.cut.get(k).dispose(); m.cut.delete(k); }   // 버려도 아직 쓰는 가구가 있으면 three가 다시 올림
   m.cut.set(key, geo);
   return geo;
+}
+// 부품: 파일 하나에 든 여러 조각을 코드가 치수대로 조립함 (서랍장). 꼭짓점 색 = 구워 둔 틈새 그늘
+// → { 조각 이름: 모양 }. 아직 못 받았으면 받기 시작하고 null
+export function parts(name, tries = 3) {
+  if (got[name]) return got[name];
+  missing.add(name);
+  if (!asked.has(name)) {
+    asked.add(name);
+    gltf.loadAsync(url(name + '.glb')).then(g => {
+      const p = {}; g.scene.updateMatrixWorld(true);
+      g.scene.traverse(o => { if (!o.isMesh) return; const q = p[o.name] = o.geometry.applyMatrix4(o.matrixWorld); q.setAttribute('uv', new THREE.Float32BufferAttribute(q.attributes.position.count * 2, 2)); q.userData.keep = true; });
+      got[name] = p; onReady(name);
+    }).catch(() => { asked.delete(name); if (tries > 1) setTimeout(() => parts(name, tries - 1), 2000); });
+  }
+  return null;
+}
+// 가운데가 원점인 판을 w×h(m)로. 가장자리 cap(m)은 그대로 두고 가운데만 늘리거나 줄임
+export function fit(geo, w, h, cap) {
+  const g = geo.clone(), P = g.attributes.position, s = geo.boundingBox || (geo.computeBoundingBox(), geo.boundingBox), W = s.max.x - s.min.x, H = s.max.y - s.min.y;
+  const at = (p, L0, L) => (L < cap * 2.1 ? p * L / L0 : Math.abs(p) > L0 / 2 - cap ? p + Math.sign(p) * (L - L0) / 2 : p * (L - 2 * cap) / (L0 - 2 * cap));
+  for (let i = 0; i < P.count; i++) { P.setX(i, at(P.getX(i), W, w)); P.setY(i, at(P.getY(i), H, h)); }
+  g.userData = {}; g.boundingBox = null; g.boundingSphere = null;
+  return g;
 }
 const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 // 가구 모델 하나 (w·h·d m, color: THREE.Color). 아직 못 받았으면 받기 시작하고 null
@@ -201,14 +224,14 @@ export function foliage(kind, s, color, seed) {
   return new THREE.Mesh(geo, mat);
 }
 
-// ───────── 한데 모으기: 재질이 같은 조각을 한 번에 그리게 (색은 꼭짓점에). 책장 하나가 그리기 100번 → 4번 ─────────
+// ───────── 한데 모으기: 재질이 같은 조각을 한 번에 그리게 (색과 구워 둔 그늘은 꼭짓점에). 책장 하나가 그리기 100번 → 4번 ─────────
 // tag(mesh): 이 값이 같은 것끼리만 모음 (누르면 고르는 이름표 등). false면 그대로 둠. 고치는 재질(onBeforeCompile)·모델은 그대로
 const plain = THREE.Material.prototype.onBeforeCompile;
 export function pack(g, tag = () => '') {
   const sets = new Map(); g.updateMatrixWorld(true); const inv = g.matrixWorld.clone().invert();
   g.traverse(m => {
     if (!m.isMesh || m.userData.solo) return;
-    const a = m.material, t = tag(m); if (t === false || Array.isArray(a) || !a.isMeshStandardMaterial || a.onBeforeCompile !== plain || a.vertexColors) return;
+    const a = m.material, t = tag(m); if (t === false || Array.isArray(a) || !a.isMeshStandardMaterial || a.onBeforeCompile !== plain || (a.vertexColors && !a.userData.shade)) return;   // shade: 꼭짓점 색이 구워 둔 그늘인 재질
     const key = [t, a.map?.uuid, a.normalMap?.uuid, a.normalScale.x.toFixed(2), a.roughness.toFixed(1), a.metalness.toFixed(1), a.side, a.transparent && a.opacity, a.depthWrite, a.emissive.getHex() && a.emissiveIntensity && a.emissive.getHex() + ':' + a.emissiveIntensity, a.emissiveMap?.uuid, m.castShadow, m.receiveShadow, !!m.userData.noShadow].join('|');
     if (!sets.has(key)) sets.set(key, []); sets.get(key).push(m);
   });
@@ -218,13 +241,13 @@ export function pack(g, tag = () => '') {
     const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
     let v = 0, k = 0; const T = new THREE.Matrix4(), N = new THREE.Matrix3();
     for (const m of ms) {
-      const G = m.geometry, P = G.attributes.position, Q = G.attributes.normal, U = G.attributes.uv, c = m.material.color, n = P.count;
+      const G = m.geometry, P = G.attributes.position, Q = G.attributes.normal, U = G.attributes.uv, C = m.material.vertexColors && G.attributes.color, c = m.material.color, n = P.count;
       T.multiplyMatrices(inv, m.matrixWorld); N.getNormalMatrix(T); const flip = T.determinant() < 0;
       for (let i = 0; i < n; i++) {
         v1.fromBufferAttribute(P, i).applyMatrix4(T); pos.set([v1.x, v1.y, v1.z], (v + i) * 3);
         v1.fromBufferAttribute(Q, i).applyMatrix3(N).normalize(); nor.set([v1.x, v1.y, v1.z], (v + i) * 3);
         if (U) { uv[(v + i) * 2] = U.getX(i); uv[(v + i) * 2 + 1] = U.getY(i); }
-        col[(v + i) * 3] = c.r; col[(v + i) * 3 + 1] = c.g; col[(v + i) * 3 + 2] = c.b;
+        const k1 = C ? C.getX(i) : 1; col[(v + i) * 3] = c.r * k1; col[(v + i) * 3 + 1] = c.g * k1; col[(v + i) * 3 + 2] = c.b * k1;
       }
       const I = G.index, cnt = I ? I.count : n; for (let i = 0; i < cnt; i++) { const j = flip ? i - i % 3 + 2 - i % 3 : i; idx[k + i] = v + (I ? I.getX(j) : j); }
       v += n; k += cnt;

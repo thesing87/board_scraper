@@ -74,6 +74,9 @@ for t in types:
 files = [f't_{t}.webp' for t in types + ['pine', 'round', 'bush']] + [f'{m}{e}' for m in models for e in ('.glb', '_c.webp', '_m.webp', '_n.webp')]
 files += [f'{n}.webp' for n, _, _ in tiles] + [f'{n}_n.webp' for n, _, k in tiles if float(k)] + ['models.json', 'books.json', 'books.webp', 'pano.webp', 'pano_s.webp', 'leaf.webp', 'spray.webp', 'tv.webp']
 files += [f'{n}.webp' for n in _re.findall(r"face\(g, '(\w+)'", _shape)]
+parts = _re.findall(r"ART\.parts\('(\w+)'\)", _shape)   # 부품을 조립하는 가구 (서랍장)
+assert parts == ['dresser'], parts
+files += [f'{n}.glb' for n in parts]
 for f in files:
     assert status('/interior/' + f) == 200, f
 unused = set(os.listdir(os.path.join(common.ROOT, 'app', 'static', 'interior'))) - set(files)
