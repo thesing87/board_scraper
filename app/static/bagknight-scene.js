@@ -46,6 +46,7 @@ Object.assign(play, {
             else { glow(c, x, y - 4, 40 + Math.sin(t * 9 + x) * 2, M.glow, .5); flame(c, x, y + 6, t + x, FIRE, .8); }
         }
         for (const m of this.mark) this.warn(c, m, t);
+        for (const w of this.arms) if (w.fog && h.hp > 0) this.mist(c, w, t);
         for (const o of this.ghosts) tumble(c, this.who, o.x, o.y, o.f, o.side, o.t * 1.5);
         for (const e of this.foes) this.aim(c, e);
         if (M.halo) {      // 어두운 곳에서는 저마다 둘레가 밝음
@@ -54,6 +55,8 @@ Object.assign(play, {
         }
         const all = [...this.fell.map(o => [o.y - 4, () => this.corpse(c, o)]), ...this.obs.map(o => [o.y, () => this.pillar(c, o, M, t)]), ...this.foes.map(e => [e.y, () => this.foe(c, e, t)]), [h.y, () => this.me(c, h, t)]];
         for (const m of this.mark) if (m.k === 'spike' && m.did) all.push([m.y, () => { const q = m.t / .3; put(c, 'cluster', m.x, m.y + 4, { z: .8, sy: Math.min(1, (1 - q) * 5) * Math.min(1, q * 3 + .2) }); }]);
+        if (h.hp > 0) for (const w of this.arms) if (w.do === 'orbit' && !w.fog) for (const [x, y] of this.stars(w)) all.push([y + 14, () => this.orb(c, w, x, y, t)]);
+        for (const p of this.pets) all.push([p.y, () => this.pet(c, p)]);
         if (this.box) all.push([this.box.y, () => this.chestbox(c)]);
         all.sort((p, q) => p[0] - q[0]);
         for (const o of all) o[1]();
@@ -101,6 +104,25 @@ Object.assign(play, {
 
     /* ───────── 바닥에 미리 알려 주는 자리 ───────── */
     warn(c, m, t) {
+        if (m.k === 'pool') {      // 용암 도끼가 남긴 불바닥
+            const q = Math.min(1, m.t / .5, (2.6 - m.t) / .12), n = 7;
+            c.globalAlpha = q;
+            disc(c, m.x, m.y, m.r, 'rgba(216, 52, 28, .34)', m.r * .72);
+            disc(c, m.x, m.y, m.r * .72, 'rgba(255, 138, 31, .42)', m.r * .52);
+            for (let i = 0; i < n; i++) { const a = i * TAU / n + m.r, k = i % 2 ? .75 : .4; flame(c, m.x + Math.cos(a) * m.r * k, m.y + Math.sin(a) * m.r * k * .72 + 3, t + i, FIRE, .75 * q); }
+            c.globalAlpha = 1;
+            return;
+        }
+        if (m.k === 'thud') {      // 철퇴로 친 땅
+            const q = 1 - m.t / .34, r = m.r * (.55 + .55 * ease(q));
+            c.globalAlpha = 1 - q;
+            disc(c, m.x, m.y, r, 'rgba(255, 233, 192, .3)', r * .74);
+            ring(c, m.x, m.y, r, m.f, 7 * (1 - q) + 1, r * .74);
+            c.lineCap = 'round';
+            for (let i = 0; i < 7; i++) { const a = i * TAU / 7 + m.r; line(c, m.x + Math.cos(a) * r * .25, m.y + Math.sin(a) * r * .19, m.x + Math.cos(a) * r * .8, m.y + Math.sin(a) * r * .6, INK, 3); }
+            c.globalAlpha = 1;
+            return;
+        }
         if (m.k === 'crack') { this.crack(c, m); return; }
         if (m.k !== 'fall' && m.k !== 'spike') return;
         const ice = m.ice, red = ice ? '40, 190, 255' : '255, 66, 34';
@@ -166,6 +188,56 @@ Object.assign(play, {
 
     /* ───────── 날아가는 것 ───────── */
     shot(c, s) {
+        if (s.k === 'rang') {
+            const m = PIC[s.a.k], w = 36, h = m ? w * m.naturalHeight / m.naturalWidth : 0, f = s.a.ice ? '#8fe6ff' : s.a.leap ? '#ffd23e' : '#ffffff';
+            c.save();
+            c.translate(s.x, s.y);
+            c.globalAlpha = .3;
+            ring(c, 0, 0, 15, f, 4);
+            c.globalAlpha = 1;
+            c.rotate(s.spin);
+            if (m) c.drawImage(m, -w / 2, -h / 2, w, h);
+            c.restore();
+            if (s.a.leap || s.a.ice) glow(c, s.x, s.y, 24, f, .5);
+            return;
+        }
+        if (s.k === 'wave') {      // 유성 철퇴의 굴러가는 불길
+            const an = Math.atan2(s.vy, s.vx), x = -Math.sin(an), y = Math.cos(an) * .8, q = Math.min(1, s.t / .25);
+            glow(c, s.x, s.y - 8, 44, '#ff8a1f', .6 * q);
+            for (const i of y > 0 ? [-2, -1, 0, 1, 2] : [2, 1, 0, -1, -2]) flame(c, s.x + x * i * 12 + (y ? i % 2 * 6 : 0), s.y + y * i * 8 + 3, clock + i, FIRE, (1.45 - Math.abs(i) * .22) * q);
+            return;
+        }
+        if (s.k === 'snow') {      // 눈보라: 도는 눈발
+            const q = Math.min(1, s.t / .3, (2.4 - s.t) / .15), r = s.r;
+            c.save();
+            c.translate(s.x, s.y - 8);
+            c.scale(1, .82);
+            c.globalAlpha = .3 * q;
+            disc(c, 0, 0, r, '#bdeeff');
+            c.lineCap = 'round';
+            for (let i = 0; i < 6; i++) { const a = clock * 5 + i * TAU / 6, R = r * (.35 + i % 3 * .26); c.globalAlpha = .75 * q; c.strokeStyle = i % 2 ? '#fff' : '#8fdcff'; c.lineWidth = 3; c.beginPath(); c.arc(0, 0, R, a, a + 1.25); c.stroke(); }
+            c.globalAlpha = q;
+            for (let i = 0; i < 9; i++) { const a = -clock * 3.4 + i * 2.4, R = r * (.2 + i * .37 % .8); disc(c, Math.cos(a) * R, Math.sin(a) * R, 2.3, '#fff'); }
+            c.restore();
+            return;
+        }
+        if (s.k === 'shard') {      // 번개 단검의 번개 조각
+            glow(c, s.x, s.y, 22, '#ffd23e', .6);
+            c.save();
+            c.translate(s.x, s.y);
+            c.rotate(s.an);
+            c.lineJoin = 'round';
+            c.lineWidth = 3;
+            c.strokeStyle = INK;
+            c.fillStyle = '#ffe766';
+            c.beginPath();
+            for (const [x, y] of [[12, 0], [0, -5], [1, -1], [-11, -4], [-2, 4], [-1, 1]]) c.lineTo(x, y);
+            c.closePath();
+            c.stroke();
+            c.fill();
+            c.restore();
+            return;
+        }
         if (s.k === 'ball') {
             const [G, A, B, C] = { fire: ['#ff7a1f', '#e8332a', '#ff9a2a', '#fff3b8'], goo: ['#6fe04a', '#2f9e34', '#7be04f', '#f0ffd8'], spore: ['#b06be6', '#7a2fb8', '#c98bff', '#f6e6ff'] }[s.col];
             glow(c, s.x, s.y, s.r * 4.2, G, .55);
@@ -197,6 +269,28 @@ Object.assign(play, {
             c.restore();
             l(-12, -9, burn ? '#ff8a1f' : venom ? '#7ddc3a' : '#ff5a5a', 4.4);
         }
+    },
+    /* 책의 별과 불덩이, 독안개, 왕관을 쓴 작은 슬라임 */
+    orb(c, w, x, y, t) {
+        glow(c, x, y, w.burn ? 24 : 20, w.burn ? '#ff8a1f' : '#59e0f5', .75);
+        if (w.burn) { flame(c, x, y + 7, t + x, FIRE, 1.05); return; }
+        star(c, x, y, 9, '#7feaff', t * 4);
+        disc(c, x, y, 2.6, '#fff');
+    },
+    mist(c, w, t) {
+        const h = this.hero, r = w.r + 8;
+        halo(c, h.x, h.y - 4, r * 1.25, '96, 190, 50', .5);
+        for (let i = 0; i < 9; i++) { const a = t * .7 + i * TAU / 9, R = r * (.72 + Math.sin(t * 1.3 + i * 2) * .16); halo(c, h.x + Math.cos(a) * R, h.y - 4 + Math.sin(a) * R * .72, 23 + Math.sin(t * 2 + i) * 4, i % 2 ? '126, 220, 58' : '70, 150, 60', .42); }
+    },
+    pet(c, p) {
+        const m = PIC.pet, H = 21, w = m ? H * m.naturalWidth / m.naturalHeight : H, q = p.jump ? p.jump.t / .38 : 0, j = p.jump ? Math.cos(q * TAU) * .14 : Math.sin(clock * 5 + p.side) * .05;
+        disc(c, p.x, p.y + 1, 9 - p.z * .1, 'rgba(8, 10, 28, .34)', 3);
+        if (!m) return;
+        c.save();
+        c.translate(p.x, p.y + 2 - p.z);
+        c.scale(p.d * (1 - j), 1 + j);
+        c.drawImage(m, -w / 2, -H, w, H);
+        c.restore();
     },
     /* 칼자국: 초승달. 앞날은 밝고 뒤로 갈수록 사라짐 */
     moon(c, x, y, r, a0, a1, f, flat = .88, fat = 15) {
@@ -299,7 +393,8 @@ Object.assign(play, {
         c.restore();
         if (e.k === 'dragon' && e.st === 'breath') { const [x, y] = this.mouth(e); glow(c, x, y, 34, '#ff8a1f', .8); }
         if (e.slow > 0) for (let i = 0; i < 4; i++) { const q = e.ph * 2 + i * 1.57; disc(c, e.x + Math.cos(q) * e.r * 1.2, e.y - 12 + Math.sin(q) * 6 - i * 3, 2, i % 2 ? '#bdf3ff' : '#fff'); }
-        if (e.st === 'dizzy' || e.held > 0) for (let i = 0, n = e.boss ? 4 : 3; i < n; i++) { const q = t * 5 + i * TAU / n; star(c, e.x + (e.k === 'dragon' ? (e.right ? 34 : -34) : 0) + Math.cos(q) * (e.boss ? 22 : 12), e.y - (e.boss ? e.F.top * .84 : tall(e.k) * e.zoom + 4) + Math.sin(q) * (e.boss ? 6 : 3.5), e.boss ? 5.5 : 3.8, '#ffd23e', q); }
+        if (e.held > 0 && e.iced) { c.globalAlpha = .82 * Math.min(1, e.held / .15); put(c, 'cluster', e.x, e.y + 5, { z: .62 * e.r / 11, sy: 1.15 }); c.globalAlpha = 1; }
+        else if (e.st === 'dizzy' || e.held > 0) for (let i = 0, n = e.boss ? 4 : 3; i < n; i++) { const q = t * 5 + i * TAU / n; star(c, e.x + (e.k === 'dragon' ? (e.right ? 34 : -34) : 0) + Math.cos(q) * (e.boss ? 22 : 12), e.y - (e.boss ? e.F.top * .84 : tall(e.k) * e.zoom + 4) + Math.sin(q) * (e.boss ? 6 : 3.5), e.boss ? 5.5 : 3.8, '#ffd23e', q); }
         if (!e.boss && e.hp < e.max) {
             const y = e.y - tall(e.k) * e.zoom - up - 6, q = Math.max(0, e.hp) / e.max, w = 13 * e.zoom;
             box(c, e.x - w - 2, y, w * 2 + 4, 7, INK, 3.5);
@@ -345,7 +440,7 @@ Object.assign(play, {
         c.restore();
     },
     me(c, h, t) {
-        const w = this.who, s = h.side, o = { lean: h.lean, turn: h.turn / .12, land: h.land / .16 }, shade = (r = 13) => disc(c, h.x, h.y + 1, r, 'rgba(8, 10, 28, .36)', r * .34);
+        const w = this.who, s = h.side, away = this.shots.some(q => q.k === 'rang'), arm = k => away && THING[k].do === 'rang' ? null : k, o = { lean: h.lean, turn: h.turn / .12, land: h.land / .16 }, shade = (r = 13) => disc(c, h.x, h.y + 1, r, 'rgba(8, 10, 28, .36)', r * .34);
         if (h.hp <= 0) {      // 뒤로 날아가 쓰러짐
             const q = clamp((h.gone || 0) / .3, 0, 1), j = Math.sin(clamp(((h.gone || 0) - .3) / .22, 0, 1) * Math.PI);
             disc(c, h.x, h.y, 22, 'rgba(8, 10, 28, .36)', 6);
@@ -360,8 +455,8 @@ Object.assign(play, {
         shade();
         if (h.sore > 0 && h.sore < 1 && Math.floor(h.sore * 14) % 2) return;      // 맞은 뒤 깜빡임
         if (h.sore > RULE.inv - .2) hero(c, w, h.x, h.y, 'hurt', clamp((RULE.inv - h.sore) / .2, 0, 1), s, h.hold, { white: h.sore > RULE.inv - .09 });
-        else if (h.swing > 0) hero(c, w, h.x, h.y, h.act, 1 - h.swing / h.T, s, h.with, o);
-        else hero(c, w, h.x, h.y, h.walk ? 'walk' : 'idle', h.walk ? h.walk * h.v / 8.8 : t, s, h.hold, o);
+        else if (h.swing > 0) hero(c, w, h.x, h.y, h.act, 1 - h.swing / h.T, s, arm(h.with), o);
+        else hero(c, w, h.x, h.y, h.walk ? 'walk' : 'idle', h.walk ? h.walk * h.v / 8.8 : t, s, arm(h.hold), o);
         if (!h.guard) return;
         c.globalAlpha = .1 + Math.sin(t * 4) * .04;
         disc(c, h.x, h.y - 21, 27, '#59b8ff', 28);

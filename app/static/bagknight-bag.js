@@ -1,8 +1,8 @@
 // 배낭 기사: 가방. 끌어다 칸에 맞춰 넣음. 가방에 든 무기가 싸움에 나가고, 붙어 있는 돌과 룬이 힘을 보탬 (물건 표는 bagknight-rules.js)
 'use strict';
-const PICKS = 2;             // 방마다 가져갈 수 있는 전리품 수
+const PICKS = 2;             // 방마다 가져갈 수 있는 전리품 수 (모험가의 나침반이 있으면 셋)
 const pack = {
-    open: false, items: [], id: 0, cols: 4, rows: 4, sel: null, cell: 50, wares: null, home: {}, power: powerOf({}, 0),
+    open: false, picks: PICKS, items: [], id: 0, cols: 4, rows: 4, sel: null, cell: 50, wares: null, home: {}, power: powerOf({}, 0),
 
     /* 저장한 모양 [[이름, x, y, 돌림, 별], …] ↔ 가방 속 물건 */
     load(list, home, power) {
@@ -51,7 +51,7 @@ const pack = {
             const T = THING[o.k], by = this.next(o), n = k => by.filter(p => p.k === k).reduce((v, p) => v + p.s + 1, 0);
             const stone = by.filter(p => p.k === 'stone').reduce((v, p) => v + BOOST.stone[p.s], 0);
             return {
-                k: o.k, id: o.id, do: T.do, r: T.r, many: T.many || 1, cd: T.cd / (1 + glass), t: rnd(.1, .5), hit: T.hit * STAR[o.s] * (1 + this.power.dmg) * (1 + stone + glove),
+                k: o.k, id: o.id, do: T.do, r: T.r, many: T.many || 1, cd: T.cd / (1 + glass), t: rnd(.1, .5), hit: T.hit * STAR[o.s] * (1 + this.power.dmg) * (1 + stone + glove), ...T.x,
                 burn: (T.burn || 0) + n('fire'), ice: (T.ice || 0) + n('ice'), storm: (T.storm || 0) + n('storm'), venom: (T.venom || 0) + n('venom'),
             };
         });
@@ -59,14 +59,15 @@ const pack = {
 
     /* ── 전리품 ── 문에서 고른 종류 둘에 다른 것 하나. 처음 방은 지금 무기와 합쳐지는 룬이 꼭 나오고, 대장은 별이 붙은 것만 [[이름, 별], …] */
     loot(kind, region) {
-        const n = this.power.wares, of = t => shuffle(Object.keys(THING).filter(k => THING[k].t === t && opened(k, this.home)));
-        const hands = this.mine().map(o => MIX.find(m => m[0] === o.k)).filter(Boolean).map(m => m[1]).filter(k => opened(k, this.home));      // 지금 무기와 짝이 되는 룬
+        const n = this.power.wares + this.picks - PICKS, of = t => shuffle(Object.keys(THING).filter(k => THING[k].t === t && opened(k, this.home)));
+        const hands = this.mine().flatMap(o => MIX.filter(m => m[0] === o.k)).map(m => m[1]).filter(k => opened(k, this.home));      // 지금 무기와 짝이 되는 룬
         const rune = () => { const l = of('rune'); return hands.length && Math.random() < .5 ? [pickOne(hands), ...l].filter((k, i, a) => a.indexOf(k) === i) : l; };
         const bag = { arm: of('arm'), rune: rune(), gear: of('gear') }, take = t => bag[t].shift(), any = shuffle(['arm', 'rune', 'gear'].filter(t => t !== kind));
         let l;
-        if (kind === 'first') { const m = hands[0] || 'fire', a = bag.arm.find(k => !this.all(k).length); l = [a, m, bag.rune.find(k => k !== m), take('gear')]; }
+        if (kind === 'first') { const m = hands.length ? pickOne(hands) : 'fire', a = bag.arm.find(k => !this.all(k).length); l = [a, m, bag.rune.find(k => k !== m), take('gear')]; }
         else if (bag[kind]) l = [take(kind), take(kind), take(any[0]), take(any[1])];
         else l = [take('arm'), take('rune'), take('gear'), take(pickOne(['arm', 'rune', 'gear']))];
+        l.push(...shuffle(Object.values(bag).flat()).slice(0, 1));
         return l.filter(Boolean).slice(0, n).map(k => [k, kind === 'boss' || Math.random() < [0, .14, .28][region] ? 1 : 0]);
     },
 
@@ -80,6 +81,7 @@ const pack = {
         this.fit();
     },
     close() { this.open = false; $('pack').classList.remove('on'); },
+    many() { return this.picks > PICKS ? '세' : '두'; },
     took() { return this.items.filter(o => o.own && !o.was).length; },
 
     /* ── 놓기 ── */
@@ -175,10 +177,10 @@ const pack = {
         this.about(pairs);
     },
     about(pairs = this.pairs()) {
-        const o = this.sel, n = this.took(), m = o && MIX.find(m => m[0] === o.k || m[1] === o.k && opened(m[0], this.home)), can = m && opened(m[1], this.home);
-        fill($('packtop'), `<h2>${this.wares ? '전리품' : '가방 정리'}</h2><p>${this.wares ? `두 개까지 가방에 넣을 수 있어요 <b>${n}/${PICKS}</b>` : '자리를 바꾸거나 버릴 수 있어요'}</p>`);
+        const o = this.sel, n = this.took(), mine = k => this.all(k).length ? 0 : 1, l = o ? MIX.filter(m => m.includes(o.k) && opened(m[0], this.home) && opened(m[1], this.home)).sort((p, q) => mine(p[0]) - mine(q[0])).slice(0, 2) : [];      // 이것으로 만들 수 있는 새 무기 둘까지. 룬이면 지금 가진 무기의 것부터
+        fill($('packtop'), `<h2>${this.wares ? '전리품' : '가방 정리'}</h2><p>${this.wares ? `${this.many()} 개까지 가방에 넣을 수 있어요 <b>${n}/${this.picks}</b>` : '자리를 바꾸거나 버릴 수 있어요'}</p>`);
         fill($('about'), o
-            ? `<span><b>${THING[o.k].n}${stars(o.s)}</b><small>${describe(o)}${can ? `. <em>${THING[m[0]].n}에 ${THING[m[1]].n}을 붙이면 ${THING[m[2]].n}</em>` : ''}</small></span><span class="acts">${GEAR[o.k][0] !== GEAR[o.k][1] ? '<button type="button" class="btn" data-c="turn">돌리기</button>' : ''}<button type="button" class="btn" data-c="${o.own ? 'drop' : 'take'}">${o.own ? '빼기' : '넣기'}</button></span>`
+            ? `<span><b>${THING[o.k].n}${stars(o.s)}</b><small>${describe(o)}${l.length ? `. <em>${l.map(m => m[0] === o.k ? `${THING[m[1]].n}을 붙이면 ${THING[m[2]].n}` : `${THING[m[0]].n}에 붙이면 ${THING[m[2]].n}`).join(', ')}</em>` : ''}</small></span><span class="acts">${GEAR[o.k][0] !== GEAR[o.k][1] ? '<button type="button" class="btn" data-c="turn">돌리기</button>' : ''}<button type="button" class="btn" data-c="${o.own ? 'drop' : 'take'}">${o.own ? '빼기' : '넣기'}</button></span>`
             : `<span><b>붙이면 힘이 생겨요</b><small>숫돌과 룬은 무기 옆 칸에, 같은 물건은 둘씩 붙여 두세요.${finger ? ' 물건을 누르면 설명이 나와요.' : ' 끌면서 R을 누르면 돌아가요.'}</small></span>`);
         fill($('packgo'), pairs.length ? '합치고 떠나기' : this.wares && !n ? '그냥 떠나기' : '가방 메고 떠나기');
         $('packgo').classList.toggle('glow', !!pairs.length);
@@ -194,7 +196,7 @@ const pack = {
         else { const q = this.room(o); if (q) this.take(o, ...q); else { toast('넣을 자리가 없어요. 자리를 바꿔 보세요'); SFX.no(); } }
     },
     take(o, x, y) {
-        if (!o.was && !o.own && this.took() >= PICKS) { toast('두 개까지만 가져갈 수 있어요'); SFX.no(); return false; }
+        if (!o.was && !o.own && this.took() >= this.picks) { toast(`${this.many()} 개까지만 가져갈 수 있어요`); SFX.no(); return false; }
         Object.assign(o, { own: true, x, y });
         this.sel = o;
         SFX.put();
@@ -228,7 +230,7 @@ const pack = {
             return x > -w && y > -h && x < this.cols && y < this.rows && d.x > this.gx - s() * .6 && d.x < this.gx + this.cols * s() + s() * .4 && d.y < this.rows * s() + s() * .3;
         };
         const paint = () => {
-            const [w, h] = this.size(o), [x, y] = spot(), ok = this.fits(o, x, y) && (o.own || o.was || this.took() < PICKS);
+            const [w, h] = this.size(o), [x, y] = spot(), ok = this.fits(o, x, y) && (o.own || o.was || this.took() < this.picks);
             Object.assign(e.style, { width: w * s() + 'px', height: h * s() + 'px', left: d.x - w * s() / 2 + 'px', top: d.y - h * s() / 2 + 'px' });
             const on = over() ? new Set(this.cells(o, x, y).filter(([i, j]) => i >= 0 && j >= 0 && i < this.cols && j < this.rows).map(([i, j]) => j * this.cols + i)) : new Set();
             [...$('grid').children].forEach((q, i) => { q.className = on.has(i) ? (ok ? 'ok' : 'no') : ''; });

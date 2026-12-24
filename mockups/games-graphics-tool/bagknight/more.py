@@ -40,6 +40,12 @@ def raw(k):
             m = (p[..., 0] > p[..., 1] * 1.7) & (p[..., 0] > p[..., 2] * 1.15) & (p[..., 0] > 45) & (p[..., 1] < 90)
             p[m] = np.clip(p[m] * [1.45, 1.05, .72, 1], 0, 255)
         im = Image.fromarray(a.astype('uint8'))
+    if k in ('nflash', 'hammer', 'forge'):      # 자홍 배경이 비쳐 분홍이 된 빛을 노란빛(모루의 칼은 주황빛)으로
+        a = np.array(im).astype(int)
+        r, g, b = a[..., 0], a[..., 1], a[..., 2]
+        m = (r - g > 40) & (b - g > 15) & (r > 150)
+        a[m] = np.stack([r[m], (r[m] * (.5 if k == 'forge' else .84)).astype(int), (r[m] * (.12 if k == 'forge' else .35)).astype(int), a[..., 3][m]], 1)
+        im = Image.fromarray(a.astype('uint8'))
     if k == 'nshroomdb':      # 갓 옆에 붙어 나온 보라 혹
         a = np.array(im).astype(int)
         a[:140, 460:][(a[:140, 460:, 2] > a[:140, 460:, 0] * .8) & (a[:140, 460:, 2] > a[:140, 460:, 1])] = 0

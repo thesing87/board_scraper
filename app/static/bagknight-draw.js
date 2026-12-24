@@ -121,8 +121,10 @@ const tall = k => ART.spr[k][6] * ART.spr[k][7];
 const GRIP = {
     sword: [.5, .83, 36], flame: [.5, .83, 39], dagger: [.5, .8, 27], fang: [.5, .77, 29], axe: [.5, .78, 38], thunder: [.5, .74, 42], spear: [.44, .6, 62], frost: [.44, .6, 66],
     bow: [.87, .5, 42], icebow: [.8, .48, 45], staff: [.5, .62, 54], bolt: [.5, .62, 54],
+    mace: [.5, .8, 36], hammer: [.5, .8, 39], meteor: [.5, .84, 39], rang: [.1, .4, 14], icerang: [.08, .7, 17], zaprang: [.1, .3, 19], book: [.4, .7, 24], sunbook: [.4, .7, 25], toxbook: [.4, .7, 25],
+    icesword: [.5, .83, 39], flash: [.5, .8, 31], lava: [.5, .78, 42], lance: [.5, .6, 66], firebow: [.88, .5, 45], blizzard: [.5, .62, 56],
 };
-const isBow = k => k === 'bow' || k === 'icebow', isLong = k => ['staff', 'bolt', 'spear', 'frost'].includes(k) || isBow(k);
+const isBow = k => ['bow', 'icebow', 'firebow'].includes(k), isLong = k => ['staff', 'bolt', 'blizzard', 'spear', 'frost', 'lance'].includes(k) || isBow(k);
 function wield(c, k, x, y, a, rs = RS) {
     const m = PIC[k], [gx, gy, L] = GRIP[k];
     if (!m) return;

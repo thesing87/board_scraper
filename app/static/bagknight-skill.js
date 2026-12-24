@@ -3,7 +3,7 @@
 'use strict';
 Object.assign(play, {
     /* 내 무기들이 1초에 주는 피해: 필살기의 세기 */
-    might() { return this.arms.reduce((n, a) => n + a.hit * Math.min(3, a.many) / a.cd, 0); },
+    might() { return this.arms.reduce((n, a) => n + a.hit * (a.do === 'orbit' ? 1.4 : Math.min(3, a.many)) / a.cd, 0); },
     /* e를 d만큼 때렸을 때 차는 만큼 */
     charge(e, d) { this.fill(Math.min(1, d / e.max) * (e.boss ? FURY.boss : e.big ? FURY.big : FURY.mob)); },
     fill(n) {
@@ -55,7 +55,7 @@ Object.assign(play, {
             }
         } else if (this.who === 'helm') {
             if (was < .5 && u.t >= .5) {
-                for (const e of this.near(h.x, h.y, U.r)) { hit(e, 220); e.held = e.boss ? .8 : 1.7; }
+                for (const e of this.near(h.x, h.y, U.r)) { hit(e, 220); e.held = e.boss ? .8 : 1.7; e.iced = false; }
                 fx.quake(9);
                 this.stop = .06;
                 SFX.big();

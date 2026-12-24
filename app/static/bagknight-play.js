@@ -1,4 +1,4 @@
-// 배낭 기사: 싸움. 나는 움직이고 구르고 필살기를 쓰고, 가방에 든 무기는 저마다 저절로 나감. 괴물·방의 숫자는 bagknight-rules.js, 필살기는 bagknight-skill.js, 그림은 bagknight-draw.js
+// 배낭 기사: 싸움. 나는 움직이고 구르고 필살기를 쓰고, 가방에 든 무기는 저마다 저절로 나감. 괴물·방의 숫자는 bagknight-rules.js, 필살기는 bagknight-skill.js, 새 무기와 유물은 bagknight-arms.js, 그림은 bagknight-draw.js
 // - 한 판은 방 열둘(지역 셋마다 방 셋과 대장). 방에 들어설 때, 방을 깼을 때, 문을 열었을 때마다 pack()한 것을 저장해 이어서 할 수 있음
 'use strict';
 const play = {
@@ -7,16 +7,16 @@ const play = {
         const power = powerOf(home, castle);
         pack.load([], home, power);
         for (const k of [HERO[who].arm, 'potion', ...(power.ruby ? ['ruby'] : [])]) { const o = pack.put(k, 0, 0, 0, 0, false), q = pack.room(o); Object.assign(o, { x: q[0], y: q[1], own: true }); }
-        return { v: 1, seed: Math.floor(Math.random() * 2 ** 31), who, depth, n: 0, ph: 'fight', prize: 'first', hp: 99, items: pack.dump(), loot: null, doors: null, gem: 0, kills: 0, secs: 0, rooms: 0, bosses: 0 };
+        return { v: 1, seed: Math.floor(Math.random() * 2 ** 31), who, depth, n: 0, ph: depth > 1 ? 'relic' : 'fight', prize: 'first', hp: 99, items: pack.dump(), loot: null, doors: null, gem: 0, kills: 0, secs: 0, rooms: 0, bosses: 0, relics: [], offer: null };
     },
     /* 저장할 모양 */
     data() {
-        const { seed, who, depth, n, ph, prize, wares, doors, kills, rooms, bosses } = this;
-        return { v: 1, seed, who, depth, n, ph, prize, hp: this.hero.hp, items: pack.open && this.before || pack.dump(), loot: wares, doors, gem: Math.round(this.gem * 100) / 100, kills, secs: Math.round(this.time), rooms, bosses, fury: Math.round(this.hero.fury * 100) / 100 };
+        const { seed, who, depth, n, ph, prize, wares, doors, kills, rooms, bosses, relics, offer } = this;
+        return { v: 1, seed, who, depth, n, ph, prize, hp: this.hero.hp, items: pack.open && this.before || pack.dump(), loot: wares, doors, gem: Math.round(this.gem * 100) / 100, kills, secs: Math.round(this.time), rooms, bosses, relics, offer, fury: Math.round(this.hero.fury * 100) / 100 };
     },
     start(d, home, castle) {
         const W = HERO[d.who], power = powerOf(home, castle);
-        Object.assign(this, { seed: d.seed, who: d.who, depth: d.depth, prize: d.prize, wares: d.loot, doors: d.doors, gem: d.gem, kills: d.kills, time: d.secs, rooms: d.rooms, bosses: d.bosses, deep: deep(d.depth), power, stick: null, moved: 0, arms: [], ended: false, before: null });
+        Object.assign(this, { seed: d.seed, who: d.who, depth: d.depth, prize: d.prize, wares: d.loot, doors: d.doors, gem: d.gem, kills: d.kills, time: d.secs, rooms: d.rooms, bosses: d.bosses, deep: deep(d.depth), power, stick: null, moved: 0, arms: [], pets: [], tolls: 0, beat: 0, ended: false, before: null, relics: (d.relics || []).filter(k => RELIC[k]), offer: d.offer || null });
         pack.load(d.items, home, power);
         const base = W.hp + power.hp;
         this.hero = { x: 0, y: 0, hp: d.hp, max: base, base, inv: 0, roll: 0, rcd: 0, kx: 0, ky: 0, walk: 0, swing: 0, T: .3, face: 0, side: 1, guard: 1, gcd: 0, fury: d.fury || 0, ult: null, sore: 0, lean: 0, turn: 0, land: 0 };
@@ -29,7 +29,8 @@ const play = {
     equip() {
         const h = this.hero, W = HERO[this.who], best = k => Math.max(-1, ...pack.all(k).map(o => o.s)), boots = best('boots'), shield = best('shield'), was = Object.fromEntries(this.arms.map(a => [a.id, a.t]));
         this.arms = pack.arms();
-        for (const a of this.arms) a.t = was[a.id] ?? a.t;
+        for (const a of this.arms) { a.t = was[a.id] ?? a.t; if (this.has('belt') && GEAR[a.k][0] * GEAR[a.k][1] > 2) a.hit *= 1.4; }
+        pack.picks = PICKS + (this.has('compass') ? 1 : 0);
         h.max = h.base + pack.sum('ruby');
         h.hp = Math.min(h.hp, h.max);
         h.v = W.v + (boots < 0 ? 0 : BOOST.boots[boots]);
@@ -39,6 +40,8 @@ const play = {
         h.hold = (this.arms.find(o => o.do === 'slash') || this.arms[0]).k;
         this.rich = this.deep.gem * (1 + this.power.gem + pack.sum('clover'));
         hud.arms();
+        hud.relics(this.relics);
+        if (!this.pets.length || !this.has('crown')) this.call();
     },
 
     /* ───────── 방 ───────── 화면보다 조금 넓고, 화면이 나를 따라다님 */
@@ -70,11 +73,13 @@ const play = {
         h.y = this.a.y + this.a.h - 26;
         h.roll = 0;
         h.ult = null;
+        this.call();
         hud.way();
         toast(placeOf(n), 1500);
         tune(this.plan.boss ? 'boss' : REGION[this.plan.region].mood);
         if (ph === 'loot') this.treasure(500);
         else if (ph === 'door') this.unlock(this.doors);
+        else if (ph === 'relic') this.altar();
         keep(true);
         if (n + 1 < ROOMS) { const next = planOf(this.seed, n + 1, this.depth).mood; if (next !== this.plan.mood) wantRoom(roomPic(next, this.a)); }      // 다음 지역 그림을 미리
     },
@@ -125,6 +130,7 @@ const play = {
         h.rcd = h.cool;
         h.swing = 0;
         h.neat = false;
+        h.cut = new Set();
         SFX.roll();
         fx.puff(h.x, h.y, '#fff3dc', 7);
     },
@@ -193,6 +199,7 @@ const play = {
             return;
         }
         h.hp--;
+        if (h.hp <= 0 && this.rise()) { keep(); return; }
         h.inv = h.sore = RULE.inv;
         fx.quake(5);
         fx.burst(h.x, h.y - 18, ['#d8392c', '#ffc07a'], 12, 100);
@@ -219,20 +226,30 @@ const play = {
         if (a.do === 'slash') {
             SFX.slash();
             this.mark.push({ k: 'arc', an: flat, r: a.r - 2, t: .2, side: (a.n = -(a.n || 1)), f: a.burn ? ['#fff6b0', '#f9c430', '#f0801e'] : a.venom ? ['#f4ffd0', '#a6ee5c', '#4fae2c'] : a.ice ? ['#fff', '#bdf3f7', '#3aa0c8'] : ['#fff', '#dfe6f4', '#8590b0'] });
-            for (const q of l) { let w = Math.abs(Math.atan2(q.y - h.y, q.x - h.x) - flat); w = Math.min(w, TAU - w); if (w < 1.2) hit(q, a.cd < .4 ? 50 : 110); }
+            const cold = a.freeze && (a.c = (a.c || 0) + 1) % a.freeze === 0;
+            for (const q of l) {
+                let w = Math.abs(Math.atan2(q.y - h.y, q.x - h.x) - flat);
+                w = Math.min(w, TAU - w);
+                if (w >= 1.2) continue;
+                hit(q, a.cd < .4 ? 50 : cold ? 20 : 110);
+                if (cold && !q.boss && q.hp > 0) { q.held = Math.max(q.held || 0, 1.2); q.iced = true; }
+            }
+            if (cold) { SFX.snow(); fx.burst(h.x + Math.cos(flat) * 26, h.y - 14 + Math.sin(flat) * 20, ['#bdf3ff', '#fff', '#59c8f5'], 14, 110); }
+            if (a.shard) this.shots.push({ me: 1, k: 'shard', x: h.x + Math.cos(up) * 16, y: cy + Math.sin(up) * 16, vx: Math.cos(up) * 330, vy: Math.sin(up) * 330, an: up, r: 6, t: .4, a: { ...a, hit: a.hit * a.shard }, hit: new Set() });
             this.stop = a.cd < .4 ? .012 : .03;
             fx.quake(1);
         } else if (a.do === 'spin') {
             SFX.spin();
             this.mark.push({ k: 'spin', r: a.r - 2, t: .3, f: a.burn ? ['#fff6b0', '#f0801e'] : a.storm ? ['#fffbe0', '#ffc52e'] : a.ice ? ['#fff', '#74d4e8'] : ['#fff', '#98a3b4'] });
             for (const q of l) hit(q, 160);
+            if (a.pool) this.mark.push({ k: 'pool', x: h.x, y: h.y, r: a.r * .85, t: 2.6, next: 2.2, a: { ...a, hit: a.hit * a.pool, storm: 0 } });
             this.stop = .05;
             fx.quake(2.5);
         } else if (a.do === 'thrust') {
             SFX.slash();
-            const x = Math.cos(flat), y = Math.sin(flat);
-            this.mark.push({ k: 'thrust', an: flat, r: a.r, t: .2, f: a.burn ? ['#fff6b0', '#f0801e'] : a.ice ? ['#fff', '#59c8f5'] : ['#fff', '#98a3b4'] });
-            for (const q of this.near(h.x, h.y, a.r + 12)) { const dx = q.x - h.x, dy = q.y - h.y; if (dx * x + dy * y > -6 && Math.abs(dx * y - dy * x) < 12 + q.r) hit(q, 130); }
+            const ways = (a.fork ? [-.42, 0, .42] : [0]).map(q => [Math.cos(flat + q), Math.sin(flat + q)]);
+            for (const [x, y] of ways) this.mark.push({ k: 'thrust', an: Math.atan2(y, x), r: a.r, t: .2, f: a.burn ? ['#fff6b0', '#f0801e'] : a.ice ? ['#fff', '#59c8f5'] : ['#fff', '#98a3b4'] });
+            for (const q of this.near(h.x, h.y, a.r + 12)) { const dx = q.x - h.x, dy = q.y - h.y; if (ways.some(([x, y]) => dx * x + dy * y > -6 && Math.abs(dx * y - dy * x) < 12 + q.r)) hit(q, 130); }
             this.stop = .03;
             fx.quake(1.5);
         } else if (a.do === 'arrow') {
@@ -241,7 +258,8 @@ const play = {
         } else if (a.do === 'orb') {
             SFX.orb();
             this.shots.push({ me: 1, k: 'orb', x: h.x, y: cy, vx: Math.cos(up) * 170, vy: Math.sin(up) * 170, r: 7, t: 1.4, a, hit: new Set() });
-        } else {
+        } else if (a.do !== 'bolt') this[a.do](a, flat, up);      // 나중에 더한 무기 (bagknight-arms.js)
+        else {
             SFX.zap();
             let x = h.x, y = cy - 8;
             for (const q of l.slice(0, 4)) { const Y = this.chest(q); this.mark.push({ k: 'bolt', x, y, X: q.x, Y, t: .22 }); x = q.x; y = Y; hit(q, 40); }
@@ -249,7 +267,7 @@ const play = {
         if (h.swing < h.T * .5 || a.do === 'spin') {      // 앞선 동작이 반은 지나야 다음 동작으로 (때리는 것은 그대로)
             h.swing = h.T = a.do === 'spin' ? .4 : Math.min(.36, a.cd * .9);
             h.with = a.k;
-            h.act = { slash: 'swing', spin: 'spin', thrust: 'thrust' }[a.do] || 'aim';
+            h.act = { slash: 'swing', slam: 'swing', rang: 'swing', spin: 'spin', thrust: 'thrust' }[a.do] || 'aim';
         }
         return true;
     },
@@ -274,7 +292,15 @@ const play = {
         if (h.hp <= 0) return;
         this.walk(dt);
         this.spell(dt);
-        this.arms.forEach((w, i) => { w.t = Math.max(0, w.t - dt); if (w.t <= 0 && h.roll <= 0 && !h.ult && this.fire(w)) w.t = w.cd; hud.cool(i, w.t / w.cd); });
+        this.arms.forEach((w, i) => {
+            if (w.do === 'orbit') return;
+            this.echo(w, dt);
+            w.t = Math.max(0, w.t - dt);
+            if (w.t <= 0 && h.roll <= 0 && !h.ult && this.fire(w)) { w.t = w.cd; this.toll(w); }
+            hud.cool(i, w.t / w.cd);
+        });
+        this.orbit(dt);
+        this.follow(dt);
         hud.guard(h.shield ? h.gcd / h.shield : 0);
         for (const e of this.foes) if (e.hp > 0) this.think(e, dt * this.deep.speed * REGION[this.plan.region].speed * (e.slow > 0 ? (e.boss ? .8 : .5) : 1), dt);
         this.shove();
@@ -307,7 +333,7 @@ const play = {
         if (h.shield && !h.guard && !h.gcd) { h.guard = 1; SFX.put(); }
         hud.roll(h.rcd > 0);
         let [mx, my] = this.dir(), v = h.v;
-        if (h.roll > 0) { h.roll -= dt; mx = h.rx; my = h.ry; v = Math.max(290, h.v * 2.3); if (Math.random() < .5) fx.puff(h.x, h.y, '#fff3dc', 1); }
+        if (h.roll > 0) { if (this.has('cloak')) this.shade(); h.roll -= dt; mx = h.rx; my = h.ry; v = Math.max(290, h.v * 2.3); if (Math.random() < .5) fx.puff(h.x, h.y, '#fff3dc', 1); }
         if (h.ult) v *= ULT[this.who].walk;
         h.x += (mx * v + h.kx) * dt;
         h.y += (my * v * .9 + h.ky) * dt;
@@ -334,6 +360,7 @@ const play = {
         const h = this.hero, a = this.a;
         for (const s of this.shots) {
             s.t -= dt;
+            if (s.go) { this[s.go](s, dt); continue; }
             s.x += s.vx * dt;
             s.y += s.vy * dt;
             if (s.me) {
@@ -341,6 +368,7 @@ const play = {
                     s.hit.add(e);
                     if (s.k === 'orb') { this.boom(s); s.t = 0; break; }
                     this.hurt(e, s.a.hit, s.vx, s.vy, s.a, 50);
+                    if (s.a.blast) { this.boom({ x: s.x, y: s.y, a: { ...s.a, hit: s.a.hit * s.a.blast } }); s.t = 0; break; }
                     s.t = Math.min(s.t, s.hit.size > 1 ? 0 : .5);
                 }
             } else if (Math.hypot(h.x - s.x, h.y - 13 - s.y) < 6 + s.r) { const hurt = h.inv <= 0; this.ouch(s.x, s.y + 13); if (hurt) s.t = 0; }
@@ -352,7 +380,7 @@ const play = {
     /* 바닥에 미리 보인 자리가 터짐: 떨어지는 불·수정(fall), 솟는 수정(spike) */
     traps() {
         const h = this.hero;
-        for (const m of this.mark) if (m.k === 'rain') this.pour(m);
+        for (const m of this.mark) if (m.k === 'rain') this.pour(m); else if (m.k === 'pool') this.pool(m);
         for (const m of this.mark) if ((m.k === 'fall' || m.k === 'spike') && !m.did && m.t < .3) {
             m.did = true;
             if (m.k === 'fall') { SFX.big(); fx.quake(2); } else beep(rnd(500, 700), .09, 'triangle', .035, 200);
@@ -401,7 +429,7 @@ const play = {
             this.box = null;
             this.equip();
             if (h.max > was) h.hp += h.max - was;
-            if (wares) this.unlock();
+            if (wares) { if (this.plan.boss) this.altar(); else this.unlock(); }
             keep(true);
         });
     },

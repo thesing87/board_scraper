@@ -1,4 +1,4 @@
-"""게임 '배낭 기사'의 규칙(bagknight-rules.js·bagknight-bag.js·bagknight-play.js·bagknight-skill.js)만 화면 없이 빠르게 돌려 보는 시험. 저절로 피하고 가방을 꾸리는 사람이 여러 모험을 떠남
+"""게임 '배낭 기사'의 규칙(bagknight-rules.js·bagknight-bag.js·bagknight-play.js·bagknight-skill.js·bagknight-arms.js)만 화면 없이 빠르게 돌려 보는 시험. 저절로 피하고 가방을 꾸리는 사람이 여러 모험을 떠남
 (크롬 하나에서 일꾼 여덟이 나눠 돌려 40초쯤, 씨앗을 정해 두어 돌릴 때마다 같은 결과)
  - 어떤 모험도 끝없이 이어지지 않고, 방마다 문이 열리고, 가방 속 물건은 겹치거나 밖으로 나가지 않음
  - 난이도: 처음에는 잘해도 끝까지 가기 어렵고, 마을을 고칠수록 멀리 감. 잘 피하면 서툰 쪽보다 훨씬 멀리 가고, 서툴러도 마을을 다 고치면 용을 만남
@@ -71,7 +71,7 @@ function think() {
         } else {
             const e = play.near(h.x, h.y, 999)[0];
             if (e) {
-                const R = Math.max(...play.arms.map(a => ['slash', 'spin', 'thrust'].includes(a.do) ? a.r : 0)) || 120, G = play.gap(e, h.x, h.y), dx = e.x - h.x, dy = e.y - h.y;
+                const R = Math.max(...play.arms.map(a => ['slash', 'spin', 'thrust', 'slam', 'orbit'].includes(a.do) ? a.r : 0)) || 120, G = play.gap(e, h.x, h.y), dx = e.x - h.x, dy = e.y - h.y;
                 if (G > R - 8) { ax = dx; ay = dy; } else if (G < R - 20 && wit > .5) { ax = -dx; ay = -dy; }
             }
         }
@@ -86,10 +86,18 @@ function think() {
     /* 필살기: 대장이거나 셋이 모였을 때. 서툰 쪽은 가끔 잊음 */
     if (h.fury >= 1 && !h.ult && tick % 20 === 0 && Math.random() < wit && (play.plan.boss ? play.foes.some(e => e.boss && e.st !== 'in' && e.z < 9 && play.gap(e, h.x, h.y) < 60) : play.near(h.x, h.y, ULT[play.who].r + 20).length > 1)) { play.skill(); casts++; }
 }
+/* 유물: 서툰 쪽은 아무거나, 잘하는 쪽은 저마다 쳐주는 만큼 */
+const LIKE = { feather: 3, crown: 2.6, belt: 1.5, bell: 2, cloak: 2, compass: 2.4 };
+const gift = l => {
+    if (l.length !== 3 || new Set(l).size !== 3 || l.some(k => play.has(k))) throw Error('유물 셋이 이상함 ' + l);
+    const k = wit < .5 ? pickOne(l) : [...l].sort((p, q) => (LIKE[q] + Math.random()) - (LIKE[p] + Math.random()))[0];
+    later.push(() => play.bless(k));
+};
+const WORTH = { rang: 3.6, book: 3.4 };      // 피해만으로 셈하기 어려운 무기
 /* 전리품을 둘까지: 힘이 되는 것과 합쳐지는 자리를 고름. 서툰 쪽은 아무거나 */
 function pick() {
     const kind = o => THING[o.k];
-    for (let g = 0; g < 2; g++) {
+    for (let g = 0; g < pack.picks; g++) {
         const l = pack.items.filter(o => !o.own);
         if (!l.length) break;
         if (wit < .5) { const o = pickOne(l), q = pack.room(o); if (q) pack.take(o, ...q); continue; }
@@ -102,7 +110,7 @@ function pick() {
                 const X = o.x, Y = o.y;
                 Object.assign(o, { x, y, own: true });
                 const T = kind(o), by = pack.next(o), twin = by.some(p => p.k === o.k && p.s === o.s && o.s < 2);
-                let v = T.hit ? T.hit / T.cd / 4 * STAR[o.s] - (arms > 3 ? 3 : 0) : T.aura ? by.filter(p => kind(p).hit).length * 2.5 - 1 : { shield: 3.5, ruby: 3.2, potion: pack.all('potion').length > 1 ? 1 : 3.4, boots: 1.6, glove: 1 + arms * .7, glass: 1 + arms * .6, clover: 1 }[o.k];
+                let v = T.hit ? (WORTH[o.k] || T.hit / T.cd / 4) * STAR[o.s] - (arms > 3 ? 3 : 0) : T.aura ? by.filter(p => kind(p).hit).length * 2.5 - 1 : { shield: 3.5, ruby: 3.2, potion: pack.all('potion').length > 1 ? 1 : 3.4, boots: 1.6, glove: 1 + arms * .7, glass: 1 + arms * .6, clover: 1 }[o.k];
                 if (twin) v += 4;
                 if (MIX.some(m => m[0] === o.k && by.some(p => p.k === m[1]) || m[1] === o.k && by.some(p => p.k === m[0]))) v += 5;
                 v += Math.random() * .3;
@@ -139,7 +147,7 @@ function trip(o, seed) {
     }
     later = [];
     if (!last) return { stuck: JSON.stringify([play.n, play.ph, play.wave, play.gates, play.foes.map(e => [e.k, e.st, e.x | 0, e.y | 0, e.hp | 0])]) };
-    return { ...last, n: play.n, hp: play.hero.hp, real: Math.round(s / 60), score: scoreOf(last), lost, casts, bag: play.arms.map(a => a.k).join('+') };
+    return { ...last, n: play.n, hp: play.hero.hp, real: Math.round(s / 60), score: scoreOf(last), lost, casts, relics: play.relics.join('+'), bag: play.arms.map(a => a.k).join('+') };
 }
 /* 처음부터 마을을 고쳐 가며 여러 모험: 싼 것부터 */
 function career(o, seed) {
@@ -170,7 +178,7 @@ for (let i = 0; i < 8; i++) {
     go();
 }
 """
-SRC = '\n'.join([STAGE, *(read(f'bagknight-{k}.js') for k in ('rules', 'bag', 'play', 'skill')), BOT])
+SRC = '\n'.join([STAGE, *(read(f'bagknight-{k}.js') for k in ('rules', 'bag', 'play', 'skill', 'arms')), BOT])
 GOOD, POOR = .78, .35
 
 

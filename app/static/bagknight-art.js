@@ -1,8 +1,8 @@
 // 배낭 기사: 그림 자리표. 그림 도구(pack.py)가 만드는 파일이라 손으로 고치지 않음
 // spr: [묶음, x, y, 너비, 높이, 발 x, 발 y, 화면에서의 크기], hand: 발에서 주먹까지 [x, y, 칼의 각도], map: [파일, 바닥 자리(비율), 너비, 높이], town.path: 주인공이 거니는 길, v: 그림이 바뀌면 달라지는 판 번호
 'use strict';
-const ART = {"v":"888d46c6ed","sheet":{"boy":"boy","helm":"helm","girl":"girl","mobs":"mobs","boss":"boss","prop":"prop","home":"home","boy2":"boy2","helm2":"helm2","girl2":"girl2","fell":"fell"},
-"item":["sword","flame","axe","bow","icebow","staff","bolt","shield","stone","fire","ice","storm","boots","potion","ruby","heart","gem","skull","bag","spear","frost","dagger","fang","thunder","venom","clover","glass","glove","whirl","quake","rain"],
+const ART = {"v":"a6432418c6","sheet":{"boy":"boy","helm":"helm","girl":"girl","mobs":"mobs","boss":"boss","prop":"prop","home":"home","boy2":"boy2","helm2":"helm2","girl2":"girl2","fell":"fell"},
+"item":["sword","flame","axe","bow","icebow","staff","bolt","shield","stone","fire","ice","storm","boots","potion","ruby","heart","gem","skull","bag","spear","frost","dagger","fang","thunder","venom","clover","glass","glove","whirl","quake","rain","mace","hammer","meteor","rang","icerang","zaprang","book","sunbook","toxbook","icesword","flash","lava","lance","firebow","blizzard","cloak","feather","bell","belt","compass","crown","pet"],
 "spr":{"boy-wind":["boy",0,0,206,241,122.9,240,0.2174],
 "boy-run3":["boy",208,0,231,240,130.3,239,0.2174],
 "boy-run2":["boy",441,0,194,238,123.4,237,0.2174],

@@ -1,4 +1,4 @@
-// 배낭 기사: 화면·소리·조작·저장. 규칙표는 bagknight-rules.js, 가방은 bagknight-bag.js, 싸움은 bagknight-play.js·bagknight-skill.js, 그리기는 bagknight-draw.js·bagknight-scene.js, 그림 자리표는 bagknight-art.js
+// 배낭 기사: 화면·소리·조작·저장. 규칙표는 bagknight-rules.js, 가방은 bagknight-bag.js, 싸움은 bagknight-play.js·bagknight-skill.js·bagknight-arms.js, 그리기는 bagknight-draw.js·bagknight-scene.js, 그림 자리표는 bagknight-art.js
 // - 하던 모험·보석·마을·가족 순위는 계정에 둠 (/api/games/bagknight, 서버 bagknight.py). 하던 모험은 이 기기에도 사본을 두어 연결이 끊겨도 잃지 않음
 // - YeYe홈 앱: 다른 탭으로 옮기면 window.appTabHidden, 뒤로가기는 window.ledgerBack이 불림. 끌어내려 새로고침은 window.appGesture로 막음
 'use strict';
@@ -52,6 +52,7 @@ const SFX = {
     hurt() { beep(300, .22, 'sawtooth', .05, 80); }, roll() { beep(260, .13, 'triangle', .05, 620); }, down() { beep(480, .25, 'square', .035, 60); }, tap() { beep(700, .04, 'square', .025); }, no() { beep(160, .12, 'square', .03, 120); }, put() { beep(420, .06, 'triangle', .05, 300); }, guard() { beep(900, .09, 'triangle', .06, 1400); },
     take() { run_([660, 880, 1175], .09, 'square', .03, .06); }, fuse() { run_([440, 554, 659, 880, 1109], .16, 'triangle', .05, .07); }, heal() { run_([520, 660, 780], .1, 'triangle', .05, .05); },
     ready() { run_([784, 988, 1319], .12, 'triangle', .05, .06); }, neat() { beep(1200, .16, 'triangle', .06, 2100); beep(600, .2, 'square', .02, 1500, .03); },
+    thud() { beep(130, .16, 'square', .06, 45); beep(320, .08, 'triangle', .04, 90); }, rang() { beep(420, .2, 'triangle', .035, 820); }, snow() { beep(1700, .22, 'triangle', .025, 900); beep(2300, .18, 'triangle', .016, 1300, .05); }, bell() { beep(1320, .3, 'triangle', .035, 1310); },
     whirl() { beep(200, .5, 'sawtooth', .05, 900); beep(900, .6, 'triangle', .04, 300, .2); }, quake() { beep(180, .35, 'triangle', .07, 900); }, rain() { for (let i = 0; i < 5; i++) beep(700 + i * 90, .12, 'triangle', .035, 1500, .22 + i * .03); },
     win() { run_([523, 659, 784, 1047, 784, 1047], .14, 'square', .035, .1); }, lose() { run_([392, 330, 262, 196], .2, 'triangle', .06, .15); }, roar() { beep(120, .7, 'sawtooth', .07, 48); beep(75, .8, 'square', .05, 40, .05); },
 };
@@ -170,6 +171,7 @@ const hud = {
         this.bars = play.arms.map(a => $('arms').querySelector(`[data-a="${a.id}"] i`));
         this.shield = $('arms').querySelector('.shield i');
     },
+    relics(l) { fill($('relics'), l.map(k => `<span class="${RELIC[k].hide ? 'off' : ''}">${img(RELIC[k].was || k)}</span>`).join('')); },
     cool(i, q) { const b = this.bars[i]; if (b) b.style.transform = `scaleY(${q.toFixed(2)})`; },
     guard(q) { if (this.shield) this.shield.style.transform = `scaleY(${q.toFixed(2)})`; },
     roll(wait) { if (this.wait !== wait) { this.wait = wait; $('roll').classList.toggle('wait', wait); } },
@@ -331,13 +333,17 @@ function home() {
     panel();
     fit();
 }
+/* 대장의 유물 고르기 (play.altar가 부름). 하나를 골라야 닫힘 */
+function gift(l) {
+    card('gift', `<h2>유물을 하나 골라요</h2><p>${play.plan.boss ? '대장이 지키던 보물이에요.' : '깊은 곳으로 떠나는 선물이에요.'} 이번 모험 동안 함께해요.</p>${l.map(k => `<button type="button" class="btn pick" data-relic="${k}">${img(k)}<span><b>${RELIC[k].n}</b>${RELIC[k].d}</span></button>`).join('')}`);
+}
 function pause() {
     if (!live || busy() || play.ended) return;
     keep(true);
     paused();
 }
 function paused() {
-    card('pause', `<h2>잠시 멈춤</h2><p>${placeOf(play.n)}</p><button type="button" class="btn hot" data-do="on">계속하기</button>
+    card('pause', `<h2>잠시 멈춤</h2><p>${placeOf(play.n)}</p>${play.relics.length ? `<ul class="kept">${play.relics.map(k => `<li>${img(RELIC[k].was || k)}<p><b>${RELIC[k].n}</b>${RELIC[k].d}</p></li>`).join('')}</ul>` : ''}<button type="button" class="btn hot" data-do="on">계속하기</button>
         <div class="two"><button type="button" class="btn" data-do="mute" aria-pressed="${!quiet}">소리 ${quiet ? '꺼짐' : '켜짐'}</button><button type="button" class="btn" data-do="tune" aria-pressed="${!still}">음악 ${still ? '꺼짐' : '켜짐'}</button></div>
         <button type="button" class="btn" data-do="later">마을로 나가기</button><small>나가도 이 방부터 이어서 할 수 있어요.</small>`);
 }
@@ -416,7 +422,7 @@ function book() {
     const row = k => opened(k, me.home) ? `<li><span>${img(k)}</span><p><b>${THING[k].n}</b>${THING[k].d}</p></li>` : `<li class="shut"><span>${img(k)}</span><p><b>아직 몰라요</b>${lock_(k)}</p></li>`;
     const of = t => Object.keys(THING).filter(k => THING[k].t === t).map(row).join('');
     card('book', `<h2>물건 도감</h2><h3>붙이면 새 무기가 돼요</h3><ul class="mix">${MIX.map(([a, b, r]) => { const open = opened(a, me.home) && opened(b, me.home); return `<li class="${open ? '' : 'shut'}"><span>${img(a)}</span>+<span>${img(b)}</span>=<span>${img(r)}</span><p><b>${open ? THING[r].n : '아직 몰라요'}</b>${open ? THING[r].d : `${THING[a].n}을 찾아야 해요`}</p></li>`; }).join('')}</ul>
-        <p class="tip">같은 물건 둘을 붙이면 별이 하나 붙어요. 별은 둘까지예요.</p><h3>무기</h3><ul>${of('arm')}</ul><h3>숫돌과 룬</h3><ul>${of('rune')}</ul><h3>도움 물건</h3><ul>${of('gear')}</ul><button type="button" class="btn" data-do="close">닫기</button>`);
+        <p class="tip">같은 물건 둘을 붙이면 별이 하나 붙어요. 별은 둘까지예요.</p><h3>무기</h3><ul>${of('arm')}</ul><h3>대장의 유물</h3><p class="tip">대장을 이기면 셋 가운데 하나를 골라요.</p><ul>${Object.keys(RELIC).filter(k => !RELIC[k].hide).map(k => `<li><span>${img(k)}</span><p><b>${RELIC[k].n}</b>${RELIC[k].d}</p></li>`).join('')}</ul><h3>숫돌과 룬</h3><ul>${of('rune')}</ul><h3>도움 물건</h3><ul>${of('gear')}</ul><button type="button" class="btn" data-do="close">닫기</button>`);
 }
 function ranks() {
     const { rows, last } = me.week;
@@ -508,6 +514,7 @@ document.addEventListener('click', e => {
     if (!b || b.disabled) return;
     audio();
     if (b.dataset.do) { SFX.tap(); DO[b.dataset.do](b); }
+    else if (b.dataset.relic) { shut(); play.bless(b.dataset.relic); }
     else if (b.dataset.fix) repair(b.dataset.fix, b);
     else if (b.dataset.who) {
         const H = HERO[b.dataset.who];
@@ -560,6 +567,7 @@ addEventListener('keyup', e => { held[e.code] = false; });
 /* 뒤로: 덮은 화면 닫기 → 멈춤 → 마을. 마을에서는 false (게임 목록으로) */
 function back() {
     if (pack.open) { toast(pack.wares ? '전리품을 고르고 아래 단추를 눌러 주세요' : '아래 단추로 가방을 닫아 주세요'); return true; }
+    if (page === 'gift') { toast('유물을 하나 골라 주세요'); return true; }
     if (page === 'pause') { if (live) shut(); return true; }
     if (page === 'over') { DO.town(); return true; }
     if (page) { shut(); return true; }
