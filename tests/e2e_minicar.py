@@ -103,7 +103,7 @@ def play():
     load('/games/', "document.getElementById('minicar-status').textContent.includes('첫 경주')")
     assert js("return document.querySelector('#game-minicar img').naturalWidth") == 960
     tap('#game-minicar'); wait("location.pathname === '/games/minicar/'"); wait(READY, 30)
-    assert text('#purse') == '0' and '거실' in text('#tracks') and text('#go') == '달리기' and js("return document.querySelector('[data-track=\"-1\"]').disabled")
+    assert text('#purse') == '0' and '거실' in text('#tracks') and text('#go') == '혼자 달리기' and text('#with') == '함께 달리기' and js("return document.querySelector('[data-track=\"-1\"]').disabled")
     tap('[data-track="1"]'); assert js("return document.getElementById('go').disabled") and '거실에서 메달' in text('#tracks'); wait('minicar.S.T.index === 1', 20)      # 닫힌 길도 구경은 할 수 있음
     tap('[data-track="0"]'); wait('minicar.S.T.index === 0', 20); step('목록에서 열기')
 
@@ -186,7 +186,7 @@ for (const e of document.querySelectorAll(`${pane} :is(button, h1, h2, p, b, spa
     if (!seen(e) || e.closest('#stick, #say, #count')) continue; const r = e.getBoundingClientRect(), what = (e.id || e.className) + ' ' + e.textContent.slice(0, 20);
     if (r.left < -1 || r.right > W + 1) bad.push('옆으로 나감 ' + what);
     if (pane !== '#page' && (r.top < -1 || r.bottom > H + 1)) bad.push('위아래로 나감 ' + what);
-    if (e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline') bad.push('글자가 넘침 ' + what);
+    if (e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).textOverflow !== 'ellipsis') bad.push('글자가 넘침 ' + what);
 }
 const parts = pane === '#hud' ? ['.tl', '.tr', '#speed', '#pads', '#home'] : pane === '#title' ? ['.name', '.side', '.desk'] : [];
 parts.forEach((a, i) => parts.slice(i + 1).forEach(b => { const p = document.querySelector(pane + ' ' + a).getBoundingClientRect(), q = document.querySelector(pane + ' ' + b).getBoundingClientRect(); if (p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1) bad.push(a + '와 ' + b + '가 겹침'); }));

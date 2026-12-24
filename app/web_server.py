@@ -93,6 +93,7 @@ import games
 import kkachi
 import bagknight
 import minicar
+import minicar_live
 import submarine
 import guests
 import ledger
@@ -125,7 +126,7 @@ from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
 MAX_BODY_BYTES = 10 * 1024
 # 주소마다 더 큰 본문을 받는 곳: FM키워드 줄이 찾은 새 글 제목(found)을 보내는 바로가기 요청, 보고 있던 글 화면을 보내는 보관
-MAX_BODY_BYTES_BY_PATH = {'/api/ai': 9 * 1024 * 1024, '/api/games/seogo': 64 * 1024, '/api/games/kkachi': 32 * 1024, '/api/games/bagknight': 32 * 1024, '/api/games/submarine': 16 * 1024, '/api/games/minicar': 64 * 1024, '/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
+MAX_BODY_BYTES_BY_PATH = {'/api/ai': 9 * 1024 * 1024, '/api/games/seogo': 64 * 1024, '/api/games/kkachi': 32 * 1024, '/api/games/bagknight': 32 * 1024, '/api/games/submarine': 16 * 1024, '/api/games/minicar': 64 * 1024, '/api/games/minicar/live': 1024, '/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
 # Claude 연결 (/mcp·/oauth/)이 보내는 본문
 MAX_CLAUDE_BODY = 256 * 1024
 MAX_READ_IDS = 500
@@ -264,7 +265,7 @@ STATIC_FILES = {
     '/games/minicar/': ('minicar.html', 'text/html; charset=utf-8'),
     '/minicar.css': ('minicar.css', 'text/css; charset=utf-8'),
     **{f'/{name}.js': (f'{name}.js', 'application/javascript; charset=utf-8')
-       for name in ('minicar-rules', 'minicar-tracks', 'minicar-view', 'minicar-sound', 'minicar')},
+       for name in ('minicar-rules', 'minicar-tracks', 'minicar-view', 'minicar-sound', 'minicar-live', 'minicar')},
     # 만화 뷰어 (NAS 만화 폴더, 로그인 필요)
     '/videos/': ('videos.html', 'text/html; charset=utf-8'),
     '/videos.js': ('videos.js', 'application/javascript; charset=utf-8'),
@@ -926,6 +927,13 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 if self._feature_user(None, 'games', '게임 공유'):
                     base = self._claude_base()
                     self._send_data(200, {'success': True, 'links': {g: f"{base}/play/{g}/{v['key']}" if v['on'] else None for g, v in guests.links().items()}})
+            elif pure_path == '/api/games/minicar/live' or pure_path == '/api/games/minicar' and 'rooms' in query:
+                # 거실 그랑프리 함께 달리기 (minicar_live.py): 방의 소식 (SSE), rooms=1이면 함께 달릴 사람을 기다리는 방들. 가족만 (손님은 혼자 달림)
+                user = self._feature_user(None, 'games', '거실 그랑프리')
+                if user and 'rooms' in query:
+                    self._send_data(200, {'success': True, 'rooms': minicar_live.HUB.waiting()})
+                elif user:
+                    self._minicar_live(user, query)
             elif pure_path.startswith('/api/games/') and pure_path[len('/api/games/'):] in self.GAME_API:
                 self._game_get(pure_path[len('/api/games/'):], query)
             elif pure_path == '/api/popular':
@@ -1164,6 +1172,20 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         except interior.InteriorError as e:
             self._send_json(400, False, f'❌ {e}')
             return
+        self._event_stream(conn, hello, interior_live.PING, interior_live.HUB.leave)
+
+    def _minicar_live(self, user, query):
+        """거실 그랑프리 함께 달리기 (SSE): room=방 번호, cid=창 이름. 처음에 hello(내 열쇠와 방), 그 뒤 room·start·m·bye"""
+        one = lambda k: query.get(k, [''])[0]
+        try:
+            conn, hello = minicar_live.HUB.join(user, one('room'), one('cid'))
+        except games.GameError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        self._event_stream(conn, hello, minicar_live.PING, minicar_live.HUB.drop, minicar_live.HUB.tick)
+
+    def _event_stream(self, conn, hello, ping, leave, tick=None):
+        """conn(interior_live.Conn)에 쌓이는 소식을 끊길 때까지 보냄. 보낼 게 없으면 ping초마다 빈 줄을 보내고 tick을 부름"""
         try:
             self.send_response(200)
             self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
@@ -1180,11 +1202,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 else:
                     out.write(f'event: {ev[0]}\ndata: {json.dumps(ev[1], ensure_ascii=False)}\n\n'.encode('utf-8'))
                 out.flush()
-                ev = conn.next(interior_live.PING)
+                ev = conn.next(ping)
+                if ev is False:
+                    if conn.dead:      # 소식이 너무 쌓여 끊은 연결 (화면이 스스로 다시 이음)
+                        break
+                    if tick:
+                        tick()
         except OSError:
             pass
         finally:
-            interior_live.HUB.leave(conn)
+            leave(conn)
             self.close_connection = True
 
     @staticmethod
@@ -1228,6 +1255,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/games/bagknight': ('_handle_game', '배낭 기사 저장'),
         '/api/games/submarine': ('_handle_game', '심해 잠수정 저장'),
         '/api/games/minicar': ('_handle_game', '거실 그랑프리 저장'),
+        '/api/games/minicar/live': ('_handle_minicar_live', '거실 그랑프리 함께 달리기'),
         '/api/ev-charger': ('_handle_ev_charger', '충전기 알림 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
         '/api/comics/session': ('_handle_comics_session', '만화 로그인 처리'),
@@ -1260,7 +1288,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     def do_POST(self):
         self._refill_cookie = None
         pure_path = self.path.split('?')[0]
-        log_msg(f"[API] POST {pure_path} ({client_ip(self.client_address[0], self.headers)})", "DEBUG")
+        if pure_path != '/api/games/minicar/live':      # 함께 달리는 동안 한 사람이 1초에 8번씩 보냄
+            log_msg(f"[API] POST {pure_path} ({client_ip(self.client_address[0], self.headers)})", "DEBUG")
         # 휴대폰(매크로드로이드 등)이 보내는 결제 알림: 본문이 JSON이 아닐 수 있어 따로 받음
         # YeYe홈 앱(APK) 올리기: 본문이 파일 그대로라 JSON으로 읽지 않음
         if pure_path == '/api/ledger/app-upload':
@@ -3589,6 +3618,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if not isinstance(action, str) or action not in actions:
             self._game_call(game, self._unknown_action)
             return
+        if game == 'minicar':
+            module = minicar_live           # 같은 일을 하고, 함께 달리는 방에도 알림
         self._game_call(game, lambda who: getattr(module, action)(who, *(self._body.get(k) for k in actions[action])), write=True)
 
     @staticmethod
@@ -3612,6 +3643,22 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         links, counts = guests.links(), guests.counts()
         self._send_data(200, {'success': True, 'games': [
             {'game': g, 'name': guests.GAMES[g][0], 'on': v['on'], 'made_at': v['made_at'], 'saves': g in self.GAME_API, **counts[g]} for g, v in links.items()]})
+
+    def _handle_minicar_live(self):
+        """함께 달리기 (minicar_live.py): {action: gather, room, track}이면 달릴 방을 찾거나 엶 (로그인 쿠키로).
+        그 밖에는 {k: 방에 들어올 때 받은 열쇠, m · ready · track · done · quit · leave}. 1초에 여덟 번씩 오므로 로그인은 다시 보지 않음"""
+        out = {}
+        try:
+            if self._body.get('action') == 'gather':
+                user = self._feature_user(None, 'games', '거실 그랑프리')
+                if not user:
+                    return
+                out = {'room': minicar_live.HUB.gather(user, self._body.get('room'), self._body.get('track'))}
+            else:
+                minicar_live.HUB.act(self._body)
+            self._send_data(200, {'success': True, **out})
+        except games.GameError as e:
+            self._send_json(400, False, f'❌ {e}')
 
     def _handle_ev(self):
         """유지비 계산기의 저장한 조건 보기·저장·삭제. 폰과 PC가 함께 쓰도록 서버에 두고, '유지비' 기능을 받은 회원마다 자기 것"""

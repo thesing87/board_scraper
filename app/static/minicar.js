@@ -1,10 +1,11 @@
-// 거실 그랑프리: 조작, 세 바퀴 달리기, 유령 차, 첫 화면과 덮는 화면들, 저장. 값은 minicar-rules.js, 길은 minicar-tracks.js, 그리기는 minicar-view.js, 소리는 minicar-sound.js
+// 거실 그랑프리: 조작, 세 바퀴 달리기, 유령 차, 첫 화면과 덮는 화면들, 저장. 값은 minicar-rules.js, 길은 minicar-tracks.js, 그리기는 minicar-view.js, 소리는 minicar-sound.js, 함께 달리기의 연결은 minicar-live.js
 // - 동전·차·메달·최고 기록·가족의 유령은 계정에 둠 (/api/games/minicar, 서버 minicar.py). 끝난 판은 보낼 줄에 세워 두어 연결이 끊겨도 잃지 않음
 // - YeYe홈 앱: 다른 탭으로 옮기면 window.appTabHidden, 뒤로가기는 window.ledgerBack이 불림. 끌어내려 새로고침은 window.appGesture로 막음
 import { CARS, FIRST, LAPS, MEDALS, PACE, PAY, RECORD, TRACKS, TRY, medalOf, sec } from '/minicar-rules.js';
 import { HW, N, clamp, ease, lerp, makeTrack, paceOf, wrap } from '/minicar-tracks.js';
 import * as VIEW from '/minicar-view.js';
 import { sound } from '/minicar-sound.js';
+import { follow, heard, live, touch as touching } from '/minicar-live.js';
 
 const $ = id => document.getElementById(id), { sin, cos, min, max, abs, PI, hypot, exp, sign, round } = Math, { V3, cam } = VIEW;
 const app = $('app'), stage = $('stage'), cv = $('cv'), root = document.documentElement;
@@ -46,6 +47,7 @@ async function connect() {
         online = false;
     }
     if (mode !== 'play') { title(); if (['cars', 'rank'].includes(page)) turn(page); if (mode === 'title') dressMine(); }
+    seek();
 }
 let busy = false;
 /* 차 고르기·사기: 동전은 서버가 셈하므로 닿을 때만 */
@@ -65,10 +67,10 @@ async function kin(track) {
 const car = { x: 0, z: 0, y: 0, vy: 0, h: 0, vx: 0, vz: 0, v: 0, steer: 0, idx: 0, prog: 0, off: 0, drift: 0, side: 0, charge: 0, boost: 0, air: 0, lost: 0, far: -1e9, stall: 0, jam: 0, safe: 0, tilt: 0, roll: 0, wet: 0, back: 0, home: null, astray: 0 };
 let mode = 'title', page = '', here = 0, T = null, clock = 0, start = Infinity;      // here: 고른 길, T: 지금 화면에 있는 길
 let laps = [], ghosts = [], trail = [], tape = 0, shake = 0, rank = 1, over = 0, run = null, done = null, frames = [], fps = store.get('fps', 0);
-let wearing = 0;
+let wearing = 0, wearingTo = -1;
 /* 길 i의 방을 화면에 둠 (받는 동안에는 지금 방이 그대로 보임) */
 async function wear(i) {
-    const turnNo = ++wearing; app.classList.add('busy'); $('fail').hidden = true;
+    const turnNo = ++wearing; wearingTo = i; app.classList.add('busy'); $('fail').hidden = true;
     try {
         const t = makeTrack(i); await Promise.all([VIEW.dress(t, () => turnNo === wearing), mine ? null : dressMine()]); if (turnNo !== wearing) return false;
         T = t; tidy(); drawMap(); VIEW.warm(); camSnap = true; app.classList.add('ready');
@@ -104,17 +106,32 @@ function knock(c) {                                                           //
 
 /* ───────── 출발 ───────── */
 const COMPS = [['금메달 유령', 'blue'], ['은메달 유령', 'green'], ['동메달 유령', 'yellow']];
-/* 출발선에 세움. others: 가족의 기록 [{name, ms, car, tape, me}] 빠른 차례 */
-function grid(others = []) {
-    const m = T.slot(2, .10), ms = me.best[T.index]?.ms, mineTape = others.find(g => g.me), rest = others.filter(g => !g.me), ahead = rest.filter(g => !ms || g.ms < ms);
+/* 출발선의 i번째 자리. 혼자 달릴 때 서는 자리가 0번이고, 다른 자리도 그보다 앞서지 않음 (기록을 견줄 수 있게) */
+const seat = i => T.slot(2 + (i >> 1), i % 2 ? -.1 : .1);
+/* 출발선에 세움. others: 가족의 기록 [{name, ms, car, tape, me}] 빠른 차례. mates: 함께 달리면 사람들 [{id, name, car}] 서는 차례대로 (유령은 없음) */
+function grid(others = [], mates = null) {
+    const m = seat(mates ? mates.findIndex(r => r.id === live.me) : 0), ms = me.best[T.index]?.ms, mineTape = others.find(g => g.me), rest = others.filter(g => !g.me), ahead = rest.filter(g => !ms || g.ms < ms);
     Object.assign(car, { x: m.x, z: m.z, y: T.floorY(m.x, m.z), vy: 0, h: m.h, vx: 0, vz: 0, v: 0, steer: 0, idx: (m.s + N) % N, prog: m.s - T.START, off: 0, drift: 0, charge: 0, boost: 0, air: 0, lost: 0, far: -1e9, stall: 0, jam: 0, safe: 0, tilt: 0, roll: 0, wet: 0, back: 0, home: null, astray: 0 });
     ghosts = COMPS.map(([name, c], i) => { const o = [0, .1, -.1][i], g = T.slot([1, 0, 0][i], [-.1, .1, -.1][i]); return { name, c, medal: i, pace: paceOf(T, g.s, TRACKS[T.index].goal[i]), done: TRACKS[T.index].goal[i], o, off: [-.1, .1, -.1][i], s: g.s, y: 0, vy: 0, v: 0 }; });
     // 가족은 둘까지: 나보다 바로 앞선 사람과 가장 빠른 사람. 그리고 내 최고 기록
     const pick = [...new Set([ahead.at(-1), rest[0]])].filter(Boolean).slice(0, 2);
-    for (const g of [...pick, ...(mineTape ? [mineTape] : [])]) ghosts.push({ name: g.me ? '내 최고 기록' : g.name, kin: !g.me, mine: g.me, c: CARS[g.car] ? g.car : 'red', tape: g.tape, done: g.ms / 1000, s: m.s, x: m.x, z: m.z, h: m.h, y: 0, v: 0 });
+    if (mates) ghosts = mates.map((r, i) => ({ r, p: seat(i) })).filter(({ r }) => r.id !== live.me).map(({ r, p }) => mate(r, p));
+    else for (const g of [...pick, ...(mineTape ? [mineTape] : [])]) ghosts.push({ name: g.me ? '내 최고 기록' : g.name, kin: !g.me, mine: g.me, c: CARS[g.car] ? g.car : 'red', tape: g.tape, done: g.ms / 1000, s: m.s, x: m.x, z: m.z, h: m.h, y: 0, v: 0 });
     laps = []; trail = []; tape = 0; frames = []; over = 0; shake = 0; clock = 0; homeAt = -9; start = Infinity; T.move(0); tidy(); rivals(0);
 }
+/* 함께 달리는 사람의 차 */
+const mate = (r, p) => ({ live: true, kin: true, id: r.id, name: r.name, c: CARS[r.car] ? r.car : 'red', done: Infinity, s: p.s ?? 0, x: p.x, z: p.z, y: T.floorY(p.x, p.z), h: p.h, v: 0, vx: 0, vz: 0, ex: 0, ez: 0, eh: 0, m: null });
 let countT = [], starting = false;
+/* 3, 2, 1, 출발! wait: 출발까지의 1/1000초 */
+function count(wait, go) {
+    const n = $('count'); countT.forEach(clearTimeout);
+    countT = ['3', '2', '1', '출발!'].map((s, i) => [s, i, wait - (3 - i) * 700]).filter(([, i, at]) => i === 3 || at > -200).map(([s, i, at]) => setTimeout(() => { n.textContent = s; n.className = 'num'; void n.offsetWidth; n.classList.add('on'); sound.beep(i === 3); if (i === 3) go(); }, max(0, at)));
+}
+/* 처음 달리는 사람에게는 하는 법을 차례로 */
+function teach(first) {
+    const talk = first ? [[0, finger ? '오른손으로 가속, 왼손으로 돌아요' : '위 화살표로 가속, 좌우 화살표로 돌아요', 3], [4.2, finger ? '브레이크로 늦추고, 멈춘 뒤 계속 밟으면 후진해요' : '아래 화살표로 늦추고, 멈춘 뒤 계속 누르면 후진해요', 4], [9, finger ? '빠른 채로 돌 때는 드리프트를 눌러요' : '빠른 채로 돌 때는 스페이스를 눌러요', 3.5]] : [];
+    hints = talk.map(([at, s, long]) => ({ at: start + at, s, long }));
+}
 async function race() {
     if (starting || busy) return;
     if (here >= me.open) { toast(`${TRACKS[here - 1].name}에서 메달을 따거나 ${TRY}번 끝까지 달리면 열려요`); return; }
@@ -126,14 +143,77 @@ async function race() {
         grid(list); await dressGhosts(); VIEW.warm();
     } catch (e) { console.error(e); toast('차를 받지 못했어요. 다시 눌러 주세요'); return; } finally { starting = false; }
     run = { id: `car-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, bumps: 0 };
-    camSnap = true; show('play'); countT.forEach(clearTimeout); countT = [];
-    const first = !me.races, n = $('count');
-    ['3', '2', '1', '출발!'].forEach((s, i) => countT.push(setTimeout(() => {
-        n.textContent = s; n.className = 'num'; void n.offsetWidth; n.classList.add('on'); sound.beep(i === 3); if (i < 3) return;
-        start = clock; const talk = first ? [[0, finger ? '오른손으로 가속, 왼손으로 돌아요' : '위 화살표로 가속, 좌우 화살표로 돌아요', 3], [4.2, finger ? '브레이크로 늦추고, 멈춘 뒤 계속 밟으면 후진해요' : '아래 화살표로 늦추고, 멈춘 뒤 계속 누르면 후진해요', 4], [9, finger ? '빠른 채로 돌 때는 드리프트를 눌러요' : '빠른 채로 돌 때는 스페이스를 눌러요', 3.5]] : [];
-        hints = talk.map(([at, s2, long]) => ({ at: clock + at, s: s2, long }));
-    }, 500 + i * 700)));
+    camSnap = true; show('play'); const first = !me.races; count(2600, () => { start = clock; teach(first); });
 }
+
+/* ───────── 함께 달리기 ───────── */
+const mates = () => live.room?.members.filter(m => m.id !== live.me) || [], myself = () => live.room?.members.find(m => m.id === live.me), rows = () => { const r = live.room?.race; return r && r.run === (run?.id || done?.live) ? r.rows : null; };
+let gathering = false, seated = '';
+/* 기다리는 방이 있으면 그 방으로, 없으면 새로 엶 */
+async function gather(id) {
+    if (gathering || starting || busy) return; gathering = true; sound.wake(); $('stage').classList.add('calling');
+    try { await flush().catch(() => { /* 못 보낸 판은 다음에 */ }); await live.enter(id, here); } catch (e) { if (e.status === 401) location.reload(); toast(e.message || '연결되지 않아 지금은 함께 달릴 수 없어요'); seek(); } finally { gathering = false; $('stage').classList.remove('calling'); }
+}
+/* 출발선에 모인 자리: 나는 늘 왼쪽 앞, 다른 사람은 온 차례대로 */
+function lobbySeat(i) { const a = T.START - 9, [back, off, turn] = [[3, -.085, .12], [3, .085, -.12], [9.5, -.1, .1], [9.5, .1, -.1]][i], p = T.at(a - back); return { x: p.x + p.tz * off, z: p.z - p.tx * off, h: p.h + turn, s: a - back }; }
+async function lobby() {
+    if (mode !== 'room' || !live.room) return; const r = live.room;
+    if (T?.index !== r.track) { if (wearingTo !== r.track) wear(r.track).then(ok => ok && lobby()); roomText(); return; }
+    const who = JSON.stringify([r.track, mates().map(m => [m.id, m.car, m.name])]); roomText(); if (who === seated) return; seated = who;
+    ghosts = mates().map((m, i) => mate(m, lobbySeat(i + 1))); await dressGhosts();
+}
+const STATES = { room: '고르는 중', ready: '준비됨', race: '달리는 중' };
+function roomText() {
+    const r = live.room; if (!r) return; const I = myself(), host = r.members[0]?.id === live.me, R = TRACKS[r.track], ready = I?.state === 'ready', on = T?.index === r.track;
+    const arrow = (to, d, name) => host ? `<button type="button" data-road="${to}" aria-label="${name}"${to < 0 || to >= me.open ? ' disabled' : ''}><svg viewBox="0 0 24 24"><path d="${d}"/></svg></button>` : '<i></i>';
+    $('road-pick').innerHTML = arrow(r.track - 1, 'M15 5l-7 7 7 7', '앞 길') + `<div><h2>${R.name}</h2><p>${host ? '내가 길을 골라요' : `${esc(r.members[0]?.name || '')}님이 길을 골라요`}</p></div>` + arrow(r.track + 1, 'M9 5l7 7-7 7', '다음 길');
+    const all = [I, ...mates()].filter(Boolean); $('who').innerHTML = [0, 1, 2, 3].map(i => { const m = all[i]; return m ? `<li class="${i ? '' : 'me '}${m.state}"><b>${i ? esc(m.name) : '나'}</b><span>${STATES[m.state]}</span></li>` : '<li class="none"><span>빈 자리</span></li>'; }).join('');
+    $('room-say').textContent = live.down ? '다시 연결하는 중이에요' : all.length < 2 ? '다른 사람을 기다려요. 게임을 열고 참가를 누르면 여기로 와요.' : all.some(m => m.state === 'race') ? '달리는 사람이 들어오면 함께 출발해요.' : '모두 준비하면 출발해요.';
+    const b = $('ready'); b.disabled = !on || live.down; b.textContent = ready ? '준비 취소' : '준비'; b.classList.toggle('off', ready);
+}
+function toRoom() { if (!live.room) { toTitle(); return; } run = null; done = null; page = ''; over = 0; start = Infinity; seated = ''; others.forEach(VIEW.drop); others = []; ghosts = []; if (T) tidy(); show('room'); lobby(); }
+live.on.room = () => {
+    if (mode === 'title') { toRoom(); return; }
+    if (run?.live) run.rows = rows() || run.rows;
+    for (const g of ghosts) { const r = g.live && rows()?.find(x => x.id === g.id); if (!r) continue; if (r.ms !== null) { if (!isFinite(g.done)) g.gone = clock + 2; g.done = r.ms / 1000; } else if (r.state !== 'race') g.out = true; }
+    if (mode === 'room') lobby(); else if (page === 'done') turn('done');
+};
+live.on.move = m => { const g = run?.live && ghosts.find(x => x.id === m[0]); if (g) heard(g, T, m); };
+live.on.gone = why => { toast(why); if (run?.live || page === 'done') return; toTitle(); };      // 달리던 판은 혼자서라도 끝까지
+/* 모두 준비됨: 같은 순간에 출발. 움직이는 것들(기차, 오리)도 모두에게 같은 때 같은 자리에 있도록 시계를 출발에 맞춤 */
+const GO = 5;
+live.on.start = async s => {
+    const go = performance.now() + s.in * 1000, first = !me.races, list = live.room.race.rows; run = { id: s.run, bumps: 0, live: true, go, rows: list };
+    try {
+        if (T?.index !== s.track && !await wear(s.track)) throw new Error('길을 받지 못함'); if (mine.userData.key !== me.car) await dressMine();
+        grid([], list); await dressGhosts(); VIEW.warm();
+    } catch (e) { console.error(e); live.tell({ quit: 1 }); toast('차를 받지 못했어요. 다시 준비를 눌러 주세요'); toRoom(); return; }
+    if (run?.id !== s.run) return;                                             // 받는 동안 나감
+    start = GO; clock = GO + (performance.now() - go) / 1000; camSnap = true; show('play'); teach(first); count(go - performance.now(), () => { /* 출발할 때는 이미 정해져 있음 */ });
+};
+/* 다른 사람의 차와 닿으면 내 차만 조금 밀려남 (그 사람의 차는 그 사람의 기기가 밈) */
+let bumpAt = -9;
+function nudge(dt) {
+    const c = car, K = CARS[me.car]; if (c.safe > 0 || over || clock < start) return;
+    for (const g of ghosts) {
+        if (!g.live || g.quiet || g.out || isFinite(g.done)) continue; const b = touching(c, g); if (!b) continue;
+        const [nx, nz, m] = b, push = min(m * .5, dt * .9), hit = (c.vx - g.vx) * nx + (c.vz - g.vz) * nz; c.x += nx * push; c.z += nz * push; if (hit >= 0) continue;
+        const soft = K.heavy ? .35 : .55, front = -(nx * sin(c.h) + nz * cos(c.h)); c.vx -= nx * hit * soft; c.vz -= nz * hit * soft;
+        if (front > .5) c.v *= 1 - min(.3, -hit * .3) * (K.heavy ? .6 : 1); else if (front < -.5) c.v += min(.3, -hit * .3);      // 앞을 들이받으면 느려지고, 뒤에서 받히면 조금 밀려 나감
+        if (hit < -.3 && clock - bumpAt > .35) { bumpAt = clock; shake = min(.25, -hit * .12); sound.bump(min(.8, -hit)); navigator.vibrate?.(12); }
+    }
+}
+/* 첫 화면에서: 함께 달릴 사람을 기다리는 방이 있으면 알려 줌 */
+let calls = [];
+async function seek() {
+    if (mode !== 'title' || document.hidden || away || gathering || window.GUEST) return;      // 손님(game-share.js)은 혼자 달림
+    try { calls = await live.waiting(); } catch (e) { calls = []; } if (mode === 'title') called();
+}
+function called() {
+    const r = calls[0], b = $('call'); b.hidden = !r; if (!r) return; const s = JSON.stringify(r); if (b.dataset.is === s) return; b.dataset.is = s;
+    b.innerHTML = `<img src="${icon(CARS[r.car] ? r.car : 'red')}" alt=""><span><b>${esc(r.name)}님이 ${r.racing ? '달리고 있어요' : '기다려요'}</b><small>${TRACKS[r.track].name} · ${r.count}명 모임</small></span><button type="button" data-room="${esc(r.id)}">참가</button>`;
+}
+setInterval(seek, 5000);
 let hints = [];
 const stopCount = () => { countT.forEach(clearTimeout); countT = []; $('count').classList.remove('on'); };
 
@@ -167,6 +247,7 @@ function drive(dt) {
     c.vx = dx / dl * c.v; c.vz = dz / dl * c.v; if (c.back) { c.vx = -fx * c.back; c.vz = -fz * c.back; } c.x += c.vx * dt; c.z += c.vz * dt; c.boost = max(0, c.boost - dt);
     // 부딪힘. 움직이는 것에 잠깐 넘게 막히면 1초 남짓 그냥 지나가게 함 (기차나 발에 밀려 끼지 않게)
     c.safe = max(0, c.safe - dt); c.jam = max(0, c.jam - dt * .5);
+    if (run?.live) nudge(dt);
     for (let n = 0; n < 2; n++) {
         const b = T.hits(c.x, c.z, c.y, CAR_R, c.safe > 0); if (!b) break;
         const [nx, nz, m, mover, statue] = b; if (mover && (c.jam += dt * 1.5) > .45) { c.jam = 0; c.safe = 1.2; }
@@ -206,6 +287,7 @@ function goHome() { if (mode !== 'play' || over || clock < start || !car.home ||
 function rivals(dt) {
     const t = clock - start;
     for (const g of ghosts) {
+        if (g.live) { follow(g, T, dt, t); continue; }
         if (g.tape) {
             const q = g.tape, n = q.length / 4, f = clamp(t / .1 - 1, 0, n - 1.001), i = Math.floor(f), k = f - i, a = i * 4, b = a + 4;
             g.x = lerp(q[a], q[b], k) / 1000; g.z = lerp(q[a + 1], q[b + 1], k) / 1000; g.y = lerp(q[a + 2], q[b + 2], k) / 1000; g.h = q[a + 3] / 1000 + wrap((q[b + 3] - q[a + 3]) / 1000) * k; g.v = t > 0 ? 2.3 : 0;
@@ -223,14 +305,15 @@ function finish() {
     const fresh = [0, 1, 2].filter(m => m >= medal && m < me.medals[i]), medals = me.medals.map((m, k) => k === i ? min(m, medal) : m), best = me.best.map((b, k) => k === i ? { ms: record ? ms : had.ms, lap: min(lap, had?.lap ?? 1e9), car: record ? me.car : had.car } : b);
     const runs = me.runs.map((n, k) => n + (k === i)); let open = 1; while (open < TRACKS.length && (medals[open - 1] < 3 || runs[open - 1] >= TRY)) open++;
     const parts = [[`${medal < 3 ? MEDALS[medal] : '끝까지 달림'}`, PAY[medal], medal], ...fresh.map(m => [`${TRACKS[i].name}에서 처음 딴 ${MEDALS[m]}`, FIRST[m], m]), ...(had && record ? [['내 기록을 앞당김', RECORD, 3]] : [])], pay = parts.reduce((a, p) => a + p[1], 0), gift = !medals.some(Boolean) && !me.cars.includes('gold');
-    done = { track: i, ms, laps: [...laps], medal, had, record, parts, pay, opened: open > me.open ? open - 1 : null, gift, rank, rows: [...ghosts.map(g => ({ name: g.name, sec: g.done, car: g.c })), { name: '나', sec: ms / 1000, car: me.car, me: true }].sort((a, b) => a.sec - b.sec) };
+    done = { live: run.live && run.id, me: live.me, crew: run.rows, track: i, ms, laps: [...laps], medal, had, record, parts, pay, opened: open > me.open ? open - 1 : null, gift, rank, rows: [...ghosts.map(g => ({ name: g.name, sec: g.done, car: g.c })), { name: '나', sec: ms / 1000, car: me.car, me: true }].sort((a, b) => a.sec - b.sec) };
     const result = { track: i, ms, lap, car: me.car, tape: trail.slice(0, 5000) };
     me = { ...me, coins: me.coins + pay, medals, best, open, runs, races: me.races + 1, cars: gift ? [...me.cars, 'gold'] : me.cars }; store.set('me', me);
+    if (run.live) live.tell({ done: run.id, ms }).then(ok => { if (!ok) setTimeout(() => live.tell({ done: done?.live, ms }), 1500); });      // 닿지 않았으면 한 번 더
     queue(run.id, result); flush().then(() => { if (page !== 'done') turn(page); title(); }).catch(e => { if (e.status === 401 && !window.GUEST) location.reload(); online = false; });
     const f = frames.filter(x => x > 0); if (f.length > 200) { fps = round(1000 / (f.reduce((a, b) => a + b, 0) / f.length)); store.set('fps', fps); }
     if (done.opened !== null) here = done.opened; store.set('here', here);
     sound.done(medal); const n = $('count'); n.textContent = medal < 3 ? `${MEDALS[medal]}!` : '도착!'; n.className = 'num'; void n.offsetWidth; n.classList.add('on');
-    setTimeout(() => { if (mode === 'play' && over) { run = null; open_('done'); } }, 1900);
+    setTimeout(() => { if (over && (mode === 'play' || page === 'pause')) { run = null; open_('done'); } }, 1900);
 }
 
 /* ───────── 손가락 · 마우스 · 자판 ───────── */
@@ -267,13 +350,26 @@ addEventListener('blur', release);
 let mine = null, others = [], camSnap = true, camH = 0, fov = 66; const camP = V3(), camL = V3(), T1 = V3(), T2 = V3();
 let dressing = 0;
 async function dressMine() { const n = ++dressing, o = await VIEW.makeCar(me.car); if (n !== dressing) { VIEW.drop(o); return; } VIEW.drop(mine); mine = o; VIEW.scene.add(o); }
+let dressingAll = 0;
 async function dressGhosts() {
-    others.forEach(VIEW.drop); others = [];
-    const list = await Promise.all(ghosts.map(g => VIEW.makeCar(g.c, { ghost: g.tape ? .42 : .55, name: g.name, tint: g.mine ? '#bfe8ff' : g.kin ? '#d4ffd9' : '' })));
+    const n = ++dressingAll; others.forEach(VIEW.drop); others = [];
+    const list = await Promise.all(ghosts.map(g => VIEW.makeCar(g.c, g.live ? { name: g.name } : { ghost: g.tape ? .42 : .55, name: g.name, tint: g.mine ? '#bfe8ff' : g.kin ? '#d4ffd9' : '' })));
+    if (n !== dressingAll) { list.forEach(VIEW.drop); return; }
     others = list; for (const o of list) VIEW.scene.add(o);
 }
+/* 대기방에서 차들이 놓일 빈 곳: [가운데 x, 가운데 y, 높이] (화면에서의 비율). 차고를 열어 대기방이 가려져 있으면 앞의 값 그대로 */
+let hole = [.5, .5, .5];
+function gap(tall) {
+    const [o, h, r] = [$('room'), $('room-say').parentNode, document.querySelector('#room .desk')].map(e => e.getBoundingClientRect());
+    if (r.height) { const top = (h.bottom - o.top) / o.height, low = (r.top - o.top) / o.height; hole = tall ? [.5, (top + low) / 2, max(.1, low - top)] : [((r.left - o.left) / o.width + (o.height < 480 ? min(.23, (h.right - o.left) / o.width) : .06)) / 2, .5, 1]; }
+    return hole;
+}
 function camera(dt) {
-    const tall = VIEW.W < VIEW.HH;
+    const tall = VIEW.W < VIEW.HH, lined = mode === 'room' || !run && page === 'cars' && live.room; if (VIEW.view) VIEW.view.bunting.visible = !lined;
+    if (lined) {            // 출발선에 모인 차들을 앞에서 봄. 제목과 판 사이의 빈 곳 한가운데에 오게
+        const a = T.START - 9, p = lobbySeat(0), f = T.at(a - 3), m = T.at(a - 5), [u, v, free] = gap(tall), d = tall ? clamp(.56 * .42 / free, .56, .78) : .47, t = Math.tan((tall ? 62 : 46) * PI / 360); Object.assign(car, { x: p.x, z: p.z, y: T.floorY(p.x, p.z), h: p.h, v: 0, tilt: 0, roll: 0, steer: 0 });
+        cam.position.set(f.x + f.tx * d, tall ? .30 : .24, f.z + f.tz * d); T1.set(m.x, .045, m.z); cam.lookAt(T1); cam.rotateX(Math.atan((v - .5) * 2 * t)); cam.rotateY(Math.atan((u - .5) * 2 * t * VIEW.W / VIEW.HH)); VIEW.lens(tall ? 62 : 46); return;
+    }
     if (mode === 'title' || !run && page !== 'done') {                        // 첫 화면: 출발선에 선 차를 천천히 둘러봄
         const p = T.at(T.START + 6), a = p.h + PI + 2.35 + sin(clock * .16) * .5, d = tall ? .5 : .46, s = tall ? 0 : .16; Object.assign(car, { x: p.x, z: p.z, y: 0, h: p.h, v: 0, tilt: 0, roll: 0, steer: sin(clock * .5) * .5 });
         cam.position.set(p.x + sin(a) * d, .13 + sin(clock * .21) * .015, p.z + cos(a) * d); T1.set(p.x - cos(a) * s, tall ? .035 : .06, p.z + sin(a) * s); cam.lookAt(T1); VIEW.lens(tall ? 52 : 40); return;
@@ -288,7 +384,7 @@ function camera(dt) {
 }
 
 /* ───────── 달리는 동안의 글자 ───────── */
-let sayT = 0, toastT = 0, hudT = 0;
+let sayT = 0, toastT = 0, hudT = 0, ordered = '';
 function say(s, long) { const e = $('say'); e.textContent = s; e.classList.add('on'); clearTimeout(sayT); sayT = setTimeout(() => e.classList.remove('on'), long * 1000); }
 function toast(s) { const e = $('toast'); e.textContent = s; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2400); }
 function drawMap() { $('road').setAttribute('d', T.way.filter((_, i) => i % 5 === 0).map((p, i) => `${i ? 'L' : 'M'}${(p.x * 10).toFixed(1)} ${(p.z * 10).toFixed(1)}`).join('') + 'Z'); }
@@ -296,9 +392,11 @@ function hud(dt) {
     if ((hudT -= dt) > 0) return; hudT = .08;
     if (hints[0]?.at < clock) { const h = hints.shift(); say(h.s, h.long); }
     const t = (over || clock) - start, all = ghosts.length + 1; if (!over) rank = 1 + ghosts.filter(g => g.s - T.START > car.prog).length;
+    const line = run?.live && !over ? [...ghosts.filter(g => !g.out), { me: true, name: '나', done: Infinity, s: car.prog + T.START }].sort((a, b) => a.done - b.done || b.s - a.s) : []; if (line.length) rank = 1 + line.findIndex(g => g.me);
     $('rank').textContent = rank; $('of').textContent = `/${all}`; $('lap').textContent = `${min(LAPS, laps.length + 1)}/${LAPS}바퀴`; $('time').textContent = max(0, isFinite(t) ? t : 0).toFixed(1); $('kmh').textContent = round(hypot(car.vx, car.vz) * 3.6 * 15); const rev = car.v <= 0 && clock >= start; if (rev !== bb.classList.contains('rev')) { bb.classList.toggle('rev', rev); bb.textContent = rev ? '후진' : '브레이크'; }
     const box2 = $('dots'); while (box2.childElementCount < all) box2.append(document.createElementNS('http://www.w3.org/2000/svg', 'circle')); while (box2.childElementCount > all) box2.lastChild.remove();
     [...ghosts, car].forEach((g, i) => { const e = box2.children[i], c = i === all - 1; e.setAttribute('cx', (g.x * 10).toFixed(1)); e.setAttribute('cy', (g.z * 10).toFixed(1)); e.setAttribute('r', c ? 3.6 : 2.4); e.setAttribute('class', c ? 'me' : g.kin ? 'kin' : ''); });
+    $('order').hidden = !run?.live; const names = line.map((g, i) => `<li${g.me ? ' class="me"' : ''}><b class="num">${i + 1}</b>${esc(g.name)}</li>`).join(''); if (names && names !== ordered) $('order').innerHTML = ordered = names;
     db.style.setProperty('--c', clamp(car.charge / 1.25, 0, 1)); db.classList.toggle('hot', car.charge > .55); $('speed').classList.toggle('on', car.boost > 0); $('home').classList.toggle('on', car.astray > .6);
 }
 
@@ -306,7 +404,7 @@ function hud(dt) {
 function show(m) {
     mode = m; stage.dataset.mode = m; root.classList.toggle('playing', m === 'play' || !!run);
     if (m === 'play') { page = ''; last = 0; hudT = 0; } else { release(); if (!run) { stopCount(); hints = []; $('say').classList.remove('on'); } }
-    sound.music(run || page === 'done' ? String(TRACKS[(T?.index ?? 0)].song) : 'menu'); sound.hush(m !== 'play' && (!!run || page === 'done')); awake(m === 'play'); bar();
+    sound.music(run || page === 'done' ? String(TRACKS[(T?.index ?? 0)].song) : 'menu'); sound.hush(m !== 'play' && (!!run || page === 'done')); awake(m === 'play' || m === 'room'); bar();
 }
 const goals = i => `<div class="goals">${TRACKS[i].goal.map((g, m) => `<span class="${me.medals[i] <= m ? 'won' : ''}"><i class="medal m${m}"></i>${g}초</span>`).join('')}</div>`;
 const josa = (w, a, b) => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? a : b);
@@ -316,57 +414,62 @@ function title() {                                                            //
     const got = me.medals.filter(m => m < 3).length; $('hello').textContent = me.races ? `길 네 곳 가운데 ${got}곳에서 메달을 땄어요.` : '장난감 자동차로 우리 집을 세 바퀴 돌아요.';
     const arrow = (to, d, name) => `<button type="button" data-track="${to}" aria-label="${name}"${to < 0 || to >= TRACKS.length ? ' disabled' : ''}><svg viewBox="0 0 24 24"><path d="${d}"/></svg></button>`;
     $('tracks').innerHTML = arrow(here - 1, 'M15 5l-7 7 7 7', '앞 길') + `<div><h2>${R.name}${me.medals[here] < 3 ? `<i class="medal m${me.medals[here]}" role="img" aria-label="${MEDALS[me.medals[here]]}"></i>` : ''}</h2>${open ? `<p>${b ? `내 최고 기록 ${sec(b.ms)}` : R.about}</p>${goals(here)}` : `<p class="lock">${TRACKS[here - 1].name}에서 메달을 하나라도 따면 열려요${me.runs[here - 1] ? `. 메달이 없어도 ${TRY - me.runs[here - 1]}번 더 끝까지 달리면 열려요` : ''}</p>`}</div>` + arrow(here + 1, 'M9 5l7 7-7 7', '다음 길');
-    $('go').disabled = !open; $('go').textContent = open ? '달리기' : '아직 닫혀 있어요'; document.querySelector('[data-open=cars]').classList.toggle('new', canBuy());
+    $('go').disabled = !open; $('go').textContent = !open ? '아직 닫혀 있어요' : window.GUEST ? '달리기' : '혼자 달리기'; $('with').hidden = !open || !!window.GUEST; document.querySelector('[data-open=cars]').classList.toggle('new', canBuy());
 }
 async function look(i) { here = clamp(i, 0, TRACKS.length - 1); title(); if (here < me.open) store.set('here', here); if (T?.index !== here) await wear(here); }      // 닫힌 길도 구경은 할 수 있게
 function open_(p) { page = p; show('over'); turn(p); $('over').scrollTop = 0; }
 function turn(p) { if (PAGES[p]) $('page').innerHTML = PAGES[p](); long(); }
 const long = () => { const o = $('over'); o.classList.toggle('long', o.scrollHeight > o.clientHeight + 2); };      // 넘칠 때만 아래 단추 뒤를 어둡게
-function toTitle() { run = null; page = ''; over = 0; others.forEach(VIEW.drop); others = []; ghosts = []; start = Infinity; if (T) tidy(); show('title'); title(); if (T?.index !== here) wear(here); }
-function pause() { if (mode === 'play' && !over && clock >= start) open_('pause'); else if (mode === 'play' && !over) toTitle(); }      // 출발 전이면 첫 화면으로
+function toTitle() { if (live.room) live.leave(); run = null; done = null; page = ''; over = 0; others.forEach(VIEW.drop); others = []; ghosts = []; start = Infinity; if (T) tidy(); show('title'); title(); if (T?.index !== here) wear(here); seek(); }
+function pause() { if (mode === 'play' && run?.live) { if (!over) open_('pause'); } else if (mode === 'play' && !over && clock >= start) open_('pause'); else if (mode === 'play' && !over) toTitle(); }      // 출발 전이면 첫 화면으로
 /* 뒤로가기: 달리는 동안에는 멈춤, 덮은 화면은 닫음 */
 function back() {
     if (mode === 'play') { pause(); return true; }
     if (page === 'pause') { DO.resume(); return true; }
-    if (mode === 'over') { toTitle(); return true; }
+    if (mode === 'room') { toTitle(); return true; }
+    if (mode === 'over') { if (live.room) toRoom(); else toTitle(); return true; }
     return false;
 }
 
 /* ───────── 덮는 화면들 ───────── */
 let tab = 4;
 const head = (t, right = '') => `<div class="head"><h2>${t}</h2>${right}</div>`, purse = () => `<span class="purse num">${num(me.coins)}</span>`;
-const foot = '<div class="row stay"><button type="button" class="go" data-do="race">달리기</button><button type="button" class="line" data-do="title">첫 화면</button></div>';
+const foot = () => live.room ? '<div class="row stay"><button type="button" class="go" data-do="lobby">출발선으로</button></div>' : '<div class="row stay"><button type="button" class="go" data-do="race">달리기</button><button type="button" class="line" data-do="title">첫 화면</button></div>';
 const toggles = () => `<div class="row"><button type="button" class="line" data-do="music" aria-pressed="${opt.music}">음악 ${opt.music ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="fx" aria-pressed="${opt.fx}">효과음 ${opt.fx ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="help" aria-pressed="${opt.help}">코너 도움 ${opt.help ? '켜짐' : '꺼짐'}</button></div>`;
 const bars = c => `<div class="bars">${[['빠르기', (c.top - 2.36) / .4], ['힘', (c.acc - 1.5) / 1.6], ['돌기', (c.turn * c.grip / 9 - 2) / 1.5]].map(([n, v]) => `<span>${n}<i style="--n:${clamp(v, .08, 1).toFixed(2)}"></i></span>`).join('')}</div>`;
+/* 함께 달린 결과: 들어온 차례대로, 아직 달리는 사람은 아래에 */
+const LATE = { race: '달리는 중', quit: '그만둠', left: '나감', done: '' };
+const together = (all, d, at, best) => `${at > 0 ? `<p>나는 ${at + 1}등, ${((d.ms - best.ms) / 1000).toFixed(2)}초 차이였어요.</p>` : ''}<ol class="board">${[...all].sort((a, b) => (a.ms ?? 1e9) - (b.ms ?? 1e9)).map((r, i) => `<li class="${r.id === d.me ? 'me' : ''}"><span class="num">${r.ms === null ? '' : i + 1}</span><img src="${icon(CARS[r.car] ? r.car : 'red')}" alt=""><span>${r.id === d.me ? '나' : esc(r.name)}</span><em>${r.ms === null ? LATE[r.state] : sec(r.ms)}</em></li>`).join('')}</ol>`;
 const PAGES = {
-    pause: () => `${head('잠깐 멈췄어요')}${toggles()}<div class="row stay"><button type="button" class="go" data-do="resume">이어서</button><button type="button" class="line" data-do="race">처음부터</button><button type="button" class="line" data-do="title">그만하기</button></div>`,
-    set: () => `${head('소리와 조작')}${toggles()}<ul class="how"><li><b>가속과 브레이크</b> ${finger ? '오른쪽 아래 발판을 밟아요. 떼면 천천히 느려져요.' : '위쪽 화살표가 가속, 아래쪽이 브레이크예요 (W, S도 돼요).'}</li><li><b>후진</b> 멈춘 뒤에도 브레이크를 계속 ${finger ? '밟으면' : '누르면'} 뒤로 가요.</li><li><b>되돌아가기</b> 길을 잘못 들면 ${finger ? '왼쪽 위 단추를' : 'R 키나 왼쪽 위 단추를'} 눌러요. 벗어난 자리에서 앞을 보고 다시 출발해요.</li><li><b>돌기</b> ${finger ? '왼손으로 화면을 누른 채 좌우로 끌어요.' : '왼쪽·오른쪽 화살표 키를 누르거나, 마우스를 누른 채 좌우로 끌어요.'} 코너 도움을 켜 두면 차가 길 쪽으로 살짝 따라 돌아요.</li><li><b>드리프트</b> ${finger ? '돌면서 가속 위의 단추를 누르고 있어요.' : '돌면서 스페이스를 누르고 있어요.'} 놓는 순간, 찬 만큼 빨라져요.</li><li><b>발판과 물</b> 주황 화살표를 밟으면 빨라지고, 젖은 바닥에서는 미끄러져요.</li><li><b>메달</b> 정해진 시간 안에 세 바퀴를 돌면 받아요. 메달을 하나라도 따거나 ${TRY}번 끝까지 달리면 다음 길이 열려요.</li><li><b>유령 차</b> 가족이 세운 기록이 함께 달려요. 부딪히지 않아요.</li></ul>${fps ? `<p class="small">지난 판에서 이 기기는 1초에 평균 ${fps}장을 그렸어요.</p>` : ''}<div class="row stay"><button type="button" class="go" data-do="title">첫 화면</button></div>`,
+    pause: () => run?.live ? `${head('잠깐 쉬는 중')}<p>다른 사람은 계속 달리고 있어요.</p>${toggles()}<div class="row stay"><button type="button" class="go" data-do="resume">이어서</button><button type="button" class="line" data-do="quit">그만 달리기</button></div>` : `${head('잠깐 멈췄어요')}${toggles()}<div class="row stay"><button type="button" class="go" data-do="resume">이어서</button><button type="button" class="line" data-do="race">처음부터</button><button type="button" class="line" data-do="title">그만하기</button></div>`,
+    set: () => `${head('소리와 조작')}${toggles()}<ul class="how"><li><b>가속과 브레이크</b> ${finger ? '오른쪽 아래 발판을 밟아요. 떼면 천천히 느려져요.' : '위쪽 화살표가 가속, 아래쪽이 브레이크예요 (W, S도 돼요).'}</li><li><b>후진</b> 멈춘 뒤에도 브레이크를 계속 ${finger ? '밟으면' : '누르면'} 뒤로 가요.</li><li><b>되돌아가기</b> 길을 잘못 들면 ${finger ? '왼쪽 위 단추를' : 'R 키나 왼쪽 위 단추를'} 눌러요. 벗어난 자리에서 앞을 보고 다시 출발해요.</li><li><b>돌기</b> ${finger ? '왼손으로 화면을 누른 채 좌우로 끌어요.' : '왼쪽·오른쪽 화살표 키를 누르거나, 마우스를 누른 채 좌우로 끌어요.'} 코너 도움을 켜 두면 차가 길 쪽으로 살짝 따라 돌아요.</li><li><b>드리프트</b> ${finger ? '돌면서 가속 위의 단추를 누르고 있어요.' : '돌면서 스페이스를 누르고 있어요.'} 놓는 순간, 찬 만큼 빨라져요.</li><li><b>발판과 물</b> 주황 화살표를 밟으면 빨라지고, 젖은 바닥에서는 미끄러져요.</li><li><b>메달</b> 정해진 시간 안에 세 바퀴를 돌면 받아요. 메달을 하나라도 따거나 ${TRY}번 끝까지 달리면 다음 길이 열려요.</li><li><b>유령 차</b> 가족이 세운 기록이 함께 달려요. 부딪히지 않아요.</li><li><b>함께 달리기</b> 넷까지 출발선에 모여 같은 때 출발해요. 차끼리 닿으면 조금 밀려나요. 달리는 동안에는 멈출 수 없어요.</li></ul>${fps ? `<p class="small">지난 판에서 이 기기는 1초에 평균 ${fps}장을 그렸어요.</p>` : ''}<div class="row stay"><button type="button" class="go" data-do="title">첫 화면</button></div>`,
     done: () => {
         const d = done, R = TRACKS[d.track], next = d.medal ? R.goal[min(d.medal, 3) - 1] : 0;
-        const h = d.medal < 3 ? `${MEDALS[d.medal]}이에요!` : `${d.rank}등으로 들어왔어요`, note = d.had && d.record ? `내 최고 기록을 ${((d.had.ms - d.ms) / 1000).toFixed(2)}초 앞당겼어요.` : d.record ? '첫 기록이에요. 다음 판부터 이 기록이 유령 차로 함께 달려요.' : `내 최고 기록은 ${sec(d.had.ms)}예요.`;
+        const all = d.live && (d.crew = rows() || d.crew).map(r => r.id === d.me ? { ...r, ms: d.ms, state: 'done' } : r), left = all && all.filter(r => r.ms !== null).sort((a, b) => a.ms - b.ms), best = left?.[0], mineAt = left ? left.findIndex(r => r.id === d.me) : -1;
+        const h = all ? (mineAt > 0 ? `${josa(esc(best.name), '이', '가')} 이겼어요!` : all.length > 1 && all.every(r => r.state !== 'race') ? '내가 이겼어요!' : '1등으로 들어왔어요!') : d.medal < 3 ? `${MEDALS[d.medal]}이에요!` : `${d.rank}등으로 들어왔어요`, note = d.had && d.record ? `내 최고 기록을 ${((d.had.ms - d.ms) / 1000).toFixed(2)}초 앞당겼어요.` : d.record ? '첫 기록이에요. 다음 판부터 이 기록이 유령 차로 함께 달려요.' : `내 최고 기록은 ${sec(d.had.ms)}예요.`;
         const news = [d.opened !== null && `${josa(TRACKS[d.opened].name, '이', '가')} 열렸어요!`, d.gift && '네 길에서 금메달을 모두 땄어요! 황금 레이스카를 받았어요'].filter(Boolean);
-        return `${head(h)}<p>${note}${d.medal ? ` ${josa(MEDALS[d.medal - 1], '은', '는')} ${next}초 안이에요.` : ''}</p>${news.length ? `<div class="news">${news.map(n => `<p>${n}</p>`).join('')}</div>` : ''}<ol class="board">${d.rows.map((r, i) => `<li class="${r.me ? 'me' : ''}"><span class="num">${i + 1}</span><img src="${icon(r.car)}" alt=""><span>${esc(r.name)}</span><em>${sec(round(r.sec * 1000))}</em></li>`).join('')}</ol><p class="small">바퀴마다 ${d.laps.map(x => x.toFixed(2)).join(' · ')}초</p><ul class="pay">${d.parts.map(([n, v, m]) => `<li class="fresh"><span>${m < 3 ? `<i class="medal m${m}"></i>` : ''}${n}</span><span class="num">+${v}</span></li>`).join('')}${d.parts.length > 1 ? `<li class="all"><span>받은 동전</span><span class="num">+${num(d.pay)}</span></li>` : ''}</ul><div class="row stay"><button type="button" class="go" data-do="${d.opened !== null ? 'race' : 'again'}">${d.opened !== null ? `${TRACKS[d.opened].name} 달리기` : '한 번 더'}</button>${canBuy() ? '<button type="button" class="line" data-open="cars">새 차 사기</button>' : ''}<button type="button" class="line" data-do="title">첫 화면</button></div>`;
+        return `${head(h)}<p>${note}${d.medal ? ` ${josa(MEDALS[d.medal - 1], '은', '는')} ${next}초 안이에요.` : ''}</p>${news.length ? `<div class="news">${news.map(n => `<p>${n}</p>`).join('')}</div>` : ''}${all ? together(all, d, mineAt, best) : `<ol class="board">${d.rows.map((r, i) => `<li class="${r.me ? 'me' : ''}"><span class="num">${i + 1}</span><img src="${icon(r.car)}" alt=""><span>${esc(r.name)}</span><em>${sec(round(r.sec * 1000))}</em></li>`).join('')}</ol>`}<p class="small">바퀴마다 ${d.laps.map(x => x.toFixed(2)).join(' · ')}초</p><ul class="pay">${d.parts.map(([n, v, m]) => `<li class="fresh"><span>${m < 3 ? `<i class="medal m${m}"></i>` : ''}${n}</span><span class="num">+${v}</span></li>`).join('')}${d.parts.length > 1 ? `<li class="all"><span>받은 동전</span><span class="num">+${num(d.pay)}</span></li>` : ''}</ul>${d.live ? `<div class="row stay">${live.room ? '<button type="button" class="go" data-do="lobby">한 판 더</button>' : ''}<button type="button" class="line" data-do="title">${live.room ? '나가기' : '첫 화면'}</button></div>` : `<div class="row stay"><button type="button" class="go" data-do="${d.opened !== null ? 'race' : 'again'}">${d.opened !== null ? `${TRACKS[d.opened].name} 달리기` : '한 번 더'}</button>${canBuy() ? '<button type="button" class="line" data-open="cars">새 차 사기</button>' : ''}<button type="button" class="line" data-do="title">첫 화면</button></div>`}`;
     },
     cars: () => `${head('차고', purse())}<ul class="fleet">${Object.entries(CARS).map(([k, c]) => {
         const have = me.cars.includes(k), on = me.car === k;
         return `<li class="${on ? 'on' : ''}${have || c.cost ? '' : ' shut'}"><img src="${icon(k)}" alt=""><div><b>${c.name}</b><p>${c.note}</p>${have || c.cost ? bars(c) : ''}</div>${on ? '<button type="button" disabled>타는 중</button>' : have ? `<button type="button" data-car="${k}">타기</button>` : c.cost ? `<button type="button" data-car="${k}"${me.coins < c.cost ? ' disabled' : ''} aria-label="${c.name} ${num(c.cost)}에 사기"><span class="cost">${num(c.cost)}</span></button>` : ''}</li>`;
-    }).join('')}</ul>${foot}`,
+    }).join('')}</ul>${foot()}`,
     rank: () => {
         const w = me.week, tabs = `<div class="tabs">${['합계', ...TRACKS.map(t => t.name)].map((n, i) => { const v = (i + 4) % 5; return v === 4 && window.GUEST ? '' : `<button type="button" data-tab="${v}" aria-pressed="${v === tab}">${n}</button>`; }).join('')}</div>`, none = `<p>${online ? `이번 주에는 아직 달린 ${window.GUEST ? '적이' : '사람이'} 없어요. 첫 기록을 남겨 보세요.` : '연결되면 순위가 보여요.'}</p>`;
         const list = tab === 4 ? (w.total.length ? `<ol class="board plain">${w.total.map((r, i) => `<li class="${r.me ? 'me' : ''}"><span class="num">${i + 1}</span><span>${esc(r.name)}</span><em>${r.points}점</em></li>`).join('')}</ol><p class="small">길마다 빠른 차례대로 10점, 7점, 5점…을 받아 더해요. 월요일마다 새로 시작해요.</p>` : none) : w.tracks[tab].length ? `<ol class="board">${w.tracks[tab].map((r, i) => `<li class="${r.me ? 'me' : ''}"><span class="num">${i + 1}</span><img src="${icon(CARS[r.car] ? r.car : 'red')}" alt=""><span>${esc(r.name)}</span><em>${sec(r.ms)}</em></li>`).join('')}</ol>` : none;
-        return `${head(window.GUEST ? '이번 주 내 기록' : '이번 주 가족 순위')}${tabs}${list}${w.last && !window.GUEST ? `<p class="small">지난주 1등은 ${esc(w.last.name)}, ${w.last.points}점이에요.</p>` : ''}${foot}`;
+        return `${head(window.GUEST ? '이번 주 내 기록' : '이번 주 가족 순위')}${tabs}${list}${w.last && !window.GUEST ? `<p class="small">지난주 1등은 ${esc(w.last.name)}, ${w.last.points}점이에요.</p>` : ''}${foot()}`;
     },
 };
 
 /* ───────── 단추 ───────── */
 const DO = {
-    race, pause, title: toTitle, resume() { if (run) show('play'); }, set() { open_('set'); }, retry() { wear(here); },
+    race, pause, title: toTitle, gather() { gather(); }, lobby: toRoom, ready() { live.tell({ ready: myself()?.state !== 'ready' }); }, quit() { live.tell({ quit: 1 }); stopCount(); toRoom(); }, resume() { if (run) show('play'); }, set() { open_('set'); }, retry() { wear(live.room ? live.room.track : here).then(ok => ok && lobby()); },
     again() { here = done.track; race(); }, music() { opt.music = !opt.music; hear(); }, fx() { opt.fx = !opt.fx; hear(); }, help() { opt.help = !opt.help; hear(); },
 };
 function hear() { store.set('opt', opt); sound.set(opt.music, opt.fx); turn(page); }
 stage.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset; sound.wake();
-    if (d.do) DO[d.do](); else if (d.open) { tab = window.GUEST ? here : 4; open_(d.open); if (d.open === 'rank') connect(); } else if (d.track) look(+d.track); else if (d.tab) { tab = +d.tab; turn('rank'); } else if (d.car) choose(d.car);
+    if (d.do) DO[d.do](); else if (d.open) { tab = window.GUEST ? here : 4; open_(d.open); if (d.open === 'rank') connect(); } else if (d.track) look(+d.track); else if (d.road) live.tell({ track: +d.road }); else if (d.room) gather(d.room); else if (d.tab) { tab = +d.tab; turn('rank'); } else if (d.car) choose(d.car);
 });
 
 /* ───────── 떠나고 돌아오기 ───────── */
@@ -376,10 +479,10 @@ function awake(on) {                                                          //
     if (on) lock = navigator.wakeLock.request('screen').catch(() => null); else { lock.then(l => l && l.release()).catch(() => { /* 이미 풀림 */ }); lock = null; }
 }
 let away = false;
-function leave() { away = true; pause(); sound.sleep(); }
+function leave() { away = true; if (mode === 'room' && myself()?.state === 'ready') live.tell({ ready: false }); pause(); sound.sleep(); }      // 안 보는 동안 출발하지 않게
 function wakeUp() { if (document.hidden) return; if (away) { away = false; sound.wake(); last = 0; } if (mode !== 'play' && performance.now() - seenAt > 60000) connect(); }      // 다른 기기에서 한 것을 맞춤
 function bar() { stage.style.setProperty('--mc-bar', `${$('site-top').offsetHeight}px`); }
-addEventListener('pagehide', leave); document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); else wakeUp(); });
+addEventListener('pagehide', () => { if (live.room) toTitle(); leave(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); else wakeUp(); });
 for (const n of ['focus', 'pageshow', 'online']) addEventListener(n, wakeUp);
 addEventListener('pointerdown', () => { if (away) wakeUp(); }, true);
 new ResizeObserver(bar).observe($('site-top')); addEventListener('resize', long);
@@ -390,21 +493,23 @@ window.appTabHidden = leave; window.appGesture = () => ''; window.ledgerBack = b
 let last = 0, slowT = 0, slowN = 0;
 function step(dt) {
     clock += dt; T.move(run ? clock : clock + 1000);
-    if (mode === 'play') { drive(dt); rivals(dt); sound.run(car.v || car.back, car.drift && car.air <= 0, car.air > .08); } else sound.idle();
+    if (mode === 'play' || run?.live && page === 'pause') { drive(dt); rivals(dt); if (run?.live && clock > start - 1) live.send(dt, car, clock - start); sound.run(car.v || car.back, car.drift && car.air <= 0, car.air > .08); } else sound.idle();
     toys(dt); VIEW.puff(dt);
 }
 function frame(now) {
     requestAnimationFrame(frame); if (!T || VIEW.view?.T !== T || !mine) return;
-    const raw = last ? now - last : 16, dt = min(.05, raw / 1000), still = page === 'pause'; last = now;
-    if (!still) { if (dt > .02) { step(dt / 2); step(dt / 2); } else step(dt); }
+    const raw = last ? now - last : 16, dt = min(.05, raw / 1000), still = page === 'pause' && !run?.live; last = now;
+    if (run?.live && start === GO) {                                          // 함께 달릴 때는 늘 진짜 시계대로. 화면을 덮어 두었다 돌아오면 그동안 차는 서 있던 것으로 침
+        const late = GO + (performance.now() - run.go) / 1000 - clock; if (late > .25) clock += late - .25; const d2 = clamp(late, 0, .25), n = Math.ceil(d2 / .02); for (let i = 0; i < n; i++) step(d2 / n);
+    } else if (!still) { if (dt > .02) { step(dt / 2); step(dt / 2); } else step(dt); }
     if (mode === 'play' && clock > start && raw < 400) { frames.push(raw); slowT += raw; if (++slowN === 90) { if (slowT / 90 > 21) VIEW.lighter(); slowT = slowN = 0; } }
     if (!still) camera(dt); VIEW.pose(mine, car, still ? 0 : dt, car.v - car.back); mine.visible = !(mode === 'play' && car.safe > 0 && clock * 9 % 1 < .35);      // 그냥 지나가는 동안은 깜빡임
    
-    others.forEach((o, i) => { const g = ghosts[i]; if (g) VIEW.pose(o, g, still ? 0 : dt, g.v, min(clamp((hypot(g.x - car.x, g.z - car.z) - .05) / .16, 0, 1), clamp((hypot(g.x - cam.position.x, g.z - cam.position.z) - .14) / .14, 0, 1))); });      // 내 차나 눈앞과 겹치면 비켜 줌
+    others.forEach((o, i) => { const g = ghosts[i]; if (g?.live) { VIEW.pose(o, g, still ? 0 : dt, g.v); o.visible = !g.out && !(g.gone < clock) && !(g.quiet && clock * 5 % 1 < .5); if (g.v > 1 && Math.random() < dt * 40 && (g.boost || g.drift) && !g.air) VIEW.dust(g, 1, g.boost ? 2 : 0); } else if (g) VIEW.pose(o, g, still ? 0 : dt, g.v, min(clamp((hypot(g.x - car.x, g.z - car.z) - .05) / .16, 0, 1), clamp((hypot(g.x - cam.position.x, g.z - cam.position.z) - .14) / .14, 0, 1))); });      // 내 차나 눈앞과 겹치면 비켜 줌
     VIEW.draw(still ? 0 : dt, clock, state); if (mode === 'play') hud(dt);
 }
 
 VIEW.open(cv, stage); sound.set(opt.music, opt.fx); sound.music('menu');
 here = clamp(store.get('here', 0), 0, me.open - 1); show('title'); title(); connect(); requestAnimationFrame(frame); wear(here);
 /* 시험(tests/)에서 씀 */
-window.minicar = { car, keys, pedal, step, race, look, show, open: open_, grid, choose, refresh: connect, VIEW, go() { stopCount(); start = clock; }, play() { run = { id: `car-test-${Date.now().toString(36)}`, bumps: 0 }; show('play'); }, get S() { return { mode, page, here, T, me, laps, ghosts, others, trail, clock, start, over, rank, run, done, state, online, frames }; }, set me(v) { me = v; } };
+window.minicar = { live, gather, toRoom, touching, car, keys, pedal, step, race, look, show, open: open_, grid, choose, refresh: connect, VIEW, go() { stopCount(); start = clock; }, play() { run = { id: `car-test-${Date.now().toString(36)}`, bumps: 0 }; show('play'); }, get S() { return { mode, page, here, T, me, laps, ghosts, others, trail, clock, start, over, rank, run, done, state, online, frames }; }, set me(v) { me = v; } };

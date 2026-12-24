@@ -4,7 +4,8 @@
 - 판마다 번호(run)가 있어서 한 판의 동전은 한 번만 받아요 (연결이 끊겨 다시 보내도). 끝까지 달린 판만 보내요
 - 동전과 메달은 시간으로 서버가 셈하고, 있을 수 없는 판(아직 안 열린 길, 너무 빠른 시간)은 받지 않아요
 - 다음 길은 앞 길에서 메달을 하나라도 따거나 TRY번 끝까지 달리면 열려요 (따로 저장하지 않고 달린 기록에서 셈함)
-- 길마다 가장 빠른 판은 달린 자취(tape)도 두어, 가족이 그 길을 달릴 때 유령 차로 함께 달려요"""
+- 길마다 가장 빠른 판은 달린 자취(tape)도 두어, 가족이 그 길을 달릴 때 유령 차로 함께 달려요
+- 같은 시간에 방에 모여 함께 달리는 것은 minicar_live.py (끝난 판은 여기로 똑같이 옴)"""
 import json
 from datetime import timedelta
 
@@ -117,6 +118,12 @@ def state(user_id):
         return _state(conn, user_id)
 
 
+def garage(user_id):
+    """(타는 차, 열린 길의 수) 함께 달리는 방에 들어올 때 씀"""
+    s = state(user_id)
+    return s['car'], s['open']
+
+
 def brief(user_id):
     """게임 목록·대시보드 카드에 쓰는 한 줄 요약: 어디까지 열었는지, 모은 차와 메달, 이번 주 순위"""
     s = state(user_id)
@@ -146,8 +153,9 @@ def _tape(raw):
     return None
 
 
-def finish(user_id, run_id, result):
+def finish(user_id, run_id, result, together=None):
     """끝까지 달린 판의 동전을 받고, 내 가장 빠른 판이면 자취를 남김. 같은 판을 다시 보내면 아무것도 더하지 않음.
+    together: 함께 달린 판이면 그 길. 다른 사람이 고른 길은 내게 아직 안 열렸어도 받음.
     돌려주는 값은 지금 상태에 더해 {'earned': 받은 동전, 'medal': 이번 판의 메달, 'fresh': [처음 딴 메달], 'record': 내 새 기록, 'opened': 이번에 열린 길, 'gift': 이번에 받은 차, 'again': 이미 받은 판}"""
     if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id) or not isinstance(result, dict):
         raise GameError('기록할 수 없는 판이에요.')
@@ -159,7 +167,7 @@ def finish(user_id, run_id, result):
         medals = _medals(best)
         opened = _open(medals, _runs(conn, user_id))
         track, ms = result.get('track'), result.get('ms')
-        if type(track) is not int or not 0 <= track < opened or type(ms) is not int or not FAST <= ms <= SLOW:
+        if type(track) is not int or not (0 <= track < opened or track == together) or type(ms) is not int or not FAST <= ms <= SLOW:
             raise GameError('기록할 수 없는 판이에요.')
         cars = _cars(row, medals)
         car = result.get('car') if result.get('car') in cars else 'red'

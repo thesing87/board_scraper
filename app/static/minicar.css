@@ -1,5 +1,5 @@
 /* 거실 그랑프리. 색 이름을 따로 두고(--mc-…) 게임 화면(.stage) 안에서만 씀. 밝은 거실이라 밝은 화면·어두운 화면이 같음. 위쪽 바는 다른 화면과 같은 tokens.css·nav.css */
-@font-face { font-family: 'Minicar'; src: url('/minicar/title.woff2?v=1') format('woff2'); font-display: swap; }     /* 제목과 숫자: Noto Sans KR Black에서 쓰는 글자만 */
+@font-face { font-family: 'Minicar'; src: url('/minicar/title.woff2?v=2') format('woff2'); font-display: swap; }     /* 제목과 숫자: Noto Sans KR Black에서 쓰는 글자만 */
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { overflow: hidden; background: #14213a; font-family: var(--font); font-size: 16px; -webkit-text-size-adjust: 100%; }
@@ -26,7 +26,7 @@ html:not(.in-app):not(.playing) .stage { top: var(--mc-bar, 0px); }     /* 위�
 .ready #cv { opacity: 1; }
 [data-mode=play] #cv { touch-action: none; }
 .pane { position: absolute; inset: 0; display: none; }
-[data-mode=title] #title, [data-mode=over] #over { display: grid; }
+[data-mode=title] #title, [data-mode=room] #room, [data-mode=over] #over { display: grid; }
 [data-mode=play] #hud { visibility: visible; }
 #load { position: absolute; inset: 0; display: grid; place-items: center; font-size: 18px; font-weight: 700; background: var(--mc-road); transition: opacity .5s; }
 .ready #load { opacity: 0; pointer-events: none; }
@@ -53,7 +53,7 @@ html:not(.in-app):not(.playing) .stage { top: var(--mc-bar, 0px); }     /* 위�
 .side .round { width: 42px; height: 42px; }
 .purse { display: flex; align-items: center; gap: 7px; height: 42px; padding: 2px 14px 0 9px; border-radius: 14px; background: var(--mc-glass); font-size: 20px; font-variant-numeric: tabular-nums; }
 .purse::before, .cost::before { content: ''; flex: none; width: 22px; height: 22px; margin-top: -2px; border-radius: 50%; background: radial-gradient(circle at 36% 30%, #fff0b0, #ffc52e 46%, #c98500); }
-.desk { grid-column: 1 / -1; align-self: end; display: grid; gap: 10px; width: min(100%, 460px); }
+.desk { grid-column: 1 / -1; align-self: end; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; width: min(100%, 460px); }
 .tracks { display: grid; grid-template-columns: 46px minmax(0, 1fr) 46px; align-items: center; gap: 4px; min-height: 124px; border-radius: 18px; background: var(--mc-glass); padding: 10px 4px; }
 .tracks > button { height: 64px; border-radius: 14px; display: grid; place-items: center; }
 .tracks > button:disabled { opacity: .25; cursor: default; }
@@ -70,6 +70,43 @@ html:not(.in-app):not(.playing) .stage { top: var(--mc-bar, 0px); }     /* 위�
 .tools { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .tools button { position: relative; min-height: 48px; border-radius: 14px; background: var(--mc-glass); font-weight: 700; }
 .tools .new::after { content: ''; position: absolute; right: 9px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--mc-sun); }
+
+/* 혼자 달리기 · 함께 달리기, 그리고 기다리는 사람이 있을 때의 초록 줄 */
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.two .go { padding-inline: 6px; font-size: 21px !important; }
+.two .go:only-child, .two .go:has(+ [hidden]) { grid-column: 1 / -1; }
+#with { background: var(--mc-sky) !important; box-shadow: inset 0 -5px 0 #125a96, 0 8px 20px rgba(10, 16, 32, .35); }
+.calling :is(#with, #call button) { opacity: .6; pointer-events: none; }
+#call { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 6px 7px 6px 12px; border-radius: 14px; background: #14603c; line-height: 1.3; }
+#call img { flex: none; width: 48px; height: 34px; object-fit: contain; }
+#call span { flex: 1; min-width: 0; }
+#call b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#call small { display: block; font-size: 14px; color: #cfe9da; }
+#call button { min-width: 68px; min-height: 46px; padding: 0 14px; border-radius: 11px; background: var(--mc-sun); color: #2b2000; font-weight: 800; }
+
+/* ───────── 함께 달리기: 출발선에 모임 ───────── */
+#room { grid-template-rows: auto 1fr; padding: calc(18px + var(--st)) 20px calc(16px + var(--sb)); pointer-events: none; background: linear-gradient(rgba(16, 26, 48, .6), transparent 26%, transparent 62%, rgba(16, 26, 48, .7)); }
+#room > * { pointer-events: auto; } #room .name { justify-self: start; }
+@media (orientation: landscape) { #room { grid-template: 1fr / minmax(0, 1fr) minmax(0, 400px); column-gap: 20px; } #room .desk { grid-column: 2; } }      /* 누운 화면: 차들은 왼쪽, 판은 오른쪽 */
+#room h1 { font-size: 32px; text-shadow: 0 3px 14px rgba(16, 26, 48, .7); }
+#room .out { min-height: 40px; padding: 0 14px 0 0; font-weight: 700; }
+#room-say { max-width: 20em; margin-top: 4px !important; font-weight: 700; text-shadow: 0 1px 8px rgba(16, 26, 48, .95); }
+#road-pick { min-height: 74px; padding: 6px 4px; }
+#road-pick > div { grid-column: 2; text-align: center; }
+#road-pick h2 { justify-content: center; }
+#road-pick > button { height: 56px; }
+#who { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+#who li { display: grid; align-content: center; min-height: 54px; padding: 6px 4px; border-radius: 12px; background: var(--mc-glass); text-align: center; line-height: 1.3; }
+#who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#who span { font-size: 13px; font-weight: 700; color: var(--mc-dim); }
+#who .ready { background: #14603c; }
+#who .ready span { color: #b9f0cf; }
+#who .race { background: rgba(168, 54, 0, .86); }
+#who .race span { color: #ffe1d2; }
+#who .me { box-shadow: inset 0 0 0 3px var(--mc-sun); }
+#who .none { background: none; border: 2px dashed rgba(255, 255, 255, .4); }
+#ready.off { background: #55617a !important; box-shadow: inset 0 -5px 0 #3b465c; }
+#room .two .line { min-height: 58px; }
 
 /* ───────── 달리는 동안 ───────── */
 #hud { position: absolute; inset: 0; pointer-events: none; visibility: hidden; font-variant-numeric: tabular-nums; text-shadow: 0 2px 8px rgba(10, 16, 32, .7); }
@@ -88,6 +125,11 @@ html:not(.in-app):not(.playing) .stage { top: var(--mc-bar, 0px); }     /* 위�
 #home { position: absolute; left: 14px; top: calc(134px + var(--st)); min-height: 46px; padding: 0 14px 0 10px; border-radius: 14px; background: var(--mc-glass); display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 15px; pointer-events: auto; text-shadow: none; }
 #home svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
 #home.on { background: var(--mc-sun); color: var(--mc-ink); }     /* 길을 벗어났거나 거꾸로 갈 때 */
+/* 함께 달릴 때의 지금 차례 */
+#order { position: absolute; left: 14px; top: calc(190px + var(--st)); display: grid; justify-items: start; gap: 4px; text-shadow: none; font-weight: 800; font-size: 14px; line-height: 1.5; }
+#order li { max-width: 132px; padding: 3px 12px 3px 9px; border-radius: 9px; background: rgba(20, 33, 58, .72); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#order b { margin-right: 6px; font-size: 15px; }
+#order .me { background: var(--mc-road); }
 #speed { position: absolute; left: 16px; bottom: calc(18px + var(--sb)); font-weight: 800; line-height: 1; }
 #speed .num { font-size: 42px; display: block; }
 #speed.on .num { color: var(--mc-sun); }
@@ -131,6 +173,7 @@ html:not(.in-app):not(.playing) .stage { top: var(--mc-bar, 0px); }     /* 위�
 .board li { display: grid; grid-template-columns: 26px 58px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 52px; padding: 6px 14px; border-radius: 12px; background: var(--mc-card); }
 .board > li > .num:first-child { font-size: 24px; }
 .board img { width: 58px; height: 40px; object-fit: contain; }
+.board li > span:not(.num) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board em { font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; }
 .board .me { background: var(--mc-road); }
 .board.plain li { grid-template-columns: 26px minmax(0, 1fr) auto; }
@@ -159,7 +202,7 @@ html:not(.in-app):not(.playing) .stage { top: var(--mc-bar, 0px); }     /* 위�
 .tabs button { min-height: 44px; padding: 2px; border-radius: 11px; font-weight: 700; font-size: 14px; line-height: 1.25; }
 .tabs [aria-pressed=true] { background: #fff; color: var(--mc-ink); }
 
-@media (min-width: 900px) { #title { padding-left: 52px; padding-bottom: 40px; } }
+@media (min-width: 900px) { #room { padding-left: 52px; padding-bottom: 40px; } #title { padding-left: 52px; padding-bottom: 40px; } }
 @media (max-width: 379px) { .fleet li { grid-template-columns: 72px minmax(0, 1fr); } .fleet img { width: 72px; height: 54px; } .fleet button { grid-column: 1 / -1; } .board li { grid-template-columns: 22px 44px minmax(0, 1fr) auto; padding: 6px 10px; } .board img { width: 44px; } }
 @media (min-width: 380px) and (max-width: 459px) { .fleet li { grid-template-columns: 84px minmax(0, 1fr) auto; gap: 4px 10px; padding-right: 10px !important; } .fleet img { width: 84px; height: 62px; } .fleet button { min-width: 72px; padding: 6px 8px; } .bars { gap: 0 6px; } }
 @media (max-width: 389px) { #title h1 { font-size: 37px; } }
@@ -167,7 +210,8 @@ html:not(.in-app):not(.playing) .stage { top: var(--mc-bar, 0px); }     /* 위�
 @media (max-width: 379px) { #pads { grid-template-columns: 72px 86px; gap: 8px; } #brake { font-size: 14px; } }
 @media (max-height: 480px) {
     #title h1 { font-size: 36px; } #hello { display: none; } .tl .big { font-size: 42px; } #count { font-size: 80px; } #say { top: 20%; }
-    .desk { width: 100%; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); } .tracks { grid-row: span 2; } #map { width: 92px; height: 68px; }
+    #title .desk { width: 100%; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); } #title .tracks { grid-row: span 2; } #title .desk:has(#call:not([hidden])) .tracks { grid-row: span 3; } #map { width: 92px; height: 68px; }
+    #order { left: 158px; top: calc(16px + var(--st)); }
     #home { top: calc(112px + var(--st)); }
     #pads { grid-template-rows: 72px 100px; }
 }

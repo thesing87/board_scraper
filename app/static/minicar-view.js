@@ -140,7 +140,8 @@ async function build(T) {
             for (const [s, m, y] of [[face, wet, .0011], [ring, rim, .0013]]) { const o = new THREE.Mesh(new THREE.ShapeGeometry(s).rotateX(-PI / 2).scale(1, 1, -1), m); o.material.side = THREE.DoubleSide; o.position.set(px, y, pz); o.rotation.y = t; o.renderOrder = 1; g.add(o); }
         }
     }
-    // 테이프로 붙인 길, 출발선, 연필 두 자루로 세운 출발 문
+    // 테이프로 붙인 길, 출발선, 연필 두 자루로 세운 출발 문. 깃발은 따로: 출발선에 모일 때는 카메라 바로 앞을 가려서 감춤
+    const bunting = new THREE.Group();
     const COLOR = ['#f2452e', '#ffffff', '#1f7fd1'], tape = new THREE.MeshStandardMaterial(flat({ vertexColors: true, roughness: .7, side: THREE.DoubleSide }));
     for (const s of [-1, 1]) { const m = new THREE.Mesh(ribbon(T, s * HW, .026, .0016, i => abs(T.way[i].c) > .55 ? COLOR[Math.floor(i / 5) % 2] : COLOR[2]), tape); m.receiveShadow = true; m.renderOrder = 2; g.add(m); }
     { const m = new THREE.Mesh(ribbon(T, 0, HW * 2 - .026, .0008, () => '#ffffff'), new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: .16, roughness: .8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); m.receiveShadow = true; g.add(m); }
@@ -148,8 +149,8 @@ async function build(T) {
         const p = T.way[T.START], c = new THREE.Group(), tile = new THREE.PlaneGeometry(HW * 2 / 10, .05).rotateX(-PI / 2), white = new THREE.MeshStandardMaterial(flat({ color: '#ffffff', roughness: .7 })), black = new THREE.MeshStandardMaterial(flat({ color: '#14181f', roughness: .7 }));
         for (let i = 0; i < 10; i++) for (let j = 0; j < 3; j++) { const m = new THREE.Mesh(tile, (i + j) % 2 ? white : black); m.position.set((i - 4.5) * HW / 5, .0022, (j - 1) * .05); c.add(m); }
         for (const s of [-1, 1]) { const x = s * (HW + .07); cyl(c, .012, .012, .34, plain('#f2b632', .5), x, .17, 0, 6); cyl(c, .001, .012, .04, plain('#ecd3a8', .8), x, .36, 0, 6); cyl(c, .0125, .0125, .02, plain('#e87a8b', .7), x, .01, 0, 12); rb(c, .06, .03, .06, plain('#4a90d9', .7), x, .015, 0, .006); }
-        for (let i = 0; i < 9; i++) { const t = (i + .5) / 9 * 2 - 1, m = new THREE.Mesh(new THREE.CircleGeometry(.036, 3).rotateZ(-PI / 2), new THREE.MeshStandardMaterial({ color: ['#f2452e', '#ffd23f', '#2f9fd6', '#3fb67a'][i % 4], roughness: .8, side: THREE.DoubleSide })); m.position.set(t * (HW + .05), .30 - (1 - t * t) * .035, 0); c.add(m); }
-        c.position.set(p.x, 0, p.z); c.rotation.y = p.h; KIT.pack(c); g.add(c);
+        for (let i = 0; i < 9; i++) { const t = (i + .5) / 9 * 2 - 1, m = new THREE.Mesh(new THREE.CircleGeometry(.036, 3).rotateZ(-PI / 2), new THREE.MeshStandardMaterial({ color: ['#f2452e', '#ffd23f', '#2f9fd6', '#3fb67a'][i % 4], roughness: .8, side: THREE.DoubleSide })); m.position.set(t * (HW + .05), .30 - (1 - t * t) * .035, 0); bunting.add(m); }
+        for (const o of [c, bunting]) { o.position.set(p.x, 0, p.z); o.rotation.y = p.h; KIT.pack(o); g.add(o); }
     }
     // 가속 발판
     {
@@ -184,7 +185,7 @@ async function build(T) {
         else if (m.kind === 'person') { o.add(walker.root); parts.push(walker.root); for (let i = 0; i < 2; i++) { const b = blob(.2, .34); o.add(b); parts.push(b); } }
         return { kind: m.kind, parts, walker };
     });
-    return { T, g, cat, sets, blobs, movers };
+    return { T, g, cat, sets, blobs, movers, bunting };
 }
 
 /* 부엌을 걸어 다니는 가족: 인테리어의 잠옷 캐릭터 (interior-avatar.js와 같은 파일) */
@@ -229,16 +230,17 @@ export async function makeCar(key, { ghost = 0, name = '', tint = '' } = {}) {
     else if (key === 'ice' || key === 'fire') { const m = new THREE.MeshStandardMaterial({ map: k.map, side: THREE.BackSide, roughness: .7 }), a = new THREE.Mesh(k.g, m); mats.push(m); a.scale.setScalar(.96); a.position.y = .012; hull.add(a); }      // 창이 뚫린 차: 벽의 안쪽을 조금 작게 그려 건너편이 비치지 않게
     const u = o.userData = { key, body, wheels: [], blob: blob(LEN * .95, LEN * 1.45), mats, ghost, r };
     for (const [z, front] of [[w.f, 1], [w.b, 0]]) for (const s of [-1, 1]) { const h = new THREE.Group(), q = new THREE.Mesh(wg, mats.slice(1)); q.scale.set(s * LEN * .13, r, r); h.position.set(s * k.size[0] * w.x * .5 * LEN, r, z * LEN); h.add(q); body.add(h); if (ghost) veiled(q); u.wheels.push([h, q, front]); }
-    o.add(u.blob); if (name) { u.tag = tag(name); o.add(u.tag); }
+    o.add(u.blob); if (name) { u.tag = tag(name, key === 'ice' ? .17 : key === 'fire' ? .125 : .105); o.add(u.tag); }
     return o;
 }
 /* 유령은 겉면만 비치게: 깊이를 먼저 그려 속과 뒷바퀴를 가림 */
 const HIDE = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true });
 function veiled(m) { const a = new THREE.Mesh(m.geometry, HIDE); a.renderOrder = 3.5; m.renderOrder = 4; m.add(a); }
-function tag(name) {
+function tag(name, high) {
+    if (name.length > 9) name = name.slice(0, 8) + '…';
     const c = document.createElement('canvas'), x = c.getContext('2d'), font = '700 40px "Minicar", sans-serif'; x.font = font; c.width = Math.ceil(x.measureText(name).width) + 36; c.height = 60; x.font = font;
     x.fillStyle = 'rgba(20, 33, 58, .78)'; x.beginPath(); x.roundRect(0, 0, c.width, c.height, 18); x.fill(); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(name, 18, 32);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false })); s.scale.set(.021 * c.width / c.height, .021, 1); s.position.y = .105; s.renderOrder = 6; return s;
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false })); s.scale.set(.021 * c.width / c.height, .021, 1); s.position.y = high; s.renderOrder = 6; return s;
 }
 export function drop(o) { if (!o) return; o.removeFromParent(); for (const m of o.userData.mats) m.dispose(); if (o.userData.tag) { o.userData.tag.material.map.dispose(); o.userData.tag.material.dispose(); } }
 /* c: {x, y, z, h, tilt, roll, steer}, sp: 바퀴가 도는 빠르기, fade: 유령을 더 흐리게 (0~1) */

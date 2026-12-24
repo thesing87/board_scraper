@@ -45,6 +45,7 @@
                 <svg id="map" viewBox="-46 -34 92 68"><path id="road"/><g id="dots"></g></svg>
             </div>
             <button type="button" id="home" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h10a5.5 5.5 0 0 1 0 11H8M4 9l5-5M4 9l5 5"/></svg>되돌아가기</button>
+            <ol id="order" hidden></ol>
             <div id="count" class="num"></div>
             <div id="say" role="status"></div>
             <div id="speed"><span class="num" id="kmh">0</span>km/h</div>
@@ -62,8 +63,19 @@
             <div class="side"><div class="purse num" id="purse"></div><button type="button" class="round" data-do="set" aria-label="소리와 조작"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg></button></div>
             <div class="desk">
                 <div class="tracks" id="tracks"></div>
-                <button type="button" class="go" id="go" data-do="race">달리기</button>
+                <div id="call" hidden></div>
+                <div class="two"><button type="button" class="go" id="go" data-do="race">혼자 달리기</button><button type="button" class="go" id="with" data-do="gather">함께 달리기</button></div>
                 <nav class="tools" aria-label="메뉴"><button type="button" data-open="cars">차고</button><button type="button" data-open="rank">가족 순위</button></nav>
+            </div>
+        </section>
+
+        <!-- 함께 달리기: 출발선에 모임 (minicar.js의 roomText) -->
+        <section id="room" class="pane">
+            <div class="name"><button type="button" class="out" data-do="title">‹ 나가기</button><h1>함께 달리기</h1><p id="room-say" role="status"></p></div>
+            <div class="desk">
+                <div class="tracks" id="road-pick"></div>
+                <ul id="who"></ul>
+                <div class="two"><button type="button" class="line" data-open="cars">차 바꾸기</button><button type="button" class="go" id="ready" data-do="ready">준비</button></div>
             </div>
         </section>
 
