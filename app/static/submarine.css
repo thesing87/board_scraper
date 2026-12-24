@@ -105,14 +105,14 @@ html:not(.in-app):not(.playing) .stage { top: var(--sm-bar, 0px); }     /* 위�
 #stick { width: 0; height: 0; }
 #stick::before { content: ''; position: absolute; left: -52px; top: -52px; width: 104px; height: 104px; border-radius: 50%; border: 2px solid rgba(234, 250, 246, .35); }
 #stick i { position: absolute; left: -19px; top: -19px; width: 38px; height: 38px; border-radius: 50%; background: rgba(234, 250, 246, .6); }
-/* 오른손 단추: 음파와, 끌어서 몰 때는 떠오르기·가라앉기, 방향키로 몰 때는 앞으로·뒤로 */
+/* 오른손 단추: 음파와, 끌어서 앞뒤로 갈 때는 떠오르기·가라앉기, 끌어서 위아래로 갈 때는 앞으로·뒤로 */
 #pads { position: absolute; right: 14px; bottom: calc(16px + var(--sb)); display: grid; grid-template: 72px 72px / 60px 72px; gap: 10px; align-items: center; pointer-events: auto; touch-action: none; }
 #pads::before { content: ''; position: absolute; inset: -12px; }     /* 살짝 빗나가도 눌리게 */
 .stage #pads button { position: relative; touch-action: none; padding: 0; border-radius: 50%; display: grid; place-items: center; align-content: center; font-weight: 700; }
 :is(#up, #down, #fore, #aft) { grid-column: 2; height: 100%; background: var(--sm-glass) !important; box-shadow: inset 0 0 0 2px var(--sm-line); }
 :is(#up, #fore) { grid-row: 1; }
 :is(#down, #aft) { grid-row: 2; }
-.stage:not([data-drive=keys]) :is(#fore, #aft, #cross), [data-drive=keys] :is(#up, #down) { display: none !important; }
+.stage:not([data-drive=rise]) :is(#fore, #aft), [data-drive=rise] :is(#up, #down) { display: none !important; }
 .stage #pads :is(#fore, #aft) { font-size: 18px; font-weight: 800; line-height: 1.2; }
 #pads svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
 :is(#up, #down, #fore, #aft).on { background: var(--sm-foam) !important; color: var(--sm-ink); }
@@ -122,17 +122,6 @@ html:not(.in-app):not(.playing) .stage { top: var(--sm-bar, 0px); }     /* 위�
 #pads kbd { font: 700 12px/1.1 var(--font); opacity: .8; }
 #sonar kbd { font-size: 10px; }
 #pads:not(.keyed) kbd { display: none; }
-/* 방향키로 몰기: 왼손의 이어진 십자. 짐칸은 그 위로 (눕힌 휴대폰은 옆으로), 깊이 눈금은 겹치지 않게 짧아짐 */
-#cross { --s: 160px; position: absolute; left: 14px; bottom: calc(16px + var(--sb)); width: var(--s); height: var(--s); pointer-events: auto; touch-action: none; cursor: pointer; }
-#cross::before { content: ''; position: absolute; inset: -10px; }
-#cross svg { position: relative; width: 100%; height: 100%; overflow: visible; }
-.plate { fill: var(--sm-glass); stroke: var(--sm-line); stroke-width: 2; }
-.arm { fill: none; }
-.tip { fill: none; stroke: currentColor; stroke-width: 4.4; stroke-linecap: round; stroke-linejoin: round; }
-.arm.on { fill: var(--sm-foam); }
-.arm.on + .tip { stroke: var(--sm-ink); }
-[data-drive=keys] #bag { right: 14px; bottom: calc(190px + var(--sb)); grid-template-columns: repeat(auto-fill, 34px); }
-[data-drive=keys] .depth { height: min(38%, calc(73% - 284px - var(--sb))); }
 #hurt { position: absolute; inset: 0; box-shadow: inset 0 0 90px 24px rgba(255, 80, 60, .75); opacity: 0; transition: opacity .25s; }
 #hurt.on { opacity: 1; }
 #toast { position: absolute; left: 50%; bottom: calc(110px + var(--sb)); transform: translateX(-50%); width: max-content; max-width: 86%; padding: 10px 18px; border-radius: 20px; background: var(--sm-foam); color: var(--sm-ink); font-weight: 700; text-align: center; opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 5; }
@@ -205,12 +194,11 @@ html:not(.in-app):not(.playing) .stage { top: var(--sm-bar, 0px); }     /* 위�
 @media (min-width: 900px) { #port { padding-left: 52px; padding-bottom: 40px; } #bag { grid-template-columns: repeat(12, 38px); } .book { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 399px) { #bag { grid-template-columns: repeat(5, 34px); } }     /* 오른손 단추와 겹치지 않게 */
 @media (max-width: 379px) { .fleet li { grid-template-columns: 64px minmax(0, 1fr); } .fleet img { width: 64px; height: 54px; } .fleet button { grid-column: 1 / -1; } }
-@media (max-width: 339px) { .side { flex-direction: column; align-items: end; } #bag { grid-template-columns: repeat(5, 30px); } #bag span { height: 30px; } #bag img { width: 26px; height: 26px; } #cross { --s: 144px; } [data-drive=keys] #bag { bottom: calc(174px + var(--sb)); grid-template-columns: repeat(auto-fill, 30px); } .stage #pads :is(#fore, #aft) { font-size: 16px; } #pads { right: 10px; grid-template: 64px 64px / 56px 60px; gap: 8px; } #sonar { width: 56px; height: 56px; } }
+@media (max-width: 339px) { .side { flex-direction: column; align-items: end; } #bag { grid-template-columns: repeat(5, 30px); } #bag span { height: 30px; } #bag img { width: 26px; height: 26px; } .stage #pads :is(#fore, #aft) { font-size: 16px; } #pads { right: 10px; grid-template: 64px 64px / 56px 60px; gap: 8px; } #sonar { width: 56px; height: 56px; } }
 @media (max-height: 480px) {
     #port { grid-template-columns: minmax(0, 1fr) auto; } #port h1 { font-size: 36px; } #hello { display: none; }
     .desk { width: 100%; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); } .seas { grid-row: span 2; } #say { top: 25%; }
     .depth { top: 22%; height: 40%; right: auto; left: 14px; } .depth .bar { left: 0; right: auto; } #needle { left: 13px; right: auto; text-align: left; } #lim { left: -5px; right: auto; }     /* 눕힌 휴대폰: 깊이는 왼쪽으로 (오른쪽은 단추) */
-    [data-drive=keys] #bag { left: 192px; right: 180px; bottom: calc(16px + var(--sb)); } [data-drive=keys] .depth { height: calc(78% - 198px - var(--sb)); }
     .drive button { grid-template-columns: 110px 1fr; align-items: center; text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) { .pop, .low .o2 .num { animation: none; } }

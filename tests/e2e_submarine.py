@@ -1,6 +1,6 @@
 """게임 '심해 잠수정'(/games/submarine/) 화면: 게임 목록에서 열기 → 두 손으로 몰고 음파, 건지기 도움 → 건지고 돌아와 결과 → 키우기·도감·순위·잠수정 → 구조되면 반만 → 바다 네 곳이 모두 그려지는지
-→ 연결이 끊겼을 때 → 앱의 뒤로가기·탭 옮기기 → 화면 크기마다 넘치거나 가려지지 않음 → PC 자판 → 한 장면을 그리는 시간. 조종 방식 둘(끌어서 몰기, 방향키로 몰기)을 바꿔 가며. 규칙과 난이도는 sim_submarine.py, 서버 저장은 test_games_submarine.py
-나눠 돌리려면 python tests/e2e_submarine.py play (앱까지) · look (화면 크기) · hands (방향키로 몰기) · keys (PC 자판, 그리는 시간) · spots (보물 자리). 메모리가 8GB인 PC에서는 한 번에 하나씩 (3D 크롬 둘이면 탭이 죽음)"""
+→ 연결이 끊겼을 때 → 앱의 뒤로가기·탭 옮기기 → 화면 크기마다 넘치거나 가려지지 않음 → PC 자판 → 한 장면을 그리는 시간. 조종 방식 둘(끌어서 앞뒤, 끌어서 위아래)을 바꿔 가며. 규칙과 난이도는 sim_submarine.py, 서버 저장은 test_games_submarine.py
+나눠 돌리려면 python tests/e2e_submarine.py play (앱까지) · look (화면 크기) · hands (끌어서 위아래) · keys (PC 자판, 그리는 시간) · spots (보물 자리). 메모리가 8GB인 PC에서는 한 번에 하나씩 (3D 크롬 둘이면 탭이 죽음)"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -225,7 +225,7 @@ for (const e of document.querySelectorAll(`${pane} :is(button, h1, h2, p, b, spa
     if (pane !== '#page' && (r.top < -1 || r.bottom > H + 1)) bad.push('위아래로 나감 ' + e.className + ' ' + e.textContent.slice(0, 20));
     if (e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline') bad.push('글자가 넘침 ' + e.className + ' ' + e.textContent.slice(0, 20));
 }
-const parts = pane === '#hud' ? ['.o2', '.to', '.round', '.depth', '#bag', '#pads', '#cross'] : pane === '#port' ? ['.name', '.side', '.desk'] : [];
+const parts = pane === '#hud' ? ['.o2', '.to', '.round', '.depth', '#bag', '#pads'] : pane === '#port' ? ['.name', '.side', '.desk'] : [];
 parts.forEach((a, i) => parts.slice(i + 1).forEach(b => { const p = document.querySelector(pane + ' ' + a).getBoundingClientRect(), q = document.querySelector(pane + ' ' + b).getBoundingClientRect(); if (p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1) bad.push(a + '와 ' + b + '가 겹침'); }));
 for (const b of document.querySelectorAll(`${pane} button`)) { if (!seen(b)) continue; const r = b.getBoundingClientRect(); if (r.height < 40 || r.width < 40) bad.push('단추가 작음 ' + b.textContent.slice(0, 12) + Math.round(r.width) + '×' + Math.round(r.height)); }
 return bad;
@@ -247,33 +247,32 @@ def spots():
 
 
 def hands():
-    """방향키로 몰기: 기지에서 고르고, 왼손 십자로 돌기·떠오르기·가라앉기, 오른손으로 앞으로·뒤로·음파. 잠수하다가 멈춰서 바꿈"""
+    """끌어서 위아래: 기지에서 고르고, 왼손으로 끌어 떠오르기·가라앉기·돌기(끄는 만큼), 오른손으로 앞으로·뒤로·음파. 잠수하다가 멈춰서 바꿈"""
     screen(390, 844); load('/games/submarine/'); pos = lambda: js("return submarine.sub.p.toArray()")
-    spot = lambda sel, x=.5, y=.5: js("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.x + r.width * arguments[1], r.y + r.height * arguments[2]]", sel, x, y)
+    spot = lambda sel: js("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]", sel)
     on = lambda: js("return Object.keys(submarine.pad).filter(k => submarine.pad[k]).sort().join(' ')")
-    lit = lambda: js("return [...document.querySelectorAll('.arm.on')].map(e => e.dataset.k).sort().join(' ')")
     seen = lambda sel: js("return document.querySelector(arguments[0]).getBoundingClientRect().width > 0", sel)
     still = lambda: (js("submarine.sub.p.set(0, -8, -20); submarine.sub.yaw = 0; submarine.sub.v.set(0, 0, 0); submarine.sub.go = submarine.sub.turn = 0; for (const o of [...submarine.S.fish, ...submarine.S.loot]) o.gone = 1; for (const b of submarine.S.bigs) b.rest = 99"), pos())[1]
-    tap('[data-do=set]'); assert js("return document.querySelector('[data-drive-to=drag]').getAttribute('aria-pressed')") == 'true' and '왼손으로 화면을 끌어요' in text('.how')      # 처음에는 예전 방식 그대로
-    tap('[data-drive-to=keys]'); assert js("return document.querySelector('[data-drive-to=keys]').getAttribute('aria-pressed')") == 'true' and '방향키를 눌러요' in text('.how') and js("return JSON.parse(localStorage.getItem('submarine-opt')).drive") == 'keys'
-    load('/games/submarine/'); tap('#go'); wait("submarine.S.mode === 'play'"); assert seen('#cross') and seen('#fore') and seen('#aft') and not seen('#up') and not seen('#down') and '앞뒤로' in text('#say')      # 다시 열어도 그대로
+    pull = lambda x, y: (touch('touchStart', [110, 600]), touch('touchMove', [110 + x * .5, 600 + y * .5]), touch('touchMove', [110 + x, 600 + y]))
+    tap('[data-do=set]'); assert js("return document.querySelector('[data-drive-to=drag]').getAttribute('aria-pressed')") == 'true' and '위는 앞으로' in text('.how')      # 처음에는 예전 방식 그대로
+    tap('[data-drive-to=rise]'); assert js("return document.querySelector('[data-drive-to=rise]').getAttribute('aria-pressed')") == 'true' and '위는 떠오르기' in text('.how') and js("return JSON.parse(localStorage.getItem('submarine-opt')).drive") == 'rise'
+    js("localStorage.setItem('submarine-opt', JSON.stringify({...JSON.parse(localStorage.getItem('submarine-opt')), drive: 'keys'}))")      # 잠깐 있던 '방향키로 몰기'를 고른 기기는 새 방식으로
+    load('/games/submarine/'); tap('#go'); wait("submarine.S.mode === 'play'"); assert seen('#fore') and seen('#aft') and not seen('#up') and not seen('#down') and '앞뒤로' in text('#say')
 
-    fore, aft, ping = spot('#fore'), spot('#aft'), spot('#sonar'); up, left, corner, mid = spot('#cross', .5, .12), spot('#cross', .12, .5), spot('#cross', .15, .15), spot('#cross')
+    fore, aft, ping = spot('#fore'), spot('#aft'), spot('#sonar')
     a = still(); touch('touchStart', fore); time.sleep(.8); b = pos(); assert on() == 'fore' and b[2] < a[2] - 1.5 and abs(b[1] - a[1]) < .6, (on(), a, b)      # 앞으로만
     touch('touchMove', aft); time.sleep(.05); assert on() == 'aft'; a = still(); time.sleep(.9); b = pos(); touch('touchEnd'); assert b[2] > a[2] + .8, (a, b)      # 떼지 않고 미끄러져 뒤로
-    a = still(); touch('touchStart', up); time.sleep(.6); b = pos(); assert on() == lit() == 'up' and b[1] > a[1] + 1 and abs(b[2] - a[2]) < .5, (on(), lit(), a, b)      # 제자리에서 떠오르기
-    touch('touchMove', left); time.sleep(.05); assert on() == lit() == 'left', on()
-    touch('touchMove', corner); time.sleep(.05); assert on() == lit() == 'left up', on()      # 모서리는 두 방향
-    touch('touchMove', mid); time.sleep(.05); assert on() == '', on(); touch('touchEnd')
-    still(); touch('touchStart', left); time.sleep(.6); yaw = js('return submarine.sub.yaw'); assert yaw > .4, yaw      # 왼쪽으로 돌기
-    touch('touchStart', left, fore); time.sleep(.3); assert on() == 'fore left'; second_up(fore); time.sleep(.05); assert on() == 'left'
-    touch('touchStart', left, ping); time.sleep(.1); assert js('return submarine.S.ping') < 1 and on() == 'left'; second_up(ping); touch('touchEnd'); time.sleep(.05); assert on() == lit() == ''      # 돌면서 음파
-    a = still(); touch('touchStart', [200, 400]); touch('touchMove', [200, 330]); time.sleep(.5); b = pos(); assert not js("return document.getElementById('stick').classList.contains('on')") and abs(b[2] - a[2]) < .5, (a, b); touch('touchEnd')      # 화면을 끌어서는 가지 않음
+    a = still(); pull(0, -74); time.sleep(.6); b = pos(); assert js("return document.getElementById('stick').classList.contains('on')") and b[1] > a[1] + 1 and abs(b[2] - a[2]) < .4 and abs(js('return submarine.sub.yaw')) < .05, (a, b)      # 제자리에서 떠오르기만
+    full = b[1] - a[1]; touch('touchEnd'); a = still(); pull(0, -34); time.sleep(.6); b = pos(); touch('touchEnd'); assert .15 < b[1] - a[1] < full * .7, (full, a, b)      # 조금만 끌면 천천히
+    a = still(); pull(0, 74); time.sleep(.6); b = pos(); touch('touchEnd'); assert b[1] < a[1] - 1, (a, b)      # 가라앉기
+    a = still(); pull(-74, 0); time.sleep(.6); yaw, b = js('return submarine.sub.yaw'), pos(); touch('touchEnd'); assert yaw > .4 and max(abs(p - q) for p, q in zip(a, b)) < .4, (yaw, a, b)      # 제자리에서 돌기만
+    a = still(); pull(52, -52); time.sleep(.05); touch('touchStart', [162, 548], fore); time.sleep(.7); b = pos(); yaw = js('return submarine.sub.yaw'); assert on() == 'fore' and yaw < -.15 and b[1] > a[1] + .4 and b[2] < a[2] - .8, (on(), yaw, a, b)      # 비스듬히 끌며 앞으로
+    second_up(fore); time.sleep(.05); assert on() == ''; touch('touchStart', [162, 548], ping); time.sleep(.1); assert js('return submarine.S.ping') < 1; second_up(ping)      # 끌면서 음파
 
-    touch('touchStart', left); tap_pause = spot('#hud [data-do=pause]'); touch('touchStart', left, tap_pause); second_up(tap_pause); time.sleep(.1); assert js('return submarine.S.page') == 'pause' and on() == ''; touch('touchEnd')
-    tap('[data-drive-to=drag]'); tap('[data-do=resume]'); wait("submarine.S.mode === 'play'"); assert seen('#up') and not seen('#cross') and not seen('#fore')      # 잠수하다가 바꿈
-    a = still(); touch('touchStart', [100, 600]); touch('touchMove', [100, 526]); time.sleep(.8); b = pos(); touch('touchEnd'); assert b[2] < a[2] - 1.5, (a, b)
-    js("submarine.open('pause')"); tap('[data-do=giveup]'); wait("submarine.S.page === 'done'"); step('방향키로 몰기와 방식 바꾸기')
+    p = spot('#hud [data-do=pause]'); touch('touchStart', [162, 548], p); second_up(p); time.sleep(.1); assert js('return submarine.S.page') == 'pause'; touch('touchEnd')
+    tap('[data-drive-to=drag]'); tap('[data-do=resume]'); wait("submarine.S.mode === 'play'"); assert seen('#up') and not seen('#fore')      # 잠수하다가 바꿈
+    a = still(); pull(0, -74); time.sleep(.8); b = pos(); touch('touchEnd'); assert b[2] < a[2] - 1.5 and abs(b[1] - a[1]) < .6, (a, b)
+    js("submarine.open('pause')"); tap('[data-do=giveup]'); wait("submarine.S.page === 'done'"); step('끌어서 위아래와 방식 바꾸기')
 
 
 def look():
@@ -284,7 +283,7 @@ def look():
     for w, h in ((320, 568), (360, 780), (390, 844), (430, 932), (780, 360), (844, 390), (820, 1180), (1280, 800)):
         phone = w < 1000; screen(w, h, phone); load('/games/submarine/'); time.sleep(.3); bad = {'port': js(FITS, 'port')}
         js("submarine.dive()"); wait("submarine.S.mode === 'play'"); time.sleep(.25); bad['play'] = js(FITS, 'play')
-        js("document.getElementById('stage').dataset.drive = 'keys'"); time.sleep(.05); wait("![...document.querySelectorAll('#bag, .depth')].some(e => e.getAnimations().length)"); bad['play keys'] = js(FITS, 'play'); js("document.getElementById('stage').dataset.drive = 'drag'")
+        js("document.getElementById('stage').dataset.drive = 'rise'"); bad['play rise'] = js(FITS, 'play'); js("document.getElementById('stage').dataset.drive = 'drag'")
         for page in ('pause', 'set', 'shop', 'subs', 'book', 'rank'):
             js('submarine.open(arguments[0])', page); time.sleep(.05); bad[page] = js(FITS, page)
         js("submarine.show('play'); submarine.end(true)"); time.sleep(.05); bad['done'] = js(FITS, 'done')
@@ -301,12 +300,13 @@ def keys():
     ActionChains(d).key_down(Keys.ARROW_UP).key_down(Keys.ARROW_RIGHT).key_down('q').pause(.8).key_up('q').key_up(Keys.ARROW_UP).key_up(Keys.ARROW_RIGHT).send_keys(' ').perform()
     b = js('return submarine.sub.p.toArray()'); assert b[1] < a[1] - .5 and b[2] < a[2] - 1 and js('return submarine.sub.yaw') < -.3 and js('return submarine.S.ping') < 2 and '스페이스' in text('#sonar'), (a, b, js('return [submarine.sub.yaw, submarine.S.ping]'), text('#sonar'))
     ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert js('return submarine.S.page') == 'pause'; ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert js('return submarine.S.mode') == 'play'
-    # 방향키로 몰기: 화살표는 떠오르기·돌기, W는 앞으로. 마우스로 단추를 눌러도 됨
-    js("submarine.open('pause')"); js("document.querySelector('[data-drive-to=keys]').click(); document.querySelector('[data-do=resume]').click()"); wait("submarine.S.mode === 'play'")
+    # 끌어서 위아래: 화살표는 떠오르기·돌기, W는 앞으로. 마우스로 단추를 누르거나 화면을 끌어도 됨
+    js("submarine.open('pause')"); js("document.querySelector('[data-drive-to=rise]').click(); document.querySelector('[data-do=resume]').click()"); wait("submarine.S.mode === 'play'")
     js("const s = submarine.sub; s.p.set(0, -8, -20); s.v.set(0, 0, 0); s.yaw = s.turn = s.go = 0"); a = js('return submarine.sub.p.toArray()')
     ActionChains(d).key_down(Keys.ARROW_UP).pause(.6).key_up(Keys.ARROW_UP).perform(); b = js('return submarine.sub.p.toArray()'); assert b[1] > a[1] + 1 and abs(b[2] - a[2]) < .5, (a, b)
     ActionChains(d).key_down('w').key_down(Keys.ARROW_RIGHT).pause(.8).key_up('w').key_up(Keys.ARROW_RIGHT).perform(); c = js('return submarine.sub.p.toArray()'); assert c[2] < b[2] - 1 and js('return submarine.sub.yaw') < -.3 and 'W' in text('#fore'), (b, c)
     ActionChains(d).click_and_hold(d.find_element('id', 'fore')).perform(); assert js('return submarine.pad.fore'); ActionChains(d).release().perform(); assert not js('return submarine.pad.fore')
+    js("const s = submarine.sub; s.p.set(0, -8, -20); s.v.set(0, 0, 0)"); ActionChains(d).move_to_element(d.find_element('id', 'cv')).click_and_hold().move_by_offset(0, -70).pause(.6).perform(); y = js('return submarine.sub.p.y'); ActionChains(d).release().perform(); assert y > -7, y
     js("submarine.open('pause'); document.querySelector('[data-drive-to=drag]').click(); document.querySelector('[data-do=resume]').click()")
     cdp('Page.removeScriptToEvaluateOnNewDocument', {'identifier': mouse}); step('PC 자판')
 

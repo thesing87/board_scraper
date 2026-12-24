@@ -15,7 +15,8 @@ const store = {
     get(k, d = null) { try { return JSON.parse(localStorage.getItem('submarine-' + k)) ?? d; } catch (e) { return d; } },
     set(k, v) { try { if (v === null) localStorage.removeItem('submarine-' + k); else localStorage.setItem('submarine-' + k, JSON.stringify(v)); } catch (e) { /* 저장이 막힌 곳에서는 그냥 넘어감 */ } },
 };
-const opt = { music: true, fx: true, help: true, drive: 'drag', ...store.get('opt', {}) };      // help: 건지기 도움, drive: 조종 방식 (drag 끌어서 몰기, keys 방향키로 몰기)
+const opt = { music: true, fx: true, help: true, drive: 'drag', ...store.get('opt', {}) };      // help: 건지기 도움, drive: 조종 방식. 왼손으로 끌어 drag는 앞·뒤와 돌기, rise는 떠오르기·가라앉기와 돌기
+if (opt.drive === 'keys') opt.drive = 'rise';                                  // 잠깐 있던 '방향키로 몰기'를 고른 기기
 
 /* ───────── 계정 ───────── */
 const API = '/api/games/submarine';
@@ -99,14 +100,14 @@ async function dive() {
     air = stat('air'); bag = []; aimed = null; hold = 0; left = false; ping = pingAt = 9; shake = 0; frames = []; deepest = 0; sinceHit = 9; hot = 0; told = {};
     show('play'); sound.dive(); if (here === 2) sound.fire();
     if (teach(!me.dives)) { if (!me.dives) later(16, '물고기와 보물에 다가가면 저절로 건져요', 4); }
-    else if (opt.drive === 'drag' && !store.get('drive-told')) { store.set('drive-told', 1); say('방향키로도 몰 수 있어요. 잠깐 멈추면 바꿀 수 있어요', 5); }
+    else if (opt.drive === 'drag' && store.get('drive-told') !== 2) { store.set('drive-told', 2); say('끌어서 위아래로 가는 방식도 있어요. 잠깐 멈추면 바꿀 수 있어요', 5); }
     else say(limitOf() < 66 ? `${num(stat('hull'))}m까지 내려갈 수 있어요` : `${SEAS[here].name}로 내려가요`, 3);
 }
 /* 조종 방식마다 처음 몰 때 한 번 알려 줌 */
 function teach(again) {
-    const two = opt.drive === 'keys', k = two ? 'hands-keys' : 'hands'; if (store.get(k) && !again) return false;
+    const two = opt.drive === 'rise', k = two ? 'hands-rise' : 'hands'; if (store.get(k) && !again) return false;
     store.set(k, 1); hints = [];
-    if (two) { say(finger ? '오른손 단추로 앞뒤로 가요' : 'W로 앞으로, S로 뒤로 가요', 5); later(6, finger ? '왼손 방향키로 돌고, 떠오르고 가라앉아요' : '화살표 키로 돌고, 떠오르고 가라앉아요', 4); }
+    if (two) { say(finger ? '오른손 단추로 앞뒤로 가요' : 'W로 앞으로, S로 뒤로 가요', 5); later(6, finger ? '왼손으로 끌어 돌고, 떠오르고 가라앉아요' : '화살표 키로 돌고, 떠오르고 가라앉아요', 4); }
     else { say(finger ? '왼손으로 끌어 앞으로 가고 돌아요' : '화살표 키로 앞뒤로 가고 돌아요', 5); later(6, finger ? '오른손 단추로 떠오르고 가라앉아요' : 'E로 떠오르고 Q로 가라앉아요', 4); }
     later(11, `${finger ? '음파 단추를' : '스페이스를'} 누르면 보물 자리가 보여요`, 4); return true;
 }
@@ -150,11 +151,12 @@ function end(safe) {
 let done = null, frames = [];
 
 /* ───────── 손가락 · 마우스 · 자판 ─────────
-   끌어서 몰기(drag): 왼손으로 화면 아무 데나 끌어 앞·뒤·돌기, 오른손은 떠오르기·가라앉기·음파 단추 (자판은 화살표나 WASD, E·Q, 스페이스)
-   방향키로 몰기(keys): 왼손 십자로 떠오르기·가라앉기·돌기, 오른손은 앞으로·뒤로·음파 단추 (자판은 화살표, W·S, 스페이스) */
-let touch = null; const keys = {}, pad = { up: false, down: false, left: false, right: false, fore: false, aft: false };
+   왼손은 화면 아무 데나 끌고, 오른손은 단추. 끄는 만큼 빨라짐
+   끌어서 앞뒤(drag): 끌어서 앞·뒤·돌기, 단추는 떠오르기·가라앉기·음파 (자판은 화살표나 WASD, E·Q, 스페이스)
+   끌어서 위아래(rise): 끌어서 떠오르기·가라앉기·돌기, 단추는 앞으로·뒤로·음파 (자판은 화살표, W·S, 스페이스) */
+let touch = null; const keys = {}, pad = { up: false, down: false, fore: false, aft: false };
 cv.addEventListener('pointerdown', e => {
-    if (mode !== 'play' || touch || opt.drive === 'keys') return;
+    if (mode !== 'play' || touch) return;
     touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, y: 0 };
     try { cv.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ }
     stick();
@@ -167,24 +169,16 @@ cv.addEventListener('pointermove', e => {
 });
 for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { if (touch && e.pointerId === touch.id) { touch = null; stick(); } });
 /* 오른손 단추: 가장 가까운 단추를 누른 것으로 침. 위아래 두 단추는 손가락을 떼지 않고 미끄러져 바꿔도 됨. 음파는 누르는 순간 한 번 */
-const pads = $('pads'), cross = $('cross'), arms = cross.querySelectorAll('.arm'), held = new Map(), shown = () => [...pads.children].filter(b => b.offsetWidth); pads.classList.toggle('keyed', !finger);      // keyed: 단추에 자판 이름도 적음
-function press() { const on = new Set([...held.values()].flatMap(k => k.split(' '))); for (const k in pad) pad[k] = on.has(k); for (const b of pads.children) b.classList.toggle('on', on.has(b.id)); for (const a of arms) a.classList.toggle('on', on.has(a.dataset.k)); }
+const pads = $('pads'), held = new Map(), shown = () => [...pads.children].filter(b => b.offsetWidth); pads.classList.toggle('keyed', !finger);      // keyed: 단추에 자판 이름도 적음
+function press() { const on = new Set(held.values()); for (const k in pad) pad[k] = on.has(k); for (const b of pads.children) b.classList.toggle('on', on.has(b.id)); }
 function onPad(e, from) {
     let far = 1e9, k = ''; for (const b of from) { const r = b.getBoundingClientRect(), d = hypot(max(0, abs(e.clientX - r.x - r.width / 2) - r.width / 2), max(0, abs(e.clientY - r.y - r.height / 2) - r.height / 2)); if (d < far) { far = d; k = b.id; } }
     if (held.get(e.pointerId) !== k) { held.set(e.pointerId, k); press(); if (k === 'sonar') sonar(); }
 }
 pads.addEventListener('pointerdown', e => { e.preventDefault(); if (mode !== 'play') return; try { pads.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ } onPad(e, shown()); });
 pads.addEventListener('pointermove', e => { if (held.has(e.pointerId) && held.get(e.pointerId) !== 'sonar') onPad(e, shown().filter(b => b.id !== 'sonar')); });
-/* 왼손 십자: 가운데에서 본 방향으로 침. 모서리 쪽은 두 방향이 함께 눌리고, 누른 채 미끄러져 바꿔도 됨 */
-function onCross(e) {
-    const r = cross.getBoundingClientRect(), x = e.clientX - r.x - r.width / 2, y = e.clientY - r.y - r.height / 2, far = hypot(x, y), edge = far * .42;
-    const k = far < r.width * .07 ? '' : [y < -edge && 'up', y > edge && 'down', x < -edge && 'left', x > edge && 'right'].filter(Boolean).join(' ');
-    if (held.get(e.pointerId) !== k) { held.set(e.pointerId, k); press(); }
-}
-cross.addEventListener('pointerdown', e => { e.preventDefault(); if (mode !== 'play') return; try { cross.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ } onCross(e); });
-cross.addEventListener('pointermove', e => { if (held.has(e.pointerId)) onCross(e); });
-for (const el of [pads, cross]) for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, e => { if (held.delete(e.pointerId)) press(); });
-for (const el of [cv, pads, cross]) { el.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); el.addEventListener('contextmenu', e => e.preventDefault()); }      // 휙 뗀 뒤 다음 단추가 안 눌리는 일을 막음
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pads.addEventListener(t, e => { if (held.delete(e.pointerId)) press(); });
+for (const el of [cv, pads]) { el.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); el.addEventListener('contextmenu', e => e.preventDefault()); }      // 휙 뗀 뒤 다음 단추가 안 눌리는 일을 막음
 /* 멈춤: 다른 손가락이 화면을 누르고 있으면 click이 오지 않아 손을 떼는 순간을 씀 */
 { const b = document.querySelector('#hud [data-do=pause]'); b.addEventListener('pointerup', e => { const r = b.getBoundingClientRect(); if ((held.size || touch) && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) pause(); }); }
 function stick() {
@@ -215,16 +209,16 @@ function ahead() {
     return best;
 }
 function steer(dt, t) {
-    const two = opt.drive === 'keys', key = (a, b) => keys[a] || keys[b] ? 1 : 0, kx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA'), ky = two ? key('KeyS') - key('KeyW') : key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW');
-    const hand = two ? { x: kx || pad.right - pad.left, y: ky || pad.aft - pad.fore } : kx || ky || !touch ? { x: kx, y: ky } : touch;
+    const two = opt.drive === 'rise', key = (a, b) => keys[a] || keys[b] ? 1 : 0, kx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA'), ky = two ? key('KeyS') - key('KeyW') : key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW');
+    const hand = two ? { x: kx || (touch ? touch.x : 0), y: ky || pad.aft - pad.fore } : kx || ky || !touch ? { x: kx, y: ky } : touch;
     const curve = (v, k) => Math.sign(v) * Math.pow(max(0, abs(v) - .1) / .9, k), ease = k => 1 - exp(-dt * k);      // 가운데 가까이는 비워 두어, 앞으로 밀 때 옆으로 새지 않게
-    const x = curve(hand.x, 1.35), go = -curve(hand.y, 1.1), rise = max(pad.up ? 1 : 0, key('KeyE', two && 'ArrowUp')) - max(pad.down ? 1 : 0, key('KeyQ', two && 'ArrowDown')), top = stat('engine');
+    const x = curve(hand.x, 1.35), go = -curve(hand.y, 1.1), tap = max(pad.up ? 1 : 0, key('KeyE', two && 'ArrowUp')) - max(pad.down ? 1 : 0, key('KeyQ', two && 'ArrowDown')), rise = tap || (two && touch ? -curve(touch.y, 1.35) : 0), top = stat('engine');
     let slow = 1, pull = 0, lift = 0; const o = go > 0 || rise ? ahead() : null;      // 도움: 가까울수록 늦추고, 앞으로 가는 동안 그쪽으로 조금 돌리고 높이를 맞춤
-    if (o) { rel.copy(o.p).sub(sub.p); const f = clamp(go * 2, 0, 1); slow = min(1, max(4.2, rel.length() * .9 - .3) / top); pull = clamp(wrap(Math.atan2(-rel.x, -rel.z) - sub.yaw), -.6, .6) * 1.3 * f * (1 - abs(x) * .7); lift = rise ? 0 : clamp(rel.y * 1.2, -3.5, 3.5) * f; }
+    if (o) { rel.copy(o.p).sub(sub.p); const f = clamp(go * 2, 0, 1); slow = min(1, max(4.2, rel.length() * .9 - .3) / top); pull = clamp(wrap(Math.atan2(-rel.x, -rel.z) - sub.yaw), -.6, .6) * 1.3 * f * (1 - abs(x) * .7); lift = clamp(rel.y * 1.2, -3.5, 3.5) * f * (1 - abs(rise)); }
     sub.turn = lerp(sub.turn, -x * 1.75 + pull, ease(6)); sub.yaw += sub.turn * dt; sub.pitch = lerp(sub.pitch, rise * .42 + lift * .08, ease(3.6)); sub.roll = lerp(sub.roll, sub.turn * .26, ease(4)); sub.go = lerp(sub.go, (go > 0 ? go : go * BACK) * slow, ease(go ? 3 : 3.6));
     nose.set(-sin(sub.yaw) * cos(sub.pitch), sin(sub.pitch), -cos(sub.yaw) * cos(sub.pitch)); T1.set(-sin(sub.yaw), 0, -cos(sub.yaw)).multiplyScalar(top * sub.go); T1.y = rise * top * RISE * slow + lift;
     if (abs(sub.go) > .06) {                                                  // 앞에 언덕이 있으면 저절로 넘어감 (가라앉는 중이면 바닥에 더 붙어서)
-        const s = Math.sign(sub.go), hill = max(...[3, 7].map(k => sea.floorAt(sub.p.x - sin(sub.yaw) * k * s, sub.p.z - cos(sub.yaw) * k * s))) + (rise < 0 ? 1.4 : 2.2) - sub.p.y; if (hill > 0) T1.y = max(T1.y, min(hill * 1.8, top * .95));
+        const s = Math.sign(sub.go), hill = max(...[3, 7].map(k => sea.floorAt(sub.p.x - sin(sub.yaw) * k * s, sub.p.z - cos(sub.yaw) * k * s))) + (rise < -.3 ? 1.4 : 2.2) - sub.p.y; if (hill > 0) T1.y = max(T1.y, min(hill * 1.8, top * .95));
     }
     sub.v.lerp(T1, ease(3.4)); sub.p.addScaledVector(sub.v, dt);
     const b = sea.hit(sub.p, 1.15); if (b > .06 && sinceHit > 1) { sinceHit = .4; shake = max(shake, .18); sound.thud(); }
@@ -373,13 +367,14 @@ const cm = (k, size) => { const [a, b] = KINDS[k].cm; return `${round(lerp(a, b,
 const toggles = () => `<div class="row"><button type="button" class="line" data-do="music" aria-pressed="${opt.music}">음악 ${opt.music ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="fx" aria-pressed="${opt.fx}">효과음 ${opt.fx ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="help" aria-pressed="${opt.help}">건지기 도움 ${opt.help ? '켜짐' : '꺼짐'}</button></div>`;
 /* 조종 방식 고르기: 작은 그림은 왼손과 오른손이 쓰는 것 */
 const spot = '<circle cx="117" cy="23" r="13"/><circle cx="117" cy="53" r="13"/>', line = 'fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"';
+const stickArt = inside => `<circle class="rim" cx="38" cy="38" r="29" stroke-width="2"/><circle class="lit" cx="38" cy="38" r="8"/>${inside}`, ways = (x, a, b) => `<text class="lit" x="${x}" y="${a}">앞</text><text class="lit" x="${x}" y="${b}">뒤</text>`;
 const DRIVES = [
-    ['drag', '끌어서 몰기', finger ? '왼손은 끌기<br>오른손은 위아래' : '화살표로 앞뒤와 돌기<br>E·Q로 위아래', `<circle class="rim" cx="38" cy="38" r="21" stroke-width="2"/><circle class="lit" cx="44" cy="29" r="9"/>${spot}<path ${line} d="M111 26l6-6 6 6M111 50l6 6 6-6"/>`],
-    ['keys', '방향키로 몰기', finger ? '왼손은 방향키<br>오른손은 앞뒤' : '화살표로 위아래와 돌기<br>W·S로 앞뒤', `<path d="M33 11h10a4 4 0 0 1 4 4v14h14a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H47v14a4 4 0 0 1-4 4H33a4 4 0 0 1-4-4V47H15a4 4 0 0 1-4-4V33a4 4 0 0 1 4-4h14V15a4 4 0 0 1 4-4z"/><path ${line} d="M34 21l4-4 4 4M34 55l4 4 4-4M21 34l-4 4 4 4M55 34l4 4-4 4"/>${spot}<text class="lit" x="117" y="27.300">앞</text><text class="lit" x="117" y="57.300">뒤</text>`],
+    ['drag', '끌어서 앞뒤', finger ? '왼손은 앞뒤와 돌기<br>오른손은 위아래' : '화살표로 앞뒤와 돌기<br>E·Q로 위아래', `${stickArt(ways(38, 24.3, 60.3))}${spot}<path ${line} d="M111 26l6-6 6 6M111 50l6 6 6-6"/>`],
+    ['rise', '끌어서 위아래', finger ? '왼손은 위아래와 돌기<br>오른손은 앞뒤' : '화살표로 위아래와 돌기<br>W·S로 앞뒤', `${stickArt(`<path ${line} d="M32 23l6-6 6 6M32 53l6 6 6-6"/>`)}${spot}${ways(117, 27.3, 57.3)}`],
 ];
 const drives = () => `<div class="drive"><h3>조종 방식</h3>${DRIVES.map(([k, name, about, art]) => `<button type="button" data-drive-to="${k}" aria-pressed="${opt.drive === k}"><svg viewBox="0 0 150 76" aria-hidden="true">${art}</svg><span><b>${name}</b><small>${about}</small></span></button>`).join('')}</div>`;
-const how = () => opt.drive === 'keys'
-    ? `<li><b>앞뒤로 가기</b> ${finger ? '오른손으로 앞으로·뒤로 단추를 눌러요.' : 'W로 앞으로, S로 뒤로 가요.'} 떼면 멈춰요.</li><li><b>돌고 떠오르고 가라앉기</b> ${finger ? '왼손으로 방향키를 눌러요.' : '화살표 키를 눌러요.'} 왼쪽과 오른쪽은 돌기, 위는 떠오르기, 아래는 가라앉기예요.${finger ? ' 모서리를 누르면 두 방향이 함께 눌려요.' : ''}</li>`
+const how = () => opt.drive === 'rise'
+    ? `<li><b>앞뒤로 가기</b> ${finger ? '오른손으로 앞으로·뒤로 단추를 눌러요.' : 'W로 앞으로, S로 뒤로 가요.'} 떼면 멈춰요.</li><li><b>돌고 떠오르고 가라앉기</b> ${finger ? '왼손으로 화면을 끌어요. 위는 떠오르기, 아래는 가라앉기, 옆은 돌기예요. 조금만 끌면 천천히 움직이고, 떼면 멈춰요.' : '화살표 키를 눌러요. 위는 떠오르기, 아래는 가라앉기, 옆은 돌기예요. 마우스로 화면을 끌어도 돼요.'}</li>`
     : `<li><b>앞뒤로 가고 돌기</b> ${finger ? '왼손으로 화면을 끌어요. 위는 앞으로, 아래는 뒤로, 옆은 돌기예요. 조금만 끌면 천천히 가고, 떼면 멈춰요.' : '화살표 키나 WASD를 눌러요. 마우스로 화면을 끌어도 돼요.'}</li><li><b>떠오르고 가라앉기</b> ${finger ? '오른손으로 위아래 화살표 단추를 눌러요.' : 'E로 떠오르고 Q로 가라앉아요.'}</li>`;
 const PAGES = {
     pause: () => `${head('잠깐 멈췄어요')}<p>지금 올라가면 짐의 반을 바다에 두고 구조돼요.</p>${drives()}${toggles()}<div class="row stay"><button type="button" class="go" data-do="resume">이어서</button><button type="button" class="line" data-do="giveup">그만하고 올라가기</button></div>`,
@@ -426,7 +421,7 @@ stage.addEventListener('click', e => {
     const d = b.dataset; sound.wake();
     if (d.do) DO[d.do]();
     else if (d.open) { if (d.open === 'book') tab = here; open_(d.open); if (d.open === 'rank') connect(); }
-    else if (d.driveTo) { drive(d.driveTo); store.set('drive-told', 1); hear(); }
+    else if (d.driveTo) { drive(d.driveTo); store.set('drive-told', 2); hear(); }
     else if (d.sea) look(+d.sea);
     else if (d.tab) { tab = +d.tab; turn('book'); }
     else if (d.up) buy({ action: 'upgrade', key: d.up, level: me.levels[d.up] });
