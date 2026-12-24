@@ -48,7 +48,11 @@
             <div id="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="25"/><circle cx="32" cy="32" r="25"/></svg></div>
             <div id="stick"><i></i></div>
             <div id="bag"></div>
-            <div id="sonar">톡 누르면 음파</div>
+            <div id="pads">
+                <button type="button" id="sonar" tabindex="-1"><span>음파<kbd>스페이스</kbd></span></button>
+                <button type="button" id="up" tabindex="-1" aria-label="떠오르기"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg><kbd>E</kbd></button>
+                <button type="button" id="down" tabindex="-1" aria-label="가라앉기"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg><kbd>Q</kbd></button>
+            </div>
         </section>
 
         <!-- 기지 (첫 화면): 바다를 고르고 떠남 -->

@@ -1,6 +1,6 @@
-"""게임 '심해 잠수정'(/games/submarine/) 화면: 게임 목록에서 열기 → 손가락으로 몰고 음파 → 건지고 돌아와 결과 → 키우기·도감·순위·잠수정 → 구조되면 반만 → 바다 네 곳이 모두 그려지는지
+"""게임 '심해 잠수정'(/games/submarine/) 화면: 게임 목록에서 열기 → 두 손으로 몰고 음파, 건지기 도움 → 건지고 돌아와 결과 → 키우기·도감·순위·잠수정 → 구조되면 반만 → 바다 네 곳이 모두 그려지는지
 → 연결이 끊겼을 때 → 앱의 뒤로가기·탭 옮기기 → 화면 크기마다 넘치거나 가려지지 않음 → PC 자판 → 한 장면을 그리는 시간. 규칙과 난이도는 sim_submarine.py, 서버 저장은 test_games_submarine.py
-둘로 나눠 동시에 돌리려면 python tests/e2e_submarine.py play (앱까지), python tests/e2e_submarine.py look (화면 크기부터)"""
+나눠 돌리려면 python tests/e2e_submarine.py play (앱까지) · look (화면 크기) · keys (PC 자판, 그리는 시간) · spots (보물 자리). 메모리가 8GB인 PC에서는 한 번에 하나씩 (3D 크롬 둘이면 탭이 죽음)"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -46,6 +46,11 @@ def wait(cond, sec=10):
 
 def touch(kind, *points):
     cdp('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': p[0], 'y': p[1], 'id': i} for i, p in enumerate(points)]})
+
+
+def second_up(p):
+    """둘째 손가락만 뗌 (touchEnd에는 뗀 손가락을 적음)"""
+    cdp('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': [{'x': p[0], 'y': p[1], 'id': 1}]})
 
 
 def tap(sel):
@@ -116,17 +121,33 @@ def play():
     assert text('#purse') == '0' and '산호 바다' in text('#seas') and text('#go') == '잠수하기' and js("return document.querySelector('[data-sea=\"-1\"]').disabled")
     step('목록에서 열기')
 
-    # 2) 손가락으로 몰기와 음파
+    # 2) 왼손으로 앞·뒤·돌기, 오른손으로 떠오르기·가라앉기·음파
     tap('#go'); wait("submarine.S.mode === 'play'")
     assert js("return document.documentElement.classList.contains('playing') && getComputedStyle(document.getElementById('site-top')).display === 'none'")
     a = js("return submarine.sub.p.toArray()")
-    touch('touchStart', [195, 500]); touch('touchMove', [195, 530]); touch('touchMove', [215, 560]); time.sleep(.9)
-    assert js("return document.getElementById('stick').classList.contains('on')"); touch('touchEnd')
-    b = js("return submarine.sub.p.toArray()"); assert b[2] < a[2] - 1.5 and b[1] < a[1] - .3, (a, b)      # 앞으로, 아래로
-    assert js('return submarine.S.ping') > 8
-    touch('touchStart', [195, 500]); time.sleep(.05); touch('touchEnd'); time.sleep(.1)
-    assert js('return submarine.S.ping') < 1 and js("return document.getElementById('sonar').classList.contains('wait')")
-    step('손가락으로 몰고 음파')
+    pos, spot = lambda: js("return submarine.sub.p.toArray()"), lambda sel: js("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]", sel)
+    up, down, ping, pause = spot('#up'), spot('#down'), spot('#sonar'), spot('#hud [data-do=pause]')
+    touch('touchStart', [100, 600]); touch('touchMove', [100, 560]); touch('touchMove', [100, 526]); time.sleep(.9)
+    assert js("return document.getElementById('stick').classList.contains('on')"); b = pos(); assert b[2] < a[2] - 1.5 and abs(b[1] - a[1]) < .5, (a, b)      # 앞으로만
+    touch('touchStart', [100, 526], down); time.sleep(.8); c = pos(); assert c[1] < b[1] - 1.2 and c[2] < b[2] - 1.5 and js("return document.getElementById('down').classList.contains('on')"), (b, c)      # 가면서 가라앉음
+    touch('touchMove', [100, 526], up); time.sleep(.1); assert js("return submarine.pad.up && !submarine.pad.down")      # 떼지 않고 미끄러져 떠오르기로
+    second_up(up); time.sleep(.05); assert js("return !submarine.pad.up && !submarine.pad.down") and js('return submarine.S.ping') > 8
+    touch('touchStart', [100, 526], ping); time.sleep(.1); assert js('return submarine.S.ping') < 1 and js("return document.getElementById('sonar').classList.contains('wait')"); second_up(ping)      # 몰면서 음파
+    touch('touchStart', [100, 526], pause); second_up(pause); time.sleep(.1); assert js('return submarine.S.page') == 'pause'; touch('touchEnd')      # 몰면서 멈춤
+    tap('[data-do=resume]'); wait("submarine.S.mode === 'play' && submarine.sub.v.length() < .6"); a = pos()
+    touch('touchStart', [100, 526]); touch('touchMove', [100, 600]); time.sleep(.9); touch('touchEnd'); b = pos(); assert b[2] > a[2] + .8, (a, b)      # 뒤로
+    js("submarine.S.bag.length = 0"); touch('touchStart', [100, 500]); time.sleep(.05); touch('touchEnd'); time.sleep(.1); assert js('return submarine.S.ping') > 1      # 화면을 톡 눌러서는 음파가 나가지 않음
+    step('두 손으로 몰고 음파')
+
+    # 건지기 도움: 끝까지 키운 엔진으로 보물마다 여덟 방향에서 조금 비껴 앞으로만 밀고 지나감. 도움을 켜면 훨씬 많이 건짐. 언덕은 저절로 넘어감
+    r = js('''const G = submarine, s = G.sub, was = {...G.S.me.levels}, out = {}, dt = 1 / 60, {sin, cos, PI, max, hypot} = Math; let t = G.S.clock; Object.assign(G.S.me.levels, {engine: 5, hull: 2});
+        const tick = () => { G.air = 70; for (const b of G.S.bigs) b.rest = 99; for (const j of G.S.jelly) j.hurt = 99; G.tick(dt, t += dt); }, floor = (x, z) => G.S.sea.floorAt(x, z), all = [...G.S.fish, ...G.S.loot];
+        const put = (x, y, z, yaw) => { s.p.set(x, y, z); s.v.set(0, 0, 0); s.yaw = yaw; s.pitch = s.turn = s.go = 0; G.touch = {x: 0, y: -1}; };
+        for (const on of [true, false]) { G.opt.help = on; let got = 0, n = 0; for (const o of G.S.loot) for (let a = 0; a < 8; a++) { const w = a * PI / 4, x = o.p.x + sin(w) * 14, z = o.p.z + cos(w) * 14; if (o.p.y < -60 || hypot(x, z) < 8) continue; G.S.bag.length = 0; for (const q of all) q.gone = q === o ? 0 : 1; put(x, max(floor(x, z) + 3, o.p.y + 1), z, w + (a % 2 ? .22 : -.22)); n++; for (let i = 0; i < 200 && !G.S.bag.length; i++) tick(); got += G.S.bag.length; } out[on ? '켬' : '끔'] = got / n; }
+        G.opt.help = true; let scrape = 0; for (const q of all) q.gone = 1; for (let a = 0; a < 8; a++) { put(0, floor(0, -40) + 3, -40, a * PI / 4); for (let i = 0; i < 240; i++) { tick(); if (s.p.y - floor(s.p.x, s.p.z) < 1.2) scrape++; } }
+        out.바닥에_끌림 = scrape / 1920; G.touch = null; Object.assign(G.S.me.levels, was); for (const q of all) q.gone = 0; G.S.bag.length = 0; G.air = 70; return out''')
+    print('   건지기 도움:', r); assert r['켬'] > r['끔'] + .2 and r['바닥에_끌림'] < .05, r
+    step('건지기 도움과 언덕')
 
     # 3) 건지기, 멈춤, 돌아와 결과
     catch('fish')
@@ -204,7 +225,7 @@ for (const e of document.querySelectorAll(`${pane} :is(button, h1, h2, p, b, spa
     if (pane !== '#page' && (r.top < -1 || r.bottom > H + 1)) bad.push('위아래로 나감 ' + e.className + ' ' + e.textContent.slice(0, 20));
     if (e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline') bad.push('글자가 넘침 ' + e.className + ' ' + e.textContent.slice(0, 20));
 }
-const parts = pane === '#hud' ? ['.o2', '.to', '.round', '.depth', '#bag', '#sonar'] : pane === '#port' ? ['.name', '.side', '.desk'] : [];
+const parts = pane === '#hud' ? ['.o2', '.to', '.round', '.depth', '#bag', '#pads'] : pane === '#port' ? ['.name', '.side', '.desk'] : [];
 parts.forEach((a, i) => parts.slice(i + 1).forEach(b => { const p = document.querySelector(pane + ' ' + a).getBoundingClientRect(), q = document.querySelector(pane + ' ' + b).getBoundingClientRect(); if (p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1) bad.push(a + '와 ' + b + '가 겹침'); }));
 for (const b of document.querySelectorAll(`${pane} button`)) { if (!seen(b)) continue; const r = b.getBoundingClientRect(); if (r.height < 40 || r.width < 40) bad.push('단추가 작음 ' + b.textContent.slice(0, 12) + Math.round(r.width) + '×' + Math.round(r.height)); }
 return bad;
@@ -213,7 +234,7 @@ return bad;
 
 def spots():
     """네 바다 × 잠수 60번: 보물마다 잠수정이 다가갈 수 있고(부딪히는 자리에 막히지 않고) 물고기와 보물이 모두 제자리를 찾음"""
-    d.set_script_timeout(60)
+    load('/games/submarine/'); d.set_script_timeout(60)
     r = d.execute_async_script("""const done = arguments[0]; (async () => { const { makeSea } = await import('/submarine-sea.js'), out = {};
         for (let i = 0; i < 4; i++) { const S = makeSea(i); let shut = 0, stray = 0;
             for (let n = 1; n <= 60; n++) { const L = S.live(n);
@@ -239,28 +260,34 @@ def look():
         assert not any(bad.values()), (w, h, {k: v[:4] for k, v in bad.items() if v})
     step('화면 크기 여덟 가지')
 
+
+def keys():
     # PC 자판
-    screen(1280, 800, False); js("submarine.dive()"); wait("submarine.S.mode === 'play'"); a = js('return submarine.sub.p.toArray()')
-    ActionChains(d).key_down(Keys.ARROW_DOWN).key_down(Keys.ARROW_RIGHT).pause(.7).key_up(Keys.ARROW_DOWN).key_up(Keys.ARROW_RIGHT).send_keys(' ').perform()
-    b = js('return submarine.sub.p.toArray()'); assert b[1] < a[1] - .3 and js('return submarine.S.ping') < 2 and '스페이스' in text('#sonar')
+    rich(1234567, legends=4, hull=8, air=6, bag=6, engine=5); screen(1280, 800, False)
+    mouse = cdp('Page.addScriptToEvaluateOnNewDocument', {'source': "const mm = matchMedia.bind(window); window.matchMedia = q => q === '(pointer: coarse)' ? {matches: false} : mm(q)"})['identifier']      # 터치 화면이 달린 PC에서 시험해도 마우스로 여기게
+    load('/games/submarine/')
+    js("submarine.dive()"); wait("submarine.S.mode === 'play' && submarine.S.frames.length > 20"); a = js('return submarine.sub.p.toArray()')
+    ActionChains(d).key_down(Keys.ARROW_UP).key_down(Keys.ARROW_RIGHT).key_down('q').pause(.8).key_up('q').key_up(Keys.ARROW_UP).key_up(Keys.ARROW_RIGHT).send_keys(' ').perform()
+    b = js('return submarine.sub.p.toArray()'); assert b[1] < a[1] - .5 and b[2] < a[2] - 1 and js('return submarine.sub.yaw') < -.3 and js('return submarine.S.ping') < 2 and '스페이스' in text('#sonar'), (a, b, js('return [submarine.sub.yaw, submarine.S.ping]'), text('#sonar'))
     ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert js('return submarine.S.page') == 'pause'; ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert js('return submarine.S.mode') == 'play'
-    step('PC 자판')
+    cdp('Page.removeScriptToEvaluateOnNewDocument', {'identifier': mouse}); step('PC 자판')
 
     # 한 장면을 그리는 시간: 휴대폰 크기에서 처리 속도를 4배 늦춰, 바다 네 곳
     screen(390, 844); fps = {}
-    for i in range(4):
-        load('/games/submarine/'); js('submarine.look(arguments[0])', i); wait(f'submarine.S.sea.index === {i}', 20); js('submarine.dive()'); wait("submarine.S.mode === 'play'"); js("submarine.keys.ArrowDown = 1"); time.sleep(.8); js("delete submarine.keys.ArrowDown; submarine.keys.ShiftLeft = 1")
+    for i in (0, 0, 1, 2, 3):      # 막 뜬 크롬은 처음 한 번이 느려서 산호 바다는 두 번 재고 뒤의 것을 씀
+        load('/games/submarine/'); js('submarine.look(arguments[0])', i); wait(f'submarine.S.sea.index === {i}', 20); js('submarine.dive()'); wait("submarine.S.mode === 'play'"); js("submarine.keys.KeyQ = submarine.keys.ArrowUp = 1"); time.sleep(.8); js("delete submarine.keys.KeyQ")
         cdp('Emulation.setCPUThrottlingRate', {'rate': 4}); js('submarine.S.frames.length = 0'); time.sleep(3)
-        fps[submarine.SEAS[i]] = js("const f = submarine.S.frames.slice(5); return [Math.round(1000 / (f.reduce((a, b) => a + b, 0) / f.length)), submarine.VIEW.gl.info.render.calls, submarine.VIEW.gl.info.render.triangles]"); cdp('Emulation.setCPUThrottlingRate', {'rate': 1}); js('delete submarine.keys.ShiftLeft')
-    print('   1초에 그린 장수, 그리기 횟수, 삼각형:', fps); assert all(v[0] > 40 for v in fps.values()), fps
+        fps[submarine.SEAS[i]] = js("const f = submarine.S.frames.slice(5).sort((a, b) => a - b); return [Math.round(1000 / f[f.length >> 1]), Math.round(1000 / (f.reduce((a, b) => a + b, 0) / f.length)), submarine.VIEW.gl.info.render.calls, submarine.VIEW.gl.info.render.triangles]"); cdp('Emulation.setCPUThrottlingRate', {'rate': 1}); js('delete submarine.keys.ArrowUp')
+    print('   1초에 그린 장수 (가운데 값, 평균), 그리기 횟수, 삼각형:', fps); assert all(v[0] > 40 and v[1] > 8 for v in fps.values()), fps
     step('그리는 시간')
 
 
 try:
-    what = sys.argv[1:] or ['play', 'look']
+    what = sys.argv[1:] or ['play', 'look', 'keys', 'spots']
     if 'play' in what: play()
     if 'look' in what: look()
-    if 'look' in what: spots()
+    if 'keys' in what: keys()
+    if 'spots' in what: spots()
     print('OK e2e_submarine', flush=True)
 finally:
     d.quit()

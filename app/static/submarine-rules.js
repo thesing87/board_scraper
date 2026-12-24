@@ -46,10 +46,10 @@ export const inSea = i => Object.keys(KINDS).filter(k => KINDS[k].sea === i);
 export const BIGS = {
     turtle: { name: '바다거북', len: 3.4, v: 2.2, say: '바다거북을 만났어요!' },
     whale: { name: '긴수염고래', len: 26, v: 3.2, say: '긴수염고래를 만났어요!' },
-    gsquid: { name: '대왕오징어', len: 15, v: 8.2, angry: true, see: 17, bite: 14, say: '대왕오징어를 만났어요!', near: '대왕오징어예요! 톡 눌러 음파로 쫓아요', hit: '대왕오징어가 휘감았어요!' },
+    gsquid: { name: '대왕오징어', len: 15, v: 8.2, angry: true, see: 17, bite: 14, say: '대왕오징어를 만났어요!', near: '대왕오징어예요! 음파로 쫓아요', hit: '대왕오징어가 휘감았어요!' },
     levi: { name: '바다용', len: 24, v: 9.2, angry: true, see: 22, bite: 18, say: '전설의 바다용을 만났어요!', near: '바다용이 깨어났어요! 음파로 쫓아요', hit: '바다용이 들이받았어요!' },
-    shark: { name: '백상아리', len: 6.4, v: 7.7, angry: true, see: 15, bite: 12, near: '상어예요! 톡 눌러 음파로 쫓아요', hit: '상어에게 물렸어요!' },
-    hammer: { name: '귀상어', len: 7, v: 8.2, angry: true, see: 15, bite: 13, near: '귀상어예요! 톡 눌러 음파로 쫓아요', hit: '귀상어에게 물렸어요!' },
+    shark: { name: '백상아리', len: 6.4, v: 7.7, angry: true, see: 15, bite: 12, near: '상어예요! 음파로 쫓아요', hit: '상어에게 물렸어요!' },
+    hammer: { name: '귀상어', len: 7, v: 8.2, angry: true, see: 15, bite: 13, near: '귀상어예요! 음파로 쫓아요', hit: '귀상어에게 물렸어요!' },
 };
 
 /* 키우는 것: 단계마다 값(v)과 다음 단계로 올리는 돈(cost). sea: 그 단계를 사려면 열려 있어야 하는 바다 */

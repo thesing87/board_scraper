@@ -15,7 +15,7 @@ const store = {
     get(k, d = null) { try { return JSON.parse(localStorage.getItem('submarine-' + k)) ?? d; } catch (e) { return d; } },
     set(k, v) { try { if (v === null) localStorage.removeItem('submarine-' + k); else localStorage.setItem('submarine-' + k, JSON.stringify(v)); } catch (e) { /* 저장이 막힌 곳에서는 그냥 넘어감 */ } },
 };
-const opt = { music: true, fx: true, ...store.get('opt', {}) };
+const opt = { music: true, fx: true, help: true, ...store.get('opt', {}) };      // help: 건지기 도움
 
 /* ───────── 계정 ───────── */
 const API = '/api/games/submarine';
@@ -98,7 +98,10 @@ async function dive() {
     Object.assign(sub, { yaw: 0, pitch: -.1, roll: 0, go: 0, turn: 0 }); sub.p.set(0, here ? -8 : -4.2, -3); sub.v.set(0, 0, 0); camP.set(0, sub.p.y + 2.5, 6); camL.set(0, sub.p.y, -9);
     air = stat('air'); bag = []; aimed = null; hold = 0; left = false; ping = pingAt = 9; shake = 0; frames = []; deepest = 0; sinceHit = 9; hot = 0; told = {};
     show('play'); sound.dive(); if (here === 2) sound.fire();
-    if (!me.dives) { say(finger ? '화면을 누른 채 끌면 그쪽으로 가요' : '마우스로 끌거나 화살표 키로 움직여요', 5); later(6.5, finger ? '짧게 톡 누르면 음파로 보물을 찾아요' : '짧게 누르거나 스페이스를 누르면 음파로 보물을 찾아요', 5); later(13, '물고기와 보물에 다가가면 저절로 건져요', 4); }
+    if (!me.dives || !store.get('hands')) {
+        store.set('hands', 1); say(finger ? '왼손으로 끌어 앞으로 가고 돌아요' : '화살표 키로 앞뒤로 가고 돌아요', 5); later(6, finger ? '오른손 단추로 떠오르고 가라앉아요' : 'E로 떠오르고 Q로 가라앉아요', 4);
+        later(11, `${finger ? '음파 단추를' : '스페이스를'} 누르면 보물 자리가 보여요`, 4); if (!me.dives) later(16, '물고기와 보물에 다가가면 저절로 건져요', 4);
+    }
     else say(limitOf() < 66 ? `${num(stat('hull'))}m까지 내려갈 수 있어요` : `${SEAS[here].name}로 내려가요`, 3);
 }
 const limitOf = () => stat('hull') - SEAS[sea.index].base;                    // 바다 안에서 버티는 깊이
@@ -106,6 +109,7 @@ let hints = []; const later = (sec, s, long) => hints.push({ at: clock + sec, s,
 function hurt(n, why) { air = max(0, air - n); shake = .5; sinceHit = 0; say(`${why} 산소 -${n}`, 2, true); navigator.vibrate?.(60); }
 /* 짐칸이 가득 차면 더 값진 것만 건지고, 가장 싼 것을 놓아줌 (산소가 닿는 데까지 더 좋은 것을 찾을 까닭이 생김) */
 const full = () => bag.length >= stat('bag');
+const least = () => full() ? KINDS[bag[cheap()][0]].pay : 0;                  // 이보다 값진 것만 건짐
 const cheap = () => bag.reduce((a, b, i) => KINDS[b[0]].pay < KINDS[bag[a][0]].pay ? i : a, 0);
 function gain(o) {
     const K = KINDS[o.k], legend = o.k === SEAS[sea.index].legend, out = full() ? bag.splice(cheap(), 1)[0] : null;
@@ -139,25 +143,35 @@ function end(safe) {
 }
 let done = null, frames = [];
 
-/* ───────── 손가락 · 마우스 · 자판 ───────── */
-let touch = null; const keys = {};
+/* ───────── 손가락 · 마우스 · 자판 ─────────
+   왼손: 화면 아무 데나 끌어 앞·뒤·돌기, 오른손: 떠오르기·가라앉기·음파 단추 (자판은 화살표나 WASD, E·Q, 스페이스) */
+let touch = null; const keys = {}, pad = { up: false, down: false };
 cv.addEventListener('pointerdown', e => {
     if (mode !== 'play' || touch) return;
-    touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, y: 0, t: performance.now(), far: 0 };
+    touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, y: 0 };
     try { cv.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ }
     stick();
 });
 cv.addEventListener('pointermove', e => {
     if (!touch || e.pointerId !== touch.id) return;
     const R = 74, d0 = hypot(e.clientX - touch.x0, e.clientY - touch.y0); let x = e.clientX - touch.x0, y = e.clientY - touch.y0;
-    touch.far = max(touch.far, d0);
     if (d0 > R) { touch.x0 += x * (1 - R / d0); touch.y0 += y * (1 - R / d0); x *= R / d0; y *= R / d0; }      // 멀리 끌면 가운데가 따라옴
     touch.x = x / R; touch.y = y / R; stick();
 });
-const lift = e => { if (!touch || e.pointerId !== touch.id) return; if (e.type === 'pointerup' && touch.far < 12 && performance.now() - touch.t < 260) sonar(); touch = null; stick(); };
-cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
-cv.addEventListener('touchstart', e => e.preventDefault(), { passive: false });      // 휙 뗀 뒤 다음 단추가 안 눌리는 일을 막음
-cv.addEventListener('contextmenu', e => e.preventDefault());
+for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { if (touch && e.pointerId === touch.id) { touch = null; stick(); } });
+/* 오른손 단추: 가장 가까운 단추를 누른 것으로 침. 떠오르기와 가라앉기는 손가락을 떼지 않고 미끄러져 바꿔도 됨. 음파는 누르는 순간 한 번 */
+const pads = $('pads'), held = new Map(); pads.classList.toggle('keyed', !finger);      // keyed: 단추에 자판 이름도 적음
+function press() { const on = new Set(held.values()); pad.up = on.has('up'); pad.down = on.has('down'); for (const b of pads.children) b.classList.toggle('on', on.has(b.id)); }
+function onPad(e, from) {
+    let far = 1e9, k = ''; for (const b of from) { const r = b.getBoundingClientRect(), d = hypot(max(0, abs(e.clientX - r.x - r.width / 2) - r.width / 2), max(0, abs(e.clientY - r.y - r.height / 2) - r.height / 2)); if (d < far) { far = d; k = b.id; } }
+    if (held.get(e.pointerId) !== k) { held.set(e.pointerId, k); press(); if (k === 'sonar') sonar(); }
+}
+pads.addEventListener('pointerdown', e => { e.preventDefault(); if (mode !== 'play') return; try { pads.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ } onPad(e, pads.children); });
+pads.addEventListener('pointermove', e => { if (held.has(e.pointerId) && held.get(e.pointerId) !== 'sonar') onPad(e, [$('up'), $('down')]); });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pads.addEventListener(t, e => { if (held.delete(e.pointerId)) press(); });
+for (const el of [cv, pads]) { el.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); el.addEventListener('contextmenu', e => e.preventDefault()); }      // 휙 뗀 뒤 다음 단추가 안 눌리는 일을 막음
+/* 멈춤: 다른 손가락이 화면을 누르고 있으면 click이 오지 않아 손을 떼는 순간을 씀 */
+{ const b = document.querySelector('#hud [data-do=pause]'); b.addEventListener('pointerup', e => { const r = b.getBoundingClientRect(); if ((held.size || touch) && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) pause(); }); }
 function stick() {
     const s = $('stick'); s.classList.toggle('on', !!touch); if (!touch) return;
     const b = stage.getBoundingClientRect(); s.style.transform = `translate(${touch.x0 - b.left}px,${touch.y0 - b.top}px)`; s.firstElementChild.style.transform = `translate(${touch.x * 40}px,${touch.y * 40}px)`;
@@ -171,17 +185,32 @@ addEventListener('keydown', e => {
     if (e.code === 'Escape' && !document.fullscreenElement) back();
 });
 addEventListener('keyup', e => { delete keys[e.code]; });
-const release = () => { for (const k in keys) delete keys[k]; touch = null; stick(); };
+const release = () => { for (const k in keys) delete keys[k]; held.clear(); press(); touch = null; stick(); };
 addEventListener('blur', release);
 
 /* ───────── 매 순간 ───────── */
+const RISE = .7, BACK = .5;                                                    // 떠오르고 가라앉는 빠르기와 뒤로 가는 빠르기 (앞으로 가는 빠르기에 견주어)
+const wrap = a => a - 2 * PI * round(a / 2 / PI);
+/* 건지기 도움이 볼 것: 앞쪽 10m 안의 가장 가까운 것. 쫓기거나 돌아갈 산소가 빠듯하면 늦추지 않음 */
+function ahead() {
+    if (!opt.help || air < 14 + max(hypot(sub.p.x, sub.p.z), -sub.p.y / RISE) / stat('engine') * 1.2 || bigs.some(b => b.mad > 0)) return null;
+    if (aimed && !aimed.gone) return aimed;
+    let best = null, bd = 10; const over = least(), low = -limitOf() - 1;
+    for (const list of [fish, loot]) for (const o of list) { if (o.gone || o.p.y < low || KINDS[o.k].pay <= over) continue; rel.copy(o.p).sub(sub.p); const d = rel.length(); if (d < bd && rel.dot(nose) > d * .6) { bd = d; best = o; } }
+    return best;
+}
 function steer(dt, t) {
-    let x = touch ? touch.x : 0, y = touch ? touch.y : 0, on = !!touch;
-    const kx = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), ky = (keys.ArrowDown || keys.KeyS ? 1 : 0) - (keys.ArrowUp || keys.KeyW ? 1 : 0);
-    if (kx || ky || keys.ShiftLeft) { x = kx; y = ky; on = true; }
-    const curve = v => Math.sign(v) * Math.pow(abs(v), 1.35), ease = k => 1 - exp(-dt * k);
-    sub.turn = lerp(sub.turn, -curve(x) * 1.75, ease(6)); sub.yaw += sub.turn * dt; sub.pitch = lerp(sub.pitch, on ? -curve(y) * .95 : 0, ease(on ? 3.6 : 1.4)); sub.roll = lerp(sub.roll, sub.turn * .26, ease(4)); sub.go = lerp(sub.go, on ? 1 : 0, ease(on ? 2.6 : 1.1));
-    nose.set(-sin(sub.yaw) * cos(sub.pitch), sin(sub.pitch), -cos(sub.yaw) * cos(sub.pitch)); T1.copy(nose).multiplyScalar(stat('engine') * sub.go); sub.v.lerp(T1, ease(3.4)); sub.p.addScaledVector(sub.v, dt);
+    const key = (a, b) => keys[a] || keys[b] ? 1 : 0, kx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA'), ky = key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW'), hand = kx || ky || !touch ? { x: kx, y: ky } : touch;
+    const curve = (v, k) => Math.sign(v) * Math.pow(max(0, abs(v) - .1) / .9, k), ease = k => 1 - exp(-dt * k);      // 가운데 가까이는 비워 두어, 앞으로 밀 때 옆으로 새지 않게
+    const x = curve(hand.x, 1.35), go = -curve(hand.y, 1.1), rise = max(pad.up ? 1 : 0, key('KeyE')) - max(pad.down ? 1 : 0, key('KeyQ')), top = stat('engine');
+    let slow = 1, pull = 0, lift = 0; const o = go > 0 || rise ? ahead() : null;      // 도움: 가까울수록 늦추고, 앞으로 가는 동안 그쪽으로 조금 돌리고 높이를 맞춤
+    if (o) { rel.copy(o.p).sub(sub.p); const f = clamp(go * 2, 0, 1); slow = min(1, max(4.2, rel.length() * .9 - .3) / top); pull = clamp(wrap(Math.atan2(-rel.x, -rel.z) - sub.yaw), -.6, .6) * 1.3 * f * (1 - abs(x) * .7); lift = rise ? 0 : clamp(rel.y * 1.2, -3.5, 3.5) * f; }
+    sub.turn = lerp(sub.turn, -x * 1.75 + pull, ease(6)); sub.yaw += sub.turn * dt; sub.pitch = lerp(sub.pitch, rise * .42 + lift * .08, ease(3.6)); sub.roll = lerp(sub.roll, sub.turn * .26, ease(4)); sub.go = lerp(sub.go, (go > 0 ? go : go * BACK) * slow, ease(go ? 3 : 3.6));
+    nose.set(-sin(sub.yaw) * cos(sub.pitch), sin(sub.pitch), -cos(sub.yaw) * cos(sub.pitch)); T1.set(-sin(sub.yaw), 0, -cos(sub.yaw)).multiplyScalar(top * sub.go); T1.y = rise * top * RISE * slow + lift;
+    if (abs(sub.go) > .06) {                                                  // 앞에 언덕이 있으면 저절로 넘어감 (가라앉는 중이면 바닥에 더 붙어서)
+        const s = Math.sign(sub.go), hill = max(...[3, 7].map(k => sea.floorAt(sub.p.x - sin(sub.yaw) * k * s, sub.p.z - cos(sub.yaw) * k * s))) + (rise < 0 ? 1.4 : 2.2) - sub.p.y; if (hill > 0) T1.y = max(T1.y, min(hill * 1.8, top * .95));
+    }
+    sub.v.lerp(T1, ease(3.4)); sub.p.addScaledVector(sub.v, dt);
     const b = sea.hit(sub.p, 1.15); if (b > .06 && sinceHit > 1) { sinceHit = .4; shake = max(shake, .18); sound.thud(); }
     if (sub.p.y > -1.6) { sub.p.y = -1.6; sub.v.y = min(0, sub.v.y); }
     const deep = -sub.p.y, over = deep - limitOf(); deepest = max(deepest, deep); sinceHit += dt; run.secs += dt;
@@ -193,7 +222,7 @@ function steer(dt, t) {
         const d = hypot(sub.p.x - h.x, sub.p.z - h.z), up = sub.p.y - h.y; near = min(near, hypot(d, max(0, up - h.h, -up)));
         if (d < h.r + 1.3 && up > -1 && up < h.h) { sub.v.y += 30 * dt * (1 - up / h.h / 1.4); if (!hot) { hot = 1.6; hurt(6, '뜨거운 물기둥이에요!'); sound.hit(); } }
     }
-    sound.sea(sub.go, clamp(deep / 66, 0, 1), near);
+    sound.sea(max(abs(sub.go), abs(rise) * .6), clamp(deep / 66, 0, 1), near);
     const far = hypot(sub.p.x, sub.p.z); if (far > 13 || deep > 14) left = true;
     if (left && far < 5.4 && deep < (sea.index ? 11 : 6.5)) { end(true); return false; }
     if (air <= 0) { end(false); return false; }
@@ -253,7 +282,7 @@ function foes(dt, t) {
     for (const j of jelly) { j.hurt = max(0, j.hurt - dt); if (!j.hurt && j.p.distanceTo(sub.p) < 1.1 + j.s * .42) { j.hurt = 2; T1.copy(sub.p).sub(j.p).normalize(); sub.v.addScaledVector(T1, 6); hurt(6, '해파리에 쏘였어요!'); sound.hit(); } }
 }
 function catching(dt) {
-    let best = null, bd = 1e9; const over = full() ? KINDS[bag[cheap()][0]].pay : 0;      // 이보다 값진 것만
+    let best = null, bd = 1e9; const over = least();
     {
         for (const o of loot) { if (o.gone || KINDS[o.k].pay <= over) continue; const d = o.p.distanceTo(sub.p); if (d < 4.6 && d - 3 < bd) { bd = d - 3; best = o; } }
         for (const f of fish) { if (f.gone || KINDS[f.k].pay <= over) continue; rel.copy(f.p).sub(sub.p); const d = rel.length(); if (d < 6.2 && rel.dot(nose) > d * .5 && d < bd) { bd = d; best = f; } }
@@ -282,13 +311,13 @@ function hud(dt) {
     const deep = -sub.p.y, limit = limitOf(), base = SEAS[sea.index].base;
     $('air').style.transform = `scaleX(${clamp(air / stat('air'), 0, 1)})`; $('airn').textContent = Math.ceil(air); $('hud').classList.toggle('low', air < 20); $('hurt').classList.toggle('on', sinceHit < .5 && shake > .2 || deep > limit);
     $('deep').textContent = num(round(base + deep)); $('limit').textContent = limit < 70 ? `/ ${num(stat('hull'))}m` : ''; $('needle').style.top = `${clamp(deep / 72, 0, 1) * 100}%`; $('lim').style.top = `${min(1, limit / 72) * 100}%`; $('lim').hidden = limit >= 70;
-    $('arrow').style.transform = `rotate(${Math.atan2(-sub.p.x, sub.p.z) + sub.yaw}rad)`; $('dist').textContent = `${round(hypot(sub.p.x, sub.p.z, sub.p.y + (sea.index ? 6 : 0)))}m`; $('sonar').classList.toggle('wait', pingAt < 5);
+    $('arrow').style.transform = `rotate(${Math.atan2(-sub.p.x, sub.p.z) + sub.yaw}rad)`; $('dist').textContent = `${round(hypot(sub.p.x, sub.p.z, sub.p.y + (sea.index ? 6 : 0)))}m`; $('sonar').classList.toggle('wait', pingAt < 5); $('sonar').style.setProperty('--c', min(1, pingAt / 5));
 }
 
 /* ───────── 화면 바꾸기 ───────── */
 function show(m) {
     mode = m; stage.dataset.mode = m; root.classList.toggle('playing', m === 'play' || m === 'over' && !!run); stage.classList.toggle('diving', m === 'over' && !!run);
-    if (m === 'play') { page = ''; last = 0; hudT = 0; drawBag(); $('homen').textContent = here ? '기지' : '배'; $('sonar').textContent = finger ? '톡 누르면 음파' : '스페이스: 음파'; } else { release(); for (const e of marks) e.classList.remove('on'); $('ring').classList.remove('on'); if (!run) { hints = []; $('say').classList.remove('on'); $('hurt').classList.remove('on'); } }
+    if (m === 'play') { page = ''; last = 0; hudT = 0; drawBag(); $('homen').textContent = here ? '기지' : '배'; } else { release(); for (const e of marks) e.classList.remove('on'); $('ring').classList.remove('on'); if (!run) { hints = []; $('say').classList.remove('on'); $('hurt').classList.remove('on'); } }
     sound.music(m === 'play' || run ? String((sea?.index ?? 0) + 1) : 'port'); sound.hush(m !== 'play' && (!!run || page === 'done')); awake(m === 'play'); bar();
 }
 function port() {                                                             // 기지의 글자
@@ -325,10 +354,10 @@ let tab = 0;
 const head = (t, right = '') => `<div class="head"><h2>${t}</h2>${right}</div>`, purse = () => `<span class="purse num">${num(me.coins)}</span>`;
 const foot = '<div class="row stay"><button type="button" class="go" data-do="dive">잠수하기</button><button type="button" class="line" data-do="port">기지로</button></div>';
 const cm = (k, size) => { const [a, b] = KINDS[k].cm; return `${round(lerp(a, b, size / 100))}cm`; };
-const toggles = () => `<div class="row"><button type="button" class="line" data-do="music" aria-pressed="${opt.music}">음악 ${opt.music ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="fx" aria-pressed="${opt.fx}">효과음 ${opt.fx ? '켜짐' : '꺼짐'}</button></div>`;
+const toggles = () => `<div class="row"><button type="button" class="line" data-do="music" aria-pressed="${opt.music}">음악 ${opt.music ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="fx" aria-pressed="${opt.fx}">효과음 ${opt.fx ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="help" aria-pressed="${opt.help}">건지기 도움 ${opt.help ? '켜짐' : '꺼짐'}</button></div>`;
 const PAGES = {
     pause: () => `${head('잠깐 멈췄어요')}<p>지금 올라가면 짐의 반을 바다에 두고 구조돼요.</p>${toggles()}<div class="row stay"><button type="button" class="go" data-do="resume">이어서</button><button type="button" class="line" data-do="giveup">그만하고 올라가기</button></div>`,
-    set: () => `${head('소리와 조작')}${toggles()}<ul class="how"><li><b>움직이기</b> ${finger ? '화면을 누른 채 가고 싶은 쪽으로 끌어요.' : '마우스로 끌거나 화살표 키를 눌러요.'}</li><li><b>음파</b> ${finger ? '짧게 톡 눌러요.' : '짧게 누르거나 스페이스를 눌러요.'} 보물 자리가 보이고, 사나운 생물이 달아나요.</li><li><b>건지기</b> 물고기와 보물에 가까이 가면 저절로 건져요. 짐칸이 가득 차면 더 값진 것과 바꿔 담아요.</li><li><b>돌아오기</b> 산소가 떨어지기 전에 노란 빛기둥으로 올라와요. 늦으면 짐의 반을 잃어요.</li></ul>${fps ? `<p class="small">지난 잠수에서 이 기기는 1초에 평균 ${fps}장을 그렸어요.</p>` : ''}<div class="row stay"><button type="button" class="go" data-do="port">기지로</button></div>`,
+    set: () => `${head('소리와 조작')}${toggles()}<ul class="how"><li><b>앞뒤로 가고 돌기</b> ${finger ? '왼손으로 화면을 끌어요. 위는 앞으로, 아래는 뒤로, 옆은 돌기예요. 조금만 끌면 천천히 가고, 떼면 멈춰요.' : '화살표 키나 WASD를 눌러요. 마우스로 화면을 끌어도 돼요.'}</li><li><b>떠오르고 가라앉기</b> ${finger ? '오른손으로 위아래 화살표 단추를 눌러요.' : 'E로 떠오르고 Q로 가라앉아요.'}</li><li><b>음파</b> ${finger ? '음파 단추를 눌러요.' : '스페이스를 눌러요.'} 보물 자리가 보이고, 사나운 생물이 달아나요.</li><li><b>건지기</b> 물고기와 보물에 가까이 가면 저절로 건져요. 건지기 도움을 켜면 가까이에서 저절로 느려지고 그쪽으로 조금 돌아요. 짐칸이 가득 차면 더 값진 것과 바꿔 담아요.</li><li><b>돌아오기</b> 산소가 떨어지기 전에 노란 빛기둥으로 올라와요. 늦으면 짐의 반을 잃어요.</li></ul>${fps ? `<p class="small">지난 잠수에서 이 기기는 1초에 평균 ${fps}장을 그렸어요.</p>` : ''}<div class="row stay"><button type="button" class="go" data-do="port">기지로</button></div>`,
     done: () => {
         const d = done, S = SEAS[d.sea], count = {}; for (const [k, size] of d.items) { const c = count[k] ||= { n: 0, top: 0 }; c.n++; c.top = max(c.top, size); }
         const news = [d.opened !== null && `${SEAS[d.opened].name}${josa(SEAS[d.opened].name)} 열렸어요! ${me.levels.hull < SEAS[d.opened].hull ? '선체를 키우면 들어갈 수 있어요' : ''}`, d.first && d.sea === 3 && '전설의 보물 넷을 모두 건졌어요! 노틸러스호를 살 수 있어요', d.page && `${S.name} 도감을 다 채워 ${num(d.page)}을 더 받았어요`, d.record && `한 번 잠수로 번 값이 가장 커요`].filter(Boolean);
@@ -362,7 +391,7 @@ const josa = w => (w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? '이' : '가';
 const DO = {
     dive, pause, port: toPort, resume() { if (run) show('play'); }, giveup() { if (run) end(false); }, set() { open_('set'); },
     retry() { wear(here < me.seas ? here : 0); },
-    music() { opt.music = !opt.music; hear(); }, fx() { opt.fx = !opt.fx; hear(); },
+    music() { opt.music = !opt.music; hear(); }, fx() { opt.fx = !opt.fx; hear(); }, help() { opt.help = !opt.help; hear(); },
 };
 function hear() { store.set('opt', opt); sound.set(opt.music, opt.fx); turn(page); }
 stage.addEventListener('click', e => {
@@ -424,4 +453,4 @@ VIEW.open(cv, stage); sound.set(opt.music, opt.fx); sound.music('port');
 here = clamp(store.get('here', 0), 0, me.seas - 1); show('port'); port(); connect();
 wear(here).then(ok => { if (ok) requestAnimationFrame(frame); else { const wait = setInterval(() => { if (sea) { clearInterval(wait); requestAnimationFrame(frame); } }, 400); } });
 /* 시험(tests/)에서 씀 */
-window.submarine = { sub, keys, stat, tick, end, dive, show, open: open_, sonar, wear, look, VIEW, nose, camP, camL, get S() { return { mode, page, here, sea, fish, loot, jelly, bigs, bag, run, air, left, me, online, frames, clock, ping, limit: sea && limitOf() }; }, set air(v) { air = v; }, set touch(v) { touch = v; }, refresh: connect };
+window.submarine = { sub, keys, pad, opt, stat, tick, end, dive, show, open: open_, sonar, wear, look, VIEW, nose, camP, camL, get S() { return { mode, page, here, sea, fish, loot, jelly, bigs, bag, run, air, left, me, online, frames, clock, ping, limit: sea && limitOf() }; }, set air(v) { air = v; }, set touch(v) { touch = v; }, refresh: connect };

@@ -22,8 +22,8 @@ window.requestAnimationFrame = () => 0;                    // 그리지 않음
 (async () => {
     const R = await import('/submarine-rules.js'), dist = (a, b) => hypot(a.x - b.x, a.y - b.y, a.z - b.z);
     await G.dive(); let S = G.S; const base = R.SEAS[S.here].base, lim = stat('hull') - base, legend = R.SEAS[S.here].legend, goal = S.loot.find(o => o.k === legend), seen = new Set(), dt = 1 / 30;
-    let t = S.clock, target = null, wob = 0, turn = 0, stuck = 0, was = {...sub.p}, ran = 0, way = (Math.random() - .5) * 1.2, hits = 0, air0 = S.air;
-    const canLegend = -goal.p.y < lim + 1, far = p => (hypot(p.x, p.y + 5, p.z) + 4) / (stat('engine') * K.slow);
+    let t = S.clock, target = null, wob = 0, turn = 0, stuck = 0, jam = 0, was = {...sub.p}, ran = 0, way = (Math.random() - .5) * 1.2, hits = 0, air0 = S.air;
+    const canLegend = -goal.p.y < lim + 1, far = p => (max(hypot(p.x, p.z), abs(p.y + 5) / .7) + 4) / (stat('engine') * K.slow);      // 떠오르는 빠르기는 앞으로 가는 것의 .7
     const wantLegend = canLegend && !S.me.legends[S.here] && stat('air') > far(goal.p) * 2 + K.spare + 8;
     for (let i = 0; i < 30 * 160; i++) {
         S = G.S; if (S.mode !== 'play') break; t += dt; ran += dt;
@@ -46,10 +46,11 @@ window.requestAnimationFrame = () => 0;                    // 그리지 않음
         const flat = hypot(dx, dz); let dy = p.y - sub.p.y;
         const ahead = S.sea.floorAt(sub.p.x + dx / (flat || 1) * 9, sub.p.z + dz / (flat || 1) * 9) + 2.6; if (flat > 10 && sub.p.y + dy * min(1, 9 / flat) < ahead) dy = ahead - sub.p.y + 1;      // 언덕을 넘어감
         if (target.home && flat > 9) dy = max(dy, -2) * 1 + (flat > 30 ? -4 : 0);
-        let yaw = atan2(-dx, -dz) - sub.yaw; yaw = ((yaw + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI; const pitch = atan2(dy, max(flat, 2));
-        if (i % 12 === 0) { wob = (Math.random() - .5) * 2 * K.wobble; if (dist(was, sub.p) < .5) stuck = 1; was = {...sub.p}; }      // 막히면 잠깐 옆 위로
-        if (stuck > 0) { stuck -= dt; G.touch = {x: .8, y: -.8}; }
-        else G.touch = {x: max(-1, min(1, -yaw * 1.5 + wob)), y: max(-1, min(1, -(pitch / .95) + wob * .6))};
+        let yaw = atan2(-dx, -dz) - sub.yaw; yaw = ((yaw + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI;
+        if (i % 12 === 0) { wob = (Math.random() - .5) * 2 * K.wobble; if (dist(was, sub.p) < .5 && stuck <= 0) { stuck = 1.2; jam++; } was = {...sub.p}; }
+        const h = dy + wob * 3, under = jam % 3 === 0;      // 막히면 옆으로 돌며 넘어가고, 세 번에 한 번은 곧게 물러남 (문 아래처럼 위가 막힌 곳)
+        if (stuck > 0) { stuck -= dt; G.touch = under ? {x: 0, y: 1} : {x: .6, y: -.8}; G.pad.up = !under; G.pad.down = false; }
+        else { G.touch = {x: max(-1, min(1, -yaw * 1.5 + wob)), y: -max(0, Math.cos(yaw)) * min(1, .3 + flat / 5)}; G.pad.up = h > 1.2; G.pad.down = h < -1.2 && (flat < 10 || -dy > flat * .45); }      // 왼손은 앞으로 가며 돌고, 오른손은 높이를 맞춤 (가까워진 뒤에 내려감)
         const a0 = S.air; G.tick(dt * (K.slow > 1 ? 1 : 1), t); if (a0 - G.S.air > 4) hits++;
     }
     if (G.S.mode === 'play') G.end(false);
