@@ -518,13 +518,23 @@ async function loadSystem() {
 // ==========================================
 // 로컬 AI (관리자만): 집 PC와 AI의 상태, 켜고 끄기 (/api/ai, 상태 글과 단추는 ai-power.js). 켜지거나 꺼지는 동안은 3초마다 다시 확인
 // ==========================================
-let aiStatus = null, aiTimer = null;
+let aiStatus = null, aiTimer = null, drawAway = null;
 function renderAi(error) {
     $('ai-sub').textContent = aiStatus ? window.aiPower.summary(aiStatus) : '잠시 후 다시 확인합니다';
     if (!aiStatus) return;
-    $('ai-body').innerHTML = aiStatus.paired
-        ? `<div>${window.aiPower.pills(aiStatus)}<div class="ai-acts">${window.aiPower.buttons(aiStatus)}</div>${error ? `<div class="ai-err" role="alert">${esc(error)}</div>` : ''}</div>`
-        : '<span class="empty">PC에 관리 프로그램을 설치하면 여기서 켜고 끌 수 있어요</span>';
+    if (!aiStatus.paired) {
+        $('ai-body').innerHTML = '<span class="empty">PC에 관리 프로그램을 설치하면 여기서 켜고 끌 수 있어요</span>';
+        drawAway = null;
+    } else {
+        // 외출 모드 줄은 틀을 그대로 두고 그림: 다시 확인할 때 열어 둔 시간 목록이 닫히지 않게
+        if (!drawAway) {
+            $('ai-body').innerHTML = '<div><div id="ai-power"></div><div class="ai-away" id="ai-away"></div><div class="ai-err" id="ai-err" role="alert"></div></div>';
+            drawAway = window.aiPower.awayBox($('ai-away'), next => { aiStatus = next; renderAi(); }, e => renderAi(e.message));
+        }
+        $('ai-power').innerHTML = `${window.aiPower.pills(aiStatus)}<div class="ai-acts">${window.aiPower.buttons(aiStatus)}</div>`;
+        drawAway(aiStatus);
+        $('ai-err').textContent = error || '';
+    }
     applyLayout();
 }
 async function loadAi() {

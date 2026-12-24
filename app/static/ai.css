@@ -20,6 +20,18 @@ button, select, textarea { font: inherit; color: inherit; }
 .ai-act.is-main { background: var(--ai); border-color: var(--ai); color: #FFFFFF; }
 .ai-act:disabled { opacity: .55; cursor: default; }
 .ai-right { margin-left: auto; }
+/* 외출 모드 줄 (ai-power.js awayRow, 대시보드 카드는 dashboard.css) */
+.ai-away { flex: 1 0 100%; display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--divider); }
+.ai-away:empty { display: none; }
+.ai-away-text { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 700; line-height: 1.4; }
+.ai-away-text small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; word-break: keep-all; }
+.ai-away select { flex: 0 0 auto; height: 36px; padding: 0 5px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text-2); font-size: 13px; font-weight: 700; cursor: pointer; }
+.ai-switch { flex: 0 0 auto; position: relative; width: 44px; height: 40px; padding: 0; border: 0; border-radius: 12px; background: none; cursor: pointer; }
+.ai-switch::before { content: ''; position: absolute; left: 0; top: 7px; width: 44px; height: 26px; border-radius: 999px; background: var(--border-strong); transition: background .15s; }
+.ai-switch::after { content: ''; position: absolute; left: 3px; top: 10px; width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
+.ai-switch[aria-checked="true"]::before { background: var(--ai); }
+.ai-switch[aria-checked="true"]::after { left: 21px; }
+.ai-away :disabled { opacity: .55; cursor: default; }
 
 .ai-drop { padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
 .ai-item { display: flex; align-items: center; gap: 4px; border-radius: 9px; }

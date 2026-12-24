@@ -1,6 +1,7 @@
 """시험용 가짜 PC: pc_agent/agent.py의 진짜 요청 처리(주소·서명·작업 번호 확인)에 가짜 AI를 붙임.
-AI를 켜거나 이 PC의 전원을 건드리지 않음 (전원 명령은 powers에 적기만 함)"""
+AI를 켜거나 이 PC의 전원을 건드리지 않음 (전원 명령은 powers에, 외출 모드가 바꾸는 절전 시간은 SLEEP에 적기만 함)"""
 import base64
+import contextlib
 import json
 import os
 import struct
@@ -17,6 +18,21 @@ sys.path.insert(0, os.path.join(ROOT, 'pc_agent'))
 import agent  # noqa: E402
 
 KEY = 'k' * 43
+# Windows의 절전 시간: 불러오는 순간부터 가짜로 바꿔, 어느 시험도 이 PC의 진짜 값을 바꾸지 못하게 함
+SLEEP = {'scheme': '381b4222-f694-41f0-9685-ff5bb260df2e', 'seconds': 3600, 'writes': [], 'broken': False}
+RealEngines = agent.Engines
+
+
+def write_sleep(scheme, seconds):
+    if SLEEP['broken']:
+        raise OSError('fake')
+    assert scheme == SLEEP['scheme'] and type(seconds) is int
+    SLEEP['seconds'] = seconds
+    SLEEP['writes'].append(seconds)
+
+
+agent.read_sleep, agent.write_sleep = (lambda: (SLEEP['scheme'], SLEEP['seconds'])), write_sleep
+agent.AWAY_FILE = os.path.join(tempfile.mkdtemp(), 'away.json')
 # 8×8 회색 JPEG·PNG (진짜 그림 파일)
 JPG = base64.b64decode('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAIAAgBAREA'
                        '/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RF'
@@ -75,7 +91,7 @@ class FakeEngines:
 
     def status(self):
         up = self.state == 'on'
-        return {'state': self.state, 'engines': dict.fromkeys(('ollama', 'comfyui', 'webui'), up), 'off_in': 1700 if up else None}
+        return {'state': self.state, 'engines': dict.fromkeys(('ollama', 'comfyui', 'webui'), up), 'off_in': self.idle_minutes * 60 - 100 if up else None}
 
     def start(self):
         self.state = 'on'
@@ -96,7 +112,7 @@ class FakePC:
         self.port, self.server, self.specs, self.powers = port, None, [], []
         self.hold = threading.Event()
         self.hold.set()
-        self.user_active, self.walk_error = False, ''
+        self.user_active, self.walk_error, self.held = False, '', False
         agent.WORK = os.path.join(tempfile.mkdtemp(), 'work')
         agent.Engines = FakeEngines
         agent.chat, agent.make, agent.make_sound, agent.make_model = self._chat, self._make, self._make_sound, self._make_model
@@ -104,7 +120,7 @@ class FakePC:
         agent.plan_parts, agent.make_split = self._plan_parts, self._make_split
         agent.gpu_memory = lambda: {'used': 1400, 'total': 16303}
         agent.someone_active = lambda: self.user_active
-        agent.keep_awake = lambda on: None
+        agent.keep_awake = lambda on: setattr(self, 'held', on)
         self.boot()
 
     def boot(self):
@@ -112,6 +128,17 @@ class FakePC:
         self.agent = agent.Agent({'key': KEY, 'allow': ['127.0.0.1'], 'port': self.port})
         self.agent.power = lambda mode: self.powers.append(mode)
         agent.Handler.agent = self.agent
+
+    @contextlib.contextmanager
+    def old(self):
+        """외출 모드를 모르는 버전 9의 관리 프로그램인 동안"""
+        status, route = agent.Agent.status, agent.Handler.route
+        agent.Agent.status = lambda a: {**{k: v for k, v in status(a).items() if k != 'away'}, 'version': 9}
+        agent.Handler.route = lambda h, a, method, parts, data: h.reply(404, {'error': 'not found'}) if parts == ['away'] else route(h, a, method, parts, data)
+        try:
+            yield
+        finally:
+            agent.Agent.status, agent.Handler.route = status, route
 
     def on(self):
         if not self.server:

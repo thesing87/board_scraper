@@ -6,7 +6,8 @@ import common
 import base64, json, socket, tempfile, time, urllib.error, urllib.request
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 import accounts, localai, storage
-from fake_pc import FakePC, KEY, JPG, PNG, agent
+import fake_pc
+from fake_pc import FakePC, KEY, JPG, PNG, SLEEP, agent
 
 storage.init_db()
 common.owner_login()
@@ -465,6 +466,129 @@ localai.send_wake = wake_after(1)
 localai.power_on(with_ai=True)
 until(lambda: localai.status()['pc'] == 'on' and localai.status()['ai']['state'] == 'on', 15)
 
+# ---- 외출 모드: 켜면 Windows의 절전 시간을 고른 분으로 바꾸고(예전 값은 적어 둠), 끄면 예전 값으로. 여기까지는 아무도 건드리지 않았음
+assert SLEEP['writes'] == [] and localai.AWAY_MINUTES == agent.AWAY_MINUTES
+assert localai.status()['away'] == {'on': False, 'minutes': 5, 'problem': ''} and pc.agent.engines.idle_minutes == 30
+localai.AWAY_EVERY = .05
+pc.agent.awake_until, pc.held = 0, False
+start = time.time()
+localai.set_away(True)
+assert SLEEP['seconds'] == 300 and json.load(open(agent.AWAY_FILE))['before']['seconds'] == 3600 and localai.config()['away'] == {'on': True, 'minutes': 5, 'sent': True}
+until(lambda: pc.held, 2)                                              # 10초마다 도는 차례를 기다리지 않고 바로 붙잡음
+assert start + 299 < pc.agent.awake_until < time.time() + 301
+s = localai.status()
+assert s['away'] == {'on': True, 'minutes': 5, 'problem': ''} and s['idle_minutes'] == 5 and s['ai']['off_in'] <= 300, s
+localai.set_away(True, 10)
+assert SLEEP['seconds'] == 600 and json.load(open(agent.AWAY_FILE))['before']['seconds'] == 3600
+for bad in ((True, 4), (True, True), (True, '5'), (1, 5), (None, 5), (True, 0)):
+    refused(lambda: localai.set_away(*bad), '시간을 다시')
+    try:
+        pc.agent.set_away(*bad)
+    except agent.Refused:
+        continue
+    raise AssertionError(bad)
+assert localai.away()['minutes'] == 10 and SLEEP['seconds'] == 600
+# 고른 분만큼 안 쓰면 AI도 끔. 외출 모드가 아니면 30분
+engines = pc.agent.engines
+engines.state, engines.on, engines.last_used = 'on', True, time.time() - 9 * 60
+pc.agent.nudge.set(); time.sleep(.3)
+assert engines.state == 'on'
+engines.last_used = time.time() - 11 * 60
+pc.agent.nudge.set()
+until(lambda: engines.state == 'off', 2)
+engines.on = False
+# 관리 프로그램만 다시 시작해도 켜진 채고, 그사이 다른 데서 바꾼 절전 시간을 다시 맞춤. 되돌릴 값은 그대로
+SLEEP['seconds'] = 1234
+pc.boot()
+assert SLEEP['seconds'] == 600 and pc.agent.engines.idle_minutes == 10 and localai.status()['away']['on']
+# 켜져 있는 PC에 맡겨도 그사이 잠들지 않게 붙잡음. 하필 맡기는 때에 잠들었으면 한 번 더 깨워서 보냄
+pc.agent.awake_until = 0
+done(localai.ask(ME, 'chat', '깨어 있지?'))
+assert pc.agent.awake_until > time.time() + 590
+real_call, dropped = localai.call, []
+
+
+def drop_once(method, path, *a, **k):
+    if path == '/jobs' and not dropped:
+        dropped.append(1)
+        raise localai.PCDown('잠듦')
+    return real_call(method, path, *a, **k)
+
+
+localai.call = drop_once
+count = len(pc.specs)
+assert done(localai.ask(ME, 'chat', '다시 보내'))['text'] == '받은 말: 다시 보내' and dropped and len(pc.specs) == count + 1
+localai.call = real_call
+localai.set_away(False)
+assert SLEEP['seconds'] == 3600 and not localai.status()['away']['on'] and pc.agent.engines.idle_minutes == 30 and json.load(open(agent.AWAY_FILE))['on'] is False
+pc.agent.awake_until = 0
+done(localai.ask(ME, 'chat', '안녕'))
+assert pc.agent.awake_until == 0                                       # 꺼 두면 예전 그대로
+# PC가 절전 시간을 못 바꾸면 되돌리고 알림
+SLEEP['broken'] = True
+refused(lambda: localai.set_away(True), '절전 시간을 바꾸지 못했어요')
+SLEEP['broken'] = False
+assert not localai.away()['on'] and not pc.agent.away.on and json.load(open(agent.AWAY_FILE))['on'] is False and SLEEP['seconds'] == 3600
+# 자는 동안: 저장만 해 두고 '절전'으로 보이다가, 맡기면 깨어나서 고른 대로 됨
+pc.off()
+localai.set_away(True, 3)
+s = localai.status()
+assert (s['pc'], s['power'], s['away']) == ('off', 'sleep', {'on': True, 'minutes': 3, 'problem': ''}) and SLEEP['seconds'] == 3600, s
+signals.clear()
+localai.send_wake = wake_after(1)
+assert done(localai.ask(ME, 'chat', '일어나'), seconds=20)['text'] == '받은 말: 일어나'
+until(lambda: SLEEP['seconds'] == 180)
+assert pc.agent.away.on and time.time() + 60 < pc.agent.awake_until < time.time() + 181
+# 자는 동안 끄면, 화면을 열지 않아도 PC가 깨어난 뒤 곧 되돌림
+pc.off()
+localai.set_away(False)
+pc.on()
+until(lambda: SLEEP['seconds'] == 3600 and localai.away()['sent'], 10)
+# 종료를 시킨 PC는 외출 모드여도 '종료'
+localai.set_away(True)
+localai.power_off('shutdown')
+pc.off()
+localai._state['leaving_until'] = 0
+assert localai.status()['power'] == 'shutdown'
+pc.on()
+assert localai.status()['power'] == ''
+localai.set_away(False)
+# 외출 모드를 모르는 예전 관리 프로그램: 켜면 까닭을 알리고 꺼진 채로, 다른 일은 그대로 됨
+with pc.old():
+    refused(lambda: localai.set_away(True), '예전 것이라 외출 모드를 쓸 수 없어요')
+    s = localai.status()
+    assert s['away'] == {'on': False, 'minutes': 3, 'problem': ''} and s['pc'] == 'on' and s['version'] == 9, s      # 고른 시간은 꺼도 남음
+    localai.set_away(False)
+    assert done(localai.ask(ME, 'chat', '예전에도'))['text'] == '받은 말: 예전에도'
+    localai.ai_off()
+    until(lambda: localai.status()['ai']['state'] == 'off')
+    localai.power_on(with_ai=True)
+    until(lambda: localai.status()['ai']['state'] == 'on')
+    pc.off()
+    localai.set_away(True, 10)                                         # 자는 동안에는 알 수 없음: 깨어나면 까닭이 보임
+    pc.on()
+    assert '예전 것이라 외출 모드를' in localai.status()['away']['problem']
+time.sleep(.1)
+assert localai.status()['away'] == {'on': True, 'minutes': 10, 'problem': ''} and SLEEP['seconds'] == 600      # 새로 깔면 바라던 대로
+# 다시 짝지어도 남음
+localai.pair({'host': '127.0.0.1', 'port': PORT, 'mac': 'AA-BB-CC-00-11-22', 'key': KEY})
+assert localai.away() == {'on': True, 'minutes': 10, 'sent': True}
+localai.set_away(False)
+
+# ---- 쓰는 중인지: 대화 모델이 올라가 있기만 한 것은 아님 (답을 마쳐 내릴 시각이 밀렸거나, 그래픽 카드가 바쁘거나, ComfyUI가 일할 때)
+seen = {'models': [{'name': 'm', 'expires_at': 't1'}], 'queue_running': [], 'busy': False}
+kept = agent.port_open, agent.call, agent.gpu_busy
+agent.port_open, agent.call, agent.gpu_busy = (lambda port: True), (lambda url, **k: seen), (lambda: seen['busy'])
+real = fake_pc.RealEngines()
+assert real.idle_minutes == 30 and [real.in_use(), real.in_use()] == [True, False]
+seen['busy'] = True
+assert real.in_use()
+seen.update(busy=False, models=[{'name': 'm', 'expires_at': 't2'}])
+assert [real.in_use(), real.in_use()] == [True, False]
+seen.update(models=[], queue_running=[1])
+assert real.in_use()
+agent.port_open, agent.call, agent.gpu_busy = kept
+
 # ---- 켜지지 않으면 이유를 알려 줌
 pc.off()
 localai.send_wake, localai.WAKE_SECONDS = (lambda: None), 1
@@ -496,12 +620,21 @@ assert ('127.0.0.255', 9) in [t for _, t in sent]
 # ---- 공유기가 다른 주소를 주면 MAC으로 새 주소를 찾아 저장
 import io
 arp = 'IP address HW type Flags HW address Mask Device\n127.0.0.7 0x1 0x2 aa:bb:cc:00:11:22 * eth0\n127.0.0.8 0x1 0x2 aa:bb:cc:00:11:23 * eth0\n'
-localai.open = lambda path, *a, **k: io.StringIO(arp) if path == '/proc/net/arp' else open(path, *a, **k)
+
+
+def look(path, *a, **k):
+    if path != '/proc/net/arp':
+        return open(path, *a, **k)
+    localai._change_config(away={'on': True, 'minutes': 10, 'sent': True})      # 찾는 사이에 바꾼 외출 모드를 옛 설정으로 덮지 않아야 함
+    return io.StringIO(arp)
+
+
+localai.open = look
 localai._find_pc()
 del localai.open
 localai.socket = real_socket
 until(lambda: localai.config()['host'] == '127.0.0.7')
-assert localai.config()['key'] == KEY
+assert localai.config()['key'] == KEY and localai.away() == {'on': True, 'minutes': 10, 'sent': True}
 
 # ---- 지우면 만든 파일도 없어짐
 folder = localai._folder(drew['message_id'])
@@ -509,4 +642,4 @@ assert os.path.isdir(folder)
 localai.delete_thread(ME, first['thread_id'])
 assert not os.path.exists(folder)
 refused(lambda: localai.thread(ME, first['thread_id']), '없는 대화')
-print('로컬 AI: 서명·켜기·대화·그림·소리·3D·취소·이어 보기·전원 모두 통과')
+print('로컬 AI: 서명·켜기·대화·그림·소리·3D·취소·이어 보기·전원·외출 모드 모두 통과')

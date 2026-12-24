@@ -3165,7 +3165,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         return viewer
 
     def _handle_ai(self):
-        """{action: status | power_on {ai} | ai_off | power_off {mode} | threads | thread {id} | locate {id} | delete {id}
+        """{action: status | power_on {ai} | ai_off | power_off {mode} | away {on, minutes} | threads | thread {id} | locate {id} | delete {id}
         | send {mode, text, thread_id, pictures, docs, shape, lyrics, seconds, detail, upright, repaint, what, from, pick, view} | cancel {id} | links | unlink {id}}"""
         viewer = self._ai_user()
         if not viewer:
@@ -3186,6 +3186,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 localai.ai_off()
             elif action == 'power_off':
                 localai.power_off(b.get('mode'))
+                out['status'] = localai.status()
+            elif action == 'away':
+                localai.set_away(b.get('on'), b.get('minutes'))
                 out['status'] = localai.status()
             elif action == 'threads':
                 out['threads'] = localai.threads(me)

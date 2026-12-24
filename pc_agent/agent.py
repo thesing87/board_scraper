@@ -2,6 +2,7 @@
 
 - AI(Ollama·ComfyUI·Open WebUI)를 켜고 끔. 평소에는 모두 꺼져 있고, 켠 뒤 IDLE_MINUTES 동안 아무도 쓰지 않으면 저절로 끔
 - PC 절전·종료 (켜기는 NAS가 랜으로 신호를 보냄)
+- 외출 모드 (Away): 켜 두면 Windows의 절전 시간을 고른 분으로 줄여, PC와 AI를 안 쓰면 Windows가 PC를 재움. AI를 맡기면 NAS가 깨움
 - 대화·그림·영상·소리·3D·도트 작업을 하나씩 차례로 (그래픽 카드가 하나라). 필요하면 AI를 먼저 켬
 - 3D는 Blender가 깔려 있으면 바로 세우고 면을 줄여 .blend까지 만듦 (tidy.py). 없거나 실패하면 만든 모델 그대로 보냄
 - 3D 색 다시 칠하기: 다듬은 모델의 색을 원본 그림을 보고 UltraTex로 새로 칠해 갈아 끼움 (paint_model). 하지 못하면 원래 색 그대로
@@ -37,17 +38,19 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 
-VERSION = 9                   # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7, 3D 색 다시 칠하기 8)
+VERSION = 10                  # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7, 3D 색 다시 칠하기 8, 외출 모드 10)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\LocalAI
 SCRIPTS = os.path.join(ROOT, 'scripts')
 WORKFLOWS = os.path.join(ROOT, 'workflows')
 WORK = os.path.join(HERE, 'work')                 # 만든 파일을 NAS가 가져갈 때까지 두는 곳
 STATE_FILE = os.path.join(HERE, 'state.json')
+AWAY_FILE = os.path.join(HERE, 'away.json')       # 외출 모드와 켜기 전의 절전 시간 (uninstall.ps1도 읽음)
 TIDY = os.path.join(HERE, 'tidy.py')              # Blender 안에서 도는 것 (install.ps1이 agent.py와 함께 복사)
 ASSEMBLE = os.path.join(HERE, 'assemble.py')      # 이것도 Blender 안에서: 나눠 만든 부품 조립
 SKELETON = os.path.join(HERE, 'skeleton.py')      # SkinTokens의 파이썬에서 도는 것: 뼈대 만들기
@@ -63,6 +66,7 @@ CONTEXT = 16384
 CONTEXT_DOCS = 65536          # 문서를 붙인 대화 (그래픽 메모리를 0.9GB쯤 더 씀. 보내는 양은 app/localai.py의 DOC_TOKENS가 맞춤)
 IDLE_MINUTES = 30
 AWAKE_MINUTES = 30            # 원격으로 깨운 뒤 Windows가 곧바로 다시 잠들지 않게 붙잡아 두는 시간
+AWAY_MINUTES = (3, 5, 10, 30)  # 외출 모드에서 고를 수 있는 시간. 켜 둔 동안에는 위의 두 시간 대신 이것을 씀 (app/localai.py와 같게)
 START_TIMEOUT = 240
 MAKE_TIMEOUT = 30 * 60
 MAX_BODY = 40 * 1024 * 1024
@@ -167,6 +171,7 @@ kernel32.OpenProcess.argtypes = (wt.DWORD, wt.BOOL, wt.DWORD)
 kernel32.CloseHandle.argtypes = (wt.HANDLE,)
 kernel32.QueryFullProcessImageNameW.argtypes = (wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD))
 kernel32.GetTickCount64.restype = ctypes.c_ulonglong
+kernel32.LocalFree.argtypes = (ctypes.c_void_p,)
 
 
 def boot_time():
@@ -210,6 +215,36 @@ def kill_tree(pid):
 def keep_awake(on):
     """붙잡는 동안 Windows가 스스로 절전에 들어가지 않음 (화면은 꺼져도 됨). 부른 스레드가 살아 있는 동안만 유지됨"""
     kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
+
+
+SLEEP_GROUP, SLEEP_AFTER = (uuid.UUID(g).bytes_le for g in ('238c9fa8-0aad-41ed-83f4-97be242c8f20', '29f6c1db-86da-48c5-9fdb-f2b67b1f44da'))
+
+
+def _power(name, *args):
+    code = getattr(ctypes.WinDLL('powrprof'), name)(None, *args)
+    if code:
+        raise OSError(f'{name}: {code}')
+
+
+def _active_scheme():
+    found = ctypes.c_void_p()
+    _power('PowerGetActiveScheme', ctypes.byref(found))
+    try:
+        return ctypes.string_at(found, 16)
+    finally:
+        kernel32.LocalFree(found)
+
+
+def read_sleep():
+    """(지금 쓰는 전원 구성표, 몇 초 안 쓰면 절전하는지). 전원에 꽂혀 있을 때의 값이고 0이면 절전하지 않음"""
+    scheme, seconds = _active_scheme(), wt.DWORD()
+    _power('PowerReadACValueIndex', scheme, SLEEP_GROUP, SLEEP_AFTER, ctypes.byref(seconds))
+    return str(uuid.UUID(bytes_le=scheme)), seconds.value
+
+
+def write_sleep(scheme, seconds):
+    _power('PowerWriteACValueIndex', uuid.UUID(scheme).bytes_le, SLEEP_GROUP, SLEEP_AFTER, wt.DWORD(seconds))
+    _power('PowerSetActiveScheme', _active_scheme())       # 쓰던 구성표를 다시 골라야 바뀐 값이 바로 쓰임
 
 
 def someone_active():
@@ -261,18 +296,28 @@ def allow_shutdown():
         kernel32.CloseHandle(token)
 
 
-_gpu = {'at': 0, 'used': None, 'total': None}
+_gpu = {'at': 0, 'used': None, 'total': None, 'load': None}
 
 
-def gpu_memory():
+def read_gpu():
     if time.time() - _gpu['at'] > 5:
         _gpu['at'] = time.time()
         try:
-            out = run('nvidia-smi', '--query-gpu=memory.used,memory.total', '--format=csv,noheader,nounits', timeout=5).stdout
-            _gpu['used'], _gpu['total'] = (int(v) for v in out.strip().splitlines()[0].split(','))
+            out = run('nvidia-smi', '--query-gpu=memory.used,memory.total,utilization.gpu', '--format=csv,noheader,nounits', timeout=5).stdout
+            used, total, load = (v.strip() for v in out.strip().splitlines()[0].split(','))
+            _gpu.update(used=int(used), total=int(total), load=int(load) if load.isdigit() else None)
         except (OSError, ValueError, IndexError, subprocess.SubprocessError):
-            _gpu['used'] = _gpu['total'] = None
-    return {'used': _gpu['used'], 'total': _gpu['total']}
+            _gpu.update(used=None, total=None, load=None)
+    return _gpu
+
+
+def gpu_memory():
+    got = read_gpu()
+    return {'used': got['used'], 'total': got['total']}
+
+
+def gpu_busy():
+    return (read_gpu()['load'] or 0) >= 50
 
 
 # ==========================================
@@ -290,6 +335,8 @@ class Engines:
         self.stopping = False
         self.on = self._load()        # 이 프로그램이 켜 둔 상태인지 (저절로 끄기는 이때만)
         self.last_used = time.time()
+        self.idle_minutes = IDLE_MINUTES      # 이만큼 안 쓰면 끔 (외출 모드면 Agent가 고른 분으로 바꿈)
+        self.models = {}             # 지난번에 본 대화 모델과 내릴 시각 (in_use)
         self.launched = []           # 켠 프로세스 (아직 포트를 열지 않았어도 끌 수 있게)
 
     def _load(self):
@@ -324,7 +371,7 @@ class Engines:
             state = 'partial' if any(up.values()) else 'off'
         left = None
         if self.on and state == 'on':
-            left = max(0, int(IDLE_MINUTES * 60 - (time.time() - self.last_used)))
+            left = max(0, int(self.idle_minutes * 60 - (time.time() - self.last_used)))
         return {'state': state, 'engines': up, 'off_in': left}
 
     def _launch(self, name):
@@ -416,10 +463,14 @@ class Engines:
             self.stopping = False
 
     def in_use(self):
-        """Open WebUI에서 직접 쓰는 중인지: 대화 모델이 올라가 있거나 ComfyUI가 일하는 중"""
+        """Open WebUI에서 직접 쓰는 중인지: 대화 모델이 답하는 중이거나 지난번에 본 뒤로 답했거나, ComfyUI가 일하는 중.
+        모델은 마지막으로 답한 뒤에도 5분 동안 올라가 있어서 올라가 있는 것만으로는 모름: 답을 마치면 내릴 시각이 밀리고, 답하는 동안에는 그래픽 카드가 바쁨"""
         try:
-            if port_open(11434) and call(OLLAMA + '/api/ps', timeout=3).get('models'):
-                return True
+            if port_open(11434):
+                models = {m.get('name'): m.get('expires_at') for m in call(OLLAMA + '/api/ps', timeout=3).get('models') or []}
+                before, self.models = self.models, models
+                if models and (models != before or gpu_busy()):
+                    return True
             if port_open(8188):
                 q = call(COMFY + '/queue', timeout=3)
                 return bool(q.get('queue_running') or q.get('queue_pending'))
@@ -1445,6 +1496,64 @@ class Jobs:
 
 
 # ==========================================
+# 외출 모드
+# ==========================================
+class Away:
+    """켜 두는 동안 Windows의 절전 시간을 고른 분으로 바꾸고, 끄면 켜기 전의 값으로 되돌림. 재우는 것은 Windows가 함:
+    누가 PC를 쓰는 중인지, 다른 프로그램이 일하느라 깨워 두는 중인지는 Windows가 알고, 여기서 억지로 재우면 하던 일이 끊김"""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.on, self.minutes, self.before = False, 5, None       # before: 켜기 전의 {scheme, seconds}
+        try:
+            with open(AWAY_FILE, encoding='utf-8') as f:
+                saved = json.load(f)
+            before = {'scheme': str(uuid.UUID(saved['before']['scheme'])), 'seconds': int(saved['before']['seconds'])} if saved['on'] is True else None
+            self.on, self.minutes, self.before = saved['on'] is True, int(saved['minutes']), before
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        if self.on:                                        # 꺼져 있던 동안 다른 데서 바꿨을 수 있어 한 번 더 맞춤
+            try:
+                write_sleep(self.before['scheme'], self.minutes * 60)
+            except OSError:
+                log.exception('away: sleep time not set')
+
+    def _save(self, on, minutes, before):
+        with open(AWAY_FILE + '.tmp', 'w', encoding='utf-8') as f:
+            json.dump({'on': on, 'minutes': minutes, 'before': before}, f)
+        os.replace(AWAY_FILE + '.tmp', AWAY_FILE)
+        self.on, self.minutes, self.before = on, minutes, before
+
+    def set(self, on, minutes):
+        if type(on) is not bool or type(minutes) is not int or minutes not in AWAY_MINUTES:
+            raise Refused('잘못된 요청이에요.')
+        with self.lock:
+            old, before = (self.on, self.minutes, self.before), self.before
+            try:
+                if on:
+                    if not self.on:
+                        before = dict(zip(('scheme', 'seconds'), read_sleep()))
+                    self._save(True, minutes, before)      # 먼저 적어 둠: 바꾸다가 멈춰도 되돌릴 값이 남게
+                    write_sleep(before['scheme'], minutes * 60)
+                else:
+                    if self.on:
+                        write_sleep(before['scheme'], before['seconds'])
+                    self._save(False, minutes, None)
+            except OSError:
+                log.exception('away failed')
+                with contextlib.suppress(OSError):
+                    self._save(*old)
+                with contextlib.suppress(OSError):
+                    if before:
+                        write_sleep(before['scheme'], old[1] * 60 if old[0] else before['seconds'])
+                raise Refused('PC의 절전 시간을 바꾸지 못했어요.') from None
+            log.info('away: %s, %s minutes', 'on' if on else 'off', minutes)
+
+    def view(self):
+        return {'on': self.on, 'minutes': self.minutes}
+
+
+# ==========================================
 # 전체: 저절로 끄기, 전원, 요청 받기
 # ==========================================
 class Agent:
@@ -1452,9 +1561,26 @@ class Agent:
         self.key, self.allow, self.port = config['key'], set(config['allow']), int(config['port'])
         self.engines = Engines()
         self.jobs = Jobs(self.engines)
+        self.away = Away()
         self.awake_until = 0
+        self.nudge = threading.Event()       # _tick이 다음 차례를 기다리지 않고 바로 돌게
+        self._follow_away()
         self.nonces, self.nonce_lock = {}, threading.Lock()
         threading.Thread(target=self._tick, daemon=True).start()
+
+    def _follow_away(self):
+        self.engines.idle_minutes = self.away.minutes if self.away.on else IDLE_MINUTES
+
+    def hold(self):
+        """방금 깨웠거나 외출 모드를 켬: 오래 안 쓴 PC여도 곧바로 잠들지 않게 잠시 붙잡음"""
+        self.awake_until = time.time() + (self.away.minutes if self.away.on else AWAKE_MINUTES) * 60
+        self.nudge.set()
+
+    def set_away(self, on, minutes):
+        self.away.set(on, minutes)
+        self._follow_away()
+        if on:
+            self.hold()
 
     def _tick(self):
         while True:
@@ -1463,18 +1589,19 @@ class Agent:
                 if e.on and not e.starting and not e.stopping:
                     if self.jobs.busy() or e.in_use():
                         e.touch()
-                    elif time.time() - e.last_used > IDLE_MINUTES * 60:
-                        log.info('idle for %s minutes', IDLE_MINUTES)
+                    elif time.time() - e.last_used > e.idle_minutes * 60:
+                        log.info('idle for %s minutes', e.idle_minutes)
                         e.stop()
                 self.jobs.tidy()
                 keep_awake(e.on or self.jobs.busy() or time.time() < self.awake_until)
             except Exception:
                 log.exception('tick failed')
-            time.sleep(10)
+            self.nudge.wait(10)
+            self.nudge.clear()
 
     def status(self):
         return {'version': VERSION, 'ai': self.engines.status(), 'gpu': gpu_memory(), 'user_active': someone_active(),
-                'busy': self.jobs.busy(), 'idle_minutes': IDLE_MINUTES, 'up_seconds': int(time.time() - boot_time())}
+                'busy': self.jobs.busy(), 'idle_minutes': self.engines.idle_minutes, 'away': self.away.view(), 'up_seconds': int(time.time() - boot_time())}
 
     def power(self, mode):
         if mode not in ('sleep', 'shutdown'):
@@ -1558,8 +1685,11 @@ class Handler(BaseHTTPRequestHandler):
         if what == ('GET', 'status'):
             return self.reply(200, a.status())
         if what == ('POST', 'awake'):
-            a.awake_until = time.time() + AWAKE_MINUTES * 60
+            a.hold()
             return self.reply(200, {})
+        if what == ('POST', 'away'):
+            a.set_away(data.get('on'), data.get('minutes'))
+            return self.reply(200, a.away.view())
         if what == ('POST', 'ai', 'start'):
             a.engines.start()
             return self.reply(200, a.engines.status())

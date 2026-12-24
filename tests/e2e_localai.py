@@ -12,7 +12,7 @@ BASE = f'http://127.0.0.1:{port}'
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', DDNS_URL='')
 import localai, storage, web_server
 import fake_pc
-from fake_pc import FakePC, KEY
+from fake_pc import FakePC, KEY, SLEEP
 from selenium.webdriver import ActionChains, Chrome
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.keys import Keys
@@ -93,6 +93,28 @@ try:
     until("document.getElementById('ai-sub').textContent.startsWith('PC 켜짐 · AI 켜짐')", 15)
     js("document.getElementById('card-ai').scrollIntoView({block: 'center'})"); time.sleep(.3)
     shot('card')
+    # 외출 모드 줄: 켜면 시간 목록이 나오고 글이 바뀜. 다시 확인하는 동안 목록과 고른 자리가 그대로 남음
+    away = lambda: js("const b=document.getElementById('ai-away'); return [b.querySelector('small').textContent, b.querySelector('[role=switch]').getAttribute('aria-checked'), b.querySelector('select')?.value ?? null]")
+    assert away() == ['안 쓰면 PC를 재우고, AI를 맡기면 깨워요', 'false', None]
+    js("const b=document.querySelector('#ai-away [role=switch]'); b.focus(); b.click()")
+    until("document.querySelector('#ai-away select')")
+    assert away() == ['PC와 AI를 안 쓰면 5분 뒤에 재워요', 'true', '5'] and SLEEP['seconds'] == 300
+    assert js("return [document.activeElement.getAttribute('role'), document.getElementById('ai-sub').textContent]") == ['switch', 'PC 켜짐 · AI 켜짐']
+    js("window.kept = document.querySelector('#ai-away select'); kept.focus(); return loadAi()"); time.sleep(.5)
+    assert js("return kept.isConnected && document.activeElement === kept")
+    js("kept.value = '10'; kept.dispatchEvent(new Event('change', { bubbles: true }))")
+    until("document.querySelector('#ai-away small').textContent.includes('10분')")
+    assert SLEEP['seconds'] == 600 and away()[2] == '10'
+    js("document.activeElement.blur()"); shot('card-away')
+    js("document.querySelector('#ai-away [role=switch]').click()")
+    until("document.querySelector('#ai-away [role=switch]').getAttribute('aria-checked') === 'false'")
+    assert SLEEP['seconds'] == 3600
+    with pc.old():                                                      # 예전 관리 프로그램: 까닭을 알리고 꺼진 채로
+        js("document.querySelector('#ai-away [role=switch]').click()")
+        assert '예전 것이라 외출 모드를' in until("document.getElementById('ai-err').textContent")
+        assert away()[1] == 'false' and SLEEP['seconds'] == 3600
+        assert js("return document.querySelectorAll('#ai-body [data-ai-act]').length") == 3
+        shot('card-away-old')
     # 절전: 쓰는 사람이 있으면 알려 주고, 취소하면 그대로
     pc.user_active = True
     d.refresh()
@@ -107,6 +129,57 @@ try:
     until("document.getElementById('ai-summary').textContent.includes('AI 켜짐')")
     assert js("return document.querySelector('.site-nav [aria-current=page]').dataset.nav") == 'ai'
     shot('empty')
+    # 외출 모드: 같은 줄이 여기에도. 자는 동안에는 '절전'이고 그때도 바꿀 수 있음. 좁은 화면과 어두운 화면에서도 넘치지 않음
+    neat = "const b=document.getElementById('ai-away'), p=b.parentElement.getBoundingClientRect(); return document.documentElement.scrollWidth <= innerWidth && [...b.children].every(c => { const r=c.getBoundingClientRect(); return r.left >= p.left && r.right <= p.right && c.scrollWidth <= c.clientWidth + 1; }) && b.querySelector('small').offsetHeight < 40"
+    panel = lambda name: d.find_element('css selector', '.ai-panel').screenshot(os.path.join(SHOTS, name + '.png'))
+    panel('away-off')
+    js("document.querySelector('#ai-away [role=switch]').click()")
+    until("document.querySelector('#ai-away select')")
+    assert away() == ['PC와 AI를 안 쓰면 10분 뒤에 재워요', 'true', '10']
+    js("const s=document.querySelector('#ai-away select'); s.value='5'; s.dispatchEvent(new Event('change', { bubbles: true }))")
+    until("document.querySelector('#ai-away small').textContent.includes('5분')")
+    js("window.kept = document.querySelector('#ai-away select'); return loadStatus()"); time.sleep(.5)
+    assert js("return kept.isConnected") and SLEEP['seconds'] == 300
+    panel('away-on')
+    pc.off()
+    js("return loadStatus()")
+    until("document.getElementById('ai-summary').textContent === 'PC 절전'")
+    assert away() == ['자는 중이에요. AI를 맡기면 저절로 깨어나요', 'true', '5']
+    panel('away-asleep')
+    for wide in (360, 390):
+        d.set_window_size(wide, 780); time.sleep(.3)
+        assert js(neat), wide
+    d.set_window_size(360, 780); d.execute_cdp_cmd('Emulation.setDeviceMetricsOverride', {'width': 360, 'height': 780, 'deviceScaleFactor': 2, 'mobile': True}); time.sleep(.3)
+    assert js(neat) and js("return innerWidth") == 360
+    shot('phone-away')
+    js("localStorage.setItem('theme', 'dark')"); d.refresh()
+    until("document.querySelector('#ai-away select')")
+    pc.on(); js("return loadStatus()")
+    until("document.getElementById('ai-summary').textContent.includes('PC 켜짐')")
+    assert js(neat) and js("return document.documentElement.classList.contains('theme-dark')")
+    shot('phone-away-dark')
+    d.get(BASE + '/')
+    until("document.querySelector('#ai-away select')")
+    js("document.getElementById('card-ai').scrollIntoView({block: 'center'})"); time.sleep(.4)
+    assert js("const b=document.getElementById('ai-away'), p=document.getElementById('card-ai').getBoundingClientRect(); return document.documentElement.scrollWidth <= innerWidth && [...b.children].every(c => c.getBoundingClientRect().right <= p.right - 10)")
+    shot('phone-card-away-dark')
+    js("localStorage.setItem('theme', 'light')")
+    d.execute_cdp_cmd('Emulation.clearDeviceMetricsOverride', {}); d.set_window_size(1280, 900)
+    d.get(BASE + '/ai/')
+    until("document.querySelector('#ai-away select')")
+    with pc.old():
+        js("return loadStatus()")
+        until("document.querySelector('#ai-away small').textContent.includes('예전 것이라')")
+        panel('away-old')
+        js("document.querySelector('#ai-away [role=switch]').click()")
+        until("document.querySelector('#ai-away [role=switch]').getAttribute('aria-checked') === 'false'")
+        js("document.querySelector('#ai-away [role=switch]').click()")
+        assert '예전 것이라 외출 모드를' in until("document.getElementById('error').textContent")
+        assert away()[1] == 'false'
+    localai.set_away(False)
+    js("return loadStatus()")
+    until("document.querySelector('#ai-away [role=switch]').getAttribute('aria-checked') === 'false' && document.getElementById('ai-summary').textContent.includes('AI 켜짐')")
+    assert SLEEP['seconds'] == 3600
     say('안녕 <b>하세요</b>')
     until("document.querySelector('.msg.is-assistant .msg-text')?.textContent === '받은 말: 안녕 <b>하세요</b>'")
     assert not js("return !!document.querySelector('.msg.is-user b')")      # 태그는 글자로
@@ -376,7 +449,7 @@ try:
         assert js(look).startswith('walk-front-right.png' if i == 2 else 'walk-right.png')
         if i < 2:
             js("document.getElementById('dots-close').click()")
-            until("!document.getElementById('dots').open")
+            until("!document.getElementById('dots').open && !document.querySelector('#dots-stage *')")      # 닫힘 처리가 끝난 뒤에 다음 것을 염
     js("document.getElementById('dots-close').click()")
     until("!document.getElementById('dots').open")
     js("scrollTo(0, 1e6)"); time.sleep(.3); shot('dots-walk-talk')
@@ -581,8 +654,9 @@ try:
     d.execute_cdp_cmd('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-color-scheme', 'value': 'dark'}]})
     js("localStorage.setItem('theme', 'dark')"); d.refresh(); time.sleep(1); shot('dark')
     errors = [e['message'] for e in d.get_log('browser') if e['level'] == 'SEVERE' and '403' not in e['message'] and 'favicon' not in e['message']
+              and '/api/ai - Failed to load resource: the server responded with a status of 400' not in e['message']      # 예전 관리 프로그램의 외출 모드
               and '/api/ai/upload - Failed to load resource: the server responded with a status of 400' not in e['message']]      # 일부러 붙인 zip
     assert not errors, errors
-    print('로컬 AI 화면: 카드·전원·대화·그림·영상·소리·3D·도트·지난 대화·Claude 허락 모두 통과')
+    print('로컬 AI 화면: 카드·전원·외출 모드·대화·그림·영상·소리·3D·도트·지난 대화·Claude 허락 모두 통과')
 finally:
     d.quit()

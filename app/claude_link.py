@@ -338,7 +338,7 @@ INSTRUCTIONS = (
     "These tools run on the user's own home PC. The PC and its AI are normally off to save power. chat, generate_image, edit_image, "
     "generate_video, generate_music, generate_sound_effect and generate_3d_model switch on whatever they need by themselves, so do not call turn_on_pc or start_ai first. Waking the PC can take up to "
     "3 minutes. Each call returns within about 45 seconds: when the result says the job is still running, call get_result with its job_id "
-    "until it is done. The AI switches itself off after 30 idle minutes. Every result is also kept on the user's dashboard; give them the link.")
+    "until it is done. The AI switches itself off after 30 idle minutes (sooner in away mode, and the PC then goes to sleep too). Every result is also kept on the user's dashboard; give them the link.")
 
 
 def _tool(name, title, description, read=False, destructive=False, required=(), **props):
@@ -472,12 +472,15 @@ def _status_text():
     if not s['paired']:
         return 'The PC has not been paired with the dashboard yet.'
     pc = {'on': 'on', 'off': {'sleep': 'asleep', 'shutdown': 'shut down'}.get(s['power'], 'off'), 'waking': 'waking up', 'leaving': 'turning off'}[s['pc']]
+    away = s['away']
+    mode = '' if not away['on'] else f"Away mode: on, but not working yet ({away['problem']})" if away['problem'] else (
+        f"Away mode: on. The PC goes to sleep after {away['minutes']} min unused and is woken automatically when you give it a job.")
     if s['pc'] != 'on' or s.get('problem'):
-        return f"PC: {pc}" + (f" ({s['problem']})" if s.get('problem') else '')
+        return f"PC: {pc}" + (f" ({s['problem']})" if s.get('problem') else '') + (f'\n{mode}' if mode else '')
     gpu = s['gpu']
     left = s['ai'].get('off_in')
     return '\n'.join(filter(None, (
-        'PC: on', f"AI: {s['ai']['state']}" + (f', switches off in {left // 60 + 1} min if unused' if left is not None else ''),
+        'PC: on', f"AI: {s['ai']['state']}" + (f', switches off in {left // 60 + 1} min if unused' if left is not None else ''), mode,
         'A job is running.' if s['busy'] else '', f"GPU memory: {gpu['used'] / 1024:.1f} of {gpu['total'] / 1024:.1f} GB" if gpu['total'] else '',
         'Someone is signed in and using the PC screen right now.' if s['user_active'] else 'Nobody is using the PC screen.')))
 

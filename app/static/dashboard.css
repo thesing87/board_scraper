@@ -54,7 +54,7 @@ a { color: inherit; text-decoration: none; }
 .card-icon.is-games { background: #FDF0E1; color: #B45309; }
 .card-icon.is-system { background: #EEF2F7; color: #334155; }
 .card-icon.is-stocks { background: #FBEAE9; color: #C8463D; }
-/* 로컬 AI: 상태 두 줄과 전원 단추 (ai-power.js) */
+/* 로컬 AI: 상태 두 줄과 전원 단추, 외출 모드 줄 (ai-power.js) */
 .card-icon.is-ai { background: #EEF0FE; color: #4F46E5; }
 html.theme-dark .card-icon.is-ai { background: #23264A; color: #C7CBFF; }
 .ai-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--divider); font-size: 13.5px; }
@@ -67,6 +67,20 @@ html.theme-dark .card-icon.is-ai { background: #23264A; color: #C7CBFF; }
 .ai-act.is-main { background: #4F46E5; border-color: #4F46E5; color: #FFFFFF; }
 .ai-act:disabled { opacity: .55; }
 .ai-err { margin-top: 8px; font-size: 12.5px; color: var(--bad); }
+.ai-err:empty { display: none; }
+/* 모양은 ai.css의 외출 모드 줄과 같게 */
+.ai-away { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--divider); }
+.ai-away:empty { display: none; }
+.ai-away-text { flex: 1 1 auto; min-width: 0; font-size: 13.5px; font-weight: 700; line-height: 1.4; }
+.ai-away-text small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; word-break: keep-all; }
+.ai-away select { flex: 0 0 auto; height: 36px; padding: 0 5px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.ai-switch { flex: 0 0 auto; position: relative; width: 44px; height: 40px; padding: 0; border: 0; border-radius: 12px; background: none; cursor: pointer; }
+.ai-switch::before { content: ''; position: absolute; left: 0; top: 7px; width: 44px; height: 26px; border-radius: 999px; background: var(--border-strong); transition: background .15s; }
+.ai-switch::after { content: ''; position: absolute; left: 3px; top: 10px; width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
+.ai-switch[aria-checked="true"]::before { background: #4F46E5; }
+html.theme-dark .ai-switch[aria-checked="true"]::before { background: #6366F1; }
+.ai-switch[aria-checked="true"]::after { left: 21px; }
+.ai-away :disabled { opacity: .55; cursor: default; }
 .card-icon.is-memes { background: #FFE4E8; color: #E11D48; }
 /* 오늘의 밈 카드: 말 · ×배율 · 횟수, 그 밑에 뜻 한 줄 */
 .meme-rows { display: flex; flex-direction: column; }

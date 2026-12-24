@@ -255,6 +255,22 @@ localai._state['leaving_until'] = 0
 assert use('get_status')['content'][0]['text'] == 'PC: asleep' and use('stop_ai')['isError']
 localai.send_wake = pc.on
 assert 'PC: on' in use('turn_on_pc')['content'][0]['text']
+# 외출 모드: 켜면 상태에 한 줄, 자는 중에도. 예전 관리 프로그램이면 아직 안 된다고
+localai.set_away(True, 5)
+assert 'Away mode: on. The PC goes to sleep after 5 min' in use('get_status')['content'][0]['text']
+pc.off()
+assert use('get_status')['content'][0]['text'].startswith('PC: asleep\nAway mode: on. ')
+pc.on()
+with pc.old():
+    assert 'Away mode: on, but not working yet' in use('get_status')['content'][0]['text']
+localai.set_away(False)
+assert 'Away' not in use('get_status')['content'][0]['text']
+r, data = http('POST', '/api/ai', {'action': 'away', 'on': True, 'minutes': 10}, cookie=OWNER, **J)
+assert r.status == 200 and json.loads(data)['status']['away'] == {'on': True, 'minutes': 10, 'problem': ''}, data
+for bad in ({'on': True, 'minutes': 7}, {'on': 'yes'}, {}):
+    assert http('POST', '/api/ai', {'action': 'away', **bad}, cookie=OWNER, **J)[0].status == 400
+assert http('POST', '/api/ai', {'action': 'away', 'on': False}, cookie=MEMBER, **J)[0].status == 403
+assert http('POST', '/api/ai', {'action': 'away', 'on': False}, cookie=OWNER, **J)[0].status == 200 and not localai.away()['on']
 
 # ---- 접근: 다른 사이트의 브라우저, 틀린 키, 사이트의 다른 기능
 assert mcp('ping', Origin='https://evil.test')[0] == 403 and mcp('ping', Origin='https://claude.ai')[0] == 200

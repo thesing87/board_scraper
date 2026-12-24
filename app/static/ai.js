@@ -26,7 +26,9 @@ function renderStatus() {
     $('ai-dot').className = 'ai-dot ' + (s.problem ? 'is-bad' : window.aiPower.changing(s) ? 'is-busy' : ai === 'on' ? 'is-on' : '');
     const html = window.aiPower.buttons(s);
     if ($('ai-acts').innerHTML !== html) $('ai-acts').innerHTML = html;
+    drawAway(s);
 }
+const drawAway = window.aiPower.awayBox($('ai-away'), next => { fail(); status = next; renderStatus(); }, fail);
 async function loadStatus() {
     clearTimeout(statusTimer);
     try {

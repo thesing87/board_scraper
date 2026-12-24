@@ -1,9 +1,10 @@
-// 로컬 AI의 상태 글과 전원 단추: 대시보드 카드(dashboard.js)와 로컬 AI 화면(ai.js)이 함께 씀 (/api/ai, localai.py)
+// 로컬 AI의 상태 글과 전원 단추, 외출 모드 줄: 대시보드 카드(dashboard.js)와 로컬 AI 화면(ai.js)이 함께 씀 (/api/ai, localai.py)
 'use strict';
 
 (function () {
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
     const PC = { on: '켜짐', off: '꺼짐', waking: '켜는 중', leaving: '끄는 중' };
+    const AWAY = [3, 5, 10, 30];      // 외출 모드의 분 (localai.py의 AWAY_MINUTES와 같게)
     const AI = { on: '켜짐', off: '꺼짐', starting: '켜는 중', stopping: '끄는 중', partial: '일부만 켜짐' };
 
     async function request(body) {
@@ -32,7 +33,7 @@
             parts.push(`AI ${AI[aiState(s)]}`);
             const left = s.ai && s.ai.off_in;
             if (s.busy) parts.push('일하는 중');
-            else if (left != null) parts.push(`안 쓰면 ${Math.max(1, Math.ceil(left / 60))}분 뒤 꺼짐`);
+            else if (left != null && !(s.away && s.away.on)) parts.push(`안 쓰면 ${Math.max(1, Math.ceil(left / 60))}분 뒤 꺼짐`);
         }
         return parts.join(' · ');
     }
@@ -53,6 +54,48 @@
         return pill('내 PC', pcLabel(s), s.pc) + pill(`AI${gpu}`, AI[ai], ai);
     }
 
+    // 외출 모드 줄
+    function awayRow(s) {
+        if (!s.paired || s.problem || !s.away) return '';
+        const { on, minutes, problem } = s.away;
+        const say = !on ? '안 쓰면 PC를 재우고, AI를 맡기면 깨워요' : problem ? problem
+            : s.pc !== 'off' ? `PC와 AI를 안 쓰면 ${minutes}분 뒤에 재워요`
+            : s.power === 'shutdown' ? '꺼져 있어요. AI를 맡기면 저절로 켜져요' : '자는 중이에요. AI를 맡기면 저절로 깨어나요';
+        return `<span class="ai-away-text">외출 모드<small>${esc(say)}</small></span>`
+            + (on ? `<select data-ai-away="minutes" aria-label="몇 분 안 쓰면 재울까요">${AWAY.map(m => `<option value="${m}"${m === minutes ? ' selected' : ''}>${m}분</option>`).join('')}</select>` : '')
+            + `<button type="button" class="ai-switch" role="switch" aria-checked="${on}" aria-label="외출 모드" data-ai-away="on"></button>`;
+    }
+
+    // box에 외출 모드 줄을 그리고, 바꾸면 보냄. show(바뀐 상태)와 fail(오류)은 부르는 화면이 정함.
+    // 상태를 되풀이해 확인하는 동안 열어 둔 시간 목록이 닫히지 않게 글이 바뀐 때만 다시 그림 (innerHTML과 견주면 브라우저가 고쳐 적은 것과 늘 다름)
+    function awayBox(box, show, fail) {
+        let now = null, drawn = null;
+        const focused = () => box.contains(document.activeElement) ? document.activeElement.dataset.aiAway : '';
+        function draw(s, at = focused(), again = false) {
+            now = s;
+            const html = awayRow(s);
+            if (html === drawn && !again) return;
+            box.innerHTML = drawn = html;
+            const same = at && box.querySelector(`[data-ai-away="${at}"]`);
+            if (same) same.focus();
+        }
+        async function send(on, minutes) {
+            const at = focused();
+            box.querySelectorAll('[data-ai-away]').forEach(el => { el.disabled = true; });
+            try {
+                const next = (await request({ action: 'away', on, minutes })).status;
+                draw(next, at, true);
+                show(next);
+            } catch (e) {
+                draw(now, at, true);
+                fail(e);
+            }
+        }
+        box.addEventListener('click', e => { if (e.target.closest('[data-ai-away="on"]')) send(!now.away.on, now.away.minutes); });
+        box.addEventListener('change', e => { if (e.target.dataset.aiAway === 'minutes') send(true, Number(e.target.value)); });
+        return s => draw(s);
+    }
+
     // 단추를 눌렀을 때. 바뀐 상태를 돌려줌 (취소하면 null)
     async function act(name, s) {
         if (name === 'sleep' || name === 'shutdown') {
@@ -70,5 +113,5 @@
         return got;
     }
 
-    window.aiPower = { request, summary, buttons, pills, act, changing, aiState, esc };
+    window.aiPower = { request, summary, buttons, pills, act, awayBox, changing, aiState, esc };
 })();

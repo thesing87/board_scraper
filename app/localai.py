@@ -2,6 +2,7 @@
 
 - PC에는 관리 프로그램(pc_agent/agent.py)이 떠 있고, 여기서 서명한 요청만 받아요. AI는 평소에 꺼져 있다가 맡길 때 켜져요
 - PC가 꺼져 있으면 랜으로 켜기 신호(WoL)를 보내요 (웹서버 컨테이너가 NAS 네트워크를 직접 써서 집 안 전체로 보낼 수 있음)
+- 외출 모드: 켜 두면 PC와 AI를 안 쓸 때 PC가 스스로 절전하고, 맡기면 위처럼 깨워요. 바라는 값은 여기(localai.json)에 두고 PC의 값이 다르면 다시 보내요
 - 대화에 붙인 문서는 NAS가 글자를 꺼내(localai_docs.py) 함께 보내요. AI가 한 번에 못 읽는 긴 문서는 질문에 맞는 부분을 골라 보내요
 - 맡긴 일은 스레드가 지켜보다가 결과 파일을 NAS(output/localai/)로 가져와요. 그래서 PC를 꺼도 지난 결과가 보여요
 - PC의 주소·MAC·서명 키는 git에 두지 않고 output/localai.json에 (PC에서 pc_agent/install.ps1이 아래 pair로 넣음)
@@ -9,6 +10,7 @@
     docker exec -i fmkorea-web python /app/app/localai.py pair   < {host, port, mac, key} JSON
 """
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
@@ -34,6 +36,9 @@ STATUS_CACHE = 2.0
 CONNECT_TIMEOUT = 1.5
 WAKE_SECONDS = 180            # 완전히 꺼진 PC가 켜져 관리 프로그램이 답할 때까지
 WAKE_EVERY = 5
+AWAY_MINUTES = (3, 5, 10, 30)  # 외출 모드에서 고를 수 있는 시간 (pc_agent/agent.py와 같게)
+AWAY_USUAL = 5
+AWAY_EVERY = 60               # PC에 아직 알리지 못한 외출 모드를 다시 보내 보는 간격
 LOST_SECONDS = 90             # 일하던 PC가 이만큼 답이 없으면 실패로
 MAX_WAITING = 5               # 한 사람이 한꺼번에 맡길 수 있는 일
 MAX_TEXT = 8000
@@ -53,7 +58,7 @@ DETAILS = ('fine', 'fast')    # 3D(model)의 세밀함 (pc_agent/agent.py의 DET
 SOUNDS = {'music': (15, 240), 'sfx': (1, 60)}      # 소리 길이(초)의 범위 (pc_agent/agent.py의 SOUNDS와 같게)
 MAX_SOUND_TEXT, MAX_LYRICS = 1000, 3000
 DOT_KINDS = ('item', 'hero')  # 도트(dots)로 만드는 것: 아이템·캐릭터. 걷기(walk)는 캐릭터만 (pc_agent/agent.py의 DOT_KINDS와 같게)
-NEEDS = {'dots': (5, '도트를 만들'), 'walk': (5, '도트를 만들'), 'parts': (6, '3D 부품을 나눌'), 'again': (7, '걷기를 다시 만들'), 'repaint': (8, '3D 색을 다시 칠할')}      # 할 수 있는 관리 프로그램의 첫 버전 (pc_agent/agent.py의 VERSION)
+NEEDS = {'dots': (5, '도트를 만들'), 'walk': (5, '도트를 만들'), 'parts': (6, '3D 부품을 나눌'), 'again': (7, '걷기를 다시 만들'), 'repaint': (8, '3D 색을 다시 칠할'), 'away': (10, '외출 모드를 쓸')}      # 할 수 있는 관리 프로그램의 첫 버전 (pc_agent/agent.py의 VERSION)
 WALK_AGAIN = {'right': '오른쪽·왼쪽', 'front': '아래쪽', 'back': '위쪽', 'front-right': '아래 대각선', 'back-right': '위 대각선'}      # 걷기를 다시 만드는 단위 (왼쪽은 오른쪽을 뒤집은 것이라 함께, pc_agent/dots.py의 TURN)
 MAX_CHANGE = 300              # 3D 부품을 다시 그릴 때 고칠 말의 길이
 SHAPES = ('square', 'landscape', 'portrait')
@@ -77,7 +82,7 @@ class PCDown(Exception):
 # ==========================================
 _lock = threading.RLock()
 _seen = {'mtime': None, 'config': None}
-_state = {'status': None, 'at': 0.0, 'waking_until': 0.0, 'power': '', 'searched': 0.0}
+_state = {'status': None, 'at': 0.0, 'waking_until': 0.0, 'power': '', 'searched': 0.0, 'away_tried': 0.0, 'away_problem': '', 'away_later': False}
 
 
 def config():
@@ -99,6 +104,13 @@ def _save_config(conf):
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as f:
         json.dump(conf, f)
     os.replace(tmp, CONFIG_FILE)
+    _seen['mtime'] = None
+
+
+def _change_config(**changes):
+    """설정의 일부만 바꿈. 쓰기 직전에 다시 읽어, 그사이 바뀐 다른 값을 옛것으로 덮지 않음"""
+    with _lock:
+        _save_config({**config(), **changes})
 
 
 def pair(conf):
@@ -107,7 +119,8 @@ def pair(conf):
     host, key = str(conf.get('host', '')), str(conf.get('key', ''))
     if len(mac) != 12 or not re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}', host) or len(key) < 32:
         raise LocalAIError('짝짓기 정보가 올바르지 않아요.')
-    _save_config({'host': host, 'port': int(conf.get('port', 8799)), 'mac': mac, 'key': key})
+    kept = {k: v for k, v in (config() or {}).items() if k == 'away'}
+    _save_config({'host': host, 'port': int(conf.get('port', 8799)), 'mac': mac, 'key': key, **kept})
 
 
 def signature(key, method, path, when, nonce, body):
@@ -169,7 +182,7 @@ def _find_pc():
     for row in rows:
         if len(row) >= 4 and row[3].replace(':', '').lower() == conf['mac'] and row[0] != conf['host'] and row[0].startswith(net + '.'):
             log_msg(f"[로컬 AI] PC 주소가 바뀜: {conf['host']} → {row[0]}")
-            _save_config({**conf, 'host': row[0]})
+            _change_config(host=row[0])
 
 
 def send_wake():
@@ -186,8 +199,84 @@ def send_wake():
                     log_msg(f"[로컬 AI] 켜기 신호 실패 {to}: {short_err(e)}", "WARN")
 
 
+# ---- 외출 모드
+def _too_old(what):
+    return f'PC의 관리 프로그램이 예전 것이라 {what} 수 없어요. PC에서 pc_agent의 install.ps1을 다시 실행해 주세요.'
+
+
+def away():
+    """바라는 외출 모드 {on, minutes, sent: PC도 그렇게 바뀌었는지}"""
+    return {'on': False, 'minutes': AWAY_USUAL, 'sent': True, **((config() or {}).get('away') or {})}
+
+
+def set_away(on, minutes=None):
+    """먼저 저장하고 PC에 보냄. PC가 자는 중이면 저장만 하고 깨어나면 보냄. PC가 못 하면 되돌리고 까닭을 알림"""
+    if not config():
+        raise LocalAIError('아직 PC와 연결하지 않았어요.')
+    with _lock:
+        before = away()
+        minutes = before['minutes'] if minutes is None else minutes
+        if type(on) is not bool or type(minutes) is not int or minutes not in AWAY_MINUTES:
+            raise LocalAIError('외출 모드의 시간을 다시 골라 주세요.')
+        want = {'on': on, 'minutes': minutes}
+        _change_config(away={**want, 'sent': False})
+        _state['at'], _state['away_problem'] = 0, ''
+        try:
+            call('POST', '/away', want)
+        except PCDown:
+            _away_later()
+        except (KeyError, LocalAIError) as e:
+            if on or isinstance(e, LocalAIError):
+                _change_config(away=before)
+                raise LocalAIError(_too_old(NEEDS['away'][1]) if isinstance(e, KeyError) else str(e)) from None
+            _change_config(away={**want, 'sent': True})     # 예전 관리 프로그램은 켜진 적이 없음
+        else:
+            _change_config(away={**want, 'sent': True})
+    log_msg(f"[로컬 AI] 외출 모드 {f'{minutes}분' if on else '끔'}")
+
+
+def _check_away(got):
+    """PC(의 상태 got)가 바라는 것과 다르면 다시 보냄: 자는 동안 바꿨거나 관리 프로그램을 새로 깔았을 때. 아직 못 쓰면 까닭을 적어 둠"""
+    with _lock:
+        want, now = away(), got.get('away')
+        if now is None and want['on']:
+            _state['away_problem'] = _too_old(NEEDS['away'][1])
+        elif now is None or now['on'] == want['on'] and (now['minutes'] == want['minutes'] or not want['on']):
+            if not want['sent']:
+                _change_config(away={**want, 'sent': True})
+            _state['away_problem'] = ''
+        elif time.time() - _state['away_tried'] >= AWAY_EVERY:
+            _state['away_tried'], _state['away_problem'] = time.time(), ''
+            try:
+                call('POST', '/away', {'on': want['on'], 'minutes': want['minutes']})
+                _change_config(away={**want, 'sent': True})
+            except (PCDown, KeyError):
+                pass
+            except LocalAIError as e:
+                _state['away_problem'] = str(e)
+
+
+def _away_later():
+    """PC가 자는 동안 바꾼 외출 모드를, 화면을 열어 두지 않아도 PC가 깨어나면 보냄 (끈 줄 모르고 계속 잠들지 않게). PC가 못 한다고 하면 그만둠"""
+    with _lock:
+        if _state['away_later']:
+            return
+        _state['away_later'] = True
+
+    def work():
+        while True:
+            time.sleep(AWAY_EVERY)
+            with contextlib.suppress(Exception):
+                status(True)
+                with _lock:
+                    if away()['sent'] or _state['away_problem']:
+                        _state['away_later'] = False
+                        return
+    threading.Thread(target=work, daemon=True).start()
+
+
 def status(fresh=False):
-    """화면용 상태: {paired, pc: on|off|waking|leaving, power(끈 방법), ai, gpu, user_active, …}"""
+    """화면용 상태: {paired, pc: on|off|waking|leaving, power(끈 방법), away: {on, minutes, problem}, ai, gpu, user_active, …}"""
     if not config():
         return {'paired': False, 'pc': 'off'}
     with _lock:
@@ -199,19 +288,27 @@ def status(fresh=False):
                 else:
                     _state['power'] = ''
                 _state['waking_until'] = 0
+                _check_away(got)
             except (PCDown, KeyError):
                 got = {'pc': 'waking' if time.time() < _state['waking_until'] else 'off'}
             except LocalAIError as e:
                 got = {'pc': 'on', 'problem': str(e)}
             _state['status'], _state['at'] = got, time.time()
-        return {'paired': True, 'power': _state['power'], **_state['status']}
+        want, got = away(), _state['status']
+        shown = {'on': want['on'], 'minutes': want['minutes'], 'problem': _state['away_problem'] if want['on'] and got['pc'] == 'on' else ''}
+        # 외출 모드에서 PC가 안 보이면 스스로 잠든 것 (종료를 시켰을 때만 빼고)
+        power = 'sleep' if got['pc'] == 'off' and want['on'] and _state['power'] != 'shutdown' else _state['power']
+        return {'paired': True, 'power': power, **got, 'away': shown}
 
 
 def wake(note=lambda text: None, stopped=lambda: False):
-    """PC가 답할 때까지 켜기 신호를 보내며 기다림. 이미 켜져 있으면 바로 돌아감"""
+    """PC가 답할 때까지 켜기 신호를 보내며 기다림. 이미 켜져 있으면 바로 돌아감 (외출 모드면 그사이 잠들지 않게 붙잡아 두고)"""
     try:
-        call('GET', '/status', timeout=5)
+        got = call('GET', '/status', timeout=5)
         if time.time() >= _state.get('leaving_until', 0):
+            _check_away(got)
+            if away()['on']:
+                call('POST', '/awake')
             return
         note('PC가 꺼지기를 기다리는 중')
         time.sleep(max(0, _state['leaving_until'] - time.time()))
@@ -231,6 +328,7 @@ def wake(note=lambda text: None, stopped=lambda: False):
         time.sleep(WAKE_EVERY)
         try:
             call('POST', '/awake')            # Windows가 곧바로 다시 잠들지 않게
+            _check_away(call('GET', '/status', timeout=5))
             _state['at'] = _state['waking_until'] = 0
             log_msg('[로컬 AI] PC 켜짐')
             return
@@ -884,15 +982,21 @@ def _watch(message_id, job, spec):
         got = {}
         try:
             if spec is not None:
+                first, what = max(NEEDS.get(k, (0, '')) for k in (spec['kind'], *(k for k in ('parts', 'again', 'repaint') if spec.get(k))))
+            for last in (False, True) if spec is not None else ():
                 wake(note, lambda: live['cancel'])
                 if live['cancel']:
                     _finish(message_id, 'cancelled')
                     return
                 note('맡기는 중')
-                first, what = max(NEEDS.get(k, (0, '')) for k in (spec['kind'], *(k for k in ('parts', 'again', 'repaint') if spec.get(k))))
-                if first and call('GET', '/status').get('version', 0) < first:
-                    raise LocalAIError(f'PC의 관리 프로그램이 예전 것이라 {what} 수 없어요. PC에서 pc_agent의 install.ps1을 다시 실행해 주세요.')
-                call('POST', '/jobs', spec, timeout=60)
+                try:
+                    if first and call('GET', '/status').get('version', 0) < first:
+                        raise LocalAIError(_too_old(what))
+                    call('POST', '/jobs', spec, timeout=60)
+                    break
+                except PCDown:                 # 하필 그때 잠듦: 한 번 더 깨워서 보냄 (같은 번호라 두 번 하지 않음)
+                    if last:
+                        raise
             lost = None
             while True:
                 if live['cancel']:
@@ -959,6 +1063,8 @@ def wait(user_id, message_id, seconds):
 def start():
     """웹서버가 켜질 때: 지난번에 기다리던 일을 이어서 봄"""
     clean_staged()
+    if not away()['sent']:
+        _away_later()
     with _db() as conn:
         rows = conn.execute("SELECT id, job FROM localai_messages WHERE state = 'waiting'").fetchall()
     for r in rows:
