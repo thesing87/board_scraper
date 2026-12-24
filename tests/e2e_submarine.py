@@ -267,9 +267,15 @@ def hands():
     a = still(); pull(0, 74); time.sleep(.6); b = pos(); touch('touchEnd'); assert b[1] < a[1] - 1, (a, b)      # 가라앉기
     a = still(); pull(-74, 0); time.sleep(.6); yaw, b = js('return submarine.sub.yaw'), pos(); touch('touchEnd'); assert yaw > .4 and max(abs(p - q) for p, q in zip(a, b)) < .4, (yaw, a, b)      # 제자리에서 돌기만
     a = still(); pull(52, -52); time.sleep(.05); touch('touchStart', [162, 548], fore); time.sleep(.7); b = pos(); yaw = js('return submarine.sub.yaw'); assert on() == 'fore' and yaw < -.15 and b[1] > a[1] + .4 and b[2] < a[2] - .8, (on(), yaw, a, b)      # 비스듬히 끌며 앞으로
-    second_up(fore); time.sleep(.05); assert on() == ''; touch('touchStart', [162, 548], ping); time.sleep(.1); assert js('return submarine.S.ping') < 1; second_up(ping)      # 끌면서 음파
+    second_up(fore); time.sleep(.05); assert on() == ''; touch('touchStart', [162, 548], ping); time.sleep(.1); assert js('return submarine.S.ping') < 1; second_up(ping); touch('touchEnd')      # 끌면서 음파
 
-    p = spot('#hud [data-do=pause]'); touch('touchStart', [162, 548], p); second_up(p); time.sleep(.1); assert js('return submarine.S.page') == 'pause'; touch('touchEnd')
+    # 끝까지 끌었을 때와 조금 끌었을 때의 빠르기 [위로 m/초, 돌기]: 끌어서 위아래는 끝에서만 20% 더 빠름
+    r = js('''const G = submarine, s = G.sub, was = G.opt.drive, out = {}; let t = G.S.clock;
+        const run = (drive, x, y) => { G.opt.drive = drive; G.touch = {x, y: drive === 'rise' ? y : 0}; G.pad.up = drive === 'drag' && !!y; s.p.set(0, -12, -20); s.v.set(0, 0, 0); s.yaw = s.turn = s.go = 0; for (let i = 0; i < 80; i++) { G.air = 70; G.tick(1 / 60, t += 1 / 60); } return y ? s.v.y : abs(s.turn); }, {abs} = Math;
+        for (const d of ['drag', 'rise']) out[d] = [run(d, 0, -1), run(d, -1, 0)]; out.조금 = [run('drag', -.3, 0), run('rise', -.3, 0)]; G.touch = null; G.pad.up = false; G.opt.drive = was; return out''')
+    print('   빠르기:', r); assert all(abs(n / o - 1.2) < .02 for o, n in zip(r['drag'], r['rise'])) and abs(r['조금'][1] / r['조금'][0] - 1) < .05, r
+
+    touch('touchStart', [162, 548]); p = spot('#hud [data-do=pause]'); touch('touchStart', [162, 548], p); second_up(p); time.sleep(.1); assert js('return submarine.S.page') == 'pause'; touch('touchEnd')
     tap('[data-drive-to=drag]'); tap('[data-do=resume]'); wait("submarine.S.mode === 'play'"); assert seen('#up') and not seen('#fore')      # 잠수하다가 바꿈
     a = still(); pull(0, -74); time.sleep(.8); b = pos(); touch('touchEnd'); assert b[2] < a[2] - 1.5 and abs(b[1] - a[1]) < .6, (a, b)
     js("submarine.open('pause')"); tap('[data-do=giveup]'); wait("submarine.S.page === 'done'"); step('끌어서 위아래와 방식 바꾸기')

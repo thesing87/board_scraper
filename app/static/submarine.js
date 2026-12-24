@@ -199,6 +199,7 @@ addEventListener('blur', release);
 
 /* ───────── 매 순간 ───────── */
 const RISE = .7, BACK = .5;                                                    // 떠오르고 가라앉는 빠르기와 뒤로 가는 빠르기 (앞으로 가는 빠르기에 견주어)
+const MORE = .2;                                                               // 끌어서 위아래(rise): 끝까지 끌면 위아래와 돌기가 이만큼 더 빠름. 조금 끌 때는 거의 같게
 const wrap = a => a - 2 * PI * round(a / 2 / PI);
 /* 건지기 도움이 볼 것: 앞쪽 10m 안의 가장 가까운 것. 쫓기거나 돌아갈 산소가 빠듯하면 늦추지 않음 */
 function ahead() {
@@ -211,12 +212,12 @@ function ahead() {
 function steer(dt, t) {
     const two = opt.drive === 'rise', key = (a, b) => keys[a] || keys[b] ? 1 : 0, kx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA'), ky = two ? key('KeyS') - key('KeyW') : key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW');
     const hand = two ? { x: kx || (touch ? touch.x : 0), y: ky || pad.aft - pad.fore } : kx || ky || !touch ? { x: kx, y: ky } : touch;
-    const curve = (v, k) => Math.sign(v) * Math.pow(max(0, abs(v) - .1) / .9, k), ease = k => 1 - exp(-dt * k);      // 가운데 가까이는 비워 두어, 앞으로 밀 때 옆으로 새지 않게
+    const curve = (v, k) => Math.sign(v) * Math.pow(max(0, abs(v) - .1) / .9, k), ease = k => 1 - exp(-dt * k), more = v => two ? v * (1 + MORE * abs(v)) : v;      // 가운데 가까이는 비워 두어, 앞으로 밀 때 옆으로 새지 않게
     const x = curve(hand.x, 1.35), go = -curve(hand.y, 1.1), tap = max(pad.up ? 1 : 0, key('KeyE', two && 'ArrowUp')) - max(pad.down ? 1 : 0, key('KeyQ', two && 'ArrowDown')), rise = tap || (two && touch ? -curve(touch.y, 1.35) : 0), top = stat('engine');
     let slow = 1, pull = 0, lift = 0; const o = go > 0 || rise ? ahead() : null;      // 도움: 가까울수록 늦추고, 앞으로 가는 동안 그쪽으로 조금 돌리고 높이를 맞춤
     if (o) { rel.copy(o.p).sub(sub.p); const f = clamp(go * 2, 0, 1); slow = min(1, max(4.2, rel.length() * .9 - .3) / top); pull = clamp(wrap(Math.atan2(-rel.x, -rel.z) - sub.yaw), -.6, .6) * 1.3 * f * (1 - abs(x) * .7); lift = clamp(rel.y * 1.2, -3.5, 3.5) * f * (1 - abs(rise)); }
-    sub.turn = lerp(sub.turn, -x * 1.75 + pull, ease(6)); sub.yaw += sub.turn * dt; sub.pitch = lerp(sub.pitch, rise * .42 + lift * .08, ease(3.6)); sub.roll = lerp(sub.roll, sub.turn * .26, ease(4)); sub.go = lerp(sub.go, (go > 0 ? go : go * BACK) * slow, ease(go ? 3 : 3.6));
-    nose.set(-sin(sub.yaw) * cos(sub.pitch), sin(sub.pitch), -cos(sub.yaw) * cos(sub.pitch)); T1.set(-sin(sub.yaw), 0, -cos(sub.yaw)).multiplyScalar(top * sub.go); T1.y = rise * top * RISE * slow + lift;
+    sub.turn = lerp(sub.turn, -more(x) * 1.75 + pull, ease(6)); sub.yaw += sub.turn * dt; sub.pitch = lerp(sub.pitch, rise * .42 + lift * .08, ease(3.6)); sub.roll = lerp(sub.roll, sub.turn * .26, ease(4)); sub.go = lerp(sub.go, (go > 0 ? go : go * BACK) * slow, ease(go ? 3 : 3.6));
+    nose.set(-sin(sub.yaw) * cos(sub.pitch), sin(sub.pitch), -cos(sub.yaw) * cos(sub.pitch)); T1.set(-sin(sub.yaw), 0, -cos(sub.yaw)).multiplyScalar(top * sub.go); T1.y = more(rise) * top * RISE * slow + lift;
     if (abs(sub.go) > .06) {                                                  // 앞에 언덕이 있으면 저절로 넘어감 (가라앉는 중이면 바닥에 더 붙어서)
         const s = Math.sign(sub.go), hill = max(...[3, 7].map(k => sea.floorAt(sub.p.x - sin(sub.yaw) * k * s, sub.p.z - cos(sub.yaw) * k * s))) + (rise < -.3 ? 1.4 : 2.2) - sub.p.y; if (hill > 0) T1.y = max(T1.y, min(hill * 1.8, top * .95));
     }
