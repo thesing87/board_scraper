@@ -1175,7 +1175,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._event_stream(conn, hello, interior_live.PING, interior_live.HUB.leave)
 
     def _minicar_live(self, user, query):
-        """거실 그랑프리 함께 달리기 (SSE): room=방 번호, cid=창 이름. 처음에 hello(내 열쇠와 방), 그 뒤 room·start·m·bye"""
+        """거실 그랑프리 함께 달리기 (SSE): room=방 번호, cid=창 이름. 처음에 hello(내 열쇠와 방), 그 뒤 room·start·m·say·bye"""
         one = lambda k: query.get(k, [''])[0]
         try:
             conn, hello = minicar_live.HUB.join(user, one('room'), one('cid'))
@@ -3646,7 +3646,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_minicar_live(self):
         """함께 달리기 (minicar_live.py): {action: gather, room, track}이면 달릴 방을 찾거나 엶 (로그인 쿠키로).
-        그 밖에는 {k: 방에 들어올 때 받은 열쇠, m · ready · track · done · quit · leave}. 1초에 여덟 번씩 오므로 로그인은 다시 보지 않음"""
+        그 밖에는 {k: 방에 들어올 때 받은 열쇠, m · ready · track · say · done · quit · leave}. 1초에 여덟 번씩 오므로 로그인은 다시 보지 않음"""
         out = {}
         try:
             if self._body.get('action') == 'gather':

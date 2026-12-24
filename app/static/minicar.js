@@ -5,7 +5,7 @@ import { CARS, FIRST, LAPS, MEDALS, PACE, PAY, RECORD, TRACKS, TRY, medalOf, sec
 import { HW, N, clamp, ease, lerp, makeTrack, paceOf, wrap } from '/minicar-tracks.js';
 import * as VIEW from '/minicar-view.js';
 import { sound } from '/minicar-sound.js';
-import { follow, heard, live, touch as touching } from '/minicar-live.js';
+import { WORDS, follow, heard, live, touch as touching } from '/minicar-live.js';
 
 const $ = id => document.getElementById(id), { sin, cos, min, max, abs, PI, hypot, exp, sign, round } = Math, { V3, cam } = VIEW;
 const app = $('app'), stage = $('stage'), cv = $('cv'), root = document.documentElement;
@@ -179,7 +179,7 @@ live.on.room = () => {
     if (mode === 'room') lobby(); else if (page === 'done') turn('done');
 };
 live.on.move = m => { const g = run?.live && ghosts.find(x => x.id === m[0]); if (g) heard(g, T, m); };
-live.on.gone = why => { toast(why); if (run?.live || page === 'done') return; toTitle(); };      // 달리던 판은 혼자서라도 끝까지
+live.on.gone = why => { toast(why); if (page === 'done') turn('done'); if (run?.live || page === 'done') return; toTitle(); };      // 달리던 판은 혼자서라도 끝까지
 /* 모두 준비됨: 같은 순간에 출발. 움직이는 것들(기차, 오리)도 모두에게 같은 때 같은 자리에 있도록 시계를 출발에 맞춤 */
 const GO = 5;
 live.on.start = async s => {
@@ -203,6 +203,46 @@ function nudge(dt) {
         if (hit < -.3 && clock - bumpAt > .35) { bumpAt = clock; shake = min(.25, -hit * .12); sound.bump(min(.8, -hit)); navigator.vibrate?.(12); }
     }
 }
+/* ───────── 함께 달리는 사람과 채팅: 대기방은 차 위의 말풍선, 달리는 동안은 차례 목록의 이름 옆, 결과 화면은 이름 아래. 어디에도 남기지 않음 ───────── */
+const said = new Map(), bubs = $('bubs'), words = $('words'), spot = V3();      // said: 사람 → {text, until, el 말풍선}
+const saying = id => { const s = said.get(id); return s && s.until > performance.now() ? s.text : ''; };
+live.on.say = ({ id, say: what }) => {
+    const text = typeof what === 'number' ? WORDS[what] : what, stay = mode === 'play' ? 4000 : 6000 + text.length * 60; said.get(id)?.el?.remove(); said.delete(id);
+    said.set(id, { text, until: performance.now() + stay }); hudT = 0; told(); setTimeout(told, stay + 50); if (id !== live.me) sound.talk();
+};
+function told() { for (const q of document.querySelectorAll('#page q')) { const t = saying(+q.dataset.who); q.textContent = t; q.hidden = !t; } }
+/* 차마다 바로 위에. 앞차의 말풍선과 겹치면 그 위로 비켜섬 */
+function bubbles() {
+    if (!said.size) return; const [o, h, r] = [$('room'), document.querySelector('#room .out'), document.querySelector('#room .desk')].map(e => e.getBoundingClientRect()), all = [], roof = h.bottom - o.top + 2, side = r.left - o.left, edge = side < VIEW.W * .2 ? VIEW.W : side;      // edge: 판이 오른쪽에 있으면 그 왼쪽까지
+    for (const [id, s] of said) {
+        const o = id === live.me ? mine : others[ghosts.findIndex(g => g.id === id)]; if (s.until < performance.now()) { s.el?.remove(); said.delete(id); continue; } if (!o) { s.el?.remove(); s.el = null; continue; }
+        if (!s.el) { const e = s.el = document.createElement('div'); e.className = id === live.me ? 'bub me' : 'bub'; e.textContent = s.text; bubs.append(e); s.w = e.offsetWidth / 2; s.h = e.offsetHeight; }
+        spot.copy(o.position); spot.y += o.userData.top; spot.project(cam); s.at = (spot.x + 1) / 2 * VIEW.W; s.x = clamp(s.at, s.w + 8, max(s.w + 8, edge - s.w - 8)); s.y = (1 - spot.y) / 2 * VIEW.HH - 14; all.push(s);
+    }
+    all.sort((a, b) => b.y - a.y).forEach((s, i) => {
+        for (const b of all.slice(0, i)) if (abs(b.x - s.x) < b.w + s.w + 4 && s.y > b.y - b.h - 11) s.y = b.y - b.h - 11;
+        s.y = max((s.x - s.w < h.right - o.left + 6 ? roof : 8) + s.h, s.y); s.el.style.transform = `translate(${s.x - s.w}px, ${s.y - s.h}px)`; s.el.style.setProperty('--tip', `${clamp(s.at - s.x, 16 - s.w, s.w - 16)}px`);
+    });
+}
+/* 달리는 동안: 고른 말 (PC는 숫자 키도) */
+let pickT = 0; words.innerHTML = WORDS.map((w, i) => `<button type="button" tabindex="-1" data-word="${i}">${finger ? '' : `<b>${i + 1}</b>`}${w}</button>`).join('');
+function pick(on) { words.hidden = !on; $('talk').classList.toggle('on', on); clearTimeout(pickT); if (on) pickT = setTimeout(pick, 6000, false); }
+async function speak(n) { pick(false); const bad = await live.say(n); if (bad) toast(bad); }
+words.addEventListener('pointerup', e => { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-word]'); if (b) speak(+b.dataset.word); });
+/* 직접 적기: 보낸 뒤에도 자판을 그대로 둠. 못 보내면 적은 말을 돌려놓음 */
+stage.addEventListener('submit', async e => { e.preventDefault(); const f = e.target.elements.word, t = f.value.trim(); if (!t) return; f.value = ''; const bad = await live.say(t); if (bad) { toast(bad); f.value ||= t; } });
+for (const b of document.querySelectorAll('.chat button')) b.addEventListener('mousedown', e => e.preventDefault());
+/* 휴대폰: 적는 동안에는 칸만 자판 바로 위에 둠. 전체화면인 앱처럼 자판이 떴다고 알려 주지 않는 곳에서는 화면의 위쪽으로 올림 */
+let typing = null, lift = 0, tall0 = 0, wide0 = 0, since = 0, risen = false;
+function keyboard() {
+    if (!typing) return; if (innerWidth !== wide0) { typing.blur(); return; }
+    const v = window.visualViewport, under = v ? innerHeight - v.offsetTop - v.height : 0; let kb = 0;
+    if (under > 100 || tall0 - innerHeight > 100) { risen = true; kb = max(0, under); } else if (risen) { typing.blur(); return; } else if (performance.now() - since > 440) kb = innerHeight * (innerHeight > innerWidth ? .5 : .64);      // 자판이 내려갔으면 그만 적는 것
+    lift = kb / innerHeight; stage.style.setProperty('--kb', `${round(kb)}px`); if (page === 'done') setTimeout(() => { $('over').scrollTop = 1e6; }, 60);
+}
+stage.addEventListener('focusin', e => { if (!finger || !e.target.matches('.chat input')) return; typing = e.target; tall0 = innerHeight; wide0 = innerWidth; since = performance.now(); risen = false; stage.classList.add('typing'); keyboard(); setTimeout(keyboard, 450); });
+stage.addEventListener('focusout', () => { if (!typing) return; typing = null; lift = 0; stage.classList.remove('typing'); stage.style.removeProperty('--kb'); });
+for (const [t, ev] of [[window, 'resize'], [window.visualViewport, 'resize'], [window.visualViewport, 'scroll']]) t?.addEventListener(ev, keyboard);
 /* 첫 화면에서: 함께 달릴 사람을 기다리는 방이 있으면 알려 줌 */
 let calls = [];
 async function seek() {
@@ -336,11 +376,12 @@ for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pads.addEv
 for (const el of [cv, pads]) { el.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); el.addEventListener('contextmenu', e => e.preventDefault()); }      // 휙 뗀 뒤 다음 단추가 안 눌리는 일을 막음
 function stick() { const s = $('stick'); s.classList.toggle('on', !!touch); if (!touch) return; const b = stage.getBoundingClientRect(); s.style.transform = `translate(${touch.x0 - b.left}px,${touch.y0 - b.top}px)`; s.firstElementChild.style.transform = `translateX(${touch.x * 54}px)`; }
 /* 되돌아가기와 멈춤: 다른 손가락이 발판을 밟고 있으면 click이 오지 않아 손을 떼는 순간을 씀 */
-for (const [b, act] of [[$('home'), goHome], [document.querySelector('#hud [data-do=pause]'), () => { if (held.size || touch) pause(); }]]) b.addEventListener('pointerup', e => { const r = b.getBoundingClientRect(); if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) act(); });
+for (const [b, act] of [[$('home'), goHome], [document.querySelector('#hud [data-do=pause]'), () => { if (held.size || touch) pause(); }], [$('talk'), () => pick(words.hidden)]]) b.addEventListener('pointerup', e => { const r = b.getBoundingClientRect(); if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) act(); });
 addEventListener('keydown', e => {
+    if (e.target.matches?.('.chat input')) { if (e.code === 'Escape' && !e.isComposing) e.target.blur(); return; }      // 말을 적는 동안
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (mode === 'play' && /^(Arrow|Space)/.test(e.code)) e.preventDefault();
-    if (e.repeat) return; keys[e.code] = 1; if (e.code === 'KeyR') goHome(); if (e.code === 'Escape' && !document.fullscreenElement) back();
+    if (e.repeat) return; keys[e.code] = 1; if (mode === 'play' && run?.live && /^Digit[1-9]$/.test(e.code) && WORDS[e.code[5] - 1]) speak(e.code[5] - 1); if (e.code === 'KeyR') goHome(); if (e.code === 'Escape' && !document.fullscreenElement) back();
 });
 addEventListener('keyup', e => { delete keys[e.code]; });
 const release = () => { for (const k in keys) delete keys[k]; touch = null; stick(); held.clear(); press(); };
@@ -361,13 +402,18 @@ async function dressGhosts() {
 let hole = [.5, .5, .5];
 function gap(tall) {
     const [o, h, r] = [$('room'), $('room-say').parentNode, document.querySelector('#room .desk')].map(e => e.getBoundingClientRect());
-    if (r.height) { const top = (h.bottom - o.top) / o.height, low = (r.top - o.top) / o.height; hole = tall ? [.5, (top + low) / 2, max(.1, low - top)] : [((r.left - o.left) / o.width + (o.height < 480 ? min(.23, (h.right - o.left) / o.width) : .06)) / 2, .5, 1]; }
+    if (r.height) { const top = (h.bottom - o.top) / o.height, low = (r.top - o.top) / o.height; hole = tall || r.left - o.left < o.width * .2 ? [.5, (top + low) / 2, max(.1, low - top)] : [((r.left - o.left) / o.width + (o.height < 480 ? min(.23, (h.right - o.left) / o.width) : .06)) / 2, (1 - lift) / 2, 1 - lift]; }
     return hole;
+}
+/* 다른 사람의 차가 카메라와 내 차 사이에 들어와 앞을 가리는 만큼 (0 안 가림, 1 한가운데) */
+function behind(g) {
+    const x = cam.position.x - car.x, z = cam.position.z - car.z, d = hypot(x, z) || 1, dx = g.x - car.x, dz = g.z - car.z;
+    return clamp(((dx * x + dz * z) / d - .06) / .07, 0, 1) * clamp((.2 - abs(dx * z - dz * x) / d) / .08, 0, 1);
 }
 function camera(dt) {
     const tall = VIEW.W < VIEW.HH, lined = mode === 'room' || !run && page === 'cars' && live.room; if (VIEW.view) VIEW.view.bunting.visible = !lined;
     if (lined) {            // 출발선에 모인 차들을 앞에서 봄. 제목과 판 사이의 빈 곳 한가운데에 오게
-        const a = T.START - 9, p = lobbySeat(0), f = T.at(a - 3), m = T.at(a - 5), [u, v, free] = gap(tall), d = tall ? clamp(.56 * .42 / free, .56, .78) : .47, t = Math.tan((tall ? 62 : 46) * PI / 360); Object.assign(car, { x: p.x, z: p.z, y: T.floorY(p.x, p.z), h: p.h, v: 0, tilt: 0, roll: 0, steer: 0 });
+        const a = T.START - 9, p = lobbySeat(0), f = T.at(a - 3), m = T.at(a - 5), [u, v, free] = gap(tall), d = tall ? clamp(.56 * .42 / free, .56, .78) : clamp(.47 * .6 / free, .47, .95), t = Math.tan((tall ? 62 : 46) * PI / 360); Object.assign(car, { x: p.x, z: p.z, y: T.floorY(p.x, p.z), h: p.h, v: 0, tilt: 0, roll: 0, steer: 0 });
         cam.position.set(f.x + f.tx * d, tall ? .30 : .24, f.z + f.tz * d); T1.set(m.x, .045, m.z); cam.lookAt(T1); cam.rotateX(Math.atan((v - .5) * 2 * t)); cam.rotateY(Math.atan((u - .5) * 2 * t * VIEW.W / VIEW.HH)); VIEW.lens(tall ? 62 : 46); return;
     }
     if (mode === 'title' || !run && page !== 'done') {                        // 첫 화면: 출발선에 선 차를 천천히 둘러봄
@@ -396,13 +442,13 @@ function hud(dt) {
     $('rank').textContent = rank; $('of').textContent = `/${all}`; $('lap').textContent = `${min(LAPS, laps.length + 1)}/${LAPS}바퀴`; $('time').textContent = max(0, isFinite(t) ? t : 0).toFixed(1); $('kmh').textContent = round(hypot(car.vx, car.vz) * 3.6 * 15); const rev = car.v <= 0 && clock >= start; if (rev !== bb.classList.contains('rev')) { bb.classList.toggle('rev', rev); bb.textContent = rev ? '후진' : '브레이크'; }
     const box2 = $('dots'); while (box2.childElementCount < all) box2.append(document.createElementNS('http://www.w3.org/2000/svg', 'circle')); while (box2.childElementCount > all) box2.lastChild.remove();
     [...ghosts, car].forEach((g, i) => { const e = box2.children[i], c = i === all - 1; e.setAttribute('cx', (g.x * 10).toFixed(1)); e.setAttribute('cy', (g.z * 10).toFixed(1)); e.setAttribute('r', c ? 3.6 : 2.4); e.setAttribute('class', c ? 'me' : g.kin ? 'kin' : ''); });
-    $('order').hidden = !run?.live; const names = line.map((g, i) => `<li${g.me ? ' class="me"' : ''}><b class="num">${i + 1}</b>${esc(g.name)}</li>`).join(''); if (names && names !== ordered) $('order').innerHTML = ordered = names;
+    $('order').hidden = !run?.live; const names = line.map((g, i) => { const s = saying(g.me ? live.me : g.id); return `<li${g.me ? ' class="me"' : ''}><span><b class="num">${i + 1}</b>${esc(g.name)}</span>${s ? `<em>${esc(s)}</em>` : ''}</li>`; }).join(''); if (names && names !== ordered) $('order').innerHTML = ordered = names;
     db.style.setProperty('--c', clamp(car.charge / 1.25, 0, 1)); db.classList.toggle('hot', car.charge > .55); $('speed').classList.toggle('on', car.boost > 0); $('home').classList.toggle('on', car.astray > .6);
 }
 
 /* ───────── 화면 바꾸기 ───────── */
 function show(m) {
-    mode = m; stage.dataset.mode = m; root.classList.toggle('playing', m === 'play' || !!run);
+    mode = m; stage.dataset.mode = m; stage.querySelector('.chat input:focus')?.blur(); pick(false); $('talk').hidden = !run?.live; root.classList.toggle('playing', m === 'play' || !!run);
     if (m === 'play') { page = ''; last = 0; hudT = 0; } else { release(); if (!run) { stopCount(); hints = []; $('say').classList.remove('on'); } }
     sound.music(run || page === 'done' ? String(TRACKS[(T?.index ?? 0)].song) : 'menu'); sound.hush(m !== 'play' && (!!run || page === 'done')); awake(m === 'play' || m === 'room'); bar();
 }
@@ -418,12 +464,13 @@ function title() {                                                            //
 }
 async function look(i) { here = clamp(i, 0, TRACKS.length - 1); title(); if (here < me.open) store.set('here', here); if (T?.index !== here) await wear(here); }      // 닫힌 길도 구경은 할 수 있게
 function open_(p) { page = p; show('over'); turn(p); $('over').scrollTop = 0; }
-function turn(p) { if (PAGES[p]) $('page').innerHTML = PAGES[p](); long(); }
+function turn(p) { if (PAGES[p]) $('page').innerHTML = PAGES[p](); const on = p === 'done' && !!done?.live && !!live.room; $('chat-over').hidden = !on; $('over').classList.toggle('talks', on); told(); long(); }
 const long = () => { const o = $('over'); o.classList.toggle('long', o.scrollHeight > o.clientHeight + 2); };      // 넘칠 때만 아래 단추 뒤를 어둡게
-function toTitle() { if (live.room) live.leave(); run = null; done = null; page = ''; over = 0; others.forEach(VIEW.drop); others = []; ghosts = []; start = Infinity; if (T) tidy(); show('title'); title(); if (T?.index !== here) wear(here); seek(); }
+function toTitle() { if (live.room) live.leave(); said.clear(); bubs.replaceChildren(); run = null; done = null; page = ''; over = 0; others.forEach(VIEW.drop); others = []; ghosts = []; start = Infinity; if (T) tidy(); show('title'); title(); if (T?.index !== here) wear(here); seek(); }
 function pause() { if (mode === 'play' && run?.live) { if (!over) open_('pause'); } else if (mode === 'play' && !over && clock >= start) open_('pause'); else if (mode === 'play' && !over) toTitle(); }      // 출발 전이면 첫 화면으로
 /* 뒤로가기: 달리는 동안에는 멈춤, 덮은 화면은 닫음 */
 function back() {
+    if (typing) { typing.blur(); return true; }
     if (mode === 'play') { pause(); return true; }
     if (page === 'pause') { DO.resume(); return true; }
     if (mode === 'room') { toTitle(); return true; }
@@ -439,7 +486,7 @@ const toggles = () => `<div class="row"><button type="button" class="line" data-
 const bars = c => `<div class="bars">${[['빠르기', (c.top - 2.36) / .4], ['힘', (c.acc - 1.5) / 1.6], ['돌기', (c.turn * c.grip / 9 - 2) / 1.5]].map(([n, v]) => `<span>${n}<i style="--n:${clamp(v, .08, 1).toFixed(2)}"></i></span>`).join('')}</div>`;
 /* 함께 달린 결과: 들어온 차례대로, 아직 달리는 사람은 아래에 */
 const LATE = { race: '달리는 중', quit: '그만둠', left: '나감', done: '' };
-const together = (all, d, at, best) => `${at > 0 ? `<p>나는 ${at + 1}등, ${((d.ms - best.ms) / 1000).toFixed(2)}초 차이였어요.</p>` : ''}<ol class="board">${[...all].sort((a, b) => (a.ms ?? 1e9) - (b.ms ?? 1e9)).map((r, i) => `<li class="${r.id === d.me ? 'me' : ''}"><span class="num">${r.ms === null ? '' : i + 1}</span><img src="${icon(CARS[r.car] ? r.car : 'red')}" alt=""><span>${r.id === d.me ? '나' : esc(r.name)}</span><em>${r.ms === null ? LATE[r.state] : sec(r.ms)}</em></li>`).join('')}</ol>`;
+const together = (all, d, at, best) => `${at > 0 ? `<p>나는 ${at + 1}등, ${((d.ms - best.ms) / 1000).toFixed(2)}초 차이였어요.</p>` : ''}<ol class="board">${[...all].sort((a, b) => (a.ms ?? 1e9) - (b.ms ?? 1e9)).map((r, i) => `<li class="${r.id === d.me ? 'me' : ''}"><span class="num">${r.ms === null ? '' : i + 1}</span><img src="${icon(CARS[r.car] ? r.car : 'red')}" alt=""><span>${r.id === d.me ? '나' : esc(r.name)}<q data-who="${r.id}" hidden></q></span><em>${r.ms === null ? LATE[r.state] : sec(r.ms)}</em></li>`).join('')}</ol>`;
 const PAGES = {
     pause: () => run?.live ? `${head('잠깐 쉬는 중')}<p>다른 사람은 계속 달리고 있어요.</p>${toggles()}<div class="row stay"><button type="button" class="go" data-do="resume">이어서</button><button type="button" class="line" data-do="quit">그만 달리기</button></div>` : `${head('잠깐 멈췄어요')}${toggles()}<div class="row stay"><button type="button" class="go" data-do="resume">이어서</button><button type="button" class="line" data-do="race">처음부터</button><button type="button" class="line" data-do="title">그만하기</button></div>`,
     set: () => `${head('소리와 조작')}${toggles()}<ul class="how"><li><b>가속과 브레이크</b> ${finger ? '오른쪽 아래 발판을 밟아요. 떼면 천천히 느려져요.' : '위쪽 화살표가 가속, 아래쪽이 브레이크예요 (W, S도 돼요).'}</li><li><b>후진</b> 멈춘 뒤에도 브레이크를 계속 ${finger ? '밟으면' : '누르면'} 뒤로 가요.</li><li><b>되돌아가기</b> 길을 잘못 들면 ${finger ? '왼쪽 위 단추를' : 'R 키나 왼쪽 위 단추를'} 눌러요. 벗어난 자리에서 앞을 보고 다시 출발해요.</li><li><b>돌기</b> ${finger ? '왼손으로 화면을 누른 채 좌우로 끌어요.' : '왼쪽·오른쪽 화살표 키를 누르거나, 마우스를 누른 채 좌우로 끌어요.'} 코너 도움을 켜 두면 차가 길 쪽으로 살짝 따라 돌아요.</li><li><b>드리프트</b> ${finger ? '돌면서 가속 위의 단추를 누르고 있어요.' : '돌면서 스페이스를 누르고 있어요.'} 놓는 순간, 찬 만큼 빨라져요.</li><li><b>발판과 물</b> 주황 화살표를 밟으면 빨라지고, 젖은 바닥에서는 미끄러져요.</li><li><b>메달</b> 정해진 시간 안에 세 바퀴를 돌면 받아요. 메달을 하나라도 따거나 ${TRY}번 끝까지 달리면 다음 길이 열려요.</li><li><b>유령 차</b> 가족이 세운 기록이 함께 달려요. 부딪히지 않아요.</li><li><b>함께 달리기</b> 넷까지 출발선에 모여 같은 때 출발해요. 차끼리 닿으면 조금 밀려나요. 달리는 동안에는 멈출 수 없어요.</li></ul>${fps ? `<p class="small">지난 판에서 이 기기는 1초에 평균 ${fps}장을 그렸어요.</p>` : ''}<div class="row stay"><button type="button" class="go" data-do="title">첫 화면</button></div>`,
@@ -505,11 +552,11 @@ function frame(now) {
     if (mode === 'play' && clock > start && raw < 400) { frames.push(raw); slowT += raw; if (++slowN === 90) { if (slowT / 90 > 21) VIEW.lighter(); slowT = slowN = 0; } }
     if (!still) camera(dt); VIEW.pose(mine, car, still ? 0 : dt, car.v - car.back); mine.visible = !(mode === 'play' && car.safe > 0 && clock * 9 % 1 < .35);      // 그냥 지나가는 동안은 깜빡임
    
-    others.forEach((o, i) => { const g = ghosts[i]; if (g?.live) { VIEW.pose(o, g, still ? 0 : dt, g.v); o.visible = !g.out && !(g.gone < clock) && !(g.quiet && clock * 5 % 1 < .5); if (g.v > 1 && Math.random() < dt * 40 && (g.boost || g.drift) && !g.air) VIEW.dust(g, 1, g.boost ? 2 : 0); } else if (g) VIEW.pose(o, g, still ? 0 : dt, g.v, min(clamp((hypot(g.x - car.x, g.z - car.z) - .05) / .16, 0, 1), clamp((hypot(g.x - cam.position.x, g.z - cam.position.z) - .14) / .14, 0, 1))); });      // 내 차나 눈앞과 겹치면 비켜 줌
-    VIEW.draw(still ? 0 : dt, clock, state); if (mode === 'play') hud(dt);
+    others.forEach((o, i) => { const g = ghosts[i]; if (g?.live) { VIEW.pose(o, g, still ? 0 : dt, g.v, run ? 1 - behind(g) * .72 : 1); o.visible = !g.out && !(g.gone < clock) && !(g.quiet && clock * 5 % 1 < .5); if (g.v > 1 && Math.random() < dt * 40 && (g.boost || g.drift) && !g.air) VIEW.dust(g, 1, g.boost ? 2 : 0); } else if (g) VIEW.pose(o, g, still ? 0 : dt, g.v, min(clamp((hypot(g.x - car.x, g.z - car.z) - .05) / .16, 0, 1), clamp((hypot(g.x - cam.position.x, g.z - cam.position.z) - .14) / .14, 0, 1))); });      // 내 차나 눈앞과 겹치면 비켜 줌
+    VIEW.draw(still ? 0 : dt, clock, state); if (mode === 'play') hud(dt); else if (mode === 'room') bubbles();
 }
 
 VIEW.open(cv, stage); sound.set(opt.music, opt.fx); sound.music('menu');
 here = clamp(store.get('here', 0), 0, me.open - 1); show('title'); title(); connect(); requestAnimationFrame(frame); wear(here);
 /* 시험(tests/)에서 씀 */
-window.minicar = { live, gather, toRoom, touching, car, keys, pedal, step, race, look, show, open: open_, grid, choose, refresh: connect, VIEW, go() { stopCount(); start = clock; }, play() { run = { id: `car-test-${Date.now().toString(36)}`, bumps: 0 }; show('play'); }, get S() { return { mode, page, here, T, me, laps, ghosts, others, trail, clock, start, over, rank, run, done, state, online, frames }; }, set me(v) { me = v; } };
+window.minicar = { live, gather, toRoom, pick, touching, car, keys, pedal, step, race, look, show, open: open_, grid, choose, refresh: connect, VIEW, go() { stopCount(); start = clock; }, play() { run = { id: `car-test-${Date.now().toString(36)}`, bumps: 0 }; show('play'); }, get S() { return { mode, page, here, T, me, laps, ghosts, mine, others, trail, clock, start, over, rank, run, done, state, online, frames }; }, set me(v) { me = v; } };

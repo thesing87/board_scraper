@@ -226,12 +226,18 @@ export async function makeCar(key, { ghost = 0, name = '', tint = '' } = {}) {
     const [shape, paint] = RIM[key] || RIM.red, [k, wg] = await Promise.all([model(key), tyre(shape)]), o = new THREE.Group(), body = new THREE.Group(), w = k.wheel || { f: .30, b: -.29, x: .86, r: .145 }, r = w.r * LEN, veil = { transparent: !!ghost, opacity: ghost || 1 };
     const mats = [new THREE.MeshPhysicalMaterial({ map: k.map, normalMap: k.bump, normalScale: new THREE.Vector2(1, -1), roughness: key === 'gold' ? .22 : .32, metalness: key === 'gold' ? .35 : .05, clearcoat: ghost ? 0 : .8, clearcoatRoughness: .12, envMapIntensity: 1.6, ...veil }), new THREE.MeshStandardMaterial({ color: '#1b1c1f', roughness: .85, ...veil }), new THREE.MeshStandardMaterial({ color: paint, roughness: .34, metalness: .25, envMapIntensity: 1.6, ...veil }), new THREE.MeshStandardMaterial({ color: '#e8ebef', roughness: .18, metalness: .85, envMapIntensity: 2, ...veil })];
     if (tint) mats[0].color.set(tint);
+    const near = !ghost && name ? { value: 1 } : null; if (near) for (const m of mats) sieve(m, near);
     const hull = new THREE.Mesh(k.g, mats[0]); hull.scale.setScalar(LEN); hull.position.y = r * (w.up ?? .62); body.add(hull); o.add(body); if (ghost) veiled(hull);
-    else if (key === 'ice' || key === 'fire') { const m = new THREE.MeshStandardMaterial({ map: k.map, side: THREE.BackSide, roughness: .7 }), a = new THREE.Mesh(k.g, m); mats.push(m); a.scale.setScalar(.96); a.position.y = .012; hull.add(a); }      // 창이 뚫린 차: 벽의 안쪽을 조금 작게 그려 건너편이 비치지 않게
-    const u = o.userData = { key, body, wheels: [], blob: blob(LEN * .95, LEN * 1.45), mats, ghost, r };
+    else if (key === 'ice' || key === 'fire') { const m = new THREE.MeshStandardMaterial({ map: k.map, side: THREE.BackSide, roughness: .7 }), a = new THREE.Mesh(k.g, m); mats.push(m); if (near) sieve(m, near); a.scale.setScalar(.96); a.position.y = .012; hull.add(a); }      // 창이 뚫린 차: 벽의 안쪽을 조금 작게 그려 건너편이 비치지 않게
+    const u = o.userData = { key, body, wheels: [], blob: blob(LEN * .95, LEN * 1.45), mats, ghost, r, near, top: { ice: .145, fire: .1 }[key] ?? .075 };
     for (const [z, front] of [[w.f, 1], [w.b, 0]]) for (const s of [-1, 1]) { const h = new THREE.Group(), q = new THREE.Mesh(wg, mats.slice(1)); q.scale.set(s * LEN * .13, r, r); h.position.set(s * k.size[0] * w.x * .5 * LEN, r, z * LEN); h.add(q); body.add(h); if (ghost) veiled(q); u.wheels.push([h, q, front]); }
-    o.add(u.blob); if (name) { u.tag = tag(name, key === 'ice' ? .17 : key === 'fire' ? .125 : .105); o.add(u.tag); }
+    o.add(u.blob); if (name) { u.tag = tag(name, key === 'ice' ? .17 : key === 'fire' ? .125 : .105); u.top = u.tag.position.y + .012; o.add(u.tag); }      // top: 말풍선이 뜨는 높이
     return o;
+}
+/* 함께 달리는 사람의 차가 눈앞에 오거나 내 차와 카메라 사이에 들면(fade) 앞을 가리지 않게 옅어짐: 점을 촘촘히 솎아서, 속이 비치거나 그리는 순서가 뒤바뀌지 않음 */
+function sieve(m, near) {
+    m.onBeforeCompile = s => { s.uniforms.uNear = near; s.fragmentShader = s.fragmentShader.replace('void main() {', 'uniform float uNear;\nvoid main() {\n\tif (uNear < 1. && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) >= uNear) discard;'); };
+    m.customProgramCacheKey = () => 'near';
 }
 /* 유령은 겉면만 비치게: 깊이를 먼저 그려 속과 뒷바퀴를 가림 */
 const HIDE = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true });
@@ -249,6 +255,7 @@ export function pose(o, c, dt, sp, fade = 1) {
     for (const [h, q, front] of u.wheels) { q.rotation.x += sp * dt / u.r; if (front) h.rotation.y = -(c.steer || 0) * .42; }
     u.blob.position.y = y - c.y + .0024; const k = 1 + (c.y - y) * 2.5; u.blob.scale.set(LEN * .95 * k, 1, LEN * 1.45 * k);
     if (u.ghost) { o.visible = fade > .04; for (const m of u.mats) m.opacity = u.ghost * fade; if (u.tag) u.tag.material.opacity = fade; u.blob.visible = fade > .5; }
+    if (u.near) { const d = Math.hypot(c.x - cam.position.x, c.z - cam.position.z), f = u.near.value = min(clamp((d - .17) / .13, 0, 1), fade); u.body.visible = f > 0; u.blob.visible = f > .5; u.tag.material.opacity = min(clamp((d - .28) / .12, 0, 1), fade); }
 }
 
 /* ───────── 먼지와 불꽃 ───────── */

@@ -68,6 +68,7 @@ export const sound = {
         if (skid) { skid.g.gain.setTargetAtTime(drift ? .22 : 0, n, .05); skid.s.playbackRate.setTargetAtTime(.9 + v * .08, n, .1); }
     },
     beep(go) { tone(go ? 1046 : 523, go ? 1046 : 523, go ? .5 : .18, .16, 'square'); },
+    talk() { tone(620, 880, .1, .08); },
     boost() { once('boost', 1, 1, .3); }, bump(v) { once('bump', .9 + Math.random() * .25, Math.min(1, .3 + v * .4)); }, land() { once('land', .95 + Math.random() * .15); }, whoosh() { tone(300, 620, .3, .07); },
     block() { once('block', .95 + Math.random() * .3, 1, .22); }, splash() { once('splash', .95 + Math.random() * .2, 1, .4); }, quack() { once('quack', 1 + Math.random() * .2, 1, .5); }, toot() { once('toot', 1, 1, 1.5); }, meow() { once('meow', 1, 1, 4); },
     lap() { [659, 880].forEach((f, i) => tone(f, f, .2, .14, 'triangle', i * .1)); }, coin() { tone(990, 990, .1, .14, 'triangle'); tone(1320, 1320, .3, .14, 'triangle', .08); },

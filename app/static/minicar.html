@@ -41,11 +41,12 @@
         <section id="hud" aria-hidden="true">
             <div class="tl"><span class="big num"><span id="rank">4</span><small>등 <span id="of">/4</span></small></span><div id="lap">1/3바퀴</div><div><span id="time">0.0</span>초</div></div>
             <div class="tr">
-                <button type="button" class="round" data-do="pause" aria-label="잠깐 멈추기"><svg viewBox="0 0 20 20"><path d="M6 3v14M14 3v14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg></button>
+                <div class="tops"><button type="button" class="round" id="talk" tabindex="-1" aria-label="말하기" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H11l-5 4v-4H4zM8.5 10.5h7"/></svg></button><button type="button" class="round" data-do="pause" aria-label="잠깐 멈추기"><svg viewBox="0 0 20 20"><path d="M6 3v14M14 3v14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg></button></div>
                 <svg id="map" viewBox="-46 -34 92 68"><path id="road"/><g id="dots"></g></svg>
             </div>
             <button type="button" id="home" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h10a5.5 5.5 0 0 1 0 11H8M4 9l5-5M4 9l5 5"/></svg>되돌아가기</button>
             <ol id="order" hidden></ol>
+            <div id="words" hidden></div>
             <div id="count" class="num"></div>
             <div id="say" role="status"></div>
             <div id="speed"><span class="num" id="kmh">0</span>km/h</div>
@@ -71,8 +72,10 @@
 
         <!-- 함께 달리기: 출발선에 모임 (minicar.js의 roomText) -->
         <section id="room" class="pane">
+            <div id="bubs" role="log"></div>
             <div class="name"><button type="button" class="out" data-do="title">‹ 나가기</button><h1>함께 달리기</h1><p id="room-say" role="status"></p></div>
             <div class="desk">
+                <form class="chat"><input type="text" name="word" maxlength="60" placeholder="하고 싶은 말을 적어요" aria-label="하고 싶은 말" enterkeyhint="send" autocomplete="off"><button type="submit" aria-label="보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-5 16-3.5-6.5z"/></svg></button></form>
                 <div class="tracks" id="road-pick"></div>
                 <ul id="who"></ul>
                 <div class="two"><button type="button" class="line" data-open="cars">차 바꾸기</button><button type="button" class="go" id="ready" data-do="ready">준비</button></div>
@@ -80,7 +83,7 @@
         </section>
 
         <!-- 멈춤·결과·차고·순위·소리 (minicar.js의 PAGES) -->
-        <section id="over" class="pane"><div id="page"></div></section>
+        <section id="over" class="pane"><div id="page"></div><form class="chat" id="chat-over" hidden><input type="text" name="word" maxlength="60" placeholder="하고 싶은 말을 적어요" aria-label="하고 싶은 말" enterkeyhint="send" autocomplete="off"><button type="submit" aria-label="보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-5 16-3.5-6.5z"/></svg></button></form></section>
         <div id="toast" role="status"></div>
         <div id="fail" hidden>방을 받지 못했어요.<button type="button" class="line" data-do="retry">다시 받기</button></div>
     </main>

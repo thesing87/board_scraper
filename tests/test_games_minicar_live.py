@@ -3,7 +3,7 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
-import json, tempfile, threading, socket, time, http.client
+import json, re, tempfile, threading, socket, time, http.client
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
@@ -162,6 +162,26 @@ assert r['id'] not in HUB.rooms and not HUB.keys and mom.gather(room=r['id'])[0]
 minicar_live.EMPTY = 0; time.sleep(.02); HUB.tick(); assert not HUB.rooms; minicar_live.EMPTY = 15
 mom.enter(); dad.enter(); mom.tell(ready=True); dad.tell(ready=True); mom.wait('start'); next(iter(HUB.rooms.values())).race['at'] -= 700
 r = mom.room(lambda r: states(r) == {'mom1': 'room', 'dad1': 'room'}); assert [x['state'] for x in r['race']['rows']] == ['quit', 'quit']
+
+# 12) 채팅: 모인 사람 모두에게(나에게도), 다른 방에는 안 감. 달리는 동안에는 고른 말만. 빈 말·긴 말·너무 잦은 말은 받지 않음
+says = lambda p: [x['say'] for e, x in p.news if e == 'say']
+def quiet():
+    for r in HUB.rooms.values():
+        for m in r.members: m.said = []
+HUB.rooms['other'] = far = minicar_live.Room(0); far.id = 'other'; uncle.listen('other', 'u')
+assert mom.tell(say='  오늘은\n내가\t이긴다 ')[0] == 200 and dad.wait('say') == {'id': mom.id, 'say': '오늘은 내가 이긴다'} and mom.wait('say')['say'] == '오늘은 내가 이긴다'
+for bad in ('', '   ', '\u200d', '가' * 61, None, True, 1.5, ['a'], {'a': 1}, -1, 6):
+    assert mom.tell(say=bad)[0] == 400, bad
+for good in ('가' * 60, '<b>굵게</b>', '👨\u200d👩\u200d👧 좋아', '\ud83d 반쪽', '거꾸로\u202e글'):
+    quiet(); assert mom.tell(say=good)[0] == 200, good
+time.sleep(.1); assert not says(uncle) and says(dad)[1:] == ['가' * 60, '<b>굵게</b>', '👨\u200d👩\u200d👧 좋아', '반쪽', '거꾸로 글'], says(dad)
+quiet(); assert [mom.tell(say=0)[0] for _ in range(7)] == [200] * 5 + [400] * 2 and '천천히' in mom.tell(say=0)[1]['message'] and dad.tell(say=5)[0] == 200      # 저마다 따로 셈
+quiet(); mom.news.clear(); mom.tell(ready=True); dad.tell(ready=True); mom.wait('start'); status, out = dad.tell(say='직접 적은 말'); assert status == 400 and '고른 말' in out['message']
+assert dad.tell(say=2)[0] == 200 and mom.wait('say') == {'id': dad.id, 'say': 2}
+kid.enter(); assert kid.tell(say='구경 왔어')[0] == 200 and mom.wait('say', lambda x: x['id'] == kid.id)['say'] == '구경 왔어'      # 기다리는 사람은 적어 보낼 수 있음
+gone = kid.key; kid.tell(leave=1); assert ask('POST', '/api/games/minicar/live', None, {'k': gone, 'say': '나갔는데'})[0] == 400
+words = re.search(r"export const WORDS = \[(.*?)\];", open(os.path.join(common.ROOT, 'app/static/minicar-live.js'), encoding='utf-8').read()).group(1); assert len(re.findall(r"'[^']+'", words)) == minicar_live.WORDS
+assert set(re.findall(r'maxlength="(\d+)"', open(os.path.join(common.ROOT, 'app/static/minicar.html'), encoding='utf-8').read())) == {str(minicar_live.SAY_MAX)}
 
 print('OK test_games_minicar_live', flush=True)
 os._exit(0)

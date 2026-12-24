@@ -9,10 +9,12 @@ const QUIET = 1.6;      // 초, 이만큼 소식이 없으면 흐리게 하고 �
 const cid = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => b.toString(36)).join('').slice(0, 16);      // 이 창의 이름 (다시 이을 때 알아봄)
 const post = (path, body, more) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...more });
 
+/* 달리는 동안 고르는 말. 수를 바꾸면 minicar_live.py의 WORDS도 함께 */
+export const WORDS = ['빨리 와!', '기다려!', '잘한다!', '아깝다!', '미안!', '비켜 줘!'];
 let es = null, key = '', wait = 0, seq = 0, flying = 0;
 export const live = {
     me: 0, room: null, down: false,      // room: 서버가 준 방의 모습 {id, track, members, race}. 들어와 있지 않으면 null
-    on: { room() {}, start() {}, gone() {} },
+    on: { room() {}, start() {}, move() {}, say() {}, gone() {} },
     /* 함께 달릴 사람을 기다리는 방들 */
     async waiting() { const res = await fetch(`${API}?rooms=1`, { cache: 'no-cache', signal: AbortSignal.timeout?.(6000) }); return res.ok ? (await res.json()).rooms : []; },
     /* 방에 들어감. id가 없으면 기다리는 방으로, 그런 방도 없으면 track으로 새 방을 엶 */
@@ -26,6 +28,7 @@ export const live = {
             hear('room', r => { live.room = r; live.on.room(); });
             hear('start', r => { seq = 0; live.on.start(r); });
             hear('m', m => live.on.move(m));
+            hear('say', s => live.on.say(s));
             hear('bye', () => { live.shut(); live.on.gone('다른 창에서 함께 달리기를 열었어요'); });
             s.onerror = () => { if (es !== s) return; live.down = true; if (s.readyState === EventSource.CLOSED) { clearTimeout(late); const was = live.room; live.shut(); if (was) live.on.gone('방과 연결이 끊어졌어요'); else no(new Error('')); } else if (live.room) live.on.room(); };
         });
@@ -34,6 +37,11 @@ export const live = {
     leave() { if (key) post(`${API}/live`, { k: key, leave: 1 }, { keepalive: true }).catch(() => { /* 연결이 끊기면 서버가 알아챔 */ }); live.shut(); },
     /* 방에 알림: {ready} · {track} · {done, ms} · {quit} */
     async tell(body) { if (!key) return; try { const res = await post(`${API}/live`, { k: key, ...body }); if (!res.ok) throw new Error(((await res.json()).message || '').replace(/^❌ /, '')); return true; } catch (e) { return false; } },
+    /* 방에 모인 사람 모두에게 말함: 글, 또는 고른 말(WORDS)의 번호. 보냈으면 빈 글, 못 보냈으면 그 까닭 */
+    async say(what) {
+        if (!key) return '방과 연결이 끊어졌어요';
+        try { const res = await post(`${API}/live`, { k: key, say: what }); return res.ok ? '' : ((await res.json()).message || '보내지 못했어요').replace(/^❌ /, ''); } catch (e) { return '연결되지 않아 보내지 못했어요'; }
+    },
     /* 달리는 동안 내 차의 자리를 1초에 여덟 번. 앞에 보낸 것이 밀려 있으면 이번은 건너뜀 */
     send(dt, c, t) {
         if (!key || (wait -= dt) > 0 || flying > 2) return; wait = SEND; flying++;

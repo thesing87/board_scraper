@@ -1,8 +1,8 @@
 """게임 '거실 그랑프리'의 함께 달리기: 방에 모여 출발선에 서고, 같은 순간에 출발해 서로의 차를 보며 달려요. 기록·동전은 minicar.py
 
-- 화면이 /api/games/minicar/live?room=ID&cid=창 이름 을 SSE(EventSource)로 열어 두면 방의 소식을 받음: hello · room(방의 모습 전체) · start · m(차의 자리) · bye
+- 화면이 /api/games/minicar/live?room=ID&cid=창 이름 을 SSE(EventSource)로 열어 두면 방의 소식을 받음: hello · room(방의 모습 전체) · start · m(차의 자리) · say(누가 한 말) · bye
 - 방은 POST /api/games/minicar/live {action: gather, room, track}로 찾거나 엶. 손님 주소(guests.py)로 들어온 사람은 혼자만 달림
-- 보내는 것은 POST /api/games/minicar/live {k: 열쇠, …}: ready · track · m · done · quit · leave. 로그인은 들어올 때 한 번만 확인하고
+- 보내는 것은 POST /api/games/minicar/live {k: 열쇠, …}: ready · track · m · say · done · quit · leave. 로그인은 들어올 때 한 번만 확인하고
   그때 준 열쇠로 그 사람을 알아봄 (한 사람이 1초에 8번 보내므로, 그때마다 DB를 읽으면 NAS에 무거움)
 - 차는 저마다 자기 기기에서 몰고 서버는 자리를 옮겨 주기만 함. 시간도 자기 기기에서 재므로 연결이 느려도 기록은 그대로
 - 방은 메모리에만 있음 (서버를 다시 켜면 없어짐). 연결이 끊겨도 GRACE초 동안은 자리를 남겨 두어, 다시 이어지면 그대로 달림
@@ -24,12 +24,16 @@ PING = 4                       # 초, 이만큼 보낼 게 없으면 빈 줄을 
 GAP = 0.05                     # 초, 한 사람의 자리는 이보다 자주 받지 않음
 RACES = 200                    # 달린 판을 이만큼 기억함 (아직 안 열린 길을 함께 달린 기록을 받을 때 씀)
 MOVE = 13                      # 자리 한 번의 수: 차례, 시간, x, z, y, 보는 쪽, x·z·y로 가는 빠르기, 나아간 칸, 빠르기, 핸들, 표시
+WORDS = 6                      # 달리는 동안 고르는 말의 수 (minicar-live.js의 WORDS와 같아야 함)
+SAY_MAX, SAY_MOST, SAY_WINDOW = 60, 5, 6      # 한 번에 60자까지, 6초에 다섯 번까지
+JOINER = '\u200d'              # 그림 글자 여럿을 하나로 잇는 보이지 않는 글자
 
 
 class Member:
     def __init__(self, user, car, opened):
         self.id, self.name, self.car, self.opened = user['id'], user['name'], car, opened
         self.state = 'room'            # room 모이는 중 · ready 준비됨 · race 달리는 중
+        self.said = []                 # 요즘 말한 시각들 (너무 빨리 여러 번 보내는 것을 막음)
         self.enter('')
 
     def enter(self, cid):
@@ -230,6 +234,8 @@ class Hub:
                     self._try_start(room)
             elif 'track' in b:
                 self._track(room, me, b['track'])
+            elif 'say' in b:
+                self._say(room, me, b['say'])
             elif 'done' in b:
                 self._done(room, me, b['done'], b.get('ms'))
             elif 'quit' in b:
@@ -262,6 +268,27 @@ class Hub:
             if m.state == 'ready':
                 m.state = 'room'
         self._news(room)
+
+    @staticmethod
+    def _say(room, me, what):
+        """방에 모인 사람 모두에게(나에게도) 말함. 숫자는 고른 말(minicar-live.js의 WORDS), 글은 직접 적은 말. 어디에도 남기지 않음"""
+        if type(what) is int:
+            if not 0 <= what < WORDS:
+                raise GameError('보낼 수 없는 말이에요.')
+        elif isinstance(what, str):
+            if me.state == 'race':
+                raise GameError('달리는 동안에는 고른 말만 보낼 수 있어요.')
+            what = ' '.join(''.join(c if c.isprintable() or c == JOINER else ' ' for c in what).split())
+            if not what.strip(JOINER) or len(what) > SAY_MAX:
+                raise GameError(f'{SAY_MAX}자까지 보낼 수 있어요.')
+        else:
+            raise GameError('보낼 수 없는 말이에요.')
+        now = time.monotonic()
+        me.said = [t for t in me.said if now - t < SAY_WINDOW]
+        if len(me.said) >= SAY_MOST:
+            raise GameError('조금만 천천히 말해 주세요.')
+        me.said.append(now)
+        room.send('say', {'id': me.id, 'say': what})
 
     def _done(self, room, me, run, ms):
         row = room.row(me.id)
