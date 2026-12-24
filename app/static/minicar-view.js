@@ -191,7 +191,7 @@ async function build(T) {
 /* 부엌을 걸어 다니는 가족: 인테리어의 잠옷 캐릭터 (interior-avatar.js와 같은 파일) */
 const gltf = new GLTFLoader();
 async function person() {
-    const at = f => `/avatar/${f}?v=2`, tex = async (f, color) => Object.assign(await tl.loadAsync(at(f)), { flipY: false, anisotropy: 4, colorSpace: color ? THREE.SRGBColorSpace : THREE.NoColorSpace });
+    const at = f => `/avatar/${f}?v=3`, tex = async (f, color) => Object.assign(await tl.loadAsync(at(f)), { flipY: false, anisotropy: 4, colorSpace: color ? THREE.SRGBColorSpace : THREE.NoColorSpace });
     const [body, moves, gait, map, normalMap] = await Promise.all([gltf.loadAsync(at('pajama.glb')), gltf.loadAsync(at('moves.glb')), gltf.loadAsync('/avatar/pajama_run.glb?v=2'), tex('pajama_c.webp', true), tex('pajama_n.webp', false)]);
     const root = new THREE.Group(), wrap = new THREE.Group(), tall = 1.62, skin = new THREE.MeshStandardMaterial({ map, normalMap, roughness: .88 }), hip = body.scene.getObjectByName('Hips').position.clone();
     body.scene.traverse(o => { if (o.isMesh) { o.material = skin; o.frustumCulled = false; } }); wrap.scale.setScalar(tall); wrap.rotation.y = PI; wrap.add(body.scene); root.add(wrap);      // 몸이 -z를 보는 캐릭터라 돌려 세움

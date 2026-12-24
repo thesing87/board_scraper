@@ -5,6 +5,7 @@
   - 색: 로컬 AI(UltraTex)가 3D 몸을 여섯 방향에서 보고 새로 그린 2D 그림을 온몸에 입힘 (온몸 한 번 + 머리만 크게 한 번). 안 보인 자리 메우기·살색 맞추기·머리카락 자리는 코드로
   - 만드는 도구는 저장소 밖 `output/art_avatar/` (몸·뼈대: make.py · face2.py · export.py, 색: over.py → wear.py → hair.py --over → dress_app.py)
   - 멜빵바지는 뒷머리 모양도 다시 빚음: 3D로 만들 때 나온 철사 같은 고리가 면을 줄이며 부서져 뾰족했던 것을 도톰한 컬로 메움 (`output/art_avatar/shape/`: sdf → cast → prep → low → carry, 색을 다시 입힌 뒤 dress_shape.py)
+  - 나머지 열한 명은 머리만 새로 다듬은 것: 머리카락의 갈라지고 뾰족한 곳을 메워 다시 줄인 머리를 지금 옷·손 위에 이어 붙임. 이은 곳은 옷깃 안쪽 목에 숨김 (`output/art_avatar/graft/`: one.sh = cut → join → pack → build, 그다음 dress_shape.py). 잠옷을 바꾸면 `minicar-view.js`의 `?v=`도 올림
 - 캐릭터마다: `<이름>.glb`(몸·뼈대, 키가 1) · `_c.webp`(색) · `_n.webp`(요철) · `_h.webp`(머리카락 자리, 머리색을 고른 때만 받음) · `_t.webp`(고르는 칸의 얼굴 그림)
 - `moves.glb`: 모든 캐릭터가 같이 쓰는 동작 (Idle_A·Idle_B·Walk_A·Runing_A·LookingAround·Jump_B_Full·FightM_Pose·Death_A). 엉덩이 자리는 '엉덩이 높이 = 1'로 적혀 있어 화면이 캐릭터에 맞춰 곱함
   - 두리번·기지개·점프·포즈·쓰러지기는 RG Poly **Cartoon City Massive Pack – Characters** 무료판(CC0, https://rg-poly.itch.io/cartoon-city-massive-pack-characters)의 동작을 새 뼈대로 옮긴 것
