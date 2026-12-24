@@ -30,8 +30,8 @@ COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
 # 벽: 옛 도면은 집 둘레 n번째 벽(back2 …), 지금은 방 번호+변 (r13t: 13번 방의 뒤(t)·앞(b)·왼(l)·오른(r) 변)
 EDGE_RE = re.compile(r'^((back|front|left|right)\d{0,2}|r\d{1,10}[tblr])$')
 ITEM_TYPES = ('bed', 'sofa', 'desk', 'table', 'chair', 'wardrobe', 'shelf', 'tvstand', 'tv', 'fridge', 'plant', 'lamp', 'box', 'rug', 'syshelf', 'sink', 'kcab', 'island', 'wc', 'basin', 'shower', 'tub',
-              'washer', 'dryer', 'acwall', 'acstand', 'curtain', 'vanity', 'babybed', 'coffee', 'dresser', 'shoecab')
-ITEM_MODES = ('shelf', 'rod', 'mix', 'low', 'upper', 'tall', 'left', 'right', 'glass3')
+              'washer', 'dryer', 'acwall', 'acstand', 'curtain', 'vanity', 'babybed', 'coffee', 'dresser', 'shoecab', 'pillar')
+ITEM_MODES = ('shelf', 'rod', 'mix', 'low', 'upper', 'tall', 'left', 'right', 'glass3', 'round')
 OPENING_TYPES = ('door', 'window', 'balcony', 'sash', 'entry')
 FLOORS = ('oak', 'light', 'tile')
 SHAPES = ('rect', 'L', 'U')
@@ -159,10 +159,12 @@ def clean_data(d):
         name = it.get('name')
         if not isinstance(name, str):
             raise InteriorError('가구 이름이 올바르지 않아요.')
+        # 기둥: 높이·색은 저장하지 않음 (화면이 선 자리 방의 천장·벽 색으로 그림)
+        look = {} if it.get('type') == 'pillar' else {'h': _num(it.get('h'), 0.1, SIZE_MAX, '가구 크기'), 'color': _color(it.get('color'))}
         items.append({
             'id': _id(it.get('id')), 'type': _pick(it.get('type'), ITEM_TYPES, '가구 종류'), 'name': name.strip()[:ITEM_NAME_MAX],
-            'w': _num(it.get('w'), 0.1, SIZE_MAX, '가구 크기'), 'd': _num(it.get('d'), 0.1, SIZE_MAX, '가구 크기'), 'h': _num(it.get('h'), 0.1, SIZE_MAX, '가구 크기'),
-            'color': _color(it.get('color')), 'x': _num(it.get('x'), what='위치'), 'z': _num(it.get('z'), what='위치'), 'y': _num(it.get('y', 0), what='높이'),
+            'w': _num(it.get('w'), 0.1, SIZE_MAX, '가구 크기'), 'd': _num(it.get('d'), 0.1, SIZE_MAX, '가구 크기'), **look,
+            'x': _num(it.get('x'), what='위치'), 'z': _num(it.get('z'), what='위치'), 'y': _num(it.get('y', 0), what='높이'),
             'rot': _num(it.get('rot', 0), -3600, 3600, '회전'), **({'yAuto': True} if it.get('yAuto') is True else {}),
             **({'hidden': True} if it.get('hidden') is True else {}),
             **({'mode': it['mode']} if it.get('mode') in ITEM_MODES else {}),  # 시스템 선반 칸: 선반·옷봉·선반+옷봉

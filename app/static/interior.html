@@ -178,6 +178,21 @@
       <p class="small help">벽을 다시 누르면 달 자리가 바뀌어요. 빈 곳을 누르거나 Esc를 누르면 끝나요.</p>
     </section>
 
+    <section data-tab="parts" class="card" id="pillarCard">
+      <h3>기둥 세우기</h3>
+      <div id="plNew" class="pl-box"></div>
+      <div class="row"><button id="plAdd" type="button" class="primary">기둥 세우기</button></div>
+      <ul id="plList" class="list"></ul>
+      <p class="small help">크기를 정하고 단추를 누른 뒤, 집에서 세울 바닥을 누르세요. 높이는 천장까지, 색은 그 방 벽 색을 저절로 따라가요.</p>
+    </section>
+
+    <section data-tab="parts" class="card hidden" id="pillarPanel">
+      <h3>선택한 <span id="plName"></span> <span id="plState"></span></h3>
+      <div id="pl" class="pl-box"></div>
+      <div class="row"><button id="plDup" type="button">하나 더</button><button id="plDel" type="button" class="danger">삭제</button></div>
+      <p class="small help">✥를 끌면 옮겨지고 벽과 구석에 착 붙어요. 파란 숫자를 누르면 벽까지 거리를 넣을 수 있어요.</p>
+    </section>
+
     <section data-tab="parts" class="card" id="thickCard">
       <h3>집 전체 벽 두께</h3>
       <div class="wt" id="wtOut"></div>
