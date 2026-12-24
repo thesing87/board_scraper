@@ -15,6 +15,7 @@ import * as ART from '/interior-art.js';   // 재질·가구 모델·바깥 나�
 import { B, M, bx, cyl, rng, wood } from '/interior-furniture.js';
 import { initAvatars, HEIGHT as AV_HEIGHT } from '/interior-avatar.js';
 import { canSeat, isPosed, seatsOf } from '/interior-pose.js';   // 앉기·눕기 자리와 자세
+import { buildTown, townPlan } from '/interior-town.js';   // 집 밖 동네 (걸어 보기)
 let AV = null;   // 아바타 · 함께 보기 · 채팅 (interior-avatar.js), 맨 아래에서 붙임
 
 // ───────── 가구 종류 (기본 치수 cm) ─────────
@@ -678,21 +679,8 @@ function facingOps(e) {
   return out;
 }
 // 걷기·가구 막힘: 방 밖 빈 곳은 막되, 바깥 벽에 단 문 바로 바깥(벽 두께)은 비움 (벽 두께만큼 떨어진 옆 방으로 문으로 지나감)
-function solidCuts() {
-  let rs = cutRects();
-  for (const o of S.openings) {
-    if (!PASS.includes(o.type)) continue;
-    const e = EDGE[o.wall]; if (!e || !exposedAt(e, o.off + o.w / 2)) continue;
-    const a0 = startOf(e) + o.off, a1 = a0 + o.w, l = lineOf(e), nn = e.horiz ? e.n[1] : e.n[0];
-    const T = Math.max(outThickAt(e, o.off + o.w / 2), ...facing(e, o.off, o.off + o.w).filter(([f, g]) => sharedGap(e, f, g)).map(([, g]) => g)), c0 = Math.min(l, l - nn * T), c1 = Math.max(l, l - nn * T);
-    const h = e.horiz ? { x0: a0, x1: a1, z0: c0, z1: c1 } : { x0: c0, x1: c1, z0: a0, z1: a1 };
-    rs = rs.flatMap(r => {
-      if (h.x1 <= r.x0 || h.x0 >= r.x1 || h.z1 <= r.z0 || h.z0 >= r.z1) return [r];
-      return [{ ...r, z1: h.z0 }, { ...r, z0: h.z1 }, { x0: r.x0, x1: h.x0, z0: Math.max(r.z0, h.z0), z1: Math.min(r.z1, h.z1) }, { x0: h.x1, x1: r.x1, z0: Math.max(r.z0, h.z0), z1: Math.min(r.z1, h.z1) }]
-        .filter(u => u.x1 - u.x0 > 0.01 && u.z1 - u.z0 > 0.01);
-    });
-  }
-  return rs;
+function solidCuts() {   // (구멍 계산은 아래 '집 밖 동네'의 openHoles·cutHoles)
+  return cutHoles(cutRects(), openHoles());
 }
 const solids = () => [...solidCuts(), ...S.parts.flatMap(partRects)];
 const hitRect = (it, r) => sat(corners(it), corners(rectItem(r)));
@@ -719,6 +707,7 @@ const fog = new THREE.Fog('#dfe7ee', 18, 45);
 scene.fog = fog;
 const persp = new THREE.PerspectiveCamera(40, 1, 0.05, 120);
 const ortho = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 100);
+persp.layers.enable(1); ortho.layers.enable(1);
 ortho.up.set(0, 0, -1);
 ortho.position.set(0, 30, 0);
 
@@ -1213,14 +1202,11 @@ function buildRoom() {
     });
   }
   // 그림자 범위
-  const R = Math.max(W, D) / 2 + 1;
+  wsAt = -1; if (townSig) townLayout();   // 문·방이 바뀌면 동네도 (걸어 보기에서 다시 그림)
   buildOutside();
   if (selWall && !EDGE[selWall.key]) clearWallSel(); else drawWallSel();
   // 기본 그래픽은 해가 뒤쪽 창으로 들어오게 (방 안에 햇살 무늬)
-  sun.position.set(-R * 0.55, R * 2.0 + 2.5, -R * 1.25);
-  sun.target.position.set(0, 0, 0);
-  Object.assign(sun.shadow.camera, { left: -R * 2.4, right: R * 2.4, top: R * 2.4, bottom: -R * 2.4, near: 0.5, far: R * 8 + 14 });
-  sun.shadow.camera.updateProjectionMatrix();
+  sunAt = ''; aimSun(0, 0, sunR());
   fitTop(); fillWallOpts(); buildUnder(); updateRoomUI();
   for (const it of S.items) if (isPillar(it)) syncItem(it);   // 천장 높이·벽 색을 따라감
 }
@@ -1254,7 +1240,7 @@ function buildItem(it) {
   const ol = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([x, z]) => new THREE.Vector3(x, 0, z))),
     new THREE.LineBasicMaterial({ color: '#2563EB', depthTest: false, transparent: true }));
   ol.renderOrder = 5;
-  plate.add(pm, ol); plate.position.y = 0.015; plate.visible = false;
+  plate.add(pm, ol); plate.position.y = 0.015; plate.visible = false; pm.layers.set(1); ol.layers.set(1);   // 1번 층: 집 밖을 걸을 때는 카메라가 안 봄 (벽을 뚫고 보여서)
   g.add(plate); g.userData.plate = plate;
   if (!isFlat(it)) {
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.22, d + 0.22), new THREE.MeshBasicMaterial({ color: '#000', alphaMap: blobTex, transparent: true, opacity: 0.42, depthWrite: false }));
@@ -2066,7 +2052,7 @@ function loop() {
   if (view !== 'walk' && camKeys.size) camKeyStep(dt);
   edgePanStep(dt); liftStep(dt);
   ctl().update();
-  seatTrack(); if (view === 'walk') walkStep(dt);
+  seatTrack(); if (view === 'walk') walkStep(dt); townStep(dt);
   doorStep(dt); seatProps(dt);
   if (AV) AV.frame(dt);
   updateHolds();
@@ -3543,10 +3529,12 @@ function doorList() {
   return out;
 }
 function walkResolve(x, z) {
-  const doorRs = view === 'walk' ? [...closedDoorRects(), ...openLeafRects()] : [];
+  const doorRs = view === 'walk' ? [...closedDoorRects(), ...openLeafRects()] : [], rs = walkSolids();
   for (let k = 0; k < 3; k++) {
-    x = clamp(x, RAD, S.room.w - RAD); z = clamp(z, RAD, S.room.d - RAD);
-    for (const r of [...solids(), ...doorRs]) { const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, q = pushBox(x - cx, z - cz, (r.x1 - r.x0) / 2, (r.z1 - r.z0) / 2); if (q) { x = cx + q[0]; z = cz + q[1]; } }
+    const L = town.limits; x = clamp(x, L.x0 + RAD, L.x1 - RAD); z = clamp(z, L.z0 + RAD, L.z1 - RAD);
+    if (view === 'walk') for (const o of S.outside) if (!treeGone(o)) { const q = pushRound(x - o.x, z - o.z, (o.kind === 'bush' ? 26 : 9) * o.s); if (q) { x = o.x + q[0]; z = o.z + q[1]; } }   // 도면에 심은 나무
+    for (const r of town.rounds) { const q = pushRound(x - r.x, z - r.z, r.r); if (q) { x = r.x + q[0]; z = r.z + q[1]; } }
+    for (const r of [...rs, ...doorRs]) { const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, q = pushBox(x - cx, z - cz, (r.x1 - r.x0) / 2, (r.z1 - r.z0) / 2); if (q) { x = cx + q[0]; z = cz + q[1]; } }
     for (const it of live()) {
       if (isFlat(it) || isSoft(it) || it.h < 25 || (it.y || 0) > 170) continue;  // 낮은 것(러그)·커튼·머리 위 물건은 통과
       const a = it.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), dx = x - it.x, dz = z - it.z;
@@ -3599,7 +3587,7 @@ function walkStep(dt) {
     } else { mx = fx * J.y + rx * J.x; mz = fz * J.y + rz * J.x; }
   }
   const m = Math.hypot(mx, mz);
-  if (m > 0) [walk.x, walk.z] = walkResolve(walk.x + mx / m * sp, walk.z + mz / m * sp);
+  if (m > 0) for (let i = 0, n = Math.max(1, Math.ceil(sp / 9)); i < n; i++) [walk.x, walk.z] = walkResolve(walk.x + mx / m * sp / n, walk.z + mz / m * sp / n);   // 얇은 벽·울타리를 건너뛰지 않게 조금씩
   if (m > 0 && follow && !(drag && drag.mode === 'orbit')) { const k = Math.exp(-dt * 2.5); walk.oy = Math.atan2(Math.sin(walk.oy), Math.cos(walk.oy)) * k; walk.op *= k; }
   nearDoorStep(); seatStep();
   // 아바타가 있으면 걸음 자리에 서고, 3인칭이면 카메라를 아바타 뒤에 (사이의 벽은 반쯤 비침)
@@ -3656,7 +3644,7 @@ function nearDoorStep() {
 // 문 열고 닫기 (mine: 내가 함 → 함께 보는 사람에게 알림). 닫을 때 문 자리에 서 있으면 밖으로 비켜 섬
 function setDoor(key, open, mine) {
   if (open === openDoors.has(key)) return;
-  if (open) openDoors.add(key); else openDoors.delete(key);
+  if (open) openDoors.add(key); else openDoors.delete(key); wsAt = -1;
   if (view === 'walk') { if (!walk.seat) [walk.x, walk.z] = walkResolve(walk.x, walk.z); if (nearDoor) setNearDoor({ ...nearDoor }); }
   if (mine && AV) AV.door(key, open);
 }
@@ -3709,7 +3697,7 @@ el.addEventListener('pointerup', e => {
 const SEAT_REACH = 70;   // cm, 가구 가장자리에서 몸 가운데까지
 const sitBtn = $('sitBtn'), lieBtn = $('lieBtn');
 let seatNear = { sit: null, lie: null };
-const wallRects = () => [...solids(), ...closedDoorRects()];
+const wallRects = () => [...walkSolids().filter(r => !town.solids.includes(r)), ...closedDoorRects()];
 const clearWay = (ax, az, bx, bz, rs = wallRects()) => {   // 두 자리 사이에 벽·닫힌 문이 없는지
   const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 6));
   for (let i = 0; i <= n; i++) { const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n; if (rs.some(r => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1)) return false; }
@@ -3784,6 +3772,7 @@ function seatAdopt() {
   if (walk.seat) { AV.seat(walk.seat, null, false); return; }
   if (!isPosed(m.a)) return;
   if (m.a === 'floor') { walk.seat = { key: 'floor', item: null, kind: 'sit', a: 'floor', x: m.x, z: m.z, yaw: m.yaw, y: m.y, from: null }; return; }
+  const bench = townLayout().seats.find(q => q.a === m.a && Math.hypot(q.x - m.x, q.z - m.z) < 25); if (bench) { walk.seat = { ...bench, from: null }; return; }
   for (const it of live()) if (canSeat(it)) for (const q of seatsOf(it, AV.myTall())) if (q.a === m.a && Math.hypot(q.x - m.x, q.z - m.z) < 25) { walk.seat = { ...q, y: m.y, from: null, sig: null }; return; }
   const [x, z] = walkResolve(m.x, m.z); AV.seat(null, { x, z, yaw: m.yaw }, false);
 }
@@ -3819,6 +3808,10 @@ function seatStep() {
       if (!clearWay(at.x, at.z, q.x, q.z, rs)) continue;
       best[q.kind] = q; bd[q.kind] = d;
     }
+  }
+  if (townOut) for (const q of town.seats) {
+    const d = Math.hypot(at.x - q.x, at.z - q.z); if (d > 120 || d >= bd.sit) continue;
+    taken ||= AV.sitting(true); if (!taken.some(t => Math.hypot(t.x - q.x, t.z - q.z) < 30)) { best.sit = q; bd.sit = d; }
   }
   seatBtns(best.sit, best.lie); seatNear.d = bd.sit;
 }
@@ -3858,6 +3851,117 @@ function seatProps(dt) {
   for (const [k, g] of props) if (!want.has(k)) { disposeTree(g); propG.remove(g); props.delete(k); }
   for (const [k, make] of want) if (!props.has(k)) { const g = make(); propG.add(g); props.set(k, g); }
 }
+
+// ───────── 걸어 보기: 집 밖 동네 (자리·그림은 interior-town.js) ─────────
+// 걸어 보기에서만 그림. 휴대폰은 밖에 있거나 바깥 문이 열려 있을 때만 (집 안에서는 예전처럼 가볍게)
+const townG = new THREE.Group(); scene.add(townG);
+let town = null, townSig = '', townMade = null, townOn = false, townOut = false, townT = 0;   // town: 자리(townPlan) · townMade: 그린 것(buildTown)
+const inHouse = (x, z, pad = 14) => S.room.rooms.some(q => inRect(q, x, z, pad));
+const houseDist = (x, z) => Math.min(...S.room.rooms.map(q => Math.hypot(Math.max(0, q.x - x, x - q.x - q.w), Math.max(0, q.z - z, z - q.z - q.d))));   // 집에서 떨어진 거리 (cm)
+// 밖으로 나가는 문 (현관 > 문 > 샷시창 > 베란다 입구 차례, 바로 앞에 다른 방이 있는 문은 뒤로)
+function exitList() {
+  const rank = { entry: 0, door: 1, sash: 2, balcony: 3 };
+  return S.openings.filter(o => PASS.includes(o.type)).map(o => {
+    const e = EDGE[o.wall], a = o.off + o.w / 2; if (!e || !exposedAt(e, a)) return null;
+    const f = facing(e, o.off, o.off + o.w); if (f.some(([x, g]) => sharedGap(e, x, g) || g < 200)) return null;
+    const g = wallGeo(o.wall), p = g.p(a), t = outThickAt(e, a);
+    return { o, id: o.id, type: o.type, x: p[0] - g.n[0] * t, z: p[1] - g.n[1] * t, n: [-g.n[0], -g.n[1]], rank: rank[o.type] + (f.length ? 10 : 0) };
+  }).filter(Boolean).sort((a, b) => a.rank - b.rank || a.id - b.id);
+}
+let exits = [];
+function townLayout() {
+  exits = exitList();
+  const H = { w: S.room.w, d: S.room.d, rooms: S.room.rooms.map(q => ({ x: q.x, z: q.z, w: q.w, d: q.d })), eave: hMax(), exits: exits.map(e => ({ x: e.x, z: e.z, n: e.n })) }, sig = JSON.stringify(H);
+  if (sig !== townSig) { townSig = sig; town = townPlan(H); if (townMade) { disposeTree(townG); townG.clear(); townMade = null; } }
+  return town;
+}
+function townBuild() {
+  if (townMade || !townLayout()) return;
+  townMade = buildTown(town); townG.add(townMade.root);
+}
+// 문·창 구멍 (바깥 벽): 벽 두께만큼(벽 하나를 나눠 쓰는 옆방이 있으면 그 틈까지)
+function openHoles() {
+  const out = [];
+  for (const o of S.openings) {
+    if (!PASS.includes(o.type)) continue;
+    const e = EDGE[o.wall]; if (!e || !exposedAt(e, o.off + o.w / 2)) continue;
+    const a0 = startOf(e) + o.off, a1 = a0 + o.w, l = lineOf(e), nn = e.horiz ? e.n[1] : e.n[0];
+    const T = Math.max(outThickAt(e, o.off + o.w / 2), ...facing(e, o.off, o.off + o.w).filter(([f, g]) => sharedGap(e, f, g)).map(([, g]) => g)), c0 = Math.min(l, l - nn * T), c1 = Math.max(l, l - nn * T);
+    out.push({ o, ...(e.horiz ? { x0: a0, x1: a1, z0: c0, z1: c1 } : { x0: c0, x1: c1, z0: a0, z1: a1 }) });
+  }
+  return out;
+}
+function cutHoles(rs, holes) {
+  for (const h of holes) rs = rs.flatMap(r => {
+    if (h.x1 <= r.x0 || h.x0 >= r.x1 || h.z1 <= r.z0 || h.z0 >= r.z1) return [r];
+    return [{ ...r, z1: h.z0 }, { ...r, z0: h.z1 }, { x0: r.x0, x1: h.x0, z0: Math.max(r.z0, h.z0), z1: Math.min(r.z1, h.z1) }, { x0: h.x1, x1: r.x1, z0: Math.max(r.z0, h.z0), z1: Math.min(r.z1, h.z1) }]
+      .filter(u => u.x1 - u.x0 > 0.01 && u.z1 - u.z0 > 0.01);
+  });
+  return rs;
+}
+// 걸을 때 막는 것: 바깥 벽(문 구멍은 비움) · 칸막이 · 닫힌 바깥 문 · 베란다 난간 · 동네의 울타리·집·벤치 (방 고치기에 쓰는 solids()와 달리 집 밖 빈 곳은 안 막음)
+let wsAt = -1, wsV = [];
+function walkSolids() {
+  const now = performance.now(); if (wsAt > 0 && now - wsAt < 150) return wsV;
+  const rs = [], holes = openHoles(); townLayout();
+  for (const e of EDGES) for (const s of e.segs) {
+    if (s[2] != null) continue;
+    const t = outThick(e, s[0], s[1]), a0 = startOf(e) + s[0] - cornerExt(e, s, 0, t), a1 = startOf(e) + s[1] + cornerExt(e, s, 1, t), l = lineOf(e), o = l - (e.horiz ? e.n[1] : e.n[0]) * t, c0 = Math.min(l, o), c1 = Math.max(l, o);
+    rs.push(e.horiz ? { x0: a0, x1: a1, z0: c0, z1: c1 } : { x0: c0, x1: c1, z0: a0, z1: a1 });
+  }
+  wsV = [...cutHoles(rs, holes), ...holes.filter(h => DOORISH.includes(h.o.type) && !openDoors.has('o' + h.o.id)), ...S.parts.flatMap(partRects), ...town.solids];
+  // 베란다 입구 밖의 난간 (나갈 문이 그것뿐이면 비워 둠)
+  if (exits.length && exits[0].type !== 'balcony') for (const e of exits) if (e.type === 'balcony') {
+    const w = e.o.w / 2 + 30, [nx, nz] = e.n, side = (a0, b0, a1, b1) => { const p = [[a0, b0], [a1, b1]].map(([a, b]) => [e.x + nx * a - nz * b, e.z + nz * a + nx * b]); wsV.push({ x0: Math.min(p[0][0], p[1][0]) - 2, x1: Math.max(p[0][0], p[1][0]) + 2, z0: Math.min(p[0][1], p[1][1]) - 2, z1: Math.max(p[0][1], p[1][1]) + 2 }); };
+    side(117, -w, 117, w); side(0, -w, 117, -w); side(0, w, 117, w);
+  }
+  wsAt = now; return wsV;
+}
+// 해와 그림자가 비추는 가운데: 집 안에서는 집, 밖에서는 걷는 사람 둘레
+function aimSun(cx, cz, R) {
+  sun.position.set(cx - R * 0.55, R * 2.0 + 2.5, cz - R * 1.25); sun.target.position.set(cx, 0, cz);
+  Object.assign(sun.shadow.camera, { left: -R * 2.4, right: R * 2.4, top: R * 2.4, bottom: -R * 2.4, near: 0.5, far: R * 8 + 14 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.needsUpdate = true;
+}
+const sunR = () => Math.max(S.room.w, S.room.d) / 200 + 1;
+let sunAt = '';
+const treeBall = new THREE.Vector3(), treeRay = new THREE.Line3();
+function townStep(dt) {
+  const w = view === 'walk', out = w && !inHouse(walk.x, walk.z), far = out ? houseDist(walk.x, walk.z) : 0;
+  let on = w;
+  if (on && lite && !out) on = exits.some(e => (openDoors.has('o' + e.id) || !DOORISH.includes(e.type)) && Math.hypot(e.x - walk.x, e.z - walk.z) < (DOORISH.includes(e.type) ? 600 : 260));
+  if (w && !townMade) { townT += dt; if (on || townT > 1.2) townBuild(); } else if (!w) townT = 0;   // 휴대폰은 들어와서 조금 뒤 미리 그려 둠
+  if (on !== townOn) {
+    townOn = on; fog.near = on ? 30 : 18; fog.far = on ? 95 : 45; persp.far = on ? 220 : 120; persp.updateProjectionMatrix();
+    if (!on) for (const m of outMeshes.values()) m.visible = true;
+  }
+  townG.visible = on && !!townMade;
+  itemsG.visible = !(lite && out && far > 300 && !inHouse(persp.position.x * 100 + S.room.w / 2, persp.position.z * 100 + S.room.d / 2));   // 휴대폰: 집에서 떨어지면 창 너머 가구는 그리지 않음 (집을 바라볼 때 가장 무거워서)
+  const key = out ? `${Math.round(SX(walk.x) / 4) * 4},${Math.round(SZ(walk.z) / 4) * 4}` : ''; if (key !== sunAt) { sunAt = key; if (key) aimSun(...key.split(',').map(Number), 7.5); else aimSun(0, 0, sunR()); }
+  if (out !== townOut) { townOut = out; if (out) persp.layers.disable(1); else persp.layers.enable(1); }
+  $('homeBtn').classList.toggle('hidden', !(out && far > 350));
+  if (!on || !townMade) return;
+  townMade.update(dt, AV ? AV.sitting() : []); townMade.hood.visible = out || inHouse(persp.position.x * 100 + S.room.w / 2, persp.position.z * 100 + S.room.d / 2);
+  // 길·이웃집 자리와 겹치는 도면의 나무는 감추고, 카메라를 가리는 나무도 잠깐 감춤
+  treeRay.start.copy(persp.position); treeRay.end.set(SX(walk.x), 1.3, SZ(walk.z));
+  const hides = (x, y, z, r) => { treeBall.set(x, y, z); const c = treeRay.closestPointToPoint(treeBall, true, pv); return out && c.distanceTo(treeBall) < r; };
+  for (const t of townMade.trees) t.m.visible = !hides(SX(t.x), t.y, SZ(t.z), t.r * 0.95);
+  for (const o of S.outside) { const m = outMeshes.get(o.id); if (m) m.visible = !treeGone(o) && !(o.kind !== 'bush' && hides(m.position.x, 1.7 * o.s, m.position.z, o.s)); }
+}
+const treeGone = o => { const r = o.kind === 'bush' ? 35 : 25; return town.keep.some(k => o.x > k.x0 - r && o.x < k.x1 + r && o.z > k.z0 - r && o.z < k.z1 + r); };
+// 카메라: 집 위에서는 천장 아래로, 집에서 멀어질수록 자유롭게. 이웃집 속으로는 들어가지 않게 당김
+function camTop(x, z, ceil) { if (!townOn) return ceil; const d = houseDist(x * 100 + S.room.w / 2, z * 100 + S.room.d / 2) / 100; return d < 0.6 ? ceil : ceil + (d - 0.6) * 2; }
+function camReach(from, dir, dist) {
+  if (!townOut || !town) return dist;
+  for (let d = 0.5; d <= dist; d += 0.15) { const x = (from.x + dir.x * d) * 100 + S.room.w / 2, z = (from.z + dir.z * d) * 100 + S.room.d / 2, y = from.y + dir.y * d; if (town.blocks.some(b => y < b.h && x > b.x0 - 15 && x < b.x1 + 15 && z > b.z0 - 15 && z < b.z1 + 15)) return Math.max(0.5, d - 0.15); }
+  return dist;
+}
+// 다른 사람이 밖에 있는데 내 화면에 동네가 없으면(3D 보기 등) 감춤
+const strayed = (x, z) => houseDist(x, z) > 500 && !townOn;
+$('homeBtn').addEventListener('pointerdown', e => e.stopPropagation());
+$('homeBtn').onclick = e => {
+  e.stopPropagation(); if (view !== 'walk') return; standUp();
+  const [x, z, yaw] = spawnPoint(); Object.assign(walk, { x, z, yaw, oy: 0, op: 0, pitch: -0.12 }); if (AV) AV.seat(null, { x, z, yaw }, false); walkStep(0);
+};
 
 // ───────── 되돌리기 판 · 화면 안내 ─────────
 // 조각이 바뀐 뒤(되돌리기·다른 사람이 고침) 화면 다시 그리기
@@ -4802,7 +4906,8 @@ window.ledgerBack = () => {
 AV = initAvatars({ scene, SX: v => SX(v), SZ: v => SZ(v), view: () => view, spawn: spawnPoint, resolve: walkResolve, req, toast, el: $,
   // 함께 고치기: 다른 사람이 고친 조각 · 도면 전체 저장 · 다시 이었을 때 놓친 것 맞추기
   onEdit: applyRemote, onReload: m => { if (m.cid !== CID) resync(); },
-  onHello: h => { openDoors.clear(); for (const k of h.doors || []) openDoors.add(k); setNearDoor(null); seatAdopt(); if (plan.id && h.rev !== plan.rev) resync(); },
+  strayed, camTop, camReach, isOut: () => townOut,
+  onHello: h => { openDoors.clear(); wsAt = -1; for (const k of h.doors || []) openDoors.add(k); setNearDoor(null); seatAdopt(); if (plan.id && h.rev !== plan.rev) resync(); },
   sitFloor, standUp, onTaken: () => { toast('다른 사람이 먼저 앉았어요'); standUp(); },
   onDoor: m => setDoor(m.what, m.open, false) });
 computeEdges(); fillRoom(); fillNewPart(); setView('3d'); applyLook(); buildRoom(); rebuildAll(); refresh(); fit3d(); updUndo(); loop();

@@ -23,9 +23,14 @@ export const POSES = {
       ArmL: [-.45, -1, -.12], ForeArmL: [.7, -.4, -.5], HandL: [1, -.2, -.05], ArmR: [.4, -1, -.1], ForeArmR: [-.6, -.6, -.5], HandR: [-1, -.2, -.05] } },
   tub: { hip: .115, tag: .54, look: .3, eye: [.16, .42], turn: 8, rot: { Hips: [32, 0, 0], Chest: [4, 0, 0], Neck: [-14, 0, 0], Head: [-10, 0, 0] },
     aim: sym({ UpperLeg: [-.1, .42, -1], Leg: [.02, -.62, -1], Foot: [-.05, .2, -1], Arm: [-.42, -.75, -.2], ForeArm: [.1, -.1, -1, TW], Hand: [.1, -.3, -1, TW] }) },
+  swing: { hip: .075, down: .1, tag: .57, look: .5, eye: [.02, .47], turn: 6, rot: { Hips: [3, 0, 0], Chest: [0, 0, 0], Neck: [-3, 0, 0] },
+    aim: sym({ UpperLeg: [-.05, -.05, -1], Leg: [0, -1, -.35], Foot: [-.05, -.75, -1], Arm: [-.34, -.62, -.62], ForeArm: [-.1, .82, .58], Hand: [.12, 1, .05] }) },
   floor: { hip: .11, tag: .6, look: .34, eye: [0, .47], turn: 14, rot: { Hips: [6, 0, 0], Chest: [-4, 0, 0], Head: [2, 0, 0] },
     aim: { ...sym({ UpperLeg: [-.95, -.14, -.75], Arm: [-.42, -1, -.25], ForeArm: [-.25, -.42, -1, TW], Hand: [.1, -.4, -1, TW] }), LegL: [1, -.12, -.12], LegR: [-1, -.2, -.42], FootL: [.6, -.5, -.4], FootR: [-.6, -.5, -.5] } },
 };
+// 그네 각도 (앞으로가 +). 시계로 정해 함께 보는 화면끼리 같이 흔들림
+export const swingAt = (x, z) => 0.34 * Math.sin(Date.now() / 1000 * 2.37 + ((x * 7 + z * 3) % 6.28));
+export const SWING_L = 1.75;   // m, 매단 곳에서 앉는 판까지
 export const isPosed = a => Object.hasOwn(POSES, a);
 
 const ORDER = ['Hips', 'Torso', 'Chest', 'Neck', 'Head', ...['L', 'R'].flatMap(s => ['Shoulder', 'Arm', 'ForeArm', 'Hand'].map(n => n + s)), ...['L', 'R'].flatMap(s => ['UpperLeg', 'Leg', 'Foot', 'Toes'].map(n => n + s))];

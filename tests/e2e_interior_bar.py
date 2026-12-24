@@ -124,6 +124,8 @@ def tap(p):
         if js(MENU) is None:
             return
         js("ledgerBack()")
+        if js("return document.elementFromPoint(arguments[0], arguments[1]).tagName", *p) != 'CANVAS':   # 길게 눌러 골라져 막대가 그 자리에 떴음: 다시 누르면 막대 단추가 눌리므로 고른 것부터 풂
+            js("ledgerBack()"); time.sleep(0.3)
 
 
 def bar():

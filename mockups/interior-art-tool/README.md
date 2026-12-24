@@ -22,3 +22,10 @@ Blender 5.3 파이썬으로 모양·재질을 짜고 색·묶음(고른 색 자�
 2. `fin.py <일 폴더> <나올 폴더> chair wc vanity`: webp·glb로 줄이고 `models.json`의 기준색을 고침
 3. 서랍장은 `blender -b --factory-startup -P parts.py -- <나올 폴더>/dresser.glb`: 앞판·손잡이·다리·발굽 네 조각. 치수대로 서랍 수를 나누는 것은 `interior-furniture.js`의 `dresser` (통짜로 하면 크기를 키울 때 서랍이 늘어나 보임). 틈새 그늘은 꼭짓점 색으로 구워 두어 어떤 색·나뭇결에도 어울림
 4. `pair.py <나올 폴더> 이름=<앱 static 폴더의 위> … -- 가구…`: 같은 빛·각도로 찍어 견줌. 끝나면 위의 `thumbs.py`로 카드 그림도 다시
+
+## 집 밖 동네 (`tex_town.py`)
+
+걸어 보기에서 나가는 동네(`app/static/interior-town.js`)의 지붕·외벽·보도블록·아스팔트와 문·창 묶음(`fronts`).
+
+1. 지붕·외벽·보도블록·아스팔트·문·창 그림을 뽑아 한 폴더에 둠 (이름은 `tex_town.py` 위쪽에)
+2. `python tex_town.py <그림 폴더> <나올 폴더>`: 이어 붙는 재질과 요철(`_n`), 문·창 묶음을 webp로. 나온 것을 `app/static/interior/`에 넣음 (아스팔트는 512px면 넉넉함)

@@ -30,7 +30,7 @@ OLD_CHARS = {'Character_1_2_2': 'mustard', 'Character_2_1_3': 'check', 'Characte
              'Character_9_3_4': 'grandpa', 'Character_9_5_7': 'check', 'Character_10_4_3': 'sweat', 'Character_11_3_1': 'knit',
              'Character_B_1': 'check', 'PoliceMan_A_4_1': 'shirt', 'Character_Z_4': 'pajama', 'Character_Z_9': 'grayhood'}
 HAIR_RE = re.compile(r'^#[0-9a-f]{6}$')
-POSED = ('sit', 'edge', 'chair', 'lie', 'loll', 'tub', 'floor')   # 앉기·눕기 (화면의 interior-pose.js POSES와 같음)
+POSED = ('sit', 'edge', 'chair', 'lie', 'loll', 'tub', 'floor', 'swing')   # 앉기·눕기 (화면의 interior-pose.js POSES와 같음)
 ANIMS = ('idle', 'walk', 'run', 'look', 'stretch', 'jump', 'pose', 'fall') + POSED
 SEAT_GAP = 25                  # cm, 앉은 사람끼리 이보다 가까우면 같은 자리
 CHAT_LEN = 200                 # 글자

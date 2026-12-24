@@ -9,7 +9,7 @@ import * as THREE from '/vendor/three/three.module.min.js';
 import { GLTFLoader } from '/vendor/three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from '/vendor/three/addons/utils/SkeletonUtils.js';
 import { CSS2DObject } from '/vendor/three/addons/renderers/CSS2DRenderer.js';
-import { POSES, isPosed, poseClip } from '/interior-pose.js';
+import { POSES, SWING_L, isPosed, poseClip, swingAt } from '/interior-pose.js';
 
 const V = 8;   // 아바타 파일을 바꾸면 올림 (브라우저가 오래 보관함)
 // 이름 → [부르는 말, 키(m), 원래 머리카락의 밝기(머리색을 바꿀 때 결을 살리는 기준)]
@@ -91,7 +91,7 @@ function makeAvatar(name, mine) {
   tagEl.append(bubble, nm);
   const tag = new CSS2DObject(tagEl); tag.position.y = HEIGHT + 0.22; root.add(tag);
   return { root, tag, tagEl, bubble, nm, name, mine, wrap: null, skin: null, mixer: null, acts: {}, cur: null, a: 'idle', look: null, loading: 0, hip: 0.88, tall: HEIGHT, src: null, v: 0, px: null, pz: 0,
-    x: 0, y: 0, z: 0, yaw: 0, tx: 0, ty: 0, tz: 0, tyaw: 0, off: { x: 0, y: 0, z: 0, yaw: 0 }, placed: false, bubbleT: 0 };   // off: 앉고 일어날 때 전 자리에서 미끄러지듯 옮겨 가는 남은 만큼 (나만)
+    x: 0, y: 0, z: 0, yaw: 0, tx: 0, ty: 0, tz: 0, tyaw: 0, off: { x: 0, y: 0, z: 0, yaw: 0 }, sw: 0, stray: false, placed: false, bubbleT: 0 };   // off: 앉고 일어날 때 전 자리에서 미끄러지듯 옮겨 가는 남은 만큼 (나만)
 }
 async function setLook(av, look) {
   const name = WHO[look.char] ? look.char : CHARS[0], key = name + '|' + look.hair; if (av.look === key) return;
@@ -167,7 +167,7 @@ export function initAvatars(ctx) {
   function renderPeople() {
     const ul = $('avPeople'); ul.innerHTML = '';
     for (const av of people.values()) {
-      const li = document.createElement('li'); li.textContent = av.name + (av.mine ? ' (나)' : '');
+      const li = document.createElement('li'); li.textContent = av.name + (av.mine ? ' (나)' : '') + (av.stray ? ' · 동네 산책 중' : '');
       ul.appendChild(li);
     }
     const n = people.size;
@@ -369,9 +369,14 @@ export function initAvatars(ctx) {
         av.x += (av.tx - av.x) * k; av.y += (av.ty - av.y) * k; av.z += (av.tz - av.z) * k; av.yaw += angDiff(av.yaw, av.tyaw) * k;
       }
       const o = av.off, ko = Math.exp(-dt * 7); for (const i in o) o[i] = Math.abs(o[i]) < 0.001 ? 0 : o[i] * ko;
-      av.root.position.set(ctx.SX(av.x + o.x), (av.y + o.y) / 100, ctx.SZ(av.z + o.z)); av.root.rotation.y = av.yaw + o.yaw;
+      av.root.position.set(ctx.SX(av.x + o.x), (av.y + o.y) / 100, ctx.SZ(av.z + o.z)); av.root.rotation.set(0, av.yaw + o.yaw, 0, 'YXZ');
+      if (av.a === 'swing') {   // 그네: 매단 곳을 가운데로 앞뒤로 (흔들림은 천천히 커짐)
+        av.sw += (1 - av.sw) * Math.min(1, dt * 0.7); const t = swingAt(av.x, av.z) * av.sw, f = SWING_L * Math.sin(t);
+        av.root.position.x -= Math.sin(av.yaw) * f; av.root.position.z -= Math.cos(av.yaw) * f; av.root.position.y += SWING_L * (1 - Math.cos(t)); av.root.rotation.x = t;
+      } else av.sw = 0;
+      const stray = ctx.strayed(av.x, av.z); if (stray !== av.stray) { av.stray = stray; renderPeople(); }   // 동네를 안 그리는 화면에서는 멀리 나간 사람을 감추고 이름 옆에 표시
       av.tag.position.y += (tagY(av) - av.tag.position.y) * Math.min(1, dt * 7);
-      av.root.visible = !(av.mine && walking && (!third || camClose));   // 1인칭이거나 카메라가 몸에 붙으면 내 몸은 숨김
+      av.root.visible = !stray && !(av.mine && walking && (!third || camClose));   // 1인칭이거나 카메라가 몸에 붙으면 내 몸은 숨김
       av.tag.visible = av.root.visible;
       if (av.mixer) {
         // 걷기·뛰기는 실제로 움직인 빠르기에 맞춰 발을 디딤
@@ -393,22 +398,22 @@ export function initAvatars(ctx) {
     camUp += ((sat ? me.y / 100 + sat.look * me.tall : HEIGHT * 0.83) - camUp) * Math.min(1, (walk.dt || 0.016) * 7);   // 앉으면 천천히 낮게
     tv.set(ctx.SX(walk.x + me.off.x), Math.min(camUp, ceilH - 0.35), ctx.SZ(walk.z + me.off.z));   // 가슴~어깨 높이를 봄
     // 세로로 긴 화면(휴대폰)은 좌우가 좁아 더 뒤에서
-    const dist = 2.3 * (walk.zoom || 1) / Math.sqrt(Math.min(1, Math.max(0.4, cam.aspect))), cy = walk.yaw + (walk.oy || 0), pt = walk.pitch + (walk.op || 0), cp = Math.cos(pt);   // oy·op: 왼쪽 끌기로 카메라만 돌린 만큼
+    const far = 2.3 * (walk.zoom || 1) / Math.sqrt(Math.min(1, Math.max(0.4, cam.aspect))), cy = walk.yaw + (walk.oy || 0), pt = walk.pitch + (walk.op || 0), cp = Math.cos(pt);   // oy·op: 왼쪽 끌기로 카메라만 돌린 만큼
     cv.set(Math.sin(cy) * cp, -Math.sin(pt), Math.cos(cy) * cp).normalize();   // 카메라가 놓일 쪽 (보는 쪽의 반대)
     // 카메라는 늘 제 거리에: 아바타와 카메라 사이에 있는 벽은 당겨 오지 않고 반쯤 비치게 (fadeWalls)
-    camRay.set(tv, cv); camRay.far = dist;
+    const dist = ctx.camReach(tv, cv, far); camRay.set(tv, cv); camRay.far = dist;
     const wallSet = new Set(walls), between = new Set();
     for (const h of camRay.intersectObjects(walls, true)) { let o = h.object; while (o && !wallSet.has(o)) o = o.parent; if (o) between.add(o); }
     fadeWalls(between, walk.dt || 0.016);
     cam.position.copy(tv).addScaledVector(cv, dist);
-    cam.position.y = clampN(cam.position.y, 0.25, ceilH - 0.08);
+    cam.position.y = clampN(cam.position.y, 0.25, ctx.camTop(cam.position.x, cam.position.z, ceilH - 0.08));
     camClose = cam.position.distanceTo(tv) < 0.75;
     cam.lookAt(tv.x, tv.y + 0.05, tv.z);
     return true;
   }
   // 벽 반투명: 가리는 벽만 재질을 복제해 투명하게, 다 보이게 되면 원래 재질로 (복제한 것은 버림)
   const faded = new Set();
-  const FADE = 0.22;
+  const FADE = 0.22;   // 집 밖에서 벽을 등지면 벽이 화면을 다 덮으므로 거의 안 보이게 (fadeWalls)
   function setWallAlpha(w, a) {
     if (a >= 0.995) {
       if (!w.userData.fadeOn) return;
@@ -432,7 +437,7 @@ export function initAvatars(ctx) {
     for (const w of between) if (!faded.has(w)) { w.userData.fade = 1; setWallAlpha(w, 0.99); }
     for (const w of [...faded]) {
       if (!w.parent) { faded.delete(w); continue; }   // 방을 다시 그려 없어진 벽
-      const tgt = between.has(w) ? FADE : 1, cur = w.userData.fade ?? 1;
+      const tgt = between.has(w) ? (ctx.isOut() ? 0.03 : FADE) : 1, cur = w.userData.fade ?? 1;
       setWallAlpha(w, cur + (tgt - cur) * k);
     }
   }
@@ -459,7 +464,7 @@ export function initAvatars(ctx) {
       Object.assign(me, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, tx: p.x, ty: p.y, tz: p.z, tyaw: p.yaw, placed: true }); clearTimeout(emoteT); play(me, p.a);
     },
     // 앉아 있는 사람들 (others: 나 빼고): [{a, x, y, z, yaw}]
-    sitting: others => [...people.values()].filter(av => av.placed && isPosed(av.a) && !(others && av.mine)).map(av => ({ a: av.a, x: av.mine ? av.x : av.tx, y: av.mine ? av.y : av.ty, z: av.mine ? av.z : av.tz, yaw: av.mine ? av.yaw : av.tyaw })),
+    sitting: others => [...people.values()].filter(av => av.placed && isPosed(av.a) && !(others && av.mine)).map(av => ({ a: av.a, x: av.mine ? av.x : av.tx, y: av.mine ? av.y : av.ty, z: av.mine ? av.z : av.tz, yaw: av.mine ? av.yaw : av.tyaw, sw: av.sw })),
     // 1인칭 눈 자리 (앉거나 누웠을 때): [x cm, y m, z cm]
     eye: () => { const p = me && POSES[me.a]; if (!p) return null; const [b, up] = p.eye, t = me.tall; return [me.x + me.off.x + Math.sin(me.yaw) * b * t * 100, (me.y + me.off.y) / 100 + up * t, me.z + me.off.z + Math.cos(me.yaw) * b * t * 100]; },
     moved: () => sendNow(),

@@ -117,7 +117,7 @@ html.theme-dark :is(.fcard img, #mbImg) { background: #3A404B; }
 #walkPad button.door b { font-size: 26px; line-height: 1; }
 #walkPad button.door[data-open=true] { background: #475569; box-shadow: 0 4px 14px rgba(15,23,42,.35); }
 #walkPad button.door:active { transform: scale(.93); }
-#walkPad button.door.hidden { display: none; }
+#walkPad button.door.hidden, #walkPad button.home.hidden { display: none; }
 @media (max-height: 520px) { #walkPad { flex-flow: row-reverse wrap; align-items: flex-end; max-width: 60%; } }   /* 휴대폰을 눕히면 옆으로 */
 @keyframes doorIn { from { transform: scale(.6); opacity: 0; } }
 /* 조이스틱: 왼쪽 아래 고정 · 반투명 원 + 손잡이. 걸어 보기에서는 채팅을 그 위로 올림 */

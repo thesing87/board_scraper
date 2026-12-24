@@ -72,7 +72,7 @@ assert len(types) == 32 and len(models) >= 9 and len(tiles) >= 10, (len(types), 
 for t in types:
     assert _re.search(rf'^  {t}\(g, w, d, h, c', _shape, _re.M), f'{t} 모양 없음'
 files = [f't_{t}.webp' for t in types + ['pine', 'round', 'bush']] + [f'{m}{e}' for m in models for e in ('.glb', '_c.webp', '_m.webp', '_n.webp')]
-files += [f'{n}.webp' for n, _, _ in tiles] + [f'{n}_n.webp' for n, _, k in tiles if float(k)] + ['models.json', 'books.json', 'books.webp', 'pano.webp', 'pano_s.webp', 'leaf.webp', 'spray.webp', 'tv.webp']
+files += [f'{n}.webp' for n, _, _ in tiles] + [f'{n}_n.webp' for n, _, k in tiles if float(k)] + ['models.json', 'books.json', 'books.webp', 'pano.webp', 'pano_s.webp', 'leaf.webp', 'spray.webp', 'tv.webp', 'fronts.webp']
 files += [f'{n}.webp' for n in _re.findall(r"face\(g, '(\w+)'", _shape)]
 parts = _re.findall(r"ART\.parts\('(\w+)'\)", _shape)   # 부품을 조립하는 가구 (서랍장)
 assert parts == ['dresser'], parts

@@ -13,6 +13,7 @@ export const thumb = type => url(`t_${type}.webp`);
 // ───────── 재질 ─────────
 const TILE = {   // 무늬 한 판의 크기(m) · 요철 세기(0이면 요철 그림 없음)
   wood: [1.3, 0.25], cloth: [0.42, 0.7], wall: [1.4, 0.5], stone: [1.6, 0], bath: [1.2, 0.6], rug: [0, 0.8], wicker: [0.3, 0.8],
+  roof: [1.2, 0.6], siding: [1.2, 0.6], paver: [1.2, 0.5], asphalt: [2.4, 0],   // 집 밖 동네
   floor_oak: [1.7, 0.5], floor_light: [1.7, 0.5], floor_tile: [1.2, 0.5], grass: [2.2, 0],
 };
 export const tileOf = kind => TILE[kind][0];

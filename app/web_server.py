@@ -314,6 +314,7 @@ STATIC_FILES = {
     '/interior.css': ('interior.css', 'text/css; charset=utf-8'),
     '/interior-avatar.js': ('interior-avatar.js', 'application/javascript; charset=utf-8'),
     '/interior-pose.js': ('interior-pose.js', 'application/javascript; charset=utf-8'),
+    '/interior-town.js': ('interior-town.js', 'application/javascript; charset=utf-8'),
     '/interior-art.js': ('interior-art.js', 'application/javascript; charset=utf-8'),
     '/interior-furniture.js': ('interior-furniture.js', 'application/javascript; charset=utf-8'),
     # 모든 페이지 공통 디자인 토큰·바로가기 메뉴
