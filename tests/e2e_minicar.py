@@ -203,7 +203,10 @@ def look():
     # 길 네 곳이 모두 그려짐
     for i in range(4):
         js('return minicar.look(arguments[0])', i); wait(f'minicar.S.T.index === {i}', 20); go(); time.sleep(.3)
-        n = js('return [minicar.VIEW.gl.info.render.calls, minicar.VIEW.gl.info.render.triangles]'); assert n[0] > 25 and n[1] > 20000, (i, n); tap('[data-do=pause]'); tap('.stay [data-do=title]')
+        n = js('return [minicar.VIEW.gl.info.render.calls, minicar.VIEW.gl.info.render.triangles]'); assert n[0] > 25 and n[1] > 20000, (i, n)
+        if i == 1:      # 부엌을 걷는 가족: 발밑 그림자가 발을 따라감 (뼈 이름이 바뀌면 방 가운데에 멈춤)
+            assert js("const w = minicar.VIEW.view.movers.find(m => m.kind === 'person'), P = minicar.VIEW.V3(); return w.walker.feet.length === 2 && w.walker.feet.every((f, k) => { f.getWorldPosition(P); return Math.hypot(P.x - w.parts[k + 1].position.x, P.z - w.parts[k + 1].position.z) < .05; })")
+        tap('[data-do=pause]'); tap('.stay [data-do=title]')
     step('길 네 곳')
 
     for w, h in ((320, 568), (360, 780), (390, 844), (430, 932), (780, 360), (844, 390), (820, 1180), (1280, 800)):

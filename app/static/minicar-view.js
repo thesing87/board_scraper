@@ -192,16 +192,16 @@ async function build(T) {
 const gltf = new GLTFLoader();
 async function person() {
     const at = f => `/avatar/${f}?v=2`, tex = async (f, color) => Object.assign(await tl.loadAsync(at(f)), { flipY: false, anisotropy: 4, colorSpace: color ? THREE.SRGBColorSpace : THREE.NoColorSpace });
-    const [body, moves, map, normalMap] = await Promise.all([gltf.loadAsync(at('pajama.glb')), gltf.loadAsync(at('moves.glb')), tex('pajama_c.webp', true), tex('pajama_n.webp', false)]);
+    const [body, moves, gait, map, normalMap] = await Promise.all([gltf.loadAsync(at('pajama.glb')), gltf.loadAsync(at('moves.glb')), gltf.loadAsync('/avatar/pajama_run.glb?v=2'), tex('pajama_c.webp', true), tex('pajama_n.webp', false)]);
     const root = new THREE.Group(), wrap = new THREE.Group(), tall = 1.62, skin = new THREE.MeshStandardMaterial({ map, normalMap, roughness: .88 }), hip = body.scene.getObjectByName('Hips').position.clone();
     body.scene.traverse(o => { if (o.isMesh) { o.material = skin; o.frustumCulled = false; } }); wrap.scale.setScalar(tall); wrap.rotation.y = PI; wrap.add(body.scene); root.add(wrap);      // 몸이 -z를 보는 캐릭터라 돌려 세움
     const mixer = new THREE.AnimationMixer(body.scene), act = {};
-    for (const c of moves.animations) if (c.name === 'Walk_A' || c.name === 'Idle_A') {      // 엉덩이 자리는 '엉덩이 높이 = 1'로 적혀 있음
+    for (const c of [moves.animations.find(c => c.name === 'Idle_A'), gait.animations.find(c => c.name === 'Walk_A')]) {      // 서 있기는 모두 같이 쓰는 것, 걷기는 잠옷의 다리 길이에 맞춘 것 (?v=는 interior-avatar.js의 RUN_V와 같게). 엉덩이 자리는 '엉덩이 높이 = 1'로 적혀 있음
         const tracks = c.tracks.map(t => { if (t.name !== 'Hips.position') return t; const v = t.values.slice(); for (let i = 0; i < v.length; i += 3) { v[i] = hip.x + v[i] * hip.y; v[i + 1] = hip.y + v[i + 1] * hip.y; v[i + 2] = hip.z + v[i + 2] * hip.y; } return new THREE.VectorKeyframeTrack(t.name, t.times, v); });
         act[c.name] = mixer.clipAction(new THREE.AnimationClip(c.name, c.duration, tracks));
     }
     act.Idle_A.play(); act.Walk_A.play(); act.Walk_A.setEffectiveWeight(0); let go = 0;
-    return { root, step(dt, v) { go = lerp(go, v ? 1 : 0, ease(6, dt)); act.Walk_A.setEffectiveWeight(go); act.Idle_A.setEffectiveWeight(1 - go); act.Walk_A.timeScale = v ? clamp(v / (1.486 * hip.y * tall), .35, 1.5) : .5; mixer.update(dt); }, feet: ['LeftFoot', 'RightFoot'].map(n => body.scene.getObjectByName(n)).filter(Boolean) };
+    return { root, step(dt, v) { go = lerp(go, v ? 1 : 0, ease(6, dt)); act.Walk_A.setEffectiveWeight(go); act.Idle_A.setEffectiveWeight(1 - go); act.Walk_A.timeScale = v ? clamp(v / (1.6 * hip.y * tall), .35, 1.5) : .5; mixer.update(dt); }, feet: ['FootL', 'FootR'].map(n => body.scene.getObjectByName(n)).filter(Boolean) };
 }
 
 /* 방 하나를 화면에 둠. 한 번 꾸민 방은 두었다가 다시 씀 */
