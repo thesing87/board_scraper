@@ -20,8 +20,8 @@ export const CARS = {
     fire: { name: '소방차', cost: 2300, note: '가장 빠르고 묵직하지만 천천히 돌아요', top: 2.72, acc: 2.0, turn: 3.0, grip: 8.4, heavy: 1 },
     gold: { name: '황금 레이스카', cost: 0, gift: 1, note: '네 길에서 금메달을 모두 따면 받아요', top: 2.74, acc: 2.6, turn: 3.25, grip: 8.8 },
 };
-/* 모든 차의 빠르기와 힘에 곱함: 돌기 쉽게 천천히 달리게 (메달 시간은 이 값과 코너 도움을 함께 보고 맞춤, tests/sim_minicar.py) */
-export const PACE = .86;
+/* 모든 차의 빠르기와 힘에 곱함: 돌기 쉽게 천천히 달리게 (메달 시간은 .86 무렵에 맞춘 것이라 지금은 따기 어려움. 바꾸면 tests/sim_minicar.py로 다시 잼) */
+export const PACE = .65;
 /* 한 판에 받는 동전: [금, 은, 동, 메달 없음]. 그 길에서 처음 딴 메달마다 FIRST, 내 기록을 앞당기면 RECORD */
 export const PAY = [100, 70, 45, 25], FIRST = [400, 200, 100], RECORD = 30;
 /* 이번 주 순위 점수: 길마다 가장 빠른 사람부터 */
