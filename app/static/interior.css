@@ -47,8 +47,17 @@ button.danger { color: var(--bad); }
 .list li.hid .nm, .list li.hid .dm, .list li.hid .dot { opacity: .4; }
 .list li.hid .nm { text-decoration: line-through; }
 .list li.hid .eye { opacity: 1; }
+/* 가구 목록의 방 이름 줄: 누르면 그 방 가구가 펼쳐짐 */
+.list li.rg { padding: 0; margin-top: 6px; background: none; }
+.list li.rg button { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 0; border-radius: 9px; background: var(--surface-muted); font-weight: 700; text-align: left; }
+.list li.rg button:hover { background: var(--accent-weak); }
+.list li.rg svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transform: rotate(-90deg); transition: transform .15s; }
+.list li.rg [aria-expanded=true] svg { transform: none; }
+.list li.rg b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list li.rg em { font-style: normal; font-weight: 600; font-size: 12px; color: var(--faint); }
+.list li.sub { padding-left: 14px; }
 #showAll { margin-left: 8px; font-size: 12px; padding: 2px 8px; }
-@media (pointer: coarse) { .list li .eye { padding: 6px 10px; font-size: 18px; } }
+@media (pointer: coarse) { .list li .eye { padding: 6px 10px; font-size: 18px; } .list li.rg button { min-height: 44px; } }
 .small { font-size: 12px; color: var(--faint); line-height: 1.5; margin: 6px 2px 0; }
 
 /* 도구 줄: 앱의 노란 탭 줄에서 이어지는 노란 줄 (yellow.css의 색) */
@@ -197,10 +206,10 @@ input[type=range] { padding: 0; border: 0; }
   #planCard { border: 0; border-radius: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
   #planCard > h3 { order: 2; margin: 0; flex: none; }
   #planCard > h3 .pt { display: none; }
-  #planCard > .row:first-of-type { order: 1; flex: 1; margin: 0; }
-  #planCard > .row:first-of-type select { font-weight: 600; }
-  #planCard > :not(h3):not(.row:first-of-type) { order: 3; flex: 0 0 100%; }
-  #planCard > .plan-btns { margin: 8px 0 0; }
+  #planCard > div.row:first-of-type { order: 1; flex: 1; margin: 0; }
+  #planCard > div.row:first-of-type select { font-weight: 600; }
+  #planCard > :not(h3):not(div.row:first-of-type) { order: 3; flex: 0 0 100%; }
+  #planCard > .plan-btns, #planCard > #planForm { margin: 8px 0 0; }
   #planMore { padding: 3px 9px; font-size: 15px; line-height: 1; }
   #planMore[aria-expanded=true] { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); }
   #planBar:not(.more) .plan-btns, #planBar:not(.more) #planWho, #planBar:not(.more) #planExtra { display: none; }
@@ -259,6 +268,7 @@ input[type=range] { padding: 0; border: 0; }
 .save-state.ok { color: var(--ok); }
 .save-state.bad { color: var(--bad); }
 .plan-btns button { flex: 1; }
+#planName { flex: 1.6; min-width: 0; }
 #planWho:empty { display: none; }
 .conflict { position: absolute; top: 60px; left: 12px; right: 12px; z-index: 4; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   background: #FFF7ED; border: 1px solid #FDBA74; color: #9A3412; font-weight: 600; font-size: 13px; padding: 8px 12px; border-radius: 10px;
@@ -316,7 +326,6 @@ input[type=range] { padding: 0; border: 0; }
 .chat-head i { margin-left: auto; font-style: normal; color: var(--faint); }
 .chat-head em { font-style: normal; font-size: 11px; color: #fff; background: var(--bad); border-radius: 99px; padding: 0 6px; }
 .chat-head em:empty { display: none; }
-.chat.fold .chat-head i { transform: rotate(180deg); }
 .chat.fold .chat-log, .chat.fold .chat-form, .chat.fold .chat-emo { display: none; }
 .chat-log { list-style: none; margin: 0; padding: 0 10px; max-height: 180px; min-height: 40px; overflow-y: auto; font-size: 13px; line-height: 1.45; }
 .chat-log li { padding: 2px 0; word-break: break-word; display: flex; gap: 6px; align-items: baseline; }
@@ -367,14 +376,6 @@ input[type=range] { padding: 0; border: 0; }
   #joy { left: 16px; bottom: calc(28px + env(safe-area-inset-bottom)); width: 124px; height: 124px; }
   #joy i { width: 54px; height: 54px; margin: -27px 0 0 -27px; }
   #view[data-v=walk] .chat { bottom: calc(168px + env(safe-area-inset-bottom)); }
-  .chat.fold { width: auto; border-radius: 99px; }
-  .chat.fold .chat-head { padding: 0; width: 44px; height: 44px; justify-content: center; position: relative; gap: 0; }
-  .chat.fold .chat-head > i, .chat.fold #chatWho { display: none; }
-  .chat.fold .chat-ico { display: inline; font-size: 19px; }
-  .chat.fold #chatN { display: block; position: absolute; right: -2px; bottom: -2px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px;
-    background: var(--accent); color: var(--on-brand); font-size: 11px; line-height: 18px; text-align: center; }
-  .chat.fold #chatN:empty { display: none; }
-  .chat.fold .chat-head em { position: absolute; top: -4px; right: -4px; }
 }
 
 /* 함께 고치기: 다른 사람이 잡고 있는 가구의 이름표 (그 사람 색) */
@@ -432,19 +433,24 @@ input[type=range] { padding: 0; border: 0; }
 @media (max-width: 760px), (pointer: coarse) { .touch-guide { display: block; } }
 
 /* 채팅을 접어 둔 동안 새 말: 한 줄 미리보기 (몇 초 뒤 사라짐, 누르면 펼침) */
-.chat.fold { overflow: visible; }
-.chat-peek { position: absolute; left: 0; bottom: calc(100% + 6px); max-width: 300px; display: flex; gap: 6px; align-items: center;
+/* 접은 채팅은 둥근 단추만 (휴대폰·PC 같음): 오른쪽 아래 숫자는 함께 보는 사람, 위 빨간 숫자는 안 읽은 말 */
+.chat.fold { overflow: visible; width: auto; border-radius: 99px; }
+.chat.fold .chat-head { padding: 0; width: 44px; height: 44px; justify-content: center; position: relative; gap: 0; }
+.chat.fold .chat-head > i, .chat.fold #chatWho { display: none; }
+.chat.fold .chat-ico { display: inline; font-size: 19px; }
+.chat.fold #chatN { display: block; position: absolute; right: -2px; bottom: -2px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px;
+  background: var(--accent); color: var(--on-brand); font-size: 11px; line-height: 18px; text-align: center; }
+.chat.fold #chatN:empty { display: none; }
+.chat.fold .chat-head em { position: absolute; top: -4px; right: -4px; }
+.chat-peek { position: absolute; left: 52px; bottom: 4px; max-width: 300px; width: max-content; display: flex; gap: 6px; align-items: center;
   padding: 7px 12px; border: 1px solid var(--border); border-radius: 14px; background: rgba(255,255,255,.97); box-shadow: 0 4px 16px rgba(15,23,42,.18);
   font-size: 13px; text-align: left; white-space: nowrap; animation: peekIn .2s ease-out; }
 .chat-peek.hidden { display: none; }
 .chat-peek b { flex: none; color: var(--accent); }
 .chat-peek span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .chat:not(.fold) .chat-peek { display: none; }
-@keyframes peekIn { from { opacity: 0; transform: translateY(6px); } }
-@media (max-width: 760px) {
-  .chat.fold .chat-peek { left: 52px; bottom: 4px; max-width: min(230px, calc(100vw - 150px)); border-radius: 18px; }
-  @keyframes peekIn { from { opacity: 0; transform: translateX(-8px); } }
-}
+@keyframes peekIn { from { opacity: 0; transform: translateX(-8px); } }
+@media (max-width: 760px) { .chat.fold .chat-peek { max-width: min(230px, calc(100vw - 150px)); border-radius: 18px; } }
 @media (prefers-reduced-motion: reduce) { .chat-peek { animation: none; } }
 /* 고른 바깥 벽: 누른 자리에 달 문·창 단추, 화면의 거리 표시 */
 .wbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }

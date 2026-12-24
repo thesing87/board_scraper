@@ -266,6 +266,21 @@ def add(user, name, data):
     return {'id': plan_id, 'name': name, 'rev': 1, 'updated_at': now, 'updated_by': user['name']}
 
 
+def copy(user, plan_id, name):
+    """도면을 그대로 베낀 새 도면 (밑에 깐 평면도 그림까지, 채팅은 빼고) → 요약. 배치를 '1안·2안'으로 견줄 때"""
+    name, now = _name(name), _now()
+    with _db() as conn, conn:
+        row = conn.execute("SELECT data FROM interior_plans WHERE id = ?", (_id(plan_id),)).fetchone()
+        if not row:
+            raise InteriorError('도면이 없어요. 다른 사람이 지웠을 수 있어요.')
+        if conn.execute("SELECT COUNT(*) FROM interior_plans").fetchone()[0] >= PLANS_MAX:
+            raise InteriorError(f'도면은 {PLANS_MAX}개까지 만들 수 있어요.')
+        new_id = conn.execute("""INSERT INTO interior_plans(name, data, rev, created_by, updated_by, created_at, updated_at)
+                                 VALUES(?, ?, 1, ?, ?, ?, ?)""", (name, row['data'], user['id'], user['id'], now, now)).lastrowid
+        conn.execute("INSERT INTO interior_unders(plan_id, img, updated_at) SELECT ?, img, ? FROM interior_unders WHERE plan_id = ?", (new_id, now, plan_id))
+    return {'id': new_id, 'name': name, 'rev': 1, 'updated_at': now, 'updated_by': user['name']}
+
+
 def save(user, plan_id, data, rev, force=False):
     """도면 고치기. rev가 지금 것과 다르면(그사이 다른 사람이 고침) force가 아니면 InteriorConflict → 새 rev"""
     s, now = _dump(data), _now()

@@ -40,11 +40,11 @@
     </div>
     <div id="planBar">
     <section class="card" id="planCard">
-      <h3><span class="pt">도면</span> <span id="planState" class="save-state"></span><button id="planMore" class="pc-only" type="button" aria-expanded="false" aria-label="도면 메뉴" title="새 도면·이름 바꾸기·지우기·처음 예시로">⋯</button></h3>
+      <h3><span class="pt">도면</span> <span id="planState" class="save-state"></span><button id="planMore" class="pc-only" type="button" aria-expanded="false" aria-label="도면 메뉴" title="새 도면·복사·이름 바꾸기·지우기·처음 예시로">⋯</button></h3>
       <div class="row">
         <select id="planSel" aria-label="도면 고르기"></select>
       </div>
-      <div class="row plan-btns"><button id="planNew">+ 새 도면</button><button id="planRen">이름 바꾸기</button><button id="planDel" class="danger">지우기</button></div>
+      <div class="row plan-btns"><button id="planNew">+ 새 도면</button><button id="planCopy" title="지금 도면을 그대로 베낀 새 도면 만들기">복사</button><button id="planRen">이름 바꾸기</button><button id="planDel" class="danger">지우기</button></div>
       <div class="row plan-btns plan-exp"><span class="small">내보내기</span><button id="expPlan" type="button">🖼 평면도 그림</button><button id="exp3d" type="button">📷 3D 화면</button><button id="expPrint" type="button">🖨 인쇄</button></div>
       <form id="planForm" class="row hidden"><input id="planName" maxlength="30" placeholder="도면 이름 (예: 안방)"><button id="planOk" type="submit" class="primary">만들기</button><button id="planCancel" type="button">취소</button></form>
       <p class="small" id="planWho"></p>

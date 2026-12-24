@@ -2242,8 +2242,30 @@ function setHidden(it, on) {
 function del() { const it = sel(); if (!it) return; const g = meshes.get(it.id); disposeTree(g); itemsG.remove(g); meshes.delete(it.id); S.items = S.items.filter(o => o !== it); select(null); }
 $('delBtn').onclick = del;
 
+// 가구 목록은 방 이름 아래로 묶어 접어 둠: 방을 누르면 펼치고, 집에서 가구를 고르면(옮겨서 방이 바뀌어도) 그 방이 저절로 펼쳐짐.
+// 저절로 펼친 방은 다른 방 가구를 고르면 다시 접힘. 가구가 한 방에만 있으면 묶지 않고 그냥 목록
+const OUT_ROOM = 0, roomsOpen = new Set();   // 펼친 방 번호 (방 밖은 0)
+let roomAuto = null, listSel = '';
+const listRoom = it => { const q = roomAt([it.x, it.z]); return q ? q.id : OUT_ROOM; };
+function foldRooms() { roomsOpen.clear(); roomAuto = null; listSel = ''; }
+function openSelRoom() {
+  const it = sel(), r = it && listRoom(it), key = it ? `${it.id}:${r}` : '';
+  if (key === listSel) return;
+  listSel = key; if (!it || roomsOpen.has(r)) return;
+  roomsOpen.delete(roomAuto); roomsOpen.add(r); roomAuto = r;
+}
+const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>';
+function roomHead(id, name, rows, warn) {
+  const li = document.createElement('li'), b = document.createElement('button'); li.className = 'rg'; b.type = 'button';
+  b.innerHTML = `${ARROW}<b></b>${warn ? '<span class="bad" title="겹치거나 막힌 가구가 있어요">!</span>' : ''}<em>${rows.length}</em>`;
+  b.querySelector('b').textContent = name;
+  const show = () => { const on = roomsOpen.has(id); b.setAttribute('aria-expanded', on); rows.forEach(r => r.classList.toggle('hidden', !on)); };
+  b.onclick = () => { if (roomAuto === id) roomAuto = null; if (!roomsOpen.delete(id)) roomsOpen.add(id); show(); };
+  li.appendChild(b); show(); return li;
+}
 function renderList(why) {
-  const ul = $('list'); ul.innerHTML = '';
+  const ul = $('list'); ul.innerHTML = ''; openSelRoom();
+  const groups = new Map([...S.room.rooms.map(q => [q.id, { name: q.name, rows: [] }]), [OUT_ROOM, { name: '방 밖', rows: [] }]]);
   const nHid = S.items.filter(i => i.hidden).length;
   $('cnt').textContent = `${S.items.length}개` + (nHid ? ` · 숨김 ${nHid}` : '');
   $('showAll').classList.toggle('hidden', !nHid);
@@ -2258,8 +2280,10 @@ function renderList(why) {
     eye.onclick = e => { e.stopPropagation(); setHidden(it, !it.hidden); };
     li.appendChild(eye);
     li.onclick = () => { if (it.hidden) { setHidden(it, false); select(it.id); } else select(it.id); };
-    ul.appendChild(li);
+    const g = groups.get(listRoom(it)); g.rows.push(li); if (bad.has(it.id)) g.warn = true;
   }
+  const full = [...groups].filter(([, g]) => g.rows.length);
+  for (const [id, g] of full) { if (full.length > 1) { g.rows.forEach(r => r.classList.add('sub')); ul.appendChild(roomHead(id, g.name, g.rows, g.warn)); } ul.append(...g.rows); }
 }
 
 // ───────── 문·창문 판 ─────────
@@ -3966,7 +3990,7 @@ function loadPlan(p) {
   const converted = !(p.data && p.data.room && Array.isArray(p.data.room.rooms));
   S = normalize(p.data); ensureOutside(); syncJoints();
   base = pieces(S); sync.srv = new Set(pieces(normalize(JSON.parse(JSON.stringify(p.data)))).keys()); hist.length = 0; fut.length = 0;
-  selId = null; selOpen = null; selPart = null; selOut = null; selRoom = null;
+  selId = null; selOpen = null; selPart = null; selOut = null; selRoom = null; foldRooms();
   underImg = p.under || null; loadUnderTex(underImg);
   $('selPanel').classList.add('hidden'); $('openPanel').classList.add('hidden'); $('partPanel').classList.add('hidden'); $('outPanel').classList.add('hidden');
   if (view === 'walk') setView('3d');
@@ -3984,16 +4008,24 @@ function renderPlans() {
 }
 $('planSel').onchange = () => openPlan(+$('planSel').value);
 let planMode = null;
+// 베낀 도면의 이름: '우리 집' → '우리 집 2안' (이미 있으면 3안 …)
+function copyName(name) {
+  const b = (name.replace(/\s*\d+안$/, '') || name).slice(0, 25).trim(), used = new Set(plan.list.map(p => p.name));
+  let n = 2; while (used.has(`${b} ${n}안`)) n++;
+  return `${b} ${n}안`;
+}
 function planForm(mode) {
   planMode = mode;
   $('planForm').classList.toggle('hidden', !mode);
   if (!mode) return;
   const p = plan.list.find(x => x.id === plan.id);
-  $('planName').value = mode === 'rename' && p ? p.name : '';
-  $('planOk').textContent = mode === 'rename' ? '이름 바꾸기' : '새 도면 만들기';
-  $('planName').focus();
+  $('planName').value = !p || mode === 'new' ? '' : mode === 'copy' ? copyName(p.name) : p.name;
+  $('planOk').textContent = { rename: '이름 바꾸기', copy: '복사하기' }[mode] || '새 도면 만들기';
+  if (mode !== 'copy' || !phoneMQ.matches) $('planName').focus();   // 복사는 이름이 이미 적혀 있으니 휴대폰 자판을 띄우지 않음
+  if (mode === 'copy' && !phoneMQ.matches) $('planName').select();
 }
 $('planNew').onclick = () => planForm(planMode === 'new' ? null : 'new');
+$('planCopy').onclick = () => planForm(planMode === 'copy' ? null : 'copy');
 $('planRen').onclick = () => planForm(planMode === 'rename' ? null : 'rename');
 $('planCancel').onclick = () => planForm(null);
 $('planForm').onsubmit = async e => {
@@ -4003,6 +4035,17 @@ $('planForm').onsubmit = async e => {
     const r = await req(API, { action: 'rename', id: plan.id, name });
     if (r.status !== 200) { toast(msgOf(r.data)); return; }
     plan.list.find(x => x.id === plan.id).name = r.data.name; renderPlans();
+  } else if (planMode === 'copy') {   // 서버가 저장된 도면을 베끼므로 먼저 다 보냄
+    if ($('planOk').disabled) return;
+    $('planOk').disabled = true;
+    try {
+      await flushAll();
+      if (isBusy() || plan.conflict) { toast('아직 저장되지 않은 것이 있어요 · 저장된 뒤에 다시 눌러 주세요'); return; }
+      const r = await req(API, { action: 'copy', id: plan.id, name });
+      if (r.status !== 200) { toast(msgOf(r.data)); return; }
+      await openPlan(r.data.plan.id);
+      if (plan.id === r.data.plan.id) toast(`'${r.data.plan.name}'을 열었어요 · 원래 도면은 그대로예요`);
+    } finally { $('planOk').disabled = false; }
   } else {
     await flushAll();
     const r = await req(API, { action: 'add', name, data: blankState() });

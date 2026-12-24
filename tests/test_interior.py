@@ -212,6 +212,28 @@ assert call(API, {'action': 'under', 'id': 99999, 'img': IMG}, yeye)[0] == 400
 assert call(API, {'action': 'under', 'id': pid, 'img': None}, yeye)[0] == 200 and interior.get(pid)['under'] is None
 assert call(API, {'action': 'under', 'id': pid, 'img': IMG}, yeye)[0] == 200
 
+# ---- 도면 복사: 저장된 그대로(평면도 그림까지) 새 도면이 되고, 한쪽을 고쳐도 다른 쪽은 그대로. 채팅은 베끼지 않음
+with storage._db() as conn, conn:
+    conn.execute("INSERT INTO interior_chat(plan_id, user_id, name, text, created_at) VALUES(?, 1, '임기범', '안녕', '2026-12-24 10:00:00')", (pid,))
+assert call(API, {'action': 'copy', 'id': pid, 'name': '2안'})[0] == 401
+src = interior.get(pid)
+st, r = call(API, {'action': 'copy', 'id': pid, 'name': ' 우리 집 2안 '}, yeye)
+assert st == 200 and (r['plan']['name'], r['plan']['rev']) == ('우리 집 2안', 1) and r['plan']['id'] != pid, r
+pid2 = r['plan']['id']; got = interior.get(pid2)
+assert got['data'] == src['data'] and got['under'] == IMG and interior.get(pid) == src
+with storage._db() as conn:
+    assert conn.execute("SELECT COUNT(*) FROM interior_chat WHERE plan_id = ?", (pid2,)).fetchone()[0] == 0
+dd = copy.deepcopy(got['data']); dd['items'] = []
+assert call(API, {'action': 'save', 'id': pid2, 'data': dd, 'rev': 1}, admin)[0] == 200
+assert call(API, {'action': 'under', 'id': pid2, 'img': None}, admin)[0] == 200
+assert interior.get(pid) == src and src['data']['items']
+for b in ({'id': 99999, 'name': 'x'}, {'id': 'x', 'name': 'x'}, {'id': pid, 'name': ' '}, {'id': pid}):
+    assert call(API, {'action': 'copy', **b}, yeye)[0] == 400, b
+n, interior.PLANS_MAX = interior.PLANS_MAX, 2
+assert call(API, {'action': 'copy', 'id': pid, 'name': '3안'}, yeye)[0] == 400 and len(interior.plans()) == 2   # 도면 수 상한
+interior.PLANS_MAX = n
+assert call(API, {'action': 'delete', 'id': pid2}, yeye)[0] == 200
+
 # ---- 이름 바꾸기 · 지우기 · 잘못된 요청
 assert call(API, {'action': 'rename', 'id': pid, 'name': '안방'}, yeye) == (200, {'success': True, 'name': '안방'})
 assert call(API, {'action': 'rename', 'id': pid, 'name': '  '}, yeye)[0] == 400

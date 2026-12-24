@@ -12,6 +12,7 @@ from selenium.webdriver.chrome.options import Options
 
 # 인테리어 휴대폰 손가락: ✥·↻를 오래 눌러도 메뉴가 안 뜨고, 그다음 끌기가 저장·되돌리기까지 됨. 길게 눌러 뜬 메뉴는 손을 떼도 안 눌림.
 # 앱 뒤로 버튼은 가구 놓기·벽 그리기를 그만둠 · '처음 예시로'는 물어봄 · 복제는 같은 방 바로 옆에
+# 가구 목록은 방별로 접혀 있고, 고른 가구의 방이 펼쳐짐 · 도면 복사는 적혀 있는 이름 그대로 한 번 더 누르면 됨
 # 화면 아래 막대: 가구를 고르면 칸은 그대로 두고 단추 넷 · 카드를 누르면 바로 놓기 · 하는 일의 안내와 '끝내기'가 남아 있음
 storage.init_db()
 with socket.socket() as s:
@@ -104,8 +105,9 @@ def click(q):
 
 
 def pick(name):
-    js("[...document.querySelectorAll('#list li')].find(x=>x.querySelector('.nm').textContent===arguments[0]).click()", name)
-    assert until(lambda: shown('.move-knob')), name
+    js("[...document.querySelectorAll('#list .nm')].find(x=>x.textContent===arguments[0]).closest('li').click()", name)
+    # ↻는 크기가 다른 가구를 고르면 새로 만들어져 다음 화면에 나옴 (✥는 앞서 고른 것의 자리가 남아 있을 수 있음)
+    assert until(lambda: shown('.move-knob') and js("return [...document.querySelectorAll('.knob')].some(e=>e.textContent==='↻'&&e.getBoundingClientRect().width>0)")), name
 
 
 def tap(p):
@@ -144,6 +146,14 @@ def apart(*qs):
     return steady(lambda: js("const m=document.getElementById('mbar').getBoundingClientRect();return arguments[0].every(q=>{const r=document.querySelector(q).getBoundingClientRect();return !r.width||r.bottom<=m.top||r.top>=m.bottom||r.right<=m.left||r.left>=m.right})", qs))
 
 
+def rooms():
+    """가구 목록의 방들: {방 이름: (가구 수, 보이는 가구 이름들)}. 방 이름 없이 그냥 목록이면 이름이 ''"""
+    return {n: (c, i) for n, c, i in js("""const out=[];for(const li of document.querySelectorAll('#list > li')){
+        if(li.classList.contains('rg')){out.push([li.querySelector('b').textContent,+li.querySelector('em').textContent,[]]);continue}
+        if(!out.length)out.push(['',document.querySelectorAll('#list .nm').length,[]]);
+        if(!li.classList.contains('hidden'))out.at(-1)[2].push(li.querySelector('.nm').textContent)} return out""")}
+
+
 MENU = "return document.getElementById('ctx').classList.contains('hidden') ? null : document.getElementById('ctx').textContent"
 VIEW = "return document.getElementById('view').dataset.v"
 try:
@@ -152,10 +162,24 @@ try:
     d.add_cookie({'name': k, 'value': v, 'path': '/'})
     js("localStorage.setItem('interior_gesture_seen', JSON.stringify('1'))")
     d.get(BASE + '/interior/')
-    assert until(lambda: js("return document.querySelectorAll('#list li').length") == 2, 30), '도면을 못 불러옴'
+    assert until(lambda: js("return document.querySelectorAll('#list .nm').length") == 2, 30), '도면을 못 불러옴'
     time.sleep(1)
     if shown('#gesture'):
         click('#gOk')
+
+    # ---- 가구 목록: 처음에는 방 이름만. 방을 누르면 펼치고, 고른 가구의 방은 저절로 펼쳐지며 다른 방 가구를 고르면 다시 접힘
+    assert rooms() == {'거실': (1, []), '침실': (1, [])}, rooms()
+    tap(center('#sheetTabs [data-t=items]')); assert until(lambda: not low(), 4)
+    js("document.querySelector('#list').scrollIntoView({block:'center'})"); assert center('#list .rg button') and js("return document.querySelector('#list .rg button').offsetHeight") >= 40
+    tap(center('#list .rg button')); assert rooms() == {'거실': (1, ['책상']), '침실': (1, [])}, rooms()
+    tap(center('#list .rg button')); assert rooms()['거실'] == (1, []), rooms()
+    pick('책상'); assert rooms() == {'거실': (1, ['책상']), '침실': (1, [])}, rooms()
+    pick('침대'); assert rooms() == {'거실': (1, []), '침실': (1, ['침대'])}, rooms()
+    put('#sX', 150); assert until(lambda: saved()[2]['x'] != 600, 6) and rooms() == {'': (2, ['책상', '침대'])}, rooms()   # 가구가 한 방에만 있으면 묶지 않음
+    click('#undoBtn'); assert until(lambda: saved()[2]['x'] == 600, 6)
+    js("ledgerBack()")
+    while not low():
+        js("document.getElementById('sheetGrip').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))")   # 반 → 크게 → 접기
 
     # ---- ↻·✥를 오래 눌러도 메뉴가 안 뜨고 보기도 그대로
     pick('책상')
@@ -320,6 +344,20 @@ try:
     assert until(lambda: len(saved()) == 9, 8), len(saved())
     click('#undoBtn')
     assert until(lambda: set(saved()) == {1, 2} and saved()[1]['name'] == '책상', 8), saved()
+
+    # ---- 도면 복사: 이름이 이미 적혀 있고 자판은 안 뜸. 한 번 더 누르면 베낀 도면이 열리고 원래 것은 그대로
+    before = saved('data'); src, chat = pid, js("return document.getElementById('chatBox').classList.contains('fold')")
+    js("ledgerBack()"); tap(center('#sheetTabs [data-t=plan]')); assert until(lambda: not low(), 4)
+    js("document.getElementById('planCopy').scrollIntoView({block:'center'})"); tap(center('#planCopy'))
+    assert shown('#planForm') and js("return document.getElementById('planName').value") == '손가락 시험 2안' and text('#planOk') == '복사하기'
+    assert js("return document.activeElement.id") != 'planName'
+    js("document.getElementById('planOk').scrollIntoView({block:'center'})"); tap(center('#planOk'))
+    assert until(lambda: js("return document.getElementById('planSel').value") != str(src), 8) and not shown('#planForm')
+    pid = int(js("return document.getElementById('planSel').value"))
+    assert saved('data') == before and text('#planSel option:checked') == '손가락 시험 2안', saved('data')
+    pick('책상'); put('#sX', 20); assert until(lambda: saved()[1]['x'] != 250, 6)
+    pid = src; assert saved('data') == before
+    assert chat and js("return document.getElementById('chatBox').classList.contains('fold')")   # 휴대폰 채팅은 늘 접힌 채
     errs = [x for x in d.get_log('browser') if x['level'] == 'SEVERE' and 'favicon.ico' not in x['message']]   # 쿠키를 넣으려고 연 /interior.css에는 아이콘이 없음
     assert not errs, errs
 finally:

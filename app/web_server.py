@@ -2916,7 +2916,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_interior(self):
         """3D 인테리어 도면 (interior.py): {action: add {name, data} · save {id, data, rev, force} (rev가 다르면 409, force면 덮어씀)
-        · rename {id, name} · delete {id} · under {id, img: data URL | null} (평면도 그림)}
+        · copy {id, name} (그 도면을 평면도 그림까지 베낀 새 도면) · rename {id, name} · delete {id} · under {id, img: data URL | null} (평면도 그림)}
         · 함께 보기 (interior_live.py): avatar {look} · move {id, x, z, yaw, a} · chat {id, text}
         · 함께 고치기: edit {id, ops, nextId, cid} (바뀐 것만 합쳐 저장, 모두에게 edit 소식) · hold {id, what, x, z, rot}
         · 걸어 보기 문: door {id, what: o12|p3, open} (메모리에만, 모두에게 door 소식)"""
@@ -2927,6 +2927,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         pid = b.get('id')
         handlers = {
             'add': lambda: {'plan': interior.add(user, b.get('name'), b.get('data'))},
+            'copy': lambda: {'plan': interior.copy(user, pid, b.get('name'))},
             'save': lambda: interior_live.HUB.save(user, pid, b.get('data'), b.get('rev'), b.get('force') is True, b.get('cid')),
             # 함께 고치기: 바뀐 것만 {id, ops, nextId, cid} · 잡고 있는 가구 {id, what, x, z, rot}
             'edit': lambda: interior_live.HUB.edit(user, pid, b),

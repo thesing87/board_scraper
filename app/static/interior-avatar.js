@@ -160,7 +160,7 @@ export function initAvatars(ctx) {
       ul.appendChild(li);
     }
     const n = people.size;
-    $('chatWho').textContent = n > 1 ? `함께 보는 사람 ${n}명` : '혼자 보는 중';
+    $('chatWho').textContent = n > 1 ? `함께 보는 사람 ${n}명` : '혼자 보는 중'; $('chatHead').title = `채팅 · ${$('chatWho').textContent}`;
     $('avCount').textContent = n > 1 ? n : ''; $('chatN').textContent = n > 1 ? n : '';
   }
 
@@ -232,7 +232,7 @@ export function initAvatars(ctx) {
     clearTimeout(peekT); peekT = setTimeout(() => el.classList.add('hidden'), Math.min(7000, 3500 + text.length * 60));
     try { if (navigator.vibrate && document.visibilityState === 'visible') navigator.vibrate(30); } catch (err) { /* 떨림 막힘 */ }
   }
-  $('chatPeek').onclick = e => { e.stopPropagation(); setFold(false); $('chatIn').focus({ preventScroll: true }); };
+  $('chatPeek').onclick = e => { e.stopPropagation(); setFold(false, true); $('chatIn').focus({ preventScroll: true }); };
   $('chatForm').onsubmit = async e => {
     e.preventDefault();
     const inp = $('chatIn'), text = inp.value.trim(); if (!text || !esPlan) return;
@@ -242,11 +242,23 @@ export function initAvatars(ctx) {
     gotChat(r.data.chat);
   };
   $('chatIn').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') e.target.blur(); });
-  function setFold(on) {
-    $('chatBox').classList.toggle('fold', on); localStorage.setItem('interior_chat_fold', on ? '1' : '');
+  // 접으면 둥근 단추만. 넓은 화면(PC)에서는 혼자면 접고 누가 들어오면 펼침. 직접 접거나 펼치면(byHand) 그 도면을 보는 동안 그대로.
+  // 휴대폰은 늘 접힌 채로 시작하고 저절로 펼치지 않음
+  const phone = matchMedia('(max-width: 760px)');
+  let byHand = false, foldT = 0;
+  function autoFold(wait) {
+    clearTimeout(foldT); if (byHand || phone.matches) return;
+    if (people.size > 1) setFold(false);
+    else if (wait) foldT = setTimeout(autoFold, 4000);   // 나갔다 바로 돌아오기도 하고(새로 고침), '나갔어요'도 읽게 조금 뒤에
+    else if (document.activeElement !== $('chatIn') && !$('chatIn').value) setFold(true);   // 쓰는 중이면 그대로
+  }
+  function setFold(on, hand) {
+    if (hand) byHand = true;
+    if (on === $('chatBox').classList.contains('fold')) return;
+    $('chatBox').classList.toggle('fold', on); $('chatHead').setAttribute('aria-expanded', !on);
     if (!on) { $('chatUnread').textContent = ''; logEl.scrollTop = logEl.scrollHeight; $('chatPeek').classList.add('hidden'); }
   }
-  $('chatHead').onclick = () => setFold(!$('chatBox').classList.contains('fold'));
+  $('chatHead').onclick = () => setFold(!$('chatBox').classList.contains('fold'), true);
   // 채팅창 투명도: ◐ 누르면 막대가 펼쳐짐 · 값은 이 기기에 기억 (20~100%, 바탕만 흐려짐)
   function setOpacity(v) {
     v = Math.max(20, Math.min(100, Math.round(+v || 94)));
@@ -260,11 +272,11 @@ export function initAvatars(ctx) {
     const on = $('chatOpRow').classList.toggle('hidden') === false;
     $('chatOp').setAttribute('aria-expanded', on ? 'true' : 'false');
   };
-  setFold(localStorage.getItem('interior_chat_fold') === '1' || matchMedia('(max-width: 760px)').matches);
+  setFold(true);
   // Enter: 채팅 칸으로 (입력 칸 밖에서)
   addEventListener('keydown', e => {
     if (e.key !== 'Enter' || /INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement.tagName) || !esPlan) return;
-    e.preventDefault(); setFold(false); $('chatIn').focus();
+    e.preventDefault(); setFold(false, true); $('chatIn').focus();
   });
   $('emotes').innerHTML = EMOTES.map(([k, t]) => `<button type="button" data-a="${k}">${t}</button>`).join('');
   $('emotes').onclick = e => { const b = e.target.closest('button'); if (b) emote(b.dataset.a); };
@@ -279,6 +291,7 @@ export function initAvatars(ctx) {
   // ── 연결 (SSE)
   function connect(planId) {
     if (es) { es.close(); es = null; }
+    if (planId !== esPlan) byHand = false;
     clearTimeout(retryT); clearAll(); esPlan = planId; meId = null; sent = '';
     if (!planId) return;
     es = new EventSource(`${API}/live?plan=${planId}`);
@@ -297,14 +310,14 @@ export function initAvatars(ctx) {
       holds.clear(); for (const x of h.holds || []) if (x.id !== meId) holds.set(x.id, x);
       if (ctx.onHold) ctx.onHold();
       if (ctx.onHello) ctx.onHello(h);
-      renderPeople();
+      renderPeople(); autoFold();
     });
     on('edit', m => { if (ctx.onEdit) ctx.onEdit(m); });
     on('reload', m => { if (ctx.onReload) ctx.onReload(m); });
     on('door', m => { if (ctx.onDoor) ctx.onDoor(m); });
     on('hold', x => { if (x.what) holds.set(x.id, x); else holds.delete(x.id); if (ctx.onHold) ctx.onHold(); });
-    on('join', p => { upsert(p); logLine('sys', '', `${p.name}님이 들어왔어요`); renderPeople(); });
-    on('leave', p => { const av = people.get(p.id); if (av) logLine('sys', '', `${av.name}님이 나갔어요`); drop(p.id); if (holds.delete(p.id) && ctx.onHold) ctx.onHold(); renderPeople(); });
+    on('join', p => { upsert(p); logLine('sys', '', `${p.name}님이 들어왔어요`); renderPeople(); autoFold(); });
+    on('leave', p => { const av = people.get(p.id); if (av) logLine('sys', '', `${av.name}님이 나갔어요`); drop(p.id); if (holds.delete(p.id) && ctx.onHold) ctx.onHold(); renderPeople(); autoFold(true); });
     on('move', p => { const av = people.get(p.id); if (av && !av.mine) moveTo(av, p, !av.placed); });
     on('look', p => { const av = people.get(p.id); if (av) setLook(av, p.look); if (p.id === meId) { myLook = p.look; markLook(); } });
     on('chat', m => gotChat(m));
