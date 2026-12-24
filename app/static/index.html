@@ -20,6 +20,7 @@
     <script src="/app.js" defer></script>
     <script src="/app-feed.js" defer></script>
     <script src="/app-view.js" defer></script>
+    <script src="/app-community.js" defer></script>
     <script src="/app-admin.js" defer></script>
     <script src="/app-main.js" defer></script>
 </head>
@@ -230,6 +231,7 @@
                 <button class="settings-tab" role="tab" data-action="settings-tab" data-tab="folders">묶음</button>
                 <button class="settings-tab" role="tab" data-action="settings-tab" data-tab="alerts">알림</button>
                 <button class="settings-tab" role="tab" data-action="settings-tab" data-tab="sources">카테고리</button>
+                <button class="settings-tab" role="tab" data-action="settings-tab" data-tab="community">커뮤니티</button>
                 <button class="settings-tab" role="tab" data-action="settings-tab" data-tab="status">수집 상태</button>
                 <button class="settings-tab" role="tab" data-action="settings-tab" data-tab="users">사용자</button>
             </nav>
@@ -333,6 +335,9 @@
                         <div class="group-list" id="settings-sites"></div>
                     </section>
                 </div>
+
+                <!-- 커뮤니티 베스트가 모으는 곳 (app-community.js renderCommunitySources) -->
+                <div class="settings-pane" data-pane="community" id="cm-sources" hidden><span class="settings-hint">불러오는 중...</span></div>
 
                 <div class="settings-pane" data-pane="users" hidden>
                     <section class="settings-card">

@@ -7,6 +7,7 @@
 - 구글 트렌드 한국 급상승 검색어(RSS): 3시간마다. 순위 계산에는 넣지 않고 '구글 트렌드에도 뜸' 표시에만 씀
 - 에펨코리아 포텐 터짐 (MEMES_FMKOREA, 운영자 허락 범위: 목록의 제목만): 디시와 함께 30분마다 1쪽부터 최대 FM_MAX_PAGES쪽.
   핫딜·정치 표시 글은 뺌. 하루 450개 안팎. 지난 글은 거슬러 모으지 않고, 기록이 FM_MIN_DAYS일 넘으면 계산에 넣음 (그전엔 글 목록에 보여 주기만)
+- 관리자가 인기글 화면에서 더한 디시 갤러리 (community.py, '밈 계산에도 넣기'를 켠 곳만): 더한 지 7일이 지나면 계산에 넣음
 - 유튜브 한국 인기 동영상(YouTube Data API, YOUTUBE_API_KEY가 있을 때): 3시간마다 200개까지. 처음 인기 목록에 오른 날에 한 번만 셈.
   지난 기록을 받아 올 수 없어 기록이 BASELINE_DAYS일 쌓이기 전에는 세지 않고, 디시에서 뜬 말에 그 영상을 같이 보여 주기만 함
 
@@ -209,6 +210,7 @@ ANONYMOUS = {'익명', 'ㅇㅇ'}
 NEWS_RE = re.compile(r'^\W{0,2}(?:속보|단독|긴급|뉴스|기사|오피셜)|(?:페북|페이스북|인스타|트윗|트위터|성명|기자회견)\s*[\)\]]|[\(\[](?:속보|단독|기사|뉴스)[\)\]]')
 
 _lock = threading.Lock()
+_status_lock = threading.Lock()
 _cache = {}
 _last_run = {'dc': 0.0, TREND_SOURCE: 0.0, YT_SOURCE: 0.0, 'explain': 0.0}
 
@@ -217,17 +219,20 @@ _last_run = {'dc': 0.0, TREND_SOURCE: 0.0, YT_SOURCE: 0.0, 'explain': 0.0}
 # 저장
 # ==========================================
 def _save(rows):
-    """제목 저장. 새로 저장한 개수"""
+    """제목 저장. 이미 모은 글이면 추천·댓글 수만 새로 고침. 새로 저장한 개수"""
     added = 0
     now = _now()
     with _db() as conn, conn:
         for r in rows:
             cur = conn.execute("""
-                INSERT OR IGNORE INTO meme_titles(source, post_key, title, board, author, link, day, posted_at, collected_at, category)
-                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT OR IGNORE INTO meme_titles(source, post_key, title, board, author, link, day, posted_at, collected_at, category, votes, comments)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (r['source'], r['post_key'], r['title'], r.get('board', ''), r.get('author', ''), r.get('link', ''),
-                  r['day'], r['posted_at'], now, r.get('category', '')))
+                  r['day'], r['posted_at'], now, r.get('category', ''), r.get('votes'), r.get('comments')))
             added += cur.rowcount
+            if not cur.rowcount and (r.get('votes') is not None or r.get('comments') is not None):
+                conn.execute("UPDATE meme_titles SET votes = COALESCE(?, votes), comments = COALESCE(?, comments) WHERE source = ? AND post_key = ?",
+                             (r.get('votes'), r.get('comments'), r['source'], r['post_key']))
     return added
 
 
@@ -242,9 +247,10 @@ def _known_keys(source, keys):
 
 def _set_status(**values):
     """모으기 상태 (화면 아래 '마지막 확인'). 소스마다 {at, added, error}"""
-    current = status()
-    current.update(values)
-    set_meta(STATUS_META, json.dumps(current, ensure_ascii=False))
+    with _status_lock:   # 관리자가 방금 켠 곳(community.collect_one)이 함께 씀
+        current = status()
+        current.update(values)
+        set_meta(STATUS_META, json.dumps(current, ensure_ascii=False))
 
 
 def status():
@@ -255,6 +261,8 @@ def status():
 
 
 def prune(today=None):
+    import community
+    community.prune_marks(today)
     cut = ((today or date.today()) - timedelta(days=KEEP_DAYS)).isoformat()
     with _db() as conn, conn:
         return conn.execute("DELETE FROM meme_titles WHERE day < ?", (cut,)).rowcount
@@ -283,7 +291,8 @@ def dc_rows(posts, source=None):
         board, title = split_tag(p['title'])
         no = p['id'].rsplit('-', 1)[-1]
         rows.append({'source': source['key'], 'post_key': no, 'title': title, 'board': board or source['board'],
-                     'author': p.get('author') or '', 'link': dc_view_url(source, no), 'day': posted[:10], 'posted_at': posted[:19]})
+                     'author': p.get('author') or '', 'link': dc_view_url(source, no), 'day': posted[:10], 'posted_at': posted[:19],
+                     'votes': int(p['list_votes']) if p.get('list_votes') else None, 'comments': p.get('list_comment_count')})
     return rows
 
 
@@ -315,14 +324,15 @@ def collect_dc(source=None, backfill=False):
     oldest = (date.today() - timedelta(days=BACKFILL_DAYS)).isoformat()
     added = 0
     try:
-        for page in range(1, (BACKFILL_MAX_PAGES if backfill else DC_MAX_PAGES) + 1):
+        for page in range(1, (BACKFILL_MAX_PAGES if backfill else source.get('max_pages') or DC_MAX_PAGES) + 1):
             rows = _dc_page(client, source, page)
             if not rows:
                 break
             known = _known_keys(source['key'], [r['post_key'] for r in rows])
             if not source.get('backfill', True):
                 # 거슬러 모으지 않는 곳은 위에 고정된 오래된 공지를 저장하지 않음 (어제·오늘 글만)
-                added += _save([r for r in rows if r['day'] >= (date.today() - timedelta(days=1)).isoformat()])
+                added += _save([r for r in rows if r['day'] >= (date.today() - timedelta(days=1)).isoformat()
+                                and (r.get('votes') or 0) >= source.get('min_votes', 0)])
             else:
                 added += _save(rows)
             if backfill:
@@ -503,10 +513,21 @@ def source_since(source):
     return row[0] if row else None
 
 
+def late_keys():
+    """뒤늦게 넣은 곳: LATE_SOURCES와 관리자가 밈 계산에도 넣기로 한 디시 갤러리"""
+    import community
+    return set(LATE_SOURCES) | {g['key'] for g in community.meme_galleries()}
+
+
 def late_state(day):
     """뒤늦게 넣은 곳마다 {since, counted, wait_days}: 기록이 LATE_SOURCES일 넘게 쌓였으면 그날 계산에 넣음"""
+    import community
     d = date.fromisoformat(day)
     out = {}
+    for g in community.meme_galleries():
+        # 작은 갤러리는 하루 글이 적어 첫날을 글 수로 알 수 없으므로, 더한 날부터
+        have, need = (d - date.fromisoformat(g['since'])).days, community.MEME_WAIT_DAYS
+        out[g['key']] = {'since': g['since'], 'counted': have >= need, 'wait_days': max(0, need - have)}
     for source, need in LATE_SOURCES.items():
         since = source_since(source)
         have = (d - date.fromisoformat(since)).days if since else 0
@@ -520,8 +541,8 @@ def late_state(day):
 OU_DATE_RE = re.compile(r'(\d{2})/(\d{2})/(\d{2})\s+(\d{1,2}):(\d{2})')
 
 
-def ou_rows(html_text):
-    """유머 베스트 목록 쪽 → 저장할 줄. 날짜는 'YY/MM/DD HH:MM'"""
+def ou_rows(html_text, source=OU_SOURCE, table='humorbest'):
+    """유머 베스트 목록 쪽 → 저장할 줄. 날짜는 'YY/MM/DD HH:MM', 추천은 '추천 수 / 반대 수', 댓글은 제목 뒤 [수]"""
     soup = BeautifulSoup(html_text, 'html.parser')
     rows = []
     for tr in soup.select('tr.view'):
@@ -536,9 +557,11 @@ def ou_rows(html_text):
         no = m.group(1)
         posted = f"20{dm.group(1)}-{dm.group(2)}-{dm.group(3)} {int(dm.group(4)):02d}:{dm.group(5)}:00"
         name = tr.select_one('td.name')
-        rows.append({'source': OU_SOURCE, 'post_key': no, 'title': title, 'board': '오유',
+        ok, cm = tr.select_one('td.oknok'), tr.select_one('.list_memo_count_span')
+        first = lambda tag: next((int(x) for x in re.findall(r'\d+', tag.get_text().replace(',', ''))), None) if tag else None
+        rows.append({'source': source, 'post_key': no, 'title': title, 'board': '오유', 'votes': first(ok), 'comments': first(cm) or 0,
                      'author': name.get_text(strip=True) if name else '',
-                     'link': f'https://www.todayhumor.co.kr/board/view.php?table=humorbest&no={no}', 'day': posted[:10], 'posted_at': posted})
+                     'link': f'https://www.todayhumor.co.kr/board/view.php?table={table}&no={no}', 'day': posted[:10], 'posted_at': posted})
     return rows
 
 
@@ -687,7 +710,7 @@ def _contains(long_term, short_term):
 def _load(day_from, day_to):
     with _db() as conn:
         return [dict(r) for r in conn.execute("""
-            SELECT id, source, title, board, author, link, day, posted_at, category FROM meme_titles
+            SELECT id, source, title, board, author, link, day, posted_at, category, votes, comments FROM meme_titles
             WHERE day BETWEEN ? AND ? ORDER BY posted_at DESC, id DESC
         """, (day_from, day_to))]
 
@@ -697,13 +720,13 @@ class _Days:
 
     def __init__(self, rows, late=(), base_from=None):
         # 세는 곳: 디시와 late(기록이 쌓인 뒤늦게 넣은 곳). 아직 안 세는 곳 제목은 extra에 따로 두고 보여 주기만
-        counted = COUNTED_SOURCES | set(late)
+        counted, late_all = COUNTED_SOURCES | set(late), late_keys()
         self.base_from = base_from
         # 같은 날 같은 제목(실베에 다시 올라온 싱갤 글 등)은 한 번만
         seen, self.rows, self.extra = set(), [], []
         for r in rows:
             key = (r['day'], ' '.join(raw_tokens(split_tag(r['title'])[1])))
-            if r['source'] in LATE_SOURCES and r['source'] not in counted:
+            if r['source'] in late_all and r['source'] not in counted:
                 self.extra.append(r)
             elif r['source'] in counted and not is_news(r['title']) and key not in seen:
                 seen.add(key)
@@ -803,16 +826,17 @@ def _dedupe(items):
 
 def _analyze(day=None):
     """그날의 급상승 말 계산 (풀이 없이, 모은 제목이 그대로면 기억해 둔 결과)"""
+    import community
     day = day or date.today().isoformat()
     d = date.fromisoformat(day)
     with _db() as conn:
         mark = conn.execute("SELECT COALESCE(MAX(id), 0) FROM meme_titles").fetchone()[0]
-    key = (day, mark)
+    late = late_state(day)
+    key = (day, mark, tuple(sorted((k, v['counted']) for k, v in late.items())))
     with _lock:
         if key in _cache:
             return _cache[key]
     span_from = (d - timedelta(days=BASELINE_DAYS + COOL_LOOKBACK)).isoformat()
-    late = late_state(day)
     counted_late = [k for k, v in late.items() if v['counted']]
     data = _Days(_load(span_from, day), counted_late, max((late[k]['since'] for k in counted_late), default=None))
     hot, near, base_count = data.judge(day)
@@ -879,6 +903,7 @@ def _analyze(day=None):
         'day': day, 'today': date.today().isoformat(),
         'titles': data.titles[day], 'trend_count': by_source.get(TREND_SOURCE, 0),
         'sources': [{'key': x['key'], 'name': x['name'], 'count': by_source.get(x['key'], 0)} for x in MEME_DC_SOURCES]
+                   + [{'key': g['key'], 'name': g['name'], 'count': by_source.get(g['key'], 0)} for g in community.meme_galleries()]
                    + [{'key': OU_SOURCE, 'name': OU_NAME, 'count': by_source.get(OU_SOURCE, 0)}]
                    + ([{'key': FM_SOURCE, 'name': FM_NAME, 'count': by_source.get(FM_SOURCE, 0)}] if MEMES_FMKOREA or late[FM_SOURCE]['since'] else [])
                    + ([{'key': YT_SOURCE, 'name': YT_NAME, 'count': by_source.get(YT_SOURCE, 0)}] if YOUTUBE_API_KEY or late[YT_SOURCE]['since'] else []),
@@ -930,60 +955,6 @@ def oldest_day():
         keys = [k for k in DC_KEYS if k in COUNTED_SOURCES]
         row = conn.execute(f"SELECT MIN(day) FROM meme_titles WHERE source IN ({','.join('?' * len(keys))})", keys).fetchone()
     return row[0] if row else None
-
-
-# ==========================================
-# 커뮤니티 베스트 (키워드 게시판 인기글 화면): 모은 인기글 제목을 날마다 사이트별로
-# ==========================================
-BEST_CARDS = [
-    {'key': 'dcbest', 'name': '디시 실베', 'sources': ['dcbest'], 'home': 'https://gall.dcinside.com/board/lists/?id=dcbest'},
-    {'key': 'singlebungle', 'name': '싱갤 개념글', 'sources': ['singlebungle'],
-     'home': 'https://gall.dcinside.com/mgallery/board/lists/?id=singlebungle1472&exception_mode=recommend'},
-    # 야갤 개념글 + 실베에 올라간 [야갤] 글 (비시즌엔 개념글이 하루 몇 개뿐)
-    {'key': 'baseball', 'name': '야갤 개념글', 'sources': ['baseball_best'], 'also_dcbest_board': '야갤',
-     'home': 'https://gall.dcinside.com/board/lists/?id=baseball_new13&exception_mode=recommend'},
-    {'key': OU_SOURCE, 'name': OU_NAME, 'sources': [OU_SOURCE], 'home': 'https://www.todayhumor.co.kr/board/list.php?table=humorbest'},
-    # 유튜브: 가로 영상과 세로(쇼츠)를 나눠서
-    {'key': YT_SOURCE, 'name': '유튜브 인기 동영상', 'sources': [YT_SOURCE], 'skip_board': YT_SHORTS_BOARD, 'home': 'https://www.youtube.com/feed/trending'},
-    {'key': 'youtube_shorts', 'name': '유튜브 쇼츠', 'sources': [YT_SOURCE], 'only_board': YT_SHORTS_BOARD, 'home': 'https://www.youtube.com/shorts'},
-]
-
-
-BEST_DEFAULT_BOARD = {'singlebungle': '싱갤', 'baseball_best': '야갤', OU_SOURCE: '오유', YT_SOURCE: YT_NAME}
-
-
-def community_best(day=None):
-    """그날 사이트별 인기글 (최신 먼저). 같은 카드 안에서 제목이 같은 글은 한 번만.
-    시각은 글 올린 시각 (유튜브는 처음 인기 목록에서 본 시각)"""
-    today = date.today().isoformat()
-    day = day if day and day <= today else today
-    rows = _load(day, day)
-    cards = []
-    for c in BEST_CARDS:
-        seen, posts = set(), []
-        for r in rows:
-            via = ''
-            if r['source'] in c['sources']:
-                if c.get('only_board') and r['board'] != c['only_board'] or c.get('skip_board') and r['board'] == c['skip_board']:
-                    continue
-            elif c.get('also_dcbest_board') and r['source'] == DC_SOURCE and r['board'] == c['also_dcbest_board']:
-                via = '실베'
-            else:
-                continue
-            key = ' '.join(r['title'].split())
-            if key in seen:
-                continue
-            seen.add(key)
-            # 말머리는 그 목록의 기본 이름(싱갤 개념글의 '싱갤' 등)이면 빼고, 실베 글은 원래 갤러리를 보여 줌
-            board = '' if via or r['board'] == BEST_DEFAULT_BOARD.get(r['source']) else r['board']
-            if r['source'] == YT_SOURCE and not YT_CHANNEL_ID_RE.match(r['author'] or ''):
-                board = r['author'] or ''   # 유튜브는 채널 이름
-            post = {'title': r['title'], 'board': board, 'link': r['link'], 'time': (r['posted_at'] or '')[11:16], 'via': via}
-            if r['source'] == YT_SOURCE:
-                post['category'] = YT_CATEGORY_NAMES.get(r.get('category') or '', '기타')
-            posts.append(post)
-        cards.append({'key': c['key'], 'name': c['name'], 'home': c['home'], 'count': len(posts), 'posts': posts})
-    return {'day': day, 'today': today, 'oldest': oldest_day(), 'cards': cards}
 
 
 # ==========================================
@@ -1094,7 +1065,7 @@ def build_message(result):
     compare = f"지난 {result['baseline_days']}일과 비교"
     if result['baseline_days'] < BASELINE_DAYS:
         compare += ' (아직 기록이 짧아 부정확할 수 있어요)'
-    names = ['디시', '오유'] + [SOURCE_SHORT[k] for k, v in (result.get('late') or {}).items() if v['counted']]
+    names = ['디시', '오유'] + [SOURCE_SHORT[k] for k, v in (result.get('late') or {}).items() if v['counted'] and k in SOURCE_SHORT]
     note = f"{'·'.join(names)} 제목 {result['titles']:,}개 · {compare}"
     if not hot:
         note += ' · 밈으로 보이는 말은 없어요' if issues else ' · 오늘은 새로 뜬 말이 없어요'
@@ -1150,36 +1121,44 @@ def send_if_due(now=None):
 # 돌리기
 # ==========================================
 def _collect(source, func, *args):
+    import community
     try:
         added = func(*args)
         _set_status(**{source: {'at': _now(), 'added': added, 'error': ''}})
         log_msg(f"[밈] {source} 새 제목 {added}개", "DEBUG")
+    except community.Blocked:
+        raise   # 거절당한 사이트는 community.collect_one이 끔
     except Exception as e:
         _set_status(**{source: {'at': _now(), 'added': 0, 'error': short_err(e)}})
         log_msg(f"[밈] {source} 모으기 실패: {short_err(e)}", "WARN")
 
 
 def run_once(now_ts=None):
+    import community
     now_ts = now_ts or time.time()
     if not get_meta(STARTED_META):
         set_meta(STARTED_META, date.today().isoformat())
     for source in DC_SOURCES:
         meta = BACKFILL_META if source['key'] == DC_SOURCE else f"{BACKFILL_META}:{source['key']}"
-        if source.get('backfill', True) and not get_meta(meta):
+        if source.get('backfill', True) and not get_meta(meta) and community.enabled(source['key']):
             log_msg(f"[밈] 처음이라 {source['name']} 지난 {BACKFILL_DAYS}일치를 모음")
             _collect(source['key'], collect_dc, source, True)
             set_meta(meta, _now())
             _last_run['dc'] = now_ts
     ou_meta = f"{BACKFILL_META}:{OU_SOURCE}"
-    if not get_meta(ou_meta):
+    if not get_meta(ou_meta) and community.enabled(OU_SOURCE):
         log_msg(f"[밈] 처음이라 {OU_NAME} 지난 {BACKFILL_DAYS}일치를 모음")
         _collect(OU_SOURCE, collect_todayhumor, True)
         set_meta(ou_meta, _now())
     if now_ts - _last_run['dc'] >= DC_EVERY_SECONDS:
         _last_run['dc'] = now_ts
+        community.refill_counts()
         for source in DC_SOURCES:
-            _collect(source['key'], collect_dc, source)
-        _collect(OU_SOURCE, collect_todayhumor)
+            if community.enabled(source['key']):
+                _collect(source['key'], collect_dc, source)
+        if community.enabled(OU_SOURCE):
+            _collect(OU_SOURCE, collect_todayhumor)
+        community.collect_extra()
         if MEMES_FMKOREA:
             _collect(FM_SOURCE, collect_fmkorea)
     if now_ts - _last_run[TREND_SOURCE] >= TREND_EVERY_SECONDS:
@@ -1209,7 +1188,7 @@ def run_once(now_ts=None):
             set_meta(YT_SHAPE_META, _now())
         except Exception as e:
             log_msg(f"[밈] 유튜브 쇼츠 표시 실패: {short_err(e)}", "WARN")
-    if YOUTUBE_API_KEY and now_ts - _last_run[YT_SOURCE] >= YT_EVERY_SECONDS:
+    if YOUTUBE_API_KEY and now_ts - _last_run[YT_SOURCE] >= YT_EVERY_SECONDS and community.enabled(YT_SOURCE):
         _last_run[YT_SOURCE] = now_ts
         _collect(YT_SOURCE, collect_youtube)
     if gemini.configured() and now_ts - _last_run['explain'] >= EXPLAIN_EVERY_SECONDS:

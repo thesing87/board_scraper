@@ -120,7 +120,8 @@ import karaoke_pc
 import apt_trades
 import fm_digest
 import memes
-import community_preview
+import community
+import community_read
 import ev_charger
 import localai
 import claude_link
@@ -203,6 +204,7 @@ STATIC_FILES = {
     # app.js에 이어 순서대로 불러오는 나머지 화면 스크립트
     '/app-feed.js': ('app-feed.js', 'application/javascript; charset=utf-8'),
     '/app-view.js': ('app-view.js', 'application/javascript; charset=utf-8'),
+    '/app-community.js': ('app-community.js', 'application/javascript; charset=utf-8'),
     '/app-admin.js': ('app-admin.js', 'application/javascript; charset=utf-8'),
     '/app-main.js': ('app-main.js', 'application/javascript; charset=utf-8'),
     '/app.css': ('app.css', 'text/css; charset=utf-8'),
@@ -815,8 +817,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     # 관리자만 들어오는 화면
     SITE_ADMIN_PAGES = ('/ai/',)
     # 그 화면들이 쓰는 데이터와 필요한 기능 (로그인 전이면 401, 기능이 없으면 403)
-    SITE_GET_PATHS = {'/api/memes': 'memes', '/api/community-best': 'board', '/api/community-preview': 'board',
-                      '/api/community-image': 'board', '/api/apt': 'apt', '/api/apt/detail': 'apt', '/api/apt/lookup': 'apt'}
+    SITE_GET_PATHS = {'/api/memes': 'memes', '/api/community-best': 'board', '/api/community-read': 'board',
+                      '/api/community-comments': 'board', '/api/community-saved': 'board', '/api/community-image': 'board', '/api/apt': 'apt', '/api/apt/detail': 'apt', '/api/apt/lookup': 'apt'}
 
     def _send_denied_page(self):
         """기능을 받지 못한 화면: 대시보드로 돌아가는 안내"""
@@ -899,19 +901,23 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                     day = None
                 self._send_data(200, {**memes.analyze(day), 'oldest': memes.oldest_day()})
             elif pure_path == '/api/community-best':
-                # 키워드 게시판 인기글의 '커뮤니티 베스트': day(YYYY-MM-DD, 없으면 오늘)에 모은 사이트별 인기글
+                # 인기글의 '커뮤니티 베스트'·'유튜브': day(YYYY-MM-DD, 없으면 오늘)에 모은 글을 한 줄기로 (community.py)
                 day = query.get('day', [''])[0]
                 try:
                     day = datetime.strptime(day, '%Y-%m-%d').strftime('%Y-%m-%d') if day else None
                 except ValueError:
                     day = None
-                self._send_data(200, memes.community_best(day))
-            elif pure_path == '/api/community-preview':
-                # 커뮤니티 베스트에서 글을 누르면 그 글 하나만 읽어 사진·본문 앞부분·추천·댓글 수 (디시·오유 글 주소만)
-                self._send_data(200, community_preview.preview(query.get('link', [''])[0]))
+                self._send_data(200, community.best(day, (self._board_viewer() or {}).get('user_id')))
+            elif pure_path == '/api/community-read':
+                # 커뮤니티 베스트에서 글을 누르면 그 글 하나만 읽어 본문·사진 전부 (모으는 사이트의 글 주소만)
+                self._send_data(200, community_read.read(query.get('link', [''])[0]))
+            elif pure_path == '/api/community-comments':
+                self._send_data(200, community_read.comments(query.get('link', [''])[0]))
+            elif pure_path == '/api/community-saved':
+                self._send_data(200, {'posts': community.saved((self._board_viewer() or {}).get('user_id'))})
             elif pure_path == '/api/community-image':
-                # 미리보기 사진 중계 (디시·오유 사진 주소만, 원래 사이트에서 연 것처럼 받아 보냄)
-                got = community_preview.fetch_image(query.get('u', [''])[0])
+                # 사진 중계 (모으는 사이트의 사진 주소만, 원래 사이트에서 연 것처럼 받아 보냄)
+                got = community_read.fetch_image(query.get('u', [''])[0])
                 if not got:
                     self._send_json(404, False, '사진을 받지 못했습니다')
                 else:
@@ -1259,6 +1265,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/admin/games': ('_handle_admin_games', '게임 손님 주소'),
         '/api/ev': ('_handle_ev', '유지비 저장 처리'),
         '/api/prefs': ('_handle_prefs', '내 화면 설정 저장'),
+        '/api/community-mark': ('_handle_community_mark', '커뮤니티 읽음·보관'),
+        '/api/community-sources': ('_handle_community_sources', '커뮤니티 모으는 곳'),
         '/api/games/seogo': ('_handle_game', '서고의 밤 저장'),
         '/api/games/kkachi': ('_handle_game', '까치네 과일청 저장'),
         '/api/games/bagknight': ('_handle_game', '배낭 기사 저장'),
@@ -3555,6 +3563,50 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._send_json(400, False, '❌ 잘못된 요청입니다.')
         except user_prefs.PrefError as e:
             self._send_json(400, False, f'❌ {e}')
+
+    def _handle_community_mark(self):
+        """커뮤니티 베스트의 글 표시 (회원마다): {action: read · save · unsave, link}"""
+        viewer = self._board_access(feature='board')
+        if not viewer:
+            return
+        action, link, user_id = self._body.get('action'), self._body.get('link'), viewer.get('user_id')
+        if action == 'read':
+            ok = community.mark_read(user_id, link)
+        elif action in ('save', 'unsave'):
+            ok = community.set_saved(user_id, link, action == 'save')
+        else:
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        self._send_data(200, {'success': ok, 'saved_count': community.saved_count(user_id), **({} if ok else {'message': '이 글은 표시할 수 없어요.'})})
+
+    def _handle_community_sources(self):
+        """커뮤니티 베스트가 모으는 곳 (관리자): {action: list · toggle · check · add · update · remove}"""
+        params = self._body
+        if not self._authorize(params.get('password', ''), '커뮤니티 모으는 곳'):
+            return
+        action, key, more = params.get('action'), params.get('key'), {}
+        try:
+            if action == 'toggle':
+                community.set_enabled(key, bool(params.get('on')))
+                log_msg(f"[API] 커뮤니티 모으는 곳 {'켬' if params.get('on') else '끔'}: {key}")
+            elif action == 'check':
+                self._send_data(200, {'success': True, 'gallery': community.check_gallery(str(params.get('input') or '')[:300])})
+                return
+            elif action == 'add':
+                more['key'] = community.add_gallery(params.get('gallery'), params.get('path'), params.get('name'), params.get('min_votes', 0), bool(params.get('in_memes')))
+                log_msg(f"[API] 커뮤니티 갤러리 더함: {params.get('gallery')}")
+            elif action == 'update':
+                community.update_gallery(key, params.get('name'), params.get('min_votes'), params.get('in_memes'))
+            elif action == 'remove':
+                community.remove_gallery(key)
+                log_msg(f"[API] 커뮤니티 갤러리 뺌: {key}")
+            elif action != 'list':
+                self._send_json(400, False, '❌ 지원하지 않는 작업입니다.')
+                return
+        except community.SourceError as e:
+            self._send_json(400, False, str(e))
+            return
+        self._send_data(200, {'success': True, **more, **community.list_sources()})
 
     # ==========================================
     # 게임: 로그인한 가족, 또는 손님 주소로 들어온 사람 (guests.py)

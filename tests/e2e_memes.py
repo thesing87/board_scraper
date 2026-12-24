@@ -36,10 +36,11 @@ assert not memes.is_news('쿼카 웃음 속보 아님 ㅋㅋ')
 rows = memes.dc_rows([{'id': 'dc-dcbest-487993', 'title': '[국갤] 제목 하나', 'author': 'ㅇㅇ(1.2)', 'link': 'https://gall/1',
                        'date': '2026-12-13 11:26:01'}, {'id': 'dc-dcbest-1', 'title': '날짜 없음', 'date': '11:26'}])
 today = date.today().isoformat()
-rows = memes.dc_rows([{'id': 'dc-dcbest-487993', 'title': '[국갤] 제목 하나', 'author': 'ㅇㅇ(1.2)', 'date': f'{today} 11:26:01'},
+rows = memes.dc_rows([{'id': 'dc-dcbest-487993', 'title': '[국갤] 제목 하나', 'author': 'ㅇㅇ(1.2)', 'date': f'{today} 11:26:01', 'list_votes': 43, 'list_comment_count': 7},
                       {'id': 'dc-dcbest-1', 'title': '날짜 없음', 'date': '11:26'}])
 assert rows == [{'source': 'dcbest', 'post_key': '487993', 'title': '제목 하나', 'board': '국갤', 'author': 'ㅇㅇ(1.2)',
-                 'link': 'https://gall.dcinside.com/board/view/?id=dcbest&no=487993', 'day': today, 'posted_at': f'{today} 11:26:01'}], rows
+                 'link': 'https://gall.dcinside.com/board/view/?id=dcbest&no=487993', 'day': today, 'posted_at': f'{today} 11:26:01',
+                 'votes': 43, 'comments': 7}], rows
 # 싱갤 개념글: 마이너 갤러리 주소, 말머리가 없으면 '싱갤', 오래된 고정 공지는 뺌
 sb = memes.DC_SOURCES[1]
 assert memes.dc_list_url(sb, 2) == 'https://gall.dcinside.com/mgallery/board/lists/?id=singlebungle1472&exception_mode=recommend&page=2'
@@ -439,6 +440,10 @@ try:
 finally:
     d.quit()
 
+# 추천 수를 처음 한 번 채우는 일(community.refill_counts, 시험은 test_community)은 실제 디시를 읽으므로 한 것으로 침
+import community
+storage.set_meta(community.COUNTS_META, 'x')
+
 # ---- 에펨 포텐: 목록 줄 읽기(고정 인기글·핫딜·정치 빼기, 주석의 HH:MM, 지난 글 날짜), 쪽 넘기기, 기록이 7일 넘으면 계산에
 def fm_li(cls, srl, title, reg, cat='유머', author='래드키', href=''):
     return (f'<li class="li {cls}"><div class="li"><h3 class="title"><a href="{href or "/index.php?mid=best&amp;document_srl=" + srl}">'
@@ -520,10 +525,11 @@ print('야갤 통과')
 # ---- 오유 유머베스트: 목록 줄, 처음엔 14일치 거슬러, 평소엔 이미 모은 글이 절반 넘으면 멈춤, 바로 계산에 넣음
 OU_HTML = '''<table><tr class="view list_tr_humordata" mn='1'><td class="no"><a href=/board/view.php?table=humorbest&no=1799932&s_no=1799932&no_tag=1&page=1>1799932</a></td>
 <td class="subject"><a href="/board/view.php?table=humorbest&no=1799932&s_no=1799932&page=1" target="_top">7살 어린  직원이 집에</a><span class='list_memo_count_span'> [6]</span></td>
-<td class="name"><a href="list.php?kind=member&mn=1">감동브레이커</a></td><td class="date">26/12/14 14:33</td></tr>
+<td class="name"><a href="list.php?kind=member&mn=1">감동브레이커</a></td><td class="date">26/12/14 14:33</td><td class="oknok">104 / 3</td></tr>
 <tr class="view"><td class="subject"><a href="/x">번호 없음</a></td><td class="date">26/12/14 14:00</td></tr></table>'''
 assert memes.ou_rows(OU_HTML) == [{'source': 'todayhumor', 'post_key': '1799932', 'title': '7살 어린 직원이 집에', 'board': '오유', 'author': '감동브레이커',
-    'link': 'https://www.todayhumor.co.kr/board/view.php?table=humorbest&no=1799932', 'day': '2026-12-14', 'posted_at': '2026-12-14 14:33:00'}]
+    'link': 'https://www.todayhumor.co.kr/board/view.php?table=humorbest&no=1799932', 'day': '2026-12-14', 'posted_at': '2026-12-14 14:33:00',
+    'votes': 104, 'comments': 6}]
 ou_seen = []
 def fake_ou_page(page, per_day=3):
     ou_seen.append(page)

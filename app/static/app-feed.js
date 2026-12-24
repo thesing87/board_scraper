@@ -577,6 +577,7 @@ document.addEventListener('touchstart', e => {
     boardSwipe = isMobile() && e.touches.length === 1 && t.closest('#feed') && !isGalleryView() && !document.body.classList.contains('board-sliding')
         && !t.closest('input, select, textarea, video, iframe, .chip-row, .feed-tools') && !scrollsSideways(t)
         && document.getElementById('settings').hidden && !document.body.classList.contains('viewer-open')
+        && !document.body.classList.contains('community-list')   // 게시판 칩 줄이 없는 화면
         // 두 손가락으로 확대한 상태에서는 화면을 옮기는 동작이므로 넘기지 않음
         && !(window.visualViewport && window.visualViewport.scale > 1.05)
         ? { x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now(), dragging: false, dx: 0 } : null;

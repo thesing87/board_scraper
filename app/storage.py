@@ -1164,9 +1164,36 @@ def _create_schema(conn):
             posted_at    TEXT NOT NULL,
             collected_at TEXT NOT NULL,
             category     TEXT NOT NULL DEFAULT '',
+            votes        INTEGER,   -- 목록에서 본 추천·댓글 수 (다시 볼 때마다 새 수로. NULL이면 모름)
+            comments     INTEGER,
             UNIQUE (source, post_key)
         );
         CREATE INDEX IF NOT EXISTS idx_meme_titles_day ON meme_titles(day);
+        CREATE INDEX IF NOT EXISTS idx_meme_titles_link ON meme_titles(link);
+        -- 커뮤니티 베스트 (community.py): 관리자가 켜고 끈 곳과 직접 더한 디시 갤러리(gallery가 있는 줄).
+        -- min_votes는 이만큼 추천받은 글부터, in_memes면 기록이 쌓인 뒤 밈 계산에도 넣음, blocked는 사이트가 거절해 저절로 끈 이유
+        CREATE TABLE IF NOT EXISTS community_sources (
+            key        TEXT PRIMARY KEY,
+            enabled    INTEGER NOT NULL DEFAULT 1,
+            name       TEXT NOT NULL DEFAULT '',
+            gallery    TEXT NOT NULL DEFAULT '',
+            path       TEXT NOT NULL DEFAULT '',
+            min_votes  INTEGER NOT NULL DEFAULT 0,
+            in_memes   INTEGER NOT NULL DEFAULT 0,
+            blocked    TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        -- 커뮤니티 베스트에서 회원마다 읽은 글·보관한 글 (글 주소로). 보관한 글은 모은 제목을 지운 뒤에도 남게 제목을 함께 둠
+        CREATE TABLE IF NOT EXISTS community_marks (
+            user_id   INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            link      TEXT NOT NULL,
+            title     TEXT NOT NULL DEFAULT '',
+            tag       TEXT NOT NULL DEFAULT '',
+            posted_at TEXT NOT NULL DEFAULT '',
+            read_at   TEXT,
+            saved_at  TEXT,
+            PRIMARY KEY (user_id, link)
+        );
         -- 밈 뜻 풀이 (memes.py, Gemini): 말마다 한 줄. kind는 'meme'(밈·유행어)·'issue'(뉴스·사건 화제)·'other',
         -- sure가 0이면 제목만 보고 짐작한 풀이. asked_at이 오래되면 다시 물음
         CREATE TABLE IF NOT EXISTS meme_notes (
@@ -1415,6 +1442,11 @@ def _add_missing_columns(conn):
     # 오늘의 밈 유튜브 분류 번호(categoryId): 커뮤니티 베스트의 분류 필터
     if 'category' not in {row['name'] for row in conn.execute("PRAGMA table_info(meme_titles)")}:
         conn.execute("ALTER TABLE meme_titles ADD COLUMN category TEXT NOT NULL DEFAULT ''")
+    # 커뮤니티 베스트의 인기순 (community.py): 목록에서 본 추천·댓글 수
+    title_cols = {row['name'] for row in conn.execute("PRAGMA table_info(meme_titles)")}
+    for name in ('votes', 'comments'):
+        if name not in title_cols:
+            conn.execute(f"ALTER TABLE meme_titles ADD COLUMN {name} INTEGER")
     if 'discarded_at' not in {row['name'] for row in conn.execute("PRAGMA table_info(ledger_inbox)")}:
         conn.execute("ALTER TABLE ledger_inbox ADD COLUMN discarded_at TEXT")
         log_msg("[DB] ledger_inbox.discarded_at 컬럼 추가")

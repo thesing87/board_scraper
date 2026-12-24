@@ -244,8 +244,9 @@ document.addEventListener('click', (e) => {
     const backdrop = document.getElementById('settings');
     if (e.target === backdrop) { setSettingsOpen(false); return; }
     if (e.target.id === 'yt-player') { closeYoutubePlayer(); return; }
+    if (e.target.id === 'cm-reader' || e.target.id === 'cm-sheet') { closeCommunityLayer(); return; }
     const el = e.target.closest('[data-action]');
-    if (!el || el.tagName === 'INPUT') return;
+    if (!el || el.tagName === 'INPUT' || el.tagName === 'SELECT') return;
     const action = el.dataset.action;
     if (action === 'open-media') {
         openMedia(Number(el.dataset.index));
@@ -289,8 +290,8 @@ document.addEventListener('click', (e) => {
         setPopularMode(el.dataset.mode);
     } else if (action === 'community-day') {
         setCommunityDay(el.dataset.day || null);
-    } else if (action === 'community-preview') {
-        toggleCommunityPreview(el);
+    } else if (action.startsWith('cm-')) {
+        communityAction(action, el, e);
     } else if (action === 'community-cat') {
         setCommunityCat(el.dataset.key, el.dataset.cat);
     } else if (action === 'yt-play') {
@@ -465,7 +466,8 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('change', (e) => {
-    if (e.target.dataset.action === 'toggle-alert') toggleGroupAlert(e.target);
+    if ((e.target.dataset.action || '').startsWith('cm-')) communityChange(e.target);
+    else if (e.target.dataset.action === 'toggle-alert') toggleGroupAlert(e.target);
     else if (e.target.dataset.action === 'set-popular-min') setPopularMin(e.target);
     else if (e.target.id === 'signup-id') checkSignupId();
     else if (e.target.dataset.action === 'search-days') setSearchDays(Number(e.target.value));
@@ -497,6 +499,8 @@ document.addEventListener('submit', (e) => {
         e.preventDefault();
         runSearch(document.getElementById('search-input').value);
         document.getElementById('search-input').blur();
+    } else if (communitySubmit(e.target)) {
+        e.preventDefault();
     }
 });
 
@@ -507,6 +511,7 @@ function mediaStep(e) {
 }
 
 document.addEventListener('keydown', (e) => {
+    if (communityKey(e)) return;
     if (youtubePlayerOpen()) {
         if (e.key === 'Escape') closeYoutubePlayer();
         else if (e.key === 'ArrowLeft') stepYoutubePlayer(-1);

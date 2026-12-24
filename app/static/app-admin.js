@@ -664,6 +664,7 @@ function setSettingsOpen(open) {
     const panel = document.getElementById('settings');
     panel.hidden = !open;
     document.body.style.overflow = open ? 'hidden' : '';
+    if (!open) communitySettingsClosed();
     if (open) {
         // 관리 화면은 관리자로 로그인한 기기에서만
         if (!adminPassword()) { panel.hidden = true; document.body.style.overflow = ''; openLogin(); return; }
@@ -679,6 +680,7 @@ function setSettingsTab(tab) {
     document.querySelectorAll('.settings-pane').forEach(p => { p.hidden = p.dataset.pane !== tab; });
     document.querySelector('.settings-body').scrollTop = 0;
     if (tab === 'status') loadRuntimeStatus();
+    if (tab === 'community') loadCommunitySources();
 }
 
 // 게시판 탭의 편집 양식 열기 (새 게시판). 사이드바 '+'에서 부르면 관리 화면부터 엶
