@@ -51,7 +51,7 @@ window.requestAnimationFrame = () => 0; window.fetch = () => new Promise(() => {
 if arg[0] == 'career':
     import random
     # 사람마다 한 판의 시간이 흩어지는 정도 (초). 달릴수록 조금씩 빨라짐
-    for who, mean, spread in (('서툰', 46.5, 2.0), ('보통', 42.5, 1.4), ('잘하는', 39.6, .9)):
+    for who, mean, spread in (('서툰', 56.5, 2.2), ('보통', 52.0, 1.6), ('잘하는', 49.0, 1.0)):
         random.seed(3); coins, best, medals, races, cars, log = 0, [None] * 4, [3] * 4, 0, set(), []
         while races < 400 and len(cars) < 6:
             n = 0
