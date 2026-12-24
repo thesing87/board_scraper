@@ -252,7 +252,7 @@ def play():
     time.sleep(.4); tap('.gift'); wait("page === 'pick'"); assert text('.peek h2') == '처마 종'
     tap('[data-evo="1"]'); assert text('.peek h2') == '새벽종' and js('return G.w[0].e')
     assert js('return window.ledgerBack()') is True and js('return page') == 'home' and js('return view.lift') == 0
-    load('/games/', "document.getElementById('seogo-play').textContent === '시작'"); assert '이번 주 안마당 1위' in text('#seogo-records'), text('#seogo-records')
+    load('/games/', "document.getElementById('seogo-play').textContent === '시작' && document.getElementById('seogo-records').textContent.includes('이번 주 안마당 1위')")
     open_game(); js("store.set('chosen', {}); home()")
     tap('[data-do=begin]'); wait("page === 'play'"); js("G.skill = ''")
     step('고르기·해금·재주')

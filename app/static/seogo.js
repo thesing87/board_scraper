@@ -780,6 +780,7 @@ cv.addEventListener('pointermove', e => {
 });
 for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) cv.addEventListener(name, e => { if (e.pointerId === joy.id) joy.on = false; });
 cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('touchstart', e => e.preventDefault(), { passive: false });     // 손가락을 휙 뗀 것을 크롬이 던지기로 여기면 바로 다음 단추 누름을 삼킴
 
 const keys = new Set();
 const WAY = { KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0], KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1] };

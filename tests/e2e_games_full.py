@@ -28,6 +28,8 @@ READY = {'seogo': "typeof page !== 'undefined' && page === 'home' && ready", 'kk
          'submarine': "document.getElementById('app').classList.contains('ready') && submarine.S.mode === 'port'",
          'minicar': "document.getElementById('app').classList.contains('ready') && minicar.S.mode === 'title'"}
 START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go', 'minicar': '#go'}
+PAUSE = {'seogo': '#pause', 'kkachi': '#pause', 'bagknight': '#stop', 'submarine': '#hud [data-do=pause]', 'minicar': '#hud [data-do=pause]'}
+LIVE = {'seogo': "page === 'play'", 'kkachi': "page === 'play'", 'bagknight': 'live', 'submarine': "submarine.S.mode === 'play'", 'minicar': "minicar.S.mode === 'play'"}
 FULL = "document.fullscreenElement === document.documentElement && document.documentElement.classList.contains('in-app')"
 
 
@@ -50,6 +52,24 @@ def tap(sel):
     x, y = js("const e = document.querySelector(arguments[0]); e.scrollIntoView({block: 'nearest'}); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]", sel)
     cdp('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
     cdp('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+
+
+def flick_then_tap(g, times=4):
+    """게임판에서 손가락을 휙 떼고 바로 멈춤 단추를 누르기를 되풀이해 단추가 눌린 횟수 (멈추지는 않게 여기서 가로챔)"""
+    wait(LIVE[g], 30)
+    js("window.CK = 0; const q = arguments[0]; window.addEventListener('click', e => { if (e.target.closest(q)) { CK++; e.stopImmediatePropagation(); } }, true)", PAUSE[g])
+    for k in range(times):
+        x, y, dx, dy = (200, 540, 0, -26) if k % 2 else (200, 540, 24, 0)
+        assert js('return ' + LIVE[g] + ' && document.elementFromPoint(200, 540) === cv'), (g, k)
+        cdp('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+        for i in range(1, 6):
+            cdp('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x + dx * i, 'y': y + dy * i}]})
+            time.sleep(.008)
+        cdp('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        time.sleep(.06)
+        tap(PAUSE[g])
+        time.sleep(.55)      # 앞의 것이 다음 것에 영향을 주지 않게
+    return js('return CK')
 
 
 def leave_full():
@@ -105,6 +125,8 @@ try:
                 cdp('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
                 time.sleep(.1)
             assert js('return TT') == [True, True], (g, js('return TT'))
+            hit = flick_then_tap(g)
+            assert hit == 4, f'{g}: 휙 뗀 뒤 단추가 4번 가운데 {hit}번만 눌림'
         leave_full()
         js("document.querySelector('main').click()")
         tap('main canvas' if g != 'sudoku' else '#board .cell')
