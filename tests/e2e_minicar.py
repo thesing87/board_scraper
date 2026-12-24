@@ -1,4 +1,4 @@
-"""게임 '거실 그랑프리'(/games/minicar/) 화면: 게임 목록에서 열기 → 발판(가속·브레이크·후진)과 손가락으로 돌기, 드리프트 → 멈춤 → 세 바퀴를 끝내 메달과 동전 → 다음 길 → 차고·순위 → 가족의 유령 차 → 연결이 끊겼을 때
+"""게임 '거실 그랑프리'(/games/minicar/) 화면: 게임 목록에서 열기 → 발판(가속·브레이크·후진)과 손가락으로 돌기, 드리프트, 되돌아가기 → 멈춤 → 세 바퀴를 끝내 메달과 동전 → 다음 길 → 차고·순위 → 가족의 유령 차 → 연결이 끊겼을 때
 → 앱의 뒤로가기·탭 옮기기 → 길 네 곳이 모두 그려지는지 → 화면 크기마다 넘치거나 가려지지 않음 → PC 자판 → 한 장면을 그리는 시간. 난이도는 sim_minicar.py, 서버 저장은 test_games_minicar.py
 나눠서 동시에 돌리려면 python tests/e2e_minicar.py play, look, speed (speed는 혼자 돌려야 제대로 잼)"""
 import os, sys
@@ -126,6 +126,17 @@ def play():
     assert js("const c = minicar.car; minicar.keys.ArrowUp = 1; const x = c.x, z = c.z; for (let k = 0; k < 260 && !c.safe; k++) { Object.assign(c, { x, z }); minicar.step(1 / 60); } delete minicar.keys.ArrowUp; return c.safe > 0")
     step('후진과 길 위로 옮기기')
 
+    # 2-2) 되돌아가기 단추: 가속을 밟은 채 눌러도 벗어난 자리로 돌아가 앞을 봄. 나아간 만큼은 늘지 않고, 거꾸로 달린 때도 됨
+    js("minicar.grid([]); minicar.go(); minicar.keys.ArrowUp = 1; for (let k = 0; k < 90; k++) minicar.step(1 / 60); delete minicar.keys.ArrowUp; const c = minicar.car, p = minicar.S.T.at(c.idx + 12); window.was = c.home[1]; Object.assign(c, { x: p.x + p.tz * .9, z: p.z - p.tx * .9, v: 0, vx: 0, vz: 0 }); for (let k = 0; k < 50; k++) minicar.step(1 / 60)")
+    assert js('return minicar.car.off > .4 && minicar.car.prog >= was'); wait("document.getElementById('home').classList.contains('on')", 3)
+    p = js("const r = document.getElementById('home').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]")
+    touch('touchStart', p); touch('touchStart', p, gas); assert js('return minicar.pedal.gas && !minicar.car.safe'); touch('touchEnd'); wait('minicar.car.safe > 0', 3)      # 두 손가락이 함께 있으면 click은 오지 않음
+    assert js('return minicar.car.off < .2 && minicar.car.prog <= was + 40')
+    assert js("minicar.grid([]); minicar.go(); const c = minicar.car, S = minicar.S, far = c.prog; c.h += Math.PI; minicar.keys.ArrowUp = 1; for (let k = 0; k < 60; k++) minicar.step(1 / 60); delete minicar.keys.ArrowUp; const wrong = c.astray > 0, at = c.prog; for (let k = 0; k < 70; k++) minicar.step(1 / 60); dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR' })); return wrong && at < far && c.prog < far && Math.abs(Math.sin(c.h - S.T.way[c.idx].h)) < .01 && Math.cos(c.h - S.T.way[c.idx].h) > .9 && !S.laps.length")
+    js('delete minicar.keys.KeyR'); p = js("const r = document.querySelector('#hud [data-do=pause]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]")
+    touch('touchStart', p); touch('touchStart', p, gas); touch('touchEnd'); wait("minicar.S.page === 'pause'", 3); tap('#page [data-do=resume]'); wait("minicar.S.mode === 'play'", 3)      # 가속을 밟은 채 멈춤
+    step('되돌아가기 단추')
+
     # 3) 멈춤과 이어 하기, 끝까지 달려 메달
     tap('[data-do=pause]'); assert text('#page h2') == '잠깐 멈췄어요'; t = js('return minicar.S.clock'); time.sleep(.4); assert js('return minicar.S.clock') == t
     tap('#page [data-do=race]'); wait("minicar.S.mode === 'play' && minicar.S.clock > minicar.S.start")      # 처음부터
@@ -177,7 +188,7 @@ for (const e of document.querySelectorAll(`${pane} :is(button, h1, h2, p, b, spa
     if (pane !== '#page' && (r.top < -1 || r.bottom > H + 1)) bad.push('위아래로 나감 ' + what);
     if (e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline') bad.push('글자가 넘침 ' + what);
 }
-const parts = pane === '#hud' ? ['.tl', '.tr', '#speed', '#pads'] : pane === '#title' ? ['.name', '.side', '.desk'] : [];
+const parts = pane === '#hud' ? ['.tl', '.tr', '#speed', '#pads', '#home'] : pane === '#title' ? ['.name', '.side', '.desk'] : [];
 parts.forEach((a, i) => parts.slice(i + 1).forEach(b => { const p = document.querySelector(pane + ' ' + a).getBoundingClientRect(), q = document.querySelector(pane + ' ' + b).getBoundingClientRect(); if (p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1) bad.push(a + '와 ' + b + '가 겹침'); }));
 for (const b of document.querySelectorAll(`${pane} button`)) { if (!seen(b)) continue; const r = b.getBoundingClientRect(); if (r.height < 40 || r.width < 40) bad.push('단추가 작음 ' + b.textContent.slice(0, 12) + Math.round(r.width) + '×' + Math.round(r.height)); }
 return bad;
