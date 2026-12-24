@@ -1,13 +1,20 @@
 """노래 음정 정밀 계산 — 이 PC가 맡음 (NAS 쪽은 app/karaoke_hq.py).
 
 NAS(Celeron J3355, 메모리 1.8GB)의 빠른 계산(karaoke_pitch)은 노래방 반주 음을 목소리로 읽어서, 이 PC(GPU)가 녹음마다 한 번
-목소리만 뽑고(Demucs htdemucs_ft) 그 목소리의 음을 RMVPE(반주 섞인 노래용 음정 모델, ONNX)로 찾아 NAS에 올림.
-정답 세트(실제 노래방 녹음 8곡 × 30초, 직접 들어 확인)에서 빠른 계산 73% → 정밀 계산 97% (2026-12-22, output/pitch_eval).
+목소리만 뽑고 그 목소리의 음을 찾아 NAS에 올림.
+
+판 2 (2026-12-24): 분리 AI 다섯 · 음 찾기 AI 넷을 견줘 고른 짝 (output/pitch_eval/결과.md)
+- 음은 kim(Kim Mel-Band Roformer, melband.py)으로 뽑은 목소리에서 RMVPE로 찾고, RMVPE가 놓친 칸만 FCPE로 채움
+- 노래하는지는 Demucs(htdemucs_ft)와 kim의 목소리가 둘 다 클 때만. kim만 쓰면 간주의 악기를 목소리로 착각한 녹음이 있었음 (29번 간주의 70%)
+- 반음의 절반 안으로 맞힌 비율, 판 1(Demucs + RMVPE) → 판 2: 합성 목소리 96.2 → 97.7%, 작은 합성 목소리 90.4 → 93.0%,
+  진짜 목소리를 다른 간주에 얹은 것 94.8 → 96.8%, 그것을 작게 90.4 → 93.4%. 10.7분 녹음에 51초 → 83초
+- 직접 들어 만든 정답 8곡(빠른 계산 73%, 판 1 96.3%, 판 2 94.7%)은 초안을 Demucs 목소리로 만들어 판 1 쪽에 유리하므로 분리 AI를 견주는 데 쓰지 말 것
 
 계산
-- ffmpeg로 44.1kHz 한 채널로 풀어 CHUNK초씩(앞뒤 CTX초 겹쳐) Demucs → 목소리 → 16kHz로 줄여 RMVPE (0.01초마다 음, 세기 0.03 아래는 없음)
-- 목소리 있음: RMVPE가 음을 내고, 뽑은 목소리의 0.1초 크기가 녹음 전체 큰 쪽(상위 5%)보다 VOICE_DB 안일 때
-  (반주를 지운 뒤에도 남는 숨소리·에코 꼬리를 음으로 그리지 않게)
+- ffmpeg로 44.1kHz 한 채널로 풀어 Demucs(CHUNK초씩, 앞뒤 CTX초 겹쳐)와 kim(8초씩 겹쳐)으로 따로 목소리를 뽑음
+- kim 목소리를 16kHz로 줄여 RMVPE (0.01초마다 음, 세기 0.03 아래는 없음), 음이 없는 칸은 FCPE의 음으로 (세기 0.006 아래는 없음)
+- 목소리 있음: 음이 있고, 두 목소리의 0.1초 크기가 모두 녹음 전체 큰 쪽(상위 5%)보다 VOICE_DB 안일 때
+  (반주를 지운 뒤에도 남는 숨소리·에코 꼬리·악기를 음으로 그리지 않게)
 - 0.05초 칸으로 맞춤 → GAP칸 이하로 끊긴 곳은 앞뒤 음이 가까우면 이어 줌 (MIN_RUN칸 안 되는 음 지우기는 1 = 안 함)
   정답 세트로 고름 (녹음 전체로 계산해 구간만 채점): 0.05초 칸 3칸 가운데값은 비브라토·미끄러지는 음을 반음 가까이 바꿔 5%p 잃고,
   0.15초 안 되는 음 지우기는 진짜 짧은 음만 지워 1.6%p 잃어서 둘 다 뺌 (반주를 지워서 튀는 음이 거의 없음) → 96.0%, 헛음 0%
@@ -21,6 +28,8 @@ NAS와 주고받기: ssh(~/.ssh/config의 nas) → 컨테이너 안 karaoke_hq.p
   .\\tools\\pitch_hq\\run.ps1 --file a.m4a    파일 하나 계산해 a.pitch.hq.json으로 (올리지 않음, 시험용)
 """
 import argparse
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -30,16 +39,18 @@ import time
 
 import numpy as np
 
-VER = 1                     # 계산 방법·기준을 바꾸면 올림 → 다음 실행 때 모든 녹음을 다시 계산
+VER = 2                     # 계산 방법·기준을 바꾸면 올림 → 다음 실행 때 모든 녹음을 다시 계산
 STEP = 0.05
 SR = 44100                  # Demucs
 CHUNK, CTX = 300, 5         # 한 번에 목소리를 뽑는 길이·앞뒤 겹침 (초)
 RM_SR, RM_HOP, RM_TH = 16000, 160, 0.03
+FC_TH, FC_PIECE = 0.006, 60 # FCPE 세기 문턱 · 한 번에 넣는 길이 (초, 앞뒤 1초 겹쳐)
 VOICE_DB = -32              # 목소리 크기 문턱 (녹음 상위 5% 대비 dB)
 MIN_RUN = 1                 # 이만큼 안 되는 음은 지움 (1 = 안 지움, 위 설명)
 GAP, GAP_JUMP = 2, 15       # 0.1초 이하로 끊긴 곳은 앞뒤 음이 반음 1.5개 안이면 이어 줌
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = os.path.join(HERE, 'models', 'rmvpe.onnx')
+KIM = os.path.join(HERE, 'models', 'kim.ckpt')
 REMOTE = 'sudo -n /usr/local/bin/docker exec -i fmkorea-web python /app/app/karaoke_hq.py'
 
 
@@ -62,20 +73,25 @@ class Engine:
         import librosa
         import onnxruntime as ort
         import torch
+        import torchfcpe
         from demucs.pretrained import get_model
+        import melband
         self.torch = torch
         self.dev = 'cuda' if torch.cuda.is_available() else 'cpu'
         self.demucs = get_model('htdemucs_ft').eval().to(self.dev)
         self.voc = self.demucs.sources.index('vocals')
+        self.kim = melband.Kim(KIM, self.dev)
+        with contextlib.redirect_stdout(io.StringIO()):                  # 꾸러미가 찍는 안내 글이 로그에 섞이지 않게
+            self.fc = torchfcpe.spawn_bundled_infer_model(device=self.dev)   # 모델은 꾸러미 안에 들어 있음
         o = ort.SessionOptions()
         o.log_severity_level = 3
         self.rm = ort.InferenceSession(MODEL, o, providers=['CPUExecutionProvider'])
         self.mel = librosa.filters.mel(sr=RM_SR, n_fft=1024, n_mels=128, fmin=30, fmax=8000, htk=True)
         self.cents = np.pad(20 * np.arange(360) + 1997.3794084376191, (4, 4))
-        log(f"준비: Demucs({self.dev}) · RMVPE(CPU)")
+        log(f"준비: Demucs · kim · FCPE({self.dev}) · RMVPE(CPU)")
 
     def vocals(self, x):
-        """44.1kHz 한 채널 → 목소리만 (같은 길이). CHUNK초씩, 앞뒤 CTX초는 겹쳐 계산하고 버림"""
+        """44.1kHz 한 채널 → Demucs로 뽑은 목소리 (같은 길이). CHUNK초씩, 앞뒤 CTX초는 겹쳐 계산하고 버림"""
         from demucs.apply import apply_model
         torch = self.torch
         out = np.zeros_like(x)
@@ -112,14 +128,38 @@ class Engine:
             out.append(np.where(f0 > 0, 69 + 12 * np.log2(np.maximum(f0, 1e-9) / 440), 0))
         return np.concatenate(out) if out else np.zeros(0)
 
+    def fcpe(self, v16):
+        """16kHz 목소리 → 0.01초마다 MIDI (0 = 없음). FC_PIECE초씩, 앞뒤 1초는 겹쳐 계산하고 버림"""
+        torch = self.torch
+        out, piece = [], FC_PIECE * RM_SR
+        for a in range(0, len(v16), piece):
+            lo, hi = max(0, a - RM_SR), min(len(v16), a + piece + RM_SR)
+            seg = torch.from_numpy(v16[lo:hi].copy())[None, :, None].to(self.dev)
+            with torch.no_grad():
+                f0 = self.fc.infer(seg, sr=RM_SR, decoder_mode='local_argmax', threshold=FC_TH)[0, :, 0].cpu().numpy()
+            s = (a - lo) // RM_HOP
+            f0 = f0[s:s + piece // RM_HOP] if a + piece < len(v16) else f0[s:]
+            out.append(np.where(f0 >= 33, 69 + 12 * np.log2(np.maximum(f0, 1e-9) / 440), 0))
+        return np.concatenate(out) if out else np.zeros(0)
+
     def analyze(self, x):
         """44.1kHz 한 채널 → 저장할 정수 목록 (0.05초마다)"""
         import librosa
-        voc = self.vocals(x)
-        v16 = librosa.resample(voc, orig_sr=SR, target_sr=RM_SR).astype(np.float32)
-        midi = self.rmvpe(v16)
         n = int(len(x) / SR / STEP)
-        return finish(midi, voice_db(voc, n), n)
+        if not n:
+            return []
+        lead = self.kim.vocals(x)
+        db = np.minimum(voice_db(self.vocals(x), n), voice_db(lead, n))
+        v16 = librosa.resample(lead, orig_sr=SR, target_sr=RM_SR).astype(np.float32)
+        return finish(fill(self.rmvpe(v16), self.fcpe(v16)), db, n)
+
+
+def fill(midi, spare):
+    """midi에 음이 없는 칸만 spare로 (둘 다 0.01초마다, 길이가 몇 칸 달라도 됨)"""
+    k = min(len(midi), len(spare))
+    out = midi.copy()
+    out[:k] = np.where(midi[:k] > 0, midi[:k], spare[:k])
+    return out
 
 
 def voice_db(voc, n):
@@ -134,7 +174,7 @@ def voice_db(voc, n):
 
 
 def finish(midi, db, n):
-    """RMVPE(0.01초) + 목소리 크기(0.05초 칸) → 저장할 정수 목록"""
+    """찾은 음(0.01초마다) + 목소리 크기(0.05초 칸) → 저장할 정수 목록"""
     if not n:
         return []
     t = (np.arange(n) * STEP / (RM_HOP / RM_SR)).round().astype(int).clip(0, max(len(midi) - 1, 0))
@@ -211,8 +251,9 @@ def main():
     ap.add_argument('--list', action='store_true', help='할 일만 보기')
     ap.add_argument('--file', help='파일 하나만 계산해 옆에 .pitch.hq.json으로 (올리지 않음)')
     a = ap.parse_args()
-    if not os.path.isfile(MODEL):
-        sys.exit(f'RMVPE 모델이 없어요: {MODEL} (tools/pitch_hq/setup.ps1을 먼저)')
+    for path in (MODEL, KIM):
+        if not os.path.isfile(path):
+            sys.exit(f'모델이 없어요: {path} (tools/pitch_hq/setup.ps1을 먼저)')
     if a.file:
         eng = Engine()
         t0 = time.time()
