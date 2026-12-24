@@ -1,7 +1,7 @@
 // 거실 그랑프리: 조작, 세 바퀴 달리기, 유령 차, 첫 화면과 덮는 화면들, 저장. 값은 minicar-rules.js, 길은 minicar-tracks.js, 그리기는 minicar-view.js, 소리는 minicar-sound.js
 // - 동전·차·메달·최고 기록·가족의 유령은 계정에 둠 (/api/games/minicar, 서버 minicar.py). 끝난 판은 보낼 줄에 세워 두어 연결이 끊겨도 잃지 않음
 // - YeYe홈 앱: 다른 탭으로 옮기면 window.appTabHidden, 뒤로가기는 window.ledgerBack이 불림. 끌어내려 새로고침은 window.appGesture로 막음
-import { CARS, FIRST, LAPS, MEDALS, PAY, RECORD, TRACKS, TRY, medalOf, sec } from '/minicar-rules.js';
+import { CARS, FIRST, LAPS, MEDALS, PACE, PAY, RECORD, TRACKS, TRY, medalOf, sec } from '/minicar-rules.js';
 import { HW, N, clamp, ease, lerp, makeTrack, paceOf, wrap } from '/minicar-tracks.js';
 import * as VIEW from '/minicar-view.js';
 import { sound } from '/minicar-sound.js';
@@ -14,7 +14,7 @@ const store = {
     get(k, d = null) { try { return JSON.parse(localStorage.getItem('minicar-' + k)) ?? d; } catch (e) { return d; } },
     set(k, v) { try { if (v === null) localStorage.removeItem('minicar-' + k); else localStorage.setItem('minicar-' + k, JSON.stringify(v)); } catch (e) { /* 저장이 막힌 곳에서는 그냥 넘어감 */ } },
 };
-const opt = { music: true, fx: true, ...store.get('opt', {}) };
+const opt = { music: true, fx: true, help: true, ...store.get('opt', {}) };
 
 /* ───────── 계정 ───────── */
 const API = '/api/games/minicar';
@@ -62,7 +62,7 @@ async function kin(track) {
 }
 
 /* ───────── 달리기의 자리들 ───────── */
-const car = { x: 0, z: 0, y: 0, vy: 0, h: 0, vx: 0, vz: 0, v: 0, steer: 0, idx: 0, prog: 0, off: 0, drift: 0, side: 0, charge: 0, boost: 0, air: 0, lost: 0, far: -1e9, stall: 0, jam: 0, safe: 0, tilt: 0, roll: 0, wet: 0 };
+const car = { x: 0, z: 0, y: 0, vy: 0, h: 0, vx: 0, vz: 0, v: 0, steer: 0, idx: 0, prog: 0, off: 0, drift: 0, side: 0, charge: 0, boost: 0, air: 0, lost: 0, far: -1e9, stall: 0, jam: 0, safe: 0, tilt: 0, roll: 0, wet: 0, back: 0 };
 let mode = 'title', page = '', here = 0, T = null, clock = 0, start = Infinity;      // here: 고른 길, T: 지금 화면에 있는 길
 let laps = [], ghosts = [], trail = [], tape = 0, shake = 0, rank = 1, over = 0, run = null, done = null, frames = [], fps = store.get('fps', 0);
 let wearing = 0;
@@ -107,7 +107,7 @@ const COMPS = [['금메달 유령', 'blue'], ['은메달 유령', 'green'], ['�
 /* 출발선에 세움. others: 가족의 기록 [{name, ms, car, tape, me}] 빠른 차례 */
 function grid(others = []) {
     const m = T.slot(2, .10), ms = me.best[T.index]?.ms, mineTape = others.find(g => g.me), rest = others.filter(g => !g.me), ahead = rest.filter(g => !ms || g.ms < ms);
-    Object.assign(car, { x: m.x, z: m.z, y: T.floorY(m.x, m.z), vy: 0, h: m.h, vx: 0, vz: 0, v: 0, steer: 0, idx: (m.s + N) % N, prog: m.s - T.START, off: 0, drift: 0, charge: 0, boost: 0, air: 0, lost: 0, far: -1e9, stall: 0, jam: 0, safe: 0, tilt: 0, roll: 0, wet: 0 });
+    Object.assign(car, { x: m.x, z: m.z, y: T.floorY(m.x, m.z), vy: 0, h: m.h, vx: 0, vz: 0, v: 0, steer: 0, idx: (m.s + N) % N, prog: m.s - T.START, off: 0, drift: 0, charge: 0, boost: 0, air: 0, lost: 0, far: -1e9, stall: 0, jam: 0, safe: 0, tilt: 0, roll: 0, wet: 0, back: 0 });
     ghosts = COMPS.map(([name, c], i) => { const o = [0, .1, -.1][i], g = T.slot([1, 0, 0][i], [-.1, .1, -.1][i]); return { name, c, medal: i, pace: paceOf(T, g.s, TRACKS[T.index].goal[i]), done: TRACKS[T.index].goal[i], o, off: [-.1, .1, -.1][i], s: g.s, y: 0, vy: 0, v: 0 }; });
     // 가족은 둘까지: 나보다 바로 앞선 사람과 가장 빠른 사람. 그리고 내 최고 기록
     const pick = [...new Set([ahead.at(-1), rest[0]])].filter(Boolean).slice(0, 2);
@@ -130,7 +130,7 @@ async function race() {
     const first = !me.races, n = $('count');
     ['3', '2', '1', '출발!'].forEach((s, i) => countT.push(setTimeout(() => {
         n.textContent = s; n.className = 'num'; void n.offsetWidth; n.classList.add('on'); sound.beep(i === 3); if (i < 3) return;
-        start = clock; const talk = first ? [[0, finger ? '누른 채 좌우로 끌면 돌아요' : '왼쪽·오른쪽 화살표 키로 돌아요', 3], [4.2, finger ? '굽은 길에서는 드리프트를 함께 눌러요' : '굽은 길에서는 스페이스로 드리프트해요', 3.5], [9, '파란 원이 찰 때까지 버티다 놓으면 빨라져요', 3.5]] : [];
+        start = clock; const talk = first ? [[0, finger ? '오른손으로 가속, 왼손으로 돌아요' : '위 화살표로 가속, 좌우 화살표로 돌아요', 3], [4.2, finger ? '브레이크로 늦추고, 멈춘 뒤 계속 밟으면 후진해요' : '아래 화살표로 늦추고, 멈춘 뒤 계속 누르면 후진해요', 4], [9, finger ? '빠른 채로 돌 때는 드리프트를 눌러요' : '빠른 채로 돌 때는 스페이스를 눌러요', 3.5]] : [];
         hints = talk.map(([at, s2, long]) => ({ at: clock + at, s: s2, long }));
     }, 500 + i * 700)));
 }
@@ -138,30 +138,39 @@ let hints = [];
 const stopCount = () => { countT.forEach(clearTimeout); countT = []; $('count').classList.remove('on'); };
 
 /* ───────── 매 순간: 내 차 ───────── */
-let touch = null, driftOn = false; const keys = {}, CAR_R = .052;
+let touch = null, driftOn = false; const pedal = { gas: false, brake: false }, keys = {}, CAR_R = .052, BACK = .9;      // 손가락으로 밟은 발판. BACK: 후진의 가장 빠른 빠르기 (m/초)
 function drive(dt) {
     const K = CARS[me.car], c = car, go = clock >= start && !over;
     let st = touch ? touch.x : 0; const kx = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0); if (kx) st = kx;
-    const want = driftOn || keys.Space || keys.ShiftLeft || keys.ShiftRight; c.steer = lerp(c.steer, st, ease(kx ? 9 : 14, dt));
+    // 발판: 드리프트 단추는 가속도 함께 밟은 것으로 침. 브레이크가 먼저
+    const slide = driftOn || keys.Space || keys.ShiftLeft || keys.ShiftRight, brake = go && !!(pedal.brake || keys.ArrowDown || keys.KeyS), gas = !brake && !!(pedal.gas || slide || keys.ArrowUp || keys.KeyW), want = slide && !brake;
+    c.steer = lerp(c.steer, st, ease(kx ? 8 : st ? 16 : 20, dt));      // 놓으면 바로 가운데로
     const onWay = c.off < HW * 1.12, ground = c.air <= 0, wet = ground && T.wet(c.x, c.z);
     if (wet && !c.wet) { sound.splash(); VIEW.dust(c, 14, 3); } c.wet = wet ? .35 : max(0, c.wet - dt);                      // 물에서 나와도 바퀴가 잠깐 젖어 있음
     // 빠르기
-    let top = K.top * (c.boost > 0 ? 1.36 : 1) * (onWay ? 1 : .68) * (wet ? .93 : 1) * (1 - abs(c.steer) * (c.drift ? .03 : .085)); if (over) top = .9;
-    const acc = c.boost > 0 ? 6 : K.acc * (1.15 - c.v / K.top * .6);
-    if (go || over) c.v = c.v < top ? min(top, c.v + acc * dt) : lerp(c.v, top, ease(2.6, dt)); else c.v = 0;
+    const full = K.top * PACE; let top = full * (c.boost > 0 ? 1.28 : 1) * (onWay ? 1 : .68) * (wet ? .93 : 1) * (1 - abs(c.steer) * (c.drift ? .03 : .085)); if (over) top = .9;
+    const acc = c.boost > 0 ? 6 : K.acc * PACE * (1.15 - c.v / full * .6);
+    if (!go && !over) c.v = 0;
+    else if (brake) { c.boost = 0; c.v = max(0, c.v - 5 * dt); }
+    else if (over || gas || c.boost > 0) c.v = c.v < top ? min(top, c.v + acc * dt) : lerp(c.v, top, ease(2.6, dt));
+    else c.v = max(0, c.v - (.35 + c.v * .4) * dt);                            // 발을 떼면 천천히 느려짐
+    const rolled = c.back > 0; c.back = brake && c.v <= 0 ? min(BACK, c.back + dt * 1.6) : 0;      // 후진: 선 채로 브레이크를 계속 밟으면 뒤로
     // 드리프트: 누르고 있는 동안 힘이 차고, 놓으면 찬 만큼 빨라짐
     if (want && ground && c.v > 1.2 && abs(c.steer) > .22 && !c.drift) { c.drift = 1; c.side = sign(c.steer); c.charge = 0; c.vy = .32; c.air = .01; }
     if (c.drift && (!want || c.v < .8)) { if (c.charge > .55) { c.boost = c.charge > 1.25 ? 1.0 : .55; sound.boost(); say(c.charge > 1.25 ? '큰 가속!' : '가속!', .8); } c.drift = 0; c.charge = 0; }
-    const rate = K.turn * clamp(c.v / .9, 0, 1) * (c.drift ? 1 : .93), bend = c.drift ? (c.side * .62 + c.steer * .72) * 1.22 : c.steer; c.h -= bend * rate * dt * (ground ? 1 : .35); if (c.drift && ground) c.charge += dt * (.65 + abs(c.steer) * .5) * (K.charge || 1);
+    const rate = K.turn * (c.back ? -c.back / BACK * .6 : clamp(c.v / .6, 0, 1)) * (c.drift ? 1 : lerp(1.1, 1, clamp((c.v - 1.3) / (full - 1.3), 0, 1))),      // 느릴수록 조금 더 돎. 후진할 때는 진짜 차처럼 꽁무니가 핸들을 돌린 쪽으로
+        bend = c.drift ? (c.side * .62 + c.steer * .72) * 1.22 : c.steer; c.h -= bend * rate * dt * (ground ? 1 : .35); if (c.drift && ground) c.charge += dt * (.65 + abs(c.steer) * .5) * (K.charge || 1);
+    // 코너 도움: 차 앞머리를 앞쪽 길로 살짝 당김 (설정에서 끔)
+    if (opt.help && ground && !c.drift && !c.back && c.off < HW * 2.4) { const p = T.at(c.idx + 5 + c.v * 5), e = wrap(Math.atan2(p.x - c.x, p.z - c.z) - c.h); if (abs(e) < 1.3) c.h += e * 1.5 * clamp(c.v, 0, 1) * (1 - abs(c.steer) * .5) * dt; }
     // 나아가는 쪽은 보는 쪽을 조금 늦게 따라감 (붙는 힘만큼)
-    const fx = sin(c.h), fz = cos(c.h), grip = !ground ? .4 : (c.drift ? 3.1 : K.grip) * (c.wet ? .36 : 1), sp = hypot(c.vx, c.vz), e = ease(grip, dt), dx = lerp(sp > .05 ? c.vx / sp : fx, fx, e), dz = lerp(sp > .05 ? c.vz / sp : fz, fz, e), dl = hypot(dx, dz) || 1;
-    c.vx = dx / dl * c.v; c.vz = dz / dl * c.v; c.x += c.vx * dt; c.z += c.vz * dt; c.boost = max(0, c.boost - dt);
+    const fx = sin(c.h), fz = cos(c.h), grip = !ground ? .4 : (c.drift ? 3.1 : K.grip * 1.25) * (c.wet ? .4 : 1), sp = rolled ? 0 : hypot(c.vx, c.vz), e = ease(grip, dt), dx = lerp(sp > .05 ? c.vx / sp : fx, fx, e), dz = lerp(sp > .05 ? c.vz / sp : fz, fz, e), dl = hypot(dx, dz) || 1;
+    c.vx = dx / dl * c.v; c.vz = dz / dl * c.v; if (c.back) { c.vx = -fx * c.back; c.vz = -fz * c.back; } c.x += c.vx * dt; c.z += c.vz * dt; c.boost = max(0, c.boost - dt);
     // 부딪힘. 움직이는 것에 잠깐 넘게 막히면 1초 남짓 그냥 지나가게 함 (기차나 발에 밀려 끼지 않게)
     c.safe = max(0, c.safe - dt); c.jam = max(0, c.jam - dt * .5);
     for (let n = 0; n < 2; n++) {
         const b = T.hits(c.x, c.z, c.y, CAR_R, c.safe > 0); if (!b) break;
         const [nx, nz, m, mover, statue] = b; if (mover && (c.jam += dt * 1.5) > .45) { c.jam = 0; c.safe = 1.2; }
-        const vn = c.vx * nx + c.vz * nz; c.x += nx * m; c.z += nz * m; if (vn >= 0) continue;
+        const vn = c.vx * nx + c.vz * nz; c.x += nx * m; c.z += nz * m; if (vn >= 0) continue; if (c.back) { c.back *= .3; continue; }
         const f = abs(vn) / max(c.v, .1); c.vx -= nx * vn * 1.35; c.vz -= nz * vn * 1.35;
         if (f > .18) { c.v *= 1 - f * (K.heavy ? .45 : .72); if (abs(vn) > .5) { shake = min(.5, abs(vn) * .16); (mover === 'ducks' ? sound.quack : mover === 'train' ? sound.toot : statue === 'cat' ? sound.meow : sound.bump)(abs(vn)); navigator.vibrate?.(20); c.drift = 0; if (run) run.bumps++; } }
         c.h += wrap(Math.atan2(c.vx + nx * .25, c.vz + nz * .25) - c.h) * min(1, f * .55);
@@ -174,7 +183,7 @@ function drive(dt) {
     c.tilt = lerp(c.tilt, c.air > 0 ? clamp(-c.vy * .28, -.35, .3) : -Math.atan2(nose - tail, .12), ease(c.air > 0 ? 5 : 16, dt)); c.roll = lerp(c.roll, bend * c.v * .045, ease(8, dt));
     // 길에서의 자리. 오래 벗어나 있거나 앞으로 못 나가면 길 위로 옮김
     const [k, d] = T.near(c.x, c.z, c.idx, 26); c.idx = (c.idx + k + N) % N; c.prog += k; c.off = d;
-    if (go && d > HW * 3) c.lost += dt; else c.lost = 0; if (!go || c.prog > c.far) { c.far = c.prog; c.stall = 0; } else c.stall += dt;
+    if (go && d > HW * 3) c.lost += gas ? dt : 0; else c.lost = 0; if (!go || !gas || c.prog > c.far) { c.far = c.prog; c.stall = 0; } else c.stall += dt;
     if (c.lost > 2 || c.stall > 3) { const p = T.way[c.idx]; Object.assign(c, { x: p.x, z: p.z, h: p.h, vx: 0, vz: 0, v: .4, y: T.floorY(p.x, p.z), lost: 0, stall: 0, far: c.prog, drift: 0, safe: 1.5 }); camSnap = true; say('길 위로 옮겨 드렸어요', 1.6); }
     for (const i of T.pads) for (let j = 0; j < 2; j++) { const p = T.at(i + j * 3.5); if (c.air <= 0 && hypot(p.x - c.x, p.z - c.z) < .115 && c.boost < .5) { c.boost = .75; sound.boost(); } }
     knock(c);
@@ -219,22 +228,29 @@ function finish() {
 /* ───────── 손가락 · 마우스 · 자판 ───────── */
 cv.addEventListener('pointerdown', e => { if (mode !== 'play' || touch) return; touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0 }; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ } stick(); });
 cv.addEventListener('pointermove', e => {
-    if (!touch || e.pointerId !== touch.id) return; const R = 62; let x = e.clientX - touch.x0;
-    if (abs(x) > R) { touch.x0 += x - sign(x) * R; x = sign(x) * R; } touch.x = sign(x) * Math.pow(abs(x) / R, 1.2); stick();      // 멀리 끌면 가운데가 따라옴
+    if (!touch || e.pointerId !== touch.id) return; const R = 74; let x = e.clientX - touch.x0;
+    if (abs(x) > R) { touch.x0 += x - sign(x) * R; x = sign(x) * R; } touch.x = sign(x) * Math.pow(abs(x) / R, 1.35); stick();      // 멀리 끌면 가운데가 따라옴
 });
 for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { if (touch && e.pointerId === touch.id) { touch = null; stick(); } });
-const db = $('drift'), setDrift = v => { driftOn = v; db.classList.toggle('on', v); };
-db.addEventListener('pointerdown', e => { e.preventDefault(); setDrift(true); try { db.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ } });
-for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) db.addEventListener(t, () => setDrift(false));
-for (const el of [cv, db]) { el.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); el.addEventListener('contextmenu', e => e.preventDefault()); }      // 휙 뗀 뒤 다음 단추가 안 눌리는 일을 막음
-function stick() { const s = $('stick'); s.classList.toggle('on', !!touch); if (!touch) return; const b = stage.getBoundingClientRect(); s.style.transform = `translate(${touch.x0 - b.left}px,${touch.y0 - b.top}px)`; s.firstElementChild.style.transform = `translateX(${touch.x * 44}px)`; }
+/* 발판과 드리프트: 손가락을 떼지 않고 옆 단추로 미끄러져도 됨. 손가락마다 가장 가까운 단추를 누른 것으로 침 */
+const db = $('drift'), bb = $('brake'), pads = $('pads'), held = new Map();
+function press() { const on = new Set(held.values()); driftOn = on.has('drift'); pedal.gas = on.has('gas'); pedal.brake = on.has('brake'); for (const b of pads.children) b.classList.toggle('on', on.has(b.id)); }
+function onPad(e) {
+    let far = 1e9, k = ''; for (const b of pads.children) { const r = b.getBoundingClientRect(), d = hypot(max(0, abs(e.clientX - r.x - r.width / 2) - r.width / 2), max(0, abs(e.clientY - r.y - r.height / 2) - r.height / 2)); if (d < far) { far = d; k = b.id; } }
+    if (held.get(e.pointerId) !== k) { held.set(e.pointerId, k); press(); }
+}
+pads.addEventListener('pointerdown', e => { e.preventDefault(); if (mode !== 'play') return; try { pads.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ } onPad(e); });
+pads.addEventListener('pointermove', e => { if (held.has(e.pointerId)) onPad(e); });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pads.addEventListener(t, e => { if (held.delete(e.pointerId)) press(); });
+for (const el of [cv, pads]) { el.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); el.addEventListener('contextmenu', e => e.preventDefault()); }      // 휙 뗀 뒤 다음 단추가 안 눌리는 일을 막음
+function stick() { const s = $('stick'); s.classList.toggle('on', !!touch); if (!touch) return; const b = stage.getBoundingClientRect(); s.style.transform = `translate(${touch.x0 - b.left}px,${touch.y0 - b.top}px)`; s.firstElementChild.style.transform = `translateX(${touch.x * 54}px)`; }
 addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (mode === 'play' && /^(Arrow|Space)/.test(e.code)) e.preventDefault();
     if (e.repeat) return; keys[e.code] = 1; if (e.code === 'Escape' && !document.fullscreenElement) back();
 });
 addEventListener('keyup', e => { delete keys[e.code]; });
-const release = () => { for (const k in keys) delete keys[k]; touch = null; stick(); setDrift(false); };
+const release = () => { for (const k in keys) delete keys[k]; touch = null; stick(); held.clear(); press(); };
 addEventListener('blur', release);
 
 /* ───────── 카메라 ───────── */
@@ -253,12 +269,12 @@ function camera(dt) {
         cam.position.set(p.x + sin(a) * d, .13 + sin(clock * .21) * .015, p.z + cos(a) * d); T1.set(p.x - cos(a) * s, tall ? .035 : .06, p.z + sin(a) * s); cam.lookAt(T1); VIEW.lens(tall ? 52 : 40); return;
     }
     const c = car, vh = c.v > .15 ? Math.atan2(c.vx, c.vz) : c.h, wantH = c.h + wrap(vh - c.h) * .45; camH = camSnap ? wantH : camH + wrap(wantH - camH) * ease(6.5, dt);
-    const back = (tall ? .40 : .37) + c.v * .022 + (c.boost > 0 ? .05 : 0); T1.set(c.x - sin(camH) * back, c.y * .7 + (tall ? .16 : .145), c.z - cos(camH) * back);
+    const back = (tall ? .47 : .43) + c.v * .012 + (c.boost > 0 ? .02 : 0); T1.set(c.x - sin(camH) * back, c.y * .7 + (tall ? .20 : .18), c.z - cos(camH) * back);
     const b = T.hits(T1.x, T1.z, T1.y, .05); if (b && !b[3]) { T1.x += b[0] * b[2]; T1.z += b[1] * b[2]; }      // 가구 속으로 들어가지 않게
     T1.x = clamp(T1.x, -T.RX + .05, T.RX - .05); T1.z = clamp(T1.z, -T.RZ + .05, T.RZ - .05); T1.y = max(T1.y, T.floorY(T1.x, T1.z) + .1);
     T2.set(c.x + sin(camH) * .42, c.y * .8 + .06, c.z + cos(camH) * .42); if (camSnap) { camP.copy(T1); camL.copy(T2); camSnap = false; } else { camP.lerp(T1, ease(13, dt)); camL.lerp(T2, ease(15, dt)); }
-    cam.position.copy(camP); if (shake > 0) { shake -= dt; cam.position.x += (Math.random() - .5) * shake * .05; cam.position.y += (Math.random() - .5) * shake * .05; } cam.lookAt(camL);
-    fov = lerp(fov, (tall ? 72 : 58) + clamp(c.v - 1.5, 0, 2) * 7 + (c.boost > 0 ? 6 : 0), ease(5, dt)); VIEW.lens(fov);
+    cam.position.copy(camP); if (shake > 0) { shake -= dt; cam.position.x += (Math.random() - .5) * shake * .03; cam.position.y += (Math.random() - .5) * shake * .03; } cam.lookAt(camL);
+    fov = lerp(fov, (tall ? 68 : 55) + clamp(c.v - 1.5, 0, 2) * 2 + (c.boost > 0 ? 2 : 0), ease(5, dt)); VIEW.lens(fov);
 }
 
 /* ───────── 달리는 동안의 글자 ───────── */
@@ -270,7 +286,7 @@ function hud(dt) {
     if ((hudT -= dt) > 0) return; hudT = .08;
     if (hints[0]?.at < clock) { const h = hints.shift(); say(h.s, h.long); }
     const t = (over || clock) - start, all = ghosts.length + 1; if (!over) rank = 1 + ghosts.filter(g => g.s - T.START > car.prog).length;
-    $('rank').textContent = rank; $('of').textContent = `/${all}`; $('lap').textContent = `${min(LAPS, laps.length + 1)}/${LAPS}바퀴`; $('time').textContent = max(0, isFinite(t) ? t : 0).toFixed(1); $('kmh').textContent = round(hypot(car.vx, car.vz) * 3.6 * 22);
+    $('rank').textContent = rank; $('of').textContent = `/${all}`; $('lap').textContent = `${min(LAPS, laps.length + 1)}/${LAPS}바퀴`; $('time').textContent = max(0, isFinite(t) ? t : 0).toFixed(1); $('kmh').textContent = round(hypot(car.vx, car.vz) * 3.6 * 15); const rev = car.v <= 0 && clock >= start; if (rev !== bb.classList.contains('rev')) { bb.classList.toggle('rev', rev); bb.textContent = rev ? '후진' : '브레이크'; }
     const box2 = $('dots'); while (box2.childElementCount < all) box2.append(document.createElementNS('http://www.w3.org/2000/svg', 'circle')); while (box2.childElementCount > all) box2.lastChild.remove();
     [...ghosts, car].forEach((g, i) => { const e = box2.children[i], c = i === all - 1; e.setAttribute('cx', (g.x * 10).toFixed(1)); e.setAttribute('cy', (g.z * 10).toFixed(1)); e.setAttribute('r', c ? 3.6 : 2.4); e.setAttribute('class', c ? 'me' : g.kin ? 'kin' : ''); });
     db.style.setProperty('--c', clamp(car.charge / 1.25, 0, 1)); db.classList.toggle('hot', car.charge > .55); $('speed').classList.toggle('on', car.boost > 0);
@@ -310,11 +326,11 @@ function back() {
 let tab = 4;
 const head = (t, right = '') => `<div class="head"><h2>${t}</h2>${right}</div>`, purse = () => `<span class="purse num">${num(me.coins)}</span>`;
 const foot = '<div class="row stay"><button type="button" class="go" data-do="race">달리기</button><button type="button" class="line" data-do="title">첫 화면</button></div>';
-const toggles = () => `<div class="row"><button type="button" class="line" data-do="music" aria-pressed="${opt.music}">음악 ${opt.music ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="fx" aria-pressed="${opt.fx}">효과음 ${opt.fx ? '켜짐' : '꺼짐'}</button></div>`;
+const toggles = () => `<div class="row"><button type="button" class="line" data-do="music" aria-pressed="${opt.music}">음악 ${opt.music ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="fx" aria-pressed="${opt.fx}">효과음 ${opt.fx ? '켜짐' : '꺼짐'}</button><button type="button" class="line" data-do="help" aria-pressed="${opt.help}">코너 도움 ${opt.help ? '켜짐' : '꺼짐'}</button></div>`;
 const bars = c => `<div class="bars">${[['빠르기', (c.top - 2.36) / .4], ['힘', (c.acc - 1.5) / 1.6], ['돌기', (c.turn * c.grip / 9 - 2) / 1.5]].map(([n, v]) => `<span>${n}<i style="--n:${clamp(v, .08, 1).toFixed(2)}"></i></span>`).join('')}</div>`;
 const PAGES = {
     pause: () => `${head('잠깐 멈췄어요')}${toggles()}<div class="row stay"><button type="button" class="go" data-do="resume">이어서</button><button type="button" class="line" data-do="race">처음부터</button><button type="button" class="line" data-do="title">그만하기</button></div>`,
-    set: () => `${head('소리와 조작')}${toggles()}<ul class="how"><li><b>돌기</b> ${finger ? '화면을 누른 채 좌우로 끌어요. 차는 저절로 앞으로 가요.' : '왼쪽·오른쪽 화살표 키를 누르거나, 마우스를 누른 채 좌우로 끌어요. 차는 저절로 앞으로 가요.'}</li><li><b>드리프트</b> ${finger ? '돌면서 오른쪽 아래 단추를 누르고 있어요.' : '돌면서 스페이스를 누르고 있어요.'} 놓는 순간, 찬 만큼 빨라져요.</li><li><b>발판과 물</b> 주황 화살표를 밟으면 빨라지고, 젖은 바닥에서는 미끄러져요.</li><li><b>메달</b> 정해진 시간 안에 세 바퀴를 돌면 받아요. 메달을 하나라도 따거나 ${TRY}번 끝까지 달리면 다음 길이 열려요.</li><li><b>유령 차</b> 가족이 세운 기록이 함께 달려요. 부딪히지 않아요.</li></ul>${fps ? `<p class="small">지난 판에서 이 기기는 1초에 평균 ${fps}장을 그렸어요.</p>` : ''}<div class="row stay"><button type="button" class="go" data-do="title">첫 화면</button></div>`,
+    set: () => `${head('소리와 조작')}${toggles()}<ul class="how"><li><b>가속과 브레이크</b> ${finger ? '오른쪽 아래 발판을 밟아요. 떼면 천천히 느려져요.' : '위쪽 화살표가 가속, 아래쪽이 브레이크예요 (W, S도 돼요).'}</li><li><b>후진</b> 멈춘 뒤에도 브레이크를 계속 ${finger ? '밟으면' : '누르면'} 뒤로 가요.</li><li><b>돌기</b> ${finger ? '왼손으로 화면을 누른 채 좌우로 끌어요.' : '왼쪽·오른쪽 화살표 키를 누르거나, 마우스를 누른 채 좌우로 끌어요.'} 코너 도움을 켜 두면 차가 길 쪽으로 살짝 따라 돌아요.</li><li><b>드리프트</b> ${finger ? '돌면서 가속 위의 단추를 누르고 있어요.' : '돌면서 스페이스를 누르고 있어요.'} 놓는 순간, 찬 만큼 빨라져요.</li><li><b>발판과 물</b> 주황 화살표를 밟으면 빨라지고, 젖은 바닥에서는 미끄러져요.</li><li><b>메달</b> 정해진 시간 안에 세 바퀴를 돌면 받아요. 메달을 하나라도 따거나 ${TRY}번 끝까지 달리면 다음 길이 열려요.</li><li><b>유령 차</b> 가족이 세운 기록이 함께 달려요. 부딪히지 않아요.</li></ul>${fps ? `<p class="small">지난 판에서 이 기기는 1초에 평균 ${fps}장을 그렸어요.</p>` : ''}<div class="row stay"><button type="button" class="go" data-do="title">첫 화면</button></div>`,
     done: () => {
         const d = done, R = TRACKS[d.track], next = d.medal ? R.goal[min(d.medal, 3) - 1] : 0;
         const h = d.medal < 3 ? `${MEDALS[d.medal]}이에요!` : `${d.rank}등으로 들어왔어요`, note = d.had && d.record ? `내 최고 기록을 ${((d.had.ms - d.ms) / 1000).toFixed(2)}초 앞당겼어요.` : d.record ? '첫 기록이에요. 다음 판부터 이 기록이 유령 차로 함께 달려요.' : `내 최고 기록은 ${sec(d.had.ms)}예요.`;
@@ -335,7 +351,7 @@ const PAGES = {
 /* ───────── 단추 ───────── */
 const DO = {
     race, pause, title: toTitle, resume() { if (run) show('play'); }, set() { open_('set'); }, retry() { wear(here); },
-    again() { here = done.track; race(); }, music() { opt.music = !opt.music; hear(); }, fx() { opt.fx = !opt.fx; hear(); },
+    again() { here = done.track; race(); }, music() { opt.music = !opt.music; hear(); }, fx() { opt.fx = !opt.fx; hear(); }, help() { opt.help = !opt.help; hear(); },
 };
 function hear() { store.set('opt', opt); sound.set(opt.music, opt.fx); turn(page); }
 stage.addEventListener('click', e => {
@@ -364,7 +380,7 @@ window.appTabHidden = leave; window.appGesture = () => ''; window.ledgerBack = b
 let last = 0, slowT = 0, slowN = 0;
 function step(dt) {
     clock += dt; T.move(run ? clock : clock + 1000);
-    if (mode === 'play') { drive(dt); rivals(dt); sound.run(car.v, car.drift && car.air <= 0, car.air > .08); } else sound.idle();
+    if (mode === 'play') { drive(dt); rivals(dt); sound.run(car.v || car.back, car.drift && car.air <= 0, car.air > .08); } else sound.idle();
     toys(dt); VIEW.puff(dt);
 }
 function frame(now) {
@@ -372,7 +388,7 @@ function frame(now) {
     const raw = last ? now - last : 16, dt = min(.05, raw / 1000), still = page === 'pause'; last = now;
     if (!still) { if (dt > .02) { step(dt / 2); step(dt / 2); } else step(dt); }
     if (mode === 'play' && clock > start && raw < 400) { frames.push(raw); slowT += raw; if (++slowN === 90) { if (slowT / 90 > 21) VIEW.lighter(); slowT = slowN = 0; } }
-    if (!still) camera(dt); VIEW.pose(mine, car, still ? 0 : dt, car.v); mine.visible = !(mode === 'play' && car.safe > 0 && clock * 9 % 1 < .35);      // 그냥 지나가는 동안은 깜빡임
+    if (!still) camera(dt); VIEW.pose(mine, car, still ? 0 : dt, car.v - car.back); mine.visible = !(mode === 'play' && car.safe > 0 && clock * 9 % 1 < .35);      // 그냥 지나가는 동안은 깜빡임
    
     others.forEach((o, i) => { const g = ghosts[i]; if (g) VIEW.pose(o, g, still ? 0 : dt, g.v, min(clamp((hypot(g.x - car.x, g.z - car.z) - .05) / .16, 0, 1), clamp((hypot(g.x - cam.position.x, g.z - cam.position.z) - .14) / .14, 0, 1))); });      // 내 차나 눈앞과 겹치면 비켜 줌
     VIEW.draw(still ? 0 : dt, clock, state); if (mode === 'play') hud(dt);
@@ -381,4 +397,4 @@ function frame(now) {
 VIEW.open(cv, stage); sound.set(opt.music, opt.fx); sound.music('menu');
 here = clamp(store.get('here', 0), 0, me.open - 1); show('title'); title(); connect(); requestAnimationFrame(frame); wear(here);
 /* 시험(tests/)에서 씀 */
-window.minicar = { car, keys, step, race, look, show, open: open_, grid, choose, refresh: connect, VIEW, go() { stopCount(); start = clock; }, play() { run = { id: `car-test-${Date.now().toString(36)}`, bumps: 0 }; show('play'); }, get S() { return { mode, page, here, T, me, laps, ghosts, others, trail, clock, start, over, rank, run, done, state, online, frames }; }, set me(v) { me = v; } };
+window.minicar = { car, keys, pedal, step, race, look, show, open: open_, grid, choose, refresh: connect, VIEW, go() { stopCount(); start = clock; }, play() { run = { id: `car-test-${Date.now().toString(36)}`, bumps: 0 }; show('play'); }, get S() { return { mode, page, here, T, me, laps, ghosts, others, trail, clock, start, over, rank, run, done, state, online, frames }; }, set me(v) { me = v; } };

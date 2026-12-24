@@ -88,13 +88,24 @@ html:not(.in-app):not(.playing) .stage { top: var(--mc-bar, 0px); }     /* 위�
 #speed { position: absolute; left: 16px; bottom: calc(18px + var(--sb)); font-weight: 800; line-height: 1; }
 #speed .num { font-size: 42px; display: block; }
 #speed.on .num { color: var(--mc-sun); }
-#drift { position: absolute; right: 18px; bottom: calc(20px + var(--sb)); width: 104px; height: 104px; padding: 0; border-radius: 50%; pointer-events: auto; touch-action: none; font-weight: 800; font-size: 17px; text-shadow: none; background: conic-gradient(#38c6ff calc(var(--c, 0) * 360deg), rgba(255, 255, 255, .28) 0); display: grid; place-items: center; }
-#drift span { width: 86px; height: 86px; border-radius: 50%; background: rgba(20, 33, 58, .86); display: grid; place-items: center; }
+/* 발판: 오른쪽 아래에 큰 가속, 그 왼쪽에 브레이크, 위에 드리프트 */
+#pads { position: absolute; right: 12px; bottom: calc(14px + var(--sb)); display: grid; grid-template: 78px 116px / 84px 98px; gap: 10px; pointer-events: auto; touch-action: none; text-shadow: none; font-weight: 800; }
+#pads::before { content: ''; position: absolute; inset: -14px; }     /* 살짝 빗나가도 눌리게 */
+#pads > * { position: relative; }
+.stage #pads button { touch-action: none; }
+#gas, #brake { padding: 0 0 12px; display: grid; place-items: end center; border-radius: 18px; border: 2px solid rgba(255, 255, 255, .55); font-weight: 800; font-size: 16px; background: repeating-linear-gradient(rgba(255, 255, 255, .3) 0 4px, transparent 4px 13px) 50% 14px / 58% 52px no-repeat, rgba(20, 33, 58, .72); }
+#gas { grid-area: 2 / 2; font-size: 19px; }
+#brake { grid-area: 2 / 1; height: 92px; align-self: end; background-size: 58% 30px; }
+#gas.on { background-color: #1c9a57; transform: perspective(300px) rotateX(16deg); transform-origin: bottom; }
+#brake.on { background-color: #d5322b; transform: perspective(300px) rotateX(16deg); transform-origin: bottom; }
+#brake.rev.on { background-color: #1f6fc0; }
+#drift { grid-area: 1 / 2; justify-self: center; width: 78px; height: 78px; padding: 0; border-radius: 50%; font-weight: 800; font-size: 14px; background: conic-gradient(#38c6ff calc(var(--c, 0) * 360deg), rgba(255, 255, 255, .28) 0); display: grid; place-items: center; }
+#drift span { width: 64px; height: 64px; border-radius: 50%; background: rgba(20, 33, 58, .86); display: grid; place-items: center; }
 #drift.on span { background: var(--mc-road); }
 #drift.hot { background: conic-gradient(var(--mc-sun) calc(var(--c, 0) * 360deg), rgba(255, 255, 255, .28) 0); }
 #stick { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; }
 #stick.on { opacity: 1; }
-#stick::before { content: ''; position: absolute; left: -66px; top: -20px; width: 132px; height: 40px; border-radius: 20px; background: rgba(255, 255, 255, .2); }
+#stick::before { content: ''; position: absolute; left: -76px; top: -20px; width: 152px; height: 40px; border-radius: 20px; background: rgba(255, 255, 255, .2); }
 #stick i { position: absolute; left: -19px; top: -19px; width: 38px; height: 38px; border-radius: 50%; background: #fff; }
 #say { position: absolute; left: 50%; top: 24%; transform: translate(-50%, 8px); width: max-content; max-width: 86%; padding: 9px 18px; border-radius: 12px; background: rgba(20, 33, 58, .84); font-weight: 800; text-align: center; text-shadow: none; opacity: 0; transition: opacity .15s, transform .15s; }
 #say.on { opacity: 1; transform: translate(-50%, 0); }
@@ -150,9 +161,10 @@ html:not(.in-app):not(.playing) .stage { top: var(--mc-bar, 0px); }     /* 위�
 @media (min-width: 380px) and (max-width: 459px) { .fleet li { grid-template-columns: 84px minmax(0, 1fr) auto; gap: 4px 10px; padding-right: 10px !important; } .fleet img { width: 84px; height: 62px; } .fleet button { min-width: 72px; padding: 6px 8px; } .bars { gap: 0 6px; } }
 @media (max-width: 389px) { #title h1 { font-size: 37px; } }
 @media (max-width: 359px) { .side { flex-direction: column; align-items: end; } }
-@media (max-width: 339px) { #drift { width: 88px; height: 88px; } #drift span { width: 72px; height: 72px; font-size: 15px; } }
+@media (max-width: 379px) { #pads { grid-template-columns: 72px 86px; gap: 8px; } #brake { font-size: 14px; } }
 @media (max-height: 480px) {
     #title h1 { font-size: 36px; } #hello { display: none; } .tl .big { font-size: 42px; } #count { font-size: 80px; } #say { top: 20%; }
     .desk { width: 100%; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); } .tracks { grid-row: span 2; } #map { width: 92px; height: 68px; }
+    #pads { grid-template-rows: 72px 100px; }
 }
 @media (prefers-reduced-motion: reduce) { #count.on { animation-timing-function: step-end; } }
