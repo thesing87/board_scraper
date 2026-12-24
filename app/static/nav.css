@@ -24,12 +24,14 @@ header:has(> .site-nav) { flex-wrap: wrap; }
 .site-nav-row-app .site-nav-item:hover { background: #E1F5EE; color: #085041; }
 .site-nav-row-app .site-nav-item.is-current { background: #0F6E56; border-color: #0F6E56; color: #FFFFFF; }
 
-/* 접힌 묶음(커뮤니티·자동차): 펼쳤을 때와 같은 연한 파란 바탕에 이름 뒤 화살표로, 안에 화면이 더 있음을 표시. 누르면 아래로 목록만 펼치는 단추 */
+/* 묶음 칸(커뮤니티·자동차): 연한 파란 바탕에 이름 뒤 화살표로, 안에 화면이 더 있음을 표시. 누르면 아래로 목록만 펼치는 단추.
+   그 묶음 안의 화면에서는 묶음 이름 대신 지금 화면 이름이 보이고, 다른 칸처럼 진한 색(.is-current) */
 button.site-nav-item { margin: 0; appearance: none; font-family: inherit; letter-spacing: inherit; cursor: pointer; touch-action: manipulation; }
-.site-nav-item.has-sub { background: #E6EFF8; color: #27455F; }
-.site-nav-item.has-sub:hover { background: #D3E3F3; }
-.site-nav-item.has-sub .site-nav-more { width: 11px; height: 11px; margin-left: -1px; color: #185FA5; }
-.site-nav .has-sub.has-sub[aria-expanded="true"] { background: #D3E3F3; }
+.site-nav-item.has-sub:not(.is-current) { background: #E6EFF8; color: #27455F; }
+.site-nav-item.has-sub:not(.is-current):hover { background: #D3E3F3; }
+.site-nav-item.has-sub .site-nav-more { width: 11px; height: 11px; margin-left: -1px; }
+.site-nav-item.has-sub:not(.is-current) .site-nav-more { color: #185FA5; }
+.site-nav .has-sub.has-sub:not(.is-current)[aria-expanded="true"] { background: #D3E3F3; }
 .site-nav-item[aria-expanded="true"] .site-nav-more { transform: rotate(90deg); }
 
 /* 묶음 칸 아래에 뜨는 목록 (nav.js openMenu): 고르면 그 화면으로 */
@@ -38,18 +40,12 @@ button.site-nav-item { margin: 0; appearance: none; font-family: inherit; letter
 .site-nav-menu a { display: flex; align-items: center; gap: 9px; box-sizing: border-box; height: 42px; padding: 0 12px; border-radius: 8px;
     color: var(--text, #111827); font-size: 14px; font-weight: 700; line-height: 1; text-decoration: none; white-space: nowrap; touch-action: manipulation; }
 .site-nav-menu a:hover, .site-nav-menu a:active { background: #E6EFF8; }
+.site-nav-menu a[aria-current="page"] { background: #E6EFF8; color: #185FA5; }
+.site-nav-menu a[aria-current="page"]::after { content: '✓'; content: '✓' / ''; font-weight: 900; }
+.site-nav-menu a > span:first-of-type { margin-right: auto; }
 .site-nav-menu a:focus-visible { outline: 2px solid var(--accent, #2563EB); outline-offset: -2px; }
 .site-nav-menu svg { width: 17px; height: 17px; flex: 0 0 auto; color: var(--nav-color); }
-.site-nav-menu .site-nav-badge { margin-left: auto; min-width: 17px; box-sizing: border-box; padding: 0 5px; border-radius: 999px; background: #E24B4A; color: #FFFFFF; font-size: 11px; line-height: 17px; text-align: center; }
-
-/* 묶음(커뮤니티·자동차): 그 안의 화면에 있을 때 칸이 제자리에서 펼쳐짐. 색이 있는 알약은 26px이지만 누르는 자리는 줄 높이 그대로 */
-.site-nav-grp { flex: 0 0 auto; display: inline-flex; align-items: center; border-radius: 999px; background: #E6EFF8; }
-.site-nav-grp-name { padding: 0 4px 0 11px; color: #185FA5; font-size: 11.5px; font-weight: 800; white-space: nowrap; }
-.site-nav-grp .site-nav-item { padding: 0 9px; border: 2px solid transparent; background-clip: padding-box; color: #27455F; }
-.site-nav-grp .site-nav-item svg { display: none; }
-.site-nav-grp .site-nav-item:hover { background-color: #D3E3F3; color: #27455F; }
-.site-nav-grp .site-nav-item.is-current,
-.site-nav-grp .site-nav-item.is-current:hover { background-color: #185FA5; border-color: transparent; color: #FFFFFF; }
+.site-nav-menu .site-nav-badge { min-width: 17px; box-sizing: border-box; padding: 0 5px; border-radius: 999px; background: #E24B4A; color: #FFFFFF; font-size: 11px; line-height: 17px; text-align: center; }
 
 /* 휴대폰(<= 820px): 줄마다 슬림 1줄 가로 스크롤 칩 (상단 세로 공간 절약) */
 .site-nav.is-compact { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; margin-top: 4px;
@@ -62,11 +58,10 @@ button.site-nav-item { margin: 0; appearance: none; font-family: inherit; letter
 .is-compact .site-nav-item { flex: 0 0 auto; height: 32px; padding: 0 11px; border: 0; border-radius: 999px;
     background: var(--soft, #F3F4F6); color: var(--muted, #525A66); font-size: 12px; font-weight: 700; gap: 4px; }
 .is-compact .site-nav-item svg { width: 14px; height: 14px; }
-.is-compact .site-nav-item.has-sub { background: #E6EFF8; color: #27455F; padding-right: 8px; }
+.is-compact .site-nav-item.has-sub { padding-right: 8px; }
+.is-compact .site-nav-item.has-sub:not(.is-current) { background: #E6EFF8; color: #27455F; }
 .is-compact .site-nav-item.is-current { background: #185FA5; color: #FFFFFF; }
 .is-compact .site-nav-item.is-current svg { color: #FFFFFF; }
-.is-compact .site-nav-grp .site-nav-item { border: 2px solid transparent; background-color: transparent; background-clip: padding-box; color: #27455F; padding: 0 8px; }
-.is-compact .site-nav-grp .site-nav-item.is-current { background-color: #185FA5; color: #FFFFFF; }
 .is-compact .site-nav-row-app .site-nav-item { background: #E1F5EE; color: #085041; }
 .is-compact .site-nav-row-app .site-nav-item.is-current { background: #0F6E56; color: #FFFFFF; }
 .is-compact .site-nav-long { display: none; }
@@ -159,26 +154,18 @@ html.theme-dark .is-compact .site-nav-row-app .site-nav-item,
 body.theme-dark .is-compact .site-nav-row-app .site-nav-item { background: #142B24; color: #8DE2C5; }
 html.theme-dark .is-compact .site-nav-row-app .site-nav-item.is-current,
 body.theme-dark .is-compact .site-nav-row-app .site-nav-item.is-current { background: #0B7A5E; color: #FFFFFF; }
-html.theme-dark .site-nav-item.has-sub,
-body.theme-dark .site-nav-item.has-sub { background: #1B2A3D; color: #C9DDF2; }
-html.theme-dark .site-nav-item.has-sub:hover,
-body.theme-dark .site-nav-item.has-sub:hover { background: #263A54; color: #E3EEFA; }
-html.theme-dark .site-nav-item.has-sub .site-nav-more,
-body.theme-dark .site-nav-item.has-sub .site-nav-more { color: #9CC5EE; }
-html.theme-dark .site-nav .has-sub.has-sub[aria-expanded="true"],
-body.theme-dark .site-nav .has-sub.has-sub[aria-expanded="true"] { background: #263A54; }
+html.theme-dark .site-nav-item.has-sub:not(.is-current),
+body.theme-dark .site-nav-item.has-sub:not(.is-current) { background: #1B2A3D; color: #C9DDF2; }
+html.theme-dark .site-nav-item.has-sub:not(.is-current):hover,
+body.theme-dark .site-nav-item.has-sub:not(.is-current):hover { background: #263A54; color: #E3EEFA; }
+html.theme-dark .site-nav-item.has-sub:not(.is-current) .site-nav-more,
+body.theme-dark .site-nav-item.has-sub:not(.is-current) .site-nav-more { color: #9CC5EE; }
+html.theme-dark .site-nav .has-sub.has-sub:not(.is-current)[aria-expanded="true"],
+body.theme-dark .site-nav .has-sub.has-sub:not(.is-current)[aria-expanded="true"] { background: #263A54; }
+html.theme-dark .site-nav-menu a[aria-current="page"],
+body.theme-dark .site-nav-menu a[aria-current="page"] { background: #1B2A3D; color: #9CC5EE; }
 html.theme-dark .site-nav-menu a:hover, html.theme-dark .site-nav-menu a:active,
 body.theme-dark .site-nav-menu a:hover, body.theme-dark .site-nav-menu a:active { background: #263A54; }
-html.theme-dark .site-nav-grp,
-body.theme-dark .site-nav-grp { background: #1B2A3D; }
-html.theme-dark .site-nav-grp-name,
-body.theme-dark .site-nav-grp-name { color: #9CC5EE; }
-html.theme-dark .site-nav-grp .site-nav-item,
-body.theme-dark .site-nav-grp .site-nav-item { color: #C9DDF2; }
-html.theme-dark .site-nav-grp .site-nav-item:hover,
-body.theme-dark .site-nav-grp .site-nav-item:hover { background-color: #263A54; color: #E3EEFA; }
-html.theme-dark .site-nav-grp .site-nav-item.is-current,
-body.theme-dark .site-nav-grp .site-nav-item.is-current { background-color: #2563EB; border-color: transparent; color: #FFFFFF; }
 html.theme-dark .nav-toast,
 body.theme-dark .nav-toast { background: rgba(232, 234, 237, .94); color: #111827; }
 html.theme-dark .feature-denied,

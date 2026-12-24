@@ -1,7 +1,7 @@
 // 모든 페이지 공통 바로가기 메뉴 + 통합 다크 모드(auto/light/dark) + 공유 버튼.
 //  - 두 줄 메뉴(B안): 윗줄 사이트 기능, 아랫줄 'YeYe홈' 기능 (YeYe홈 기능이 둘 이상 보일 때). 묶음 칸 말고는 모두 한 번 탭으로 이동
 //  - 묶음(GROUPS): 게시판·인기글·밈은 '커뮤니티', 유지비·충전기는 '자동차' 한 칸 (연한 파란 바탕에 이름 뒤 ›). 누르면 이동하지 않고 아래로 목록만 펼쳐지고, 고르면 그 화면으로.
-//    묶음 안의 화면에서는 그 칸이 제자리에서 펼쳐져 서로 한 번에 오감. 쓸 수 있는 것이 하나뿐이면 묶지 않고 그 이름 그대로
+//    묶음 안의 화면에서는 칸 이름이 지금 화면 이름으로 바뀌고('커뮤니티' 자리에 '밈'), 다른 화면으로 가면 돌아옴. 쓸 수 있는 것이 하나뿐이면 묶지 않고 그 이름 그대로
 //  - 넓은 화면: 조용한 고스트 탭 + 현재 페이지 강조 알약 (폭이 모자라면 줄 안에서 줄바꿈)
 //  - 휴대폰(<=820px): 줄마다 슬림 가로 스크롤 칩, 지금 페이지 칩이 보이게 자동 스크롤
 'use strict';
@@ -124,7 +124,7 @@
     ];
     const narrow = window.matchMedia('(max-width: 820px)');
 
-    // 접힌 묶음 칸의 표시: 누르면 아래로 목록이 펼쳐짐 (펼친 동안은 화살표도 아래로, nav.css)
+    // 묶음 칸의 표시: 누르면 아래로 목록이 펼쳐짐 (펼친 동안은 화살표도 아래로, nav.css)
     const SUB_MARK = '<svg class="site-nav-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>';
     function itemHtml(item, current) {
         const on = item.key === current;
@@ -134,27 +134,26 @@
             + `<span class="site-nav-long">${item.label}</span><span class="site-nav-short">${item.short}</span>`
             + `<span class="site-nav-badge" data-badge="${item.key}" hidden></span></a>`;
     }
-    // 접힌 묶음 칸: 이동하지 않고 아래로 목록만 펼치는 단추. 안에 든 화면 이름들은 마우스를 올리면 보임
-    function groupHtml(key, members) {
-        const group = GROUPS[key];
-        return `<button type="button" class="site-nav-item has-sub" data-nav="${key}" aria-expanded="false" title="${members.map(i => i.label).join(' · ')}" style="--nav-color:${group.color}">`
-            + svg(group.icon)
-            + `<span class="site-nav-long">${group.label}</span><span class="site-nav-short">${group.label}</span>`
-            + `<span class="site-nav-badge" data-badge="${key}" hidden></span>${SUB_MARK}</button>`;
+    // 묶음 칸: 이동하지 않고 아래로 목록만 펼치는 단추. 안에 든 화면 이름들은 마우스를 올리면 보임.
+    // 그 묶음 안의 화면에 있으면 묶음 이름 대신 지금 화면의 이름·아이콘·새 글 수 (밈 화면에서는 '커뮤니티' 자리에 '밈')
+    function groupHtml(key, members, current) {
+        const group = GROUPS[key], names = members.map(i => i.label).join(' · ');
+        const here = members.find(i => i.key === current);
+        const shown = here || { ...group, key, short: group.label };
+        return `<button type="button" class="site-nav-item has-sub${here ? ' is-current' : ''}" data-nav="${shown.key}" data-group="${key}" aria-expanded="false"${here ? ' aria-current="page"' : ''}`
+            + ` title="${here ? `${group.label}: ${names}` : names}" style="--nav-color:${shown.color}">`
+            + svg(shown.icon)
+            + `<span class="site-nav-long">${shown.label}</span><span class="site-nav-short">${shown.short}</span>`
+            + `<span class="site-nav-badge" data-badge="${shown.key}" hidden></span>${SUB_MARK}</button>`;
     }
 
-    // 메뉴 한 줄: 묶음은 첫 화면 자리에 한 칸으로, 지금 그 묶음 안이면 펼쳐서
+    // 메뉴 한 줄: 묶음은 첫 화면 자리에 한 칸으로
     function rowHtml(items, current) {
         return items.map((item, at) => {
             const members = items.filter(i => i.group && i.group === item.group);
             if (members.length < 2) return itemHtml(item, current);
             if (items.indexOf(members[0]) !== at) return '';
-            const group = GROUPS[item.group];
-            if (members.some(i => i.key === current)) {
-                return `<span class="site-nav-grp" role="group" aria-label="${group.label}"><span class="site-nav-grp-name" aria-hidden="true">${group.label}</span>`
-                    + `${members.map(i => itemHtml(i, current)).join('')}</span>`;
-            }
-            return groupHtml(item.group, members);
+            return groupHtml(item.group, members, current);
         }).join('');
     }
 
@@ -185,12 +184,11 @@
         } catch (e) { return null; }
     }
 
-    // 휴대폰 칩 줄: 지금 페이지 칩(펼친 묶음이면 묶음 전체)이 줄 밖에 가려져 있으면 줄 가운데쯤 보이게 (이미 보이면 그대로)
+    // 휴대폰 칩 줄: 지금 페이지 칩이 줄 밖에 가려져 있으면 줄 가운데쯤 보이게 (이미 보이면 그대로)
     function revealCurrent(nav) {
         (nav.classList.contains('is-split') ? nav.querySelectorAll('.site-nav-row') : [nav]).forEach(row => {
-            const on = row.querySelector('.is-current');
-            if (!on) return;
-            const cur = on.closest('.site-nav-grp') || on;
+            const cur = row.querySelector('.is-current');
+            if (!cur) return;
             if (cur.offsetLeft >= row.scrollLeft && cur.offsetLeft + cur.offsetWidth <= row.scrollLeft + row.clientWidth) return;
             row.scrollLeft = Math.max(0, cur.offsetLeft - Math.max(0, row.clientWidth - cur.offsetWidth) / 2);
         });
@@ -204,7 +202,7 @@
             || (item.adminOnly ? admin : (!item.feature || admin || got.includes(item.feature)) && (!item.secret || revealed)));
     }
 
-    // 접힌 묶음을 누르면 칸 아래에 뜨는 목록 (한 번에 하나). 휴대폰 메뉴 줄은 가로로 넘기는 칸이라 안에 두면 잘려서 body에 띄움
+    // 묶음 칸을 누르면 그 아래에 뜨는 목록 (한 번에 하나, 지금 화면에는 ✓). 휴대폰 메뉴 줄은 가로로 넘기는 칸이라 안에 두면 잘려서 body에 띄움
     let menu = null;   // { key, nav, button, box, at(띄울 때 단추 자리) }
     function closeMenu(focusBack = false) {
         if (!menu) return;
@@ -217,14 +215,15 @@
     }
     function openMenu(nav, key, focusFirst) {
         closeMenu();
-        const button = nav.querySelector(`button[data-nav="${key}"]`);
+        const button = nav.querySelector(`button[data-group="${key}"]`);
         if (!button) return;
         const box = document.createElement('div');
         box.id = box.className = 'site-nav-menu';
         box.setAttribute('role', 'group');
         box.setAttribute('aria-label', GROUPS[key].label);
-        box.innerHTML = shownItems(nav.dataset.current || '').filter(item => item.group === key)
-            .map(item => `<a href="${item.href}" data-nav="${item.key}" style="--nav-color:${window.siteTint.text(item.color, item.color)}">${svg(item.icon)}<span>${item.label}</span>`
+        const current = nav.dataset.current || '';
+        box.innerHTML = shownItems(current).filter(item => item.group === key)
+            .map(item => `<a href="${item.href}" data-nav="${item.key}"${item.key === current ? ' aria-current="page"' : ''} style="--nav-color:${window.siteTint.text(item.color, item.color)}">${svg(item.icon)}<span>${item.label}</span>`
                 + `<span class="site-nav-badge" data-badge="${item.key}" hidden></span></a>`).join('');
         document.body.appendChild(box);
         const at = button.getBoundingClientRect();
@@ -235,7 +234,12 @@
         button.setAttribute('aria-controls', box.id);
         menu = { key, nav, button, box, at };
         paintBadges();
-        box.addEventListener('click', e => { if (e.target.closest('a')) setTimeout(closeMenu); });
+        box.addEventListener('click', e => {
+            const link = e.target.closest('a');
+            if (!link) return;
+            setTimeout(closeMenu);
+            follow(e, link);
+        });
         if (focusFirst) box.querySelector('a').focus({ preventScroll: true });
     }
     // 바깥을 누르거나(다른 사이트 글 iframe 포함), 화면이 움직여 단추 자리가 바뀌면 닫음
@@ -267,10 +271,30 @@
         e.stopPropagation();
     }, true);
 
+    // 메뉴에서 고른 화면이 지금 페이지 안에 있으면(게시판 ↔ 인기글) 페이지를 다시 읽지 않고 그 보기로
+    function follow(e, link) {
+        const url = new URL(link.href);
+        if (url.pathname !== window.location.pathname) return;
+        const inPage = typeof window.siteNav.onSamePage === 'function';
+        if (!inPage && !url.hash) return;
+        e.preventDefault();
+        closeMenu(true);
+        if (inPage) {
+            window.siteNav.onSamePage(link.dataset.nav);
+        } else {
+            window.location.hash = url.hash;
+            window.location.reload();
+        }
+    }
+
     function render(nav) {
         const current = nav.dataset.current || '';
         const reopen = menu && menu.nav === nav ? { key: menu.key, focus: menu.box.contains(document.activeElement) } : null;
         closeMenu();
+        // 다시 그려도 줄을 넘겨 둔 자리와 묶음 칸의 키보드 초점은 그대로
+        const rows = () => [...nav.querySelectorAll('.site-nav-row')];
+        const lefts = rows().map(row => row.scrollLeft);
+        const focused = nav.contains(document.activeElement) && document.activeElement.dataset.group;
         const admin = seesAll();
         const shown = shownItems(current);
         const app = shown.filter(item => item.app);
@@ -285,6 +309,9 @@
             + `<span class="site-nav-row-label" aria-hidden="true">YeYe홈</span>`
             + `${app.map(item => itemHtml(item, current)).join('')}</div>`
             : rowHtml(plain, current);
+        rows().forEach((row, i) => { if (lefts[i]) row.scrollLeft = lefts[i]; });
+        const back = focused && nav.querySelector(`button[data-group="${focused}"]`);
+        if (back) back.focus({ preventScroll: true });
         paintBadges();
         // 관리자 페이지의 탭(회원 | 수집 통계): 통계만 허락받은 회원에게는 안 보임
         document.querySelectorAll('.site-subnav').forEach(tabs => { tabs.hidden = !admin; });
@@ -299,24 +326,14 @@
         nav.dataset.rendered = '1';
         narrow.addEventListener('change', compact);
         nav.addEventListener('click', e => {
-            const fold = e.target.closest('button[data-nav]');
+            const fold = e.target.closest('button[data-group]');
             if (fold) {
                 if (menu && menu.button === fold) closeMenu();
-                else openMenu(nav, fold.dataset.nav, e.detail === 0);   // detail 0: 키보드로 누름
+                else openMenu(nav, fold.dataset.group, e.detail === 0);   // detail 0: 키보드로 누름
                 return;
             }
             const link = e.target.closest('a[data-nav]');
-            if (!link) return;
-            const url = new URL(link.href);
-            if (url.pathname !== window.location.pathname) return;
-            if (typeof window.siteNav.onSamePage === 'function') {
-                e.preventDefault();
-                window.siteNav.onSamePage(link.dataset.nav);
-            } else if (url.hash) {
-                e.preventDefault();
-                window.location.hash = url.hash;
-                window.location.reload();
-            }
+            if (link) follow(e, link);
         });
     }
 
@@ -334,14 +351,7 @@
             document.querySelectorAll('.site-nav[data-current]').forEach(nav => {
                 if (nav.dataset.current === key) return;
                 nav.dataset.current = key;
-                // 같은 묶음이 펼쳐져 있으면 표시만 옮김 (방금 누른 칸의 키보드 초점이 남게)
-                if (!nav.querySelector(`[data-nav="${key}"]`)) { render(nav); return; }
-                nav.querySelectorAll('[data-nav]').forEach(a => {
-                    const on = a.dataset.nav === key;
-                    a.classList.toggle('is-current', on);
-                    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-                });
-                if (nav.classList.contains('is-compact')) revealCurrent(nav);
+                render(nav);
             });
         },
         saveFeatures(list) {
