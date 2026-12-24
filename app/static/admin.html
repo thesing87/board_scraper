@@ -26,6 +26,11 @@
         </div>
         <nav class="site-nav" data-current="admin"></nav>
     </header>
+    <!-- 관리자 페이지의 탭: 회원(/admin/) | 수집 통계(/stats/). 관리자에게만 보임 (nav.js) -->
+    <nav class="site-subnav" aria-label="관리자 페이지" hidden>
+        <a href="/admin/" aria-current="page">회원</a>
+        <a href="/stats/">수집 통계</a>
+    </nav>
 
     <main class="wrap">
         <!-- 관리자 로그인 안 된 기기 -->

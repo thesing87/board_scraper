@@ -24,6 +24,15 @@ header:has(> .site-nav) { flex-wrap: wrap; }
 .site-nav-row-app .site-nav-item:hover { background: #E1F5EE; color: #085041; }
 .site-nav-row-app .site-nav-item.is-current { background: #0F6E56; border-color: #0F6E56; color: #FFFFFF; }
 
+/* 묶음(커뮤니티·자동차): 그 안의 화면에 있을 때 칸이 제자리에서 펼쳐짐. 색이 있는 알약은 26px이지만 누르는 자리는 줄 높이 그대로 */
+.site-nav-grp { flex: 0 0 auto; display: inline-flex; align-items: center; border-radius: 999px; background: #E6EFF8; }
+.site-nav-grp-name { padding: 0 4px 0 11px; color: #185FA5; font-size: 11.5px; font-weight: 800; white-space: nowrap; }
+.site-nav-grp .site-nav-item { padding: 0 9px; border: 2px solid transparent; background-clip: padding-box; color: #27455F; }
+.site-nav-grp .site-nav-item svg { display: none; }
+.site-nav-grp .site-nav-item:hover { background-color: #D3E3F3; color: #27455F; }
+.site-nav-grp .site-nav-item.is-current,
+.site-nav-grp .site-nav-item.is-current:hover { background-color: #185FA5; border-color: transparent; color: #FFFFFF; }
+
 /* 휴대폰(<= 820px): 줄마다 슬림 1줄 가로 스크롤 칩 (상단 세로 공간 절약) */
 .site-nav.is-compact { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; margin-top: 4px;
     overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
@@ -37,6 +46,8 @@ header:has(> .site-nav) { flex-wrap: wrap; }
 .is-compact .site-nav-item svg { width: 14px; height: 14px; }
 .is-compact .site-nav-item.is-current { background: #185FA5; color: #FFFFFF; }
 .is-compact .site-nav-item.is-current svg { color: #FFFFFF; }
+.is-compact .site-nav-grp .site-nav-item { border: 2px solid transparent; background-color: transparent; background-clip: padding-box; color: #27455F; padding: 0 8px; }
+.is-compact .site-nav-grp .site-nav-item.is-current { background-color: #185FA5; color: #FFFFFF; }
 .is-compact .site-nav-row-app .site-nav-item { background: #E1F5EE; color: #085041; }
 .is-compact .site-nav-row-app .site-nav-item.is-current { background: #0F6E56; color: #FFFFFF; }
 .is-compact .site-nav-long { display: none; }
@@ -86,6 +97,14 @@ header:has(> .site-nav) { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { .site-top { transition: none; } }
 
+/* 관리자 페이지의 탭 (회원 | 수집 통계): 두 화면(/admin/, /stats/)을 오감. 관리자에게만 보임 (nav.js) */
+.site-subnav { display: flex; gap: 2px; padding: 0 20px; background: var(--surface, #FFFFFF); border-bottom: 1px solid var(--border, #E5E7EB); }
+.site-subnav[hidden] { display: none; }
+.site-subnav a { padding: 10px 12px 8px; border-bottom: 2px solid transparent; color: var(--muted, #525A66); font-size: 13.5px; font-weight: 600; line-height: 1.5; text-decoration: none; }
+.site-subnav a:hover { color: var(--text, #111827); }
+.site-subnav a[aria-current="page"] { border-bottom-color: var(--accent, #2563EB); color: var(--accent, #2563EB); font-weight: 800; }
+@media (max-width: 820px) { .site-subnav { padding: 0 8px; } }
+
 /* 짧은 안내 (공유 주소 복사·테마 전환 등, nav.js navToast) */
 .nav-toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 96px); z-index: 2000; max-width: calc(100vw - 32px);
     padding: 10px 16px; border-radius: 999px; background: rgba(17, 24, 39, .92); color: #FFFFFF; font-size: 13px; font-weight: 600;
@@ -116,6 +135,16 @@ html.theme-dark .is-compact .site-nav-row-app .site-nav-item,
 body.theme-dark .is-compact .site-nav-row-app .site-nav-item { background: #142B24; color: #8DE2C5; }
 html.theme-dark .is-compact .site-nav-row-app .site-nav-item.is-current,
 body.theme-dark .is-compact .site-nav-row-app .site-nav-item.is-current { background: #0B7A5E; color: #FFFFFF; }
+html.theme-dark .site-nav-grp,
+body.theme-dark .site-nav-grp { background: #1B2A3D; }
+html.theme-dark .site-nav-grp-name,
+body.theme-dark .site-nav-grp-name { color: #9CC5EE; }
+html.theme-dark .site-nav-grp .site-nav-item,
+body.theme-dark .site-nav-grp .site-nav-item { color: #C9DDF2; }
+html.theme-dark .site-nav-grp .site-nav-item:hover,
+body.theme-dark .site-nav-grp .site-nav-item:hover { background-color: #263A54; color: #E3EEFA; }
+html.theme-dark .site-nav-grp .site-nav-item.is-current,
+body.theme-dark .site-nav-grp .site-nav-item.is-current { background-color: #2563EB; border-color: transparent; color: #FFFFFF; }
 html.theme-dark .nav-toast,
 body.theme-dark .nav-toast { background: rgba(232, 234, 237, .94); color: #111827; }
 html.theme-dark .feature-denied,

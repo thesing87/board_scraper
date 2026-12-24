@@ -430,6 +430,12 @@ function renderNavigation() {
     const filterActive = key => !searching && app.filter === key;
     const filterAttrs = key => `data-action="set-view" data-filter="${key}"`;
 
+    // 위쪽 바로가기 메뉴(nav.js): 지금 위치는 인기글 보기면 '인기글', 그 밖에는 '게시판'. '게시판' 옆에 안 읽은 새 글 수
+    if (window.siteNav) {
+        window.siteNav.setCurrent(app.filter === 'popular' ? 'popular' : 'board');
+        window.siteNav.setBadge('board', app.state.all.unread_count);
+    }
+
     // 데스크톱 사이드바: 어디를 볼지 고르는 게시판(전체 + 사용자가 만든 게시판, 안 읽은 새 글 수·새 댓글이 달린 글 수).
     // 고른 게시판 안을 걸러 보는 보기는 상단 바 가운데 보기 탭(view-bar-tabs)
     // 게시판은 사용자가 만든 묶음별로 색 상자에 담아 보여 줌 (묶음 없는 게시판은 '전체' 바로 아래). '전체'는 모든 게시판을 합친 피드
@@ -591,8 +597,6 @@ function openView(key, page) {
     document.getElementById('search-input').value = '';
     app.page = page || 1;
     renderNavigation();
-    // 위쪽 바로가기 메뉴(nav.js)에서 지금 위치: 인기글 보기면 '인기글', 그 밖에는 '게시판'
-    if (window.siteNav) window.siteNav.setCurrent(app.filter === 'popular' ? 'popular' : 'board');
     scrollActiveChipIntoView();
     return loadPosts().then(jumped => { if (!jumped) window.scrollTo({ top: 0 }); });
 }

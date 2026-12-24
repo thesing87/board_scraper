@@ -1,5 +1,7 @@
 // 모든 페이지 공통 바로가기 메뉴 + 통합 다크 모드(auto/light/dark) + 공유 버튼.
 //  - 두 줄 메뉴(B안): 윗줄 사이트 기능, 아랫줄 'YeYe홈' 기능 (YeYe홈 기능이 둘 이상 보일 때). 모두 한 번 탭으로 이동
+//  - 묶음(GROUPS): 게시판·인기글·밈은 '커뮤니티', 유지비·충전기는 '자동차' 한 칸. 누르면 그 묶음에서 마지막에 본 화면으로 가고,
+//    묶음 안의 화면에서는 그 칸이 제자리에서 펼쳐져 서로 한 번에 오감. 쓸 수 있는 것이 하나뿐이면 묶지 않고 그 이름 그대로
 //  - 넓은 화면: 조용한 고스트 탭 + 현재 페이지 강조 알약 (폭이 모자라면 줄 안에서 줄바꿈)
 //  - 휴대폰(<=820px): 줄마다 슬림 가로 스크롤 칩, 지금 페이지 칩이 보이게 자동 스크롤
 'use strict';
@@ -91,17 +93,22 @@
         row: (hex, light) => both(light, tone(hex, 50, 0.46, 14.5)),   // 줄 전체의 옅은 바탕
     };
 
+    // 메뉴 한 칸으로 묶는 화면들 (ITEMS의 group)
+    const GROUPS = {
+        community: { label: '커뮤니티', color: '#185FA5', icon: '<path d="M4.5 5H15a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 15 14H9.5l-4 3.2V14h-1A1.5 1.5 0 0 1 3 12.5v-6A1.5 1.5 0 0 1 4.5 5z"></path><path d="M20.5 9.5V17a1.5 1.5 0 0 1-1.5 1.5h-.5V21l-3-2.5h-3"></path>' },
+        car: { label: '자동차', color: '#0B7A5E', icon: '<path d="M4 16.5V12l2-5.5A2 2 0 0 1 7.9 5h8.2A2 2 0 0 1 18 6.5l2 5.5v4.5a.5.5 0 0 1-.5.5h-15a.5.5 0 0 1-.5-.5z"></path><path d="M4 12h16M6.5 17v2M17.5 17v2M7.5 14.5h.01M16.5 14.5h.01"></path>' },
+    };
     const ITEMS = [
         { key: 'home', href: '/', label: '대시보드', short: '홈', color: '#2563EB', icon: GRID },
-        { key: 'board', feature: 'board', href: '/board/#home', label: '게시판', short: '게시판', color: '#185FA5', icon: '<circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path>' },
-        { key: 'popular', feature: 'board', href: '/board/#popular', label: '인기글', short: '인기글', color: '#C2410C', icon: '<path d="M12 3c.5 3 4 5.2 4 9.5a4 4 0 0 1-8 0c0-1.8.8-3 2-4 .2 1.7 1 2.6 2 2.8-.3-3 .2-5.6 0-8.3z"></path>' },
-        { key: 'memes', feature: 'memes', href: '/memes/', label: '밈', short: '밈', color: '#E11D48', icon: '<circle cx="12" cy="12" r="8.5"></circle><path d="M8.5 14c.9 1.4 2.1 2 3.5 2s2.6-.6 3.5-2M9 9.5h.01M15 9.5h.01"></path>' },
+        { key: 'board', group: 'community', feature: 'board', href: '/board/#home', label: '게시판', short: '게시판', color: '#185FA5', icon: '<circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path>' },
+        { key: 'popular', group: 'community', feature: 'board', href: '/board/#popular', label: '인기글', short: '인기글', color: '#C2410C', icon: '<path d="M12 3c.5 3 4 5.2 4 9.5a4 4 0 0 1-8 0c0-1.8.8-3 2-4 .2 1.7 1 2.6 2 2.8-.3-3 .2-5.6 0-8.3z"></path>' },
+        { key: 'memes', group: 'community', feature: 'memes', href: '/memes/', label: '밈', short: '밈', color: '#E11D48', icon: '<circle cx="12" cy="12" r="8.5"></circle><path d="M8.5 14c.9 1.4 2.1 2 3.5 2s2.6-.6 3.5-2M9 9.5h.01M15 9.5h.01"></path>' },
         { key: 'apt', feature: 'apt', href: '/apt/', label: '실거래가', short: '실거래', color: '#993556', icon: '<rect x="5" y="3" width="14" height="18" rx="1.5"></rect><path d="M9 7h1.5M13.5 7H15M9 11h1.5M13.5 11H15M9 15h1.5M13.5 15H15"></path>' },
-        { key: 'ev', feature: 'ev', href: '/ev/', label: '유지비', short: '유지비', color: '#0B7A5E', icon: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"></path>' },
-        { key: 'charger', feature: 'charger', href: '/charger/', label: '충전기', short: '충전기', color: '#0E9F6E', icon: '<path d="M7 3v5M13 3v5M5 8h10v4a5 5 0 0 1-10 0z"></path><path d="M10 17v2a2 2 0 0 0 2 2h3a3 3 0 0 0 3-3v-6"></path>' },
+        { key: 'ev', group: 'car', feature: 'ev', href: '/ev/', label: '유지비', short: '유지비', color: '#0B7A5E', icon: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"></path>' },
+        { key: 'charger', group: 'car', feature: 'charger', href: '/charger/', label: '충전기', short: '충전기', color: '#0E9F6E', icon: '<path d="M7 3v5M13 3v5M5 8h10v4a5 5 0 0 1-10 0z"></path><path d="M10 17v2a2 2 0 0 0 2 2h3a3 3 0 0 0 3-3v-6"></path>' },
         { key: 'comics', feature: 'comics', href: '/comics/', label: '만화', short: '만화', color: '#BE185D', icon: '<path d="M3 5.5C5.5 4.5 8.5 4.5 12 6c3.5-1.5 6.5-1.5 9-.5v13c-2.5-1-5.5-1-9 .5-3.5-1.5-6.5-1.5-9-.5z"></path><path d="M12 6v13.5"></path>' },
         { key: 'videos', feature: 'videos', secret: true, href: '/videos/', label: '동영상', short: '동영상', color: '#7C3AED', icon: '<rect x="3" y="5" width="18" height="14" rx="2.5"></rect><path d="M10 9.5v5l4.5-2.5z"></path>' },
-        { key: 'stats', feature: 'stats', href: '/stats/', label: '통계', short: '통계', color: '#475569', icon: '<path d="M5 20v-8M12 20V5M19 20v-5"></path>' },
+        // 수집 통계(/stats/)는 메뉴에 없음: 관리자 페이지의 탭 (아래 .site-subnav), 허락받은 회원은 대시보드 카드로
         // 관리자만 (localai.py): 집 PC 전원과 로컬 AI
         { key: 'ai', adminOnly: true, href: '/ai/', label: '로컬 AI', short: 'AI', color: '#4F46E5', icon: '<rect x="6" y="6" width="12" height="12" rx="2.5"></rect><path d="M9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3"></path>' },
         // ---- 여기부터 YeYe홈 앱(안드로이드)의 탭과 같은 화면 (app: true)
@@ -126,6 +133,46 @@
             + `<span class="site-nav-badge" data-badge="${item.key}" hidden></span></a>`;
     }
 
+    // 묶음마다 마지막에 본 화면 (이 기기에). 묶음 칸을 누르면 그 화면으로
+    const LAST_KEY = 'nav_last';
+    function lastPages() {
+        try { return JSON.parse(localStorage.getItem(LAST_KEY) || '{}') || {}; } catch (e) { return {}; }
+    }
+    function remember(key) {
+        const item = ITEMS.find(i => i.key === key);
+        if (!item || !item.group) return;
+        const last = lastPages();
+        if (last[item.group] === key) return;
+        try { localStorage.setItem(LAST_KEY, JSON.stringify({ ...last, [item.group]: key })); } catch (e) { /* 저장 불가 */ }
+    }
+    // 메뉴 한 줄: 묶음은 첫 화면 자리에 한 칸으로, 지금 그 묶음 안이면 펼쳐서
+    function rowHtml(items, current) {
+        const last = lastPages();
+        return items.map((item, at) => {
+            const members = items.filter(i => i.group && i.group === item.group);
+            if (members.length < 2) return itemHtml(item, current);
+            if (items.indexOf(members[0]) !== at) return '';
+            const group = GROUPS[item.group];
+            if (members.some(i => i.key === current)) {
+                return `<span class="site-nav-grp" role="group" aria-label="${group.label}"><span class="site-nav-grp-name" aria-hidden="true">${group.label}</span>`
+                    + `${members.map(i => itemHtml(i, current)).join('')}</span>`;
+            }
+            const href = (members.find(i => i.key === last[item.group]) || members[0]).href;
+            return itemHtml({ ...group, key: item.group, short: group.label, href }, current);
+        }).join('');
+    }
+
+    // 새 글 수: 메뉴를 다시 그려도 남게 기억해 둠. 접힌 묶음에는 그 안의 수를 더해서
+    const badges = {};
+    function paintBadges() {
+        document.querySelectorAll('.site-nav [data-badge]').forEach(el => {
+            const key = el.dataset.badge;
+            const count = GROUPS[key] ? ITEMS.reduce((sum, i) => sum + (i.group === key ? badges[i.key] || 0 : 0), 0) : badges[key] || 0;
+            el.hidden = !count;
+            el.textContent = count > 99 ? '99+' : String(count || '');
+        });
+    }
+
     const REVEAL_TAPS = 5, REVEAL_WINDOW_MS = 3000;
     let revealed = false;
 
@@ -142,17 +189,20 @@
         } catch (e) { return null; }
     }
 
-    // 휴대폰 칩 줄: 지금 페이지 칩이 줄 밖에 가려져 있으면 줄 가운데쯤 보이게 (이미 보이면 그대로)
+    // 휴대폰 칩 줄: 지금 페이지 칩(펼친 묶음이면 묶음 전체)이 줄 밖에 가려져 있으면 줄 가운데쯤 보이게 (이미 보이면 그대로)
     function revealCurrent(nav) {
-        nav.querySelectorAll('.site-nav-row').forEach(row => {
-            const cur = row.querySelector('.is-current');
-            if (!cur || cur.offsetLeft + cur.offsetWidth <= row.scrollLeft + row.clientWidth) return;
-            row.scrollLeft = Math.max(0, cur.offsetLeft - (row.clientWidth - cur.offsetWidth) / 2);
+        (nav.classList.contains('is-split') ? nav.querySelectorAll('.site-nav-row') : [nav]).forEach(row => {
+            const on = row.querySelector('.is-current');
+            if (!on) return;
+            const cur = on.closest('.site-nav-grp') || on;
+            if (cur.offsetLeft >= row.scrollLeft && cur.offsetLeft + cur.offsetWidth <= row.scrollLeft + row.clientWidth) return;
+            row.scrollLeft = Math.max(0, cur.offsetLeft - Math.max(0, row.clientWidth - cur.offsetWidth) / 2);
         });
     }
 
     function render(nav) {
         const current = nav.dataset.current || '';
+        remember(current);
         const got = features();
         const admin = isAdmin() || !!(got && got.includes('*'));
         const allowed = item => admin || (got ? got.includes(item.feature) : false);
@@ -165,11 +215,15 @@
         nav.setAttribute('aria-label', '바로가기');
         nav.classList.toggle('is-split', split);
         nav.innerHTML = split
-            ? `<div class="site-nav-row site-nav-row-site">${plain.map(item => itemHtml(item, current)).join('')}</div>`
+            ? `<div class="site-nav-row site-nav-row-site">${rowHtml(plain, current)}</div>`
             + `<div class="site-nav-row site-nav-row-app" role="group" aria-label="YeYe홈 앱">`
             + `<span class="site-nav-row-label" aria-hidden="true">YeYe홈</span>`
             + `${app.map(item => itemHtml(item, current)).join('')}</div>`
-            : plain.map(item => itemHtml(item, current)).join('');
+            : rowHtml(plain, current);
+        paintBadges();
+        // 관리자 페이지의 탭(회원 | 수집 통계): 통계만 허락받은 회원에게는 안 보임
+        document.querySelectorAll('.site-subnav').forEach(tabs => { tabs.hidden = !admin; });
+        if (admin) document.querySelectorAll('h1[data-admin-title]').forEach(h1 => { h1.textContent = h1.dataset.adminTitle; });
         const compact = () => {
             nav.classList.toggle('is-compact', narrow.matches);
             if (narrow.matches) revealCurrent(nav);
@@ -201,13 +255,21 @@
         applyTheme,
         setTheme,
         cycleTheme,
+        // 페이지를 다시 읽지 않고 지금 위치만 바꿈 (게시판 ↔ 인기글)
         setCurrent(key) {
-            document.querySelectorAll('.site-nav [data-nav]').forEach(a => {
-                const on = a.dataset.nav === key;
-                a.classList.toggle('is-current', on);
-                if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+            document.querySelectorAll('.site-nav[data-current]').forEach(nav => {
+                if (nav.dataset.current === key) return;
+                nav.dataset.current = key;
+                // 같은 묶음이 펼쳐져 있으면 표시만 옮김 (방금 누른 칸의 키보드 초점이 남게)
+                if (!nav.querySelector(`[data-nav="${key}"]`)) { render(nav); return; }
+                remember(key);
+                nav.querySelectorAll('[data-nav]').forEach(a => {
+                    const on = a.dataset.nav === key;
+                    a.classList.toggle('is-current', on);
+                    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+                });
+                if (nav.classList.contains('is-compact')) revealCurrent(nav);
             });
-            document.querySelectorAll('.site-nav.is-compact').forEach(revealCurrent);
         },
         saveFeatures(list) {
             try {
@@ -227,14 +289,14 @@
             document.body.appendChild(box);
         },
         setBadge(key, count) {
-            document.querySelectorAll(`.site-nav [data-badge="${key}"]`).forEach(el => {
-                el.hidden = !count;
-                el.textContent = count > 99 ? '99+' : String(count || '');
-            });
+            badges[key] = count;
+            paintBadges();
         }
     };
 
     document.querySelectorAll('.site-nav[data-current]').forEach(render);
+    // 뒤로 가기로 되살아난 화면: 묶음 칸이 그 사이 마지막에 본 화면을 가리키게
+    window.addEventListener('pageshow', e => { if (e.persisted) document.querySelectorAll('.site-nav[data-current]').forEach(render); });
 
     if (document.querySelector('.site-nav[data-current]')) {
         let token = '';

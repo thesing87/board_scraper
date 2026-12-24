@@ -11,7 +11,7 @@ import storage, web_server
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
-# 모든 페이지 공통 바로가기 메뉴: 아홉 칸, 지금 페이지 표시, 휴대폰 아이콘 줄, 게시판의 메뉴 버튼, 인기글로 이동, 새 글 수
+# 모든 페이지 공통 바로가기 메뉴: 지금 페이지 표시, 휴대폰 칩 줄, 묶음(커뮤니티·자동차), 인기글로 이동, 새 글 수, 관리자 페이지의 탭(회원 | 수집 통계)
 storage.init_db()
 gid = storage.save_group(None, '싼타페', [{'board': 'car', 'keyword': '싼타페'}])[0]
 storage.save_keyword_post('car', '싼타페', {'id': '801', 'title': '글', 'author': 'a', 'date': 'd', 'views': '1', 'votes': '0',
@@ -25,7 +25,20 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 PAGES = {'/': 'home', '/cards/': 'card', '/apt/': 'apt', '/stats/': 'stats', '/ev/': 'ev', '/charger/': 'charger', '/board/': 'board', '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games', '/games/bagknight/': 'games', '/games/submarine/': 'games', '/games/minicar/': 'games', '/comics/': 'comics', '/yeye/': 'yeye', '/ledger/': 'ledger', '/duty/': 'duty', '/memo/': 'memo', '/stocks/': 'stocks', '/karaoke/': 'karaoke', '/memes/': 'memes', '/interior/': 'interior'}
 ADMIN_ONLY = ('ai', 'charger', 'interior', 'card', 'yeye', 'ledger', 'duty', 'memo', 'stocks', 'karaoke', 'comics', 'videos')
-KEYS = ['home', 'board', 'popular', 'memes', 'apt', 'ev', 'charger', 'comics', 'videos', 'stats', 'ai', 'yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'interior', 'karaoke', 'games']
+KEYS = ['home', 'board', 'popular', 'memes', 'apt', 'ev', 'charger', 'comics', 'videos', 'ai', 'yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'interior', 'karaoke', 'games']
+# 한 칸으로 묶이는 화면들: 그 안의 화면에 있을 때만 펼쳐짐. 하나만 쓸 수 있으면 묶지 않음
+GROUPS = {'community': ['board', 'popular', 'memes'], 'car': ['ev', 'charger']}
+def folded(keys, current):
+    out = []
+    for k in keys:
+        name = next((g for g, m in GROUPS.items() if k in m), None)
+        members = [m for m in GROUPS.get(name, []) if m in keys]
+        if len(members) < 2 or current in members:
+            out.append(k)
+        elif name not in out:
+            out.append(name)
+    return out
+NAVS = "return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)"
 # YeYe홈 앱 탭과 같은 화면: 둘째 줄 'YeYe홈' (이 기기에서 둘 이상 보일 때만 두 줄, B안)
 APP = ('yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'interior', 'karaoke', 'games')
 PLAIN = ".site-nav [data-nav]:not(.site-nav-row-app *)"
@@ -46,9 +59,11 @@ try:
         for path, key in PAGES.items():
             d.get(BASE + path); time.sleep(1.2)
             # 카드·만화는 관리자 기기에서만 (그 페이지에 있을 때는 보임)
-            expected = [k for k in KEYS if k not in ADMIN_ONLY or k == key]
+            expected = folded([k for k in KEYS if k not in ADMIN_ONLY or k == key], key)
             assert js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)") == expected, path
-            assert js("return document.querySelector('.site-nav [aria-current=page]').dataset.nav") == key, path
+            # 수집 통계는 메뉴에 없음 (관리자 페이지의 탭, 회원은 대시보드 카드로)
+            assert js("return [...document.querySelectorAll('.site-nav [aria-current=page]')].map(a => a.dataset.nav)") == ([] if key == 'stats' else [key]), path
+            assert js("return [...document.querySelectorAll('.site-nav-grp')].map(g => g.getAttribute('aria-label'))") == ({'board': ['커뮤니티'], 'memes': ['커뮤니티'], 'charger': ['자동차']}.get(key, [])), path
             assert js("return document.documentElement.scrollWidth <= innerWidth"), (path, width)
             compact = js("return document.querySelector('.site-nav').classList.contains('is-compact')")
             assert compact == (width <= 820), (path, width)
@@ -59,6 +74,10 @@ try:
             tops = js(f"return [...document.querySelectorAll('{PLAIN}')].map(a => Math.round(a.getBoundingClientRect().top))")
             if not (compact and path == '/interior/'):
                 assert len(set(tops)) == 1, (path, width, tops)
+                # 휴대폰에서는 지금 페이지 칩(펼친 묶음이면 묶음 전체)이 줄 안에 보임
+                if compact and key not in APP and key != 'stats':
+                    assert js("const a=document.querySelector('.site-nav [aria-current=page]'), b=a.closest('.site-nav-grp')||a, r=b.getBoundingClientRect(),"
+                              " w=(a.closest('.site-nav-row')||a.closest('.site-nav')).getBoundingClientRect(); return r.left >= w.left - 1 && r.right <= w.right + 1"), (path, width)
             else:
                 assert all(t > 0 for t in tops), (path, width, tops)
             grouped = js(f"return [...document.querySelectorAll('{GROUPED}')].map(a => a.dataset.nav)")
@@ -75,7 +94,7 @@ try:
                     assert js("const a=document.querySelector('.site-nav [aria-current=page]'), r=a.getBoundingClientRect(),"
                               " w=a.parentElement.getBoundingClientRect(); return r.left >= w.left - 1 && r.right <= w.right + 1"), (path, width)
             # 버튼 크기·글자도 페이지마다 같아야 함
-            shapes.add(js("const a=document.querySelector('.site-nav [data-nav=ev]'), r=a.getBoundingClientRect(), s=getComputedStyle(a);"
+            shapes.add(js("const a=document.querySelector('.site-nav [data-nav=apt]'), r=a.getBoundingClientRect(), s=getComputedStyle(a);"
                           " return [Math.round(r.height), s.fontSize, s.borderRadius, a.closest('.is-compact') ? 0 : Math.round(r.width)].join('|')"))
             names = js("return [...document.querySelectorAll('.site-nav [data-nav] .site-nav-short')].filter(e => e.offsetWidth > 0).length")
             assert names == (len(expected) if compact else 0), (path, names, len(expected))
@@ -87,15 +106,15 @@ try:
     js("localStorage.setItem('admin_token', arguments[0])", common.admin_device(d, BASE))
     d.get(BASE + '/'); time.sleep(1.2)
     # 동영상은 관리자 기기여도 숨어 있다가, 대시보드 제목을 3초 안에 5번 누르면 보임
-    assert js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)") == [k for k in KEYS if k != 'videos']
+    assert js(NAVS) == folded([k for k in KEYS if k != 'videos'], 'home')
     for _ in range(4):
         js("document.querySelector('.site-top-brand h1').click()")
     assert 'videos' not in js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
     js("document.querySelector('.site-top-brand').click()"); time.sleep(.3)
-    assert js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)") == KEYS
+    assert js(NAVS) == folded(KEYS, 'home') and len(folded(KEYS, 'home')) == 7 + len(APP)
     assert js("return document.querySelector('.site-nav [data-nav=videos]').classList.contains('is-revealed')")
     # B안: 휴대폰 두 줄 슬림 칩 (윗줄 사이트 기능, 아랫줄 YeYe홈 기능 9개), 줄마다 가로 스크롤
-    plain = [k for k in KEYS if k not in APP]
+    plain = folded([k for k in KEYS if k not in APP], 'home')
     tops = js(f"return [...document.querySelectorAll('{PLAIN}')].map(a => Math.round(a.getBoundingClientRect().top))")
     assert len(tops) == len(plain) and len(set(tops)) == 1, tops
     gtops = js(f"return [...document.querySelectorAll('{GROUPED}')].map(a => Math.round(a.getBoundingClientRect().top))")
@@ -106,6 +125,32 @@ try:
     assert 'videos' not in js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
     d.get(BASE + '/'); time.sleep(1.2)
     assert 'videos' not in js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
+    # 묶음: 누르면 처음에는 첫 화면, 그다음부터는 마지막에 본 화면. 안에서는 펼쳐진 칸으로 한 번에 오감
+    current = lambda: js("return document.querySelector('.site-nav [aria-current=page]').dataset.nav")
+    js("localStorage.removeItem('nav_last')"); d.get(BASE + '/'); time.sleep(1.2)
+    assert js("return ['community', 'car'].map(k => document.querySelector(`.site-nav [data-nav=${k}]`).getAttribute('href'))") == ['/board/#home', '/ev/']
+    js("document.querySelector('.site-nav [data-nav=car]').click()"); time.sleep(1.2)
+    assert d.current_url == BASE + '/ev/' and current() == 'ev'
+    js("document.querySelector('.site-nav [data-nav=charger]').click()"); time.sleep(1.2)
+    assert d.current_url == BASE + '/charger/' and current() == 'charger'
+    d.get(BASE + '/memes/'); time.sleep(1.2)
+    assert js("return [...document.querySelectorAll('.site-nav-grp [data-nav]')].map(a => a.dataset.nav)") == GROUPS['community']
+    js("document.querySelector('.site-nav [data-nav=car]').click()"); time.sleep(1.2)
+    assert d.current_url == BASE + '/charger/'
+    d.get(BASE + '/'); time.sleep(1.2)
+    js("document.querySelector('.site-nav [data-nav=community]').click()"); time.sleep(1.2)
+    assert d.current_url == BASE + '/memes/' and current() == 'memes'
+    js("localStorage.removeItem('nav_last')")
+    # 관리자 페이지의 탭: 회원 | 수집 통계
+    tabs = "return [...document.querySelectorAll('.site-subnav')].filter(e => e.offsetHeight).map(e => [...e.querySelectorAll('a')].map(a => a.textContent + (a.getAttribute('aria-current') ? '*' : '')).join(' '))"
+    d.get(BASE + '/'); time.sleep(1.2)
+    js("document.getElementById('manage-btn').click()"); time.sleep(1.2)
+    assert d.current_url == BASE + '/admin/' and js(tabs) == ['회원* 수집 통계'], js(tabs)
+    js("document.querySelector('.site-subnav a[href=\"/stats/\"]').click()"); time.sleep(1.2)
+    assert d.current_url == BASE + '/stats/' and js(tabs) == ['회원 수집 통계*'], js(tabs)
+    assert js("return document.querySelector('.site-top h1').textContent") == '관리자 페이지' and js("return !!document.querySelector('#daily-chart').children.length")
+    print('GROUPS OK')
+    d.get(BASE + '/'); time.sleep(1.2)
     # 천천히 누르면(3초 넘게 걸리면) 안 열림
     for _ in range(5):
         js("document.querySelector('.site-top-brand h1').click()"); time.sleep(.8)
@@ -122,21 +167,26 @@ try:
     for _ in range(5):
         js("document.querySelector('.site-top-brand h1').click()")
     assert 'videos' not in js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
-    assert js("return document.querySelectorAll('.site-nav [data-nav]').length") == len(KEYS) - len(ADMIN_ONLY)
+    assert shown == folded([k for k in KEYS if k not in ADMIN_ONLY], 'home') == ['home', 'community', 'apt', 'ev', 'games'], shown
+    # 통계를 받은 회원: 메뉴에는 없고 대시보드 카드로. 관리자 페이지의 탭은 안 보임
+    assert js("return !document.getElementById('card-stats').hidden && document.querySelector('#card-stats .card-head').getAttribute('href')") == '/stats/'
+    d.get(BASE + '/stats/'); time.sleep(1.2)
+    assert js("return document.querySelector('.site-subnav').offsetHeight") == 0 and js("return document.querySelector('.site-top h1').textContent") == '수집 통계'
+    d.get(BASE + '/'); time.sleep(1.2)
     assert not js("return document.querySelector('.site-nav').classList.contains('is-split')")   # YeYe홈 기능이 하나뿐이면 한 줄
     print('ADMIN ONLY OK')
 
-    # 대시보드: 게시판 칸에 안 읽은 새 글 수 (관리자 권한으로 '싼타페' 게시판 글 확인)
+    # 대시보드: 접힌 커뮤니티 칸에 게시판의 안 읽은 새 글 수 (관리자 권한으로 '싼타페' 게시판 글 확인)
     common.board_admin(d, BASE)
     d.set_window_size(1280, 900)
     d.get(BASE + '/'); time.sleep(1.5)
-    assert js("return document.querySelector('[data-badge=board]').textContent") == '1'
-    assert not js("return document.querySelector('[data-badge=board]').hidden")
+    assert js("return document.querySelector('[data-badge=community]').textContent") == '1'
+    assert not js("return document.querySelector('[data-badge=community]').hidden")
     storage.save_keyword_post('car', '싼타페', {'id': '802', 'title': '새 글', 'author': 'a', 'date': 'd', 'views': '1', 'votes': '0',
                                                 'comment_count': '0', 'link': '/802', 'content': ['<p>본문</p>'], 'videos': [], 'comments': []}, is_new=True)
     d.get(BASE + '/'); time.sleep(1.5)
-    assert js("return document.querySelector('[data-badge=board]').textContent") == '2'
-    assert not js("return document.querySelector('[data-badge=board]').hidden")
+    assert js("return document.querySelector('[data-badge=community]').textContent") == '2'
+    assert not js("return document.querySelector('[data-badge=community]').hidden")
     # 대시보드에서 실거래가로
     js("document.querySelector('.site-nav [data-nav=apt]').click()"); time.sleep(1)
     assert d.current_url == BASE + '/apt/'
@@ -145,11 +195,19 @@ try:
     current = lambda: js("return document.querySelector('.site-nav [aria-current=page]').dataset.nav")
     for width in (1280, 390):
         d.set_window_size(width, 900)
-        d.get(BASE + '/stats/'); time.sleep(1.2)
+        d.get(BASE + '/memes/'); time.sleep(1.2)
         js("document.querySelector('.site-nav [data-nav=popular]').click()"); time.sleep(2.5)
         assert d.current_url == BASE + '/board/'
         assert js("return app.filter") == 'popular' and current() == 'popular', (width, js("return app.filter"), current())
         assert js("return !!document.querySelector('.popular-grid, .popular-tools')")
+        # 새로고침해도 인기글이고 메뉴 표시도 인기글. 다른 페이지의 커뮤니티 칸은 마지막에 본 인기글로
+        d.refresh(); time.sleep(2.5)
+        assert js("return app.filter") == 'popular' and current() == 'popular', (width, js("return app.filter"), current())
+        d.get(BASE + '/apt/'); time.sleep(1.2)
+        js("document.querySelector('.site-nav [data-nav=community]').click()"); time.sleep(2.5)
+        assert d.current_url == BASE + '/board/' and js("return app.filter") == 'popular' and current() == 'popular', (width, d.current_url)
+        # 펼쳐진 묶음에서는 '게시판' 옆에 안 읽은 새 글 수
+        assert js("return document.querySelector('[data-badge=board]').textContent") == js("return String(app.state.all.unread_count || '')")
         # 게시판 안에서 '게시판': 페이지를 다시 읽지 않고 게시판 첫 보기로 (마지막 보기였던 인기글로 돌아가지 않음)
         js("window.__noReload = 1")
         js("document.querySelector('.site-nav [data-nav=board]').click()"); time.sleep(1.5)
@@ -159,7 +217,7 @@ try:
         js("document.querySelector('.site-nav [data-nav=popular]').click()"); time.sleep(1.5)
         assert js("return window.__noReload") == 1 and js("return app.filter") == 'popular' and current() == 'popular'
         # 다른 페이지에서 '게시판'으로 오면 인기글이 아닌 게시판 첫 보기
-        d.get(BASE + '/'); time.sleep(1.2)
+        d.get(BASE + '/memes/'); time.sleep(1.2)
         js("document.querySelector('.site-nav [data-nav=board]').click()"); time.sleep(2.5)
         assert js("return app.filter") != 'popular' and current() == 'board', (width, js("return app.filter"))
     # 휴대폰 게시판: 메뉴 줄은 상단 바 안에 있어 스크롤하면 함께 숨고 다시 보임

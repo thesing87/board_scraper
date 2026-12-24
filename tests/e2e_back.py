@@ -44,7 +44,7 @@ try:
     d.get(BASE + '/'); time.sleep(1.5)
     # 홈이 아닌 페이지는 옮긴 순서대로 뒤로 가면 하나씩 이전 화면 (안내 없음)
     visited = []
-    for key, path in [('comics', '/comics/'), ('ev', '/ev/'), ('apt', '/apt/'), ('stats', '/stats/')]:
+    for key, path in [('comics', '/comics/'), ('car', '/ev/'), ('apt', '/apt/'), ('ai', '/ai/')]:
         menu(key)
         assert d.current_url.startswith(BASE + path), (key, d.current_url)
         visited.append(path)
@@ -83,7 +83,7 @@ try:
     # 다른 페이지를 거쳐 메뉴로 홈에 와도, 홈에서 두 번이면 나감 (그 전 페이지로 가지 않고)
     d.get('data:,')
     d.get(BASE + '/comics/'); time.sleep(1.5)
-    menu('ev')
+    menu('car')
     js("location.href = '/board/#post-901'"); time.sleep(2.5)
     menu('home')
     assert d.current_url == BASE + '/', d.current_url
@@ -100,7 +100,7 @@ try:
     assert d.current_url == BASE + '/ev/'
     d.back(); time.sleep(1.5)
     assert d.current_url == BASE + '/', d.current_url
-    menu('board')
+    menu('community')
     js("location.hash = 'post-901'"); time.sleep(2)
     d.back(); time.sleep(1.2)
     assert d.current_url.startswith(BASE + '/board/'), d.current_url
