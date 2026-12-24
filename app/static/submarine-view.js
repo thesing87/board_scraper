@@ -6,7 +6,8 @@ import { clamp, hash, rng, step } from '/submarine-sea.js';
 
 const { sin, cos, min, max, abs, PI, hypot } = Math;
 export const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-export const ART = (name, ext = 'webp') => `/submarine/${name}.${ext}?v=1`;      // 그림을 바꾸면 v를 올림 (오래 보관하게 줌)
+const FIRST = /^(i-|sand|cliff|kelp|jelly|(geode|heart|levi|gulper|ribs|tube)(-n)?$)/;      // 처음 그대로인 그림. 나머지 모델은 2026-12-24에 바꿔 2 (오래 보관하게 주므로 바꾸면 번호를 올림)
+export const ART = (name, ext = 'webp') => `/submarine/${name}.${ext}?v=${FIRST.test(name) ? 1 : 2}`;
 
 /* ───────── 바다마다 다른 물빛 ─────────
    c: 위·중간·아래의 물색, glow: 햇빛(또는 빛나는 물), abs: 깊어질수록 빨강·초록·파랑이 사라지는 정도, caus: 물결 무늬, heat: 아래에서 올라오는 불빛, lamp: 전조등(얕은 곳, 깊은 곳), rays: 햇살 줄기 */
