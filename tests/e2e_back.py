@@ -35,7 +35,11 @@ def touch():
     # 실제로 화면을 누름 (스크립트로 누르면 사용자 입력으로 치지 않음)
     d.find_element(By.CSS_SELECTOR, '.site-top h1').click(); time.sleep(.3)
 def menu(key):
-    js(f"document.querySelector('.site-nav [data-nav={key}]').click()"); time.sleep(2)
+    # 묶음(커뮤니티·자동차) 안의 화면은 칸을 눌러 목록을 펼친 뒤 고름
+    fold = {'board': 'community', 'ev': 'car'}.get(key)
+    if fold:
+        js(f"document.querySelector('.site-nav [data-nav={fold}]').click()"); time.sleep(.2)
+    js(f"document.querySelector('.site-nav a[data-nav={key}], .site-nav-menu [data-nav={key}]').click()"); time.sleep(2)
 try:
     toast = lambda: js("const t = document.querySelector('.nav-toast'); return !!t && t.classList.contains('is-shown')")
     # 메뉴의 '만화'는 관리자 기기에서만 보임: 관리자 로그인 값을 먼저 넣음 (그 뒤 data:로 기록을 새로 시작)
@@ -44,7 +48,7 @@ try:
     d.get(BASE + '/'); time.sleep(1.5)
     # 홈이 아닌 페이지는 옮긴 순서대로 뒤로 가면 하나씩 이전 화면 (안내 없음)
     visited = []
-    for key, path in [('comics', '/comics/'), ('car', '/ev/'), ('apt', '/apt/'), ('ai', '/ai/')]:
+    for key, path in [('comics', '/comics/'), ('ev', '/ev/'), ('apt', '/apt/'), ('ai', '/ai/')]:
         menu(key)
         assert d.current_url.startswith(BASE + path), (key, d.current_url)
         visited.append(path)
@@ -83,7 +87,7 @@ try:
     # 다른 페이지를 거쳐 메뉴로 홈에 와도, 홈에서 두 번이면 나감 (그 전 페이지로 가지 않고)
     d.get('data:,')
     d.get(BASE + '/comics/'); time.sleep(1.5)
-    menu('car')
+    menu('ev')
     js("location.href = '/board/#post-901'"); time.sleep(2.5)
     menu('home')
     assert d.current_url == BASE + '/', d.current_url
@@ -100,7 +104,7 @@ try:
     assert d.current_url == BASE + '/ev/'
     d.back(); time.sleep(1.5)
     assert d.current_url == BASE + '/', d.current_url
-    menu('community')
+    menu('board')
     js("location.hash = 'post-901'"); time.sleep(2)
     d.back(); time.sleep(1.2)
     assert d.current_url.startswith(BASE + '/board/'), d.current_url

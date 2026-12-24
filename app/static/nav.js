@@ -1,6 +1,6 @@
 // 모든 페이지 공통 바로가기 메뉴 + 통합 다크 모드(auto/light/dark) + 공유 버튼.
-//  - 두 줄 메뉴(B안): 윗줄 사이트 기능, 아랫줄 'YeYe홈' 기능 (YeYe홈 기능이 둘 이상 보일 때). 모두 한 번 탭으로 이동
-//  - 묶음(GROUPS): 게시판·인기글·밈은 '커뮤니티', 유지비·충전기는 '자동차' 한 칸 (연한 파란 바탕에 이름 뒤 ›). 누르면 그 묶음에서 마지막에 본 화면으로 가고,
+//  - 두 줄 메뉴(B안): 윗줄 사이트 기능, 아랫줄 'YeYe홈' 기능 (YeYe홈 기능이 둘 이상 보일 때). 묶음 칸 말고는 모두 한 번 탭으로 이동
+//  - 묶음(GROUPS): 게시판·인기글·밈은 '커뮤니티', 유지비·충전기는 '자동차' 한 칸 (연한 파란 바탕에 이름 뒤 ›). 누르면 이동하지 않고 아래로 목록만 펼쳐지고, 고르면 그 화면으로.
 //    묶음 안의 화면에서는 그 칸이 제자리에서 펼쳐져 서로 한 번에 오감. 쓸 수 있는 것이 하나뿐이면 묶지 않고 그 이름 그대로
 //  - 넓은 화면: 조용한 고스트 탭 + 현재 페이지 강조 알약 (폭이 모자라면 줄 안에서 줄바꿈)
 //  - 휴대폰(<=820px): 줄마다 슬림 가로 스크롤 칩, 지금 페이지 칩이 보이게 자동 스크롤
@@ -124,34 +124,27 @@
     ];
     const narrow = window.matchMedia('(max-width: 820px)');
 
-    // 접힌 묶음 칸의 표시: 안에 다른 화면이 더 있고, 누르면 옆으로 펼쳐짐
+    // 접힌 묶음 칸의 표시: 누르면 아래로 목록이 펼쳐짐 (펼친 동안은 화살표도 아래로, nav.css)
     const SUB_MARK = '<svg class="site-nav-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>';
-    // item.sub: 접힌 묶음이면 안에 든 화면 이름들 (마우스를 올리면 보임)
     function itemHtml(item, current) {
         const on = item.key === current;
-        return `<a class="site-nav-item${on ? ' is-current' : ''}${item.sub ? ' has-sub' : ''}" href="${item.href}" data-nav="${item.key}"${on ? ' aria-current="page"' : ''}`
-            + `${item.title ? ` title="${item.title}" aria-label="${item.title}"` : item.sub ? ` title="${item.sub}"` : ''} style="--nav-color:${item.color}">`
+        return `<a class="site-nav-item${on ? ' is-current' : ''}" href="${item.href}" data-nav="${item.key}"${on ? ' aria-current="page"' : ''}`
+            + `${item.title ? ` title="${item.title}" aria-label="${item.title}"` : ''} style="--nav-color:${item.color}">`
             + svg(item.icon)
             + `<span class="site-nav-long">${item.label}</span><span class="site-nav-short">${item.short}</span>`
-            + `<span class="site-nav-badge" data-badge="${item.key}" hidden></span>`
-            + `${item.sub ? SUB_MARK : ''}</a>`;
+            + `<span class="site-nav-badge" data-badge="${item.key}" hidden></span></a>`;
+    }
+    // 접힌 묶음 칸: 이동하지 않고 아래로 목록만 펼치는 단추. 안에 든 화면 이름들은 마우스를 올리면 보임
+    function groupHtml(key, members) {
+        const group = GROUPS[key];
+        return `<button type="button" class="site-nav-item has-sub" data-nav="${key}" aria-expanded="false" title="${members.map(i => i.label).join(' · ')}" style="--nav-color:${group.color}">`
+            + svg(group.icon)
+            + `<span class="site-nav-long">${group.label}</span><span class="site-nav-short">${group.label}</span>`
+            + `<span class="site-nav-badge" data-badge="${key}" hidden></span>${SUB_MARK}</button>`;
     }
 
-    // 묶음마다 마지막에 본 화면 (이 기기에). 묶음 칸을 누르면 그 화면으로
-    const LAST_KEY = 'nav_last';
-    function lastPages() {
-        try { return JSON.parse(localStorage.getItem(LAST_KEY) || '{}') || {}; } catch (e) { return {}; }
-    }
-    function remember(key) {
-        const item = ITEMS.find(i => i.key === key);
-        if (!item || !item.group) return;
-        const last = lastPages();
-        if (last[item.group] === key) return;
-        try { localStorage.setItem(LAST_KEY, JSON.stringify({ ...last, [item.group]: key })); } catch (e) { /* 저장 불가 */ }
-    }
     // 메뉴 한 줄: 묶음은 첫 화면 자리에 한 칸으로, 지금 그 묶음 안이면 펼쳐서
     function rowHtml(items, current) {
-        const last = lastPages();
         return items.map((item, at) => {
             const members = items.filter(i => i.group && i.group === item.group);
             if (members.length < 2) return itemHtml(item, current);
@@ -161,15 +154,14 @@
                 return `<span class="site-nav-grp" role="group" aria-label="${group.label}"><span class="site-nav-grp-name" aria-hidden="true">${group.label}</span>`
                     + `${members.map(i => itemHtml(i, current)).join('')}</span>`;
             }
-            const href = (members.find(i => i.key === last[item.group]) || members[0]).href;
-            return itemHtml({ ...group, key: item.group, short: group.label, href, sub: members.map(i => i.label).join(' · ') }, current);
+            return groupHtml(item.group, members);
         }).join('');
     }
 
     // 새 글 수: 메뉴를 다시 그려도 남게 기억해 둠. 접힌 묶음에는 그 안의 수를 더해서
     const badges = {};
     function paintBadges() {
-        document.querySelectorAll('.site-nav [data-badge]').forEach(el => {
+        document.querySelectorAll('.site-nav [data-badge], .site-nav-menu [data-badge]').forEach(el => {
             const key = el.dataset.badge;
             const count = GROUPS[key] ? ITEMS.reduce((sum, i) => sum + (i.group === key ? badges[i.key] || 0 : 0), 0) : badges[key] || 0;
             el.hidden = !count;
@@ -204,14 +196,83 @@
         });
     }
 
+    const seesAll = () => isAdmin() || (features() || []).includes('*');
+    // 이 기기에서 메뉴에 보일 화면들
+    function shownItems(current) {
+        const got = features() || [], admin = seesAll();
+        return ITEMS.filter(item => item.key === current
+            || (item.adminOnly ? admin : (!item.feature || admin || got.includes(item.feature)) && (!item.secret || revealed)));
+    }
+
+    // 접힌 묶음을 누르면 칸 아래에 뜨는 목록 (한 번에 하나). 휴대폰 메뉴 줄은 가로로 넘기는 칸이라 안에 두면 잘려서 body에 띄움
+    let menu = null;   // { key, nav, button, box, at(띄울 때 단추 자리) }
+    function closeMenu(focusBack = false) {
+        if (!menu) return;
+        const { button, box } = menu;
+        menu = null;
+        box.remove();
+        button.setAttribute('aria-expanded', 'false');
+        button.removeAttribute('aria-controls');
+        if (focusBack) button.focus({ preventScroll: true });
+    }
+    function openMenu(nav, key, focusFirst) {
+        closeMenu();
+        const button = nav.querySelector(`button[data-nav="${key}"]`);
+        if (!button) return;
+        const box = document.createElement('div');
+        box.id = box.className = 'site-nav-menu';
+        box.setAttribute('role', 'group');
+        box.setAttribute('aria-label', GROUPS[key].label);
+        box.innerHTML = shownItems(nav.dataset.current || '').filter(item => item.group === key)
+            .map(item => `<a href="${item.href}" data-nav="${item.key}" style="--nav-color:${window.siteTint.text(item.color, item.color)}">${svg(item.icon)}<span>${item.label}</span>`
+                + `<span class="site-nav-badge" data-badge="${item.key}" hidden></span></a>`).join('');
+        document.body.appendChild(box);
+        const at = button.getBoundingClientRect();
+        box.style.top = `${at.bottom + 5}px`;
+        box.style.left = `${Math.max(8, Math.min(at.left, document.documentElement.clientWidth - box.offsetWidth - 8))}px`;
+        box.style.maxHeight = `${window.innerHeight - at.bottom - 13}px`;
+        button.setAttribute('aria-expanded', 'true');
+        button.setAttribute('aria-controls', box.id);
+        menu = { key, nav, button, box, at };
+        paintBadges();
+        box.addEventListener('click', e => { if (e.target.closest('a')) setTimeout(closeMenu); });
+        if (focusFirst) box.querySelector('a').focus({ preventScroll: true });
+    }
+    // 바깥을 누르거나(다른 사이트 글 iframe 포함), 화면이 움직여 단추 자리가 바뀌면 닫음
+    document.addEventListener('pointerdown', e => {
+        if (menu && !menu.box.contains(e.target) && !menu.button.contains(e.target)) closeMenu();
+    }, true);
+    window.addEventListener('blur', () => { if (document.activeElement && document.activeElement.tagName === 'IFRAME') closeMenu(); });
+    const closeIfMoved = () => {
+        if (!menu) return;
+        const now = menu.button.getBoundingClientRect();
+        if (Math.abs(now.left - menu.at.left) > 1 || Math.abs(now.bottom - menu.at.bottom) > 1) closeMenu();
+    };
+    window.addEventListener('scroll', closeIfMoved, { capture: true, passive: true });
+    window.addEventListener('resize', closeIfMoved);
+    // 키보드: Esc 닫기, ↑·↓ 옮기기, 목록 끝에서 Tab이면 닫고 메뉴의 다음 칸으로
+    document.addEventListener('keydown', e => {
+        if (!menu) return;
+        const links = [...menu.box.querySelectorAll('a')];
+        const at = links.indexOf(document.activeElement);
+        if (e.key === 'Escape') closeMenu(true);
+        else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && (at >= 0 || document.activeElement === menu.button)) {
+            const step = e.key === 'ArrowDown' ? 1 : -1;
+            links[at < 0 ? (step > 0 ? 0 : links.length - 1) : (at + step + links.length) % links.length].focus();
+        } else if (e.key === 'Tab' && at === (e.shiftKey ? 0 : links.length - 1)) {
+            closeMenu(true);
+            if (!e.shiftKey) return;
+        } else return;
+        e.preventDefault();
+        e.stopPropagation();
+    }, true);
+
     function render(nav) {
         const current = nav.dataset.current || '';
-        remember(current);
-        const got = features();
-        const admin = isAdmin() || !!(got && got.includes('*'));
-        const allowed = item => admin || (got ? got.includes(item.feature) : false);
-        const shown = ITEMS.filter(item => item.key === current
-            || (item.adminOnly ? admin : (!item.feature || allowed(item)) && (!item.secret || revealed)));
+        const reopen = menu && menu.nav === nav ? { key: menu.key, focus: menu.box.contains(document.activeElement) } : null;
+        closeMenu();
+        const admin = seesAll();
+        const shown = shownItems(current);
         const app = shown.filter(item => item.app);
         const split = app.length >= 2;
         const plain = split ? shown.filter(item => !item.app) : shown;
@@ -233,10 +294,17 @@
             if (narrow.matches) revealCurrent(nav);
         };
         compact();
+        if (reopen) openMenu(nav, reopen.key, reopen.focus);   // 펼친 사이 로그인 확인이 끝나 메뉴를 다시 그렸을 때
         if (nav.dataset.rendered) return;
         nav.dataset.rendered = '1';
         narrow.addEventListener('change', compact);
         nav.addEventListener('click', e => {
+            const fold = e.target.closest('button[data-nav]');
+            if (fold) {
+                if (menu && menu.button === fold) closeMenu();
+                else openMenu(nav, fold.dataset.nav, e.detail === 0);   // detail 0: 키보드로 누름
+                return;
+            }
             const link = e.target.closest('a[data-nav]');
             if (!link) return;
             const url = new URL(link.href);
@@ -266,7 +334,6 @@
                 nav.dataset.current = key;
                 // 같은 묶음이 펼쳐져 있으면 표시만 옮김 (방금 누른 칸의 키보드 초점이 남게)
                 if (!nav.querySelector(`[data-nav="${key}"]`)) { render(nav); return; }
-                remember(key);
                 nav.querySelectorAll('[data-nav]').forEach(a => {
                     const on = a.dataset.nav === key;
                     a.classList.toggle('is-current', on);
@@ -299,8 +366,8 @@
     };
 
     document.querySelectorAll('.site-nav[data-current]').forEach(render);
-    // 뒤로 가기로 되살아난 화면: 묶음 칸이 그 사이 마지막에 본 화면을 가리키게
-    window.addEventListener('pageshow', e => { if (e.persisted) document.querySelectorAll('.site-nav[data-current]').forEach(render); });
+    // 뒤로 가기로 되살아난 화면: 떠날 때 펼쳐 둔 목록은 닫음
+    window.addEventListener('pageshow', e => { if (e.persisted) closeMenu(); });
 
     if (document.querySelector('.site-nav[data-current]')) {
         let token = '';

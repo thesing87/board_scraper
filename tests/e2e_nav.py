@@ -10,6 +10,7 @@ for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
 import storage, web_server
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.keys import Keys
 
 # 모든 페이지 공통 바로가기 메뉴: 지금 페이지 표시, 휴대폰 칩 줄, 묶음(커뮤니티·자동차), 인기글로 이동, 새 글 수, 관리자 페이지의 탭(회원 | 수집 통계)
 storage.init_db()
@@ -55,7 +56,7 @@ try:
     # 모든 페이지가 같은 모양: 넓은 화면은 버튼 줄, 휴대폰은 아이콘 줄. 어느 페이지든 제목 줄 바로 아래 한 줄
     for width in (1280, 390):
         d.set_window_size(width, 900); time.sleep(.3)
-        shapes = set()
+        shapes, folds = set(), set()
         for path, key in PAGES.items():
             d.get(BASE + path); time.sleep(1.2)
             # 카드·만화는 관리자 기기에서만 (그 페이지에 있을 때는 보임)
@@ -100,9 +101,12 @@ try:
             assert js("return [...document.querySelectorAll('.site-nav [data-nav]')].filter(a => a.querySelector('.site-nav-more')).map(a => a.dataset.nav)") == [k for k in expected if k in GROUPS], path
             if 'community' in expected:
                 assert js("return document.querySelector('.site-nav [data-nav=community]').title") == '게시판 · 인기글 · 밈'
+                # 묶음 칸은 단추라서 페이지마다 다른 button 모양에 물들지 않아야 함
+                folds.add(js("const a=document.querySelector('.site-nav button[data-nav=community]'), r=a.getBoundingClientRect(), s=getComputedStyle(a);"
+                             " return [Math.round(r.height), s.fontSize, s.fontWeight, s.padding, s.borderRadius, s.backgroundColor, s.color, s.cursor].join('|')"))
             names = js("return [...document.querySelectorAll('.site-nav [data-nav] .site-nav-short')].filter(e => e.offsetWidth > 0).length")
             assert names == (len(expected) if compact else 0), (path, names, len(expected))
-        assert len(shapes) == 1, (width, shapes)
+        assert len(shapes) == 1 and len(folds) == 1, (width, shapes, folds)
     print('PAGES OK')
 
     # 관리자로 로그인한 기기: 카드·만화가 보이고, 휴대폰 아이콘 줄이 그만큼 나뉨
@@ -129,22 +133,65 @@ try:
     assert 'videos' not in js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
     d.get(BASE + '/'); time.sleep(1.2)
     assert 'videos' not in js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)")
-    # 묶음: 누르면 처음에는 첫 화면, 그다음부터는 마지막에 본 화면. 안에서는 펼쳐진 칸으로 한 번에 오감
+    # 묶음: 누르면 이동하지 않고 칸 아래로 목록만 펼쳐지고, 고르면 그 화면으로. 안에서는 펼쳐진 칸으로 한 번에 오감
     current = lambda: js("return document.querySelector('.site-nav [aria-current=page]').dataset.nav")
-    js("localStorage.removeItem('nav_last')"); d.get(BASE + '/'); time.sleep(1.2)
-    assert js("return ['community', 'car'].map(k => document.querySelector(`.site-nav [data-nav=${k}]`).getAttribute('href'))") == ['/board/#home', '/ev/']
-    js("document.querySelector('.site-nav [data-nav=car]').click()"); time.sleep(1.2)
+    def press(css):      # 진짜 마우스 누르기 (가려져 있으면 실패)
+        d.find_element('css selector', css).click()
+    def menu():          # 펼친 목록: (묶음, 안에 든 화면들). 닫혀 있으면 None
+        return js("const m=document.querySelectorAll('.site-nav-menu'), b=[...document.querySelectorAll('.site-nav [aria-expanded=true]')];"
+                  " if (!m.length && !b.length) return null;"
+                  " return [b.map(x => x.dataset.nav).join(), [...m].map(x => [...x.querySelectorAll('a')].map(a => a.dataset.nav).join()).join('/')]")
+    COMMUNITY, CAR = ['community', 'board,popular,memes'], ['car', 'ev,charger']
+    for width in (1280, 390):
+        d.set_window_size(width, 900); d.get(BASE + '/'); time.sleep(1.2)
+        js("window.__stay = 1")
+        assert menu() is None
+        press('.site-nav [data-nav=community]')
+        assert menu() == COMMUNITY, (width, menu())
+        # 칸 바로 아래, 화면 안에 있고 다른 것에 가려지지 않음
+        assert js("const b=document.querySelector('.site-nav [data-nav=community]').getBoundingClientRect(), m=document.querySelector('.site-nav-menu').getBoundingClientRect();"
+                  " return m.top >= b.bottom && m.top - b.bottom < 12 && m.left >= 0 && m.right <= innerWidth && m.bottom <= innerHeight"), width
+        assert js("return [...document.querySelectorAll('.site-nav-menu a')].every(a => { const r=a.getBoundingClientRect();"
+                  " return r.height >= 40 && a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })"), width
+        press('.site-nav [data-nav=car]')          # 다른 묶음을 누르면 앞의 것은 닫힘
+        assert menu() == CAR, (width, menu())
+        assert js("const m=document.querySelector('.site-nav-menu').getBoundingClientRect(); return m.left >= 0 && m.right <= innerWidth"), width
+        press('.site-nav [data-nav=car]')          # 다시 누르면 접힘
+        assert menu() is None
+        press('.site-nav [data-nav=community]')
+        press('.site-top-brand h1')                # 바깥을 누르면 닫힘
+        assert menu() is None
+        press('.site-nav [data-nav=community]')
+        js("window.siteNav.saveFeatures(['*'])")   # 펼친 사이 메뉴를 다시 그려도 펼친 채로
+        assert menu() == COMMUNITY, (width, menu())
+        # 키보드: Esc로 닫으면 단추로 돌아가고, Enter로 펼치면 첫 화면부터 ↓·↑로 옮김
+        keys = lambda k: d.switch_to.active_element.send_keys(k)
+        keys(Keys.ESCAPE)
+        assert menu() is None and js("return document.activeElement.dataset.nav") == 'community'
+        keys(Keys.ENTER)
+        assert menu() == COMMUNITY and js("return document.activeElement.dataset.nav") == 'board'
+        keys(Keys.ARROW_DOWN)
+        assert js("return document.activeElement.dataset.nav") == 'popular'
+        keys(Keys.ARROW_UP); keys(Keys.ARROW_UP)
+        assert js("return document.activeElement.dataset.nav") == 'memes'
+        keys(Keys.TAB)
+        assert menu() is None and js("return document.activeElement.dataset.nav") == 'apt'
+        assert js("return window.__stay") == 1 and d.current_url == BASE + '/'   # 여기까지 한 번도 이동하지 않음
+        press('.site-nav [data-nav=community]'); press('.site-nav-menu [data-nav=memes]'); time.sleep(1.2)
+        assert d.current_url == BASE + '/memes/' and current() == 'memes' and menu() is None
+        d.back(); time.sleep(1.2)                  # 뒤로 돌아오면 접혀 있음
+        assert d.current_url == BASE + '/' and menu() is None
+    d.set_window_size(1280, 900)
+    press('.site-nav [data-nav=car]'); press('.site-nav-menu [data-nav=ev]'); time.sleep(1.2)
     assert d.current_url == BASE + '/ev/' and current() == 'ev'
     js("document.querySelector('.site-nav [data-nav=charger]').click()"); time.sleep(1.2)
     assert d.current_url == BASE + '/charger/' and current() == 'charger'
     d.get(BASE + '/memes/'); time.sleep(1.2)
     assert js("return [...document.querySelectorAll('.site-nav-grp [data-nav]')].map(a => a.dataset.nav)") == GROUPS['community']
-    js("document.querySelector('.site-nav [data-nav=car]').click()"); time.sleep(1.2)
-    assert d.current_url == BASE + '/charger/'
-    d.get(BASE + '/'); time.sleep(1.2)
-    js("document.querySelector('.site-nav [data-nav=community]').click()"); time.sleep(1.2)
-    assert d.current_url == BASE + '/memes/' and current() == 'memes'
-    js("localStorage.removeItem('nav_last')")
+    press('.site-nav [data-nav=car]')              # 다른 화면에서도 같음: 펼치기만 하고 그대로
+    assert d.current_url == BASE + '/memes/' and menu() == CAR
+    press('.site-nav-menu [data-nav=charger]'); time.sleep(1.2)
+    assert d.current_url == BASE + '/charger/' and current() == 'charger'
     # 관리자 페이지의 탭: 회원 | 수집 통계
     tabs = "return [...document.querySelectorAll('.site-subnav')].filter(e => e.offsetHeight).map(e => [...e.querySelectorAll('a')].map(a => a.textContent + (a.getAttribute('aria-current') ? '*' : '')).join(' '))"
     d.get(BASE + '/'); time.sleep(1.2)
@@ -191,6 +238,9 @@ try:
     d.get(BASE + '/'); time.sleep(1.5)
     assert js("return document.querySelector('[data-badge=community]').textContent") == '2'
     assert not js("return document.querySelector('[data-badge=community]').hidden")
+    # 펼친 목록에서는 '게시판' 옆에 새 글 수
+    press('.site-nav [data-nav=community]')
+    assert js("return [...document.querySelectorAll('.site-nav-menu .site-nav-badge')].map(b => b.hidden ? '' : b.textContent)") == ['2', '', '']
     # 대시보드에서 실거래가로
     js("document.querySelector('.site-nav [data-nav=apt]').click()"); time.sleep(1)
     assert d.current_url == BASE + '/apt/'
@@ -204,11 +254,11 @@ try:
         assert d.current_url == BASE + '/board/'
         assert js("return app.filter") == 'popular' and current() == 'popular', (width, js("return app.filter"), current())
         assert js("return !!document.querySelector('.popular-grid, .popular-tools')")
-        # 새로고침해도 인기글이고 메뉴 표시도 인기글. 다른 페이지의 커뮤니티 칸은 마지막에 본 인기글로
+        # 새로고침해도 인기글이고 메뉴 표시도 인기글. 다른 페이지에서는 커뮤니티 칸을 펼쳐 인기글을 고름
         d.refresh(); time.sleep(2.5)
         assert js("return app.filter") == 'popular' and current() == 'popular', (width, js("return app.filter"), current())
         d.get(BASE + '/apt/'); time.sleep(1.2)
-        js("document.querySelector('.site-nav [data-nav=community]').click()"); time.sleep(2.5)
+        press('.site-nav [data-nav=community]'); press('.site-nav-menu [data-nav=popular]'); time.sleep(2.5)
         assert d.current_url == BASE + '/board/' and js("return app.filter") == 'popular' and current() == 'popular', (width, d.current_url)
         # 펼쳐진 묶음에서는 '게시판' 옆에 안 읽은 새 글 수
         assert js("return document.querySelector('[data-badge=board]').textContent") == js("return String(app.state.all.unread_count || '')")
