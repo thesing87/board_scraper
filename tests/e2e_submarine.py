@@ -91,7 +91,7 @@ def rich(coins, legends=0, **levels):
 
 
 # 잠수정을 물고기나 보물 바로 뒤에 데려다 놓음. 상어가 짐을 떨어뜨리지 않게 재워 둠
-NEAR = "const S = submarine.S, o = S[arguments[0]].find(o => !o.gone && (!arguments[1] || o.k === arguments[1])), s = submarine.sub; s.p.copy(o.p); s.p.z += 3; s.p.y += .6; s.yaw = 0; s.pitch = 0; s.v.set(0, 0, 0); for (const b of S.bigs) b.rest = 99"
+NEAR = "const S = submarine.S, o = S[arguments[0]].find(o => !o.gone && (!arguments[1] || o.k === arguments[1])), s = submarine.sub; if (!o) return; s.p.copy(o.p); s.p.z += 3; s.p.y += .6; s.yaw = 0; s.pitch = 0; s.v.set(0, 0, 0); for (const b of S.bigs) b.rest = 99"
 
 
 def catch(what, k=None):

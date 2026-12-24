@@ -3,7 +3,9 @@
 import base64, json, os, sys
 import numpy as np
 from PIL import Image
-HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); argv = sys.argv; sys.argv = ['bake6']; import bake6; sys.argv = argv
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); argv = sys.argv; sys.argv = ['bake6']; import bake6, soft9; sys.argv = argv
+LIFT = {'gulper': 34}      # 너무 까매서 심해에서 안 보이는 것은 살짝 밝힘
+KEEP = {'r_rock'} | {'r_' + k for k in 'subf sub2 sub3 sub4 wreck rock spire gate statue whale levi skull'.split()}      # 원본과 자세가 다르거나, 요철 그림이 옛 음영에 맞춰진 것은 그대로
 def pull(path, a, b): s = open(path, encoding='utf-8').read(); i = s.index(a); return s[i:s.index(b, i)]
 SUB = HERE + '/../art_submarine'; space = dict(np=np, json=json, HERE=SUB); exec(pull(SUB + '/pack.py', 'def turn', 'b64 = '), space); turn = space['turn']; exec(pull(SUB + '/pack3.py', 'FLOAT = ', 'b64 = '), space)
 FLOAT, BUMP, SHADE, WIDE = (space[k] for k in ('FLOAT', 'BUMP', 'SHADE', 'WIDE')); CARS = 'red blue yellow green police ice fire gold'.split(); WHEEL = json.load(open(HERE + '/wheel.json')); b64 = lambda a: base64.b64encode(a.tobytes()).decode()
@@ -20,15 +22,16 @@ def tone(c, pic, car):
     return lab(L, cv2.COLOR_LAB2RGB).clip(0, 1) * 255, [round(float(v), 2) for v in (fl, fc, np.degrees(dh))]
 SIDE = json.load(open(HERE + '/side6.json')) if os.path.exists(HERE + '/side6.json') else {}
 for full in [a for a in argv[1:] if '/' in a]:
-    game, k = full.split('/'); me = 'r_' + k; mini = game == 'minicar'; yaw = json.load(open((HERE if mini else SUB) + '/yaw.json')); p, n, u, i = bake6.read(f'{HERE}/form/{me}.glb')
+    game, k = full.split('/'); me = 'r_' + k; mini = game == 'minicar'; yaw = json.load(open((HERE if mini else SUB) + '/yaw.json')); new9 = os.path.exists(f'{HERE}/form9/{me}.glb') and '--old' not in argv; FM, SK = ('form9', 'skin9') if new9 else ('form', 'skin'); p, n, u, i = bake6.read(f'{HERE}/{FM}/{me}.glb'); p, n, u, i, said = soft9.soften(me, p, n, u, i) if me not in KEEP else (p, n, u, i, '음영 그대로')
     if me in yaw: p, n = (p @ np.array(yaw[me]), n @ np.array(yaw[me])) if isinstance(yaw[me][0], list) else (turn(p, *yaw[me]), turn(n, *yaw[me]))
     w = 1 if mini else WIDE.get(k, 1); p = p * [w, 1, w]; lo, hi = p.min(0), p.max(0); size = hi - lo; big = size[2] if k in CARS else size.max(); p = (p - ((lo + hi) / 2 if not mini and k in FLOAT else [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])) / big
     out = f'{HERE}/../../app/static/{game}' if '--game' in argv else f'{HERE}/form/game/{game}'; os.makedirs(out, exist_ok=True)
-    old = Image.open(f'{HERE}/../../app/static/{game}/{k}.webp').size[0]; side = SIDE.get(k, max(384, old)); c = np.asarray(Image.open(f'{HERE}/skin/{me}.png').convert('RGB'), 'f4'); ao = f'{HERE}/form/{me}_ao.png'; c, how = tone(c, f"{HERE if mini else SUB}/pic/{me}.png", k in CARS)
+    old = Image.open(f'{HERE}/../../app/static/{game}/{k}.webp').size[0]; side = SIDE.get(k, max(384, old)); c = np.asarray(Image.open(f'{HERE}/{SK}/{me}.png').convert('RGB'), 'f4'); ao = f'{HERE}/{FM}/{me}_ao.png'; c, how = tone(c, f"{HERE if mini else SUB}/pic/{me}.png", k in CARS)
+    c = c + (1 - c / 255) * LIFT.get(k, 0)
     if os.path.exists(ao) and (mini or k in SHADE):
         a = np.asarray(Image.open(ao).convert('L').resize((2048, 2048), Image.BICUBIC), 'f4') / 255; a = np.clip(a * 1.15, 0, 1); a = .72 + .28 * a if k in CARS else .5 + .5 * a if mini else .45 + .55 * a; c = c * a[..., None]
     Image.fromarray(c.clip(0, 255).astype('u1')).resize((side, side), Image.LANCZOS).save(f'{out}/{k}.webp', quality=84, method=6); files = [f'{out}/{k}.webp']
     if not mini and k in BUMP: b = f'{HERE}/form/{me}_n.png'; Image.open(b).convert('RGB').resize((min(side, 768),) * 2, Image.LANCZOS).save(f'{out}/{k}-n.webp', quality=78, method=6); files.append(f'{out}/{k}-n.webp')
     o = dict(size=[round(float(x / big), 4) for x in size], p=b64((p * 32000).round().clip(-32767, 32767).astype('<i2')), n=b64((n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6) * 127).round().astype('i1')), u=b64((u.clip(0, 1) * 65535).round().astype('<u2')), i=b64(i.astype('<u2')))
     if mini and me in WHEEL: o['wheel'] = WHEEL[me]
-    j = f"{out}/{'m-' if mini else ''}{k}.json"; json.dump(o, open(j, 'w'), separators=(',', ':')); was = f"{HERE}/../../app/static/{game}/"; print(k, how, len(p), '점', len(i) // 3, '면', o['size'], side, '칸', [os.path.getsize(f) // 1024 for f in [j, *files]], 'KB / 지금', [os.path.getsize(was + os.path.basename(f)) // 1024 for f in [j, *files]], '크기 차이', np.abs(np.array(json.load(open(was + os.path.basename(j)))['size']) - o['size']).max().round(4), flush=True)
+    j = f"{out}/{'m-' if mini else ''}{k}.json"; json.dump(o, open(j, 'w'), separators=(',', ':')); was = f"{HERE}/../../app/static/{game}/"; print(k, said, how, len(p), '점', len(i) // 3, '면', o['size'], side, '칸', [os.path.getsize(f) // 1024 for f in [j, *files]], 'KB / 지금', [os.path.getsize(was + os.path.basename(f)) // 1024 for f in [j, *files]], '크기 차이', np.abs(np.array(json.load(open(was + os.path.basename(j)))['size']) - o['size']).max().round(4), flush=True)

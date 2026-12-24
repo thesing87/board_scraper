@@ -6,7 +6,7 @@ from PIL import Image
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 HERE = os.path.dirname(os.path.abspath(__file__)); arg = lambda k, d: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else d
-DIR, SEED, S = arg('--dir', 'paint'), arg('--seed', '1'), 2048; os.makedirs(HERE + '/skin', exist_ok=True); FOV = np.radians(17.5)
+DIR, SEED, S = arg('--dir', 'paint'), arg('--seed', '1'), 2048; FORM, SKIN = arg('--form', 'form'), arg('--skin', 'skin'); os.makedirs(HERE + '/skin', exist_ok=True); FOV = np.radians(17.5)
 def read(path):
     d = open(path, 'rb').read(); n = struct.unpack_from('<I', d, 12)[0]; j = json.loads(d[20:20 + n]); b = d[28 + n:]
     def acc(i):
@@ -34,7 +34,7 @@ def look(Q, cam, n=1024):
     eye, f, r, u = cam; v = Q - eye; z = v @ f; k = n / 2 / np.tan(FOV); return np.stack([n / 2 + v @ r / z * k, n / 2 - v @ u / z * k], -1), z
 if __name__ == "__main__":
   for name in [a for a in sys.argv[1:] if a.startswith('r_')]:
-      t0 = time.time(); P, N, U, I = read(f'{HERE}/form/{name}.glb'); F = I.reshape(-1, 3); cams, rad = views(P)
+      t0 = time.time(); P, N, U, I = read(f'{HERE}/{FORM}/{name}.glb'); F = I.reshape(-1, 3); cams, rad = views(P)
       who, bar, _ = raster(U[F] * S, S, S, grow=.0); m = who >= 0; f = F[who[m]]; w = bar[m].astype('f8'); pos = (P[f] * w[..., None]).sum(1); nor = unit((N[f] * w[..., None]).sum(1)); T = P[F]; flat = unit(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]))[who[m]]
       total = np.zeros((len(pos), 3)); weight = np.zeros(len(pos)); fit = []
       for i, cam in enumerate(cams):
@@ -47,4 +47,4 @@ if __name__ == "__main__":
       ok = weight > 1e-5; col = np.zeros_like(total); col[ok] = total[ok] / weight[ok, None]
       pick = np.nonzero(ok)[0]; pick = pick[::max(1, len(pick) // 400000)]; tree = cKDTree(np.hstack([pos[pick] / rad, nor[pick] * .06])); _, j = tree.query(np.hstack([pos[~ok] / rad, nor[~ok] * .06]), k=4, workers=8); col[~ok] = col[pick[j]].mean(1)
       img = np.zeros((S, S, 3)); img[m] = col; iy, ix = nd.distance_transform_edt(~m, return_distances=False, return_indices=True); img = img[iy, ix]
-      Image.fromarray((img * 255 + .5).clip(0, 255).astype('u1')).save(f'{HERE}/skin/{name}.png'); print(name, len(F), '면, 그림이 닿은 겉면', round(float(ok.mean()) * 100), '%, 바탕 맞음', fit, round(time.time() - t0, 1), '초', flush=True)
+      Image.fromarray((img * 255 + .5).clip(0, 255).astype('u1')).save(f'{HERE}/{SKIN}/{name}.png'); print(name, len(F), '면, 그림이 닿은 겉면', round(float(ok.mean()) * 100), '%, 바탕 맞음', fit, round(time.time() - t0, 1), '초', flush=True)

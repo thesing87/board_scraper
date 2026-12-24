@@ -99,7 +99,8 @@ try:
         if g != 'sudoku':       # 전체화면에서도 게임판의 손가락 누름을 막을 수 있어야 함 (막지 못하면 휙 뗀 뒤 다음 단추가 안 눌림)
             js("window.TT = []; cv.addEventListener('touchstart', e => TT.push(e.cancelable), {passive: true})")
             time.sleep(.4)
-            for y in (300, 700):
+            for y in (300, 560 if g == 'minicar' else 700):      # 거실 그랑프리는 아래쪽에 가속·브레이크 발판이 있음
+                assert js('return document.elementFromPoint(200, arguments[0]) === cv', y), (g, y, js('return document.elementFromPoint(200, arguments[0]).outerHTML.slice(0, 80)', y))
                 cdp('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 200, 'y': y}]})
                 cdp('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
                 time.sleep(.1)
