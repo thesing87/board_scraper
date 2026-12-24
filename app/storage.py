@@ -533,6 +533,21 @@ def _create_schema(conn):
             last_at    REAL NOT NULL
         );
 
+        -- 동영상 책갈피 (position은 초, 그림은 output/video_marks/번호.jpg). 폰·PC가 같음 (video_scenes.py)
+        CREATE TABLE IF NOT EXISTS video_marks (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            path       TEXT NOT NULL,
+            position   REAL NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_video_marks_path ON video_marks(path, position);
+
+        -- 재생 화면이 장면 그림을 부탁한 영상: 변환 작업기가 가장 나중에 부탁한 것부터 만들고 지움. asked_at은 epoch 초
+        CREATE TABLE IF NOT EXISTS video_scene_wants (
+            path       TEXT PRIMARY KEY,
+            asked_at   REAL NOT NULL
+        );
+
         -- 동영상 형식 조사 결과 (ffmpeg로 읽은 화면·소리 형식, 파일이 바뀌면 다시 읽음). info는 JSON
         CREATE TABLE IF NOT EXISTS video_probe (
             path       TEXT PRIMARY KEY,

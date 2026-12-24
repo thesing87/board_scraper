@@ -3,6 +3,8 @@
 // - 로그인은 다른 페이지와 같은 로그인 키(localStorage admin_token). 영상·썸네일 요청에는 키를 담을 수 없어서
 //   키를 한 번 보내 동영상 API에만 쓰는 쿠키를 받아 둠 (/api/videos/session)
 // - 재생은 브라우저의 기본 재생기(<video>). 서버가 Range 요청을 받아 원하는 위치로 바로 건너뜀
+// - 재생 화면: 세운 휴대폰은 영상 아래에 이어지는 영상·장면·책갈피, 눕힌 휴대폰·PC는 영상이 가득하고 목록은 오른쪽에.
+//   자막·손동작·끊김·장면 그림은 videos-kit.js
 // - 보던 위치는 서버에 저장해 폰·PC에서 이어 봄
 'use strict';
 
@@ -30,6 +32,8 @@
     const VIEW_AFTER_SEC = 10;
     // 재생바를 이만큼(초) 끝 가까이로 넘기면 바로 다음 영상
     const END_JUMP_SEC = 0.5;
+    // 재생을 시작하고 이만큼 지나 장면 그림을 부탁 (처음 받는 데이터와 디스크를 다투지 않게)
+    const SCENES_DELAY_MS = 4000;
     const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
     // ffmpeg 화면 형식 이름 → 안내에 쓸 이름
     const CODEC_NAMES = { mpeg4: 'MPEG-4 Part 2(DivX·Xvid)', msmpeg4v3: 'MS MPEG-4(DivX 3)', msmpeg4v2: 'MS MPEG-4', wmv3: 'WMV', wmv2: 'WMV',
@@ -611,6 +615,11 @@
     // 재생
     // ==========================================
     const video = $('video');
+    const kit = window.VideoKit;
+    const all = sel => $('player').querySelectorAll(sel);
+    const acts = name => all(`[data-act="${name}"]`);
+    const icon = name => `<svg class="i" aria-hidden="true"><use href="#v-${name}"></use></svg>`;
+    const folderText = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')).replace(/\//g, ' / ') : '전체';
 
     function applyVolume() {
         let saved = null;
@@ -626,10 +635,12 @@
     });
     // 다른 창(탭)에서 바꾸면 이 창에도 맞춤
     window.addEventListener('storage', e => { if (e.key === VOLUME_KEY) applyVolume(); });
-    const player = { path: null, timer: null, lastSaved: null, pendingSave: null, resumeAt: 0, played: 0, lastTime: 0, viewSent: false, autoFrom: null };
+    const player = { path: null, timer: null, lastSaved: null, pendingSave: null, resumeAt: 0, played: 0, lastTime: 0, viewSent: false, autoFrom: null,
+                     // opened: 영상 정보를 한 번이라도 받은 영상, reconnect: 끊겨서 다시 받는 동안 돌아갈 자리, pointer: 마지막으로 쓴 것(mouse·touch)
+                     opened: null, reconnect: null, decodeTries: 0, pointer: 'mouse', ignoreTap: false };
 
     function saveProgress(keepalive) {
-        if (!player.path || !isFinite(video.duration) || !video.duration) return;
+        if (!player.path || player.reconnect || !isFinite(video.duration) || !video.duration) return;
         const position = Math.round(video.currentTime * 10) / 10;
         if (position < SAVE_MIN && !player.saved) return;
         player.saved = true;
@@ -727,12 +738,10 @@
 
     function setStatsOpen(open) {
         $('stats').hidden = !open;
-        $('stats-btn').setAttribute('aria-pressed', String(open));
         storageSet(STATS_KEY, open ? '1' : '');
         clearInterval(stats.timer);
         if (open) { renderStats(); stats.timer = setInterval(renderStats, 1000); }
     }
-    $('stats-btn').addEventListener('click', () => setStatsOpen($('stats').hidden));
     // 재생 중에 데이터가 모자라 멈춤 (건너뛰기 직후의 기다림은 세지 않음)
     let seekingAt = 0;
     video.addEventListener('seeking', () => { seekingAt = performance.now(); stats.lastEnd = null; stats.quietUntil = seekingAt + SEEK_QUIET_MS; stats.frames = []; });
@@ -769,15 +778,16 @@
     // 영상을 열 때: 랜덤 순서의 앞·뒤 영상이면 위치를 옮기고, 랜덤과 상관없는 영상이면 랜덤을 끝냄 (꺼 둔 동안은 그대로 둠)
     function syncRandom(path) {
         if (!random || !random.on) return;
-        const at = [random.pos, random.pos + 1, random.pos - 1].find(i => random.order[i] && random.order[i].path === path);
-        if (at === undefined) random = null;
+        let at = [random.pos, random.pos + 1, random.pos - 1].find(i => random.order[i] && random.order[i].path === path);
+        // 이어지는 영상 목록에서 몇 칸 뒤의 영상을 골랐으면 그 자리로
+        if (at === undefined) at = random.order.findIndex((v, i) => i > random.pos && v.path === path);
+        if (at < 0) random = null;
         else random.pos = at;
     }
 
     function renderRandom() {
         const chip = $('random-chip');
         chip.hidden = !random;
-        $('random-from').hidden = !(random && random.on);
         if (!random) return;
         const total = random.base.length;
         const what = random.unseen ? '안 본 것 랜덤' : random.fav ? '즐겨찾기 랜덤' : '랜덤';
@@ -786,8 +796,6 @@
         chip.classList.toggle('is-unseen', !!random.unseen);
         chip.setAttribute('aria-pressed', String(random.on));
         chip.title = random.on ? `${what} 재생 끄기 (같은 폴더 순서로)` : `${what} 재생 다시 켜기`;
-        const cur = random.order[random.pos];
-        $('random-from').textContent = `폴더: ${cur && cur.folder ? cur.folder.replace(/\//g, ' / ') : '전체'}`;
     }
 
     $('random-chip').addEventListener('click', () => {
@@ -905,22 +913,55 @@
         return i > 0 ? currentList.slice(0, i).reverse().find(v => v.playable) : null;
     }
 
-    // 영상 위 양옆의 이전·다음 버튼: 같은 폴더에서 재생할 수 있는 앞·뒤 영상 (없으면 흐리게, 이름은 버튼 아래)
+    // 이전·다음 단추: 같은 폴더(랜덤이면 섞은 순서)에서 재생할 수 있는 앞·뒤 영상 (없으면 흐리게, 마우스를 올리면 이름)
     function updateNavButtons() {
         const nextLabel = random && random.on ? (random.unseen ? '안 본 것 랜덤 다음' : random.fav ? '즐겨찾기 랜덤 다음' : '랜덤 다음') : '다음';
-        [['prev-btn', 'prev-name', prevVideo(), '이전'], ['next-nav-btn', 'next-name', nextVideo(), nextLabel]].forEach(([id, nameId, v, label]) => {
-            const btn = $(id);
-            btn.disabled = !v;
-            btn.dataset.path = v ? v.path : '';
-            btn.title = v ? `${label} 영상: ${v.name}` : `${label} 영상 없음`;
-            $(nameId).textContent = v ? `${label} · ${v.name}` : '';
+        [['prev', prevVideo(), '이전'], ['next', nextVideo(), nextLabel]].forEach(([act, v, label]) => {
+            acts(act).forEach(btn => {
+                btn.disabled = !v;
+                btn.dataset.path = v ? v.path : '';
+                btn.removeAttribute('title');
+                btn.setAttribute('aria-label', v ? `${label} 영상: ${v.name}` : `${label} 영상 없음`);
+            });
+            $(`${act}-name`).textContent = v ? `${label} · ${v.name}` : '';
         });
         renderRandom();
+        if (panel.tab === 'list') renderPanel(true);
     }
 
-    // 위쪽 줄·이전·다음은 누르거나 마우스를 움직이면 떴다가 UI_HIDE_MS 뒤 사라짐 (일시정지 중·버튼 위에 마우스가 있으면 그대로)
+    // ==========================================
+    // 배치: 세운 휴대폰은 영상 위·목록 아래(.is-tall), 눕히거나 전체화면·PC면 영상이 가득
+    // ==========================================
+    const tallMedia = window.matchMedia('(orientation: portrait) and (max-width: 820px)');
+    const isTall = () => $('player').classList.contains('is-tall');
+
+    function layout() {
+        const el = $('player');
+        if (el.hidden) return;
+        const tall = tallMedia.matches && !fullscreenEl();
+        const changed = tall !== isTall();
+        el.classList.toggle('is-tall', tall);
+        // 세로 영상은 화면의 60%까지 크게, 가로 영상은 16:9보다 낮아지지 않게(단추 자리)
+        const w = window.innerWidth, natural = video.videoWidth ? w * video.videoHeight / video.videoWidth : 0;
+        el.style.setProperty('--stage-h', `${Math.round(Math.max(w * 9 / 16, Math.min(natural, window.innerHeight * 0.6)))}px`);
+        placeSubs();
+        if (changed) { closeSheet(); renderPanel(true); }
+    }
+    window.addEventListener('resize', layout);
+    new ResizeObserver(() => placeSubs()).observe($('stage'));
+
+    const subs = kit.createSubs(video, $('subs'));
+    // 조작 줄이 떠 있으면 자막이 그 위로 비켜남
+    function placeSubs() {
+        const on = $('player').classList.contains('ui-on');
+        const bar = isTall() ? 16 : on ? $('p-bottom').offsetHeight - 30 : 0;
+        subs.place({ top: on ? $('player').querySelector('.player-top').offsetHeight - 18 : 0, bottom: bar });
+    }
+
+    // 위쪽 줄·가운데 단추·아래 조작 줄은 누르거나 마우스를 움직이면 떴다가 UI_HIDE_MS 뒤 사라짐 (일시정지 중·줄 위에 마우스가 있으면 그대로)
     function showUi() {
         $('player').classList.add('ui-on');
+        placeSubs();
         clearTimeout(player.uiTimer);
         player.uiTimer = setTimeout(hideUi, UI_HIDE_MS);
     }
@@ -929,29 +970,97 @@
         if ($('player').hidden) return;
         if (force !== true) {
             if (video.paused) return;
-            if ($('player').querySelector('.player-top:hover, .p-side:hover, .p-bottom:hover') || !$('seek-menu').hidden || !$('more-menu').hidden || bar.dragging) {
-                player.uiTimer = setTimeout(hideUi, UI_HIDE_MS); return;
-            }
+            const over = player.pointer === 'mouse' && $('player').querySelector('.player-top button:hover, .p-bottom > :hover');
+            if (over || sheet.kind || bar.dragging) { player.uiTimer = setTimeout(hideUi, UI_HIDE_MS); return; }
         }
         clearTimeout(player.uiTimer);
         $('player').classList.remove('ui-on');
+        placeSubs();
     }
-    $('player').addEventListener('pointermove', e => { if (e.pointerType === 'mouse') showUi(); });
-    // 영상을 누르면: 마우스는 재생·일시정지, 휴대폰은 조작 줄 보이기·숨기기
-    $('player').addEventListener('pointerdown', e => {
-        if (e.pointerType !== 'mouse' && e.target === video && $('player').classList.contains('ui-on')) { player.tapHide = true; return; }
-        player.tapHide = false;
-        showUi();
-    });
+    $('player').addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { player.pointer = 'mouse'; showUi(); } });
+    // 창(자막·속도·더 보기) 밖을 누르면 창만 닫고, 그 누르기로는 다른 일을 하지 않음
+    document.addEventListener('pointerdown', e => {
+        player.pointer = e.pointerType === 'mouse' ? 'mouse' : 'touch';
+        player.ignoreTap = false;
+        if (!sheet.kind || e.target.closest('.sheet, [data-act="subs"], [data-act="rate"], [data-act="more"]')) return;
+        closeSheet();
+        player.ignoreTap = e.target === video;
+    }, true);
     video.addEventListener('click', e => {
-        if (player.tapHide) { hideUi(true); return; }
-        if (e.pointerType === 'mouse' || !e.pointerType) togglePlay();
+        if (e.pointerType && e.pointerType !== 'mouse') return;     // 손가락은 아래 손동작에서
+        if (player.ignoreTap) { player.ignoreTap = false; return; }
+        togglePlay();
     });
+    video.addEventListener('dblclick', () => { if (player.pointer === 'mouse') toggleFullscreen(); });
     video.addEventListener('play', showUi);
     video.addEventListener('pause', showUi);
 
-    // 전체화면은 재생 화면 전체를 키움 (영상만 키우면 그 위에 이전·다음 버튼을 못 올림)
-    // 아이폰은 요소 전체화면이 없어 아이폰 재생기로 엶 (그때는 이전·다음 버튼 없음)
+    // 손동작 (videos-kit.js): 한 번 = 조작 줄, 양옆 두 번 = 건너뛰기, 가운데 두 번 = 전체화면, 꾹 = 누르는 동안 2배속
+    const gestures = kit.createGestures($('stage'), {
+        accepts: target => !player.ignoreTap && (target === video || target === $('stage')),
+        single() { if ($('player').classList.contains('ui-on')) hideUi(true); else showUi(); },
+        center: () => toggleFullscreen(),
+        skip(dir, count) {
+            if (video.readyState < 1) return;
+            video.currentTime = Math.max(0, Math.min(seekEnd(), video.currentTime + dir * seekStep));
+            const el = $('tap-side');
+            el.classList.toggle('is-left', dir < 0);
+            el.classList.add('show');
+            $('tap-text').textContent = `${dir > 0 ? '+' : '−'}${seekStep * count}초`;
+            clearTimeout(player.tapTimer);
+            player.tapTimer = setTimeout(() => el.classList.remove('show'), 650);
+        },
+        hold(on) {
+            if (on && (video.paused || video.readyState < 3)) return false;
+            const fast = rate >= 2 ? 3 : 2;
+            video.playbackRate = on ? fast : rate;
+            $('hold-pill').textContent = `${fast}배속으로 넘기는 중 ▶▶`;
+            $('hold-pill').classList.toggle('show', on);
+            if (on) hideUi(true);
+            return true;
+        },
+    });
+
+    // 받는 중·끊김 (videos-kit.js): 끊기면 서버에 다시 닿을 때까지 물어보다가 보던 자리부터 다시 받음
+    const waiting = kit.createWaiting(video, $('wait'), $('wait-text'), {
+        active: () => !!player.path && video.hasAttribute('src') && $('player-msg').hidden,
+        async probe() {
+            const path = player.path;
+            try {
+                const st = await Promise.race([api(`/api/videos/status?p=${enc(path)}`), new Promise((_, no) => setTimeout(() => no(new Error('늦음')), 6000))]);
+                if (st || player.path !== path) return true;
+                waiting.stop();
+                showMessage('이 영상을 찾을 수 없습니다.<br><small>지워졌거나 다른 폴더로 옮겨졌어요.</small>');
+            } catch (e) {
+                if (e instanceof LoginNeeded) showLogin();
+            }
+            return false;
+        },
+        reload() {
+            if (!player.path) return;
+            // 아직 열리기 전이었으면 이어 볼 자리로
+            player.reconnect = player.reconnect || { at: video.currentTime || player.lastTime || player.resumeAt };
+            const paused = video.paused;
+            video.src = fileUrl(player.path);
+            video.load();
+            applyRate();
+            if (!paused) video.play().catch(() => {});
+        },
+        giveUp() {
+            waiting.stop();
+            showMessage('영상을 다시 잇지 못했습니다.<div class="conv-actions"><button type="button" data-retry>다시 해 보기</button></div>');
+        },
+    });
+    $('player-msg').addEventListener('click', e => {
+        if (!e.target.closest('[data-retry]') || !player.path) return;
+        $('player-msg').hidden = true;
+        player.resumeAt = player.reconnect ? player.reconnect.at : video.currentTime || player.lastTime;
+        player.reconnect = null;
+        startPlayback(player.path);
+    });
+
+    // 전체화면은 재생 화면 전체를 키움 (영상만 키우면 그 위에 단추·자막을 못 올림)
+    // 아이폰은 요소 전체화면이 없어 아이폰 재생기로 엶 (그동안 자막은 기본 자막으로)
     const fullscreenEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
     function toggleFullscreen() {
         const el = $('player');
@@ -973,17 +1082,51 @@
     function onFullscreenChange() {
         const on = fullscreenEl() === $('player');
         $('player').classList.toggle('is-fs', on);
-        $('fs-btn').setAttribute('aria-label', on ? '전체화면 끝내기' : '전체화면');
-        $('fs-btn').title = on ? '전체화면 끝내기' : '전체화면';
+        acts('full').forEach(b => {
+            b.setAttribute('aria-label', on ? '전체화면 끝내기' : '전체화면');
+            if (b.title) b.title = on ? '전체화면 끝내기 (F)' : '전체화면 (F)';
+        });
+        layout();
     }
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', onFullscreenChange);
-    $('fs-btn').addEventListener('click', toggleFullscreen);
-    video.addEventListener('dblclick', e => { if (e.target === video) toggleFullscreen(); });
+    video.addEventListener('webkitbeginfullscreen', () => subs.native(true));
+    video.addEventListener('webkitendfullscreen', () => subs.native(false));
+
+    // 작은 창: 다른 창을 보는 동안에도 영상이 떠 있음 (자막은 함께 나오지 않음)
+    const applePip = !!video.webkitSupportsPresentationMode && video.webkitSupportsPresentationMode('picture-in-picture');
+    $('player').classList.toggle('no-pip', !document.pictureInPictureEnabled && !applePip);
+    async function togglePip() {
+        if ($('player').classList.contains('no-pip')) return;
+        try {
+            if (document.pictureInPictureElement) await document.exitPictureInPicture();
+            else if (video.requestPictureInPicture) await video.requestPictureInPicture();
+            else video.webkitSetPresentationMode(video.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
+        } catch (e) { flashOsd('작은 창을 열지 못했어요'); }
+    }
 
     // ==========================================
-    // 아래 조작 줄: 재생·시간·두꺼운 재생바·소리·⋮(속도·자막)·전체화면 (브라우저 기본 조작 막대 대신)
+    // 단추: 같은 일을 하는 단추가 여러 곳(가운데·조작 줄·아래 판)에 있어 data-act로 한곳에서
     // ==========================================
+    const ACTS = {
+        play: () => togglePlay(), back: () => seekBy(-1), fwd: () => seekBy(1),
+        prev: btn => goTo(btn.dataset.path), next: btn => goToNext(btn.dataset.path),
+        fav: () => toggleFavorite(), mark: () => addMark(), loop: () => pressLoop(), pip: () => togglePip(), full: () => toggleFullscreen(),
+        panel: () => setPanel(!$('player').classList.contains('panel-open')),
+        subs: () => openSheet('subs'), rate: () => openSheet('rate'), more: () => openSheet('more'),
+    };
+    $('player').addEventListener('click', e => {
+        const btn = e.target.closest('[data-act]');
+        if (!btn || btn.disabled) return;
+        ACTS[btn.dataset.act](btn);
+        showUi();
+    });
+    // 마우스·손가락으로 누른 단추(목록·장면·탭도)에 초점이 남으면 다음 Space가 그 단추를 또 누름 → 뺌 (키보드로 누른 것은 그대로)
+    $('player').addEventListener('click', e => {
+        const btn = e.detail && e.target.closest('button');
+        if (btn) btn.blur();
+    });
+
     function togglePlay() {
         if (!player.path || video.readyState < 1 && !video.src) return;
         if (video.paused || video.ended) video.play().catch(() => {}); else video.pause();
@@ -991,17 +1134,25 @@
     function renderPlayState() {
         const playing = !video.paused && !video.ended;
         $('player').classList.toggle('is-playing-now', playing);
-        $('play-btn').setAttribute('aria-label', playing ? '일시정지' : '재생');
-        $('play-btn').title = playing ? '일시정지 (Space)' : '재생 (Space)';
+        acts('play').forEach(b => {
+            b.setAttribute('aria-label', playing ? '일시정지' : '재생');
+            b.title = playing ? '일시정지 (Space)' : '재생 (Space)';
+        });
     }
     ['play', 'pause', 'ended', 'emptied'].forEach(ev => video.addEventListener(ev, renderPlayState));
-    $('play-btn').addEventListener('click', togglePlay);
 
-    // 재생바: 막대 8px, 위아래 28px 어디를 눌러도 됨. 끄는 동안은 그림만 옮기고 놓을 때 건너뜀(끌면서 영상을 계속 찾으면 NAS가 바빠짐)
-    const bar = { dragging: false, ratio: 0 };
+    // ==========================================
+    // 재생바: 막대 8px, 위아래 28px 어디를 눌러도 됨. 끄는 동안은 그림만 옮기고 놓을 때 건너뜀(끌면서 영상을 계속 찾으면 NAS가 바빠짐).
+    // 끌거나 마우스를 올리면 그 자리의 장면. 손가락을 막대에서 위아래로 멀리 떼면 천천히 움직임 (긴 영상에서 자리 맞추기)
+    // ==========================================
+    const bar = { dragging: false, ratio: 0, x: 0, y: 0, fine: false };
+    const SLOW_STEPS = [[110, 1 / 12], [50, 1 / 4]];
+    const DRAG_HINT_KEY = 'videos_drag_hint';
     const barEnd = () => (isFinite(video.duration) && video.duration > 0) ? video.duration : seekEnd();
+    const barTrack = $('seekbar').querySelector('.sb-track');
+    const timeTexts = all('.js-time');
     function barRatio(e) {
-        const r = $('seekbar').querySelector('.sb-track').getBoundingClientRect();
+        const r = barTrack.getBoundingClientRect();
         return r.width ? Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) : 0;
     }
     function drawBar(doneRatio) {
@@ -1016,19 +1167,25 @@
         }
         $('sb-buf').style.width = pct(end ? buffered / end : 0);
         const shown = doneRatio != null ? doneRatio * end : video.currentTime;
-        $('p-time').textContent = `${fmtTime(shown)} / ${isFinite(video.duration) && video.duration ? fmtTime(video.duration) : '--:--'}`;
+        const text = `${fmtTime(shown)} / ${isFinite(video.duration) && video.duration ? fmtTime(video.duration) : '--:--'}`;
+        timeTexts.forEach(el => { if (el.textContent !== text) el.textContent = text; });
         $('seekbar').setAttribute('aria-valuemax', String(Math.round(end || 0)));
         $('seekbar').setAttribute('aria-valuenow', String(Math.round(shown || 0)));
     }
     function showTip(ratio) {
         const end = barEnd();
-        const tip = $('sb-tip');
-        tip.textContent = end ? fmtTime(ratio * end) : '';
-        // 막대 양 끝에서는 글자가 화면 밖으로 나가지 않게
-        const track = $('seekbar').querySelector('.sb-track');
-        const w = track.offsetWidth, half = tip.offsetWidth / 2;
-        const x = Math.min(Math.max(ratio * w, half - 6), w - half + 6);
-        tip.style.left = `${x + track.offsetLeft}px`;
+        const tip = $('sb-tip'), pic = $('sb-scene');
+        $('sb-time').textContent = end ? fmtTime(ratio * end) : '';
+        pic.hidden = !(end && scenes.ready);
+        if (!pic.hidden) {
+            scenes.paint(pic, scenes.at(ratio * end));
+            pic.classList.toggle('is-tall-pic', scenes.data.h > scenes.data.w);
+        }
+        // 막대 양 끝에서는 그림이 화면 밖으로 나가지 않게
+        const seek = $('seekbar').getBoundingClientRect(), stage = $('stage').getBoundingClientRect(), track = barTrack.getBoundingClientRect();
+        const edge = tip.offsetWidth / 2 + 6;
+        const x = kit.clamp(track.left + ratio * track.width, stage.left + edge, Math.max(stage.left + edge, stage.right - edge));
+        tip.style.left = `${x - seek.left}px`;
         $('sb-hover').style.left = `${(ratio * 100).toFixed(2)}%`;
     }
     function commitSeek(ratio) {
@@ -1042,19 +1199,29 @@
     $('seekbar').addEventListener('pointerdown', e => {
         if (e.button !== 0 || !player.path || !barEnd()) return;
         e.preventDefault();
-        bar.dragging = true;
+        Object.assign(bar, { dragging: true, ratio: barRatio(e), x: e.clientX, y: e.clientY, fine: false });
         $('seekbar').setPointerCapture(e.pointerId);
         $('seekbar').classList.add('is-drag');
-        bar.ratio = barRatio(e);
+        // 처음 몇 번만 알려 줌
+        const seen = Number(storageGet(DRAG_HINT_KEY, '0'));
+        const hint = e.pointerType !== 'mouse' && seen < 3 && barEnd() > 600;
+        if (hint) storageSet(DRAG_HINT_KEY, String(seen + 1));
+        $('sb-slow').textContent = hint ? `손가락을 ${isTall() ? '아래로 내리면' : '위로 올리면'} 천천히 움직여요` : '';
         drawBar(bar.ratio);
         showTip(bar.ratio);
     });
     $('seekbar').addEventListener('pointermove', e => {
         if (bar.dragging) {
-            bar.ratio = barRatio(e);
+            const slow = e.pointerType === 'mouse' ? null : SLOW_STEPS.find(([px]) => Math.abs(e.clientY - bar.y) >= px);
+            if (slow) bar.fine = true;
+            // 한 번 천천히 옮겼으면 그 자리에서 이어서 (손가락 자리로 튀지 않게)
+            bar.ratio = bar.fine ? kit.clamp(bar.ratio + (e.clientX - bar.x) / (barTrack.offsetWidth || 1) * (slow ? slow[1] : 1), 0, 1) : barRatio(e);
+            bar.x = e.clientX;
+            if (bar.fine) $('sb-slow').textContent = slow ? `천천히 ×1/${Math.round(1 / slow[1])}` : '';
             drawBar(bar.ratio);
             showTip(bar.ratio);
         } else if (e.pointerType === 'mouse' && barEnd()) {
+            $('sb-slow').textContent = '';
             $('seekbar').classList.add('is-hover');
             showTip(barRatio(e));
         }
@@ -1072,9 +1239,9 @@
     $('seekbar').addEventListener('pointerup', e => endDrag(e, true));
     $('seekbar').addEventListener('pointercancel', e => endDrag(e, false));
     ['timeupdate', 'durationchange', 'progress', 'loadedmetadata', 'seeking', 'emptied'].forEach(ev =>
-        video.addEventListener(ev, () => { if (!bar.dragging) drawBar(); }));
+        video.addEventListener(ev, () => { if (!bar.dragging && !player.reconnect) drawBar(); }));
 
-    // 소리: 단추는 음소거, 마우스를 올리면 옆에 크기 막대 (휴대폰은 기기 소리 단추로)
+    // 소리: 단추는 음소거, 옆에 크기 막대 (휴대폰은 기기 소리 단추로)
     function renderVolume() {
         const muted = video.muted || video.volume === 0;
         $('mute-btn').classList.toggle('is-muted', muted);
@@ -1089,41 +1256,285 @@
     });
     $('vol').addEventListener('input', () => { video.volume = Number($('vol').value); video.muted = video.volume === 0; });
 
-    // ⋮: 재생 속도(이번에 보는 동안 다음 영상에도), 자막 보기
+    // 재생 속도 (이번에 보는 동안 다음 영상에도)
     let rate = 1;
-    function renderRates() {
-        $('rate-options').innerHTML = RATES.map(r =>
-            `<button type="button" role="menuitemradio" data-rate="${r}" aria-checked="${r === rate}">${r === 1 ? '보통' : `${r}배`}</button>`).join('');
-    }
-    renderRates();
+    const rateText = r => `${Number.isInteger(r) ? r.toFixed(1) : r}×`;
     function applyRate() { video.defaultPlaybackRate = rate; video.playbackRate = rate; }
-    function setMoreMenu(open) {
-        $('more-menu').hidden = !open;
-        $('more-btn').setAttribute('aria-expanded', String(open));
-        if (open) {
-            const track = video.textTracks[0];
-            $('subs-row').hidden = !track;
-            if (track) $('subs-toggle').setAttribute('aria-checked', String(track.mode === 'showing'));
-        } else showUi();
-    }
-    $('more-btn').addEventListener('click', () => setMoreMenu($('more-menu').hidden));
-    $('rate-options').addEventListener('click', e => {
-        const b = e.target.closest('button[data-rate]');
-        if (!b) return;
-        rate = Number(b.dataset.rate);
+    function setRate(r) {
+        rate = r;
         applyRate();
-        renderRates();
-        setMoreMenu(false);
+        all('.js-rate').forEach(el => { el.textContent = rateText(rate); });
         flashOsd(rate === 1 ? '보통 속도' : `${rate}배 속도`);
+    }
+
+    // ==========================================
+    // 구간 되풀이: 한 번 누르면 시작, 또 누르면 끝(되풀이 시작), 한 번 더 누르면 그만
+    // ==========================================
+    const loop = { a: null, b: null, last: 0 };
+    const LOOP_MIN_SEC = 1;
+    function setLoop(a, b) {
+        loop.a = a; loop.b = b;
+        const el = $('sb-loop'), end = barEnd();
+        el.hidden = a === null || !end;
+        el.classList.toggle('is-open', b === null);
+        if (!el.hidden) {
+            el.style.left = `${a / end * 100}%`;
+            el.style.width = `${((b === null ? Math.min(end, a + end * 0.04) : b) - a) / end * 100}%`;
+        }
+        all('.js-loop').forEach(btn => btn.setAttribute('aria-pressed', String(a !== null)));
+    }
+    function pressLoop() {
+        if (video.readyState < 1) return;
+        const t = video.currentTime;
+        if (loop.a === null) { setLoop(t, null); flashOsd('여기부터 되풀이해요. 끝낼 곳에서 한 번 더 누르세요', 2600); return; }
+        if (loop.b !== null) { setLoop(null, null); flashOsd('되풀이를 껐어요'); return; }
+        if (t - loop.a < LOOP_MIN_SEC) { setLoop(null, null); flashOsd('되풀이를 껐어요'); return; }
+        setLoop(loop.a, t);
+        video.currentTime = loop.a;
+        flashOsd(`${fmtTime(loop.a)}부터 ${fmtTime(loop.b)}까지 되풀이해요`, 2200);
+    }
+    // 구간 끝을 지나는 순간 처음으로 (구간 밖으로 직접 건너뛴 것은 막지 않음)
+    video.addEventListener('timeupdate', () => {
+        const t = video.currentTime;
+        if (loop.b !== null && !video.seeking && t >= loop.b && loop.last < loop.b && t - loop.last < 3) { video.currentTime = loop.a; loop.last = loop.a; return; }
+        loop.last = t;
     });
-    $('subs-toggle').addEventListener('click', () => {
-        const track = video.textTracks[0];
-        if (!track) return;
-        track.mode = track.mode === 'showing' ? 'hidden' : 'showing';
-        player.subsOff = track.mode !== 'showing';
-        setMoreMenu(false);
+
+    // ==========================================
+    // 아래(오른쪽) 판: 이어지는 영상·장면·책갈피
+    // ==========================================
+    const PANEL_KEY = 'videos_panel';
+    // 목록이 길면 지금 영상 둘레만
+    const LIST_BEFORE = 40, LIST_AFTER = 120, RANDOM_AFTER = 30;
+    const panel = { tab: 'list' };
+    const marks = { list: [] };
+    const panelVisible = () => isTall() || $('player').classList.contains('panel-open');
+
+    function setPanel(open, tab) {
+        $('player').classList.toggle('panel-open', open);
+        acts('panel').forEach(b => { if (b.classList.contains('js-panel')) b.setAttribute('aria-expanded', String(open)); });
+        if (window.matchMedia('(hover: hover)').matches) storageSet(PANEL_KEY, open ? '1' : '');
+        if (tab) panel.tab = tab;
+        $('seekbar').classList.remove('is-hover');
+        placeSubs();
+        renderPanel(true);
+    }
+    if (window.matchMedia('(hover: hover)').matches && storageGet(PANEL_KEY, '') === '1') $('player').classList.add('panel-open');
+
+    all('.pp-tabs [data-tab]').forEach(btn => btn.addEventListener('click', () => { panel.tab = btn.dataset.tab; closeSheet(); renderPanel(true); }));
+
+    // goHere: 지금 영상·장면이 보이게 굴림
+    function renderPanel(goHere) {
+        all('.pp-tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === panel.tab)));
+        all('.js-panel').forEach(b => b.setAttribute('aria-expanded', String($('player').classList.contains('panel-open'))));
+        if (!player.path || !panelVisible()) return;
+        const body = $('pp-body');
+        const keep = body.scrollTop;
+        body.innerHTML = panel.tab === 'list' ? listHtml() : panel.tab === 'scenes' ? scenesHtml() : marksHtml();
+        if (panel.tab === 'scenes' && scenes.ready) body.querySelectorAll('.pp-scene').forEach((el, i) => scenes.paint(el, i));
+        body.scrollTop = keep;
+        if (goHere) {
+            const here = body.querySelector('.is-on');
+            body.scrollTop = here ? Math.max(0, here.offsetTop - body.clientHeight / 3) : 0;
+        }
+    }
+
+    function listState(v, next) {
+        if (v.path === player.path) return '지금 재생 중';
+        if (next && v.path === next.path) return '다음에 저절로 이어져요';
+        const conv = 'convert' in v ? convertLabel(v) : '';
+        if (conv) return conv;
+        const p = v.progress;
+        if (p && p.duration) return p.duration - p.position <= RESUME_END_MARGIN ? '다 봤어요' : `${fmtTime(p.position)}까지 봤어요`;
+        return v.views || v.seen ? '본 영상이에요' : '안 봤어요';
+    }
+    function listHtml() {
+        const next = nextVideo();
+        let list;
+        if (random && random.on) list = random.order.slice(Math.max(0, random.pos - 1), random.pos + 1 + RANDOM_AFTER);
+        else {
+            const at = Math.max(0, currentList.findIndex(v => v.path === player.path));
+            list = currentList.slice(Math.max(0, at - LIST_BEFORE), at + LIST_AFTER);
+        }
+        if (!list.length) return '<p class="pp-empty">이어지는 영상이 없어요.</p>';
+        return list.map(v => {
+            const on = v.path === player.path, ratio = progressRatio(v.progress);
+            return `<button type="button" class="pp-row${on ? ' is-on' : ''}" data-path="${esc(v.path)}"${on ? ' aria-current="true"' : ''}>
+                <span class="pp-thumb"><img src="${thumbUrl(v.path)}" alt="" loading="lazy" decoding="async">${v.duration ? `<i>${fmtTime(v.duration)}</i>` : ''}${ratio ? `<u style="width:${(ratio * 100).toFixed(1)}%"></u>` : ''}</span>
+                <span class="pp-info"><b>${esc(v.name)}</b><small>${esc(listState(v, next))}${random && random.on ? ` · ${esc(v.folder || '전체')}` : ''}</small></span></button>`;
+        }).join('');
+    }
+
+    // 장면: 서버가 만들어 둔 그림을 칸마다. 누르면 그 장면부터
+    const scenes = kit.createScenes(api, () => { if (panel.tab === 'scenes') renderPanel(scenes.ready); });
+    const sceneNow = () => scenes.ready ? kit.clamp(Math.floor(video.currentTime / scenes.data.step + 0.02), 0, scenes.data.count - 1) : -1;
+    const every = sec => sec >= 60 ? `${Math.floor(sec / 60)}분${Math.round(sec % 60) ? ` ${Math.round(sec % 60)}초` : ''}마다` : `${Math.max(1, Math.round(sec))}초마다`;
+    function scenesHtml() {
+        const d = scenes.data;
+        if (!d) return '<p class="pp-empty">장면 그림을 찾는 중이에요…</p>';
+        if (d.state === 'failed') return '<p class="pp-empty">이 영상은 장면 그림을 만들지 못했어요.</p>';
+        if (d.state !== 'ready') {
+            scenes.ask();
+            return `<p class="pp-empty">장면 그림을 만드는 중이에요${d.total ? ` (${d.done} / ${d.total})` : ''}.<br>다 되면 여기에 저절로 나와요. 보통 1~3분 걸려요.</p>`;
+        }
+        const flags = new Set(marks.list.map(m => Math.floor(m.position / d.step))), now = sceneNow();
+        return `<div class="pp-note"><span>누르면 그 장면부터 봐요</span><b>${every(d.step)}</b></div><div class="pp-scenes">`
+            + Array.from({ length: d.count }, (_, i) => `<button type="button" class="pp-scene${i === now ? ' is-on' : ''}" data-sec="${scenes.time(i).toFixed(2)}" aria-label="${fmtTime(scenes.time(i))} 장면"><i>${fmtTime(scenes.time(i))}</i>${flags.has(i) ? icon('mark') : ''}</button>`).join('')
+            + '</div>';
+    }
+    video.addEventListener('timeupdate', () => {
+        if (panel.tab !== 'scenes' || !scenes.ready || !panelVisible()) return;
+        const cells = $('pp-body').querySelectorAll('.pp-scene'), now = cells[sceneNow()];
+        if (!now || now.classList.contains('is-on')) return;
+        cells.forEach(c => c.classList.toggle('is-on', c === now));
     });
-    document.addEventListener('pointerdown', e => { if (!$('more-menu').hidden && !e.target.closest('.more-wrap')) setMoreMenu(false); });
+
+    // 책갈피 (서버에 저장 → 폰·PC 같음)
+    function marksHtml() {
+        const add = `<button type="button" class="pp-add" data-act="mark">${icon('plus')}지금 장면에 책갈피 넣기</button>`;
+        if (!marks.list.length) return add + '<p class="pp-empty">다시 보고 싶은 장면에서 책갈피를 넣으면 여기에 모여요.</p>';
+        return add + marks.list.map(m => {
+            const day = /^\d+-(\d+)-(\d+)/.exec(m.created_at);
+            return `<div class="pp-mark"><button type="button" class="pp-row" data-sec="${m.position}">
+                <span class="pp-thumb"><img src="/api/videos/mark-shot?id=${m.id}" alt="" loading="lazy" decoding="async"></span>
+                <span class="pp-info"><b>${fmtTime(m.position)}</b><small>${day ? `${Number(day[1])}월 ${Number(day[2])}일에 넣음` : ''}</small></span></button>
+                <button type="button" class="p-btn" data-unmark="${m.id}" aria-label="${fmtTime(m.position)} 책갈피 빼기" title="책갈피 빼기">${icon('trash')}</button></div>`;
+        }).join('');
+    }
+    function setMarks(list) {
+        marks.list = list;
+        drawMarks();
+        if (panel.tab !== 'list') renderPanel(false);
+    }
+    function drawMarks() {
+        const end = barEnd();
+        $('mark-count').textContent = marks.list.length || '';
+        $('sb-marks').innerHTML = end ? marks.list.map(m => `<i style="left:${(m.position / end * 100).toFixed(2)}%"></i>`).join('') : '';
+    }
+    async function loadMarks(path) {
+        let data = null;
+        try { data = await api(`/api/videos/marks?p=${enc(path)}`); } catch (e) { return; }
+        if (data && player.path === path) setMarks(data.marks);
+    }
+    async function postMark(body, retried) {
+        const { status, data } = await postJson('/api/videos/mark', body).catch(() => ({ status: 0, data: {} }));
+        if (status === 401 && !retried && await renewSession()) return postMark(body, true);
+        if (status === 200 && player.path === body.path) setMarks(data.marks);
+        return { status, data };
+    }
+    async function addMark(position) {
+        const path = player.path;
+        if (!path || video.readyState < 1) return;
+        const { status, data } = await postMark({ action: 'add', path, position: Math.round((position ?? video.currentTime) * 10) / 10 });
+        if (player.path !== path) return;
+        if (status === 200) flashOsd(data.added ? '책갈피를 넣었어요' : '이미 책갈피가 있는 곳이에요');
+        else flashOsd(String(data.message || '저장하지 못했어요').replace(/^❌\s*/, ''));
+    }
+    async function removeMark(id) {
+        const path = player.path, mark = marks.list.find(m => m.id === id);
+        if (!mark) return;
+        const { status } = await postMark({ action: 'remove', path, id });
+        if (player.path !== path) return;
+        if (status === 200) showToast(`${fmtTime(mark.position)} 책갈피를 뺐어요`, '되돌리기', () => { if (player.path === path) addMark(mark.position); });
+        else flashOsd('저장하지 못했어요');
+    }
+
+    $('pp-body').addEventListener('click', e => {
+        const un = e.target.closest('[data-unmark]');
+        if (un) { removeMark(Number(un.dataset.unmark)); return; }
+        const sec = e.target.closest('[data-sec]');
+        if (sec) {
+            if (video.readyState < 1) return;
+            video.currentTime = Number(sec.dataset.sec);
+            video.play().catch(() => {});
+            return;
+        }
+        const row = e.target.closest('.pp-row[data-path]');
+        if (!row || row.dataset.path === player.path) return;
+        // 섞은 순서에서 뒤의 영상을 고른 것은 '다음'으로 넘긴 것과 같음
+        const list = random && random.on ? random.order.slice(random.pos + 1) : [];
+        (list.some(v => v.path === row.dataset.path) ? goToNext : goTo)(row.dataset.path);
+    });
+    $('pp-body').addEventListener('error', e => { if (e.target instanceof HTMLImageElement) e.target.remove(); }, true);
+
+    // ==========================================
+    // 자막·속도·더 보기 창
+    // ==========================================
+    const sheet = { kind: null };
+    const SHEET_TITLES = { subs: '자막', rate: '재생 속도', more: '더 보기', keys: '키보드 단축키' };
+    function openSheet(kind) {
+        if (sheet.kind === kind) { closeSheet(); return; }
+        sheet.kind = kind;
+        renderSheet();
+        $('sheet').hidden = false;
+        $('sheet-body').scrollTop = 0;
+    }
+    function closeSheet() {
+        if (!sheet.kind) return;
+        sheet.kind = null;
+        $('sheet').hidden = true;
+        ['subs', 'rate', 'more'].forEach(k => acts(k).forEach(b => b.setAttribute('aria-expanded', 'false')));
+        showUi();
+    }
+    const seg = (label, attr, value, choices, id, wrap) => `<div class="sh-field">${label ? `<span>${label}</span>` : ''}<div class="seg${wrap ? ' is-wrap' : ''}" role="radiogroup"${id ? ` id="${id}"` : ''}>`
+        + choices.map(([v, text]) => `<button type="button" role="radio" ${attr}="${v}" aria-checked="${String(v) === String(value)}">${text}</button>`).join('') + '</div></div>';
+    function renderSheet() {
+        const kind = sheet.kind;
+        $('sheet-title').textContent = SHEET_TITLES[kind];
+        $('sheet').setAttribute('aria-label', SHEET_TITLES[kind]);
+        $('sheet').dataset.kind = kind;
+        ['subs', 'rate', 'more'].forEach(k => acts(k).forEach(b => b.setAttribute('aria-expanded', String(k === kind))));
+        const body = $('sheet-body');
+        if (kind === 'rate') {
+            body.innerHTML = seg('', 'data-rate', rate, RATES.map(r => [r, r === 1 ? '보통' : `${r}배`]), 'rate-options', true);
+        } else if (kind === 'subs') {
+            const o = subs.opts, s = subs.shift;
+            body.innerHTML = subs.has
+                ? seg('', 'data-sub-on', o.on, [[true, '자막 켜기'], [false, '끄기']])
+                    + seg('글자 크기', 'data-sub-size', o.size, [['s', '작게'], ['m', '보통'], ['l', '크게'], ['xl', '아주 크게']])
+                    + seg('자리', 'data-sub-pos', o.pos, [['low', '아래'], ['mid', '조금 위'], ['top', '맨 위']])
+                    + seg('뒷배경', 'data-sub-bg', o.bg, [['none', '없음'], ['half', '반투명'], ['solid', '진하게']])
+                    + `<div class="sh-field"><span>자막이 말보다 빠르거나 늦을 때 (이 영상만)</span><div class="seg"><button type="button" data-sync="-1">− 빠르게</button>
+                       <button type="button" data-sync="0" id="sync-now" title="누르면 처음대로">${s ? `${Math.abs(s)}초 ${s > 0 ? '늦게' : '빠르게'}` : '그대로'}</button><button type="button" data-sync="1">+ 늦게</button></div></div>`
+                : '<p class="sh-off">이 영상에는 자막이 없어요. 영상과 이름이 같은 .srt 또는 .smi 파일을 같은 폴더에 넣으면 나와요.</p>';
+        } else if (kind === 'more') {
+            const item = (attr, name, text, state) => `<button type="button" class="sh-item" ${attr}>${icon(name)}${text}${state ? `<em>${state}</em>` : ''}</button>`;
+            body.innerHTML = seg('한 번에 건너뛰는 시간', 'data-sec', seekStep, SEEK_STEPS.map(v => [v, `${v}초`]), 'seek-options')
+                + item('data-more="loop"', 'loop', '구간 되풀이', loop.b !== null ? '되풀이 중' : loop.a !== null ? '끝낼 곳을 고르세요' : '')
+                + ($('player').classList.contains('no-pip') ? '' : item('data-more="pip"', 'pip', '작은 창으로 보기'))
+                + item('data-more="stats" id="stats-btn"', 'info', '재생 정보', $('stats').hidden ? '' : '켜짐')
+                + `<a class="sh-item" id="player-download" href="${fileUrl(player.path, true)}" download>${icon('dl')}내려받기</a>`
+                + (window.matchMedia('(hover: hover)').matches ? item('data-more="keys"', 'keys', '키보드 단축키') : '');
+        } else if (kind === 'keys') {
+            body.innerHTML = '<dl class="sh-keys">' + [['Space · K', '재생·일시정지'], ['← →', `${seekStep}초 뒤로·앞으로`], ['Shift + ← →', '이전·다음 영상'], ['↑ ↓', '소리 크기'], ['M', '음소거'],
+                ['F', '전체화면'], ['B', '책갈피 넣기'], ['C', '자막 켜기·끄기'], ['L', '구간 되풀이'], ['P', '작은 창'], ['Esc', '목록으로']]
+                .map(([k, what]) => `<dt>${k}</dt><dd>${what}</dd>`).join('') + '</dl>';
+        }
+    }
+    function toggleSubs() {
+        subs.set('on', !subs.opts.on);
+        flashOsd(subs.opts.on ? '자막을 켰어요' : '자막을 껐어요');
+        if (sheet.kind === 'subs') renderSheet();
+    }
+    $('sheet-close').addEventListener('click', closeSheet);
+    $('sheet-body').addEventListener('click', e => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        const d = b.dataset;
+        if (d.rate) { setRate(Number(d.rate)); closeSheet(); return; }
+        if (d.sec) { setSeekStep(Number(d.sec), true); return; }
+        if (d.more === 'stats') { setStatsOpen($('stats').hidden); closeSheet(); return; }
+        if (d.more === 'keys') { openSheet('keys'); return; }
+        if (d.more) { closeSheet(); ACTS[d.more](); return; }
+        if (d.sync) subs.nudge(Number(d.sync));
+        else if (d.subOn) subs.set('on', d.subOn === 'true');
+        else if (d.subSize) subs.set('size', d.subSize);
+        else if (d.subPos) subs.set('pos', d.subPos);
+        else if (d.subBg) subs.set('bg', d.subBg);
+        else return;
+        placeSubs();
+        renderSheet();
+    });
 
     // 끝까지 넘기거나 영상이 끝나면 바로 다음 영상 (새 영상 위에 '다음 영상 · 이름'). 다음이 없으면 false
     function goNextAuto() {
@@ -1146,15 +1557,15 @@
         }
         goTo(path);
     }
-    $('prev-btn').addEventListener('click', () => goTo($('prev-btn').dataset.path));
-    $('next-nav-btn').addEventListener('click', () => goToNext($('next-nav-btn').dataset.path));
 
     function renderFavButton() {
         const on = !!player.path && favs.has(player.path);
         const label = on ? '즐겨찾기에서 빼기' : '즐겨찾기에 넣기';
-        $('fav-btn').setAttribute('aria-pressed', String(on));
-        $('fav-btn').setAttribute('aria-label', label);
-        $('fav-btn').title = label;
+        acts('fav').forEach(b => {
+            b.setAttribute('aria-pressed', String(on));
+            b.setAttribute('aria-label', label);
+            b.title = label;
+        });
     }
 
     // 가운데에 잠깐 뜨는 글자 (건너뛰기 '+10초'와 같은 자리)
@@ -1169,9 +1580,11 @@
     // 조회수 (제목 옆)
     function renderViews(n) {
         $('player-views').textContent = n ? `조회 ${n.toLocaleString()}회` : '';
+        $('pp-views').textContent = n ? ` · 조회 ${n.toLocaleString()}회` : '';
     }
     // VIEW_AFTER_SEC만큼 실제로 재생하면(건너뛴 시간은 빼고) 1회
     video.addEventListener('timeupdate', () => {
+        if (player.reconnect) return;
         const t = video.currentTime, d = t - player.lastTime;
         player.lastTime = t;
         if (!player.path || player.viewSent || video.paused || video.seeking || !(d > 0 && d < 1.5)) return;
@@ -1187,13 +1600,13 @@
         }).catch(() => { if (player.path === path) player.viewSent = false; });
     });
 
-    $('fav-btn').addEventListener('click', async () => {
+    async function toggleFavorite() {
         const path = player.path;
         if (!path) return;
         const on = !favs.has(path);
         const ok = await setFavorite(path, on);
         if (player.path === path) flashOsd(ok ? (on ? '즐겨찾기에 넣었어요' : '즐겨찾기에서 뺐어요') : '저장하지 못했어요');
-    });
+    }
 
     function showMessage(html) {
         $('player-msg').innerHTML = html;
@@ -1219,35 +1632,39 @@
         // 전에 본 영상이면 처음으로 되감은 위치도 저장 (안 본 영상은 SAVE_MIN초 넘게 봐야 저장)
         player.saved = !!(info && info.progress);
         const name = info ? info.name : path.split('/').pop();
-        $('player-title').textContent = name;
+        $('player-title').textContent = $('pp-title').textContent = name;
+        $('player-folder').textContent = $('pp-folder').textContent = folderText(path);
         renderViews(info ? info.views : 0);
         player.played = 0;
         player.lastTime = 0;
         player.viewSent = false;
         renderFavButton();
-        setMoreMenu(false);
+        closeSheet();
+        waiting.stop();
+        gestures.reset();
+        player.reconnect = null;
+        player.opened = null;
+        player.decodeTries = 0;
+        setLoop(null, null);
         // 끝나서 저절로 넘어온 영상이면 잠깐 알림
         if (player.autoFrom === path) setTimeout(() => { if (player.path === path) flashOsd(`다음 영상 · ${name}`, 2000); }, 300);
         player.autoFrom = null;
         document.title = `${name} · 동영상`;
-        $('player-download').href = fileUrl(path, true);
-        $('player-download').setAttribute('download', '');
         $('player-msg').hidden = true;
         $('resume').hidden = true;
-        updateNavButtons();
         $('player').hidden = false;
+        layout();
+        marks.list = [];
+        drawMarks();
+        updateNavButtons();
         showUi();
         document.body.classList.add('is-playing');
-        video.innerHTML = '';
-        if (info && info.subtitle) {
-            const track = document.createElement('track');
-            track.kind = 'subtitles';
-            track.label = '한국어';
-            track.srclang = 'ko';
-            track.src = `/api/videos/subs?p=${enc(path)}`;
-            track.default = !player.subsOff;
-            video.appendChild(track);
-        }
+        subs.load(info && info.subtitle ? `/api/videos/subs?p=${enc(path)}` : null, path);
+        all('.js-subs').forEach(b => b.classList.toggle('is-none', !subs.has));
+        scenes.open(path);
+        renderPanel(true);
+        loadMarks(path);
+        bindMediaKeys(true);
         const saved = info && info.progress;
         player.resumeAt = saved && saved.position > RESUME_MIN && saved.duration - saved.position > RESUME_END_MARGIN ? saved.position : 0;
         clearTimeout(player.convTimer);
@@ -1308,6 +1725,7 @@
         }
         showMessage(html);
         $('player-msg').classList.add('is-convert');
+        waiting.stop();
         clearTimeout(player.convTimer);
         // 대기·진행 중이면 계속 물어보다가 다 되면 바로 재생
         if (job && ['queued', 'running'].includes(job.state)) {
@@ -1346,6 +1764,7 @@
         video.load();
         applyRate();
         drawBar();
+        waiting.start();
         // 처음 여는 영상 중 일부는 서버가 표시 순서를 고쳐 보내느라(video_fix.py) 길면 수십 초 걸림
         clearTimeout(player.prepTimer);
         player.prepTimer = setTimeout(() => {
@@ -1367,15 +1786,23 @@
     video.addEventListener('loadedmetadata', () => {
         clearTimeout(player.prepTimer);
         if (player.prepShown) { $('player-msg').hidden = true; player.prepShown = false; }
+        player.opened = player.path;
+        layout();
+        drawMarks();
+        // 끊겼다가 다시 이어짐: 보던 자리로 (이어 보기 안내 없이)
+        if (player.reconnect) {
+            video.currentTime = player.reconnect.at;
+            player.reconnect = null;
+            player.resumeAt = 0;
+            return;
+        }
         if (video.videoWidth === 0 && player.path) {
             showMessage(`이 영상은 화면 형식(MPEG-4 Part 2·HEVC 등)을 브라우저가 풀지 못해 화면이 나오지 않습니다.<br>`
                 + `소리만 들리면 이 경우입니다. 내려받아 다른 재생기로 보세요.<br><a href="${fileUrl(player.path, true)}" download>내려받기</a>`);
         }
         if (player.resumeAt && player.resumeAt < video.duration) {
             video.currentTime = player.resumeAt;
-            $('resume-text').textContent = `${fmtTime(player.resumeAt)}부터 이어서 재생`;
-            $('resume').hidden = false;
-            setTimeout(() => { $('resume').hidden = true; }, 6000);
+            showToast(`${fmtTime(player.resumeAt)}부터 이어서 재생`, '처음부터', () => { video.currentTime = 0; video.play().catch(() => {}); });
         }
         player.resumeAt = 0;
     });
@@ -1386,39 +1813,80 @@
         player.nextPrepared = true;
         const next = nextVideo();
         if (next) setTimeout(() => { if (player.path) api(`/api/videos/prepare?p=${enc(next.path)}`).catch(() => {}); }, NEXT_PREPARE_DELAY_MS);
+        // 장면 그림이 아직 없으면 만들어 달라고 함 (재생이 자리 잡은 뒤에)
+        const path = player.path;
+        setTimeout(() => { if (player.path === path) scenes.ask(); }, SCENES_DELAY_MS);
     });
     video.addEventListener('ended', () => {
         saveProgress();
+        if (loop.b !== null) { video.currentTime = loop.a; video.play().catch(() => {}); return; }
         goNextAuto();
     });
-    video.addEventListener('error', () => {
-        if (!player.path) return;
-        showMessage(`이 브라우저에서 재생할 수 없는 영상입니다.<br>MKV는 크롬·엣지(안드로이드 포함)에서 재생됩니다.<br><a href="${fileUrl(player.path, true)}" download>내려받기</a>`);
+    video.addEventListener('error', async () => {
+        if (!player.path || !video.error) return;
+        const path = player.path, code = video.error.code;
+        // 보던 중에 난 오류는 연결이 끊긴 것 → 다시 이음 (푸는 데서 난 오류(3)는 두 번까지만 다시 해 봄)
+        if (player.opened === path && (code !== 3 || player.decodeTries++ < 2)) { waiting.lost(); return; }
+        // 처음부터 못 열면 서버에 닿지 않는 것인지, 파일은 오는데 못 푸는 것인지
+        if (code !== 3 && !await fileReachable(path)) {
+            if (player.path !== path) return;
+            if (player.prepShown) { $('player-msg').hidden = true; player.prepShown = false; }
+            waiting.lost();
+            return;
+        }
+        if (player.path !== path) return;
+        waiting.stop();
+        showMessage(`이 브라우저에서 재생할 수 없는 영상입니다.<br>MKV는 크롬·엣지(안드로이드 포함)에서 재생됩니다.<br><a href="${fileUrl(path, true)}" download>내려받기</a>`);
     });
-    $('resume-start').addEventListener('click', () => { video.currentTime = 0; $('resume').hidden = true; video.play().catch(() => {}); });
+    async function fileReachable(path) {
+        try { return (await fetch(fileUrl(path), { headers: { Range: 'bytes=0-0' }, credentials: 'same-origin' })).status < 500; } catch (e) { return false; }
+    }
+
+    // 잠깐 떴다 사라지는 안내와 단추 하나 (이어 보기 '처음부터', 책갈피 '되돌리기')
+    let toastTimer = null, toastAction = null;
+    function showToast(text, label, action) {
+        $('resume-text').textContent = text;
+        $('resume-start').textContent = label;
+        toastAction = action;
+        $('resume').hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { $('resume').hidden = true; }, 6000);
+    }
+    $('resume-start').addEventListener('click', () => { $('resume').hidden = true; if (toastAction) toastAction(); });
 
     function closePlayerView() {
         if ($('player').hidden) return;
         saveProgress();
         clearInterval(player.timer);
         video.pause();
+        waiting.stop();
+        gestures.reset();
+        scenes.close();
+        subs.load(null, '');
+        bindMediaKeys(false);
+        if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
         video.removeAttribute('src');
-        video.innerHTML = '';
         video.load();
         player.path = null;
+        player.reconnect = null;
+        closeSheet();
         clearTimeout(player.convTimer);
         $('player-msg').classList.remove('is-convert');
         clearInterval(stats.timer);
         $('player').hidden = true;
         clearTimeout(player.uiTimer);
-        $('seek-menu').hidden = true;
-        $('seek-btn').setAttribute('aria-expanded', 'false');
-        $('more-menu').hidden = true;
-        $('more-btn').setAttribute('aria-expanded', 'false');
         random = null;
         renderRandom();
         if (fullscreenEl()) toggleFullscreen();
         document.body.classList.remove('is-playing');
+    }
+
+    // 이어폰·작은 창·잠금 화면의 단추 (제목은 알리지 않음)
+    function bindMediaKeys(on) {
+        if (!navigator.mediaSession) return;
+        const keys = { play: () => video.play().catch(() => {}), pause: () => video.pause(), seekbackward: () => seekBy(-1), seekforward: () => seekBy(1),
+                       previoustrack: () => { const v = prevVideo(); if (v) goTo(v.path); }, nexttrack: () => { const v = nextVideo(); if (v) goToNext(v.path); } };
+        Object.keys(keys).forEach(k => { try { navigator.mediaSession.setActionHandler(k, on ? keys[k] : null); } catch (e) { /* 모르는 단추 */ } });
     }
 
     function closePlayer() {
@@ -1429,32 +1897,24 @@
     }
     $('player-close').addEventListener('click', closePlayer);
     // ← / →: 어느 영상이든 정한 초씩 (크롬 기본 재생기는 재생바에 초점이 있으면 영상 길이에 비례해 건너뛰어 영상마다 달랐음).
-    // 초는 위쪽 줄 버튼으로 고르고 이 기기에 저장. 재생기 안쪽보다 먼저 받으려고 capture 단계에서 처리
+    // 초는 '더 보기'에서 고르고 이 기기에 저장. 재생기 안쪽보다 먼저 받으려고 capture 단계에서 처리
     const SEEK_STEPS = [5, 10, 15, 30, 60];
     const SEEK_KEY = 'videos_seek_step';
     let seekStep = 10;
     function setSeekStep(sec, save) {
         seekStep = SEEK_STEPS.includes(sec) ? sec : 10;
         if (save) storageSet(SEEK_KEY, String(seekStep));
-        $('seek-text').textContent = `${seekStep}초`;
-        $('seek-options').innerHTML = SEEK_STEPS.map(s =>
-            `<button type="button" role="menuitemradio" data-sec="${s}" aria-checked="${s === seekStep}">${s}초</button>`).join('');
-    }
-    function setSeekMenu(open) {
-        $('seek-menu').hidden = !open;
-        $('seek-btn').setAttribute('aria-expanded', String(open));
-        if (!open) showUi();
+        all('.js-step').forEach(el => { el.textContent = seekStep; });
+        [['.js-back', '뒤로'], ['.js-fwd', '앞으로']].forEach(([sel, word]) => all(sel).forEach(b => {
+            b.setAttribute('aria-label', `${seekStep}초 ${word}`);
+            if (!b.classList.contains('pp-act')) b.title = `${seekStep}초 ${word}`;
+        }));
+        all('.js-back-text').forEach(el => { el.textContent = `${seekStep}초 뒤로`; });
+        all('.js-fwd-text').forEach(el => { el.textContent = `${seekStep}초 앞으로`; });
+        if (sheet.kind === 'more') renderSheet();
     }
     setSeekStep(Number(storageGet(SEEK_KEY, '10')), false);
     window.addEventListener('storage', e => { if (e.key === SEEK_KEY) setSeekStep(Number(e.newValue), false); });
-    $('seek-btn').addEventListener('click', () => setSeekMenu($('seek-menu').hidden));
-    $('seek-options').addEventListener('click', e => {
-        const b = e.target.closest('button[data-sec]');
-        if (!b) return;
-        setSeekStep(Number(b.dataset.sec), true);
-        setSeekMenu(false);
-    });
-    document.addEventListener('pointerdown', e => { if (!$('seek-menu').hidden && !e.target.closest('.seek-wrap')) setSeekMenu(false); });
     // 건너뛸 수 있는 끝: 영상 길이. 길이를 모르는 영상(앞에 길이 정보가 없는 MKV·WebM 등은 Infinity)은 지금 건너뛸 수 있는 데까지
     function seekEnd() {
         if (isFinite(video.duration) && video.duration > 0) return video.duration;
@@ -1479,17 +1939,28 @@
     }, true);
     document.addEventListener('keydown', e => {
         if ($('player').hidden) return;
-        if (e.key === 'Escape' && !$('seek-menu').hidden) { setSeekMenu(false); return; }
-        if (e.key === 'Escape' && !$('more-menu').hidden) { setMoreMenu(false); return; }
+        if (e.key === 'Escape' && sheet.kind) { closeSheet(); return; }
         const t = e.target;
         const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) && $('player').contains(t) && t.type !== 'range';
-        if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+            // 한글 입력 상태에서도 되게 글자가 아니라 자판 자리(e.code)로
+            const code = e.code || (e.key && e.key.length === 1 ? `Key${e.key.toUpperCase()}` : '');
             // 단추에 초점이 있을 때 Space는 그 단추를 누름 → 재생 단추 말고는 영상 재생·일시정지로
-            if ((e.key === ' ' && !(t && t.closest && t.closest('button') && t.id !== 'play-btn')) || e.key === 'k' || e.key === 'K') {
+            if ((e.key === ' ' && !(t && t.closest && t.closest('button') && !t.closest('[data-act="play"]'))) || code === 'KeyK') {
                 e.preventDefault(); togglePlay(); showUi(); return;
             }
-            if (e.key === 'm' || e.key === 'M') { $('mute-btn').click(); showUi(); return; }
-            if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); return; }
+            if (code === 'KeyM') { $('mute-btn').click(); showUi(); return; }
+            const key = { KeyF: 'full', KeyB: 'mark', KeyL: 'loop', KeyP: 'pip' }[code];
+            if (key && !e.repeat) { ACTS[key](); showUi(); return; }
+            if (code === 'KeyC' && !e.repeat && subs.has) { toggleSubs(); return; }
+            // ↑ ↓: 소리 크기 (목록·창 안에서는 그 안을 굴림)
+            if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !(t && t.closest && t.closest('.player-panel, .sheet, input'))) {
+                e.preventDefault();
+                video.volume = kit.clamp(Math.round((video.volume + (e.key === 'ArrowUp' ? 0.05 : -0.05)) * 100) / 100, 0, 1);
+                video.muted = video.volume === 0;
+                flashOsd(`소리 ${Math.round(video.volume * 100)}%`);
+                return;
+            }
         }
         if (e.key === 'Escape' && !document.fullscreenElement) closePlayer();
         // Shift+← / Shift+→: 이전·다음 영상 (화살표만 누르면 브라우저가 앞뒤로 건너뜀)

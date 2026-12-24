@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/videos.css">
     <link rel="stylesheet" href="/nav.css">
     <script src="/nav.js" defer></script>
+    <script src="/videos-kit.js" defer></script>
     <script src="/videos.js" defer></script>
 </head>
 <body>
@@ -109,45 +110,64 @@
         </div>
     </main>
 
-    <!-- 재생 화면 (videos.js) -->
+    <!-- 재생 화면 (videos.js, 손동작·자막·장면·끊김은 videos-kit.js)
+         세운 휴대폰(.is-tall): 영상은 위, 아래(player-panel)에 이어지는 영상·장면·책갈피
+         눕힌 휴대폰·PC: 영상이 화면 가득, 목록 단추를 누르면 오른쪽에 같은 판. 단추는 모두 data-act (videos.js ACTS) -->
     <div class="player" id="player" hidden>
-        <div class="player-top">
-            <button type="button" class="p-btn" id="player-close" aria-label="목록으로"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg></button>
-            <div class="player-title"><span id="player-title"></span><span class="player-views" id="player-views"></span></div>
-            <!-- 즐겨찾기 넣고 빼기 (videos.js toggleFavorite) -->
-            <button type="button" class="p-btn fav-btn" id="fav-btn" aria-pressed="false" aria-label="즐겨찾기에 넣기" title="즐겨찾기에 넣기"><svg viewBox="0 0 24 24" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"></path></svg></button>
-            <!-- 랜덤 재생 중: 몇 번째인지, 누르면 랜덤 끔·다시 켬 (videos.js renderRandom) -->
-            <button type="button" class="random-chip" id="random-chip" aria-pressed="true" title="랜덤 재생 끄기" hidden><svg class="chip-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.8 8.4 2 12 2 12s4 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"></path></svg><svg class="chip-star star-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"></path></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"></path></svg><span id="random-chip-text"></span></button>
-            <!-- ← → 한 번에 건너뛰는 시간: 이 기기에 저장 (videos.js setSeekStep) -->
-            <div class="seek-wrap">
-                <button type="button" class="seek-btn" id="seek-btn" aria-haspopup="true" aria-expanded="false" title="← → 건너뛰기 시간"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8l-4 4 4 4M17 8l4 4-4 4M3 12h18"></path></svg><span id="seek-text">10초</span></button>
-                <div class="seek-menu" id="seek-menu" role="menu" hidden>
-                    <div class="seek-menu-head">← → 한 번에 건너뛰기</div>
-                    <div id="seek-options"></div>
-                    <div class="seek-menu-foot">이 기기에 저장돼요</div>
-                </div>
-            </div>
-            <!-- 재생 정보: 끊길 때 원인(네트워크인지 기기 성능인지)을 보려고 (videos.js renderStats) -->
-            <button type="button" class="p-btn" id="stats-btn" aria-label="재생 정보" aria-pressed="false" title="재생 정보"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6M12 7.5v.01"></path></svg></button>
-            <a class="p-btn" id="player-download" aria-label="내려받기" title="내려받기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg></a>
-        </div>
-        <div class="player-stage">
+        <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+            <symbol id="v-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+            <symbol id="v-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+            <symbol id="v-star" viewBox="0 0 24 24"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4L2.8 9.5l6.4-.8z"/></symbol>
+            <symbol id="v-more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></g></symbol>
+            <symbol id="v-prev" viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M18 6l-9 6 9 6z" fill="currentColor"/></symbol>
+            <symbol id="v-next" viewBox="0 0 24 24"><path d="M18 5v14"/><path d="M6 6l9 6-9 6z" fill="currentColor"/></symbol>
+            <symbol id="v-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="currentColor"/></symbol>
+            <symbol id="v-pause" viewBox="0 0 24 24"><path d="M7 5h3.2v14H7zM13.8 5H17v14h-3.2z" fill="currentColor"/></symbol>
+            <symbol id="v-rew" viewBox="0 0 24 24"><path d="M12 4.5a8 8 0 1 1-7.6 5.5"/><path d="M12.6 1.6L9.4 4.6l3.2 3"/></symbol>
+            <symbol id="v-fwd" viewBox="0 0 24 24"><path d="M12 4.5a8 8 0 1 0 7.6 5.5"/><path d="M11.4 1.6l3.2 3-3.2 3"/></symbol>
+            <symbol id="v-mark" viewBox="0 0 24 24"><path d="M6.5 3.5h11v17L12 16.2 6.5 20.5z"/></symbol>
+            <symbol id="v-list" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+            <symbol id="v-cc" viewBox="0 0 24 24"><path d="M3.5 5.5h17v13h-17z"/><path d="M7 14.5h4M13.5 14.5H17M7 11h2.5M12 11h5"/></symbol>
+            <symbol id="v-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+            <symbol id="v-unfull" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
+            <symbol id="v-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+            <symbol id="v-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></symbol>
+            <symbol id="v-pip" viewBox="0 0 24 24"><path d="M3.5 5h17v14h-17z"/><path d="M12.5 12h5.5v4.5h-5.5z" fill="currentColor"/></symbol>
+            <symbol id="v-loop" viewBox="0 0 24 24"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/></symbol>
+            <symbol id="v-keys" viewBox="0 0 24 24"><path d="M3 6.5h18v11H3z"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></symbol>
+            <symbol id="v-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></symbol>
+            <symbol id="v-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        </svg>
+        <div class="player-stage" id="stage">
             <!-- 브라우저 기본 조작 막대는 쓰지 않고 아래 조작 줄(p-bottom)을 씀 -->
             <video id="video" playsinline preload="metadata"></video>
+            <!-- 자막: 브라우저 기본 자막 대신 직접 그림 → 크기·자리·배경을 고르고 조작 줄을 비켜남 -->
+            <div class="subs" id="subs" aria-live="off"></div>
+            <!-- 두 번 두드려 건너뛰기, 꾹 눌러 빠르게 -->
+            <div class="tap-side" id="tap-side" aria-hidden="true"><svg viewBox="0 0 48 32"><path d="M4 4l18 12L4 28zM26 4l18 12-18 12z"></path></svg><b id="tap-text"></b></div>
+            <div class="hold-pill" id="hold-pill" aria-hidden="true"></div>
+            <!-- 받는 중·끊김 -->
+            <div class="wait" id="wait" role="status" hidden><span class="wait-ring"></span><p id="wait-text"></p></div>
             <div class="player-msg" id="player-msg" hidden></div>
-            <!-- ← → 를 누르면 가운데에 잠깐 '+10초' (videos.js seekBy) -->
+            <!-- 가운데에 잠깐 뜨는 글자 ('+10초', '책갈피를 넣었어요' 등) -->
             <div class="seek-osd" id="seek-osd" aria-hidden="true"></div>
-            <!-- 랜덤 재생 중: 지금 영상이 있는 폴더 -->
-            <div class="random-from" id="random-from" hidden></div>
-            <!-- 같은 폴더의 이전·다음 영상: 영상 위 양옆, 누르거나 마우스를 움직이면 떴다가 3초 뒤 사라짐 (videos.js updateNavButtons·showUi, 단축키 Shift+← / Shift+→) -->
-            <div class="p-side is-prev">
-                <button type="button" class="p-side-btn" id="prev-btn" aria-label="이전 영상" title="이전 영상" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14"></path><path d="M18 6l-9 6 9 6z" fill="currentColor"></path></svg></button>
-                <span class="p-side-name" id="prev-name"></span>
+            <div class="player-top">
+                <button type="button" class="p-btn" id="player-close" aria-label="목록으로" title="목록으로"><svg class="i" aria-hidden="true"><use href="#v-back"></use></svg></button>
+                <div class="player-title"><span id="player-title"></span><small><span id="player-folder"></span><span class="player-views" id="player-views"></span></small></div>
+                <!-- 랜덤 재생 중: 몇 번째인지, 누르면 랜덤 끔·다시 켬 (videos.js renderRandom) -->
+                <button type="button" class="random-chip" id="random-chip" aria-pressed="true" title="랜덤 재생 끄기" hidden><svg class="chip-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.8 8.4 2 12 2 12s4 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"></path></svg><svg class="chip-star star-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"></path></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"></path></svg><span id="random-chip-text"></span></button>
+                <button type="button" class="p-btn fav-btn js-fav" data-act="fav" id="fav-btn" aria-label="즐겨찾기에 넣기" title="즐겨찾기에 넣기" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#v-star"></use></svg></button>
+                <button type="button" class="p-btn" data-act="more" id="more-btn" aria-label="더 보기" title="더 보기" aria-haspopup="true" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#v-more"></use></svg></button>
             </div>
-            <div class="p-side is-next">
-                <button type="button" class="p-side-btn" id="next-nav-btn" aria-label="다음 영상" title="다음 영상" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5v14"></path><path d="M6 6l9 6-9 6z" fill="currentColor"></path></svg></button>
-                <span class="p-side-name" id="next-name"></span>
+            <!-- 손으로 쓰는 기기: 영상 가운데 큰 단추 -->
+            <div class="p-mid">
+                <button type="button" class="c-btn is-s" data-act="prev" aria-label="이전 영상" title="이전 영상"><svg class="i" aria-hidden="true"><use href="#v-prev"></use></svg></button>
+                <button type="button" class="c-btn is-m js-back" data-act="back" aria-label="10초 뒤로" title="10초 뒤로"><svg class="i" aria-hidden="true"><use href="#v-rew"></use></svg><i class="js-step">10</i></button>
+                <button type="button" class="c-btn is-l js-play" data-act="play" aria-label="재생" title="재생"><svg class="i ic-play" aria-hidden="true"><use href="#v-play"></use></svg><svg class="i ic-pause" aria-hidden="true"><use href="#v-pause"></use></svg></button>
+                <button type="button" class="c-btn is-m js-fwd" data-act="fwd" aria-label="10초 앞으로" title="10초 앞으로"><svg class="i" aria-hidden="true"><use href="#v-fwd"></use></svg><i class="js-step">10</i></button>
+                <button type="button" class="c-btn is-s" data-act="next" aria-label="다음 영상" title="다음 영상"><svg class="i" aria-hidden="true"><use href="#v-next"></use></svg></button>
             </div>
+            <!-- 재생 정보: 끊길 때 원인(네트워크인지 기기 성능인지)을 보려고 (videos.js renderStats) -->
             <div class="stats" id="stats" hidden aria-live="off">
                 <div class="stats-verdict" id="stats-verdict"></div>
                 <dl>
@@ -159,40 +179,68 @@
                     <div><dt>해상도</dt><dd id="st-size">–</dd></div>
                 </dl>
             </div>
-        </div>
-        <div class="resume" id="resume" hidden>
-            <span id="resume-text"></span>
-            <button type="button" id="resume-start">처음부터</button>
-        </div>
-        <!-- 아래 조작 줄: 두꺼운 재생바(위아래 넉넉히 눌러도 됨, 끌기, 마우스를 올리면 그 위치 시간), 재생·시간·소리·⋮(속도·자막)·전체화면.
-             위쪽 줄처럼 가만히 있으면 숨음 (videos.js 재생바) -->
-        <div class="p-bottom" id="p-bottom">
-            <div class="seekbar" id="seekbar" role="slider" tabindex="-1" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
-                <div class="sb-track"><div class="sb-buf" id="sb-buf"></div><div class="sb-done" id="sb-done"></div><div class="sb-hover" id="sb-hover"></div><div class="sb-knob" id="sb-knob"></div></div>
-                <div class="sb-tip" id="sb-tip"></div>
+            <div class="resume" id="resume" hidden>
+                <span id="resume-text"></span>
+                <button type="button" id="resume-start">처음부터</button>
             </div>
-            <div class="p-ctrl">
-                <button type="button" class="p-btn" id="play-btn" aria-label="재생" title="재생 (Space)"><svg viewBox="0 0 24 24" fill="currentColor"><path class="ic-play" d="M7 4.5v15l13-7.5z"></path><path class="ic-pause" d="M6 4h4.5v16H6zM13.5 4H18v16h-4.5z"></path></svg></button>
-                <span class="p-time" id="p-time">0:00 / 0:00</span>
-                <span class="p-gap"></span>
-                <div class="vol-wrap">
-                    <button type="button" class="p-btn" id="mute-btn" aria-label="음소거" title="음소거 (M)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"></path><path class="ic-wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"></path><path class="ic-muted" d="M16 9.5l5 5M21 9.5l-5 5"></path></svg></button>
-                    <input type="range" id="vol" min="0" max="1" step="0.05" value="1" aria-label="소리 크기">
+            <!-- 아래 조작 줄: 두꺼운 재생바(위아래 넉넉히 눌러도 됨, 끌거나 마우스를 올리면 그 자리의 장면). 위쪽 줄처럼 가만히 있으면 숨음 -->
+            <div class="p-bottom" id="p-bottom">
+                <div class="seekbar" id="seekbar" role="slider" tabindex="-1" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                    <div class="sb-track"><div class="sb-buf" id="sb-buf"></div><div class="sb-done" id="sb-done"></div><div class="sb-loop" id="sb-loop" hidden></div><div id="sb-marks"></div><div class="sb-hover" id="sb-hover"></div><div class="sb-knob" id="sb-knob"></div></div>
+                    <div class="sb-tip" id="sb-tip"><div class="sb-scene" id="sb-scene" hidden></div><b id="sb-time"></b><span id="sb-slow"></span></div>
                 </div>
-                <div class="more-wrap">
-                    <button type="button" class="p-btn" id="more-btn" aria-label="설정" title="재생 속도·자막" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="12" cy="19" r="2"></circle></svg></button>
-                    <div class="seek-menu more-menu" id="more-menu" role="menu" hidden>
-                        <div class="seek-menu-head">재생 속도</div>
-                        <div id="rate-options"></div>
-                        <div id="subs-row" hidden>
-                            <div class="seek-menu-head">자막</div>
-                            <button type="button" role="menuitemcheckbox" id="subs-toggle" aria-checked="true">자막 보기</button>
-                        </div>
+                <div class="p-ctrl">
+                    <button type="button" class="p-btn js-play pc-only" data-act="play" id="play-btn" aria-label="재생" title="재생"><svg class="i ic-play" aria-hidden="true"><use href="#v-play"></use></svg><svg class="i ic-pause" aria-hidden="true"><use href="#v-pause"></use></svg></button>
+                    <button type="button" class="p-btn js-back pc-only" data-act="back" aria-label="10초 뒤로" title="10초 뒤로"><svg class="i" aria-hidden="true"><use href="#v-rew"></use></svg><i class="js-step">10</i></button>
+                    <button type="button" class="p-btn js-fwd pc-only" data-act="fwd" aria-label="10초 앞으로" title="10초 앞으로"><svg class="i" aria-hidden="true"><use href="#v-fwd"></use></svg><i class="js-step">10</i></button>
+                    <button type="button" class="p-btn pc-only" data-act="prev" id="prev-btn" aria-label="이전 영상" title="이전 영상" disabled><svg class="i" aria-hidden="true"><use href="#v-prev"></use></svg><span class="p-name" id="prev-name"></span></button>
+                    <button type="button" class="p-btn pc-only" data-act="next" id="next-nav-btn" aria-label="다음 영상" title="다음 영상" disabled><svg class="i" aria-hidden="true"><use href="#v-next"></use></svg><span class="p-name" id="next-name"></span></button>
+                    <div class="vol-wrap pc-only">
+                        <button type="button" class="p-btn" id="mute-btn" aria-label="음소거" title="음소거 (M)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"></path><path class="ic-wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"></path><path class="ic-muted" d="M16 9.5l5 5M21 9.5l-5 5"></path></svg></button>
+                        <input type="range" id="vol" min="0" max="1" step="0.05" value="1" aria-label="소리 크기">
                     </div>
+                    <span class="p-time js-time" id="p-time">0:00 / 0:00</span>
+                    <span class="p-gap"></span>
+                    <button type="button" class="p-btn" data-act="mark" id="mark-btn" aria-label="책갈피 넣기 (B)" title="책갈피 넣기 (B)"><svg class="i" aria-hidden="true"><use href="#v-mark"></use></svg></button>
+                    <button type="button" class="p-btn js-loop" data-act="loop" id="loop-btn" aria-label="구간 되풀이 (L)" title="구간 되풀이 (L)" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#v-loop"></use></svg></button>
+                    <button type="button" class="p-btn js-panel" data-act="panel" id="panel-btn" aria-label="목록·장면·책갈피" title="목록·장면·책갈피" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#v-list"></use></svg></button>
+                    <button type="button" class="p-btn js-subs" data-act="subs" id="subs-btn" aria-label="자막" title="자막" aria-haspopup="true"><svg class="i" aria-hidden="true"><use href="#v-cc"></use></svg></button>
+                    <button type="button" class="p-btn is-text" data-act="rate" id="rate-btn" aria-label="재생 속도" title="재생 속도" aria-haspopup="true"><span class="js-rate">1.0×</span></button>
+                    <button type="button" class="p-btn js-pip" data-act="pip" id="pip-btn" aria-label="작은 창 (P)" title="작은 창 (P)"><svg class="i" aria-hidden="true"><use href="#v-pip"></use></svg></button>
+                    <!-- 전체화면: 영상만이 아니라 재생 화면 전체를 키움 → 전체화면에서도 단추·자막·목록이 보임 (videos.js toggleFullscreen) -->
+                    <button type="button" class="p-btn" data-act="full" id="fs-btn" aria-label="전체화면 (F)" title="전체화면 (F)"><svg class="i fs-on" aria-hidden="true"><use href="#v-full"></use></svg><svg class="i fs-off" aria-hidden="true"><use href="#v-unfull"></use></svg></button>
                 </div>
-                <!-- 전체화면: 영상만이 아니라 재생 화면 전체를 키움 → 전체화면에서도 이전·다음 버튼이 보임 (videos.js toggleFullscreen) -->
-                <button type="button" class="p-btn" id="fs-btn" aria-label="전체화면" title="전체화면"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path class="fs-on" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path><path class="fs-off" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"></path></svg></button>
             </div>
+        </div>
+        <!-- 이어지는 영상·장면·책갈피 -->
+        <aside class="player-panel" id="panel" aria-label="이어지는 영상·장면·책갈피">
+            <div class="pp-head">
+                <div class="pp-titles">
+                    <div class="pp-title" id="pp-title"></div>
+                    <div class="pp-sub"><span id="pp-folder"></span> · <span class="js-time">0:00</span><span id="pp-views"></span></div>
+                </div>
+                <button type="button" class="p-btn fav-btn js-fav" data-act="fav" aria-label="즐겨찾기에 넣기" title="즐겨찾기에 넣기" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#v-star"></use></svg></button>
+            </div>
+            <div class="pp-acts">
+                <button type="button" class="pp-act js-back" data-act="back"><svg class="i" aria-hidden="true"><use href="#v-rew"></use></svg><span class="js-back-text">10초 뒤로</span></button>
+                <button type="button" class="pp-act js-fwd" data-act="fwd"><svg class="i" aria-hidden="true"><use href="#v-fwd"></use></svg><span class="js-fwd-text">10초 앞으로</span></button>
+                <button type="button" class="pp-act" data-act="mark"><svg class="i" aria-hidden="true"><use href="#v-mark"></use></svg><span>책갈피</span></button>
+                <button type="button" class="pp-act js-subs" data-act="subs"><svg class="i" aria-hidden="true"><use href="#v-cc"></use></svg><span>자막</span></button>
+                <button type="button" class="pp-act" data-act="rate"><b class="js-rate">1.0×</b><span>속도</span></button>
+                <button type="button" class="pp-act" data-act="full"><svg class="i" aria-hidden="true"><use href="#v-full"></use></svg><span>전체화면</span></button>
+            </div>
+            <div class="pp-tabs" role="tablist">
+                <button type="button" role="tab" data-tab="list" id="pp-tab-list" aria-selected="true">이어지는 영상</button>
+                <button type="button" role="tab" data-tab="scenes" id="pp-tab-scenes" aria-selected="false">장면</button>
+                <button type="button" role="tab" data-tab="marks" id="pp-tab-marks" aria-selected="false">책갈피<span id="mark-count"></span></button>
+                <button type="button" class="p-btn pp-close" data-act="panel" aria-label="목록 닫기" title="목록 닫기"><svg class="i" aria-hidden="true"><use href="#v-close"></use></svg></button>
+            </div>
+            <div class="pp-body" id="pp-body" tabindex="-1"></div>
+        </aside>
+        <!-- 자막·속도·더 보기 (videos.js openSheet): 세운 휴대폰은 영상 아래, 눕힌 휴대폰은 오른쪽, PC는 조작 줄 위 -->
+        <div class="sheet" id="sheet" role="dialog" hidden>
+            <div class="sheet-head"><b id="sheet-title"></b><button type="button" class="p-btn" id="sheet-close" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="#v-close"></use></svg></button></div>
+            <div class="sheet-body" id="sheet-body"></div>
         </div>
     </div>
 </body>

@@ -12,6 +12,7 @@ MP4(video_fix)를 최근 것부터 미리 고쳐 둠 (처음 열 때 수십 초 
 (한 번 본 영상은 기억해 두므로 다시 보지 않음). 파일에서 필요한 몇십 바이트씩만 읽어 변환보다 훨씬 가벼움
 썸네일 미리 만들기: THUMB_SCAN_SECONDS마다 동영상 폴더를 훑어 썸네일이 없는 영상(새로 들어온 것부터)을 미리 만들어 둠
 (목록을 처음 열 때 기다리지 않게). 쓰지 않게 된 썸네일은 정리 때 지움
+장면 그림(video_scenes): 재생 화면이 부탁한 영상은 바로, 나머지는 자동 변환 시간에 아무도 보지 않고 변환도 돌지 않을 때 차례로
 """
 import threading
 import time
@@ -22,6 +23,7 @@ from config import VIDEO_AUTO_CONVERT, log_msg, short_err
 import storage
 import video_convert
 import video_fix
+import video_scenes
 import videos
 
 POLL_SECONDS = 3
@@ -33,6 +35,9 @@ FIX_CHECK_SECONDS = 120
 # 썸네일 없는 영상을 찾는 간격, 한 번에 만드는 시간 (넘으면 다시 훑어 그사이 새로 들어온 영상부터)
 THUMB_SCAN_SECONDS = 60
 THUMB_BATCH_SECONDS = 120
+# 부탁받은 장면 그림이 있는지 보는 간격, 새벽에 만들 영상이 없을 때 다시 훑는 간격
+SCENE_POLL_SECONDS = 3
+SCENE_SCAN_SECONDS = 600
 
 
 def lane(name):
@@ -110,6 +115,48 @@ def thumb_filler():
         time.sleep(THUMB_SCAN_SECONDS)
 
 
+def scene_filler():
+    """장면 그림: 부탁받은 영상 먼저(더 나중에 부탁한 영상이 생기면 그것부터), 없으면 새벽에 나머지를 차례로"""
+    failed = set()
+    todo, scanned = [], 0.0
+    while True:
+        try:
+            rel = video_scenes.next_want()
+            if rel:
+                started = time.time()
+                result = video_scenes.make(rel, lambda: video_scenes.next_want() == rel)
+                if result != 'paused':
+                    video_scenes.forget_want(rel)
+                    log_msg(f"[장면] {result} ({time.time() - started:.0f}초): {rel}", 'WARN' if result == 'failed' else 'INFO')
+                continue
+            if not quiet_night():
+                todo = []
+                time.sleep(SCENE_POLL_SECONDS)
+                continue
+            if not todo and time.time() - scanned > SCENE_SCAN_SECONDS:
+                scanned = time.time()
+                todo = video_scenes.missing(failed)
+                if todo:
+                    log_msg(f"[장면] 새벽 만들기: 남은 영상 {len(todo)}개")
+            if not todo:
+                time.sleep(SCENE_POLL_SECONDS)
+                continue
+            result = video_scenes.make(todo[0], lambda: not video_scenes.next_want() and quiet_night())
+            if result != 'paused':
+                if result == 'failed':
+                    failed.add(todo[0])
+                todo.pop(0)
+        except Exception as e:  # noqa: BLE001 - 한 영상이 잘못돼도 다음으로
+            log_msg(f"[장면] 오류: {short_err(e)}", 'WARN')
+            todo = todo[1:]
+            time.sleep(SCENE_POLL_SECONDS * 5)
+
+
+def quiet_night():
+    """새벽 만들기를 해도 되는 때: 자동 변환 시간이고, 아무도 보지 않고, 화면 변환도 돌지 않음"""
+    return VIDEO_AUTO_CONVERT and video_convert.auto_time() and not video_convert.recently_played() and not video_convert.transcoding()
+
+
 def heartbeat():
     while True:
         try:
@@ -131,6 +178,7 @@ def main():
         log_msg(f'[변환] 자동 변환 켬 (매일 {video_convert.AUTO_START}시~{video_convert.AUTO_END}시)')
     threading.Thread(target=fix_preparer, name='fix-preparer', daemon=True).start()
     threading.Thread(target=thumb_filler, name='thumb-filler', daemon=True).start()
+    threading.Thread(target=scene_filler, name='scene-filler', daemon=True).start()
     while True:
         try:
             removed = video_convert.cleanup()
@@ -139,6 +187,9 @@ def main():
             removed = video_convert.cleanup_thumbnails()
             if removed:
                 log_msg(f"[썸네일] 영상이 바뀌거나 없어진 썸네일 {removed}개 지움")
+            removed = video_scenes.cleanup()
+            if removed:
+                log_msg(f"[장면] 쓰지 않는 장면·책갈피 그림 {removed}개 지움")
         except Exception as e:  # noqa: BLE001
             log_msg(f"[변환] 정리 오류: {short_err(e)}", 'WARN')
         time.sleep(CLEANUP_EVERY)

@@ -87,6 +87,7 @@ import comics
 import videos
 import video_fix
 import video_convert
+import video_scenes
 import system_status
 import user_prefs
 import games
@@ -278,6 +279,7 @@ STATIC_FILES = {
     # 만화 뷰어 (NAS 만화 폴더, 로그인 필요)
     '/videos/': ('videos.html', 'text/html; charset=utf-8'),
     '/videos.js': ('videos.js', 'application/javascript; charset=utf-8'),
+    '/videos-kit.js': ('videos-kit.js', 'application/javascript; charset=utf-8'),
     '/videos.css': ('videos.css', 'text/css; charset=utf-8'),
     '/comics/': ('comics.html', 'text/html; charset=utf-8'),
     '/comics.js': ('comics.js', 'application/javascript; charset=utf-8'),
@@ -1283,6 +1285,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/videos/convert': ('_handle_videos_convert', '동영상 변환 처리'),
         '/api/videos/favorite': ('_handle_videos_favorite', '동영상 즐겨찾기 처리'),
         '/api/videos/view': ('_handle_videos_view', '동영상 조회수 처리'),
+        '/api/videos/mark': ('_handle_videos_mark', '동영상 책갈피 처리'),
         '/api/system': ('_handle_system', 'NAS 상태 조회'),
         '/api/ai': ('_handle_ai', '로컬 AI 처리'),
         '/api/ledger/session': ('_handle_ledger_session', '가계부 로그인 처리'),
@@ -2013,7 +2016,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             # seen: 한 번이라도 재생한 영상(조회수나 이어 보기 기록이 있음) — 화면의 '안 본 영상만' 랜덤이 뺌
             annotated = video_convert.annotate({'videos': videos._with_progress(found)})['videos']
             self._send_data(200, {'videos': [{'path': v['path'], 'name': v['name'], 'folder': v['folder'],
-                                              'seen': bool(v.get('views') or v.get('progress'))}
+                                              'seen': bool(v.get('views') or v.get('progress')), 'duration': v['duration']}
                                              for v in annotated if v['converted'] or not v['convert']]})
         elif pure_path == '/api/videos/all':
             # 모든 영상 보기: 폴더 전체를 정렬해 한 쪽씩 (sort: name·added·views·watched·size, dir: asc·desc)
@@ -2067,6 +2070,37 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             # 표시 순서표(ctts)가 빠진 MP4는 고친 moov를 끼워 보냄
             fixed = None if download else video_fix.layout(full)
             self._stream_file(full, videos.content_type(full), download=download, layout=fixed)
+        elif pure_path == '/api/videos/scenes':
+            # 장면 그림(재생바 미리보기·장면 칸)이 있는지. want=1이면 없을 때 변환 작업기에 부탁
+            path = path.replace('\\', '/').strip('/')
+            found = video_scenes.info(path)
+            if found is None:
+                self._send_data(404, {'found': False})
+                return
+            if found['state'] == 'none' and query.get('want', [''])[0] == '1':
+                video_scenes.want(path)
+                found['state'] = 'waiting'
+            self._send_data(200, found)
+        elif pure_path == '/api/videos/scene-sheet':
+            sheet = video_scenes.sheet_file(path)
+            try:
+                with open(sheet or '', 'rb') as f:
+                    content = f.read()
+            except OSError:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self._send_body(200, content, 'image/jpeg', cache_control='private, max-age=2592000', etag=f'"{os.path.basename(sheet)[:16]}"')
+        elif pure_path == '/api/videos/marks':
+            self._send_data(200, {'marks': video_scenes.marks(path.replace('\\', '/').strip('/'))})
+        elif pure_path == '/api/videos/mark-shot':
+            number = query.get('id', [''])[0]
+            content = video_scenes.mark_shot(int(number)) if number.isascii() and number.isdigit() and len(number) < 15 else None
+            if not content:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self._send_body(200, content, 'image/jpeg', cache_control='private, max-age=2592000', etag=f'"m{number}"')
         elif pure_path == '/api/videos/prepare':
             # 재생 중에 다음 영상을 미리 고쳐 둠 → 다음 영상은 바로 열림
             full = videos.video_file(path)
@@ -3469,6 +3503,32 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(404, False, '❌ 영상을 찾을 수 없습니다.')
             return
         self._send_data(200, {'success': True, 'views': videos.add_view(path)})
+
+    def _handle_videos_mark(self):
+        """책갈피 넣기·빼기. {action: 'add', path, position} 또는 {action: 'remove', path, id} → {marks, id, added}"""
+        if not self._videos_authorized():
+            self._send_json(401, False, '❌ 로그인이 필요합니다.')
+            return
+        action, path = self._body.get('action'), self._body.get('path')
+        position, mark_id = self._body.get('position'), self._body.get('id')
+        if (not isinstance(path, str) or action not in ('add', 'remove')
+                or (action == 'add' and (type(position) not in (int, float) or not 0 <= position <= 30 * 24 * 3600))
+                or (action == 'remove' and (type(mark_id) is not int or not 0 < mark_id < 2 ** 53))):
+            self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        path = path.replace('\\', '/').strip('/')
+        if action == 'remove':
+            video_scenes.remove_mark(mark_id)
+            self._send_data(200, {'success': True, 'marks': video_scenes.marks(path)})
+            return
+        if not videos.configured() or not videos.video_file(path):
+            self._send_json(404, False, '❌ 영상을 찾을 수 없습니다.')
+            return
+        found, added = video_scenes.add_mark(path, round(float(position), 1))
+        if found is None:
+            self._send_json(400, False, f'❌ 한 영상에 책갈피는 {video_scenes.MAX_MARKS}개까지예요.')
+            return
+        self._send_data(200, {'success': True, 'id': found, 'added': added, 'marks': video_scenes.marks(path)})
 
     def _handle_comics_get(self, pure_path, query):
         if not self._comics_authorized():

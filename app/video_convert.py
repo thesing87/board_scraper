@@ -235,9 +235,17 @@ def annotate(listing):
         v['converted'] = bool(full and converted_file(full))
         v['convert'] = needs_convert(v, probes.get(v['path']))
         v['job'] = jobs.get(v['path'])
+        # 길이(초): 형식을 조사해 둔 영상만 (재생 화면의 이어지는 영상 목록에 보여 줌)
+        v['duration'] = (probes.get(v['path']) or {}).get('duration') or (v.get('progress') or {}).get('duration') or 0
         # 변환본이 있으면 재생 가능, 없으면 재생 화면에서 변환을 안내 (누르면 재생 화면이 열림)
         v['playable'] = True
     return listing
+
+
+def transcoding():
+    """화면까지 다시 부호화하는 변환이 도는 중인지 (장면 그림 만들기가 메모리·CPU를 다투지 않게 기다림)"""
+    with _db() as conn:
+        return conn.execute("SELECT 1 FROM video_jobs WHERE state = 'running' AND kind != 'remux'").fetchone() is not None
 
 
 def enqueue_folder(rel):

@@ -276,21 +276,42 @@ try:
     # 끌어서 옮기기 (25% → 10초)
     ActionChains(d).move_to_element_with_offset(sb, off_x, 0).click_and_hold().move_by_offset(-round(tw * 0.5), 0).release().perform(); time.sleep(.8)
     assert abs(js("return document.getElementById('video').currentTime") - 10) < 0.8, js("return document.getElementById('video').currentTime")
-    # ⋮: 재생 속도, 자막 끄기
-    d.find_element(By.ID, 'more-btn').click(); time.sleep(.3)
-    assert not js("return document.getElementById('more-menu').hidden") and not js("return document.getElementById('subs-row').hidden")
+    # 재생 속도 창: 고르면 닫힘
+    d.find_element(By.ID, 'rate-btn').click(); time.sleep(.3)
+    assert not js("return document.getElementById('sheet').hidden") and js("return document.getElementById('sheet-title').textContent") == '재생 속도'
     d.find_element(By.CSS_SELECTOR, '#rate-options button[data-rate="1.5"]').click(); time.sleep(.3)
-    assert js("return document.getElementById('video').playbackRate") == 1.5 and js("return document.getElementById('more-menu').hidden")
-    d.find_element(By.ID, 'more-btn').click(); time.sleep(.3)
-    d.find_element(By.ID, 'subs-toggle').click(); time.sleep(.3)
-    assert js("return document.getElementById('video').textTracks[0].mode") == 'hidden'
-    d.find_element(By.ID, 'more-btn').click(); time.sleep(.3)
+    assert js("return document.getElementById('video').playbackRate") == 1.5 and js("return document.getElementById('sheet').hidden")
+    assert js("return document.getElementById('rate-btn').textContent.trim()") == '1.5×'
+    d.find_element(By.ID, 'rate-btn').click(); time.sleep(.3)
     d.find_element(By.CSS_SELECTOR, '#rate-options button[data-rate="1"]').click(); time.sleep(.3)
-    d.find_element(By.ID, 'more-btn').click(); time.sleep(.3)
-    d.find_element(By.ID, 'subs-toggle').click(); time.sleep(.3)
-    assert js("return document.getElementById('video').textTracks[0].mode") == 'showing'
+    # 자막 창: 기본 자막(track)은 읽기만 하고 글자는 직접 그림. 끄면 안 보이고 크기·자리·배경은 이 기기에 저장, 시간 맞추기는 영상마다
+    js("const v = document.getElementById('video'); v.pause(); v.currentTime = 2"); time.sleep(.8)
+    sub_text = lambda: js("return document.getElementById('subs').textContent")
+    assert js("return document.getElementById('video').textTracks[0].mode") == 'hidden' and sub_text() == '안녕하세요', sub_text()
+    # 조작 줄과 겹치지 않음
+    assert js("return document.getElementById('subs').getBoundingClientRect().bottom <= document.getElementById('seekbar').getBoundingClientRect().top + 6")
+    d.find_element(By.ID, 'subs-btn').click(); time.sleep(.3)
+    pick = lambda sel: (d.find_element(By.CSS_SELECTOR, '#sheet-body ' + sel).click(), time.sleep(.3))
+    pick('[data-sub-on="false"]'); assert sub_text() == ''
+    pick('[data-sub-on="true"]'); assert sub_text() == '안녕하세요'
+    size = lambda: float(js("return parseFloat(document.getElementById('subs').style.fontSize)"))
+    before = size(); pick('[data-sub-size="xl"]'); assert size() > before * 1.4
+    pick('[data-sub-pos="top"]'); assert js("return document.getElementById('subs').getBoundingClientRect().bottom < innerHeight / 2")
+    pick('[data-sub-bg="solid"]'); assert js("return document.getElementById('subs').dataset.bg") == 'solid'
+    for _ in range(3): pick('[data-sync="1"]')          # 1.5초 늦게 → 1초에 나오던 첫 자막은 2.5초부터
+    assert js("return document.getElementById('sync-now').textContent") == '1.5초 늦게' and sub_text() == '', sub_text()
+    assert js("return document.getElementById('video').textTracks[0].cues[0].startTime") == 2.5
+    assert json.loads(js("return localStorage.getItem('videos_subs_sync')")) == {'드라마/01화.mp4': 1.5}
+    pick('[data-sync="0"]'); assert sub_text() == '안녕하세요' and js("return localStorage.getItem('videos_subs_sync')") == '{}'
+    assert json.loads(js("return localStorage.getItem('videos_subs')")) == {'on': True, 'size': 'xl', 'pos': 'top', 'bg': 'solid'}
+    # 창 밖(영상)을 누르면 창만 닫히고 재생 상태는 그대로
+    ActionChains(d).move_to_element_with_offset(d.find_element(By.ID, 'video'), -200, 0).click().perform(); time.sleep(.4)
+    assert js("return document.getElementById('sheet').hidden") and js("return document.getElementById('video').paused")
+    js("localStorage.removeItem('videos_subs'); document.getElementById('video').play()"); time.sleep(.5)
     # 재생 정보: 켜면 미리 받은 시간·속도·프레임 등, 다시 열어도 켜진 채
-    js("document.getElementById('stats-btn').click()"); time.sleep(2.5)
+    d.find_element(By.ID, 'more-btn').click(); time.sleep(.3)
+    d.find_element(By.ID, 'stats-btn').click(); time.sleep(2.5)
+    assert js("return document.getElementById('sheet').hidden")
     assert not js("return document.getElementById('stats').hidden")
     st = js("return ['st-buffer', 'st-bitrate', 'st-waits', 'st-dropped', 'st-size'].map(i => document.getElementById(i).textContent)")
     assert st[1].endswith('Mbps') and st[2] == '0번' and '최근' in st[3] and st[4] == '320×240', st
@@ -306,14 +327,15 @@ try:
     js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}))"); time.sleep(.5)
     assert abs(js("return document.getElementById('video').currentTime") - 5) < 0.6, js("return document.getElementById('video').currentTime")
     assert js("return document.getElementById('seek-osd').textContent") == '−10초'
-    # 건너뛰기 시간: 위쪽 줄 버튼으로 30초를 고르면 → 가 30초씩, 이 기기(localStorage)에 저장
-    assert js("return document.getElementById('seek-text').textContent") == '10초'
-    d.find_element(By.ID, 'seek-btn').click(); time.sleep(.3)
-    assert not js("return document.getElementById('seek-menu').hidden")
+    # 건너뛰기 시간: ⋮에서 30초를 고르면 → 가 30초씩, 단추의 숫자도 바뀌고 이 기기(localStorage)에 저장
+    steps = lambda: js("return [...new Set([...document.querySelectorAll('.js-step')].map(e => e.textContent))]")
+    assert steps() == ['10']
+    d.find_element(By.ID, 'more-btn').click(); time.sleep(.3)
     assert js("return [...document.querySelectorAll('#seek-options button')].map(b => b.textContent)") == ['5초', '10초', '15초', '30초', '60초']
     d.find_element(By.CSS_SELECTOR, '#seek-options button[data-sec="30"]').click(); time.sleep(.3)
-    assert js("return document.getElementById('seek-menu').hidden")
-    assert js("return document.getElementById('seek-text').textContent") == '30초'
+    assert steps() == ['30'] and js("return document.querySelector('#seek-options [aria-checked=true]').textContent") == '30초'
+    assert js("return document.querySelector('.p-ctrl .js-fwd').getAttribute('aria-label')") == '30초 앞으로'
+    d.find_element(By.ID, 'sheet-close').click(); time.sleep(.3)
     assert js("return localStorage.getItem('videos_seek_step')") == '30'
     ActionChains(d).send_keys(Keys.ARROW_RIGHT).perform(); time.sleep(.5)
     assert abs(js("return document.getElementById('video').currentTime") - 35) < 0.6, js("return document.getElementById('video').currentTime")
@@ -327,10 +349,10 @@ try:
     js("const v = document.getElementById('video'); v.currentTime = 2; document.getElementById('vsearch-input').focus()"); time.sleep(.5)
     js("document.getElementById('vsearch-input').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}))"); time.sleep(.5)
     assert abs(js("return document.getElementById('video').currentTime") - 32) < 0.6, js("return document.getElementById('video').currentTime")
-    # 목록이 열린 채 Esc는 목록만 닫음 (재생 화면은 그대로)
-    d.find_element(By.ID, 'seek-btn').click(); time.sleep(.3)
+    # 창이 열린 채 Esc는 창만 닫음 (재생 화면은 그대로)
+    d.find_element(By.ID, 'more-btn').click(); time.sleep(.3)
     js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))"); time.sleep(.3)
-    assert js("return document.getElementById('seek-menu').hidden") and not js("return document.getElementById('player').hidden")
+    assert js("return document.getElementById('sheet').hidden") and not js("return document.getElementById('player').hidden")
     js("localStorage.removeItem('videos_seek_step')")
     ActionChains(d).move_to_element(d.find_element(By.ID, 'video')).perform()  # 위쪽 줄 위에 마우스가 있으면 숨지 않으므로 비킴
     js("document.getElementById('video').play()"); time.sleep(.5)
@@ -346,9 +368,12 @@ try:
     assert js("return document.getElementById('player-views').textContent") == '조회 3회'
     # 재생바를 끝까지 넘겨도 바로 다음 영상 (03화), 다시 01화로
     js("document.getElementById('video').pause()"); time.sleep(.3)
+    js("window.presses = []; ['pointerdown', 'pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, e => presses.push([n, e.target.id || String(e.target.className), e.clientX, e.clientY, Math.round(performance.now())]), true))")
     sb = d.find_element(By.ID, 'seekbar')
     ActionChains(d).move_to_element_with_offset(sb, sb.size['width'] // 2 - 2, 0).click().perform(); time.sleep(2.5)
-    assert js("return document.getElementById('player-title').textContent") == '03화'
+    assert js("return document.getElementById('player-title').textContent") == '03화', js("""const v = document.getElementById('video');
+        return [document.getElementById('player-title').textContent, v.currentTime, v.duration, v.readyState, document.getElementById('next-name').textContent, presses, Math.round(performance.now()),
+                performance.getEntriesByType('resource').slice(-8).map(e => [decodeURIComponent(e.name.slice(21)), Math.round(e.startTime), Math.round(e.duration)])]""")
     d.get(BASE + '/videos/#d=' + q('드라마')); time.sleep(1.5)
     js("document.querySelector('#videos .tile').click()"); time.sleep(2.5)
     js("const v = document.getElementById('video'); v.currentTime = 0; v.play()"); time.sleep(.5)
@@ -358,9 +383,9 @@ try:
     assert req(f'/api/videos/list?p={q("드라마")}')[1]['videos'][0]['views'] == 1
     js("const v = document.getElementById('video'); v.currentTime = v.duration - 0.3; v.play()"); time.sleep(2)
     assert js("return document.getElementById('player-title').textContent") == '02화'
-    # 영상 위 양옆 이전·다음 버튼: 이름이 아래에, 첫 영상에서는 이전이 꺼짐, Shift+→로 다음 영상
+    # 이전·다음 단추: 마우스를 올리면 이름, 첫 영상에서는 이전이 꺼짐, Shift+→로 다음 영상
     assert js("return document.getElementById('prev-name').textContent") == '이전 · 01화'
-    assert '01화' in js("return document.getElementById('prev-btn').title")
+    assert js("return document.getElementById('prev-btn').getAttribute('aria-label')") == '이전 영상: 01화'
     js("document.getElementById('prev-btn').click()"); time.sleep(2.5)
     assert js("return document.getElementById('player-title').textContent") == '01화'
     assert js("return [document.getElementById('prev-btn').disabled, document.getElementById('next-nav-btn').disabled]") == [True, False]
@@ -371,7 +396,7 @@ try:
     js("document.getElementById('video').play()"); time.sleep(4)
     assert js("return getComputedStyle(document.getElementById('p-bottom')).opacity") == '0'
     assert not js("return document.getElementById('player').classList.contains('ui-on')"), js("return document.getElementById('video').paused")
-    assert js("return getComputedStyle(document.querySelector('.p-side.is-next')).opacity") == '0'
+    assert js("return getComputedStyle(document.querySelector('.player-top')).opacity") == '0'
     js("document.getElementById('video').pause()"); time.sleep(4)
     assert js("return document.getElementById('player').classList.contains('ui-on')")
     # 전체화면은 재생 화면 전체(이전·다음 버튼 포함), 다음 영상으로 넘어가도 전체화면 그대로
@@ -431,7 +456,7 @@ try:
     assert chip() == f'랜덤 1 / {total}', chip()
     first = title()
     assert js("return document.getElementById('next-name').textContent").startswith('랜덤 다음 · ')
-    assert js("return document.getElementById('random-from').textContent") == '폴더: 드라마'
+    assert js("return document.getElementById('player-folder').textContent") == '드라마'
     js("document.getElementById('next-nav-btn').click()"); time.sleep(2.5)
     assert chip() == f'랜덤 2 / {total}' and title() != first, (chip(), title())
     assert js("return document.getElementById('prev-name').textContent") == f'이전 · {first}'
@@ -443,7 +468,6 @@ try:
     folder_next = folder_next[folder_next.index(first) + 1:]
     nxt = js("return document.getElementById('next-name').textContent")
     assert chip() == '랜덤 끔' and (nxt.startswith('다음 · ') if folder_next else nxt == ''), (chip(), nxt, first)
-    assert js("return document.getElementById('random-from').hidden")
     js("document.getElementById('random-chip').click()"); time.sleep(.3)
     assert chip() == f'랜덤 1 / {total}'
     # 목록으로 돌아가면 랜덤 끝

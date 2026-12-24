@@ -63,7 +63,7 @@ else
                 app/static/*|tests/*|deploy/*|*.md) ;;
                 app/web_server.py) RESTART="$RESTART fmkorea-web" ;;
                 # 변환 작업기를 재시작하면 하던 변환을 처음부터 다시 하므로, 변환 코드가 바뀔 때만
-                app/video_convert.py|app/video_worker.py) RESTART="$RESTART fmkorea-web fmkorea-convert" ;;
+                app/video_convert.py|app/video_worker.py|app/video_scenes.py) RESTART="$RESTART fmkorea-web fmkorea-convert" ;;
                 # 음정 작업기도 재시작하면 하던 계산(긴 녹음은 1시간 가까이)을 처음부터 다시 하므로, 쓰는 코드가 바뀔 때만
                 app/karaoke_sep.py|app/pitch_worker.py) RESTART="$RESTART fmkorea-pitch" ;;
                 app/karaoke.py|app/karaoke_hq.py|app/karaoke_pitch.py) RESTART="$RESTART fmkorea-scraper fmkorea-web fmkorea-pitch" ;;
