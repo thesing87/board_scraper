@@ -264,6 +264,16 @@ d2['items'] = [dict(d2['items'][0], id=200 + i, type=t) for i, t in enumerate(NE
 assert call(API, {'action': 'save', 'id': pid9, 'data': d2, 'rev': cur['rev']}, admin)[0] == 200
 assert [i['type'] for i in interior.get(pid9)['data']['items']] == list(NEW_TYPES)
 assert call(API, {'action': 'save', 'id': pid9, 'data': dict(d2, items=[dict(d2['items'][0], type='aircon')]), 'rev': cur['rev'] + 1}, admin)[0] == 400
+# 기둥: 높이·색은 저장하지 않고(화면이 방을 보고 정함), 둥근 기둥은 mode로
+pil = {'id': 300, 'type': 'pillar', 'name': '기둥 1', 'w': 30, 'd': 30, 'x': 15, 'z': 15, 'y': 0, 'rot': 0}
+cur = interior.get(pid9)
+d3 = dict(cur['data'], items=[pil, dict(pil, id=301, name='기둥 2', x=200, mode='round', h=999, color='nope')])
+assert call(API, {'action': 'save', 'id': pid9, 'data': d3, 'rev': cur['rev']}, admin)[0] == 200
+assert interior.get(pid9)['data']['items'] == [pil, dict(pil, id=301, name='기둥 2', x=200, mode='round')]
+st, r = call(API, {'action': 'edit', 'id': pid9, 'ops': [{'k': 'items', 'id': 300, 'v': dict(pil, w=50)}, {'k': 'items', 'id': 302, 'v': dict(pil, id=302), 'n': True}]}, yeye)
+assert st == 200 and [i['w'] for i in interior.get(pid9)['data']['items']] == [50, 30, 30], r
+assert call(API, {'action': 'edit', 'id': pid9, 'ops': [{'k': 'items', 'id': 300, 'v': dict(pil, w=0)}]}, yeye)[0] == 400
+assert "TYPES.pillar = {" in _main
 # 내보낸 그림: 앱이 받을 10분짜리 열쇠 주소 (로그인 없이 그 주소로만), png·jpeg만
 import base64 as _b64
 PNG = 'data:image/png;base64,' + _b64.b64encode(b'\x89PNG\r\n\x1a\n' + b'0' * 100).decode()
