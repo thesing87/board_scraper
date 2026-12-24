@@ -88,6 +88,17 @@ def step(name):
 text = lambda sel: js("const e = document.querySelector(arguments[0]); return e ? e.innerText.replace(/\\s+/g, ' ').trim() : null", sel)
 state = lambda: kkachi.state(me)
 saved = lambda: state()['run']
+
+
+def until(cond, sec=8):
+    """서버 쪽이 그렇게 될 때까지 (PC가 바쁘면 저장이 늦게 닿음)"""
+    end = time.time() + sec
+    while not cond():
+        assert time.time() < end, ('기다려도 안 됨', state())
+        time.sleep(.03)
+
+
+stored = lambda: until(lambda: (saved() or {}).get('seq') == js('return (run || held).seq'))     # 화면이 마지막으로 저장한 것이 서버에 닿을 때까지
 at = lambda x: js('const r = cv.getBoundingClientRect(); return r.left + view.x + arguments[0] * view.s', x)     # 병 안의 가로 자리 → 화면 자리
 
 
@@ -107,12 +118,13 @@ def merge():
 
 
 def score(n):
-    """앵두를 n번 합친 것과 같은 점수의 병으로"""
+    """앵두를 n번 합친 것과 같은 점수의 병으로. 과일은 저마다 다른 넷만 남김 (굴러가던 것이 뒤늦게 합쳐져 점수가 달라지지 않게)"""
+    js('fs = []; for (const f of [[6, 120, 440], [5, 264, 456], [4, 346, 380], [3, 60, 340]]) Object.assign(add(...f), {t: 1})')
     js('G.made = G.made.map((v, l) => l === 1 ? arguments[0] : 0); G.bonus = G.punch = 0; G.score = G.merges = arguments[0]; G.drops = arguments[0] * 2; G.long = 1', n)
 
 
 # 서로 다른 큰 과일을 병 위로 넘치게 쌓음 (같은 것끼리 합쳐지면 작은 과일 없이 생긴 것이라 서버가 점수를 깎음)
-SPILL = "for (const [l, x, y, o] of [[9, 200, 437, 0], [10, 200, 258, 0], [8, 200, 70, 2.9], [7, 200, -70, 2.9]]) Object.assign(add(l, x, y), {t: 1, o});"
+SPILL = "fs = []; for (const [l, x, y, o] of [[9, 200, 437, 0], [10, 200, 258, 0], [8, 200, 70, 2.9], [7, 200, -70, 2.9]]) Object.assign(add(l, x, y), {t: 1, o});"
 DONE = "page === 'over' && !document.getElementById('standing').textContent.includes('올리는')"
 
 
@@ -160,7 +172,7 @@ def play():
 
     # ---- 멈춤: 서버에 바로 저장, 소리 끔은 기억 → 나갔다가 새로 열어도 과일 자리까지 그대로
     wait('G.shake <= 0'); merge(); score(340); time.sleep(.8)
-    tap('#pause'); wait("page === 'pause'"); time.sleep(.25)
+    tap('#pause'); wait("page === 'pause'"); stored()
     assert saved()['data']['score'] == 340, saved()
     t = js('return G.t'); time.sleep(.3); assert js('return G.t') == t
     tap('[data-do=mute]'); assert js('return quiet && out.gain.value === 0') and text('[data-do=mute]') == '소리 꺼짐'
@@ -188,11 +200,11 @@ def play():
 
     # ---- 새로 시작: 담던 병은 지금 점수로 기록에 남음 (멈춤 화면에서, 처음 화면에서)
     tap('[data-do=begin]'); wait("page === 'play' && !want"); merge(); score(2000); time.sleep(.7)
-    tap('#pause'); wait("page === 'pause'"); tap('[data-do=again]'); wait("page === 'ask'"); tap('[data-do=yes]'); wait("page === 'play' && G.drops === 0"); time.sleep(.4)
+    tap('#pause'); wait("page === 'pause'"); tap('[data-do=again]'); wait("page === 'ask'"); tap('[data-do=yes]'); wait("page === 'play' && G.drops === 0"); until(lambda: state()['plays'] == 2)
     st = state(); assert st['plays'] == 2 and st['best'] == 2000 and [r['me'] for r in st['week']['rows']] == [True, False], st
     merge(); score(55); time.sleep(.7); tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'"); time.sleep(.2)
     tap('[data-do=anew]'); assert js('return page') == 'home' and text('[data-do=anew]').startswith('한 번 더 누르면 새로 시작해요')
-    tap('[data-do=anew]'); wait("page === 'play'"); time.sleep(.4)
+    tap('[data-do=anew]'); wait("page === 'play'"); until(lambda: state()['plays'] == 3)
     with storage._db() as c:
         assert [r[0] for r in c.execute('SELECT score FROM kkachi_scores WHERE user_id = ? ORDER BY id', (me,))][1:] == [2000, 55]
     # 한 번도 못 합친 병은 기록하지 않음
@@ -201,9 +213,10 @@ def play():
     step('새로 시작')
 
     # ---- 다른 기기에서 그 병을 더 담았으면 이어 담으려 할 때 바로 알리고 그 병으로 바꿔 놓음. 끝냈으면 끝났다고 알림
-    merge(); score(120); time.sleep(.7); tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'"); time.sleep(.25)
+    merge(); score(120); time.sleep(.7); tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'"); stored()
     run = saved()
     kkachi.save(me, run['id'], run['seq'] + 20, {**run['data'], 'score': 980})
+    js('seenAt = performance.now()')      # 처음 화면을 15초 넘게 열어 두었으면 누르는 순간 새 병을 먼저 읽기도 해서, 막 읽은 것으로 맞춤
     tap('[data-do=resume]'); wait("page === 'home' && !!document.querySelector('.word')")
     assert text('.word') == '다른 기기에서 더 담은 병이 있어요' and '980점' in text('#panel .main'), text('#panel')
     tap('[data-do=resume]'); wait("page === 'play'"); assert js('return G.score') == 980
@@ -225,7 +238,7 @@ def play():
     js("seenAt = -1e6; window.appTabHidden()"); time.sleep(.1); js("window.dispatchEvent(new Event('online'))")
     wait("store.get('unsent').length === 0"); time.sleep(.2)
     st = state(); assert st['plays'] == plays + 1 and st['best'] == n and st['run'] is None, st
-    tap('[data-do=begin]'); wait("page === 'play' && !want"); merge(); js('keep(true)'); time.sleep(.3)
+    tap('[data-do=begin]'); wait("page === 'play' && !want"); merge(); js('keep(true)'); stored()
     net(True); score(777); js('pause()'); wait("page === 'pause'"); time.sleep(.2); net(False)
     assert saved()['data']['score'] != 777
     open_game(); assert '777점' in text('#panel .main') and saved()['data']['score'] == 777, text('#panel')
@@ -247,6 +260,8 @@ def look():
     # ---- 화면 크기마다: 가로로 넘치지 않고, 눌러야 할 단추가 화면 안에 있고, 제목·병·판이 겹치지 않음
     #      처음 화면은 가장 길 때로: 담던 병이 있고, 선반에 넷(나는 다섯째)과 지난주 1등이 있음
     device(phone=True); as_app()
+    with storage._db() as c, c:      # play에서 낸 내 기록은 비움
+        c.execute('DELETE FROM kkachi_scores WHERE user_id = ?', (me,))
     for i, name in enumerate(('papa1', 'kid01', 'gran1')):
         kkachi.finish(person(name), f'run-{name}', ended(500 + i))
     kkachi.finish(mom, 'run-mom-0', ended(1500))

@@ -118,33 +118,48 @@ try:
     assert r == [None, '–', '–'], r
 
     # 목표 음 맞추기: 처음 목표는 라3
+    # 마이크 소리의 어디쯤에서 재기 시작하는지와 PC가 얼마나 바쁜지는 그때마다 다름 → 화면 안에서 0.01초마다 적어, 소리가 보인 시간과 견줌
+    js("""document.getElementById('pr-mode').addEventListener('click', () => {
+            const n = document.getElementById('pr-n'), s = document.getElementById('pr-s-time');
+            window._log = []; window._rec = setInterval(() => _log.push([performance.now(), n.textContent !== '–', n.className === 'ok', parseFloat(s.textContent)]), 10);
+          }, { once: true })""")
     d.find_element('css selector', '#pr-mode [data-m=target]').click()
     assert vis('pr-keys') and vis('pr-score')
     assert txt('pr-tname') == '라3' and txt('pr-thz') == '220Hz', txt('pr-tname')
     assert js("return document.querySelector('#pr-kb .sel').dataset.m") == '57'
-    t0 = time.time()
     seen = watch(8)
-    spent = time.time() - t0
+    log, t, pct = js("clearInterval(window._rec); return [window._log, document.getElementById('pr-s-time').textContent, document.getElementById('pr-s-in').textContent]")
     assert any(n == '라3' and v.startswith('정확') for n, v in seen), seen
     assert any(n == '도4' and v == '반음 3개 높아요' for n, v in seen), seen
     assert any(n == '미4' and v == '반음 7개 높아요' for n, v in seen), seen
-    t = float(txt('pr-s-time').rstrip('초')); pct = int(txt('pr-s-in').rstrip('%'))
-    assert spent * 0.6 <= t <= spent * 6 / 7 + 0.5, (t, spent)   # 7초마다 조용한 1초 빼고 낸 시간
-    assert 20 <= pct <= 45, pct           # 라3인 2초 / 낸 6초
+    t = float(t.rstrip('초')); pct = int(pct.rstrip('%'))
+    pairs = list(zip(log, log[1:]))
+    span = lambda pick: sum(b[0] - a[0] for a, b in pairs if pick(a)) / 1000
+    voiced, right, quiet = span(lambda a: a[1]), span(lambda a: a[2]), span(lambda a: not a[1])
+    assert voiced * 0.7 <= t <= voiced + 0.3, (t, voiced, quiet)        # 낸 시간 = 소리가 난 시간 (PC가 바쁘면 조금 덜 셈)
+    assert quiet > 0.5 and all(a[3] == b[3] for a, b in pairs if not a[1] and not b[1]), quiet      # 조용한 동안에는 안 늘어남
+    assert right > 1 and abs(pct - right * 100 / voiced) <= 6, (pct, right, voiced)       # 라3을 낸 만큼
     assert txt('pr-s-wob').startswith('±'), txt('pr-s-wob')
     d.save_screenshot(os.path.join(SHOTS, '2-target.png'))
-    # 다시 재기 → 0부터
+    # 다시 재기 → 누른 바로 그때 0부터
+    js("document.addEventListener('click', () => { window._zero = document.getElementById('pr-s-time').textContent; }, { once: true })")
     d.find_element('id', 'pr-s-reset').click()
-    assert float(txt('pr-s-time').rstrip('초')) < 0.3
+    assert js("return window._zero") == '0.0초', js("return window._zero")
     # 건반: 미 누르면 목표 미3, 옥타브 위로 → 미4 (그때 미4는 정확)
     assert vis('pr-credit') and 'Alexander Holm' in txt('pr-credit')   # 피아노 녹음 만든 사람 (사용 조건)
+    js("""window._plays = 0; const st = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { window._plays++; window._playAt = performance.now(); return st.apply(this, a); };
+          const n = document.getElementById('pr-n'), s = document.getElementById('pr-s-time'); window._log = [];
+          window._rec = setInterval(() => _log.push([performance.now(), n.textContent !== '–', s.textContent]), 10);""")
     d.find_element('css selector', '#pr-kb [data-m="52"]').click()
     assert txt('pr-tname') == '미3'
     wait(lambda: js("return performance.getEntriesByType('resource').some(r => r.name.endsWith('/piano/51.mp3') && r.responseStatus === 200)"))
-    time.sleep(1.5)   # 피아노 소리가 울리는 동안(2초)과 바로 뒤에는 마이크 소리를 내 노래로 안 셈
-    assert txt('pr-s-time') == '0.0초', txt('pr-s-time')
+    # 피아노 소리가 울리는 동안(2초)에는 마이크 소리를 내 노래로 안 셈 (소리를 받는 동안 센 것은 그대로)
+    wait(lambda: js("return window._plays") == 1); time.sleep(2)
+    log, at = js("clearInterval(window._rec); return [window._log, window._playAt]")
+    during = [x for x in log if at + 60 < x[0] < at + 1900]
+    assert sum(x[1] for x in during) > 20 and len({x[2] for x in during}) == 1, (len(during), {x[2] for x in during})
     # 옥타브를 넘길 때는 소리가 안 남. 듣기를 누르면 남
-    js("window._plays = 0; const st = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { window._plays++; return st.apply(this, a); }")
+    js("window._plays = 0")
     d.find_element('id', 'pr-oct-up').click(); time.sleep(.4)
     assert js("return window._plays") == 0
     d.find_element('id', 'pr-play').click(); wait(lambda: js("return window._plays") == 1)
@@ -156,6 +171,7 @@ try:
     d.save_screenshot(os.path.join(SHOTS, '3-target-high.png'))
 
     # 뒤로 → 목록, 마이크 꺼짐 · 다시 들어오면 고른 칸(목표 음)이 그대로
+    js("scrollTo(0, 0)")      # 건반을 누르느라 내려가 있으면 '뒤로'가 고정된 위 메뉴 뒤에 있음
     d.find_element('id', 'pr-back').click()
     wait(lambda: vis('list-view') and not vis('prac-view'))
     wait(lambda: js("return window._streams.length > 0 && window._streams.every(s => s.getTracks().every(t => t.readyState === 'ended'))"))
