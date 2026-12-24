@@ -10,7 +10,8 @@ import { HW, N, clamp, ease, lerp } from '/minicar-tracks.js';
 const { sin, cos, min, max, abs, PI, hypot } = Math;
 export const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const Quat = THREE.Quaternion;
-export const ART = (name, ext = 'webp') => `/minicar/${name}.${ext}?v=1`;      // 그림을 바꾸면 v를 올림 (오래 보관하게 줌)
+const NEW = { basket: 2, 'm-basket': 2 };      // 그림을 바꾸면 그 이름의 번호를 올림 (오래 보관하게 줌)
+export const ART = (name, ext = 'webp') => `/minicar/${name}.${ext}?v=${NEW[name] || 1}`;
 const LEN = .17;                                                               // 차의 길이(m)
 
 /* ───────── 그리는 틀 ───────── */

@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ARGS = sys.argv[1:]; sys.argv
 src = open(HERE + '/../art_submarine/pack.py', encoding='utf-8').read().split('b64 = lambda')[0]; exec(compile(src.replace("HERE = os.path.dirname(os.path.abspath(__file__));", f"HERE = {HERE!r};"), 'pack', 'exec'))      # read, turn, YAW, C
 OUT = os.path.abspath(HERE + '/../../app/static/minicar'); os.makedirs(OUT, exist_ok=True)
 WHEEL = json.load(open(HERE + '/wheel.json')); CARS = 'red blue yellow green police ice fire gold'.split()
-THINGS = 'cat teddy duck mug milk lemon pot engine wagon dino rocket soap bottle basket'.split(); SIDE = dict(cat=768, engine=768, wagon=512, dino=512, basket=768, pot=512, milk=256, lemon=256, soap=256, duck=384, mug=384, bottle=256)
+THINGS = 'cat teddy duck mug milk lemon pot engine wagon dino rocket soap bottle'.split(); SIDE = dict(cat=768, engine=768, wagon=512, dino=512, basket=768, pot=512, milk=256, lemon=256, soap=256, duck=384, mug=384, bottle=256)
 b64 = lambda a: base64.b64encode(a.tobytes()).decode(); kb = lambda *n: sum(os.path.getsize(f'{OUT}/{x}') for x in n) // 1024
 want = ARGS or [*CARS, *THINGS, 'flat', 'title', 'card']
 for k in [x for x in want if x in CARS + THINGS]:
