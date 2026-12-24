@@ -392,9 +392,13 @@ def _work_loop():
 _pitch_queue, _pitch_lock, _pitch_event, _pitch_worker = [], threading.Lock(), threading.Event(), None
 
 
+pitch_wanted = threading.Event()     # 새로 분석할 것이 생김: 집 PC에 맡기는 쪽(karaoke_pc)이 기다림
+
+
 def _queue_pitch(num, kind='session'):
     global _pitch_worker
     import karaoke_pitch
+    pitch_wanted.set()
     if not karaoke_pitch.available():
         return
     with _pitch_lock:
@@ -834,8 +838,11 @@ def _brief(conn, r):
     # 목록 줄에 곡 칩으로 보여줄 곡들 (부른 순서): {id, t: 제목('' = 제목 없음), f: ★}
     titles = [{'id': g['id'], 't': g['title'] or '', 'f': bool(g['favorite'])} for g in conn.execute(
         "SELECT id, title, favorite FROM karaoke_songs WHERE session_id = ? ORDER BY start", (r['id'],))]
+    # 음정 분석이 어디까지 됐나 (폴더 녹음은 곡마다 따로라 가장 덜 된 곡)
+    got = [analysis('song', g['id']) for g in titles] if r['kind'] == 'folder' else [analysis('session', r['id'])]
+    done = next((k for k in (None, 'run', 'nas', 'pc') if k in got), None) if r['status'] == 'ready' else None
     return {'id': r['id'], 'title': r['title'], 'started_at': r['started_at'], 'duration': r['duration'], 'size': r['size'],
-            'status': r['status'], 'songs': counts['n'] or 0, 'favorites': counts['f'] or 0, 'cut': cut, 'kind': r['kind'],
+            'status': r['status'], 'pitch': done, 'songs': counts['n'] or 0, 'favorites': counts['f'] or 0, 'cut': cut, 'kind': r['kind'],
             'titles': titles}
 
 
@@ -983,8 +990,29 @@ def peaks(session_id):
     return {'step': PEAK_STEP, 'peaks': out if any(out) else []}
 
 
+def analysis(kind, num):
+    """음정 분석이 어디까지 됐나: 'pc' 집 PC의 정밀 분석 · 'nas' NAS의 간이 분석 · 'run' 아직 하는 중 · None 이 서버에서는 못 함.
+    화면은 NAS가 뒤에서 하는 분석(karaoke_sep)이 끝나기 전에는 빠른 계산(karaoke_pitch)을 보이고, 그동안은 '하는 중'"""
+    import karaoke_pitch
+    import karaoke_sep
+    hq, sep, quick = (f(num) for f in ((song_pitch_hq_path, song_pitch_sep_path, song_pitch_path) if kind == 'song' else
+                                       (pitch_hq_path, pitch_sep_path, pitch_path)))
+    if os.path.isfile(hq):
+        return 'pc'
+    try:
+        size = os.path.getsize(sep)
+    except OSError:
+        size = 0
+    data = karaoke_pitch.read(sep) if 0 < size < 500 else None     # 짧은 파일은 하는 중·그만둠 표시일 수 있음 (pitch_worker._mark)
+    if size >= 500 or data and (data.get('v') or data.get('fail')):
+        return 'nas'
+    if os.path.isfile(quick):
+        return 'run' if size or karaoke_sep.ready() else 'nas'     # 뒤에서 할 모델이 없으면 빠른 계산이 끝
+    return 'run' if karaoke_pitch.available() and _ffmpeg() else None
+
+
 def pitch(song_id):
-    """곡 하나의 음정: {'state': 'ready'|'wait'|'off'|'none', 'step', 'start'(녹음 안 시각, v[0]의 자리), 'v', 'sum'(음역)}.
+    """곡 하나의 음정: {'state': 'ready'|'wait'|'off'|'none', 'step', 'start'(녹음 안 시각, v[0]의 자리), 'v', 'sum'(음역), 'by'(analysis)}.
     빼낸 구간도 v에는 그대로 있음 (화면이 건너뜀). 음역 요약은 빼낸 구간을 빼고.
     짧게 튄 음과 외딴 점은 지워서 줌 (karaoke_pitch.tidy, 저장된 파일은 그대로)"""
     import karaoke_pitch
@@ -1014,7 +1042,7 @@ def pitch(song_id):
     part = karaoke_pitch.tidy(v[a - pad:b + karaoke_pitch.TIDY_PAD])[pad:pad + max(0, b - a)]   # 튀는 음·외딴 점은 지우고 보냄
     kept = [x for k, x in enumerate(part) if not any(c['start'] <= base + (a + k) * step < c['end'] for c in cuts)]
     return {'state': 'ready', 'step': step, 'start': round(base + a * step, 3), 'v': part, 'sum': karaoke_pitch.summary(kept),
-            'hq': data is hq}
+            'hq': data is hq, 'by': analysis('song' if folder else 'session', num)}
 
 
 def audio_file(session_id):

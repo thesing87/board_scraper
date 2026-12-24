@@ -1,7 +1,7 @@
 """노래 듣기 화면의 목소리 음정: 음역 요약 · 곡 전체 지도(파형 자리) · 앞뒤 5초(3·10초) 그래프와 지금 음(정확/▲/▼/쉬는 중) · 누르거나 끌어 옮기기
 · 보이는 음은 위아래로 안 잘림 (음역 요약에 안 드는 잠깐 나온 음도), 그래프는 보이는 음을 따라 부드럽게 옮김 · 잠깐 튄 음은 안 보임
 · 다시 들어 볼 곳(비율·많이 벗어난 음) · 배속 · 소절 반복 · 기준음(길게 낸 음에서만) · 다른 화면으로 가면 꺼짐
-· 다른 곡으로 가면 그 곡 음정 · 목소리 없는 곡 · 계산 전 안내 · 편집 화면은 파형만 · 폴더 녹음 · 어두운 화면 · 좁은 폭 넘침 없음"""
+· 다른 곡으로 가면 그 곡 음정 · 목소리 없는 곡 · 계산 전 안내 · 편집 화면은 파형만 · 폴더 녹음 · 분석이 어디까지 됐나(분석 중·간이·정밀, 목록에도) · 어두운 화면 · 좁은 폭 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
@@ -128,7 +128,7 @@ try:
     wait(lambda: vis('player') and P()['on'])
     js("document.getElementById('audio').pause()")
     # 음역 요약 (첫 곡: 레4 ~ 레5, 많이 낸 음 솔4) · 파형 자리에는 지도
-    assert txt('p-range') == '음역 레4 ~ 레5많이 낸 음 솔4', txt('p-range')
+    assert txt('p-range') == '음역 레4 ~ 레5많이 낸 음 솔4간이분석완료', txt('p-range')
     assert vis('p-map') and vis('p-pitch') and vis('p-key') and not vis('wave')
     # 지금 음: 정확 · 높음 · 낮음 · 쉬는 중. 이름표(빨간 줄 위)와 왼쪽 건반이 그 색
     line = 32 + (js("return document.getElementById('p-pitch').clientWidth") - 32) * .35
@@ -236,7 +236,7 @@ try:
         const f = () => { const s = window.karaokePitch().tone; if (s && s.m != null && (!out.length || out[out.length - 1][0] !== s.hits)) out.push([s.hits, s.m]); if (a.currentTime < 30.78) requestAnimationFrame(f); else { a.pause(); done(out.map(x => x[1])); } }; f();""")
     want = [m for t, m in P()['notes'] if 9.9 < t < 10.7]   # 그래프에 보이는 막대 그대로 (곡 안 초)
     assert len(want) >= 4 and not quick, (quick, want)
-    js("document.getElementById('audio').currentTime = 5")
+    js("document.getElementById('audio').currentTime = 5"); wait(lambda: P()['on'] and '레5' in txt('p-range'))      # 첫 곡의 음정을 읽을 때까지 (위에서 0.7초 늦춤)
     soon = d.execute_async_script("const done = arguments[0], a = document.getElementById('audio'); a.currentTime = 7.1; a.play(); setTimeout(() => done(window.karaokePitch()), 350)")
     assert soon['tone'] and soon['tone']['m'] == 67, soon
     js("Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange'))")
@@ -285,6 +285,34 @@ try:
     assert not any(vis(i) for i in ('p-pitch', 'p-range', 'p-map', 'p-key', 'p-tools', 'p-spots')), [i for i in ('p-pitch', 'p-range', 'p-map', 'p-key', 'p-tools', 'p-spots') if vis(i)]
     assert P()['loop'] is None and P()['rate'] == 1 and audio('playbackRate') == 1
     js("location.hash = arguments[0]", f'#s-{sid}'); wait(lambda: vis('p-map') and vis('p-spots') and not vis('wave'))
+
+    # ---- 분석이 어디까지 됐나: NAS가 뒤에서 하는 중 → 끝(간이) → 집 PC(정밀). 듣고 있으면 저절로 바뀌고 그래프는 그대로. 목록 줄에도
+    row = lambda i: js("return document.querySelector(`#sessions [data-s='${arguments[0]}'] .an`)?.textContent", i)
+    mark = lambda: js("return [...document.querySelectorAll('#p-range .an')].map(e => e.className + ' ' + e.textContent)")
+    to_list = lambda: (js("location.hash = ''"), wait(lambda: not vis('session-view') and row(sid)))
+    js("const s = window.setTimeout; window.setTimeout = (f, t, ...a) => s(f, t === 30000 ? 700 : t, ...a)")
+    to_list(); assert row(sid) == row(fid) == '간이분석완료', (row(sid), row(fid))
+    kp.write(karaoke.pitch_sep_path(sid), {'step': 0.05, 'ver': 1, 'v': [], 'try': 1})
+    js("location.hash = arguments[0]", f'#s-{sid}'); wait(lambda: mark() == ['an run 분석 중'])
+    at(3.4); d.save_screenshot(os.path.join(SHOTS, '8-run.png'))
+    kp.write(karaoke.pitch_hq_path(sid), {'step': 0.05, 'ver': 2, 'by': 'pc', 'v': v})
+    wait(lambda: mark() == ['an pc 정밀분석완료'])
+    assert P()['on'] and P()['now'] == '라4 정확' and vis('p-map'), P()
+    d.save_screenshot(os.path.join(SHOTS, '9-pc.png'))
+    to_list(); wait(lambda: row(sid) == '정밀분석완료')
+    assert row(fid) == '간이분석완료'      # 폴더 녹음은 곡이 모두 정밀이어야 정밀
+    for g in karaoke.session(fid)['items']:
+        assert karaoke.state()['sessions'][[x['id'] for x in karaoke.state()['sessions']].index(fid)]['pitch'] == 'nas'
+        kp.write(karaoke.song_pitch_hq_path(g['id']), {'step': 0.05, 'ver': 2, 'by': 'pc', 'v': [690] * 120})
+    os.remove(karaoke.pitch_hq_path(sid)); kp.write(karaoke.pitch_sep_path(sid), {'step': 0.05, 'ver': 1, 'v': v})
+    js("location.reload()"); wait(lambda: row(fid) == '정밀분석완료' and row(sid) == '간이분석완료')
+    d.save_screenshot(os.path.join(SHOTS, '10-list.png'))
+    js("document.querySelector('.site-theme-btn').click()"); time.sleep(.3); d.save_screenshot(os.path.join(SHOTS, '11-list-dark.png'))
+    js("document.querySelector('.site-theme-btn').click()")
+    d.execute_cdp_cmd('Emulation.setDeviceMetricsOverride', {'width': 320, 'height': 900, 'deviceScaleFactor': 1, 'mobile': False}); time.sleep(.3)
+    assert js("return document.documentElement.scrollWidth <= window.innerWidth")
+    d.save_screenshot(os.path.join(SHOTS, '12-list-320.png'))
+    js("location.hash = arguments[0]", f'#s-{sid}'); wait(lambda: P()['on'] and mark() == ['an nas 간이분석완료'])
     for wide in (320, 360, 420, 900):
         d.execute_cdp_cmd('Emulation.setDeviceMetricsOverride', {'width': wide, 'height': 900, 'deviceScaleFactor': 1, 'mobile': False}); time.sleep(.3)
         assert js("return document.documentElement.scrollWidth <= window.innerWidth"), wide

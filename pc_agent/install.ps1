@@ -3,7 +3,8 @@
 #   powershell -ExecutionPolicy Bypass -File pc_agent\install.ps1 -Nas <NAS의 집 안 주소>
 #
 # 하는 일 (관리자 승인이 필요해서 승인 창이 뜸):
-# 1. agent.py와 tidy.py·assemble.py(3D 다듬기와 부품 조립, Blender가 깔려 있으면 씀), parts.py·skeleton.py·bones.py(3D 부품 나누기, 뼈대는 SkinTokens가 깔려 있으면 넣음), dots.py(도트)를 LocalAI\agent로 복사하고 서명 키를 만듦 (config.json, 이 사용자와 관리자만 읽음)
+# 1. agent.py와 tidy.py·assemble.py(3D 다듬기와 부품 조립, Blender가 깔려 있으면 씀), parts.py·skeleton.py·bones.py(3D 부품 나누기, 뼈대는 SkinTokens가 깔려 있으면 넣음), dots.py(도트)를 LocalAI\agent로 복사하고 서명 키를 만듦 (config.json, 이 사용자와 관리자만 읽음).
+#    이 저장소의 자리도 적어 둠: 노래 음정 정밀 분석은 저장소의 tools\pitch_hq와 .venv-pitch를 그대로 씀 (없으면 그 일만 하지 않음)
 # 2. Windows가 켜질 때(로그인 전에도) 도는 예약 작업 \LocalAI\Agent 등록. 관리자 권한 없이 돎
 # 3. 방화벽: NAS에서 오는 TCP 8799만 허용
 # 4. AI가 저절로 켜지던 것을 끔: 예약 작업 ComfyUI·OpenWebUI 사용 안 함, 시작프로그램의 Ollama 바로가기는 LocalAI\backup으로 옮김
@@ -50,7 +51,7 @@ try {
     if (-not (Test-Path $file)) { New-Item -ItemType File $file | Out-Null }
     icacls $file /inheritance:r /grant:r "${User}:F" '*S-1-5-18:F' '*S-1-5-32-544:F' | Out-Null
     if ($LASTEXITCODE) { throw 'config.json 권한을 정하지 못함' }
-    [IO.File]::WriteAllText($file, (@{ key = $key; port = 8799; allow = @($Nas) } | ConvertTo-Json -Compress))
+    [IO.File]::WriteAllText($file, (@{ key = $key; port = 8799; allow = @($Nas); repo = (Split-Path $PSScriptRoot) } | ConvertTo-Json -Compress))
     Write-Step '1. 관리 프로그램을 복사하고 키를 준비함'
 
     $action = New-ScheduledTaskAction -Execute $python -Argument "-X utf8 `"$Root\agent\agent.py`"" -WorkingDirectory "$Root\agent"

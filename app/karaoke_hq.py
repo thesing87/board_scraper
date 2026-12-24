@@ -1,4 +1,4 @@
-"""노래 음정 정밀 계산 — NAS 쪽 (계산은 이 PC의 tools/pitch_hq가 함: 목소리 분리 Demucs + RMVPE).
+"""노래 음정 정밀 계산 — NAS 쪽 (계산은 집 PC의 tools/pitch_hq가 함). 새 녹음은 karaoke_pc가 PC에 맡김.
 
 - 왜: 노래방 녹음은 반주가 크게 들어가서 NAS의 빠른 계산(karaoke_pitch)은 반주 음을 목소리로 읽음. 정답 세트(8곡 × 30초)에서
   빠른 계산 73% · 정밀 계산 97% (2026-12-22). 정밀 계산은 NAS(Celeron J3355, 메모리 1.8GB)에서 돌 수 없어 이 PC가 맡음.

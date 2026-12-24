@@ -208,7 +208,7 @@
             lastMonth = mk;
             if (s.id === st.renaming) return head + renameRow(s);
             return head + `<div class="row" data-s="${s.id}" role="link" tabindex="0">${dtHtml(s.started_at)}<div class="grow">${rowHead(s.started_at, s.title)}`
-                + `<div class="sub">${s.title ? `${dayLong(s.started_at)} · ` : ''}${s.songs}곡 · ${minutes(s.duration - (s.cut || 0))}${s.kind === 'folder' ? '<span class="tag">폴더</span>' : ''}</div>${chipsHtml(s, 'data-g')}</div>`
+                + `<div class="sub">${s.title ? `${dayLong(s.started_at)} · ` : ''}${s.songs}곡 · ${minutes(s.duration - (s.cut || 0))}${s.kind === 'folder' ? '<span class="tag">폴더</span>' : ''}${anHtml(s.pitch)}</div>${chipsHtml(s, 'data-g')}</div>`
                 + `<button type="button" class="pen" data-rn="${s.id}" aria-label="이름 바꾸기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>`
                 + (s.status === 'processing' ? '<span class="pill wait">정리 중</span>' : s.favorites ? STAR : CHEV) + '</div>';
         }).join('');
@@ -508,6 +508,7 @@
         }
         $('s-msg').textContent = ''; $('e-msg').textContent = '';
         renderSession();
+        refreshPitch();
         const song = songId ? st.s.items.find(x => x.id === songId) : null;
         if (song) playFrom(song.start);
         else if (st.songIdx < 0) setSong(0);
@@ -723,6 +724,9 @@
             key: '#2A2F38', key2: '#0B0D10', keyText: '#C3C7CE', keyLine: '#454C58', edge: '#363C47', rest: '#C3C7CE',
             win: '#343A46', winLine: '#6B7482', scale: '#7C8492', live: '#93C5FD', best: '#F5B563', past: ['#D6D9DE', '#838B98'], next: ['#7C8492', '#4D5562'] }
     };
+    // 음정 분석이 어디까지 됐나 (karaoke.analysis): 집 PC의 정밀 분석 · NAS의 간이 분석 · 하는 중. 목록과 듣기 화면이 같이 씀
+    const AN = { pc: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>정밀분석완료', nas: '간이분석완료', run: '분석 중' };
+    const anHtml = by => AN[by] ? `<span class="an ${by}">${AN[by]}</span>` : '';
     const themeNow = () => document.documentElement.classList.contains('theme-dark') ? 'dark' : 'light';
     let pspan = Number(storageGet('karaoke_span', '5'));   // 그래프에 보이는 초 (이 기기에 기억)
     if (!PROWS[pspan]) pspan = 5;
@@ -739,9 +743,14 @@
         if (pit.id !== g.id) return;
         pit.of = g.id;
         pit.data = status === 200 && data ? data : { state: 'off' };
-        // 아직 계산 중이면 30초마다 다시 (화면을 보고 있는 동안만)
-        if (pit.data.state === 'wait') pit.timer = setTimeout(() => { if (pit.id === g.id && st.view !== 'list') { pit.id = null; loadPitch(cur()); } }, 30000);
+        // 아직 계산 중이거나 분석이 덜 끝났으면 30초마다 다시 (화면을 보고 있는 동안만)
+        if (pit.data.state === 'wait' || pit.data.by === 'run') pit.timer = setTimeout(() => { if (pit.id === g.id && st.view !== 'list') refreshPitch(); }, 30000);
         preparePitch(true);
+    }
+    // 읽어 둔 음정이 집 PC의 정밀 분석이 아니면 그사이 더 나은 것이 나왔을 수 있어 다시 읽음 (같은 곡 화면으로 돌아왔을 때 등). 읽는 동안은 보던 그대로
+    function refreshPitch() {
+        if (!st.s || !pit.data || pit.of !== pit.id || pit.data.by === 'pc' || !['wait', 'ready'].includes(pit.data.state)) return;
+        pit.id = null; loadPitch(cur());
     }
     // 곡 안 시간(빼낸 구간을 뺀)으로 점을 옮겨 둠. 빼낸 구간·음 없는 곳은 NaN(선이 끊김)
     function preparePitch(force) {
@@ -919,7 +928,7 @@
             pit.on = !!pit.ts;
             range.hidden = d.state === 'off';
             range.innerHTML = d.state === 'wait' ? '<span class="wait">음정 계산 중…</span>' : !pit.on ? '<span class="wait">목소리 음정을 찾지 못했어요</span>'
-                : `<span>음역 <b>${esc(d.sum.lo)} ~ ${esc(d.sum.hi)}</b></span><span>많이 낸 음 <b>${esc(d.sum.top)}</b></span>`;
+                : `<span>음역 <b>${esc(d.sum.lo)} ~ ${esc(d.sum.hi)}</b></span><span>많이 낸 음 <b>${esc(d.sum.top)}</b></span>${anHtml(d.by)}`;
             $('p-pitch').hidden = !pit.on && d.state !== 'wait';
             $('p-pitch-wait').hidden = d.state !== 'wait';
             renderSpots();

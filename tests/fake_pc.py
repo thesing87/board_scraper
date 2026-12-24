@@ -118,6 +118,9 @@ class FakePC:
         agent.chat, agent.make, agent.make_sound, agent.make_model = self._chat, self._make, self._make_sound, self._make_model
         agent.make_dots, agent.make_walk = self._make_dots, self._make_walk
         agent.plan_parts, agent.make_split = self._plan_parts, self._make_split
+        self.pitch, self.gpu_free = None, True          # pitch(item): 노래 음정 정밀 분석 대신 부를 것. None이면 준비가 안 된 PC
+        agent.pitch_command = lambda repo: ['fake'] if self.pitch else None
+        agent.pitch_free, agent.make_pitch = lambda engines: self.gpu_free, self._make_pitch
         agent.gpu_memory = lambda: {'used': 1400, 'total': 16303}
         agent.someone_active = lambda: self.user_active
         agent.keep_awake = lambda on: setattr(self, 'held', on)
@@ -155,6 +158,12 @@ class FakePC:
     def _wait(self, job):
         while not self.hold.wait(0.05):
             job.check()
+
+    def _make_pitch(self, job, engines, repo, item):
+        self.specs.append(job.spec)
+        job.note('노래 음정을 분석하는 중')
+        self._wait(job)
+        self.pitch(item)
 
     def _chat(self, job, engines):
         spec = job.spec

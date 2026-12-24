@@ -21,10 +21,12 @@ NAS(Celeron J3355, 메모리 1.8GB)의 빠른 계산(karaoke_pitch)은 노래방
 - 저장 꼴은 NAS 빠른 계산과 같음: {'step': 0.05, 'ver': VER, 'v': [음 × 10 (MIDI, 라4 = 690), 0 = 음 없음]}
 
 NAS와 주고받기: ssh(~/.ssh/config의 nas) → 컨테이너 안 karaoke_hq.py (todo · cat · put). 집 밖이라 NAS에 안 닿으면 그냥 끝냄.
+새 녹음은 NAS(app/karaoke_pc.py)가 PC의 관리 프로그램(pc_agent/agent.py)에 맡겨 저절로 계산됨 (--only). 손으로는 판을 올려 모두 다시 할 때
 
 실행 (처음 한 번 tools/pitch_hq/setup.ps1):
   .\\tools\\pitch_hq\\run.ps1                 할 일 모두 계산해 올림
   .\\tools\\pitch_hq\\run.ps1 --list          할 일만 보기
+  .\\tools\\pitch_hq\\run.ps1 --only session:50,song:12   그것만 (이미 했어도 다시). 하나라도 실패하면 종료 코드 1
   .\\tools\\pitch_hq\\run.ps1 --file a.m4a    파일 하나 계산해 a.pitch.hq.json으로 (올리지 않음, 시험용)
 """
 import argparse
@@ -240,6 +242,17 @@ def upload(host, item, v):
         raise RuntimeError(f"올리기 실패: {r.stderr.decode('utf-8', 'replace').strip()[-300:]}")
 
 
+def picked(text):
+    """'session:50,song:12' → 할 일 목록"""
+    out = []
+    for part in text.split(','):
+        kind, _, num = part.strip().partition(':')
+        if kind not in ('session', 'song') or not num.isdigit():
+            raise argparse.ArgumentTypeError(f'session:번호나 song:번호로 적어 주세요: {part}')
+        out.append({'kind': kind, 'id': int(num)})
+    return out
+
+
 def summary(v):
     on = sum(1 for x in v if x)
     return f"{len(v) * STEP / 60:.1f}분 중 목소리 {on * STEP / 60:.1f}분"
@@ -249,6 +262,7 @@ def main():
     ap = argparse.ArgumentParser(description='노래 음정 정밀 계산 (이 PC → NAS)')
     ap.add_argument('--host', default='nas', help='ssh 별칭 (기본 nas)')
     ap.add_argument('--list', action='store_true', help='할 일만 보기')
+    ap.add_argument('--only', type=picked, help='이것만 계산 (예: session:50,song:12)')
     ap.add_argument('--file', help='파일 하나만 계산해 옆에 .pitch.hq.json으로 (올리지 않음)')
     a = ap.parse_args()
     for path in (MODEL, KIM):
@@ -264,7 +278,7 @@ def main():
         log(f"{dst}: {summary(v)}, {time.time() - t0:.0f}초")
         return
     try:
-        items = todo(a.host)
+        items = a.only or todo(a.host)
     except (RuntimeError, subprocess.TimeoutExpired, ValueError) as e:
         log(f"NAS에 닿지 않아 끝냄: {e}")
         return
@@ -294,6 +308,8 @@ def main():
             except Exception as e:   # 하나가 안 돼도 다음 것은 계속
                 log(f"[{k}/{len(items)}] {name} 실패: {e}")
     log(f"끝: {ok}/{len(items)}개 올림")
+    if a.only and ok < len(items):
+        sys.exit(1)
 
 
 if __name__ == '__main__':

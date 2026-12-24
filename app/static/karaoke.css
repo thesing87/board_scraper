@@ -135,6 +135,13 @@ html:not(.theme-dark) .rec-bar .rec-dot:not(.paused) { color: #A31515; }   /* �
 .range span { display: inline-flex; align-items: center; gap: 4px; background: var(--soft); border-radius: 999px; padding: 2px 9px; }
 .range b { color: var(--text); font-weight: 700; }
 .range .wait { color: var(--faint); background: none; padding: 2px 0; }
+/* 음정 분석이 어디까지 됐나: 정밀(집 PC) · 간이(NAS) · 하는 중. 듣기 화면의 음역 옆과 목록 줄 */
+.an { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.an svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.an.pc, .range .an.pc { background: #DCFCE7; color: #166534; }
+.an.nas, .range .an.nas { background: #F1F5F9; color: #475569; }
+.an.run, .range .an.run { background: none; color: var(--faint); font-weight: 500; }
+.row .sub .an { margin-left: 6px; vertical-align: 1px; }
 .range.busy, .spots.busy { opacity: .4; pointer-events: none; }   /* 다음 곡의 음정을 읽는 동안 */
 .map { display: block; width: 100%; height: 56px; margin: 10px 0 4px; border-radius: 6px; background: #EEF1F5; cursor: pointer; touch-action: none;
     -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -500,6 +507,9 @@ html.theme-dark :is(.btn3 .stop, .song.live, .rec-dot, .pr-note b.hi, .pr-verdic
 html.theme-dark :is(.pr-note b.lo, .pr-verdict.lo, .rp-note b.lo, .rp-note .c.lo, .day.sat span) { color: #7DB0FF; }
 html.theme-dark :is(.btn3 .stop, .erow.play input) { border-color: #7A3A3D; }
 html.theme-dark .pill { background: #172A45; }
+html.theme-dark .an.pc { background: #14361F; color: #86EFAC; }
+html.theme-dark .an.nas { background: #2A2F38; color: #C3C7CE; }
+html.theme-dark .an.run { background: none; color: var(--faint); }
 html.theme-dark .pill.bad { background: #3A1D20; color: #FCA5A5; }
 html.theme-dark .wave i:not(.p):not(.x) { background: #4B5566; }
 html.theme-dark :is(.wave, .zoom) i.x { background: #8A474B; }

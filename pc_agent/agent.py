@@ -9,6 +9,8 @@
 - 3D 부품 나누기: 캐릭터가 든 물건을 찾아 따로 그려 보여 주고(plan_parts), 확인하면 몸과 물건을 하나씩 만들어 뼈대를 넣고 조립함
   (make_split. 규칙은 parts.py, 뼈대는 SkinTokens로 skeleton.py, 조립은 Blender로 assemble.py)
 - 도트는 그림 네 장을 세 크기의 투명 PNG로, 걷기는 영상에서 여덟 장을 골라 시트로 (dots.py)
+- 노래 음정 정밀 분석 (make_pitch): 저장소의 tools/pitch_hq를 불러 녹음 하나씩. 녹음을 받고 결과를 올리는 것도 그 프로그램이 함.
+  AI를 켜지 않고도 하고, 게임처럼 다른 프로그램이 그래픽 카드를 쓰는 중이면 status의 pitch.free가 false라 NAS가 맡기지 않음
 
 Windows가 켜질 때 로그인 전에도 도는 예약 작업 '\\LocalAI\\Agent'로 실행 (install.ps1). 표준 라이브러리만 쓰고,
 미리보기 그림을 만들고 효과음·3D·도트를 다듬을 때만 Open WebUI에 이미 있는 Pillow·PyAV·numpy·scipy를 빌려 씀 (없으면 그 단계 없이).
@@ -43,7 +45,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 
-VERSION = 10                  # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7, 3D 색 다시 칠하기 8, 외출 모드 10)
+VERSION = 11                  # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7, 3D 색 다시 칠하기 8, 외출 모드 10, 노래 음정 11은 app/karaoke_pc.py가 status의 pitch로 앎)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\LocalAI
 SCRIPTS = os.path.join(ROOT, 'scripts')
@@ -117,6 +119,11 @@ DOT_IDEAS = ('The user wants {what} as pixel art. Write exactly {count} English 
              'Every description must follow everything the user asked. Vary only what the user left open, such as shape, details, colors and materials, so that the user gets {count} clearly different choices. '
              'Describe only the {thing} itself and how it looks: no background, no scene, no art style, no camera, no text.{more}')
 DOT_KINDS = {'item': ('one game item', 'object', ''), 'hero': ('one game character', 'character', ' Always name body type, hair, face, clothes, shoes and colors. One character standing, no animals or people beside it.')}
+# 노래 음정 정밀 분석 (tools/pitch_hq): 그래픽 메모리를 3.5GB쯤 씀 (MB). 그래픽 카드가 이만큼(%) 넘게 일하고 있으면 게임 등을 하는 중으로 봄
+PITCH_MEMORY, PITCH_LOAD = 5000, 30
+PITCH_TIMEOUT = 60 * 60
+PITCH_ITEM = re.compile(r'(?:session|song):\d{1,9}')
+
 VIEW_NAMES = {'right': '옆모습', 'front': '앞모습', 'back': '뒷모습', 'front-right': '앞쪽 대각선', 'back-right': '뒤쪽 대각선'}
 
 log = logging.getLogger('agent')
@@ -1289,6 +1296,32 @@ def make_walk(job, engines, pictures, rest, again=None):
     job.made = {'kind': 'walk', 'prompt': '', 'views': order, 'ms': ms}
 
 
+def pitch_command(repo):
+    """정밀 분석을 돌리는 명령. 저장소를 모르거나 준비(tools/pitch_hq/setup.ps1)가 안 됐으면 None"""
+    python, script = os.path.join(repo, '.venv-pitch', 'Scripts', 'python.exe'), os.path.join(repo, 'tools', 'pitch_hq', 'pitch_hq.py')
+    return [python, '-X', 'utf8', '-W', 'ignore', script] if repo and os.path.isfile(python) and os.path.isfile(script) else None
+
+
+def pitch_free(engines):
+    """그래픽 카드가 한가한지. AI가 켜져 있으면 쥐고 있는 메모리는 make_room이 내리므로 바쁜지만 봄. 잴 수 없으면 한가한 것으로"""
+    got = read_gpu()
+    if got['total'] is None:
+        return True
+    return (got['load'] or 0) < PITCH_LOAD and (engines.on or got['total'] - got['used'] > PITCH_MEMORY)
+
+
+def make_pitch(job, engines, repo, item):
+    """녹음 하나(item: 'session:50'이나 'song:12')의 음정을 분석해 NAS에 올림"""
+    command = pitch_command(repo)
+    if not command or not PITCH_ITEM.fullmatch(str(item)):
+        raise Refused('잘못된 요청이에요.')
+    job.note('노래 음정을 분석하는 중')
+    make_room(job, PITCH_MEMORY)
+    os.makedirs(job.dir, exist_ok=True)
+    run_program(job, engines, [*command, '--only', item], job.dir, PITCH_TIMEOUT)
+    log.info('pitch: %s', item)
+
+
 def run_workflow(job, engines, flow, label):
     """ComfyUI에 맡기고 끝날 때까지 기다려 결과 파일을 모두 [(만든 노드의 번호, 내용, 확장자)]로 돌려줌"""
     try:
@@ -1418,8 +1451,8 @@ def stream_chat(job, engines, body):
 
 
 class Jobs:
-    def __init__(self, engines):
-        self.engines, self.all, self.line = engines, {}, queue.Queue()
+    def __init__(self, engines, repo=''):
+        self.engines, self.repo, self.all, self.line = engines, repo, {}, queue.Queue()
         self.lock, self.current = threading.Lock(), None
         shutil.rmtree(WORK, ignore_errors=True)
         threading.Thread(target=self._work, daemon=True).start()
@@ -1428,7 +1461,7 @@ class Jobs:
         return self.current is not None or not self.line.empty()
 
     def add(self, spec):
-        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video', 'model', 'parts', 'dots', 'walk', *SOUNDS):
+        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video', 'model', 'parts', 'dots', 'walk', 'pitch', *SOUNDS):
             raise Refused('잘못된 요청이에요.')
         with self.lock:
             if spec['id'] in self.all:                     # 같은 요청을 다시 보냄: 하던 것을 그대로
@@ -1451,6 +1484,8 @@ class Jobs:
                 elif spec['kind'] in SOUNDS:
                     lyrics = spec.get('lyrics')
                     make_sound(job, self.engines, spec['kind'], str(spec.get('prompt') or ''), None if lyrics is None else str(lyrics), spec.get('seconds'))
+                elif spec['kind'] == 'pitch':
+                    make_pitch(job, self.engines, self.repo, spec.get('item'))
                 else:
                     pictures, prompt = [base64.b64decode(p) for p in spec.get('images') or []], str(spec.get('prompt') or '')
                     if spec['kind'] == 'dots':
@@ -1560,7 +1595,7 @@ class Agent:
     def __init__(self, config):
         self.key, self.allow, self.port = config['key'], set(config['allow']), int(config['port'])
         self.engines = Engines()
-        self.jobs = Jobs(self.engines)
+        self.jobs = Jobs(self.engines, config.get('repo') or '')
         self.away = Away()
         self.awake_until = 0
         self.nudge = threading.Event()       # _tick이 다음 차례를 기다리지 않고 바로 돌게
@@ -1600,8 +1635,9 @@ class Agent:
             self.nudge.clear()
 
     def status(self):
+        busy = self.jobs.busy()
         return {'version': VERSION, 'ai': self.engines.status(), 'gpu': gpu_memory(), 'user_active': someone_active(),
-                'busy': self.jobs.busy(), 'idle_minutes': self.engines.idle_minutes, 'away': self.away.view(), 'up_seconds': int(time.time() - boot_time())}
+                'busy': busy, 'pitch': {'free': not busy and pitch_command(self.jobs.repo) is not None and pitch_free(self.engines)}, 'idle_minutes': self.engines.idle_minutes, 'away': self.away.view(), 'up_seconds': int(time.time() - boot_time())}
 
     def power(self, mode):
         if mode not in ('sleep', 'shutdown'):

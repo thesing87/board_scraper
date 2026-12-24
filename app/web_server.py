@@ -114,6 +114,7 @@ import cards
 import card_bills
 import karaoke
 import karaoke_auto
+import karaoke_pc
 import apt_trades
 import fm_digest
 import memes
@@ -4072,6 +4073,7 @@ def run_api_server():
     stock_alerts.start()
     ev_charger.start()
     localai.start()
+    karaoke_pc.start()
     cards.start()
     threading.Thread(target=_ledger_recurring_loop, daemon=True).start()
     if COLLECTOR_STALL_MINUTES:
