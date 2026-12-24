@@ -1,6 +1,33 @@
 // 배낭 기사: 싸움 장면 그리기. 규칙(bagknight-play.js)의 지금 모습을 그대로 그림
 'use strict';
+const FALL = { slime: 0, bat: 1, goblin: 1, beetle: .4, shroom: .5, imp: 1, bones: .3 };      // 쓰러지는 괴물이 날아가며 도는 정도
+const POW = ['#ffb52e', '#fff8d8'];
 Object.assign(play, {
+    /* ───────── 보이는 움직임 ───────── 싸움의 셈에는 들지 않고 그리는 데만 쓰는 값 (play.step이 한 장면마다 부름) */
+    sway(dt) {
+        const h = this.hero, [mx, my] = this.dir(), go = h.hp > 0 && h.roll <= 0 ? Math.min(1, Math.hypot(mx, my)) : 0, dim = k => { h[k] = Math.max(0, h[k] - dt); };
+        h.lean += (go * .13 - h.lean) * .16;
+        dim('turn');
+        dim('land');
+        if (h.was && h.was !== h.side) h.turn = .12;
+        h.was = h.side;
+        if (h.rolled && h.roll <= 0) h.land = .16;
+        h.rolled = h.roll > 0;
+        if (h.hp <= 0) h.gone = (h.gone || 0) + dt;
+        if (h.roll > 0 && (this.tock = !this.tock)) this.ghosts.push({ x: h.x, y: h.y, f: clamp((.32 - h.roll) / .32, 0, 1), side: h.side, t: .2 });
+        for (const o of this.pows) o.t -= dt;
+        for (const o of this.ghosts) o.t -= dt;
+        for (const o of this.fell) {
+            const was = o.t;
+            o.t += dt;
+            if (o.boss) { if (o.t < 1.1 && Math.floor(o.t * 9) !== Math.floor(was * 9)) { fx.burst(o.x + rnd(-34, 34), o.y - rnd(10, FOE[o.k].top * .8), FOE[o.k].col, 10, 120); fx.quake(2.5); } }
+            else if (was < .34 && o.t >= .34) fx.puff(o.x + o.d * 46, o.y, '#e9dfc8', 8);
+        }
+        this.pows = this.pows.filter(o => o.t > 0);
+        this.ghosts = this.ghosts.filter(o => o.t > 0);
+        this.fell = this.fell.filter(o => o.t < (o.boss ? 2 : 1.05));
+        for (const e of this.foes) { e.kt = Math.max(0, (e.kt || 0) - dt); if (e.st !== 'in') e.born = Math.min(1, (e.born || 0) + dt / .32); }
+    },
     draw(c) {
         const h = this.hero, a = this.a, t = clock, M = MOOD[this.plan.mood], shake = fx.shake;
         const X = this.W <= VW ? (this.W - VW) / 2 : clamp(h.x - VW / 2, 0, this.W - VW), Y = this.H <= VH ? 0 : clamp(h.y - VH * .52, 0, this.H - VH);
@@ -19,12 +46,13 @@ Object.assign(play, {
             else { glow(c, x, y - 4, 40 + Math.sin(t * 9 + x) * 2, M.glow, .5); flame(c, x, y + 6, t + x, FIRE, .8); }
         }
         for (const m of this.mark) this.warn(c, m, t);
+        for (const o of this.ghosts) tumble(c, this.who, o.x, o.y, o.f, o.side, o.t * 1.5);
         for (const e of this.foes) this.aim(c, e);
         if (M.halo) {      // 어두운 곳에서는 저마다 둘레가 밝음
             for (const e of this.foes) if (e.st !== 'in') halo(c, e.x, e.y - e.z - e.F.ch * e.zoom, e.boss ? 110 : 40 * e.zoom, M.halo, .3);
             halo(c, h.x, h.y - 22, 56, M.halo, .42);
         }
-        const all = [...this.obs.map(o => [o.y, () => this.pillar(c, o, M, t)]), ...this.foes.map(e => [e.y, () => this.foe(c, e, t)]), [h.y, () => this.me(c, h, t)]];
+        const all = [...this.fell.map(o => [o.y - 4, () => this.corpse(c, o)]), ...this.obs.map(o => [o.y, () => this.pillar(c, o, M, t)]), ...this.foes.map(e => [e.y, () => this.foe(c, e, t)]), [h.y, () => this.me(c, h, t)]];
         for (const m of this.mark) if (m.k === 'spike' && m.did) all.push([m.y, () => { const q = m.t / .3; put(c, 'cluster', m.x, m.y + 4, { z: .8, sy: Math.min(1, (1 - q) * 5) * Math.min(1, q * 3 + .2) }); }]);
         if (this.box) all.push([this.box.y, () => this.chestbox(c)]);
         all.sort((p, q) => p[0] - q[0]);
@@ -32,6 +60,7 @@ Object.assign(play, {
         for (const q of this.gems) icon(c, 'gem', q.x, q.y, 15);
         for (const s of this.shots) this.shot(c, s);
         for (const m of this.mark) this.flash(c, m);
+        for (const o of this.pows) this.pow(c, o);
         fx.draw(c);
         fx.words(c);
         c.restore();
@@ -72,6 +101,7 @@ Object.assign(play, {
 
     /* ───────── 바닥에 미리 알려 주는 자리 ───────── */
     warn(c, m, t) {
+        if (m.k === 'crack') { this.crack(c, m); return; }
         if (m.k !== 'fall' && m.k !== 'spike') return;
         const ice = m.ice, red = ice ? '40, 190, 255' : '255, 66, 34';
         if (!m.did) {
@@ -184,8 +214,42 @@ Object.assign(play, {
         }
         c.restore();
     },
+    /* 땅이 갈라진 자국: 가운데에서 별 모양으로 뻗었다가 사라짐 */
+    crack(c, m) {
+        const k = ease(clamp((.9 - m.t) / .16, 0, 1)), r = rng(m.a * 1e6);
+        c.save();
+        c.translate(m.x, m.y);
+        c.scale(1, .72);
+        c.globalAlpha = clamp(m.t / .45, 0, 1);
+        disc(c, 0, 0, m.r * k, 'rgba(255, 170, 60, .22)');
+        c.lineJoin = c.lineCap = 'round';
+        const L = Array.from({ length: 9 }, (_, i) => { const a = m.a + i * TAU / 9 + r() * .4, P = [[0, 0]]; for (let j = 1; j < 5; j++) { const q = m.r * k * j / 4 * (.8 + r() * .2), b = a + (r() - .5) * .34; P.push([Math.cos(b) * q, Math.sin(b) * q]); } return P; });
+        for (const [f, w] of [[INK, 7], ['#ff9a2a', 3.4], ['#ffe9a0', 1.2]]) { c.strokeStyle = f; c.lineWidth = w; for (const P of L) { c.beginPath(); P.forEach(p => c.lineTo(...p)); c.stroke(); } }
+        c.restore();
+    },
+    /* 때린 자리에 번쩍이는 별 */
+    pow(c, o) {
+        const q = 1 - o.t / .14, r = o.r * (.5 + .7 * ease(q));
+        c.save();
+        c.translate(o.x, o.y);
+        c.rotate(o.a);
+        c.globalAlpha = 1 - q * q;
+        POW.forEach((f, n) => { const z = n ? .62 : 1; c.fillStyle = f; c.beginPath(); for (let i = 0; i < 12; i++) { const a = i * TAU / 12, R = r * z * (i % 2 ? .3 : i % 4 ? .7 : 1); c.lineTo(Math.cos(a) * R, Math.sin(a) * R); } c.fill(); });
+        c.restore();
+    },
     flash(c, m) {
         const h = this.hero;
+        if (m.k === 'rain') {
+            if (m.x === undefined) return;
+            const Y = m.y - Math.max(0, m.t - .25) * 900, k = clamp(m.t / .25, 0, 1);      // 꽂힌 뒤에는 잠깐 남았다가 사라짐
+            if (!m.did) { ring(c, m.x, m.y, 9, 'rgba(255, 210, 62, .8)', 2, 4); c.globalAlpha = .5; line(c, m.x, Y - 46, m.x, Y - 14, '#fff3b8', 3); }
+            c.globalAlpha = m.did ? k : 1;
+            line(c, m.x, Y - 24, m.x, Y, INK, 5.4);
+            line(c, m.x, Y - 23, m.x, Y - 3, '#ffd23e', 2.8);
+            line(c, m.x, Y - 25, m.x, Y - 20, '#ff5a5a', 4.6);
+            c.globalAlpha = 1;
+            return;
+        }
         if (m.k === 'ring') {
             const r = m.r * (1.15 - m.t * 1.6), fl = m.flat ? 1.3 : 1, k = clamp(m.t / .3, 0, 1);
             c.globalAlpha = k;
@@ -219,37 +283,119 @@ Object.assign(play, {
         if (e.st === 'in') return;
         const up = e.z + (e.F.up ? e.F.up + Math.sin(e.ph * 5) * 3 : 0), big = (e.boss ? 54 : 1.35 * e.r) * (1 - e.z / 260);
         disc(c, e.x, e.y + 1, Math.max(5, big), 'rgba(8, 10, 28, .36)', Math.max(2, big * .32));
-        const jig = ['set', 'aim', 'raise'].includes(e.st) ? (Math.floor(e.ph * 30) % 2 ? 1 : -1) : 0;
+        const jig = ['set', 'aim', 'raise'].includes(e.st) && !(e.held > 0) ? (Math.floor(e.ph * 30) % 2 ? 1 : -1) : 0;
         const pose = {
             dragon: { up: 'f', air: 'f', fall: 'f', aim: 'm', breath: 'm', rain: 'm', dizzy: 'd' },
             golem: { raise: 'm', rain: 'm', smash: 's', aim: 's', dash: 's', dizzy: 'd' },
             king: { set: 'm', fly: 'j', dizzy: 'm' },
         }[e.k]?.[e.st] || '';
         const act = ['fly', 'run', 'dash'].includes(e.st) || e.k === 'bones' && e.st === 'rest' && e.t > .4 || e.k === 'imp' && e.st === 'rest' || e.k === 'shroom' && e.st === 'go' && e.t > 1.85;
-        mob(c, e.k, e.x, e.y - up + 2, e.ph, { jig, right: e.right, pose, m: e.st === 'set', act, still: e.st === 'rest', z: e.zoom, white: e.hit > .06 || e.st === 'set' && e.t < .1 ? (e.boss ? .4 : 1) : 0 });
+        const b = this.bend(e);
+        c.save();
+        c.translate(e.x, e.y);
+        c.rotate(b.rot);
+        c.scale(b.sx, b.sy);
+        mob(c, e.k, 0, 2 - up, e.ph, { jig, right: e.right, pose, m: e.st === 'set', act, still: e.st === 'rest', z: e.zoom, white: e.hit > .06 || e.st === 'set' && e.t < .1 ? (e.boss ? .4 : 1) : 0 });
+        c.restore();
         if (e.k === 'dragon' && e.st === 'breath') { const [x, y] = this.mouth(e); glow(c, x, y, 34, '#ff8a1f', .8); }
         if (e.slow > 0) for (let i = 0; i < 4; i++) { const q = e.ph * 2 + i * 1.57; disc(c, e.x + Math.cos(q) * e.r * 1.2, e.y - 12 + Math.sin(q) * 6 - i * 3, 2, i % 2 ? '#bdf3ff' : '#fff'); }
-        if (e.st === 'dizzy') for (let i = 0; i < 4; i++) { const q = t * 5 + i * 1.57; star(c, e.x + (e.k === 'dragon' ? (e.right ? 34 : -34) : 0) + Math.cos(q) * 22, e.y - e.F.top * .84 + Math.sin(q) * 6, 5.5, '#ffd23e', q); }
+        if (e.st === 'dizzy' || e.held > 0) for (let i = 0, n = e.boss ? 4 : 3; i < n; i++) { const q = t * 5 + i * TAU / n; star(c, e.x + (e.k === 'dragon' ? (e.right ? 34 : -34) : 0) + Math.cos(q) * (e.boss ? 22 : 12), e.y - (e.boss ? e.F.top * .84 : tall(e.k) * e.zoom + 4) + Math.sin(q) * (e.boss ? 6 : 3.5), e.boss ? 5.5 : 3.8, '#ffd23e', q); }
         if (!e.boss && e.hp < e.max) {
             const y = e.y - tall(e.k) * e.zoom - up - 6, q = Math.max(0, e.hp) / e.max, w = 13 * e.zoom;
             box(c, e.x - w - 2, y, w * 2 + 4, 7, INK, 3.5);
             box(c, e.x - w, y + 2, w * 2 * q, 3, '#ff5a4a', 1.5);
         }
     },
+    /* 괴물의 몸짓: 나타날 때 통통, 걸을 때 뒤뚱, 힘을 모을 때 웅크림, 달려들 때 쭉, 맞으면 휘청. 발을 축으로 { sx, sy, rot } */
+    bend(e) {
+        const b = e.born ?? 1, k = (e.kt || 0) / .3, wob = k * Math.sin((1 - k) * 11 + 1.2), s = e.right ? 1 : -1, soft = e.boss ? .22 : 1;
+        const pop = b < 1 ? 1 + Math.sin(b * Math.PI * 1.6) * .28 * (1 - b) : 1, grow = Math.min(1, b / .3 + .01);
+        let sx = pop * grow * (1 + .16 * k * soft), sy = (2 - pop) * grow * (1 - .13 * k * soft), rot = (e.kd || 0) * .34 * wob * soft;
+        if (e.boss) return { sx, sy, rot };
+        if (e.st === 'set') { const q = Math.sin(clamp(1 - e.t / .5, 0, 1) * Math.PI / 2); sx *= 1 + .13 * q; sy *= 1 - .17 * q; rot -= s * .1 * q; }
+        else if (e.st === 'run') { sx *= 1.12; sy *= .94; rot += s * .16; }
+        else if (e.st === 'fly' && e.k === 'slime') { const q = Math.cos((1 - e.t / .5) * Math.PI) ** 2; sy *= 1 + .26 * q; sx *= 1 - .16 * q; }
+        else if (e.st === 'go' && e.F.v && e.k !== 'bat' && !(e.held > 0)) { const w = Math.sin(e.ph * 9); rot += w * .07; sy *= 1 + Math.abs(w) * .05; }
+        return { sx, sy, rot };
+    },
+    /* 쓰러지는 괴물: 맞은 쪽으로 날아가 떨어지고, 납작해졌다가 사라짐. 대장은 그 자리에서 부르르 떨다가 주저앉음 */
+    corpse(c, o) {
+        const n = o.k + 'd';
+        c.save();
+        if (o.boss) {
+            const q = clamp((o.t - 1.1) / .3, 0, 1), end = clamp((o.t - 1.5) / .5, 0, 1), jig = o.t < 1.1 ? (Math.floor(o.t * 40) % 2 ? 2 : -2) : 0;
+            disc(c, o.x, o.y + 1, 54 * (1 - end), 'rgba(8, 10, 28, .34)', 17 * (1 - end));
+            c.globalAlpha = 1 - end;
+            c.translate(o.x + jig, o.y - o.up * Math.max(0, 1 - o.t * 5));
+            c.scale(1 + .06 * q, 1 - .16 * q);
+            put(c, n, 0, 2, { flip: o.right, white: o.t < 1.1 && Math.floor(o.t * 9) % 3 === 0 ? .5 : 0 });
+            c.restore();
+            return;
+        }
+        const q = clamp(o.t / .34, 0, 1), up = lerp(o.up, 0, q) + Math.sin(q * Math.PI) * 26, land = clamp((o.t - .34) / .16, 0, 1), end = clamp((o.t - .74) / .3, 0, 1), x = o.x + o.d * 46 * ease(q), j = Math.sin(land * Math.PI);
+        disc(c, x, o.y + 1, 13 * o.z * (1 - end), 'rgba(8, 10, 28, .3)', 4 * o.z * (1 - end));
+        c.globalAlpha = 1 - end;
+        c.translate(x, o.y - up);
+        if (q < 1) {      // 날아가는 동안: 쭉 늘어나며 돎
+            const w = o.t < .07 ? 1 : 0, m = Math.sin(q * Math.PI);
+            c.rotate(o.d * FALL[o.k] * lerp(0, .8, q));
+            c.scale(1 - .14 * m, 1 + .16 * m);
+            if (o.t < .1 || o.k === 'slime') mob(c, o.k, 0, 2, 0, { right: o.right, white: w, z: o.z, still: true }); else put(c, n, 0, 2, { flip: o.d < 0, z: o.z });
+        } else { c.scale(1 + .12 * j, 1 - .2 * j); put(c, n, 0, 3, { flip: o.d < 0, z: o.z }); }
+        c.restore();
+    },
     me(c, h, t) {
-        const w = this.who, s = h.side;
-        if (h.hp <= 0) { disc(c, h.x, h.y, 22, 'rgba(8, 10, 28, .36)', 6); hero(c, w, h.x, h.y, 'down', 0, s); return; }
-        disc(c, h.x, h.y + 1, 13, 'rgba(8, 10, 28, .36)', 4.4);
-        if (h.roll > 0) { hero(c, w, h.x, h.y, 'roll', clamp((.32 - h.roll) / .32, 0, 1), s); return; }
-        if (h.inv > 0 && h.inv < 1 && Math.floor(h.inv * 14) % 2) return;      // 맞은 뒤 깜빡임
-        if (h.inv > RULE.inv - .2) hero(c, w, h.x, h.y, 'hurt', 0, s, h.hold, h.inv > RULE.inv - .09);
-        else if (h.swing > 0) hero(c, w, h.x, h.y, h.act, 1 - h.swing / .28, s, h.with);
-        else hero(c, w, h.x, h.y, h.walk ? 'walk' : 'idle', h.walk ? h.walk * 9.4 : t, s, h.hold);
+        const w = this.who, s = h.side, o = { lean: h.lean, turn: h.turn / .12, land: h.land / .16 }, shade = (r = 13) => disc(c, h.x, h.y + 1, r, 'rgba(8, 10, 28, .36)', r * .34);
+        if (h.hp <= 0) {      // 뒤로 날아가 쓰러짐
+            const q = clamp((h.gone || 0) / .3, 0, 1), j = Math.sin(clamp(((h.gone || 0) - .3) / .22, 0, 1) * Math.PI);
+            disc(c, h.x, h.y, 22, 'rgba(8, 10, 28, .36)', 6);
+            c.save();
+            c.translate(h.x - s * 16 * ease(q), h.y - Math.sin(q * Math.PI) * 22);
+            if (q < .8) { c.rotate(-s * .9 * q); hero(c, w, 0, 0, 'hurt', 0, s); } else { c.scale(s * (1 + .1 * j), 1 - .2 * j); put(c, w + '-down', 0, 0); }
+            c.restore();
+            return;
+        }
+        if (h.ult) { this.trick(c, h, s, o); return; }
+        if (h.roll > 0) { const f = clamp((.32 - h.roll) / .32, 0, 1); shade(13 - 3 * Math.sin(f * Math.PI)); tumble(c, w, h.x, h.y, f, s); return; }
+        shade();
+        if (h.sore > 0 && h.sore < 1 && Math.floor(h.sore * 14) % 2) return;      // 맞은 뒤 깜빡임
+        if (h.sore > RULE.inv - .2) hero(c, w, h.x, h.y, 'hurt', clamp((RULE.inv - h.sore) / .2, 0, 1), s, h.hold, { white: h.sore > RULE.inv - .09 });
+        else if (h.swing > 0) hero(c, w, h.x, h.y, h.act, 1 - h.swing / h.T, s, h.with, o);
+        else hero(c, w, h.x, h.y, h.walk ? 'walk' : 'idle', h.walk ? h.walk * h.v / 8.8 : t, s, h.hold, o);
         if (!h.guard) return;
         c.globalAlpha = .1 + Math.sin(t * 4) * .04;
         disc(c, h.x, h.y - 21, 27, '#59b8ff', 28);
         c.globalAlpha = .8;
         ring(c, h.x, h.y - 21, 27, '#bfe6ff', 1.8, 28);
         c.globalAlpha = 1;
+    },
+    /* 필살기를 쓰는 모습 */
+    trick(c, h, s, o) {
+        const U = ULT[this.who], u = h.ult, w = this.who, cy = h.y - 12;
+        if (w === 'boy') {
+            const a = u.t * 17, k = Math.min(1, u.t / .15, (U.t - u.t) / .2), R = U.r * (.5 + .5 * k);
+            disc(c, h.x, h.y + 1, 15, 'rgba(8, 10, 28, .36)', 5);
+            c.globalAlpha = .16 * k;
+            disc(c, h.x, h.y, R, '#dff2ff', R * .8);
+            c.globalAlpha = 1;
+            const back = i => this.moon(c, h.x, cy + 6 - i * 13, R * (1 - i * .2), a + i * 2.1 - 3.6, a + i * 2.1, ['#fff', '#dff2ff', '#8fc4ff'], .56, 17);
+            back(0);
+            const x = Math.cos(a);
+            hero(c, w, h.x, h.y - 5 * k, 'spin', .5, s * (Math.sign(x) || 1), h.hold, { turn: 0 });
+            back(1);
+            back(2);
+            if (Math.random() < .8) { const q = rnd(TAU); fx.spark(h.x + Math.cos(q) * R, h.y + Math.sin(q) * R * .7, pickOne(['#fff', '#bfe6ff'])); }
+        } else if (w === 'helm') {
+            const up = u.t < .5 ? Math.sin(clamp(u.t / .36, 0, 1) * 1.9) * (u.t < .36 ? 1 : (.5 - u.t) / .14) : 0;
+            disc(c, h.x, h.y + 1, 13 - 5 * up, 'rgba(8, 10, 28, .36)', 4.4 - 1.6 * up);
+            if (u.t < .36) hero(c, w, h.x, h.y, 'jump', u.t / .36, s, h.hold);
+            else if (u.t < .5) hero(c, w, h.x, h.y - 51 * (.5 - u.t) / .14, 'slam', 1, s, h.hold);
+            else hero(c, w, h.x, h.y, 'slam', (u.t - .5) / .3, s, h.hold);
+        } else {
+            disc(c, h.x, h.y + 1, 13, 'rgba(8, 10, 28, .36)', 4.4);
+            hero(c, w, h.x, h.y, 'cast', u.t / U.t, s, h.hold, o);
+            if (u.t < .3) glow(c, h.x + s * 8, h.y - 62, 20 + u.t * 60, '#ffd23e', .7);
+            else for (let i = 0; i < 5; i++) { const y = h.y - 60 - (u.t - .3) * 900 - i * 16, x = h.x + s * 8 + (i - 2) * 9; line(c, x, y - 22, x, y, INK, 5); line(c, x, y - 21, x, y - 2, '#ffd23e', 2.6); }
+        }
     },
 });

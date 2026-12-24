@@ -1,4 +1,4 @@
-"""게임 '배낭 기사'의 규칙(bagknight-rules.js·bagknight-bag.js·bagknight-play.js)만 화면 없이 빠르게 돌려 보는 시험. 저절로 피하고 가방을 꾸리는 사람이 여러 모험을 떠남
+"""게임 '배낭 기사'의 규칙(bagknight-rules.js·bagknight-bag.js·bagknight-play.js·bagknight-skill.js)만 화면 없이 빠르게 돌려 보는 시험. 저절로 피하고 가방을 꾸리는 사람이 여러 모험을 떠남
 (크롬 하나에서 일꾼 여덟이 나눠 돌려 40초쯤, 씨앗을 정해 두어 돌릴 때마다 같은 결과)
  - 어떤 모험도 끝없이 이어지지 않고, 방마다 문이 열리고, 가방 속 물건은 겹치거나 밖으로 나가지 않음
  - 난이도: 처음에는 잘해도 끝까지 가기 어렵고, 마을을 고칠수록 멀리 감. 잘 피하면 서툰 쪽보다 훨씬 멀리 가고, 서툴러도 마을을 다 고치면 용을 만남
@@ -36,7 +36,7 @@ BOT = r"""
 pack.lay = pack.fit = () => {};
 pack.go = () => { pack.merge(); pack.items = pack.mine(); pack.close(); pack.done(); };
 /* 사람 흉내. wit(0~1)은 위험을 알아채는 정도: 반의 반 초마다 알아챘는지 새로 정함 */
-let wit = .78, awake = true, tick = 0, was = [0, 0], around = 0;
+let casts = 0, wit = .78, awake = true, tick = 0, was = [0, 0], around = 0;
 function think() {
     const h = play.hero, a = play.a;
     let ax = 0, ay = 0, jump = false;
@@ -83,6 +83,8 @@ function think() {
     const l = Math.hypot(ax, ay);
     play.stick = l > .01 ? { ox: 0, oy: 0, x: ax / l * 60, y: ay / l * 60, id: 1 } : null;
     if (jump) play.dash();
+    /* 필살기: 대장이거나 셋이 모였을 때. 서툰 쪽은 가끔 잊음 */
+    if (h.fury >= 1 && !h.ult && tick % 20 === 0 && Math.random() < wit && (play.plan.boss ? play.foes.some(e => e.boss && e.st !== 'in' && e.z < 9 && play.gap(e, h.x, h.y) < 60) : play.near(h.x, h.y, ULT[play.who].r + 20).length > 1)) { play.skill(); casts++; }
 }
 /* 전리품을 둘까지: 힘이 되는 것과 합쳐지는 자리를 고름. 서툰 쪽은 아무거나 */
 function pick() {
@@ -122,6 +124,7 @@ function trip(o, seed) {
     Math.random = rng(seed);
     wit = o.wit;
     last = null;
+    casts = 0;
     let s = 0;
     const lost = [];
     play.start(play.fresh(o.who, o.depth, o.home, o.castle), o.home, o.castle);
@@ -136,7 +139,7 @@ function trip(o, seed) {
     }
     later = [];
     if (!last) return { stuck: JSON.stringify([play.n, play.ph, play.wave, play.gates, play.foes.map(e => [e.k, e.st, e.x | 0, e.y | 0, e.hp | 0])]) };
-    return { ...last, n: play.n, hp: play.hero.hp, real: Math.round(s / 60), score: scoreOf(last), lost, bag: play.arms.map(a => a.k).join('+') };
+    return { ...last, n: play.n, hp: play.hero.hp, real: Math.round(s / 60), score: scoreOf(last), lost, casts, bag: play.arms.map(a => a.k).join('+') };
 }
 /* 처음부터 마을을 고쳐 가며 여러 모험: 싼 것부터 */
 function career(o, seed) {
@@ -167,7 +170,7 @@ for (let i = 0; i < 8; i++) {
     go();
 }
 """
-SRC = '\n'.join([STAGE, read('bagknight-rules.js'), read('bagknight-bag.js'), read('bagknight-play.js'), BOT])
+SRC = '\n'.join([STAGE, *(read(f'bagknight-{k}.js') for k in ('rules', 'bag', 'play', 'skill')), BOT])
 GOOD, POOR = .78, .35
 
 
@@ -186,13 +189,13 @@ def run(jobs):
 def tell(name, l):
     w = [r for r in l if r['win']]
     print(f"  {name}: {len(l)}판 {len(w)}승 ({len(w) / len(l):.0%}) · 깬 방 {sum(r['rooms'] for r in l) / len(l):.1f} · 쓰러진 방 {dict(sorted(Counter(r['n'] + 1 for r in l if not r['win']).items()))} · 걸린 시간 {median(r['secs'] for r in l) / 60:.1f}분"
-          f"{f' (이긴 판 {median(r["secs"] for r in w) / 60:.1f}분, 남은 하트 {sum(r["hp"] for r in w) / len(w):.1f})' if w else ''} · 보석 {median(r['gems'] for r in l)} · 맞은 방 {dict(sorted(Counter(n + 1 for r in l for n in r['lost']).items()))}", flush=True)
+          f"{f' (이긴 판 {median(r["secs"] for r in w) / 60:.1f}분, 남은 하트 {sum(r["hp"] for r in w) / len(w):.1f})' if w else ''} · 보석 {median(r['gems'] for r in l)} · 필살기 {sum(r['casts'] for r in l) / len(l):.1f}번 · 맞은 방 {dict(sorted(Counter(n + 1 for r in l for n in r['lost']).items()))}", flush=True)
 
 
 if __name__ == '__main__':
     t0 = time.time()
     home = lambda n: {'smith': n, 'herb': n, 'pack': n}
-    N = 24
+    N = 48
     groups = {}
     jobs = []
 
@@ -208,7 +211,7 @@ if __name__ == '__main__':
     group('소녀 마을 2', N, home=home(2), who='girl')
     group('소년 마을 2', N, home=home(2), resume=True)
     group('잘함 깊이 5', N, home=home(5), depth=5, castle=3)
-    group('잘함 깊이 10', 16, home=home(5), depth=10, castle=3)
+    group('잘함 깊이 10', 32, home=home(5), depth=10, castle=3)
     group('여러 판 잘함', 8, trips=16, stop=True)
     group('여러 판 서툶', 8, trips=20, stop=True, wit=POOR)
     if only:

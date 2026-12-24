@@ -1,4 +1,4 @@
-// 배낭 기사: 싸움. 나는 움직이고 구르기만 하고, 가방에 든 무기는 저마다 저절로 나감. 괴물·방의 숫자는 bagknight-rules.js, 그림은 bagknight-draw.js
+// 배낭 기사: 싸움. 나는 움직이고 구르고 필살기를 쓰고, 가방에 든 무기는 저마다 저절로 나감. 괴물·방의 숫자는 bagknight-rules.js, 필살기는 bagknight-skill.js, 그림은 bagknight-draw.js
 // - 한 판은 방 열둘(지역 셋마다 방 셋과 대장). 방에 들어설 때, 방을 깼을 때, 문을 열었을 때마다 pack()한 것을 저장해 이어서 할 수 있음
 'use strict';
 const play = {
@@ -12,15 +12,16 @@ const play = {
     /* 저장할 모양 */
     data() {
         const { seed, who, depth, n, ph, prize, wares, doors, kills, rooms, bosses } = this;
-        return { v: 1, seed, who, depth, n, ph, prize, hp: this.hero.hp, items: pack.open && this.before || pack.dump(), loot: wares, doors, gem: Math.round(this.gem * 100) / 100, kills, secs: Math.round(this.time), rooms, bosses };
+        return { v: 1, seed, who, depth, n, ph, prize, hp: this.hero.hp, items: pack.open && this.before || pack.dump(), loot: wares, doors, gem: Math.round(this.gem * 100) / 100, kills, secs: Math.round(this.time), rooms, bosses, fury: Math.round(this.hero.fury * 100) / 100 };
     },
     start(d, home, castle) {
         const W = HERO[d.who], power = powerOf(home, castle);
         Object.assign(this, { seed: d.seed, who: d.who, depth: d.depth, prize: d.prize, wares: d.loot, doors: d.doors, gem: d.gem, kills: d.kills, time: d.secs, rooms: d.rooms, bosses: d.bosses, deep: deep(d.depth), power, stick: null, moved: 0, arms: [], ended: false, before: null });
         pack.load(d.items, home, power);
         const base = W.hp + power.hp;
-        this.hero = { x: 0, y: 0, hp: d.hp, max: base, base, inv: 0, roll: 0, rcd: 0, kx: 0, ky: 0, walk: 0, swing: 0, face: 0, side: 1, guard: 1, gcd: 0 };
+        this.hero = { x: 0, y: 0, hp: d.hp, max: base, base, inv: 0, roll: 0, rcd: 0, kx: 0, ky: 0, walk: 0, swing: 0, T: .3, face: 0, side: 1, guard: 1, gcd: 0, fury: d.fury || 0, ult: null, sore: 0, lean: 0, turn: 0, land: 0 };
         this.equip();
+        hud.skill(this.who, this.hero.fury);
         this.enter(d.n, d.ph);
         hint(this.time < 3);
     },
@@ -61,13 +62,14 @@ const play = {
     },
     enter(n, ph = 'fight') {
         const h = this.hero;
-        Object.assign(this, { n, ph, plan: planOf(this.seed, n, this.depth), wave: 0, foes: [], shots: [], mark: [], gems: [], gates: null, box: null, wait: .7, stop: 0, cam: null });
+        Object.assign(this, { n, ph, plan: planOf(this.seed, n, this.depth), wave: 0, foes: [], shots: [], mark: [], gems: [], gates: null, box: null, wait: .7, stop: 0, slow: 0, cam: null, fell: [], pows: [], ghosts: [] });
         $('stage').classList.toggle('boss', this.plan.boss);
         fx.clear();
         this.size();
         h.x = this.a.x + this.a.w / 2;
         h.y = this.a.y + this.a.h - 26;
         h.roll = 0;
+        h.ult = null;
         hud.way();
         toast(placeOf(n), 1500);
         tune(this.plan.boss ? 'boss' : REGION[this.plan.region].mood);
@@ -113,7 +115,7 @@ const play = {
     up(id) { if (this.stick && this.stick.id === id) this.stick = null; },
     dash() {
         const h = this.hero;
-        if (!live || busy() || h.hp <= 0 || h.rcd > 0 || h.roll > 0) return;
+        if (!live || busy() || h.hp <= 0 || h.rcd > 0 || h.roll > 0 || h.ult) return;
         const [x, y] = this.dir(), l = Math.hypot(x, y);
         h.rx = l ? x / l : Math.cos(h.face);
         h.ry = l ? y / l : Math.sin(h.face);
@@ -122,6 +124,7 @@ const play = {
         h.inv = Math.max(h.inv, .4);
         h.rcd = h.cool;
         h.swing = 0;
+        h.neat = false;
         SFX.roll();
         fx.puff(h.x, h.y, '#fff3dc', 7);
     },
@@ -136,6 +139,10 @@ const play = {
         d = Math.max(1, Math.round(d * rnd(.9, 1.1) * (e.st === 'dizzy' ? 1.5 : 1)));
         e.hp -= d;
         e.hit = .12;
+        e.kt = .3;
+        e.kd = Math.sign(dx) || 1;
+        if (!a.ult) this.charge(e, d);
+        this.pows.push({ x: e.x - e.kd * 4, y: Y, t: .14, a: rnd(TAU), r: F.boss ? 30 : d > e.max * .3 ? 26 : 19 });
         e.vx += dx / l * kb * F.kb / e.zoom;
         e.vy += dy / l * kb * F.kb / e.zoom;
         const hard = d > 40 || e.st === 'dizzy';
@@ -156,6 +163,7 @@ const play = {
         if (e.dead) return;
         e.dead = true;
         this.kills++;
+        this.fell.push({ k: e.k, x: e.x, y: e.y, d: Math.sign(e.x - this.hero.x) || 1, t: 0, z: e.zoom, up: e.z + (F.up || 0), right: e.right, boss: e.boss });
         fx.burst(e.x, this.chest(e), F.col, F.boss ? 90 : e.big ? 34 : 18, F.boss ? 210 : 110);
         SFX.down();
         this.drop(e.x, e.y - 6, n);
@@ -168,22 +176,24 @@ const play = {
         SFX.big();
     },
     drop(x, y, n) { for (let i = 0; i < n; i++) this.gems.push({ x, y, vx: rnd(-50, 50), vy: rnd(-50, 30), t: 0, n: this.rich }); },
-    ouch(x, y) {
+    /* 아픔. e는 몸으로 부딪친 괴물. 구르는 동안이면 맞지 않고, 달려들던 것을 피한 것이면 필살기가 참 */
+    ouch(x, y, e) {
         const h = this.hero, l = Math.hypot(h.x - x, h.y - y) || 1;
+        if (h.roll > 0 && (!e || ['run', 'fly', 'dash'].includes(e.st))) this.neat();
         if (h.inv > 0 || h.hp <= 0 || this.ended || this.ph !== 'fight') return;
         h.kx = (h.x - x) / l * 170;
         h.ky = (h.y - y) / l * 170;
         if (h.guard) {
             h.guard = 0;
             h.gcd = h.shield;
-            h.inv = .7;
+            h.inv = h.sore = .7;
             SFX.guard();
             fx.burst(h.x, h.y - 15, ['#9cc8ff', '#fff', '#f9e130'], 16, 100);
             this.mark.push({ k: 'ring', x: h.x, y: h.y - 14, r: 24, t: .3, f: '#9cc8ff' });
             return;
         }
         h.hp--;
-        h.inv = RULE.inv;
+        h.inv = h.sore = RULE.inv;
         fx.quake(5);
         fx.burst(h.x, h.y - 18, ['#d8392c', '#ffc07a'], 12, 100);
         SFX.hurt();
@@ -236,9 +246,11 @@ const play = {
             let x = h.x, y = cy - 8;
             for (const q of l.slice(0, 4)) { const Y = this.chest(q); this.mark.push({ k: 'bolt', x, y, X: q.x, Y, t: .22 }); x = q.x; y = Y; hit(q, 40); }
         }
-        h.swing = .28;
-        h.with = a.k;
-        h.act = a.do === 'slash' || a.do === 'spin' ? 'swing' : a.do === 'thrust' ? 'thrust' : 'aim';
+        if (h.swing < h.T * .5 || a.do === 'spin') {      // 앞선 동작이 반은 지나야 다음 동작으로 (때리는 것은 그대로)
+            h.swing = h.T = a.do === 'spin' ? .4 : Math.min(.36, a.cd * .9);
+            h.with = a.k;
+            h.act = { slash: 'swing', spin: 'spin', thrust: 'thrust' }[a.do] || 'aim';
+        }
         return true;
     },
     boom(s) {
@@ -255,11 +267,14 @@ const play = {
         const h = this.hero, a = this.a;
         if (this.ph === 'fight') this.time += dt;
         if (this.stop > 0) { this.stop -= dt; return; }
+        if (this.slow > 0) { this.slow -= dt; dt *= .4; }
+        if (this.sway) this.sway(dt);      // 보이는 움직임만 (bagknight-scene.js)
         for (const m of this.mark) m.t -= dt;
         this.mark = this.mark.filter(m => m.t > 0);
         if (h.hp <= 0) return;
         this.walk(dt);
-        this.arms.forEach((w, i) => { w.t = Math.max(0, w.t - dt); if (w.t <= 0 && h.roll <= 0 && this.fire(w)) w.t = w.cd; hud.cool(i, w.t / w.cd); });
+        this.spell(dt);
+        this.arms.forEach((w, i) => { w.t = Math.max(0, w.t - dt); if (w.t <= 0 && h.roll <= 0 && !h.ult && this.fire(w)) w.t = w.cd; hud.cool(i, w.t / w.cd); });
         hud.guard(h.shield ? h.gcd / h.shield : 0);
         for (const e of this.foes) if (e.hp > 0) this.think(e, dt * this.deep.speed * REGION[this.plan.region].speed * (e.slow > 0 ? (e.boss ? .8 : .5) : 1), dt);
         this.shove();
@@ -288,11 +303,12 @@ const play = {
     },
     walk(dt) {
         const h = this.hero;
-        for (const k of ['inv', 'rcd', 'swing', 'gcd']) h[k] = Math.max(0, h[k] - dt);
+        for (const k of ['inv', 'sore', 'rcd', 'swing', 'gcd']) h[k] = Math.max(0, h[k] - dt);
         if (h.shield && !h.guard && !h.gcd) { h.guard = 1; SFX.put(); }
         hud.roll(h.rcd > 0);
         let [mx, my] = this.dir(), v = h.v;
         if (h.roll > 0) { h.roll -= dt; mx = h.rx; my = h.ry; v = Math.max(290, h.v * 2.3); if (Math.random() < .5) fx.puff(h.x, h.y, '#fff3dc', 1); }
+        if (h.ult) v *= ULT[this.who].walk;
         h.x += (mx * v + h.kx) * dt;
         h.y += (my * v * .9 + h.ky) * dt;
         h.kx *= .86;
@@ -327,7 +343,7 @@ const play = {
                     this.hurt(e, s.a.hit, s.vx, s.vy, s.a, 50);
                     s.t = Math.min(s.t, s.hit.size > 1 ? 0 : .5);
                 }
-            } else if (Math.hypot(h.x - s.x, h.y - 13 - s.y) < 6 + s.r && h.inv <= 0) { this.ouch(s.x, s.y + 13); s.t = 0; }
+            } else if (Math.hypot(h.x - s.x, h.y - 13 - s.y) < 6 + s.r) { const hurt = h.inv <= 0; this.ouch(s.x, s.y + 13); if (hurt) s.t = 0; }
             if (this.obs.some(o => Math.hypot(o.x - s.x, o.y - 14 - s.y) < o.r + 1)) { if (s.k === 'orb' && s.t > 0) this.boom(s); s.t = 0; }
             if (s.x < a.x - 4 || s.x > a.x + a.w + 4 || s.y < a.y - 34 || s.y > a.y + a.h) s.t = 0;
         }
@@ -336,6 +352,7 @@ const play = {
     /* 바닥에 미리 보인 자리가 터짐: 떨어지는 불·수정(fall), 솟는 수정(spike) */
     traps() {
         const h = this.hero;
+        for (const m of this.mark) if (m.k === 'rain') this.pour(m);
         for (const m of this.mark) if ((m.k === 'fall' || m.k === 'spike') && !m.did && m.t < .3) {
             m.did = true;
             if (m.k === 'fall') { SFX.big(); fx.quake(2); } else beep(rnd(500, 700), .09, 'triangle', .035, 200);
@@ -428,14 +445,15 @@ const play = {
             return;
         }
         if (this.ail(e, real)) return;
+        if (e.held > 0 && !e.z) { e.held -= real; this.bound(e, e.r); return; }      // 어질어질: 움직이지도 때리지도 못함
         BRAIN[e.k](e, dt, { h, a, dx, dy, l, to, go });
         if (e.st === 'fly') { e.x = clamp(e.x, a.x + e.r, a.x + a.w - e.r); e.y = clamp(e.y, a.y + 10, a.y + a.h - 3); } else this.bound(e, e.r);
-        if (e.z < 9 && this.gap(e, h.x, h.y) < (e.boss ? -4 : 3) && e.st !== 'dizzy' && e.st !== 'rest') this.ouch(e.x, e.y);
+        if (e.z < 9 && this.gap(e, h.x, h.y) < (e.boss ? -4 : 3) && e.st !== 'dizzy' && e.st !== 'rest') this.ouch(e.x, e.y, e);
     },
     /* 불과 독: 반 초마다 아픔. 이것으로 쓰러지면 true */
     ail(e, dt) {
         if (e.burn <= 0 && !e.dose) return false;
-        const y = this.chest(e), bit = (d, f, x) => { d = Math.max(1, Math.round(d)); e.hp -= d; fx.num(e.x + x, y - 16, d, f); };
+        const y = this.chest(e), bit = (d, f, x) => { d = Math.max(1, Math.round(d)); e.hp -= d; this.charge(e, d); fx.num(e.x + x, y - 16, d, f); };
         e.burn = Math.max(0, e.burn - dt);
         if (e.dose && (e.venom -= dt) <= 0) e.dose = 0;
         if (e.burn && Math.random() < .35) fx.spark(e.x + rnd(-9, 9), y + rnd(-12, 12), pickOne(['#f0801e', '#f9c430', '#d8392c']));

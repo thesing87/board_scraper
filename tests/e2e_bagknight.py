@@ -136,7 +136,7 @@ def play():
 
     # ---- 손가락을 밀면 그쪽으로 가고, 단추나 다른 손가락으로 구르고, 무기는 저절로 나감
     tap('[data-do=begin]'); wait("live && play.ph === 'fight'"); js(SAFE)
-    assert js("return document.getElementById('site-top').offsetHeight") == 0 and text('#how') == '화면을 밀면 움직여요. 무기는 저절로 나가요.'
+    assert js("return document.getElementById('site-top').offsetHeight") == 0 and text('#how') == '화면을 밀면 움직여요. 무기는 저절로 나가요. 맞기 직전에 구르면 필살기가 크게 차요.'
     x, y = js('return [play.hero.x, play.hero.y]')
     touch('touchStart', (190, 600)); touch('touchMove', (190, 530)); time.sleep(.5)
     assert js('return play.hero.y') < y - 25 and abs(js('return play.hero.x') - x) < 4
@@ -148,6 +148,20 @@ def play():
     wait('play.foes.length'); js('const e = play.foes[0]; e.st = "go"; e.x = play.hero.x + 20; e.y = play.hero.y - 6; e.hp = e.max = 9999'); wait('play.foes[0].hp < 9999')
     tap('#bagb'); assert not js('return pack.open') and '싸우는 동안에는' in js("return document.getElementById('toast').textContent")
     step('움직이기·구르기·베기')
+
+    # ---- 필살기: 때릴수록 차고, 달려드는 것을 구르며 피하면 크게 차고, 다 차기 전에는 못 씀. 주인공마다 다름
+    js('play.hero.fury = 0; hud.fury(0)'); tap('#ult'); assert js('return play.hero.ult') is None and '때릴수록 차요' in js("return document.getElementById('toast').textContent")
+    js('play.hurt(play.foes[0], 4000, 1, 0)'); a = js('return play.hero.fury'); assert .02 < a < .2, a
+    js('asleep = true; const h = play.hero; h.hp = 4; h.inv = 0; h.rcd = h.roll = 0; play.dash(); play.ouch(h.x, h.y); play.ouch(h.x, h.y)'); b = js('return [play.hero.hp, play.hero.fury, play.slow > 0]')
+    assert b[0] == 4 and abs(b[1] - a - .35) < .01 and b[2], (a, b)      # 한 번 구를 때 한 번만
+    js('const h = play.hero; h.roll = 0; h.inv = 0; h.neat = false; h.guard = 0; play.ouch(h.x, h.y); asleep = false'); assert js('return play.hero.hp') == 3; js(SAFE)
+    js('play.fill(1)'); assert js("return document.getElementById('ult').classList.contains('full')")
+    js('for (const w of play.arms) w.cd = w.t = 1e9; const e = play.foes[0]; e.hp = e.max = 9999; e.x = play.hero.x + 20; e.y = play.hero.y'); tap('#ult'); assert js('return play.hero.ult !== null && play.hero.fury') == 0
+    wait('play.hero.ult === null'); assert js('return play.foes[0].hp') < 9990 and js('return play.hero.fury') == 0; js('play.equip()')
+    for who in ('helm', 'girl'):
+        js("play.who = arguments[0]; play.hero.fury = 1; const e = play.foes[0]; e.hp = 9999; e.x = play.hero.x + 24; e.y = play.hero.y; for (const w of play.arms) w.cd = w.t = 1e9; play.skill()", who); wait('play.hero.ult === null && play.foes[0].hp < 9999'); js('play.equip()')
+    js("play.who = 'boy'; play.hero.hp = 5")
+    step('필살기')
 
     # ---- 방을 깨면 전리품: 끌어 넣기, 셋째는 못 가져감, 룬을 검에 붙여 화염검
     js(WIN); wait('pack.open'); time.sleep(.2)
@@ -272,7 +286,7 @@ def look():
             if (r.left < -.5 || r.top < -.5 || r.right > innerWidth + .5 || r.bottom > innerHeight + .5 || !e || !b.contains(e) && b !== e) out.push([b.id || b.dataset.do || b.dataset.who || b.className, Math.round(r.x), Math.round(r.y), Math.round(r.right), Math.round(r.bottom), e && (e.id || e.className)]); }
         if (document.documentElement.scrollWidth > innerWidth) out.push('가로로 넘침'); return out"""
     BIG = "pack.show([['bow', 0], ['spear', 1], ['shield', 0], ['glass', 0]], () => {})"
-    LOOK = {'마을': ('', '#town button'), '싸움': ("DO.resume()", '#stop, #bagb, #roll'), '멈춤': ('pause()', '#ov button'), '가방': (f"shut(); {BIG}", '#packgo, .thing'), '설명': ("pack.sel = pack.items.find(o => o.k === 'spear'); pack.lay()", '#packgo, [data-c]'),
+    LOOK = {'마을': ('', '#town button'), '싸움': ("DO.resume()", '#stop, #bagb, #roll, #ult'), '멈춤': ('pause()', '#ov button'), '가방': (f"shut(); {BIG}", '#packgo, .thing'), '설명': ("pack.sel = pack.items.find(o => o.k === 'spear'); pack.lay()", '#packgo, [data-c]'),
             '결과': ("pack.close(); play.hero.guard = 0; play.hero.inv = 0; play.hero.hp = 1; pack.items = pack.items.filter(o => o.k !== 'potion'); play.ouch(0, 0)", None)}
     for query in ('', '?web'):      # 앱, 브라우저(위쪽 바가 있음)
         for w, h in ((360, 640), (390, 844), (844, 390), (820, 1180), (1280, 760)):
@@ -310,6 +324,7 @@ def look():
     ActionChains(d).key_down('a').perform(); time.sleep(.3); send(' '); assert js('return play.hero.roll') > 0; ActionChains(d).key_up('a').perform(); assert js('return play.hero.x') < x - 15
     send(Keys.ESCAPE); assert js('return page') == 'pause'; send(Keys.ESCAPE); wait("page === 'pause' || page === ''"); js("if (page) shut()")
     send('p'); assert js('return page') == 'pause'; send(Keys.ENTER); wait("page === ''")      # 계속하기가 골라져 있음
+    wait('play.foes.length'); js('play.fill(1)'); send('e'); assert js('return play.hero.ult !== null'); wait('play.hero.ult === null')
     js(WIN); wait('pack.open'); js("for (const o of pack.items.filter(o => !o.own)) pack.items.splice(pack.items.indexOf(o), 1); pack.put('bow', 0, 0, 0, 0, false); pack.fit()")
     mouse = lambda kind, p, held=1: cdp('Input.dispatchMouseEvent', {'type': kind, 'x': p[0], 'y': p[1], 'button': 'left' if held or kind == 'mouseReleased' else 'none', 'buttons': held, 'clickCount': 1})
     a, b = ware('bow'), js("const r = document.getElementById('grid').getBoundingClientRect(), s = pack.cell; return [r.x + 2.5 * s, r.y + 3.5 * s]")

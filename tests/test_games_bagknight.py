@@ -141,7 +141,7 @@ assert re.search(r'const HOME = \{(.*?)\n\};', rules, re.S).group(1).count('n: '
 assert 'rooms * 100 + bosses * 400 + kills * 5 + (win ? 1000 + Math.max(0, 900 - secs) : 0)) * (1 + (depth - 1) * .5)' in rules
 
 # 10) 화면에 쓰는 파일과 그림이 모두 열리고, 그림은 오래 보관하게 줌. 폴더 밖은 열리지 않음
-for path in ('/bagknight.js', '/bagknight-rules.js', '/bagknight-art.js', '/bagknight-draw.js', '/bagknight-bag.js', '/bagknight-play.js', '/bagknight-scene.js', '/bagknight.css', '/bagknight/icon.webp', '/bagknight/jua.woff2'):
+for path in ('/bagknight.js', '/bagknight-rules.js', '/bagknight-art.js', '/bagknight-draw.js', '/bagknight-bag.js', '/bagknight-play.js', '/bagknight-skill.js', '/bagknight-scene.js', '/bagknight.css', '/bagknight/icon.webp', '/bagknight/jua.woff2'):
     res = fetch(path)
     assert res.status == 200 and len(res.read()) > 1000, path
 art = json.loads(re.search(r'const ART = (\{.*\});', read('bagknight-art.js'), re.S).group(1))
@@ -154,8 +154,8 @@ used = re.search(r'const THING = \{(.*?)\n\};', rules, re.S).group(1)
 assert set(re.findall(r'^    (\w+): \{ n:', used, re.M)) <= set(art['item'])
 for path in ('/bagknight/nope.webp', '/bagknight/../bagknight.js', '/bagknight/%2e%2e/bagknight.js', '/bagknight/icon.py'):
     assert fetch(path).status in (301, 302, 401, 403, 404), path
-# 게임에 나오는 글자가 글꼴에 모두 있음 (없으면 그 글자만 다른 글꼴로 보임). 글을 바꿨으면 mockups/games-bagknight-2d-tool/pack2.py font
-said = set(re.findall('[가-힣]', ''.join(re.sub(r'/\*.*?\*/|(?<![:\'"])//.*', '', read(f), flags=re.S if f.endswith('css') else 0) for f in ('bagknight.html', 'bagknight.js', 'bagknight-rules.js', 'bagknight-bag.js', 'bagknight-play.js', 'bagknight-scene.js'))))
+# 게임에 나오는 글자가 글꼴에 모두 있음 (없으면 그 글자만 다른 글꼴로 보임). 글을 바꿨으면 mockups/games-graphics-tool/bagknight/font.py
+said = set(re.findall('[가-힣]', ''.join(re.sub(r'/\*.*?\*/|(?<![:\'"])//.*', '', read(f), flags=re.S if f.endswith('css') else 0) for f in ('bagknight.html', 'bagknight.js', 'bagknight-rules.js', 'bagknight-bag.js', 'bagknight-play.js', 'bagknight-skill.js', 'bagknight-scene.js'))))
 have = set(open(os.path.join(ROOT, 'app', 'static', 'bagknight', 'jua.txt'), encoding='utf-8').read())
 assert said <= have, f'글꼴에 없는 글자: {"".join(sorted(said - have))}'
 

@@ -259,7 +259,7 @@ STATIC_FILES = {
     '/games/bagknight/': ('bagknight.html', 'text/html; charset=utf-8'),
     '/bagknight.css': ('bagknight.css', 'text/css; charset=utf-8'),
     **{f'/{name}.js': (f'{name}.js', 'application/javascript; charset=utf-8')
-       for name in ('bagknight-rules', 'bagknight-art', 'bagknight-draw', 'bagknight-bag', 'bagknight-play', 'bagknight-scene', 'bagknight')},
+       for name in ('bagknight-rules', 'bagknight-art', 'bagknight-draw', 'bagknight-bag', 'bagknight-play', 'bagknight-skill', 'bagknight-scene', 'bagknight')},
     '/games/submarine/': ('submarine.html', 'text/html; charset=utf-8'),
     '/submarine.css': ('submarine.css', 'text/css; charset=utf-8'),
     **{f'/{name}.js': (f'{name}.js', 'application/javascript; charset=utf-8')

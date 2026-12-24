@@ -1,4 +1,4 @@
-// 배낭 기사: 화면·소리·조작·저장. 규칙표는 bagknight-rules.js, 가방은 bagknight-bag.js, 싸움은 bagknight-play.js, 그리기는 bagknight-draw.js·bagknight-scene.js, 그림 자리표는 bagknight-art.js
+// 배낭 기사: 화면·소리·조작·저장. 규칙표는 bagknight-rules.js, 가방은 bagknight-bag.js, 싸움은 bagknight-play.js·bagknight-skill.js, 그리기는 bagknight-draw.js·bagknight-scene.js, 그림 자리표는 bagknight-art.js
 // - 하던 모험·보석·마을·가족 순위는 계정에 둠 (/api/games/bagknight, 서버 bagknight.py). 하던 모험은 이 기기에도 사본을 두어 연결이 끊겨도 잃지 않음
 // - YeYe홈 앱: 다른 탭으로 옮기면 window.appTabHidden, 뒤로가기는 window.ledgerBack이 불림. 끌어내려 새로고침은 window.appGesture로 막음
 'use strict';
@@ -51,6 +51,8 @@ const SFX = {
     zap() { beep(1500, .07, 'square', .025, 300); beep(900, .1, 'sawtooth', .02, 200, .04); }, hit() { beep(210, .08, 'square', .04, 70); }, big() { beep(140, .2, 'sawtooth', .06, 40); beep(90, .25, 'square', .05, 30); },
     hurt() { beep(300, .22, 'sawtooth', .05, 80); }, roll() { beep(260, .13, 'triangle', .05, 620); }, down() { beep(480, .25, 'square', .035, 60); }, tap() { beep(700, .04, 'square', .025); }, no() { beep(160, .12, 'square', .03, 120); }, put() { beep(420, .06, 'triangle', .05, 300); }, guard() { beep(900, .09, 'triangle', .06, 1400); },
     take() { run_([660, 880, 1175], .09, 'square', .03, .06); }, fuse() { run_([440, 554, 659, 880, 1109], .16, 'triangle', .05, .07); }, heal() { run_([520, 660, 780], .1, 'triangle', .05, .05); },
+    ready() { run_([784, 988, 1319], .12, 'triangle', .05, .06); }, neat() { beep(1200, .16, 'triangle', .06, 2100); beep(600, .2, 'square', .02, 1500, .03); },
+    whirl() { beep(200, .5, 'sawtooth', .05, 900); beep(900, .6, 'triangle', .04, 300, .2); }, quake() { beep(180, .35, 'triangle', .07, 900); }, rain() { for (let i = 0; i < 5; i++) beep(700 + i * 90, .12, 'triangle', .035, 1500, .22 + i * .03); },
     win() { run_([523, 659, 784, 1047, 784, 1047], .14, 'square', .035, .1); }, lose() { run_([392, 330, 262, 196], .2, 'triangle', .06, .15); }, roar() { beep(120, .7, 'sawtooth', .07, 48); beep(75, .8, 'square', .05, 40, .05); },
 };
 /* 배경 음악: 네 마디 화음 위에 뜯는 소리와 가락. 곳마다 음계·빠르기가 다름 */
@@ -171,6 +173,9 @@ const hud = {
     cool(i, q) { const b = this.bars[i]; if (b) b.style.transform = `scaleY(${q.toFixed(2)})`; },
     guard(q) { if (this.shield) this.shield.style.transform = `scaleY(${q.toFixed(2)})`; },
     roll(wait) { if (this.wait !== wait) { this.wait = wait; $('roll').classList.toggle('wait', wait); } },
+    /* 필살기 단추: 찬 만큼 테두리가 돎 */
+    skill(who, q) { const U = ULT[who]; fill($('ult'), `${img(U.pic)}<span>${U.n}</span>`); $('ult').setAttribute('aria-label', `필살기 ${U.n}`); this.rage = -1; this.fury(q); },
+    fury(q) { const n = Math.floor(q * 50) / 50; if (this.rage === n) return; this.rage = n; $('ult').style.setProperty('--q', n); $('ult').classList.toggle('full', n >= 1); },
     gem(n) { fill($('gem'), `${img('gem')}<span>${num(Math.floor(n))}</span>`); },
     hp(h) { const k = `${h.hp}/${h.max}`; if (this.life !== k) { this.life = k; $('hp').setAttribute('aria-label', `하트 ${h.hp}개`); fill($('hp'), Array.from({ length: h.max }, (_, i) => `<i class="${i < h.hp ? '' : 'no'}">${img('heart')}</i>`).join('')); } },
     way() {
@@ -459,7 +464,7 @@ const town = {
         const P = T.path.map(at), n = P.length - 1, p = t * .16, u = (.5 - Math.cos(p) / 2) * n, i = Math.min(n - 1, Math.floor(u)), rest = Math.abs(Math.sin(p)) < .16;
         const x = lerp(P[i][0], P[i + 1][0], u - i), y = lerp(P[i][1], P[i + 1][1], u - i), k = lerp(.62, 1.4, clamp(u / n, 0, 1)) * z;
         if (!rest) this.side = (P[i + 1][0] - P[i][0]) * Math.sin(p) >= 0 ? 1 : -1;
-        l.push([y, () => { c.save(); c.translate(x, y); c.scale(k, k); disc(c, 0, 1, 13, 'rgba(12, 40, 24, .34)', 4.4); hero(c, chosen(), 0, 0, rest ? 'idle' : 'walk', rest ? t : t * 7.5, this.side || 1, HERO[chosen()].arm, false, RS * k); c.restore(); }]);
+        l.push([y, () => { c.save(); c.translate(x, y); c.scale(k, k); disc(c, 0, 1, 13, 'rgba(12, 40, 24, .34)', 4.4); hero(c, chosen(), 0, 0, rest ? 'idle' : 'walk', rest ? t : t * 9.5, this.side || 1, HERO[chosen()].arm, { rs: RS * k, lean: rest ? 0 : .07 }); c.restore(); }]);
         l.sort((a, b) => a[0] - b[0]);
         for (const o of l) o[1]();
         for (let i = 0; i < 9; i++) {      // 반딧불
@@ -509,7 +514,7 @@ document.addEventListener('click', e => {
         if (H.need > me.bosses) { SFX.no(); toast(H.how); return; }
         store.set('hero', b.dataset.who);
         SFX.take();
-        toast(H.d, 2600);
+        toast(`${H.d}. 필살기는 ${ULT[b.dataset.who].n}`, 3200);
         panel();
     }
 });
@@ -517,7 +522,9 @@ $('stop').onclick = () => { SFX.tap(); pause(); };
 $('bagb').onclick = () => play.peek();
 $('roll').onpointerdown = e => { e.preventDefault(); play.dash(); };
 $('roll').onclick = e => { if (!e.detail) play.dash(); };
-fill($('how'), finger ? '화면을 밀면 움직여요.<br>무기는 저절로 나가요.' : '방향키나 WASD로 움직이고<br>스페이스로 굴러요. 무기는 저절로 나가요.');
+$('ult').onpointerdown = e => { e.preventDefault(); play.skill(); };
+$('ult').onclick = e => { if (!e.detail) play.skill(); };
+fill($('how'), finger ? '화면을 밀면 움직여요.<br>무기는 저절로 나가요.<br>맞기 직전에 구르면 필살기가 크게 차요.' : '방향키나 WASD로 움직이고 스페이스로 굴러요.<br>무기는 저절로 나가고, 필살기는 E로 써요.');
 fill($('bagb'), img('bag'));
 fill($('roll'), `${img('boots')}구르기`);
 
@@ -544,6 +551,7 @@ addEventListener('keydown', e => {
     held[e.code] = true;
     if (['Space', 'ShiftLeft', 'ShiftRight', 'KeyK'].includes(e.code)) { if (!e.repeat) play.dash(); e.preventDefault(); }
     else if (e.code.startsWith('Arrow')) e.preventDefault();
+    else if (e.code === 'KeyE' || e.code === 'KeyJ') { if (!e.repeat) play.skill(); }
     else if (e.code === 'KeyB') play.peek();
     else if (e.code === 'KeyP') pause();
 });

@@ -1,6 +1,6 @@
 /* 배낭 기사. 색은 주인공에게서: 튜닉의 남색, 금테, 배낭의 밤색. 그림처럼 굵은 남색 테두리와 두 톤 명암
    게임 화면(.stage)은 밝은·어두운 화면에서 같은 색이고, 위쪽 바만 다른 화면과 같은 tokens.css·nav.css. 색 이름은 따로 둠(--bk-…) */
-@font-face { font-family: "Bag Jua"; src: url("/bagknight/jua.woff2?v=05bdd0d8") format("woff2"); font-display: swap; }      /* 게임에 나오는 글자만 담음 (OFL). 글을 바꾸면 pack2.py font로 다시 만들기 */
+@font-face { font-family: "Bag Jua"; src: url("/bagknight/jua.woff2?v=d5f3bd98") format("woff2"); font-display: swap; }      /* 게임에 나오는 글자만 담음 (OFL). 글을 바꾸면 mockups/games-graphics-tool/bagknight/font.py로 다시 만들기 */
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { overflow: hidden; background: #1f2a5e; font-family: var(--font); font-size: 16px; -webkit-text-size-adjust: 100%; }
@@ -283,6 +283,17 @@ a { color: inherit; text-decoration: none; }
 .play .stage #roll, .play #roll { width: 92px; height: 92px; min-height: 0; padding: 0 0 4px; background: radial-gradient(circle at 50% 34%, #5f86f2, #2540a8 60%, #14206a); color: #fff8e6; text-shadow: 0 2px 0 rgba(8, 12, 40, .8); }
 .stage #roll.btn::before { inset: -13px -9px -5px; z-index: 1; border: 0; background: var(--u-ring) center / 100% 100% no-repeat; }
 #roll img { width: 46px; height: 44px; }
+/* 필살기: 구르기 위의 둥근 단추. 찬 만큼(--q) 금빛 테두리가 돎 */
+.stage #ult { display: none; }
+.play #ult { --q: 0; position: absolute; right: 27px; bottom: calc(var(--bk-low) + 152px); z-index: 2; width: 70px; height: 70px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: conic-gradient(#ffd23e calc(var(--q) * 360deg), #26346f 0); box-shadow: 0 0 0 3px var(--bk-line), 0 4px 0 3px rgba(8, 12, 40, .55); color: #fff8e6; font-size: 14px; touch-action: none; }
+#ult::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: radial-gradient(circle at 50% 34%, #3c4f9e, #1b2659 70%); box-shadow: 0 0 0 2px var(--bk-line); }
+#ult img { position: relative; width: 48px; height: 48px; object-fit: contain; filter: saturate(.3) brightness(.7); }
+#ult span { position: absolute; top: calc(100% + 5px); white-space: nowrap; text-shadow: 0 2px 0 var(--bk-line), 0 0 4px var(--bk-line); opacity: .8; pointer-events: none; }
+#ult.full { animation: full 1s ease-in-out infinite alternate; }
+#ult.full img { filter: none; }
+#ult.full span { opacity: 1; color: #ffe27a; }
+#ult:active { transform: scale(.94); }
+@keyframes full { from { box-shadow: 0 0 0 3px var(--bk-line), 0 0 10px 4px rgba(255, 210, 62, .45); } to { box-shadow: 0 0 0 3px var(--bk-line), 0 0 20px 9px rgba(255, 210, 62, .85); } }
 
 /* 마을 */
 .name { padding: calc(var(--bk-top) + var(--nav, 0px) + 8px) 10px 0; text-align: left; }

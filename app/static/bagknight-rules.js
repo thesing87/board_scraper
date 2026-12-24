@@ -63,6 +63,14 @@ const HERO = {
     girl: { n: '꽁지머리 소녀', d: '활을 들고 떠나요. 하트가 하나 적고 아주 날래요', arm: 'bow', hp: 4, v: 128, roll: .7, need: 2, how: '수정 골렘을 이기면 함께해요' },
 };
 
+/* ───────── 필살기 ───────── 때릴수록 차고, 다 차면 단추로 씀. t 걸리는 시간, walk 그동안의 걸음 빠르기, r 닿는 거리, hit 한 번에 '내 무기들이 1초에 주는 피해'의 몇 배, many 몇 번 */
+const ULT = {
+    boy: { n: '회오리 베기', d: '빙글빙글 돌며 둘레의 적을 모두 베어요', pic: 'whirl', walk: 1.1, t: 1.7, r: 68, hit: .42, many: 10 },
+    helm: { n: '땅 치기', d: '높이 뛰어올라 땅을 쳐요. 둘레의 적이 어질어질해져요', pic: 'quake', walk: .8, t: .85, r: 125, hit: 3.6, many: 1 },
+    girl: { n: '화살비', d: '적들의 머리 위로 화살이 쏟아져요', pic: 'rain', walk: .35, t: .55, r: 27, hit: .24, many: 28 },
+};
+const FURY = { mob: .085, big: .3, boss: 2.2, dodge: .35 };      // 그 괴물의 체력을 다 깎는 동안 차는 만큼(1이면 가득), 맞기 직전에 굴렀을 때 차는 만큼
+
 /* ───────── 마을 ───────── 보석으로 집을 다섯 단계까지 고침 */
 const COST = [20, 50, 110, 200, 350];
 const HOME = {
@@ -89,9 +97,9 @@ const FOE = {
     shroom: { hp: 44, r: 11, v: 0, gem: 1, kb: 0, ch: 13, col: ['#d8392c', '#fbeccb'] },
     imp: { hp: 40, r: 9, v: 58, gem: 2, kb: 1, ch: 26, up: 12, col: ['#8f55d8', '#c79bff', '#ffb43a'] },
     bones: { hp: 62, r: 10, v: 40, gem: 2, kb: .6, ch: 13, col: ['#d9c9ac', '#f5ead0', '#fff'] },
-    king: { n: '임금 슬라임', boss: 1, hp: 850, r: 30, v: 0, gem: 12, kb: 0, ch: 34, top: 66, col: ['#3fc84a', '#8cf07a', '#e4ffd0', '#ffd23e'] },
-    golem: { n: '수정 골렘', boss: 1, hp: 4700, r: 31, v: 30, gem: 18, kb: 0, ch: 44, top: 100, col: ['#4a5a8c', '#59c8f5', '#dffaff', '#fff'] },
-    dragon: { n: '붉은 용', boss: 1, hp: 12500, r: 36, v: 36, gem: 30, kb: 0, ch: 42, top: 128, col: ['#d8392c', '#f26a3e', '#f0ae0b', '#f9e130', '#fff'] },
+    king: { n: '임금 슬라임', boss: 1, hp: 950, r: 30, v: 0, gem: 12, kb: 0, ch: 34, top: 66, col: ['#3fc84a', '#8cf07a', '#e4ffd0', '#ffd23e'] },
+    golem: { n: '수정 골렘', boss: 1, hp: 5500, r: 31, v: 30, gem: 18, kb: 0, ch: 44, top: 100, col: ['#4a5a8c', '#59c8f5', '#dffaff', '#fff'] },
+    dragon: { n: '붉은 용', boss: 1, hp: 14500, r: 36, v: 36, gem: 30, kb: 0, ch: 42, top: 128, col: ['#d8392c', '#f26a3e', '#f0ae0b', '#f9e130', '#fff'] },
 };
 const LETTER = { s: 'slime', b: 'bat', g: 'goblin', t: 'beetle', m: 'shroom', i: 'imp', k: 'bones', 1: 'king', 2: 'golem', 3: 'dragon' };      // 대문자는 큰 괴물
 const RULE = { inv: 1.4, breath: 190, burst: [128, 150], cool: [.9, .45], big: [2.6, 1.3], heal: { room: 1, rest: 3, boss: 2 } };      // 맞은 뒤 안 맞는 시간, 용의 불덩이 빠르기와 쉬는 시간, 큰 괴물의 체력과 크기, 방을 깨면 차는 하트
@@ -104,11 +112,11 @@ const REGION = [
         [['ss', 'ssb', 'sb'], ['sb', 'ssb', 'bb'], ['bb', 'sbs', 'ss']],
         [['ssbb', 'gss', 'gb'], ['sbbb', 'sgs', 'gg'], ['gsb', 'ssbbs', 'gs']],
         [['gsbb', 'sgbbs', 'gg'], ['ggs', 'gsbbb', 'ggb'], ['ssbbs', 'ggs', 'ggbb']]] },
-    { mood: 'crystal', n: '수정 동굴', s: '동굴', boss: '2', hp: 3.6, speed: 1.12, rush: 1, waves: [
+    { mood: 'crystal', n: '수정 동굴', s: '동굴', boss: '2', hp: 4, speed: 1.12, rush: 1, waves: [
         [['tbb', 'tgbb', 'tg'], ['mbb', 'tmbg', 'tt'], ['gtb', 'ggbb', 'tmb']],
         [['tmb', 'ggtb', 'mmbb'], ['gmbb', 'ttb', 'tmg'], ['tgbb', 'gmms', 'ttg']],
         [['tmbb', 'ttgb', 'mmgb'], ['ggmt', 'tmgbb', 'tttb'], ['ttbb', 'mgtbb', 'ttmg']]] },
-    { mood: 'ember', n: '불의 성', s: '성', boss: '3', hp: 9, speed: 1.25, rush: 2, waves: [
+    { mood: 'ember', n: '불의 성', s: '성', boss: '3', hp: 10.5, speed: 1.25, rush: 2, waves: [
         [['ibb', 'kibb', 'kki'], ['kgg', 'iibb', 'kig'], ['kib', 'kggbb', 'iik']],
         [['kkib', 'iikg', 'kkbb'], ['iigg', 'kkibb', 'kkii'], ['kgii', 'kimbb', 'kkgg']],
         [['kkbb', 'iikkb', 'kkgg'], ['kigg', 'kkiib', 'kktt'], ['ggkib', 'kikgb', 'kkii']]] },
