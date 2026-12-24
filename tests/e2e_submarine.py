@@ -1,6 +1,6 @@
 """게임 '심해 잠수정'(/games/submarine/) 화면: 게임 목록에서 열기 → 두 손으로 몰고 음파, 건지기 도움 → 건지고 돌아와 결과 → 키우기·도감·순위·잠수정 → 구조되면 반만 → 바다 네 곳이 모두 그려지는지
-→ 연결이 끊겼을 때 → 앱의 뒤로가기·탭 옮기기 → 화면 크기마다 넘치거나 가려지지 않음 → PC 자판 → 한 장면을 그리는 시간. 조종 방식 둘(끌어서 앞뒤, 끌어서 위아래)을 바꿔 가며. 규칙과 난이도는 sim_submarine.py, 서버 저장은 test_games_submarine.py
-나눠 돌리려면 python tests/e2e_submarine.py play (앱까지) · look (화면 크기) · hands (끌어서 위아래) · keys (PC 자판, 그리는 시간) · spots (보물 자리). 메모리가 8GB인 PC에서는 한 번에 하나씩 (3D 크롬 둘이면 탭이 죽음)"""
+→ 연결이 끊겼을 때 → 앱의 뒤로가기·탭 옮기기 → 화면 크기마다 넘치거나 가려지지 않음 → PC 자판 → 한 장면을 그리는 시간. 조종 방식 셋(끌어서 앞뒤, 끌어서 위아래, PC의 마우스로 가리키기)을 바꿔 가며. 규칙과 난이도는 sim_submarine.py, 서버 저장은 test_games_submarine.py
+나눠 돌리려면 python tests/e2e_submarine.py play (앱까지) · look (화면 크기) · hands (끌어서 위아래) · keys (PC 자판, 그리는 시간) · mouse (PC에서 마우스로 가리키기) · spots (보물 자리). 메모리가 8GB인 PC에서는 한 번에 하나씩 (3D 크롬 둘이면 탭이 죽음)"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -288,7 +288,7 @@ def look():
     submarine.choose(me, 'whale')
     for w, h in ((320, 568), (360, 780), (390, 844), (430, 932), (780, 360), (844, 390), (820, 1180), (1280, 800)):
         phone = w < 1000; screen(w, h, phone); load('/games/submarine/'); time.sleep(.3); bad = {'port': js(FITS, 'port')}
-        js("submarine.dive()"); wait("submarine.S.mode === 'play'"); time.sleep(.25); bad['play'] = js(FITS, 'play')
+        js("submarine.dive()"); wait("submarine.S.mode === 'play'"); time.sleep(.25); js("document.getElementById('stage').dataset.drive = 'drag'"); bad['play'] = js(FITS, 'play')      # PC의 마우스로 가리키기는 mouse()에서
         js("document.getElementById('stage').dataset.drive = 'rise'"); bad['play rise'] = js(FITS, 'play'); js("document.getElementById('stage').dataset.drive = 'drag'")
         for page in ('pause', 'set', 'shop', 'subs', 'book', 'rank'):
             js('submarine.open(arguments[0])', page); time.sleep(.05); bad[page] = js(FITS, page)
@@ -297,10 +297,84 @@ def look():
     step('화면 크기 여덟 가지')
 
 
+PC = "const mm = matchMedia.bind(window); window.matchMedia = q => q === '(pointer: coarse)' ? {matches: false} : mm(q)"      # 터치 화면이 달린 PC에서 시험해도 마우스로 여기게
+
+
+def mouse():
+    """마우스로 가리키기: PC의 처음 값, 왼쪽 단추나 W로 커서 쪽으로, 떼면 멈춤, 오른쪽 단추 음파, 뒤로·위아래·돌기 자판이 먼저, 화살표만으로 몰기, 창 크기"""
+    rich(500, hull=2, air=3, bag=2, engine=2); screen(1280, 800, False); mine = cdp('Page.addScriptToEvaluateOnNewDocument', {'source': PC})['identifier']
+    move = lambda kind, x, y, button='none', buttons=0: cdp('Input.dispatchMouseEvent', {'type': 'mouse' + kind, 'x': x, 'y': y, 'button': button, 'buttons': buttons, 'clickCount': int(kind != 'Moved')})
+    drive, seen = lambda: js('return submarine.opt.drive'), lambda sel: js('return document.querySelector(arguments[0]).getBoundingClientRect().width > 0', sel)
+    now = lambda: js('const s = submarine.sub; return {x: s.p.x, y: s.p.y, z: s.p.z, yaw: s.yaw, v: s.v.length(), on: submarine.cur.on, line: document.getElementById("stick").classList.contains("on")}')
+
+    # 처음 값: 전에 저장된 '끌어서 앞뒤'는 새 방식으로, '끌어서 위아래'는 그대로. 직접 고르면 그 뒤로는 지킴
+    load('/games/submarine/')
+    for was, then in (('drag', 'point'), ('rise', 'rise')):
+        js("localStorage.removeItem('submarine-picked'); localStorage.setItem('submarine-opt', JSON.stringify({drive: arguments[0]}))", was); load('/games/submarine/'); assert drive() == then, (was, drive())
+    js("submarine.open('set')"); assert js("return document.querySelectorAll('[data-drive-to]').length") == 3
+    js("document.querySelector('[data-drive-to=drag]').click()"); load('/games/submarine/'); assert drive() == 'drag'
+    js("submarine.open('set'); document.querySelector('[data-drive-to=point]').click()"); assert '커서 쪽으로' in text('.how') and '오른쪽 단추' in text('.how'); load('/games/submarine/'); assert drive() == 'point'
+
+    js("submarine.dive()"); wait("submarine.S.mode === 'play' && submarine.S.frames.length > 20"); assert '마우스로 누르고 있으면' in text('#say') and seen('#up') and seen('#aft') and not seen('#fore'), text('#say')
+    def still():
+        js("const G = submarine, s = G.sub; for (const o of [...G.S.fish, ...G.S.loot]) o.gone = 1; for (const b of G.S.bigs) b.rest = 1e9; for (const j of G.S.jelly) j.hurt = 1e9; G.air = 90; s.p.set(0, -14, -30); s.v.set(0, 0, 0); s.yaw = s.turn = s.pitch = s.go = 0; G.camP.set(0, -11.5, -22.6); G.camL.set(0, -13.5, -37)"); time.sleep(.06); return now()
+    def press(x, y, sec=.8):
+        move('Moved', x, y); a = still(); move('Pressed', x, y, 'left', 1); time.sleep(sec); b = now(); move('Released', x, y, 'left'); return a, b
+    a, b = press(640, 390); assert b['on'] and b['line'] and a['z'] - b['z'] > 2 and abs(b['y'] - a['y']) < .4 and abs(b['yaw']) < .03, (a, b)      # 가운데: 곧게
+    time.sleep(1.2); c = now(); assert not c['on'] and not c['line'] and c['v'] < .8, c      # 떼면 멈춤
+    a, b = press(640, 510); assert a['z'] - b['z'] > 2 and abs(b['y'] - a['y']) < .4 and abs(b['yaw']) < .03, (a, b)      # 잠수정 몸 위: 곧게
+    a, far = press(1000, 250); assert far['yaw'] < -.4 and far['y'] > a['y'] + .8 and far['z'] < a['z'] - .8, (a, far)      # 오른쪽 위: 돌면서 떠오름
+    a, b = press(740, 390); assert far['yaw'] * .7 < b['yaw'] < -.03, (far, b)      # 가운데에 가까우면 천천히 돎
+    a, b = press(280, 640); assert b['yaw'] > .4 and b['y'] < a['y'] - .8, (a, b)      # 왼쪽 아래
+    move('Moved', 1000, 250); a = still(); time.sleep(.5); b = now(); assert abs(b['yaw']) < .01 and b['v'] < .1, b      # 누르지 않으면 커서를 따라가지 않음
+
+    # 누른 채 오른쪽 단추로 음파, 오른쪽 단추부터 눌러도 됨
+    js('submarine.sonar()'); time.sleep(5.2); still(); move('Pressed', 640, 390, 'left', 1); time.sleep(.1); move('Pressed', 640, 390, 'right', 3); time.sleep(.1); assert js('return submarine.S.ping') < 1 and now()['on']
+    move('Released', 640, 390, 'left', 2); time.sleep(.1); assert not now()['on']; move('Pressed', 640, 390, 'left', 3); time.sleep(.1); assert now()['on']; move('Released', 640, 390, 'right', 1); time.sleep(.1); assert now()['on']; move('Released', 640, 390, 'left'); time.sleep(.1); assert not now()['on']
+
+    # 자판: W는 커서 쪽, 화살표는 커서와 상관없이, S·Q·A는 커서보다 먼저
+    def hold(*ks, mouse_at=None, sec=.8):
+        a = still(); [ActionChains(d, duration=0).key_down(k).perform() for k in ks]
+        if mouse_at: move('Pressed', *mouse_at, 'left', 1)
+        time.sleep(sec); b = now(); [ActionChains(d, duration=0).key_up(k).perform() for k in ks]
+        if mouse_at: move('Released', *mouse_at, 'left')
+        return a, b
+    move('Moved', 1000, 250); a, b = hold('w'); assert b['on'] and b['yaw'] < -.4 and b['y'] > a['y'] + .8, (a, b)
+    a, b = hold(Keys.ARROW_UP); assert not b['on'] and a['z'] - b['z'] > 2 and abs(b['yaw']) < .03 and abs(b['y'] - a['y']) < .4, (a, b)
+    a, b = hold('s', mouse_at=(1000, 250)); assert not b['on'] and b['z'] > a['z'] + .8 and abs(b['yaw']) < .03, (a, b)
+    a, b = hold('q', 'a', mouse_at=(1000, 250)); assert b['on'] and b['y'] < a['y'] - .8 and b['yaw'] > .4, (a, b)
+    p = js("const r = document.getElementById('aft').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]"); a, b = press(*p); assert not b['on'] and b['z'] > a['z'] + .8, (a, b)      # 목록의 '뒤로'를 눌러도 됨
+
+    # 누른 채 멈추면 놓은 것으로 침. 이어서 누르면 다시 감
+    still(); move('Moved', 640, 390); move('Pressed', 640, 390, 'left', 1); time.sleep(.2); ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert js('return submarine.S.page') == 'pause' and not now()['on'] and not now()['line']; move('Released', 640, 390, 'left')
+    js("document.querySelector('[data-do=resume]').click()"); a, b = press(640, 390); assert b['on'] and a['z'] - b['z'] > 2, (a, b)
+
+    # 커서로 따라가며 건지기 (도움을 꺼도)
+    js('submarine.opt.help = false')
+    for side, dist, up in ((.6, 16, 3), (0, 12, -4)):
+        still(); js("const [a, l, y] = arguments[0], s = submarine.sub, o = submarine.S.loot[0]; o.gone = 0; o.p.set(s.p.x + Math.sin(a) * l, s.p.y + y, s.p.z - Math.cos(a) * l)", [side, dist, up]); time.sleep(.1); end, held, x, y = time.time() + 8, 0, 640, 390
+        while time.time() < end:
+            x, y, gone = js("const o = submarine.S.loot[0], v = o.p.clone().project(submarine.VIEW.cam); return [(v.x + 1) * 640, (1 - v.y) * 400, o.gone]")
+            if gone: break
+            x, y = min(1276, max(4, x)), min(796, max(4, y)); move('Moved', x, y, 'left' if held else 'none', held)
+            if not held: held = 1; move('Pressed', x, y, 'left', 1)
+            time.sleep(.08)
+        move('Released', x, y, 'left'); assert gone, (side, dist, up, now())
+    js('submarine.opt.help = true'); step('마우스로 가리키기')
+
+    for w, h in ((1920, 1080), (1000, 620), (600, 700)):      # 창 크기
+        screen(w, h, False); time.sleep(.2); bad = {'play': [b for b in js(FITS, 'play') if '단추가 작음' not in b]}      # 목록은 자판 이름을 알려 주는 것이라 손가락 크기가 아니어도 됨
+        for page in ('pause', 'set'):
+            js('submarine.open(arguments[0])', page); time.sleep(.05); bad[page] = js(FITS, page)
+        js("submarine.show('play')"); assert not any(bad.values()), (w, h, bad)
+    cdp('Page.removeScriptToEvaluateOnNewDocument', {'identifier': mine})
+    screen(390, 844); load('/games/submarine/'); touchy = js("return matchMedia('(pointer: coarse)').matches"); assert not touchy or drive() == 'drag' and js("submarine.open('set'); return document.querySelectorAll('[data-drive-to]').length") == 2, (touchy, drive()); step(f'창 크기와 휴대폰(손가락 {touchy})')
+
+
 def keys():
     # PC 자판
     rich(1234567, legends=4, hull=8, air=6, bag=6, engine=5); screen(1280, 800, False)
-    mouse = cdp('Page.addScriptToEvaluateOnNewDocument', {'source': "const mm = matchMedia.bind(window); window.matchMedia = q => q === '(pointer: coarse)' ? {matches: false} : mm(q)"})['identifier']      # 터치 화면이 달린 PC에서 시험해도 마우스로 여기게
+    mouse = cdp('Page.addScriptToEvaluateOnNewDocument', {'source': PC})['identifier']
     load('/games/submarine/')
     js("submarine.dive()"); wait("submarine.S.mode === 'play' && submarine.S.frames.length > 20"); a = js('return submarine.sub.p.toArray()')
     ActionChains(d).key_down(Keys.ARROW_UP).key_down(Keys.ARROW_RIGHT).key_down('q').pause(.8).key_up('q').key_up(Keys.ARROW_UP).key_up(Keys.ARROW_RIGHT).send_keys(' ').perform()
@@ -327,11 +401,12 @@ def keys():
 
 
 try:
-    what = sys.argv[1:] or ['play', 'look', 'hands', 'keys', 'spots']
+    what = sys.argv[1:] or ['play', 'look', 'hands', 'keys', 'mouse', 'spots']
     if 'play' in what: play()
     if 'look' in what: look()
     if 'hands' in what: hands()
     if 'keys' in what: keys()
+    if 'mouse' in what: mouse()
     if 'spots' in what: spots()
     print('OK e2e_submarine', flush=True)
 finally:

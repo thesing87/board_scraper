@@ -112,7 +112,7 @@ html:not(.in-app):not(.playing) .stage { top: var(--sm-bar, 0px); }     /* 위�
 :is(#up, #down, #fore, #aft) { grid-column: 2; height: 100%; background: var(--sm-glass) !important; box-shadow: inset 0 0 0 2px var(--sm-line); }
 :is(#up, #fore) { grid-row: 1; }
 :is(#down, #aft) { grid-row: 2; }
-.stage:not([data-drive=rise]) :is(#fore, #aft), [data-drive=rise] :is(#up, #down) { display: none !important; }
+[data-drive=drag] :is(#fore, #aft), [data-drive=rise] :is(#up, #down), [data-drive=point] #fore { display: none !important; }
 .stage #pads :is(#fore, #aft) { font-size: 18px; font-weight: 800; line-height: 1.2; }
 #pads svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
 :is(#up, #down, #fore, #aft).on { background: var(--sm-foam) !important; color: var(--sm-ink); }
@@ -122,6 +122,19 @@ html:not(.in-app):not(.playing) .stage { top: var(--sm-bar, 0px); }     /* 위�
 #pads kbd { font: 700 12px/1.1 var(--font); opacity: .8; }
 #sonar kbd { font-size: 10px; }
 #pads:not(.keyed) kbd { display: none; }
+/* 마우스로 가리키기(PC): 단추 자리에 자판 이름을 적은 작은 목록 (눌러도 됨). 음파를 다시 쓸 수 있을 때까지 스페이스 글쇠가 차오름 */
+[data-drive=point] #pads { grid-template: none; gap: 3px; padding: 8px 9px; border-radius: 16px; background: var(--sm-glass); }
+.stage[data-drive=point] #pads button { grid-area: auto; width: auto; height: 34px; padding: 0 5px; border-radius: 9px; display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 700; background: none !important; box-shadow: none; }
+.stage[data-drive=point] #pads button:hover { background: rgba(234, 250, 246, .12) !important; }
+.stage[data-drive=point] #pads button.on { background: rgba(234, 250, 246, .3) !important; color: inherit; }
+.stage[data-drive=point] #pads #aft { font-size: 16px; font-weight: 700; }
+[data-drive=point] #pads svg { display: none; }
+[data-drive=point] :is(#up, #down)::after { content: attr(aria-label); }
+[data-drive=point] #sonar span { display: flex; align-items: center; gap: 9px; width: auto; height: auto; border-radius: 0; background: none; color: inherit; font-size: 16px; }
+[data-drive=point] #pads kbd { order: -1; min-width: 28px; padding: 6px 7px; border-radius: 7px; background: var(--sm-foam); color: var(--sm-ink); font-size: 13px; text-align: center; text-shadow: none; opacity: 1; }
+[data-drive=point] #sonar kbd { background: linear-gradient(90deg, var(--sm-gold) calc(var(--c, 1) * 100%), var(--sm-dim) 0); }
+[data-drive=point] #stick::before { left: -23px; top: -23px; width: 46px; height: 46px; box-sizing: border-box; border: 3px solid var(--sm-gold); }
+[data-drive=point] #stick i { left: 0; top: -3px; height: 6px; border-radius: 0; transform-origin: 0 50%; background: radial-gradient(circle, var(--sm-foam) 2.4px, transparent 3px) 0 0 / 14px 6px repeat-x; opacity: .8; }
 #hurt { position: absolute; inset: 0; box-shadow: inset 0 0 90px 24px rgba(255, 80, 60, .75); opacity: 0; transition: opacity .25s; }
 #hurt.on { opacity: 1; }
 #toast { position: absolute; left: 50%; bottom: calc(110px + var(--sb)); transform: translateX(-50%); width: max-content; max-width: 86%; padding: 10px 18px; border-radius: 20px; background: var(--sm-foam); color: var(--sm-ink); font-weight: 700; text-align: center; opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 5; }
@@ -135,6 +148,7 @@ html:not(.in-app):not(.playing) .stage { top: var(--sm-bar, 0px); }     /* 위�
 .stay { position: sticky; bottom: 0; padding: 22px 0 calc(16px + var(--sb)); }
 .long .stay { background: linear-gradient(transparent, rgba(3, 28, 38, .96) 34%); }
 .drive { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+@media (min-width: 560px) { .drive.three { grid-template-columns: repeat(3, 1fr); } }
 .drive h3 { grid-column: 1 / -1; font: 700 16px/1.55 var(--font); letter-spacing: 0; }
 .drive button { display: grid; gap: 8px; align-content: start; padding: 10px 10px 12px; border-radius: 16px; background: var(--sm-sea); line-height: 1.3; }
 .drive [aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--sm-gold); }

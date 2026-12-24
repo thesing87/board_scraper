@@ -15,8 +15,10 @@ const store = {
     get(k, d = null) { try { return JSON.parse(localStorage.getItem('submarine-' + k)) ?? d; } catch (e) { return d; } },
     set(k, v) { try { if (v === null) localStorage.removeItem('submarine-' + k); else localStorage.setItem('submarine-' + k, JSON.stringify(v)); } catch (e) { /* 저장이 막힌 곳에서는 그냥 넘어감 */ } },
 };
-const opt = { music: true, fx: true, help: true, drive: 'drag', ...store.get('opt', {}) };      // help: 건지기 도움, drive: 조종 방식. 왼손으로 끌어 drag는 앞·뒤와 돌기, rise는 떠오르기·가라앉기와 돌기
+const opt = { music: true, fx: true, help: true, drive: 'drag', ...store.get('opt', {}) };      // help: 건지기 도움, drive: 조종 방식. 왼손으로 끌어 drag는 앞·뒤와 돌기, rise는 떠오르기·가라앉기와 돌기. point는 마우스로 가리키는 곳으로 (PC만)
 if (opt.drive === 'keys') opt.drive = 'rise';                                  // 잠깐 있던 '방향키로 몰기'를 고른 기기
+if (finger && opt.drive === 'point') opt.drive = 'drag';
+if (!finger && opt.drive === 'drag' && !store.get('picked')) opt.drive = 'point';      // PC의 처음 값. 전에 저장된 drag는 고른 것인지 알 수 없어, 방식을 직접 고른 적(picked)이 없으면 point로
 
 /* ───────── 계정 ───────── */
 const API = '/api/games/submarine';
@@ -100,16 +102,18 @@ async function dive() {
     air = stat('air'); bag = []; aimed = null; hold = 0; left = false; ping = pingAt = 9; shake = 0; frames = []; deepest = 0; sinceHit = 9; hot = 0; told = {};
     show('play'); sound.dive(); if (here === 2) sound.fire();
     if (teach(!me.dives)) { if (!me.dives) later(16, '물고기와 보물에 다가가면 저절로 건져요', 4); }
+    else if (!finger && opt.drive === 'rise' && !store.get('picked') && !store.get('point-told')) { store.set('point-told', 1); say('마우스로 가리키는 곳으로 가는 방식도 있어요. 잠깐 멈추면 바꿀 수 있어요', 5); }
     else if (opt.drive === 'drag' && store.get('drive-told') !== 2) { store.set('drive-told', 2); say('끌어서 위아래로 가는 방식도 있어요. 잠깐 멈추면 바꿀 수 있어요', 5); }
     else say(limitOf() < 66 ? `${num(stat('hull'))}m까지 내려갈 수 있어요` : `${SEAS[here].name}로 내려가요`, 3);
 }
 /* 조종 방식마다 처음 몰 때 한 번 알려 줌 */
 function teach(again) {
-    const two = opt.drive === 'rise', k = two ? 'hands-rise' : 'hands'; if (store.get(k) && !again) return false;
+    const two = opt.drive === 'rise', point = opt.drive === 'point', k = point ? 'hands-point' : two ? 'hands-rise' : 'hands'; if (store.get(k) && !again) return false;
     store.set(k, 1); hints = [];
-    if (two) { say(finger ? '오른손 단추로 앞뒤로 가요' : 'W로 앞으로, S로 뒤로 가요', 5); later(6, finger ? '왼손으로 끌어 돌고, 떠오르고 가라앉아요' : '화살표 키로 돌고, 떠오르고 가라앉아요', 4); }
+    if (point) { say('가고 싶은 곳을 마우스로 누르고 있으면 그리로 가요', 5); later(6, 'E로 똑바로 떠오르고 Q로 가라앉아요', 4); }
+    else if (two) { say(finger ? '오른손 단추로 앞뒤로 가요' : 'W로 앞으로, S로 뒤로 가요', 5); later(6, finger ? '왼손으로 끌어 돌고, 떠오르고 가라앉아요' : '화살표 키로 돌고, 떠오르고 가라앉아요', 4); }
     else { say(finger ? '왼손으로 끌어 앞으로 가고 돌아요' : '화살표 키로 앞뒤로 가고 돌아요', 5); later(6, finger ? '오른손 단추로 떠오르고 가라앉아요' : 'E로 떠오르고 Q로 가라앉아요', 4); }
-    later(11, `${finger ? '음파 단추를' : '스페이스를'} 누르면 보물 자리가 보여요`, 4); return true;
+    later(11, `${finger ? '음파 단추를' : point ? '스페이스나 마우스 오른쪽 단추를' : '스페이스를'} 누르면 보물 자리가 보여요`, 4); return true;
 }
 const limitOf = () => stat('hull') - SEAS[sea.index].base;                    // 바다 안에서 버티는 깊이
 let hints = []; const later = (sec, s, long) => hints.push({ at: clock + sec, s, long });
@@ -153,9 +157,20 @@ let done = null, frames = [];
 /* ───────── 손가락 · 마우스 · 자판 ─────────
    왼손은 화면 아무 데나 끌고, 오른손은 단추. 끄는 만큼 빨라짐
    끌어서 앞뒤(drag): 끌어서 앞·뒤·돌기, 단추는 떠오르기·가라앉기·음파 (자판은 화살표나 WASD, E·Q, 스페이스)
-   끌어서 위아래(rise): 끌어서 떠오르기·가라앉기·돌기, 단추는 앞으로·뒤로·음파 (자판은 화살표, W·S, 스페이스) */
+   끌어서 위아래(rise): 끌어서 떠오르기·가라앉기·돌기, 단추는 앞으로·뒤로·음파 (자판은 화살표, W·S, 스페이스)
+   마우스로 가리키기(point, PC만): 왼쪽 단추나 W를 누르고 있으면 커서 쪽으로, S 뒤로, E·Q 떠오르기·가라앉기, A·D 돌기, 스페이스나 오른쪽 단추 음파. 화살표만으로도 몰 수 있음 */
 let touch = null; const keys = {}, pad = { up: false, down: false, fore: false, aft: false };
+/* 마우스로 가리키기: 커서 자리 (화면 가운데가 0, 끝이 1. y는 위가 +). go: 왼쪽 단추를 누르고 있음, on: 지금 그쪽으로 가는 중. 단추 둘을 함께 누르면 pointerdown은 처음 한 번만 오므로 buttons를 봄 */
+const cur = { id: null, x: 0, y: 0, go: false, on: false };
+function cursor(e) {
+    if (cur.id !== null && e.pointerId !== cur.id) return;
+    const b = stage.getBoundingClientRect(); cur.x = clamp((e.clientX - b.left) / b.width * 2 - 1, -1, 1); cur.y = clamp(1 - (e.clientY - b.top) / b.height * 2, -1, 1); cur.go = cur.id !== null && !!(e.buttons & 1);
+}
+addEventListener('pointermove', cursor, true);
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (e.pointerId === cur.id) { cur.id = null; cur.go = false; } }, true);
+cv.addEventListener('mousedown', e => { if (e.button === 2 && opt.drive === 'point') sonar(); });
 cv.addEventListener('pointerdown', e => {
+    if (mode === 'play' && opt.drive === 'point') { if (cur.id === null) { cur.id = e.pointerId; cursor(e); try { cv.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ } } return; }
     if (mode !== 'play' || touch) return;
     touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, y: 0 };
     try { cv.setPointerCapture(e.pointerId); } catch (x) { /* 이미 뗀 손가락 */ }
@@ -194,27 +209,38 @@ addEventListener('keydown', e => {
     if (e.code === 'Escape' && !document.fullscreenElement) back();
 });
 addEventListener('keyup', e => { delete keys[e.code]; });
-const release = () => { for (const k in keys) delete keys[k]; held.clear(); press(); touch = null; stick(); };
+const release = () => { for (const k in keys) delete keys[k]; held.clear(); press(); touch = cur.id = null; cur.go = cur.on = false; stick(); };
 addEventListener('blur', release);
 
 /* ───────── 매 순간 ───────── */
 const RISE = .7, BACK = .5;                                                    // 떠오르고 가라앉는 빠르기와 뒤로 가는 빠르기 (앞으로 가는 빠르기에 견주어)
 const MORE = .2;                                                               // 끌어서 위아래(rise): 끝까지 끌면 위아래와 돌기가 이만큼 더 빠름. 조금 끌 때는 거의 같게
 const wrap = a => a - 2 * PI * round(a / 2 / PI);
+/* 마우스로 가리키기: 커서를 지나는 선이 카메라에서 22m 나아간 자리(잠수정 앞 14m쯤)로 감. 옆으로 벗어난 만큼 빨리 돌고, 많이 돌 때는 늦춰 빙빙 돌지 않게. 위아래는 그 자리로 곧게 가는 빠르기.
+   커서가 잠수정 몸 위에 있으면 곧바로 앞으로 (잠수정은 화면 가운데보다 조금 아래에 있어, 그대로 두면 가라앉음) */
+const way = V3(0, 0, -1), dead = a => Math.sign(a) * max(0, abs(a) - .035);     // way: 잠수정에서 커서 쪽, dead: 가운데 2도는 곧바로 앞으로
+function heading() {
+    const h = Math.tan(cam.fov * PI / 360); T1.copy(camL).sub(camP).normalize(); T2.set(-T1.z, 0, T1.x).normalize(); rel.crossVectors(T2, T1);      // 카메라의 앞, 오른쪽, 위
+    way.copy(sub.p).sub(camP); const z = way.dot(T1), off = z > 1 ? hypot(cur.x * h * cam.aspect - way.dot(T2) / z, cur.y * h - way.dot(rel) / z) * z / 1.15 : 9, k = clamp(off / .6 - .7, 0, 1);      // off: 커서가 잠수정 가운데에서 벗어난 만큼 (1이면 몸의 가장자리)
+    way.copy(T1).addScaledVector(T2, cur.x * h * cam.aspect).addScaledVector(rel, cur.y * h).normalize().multiplyScalar(22).add(camP).sub(sub.p).normalize();
+    const side = wrap(Math.atan2(-way.x, -way.z) - sub.yaw), tilt = way.y / hypot(way.x, way.z), go = min(1, RISE / abs(tilt)) * clamp(1.25 - abs(side) * .8, .35, 1);
+    return { x: -clamp(dead(side) * k * 2.4 / 1.75, -1, 1), go, rise: clamp(dead(tilt) * k * go / RISE, -1, 1) };
+}
 /* 건지기 도움이 볼 것: 앞쪽 10m 안의 가장 가까운 것. 쫓기거나 돌아갈 산소가 빠듯하면 늦추지 않음 */
-function ahead() {
+function ahead(way, wide) {                                                    // way: 앞으로 볼 쪽, wide: 그쪽에서 얼마나 벗어난 것까지 볼지 (cos)
     if (!opt.help || air < 14 + max(hypot(sub.p.x, sub.p.z), -sub.p.y / RISE) / stat('engine') * 1.2 || bigs.some(b => b.mad > 0)) return null;
     if (aimed && !aimed.gone) return aimed;
     let best = null, bd = 10; const over = least(), low = -limitOf() - 1;
-    for (const list of [fish, loot]) for (const o of list) { if (o.gone || o.p.y < low || KINDS[o.k].pay <= over) continue; rel.copy(o.p).sub(sub.p); const d = rel.length(); if (d < bd && rel.dot(nose) > d * .6) { bd = d; best = o; } }
+    for (const list of [fish, loot]) for (const o of list) { if (o.gone || o.p.y < low || KINDS[o.k].pay <= over) continue; rel.copy(o.p).sub(sub.p); const d = rel.length(); if (d < bd && rel.dot(way) > d * wide) { bd = d; best = o; } }
     return best;
 }
 function steer(dt, t) {
-    const two = opt.drive === 'rise', key = (a, b) => keys[a] || keys[b] ? 1 : 0, kx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA'), ky = two ? key('KeyS') - key('KeyW') : key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW');
+    const two = opt.drive === 'rise', point = opt.drive === 'point', key = (a, b) => keys[a] || keys[b] ? 1 : 0, kx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA'), ky = two ? key('KeyS') - key('KeyW') : point ? max(key('ArrowDown', 'KeyS'), pad.aft ? 1 : 0) - key('ArrowUp') : key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW');
     const hand = two ? { x: kx || (touch ? touch.x : 0), y: ky || pad.aft - pad.fore } : kx || ky || !touch ? { x: kx, y: ky } : touch;
     const curve = (v, k) => Math.sign(v) * Math.pow(max(0, abs(v) - .1) / .9, k), ease = k => 1 - exp(-dt * k), more = v => two ? v * (1 + MORE * abs(v)) : v;      // 가운데 가까이는 비워 두어, 앞으로 밀 때 옆으로 새지 않게
-    const x = curve(hand.x, 1.35), go = -curve(hand.y, 1.1), tap = max(pad.up ? 1 : 0, key('KeyE', two && 'ArrowUp')) - max(pad.down ? 1 : 0, key('KeyQ', two && 'ArrowDown')), rise = tap || (two && touch ? -curve(touch.y, 1.35) : 0), top = stat('engine');
-    let slow = 1, pull = 0, lift = 0; const o = go > 0 || rise ? ahead() : null;      // 도움: 가까울수록 늦추고, 앞으로 가는 동안 그쪽으로 조금 돌리고 높이를 맞춤
+    let x = curve(hand.x, 1.35), go = -curve(hand.y, 1.1); const tap = max(pad.up ? 1 : 0, key('KeyE', two && 'ArrowUp')) - max(pad.down ? 1 : 0, key('KeyQ', two && 'ArrowDown')), top = stat('engine'); let rise = tap || (two && touch ? -curve(touch.y, 1.35) : 0);
+    cur.on = point && ky <= 0 && (cur.go || !!keys.KeyW); if (cur.on) { const to = heading(); go = to.go; if (!kx) x = to.x; if (!tap) rise = to.rise; }      // A·D와 E·Q를 함께 누르면 그쪽이 먼저, 뒤로를 누르면 커서를 따라가지 않음
+    let slow = 1, pull = 0, lift = 0; const o = go > 0 || rise ? cur.on ? ahead(way, .8) : ahead(nose, .6) : null;      // 도움: 가까울수록 늦추고, 앞으로 가는 동안 그쪽으로 조금 돌리고 높이를 맞춤
     if (o) { rel.copy(o.p).sub(sub.p); const f = clamp(go * 2, 0, 1); slow = min(1, max(4.2, rel.length() * .9 - .3) / top); pull = clamp(wrap(Math.atan2(-rel.x, -rel.z) - sub.yaw), -.6, .6) * 1.3 * f * (1 - abs(x) * .7); lift = clamp(rel.y * 1.2, -3.5, 3.5) * f * (1 - abs(rise)); }
     sub.turn = lerp(sub.turn, -more(x) * 1.75 + pull, ease(6)); sub.yaw += sub.turn * dt; sub.pitch = lerp(sub.pitch, rise * .42 + lift * .08, ease(3.6)); sub.roll = lerp(sub.roll, sub.turn * .26, ease(4)); sub.go = lerp(sub.go, (go > 0 ? go : go * BACK) * slow, ease(go ? 3 : 3.6));
     nose.set(-sin(sub.yaw) * cos(sub.pitch), sin(sub.pitch), -cos(sub.yaw) * cos(sub.pitch)); T1.set(-sin(sub.yaw), 0, -cos(sub.yaw)).multiplyScalar(top * sub.go); T1.y = more(rise) * top * RISE * slow + lift;
@@ -313,6 +339,10 @@ const marks = Array.from({ length: 6 }, () => { const e = document.createElement
 function hud(dt) {
     const R = $('ring'), at = aimed && mode === 'play' && VIEW.onScreen(aimed.p);
     R.classList.toggle('on', !!at); if (at) { R.style.transform = `translate(${at.x}px,${at.y}px)`; R.querySelector('circle:last-child').style.strokeDashoffset = 157 * (1 - min(1, hold)); }
+    if (opt.drive === 'point') {                                              // 가는 동안 커서에 고리를, 잠수정에서 커서까지 점선을 그림
+        const s = $('stick'), on = cur.on && mode === 'play', from = on && VIEW.onScreen(sub.p); s.classList.toggle('on', on);
+        if (on) { const x = (cur.x + 1) / 2 * VIEW.W, y = (1 - cur.y) / 2 * VIEW.HH, dx = from ? from.x - x : 0, dy = from ? from.y - y : 0; s.style.transform = `translate(${x}px,${y}px)`; s.firstElementChild.style.cssText = `width:${max(0, hypot(dx, dy) - 125)}px;transform:rotate(${Math.atan2(dy, dx)}rad) translateX(32px)`; }
+    }
     const seen = ping < 7 && mode === 'play' ? loot.filter(o => !o.gone && o !== aimed && o.p.distanceTo(sub.p) < min(52, ping * 24)).sort((a, b) => a.p.distanceTo(sub.p) - b.p.distanceTo(sub.p)).slice(0, 6) : [];
     marks.forEach((e, i) => {
         const o = seen[i], q = o && VIEW.onScreen(o.p); e.classList.toggle('on', !!q); if (!q) return;
@@ -370,16 +400,19 @@ const toggles = () => `<div class="row"><button type="button" class="line" data-
 const spot = '<circle cx="117" cy="23" r="13"/><circle cx="117" cy="53" r="13"/>', line = 'fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"';
 const stickArt = inside => `<circle class="rim" cx="38" cy="38" r="29" stroke-width="2"/><circle class="lit" cx="38" cy="38" r="8"/>${inside}`, ways = (x, a, b) => `<text class="lit" x="${x}" y="${a}">앞</text><text class="lit" x="${x}" y="${b}">뒤</text>`;
 const DRIVES = [
+    ...finger ? [] : [['point', '마우스로 가리키기', '누르고 있으면 커서 쪽으로<br>E·Q로 위아래', `<circle class="lit" cx="34" cy="50" r="11"/><path ${line} stroke-dasharray=".1 7.5" d="M52 45L85 34"/><circle class="rim" cx="109" cy="27" r="17" stroke-width="2.5"/><path class="lit" d="M106 20v22l5.5-5 3.6 8 3.8-1.7-3.6-7.9h7.5z"/>`]],
     ['drag', '끌어서 앞뒤', finger ? '왼손은 앞뒤와 돌기<br>오른손은 위아래' : '화살표로 앞뒤와 돌기<br>E·Q로 위아래', `${stickArt(ways(38, 24.3, 60.3))}${spot}<path ${line} d="M111 26l6-6 6 6M111 50l6 6 6-6"/>`],
     ['rise', '끌어서 위아래', finger ? '왼손은 위아래와 돌기<br>오른손은 앞뒤' : '화살표로 위아래와 돌기<br>W·S로 앞뒤', `${stickArt(`<path ${line} d="M32 23l6-6 6 6M32 53l6 6 6-6"/>`)}${spot}${ways(117, 27.3, 57.3)}`],
 ];
-const drives = () => `<div class="drive"><h3>조종 방식</h3>${DRIVES.map(([k, name, about, art]) => `<button type="button" data-drive-to="${k}" aria-pressed="${opt.drive === k}"><svg viewBox="0 0 150 76" aria-hidden="true">${art}</svg><span><b>${name}</b><small>${about}</small></span></button>`).join('')}</div>`;
-const how = () => opt.drive === 'rise'
+const drives = () => `<div class="drive${finger ? '' : ' three'}"><h3>조종 방식</h3>${DRIVES.map(([k, name, about, art]) => `<button type="button" data-drive-to="${k}" aria-pressed="${opt.drive === k}"><svg viewBox="0 0 150 76" aria-hidden="true">${art}</svg><span><b>${name}</b><small>${about}</small></span></button>`).join('')}</div>`;
+const how = () => opt.drive === 'point'
+    ? `<li><b>가기</b> 가고 싶은 곳에서 마우스 왼쪽 단추를 누르고 있으면 그리로 가고, 떼면 멈춰요. W를 눌러도 커서 쪽으로 가요. 커서가 가운데에 가까우면 천천히 돌아요. S로 뒤로 가요.</li><li><b>떠오르고 가라앉기</b> 커서를 위나 아래에 두면 가면서 오르내려요. 제자리에서는 E로 떠오르고 Q로 가라앉아요.</li><li><b>자판만 쓰기</b> 화살표 키로 앞뒤로 가고 돌아요. A와 D로도 돌아요.</li>`
+    : opt.drive === 'rise'
     ? `<li><b>앞뒤로 가기</b> ${finger ? '오른손으로 앞으로·뒤로 단추를 눌러요.' : 'W로 앞으로, S로 뒤로 가요.'} 떼면 멈춰요.</li><li><b>돌고 떠오르고 가라앉기</b> ${finger ? '왼손으로 화면을 끌어요. 위는 떠오르기, 아래는 가라앉기, 옆은 돌기예요. 조금만 끌면 천천히 움직이고, 떼면 멈춰요.' : '화살표 키를 눌러요. 위는 떠오르기, 아래는 가라앉기, 옆은 돌기예요. 마우스로 화면을 끌어도 돼요.'}</li>`
     : `<li><b>앞뒤로 가고 돌기</b> ${finger ? '왼손으로 화면을 끌어요. 위는 앞으로, 아래는 뒤로, 옆은 돌기예요. 조금만 끌면 천천히 가고, 떼면 멈춰요.' : '화살표 키나 WASD를 눌러요. 마우스로 화면을 끌어도 돼요.'}</li><li><b>떠오르고 가라앉기</b> ${finger ? '오른손으로 위아래 화살표 단추를 눌러요.' : 'E로 떠오르고 Q로 가라앉아요.'}</li>`;
 const PAGES = {
     pause: () => `${head('잠깐 멈췄어요')}<p>지금 올라가면 짐의 반을 바다에 두고 구조돼요.</p>${drives()}${toggles()}<div class="row stay"><button type="button" class="go" data-do="resume">이어서</button><button type="button" class="line" data-do="giveup">그만하고 올라가기</button></div>`,
-    set: () => `${head('소리와 조작')}${drives()}${toggles()}<ul class="how">${how()}<li><b>음파</b> ${finger ? '음파 단추를 눌러요.' : '스페이스를 눌러요.'} 보물 자리가 보이고, 사나운 생물이 달아나요.</li><li><b>건지기</b> 물고기와 보물에 가까이 가면 저절로 건져요. 건지기 도움을 켜면 가까이에서 저절로 느려지고 그쪽으로 조금 돌아요. 짐칸이 가득 차면 더 값진 것과 바꿔 담아요.</li><li><b>돌아오기</b> 산소가 떨어지기 전에 노란 빛기둥으로 올라와요. 늦으면 짐의 반을 잃어요.</li></ul>${fps ? `<p class="small">지난 잠수에서 이 기기는 1초에 평균 ${fps}장을 그렸어요.</p>` : ''}<div class="row stay"><button type="button" class="go" data-do="port">기지로</button></div>`,
+    set: () => `${head('소리와 조작')}${drives()}${toggles()}<ul class="how">${how()}<li><b>음파</b> ${finger ? '음파 단추를 눌러요.' : opt.drive === 'point' ? '스페이스나 마우스 오른쪽 단추를 눌러요.' : '스페이스를 눌러요.'} 보물 자리가 보이고, 사나운 생물이 달아나요.</li><li><b>건지기</b> 물고기와 보물에 가까이 가면 저절로 건져요. 건지기 도움을 켜면 가까이에서 저절로 느려지고 그쪽으로 조금 돌아요. 짐칸이 가득 차면 더 값진 것과 바꿔 담아요.</li><li><b>돌아오기</b> 산소가 떨어지기 전에 노란 빛기둥으로 올라와요. 늦으면 짐의 반을 잃어요.</li></ul>${fps ? `<p class="small">지난 잠수에서 이 기기는 1초에 평균 ${fps}장을 그렸어요.</p>` : ''}<div class="row stay"><button type="button" class="go" data-do="port">기지로</button></div>`,
     done: () => {
         const d = done, S = SEAS[d.sea], count = {}; for (const [k, size] of d.items) { const c = count[k] ||= { n: 0, top: 0 }; c.n++; c.top = max(c.top, size); }
         const news = [d.opened !== null && `${SEAS[d.opened].name}${josa(SEAS[d.opened].name)} 열렸어요! ${me.levels.hull < SEAS[d.opened].hull ? '선체를 키우면 들어갈 수 있어요' : ''}`, d.first && d.sea === 3 && '전설의 보물 넷을 모두 건졌어요! 노틸러스호를 살 수 있어요', d.page && `${S.name} 도감을 다 채워 ${num(d.page)}을 더 받았어요`, d.record && `한 번 잠수로 번 값이 가장 커요`].filter(Boolean);
@@ -422,7 +455,7 @@ stage.addEventListener('click', e => {
     const d = b.dataset; sound.wake();
     if (d.do) DO[d.do]();
     else if (d.open) { if (d.open === 'book') tab = here; open_(d.open); if (d.open === 'rank') connect(); }
-    else if (d.driveTo) { drive(d.driveTo); store.set('drive-told', 2); hear(); }
+    else if (d.driveTo) { drive(d.driveTo); store.set('drive-told', 2); store.set('picked', 1); hear(); }
     else if (d.sea) look(+d.sea);
     else if (d.tab) { tab = +d.tab; turn('book'); }
     else if (d.up) buy({ action: 'upgrade', key: d.up, level: me.levels[d.up] });
@@ -477,4 +510,4 @@ VIEW.open(cv, stage); drive(opt.drive); sound.set(opt.music, opt.fx); sound.musi
 here = clamp(store.get('here', 0), 0, me.seas - 1); show('port'); port(); connect();
 wear(here).then(ok => { if (ok) requestAnimationFrame(frame); else { const wait = setInterval(() => { if (sea) { clearInterval(wait); requestAnimationFrame(frame); } }, 400); } });
 /* 시험(tests/)에서 씀 */
-window.submarine = { sub, keys, pad, opt, stat, tick, end, dive, show, open: open_, sonar, wear, look, VIEW, nose, camP, camL, get S() { return { mode, page, here, sea, fish, loot, jelly, bigs, bag, run, air, left, me, online, frames, clock, ping, limit: sea && limitOf() }; }, set air(v) { air = v; }, set touch(v) { touch = v; }, refresh: connect };
+window.submarine = { sub, keys, pad, cur, opt, stat, tick, end, dive, show, open: open_, sonar, wear, look, VIEW, nose, camP, camL, get S() { return { mode, page, here, sea, fish, loot, jelly, bigs, bag, run, air, left, me, online, frames, clock, ping, limit: sea && limitOf() }; }, set air(v) { air = v; }, set touch(v) { touch = v; }, refresh: connect };
