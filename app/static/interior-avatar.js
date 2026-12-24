@@ -9,21 +9,21 @@ import { GLTFLoader } from '/vendor/three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from '/vendor/three/addons/utils/SkeletonUtils.js';
 import { CSS2DObject } from '/vendor/three/addons/renderers/CSS2DRenderer.js';
 
-const V = 2;   // 아바타 파일을 바꾸면 올림 (브라우저가 오래 보관함)
+const V = 3;   // 아바타 파일을 바꾸면 올림 (브라우저가 오래 보관함)
 // 이름 → [부르는 말, 키(m), 원래 머리카락의 밝기(머리색을 바꿀 때 결을 살리는 기준)]
 const WHO = {
-  knit: ['크림 니트', 1.63, 0.0304],
-  cardigan: ['카디건', 1.65, 0.033],
-  hoodie: ['보라 후드', 1.66, 0.0517],
-  overall: ['멜빵바지', 1.6, 0.0461],
-  pajama: ['잠옷', 1.62, 0.026],
-  grandma: ['할머니', 1.55, 0.3392],
-  sweat: ['맨투맨', 1.75, 0.027],
-  shirt: ['흰 셔츠', 1.78, 0.0403],
-  grayhood: ['회색 후드', 1.74, 0.0211],
-  check: ['체크 남방', 1.77, 0.0293],
-  mustard: ['겨자 니트', 1.72, 0.0066],
-  grandpa: ['할아버지', 1.68, 0.5044],
+  knit: ['크림 니트', 1.63, 0.0102],
+  cardigan: ['카디건', 1.65, 0.0303],
+  hoodie: ['보라 후드', 1.66, 0.008],
+  overall: ['멜빵바지', 1.6, 0.015],
+  pajama: ['잠옷', 1.62, 0.0115],
+  grandma: ['할머니', 1.55, 0.2828],
+  sweat: ['맨투맨', 1.75, 0.0041],
+  shirt: ['흰 셔츠', 1.78, 0.0315],
+  grayhood: ['회색 후드', 1.74, 0.0047],
+  check: ['체크 남방', 1.77, 0.0073],
+  mustard: ['겨자 니트', 1.72, 0.0046],
+  grandpa: ['할아버지', 1.68, 0.5391],
 };
 export const CHARS = Object.keys(WHO);
 const HAIRS = ['', '#262626', '#5a3825', '#8b5a2b', '#c9a27a', '#efd08a', '#a3a3a3', '#f2f2f2', '#e07aa0', '#5b7fd6', '#c0392b'];
@@ -67,8 +67,8 @@ async function makeSkin(name, hair) {
       Object.assign(sh.uniforms, { hairMap: { value: hairMap }, hairColor: { value: new THREE.Color(hair) }, hairLum: { value: WHO[name][2] } });
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D hairMap;\nuniform vec3 hairColor;\nuniform float hairLum;')
         .replace('#include <map_fragment>', `#include <map_fragment>
-  float hairK = texture2D(hairMap, vMapUv).r, hairL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / hairLum;
-  diffuseColor.rgb = mix(diffuseColor.rgb, min(hairColor * clamp(0.4 + 0.6 * hairL, 0.3, 1.9), vec3(1.0)), hairK);`);
+  float hairK = texture2D(hairMap, vMapUv).r, hairL = pow(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / hairLum, 0.4);
+  diffuseColor.rgb = mix(diffuseColor.rgb, min(hairColor * clamp(0.3 + 0.7 * hairL, 0.35, 1.5), vec3(1.0)), hairK);`);
     };
     m.customProgramCacheKey = () => 'avatar-hair';
   }
