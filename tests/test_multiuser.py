@@ -225,6 +225,9 @@ assert call('/api/prefs', {'action': 'get'}, A)[1]['prefs'] == {'dashboard_layou
 assert call('/api/prefs', {'action': 'get'}, B)[1]['prefs'] == {}
 assert call('/api/prefs', {'action': 'set', 'key': 'evice', 'value': {'dist': 900}}, B)[0] == 200
 assert call('/api/prefs', {'action': 'get', 'keys': ['evice']}, B)[1]['prefs'] == {'evice': {'dist': 900}}
+assert call('/api/prefs', {'action': 'set', 'key': 'games_order', 'value': ['skyisle', 'sudoku']}, B)[0] == 200
+assert call('/api/prefs', {'action': 'get', 'keys': ['games_order']}, B)[1]['prefs'] == {'games_order': ['skyisle', 'sudoku']}
+assert call('/api/prefs', {'action': 'get', 'keys': ['games_order']}, A)[1]['prefs'] == {}
 assert call('/api/prefs', {'action': 'set', 'key': 'nope', 'value': {}}, A)[0] == 400
 assert call('/api/prefs', {'action': 'set', 'key': 'evice', 'value': 'x' * 10}, A)[0] == 400
 assert call('/api/prefs', {'action': 'get'})[0] == 401

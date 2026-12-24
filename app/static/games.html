@@ -31,7 +31,20 @@
 
     <div class="yband" id="games-band"></div>
     <main class="games">
-        <!-- 게임 목록. 진행 상태·기록은 games.js가 채움 -->
+        <!-- 목록 위: 크게(한 칸)·작게(두 칸)와 순서 바꾸기. 순서를 바꾸는 동안에는 카드 대신 얇은 줄(#game-rows)이 보임 (games.js) -->
+        <div class="games-tools" id="games-tools">
+            <div class="size-seg" role="group" aria-label="카드 크기">
+                <button type="button" data-size="big" aria-label="크게 보기" title="크게 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5"/></svg></button>
+                <button type="button" data-size="small" aria-label="작게 보기" title="작게 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg></button>
+            </div>
+            <button type="button" class="tool-chip" id="order-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v15M4.5 15.5 8 19l3.5-3.5M16 20V5M12.5 8.5 16 5l3.5 3.5"/></svg>순서 바꾸기</button>
+        </div>
+        <div class="games-tools" id="order-bar" hidden>
+            <b>게임 순서</b>
+            <span class="tool-two"><button type="button" class="tool-chip" id="order-reset">처음대로</button><button type="button" class="tool-chip main" id="order-done">완료</button></span>
+        </div>
+        <ul class="game-rows" id="game-rows" hidden></ul>
+        <!-- 게임 목록 (처음 순서). 진행 상태·기록과 바꾼 순서는 games.js가 채움 -->
         <a class="game" href="/games/sudoku/" id="game-sudoku">
             <img class="game-art" src="/sudoku/card.webp?v=1" alt="">
             <span class="game-info">

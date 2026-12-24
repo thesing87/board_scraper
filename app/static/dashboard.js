@@ -793,7 +793,7 @@ window.addEventListener('pagehide', () => { if (layoutTimer) { markLeft('dashboa
 async function syncPrefs() {
     let prefs = null;
     try {
-        const res = await prefsPost({ action: 'get', keys: ['dashboard_layout', 'evice'] });
+        const res = await prefsPost({ action: 'get', keys: ['dashboard_layout', 'evice', 'games_order'] });
         if (res.ok) prefs = (await res.json()).prefs || {};
     } catch (e) { prefs = null; }
     if (!prefs) return;   // 로그인 전·연결 끊김: 이 기기 값 그대로
@@ -810,6 +810,7 @@ async function syncPrefs() {
         try { local = localStorage.getItem(LAYOUT_KEY); } catch (e) { local = null; }
         if (local) saveLayout();
     }
+    if (window.gamesOrderTake) { window.gamesOrderTake(prefs.games_order); renderGames(); }
     if (prefs.evice && typeof prefs.evice === 'object' && !justLeft('evice')) {
         try { localStorage.setItem('evice', JSON.stringify(prefs.evice)); } catch (e) { /* 이번 화면에서만 */ }
         renderEv(prefs.evice);
@@ -1107,13 +1108,16 @@ const gameRow = (href, name, art, s) => `
         </a>`;
 function renderGames() {
     if (!window.sudokuSummary) return;
-    $('games-body').innerHTML = gameRow('/games/sudoku/', '스도쿠', '<span class="game-mini" aria-hidden="true"></span>', window.sudokuSummary())
-        + gameRow('/games/seogo/', '서고의 밤', '<img class="game-pic" src="/seogo/icon.webp?v=1" alt="">', seogo || { status: '새벽까지 10분 버티기' })
-        + gameRow('/games/kkachi/', '까치네 과일청', '<img class="game-pic" src="/kkachi/icon.webp?v=2" alt="">', kkachi || { status: '같은 과일끼리 합쳐 수박까지' })
-        + gameRow('/games/bagknight/', '배낭 기사', '<img class="game-pic" src="/bagknight/icon.webp?v=2" alt="">', bagknight || { status: '가방을 꾸려 붉은 용 물리치기' })
-        + gameRow('/games/submarine/', '심해 잠수정', '<img class="game-pic" src="/submarine/icon.webp?v=1" alt="">', submarine || { status: '보물을 건져 더 깊은 바다로' })
-        + gameRow('/games/minicar/', '거실 그랑프리', '<img class="game-pic" src="/minicar/icon.webp?v=1" alt="">', minicar || { status: '장난감 자동차로 우리 집 세 바퀴' })
-        + gameRow('/games/skyisle/', '구름섬 날씨지기', '<img class="game-pic" src="/skyisle/icon.webp?v=b99d2651" alt="">', skyisle || { status: '날씨 친구들과 무지개 샘 지키기' });
+    const rows = {
+        sudoku: gameRow('/games/sudoku/', '스도쿠', '<span class="game-mini" aria-hidden="true"></span>', window.sudokuSummary()),
+        seogo: gameRow('/games/seogo/', '서고의 밤', '<img class="game-pic" src="/seogo/icon.webp?v=1" alt="">', seogo || { status: '새벽까지 10분 버티기' }),
+        kkachi: gameRow('/games/kkachi/', '까치네 과일청', '<img class="game-pic" src="/kkachi/icon.webp?v=2" alt="">', kkachi || { status: '같은 과일끼리 합쳐 수박까지' }),
+        bagknight: gameRow('/games/bagknight/', '배낭 기사', '<img class="game-pic" src="/bagknight/icon.webp?v=2" alt="">', bagknight || { status: '가방을 꾸려 붉은 용 물리치기' }),
+        submarine: gameRow('/games/submarine/', '심해 잠수정', '<img class="game-pic" src="/submarine/icon.webp?v=1" alt="">', submarine || { status: '보물을 건져 더 깊은 바다로' }),
+        minicar: gameRow('/games/minicar/', '거실 그랑프리', '<img class="game-pic" src="/minicar/icon.webp?v=1" alt="">', minicar || { status: '장난감 자동차로 우리 집 세 바퀴' }),
+        skyisle: gameRow('/games/skyisle/', '구름섬 날씨지기', '<img class="game-pic" src="/skyisle/icon.webp?v=b99d2651" alt="">', skyisle || { status: '날씨 친구들과 무지개 샘 지키기' }),
+    };
+    $('games-body').innerHTML = window.gamesOrder().map(game => rows[game]).join('');      // 게임 목록에서 바꾼 순서
 }
 async function loadGames() {
     renderGames();
