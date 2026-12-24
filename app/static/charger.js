@@ -31,7 +31,10 @@ async function api(action, body = {}) {
 
 function showLogin(denied) {
     $('need-login-title').textContent = denied ? '충전기 기능이 꺼져 있어요' : '로그인이 필요해요';
-    $('need-login-text').textContent = denied ? "관리자에게 '충전기' 기능을 켜 달라고 해 주세요." : '대시보드에서 로그인한 뒤 다시 열어 주세요.';
+    $('need-login-text').textContent = denied ? "관리자에게 '충전기' 기능을 켜 달라고 해 주세요." : '처음이면 로그인 창에서 회원가입을 해 주세요.';
+    // 로그인 창으로 바로 보내야 거기서 회원가입하면 충전기의 가입이 됨
+    $('need-login-link').textContent = denied ? '대시보드로' : '아이디로 로그인';
+    $('need-login-link').href = denied ? '/' : '/board/?next=/charger/';
     $('need-login').hidden = false;
     $('app').hidden = true;
 }

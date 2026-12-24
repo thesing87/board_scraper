@@ -1,4 +1,4 @@
-"""키워드 게시판 회원 화면: 로그인 전에는 로그인 창만, 가입 요청 → 관리자 페이지(/admin/)에서 허락하고 '게시판·인기글'을 켜고
+"""키워드 게시판 회원 화면: 로그인 전에는 로그인 창만, 가입 요청 → 관리자 페이지(/admin/)에서 허락하면 '게시판·인기글'이 켜지고
 게시판을 고름 → 회원은 고른 게시판의 글만 보고 안 읽은 글·보관함 보기와 별표가 없음. 게시판 기능이 없으면 안내만.
 관리자로 로그인한 기기(로그인 값만 기억)는 그대로 모든 게시판. 메인 대시보드는 로그인 전이면 로그인 창"""
 import os, sys
@@ -87,13 +87,11 @@ try:
     assert js("return !!document.querySelector('[data-pane=\"users\"] a[href=\"/admin/\"]')")
     d.get(BASE + '/admin/'); time.sleep(1.5)
     pending_text = js("return document.getElementById('pending-list').textContent")
-    assert '손님' in pending_text and 'guest1' in pending_text and '회사 동료예요' in pending_text, pending_text
+    assert '손님' in pending_text and 'guest1' in pending_text and '회사 동료예요' in pending_text and '게시판·인기글에서 가입' in pending_text, pending_text
     js("document.querySelector('#pending-list [data-op=\"approve\"]').click()"); time.sleep(1.5)
     uid = [m for m in accounts.people()['members'] if m['login_id'] == 'guest1'][0]['id']
     member = lambda: [m for m in accounts.people()['members'] if m['id'] == uid][0]
-    assert member()['features'] == []
-    js(f"document.querySelector('#member-list input[data-feature=\"board\"][data-user=\"{uid}\"]').click()"); time.sleep(1.5)
-    assert member()['features'] == ['board']
+    assert member()['features'] == ['board'] and member()['groups'] == []   # 게시판에서 가입해서 '게시판·인기글'만 켜짐, 볼 게시판은 관리자가 고름
     js(f"document.querySelector('#member-list input[data-group=\"{g_car}\"][data-user=\"{uid}\"]').click()"); time.sleep(1.5)
     assert member()['groups'] == [g_car]
     d.save_screenshot(os.path.join(shots, '2-admin.png'))

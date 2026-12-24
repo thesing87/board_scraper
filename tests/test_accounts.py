@@ -174,6 +174,23 @@ for fn in (lambda: accounts.set_features(admin_id, []), lambda: accounts.remove(
         raise AssertionError('관리자를 바꿈')
     except accounts.AccountError:
         pass
+# 가입한 페이지의 기능만 켜짐: 주소의 첫 칸으로 정하고, 딱 맞는 기능이 없는 곳(대시보드·관리자 페이지·모르는 주소)은 없음
+for page, want in (('/duty/', 'duty'), ('/cards/', 'card'), ('/games/sudoku/', 'games'), ('/board/', 'board'), ('/yeye/?x=1#a', 'yeye'),
+                   ('/', ''), ('/admin/', ''), ('/ai/', ''), ('/nas/', ''), ('/card/', ''), ('', ''), (None, ''), (['duty'], ''), ('/nope/duty/', '')):
+    assert accounts.page_feature(page) == want, (page, accounts.page_feature(page))
+accounts.signup('paged1', '근무만', 'paged12', page='/duty/')
+paged = [p for p in accounts.people()['pending'] if p['login_id'] == 'paged1'][0]
+assert paged['signup'] == {'key': 'duty', 'label': '근무표'} and paged['features'] == [], paged
+assert fresh['signup'] is None
+accounts.approve(paged['id'])
+of = lambda uid: [p for p in accounts.people()['members'] + accounts.people()['pending'] if p['id'] == uid][0]
+assert of(paged['id'])['features'] == ['duty'] and of(paged['id'])['signup'] is None
+# 관리자가 끈 뒤 허락을 취소했다 다시 허락해도 되살아나지 않음
+accounts.set_features(paged['id'], ['memo'])
+accounts.revoke(paged['id'])
+accounts.approve(paged['id'])
+assert of(paged['id'])['features'] == ['memo']
+accounts.remove(paged['id'])
 # 가계부 화면의 허락은 가족 기능도 켬
 accounts.signup('family2', '가족둘', 'family2')
 fam = [p for p in accounts.people()['pending'] if p['login_id'] == 'family2'][0]

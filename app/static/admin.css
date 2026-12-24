@@ -46,6 +46,7 @@ a.btn { display: inline-block; text-decoration: none; }
 .person-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .tag { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; margin-left: 4px; vertical-align: 1px; }
 .tag.is-admin { background: var(--accent-weak); color: var(--accent); }
+.tag.is-from { background: var(--ok-weak); color: var(--yeye); }
 .tag.is-none { background: var(--warn-weak); color: var(--warn); }
 .tag.is-same { background: var(--warn-weak); color: var(--warn); }
 

@@ -10,7 +10,8 @@
   관리자 키를 따로 받지 않고 로그인으로 확인해서, 권한을 빼거나 허락을 취소하면 그 즉시 관리자 기능이 막혀요.
   권한을 주고 빼는 일과 권한 받은 사람을 바꾸는 일은 원래 관리자만 해요 (web_server._handle_admin_users).
 - 회원은 관리자가 켜 준 기능(user_features)만 써요. 게시판을 켜 주면 관리자가 고른 게시판(user_groups)만 봐요.
-  새 회원은 모두 꺼진 채로 시작해요.
+  새 회원은 가입한 페이지의 기능만 켜진 채로 시작해요: 가입 요청에 그 기능(signup_feature)을 적어 두고 관리자가 허락하면 켜요.
+  대시보드처럼 딱 맞는 기능이 없는 곳에서 가입했으면 모두 꺼진 채로 시작해요.
 - 로그인하면 쿠키 값(무작위)을 주고 DB에는 그 sha256만 둬요 (ledger_sessions). 허락을 취소하면 로그인도 모두 끊어요.
 """
 import hashlib
@@ -60,12 +61,22 @@ FEATURES = [
     ('games', '게임', 'yeye'),
 ]
 FEATURE_KEYS = tuple(k for k, _, _ in FEATURES)
+FEATURE_LABELS = {k: label for k, label, _ in FEATURES}
+# 가입한 페이지(주소의 첫 칸) → 허락하면 켤 기능. 나머지는 주소와 기능 이름이 같아요. 여기 없는 곳(대시보드·관리자 페이지 등)은 없음
+PAGE_FEATURES = {**{k: k for k in FEATURE_KEYS if k not in ('nas', 'card')}, 'cards': 'card'}
 # 계정을 합칠 때 이미 가계부를 쓰던 가족 계정에 켜 두는 기능 (휴대폰 앱이 멈추지 않게)
 FAMILY_FEATURES = ('yeye', 'ledger', 'card', 'duty', 'memo', 'interior', 'games')
 
 
 class AccountError(ValueError):
     """사용자에게 그대로 보여 줄 수 있는 거절 이유"""
+
+
+def page_feature(page):
+    """그 페이지에서 가입하면 켤 기능 ('/duty/' → 'duty', '/games/sudoku/' → 'games'). 딱 맞는 기능이 없으면 ''"""
+    if not isinstance(page, str):
+        return ''
+    return PAGE_FEATURES.get(re.split(r'[?#]', page)[0].strip('/').split('/')[0], '')
 
 
 def hash_password(password, salt=None):
@@ -145,8 +156,9 @@ def id_taken(login_id):
         return conn.execute("SELECT 1 FROM ledger_users WHERE login_id = ?", (login_id,)).fetchone() is not None
 
 
-def signup(login_id, name, password, note=''):
-    """회원가입 = 가입 요청 (관리자가 허락하고 기능을 켜 줄 때까지 기다려요). 아이디를 돌려줘요"""
+def signup(login_id, name, password, note='', page=''):
+    """회원가입 = 가입 요청 (관리자가 허락할 때까지 기다려요). 아이디를 돌려줘요.
+    page: 가입한 페이지 주소. 허락하면 그 페이지의 기능만 켜져요"""
     login_id = clean_login_id(login_id)
     name = clean_name(name)
     check_password(password)
@@ -160,8 +172,8 @@ def signup(login_id, name, password, note=''):
         if conn.execute("SELECT COUNT(*) FROM ledger_users WHERE status = 'pending'").fetchone()[0] >= PENDING_MAX:
             raise AccountError('지금은 가입 요청이 많이 밀려 있어요. 나중에 다시 해 주세요.')
         digest, salt = hash_password(password)
-        conn.execute("""INSERT INTO ledger_users(login_id, name, pw_hash, salt, status, note, created_at)
-                        VALUES(?, ?, ?, ?, 'pending', ?, ?)""", (login_id, name, digest, salt, note, _now()))
+        conn.execute("""INSERT INTO ledger_users(login_id, name, pw_hash, salt, status, note, created_at, signup_feature)
+                        VALUES(?, ?, ?, ?, 'pending', ?, ?, ?)""", (login_id, name, digest, salt, note, _now(), page_feature(page)))
     return login_id
 
 
@@ -269,6 +281,9 @@ def people():
                     'last_seen': last_seen.get(r['id']),
                     'features': features_of(conn, r['id'], bool(r['is_admin'] or r['is_manager'])),
                     'groups': group_ids(conn, r['id']),
+                    # 가입한 페이지의 기능 (허락을 기다리는 동안만, 허락하면 켜짐)
+                    'signup': {'key': r['signup_feature'], 'label': FEATURE_LABELS[r['signup_feature']]}
+                    if r['signup_feature'] in FEATURE_LABELS else None,
                     'same_as': {'id': r['same_as'], 'name': names[r['same_as']]} if r['same_as'] in names else None}
             out['pending' if r['status'] == 'pending' else 'members'].append(item)
         out['groups'] = [dict(g) for g in conn.execute("SELECT id, name, site FROM keyword_groups ORDER BY position, id")]
@@ -317,12 +332,15 @@ def set_groups(user_id, ids):
 
 
 def approve(user_id):
-    """가입 요청 허락 (기능은 따로 켜 줘요)"""
+    """가입 요청 허락: 가입한 페이지의 기능만 켜요 (다른 기능은 따로 켜 줘요).
+    한 번 켜면 가입한 페이지는 비워요: 관리자가 그 기능을 끈 뒤 허락을 취소했다 다시 허락해도 되살아나지 않게"""
     with _db() as conn, conn:
         row = _target(conn, user_id)
         if row['status'] == 'approved':
             raise AccountError('이미 허락한 사람이에요.')
-        conn.execute("UPDATE ledger_users SET status = 'approved', approved_at = ? WHERE id = ?", (_now(), user_id))
+        if row['signup_feature'] in FEATURE_KEYS:
+            conn.execute("INSERT OR IGNORE INTO user_features(user_id, feature) VALUES(?, ?)", (user_id, row['signup_feature']))
+        conn.execute("UPDATE ledger_users SET status = 'approved', approved_at = ?, signup_feature = '' WHERE id = ?", (_now(), user_id))
 
 
 def revoke(user_id):

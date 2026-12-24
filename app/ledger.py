@@ -125,8 +125,8 @@ def signup(name, password):
         if conn.execute("SELECT 1 FROM ledger_users WHERE name = ? OR login_id = ?", (name, name)).fetchone():
             raise LedgerError('이미 있는 이름이에요. 다른 이름을 써 주세요.')
         digest, salt = hash_password(password)
-        conn.execute("INSERT INTO ledger_users(login_id, name, pw_hash, salt, status, created_at) VALUES(?, ?, ?, ?, 'pending', ?)",
-                     (name, name, digest, salt, _now()))
+        conn.execute("""INSERT INTO ledger_users(login_id, name, pw_hash, salt, status, created_at, signup_feature)
+                        VALUES(?, ?, ?, ?, 'pending', ?, 'ledger')""", (name, name, digest, salt, _now()))
 
 
 def login(name, password):
@@ -171,10 +171,10 @@ def _target(conn, user_id):
 
 
 def approve(user_id):
-    """가계부에서 허락: 가계부 가족이 쓰는 기능(가계부·카드·근무표·메모·인테리어·홈·게임)도 함께 켜요"""
+    """예전 가계부 화면의 허락 (지금 화면은 관리자 페이지의 accounts.approve): 가계부 가족이 쓰는 기능(가계부·카드·근무표·메모·인테리어·홈·게임)도 함께 켜요"""
     with _db() as conn, conn:
         _target(conn, user_id)
-        conn.execute("UPDATE ledger_users SET status = 'approved', approved_at = ? WHERE id = ?", (_now(), user_id))
+        conn.execute("UPDATE ledger_users SET status = 'approved', approved_at = ?, signup_feature = '' WHERE id = ?", (_now(), user_id))
         conn.executemany("INSERT OR IGNORE INTO user_features(user_id, feature) VALUES(?, ?)",
                          [(user_id, f) for f in accounts.FAMILY_FEATURES])
 

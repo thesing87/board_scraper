@@ -1710,8 +1710,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 'groups': sorted(viewer['allowed']) if viewer and viewer['allowed'] is not None else None}
 
     def _handle_board_session(self):
-        """하나로 합친 계정 로그인 (키워드 게시판 로그인 창) {action: me|check|login|signup|password|logout, login_id, name, password, note, remember}.
+        """하나로 합친 계정 로그인 (키워드 게시판 로그인 창) {action: me|check|signup-page|login|signup|password|logout, login_id, name, password, note, page, remember}.
         me: 지금 누구인지 {role: admin|member|null, name, login_id, features, groups}. check: 아이디를 이미 쓰는지 {taken}.
+        signup-page: 그 페이지(page)에서 가입하면 켜질 기능 {feature, label} (없으면 둘 다 ''). signup도 page를 함께 보냄.
         password: 로그인한 회원이 비밀번호 바꾸기 {password(지금), new_password}"""
         action = self._body.get('action')
         ip = client_ip(self.client_address[0], self.headers)
@@ -1752,6 +1753,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 return
             self._send_data(200, {'success': True, 'taken': taken, 'invalid': False})
             return
+        if action == 'signup-page':
+            feature = accounts.page_feature(self._body.get('page'))
+            self._send_data(200, {'success': True, 'feature': feature, 'label': accounts.FEATURE_LABELS.get(feature, '')})
+            return
         if action == 'password':
             viewer = self._board_viewer()
             if not viewer or not viewer.get('user_id'):   # 관리자 권한을 받은 회원도 자기 비밀번호를 바꿔요
@@ -1781,7 +1786,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         b = self._body
         login_id, password = b.get('login_id'), b.get('password')
         if action == 'signup':
-            self._account_signup(login_id, b.get('name'), password, b.get('note', ''))
+            self._account_signup(login_id, b.get('name'), password, b.get('note', ''), b.get('page'))
             return
         try:
             token, user = accounts.login(login_id, password)
@@ -1808,8 +1813,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         age = self.BOARD_COOKIE_AGE if b.get('remember', True) is not False else None
         self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies(token, age)})
 
-    def _account_signup(self, login_id, name, password, note=''):
-        """회원가입 = 가입 요청 (게시판·가계부 화면 모두). 관리자가 허락하고 기능을 켜 줄 때까지 기다려요"""
+    def _account_signup(self, login_id, name, password, note='', page=''):
+        """회원가입 = 가입 요청 (게시판·가계부 화면 모두). 관리자가 허락하면 가입한 페이지(page)의 기능만 켜져요"""
         if isinstance(name, str) and ' '.join(name.split()) == ledger.LEDGER_ADMIN_NAME:
             self._send_json(400, False, '❌ 이미 있는 이름이에요. 다른 이름을 넣어 주세요.')
             return
@@ -1819,14 +1824,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(429, False, '❌ 가입 요청이 너무 잦아요. 한 시간 뒤에 다시 해 주세요.')
             return
         try:
-            login_id = accounts.signup(login_id, name, password, note)
+            login_id = accounts.signup(login_id, name, password, note, page)
         except accounts.AccountError as e:
             self._send_json(400, False, f'❌ {e}')
             return
         _record_signup(ip)
-        log_msg(f"[계정] 가입 요청: {login_id}")
-        self._send_data(200, {'success': True, 'login_id': login_id,
-                              'message': f'가입 요청을 보냈어요. 관리자가 허락하면 아이디 {login_id}로 로그인할 수 있어요.'})
+        label = accounts.FEATURE_LABELS.get(accounts.page_feature(page), '')
+        log_msg(f"[계정] 가입 요청: {login_id}" + (f' ({label})' if label else ''))
+        then = f'로그인해서 {label}만 쓸 수 있어요.' if label else '로그인할 수 있어요.'
+        self._send_data(200, {'success': True, 'login_id': login_id, 'label': label,
+                              'message': f'가입 요청을 보냈어요. 관리자가 허락하면 아이디 {login_id}로 {then}'})
 
     def _handle_admin_users(self):
         """관리자 페이지 (관리자로 로그인): {action: list|approve|remove|revoke|reset|features|groups|merge|apart|manager|script-key,
@@ -2376,7 +2383,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         name, password = b.get('login_id') or b.get('name'), b.get('password')
         if action == 'signup':
             if b.get('login_id'):
-                self._account_signup(b.get('login_id'), b.get('name'), password, b.get('note', ''))
+                self._account_signup(b.get('login_id'), b.get('name'), password, b.get('note', ''), '/ledger/')
                 return
             # 예전 화면·앱: 이름만 보내면 이름이 곧 아이디 (ledger.signup)
             name = b.get('name')

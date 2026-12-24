@@ -799,6 +799,17 @@ function gateNext() {
     return /^\/[a-z0-9_\/-]*$/i.test(next) && !next.startsWith('//') ? next : '';
 }
 
+// 회원가입은 들어온 페이지의 것: 관리자가 허락하면 그 페이지의 기능만 켜져요 (어느 기능인지는 서버가 정함, accounts.PAGE_FEATURES).
+// 대시보드처럼 딱 맞는 기능이 없으면 label이 ''이고, 관리자가 쓸 기능을 따로 켜 줘요
+const signupPage = () => gateNext() || '/board/';
+async function showSignupScope() {
+    let label = '';
+    try { label = (await boardSessionRequest({ action: 'signup-page', page: signupPage() })).data.label || ''; } catch (e) { /* 안내만 빠짐 */ }
+    document.getElementById('board-signup-title').textContent = label ? `${label} 회원가입` : '회원가입';
+    document.getElementById('board-signup-scope').textContent = label ? `관리자가 허락하면 ${label}만 쓸 수 있어요.`
+        : '관리자가 허락하고 기능을 켜 주면 쓸 수 있어요.';
+}
+
 // 로그인했으면 원래 가려던 화면으로, 없으면 게시판을 다시 읽음
 function afterGateLogin() {
     const next = gateNext();
@@ -893,8 +904,10 @@ function showBoardGate(message) {
         document.getElementById('board-gate-title').textContent = '로그인';
         document.getElementById('board-gate-hint').textContent = '로그인해야 볼 수 있어요. 관리자가 허락한 사람만 들어올 수 있어요.';
     }
-    showGateView('login');
+    // 근무표 등 자기 로그인 칸이 있는 페이지의 '회원가입'은 &signup=1을 붙여 보내 가입 창부터 엶
+    showGateView(!message && new URLSearchParams(location.search).has('signup') ? 'signup' : 'login');
     showGateError('board-gate-error', message);
+    showSignupScope();
 }
 
 function showGateError(id, message) {
@@ -974,13 +987,14 @@ async function submitBoardSignup() {
     await withButton('board-signup-submit', async () => {
         try {
             const { data } = await boardSessionRequest({
-                action: 'signup', login_id: loginId, name, password: pwd, note: field('signup-note').value.trim()
+                action: 'signup', login_id: loginId, name, password: pwd, note: field('signup-note').value.trim(), page: signupPage()
             });
             if (!data.success) return fail(data.message);
             showGateError('board-signup-error', '');
             for (const id of ['signup-id', 'signup-name', 'signup-pwd', 'signup-pwd2', 'signup-note']) field(id).value = '';
             field('signup-id-note').textContent = '';
-            field('board-signup-done-text').textContent = `관리자가 허락하면 아이디 ${data.login_id}로 로그인할 수 있어요.`;
+            field('board-signup-done-text').textContent = `관리자가 허락하면 아이디 ${data.login_id}로 `
+                + (data.label ? `로그인해서 ${data.label}만 쓸 수 있어요.` : '로그인할 수 있어요.');
             field('board-gate-id').value = data.login_id;
             showGateView('done');
         } catch (e) {

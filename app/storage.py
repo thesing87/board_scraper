@@ -559,7 +559,8 @@ def _create_schema(conn):
             login_id    TEXT,                       -- 로그인 아이디 (예전 가계부 계정은 이름과 같음, accounts.py)
             note        TEXT NOT NULL DEFAULT '',   -- 가입할 때 관리자에게 남긴 한마디
             same_as     INTEGER,                    -- 옮겨 온 게시판 회원과 이름이 같은 가계부 계정 (관리자가 '같은 사람?'을 정할 때까지)
-            is_manager  INTEGER NOT NULL DEFAULT 0  -- 원래 관리자가 관리자 권한을 준 회원 (자기 비밀번호로 로그인, accounts.py)
+            is_manager  INTEGER NOT NULL DEFAULT 0, -- 원래 관리자가 관리자 권한을 준 회원 (자기 비밀번호로 로그인, accounts.py)
+            signup_feature TEXT NOT NULL DEFAULT '' -- 가입한 페이지의 기능 (허락할 때 이것만 켜고 비움, accounts.PAGE_FEATURES)
         );
         -- 하나로 합친 계정의 기능 권한 (accounts.FEATURES의 키, 관리자는 늘 모두)과 볼 수 있는 게시판 (keyword_groups.id)
         CREATE TABLE IF NOT EXISTS user_features (
@@ -1351,10 +1352,10 @@ def _add_missing_columns(conn):
     for name, ddl in (('file', "TEXT NOT NULL DEFAULT ''"), ('dur', 'REAL NOT NULL DEFAULT 0'), ('fkey', "TEXT NOT NULL DEFAULT ''")):
         if song_cols and name not in song_cols:
             conn.execute(f"ALTER TABLE karaoke_songs ADD COLUMN {name} {ddl}")
-    # 하나로 합친 계정 (accounts.py): 아이디·가입 한마디·'같은 사람?' 표시·관리자 권한을 받은 회원
+    # 하나로 합친 계정 (accounts.py): 아이디·가입 한마디·'같은 사람?' 표시·관리자 권한을 받은 회원·가입한 페이지의 기능
     ledger_user_cols = {row['name'] for row in conn.execute("PRAGMA table_info(ledger_users)")}
     for name, ddl in (('login_id', 'TEXT'), ('note', "TEXT NOT NULL DEFAULT ''"), ('same_as', 'INTEGER'),
-                      ('is_manager', 'INTEGER NOT NULL DEFAULT 0')):
+                      ('is_manager', 'INTEGER NOT NULL DEFAULT 0'), ('signup_feature', "TEXT NOT NULL DEFAULT ''")):
         if name not in ledger_user_cols:
             conn.execute(f"ALTER TABLE ledger_users ADD COLUMN {name} {ddl}")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_ledger_users_login_id ON ledger_users(login_id)")

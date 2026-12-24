@@ -98,11 +98,11 @@
             <div class="person" data-person="${u.id}">
                 <div class="person-head">
                     ${who(u)}
-                        <span class="person-sub">${day(u.requested_at)} 요청</span>
+                        <span class="person-sub">${day(u.requested_at)} 요청${u.signup ? `<span class="tag is-from">${esc(u.signup.label)}에서 가입</span>` : ''}</span>
                         ${u.note ? `<span class="person-note">“${esc(u.note)}”</span>` : ''}
                     </div>
                     <div class="person-actions">
-                        <button type="button" class="btn is-small is-primary" data-op="approve" data-user="${u.id}">허락</button>
+                        <button type="button" class="btn is-small is-primary" data-op="approve" data-user="${u.id}">${u.signup ? `허락하고 ${esc(u.signup.label)} 켜기` : '허락'}</button>
                         <button type="button" class="btn is-small is-danger" data-op="remove" data-kind="reject" data-user="${u.id}">거절</button>
                     </div>
                 </div>
@@ -205,7 +205,11 @@
         const op = button.dataset.op;
         say('');
         if (op === 'approve') {
-            if (await request({ action: 'approve', user_id: userId }, button)) say(`${name}님을 허락했어요. 아래 회원 목록에서 쓸 기능을 켜 주세요.`);
+            // 가입한 페이지의 기능만 켜짐 (accounts.approve). 게시판은 볼 게시판도 골라야 글이 보임
+            const from = user && user.signup;
+            const done = !from ? `${name}님을 허락했어요. 아래 회원 목록에서 쓸 기능을 켜 주세요.`
+                : `${name}님을 허락하고 ${from.label}만 켰어요.${from.key === 'board' ? ' 아래 회원 목록에서 볼 게시판을 골라 주세요.' : ''}`;
+            if (await request({ action: 'approve', user_id: userId }, button)) say(done);
         } else if (op === 'remove') {
             const reject = button.dataset.kind === 'reject';
             const text = reject ? `${name}님의 가입 요청을 거절할까요?` : `${name}님을 지울까요? 다시 쓰려면 가입 요청부터 해야 해요.`;

@@ -291,11 +291,12 @@
 
 <div id="auth" class="auth-wrap hidden">
   <form id="loginForm" class="card auth" autocomplete="on">
-    <b>가계부 계정으로 로그인</b>
+    <b>로그인</b>
     <input id="loginName" name="username" autocomplete="username" placeholder="아이디" maxlength="20">
     <input id="loginPw" type="password" autocomplete="current-password" placeholder="비밀번호">
     <button type="submit" class="primary">로그인</button>
-    <p class="small">도면은 가계부 식구와 함께 써요. 처음이면 <a href="/ledger/">가계부</a>에서 가입을 요청해 주세요.</p>
+    <a class="auth-join" href="/board/?next=/interior/&amp;signup=1">처음이면 회원가입</a>
+    <p class="small">도면은 가계부 식구와 함께 써요.</p>
     <p class="msg" id="authMsg" role="alert"></p>
   </form>
 </div>
