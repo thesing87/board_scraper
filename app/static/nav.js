@@ -1,6 +1,6 @@
 // 모든 페이지 공통 바로가기 메뉴 + 통합 다크 모드(auto/light/dark) + 공유 버튼.
 //  - 두 줄 메뉴(B안): 윗줄 사이트 기능, 아랫줄 'YeYe홈' 기능 (YeYe홈 기능이 둘 이상 보일 때). 모두 한 번 탭으로 이동
-//  - 묶음(GROUPS): 게시판·인기글·밈은 '커뮤니티', 유지비·충전기는 '자동차' 한 칸. 누르면 그 묶음에서 마지막에 본 화면으로 가고,
+//  - 묶음(GROUPS): 게시판·인기글·밈은 '커뮤니티', 유지비·충전기는 '자동차' 한 칸 (연한 파란 바탕에 이름 뒤 ›). 누르면 그 묶음에서 마지막에 본 화면으로 가고,
 //    묶음 안의 화면에서는 그 칸이 제자리에서 펼쳐져 서로 한 번에 오감. 쓸 수 있는 것이 하나뿐이면 묶지 않고 그 이름 그대로
 //  - 넓은 화면: 조용한 고스트 탭 + 현재 페이지 강조 알약 (폭이 모자라면 줄 안에서 줄바꿈)
 //  - 휴대폰(<=820px): 줄마다 슬림 가로 스크롤 칩, 지금 페이지 칩이 보이게 자동 스크롤
@@ -124,13 +124,17 @@
     ];
     const narrow = window.matchMedia('(max-width: 820px)');
 
+    // 접힌 묶음 칸의 표시: 안에 다른 화면이 더 있고, 누르면 옆으로 펼쳐짐
+    const SUB_MARK = '<svg class="site-nav-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>';
+    // item.sub: 접힌 묶음이면 안에 든 화면 이름들 (마우스를 올리면 보임)
     function itemHtml(item, current) {
         const on = item.key === current;
-        return `<a class="site-nav-item${on ? ' is-current' : ''}" href="${item.href}" data-nav="${item.key}"${on ? ' aria-current="page"' : ''}`
-            + `${item.title ? ` title="${item.title}" aria-label="${item.title}"` : ''} style="--nav-color:${item.color}">`
+        return `<a class="site-nav-item${on ? ' is-current' : ''}${item.sub ? ' has-sub' : ''}" href="${item.href}" data-nav="${item.key}"${on ? ' aria-current="page"' : ''}`
+            + `${item.title ? ` title="${item.title}" aria-label="${item.title}"` : item.sub ? ` title="${item.sub}"` : ''} style="--nav-color:${item.color}">`
             + svg(item.icon)
             + `<span class="site-nav-long">${item.label}</span><span class="site-nav-short">${item.short}</span>`
-            + `<span class="site-nav-badge" data-badge="${item.key}" hidden></span></a>`;
+            + `<span class="site-nav-badge" data-badge="${item.key}" hidden></span>`
+            + `${item.sub ? SUB_MARK : ''}</a>`;
     }
 
     // 묶음마다 마지막에 본 화면 (이 기기에). 묶음 칸을 누르면 그 화면으로
@@ -158,7 +162,7 @@
                     + `${members.map(i => itemHtml(i, current)).join('')}</span>`;
             }
             const href = (members.find(i => i.key === last[item.group]) || members[0]).href;
-            return itemHtml({ ...group, key: item.group, short: group.label, href }, current);
+            return itemHtml({ ...group, key: item.group, short: group.label, href, sub: members.map(i => i.label).join(' · ') }, current);
         }).join('');
     }
 

@@ -96,6 +96,10 @@ try:
             # 버튼 크기·글자도 페이지마다 같아야 함
             shapes.add(js("const a=document.querySelector('.site-nav [data-nav=apt]'), r=a.getBoundingClientRect(), s=getComputedStyle(a);"
                           " return [Math.round(r.height), s.fontSize, s.borderRadius, a.closest('.is-compact') ? 0 : Math.round(r.width)].join('|')"))
+            # 접힌 묶음에만 소메뉴 표시(이름 뒤 화살표, 안에 든 이름은 title로)
+            assert js("return [...document.querySelectorAll('.site-nav [data-nav]')].filter(a => a.querySelector('.site-nav-more')).map(a => a.dataset.nav)") == [k for k in expected if k in GROUPS], path
+            if 'community' in expected:
+                assert js("return document.querySelector('.site-nav [data-nav=community]').title") == '게시판 · 인기글 · 밈'
             names = js("return [...document.querySelectorAll('.site-nav [data-nav] .site-nav-short')].filter(e => e.offsetWidth > 0).length")
             assert names == (len(expected) if compact else 0), (path, names, len(expected))
         assert len(shapes) == 1, (width, shapes)
