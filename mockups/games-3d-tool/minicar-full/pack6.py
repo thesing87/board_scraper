@@ -4,6 +4,7 @@ import base64, json, os, sys
 import numpy as np
 from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); argv = sys.argv; sys.argv = ['bake6']; import bake6, soft9; sys.argv = argv
+TINT = {'sub2': (1.10, 1.20, 1.50)}      # 새 그림에서 검어진 남색을 예전 색으로
 LIFT = {'gulper': 34}      # 너무 까매서 심해에서 안 보이는 것은 살짝 밝힘
 KEEP = {'r_rock'} | {'r_' + k for k in 'subf sub2 sub3 sub4 wreck rock spire gate statue whale levi skull'.split()}      # 원본과 자세가 다르거나, 요철 그림이 옛 음영에 맞춰진 것은 그대로
 def pull(path, a, b): s = open(path, encoding='utf-8').read(); i = s.index(a); return s[i:s.index(b, i)]
@@ -28,10 +29,11 @@ for full in [a for a in argv[1:] if '/' in a]:
     out = f'{HERE}/../../app/static/{game}' if '--game' in argv else f'{HERE}/form/game/{game}'; os.makedirs(out, exist_ok=True)
     old = Image.open(f'{HERE}/../../app/static/{game}/{k}.webp').size[0]; side = SIDE.get(k, max(384, old)); c = np.asarray(Image.open(f'{HERE}/{SK}/{me}.png').convert('RGB'), 'f4'); ao = f'{HERE}/{FM}/{me}_ao.png'; c, how = tone(c, f"{HERE if mini else SUB}/pic/{me}.png", k in CARS)
     c = c + (1 - c / 255) * LIFT.get(k, 0)
+    if k in TINT: m = np.clip((c[..., 2:] + 14 - c[..., :1]) / 14, 0, 1); c = c * (1 + (np.array(TINT[k]) - 1) * m)      # 붉은 줄은 빼고 바탕색만
     if os.path.exists(ao) and (mini or k in SHADE):
         a = np.asarray(Image.open(ao).convert('L').resize((2048, 2048), Image.BICUBIC), 'f4') / 255; a = np.clip(a * 1.15, 0, 1); a = .72 + .28 * a if k in CARS else .5 + .5 * a if mini else .45 + .55 * a; c = c * a[..., None]
     Image.fromarray(c.clip(0, 255).astype('u1')).resize((side, side), Image.LANCZOS).save(f'{out}/{k}.webp', quality=84, method=6); files = [f'{out}/{k}.webp']
-    if not mini and k in BUMP: b = f'{HERE}/form/{me}_n.png'; Image.open(b).convert('RGB').resize((min(side, 768),) * 2, Image.LANCZOS).save(f'{out}/{k}-n.webp', quality=78, method=6); files.append(f'{out}/{k}-n.webp')
+    if not mini and k in BUMP: b = f'{HERE}/{FM}/{me}_n.png'; Image.open(b).convert('RGB').resize((min(side, 768),) * 2, Image.LANCZOS).save(f'{out}/{k}-n.webp', quality=78, method=6); files.append(f'{out}/{k}-n.webp')
     o = dict(size=[round(float(x / big), 4) for x in size], p=b64((p * 32000).round().clip(-32767, 32767).astype('<i2')), n=b64((n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6) * 127).round().astype('i1')), u=b64((u.clip(0, 1) * 65535).round().astype('<u2')), i=b64(i.astype('<u2')))
     if mini and me in WHEEL: o['wheel'] = WHEEL[me]
     j = f"{out}/{'m-' if mini else ''}{k}.json"; json.dump(o, open(j, 'w'), separators=(',', ':')); was = f"{HERE}/../../app/static/{game}/"; print(k, said, how, len(p), '점', len(i) // 3, '면', o['size'], side, '칸', [os.path.getsize(f) // 1024 for f in [j, *files]], 'KB / 지금', [os.path.getsize(was + os.path.basename(f)) // 1024 for f in [j, *files]], '크기 차이', np.abs(np.array(json.load(open(was + os.path.basename(j)))['size']) - o['size']).max().round(4), flush=True)

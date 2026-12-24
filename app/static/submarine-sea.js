@@ -74,7 +74,7 @@ export function makeSea(index) {
     let legend, chests, stay;                                              // 전설의 보물 자리, 정해진 상자 자리, 사나운 생물이 도는 자리
     if (id === 'reef') {
         for (const [t, h, R] of [[-8, 2.6, 3], [-4, 2.6, 3.6], [0, 2.2, 3.4], [4, 2.6, 3.6], [8, 3, 3]]) solid.push([WRECK.x + t * cos(.5), -39 + h, WRECK.z - t * sin(.5), R]);
-        put('wreck', WRECK.x, -39.9, WRECK.z, 24, 24, .5);
+        put('wreck', WRECK.x, -39.9, WRECK.z, 25, 25, .5);
         keep.push([WRECK.x, WRECK.z, 15]);
         rocks(46); spires(20); corals(26, 11, 34); kelp(34, 10, 30);
         legend = [24, -128]; chests = [[WRECK.x + 8, WRECK.z + 8]];

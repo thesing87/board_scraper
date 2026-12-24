@@ -81,10 +81,25 @@ def bake(kind, title, source=None):
     else: link(whole, end)
     old.select_set(True); new.select_set(True); bpy.context.view_layer.objects.active = new; bpy.ops.object.bake(type='NORMAL' if source is None else 'EMIT'); return im, nd
 import time; t0 = time.time(); print('form 시간: 펼치기까지', round(time.process_time(), 1), flush=True); scene.cycles.samples = 1; BUMP = set('subf sub2 sub3 sub4 wreck rock spire gate statue whale levi skull'.split())      # 요철 그림을 쓰는 것
-FLOAT = set('nautilus octo heart crown dumbo gulper bell clam'.split())      # 떠 있거나 뒤집히는 것은 바닥 그늘 없이
+FLOAT = set('nautilus octo heart crown dumbo gulper bell clam subf sub2 sub3 sub4'.split())      # 떠 있거나 뒤집히는 것은 바닥 그늘 없이
 im = bpy.data.images.new('ao', 1024, 1024); im.colorspace_settings.name = 'Non-Color'; nd = tn.nodes.new('ShaderNodeTexImage'); nd.image = im; tn.nodes.active = nd; b.use_selected_to_active = False; scene.cycles.samples = 40; scene.world = bpy.data.worlds.new('ao'); scene.world.light_settings.distance = big * .22
 if os.path.basename(OUT)[2:] not in FLOAT: bpy.ops.mesh.primitive_plane_add(size=big * 4, location=(0, 0, float(P[:, 2].min()) - big * .002)); floor = bpy.context.object
 old.hide_render = True; bpy.ops.object.select_all(action='DESELECT'); new.select_set(True); bpy.context.view_layer.objects.active = new; bpy.ops.object.bake(type='AO'); im.file_format = 'PNG'; im.save(filepath=OUT + '_ao.png')
 if 'floor' in globals(): bpy.data.objects.remove(floor)
 if bsdf.inputs['Normal'].links and os.path.basename(OUT)[2:] in BUMP: i3, _ = bake('bump', 'bump'); i3.file_format = 'PNG'; i3.save(filepath=OUT + '_n.png')
+me_ = os.path.basename(OUT); HI = f'{os.path.dirname(os.path.abspath(__file__))}/mend/high9/{me_}.npz'; NEW9 = set('subf sub2 sub3 sub4 wreck'.split())
+if me_[2:] in NEW9:      # 새로 다듬은 것의 요철: 원본(high9)이 있으면 거기서, 없으면(난파선) 널마다 결을 따라 나뭇결을 새김
+    i3 = bpy.data.images.new('요철', 1536, 1536); i3.colorspace_settings.name = 'Non-Color'; nd = tn.nodes.new('ShaderNodeTexImage'); nd.image = i3; tn.nodes.active = nd; scene.cycles.samples = 8; bpy.ops.object.select_all(action='DESELECT')
+    if os.path.exists(HI):
+        z = np.load(HI); hm = bpy.data.meshes.new('원본'); hm.from_pydata(z['p'].tolist(), [], z['f'].tolist()); hm.shade_smooth(); hm.set_sharp_from_angle(angle=np.radians(60)); ho = bpy.data.objects.new('원본', hm); scene.collection.objects.link(ho); ho.data.materials.append(bpy.data.materials.new('빈')); b.use_selected_to_active = True; b.cage_extrusion = big * .010; b.max_ray_distance = big * .024; ho.select_set(True)
+    else:
+        lab = np.arange(W.max() + 1)
+        while True:                                                    # 이어진 조각(널 하나하나) 찾기
+            m = lab[G].min(1); q = lab.copy(); [np.minimum.at(q, G[:, j], m) for j in range(3)]; q = q[q]
+            if (q == lab).all(): break
+            lab = q
+        isl = lab[G[:, 0]]; g3 = np.zeros((n, 3, 3), 'f4'); rr = np.random.default_rng(3); order = np.argsort(isl, kind='stable'); cut = np.nonzero(np.diff(isl[order]))[0] + 1
+        for g in np.split(order, cut): q = T[g].reshape(-1, 3); c = q.mean(0); _, _, V = np.linalg.svd(q - c, full_matrices=False); g3[g] = (((q - c) @ V.T) / big * [5, 60, 60] + rr.uniform(-40, 40, 3)).reshape(-1, 3, 3)      # 첫 축 = 널의 긴 쪽
+        at9 = me.attributes.new('grain', 'FLOAT_VECTOR', 'CORNER'); at9.data.foreach_set('vector', g3.reshape(-1).astype('f4')); N = tn.nodes.new; A9 = N('ShaderNodeAttribute'); A9.attribute_name = 'grain'; n1 = N('ShaderNodeTexNoise'); n1.inputs['Scale'].default_value = 1.; n1.inputs['Detail'].default_value = 5.; n1.inputs['Roughness'].default_value = .62; n2 = N('ShaderNodeTexNoise'); n2.inputs['Scale'].default_value = .22; n2.inputs['Detail'].default_value = 2.; mix = N('ShaderNodeMath'); mix.operation = 'MULTIPLY_ADD'; mix.inputs[1].default_value = .9; bp = N('ShaderNodeBump'); bp.inputs['Strength'].default_value = .85; bp.inputs['Distance'].default_value = big * .0045; L9 = tn.links.new; L9(A9.outputs['Vector'], n1.inputs['Vector']); L9(A9.outputs['Vector'], n2.inputs['Vector']); L9(n2.outputs[0], mix.inputs[0]); L9(n1.outputs[0], mix.inputs[2]); L9(mix.outputs[0], bp.inputs['Height']); L9(bp.outputs[0], next(x for x in tn.nodes if x.type == 'BSDF_PRINCIPLED').inputs['Normal'])
+    new.select_set(True); bpy.context.view_layer.objects.active = new; bpy.ops.object.bake(type='NORMAL'); i3.file_format = 'PNG'; i3.save(filepath=OUT + '_n.png'); 'ho' in globals() and bpy.data.objects.remove(ho); [tn.links.remove(x) for x in list(tn.links) if x.to_socket.name == 'Normal']; print('form 요철', '원본' if os.path.exists(HI) else '나뭇결', flush=True)
 bpy.data.objects.remove(old); new.select_set(True); bpy.context.view_layer.objects.active = new; bpy.ops.export_scene.gltf(filepath=OUT + '.glb', use_selection=True, export_image_format='JPEG'); print('form 끝', round(time.time() - t0, 1), '초', flush=True)

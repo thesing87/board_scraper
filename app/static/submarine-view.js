@@ -6,7 +6,7 @@ import { clamp, hash, rng, step } from '/submarine-sea.js';
 
 const { sin, cos, min, max, abs, PI, hypot } = Math;
 export const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const FIRST = /^(i-|sand|cliff|kelp|jelly|(geode|levi|ribs)(-n)?$)/, SECOND = /^(subf|sub[234]|wreck|spire|statue|whale|skull|rock)(-n)?$/;      // 처음 그대로인 그림. 나머지 모델은 2026-12-24에 바꿔 2, 형태까지 다듬은 것은 3 (오래 보관하게 주므로 바꾸면 번호를 올림)
+const FIRST = /^(i-(?!sub3)|sand|cliff|kelp|jelly|(geode|levi|ribs)(-n)?$)/, SECOND = /^(spire|statue|whale|skull|rock)(-n)?$/;      // 처음 그대로인 그림. 나머지 모델은 2026-12-24에 바꿔 2, 형태까지 다듬은 것은 3 (오래 보관하게 주므로 바꾸면 번호를 올림)
 export const ART = (name, ext = 'webp') => `/submarine/${name}.${ext}?v=${FIRST.test(name) ? 1 : SECOND.test(name) ? 2 : 3}`;
 
 /* ───────── 바다마다 다른 물빛 ─────────
@@ -282,17 +282,18 @@ export async function board(subKey) {
     view.root.remove(view.sub); view.root.add(view.sub = p.group); Object.assign(view, { prop: p.prop, beam: p.beam, subKey });
 }
 /* 잠수정: AI가 만든 몸통 + 돌아가는 프로펠러(코드) + 전조등 불빛 */
-const TRIM = { yellow: ['#d98f3d', '#5c6b72', '#e2622b'], manta: ['#c9d2d8', '#222a3a', '#f07a1e'], whale: ['#e9eef2', '#4f7fa8', '#3a6f9c'], brass: ['#d8a24a', '#7a4a24', '#b5652c'] };
+const TRIM = { yellow: ['#d98f3d', '#5c6b72'], manta: ['#c9d2d8', '#222a3a'], whale: ['#e9eef2', '#4f7fa8'], brass: ['#d8a24a', '#7a4a24'] };
 async function submarine(key) {
-    const art = SUBS[key].art, body = await model(art, { own: true, key: 'own' }, { roughness: .42, metalness: key === 'brass' ? .35 : .15 }), size = { yellow: 2.7, manta: 3.7, whale: 3.1, brass: 3.3 }[key], [c0, c1, c2] = TRIM[key];
+    const art = SUBS[key].art, body = await model(art, { own: true, key: 'own' }, { roughness: .42, metalness: key === 'brass' ? .35 : .15 }), size = { yellow: 2.7, manta: 3.7, whale: 3.1, brass: 3.3 }[key], [c0, c1] = TRIM[key];
     const group = new THREE.Group(), hull = new THREE.Mesh(body.g, body.m), metal = c => wet(new THREE.MeshStandardMaterial({ color: c, roughness: .5 }), { own: true, key: 'own0' });
     hull.rotation.y = PI; hull.scale.setScalar(size); group.add(hull);
+    const [k, y, z, long] = { yellow: [1, -.08, 0, .5], manta: [.56, .07, .02, .5], whale: [1, -.085, -.12, .5], brass: [.55, -.38, -.5, .8] }[key];      // 프로펠러: 크기, 높이, 앞뒤, 축의 길이. 잠수정마다 꼬리 자리에 맞춤
     const back = body.g.userData[2] * size / 2, prop = new THREE.Group(), blade = new THREE.SphereGeometry(.5, 10, 6).scale(.30, 1, .09).translate(0, .42, 0), mb = metal(c0);
     for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(blade, mb), a = new THREE.Group(); b.rotation.y = .5; a.rotation.z = i * PI / 2; a.add(b); prop.add(a); }
-    prop.add(new THREE.Mesh(new THREE.SphereGeometry(.15, 12, 8), mb)); prop.scale.setScalar(.62); prop.position.z = back + .16;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(.56, .075, 10, 28), metal(c1)), shaft = new THREE.Mesh(new THREE.CylinderGeometry(.09, .16, .5, 10).rotateX(PI / 2), mb); ring.position.z = back + .14; shaft.position.z = back - .06;
-    group.add(prop, ring, shaft);
-    if (key === 'yellow') for (const a of [0, PI / 2, PI, -PI / 2]) { const f = new THREE.Mesh(new THREE.BoxGeometry(.05, .5, .3), metal(c2)); f.position.set(sin(a) * .5, cos(a) * .5, back - .1); f.rotation.z = -a; group.add(f); }
+    prop.add(new THREE.Mesh(new THREE.SphereGeometry(.15, 12, 8), mb)); prop.scale.setScalar(.62); prop.position.z = .16;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(.56, .075, 10, 28), metal(c1)), shaft = new THREE.Mesh(new THREE.CylinderGeometry(.09, .16, long / k, 10).rotateX(PI / 2), mb), tail = new THREE.Group(); ring.position.z = .14; shaft.position.z = .19 - long / k / 2;
+    tail.scale.setScalar(k); tail.position.set(0, y, back + z); tail.add(prop, ring, shaft); group.add(tail);
+    if (key === 'yellow') for (const a of [0, PI / 2, PI, -PI / 2]) { const f = new THREE.Mesh(new THREE.BoxGeometry(.07, .05, .42), metal(c1)); f.position.set(sin(a) * .56, cos(a) * .56, -.05); f.rotation.z = -a; tail.add(f); }
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(.25, 3.4, 13, 24, 1, true).translate(0, -6.5, 0).rotateX(PI / 2), glsl('varying vec3 vW; varying vec2 vU; varying float vF; void main(){ vU=uv; vW=(modelMatrix*vec4(position,1.)).xyz; vec3 n=normalize(mat3(modelMatrix)*normal); vF=abs(dot(n,normalize(cameraPosition-vW))); gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }',
         'gl_FragColor=vec4(vec3(1.,.95,.8)*pow(vU.y,2.2)*pow(vF,1.6)*(1.-exp(-uK*.45))*.42,1.);', { clear: true, add: true, u: { uK: U.uLampK }, fh: 'varying vec2 vU; varying float vF; uniform float uK;' }));
     beam.position.z = -1; beam.renderOrder = 4; group.add(beam);
