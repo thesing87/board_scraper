@@ -196,7 +196,7 @@ def chat():
 
 # 보이는 글자와 단추가 화면 밖으로 나가거나 서로 덮지 않는지 (e2e_minicar.py의 것을 씀)
 FITS = re.search(r'FITS = r"""(.*?)"""', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'e2e_minicar.py'), encoding='utf-8').read(), re.S).group(1)
-FITS = FITS.replace("arguments[0] === 'title' ? '#title' : '#page'", "arguments[0] === 'title' ? '#title' : arguments[0] === 'room' ? '#room' : '#page'").replace("'#speed', '#pads', '#home']", "'#speed', '#pads', '#home', '#order']").replace("['.name', '.side', '.desk'] : []", "['.name', '.side', '.desk'] : pane === '#room' ? ['.name', '.desk'] : []")
+FITS = FITS.replace("arguments[0] === 'title' ? '#title' : '#page'", "arguments[0] === 'title' ? '#title' : arguments[0] === 'room' ? '#room' : '#page'").replace("'#drift', '#aside']", "'#drift', '#aside', '#order']").replace("['.name', '.side', '.desk'] : []", "['.name', '.side', '.desk'] : pane === '#room' ? ['.name', '.desk'] : []")
 SIZES = ((320, 568), (360, 780), (390, 844), (430, 932), (780, 360), (844, 390), (820, 1180), (1280, 800))
 
 
@@ -219,9 +219,9 @@ def look():
             for q in (0, 2): HUB.act({'k': keys[q], 'ready': True})
             me.wait('!document.getElementById("ready").disabled'); me.js("minicar.live.tell({ ready: true })"); me.wait("minicar.S.mode === 'play' && minicar.S.clock > minicar.S.start + .3", 15); bad['play'] = me.js(FITS, 'play')
             for q in (0, 1): HUB.act({'k': keys[q], 'say': 5})
-            me.js("minicar.pick(true)"); me.wait("document.querySelectorAll('#order em').length === 2"); bad['words'] = me.js("""const s = document.getElementById('cv').getBoundingClientRect(), box = e => e.getBoundingClientRect(), talk = box(document.getElementById('talk')), out = [];
+            me.js("minicar.pick(true)"); me.wait("document.querySelectorAll('#order em').length === 2"); bad['words'] = me.js("""const s = document.getElementById('cv').getBoundingClientRect(), box = e => e.getBoundingClientRect(), [talk, home, stop] = ['#talk', '#home', '#hud [data-do=pause]'].map(q => box(document.querySelector(q))), out = [];
                 for (const e of document.querySelectorAll('#words, #words button, #order em')) { const r = box(e); if (r.left < s.left || r.right > s.right || r.top < s.top || r.bottom > s.bottom) out.push(e.textContent + ' 화면 밖'); if (e.scrollWidth > e.clientWidth + 1) out.push(e.textContent + ' 넘침'); }
-                const w = box(document.getElementById('words')); if (!(w.left >= talk.right || w.right <= talk.left || w.top >= talk.bottom)) out.push('말 판이 단추를 덮음'); for (const b of document.querySelectorAll('#words button')) if (box(b).height < 44) out.push('작은 단추'); return out;"""); save('words', w, h); me.js("minicar.pick(false)")
+                const w = box(document.getElementById('words')); if ([talk, home, stop].some(b => w.left < b.right && b.left < w.right && w.top < b.bottom && b.top < w.bottom)) out.push('말 판이 단추를 덮음'); if (home.bottom > talk.top || home.left !== talk.left) out.push('되돌아가기가 말하기 위에 없음'); for (const e of document.querySelectorAll('#order em')) { const r = box(e); if (r.right > home.left && r.bottom > home.top && r.top < talk.bottom) out.push('한 말이 단추에 닿음'); } for (const b of document.querySelectorAll('#words button')) if (box(b).height < 44) out.push('작은 단추'); return out;"""); save('words', w, h); me.js("minicar.pick(false)")
             save('play', w, h)
             me.js("minicar.open('pause')"); bad['pause'] = me.js(FITS, 'pause'); me.js("minicar.show('play')")
             run = room.race['run']; HUB.act({'k': keys[0], 'done': run, 'ms': 48210}); HUB.act({'k': keys[1], 'quit': 1})

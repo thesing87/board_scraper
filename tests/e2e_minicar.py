@@ -188,7 +188,7 @@ for (const e of document.querySelectorAll(`${pane} :is(button, h1, h2, p, b, spa
     if (pane !== '#page' && (r.top < -1 || r.bottom > H + 1)) bad.push('위아래로 나감 ' + what);
     if (e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).textOverflow !== 'ellipsis') bad.push('글자가 넘침 ' + what);
 }
-const parts = pane === '#hud' ? ['.tl', '.tr', '#speed', '#pads', '#home'] : pane === '#title' ? ['.name', '.side', '.desk'] : [];
+const parts = pane === '#hud' ? ['.tl', '.tr', '#speed', '#gas', '#brake', '#drift', '#aside'] : pane === '#title' ? ['.name', '.side', '.desk'] : [];
 parts.forEach((a, i) => parts.slice(i + 1).forEach(b => { const p = document.querySelector(pane + ' ' + a).getBoundingClientRect(), q = document.querySelector(pane + ' ' + b).getBoundingClientRect(); if (p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1) bad.push(a + '와 ' + b + '가 겹침'); }));
 for (const b of document.querySelectorAll(`${pane} button`)) { if (!seen(b)) continue; const r = b.getBoundingClientRect(); if (r.height < 40 || r.width < 40) bad.push('단추가 작음 ' + b.textContent.slice(0, 12) + Math.round(r.width) + '×' + Math.round(r.height)); }
 return bad;

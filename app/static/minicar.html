@@ -41,10 +41,10 @@
         <section id="hud" aria-hidden="true">
             <div class="tl"><span class="big num"><span id="rank">4</span><small>등 <span id="of">/4</span></small></span><div id="lap">1/3바퀴</div><div><span id="time">0.0</span>초</div></div>
             <div class="tr">
-                <div class="tops"><button type="button" class="round" id="talk" tabindex="-1" aria-label="말하기" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H11l-5 4v-4H4zM8.5 10.5h7"/></svg></button><button type="button" class="round" data-do="pause" aria-label="잠깐 멈추기"><svg viewBox="0 0 20 20"><path d="M6 3v14M14 3v14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg></button></div>
+                <button type="button" class="round" data-do="pause" aria-label="잠깐 멈추기"><svg viewBox="0 0 20 20"><path d="M6 3v14M14 3v14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg></button>
                 <svg id="map" viewBox="-46 -34 92 68"><path id="road"/><g id="dots"></g></svg>
             </div>
-            <button type="button" id="home" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h10a5.5 5.5 0 0 1 0 11H8M4 9l5-5M4 9l5 5"/></svg>되돌아가기</button>
+            <div id="aside"><button type="button" class="round" id="home" tabindex="-1" aria-label="되돌아가기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h10a5.5 5.5 0 0 1 0 11H8M4 9l5-5M4 9l5 5"/></svg></button><button type="button" class="round" id="talk" tabindex="-1" aria-label="말하기" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H11l-5 4v-4H4zM8.5 10.5h7"/></svg></button></div>
             <ol id="order" hidden></ol>
             <div id="words" hidden></div>
             <div id="count" class="num"></div>
