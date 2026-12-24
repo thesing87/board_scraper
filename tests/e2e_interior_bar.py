@@ -12,6 +12,8 @@ from selenium.webdriver.chrome.options import Options
 
 # 휴대폰에서 문·창·벽·기둥·나무를 고르면 가구처럼 칸은 접힌 채 아래 막대에 알맞은 단추만 나옴
 # 바깥 벽은 누른 자리에 문·창 달기 · 앱 뒤로 버튼은 무엇을 골랐든 풀어 줌 · PC는 그대로
+# 위에서 보기에서 얇은 안쪽 벽은 조금 빗나가도 골라지고, 막대에 깔린 자리는 화면을 올려 보여 줌
+# 막대 단추가 뜰 자리에 있는 것을 눌러도, 그 손가락으로 막 뜬 단추까지 눌리지는 않음
 # SHOTS=<폴더>를 주면 모습도 찍어 둠
 storage.init_db()
 with socket.socket() as s:
@@ -97,6 +99,14 @@ def drag(p, dx, dy):
     for i in range(1, 5):
         touch('touchMove', (p[0] + dx * i / 4, p[1] + dy * i / 4))
     touch('touchEnd'); time.sleep(0.3)
+
+
+def slide(dy):
+    """화면을 끌어내리고 멈췄다 뗌. 휙 떼면 크롬이 바로 다음 누르기의 click을 버려, 엉뚱한 단추가 눌리는 것을 못 잡음"""
+    touch('touchStart', (20, 200))
+    for i in range(1, 9):
+        touch('touchMove', (20, 200 + dy * i / 8)); time.sleep(0.03)
+    time.sleep(0.3); touch('touchEnd'); time.sleep(0.6)
 
 
 def shown(q):
@@ -276,6 +286,43 @@ try:
     # ---- 위에서 보기에서도 벽 옆에 뜨던 단추 줄 대신 막대. 걸어 보기에는 안 뜸
     click('[data-view=top]'); choose('#plist li', '칸막이 벽 1', '길이 1500', ['문 달기', '가로·세로', '삭제'])
     assert not js("return [...document.querySelectorAll('.ptb')].some(e=>e.getBoundingClientRect().width>0)"); shot('b_top')
+    # 벽은 화면에서 몇 px뿐이라, 손가락은 7px 옆을 눌러도 그 벽 (마우스는 아님)
+    ends = js("return [...document.querySelectorAll('.knob.sq')].map(e=>e.getBoundingClientRect()).filter(r=>r.width).map(r=>[r.x+r.width/2,r.y+r.height/2])")
+    assert len(ends) == 2 and abs(ends[0][0] - ends[1][0]) < 1, ends
+    wx, wy = ends[0][0], sum(e[1] for e in ends) / 2; back()
+    for side in (-7, 7):
+        tap((wx + side, wy)); look('칸막이 벽 1', '길이 1500', ['문 달기', '가로·세로', '삭제']); back()
+    tap((wx + 22, wy)); assert bar() is None, text('#mbT')
+    mouse = lambda x, y: [d.execute_cdp_cmd('Input.dispatchMouseEvent', {'type': t, 'x': x, 'y': y, 'button': 'left', 'clickCount': 1}) for t in ('mousePressed', 'mouseReleased')]
+    mouse(wx + 7, wy); time.sleep(0.3); assert bar() is None, text('#mbT')
+    # 고른 벽 옆을 또 눌러도 그대로이고, 벽을 바로 누르면 그 자리에 문. 손잡이가 없는 방 사이 벽에서
+    def name():   # 침실 이름표 가운데 (고르기를 풀면 새로 만들어지니 그려질 때까지)
+        at = lambda: js("const e=[...document.querySelectorAll('#view *')].find(e=>/^침실/.test(e.textContent)&&e.textContent.length<16&&e.getBoundingClientRect().width);if(!e)return null;const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]")
+        assert until(at, 5), '침실 이름표'
+        return steady(at)
+    cx, cy = name(); half = js("return document.querySelector('canvas').clientWidth") / (9 + 1.3) / 1.08 * 2   # 방 세로 400의 반 (화면 px)
+    joint = lambda: next(p for p in saved('data')['parts'] if p.get('rj') == '13-14')
+    side = (cx - half - 7, cy - half / 2)
+    for _ in range(2):
+        tap(side); look('거실·침실 사이 벽', '길이 4000', ['문 달기', '벽 없애기'])
+    time.sleep(1); assert joint()['dw'] == 0, joint()
+    tap((cx - half, cy - half / 2)); look('거실·침실 사이 벽', '문 900', ['여는 쪽', '경첩', '문 빼기'])
+    assert until(lambda: joint()['dw'] == 90, 6) and abs(joint()['doff'] + 45 - 100) < 15, joint()
+    undo(lambda: joint()['dw'] == 0); js("ledgerBack()")
+
+    # 앞쪽 벽: 막대 밑에 깔릴 자리를 누르면 '끝에서 몇 mm' 글까지 막대 위로 화면이 올라옴. 이미 보이는 뒷벽은 안 움직임
+    tap((wx, cy - half - 3)); assert until(lambda: bar() == 'sel' and text('#mbT') == '거실 뒷벽', 5), text('#mbT'); time.sleep(0.6); assert abs(name()[1] - cy) < 1; back()
+    low_y = js("return document.getElementById('sheetHead').getBoundingClientRect().top") - 60; slide(low_y - cy - half - 3)
+    y = name()[1]; tap((wx, y + half + 3)); assert until(lambda: bar() == 'sel' and text('#mbT') == '거실 앞벽', 5), (text('#mbT'), y, half)
+    gap = lambda: js("return document.getElementById('mbar').getBoundingClientRect().top-document.querySelector('.wallAt').getBoundingClientRect().bottom")
+    assert until(lambda: gap() >= 0, 5), gap(); assert name()[1] < y - 20; shot('b_front')
+    time.sleep(1); assert text('#mbT') == '거실 앞벽' and len(saved('data')['openings']) == 2, saved('data')['openings']   # 문·창이 저절로 안 달림
+    back(); click('#cFit'); assert until(lambda: abs(name()[1] - cy) < 1, 5), (name(), cy)   # ⤢ 다 보이게
+    # 책상을 막대 단추 줄 높이로 끌어내려 한 번 누르면 고르기만 함 (돌리기·복제·삭제가 눌리던 것)
+    slide(low_y + 15 - cy - half * 0.65); x, y = name(); p = (x - half * 3, y + half * 0.65); was = saved()
+    tap(p); assert until(lambda: bar() == 'sel' and text('#mbT') == '책상', 5), (text('#mbT'), p)
+    r = js("const r=document.querySelector('#mbar .mb-btns').getBoundingClientRect();return [r.top,r.bottom]"); assert r[0] < p[1] < r[1], (r, p)
+    time.sleep(1); assert text('#mbT') == '책상' and saved() == was, (was, saved()); back(); click('#cFit')
     click('[data-view=walk]'); assert bar() is None
     click('[data-view="3d"]')
     # ---- 넓은 화면(PC)에는 막대 대신 벽의 단추 줄이 그대로

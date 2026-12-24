@@ -1511,6 +1511,18 @@ function pickPart() {
   }
   return null;
 }
+// 위에서 보기를 손가락으로: 칸막이·방 사이 벽은 화면에서 5px쯤이라, 둘레 12px(많아야 25cm) 안을 눌러도 그 벽으로.
+// w는 같은 자리에서 고른 바깥 벽: 그쪽이 더 가까우면 null
+function pickPartNear(w) {
+  const p = view === 'top' && lastPtr.type !== 'mouse' && floorHit(); if (!p) return null;
+  let bd = Math.min(25, 12 * (ortho.top - ortho.bottom) / ortho.zoom * 100 / el.clientHeight), best = null;
+  if (w) { const e = EDGE[w.key], out = -((p[0] - e.A[0]) * e.n[0] + (p[1] - e.A[1]) * e.n[1]); bd = Math.min(bd, Math.max(0, -out, out - outThickAt(e, w.a))); }
+  for (const pt of S.parts) {
+    const [a, c] = pAC(pt, p), d = Math.hypot(Math.max(pt.a0 - a, 0, a - pt.a0 - pt.len), Math.max(pt.at - c, 0, c - pt.at - pt.t));
+    if (d < bd) { bd = d; best = pt; }
+  }
+  return best;
+}
 // 칸막이 벽을 가리키면 그 벽과 벽 길이 방향 자리(a, cm)
 function pickPartHit() {
   for (const h of ray.intersectObjects(roomG.children, true)) {
@@ -1870,7 +1882,14 @@ function endDrag(e) {
         if (pp.id !== selPart) selectPart(pp.id);
         else if (!pp.dw) { const h = pickPartHit(); addPartDoorAt(pp, h && h.pt === pp ? h.a : null); }  // 고른 막힌 벽을 한 번 더 누르면 그 자리에 문
       }
-      else { const w = pickWall(); if (w) selectWall(w); else { const tr = pickOut(); if (tr) { if (tr.id !== selOut) selectOut(tr.id); } else select(null); } }
+      else {
+        const w = pickWall(), near = pickPartNear(w), tr = !w && !near && pickOut();
+        if (near) { if (near.id !== selPart) selectPart(near.id); }   // 고른 벽 옆을 또 누른 것은 그대로 둠 (문은 벽을 바로 눌렀을 때만)
+        else if (w) selectWall(w);
+        else if (tr) { if (tr.id !== selOut) selectOut(tr.id); }
+        else select(null);
+      }
+      liftFromBar(e);
     }
   }
   downAt = null;
@@ -1943,6 +1962,7 @@ function camZoom(f) {
   else if (view === '3d') { const t = ctl3.target, off = persp.position.clone().sub(t); persp.position.copy(t).add(off.setLength(clamp(off.length() / f, ctl3.minDistance, ctl3.maxDistance))); ctl3.update(); }
 }
 function camFit() {
+  lift = null;
   if (view === 'top') { ortho.zoom = 1; ortho.position.set(0, 30, 0); ctlT.target.set(0, 0, 0); ortho.updateProjectionMatrix(); ctlT.update(); }
   else fit3d();
 }
@@ -2008,7 +2028,7 @@ function fitTop() {
 function setView(v) {
   if (view === 'walk' && v !== 'walk') leaveWalk();
   const enter = v === 'walk' && view !== 'walk';
-  view = v; ctl3.enabled = v === '3d'; ctlT.enabled = v === 'top'; $('view').dataset.v = v;
+  view = v; lift = null; ctl3.enabled = v === '3d'; ctlT.enabled = v === 'top'; $('view').dataset.v = v;
   if (enter) { if (tapeOn) setTapeMode(false); if (roomOn) setRoomMode(false); if (drawOn) setDraw(false); if (underMode) setUnderMode(null); select(null); enterWalk(); }
   if ((v === 'walk') !== (side.dataset.walk === '1')) sheetWalk(v === 'walk');
   applyLook();
@@ -2038,7 +2058,7 @@ function loop() {
   requestAnimationFrame(loop);
   const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   if (view !== 'walk' && camKeys.size) camKeyStep(dt);
-  edgePanStep(dt);
+  edgePanStep(dt); liftStep(dt);
   ctl().update();
   if (view === 'walk') walkStep(dt);
   doorStep(dt);
@@ -3807,6 +3827,23 @@ function fillBar() {
 // 채팅·화면 단추를 막대 높이만큼 위로 (이름이 길어 두 줄이 되거나 화면을 돌려도 따라감)
 new ResizeObserver(() => { const h = $('mbar').offsetHeight; if (h) $('view').style.setProperty('--mb', h + 'px'); }).observe($('mbar'));
 $('mbEnd').onclick = () => { if (placing) endPlace(); else BAR_MODE[barKind]?.[4](); };
+// 누른 자리가 방금 뜬 막대에 깔리면 보일 만큼만 화면을 올림 (위에서 보기의 앞쪽 벽은 두 줄 막대에 통째로 가려졌음)
+let lift = null;   // 카메라를 마저 옮길 거리 (장면, 바닥 위)
+function liftFromBar(e) {
+  lift = null; if (barKind !== 'sel') return;
+  const r = el.getBoundingClientRect(), lb = selWall && wallSelG.children.find(o => o.isCSS2DObject);   // 바깥 벽은 '끝에서 몇 mm' 글까지
+  const up = Math.max(e.clientY + 16, lb ? r.top + toScr(lb.position, r)[1] + 14 : 0) + 8 - $('mbar').getBoundingClientRect().top;
+  if (up <= 0) return;
+  const at = y => { setNdc({ clientX: e.clientX, clientY: y, pointerType: e.pointerType }); return floorHit(); }, b = at(e.clientY - up), a = at(e.clientY);
+  if (a && b) lift = new THREE.Vector3((a[0] - b[0]) / 100, 0, (a[1] - b[1]) / 100);
+}
+function liftStep(dt) {
+  if (!lift) return;
+  const d = lift.clone(); if (d.length() > 0.01 && !stillMQ.matches) d.multiplyScalar(Math.min(1, dt * 12));
+  cam().position.add(d); ctl().target.add(d); lift.sub(d); if (!lift.lengthSq()) lift = null;
+}
+const stillMQ = matchMedia('(prefers-reduced-motion: reduce)');
+el.addEventListener('pointerdown', () => { lift = null; }, true);   // 손을 대면 멈춤
 $('mbSub').onclick = () => { if (placing) setSizing(!sizing); else { clearTapes(); fillBar(); } };
 $('mbX').onclick = () => select(null);
 
@@ -4001,6 +4038,11 @@ el.addEventListener('pointermove', e => { if (lp && e.pointerId === lp.id && Mat
 for (const ev of ['pointerup', 'pointercancel']) el.addEventListener(ev, e => { if (lp && e.pointerId === lp.id) lpCancel(); }, true);
 // 메뉴를 연 손가락을 뗄 때 생기는 누르기(click)를 막음: 손가락 밑에 막 뜬 메뉴 항목이 눌리지 않게
 for (const ev of ['touchend', 'touchcancel']) el.addEventListener(ev, e => { if (!lpOpened) return; if (!e.touches.length) lpOpened = false; if (e.cancelable) e.preventDefault(); }, { passive: false });
+// 고르자마자 손가락 밑에 뜬 것(아래 막대의 단추·치수 글)도 마찬가지: 막지 않으면 가구를 한 번 눌렀는데 복제·삭제되고, 벽을 눌렀는데 문이 달림
+el.addEventListener('touchend', e => {
+  const t = e.changedTouches[0]; if (!e.cancelable || document.elementFromPoint(t.clientX, t.clientY) === el) return;
+  e.preventDefault(); document.activeElement?.blur();   // 막으면 쓰던 숫자 칸도 안 닫히므로 직접 닫음
+}, { passive: false });
 
 // ───────── 서버: 로그인 · 도면 목록 · 자동 저장 ─────────
 async function req(url, body) {
