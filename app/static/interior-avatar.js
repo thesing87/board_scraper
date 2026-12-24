@@ -9,7 +9,7 @@ import { GLTFLoader } from '/vendor/three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from '/vendor/three/addons/utils/SkeletonUtils.js';
 import { CSS2DObject } from '/vendor/three/addons/renderers/CSS2DRenderer.js';
 
-const V = 5;   // 아바타 파일을 바꾸면 올림 (브라우저가 오래 보관함)
+const V = 6;   // 아바타 파일을 바꾸면 올림 (브라우저가 오래 보관함)
 // 이름 → [부르는 말, 키(m), 원래 머리카락의 밝기(머리색을 바꿀 때 결을 살리는 기준)]
 const WHO = {
   knit: ['크림 니트', 1.63, 0.0103],
