@@ -198,11 +198,16 @@ def voiced(b):
 
 def fit(q, r):
     """slim 줄 둘이 가장 잘 맞을 때 0.6반음 안에 드는 비율 (0~1). r을 앞뒤 40초 밀고 키 차이를 맞춤"""
+    return match(q, r)[0]
+
+
+def match(q, r):
+    """slim 줄 둘을 가장 잘 맞춤 → (비율, 밀기, 키): q의 k칸 = r의 (k - 밀기)칸, q의 음 = r의 음 + 키(반음). 못 견주면 (0, 0, 0)"""
     import numpy as np
     q, r = _notes(np, q), _notes(np, r)
     keep = np.nonzero(~np.isnan(q))[0]                                        # 목소리 있는 칸만
     if len(keep) < OVERLAP:
-        return 0.0
+        return 0.0, 0, 0
     wide = np.full(len(q) + 2 * LAGS, np.nan, np.float32)
     m = min(len(r), len(q) + LAGS)
     wide[LAGS:LAGS + m] = r[:m]
@@ -211,14 +216,16 @@ def fit(q, r):
     ok = ~np.isnan(d)
     n = ok.sum(1)
     if n.max() < OVERLAP:
-        return 0.0
+        return 0.0, 0, 0
     d = np.where(ok, d, 0)
     key = np.clip(np.round(d), -KEYS, KEYS).astype(np.int64) + KEYS
     size = 2 * KEYS + 1
     count = np.bincount((lag[:, None] * size + key)[ok], minlength=len(lag) * size).reshape(len(lag), size)
     shift = count.argmax(1) - KEYS
     hit = ((np.abs(d - shift[:, None]) <= NEAR + 1e-4) & ok).sum(1)
-    return float(np.max(np.where(n >= OVERLAP, hit / np.maximum(n, 1), 0)))
+    p = np.where(n >= OVERLAP, hit / np.maximum(n, 1), 0)
+    k = int(p.argmax())
+    return float(p[k]), LAGS - k, int(shift[k])
 
 
 def best(q, songs, pause=None):

@@ -188,7 +188,9 @@
                     <canvas class="map" id="p-map" aria-label="곡 전체 음정 지도" hidden></canvas>
                     <!-- 목소리 음정 (NAS가 미리 계산): 지금 자리 앞뒤 5초(3·10초). 누르면 그 자리로, 끌면 앞뒤로 -->
                     <div class="pitch big" id="p-pitch" hidden><canvas id="p-pitch-c" aria-label="목소리 음정 그래프"></canvas><button type="button" class="span-btn" id="p-span" title="보이는 길이 바꾸기"></button><div class="empty" id="p-pitch-wait" hidden>음정을 계산하고 있어요</div></div>
-                    <div class="p-times"><span id="p-cur">0:00</span><span class="key" id="p-key" hidden><span><i class="ok"></i>정확</span><span><i class="hi"></i>높음</span><span><i class="lo"></i>낮음</span><span><i></i>짧은 음</span></span><span id="p-len">0:00</span></div>
+                    <div class="p-times"><span id="p-cur">0:00</span><span class="key" id="p-key" hidden><span><i class="ok"></i>정확</span><span><i class="hi"></i>높음</span><span><i class="lo"></i>낮음</span><span id="p-key-short"><i></i>짧은 음</span><span id="p-key-past" hidden><i class="old"></i><em></em></span></span><span id="p-len">0:00</span></div>
+                    <!-- 같은 노래를 부른 예전 녹음과 겹쳐 보기: 평소 음 · 고른 날의 녹음, 그 소리로 듣기 (karaoke.js renderPast) -->
+                    <div class="past" id="p-past" hidden><select id="past-pick" aria-label="겹쳐 볼 예전 녹음"></select><button type="button" id="past-play" aria-pressed="false">지난번 소리 듣기</button></div>
                     <div class="controls">
                         <button type="button" class="cbtn" id="p-prev" aria-label="이전 곡"><svg viewBox="0 0 24 24"><path d="M19 5l-9 7 9 7zM6 5v14"/></svg></button>
                         <button type="button" class="cbtn" id="p-back10" aria-label="10초 뒤로"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg><small>10</small></button>
@@ -208,6 +210,8 @@
                     <p class="sub center" id="p-nextup" hidden></p>
                     <p class="sub center" id="p-wait" hidden>파일을 정리하는 중이에요 · 조금 뒤 파형이 보여요</p>
                 </section>
+                <!-- 평소와(지난번과) 다르게 부른 곳 (karaoke.js renderPast) -->
+                <section class="card spots" id="p-diff" hidden></section>
                 <!-- 다시 들어 볼 곳: 길게 낸 음의 정확·높음·낮음 비율, 많이 벗어난 음 다섯 곳 (karaoke.js renderSpots) -->
                 <section class="card spots" id="p-spots" hidden></section>
                 <!-- 저절로 나눈 녹음에서 제목을 모르는 곡: AI 짐작을 고르거나 직접 쓰기 (karaoke.js renderAsk) -->

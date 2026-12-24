@@ -718,11 +718,11 @@
         light: { bar: { ok: '#15803D', hi: '#DC2626', lo: '#2563EB', mid: '#94A3B8' }, soft: { hi: '#F2A0A0', lo: '#93B4F8' },
             black: '#F1F2F5', octave: '#D9DCE1', ink: '#1F2937', halo: '255, 255, 255', name: '#111827', name2: '#475569', veil: 'rgba(251, 251, 252, .42)', cover: 'rgba(229, 231, 235, .72)',
             key: '#FFFFFF', key2: '#374151', keyText: '#4B5563', keyLine: '#D1D5DB', edge: '#E5E7EB', rest: '#525A66',
-            win: '#FFFFFF', winLine: '#9CA3AF', scale: '#9CA3AF', live: '#1E40AF', best: '#B45309', past: ['#334155', '#A3AEBD'], next: ['#94A3B8', '#CBD3DD'] },
+            win: '#FFFFFF', winLine: '#9CA3AF', scale: '#9CA3AF', live: '#1E40AF', best: '#B45309', old: '245, 158, 11', oldLine: '#D97706', past: ['#334155', '#A3AEBD'], next: ['#94A3B8', '#CBD3DD'] },
         dark: { bar: { ok: '#2FA866', hi: '#F26060', lo: '#5B97FA', mid: '#626D7C' }, soft: { hi: '#8A474B', lo: '#3D5F9E' },
             black: '#1C2028', octave: '#363C47', ink: '#E8EAED', halo: '18, 20, 25', name: '#E8EAED', name2: '#A4AAB4', veil: 'rgba(18, 20, 25, .42)', cover: 'rgba(52, 58, 69, .72)',
             key: '#2A2F38', key2: '#0B0D10', keyText: '#C3C7CE', keyLine: '#454C58', edge: '#363C47', rest: '#C3C7CE',
-            win: '#343A46', winLine: '#6B7482', scale: '#7C8492', live: '#93C5FD', best: '#F5B563', past: ['#D6D9DE', '#838B98'], next: ['#7C8492', '#4D5562'] }
+            win: '#343A46', winLine: '#6B7482', scale: '#7C8492', live: '#93C5FD', best: '#F5B563', old: '217, 142, 32', oldLine: '#D9912B', past: ['#D6D9DE', '#838B98'], next: ['#7C8492', '#4D5562'] }
     };
     // 음정 분석이 어디까지 됐나 (karaoke.analysis): 집 PC의 정밀 분석 · NAS의 간이 분석 · 하는 중. 목록과 듣기 화면이 같이 씀
     const AN = { pc: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>정밀분석완료', nas: '간이분석완료', run: '분석 중' };
@@ -736,9 +736,11 @@
         if (!g) return;
         if (pit.id === g.id) { preparePitch(); return; }
         pit.id = g.id; pit.sig = '';
+        if (past.of !== g.id) pastOff();   // 다른 곡으로: 지난번 소리는 끔
         if (pit.of !== g.id) { pit.of = null; pit.data = null; pit.ts = null; }   // 같은 곡을 다시 읽는 중(★를 누른 뒤 등)이면 보던 그림 그대로
         clearTimeout(pit.timer);
         renderPitchMeta();
+        const olds = req(`/api/ledger/karaoke/past?id=${g.id}`);   // 겹쳐 볼 예전 녹음도 같이 물어봄 (단추 줄이 늦게 나와 재생 단추가 밀리지 않게)
         const { status, data } = await req(`/api/ledger/karaoke/pitch?id=${g.id}`);
         if (pit.id !== g.id) return;
         pit.of = g.id;
@@ -746,6 +748,7 @@
         // 아직 계산 중이거나 분석이 덜 끝났으면 30초마다 다시 (화면을 보고 있는 동안만)
         if (pit.data.state === 'wait' || pit.data.by === 'run') pit.timer = setTimeout(() => { if (pit.id === g.id && st.view !== 'list') refreshPitch(); }, 30000);
         preparePitch(true);
+        loadPast(g, await olds);
     }
     // 읽어 둔 음정이 집 PC의 정밀 분석이 아니면 그사이 더 나은 것이 나왔을 수 있어 다시 읽음 (같은 곡 화면으로 돌아왔을 때 등). 읽는 동안은 보던 그대로
     function refreshPitch() {
@@ -771,6 +774,7 @@
             reviewPitch();
         }
         renderPitchMeta();
+        preparePast();
         updateProgress();
     }
     // 그래프가 보여 줄 음 범위: 보이는 span초의 음이 늘 다 들어가게, 되도록 안 움직이게
@@ -922,7 +926,7 @@
     function renderPitchMeta() {
         const d = pit.data, range = $('p-range'), wipe = cv => cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
         // 다음 곡의 음정을 읽는 동안(data 없음)은 칸을 그대로 두고 흐리게만: 곡을 바꿀 때마다 화면이 들썩이지 않게
-        range.classList.toggle('busy', !d); $('p-spots').classList.toggle('busy', !d);
+        for (const id of ['p-range', 'p-spots', 'p-past', 'p-diff']) $(id).classList.toggle('busy', !d);
         if (!d) { wipe($('p-pitch-c')); wipe($('p-map')); }
         else {
             pit.on = !!pit.ts;
@@ -952,14 +956,16 @@
     }
     $('p-spots').addEventListener('click', ev => {
         const btn = ev.target.closest('[data-spot]'), g = cur(), b = btn && g && pit.ts && pit.off[+btn.dataset.spot];
-        if (!b) return;
-        const loop = phraseAt(b.t0);
+        if (b) listenBar(b);
+    });
+    function listenBar(b) {
+        const g = cur(), loop = phraseAt(b.t0);
         playFrom(rawOf(g, Math.max(loop[0], b.t0 - 2.5)));   // 소절 처음부터, 소절이 길면 그 음 2.5초 앞부터
         if (ear.loop) ear.loop = loop;
         // 그래프가 화면 밖이거나 위에 고정된 메뉴에 가리면 화면 가운데로
         const at = $('p-pitch').getBoundingClientRect(), top = document.querySelector('.site-top');
         if (at.top < (top ? top.getBoundingClientRect().bottom : 0) || at.bottom > innerHeight) $('p-pitch').scrollIntoView({ block: 'center', behavior: 'smooth' });
-    });
+    }
     // 음정 그래프를 보는 동안은 화면을 켜 둠: 앱(1.67부터)은 LedgerApp.keepScreenOn, 브라우저는 Wake Lock
     const awake = { on: false, lock: null };
     function syncAwake() {
@@ -1041,6 +1047,14 @@
         for (let m = m0; m <= m1; m++) if (BLACK.includes(pc(m))) c.fillRect(PKEY, y(m) - row / 2, GW, row);
         c.fillStyle = col.octave;
         for (let m = m0; m <= m1; m++) if (!pc(m)) c.fillRect(PKEY, Math.round(y(m) + row / 2), GW, 1);
+        // 예전 녹음과 겹쳐 보기: 내 막대 밑에 평소 음의 띠(많이 낸 음일수록 진하게) 또는 고른 녹음의 칸
+        const old = pastNow(), near = b => b.t1 > e0 - 1 && b.t0 < e0 + pspan + 1;
+        if (old) for (const b of old.bars) {
+            if (!near(b)) continue;
+            const x0 = x(b.t0), h = b.share ? row * 1.05 : bh + 5;
+            c.fillStyle = `rgba(${col.old}, ${b.share ? 0.2 + 0.35 * b.share : 0.3})`; fillPill(c, x0, y(b.m) - h / 2, Math.max(x(b.t1) - x0, 3), h, 5);
+            if (!b.share) { c.strokeStyle = col.oldLine; c.lineWidth = 1.4; c.stroke(); }
+        }
         // 음표 막대: 색 = 정확·높음·낮음 (조금 벗어난 음은 연하게, 짧은 음은 회색) · 막대 사이 2px 띄움 (붙으면 덩어리로 보임)
         for (let k = k0; k < k1; k++) {
             const b = bars[k], x0 = x(b.t0) + 1;
@@ -1074,6 +1088,15 @@
                 c.fillStyle = col.bar[b.cls];
                 c.beginPath(); c.moveTo(xm - 4, yy - 3 * s); c.lineTo(xm + 4, yy - 3 * s); c.lineTo(xm, yy + 3.5 * s); c.fill();
             }
+        }
+        // 평소와 다르게 부른 음: 빨간 테두리와 평소 음 이름 (평소 음이 위면 아래에, 아래면 위에 적어 띠를 안 가리게)
+        if (old && past.pick === 'usual') for (const b of old.diff) {
+            if (!near(b)) continue;
+            const x0 = x(b.t0) - 3, w = x(b.t1) + 3 - x0, text = `평소 ${PN[pc(b.u)]}`, xm = x0 + w / 2;
+            c.strokeStyle = '#DC2626'; c.lineWidth = 2; c.beginPath(); c.roundRect(x0, y(b.m) - bh / 2 - 3.5, w, bh + 7, 7); c.stroke();
+            c.font = '700 11.5px sans-serif';
+            const tw = c.measureText(text).width + 12, yy = Math.max(PTOP + 10, Math.min(H - 11, b.u > b.m ? y(b.m) + bh / 2 + 17 : y(b.m) - bh / 2 - 27));
+            c.fillStyle = '#B45309'; fillPill(c, xm - tw / 2, yy - 9, tw, 18, 6); c.fillStyle = '#fff'; c.fillText(text, xm, yy + 0.5);
         }
         // 소절 반복: 되풀이하는 곳 밖을 가림
         if (ear.loop) {
@@ -1194,6 +1217,210 @@
     });
     $('p-pitch').addEventListener('pointercancel', () => { pdrag.on = false; });
 
+    // ==========================================
+    // 예전 녹음과 겹쳐 보기 (karaoke_past.py): /past?id=곡 → 같은 노래를 부른 예전 녹음들의 음정을 이번 곡의 시간·키로 옮긴 것
+    //   · 네 번 넘게 맞으면 '평소 음'(예전 여러 번에서 가장 많이 낸 음)을 주황 띠로 깔고, 평소와 다르게 부른 긴 음에 빨간 테두리와 '평소 도'
+    //   · 그보다 적거나 날짜를 고르면 그 녹음 하나를 주황 칸으로. '겹치지 않기'는 이 기기에 기억
+    //   · 재생 칸 아래 '평소와(지난번과) 다르게 부른 곳', 지난번 소리로 듣기
+    //   막대 색(정확·높음·낮음)은 가까운 반음과 견준 것이라, 반음 틀리게 불러도 그 음에 맞으면 '정확'으로 보임 → 이것으로 알 수 있음
+    // ==========================================
+    // MANY: 평소 음을 보이는 예전 녹음 수 · SHOW·MOST: 다르게 부른 곳에서 먼저 보이는·모두 펴도 보이는 줄 수
+    // HALF: 녹음 하나와 이만큼도 안 맞으면 목록은 안 만듦 (61곡으로 재 보니 이보다 덜 맞는 8곡은 다르게 부른 곳이 30~126곳: 다른 반주이거나 전체가 달라 하나씩 짚는 뜻이 없음)
+    const PAST_MANY = 4, PAST_SHOW = 4, PAST_MOST = 12, PAST_HALF = 0.5;
+    // of: 어느 곡의 것인지 · takes: 예전 녹음들(최근부터, ms: 지금 그래프의 자리마다 낸 음) · pick: 'usual' · 녹음의 곡 id · 'off' · view: 그릴 것 · all: 다르게 부른 곳을 모두 폄
+    //   on: 지난번 소리로 듣는 중 · el: 그 소리 (원래 재생은 소리만 끄고 그대로 → 옮기기·소절 반복·배속이 똑같이 됨) · lead: 옮긴 뒤 소리가 나기까지 걸리는 초
+    const past = { of: null, step: 0.05, takes: [], pick: 'off', view: null, all: false, on: false, el: null, gain: null, lead: 0, aim: null, at: 0 };
+    const pastTake = () => past.takes.find(t => t.id === past.pick) || past.takes[0];
+    const pastNow = () => pit.on && past.of === pit.of && past.view ? past.view : null;
+    function loadPast(g, { status, data }) {
+        if (pit.id !== g.id) return;
+        const d = pit.ts && status === 200 && data ? data : { takes: [] }, was = past.of === g.id ? past.pick : null;
+        for (const t of d.takes) {
+            const s = atob(t.v);
+            t.line = Float32Array.from({ length: s.length }, (_, k) => { const b = s.charCodeAt(k); return b ? (b - 1) / d.per + d.lo : NaN; });
+        }
+        const on = past.on && was != null && d.takes.some(t => t.id === pastTake().id);
+        const keep = was === 'usual' ? d.takes.length >= PAST_MANY : d.takes.some(t => t.id === was);
+        if (!on) pastOff();
+        Object.assign(past, { of: g.id, step: d.step || 0.05, takes: d.takes, all: was !== null && past.all,
+            pick: !d.takes.length || storageGet('karaoke_past', '') === 'off' ? 'off' : keep ? was : d.takes.length >= PAST_MANY ? 'usual' : d.takes[0].id });
+        preparePast();
+        updateProgress();
+    }
+    // 예전 녹음의 음을 지금 그래프의 자리(pit.ts)로 옮기고 그릴 것을 정함
+    function preparePast() {
+        const wait = !pit.data || !!pit.ts && past.of !== pit.of;   // 새 곡의 예전 녹음을 받는 중: 앞 곡의 줄을 흐리게 둠 (화면이 들썩이지 않게)
+        for (const id of ['p-past', 'p-diff']) $(id).classList.toggle('busy', wait);
+        past.view = null;
+        if (wait) return;
+        if (pit.ts && past.of === pit.of && past.takes.length) {
+            const ts = pit.ts, step = pit.data.step;
+            for (const t of past.takes) {
+                if (t.ts === ts) continue;
+                t.ts = ts; t.bars = null;
+                t.ms = ts.map((x, k) => { const m = t.line[Math.round(x / past.step)]; return m === undefined || (k && x - ts[k - 1] < step / 2) ? NaN : m; });   // 빼낸 구간은 시간이 안 감
+            }
+            if (past.pick === 'usual') past.view = { word: '평소', bars: usualBars(past.takes), diff: pastDiff(past.takes, true) };
+            else if (past.pick !== 'off') {
+                const t = pastTake();
+                past.view = { word: t === past.takes[0] ? '지난번' : '그날', apart: t.fit <= PAST_HALF, bars: t.bars || (t.bars = noteBars(ts, t.ms, step)), diff: pastDiff([t], false) };
+            }
+        }
+        renderPast();
+    }
+    // 평소 음: 자리마다 세 번 넘게, 절반 넘게 낸 음을 같은 음끼리 이은 띠 {t0, t1, m, share: 그 음을 낸 비율}
+    function usualBars(takes) {
+        const ts = pit.ts, step = pit.data.step, out = [];
+        let run = null;
+        const end = () => { if (run && run.n >= BAR_MIN) out.push({ t0: run.t0, t1: run.t1, m: run.m, share: run.sum / run.n }); run = null; };
+        for (let k = 0; k < ts.length; k++) {
+            const count = {};
+            let all = 0, m = null;
+            for (const t of takes) if (t.ms[k] === t.ms[k]) { const r = Math.round(t.ms[k]); all++; count[r] = (count[r] || 0) + 1; if (m === null || count[r] > count[m]) m = r; }
+            if (m === null || count[m] < 3 || count[m] * 2 <= all) { end(); continue; }
+            if (run && (run.m !== m || ts[k] - run.t1 > step)) end();
+            if (!run) run = { t0: ts[k] - step / 2, m, n: 0, sum: 0 };
+            run.t1 = ts[k] + step / 2; run.n++; run.sum += count[m] / all;
+        }
+        end();
+        return out;
+    }
+    // 다르게 부른 곳: 길게 낸 음마다 예전 녹음이 그 자리에서 낸 음을 하나씩 셈 → 막대 + {u: 그때의 음, n: 그 음을 낸 녹음 수, all: 그 자리를 부른 녹음 수}
+    //   - 그 둘레 0.1초까지 내 음을 절반 넘게 냈으면 같게 부른 것 (조금 일찍·늦게 부른 것은 다르다고 안 봄)
+    //   - 여러 번(many): 나와 같은 음은 한 번까지, 다른 한 음에 세 번 넘게·열에 여섯 넘게 모였을 때만. 한 옥타브 차이는 음정 계산이 틀린 것일 때가 많아 뺌
+    function pastDiff(takes, many) {
+        const NEAR = 0.6, out = [];
+        for (const b of pit.bars) {
+            if (!b.long) continue;
+            const mine = b.m + b.c / 100, a = pitchIdx(b.t0), z = Math.max(a + 1, pitchIdx(b.t1)), votes = [];
+            let same = 0, all = 0;
+            for (const t of takes) {
+                const v = t.ms.slice(a, z).filter(x => x === x).sort((p, q) => p - q);
+                if (v.length < (z - a) * 0.6) continue;
+                all++;
+                if (t.ms.slice(Math.max(0, a - 2), z + 2).filter(x => Math.abs(x - mine) <= NEAR).length * 2 >= z - a) same++;
+                else votes.push(v[v.length >> 1]);
+            }
+            let best = [];
+            for (const x of votes) { const c = votes.filter(y => Math.abs(y - x) <= NEAR); if (c.length > best.length) best = c; }
+            if (!best.length || (many && (same > 1 || best.length < 3 || best.length < all * 0.6))) continue;
+            const x = best.sort((p, q) => p - q)[best.length >> 1], u = Math.round(x), far = Math.abs(x - mine);
+            if (far < 0.8 || far > (many ? 11 : 7) || u === b.m) continue;
+            out.push({ ...b, u, n: best.length, all });
+        }
+        return out;
+    }
+    const pastDay = t => {
+        const [y, m, d] = t.at.split(/[- ]/), now = st.s ? st.s.session.started_at.slice(0, 4) : y;
+        return `${y !== now ? y + '년 ' : ''}${+m}월 ${+d}일${t.key ? ` · 키 ${t.key > 0 ? '+' : ''}${t.key}` : ''}`;
+    };
+    function renderPast() {
+        const row = $('p-past'), show = pit.on && past.of === pit.of && past.takes.length > 0, v = pastNow(), diff = $('p-diff');
+        row.hidden = !show;
+        $('p-key-short').hidden = !!v; $('p-key-past').hidden = !v;
+        diff.hidden = !v;
+        if (!show) { diff.innerHTML = ''; return; }
+        const n = past.takes.length, pick = $('past-pick');
+        pick.innerHTML = (n >= PAST_MANY ? `<option value="usual">평소 음 (예전 ${n}번)</option>` : '')
+            + past.takes.map((t, k) => `<option value="${t.id}">${k ? '' : '지난번 '}${pastDay(t)}</option>`).join('') + '<option value="off">겹치지 않기</option>';
+        pick.value = String(past.pick);
+        pick.classList.toggle('off', past.pick === 'off');
+        const t = pastTake();
+        $('past-play').textContent = past.on ? '이번 소리로 듣기' : t === past.takes[0] ? '지난번 소리 듣기' : '그날 소리 듣기';
+        $('past-play').classList.toggle('on', past.on);
+        $('past-play').setAttribute('aria-pressed', String(past.on));
+        if (!v) { diff.innerHTML = ''; return; }
+        $('p-key-past').lastElementChild.textContent = v.word === '평소' ? '평소 음' : v.word;
+        // 많이 모인 음·길게 낸 음부터 고르고, 보이기는 부른 순서로
+        const sure = b => b.d * b.n / b.all * Math.min(3, Math.abs(b.u - b.m - b.c / 100)), top = v.apart ? [] : [...v.diff].sort((a, b) => sure(b) - sure(a)).slice(0, PAST_MOST);
+        const list = (past.all ? [...top] : top.slice(0, PAST_SHOW)).sort((a, b) => a.t0 - b.t0), rest = top.length - list.length;
+        diff.innerHTML = `<div class="sp-h"><b>${v.word === '그날' ? '그날과' : v.word + (v.word === '평소' ? '와' : '과')} 다르게 부른 곳</b><span>${top.length ? '누르면 그 소절부터 재생' : ''}</span></div>`
+            + (top.length ? `<div class="df-l">${list.map(b => `<button type="button" data-diff="${v.diff.indexOf(b)}"><b>${clock(b.t0)}</b><span>${noteName(b.m)} · <em>${v.word} ${noteName(b.u)}</em></span>${past.pick === 'usual' ? `<small>${b.all}번 중 ${b.n}번</small>` : ''}</button>`).join('')}</div>`
+                + (past.all && v.diff.length > PAST_MOST ? `<p class="sub">다르게 부른 ${v.diff.length}곳 가운데 많이 다른 ${PAST_MOST}곳이에요</p>` : '')
+                + (top.length > PAST_SHOW ? `<button type="button" class="link-btn" id="df-more">${rest ? `${rest}곳 더 보기` : '줄여 보기'}</button>` : '')
+                : v.apart ? `<p class="sub">${v.word}과는 곡 전체가 많이 달라서 한 곳씩 고르지 않았어요. 반주가 다르거나 음정 분석이 덜 맞은 것일 수 있어요</p>`
+                : `<p class="sub">길게 낸 음은 ${v.word === '평소' ? '평소처럼' : v.word + '처럼'} 불렀어요</p>`);
+    }
+    $('p-diff').addEventListener('click', ev => {
+        if (ev.target.closest('#df-more')) { past.all = !past.all; renderPast(); return; }
+        const btn = ev.target.closest('[data-diff]'), v = pastNow();
+        if (btn && v && v.diff[+btn.dataset.diff]) listenBar(v.diff[+btn.dataset.diff]);
+    });
+    $('past-pick').addEventListener('change', ev => {
+        const x = ev.target.value, was = pastTake();
+        past.pick = x === 'usual' || x === 'off' ? x : +x;
+        past.all = false;
+        storageSet('karaoke_past', x === 'off' ? 'off' : null);
+        if (past.on && pastTake() !== was) pastLoad();   // 듣는 중이면 고른 녹음의 소리로
+        preparePast();
+        updateProgress();
+    });
+    // 지난번 소리: 이번 곡의 e초에 그 녹음 파일의 어디인지 (그 녹음이 안 부른 곳이면 null)
+    function pastAt(e) {
+        const t = pastTake();
+        let x = e - t.lag;
+        if (x < 0) return null;
+        for (const [a, b] of t.segs) { if (x < b - a) return a + x; x -= b - a; }
+        return null;
+    }
+    // 숨은 재생기를 이번 재생에 맞춤. jump: 옮긴 뒤 (바로), 아니면 0.3초 넘게 어긋났을 때만 2초에 한 번까지 (자꾸 옮기면 끊겨 들림)
+    function pastSync(jump) {
+        const g = cur(), el = past.el;
+        if (!past.on || !g || !el) return;
+        const at = pastAt(nowE(g)), gap = at === null ? 0 : el.currentTime - at;
+        // 조금 어긋난 것은 빠르기를 5%까지 바꿔 따라잡음 (음 높이는 그대로라 안 들림)
+        el.playbackRate = ear.rate * (1 - (Math.abs(gap) < 0.03 ? 0 : Math.max(-0.05, Math.min(0.05, gap * 0.3))));
+        if (el.readyState < 1) { past.aim = null; return; }   // 열리면 loadedmetadata에서 다시
+        if (audio.paused || at === null) { if (!el.paused) el.pause(); if (at !== null && jump) el.currentTime = at; return; }
+        if (jump || el.paused || Math.abs(gap) > 0.3 && performance.now() - past.at > 2000) {
+            el.currentTime = at + past.lead * ear.rate; past.aim = at; past.at = performance.now();
+        }
+        if (el.paused) el.play().catch(() => {});
+    }
+    function pastEl() {
+        if (past.el) return past.el;
+        const el = past.el = document.createElement('audio');
+        el.preload = 'auto';
+        el.addEventListener('loadedmetadata', () => { applyVolume(); pastSync(true); });
+        // 옮기고 소리가 나기까지 걸린 만큼 다음에는 앞질러 옮김
+        el.addEventListener('playing', () => {
+            const g = cur(), at = past.on && g && !audio.paused ? pastAt(nowE(g)) : null;
+            if (at !== null && past.aim !== null) past.lead = Math.max(0, Math.min(1.5, past.lead + (at - el.currentTime) / ear.rate));
+            past.aim = null;
+        });
+        el.addEventListener('error', () => { if (!past.on) return; pastOff(); $('s-msg').textContent = '지난번 녹음을 열지 못했어요'; });
+        return el;
+    }
+    function pastLoad() {
+        const el = pastEl(), src = pastTake().src;
+        past.aim = null;
+        if (el.getAttribute('src') !== src) el.src = src;
+        el.defaultPlaybackRate = el.playbackRate = ear.rate;
+        applyVolume();
+        el.play().catch(() => {});   // 누른 순간에 틀어야 소리를 허락하는 브라우저가 있음 (자리를 맞추기 전에는 소리 0)
+        pastSync(true);
+    }
+    function pastOff() {
+        if (!past.on) return;
+        past.on = false;
+        past.el.pause();
+        applyVolume();
+        renderPast();
+    }
+    $('past-play').addEventListener('click', () => {
+        if (past.on) { pastOff(); return; }
+        if (!cur() || !past.takes.length) return;
+        past.on = true;
+        pastLoad();
+        if (audio.paused) togglePlay();
+        renderPast();
+    });
+    ['play', 'pause', 'seeked'].forEach(t => audio.addEventListener(t, () => pastSync(t === 'seeked')));
+    audio.addEventListener('timeupdate', () => pastSync(false));
+    // 시험·확인용
+    window.karaokePast = () => ({ of: past.of, takes: past.takes.map(t => ({ id: t.id, at: t.at, lag: t.lag, key: t.key, fit: t.fit })), pick: past.pick, on: past.on, gain: past.gain ? past.gain.gain.value : null, bars: past.view ? past.view.bars : [],
+        diff: past.view ? past.view.diff.map(b => [b.t0, b.m, b.u, b.n, b.all]) : [], el: past.el ? { src: past.el.getAttribute('src'), t: past.el.currentTime, paused: past.el.paused, volume: past.el.volume, want: cur() && past.takes.length ? pastAt(nowE(cur())) : null } : null });
+
     // ---- 귀로 확인 (듣기 화면): 느리게 듣기(음 높이는 그대로) · 지금 소절만 되풀이 · 기준음(길게 낸 음마다 그 음의 정확한 소리를 같이).
     //      소절·기준음은 음정이 있는 곡만. 다른 화면으로 가면 모두 꺼짐 (단추가 안 보이는 곳에서 느리게 나오거나 되풀이되지 않게)
     //      loop: 되풀이할 곳 [시작, 끝] (곡 안 초) · song: 그 곡 · on: 기준음을 내는 중 · src·gain: 울리는 피아노 음 하나 · m·v: 그 음과 크기
@@ -1209,6 +1436,7 @@
     function setRate(r) {
         ear.rate = r;
         audio.defaultPlaybackRate = audio.playbackRate = r;   // default도: 다른 파일을 올리면 이 값으로 돌아감
+        pastSync(true);
         renderEar();
         mediaSync();
     }
@@ -1382,13 +1610,23 @@
         } catch (e) { vol.gain = null; return false; }   // Web Audio를 못 쓰면 100%까지만
     }
     function applyVolume() {
-        const v = vol.muted ? 0 : vol.level;
+        const v = vol.muted ? 0 : vol.level, mine = past.on ? 0 : v;   // 지난번 소리로 듣는 동안 이번 재생은 소리만 끔
+        if (past.el) {
+            if (v > 100 && past.on && !past.gain) try {
+                past.gain = audioCtx().createGain();
+                vol.ctx.createMediaElementSource(past.el).connect(past.gain);
+                past.gain.connect(vol.ctx.destination);
+            } catch (e) { past.gain = null; }
+            const p = past.on && past.el.readyState > 0 ? v / 100 : 0;
+            past.el.volume = past.gain ? 1 : Math.min(1, p);
+            if (past.gain) past.gain.gain.value = p;
+        }
         if (v > 100 && !vol.gain) boostGraph();
         if (vol.gain) {
             audio.volume = 1;
-            vol.gain.gain.value = v / 100;
+            vol.gain.gain.value = mine / 100;
             if (vol.ctx.state === 'suspended') vol.ctx.resume().catch(() => {});
-        } else audio.volume = Math.min(1, v / 100);
+        } else audio.volume = Math.min(1, mine / 100);
         const r = $('v-range');
         r.value = String(vol.level);
         r.style.setProperty('--va', `${Math.min(vol.level, 100) / 2}%`);
@@ -2327,7 +2565,7 @@
         // 재생 칸은 하나: 편집 화면이면 위쪽 고정 자리로, 아니면 듣기 화면으로 옮김 (폭이 달라 파형은 다시 그림)
         const home = st.view === 'edit' ? $('player-edit') : $('player-home');
         if ($('player').previousElementSibling !== home) home.after($('player'));
-        if (st.view !== 'session') earOff();
+        if (st.view !== 'session') { earOff(); pastOff(); }
         renderPitchMeta();   // 편집 화면에는 지도 대신 파형
         if (st.s && (st.view === 'edit' || st.view === 'session')) requestAnimationFrame(() => drawWave(true));
         if (st.view === 'list') { renderList(); if (load.routed) load(); if (normQ(st.q)) runSearch(); }   // 결과도 새로 (즐겨찾기·제목을 고쳤을 수 있음)   // 듣기에서 고친 것(즐겨찾기·곡 수)을 새로
