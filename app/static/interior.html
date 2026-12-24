@@ -314,12 +314,12 @@
     </div>
     <div id="conflict" class="conflict hidden" role="alert">다른 사람이 이 도면을 먼저 고쳤어요.
       <button id="cfLoad">그 사람 것 불러오기</button><button id="cfKeep" class="primary">내 것으로 덮어쓰기</button></div>
-    <!-- 휴대폰만: 화면 아래 막대. 고른 가구의 단추 · 가구 놓는 중 · 방 고치기·벽 그리기·줄자·평면도 맞추는 중 안내와 끝내기 (interior.js fillBar) -->
+    <!-- 휴대폰만: 화면 아래 막대. 고른 것(가구·기둥·문·창·벽·나무)의 단추 · 가구 놓는 중 · 방 고치기·벽 그리기·줄자·평면도 맞추는 중 안내와 끝내기 (interior.js fillBar) -->
     <div id="mbar" class="hidden">
       <div class="mb-top"><img id="mbImg" alt=""><span id="mbIco" aria-hidden="true"></span>
         <span class="mb-tx" aria-live="polite"><b id="mbT"></b> <small id="mbS"></small> <small id="mbSt"></small></span>
         <button id="mbSub" type="button"></button><button id="mbEnd" type="button"></button><button id="mbX" type="button" aria-label="고르기 풀기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
-      <div class="mb-btns"><button id="mbRot" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.8 3.6v4.2h-4.2"/></svg>돌리기</button><button id="mbDup" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 5.5v-.2a1.8 1.8 0 0 0-1.8-1.8H6.3a1.8 1.8 0 0 0-1.8 1.8v7.4a1.8 1.8 0 0 0 1.8 1.8h.2"/></svg>복제</button><button id="mbDel" type="button" class="danger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7M10.3 10.5V16M13.7 10.5V16"/></svg>삭제</button><button id="mbMore" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h8M17 17h2"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></svg>자세히</button></div>
+      <div class="mb-btns"></div>
     </div>
     <div id="hint"><b>끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 (Shift 1°씩) · <b>끄는 중 휠</b> 15° · <b>R</b> 90° · <b>Delete</b> 삭제 · 빈 곳 끌기 = 화면 이동 · 오른쪽 끌기 = 돌리기</div>
   </main>

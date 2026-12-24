@@ -507,6 +507,7 @@ input[type=range] { padding: 0; border: 0; }
   .mb-btns button { flex: 1; min-height: 52px; padding: 5px 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     border-radius: 12px; background: var(--surface-muted); color: var(--text); font-size: 12.5px; font-weight: 700; }
   .mb-btns button.danger { color: var(--bad); }
+  .mb-btns.wrap { flex-wrap: wrap; } .mb-btns.wrap button { flex: 1 0 30%; }
   #mbar:not([data-k=mode]) #mbIco, #mbar:not([data-k=place]) #mbImg, #mbar:not([data-k=sel]) :is(#mbX, .mb-btns), #mbar[data-k=sel] #mbEnd { display: none; }
   #mbar:is([data-k=mode], [data-k=place]) .mb-tx :is(b, #mbS) { display: block; }
   #mbar[data-k=sel] .mb-tx b { overflow-wrap: anywhere; }

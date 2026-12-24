@@ -2788,16 +2788,18 @@ function fillWall() {
   $('wInfo').textContent = `바깥 벽 · 길이 ${mm(open)} · 두께 ${mm(outThickAt(e, selWall.a))} · 문·창 ${cnt}개`;
   $('wAt').textContent = `누른 자리(${e.horiz ? '왼쪽' : '뒤쪽'} 끝에서 ${mm(selWall.a)})에 달기`;
 }
+// 고른 바깥 벽의 누른 자리에 문·창 달기
+function hangOn(type) {
+  if (!selWall) return;
+  const w = selWall, o = addOpening(w.key, type, w.a);   // 단 것을 고름 (✥로 옮기기)
+  if (o) toast(`${OPEN[type].name}을 달았어요 · ✥로 벽 따라 옮겨요`);
+}
 (() => {
   const box = $('wBtns');
   for (const type of ['door', 'entry', 'window', 'sash', 'balcony']) {
     const b = document.createElement('button'); b.type = 'button';
     b.innerHTML = `<i style="background:${OPEN_COLOR[type]}"></i>`; b.append(OPEN[type].name);
-    b.onclick = () => {
-      if (!selWall) return;
-      const w = selWall, o = addOpening(w.key, type, w.a);   // 단 것을 고름 (✥로 옮기기)
-      if (o) toast(`${OPEN[type].name}을 달았어요 · ✥로 벽 따라 옮겨요`);
-    };
+    b.onclick = () => hangOn(type);
     box.appendChild(b);
   }
 })();
@@ -3100,7 +3102,8 @@ function partDims(pt) {
     ptbIn.classList.remove('col'); ptbIn.style.transform = '';
     if (ptbIn.parentElement !== ptbDock) ptbDock.appendChild(ptbIn);
   }
-  partTools(pt); ptb.visible = !drag && floatBar; ptbDock.classList.toggle('hidden', !!drag || floatBar || view === 'walk');
+  const off = !!drag || phoneMQ.matches;   // 휴대폰은 아래 막대(fillBar)에 있음
+  partTools(pt); ptb.visible = !off && floatBar; ptbDock.classList.toggle('hidden', off || floatBar || view === 'walk');
 }
 // ───────── 방 고치기 (화면에서 방 고르기 · 끌어 옮기기 · ■ 크기 · 새 방 · 바깥 벽 문·창 · 방 사이 벽·문·트임) ─────────
 let roomOn = false, selRoom = null;
@@ -3734,17 +3737,64 @@ const BAR_MODE = {
   move: ['under', '평면도 옮기기', () => '그림을 끌어 자리를 맞춰요', '끝내기', () => setUnderMode(null)],
 };
 const PILLAR_IMG = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><path d="M32 22h28v66H32z" fill="#efe8dc"/><path d="M60 22l10-10v66L60 88z" fill="#cfc5b4"/><path d="M32 22l10-10h28L60 22z" fill="#5e554c"/></svg>');
-let barKind = '';
+// 고른 것의 단추 그림
+const BTN_ICO = {
+  rot: '<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.8 3.6v4.2h-4.2"/>',
+  dup: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 5.5v-.2a1.8 1.8 0 0 0-1.8-1.8H6.3a1.8 1.8 0 0 0-1.8 1.8v7.4a1.8 1.8 0 0 0 1.8 1.8h.2"/>',
+  del: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7M10.3 10.5V16M13.7 10.5V16"/>',
+  more: '<path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h8M17 17h2"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/>',
+  flip: '<path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/>',
+  hinge: '<path d="M5 3v18M5 5h11v14H5M13 12h.01M2.5 7.5h5M2.5 16.5h5"/>',
+  addDoor: '<path d="M6 21V4h12v17M3.5 21h17M12 9v6M9 12h6"/>',
+  noDoor: '<path d="M4 4h16v16H4zM9 9l6 6M15 9l-6 6"/>',
+  open: '<path d="M4 4v16M20 4v16M8 12h8M10.5 9.5 8 12l2.5 2.5M13.5 9.5 16 12l-2.5 2.5"/>',
+  axis: '<path d="M12 3.5v17M3.5 12h17M9.5 6 12 3.5 14.5 6M18 9.5l2.5 2.5-2.5 2.5"/>',
+  door: '<path d="M6 21V3.5h12V21M3.5 21h17M14.8 12.5h.01"/>',
+  entry: '<path d="M6 21V3.5h12V21M3.5 21h17M9 7h6v5H9zM15 16h.01"/>',
+  window: '<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M12 5v14M4 12h16"/>',
+  sash: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16M9.5 11v2.5M14.5 11v2.5"/>',
+  balcony: '<path d="M4 20V4h16v16M4 13h16M8 13v7M12 13v7M16 13v7"/>',
+};
+// 고른 것에 맞는 막대: t 이름, s 치수·안내, st [상태 글, 색], tab '자세히'가 여는 칸, b 단추들 [그림 이름, 글, 할 일, 빨강]
+function barPick() {
+  const it = sel(), o = selO(), pt = selP(), tr = selT(), e = selWall && EDGE[selWall.key];
+  const gone = (name, fn) => () => { fn(); toast(`‘${name}’ 지웠어요 · 위의 ↶로 되돌려요`); };
+  if (it) return { t: it.name, s: `${mm(it.w)}×${mm(it.d)}×${mm(it.h)}`, st: [$('selState').textContent, $('selState').className], tab: isPillar(it) ? 'parts' : 'items',
+    b: [...(isRound(it) ? [] : [['rot', '돌리기', () => $('rotR').click()]]), ['dup', '복제', () => $('dupBtn').click()], ['del', '삭제', gone(it.name, del), 1]] };   // 둥근 기둥은 돌려도 같음
+  if (o) { const n = OPEN[o.type].name; return { t: n, s: `${mm(o.w)}×${mm(o.h)}`, st: [$('oState').textContent, $('oState').className], tab: 'open',
+    b: [...(DOORISH.includes(o.type) ? [['flip', '여는 쪽', () => editOpen(q => (q.swing = q.swing === 'in' ? 'out' : 'in'))],
+      ...(o.dd ? [] : [['hinge', '경첩', () => editOpen(q => (q.hinge = q.hinge === 'left' ? 'right' : 'left'))]])] : []), ['del', '삭제', gone(n, delOpen), 1]] }; }   // 양문은 경첩이 양 끝
+  if (pt) {
+    const n = partName(pt), leaf = pLeaf(pt), cut = pt.rj ? ['open', '벽 없애기', delPart, 1] : ['del', '삭제', gone(n, delPart), 1];
+    return { t: n, s: pt.dw > 0 ? `문 ${mm(pt.dw)}` : `길이 ${mm(pt.len)}`, st: badPart.has(pt.id) ? ['문 앞이 막힘', 'warn'] : ['', ''], tab: 'parts',
+      b: pt.dw > 0 ? [...(leaf ? [['flip', '여는 쪽', () => editPart(p => (p.dside = -p.dside))], ...(pt.dd ? [] : [['hinge', '경첩', () => editPart(p => (p.dlo = !p.dlo))]])] : [['door', '문짝 달기', () => editPart(p => (p.dk = 'door'))]]),
+        ['noDoor', '문 빼기', () => editPart(p => (p.dw = 0))]]
+        : [['addDoor', '문 달기', () => addPartDoorAt(pt, null)], ...(pt.rj ? [] : [['axis', '가로·세로', () => { $('qAxis').value = pt.axis === 'v' ? 'h' : 'v'; $('qAxis').onchange(); }]]), cut] };
+  }
+  if (tr) { const n = OUT_NAME[tr.kind]; return { t: n, s: `크기 ${Math.round(tr.s * 100)}%`, st: ['', ''], tab: 'out', b: [['rot', '돌리기', () => $('tRot').click()], ['del', '삭제', gone(n, delOut), 1]] }; }
+  if (e) return { t: e.name, s: '누른 자리에 달기', st: ['', ''], tab: 'open', b: ['door', 'entry', 'window', 'sash', 'balcony'].map(k => [k, k === 'balcony' ? '베란다' : OPEN[k].name, () => hangOn(k)]) };
+  return null;
+}
+let barKind = '', barBtns = [], barSig = '';
+function fillBtns(p) {
+  barBtns = [...p.b, ['more', '자세히', () => { setSideTab(p.tab); $('sideBody').scrollTop = 0; setSheet('half'); }]];
+  const box = $('mbar').querySelector('.mb-btns'), sig = barBtns.map(b => b[0] + b[1]).join(); if (sig === barSig) return;   // 같은 단추면 그대로 두고 할 일만 새 것으로 (누르는 중에 안 사라지게)
+  barSig = sig; box.innerHTML = ''; box.classList.toggle('wrap', barBtns.length > 4);
+  barBtns.forEach(([k, t, , red], i) => {
+    const x = document.createElement('button'); x.type = 'button'; x.id = 'mb' + k[0].toUpperCase() + k.slice(1); if (red) x.className = 'danger';
+    x.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${BTN_ICO[k]}</svg>`; x.append(t); x.onclick = () => barBtns[i][2](); box.appendChild(x);
+  });
+}
 function fillBar() {
-  const it = placing ? placing.it : sel();
-  // 가구 단추는 칸을 접었을 때만 (열려 있으면 칸에 다 있음), 걸어 보기에서는 조이스틱 자리라 안 띄움
-  const k = !phoneMQ.matches || sheet === 'full' ? '' : placing ? 'place' : underMode || (roomOn ? 'room' : drawOn ? 'draw' : tapeOn ? 'tape' : it && view !== 'walk' && sheet === 'min' ? 'sel' : '');
+  // 고른 것의 단추는 칸을 접었을 때만 (열려 있으면 칸에 다 있음), 걸어 보기에서는 조이스틱 자리라 안 띄움
+  const it = placing && placing.it, p = !placing && phoneMQ.matches && view !== 'walk' && sheet === 'min' ? barPick() : null;
+  const k = !phoneMQ.matches || sheet === 'full' ? '' : placing ? 'place' : underMode || (roomOn ? 'room' : drawOn ? 'draw' : tapeOn ? 'tape' : p ? 'sel' : '');
   const box = $('mbar'), m = BAR_MODE[k];
   if (k) {
-    const st = k === 'sel' ? $('selState') : null;
-    $('mbT').textContent = m ? m[1] : k === 'place' ? '놓을 자리를 찍어 주세요' : it.name;
-    $('mbS').textContent = m ? m[2]() : `${k === 'place' ? it.name + ' ' : ''}${mm(it.w)}×${mm(it.d)}×${mm(it.h)}`;
-    $('mbSt').textContent = st ? st.textContent : ''; $('mbSt').className = st ? st.className : '';
+    const st = k === 'sel' ? p.st : ['', ''];
+    $('mbT').textContent = m ? m[1] : k === 'place' ? '놓을 자리를 찍어 주세요' : p.t;
+    $('mbS').textContent = m ? m[2]() : k === 'place' ? `${it.name} ${mm(it.w)}×${mm(it.d)}×${mm(it.h)}` : p.s;
+    [$('mbSt').textContent, $('mbSt').className] = st; if (k === 'sel') fillBtns(p);
     if (k === 'place') $('mbImg').src = isPillar(it) ? PILLAR_IMG : ART.thumb(it.type);
     const sub = k === 'place' ? (isPillar(it) ? '' : '크기') : k === 'tape' && tapes.length ? '지우기' : '';
     $('mbSub').textContent = sub; $('mbSub').classList.toggle('hidden', !sub);
@@ -3759,10 +3809,6 @@ new ResizeObserver(() => { const h = $('mbar').offsetHeight; if (h) $('view').st
 $('mbEnd').onclick = () => { if (placing) endPlace(); else BAR_MODE[barKind]?.[4](); };
 $('mbSub').onclick = () => { if (placing) setSizing(!sizing); else { clearTapes(); fillBar(); } };
 $('mbX').onclick = () => select(null);
-$('mbRot').onclick = () => $('rotR').click();
-$('mbDup').onclick = () => $('dupBtn').click();
-$('mbDel').onclick = () => { const it = sel(); if (it) { del(); toast(`‘${it.name}’ 지웠어요 · 위의 ↶로 되돌려요`); } };
-$('mbMore').onclick = () => { setSideTab(isPillar(sel()) ? 'parts' : 'items'); $('sideBody').scrollTop = 0; setSheet('half'); };
 
 // ───────── 오른쪽 클릭 메뉴 ─────────
 const ctxEl = document.createElement('div'); ctxEl.id = 'ctx'; ctxEl.className = 'hidden'; $('view').appendChild(ctxEl);
@@ -4448,7 +4494,8 @@ function setSideTab(t) {
   $('sideBody').scrollTop = 0;
 }
 // 3D에서 문·칸막이 벽을 고르면 그 탭으로, 고른 카드(탭 맨 위)가 보이게. 가구는 칸을 올리지 않고 막대만 (자세히를 누르면 올라옴)
-function pickedTab(t) { setSideTab(t); if (phoneMQ.matches) { $('sideBody').scrollTop = 0; if (sheet === 'min' && view !== 'walk' && t !== 'items') setSheet('half'); } }
+// 집에서 무엇을 고르면 탭만 맞춰 둠: 휴대폰은 칸을 올리지 않고 아래 막대에 단추를 띄움 (방 목록에서 고른 방만 칸을 엶)
+function pickedTab(t) { setSideTab(t); if (phoneMQ.matches) { $('sideBody').scrollTop = 0; if (sheet === 'min' && view !== 'walk' && t === 'room') setSheet('half'); } }
 function showFieldTab(f) {
   const fd = f.closest('.fold'); if (fd) setFold(fd, true);
   const c = f.closest('[data-tab]'); if (!c) return;
@@ -4488,7 +4535,7 @@ addEventListener('pointerup', () => {
 });
 addEventListener('pointercancel', () => { if (sheetDrag) { sheetDrag = null; sheetDragged = false; side.classList.remove('dragging'); applySheet(); } });
 $('sheetGrip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(SHEET_STEPS[(SHEET_STEPS.indexOf(sheet) + 1) % 3]); } });
-phoneMQ.addEventListener('change', () => { applySheet(); fillBar(); if (!phoneMQ.matches && sideTab === 'plan') setSideTab('items'); });
+phoneMQ.addEventListener('change', () => { applySheet(); fillBar(); if (selPart != null) updateDims(); if (!phoneMQ.matches && sideTab === 'plan') setSideTab('items'); });
 addEventListener('resize', applySheet);
 side.dataset.tab = '';
 setSideTab(sideTab); applySheet();
@@ -4537,7 +4584,7 @@ window.ledgerBack = () => {
   if (underMode) { setUnderMode(null); return true; }
   if (roomOn) { setRoomMode(false); return true; }
   if (view === 'walk') { if (selId != null) select(null); else setView('3d'); return true; }
-  if (selId != null || selOpen != null || selPart != null) { select(null); return true; }
+  if (selId != null || selOpen != null || selPart != null || selOut != null || selWall) { select(null); return true; }
   return false;
 };
 AV = initAvatars({ scene, SX: v => SX(v), SZ: v => SZ(v), view: () => view, spawn: spawnPoint, resolve: walkResolve, req, toast, el: $,
