@@ -4498,7 +4498,7 @@ function updTabCounts() {
   for (const k in n) $(k).textContent = n[k] || '';
 }
 // PC: 도면 줄의 ⋯ = 새 도면·이름 바꾸기·지우기·처음 예시로
-$('planMore').onclick = () => { const on = $('planBar').classList.toggle('more'); $('planMore').setAttribute('aria-expanded', on); };
+$('planMore').onclick = () => { const on = $('planBar').classList.toggle('more'); $('planMore').setAttribute('aria-expanded', on); if (!on) planForm(null); };   // 닫으면 열어 둔 이름 칸도
 // PC: 넣기 칸(가구 넣기·평면도 그림)은 제목만, 눌러서 펼침 (펼침 상태는 기억)
 function setFold(c, on) { c.classList.toggle('open', on); storeSet('interior_fold_' + c.id, on ? '1' : ''); }
 document.querySelectorAll('.card.fold').forEach(c => {

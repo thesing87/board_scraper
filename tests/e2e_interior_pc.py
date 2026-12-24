@@ -156,6 +156,13 @@ try:
     click('#planCopy'); assert js("return document.getElementById('planForm').classList.contains('hidden')")
     click('#planNew'); assert js("return [document.getElementById('planName').value, document.getElementById('planOk').textContent]") == ['', '새 도면 만들기']
     click('#planCancel')
+    # ⋯를 닫으면 열어 둔 이름 칸도 닫히고, 다시 열어도 닫힌 채
+    form = lambda: js("return document.getElementById('planForm').getBoundingClientRect().height>0")
+    click('#planRen'); assert form()
+    click('#planMore'); assert not form() and js("return document.getElementById('planMore').getAttribute('aria-expanded')") == 'false'
+    click('#planMore'); assert not form()
+    click('#planRen'); assert form() and js("return document.getElementById('planName').value") == '우리 집 2안'   # 닫힌 뒤 한 번 눌러 바로 열림
+    click('#planMore')
     errs = [x for x in d.get_log('browser') if x['level'] == 'SEVERE' and 'favicon.ico' not in x['message']]
     assert not errs, errs
 finally:
