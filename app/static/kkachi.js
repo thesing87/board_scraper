@@ -302,7 +302,7 @@ function shelf() {
     return `<section class="shelf">${title}<ol style="--n:${few.length}">${few.map(jar).join('')}</ol>${last && !window.GUEST ? `<p>지난주 1등은 ${esc(last.name)}, ${num(last.score)}점</p>` : ''}</section>`;
 }
 let front = '';              // 지금 그려 둔 처음 화면
-let notice = '';             // 처음 화면에 한 번 보여 줄 말
+let notice = '';             // 처음 화면에 보여 줄 말. 서버 답이 늦게 와서 처음 화면을 다시 그려도 남아 있고, 담기 시작하면 비움
 function home() {
     run = null;
     if (!demo || !fs.length) { demo = true; showcase(); }
@@ -317,7 +317,6 @@ function home() {
     const came = page !== 'home';
     front = html;
     show('home', html);
-    notice = '';
     if (came) glide(); else settle();
 }
 
@@ -341,6 +340,7 @@ function awake(on) {
 function enter() {
     audio();
     demo = false;
+    notice = '';
     show('play', '');
     glide();
     fresh();

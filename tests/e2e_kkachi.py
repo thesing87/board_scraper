@@ -216,13 +216,17 @@ def play():
     merge(); score(120); time.sleep(.7); tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'"); stored()
     run = saved()
     kkachi.save(me, run['id'], run['seq'] + 20, {**run['data'], 'score': 980})
-    js('seenAt = performance.now()')      # 처음 화면을 15초 넘게 열어 두었으면 누르는 순간 새 병을 먼저 읽기도 해서, 막 읽은 것으로 맞춤
-    tap('[data-do=resume]'); wait("page === 'home' && !!document.querySelector('.word')")
+    # 처음 화면을 15초 넘게 열어 두었으면 누르는 순간 상태도 새로 읽음. 그 답이 저장의 답보다 늦게 와도 알림이 남아 있어야 함
+    js("seenAt = -1e6; window.late = 0; const real = window.fetch; window.fetch = async (u, o) => { const r = await real(u, o); if (!o || o.method !== 'POST') { while (!document.querySelector('.word')) await new Promise(f => setTimeout(f, 20)); await new Promise(f => setTimeout(f, 200)); window.fetch = real; setTimeout(() => window.late++, 100); } return r; }")
+    tap('[data-do=resume]'); wait("page === 'home' && !!document.querySelector('.word')"); wait('late === 1')
     assert text('.word') == '다른 기기에서 더 담은 병이 있어요' and '980점' in text('#panel .main'), text('#panel')
     tap('[data-do=resume]'); wait("page === 'play'"); assert js('return G.score') == 980
     kkachi.finish(me, run['id'], ended(990))
     js('keep(true)'); wait("page === 'home' && !!document.querySelector('.word')")
     assert text('.word') == '이 병은 다른 기기에서 다 담았어요' and text('#panel .main') == '시작하기' and js("return store.get('run')") is None
+    # 새로 담기 시작한 뒤에는 지난 알림이 안 나옴
+    tap('[data-do=begin]'); wait("page === 'play' && !want"); tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'")
+    assert text('.word') is None, text('#panel')
     step('다른 기기')
 
     # ---- 연결이 끊김: 담던 병과 결과를 이 기기에 두었다가, 다시 닿으면 한 번만 올림
