@@ -30,6 +30,7 @@ READY = {'seogo': "typeof page !== 'undefined' && page === 'home' && ready", 'kk
          'minicar': "document.getElementById('app').classList.contains('ready') && minicar.S.mode === 'title'"}
 START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go', 'minicar': '#go'}
 OPEN = "!!document.querySelector('.share-sheet[open]')"
+SHOWN = OPEN + " && !document.querySelector('.share-sheet').getAnimations({subtree: true}).length"      # 다 올라와 멈춤. 올라오는 0.2초 동안 자리를 재서 누르면 단추를 빗나감
 SEEN = "[...document.querySelectorAll('button.game-share')].filter(b => b.offsetHeight).length"
 # 보낸 것과 복사한 것을 적어 둠
 SPY = """window.SENT = []; window.COPIED = [];
@@ -87,14 +88,14 @@ try:
     boxes = js("return [...document.querySelectorAll('.game-slot')].map(s => { const a = s.querySelector('a').getBoundingClientRect(), b = s.querySelector('button').getBoundingClientRect(); return [a.right - b.right, b.top - a.top, b.width, a.height] })")
     assert all(8 <= x[0] <= 20 and 8 <= x[1] <= 20 and x[2] >= 40 and x[3] >= 200 for x in boxes), boxes
     click('#game-kkachi + button')
-    wait(OPEN)
+    wait(SHOWN)
     assert js("return location.pathname") == '/games/' and js("return document.querySelector('.share-sheet').innerText").split('\n')[0] == '까치네 과일청' and note() == '받은 사람은 로그인 없이 바로 할 수 있어요'
     click('[data-share=copy]')
     wait('COPIED.length === 1')
     wait('!' + OPEN)
     assert js('return COPIED') == [url['kkachi']] and '복사했어요' in js("return document.querySelector('.nav-toast').textContent")
     click('#game-seogo + button')
-    wait(OPEN)
+    wait(SHOWN)
     click('[data-share=share]')
     wait('SENT.length === 1')
     assert js('return SENT[0]') == {'title': '서고의 밤', 'text': '서고의 밤 같이 해요!', 'url': url['seogo']}
@@ -102,7 +103,7 @@ try:
     # 닫기: 엑스, 창 밖, Esc. 닫으면 보낸 것이 없음
     for close in ('x', 'out', 'esc'):
         click('#game-sudoku + button')
-        wait(OPEN)
+        wait(SHOWN)
         if close == 'x':
             click('.share-x')
         elif close == 'out':
@@ -132,7 +133,7 @@ try:
         wait(READY[g])
         assert js('return ' + SEEN) == 0, g
         js("[...document.querySelectorAll('.site-top button')].find(b => /공유/.test(b.innerText + b.title + b.getAttribute('aria-label'))).click()")
-        wait(OPEN)
+        wait(SHOWN)
         js("window.KEYS = 0; addEventListener('keydown', () => KEYS++)")
         js("document.querySelector('[data-share=copy]').focus()")
         ActionChains(d).send_keys('a').send_keys(Keys.ENTER).perform()
@@ -146,14 +147,14 @@ try:
     d.get(BASE + '/games/')
     wait("document.querySelectorAll('.game-slot').length === 6")
     click('#game-kkachi + button')
-    wait(OPEN)
+    wait(SHOWN)
     click('[data-share=share]')
     wait('COPIED.length === 1')
     assert '공유 창이 없어' in js('return document.body.innerText')
     # clipboard가 없으면 (http로 열었을 때) 예전 방법으로. 창 안에서 골라야 복사됨
     js("Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true}); document.execCommand = c => { const a = document.activeElement; COPIED.push([c, a.value, !!a.closest('.share-sheet')]); return true; }")
     click('#game-kkachi + button')
-    wait(OPEN)
+    wait(SHOWN)
     click('[data-share=copy]')
     wait('COPIED.length === 2')
     assert js('return COPIED[1]') == ['copy', url['kkachi'], True], js('return COPIED[1]')
@@ -171,11 +172,10 @@ try:
             r = js("const b = document.querySelector('button.game-share'), r = b.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, r.right, b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), document.documentElement.scrollWidth]")
             assert r[1] >= 40 and r[1] < 130 and r[2] >= 32 and r[3] >= 32 and r[4] <= w and r[5] and r[6] <= w, (g, w, r)
             tap('button.game-share')
-            wait(OPEN)
+            wait(SHOWN)
             assert js('return ledgerBack()') is True and not js('return ' + OPEN), g
             tap('button.game-share')
-            wait(OPEN)
-            time.sleep(.25)
+            wait(SHOWN)
             tap('[data-share=share]')
             wait('SENT.length === 1')
             title = guests.GAMES[g][0]
