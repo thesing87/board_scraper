@@ -165,6 +165,28 @@ assert (m['x'], m['z'], m['a']) == (200, 100, 'run')
 for bad in ({'x': 'a', 'z': 1}, {'x': 1, 'z': 1, 'a': 'dance'}, {'x': 1e9, 'z': 1}, {'x': True, 'z': 1}):
     assert call(API, {'action': 'move', 'id': pid, **bad}, admin)[0] == 400, bad
 
+# 앉기·눕기: 앉은 높이 y도 함께 (서 있으면 안 붙음), 누가 앉은 자리에는 못 앉고 옆자리는 됨. 일어나면 비고, 그새 뺏긴 자리로는 다시 못 들어옴
+time.sleep(0.1)
+aid, yid = (ledger.user_for_token(c.split('=', 1)[1])['id'] for c in (admin, yeye))
+sit = lambda who, x, z=100, **k: call(API, {'action': 'move', 'id': pid, 'x': x, 'z': z, 'yaw': 0, 'a': 'sit', 'y': 42, **k}, who)
+assert sit(admin, 200) == (200, {'ok': True}) or 'taken' not in sit(admin, 200)[1]
+m = a.get('move')
+assert (m['a'], m['y'], m['x']) == ('sit', 42, 200), m
+assert sit(yeye, 212, 108)[1]['taken'] is True and interior_live.HUB.pos[(pid, yid)]['a'] == 'walk'
+assert 'taken' not in sit(yeye, 260)[1] and interior_live.HUB.pos[(pid, yid)] == {'x': 260, 'z': 100, 'yaw': 0, 'a': 'sit', 'y': 42}
+time.sleep(0.1)
+assert 'taken' not in sit(yeye, 215)[1] and interior_live.HUB.pos[(pid, yid)]['x'] == 215   # 앉은 채 소파가 옮겨져 따라가는 것은 잠깐 겹쳐도 됨
+assert 'taken' not in call(API, {'action': 'move', 'id': pid, 'x': 210, 'z': 100, 'yaw': 0, 'a': 'idle'}, yeye)[1]   # 서 있는 것은 상관없음
+for bad in ({'y': -1}, {'y': 9999}, {'y': 'a'}, {'a': 'sleep'}):
+    assert sit(admin, 200, **bad)[0] == 400, bad
+with interior_live.HUB.lock:   # 앉은 채 나갔던 사람이 돌아올 때 쓰는 확인
+    assert interior_live.HUB._seat_taken(pid, 777, {'x': 201, 'z': 100, 'yaw': 0, 'a': 'loll', 'y': 42}) and not interior_live.HUB._seat_taken(pid, aid, {'x': 201, 'z': 100, 'yaw': 0, 'a': 'loll', 'y': 42})
+time.sleep(0.1)
+assert call(API, {'action': 'move', 'id': pid, 'x': 200, 'z': 100, 'yaw': -0.5, 'a': 'run'}, admin)[0] == 200 and 'y' not in interior_live.HUB.pos[(pid, aid)]
+assert 'taken' not in sit(yeye, 212, 108)[1] and interior_live.HUB.pos[(pid, yid)]['x'] == 212   # 비었으니 앉음
+# 화면의 자세 이름과 서버의 이름이 같은지
+assert set(re.findall(r'^  (\w+): \{ hip:', open(os.path.join(common.APP_DIR, 'static', 'interior-pose.js'), encoding='utf-8').read(), re.M)) == set(interior_live.POSED)
+
 # 꾸밈을 바꾸면 들어와 있는 사람에게 알림
 time.sleep(0.1)
 assert call(API, {'action': 'avatar', 'look': {'char': 'grandpa', 'hair': ''}}, admin)[0] == 200

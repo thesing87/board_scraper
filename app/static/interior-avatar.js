@@ -3,11 +3,13 @@
 // - 같은 도면을 보는 사람: /api/ledger/interior/live (SSE)로 들어옴·움직임·꾸밈·채팅·나감을 받음. 내 움직임은 0.15초마다 바뀐 것만 보냄
 // - 걸어 보기 문: door(누가 문을 열고 닫음) 소식은 ctx.onDoor로, hello의 doors(지금 열린 문)는 ctx.onHello에서 받음
 // - 함께 고치기: 같은 SSE로 edit(다른 사람이 고친 조각)·reload(도면 전체 저장)·hold(누가 어느 가구를 잡고 있는지)를 받아 ctx.onEdit·onReload·onHold로 넘김
+// - 앉기·눕기: 자세(interior-pose.js)는 동작 이름 a로, 앉은 높이는 y(cm)로 함께 보냄. 어디에 앉을지는 interior.js가 정해 seat()로 알려 줌
 // - 위치는 도면 좌표(cm), 방향 yaw는 걸어 보기 카메라와 같은 값 (몸이 -z를 보는 캐릭터라 돌리면 그대로 보는 쪽). 채팅 글은 textContent로만 넣음
 import * as THREE from '/vendor/three/three.module.min.js';
 import { GLTFLoader } from '/vendor/three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from '/vendor/three/addons/utils/SkeletonUtils.js';
 import { CSS2DObject } from '/vendor/three/addons/renderers/CSS2DRenderer.js';
+import { POSES, isPosed, poseClip } from '/interior-pose.js';
 
 const V = 8;   // 아바타 파일을 바꾸면 올림 (브라우저가 오래 보관함)
 // 이름 → [부르는 말, 키(m), 원래 머리카락의 밝기(머리색을 바꿀 때 결을 살리는 기준)]
@@ -29,7 +31,7 @@ export const CHARS = Object.keys(WHO);
 const HAIRS = ['', '#262626', '#5a3825', '#8b5a2b', '#c9a27a', '#efd08a', '#a3a3a3', '#f2f2f2', '#e07aa0', '#5b7fd6', '#c0392b'];
 const CLIP = { idle: 'Idle_A', walk: 'Walk_A', run: 'Runing_A', look: 'LookingAround', stretch: 'Idle_B', jump: 'Jump_B_Full', pose: 'FightM_Pose', fall: 'Death_A' };
 const ONCE = new Set(['look', 'stretch', 'jump', 'fall']);   // 한 번 하고 멈춤 (나머지는 되풀이)
-export const EMOTES = [['look', '두리번'], ['stretch', '기지개'], ['jump', '점프'], ['pose', '포즈'], ['fall', '쓰러지기']];
+export const EMOTES = [['look', '두리번'], ['stretch', '기지개'], ['jump', '점프'], ['pose', '포즈'], ['fall', '쓰러지기'], ['floor', '바닥에 앉기']];
 export const HEIGHT = 1.7;   // m, 눈높이·카메라의 기준 키 (캐릭터마다 실제 키는 WHO에, 문 높이 2.1m)
 const STEP = { walk: 1.6, run: 3.17 };   // 동작 그대로일 때 엉덩이 높이 1m마다 1초에 나가는 거리(m). 실제로 움직인 만큼 재생 빠르기를 맞춰 발이 미끄러지지 않게 함
 const RUN_V = 2;   // 걷기·뛰기 파일(<이름>_run.glb)을 바꾸면 올림
@@ -88,8 +90,8 @@ function makeAvatar(name, mine) {
   const nm = document.createElement('span'); nm.className = 'av-name'; nm.textContent = name;
   tagEl.append(bubble, nm);
   const tag = new CSS2DObject(tagEl); tag.position.y = HEIGHT + 0.22; root.add(tag);
-  return { root, tag, tagEl, bubble, nm, name, mine, wrap: null, skin: null, mixer: null, acts: {}, cur: null, a: 'idle', look: null, loading: 0, hip: 0.88, v: 0, px: null, pz: 0,
-    x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, placed: false, bubbleT: 0 };
+  return { root, tag, tagEl, bubble, nm, name, mine, wrap: null, skin: null, mixer: null, acts: {}, cur: null, a: 'idle', look: null, loading: 0, hip: 0.88, tall: HEIGHT, src: null, v: 0, px: null, pz: 0,
+    x: 0, y: 0, z: 0, yaw: 0, tx: 0, ty: 0, tz: 0, tyaw: 0, off: { x: 0, y: 0, z: 0, yaw: 0 }, placed: false, bubbleT: 0 };   // off: 앉고 일어날 때 전 자리에서 미끄러지듯 옮겨 가는 남은 만큼 (나만)
 }
 async function setLook(av, look) {
   const name = WHO[look.char] ? look.char : CHARS[0], key = name + '|' + look.hair; if (av.look === key) return;
@@ -101,18 +103,27 @@ async function setLook(av, look) {
   model.traverse(o => { if (o.isMesh) { o.material = skin; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });   // 걷는 동안 몸이 처음 자리 밖으로 나가도 그림
   const wrap = new THREE.Group(); wrap.add(model); wrap.scale.setScalar(tall);   // 파일은 키가 1
   if (av.wrap) { av.root.remove(av.wrap); av.mixer.stopAllAction(); av.skin.dispose(); }
-  av.wrap = wrap; av.skin = skin; av.root.add(wrap); av.tag.position.y = tall + 0.2; av.hip = src.getObjectByName('Hips').position.y * tall;
+  av.wrap = wrap; av.skin = skin; av.root.add(wrap); av.tall = tall; av.src = src; av.tag.position.y = tagY(av); av.hip = src.getObjectByName('Hips').position.y * tall;
   av.mixer = new THREE.AnimationMixer(model); av.acts = {};
   for (const c of clipsFor(src, moves, gait)) av.acts[c.name] = av.mixer.clipAction(c);
   av.cur = null; play(av, av.a, true); av.mixer.update(0.3);
 }
+const tagY = av => (isPosed(av.a) ? POSES[av.a].tag * av.tall + 0.2 : av.tall + 0.2);   // 이름표 높이 (몸의 바닥에서)
+// 앉기·눕기 동작: 앉은 높이마다 다리 모양이 달라 그때 만듦 (캐릭터마다 기억해 다시 씀)
+function poseAct(av, a) {
+  if (!av.src) return null;
+  const y = Math.round(av.ty / 2) * 2, key = a + '@' + y; if (av.acts[key]) return av.acts[key];
+  const made = av.src.userData.poses ||= new Map(); if (made.size > 40) made.clear();
+  if (!made.has(key)) made.set(key, poseClip(av.src, a, y, av.tall));
+  return av.acts[key] = av.mixer.clipAction(made.get(key));
+}
 function play(av, a, now) {
-  const step = STEP[av.a] && STEP[a]; av.a = a;
-  const act = av.acts[CLIP[a] || CLIP.idle]; if (!act || av.cur === act) return;
+  const step = STEP[av.a] && STEP[a], slow = isPosed(a) || isPosed(av.a) ? 0.4 : 0.2; av.a = a;
+  const act = isPosed(a) ? poseAct(av, a) : av.acts[CLIP[a] || CLIP.idle]; if (!act || av.cur === act) return;
   act.reset(); if (step && av.cur) act.time = av.cur.time / av.cur.getClip().duration * act.getClip().duration;   // 걷기 ↔ 뛰기: 발 박자를 이어 감 (둘 다 0초에 왼발이 닿음)
   act.setLoop(ONCE.has(a) ? THREE.LoopOnce : THREE.LoopRepeat); act.clampWhenFinished = true;
-  act.fadeIn(now ? 0 : 0.2).play();
-  if (av.cur) av.cur.fadeOut(now ? 0 : 0.2);
+  act.fadeIn(now ? 0 : slow).play();
+  if (av.cur) av.cur.fadeOut(now ? 0 : slow);
   av.cur = act;
 }
 function say(av, text) {
@@ -175,10 +186,10 @@ export function initAvatars(ctx) {
     return av;
   }
   function moveTo(av, p, jump) {
-    av.tx = p.x; av.tz = p.z; av.tyaw = p.yaw;
-    if (jump) { av.x = p.x; av.z = p.z; av.yaw = p.yaw; }
+    av.tx = p.x; av.ty = p.y || 0; av.tz = p.z; av.tyaw = p.yaw;
+    if (jump) { av.x = p.x; av.y = av.ty; av.z = p.z; av.yaw = p.yaw; }
     av.placed = true; av.root.visible = true;
-    if (p.a && p.a !== av.a) play(av, p.a);
+    if (p.a && (p.a !== av.a || isPosed(p.a))) play(av, p.a);
   }
   function drop(id) {
     const av = people.get(id); if (!av) return;
@@ -282,6 +293,8 @@ export function initAvatars(ctx) {
   $('emotes').onclick = e => { const b = e.target.closest('button'); if (b) emote(b.dataset.a); };
   function emote(a) {
     if (!me || !me.placed) return;
+    if (a === 'floor') { ctx.sitFloor(); return; }   // 서 있는 자리에 앉음 (움직이거나 '일어나기'를 누를 때까지)
+    ctx.standUp();
     play(me, a); clearTimeout(emoteT);
     const clip = me.acts[CLIP[a]]; const ms = ONCE.has(a) ? (clip ? clip.getClip().duration * 1000 + 600 : 1500) : 4000;
     emoteT = setTimeout(() => { if (me && me.a === a) play(me, 'idle'); }, ms);
@@ -329,11 +342,12 @@ export function initAvatars(ctx) {
   }
 
   // ── 내 움직임 보내기
-  function state() { return me && me.placed ? { x: Math.round(me.x * 10) / 10, z: Math.round(me.z * 10) / 10, yaw: Math.round(me.yaw * 100) / 100, a: me.a } : null; }
+  function state() { return me && me.placed ? { x: Math.round(me.x * 10) / 10, z: Math.round(me.z * 10) / 10, yaw: Math.round(me.yaw * 100) / 100, a: me.a, ...(me.y ? { y: Math.round(me.y) } : {}) } : null; }
   async function sendNow() {
     const s = state(); if (!s || !esPlan || !meId) return;
     const k = JSON.stringify(s); if (k === sent) return;
-    sent = k; await ctx.req(API, { action: 'move', id: esPlan, ...s });
+    sent = k; const r = await ctx.req(API, { action: 'move', id: esPlan, ...s });
+    if (r.data && r.data.taken && isPosed(me && me.a)) ctx.onTaken();   // 거의 같은 때에 다른 사람이 먼저 앉음
   }
   // 내가 잡고 있는 가구 (고름 · 끄는 중이면 자리도): 바뀐 것만 보냄
   async function sendHold() {
@@ -344,7 +358,7 @@ export function initAvatars(ctx) {
   setInterval(() => { sendNow(); sendHold(); }, 150);
 
   // ── 매 화면 (interior.js의 loop)
-  const camRay = new THREE.Raycaster(), tv = new THREE.Vector3(), cv = new THREE.Vector3();
+  const camRay = new THREE.Raycaster(), tv = new THREE.Vector3(), cv = new THREE.Vector3(); let camUp = HEIGHT * 0.83;
   function frame(dt) {
     const walking = ctx.view() === 'walk';
     if (faded.size && (!walking || !third)) clearFade();
@@ -352,9 +366,11 @@ export function initAvatars(ctx) {
       if (!av.placed) continue;
       if (!av.mine) {
         const k = 1 - Math.exp(-dt * 9);
-        av.x += (av.tx - av.x) * k; av.z += (av.tz - av.z) * k; av.yaw += angDiff(av.yaw, av.tyaw) * k;
+        av.x += (av.tx - av.x) * k; av.y += (av.ty - av.y) * k; av.z += (av.tz - av.z) * k; av.yaw += angDiff(av.yaw, av.tyaw) * k;
       }
-      av.root.position.set(ctx.SX(av.x), 0, ctx.SZ(av.z)); av.root.rotation.y = av.yaw;
+      const o = av.off, ko = Math.exp(-dt * 7); for (const i in o) o[i] = Math.abs(o[i]) < 0.001 ? 0 : o[i] * ko;
+      av.root.position.set(ctx.SX(av.x + o.x), (av.y + o.y) / 100, ctx.SZ(av.z + o.z)); av.root.rotation.y = av.yaw + o.yaw;
+      av.tag.position.y += (tagY(av) - av.tag.position.y) * Math.min(1, dt * 7);
       av.root.visible = !(av.mine && walking && (!third || camClose));   // 1인칭이거나 카메라가 몸에 붙으면 내 몸은 숨김
       av.tag.visible = av.root.visible;
       if (av.mixer) {
@@ -371,10 +387,11 @@ export function initAvatars(ctx) {
   function walkUpdate(walk, moved, run, cam, walls, ceilH) {
     if (!me) return false;
     me.x = walk.x; me.z = walk.z; me.yaw = walk.yaw; me.placed = true;   // 이 캐릭터들은 -z를 봄 = 카메라와 같은 쪽
-    const busy = me.a !== 'idle' && me.a !== 'walk' && me.a !== 'run';
-    if (moved) { if (busy) clearTimeout(emoteT); play(me, run ? 'run' : 'walk'); } else if (!busy) play(me, 'idle');
+    const busy = me.a !== 'idle' && me.a !== 'walk' && me.a !== 'run', sat = isPosed(me.a) ? POSES[me.a] : null;
+    if (sat) { /* 앉아 있음: seat()가 정한 그대로 */ } else if (moved) { if (busy) clearTimeout(emoteT); play(me, run ? 'run' : 'walk'); } else if (!busy) play(me, 'idle');
     if (!third) { if (faded.size) clearFade(); return false; }
-    tv.set(ctx.SX(walk.x), Math.min(HEIGHT * 0.83, ceilH - 0.35), ctx.SZ(walk.z));   // 가슴~어깨 높이를 봄
+    camUp += ((sat ? me.y / 100 + sat.look * me.tall : HEIGHT * 0.83) - camUp) * Math.min(1, (walk.dt || 0.016) * 7);   // 앉으면 천천히 낮게
+    tv.set(ctx.SX(walk.x + me.off.x), Math.min(camUp, ceilH - 0.35), ctx.SZ(walk.z + me.off.z));   // 가슴~어깨 높이를 봄
     // 세로로 긴 화면(휴대폰)은 좌우가 좁아 더 뒤에서
     const dist = 2.3 * (walk.zoom || 1) / Math.sqrt(Math.min(1, Math.max(0.4, cam.aspect))), cy = walk.yaw + (walk.oy || 0), pt = walk.pitch + (walk.op || 0), cp = Math.cos(pt);   // oy·op: 왼쪽 끌기로 카메라만 돌린 만큼
     cv.set(Math.sin(cy) * cp, -Math.sin(pt), Math.cos(cy) * cp).normalize();   // 카메라가 놓일 쪽 (보는 쪽의 반대)
@@ -432,7 +449,19 @@ export function initAvatars(ctx) {
     setMyLook: look => { if (!myLook && look) { myLook = look; markLook(); } },
     frame, walkUpdate,
     isThird: () => third,
-    myPos: () => (me && me.placed ? { x: me.x, z: me.z, yaw: me.yaw } : null),
+    myPos: () => (me && me.placed ? { x: me.x, y: me.y, z: me.z, yaw: me.yaw, a: me.a } : null),
+    myTall: () => (me ? me.tall : HEIGHT),
+    // 앉기·눕기 (s: {a, x, y, z, yaw}) · 일어나기 (null이면 to 자리에 섬). glide: 지금 보이는 자리에서 스르르 옮겨 감
+    seat: (s, to, glide = true) => {
+      if (!me) return;
+      const p = s || { ...to, y: 0, a: 'idle' }, o = me.off;
+      if (glide) Object.assign(o, { x: me.x + o.x - p.x, y: me.y + o.y - p.y, z: me.z + o.z - p.z, yaw: angDiff(p.yaw, me.yaw + o.yaw) });
+      Object.assign(me, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, tx: p.x, ty: p.y, tz: p.z, tyaw: p.yaw, placed: true }); clearTimeout(emoteT); play(me, p.a);
+    },
+    // 앉아 있는 사람들 (others: 나 빼고): [{a, x, y, z, yaw}]
+    sitting: others => [...people.values()].filter(av => av.placed && isPosed(av.a) && !(others && av.mine)).map(av => ({ a: av.a, x: av.mine ? av.x : av.tx, y: av.mine ? av.y : av.ty, z: av.mine ? av.z : av.tz, yaw: av.mine ? av.yaw : av.tyaw })),
+    // 1인칭 눈 자리 (앉거나 누웠을 때): [x cm, y m, z cm]
+    eye: () => { const p = me && POSES[me.a]; if (!p) return null; const [b, up] = p.eye, t = me.tall; return [me.x + me.off.x + Math.sin(me.yaw) * b * t * 100, (me.y + me.off.y) / 100 + up * t, me.z + me.off.z + Math.cos(me.yaw) * b * t * 100]; },
     moved: () => sendNow(),
     // 걸어 보기에서 문을 열고 닫음 → 같은 도면을 보는 사람에게 (도면엔 저장하지 않음)
     door: async (what, open) => { if (esPlan && meId) await ctx.req(API, { action: 'door', id: esPlan, what, open }); },

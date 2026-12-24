@@ -14,6 +14,7 @@ import { OutputPass } from '/vendor/three/addons/postprocessing/OutputPass.js';
 import * as ART from '/interior-art.js';   // 재질·가구 모델·바깥 나무 (그림은 로컬 AI)
 import { B, M, bx, cyl, rng, wood } from '/interior-furniture.js';
 import { initAvatars, HEIGHT as AV_HEIGHT } from '/interior-avatar.js';
+import { canSeat, isPosed, seatsOf } from '/interior-pose.js';   // 앉기·눕기 자리와 자세
 let AV = null;   // 아바타 · 함께 보기 · 채팅 (interior-avatar.js), 맨 아래에서 붙임
 
 // ───────── 가구 종류 (기본 치수 cm) ─────────
@@ -1623,6 +1624,11 @@ function walkZoom(r) {  // r < 1 이면 가까이
   if (AV && AV.isThird()) walk.zoom = clamp((walk.zoom || 1) * r, 0.45, 2.2);
   else { persp.fov = clamp(persp.fov * r, 25, 80); persp.updateProjectionMatrix(); }
 }
+// 둘러보기: 몸과 함께(yaw·pitch) 또는 카메라만(oy·op — 3인칭 궤도, 앉아 있을 때)
+function walkLook(dx, dy, only) {
+  if (only) { walk.oy -= dx; walk.op = clamp(walk.op - dy, -1.2 - walk.pitch, 1.2 - walk.pitch); }
+  else { walk.yaw -= dx; walk.pitch = clamp(walk.pitch - dy, -1.2, 1.2); }
+}
 function walkTouchDown(e) {
   if (wt.size >= 2) return;
   wt.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1632,9 +1638,9 @@ function walkTouchDown(e) {
 function walkTouchMove(e) {
   const p = wt.get(e.pointerId); if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-  if (wt.size === 1) { walk.yaw -= dx * 0.0045; walk.pitch = clamp(walk.pitch - dy * 0.0045, -1.2, 1.2); return; }
+  if (wt.size === 1) { walkLook(dx * 0.0045, dy * 0.0045, !!walk.seat); return; }
   const m = wtMid(), mx = m.x - wt2.x, my = m.y - wt2.y;
-  if (AV && AV.isThird()) { walk.oy -= mx * 0.006; walk.op = clamp(walk.op - my * 0.006, -1.2 - walk.pitch, 1.2 - walk.pitch); }
+  if (walk.seat || (AV && AV.isThird())) { walk.oy -= mx * 0.006; walk.op = clamp(walk.op - my * 0.006, -1.2 - walk.pitch, 1.2 - walk.pitch); }
   else { walk.yaw -= mx * 0.0045; walk.pitch = clamp(walk.pitch - my * 0.0045, -1.2, 1.2); }
   if (wt2.d > 20 && m.d > 20) walkZoom(wt2.d / m.d);
   wt2 = m;
@@ -1775,11 +1781,11 @@ function onPtrMove(e) {
   }
   if (e.pointerId !== drag.id) return;
   if (drag.mode === 'orbit') {   // 카메라만 아바타 둘레로 (걷기 시작하면 천천히 뒤로 돌아옴)
-    walk.oy -= (e.clientX - drag.x) * 0.0045; walk.op = clamp(walk.op - (e.clientY - drag.y) * 0.0045, -1.2 - walk.pitch, 1.2 - walk.pitch);
+    walkLook((e.clientX - drag.x) * 0.0045, (e.clientY - drag.y) * 0.0045, true);
     drag.x = e.clientX; drag.y = e.clientY; return;
   }
   if (drag.mode === 'look') {
-    walk.yaw -= (e.clientX - drag.x) * 0.0045; walk.pitch = clamp(walk.pitch - (e.clientY - drag.y) * 0.0045, -1.2, 1.2);
+    walkLook((e.clientX - drag.x) * 0.0045, (e.clientY - drag.y) * 0.0045, !!walk.seat);
     drag.x = e.clientX; drag.y = e.clientY; return;
   }
   const p = floorHit(); if (!p) return;
@@ -2060,8 +2066,8 @@ function loop() {
   if (view !== 'walk' && camKeys.size) camKeyStep(dt);
   edgePanStep(dt); liftStep(dt);
   ctl().update();
-  if (view === 'walk') walkStep(dt);
-  doorStep(dt);
+  seatTrack(); if (view === 'walk') walkStep(dt);
+  doorStep(dt); seatProps(dt);
   if (AV) AV.frame(dt);
   updateHolds();
   if (ceilM) ceilM.visible = view === 'walk';
@@ -2697,7 +2703,8 @@ addEventListener('keydown', e => {
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); del(); return; }
     }
     if (e.key === 'Escape') { setView('3d'); return; }
-    if (e.key.toLowerCase() === 'f' && !e.repeat) { toggleNearDoor(); return; }
+    if (e.key.toLowerCase() === 'f' && !e.repeat) { walkAct(); return; }
+    if (e.key.toLowerCase() === 'g' && !e.repeat) { if (!walk.seat) sitDown(seatNear.lie); return; }
     walk.keys.add(e.key.toLowerCase());
     if (/^Arrow| /.test(e.key)) e.preventDefault();
     return;
@@ -3561,7 +3568,7 @@ function enterWalk() {
   walk.saved = { pos: persp.position.clone(), tgt: ctl3.target.clone() };
   const mine = AV && AV.myPos();   // 내 아바타가 서 있는 자리에서 걷기 시작
   const [x, z, yaw] = mine ? [mine.x, mine.z, mine.yaw] : spawnPoint();
-  [walk.x, walk.z] = walkResolve(x, z); walk.yaw = yaw; walk.pitch = -0.12; walk.oy = 0; walk.op = 0; walk.zoom = 1; wt.clear(); wt2 = null; walk.keys.clear();
+  [walk.x, walk.z] = walk.seat ? [walk.seat.x, walk.seat.z] : walkResolve(x, z); walk.yaw = walk.seat ? walk.seat.yaw : yaw; walk.pitch = -0.12; walk.oy = 0; walk.op = 0; walk.zoom = 1; wt.clear(); wt2 = null; walk.keys.clear();
   persp.fov = 70; persp.updateProjectionMatrix(); walkStep(0);
 }
 function leaveWalk() {
@@ -3574,6 +3581,8 @@ function walkStep(dt) {
   const f = (on('w', 'arrowup') ? 1 : 0) - (on('s', 'arrowdown') ? 1 : 0);
   const r = (on('d') ? 1 : 0) - (on('a') ? 1 : 0);
   const tv = (on('arrowright', 'e') ? 1 : 0) - (on('arrowleft', 'q') ? 1 : 0);
+  const push = walk.joy ? Math.hypot(walk.joy.x, walk.joy.y) : 0; if (walk.seat && (f || r || push > 0.35)) standUp();   // 앉아 있다가 걸으려 하면 일어남
+  if (walk.seat) { seatView(tv * 1.9 * dt, dt); return; }
   walk.yaw -= tv * 1.9 * dt;
   let sp = (K.has('shift') ? 280 : 140) * dt, run = K.has('shift'), follow = true;
   const fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw), rx = Math.cos(walk.yaw), rz = -Math.sin(walk.yaw);
@@ -3592,12 +3601,18 @@ function walkStep(dt) {
   const m = Math.hypot(mx, mz);
   if (m > 0) [walk.x, walk.z] = walkResolve(walk.x + mx / m * sp, walk.z + mz / m * sp);
   if (m > 0 && follow && !(drag && drag.mode === 'orbit')) { const k = Math.exp(-dt * 2.5); walk.oy = Math.atan2(Math.sin(walk.oy), Math.cos(walk.oy)) * k; walk.op *= k; }
-  nearDoorStep();
+  nearDoorStep(); seatStep();
   // 아바타가 있으면 걸음 자리에 서고, 3인칭이면 카메라를 아바타 뒤에 (사이의 벽은 반쯤 비침)
   walk.dt = dt;
   if (AV && AV.walkUpdate(walk, m > 0, run, persp, walls, S.room.h / 100)) return;
   persp.position.set(SX(walk.x), Math.min(EYE_H, S.room.h / 100 - 0.15), SZ(walk.z));   // 1인칭: 아바타 눈높이
   persp.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
+}
+// 앉아 있는 동안: 몸은 그대로, 카메라만 돌아감
+function seatView(turn, dt) {
+  walk.oy -= turn; walk.dt = dt; seatBtns(null, null);
+  if (AV.walkUpdate(walk, false, false, persp, walls, S.room.h / 100)) return;
+  const [x, y, z] = AV.eye() || [walk.x, EYE_H, walk.z]; persp.position.set(SX(x), y, SZ(z)); persp.rotation.set(clamp(walk.pitch + walk.op, -1.4, 1.4), walk.yaw + walk.oy, 0, 'YXZ');
 }
 addEventListener('keyup', e => walk.keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => { walk.keys.clear(); joyReset(); });
@@ -3642,7 +3657,7 @@ function nearDoorStep() {
 function setDoor(key, open, mine) {
   if (open === openDoors.has(key)) return;
   if (open) openDoors.add(key); else openDoors.delete(key);
-  if (view === 'walk') { [walk.x, walk.z] = walkResolve(walk.x, walk.z); if (nearDoor) setNearDoor({ ...nearDoor }); }
+  if (view === 'walk') { if (!walk.seat) [walk.x, walk.z] = walkResolve(walk.x, walk.z); if (nearDoor) setNearDoor({ ...nearDoor }); }
   if (mine && AV) AV.door(key, open);
 }
 function toggleNearDoor() { if (view === 'walk' && nearDoor) setDoor(nearDoor.key, !openDoors.has(nearDoor.key), true); }
@@ -3689,6 +3704,161 @@ el.addEventListener('pointerup', e => {
   pickIt();
 });
 
+// ───────── 걸어 보기: 앉기·눕기 (자세·자리는 interior-pose.js) ─────────
+// 가구 가까이 가면 앉기(F)·눕기(G) 단추. walk.seat: 지금 앉은 자리. 앉은 채로 3D 보기로 나가도 그대로 앉아 있고, 그 가구를 옮기면 따라감
+const SEAT_REACH = 70;   // cm, 가구 가장자리에서 몸 가운데까지
+const sitBtn = $('sitBtn'), lieBtn = $('lieBtn');
+let seatNear = { sit: null, lie: null };
+const wallRects = () => [...solids(), ...closedDoorRects()];
+const clearWay = (ax, az, bx, bz, rs = wallRects()) => {   // 두 자리 사이에 벽·닫힌 문이 없는지
+  const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 6));
+  for (let i = 0; i <= n; i++) { const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n; if (rs.some(r => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1)) return false; }
+  return true;
+};
+const canStand = (x, z) => { const [a, b] = walkResolve(x, z); return Math.hypot(a - x, b - z) < 6; };
+function edgeDist(it, x, z) {   // 가구 네모에서 떨어진 거리 (안이면 0)
+  const a = it.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), dx = x - it.x, dz = z - it.z;
+  return Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - it.w / 2), Math.max(0, Math.abs(dx * s + dz * c) - it.d / 2));
+}
+// 앉는 높이(cm): 가구 겉면을 위에서 재어 봄 (모델을 아직 못 받았거나 이상하면 키의 비율로)
+const SEAT_AT = { sofa: 0.55, chair: 0.53, bed: 0.58, wc: 0.52 }, seatRay = new THREE.Raycaster(), DOWN = new THREE.Vector3(0, -1, 0);
+function seatTop(it, q) {
+  const g = meshes.get(it.id), guess = (it.y || 0) + it.h * (SEAT_AT[it.type] || 0.5), mid = a => a.sort((p, r) => p - r)[a.length >> 1];
+  const at = (x, z) => {
+    const hs = [];
+    for (const [dx, dz] of [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]]) {
+      seatRay.set(pv.set(SX(x + dx), 6, SZ(z + dz)), DOWN);
+      const h = seatRay.intersectObject(g, true).find(o => o.object.isMesh && o.object.material.isMeshStandardMaterial && !o.object.material.transparent); if (h) hs.push(h.point.y * 100);
+    }
+    return mid(hs);
+  };
+  let y;
+  if (g && it.type !== 'wc') {
+    g.updateMatrixWorld(true); y = at(q.x, q.z);
+    if (q.kind === 'lie') {   // 누우면 몸 길이대로(어깨·엉덩이·무릎) 재서, 두툼한 이불에는 조금 잠기게
+      const fx = -Math.sin(q.yaw), fz = -Math.cos(q.yaw), l = [y, at(q.x - fx * 32, q.z - fz * 32), at(q.x + fx * 34, q.z + fz * 34)].filter(v => v != null); y = (Math.min(...l) + mid(l)) / 2;
+    }
+  }
+  return Math.round(y > (it.y || 0) + it.h * 0.25 && Math.abs(y - guess) < it.h * 0.28 ? y : guess);
+}
+const seatSig = it => [it.x, it.z, it.rot, it.w, it.d, it.h, it.y || 0, meshes.get(it.id)?.uuid].join();
+function sitDown(q) {
+  if (!q || !AV || !AV.myPos()) return;
+  const it = q.item != null && live().find(i => i.id === q.item), cy = walk.yaw + walk.oy, third = AV.isThird();
+  walk.seat = { ...q, y: q.y ?? seatTop(it, q), from: view === 'walk' ? [walk.x, walk.z] : null, sig: it ? seatSig(it) : null };
+  if (view === 'walk') {
+    walk.keys.clear(); joyReset(); setNearDoor(null);
+    Object.assign(walk, { x: q.x, z: q.z, yaw: q.yaw, oy: third ? angTo(q.yaw, cy) : 0, op: third ? walk.op : 0 });   // 카메라는 보던 쪽 그대로 (1인칭은 몸이 보는 쪽)
+  }
+  AV.seat(walk.seat); seatBtns(null, null);
+}
+// 일어나 설 자리: 앉기 전에 서 있던 곳, 없으면(가구를 옮김·다시 들어옴) 가구 둘레의 빈 곳
+function seatExit(s) {
+  const it = s.item != null && live().find(i => i.id === s.item);
+  if (s.from && canStand(...s.from) && (!it || edgeDist(it, ...s.from) < 110)) return s.from;
+  const rs = wallRects(), fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
+  for (const [dx, dz] of [[fx, fz], [fz, -fx], [-fz, fx], [-fx, -fz]]) for (let k = it ? 20 : 0; k < 260; k += 8) {
+    const x = s.x + dx * k, z = s.z + dz * k; if (it && edgeDist(it, x, z) < RAD + 1) continue;
+    if (canStand(x, z) && clearWay(s.x, s.z, x, z, rs)) return [x, z];
+    break;
+  }
+  return walkResolve(s.x, s.z);
+}
+function standUp() {
+  const s = walk.seat; if (!s) return;
+  walk.seat = null; const [x, z] = seatExit(s);
+  if (view === 'walk') {
+    Object.assign(walk, { x, z });
+    if (!AV.isThird()) Object.assign(walk, { yaw: walk.yaw + walk.oy, pitch: clamp(walk.pitch + walk.op, -1.2, 1.2), oy: 0, op: 0 });
+  }
+  AV.seat(null, { x, z, yaw: view === 'walk' ? walk.yaw : s.yaw }); seatBtns(null, null);
+}
+// 서 있는 자리 바닥에 양반다리로 (채팅의 '바닥에 앉기')
+function sitFloor() {
+  if (walk.seat) { if (walk.seat.a === 'floor') return; standUp(); }
+  const m = AV.myPos(); if (m) sitDown({ key: 'floor', item: null, kind: 'sit', a: 'floor', x: m.x, z: m.z, yaw: m.yaw, y: 1 });
+}
+// 다시 들어왔을 때(새로 고침 등) 서버가 기억한 앉은 자리를 이어 감. 그 가구가 없으면 일어섬
+function seatAdopt() {
+  const m = AV && AV.myPos(); if (!m) return;
+  if (walk.seat) { AV.seat(walk.seat, null, false); return; }
+  if (!isPosed(m.a)) return;
+  if (m.a === 'floor') { walk.seat = { key: 'floor', item: null, kind: 'sit', a: 'floor', x: m.x, z: m.z, yaw: m.yaw, y: m.y, from: null }; return; }
+  for (const it of live()) if (canSeat(it)) for (const q of seatsOf(it, AV.myTall())) if (q.a === m.a && Math.hypot(q.x - m.x, q.z - m.z) < 25) { walk.seat = { ...q, y: m.y, from: null, sig: null }; return; }
+  const [x, z] = walkResolve(m.x, m.z); AV.seat(null, { x, z, yaw: m.yaw }, false);
+}
+// 앉은 가구를 누가 옮기거나 돌리면 따라가고, 지우거나 숨기면 일어섬 (어느 보기에서나)
+function seatTrack() {
+  const s = walk.seat; if (!s || s.item == null || !AV || !AV.myPos()) return;
+  const it = live().find(i => i.id === s.item), sig = it && seatSig(it); if (it && sig === s.sig) return;
+  const q = it && canSeat(it) && seatsOf(it, AV.myTall()).find(o => o.key === s.key); if (!q) { standUp(); return; }
+  const cy = walk.yaw + walk.oy; Object.assign(s, { ...q, y: q.y ?? seatTop(it, q), sig });
+  if (view === 'walk') Object.assign(walk, { x: s.x, z: s.z, yaw: s.yaw, oy: AV.isThird() ? angTo(s.yaw, cy) : walk.oy });
+  AV.seat(s, null, false);
+}
+function seatBtns(sit, lie) {
+  seatNear = { sit, lie }; const up = !!walk.seat;
+  const put = (b, icon, name, title, open) => {
+    const sig = name && icon + name; b.classList.toggle('hidden', !name); if (!name || b.dataset.sig === sig) return;
+    b.dataset.sig = sig; b.dataset.open = String(open); b.querySelector('b').textContent = icon; b.querySelector('span').textContent = name; b.title = title;
+  };
+  if (up) { put(sitBtn, '🧍', '일어나기', '일어나기 (F)', true); put(lieBtn, '', ''); }
+  else { put(sitBtn, sit?.icon, sit?.name, `${sit?.name} (F)`, false); put(lieBtn, lie?.icon, lie?.name, `${lie?.name} (G)`, false); }
+}
+// 걷는 동안: 가까운 가구의 빈자리 찾기 (앉기·눕기 하나씩, 가장 가까운 것)
+function seatStep() {
+  if (walk.seat || placing || !AV || !AV.myPos()) { seatBtns(null, null); return; }
+  const at = { x: walk.x, z: walk.z, yaw: walk.yaw }, best = { sit: null, lie: null }, bd = { sit: Infinity, lie: Infinity }; let taken = null, rs = null;
+  for (const it of live()) {
+    if (!canSeat(it) || edgeDist(it, at.x, at.z) > SEAT_REACH) continue;
+    taken ||= AV.sitting(true); rs ||= wallRects(); const on = taken.filter(t => t.a !== 'floor' && edgeDist(it, t.x, t.z) < 1);
+    for (const q of seatsOf(it, AV.myTall(), at)) {
+      const d = q.any ? 60 : Math.hypot(at.x - q.x, at.z - q.z); if (d >= bd[q.kind]) continue;
+      if (taken.some(t => Math.hypot(t.x - q.x, t.z - q.z) < 30) || (it.type === 'sofa' && (q.whole ? on.length : on.some(t => t.a === 'loll')))) continue;   // 누가 앉은 자리 · 소파에 누우면 소파를 다 씀
+      if (q.step && (Math.hypot(at.x - q.step[0], at.z - q.step[1]) > 95 || !canStand(...q.step))) continue;   // 걸터앉기: 내가 서 있는 쪽이고 발 놓을 자리가 있을 때
+      if (!clearWay(at.x, at.z, q.x, q.z, rs)) continue;
+      best[q.kind] = q; bd[q.kind] = d;
+    }
+  }
+  seatBtns(best.sit, best.lie); seatNear.d = bd.sit;
+}
+for (const [b, k] of [[sitBtn, 'sit'], [lieBtn, 'lie']]) {
+  b.addEventListener('pointerdown', e => e.stopPropagation());
+  b.onclick = e => { e.stopPropagation(); if (view !== 'walk') return; if (walk.seat) standUp(); else sitDown(seatNear[k]); };
+}
+// F: 앉아 있으면 일어나기, 아니면 문과 앉을 자리 가운데 가까운 것
+function walkAct() {
+  if (walk.seat) { standUp(); return; }
+  const dd = nearDoor ? Math.hypot(walk.x - nearDoor.x, walk.z - nearDoor.z) - nearDoor.w / 2 : Infinity;
+  if (seatNear.sit && seatNear.d < dd + 40) sitDown(seatNear.sit); else toggleNearDoor();
+}
+// 앉은 동안만 보이는 것: 욕조의 물과 거품, 화장대 앞 작은 의자 (다른 사람이 앉아도)
+const propG = new THREE.Group(); scene.add(propG);
+const props = new Map(); let propT = 0;
+function bath(it) {
+  const g = new THREE.Group(), w = it.w / 100, d = it.d / 100, h = it.h / 100, a = w / 2 - 0.115, b = d / 2 - 0.115, r = Math.min(0.1, b * 0.6), R = rng(it.id * 31 + 7);
+  const sh = new THREE.Shape(); sh.moveTo(-a + r, -b); sh.lineTo(a - r, -b); sh.quadraticCurveTo(a, -b, a, -b + r); sh.lineTo(a, b - r); sh.quadraticCurveTo(a, b, a - r, b); sh.lineTo(-a + r, b); sh.quadraticCurveTo(-a, b, -a, b - r); sh.lineTo(-a, -b + r); sh.quadraticCurveTo(-a, -b, -a + r, -b);
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshStandardMaterial({ color: '#bfe3ee', roughness: 0.06, transparent: true, opacity: 0.72 })); m.rotation.x = -Math.PI / 2; m.position.y = h * 0.74; g.add(m);
+  const n = 70, foam = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.35, transparent: true, opacity: 0.86 }), n), T = new THREE.Matrix4();
+  for (let i = 0; i < n; i++) { const s = 0.018 + R() * 0.035, e = R() * 6.283, k = 0.55 + R() * 0.38; foam.setMatrixAt(i, T.makeScale(s, s * 0.7, s).setPosition(Math.cos(e) * (a - 0.04) * k, h * 0.74 + 0.004, Math.sin(e) * (b - 0.04) * k)); }
+  g.add(foam); g.position.set(...toScene(it)); g.rotation.y = it.rot * Math.PI / 180; return g;
+}
+function stool(t) {
+  const g = new THREE.Group(), leg = wood('#a9764a', 0.55), c = cyl(g, 0.175, 0.165, 0.06, ART.skin('cloth', '#e9dfd0', 0.95), 0, 0.39, 0, 28); c.geometry.computeVertexNormals();
+  for (let i = 0; i < 4; i++) { const e = Math.PI / 4 + i * Math.PI / 2; cyl(g, 0.013, 0.01, 0.37, leg, Math.cos(e) * 0.125, 0.185, Math.sin(e) * 0.125, 10); }
+  g.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); g.position.set(SX(t.x), 0, SZ(t.z)); return g;
+}
+function seatProps(dt) {
+  if ((propT -= dt) > 0 || !AV) return; propT = 0.15; const want = new Map();
+  for (const t of AV.sitting()) {
+    const near = type => live().find(i => i.type === type && edgeDist(i, t.x, t.z) < 30);
+    if (t.a === 'tub') { const it = near('tub'); if (it) want.set('b' + seatSig(it) + it.id, () => bath(it)); }
+    else if (t.a === 'chair' && near('vanity') && !live().some(i => i.type === 'chair' && edgeDist(i, t.x, t.z) < 1)) want.set(`s${Math.round(t.x)},${Math.round(t.z)}`, () => stool(t));
+  }
+  for (const [k, g] of props) if (!want.has(k)) { disposeTree(g); propG.remove(g); props.delete(k); }
+  for (const [k, make] of want) if (!props.has(k)) { const g = make(); propG.add(g); props.set(k, g); }
+}
+
 // ───────── 되돌리기 판 · 화면 안내 ─────────
 // 조각이 바뀐 뒤(되돌리기·다른 사람이 고침) 화면 다시 그리기
 function afterPieces(keys) {
@@ -3734,7 +3904,7 @@ function setHint() {
     : tapeOn
     ?'<b>클릭</b> 시작점 → <b>클릭</b> 끝점 · <b>Shift</b> 가로·세로로만 · 벽·가구 모서리에 착 붙어요 · <b>Esc</b> 그만'
     : view === 'walk'
-    ? '<b>W A S D</b>·<b>조이스틱</b> 걷기 (끝까지 밀면 뛰기) · <b>← →</b> 돌기 · <b>F</b>·<b>🚪</b> 문 열기·닫기 · <b>가구 누르기</b> 고르기 → <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <span class="kbd-only"><b>끌기</b> 카메라 돌리기 · <b>오른쪽 끌기</b></span><span class="touch-only"><b>끌기</b> 방향 · <b>두 손가락 끌기</b> 카메라 돌리기 · <b>오므리기</b> 확대</span><span class="kbd-only"> 둘러보기 · <b>휠</b> 확대</span> · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
+    ? '<b>W A S D</b>·<b>조이스틱</b> 걷기 (끝까지 밀면 뛰기) · <b>← →</b> 돌기 · <b>F</b> 문 열기·앉기 · <b>G</b> 눕기 · <b>가구 누르기</b> 고르기 → <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <span class="kbd-only"><b>끌기</b> 카메라 돌리기 · <b>오른쪽 끌기</b></span><span class="touch-only"><b>끌기</b> 방향 · <b>두 손가락 끌기</b> 카메라 돌리기 · <b>오므리기</b> 확대</span><span class="kbd-only"> 둘러보기 · <b>휠</b> 확대</span> · <b>Shift</b> 빨리 · <b>Esc</b> 나가기'
     : view === '3d'
     ? '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 이동 · 두 손가락 끌기 = 돌리기</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>'
     : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 이동</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>';
@@ -3986,7 +4156,7 @@ function ctxItems() {
       { t: '칸막이 벽 그리기', fn: () => setDraw(true) },
       { t: '방 만들기·고치기', fn: () => { selRoom = (roomAt(here) || selR()).id; setRoomMode(true); } },
       { t: '여기서 줄자 시작', fn:() => { setTapeMode(true); const q = tapeSnap(here); tapeCur = tapeObj(); tapeCur.a = q; setTape(tapeCur, q, q); } },
-      ...(view !== 'walk' ? [{ t: '여기서 걸어 보기', fn: () => { setView('walk'); [walk.x, walk.z] = walkResolve(here[0], here[1]); walkStep(0); } }] : []),
+      ...(view !== 'walk' ? [{ t: '여기서 걸어 보기', fn: () => { standUp(); setView('walk'); [walk.x, walk.z] = walkResolve(here[0], here[1]); walkStep(0); } }] : []),
       '-'] : []),
     { t: '되돌리기', k: 'Ctrl+Z', off: !hist.length && !pending, fn: undo },
     { t: '다시 하기', k: 'Ctrl+Y', off: !fut.length || pending, fn: redo },
@@ -4292,7 +4462,7 @@ function loadPlan(p) {
   if (view === 'walk') setView('3d');
   clearTapes(); computeEdges(); fillRoom(); fillNewPart(); buildRoom(); rebuildAll(); fillThick(); refresh(); fit3d(); updUndo();
   renderPlans(); setSaveState('ok', '저장됨');
-  if (AV) AV.setPlan(p.id);   // 이 도면을 보는 사람들과 함께 보기
+  walk.seat = null; if (AV) AV.setPlan(p.id);   // 이 도면을 보는 사람들과 함께 보기
   if (newOut || converted) flushSave();  // 옛 도면을 방 목록으로 바꿨으면 바로 저장 (전체)
 }
 function renderPlans() {
@@ -4632,7 +4802,8 @@ window.ledgerBack = () => {
 AV = initAvatars({ scene, SX: v => SX(v), SZ: v => SZ(v), view: () => view, spawn: spawnPoint, resolve: walkResolve, req, toast, el: $,
   // 함께 고치기: 다른 사람이 고친 조각 · 도면 전체 저장 · 다시 이었을 때 놓친 것 맞추기
   onEdit: applyRemote, onReload: m => { if (m.cid !== CID) resync(); },
-  onHello: h => { openDoors.clear(); for (const k of h.doors || []) openDoors.add(k); setNearDoor(null); if (plan.id && h.rev !== plan.rev) resync(); },
+  onHello: h => { openDoors.clear(); for (const k of h.doors || []) openDoors.add(k); setNearDoor(null); seatAdopt(); if (plan.id && h.rev !== plan.rev) resync(); },
+  sitFloor, standUp, onTaken: () => { toast('다른 사람이 먼저 앉았어요'); standUp(); },
   onDoor: m => setDoor(m.what, m.open, false) });
 computeEdges(); fillRoom(); fillNewPart(); setView('3d'); applyLook(); buildRoom(); rebuildAll(); refresh(); fit3d(); updUndo(); loop();
 boot();

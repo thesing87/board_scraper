@@ -4,6 +4,7 @@
 - 함께 보기: 화면이 /api/ledger/interior/live?plan=ID 를 SSE(EventSource)로 열어 두면 그 도면을 보는 사람들의
   들어옴·움직임·나감·꾸밈·채팅을 받음. 내 움직임·채팅은 POST /api/ledger/interior {action: move|chat|avatar}
 - 위치·동작은 메모리에만 둠 (서버를 다시 켜면 처음 자리). 마지막 자리는 하루 동안 기억해 다시 들어오면 그 자리
+- 앉기·눕기: 동작이 POSED 중 하나이고 앉은 높이 y(cm)를 함께 보냄. 이미 누가 앉은 자리면 받지 않고 {taken: true}
 - 채팅은 도면마다 최근 CHAT_KEEP개를 표 interior_chat에 둠. 글은 화면에서 글자로만 그림 (HTML로 넣지 않음)
 - 함께 고치기: 바뀐 가구·문·벽만 {action: edit}으로 받아 도면에 합쳐 저장하고(interior.edit) 같은 도면을 보는 모두에게 edit 소식.
   도면 전체를 저장(save)하면 reload 소식 (화면이 서버 것을 다시 받아 합침)
@@ -12,6 +13,7 @@
   걸어 보기에서 열고 닫는 것이라 도면에는 저장하지 않고 메모리에만 (hello에 doors로 지금 열린 문을 보냄)
 """
 import json
+import math
 import queue
 import re
 import threading
@@ -28,7 +30,9 @@ OLD_CHARS = {'Character_1_2_2': 'mustard', 'Character_2_1_3': 'check', 'Characte
              'Character_9_3_4': 'grandpa', 'Character_9_5_7': 'check', 'Character_10_4_3': 'sweat', 'Character_11_3_1': 'knit',
              'Character_B_1': 'check', 'PoliceMan_A_4_1': 'shirt', 'Character_Z_4': 'pajama', 'Character_Z_9': 'grayhood'}
 HAIR_RE = re.compile(r'^#[0-9a-f]{6}$')
-ANIMS = ('idle', 'walk', 'run', 'look', 'stretch', 'jump', 'pose', 'fall')
+POSED = ('sit', 'edge', 'chair', 'lie', 'loll', 'tub', 'floor')   # 앉기·눕기 (화면의 interior-pose.js POSES와 같음)
+ANIMS = ('idle', 'walk', 'run', 'look', 'stretch', 'jump', 'pose', 'fall') + POSED
+SEAT_GAP = 25                  # cm, 앉은 사람끼리 이보다 가까우면 같은 자리
 CHAT_LEN = 200                 # 글자
 CHAT_KEEP = 200                # 도면마다 남길 채팅 수
 CHAT_SEND = 50                 # 들어올 때 보내 주는 지난 채팅 수
@@ -84,6 +88,9 @@ def _clean_pos(b):
     if a not in ANIMS:
         raise InteriorError('동작이 올바르지 않아요.')
     pos['a'] = a
+    y = _num(b.get('y', 0), 0, 400, '높이')
+    if y:
+        pos['y'] = y
     return pos
 
 
@@ -120,7 +127,7 @@ class Hub:
     def __init__(self):
         self.lock = threading.Lock()
         self.conns = []                  # Conn
-        self.pos = {}                    # (plan, user_id) → {x, z, yaw, a}  (지금 들어와 있는 사람)
+        self.pos = {}                    # (plan, user_id) → {x, z, yaw, a, 앉았으면 y}  (지금 들어와 있는 사람)
         self.last = {}                   # (plan, user_id) → (pos, 나간 시각)
         self.looks = {}                  # user_id → look (들어와 있는 사람)
         self.gap = {}                    # (kind, user_id) → 마지막으로 받은 시각
@@ -148,6 +155,11 @@ class Hub:
         self.gap[(kind, user_id)] = now
         return False
 
+    def _seat_taken(self, plan_id, user_id, pos):
+        """거의 같은 때에 두 사람이 한 자리에 앉는 것 막기: 지금 들어와 있는 다른 사람이 그 자리에 앉아 있는지"""
+        return any(p['a'] in POSED and abs(p.get('y', 0) - pos.get('y', 0)) < 30 and math.hypot(p['x'] - pos['x'], p['z'] - pos['z']) < SEAT_GAP
+                   for (pl, uid), p in self.pos.items() if pl == plan_id and uid != user_id)
+
     # ---- 바깥에서 부름
     def join(self, user, plan_id):
         """연결 하나 → (Conn, 처음 보낼 소식 hello)"""
@@ -166,7 +178,7 @@ class Hub:
             key = (plan_id, user['id'])
             if user['id'] not in here:
                 kept = self.last.pop(key, None)
-                if kept and time.time() - kept[1] < LAST_KEEP:
+                if kept and time.time() - kept[1] < LAST_KEEP and not (kept[0]['a'] in POSED and self._seat_taken(plan_id, user['id'], kept[0])):   # 앉아 있던 자리에 그새 다른 사람이 앉았으면 문 앞에서 다시
                     self.pos[key] = kept[0]
                 self._send(plan_id, 'join', self._person(plan_id, conn.user), skip_user=user['id'])
             people = [self._person(plan_id, u) for u in self._users_in(plan_id).values()]
@@ -200,7 +212,11 @@ class Hub:
         with self.lock:
             if user['id'] not in self._users_in(plan_id):
                 raise InteriorError('함께 보기에 들어와 있지 않아요.')
-            if self._too_soon('move', user['id'], MOVE_GAP) and pos['a'] == (self.pos.get((plan_id, user['id'])) or {}).get('a'):
+            was = self.pos.get((plan_id, user['id'])) or {}
+            # 새로 앉을 때만 봄: 둘이 앉은 소파를 옮기면 화면마다 조금씩 늦게 따라와 잠깐 겹쳐 보임
+            if pos['a'] in POSED and was.get('a') not in POSED and self._seat_taken(plan_id, user['id'], pos):
+                return {'taken': True}
+            if self._too_soon('move', user['id'], MOVE_GAP) and pos['a'] == was.get('a'):
                 return {}
             self.pos[(plan_id, user['id'])] = pos
             self._send(plan_id, 'move', {'id': user['id'], **pos}, skip_user=user['id'])
