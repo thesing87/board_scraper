@@ -1,5 +1,5 @@
 """게임 '구름섬 날씨지기'의 저장 (skyisle.py, /api/games/skyisle): 하던 판을 다른 기기에서 이어서 하기, 한 판의 별과 무지개 조각은 한 번만,
-별·조각·점수는 서버가 다시 셈하고 있을 수 없는 판은 받지 않기, 앞 판을 이겨야 다음 판이 열리기, 조각으로 섬 가꾸기, 이번 주 가족 순위, 게임 기능이 없는 사람 막기,
+별·조각·점수는 서버가 다시 셈하고 있을 수 없는 판은 받지 않기, 앞 판을 이겨야 다음 판이 열리기, 조각으로 섬 가꾸기, 이번 주 가족 순위, 끝없는 하늘(주마다 막은 무리로 겨루기), 게임 기능이 없는 사람 막기,
 그리고 화면(skyisle-rules.js)과 같은 숫자를 쓰는지, 화면이 쓰는 그림·소리·글자가 모두 있는지"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -61,7 +61,9 @@ for token, want in ((None, 401), (guest_key, 403)):
 
 # 2) 처음: 첫 판만 열려 있고 섬은 아직 가꾸지 않음
 code, s = call(mom_key)
-assert code == 200 and (s['shards'], s['isle'], s['stars'], s['open'], s['run'], s['plays']) == (0, dict.fromkeys(skyisle.ISLE, 0), [0] * 24, 1, None, 0) and s['week'] == {'rows': [], 'last': None}, s
+assert code == 200 and (s['shards'], s['isle'], s['stars'], s['open'], s['run'], s['plays']) == (0, dict.fromkeys(skyisle.ISLE, 0), [0] * 30, 1, None, 0) and s['week'] == {'rows': [], 'last': None}, s
+WEEK = games.week_start().date().isoformat()
+assert s['sky'] == {'week': WEEK, 'rows': [], 'last': None, 'best': 0}, s['sky']
 b = call(mom_key, query='?brief=1')[1]
 assert (b['run'], b['rank'], b['best'], b['plays'], b['where_to']) == (None, None, None, 0, '첫 바람 언덕') and 'week' not in b, b
 
@@ -129,7 +131,7 @@ rows = s['week']['rows']
 assert [(r['name'], r['me'], r['place']) for r in rows] == [('엄마', True, '우박 고개'), ('아빠', False, '첫 바람 언덕'), ('막내', False, '첫 바람 언덕')], rows
 assert rows[0]['score'] == sum(s['best']) and rows[0]['stars'] == 3 + 2 + 2 and rows[2]['score'] == 20, rows
 b = call(mom_key, query='?brief=1')[1]
-assert (b['rank'], b['players'], b['best'], b['most'], b['where_to']) == (1, 3, 7, 72, '풍차 마을'), b
+assert (b['rank'], b['players'], b['best'], b['most'], b['where_to']) == (1, 3, 7, 90, '풍차 마을'), b
 accounts.set_features(kid, ['yeye'])
 assert len(call(mom_key)[1]['week']['rows']) == 2
 monday = games.week_start()
@@ -139,15 +141,49 @@ week = call(mom_key)[1]['week']
 assert [r['name'] for r in week['rows']] == ['엄마'] and week['last'] == {'name': '아빠', 'score': 260}, week
 assert call(dad_key)[1]['open'] == 2      # 열린 판은 그대로
 
+# 7-1) 끝없는 하늘: 여섯째 판을 이긴 뒤부터. 판 번호 대신 그 주의 월요일로 저장하고, 한 번에 가장 많이 막은 무리로 겨룸
+SKY = {**RUN, 'stage': WEEK, 'w': 12, 'gifts': ['power', 'heal']}
+heaven = lambda waves, week=WEEK, **k: {'stage': week, 'waves': waves, 'hp': 0, 'win': False, 'kills': waves * 9, 'secs': 900, **k}
+assert save(mom_key, 'run-sky01', 1, SKY)[0] == 400 and finish(mom_key, 'run-sky01', heaven(9))[0] == 400      # 아직 잠김
+for i in range(3, 6):
+    finish(mom_key, f'run-up{i:03}', won(i, 32))
+for i in range(6):
+    finish(dad_key, f'run-du{i:03}', won(i))
+assert call(mom_key)[1]['open'] == 7
+later = (monday + timedelta(days=7)).date().isoformat()
+for week in (later, '2026-12-22', '2026-12-14', '2026-13-01', '20261221', '', 'x' * 10):      # 앞으로 올 주, 월요일이 아닌 날, 하늘이 열리기 전
+    assert save(mom_key, 'run-sky01', 1, {**SKY, 'stage': week})[0] == 400 and finish(mom_key, 'run-sky01', heaven(9, week))[0] == 400, week
+assert finish(mom_key, 'run-sky01', heaven(9, secs=5))[0] == 400
+assert save(mom_key, 'run-sky01', 1, SKY)[1]['stale'] is False and call(mom_key)[1]['run']['data'] == SKY
+b = call(mom_key, query='?brief=1')[1]
+assert b['run'] == {'place': '끝없는 하늘', 'wave': 13, 'waves': 20} and b['sky'] is None, b
+before = call(mom_key)[1]
+f = finish(mom_key, 'run-sky01', heaven(14))[1]
+assert (f['earned'], f['shards'], f['record'], f['run'], f['sky']['best']) == (42, before['shards'] + 42, True, None, 14) and f['week'] == before['week'] and f['stars'] == before['stars'] and f['open'] == 7, f      # 판 점수와 별에는 섞이지 않음
+f = finish(mom_key, 'run-sky01', heaven(14))[1]
+assert f['again'] and f['earned'] == 0 and f['shards'] == before['shards'] + 42, f
+assert save(mom_key, 'run-sky01', 9, SKY)[1]['stale'] is True
+assert not finish(mom_key, 'run-sky02', heaven(8))[1]['record']
+finish(dad_key, 'run-sky03', heaven(14, kills=200))      # 무리가 같으면 많이 쓰러뜨린 사람이 위
+sky = call(mom_key)[1]['sky']
+assert sky['rows'] == [{'name': '아빠', 'waves': 14, 'kills': 200, 'me': False}, {'name': '엄마', 'waves': 14, 'kills': 126, 'me': True}], sky
+assert finish(mom_key, 'run-sky04', heaven(10 ** 6, secs=20000))[1]['sky']['best'] == 200      # 있을 수 있는 만큼만
+with _db() as conn, conn:
+    conn.execute("UPDATE skyisle_endless SET week = ? WHERE user_id = ?", ((monday - timedelta(days=7)).date().isoformat(), dad))
+sky = call(mom_key)[1]['sky']
+assert [r['name'] for r in sky['rows']] == ['엄마'] and sky['last'] == {'name': '아빠', 'waves': 14}, sky
+assert call(mom_key, query='?brief=1')[1]['sky'] == 200
+
 # 8) 화면(skyisle-rules.js)과 서버가 같은 숫자를 쓰는지
 read = lambda *p: open(os.path.join(ROOT, 'app', 'static', *p), encoding='utf-8').read()
 rules = read('skyisle-rules.js')
-stages = re.findall(r"\{ map: '(\w+)', n: '(.*?)', team: (\w+), gold: \d+,(?: vines: \d,| rods: \d,| ice: true,)? hp: \d+, up: [\d.]+, waves: \[(.*?)\] \}", rules)
+stages = re.findall(r"\{ map: '(\w+)', n: '(.*?)', team: (\w+), gold: \d+,(?: vines: \d,| rods: \d,| ice: true,| eye: true,)? hp: \d+, up: [\d.]+, waves: \[(.*?)\] \}", rules)
 assert tuple((n, w.count("'") // 2) for _, n, _, w in stages) == skyisle.STAGES, stages
 assert f"const COST = [{', '.join(map(str, skyisle.COST))}];" in rules and f'const SPRING = {skyisle.SPRING};' in rules and f'const STAR_PAY = {skyisle.STAR_PAY};' in rules
 assert tuple(re.findall(r'^    (\w+): \{', re.search(r'const ISLE = \{(.*?)\n\};', rules, re.S).group(1), re.M)) == skyisle.ISLE
-for line in ('springOf = isle => SPRING + isle.spring * 3;', 'starsOf = left => left >= .9 ? 3 : left >= .5 ? 2 : 1;', 'win ? 25 + stage * 4 : waves * 3;', 'Math.round((waves * 10 + (win ? 100 + left * 100 : 0)) * (1 + stage * .15));'):
+for line in ('springOf = isle => SPRING + isle.spring * 3;', 'starsOf = left => left >= .9 ? 3 : left >= .5 ? 2 : 1;', '? 25 + stage * 4 : waves * 3;', 'Math.round((waves * 10 + (win ? 100 + left * 100 : 0)) * (1 + stage * .15));'):
     assert line in rules, line
+assert (m := re.search(r"const ENDLESS = \{ n: '(.*?)', open: (\d+), long: (\d+),", rules)) and (m[1], int(m[2]), int(m[3])) == skyisle.ENDLESS and "win && !isSky(stage) ?" in rules
 assert [skyisle.score_of(2, 8, .5, True), skyisle.score_of(1, 3, 0, False)] == [299, 35]      # 반올림도 화면(Math.round)과 같게
 
 # 9) 화면에 쓰는 파일과 그림·소리가 모두 열리고, 오래 보관하게 줌. 폴더 밖은 열리지 않음
@@ -163,24 +199,29 @@ for k, v in pics.items():
 friends = re.findall(r"pic: '(\w+)'", rules)
 foes = re.findall(r'^    (\w+): \{ n:', re.search(r'const FOE = \{(.*?)\n\};', rules, re.S).group(1), re.M)
 heroes = re.findall(r"pic: '(\w+)', act: '(\w+)'", rules)
-assert len(friends) == 40 + 3 and len(heroes) == 3 and len(foes) == 15 and {*sum(heroes, ()), 'rod', 'snowman', 'vine'} <= set(pics) and {*friends, *foes, *(f'm-{m}' for m, *_ in stages), *re.findall(r"pic: '(h-\w+)'", rules)} <= set(pics)
+gifts = re.search(r'const GIFT = \{(.*?)\n\};', rules, re.S).group(1)
+assert set(re.findall(r"pic: '([\w-]+)'", gifts)) <= set(pics) and {'end', 'king2'} <= set(pics)
+friends = re.findall(r"pic: '(\w+)'", rules.replace(gifts, ''))
+assert len(friends) == 40 + 3 and len(heroes) == 3 and len(foes) == 18 and {*sum(heroes, ()), 'rod', 'snowman', 'vine'} <= set(pics) and {*friends, *foes, *(f'm-{m}' for m, *_ in stages), *re.findall(r"pic: '(h-\w+)'", rules)} <= set(pics)
 for f, body in ((f, read(f)) for f in ('skyisle.html', 'games.html', 'dashboard.js')):      # 화면 글에 바로 적힌 판 번호
     assert all(pics[k][0] == v for k, v in re.findall(r'/skyisle/([\w-]+)\.webp\?v=(\w+)', body)) and '/skyisle/' in body, f
-for s_ in ('home', '1', '2', '3', '4', 'boss', 'drum', 'thud', 'boar', 'sun', 'drop', 'zap', 'bolt', 'ice', 'wind', 'gust', 'poof', 'bite', 'vine', 'roar', 'cheer'):
+for s_ in ('home', '1', '2', '3', '4', '5', 'boss', 'last', 'drum', 'thud', 'boar', 'sun', 'drop', 'zap', 'bolt', 'ice', 'wind', 'gust', 'poof', 'bite', 'vine', 'roar', 'cheer'):
     res = fetch(f'/skyisle/s-{s_}.mp3')
     assert res.status == 200 and res.headers['Content-Type'] == 'audio/mpeg' and len(res.read()) > 2000, s_
 for path in ('/skyisle/nope.webp', '/skyisle/../skyisle.js', '/skyisle/%2e%2e/skyisle.js', '/skyisle/icon.py'):
     assert fetch(path).status in (301, 302, 401, 403, 404), path
 # 길: 판마다 쓰는 지도가 있고, 덩굴은 자리 위에. 자리끼리, 자리와 길이 너무 붙지 않음 (손가락으로 고를 수 있게)
-maps = {k: (json.loads(p), json.loads(v), json.loads(w)) for k, v, p, w in re.findall(r'^    (m\d): \{ goal: \[.*?\], vines: (\[.*?\]),.*? pads: (\[\[.*?\]\]),\s*ways: (\[\[.*?\]\])', roads, re.M | re.S)}
-extra = {m: {n: json.loads(v) for n, v in re.findall(r'(rods|ice): (\[\[?.*?\]\]?), (?=pads|ice)', line)} for m, line in re.findall(r'^    (m\d): (.*)$', roads, re.M)}      # 번개 바위와 얼음길
-assert set(maps) == {m for m, *_ in stages}, maps.keys()
+maps = {k: (json.loads(p), json.loads(v), json.loads(w)) for k, v, p, w in re.findall(r'^    (m\d+): \{ goal: \[.*?\], vines: (\[.*?\]),.*? pads: (\[\[.*?\]\]),\s*ways: (\[\[.*?\]\])', roads, re.M | re.S)}
+extra = {m: {n: json.loads(v) for n, v in re.findall(r'(rods|ice|gates|eyes): (\[\[?.*?\]\]?), (?=pads|ice|gates|eyes)', line)} for m, line in re.findall(r'^    (m\d+): (.*)$', roads, re.M)}      # 번개 바위, 얼음길, 회오리, 폭풍의 눈
+assert set(maps) == {m for m, *_ in stages} and set(re.search(r'const ORDER = \[(.*?)\]', rules).group(1).replace("'", '').split(', ')) == set(maps), maps.keys()
 for m, (pads, vines, ways) in maps.items():
-    need = max([int(n) for q, n in re.findall(r"map: '(m\d)'.*? rods: (\d)", rules) if q == m] or [0])
+    need = max([int(n) for q, n in re.findall(r"map: '(m\d+)'.*? rods: (\d)", rules) if q == m] or [0])
     assert len(extra[m].get('rods', [])) >= need and all(i < len(pads) for i in extra[m].get('rods', [])) and bool(extra[m].get('ice')) == bool(re.search(rf"map: '{m}'[^\n]* ice: true", rules)), m
+    assert bool(extra[m].get('eyes')) == bool(re.search(rf"map: '{m}'[^\n]* eye: true", rules)), m
     dist = lambda a, b: ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5
     road = [w[i:i + 2] for w in ways for i in range(0, len(w), 2)]
     assert len(pads) >= 12 and all(v < len(pads) for v in vines), m
+    assert all(sum(dist(p, c) <= 90 for p in pads) >= 3 for c in extra[m].get('eyes', [])) and all(min(dist(r, g[i:i + 2]) for r in road) < 3 for g in extra[m].get('gates', []) for i in (0, 2)), m      # 폭풍의 눈마다 자리가 셋은 들어감, 회오리는 길 끝에
     assert min(dist(a, b) for i, a in enumerate(pads) for b in pads[:i]) >= 44 and min(dist(p, r) for p in pads for r in road) >= 38, m
 # 게임에 나오는 글자가 글꼴에 모두 있음 (없으면 그 글자만 다른 글꼴로 보임). 글을 바꿨으면 mockups/games-graphics-tool/skyisle/font.py
 said = set(re.findall('[가-힣]', ''.join(re.sub(r'/\*.*?\*/|(?<![:\'"])//.*', '', read(f), flags=re.S if f.endswith('css') else 0) for f in ('skyisle.html', 'skyisle.js', 'skyisle-rules.js', 'skyisle-draw.js'))))
@@ -190,7 +231,7 @@ assert said <= have, f'글꼴에 없는 글자: {"".join(sorted(said - have))}'
 # 10) 사람을 지우면 기록도 함께 지워짐
 with _db() as conn, conn:
     accounts._delete(conn, kid)
-    assert not conn.execute("SELECT 1 FROM skyisle_scores WHERE user_id = ?", (kid,)).fetchone() and not conn.execute("SELECT 1 FROM skyisle_saves WHERE user_id = ?", (kid,)).fetchone()
+    assert not conn.execute("SELECT 1 FROM skyisle_scores WHERE user_id = ?", (kid,)).fetchone() and not conn.execute("SELECT 1 FROM skyisle_saves WHERE user_id = ?", (kid,)).fetchone() and not conn.execute("SELECT 1 FROM skyisle_endless WHERE user_id = ?", (kid,)).fetchone()
 
 srv.shutdown()
 print('OK test_games_skyisle')

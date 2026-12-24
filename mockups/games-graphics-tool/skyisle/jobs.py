@@ -3,7 +3,7 @@
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image, ImageDraw
-from roads import MAPS, GOAL, smooth
+from roads import MAPS, GOAL, GOALS, smooth
 A = "Original creature design for a cute monster raising RPG, official character artwork, clean thin dark ink outline, simple rounded iconic shapes, big expressive eyes, two or three flat main colors with soft watercolor cel shading, bright and friendly, Japanese anime game illustration. "
 F = ", front view slightly from above, full body, only one, centered, with a small empty margin around it, "
 G = dict(m="isolated on a completely flat solid pure magenta background, #FF00FF, no ground, no cast shadow, no text", g="isolated on a completely flat solid pure green background, #00FF00, no ground, no cast shadow, no text")
@@ -53,7 +53,9 @@ def sketch(k, S=2):
             d.line([(x*S, y*S) for x, y in Q], fill=c, width=2*r*S)
     if k == 'm2': d.ellipse([320*S, 770*S, 448*S, 930*S], fill='#f7d7ec', outline='#40342a', width=5*S)
     if k == 'm3': d.ellipse([290*S, 850*S, 478*S, 980*S], fill='#6cb6d8', outline='#40342a', width=5*S)
-    x, y = GOAL; d.ellipse([(x-120)*S, (y-85)*S, (x+120)*S, (y+85)*S], fill='#9aa7b5', outline='#40342a', width=6*S); d.ellipse([(x-88)*S, (y-60)*S, (x+88)*S, (y+56)*S], fill='#8fd8f2')
+    if k == 'm9':      # 회오리 둘
+        for x, y in ((140, 860), (630, 900)): d.ellipse([(x-84)*S, (y-60)*S, (x+84)*S, (y+60)*S], fill='#5cc9c4', outline='#40342a', width=5*S); d.ellipse([(x-44)*S, (y-30)*S, (x+44)*S, (y+30)*S], fill='#e9fbf6')
+    x, y = GOALS.get(k, GOAL); d.ellipse([(x-120)*S, (y-85)*S, (x+120)*S, (y+85)*S], fill='#9aa7b5', outline='#40342a', width=6*S); d.ellipse([(x-88)*S, (y-60)*S, (x+88)*S, (y+56)*S], fill='#8fd8f2')
     for i in range(5): X = x - 78 + i*34; d.ellipse([X*S, (y-6)*S, (X+22)*S, (y+18)*S], fill=('#ff8a5c', '#ffd24a', '#6cc7f5', '#b99cf0', '#7fd08a')[i])
     im.resize((768, 1664), Image.LANCZOS).save(f'ref/skyisle_{k}.png')
 H = "Bright cheerful anime game title background art, clean thin outlines, soft watercolor cel shading: a dreamy archipelago of floating sky islands above a sea of soft white clouds, the biggest island in front has a flat round meadow, a small rainbow pinwheel windmill and a glowing rainbow spring, smaller islands far away carry a rainy teal forest, a lightning peak, a snowy plateau and a dark swirling storm, big rainbow, blue morning sky. No characters, no animals, no people, no text"

@@ -22,6 +22,8 @@ MUSIC = {
  'sky-2': (80, 'Mystical rainy forest battle music for a cute game. 104 BPM, A minor. Kalimba and wooden xylophone patterns like raindrops, low clarinet and bassoon melody, soft taiko, plucked strings, mysterious but playful.'),
  'sky-3': (80, 'Tense but playful mountain storm battle music for a cute game. 126 BPM, E minor. Driving hand drums and taiko, staccato low strings, xylophone and piccolo melody, short brass stabs, electric crackling energy, adventurous.'),
  'sky-4': (80, 'Sparkling snowy highland battle music for a cute game. 112 BPM, D major with wistful minor turns. Celesta and glockenspiel melody, sleigh bells, light pizzicato strings, warm clarinet, soft snare march, frosty and brave.'),
+ 'sky-5': (80, 'Wondrous and brave battle music in the calm eye of a giant storm for a cute game. 120 BPM, B minor turning to D major. Soaring flute and violin melody, swirling harp runs, steady hand drums and light taiko, warm french horns, airy and determined.'),
+ 'sky-last': (80, 'Grand final boss battle music for a cute adventure game against a grumpy storm cloud king. 150 BPM, C minor. Pompous low brass march melody, fast string ostinato, pipe organ, timpani and taiko, playful xylophone answers, heroic trumpet, big and thrilling.'),
  'sky-boss': (72, 'Exciting stormy boss battle music for a cute adventure game. 144 BPM, D minor. Fast string ostinato, bold brass melody, timpani and taiko rolls, crash of drums, choir hits without words, heroic and urgent.'),
 }
 SFX = {

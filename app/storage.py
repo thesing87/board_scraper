@@ -510,6 +510,20 @@ def _create_schema(conn):
             UNIQUE (user_id, run_id)
         );
         CREATE INDEX IF NOT EXISTS idx_skyisle_scores_week ON skyisle_scores(created_at);
+        -- 끝없는 하늘에서 끝난 판. week: 그 하늘이 열린 주의 월요일(YYYY-MM-DD), waves: 막아 낸 무리
+        CREATE TABLE IF NOT EXISTS skyisle_endless (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            run_id     TEXT NOT NULL,
+            week       TEXT NOT NULL,
+            waves      INTEGER NOT NULL,
+            kills      INTEGER NOT NULL,
+            secs       INTEGER NOT NULL,
+            shards     INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (user_id, run_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_skyisle_endless_week ON skyisle_endless(week);
 
         -- 만화 뷰어(/comics/)의 읽던 위치. path는 만화 폴더(COMICS_DIR) 기준 상대 경로, page는 0부터
         -- 동영상 이어 보기 위치 (초)

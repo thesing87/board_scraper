@@ -1,7 +1,7 @@
 """게임 '구름섬 날씨지기'(/games/skyisle/) 화면: 게임 목록에서 열기 → 카드를 누르거나 끌어 친구 부르기 → 겹쳐서 진화하고 갈래 고르기 → 하늬 걷기·연·날씨·덩굴 → 무리를 막고 저장
 → 나갔다가 이어서 하기 → 이기면 별과 조각, 다음 판 → 섬 가꾸기 → 지면 결과 → 다른 기기 → 연결이 끊겼을 때 → 앱의 뒤로가기·탭 옮기기
 → 화면 크기마다 넘치거나 가려지지 않음 → PC 마우스와 자판 → 한 장면을 그리는 시간. 규칙과 난이도는 sim_skyisle.py, 서버 저장은 test_games_skyisle.py
-넷으로 나눠 동시에 돌리려면 python tests/e2e_skyisle.py play (앱까지), more (함께 갈 친구와 영웅 고르기, 새 두 지역), sizes (앱의 화면 크기), rest (브라우저의 화면 크기부터 끝까지)"""
+다섯으로 나눠 동시에 돌리려면 python tests/e2e_skyisle.py play (앱까지), more (함께 갈 친구와 영웅 고르기, 번개 봉우리와 눈꽃 고원), last (폭풍의 눈, 마무리 장면, 끝없는 하늘), sizes (앱의 화면 크기), rest (브라우저의 화면 크기부터 끝까지)"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -65,7 +65,7 @@ def middle(sel):
     while time.time() < end:      # 막 나타났거나 글꼴이 늦게 와서 자리가 옮겨지는 중이면, 멈춘 뒤에
         time.sleep(.03)
         now = at()
-        if now and now == was:
+        if now and now == was and not js("const o = document.getElementById('ov'); return !!o && o.getAnimations({ subtree: true }).some(a => a.playState === 'running' && a.effect.getComputedTiming().endTime < 1e6)"):      # 떠오르는 동작이 아직 첫 자리에 있을 수도 있음
             return now
         was = now
     raise AssertionError(f'누를 단추가 없음: {sel}')
@@ -363,7 +363,7 @@ def more():
     for i in range(11):
         skyisle.finish(me, f'run-more-{i}', won(i))
     open_game()
-    assert js("return document.querySelectorAll('#tabs button').length") == 4 and js('return me.open') == 12
+    assert js("return document.querySelectorAll('#tabs button').length") == 6 and js('return me.open') == 12
     js("DO.begin()")      # 아직 고를 것이 없으면 바로 시작
     wait('live && war && war.stage === 11')
     assert js('return [war.five.length, war.who]') == [5, 'hani']
@@ -442,6 +442,158 @@ def more():
     step('도감')
 
 
+def last():
+    """스물네 판을 지킨 뒤: 폭풍의 눈(햇빛이 드는 동그라미, 회오리로 건너뛰기, 새 적), 먹구름대왕을 이기면 마무리 장면, 끝없는 하늘(선물·저장·순위)"""
+    device(phone=True)
+    as_app()
+    for i in range(5):
+        skyisle.finish(me, f'run-last-{i}', won(i))
+    open_game()
+    tap('[data-tab="5"]')
+    assert '아직 잠겨 있어요' in text('#map') and '폭풍고래의 밤' in text('#map') and '풍차 마을' not in text('#leave') and text('#leave').startswith('시작하기 폭풍고래의 밤')
+    for i in range(5, 24):
+        skyisle.finish(me, f'run-last-{i}', won(i))
+    open_game()
+    assert js('return me.open') == 25 and text('#leave') == '시작하기 폭풍의 문, 무리 14개'
+    tap('[data-do=begin]')
+    wait("page === 'team'")
+    assert '햇빛이 드는 동그라미' in text('#ov .rule')
+    tap('[data-do=depart]')
+    wait('live && war && war.stage === 24')
+    assert '햇빛이 드는 동그라미' in text('#say') and js('return !!war.eye && !!war.eyeAt(1) && String(war.eye) !== String(war.eyeAt(1))')
+    # ---- 폭풍의 눈 안의 친구는 40% 더 세고, 가려지면 그대로. 무리가 바뀌면 다음 자리로
+    power = js("""const at = war.pads.find(p => war.inEye(p)), out = war.pads.find(p => !war.inEye(p)), hit = p => { const m = war.stand('sun', 0, null, p); const v = war.force(m, war.form(m)); p.mate = null; return v; };
+        const a = hit(at), b = hit(out); war.dim = 1; const c = hit(at); war.dim = 0; return [a / b, c / b]""")
+    assert abs(power[0] - 1.4) < .001 and abs(power[1] - 1) < .001, power
+    was = js('const e = war.eyeAt(1); war.w = 1; const n = war.eye; war.w = 0; return String(e) === String(n)')
+    assert was
+    # ---- 회오리: 먹구름단이 길이 끊긴 데서 건너편으로. 가운데에는 나타나지 않음
+    js("war.gold = 900; war.stand('sun', 0, null, war.pads[13]); war.begin(); war.queue = []; war.foes = []; war.hp = war.max = 1e6; window.F = war.enter({ k: 'cloud', way: 0 }, war.paths[0].jump[0] - 8); F.hp = F.most = 1e9; window.SEEN = []; const step = war.step.bind(war); war.step = dt => { step(dt); SEEN.push([F.x, F.y, F.warp > 0]); }")
+    wait('F.s > war.paths[0].jump[0] + 30', 12)
+    gate = js('return war.M.gates[0]')
+    assert js('return SEEN.some(s => s[2])') and all(min(((x - gate[k]) ** 2 + (y - gate[k + 1]) ** 2) ** .5 for k in (0, 2)) < 75 for x, y, _ in js('return SEEN')), js('return SEEN.filter((_, i) => i % 9 === 0)')
+    # ---- 변덕구름은 날씨를 바꿔 입고, 꼬마태풍은 둘레를 빠르게
+    r = js("""war.foes = []; const m = war.enter({ k: 'mimic', way: 0 }, 60), c = war.enter({ k: 'cloud', way: 0 }, 200), was = m.sky; m.side = c.side = 0; m.turn = .01; war.march(m, .02);
+        const go = () => { const s = c.s; war.march(c, .1); return c.s - s; }, slow = go(), t = war.enter({ k: 'twist', way: 0 }, 210); war.march(t, .02); const fast = go(); return [was, m.sky, fast / slow]""")
+    assert r[0] != r[1] and abs(r[2] - 1.35) < .02, r
+    time.sleep(.5)
+    step('폭풍의 눈')
+
+    # ---- 마지막 판: 대왕이 해를 가리고, 돌풍을 일으키고, 힘이 줄면 날씨를 바꿔 입고 부하를 부름
+    for i in range(24, 29):
+        skyisle.finish(me, f'run-last-{i}', won(i))
+    js("home(); saved = null; begin(29)")
+    wait('live && war')
+    js("war.w = 16; war.secs = 900; war.stand('sun', 1, null, war.pads[8]); war.stand('rain', 1, null, war.pads[11]); war.begin(); war.queue = []; war.foes = []; window.K = war.enter({ k: 'king', way: 0 }, 1500); K.hp = K.most = 3e4; K.skill = 0")
+    wait('war.dim > 0')
+    wait("/햇빛을 가렸어요/.test($('toast').innerText)")
+    js('K.skill = 0')
+    wait('war.mates.some(m => m.stun > 0)')
+    js('K.skill = 0')
+    wait('war.gale > 0')
+    was = js('return K.sky')
+    js('K.hp = K.most * .6')
+    wait('K.turns === 1 && war.foes.length > 3')
+    assert js('return K.sky') != was
+    time.sleep(.5)
+    js(WIN)
+    wait("page === 'end'", 5)
+    assert '먹구름이 걷혔어요' in text('#ov') and js("return document.querySelector('.scene').naturalWidth") == 960
+    time.sleep(.45)
+    tap('[data-do=after]')
+    wait("page === 'over' && document.querySelector('#word p')")
+    assert '먹구름대왕의 하늘을 지켰어요!' in text('#ov') and '맑은 하늘이 돌아왔어요' in text('#word') and not js("return document.querySelector('#onward [data-play]')")
+    assert state()['open'] == 30 and state()['stars'][29] == 3
+    time.sleep(.45)
+    tap('[data-do=isleward]')
+    wait('!live')
+    js('DO.book()')
+    assert '먹구름대왕' in text('#ov') and '아직' not in text('#ov')
+    tap('[data-do=scene]')
+    wait("page === 'end'")
+    time.sleep(.45)
+    tap('[data-do=after]')
+    assert js('return [page, live]') == ['', False]
+    step('먹구름대왕과 마무리')
+
+    # ---- 끝없는 하늘: 이번 주의 섬에서. 다섯 무리마다 선물을 고르고, 나갔다가 와도 그대로
+    week = state()['sky']['week']
+    skyisle.finish(mom, 'run-mom-x1', {'stage': week, 'waves': 0, 'kills': 0, 'secs': 9}) if skyisle.state(mom)['open'] > 6 else None
+    tap('[data-tab="5"]')
+    assert '이번 주는' in text('#map') and '아직' in text('#map') and '몇 무리까지' in text('#leave')
+    open_game()
+    assert '이번 주는' in text('#map')      # 고른 곳을 기억함
+    tap('[data-do=begin]')
+    wait("page === 'team'")
+    tap('[data-do=depart]')
+    wait('live && war && war.S.endless')
+    assert js('return war.stage') == week and text('#way') == '끝없는 하늘 무리 1'
+    until(lambda: kept() and kept()['data']['stage'] == week)
+    js("war.stand('sun', 0, null, war.pads.find(p => !p.vine)); war.w = 4; war.secs = 200; war.keep()")
+    tap('#next')
+    wait('war.foes.length')
+    js(WIN)
+    wait("page === 'gift'")
+    want = js('return giftsAt(war.stage, 1)')
+    assert js("return [...document.querySelectorAll('[data-gift]')].map(b => b.dataset.gift)") == want and len(set(want)) == 3
+    assert js('const t = war.t; war.step(.1); return war.t === t && window.ledgerBack()') and js('return page') == 'gift'
+    open_game()      # 고르기 전에 닫혀도 다시 물어봄
+    tap('[data-do=resume]')
+    wait("page === 'gift'")
+    time.sleep(.45)
+    tap('[data-gift]')
+    assert js('return [page, war.gifts]') == ['', want[:1]] and '받았어요' in text('#toast')
+    until(lambda: kept()['data'].get('gifts') == want[:1])
+    tap('#stop')
+    assert js("return document.querySelectorAll('.got span').length") == 1 and '무리 6 /' not in text('#ov')
+    tap('[data-do=later]')
+    wait('!live')
+    assert text('#leave').startswith('이어서 하기 끝없는 하늘, 무리 6')
+    load('/games/', "/무리/.test(document.getElementById('skyisle-status').innerText)")
+    assert '끝없는 하늘, 6번째 무리' in text('#skyisle-status') and '별 90/90' in text('#skyisle-records'), text('#skyisle-records')
+    open_game()
+    tap('[data-do=resume]')
+    wait('live && war')
+    # 선물마다 제 몫을 함
+    r = js("""const S = war.stage, mk = gifts => new War({ ...War.fresh(S, NOISLE), gifts }, NOISLE), a = mk([]), hit = (w, k) => { const m = w.stand(k, 0, null, w.pads.find(p => !p.vine)); const v = w.force(m, w.form(m)), r = w.form(m).r; m.pad.mate = null; return [v, r]; };
+        const g = k => mk([k]), day = a.sky; return { power: hit(g('power'), 'sun')[0] / hit(a, 'sun')[0], rain: hit(g('rain'), 'rain')[0] / hit(a, 'rain')[0], other: hit(g('rain'), 'sun')[0] / hit(a, 'sun')[0], reach: hit(g('reach'), 'sun')[1] / hit(a, 'sun')[1], heal: g('heal').max - a.max, call: g('call').callsMax - a.callsMax, hero: g('hero').heroMore / a.heroMore, skill: a.skillWait - g('hero').skillWait, quick: g('speed').quick, dull: g('slow').dull }""")
+    near = dict(power=1.15, rain=1.3, other=1, reach=1.1, heal=5, call=2, hero=1.6, skill=3, quick=.12, dull=.94)
+    assert all(abs(r[k] - v) < .01 for k, v in near.items()), r
+    # ---- 샘이 마르면 막은 무리로 기록
+    js('war.w = 23; war.secs = 1500; war.kills = 333; war.keep(); war.gifts = ["power", "power", "power", "power"]')
+    tap('#next')
+    wait('war.foes.length')
+    js('war.hp = 1; war.foes[0].s = 1e5')
+    wait("page === 'over'")
+    assert '23무리를 막아 냈어요!' in text('#ov') and '가장 멀리 왔어요' in text('#ov')
+    wait("document.querySelector('#word p')")
+    assert '+69' in text('#won') and '가족 1위예요' in text('#word') and state()['sky']['best'] == 23 and kept() is None and state()['plays'] == 30, text('#word')
+    time.sleep(.45)
+    tap('[data-do=isleward]')
+    wait('!live')
+    tap('[data-do=rank]')
+    assert '23무리' in text('#ov ol') and js('return board') == 'sky'
+    tap('[data-board=stage]')
+    assert '23무리' not in text('#ov') and '점' in text('#ov')
+    tap('[data-do=close]')
+    tap('[data-tab="0"]')
+    assert '끝없는' not in text('#leave') and js("return document.querySelectorAll('#map .spot').length") == 6
+    step('끝없는 하늘')
+
+    # ---- 끝없는 하늘의 먼 무리처럼 북적일 때의 속도
+    cdp('Emulation.setDeviceMetricsOverride', {'width': 390, 'height': 844, 'deviceScaleFactor': 2, 'mobile': False})
+    js("home(); saved = null; begin(29)")
+    wait('live && war')
+    js("war.pads.slice(0, 14).forEach((p, i) => war.stand(['sun', 'rain', 'wind', 'bolt', 'snow'][i % 5], 2, i % 2, p)); war.pick = null; war.w = 5; war.begin(); war.hp = 1e6; for (let i = 0; i < 34; i++) war.enter({ k: ['mimic', 'twist', 'cloud', 'jelly', 'bat'][i % 5], way: 0 }, 60 + i * 24); war.gale = 9; for (const f of war.foes) f.hp = f.most = 1e8")
+    time.sleep(.8)
+    v = d.execute_async_script("const done = arguments[0], l = []; let a = performance.now(); const f = t => { const b = performance.now(); l.push(b - a); a = b; if (l.length < 90) requestAnimationFrame(f); else done(l.slice(5).reduce((p, q) => p + q) / 85); }; requestAnimationFrame(f)")
+    cost = js("const a = performance.now(); for (let i = 0; i < 40; i++) { war.step(1 / 60); drawWar(g, war, hand, clock); } return (performance.now() - a) / 40")
+    print(f'      화면 사이 {v:.1f}ms, 한 장면 셈과 그리기 {cost:.1f}ms')
+    assert v < 40, v
+    cdp('Emulation.clearDeviceMetricsOverride', {})
+    step('속도')
+
+
 def look(part):
     # ---- 화면 크기마다: 가로로 넘치지 않고, 눌러야 할 단추가 화면 안에 있고 다른 것에 가리지 않고, 글이 단추를 넘치지 않음
     device(phone=True)
@@ -450,6 +602,11 @@ def look(part):
         skyisle.finish(person(name), f'run-{name}', won(0, 10 + i))
     for i in range(11):
         skyisle.finish(me, f'run-look-{i}', won(i))
+    week = skyisle.state(me)['sky']['week']
+    for i, who in enumerate((mom, me)):
+        for n in range(3, 6) if who == mom else ():
+            skyisle.finish(who, f'run-lk-m{n}', won(n))
+        skyisle.finish(who, f'run-lk-s{i}', {'stage': week, 'waves': 31 - i, 'kills': 400, 'secs': 2000})
     with storage._db() as c, c:
         c.execute('UPDATE skyisle_saves SET shards = 1888 WHERE user_id = ?', (me,))
     hid = """const out = [], seen = e => { for (let p = e; p; p = p.parentElement) if (getComputedStyle(p).display === 'none' || getComputedStyle(p).visibility === 'hidden') return false; return true; };
@@ -487,6 +644,33 @@ def look(part):
             bad = js(hid, '#ov button:not([disabled])', True)
             assert not bad and js("return ov.scrollWidth <= ov.clientWidth"), (w, h, query, '함께 갈 친구', bad)
             js('shut(); home()')
+            js("tab = HEAVEN; panel()")      # 끝없는 하늘의 칸, 선물 고르기, 마무리 장면, 새 지도 둘
+            time.sleep(.2)
+            bad = js(hid, '#home button', h < 400)
+            assert not bad and js("const r = document.querySelector('.heaven').getBoundingClientRect(), e = document.querySelector('.heaven .marks').getBoundingClientRect(); return e.bottom <= r.bottom + 1 && e.right <= r.right + 1"), (w, h, query, '끝없는 하늘', bad)
+            js("tab = null; board = 'sky'; ranks()")
+            time.sleep(.28)
+            bad = js(hid, '#ov button', True)
+            assert not bad, (w, h, query, '끝없는 하늘 순위', bad)
+            js('shut(); scene()')
+            time.sleep(.28)
+            bad = js(hid, '#ov button', True)
+            assert not bad and js("return ov.scrollWidth <= ov.clientWidth"), (w, h, query, '마무리', bad)
+            js('shut(); begin(me.sky.week)')
+            wait('live && war')
+            js("war.w = 5; gifts(['reach', 'heal', 'chief'])")
+            time.sleep(.28)
+            bad = js(hid, '#ov button', True)
+            assert not bad, (w, h, query, '선물', bad)
+            for n in range(11, 29) if state()['open'] < 30 else ():      # 안 열린 판은 서버가 저장을 받지 않음. 첫 크기는 잠긴 판이 있는 채로, 다음부터는 모두 열린 채로 봄
+                skyisle.finish(me, f'run-look-{n}', won(n))
+            for n in (24, 29):
+                js('home(); saved = null; begin(arguments[0])', n)
+                wait('live && war')
+                time.sleep(.1)
+                lost = js("return war.pads.filter(p => { const r = cv.getBoundingClientRect(), [x, y] = toScreen(p.x, p.y); return document.elementFromPoint(r.x + x, r.y + y) !== cv; }).map(p => p.i)")
+                assert not lost, (w, h, query, n, '가린 자리', lost)
+            js("home(); saved = null; store.set('run', null); store.set('unsent', [])")
             for k in ('isle', 'book', 'rank', 'help'):      # 긴 것은 밀어서 볼 수 있고 끝에 닫기 단추
                 js(f"DO.{k}()")
                 time.sleep(.28)
@@ -581,7 +765,9 @@ try:
             with storage._db() as c, c:
                 c.execute('DELETE FROM skyisle_saves WHERE user_id = ?', (me,))
         more()
-    if part not in ('play', 'more'):
+    if part in ('', 'last'):
+        last()
+    if part not in ('play', 'more', 'last'):
         look(part)
     print('OK e2e_skyisle')
 finally:

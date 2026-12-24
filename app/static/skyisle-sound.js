@@ -1,4 +1,4 @@
-// 구름섬 날씨지기: 소리. 배경음악 여섯과 효과음(로컬 AI로 만든 mp3, mockups/games-3d-tool/minicar-full/sound.py·mix.py의 sky), 가락은 합성음
+// 구름섬 날씨지기: 소리. 배경음악 여덟과 효과음(로컬 AI로 만든 mp3, mockups/games-3d-tool/minicar-full/sound.py·mix.py의 sky), 가락은 합성음
 // 화면을 한 번 누른 뒤부터 남. 받지 못한 소리는 없는 대로 넘어감
 'use strict';
 
@@ -65,6 +65,7 @@ const sound = (() => {
         sky() { tune([880, 1175, 1480, 1760], .5, .1, .09); }, wave() { tune([392, 523], .22, .13, .13); }, pass() { tune([659, 784, 1047], .2, .12, .09); },
         bite() { once('bite', 1, 1, .2); tone(240, 90, .3, .2, 'sawtooth'); }, kite() { once('gust', 1, 1, .5); }, drum() { once('drum', 1, 1.2, .5); tone(150, 60, .35, .3, 'sine'); tone(150, 60, .35, .3, 'sine', .28); }, wall() { once('thud', .8, 1.5); tune([784, 1047], .16, .1, .08); }, melt() { once('drop', .7, .8); }, guard() { tone(1500, 900, .06, .05, 'square'); }, burst(o) { if (o.A.burst) once('bolt', 1.5, .45, .2); },
         chill() { once('ice', .7, 1.4, .2); }, rod() { once('bolt', 1.2, .8, .5); }, stamp() { once('boar', 1, 1, 2); }, blizzard() { once('gust', .6, 1.6, 2); }, thunder() { once('bolt', .9, 1); }, shell() { once('roar', 1.3, .6, 2); }, hatch() { once('drop', .7, 1.4); }, swing() { once('wind', 1.3, .7, .2); },
+        gate() { once('gust', 1.5, .35, .5); }, dim() { once('roar', .75, 1, 2); }, gale() { once('gust', .7, 1.6, 2); }, change() { once('bolt', .7, 1.2, 1); once('roar', .9, 1, 2); }, 'clear-eye'() { tune([784, 1047, 1319], .3, .08, .08); }, gift() { tune([659, 784, 988, 1319, 1568], .3, .13, .07); once('cheer', 1.2, .4, 1); },
         over(win) { if (win) { once('cheer', 1, 1.2, 1); tune([523, 659, 784, 1047, 784, 1047, 1319], .32, .15, .12); } else tune([392, 330, 294, 220], .4, .16, .2); },
     };
     return {

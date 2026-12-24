@@ -28,7 +28,7 @@
     };
 
     // 계정에 저장한 게임 (서버 games.py·kkachi.py·bagknight.py·submarine.py·minicar.py·skyisle.py의 brief). 닿지 않거나 볼 수 없으면 null.
-    // playing(run)은 하던 판의 한 줄과 진행 정도, idle(d)는 하던 판이 없을 때의 한 줄, score(best)는 최고 기록을 적는 법
+    // playing(run)은 하던 판의 한 줄과 진행 정도, idle(d)는 하던 판이 없을 때의 한 줄, score(best, d)는 최고 기록을 적는 법
     const kept = (game, playing, idle = () => '새 게임을 시작해 보세요', score = best => `최고 ${best.toLocaleString('ko-KR')}점`) => async () => {
         let d = null;
         try {
@@ -42,7 +42,7 @@
             status: idle(d),
             progress: 0,
             ...run && playing(run),
-            records: [rank ? `이번 주 ${where || '가족'} ${rank}위` : '', best ? score(best) : ''].filter(Boolean).join(' · '),
+            records: [rank ? `이번 주 ${where || '가족'} ${rank}위` : '', best ? score(best, d) : ''].filter(Boolean).join(' · '),
         };
     };
     window.seogoSummary = kept('seogo', run => ({ status: `레벨 ${run.level}, 새벽까지 ${Math.floor(run.left / 60)}:${String(run.left % 60).padStart(2, '0')}`, progress: 1 - run.left / 600 }));
@@ -50,7 +50,7 @@
     window.bagknightSummary = kept('bagknight', run => ({ status: `${run.depth > 1 ? `깊이 ${run.depth}, ` : ''}${run.place}`, progress: run.room / 12 }));
     window.submarineSummary = kept('submarine', null, d => d.dives ? `${d.where_to}까지 열었어요, 전설의 보물 ${d.legends}/4` : '산호 바다에서 첫 잠수를 해 보세요', best => `한 번에 최고 ${best.toLocaleString('ko-KR')}`);
     window.minicarSummary = kept('minicar', null, d => d.races ? `${d.where_to}까지 열었어요, 모은 차 ${d.cars}/8` : '거실에서 첫 경주를 해 보세요', best => `메달 ${best}/4`);
-    window.skyisleSummary = kept('skyisle', run => ({ status: `${run.place}, ${run.wave}번째 무리`, progress: (run.wave - 1) / run.waves }), d => d.plays ? `${d.where_to}까지 열었어요` : '첫 바람 언덕에서 샘을 지켜 보세요', best => `별 ${best}/36`);
+    window.skyisleSummary = kept('skyisle', run => ({ status: `${run.place}, ${run.wave}번째 무리`, progress: Math.min(1, (run.wave - 1) / run.waves) }), d => d.plays ? `${d.where_to}까지 열었어요` : '첫 바람 언덕에서 샘을 지켜 보세요', (best, d) => `별 ${best}/${d.most}${d.sky ? `, 끝없는 하늘 ${d.sky}무리` : ''}`);
 
     if (!document.getElementById('game-sudoku')) return;
     if (window.LedgerApp) document.documentElement.classList.add('in-app');

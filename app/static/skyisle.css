@@ -1,6 +1,6 @@
 /* 구름섬 날씨지기. 색은 이름표에서: 남빛 테두리, 흰 구름, 햇살 노랑. 날씨마다 색이 하나씩 (skyisle-rules.js의 SKY)
    게임 화면(.stage)은 밝은·어두운 화면에서 같은 색이고, 위쪽 바만 다른 화면과 같은 tokens.css·nav.css. 색 이름은 따로 둠(--sk-…) */
-@font-face { font-family: "Sky Jua"; src: url("/skyisle/jua.woff2?v=cf1b1371") format("woff2"); font-display: swap; }      /* 게임에 나오는 글자만 담음 (OFL). 글을 바꾸면 mockups/games-graphics-tool/skyisle/font.py로 다시 만들기 */
+@font-face { font-family: "Sky Jua"; src: url("/skyisle/jua.woff2?v=9dd1051d") format("woff2"); font-display: swap; }      /* 게임에 나오는 글자만 담음 (OFL). 글을 바꾸면 mockups/games-graphics-tool/skyisle/font.py로 다시 만들기 */
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { overflow: hidden; background: #8fcdf2; font-family: var(--font); font-size: 16px; -webkit-text-size-adjust: 100%; }
@@ -143,8 +143,8 @@ a { color: inherit; text-decoration: none; }
 .name h1 img { width: min(58cqw, 27cqh, 300px); margin: 0 auto; }
 .in-app .name h1 { margin-top: -30px; }
 #panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 12px calc(var(--sk-low) + 13px); border-top: 3px solid var(--sk-line); border-radius: 24px 24px 0 0; background: linear-gradient(#f5fcff, #d8eefc); pointer-events: auto; }
-#tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
-.stage #tabs button { min-height: 40px; padding: 2px 2px 4px; border-radius: 13px; background: #cfe5f4; color: #35557f; font-size: 15px; line-height: 1.15; }
+#tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.stage #tabs button { min-height: 36px; padding: 2px 2px 4px; border-radius: 13px; background: #cfe5f4; color: #35557f; font-size: 15px; line-height: 1.15; }
 .stage #tabs .on { background: var(--sk-line); color: #fff; }
 #map { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .stage .spot { position: relative; min-height: 66px; display: grid; align-content: center; justify-items: center; gap: 3px; padding: 5px 3px 7px; border: 3px solid var(--sk-line); border-radius: 15px; background: var(--sk-page); font-size: 15px; line-height: 1.15; }
@@ -152,6 +152,16 @@ a { color: inherit; text-decoration: none; }
 .spot.shut { background: #c9d9e6; border-color: #8ba3bd; color: #4c6484; }
 .spot.boss::after { content: "대장"; position: absolute; right: -4px; top: -11px; padding: 0 7px 1px; border-radius: 9px; background: var(--sk-bad); color: #fff; font-size: 12px; line-height: 1.5; }
 .stage .spot.boss { padding-top: 9px; }
+/* 끝없는 하늘의 칸 (판 여섯 칸과 같은 높이) */
+#map.sky-on { grid-template-columns: minmax(0, 1fr); }
+.heaven { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 11px; min-height: 139px; padding: 6px 10px 6px 6px; border: 3px solid var(--sk-line); border-radius: 17px; background: linear-gradient(#fff, #e7f0ff); }
+.heaven > img { width: 92px; height: 100%; min-height: 0; max-height: 145px; align-self: center; object-fit: cover; border-radius: 11px; }
+.heaven p { display: grid; align-content: center; gap: 4px; font-size: 14px; line-height: 1.35; }
+.heaven p > b { font-size: 19px; line-height: 1.2; }
+.heaven .marks { display: flex; flex-wrap: wrap; gap: 3px 6px; }
+.heaven i { padding: 1px 9px 2px; border-radius: 9px; background: #dbe8fb; }
+.heaven.shut { background: #c9d9e6; border-color: #8ba3bd; color: #3d5474; }
+.heaven.shut > img { filter: grayscale(1) brightness(.8); opacity: .6; }
 .stars { display: inline-flex; gap: 1px; }
 .stars img { width: 17px; height: 17px; }
 .stars .no { filter: grayscale(1) brightness(1.2); opacity: .42; }
@@ -197,6 +207,18 @@ a { color: inherit; text-decoration: none; }
 .stage .pick { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: 4px; padding: 10px 8px 13px; font-size: 15px; }
 .pick > img { height: 104px; max-width: 100%; object-fit: contain; }
 .pick b { font-size: 20px; }
+.gifts { display: grid; gap: 9px; }
+.stage .gifts .btn { display: grid; grid-template-columns: 58px minmax(0, 1fr); justify-items: start; gap: 11px; min-height: 74px; padding: 7px 12px 11px 9px; text-align: left; font-size: 15px; }
+.gifts img { width: 58px; height: 54px; object-fit: contain; }
+.gifts span { display: grid; gap: 1px; }
+.gifts b { font-size: 19px; }
+.gifts em { font-size: 14px; color: var(--sk-good); }
+.got { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px 6px; }
+.got span { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px 3px 5px; border-radius: 11px; background: var(--sk-page2); font-size: 14px; }
+.got img { width: 20px; height: 20px; object-fit: contain; }
+.card .scene { width: calc(100% + 30px); max-width: none; margin: -19px -15px 0; border-radius: 21px 21px 0 0; aspect-ratio: 960 / 844; object-fit: cover; max-height: 52cqh; }
+.stage .seg button { min-height: 42px; border-radius: 13px; background: #cfe5f4; color: #35557f; font-size: 16px; }
+.stage .seg .on { background: var(--sk-line); color: #fff; }
 .skies { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .stage .skies button { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 84px; border: 3px solid var(--sk-line); border-radius: 15px; background: color-mix(in srgb, var(--c) 20%, #fff); }
 .skies button:disabled { opacity: .45; }
@@ -274,11 +296,16 @@ a { color: inherit; text-decoration: none; }
 }
 @container (max-height: 470px) and (orientation: landscape) {
     #cards, .picked #mate { height: 84px; }
+    .cardb p { gap: 3px; font-size: 13px; }
     .play .wide #dock { gap: 6px; }
     #panel, .wide #panel { gap: 7px; }
     .wide #home { --panel: 370px; }
     .wide #panel { padding-bottom: calc(var(--sk-low) + 8px); }
-    .stage #tabs button { min-height: 35px; }
+    .stage #tabs button { min-height: 34px; }
+    .heaven { min-height: 100px; grid-template-columns: 70px minmax(0, 1fr); padding-block: 4px; }
+    .heaven > img { width: 70px; max-height: 108px; }
+    .stage .gifts .btn { min-height: 58px; }
+    .gifts img { width: 46px; height: 42px; }
     .stage .spot { min-height: 47px; padding: 3px 3px 5px; font-size: 14px; }
     .stage #leave .hot { min-height: 48px; font-size: 19px; }
     #row .btn { min-height: 40px; padding: 3px 8px 6px; font-size: 15px; }

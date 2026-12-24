@@ -6,7 +6,7 @@ H = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [H, os.getcwd()]
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from scipy import ndimage as nd
-from roads import GOAL, ICE, MAPS, PADS, RODS, START, smooth
+from roads import EYES, GATES, GOAL, GOALS, ICE, MAPS, PADS, RODS, START, smooth
 OUT = os.path.join(H, '..', '..', '..', 'app', 'static', 'skyisle'); JS = os.path.join(H, '..', '..', '..', 'app', 'static', 'skyisle-roads.js'); os.makedirs(OUT, exist_ok=True)
 S, N = 'out/sky/', 'out/defense/n_w_'
 # 게임의 이름: (그림, 배경색 m 자홍 · g 초록, 키)
@@ -22,11 +22,12 @@ CUTS = dict(sun1=(N+'sun1_2', 'm', 300), sun2=(N+'sun2_2', 'm', 320), sun3=(N+'s
  hare1=(S+'hare1_2', 'm', 300), hare2=(S+'hare2_5', 'm', 340), hare3=(S+'hare3_2', 'm', 400), hare4=(S+'hare4_2', 'm', 400),
  glide1=(S+'glide1_1', 'm', 300), glide2=(S+'glide2_5', 'm', 340), glide3=(S+'glide3_4', 'm', 400), glide4=(S+'glide4_6', 'm', 400),
  beetle=(S+'beetle_1', 'g', 240), bat=(S+'bat_2', 'm', 220), boar=(S+'boar_2', 'g', 460), ball=(S+'ball_2', 'm', 240), jelly=(S+'jelly_3', 'm', 260), mammoth=(S+'mammoth_5', 'm', 460),
+ mimic=(S+'mimic_4', 'g', 240), twist=(S+'twist_1', 'm', 260), king=(S+'king_1', 'g', 480), king2=(S+'king2_4', 'g', 420),
  uru=(S+'uru_2', 'g', 360), uru2=(S+'uru2_1', 'g', 380), sobok=(S+'sobok_2', 'm', 360), sobok2=(S+'sobok2_2', 'm', 380), rod=(S+'rod_1', 'g', 160), snowman=(S+'snowman_3', 'm', 260),
  kid=(N+'kid_1', 'g', 360), kid2=(S+'kid2_3', 'g', 420), vine=(S+'vine_2', 'm', 220), drop=(S+'drop_1', 'm', 128), shard=(S+'shard_1', 'g', 160), star=(S+'star_1', 'g', 128),
  **{f'k-{k}': (f'{S}k_{k}_{i}', 'g' if k == 'sun' else 'm', 128) for k, i in dict(sun=2, rain=2, bolt=1, snow=2, wind=2).items()},
  **{f'h-{k}': (f'{S}h_{k}_{i}', 'g' if k in ('jar', 'kite') else 'm', 240) for k, i in dict(spring=1, jar=1, kite=1, bell=2, nest=1).items()})
-FLAT = {'m-m1': (S+'m1_1', (768, 1664), 84), 'm-m2': (S+'m2_3', (768, 1664), 84), 'm-m3': (S+'m3_2', (768, 1664), 84), 'm-m4': (S+'m4_7', (768, 1664), 84), 'm-m5': (S+'m5_1', (768, 1664), 82), 'm-m6': (S+'m6_4', (768, 1664), 82), 'm-m7': (S+'m7_4', (768, 1664), 82), 'm-m8': (S+'m8_2', (768, 1664), 82), 'home-p': (S+'home_2', (832, 1472), 82), 'home-l': (S+'wide_4', (1472, 832), 82)}
+FLAT = {'m-m1': (S+'m1_1', (768, 1664), 84), 'm-m2': (S+'m2_3', (768, 1664), 84), 'm-m3': (S+'m3_2', (768, 1664), 84), 'm-m4': (S+'m4_7', (768, 1664), 84), 'm-m5': (S+'m5_1', (768, 1664), 82), 'm-m6': (S+'m6_4', (768, 1664), 82), 'm-m7': (S+'m7_4', (768, 1664), 82), 'm-m8': (S+'m8_2', (768, 1664), 82), 'm-m9': (S+'m9_4', (768, 1664), 82), 'm-m10': (S+'m10_6', (768, 1664), 82), 'home-p': (S+'home_2', (832, 1472), 82), 'home-l': (S+'wide_4', (1472, 832), 82)}
 def tidy(im, bg):
     """cut.py가 배경을 지운 뒤 남은 찌꺼기와 가장자리에 물든 색 지우기"""
     a = np.asarray(im).astype(np.float32).copy(); r, g, b, al = (a[..., i] for i in range(4)); h = a.shape[0]
@@ -64,22 +65,28 @@ def cards():
     scene(1120, 546).convert('RGB').save(f'{OUT}/card.webp', quality=84, method=6)
     g = scene(1200, 630); L = Image.open(f'{OUT}/logo.webp'); L = L.resize((420, round(L.height * 420 / L.width)), Image.LANCZOS); g.alpha_composite(L, (390, 14)); g.convert('RGB').save(f'{OUT}/share.jpg', quality=86)
     g = cover(B, 360, 360, .1, .6); stamp(g, 'sun3', 180, 348, 330); m = Image.new('L', (720, 720)); ImageDraw.Draw(m).rounded_rectangle((0, 0, 719, 719), 96, fill=255); g.putalpha(m.resize((360, 360), Image.LANCZOS)); g.resize((240, 240), Image.LANCZOS).save(f'{OUT}/icon.webp', quality=88)
+def end():      # 마지막 판을 이긴 뒤의 장면: 마음이 풀린 대왕과 모두
+    g = Image.open(S + 'end_3.png').convert('RGBA').crop((0, 60, 1024, 960)).resize((960, 844), Image.LANCZOS)
+    for k, x, y, h, f in (('king2', 480, 640, 360, 0), ('snow3', 130, 610, 190, 0), ('bolt3', 806, 620, 190, 1), ('glide4', 690, 640, 130, 0), ('hare3', 268, 650, 150, 0), ('sun3', 160, 756, 210, 0), ('rain3', 852, 764, 190, 1), ('uru', 330, 760, 180, 0), ('kid', 480, 790, 200, 1), ('sobok', 622, 762, 180, 0), ('quill4', 734, 800, 140, 0), ('wind2', 250, 812, 126, 0), ('duck2', 386, 826, 104, 0), ('fly2', 582, 822, 104, 0)): stamp(g, k, x, y, h, bool(f))
+    g.convert('RGB').save(f'{OUT}/end.webp', quality=84, method=6)
+def thumbs():      # 끝없는 하늘의 칸에 보이는 작은 지도
+    for k in MAPS: Image.open(f'{OUT}/m-{k}.webp').convert('RGB').resize((276, 598), Image.LANCZOS).crop((0, 70, 276, 505)).save(f'{OUT}/t-{k}.webp', quality=80, method=6)
 def write():
     J = {}
     for k, m in MAPS.items():
         ways = []
         for w in m['ways']:
             P = []
-            for r in w: Q = smooth(m['roads'][r], 4); P += Q[1:] if P else Q
+            for r in w: Q = smooth(m['roads'][r], 4); P += Q[1:] if P and P[-1] == Q[0] else Q
             y0 = START.get(k, 0) * 2
             while len(P) > 2 and P[1][1] < y0: P.pop(0)      # 나무 뒤에 가린 곳은 빼고, 보이는 데서 시작
             ways.append([round(v / 2, 1) for p in P for v in p])
         L = PADS[k]; mark = [i for i, _ in sorted(((i, p[2]) for i, p in enumerate(L) if len(p) > 2), key=lambda q: q[1])]
-        J[k] = dict(ways=ways, pads=[list(p[:2]) for p in L], vines=[] if k in RODS else mark, rods=mark if k in RODS else [], ice=[list(c) for c in ICE.get(k, [])], goal=[GOAL[0] / 2, GOAL[1] / 2])
+        J[k] = dict(ways=ways, pads=[list(p[:2]) for p in L], vines=[] if k in RODS else mark, rods=mark if k in RODS else [], ice=[list(c) for c in ICE.get(k, [])], gates=[list(c) for c in GATES.get(k, [])], eyes=[list(c) for c in EYES.get(k, [])], goal=[v / 2 for v in GOALS.get(k, GOAL)])
     P = {f.rsplit('.', 1)[0]: [hashlib.md5(open(f'{OUT}/{f}', 'rb').read()).hexdigest()[:8]] + ([] if f.endswith('.webp') else [f.rsplit('.', 1)[1]]) for f in sorted(os.listdir(OUT)) if f.endswith('.webp')}
     dump = lambda o: json.dumps(o, separators=(', ', ': '))
     with open(JS, 'w', encoding='utf-8', newline='\n') as f:
-        f.write("// 구름섬 날씨지기: 길·자리와 그림 목록. mockups/games-graphics-tool/skyisle/pack.py가 씀 (손으로 고치지 않음)\n// ways: 길마다 점 [x, y, x, y, …] (지도 그림의 두 점이 한 칸), pads: 친구가 설 자리, vines: 덩굴이 덮는 차례, rods: 번개 바위가 서는 차례, ice: 길이 미끄러운 동그라미 [x, y, 반지름], PICS: 그림의 판 번호\n'use strict';\n\nconst ROADS = {\n" + ''.join(f"    {k}: {{ goal: {dump(o['goal'])}, vines: {dump(o['vines'])},{''.join(f' {n}: {dump(o[n])},' for n in ('rods', 'ice') if o[n])} pads: {dump(o['pads'])},\n        ways: {dump(o['ways'])} }},\n" for k, o in J.items()) + '};\nconst PICS = ' + dump(P) + ';\n')
+        f.write("// 구름섬 날씨지기: 길·자리와 그림 목록. mockups/games-graphics-tool/skyisle/pack.py가 씀 (손으로 고치지 않음)\n// ways: 길마다 점 [x, y, x, y, …] (지도 그림의 두 점이 한 칸), pads: 친구가 설 자리, vines: 덩굴이 덮는 차례, rods: 번개 바위가 서는 차례, ice: 길이 미끄러운 동그라미 [x, y, 반지름], gates: 회오리로 건너뛰는 곳 [x, y, X, Y], eyes: 폭풍의 눈이 옮겨 다니는 자리, PICS: 그림의 판 번호\n'use strict';\n\nconst ROADS = {\n" + ''.join(f"    {k}: {{ goal: {dump(o['goal'])}, vines: {dump(o['vines'])},{''.join(f' {n}: {dump(o[n])},' for n in ('rods', 'ice', 'gates', 'eyes') if o[n])} pads: {dump(o['pads'])},\n        ways: {dump(o['ways'])} }},\n" for k, o in J.items()) + '};\nconst PICS = ' + dump(P) + ';\n')
     import re      # 화면 글에 바로 적힌 그림의 판 번호도 함께 바꿈
     for f in ('skyisle.html', 'games.html', 'dashboard.js'):
         p = os.path.join(H, '..', '..', '..', 'app', 'static', f); s = open(p, encoding='utf-8', newline='').read(); t = re.sub(r'/skyisle/([a-z0-9-]+)\.webp\?v=\w+', lambda m: f'/skyisle/{m[1]}.webp?v={P[m[1]][0]}', s)
@@ -91,6 +98,8 @@ if __name__ == '__main__':
         for k, (src, size, q) in FLAT.items():
             if k.startswith(some) and os.path.exists(src + '.png'): Image.open(src + '.png').convert('RGB').resize(size, Image.LANCZOS).save(f'{OUT}/{k}.webp', quality=q, method=6)
         if some == ('',): logo(); cards()
+        if some == ('',) or 'end' in some: end()
+        if some == ('',) or 't-' in some: thumbs()
         L = list(CUTS); W = Image.new('RGB', (12 * 150, (len(L) + 11) // 12 * 150), '#7d8896')
         for i, k in enumerate(L): im = Image.open(f'{OUT}/{k}.webp').convert('RGBA'); im.thumbnail((142, 142)); W.paste(im, (i % 12 * 150 + 4, i // 12 * 150 + 4), im)
         W.save('see_skypack.jpg', quality=90)

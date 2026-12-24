@@ -125,9 +125,15 @@ function show(what, o) {
     else if (what === 'melt') { fx.puff(o.x, o.y - 10, '#dff3ff', 8, 10); fx.add('splash', { x: o.x, y: o.y, r: 24, c: '#9fd6ff' }, .5); }
     else if (what === 'stamp') { fx.puff(o.x, o.y - 4, '#c9b8a0', 9, 12); fx.quake(4); }
     else if (what === 'blizzard') { fx.flash = .6; fx.quake(5); }
+    else if (what === 'gate') { fx.add('gust', { x: o.x, y: o.y - 6, r: 34 }, .5); fx.bits(o.x, o.y - 10, TINT.wind, 6, 70); }
+    else if (what === 'dim') { fx.quake(5); fx.puff(...eye.at, '#6b6390', 12, 26); }
+    else if (what === 'clear-eye') { fx.add('ring', { x: eye.at[0], y: eye.at[1], r: EYE.r, c: '#ffd45e' }, .7); }
+    else if (what === 'gale') { fx.quake(4); fx.add('gust', { x: o.x, y: o.y - 20, r: 90, big: true }, .9); }
+    else if (what === 'change') { fx.flash = .7; fx.quake(6); fx.puff(o.x, o.y - 50, SKY[o.sky].c, 14, 20); fx.add('ring', { x: o.x, y: o.y - 20, r: 90, c: TINT[o.sky][0] }, .6); }
+    else if (what === 'gift') fx.flash = .5;
     else if (what === 'fell') {
         const { f, pay } = o, h = f.F.h * f.z;
-        fx.puff(f.x, f.y - h * .4, f.F.sky ? SKY[f.F.sky].c : '#6d7686', f.F.boss ? 14 : f.chief ? 9 : 5, f.F.boss ? 20 : f.chief ? 13 : 9);
+        fx.puff(f.x, f.y - h * .4, f.sky ? SKY[f.sky].c : '#6d7686', f.F.boss ? 14 : f.chief ? 9 : 5, f.F.boss ? 20 : f.chief ? 13 : 9);
         fx.bits(f.x, f.y - h * .5, ['#fff', '#8fd3ff'], f.F.boss ? 24 : 5, 80);
         if (pay > 1) fx.num(f.x, f.y - 10, '+' + pay, '#3aa0ff', f.F.boss || f.chief ? 1.4 : .9);
         if (f.F.boss) { fx.quake(8); fx.flash = .8; }
@@ -239,7 +245,7 @@ function badge(g, k, x, y, s = 13) { const c = cut('k-' + k, s); dot(g, x, y, s 
 function range(g, x, y, r, c) { g.globalAlpha = .18; dot(g, x, y, r, c, r); g.globalAlpha = .9; g.strokeStyle = c; g.lineWidth = 2; g.setLineDash([7, 6]); g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
 function drawMate(g, m, war, t, ghost) {
     const A = war.form(m), h = TALL[m.k][m.stage], since = war.t - m.hit, born = Math.min(1, (war.t - m.born) / .4), x = ghost ? ghost[0] : m.x, y = ghost ? ghost[1] : m.y;
-    const beat = Math.sin(t * 2.6 + m.id * 1.7), kick = since < .22 ? Math.sin(since / .22 * Math.PI) : 0, pop = born < 1 ? 1 + Math.sin(born * Math.PI) * .22 : 1, today = skyOf(m.k) === war.sky, cold = war.cold > 0 && !ghost;
+    const beat = Math.sin(t * 2.6 + m.id * 1.7), kick = since < .22 ? Math.sin(since / .22 * Math.PI) : 0, pop = born < 1 ? 1 + Math.sin(born * Math.PI) * .22 : 1, today = skyOf(m.k) === war.sky, cold = war.cold > 0 && !ghost, lit = !ghost && war.inEye(m);
     let up = HOVER[m.k] ? HOVER[m.k] + Math.sin(t * 3 + m.id) * 2.5 : 0, X = x, Y = y;
     if (m.leap && !ghost) {      // 토끼: 내려앉을 곳까지 뛰어갔다가 돌아옴
         const s = m.leap, q = s.done ? 1 + (war.t - s.end) / .36 : s.t / s.T;
@@ -249,6 +255,7 @@ function drawMate(g, m, war, t, ghost) {
     if (!ghost) {
         dot(g, x, y, 23, 'rgba(255, 255, 255, .55)', 12);
         if (today) { g.globalAlpha = .55 + Math.sin(t * 4) * .2; g.strokeStyle = hueOf(m.k); g.lineWidth = 3; g.beginPath(); g.ellipse(x, y, 25, 13.5, 0, 0, TAU); g.stroke(); g.globalAlpha = 1; }
+        if (lit) { g.globalAlpha = .5 + Math.sin(t * 3 + m.id) * .15; dot(g, x, y, 30, '#ffd84a', 16); g.globalAlpha = 1; }
         dot(g, X, Y - 1, 16 - up * .12, 'rgba(24, 48, 84, .28)', 7 - up * .06);
     }
     const o = { flip: m.side || 1, sx: (1 - beat * .012 + kick * .08) * pop, sy: (1 + beat * .02 - kick * .1) * pop, alpha: ghost ? .85 : 1 };
@@ -258,15 +265,24 @@ function drawMate(g, m, war, t, ghost) {
     if (ghost) return;
     for (let i = 0; i <= m.stage; i++) { const c = cut('star', 10); if (c) g.drawImage(c, x + (i - m.stage / 2) * 9 - 5, y + 7, 10, 10); }
     if (m.thrill > 0) for (let i = 0; i < 3; i++) { const q = (t * 1.3 + i / 3) % 1; g.globalAlpha = 1 - q; dot(g, x + (i - 1) * 15, y - 8 - q * 34, 3.4 * (1 - q * .5), i % 2 ? '#ffe14a' : '#c79bff'); g.globalAlpha = 1; }
+    if (lit) for (let i = 0; i < 2; i++) { const q = (t * .9 + i / 2 + m.id * .3) % 1; g.globalAlpha = Math.sin(q * Math.PI); const X = x + (i ? 17 : -18), Y = y - 14 - q * 34; g.fillStyle = '#fff3a0'; g.beginPath(); g.moveTo(X, Y - 5); g.quadraticCurveTo(X, Y, X + 5, Y); g.quadraticCurveTo(X, Y, X, Y + 5); g.quadraticCurveTo(X, Y, X - 5, Y); g.quadraticCurveTo(X, Y, X, Y - 5); g.fill(); g.globalAlpha = 1; }
     if (m.fast > 1) { g.fillStyle = m.pad.rod && m.fast < 1.5 ? '#d99a00' : '#35a97c'; for (const i of [0, 1]) { const Y = y - 6 - i * 5 - t * 8 % 5; g.beginPath(); g.moveTo(x + 21, Y - 4); g.lineTo(x + 25, Y); g.lineTo(x + 17, Y); g.fill(); } }
 }
 function drawFoe(g, f, war, t) {
-    const F = f.F, h = F.h * f.z, step = Math.sin(t * (F.v > 40 ? 15 : 8) + f.id * 2.1), ready = f.dash > DASH.go, moving = !(f.stop > 0 || f.air > 0 || f.shell > 0 || war.t - (f.held ?? -9) < .1), soar = SOAR[f.k] ? SOAR[f.k] * f.z + Math.sin(t * (f.k === 'bat' ? 7 : 2.4) + f.id) * 3.5 : 0, lift = f.air > 0 ? Math.min(1, f.air * 3) * (30 + Math.sin(t * 6 + f.id) * 4) + soar : soar ? soar : f.k === 'frog' && f.jump ? Math.sin(f.jump * Math.PI) * 24 : f.k === 'whale' ? 6 + Math.sin(t * 2) * 5 : 0;
+    const F = f.F, warp = f.warp > 0 ? Math.max(.02, Math.abs(1 - f.warp / WARP * 2)) : 1, h = F.h * f.z, step = Math.sin(t * (F.v > 40 ? 15 : 8) + f.id * 2.1), ready = f.dash > DASH.go, moving = !(f.stop > 0 || f.air > 0 || f.shell > 0 || war.t - (f.held ?? -9) < .1), soar = SOAR[f.k] ? SOAR[f.k] * f.z + Math.sin(t * (f.k === 'bat' ? 7 : 2.4) + f.id) * 3.5 : 0, lift = f.air > 0 ? Math.min(1, f.air * 3) * (30 + Math.sin(t * 6 + f.id) * 4) + soar : soar ? soar : f.k === 'frog' && f.jump ? Math.sin(f.jump * Math.PI) * 24 : f.k === 'whale' ? 6 + Math.sin(t * 2) * 5 : 0;
     dot(g, f.x, f.y, h * .33, 'rgba(24, 40, 74, .28)', h * .13);
+    if (f.k === 'twist') whirl(g, f.x, f.y - 6, WHIRL.r * f.z * .8, t, .5, moving);
     const squash = f.k === 'frog' ? f.jump ? 1.08 : 1 - Math.max(0, f.leap / LEAP.rest - .6) * .3 : 1, hide = f.shell > 0 ? .78 + Math.sin(t * 20) * .015 : 1, born = clamp(f.s / 26, 0, 1);
-    const o = { flip: (f.dx < -.25 ? -1 : 1) * (f.k === 'whale' ? -1 : 1), sy: (1 + (moving ? step * .035 : 0)) * squash * hide, sx: (1 - (moving ? step * .03 : 0)) / Math.sqrt(squash), turn: f.air > 0 ? Math.sin(t * 7 + f.id) * .3 : ready ? Math.sin(t * 40) * .05 : f.dash > 0 ? .12 * (f.dx < 0 ? -1 : 1) : moving && !F.boss && !soar ? step * .05 : 0, spin: f.k === 'ball' ? Math.sin(f.s / 13) * .42 : 0, alpha: (f.faded ? .28 : 1) * born }, y = f.y + 3 - lift - (moving && !F.boss && !soar ? Math.abs(step) * 2 : 0);
+    const o = { flip: (f.dx < -.25 ? -1 : 1) * (f.k === 'whale' ? -1 : 1), sy: (1 + (moving ? step * .035 : 0)) * squash * hide, sx: (1 - (moving ? step * .03 : 0)) / Math.sqrt(squash), turn: f.air > 0 ? Math.sin(t * 7 + f.id) * .3 : ready ? Math.sin(t * 40) * .05 : f.dash > 0 ? .12 * (f.dx < 0 ? -1 : 1) : moving && !F.boss && !soar ? step * .05 : 0, spin: f.k === 'ball' ? Math.sin(f.s / 13) * .42 : warp < 1 ? (1 - warp) * 5 : 0, alpha: (f.faded ? .28 : 1) * born }, y = f.y + 3 - lift - (moving && !F.boss && !soar ? Math.abs(step) * 2 : 0);
+    if (warp < 1) { o.sx *= warp; o.sy *= warp; }
     if (f.k === 'bat') o.sy *= 1 + Math.sin(t * 16 + f.id) * .1;
     if (f.dash > 0 && !ready) for (let i = 0; i < 3; i++) { const q = (t * 3 + i / 3) % 1; g.globalAlpha = (1 - q) * .6; dot(g, f.x - f.dx * (20 + q * 40) + (i - 1) * 12, f.y - f.dy * (20 + q * 40) - 4, 7 + q * 8, '#e8dcc8'); g.globalAlpha = 1; }
+    if ((f.swept > 0 || war.gale > 0 && !F.boss) && moving) { g.strokeStyle = '#d6fff0'; g.lineWidth = 2.4; g.lineCap = 'round'; g.globalAlpha = .8; g.beginPath(); for (let i = 0; i < 3; i++) { const q = (t * 2.4 + i / 3 + f.id * .2) % 1, X = f.x - f.dx * (h * .35 + q * 16) + (i - 1) * 7 * f.dy, Y = f.y - h * .4 - f.dy * (h * .35 + q * 16) + (i - 1) * 9 * Math.abs(f.dx); g.moveTo(X, Y); g.lineTo(X - f.dx * 9, Y - f.dy * 9); } g.stroke(); g.globalAlpha = 1; }
+    if (f.sky && !F.sky && warp === 1) {      // 날씨를 바꿔 입는 변덕구름과 먹구름대왕: 몸 둘레의 빛
+        const q = clamp((war.t - (f.changed ?? -9)) / .5, 0, 1);
+        const r = h * (.74 + (1 - q) * .35), L = g.createRadialGradient(f.x, f.y - h * .46, r * .35, f.x, f.y - h * .46, r);
+        L.addColorStop(0, TINT[f.sky][0]); L.addColorStop(1, TINT[f.sky][0] + '00'); g.globalAlpha = .8 + (1 - q) * .2; g.fillStyle = L; g.fillRect(f.x - r, f.y - h * .46 - r, r * 2, r * 2); g.globalAlpha = 1;
+    }
     put(g, f.k, f.x, y, h, o);
     const since = war.t - f.hit;
     if (since < .09) put(g, f.k, f.x, y, h, { ...o, white: '#ffffff', alpha: F.boss ? .2 : .75 });
@@ -284,14 +300,15 @@ function drawFoe(g, f, war, t) {
 /* 힘 막대와 기운 표시는 맨 위에 */
 function drawBar(g, f) {
     const h = f.F.h * f.z, w = f.F.boss ? 74 : f.chief ? 42 : 25, big = f.F.boss || f.chief, y = f.y - h - (f.air > 0 ? 32 : 8) - (SOAR[f.k] || 0) * f.z, q = clamp(f.hp / f.most, 0, 1);
-    if (f.faded) return;
+    if (f.faded || f.warp > 0) return;
     if (q < 1 || big) {
         const H = big ? 8 : 5.5;
         g.fillStyle = LINE; g.beginPath(); g.roundRect(f.x - w / 2 - 1.5, y - 1.5, w + 3, H + 3, 5); g.fill();
         g.fillStyle = '#fff'; g.beginPath(); g.roundRect(f.x - w / 2, y, w, H, 3.5); g.fill();
         g.fillStyle = q > .5 ? '#4cc26a' : q > .25 ? '#f5b52e' : '#ee5a4a'; g.beginPath(); g.roundRect(f.x - w / 2, y, Math.max(3, w * q), H, 3.5); g.fill();
     }
-    if (f.F.sky) badge(g, f.F.sky, f.x - w / 2 - 6, y + 3, big ? 17 : 12);
+    if (f.sky && !f.F.sky && !big) badge(g, f.sky, f.x, y - 9, 17);      // 변덕구름은 지금 날씨를 크게
+    else if (f.sky) badge(g, f.sky, f.x - w / 2 - 6, y + 3, big ? 17 : 12);
 }
 function drawShot(g, s, t) {
     const { x, y, k, A } = s, a = Math.atan2(s.fy - 14 - s.y0, s.fx - s.x0);
@@ -312,6 +329,32 @@ function drawIce(g, war, t) {
     for (const [w, c, a] of [[38, '#7fc4ee', .55], [32, '#c4ebff', .75], [24, '#e9f9ff', .55]]) { g.globalAlpha = a * (1 - melt); g.strokeStyle = c; g.lineWidth = w; g.stroke(P); }
     g.globalAlpha = (1 - melt) * (.75 + Math.sin(t * 2.4) * .2); g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.setLineDash([16, 46]); g.stroke(P); g.setLineDash([]);
     g.globalAlpha = 1;
+}
+/* 도는 바람: 회오리와 꼬마태풍의 둘레 */
+function whirl(g, x, y, r, t, a, on = true) {
+    g.lineCap = 'round';
+    for (let i = 0; i < 4; i++) { const R = r * (.4 + i * .2), s = (on ? t * (4.2 - i * .6) : 0) + i * 1.7; g.globalAlpha = a * (1 - i * .15); g.strokeStyle = i % 2 ? '#ffffff' : '#7ff0dc'; g.lineWidth = 3 - i * .3; g.beginPath(); g.ellipse(x, y, R, R * .55, 0, s, s + 2.1); g.stroke(); g.beginPath(); g.ellipse(x, y, R, R * .55, 0, s + Math.PI, s + Math.PI + 1.4); g.stroke(); }
+    g.globalAlpha = 1;
+}
+/* 폭풍의 눈: 햇빛이 드는 동그라미가 무리마다 옮겨 가고, 다음 자리는 점선. 먹구름대왕이 가리면 어두워짐 */
+const eye = { at: [0, 0], a: 0, war: null };
+function drawEye(g, war, t) {
+    const now = war.eye, next = war.eyeAt(war.w + 1);
+    if (!now) return;
+    if (eye.war !== war) Object.assign(eye, { war, at: [...now], a: 1 });
+    eye.at = eye.at.map((v, i) => Math.abs(now[i] - v) < .5 ? now[i] : lerp(v, now[i], .06));
+    eye.a = clamp(eye.a + (war.dim > 0 ? -.05 : .04), 0, 1);
+    const [x, y] = eye.at, r = EYE.r, L = g.createRadialGradient(x, y, r * .1, x, y, r), a = eye.a, beat = Math.sin(t * 1.8) * .05;
+    if (a < 1) { g.globalAlpha = (1 - a) * .55; dot(g, x, y, r, '#3a3560'); for (let i = 0; i < 6; i++) dot(g, x + Math.cos(i * 1.05 + t * .5) * r * .5, y + Math.sin(i * 1.05 + t * .5) * r * .45, r * .42, i % 2 ? '#5a5386' : '#4a4474', r * .3); g.globalAlpha = 1; }
+    L.addColorStop(0, `rgba(255, 246, 190, ${(.55 + beat) * a})`); L.addColorStop(.75, `rgba(255, 224, 120, ${(.38 + beat) * a})`); L.addColorStop(1, `rgba(255, 210, 80, ${.22 * a})`);
+    g.fillStyle = L; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+    g.save(); g.translate(x, y); g.rotate(t * .12); g.strokeStyle = a > .5 ? '#ffb81f' : '#8d84c4'; g.lineWidth = 3.4; g.beginPath();
+    for (let i = 0; i < 24; i++) { const q = i / 24 * TAU; g.moveTo(Math.cos(q) * r, Math.sin(q) * r); g.arc(0, 0, r, q, q + .17); }
+    g.stroke(); g.restore();
+    if (next && (next[0] !== now[0] || next[1] !== now[1])) {
+        g.globalAlpha = .9; g.strokeStyle = '#fff3c0'; g.lineWidth = 3; g.setLineDash([5, 9]); g.beginPath(); g.arc(next[0], next[1], r - 3, 0, TAU); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+        say(g, '다음', next[0], next[1] - r + 20, 13, '#fff6c2');
+    }
 }
 /* 땅에 남는 것: 웅덩이, 안개, 눈밭 */
 function drawZone(g, z, t) {
@@ -382,6 +425,8 @@ function drawWar(g, war, hand, t) {
     L.addColorStop(0, `rgba(255, 255, 255, ${.4 + beat * .25})`); L.addColorStop(1, 'rgba(190, 240, 255, 0)');
     g.fillStyle = L; g.fillRect(gx - 62, gy - 62, 124, 124);
     drawIce(g, war, t);
+    drawEye(g, war, t);
+    for (const [a, b, c, d] of war.M.gates || []) { whirl(g, a, b, 38, t, .75); whirl(g, c, d, 38, -t, .75); }
     drawPads(g, war, hand, t);
     for (const z of war.zones) drawZone(g, z, t);
     const m = hand.pick;
@@ -404,12 +449,17 @@ function drawWar(g, war, hand, t) {
         for (let i = 0; i < 34; i++) { const X = ((i * 97.3 + t * (520 + i % 5 * 90)) % (W + 120)) - 60, Y = (i * 61.7 + t * 70) % H; g.moveTo(X, Y); g.lineTo(X + 24 + i % 4 * 9, Y + 4); }
         g.stroke(); g.globalAlpha = 1;
     }
+    if (war.gale > 0) {      // 먹구름대왕의 돌풍
+        g.globalAlpha = Math.min(1, war.gale) * .55; g.strokeStyle = '#d6fff0'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath();
+        for (let i = 0; i < 20; i++) { const X = W + 60 - (i * 97.3 + t * (460 + i % 4 * 90)) % (W + 160), Y = (i * 61.7) % H; g.moveTo(X, Y); g.quadraticCurveTo(X + 30, Y - 8, X + 62, Y); }
+        g.stroke(); g.globalAlpha = 1;
+    }
     if (fx.flash > 0) { g.fillStyle = `rgba(255, 255, 255, ${fx.flash * .55})`; g.fillRect(0, 0, W, H); }
     /* 끌고 있는 친구 */
     if (hand.at) {
         const [X, Y] = toWorld(...hand.at), p = padNear(war, X, Y);
         g.save(); g.translate(x, y); g.scale(z, z);
-        const k = hand.k, A = formOf(k, hand.stage, hand.mate ? hand.mate.end : 0), to = p && !p.vine ? p : null;
+        const k = hand.k, A = war.form({ k, stage: hand.stage, end: hand.mate ? hand.mate.end : 0 }), to = p && !p.vine ? p : null;
         range(g, to ? to.x : X, to ? to.y : Y, A.r, hueOf(k));
         drawMate(g, { ...hand.mate || { k, stage: hand.stage, end: null, id: 0 }, hit: -9, born: -9, stun: 0, thrill: 0, leap: null, fast: 1, side: 1 }, war, t, [X, Y - 8]);
         g.restore();
