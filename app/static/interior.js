@@ -1354,6 +1354,7 @@ function refresh() {
   const st = document.getElementById('selState'), it = sel();
   st.className = it && bad.has(it.id) ? 'warn' : 'ok';
   st.textContent = it ? (bad.has(it.id) ? why[it.id] : '잘 들어감') : '';
+  fillBar();
   updateDims(); updateGizmo(); renderList(why); renderPartList(); updTabCounts(); save();
 }
 
@@ -1620,7 +1621,7 @@ function moveHandle(p) {
 let drawOn = false;
 function setDraw(on) {
   drawOn = on; $('drawBtn').classList.toggle('on', on); $('pDraw').classList.toggle('on', on);
-  if (on) { if (tapeOn) setTapeMode(false); if (roomOn) setRoomMode(false); if (underMode) setUnderMode(null); if (view === 'walk') setView('3d'); select(null); toast('바닥에서 끌어 칸막이 벽을 그려요 · Esc 그만'); }
+  if (on) { if (tapeOn) setTapeMode(false); if (roomOn) setRoomMode(false); if (underMode) setUnderMode(null); if (view === 'walk') setView('3d'); select(null); sheetDown(); if (!phoneMQ.matches) toast('바닥에서 끌어 칸막이 벽을 그려요 · Esc 그만'); }
   el.style.cursor = on ? 'crosshair' : ''; setHint();
 }
 function startDraw(e) {
@@ -1924,7 +1925,7 @@ function setView(v) {
   if (view === 'walk' && v !== 'walk') leaveWalk();
   const enter = v === 'walk' && view !== 'walk';
   view = v; ctl3.enabled = v === '3d'; ctlT.enabled = v === 'top'; $('view').dataset.v = v;
-  if (enter) { if (tapeOn) setTapeMode(false); if (roomOn) setRoomMode(false); if (underMode) setUnderMode(null); select(null); enterWalk(); }
+  if (enter) { if (tapeOn) setTapeMode(false); if (roomOn) setRoomMode(false); if (drawOn) setDraw(false); if (underMode) setUnderMode(null); select(null); enterWalk(); }
   if ((v === 'walk') !== (side.dataset.walk === '1')) sheetWalk(v === 'walk');
   applyLook();
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
@@ -2086,9 +2087,9 @@ const CATS = {
 };
 const cardOf = {};
 for (const [k, t] of Object.entries(TYPES)) {
-  const b = document.createElement('button'), im = document.createElement('img'), n = document.createElement('span');
-  b.type = 'button'; b.className = 'fcard'; b.setAttribute('role', 'radio'); im.alt = ''; im.loading = 'lazy'; im.width = im.height = 96; im.src = ART.thumb(k); n.textContent = t.name;
-  b.append(im, n); b.onclick = () => pickType(k); $('aGrid').append(b); cardOf[k] = b;
+  const b = document.createElement('button'), im = document.createElement('img'), n = document.createElement('span'), s = document.createElement('small');
+  b.type = 'button'; b.className = 'fcard'; b.dataset.k = k; s.textContent = `${mm(t.w)}×${mm(t.d)}`; b.setAttribute('role', 'radio'); im.alt = ''; im.loading = 'lazy'; im.width = im.height = 96; im.src = ART.thumb(k); n.textContent = t.name;
+  b.append(im, n, s); b.onclick = () => (phoneMQ.matches ? placeType(k) : pickType(k)); $('aGrid').append(b); cardOf[k] = b;
 }
 for (const im of document.querySelectorAll('img[data-thumb]')) im.src = ART.thumb(im.dataset.thumb);
 function pickType(k) {
@@ -2108,7 +2109,7 @@ for (const [c, [n]] of Object.entries(CATS)) { const b = document.createElement(
 $('aGrid').addEventListener('keydown', e => {
   const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3 }[e.key]; if (!d) return;
   const ks = [...$('aGrid').children].filter(b => !b.hidden), i = ks.indexOf(document.activeElement); if (i < 0) return;
-  e.preventDefault(); e.stopPropagation(); const b = ks[Math.max(0, Math.min(ks.length - 1, i + d))]; b.click(); b.focus();
+  e.preventDefault(); e.stopPropagation(); const b = ks[Math.max(0, Math.min(ks.length - 1, i + d))]; pickType(b.dataset.k); b.focus();
 });
 // 칸 종류 고르기 목록을 가구 종류에 맞게 채움
 function modeOpts(sel, t) { sel.innerHTML = ''; for (const [k, n] of Object.entries(t.modes || {})) sel.add(new Option(n, k)); }
@@ -2123,19 +2124,35 @@ const num = (id, min = 1) => Math.max(min, parseFloat($(id).value) || min);
 let placing = null;   // { it, shown }
 const GHOST = -1;
 pickType('bed'); pickCat('all');
-$('aAdd').onclick = () => { if (placing) endPlace(); else startPlace(); };
-function startPlace() {
+$('aAdd').onclick = () => { if (sizing) setSizing(false); else if (placing) endPlace(); else startPlace(); };
+// 휴대폰: 카드를 누르면 칸을 내리고 바로 놓기. 크기는 막대의 '크기'를 누르면 칸이 열려 놓기 전에 바꿀 수 있음
+function placeType(k) { endPlace(); $('aName').value = ''; pickType(k); startPlace(); }
+let sizing = false;
+function setSizing(on) {
+  if (!on && $('aForm').contains(document.activeElement)) document.activeElement.blur();   // 치던 숫자도 받아 둠
+  sizing = on; $('foldItem').classList.toggle('sizing', on);
+  $('aTip').textContent = on ? `${TYPES[aType.value].name} 크기 정하기` : '누르면 바로 놓을 수 있어요';
+  if (on) { setSideTab('items'); $('sideBody').scrollTop = 0; }
+  setSheet(on ? 'half' : 'min');
+}
+for (const id of ['aName', 'aW', 'aD', 'aH', 'aC', 'aMode']) $(id).addEventListener('change', () => { if (placing && sizing) { placing.it = formItem(); ghostBuild(); fillBar(); } });
+// 넣기 칸에 적은 대로 만든, 아직 도면에 없는 가구
+function formItem() {
   const t = TYPES[aType.value];
   const it = { id: GHOST, type: aType.value, name: $('aName').value.trim() || t.name, w: num('aW'), d: num('aD'), h: t.flat ? 1 : num('aH'), color: $('aC').value, x: S.room.w / 2, z: S.room.d / 2, y: 0, rot: 0 };
   if (t.modes) { it.mode = $('aMode').value; it.y = t.dims?.[it.mode]?.y || 0; }
   if (t.y) it.y = Math.max(0, Math.min(t.y, hMax() - it.h - 5));
+  return it;
+}
+function startPlace() {
+  const it = formItem();
   if (tapeOn) setTapeMode(false); if (roomOn) setRoomMode(false); if (drawOn) setDraw(false); if (underMode) setUnderMode(null);
   select(null); riders = [];
   placing = { it, shown: false };
   ghostBuild();
-  $('aAdd').textContent = '놓을 자리 찍기… (Esc 그만)'; $('aAdd').classList.add('placing');
-  setHint();
-  toast(touchMQ.matches ? `바닥을 찍으면 그 자리에 ‘${it.name}’을 놓아요` : `‘${it.name}’을 놓을 자리를 찍어 주세요 · R 90°${view === 'walk' ? '' : ' · Q E 15°'} · Esc 그만`);
+  $('aAdd').textContent = phoneMQ.matches ? '이 크기로 놓기' : '놓을 자리 찍기… (Esc 그만)'; $('aAdd').classList.add('placing'); $('foldItem').classList.add('busy');
+  setHint(); sheetDown();
+  if (!phoneMQ.matches) toast(touchMQ.matches ? `바닥을 찍으면 그 자리에 ‘${it.name}’을 놓아요` : `‘${it.name}’을 놓을 자리를 찍어 주세요 · R 90°${view === 'walk' ? '' : ' · Q E 15°'} · Esc 그만`);
 }
 function ghostBuild() {
   buildItem(placing.it);
@@ -2174,8 +2191,8 @@ function placeTap() {
 }
 function endPlace() {
   if (!placing) return;
-  dropMesh(GHOST); placing = null;
-  $('aAdd').textContent = '넣기'; $('aAdd').classList.remove('placing'); setHint();
+  dropMesh(GHOST); placing = null; if (sizing) setSizing(false);
+  $('aAdd').textContent = '넣기'; $('aAdd').classList.remove('placing'); $('foldItem').classList.remove('busy'); setHint();
 }
 
 function select(id) {
@@ -2911,18 +2928,19 @@ function pickRoomHandle(e) {
   return null;
 }
 const roomAt = p => (p ? S.room.rooms.find(q => inRect(q, p[0], p[1])) || null : null);
-function setRoomMode(on) {
+// keep: 방 목록에서 고른 것이라 칸을 그대로 둠 (휴대폰)
+function setRoomMode(on, keep) {
   if (on) {
     if (tapeOn) setTapeMode(false); if (drawOn) setDraw(false); if (underMode) setUnderMode(null);
     if (view === 'walk') setView('3d');
-    select(null); pickedTab('room');
+    select(null); if (keep) pickedTab('room'); else { setSideTab('room'); sheetDown(); }
     if (!S.room.rooms.some(q => q.id === selRoom)) selRoom = S.room.rooms[0].id;
   }
   roomOn = on;
   $('roomBtn').classList.toggle('on', on); $('rMode').classList.toggle('on', on);
   $('rMode').textContent = on ? '✓ 방 고치기 끝내기' : '▦ 화면에서 방 고치기';
   el.style.cursor = ''; buildRoom(); renderRoomList(); setHint();
-  if (on) toast('방을 끌어 다른 방 옆에 대면 착 붙어요 · ■로 크기 · 바깥 벽 +로 문·창 · 방 사이 표시로 벽·문·트임');
+  if (on && !phoneMQ.matches) toast('방을 끌어 다른 방 옆에 대면 착 붙어요 · ■로 크기 · 바깥 벽 +로 문·창 · 방 사이 표시로 벽·문·트임');
 }
 function roomDown(e) {
   const hk = pickRoomHandle(e), q = selR();
@@ -3046,7 +3064,7 @@ function renderRoomList() {
     const li = document.createElement('li'); if (roomOn && q === cur) li.className = 'on';
     li.innerHTML = `<span class="dot" style="background:${RK[q.kind].c}"></span><span class="nm"></span><span class="dm">${mm(q.w)}×${mm(q.d)} · ${(q.w * q.d / 10000).toFixed(1)}㎡</span>`;
     li.querySelector('.nm').textContent = q.name;
-    li.onclick = () => { selRoom = q.id; if (!roomOn) setRoomMode(true); fillRoom(); updateRoomUI(); };
+    li.onclick = () => { selRoom = q.id; if (!roomOn) setRoomMode(true, true); fillRoom(); updateRoomUI(); };
     ul.appendChild(li);
   }
   const tot = S.room.rooms.reduce((a, q) => a + q.w * q.d, 0) / 10000;
@@ -3093,7 +3111,7 @@ function fillUnder() {
   $('uScale').classList.toggle('on', underMode === 's1' || underMode === 's2'); $('uMove').classList.toggle('on', underMode === 'move');
 }
 function setUnderMode(m) {
-  if (m) { if (tapeOn) setTapeMode(false); if (drawOn) setDraw(false); if (roomOn) setRoomMode(false); if (view === 'walk') setView('top'); select(null); }
+  if (m) { if (tapeOn) setTapeMode(false); if (drawOn) setDraw(false); if (roomOn) setRoomMode(false); if (view === 'walk') setView('top'); select(null); sheetDown(); }
   underMode = m; underA = null;
   if (underTape) { dropTape(underTape); underTape = null; }
   el.style.cursor = m ? (m === 'move' ? 'move' : 'crosshair') : '';
@@ -3206,10 +3224,10 @@ function setTape(t, a, b) {
 }
 function tapeClick(e) {
   const p0 = floorHit(); if (!p0) return;
-  if (!tapeCur) { const p = tapeSnap(p0); tapeCur = tapeObj(); tapeCur.a = p; setTape(tapeCur, p, p); return; }
+  if (!tapeCur) { const p = tapeSnap(p0); tapeCur = tapeObj(); tapeCur.a = p; setTape(tapeCur, p, p); fillBar(); return; }
   const p = tapeSnap(p0, e.shiftKey, tapeCur.a);
   if (Math.hypot(p[0] - tapeCur.a[0], p[1] - tapeCur.a[1]) < 0.5) return;
-  setTape(tapeCur, tapeCur.a, p); tapes.push(tapeCur); tapeCur = null; $('tapeClr').classList.remove('hidden');
+  setTape(tapeCur, tapeCur.a, p); tapes.push(tapeCur); tapeCur = null; $('tapeClr').classList.remove('hidden'); fillBar();
 }
 function setTapeMode(on) {
   if (on && drawOn) setDraw(false);
@@ -3217,7 +3235,7 @@ function setTapeMode(on) {
   if (on && underMode) setUnderMode(null);
   tapeOn = on; $('tapeBtn').classList.toggle('on', on);
   if (tapeCur) { dropTape(tapeCur); tapeCur = null; }
-  if (on) { if (view === 'walk') setView('3d'); select(null); }
+  if (on) { if (view === 'walk') setView('3d'); select(null); sheetDown(); }
   el.style.cursor = on ? 'crosshair' : ''; setHint();
 }
 
@@ -3462,6 +3480,7 @@ $('undoBtn').onclick = undo; $('redoBtn').onclick = redo;
 $('tapeBtn').onclick = () => setTapeMode(!tapeOn);
 $('tapeClr').onclick = clearTapes;
 function setHint() {
+  fillBar();
   $('hint').innerHTML = placing
     ? `<b>${touchMQ.matches ? '바닥 찍기' : '클릭'}</b> 그 자리에 놓기 · <b>R</b> 90°${view === 'walk' ? '' : ' · <b>Q E</b> 15°'} · 벽·가구에 착 붙음 · <b>Esc</b>${view === 'walk' ? '' : '·<b>오른쪽 클릭</b>'} 그만`
     : underMode === 'move'
@@ -3481,11 +3500,57 @@ function setHint() {
     : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 이동</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>';
 }
 
+// ───────── 휴대폰: 화면 아래 막대 (고른 가구 단추 · 놓는 중 · 하는 중 안내) ─────────
+const BAR_ICO = {
+  room: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 11h8V4M12 14v6"/>',
+  draw: '<path d="M4 6.5h16v11H4zM4 12h16M10 6.5V12M15 12v5.5"/>',
+  tape: '<rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6.5 8v3M10.2 8v4M13.9 8v3M17.5 8v4"/>',
+  under: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="m4.5 16 4.5-4.5 4 4 2.5-2.5 4 4"/><circle cx="15" cy="8.5" r="1.5"/>',
+};
+// 할 일마다 [그림, 제목, 안내, 끝내는 단추 글, 끝내기]
+const BAR_MODE = {
+  room: ['room', '방 고치기', () => '방을 끌어 옮기고 ■로 크기를 바꿔요', '끝내기', () => setRoomMode(false)],
+  draw: ['draw', '벽 그리기', () => '바닥에서 손가락을 끌면 벽이 생겨요', '그만', () => setDraw(false)],
+  tape: ['tape', '줄자', () => tapeCur ? '끝점을 찍어 주세요' : '시작점을 찍어 주세요', '끝내기', () => setTapeMode(false)],
+  s1: ['under', '축척 맞추기', () => '그림에서 길이를 아는 첫 점을 찍어 주세요', '그만', () => setUnderMode(null)],
+  s2: ['under', '축척 맞추기', () => '둘째 점을 찍고 실제 길이를 넣어 주세요', '그만', () => setUnderMode(null)],
+  move: ['under', '평면도 옮기기', () => '그림을 끌어 자리를 맞춰요', '끝내기', () => setUnderMode(null)],
+};
+let barKind = '';
+function fillBar() {
+  const it = placing ? placing.it : sel();
+  // 가구 단추는 칸을 접었을 때만 (열려 있으면 칸에 다 있음), 걸어 보기에서는 조이스틱 자리라 안 띄움
+  const k = !phoneMQ.matches || sheet === 'full' ? '' : placing ? 'place' : underMode || (roomOn ? 'room' : drawOn ? 'draw' : tapeOn ? 'tape' : it && view !== 'walk' && sheet === 'min' ? 'sel' : '');
+  const box = $('mbar'), m = BAR_MODE[k];
+  if (k) {
+    const st = k === 'sel' ? $('selState') : null;
+    $('mbT').textContent = m ? m[1] : k === 'place' ? '놓을 자리를 찍어 주세요' : it.name;
+    $('mbS').textContent = m ? m[2]() : `${k === 'place' ? it.name + ' ' : ''}${mm(it.w)}×${mm(it.d)}×${mm(it.h)}`;
+    $('mbSt').textContent = st ? st.textContent : ''; $('mbSt').className = st ? st.className : '';
+    if (k === 'place') $('mbImg').src = ART.thumb(it.type);
+    const sub = k === 'place' ? '크기' : k === 'tape' && tapes.length ? '지우기' : '';
+    $('mbSub').textContent = sub; $('mbSub').classList.toggle('hidden', !sub);
+    $('mbEnd').textContent = m ? m[3] : '그만';
+  }
+  if (k === barKind) return;
+  barKind = k; box.dataset.k = m ? 'mode' : k; box.classList.toggle('hidden', !k); $('view').classList.toggle('has-bar', !!k);
+  if (m) $('mbIco').innerHTML = `<svg viewBox="0 0 24 24">${BAR_ICO[m[0]]}</svg>`;
+}
+// 채팅·화면 단추를 막대 높이만큼 위로 (이름이 길어 두 줄이 되거나 화면을 돌려도 따라감)
+new ResizeObserver(() => { const h = $('mbar').offsetHeight; if (h) $('view').style.setProperty('--mb', h + 'px'); }).observe($('mbar'));
+$('mbEnd').onclick = () => { if (placing) endPlace(); else BAR_MODE[barKind]?.[4](); };
+$('mbSub').onclick = () => { if (placing) setSizing(!sizing); else { clearTapes(); fillBar(); } };
+$('mbX').onclick = () => select(null);
+$('mbRot').onclick = () => $('rotR').click();
+$('mbDup').onclick = () => $('dupBtn').click();
+$('mbDel').onclick = () => { const it = sel(); if (it) { del(); toast(`‘${it.name}’ 지웠어요 · 위의 ↶로 되돌려요`); } };
+$('mbMore').onclick = () => { setSideTab('items'); $('sideBody').scrollTop = 0; setSheet('half'); };
+
 // ───────── 오른쪽 클릭 메뉴 ─────────
 const ctxEl = document.createElement('div'); ctxEl.id = 'ctx'; ctxEl.className = 'hidden'; $('view').appendChild(ctxEl);
 const toastEl = document.createElement('div'); toastEl.className = 'toast hidden'; $('view').appendChild(toastEl);
 let rcAt = null, clip = null, toastT = 0;
-function toast(msg) { toastEl.textContent = msg; toastEl.classList.remove('hidden'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.add('hidden'), 1600); }
+function toast(msg) { toastEl.textContent = msg; toastEl.classList.remove('hidden'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.add('hidden'), phoneMQ.matches ? Math.max(1600, msg.length * 80) : 1600); }   // 휴대폰은 안내 줄이 따로 없어 긴 글은 읽을 만큼 더
 function hideCtx() { ctxEl.classList.add('hidden'); }
 function showCtx(x, y, items) {
   ctxEl.innerHTML = '';
@@ -4116,7 +4181,9 @@ function applySheet() {
   side.classList.toggle('collapsed', sheet === 'min');
   side.style.height = sheetPx(sheet) + 'px';
 }
-function setSheet(k) { sheet = k; applySheet(); }
+function setSheet(k) { sheet = k; applySheet(); if (k === 'min' && sizing) setSizing(false); fillBar(); }   // 칸을 손으로 내려도 '크기'는 닫힌 것
+// 화면에서 할 일을 시작할 때: 칸과 ⋯ 도구를 접어 집을 크게 (휴대폰)
+function sheetDown() { if (!phoneMQ.matches) return; toggleOpen(byId('toolMore'), byId('tools'), 'more-open', false); setSheet('min'); }
 function setSideTab(t) {
   if (t === 'plan' && !phoneMQ.matches) t = 'items';  // PC는 도면 탭 대신 맨 위 도면 줄
   if (side.dataset.tab === t) return;
@@ -4124,8 +4191,8 @@ function setSideTab(t) {
   document.querySelectorAll('#sheetTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('sideBody').scrollTop = 0;
 }
-// 3D에서 가구·문·칸막이 벽을 고르면 그 탭으로, 고른 카드(탭 맨 위)가 보이게
-function pickedTab(t) { setSideTab(t); if (phoneMQ.matches) { $('sideBody').scrollTop = 0; if (sheet === 'min' && view !== 'walk') setSheet('half'); } }
+// 3D에서 문·칸막이 벽을 고르면 그 탭으로, 고른 카드(탭 맨 위)가 보이게. 가구는 칸을 올리지 않고 막대만 (자세히를 누르면 올라옴)
+function pickedTab(t) { setSideTab(t); if (phoneMQ.matches) { $('sideBody').scrollTop = 0; if (sheet === 'min' && view !== 'walk' && t !== 'items') setSheet('half'); } }
 function showFieldTab(f) {
   const fd = f.closest('.fold'); if (fd) setFold(fd, true);
   const c = f.closest('[data-tab]'); if (!c) return;
@@ -4165,7 +4232,7 @@ addEventListener('pointerup', () => {
 });
 addEventListener('pointercancel', () => { if (sheetDrag) { sheetDrag = null; sheetDragged = false; side.classList.remove('dragging'); applySheet(); } });
 $('sheetGrip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(SHEET_STEPS[(SHEET_STEPS.indexOf(sheet) + 1) % 3]); } });
-phoneMQ.addEventListener('change', () => { applySheet(); if (!phoneMQ.matches && sideTab === 'plan') setSideTab('items'); });
+phoneMQ.addEventListener('change', () => { applySheet(); fillBar(); if (!phoneMQ.matches && sideTab === 'plan') setSideTab('items'); });
 addEventListener('resize', applySheet);
 side.dataset.tab = '';
 setSideTab(sideTab); applySheet();
@@ -4207,6 +4274,7 @@ window.ledgerBack = () => {
   if (!$('gesture').classList.contains('hidden')) { $('gOk').click(); return true; }
   if (!ctxEl.classList.contains('hidden')) { hideCtx(); return true; }
   if (planMode) { planForm(null); return true; }
+  if (sizing) { setSizing(false); return true; }
   if (placing) { endPlace(); return true; }
   if (drawOn) { setDraw(false); return true; }
   if (tapeOn) { setTapeMode(false); return true; }

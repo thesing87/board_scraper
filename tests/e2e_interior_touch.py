@@ -12,6 +12,7 @@ from selenium.webdriver.chrome.options import Options
 
 # 인테리어 휴대폰 손가락: ✥·↻를 오래 눌러도 메뉴가 안 뜨고, 그다음 끌기가 저장·되돌리기까지 됨. 길게 눌러 뜬 메뉴는 손을 떼도 안 눌림.
 # 앱 뒤로 버튼은 가구 놓기·벽 그리기를 그만둠 · '처음 예시로'는 물어봄 · 복제는 같은 방 바로 옆에
+# 화면 아래 막대: 가구를 고르면 칸은 그대로 두고 단추 넷 · 카드를 누르면 바로 놓기 · 하는 일의 안내와 '끝내기'가 남아 있음
 storage.init_db()
 with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
@@ -107,6 +108,42 @@ def pick(name):
     assert until(lambda: shown('.move-knob')), name
 
 
+def tap(p):
+    """짧게 누르기. PC가 바쁘면 손을 떼는 것이 늦어 '길게 누르기' 메뉴가 뜨므로, 그때는 메뉴만 닫고 다시"""
+    for _ in range(4):
+        touch('touchStart', p); touch('touchEnd'); time.sleep(0.3)
+        if js(MENU) is None:
+            return
+        js("ledgerBack()")
+
+
+def bar():
+    """막대가 하는 일 (sel · place · mode), 안 보이면 None"""
+    return js("const e=document.getElementById('mbar');return e.getBoundingClientRect().width>0?e.dataset.k:null")
+
+
+def text(q):
+    return js("return document.querySelector(arguments[0]).textContent.trim()", q)
+
+
+def low():
+    """설정 칸이 접혀 있음 (탭 줄만)"""
+    return js("return document.getElementById('side').classList.contains('collapsed')")
+
+
+def on(q):
+    return js("return document.querySelector(arguments[0]).classList.contains('on')", q)
+
+
+def put(q, v):
+    js("const e=document.querySelector(arguments[0]);e.value=arguments[1];e.dispatchEvent(new Event('change',{bubbles:true}))", q, v)
+
+
+def apart(*qs):
+    """막대가 이 단추들과 안 겹침"""
+    return steady(lambda: js("const m=document.getElementById('mbar').getBoundingClientRect();return arguments[0].every(q=>{const r=document.querySelector(q).getBoundingClientRect();return !r.width||r.bottom<=m.top||r.top>=m.bottom||r.right<=m.left||r.left>=m.right})", qs))
+
+
 MENU = "return document.getElementById('ctx').classList.contains('hidden') ? null : document.getElementById('ctx').textContent"
 VIEW = "return document.getElementById('view').dataset.v"
 try:
@@ -125,7 +162,7 @@ try:
     for q in ('.knob:not(.move-knob)', '.move-knob'):
         hold(center(q))
         assert js(MENU) is None and js(VIEW) == '3d', (q, js(MENU), js(VIEW), center(q))
-        assert shown('#selPanel'), q
+        assert shown('#mbar') and bar() == 'sel', (q, bar())
     # ---- 그다음 ✥ 끌기: 서버에 저장되고 되돌리기도 됨
     drag(center('.move-knob'), -30, 16)
     assert until(lambda: abs(saved()[1]['x'] - 250) + abs(saved()[1]['z'] - 200) > 20, 6), ('저장 안 됨', saved()[1])
@@ -182,6 +219,97 @@ try:
     assert js("return document.getElementById('selState').textContent") == '잘 들어감'
     click('#delBtn')
     assert until(lambda: len(saved()) == 2, 6)
+
+    # ---- 가구를 고르면 칸은 접힌 채 막대만: 이름·크기·상태와 돌리기·복제·삭제·자세히
+    js("ledgerBack()"); assert bar() is None and low()
+    pick('침대')
+    assert bar() == 'sel' and low(), (bar(), low())
+    assert text('.mb-tx').split() == ['침대', '1500×2000×950', '잘', '들어감'], text('.mb-tx')
+    assert apart('#camBtns', '.chat')
+    tap(center('#mbRot'))
+    assert until(lambda: saved()[2]['rot'] % 360 != 0, 6), saved()[2]
+    click('#undoBtn'); assert until(lambda: saved()[2]['rot'] == 0, 6)
+    pick('침대'); tap(center('#mbDup'))
+    assert until(lambda: len(saved()) == 3, 6) and bar() == 'sel' and low(), (saved(), bar(), low())
+    tap(center('#mbDel'))
+    assert until(lambda: set(saved()) == {1, 2}, 6) and bar() is None, (saved(), bar())
+    # 이름이 길어 두 줄, 벽 밖이면 빨간 상태 글 (알약 배경은 없음). 막대가 바뀐 높이만큼 채팅·화면 단추가 비켜남
+    pick('침대'); put('#sName', '안방 창가에 두는 아주아주 긴 이름의 킹사이즈 침대와 협탁 세트 하나 더')
+    assert until(lambda: saved()[2]['name'] != '침대', 6)   # 잇달아 바꾸면 되돌리기 한 번에 묶이므로 하나씩
+    put('#sX', 850); assert until(lambda: saved()[2]['x'] != 600, 6)
+    assert text('#mbT').startswith('안방 창가') and text('#mbSt') == '벽 밖으로 나감', text('.mb-tx')
+    assert js("const s=getComputedStyle(document.getElementById('mbSt'));return s.backgroundColor==='rgba(0, 0, 0, 0)'&&s.paddingLeft==='0px'")
+    assert apart('#camBtns', '.chat')
+    click('#undoBtn'); click('#undoBtn')
+    assert until(lambda: (saved()[2]['name'], saved()[2]['x']) == ('침대', 600), 6) and set(saved()) == {1, 2}, saved()
+    pick('침대'); tap(center('#mbMore'))
+    assert until(lambda: not low() and shown('#selPanel'), 4) and bar() is None
+    js("document.getElementById('sheetGrip').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))")   # 반 → 크게
+    js("document.getElementById('sheetGrip').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))")   # 크게 → 접기
+    assert low() and bar() == 'sel'
+    tap(center('#mbX')); assert until(lambda: bar() is None and not shown('.move-knob'), 4)
+
+    # ---- 가구 카드: 누르면 칸이 내려가고 바로 놓기 → 바닥을 찍으면 저장됨
+    click('[data-view=top]'); pick('책상'); spot = center('.tag'); spot = [spot[0], spot[1] + 40]; click('#mbX')
+    tap(center('#sheetTabs [data-t=items]')); assert until(lambda: not low(), 4)
+    assert text('.fcard[data-k=chair] small') == '450×500' and shown('.fcard[data-k=chair] small') and not shown('#aForm')
+    js("document.querySelector('.fcard[data-k=chair]').scrollIntoView({block:'center'})")
+    tap(center('.fcard[data-k=chair]'))
+    assert until(lambda: low() and bar() == 'place', 4), (low(), bar())
+    assert text('#mbS') == '의자 450×500×850' and text('#mbEnd') == '그만' and apart('#camBtns', '.chat')
+    center('#mbar'); tap(spot)
+    assert until(lambda: len(saved()) == 3, 6), saved()
+    c2 = next(i for n, i in saved().items() if n not in (1, 2))
+    assert c2['type'] == 'chair' and abs(c2['x'] - 250) < 120 and abs(c2['z'] - 200) < 160, c2
+    assert bar() == 'sel' and low() and text('#mbT') == '의자'
+    tap(center('#mbDel')); assert until(lambda: len(saved()) == 2, 6)
+    # '크기'를 누르면 놓기 전에 크기를 바꿀 수 있고, 뒤로 버튼은 크기 칸 → 놓기 차례로 닫음
+    click('.fcard[data-k=chair]'); tap(center('#mbSub'))
+    assert until(lambda: not low() and shown('#aForm') and not shown('.fcard[data-k=chair]'), 4) and bar() == 'place'
+    put('#aW', 60)   # 칸의 값은 cm로 읽고 씀 (화면에는 mm)
+    assert text('#mbS') == '의자 600×500×850', text('#mbS')
+    assert js("return ledgerBack()") is True and low() and bar() == 'place'
+    # 칸을 손잡이로 내려도 크기는 닫힌 것: 다시 한 번만 누르면 열림
+    tap(center('#mbSub')); assert until(lambda: not low(), 4)
+    for _ in range(2):
+        js("document.getElementById('sheetGrip').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))")
+    assert low() and shown('#mbSub') and not js("return document.getElementById('foldItem').classList.contains('sizing')")
+    tap(center('#mbSub')); assert until(lambda: not low(), 4)
+    tap(center('#aAdd')); assert until(low, 4) and bar() == 'place'
+    center('#mbar'); tap(spot)
+    assert until(lambda: any(i['type'] == 'chair' and i['w'] == 60 for i in saved().values()), 6), saved()
+    tap(center('#mbDel')); assert until(lambda: len(saved()) == 2, 6)
+    click('.fcard[data-k=chair]'); tap(center('#mbEnd')); assert until(lambda: bar() is None, 4) and len(saved()) == 2
+    click('.fcard[data-k=chair]'); assert js("return ledgerBack()") is True and bar() is None
+
+    # ---- 방 고치기·벽 그리기·줄자: 칸이 내려가고, 안내와 끝내는 단추가 끝낼 때까지 남아 있음
+    for b, name, end in (('#roomBtn', '방 고치기', '끝내기'), ('#drawBtn', '벽 그리기', '그만'), ('#tapeBtn', '줄자', '끝내기')):
+        click('#sheetTabs [data-t=items]'); assert not low()
+        click(b); assert low() and bar() == 'mode' and (text('#mbT'), text('#mbEnd')) == (name, end), (b, text('#mbar'))
+        time.sleep(2); assert bar() == 'mode' and on(b) and apart('#camBtns', '.chat'), b
+        tap(center('#mbEnd')); assert until(lambda: bar() is None and not on(b), 4), b
+    click('[data-view=top]'); spot = center('#view')
+    click('#tapeBtn'); assert text('#mbS') == '시작점을 찍어 주세요' and not shown('#mbSub')
+    tap(spot); assert until(lambda: text('#mbS') == '끝점을 찍어 주세요', 4), (text('#mbS'), js(MENU))
+    tap([spot[0] - 60, spot[1]]); assert until(lambda: text('#mbS') == '시작점을 찍어 주세요' and text('#mbSub') == '지우기' and shown('#mbSub'), 4), (text('#mbar'), js(MENU))
+    tap(center('#mbSub')); assert until(lambda: not shown('#mbSub'), 4) and bar() == 'mode'
+    assert js("return ledgerBack()") is True and bar() is None
+
+    # ---- 걸어 보기: 벽 그리기는 끝나고, 놓는 중 막대는 위에 떠서 채팅 단추가 조이스틱 위로 내려오지 않음
+    click('[data-view="3d"]'); click('#drawBtn'); click('[data-view=walk]')
+    assert js(VIEW) == 'walk' and not on('#drawBtn') and bar() is None
+    y = center('.chat')[1]
+    click('.fcard[data-k=chair]')
+    assert bar() == 'place' and center('.chat')[1] == y and center('#mbar')[1] < 250, (y, center('.chat'), center('#mbar'))
+    assert js("return ledgerBack()") is True and js(VIEW) == 'walk' and bar() is None
+    click('[data-view="3d"]')
+
+    # ---- 넓은 화면(PC·눕힌 휴대폰)에는 막대가 없음
+    pick('침대'); assert bar() == 'sel'
+    size = lambda w: d.execute_cdp_cmd('Emulation.setDeviceMetricsOverride', {'width': w, 'height': 780, 'deviceScaleFactor': 1, 'mobile': True})
+    size(761); assert until(lambda: bar() is None, 5) and shown('.move-knob')
+    size(390); assert until(lambda: bar() == 'sel', 5)
+    js("ledgerBack()")
 
     # ---- 처음 예시로: 취소하면 그대로, 확인하면 바뀌고 되돌리기도 됨
     click('#resetBtn'); a = d.switch_to.alert

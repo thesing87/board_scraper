@@ -67,7 +67,7 @@ html.theme-dark #tools > * { pointer-events: auto; }
 .fcard[aria-checked="true"] { border-color: var(--accent); background: var(--accent-weak); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--accent); }
 .trees button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; font-size: 13px; }
 .trees img { width: 56px; height: 56px; }
-html.theme-dark .fcard img { background: #3A404B; }
+html.theme-dark :is(.fcard img, #mbImg) { background: #3A404B; }
 .seg { display: flex; background: rgba(255,255,255,.92); border: 1px solid var(--border); border-radius: 10px; padding: 3px;
   box-shadow: 0 2px 10px rgba(15,23,42,.08); backdrop-filter: blur(6px); align-items: center; }
 .seg button { border: 0; background: transparent; padding: 6px 10px; border-radius: 7px; }
@@ -456,6 +456,53 @@ input[type=range] { padding: 0; border: 0; }
 /* 터치 화면: 색상 스와치 버튼 누르기 편하게 */
 @media (pointer: coarse) {
     .av-sw button { min-width: 34px; min-height: 34px; }
+}
+
+/* 휴대폰: 화면 아래 막대 · 바로 놓는 가구 카드 */
+#mbar, .ph-tip, .fcard small { display: none; }
+@media (max-width: 760px) {
+  #mbar { display: block; position: absolute; left: 8px; right: 8px; bottom: 20px; z-index: 4; padding: 9px 10px; background: var(--surface); color: var(--text);
+    border: 1.5px solid var(--edge); border-radius: 18px; box-shadow: 0 6px 20px rgba(15,23,42,.22); }
+  #mbar button { border: 0; }
+  #mbar svg { width: 21px; height: 21px; display: block; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .mb-top { display: flex; align-items: center; gap: 9px; }
+  .mb-tx { flex: 1; min-width: 0; line-height: 1.35; }
+  .mb-tx b { font-size: 15px; }
+  .mb-tx small { font-size: 12.5px; color: var(--text-2); }
+  .mb-tx small.ok { color: var(--ok); font-weight: 700; } .mb-tx small.warn { color: var(--bad); font-weight: 700; padding: 0; background: none; }
+  #mbImg { flex: none; width: 42px; height: 42px; border-radius: 9px; background: #E6E9EE; object-fit: cover; }
+  #mbIco { flex: none; padding: 8px; border-radius: 11px; background: #FFD43B; color: #111; }
+  #mbSub, #mbEnd { flex: none; min-height: 42px; padding: 0 14px; border-radius: 12px; font-size: 14px; font-weight: 700; }
+  #mbSub { background: var(--surface-muted); color: var(--text); }
+  #mbEnd { background: var(--accent); color: var(--on-brand); }
+  #mbX { flex: none; width: 40px; height: 40px; padding: 9px; background: none; color: var(--text-2); }
+  .mb-btns { display: flex; gap: 6px; margin-top: 7px; }
+  .mb-btns button { flex: 1; min-height: 52px; padding: 5px 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    border-radius: 12px; background: var(--surface-muted); color: var(--text); font-size: 12.5px; font-weight: 700; }
+  .mb-btns button.danger { color: var(--bad); }
+  #mbar:not([data-k=mode]) #mbIco, #mbar:not([data-k=place]) #mbImg, #mbar:not([data-k=sel]) :is(#mbX, .mb-btns), #mbar[data-k=sel] #mbEnd { display: none; }
+  #mbar:is([data-k=mode], [data-k=place]) .mb-tx :is(b, #mbS) { display: block; }
+  #mbar[data-k=sel] .mb-tx b { overflow-wrap: anywhere; }
+  #view.has-bar #camBtns, #view.has-bar .chat { bottom: calc(28px + var(--mb, 60px)); }
+  /* 걸어 보기는 아래가 조이스틱 자리라 위에 */
+  #view[data-v=walk] #mbar { bottom: auto; top: 60px; }
+  #view.has-bar[data-v=walk] .chat { bottom: calc(168px + env(safe-area-inset-bottom)); }
+  #view.has-bar[data-v=walk] .toast { top: 132px; }
+  .toast { width: max-content; max-width: calc(100% - 24px); white-space: normal; text-align: center; border-radius: 16px; line-height: 1.4; word-break: keep-all; }
+
+  .ph-tip { display: inline; margin: 0 0 0 4px; font-weight: 500; }
+  /* 카드가 여섯 개쯤 보이게: 테두리 없이 넓게, 분류는 한 줄로 옆으로 넘김 */
+  #foldItem:not(.sizing) { padding: 0 2px; border: 0; background: none; }
+  #foldItem h3 { margin-bottom: 8px; }
+  .fcats { flex-wrap: nowrap; margin: 0 -14px 4px; padding: 0 14px 4px; overflow-x: auto; scrollbar-width: none; }
+  .fcats::-webkit-scrollbar { display: none; }
+  .fcats button { flex: none; }
+  #foldItem .fgrid { gap: 8px; overscroll-behavior: auto; }
+  .fcard { gap: 1px; padding: 5px 5px 6px; border-radius: 12px; font-size: 13px; font-weight: 700; color: var(--text); }
+  .fcard img { max-width: none; aspect-ratio: 4 / 3; object-fit: contain; margin-bottom: 3px; border-radius: 8px; }
+  .fcard small { display: block; font-size: 11px; font-weight: 500; color: var(--text-2); }
+  #foldItem:not(.busy) .fcard[aria-checked="true"] { border-color: var(--border); background: var(--surface); box-shadow: none; }
+  #foldItem:not(.sizing) #aForm, #foldItem.sizing :is(.fcats, .fgrid) { display: none; }
 }
 
 /* 어두운 화면: 3D 위에 뜨는 흰 칸·단추 (.seg는 tokens.css) */
