@@ -28,6 +28,7 @@ GAMES = {
     'bagknight': ('배낭 기사', '가방을 꾸려 던전을 깨고 붉은 용 물리치기'),
     'submarine': ('심해 잠수정', '산소가 떨어지기 전에 보물을 건져 더 깊은 바다로 가는 3D 게임'),
     'minicar': ('거실 그랑프리', '장난감 자동차로 집 안을 세 바퀴 도는 3D 경주'),
+    'skyisle': ('구름섬 날씨지기', '날씨 친구들을 키워 하늘섬의 무지개 샘 지키기'),
 }
 LETTERS = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'      # 헷갈리는 l·o·I·O·0·1은 뺌
 KEY_LEN = 12

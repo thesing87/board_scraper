@@ -114,7 +114,7 @@ assert 'games' in accounts.FAMILY_FEATURES
 
 # 6) 게임 기능이 있으면 게시판 쿠키로 게임 목록과 게임들이 열림
 accounts.set_features(mom, ['yeye', 'ledger', 'games'])
-for path in ('/games/', '/games/sudoku/', '/games/seogo/', '/games/kkachi/', '/games/bagknight/', '/games/submarine/', '/games/minicar/'):
+for path in ('/games/', '/games/sudoku/', '/games/seogo/', '/games/kkachi/', '/games/bagknight/', '/games/submarine/', '/games/minicar/', '/games/skyisle/'):
     code, body, _, _ = get(path, {'board_session': mom_token}, ua=APP_UA)
     assert code == 200 and '<html' in body.lower(), (path, code)
 

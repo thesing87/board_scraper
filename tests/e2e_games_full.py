@@ -26,10 +26,11 @@ js, cdp = d.execute_script, d.execute_cdp_cmd
 READY = {'seogo': "typeof page !== 'undefined' && page === 'home' && ready", 'kkachi': "typeof page !== 'undefined' && page === 'home' && ready",
          'bagknight': "document.documentElement.classList.contains('ready') || !!document.querySelector('.ready')", 'sudoku': "typeof game !== 'undefined' && !!game",
          'submarine': "document.getElementById('app').classList.contains('ready') && submarine.S.mode === 'port'",
-         'minicar': "document.getElementById('app').classList.contains('ready') && minicar.S.mode === 'title'"}
-START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go', 'minicar': '#go'}
-PAUSE = {'seogo': '#pause', 'kkachi': '#pause', 'bagknight': '#stop', 'submarine': '#hud [data-do=pause]', 'minicar': '#hud [data-do=pause]'}
-LIVE = {'seogo': "page === 'play'", 'kkachi': "page === 'play'", 'bagknight': 'live', 'submarine': "submarine.S.mode === 'play'", 'minicar': "minicar.S.mode === 'play'"}
+         'minicar': "document.getElementById('app').classList.contains('ready') && minicar.S.mode === 'title'",
+         'skyisle': "typeof ready !== 'undefined' && ready && document.body.classList.contains('ready')"}
+START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go', 'minicar': '#go', 'skyisle': '#leave .hot'}
+PAUSE = {'seogo': '#pause', 'kkachi': '#pause', 'bagknight': '#stop', 'submarine': '#hud [data-do=pause]', 'minicar': '#hud [data-do=pause]', 'skyisle': '#stop'}
+LIVE = {'seogo': "page === 'play'", 'kkachi': "page === 'play'", 'bagknight': 'live', 'submarine': "submarine.S.mode === 'play'", 'minicar': "minicar.S.mode === 'play'", 'skyisle': 'live'}
 FULL = "document.fullscreenElement === document.documentElement && document.documentElement.classList.contains('in-app')"
 
 
@@ -119,7 +120,7 @@ try:
         if g != 'sudoku':       # 전체화면에서도 게임판의 손가락 누름을 막을 수 있어야 함 (막지 못하면 휙 뗀 뒤 다음 단추가 안 눌림)
             js("window.TT = []; cv.addEventListener('touchstart', e => TT.push(e.cancelable), {passive: true})")
             time.sleep(.4)
-            for y in (300, 560 if g == 'minicar' else 700):      # 거실 그랑프리는 아래쪽에 가속·브레이크 발판이 있음
+            for y in (300, 560 if g in ('minicar', 'skyisle') else 700):      # 거실 그랑프리는 아래쪽에 가속·브레이크 발판, 구름섬 날씨지기는 친구 카드가 있음
                 assert js('return document.elementFromPoint(200, arguments[0]) === cv', y), (g, y, js('return document.elementFromPoint(200, arguments[0]).outerHTML.slice(0, 80)', y))
                 cdp('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 200, 'y': y}]})
                 cdp('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
@@ -154,7 +155,7 @@ try:
             time.sleep(.8)
             assert not js('return !!document.fullscreenElement'), g
             # 하는 동안의 단추와 글자
-            for sel in {'seogo': ['#lv', '#time', '#pause'], 'kkachi': ['#score', '#pause'], 'bagknight': ['#stop', '#hp'], 'sudoku': ['#board', '#timer'], 'submarine': ['#airn', '#hud [data-do=pause]'], 'minicar': ['#rank', '#time', '#hud [data-do=pause]', '#drift']}[g]:
+            for sel in {'seogo': ['#lv', '#time', '#pause'], 'kkachi': ['#score', '#pause'], 'bagknight': ['#stop', '#hp'], 'sudoku': ['#board', '#timer'], 'submarine': ['#airn', '#hud [data-do=pause]'], 'minicar': ['#rank', '#time', '#hud [data-do=pause]', '#drift'], 'skyisle': ['#stop', '#spring', '#gold', '#next', '#cards']}[g]:
                 r = js("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.left, r.top, r.width]", sel)
                 assert r[2] > 0 and r[0] >= left and r[1] >= top, (g, sel, w, r)
             assert js("return document.documentElement.scrollWidth <= innerWidth"), (g, w)

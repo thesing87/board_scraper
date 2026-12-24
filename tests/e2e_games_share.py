@@ -1,6 +1,6 @@
 """게임을 외부인에게 공유하기 (game-share.js, 서버 guests.py): 목록의 카드마다 단추 → '주소 복사 / 공유하기' 창 → 복사·보내기·꺼 둔 게임·주소를 못 받을 때
 → 게임에서는 위쪽 바의 '공유', 앱과 전체화면에서는 첫 화면 오른쪽 위의 단추 (하는 동안에는 없음) → 앱의 공유 창과 뒤로가기
-→ 받은 사람은 로그인 없이 여섯 게임을 시작하고 기록이 남음, 가족 이야기와 다른 화면으로 가는 길이 없음 → 관리자 페이지에서 끄고 켜고 바꾸기"""
+→ 받은 사람은 로그인 없이 일곱 게임을 시작하고 기록이 남음, 가족 이야기와 다른 화면으로 가는 길이 없음 → 관리자 페이지에서 끄고 켜고 바꾸기"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -27,8 +27,9 @@ js, cdp = d.execute_script, d.execute_cdp_cmd
 READY = {'seogo': "typeof page !== 'undefined' && page === 'home' && ready", 'kkachi': "typeof page !== 'undefined' && page === 'home' && ready",
          'bagknight': "!!document.querySelector('.ready')", 'sudoku': "typeof game !== 'undefined' && !!game",
          'submarine': "document.getElementById('app').classList.contains('ready') && submarine.S.mode === 'port'",
-         'minicar': "document.getElementById('app').classList.contains('ready') && minicar.S.mode === 'title'"}
-START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go', 'minicar': '#go'}
+         'minicar': "document.getElementById('app').classList.contains('ready') && minicar.S.mode === 'title'",
+         'skyisle': "typeof ready !== 'undefined' && ready && document.body.classList.contains('ready')"}
+START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go', 'minicar': '#go', 'skyisle': '#leave .hot'}
 OPEN = "!!document.querySelector('.share-sheet[open]')"
 SHOWN = OPEN + " && !document.querySelector('.share-sheet').getAnimations({subtree: true}).length"      # 다 올라와 멈춤. 올라오는 0.2초 동안 자리를 재서 누르면 단추를 빗나감
 SEEN = "[...document.querySelectorAll('button.game-share')].filter(b => b.offsetHeight).length"
@@ -83,8 +84,8 @@ try:
 
     # ---- 목록 (PC): 카드마다 단추 하나. 눌러도 게임으로 가지 않고 창이 뜸
     d.get(BASE + '/games/')
-    wait("document.querySelectorAll('.game-slot > a.game + button.on-card').length === 6")
-    assert js('return ' + SEEN) == 6 and js("return document.querySelectorAll('a button').length") == 0
+    wait("document.querySelectorAll('.game-slot > a.game + button.on-card').length === 7")
+    assert js('return ' + SEEN) == 7 and js("return document.querySelectorAll('a button').length") == 0
     boxes = js("return [...document.querySelectorAll('.game-slot')].map(s => { const a = s.querySelector('a').getBoundingClientRect(), b = s.querySelector('button').getBoundingClientRect(); return [a.right - b.right, b.top - a.top, b.width, a.height] })")
     assert all(8 <= x[0] <= 20 and 8 <= x[1] <= 20 and x[2] >= 40 and x[3] >= 200 for x in boxes), boxes
     click('#game-kkachi + button')
@@ -145,7 +146,7 @@ try:
     off_every_page(share)
     none = on_every_page("Object.defineProperty(navigator, 'share', {value: undefined, configurable: true});")
     d.get(BASE + '/games/')
-    wait("document.querySelectorAll('.game-slot').length === 6")
+    wait("document.querySelectorAll('.game-slot').length === 7")
     click('#game-kkachi + button')
     wait(SHOWN)
     click('[data-share=share]')
@@ -204,7 +205,7 @@ try:
         js("document.querySelector(arguments[0]).click()", START[g])
         time.sleep(.6)
         assert js('return location.pathname') == url[g][len(BASE):], g
-    for g, look in {'submarine': '[data-open=rank]', 'minicar': '[data-open=rank]', 'bagknight': '[data-do=rank]'}.items():
+    for g, look in {'submarine': '[data-open=rank]', 'minicar': '[data-open=rank]', 'bagknight': '[data-do=rank]', 'skyisle': '[data-do=rank]'}.items():
         d.get(url[g])
         wait(READY[g])
         js("document.querySelector(arguments[0]).click()", look)
@@ -225,7 +226,7 @@ try:
     bad = [l for l in d.get_log('browser') if l['level'] == 'SEVERE']
     assert not bad, bad[:3]
     # 쿠키를 막아 둔 브라우저: 다시 열기를 되풀이하지 않고 이 기기에서 게임은 됨
-    for g in ('seogo', 'kkachi', 'bagknight', 'submarine', 'minicar'):
+    for g in ('seogo', 'kkachi', 'bagknight', 'submarine', 'minicar', 'skyisle'):
         d.get(url[g])
         d.delete_all_cookies()
         js("sessionStorage.n = 0")
@@ -250,7 +251,7 @@ try:
     js("localStorage.admin_token = arguments[0]", key)
     d.get(BASE + '/admin/')
     row = lambda g: js("return document.querySelector(`[data-link=${arguments[0]}]`).innerText", g)
-    wait("document.querySelectorAll('[data-link]').length === 6")
+    wait("document.querySelectorAll('[data-link]').length === 7")
     assert '손님 1명' in row('kkachi') and '기기에만' in row('sudoku') and all('열림' in row(g) for g in READY), [row(g) for g in READY]
     d.find_element('css selector', '[data-link=seogo] [data-op=link-off]').click()
     d.switch_to.alert.dismiss()

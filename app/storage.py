@@ -483,6 +483,34 @@ def _create_schema(conn):
             PRIMARY KEY (user_id, track)
         );
 
+        -- 게임 '구름섬 날씨지기' (skyisle.py): 회원마다 모은 무지개 조각, 가꾼 단계 {spring, jar, nest, kite, bell}, 하던 판 (번호, 저장할 때마다 커지는 순번, 내용)
+        CREATE TABLE IF NOT EXISTS skyisle_saves (
+            user_id    INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
+            shards     INTEGER NOT NULL DEFAULT 0,
+            isle       TEXT NOT NULL DEFAULT '{}',
+            run_id     TEXT,
+            run_seq    INTEGER NOT NULL DEFAULT 0,
+            run_json   TEXT,
+            updated_at TEXT NOT NULL
+        );
+        -- 끝난 판. stage: 몇째 판 (0부터), waves: 막아 낸 무리, stars: 이겼을 때의 별 (0~3), shards: 받은 조각
+        CREATE TABLE IF NOT EXISTS skyisle_scores (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            run_id     TEXT NOT NULL,
+            stage      INTEGER NOT NULL,
+            score      INTEGER NOT NULL,
+            stars      INTEGER NOT NULL,
+            waves      INTEGER NOT NULL,
+            win        INTEGER NOT NULL,
+            kills      INTEGER NOT NULL,
+            secs       INTEGER NOT NULL,
+            shards     INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (user_id, run_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_skyisle_scores_week ON skyisle_scores(created_at);
+
         -- 만화 뷰어(/comics/)의 읽던 위치. path는 만화 폴더(COMICS_DIR) 기준 상대 경로, page는 0부터
         -- 동영상 이어 보기 위치 (초)
         CREATE TABLE IF NOT EXISTS video_progress (

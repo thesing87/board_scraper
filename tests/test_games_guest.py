@@ -62,12 +62,14 @@ mom, friend = make_user('mom1', '엄마', ['yeye', 'games']), make_user('friend1
 SAVED = [g for g in guests.GAMES if g != 'sudoku']
 RUN = {'seogo': {'v': 1, 't': 341.5, 'lv': 14, 'w': [['quill', 5, 1]], 'tl': {}, 'power': {}},
        'kkachi': {'v': 1, 'seed': 7, 't': 41.5, 'score': 1240, 'big': 6, 'now': 2, 'next': 0, 'f': [[7, 63.2, 457.9, -1.41, 0, 0, 0, 0]]},
-       'bagknight': {'v': 1, 'seed': 77, 'who': 'boy', 'depth': 1, 'n': 5, 'ph': 'fight', 'prize': 'arm', 'hp': 3, 'items': [['sword', 0, 0, 0, 0]], 'loot': None, 'doors': None, 'gem': 31.5, 'kills': 33, 'secs': 150, 'rooms': 5, 'bosses': 1}}
+       'bagknight': {'v': 1, 'seed': 77, 'who': 'boy', 'depth': 1, 'n': 5, 'ph': 'fight', 'prize': 'arm', 'hp': 3, 'items': [['sword', 0, 0, 0, 0]], 'loot': None, 'doors': None, 'gem': 31.5, 'kills': 33, 'secs': 150, 'rooms': 5, 'bosses': 1},
+       'skyisle': {'v': 1, 'stage': 0, 'w': 3, 'hp': 18, 'gold': 77, 'cards': ['sun', 'rain', 'wind'], 'team': [['sun', 1, None, 4]], 'open': [], 'calls': 0, 'called': None, 'hero': None, 'skill': 0, 'kills': 21, 'secs': 88, 'seed': 5}}
 END = {'seogo': {'secs': 300, 'kills': 200, 'level': 10, 'bosses': 1, 'win': False, 'gold': 20, 'ranked': True},
        'kkachi': {'made': [0, 8, 6, 4, 3, 3, 1, 0, 0, 0, 0], 'punch': 0, 'bonus': 30, 'long': 3, 'big': 6, 'drops': 40, 'secs': 95, 'jar': [[8, 196, 448, -2.6]]},
        'bagknight': {'depth': 1, 'rooms': 5, 'bosses': 1, 'kills': 40, 'secs': 200, 'win': False, 'gems': 60, 'who': 'boy'},
        'submarine': {'sea': 0, 'sub': 'yellow', 'items': [['clown', 50], ['vase', 50]], 'safe': True, 'met': False, 'depth': 30, 'secs': 70},
-       'minicar': {'track': 0, 'ms': 50000, 'lap': 16000, 'car': 'red', 'tape': [v for i in range(500) for v in (i, -i, 0, 100)]}}
+       'minicar': {'track': 0, 'ms': 50000, 'lap': 16000, 'car': 'red', 'tape': [v for i in range(500) for v in (i, -i, 0, 100)]},
+       'skyisle': {'stage': 0, 'waves': 6, 'hp': 18, 'win': True, 'kills': 40, 'secs': 200}}
 end = lambda game, cookie, run='run-aaaa1': call(game, cookie, {'action': 'finish', 'run': run, 'result': END[game]})
 
 
@@ -87,7 +89,7 @@ def rows(week):
 assert ask('/api/games/links')[0] == 401 and ask('/api/games/links', friend)[0] == 403
 links = json.loads(ask('/api/games/links', mom)[1])['links']
 assert set(links) == set(guests.GAMES) and all(re.fullmatch(rf'{BASE}/play/{g}/[A-Za-z0-9]{{12}}', u) for g, u in links.items()), links
-assert json.loads(ask('/api/games/links', mom)[1])['links'] == links and len({u.rsplit('/', 1)[1] for u in links.values()}) == 6
+assert json.loads(ask('/api/games/links', mom)[1])['links'] == links and len({u.rsplit('/', 1)[1] for u in links.values()}) == 7
 
 # 2) 손님 화면: 메뉴·링크·가족 이야기가 없고, 대화방에 보일 그림과 말이 있음. 그림은 로그인 없이도 받음
 for g, u in links.items():
@@ -116,7 +118,7 @@ for path in ('/api/games/links', '/api/ledger/session', '/api/prefs'):
 assert ask('/games/', everything)[0] == 302 and ask('/games/seogo/', everything)[0] == 302
 assert ask('/api/admin/games', everything, {'action': 'list', 'password': ''})[0] == 401
 
-# 4) 다섯 게임: 읽기만 해서는 손님이 생기지 않음. 끝낸 판이 남고, 순위에는 자기 것만. 가족 쪽에는 아무것도 없음
+# 4) 여섯 게임: 읽기만 해서는 손님이 생기지 않음. 끝낸 판이 남고, 순위에는 자기 것만. 가족 쪽에는 아무것도 없음
 for g in SAVED:
     assert call(g)[0] == 401 and call(g, me['sudoku'])[0] == 401 and call(g, body={'action': 'finish', 'run': 'run-aaaa1', 'result': END[g]})[0] == 401
     assert end(g, mom, 'run-mom-1')[0] == 200
@@ -145,7 +147,7 @@ with _db() as conn:
     for t in [r['name'] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'") if r['name'].split('_')[0] in SAVED]:
         assert conn.execute(f"SELECT COUNT(*) FROM {t} WHERE user_id >= ?", (guests.FIRST_ID,)).fetchone()[0] == 0, t
 raw = sqlite3.connect(guests.GUEST_DB_FILE)
-assert raw.execute("SELECT COUNT(*) FROM ledger_users").fetchone()[0] == 10 and not any(me[g].split('.')[1] in str(r) for r in raw.execute("SELECT * FROM ledger_users") for g in SAVED)      # 열쇠는 그대로 두지 않음
+assert raw.execute("SELECT COUNT(*) FROM ledger_users").fetchone()[0] == len(SAVED) * 2 and not any(me[g].split('.')[1] in str(r) for r in raw.execute("SELECT * FROM ledger_users") for g in SAVED)      # 열쇠는 그대로 두지 않음
 raw.close()
 assert not getattr(storage._borrowed, 'opener', None)
 

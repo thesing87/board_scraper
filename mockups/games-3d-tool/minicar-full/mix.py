@@ -1,13 +1,13 @@
-"""raw/의 두 벌을 재서 나은 것을 골라 다듬고 게임 폴더에 mp3로: mix.py sub|car [show]
+"""raw/의 두 벌을 재서 나은 것을 골라 다듬고 게임 폴더에 mp3로: mix.py sub|car|sky [show]
 - 음악: 앞뒤의 조용한 곳과 잦아드는 끝을 자르고 크기를 맞춤. 이어 도는 것은 게임이 끝과 처음을 3초 겹쳐서 함
 - 효과음: 첫 소리부터 시작하게 자르고, 뒤의 조용한 곳을 자르고 짧게 잦아들게"""
 import os, subprocess, sys
 import numpy as np
 H = os.path.dirname(os.path.abspath(__file__)); G, SHOW, ONLY = sys.argv[1], 'show' in sys.argv, [v for v in sys.argv[2:] if v != 'show']
-OUT = f'{H}/../../app/static/' + {'sub': 'submarine', 'car': 'minicar'}[G]; os.makedirs(OUT, exist_ok=True); R = 44100
-SNAP = {'sub-bite', 'car-boost', 'car-splash', 'car-toot', 'car-quack'}
+OUT = f'{H}/../../app/static/' + {'sub': 'submarine', 'car': 'minicar', 'sky': 'skyisle'}[G]; os.makedirs(OUT, exist_ok=True); R = 44100
+SNAP = {'sky-sun', 'sky-drop', 'sky-zap', 'sky-bolt', 'sky-ice', 'sky-wind', 'sky-poof', 'sky-bite', 'sub-bite', 'car-boost', 'car-splash', 'car-toot', 'car-quack'}
 LOOP = {'sub-bed', 'sub-hum', 'sub-vent', 'car-engine', 'car-skid'}
-LONG = {'car-splash': .9, 'car-quack': .5, 'car-toot': 1.6, 'sub-dive': 2.6, 'sub-home': 2.6, 'sub-ping': 2.4, 'sub-hit': 1.3, 'sub-thud': .6, 'sub-creak': 2.2, 'sub-bite': 1.6, 'sub-whale': 6, 'sub-roar': 3.4, 'car-bump': .6, 'car-boost': 1.4, 'car-block': 1, 'car-land': .7, 'car-meow': 1.4, 'car-start': 4, 'car-cheer': 4}
+LONG = {'sky-sun': .7, 'sky-drop': .5, 'sky-zap': .45, 'sky-bolt': 1.3, 'sky-ice': .6, 'sky-wind': .35, 'sky-gust': 1.5, 'sky-poof': .5, 'sky-bite': .8, 'sky-vine': .8, 'sky-roar': 2.4, 'sky-cheer': 2.4, 'car-splash': .9, 'car-quack': .5, 'car-toot': 1.6, 'sub-dive': 2.6, 'sub-home': 2.6, 'sub-ping': 2.4, 'sub-hit': 1.3, 'sub-thud': .6, 'sub-creak': 2.2, 'sub-bite': 1.6, 'sub-whale': 6, 'sub-roar': 3.4, 'car-bump': .6, 'car-boost': 1.4, 'car-block': 1, 'car-land': .7, 'car-meow': 1.4, 'car-start': 4, 'car-cheer': 4}
 
 def read(f): return np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', f, '-f', 'f32le', '-ac', '2', '-ar', str(R), '-'], capture_output=True, check=True).stdout, 'f4').reshape(-1, 2).copy()
 def level(a, sec=.05):
