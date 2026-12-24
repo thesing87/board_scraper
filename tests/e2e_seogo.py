@@ -113,10 +113,10 @@ def play():
     wait("G.mode === 'play' && !G.bot && page === 'play'")
     assert js("return document.getElementById('site-top').offsetHeight") == 0 and text('#time') in ('10:00', '9:59')
     assert text('#hint') == '화면을 누른 채 끌어 보세요' and js("return document.getElementById('hint').classList.contains('on')")
-    touch('touchStart', (200, 600)); touch('touchMove', (240, 600)); touch('touchMove', (262, 600)); time.sleep(1.2)
+    touch('touchStart', (200, 600)); touch('touchMove', (240, 600)); touch('touchMove', (262, 600))
+    wait("!document.getElementById('hint').classList.contains('on')")      # PC가 바쁘면 게임 안의 1초가 더 걸림
     x, y = js('return [G.x, G.y]')
     assert x > 100 and abs(y) < 5, (x, y)
-    assert not js("return document.getElementById('hint').classList.contains('on')")
     touch('touchMove', (262, 520)); touch('touchMove', (210, 480)); time.sleep(.4)
     assert js('return G.y') < y - 20
     touch('touchEnd'); time.sleep(.12)
@@ -366,6 +366,18 @@ def look():
         assert js('return [G.stage, G.boss.k]') == [st, {'lib': 'boss', 'yard': 'snowman', 'press': 'presser', 'sky': 'fox'}[st]]
         wait("(G.mode === 'level' && choose(0), G.w.every(w => G.dmg[w.k]))", 12)      # 골렘의 상자를 주우면 하나 고르고 이어서
     assert painted() > 200, painted()
+    # 내 공격과 적이 한자리에 아무리 겹쳐도 주인공은 그대로 보이고(몸 한가운데의 색이 안 바뀜), 적이 쏜 것은 주인공보다 앞에 보임. 스테이지마다 다른 캐릭터로
+    for st, hero in (('lib', 'lib'), ('yard', 'post'), ('press', 'guard'), ('sky', 'rabbit')):
+        same, front = js("""reset(false, {}, { stage: arguments[0], hero: arguments[1], open: WK }); foes.clear(); G.w = [];
+            const body = () => { draw(); const n = 12 * view.z, c = document.createElement('canvas'); c.width = c.height = 12; const x = c.getContext('2d', { willReadFrequently: true });
+                x.drawImage(cv, (G.x - ox) * view.z - n / 2, (G.y + 10 - oy) * view.z - n / 2, n, n, 0, 0, 12, 12); return x.getImageData(0, 0, 12, 12).data; };
+            const gap = (a, b) => a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i])), 0), alone = body();
+            for (let i = 0; i < 40; i++) { Object.assign(bolts.get(), { k: 'type', g: i % 8, x: G.x + i % 5 - 2, y: G.y + 10, sc: 1.4, t: i, a: 0 }); spawn('golem', G.x, G.y + 12); }
+            arm('cat'); G.w[0].e = true; G.cat = { x: G.x, y: G.y, vx: 0, vy: 0, dir: 1, ph: 0, run: 0, moving: false };
+            const buried = body(); blot(G.x, G.y + 10, 0, 1, 1, 'x'); const hit = body();
+            return [gap(alone, buried), gap(alone, hit)]""", st, hero)
+        assert same <= 3 and front > 60, (st, hero, same, front)
+    step('겹쳐도 주인공이 보임')
     js('home(); bench()'); wait("page === 'over'", 40)
     fps = text('.sum'); assert '평균' in fps and 'fps' in fps, fps
     step('속도 재기: ' + fps)

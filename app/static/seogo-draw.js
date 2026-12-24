@@ -46,13 +46,24 @@ const ONLY_ICON = new Set(['rug', 'key', 'coffee', 'mark', 'glass', 'shoes', 'co
 const PLACE = { boss: 'lib', rug: 'lib', papers: 'lib press', open: 'lib', moon: 'lib sky', snow: 'yard', icicle: 'yard', snowman: 'yard', ice: 'yard', steps: 'yard', plum: 'yard', jars: 'yard', gear: 'press', soldier: 'press', presser: 'press', cogs: 'press', vent: 'press', ink1: 'press', comet: 'sky', fox: 'sky', dial: 'sky', chart: 'sky', lens: 'sky' };
 const here = k => !PLACE[k] || PLACE[k].split(' ').includes(G.stage);
 
-/* 그림 하나를 배율 s로 구움 → { r 그림, rh 맞아서 하얘진 것 } */
-function bake(k, f, s, hot) {
-    const { w, h, foot, wide } = ART[k], W = (w + 4) * s, H = (h + 4 + (foot ? wide * .16 : 0)) * s, out = { r: sheet(W, H) };
+/* 그림 하나를 배율 s로 구움 → { r 그림, rh 맞아서 하얘진 것 }. rim: 둘레에 두르는 밝은 테두리의 굵기 */
+function bake(k, f, s, hot, rim = 0) {
+    const { w, h, foot, wide } = ART[k], W = (w + 4 + rim * 2) * s, H = (h + 4 + rim * 2 + (foot ? wide * .16 : 0)) * s, out = { r: sheet(W, H) };
     const c = out.r.getContext('2d');
     c.translate(out.r.width / 2, out.r.height / 2);
     c.scale(s, s);
     if (foot) oval(c, 0, foot, wide * .36, wide * .12, 'rgba(12,6,20,.42)');     // 발밑 그림자
+    if (rim) {     // 한 가지 색으로 칠한 그림을 둘레로 조금씩 밀어 가며 찍음
+        const flat = sheet(W, H), z = flat.getContext('2d');
+        z.translate(flat.width / 2, flat.height / 2);
+        z.scale(s, s);
+        stick(z, k, f);
+        z.globalCompositeOperation = 'source-in';
+        z.fillStyle = CREAM;
+        z.fillRect(-W, -H, W * 2, H * 2);
+        for (let i = 0; i < 24; i++) c.drawImage(flat, Math.cos(i / 24 * TAU) * rim - flat.width / 2 / s, Math.sin(i / 24 * TAU) * rim - flat.height / 2 / s, flat.width / s, flat.height / s);
+        free(flat);
+    }
     stick(c, k, f);
     if (hot) {
         out.rh = sheet(W, H);
@@ -124,11 +135,11 @@ function panel(w, h, z, draw) {
     return v;
 }
 function bakeAll() {
-    const z = baked, all = [];
+    const z = baked, all = [], heroes = new Set(Object.values(HERO).map(h => h.art));
     SPR = {};
     for (const k in ART) {
         if (ONLY_ICON.has(k) || !here(k)) continue;
-        SPR[k] = ART[k].at.map((_, f) => bake(k, f, z, ART[k].hot));
+        SPR[k] = ART[k].at.map((_, f) => bake(k, f, z, ART[k].hot, heroes.has(k) ? 2.6 : 0));
         for (const s of SPR[k]) for (const side in s) all.push([s, side]);
     }
     DECO = {};
@@ -243,12 +254,16 @@ function drawHero() {
     if (G.dash > 0) { const turn = (1 - G.dash / .3) * TAU * f; for (const [k, a] of [[34, .18], [17, .34]]) put(s.r, G.x - G.dx * k, G.y - G.dy * k, f, 1, turn - .5, a); put(s.r, G.x, G.y, f, 1, turn); return; }
     put(blink ? s.rh : s.r, G.x, G.y - hop, f, 1, 0, blink ? .85 : 1);
 }
+/* 내 공격과 고양이: 많아져도 주인공이 묻히지 않게, 주인공에 가까울수록 옅게 (멀어지면 또렷함) */
+function mine(im, x, y, sx, sy, rot = 0, alpha = 1) {
+    put(im, x, y, sx, sy, rot, Math.min(1, alpha) * clamp((hyp(x - G.x, (y - G.y) * .85) - 34) / 56, .16, 1));     // 주인공은 위아래로 길어서 위아래는 조금 더 멀리까지
+}
 function drawCat() {
     const w = weapon('cat'), p = G.cat;
     if (!w || !p) return;
     const im = SPR[w.e ? 'tiger' : 'cat'][p.moving ? (p.ph * 9 | 0) & 1 : 1].r, k = G.m.area, side = p.dir < 0 ? -k : k, hop = p.moving ? Math.abs(Math.sin(p.ph * 14)) * 5 : 0;
-    if (p.run > 0) put(im, p.x - p.vx * .045, p.y - p.vy * .045 - hop, side, k, 0, .28);     // 잔상
-    put(im, p.x, p.y - hop, side, k);
+    if (p.run > 0) mine(im, p.x - p.vx * .045, p.y - p.vy * .045 - hop, side, k, 0, .28);     // 잔상
+    mine(im, p.x, p.y - hop, side, k);
 }
 
 /* ───────── 한 장면 ───────── */
@@ -315,7 +330,7 @@ function drawClub(s) {
     if (s.t > s.w) return;
     const p = 1 - s.t / s.w, k = s.r / 40;
     disc(s.x, s.y, s.r * p, '#ffd24a', .2);
-    put(SPR[s.e ? 'clubG' : 'club'][0].r, s.x - 8 * k, s.y - 34 * k * (1 - p) - 20 * k, k, k, -1.3 + p * p * 2.2, Math.min(1, p * 4));
+    mine(SPR[s.e ? 'clubG' : 'club'][0].r, s.x - 8 * k, s.y - 34 * k * (1 - p) - 20 * k, k, k, -1.3 + p * p * 2.2, Math.min(1, p * 4));
 }
 /* 휘두르거나 터진 자리 */
 function drawCut(q) {
@@ -337,34 +352,39 @@ function drawCut(q) {
         put(SPR.leg[0].r, G.x + Math.cos(a) * q.r * .52, G.y + Math.sin(a) * q.r * .52, q.r * .96 / 112, Math.min(1.6, q.r / 112), a);
     }
 }
+/* 고양이와 내 공격 */
 function drawShots() {
+    drawCat();
     const orbit = weapon('orbit');
     if (orbit && orbit.vis > .06) for (let i = 0, n = orbit.n || 2; i < n; i++) {
         const a = orbit.a + i * TAU / n, im = SPR[orbit.e ? 'tomeE' : 'book'][0].r, k = G.m.area * (.4 + orbit.vis * .6);
-        put(im, G.x + Math.cos(a - .24) * orbit.r, G.y + Math.sin(a - .24) * orbit.r, k, k, a - .24 + 1.57, .22 * orbit.vis);
-        put(im, G.x + Math.cos(a) * orbit.r, G.y + Math.sin(a) * orbit.r, k, k, a + 1.57, orbit.vis * 1.3);
+        mine(im, G.x + Math.cos(a - .24) * orbit.r, G.y + Math.sin(a - .24) * orbit.r, k, k, a - .24 + 1.57, .22 * orbit.vis);
+        mine(im, G.x + Math.cos(a) * orbit.r, G.y + Math.sin(a) * orbit.r, k, k, a + 1.57, orbit.vis * 1.3);
     }
     if (G.dragon && G.dragon.tr.length > 3) for (let i = 8 + G.m.n * 2; i >= 0; i--) {
         const p = dragonAt(i), k = G.m.area * (i ? 1.05 - i * .045 : 1.05);
-        if (p) put(SPR[i ? 'paperBody' : 'paperDragon'][0].r, p[0], p[1], k, i || Math.cos(p[2]) > 0 ? k : -k, p[2]);
+        if (p) mine(SPR[i ? 'paperBody' : 'paperDragon'][0].r, p[0], p[1], k, i || Math.cos(p[2]) > 0 ? k : -k, p[2]);
     }
     for (const q of cuts.a) drawCut(q);
     for (const s of bolts.a) {
-        if (s.k === 'mail' || s.k === 'parcel') { put(SPR[s.k][0].r, s.x, s.y, s.sc, s.sc, Math.sin(s.t * 13) * .16 + .001); continue; }
-        if (s.k === 'scissors') { put(SPR[s.e ? 'scissorsG' : 'scissors'][(s.t * 9 | 0) & 1].r, s.x, s.y, s.sc, s.sc, s.a); continue; }
+        if (s.k === 'mail' || s.k === 'parcel') { mine(SPR[s.k][0].r, s.x, s.y, s.sc, s.sc, Math.sin(s.t * 13) * .16 + .001); continue; }
+        if (s.k === 'scissors') { mine(SPR[s.e ? 'scissorsG' : 'scissors'][(s.t * 9 | 0) & 1].r, s.x, s.y, s.sc, s.sc, s.a); continue; }
         const flip = s.k === 'plane' && Math.cos(s.a) < 0 ? -1 : 1;
-        put(SPR[s.k === 'type' ? 'type' + s.g : s.k][0].r, s.x, s.y, s.sc, s.sc * flip, s.k === 'type' ? s.t * 6 : s.a);
+        mine(SPR[s.k === 'type' ? 'type' + s.g : s.k][0].r, s.x, s.y, s.sc, s.sc * flip, s.k === 'type' ? s.t * 6 : s.a);
     }
     for (const s of drops.a) {
         if (s.k === 'club') drawClub(s);
         else if (s.k === 'pot') {     // 포물선으로 날아가는 잉크병
             const p = clamp(1 - s.t / s.w, 0, 1);
-            put(SPR.pot[0].r, s.x0 + (s.x - s.x0) * p, s.y0 + (s.y - s.y0) * p - Math.sin(p * Math.PI) * 70, .9, .9, p * 7);
+            mine(SPR.pot[0].r, s.x0 + (s.x - s.x0) * p, s.y0 + (s.y - s.y0) * p - Math.sin(p * Math.PI) * 70, .9, .9, p * 7);
         } else if (s.t < s.w * .5) {     // 위에서 내려찍는 도장. 큰 관인은 화면을 가리지 않게 조금 작게 (맞는 넓이는 바닥의 붉은 원)
             const p = s.t / (s.w * .5), k = Math.min(1.7, s.r / 46);
-            put(SPR[s.e ? 'sealF' : 'stampF'][0].r, s.x, s.y - 26 * k - p * p * 240, k, k, 0, Math.min(1, 1.7 - p));
+            mine(SPR[s.e ? 'sealF' : 'stampF'][0].r, s.x, s.y - 26 * k - p * p * 240, k, k, 0, Math.min(1, 1.7 - p));
         }
     }
+}
+/* 적이 쏜 것과 튀는 조각 */
+function drawBlots() {
     for (const b of blots.a) { const k = 1 + Math.sin(b.t * 14) * .1; put(SPR[b.k][0].r, b.x, b.y, k, k); }
     for (const p of bits.a) { const s = p.s * (1 - p.t / p.l * .7); box(p.x - s / 2, p.y - s / 2, s, s, p.c); }
 }
@@ -416,11 +436,10 @@ function draw() {
     seen.length = 0;
     for (const e of foes.a) if (!e.dead && Math.abs(e.x - ox - hw) < hw + 90 && Math.abs(e.y - oy - hh) < hh + 110) seen.push(e);
     seen.sort((a, b) => a.y + a.r - b.y - b.r);     // 아래에 있는 것이 앞에 보이게
-    let hero = false;
-    for (const e of seen) { if (!hero && e.y + e.r > G.y + 22) { drawHero(); hero = true; } drawFoe(e); }
-    if (!hero) drawHero();
-    drawCat();
+    for (const e of seen) drawFoe(e);
     drawShots();
+    drawHero();     // 적과 내 공격이 아무리 많아도 가리지 않게 그 위에. 적이 쏜 것은 피해야 하므로 주인공보다 앞에
+    drawBlots();
     drawSky();
     if (G.mode === 'play' || G.mode === 'level' || G.mode === 'pause') bar(G.x, G.y + 34, 40, G.hp / G.m.max, G.hp / G.m.max < .3 ? '#ff5d52' : '#6fdc5a');
     drawNumbers();
