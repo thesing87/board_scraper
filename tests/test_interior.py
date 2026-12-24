@@ -201,6 +201,16 @@ for bad in (lambda x: x['room']['rooms'][0].update(wall='red'), lambda x: x['roo
             lambda x: x['openings'][0].update(wall='r72x'), lambda x: x['openings'][0].update(wall='rr1t'), lambda x: x['openings'][0].update(type='gate')):
     dd = copy.deepcopy(d2); bad(dd)
     assert call(API, {'action': 'save', 'id': pid, 'data': dd, 'rev': 9}, admin)[0] == 400
+# 벽 두께: 집 전체 값과 따로 정한 벽이 저장되고(전체 저장·함께 고치기 모두), 옛 도면엔 안 생기고, 이상한 벽 이름·두께는 거절
+assert not {'wt', 'wx'} & set(interior.get(pid)['data']['room'])
+rm = copy.deepcopy(interior.get(pid)['data']['room']); rm.update(wt={'out': 20, 'in': 12.5, 'x': 1}, wx={'r70t': 30, '70-72': 5})
+st, r = call(API, {'action': 'edit', 'id': pid, 'ops': [{'k': 'room', 'v': rm}]}, yeye)
+assert st == 200, r
+got = interior.get(pid)['data']['room']
+assert got['wt'] == {'out': 20, 'in': 12.5} and got['wx'] == {'r70t': 30, '70-72': 5}, got
+for bad in ({'wt': {'out': 4}}, {'wt': {'in': 41}}, {'wt': {'out': '20'}}, {'wx': {'r70x': 20}}, {'wx': {'70-72': 100}}, {'wx': {'<b>': 20}}):
+    assert call(API, {'action': 'edit', 'id': pid, 'ops': [{'k': 'room', 'v': {**rm, **bad}}]}, yeye)[0] == 400, bad
+assert interior.get(pid)['data']['room'] == got
 # 평면도 그림: data URL만, 도면과 함께 내려오고, 빼면 없어짐
 IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 assert call(f'{API}?id={pid}', cookie=yeye)[1]['plan']['under'] is None

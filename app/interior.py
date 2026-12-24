@@ -40,6 +40,8 @@ ROOMS_MAX = 40
 ROOM_NAME_MAX = 20
 ROOM_KINDS = ('room', 'hall', 'bath', 'bal', 'entry', 'pantry', 'dress', 'kitchen', 'living', 'toilet')
 JOINT_RE = re.compile(r'^\d{1,10}-\d{1,10}$')
+WALL_KEY_RE = re.compile(r'^(r\d{1,10}[tblr]|\d{1,10}-\d{1,10})$')   # 두께를 따로 정한 벽: 방의 변(바깥 벽) 또는 두 방 사이
+WALL_T_MIN, WALL_T_MAX = 5, 40   # cm
 # 평면도 그림 (따라 그리기용 밑그림): 도면 JSON과 따로 저장 (고칠 때마다 다시 보내지 않게)
 UNDER_BYTES_MAX = 3 * 1024 * 1024
 UNDER_RE = re.compile(r'^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$')
@@ -138,6 +140,15 @@ def clean_data(d):
         if not isinstance(op, list) or len(op) > 400 or not all(isinstance(k, str) and JOINT_RE.fullmatch(k) for k in op):
             raise InteriorError('트인 곳 목록이 올바르지 않아요.')
         room['open'] = list(dict.fromkeys(op))
+    # 벽 두께(cm): 집 전체 wt {out 바깥 벽, in 방 사이 벽}, 따로 정한 벽 wx {벽: 두께}. 없으면(옛 도면) 화면이 12로 봄
+    if isinstance(r.get('wt'), dict):
+        wt = {k: _num(r['wt'][k], WALL_T_MIN, WALL_T_MAX, '벽 두께') for k in ('out', 'in') if r['wt'].get(k) is not None}
+        if wt:
+            room['wt'] = wt
+    if isinstance(r.get('wx'), dict) and r['wx']:
+        if len(r['wx']) > 600 or not all(isinstance(k, str) and WALL_KEY_RE.fullmatch(k) for k in r['wx']):
+            raise InteriorError('따로 정한 벽 목록이 올바르지 않아요.')
+        room['wx'] = {k: _num(v, WALL_T_MIN, WALL_T_MAX, '벽 두께') for k, v in r['wx'].items()}
     if isinstance(r.get('under'), dict):   # 평면도 그림 놓을 자리: 가운데(cm)·가로 폭(cm)·돌림(90° 단위)·진하기
         u = r['under']
         room['under'] = {'x': _num(u.get('x', 0), what='그림 위치'), 'z': _num(u.get('z', 0), what='그림 위치'), 'w': _num(u.get('w', 500), 10, POS_MAX, '그림 크기'),
