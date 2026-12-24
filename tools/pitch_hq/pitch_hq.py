@@ -135,7 +135,7 @@ class Engine:
         for a in range(0, len(v16), piece):
             lo, hi = max(0, a - RM_SR), min(len(v16), a + piece + RM_SR)
             seg = torch.from_numpy(v16[lo:hi].copy())[None, :, None].to(self.dev)
-            with torch.no_grad():
+            with torch.no_grad(), contextlib.redirect_stdout(io.StringIO()):   # 소리가 1을 살짝 넘으면 찍는 글을 막음 (결과와 상관없음)
                 f0 = self.fc.infer(seg, sr=RM_SR, decoder_mode='local_argmax', threshold=FC_TH)[0, :, 0].cpu().numpy()
             s = (a - lo) // RM_HOP
             f0 = f0[s:s + piece // RM_HOP] if a + piece < len(v16) else f0[s:]
