@@ -1,5 +1,5 @@
 """게임 '서고의 밤'(/games/seogo/) 화면: 게임 목록에서 열기 → 손가락으로 움직이기 → 레벨업에서 고르기 → 멈춤 → 저장하고 나갔다가 이어서 하기
-→ 쓰러짐·새벽과 점수·금화·가족 순위 → 힘 키우기 → 새로 열린 것·고르기·금화로 바로 열기·재주 단추 → 다른 기기에서 더 한 판 → 연결이 끊겼을 때 → 앱의 뒤로가기·탭 옮기기 → PC 키보드
+→ 사건·유물·상인 → 쓰러짐·새벽과 점수·금화·가족 순위 → 힘 키우기 → 새로 열린 것·고르기·금화로 바로 열기·재주 단추 → 다른 기기에서 더 한 판 → 연결이 끊겼을 때 → 앱의 뒤로가기·탭 옮기기 → PC 키보드
 → 화면 크기마다 넘침 없음 → 속도 재기 → 그래픽 장치를 잃었을 때. 규칙 자체는 sim_seogo.py, 서버 저장은 test_games_seogo.py
 둘로 나눠 동시에 돌리려면 python tests/e2e_seogo.py play (앱까지), python tests/e2e_seogo.py look (키보드부터)"""
 import os, sys
@@ -195,6 +195,39 @@ def play():
     assert now[0] == 14 and 200 < now[1] < 210 and now[2] == 4 and now[4] == 33 and now[5] >= 700, now
     step('저장하고 이어서 하기')
 
+    # ---- 사건: 위쪽 줄에 할 일이 보이고, 나갔다가 이어서 해도 하던 만큼 남아 있고, 해내면 상자
+    js("G.inv = 1e9; G.need = 1e9; foes.clear(); G.quest = null; G.plan = ['seal', 'seal', 'shop', 'shop']; G.late = 0"); wait("G.quest && document.getElementById('boss').classList.contains('on')")
+    assert text('#toast') == '봉인 지키기: 빛나는 원 안에서 버티세요' and text('#boss').startswith('봉인 안으로 2') and js('return aims().length') == 1, (text('#toast'), text('#boss'))
+    js('[G.x, G.y] = G.quest.p[0]; G.quest.n = 7'); wait("document.getElementById('boss-name').textContent === '봉인 지키기'")
+    assert painted() > 100 and 0.3 < js("return parseFloat(document.getElementById('boss-hp').style.transform.slice(7))") < .5, js("return document.getElementById('boss-hp').style.cssText")
+    tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'"); open_game()
+    tap('[data-do=resume]'); wait("page === 'play' && G.quest && G.quest.k === 'seal' && G.quest.n >= 7 && away(G.quest.p[0]) < 2")
+    js('G.inv = 1e9; G.need = 1e9; G.pend = 0; G.quest.n = 19.8'); wait("page === 'level' && deck === 'card'"); assert js('return G.quest === null && G.boxes === 1 && G.feats === 1')
+    time.sleep(.3); tap('.card'); wait("page === 'play'")
+    # 유물: 셋 중 하나, 다시 뽑기는 없고, 고르다 닫아도 같은 셋. 고르면 위쪽 줄과 멈춤 화면에 보임
+    js('G.down = 1; G.due = 1; G.wait = 0'); wait("page === 'level' && deck === 'relic'")
+    assert text('.level h2') == '책벌레 여왕의 유물' and js("return [document.querySelectorAll('.card .bad').length, document.querySelectorAll('[data-do=roll]').length]") == [3, 0], text('.level')
+    names = js("return [...document.querySelectorAll('.card b')].map(b => b.textContent)")
+    js("window.dispatchEvent(new Event('pagehide'))"); time.sleep(.2); open_game(); tap('[data-do=resume]'); wait("page === 'level' && deck === 'relic'")
+    assert js("return [...document.querySelectorAll('.card b')].map(b => b.textContent)") == names
+    js("openAt = performance.now(); document.querySelector('.card').click()"); assert js('return page') == 'level'      # 열리자마자 누른 것은 고르지 않음
+    time.sleep(.5); tap('.card'); wait("page === 'play'")
+    assert js('return G.rel.map(k => RELIC[k].n)') == names[:1] and text('#toast').startswith(names[0]), (js('return G.rel'), text('#toast'))
+    js("G.rel = ['sand', 'star']; calc(); G.inv = 1e9; G.need = 1e9; foes.clear()"); wait("document.querySelectorAll('#slots .relic').length === 2")
+    tap('#pause'); wait("page === 'pause'"); assert js("return [...document.querySelectorAll('.rel b')].map(b => b.textContent)") == ['깨진 모래시계', '별 항아리']
+    tap('[data-do=go]'); wait("page === 'play'"); js('G.pend = 1'); wait("page === 'level' && deck === 'card'")
+    assert text('[data-do=roll]') == '다시 뽑기 · 모래시계가 깨져 못 써요' and js("return document.querySelector('[data-do=roll]').disabled"); time.sleep(.3); tap('.card'); wait("page === 'play'")
+    # 상인: 모자란 것은 못 사고, 안 사면 금화가 그대로, 사면 줄어듦. 보다가 닫으면 이어서 할 때 다시 보여 줌
+    js("G.gold = 100; gems.clear(); foes.clear(); G.quest = null; G.late = 2"); wait("G.quest && G.quest.k === 'shop'"); js('[G.x, G.y] = G.quest.p[0]'); wait("page === 'level' && deck === 'shop'")
+    assert text('.seller') == '떠돌이 상인 하나만 팔고 떠나요 이 판에서 모은 금화 100닢' and js("return [...document.querySelectorAll('.card')].map(c => c.disabled)") == [False, True, True], text('.seller')
+    js("window.dispatchEvent(new Event('pagehide'))"); time.sleep(.2); open_game(); tap('[data-do=resume]'); wait("page === 'level' && deck === 'shop'")
+    time.sleep(.5); js('choose(2)'); assert js("return page === 'level' && G.gold") == 100
+    tap('[data-do=pass]'); wait("page === 'play' && G.quest === null"); assert js('return G.gold') == 100
+    js("gems.clear(); foes.clear(); G.inv = 1e9; G.need = 1e9; G.late = 3"); wait("G.quest && G.quest.k === 'shop'"); js('[G.x, G.y] = G.quest.p[0]'); wait("page === 'level' && deck === 'shop'")
+    most = js('return G.m.max'); time.sleep(.5); tap('.card'); wait("page === 'play'"); assert js('return [Math.floor(G.gold) < 40, G.m.max, G.hp === G.m.max, G.quest]') == [True, most + 15, True, None], js('return [G.gold, G.m.max, G.hp]')
+    js("G.rel = []; G.brew = 0; G.need = needFor(G.lv); calc()")
+    step('사건·유물·상인')
+
     # ---- 쓰러짐: 한 번은 다시 일어나고, 두 번째에 끝. 점수는 서버와 같고 순위에 오름
     js('G.pend = 0; G.xp = 0; G.hp = 1; G.inv = 0;' + SWARM); wait('G.life === 0')
     assert js("return G.mode === 'play' && G.hp >= 50") and '한 번 더 일어났어요' in text('#toast')
@@ -362,7 +395,9 @@ def look():
         c.execute("UPDATE seogo_scores SET created_at = datetime(created_at, '-7 days') WHERE run_id = 'run-mom-0'")
     games.finish(me, 'run-look-1', {**end, 'secs': 100, 'kills': 100, 'win': False}); games.buy(me, 'hp', 0)
     LOOK = {'home': "held = { id: 'run-look-2', seq: 1, data: pack() }; home()", 'level': "begin(); G.pend = 1", 'pause': "begin(); for (const k of ['orbit', 'lamp', 'cat', 'mail']) arm(k); pause()",
-            'over': "begin(); G.dmg = {quill: 9, orbit: 8, lamp: 7, cat: 6, mail: 5}; finish(false, true)", 'shop': 'shop()', 'book': 'book()', 'pick': "openTab('hero')"}
+            'level-relic': "begin(); G.t = 100; G.rel = ['star']; G.down = 2; G.due = 1; G.wait = 0", 'level-shop': "begin(); G.t = 100; G.gold = 99; G.quest = { k: 'shop', t: 30, n: 0, on: 0, p: [[G.x, G.y]], id: 0 }",
+            'pause-relic': "begin(); for (const k of ['orbit', 'lamp', 'cat', 'mail']) arm(k); G.rel = ['sand', 'heart']; pause()",
+            'over': "begin(); G.dmg = {quill: 9, star: 8, thorn: 7, cat: 6, mail: 5}; finish(false, true)", 'shop': 'shop()', 'book': 'book()', 'pick': "openTab('hero')"}
     open_game(); js("setHold('any'); begin()"); assert text('#hint').startswith('아무 데나 누른 채 끌어 보세요'), text('#hint'); js("setHold('fix'); home()")
     for query in ('', '?web'):      # 앱, 브라우저(위쪽 바가 있음)
         open_game(query)
@@ -370,10 +405,12 @@ def look():
         for w, h in ((360, 640), (390, 844), (844, 390), (820, 1180), (1280, 800)):
             d.set_window_size(w, h); wait(f'innerWidth === {w} && innerHeight === {h} && view.w > 0')
             for name, go in LOOK.items():
-                js(go); wait(f"page === '{name}'"); time.sleep(.03)
+                js(go); wait(f"page === '{name.split('-')[0]}'"); time.sleep(.03)
                 over, low = js("""const main = ov.querySelector('.btn.main, .card'), r = main && main.getBoundingClientRect();
                     return [Math.max(document.documentElement.scrollWidth - innerWidth, ov.scrollWidth - ov.clientWidth), r ? Math.round(r.bottom - innerHeight) : 0]""")
                 assert over <= 0 and low <= 0, (w, h, query, name, over, low)
+                if name.startswith('level-'):      # 유물과 상인의 것은 밀지 않아도 모두 보임
+                    assert js('return ov.scrollHeight - ov.clientHeight') <= 0, (w, h, query, name)
                 if name == 'home' and h > 480:      # 주인공과 책벌레 그림이 제목과 단추 사이에 보임 (눕힌 화면은 배경만)
                     top, tall, under = js("const at = s => ov.querySelector(s).getBoundingClientRect(), c = at('.cast'); return [c.top - at('.title').bottom, c.height, at('.go').top - c.bottom]")
                     assert top > -2 and tall > 60 and under > -2, (w, h, query, top, tall, under)
@@ -392,6 +429,9 @@ def look():
     js('G.pend = 1'); wait("page === 'level'"); time.sleep(.3)
     ActionChains(d).send_keys('r').perform(); assert js('return G.roll') == 1
     time.sleep(.3); ActionChains(d).send_keys('2').perform(); assert js('return page') == 'play'
+    js("G.t = 100; G.ev = EVENTS.length; G.gold = 90; G.quest = { k: 'shop', t: 30, n: 0, on: 0, p: [[G.x, G.y]], id: 0 }"); wait("page === 'level' && deck === 'shop'"); time.sleep(.5)
+    ActionChains(d).send_keys('3').perform(); assert js('return page') == 'level'      # 모자라면 숫자로도 못 삼
+    ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert js("return page === 'play' && G.gold >= 90 && G.quest === null")      # Esc는 안 사기
     js('G.scd = 0'); ActionChains(d).send_keys(' ').perform(); assert js("return G.skill === 'wind' && G.scd > 10 && page === 'play'"); assert text('#hint').endswith('재주는 스페이스 키예요.')
     js("window.dispatchEvent(new Event('blur'))"); assert js('return page') == 'pause'
     step('키보드')

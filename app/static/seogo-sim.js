@@ -1,5 +1,5 @@
 // 서고의 밤: 규칙. 화면과 소리를 모르는 계산만 있어서 자동 시험(tests/sim_seogo.py)으로 여러 판을 빠르게 돌려 볼 수 있음.
-// 그림은 seogo-art.js·seogo-art2.js, 그리기는 seogo-draw.js, 화면·조작·저장은 seogo.js
+// 판 안의 사건과 유물은 seogo-quest.js, 그림은 seogo-art.js·seogo-art2.js·seogo-art3.js, 그리기는 seogo-draw.js, 화면·조작·저장은 seogo.js
 'use strict';
 
 const TAU = Math.PI * 2;
@@ -128,6 +128,7 @@ const MOB = {
     soldier: { n: '활자 병정', hp: 36, v: 54, r: 14, dmg: 8, xp: 3, c: '#c6d2ea', m: 1.6 },
     comet: { n: '별똥이', hp: 20, v: 104, r: 13, dmg: 8, xp: 3, c: '#ffd84f', m: .7 },
     shade: { n: '그림자 사서', hp: 40, v: 62, r: 14, dmg: 10, xp: 4, c: '#8f7bf0', m: 1 },
+    gold: { n: '황금 책벌레', art: 'goldworm', hp: 90, v: 126, r: 20, dmg: 0, xp: 0, c: '#ffd24a', m: 3 },     // 사건 '황금 책벌레 쫓기'에만
     golem: { n: '잉크 골렘', hp: 330, v: 40, r: 30, dmg: 13, xp: 0, c: '#5a52b8', m: 9 },
     queen: { n: '책벌레 여왕', hp: 3000, v: 46, r: 42, dmg: 14, xp: 0, c: '#b2d646', m: 40, boss: 1 },
     candle: { n: '촛대 도깨비', hp: 11000, v: 44, r: 40, dmg: 16, xp: 0, c: '#e2553b', m: 40, boss: 2 },
@@ -138,13 +139,13 @@ const MOB = {
 };
 const BOSSES = 3;     // 한 판에 깨어나는 보스 (3분 책벌레 여왕, 6분 촛대 도깨비, 그다음은 스테이지마다 다름)
 
-/* 시각마다 일어나는 일 [초, 무엇, 얼마나] */
+/* 시각마다 일어나는 일 [초, 무엇, 얼마나]. quest는 이 판의 몇째 사건인지 (seogo-quest.js). 하던 판이 몇째까지 했는지로 이어지므로 줄을 끼우거나 빼지 않기 */
 const EVENTS = [
-    [18, 'bats', 7], [40, 'bats', 9], [58, 'golem'], [72, 'gift', 'tea'], [86, 'bats', 12], [102, 'ring', 18], [116, 'golem'], [128, 'gift', 'magnet'], [140, 'bats', 14], [154, 'gift', 'tea'], [165, 'ring', 22],
+    [18, 'bats', 7], [40, 'bats', 9], [58, 'golem'], [72, 'gift', 'tea'], [86, 'bats', 12], [95, 'quest', 0], [116, 'golem'], [128, 'gift', 'magnet'], [140, 'bats', 14], [154, 'gift', 'tea'], [165, 'ring', 22],
     [180, 'queen'],
-    [212, 'golem'], [222, 'gift', 'magnet'], [236, 'bats', 18], [250, 'ring', 28], [262, 'gift', 'tea'], [272, 'golem'], [286, 'bats', 20], [300, 'gift', 'eraser'], [312, 'ring', 28], [326, 'golem'], [340, 'gift', 'tea'], [350, 'gift', 'magnet'],
+    [212, 'golem'], [222, 'gift', 'magnet'], [236, 'bats', 18], [250, 'quest', 1], [262, 'gift', 'tea'], [272, 'golem'], [286, 'bats', 20], [300, 'gift', 'eraser'], [312, 'quest', 2], [326, 'golem'], [340, 'gift', 'tea'], [350, 'gift', 'magnet'],
     [360, 'candle'],
-    [396, 'golem'], [404, 'gift', 'tea'], [418, 'bats', 24], [430, 'ring', 32], [444, 'gift', 'eraser'], [452, 'golem'], [466, 'gift', 'magnet'], [476, 'bats', 28], [488, 'ring', 36], [498, 'golem'], [506, 'gift', 'tea'],
+    [396, 'golem'], [404, 'gift', 'tea'], [418, 'bats', 24], [436, 'quest', 3], [444, 'gift', 'eraser'], [452, 'golem'], [466, 'gift', 'magnet'], [476, 'bats', 28], [488, 'ring', 36], [498, 'golem'], [506, 'gift', 'tea'],
     [514, 'boss'],
     [536, 'bats', 28], [548, 'gift', 'tea'], [558, 'gift', 'magnet'], [568, 'ring', 40], [580, 'gift', 'eraser'],
 ];
@@ -200,14 +201,14 @@ const bits = new Pool, nums = new Pool, marks = new Pool;                       
 let items = [];                                                                 // 바닥에 놓인 물건 (차·자석·지우개·상자)
 const view = { w: 410, h: 760, z: 1, lift: 0 };                                 // 보이는 넓이(게임 안의 길이)와 배율: seogo-draw.js가 채움. lift: 주인공을 가운데보다 위에 보일 때
 /* 화면 쪽이 채움. 자동 시험 때는 아무 일도 하지 않음 */
-const say = { toast() {}, sound() {}, open() {}, end() {}, buzz() {} };
+const say = { toast() {}, sound() {}, open() {}, relic() {}, shop() {}, end() {}, buzz() {} };
 let G;                        // 지금 판
 let lite = false;             // 느린 기기에서 그릴 것을 줄임 (피해 숫자 · 튀는 조각 · 바닥 자국 · 흩어진 조각)
 
 /* bot: true면 저절로 움직임, 'show'면 고르기 화면 뒤에서 도는 판 (쓰러지지 않음). power: 금화로 키운 힘 {hp: 2, …}
    고른 것: stage 스테이지, hero 캐릭터, skill 재주('' 없음), open 해금한 무기와 물건 */
 function reset(bot = false, power = {}, { stage = 'lib', hero = 'lib', skill = '', open = [] } = {}) {
-    for (const p of [foes, bolts, gems, blots, drops, pools, cuts, traps, bits, nums, marks]) p.clear();
+    for (const p of [foes, bolts, gems, blots, drops, pools, cuts, traps, bits, nums, marks, fires]) p.clear();
     items = [];
     head.fill(-1);   // 격자를 비워 두지 않으면 첫 걸음에 0번 칸을 끝없이 맴돎
     G = {
@@ -222,6 +223,8 @@ function reset(bot = false, power = {}, { stage = 'lib', hero = 'lib', skill = '
         stage, hero, skill, open, boxes: 0, beat: false,                               // 고른 것, 연 상자 수, 마지막 보스를 잠재웠는지
         scd: 0, dash: 0, dx: 1, dy: 0, freeze: 0, twin: 0, buff: 0, hop: 0,            // 재주를 다시 쓸 때까지, 구르는·멈춘·분신이 있는·공격이 두 배인·깡충 뛰는 시간
         next: 6, gust: 0, gdir: 1, dodged: -99, guarded: -99, luck: false, demo: 0,    // 스테이지의 다음 일, 눈보라와 그 쪽, 달토끼와 골무가 막은 시각, 금화 방망이, 보여 주기 판의 적 수
+        plan: draft(), late: null, quest: null, feats: 0, curse: 0, baby: null, door: false, brew: 0, forge: '',     // 사건: 이 판에 나올 넷, 미뤄 둔 것, 지금 것, 해낸 수, 금지된 책이 펼쳐진 시간, 따라다니는 아기 유령, 상인 앞인지, 상인에게 산 차와 숫돌
+        rel: [], due: 0, wait: 0, offer: null, still: 0, fx: 0, fy: 0, lag: 0, lagAt: -99,                     // 유물: 가진 것, 고를 차례가 남은 수, 고를 때까지, 고르던 셋, 멈춰 선 시간, 마지막 불길 자리, 느려진 시간
     };
     calc();
     arm(HERO[hero].w);
@@ -238,7 +241,7 @@ function calc() {
         n: l('mark') + (h.add || 0),
         area: 1 + .12 * l('glass'),
         spd: 148 * (1 + .09 * l('shoes') + .03 * p('spd')) * (h.spd || 1),
-        max: 100 + (h.max || 0) + 20 * l('coat') + 10 * p('hp') + 8 * G.more.hp,
+        max: 100 + (h.max || 0) + 20 * l('coat') + 10 * p('hp') + 8 * G.more.hp + 15 * G.brew,
         arm: l('coat'),
         reach: 48 * (1 + .4 * l('clip') + .2 * p('pick')),
         xp: 1 + .06 * l('clip') + .05 * p('xp'),
@@ -249,8 +252,10 @@ function calc() {
         regen: .25 * l('milk'),
         gold: (1 + .15 * p('gold')) * (1 + .15 * l('yeop')) * (h.gold || 1),
     };
+    boons(G.m);
     if (G.t === 0 && !G.w.length) G.hp = G.m.max;
     else if (G.m.max > was) G.hp += G.m.max - was;
+    else G.hp = Math.min(G.hp, G.m.max);
 }
 const needFor = l => Math.round(5 + (l - 1) * 4.6 + (l - 1) ** 2 * .72);
 
@@ -294,7 +299,7 @@ function closest(n, max = 420) {
 
 /* ───────── 적이 나오는 때 ───────── */
 /* 3분대(첫 보스)에 고비가 몰리지 않고 뒤로 갈수록 오르게 맞춤: 5분을 넘긴 판도 여섯에 하나는 새벽 전에 쓰러짐 (tests/sim_seogo.py show로 확인) */
-const tough = t => { const m = t / 60; return 1 + m * .3 + m ** 2 * .02 + m ** 3 * .022; };     // 시간이 갈수록 단단해짐
+const tough = t => { const m = t / 60; return 1 + m * .3 + m ** 2 * .03 + m ** 3 * .041; };     // 시간이 갈수록 단단해짐
 const bite = t => (1 + t / 60 * .03 + (t / 60) ** 2 * .004) * (1 + (STAGES[G.stage].hard - 1) * .4);     // 시간이 갈수록 아파짐
 const crowd = t => Math.min(230, 12 + t * .32 + Math.max(0, t - 240) * .24) * (G.boss ? [.35, .55, .7][G.boss.b.boss - 1] : 1);     // 한꺼번에 나와 있는 수. 보스가 있으면 줄임 (첫 보스 때 가장 많이)
 const FIRST = 10;     // 시작하자마자 둘레에서 다가오는 책벌레
@@ -340,11 +345,7 @@ function happen([, what, n]) {
         }
         say.toast('먼지 박쥐 떼가 날아와요');
     } else if (what === 'ring') {
-        const R = Math.min(view.w, view.h) / 2 + 70, other = G.t > 400 ? 'ghost' : STAGES[G.stage].foes[1];
-        for (let i = 0; i < n; i++) {
-            const a = i / n * TAU, e = spawn(G.t > 200 && i % 3 === 0 ? other : 'worm', G.x + Math.cos(a) * R, G.y + Math.sin(a) * R);
-            if (e) e.v *= .8;
-        }
+        surround(n);
         say.toast('둘러싸였어요! 한쪽을 뚫으세요');
     } else if (what === 'golem') {
         spawn('golem');
@@ -354,11 +355,21 @@ function happen([, what, n]) {
         march(n);
         say.toast('활자 병정이 줄지어 지나가요');
     } else if (what === 'gift') gift(n);
+    else if (what === 'quest') G.late = n;     // 보스가 있으면 끝난 뒤에 시작함
     else wake(what === 'boss' ? STAGES[G.stage].boss : what);
+}
+/* 둘레를 에워싸고 다가옴 */
+function surround(n) {
+    const R = Math.min(view.w, view.h) / 2 + 70, other = G.t > 400 ? 'ghost' : STAGES[G.stage].foes[1];
+    for (let i = 0; i < n; i++) {
+        const a = i / n * TAU, e = spawn(G.t > 200 && i % 3 === 0 ? other : 'worm', G.x + Math.cos(a) * R, G.y + Math.sin(a) * R);
+        if (e) e.v *= .8;
+    }
 }
 /* 보스가 깨어남. 앞 보스가 아직 있으면 물러감 (둘이 한꺼번에 나오지 않게) */
 function wake(k, hp) {
     if (G.boss) { G.boss.dead = G.boss.gone = true; blots.clear(); traps.clear(); }
+    if (G.quest) endQuest(false, true);
     const e = spawn(k, G.x, G.y - view.h / 2 - 90);
     if (!e) return;
     if (hp) e.hp = hp;
@@ -393,7 +404,8 @@ function wave(dt) {
     G.sp = .24;
     G.scribes = 0;
     for (const e of foes.a) if (e.k === 'scribe') G.scribes++;
-    let n = Math.min((G.demo || crowd(G.t)) - foes.a.length, .75 + G.t / 125);
+    const twice = G.curse > 0 ? 2 : 1;     // 금지된 책이 펼쳐진 동안
+    let n = Math.min((G.demo || Math.min(300, crowd(G.t) * twice)) - foes.a.length, (.75 + G.t / 125) * twice);
     while (n-- > 0) spawn(kind(G.t));
 }
 
@@ -629,6 +641,7 @@ function moveFoes(dt) {
         if (Math.abs(mvx) > 4) e.dir = mvx > 0 ? 1 : -1; else if (e.k === 'scribe' || e.st === 1) e.dir = dx > 0 ? 1 : -1;
         if (d > far && e.k !== 'bat' && !e.b.boss) place(e);
         else if (e.b.boss && d > far + 120) { e.x = G.x + (e.x - G.x) * .8; e.y = G.y + (e.y - G.y) * .8; }
+        if (e.k === 'gold') { if (d < e.r + 14 && !e.dead) die(e); continue; }     // 닿으면 잡힘
         if (d < e.r + 9 && e.stun <= 0 && !e.dead && e.k !== 'ember') hurt(e.b.dmg * bite(G.t), e.b.n);
         if (G.mode !== 'play') return;
     }
@@ -651,16 +664,16 @@ function moveFoes(dt) {
         }
     }
 }
-const loose = e => e.k === 'bat' || e.k === 'ghost' || ((e.k === 'crane' || e.k === 'gear') && e.st === 2) || (e.b.boss && e.st === 2);     // 다른 적을 뚫고 다니는 적
+const loose = e => e.k === 'bat' || e.k === 'ghost' || e.k === 'gold' || ((e.k === 'crane' || e.k === 'gear') && e.st === 2) || (e.b.boss && e.st === 2);     // 다른 적을 뚫고 다니는 적
 
 /* ───────── 때리고 맞기 ───────── */
 const push = (e, x, y, f) => { const d = hyp(e.x - x, e.y - y) || 1; return [(e.x - x) / d * f, (e.y - y) / d * f]; };
 function hit(e, dmg, kx, ky, src, quiet) {
     if (e.dead) return;
-    const mine = !!WEAP[src];     // 지우개와 불씨가 터진 것은 내 무기로 치지 않음
+    const mine = !!(WEAP[src] || RELIC[src]);     // 지우개와 불씨가 터진 것은 내 공격으로 치지 않음
     let big = false;
     if (mine) {
-        dmg *= rnd(.9, 1.12) * G.m.dmg * (G.buff > 0 ? 2 : 1) * (e.b.m > 5 ? 1 + .12 * (G.tl.stone || 0) : 1);
+        dmg *= rnd(.9, 1.12) * G.m.dmg * wealth() * (src === G.forge ? 1.25 : 1) * (G.buff > 0 ? 2 : 1) * (e.b.m > 5 ? 1 + .12 * (G.tl.stone || 0) : 1);
         if (G.m.crit && Math.random() < G.m.crit) { dmg *= 2; big = true; }
         G.dmg[src] = (G.dmg[src] || 0) + Math.min(dmg, e.hp);
     }
@@ -686,7 +699,8 @@ function die(e) {
     if (e.k === 'ink') for (const side of [-1, 1]) { const o = spawn('inkS', e.x + side * 9, e.y); if (o) { o.kx = side * 120; o.ky = rnd(-60, 60); } }
     else if (e.k === 'icicle') { const o = rnd(TAU); for (let i = 0; i < 4; i++) blot(e.x, e.y, o + i * TAU / 4, 92, 6, e.b.n, 'shard'); }
     if (G.luck && Math.random() < .12) gem(e.x, e.y, 1, true);     // 금 나와라 뚝딱
-    if (e.k === 'golem') {
+    if (e.k === 'gold') for (let i = 0; i < 12; i++) gem(e.x + rnd(-44, 44), e.y + rnd(-44, 44), 5, true);
+    else if (e.k === 'golem') {
         gift('chest', e.x, e.y);
         G.shake = 6;
         for (let i = 0; i < 6; i++) gem(e.x + rnd(-34, 34), e.y + rnd(-34, 34), 5 + Math.floor(G.t / 90));
@@ -695,6 +709,7 @@ function die(e) {
         G.boss = null;
         G.down++;
         if (e.b.boss === 3) G.beat = true;
+        else if (G.rel.length + G.due < HOLDS) { G.due++; G.wait = 1.1; }     // 유물 고르기는 쓰러지는 모습을 보인 뒤에
         blots.clear();
         traps.clear();
         G.shake = 12;
@@ -756,6 +771,7 @@ function hurt(d, by) {
     G.by = by;
     say.sound('hurt');
     say.buzz(25);
+    if (owns('thorn')) spikes();
     if (G.hp > 0) return;
     if (G.life > 0) {     // 다시 일어남: 화면의 작은 적을 지우고 체력 절반
         G.life--;
@@ -787,13 +803,22 @@ function wipe(share) {
 /* ───────── 무기 ───────── */
 function shot(k, a, v, d, pierce, life, r, sc = 1) {
     const s = bolts.get();
-    s.k = k; s.a = a; s.d = d; s.pi = pierce; s.l = life; s.r = r; s.sc = sc; s.t = 0; s.to = null; s.tid = 0; s.br = 0;
+    s.k = k; s.a = a; s.d = d; s.pi = pierce; s.l = life; s.r = r; s.sc = sc; s.t = 0; s.to = null; s.tid = 0; s.br = 0; s.twin = false;
     s.x = G.x + Math.cos(a) * 10;
     s.y = G.y - 4 + Math.sin(a) * 10;
     s.vx = Math.cos(a) * v;
     s.vy = Math.sin(a) * v;
     if (s.h) s.h.length = 0; else s.h = [];     // 이미 맞힌 적
     return s;
+}
+/* 가진 무기를 모두 씀 */
+function fire(dt) {
+    dt *= pace();
+    for (const w of G.w) {
+        const n = bolts.a.length;
+        FIRE[w.k](w, stat(w), dt);
+        if (owns('mirror')) reflect(n);
+    }
 }
 const FIRE = {
     quill(w, s, dt) {
@@ -915,7 +940,7 @@ const FIRE = {
     cat(w, s, dt) { cat(w, s, dt); },
     scissors(w, s, dt) {
         const n = s[1] + (w.e ? (G.m.n > 1 ? 1 : 0) : G.m.n);
-        if (w.e) { let have = 0; for (const b of bolts.a) if (b.k === 'scissors') have++; if (have >= n) return; } else { if ((w.cd -= dt) > 0) return; w.cd = s[2] * G.m.cd; }
+        if (w.e) { let have = 0; for (const b of bolts.a) if (b.k === 'scissors' && !b.twin) have++; if (have >= n) return; } else { if ((w.cd -= dt) > 0) return; w.cd = s[2] * G.m.cd; }
         const list = closest(n);
         for (let i = 0; i < (w.e ? 1 : n); i++) { const e = list[i]; shot('scissors', e ? Math.atan2(e.y - G.y, e.x - G.x) + rnd(-.2, .2) : rnd(TAU), w.e ? 300 : 330, s[0], 9999, s[3] * G.m.dur, 17 * s[4] * G.m.area, s[4] * G.m.area).e = w.e; }     // e: 금빛으로 그림
         say.sound('swish');
@@ -1092,9 +1117,10 @@ function moveShots(dt) {
     moveDrops(dt);
     movePools(dt);
     moveCuts(dt);
+    const slow = lag();     // 깨진 모래시계
     for (let i = traps.a.length - 1; i >= 0; i--) {
         const z = traps.a[i];
-        if (!z || (z.t -= dt) > 0) continue;
+        if (!z || (z.t -= dt * slow) > 0) continue;
         const hot = hyp(z.x - G.x, z.y - G.y) < z.r + 4, { d, by } = z;
         burst(z.x, z.y, z.r, z.k === 'steam' ? '#ffe0c8' : z.k === 'star' ? '#ffe14f' : '#ff8a3d');
         landed(z);
@@ -1105,9 +1131,9 @@ function moveShots(dt) {
     for (let i = blots.a.length - 1; i >= 0; i--) {
         const b = blots.a[i];
         if (!b) continue;
-        b.t += dt;
-        b.x += b.vx * dt;
-        b.y += b.vy * dt;
+        b.t += dt * slow;
+        b.x += b.vx * dt * slow;
+        b.y += b.vy * dt * slow;
         const touch = hyp(b.x - G.x, b.y - G.y) < 15, { d, by } = b;
         if (touch || b.t > 6) blots.cut(i);
         if (touch) hurt(d, by);
@@ -1128,13 +1154,14 @@ function seek(s, dt) {
     s.vy += (dy / d * v - s.vy) * k;
     s.a = Math.atan2(s.vy, s.vx);
 }
+const FROM = { drop: 'quill', parcel: 'mail', knife: 'thorn' };     // 날아가는 것의 이름이 무기나 유물과 다른 것
 /* 날아가던 것이 적에게 닿음 → 다 쓰였으면 true */
 function strike(s) {
     for (const e of near(s.x, s.y, s.r)) {
         if (s.k === 'plane') { if (G.t < e.c[3]) continue; e.c[3] = G.t + .3; }
         else if (s.k === 'scissors') { if (G.t < e.c[0]) continue; e.c[0] = G.t + .35; }
         else { if (s.h.includes(e.id)) continue; s.h.push(e.id); }
-        const src = s.k === 'drop' ? 'quill' : s.k === 'parcel' ? 'mail' : s.k;
+        const src = FROM[s.k] || s.k;
         if (s.br) {     // 터지는 편지: 둘레까지 함께
             burst(s.x, s.y, s.br, s.k === 'parcel' ? '#ffb765' : '#fff3da');
             for (const o of near(s.x, s.y, s.br)) hit(o, s.d, ...push(o, s.x, s.y, 130), src, true);
@@ -1218,7 +1245,7 @@ function loot(dt) {
         const m = Math.min(d, g.p * dt);
         if (d > 1) { g.x += dx / d * m; g.y += dy / d * m; }
         if (d >= 16) continue;
-        if (g.coin) { G.gold += g.v * G.m.gold; if (G.tl.yeop) G.hp = Math.min(G.m.max, G.hp + .5 * G.tl.yeop); say.sound('coin'); } else { gain(g.v); say.sound('gem'); }
+        if (g.coin) { G.gold += g.v * G.m.gold; if (G.tl.yeop) G.hp = Math.min(G.m.max, G.hp + .5 * G.tl.yeop); say.sound('coin'); } else { gain(g.v); say.sound('gem'); if (owns('star')) toss(); }
         gems.cut(i);
     }
     for (let i = items.length - 1; i >= 0; i--) {
@@ -1226,7 +1253,7 @@ function loot(dt) {
         o.t += dt;
         if (hyp(G.x - o.x, G.y - o.y) > 28) continue;
         items.splice(i, 1);
-        if (o.k === 'tea') { G.hp = Math.min(G.m.max, G.hp + 35); say.toast('따뜻한 차: 체력 35 회복'); say.sound('heal'); }
+        if (o.k === 'tea') { sip(35); say.toast(`따뜻한 차: 체력 ${owns('thorn') ? 18 : 35} 회복`); say.sound('heal'); }
         else if (o.k === 'magnet') { for (const g of gems.a) g.p = g.p || 60; say.toast('흩어진 조각을 모두 끌어와요'); say.sound('heal'); }
         else if (o.k === 'eraser') { G.wipe = .5; say.toast('지우개: 화면의 적을 싹 지웠어요'); say.sound('wipe'); wipe(.05); }
         else if (USE[o.k]) USE[o.k]();
@@ -1239,7 +1266,7 @@ const USE = {     // 해금해야 나오는 물건
     pouch() { for (let i = 0; i < 16; i++) gem(G.x + rnd(-90, 90), G.y + rnd(-90, 90), 2, true); say.toast('복주머니: 금화가 쏟아져요'); say.sound('coin'); },
 };
 function gain(v) {
-    G.xp += v * G.m.xp;
+    G.xp += v * G.m.xp * (G.curse > 0 ? 2 : 1);
     while (G.xp >= G.need) { G.xp -= G.need; G.lv++; G.need = needFor(G.lv); G.pend++; }
 }
 /* 레벨업에 나올 수 있는 무기인지: 처음부터 있던 것, 해금한 것, 캐릭터가 들고 시작한 것 */
@@ -1273,13 +1300,17 @@ function take(o) {
     if (o.t === 'w') { const w = weapon(o.k); if (w) w.l++; else arm(o.k); }
     else if (o.t === 'e') { const w = weapon(o.k); w.e = true; w.cd = 0; }
     else if (o.t === 't') G.tl[o.k] = (G.tl[o.k] || 0) + 1;
-    else if (o.t === 'tea') G.hp = Math.min(G.m.max, G.hp + 40);
+    else if (o.t === 'tea') sip(40);
     else if (o.k === 'gold') G.gold += 15 * G.m.gold;
     else G.more[o.k]++;
     calc();
+    breathe();
+}
+/* 고른 뒤 한숨 돌리기: 잠깐 안 다치고, 고르는 동안 다가온 적을 조금 밀어냄 */
+function breathe() {
     G.inv = Math.max(G.inv, .7);
     G.pulse = .4;
-    for (const e of near(G.x, G.y, 92)) { const [x, y] = push(e, G.x, G.y, 260); e.kx += x; e.ky += y; }     // 고르는 동안 다가온 적을 조금 밀어냄
+    for (const e of near(G.x, G.y, 92)) { const [x, y] = push(e, G.x, G.y, 260); e.kx += x; e.ky += y; }
 }
 
 /* ───────── 재주 ───────── */
@@ -1302,7 +1333,7 @@ function skills(dt) {
     for (const k of ['scd', 'freeze', 'twin', 'buff', 'hop']) if (G[k] > 0) G[k] -= dt;
     if (G.dash > 0) { G.dash -= dt; G.x += G.dx * 560 * dt; G.y += G.dy * 560 * dt; G.inv = Math.max(G.inv, .15); }
     if (G.freeze > 0) for (const e of foes.a) e.stun = Math.max(e.stun, dt * 3);
-    if (G.twin > 0) for (const w of G.w) FIRE[w.k](w, stat(w), dt);
+    if (G.twin > 0) fire(dt);
 }
 
 /* ───────── 저절로 하는 사람 (시작 화면·자동 시험): 적에게서 멀어지며 조각을 주움 ───────── */
@@ -1317,6 +1348,8 @@ function robot(dt) {
     if (G.clumsy && Math.random() < .16) { const a = rnd(TAU); G.ix = Math.cos(a); G.iy = Math.sin(a); return; }
     const v = G.m.spd, want = [];
     for (const o of items) want.push([o.x, o.y, o.k === 'chest' ? 14 : 9]);
+    const goal = aims().sort((a, b) => away(a) - away(b))[0];
+    if (goal) want.push([...goal, (50 + away(goal)) * .16]);     // 사건은 멀어도 마음먹고 감
     for (const g of gems.a) if (!g.p && Math.abs(g.x - G.x) < 330 && Math.abs(g.y - G.y) < 330) { want.push([g.x, g.y, Math.min(6, g.v)]); if (want.length > 60) break; }
     let best = -1e9, bx = 0, by = 0;
     for (let i = 0; i <= 16; i++) {     // 열여섯 방향과 제자리를 견줘 가장 나은 쪽으로
@@ -1349,13 +1382,15 @@ function step(dt) {
         G.y += G.iy / m * v * dt;
         G.walk += dt * v * .06;
         if (Math.abs(G.ix) > .12) G.face = G.ix > 0 ? 1 : -1;
-    } else G.walk = 0;
+        G.still = 0;
+    } else { G.walk = 0; G.still += dt; }
     if (G.bench) benchFill(); else wave(dt);
-    moveFoes(dt);
+    moveFoes(dt * lag());
     if (G.mode !== 'play') { sweep(); return; }
-    for (const w of G.w) FIRE[w.k](w, stat(w), dt);
+    fire(dt);
     moveShots(dt);
     if (G.mode !== 'play') return;
+    extras(dt);
     loot(dt);
     sweep();
     fade(dt);
@@ -1369,6 +1404,7 @@ function step(dt) {
         say.sound('dawn');
         return;
     }
+    if (pausing(dt)) return;
     if (G.pend > 0) {
         G.pend--;
         if (G.bot) { if (G.chests > 0) G.chests--; take((G.policy || smart)(choices())); } else { G.mode = 'level'; say.open(); }
@@ -1435,6 +1471,7 @@ function pack(cards) {
         golem: foes.a.filter(e => e.k === 'golem' && !e.dead).map(e => Math.round(e.hp)),
         items: items.map(o => [o.k, Math.round(o.x - G.x), Math.round(o.y - G.y)]),
         gems: keep.map(g => [Math.round(g.x - G.x), Math.round(g.y - G.y), g.v, g.coin ? 1 : 0]), left: Math.round(left),
+        ...packMore(),
     };
 }
 /* 담아 둔 판을 되살림. 모르는 무기나 깨진 값이면 false */
@@ -1448,6 +1485,7 @@ function unpack(s) {
     Object.assign(G.more, s.more);
     G.w.length = 0;
     for (const [k, l, e] of s.w) { arm(k); Object.assign(G.w[G.w.length - 1], { l, e: !!e }); }
+    if (!unpackMore(s)) return false;
     calc();
     G.hp = clamp(s.hp, 1, G.m.max);
     if (s.boss) { wake(s.boss[0], s.boss[1]); G.boss.y = G.y - 230; }

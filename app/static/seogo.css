@@ -44,6 +44,8 @@ a { color: inherit; text-decoration: none; }
 .slots { display: grid; grid-template-columns: repeat(5, 26px); gap: 4px; margin-top: 4px; }
 .slots > span { height: 32px; border-radius: 7px; background: rgba(23, 17, 31, .62); display: grid; justify-items: center; align-content: start; padding-top: 3px; }
 .slots .tool { background: rgba(72, 54, 90, .62); }
+.slots .relic { background: rgba(110, 68, 40, .8); align-content: center; padding: 0; }
+.slots .relic.first { grid-column: 1; }     /* 도구가 다섯이 안 돼도 다음 줄에서 시작 */
 .slots .evo { background: #5a4531; box-shadow: inset 0 0 0 1.5px var(--sg-gold); align-content: center; padding: 0; }
 .slots img { width: 20px; height: 20px; object-fit: contain; }
 .pips { display: flex; gap: 2px; margin-top: 2px; }
@@ -62,10 +64,12 @@ a { color: inherit; text-decoration: none; }
 .mute .off { display: block; }
 .boss { margin: 2px auto 0; width: min(74%, 420px); text-align: center; font-size: 14px; font-weight: 700; visibility: hidden; }
 .boss.on { visibility: inherit; }
+#boss-left { font-weight: 500; opacity: .85; }
 .boss .bar { height: 11px; border-radius: 6px; border: 1.5px solid #0e0915; }
 .boss .bar i { background: var(--sg-seal); }
 .toast, .hint { position: absolute; left: 50%; transform: translateX(-50%); max-width: 88%; width: max-content; padding: 7px 14px; border-radius: 10px; background: rgba(23, 17, 31, .86); font-weight: 600; text-align: center; opacity: 0; transition: opacity .18s; }
 .toast { top: 164px; }
+@container (max-width: 699px) { .hud:has(.relic) .toast { top: 200px; } }     /* 유물 줄만큼 내려온 사건 이름을 덮지 않게 */
 .hint { bottom: max(19%, 162px); }
 .toast.on, .hint.on { opacity: 1; }
 .fps { position: absolute; left: 10px; bottom: 8px; font-size: 13px; opacity: .8; }
@@ -133,6 +137,26 @@ a { color: inherit; text-decoration: none; }
 .nm em { font-style: normal; font-size: 13px; font-weight: 700; color: var(--sg-xp); }
 .tx small { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 13px; color: var(--sg-dim); }
 .tx small img { width: 20px; height: 20px; object-fit: contain; }
+.bad { color: #ff9d8c; }
+.card:disabled { opacity: .55; cursor: default; }
+.tx .cost { font-size: 14px; }
+.tx .cost b { color: var(--sg-gold); }
+.seller { display: flex; align-items: flex-end; gap: 14px; margin-bottom: 12px; }
+.seller img { flex: none; height: 132px; }
+.seller > div { padding-bottom: 6px; }
+.seller h2 { text-align: left; }
+.seller p { color: var(--sg-dim); line-height: 1.5; }
+.seller .gold { display: flex; align-items: center; gap: 6px; color: var(--sg-gold); font-weight: 700; }
+.seller .gold img { width: 18px; height: 18px; }
+.rel { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px !important; }
+.rel li { display: grid; grid-template-columns: 34px 1fr; gap: 9px; align-items: center; padding: 8px 10px; border-radius: 11px; background: #43312f; }
+.rel img { width: 34px; height: 34px; object-fit: contain; }
+.rel span { display: grid; line-height: 1.35; }
+.rel small { font-size: 12.5px; }
+.box:has(.rel) .combo { gap: 5px; }     /* 유물이 있으면 조합을 낮춰 단추가 밀리지 않게 */
+.box:has(.rel) .combo li { padding: 3px 4px; }
+.box:has(.rel) .combo img { width: 25px; height: 25px; }
+.box:has(.rel) .combo span { gap: 0; }
 .card.evo { border-color: var(--sg-gold); background: #43312f; }
 .evo .nm em { color: var(--sg-gold); }
 .evo .pic { background: #5a4531; }
@@ -297,7 +321,9 @@ a { color: inherit; text-decoration: none; }
 @container (min-aspect-ratio: 1/1) { .ov.home { --sg-hall: var(--sg-hall-w); } }
 /* 넓은 화면 */
 @container (min-width: 700px) {
-    .slots { grid-template-columns: repeat(5, 31px); }
+    .slots { grid-template-columns: repeat(5, 31px); grid-auto-columns: 31px; }
+    .slots .relic { grid-area: 1 / 7; }     /* 유물은 무기 옆에. 줄이 늘면 아래의 사건 이름이 주인공을 가림 */
+    .slots .relic.first { grid-area: 1 / 6; }
     .slots > span { height: 37px; }
     .slots img { width: 24px; height: 24px; }
     .level .box { width: min(100%, 820px); }
@@ -330,6 +356,9 @@ a { color: inherit; text-decoration: none; }
     .hold button { min-height: 44px; padding: 3px 8px; gap: 8px; grid-template-columns: 26px 1fr; font-size: 15px; }
     .hold svg { width: 26px; height: 36px; }
     .home .box { grid-template-rows: auto minmax(20px, 1fr) auto auto; }
+    /* 유물까지 보이면 길어져서, 단추는 늘 아래에 붙여 둠 */
+    .pause .box:has(.rel) { padding-bottom: 0; }
+    .pause .box:has(.rel) .acts { position: sticky; bottom: 0; margin: 0 calc(var(--pad) * -1); padding: 8px var(--pad) calc(env(safe-area-inset-bottom) + 12px); background: linear-gradient(rgba(23, 15, 32, 0), #170f20 12px); }
 }
 @container (max-height: 660px) {
     .title .logo { width: min(100%, 230px); }

@@ -1,5 +1,5 @@
 // 서고의 밤: 그리기. 규칙(seogo-sim.js)의 지금 모습을 붓(seogo-pen.js)으로 그림.
-// 받은 그림(seogo/sheet.webp·sheet2.webp, 자리는 seogo-art.js·seogo-art2.js)은 화면 배율에 맞게 한 번만 구워 큰 한 장(ATLAS)에 모아 두고 잘라 씀
+// 받은 그림(seogo/sheet.webp·sheet2.webp·sheet3.webp, 자리는 seogo-art.js·seogo-art2.js·seogo-art3.js)은 화면 배율에 맞게 한 번만 구워 큰 한 장(ATLAS)에 모아 두고 잘라 씀
 'use strict';
 
 const OUT = '#1c1226', CREAM = '#fff3da', SEAL = '#e5483f';
@@ -10,18 +10,18 @@ const oval = (c, x, y, a, b, f, r = 0) => { c.fillStyle = f; c.beginPath(); c.el
 
 /* ───────── 그림 받기 ───────── */
 const picture = k => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = artUrl(k); });
-const artUrl = k => `/seogo/${k}.webp?v=${['sheet', 'floor', 'hall', 'hall-w', 'cast'].includes(k) ? ART_V : ART2_V}`;
-let SHEET = null, SHEET2 = null, CAST = null;     // 그림 묶음, 해금한 것들의 그림 묶음, 처음 화면의 견습 사서와 적들
+const artUrl = k => `/seogo/${k}.webp?v=${['sheet', 'floor', 'hall', 'hall-w', 'cast'].includes(k) ? ART_V : k === 'sheet3' ? ART3_V : ART2_V}`;
+let SHEET = null, SHEET2 = null, SHEET3 = null, CAST = null;     // 그림 묶음, 해금한 것들의 그림 묶음, 사건과 유물의 그림 묶음, 처음 화면의 견습 사서와 적들
 const FLOORS = {};                                // 스테이지마다 바닥
-const loaded = Promise.all(['sheet', 'sheet2', 'cast', 'floor', 'floor-yard', 'floor-press', 'floor-sky', 'logo'].map(picture))
-    .then(([a, b, c, ...floors]) => { [SHEET, SHEET2, CAST] = [a, b, c]; ['lib', 'yard', 'press', 'sky'].forEach((k, i) => { FLOORS[k] = floors[i]; }); });
+const loaded = Promise.all(['sheet', 'sheet2', 'sheet3', 'cast', 'floor', 'floor-yard', 'floor-press', 'floor-sky', 'logo'].map(picture))
+    .then(([a, b, c, d, ...floors]) => { [SHEET, SHEET2, SHEET3, CAST] = [a, b, c, d]; ['lib', 'yard', 'press', 'sky'].forEach((k, i) => { FLOORS[k] = floors[i]; }); });
 /* 글쇠에 새길 글자 */
 [...'ㄱㄴㄷㄹㅁㅂㅅㅎ'].forEach((t, i) => { ART['type' + i] = { ...ART.key, t }; });
 /* 그림 한 장면을 가운데가 (0,0)이 되게 찍음 */
 function stick(c, k, f = 0) {
     const { w, h, at, t, more } = ART[k];
     c.imageSmoothingQuality = 'high';
-    c.drawImage(more ? SHEET2 : SHEET, ...at[f], -w / 2, -h / 2, w, h);
+    c.drawImage([SHEET, SHEET2, SHEET3][more || 0], ...at[f], -w / 2, -h / 2, w, h);
     if (!t) return;
     c.fillStyle = '#4b2a7c'; c.font = '700 12px "Noto Sans KR","Malgun Gothic",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(t, 0, -1.6);
@@ -41,7 +41,7 @@ const sheet = (w, h) => {
 const free = (...list) => { for (const v of list) v.width = v.height = 0; };     // 다 쓴 캔버스는 기다리지 않고 바로 돌려줌
 /* 화면 글자 옆에만 쓰는 그림 (게임판에는 나오지 않음) */
 const ONLY_ICON = new Set(['rug', 'key', 'coffee', 'mark', 'glass', 'shoes', 'coat', 'clip', 'sand', 'pencil', 'wax', 'milk', 'bag', 'lampI', 'penE', 'moonE', 'sealE', 'pressE', 'swampE', 'compassE',
-    'scissorsE', 'needle', 'needleE', 'bell', 'bellE', 'clubE', 'stone', 'thimble', 'tassel', 'yeop', 'sRoll', 'sWind', 'sClock', 'sTwin', 'stLib', 'stYard', 'stPress', 'stSky', 'lock', ...DECOS]);
+    'scissorsE', 'needle', 'needleE', 'bell', 'bellE', 'clubE', 'stone', 'thimble', 'tassel', 'yeop', 'sRoll', 'sWind', 'sClock', 'sTwin', 'stLib', 'stYard', 'stPress', 'stSky', 'lock', 'rHeart', 'rFox', 'rStar', 'rMirror', 'rThorn', 'rSand', 'rLedger', ...DECOS]);
 /* 그 스테이지에만 나오는 것은 거기서만 구움 (큰 그림이 많아 메모리를 아낌) */
 const PLACE = { boss: 'lib', rug: 'lib', papers: 'lib press', open: 'lib', moon: 'lib sky', snow: 'yard', icicle: 'yard', snowman: 'yard', ice: 'yard', steps: 'yard', plum: 'yard', jars: 'yard', gear: 'press', soldier: 'press', presser: 'press', cogs: 'press', vent: 'press', ink1: 'press', comet: 'sky', fox: 'sky', dial: 'sky', chart: 'sky', lens: 'sky' };
 const here = k => !PLACE[k] || PLACE[k].split(' ').includes(G.stage);
@@ -124,6 +124,8 @@ function icon(k) {
     }
     return icons[k] = v.toDataURL();
 }
+/* 작은 그림보다 크게 보일 때 (상인) */
+const portrait = (k, tall) => bake(k, 0, tall * Math.min(3, window.devicePixelRatio || 1) / ART[k].h).r.toDataURL();
 
 /* 바닥에 놓인 것: 적보다 튀지 않게 바닥 빛깔로 가라앉힘 */
 const lay = (k, shade, turn = 0) => { const { w, h } = ART[k], s = turn ? Math.hypot(w, h) : 0; return [s || w, s || h, c => { c.rotate(turn); stick(c, k); c.rotate(-turn); c.globalCompositeOperation = 'source-atop'; c.fillStyle = shade; c.fillRect(-200, -200, 400, 400); }]; };
@@ -195,6 +197,12 @@ function bakeAll() {
     PAPER.night = panel(100, 100, z, c => {     // 등불 둘레는 따뜻하게, 바깥은 어둡게 (바닥에만 덮어 적은 또렷하게 보임)
         const g = c.createRadialGradient(0, 0, 0, 0, 0, 50);
         for (const [at, color] of [[0, 'rgba(255,196,104,.2)'], [.2, 'rgba(255,176,92,.1)'], [.38, 'rgba(30,14,44,0)'], [1, 'rgba(12,5,26,.56)']]) g.addColorStop(at, color);
+        c.fillStyle = g;
+        c.fillRect(-50, -50, 100, 100);
+    });
+    for (const [k, rgb] of [['gold', '255,210,122'], ['blue', '150,220,255'], ['violet', '176,92,255']]) PAPER[k] = panel(100, 100, z, c => {     // 사건과 유물을 둘러싼 빛
+        const g = c.createRadialGradient(0, 0, 0, 0, 0, 50);
+        for (const [at, a] of [[0, .9], [.4, .42], [1, 0]]) g.addColorStop(at, `rgba(${rgb},${a})`);
         c.fillStyle = g;
         c.fillRect(-50, -50, 100, 100);
     });
@@ -335,12 +343,40 @@ function drawGround() {
         disc(z.x, z.y, z.r * p, '#ff6e32', .34);
         hoop(z.x, z.y, z.r, 2.6, '#ff8c46', .45 + p * .5);
     }
+    drawQuest();
     for (const g of gems.a) put(SPR[g.coin ? 'coin' : g.v < 3 ? 'gem1' : g.v < 10 ? 'gem2' : 'gem3'][0].r, g.x, g.y + Math.sin(G.t * 4 + g.t) * 1.6);
     for (const o of items) {
         disc(o.x, o.y, 27, '#ffe8a0', .16 + Math.sin(o.t * 5) * .06);
         put(SPR[o.k][0].r, o.x, o.y + Math.sin(o.t * 4) * 3);
     }
     for (const s of drops.a) if (s.k === 'stamp' && s.t < s.w) disc(s.x, s.y, s.r * (1 - s.t / s.w * .6), SEAL, .26);
+}
+/* ───────── 사건과 유물 ───────── */
+const halo = (k, x, y, r, a) => put(PAPER[k], x, y, r / 50, r / 50, 0, a);
+/* 바닥의 둥근 자리. part: 위에서부터 돌아가며 찬 정도 */
+function plate(x, y, r, color, part = 0, w = 6) {
+    disc(x, y, r, color, .13);
+    hoop(x, y, r, w, color, .34);
+    hoop(x, y, r * .82, 2, color, .4);
+    for (let i = 0, n = 56; i < n * part; i++) {
+        const a = -TAU / 4 + (i + .5) / n * TAU, c = Math.cos(a), s = Math.sin(a), long = r * TAU / n / 2 + .6;
+        slab(x + c * r, y + s * r, -s * long, c * long, c * w / 2, s * w / 2, color, 1);
+    }
+}
+const DRAWQUEST = {
+    seal(q, t) { const [x, y] = q.p[0]; halo('gold', x, y, 150, .5); plate(x, y, SEAL_R, '#ffd27a', q.n / SEAL_T); put(SPR.pillar[0].r, x, y - 26 + Math.sin(t * 2.4) * 2); },
+    books(q, t) { q.p.forEach(([x, y], i) => { halo('blue', x, y, 82, .8); put(SPR.lost[0].r, x, y + Math.sin(t * 3 + i * 2) * 5, 1, 1, Math.sin(t * 1.7 + i) * .1); }); },
+    worm(q) { halo('gold', q.p[0][0], q.p[0][1], 84, .75); },     // 책벌레는 적으로 그려짐
+    baby(q, t) { const [b, l] = q.p; halo('gold', l[0], l[1] + 6, 150, .8 + Math.sin(t * 5) * .08); put(SPR.lantern[0].r, l[0], l[1] - 26); ghostling(b[0], b[1], t, l[0] < b[0]); },
+    cursed(q, t) { const [x, y] = q.p[0]; halo('violet', x, y, 120, .7 + Math.sin(t * 6) * .12); plate(x, y + 6, 44, '#b05cff', 0, 4); put(SPR.cursed[0].r, x, y - 8 + Math.sin(t * 2.6) * 4, 1, 1, Math.sin(t * 9) * .03); },
+    shop(q, t) { const [x, y] = q.p[0]; halo('gold', x, y + 8, 110, .6); plate(x, y + 34, 46, '#ffd27a', 0, 3); put(SPR.merchant[0].r, x, y, x > G.x ? -1 : 1, 1 + Math.sin(t * 2.2) * .012); },
+};
+/* 아기 유령: 둥실 떠다님 */
+function ghostling(x, y, t, left) { halo('blue', x, y, 52, .6); put(SPR.baby[0].r, x, y + Math.sin(t * 3.4) * 4, left ? -1 : 1, 1, Math.sin(t * 2.3) * .08, .95); }
+function drawQuest() {
+    for (const f of fires.a) { const p = f.t / f.l, k = Math.min(1, f.t * 7) * (1 - p * .35) * (1 + Math.sin(f.t * 15 + f.x) * .08); if (!lite) halo('blue', f.x, f.y, 40, .42 * (1 - p)); put(SPR.flame[0].r, f.x, f.y - 14 * k, (f.x * 7 | 0) & 1 ? k : -k, k, 0, Math.min(1, (1 - p) * 3) * .92); }
+    if (owns('moon') && stood() && G.mode !== 'down') { const p = Math.min(1, (G.still - .25) * 5); halo('gold', G.x, G.y + 12, 96 * p, .75); hoop(G.x, G.y + 14, 58 * p, 3, '#ffe27a', .8); put(SPR.rMoon[0].r, G.x, G.y + 32, p, p); }
+    if (G.quest) DRAWQUEST[G.quest.k](G.quest, G.t);
 }
 /* 해금 무기: 바늘의 실, 종소리, 방망이 */
 const DRAWCUT = {
@@ -405,6 +441,12 @@ function drawShots() {
     for (const s of bolts.a) {
         if (s.k === 'mail' || s.k === 'parcel') { mine(SPR[s.k][0].r, s.x, s.y, s.sc, s.sc, Math.sin(s.t * 13) * .16 + .001); continue; }
         if (s.k === 'scissors') { mine(SPR[s.e ? 'scissorsG' : 'scissors'][(s.t * 9 | 0) & 1].r, s.x, s.y, s.sc, s.sc, s.a); continue; }
+        if (s.k === 'star') {     // 별 항아리에서 튄 별: 꼬리가 남음
+            for (let i = 1; i < 5; i++) disc(s.x - s.vx * i * .016, s.y - s.vy * i * .016, 7 - i * 1.3, '#ffd84f', .5 - i * .1);
+            put(SPR.star[0].r, s.x, s.y, .8, .8, s.t * 9);
+            continue;
+        }
+        if (s.k === 'knife') { put(SPR.leg[0].r, s.x, s.y, .5, .8, s.a, Math.min(1, (s.l - s.t) * 6)); continue; }     // 가시 책갈피의 종이칼
         const flip = s.k === 'plane' && Math.cos(s.a) < 0 ? -1 : 1;
         mine(SPR[s.k === 'type' ? 'type' + s.g : s.k][0].r, s.x, s.y, s.sc, s.sc * flip, s.k === 'type' ? s.t * 6 : s.a);
     }
@@ -442,16 +484,20 @@ function drawSky() {
             slab(x, y, r + Math.abs(wind) * 11, 0, 0, r, '#ffffff', .75);
         }
     }
+    if (G.lag > 0 && G.mode === 'play') { const a = Math.min(1, G.lag * 2) * .16; slab(ox + view.w / 2, oy + view.h / 2, view.w / 2, 0, 0, view.h / 2, '#ffb060', a); hoop(G.x, G.y, 34 + (LAG - G.lag) * 90, 3, '#ffe2b0', a * 3); }     // 깨진 모래시계
+    if (G.curse > 0 && G.mode === 'play') slab(ox + view.w / 2, oy + view.h / 2, view.w / 2, 0, 0, view.h / 2, '#7a2cff', Math.min(1, G.curse) * .1);     // 금지된 책
     if (G.freeze > 0 && G.mode === 'play') { const a = Math.min(1, G.freeze) * .2; slab(ox + view.w / 2, oy + view.h / 2, view.w / 2, 0, 0, view.h / 2, '#6f8cff', a); hoop(G.x, G.y, 30 + (3 - G.freeze) * 60, 3, '#dfe8ff', a * 2.4); }
 }
 /* 화면 밖에 있는 물건은 가장자리에서 방향을 알려 줌 */
 function drawPointers(hw, hh) {
-    for (const o of items) {
+    const Q = G.quest && QUEST[G.quest.k];
+    for (const o of [...items, ...(Q ? aims().map(([x, y]) => ({ x, y, k: G.quest.k === 'baby' && G.quest.on ? 'lantern' : Q.ic, big: true })) : [])]) {     // 사건은 조금 크게
         const dx = o.x - G.x, dy = o.y - G.y;
         if (Math.abs(dx) < hw - 10 && Math.abs(dy) < hh - 10) continue;
         const k = Math.min((hw - 30 * FAR) / Math.max(1, Math.abs(dx)), (hh - 74 * FAR) / Math.max(1, Math.abs(dy))), x = G.x + dx * k, y = G.y + dy * k, a = Math.atan2(dy, dx);
-        put(PAPER.pointer, x, y, 1, 1, a);
-        put(SPR[o.k][0].r, x, y, .58 * FAR, .58 * FAR);
+        const k1 = o.big ? 1.25 + Math.sin(G.t * 6) * .06 : 1, k2 = o.big ? 34 / Math.max(ART[o.k].w, ART[o.k].h) * 1.25 : .58 * FAR;
+        put(PAPER.pointer, x, y, k1, k1, a);
+        put(SPR[o.k][0].r, x, y, k2, k2);
     }
 }
 /* 마우스로 끌 때의 막대. 휴대폰의 고정한 막대는 seogo.html의 #pad */
@@ -475,6 +521,7 @@ function draw() {
     seen.sort((a, b) => a.y + a.r - b.y - b.r);     // 아래에 있는 것이 앞에 보이게
     for (const e of seen) drawFoe(e);
     drawShots();
+    if (G.baby) ghostling(G.baby.x, G.baby.y, G.baby.t, G.baby.x > G.x);
     drawHero();     // 적과 내 공격이 아무리 많아도 가리지 않게 그 위에. 적이 쏜 것은 피해야 하므로 주인공보다 앞에
     drawBlots();
     drawSky();

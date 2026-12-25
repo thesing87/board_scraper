@@ -1,4 +1,4 @@
-"""게임 '서고의 밤'의 규칙(app/static/seogo-sim.js)만 빠르게 돌려 보는 시험. 저절로 하는 사람이 10분짜리 판을 여러 번 함
+"""게임 '서고의 밤'의 규칙(app/static/seogo-sim.js와 seogo-quest.js)만 빠르게 돌려 보는 시험. 저절로 하는 사람이 10분짜리 판을 여러 번 함
 (크롬 하나에서 일꾼 넷이 나눠 돌려 40초쯤, 난수 씨앗을 정해 두어 돌릴 때마다 같은 결과)
  - 어떤 판도 오류로 멈추지 않고, 적이 끝없이 쌓이지 않고, 보스 셋이 제때 나옴
  - 스테이지마다 거기에만 나오는 적과 마지막 보스가 나오고, 큰 서고 → 안마당 → 인쇄소 → 천문대로 갈수록 어려움
@@ -6,7 +6,9 @@
  - 난이도: 서툴게 움직여도 카드를 잘 고르면 절반 넘게 이기고, 카드를 아무거나 골라도 가끔은 이기고, 힘을 다 키우면 거의 이김
  - 무기 열네 가지가 처음부터 진화까지 모두 적을 쓰러뜨리고, 한 무기만 지나치게 세지 않음
  - 시작하자마자 책벌레 열 마리가 둘레에 있고, 가까이 떨어진 경험치 조각은 합쳐지되 받는 경험치는 그대로
- - 하던 판을 담았다가(pack) 되살리면(unpack) 시각·레벨·체력·무기·도구·보스 체력이 그대로
+ - 판마다 다른 사건 넷: 여섯 가지 모두 해내면 약속한 것을 받고, 못 해내도 아무 일도 없음
+ - 보스가 주는 유물 여덟 가지: 얻는 것과 잃는 것이 설명대로 되고, 보스 둘을 잠재우면 둘을 가짐
+ - 하던 판을 담았다가(pack) 되살리면(unpack) 시각·레벨·체력·무기·도구·보스 체력·유물·하던 사건이 그대로
 규칙을 고칠 때는 python tests/sim_seogo.py show 로 판마다 자세한 결과와 무기 세기 표를 봄"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -17,7 +19,7 @@ from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
 SHOW = 'show' in sys.argv
-RULES = open(os.path.join(APP_DIR, 'static', 'seogo-sim.js'), encoding='utf-8').read()
+RULES = ''.join(open(os.path.join(APP_DIR, 'static', f), encoding='utf-8').read() for f in ('seogo-sim.js', 'seogo-quest.js'))
 WORKER = r"""
 function seed(n) { let a = n >>> 0; Math.random = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const run = {
@@ -36,7 +38,7 @@ const run = {
             if (!(G.hp <= G.m.max) || !isFinite(G.x + G.y)) throw new Error(`이상한 값: 체력 ${G.hp}, 자리 ${G.x},${G.y}`);
         }
         const win = G.t >= RUN;
-        return { over: G.mode === 'over', win, t: Math.round(G.t), lv: G.lv, kills: G.kills, most, boss, down: G.down, score: score(win), gold: purse(win), by: G.by, beat: G.beat, boxes: G.boxes, seen: [...seen], found: [...found], tl: Object.keys(G.tl), wk: G.w.map(w => w.k), w: G.w.map(w => w.k + (w.e ? '*' : w.l)).join(' '), ms: Date.now() - t0 };
+        return { over: G.mode === 'over', win, t: Math.round(G.t), lv: G.lv, kills: G.kills, most, boss, down: G.down, score: score(win), gold: purse(win), by: G.by, beat: G.beat, boxes: G.boxes, seen: [...seen], found: [...found], tl: Object.keys(G.tl), wk: G.w.map(w => w.k), rel: [...G.rel], feats: G.feats, w: G.w.map(w => w.k + (w.e ? '*' : w.l)).join(' '), ms: Date.now() - t0 };
     },
     /* 무기 하나만 들고 12초 동안 준 피해 (1초마다). 적이 화면 밖에서 다가오는 처음 6초는 빼고 잼 (넣으면 멀리 닿는 무기만 세게 나옴) */
     weapon({ k, l, e, t }) {
@@ -50,9 +52,11 @@ const run = {
         return { dps: G.dmg[k] / 12 || 0, kills: G.kills };
     },
     /* t초까지 한 뒤 담고 되살려 견줌 */
-    keep({ t, set }) {
+    keep({ t, set, quest, rel = [] }) {
         reset(true, { hp: 2, atk: 1 }, set);
         G.policy = smart;
+        if (quest) G.plan = [quest, quest, quest, quest];
+        rel.forEach(wear);
         for (let i = 0; i < t * 60; i++) { G.hp = G.m.max * .8; step(1 / 60); }
         const cards = choices(), a = JSON.parse(JSON.stringify(pack(cards)));
         const had = { gems: gems.a.reduce((s, g) => s + (g.coin ? 0 : g.v), 0), max: G.m.max, boss: G.boss && G.boss.k };
@@ -60,12 +64,70 @@ const run = {
         const b = JSON.parse(JSON.stringify(pack(cards))), diff = Object.keys(a).filter(k => !['gems', 'left', 'items'].includes(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
         const back = { gems: gems.a.reduce((s, g) => s + (g.coin ? 0 : g.v), 0), max: G.m.max, boss: G.boss && G.boss.k };
         for (let i = 0; i < 600; i++) { G.hp = G.m.max; step(1 / 60); if (G.mode === 'level') { take(choices()[0]); G.mode = 'play'; } }
-        const odd = [null, {}, { ...a, v: 2 }, { ...a, w: [] }, { ...a, w: [['없는 무기', 1, 0]] }, { ...a, w: [...WK].slice(0, SLOTS + 1).map(k => [k, 1, 0]) }, { ...a, t: undefined }, { ...a, boss: ['없는 보스', 9] }, { ...a, tl: { 없는도구: 1 } }, { ...a, stage: '없는 곳' }, { ...a, hero: '없는 사람' }, { ...a, skill: '없는 재주' }, { ...a, open: 'all' }].filter(x => unpack(x));
+        const odd = [null, {}, { ...a, v: 2 }, { ...a, w: [] }, { ...a, w: [['없는 무기', 1, 0]] }, { ...a, w: [...WK].slice(0, SLOTS + 1).map(k => [k, 1, 0]) }, { ...a, t: undefined }, { ...a, boss: ['없는 보스', 9] }, { ...a, tl: { 없는도구: 1 } }, { ...a, stage: '없는 곳' }, { ...a, hero: '없는 사람' }, { ...a, skill: '없는 재주' }, { ...a, open: 'all' }, { ...a, rel: ['없는 유물'] }, { ...a, rel: ['heart', 'moon', 'fox'] }, { ...a, plan: ['seal'] }, { ...a, offer: ['toString'] }, { ...a, forge: '없는 무기' }, { ...a, quest: { k: '없는 사건', p: [] } }].filter(x => unpack(x));
         const old = { ...a };     // 해금이 생기기 전에 담은 판에는 이 칸들이 없음
-        for (const k of ['stage', 'hero', 'skill', 'scd', 'open', 'boxes', 'beat']) delete old[k];
+        for (const k of ['stage', 'hero', 'skill', 'scd', 'open', 'boxes', 'beat', 'rel', 'due', 'offer', 'plan', 'late', 'feats', 'brew', 'forge', 'baby', 'curse', 'quest']) delete old[k];
         old.boss = null;
-        if (!unpack(old) || [G.stage, G.hero, G.skill, G.open.length, G.boxes, G.beat].join() !== 'lib,lib,,0,0,false' || G.lv !== a.lv) throw new Error('예전 판을 되살리지 못함');
-        return { diff, had, back, size: JSON.stringify(a).length, foes: foes.a.length, odd: odd.length, t: a.t, boss: a.boss };
+        if (!unpack(old) || [G.stage, G.hero, G.skill, G.open.length, G.boxes, G.beat].join() !== 'lib,lib,,0,0,false' || G.lv !== a.lv || G.rel.length || G.quest || G.plan.length !== 4) throw new Error('예전 판을 되살리지 못함');
+        return { diff, had, back, size: JSON.stringify(a).length, foes: foes.a.length, odd: odd.length, t: a.t, boss: a.boss, doing: a.quest && a.quest.k, worn: a.rel };
+    },
+    /* 사건 여섯과 유물 여덟을 하나씩 */
+    quests() {
+        const out = { done: {}, miss: {}, rel: {} }, tick = (n, at) => { for (let i = 0; i < n; i++) { G.need = 1e9; G.inv = 1; if (at) at(i); step(1 / 60); } };
+        const fresh = (rel = []) => { reset(false); G.ev = EVENTS.length; G.next = 1e9; G.t = 100; foes.clear(); G.sp = 1e9; G.w.length = 0; rel.forEach(wear); G.hp = G.m.max; regrid(); };
+        const open = k => { G.plan = [k, k, k, k]; G.late = 0; tick(1); if (!G.quest || G.quest.k !== k) throw new Error('시작하지 않음: ' + k); };
+        const coins = () => gems.a.reduce((s, g) => s + (g.coin ? g.v : 0), 0) + G.gold, on = p => { [G.x, G.y] = p; };
+        const near2 = (x, y) => { const e = spawn('mimic', x, y); e.hp = e.mh = 1e6; e.v = 0; regrid(); return e; };
+        const DO = {
+            seal() { on(G.quest.p[0]); tick(60 * 19); const still = !!G.quest, crowd = foes.a.length; tick(90); return { still, crowd, chest: G.boxes + items.filter(o => o.k === 'chest').length, left: foes.a.filter(e => !e.dead && Math.hypot(e.x - G.x, e.y - G.y) < 200).length }; },
+            books() { G.need = 100; G.xp = 0; for (let n = 0; n < 3; n++) { const lv = G.lv; on(G.quest.p[0]); step(1 / 60); if (n < 2 && (G.lv !== lv || G.quest.n !== n + 1)) return 'early'; } const pend = G.pend + (G.mode === 'level' ? 1 : 0); G.mode = 'play'; return { up: G.lv - 1, pend }; },
+            worm() { const e = foes.a.find(e => e.k === 'gold'), was = coins(), d0 = away([e.x, e.y]); on([e.x - 60, e.y]); tick(60, () => {}); const ran = away([e.x, e.y]) > 60; hit(e, 1e6, 0, 0, 'quill'); tick(1); return { ran, coin: coins() - was, seen: d0 > 100 }; },
+            baby() {
+                const l = [...G.quest.p[1]], far = away(l);
+                tick(60 * 3); const wait = away(l) === far && !G.baby;     // 가만히 있으면 끝나지 않음
+                on(G.quest.p[0]); for (let i = 0; i < 60 * 12 && G.quest; i++) { const d = away(l); if (d > 20) { G.x += (l[0] - G.x) / d * 2; G.y += (l[1] - G.y) / d * 2; } tick(1); }
+                if (!G.baby) return 'no baby';
+                gems.clear(); gem(G.x + 190, G.y, 5); const xp = G.xp; tick(60 * 4); return { wait, got: gems.a.length === 0 && G.xp > xp };
+            },
+            cursed() { const was = crowd(G.t), x0 = G.xp; gain(1); const one = G.xp - x0; on(G.quest.p[0]); tick(1); const x1 = G.xp; gain(1); const r = { curse: Math.round(G.curse), xp: (G.xp - x1) / one, was }; tick(60 * 31); return { ...r, over: G.curse <= 0 && !goal() }; },
+            shop() {
+                G.gold = 100; let shown = 0; const old = say.shop; say.shop = () => shown++;
+                on(G.quest.p[0]); step(1 / 60); step(1 / 60); say.shop = old;
+                const mode = G.mode, poor = sell('box'), max = G.m.max; G.hp = 10; const ok = sell('tea'); G.mode = 'play';
+                return { shown, mode, poor, ok, gold: G.gold, max: G.m.max - max, full: G.hp === G.m.max, gone: !G.quest };
+            },
+        };
+        for (const k in QUEST) {
+            fresh(); open(k); const said = goal(), arrow = aims().length;
+            out.done[k] = { ...DO[k](), feats: G.feats, ended: !G.quest, said: !!(said && said.n && said.left && said.part >= 0 && said.part <= 1), arrow };
+            if (typeof DO[k] !== 'function') throw new Error(k);
+            fresh(); open(k); G.gold = 50; const hp = G.hp; tick(60 * 42, () => { G.x = 5000; });     // 가지 않고 기다림
+            out.miss[k] = { ended: !G.quest, feats: G.feats, foes: foes.a.length, hp: G.hp === hp, gold: G.gold, coin: coins(), curse: G.curse, items: items.length };
+        }
+        // 보스가 있거나 다음 보스까지 시간이 모자라면 열리지 않음
+        fresh(); G.t = 160; G.plan = ['seal', 'seal', 'seal', 'seal']; G.late = 0; tick(1); out.late = !G.quest && G.late === null;
+        // 판마다 다른 넷
+        const plans = Array.from({ length: 400 }, draft);
+        out.plan = { kinds: new Set(plans.flat()).size, four: plans.every(p => new Set(p).size === 4), shop: plans.every(p => p.indexOf('shop') < 0 || p.indexOf('shop') > 1), baby: plans.every(p => p[3] !== 'baby'), ways: new Set(plans.map(String)).size };
+        // 유물
+        fresh(); const plain = { dmg: G.m.dmg, max: G.m.max, spd: G.m.spd, reach: G.m.reach };
+        const R = out.rel;
+        fresh(['heart']); R.heart = [G.m.dmg / plain.dmg, G.m.max / plain.max];
+        fresh(['moon']); G.ix = 1; tick(30); const run1 = pace(); G.ix = 0; tick(30); R.moon = [run1, pace(), G.m.spd / plain.spd];
+        fresh(['fox']); { const e = near2(G.x + 90, G.y + 10); G.ix = 1; tick(90); G.ix = 0; const lit = fires.a.length; tick(30); R.fox = [lit > 4, (G.dmg.fox || 0) > 0, pace()]; tick(200); R.fox.push(fires.a.length); }
+        fresh(['star']); { near2(G.x + 80, G.y); gem(G.x + 5, G.y, 3); tick(60); R.star = [(G.dmg.star || 0) > 0, G.m.reach / plain.reach]; }
+        fresh(); arm('quill'); near2(G.x + 150, G.y); const shots = () => { let n = 0, d = 0; for (let i = 0; i < 200 && !n; i++) { tick(1); n = bolts.a.length; d = n ? bolts.a[0].d : 0; } return [n, d]; };
+        const one = shots(); fresh(['mirror']); arm('quill'); near2(G.x + 150, G.y); const two = shots(); R.mirror = [two[0] / one[0], two[1] / one[1], bolts.a.some(b => b.vx < 0) && bolts.a.some(b => b.vx > 0)];
+        fresh(['thorn']); { near2(G.x + 100, G.y); G.inv = 0; hurt(10, 'x'); const n = bolts.a.filter(b => b.k === 'knife').length; tick(40); G.hp = 20; sip(40); R.thorn = [n, (G.dmg.thorn || 0) > 0, G.hp]; }
+        fresh(['sand']); { blot(G.x + 100, G.y, Math.PI, 100, 5, 'x'); const b = blots.a[0]; b.vx = -100; b.vy = 0; tick(40); const slow = G.lag > 0, x = b.x; tick(10); const moved = x - b.x; tick(120); const over = G.lag <= 0; blots.clear(); blot(G.x + 40, G.y, Math.PI, 100, 5, 'x'); blots.a[0].vx = -1; tick(5); R.sand = [slow, Math.round(moved / (100 / 6) * 100) / 100, over, G.lag <= 0]; }
+        fresh(['ledger']); G.gold = 500; const rich = wealth(); G.gold = 0; R.ledger = [rich, wealth()];
+        // 고를 셋: 서로 다르고 가진 것은 안 나오고, 쌍거울은 날리는 무기가 있을 때만
+        fresh(['fox']); arm('pot'); const deals = Array.from({ length: 200 }, relics); arm('quill'); const more = Array.from({ length: 200 }, relics);
+        out.deal = { three: [...deals, ...more].every(d => new Set(d).size === 3 && !d.includes('fox')), without: deals.flat().includes('mirror'), with: more.flat().includes('mirror') };
+        // 첫째와 둘째 보스를 잠재우면 사람에게는 고르는 화면이 열림
+        out.gift = {};
+        for (const k of ['queen', 'candle', 'boss']) { fresh(); let shown = 0; const old = say.relic; say.relic = () => shown++; G.down = { queen: 0, candle: 1, boss: 2 }[k]; wake(k); hit(G.boss, 1e9, 0, 0, 'quill'); for (let i = 0; i < 300 && G.mode === 'play'; i++) { G.inv = 1; G.need = 1e9; step(1 / 60); } say.relic = old; out.gift[k] = [shown, G.offer ? G.offer.length : 0]; }
+        return { out, names: { quest: Object.keys(QUEST), relic: Object.keys(RELIC) } };
     },
     /* 캐릭터·재주·물건·해금을 하나씩 */
     parts() {
@@ -147,8 +209,9 @@ PICKS = [('lib', ''), ('post', 'roll'), ('guard', 'wind'), ('imp', 'clock'), ('p
 jobs = [dict(do='game', cards=c, power=p, seed=100 + i) for c, p, n in GAMES for i in range(n)]
 jobs += [dict(do='weapon', k=k, l=l, e=e, t=t, seed=i) for k in WEAPONS for l, e, t in LEVELS for i in range(24 if l == 1 else 8)]     # 적이 멀리서 와서 들쭉날쭉함. 1레벨은 맞히는 수가 적어 더 많이 잼
 jobs += [dict(do='game', cards='smart', power={}, set=dict(stage=s, hero=h, skill=k, open=OPEN), seed=200 + i) for s in ('yard', 'press', 'sky') for i, (h, k) in enumerate(PICKS + [('lib', '')] * 4)]
-jobs += [dict(do='parts', seed=1)]
-jobs += [dict(do='keep', t=t, seed=7, set=s) for t, s in ((30, {}), (186, dict(stage='yard', hero='post', skill='roll', open=OPEN)), (370, dict(stage='press', hero='printer', skill='clock', open=OPEN)), (530, dict(stage='sky', hero='rabbit', skill='twin', open=OPEN)))]     # 186초는 책벌레 여왕, 370초는 촛대 도깨비, 530초는 그믐달 여우가 있을 때
+jobs += [dict(do='parts', seed=1), dict(do='quests', seed=2)]
+jobs += [dict(do='keep', t=t, seed=7, set=s) for t, s in ((30, {}), (186, dict(stage='yard', hero='post', skill='roll', open=OPEN)), (370, dict(stage='press', hero='printer', skill='clock', open=OPEN)), (530, dict(stage='sky', hero='rabbit', skill='twin', open=OPEN)))]     # 186초는 책벌레 여왕, 370초는 촛대 도깨비
+jobs += [dict(do='keep', t=t, seed=9, set={}, quest=k, rel=rel) for t, k, rel in ((97, 'seal', []), (252, 'books', ['fox']), (314, 'worm', ['star', 'thorn']), (438, 'shop', ['heart', 'ledger']))]     # 사건을 하던 때, 530초는 그믐달 여우가 있을 때
 o = Options()
 for a in ['--headless=new', '--disable-gpu', '--window-size=300,200']:
     o.add_argument(a)
@@ -185,7 +248,7 @@ for s in ('yard', 'press', 'sky'):
         for r in rs:
             print('  ', r['set']['hero'], r['set']['skill'], r['t'], '초', '새벽까지' if r['win'] else r['by'], '· 레벨', r['lv'], '· 처치', r['kills'], '· 가장 많을 때 적', r['most'], '· 보스', r['down'], '·', r['w'])
 assert all(r['over'] for r in games), [r for r in games if not r['over']][:1]
-assert max(r['most'] for r in games) <= 280, max(r['most'] for r in games)     # 저절로 나오는 것은 230까지(crowd), 떼로 오는 사건과 보스가 부르는 것이 더해짐
+assert max(r['most'] for r in games) <= 340, max(r['most'] for r in games)     # 저절로 나오는 것은 230까지(crowd), 금지된 책을 펼치면 300까지. 떼로 오는 사건과 보스가 부르는 것이 더해짐
 for r in games:
     here = known[(r.get('set') or {}).get('stage', 'lib')]
     for k, at in (('queen', 180), ('candle', 360), (here['boss'], 514)):
@@ -206,7 +269,8 @@ assert wins['smart', False] >= 4, wins
 assert 1 <= wins['random', False] <= 6, wins
 assert wins['random', True] >= 5 and wins['random', True] / 6 > wins['random', False] / 8, wins
 
-assert all(1 <= wins[s] <= 8 for s in ('yard', 'press', 'sky')), wins     # 열 판 가운데. 이길 수 있지만 큰 서고보다 어려움
+# 이길 수 있지만 큰 서고보다 어려움. 열 판씩은 우연이 커서(크게 재면 셋 다 45~60%) 하나하나는 느슨하게, 셋을 합쳐서는 빡빡하게 봄
+assert all(1 <= wins[s] <= 9 for s in ('yard', 'press', 'sky')) and 7 <= wins['yard'] + wins['press'] + wins['sky'] <= 21, wins
 # 캐릭터·재주·물건
 p = parts['out']
 assert {k: v['w'] for k, v in p['hero'].items()} == {'lib': ['quill'], 'post': ['mail'], 'guard': ['lamp'], 'imp': ['club'], 'printer': ['type'], 'rabbit': ['bell']}, p['hero']
@@ -224,6 +288,37 @@ assert p['dodge'] == [True, True], p['dodge']
 assert p['first']['n'] >= 10 and p['first']['min'] > 220 and p['first']['close'] >= 10, p['first']
 assert p['crumbs'] == '300,4,false 360,2,false 500,4,false 500,5,true 700,6,false 700,7,false', p['crumbs']
 assert p['cross']['bats'] == 108 and p['cross']['inside'] == 0 and p['cross']['past'] > 120, p['cross']
+
+# 사건: 해내면 약속한 것을 받고, 못 해내도 잃는 것이 없음
+q = next(r for r in out if r['do'] == 'quests')
+assert q['names'] == {'quest': ['seal', 'books', 'worm', 'baby', 'cursed', 'shop'], 'relic': ['heart', 'moon', 'fox', 'star', 'mirror', 'thorn', 'sand', 'ledger']}, q['names']
+q = q['out']
+done = q['done']
+assert all(v['ended'] and v['feats'] == 1 and v['said'] and v['arrow'] >= 1 for v in done.values()), done
+assert done['seal']['still'] and done['seal']['crowd'] >= 12 and done['seal']['chest'] == 1 and done['seal']['left'] == 0, done['seal']
+assert done['books']['up'] == 1 and done['books']['pend'] == 1, done['books']
+assert done['worm']['ran'] and done['worm']['coin'] >= 60, done['worm']
+assert done['baby']['wait'] and done['baby']['got'], done['baby']
+assert done['cursed']['curse'] == 30 and done['cursed']['xp'] == 2 and done['cursed']['over'], done['cursed']
+s = done['shop']
+assert s['shown'] == 1 and s['mode'] == 'level' and s['poor'] is False and s['ok'] and s['gold'] == 20 and s['max'] == 15 and s['full'] and s['gone'], s
+assert all(v == {'ended': True, 'feats': 0, 'foes': 0, 'hp': True, 'gold': 50, 'coin': 50, 'curse': 0, 'items': 0} for v in q['miss'].values()), q['miss']
+assert q['late'] and q['plan'] == {'kinds': 6, 'four': True, 'shop': True, 'baby': True, 'ways': q['plan']['ways']} and q['plan']['ways'] > 50, (q['late'], q['plan'])
+# 유물: [얻는 것, 잃는 것]
+r = q['rel']
+close = lambda a, b: abs(a - b) < .02
+assert close(r['heart'][0], 1.6) and close(r['heart'][1], .5), r['heart']
+assert r['moon'][:2] == [1, 2] and close(r['moon'][2], .9), r['moon']
+assert r['fox'][:2] == [True, True] and close(r['fox'][2], .7) and r['fox'][3] == 0, r['fox']
+assert r['star'][0] and close(r['star'][1], .7), r['star']
+assert r['mirror'][0] == 2 and close(r['mirror'][1], .75) and r['mirror'][2], r['mirror']
+assert r['thorn'] == [14, True, 40], r['thorn']
+assert r['sand'][0] and close(r['sand'][1], .35) and r['sand'][2:] == [True, True], r['sand']
+assert close(r['ledger'][0], 1.5) and r['ledger'][1] == 1, r['ledger']
+assert q['deal'] == {'three': True, 'without': False, 'with': True}, q['deal']
+assert q['gift'] == {'queen': [1, 3], 'candle': [1, 3], 'boss': [0, 0]}, q['gift']
+for r in games:
+    assert len(set(r['rel'])) == len(r['rel']) <= 2 and (not r['win'] or len(r['rel']) == 2), r
 
 # 3) 무기 세기: 단계마다 열네 가지의 평균과 견줘 너무 약하거나 세지 않음
 table = {}
@@ -246,5 +341,6 @@ for r in kept:
     assert not r['diff'] and r['had']['max'] == r['back']['max'] and r['had']['boss'] == r['back']['boss'], r
     assert abs(r['had']['gems'] - r['back']['gems']) <= 1, r             # 떨어져 있던 조각의 합도 그대로
     assert r['size'] < 6000 and r['foes'] > 0 and r['odd'] == 0, r
-assert [bool(r['boss']) for r in kept] == [False, True, True, True], [r['boss'] for r in kept]
+assert [bool(r['boss']) for r in kept if not r.get('quest')] == [False, True, True, True], [r['boss'] for r in kept]
+assert all(r['doing'] == r['quest'] and r['worn'][:len(r['rel'])] == r['rel'] for r in kept if r.get('quest')), [(r['t'], r['doing'], r['worn']) for r in kept]     # 하던 사건과 가진 유물도 담김
 print(f'OK sim_seogo ({took:.0f}초, 담은 판 {max(r["size"] for r in kept)}자)')

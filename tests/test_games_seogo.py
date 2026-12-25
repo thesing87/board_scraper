@@ -3,7 +3,7 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT
-import re, json, tempfile, threading, socket, urllib.request, urllib.error
+import re, json, hashlib, tempfile, threading, socket, urllib.request, urllib.error
 from datetime import datetime, timedelta
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
@@ -179,12 +179,20 @@ for g, what in (('stage', 'STAGES'), ('hero', 'HERO'), ('skill', 'SKILL'), ('wea
     assert {k.split('.')[1] for k in games.LOCKS if k.startswith(g + '.')} <= set(names(what)), g
 assert re.findall(r"^    (\w+): \{[^\n]*\n\s+n: '[^']+', shut: true", sim, re.M) == [k.split('.')[1] for k in games.LOCKS if k.startswith('weapon.')]
 
+# 사건과 유물의 그림이 모두 있고, 그림 묶음의 판 표시가 파일과 맞는지 (안 맞으면 고친 그림이 안 보임)
+part = lambda name: open(os.path.join(ROOT, 'app', 'static', name), encoding='utf-8').read()
+quest, art3 = part('seogo-quest.js'), part('seogo-art3.js')
+pics = set(re.findall(r"ic: '(\w+)'", quest))
+assert len(pics) == 17 and all(re.search(rf'\b{k}: \{{', art3 + part('seogo-art.js') + part('seogo-art2.js')) for k in pics), pics
+with open(os.path.join(ROOT, 'app', 'static', 'seogo', 'sheet3.webp'), 'rb') as f:
+    assert f"ART3_V = '{hashlib.md5(f.read()).hexdigest()[:8]}'" in art3
+
 # 9) 화면 파일과 잠금: 로그인 전에는 로그인 창으로, 사람을 지우면 기록도 함께 지워짐
-for path in ('/seogo.js', '/seogo-sim.js', '/seogo-art.js', '/seogo-art2.js', '/seogo-pen.js', '/seogo-draw.js', '/seogo-music.js', '/seogo.css'):
+for path in ('/seogo.js', '/seogo-sim.js', '/seogo-art.js', '/seogo-art2.js', '/seogo-art3.js', '/seogo-quest.js', '/seogo-pen.js', '/seogo-draw.js', '/seogo-music.js', '/seogo.css'):
     with urllib.request.urlopen(f'http://127.0.0.1:{port}{path}') as r:
         assert r.status == 200 and len(r.read()) > 500, path
 # 그림이 모두 열리고 오래 보관하게 줌 (스도쿠의 책상과 목록 카드도 여기서)
-for path in (*(f'/seogo/{n}.webp' for n in ('sheet', 'sheet2', 'logo', 'floor', 'hall', 'hall-w', 'cast', 'card', 'icon', *(f'{a}-{k}{b}' for k in ('yard', 'press', 'sky') for a, b in (('floor', ''), ('hall', ''), ('hall', '-w'))))), *(f'/sudoku/{n}.webp' for n in ('desk', 'desk-w', 'card')), '/bagknight/card.webp'):
+for path in (*(f'/seogo/{n}.webp' for n in ('sheet', 'sheet2', 'sheet3', 'logo', 'floor', 'hall', 'hall-w', 'cast', 'card', 'icon', *(f'{a}-{k}{b}' for k in ('yard', 'press', 'sky') for a, b in (('floor', ''), ('hall', ''), ('hall', '-w'))))), *(f'/sudoku/{n}.webp' for n in ('desk', 'desk-w', 'card')), '/bagknight/card.webp'):
     with urllib.request.urlopen(f'http://127.0.0.1:{port}{path}?v=1') as r:
         assert r.status == 200 and r.headers['Content-Type'] == 'image/webp' and 'max-age=2592000' in r.headers['Cache-Control'], path
 with _db() as conn, conn:
