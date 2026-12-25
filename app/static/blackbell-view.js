@@ -5,6 +5,7 @@ import { Light, U, lit } from './blackbell-light.js';
 import { Stage } from './blackbell-stage.js';
 import { Kind, Actor, unpack } from './blackbell-actor.js';
 import { Fx, R } from './blackbell-fx.js';
+import { HUES } from './blackbell-crew.js';
 const { PI, sin, cos, min, max, abs, hypot, random, exp } = Math, TAU = PI * 2;
 export const RC = ['#c9c2b4', '#6f9dff', '#ffd23f', '#ff8a2a'], RGB = [[.7, .68, .62], [.3, .5, 1], [1, .78, .2], [1, .42, .08]];
 /* 그림의 주소. 30일 동안 저장되므로 그림을 바꾸면 VER를 올릴 것 */
@@ -58,13 +59,13 @@ export class View {
     this.sc = new T.Scene(); this.cam = new T.PerspectiveCamera(36, 1, 2, 70); this.sc.add(this.hemi = new T.HemisphereLight(0x6f8cd8, 0x20242e, .5));
     const s = this.sun = new T.SpotLight(0xf3ecff, 30, 15, 1.16, .6, 1.15); s.castShadow = true; s.shadow.mapSize.set(1024, 1024); s.shadow.camera.near = .8; s.shadow.camera.far = 14; s.shadow.bias = -.002; s.shadow.normalBias = .03; s.shadow.radius = 2.5; this.sc.add(s, s.target);
     this.fx = new Fx(this.sc); this.hero = new Actor(art.kind.knight, { roughness: .4 }); this.sc.add(this.hero.root); this.look = ''; this.pool = {}; this.folk = []; this.foes = new Map(); this.items = []; this.icons = {}; this.tl = new T.TextureLoader();
-    this.at = new T.Vector3(); this.q = 1; this.slow = 0; this.t = 0; this.pt = 0; this.dead = 0; this.kick = new T.Vector3(); this.hot = 0; this.quality(1); this.tmp = new T.Vector3(); this.lootBits();
+    this.at = new T.Vector3(); this.q = 1; this.slow = 0; this.t = 0; this.me = { A: this.hero }; this.pals = new Map(); this.kick = new T.Vector3(); this.hot = 0; this.quality(1); this.tmp = new T.Vector3(); this.lootBits();
   }
   quality(q) { this.q = q; this.r.setPixelRatio(min(devicePixelRatio || 1, 2) * q); this.size(); }
   size() { const w = innerWidth, h = innerHeight; this.w = w; this.h = h; this.r.setSize(w, h, false); const a = w / h, c = this.cam; c.aspect = a; const tall = a < .8; c.fov = tall ? 45 : a < 1.3 ? 40 : 34; const t = Math.tan(c.fov * PI / 360); this.dist = max(tall ? 4.5 / (t * a) : 0, 5.6 / t); this.dist = min(this.dist, 26); c.updateProjectionMatrix(); if (this.fx) { this.fx.glow.px.value = this.fx.dust.px.value = h * this.r.getPixelRatio() / 2 / t; if (this.stage && this.stage.snow) this.stage.snow.material.uniforms.uPx.value = this.fx.glow.px.value; } }
   setFloor(sim) {
     if (this.stage) { this.sc.remove(this.stage.root); this.stage.free(); this.light.free(); } for (const [, a] of this.foes) this.back(a); this.foes.clear(); for (const i of this.items) i.free = true;
-    this.fx.clear(); this.wait = []; this.lx = this.lz = this.la = null; this.lx = undefined; this.lz = undefined; this.la = undefined; for (const a of this.folk) { this.sc.remove(a.root); a.free(); } this.folk = []; this.sim = sim; const r = sim.deep; this.A.rest(r); const dawn = !!sim.F.dawn, [sky, high, sun, low] = sim.F.town ? dawn ? DAWN : TOWN : AIR[r]; this.hemi.color.set(sky); this.hemi.groundColor.set(dawn ? 0x5c4636 : 0x20242e); this.hemi.intensity = high; this.sun.color.set(sun); this.sun.intensity = low; U.uFog.value.set(...(dawn ? FOG : [0, 0, 0])); this.r.setClearColor(dawn ? FOGC : 0x040406); this.fell = null; this.light = new Light(sim.F); this.stage = new Stage(sim.F, this.A, r, sim.icy ? 'snow' : r === 3 ? 'ash' : dawn ? 'mote' : ''); this.stage.heavy = !!sim.K && sim.K.way === 'chain' && !sim.open; if (this.stage.snow) this.stage.snow.material.uniforms.uPx.value = this.fx.glow.px.value; if (sim.dry && this.stage.pond) this.stage.pond.visible = false; this.sc.add(this.stage.root); const p = sim.p; this.at.set(p.x, 0, p.z); this.dead = 0; this.dress(); if (sim.F.town) this.people(); for (let i = 0; i < 30; i++) this.light.see(p.x, p.z, .1, false);
+    this.fx.clear(); this.wait = []; this.me = { A: this.hero }; for (const w of this.pals.values()) { w.x = w.z = w.a = undefined; w.look = ''; } for (const a of this.folk) { this.sc.remove(a.root); a.free(); } this.folk = []; this.sim = sim; const r = sim.deep; this.A.rest(r); const dawn = !!sim.F.dawn, [sky, high, sun, low] = sim.F.town ? dawn ? DAWN : TOWN : AIR[r]; this.hemi.color.set(sky); this.hemi.groundColor.set(dawn ? 0x5c4636 : 0x20242e); this.hemi.intensity = high; this.sun.color.set(sun); this.sun.intensity = low; U.uFog.value.set(...(dawn ? FOG : [0, 0, 0])); this.r.setClearColor(dawn ? FOGC : 0x040406); this.fell = null; this.light = new Light(sim.F); this.stage = new Stage(sim.F, this.A, r, sim.icy ? 'snow' : r === 3 ? 'ash' : dawn ? 'mote' : ''); this.stage.heavy = !!sim.K && sim.K.way === 'chain' && !sim.open; if (this.stage.snow) this.stage.snow.material.uniforms.uPx.value = this.fx.glow.px.value; if (sim.dry && this.stage.pond) this.stage.pond.visible = false; this.sc.add(this.stage.root); const p = sim.p; this.at.set(p.x, 0, p.z); this.dead = 0; this.dress(); if (sim.F.town) this.people(); for (let i = 0; i < 30; i++) this.light.see(p.x, p.z, .1, false);
   }
   /* 마을 사람: 대장장이는 망치질, 상인은 손짓 */
   people() { for (const q of this.sim.F.people) if (this.A.kind[q.k]) { const a = new Actor(this.A.kind[q.k], { roughness: .7 }); a.root.position.set(q.x, 0, q.z); a.root.rotation.y = q.a; a.ph = random(); a.q0 = q; if (q.k === 'smith') { const [n, s] = WEAPON.smith, g = this.A.held[n]; if (g) a.give('weapon', g.geo, g.mat, s); } this.sc.add(a.root); this.folk.push(a); } }
@@ -75,9 +76,12 @@ export class View {
   }
   back(a) { a.root.visible = false; a.u.uGone.value = 0; this.pool[a.key].push(a); }
   // 손에 든 것과 방패
-  dress() { const h = this.sim.h, w = h.gear.weapon, s = h.gear.shield, k = (w ? w.look : 'sword') + '|' + (s ? s.i : ''); if (k === this.look) return; this.look = k; const W = WEAPON[w ? w.look : 'sword'], g = this.A.held[W[0]] || this.A.held.w_rust; this.hero.give('weapon', g.geo, g.mat, W[1]); const sh = s && this.A.held[s.i === 'shield1' ? 's_round' : 's_kite']; this.hero.give('arm', sh && sh.geo, sh && sh.mat, s && s.i === 'shield1' ? .74 : .95); this.hot = w && w.look === 'ember' ? 1 : 0; this.icy = w && w.look === 'icesw' ? 1 : 0; }
+  dress() { const h = this.sim.h, w = h.gear.weapon, s = h.gear.shield, k = (w ? w.look : 'sword') + '|' + (s ? s.i : ''); if (k === this.look) return; this.look = k; this.arm(this.hero, w ? w.look : 'sword', s ? s.i : ''); this.hot = w && w.look === 'ember' ? 1 : 0; this.icy = w && w.look === 'icesw' ? 1 : 0; }
+  arm(A, look, shield) { const W = WEAPON[look] || WEAPON.sword, g = this.A.held[W[0]] || this.A.held.w_rust; A.give('weapon', g.geo, g.mat, W[1]); const sh = shield && this.A.held[shield === 'shield1' ? 's_round' : 's_kite']; A.give('arm', sh && sh.geo, sh && sh.mat, shield === 'shield1' ? .74 : .95); }
+  /* 하나뿐인 효과(회오리의 고리, 얼음덩이)를 동료 몫으로 하나 더 */
+  copy(m) { const q = new T.Mesh(m.geometry, m.material.clone()); if (m.material.uniforms) q.material.uniforms.uT = U.uT; q.scale.copy(m.scale); q.frustumCulled = false; q.renderOrder = m.renderOrder; q.visible = false; this.sc.add(q); return q; }
   foe(f) {
-    let a = this.foes.get(f.id); if (a) return a; const body = FOES[f.k].body; a = (this.pool[f.k] ||= []).pop(); if (!a) { const [glow, rough] = SKIN[f.k] || [1, .75]; a = new Actor(this.A.kind[body], { emissiveIntensity: glow, roughness: rough }); a.key = f.k; if (ARMS[f.k]) { const [at, n, l] = ARMS[f.k], [w, s] = WEAPON[n], g = this.A.held[w]; if (g) a.give(at, g.geo, g.mat, l || s); } this.sc.add(a.root); }
+    let a; const body = FOES[f.k].body; a = (this.pool[f.k] ||= []).pop(); if (!a) { const [glow, rough] = SKIN[f.k] || [1, .75]; a = new Actor(this.A.kind[body], { emissiveIntensity: glow, roughness: rough }); a.key = f.k; if (ARMS[f.k]) { const [at, n, l] = ARMS[f.k], [w, s] = WEAPON[n], g = this.A.held[w]; if (g) a.give(at, g.geo, g.mat, l || s); } this.sc.add(a.root); }
     a.first = true; a.w = 1; const hh = this.A.kind[body].h * f.size, fat = f.k === 'bloat' ? 1.22 : 1; a.root.scale.set(hh * fat, hh, hh * fat); a.ph = random(); a.u.uFlash.value = a.u.uGone.value = 0; a.tint = f.mods.length ? MOD[f.mods[0]] : f.k === 'wolf' ? 0xffffff : f.elite ? 0xffc9a0 : f.k === 'bloat' ? 0xc4dc9a : f.k === 'arch' ? 0xd8d4e8 : 0xffffff; a.u.uTint.value.set(a.tint); a.cold = false; a.deadT = 0; a.v = 0; this.foes.set(f.id, a); return a;
   }
   // ── 떨어진 물건 ──
@@ -98,7 +102,7 @@ export class View {
   }
   // ── 싸움에서 일어난 일 → 효과 ──
   on(v) {
-    const F = this.fx, p = this.sim.p, s = this.sim.s, hot = this.hot, blade = hot ? [1, .45, .1] : s.look === 'frost' || s.look === 'icesw' ? [.3, .7, 1.2] : s.look === 'trident' ? [.2, .85, .8] : s.look === 'clap' ? [1, .66, .24] : [.55, .62, .78], deep = this.sim.deep, near = (x, z) => this.light.at(x, z) > .12;
+    const F = this.fx, p = v.by || this.sim.p, s = v.by ? v.by.s : this.sim.s, hot = v.by ? s.look === 'ember' : this.hot, blade = hot ? [1, .45, .1] : s.look === 'frost' || s.look === 'icesw' ? [.3, .7, 1.2] : s.look === 'trident' ? [.2, .85, .8] : s.look === 'clap' ? [1, .66, .24] : [.55, .62, .78], deep = this.sim.deep, near = (x, z) => this.light.at(x, z) > .12;
     switch (v.e) {
       case 'swing': this.later(p.dur * .24, () => p.st === 'cut' && F.slash(p.x + sin(p.a) * .2, 1.05, p.z + cos(p.a) * .2, p.a, s.reach + .25, p.dur * .42, v.dark ? [.7, .3, 1.3] : blade, !p.flip, s.kind === 'hammer' ? .5 : .16, hot)); break;
       case 'wave': F.lamp(p.x, 1, p.z, 6, [3, 1.2, .3], .35); break;
@@ -193,23 +197,43 @@ export class View {
     for (let i = 0; i < 3; i++) if (random() < dt * 22) { const [x, z, v] = L[random() * L.length | 0]; if (S.heat[v] < .5 || this.light.at(x, z) < .1) continue; if (random() < .3) for (let k = 0; k < 6; k++) this.fx.glow.add(x + R(-.2, .2), .02, z + R(-.2, .2), R(-.7, .7), R(1.4, 3.2), R(-.7, .7), R(.4, .7), .13, [1, .6, .15], 1, 9); else this.fx.ember(x + R(-1, 1), .05, z + R(-1, 1), FIRE, .11); }
   }
   tip(k) { const v = this.tmp.set(0, k * 1.2 / this.A.kind.knight.h, 0); return this.hero.hold.localToWorld(v); }
-  player(dt) {
-    const p = this.sim.p, s = this.sim.s, A = this.hero, st = p.st; const vx = (p.x - (this.lx ?? p.x)) / max(dt, .001), vz = (p.z - (this.lz ?? p.z)) / max(dt, .001), v = hypot(vx, vz); this.lx = p.x; this.lz = p.z; this.sv = (this.sv || 0) + (min(v, 9) - (this.sv || 0)) * min(1, dt * 12); let y = 0, a = p.a, k = p.t / p.dur, lift = min(1, this.sv / 6), free = 1;
-    const da = ((p.a - (this.la ?? p.a) + PI * 3) % TAU) - PI; this.la = p.a; this.va = (this.va || 0) + (da / max(dt, .001) - (this.va || 0)) * min(1, dt * 10);
-    if (st === 'run') { this.pt += dt * s.ms / 3.05; A.pose('run', this.pt, dt, .13); } else if (st === 'idle') { this.pt = 0; A.pose('idle', t2(this.t), dt, .18); }
+  player(dt) { this.body(this.me, this.sim.p, this.sim.s, dt); if (this.sim.mates.size || this.pals.size) this.friends(dt); }
+  /* 동료의 기사들: 받은 모습대로. 어두워 보이지 않는 곳이나 소식이 끊긴 사람은 숨김 */
+  friends(dt) {
+    const S = this.sim; for (const [id, w] of this.pals) if (!S.mates.has(id)) { this.sc.remove(w.A.root); w.A.free(); for (const m of [w.ring, w.block]) if (m) { this.sc.remove(m); m.material.dispose(); } this.pals.delete(id); }
+    for (const m of S.mates.values()) {
+      const see = m.tx !== undefined && (S.town || S.here(m) && this.light.at(m.x, m.z) > .04); let w = this.pals.get(m.id); if (!w) { if (!see) continue; w = { A: new Actor(this.A.kind.knight, { roughness: .4 }), look: '' }; this.sc.add(w.A.root); this.pals.set(m.id, w); }
+      if (!see) { w.A.root.visible = false; for (const o of [w.ring, w.block]) if (o) o.visible = false; w.x = undefined; continue; } if (w.hue !== m.hue) { w.hue = m.hue; w.A.mat.map = this.cape(m.hue); }
+      const k = m.look + '|' + m.shield; if (k !== w.look) { w.look = k; this.arm(w.A, m.look, m.shield); } this.body(w, m, m.s, dt);
+    }
+  }
+  /* 망토 색만 바꾼 기사의 그림 (붉은 점의 색상만 돌림). 색마다 한 번 만들어 둠 */
+  cape(i) {
+    return (this.capes ||= {})[i] ||= (() => {
+      const m0 = this.A.kind.knight.tex.map, im = m0.image, c = document.createElement('canvas'), w = c.width = im.width, h = c.height = im.height, x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); const D = x.getImageData(0, 0, w, h), d = D.data, to = HUES[i % HUES.length][1] / 60;
+      for (let p = 0; p < d.length; p += 4) { const r = d[p], g = d[p + 1], b = d[p + 2], lo = min(g, b); if (r <= 34 || r <= max(g, b) * 1.55) continue; const C = r - lo, q = 1 - abs(to % 2 - 1), v = [[1, q, 0], [q, 1, 0], [0, 1, q], [0, q, 1], [q, 0, 1], [1, 0, q]][to | 0]; d[p] = lo + C * v[0]; d[p + 1] = lo + C * v[1]; d[p + 2] = lo + C * v[2]; }
+      x.putImageData(D, 0, 0); const t = new m0.constructor(c); for (const k of ['colorSpace', 'flipY', 'anisotropy', 'wrapS', 'wrapT', 'minFilter', 'magFilter', 'generateMipmaps', 'channel']) t[k] = m0[k]; t.needsUpdate = true; return t;
+    })();
+  }
+  /* 기사 하나를 한 장. w: 이 기사의 몸과 바로 앞 장의 모습 (this.me는 나), p: 싸움 속의 모습 */
+  body(w, p, s, dt) {
+    const A = w.A, mine = w === this.me, st = p.st; const vx = (p.x - (w.x ?? p.x)) / max(dt, .001), vz = (p.z - (w.z ?? p.z)) / max(dt, .001), v = hypot(vx, vz); w.x = p.x; w.z = p.z; w.sv = (w.sv || 0) + (min(v, 9) - (w.sv || 0)) * min(1, dt * 12); let y = 0, a = p.a, k = p.t / p.dur, lift = min(1, w.sv / 6), free = 1;
+    const da = ((p.a - (w.a ?? p.a) + PI * 3) % TAU) - PI; w.a = p.a; w.va = (w.va || 0) + (da / max(dt, .001) - (w.va || 0)) * min(1, dt * 10);
+    if (st !== 'dead') w.dead = 0;
+    if (st === 'run') { w.pt = (w.pt || 0) + dt * (mine ? s.ms : max(1.5, w.sv)) / 3.05; A.pose('run', w.pt, dt, .13); } else if (st === 'idle') { w.pt = 0; A.pose('idle', t2(this.t), dt, .18); }
     else if (st === 'cut') A.pose(p.flip ? 'cut' : 'cut2', k, dt, .07); else if (st === 'spin') { A.pose('spin', k * 2, dt, .08); a = p.a + p.t * TAU * 2.55; lift = .9; } else if (st === 'wave') A.pose('wave', k, dt, .07);
-    else if (st === 'leap') { A.pose('jump', k, dt, .06); y = sin(min(1, k) * PI) * 2.1; lift = .8 - k * .3; } else if (st === 'land') A.pose('slam', k, dt, .03); else if (st === 'roll') { A.pose('roll', k, dt, .05); free = .15; } else if (st === 'ice') { free = 0; if (this.st !== 'ice') A.pose('idle', t2(this.t), dt, .1); } else if (st === 'dead') { this.dead += dt; A.pose('down', this.dead / .95, dt, .1); free = .2; }
+    else if (st === 'leap') { A.pose('jump', k, dt, .06); y = sin(min(1, k) * PI) * 2.1; lift = .8 - k * .3; } else if (st === 'land') A.pose('slam', k, dt, .03); else if (st === 'roll') { A.pose('roll', k, dt, .05); free = .15; } else if (st === 'ice') { free = 0; if (w.st !== 'ice') A.pose('idle', t2(this.t), dt, .1); } else if (st === 'dead') { w.dead = (w.dead || 0) + dt; A.pose('down', w.dead / .95, dt, .1); free = .2; }
     const big = p.giant > 0 ? 1 + .28 * min(1, p.giant * 3) * min(1, (8 - p.giant) * 5) : 1; A.root.scale.setScalar(this.A.kind.knight.h * big); if (p.giant > 0 && random() < dt * 22) this.fx.ember(p.x + R(-.6, .6), R(0, 2), p.z + R(-.6, .6), [1, .6, .2], .15); if (p.dark > 0 && random() < dt * 24) this.fx.glow.add(p.x + R(-.4, .4), R(.1, 1.5), p.z + R(-.4, .4), 0, .5, 0, .5, .16, [.5, .2, 1], .8); if (p.rich > 0 && random() < dt * 12) this.fx.ember(p.x + R(-.4, .4), R(.2, 1.6), p.z + R(-.4, .4), [1, .8, .2], .1); if (p.safe > .5 && st !== 'roll') this.fx.glow.add(p.x, 1, p.z, 0, 0, 0, .05, 2.6, [.25, .4, .7], .28);
     // 물길에서는 허리 아래가 잠기고 걸을 때 물이 튐
-    const low = this.stage.low(p.x, p.z), F = this.fx; this.dip = (this.dip || 0) + (low - (this.dip || 0)) * min(1, dt * 14); if (st !== 'leap') y += this.dip; if (this.sim.wet(p.x, p.z) && st !== 'leap' && this.sv > 1 && random() < dt * 26) F.glow.add(p.x + R(-.3, .3), .02, p.z + R(-.3, .3), R(-.9, .9), R(1, 2.6), R(-.9, .9), .45, .13, [.35, .85, .85], .7, 9);
+    const low = this.stage.low(p.x, p.z), F = this.fx; w.dip = (w.dip || 0) + (low - (w.dip || 0)) * min(1, dt * 14); if (st !== 'leap') y += w.dip; if (this.sim.wet(p.x, p.z) && st !== 'leap' && w.sv > 1 && random() < dt * 26) F.glow.add(p.x + R(-.3, .3), .02, p.z + R(-.3, .3), R(-.9, .9), R(1, 2.6), R(-.9, .9), .45, .13, [.35, .85, .85], .7, 9);
     // 얼어붙은 몸: 얼음덩이에 싸였다가 깨짐
-    if (st === 'ice') { F.block.visible = true; F.block.position.set(p.x, y + .98, p.z); F.block.rotation.y = 1.3; } else if (F.block.visible) { F.block.visible = false; F.chips(p.x, 1, p.z, 22, [.6, .78, .95], null, 4); F.sparks(p.x, 1, p.z, 14, ICE, 4); F.lamp(p.x, 1, p.z, 5, [.8, 1.8, 3.2], .3); } this.st = st;
+    const B = mine ? F.block : st === 'ice' ? w.block ||= this.copy(F.block) : w.block; if (st === 'ice') { B.visible = true; B.position.set(p.x, y + .98, p.z); B.rotation.y = 1.3; } else if (B && B.visible) { B.visible = false; F.chips(p.x, 1, p.z, 22, [.6, .78, .95], null, 4); F.sparks(p.x, 1, p.z, 14, ICE, 4); F.lamp(p.x, 1, p.z, 5, [.8, 1.8, 3.2], .3); } w.st = st;
     const c = st === 'ice' ? .8 : min(.45, max(0, p.chill - 25) / 160); A.u.uTint.value.setRGB(1 - .5 * c, 1 - .16 * c, 1 + .25 * c); if (p.chill > 60 && random() < dt * 9) F.glow.add(p.x + R(-.35, .35), R(.4, 1.8), p.z + R(-.35, .35), 0, -.35, 0, .8, .09, ICE, .8); if (p.fleet > 0 && random() < dt * 20) F.glow.add(p.x + R(-.3, .3), R(.1, .7), p.z + R(-.3, .3), 0, .3, 0, .4, .12, [.7, .85, 1.1], .7);
-    A.root.position.set(p.x, y, p.z); A.root.rotation.y = a; if (st !== 'ice') A.wind(dt, lift, max(-1, min(1, -this.va * .12)), this.t, free); A.u.uFlash.value = p.hurt * .55; A.root.visible = true;
-    const ring = this.fx.ring; if (st === 'spin') { ring.visible = true; ring.position.set(p.x, .95, p.z); ring.rotation.y = a + 1.2; ring.scale.setScalar((p.wide || s.reach) + .15); ring.material.uniforms.uA.value = min(1, p.t * 7) * min(1, (p.dur - p.t) * 6); ring.material.uniforms.uC.value.setRGB(1, .42, .1); if (random() < dt * 60) this.fx.sparks(p.x + sin(a) * s.reach * .8, .9, p.z + cos(a) * s.reach * .8, 1, FIRE, 3, a + 1.5); } else ring.visible = false;
+    A.root.position.set(p.x, y, p.z); A.root.rotation.y = a; if (st !== 'ice') A.wind(dt, lift, max(-1, min(1, -w.va * .12)), this.t, free); A.u.uFlash.value = p.hurt * .55; A.root.visible = true;
+    const ring = mine ? F.ring : st === 'spin' ? w.ring ||= this.copy(F.ring) : w.ring; if (st === 'spin') { ring.visible = true; ring.position.set(p.x, .95, p.z); ring.rotation.y = a + 1.2; ring.scale.setScalar((p.wide || s.reach) + .15); ring.material.uniforms.uA.value = min(1, p.t * 7) * min(1, (p.dur - p.t) * 6); ring.material.uniforms.uC.value.setRGB(1, .42, .1); if (random() < dt * 60) this.fx.sparks(p.x + sin(a) * s.reach * .8, .9, p.z + cos(a) * s.reach * .8, 1, FIRE, 3, a + 1.5); } else if (ring) ring.visible = false;
   }
   beast(f, dt) {
-    let a = this.foes.get(f.id); const vis = this.light.at(f.x, f.z), gone = f.st === 'dead' && a && a.deadT > 2.6; if (gone || f.st === 'dead' && !a) { if (a) { this.back(a); this.foes.delete(f.id); } return; } if (!a) { if (vis < .04) return; a = this.foe(f); }
+    let a = this.foes.get(f.id); if (a && a.key !== f.k) { this.back(a); this.foes.delete(f.id); a = null; } const vis = this.light.at(f.x, f.z), gone = f.st === 'dead' && a && a.deadT > 2.6; if (gone || f.st === 'dead' && !a) { if (a) { this.back(a); this.foes.delete(f.id); } return; } if (!a) { if (vis < .04) return; a = this.foe(f); }
     if (vis < .03 && f.st !== 'dead') { a.root.visible = false; if (vis === 0 && f.st === 'sleep') { this.back(a); this.foes.delete(f.id); } return; } a.root.visible = true;
     const g = bossy(f.k), body = FOES[f.k].body; if ((f.ice > 0) !== a.cold) { a.cold = f.ice > 0; a.u.uTint.value.set(a.cold ? 0x7fc4ff : a.tint); } a.v += ((f.v || 0) - a.v) * min(1, dt * 12); a.ph += dt * (a.v > .3 ? a.v / ((STRIDE[body] || 1.9) * f.size) * (f.k === 'crab' && f.side > 0 ? -1 : 1) : .42); let y = this.stage.low(f.x, f.z);
     const act = g ? ACT[f.act] || 'cleave' : SMALL[f.act] || 'hit';

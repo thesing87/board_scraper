@@ -567,6 +567,15 @@ def _create_schema(conn):
             PRIMARY KEY (user_id, week)
         );
 
+        -- '검은 종'의 나락에 함께 간 사람들이 한 주에 가장 깊이 간 곳 (blackbell_live.py). who는 사람 번호를 작은 것부터 쉼표로 이은 것
+        CREATE TABLE IF NOT EXISTS blackbell_pals (
+            week       TEXT NOT NULL,
+            who        TEXT NOT NULL,
+            depth      INTEGER NOT NULL,
+            reached_at TEXT NOT NULL,
+            PRIMARY KEY (week, who)
+        );
+
         -- 만화 뷰어(/comics/)의 읽던 위치. path는 만화 폴더(COMICS_DIR) 기준 상대 경로, page는 0부터
         -- 동영상 이어 보기 위치 (초)
         CREATE TABLE IF NOT EXISTS video_progress (

@@ -1,11 +1,14 @@
 // 게임 '검은 종': 조작, 화면 위 글자, 마을과 층 오가기, 창(가방·기술 나무·대장장이·상인·창고·여정·끝없는 나락), 저장
 // - 규칙은 blackbell-rules.js, 지도는 blackbell-map.js, 싸움은 blackbell-sim.js, 그리기는 blackbell-view.js와 그 짝들, 소리는 blackbell-sound.js
+// - 함께 하기: 연결은 blackbell-live.js, 싸움을 맞추는 일은 blackbell-crew.js, 사람 칸과 말하기는 blackbell-mates.js. 여기서는 마을과 층을 함께 오감
 // - 기사와 하던 층은 계정에 둠 (/api/games/blackbell, 서버 blackbell.py). 이 기기에도 사본을 두어 연결이 끊겨도 잃지 않음
 import { CELL, SLOTS, RAR, AFF, UNIQ, SKILLS, SK, ACTIVE, BRANCH, NEED, REGIONS, FLOORS, BAG, STASH, MAX_UP, FLASK, TWIST, BLESS, isDeep, nextLand, offer, monday, freshHero, packHero, unpackHero, xpNeed, statsOf, gain, canRank, leftOf, spent, newRank, inBranch, makeShop, makeLuck, luckCost, costOf, priceOf, breakOf, forgeCost, carveCost, carve, resetCost, upped } from './blackbell-rules.js';
 import { closed } from './blackbell-map.js';
 import { Sim, FOES } from './blackbell-sim.js';
 import { View, loadArt, art, RC } from './blackbell-view.js';
 import { Sound } from './blackbell-sound.js';
+import { live } from './blackbell-live.js';
+import { mates, safe, tint, place as whereis } from './blackbell-mates.js';
 
 const $ = id => document.getElementById(id), { min, max, abs, hypot, round, floor, ceil, sin, cos, random, PI } = Math;
 const root = document.documentElement, stage = $('stage'), cv = $('cv'), hud = $('hud'), hc = hud.getContext('2d');
@@ -19,7 +22,7 @@ const store = {
     get(k, d) { try { return JSON.parse(localStorage.getItem('blackbell-' + k)) ?? d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem('blackbell-' + k, JSON.stringify(v)); } catch { /* 저장할 수 없는 기기 */ } },
 };
-const opt = { snd: true, mus: true, q: 0, ...store.get('opt', {}) }, keep = () => store.set('opt', opt), snd = new Sound(opt);
+const opt = { snd: true, mus: true, q: 0, co: true, ...store.get('opt', {}) }, keep = () => store.set('opt', opt), snd = new Sound(opt);
 
 // S: 지금 층(또는 마을)의 싸움, V: 화면, hero: 내 기사, run: 마을에 있는 동안 멈춰 둔 층
 let S = null, V = null, hero = freshHero(), run = null, mode = 'title', tab = '', stop = false, over = false, moving = false;
@@ -43,11 +46,12 @@ const take = s => { doc = { me: s.me, seq: s.seq, sent: s.seq, data: s.data, by:
 /* 지금 모습을 사본에 적음. send면 서버에도 */
 function put(send) {
     if (mode !== 'play' || lent || clash || S && S.ab && S.over === 'win') return;            // 나락의 다음 층으로 가는 사이에는 적지 않음 (끊기면 앞 층의 끝에서 이어짐)
-    const live = S && !S.town && !S.over ? S.data() : S && S.town ? run : null;
+    const now = S && !S.town && !S.over && !borrowed() ? S.data() : S && (S.town || borrowed()) ? run : null;      // 따라간 층과 함께 간 나락은 적지 않고, 멈춰 둔 내 층을 그대로 둠
     doc ||= fresh(0);
     doc.seq++;
     doc.by = TAB;
-    doc.data = { v: 1, h: packHero(hero), run: live, at: live && !S.town ? 'floor' : 'town' };
+    doc.data = { v: 1, h: packHero(hero), run: now, at: now && !S.town && !borrowed() ? 'floor' : 'town' };
+    badge();
     store.set('v1', doc);
     if (send) push();
 }
@@ -100,7 +104,7 @@ addEventListener('storage', e => {
 /* ───────── 첫 화면 ───────── */
 function show(m) { mode = m; stage.dataset.mode = m; root.classList.toggle('playing', m === 'play'); $('title').hidden = m === 'play'; $('ui').hidden = m !== 'play'; awake(m === 'play'); }
 function home() {
-    if (mode === 'play') { put(true); show('title'); snd.song(''); }
+    if (mode === 'play') { put(true); show('title'); snd.song(''); live.close(true); band(); mates.quiet(); }
     const d = doc && doc.data;
     $('go').innerHTML = d ? `이어 하기<small>${brief(d)}</small>` : '시작하기';
     $('fresh').hidden = !d;
@@ -115,6 +119,8 @@ function begin() {
     clash = null;
     show('play');
     S = null;
+    back = '';
+    if (opt.co) live.open();
     if (d && d.at === 'floor' && run) { if (V.A.has[soil(run)]) enter({ run }); else fade(() => enter({ run }), soil(run)); } else town();
 }
 $('go').onclick = () => { snd.wake(); begin(); };
@@ -135,13 +141,15 @@ function set(sim) {
     for (const t of [...$('toast').children]) t.remove();
     refresh();
 }
-function town(back) {
+function town(at, from) {
     if (!hero.shop.length) hero.shop = makeShop(random, level());
+    back = from || '';
+    part();
     set(new Sim(hero, { town: true }));
-    if (run) S.door = { x: 23.4, z: 28 };
-    if (back) { S.p.x = 24.6; S.p.z = 27; S.p.a = PI * .8; V.at.set(S.p.x, 0, S.p.z); }
+    band(); gateway();
+    if (at) { S.p.x = 24.6; S.p.z = 27; S.p.a = PI * .8; V.at.set(S.p.x, 0, S.p.z); }
     tune();
-    say('마을', run ? '푸른 문으로 들어가면 하던 층으로 돌아가요' : S.F.dawn ? '긴 밤이 지나고 새벽이 왔어요' : '모닥불 곁에서 숨을 돌려요', 2.2);
+    say('마을', from ? '푸른 문으로 들어가면 동료에게 돌아가요' : run ? '푸른 문으로 들어가면 하던 층으로 돌아가요' : S.F.dawn ? '긴 밤이 지나고 새벽이 왔어요' : '모닥불 곁에서 숨을 돌려요', 2.2);
     hint('town', TOUCH ? '왼쪽을 끌어 걸어 다녀요. 사람 곁에 서면 창이 열려요' : '바닥을 눌러 걸어 다녀요. 사람을 누르면 다가가 말을 걸어요', 2.6);
     put(true);
     // 다음에 갈 지역의 자료를 미리 받아 둠
@@ -149,10 +157,18 @@ function town(back) {
 }
 const ahead = r => { if (!V.A.has[r]) V.A.need(r).catch(() => { /* 갈 때 다시 받음 */ }); };
 const tune = () => snd.song(S.town ? S.F.dawn ? 'dawn' : 'town' : S.ab ? 'abyss' : SONG[S.deep]);
-/* o: { depth } 새 층, { run } 하던 층, { pit } 나락의 층 */
-function enter(o) {
+/* o: { depth } 새 층, { run } 하던 층, { pit } 나락의 층. visit: 동료가 연 층에 따라옴. c: 서버가 준 일행 (혼자 하거나 연결이 없으면 없음) */
+function enter(o, c) {
     set(new Sim(hero, o));
-    run = null;
+    S.visit = !!o.visit;
+    S.lone = !!o.visit;
+    if (!borrowed()) run = null;
+    back = '';
+    live.at = c ? c.id : '';
+    S.g = S.ab ? S.ab.n : 0;
+    band();
+    for (const i of wants) answer(i);
+    wants.clear();
     if (o.run && o.run.back) S.door = null;
     tune();
     const f = S.K, a = S.ab;
@@ -169,51 +185,150 @@ function enter(o) {
     put(true);
     if (a && a.o > 0) blessing();
 }
+
+/* ───────── 함께 하기 ─────────
+   던전에 들어가면 서버에 일행이 생기고(혼자면 한 명), 다른 사람은 언제든 그 층에 들어올 수 있음. 괴물은 일행의 주인 기기가 움직임 */
+let back = '', got = null, downAt = 0, shown = '', calls = null;      // back: 방금 두고 온 일행 (마을의 푸른 문으로 돌아감), got: 층의 모습을 기다리는 중이면 받을 곳
+const wants = new Set(), borrowed = () => !!S && !S.town && (S.visit || !!(S.ab && S.ab.co));
+/* 내 기사의 모습을 알림 (바뀌었을 때만) */
+function badge() {
+    if (!live.up) return;
+    const c = { lv: hero.lv, look: hero.gear.weapon ? hero.gear.weapon.look : 'sword', shield: hero.gear.shield ? hero.gear.shield.i : '', far: hero.far }, k = JSON.stringify(c);
+    if (k !== shown) { shown = k; live.tell({ card: c }); }
+}
+/* 지금 같은 곳에 있는 사람을 싸움에 알림 */
+function band() {
+    if (!S) return;
+    S.me = live.me;
+    const me = live.mine, c = live.crew(live.at) || me && !S.town && live.crews.find(q => q.id === me.crew && q.s === S.seed);
+    if (c) live.at = c.id;
+    const L = live.up && (S.town || c) ? live.near().map(({ id, name, hue, lv, look, shield, away }) => ({ id, name, hue, lv, look, shield, away, host: !!c && c.host === id })) : live.up || !live.me ? [] : null;
+    if (!L) return;                                                                 // 잠깐 끊김: 그대로 둠 (오래가면 loop에서 혼자로)
+    const was = S.guest;
+    S.band(L, S.town || !c || c.host === live.me);
+    if (S.guest && !was) { S.ready = false; if (!got) { live.asked(); live.tell({ need: 1 }); } }
+}
+/* 마을의 푸른 문: 동료에게, 없으면 하던 층으로 */
+const mateDoor = () => { const c = back && live.up && live.crew(back); return c && !c.shut && c.who.length < 4 ? c : null; };
+function gateway() { if (S && S.town) S.door = mateDoor() || run ? { x: 23.4, z: 28 } : null; }
+/* 일행에서 나옴. 바로 앞에 알린 일이 다 간 뒤에 */
+function part() { const id = live.at; live.at = ''; if (id && live.up) live.tell({ out: 1 }); }
+function settle() { const id = live.at, s = S; S.from = id; S.pals = [...S.mates.keys()]; if (!id) return; const t = performance.now(), f = () => { if (live.at !== id || S !== s) return; if ((s.out.length || live.busy()) && performance.now() - t < 2000) setTimeout(f, 60); else { s.band([], true); part(); mates.panel(); } }; setTimeout(f, 250); }
+/* 층으로 내려가며 서버에 일행을 엶. 방금까지 함께 있던 사람이 먼저 내려갔으면 그 일행으로 감 */
+function dive(o, from = '') {
+    const r = o.run ? soil(o.run) : o.pit ? o.pit.r : land(o.depth), a = o.run ? o.run.a : o.pit;
+    if (!live.up) { fade(() => enter(o), r); return; }
+    const s = o.run ? o.run.s : o.seed ??= random() * 1e9 | 0;
+    let c = null;
+    fade(() => enter(o, c), r, async () => {
+        const q = await live.ask({ go: { ...(a ? { a: { n: a.n, r: a.r, q: a.q, f: a.f } } : { d: o.run ? o.run.d : o.depth }), s, shut: !!a && !a.co, ask: true, from } }, 2500).catch(() => null);
+        if (!q) return null;
+        if (!q.host) return seek(q.crew.id);
+        c = q.crew;
+        return null;
+    });
+}
+/* 일행을 찾아가 들어감: 그 지역의 자료를 받고, 들어가서, 지금 층의 모습을 통째로 받음 */
+async function seek(id) {
+    const soilOf = c => c.a ? c.a.r : land(c.d), gone = () => { throw new Error('벌써 끝난 모험이에요'); };
+    let c = live.crew(id) || gone();
+    await V.A.need(soilOf(c));
+    const full = new Promise(ok => { got = ok; setTimeout(ok, 5000, null); });
+    live.asked();
+    try { c = (await live.ask({ join: id })).crew; await V.A.need(soilOf(c)); const f = await full; c = live.crew(id) || c; if (!V.A.has[soilOf(c)]) await V.A.need(soilOf(c)); return { r: soilOf(c), f: () => {
+        enter({ ...(c.a ? { pit: { ...c.a, b: {}, o: (c.a.n - 1) / 5 | 0, k: 0, t: 0, co: 1 } } : { depth: c.d }), seed: c.s, own: true, visit: true }, c);
+        if (f && f.g === S.g) { S.sync(f, true); S.lone = false; }
+    } }; } finally { got = null; }
+}
+/* 함께 하러 감 */
+function meet(id) {
+    if (moving || !live.up) return;
+    if (tab) { P.hidden = true; tab = ''; stop = false; sel = null; }
+    snd.play('gate', .8);
+    fade(null, 0, () => seek(id));
+}
+/* 연결이 새로 이어짐: 하던 층을 일행으로 다시 알림 (함께 있던 사람끼리는 다시 만남) */
+function regroup() {
+    if (!S || S.town || S.over || moving) return;
+    const s = S, a = S.ab, go = from => live.ask({ go: { ...(a ? { a: { n: a.n, r: a.r, q: a.q, f: a.f } } : { d: S.depth }), s: S.seed, shut: !!a && !a.co, from } });
+    // 끊긴 사이 동료가 새 층을 열었으면 그리로 묶이지 않고, 하던 층을 이어서 함
+    go(live.at).then(q => q.crew.s === s.seed ? q : go('')).then(q => { if (S === s) { live.at = q.crew.id; band(); mates.panel(); } }).catch(() => { /* 혼자 이어서 함 */ });
+}
+/* 마을에 있는데 서버는 던전에 있는 줄 알 때 (가다가 그림을 못 받은 때): 나왔다고 알림 */
+function tidy() { if (S && S.town && !moving && live.up && live.mine && live.mine.crew) live.tell({ out: 1 }); }
+function answer(id) { if (S && S.crew && !S.guest && !S.over) live.tell({ full: { ...S.full(), g: S.g }, to: id }); }
+live.on = {
+    folk(how) {
+        if (!live.up) { downAt ||= performance.now(); return; }
+        downAt = 0;
+        if (how === 'hello') { shown = ''; badge(); regroup(); }
+        if (how === 'again' && S && S.guest) { S.ready = false; live.tell({ need: 1 }); }
+        band(); gateway(); tidy(); mates.panel();
+    },
+    call(d) { if (moving) calls = d; else mates.call(d); },                          // 장면이 바뀌는 중이면 도착한 뒤에 물어봄
+    say: d => mates.said(d),
+    need(id) { if (moving) wants.add(id); else answer(id); },
+    full(id, f) { if (got) got(f); else if (S && S.guest && id === live.at && f.g === S.g) { S.sync(f, S.lone); S.lone = false; } },
+    gone() { band(); mates.panel(); if (mode === 'play' && !lent) toast('다른 창에서 함께 하기에 들어가서, 여기서는 혼자 이어서 해요', 5000); },
+};
+mates.init({ S: () => S, go: meet, free: () => !!S && !moving && live.up && (S.town || over) && tab !== 'ask', far: () => hero.far, toast: t => toast(t), chime: k => snd.play(k ? 'bell' : 'tick', k ? .5 : 1, k ? 1.3 : 1) });
+
 /* 나락에서 깊이 n에 닿음: 내 최고 기록과 이번 주 기록 */
 function reach(n) {
     const w = monday(), h = hero;
     h.deep = max(h.deep, n);
     if (!h.week || h.week[0] < w || h.week[0] === w && h.week[1] < n) h.week = [w, n, h.lv];
 }
-/* 깊이 n부터 나락을 새로 시작함. 이미 쓰러뜨린 대장만큼 축복을 고르고 들어감 */
-function plunge(n) {
-    const r = random() * 4 | 0, a = { n, r, q: nextLand(random, r), f: n, b: {}, o: (n - 1) / 5 | 0, k: 0, t: 0 };
-    run = null;
-    if (n === 1) reach(1);
+/* 깊이 n부터 나락을 새로 시작함. co: 함께 (저장하지 않고, 순위도 따로). 이미 쓰러뜨린 대장만큼 축복을 고르고 들어감 */
+function plunge(n, co) {
+    const r = random() * 4 | 0, a = { n, r, q: nextLand(random, r), f: n, b: {}, o: (n - 1) / 5 | 0, k: 0, t: 0, ...(co ? { co: 1 } : {}) };
+    if (!co) { run = null; if (n === 1) reach(1); }
     snd.play('fall', .5, .8);
-    fade(() => enter({ pit: a }), r);
+    dive({ pit: a }, S && S.from);
 }
 /* 나락의 층을 끝냄: 바로 다음 층으로 */
-function deeper() {
-    const a = S.down();
+function deeper(next) {
+    const a = S.down(), seed = next ? next.s : random() * 1e9 | 0, id = live.at, o = { pit: a, seed, own: S.crew, visit: S.visit };
+    if (next) Object.assign(a, { n: next.n, r: next.r, q: next.q });
     S.over = 'win';
     over = true;
-    reach(a.n);
+    if (!a.co) reach(a.n);
     snd.play('bell', .7, .8);
-    fade(() => enter({ pit: a }), a.r);
+    fade(() => { enter(o, id && (live.crew(id) || { id })); S.lone = false; }, a.r, id && live.up && !S.guest ? async () => { await pause_(.15); await live.ask({ stage: { n: a.n, r: a.r, q: a.q, s: seed } }, 2500).catch(() => { /* 끊김: 다시 이어질 때 맞춰짐 */ }); return null; } : null);
 }
 /* 어두워졌다가 다음 곳으로. r은 가는 지역: 처음 가는 곳이면 그 자료를 다 받을 때까지 기다림 */
-async function fade(f, r = 0) {
+async function fade(f, r = 0, first) {
     if (moving) return;
     moving = true;
-    const E = $('fade'), b = E.firstElementChild, name = `${REGIONS[r].n}로 내려가고 있어요`;
+    mates.quiet(); mates.talk(false);
+    const E = $('fade'), b = E.firstElementChild;
     let ok = true;
     E.classList.add('on');
-    b.textContent = V.A.has[r] ? '' : name;
-    await Promise.all([pause_(.32), V.A.need(r, (a, n) => { b.textContent = `${name} ${floor(100 * a / n)}%`; }).catch(e => { console.error(e); ok = false; })]);
+    const need = async () => { const name = `${REGIONS[r].n}로 내려가고 있어요`; b.textContent = V.A.has[r] ? '' : name; await V.A.need(r, (a, n) => { b.textContent = `${name} ${floor(100 * a / n)}%`; }).catch(e => { console.error(e); ok = false; }); };
+    const wait = pause_(.32);
+    // first: 들어가기 앞서 서버에 알리는 일. 갈 곳의 자료를 다 받은 뒤에 함 (못 받으면 마을에 남으므로). {f, r}을 돌려주면 그리로 감 (동료를 찾아갈 때)
+    if (f) await need(); else b.textContent = '동료에게 가고 있어요';
+    if (first && ok) try { const q = await first(); if (q) { ({ f, r } = q); await need(); } } catch (e) { f = null; toast(safe(e.message)); }
+    await wait;
     b.textContent = '';
     if (mode === 'play') {
-        if (ok) f(); else if (!S || !S.town) town();
+        if (ok && f) f(); else if (!S || !S.town) town();
         if (!ok) toast('그림을 받지 못했어요. 연결을 확인하고 다시 해 주세요', 5000);
     }
     if (V && S) V.frame(0);
     await pause_(.08);
     $('fade').classList.remove('on');
     moving = false;
+    for (const i of wants) answer(i);
+    wants.clear();
+    tidy();
+    mates.panel();
+    if (calls) { const d = calls; calls = null; mates.call(d); }
 }
 /* 던전에서 마을로: 푸른 문을 열고 들어감 */
 async function goTown() {
     if (!S || S.town || S.over || S.door || moving) return;
+    if (S.p.st === 'dead') { const keep = borrowed(); if (S.crew) fade(() => { if (!keep) { run = null; hero.shop = makeShop(random, level()); } town(); }); return; }      // 일으켜 주기를 기다리지 않고 마을에서 일어남
     if (S.danger) { toast('괴물이 가까이 있어서 문을 열 수 없어요'); return; }
     const s = S, p = S.p;
     s.door = { x: p.x, z: p.z };
@@ -221,13 +336,14 @@ async function goTown() {
     snd.play('bell', .6, 1.2);
     await pause_(.9);
     if (S !== s || s.over || mode !== 'play') return;
-    fade(() => { run = s.data(); town(true); });
+    fade(() => { if (!borrowed()) run = s.data(); town(true, s.crew ? live.at : ''); });
 }
 /* 층을 끝냄(이기거나 짐): 하던 층은 사라지고 상인의 물건이 바뀜 */
 function done(how) {
     S.over = how;
     over = true;
-    run = null;
+    if (!borrowed()) run = null;
+    settle();
     hero.shop = makeShop(random, level());
     put(true);
 }
@@ -246,7 +362,8 @@ cv.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); 
 stage.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('gesturestart', e => e.preventDefault());
 addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat && !K[e.code]) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat && !K[e.code] || e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+    if (e.code === 'Enter' && mode === 'play' && !tab && S && S.crew && $('talk').hidden) { e.preventDefault(); mates.talk(true); let_go(); if (S.town) $('talk').querySelector('input').focus(); return; }
     if (e.code === 'Escape') { if (tab) { if (mode === 'title' || !fixed) close(); } else if (mode === 'play') pause(); return; }
     if (mode !== 'play') return;
     keys[e.code] = true;
@@ -438,11 +555,11 @@ function visit(dt) {
     if (!w) met = null;
     still = w && w !== met && !I.x && !I.z ? still + dt : 0;
     if (still > .16) { still = 0; talk(); return; }
-    if (S.door && hypot(S.door.x - S.p.x, S.door.z - S.p.z) < 1 && run) { const r = run; snd.play('bell', .5, 1.3); fade(() => enter({ run: r }), soil(r)); }
+    if (S.door && hypot(S.door.x - S.p.x, S.door.z - S.p.z) < 1) { const c = mateDoor(); if (c) { S.door = null; meet(c.id); } else if (run) { snd.play('bell', .5, 1.3); dive({ run }); } else S.door = null; }
 }
 
 /* ───────── 한 장마다 ───────── */
-let last = 0, exAt = -1, ms = 16, slowT = 0, acc = 0, slowmo = 0, freeze = 0, saveT = 0, drawn = false, ready = false, away = false;
+let panelT = 0, last = 0, exAt = -1, ms = 16, slowT = 0, acc = 0, slowmo = 0, freeze = 0, saveT = 0, drawn = false, ready = false, away = false;
 const LEV = [1, .8, .65];
 function light(q) { opt.q = q; V.sun.castShadow = q < 2; V.quality(LEV[q]); }
 function loop(t) {
@@ -451,22 +568,26 @@ function loop(t) {
     last = t;
     if (mode !== 'play' || document.hidden || away || !S || window.__hold) return;
     if (raw < 200 && !stop) watch(raw);
+    if (downAt && S.crew && t - downAt > 4000) { S.band([], true); mates.panel(); if (!S.town) toast('연결이 끊겨서 혼자 이어서 해요'); }
     step(dt);
+    live.beat(S, t);
+    if (S.crew || t - panelT > 500) { panelT = t; mates.panel(); }
 }
 function step(dt) {
-    const halt = stop || over && S.over === 'win';
+    const co = S.crew, halt = stop && !co || over && S.over === 'win';                      // 함께 하는 동안에는 창을 열어도 세상이 멈추지 않음
     if (halt && !S.town) { if (!drawn) { V.frame(0); draw(0); drawn = true; } return; }      // 던전에서 창을 연 동안은 한 장만 그려 둠
     drawn = false;
     if (!halt) {
         let d = dt;
+        if (co) { freeze = slowmo = 0; if (tab === 'bless') S.p.safe = max(S.p.safe, .4); }
         if (freeze > 0) { freeze -= dt; d *= .12; }
         if (slowmo > 0) { slowmo -= dt; d *= .35; }
-        if (moving) S.in.x = S.in.z = S.in.atk = 0; else input();
+        if (moving || stop) S.in.x = S.in.z = S.in.atk = 0; else input();
         acc += d;
         let n = 0;
-        while (acc >= 1 / 60 && n++ < 4) { acc -= 1 / 60; S.step(1 / 60); events(); if (stop || S.over) break; }
+        while (acc >= 1 / 60 && n++ < 4) { acc -= 1 / 60; S.step(1 / 60); events(); if (stop && !S.crew || S.over) break; }
         if (n >= 4) acc = 0;
-        if (S.town && !moving) visit(dt);
+        if (S.town && !moving && !stop) visit(dt);
         if ((saveT += dt) > 15) { saveT = 0; if (!S.over) put(true); }
         dt = d;
     }
@@ -516,9 +637,26 @@ const HEAR = {
     flow: () => snd.play('sizzle', .5, .7), sear() { snd.play('sizzle'); hint('sear', '뜨거운 용암이에요. 쇠다리나 검게 식은 쪽으로 건너세요', .05); }, leapt: v => snd.play('imp', near(v), 1.1), pounce: v => snd.play('slam', .45 * near(v), 1.5), boom: v => snd.play('boom', near(v)), erupt: v => snd.play('boom', .55 * near(v), 1.35, .08),
     hand(v) { snd.play('hand', near(v)); hint('ringer', '종지기 사제가 종을 울리면 다른 괴물이 세져요. 먼저 쓰러뜨리세요', .4); }, knoll() { snd.play('toll', 1, .8); snd.play('slam'); }, helm() { snd.play('fall', .9, 1.3); say('머리에 쓴 종이 깨졌어요', '더 빠르고 사나워져요', 2); }, melted: () => snd.play('boom', .9, .8), husk: () => snd.play('bell', .5, 1.5),
     way(v) { snd.play('legend', .6, .8); if (S.ab) toast(v.boss ? '푸른 문이 열렸어요. 들어가면 축복을 고르고 더 깊이 내려가요' : '계단을 막던 불이 꺼졌어요. 더 깊이 내려갈 수 있어요', 5000); else toast(v.boss ? '푸른 문이 열렸어요. 들어가면 이 층이 끝나요' : '계단을 막던 불이 꺼졌어요. 내려갈 수 있어요', 5000); put(true); },
-    exit() { if (S.ab) return deeper(); done('win'); snd.play('bell', .8); endCard(); },
+    exit(v) { if (S.ab) return deeper(v.next); done('win'); snd.play('bell', .8); endCard(); },
+    downed() { snd.play('die', .8, 1.2); let_go(); say('쓰러졌어요', '동료가 곁에 3초 서 있으면 일어나요', 999); },
+    risen(v) { snd.play('level', .7); say('다시 일어났어요', `${safe(v.n)}님이 일으켜 줬어요`, 2); },
 };
-function events() { for (const v of S.ev.splice(0)) { V.on(v); const f = HEAR[v.e]; if (f) f(v); } }
+/* 동료에게 일어난 일의 소리와 글자 */
+const PAL = {
+    swing: v => snd.play('swing', .45 * near(v)), wave: v => snd.play('fire', .5 * near(v)), leap: v => snd.play('swing', .5 * near(v), .7), slam: v => snd.play('slam', .6 * near(v)), bell: v => snd.play('bell', .5 * near(v)), storm: v => snd.play('spin', .4 * near(v), 1.2), shout: v => snd.play('roar', .3 * near(v), 1.5),
+    frost: v => snd.play('frost', .5 * near(v)), phoenix: v => snd.play('fire', .7 * near(v)), iced: v => snd.play('iced', .5 * near(v)), ting: v => snd.play('clang', .4 * near(v), 1.5), level(v) { snd.play('level', .4); toast(`<div><b style="color:${tint(v.by)}">${safe(v.by.name)}</b>님의 레벨이 올랐어요</div>`); },
+    downed(v) { snd.play('die', .7, 1.2); toast(`<div><b style="color:${tint(v.by)}">${safe(v.by.name)}</b>님이 쓰러졌어요. 곁에 서서 일으켜 주세요</div>`, 5000); },
+};
+function events() {
+    const s = S;
+    for (const v of S.ev.splice(0)) {
+        const q = V.fx.shake, f = (v.by ? PAL : HEAR)[v.e];
+        V.on(v);
+        if (v.by) V.fx.shake = max(q, min(V.fx.shake, .15));
+        if (f) f(v);
+        if (S !== s) return;
+    }
+}
 
 /* ───────── 화면 위 글자 ───────── */
 let flash = 0, nag = 0, sayT = 0, pop = [], goalT = '';
@@ -539,7 +677,7 @@ function draw(dt) {
     if (S.town) {
         c.font = '600 13.5px system-ui';
         for (const q of S.F.people) { V.xy(q.x, q.h || 2.25, q.z, at); const n = q.k === 'down' ? '던전으로' : q.n, w = c.measureText(n).width / 2 + 10; if (at.x > -90 && at.x < V.w + 90 && at.y > 60 && at.y < V.h - 90) plate(c, n, max(w, min(V.w - w, at.x)), at.y, S.who === q ? '#ffe2a6' : '#e6d2a4', S.who === q ? '#ffd98a' : '#7a6238', undefined, 24); }
-        if (S.door) { V.xy(S.door.x, 3.1, S.door.z, at); if (at.on) plate(c, run ? spot(run) : '', at.x, at.y, '#bcd8ff', '#5a84c0', undefined, 24); }
+        if (S.door) { V.xy(S.door.x, 3.1, S.door.z, at); const q = mateDoor(), w = q && live.who(q.who[0]); if (at.on) plate(c, w ? `${w.name}님에게` : run ? spot(run) : '', at.x, at.y, '#bcd8ff', '#5a84c0', undefined, 24); }
     }
     for (const f of S.foes) if (f.hp > 0 && !f.big && f.st !== 'sleep' && (f.hp < f.max || f.elite) && V.light.at(f.x, f.z) > .3) {
         V.xy(f.x, FOES[f.k].h * f.size + .35, f.z, at);
@@ -557,7 +695,7 @@ function draw(dt) {
     for (const l of S.loot) if (!l.gold && l.t > .5 && V.light.at(l.x, l.z) > .2) {
         V.xy(l.x, 1.05, l.z, at);
         if (!at.on) continue;
-        const n = called(l), w = c.measureText(n).width + 12, col = tint(l);
+        const n = called(l), w = c.measureText(n).width + 12, col = shade(l);
         let y = at.y;
         for (let k = 0; k < 8 && box.some(b => abs(b.x - at.x) < (b.w + w) / 2 && abs(b.y - y) < 19); k++) y -= 19;
         box.push({ x: at.x, y, w });
@@ -573,6 +711,7 @@ function draw(dt) {
         c.strokeText(q.n, x, at.y); c.fillStyle = col; c.fillText(q.n, x, at.y);
     }
     c.globalAlpha = 1;
+    if (S.crew) mates.draw(c, S, V, plate);
     pop = pop.filter(q => q.t < (q.k === 2 ? .95 : .75));
     flash = max(0, flash - dt * 2.4);
     $('hurt').style.opacity = max(flash * .8, p.hp < s.hp * .3 && p.hp > 0 ? .4 + .15 * sin(V.t * 6) : 0);
@@ -611,14 +750,14 @@ function orb(cv, k, C, ph) {
     c.fillStyle = h; c.fillRect(0, 0, 152, 152); c.restore();
 }
 function goal() {
-    const k = S.K, b = S.boss, t = S.town ? ['마을', run ? '푸른 문으로 들어가면 하던 층으로 돌아가요' : S.F.dawn ? '끝없는 나락이 열렸어요. 계단 아래로도 언제든 갈 수 있어요' : '계단으로 내려가 종소리를 찾으세요']
+    const k = S.K, b = S.boss, t = S.town ? ['마을', mateDoor() ? '푸른 문으로 들어가면 동료에게 돌아가요' : run ? '푸른 문으로 들어가면 하던 층으로 돌아가요' : S.F.dawn ? '끝없는 나락이 열렸어요. 계단 아래로도 언제든 갈 수 있어요' : '계단으로 내려가 종소리를 찾으세요']
         : [k.n + S.twist.map(q => ', ' + TWIST[q][0]).join(''), [k.way !== 'key' ? `${{ seal: '봉인석을 모두 부수세요', valve: '수문을 모두 여세요', bowl: '꺼진 화로를 모두 켜세요', sbell: '작은 종을 모두 울리세요', chain: '큰 종을 매단 사슬을 모두 끊으세요', hunt: '괴물을 쓰러뜨리세요' }[k.way]} (${S.seals}/${k.need})` : S.loot.some(l => l.key) ? '바닥에 떨어진 열쇠를 주우세요' : `${eul((S.foes.find(f => f.elite === 'key') || {}).n || '열쇠지기')} 찾아 열쇠를 되찾으세요`, '열쇠로 잠긴 문을 여세요', b && `${eul(b.n)} 쓰러뜨리세요`, k.end === 'boss' ? '푸른 문으로 나가세요' : '계단으로 내려가세요'][S.goal]], B = S.ab ? Object.entries(S.ab.b) : [];
     if (goalT === t.join() + B) return;
     goalT = t.join() + B;
     $('goal').innerHTML = `<b>${t[0]}</b>${t[1]}${B.length ? `<span class="got">${B.map(([q, n]) => `<i><img src="${art(`b_${q}.webp`)}" alt="${BLESS[q].n}">${n > 1 ? `<u>${n}</u>` : ''}</i>`).join('')}</span>` : ''}`;
 }
 /* 떨어진 물건의 이름과 색 */
-const called = l => l.key ? '뿔 달린 열쇠' : l.pot ? '물약' : l.it.n, tint = l => l.pot ? '#e08a72' : RC[l.key ? 3 : l.it.rar];
+const called = l => l.key ? '뿔 달린 열쇠' : l.pot ? '물약' : l.it.n, shade = l => l.pot ? '#e08a72' : RC[l.key ? 3 : l.it.rar];
 /* '줍기' 단추: 손이 닿는 곳에 장비·물약·열쇠가 있을 때만. 누를 때마다 하나씩 */
 let handyT = '';
 function handy() {
@@ -627,7 +766,7 @@ function handy() {
     handyT = t;
     b.hidden = !l;
     if (!l) { b.classList.remove('on'); return; }
-    b.style.setProperty('--c', tint(l));
+    b.style.setProperty('--c', shade(l));
     b.querySelector('img').src = icon(l.key ? 'key' : l.pot ? 'potion' : l.it.i);
     const [n, more] = b.querySelectorAll('small span');
     n.textContent = called(l); more.textContent = L.length > 1 ? `외 ${L.length - 1}개` : '';
@@ -684,6 +823,7 @@ function map() {
     if (S.exitAt) dot(S.exitAt.x, S.exitAt.z, 1, '#8fc4ff');
     for (const l of S.loot) if (l.key) dot(l.x, l.z, .8, '#ffb347');
     for (const f of S.foes) if (f.hp > 0 && f.st !== 'sleep' && V.light.at(f.x, f.z) > .3) dot(f.x, f.z, f.big ? 1.1 : f.elite ? .75 : .5, '#e2492c');
+    if (S.crew) for (const m of S.mates.values()) if (S.here(m)) dot(m.x, m.z, .85, tint(m));
     c.translate(p.x / CELL, p.z / CELL); c.rotate(-p.a);
     c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, 1.25); c.lineTo(-.8, -.8); c.lineTo(0, -.35); c.lineTo(.8, -.8); c.fill();
 }
@@ -820,16 +960,17 @@ function trunk() {
 
 /* 여정: 어느 층으로 갈지 */
 function journey() {
-    const open_ = d => d <= hero.far, at = run && !run.a ? run.d : 0, free = hero.far > LAST;
+    const crowd = d => { const c = live.up && live.crews.find(c => !c.a && c.d === d), w = c && live.who(c.who[0]); return w ? safe(w.name) + (c.who.length > 1 ? ` 외 ${c.who.length - 1}` : '') : ''; }, open_ = d => d <= hero.far, at = run && !run.a ? run.d : 0, free = hero.far > LAST;
     open('journey', `${top_('여정')}<div class="lands">${REGIONS.map((r, i) => {
         const L = FLOORS.map((f, d) => [f, d + 1]).filter(([f]) => f.r === i);
-        return `<div class="land ${r.soon ? 'shut' : ''}"><img src="${art(`r_${r.k}.webp`)}" alt=""><div><h3>${i + 1}. ${r.n}</h3><p>${r.say}. 대장은 <b>${r.boss}</b></p>${r.soon ? '<p>아직 닫혀 있어요. 다음에 열려요</p>' : `<div class="floors">${L.map(([, d], n) => button(`d="${d}"`, `${n + 1}층${at === d ? '<small>하던 층</small>' : d < hero.far ? '<small>지나감</small>' : open_(d) ? '<small>새로</small>' : '<small>잠김</small>'}`, at === d || !at && d === min(hero.far, LAST) ? '' : 'dim', !open_(d))).join('')}</div>`}</div></div>`;
+        return `<div class="land ${r.soon ? 'shut' : ''}"><img src="${art(`r_${r.k}.webp`)}" alt=""><div><h3>${i + 1}. ${r.n}</h3><p>${r.say}. 대장은 <b>${r.boss}</b></p>${r.soon ? '<p>아직 닫혀 있어요. 다음에 열려요</p>' : `<div class="floors">${L.map(([, d], n) => button(`d="${d}"`, `${n + 1}층${crowd(d) ? `<small style="color:#9fd0ff">${crowd(d)}</small>` : at === d ? '<small>하던 층</small>' : d < hero.far ? '<small>지나감</small>' : open_(d) ? '<small>새로</small>' : '<small>잠김</small>'}`, at === d || !at && d === min(hero.far, LAST) ? '' : 'dim', !open_(d))).join('')}</div>`}</div></div>`;
     }).join('')}<div class="land ${free ? '' : 'shut'}"><img src="${art('r_abyss.webp')}" alt=""><div><h3>끝없는 나락</h3><p>${free ? '쓰러질 때까지 계속 내려가요. 이번 주에 누가 가장 깊이 가는지 겨뤄요' : '검은 종의 주인을 쓰러뜨리면 마을에 구멍이 열려요'}</p>${free ? `<div class="floors one">${button('p', run && run.a ? `${spot(run)}<small>하던 층</small>` : '나락으로', 'dim')}</div>` : ''}</div></div></div>`);
-    const go = o => { shut(); fade(() => enter(o), o.run ? soil(o.run) : land(o.depth)); snd.play('gate', .8); };
+    const go = o => { shut(); dive(o); snd.play('gate', .8); };
     on('[data-p]', () => pit());
     on('[data-d]', d => {
-        const n = +d.d, r = run;
-        if (r && r.d === n) ask(place(n), '하던 층이 남아 있어요.', [['이어 하기', () => go({ run: r })], ['새로 들어가기', () => go({ depth: n }), 'dim']]);
+        const n = +d.d, r = run, c = live.up && live.crews.find(c => !c.a && c.d === n && c.who.length < 4 && !c.who.includes(live.me)), w = c && live.who(c.who[0]);
+        if (w) ask(place(n), `${safe(w.name)}님이 이 층에 있어요.`, [['함께 하기', () => { shut(); meet(c.id); }], [r && r.d === n ? '하던 층 이어 하기' : '따로 들어가기', () => go(r && r.d === n ? { run: r } : { depth: n }), 'dim']]);
+        else if (r && r.d === n) ask(place(n), '하던 층이 남아 있어요.', [['이어 하기', () => go({ run: r })], ['새로 들어가기', () => go({ depth: n }), 'dim']]);
         else if (r) ask(`${place(n)}으로 갈까요?`, `하던 ${eun(spot(r))} 사라져요.`, [['새로 들어가기', () => go({ depth: n })], ['그만두기', () => journey(), 'dim']]);
         else go({ depth: n });
     });
@@ -837,15 +978,18 @@ function journey() {
 
 /* 끝없는 나락: 이번 주 가족 순위와, 어디서부터 내려갈지 */
 let ranks = null;
-const safe = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+let together = false;                                 // 나락 창에서 '함께'를 고름
 function pit() {
-    const h = hero, w = h.week && h.week[0] === monday() ? h.week[1] : 0, top = max(0, floor((h.deep - 1) / 5)) * 5 + 1, from = [...new Set([1, max(1, top - 5), top])], r = run && run.a ? run : null, R = ranks && ranks.week === monday() ? ranks : null;
-    const rows = R ? R.rows.length ? `<div class="rk">${R.rows.slice(0, 6).map((q, i) => `<div class="${q.me ? 'me' : ''}"><i>${i + 1}</i><span>${safe(q.name)}<small>레벨 ${q.level}</small></span><em>깊이 ${q.depth}</em></div>`).join('')}</div>` : '<p class="note">이번 주에는 아직 아무도 내려가지 않았어요</p>' : `<p class="note">${w ? `이번 주 내 기록은 깊이 ${w}예요` : '이번 주에는 아직 내려가지 않았어요'}</p>`;
+    if (!live.up) together = false;
+    const h = hero, w = h.week && h.week[0] === monday() ? h.week[1] : 0, top = max(0, floor((h.deep - 1) / 5)) * 5 + 1, from = [...new Set([1, max(1, top - 5), top])], co = together, r = !co && run && run.a ? run : null, down = co ? live.crews.filter(c => c.a && !c.shut && c.who.length < 4) : [], R = ranks && ranks.week === monday() ? ranks : null;
+    const rows = co ? R && R.pals && R.pals.length ? `<div class="rk">${R.pals.slice(0, 6).map((q, i) => `<div class="${q.me ? 'me' : ''}"><i>${i + 1}</i><span>${safe(q.names.join(', '))}</span><em>깊이 ${q.depth}</em></div>`).join('')}</div>` : '<p class="note">이번 주에는 아직 함께 내려간 사람이 없어요</p>' : R ? R.rows.length ? `<div class="rk">${R.rows.slice(0, 6).map((q, i) => `<div class="${q.me ? 'me' : ''}"><i>${i + 1}</i><span>${safe(q.name)}<small>레벨 ${q.level}</small></span><em>깊이 ${q.depth}</em></div>`).join('')}</div>` : '<p class="note">이번 주에는 아직 아무도 내려가지 않았어요</p>' : `<p class="note">${w ? `이번 주 내 기록은 깊이 ${w}예요` : '이번 주에는 아직 내려가지 않았어요'}</p>`;
     open('pit', `${top_('끝없는 나락')}<div class="hole" style="background-image:url(${art('r_abyss.webp')})"><span>${h.deep ? `내 가장 깊은 곳 <b>깊이 ${h.deep}</b>` : '쓰러질 때까지 계속 내려가요. 다섯 층마다 대장이 기다려요'}</span></div>
-${R ? '<div class="cap"><span>이번 주 가족 순위</span><span>월요일마다 새로</span></div>' : ''}${rows}${R && R.last ? `<p class="note">지난주 1등은 ${safe(R.last.name)}, 깊이 ${R.last.depth}</p>` : ''}
-<div class="go gap">${r ? button('r', `${spot(r)}<small>이어 하기</small>`) : ''}${from.map(n => button(`f="${n}"`, `깊이 ${n}부터${n > 1 ? `<small>축복 ${(n - 1) / 5}개</small>` : ''}`, r || n < top ? 'dim' : '')).join('')}</div><p class="note gap">쓰러져도 레벨과 주운 장비는 그대로예요. 축복은 이번 한 번만 이어져요</p>`);
-    on('[data-r]', () => { shut(); fade(() => enter({ run: r }), soil(r)); snd.play('gate', .8); });
-    on('[data-f]', d => { const go = () => { shut(); plunge(+d.f); }; if (run) ask(`깊이 ${d.f}부터 내려갈까요?`, `하던 ${eun(spot(run))} 사라져요.`, [['새로 내려가기', go], ['그만두기', () => pit(), 'dim']]); else go(); });
+${live.up ? `<div class="tabs"><button type="button" data-t="" aria-pressed="${!co}">혼자</button><button type="button" data-t="1" aria-pressed="${co}">함께</button></div>` : ''}${R ? `<div class="cap"><span>이번 주 가족 순위${co ? ', 함께' : ''}</span><span>월요일마다 새로</span></div>` : ''}${rows}${!co && R && R.last ? `<p class="note">지난주 1등은 ${safe(R.last.name)}, 깊이 ${R.last.depth}</p>` : ''}
+<div class="go gap">${r ? button('r', `${spot(r)}<small>이어 하기</small>`) : ''}${down.map(c => { const w = live.who(c.who[0]); return w ? button(`j="${c.id}"`, `${safe(w.name)}님과 함께 하기<small>깊이 ${c.a.n}</small>`) : ''; }).join('')}${from.map(n => button(`f="${n}"`, `깊이 ${n}부터${n > 1 ? `<small>축복 ${(n - 1) / 5}개</small>` : ''}`, r || down.length || n < top ? 'dim' : '')).join('')}</div><p class="note gap">${co ? '마을에 있는 가족에게 함께 가자고 물어봐요. 중간에 그만두면 이어서 할 수 없어요' : '쓰러져도 레벨과 주운 장비는 그대로예요. 축복은 이번 한 번만 이어져요'}</p>`);
+    on('[data-t]', d => { together = !!d.t; snd.play('tick'); pit(); });
+    on('[data-j]', d => { shut(); meet(d.j); });
+    on('[data-r]', () => { shut(); dive({ run: r }); snd.play('gate', .8); });
+    on('[data-f]', d => { const go = () => { shut(); plunge(+d.f, co); }; if (run && !co) ask(`깊이 ${d.f}부터 내려갈까요?`, `하던 ${eun(spot(run))} 사라져요.`, [['새로 내려가기', go], ['그만두기', () => pit(), 'dim']]); else go(); });
     if (!window.GUEST && performance.now() - rankAt > 4000) { rankAt = performance.now(); (dirty() ? push() : Promise.resolve()).then(() => call()).then(s => { online = true; ranks = s.pit || null; if (tab === 'pit') pit(); }).catch(lost); }
 }
 let rankAt = -9e9;
@@ -867,10 +1011,10 @@ function blessing() {
 
 function pause() {
     if (mode !== 'play' || tab || over || moving || !S) return;
-    open('pause', `${top_('잠깐 멈춤')}<div class="opts"><label>효과음<input type="checkbox" data-o="snd" ${opt.snd ? 'checked' : ''}></label><label>음악<input type="checkbox" data-o="mus" ${opt.mus ? 'checked' : ''}></label><label>가벼운 그림 (느릴 때)<input type="checkbox" data-o="q" ${opt.q ? 'checked' : ''}></label></div>${TOUCH ? '' : '<p class="keys"><b>왼쪽 단추</b> 바닥은 걷기, 괴물은 베기. <b>오른쪽 단추</b> 불꽃 가르기. <b>W A S D</b> 걷기, 걸으면서 왼쪽 단추로 커서 쪽을 베기. <b>Shift</b>를 누른 채 왼쪽 단추는 제자리에서 베기. <b>1 2 3</b> 기술, <b>띄어쓰기</b> 구르기, <b>Q</b> 물약, <b>I</b> 가방 (장비를 두 번 누르면 바로 끼기), <b>K</b> 기술 나무, <b>Tab</b> 지도, <b>T</b> 마을로, <b>E</b> 줍기·말 걸기</p>'}${online ? '' : '<p class="note gap">지금은 이 기기에만 저장하고 있어요. 연결되면 계정에도 올려요.</p>'}<div class="go gap">${button('x', '이어 하기')}</div><div class="go gap">${S.town ? '' : button('t', '마을로', 'dim') + (S.ab ? '' : button('n', '이 층 새로', 'dim'))}${button('q', '처음 화면으로', 'dim')}</div>`);
-    for (const b of card.querySelectorAll('[data-o]')) b.onchange = () => { const k = b.dataset.o; if (k === 'q') light(b.checked ? 1 : 0); else { opt[k] = b.checked; snd.set(); } keep(); muted(); };
+    open('pause', `${top_('잠깐 멈춤')}<div class="opts"><label>효과음<input type="checkbox" data-o="snd" ${opt.snd ? 'checked' : ''}></label><label>음악<input type="checkbox" data-o="mus" ${opt.mus ? 'checked' : ''}></label><label>가벼운 그림 (느릴 때)<input type="checkbox" data-o="q" ${opt.q ? 'checked' : ''}></label>${window.GUEST ? '' : `<label>가족과 함께 하기<input type="checkbox" data-o="co" ${opt.co ? 'checked' : ''}></label>`}</div>${TOUCH ? '' : '<p class="keys"><b>왼쪽 단추</b> 바닥은 걷기, 괴물은 베기. <b>오른쪽 단추</b> 불꽃 가르기. <b>W A S D</b> 걷기, 걸으면서 왼쪽 단추로 커서 쪽을 베기. <b>Shift</b>를 누른 채 왼쪽 단추는 제자리에서 베기. <b>1 2 3</b> 기술, <b>띄어쓰기</b> 구르기, <b>Q</b> 물약, <b>I</b> 가방 (장비를 두 번 누르면 바로 끼기), <b>K</b> 기술 나무, <b>Tab</b> 지도, <b>T</b> 마을로, <b>E</b> 줍기·말 걸기, <b>Enter</b> 동료에게 말하기</p>'}${S.crew && !S.town ? '<p class="note gap">함께 하는 동안에는 창을 열어도 싸움이 멈추지 않아요</p>' : ''}${online ? '' : '<p class="note gap">지금은 이 기기에만 저장하고 있어요. 연결되면 계정에도 올려요.</p>'}<div class="go gap">${button('x', '이어 하기')}</div><div class="go gap">${S.town ? '' : button('t', '마을로', 'dim') + (S.ab || S.crew || S.visit ? '' : button('n', '이 층 새로', 'dim'))}${button('q', '처음 화면으로', 'dim')}</div>`);
+    for (const b of card.querySelectorAll('[data-o]')) b.onchange = () => { const k = b.dataset.o; if (k === 'q') light(b.checked ? 1 : 0); else if (k === 'co') { opt.co = b.checked; if (opt.co) live.open(); else { live.close(true); live.me = 0; band(); gateway(); mates.panel(); } } else { opt[k] = b.checked; snd.set(); } keep(); muted(); };
     on('[data-t]', () => { shut(); goTown(); });
-    on('[data-n]', () => { const d = S.depth; ask('이 층을 새로 할까요?', '층의 모양과 괴물이 새로 바뀌어요. 레벨과 장비는 그대로예요.', [['새로 하기', () => { shut(); fade(() => enter({ depth: d }), land(d)); }], ['그만두기', shut, 'dim']]); });
+    on('[data-n]', () => { const d = S.depth; ask('이 층을 새로 할까요?', '층의 모양과 괴물이 새로 바뀌어요. 레벨과 장비는 그대로예요.', [['새로 하기', () => { shut(); dive({ depth: d }); }], ['그만두기', shut, 'dim']]); });
     on('[data-q]', () => { shut(); home(); });
 }
 function endCard() {
@@ -879,19 +1023,25 @@ function endCard() {
     const beat = win && S.K.end === 'boss', next = win && !more ? '검은 종이 깨지고 마을에 새벽이 밝았어요. 종이 있던 자리에 끝없는 나락으로 가는 구멍이 열렸어요' : beat ? `${iga(REGIONS[S.deep + 1].n)} 열렸어요. 마을의 여정에서 언제든 다시 갈 수 있어요` : win ? '종소리가 더 깊은 곳에서 들려와요' : '레벨과 장비는 그대로예요. 층은 새로 바뀌어요';
     open('end', `<div class="end">${win && !more ? `<img class="dawn" src="${art('dawn.webp')}" alt="부서진 종 사이로 해가 떠오르는 성당">` : ''}<h2>${win ? beat ? `${eul(REGIONS[S.deep].boss)} 쓰러뜨렸어요` : `${place(d)}을 지나왔어요` : '쓰러졌어요'}</h2><p>${next}</p><div class="tally"><div><b>${floor(t / 60)}:${String(floor(t % 60)).padStart(2, '0')}</b>걸린 시간</div><div><b>${S.kills}</b>쓰러뜨린 괴물</div><div><b>${num(S.s.power)}</b>전투력</div></div>${best.length ? `<div class="finds">${best.map(it => `<div class="slot r${it.rar}"><img src="${icon(it.i)}" alt="${it.n}"></div>`).join('')}</div>` : ''}<div class="go">${more ? button('n', `${place(d + 1)}으로`) : win ? '' : button('n', '이 층 다시')}${button('m', win ? '마을로' : '마을에서 일어나기', win && !more ? '' : 'dim')}</div><div class="go gap">${button('b', '가방 보기', 'dim')}${leftOf(hero) > 0 ? button('k', `기술 찍기 (${leftOf(hero)})`, 'dim') : ''}</div></div>`);
     fixed = true;
-    const to = win ? d + 1 : d;
-    on('[data-n]', () => quit(() => enter({ depth: to }), land(to)));
+    const to = win ? d + 1 : d, from = S.from, pals = S.pals || [];
+    on('[data-n]', () => {
+        const c = live.up && live.crews.find(c => !c.a && c.d === to && c.who.length < 4 && c.who.some(i => pals.includes(i)));      // 함께 있던 사람이 먼저 내려갔으면 그리로
+        if (c) { meet(c.id); return; }
+        if (to > hero.far) { toast('아직 열리지 않은 층이에요. 동료가 먼저 내려가면 따라갈 수 있어요', 5000); return; }
+        wipe();
+        dive({ depth: to }, from);
+    });
     on('[data-m]', () => quit(() => town()));
     on('[data-b]', () => bag());
     on('[data-k]', () => skills());
 }
-const quit = (f, r) => { over = false; P.hidden = true; tab = ''; stop = false; sel = null; fade(f, r); };
+const wipe = () => { P.hidden = true; tab = ''; stop = false; sel = null; }, quit = (f, r) => { over = false; wipe(); fade(f, r); };
 /* 나락에서 쓰러짐 */
 function fallen() {
     const a = S.ab, t = a.t + S.t, best = [...S.found].sort((x, y) => y.rar - x.rar).slice(0, 8);
-    open('end', `<div class="end"><h2>나락 깊이 ${a.n}에서 쓰러졌어요</h2><p>${a.n >= hero.deep && a.n > 1 ? '지금까지 가장 깊이 내려왔어요. ' : ''}레벨과 주운 장비는 그대로예요</p><div class="tally"><div><b>${floor(t / 60)}:${String(floor(t % 60)).padStart(2, '0')}</b>걸린 시간</div><div><b>${a.k + S.kills}</b>쓰러뜨린 괴물</div><div><b>${hero.deep}</b>내 가장 깊은 곳</div></div>${best.length ? `<div class="finds">${best.map(it => `<div class="slot r${it.rar}"><img src="${icon(it.i)}" alt="${it.n}"></div>`).join('')}</div>` : ''}<div class="go">${button('p', '다시 내려가기')}${button('m', '마을에서 일어나기', 'dim')}</div><div class="go gap">${button('b', '가방 보기', 'dim')}${leftOf(hero) > 0 ? button('k', `기술 찍기 (${leftOf(hero)})`, 'dim') : ''}</div></div>`);
+    open('end', `<div class="end"><h2>나락 깊이 ${a.n}에서 쓰러졌어요</h2><p>${!a.co && a.n >= hero.deep && a.n > 1 ? '지금까지 가장 깊이 내려왔어요. ' : ''}레벨과 주운 장비는 그대로예요</p><div class="tally"><div><b>${floor(t / 60)}:${String(floor(t % 60)).padStart(2, '0')}</b>걸린 시간</div><div><b>${a.k + S.kills}</b>쓰러뜨린 괴물</div><div><b>${hero.deep}</b>내 가장 깊은 곳</div></div>${best.length ? `<div class="finds">${best.map(it => `<div class="slot r${it.rar}"><img src="${icon(it.i)}" alt="${it.n}"></div>`).join('')}</div>` : ''}<div class="go">${button('p', '다시 내려가기')}${button('m', '마을에서 일어나기', 'dim')}</div><div class="go gap">${button('b', '가방 보기', 'dim')}${leftOf(hero) > 0 ? button('k', `기술 찍기 (${leftOf(hero)})`, 'dim') : ''}</div></div>`);
     fixed = true;
-    on('[data-p]', () => quit(() => { town(); pit(); }));
+    on('[data-p]', () => quit(() => { const from = S.from; town(); S.from = from; pit(); }));
     on('[data-m]', () => quit(() => town()));
     on('[data-b]', () => bag());
     on('[data-k]', () => skills());
@@ -903,14 +1053,14 @@ function awake(yes) {                                                           
     if (!navigator.wakeLock || yes === !!lock) return;
     if (yes) lock = navigator.wakeLock.request('screen').catch(() => null); else { lock.then(l => l && l.release()).catch(() => { /* 이미 풀림 */ }); lock = null; }
 }
-function leave() { if (away) return; away = true; put(true); if (mode === 'play' && !tab && !S.town) pause(); let_go(); snd.hush(true); if (lock) awake(false); }
+function leave() { if (away) return; away = true; put(true); if (live.up) live.tell({ away: true }); if (mode === 'play' && !tab && S && !S.town && !S.crew) pause(); let_go(); snd.hush(true); if (lock) awake(false); }
 function wakeUp() {
     if (document.hidden) return;
-    if (away) { away = false; last = 0; snd.hush(false); awake(mode === 'play'); }
+    if (away) { away = false; last = 0; if (live.up) live.tell({ away: false }); snd.hush(false); awake(mode === 'play'); }
     if (performance.now() - seenAt > 30000 && !clash && !lent) connect().then(() => { if (mode === 'title') home(); });      // 다른 기기에서 한 것을 맞춤
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); else wakeUp(); });
-addEventListener('pagehide', leave);
+addEventListener('pagehide', e => { leave(); if (!e.persisted) live.close(true); });
 for (const n of ['focus', 'pageshow', 'online']) addEventListener(n, wakeUp);
 addEventListener('pointerdown', () => { if (away) wakeUp(); }, true);
 // 휴대폰이 오래 쉬거나 그래픽이 끊기면 그림이 하얗게 멈춤: 저장해 두고 다시 엶
@@ -926,6 +1076,7 @@ window.appGesture = () => '';
 window.ledgerBack = () => { if (tab) { if (!fixed) close(); return true; } if (mode === 'play') { pause(); return true; } return false; };
 const topBar = $('site-top'), fitTop = () => stage.style.setProperty('--bar', `${topBar.offsetHeight}px`);      // 브라우저에서는 위쪽 바 아래부터
 new ResizeObserver(fitTop).observe(topBar);
+new ResizeObserver(() => stage.style.setProperty('--tb', `${$('top').offsetHeight}px`)).observe($('top'));                 // 알림은 왼쪽 위 칸 아래에
 fitTop();
 
 /* ───────── 시작 ───────── */
@@ -951,6 +1102,6 @@ load();
 
 // 시험(tests/)에서 씀
 window.blackbell = {
-    snd, step, begin, home, town, enter, goTown, bag, skills, smith, trader, trunk, journey, pit, plunge, pause, put, push, connect, statsOf,
+    live, mates, meet, dive, band, deeper, snd, step, begin, home, town, enter, goTown, bag, skills, smith, trader, trunk, journey, pit, plunge, pause, put, push, connect, statsOf,
     get S() { return S; }, get V() { return V; }, get hero() { return hero; }, get run() { return run; }, get mode() { return mode; }, get tab() { return tab; }, get doc() { return doc; }, get ready() { return ready; }, get stop() { return stop; }, get ms() { return ms; }, get online() { return online; }, SK,
 };

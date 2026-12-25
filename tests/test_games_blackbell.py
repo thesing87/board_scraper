@@ -111,13 +111,13 @@ assert save(mom_key, PC, 21, 11, full)[1]['stale'] is False                     
 from games import week_start
 END, now, old, older = len(blackbell.FLOORS) + 1, *((week_start().date() - timedelta(days=n)).isoformat() for n in (0, 7, 14))
 pit = lambda n, **k: {'d': 0, 's': 9, 'a': {'n': n, 'r': 1, 'q': 3, 'f': 1, 'b': {'haste': 1}, 'o': 0, 'k': 5, 't': 90, **k}}
-assert call(mom_key)[1]['pit'] == {'week': now, 'rows': [], 'last': None}
+assert call(mom_key)[1]['pit'] == {'week': now, 'rows': [], 'pals': [], 'last': None}
 assert save(mom_key, PC, 30, 21, knight(30, pit(7), far=END, deep=7, week=[now, 7, 30]))[1]['stale'] is False
 b = call(mom_key, query='?brief=1')[1]
 assert (b['run'], b['rank'], b['players'], b['deep']) == ({'place': '나락 깊이 7', 'level': 30, 'floor': 7, 'floors': 7}, 1, 1, 7), b
 assert save(dad_key, PHONE, 1, 0, knight(22, far=END, deep=9, week=[old, 9, 22]))[1]['stale'] is False      # 지난주에 끊긴 채 한 것을 이제 올림
 s = call(dad_key)[1]['pit']
-assert s == {'week': now, 'rows': [{'name': '엄마', 'depth': 7, 'level': 30, 'me': False}], 'last': {'name': '아빠', 'depth': 9}}, s
+assert s == {'week': now, 'rows': [{'name': '엄마', 'depth': 7, 'level': 30, 'me': False}], 'pals': [], 'last': {'name': '아빠', 'depth': 9}}, s
 assert save(dad_key, PHONE, 2, 1, knight(23, far=END, deep=9, week=[now, 7, 23]))[1]['stale'] is False
 assert [(r['name'], r['me']) for r in call(dad_key)[1]['pit']['rows']] == [('엄마', False), ('아빠', True)]
 assert save(dad_key, PHONE, 3, 2, knight(24, far=END, deep=11, week=[now, 11, 24]))[1]['stale'] is False

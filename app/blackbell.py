@@ -5,6 +5,7 @@
 - 같은 화면이 이어서 보내면 순번이 큰 것을 받고, 다른 화면이면 그 화면이 마지막으로 본 순번(was)이 지금 것과 같을 때만 받아요.
   그래서 뒤늦게 온 옛 저장이나, 다른 기기에서 더 진행한 것을 모르는 저장이 덮어쓰지 못해요
 - 싸움은 화면에서 셈하므로 서버는 있을 수 있는 값인지만 봐요 (레벨, 기술 점수, 칸 수, 크기)
+- 함께 하기는 blackbell_live.py. 함께 간 나락의 깊이는 저장과 상관없이 blackbell_pals 표에 따로 적어요 (together)
 - 나락의 순위는 저장에 담긴 이번 주 기록(week)을 받아 적어요. 지난주에 끊긴 채 하고 늦게 올린 것도 그 주의 기록으로 넣어요"""
 import json
 from datetime import date, timedelta
@@ -94,11 +95,32 @@ def _ranking(conn, week):
     """, (week,))]
 
 
+def _pals(conn, week, user_id):
+    """[{names, depth, me}] 그 주에 함께 간 나락에서 가장 깊이 간 사람들부터. 탈퇴하거나 게임 기능이 없어진 사람이 낀 줄은 뺌"""
+    names = {r['id']: r['name'] for r in conn.execute(f"SELECT u.id, u.name FROM ledger_users u WHERE {has_feature_sql('u', 'games')}")}
+    rows = []
+    for r in conn.execute("SELECT who, depth FROM blackbell_pals WHERE week = ? ORDER BY depth DESC, reached_at, who", (week,)):
+        who = [int(i) for i in r['who'].split(',')]
+        if all(i in names for i in who):
+            rows.append({'names': [names[i] for i in who], 'depth': r['depth'], 'me': user_id in who})
+    return rows
+
+
+def together(ids, depth):
+    """함께 간 나락에서 새 깊이에 닿음. 같은 사람들끼리는 한 주에 가장 깊은 것 하나만"""
+    if len(set(ids)) < 2 or not _int(depth, 1, MAX_DEEP):
+        return
+    with _db() as conn, conn:
+        conn.execute("INSERT INTO blackbell_pals(week, who, depth, reached_at) VALUES(?, ?, ?, ?) "
+                     "ON CONFLICT(week, who) DO UPDATE SET depth = excluded.depth, reached_at = excluded.reached_at WHERE excluded.depth > depth",
+                     (week_start().date().isoformat(), ','.join(str(i) for i in sorted(set(ids))), depth, _now()))
+
+
 def _pit_week(conn, user_id):
     start = week_start().date()
     last = _ranking(conn, (start - timedelta(days=7)).isoformat())[:1]
     return {'week': start.isoformat(), 'rows': [{'name': r['name'], 'depth': r['depth'], 'level': r['level'], 'me': r['id'] == user_id} for r in _ranking(conn, start.isoformat())],
-            'last': {'name': last[0]['name'], 'depth': last[0]['depth']} if last else None}
+            'pals': _pals(conn, start.isoformat(), user_id), 'last': {'name': last[0]['name'], 'depth': last[0]['depth']} if last else None}
 
 
 def state(user_id):

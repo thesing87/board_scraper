@@ -16,6 +16,9 @@
     <link rel="modulepreload" href="/blackbell-rules.js">
     <link rel="modulepreload" href="/blackbell-map.js">
     <link rel="modulepreload" href="/blackbell-sim.js">
+    <link rel="modulepreload" href="/blackbell-crew.js">
+    <link rel="modulepreload" href="/blackbell-live.js">
+    <link rel="modulepreload" href="/blackbell-mates.js">
     <link rel="modulepreload" href="/blackbell-view.js">
     <link rel="modulepreload" href="/blackbell-stage.js">
     <link rel="modulepreload" href="/blackbell-actor.js">
@@ -53,11 +56,13 @@
             <div id="top">
                 <div id="goal"></div>
                 <div id="boss" hidden><b></b><i><u></u><s></s></i></div>
+                <div id="pty" aria-label="함께하는 사람"></div>
             </div>
             <button type="button" id="mapb" aria-label="지도 크게 보기"><canvas id="map" width="300" height="300"></canvas></button>
             <div id="tools">
                 <button type="button" id="hold" aria-label="잠깐 멈추기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg></button>
                 <button type="button" id="home" aria-label="마을로 가는 문 열기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8 7h-2.4v8h-4v-5h-3.2v5h-4v-8H4z"></path></svg></button>
+                <button type="button" id="b-say" aria-label="동료에게 말하기" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11h-8.5L7 20v-4H4z"></path></svg></button>
             </div>
             <div id="pad">
                 <button type="button" class="act" id="b-atk" aria-label="공격"><img src="/blackbell/k-attack.webp?v=1" alt=""><em>공격</em></button>
@@ -80,6 +85,8 @@
                 </div>
                 <div class="orb mp"><canvas width="152" height="152"></canvas><b id="mpn"></b></div>
             </div>
+            <div id="talk" role="group" aria-label="동료에게 말하기" hidden></div>
+            <div id="call" role="status" hidden></div>
             <div id="say" role="status"></div>
             <div id="toast" role="status"></div>
         </section>

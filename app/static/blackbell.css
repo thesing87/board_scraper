@@ -1,5 +1,5 @@
 /* 검은 종. 색과 모양은 게임 화면(.stage) 안에서만 씀. 늘 어두운 지하라 밝은 화면·어두운 화면이 같음. 위쪽 바는 다른 화면과 같은 tokens.css·nav.css */
-@font-face { font-family: "Black Bell"; src: url("/blackbell/serif.woff2?v=a201e39e") format("woff2"); font-display: swap; }      /* Noto Serif KR 굵게 (OFL), 게임에 나오는 글자만. 글을 고치면 mockups/games-blackbell/collect.py font를 다시 돌릴 것 */
+@font-face { font-family: "Black Bell"; src: url("/blackbell/serif.woff2?v=26bf3ce3") format("woff2"); font-display: swap; }      /* Noto Serif KR 굵게 (OFL), 게임에 나오는 글자만. 글을 고치면 mockups/games-blackbell/collect.py font를 다시 돌릴 것 */
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { overflow: hidden; background: #040406; font-family: var(--font); font-size: 16px; -webkit-text-size-adjust: 100%; }
@@ -86,6 +86,7 @@ html:not(.in-app):not(.playing) .stage { top: var(--bar, 0px); }     /* 위쪽 �
 #grab small span:first-child { overflow: hidden; text-overflow: ellipsis; }
 #grab kbd { flex: none; padding: 3px 8px; border-radius: 4px; background: var(--bb-gold); color: #17130f; font: 700 13px/1.3 var(--font); }
 .touch #grab kbd { display: none; }
+.stage:has(#talk:not([hidden])) #grab { display: none; }      /* 말을 고르는 동안만 (작은 화면에서 겹침) */
 #stick { position: fixed; z-index: 1; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 2px solid rgba(233, 214, 170, .28); background: rgba(20, 16, 12, .25); }
 #stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #cdb886aa, #5e4c2faa); border: 1px solid #e0cb9688; }
 #bar { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(6px + var(--sb)); width: min(100%, 520px); height: 84px; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 8px; }
@@ -105,12 +106,38 @@ html:not(.in-app):not(.playing) .stage { top: var(--bar, 0px); }     /* 위쪽 �
 #xp { position: relative; height: 15px; margin-top: 8px; border: 1px solid var(--bb-line); background: #0d0a08; border-radius: 2px; overflow: hidden; }
 #xp i { position: absolute; inset: 0; transform-origin: 0 0; background: linear-gradient(#e0b552, #8a601c); }
 #xp span { position: absolute; inset: 0; font: 600 10.5px/13px var(--font); text-align: center; white-space: nowrap; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+/* 함께 하기 (blackbell-mates.js): 사람 칸, 함께 가자는 물음, 말하기. 알림(#toast)은 --tb(왼쪽 위 칸 #top의 높이) 아래에 */
+#pty { display: grid; justify-items: start; gap: 4px; margin-top: 8px; }
+#pty:empty { display: none; }
+#pty > * { display: grid; grid-template-columns: 9px auto; gap: 0 7px; align-items: center; min-width: 116px; max-width: 176px; padding: 4px 9px 5px 8px; border: 1px solid #4d3d26; border-radius: 4px; background: rgba(14, 11, 8, .78); font: 600 12.5px/1.3 var(--font); color: #efe3c8; text-align: left; }
+#pty button { min-height: 44px; border-color: #a8864a; }
+#pty i { width: 9px; height: 9px; border-radius: 50%; }
+#pty small { margin-left: 5px; font-size: 11.5px; font-weight: 500; color: #b9a988; }
+#pty u { grid-column: 1 / 3; height: 5px; margin-top: 3px; border-radius: 3px; background: #2a1512; overflow: hidden; }
+#pty s { display: block; height: 100%; background: #c8402e; transform-origin: 0 0; }
+#pty em { grid-column: 2; font-style: normal; font-size: 12px; color: #f3d9a0; }
+#pty .dn { border-color: #c0573c; color: #ffb09a; }
+#pty .off, #pty .gone { opacity: .82; }
+#pty .gone u { opacity: .4; }
+#call { position: absolute; z-index: 32; left: 12px; right: 12px; bottom: calc(238px + var(--sb)); max-width: 400px; margin: 0 auto; padding: 11px 13px 13px; border: 1px solid #a8864a; border-radius: 5px; background: linear-gradient(#1d1712f5, #110d0af5); color: #efe3c8; font: 500 14px/1.45 var(--font); pointer-events: auto; }
+#call b { display: block; margin-bottom: 2px; font: 800 18px/1.35 var(--bb-serif); overflow-wrap: anywhere; }
+#call .go { display: flex; gap: 8px; margin-top: 10px; }
+#call .btn { flex: 1; }
+.stage:has(#panel:not([hidden])) #call { bottom: auto; top: calc(10px + var(--st)); }
+#talk { position: absolute; z-index: 5; right: 60px; top: calc(122px + var(--st)); width: min(248px, calc(100% - 72px)); padding: 8px; border: 1px solid var(--bb-line); border-radius: 5px; background: rgba(14, 11, 8, .94); pointer-events: auto; }
+.town #talk { top: calc(10px + var(--st)); }
+#talk .words { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#talk .words button { min-height: 44px; border: 1px solid #45382a; border-radius: 4px; background: #1a140e; color: #efe3c8; font: 600 14px var(--font); }
+#talk form { display: flex; gap: 6px; margin-top: 8px; }
+#talk form[hidden] { display: none; }
+#talk input { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid #45382a; border-radius: 4px; background: #0c0907; color: #f3e8d0; font: 500 16px var(--font); }
+#talk .btn { flex: none; min-width: 0; padding: 0 12px; font-size: 14px; }
 #say { position: absolute; left: 0; right: 0; top: 25%; text-align: center; opacity: 0; transition: opacity .5s; text-shadow: 0 2px 12px #000, 0 0 3px #000; }
 #say b { display: block; padding: 0 16px; font-size: 30px; line-height: 1.25; color: #f3d9a0; text-wrap: balance; }
 #say span { font: 500 15px/1.5 var(--font); letter-spacing: 0; color: #d8c8a8; }
 #say.on { opacity: 1; }
-#toast { position: absolute; left: 10px; top: calc(72px + var(--st)); display: flex; flex-direction: column; gap: 5px; align-items: flex-start; max-width: min(62vw, 300px); }
-#top:has(#boss:not([hidden])) ~ #toast { top: calc(100px + var(--st)); }      /* 대장의 생명력 막대를 가리지 않게 */
+#toast { position: absolute; left: 10px; top: calc(max(72px, var(--tb, 0px) + 18px) + var(--st)); display: flex; flex-direction: column; gap: 5px; align-items: flex-start; max-width: min(62vw, 300px); }
+#top:has(#boss:not([hidden])) ~ #toast { top: calc(max(100px, var(--tb, 0px) + 18px) + var(--st)); }      /* 대장의 생명력 막대를 가리지 않게 */
 #toast > * { display: flex; align-items: center; gap: 7px; padding: 4px 10px 4px 7px; background: rgba(14, 11, 8, .86); border: 1px solid var(--c, var(--bb-line)); border-radius: 4px; font-size: 13px; text-align: left; animation: bb-in .25s; }
 #toast button { min-height: 44px; }
 #toast img { width: 32px; height: 32px; object-fit: contain; flex: none; }
@@ -286,7 +313,7 @@ html:not(.in-app):not(.playing) .stage { top: var(--bar, 0px); }     /* 위쪽 �
     #load { width: min(44vw, 340px); }
     #top { right: auto; width: calc(29vw - 14px); }
     #boss { position: fixed; left: 50%; transform: translateX(-50%); top: calc(8px + var(--st)); width: min(40vw, 460px); margin: 0; text-align: center; }
-    #top:has(#boss:not([hidden])) ~ #toast { top: calc(72px + var(--st)); }
+    #top:has(#boss:not([hidden])) ~ #toast { top: calc(max(72px, var(--tb, 0px) + 18px) + var(--st)); }
     #say { top: 20%; }
     .card { width: min(100%, 540px); }
 }
@@ -295,6 +322,12 @@ html:not(.in-app):not(.playing) .stage { top: var(--bar, 0px); }     /* 위쪽 �
     #tools { top: calc(10px + var(--st)); right: 122px; grid-auto-flow: column; }
     #grab { bottom: calc(192px + var(--sb)); }
     .town #tools { right: 10px; }
+    #home { grid-area: 1 / 2; }
+    #b-say { grid-area: 2 / 2; }      /* 대장의 막대에 닿지 않게 아랫줄에 */
+    .town #b-say { grid-area: 1 / 2; }
+    #talk, .town #talk { left: 50%; right: auto; top: calc(58px + var(--st)); width: min(440px, 53vw); transform: translateX(-50%); }
+    #talk .words { grid-template-columns: repeat(4, 1fr); }
+    #call { bottom: calc(88px + var(--sb)); max-width: 350px; }
     #bar { width: min(46%, 430px); height: 74px; }
     .orb { width: 66px; height: 66px; }
     #btns button { width: 46px; height: 46px; }

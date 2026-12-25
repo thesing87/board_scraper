@@ -96,6 +96,7 @@ import games
 import kkachi
 import bagknight
 import blackbell
+import blackbell_live
 import hole
 import minicar
 import skyisle
@@ -136,7 +137,7 @@ from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
 MAX_BODY_BYTES = 10 * 1024
 # 주소마다 더 큰 본문을 받는 곳: FM키워드 줄이 찾은 새 글 제목(found)을 보내는 바로가기 요청, 보고 있던 글 화면을 보내는 보관
-MAX_BODY_BYTES_BY_PATH = {'/api/ai': 9 * 1024 * 1024, '/api/games/seogo': 64 * 1024, '/api/games/kkachi': 32 * 1024, '/api/games/bagknight': 32 * 1024, '/api/games/submarine': 16 * 1024, '/api/games/minicar': 64 * 1024, '/api/games/minicar/live': 1024, '/api/games/skyisle': 16 * 1024, '/api/games/blackbell': 32 * 1024, '/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
+MAX_BODY_BYTES_BY_PATH = {'/api/ai': 9 * 1024 * 1024, '/api/games/seogo': 64 * 1024, '/api/games/kkachi': 32 * 1024, '/api/games/bagknight': 32 * 1024, '/api/games/submarine': 16 * 1024, '/api/games/minicar': 64 * 1024, '/api/games/minicar/live': 1024, '/api/games/skyisle': 16 * 1024, '/api/games/blackbell': 32 * 1024, '/api/games/blackbell/live': 64 * 1024, '/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
 # Claude 연결 (/mcp·/oauth/)이 보내는 본문
 MAX_CLAUDE_BODY = 256 * 1024
 MAX_READ_IDS = 500
@@ -292,6 +293,9 @@ STATIC_FILES = {
     '/blackbell-map.js': ('blackbell-map.js', 'application/javascript; charset=utf-8'),
     '/blackbell-foes.js': ('blackbell-foes.js', 'application/javascript; charset=utf-8'),
     '/blackbell-sim.js': ('blackbell-sim.js', 'application/javascript; charset=utf-8'),
+    '/blackbell-crew.js': ('blackbell-crew.js', 'application/javascript; charset=utf-8'),
+    '/blackbell-live.js': ('blackbell-live.js', 'application/javascript; charset=utf-8'),
+    '/blackbell-mates.js': ('blackbell-mates.js', 'application/javascript; charset=utf-8'),
     '/blackbell-light.js': ('blackbell-light.js', 'application/javascript; charset=utf-8'),
     '/blackbell-actor.js': ('blackbell-actor.js', 'application/javascript; charset=utf-8'),
     '/blackbell-stage.js': ('blackbell-stage.js', 'application/javascript; charset=utf-8'),
@@ -976,6 +980,11 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                     self._send_data(200, {'success': True, 'rooms': minicar_live.HUB.waiting()})
                 elif user:
                     self._minicar_live(user, query)
+            elif pure_path == '/api/games/blackbell/live':
+                # 검은 종 함께 하기 (blackbell_live.py): 마을의 소식 (SSE). 가족만 (손님은 혼자 함)
+                user = self._feature_user(None, 'games', '검은 종')
+                if user:
+                    self._blackbell_live(user, query)
             elif pure_path.startswith('/api/games/') and pure_path[len('/api/games/'):] in self.GAME_API:
                 self._game_get(pure_path[len('/api/games/'):], query)
             elif pure_path == '/api/popular':
@@ -1226,6 +1235,15 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         self._event_stream(conn, hello, minicar_live.PING, minicar_live.HUB.drop, minicar_live.HUB.tick)
 
+    def _blackbell_live(self, user, query):
+        """검은 종 함께 하기 (SSE): cid=창 이름. 처음에 hello(내 열쇠와 마을), 그 뒤 folk·t·call·need·full·say·bye"""
+        try:
+            conn, hello = blackbell_live.HUB.join(user, query.get('cid', [''])[0])
+        except games.GameError as e:
+            self._send_json(400, False, f'❌ {e}')
+            return
+        self._event_stream(conn, hello, blackbell_live.PING, blackbell_live.HUB.drop, blackbell_live.HUB.tick)
+
     def _event_stream(self, conn, hello, ping, leave, tick=None):
         """conn(interior_live.Conn)에 쌓이는 소식을 끊길 때까지 보냄. 보낼 게 없으면 ping초마다 빈 줄을 보내고 tick을 부름"""
         try:
@@ -1303,6 +1321,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/games/hole': ('_handle_game', '꿀꺽 구멍 저장'),
         '/api/games/blackbell': ('_handle_game', '검은 종 저장'),
         '/api/games/minicar/live': ('_handle_minicar_live', '거실 그랑프리 함께 달리기'),
+        '/api/games/blackbell/live': ('_handle_blackbell_live', '검은 종 함께 하기'),
         '/api/ev-charger': ('_handle_ev_charger', '충전기 알림 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
         '/api/comics/session': ('_handle_comics_session', '만화 로그인 처리'),
@@ -1347,7 +1366,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     def do_POST(self):
         self._refill_cookie = None
         pure_path = self.path.split('?')[0]
-        if pure_path != '/api/games/minicar/live':      # 함께 달리는 동안 한 사람이 1초에 8번씩 보냄
+        if pure_path not in ('/api/games/minicar/live', '/api/games/blackbell/live'):      # 함께 하는 동안 한 사람이 1초에 열 번쯤 보냄
             log_msg(f"[API] POST {pure_path} ({client_ip(self.client_address[0], self.headers)})", "DEBUG")
         # 휴대폰(매크로드로이드 등)이 보내는 결제 알림: 본문이 JSON이 아닐 수 있어 따로 받음
         # YeYe홈 앱(APK) 올리기: 본문이 파일 그대로라 JSON으로 읽지 않음
@@ -3922,6 +3941,13 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             else:
                 minicar_live.HUB.act(self._body)
             self._send_data(200, {'success': True, **out})
+        except games.GameError as e:
+            self._send_json(400, False, f'❌ {e}')
+
+    def _handle_blackbell_live(self):
+        """검은 종 함께 하기 (blackbell_live.py): {k: SSE를 열 때 받은 열쇠, n · go · join · out · stage · need · full · card · say · away · bye}. 자주 오므로 로그인은 다시 보지 않음"""
+        try:
+            self._send_data(200, {'success': True, **(blackbell_live.HUB.act(self._body) or {})})
         except games.GameError as e:
             self._send_json(400, False, f'❌ {e}')
 

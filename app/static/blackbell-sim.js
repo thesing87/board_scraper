@@ -3,6 +3,7 @@
 import { CELL, SKILLS, SK, ACTIVE, POW, FLOORS, BAG, MAX_LV, pitFloor, isDeep, twistsOf, blessed, nextLand, makeItem, statsOf, xpNeed, rng, priceOf, breakOf, clamp, pick, pack, unpack } from './blackbell-rules.js';
 import { makeFloor, makeTown, closed } from './blackbell-map.js';
 import { FOES, brain, growth, turn, PIT, pitTier } from './blackbell-foes.js';
+import { crew } from './blackbell-crew.js';
 export { FOES, MODS, TUNE, PIT, turn } from './blackbell-foes.js';
 const { PI, hypot, atan2, sin, cos, abs, max, min, round, random } = Math, TAU = PI * 2;
 const b64 = a => btoa(String.fromCharCode(...a)), un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -10,10 +11,12 @@ const b64 = a => btoa(String.fromCharCode(...a)), un64 = s => Uint8Array.from(at
 const dear = l => l.key ? 9 : l.it ? l.it.rar + 1 : 0;      // 하던 층을 둘 때 먼저 챙길 것
 
 export class Sim {
-    /* o: { depth, seed } 새 층, { run } 하던 층 이어서, { town } 마을, { pit } 나락의 층 (blackbell-rules.js의 판의 모양) */
+    /* o: { depth, seed } 새 층, { run } 하던 층 이어서, { town } 마을, { pit } 나락의 층 (blackbell-rules.js의 판의 모양). own: 동료가 연 층이라 내 몫의 운을 따로 굴림 */
     constructor(h, o = {}) {
         const run = o.run, pit = o.pit || run && run.a || null, depth = o.town || pit ? 0 : run ? run.d : o.depth || 1, seed = run ? run.s : o.seed ?? (random() * 1e9 | 0);
-        Object.assign(this, { h, depth, seed, town: !!o.town, ab: pit && { ...pit, b: { ...pit.b } }, twist: pit ? twistsOf(seed, pit.n, pit.r) : [], F: o.town ? makeTown(h.far > FLOORS.length) : pit ? makeFloor(seed, 0, pitFloor(pit)) : makeFloor(seed, depth), r: rng(run ? random() * 1e9 | 0 : seed ^ 0x51ed), ev: [], t: 0, kills: 0, found: [], over: null, key: false, open: false, goal: 0, exitAt: null, seals: 0, rage: 0, risen: !!(pit && pit.z), knell: 6, side: 0, heat: [0, 0, 0, 0, 0], clapAt: -9, blows: 0 });
+        Object.assign(this, { h, depth, seed, town: !!o.town, ab: pit && { ...pit, b: { ...pit.b } }, twist: pit ? twistsOf(seed, pit.n, pit.r) : [], F: o.town ? makeTown(h.far > FLOORS.length) : pit ? makeFloor(seed, 0, pitFloor(pit)) : makeFloor(seed, depth), r: rng(run || o.own ? random() * 1e9 | 0 : seed ^ 0x51ed), ev: [], t: 0, kills: 0, found: [], over: null, key: false, open: false, goal: 0, exitAt: null, seals: 0, rage: 0, risen: !!(pit && pit.z), knell: 6, side: 0, heat: [0, 0, 0, 0, 0], clapAt: -9, blows: 0,
+            // 함께 하기 (blackbell-crew.js). 혼자면 crew가 false이고 나머지는 쓰지 않음
+            crew: false, guest: false, me: 0, g: 0, mates: new Map(), out: [], up: [], owed: [], loud: false, many: 1, clock: 0, vel: [0, 0], px: 0, pz: 0, room: BAG });
         this.K = pit ? pitFloor(pit) : FLOORS[depth - 1] || null;
         this.tier = pit ? pitTier(pit.n) : depth;
         const g = growth(this.tier);
@@ -42,8 +45,11 @@ export class Sim {
     /* 나락의 다음 층. 생명력과 물약은 그대로 가지고 내려감. 대장을 쓰러뜨렸으면 축복을 하나 더 고름 */
     down() {
         const a = this.ab, p = this.p, s = this.s, big = isDeep(a.n), hp = p.hp + (s.hp - p.hp) * (1 - .5 ** this.bl('breath'));
-        return { n: a.n + 1, r: a.q, q: nextLand(random, a.q), f: a.f, b: a.b, o: a.o + (big ? 1 : 0), k: a.k + this.kills, t: a.t + round(this.t), hp: max(1, round(hp)), mp: round(p.mp), pot: big ? max(p.pot, this.most) : p.pot, z: big ? 0 : +this.risen };
+        return { n: a.n + 1, r: a.q, q: nextLand(random, a.q), f: a.f, ...(a.co ? { co: 1 } : {}), b: a.b, o: a.o + (big ? 1 : 0), k: a.k + this.kills, t: a.t + round(this.t), hp: max(1, round(hp)), mp: round(p.mp), pot: big ? max(p.pot, this.most) : p.pot, z: big ? 0 : +this.risen };
     }
+
+    /* 함께 내려갈 나락의 다음 층: 깊이, 지역, 그다음 지역, 씨앗 */
+    onward() { const a = this.ab; return { n: a.n + 1, r: a.q, q: nextLand(random, a.q), s: random() * 1e9 | 0 }; }
 
     /* ───────── 용암 ─────────
        줄기마다 뜨거운 정도(0~1). 작은 종의 층은 종을 울릴 때마다 하나씩 식고, 다른 층은 두 줄기가 번갈아 뜨거워짐. 대장의 방은 대장이 종을 내리칠 때마다 바뀜 */
@@ -83,7 +89,8 @@ export class Sim {
     /* 지금 걷는 빠르기에 곱하는 값 */
     get pace() { const p = this.p; return (this.town ? 1 : this.wet(p.x, p.z) ? .7 : this.molten(p.x, p.z) && !this.s.u.has('step') ? .85 : 1) * (p.numb > 0 ? .65 : 1) * (p.fleet > 0 ? 1.2 : 1) * (p.chill > 60 ? .9 : 1); }
     stat() { const old = this.s; this.s = statsOf(this.h); if (this.ab) blessed(this.s, this.ab.b); if (old && this.p) { this.p.hp = min(this.s.hp, this.p.hp + max(0, this.s.hp - old.hp)); this.p.mp = min(this.s.mp, this.p.mp); } }
-    say(e, o) { this.ev.push({ e, ...o }); }
+    say(e, o) { this.ev.push({ e, ...o }); if (this.crew) this.heard(e, o); }
+    known(k) { return Object.hasOwn(FOES, k); }
     rk(k) { return this.h.rank[SK[k]]; }
 
     /* ───────── 하던 층 두기와 잇기 ───────── */
@@ -133,12 +140,11 @@ export class Sim {
         return hit;
     }
     route() {
-        const F = this.F, c = (this.p.z / CELL | 0) * F.W + (this.p.x / CELL | 0);
+        const F = this.F, cell = o => (o.z / CELL | 0) * F.W + (o.x / CELL | 0), q = this.crew ? [...new Set(this.alive().map(cell))] : [cell(this.p)], c = this.crew ? q.join() : q[0];
         if (c === this.flowAt) return;
         this.flowAt = c;
         this.flow.fill(-1);
-        const q = [c];
-        this.flow[c] = 0;
+        for (const k of q) this.flow[k] = 0;
         for (let i = 0; i < q.length; i++) { const k = q[i], d = this.flow[k]; if (d > 22) break; const x = k % F.W, y = k / F.W | 0; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = (y + b) * F.W + x + a; if (this.flow[n] < 0 && !this.solid(x + a, y + b)) { this.flow[n] = d + 1; q.push(n); } } }
     }
     downhill(f) {
@@ -182,6 +188,7 @@ export class Sim {
         const path = [];
         for (let c = best[1]; ; c = from[c]) { path.unshift([X(c), Z(c)]); if (from[c] === c) break; }
         if (best[1] === T && this.pass(x, z, hot)) path[path.length - 1] = [x, z];
+        if (best[1] === T && path.length === 1) return path;      // 바로 곁인데 모서리에 살짝 가림: 벽을 스치며 감
         const see = (a, b) => { const n = Math.ceil(hypot(b[0] - a[0], b[1] - a[1]) / .12); for (let i = 1; i < n; i++) if (!ok((Math.floor((a[1] + (b[1] - a[1]) * i / n) / G) - z0) * N + Math.floor((a[0] + (b[0] - a[0]) * i / n) / G) - x0)) return false; return true; }, way = [];
         for (let i = 0; i < path.length - 1;) { let j = path.length - 1; while (j > i + 1 && !see(path[i], path[j])) j--; way.push(path[i = j]); }
         return way;      // 이미 갈 수 있는 가장 가까운 곳이면 빈 길
@@ -245,7 +252,7 @@ export class Sim {
         const n = round(s.hp * .45);
         p.hp = min(s.hp, p.hp + n);
         if (s.u.has('dome')) p.safe = 3;
-        if (s.u.has('moon')) { this.say('frost', { x: p.x, z: p.z, r: 5 }); for (const f of this.foes) if (f.hp > 0 && f.st !== 'sleep' && hypot(f.x - p.x, f.z - p.z) < 5 + f.r) { f.slow = 3.5; if (!f.big) { f.stun = max(f.stun, 2); f.ice = 2; if (f.st === 'wind') { f.st = 'chase'; this.drop(f); } } } }
+        if (s.u.has('moon')) { this.say('frost', { x: p.x, z: p.z, r: 5 }); for (const f of this.foes) if (f.hp > 0 && f.st !== 'sleep' && hypot(f.x - p.x, f.z - p.z) < 5 + f.r) this.afflict(f, { slow: 3.5, ...(f.big ? {} : { stun: 2, ice: 2 }) }); }
         this.say('potion', { n });
         return true;
     }
@@ -264,26 +271,59 @@ export class Sim {
         const hard = f.k === 'crab' && !o.soft && f.stun <= 0 && f.st !== 'sleep' && abs(turn(f.a, atan2(p.x - f.x, p.z - f.z))) < 1;
         if (hard) mul *= .4;
         const n = max(1, round((s.min + random() * (s.max - s.min)) * mul * (crit ? s.cd : 1)));
-        f.hp -= n;
-        f.flash = 1;
-        if (f.st === 'sleep') this.wake(f);
-        const a = o.a ?? atan2(f.x - p.x, f.z - p.z), k = (o.knock ?? 1.6) * (f.big ? .06 : f.elite ? .35 : 1);
-        f.kx += sin(a) * k * 3; f.kz += cos(a) * k * 3;
-        if (o.stun && !f.big) { f.stun = max(f.stun, o.stun * (f.elite ? .5 : 1)); if (f.st === 'wind') { f.st = 'chase'; this.drop(f); } }
-        if (o.burn) this.light(f);
-        if (o.slow) f.slow = max(f.slow, o.slow);
+        const a = o.a ?? atan2(f.x - p.x, f.z - p.z);
+        this.deal(f, { n, a, k: o.knock ?? 1.6, stun: o.stun || 0, burn: o.burn ? this.heatOf() : 0, slow: o.slow || 0, soft: o.soft });
         this.say(o.soft ? 'burn' : 'hit', { x: f.x, z: f.z, y: FOES[f.k].h * f.size, n, crit, k: f.k, a, hard });
         if (crit && s.u.has('butcher') && !o.echo) for (const g of this.foes) if (g !== f && g.hp > 0 && hypot(g.x - f.x, g.z - f.z) < 2.6) this.hitFoe(g, mul * .5, { echo: 1, knock: .6 });
-        if (crit && s.u.has('clap') && !o.soft && this.t - this.clapAt > .9) { this.clapAt = this.t; this.say('bell', { x: f.x, z: f.z, r: 3.4 }); for (const g of this.foes) if (g.hp > 0 && !g.big && g.st !== 'sleep' && hypot(g.x - f.x, g.z - f.z) < 3.4 + g.r) { g.stun = max(g.stun, g.elite ? .5 : 1); if (g.st === 'wind') { g.st = 'chase'; this.drop(g); } } }
-        if (f.mods.includes('volt') && !o.soft && (f.voltAt || -9) < this.t - 1.3 && f.hp > 0) { f.voltAt = this.t; const at = random() * TAU; for (let i = 0; i < 6; i++) this.shots.push({ k: 'bolt', x: f.x, z: f.z, a: at + i / 6 * TAU, sp: 5, r: .28, t: 0, life: 1.5, dmg: f.dmg * .5 }); this.say('bolt', { x: f.x, z: f.z }); }
+        if (crit && s.u.has('clap') && !o.soft && this.t - this.clapAt > .9) { this.clapAt = this.t; this.say('bell', { x: f.x, z: f.z, r: 3.4 }); for (const g of this.foes) if (g.hp > 0 && !g.big && g.st !== 'sleep' && hypot(g.x - f.x, g.z - f.z) < 3.4 + g.r) this.afflict(g, { stun: g.elite ? .5 : 1 }); }
+        this.settle(f, { a, soft: o.soft });
+    }
+    /* 괴물이 맞음. 동료를 돕는 손이면 주인에게 알리고, 여기서는 미리 보이기만 함 */
+    deal(f, { n, a, k, stun, burn, slow, soft }) {
+        if (this.guest) {
+            this.up.push(['hit', f.id, n, round(a * 100) / 100, k, stun, round(burn * 10) / 10, slow, soft ? 1 : 0]);
+            this.owe(f, n); f.flash = 1; f.myT = this.t + .4;
+            if (stun && !f.big) f.stun = max(f.stun, .3);
+            if (burn) { f.burn = max(f.burn, .4); f.burnBy = burn; }
+            if (slow) f.slow = max(f.slow, .4);
+            return;
+        }
+        f.hp -= n;
+        f.flash = 1;
+        if (f.st === 'sleep') this.aloud(() => this.wake(f));
+        const v = k * (f.big ? .06 : f.elite ? .35 : 1);
+        f.kx += sin(a) * v * 3; f.kz += cos(a) * v * 3;
+        if (stun && !f.big) { f.stun = max(f.stun, stun * (f.elite ? .5 : 1)); if (f.st === 'wind') { f.st = 'chase'; this.drop(f); } }
+        if (burn) this.light(f, burn);
+        if (slow) f.slow = max(f.slow, slow);
+    }
+    /* 맞은 뒤의 일: 되쏘는 괴물의 번개, 쓰러짐 */
+    settle(f, { a, soft }) {
+        if (this.guest) return;
+        if (f.mods.includes('volt') && !soft && (f.voltAt || -9) < this.t - 1.3 && f.hp > 0) { f.voltAt = this.t; const at = random() * TAU; this.aloud(() => { for (let i = 0; i < 6; i++) this.cast('fling', { k: 'bolt', x: f.x, z: f.z, a: at + i / 6 * TAU, sp: 5, r: .28, life: 1.5, dmg: f.dmg * .5 }); this.say('bolt', { x: f.x, z: f.z }); }); }
         if (f.hp <= 0) this.kill(f, a);
     }
-    /* 불을 붙임 */
-    light(f) { f.burn = this.wet(f.x, f.z) ? 1 : 3; f.burnBy = (this.s.min + this.s.max) / 2 * .32 * (1 + .2 * this.rk('spread')) * this.s.bd; }
+    /* 내가 붙인 불의 세기, 불을 붙임, 느리게·멎게·약하게 함 */
+    heatOf() { return (this.s.min + this.s.max) / 2 * .32 * (1 + .2 * this.rk('spread')) * this.s.bd; }
+    light(f, by = this.heatOf()) { if (this.guest) { this.afflict(f, { by }); return; } f.burn = this.wet(f.x, f.z) ? 1 : 3; f.burnBy = by; }
+    afflict(f, o) {
+        if (this.guest) { this.up.push(['afflict', f.id, o]); f.myT = this.t + .4; if (o.stun) f.stun = max(f.stun, .3); if (o.ice) f.ice = .4; if (o.slow) f.slow = max(f.slow, .4); if (o.weak) { f.weak = .4; f.weakBy = o.weakBy; } if (o.by) { f.burn = .4; f.burnBy = o.by; } return; }
+        if (o.slow) f.slow = max(f.slow, o.slow);
+        if (o.stun && !f.big) { f.stun = max(f.stun, o.stun); if (f.st === 'wind') { f.st = 'chase'; this.drop(f); } }
+        if (o.ice && !f.big) f.ice = o.ice;
+        if (o.weak) { f.weak = o.weak; f.weakBy = o.weakBy; }
+        if (o.by) { this.light(f, o.by); if (o.burn) f.burn = o.burn; }
+    }
     /* 되돌려 주는 피해: 치명타와 밀침이 없음 */
-    bite(f, n) { if (f.hp <= 0) return; f.hp -= n = max(1, round(n)); f.flash = .6; this.say('burn', { x: f.x, z: f.z, y: FOES[f.k].h * f.size, n, k: f.k }); if (f.hp <= 0) this.kill(f, f.a + PI); }
+    bite(f, n) { if (f.hp <= 0) return; n = max(1, round(n)); this.say('burn', { x: f.x, z: f.z, y: FOES[f.k].h * f.size, n, k: f.k }); if (this.guest) { this.deal(f, { n, a: f.a + PI, k: 0, stun: 0, burn: 0, slow: 0, soft: 1 }); return; } f.hp -= n; f.flash = .6; if (f.hp <= 0) this.kill(f, f.a + PI); }
     drop(f) { this.marks = this.marks.filter(m => m.f !== f && m.by !== f); }
     kill(f, a) {
+        if (this.guest) return;                                      // 쓰러졌는지는 주인이 정함
+        if (this.crew) this.out.push(['die', f.id, round(a * 100) / 100]);
+        this.hush(() => this.fell(f, a));
+    }
+    /* 괴물이 쓰러진 뒤의 일. 함께 할 때는 기기마다 저마다: 경험치와 떨어지는 것은 자기 몫 */
+    fell(f, a) {
         const s = this.s, p = this.p, r = this.r, h = this.h;
         f.hp = 0; f.st = 'dead'; f.t = 0; f.da = a;
         this.drop(f);
@@ -294,11 +334,11 @@ export class Sim {
         if (this.rk('giant') && p.giant <= 0 && ++this.rage >= 25) { this.rage = 0; p.giant = 8; this.say('giant', { x: p.x, z: p.z }); }
         // 번지는 불
         const sp = this.rk('spread');
-        if (sp && f.burn > -.3 && f.burnBy) for (const g of this.foes) if (g !== f && g.hp > 0 && hypot(g.x - f.x, g.z - f.z) < 2.4 + .6 * sp + g.r) { if (g.burn <= 0) this.say('catch', { x: g.x, z: g.z, fx: f.x, fz: f.z }); this.light(g); if (g.st === 'sleep') this.wake(g); }
+        if (sp && f.burn > -.3 && f.burnBy) for (const g of this.foes) if (g !== f && g.hp > 0 && hypot(g.x - f.x, g.z - f.z) < 2.4 + .6 * sp + g.r) { if (g.burn <= 0) this.say('catch', { x: g.x, z: g.z, fx: f.x, fz: f.z }); this.light(g); if (g.st === 'sleep' && !this.guest) this.aloud(() => this.wake(g)); }
         // 부푼 구울은 잠깐 뒤에 터짐
-        if (f.k === 'bloat') { this.marks.push({ k: 'ring', x: f.x, z: f.z, a: 0, r: 2.8, t: 0, dur: .95, gas: 1 }); this.later.push([.95, () => { this.say('gas', { x: f.x, z: f.z, r: 2.8 }); if (hypot(p.x - f.x, p.z - f.z) < 2.8 + p.r) this.hurt(f.dmg * 1.5, atan2(p.x - f.x, p.z - f.z), { push: 1 }); for (const g of this.foes) if (g.hp > 0 && hypot(g.x - f.x, g.z - f.z) < 2.8 + g.r) this.bite(g, f.max * .45); }]); }
+        if (f.k === 'bloat') { this.marks.push({ k: 'ring', x: f.x, z: f.z, a: 0, r: 2.8, t: 0, dur: .95, gas: 1 }); this.later.push([.95, () => { this.say('gas', { x: f.x, z: f.z, r: 2.8 }); if (hypot(p.x - f.x, p.z - f.z) < 2.8 + p.r) this.hurt(f.dmg * 1.5, atan2(p.x - f.x, p.z - f.z), { push: 1 }); if (!this.guest) for (const g of this.foes) if (g.hp > 0 && hypot(g.x - f.x, g.z - f.z) < 2.8 + g.r) this.bite(g, f.max * .45); }]); }
         // 잿불 악마도 쓰러지면 잠깐 뒤에 불길로 터짐
-        if (f.k === 'imp') { this.marks.push({ k: 'ring', x: f.x, z: f.z, a: 0, r: 2, t: 0, dur: .8 }); this.later.push([.8, () => { this.say('boom', { x: f.x, z: f.z, r: 2 }); if (hypot(p.x - f.x, p.z - f.z) < 2 + p.r * .7) this.hurt(f.dmg * .9, atan2(p.x - f.x, p.z - f.z), { push: .8 }); for (const g of this.foes) if (g.hp > 0 && g.k !== 'golem' && hypot(g.x - f.x, g.z - f.z) < 2 + g.r) this.bite(g, min(f.max, g.max) * .3); }]); }
+        if (f.k === 'imp') { this.marks.push({ k: 'ring', x: f.x, z: f.z, a: 0, r: 2, t: 0, dur: .8 }); this.later.push([.8, () => { this.say('boom', { x: f.x, z: f.z, r: 2 }); if (hypot(p.x - f.x, p.z - f.z) < 2 + p.r * .7) this.hurt(f.dmg * .9, atan2(p.x - f.x, p.z - f.z), { push: .8 }); if (!this.guest) for (const g of this.foes) if (g.hp > 0 && g.k !== 'golem' && hypot(g.x - f.x, g.z - f.z) < 2 + g.r) this.bite(g, min(f.max, g.max) * .3); }]); }
         // 나락: 웬만큼 쓰러뜨리면 다음 층으로 가는 문이 열림
         if (this.K.way === 'hunt' && !this.open && f.room !== 9 && f.st === 'dead' && ++this.seals >= this.K.need) { this.goal = max(this.goal, 2); this.open = true; this.flowAt = -1; this.later.push([.5, () => this.say('gate')]); }
         this.xp(f.xp);
@@ -311,11 +351,11 @@ export class Sim {
             for (const g of this.foes) if (g !== f && g.hp > 0 && g.room === 9) { g.hp = 0; g.st = 'dead'; g.t = 0; g.da = random() * TAU; this.kills++; this.say('die', { x: g.x, z: g.z, k: g.k, id: g.id }); }
             this.goal = 3;
             if (boss) h.wins++;
-            if (!ab) h.far = max(h.far, this.depth + 1);
+            if (!ab) h.far = max(h.far, min(h.far, this.depth) + 1);      // 아직 안 열린 층을 동료와 깨면 한 층만 더 열림
             this.later.push([1.4, () => { this.way(); this.say('way', { boss }); }]);
             return;
         }
-        if (f.elite) { it({ rar: r() < (f.elite === 'champ' ? .16 : .24) ? 3 : 2 }); it({ rar: 1 }); for (let i = 0; i < 3; i++) gold(14); if (f.elite === 'key') this.toss(f.x, f.z, { key: 1 }); return; }
+        if (f.elite) { it({ rar: r() < (f.elite === 'champ' ? .16 : .24) ? 3 : 2 }); it({ rar: 1 }); for (let i = 0; i < 3; i++) gold(14); if (f.elite === 'key' && !this.key) this.toss(f.x, f.z, { key: 1 }); return; }
         if (r() < .38) gold(9);
         // 처음 몇은 넉넉히: 셋째와 여섯째 괴물은 꼭 무언가를 떨어뜨림
         if (h.kills === 3) it({ rar: 1, slot: 'weapon' }); else if (h.kills === 6) it({ rar: 1, slot: 'shield' }); else if (r() < .13) it();
@@ -357,6 +397,7 @@ export class Sim {
     hurt(n, a, o = {}) {
         const p = this.p, s = this.s, f = o.from;
         if (p.safe > 0 || p.st === 'dead' || this.over) return false;
+        if (this.loud) return this.hush(() => this.hurt(n, a, o));
         n *= (.88 + random() * .24) * (o.raw ? 1 : 1 - s.cut);
         if (s.u.has('shell') && hypot(this.in.x, this.in.z) < .12) n *= .7;
         if (s.u.has('black') && p.hp < s.hp / 3) n *= .5;
@@ -384,6 +425,7 @@ export class Sim {
             if (this.rk('phoenix') && !this.risen) { this.risen = true; p.hp = round(s.hp / 2); p.safe = 2; this.say('phoenix', { x: p.x, z: p.z }); this.later.push([0, () => this.around(p.x, p.z, 4.6, 3, { burn: 1, knock: 3 })]); return true; }
             p.hp = 0;
             this.set('dead', 1);
+            if (this.crew) { this.say('downed'); return true; }       // 동료가 있으면 일으켜 주기를 기다림
             this.over = 'lose';
             this.say('lose');
         }
@@ -402,12 +444,14 @@ export class Sim {
     /* 얼음 가시가 한 줄로 솟음. o.mul이면 내 것, o.dmg면 괴물의 것 */
     row(x, z, a, len, o) {
         const hit = new Set(), p = this.p;
+        if (o.mul && this.crew) this.out.push(['palrow', round(x * 100) / 100, round(z * 100) / 100, round(a * 100) / 100, len]);
         for (let i = 1; i * .95 < len; i++) {
             const X = x + sin(a) * i * .95, Z = z + cos(a) * i * .95;
             if (this.block(X, Z)) break;
             this.later.push([i * .05, () => {
                 this.spikes.push({ x: X + random() * .3 - .15, z: Z + random() * .3 - .15, t: 0, dur: 1.15, s: .75 + random() * .45, a: random() * TAU });
                 if (i % 3 === 1) this.say('ice', { x: X, z: Z });
+                if (o.pal) return;
                 if (!o.mul) { if (!hit.has(p) && hypot(p.x - X, p.z - Z) < .8 + p.r && this.hurt(o.dmg, a, { push: .8, chill: 22 })) hit.add(p); return; }
                 for (const f of this.foes) if (f.hp > 0 && !hit.has(f) && hypot(f.x - X, f.z - Z) < .9 + f.r) { hit.add(f); this.hitFoe(f, o.mul, { a, knock: .7, slow: 1.8 }); }
                 this.smash(X, Z, .6);
@@ -417,13 +461,30 @@ export class Sim {
     around(x, z, r, mul, o) { let n = 0; for (const f of this.foes) if (f.hp > 0 && hypot(f.x - x, f.z - z) < r + f.r) { this.hitFoe(f, mul, { a: atan2(f.x - x, f.z - z), ...o }); n++; } this.smash(x, z, r); return n; }
     smash(x, z, r) {
         for (const q of this.F.props) if (q.hp && !q.gone && hypot(q.x - x, q.z - z) < r + q.r) {
-            if (q.k === 'sbell') { q.hp = 0; q.used = true; this.seals++; this.say('chime', { p: q, x: q.x, z: q.z, n: this.seals }); this.one(q, .8); continue; }
-            if (q.k === 'seal' || q.k === 'chain') { if ((q.hitAt || -9) > this.t - .3) continue; q.hitAt = this.t; if (--q.hp > 0) { this.say('chip', { p: q, x: q.x, z: q.z }); continue; } q.gone = true; this.sealed(q); continue; }
-            if (q.k !== 'urn') continue;
-            q.gone = true;
-            this.say('urn', { p: q });
-            if (this.r() < .4) this.toss(q.x, q.z, { gold: round(5 + this.r() * 8) }); else if (this.r() < .08) this.toss(q.x, q.z, { pot: 1 });
+            if (q.k !== 'urn') { this.knock(q); continue; }
+            if (this.crew) this.out.push(['urn', this.F.props.indexOf(q)]);
+            this.urn(q);
         }
+    }
+    urn(q) {
+        q.gone = true;
+        this.say('urn', { p: q });
+        if (this.r() < .4) this.toss(q.x, q.z, { gold: round(5 + this.r() * 8) }); else if (this.r() < .08) this.toss(q.x, q.z, { pot: 1 });
+    }
+    /* 봉인석·사슬·작은 종을 침. 함께 할 때는 주인이 셈 */
+    knock(q) {
+        if (q.used || q.gone || !q.hp || q.k !== 'sbell' && (q.hitAt || -9) > this.t - .3) return;
+        q.hitAt = this.t;
+        if (this.guest) { this.up.push(['prop', this.F.props.indexOf(q)]); return; }
+        q.hp = q.k === 'sbell' ? 0 : q.hp - 1;
+        if (this.crew) this.out.push(['prop', this.F.props.indexOf(q), q.hp]);
+        this.prop(q);
+    }
+    prop(q) {
+        if (q.k === 'sbell') { q.used = true; this.seals++; this.say('chime', { p: q, x: q.x, z: q.z, n: this.seals }); this.one(q, .8); return; }
+        if (q.hp > 0) { this.say('chip', { p: q, x: q.x, z: q.z }); return; }
+        q.gone = true;
+        this.sealed(q);
     }
     /* 봉인석이 깨짐: 해골이 일어나고, 셋째면 문이 열림 */
     sealed(q) {
@@ -433,7 +494,7 @@ export class Sim {
     }
     /* 문을 여는 일을 하나 함: 남았으면 괴물이 몰려오고, 마지막이면 문이 열림 */
     one(q, wait) {
-        if (this.seals < this.K.need) { this.later.push([wait, () => this.call({ x: q.x, z: q.z, room: 0 }, 3)]); return; }
+        if (this.seals < this.K.need) { if (!this.guest) this.after(wait, () => this.call({ x: q.x, z: q.z, room: 0 }, 3)); return; }
         this.goal = max(this.goal, 2); this.open = true; this.flowAt = -1;
         if (this.K.way === 'chain') { const [x, y] = this.F.gate[0]; this.later.push([.5, () => this.say('fall', { x: (x + .5) * CELL, z: (y + .5) * CELL })]); }      // 큰 종이 떨어지며 문을 부숨
         this.later.push([.9, () => this.say('gate')]);
@@ -441,18 +502,22 @@ export class Sim {
     /* 수문 바퀴와 꺼진 화로: 곁에 서 있으면 차오르고, 다 되면 돌아가거나 불이 붙음 */
     hold(dt) {
         const p = this.p, way = this.K.way;
-        if (this.open || way !== 'valve' && way !== 'bowl') return;
+        if (this.open || this.guest || way !== 'valve' && way !== 'bowl') return;
         for (const q of this.F.props) if (q.k === way && !q.used) {
-            const near = hypot(q.x - p.x, q.z - p.z) < q.r + 1.6 && p.st !== 'dead' && p.st !== 'ice';
+            const near = this.crew ? this.alive().some(m => m.st !== 'ice' && hypot(q.x - m.x, q.z - m.z) < q.r + 1.6) : hypot(q.x - p.x, q.z - p.z) < q.r + 1.6 && p.st !== 'dead' && p.st !== 'ice';
             if (near && !q.on) this.say('hold', { p: q, x: q.x, z: q.z });
             q.on = near;
             q.turn = clamp((q.turn || 0) + dt * (near ? .55 : -.4), 0, 1);
             if (q.turn < 1) continue;
-            q.used = true; q.on = false;
-            this.seals++;
-            this.say(way, { p: q, x: q.x, z: q.z, n: this.seals });
-            this.one(q, .6);
+            if (this.crew) this.out.push(['turned', this.F.props.indexOf(q)]);
+            this.turned(q);
         }
+    }
+    turned(q) {
+        q.used = true; q.on = false;
+        this.seals++;
+        this.say(q.k, { p: q, x: q.x, z: q.z, n: this.seals });
+        this.one(q, .6);
     }
     /* 찬 기운: 성채에서는 가만히 있어도 조금씩 쌓이고(얼어붙을 만큼은 아님), 불 곁에서는 녹음 */
     cold(dt) {
@@ -460,7 +525,7 @@ export class Sim {
         p.bitten += dt;
         if (this.s.u.has('hearth')) {
             p.chill = 0;
-            if ((p.aura = (p.aura || 0) - dt) <= 0) { p.aura = .5; for (const f of this.foes) if (f.hp > 0 && f.st !== 'sleep' && f.burn < .6 && hypot(f.x - p.x, f.z - p.z) < 2.6 + f.r) { this.light(f); f.burn = 1; f.burnBy *= .45; } }
+            if ((p.aura = (p.aura || 0) - dt) <= 0) { p.aura = .5; for (const f of this.foes) if (f.hp > 0 && f.st !== 'sleep' && f.burn < .6 && hypot(f.x - p.x, f.z - p.z) < 2.6 + f.r) this.afflict(f, { by: this.heatOf() * .45, burn: 1 }); }
             return;
         }
         const icy = this.icy, most = this.twist.includes('snow') ? 78 : 50;
@@ -474,26 +539,27 @@ export class Sim {
     step(dt) {
         this.t += dt;
         const p = this.p, s = this.s;
+        if (this.mates.size) this.crewStep(dt); else if (p.st === 'dead' && !this.over) this.lose();
         if (this.town) { p.t += dt; p.hp = this.s.hp; p.mp = this.s.mp; this.act(dt); this.meet(); return; }
-        this.route();
+        if (!this.guest) this.route();
         for (const l of this.later.splice(0)) { if ((l[0] -= dt) <= 0) l[1](); else this.later.push(l); }
         for (let i = 0; i < 3; i++) p.cd[i] = max(0, p.cd[i] - dt);
         if (p.rolls < this.rollMost && (p.roll -= dt) <= 0) { p.rolls++; p.roll = p.rolls < this.rollMost ? 1.15 : 0; }
         for (const k of ['safe', 'potCd', 'giant', 'rich', 'dark', 'numb', 'fleet']) p[k] = max(0, p[k] - dt);
         p.hurt = max(0, p.hurt - dt * 4);
         if ((p.clawT -= dt) <= 0) p.claw = 0;
-        if (p.st !== 'dead') { p.hp = min(s.hp, p.hp + s.hpr * dt); p.mp = min(s.mp, p.mp + s.mpr * dt); this.act(dt); this.cold(dt); this.hold(dt); this.sear(dt); }
+        if (p.st !== 'dead') { p.hp = min(s.hp, p.hp + s.hpr * dt); p.mp = min(s.mp, p.mp + s.mpr * dt); this.act(dt); this.cold(dt); this.hold(dt); this.sear(dt); } else if (this.crew) this.hold(dt);
         this.lava(dt);
         // 솟는 불길: 싸우는 동안 발밑에서 불이 솟음
-        if (this.twist.includes('blaze') && p.st !== 'dead' && (this.vent = (this.vent ?? 3) - dt) <= 0) { this.vent = 1; if (this.danger) { this.vent = 2.6; for (let i = 0; i < 2; i++) { const w = random() * TAU, o = i * (2 + random() * 2.4), x = p.x + sin(w) * o, z = p.z + cos(w) * o; if (!this.block(x, z)) this.erupt(x, z, 9 * this.grow[1] * 1.9, 1.5); } } }
+        if (this.twist.includes('blaze') && p.st !== 'dead' && (this.vent = (this.vent ?? 3) - dt) <= 0) { this.vent = 1; if (this.danger) { this.vent = 2.6; for (let i = 0; i < 2; i++) { const w = random() * TAU, o = i * (2 + random() * 2.4), x = p.x + sin(w) * o, z = p.z + cos(w) * o; if (!this.block(x, z)) this.erupt(x, z, 9 * this.grow[1] * 1.9, 1.5); } } }      // 함께 할 때도 저마다 자기 발밑에서만
         this.things(dt);
-        for (const f of this.foes) this.foe(f, dt);
+        if (this.guest) for (const f of this.foes) this.puppet(f, dt); else { this.loud = this.crew; for (const f of this.foes) this.foe(f, dt); this.loud = false; }
         this.apart();
         this.loose(dt);
         this.pickup(dt);
         this.explore();
         if (s.u.has('knell') && p.st !== 'dead' && this.foes.some(f => f.hp > 0 && f.st !== 'sleep' && hypot(f.x - p.x, f.z - p.z) < 6) && (this.knell -= dt) <= 0) { this.knell = 12; this.say('bell', { x: p.x, z: p.z, r: 5 }); this.around(p.x, p.z, 5, 2.4, { stun: .5, knock: 1.4 }); }
-        if (this.exitAt && !this.over) { const near = hypot(p.x - this.exitAt.x, p.z - this.exitAt.z); if (near > 3.4) this.away = true; if (near < 1.25 && this.away) { this.away = false; this.say('exit'); } }
+        if (this.exitAt && !this.over && !this.crew) { const near = hypot(p.x - this.exitAt.x, p.z - this.exitAt.z); if (near > 3.4) this.away = true; if (near < 1.25 && this.away) { this.away = false; this.say('exit'); } }
     }
     /* 관과 벽 사이 같은 틈으로 밀려 들어가, 걸으려 해도 제자리면 마지막으로 멀쩡했던 자리로. 부순 봉인이 있던 자리는 멀쩡함 */
     loose(dt) {
@@ -533,7 +599,7 @@ export class Sim {
             if (!p.done && p.t >= p.dur * .42) {
                 p.done = 1;
                 let n = 0;
-                if (s.u.has('trident') && ++p.tide % 3 === 0) { this.shots.push({ k: 'wave', tide: 1, mine: 1, x: p.x + sin(p.a) * .9, z: p.z + cos(p.a) * .9, a: p.a, sp: 11, r: 1.1, t: 0, life: .6, mul: .9, knock: 3, hit: new Set() }); this.say('surf', { x: p.x, z: p.z }); }
+                if (s.u.has('trident') && ++p.tide % 3 === 0) { this.mine('shots', { k: 'wave', tide: 1, mine: 1, x: p.x + sin(p.a) * .9, z: p.z + cos(p.a) * .9, a: p.a, sp: 11, r: 1.1, t: 0, life: .6, mul: .9, knock: 3, hit: new Set() }); this.say('surf', { x: p.x, z: p.z }); }
                 const wide = s.kind === 'axe' ? 1.45 : 1.15, dark = p.dark > 0 ? 1.5 + .5 * this.rk('shadow') : 1;
                 for (const f of this.foes) if (f.hp > 0) { const d = hypot(f.x - p.x, f.z - p.z) - f.r; if (d < s.reach && (d < .5 || abs(turn(p.a, atan2(f.x - p.x, f.z - p.z))) < wide)) { this.hitFoe(f, dark, { stun: s.kind === 'hammer' && random() < .25 ? .7 : 0, slow: s.u.has('frost') ? 2 : 0, burn: s.u.has('forge') && random() < .25 || random() < .25 * this.bl('flame') }); n++; } }
                 for (const q of this.F.props) if (q.hp && !q.gone && hypot(q.x - p.x, q.z - p.z) < s.reach + (q.k === 'urn' ? 0 : .4) && abs(turn(p.a, atan2(q.x - p.x, q.z - p.z))) < 1.3) this.smash(q.x, q.z, .1);
@@ -548,15 +614,15 @@ export class Sim {
             mv = .85;
             const every = .2, r = this.rk('spin'), pull = [0, 3, 4.6, 6.4][this.rk('pull')], reach = (s.reach + .15) * (s.u.has('scythe') ? 1.38 : 1), mul = POW.spin(r) * s.sk[0] * (1 + .08 * this.rk('pull'));
             p.wide = reach;
-            if (pull) for (const f of this.foes) if (f.hp > 0 && !f.big && f.st !== 'sleep') { const dx = p.x - f.x, dz = p.z - f.z, d = hypot(dx, dz); if (d < 5.4 && d > f.r + 1) { const v = pull * (f.elite ? .4 : 1) * dt / d; this.push(f, dx * v, dz * v); } }
-            while (p.done * every < p.t && p.t < p.dur) { p.done++; const hit = this.around(p.x, p.z, reach, mul, { knock: pull ? .1 : .5 }); if (hit) p.mp = min(s.mp, p.mp + .6 * hit); if (s.u.has('ember')) this.fires.push({ k: 'fire', x: p.x, z: p.z, r: 1.3, t: 0, dur: 2.6, tick: 0, mul: .3 }); }
-            if (p.t >= p.dur && this.rk('storm')) { this.storms.push({ x: p.x, z: p.z, t: 0, dur: 4, tick: 0, r: reach * .8, mul: mul * .6 }); this.say('storm', { x: p.x, z: p.z }); }
+            if (pull) for (const f of this.foes) if (f.hp > 0 && !f.big && f.st !== 'sleep') { const dx = p.x - f.x, dz = p.z - f.z, d = hypot(dx, dz); if (d < 5.4 && d > f.r + 1) { const v = pull * (f.elite ? .4 : 1) * dt / d; if (this.guest) this.tug(f, dx * v, dz * v); else this.push(f, dx * v, dz * v); } }
+            while (p.done * every < p.t && p.t < p.dur) { p.done++; const hit = this.around(p.x, p.z, reach, mul, { knock: pull ? .1 : .5 }); if (hit) p.mp = min(s.mp, p.mp + .6 * hit); if (s.u.has('ember')) this.mine('fires', { k: 'fire', x: p.x, z: p.z, r: 1.3, t: 0, dur: 2.6, tick: 0, mul: .3 }); }
+            if (p.t >= p.dur && this.rk('storm')) { this.mine('storms', { x: p.x, z: p.z, t: 0, dur: 4, tick: 0, r: reach * .8, mul: mul * .6 }); this.say('storm', { x: p.x, z: p.z }); }
         } else if (p.st === 'wave') {
             mv = .15;
             if (!p.done && p.t >= p.dur * .45) {
                 p.done = 1;
                 const r = this.rk('wave'), t = this.rk('tri'), m = POW.wave(r) * s.sk[1] * (t ? .45 + .15 * t : 1);
-                for (const o of t ? [-.3, 0, .3] : [0]) this.shots.push({ k: 'wave', mine: 1, x: p.x + sin(p.a + o) * .8, z: p.z + cos(p.a + o) * .8, a: p.a + o, sp: 15, r: .95, t: 0, life: .78, mul: m, hit: new Set(), burn: r >= 2, back: s.u.has('eye') });
+                for (const o of t ? [-.3, 0, .3] : [0]) this.mine('shots', { k: 'wave', mine: 1, x: p.x + sin(p.a + o) * .8, z: p.z + cos(p.a + o) * .8, a: p.a + o, sp: 15, r: .95, t: 0, life: .78, mul: m, hit: new Set(), burn: r >= 2, back: s.u.has('eye') });
                 this.say('wave');
             }
         } else if (p.st === 'leap') {
@@ -579,8 +645,8 @@ export class Sim {
         const p = this.p, s = this.s, x = p.x, z = p.z, q = this.rk('quake'), w = this.rk('shout');
         this.say('slam', { x, z });
         this.around(x, z, 3.1, POW.leap(this.rk('leap')) * s.sk[2], { stun: 1.1, knock: 2.4 });
-        if (q) this.fires.push({ k: 'crack', x, z, r: 3, t: 0, dur: 2 + .5 * q, tick: .2, mul: .2 + .1 * q });
-        if (w) { this.say('shout', { x, z }); for (const f of this.foes) if (f.hp > 0 && f.st !== 'sleep' && hypot(f.x - x, f.z - z) < 5.5 + f.r) { f.weak = 5; f.weakBy = .08 + .07 * w; } }
+        if (q) this.mine('fires', { k: 'crack', x, z, r: 3, t: 0, dur: 2 + .5 * q, tick: .2, mul: .2 + .1 * q });
+        if (w) { this.say('shout', { x, z }); for (const f of this.foes) if (f.hp > 0 && f.st !== 'sleep' && hypot(f.x - x, f.z - z) < 5.5 + f.r) this.afflict(f, { weak: 5, weakBy: .08 + .07 * w }); }
         if (s.u.has('rime')) this.row(x, z, p.a, 9, { mul: 1.3 * s.sk[2] });
         if (s.u.has('bell')) this.later.push([.55, () => { this.say('bell', { x, z, r: 4.3 }); this.around(x, z, 4, 1.5 * s.sk[2], { stun: .6, knock: 1 }); }]);
     }
@@ -594,6 +660,7 @@ export class Sim {
                 if (q.k !== 'wave') this.say('fizz', { x: q.x, z: q.z, k: q.k });
                 continue;
             }
+            if (q.pal) continue;                                       // 동료의 것은 보이기만 함
             if (q.k === 'wave') { for (const f of this.foes) if (f.hp > 0 && !q.hit.has(f.id) && hypot(f.x - q.x, f.z - q.z) < q.r + f.r) { q.hit.add(f.id); this.hitFoe(f, q.mul * (!q.tide && this.wet(f.x, f.z) ? .65 : 1), { a: q.a, knock: q.knock || 1.2, burn: q.burn }); } this.smash(q.x, q.z, .6); }
             else if (q.mine) { const f = this.foes.find(f => f.hp > 0 && hypot(f.x - q.x, f.z - q.z) < q.r + f.r); if (f) { this.hitFoe(f, 1.4, { a: q.a, knock: 1 }); q.end = true; } }
             else if (hypot(p.x - q.x, p.z - q.z) < q.r + p.r && p.safe <= 0 && p.st !== 'dead') {
@@ -602,10 +669,10 @@ export class Sim {
                 if (q.k === 'jet') this.puddle(p.x, p.z, 1.3, 4);
                 q.end = true;
                 this.say('fizz', { x: q.x, z: q.z, k: q.k });
-            }
+            } else if (this.crew && this.alive().some(m => m !== p && !m.safe && m.st !== 'roll' && hypot(m.x - q.x, m.z - q.z) < q.r + m.r)) { q.end = true; this.say('fizz', { x: q.x, z: q.z, k: q.k }); }
         }
         this.shots = this.shots.filter(q => !q.end);
-        for (const q of this.fires) { q.t += dt; if ((q.tick -= dt) <= 0) { q.tick = .5; for (const f of this.foes) if (f.hp > 0 && hypot(f.x - q.x, f.z - q.z) < q.r + f.r * .5) this.hitFoe(f, q.mul, { soft: 1, knock: 0, slow: q.k === 'crack' ? .7 : 0 }); } }
+        for (const q of this.fires) { q.t += dt; if (!q.pal && (q.tick -= dt) <= 0) { q.tick = .5; for (const f of this.foes) if (f.hp > 0 && hypot(f.x - q.x, f.z - q.z) < q.r + f.r * .5) this.hitFoe(f, q.mul, { soft: 1, knock: 0, slow: q.k === 'crack' ? .7 : 0 }); } }
         this.fires = this.fires.filter(q => q.t < q.dur);
         for (const q of this.blaze) { q.t += dt; if (q.t > .4 && (q.tick -= dt) <= 0 && hypot(p.x - q.x, p.z - q.z) < q.r + .2) { q.tick = .6; if (!this.s.u.has('step')) this.hurt(q.dmg, 0); } }
         this.blaze = this.blaze.filter(q => q.t < q.dur);
@@ -622,7 +689,7 @@ export class Sim {
             let best = null;
             for (const f of this.foes) if (f.hp > 0 && f.st !== 'sleep') { const d = hypot(f.x - q.x, f.z - q.z); if (d < 9 && (!best || d < best[0])) best = [d, f]; }
             if (best && best[0] > .4) { const d = best[0], x = q.x + (best[1].x - q.x) / d * 3.4 * dt, z = q.z + (best[1].z - q.z) / d * 3.4 * dt; if (!this.block(x, z)) { q.x = x; q.z = z; } }
-            if ((q.tick -= dt) <= 0) { q.tick = .3; this.around(q.x, q.z, q.r, q.mul, { knock: .1 }); }
+            if (!q.pal && (q.tick -= dt) <= 0) { q.tick = .3; this.around(q.x, q.z, q.r, q.mul, { knock: .1 }); }
         }
         this.storms = this.storms.filter(q => q.t < q.dur);
         this.marks = this.marks.filter(m => (m.t += dt) < m.dur);
@@ -638,14 +705,15 @@ export class Sim {
         if (!l) return false;
         if (l.it) { if (h.bag.length >= BAG) { this.say('full'); return false; } h.bag.push(l.it); this.found.push(l.it); this.say('take', { it: l.it }); }
         else if (l.pot) { if (p.pot > this.most) { this.say('brim'); return false; } p.pot++; this.say('pot'); }
-        else { this.key = true; this.goal = max(1, this.goal); this.say('key'); }
+        else { if (this.crew) this.out.push(['key']); this.gotKey(); }
         this.loot = this.loot.filter(q => q !== l);
         return true;
     }
     pickup(dt) {
         const p = this.p, h = this.h, F = this.F;
-        if (p.st === 'dead') return;
-        for (const l of this.loot) {
+        const dead = p.st === 'dead';
+        if (dead && !this.crew) return;                              // 함께 할 때는 쓰러져 있어도 문과 상자를 돌봄
+        if (!dead) for (const l of this.loot) {
             l.t += dt;
             if (l.t < .55) { const q = l.t / .55; l.x = l.fx + (l.tx - l.fx) * q; l.z = l.fz + (l.tz - l.fz) * q; l.y = sin(q * PI) * 1.3; continue; }
             l.y = 0;
@@ -658,29 +726,40 @@ export class Sim {
         for (const q of F.props) {
             if (q.used || q.k !== 'chest' && q.k !== 'altar') continue;
             const near = hypot(q.x - p.x, q.z - p.z);
-            if (q.k === 'chest' && near < 2.1 && !this.foes.some(f => f.elite === 'guard' && f.hp > 0)) {
-                q.used = true;
-                this.say('chest', { p: q });
-                const lv = this.lvl, R = this.r;
-                this.later.push([.5, () => { for (const rar of [2, R() < .28 ? 3 : 2, 1]) this.toss(q.x, q.z, { it: makeItem(R, lv, { rar, deep: this.ab ? 3 : this.deep }) }); for (let i = 0; i < 5; i++) this.toss(q.x, q.z, { gold: 14 + (R() * 12 | 0) }); }]);
-            }
-            if (q.k === 'altar' && near < 2.3 && (p.hp < this.s.hp * .7 || p.pot < 2)) { q.used = true; p.hp = this.s.hp; p.mp = this.s.mp; p.pot = max(p.pot, this.most); this.say('altar', { p: q }); }
+            if (q.k === 'chest' && !this.guest && this.near(q.x, q.z, 2.1) && !this.foes.some(f => f.elite === 'guard' && f.hp > 0)) { if (this.crew) this.out.push(['chest', F.props.indexOf(q)]); this.opened(q); }
+            if (q.k === 'altar' && !dead && near < 2.3 && (p.hp < this.s.hp * .7 || p.pot < 2)) { q.used = true; p.hp = this.s.hp; p.mp = this.s.mp; p.pot = max(p.pot, this.most); this.say('altar', { p: q }); }
         }
         if (this.open) return;
-        const gate = r => F.gate.some(([x, y]) => hypot((x + .5) * CELL - p.x, (y + .5) * CELL - p.z) < r);
-        if (this.key && gate(3)) { this.open = true; this.flowAt = -1; this.goal = max(2, this.goal); this.say('gate'); }
+        const gate = r => !dead && F.gate.some(([x, y]) => hypot((x + .5) * CELL - p.x, (y + .5) * CELL - p.z) < r);
+        if (this.key && !this.guest && (gate(3) || this.crew && F.gate.some(([x, y]) => this.near((x + .5) * CELL, (y + .5) * CELL, 3)))) { if (this.crew) this.out.push(['gate']); this.ungate(); }
         else if (!this.key && (this.nag = (this.nag || 0) - dt) <= 0 && gate(2.6)) { this.nag = 6; this.say('locked'); }
     }
+    gotKey() { if (this.key) return; this.key = true; this.goal = max(1, this.goal); this.loot = this.loot.filter(l => !l.key || l.end); this.say('key'); }
+    ungate() { this.open = true; this.flowAt = -1; this.goal = max(2, this.goal); this.say('gate'); }
+    /* 상자가 열림: 나오는 것은 저마다 자기 몫 */
+    opened(q) {
+        q.used = true;
+        this.say('chest', { p: q });
+        const lv = this.lvl, R = this.r;
+        this.later.push([.5, () => { for (const rar of [2, R() < .28 ? 3 : 2, 1]) this.toss(q.x, q.z, { it: makeItem(R, lv, { rar, deep: this.ab ? 3 : this.deep }) }); for (let i = 0; i < 5; i++) this.toss(q.x, q.z, { gold: 14 + (R() * 12 | 0) }); }]);
+    }
+    /* 손이 끌어당긴 만큼을 모아 주인에게 알림 */
+    tug(f, dx, dz) { const l = this.up.find(q => q[0] === 'shift' && q[1] === f.id); if (l) { l[2] += dx; l[3] += dz; } else this.up.push(['shift', f.id, dx, dz]); }
     explore() {
-        const F = this.F, p = this.p, x = p.x / CELL | 0, y = p.z / CELL | 0, c = y * F.W + x;
+        const p = this.p, c = (p.z / CELL | 0) * this.F.W + (p.x / CELL | 0);
         if (c === this.exAt) return;
         this.exAt = c;
-        for (let b = -6; b <= 6; b++) for (let a = -6; a <= 6; a++) { const u = x + a, v = y + b; if (u < 0 || v < 0 || u >= F.W || v >= F.H || a * a + b * b > 40 || this.seen[v * F.W + u]) continue; if (F.g[v * F.W + u] && this.clear(p.x, p.z, (u + .5) * CELL, (v + .5) * CELL)) this.seen[v * F.W + u] = 1; }
+        this.look(p.x, p.z);
+    }
+    /* 그 자리에서 보이는 칸을 지도에 적음 */
+    look(px, pz) {
+        const F = this.F, x = px / CELL | 0, y = pz / CELL | 0;
+        for (let b = -6; b <= 6; b++) for (let a = -6; a <= 6; a++) { const u = x + a, v = y + b; if (u < 0 || v < 0 || u >= F.W || v >= F.H || a * a + b * b > 40 || this.seen[v * F.W + u]) continue; if (F.g[v * F.W + u] && this.clear(px, pz, (u + .5) * CELL, (v + .5) * CELL)) this.seen[v * F.W + u] = 1; }
     }
 
     /* ───────── 장비 ───────── */
     sell(it) { const n = this.town ? priceOf(it) : breakOf(it); this.h.gold += n; this.h.bag = this.h.bag.filter(q => q !== it); return n; }
     wear(it) { const h = this.h, i = h.bag.indexOf(it), old = h.gear[it.slot]; if (i < 0) return; if (old) h.bag[i] = old; else h.bag.splice(i, 1); h.gear[it.slot] = it; this.stat(); }
 }
-Object.assign(Sim.prototype, brain);
+Object.assign(Sim.prototype, brain, crew);
 export { pick };

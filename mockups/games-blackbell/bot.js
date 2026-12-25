@@ -8,7 +8,7 @@ export class Bot {
   goal() {
     const s = this.s, F = s.F, l = s.loot.find(q => q.t > 1 && (q.it || q.key) && s.h.bag.length < 18); if (l) return [l.x, l.z];
     const hurt = s.p.hp < s.s.hp * .5, al = F.props.find(p => p.k === 'altar' && !p.used); if (hurt && al && s.p.pot < 1) return [al.x, al.z, 2];
-    if (s.exitAt) { if (hypot(s.p.x - s.exitAt.x, s.p.z - s.exitAt.z) < 2 && !s.away && s.t % 6 < 3) return [s.exitAt.x + 3, s.exitAt.z + 4]; return [s.exitAt.x, s.exitAt.z]; }
+    if (s.exitAt) { if (hypot(s.p.x - s.exitAt.x, s.p.z - s.exitAt.z) < 2 && !s.away && s.t % 6 < 3 && !(s.crew && s.t % 30 > 8)) return [s.exitAt.x + 3, s.exitAt.z + 4]; return [s.exitAt.x, s.exitAt.z]; }
     const near = (a, b) => hypot(a.x - s.p.x, a.z - s.p.z) - hypot(b.x - s.p.x, b.z - s.p.z), live = s.foes.filter(f => f.hp > 0 && f.room !== 9), ch = F.props.find(p => p.k === 'chest' && !p.used), seal = F.props.filter(p => ['seal', 'chain', 'sbell'].includes(p.k) && !p.gone && !p.used).sort(near)[0], work = !s.open && F.props.filter(p => ['valve', 'bowl'].includes(p.k) && !p.used).sort(near)[0];
     if (work && work.turn > 0 && work.on) return [work.x, work.z, 1.2]; if (s.p.chill > 70) { const f = F.lights.filter(l => l.k === 'coal' && s.seen[(l.z / CELL | 0) * F.W + (l.x / CELL | 0)]).sort(near)[0]; if (f && hypot(f.x - s.p.x, f.z - s.p.z) < 14) return [f.x, f.z, 1.5]; }
     if (live.length && !((s.key || s.open) && this.k > .9)) { live.sort(near); return [live[0].x, live[0].z]; }
@@ -47,7 +47,8 @@ export class Bot {
       if (close.length >= 2 - (this.k > .3 ? 0 : 0) && Math.random() < .5 + this.k * .5 && s.skill(0)) return; if ((near.length >= 2 || this.build === 'steel') && Math.random() < .2 + this.k * .5 && s.skill(2)) return; if (near.length && Math.random() < (this.build === 'fire' ? .6 : .1 + .25 * this.k) && s.skill(1)) return;
       const f = near.sort((a, b) => hypot(a.x - p.x, a.z - p.z) - hypot(b.x - p.x, b.z - p.z))[0], d = hypot(f.x - p.x, f.z - p.z) - f.r; I.atk = d < s.s.reach; if (d > s.s.reach - .3) { I.x = f.x - p.x; I.z = f.z - p.z; const l = hypot(I.x, I.z); I.x /= l; I.z /= l; if (this.hot(p.x, p.z, p.x + I.x * 1.4, p.z + I.z * 1.4)) { const w = this.path0([f.x, f.z], true); if (w) { const q = hypot(...w) || 1; I.x = w[0] / q; I.z = w[1] / q; } else { I.x = I.z = 0; } } } else I.x = I.z = 0; return;
     }
-    this.hit = null; const g = this.goal(), w = this.walk(g); if (g[2] && hypot(g[0] - p.x, g[1] - p.z) < g[2] + .6) { I.x = I.z = 0; this.wait = (this.wait || 0) + 1; if (this.wait < 60) return; this.wait = 0; } if (this.hit && hypot(this.hit.x - p.x, this.hit.z - p.z) < s.s.reach + .2) { I.x = I.z = 0; I.atk = true; return; } if (!w) { I.x = I.z = 0; this.lost = true; return; } const l = hypot(...w) || 1; I.x = w[0] / l; I.z = w[1] / l;
+    const down = s.crew && !globalThis.NOREV && [...s.mates.values()].find(m => m.st === 'dead' && s.here(m)); if (down && hypot(down.x - p.x, down.z - p.z) < 1.3) { I.x = I.z = 0; return; }      // 쓰러진 동료 곁에 서 있기
+    this.hit = null; const g = down ? [down.x, down.z] : this.goal(), w = this.walk(g); if (g[2] && hypot(g[0] - p.x, g[1] - p.z) < g[2] + .6) { I.x = I.z = 0; this.wait = (this.wait || 0) + 1; if (this.wait < 60) return; this.wait = 0; } if (this.hit && hypot(this.hit.x - p.x, this.hit.z - p.z) < s.s.reach + .2) { I.x = I.z = 0; I.atk = true; return; } if (!w) { I.x = I.z = 0; this.lost = true; return; } const l = hypot(...w) || 1; I.x = w[0] / l; I.z = w[1] / l;
     if (hypot(p.x - this.last[0], p.z - this.last[1]) < .05) { if (++this.stuck > 4) { const a = Math.random() * 6.3; I.x = sin(a); I.z = cos(a); this.think = .4; if (this.stuck > 40) this.jam = true; I.atk = Math.random() < .5; } } else this.stuck = 0; this.last = [p.x, p.z];
   }
 }

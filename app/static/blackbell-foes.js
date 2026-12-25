@@ -54,7 +54,8 @@ export const brain = {
     },
     foe(f, dt) {
         if (f.st === 'dead') { f.t += dt; f.kx *= .9; f.kz *= .9; return; }
-        const p = this.p, K = FOES[f.k], dx = p.x - f.x, dz = p.z - f.z, d = hypot(dx, dz), a = atan2(dx, dz), wet = this.wet(f.x, f.z), slow = (f.slow > 0 ? .5 : 1) * (wet ? K.swim || .75 : 1) * (f.rage > 0 ? 1.28 : 1);
+        // p는 겨누는 사람, me는 이 기기의 기사 (혼자면 같음). 다른 사람이 맞았는지는 그 사람의 기기가 봄 (blackbell-crew.js)
+        const p = this.prey(f), me = this.p, K = FOES[f.k], dx = p.x - f.x, dz = p.z - f.z, d = hypot(dx, dz), a = atan2(dx, dz), wet = this.wet(f.x, f.z), slow = (f.slow > 0 ? .5 : 1) * (wet ? K.swim || .75 : 1) * (f.rage > 0 ? 1.28 : 1);
         f.flash = max(0, f.flash - dt * 6); f.t += dt; f.v = 0; f.slow = max(0, f.slow - dt); f.weak = max(0, f.weak - dt); f.rage = max(0, f.rage - dt); f.ice = max(0, (f.ice || 0) - dt);
         if (abs(f.kx) + abs(f.kz) > .05) { this.push(f, f.kx * dt, f.kz * dt); const q = Math.exp(-9 * dt); f.kx *= q; f.kz *= q; }
         if (f.burn > -1) { f.burn -= dt * (wet ? 3 : 1); if (f.burn > 0 && (f.bt = (f.bt || 0) - dt) <= 0) { f.bt = .5; const n = max(1, round(f.burnBy)); f.hp -= n; this.say('burn', { x: f.x, z: f.z, y: K.h * f.size, n, k: f.k }); if (f.hp <= 0) return this.kill(f, f.a + PI); } }
@@ -62,8 +63,9 @@ export const brain = {
         if (f.st === 'rise') { if (f.t > .9) { f.st = 'chase'; f.wait = .1; f.stun = 0; } return; }
         if (f.stun > 0) { f.stun -= dt; return; }
         if (p.st === 'dead') { f.st = 'idle'; return; }
+        if (f.st === 'idle') f.st = 'chase';                              // 쓰러졌던 사람이 다시 일어남
         const fast = f.mods.includes('fast'), hasty = (fast ? .75 : 1) * (f.rage > 0 ? .8 : 1);
-        if ((f.mods.includes('fire') || f.mods.includes('wet')) && (f.trail = (f.trail || 0) - dt) <= 0) { f.trail = .55; if (f.mods.includes('wet')) this.puddle(f.x, f.z, 1.1, 3.4); else this.blaze.push({ x: f.x, z: f.z, r: .9, t: 0, dur: 3, tick: 0, dmg: f.dmg * .4 }); }
+        if ((f.mods.includes('fire') || f.mods.includes('wet')) && (f.trail = (f.trail || 0) - dt) <= 0) { f.trail = .55; if (f.mods.includes('wet')) this.cast('puddle', f.x, f.z, 1.1, 3.4); else this.cast('flame', { x: f.x, z: f.z, r: .9, dur: 3, dmg: f.dmg * .4 }); }
         if (f.st === 'wind') {
             const fix = f.act === 'spikes' || f.act === 'dash' && f.t >= f.dur * .6;
             if (!fix) f.a += turn(f.a, a) * min(1, dt * (f.big ? 1.6 : f.k === 'crab' ? 2.6 : f.k === 'golem' ? 1.5 : 5) * (f.t < f.dur * .6 ? 1 : .15));
@@ -71,12 +73,12 @@ export const brain = {
             return;
         }
         if (f.st === 'hit') {
-            if (f.act === 'dash') { const q = this.push(f, sin(f.a) * 13 * dt, cos(f.a) * 13 * dt); if (!f.got && hypot(p.x - f.x, p.z - f.z) < f.r + 1) f.got = this.hurt(f.dmg * 1.1, f.a, { push: 1.6, from: f }); if (f.t > .62 || q && f.t > .15) { f.st = 'rest'; f.t = 0; f.dur = 1; if (q) this.say('crash', { x: f.x, z: f.z }); } }
+            if (f.act === 'dash') { const q = this.push(f, sin(f.a) * 13 * dt, cos(f.a) * 13 * dt); if (!f.got && hypot(me.x - f.x, me.z - f.z) < f.r + 1) f.got = this.hurt(f.dmg * 1.1, f.a, { push: 1.6, from: f }); if (f.t > .62 || q && f.t > .15) { f.st = 'rest'; f.t = 0; f.dur = 1; if (q) this.say('crash', { x: f.x, z: f.z }); } }
             else if (f.act === 'pounce') {                                       // 잿불 악마: 표시한 자리로 뛰어 덮침
                 const q = min(dt, max(0, .4 - f.t + dt)) / .4; this.push(f, f.jx * q, f.jz * q);
-                if (f.t >= .4) { this.say('pounce', { x: f.x, z: f.z }); if (d < 1.5 + p.r * .7) this.hurt(f.dmg * 1.15, a, { push: .7, from: f }); f.st = 'rest'; f.t = 0; f.dur = K.rest * (.9 + random() * .5); f.next = 2 + random() * 1.8; }
+                if (f.t >= .4) { this.say('pounce', { x: f.x, z: f.z }); this.cast('area', f.id, f.x, f.z, a, 1.5 + p.r * .7, 0, f.dmg * 1.15, .7, 1); f.st = 'rest'; f.t = 0; f.dur = K.rest * (.9 + random() * .5); f.next = 2 + random() * 1.8; }
             }
-            else if (f.act === 'bite') { this.push(f, sin(f.a) * 11 * dt, cos(f.a) * 11 * dt); if (!f.got && hypot(p.x - f.x, p.z - f.z) < f.r + p.r + .5) f.got = this.hurt(f.dmg, f.a, { from: f }); if (f.t > .3) { f.st = 'rest'; f.t = 0; f.dur = K.rest * (.8 + random() * .6); f.next = .7 + random() * 1.1; f.side = random() < .5 ? 1 : -1; } }
+            else if (f.act === 'bite') { this.push(f, sin(f.a) * 11 * dt, cos(f.a) * 11 * dt); if (!f.got && hypot(me.x - f.x, me.z - f.z) < f.r + me.r + .5) f.got = this.hurt(f.dmg, f.a, { from: f }); if (f.t > .3) { f.st = 'rest'; f.t = 0; f.dur = K.rest * (.8 + random() * .6); f.next = .7 + random() * 1.1; f.side = random() < .5 ? 1 : -1; } }
             else if (f.t > .3) { f.st = 'rest'; f.t = 0; f.dur = K.rest * (.8 + random() * .5) * (fast ? .7 : 1); }
             return;
         }
@@ -97,9 +99,9 @@ export const brain = {
         } else {
             if (f.k === 'imp') {
                 f.next -= dt;
-                if (see && d > 2.7 && d < 6.8 && f.next <= 0 && f.st === 'chase') { start('pounce', .55); let q = 1; while (q > .2 && this.block(f.x + dx * q, f.z + dz * q)) q -= .1; f.jx = dx * q; f.jz = dz * q; this.marks.push({ by: f, k: 'ring', x: f.x + f.jx, z: f.z + f.jz, a: 0, r: 1.5, t: 0, dur: f.dur + .4 }); return; }
+                if (see && d > 2.7 && d < 6.8 && f.next <= 0 && f.st === 'chase') { start('pounce', .55); let q = 1; while (q > .2 && this.block(f.x + dx * q, f.z + dz * q)) q -= .1; f.jx = dx * q; f.jz = dz * q; this.omen(f, { k: 'ring', x: f.x + f.jx, z: f.z + f.jz, a: 0, r: 1.5, dur: f.dur + .4 }, 1); return; }
             }
-            if (gap < K.reach - 1 && f.st === 'chase') { start('slash', K.wind * (f.elite ? 1.15 : 1)); if (K.wide) this.marks.push({ f, k: 'fan', t: 0, dur: f.dur, x: f.x, z: f.z, a: f.a, r: K.reach * (f.elite ? 1.2 : 1) + .4, w: K.wide, cold: K.hot ? 0 : 1 }); return; }
+            if (gap < K.reach - 1 && f.st === 'chase') { start('slash', K.wind * (f.elite ? 1.15 : 1)); if (K.wide) this.omen(f, { k: 'fan', dur: f.dur, x: f.x, z: f.z, a: f.a, r: K.reach * (f.elite ? 1.2 : 1) + .4, w: K.wide, cold: K.hot ? 0 : 1 }); return; }
             go = f.st === 'rest' ? [dz * f.side - dx * .4, -dx * f.side - dz * .4] : see ? [dx, dz] : this.downhill(f);
             if (f.k === 'crab' && d > 2.8) side = f.side * 1.25;                  // 게는 옆으로 걸음
         }
@@ -108,30 +110,32 @@ export const brain = {
         if (f.elite === 'key' && !f.call && f.hp < f.max * .55) { f.call = 1; this.call(f, 3); }
     },
     strike(f, d) {
-        const p = this.p, K = FOES[f.k], a = atan2(p.x - f.x, p.z - f.z), low = f.hp < f.max * .5, shot = (o, x) => this.shots.push({ k: 'bolt', x: f.x + sin(f.a + o) * .6, z: f.z + cos(f.a + o) * .6, a: f.a + o, sp: 7.6, r: .3, t: 0, life: 2.4, dmg: f.dmg, ...x });
+        const p = this.prey(f), K = FOES[f.k], low = f.hp < f.max * .5, shot = (o, x) => this.cast('fling', { k: 'bolt', x: f.x + sin(f.a + o) * .6, z: f.z + cos(f.a + o) * .6, a: f.a + o, sp: 7.6, r: .3, life: 2.4, dmg: f.dmg, ...x });
+        // 휘두른 자리: R 닿는 거리, w 너비(0이면 둥글게), out이면 바깥으로 밀림
+        const hit = (R, w, k, push, out) => this.cast('area', f.id, f.x, f.z, f.a, R, w, f.dmg * k, push, out);
         if (f.act === 'cast') { for (const o of f.elite ? [-.28, 0, .28] : [0]) shot(o, { ...(f.big ? { sp: 8.6 } : {}), ...(K.hot ? { hot: 1 } : {}) }); this.say('bolt', { x: f.x, z: f.z, hot: K.hot }); return; }
         if (f.act === 'ring') { for (const g of this.flock(f)) g.rage = 7; this.say('hand', { x: f.x, z: f.z }); return; }                       // 종지기 사제: 둘레의 괴물이 빠르고 단단해짐
         if (f.act === 'pounce') { this.say('leapt', { x: f.x, z: f.z }); return; }
         if (f.act === 'jet') { for (const o of f.elite ? [-.26, 0, .26] : [0]) shot(o, { k: 'jet', sp: 9.4, r: .34, life: 1.3 }); this.say('jet', { x: f.x, z: f.z }); return; }
-        if (f.act === 'pour') { this.gush(p.x, p.z, f.dmg * 1.1, 1.9); return; }
+        if (f.act === 'pour') { this.cast('gush', p.x, p.z, f.dmg * 1.1, 1.9); return; }
         if (f.act === 'shoot') { const ice = f.k === 'farch'; for (const o of f.elite ? [-.16, 0, .16] : [0]) shot(o, { k: 'arrow', sp: ice ? 12.5 : 13.5, r: .22, life: 1.1, ice }); this.say('arrow', { x: f.x, z: f.z }); return; }
         if (f.act === 'bite') { this.say('claw', { k: f.k, x: f.x, z: f.z }); return; }
-        if (f.act === 'slash') { this.say('claw', { k: f.k, x: f.x, z: f.z }); if (f.k === 'golem') this.pour(f.x + sin(f.a) * 2.1, f.z + cos(f.a) * 2.1, f.dmg * .4, 1.4, 4); if (d < K.reach * (f.elite ? 1.2 : 1) * (K.size || 1) + .55 && abs(turn(f.a, a)) < (K.wide || 1.1)) this.hurt(f.dmg, f.a, { from: f }); return; }
+        if (f.act === 'slash') { this.say('claw', { k: f.k, x: f.x, z: f.z }); if (f.k === 'golem') this.cast('pour', f.x + sin(f.a) * 2.1, f.z + cos(f.a) * 2.1, f.dmg * .4, 1.4, 4); hit(K.reach * (f.elite ? 1.2 : 1) * (K.size || 1) + .55, K.wide || 1.1, 1, 0, 0); return; }
         const R = K.sweep || 3.6;
-        if (f.act === 'cleave') { this.say('crash', { x: f.x + sin(f.a) * R * .5, z: f.z + cos(f.a) * R * .5, k: f.k }); if (d < R && abs(turn(f.a, a)) < 1.05) this.hurt(f.dmg * 1.15, f.a, { push: 1.2, from: f }); }
-        if (f.act === 'quake') { this.say('quake', { x: f.x, z: f.z }); if (d < 3.6 + p.r) this.hurt(f.dmg * 1.3, a, { push: 1.8, from: f }); const n = low ? 14 : 10; for (let i = 0; i < n; i++) shot(i / n * TAU, { x: f.x + sin(i / n * TAU + f.a) * 1.6, z: f.z + cos(i / n * TAU + f.a) * 1.6, sp: 5.4, r: .32, life: 2.6, dmg: f.dmg * .45 }); }
+        if (f.act === 'cleave') { this.say('crash', { x: f.x + sin(f.a) * R * .5, z: f.z + cos(f.a) * R * .5, k: f.k }); hit(R, 1.05, 1.15, 1.2, 0); }
+        if (f.act === 'quake') { this.say('quake', { x: f.x, z: f.z }); hit(3.6 + p.r, 0, 1.3, 1.8, 1); const n = low ? 14 : 10; for (let i = 0; i < n; i++) shot(i / n * TAU, { x: f.x + sin(i / n * TAU + f.a) * 1.6, z: f.z + cos(i / n * TAU + f.a) * 1.6, sp: 5.4, r: .32, life: 2.6, dmg: f.dmg * .45 }); }
         if (f.act === 'nova') { this.say('bolt', { x: f.x, z: f.z }); this.say('quake', { x: f.x, z: f.z, soft: 1 }); const n = low ? 16 : 11; for (let i = 0; i < n; i++) shot(i / n * TAU, { sp: 4.6, r: .32, life: 3, dmg: f.dmg * .7, k: f.k === 'hag' ? 'jet' : 'bolt' }); }
         if (f.act === 'dash') { f.got = false; this.say('dash', { x: f.x, z: f.z }); }
         // 어미 게: 등의 종이 울리면 물결이 둥글게 퍼짐 (다칠수록 여러 번). 구르거나 뛰어서 넘음
-        if (f.act === 'toll') for (let i = 0; i < (f.hp < f.max * .33 ? 3 : f.hp < f.max * .7 ? 2 : 1); i++) this.later.push([i * .85, () => { if (f.hp <= 0) return; this.surges.push({ x: f.x, z: f.z, r: f.r, t: 0, v: 6, most: 14, dmg: f.dmg * .7 }); this.say('toll', { x: f.x, z: f.z }); }]);
-        if (f.act === 'spit') for (let i = 0; i < (low ? 5 : 3); i++) { const o = i ? 1.6 + random() * 2.6 : 0, w = random() * TAU, x = p.x + sin(w) * o, z = p.z + cos(w) * o; if (!this.block(x, z)) this.gush(x, z, f.dmg * .8, 1.7); }
+        if (f.act === 'toll') for (let i = 0; i < (f.hp < f.max * .33 ? 3 : f.hp < f.max * .7 ? 2 : 1); i++) this.after(i * .85, () => { if (f.hp <= 0) return; this.cast('surge', { x: f.x, z: f.z, r: f.r, v: 6, most: 14, dmg: f.dmg * .7 }); this.say('toll', { x: f.x, z: f.z }); });
+        if (f.act === 'spit') for (let i = 0; i < (low ? 5 : 3); i++) { const o = i ? 1.6 + random() * 2.6 : 0, w = random() * TAU, x = p.x + sin(w) * o, z = p.z + cos(w) * o; if (!this.block(x, z)) this.cast('gush', x, z, f.dmg * .8, 1.7); }
         // 쇳물 골렘 층지기: 두 주먹으로 바닥을 내리쳐 둘레에 쇳물을 튀김
-        if (f.act === 'melt') { this.say('quake', { x: f.x, z: f.z }); if (d < 3.4 + p.r) this.hurt(f.dmg * 1.25, a, { push: 1.6, from: f }); for (let i = 0; i < 6; i++) this.pour(f.x + sin(i / 6 * TAU + f.a) * 3.4, f.z + cos(i / 6 * TAU + f.a) * 3.4, f.dmg * .35, 1.3, 4.5); }
+        if (f.act === 'melt') { this.say('quake', { x: f.x, z: f.z }); hit(3.4 + p.r, 0, 1.25, 1.6, 1); for (let i = 0; i < 6; i++) this.cast('pour', f.x + sin(i / 6 * TAU + f.a) * 3.4, f.z + cos(i / 6 * TAU + f.a) * 3.4, f.dmg * .35, 1.3, 4.5); }
         // 검은 종의 주인: 종을 내리치면 물결이 퍼지고 용암 줄기가 바뀜. 종을 휘둘러 하늘로 던진 쇳물은 바닥 여기저기에 떨어짐
-        if (f.act === 'knoll') { this.say('knoll', { x: f.x, z: f.z }); if (d < 3.4 + p.r) this.hurt(f.dmg * 1.3, a, { push: 1.8, from: f }); this.turnLava(); for (let i = 0; i < (low ? 2 : 1); i++) this.later.push([i * .8, () => { if (f.hp <= 0) return; this.surges.push({ x: f.x, z: f.z, r: f.r + .6, t: 0, v: low ? 7 : 6.2, most: 14, dmg: f.dmg * .55, hot: 1 }); if (i) this.say('toll', { x: f.x, z: f.z, hot: 1 }); }]); }
-        if (f.act === 'hail') for (let i = 0; i < (low ? 7 : 5); i++) this.later.push([i * .16, () => { const o = i % 3 ? 1.4 + random() * 3 : 0, w = random() * TAU, x = p.x + sin(w) * o, z = p.z + cos(w) * o; if (!this.block(x, z)) this.erupt(x, z, f.dmg * .72, 1.5); }]);
+        if (f.act === 'knoll') { this.say('knoll', { x: f.x, z: f.z }); hit(3.4 + p.r, 0, 1.3, 1.8, 1); this.turnLava(); for (let i = 0; i < (low ? 2 : 1); i++) this.after(i * .8, () => { if (f.hp <= 0) return; this.cast('surge', { x: f.x, z: f.z, r: f.r + .6, v: low ? 7 : 6.2, most: 14, dmg: f.dmg * .55, hot: 1 }); if (i) this.say('toll', { x: f.x, z: f.z, hot: 1 }); }); }
+        if (f.act === 'hail') for (let i = 0; i < (low ? 7 : 5); i++) this.after(i * .16, () => { const o = i % 3 ? 1.4 + random() * 3 : 0, w = random() * TAU, x = p.x + sin(w) * o, z = p.z + cos(w) * o; if (!this.block(x, z)) this.cast('erupt', x, z, f.dmg * .72, 1.5); });
         // 서리 성주: 내려찍은 쪽으로 얼음 가시가 줄지어 솟음
-        if (f.act === 'spikes') { this.say('crash', { x: f.x + sin(f.a) * 2, z: f.z + cos(f.a) * 2, k: f.k }); for (const w of f.rows) this.row(f.x + sin(w) * 1.2, f.z + cos(w) * 1.2, w, 11, { dmg: f.dmg * .76 }); }
+        if (f.act === 'spikes') { this.say('crash', { x: f.x + sin(f.a) * 2, z: f.z + cos(f.a) * 2, k: f.k }); for (const w of f.rows) this.cast('row', f.x + sin(w) * 1.2, f.z + cos(w) * 1.2, w, 11, { dmg: f.dmg * .76 }); }
     },
     /* 바닥에서 물이 솟음: 둥근 표시가 뜨고 0.95초 뒤에 터지며 웅덩이가 남음 */
     gush(x, z, dmg, r) {
@@ -155,20 +159,19 @@ export const brain = {
             const a = i / n * TAU + random(), o = f.k ? f.r + 1.8 : 2.6, e = { x: f.x + sin(a) * o, z: f.z + cos(a) * o, r: .5 };
             if (this.block(e.x, e.z)) { e.x = f.x + sin(a) * .8; e.z = f.z + cos(a) * .8; }
             this.fit(e);
-            const q = this.made({ k: kin, x: e.x, z: e.z, room: f.room, hard: .3 }, this.foes.length, ...this.grow);
-            Object.assign(q, { lx: e.x, lz: e.z, st: 'rise', wait: .9, stun: 0, xp: 3 });
-            this.foes.push(q);
+            const id = this.foes.length;
+            this.born(id, kin, e.x, e.z, f.room, .3);
+            if (this.crew) this.out.push(['born', id, kin, round(e.x * 100) / 100, round(e.z * 100) / 100, f.room, .3]);
             this.say('rise', { x: e.x, z: e.z });
         }
-        this.total = this.foes.length;
     },
     /* 대장과 계단지기: 예고를 보이고 큰 동작을 함 */
     bossDo(f, dt, d, a, see, slow) {
         if (f.st !== 'chase') return;
         const K = FOES[f.k], boss = !!K.boss, low = f.hp < f.max * .5, fast = low ? .8 : 1, cold = K.chill ? 1 : 0, sweep = K.sweep || 3.6, still = ['quake', 'nova', 'toll', 'melt', 'knoll'];
-        const go = (act, dur, ...mark) => { f.st = 'wind'; f.t = 0; f.dur = dur * fast; f.act = act; f.a = still.includes(act) ? f.a : a; for (const m of mark) this.marks.push({ f, t: 0, dur: f.dur, x: f.x, z: f.z, a: f.a, cold, ...m }); this.say('wind', { act }); };
+        const go = (act, dur, ...mark) => { f.st = 'wind'; f.t = 0; f.dur = dur * fast; f.act = act; f.a = still.includes(act) ? f.a : a; for (const m of mark) this.omen(f, { dur: f.dur, x: f.x, z: f.z, a: f.a, cold, ...m }); this.say('wind', { act }); };
         if (f.k === 'master' && low && !f.mad) { f.mad = 1; f.wait = 1.2; this.say('helm', { x: f.x, z: f.z }); this.say('roar', { x: f.x, z: f.z, k: f.k }); return; }                 // 머리에 쓴 종이 깨짐
-        if (f.call < 2 && f.hp < f.max * (f.call ? .33 : .66)) { f.call++; f.wait = 1.1; this.say('roar', { x: f.x, z: f.z, k: f.k }); this.call(f, 3 + (this.depth === 3)); return; }
+        if (f.call < 2 && f.hp < f.max * (f.call ? .33 : .66)) { f.call++; f.wait = 1.1; this.say('roar', { x: f.x, z: f.z, k: f.k }); this.call(f, 3 + (this.depth === 3) + this.mates.size); return; }
         f.next -= dt;
         const n = f.turnNo || 0, did = () => { f.turnNo = n + 1; };
         const spikes = many => { f.rows = many.map(o => a + o); go('spikes', .95, ...f.rows.map(w => ({ k: 'line', a: w, r: 11, w: .8 }))); };
@@ -192,11 +195,12 @@ export const brain = {
         if (q) { const l = hypot(...q) || 1, v = f.sp * slow * (low ? 1.2 : 1) * (boss ? 1 : .85); f.a += turn(f.a, near ? a : atan2(...q)) * min(1, dt * 4); if (this.push(f, q[0] / l * v * dt, q[1] / l * v * dt) && K.far && random() < dt * 3) f.side *= -1; f.v = v; }
     },
     apart() {
-        const p = this.p, L = this.foes.filter(f => f.hp > 0 && f.st !== 'sleep');
+        const p = this.p, own = !this.guest, L = this.foes.filter(f => f.hp > 0 && f.st !== 'sleep'), pals = this.crew && own ? this.alive().filter(m => m !== p) : [];
         for (let i = 0; i < L.length; i++) {
             const a = L[i];
-            for (let j = i + 1; j < L.length; j++) { const b = L[j], dx = b.x - a.x, dz = b.z - a.z, m = (a.r + b.r) * .92, d = hypot(dx, dz); if (d < m && d > 1e-4) { const q = (m - d) / d / 2, wa = a.big ? 0 : b.big ? 2 : 1, wb = 2 - wa; this.push(a, -dx * q * wa, -dz * q * wa); this.push(b, dx * q * wb, dz * q * wb); } }
-            if (p.st !== 'roll' && p.st !== 'leap') { const dx = p.x - a.x, dz = p.z - a.z, m = a.r + p.r * .8, d = hypot(dx, dz); if (d < m && d > 1e-4) { const q = (m - d) / d; this.push(p, dx * q * (a.big ? 1 : .35), dz * q * (a.big ? 1 : .35)); if (!a.big) this.push(a, -dx * q * .65, -dz * q * .65); } }
+            if (own) for (let j = i + 1; j < L.length; j++) { const b = L[j], dx = b.x - a.x, dz = b.z - a.z, m = (a.r + b.r) * .92, d = hypot(dx, dz); if (d < m && d > 1e-4) { const q = (m - d) / d / 2, wa = a.big ? 0 : b.big ? 2 : 1, wb = 2 - wa; this.push(a, -dx * q * wa, -dz * q * wa); this.push(b, dx * q * wb, dz * q * wb); } }
+            if (p.st !== 'roll' && p.st !== 'leap') { const dx = p.x - a.x, dz = p.z - a.z, m = a.r + p.r * .8, d = hypot(dx, dz); if (d < m && d > 1e-4) { const q = (m - d) / d; this.push(p, dx * q * (a.big ? 1 : .35), dz * q * (a.big ? 1 : .35)); if (!a.big && own) this.push(a, -dx * q * .65, -dz * q * .65); } }
+            for (const m of pals) if (!a.big && m.st !== 'roll' && m.st !== 'leap') { const dx = m.x - a.x, dz = m.z - a.z, w = a.r + m.r * .8, d = hypot(dx, dz); if (d < w && d > 1e-4) this.push(a, -dx * (w - d) / d * .65, -dz * (w - d) / d * .65); }
         }
     },
 };
