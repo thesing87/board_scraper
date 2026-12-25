@@ -84,6 +84,8 @@ SYSTEM = ("You are a helpful assistant running on the user's own PC. Answer in t
 TRANSLATE = ('Translate the request for an image or video model into English. Say exactly what the user asked, as a direct instruction, and add nothing. '
              'Keep any text that should be written in the picture in its original language, inside double quotes. Reply with the English only.')
 HANGUL = re.compile('[\u3131-\u318e\uac00-\ud7a3]')
+# 옮기기를 기다리는 시간(초), 해 보는 차례대로. 보통 10초 안팎이지만, AI를 막 켠 뒤 2분이 다 되도록 답하지 않은 적이 있어 처음은 짧게 끊고 다시 함
+TRANSLATE_TIMEOUTS = (60, 120)
 
 # 소리: ACE Music V1 Flash(music: 노래·연주곡)와 Stable Audio 3(sfx: 효과음·배경 소리). 길이(초)는 (가장 짧게, 가장 길게, 말하지 않으면)
 SOUNDS = {'music': (15, 240, 60), 'sfx': (1, 60, 10)}
@@ -604,20 +606,29 @@ def build_workflow(name, prompt, size=None, pictures=(), lyrics='', seconds=None
 
 def in_english(job, engines, prompt):
     """한글로 쓴 요청을 대화 모델이 영어로 옮김. 그림 모델은 한국어 지시를 잘 몰라 '숟가락을 지워줘'에 아무것도 바꾸지 않음.
-    따옴표 안 한글(그림에 쓸 글자)만 있으면 그대로 두고, 옮기지 못하면 원래 글로 만듦"""
+    따옴표 안 한글(그림에 쓸 글자)만 있으면 그대로 두고, 실패하면 한 번 더 해 본 뒤 그래도 옮기지 못하면 원래 글로 만듦"""
     if not HANGUL.search(re.sub(r'"[^"]*"', '', prompt)):
         return prompt
-    try:
-        engines.need('ollama', job)
-        job.note('요청을 영어로 옮기는 중')
-        got = call(OLLAMA + '/api/chat', {'model': MODEL, 'stream': False, 'think': False, 'options': {'num_ctx': CONTEXT, 'temperature': 0},
-                                          'messages': [{'role': 'system', 'content': TRANSLATE}, {'role': 'user', 'content': prompt}]}, 120)
-        return got['message']['content'].strip() or prompt
-    except (OSError, ValueError, KeyError, Refused) as e:
-        log.warning('translation failed: %s', e)
-        return prompt
-    finally:
-        job.check()
+    for attempt, seconds in enumerate(TRANSLATE_TIMEOUTS, 1):
+        if attempt > 1:
+            make_room(job, FIND_MEMORY)                    # 그래픽 메모리가 모자라 대화 모델이 못 올라온 것일 수도 있음
+        try:
+            engines.need('ollama', job)
+            job.note('요청을 영어로 옮기는 중')
+            got = call(OLLAMA + '/api/chat', {'model': MODEL, 'stream': False, 'think': False, 'options': {'num_ctx': CONTEXT, 'temperature': 0},
+                                              'messages': [{'role': 'system', 'content': TRANSLATE}, {'role': 'user', 'content': prompt}]}, seconds)
+            english = got['message']['content'].strip()
+            if english:
+                return english
+            log.warning('translation failed (%s): empty answer', attempt)
+        except Refused as e:                               # AI가 켜지지 않음: 이미 오래 기다렸으니 다시 하지 않음
+            log.warning('translation failed (%s): %s', attempt, e)
+            break
+        except (OSError, ValueError, KeyError) as e:
+            log.warning('translation failed (%s): %s', attempt, e)
+        finally:
+            job.check()
+    return prompt
 
 
 def plan_song(job, engines, prompt, lyrics, seconds):

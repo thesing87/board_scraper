@@ -369,6 +369,57 @@ def broken(*a, **k):
     raise OSError('꺼짐')
 
 
+# 옮기기가 실패하면(시간이 다 됨·오류·빈 답) 한 번 더 하고, 그래도 안 되면 원래 글로. 처음은 짧게 끊음
+def flaky(*results):
+    """대화 모델이 차례로 results처럼 답하게 함. 기다려 준 시간들을 돌려줌"""
+    left, waits = list(results), []
+
+    def answer(url, body=None, timeout=10, **k):
+        assert url.endswith('/api/chat'), url
+        waits.append(timeout)
+        got = left.pop(0)
+        if isinstance(got, Exception):
+            raise got
+        return got
+    agent.call = answer
+    return waits
+
+
+said, no_room = {'message': {'content': 'Remove the spoon.'}}, []
+real_room, agent.make_room = agent.make_room, lambda job, need=0: no_room.append(need)
+for bad in (TimeoutError('timed out'), urllib.error.HTTPError('u', 500, 'x', {}, None), {'message': {'content': ' '}}, {'error': 'x'}):
+    waits = flaky(bad, said)
+    assert english('숟가락을 지워줘') == 'Remove the spoon.' and waits == [60, 120], (bad, waits)
+assert no_room == [agent.FIND_MEMORY] * 4            # 다시 하기 전에만 그래픽 메모리를 살핌
+waits = flaky(said)
+assert english('숟가락을 지워줘') == 'Remove the spoon.' and waits == [60] and len(no_room) == 4
+waits = flaky(TimeoutError(), TimeoutError())
+assert english('숟가락을 지워줘') == '숟가락을 지워줘' and waits == [60, 120]
+
+
+class Stopped(QuietJob):
+    def check(self):
+        raise agent.Stop()
+
+
+class Unready:
+    tries = 0
+
+    def need(self, name, job):
+        self.tries += 1
+        raise agent.Refused('AI가 켜지지 않았어요.')
+
+
+waits, unready = flaky(TimeoutError(), said), Unready()
+try:
+    agent.in_english(Stopped(), pc.agent.engines, '숟가락을 지워줘')
+    raise AssertionError('취소해야 함')
+except agent.Stop:
+    assert waits == [60]                               # 취소한 일은 다시 하지 않음
+assert agent.in_english(QuietJob(), unready, '숟가락을 지워줘') == '숟가락을 지워줘' and unready.tries == 1      # AI가 안 켜지면 기다림을 되풀이하지 않음
+agent.make_room = real_room
+
+
 # 노래: 가사를 맡기면 대화 모델이 설명과 가사를 함께, 쓴 가사는 그대로. 연주곡은 노래 없이라고 적음
 plan = lambda text, lyrics: agent.plan_song(QuietJob(), pc.agent.engines, text, lyrics, 60)
 answers = [{'caption': 'Warm ballad', 'lyrics': '눈이 와'}, {'caption': 'Calm piano', 'lyrics': ''}, {'caption': 'Pop'}]
