@@ -619,7 +619,7 @@ addEventListener('keyup', e => { held[e.code] = false; });
 
 /* 뒤로: 덮은 화면 닫기 → 멈춤 → 마을. 마을에서는 false (게임 목록으로) */
 function back() {
-    if (pack.open) { toast(pack.wares ? '전리품을 고르고 아래 단추를 눌러 주세요' : '아래 단추로 가방을 닫아 주세요'); return true; }
+    if (pack.open) { toast(`'${$('packgo').textContent}'를 누르면 가방을 닫아요`); return true; }
     if (page === 'gift') { toast('유물을 하나 골라 주세요'); return true; }
     if (page === 'pause') { if (live) shut(); return true; }
     if (ROAD.includes(page)) { DO.rest(); return true; }

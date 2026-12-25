@@ -206,10 +206,15 @@ def play():
     if not js("return pack.took()"):      # 그 자리에 물약이 있으면 제자리로 돌아가므로, 물약부터 옮김
         drag(js("const r = pack.items.find(o => o.k === 'potion').el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]"), cell('potion', 3, 3))
         drag(ware('fire'), cell('fire', 1, 0))
-    assert js("return pack.items.find(o => o.k === 'fire').x") == 1 and '1/2' in text('#packtop') and text('#packgo') == '합치고 떠나기' and js("return document.querySelectorAll('.joint.mix').length") == 1, js('return pack.dump()')
+    assert js("return pack.items.find(o => o.k === 'fire').x") == 1 and '1/2' in text('#packtop') and text('#packgo') == '떠나기' and not js("return document.getElementById('packmix').disabled") and js("return document.querySelectorAll('.joint.mix').length") == 1, js('return pack.dump()')
     touch('touchStart', ware('stone')); touch('touchEnd'); time.sleep(.08); assert '숫돌' in text('#about')
     tap('[data-c=take]'); assert js('return pack.took()') == 2
     drag(ware('boots'), cell('boots', 2, 2)); assert js('return pack.took()') == 2 and '두 개까지만' in js("return document.getElementById('toast').textContent")
+    # 합쳐도 가방은 열려 있고, 합쳐서 사라진 룬도 가져간 것으로 침 (셋째는 여전히 못 가져감). 새 무기에 엉뚱한 '붙이면' 설명이 없음
+    tap('#packmix'); assert js("return pack.open && pack.mine().some(o => o.k === 'flame') && !pack.all('fire').length && document.getElementById('packmix').disabled") and '2/2' in text('#packtop') and text('#packgo') == '떠나기'
+    assert '화염검' in text('#about') and '붙이면' not in text('#about') and '완성' in js("return document.getElementById('toast').textContent"); tap('#packmix'); assert js('return pack.open')
+    drag(ware('boots'), cell('boots', 3, 2)); assert js("return pack.took() === 2 && !pack.all('boots').length")
+    js('window.ledgerBack()'); assert js('return pack.open') and "'떠나기'를 누르면" in js("return document.getElementById('toast').textContent")
     tap('#packgo'); wait("!pack.open && play.ph === 'door'", 4)
     assert js("return play.arms.map(a => a.k)") == ['flame'] and js("return pack.all('stone').length") == 1, js('return pack.dump()')
     wait("page === 'map'"); time.sleep(.25); assert '잊힌 숲 유적' in text('#ov') and js("return document.querySelectorAll('.node.open').length") == 3 and js("return document.querySelectorAll('.node.past').length") == 1
@@ -278,6 +283,12 @@ def play():
     js("play.hero.x = play.obs[0].x; play.hero.y = play.obs[0].y + 40"); wait("page === 'shop'"); time.sleep(.3)
     tap('[data-buy="3"]'); wait("page === 'forge'"); time.sleep(.3); had = js('return [play.gem, pack.mine().reduce((n, o) => n + o.s, 0)]'); tap('[data-star]'); wait("page === 'shop'"); time.sleep(.3)
     assert js('return [play.gem, pack.mine().reduce((n, o) => n + o.s, 0)]') == [had[0] - r[3][2], had[1] + 1]
+    # 산 것을 합쳐도 값은 냄. 짝이 남았는데 떠나면 합치지 않고 그대로
+    js("play.home1 = pack.dump(); pack.load([['sword', 0, 0, 0, 0]], pack.home, pack.power); play.equip(); play.gem = 100; play.stock = [['fire', 0, 20, 0], ['fire', 0, 30, 0], ['potion', 0, 8, 0], ['star', 0, 16, 0]]; play.visit()"); time.sleep(.3)
+    tap('[data-buy="0"]'); wait('pack.open'); assert text('#packmix') == '사서 합치기'; tap('#packmix'); assert js("return pack.mine().map(o => o.k)") == ['flame'] and text('#packgo') == '사기' and text('#packmix') == '합치기'
+    tap('#packgo'); wait("page === 'shop'"); time.sleep(.3); assert js('return [play.gem, play.stock[0][3]]') == [80, 1]
+    js("pack.load([['sword', 0, 0, 0, 0]], pack.home, pack.power); play.equip()"); tap('[data-buy="1"]'); wait('pack.open'); assert not js("return document.getElementById('packmix').disabled"); tap('#packgo'); wait("page === 'shop'"); time.sleep(.3)
+    assert js("return [play.gem, pack.mine().map(o => o.k).join()]") == [50, 'sword,fire']; js('pack.load(play.home1, pack.home, pack.power); play.equip()')
     js('play.gem = 0; play.visit()'); assert js("return [...document.querySelectorAll('[data-buy]')].every(b => b.disabled)"); tap('[data-do=pass]'); wait("page === 'map'"); assert js('return [play.rooms, play.ph]') == [rooms + 1, 'door']
     visit('forge', 5, [0, 0]); had = js('return pack.mine().reduce((n, o) => n + o.s, 0)'); tap('[data-star]'); wait("page === 'map'"); assert js('return pack.mine().reduce((n, o) => n + o.s, 0)') == had + 1
     visit('spring', 5, [0, 0]); js('play.hero.hp = 1; springcard()'); time.sleep(.05); tap('[data-drink=full]'); wait("page === 'map'"); assert js('return play.hero.hp === play.hero.max')
@@ -353,7 +364,7 @@ def look():
         if (document.documentElement.scrollWidth > innerWidth) out.push('가로로 넘침'); return out"""
     BIG = "pack.show([['bow', 0], ['spear', 1], ['shield', 0], ['glass', 0]], () => {})"
     LOOK = {'마을': ('', '#town button'), '싸움': ("DO.resume()", '#stop, #bagb, #roll, #ult'), '유물': ("gift(['belt', 'compass', 'feather'])", '#ov button'), '지도': ("play.n = 4; play.trail = [0]; play.chart()", '#ov .btn, .node.open'), '첫 지도': ("play.n = 3; play.trail = [0, 0, 0]; play.chart()", '#ov .btn, .node.open'),
-            '상인': ("play.n = 2; shopcard([['axe', 1, 32, 0], ['bow', 0, 20, 0], ['potion', 0, 8, 0], ['star', 0, 16, 1]], 99)", '#ov button'), '대장간': ('forgecard(play.dull(), 0)', '#ov button'), '샘': ('springcard()', '#ov button'), '멈춤': ('shut(); pause()', '#ov button'), '가방': (f"shut(); {BIG}", '#packgo, .thing'), '설명': ("pack.sel = pack.items.find(o => o.k === 'spear'); pack.lay()", '#packgo, [data-c]'),
+            '상인': ("play.n = 2; shopcard([['axe', 1, 32, 0], ['bow', 0, 20, 0], ['potion', 0, 8, 0], ['star', 0, 16, 1]], 99)", '#ov button'), '대장간': ('forgecard(play.dull(), 0)', '#ov button'), '샘': ('springcard()', '#ov button'), '멈춤': ('shut(); pause()', '#ov button'), '가방': (f"shut(); {BIG}", '#packmix, #packgo, .thing'), '설명': ("pack.sel = pack.items.find(o => o.k === 'spear'); pack.lay()", '#packmix, #packgo, [data-c]'),
             '결과': ("pack.close(); play.hero.guard = 0; play.hero.inv = 0; play.hero.hp = 1; pack.items = pack.items.filter(o => o.k !== 'potion'); play.ouch(0, 0)", None)}
     for query in ('', '?web'):      # 앱, 브라우저(위쪽 바가 있음)
         for w, h in ((360, 640), (390, 844), (844, 390), (820, 1180), (1280, 760)):

@@ -2,7 +2,7 @@
 'use strict';
 const PICKS = 2;             // 방마다 가져갈 수 있는 전리품 수 (모험가의 나침반이 있으면 셋)
 const pack = {
-    open: false, picks: PICKS, items: [], id: 0, cols: 4, rows: 4, sel: null, cell: 50, wares: null, home: {}, power: powerOf({}, 0),
+    open: false, picks: PICKS, used: 0, items: [], id: 0, cols: 4, rows: 4, sel: null, cell: 50, wares: null, home: {}, power: powerOf({}, 0),
 
     /* 저장한 모양 [[이름, x, y, 돌림, 별], …] ↔ 가방 속 물건 */
     load(list, home, power) {
@@ -73,7 +73,7 @@ const pack = {
 
     /* wares가 없으면 정리만. price가 있으면 상인에게서 사는 것 */
     show(wares, done, price = 0) {
-        Object.assign(this, { open: true, done, wares, price, got: 0, items: this.mine(), sel: null });
+        Object.assign(this, { open: true, done, wares, price, got: 0, used: 0, items: this.mine(), sel: null });
         for (const o of this.items) o.was = true;
         for (const [k, s] of wares || []) this.put(k, 0, 0, 0, s, false);
         $('pack').classList.add('on');
@@ -82,7 +82,8 @@ const pack = {
     },
     close() { this.open = false; $('pack').classList.remove('on'); },
     many() { return this.picks > PICKS ? '세' : '두'; },
-    took() { return this.items.filter(o => o.own && !o.was).length; },
+    /* 새로 넣은 수. 합쳐서 사라진 것(used)도 셈: 합치고 나서 더 가져가거나, 산 것을 값 없이 가져가지 않게 */
+    took() { return this.used + this.items.filter(o => o.own && !o.was).length; },
 
     /* ── 놓기 ── */
     fit() {
@@ -177,13 +178,15 @@ const pack = {
         this.about(pairs);
     },
     about(pairs = this.pairs()) {
-        const o = this.sel, n = this.took(), mine = k => this.all(k).length ? 0 : 1, l = o ? MIX.filter(m => m.includes(o.k) && opened(m[0], this.home) && opened(m[1], this.home)).sort((p, q) => mine(p[0]) - mine(q[0])).slice(0, 2) : [];      // 이것으로 만들 수 있는 새 무기 둘까지. 룬이면 지금 가진 무기의 것부터
+        const o = this.sel, n = this.took(), mine = k => this.all(k).length ? 0 : 1, l = o ? MIX.filter(m => (m[0] === o.k || m[1] === o.k) && opened(m[0], this.home) && opened(m[1], this.home)).sort((p, q) => mine(p[0]) - mine(q[0])).slice(0, 2) : [];      // 이것으로 만들 수 있는 새 무기 둘까지. 룬이면 지금 가진 무기의 것부터
         fill($('packtop'), `<h2>${this.price ? '떠돌이 상인' : this.wares ? '전리품' : '가방 정리'}</h2><p>${this.price ? `가방에 넣으면 보석 <b>${num(this.price)}</b>개를 내요` : this.wares ? `${this.many()} 개까지 가방에 넣을 수 있어요 <b>${n}/${this.picks}</b>` : '자리를 바꾸거나 버릴 수 있어요'}</p>`);
         fill($('about'), o
             ? `<span><b>${THING[o.k].n}${stars(o.s)}</b><small>${describe(o)}${l.length ? `. <em>${l.map(m => m[0] === o.k ? `${THING[m[1]].n}을 붙이면 ${THING[m[2]].n}` : `${THING[m[0]].n}에 붙이면 ${THING[m[2]].n}`).join(', ')}</em>` : ''}</small></span><span class="acts">${GEAR[o.k][0] !== GEAR[o.k][1] ? '<button type="button" class="btn" data-c="turn">돌리기</button>' : ''}<button type="button" class="btn" data-c="${o.own ? 'drop' : 'take'}">${o.own ? '빼기' : '넣기'}</button></span>`
             : `<span><b>붙이면 힘이 생겨요</b><small>숫돌과 룬은 무기 옆 칸에, 같은 물건은 둘씩 붙여 두세요.${finger ? ' 물건을 누르면 설명이 나와요.' : ' 끌면서 R을 누르면 돌아가요.'}</small></span>`);
-        fill($('packgo'), this.price ? (!n ? '사지 않기' : pairs.length ? '사서 합치기' : '사기') : pairs.length ? '합치고 떠나기' : this.wares && !n ? '그냥 떠나기' : '가방 메고 떠나기');
-        $('packgo').classList.toggle('glow', !!pairs.length);
+        fill($('packmix'), this.price && pairs.some(([a, b]) => !a.was || !b.was) ? '사서 합치기' : '합치기');
+        $('packmix').disabled = !pairs.length;
+        $('packmix').classList.toggle('glow', !!pairs.length);
+        fill($('packgo'), this.price ? (n ? '사기' : '사지 않기') : this.wares && !n ? '그냥 떠나기' : '떠나기');
     },
 
     /* ── 단추 ── */
@@ -278,29 +281,40 @@ const pack = {
         e.addEventListener('keydown', ev => { if (ev.key !== 'Enter') return; if (this.sel === o) this.act(o.own ? 'drop' : 'take'); else { this.sel = o; this.lay(); } });
     },
 
-    /* 붙어 있는 짝을 모두 합치고 떠남 */
+    /* 붙어 있는 짝을 모두 합침. 새로 넣은 것이 들어갔으면 그만큼 이미 가져간 것으로 침 */
     merge() {
         const made = [];
-        for (let l = this.pairs(), n = 0; l.length && n < 6; l = this.pairs(), n++) for (const [a, b, k, s] of l) { this.items = this.items.filter(o => o !== b); Object.assign(a, { k, s }); if (!made.includes(a)) made.push(a); }
+        for (let l = this.pairs(), n = 0; l.length && n < 6; l = this.pairs(), n++) for (const [a, b, k, s] of l) {
+            this.used += !a.was + !b.was;
+            this.items = this.items.filter(o => o !== b);
+            Object.assign(a, { k, s, was: true });
+            if (!made.includes(a)) made.push(a);
+        }
         return made.filter(o => this.items.includes(o));
     },
-    go() {
-        this.got = this.took();
-        const end = () => { this.items = this.mine(); this.close(); this.done(); }, made = this.merge();
-        if (!made.length) { SFX.tap(); end(); return; }
+    /* '합치기': 가방은 열어 둠. 빈칸에 더 넣거나 자리를 바꿀 수 있게 */
+    mix() {
+        const made = this.merge();
+        if (!made.length) return;
         this.sel = made[0];
         SFX.fuse();
         this.lay();
-        for (const o of made) o.el.classList.add('made');
-        $('packgo').disabled = true;
+        for (const { el } of made) { el.classList.remove('made'); void el.offsetWidth; el.classList.add('made'); }      // 이어서 또 합쳐도 다시 빛나게
         toast(`${THING[made[0].k].n}${made[0].s ? ` 별 ${made[0].s}개` : ''} 완성!`, 1300);
-        setTimeout(() => { $('packgo').disabled = false; if (this.open) end(); }, 1100);
+    },
+    /* '떠나기': 짝이 남아 있어도 합치지 않고 그대로 */
+    go() {
+        this.got = this.took();
+        SFX.tap();
+        this.items = this.mine();
+        this.close();
+        this.done();
     },
 };
 /* 끌고 난 바로 뒤의 누르기는 click이 안 생길 때가 있어서, 손을 떼는 순간 누른 것으로 침 */
 {
     let from = null, at = -1e9;
-    const hit = e => e.target.closest('#packgo, [data-c]'), act = b => b.id ? pack.go() : pack.act(b.dataset.c);
+    const hit = e => e.target.closest('#packmix, #packgo, [data-c]'), act = b => b.id === 'packmix' ? pack.mix() : b.id ? pack.go() : pack.act(b.dataset.c);
     $('pack').addEventListener('pointerdown', e => { from = hit(e); });
     $('pack').addEventListener('pointerup', e => {
         const b = from;

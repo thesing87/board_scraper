@@ -271,7 +271,8 @@ a { color: inherit; text-decoration: none; }
 #about em { color: var(--bk-gold2); }
 .acts { display: grid; gap: 7px; }
 .stage .acts .btn { min-height: 40px; padding: 3px 14px 7px; border-radius: 13px; }
-.stage #packgo { position: relative; width: min(100%, 460px); }
+#packend { position: relative; display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; width: min(100%, 460px); }
+.stage #packend .btn { padding-inline: 8px; font-size: 20px; white-space: nowrap; }
 
 /* ───────── 넓은 화면 (PC, 눕힌 태블릿) ───────── */
 @container (min-aspect-ratio: 1/1) and (min-width: 700px) {
@@ -284,7 +285,7 @@ a { color: inherit; text-decoration: none; }
     #picker img { height: 98px; }
     #row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #row :first-child { grid-column: 1 / -1; }
-    #about, .stage #packgo { width: min(100%, 700px); }
+    #about, #packend { width: min(100%, 700px); }
     .acts { grid-auto-flow: column; }
     .play #roll { right: 28px; bottom: 28px; }
     .play #arms { left: 28px; bottom: 28px; }
@@ -335,7 +336,7 @@ a { color: inherit; text-decoration: none; }
     #pack { gap: 6px; padding-block: 10px; }
     #packtop h2 { display: none; }
     #about { min-height: 62px; padding-block: 4px; }
-    .stage #packgo { min-height: 42px; }
+    .stage #packend .btn { min-height: 42px; }
 }
 /* ───────── 새 그림 단추와 틀 ───────── 그림 하나를 아홉 조각으로 늘여 씀(border-image). 글자는 그대로 화면 글자 */
 .stage {

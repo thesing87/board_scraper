@@ -35,7 +35,6 @@ const setTimeout = f => later.push(f);
 """
 BOT = r"""
 pack.lay = pack.fit = () => {};
-pack.go = () => { pack.merge(); pack.items = pack.mine(); pack.close(); pack.done(); };
 /* 사람 흉내. wit(0~1)은 위험을 알아채는 정도: 반의 반 초마다 알아챘는지 새로 정함 */
 let casts = 0, wit = .78, awake = true, tick = 0, was = [0, 0], around = 0;
 function think() {
@@ -106,7 +105,7 @@ const shopcard = stock => { const l = stock.map((q, i) => [q, i]).filter(([q, i]
 const forgecard = l => { const best = [...l].sort((p, q) => (THING[q.k].hit ? THING[q.k].hit / THING[q.k].cd : 3) - (THING[p.k].hit ? THING[p.k].hit / THING[p.k].cd : 3))[0], o = wit < .5 && l.length ? pickOne(l) : best; asked = () => o ? play.temper(o.id) : play.pass(); };
 const springcard = () => { const h = play.hero; asked = () => play.drink(h.max - h.hp > 2 ? 'full' : 'more'); };
 const WORTH = { rang: 3.6, book: 3.4 };      // 피해만으로 셈하기 어려운 무기
-/* 전리품을 둘까지: 힘이 되는 것과 합쳐지는 자리를 고름. 서툰 쪽은 아무거나 */
+/* 전리품을 둘까지: 힘이 되는 것과 합쳐지는 자리를 고르고, 넣을 때마다 합쳐서 빈칸을 다시 씀. 서툰 쪽은 아무거나 넣고 끝에 한 번 합침 */
 function pick() {
     const kind = o => THING[o.k];
     for (let g = 0; g < pack.picks; g++) {
@@ -133,10 +132,13 @@ function pick() {
         }
         if (!best) break;
         best.o.r = best.r;
-        pack.take(best.o, best.x, best.y);
+        if (!pack.take(best.o, best.x, best.y)) throw Error('넣지 못함 ' + pack.took());
+        pack.merge();
     }
     /* 겹치거나 밖으로 나간 것이 없어야 함 */
     for (const o of pack.mine()) if (!pack.fits(o, o.x, o.y)) throw Error('가방이 겹침 ' + JSON.stringify(pack.dump()));
+    pack.merge();
+    if (pack.took() > pack.picks) throw Error('너무 많이 가져감 ' + pack.took());
     pack.go();
 }
 /* 한 모험. resume이면 방마다 저장한 것을 되살려 이어서 함 */
