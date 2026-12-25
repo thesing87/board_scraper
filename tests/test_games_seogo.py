@@ -1,5 +1,5 @@
 """게임 '서고의 밤'의 저장 (games.py, /api/games/seogo): 하던 판을 다른 기기에서 이어 하기, 한 판의 점수와 금화는 한 번만,
-금화로 힘 키우기, 이번 주 가족 순위(스테이지마다, 키운 힘 없이 한 판만), 해금(도전을 채우거나 금화로), 예전 기록 옮기기, 게임 기능이 없는 사람 막기"""
+금화로 힘 키우기, 이번 주 가족 순위(스테이지마다, 키운 힘 없이 한 판만), 해금(도전을 채우거나 금화로), 깊은 밤 단계, 끝없는 밤의 기록, 밤참 가방, 옷장, 예전 기록 옮기기, 게임 기능이 없는 사람 막기"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT
@@ -51,7 +51,8 @@ for token, want in ((None, 401), (guest_key, 403)):
 # 2) 처음: 금화 0, 하던 판 없음, 순위 비어 있음
 code, s = call(mom_key)
 assert code == 200 and s['gold'] == 0 and s['power'] == {} and s['run'] is None and s['best'] is None and s['plays'] == 0, s
-assert s['week'] == {**{k: {'rows': [], 'last': None} for k in ('lib', 'yard', 'press', 'sky')}, 'rows': [], 'last': None} and s['shop']['hp'][0] == 100, s
+assert s['week'] == {**{k: {'rows': [], 'last': None, 'over': []} for k in ('lib', 'yard', 'press', 'sky')}, 'rows': [], 'last': None, 'over': []} and s['shop']['hp'][0] == 100, s
+assert s['deep'] == {'lib': -1, 'yard': -1, 'press': -1, 'sky': -1} and s['bag']['kit'] == [] and s['bag']['wear'] == {} and not any(c['have'] for c in s['bag']['coats'].values()), s
 assert len(s['locks']) == 19 and not any(l['open'] or l['have'] for l in s['locks'].values()), s['locks']
 
 # 3) 하던 판: 휴대폰에서 저장 → PC에서 그대로 읽음. 순번이 늦은 저장은 받지 않고 지금 상태를 돌려줌
@@ -151,19 +152,95 @@ assert f['week']['yard']['rows'][0]['name'] == '엄마' and len(f['week']['yard'
 with _db() as conn, conn:
     for col in ('stage', 'hero', 'beat', 'evos', 'chests'):
         conn.execute(f'ALTER TABLE seogo_scores DROP COLUMN {col}')
-    conn.execute('ALTER TABLE seogo_saves DROP COLUMN opened')
+    for col in ('deep', 'over'):
+        conn.execute(f'ALTER TABLE seogo_scores DROP COLUMN {col}')
+    for col in ('opened', 'closet'):
+        conn.execute(f'ALTER TABLE seogo_saves DROP COLUMN {col}')
 storage._initialized = False; storage.init_db()
 s = call(mom_key)[1]
 assert {'skill.clock', 'stage.yard'} <= opened(s) and not opened(s) & {'weapon.scissors', 'stage.press'} and s['week']['yard']['rows'] == [], s['locks']
+assert s['deep'] == {'lib': 0, 'yard': -1, 'press': -1, 'sky': -1} and s['bag']['kit'] == [], s['deep']     # 예전에 이긴 판은 보통 밤을 이긴 것
 storage._initialized = False; storage.init_db()     # 두 번 켜도 그대로
 assert opened(call(mom_key)[1]) == opened(s)
 
-# 8) 화면(seogo-sim.js)과 서버가 같은 식·같은 이름을 쓰는지
+# 8) 깊은 밤: 스테이지마다 앞 단계를 이기면 다음 단계가 열림. 점수는 한 단계에 10%, 금화는 한도가 20%씩 늘어남
+ana, ana_key = make_user('ana1', '아나', ['yeye', 'games'])
+send = lambda run, key=ana_key, **more: call(key, {'action': 'finish', 'run': run, 'result': {**END, **more}})[1]
+f = send('run-deep0', deep=1)                      # 아직 보통 밤도 못 이겼는데 깊은 밤을 이겼다고 함
+assert f['deep']['lib'] == 0 and f['score'] == 21500 and f['week']['lib']['rows'][0]['name'] != '아나' and all(not r['me'] for r in f['week']['lib']['rows']), f
+f = send('run-deep1', deep=1)
+assert f['deep'] == {'lib': 1, 'yard': -1, 'press': -1, 'sky': -1} and f['score'] == 23650 and [(r['name'], r['deep']) for r in f['week']['lib']['rows'] if r['me']] == [('아나', 1)], f
+f = send('run-deep2', deep=2, win=False, secs=599)
+assert f['deep']['lib'] == 1 and f['score'] == (5990 + 6000 + 2000 + 4500) * 12 // 10, f                                  # 못 이기면 다음 단계는 안 열림
+assert send('run-deep3', deep=3)['deep']['lib'] == 1 and send('run-deep4', deep='x')['deep']['lib'] == 1                    # 건너뛰거나 깨진 값
+assert send('run-deep5', deep=2, gold=10**9)['earned'] == (100 + 600 * 12) * 140 // 100
+assert not send('run-deep6', deep=3)['bag']['coats']['star']['have'] and send('run-deep7', deep=4)['deep']['lib'] == 4
+f = send('run-deep8', deep=5)
+assert f['deep']['lib'] == 5 and f['bag']['coats']['star'] == {'hero': 'lib', 'gold': None, 'have': True}, f['bag']       # 5단계를 이기면 별밤 외투
+
+# 9) 끝없는 밤: 이긴 판을 같은 번호로 이어 감. 버틴 시간과 그동안의 금화만 더하고, 순위는 시간으로 따로
+gold = f['gold']
+NIGHT = {**RUN, 't': 663.4, 'lv': 30, 'endless': 1}
+assert call(ana_key, {'action': 'save', 'run': 'run-deep8', 'seq': 20, 'data': {**RUN, 't': 500}})[1]['stale'] is True      # 끝난 판의 보통 저장은 안 받음
+assert call(ana_key, {'action': 'save', 'run': 'run-deep8', 'seq': 21, 'data': NIGHT})[1]['stale'] is False
+assert call(ana_key, query='?brief=1')[1]['run'] == {'level': 30, 'left': 0, 'over': 63}
+assert call(ana_key, {'action': 'save', 'run': 'run-deep2', 'seq': 1, 'data': NIGHT})[1]['stale'] is True                    # 못 이긴 판은 이어 갈 수 없음
+send('run-deep8', deep=5)                                                                                                 # 결과를 다시 보내도 하던 끝없는 밤은 그대로
+assert call(ana_key)[1]['run']['data']['t'] == 663.4
+over = lambda run, key=ana_key, **r: call(key, {'action': 'over', 'run': run, 'result': r})
+code, f = over('run-deep8', secs=204, gold=60)
+assert code == 200 and f['earned'] == 60 and f['gold'] == gold + 60 and f['over'] == 204 and f['record'] and not f['again'] and f['run'] is None, f
+assert f['week']['lib']['over'] == [{'name': '아나', 'over': 204, 'me': True}] and f['best']['score'] == 21500 * 15 // 10, f['week']['lib']     # 점수는 그대로
+f = over('run-deep8', secs=900, gold=500)[1]
+assert f['again'] and f['earned'] == 0 and f['over'] == 204 and f['gold'] == gold + 60, f
+assert call(ana_key, {'action': 'save', 'run': 'run-deep8', 'seq': 30, 'data': NIGHT})[1]['stale'] is True                   # 끝난 뒤에 온 저장
+assert over('run-deep2', secs=10, gold=1)[0] == 400 and over('run-none1', secs=10, gold=1)[0] == 400 and over('x', secs=1)[0] == 400
+f = over('run-deep7', secs=10**9, gold=10**9)[1]
+assert f['over'] == games.MAX_OVER and f['earned'] == games.MAX_OVER * 12 * 180 // 100 and f['week']['lib']['over'][0]['over'] == games.MAX_OVER, f
+send('run-mine1', mom_key, ranked=False); assert [r['name'] for r in over('run-mine1', mom_key, secs=50, gold=5)[1]['week']['lib']['over']] == ['아나']     # 키운 힘을 쓴 판은 여기서도 빠짐
+
+# 10) 밤참 가방: 값만큼 줄고 둘까지. 챙겨 간 판이 처음 저장될 때 한 번만 빠지고, 그 판은 순위에 안 올라감
+def purse(key, gold):
+    with _db() as conn, conn:
+        conn.execute("UPDATE seogo_saves SET gold = ? WHERE user_id = ?", (gold, key))
+purse(ana, 700)
+stow = lambda k: call(ana_key, {'action': 'stow', 'key': k})
+assert stow('relic')[1]['gold'] == 300 and stow('relic')[1]['gold'] == 300 and stow('rice')[1]['bag']['kit'] == ['relic', 'rice']
+code, s = stow('luck')
+assert code == 400 and '둘까지' in s['message'] and stow('nope')[0] == stow(None)[0] == stow(['rice'])[0] == 400
+packed = {**RUN, 'kit': ['relic', 'rice']}
+call(ana_key, {'action': 'save', 'run': 'run-pack1', 'seq': 1, 'data': packed})
+assert call(ana_key)[1]['bag']['kit'] == [] and stow('rice')[1]['gold'] == 120
+call(ana_key, {'action': 'save', 'run': 'run-pack1', 'seq': 2, 'data': packed})
+f = send('run-pack1', kit=['relic', 'rice'], kills=99999, stage='yard')
+assert f['bag']['kit'] == ['rice'] and f['week']['yard']['rows'] == [], f['bag']                     # 새로 챙긴 주먹밥은 그대로
+f = send('run-pack2', kit=['rice'])
+assert f['bag']['kit'] == [], f['bag']                                                             # 한 번도 저장 못 하고 끝난 판
+purse(ana, 100); code, s = stow('relic')
+assert code == 400 and '모자라요' in s['message']
+
+# 11) 옷장: 한 번 사면 계속. 도전으로 받는 옷은 살 수 없음
+wear = lambda k, key=ana_key: call(key, {'action': 'wear', 'key': k})
+assert wear('han')[0] == 400
+purse(ana, 2500)
+s = wear('han')[1]
+assert s['gold'] == 1300 and s['bag']['wear'] == {'lib': 'han'} and s['bag']['coats']['han']['have'], s['bag']
+s = wear('rain')[1]
+assert s['gold'] == 300 and s['bag']['wear'] == {'lib': 'han', 'post': 'rain'}, s['bag']
+assert wear('star')[1]['bag']['wear']['lib'] == 'star' and wear('lib')[1]['bag']['wear'] == {'post': 'rain'} and wear('han')[1]['gold'] == 300
+purse(mom, 9000); code, s = wear('star', mom_key)
+assert code == 400 and '5단계' in s['message'] and wear('nope')[0] == wear(None)[0] == wear(3)[0] == 400
+
+# 12) 화면(seogo-sim.js)과 서버가 같은 식·같은 이름을 쓰는지
 sim = open(os.path.join(ROOT, 'app', 'static', 'seogo-sim.js'), encoding='utf-8').read()
 power = re.search(r'const POWER = \{(.*?)\n\};', sim, re.S).group(1)
 assert re.findall(r'^    (\w+): \{', power, re.M) == list(games.SHOP), '키우는 힘의 이름이 달라요'
 assert f'const RUN = {games.RUN_SECS};' in sim
 assert 'G.kills * 2 + G.lv * 50 + G.down * 1500 + (win ? 3000 : 0)' in sim and games.score_of(10, 2, 3, 1, True) == 100 + 4 + 150 + 1500 + 3000
+deep = open(os.path.join(ROOT, 'app', 'static', 'seogo-deep.js'), encoding='utf-8').read()
+table = lambda text, what: re.search(rf'const {what} = [\[{{](.*?)\n[\]}}];', text, re.S).group(1)
+assert len(re.findall(r"\{ n: '", table(deep, 'DEEP'))) == games.DEEP + 1 and f'const PAY = {games.PAY}, HONOR = {games.HONOR};' in deep and f'const KITS = {games.KITS};' in deep
+assert re.findall(r'^    (\w+): \{', table(deep, 'KIT'), re.M) == list(games.KIT) and games.score_of(10, 2, 3, 1, True, 3) == (100 + 4 + 150 + 1500 + 3000) * 13 // 10
 
 # 해금: 이름·채울 만큼·스테이지와 캐릭터가 화면과 같은지 (여는 도전의 글에 적힌 숫자까지)
 ui = open(os.path.join(ROOT, 'app', 'static', 'seogo.js'), encoding='utf-8').read()
@@ -179,6 +256,14 @@ for g, what in (('stage', 'STAGES'), ('hero', 'HERO'), ('skill', 'SKILL'), ('wea
     assert {k.split('.')[1] for k in games.LOCKS if k.startswith(g + '.')} <= set(names(what)), g
 assert re.findall(r"^    (\w+): \{[^\n]*\n\s+n: '[^']+', shut: true", sim, re.M) == [k.split('.')[1] for k in games.LOCKS if k.startswith('weapon.')]
 
+# 옷: 이름과 입는 캐릭터가 같고 그림이 모두 있음. 둘째 모습과 준비물의 그림도
+art4 = open(os.path.join(ROOT, 'app', 'static', 'seogo-art4.js'), encoding='utf-8').read()
+coats = re.findall(r"(\w+): \{ n: '[^']+', h: '(\w+)', art: '(\w+)' \}", table(ui, 'COATS'))
+assert {k: h for k, h, _ in coats} == {k: h for k, (h, _) in games.COATS.items()}, coats
+pics = [a for *_, a in coats] + re.findall(r"art: '(\w+)'", table(deep, 'SECOND')) + re.findall(r"ic: '(\w+)'", table(deep, 'KIT')) + ['deepMoon', 'endless']
+assert len(pics) == 8 + 6 + 4 + 2 and all(re.search(rf'\b{k}: \{{', art4) for k in pics), pics
+with open(os.path.join(ROOT, 'app', 'static', 'seogo', 'sheet4.webp'), 'rb') as f:
+    assert f"ART4_V = '{hashlib.md5(f.read()).hexdigest()[:8]}'" in art4
 # 사건과 유물의 그림이 모두 있고, 그림 묶음의 판 표시가 파일과 맞는지 (안 맞으면 고친 그림이 안 보임)
 part = lambda name: open(os.path.join(ROOT, 'app', 'static', name), encoding='utf-8').read()
 quest, art3 = part('seogo-quest.js'), part('seogo-art3.js')
@@ -187,12 +272,12 @@ assert len(pics) == 17 and all(re.search(rf'\b{k}: \{{', art3 + part('seogo-art.
 with open(os.path.join(ROOT, 'app', 'static', 'seogo', 'sheet3.webp'), 'rb') as f:
     assert f"ART3_V = '{hashlib.md5(f.read()).hexdigest()[:8]}'" in art3
 
-# 9) 화면 파일과 잠금: 로그인 전에는 로그인 창으로, 사람을 지우면 기록도 함께 지워짐
-for path in ('/seogo.js', '/seogo-sim.js', '/seogo-art.js', '/seogo-art2.js', '/seogo-art3.js', '/seogo-quest.js', '/seogo-pen.js', '/seogo-draw.js', '/seogo-music.js', '/seogo.css'):
+# 13) 화면 파일과 잠금: 로그인 전에는 로그인 창으로, 사람을 지우면 기록도 함께 지워짐
+for path in ('/seogo.js', '/seogo-sim.js', '/seogo-art.js', '/seogo-art2.js', '/seogo-art3.js', '/seogo-art4.js', '/seogo-quest.js', '/seogo-deep.js', '/seogo-pen.js', '/seogo-draw.js', '/seogo-music.js', '/seogo.css'):
     with urllib.request.urlopen(f'http://127.0.0.1:{port}{path}') as r:
         assert r.status == 200 and len(r.read()) > 500, path
 # 그림이 모두 열리고 오래 보관하게 줌 (스도쿠의 책상과 목록 카드도 여기서)
-for path in (*(f'/seogo/{n}.webp' for n in ('sheet', 'sheet2', 'sheet3', 'logo', 'floor', 'hall', 'hall-w', 'cast', 'card', 'icon', *(f'{a}-{k}{b}' for k in ('yard', 'press', 'sky') for a, b in (('floor', ''), ('hall', ''), ('hall', '-w'))))), *(f'/sudoku/{n}.webp' for n in ('desk', 'desk-w', 'card')), '/bagknight/card.webp'):
+for path in (*(f'/seogo/{n}.webp' for n in ('sheet', 'sheet2', 'sheet3', 'sheet4', 'logo', 'floor', 'hall', 'hall-w', 'cast', 'card', 'icon', *(f'{a}-{k}{b}' for k in ('yard', 'press', 'sky') for a, b in (('floor', ''), ('hall', ''), ('hall', '-w'))))), *(f'/sudoku/{n}.webp' for n in ('desk', 'desk-w', 'card')), '/bagknight/card.webp'):
     with urllib.request.urlopen(f'http://127.0.0.1:{port}{path}?v=1') as r:
         assert r.status == 200 and r.headers['Content-Type'] == 'image/webp' and 'max-age=2592000' in r.headers['Cache-Control'], path
 with _db() as conn, conn:

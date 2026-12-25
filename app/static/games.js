@@ -66,7 +66,7 @@
             records: [rank && !window.GUEST ? `이번 주 ${where || '가족'} ${rank}위` : '', best ? score(best, d) : ''].filter(Boolean).join(' · '),
         };
     };
-    window.seogoSummary = kept('seogo', run => ({ status: `레벨 ${run.level}, 새벽까지 ${Math.floor(run.left / 60)}:${String(run.left % 60).padStart(2, '0')}`, progress: 1 - run.left / 600 }));
+    window.seogoSummary = kept('seogo', run => { const s = run.over ?? run.left; return { status: `레벨 ${run.level}, ${run.over == null ? '새벽까지' : '끝없는 밤'} ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, progress: 1 - run.left / 600 }; });
     window.kkachiSummary = kept('kkachi', run => ({ status: `${run.score.toLocaleString('ko-KR')}점, 가장 큰 과일 ${run.fruit}`, progress: run.big / 10 }));      // 막대는 수박(열째)까지
     window.bagknightSummary = kept('bagknight', run => ({ status: `${run.depth > 1 ? `깊이 ${run.depth}, ` : ''}${run.place}`, progress: run.room / 12 }));
     window.submarineSummary = kept('submarine', null, d => d.dives ? `${d.where_to}까지 열었어요, 전설의 보물 ${d.legends}/4` : '산호 바다에서 첫 잠수를 해 보세요', best => `한 번에 최고 ${best.toLocaleString('ko-KR')}`);

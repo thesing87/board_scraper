@@ -341,6 +341,7 @@ def _create_schema(conn):
         );
 
         -- 게임 '서고의 밤' (games.py): 회원마다 금화·키운 힘 {이름: 단계}·금화로 바로 연 것 {이름: 연 때}·하던 판 (판 번호, 저장할 때마다 커지는 순번, 내용)
+        -- closet: {kit 가방에 든 준비물, used 준비물을 챙겨 간 판 번호, coats 산 옷, wear {캐릭터: 입은 옷}}
         CREATE TABLE IF NOT EXISTS seogo_saves (
             user_id    INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
             gold       INTEGER NOT NULL DEFAULT 0,
@@ -349,9 +350,10 @@ def _create_schema(conn):
             run_id     TEXT,
             run_seq    INTEGER NOT NULL DEFAULT 0,
             run_json   TEXT,
+            closet     TEXT NOT NULL DEFAULT '{}',
             updated_at TEXT NOT NULL
         );
-        -- 끝난 판. ranked: 키운 힘 없이 한 판이면 1 (이번 주 가족 순위는 이것만). beat: 그 스테이지의 마지막 보스를 잠재웠으면 1, evos·chests: 진화한 무기와 연 상자 수
+        -- 끝난 판. ranked: 키운 힘 없이 한 판이면 1 (이번 주 가족 순위는 이것만). beat: 그 스테이지의 마지막 보스를 잠재웠으면 1, evos·chests: 진화한 무기와 연 상자 수, deep: 깊은 밤 단계, over: 이긴 뒤 끝없는 밤에 버틴 초
         CREATE TABLE IF NOT EXISTS seogo_scores (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
@@ -369,6 +371,8 @@ def _create_schema(conn):
             beat       INTEGER NOT NULL DEFAULT 0,
             evos       INTEGER NOT NULL DEFAULT 0,
             chests     INTEGER NOT NULL DEFAULT 0,
+            deep       INTEGER NOT NULL DEFAULT 0,
+            over       INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
             UNIQUE (user_id, run_id)
         );
@@ -1475,11 +1479,13 @@ def _add_missing_columns(conn):
     if board_user_cols and 'note' not in board_user_cols:
         conn.execute("ALTER TABLE board_users ADD COLUMN note TEXT NOT NULL DEFAULT ''")
     # 게임 '서고의 밤': 스테이지·캐릭터·해금 (예전 판은 모두 큰 서고. 보스 셋을 다 잠재웠으면 마지막 보스도 잠재운 것)
-    if 'opened' not in {row['name'] for row in conn.execute("PRAGMA table_info(seogo_saves)")}:
-        conn.execute("ALTER TABLE seogo_saves ADD COLUMN opened TEXT NOT NULL DEFAULT '{}'")
+    seogo_cols = {row['name'] for row in conn.execute("PRAGMA table_info(seogo_saves)")}
+    for name in ('opened', 'closet'):
+        if name not in seogo_cols:
+            conn.execute(f"ALTER TABLE seogo_saves ADD COLUMN {name} TEXT NOT NULL DEFAULT '{{}}'")
     seogo_cols = {row['name'] for row in conn.execute("PRAGMA table_info(seogo_scores)")}
     for name, ddl in (('stage', "TEXT NOT NULL DEFAULT 'lib'"), ('hero', "TEXT NOT NULL DEFAULT 'lib'"), ('beat', 'INTEGER NOT NULL DEFAULT 0'),
-                      ('evos', 'INTEGER NOT NULL DEFAULT 0'), ('chests', 'INTEGER NOT NULL DEFAULT 0')):
+                      ('evos', 'INTEGER NOT NULL DEFAULT 0'), ('chests', 'INTEGER NOT NULL DEFAULT 0'), ('deep', 'INTEGER NOT NULL DEFAULT 0'), ('over', 'INTEGER NOT NULL DEFAULT 0')):
         if name not in seogo_cols:
             conn.execute(f"ALTER TABLE seogo_scores ADD COLUMN {name} {ddl}")
             if name == 'beat':

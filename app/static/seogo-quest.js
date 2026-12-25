@@ -15,7 +15,7 @@ const RELIC = {
     sand: { n: '깨진 모래시계', way: '아슬아슬 피하기', ic: 'rSand', d: '적의 공격이 코앞에 오면 시간이 느려져요 (8초마다)', bad: '다시 뽑기를 못 써요' },
     ledger: { n: '욕심쟁이 장부', way: '금화 모으기', ic: 'rLedger', d: '가진 금화 10닢마다 공격이 1% 세져요', bad: '금화를 쓰면 그만큼 약해져요' },
 };
-const HOLDS = 2;                                                        // 한 판에 가지는 유물
+const HOLDS = 2;                                                        // 한 판에 가지는 유물 (유물 상자를 챙겼으면 하나 더: holds)
 const owns = k => G.rel.includes(k);
 const throws = w => ['quill', 'plane', 'type', 'mail', 'scissors'].includes(w.k) && !(w.k === 'plane' && w.e);     // 날리는 무기 (종이 용은 날아다니지만 던지는 것이 아님)
 /* 고를 것 셋. 쌍거울은 날리는 무기가 있을 때만 */
@@ -40,7 +40,8 @@ function boons(m) {
 const stood = () => G.still > .25;
 const pace = () => stood() ? (owns('moon') ? 2 : 1) * (owns('fox') ? .7 : 1) : 1;
 const wealth = () => owns('ledger') ? 1 + Math.floor(G.gold / 10) * .01 : 1;
-const sip = v => { G.hp = Math.min(G.m.max, G.hp + v * (owns('thorn') ? .5 : 1)); };     // 차를 마심
+const sips = v => Math.round(v * (owns('thorn') ? .5 : 1) * (deeper(4) ? .5 : 1));     // 차를 마시면 차는 만큼 (가시 책갈피와 목마른 밤은 절반)
+const sip = v => { G.hp = Math.min(G.m.max, G.hp + sips(v)); };
 /* 유물이 주는 피해: 적이 단단해지는 만큼 세짐 */
 const might = v => v * tough(G.t);
 /* 쌍거울: 방금 나간 것(bolts의 n번째부터)을 뒤로도 하나씩 */
@@ -70,6 +71,7 @@ function spikes() {
 function brink() {
     for (const b of blots.a) if (hyp(b.x - G.x, b.y - G.y) < 66 && (G.x - b.x) * b.vx + (G.y - b.y) * b.vy > 0) return true;
     for (const z of traps.a) if (z.t < .45 && hyp(z.x - G.x, z.y - G.y) < z.r + 8) return true;
+    for (const z of zones.a) if (z.t < z.w && z.t > z.w - .4 && inside(z, G.x, G.y, 6)) return true;
     for (const e of near(G.x, G.y, 96)) if (e.st === 2 && (e.k === 'crane' || e.k === 'gear' || e.b.boss)) return true;
     return false;
 }
@@ -260,7 +262,7 @@ MOVE.gold = (e, dt, dx, dy, d) => {
 
 /* ───────── 상인 ───────── */
 const GOODS = {
-    tea: { n: '따끈한 찻주전자', ic: 'tea', cost: 80, d: () => `체력을 ${owns('thorn') ? '절반쯤' : '모두'} 채우고 최대 체력이 15 늘어요`, buy() { G.brew++; calc(); sip(G.m.max - G.hp); } },
+    tea: { n: '따끈한 찻주전자', ic: 'tea', cost: 80, d: () => `체력을 ${sips(100) < 100 ? '절반쯤' : '모두'} 채우고 최대 체력이 15 늘어요`, buy() { G.brew++; calc(); sip(G.m.max - G.hp); } },
     box: { n: '수상한 상자', ic: 'chest', cost: 150, d: () => '카드를 하나 더 골라요', buy() { G.pend++; G.chests++; G.boxes++; } },
     stone: { n: '비법 숫돌', ic: 'stone', cost: 320, d: () => `가장 많이 때린 ${weaponName(favorite())}의 피해가 25% 늘어요`, buy() { G.forge = favorite(); } },
 };
@@ -281,6 +283,7 @@ function extras(dt) {
     charms(dt);
     helper(dt);
     quests(dt);
+    moveZones(dt * lag());
 }
 /* 유물이나 상인 앞에서 멈춰 고를 차례인지. 고르기 화면을 열었으면 true */
 function pausing(dt) {
@@ -318,7 +321,7 @@ function packMore() {
 function unpackMore(s) {
     const known = (list, table) => Array.isArray(list) && list.every(k => typeof k === 'string' && Object.hasOwn(table, k));
     const { rel = [], due = 0, offer = null, plan = G.plan, late = null, feats = 0, brew = 0, forge = '', baby = 0, curse = 0, quest = null } = s;
-    if (!known(rel, RELIC) || rel.length > HOLDS || (offer && !known(offer, RELIC)) || !known(plan, QUEST) || plan.length !== 4 || (forge && !WEAP[forge]) || (quest && (!Object.hasOwn(QUEST, quest.k) || !Array.isArray(quest.p)))) return false;
+    if (!known(rel, RELIC) || rel.length > holds() || (offer && !known(offer, RELIC)) || !known(plan, QUEST) || plan.length !== 4 || (forge && !WEAP[forge]) || (quest && (!Object.hasOwn(QUEST, quest.k) || !Array.isArray(quest.p)))) return false;
     Object.assign(G, { rel: [...rel], due, offer, plan: [...plan], late, feats, brew, forge, curse, baby: baby ? { x: -34, y: -14, t: 0, to: null } : null, quest: quest ? { ...quest, p: quest.p.map(p => [...p]), id: 0 } : null });
     return true;
 }

@@ -1,5 +1,5 @@
 """게임 '서고의 밤'(/games/seogo/) 화면: 게임 목록에서 열기 → 손가락으로 움직이기 → 레벨업에서 고르기 → 멈춤 → 저장하고 나갔다가 이어서 하기
-→ 사건·유물·상인 → 쓰러짐·새벽과 점수·금화·가족 순위 → 힘 키우기 → 새로 열린 것·고르기·금화로 바로 열기·재주 단추 → 다른 기기에서 더 한 판 → 연결이 끊겼을 때 → 앱의 뒤로가기·탭 옮기기 → PC 키보드
+→ 사건·유물·상인 → 쓰러짐·새벽과 점수·금화·가족 순위 → 끝없는 밤으로 이어 가기와 보스 소개 → 힘 키우기·밤참 가방 → 깊은 밤·옷장 → 새로 열린 것·고르기·금화로 바로 열기·재주 단추 → 다른 기기에서 더 한 판 → 연결이 끊겼을 때 → 앱의 뒤로가기·탭 옮기기 → PC 키보드
 → 화면 크기마다 넘침 없음 → 속도 재기 → 그래픽 장치를 잃었을 때. 규칙 자체는 sim_seogo.py, 서버 저장은 test_games_seogo.py
 둘로 나눠 동시에 돌리려면 python tests/e2e_seogo.py play (앱까지), python tests/e2e_seogo.py look (키보드부터)"""
 import os, sys
@@ -247,27 +247,54 @@ def play():
     assert '이번 주 가족 1위예요' in text('.gain') and st['gold'] >= 700, (text('.gain'), st['gold'])
     # 이 판으로 새로 열린 것이 결과에 나오고, 다음에 열릴 것도 나옴
     fresh = js("return [...document.querySelectorAll('.fresh .gift b')].map(b => b.textContent)")
-    assert fresh == ['눈 내린 안마당', '우체부', '순찰 할아버지', '책장 바람', '바늘과 실'] and len(js("return [...document.querySelectorAll('#soon .thing')].map(b => b.dataset.see)")) == 2, fresh
+    assert fresh == ['눈 내린 안마당', '우체부', '순찰 할아버지', '책장 바람', '바늘과 실', '단단한 밤'] and len(js("return [...document.querySelectorAll('#soon .thing')].map(b => b.dataset.see)")) == 2, fresh
     time.sleep(.4)      # 새로 열린 것이 끼어들어 단추가 밀린 바로 뒤에는 누른 것을 받지 않음
+    step('새벽')
+
+    # ---- 계속 버티기: 이긴 판을 무기 그대로 이어 감. 새 판이 아니라 점수와 판 수는 그대로
+    assert text('.longer').startswith('끝없는 밤 지금 무기 그대로 더 버텨요') and js("return ov.querySelectorAll('.fresh button').length") == 0, text('.longer')
+    was, plays = js('return [G.lv, G.w.map(w => w.k + w.l).join()]'), st['plays']
+    tap('[data-do=goOn]'); wait("page === 'play' && G.endless")
+    assert js('return [G.lv, G.w.map(w => w.k + w.l).join()]') == was and text('#until') == '끝없는 밤' and text('#time') == '0:00', (text('#until'), text('#time'))
+    # 보스가 나올 때: 크게 보여 주는 동안 시간이 멈추고, 나오자마자 누른 것은 안 먹고, 조금 뒤에 누르면 바로 넘어감
+    js('G.inv = 1e9; G.need = 1e9; G.pend = 0; G.t = 604.95'); wait("G.scene && document.getElementById('scene').classList.contains('on')")
+    assert text('.said') == '끝없는 밤, 1번째 보스 여왕나방 날개 가루의 벌어진 틈으로 피하세요' and js("return document.querySelectorAll('.figs canvas').length") == 1, text('.said')
+    t = js('G.scene.t = 0; skip(); return G.t'); assert js('return !!G.scene')
+    js('G.scene.t = .5'); assert js('return G.t') == t
+    touch('touchStart', (300, 300)); touch('touchEnd'); wait("!G.scene && !document.getElementById('scene').classList.contains('on')")
+    wait("document.getElementById('boss').classList.contains('on')"); assert text('#boss-name') == '여왕나방' and painted() > 100, text('#boss-name')
+    js("present('둘째 모습', SECOND.boss.turn, SECOND.boss.tip, ['boss2'], true)"); wait("document.querySelector('#scene.on.flash svg')"); wait('!G.scene', 4)     # 그대로 두면 저절로 넘어감
+    # 저장하고 나갔다가 이어서
+    tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'"); assert '끝없는 밤 0:0' in text('.go .main'), text('.go')
+    load('/games/', "document.getElementById('seogo-play').textContent === '이어서'"); assert text('#seogo-status') .startswith('하던 판: 레벨 40, 끝없는 밤 0:0'), text('#seogo-status')
+    open_game(); tap('[data-do=resume]'); wait("page === 'play' && G.endless && G.boss && G.boss.two")
+    js('foes.a.forEach(e => e.dead = true); sweep(); G.boss = null; G.t = 664.2; G.ee = 8; G.life = 0; G.hp = 1; G.inv = 0; G.pend = 0; G.m.dodge = 0;' + SWARM); wait("page === 'over' && document.getElementById('gain').textContent.includes('모두')")
+    old, st = st, games.state(me)
+    assert text('.over h2').startswith('끝없는 밤 1:0') and '큰 서고의 끝없는 밤에서 이번 주 가족 1위예요' in text('.gain') and '내 가장 긴 밤을 새로 세웠어요' in text('.gain'), (text('.over h2'), text('.gain'))
+    assert st['plays'] == plays and st['best'] == old['best'] and st['gold'] > old['gold'] and st['run'] is None and 63 <= st['week']['lib']['over'][0]['over'] <= 69, st['week']['lib']['over']
+    time.sleep(.4)
     # ---- 힘 키우기: 금화가 줄고, 모자라면 못 누르고, 다음 판에 쓰이고, 그 판은 순위에 안 오름
     gold = st['gold']
     tap('#to-shop'); wait("page === 'shop'")
     assert js("return document.querySelectorAll('.powers li').length") == 9 and js("return document.querySelector('[data-buy=life]').disabled")
     tap('[data-buy=hp]'); wait('me.power.hp === 1')
     assert games.state(me)['gold'] == gold - 100 and text('.head .gold') == f'{gold - 100:,}' and text('[data-buy=hp]') == '200'
+    # 밤참 가방: 챙기면 '챙겼어요'. 다음 한 판이 가져가고 없어짐
+    tap('[data-counter=bag]'); assert js("return document.querySelectorAll('.kits li').length") == 4 and text('.counter [aria-selected=true]') == '밤참 가방'
+    tap('[data-stow=rice]'); wait("me.bag.kit.length === 1"); assert '챙겼어요' in text('.kits .got') and games.state(me)['gold'] == gold - 190
     tap('[data-do=home]'); wait("page === 'home'")
-    assert text('.switch') == '키운 힘 쓰기 이 판은 가족 순위에 안 올라가요' and js("return document.querySelector('.switch').getAttribute('aria-checked')") == 'true'
+    assert text('.switch') == '키운 힘과 밤참 가방 쓰기 이 판은 가족 순위에 안 올라가요' and js("return document.querySelector('.switch').getAttribute('aria-checked')") == 'true'
     tap('[data-do=begin]'); wait("page === 'play'")
-    assert js('return [G.hp, G.m.max]') == [110, 110]
+    assert js('return [G.hp, G.m.max, G.rice, G.kit.join()]') == [110, 110, 1, 'rice'] and js('return me.bag.kit.length') == 0
     tap('#pause'); wait("page === 'pause'"); tap('[data-do=stop]'); wait("page === 'ask'"); tap('[data-do=yes]')
     wait("page === 'over' && document.getElementById('gain').textContent.includes('모두')")
-    assert '키운 힘을 쓴 판이라 순위에는 안 올라가요' in text('.gain') and text('.over h2') == '여기서 마쳤어요'
+    assert '준비물을 쓴 판이라 순위에는 안 올라가요' in text('.gain') and games.state(me)['bag']['kit'] == [] and text('.over h2') == '여기서 마쳤어요'
     with storage._db() as c:
         assert [r[0] for r in c.execute('SELECT ranked FROM seogo_scores WHERE user_id = ? ORDER BY id', (me,))] == [1, 1, 0]
-    time.sleep(.4); tap('[data-do=home]'); wait("page === 'home'"); tap('.switch')
+    time.sleep(.4); tap('[data-do=home]'); wait("page === 'home'"); assert text('.switch').startswith('키운 힘 쓰기 이 판은'); tap('.switch')
     assert text('.switch').endswith('끄고 한 판은 가족 순위에 올라가요')
     tap('[data-do=begin]'); wait("page === 'play'"); assert js('return G.m.max') == 100
-    step('새벽·힘 키우기')
+    step('끝없는 밤·힘 키우기·밤참 가방')
 
     # ---- 고르기: 새로 열린 스테이지·캐릭터·재주를 골라 시작하고, 잠긴 것은 금화로 바로 엶
     tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'")
@@ -315,9 +342,24 @@ def play():
     tap('[data-evo="1"]'); assert text('.peek h2') == '새벽종' and js('return G.w[0].e')
     assert js('return window.ledgerBack()') is True and js('return page') == 'home' and js('return view.lift') == 0
     load('/games/', "document.getElementById('seogo-play').textContent === '시작' && document.getElementById('seogo-records').textContent.includes('이번 주 안마당 1위')")
-    open_game(); js("store.set('chosen', {}); home()")
-    tap('[data-do=begin]'); wait("page === 'play'"); js("G.skill = ''")
     step('고르기·해금·재주')
+
+    # ---- 깊은 밤: 이긴 다음 단계까지만 고를 수 있고, 고른 것을 기억함. 옷장: 사면 바로 입고 판에도 그 모습으로 나옴
+    open_game(); js("store.set('chosen', {}); home()")
+    assert text('.nightline') == '보통 밤 깊은 밤 1단계까지 열렸어요 바꾸기' and js("return ov.querySelectorAll('.moons .lit').length") == 0, text('.nightline')
+    tap('.nightline'); wait("page === 'deep'"); assert js("return [...document.querySelectorAll('.nights button')].map(b => b.disabled)") == [False, False, True, True, True, True] and text('.stay') == '보통 밤으로 하기'
+    tap('[data-deep="1"]'); assert text('.stay') == '1단계로 하기'; tap('[data-do=takeNight]'); wait("page === 'home'")
+    assert text('.nightline') == '깊은 밤 1단계 금화 20% 더, 적이 25% 더 단단해요 바꾸기', text('.nightline')
+    with storage._db() as c, c:
+        c.execute('UPDATE seogo_saves SET gold = 1250 WHERE user_id = ?', (me,))
+    open_game(); assert text('.nightline').startswith('깊은 밤 1단계'); tap('[data-do=shop]'); wait("page === 'shop'"); tap('[data-counter=coat]')
+    assert js("return document.querySelectorAll('.coat').length") == 14 and js("return [...document.querySelectorAll('.coat img')].every(i => i.src.startsWith('data:'))") and '아직 잠긴 캐릭터예요' in text('.shop')
+    assert js("return document.querySelector('[data-wear=snow]').disabled") and js("return !document.querySelector('[data-wear=star], [data-wear=tiger]')")      # 모자란 것, 도전으로 받는 것, 잠긴 캐릭터의 것
+    tap('[data-wear=han]'); wait("me.bag.wear.lib === 'han'"); assert text('.coat.on') == '설빔 입고 있어요' and games.state(me)['gold'] == 50, text('.coat.on')
+    assert js('return window.ledgerBack()') is True and js('return page') == 'home'
+    tap('[data-do=begin]'); wait("page === 'play'"); js("G.skill = ''"); time.sleep(.2)
+    assert js('return [G.deep, G.coat, bakedAt]') == [1, 'cHan', 'libcHan'] and painted() > 100, js('return [G.deep, G.coat, bakedAt]')
+    step('깊은 밤·옷장')
 
     # ---- 다른 기기에서 그 판을 더 했으면: 이어서 하려 할 때 바로 알리고 그 판으로 바꿔 놓음
     tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'")
@@ -341,8 +383,10 @@ def play():
     # 새로 시작: 하던 판은 끝난 것으로 셈
     tap('[data-do=begin]'); wait("page === 'play'"); js('G.t = 100; G.kills = 300'); tap('#pause'); wait("page === 'pause'"); tap('[data-do=later]'); wait("page === 'home'")
     plays = games.state(me)['plays']; old = saved()['id']
-    tap('[data-do=again]'); wait("page === 'ask'"); tap('[data-do=yes]'); wait("page === 'play' && G.t < 3"); time.sleep(.4)
-    assert games.state(me)['plays'] == plays + 1 and saved()['id'] != old
+    tap('[data-do=again]'); wait("page === 'ask'"); tap('[data-do=yes]'); wait("page === 'play' && G.t < 3")
+    end = time.time() + 6
+    while games.state(me)['plays'] != plays + 1 or (saved() or {'id': old})['id'] == old:      # 끝난 판의 결과와 새 판의 첫 저장이 서버에 닿을 때까지
+        assert time.time() < end, (plays, games.state(me)['plays'], old, saved()); time.sleep(.03)
     step('다른 기기')
 
     # ---- 연결이 끊김: 하던 판과 결과를 이 기기에 두었다가, 다시 닿으면 한 번만 올림
@@ -376,7 +420,8 @@ def play():
     tap('[data-do=go]'); wait("page === 'play'")
     assert js('return window.ledgerBack()') is True and js('return page') == 'pause'
     assert js('return window.ledgerBack()') is True and js('return page') == 'home'
-    tap('[data-do=book]'); assert js('return page') == 'book' and js("return document.querySelectorAll('.book .combo li').length") == 14
+    tap('.nightline'); assert js("return page === 'deep' && window.ledgerBack()") is True and js('return page') == 'home'
+    tap('[data-do=book]'); assert js('return page') == 'book' and js("return document.querySelectorAll('.book .combo li').length") == 14 and '구미호' in text('.book')
     assert js('return window.ledgerBack()') is True and js('return window.ledgerBack()') is False
     as_app(); open_game()
     assert js("return document.getElementById('site-top').offsetHeight") == 0 and text('.to-list') == '‹ 게임'
@@ -385,7 +430,7 @@ def play():
 
 def look():
     # ---- 화면 크기마다: 가로로 넘치지 않고, 꼭 눌러야 할 단추가 화면 안에 있음.
-    #      처음 화면은 가장 길 때로: 하던 판과 키운 힘이 있고, 순위에 넷과 지난주 1등이 있고, 나는 꼴찌
+    #      처음 화면은 가장 길 때로: 하던 판과 키운 힘·준비물·깊은 밤이 있고, 순위에 넷과 지난주 1등이 있고, 나는 꼴찌
     device(phone=True); as_app()
     end = {'secs': 600, 'kills': 9000, 'level': 40, 'bosses': 3, 'win': True, 'gold': 300, 'ranked': True}
     for uid in ('papa1', 'kid01'):
@@ -393,11 +438,15 @@ def look():
     games.finish(mom, 'run-mom-0', end)
     with storage._db() as c, c:
         c.execute("UPDATE seogo_scores SET created_at = datetime(created_at, '-7 days') WHERE run_id = 'run-mom-0'")
-    games.finish(me, 'run-look-1', {**end, 'secs': 100, 'kills': 100, 'win': False}); games.buy(me, 'hp', 0)
-    LOOK = {'home': "held = { id: 'run-look-2', seq: 1, data: pack() }; home()", 'level': "begin(); G.pend = 1", 'pause': "begin(); for (const k of ['orbit', 'lamp', 'cat', 'mail']) arm(k); pause()",
+    games.over(accounts.user_for_token(common.member_login(login_id='papa1', features=['yeye', 'games']))['id'], 'run-papa1', {'secs': 200, 'gold': 1})
+    for n in (0, 1):
+        games.finish(me, f'run-look-{n}', {**end, 'kills': 10, 'bosses': 0, 'deep': n})
+    games.buy(me, 'hp', 0); games.stow(me, 'rice'); games.stow(me, 'luck')
+    LOOK = {'home': "store.set('deep', { lib: 1 }); held = { id: 'run-look-2', seq: 1, data: pack() }; home()", 'level': "begin(); G.pend = 1", 'pause': "begin(); for (const k of ['orbit', 'lamp', 'cat', 'mail']) arm(k); pause()",
             'level-relic': "begin(); G.t = 100; G.rel = ['star']; G.down = 2; G.due = 1; G.wait = 0", 'level-shop': "begin(); G.t = 100; G.gold = 99; G.quest = { k: 'shop', t: 30, n: 0, on: 0, p: [[G.x, G.y]], id: 0 }",
             'pause-relic': "begin(); for (const k of ['orbit', 'lamp', 'cat', 'mail']) arm(k); G.rel = ['sand', 'heart']; pause()",
-            'over': "begin(); G.dmg = {quill: 9, star: 8, thorn: 7, cat: 6, mail: 5}; finish(false, true)", 'shop': 'shop()', 'book': 'book()', 'pick': "openTab('hero')"}
+            'over': "begin(); G.dmg = {quill: 9, star: 8, thorn: 7, cat: 6, mail: 5}; finish(false, true)", 'over-win': "begin(); G.t = RUN; G.down = 3; G.mode = 'over'; G.dmg = {quill: 9, star: 8, thorn: 7, cat: 6, mail: 5}; finish(true)",
+            'over-late': "goOn(); G.t = 700; G.dmg = {quill: 9, star: 8, thorn: 7, cat: 6, mail: 5}; finish(false)", 'shop': "counter = 'power'; shop()", 'shop-bag': "counter = 'bag'; shop()", 'shop-coat': "counter = 'coat'; shop()", 'deep': 'deepPage(2)', 'book': 'book()', 'pick': "openTab('hero')"}
     open_game(); js("setHold('any'); begin()"); assert text('#hint').startswith('아무 데나 누른 채 끌어 보세요'), text('#hint'); js("setHold('fix'); home()")
     for query in ('', '?web'):      # 앱, 브라우저(위쪽 바가 있음)
         open_game(query)
@@ -414,6 +463,14 @@ def look():
                 if name == 'home' and h > 480:      # 주인공과 책벌레 그림이 제목과 단추 사이에 보임 (눕힌 화면은 배경만)
                     top, tall, under = js("const at = s => ov.querySelector(s).getBoundingClientRect(), c = at('.cast'); return [c.top - at('.title').bottom, c.height, at('.go').top - c.bottom]")
                     assert top > -2 and tall > 60 and under > -2, (w, h, query, top, tall, under)
+            # 보스를 크게 보여 주는 장면: 그림과 글이 화면 안에 있고, 이름은 한 줄(둘이 함께면 두 줄까지), 그림의 머리가 잘리지 않음
+            js('begin()'); wait("page === 'play'")
+            for shown in ("present(RANK[1], MOB.queen.n, SECOND.queen.hello, ['queen'], false)", "present('둘째 모습', SECOND.presser.turn, SECOND.presser.tip, ['presser2'], true)", "present('끝없는 밤, 4번째 보스', '푸른 불 도깨비와 달아오른 인쇄기', '둘이 함께 깨어났어요', ['candle2', 'presser2'], false)"):
+                js(shown); wait("document.getElementById('scene').classList.contains('on')"); js("document.getElementById('scene').getAnimations({ subtree: true }).forEach(a => a.cancel())")
+                b, lines, top, wide = js("const s = document.querySelector('.said'), b = s.querySelector('b'), r = s.getBoundingClientRect(), f = [...document.querySelectorAll('.figs canvas')].map(c => c.getBoundingClientRect()); return [r.bottom - innerHeight, b.getBoundingClientRect().height / parseFloat(getComputedStyle(b).lineHeight), Math.min(...f.map(c => c.top)), Math.max(...f.map(c => c.right)) - Math.min(...f.map(c => c.left)) - innerWidth]")
+                assert b <= 0 and round(lines) <= (2 if '함께' in shown else 1) and top >= 0 and wide <= w * .12, (w, h, shown, b, lines, top, wide)
+                js('G.scene = null; scene(null)')
+            js('home()')
     step('화면 크기')
 
     # ---- PC: 방향키·W A S D, Esc·P로 멈춤, 숫자로 고르기, R로 다시 뽑기, 창을 벗어나면 멈춤
@@ -433,6 +490,7 @@ def look():
     ActionChains(d).send_keys('3').perform(); assert js('return page') == 'level'      # 모자라면 숫자로도 못 삼
     ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert js("return page === 'play' && G.gold >= 90 && G.quest === null")      # Esc는 안 사기
     js('G.scd = 0'); ActionChains(d).send_keys(' ').perform(); assert js("return G.skill === 'wind' && G.scd > 10 && page === 'play'"); assert text('#hint').endswith('재주는 스페이스 키예요.')
+    js("G.scd = 0; wake('boss')"); assert js('return !!G.scene'); js('G.scene.t = .5'); ActionChains(d).send_keys(' ').perform(); assert js('return G.scene === null && G.scd === 0')      # 보스를 보여 줄 때의 스페이스는 넘기기만 함
     js("window.dispatchEvent(new Event('blur'))"); assert js('return page') == 'pause'
     step('키보드')
 

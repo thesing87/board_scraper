@@ -258,7 +258,9 @@ STATIC_FILES = {
     '/seogo-art.js': ('seogo-art.js', 'application/javascript; charset=utf-8'),
     '/seogo-art2.js': ('seogo-art2.js', 'application/javascript; charset=utf-8'),
     '/seogo-art3.js': ('seogo-art3.js', 'application/javascript; charset=utf-8'),
+    '/seogo-art4.js': ('seogo-art4.js', 'application/javascript; charset=utf-8'),
     '/seogo-quest.js': ('seogo-quest.js', 'application/javascript; charset=utf-8'),
+    '/seogo-deep.js': ('seogo-deep.js', 'application/javascript; charset=utf-8'),
     '/seogo-pen.js': ('seogo-pen.js', 'application/javascript; charset=utf-8'),
     '/seogo-draw.js': ('seogo-draw.js', 'application/javascript; charset=utf-8'),
     '/seogo-music.js': ('seogo-music.js', 'application/javascript; charset=utf-8'),
@@ -3820,7 +3822,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     # ==========================================
     # 게임: (모듈, 이름, {화면이 부르는 일: 함께 보내는 값}). 일의 이름이 곧 모듈의 함수
     GAME_API = {
-        'seogo': (games, '서고의 밤', {'save': ('run', 'seq', 'data'), 'finish': ('run', 'result'), 'buy': ('key', 'level'), 'unlock': ('key',)}),
+        'seogo': (games, '서고의 밤', {'save': ('run', 'seq', 'data'), 'finish': ('run', 'result'), 'over': ('run', 'result'), 'buy': ('key', 'level'), 'unlock': ('key',), 'stow': ('key',), 'wear': ('key',)}),
         'kkachi': (kkachi, '까치네 과일청', {'save': ('run', 'seq', 'data'), 'finish': ('run', 'result')}),
         'bagknight': (bagknight, '배낭 기사', {'save': ('run', 'seq', 'data'), 'finish': ('run', 'result'), 'fix': ('key', 'level')}),
         'submarine': (submarine, '심해 잠수정', {'finish': ('run', 'result'), 'upgrade': ('key', 'level'), 'choose': ('key',)}),

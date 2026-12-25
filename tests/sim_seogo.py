@@ -1,5 +1,5 @@
-"""게임 '서고의 밤'의 규칙(app/static/seogo-sim.js와 seogo-quest.js)만 빠르게 돌려 보는 시험. 저절로 하는 사람이 10분짜리 판을 여러 번 함
-(크롬 하나에서 일꾼 넷이 나눠 돌려 40초쯤, 난수 씨앗을 정해 두어 돌릴 때마다 같은 결과)
+"""게임 '서고의 밤'의 규칙(app/static/seogo-sim.js와 seogo-quest.js·seogo-deep.js)만 빠르게 돌려 보는 시험. 저절로 하는 사람이 10분짜리 판을 여러 번 함
+(크롬 하나에서 일꾼 넷이 나눠 돌려 1분쯤, 난수 씨앗을 정해 두어 돌릴 때마다 같은 결과)
  - 어떤 판도 오류로 멈추지 않고, 적이 끝없이 쌓이지 않고, 보스 셋이 제때 나옴
  - 스테이지마다 거기에만 나오는 적과 마지막 보스가 나오고, 큰 서고 → 안마당 → 인쇄소 → 천문대로 갈수록 어려움
  - 해금하지 않은 무기·도구·물건은 판에 나오지 않음. 캐릭터의 다른 점과 재주 넷, 물건 셋이 설명대로 됨
@@ -8,6 +8,9 @@
  - 시작하자마자 책벌레 열 마리가 둘레에 있고, 가까이 떨어진 경험치 조각은 합쳐지되 받는 경험치는 그대로
  - 판마다 다른 사건 넷: 여섯 가지 모두 해내면 약속한 것을 받고, 못 해내도 아무 일도 없음
  - 보스가 주는 유물 여덟 가지: 얻는 것과 잃는 것이 설명대로 되고, 보스 둘을 잠재우면 둘을 가짐
+ - 깊은 밤 다섯 단계의 규칙이 하나씩 쌓이고, 단계만큼 점수와 금화를 더 받음
+ - 보스의 둘째 모습: 마지막 보스는 언제나, 앞의 둘은 깊은 밤 2단계부터. 새 공격 여섯 가지가 나오고, 맞으면 다치고, 끝나면 하던 행동으로 돌아감
+ - 끝없는 밤: 이긴 판을 이어 가면 보스가 둘째 모습으로 하나씩, 나중에는 둘씩 나오고 언젠가는 쓰러짐. 준비물 넷이 설명대로 됨
  - 하던 판을 담았다가(pack) 되살리면(unpack) 시각·레벨·체력·무기·도구·보스 체력·유물·하던 사건이 그대로
 규칙을 고칠 때는 python tests/sim_seogo.py show 로 판마다 자세한 결과와 무기 세기 표를 봄"""
 import os, sys
@@ -19,7 +22,7 @@ from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
 SHOW = 'show' in sys.argv
-RULES = ''.join(open(os.path.join(APP_DIR, 'static', f), encoding='utf-8').read() for f in ('seogo-sim.js', 'seogo-quest.js'))
+RULES = ''.join(open(os.path.join(APP_DIR, 'static', f), encoding='utf-8').read() for f in ('seogo-sim.js', 'seogo-quest.js', 'seogo-deep.js'))
 WORKER = r"""
 function seed(n) { let a = n >>> 0; Math.random = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const run = {
@@ -28,17 +31,18 @@ const run = {
         reset(true, power, set);
         G.clumsy = true;
         G.policy = { smart, random: l => l[Math.random() * l.length | 0] }[cards];
-        const boss = {}, seen = new Set(), found = new Set();
+        const boss = {}, seen = new Set(), found = new Set(), two = new Set();
         let most = 0, t0 = Date.now();
         for (let i = 0; i < RUN * 60 + 600 && G.mode !== 'over'; i++) {
             step(1 / 60);
             most = Math.max(most, foes.a.length);
+            if (G.boss && G.boss.two) two.add(G.boss.k);
             if (i % 20 === 0) { for (const e of foes.a) seen.add(e.k); for (const o of items) found.add(o.k); }
             if (G.boss) boss[G.boss.k] = boss[G.boss.k] || Math.round(G.t);
             if (!(G.hp <= G.m.max) || !isFinite(G.x + G.y)) throw new Error(`이상한 값: 체력 ${G.hp}, 자리 ${G.x},${G.y}`);
         }
         const win = G.t >= RUN;
-        return { over: G.mode === 'over', win, t: Math.round(G.t), lv: G.lv, kills: G.kills, most, boss, down: G.down, score: score(win), gold: purse(win), by: G.by, beat: G.beat, boxes: G.boxes, seen: [...seen], found: [...found], tl: Object.keys(G.tl), wk: G.w.map(w => w.k), rel: [...G.rel], feats: G.feats, w: G.w.map(w => w.k + (w.e ? '*' : w.l)).join(' '), ms: Date.now() - t0 };
+        return { over: G.mode === 'over', win, t: Math.round(G.t), lv: G.lv, kills: G.kills, most, boss, down: G.down, score: score(win), gold: purse(win), by: G.by, beat: G.beat, two: [...two], boxes: G.boxes, seen: [...seen], found: [...found], tl: Object.keys(G.tl), wk: G.w.map(w => w.k), rel: [...G.rel], feats: G.feats, w: G.w.map(w => w.k + (w.e ? '*' : w.l)).join(' '), ms: Date.now() - t0 };
     },
     /* 무기 하나만 들고 12초 동안 준 피해 (1초마다). 적이 화면 밖에서 다가오는 처음 6초는 빼고 잼 (넣으면 멀리 닿는 무기만 세게 나옴) */
     weapon({ k, l, e, t }) {
@@ -64,12 +68,12 @@ const run = {
         const b = JSON.parse(JSON.stringify(pack(cards))), diff = Object.keys(a).filter(k => !['gems', 'left', 'items'].includes(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
         const back = { gems: gems.a.reduce((s, g) => s + (g.coin ? 0 : g.v), 0), max: G.m.max, boss: G.boss && G.boss.k };
         for (let i = 0; i < 600; i++) { G.hp = G.m.max; step(1 / 60); if (G.mode === 'level') { take(choices()[0]); G.mode = 'play'; } }
-        const odd = [null, {}, { ...a, v: 2 }, { ...a, w: [] }, { ...a, w: [['없는 무기', 1, 0]] }, { ...a, w: [...WK].slice(0, SLOTS + 1).map(k => [k, 1, 0]) }, { ...a, t: undefined }, { ...a, boss: ['없는 보스', 9] }, { ...a, tl: { 없는도구: 1 } }, { ...a, stage: '없는 곳' }, { ...a, hero: '없는 사람' }, { ...a, skill: '없는 재주' }, { ...a, open: 'all' }, { ...a, rel: ['없는 유물'] }, { ...a, rel: ['heart', 'moon', 'fox'] }, { ...a, plan: ['seal'] }, { ...a, offer: ['toString'] }, { ...a, forge: '없는 무기' }, { ...a, quest: { k: '없는 사건', p: [] } }].filter(x => unpack(x));
+        const odd = [null, {}, { ...a, v: 2 }, { ...a, w: [] }, { ...a, w: [['없는 무기', 1, 0]] }, { ...a, w: [...WK].slice(0, SLOTS + 1).map(k => [k, 1, 0]) }, { ...a, t: undefined }, { ...a, lords: [['없는 보스', 9, 9, 0]] }, { ...a, lords: [['toString', 9, 9, 0]] }, { ...a, lords: [['queen', 0, 9, 0]] }, { ...a, deep: 6 }, { ...a, deep: -1 }, { ...a, deep: 1.5 }, { ...a, kit: ['toString'] }, { ...a, kit: ['rice', 'luck', 'book'] }, { ...a, ee: 'x' }, { ...a, tl: { 없는도구: 1 } }, { ...a, stage: '없는 곳' }, { ...a, hero: '없는 사람' }, { ...a, skill: '없는 재주' }, { ...a, open: 'all' }, { ...a, rel: ['없는 유물'] }, { ...a, rel: ['heart', 'moon', 'fox'] }, { ...a, plan: ['seal'] }, { ...a, offer: ['toString'] }, { ...a, forge: '없는 무기' }, { ...a, quest: { k: '없는 사건', p: [] } }].filter(x => unpack(x));
         const old = { ...a };     // 해금이 생기기 전에 담은 판에는 이 칸들이 없음
-        for (const k of ['stage', 'hero', 'skill', 'scd', 'open', 'boxes', 'beat', 'rel', 'due', 'offer', 'plan', 'late', 'feats', 'brew', 'forge', 'baby', 'curse', 'quest']) delete old[k];
-        old.boss = null;
-        if (!unpack(old) || [G.stage, G.hero, G.skill, G.open.length, G.boxes, G.beat].join() !== 'lib,lib,,0,0,false' || G.lv !== a.lv || G.rel.length || G.quest || G.plan.length !== 4) throw new Error('예전 판을 되살리지 못함');
-        return { diff, had, back, size: JSON.stringify(a).length, foes: foes.a.length, odd: odd.length, t: a.t, boss: a.boss, doing: a.quest && a.quest.k, worn: a.rel };
+        for (const k of ['stage', 'hero', 'skill', 'scd', 'open', 'boxes', 'beat', 'rel', 'due', 'offer', 'plan', 'late', 'feats', 'brew', 'forge', 'baby', 'curse', 'quest', 'deep', 'kit', 'rice', 'lords']) delete old[k];
+        old.boss = ['queen', 3000];     // 둘째 모습이 생기기 전에 담은 판의 보스
+        if (!unpack(old) || [G.stage, G.hero, G.skill, G.open.length, G.boxes, G.beat].join() !== 'lib,lib,,0,0,false' || G.lv !== a.lv || G.rel.length || G.quest || G.plan.length !== 4 || G.deep || G.kit.length || lords().length !== 1 || G.boss.k !== 'queen' || G.boss.hp !== 3000 || G.boss.mh !== MOB.queen.hp || G.boss.two) throw new Error('예전 판을 되살리지 못함');
+        return { diff, had, back, size: JSON.stringify(a).length, foes: foes.a.length, odd: odd.length, t: a.t, boss: a.lords.length, doing: a.quest && a.quest.k, worn: a.rel };
     },
     /* 사건 여섯과 유물 여덟을 하나씩 */
     quests() {
@@ -128,6 +132,73 @@ const run = {
         out.gift = {};
         for (const k of ['queen', 'candle', 'boss']) { fresh(); let shown = 0; const old = say.relic; say.relic = () => shown++; G.down = { queen: 0, candle: 1, boss: 2 }[k]; wake(k); hit(G.boss, 1e9, 0, 0, 'quill'); for (let i = 0; i < 300 && G.mode === 'play'; i++) { G.inv = 1; G.need = 1e9; step(1 / 60); } say.relic = old; out.gift[k] = [shown, G.offer ? G.offer.length : 0]; }
         return { out, names: { quest: Object.keys(QUEST), relic: Object.keys(RELIC) } };
+    },
+    /* 깊은 밤·둘째 모습·준비물을 하나씩 */
+    deeps() {
+        const out = {}, fresh = (set = {}, bot = true) => { reset(bot, {}, set); G.policy = smart; G.ev = EVENTS.length; G.next = 1e9; G.t = 100; foes.clear(); G.sp = 1e9; G.w.length = 0; G.quest = null; G.late = null; regrid(); };
+        const tick = (n, at) => { for (let i = 0; i < n; i++) { G.need = 1e9; if (at) at(i); step(1 / 60); } };
+        // 단계마다: 적의 체력과 빠르기, 차 한 잔, 골렘의 수와 상자, 점수와 금화
+        out.level = DEEP.map((_, deep) => {
+            fresh({ deep });
+            const herd = Array.from({ length: 300 }, () => spawn('worm')), hp = herd[0].hp, v = herd.reduce((s, e) => s + e.v, 0) / 300;
+            foes.clear(); G.hp = 10; sip(40); const tea = G.hp - 10;
+            happen([0, 'golem']); const golems = foes.a.map(e => e); golems.forEach(e => hit(e, 1e9, 0, 0, 'quill')); sweep();
+            G.kills = 1000; G.lv = 20; G.down = 2; G.gold = 100; G.t = 300;
+            return { hp, v, tea, golems: golems.length, chests: items.filter(o => o.k === 'chest').length, score: score(false), gold: purse(false) };
+        });
+        // 둘째 모습: 언제 바뀌는지, 한 방에 많이 깎여도 절반부터
+        out.turn = {};
+        const LORDS = { queen: 'lib', candle: 'lib', boss: 'lib', snowman: 'yard', presser: 'press', fox: 'sky' };
+        for (const k in LORDS) out.turn[k] = [0, 1, 2].map(deep => { fresh({ deep, stage: LORDS[k] }); wake(k); const e = G.boss; hit(e, e.mh * .4, 0, 0, 'quill'); const early = e.two; hit(e, e.mh * .4, 0, 0, 'quill'); return [early, e.two, Math.round(e.hp / e.mh * 100)]; });
+        // 새 공격: 가만히 서 있으면 맞고, 끝나면 하던 행동으로 돌아가고, 보스를 잠재우면 남은 것도 사라짐
+        out.cast = {};
+        for (const k in LORDS) {
+            let hurts = 0, casts = 0, back = 0, shot = 0;
+            for (let n = 0; n < 6; n++) {
+                fresh({ stage: LORDS[k] }); wake(k); const e = G.boss; e.two = 1; e.hp = e.mh * .5; e.x = G.x + 30; e.y = G.y - 190; e.tm = 0; e.v = 0;
+                let cast = false;
+                G.bot = false; tick(60 * 9, () => { G.x = 0; G.y = 0; if (e.st === 4 && !cast) { cast = true; casts++; G.hp = 100; G.inv = 0; } if (cast) { shot = Math.max(shot, blots.a.length + traps.a.length + zones.a.length); if (e.st !== 4 && !back) back = 1; } if (cast && G.hp < 100) { hurts++; G.hp = 100; } });
+                hit(e, 1e9, 0, 0, 'quill');
+                if (blots.a.length + traps.a.length + zones.a.length) throw new Error('보스가 잠든 뒤에도 남음: ' + k);
+            }
+            out.cast[k] = { casts, hurts, back, shot };
+        }
+        // 구미호의 분신은 진짜와 함께 나를 둘러쌈
+        fresh({ stage: 'sky' }); wake('fox'); { const e = G.boss; e.x = G.x; e.y = G.y - 200; out.shades = shades(e).map(([x, y]) => Math.round(Math.hypot(x - G.x, y - G.y))); }
+        // 사람이 할 때는 등장과 변신을 크게 보여 주고 그동안 시간이 멈춤. 저절로 하는 판에는 없음
+        fresh({}, false); wake('boss'); out.scene = { on: !!G.scene, name: G.scene.name }; { const t = G.t, e = G.boss, y = e.y; tick(60); out.scene.still = G.t === t && e.y === y; tick(50); out.scene.over = !G.scene; hit(e, e.mh * .6, 0, 0, 'quill'); out.scene.turn = G.scene && [G.scene.name, G.scene.art[0], G.scene.flash]; }
+        fresh(); wake('boss'); out.scene.bot = !!G.scene;
+        // 끝없는 밤의 넷째부터는 보스 둘이 함께. 담았다 되살려도 둘 다 남은 체력 그대로고, 하나를 잠재워도 다른 하나가 남음
+        fresh({ stage: 'press' }); arm('quill'); Object.assign(G, { t: RUN, mode: 'over' }); onward(); G.rounds = 3; enthrone(); hit(lords()[0], 5000, 0, 0, 'quill');
+        { const who = () => lords().map(e => [e.k, Math.round(e.hp), Math.round(e.mh), e.two].join()).join(' '), was = who(), a = JSON.parse(JSON.stringify(pack(null))); if (!unpack(a)) throw new Error('되살리지 못함'); G.bot = true; const now = who(); hit(lords()[0], 1e9, 0, 0, 'quill'); sweep(); out.pair = [lords().length + 1, was === now, !!G.boss && G.boss === lords()[0]]; }
+        // 준비물
+        out.kit = {};
+        const pack1 = kit => { reset(false); const roll = G.roll; stock(kit); return { roll: G.roll - roll, lv: G.lv, pend: G.pend, due: G.due, holds: holds() }; };
+        for (const k in KIT) out.kit[k] = pack1([k]);
+        reset(false); stock(['rice']); G.inv = 0; hurt(1e6, 'x'); out.rice = [G.mode, Math.round(G.hp), G.life]; for (let i = 0; i < 2; i++) { G.inv = 0; hurt(1e6, 'x'); out.rice.push(G.mode); }
+        reset(false); stock(['relic']); { let shown = 0; const old = say.relic; say.relic = () => shown++; for (let i = 0; i < 120 && G.mode === 'play'; i++) step(1 / 60); say.relic = old; out.box = [shown, G.offer && G.offer.length]; }
+        return { out };
+    },
+    /* 이긴 판을 끝없는 밤으로 이어서 쓰러질 때까지. 25초에 담았다가 되살려 견줌 */
+    endless({ deep, stage, power }) {
+        for (let n = 0; n < 4; n++) {     // 먼저 새벽까지 이김 (드물게 지면 다시)
+            reset(true, power, { deep, stage });
+            G.policy = smart; G.clumsy = true;
+            while (G.mode !== 'over') step(1 / 60);
+            if (G.t >= RUN) break;
+        }
+        if (G.t < RUN) throw new Error('새벽을 못 맞음');
+        const pay = [score(true), purse(true)];
+        onward();
+        let same = null, first = null, most = 0;
+        for (let i = 0; i < 60 * 1500 && G.mode !== 'over'; i++) {
+            step(1 / 60);
+            const L = lords();
+            most = Math.max(most, foes.a.length);
+            if (L.length && !first) first = [Math.round(beyond()), L[0].k, L[0].two];
+            if (i === 1500 && G.mode === 'play') { const a = JSON.parse(JSON.stringify(pack(null))); if (!unpack(a)) throw new Error('되살리지 못함'); const b = JSON.parse(JSON.stringify(pack(null))); same = ['t', 'endless', 'base', 'rounds', 'ee', 'lords', 'deep', 'kit'].filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k])); G.bot = true; G.policy = smart; G.clumsy = true; }
+        }
+        return { over: G.mode === 'over', secs: Math.round(beyond()), by: G.by, first, rounds: G.rounds, same, foes: most, pay, gold: spoils() };
     },
     /* 캐릭터·재주·물건·해금을 하나씩 */
     parts() {
@@ -209,7 +280,9 @@ PICKS = [('lib', ''), ('post', 'roll'), ('guard', 'wind'), ('imp', 'clock'), ('p
 jobs = [dict(do='game', cards=c, power=p, seed=100 + i) for c, p, n in GAMES for i in range(n)]
 jobs += [dict(do='weapon', k=k, l=l, e=e, t=t, seed=i) for k in WEAPONS for l, e, t in LEVELS for i in range(24 if l == 1 else 8)]     # 적이 멀리서 와서 들쭉날쭉함. 1레벨은 맞히는 수가 적어 더 많이 잼
 jobs += [dict(do='game', cards='smart', power={}, set=dict(stage=s, hero=h, skill=k, open=OPEN), seed=200 + i) for s in ('yard', 'press', 'sky') for i, (h, k) in enumerate(PICKS + [('lib', '')] * 4)]
-jobs += [dict(do='parts', seed=1), dict(do='quests', seed=2)]
+jobs += [dict(do='parts', seed=1), dict(do='quests', seed=2), dict(do='deeps', seed=3)]
+jobs += [dict(do='game', cards='smart', power=FULL, set=dict(stage='lib', deep=n), seed=300 + i) for n in (1, 3, 5) for i in range(4)]     # 깊은 밤은 힘을 다 키운 사람의 것
+jobs += [dict(do='endless', deep=n, stage=s, power=FULL, seed=400 + i) for i, (n, s) in enumerate(((0, 'lib'), (0, 'yard'), (2, 'press'), (5, 'sky')))]
 jobs += [dict(do='keep', t=t, seed=7, set=s) for t, s in ((30, {}), (186, dict(stage='yard', hero='post', skill='roll', open=OPEN)), (370, dict(stage='press', hero='printer', skill='clock', open=OPEN)), (530, dict(stage='sky', hero='rabbit', skill='twin', open=OPEN)))]     # 186초는 책벌레 여왕, 370초는 촛대 도깨비
 jobs += [dict(do='keep', t=t, seed=9, set={}, quest=k, rel=rel) for t, k, rel in ((97, 'seal', []), (252, 'books', ['fox']), (314, 'worm', ['star', 'thorn']), (438, 'shop', ['heart', 'ledger']))]     # 사건을 하던 때, 530초는 그믐달 여우가 있을 때
 o = Options()
@@ -228,7 +301,8 @@ assert not bad, bad[0]
 
 # 1) 판이 끝까지 돌고, 적이 끝없이 쌓이지 않고, 보스가 제때 나옴
 games = [r for r in out if r['do'] == 'game']
-places = [r for r in games if r.get('set')]     # 새 스테이지에서 한 판
+nights = [r for r in games if (r.get('set') or {}).get('deep')]     # 깊은 밤 한 판
+places = [r for r in games if r.get('set') and r not in nights]     # 새 스테이지에서 한 판
 parts = next(r for r in out if r['do'] == 'parts')
 known = parts['names']['stages']
 wins = {}
@@ -247,6 +321,10 @@ for s in ('yard', 'press', 'sky'):
     if SHOW:
         for r in rs:
             print('  ', r['set']['hero'], r['set']['skill'], r['t'], '초', '새벽까지' if r['win'] else r['by'], '· 레벨', r['lv'], '· 처치', r['kills'], '· 가장 많을 때 적', r['most'], '· 보스', r['down'], '·', r['w'])
+for n in (1, 3, 5):
+    rs = [r for r in nights if r['set']['deep'] == n]
+    wins[n] = sum(r['win'] for r in rs)
+    print(f"깊은 밤 {n}단계, 힘 다 키움: 새벽까지 {wins[n]}/{len(rs)} · 버틴 시간 {mean(r['t'] for r in rs):.0f}초 · 금화 {mean(r['gold'] for r in rs):.0f}")
 assert all(r['over'] for r in games), [r for r in games if not r['over']][:1]
 assert max(r['most'] for r in games) <= 340, max(r['most'] for r in games)     # 저절로 나오는 것은 230까지(crowd), 금지된 책을 펼치면 300까지. 떼로 오는 사건과 보스가 부르는 것이 더해짐
 for r in games:
@@ -258,7 +336,9 @@ for r in games:
     assert not others & set(r['seen']), (here, others & set(r['seen']))
     if r['t'] > 150:
         assert set(here['foes']) <= set(r['seen']), (here, r['seen'])
-    if not r.get('set'):
+    # 마지막 보스는 언제나 모습이 바뀌고, 앞의 둘은 깊은 밤 2단계부터
+    assert set(r['two']) <= ({'queen', 'candle', here['boss']} if (r.get('set') or {}).get('deep', 0) >= 2 else {here['boss']}) and (not r['beat'] or here['boss'] in r['two']), (r['two'], r.get('set'))
+    if not r.get('set') or r in nights:
         assert not set(r['wk']) & set(parts['names']['open']) and not set(r['tl']) & set(parts['names']['tools']) and not set(r['found']) & {'charm', 'scroll', 'pouch'}, r
 assert parts['names']['open'] == OPEN[:4] and set(known) == {'lib', 'yard', 'press', 'sky'}, parts['names']
 assert {k for r in places for k in r['found']} >= {'charm', 'scroll', 'pouch'} and {k for r in places for k in r['wk']} >= set(OPEN[:4])     # 열면 나옴
@@ -271,6 +351,7 @@ assert wins['random', True] >= 5 and wins['random', True] / 6 > wins['random', F
 
 # 이길 수 있지만 큰 서고보다 어려움. 열 판씩은 우연이 커서(크게 재면 셋 다 45~60%) 하나하나는 느슨하게, 셋을 합쳐서는 빡빡하게 봄
 assert all(1 <= wins[s] <= 9 for s in ('yard', 'press', 'sky')) and 7 <= wins['yard'] + wins['press'] + wins['sky'] <= 21, wins
+assert wins[1] >= 1 and wins[1] >= wins[5], wins     # 힘을 다 키우면 깊은 밤도 해 볼 만하고, 깊을수록 어려움
 # 캐릭터·재주·물건
 p = parts['out']
 assert {k: v['w'] for k, v in p['hero'].items()} == {'lib': ['quill'], 'post': ['mail'], 'guard': ['lamp'], 'imp': ['club'], 'printer': ['type'], 'rabbit': ['bell']}, p['hero']
@@ -319,6 +400,30 @@ assert q['deal'] == {'three': True, 'without': False, 'with': True}, q['deal']
 assert q['gift'] == {'queen': [1, 3], 'candle': [1, 3], 'boss': [0, 0]}, q['gift']
 for r in games:
     assert len(set(r['rel'])) == len(r['rel']) <= 2 and (not r['win'] or len(r['rel']) == 2), r
+
+# 깊은 밤: 규칙이 하나씩 쌓임
+d1 = next(r for r in out if r['do'] == 'deeps')['out']
+lv0, *lvs = d1['level']
+for n, v in enumerate(lvs, 1):
+    assert close(v['hp'] / lv0['hp'], 1.25) and close(v['v'] / lv0['v'], 1.15 if n >= 3 else 1) and v['tea'] == (20 if n >= 4 else 40) and v['golems'] == (2 if n >= 5 else 1) and v['chests'] == 1, (n, v)
+    assert v['score'] == int(lv0['score'] * (100 + n * 10) / 100) and v['gold'] == lv0['gold'] * (100 + n * 20) / 100, (n, v)
+assert lv0['tea'] == 40 and lv0['golems'] == lv0['chests'] == 1 and lv0['gold'] == 150, lv0
+for k, (at0, at1, at2) in d1['turn'].items():
+    early = k in ('queen', 'candle')     # 앞의 두 보스. 급소를 맞기도 해서 남은 체력은 조금씩 다름
+    assert at2 == [0, 1, 50] and all(v[:2] == [0, 0] and 5 < v[2] < 30 if early else v == at2 for v in (at0, at1)), (k, at0, at1, at2)
+for k, v in d1['cast'].items():
+    assert v['casts'] == 6 and v['hurts'] >= 2 and v['back'] and v['shot'] >= (8 if k == 'fox' else 10), (k, v)
+assert d1['shades'] == [200, 200] and d1['scene'] == {'on': True, 'name': '먹물 사서', 'still': True, 'over': True, 'turn': ['가면이 깨졌어요', 'boss2', True], 'bot': False}, (d1['shades'], d1['scene'])
+assert d1['pair'] == [2, True, True], d1['pair']
+NONE = {'roll': 0, 'lv': 1, 'pend': 0, 'due': 0, 'holds': 2}
+assert d1['kit'] == {'rice': NONE, 'luck': {**NONE, 'roll': 3}, 'book': {**NONE, 'lv': 3, 'pend': 2}, 'relic': {**NONE, 'due': 1, 'holds': 3}}, d1['kit']
+assert d1['rice'] == ['play', 40, 1, 'play', 'down'] and d1['box'] == [1, 3], (d1['rice'], d1['box'])
+# 끝없는 밤: 새벽 5초 뒤 여왕나방부터. 언젠가는 쓰러지고, 담았다 되살려도 그대로
+ends = [r for r in out if r['do'] == 'endless']
+for r in ends:
+    print(f"끝없는 밤 ({r['stage']}, {r['deep']}단계): {r['secs']}초 · 보스 {r['rounds']}번 · 금화 {r['gold']}")
+    assert r['over'] and r['secs'] > 10 and r['first'] == [5, 'queen', 1] and r['foes'] <= 420 and r['gold'] >= r['secs'] // 6 - 1 and (r['same'] == [] if r['secs'] > 26 else True), r
+assert any(r['same'] == [] for r in ends), ends
 
 # 3) 무기 세기: 단계마다 열네 가지의 평균과 견줘 너무 약하거나 세지 않음
 table = {}

@@ -17,9 +17,11 @@
     <script src="/game-share.js" defer></script>
     <script src="/seogo-sim.js" defer></script>
     <script src="/seogo-quest.js" defer></script>
+    <script src="/seogo-deep.js" defer></script>
     <script src="/seogo-art.js" defer></script>
     <script src="/seogo-art2.js" defer></script>
     <script src="/seogo-art3.js" defer></script>
+    <script src="/seogo-art4.js" defer></script>
     <script src="/seogo-pen.js" defer></script>
     <script src="/seogo-draw.js" defer></script>
     <script src="/seogo-music.js" defer></script>
@@ -52,7 +54,7 @@
                     <div class="lv" id="lv">레벨 1</div>
                     <div class="slots" id="slots"></div>
                 </div>
-                <div class="clock"><small>새벽까지</small><b id="time">10:00</b></div>
+                <div class="clock"><small id="until">새벽까지</small><b id="time">10:00</b></div>
                 <div class="right">
                     <div class="tools">
                         <button type="button" class="round" id="mute" aria-label="소리 끄기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="onn" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
@@ -70,7 +72,10 @@
             <div class="fps" id="fps"></div>
         </div>
 
-        <!-- 덮는 화면: 처음 화면·고르기와 해금·레벨업·멈춤·결과·힘 키우기·도감 (seogo.js의 show) -->
+        <!-- 보스가 깨어나거나 모습을 바꿀 때 크게 보여 줌 (seogo.js의 scene) -->
+        <div class="scene" id="scene"></div>
+
+        <!-- 덮는 화면: 처음 화면·고르기와 해금·깊은 밤·레벨업·멈춤·결과·금화 쓰기·도감 (seogo.js의 show) -->
         <div class="ov" id="ov"></div>
     </main>
 </div>
