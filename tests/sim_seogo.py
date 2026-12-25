@@ -5,6 +5,7 @@
  - 해금하지 않은 무기·도구·물건은 판에 나오지 않음. 캐릭터의 다른 점과 재주 넷, 물건 셋이 설명대로 됨
  - 난이도: 서툴게 움직여도 카드를 잘 고르면 절반 넘게 이기고, 카드를 아무거나 골라도 가끔은 이기고, 힘을 다 키우면 거의 이김
  - 무기 열네 가지가 처음부터 진화까지 모두 적을 쓰러뜨리고, 한 무기만 지나치게 세지 않음
+ - 시작하자마자 책벌레 열 마리가 둘레에 있고, 가까이 떨어진 경험치 조각은 합쳐지되 받는 경험치는 그대로
  - 하던 판을 담았다가(pack) 되살리면(unpack) 시각·레벨·체력·무기·도구·보스 체력이 그대로
 규칙을 고칠 때는 python tests/sim_seogo.py show 로 판마다 자세한 결과와 무기 세기 표를 봄"""
 import os, sys
@@ -108,6 +109,14 @@ const run = {
         }
         // 달토끼: 한 번은 피하고, 바로 또 맞으면 다침
         fresh({ hero: 'rabbit' }); empty(); hurt(20, 'x'); const first = G.hp; G.inv = 0; hurt(20, 'x'); out.dodge = [first === G.m.max, G.hp < G.m.max];
+        // 시작하자마자 책벌레가 둘레에 있음 (이어서 하는 판에는 다시 안 나옴)
+        reset(false); step(1 / 60);
+        const near = foes.a.map(e => Math.hypot(e.x - G.x, e.y - G.y));
+        out.first = { n: foes.a.filter(e => e.k === 'worm').length, min: Math.min(...near), close: near.filter(r => r < 340).length };
+        // 가까운 조각은 합쳐지고, 먼 것·금화·끌려오는 것과는 안 합쳐짐
+        fresh(); empty(); gems.clear();
+        crumb(300, 0, 1); crumb(330, 20, 3); crumb(360, 0, 2); gem(500, 0, 5, true); crumb(500, 0, 4); gem(700, 0, 6); gems.a[gems.a.length - 1].p = true; crumb(700, 0, 7);
+        out.crumbs = gems.a.map(g => [g.x, g.v, !!g.coin]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).join(' ');
         return { out, names: { open: WK.filter(k => WEAP[k].shut), tools: WK.filter(k => WEAP[k].shut).map(k => WEAP[k].pair), stages: Object.fromEntries(Object.entries(STAGES).map(([k, s]) => [k, { boss: s.boss, foes: s.foes }])) } };
     },
 };
@@ -136,7 +145,7 @@ OPEN = ['scissors', 'needle', 'bell', 'club', 'charm', 'scroll', 'pouch']
 PICKS = [('lib', ''), ('post', 'roll'), ('guard', 'wind'), ('imp', 'clock'), ('printer', 'twin'), ('rabbit', '')]     # 새 스테이지마다 이 여섯으로 한 판씩, 다시 견습 사서로 네 판
 
 jobs = [dict(do='game', cards=c, power=p, seed=100 + i) for c, p, n in GAMES for i in range(n)]
-jobs += [dict(do='weapon', k=k, l=l, e=e, t=t, seed=i) for k in WEAPONS for l, e, t in LEVELS for i in range(8)]     # 적이 멀리서 와서 두 번으로는 들쭉날쭉함
+jobs += [dict(do='weapon', k=k, l=l, e=e, t=t, seed=i) for k in WEAPONS for l, e, t in LEVELS for i in range(24 if l == 1 else 8)]     # 적이 멀리서 와서 들쭉날쭉함. 1레벨은 맞히는 수가 적어 더 많이 잼
 jobs += [dict(do='game', cards='smart', power={}, set=dict(stage=s, hero=h, skill=k, open=OPEN), seed=200 + i) for s in ('yard', 'press', 'sky') for i, (h, k) in enumerate(PICKS + [('lib', '')] * 4)]
 jobs += [dict(do='parts', seed=1)]
 jobs += [dict(do='keep', t=t, seed=7, set=s) for t, s in ((30, {}), (186, dict(stage='yard', hero='post', skill='roll', open=OPEN)), (370, dict(stage='press', hero='printer', skill='clock', open=OPEN)), (530, dict(stage='sky', hero='rabbit', skill='twin', open=OPEN)))]     # 186초는 책벌레 여왕, 370초는 촛대 도깨비, 530초는 그믐달 여우가 있을 때
@@ -176,7 +185,7 @@ for s in ('yard', 'press', 'sky'):
         for r in rs:
             print('  ', r['set']['hero'], r['set']['skill'], r['t'], '초', '새벽까지' if r['win'] else r['by'], '· 레벨', r['lv'], '· 처치', r['kills'], '· 가장 많을 때 적', r['most'], '· 보스', r['down'], '·', r['w'])
 assert all(r['over'] for r in games), [r for r in games if not r['over']][:1]
-assert max(r['most'] for r in games) <= 260, max(r['most'] for r in games)
+assert max(r['most'] for r in games) <= 280, max(r['most'] for r in games)     # 저절로 나오는 것은 230까지(crowd), 떼로 오는 사건과 보스가 부르는 것이 더해짐
 for r in games:
     here = known[(r.get('set') or {}).get('stage', 'lib')]
     for k, at in (('queen', 180), ('candle', 360), (here['boss'], 514)):
@@ -202,7 +211,7 @@ assert all(1 <= wins[s] <= 8 for s in ('yard', 'press', 'sky')), wins     # 열 
 p = parts['out']
 assert {k: v['w'] for k, v in p['hero'].items()} == {'lib': ['quill'], 'post': ['mail'], 'guard': ['lamp'], 'imp': ['club'], 'printer': ['type'], 'rabbit': ['bell']}, p['hero']
 hp = {k: v['max'] for k, v in p['hero'].items()}
-assert hp == {'lib': 100, 'post': 85, 'guard': 140, 'imp': 90, 'printer': 100, 'rabbit': 100} and all(v['hp'] == v['max'] for v in p['hero'].values()), p['hero']
+assert hp == {'lib': 100, 'post': 95, 'guard': 135, 'imp': 105, 'printer': 100, 'rabbit': 100} and all(v['hp'] == v['max'] for v in p['hero'].values()), p['hero']
 assert p['hero']['post']['spd'] > p['hero']['lib']['spd'] > p['hero']['guard']['spd'] and p['hero']['imp']['gold'] == 2 * p['hero']['lib']['gold'], p['hero']
 assert p['none'] is False and all(s['used'] and not s['twice'] and s['again'] and s['cd'] > 5 for s in p['skill'].values()), p['skill']
 s = p['skill']
@@ -212,6 +221,8 @@ assert s['wind']['blots'] == s['clock']['blots'] == 0 and s['roll']['blots'] == 
 assert 1.6 < p['twin'] < 2.4 and 1.8 < p['buff'] < 2.2, p
 assert all(i['left'] == 0 for i in p['item'].values()) and p['item']['charm']['buff'] > 7 and p['item']['scroll']['up'] == 1 and p['item']['pouch']['coin'] > 20, p['item']
 assert p['dodge'] == [True, True], p['dodge']
+assert p['first']['n'] >= 10 and p['first']['min'] > 220 and p['first']['close'] >= 10, p['first']
+assert p['crumbs'] == '300,4,false 360,2,false 500,4,false 500,5,true 700,6,false 700,7,false', p['crumbs']
 assert p['cross']['bats'] == 108 and p['cross']['inside'] == 0 and p['cross']['past'] > 120, p['cross']
 
 # 3) 무기 세기: 단계마다 열네 가지의 평균과 견줘 너무 약하거나 세지 않음

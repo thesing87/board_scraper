@@ -255,6 +255,14 @@ const unseen = () => { const seen = store.get('seen', []); return opens().filter
 
 /* ───────── 화면 위 글자 ───────── */
 const TOUCH = /Android|iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);     // 휴대폰·태블릿 (아이패드는 맥이라고 알림). 터치되는 PC는 키보드 안내를 봄
+/* 휴대폰·태블릿의 막대: fix 왼쪽 아래에 고정, any 누른 곳에 나타남. 멈춤 화면과 처음 화면에서 고르고 이 기기가 기억함 */
+const HOLD = { fix: ['왼쪽 아래 고정', '왼쪽 아래 <br>고정'], any: ['누른 곳에 나타남', '누른 곳에 <br>나타남'] };
+let hold = store.get('hold', 'fix') === 'any' ? 'any' : 'fix';
+function setHold(k) {
+    hold = k;
+    store.set('hold', k);
+    sound('pick');
+}
 const ov = $('ov'), was = {};
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = n => Math.round(n).toLocaleString('ko-KR');
@@ -282,7 +290,7 @@ function hud() {
     flag(stage, 'dawning', G.mode === 'dawn');
     const S = page === 'play' && !G.bot && SKILL[G.skill];     // 재주 단추: 다시 쓸 수 있을 때까지 어둡게 돌아감
     flag($('skill-box'), 'on', !!S);
-    flag($('pad'), 'on', TOUCH && page === 'play' && !G.bot);
+    flag($('pad'), 'on', TOUCH && page === 'play' && !G.bot && (hold === 'fix' || joy.on));
     if (S) {
         if (was.use !== G.skill) { was.use = G.skill; $('use-pic').src = icon(S.ic); $('use').setAttribute('aria-label', `재주: ${S.n}`); }
         const left = Math.max(0, G.scd);
@@ -374,7 +382,8 @@ function home() {
         : d ? `<button type="button" class="btn main" data-do="resume">이어서 하기<small>${d.stage && d.stage !== 'lib' && STAGES[d.stage] ? `${STAGES[d.stage].n}, ` : ''}레벨 ${num(d.lv)}, 새벽까지 ${clock(RUN - d.t)}</small></button>${choices}<button type="button" class="btn" data-do="again">새로 시작</button>`
             : `${choices}<button type="button" class="btn main" data-do="begin">시작하기</button>`}
             ${grown() ? `<button type="button" class="switch" role="switch" aria-checked="${powered()}" data-do="power"><b>${d ? '새 판에 ' : ''}키운 힘 쓰기</b><small>${powered() ? `이 판은 ${OURS}에 안 올라가요` : `끄고 한 판은 ${OURS}에 올라가요`}</small><i></i></button>` : ''}
-            ${!me || !me.plays ? `<p class="how">${each(TOUCH ? '왼쪽 아래 스틱으로 움직이고,' : '방향키나 W A S D로, 또는 누른 채 끌어서 움직여요.', '공격은 저절로 나가요.')}</p>` : ''}
+            ${TOUCH ? `<button type="button" class="holdline" data-do="hold">스틱 <b>${HOLD[hold][0]}</b><em>바꾸기</em></button>` : ''}
+            ${!me || !me.plays ? `<p class="how">${each(TOUCH ? '스틱으로 움직이고,' : '방향키나 W A S D로, 또는 누른 채 끌어서 움직여요.', '공격은 저절로 나가요.')}</p>` : ''}
         </div>
         <div class="side">${rank()}<div class="pair three">
             <button type="button" class="btn" data-do="shop" ${me ? '' : 'disabled'}>힘 키우기</button><button type="button" class="btn" data-do="pick" ${me ? '' : 'disabled'}>해금 ${fresh ? `<span class="count">새로 ${fresh}</span>` : me ? `<span class="count">${opens().length}/${Object.keys(LOCKS).length}</span>` : ''}</button><button type="button" class="btn" data-do="book">도감</button></div></div>
@@ -491,7 +500,7 @@ function begin() {
     reset(false, powered() ? me.power : {}, { ...chosen(), open: opens().filter(id => /^(weapon|item)\./.test(id)).map(id => id.split('.')[1]) });
     enter();
     keep(true);
-    $('hint').innerHTML = each(...[TOUCH ? '왼쪽 아래 스틱을 움직여 보세요' : '방향키나 W A S D로, 또는 누른 채 끌어서 움직여요', G.skill && (TOUCH ? '재주는 오른쪽 아래 단추예요' : '재주는 스페이스 키예요')].filter(Boolean).map(s => s + (G.skill ? '.' : '')));
+    $('hint').innerHTML = each(...[TOUCH ? (hold === 'fix' ? '왼쪽 아래 스틱을 움직여 보세요' : '아무 데나 누른 채 끌어 보세요') : '방향키나 W A S D로, 또는 누른 채 끌어서 움직여요', G.skill && (TOUCH ? '재주는 오른쪽 아래 단추예요' : '재주는 스페이스 키예요')].filter(Boolean).map(s => s + (G.skill ? '.' : '')));
     $('hint').classList.add('on');
 }
 function resume() {
@@ -571,11 +580,13 @@ function pause() {
     keep(true);
     paused();
 }
+const holdPic = k => `<svg viewBox="0 0 34 46" aria-hidden="true"><rect x="2" y="2" width="30" height="42" rx="5"/>${k === 'fix' ? '<circle cx="11" cy="34" r="6.5"/><circle class="k" cx="11" cy="34" r="2.8"/>' : '<circle cx="21" cy="19" r="6.5" stroke-dasharray="2.6 2.4"/><circle class="k" cx="21" cy="19" r="2.8"/>'}</svg>`;
 function paused() {
     const mine = G.w.map(w => w.k), rest = WK.filter(k => !mine.includes(k) && offered(k));
     show('pause', `<div class="box"><h2>잠시 멈춤</h2><p class="sub">무기를 5레벨까지 올리고 짝 도구를 가지면 진화해요</p>
         <ul class="combo">${mine.map(k => combo(k, true)).join('')}</ul>
-        <details class="more"><summary>다른 조합 보기</summary><ul class="combo">${rest.map(k => combo(k, true)).join('')}</ul></details>
+        <div class="two"><details class="more"><summary>다른 조합 보기</summary><ul class="combo">${rest.map(k => combo(k, true)).join('')}</ul></details>
+        ${TOUCH ? `<section class="hold"><h3 id="hold-name">스틱</h3><div role="group" aria-labelledby="hold-name">${Object.keys(HOLD).map(k => `<button type="button" data-hold="${k}" aria-pressed="${hold === k}">${holdPic(k)}<span>${HOLD[k][1]}</span></button>`).join('')}</div></section>` : ''}</div>
         <div class="acts"><button type="button" class="btn main" data-do="go">계속하기</button>
         <div class="pair"><button type="button" class="btn" data-do="later">저장하고 나가기</button><button type="button" class="btn" data-do="stop">여기서 끝내기</button></div></div></div>`);
 }
@@ -732,6 +743,7 @@ const DO = {
     reload() { location.reload(); },
     no() { answer.back(); },
     power() { store.set('power', !powered()); home(); ov.querySelector('.switch').focus({ preventScroll: true }); },
+    hold() { setHold(hold === 'fix' ? 'any' : 'fix'); home(); ov.querySelector('.holdline').focus({ preventScroll: true }); },
     roll() { if (G.roll > 0 && performance.now() - openAt > 280) { G.roll--; sound('pick'); openLevel(null, true); } },
 };
 ov.addEventListener('click', e => {
@@ -743,6 +755,7 @@ ov.addEventListener('click', e => {
     else if (b.dataset.evo) { evolved = b.dataset.evo === '1'; parade(); pickPage(); }
     else if (b.dataset.card) choose(+b.dataset.card);
     else if (b.dataset.buy) buy(b.dataset.buy);
+    else if (b.dataset.hold) { setHold(b.dataset.hold); for (const x of ov.querySelectorAll('[data-hold]')) x.setAttribute('aria-pressed', x === b); }
     else if (b.dataset.do) DO[b.dataset.do]();
 });
 /* 재주 단추: 막대를 잡은 손가락과 함께 눌리게 누르는 순간에 */
@@ -762,8 +775,9 @@ function voice() {
 }
 $('mute').addEventListener('click', () => { muted = !muted; store.set('mute', muted); audio(); voice(); });
 
-/* 휴대폰·태블릿: 막대가 왼쪽 아래(#pad)에 고정되어, 그 둘레를 누르면 막대 가운데에서 손가락 쪽으로 감. 다른 곳은 눌러도 움직이지 않음
-   PC의 마우스: 누른 곳이 막대의 가운데가 되고, 멀리 끌면 가운데가 따라옴 */
+/* 휴대폰·태블릿에서 고정한 막대(hold가 fix): 왼쪽 아래(#pad)의 둘레를 누르면 막대 가운데에서 손가락 쪽으로 감. 다른 곳은 눌러도 움직이지 않음
+   누른 곳에 나타나는 막대(any)와 PC의 마우스: 누른 곳이 막대의 가운데가 되고, 멀리 끌면 가운데가 따라옴 */
+const fixed = () => TOUCH && hold === 'fix';
 const STICK = 52, NEAR = 140, KNOB = 36;     // 마우스 막대의 반지름, 고정한 막대의 가운데에서 위·오른쪽으로 눌러도 되는 데까지, 손잡이가 움직이는 데까지
 const spot = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 cv.addEventListener('pointerdown', e => {
@@ -772,7 +786,7 @@ cv.addEventListener('pointerdown', e => {
     audio();
     const [x, y] = spot(e);
     [joy.x0, joy.y0] = [x, y];
-    if (TOUCH) {
+    if (fixed()) {
         const r = $('pad').getBoundingClientRect();
         [joy.x0, joy.y0] = spot({ clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 });
         if (x > joy.x0 + NEAR || y < joy.y0 - NEAR) return;
@@ -785,15 +799,21 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => {
     if (!joy.on || e.pointerId !== joy.id) return;
     [joy.x, joy.y] = spot(e);
-    if (TOUCH) return;
+    if (fixed()) return;
     const dx = joy.x - joy.x0, dy = joy.y - joy.y0, d = hyp(dx, dy);
     if (d > STICK) { joy.x0 = joy.x - dx / d * STICK; joy.y0 = joy.y - dy / d * STICK; }
 });
 for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) cv.addEventListener(name, e => { if (e.pointerId === joy.id) joy.on = false; });
 cv.addEventListener('contextmenu', e => e.preventDefault());
-/* 고정한 막대의 손잡이를 손가락 쪽으로 */
-let knobAt = '';
+/* 손잡이를 손가락 쪽으로. 누른 곳에 나타나는 막대는 자리도 옮김 */
+let knobAt = '', padAt = '';
 function knob() {
+    const to = hold === 'fix' ? '' : `translate(${joy.x0.toFixed(1)}px, ${joy.y0.toFixed(1)}px)`;
+    if (to !== padAt) {
+        padAt = to;
+        $('pad').style.transform = to;
+        flag($('pad'), 'free', !!to);
+    }
     const dx = joy.on ? joy.x - joy.x0 : 0, dy = joy.on ? joy.y - joy.y0 : 0, k = Math.min(1, KNOB / (hyp(dx, dy) || 1)), at = `translate(${(dx * k).toFixed(1)}px, ${(dy * k).toFixed(1)}px)`;
     if (at + joy.on === knobAt) return;
     knobAt = at + joy.on;

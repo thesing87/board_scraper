@@ -46,6 +46,39 @@ const ONLY_ICON = new Set(['rug', 'key', 'coffee', 'mark', 'glass', 'shoes', 'co
 const PLACE = { boss: 'lib', rug: 'lib', papers: 'lib press', open: 'lib', moon: 'lib sky', snow: 'yard', icicle: 'yard', snowman: 'yard', ice: 'yard', steps: 'yard', plum: 'yard', jars: 'yard', gear: 'press', soldier: 'press', presser: 'press', cogs: 'press', vent: 'press', ink1: 'press', comet: 'sky', fox: 'sky', dial: 'sky', chart: 'sky', lens: 'sky' };
 const here = k => !PLACE[k] || PLACE[k].split(' ').includes(G.stage);
 
+/* 적이 쏘는 것: 주워야 하는 조각이나 내 무기와 헷갈리지 않게 모두 밝은 테두리를 두르고, 먹물 구슬·얼음 조각·활자는 붉게 물들임 */
+const SHOTS = ['blot', 'fire', 'ball', 'wisp', 'shard', ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => 'type' + i)], DYE = { blot: ['color', '#ff3a1a'], shard: ['multiply', '#ff5a3c'], type: ['multiply', '#ff8a70'] };     // color는 빛깔만 바꾸고, multiply는 밝은 그림을 물들임
+let SHOT = {};
+function dye(v, [how, color]) {
+    const keep = sheet(v.width, v.height), c = v.getContext('2d');
+    keep.getContext('2d').drawImage(v, 0, 0);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = how;
+    c.fillStyle = color;
+    c.fillRect(0, 0, v.width, v.height);
+    c.globalCompositeOperation = 'destination-in';
+    c.drawImage(keep, 0, 0);
+    free(keep);
+}
+function bakeShot(k, s) {
+    const rim = 2.4, edge = 1.6, { w, h } = ART[k], [W, H] = [w, h].map(n => (n + 4 + (rim + edge) * 2) * s), v = sheet(W, H), body = sheet(W, H), flat = sheet(W, H), c = v.getContext('2d'), b = body.getContext('2d'), z = flat.getContext('2d');
+    b.translate(body.width / 2, body.height / 2);
+    b.scale(s, s);
+    stick(b, k);
+    const tint = DYE[k] || (k.startsWith('type') && DYE.type);
+    if (tint) dye(body, tint);
+    z.drawImage(body, 0, 0);
+    z.globalCompositeOperation = 'source-in';
+    for (const [r, color] of [[rim + edge, OUT], [rim, CREAM]]) {
+        z.fillStyle = color;
+        z.fillRect(0, 0, flat.width, flat.height);
+        for (let i = 0; i < 24; i++) c.drawImage(flat, Math.cos(i / 24 * TAU) * r * s, Math.sin(i / 24 * TAU) * r * s);
+    }
+    c.drawImage(body, 0, 0);
+    free(body, flat);
+    return v;
+}
+
 /* 그림 하나를 배율 s로 구움 → { r 그림, rh 맞아서 하얘진 것 }. rim: 둘레에 두르는 밝은 테두리의 굵기 */
 function bake(k, f, s, hot, rim = 0) {
     const { w, h, foot, wide } = ART[k], W = (w + 4 + rim * 2) * s, H = (h + 4 + rim * 2 + (foot ? wide * .16 : 0)) * s, out = { r: sheet(W, H) };
@@ -138,10 +171,12 @@ function bakeAll() {
     const z = baked, all = [], heroes = new Set(Object.values(HERO).map(h => h.art));
     SPR = {};
     for (const k in ART) {
-        if (ONLY_ICON.has(k) || !here(k)) continue;
+        if (ONLY_ICON.has(k) || !here(k) || (SHOTS.includes(k) && !k.startsWith('type'))) continue;     // 활자는 내 무기로도 날아감
         SPR[k] = ART[k].at.map((_, f) => bake(k, f, z, ART[k].hot, heroes.has(k) ? 2.6 : 0));
         for (const s of SPR[k]) for (const side in s) all.push([s, side]);
     }
+    SHOT = {};
+    for (const k of SHOTS) if (here(k) && (G.stage === 'press' || !k.startsWith('type'))) SHOT[k] = bakeShot(k, z);     // 활자를 쏘는 적은 인쇄소의 보스뿐
     DECO = {};
     for (const k in FLOORART) if (here(k)) DECO[k] = panel(FLOORART[k][0], FLOORART[k][1], z, FLOORART[k][2]);
     SPLAT = {};
@@ -170,7 +205,7 @@ function bakeAll() {
         c.strokeStyle = OUT; c.lineWidth = 3.4; c.strokeText(i, 0, 0);
         c.fillStyle = color; c.fillText(i, 0, 0);
     })));
-    for (const group of [DECO, SPLAT, GLOW, PAPER, ...DIGIT]) for (const k in group) all.push([group, k]);
+    for (const group of [SHOT, DECO, SPLAT, GLOW, PAPER, ...DIGIT]) for (const k in group) all.push([group, k]);
     packAtlas(all);
 }
 /* all: [담긴 곳, 이름] 목록의 캔버스들을 한 장에 모으고, 그 자리에 { x, y, width, height, 큰 장에서의 비율 u0~v1 }을 넣음 */
@@ -386,7 +421,7 @@ function drawShots() {
 }
 /* 적이 쏜 것과 튀는 조각 */
 function drawBlots() {
-    for (const b of blots.a) { const k = 1 + Math.sin(b.t * 14) * .1; put(SPR[b.k][0].r, b.x, b.y, k, k); }
+    for (const b of blots.a) { const k = 1 + Math.sin(b.t * 14) * .1; put(SHOT[b.k], b.x, b.y, k, k); }
     for (const p of bits.a) { const s = p.s * (1 - p.t / p.l * .7); box(p.x - s / 2, p.y - s / 2, s, s, p.c); }
 }
 function drawNumbers() {

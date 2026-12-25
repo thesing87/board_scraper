@@ -102,10 +102,14 @@ def play():
     assert js("return document.querySelector('#game-seogo img').naturalWidth > 0")
     tap('#game-seogo')
     wait("location.pathname === '/games/seogo/' && typeof ready !== 'undefined' && ready")
-    assert text('.go') == '스테이지 큰 서고 캐릭터 견습 사서 재주 아직 없어요 시작하기 왼쪽 아래 스틱으로 움직이고, 공격은 저절로 나가요.', text('.go')
+    assert text('.go') == '스테이지 큰 서고 캐릭터 견습 사서 재주 아직 없어요 시작하기 스틱 왼쪽 아래 고정 바꾸기 스틱으로 움직이고, 공격은 저절로 나가요.', text('.go')
     assert text('.rank').startswith('이번 주 가족 순위') and 'mama1 6:40 12,250' in text('.rank'), text('.rank')
     assert js("return document.getElementById('site-top').offsetHeight > 0")
     assert js("const l = ov.querySelector('.logo'); return l.naturalWidth > 0 && l.alt") == '서고의 밤' and '해금 0/19' in text('.three')
+    # 처음 화면의 한 줄로도 바꾸고, 이 기기가 기억함
+    tap('.holdline'); assert text('.holdline') == '스틱 누른 곳에 나타남 바꾸기' and js("return page === 'home' && store.get('hold') === 'any'"), text('.holdline')
+    open_game(); assert text('.holdline') == '스틱 누른 곳에 나타남 바꾸기'
+    tap('.holdline'); assert text('.holdline') == '스틱 왼쪽 아래 고정 바꾸기'
     step('처음 화면')
 
     # ---- 시작: 위쪽 바가 사라지고, 왼쪽 아래에 고정한 스틱으로 움직이고, 1초 움직이면 안내가 사라지고, 떼면 멈춤
@@ -132,7 +136,22 @@ def play():
     touch('touchEnd'); time.sleep(.12)
     a = js('return [G.x, G.y]'); time.sleep(.25)
     assert a == js('return [G.x, G.y]') and abs(js('return ' + knob) - px) < 1
-    step('손가락으로 움직이기')
+    # 멈춤 화면에서 '누른 곳에 나타남'을 고르면: 안 누를 때는 안 보이고, 오른쪽 위를 눌러도 거기에 나타나 움직이고, 멀리 끌면 따라옴
+    held_now = lambda: js("return [...document.querySelectorAll('.hold [data-hold]')].map(b => b.dataset.hold + b.getAttribute('aria-pressed'))")
+    seen_pad = lambda: js("return getComputedStyle(document.getElementById('pad')).visibility") == 'visible'
+    tap('#pause'); wait("page === 'pause'"); assert held_now() == ['fixtrue', 'anyfalse'] and text('.hold') == '스틱 왼쪽 아래 고정 누른 곳에 나타남', (held_now(), text('.hold'))
+    tap('[data-hold=any]'); assert held_now() == ['fixfalse', 'anytrue'] and js("return store.get('hold')") == 'any'
+    tap('[data-do=go]'); wait("page === 'play'"); time.sleep(.1); assert not seen_pad()
+    x = js('return G.x')
+    touch('touchStart', (280, 300)); touch('touchMove', (310, 300)); time.sleep(.25)
+    at = js('return ' + PAD); assert seen_pad() and abs(at[0] - 280) < 1 and abs(at[1] - 300) < 1 and js('return G.x') > x + 15, (at, js('return G.x'), x)
+    touch('touchMove', (180, 300)); time.sleep(.25); at = js('return ' + PAD); assert 225 < at[0] < 240, at      # 가운데가 52만큼 떨어져 따라옴
+    touch('touchEnd'); time.sleep(.12); assert not seen_pad() and not js('return joy.on')
+    # 다시 고정으로: 제자리로 돌아오고 먼 곳은 안 먹음
+    tap('#pause'); wait("page === 'pause'"); tap('[data-hold=fix]'); tap('[data-do=go]'); wait("page === 'play'"); time.sleep(.1)
+    assert js('return ' + PAD) == [px, py] and seen_pad()
+    touch('touchStart', (280, 300)); touch('touchMove', (310, 300)); assert not js('return joy.on'); touch('touchEnd')
+    step('손가락으로 움직이기·스틱 고르기')
 
     # ---- 레벨업: 셋 중 하나, 고르는 동안 시간이 멈춤, 다시 뽑기, 누른 것이 들어옴
     js('G.pend = 1; G.hp = 100'); wait("page === 'level'")
@@ -242,7 +261,7 @@ def play():
     assert text('.choices') == '스테이지 눈 내린 안마당 캐릭터 우체부 재주 시간 멈춤', text('.choices')
     # 재주 단추: 한 손가락으로 끌면서 다른 손가락으로 누름. 쓰고 나면 남은 시간이 보이고 바로 또 누르면 아무 일도 없음
     tap('[data-do=begin]'); wait("page === 'play'")
-    assert js('return [G.stage, G.hero, G.skill, G.w[0].k, G.m.max]') == ['yard', 'post', 'clock', 'mail', 85] and js("return G.open.slice().sort()") == ['needle']
+    assert js('return [G.stage, G.hero, G.skill, G.w[0].k, G.m.max]') == ['yard', 'post', 'clock', 'mail', 95] and js("return G.open.slice().sort()") == ['needle']
     assert text('#hint') == '왼쪽 아래 스틱을 움직여 보세요. 재주는 오른쪽 아래 단추예요.', text('#hint')
     ux, uy = js("const r = document.getElementById('use').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]")
     touch('touchStart', (82, 760)); touch('touchMove', (30, 760)); time.sleep(.2)
@@ -344,6 +363,7 @@ def look():
     games.finish(me, 'run-look-1', {**end, 'secs': 100, 'kills': 100, 'win': False}); games.buy(me, 'hp', 0)
     LOOK = {'home': "held = { id: 'run-look-2', seq: 1, data: pack() }; home()", 'level': "begin(); G.pend = 1", 'pause': "begin(); for (const k of ['orbit', 'lamp', 'cat', 'mail']) arm(k); pause()",
             'over': "begin(); G.dmg = {quill: 9, orbit: 8, lamp: 7, cat: 6, mail: 5}; finish(false, true)", 'shop': 'shop()', 'book': 'book()', 'pick': "openTab('hero')"}
+    open_game(); js("setHold('any'); begin()"); assert text('#hint').startswith('아무 데나 누른 채 끌어 보세요'), text('#hint'); js("setHold('fix'); home()")
     for query in ('', '?web'):      # 앱, 브라우저(위쪽 바가 있음)
         open_game(query)
         assert js("return document.querySelectorAll('.rank li').length") >= 3 and '지난주 1등' in text('.rank')
@@ -363,6 +383,7 @@ def look():
     device(phone=False)
     open_game('?web'); js("held = null; store.set('chosen', { skill: 'wind' }); begin()")
     assert text('#hint').startswith('방향키나 W A S D로')
+    js('pause()'); assert js("return !document.querySelector('.hold')"); js("home()"); assert js("return !document.querySelector('.holdline')"); js("held = null; begin()")      # 스틱 고르기는 휴대폰·태블릿에만
     key = lambda k, sec: (ActionChains(d).key_down(k).perform(), time.sleep(sec), ActionChains(d).key_up(k).perform())
     x, y = js('return [G.x, G.y]'); key('d', .35); key(Keys.ARROW_UP, .35); a = js('return [G.x, G.y]')
     assert a[0] > x + 20 and a[1] < y - 20, (x, y, a)
@@ -376,11 +397,11 @@ def look():
     step('키보드')
 
     # ---- 진화한 무기를 다섯씩 들고 적과 보스를 한 화면에 그려도 오류가 없고 모두 적을 맞힘. 적 300마리 속도 재기가 끝남
-    js("""go(); G.inv = 1e9; G.need = 1e9; window.hold = list => { G.w = []; G.dmg = {}; for (const k of list) { arm(k); Object.assign(G.w[G.w.length - 1], { l: 5, e: true }); } };
+    js("""go(); G.inv = 1e9; G.need = 1e9; window.armAll = list => { G.w = []; G.dmg = {}; for (const k of list) { arm(k); Object.assign(G.w[G.w.length - 1], { l: 5, e: true }); } };
         window.crowdOf = () => { G.inv = G.need = 1e9; const all = new Set(['bat', 'golem', ...STAGES.lib.mix.map(m => m[0]), ...STAGES[G.stage].mix.map(m => m[0]), ...STAGES[G.stage].foes]); for (const k of all) for (let i = 0; i < 4; i++) spawn(k); };""")
     # 스테이지마다 그 적·보스·캐릭터와, 무기 열넷을 나눠서
     for (st, hero, skill), five in zip((('lib', 'guard', 'roll'), ('yard', 'imp', 'wind'), ('press', 'printer', 'clock'), ('sky', 'rabbit', 'twin')), ('0, 5', '5, 10', '9, 14', '10, 14')):
-        js(f"reset(false, {{}}, {{ stage: '{st}', hero: '{hero}', skill: '{skill}', open: WK }}); G.t = 200; G.ev = EVENTS.length; crowdOf(); wake(STAGES.{st}.boss); G.boss.y = G.y - 200; gift('charm'); gift('scroll'); gift('pouch'); hold(WK.slice({five})); useSkill()")
+        js(f"reset(false, {{}}, {{ stage: '{st}', hero: '{hero}', skill: '{skill}', open: WK }}); G.t = 200; G.ev = EVENTS.length; crowdOf(); wake(STAGES.{st}.boss); G.boss.y = G.y - 200; gift('charm'); gift('scroll'); gift('pouch'); armAll(WK.slice({five})); useSkill()")
         assert js('return [G.stage, G.boss.k]') == [st, {'lib': 'boss', 'yard': 'snowman', 'press': 'presser', 'sky': 'fox'}[st]]
         wait("(G.mode === 'level' && choose(0), G.w.every(w => G.dmg[w.k]))", 12)      # 골렘의 상자를 주우면 하나 고르고 이어서
     assert painted() > 200, painted()

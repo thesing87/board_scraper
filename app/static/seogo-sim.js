@@ -172,10 +172,10 @@ const POWER = {
 /* 캐릭터: art 그림, w 처음 무기, spd 걸음 배, max 최대 체력에 더함, gold 금화 배, add 날리고 찍는 것에 더함, cd 공격 간격 배, dodge 저절로 피하는 간격(초) */
 const HERO = {
     lib: { n: '견습 사서', art: 'hero', w: 'quill', d: '두루 무난해요' },
-    post: { n: '우체부', art: 'post', w: 'mail', d: '걸음이 12% 빠르고, 체력은 15 적어요', spd: 1.12, max: -15 },
-    guard: { n: '순찰 할아버지', art: 'guard', w: 'lamp', d: '체력이 40 많고, 걸음은 6% 느려요', spd: .94, max: 40 },
-    imp: { n: '꼬마 도깨비', art: 'imp', w: 'club', d: '금화를 두 배로 받고, 체력은 10 적어요', gold: 2, max: -10 },
-    printer: { n: '인쇄공', art: 'printer', w: 'type', d: '날리고 찍는 것이 하나 많고, 공격은 10% 뜸해요', add: 1, cd: 1.1 },
+    post: { n: '우체부', art: 'post', w: 'mail', d: '걸음이 15% 빠르고, 체력은 5 적어요', spd: 1.15, max: -5 },
+    guard: { n: '순찰 할아버지', art: 'guard', w: 'lamp', d: '체력이 35 많고, 걸음은 6% 느려요', spd: .94, max: 35 },
+    imp: { n: '꼬마 도깨비', art: 'imp', w: 'club', d: '금화를 두 배로 받고, 체력이 5 많아요', gold: 2, max: 5 },
+    printer: { n: '인쇄공', art: 'printer', w: 'type', d: '날리고 찍는 것이 하나 많고, 공격은 20% 뜸해요', add: 1, cd: 1.2 },
     rabbit: { n: '달토끼', art: 'rabbit', w: 'bell', d: '20초마다 한 번, 맞을 것을 깡충 피해요', dodge: 20 },
 };
 /* 재주: 단추를 눌러 쓰는 것. cd 다시 쓸 때까지(초) */
@@ -293,9 +293,11 @@ function closest(n, max = 420) {
 }
 
 /* ───────── 적이 나오는 때 ───────── */
-const tough = t => 1 + t / 60 * .5 + (t / 60) ** 2 * .13;     // 시간이 갈수록 단단해짐
-const bite = t => (1 + t / 60 * .06) * (1 + (STAGES[G.stage].hard - 1) * .4);     // 시간이 갈수록 아파짐
-const crowd = t => t < 8 ? 6 : Math.min(210, 8 + t * .42 + Math.max(0, t - 300) * .1) * (G.boss ? .6 : 1);
+/* 3분대(첫 보스)에 고비가 몰리지 않고 뒤로 갈수록 오르게 맞춤: 5분을 넘긴 판도 여섯에 하나는 새벽 전에 쓰러짐 (tests/sim_seogo.py show로 확인) */
+const tough = t => { const m = t / 60; return 1 + m * .3 + m ** 2 * .02 + m ** 3 * .022; };     // 시간이 갈수록 단단해짐
+const bite = t => (1 + t / 60 * .03 + (t / 60) ** 2 * .004) * (1 + (STAGES[G.stage].hard - 1) * .4);     // 시간이 갈수록 아파짐
+const crowd = t => Math.min(230, 12 + t * .32 + Math.max(0, t - 240) * .24) * (G.boss ? [.35, .55, .7][G.boss.b.boss - 1] : 1);     // 한꺼번에 나와 있는 수. 보스가 있으면 줄임 (첫 보스 때 가장 많이)
+const FIRST = 10;     // 시작하자마자 둘레에서 다가오는 책벌레
 
 /* 화면 바로 밖 아무 데나. 걷고 있으면 절반은 걷는 쪽에서 (한쪽으로 달아나기만 해서는 못 버티게) */
 function place(e, m = 40) {
@@ -382,6 +384,7 @@ function kind(t) {
 function wave(dt) {
     STAGES[G.stage].tick(dt);
     if (!G.demo) {
+        if (!G.ev && G.t <= dt) for (let i = 0; i < FIRST; i++) { const a = (i + rnd(.8)) / FIRST * TAU, r = rnd(230, 330); spawn('worm', G.x + Math.cos(a) * r, G.y + Math.sin(a) * r); }     // 화면 끝에서 걸어오면 10초 넘게 비어 있어서
         while (G.ev < EVENTS.length && G.t >= EVENTS[G.ev][0]) happen(EVENTS[G.ev++]);
         for (const e of EXTRA) if (G.t >= e[0] && G.t - dt < e[0] && (e[3] ? e[3] === G.stage : G.open.includes(e[2]))) happen(e);
     }
@@ -416,7 +419,7 @@ const STAGES = {
         },
     },
     sky: {
-        n: '옥상 천문대', ic: 'stSky', boss: 'fox', d: '별똥별이 떨어져요. 떨어진 자리에 큰 조각이 남아요', foes: ['comet', 'shade'], hard: 1.7,
+        n: '옥상 천문대', ic: 'stSky', boss: 'fox', d: '별똥별이 떨어져요. 떨어진 자리에 큰 조각이 남아요', foes: ['comet', 'shade'], hard: 1.5,
         mix: [['comet', 15, 90, .2], ['shade', 70, 120, .16], ['crane', 170, 90, .08], ['scribe', 240, 120, .05], ['ghost', 380, 120, .12]],
         tick(dt) { if ((G.next -= dt) > 0) return; G.next = rnd(2.4, 4.2); fall(G.x + rnd(-150, 150), G.y + rnd(-200, 200), 1.5); },
     },
@@ -701,7 +704,7 @@ function die(e) {
         say.toast(`${josa(e.b.n, '을', '를')} 잠재웠어요`);
         say.sound('win');
     } else {
-        gem(e.x, e.y, e.b.xp);
+        crumb(e.x, e.y, e.b.xp);
         if (Math.random() < .012) gem(e.x + rnd(-8, 8), e.y + rnd(-8, 8), 2, true);
         if (Math.random() < .003 && G.hp < G.m.max * .6) gift('tea', e.x, e.y);
         if (Math.random() < .0005) { const k = pick(Object.keys(USE)); if (G.open.includes(k)) gift(k, e.x, e.y); }
@@ -723,6 +726,12 @@ function burst(x, y, r, c) {
     q.k = 'boom'; q.x = x; q.y = y; q.r = r; q.c = c; q.t = 0; q.w = .28;
     for (let i = 0; i < 9 && bits.a.length < (lite ? 30 : 120); i++) puff(x, y, c, 170);
     say.sound('boom');
+}
+/* 작은 적이 남긴 조각: 가까이 놓인 것이 있으면 거기에 합침 (바닥이 조각으로 뒤덮여 적의 공격이 안 보이지 않게). 보스와 골렘이 쏟는 것은 그대로 흩어짐 */
+const JOIN = 44;
+function crumb(x, y, v) {
+    for (const g of gems.a) if (!g.coin && !g.p && Math.abs(g.x - x) < JOIN && Math.abs(g.y - y) < JOIN) { g.v += v; return; }
+    gem(x, y, v);
 }
 function gem(x, y, v, coin = false) {
     if (gems.a.length > (lite ? 110 : 230)) {     // 너무 많으면 있던 조각에 합침
