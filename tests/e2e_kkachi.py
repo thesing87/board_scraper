@@ -157,6 +157,19 @@ def play():
     wait('G.shake <= 0'); tap('#shake'); wait("G.shakes === 0 && document.getElementById('shake').disabled")
     step('떨어뜨리기·합치기·흔들기')
 
+    # ---- 게이지: 연달아 합치면 둘레의 고리가 차고, 가득 차면 다 쓴 흔들기가 하나 생김. 흔든 뒤 잠깐은 차지 않음
+    ring = lambda: float(js("return $('shake').style.getPropertyValue('--p')"))
+    PAIRS = "fs = []; for (const [l, x, y] of [[0, 150, 505], [0, 178, 505], [1, 164, 470], [2, 164, 425]]) Object.assign(add(l, x, y), {t: 1}); G.chain = 0;"
+    wait('G.shake <= 0'); js('G.stir = 0; G.gauge = 0; ' + PAIRS); wait('G.chain >= 2 && G.gauge > 0')
+    n = js('return G.gauge'); assert js('return G.shakes') == 0 and '연달아 합치면' in text('#hint') and js("return $('shake').disabled")
+    wait('!drips.length'); time.sleep(.1); assert abs(ring() - js('return G.gauge') / 20) < .001 and ring() >= n / 20, (ring(), n)
+    js('G.gauge = 19; ' + PAIRS); wait('G.shakes === 1'); time.sleep(.1)
+    assert ring() == 1 and js("return $('shake').classList.contains('full') && !$('shake').disabled && pops.some(p => p.text === '흔들기 +1!')") and text('#shakes') == '1' and js('return G.gauge') < 5
+    wait("!$('shake').classList.contains('full')")
+    js('G.gauge = 0; G.shakes = 1'); tap('#shake'); js(PAIRS); n = js('return G.merges'); wait(f'G.merges >= {n} + 2'); assert js('return [G.shakes, G.gauge]') == [0, 0]
+    js('G.gauge = 7')
+    step('게이지')
+
     # ---- 소리: 뒤에서 미리 만들어 둔 것을 틂. 하는 동안 음악이 흐르고, 큰 과일이 나오면 악기가 늘고, 멈추면 잦아듦
     js("window.ear = AC.createAnalyser(); ear.fftSize = 8192; out.connect(ear); window.loud = () => { const b = new Float32Array(8192); ear.getFloatTimeDomainData(b); return b.reduce((m, v) => Math.max(m, Math.abs(v)), 0); };"
        "window.asked = []; const was = SOUND.music; SOUND.music = w => { asked.push(w.part); was(w); }")
@@ -185,7 +198,7 @@ def play():
     open_game()
     assert js('return quiet') and js('return held.data.f') == was
     tap('[data-do=resume]'); wait("page === 'play'")
-    assert js('return [G.score, G.shakes, fs.length]') == [340, 0, len(was)]
+    assert js('return [G.score, G.shakes, fs.length]') == [340, 0, len(was)] and js('return G.gauge') == js('return run.data.gauge') >= 7
     step('멈춤과 이어서 담기')
 
     # ---- 병이 넘치면 끝: 점수는 서버와 같고 선반에 내 병이 놓임
@@ -282,6 +295,9 @@ def look():
             wait(f'innerWidth === {w} && view.w === {w} && view.h === {h}')
             for name, go in LOOK.items():
                 js(go, JAR); wait(f"page === '{name}'"); time.sleep(.04)
+                if name == 'play':      # 흔들기 단추가 화면 안에 있고, 과일 줄·병과 겹치지 않음
+                    lap = js("const b = $('shake').getBoundingClientRect(), o = $('order').getBoundingClientRect(), v = want || view; return [b.right + 5 <= innerWidth && b.bottom + 5 <= innerHeight, wideNow() ? b.left - (v.x + W * v.s) : b.left - o.right, b.top - (v.y + H * v.s), wideNow()]")
+                    assert lap[0] and lap[1] > 4 and (lap[3] or lap[2] > 0), (w, h, query, lap)
                 over, low, top, bottom = js("""const r = [...ov.querySelectorAll('button')].map(b => b.getBoundingClientRect()), v = want || view;
                     return [Math.max(document.documentElement.scrollWidth - innerWidth, ov.scrollWidth - ov.clientWidth), Math.max(0, ...r.map(b => b.bottom - innerHeight)), v.y, v.y + (H + 15) * v.s]""")
                 assert over <= 0 and low <= 0 and top > 0 and bottom <= h, (w, h, query, name, over, low, top, bottom)

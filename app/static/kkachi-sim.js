@@ -14,7 +14,11 @@ const PUNCH = 100;                      // 수박 두 통이 만나 화채가 �
 const extra = n => 5 * (n - 1);         // 한 번 떨어뜨려 n번째로 이어서 합쳐지면 더 받는 점수: 0, 5, 10, 15, …
 const LIMIT = 3;                        // 테두리 위로 넘친 채 이만큼(초) 지나면 끝
 const REST = .5;                        // 다음 과일을 떨어뜨리기까지
-const SHAKES = 2;                       // 한 판에 병을 흔들 수 있는 횟수
+const SHAKES = 2;                       // 새 병을 열 때 병을 흔들 수 있는 횟수
+const GAUGE = 20;                       // 연달아 합쳐 게이지를 이만큼 채우면 흔들기 한 번을 더 받음
+const STOCK = 3;                        // 흔들기를 모아 둘 수 있는 횟수. 꽉 찼으면 게이지는 가득 찬 채로 기다렸다가 하나를 쓰면 바로 채워 줌
+const honey = n => n - 1;               // 이어서 n번째로 합쳐지면 차는 칸: 0, 1, 2, 3, …
+const STIR = 2.5;                       // 병을 흔들고 이만큼(초)은 합쳐져도 게이지가 차지 않음 (흔들기로 흔들기를 버는 일이 끝없이 이어지지 않게)
 
 const DT = 1 / 60, SUB = 8, h = DT / SUB;
 const GRAV = 2000, GRIP = .3, BOUNCE = .16, SLOW = .2, ROLL = 1.5, HEFT = 1.5;      // 떨어지는 힘, 문지르는 힘, 튀는 정도, 느려지는 정도, 구름이 멎는 정도, 클수록 무거운 정도
@@ -23,7 +27,7 @@ const GROW = .13, LOCK = .14;           // 합쳐진 과일이 다 커지는 시
 const OM = Math.PI * 2 * 60, A1 = 20 + h * OM, A2 = h * OM * A1, SOFT = 1 / (1 + A2), FIRM = A2 * SOFT, BIAS = OM / A1, PUSH = 500;
 
 /* 이 판: mode play·over, seed 난수 씨앗, t 지난 시간, score 점수, bonus 그중 이어서 받은 덤, wait 다음 과일까지, drops 떨어뜨린 수, merges 합친 수,
-   chain 지금 이어진 수, long 가장 길게 이은 수, big 만든 가장 큰 과일, punch 화채, shakes 남은 흔들기, shake 흔들리는 중, danger 넘친 채 지난 시간, made 과일마다 만든 수, now·next 물고 있는 것과 다음 것 */
+   chain 지금 이어진 수, long 가장 길게 이은 수, big 만든 가장 큰 과일, punch 화채, shakes 남은 흔들기, gauge 게이지에 찬 칸, stir 이때까지는 게이지가 차지 않음, shake 흔들리는 중, danger 넘친 채 지난 시간, made 과일마다 만든 수, now·next 물고 있는 것과 다음 것 */
 const G = { mode: 'home' };
 let fs = [];                 // 병 안의 과일 {id, l 종류, x, y, a 각도, vx, vy, w 도는 빠르기, r 지금 반지름, R 다 컸을 때, t 나이, o 넘친 채 지난 시간}
 let cs = [], pairs = new Map(), tick = 0;     // 닿은 곳, 짝마다 하나씩 두고 다시 쓰는 것, 걸음 번호
@@ -48,7 +52,7 @@ function add(l, x, y, r = FRUIT[l].r) {
     return f;
 }
 function reset(seed) {
-    Object.assign(G, { mode: 'play', seed: seed | 0, id: 0, t: 0, score: 0, bonus: 0, wait: 0, drops: 0, merges: 0, chain: 0, chainAt: -9, long: 0, big: 0, punch: 0, shakes: SHAKES, shake: 0, danger: 0, made: Array(TOP + 1).fill(0) });
+    Object.assign(G, { mode: 'play', seed: seed | 0, id: 0, t: 0, score: 0, bonus: 0, wait: 0, drops: 0, merges: 0, chain: 0, chainAt: -9, long: 0, big: 0, punch: 0, shakes: SHAKES, gauge: 0, stir: 0, shake: 0, danger: 0, made: Array(TOP + 1).fill(0) });
     fs = [];
     cs = [];
     pairs.clear();
@@ -74,7 +78,15 @@ function shake() {
     if (G.mode !== 'play' || !G.shakes || G.shake > 0) return false;
     G.shakes--;
     G.shake = .9;
+    G.stir = G.t + STIR;
     return true;
+}
+/* 게이지가 가득 찼으면 흔들기 하나로 바꿈. 남은 칸은 다음으로 넘어감 */
+function refill() {
+    if (G.gauge < GAUGE || G.shakes >= STOCK) return;
+    G.gauge -= GAUGE;
+    G.shakes++;
+    events.push({ e: 'earn' });
 }
 
 /* ── 부딪힘 ── a가 없으면 병(0 왼쪽 벽, 1 오른쪽 벽, 2 바닥, 3·4 둥근 모서리). (nx, ny)는 b가 밀려나는 쪽, s는 벌어진 틈 */
@@ -191,6 +203,7 @@ function step() {
         if (c.fresh) events.push({ e: 'hit', v: -c.v0, a, b, nx: c.nx, ny: c.ny });
     }
     merge();
+    refill();
     watch();
 }
 
@@ -210,6 +223,8 @@ function merge() {
         const gain = (l > TOP ? PUNCH : worth(l)) + extra(G.chain);
         G.score += gain;
         G.bonus += extra(G.chain);
+        const drip = G.t < G.stir ? 0 : Math.min(honey(G.chain), G.shakes < STOCK ? 99 : Math.max(0, GAUGE - G.gauge));     // 이번에 게이지로 들어간 칸
+        G.gauge += drip;
         if (l > TOP) G.punch++;
         else {
             const f = add(l, x, y, a.R);
@@ -219,7 +234,7 @@ function merge() {
             G.big = Math.max(G.big, l);
             made = f;
         }
-        events.push({ e: 'merge', l, x, y, gain, chain: G.chain, a, b, f: made });
+        events.push({ e: 'merge', l, x, y, gain, chain: G.chain, drip, a, b, f: made });
     }
     if (gone.size) fs = fs.filter(f => !gone.has(f));
 }
@@ -252,22 +267,22 @@ function landing(x, l) {
 }
 
 /* 하던 병 담기·되살리기 */
-const KEEP = ['seed', 't', 'score', 'bonus', 'now', 'next', 'drops', 'merges', 'long', 'big', 'punch', 'shakes', 'made'];
+const KEEP = ['seed', 't', 'score', 'bonus', 'now', 'next', 'drops', 'merges', 'long', 'big', 'punch', 'shakes', 'gauge', 'made'];
 const MOST = 120;                       // 담아 둘 수 있는 과일 수 (병에는 많아야 예순쯤 들어감)
 const tidy = v => Math.round(v * 100) / 100;
 function pack() {
     return { v: 1, ...Object.fromEntries(KEEP.map(k => [k, G[k]])), t: tidy(G.t), f: fs.slice(0, MOST).map(f => [f.l, f.x, f.y, f.a % (Math.PI * 2), f.vx, f.vy, f.w, f.o].map(tidy)) };
 }
-/* 담아 둔 것이 이 규칙으로 열 수 있는 모양인지 */
+/* 담아 둔 것이 이 규칙으로 열 수 있는 모양인지. 게이지가 생기기 전(2026-12-25)에 담던 병에는 gauge가 없음 */
 function fits(d) {
     const ok = v => typeof v === 'number' && isFinite(v);
-    return !!d && d.v === 1 && KEEP.every(k => k === 'made' || ok(d[k])) && d.now in ODDS && d.next in ODDS && Array.isArray(d.made) && d.made.length === TOP + 1 && d.made.every(ok)
+    return !!d && d.v === 1 && KEEP.every(k => k === 'made' || ok(d[k]) || k === 'gauge' && d[k] === undefined) && d.now in ODDS && d.next in ODDS && Array.isArray(d.made) && d.made.length === TOP + 1 && d.made.every(ok)
         && Array.isArray(d.f) && d.f.length <= MOST && d.f.every(f => Array.isArray(f) && f.length === 8 && f.every(ok) && f[0] in FRUIT && f[1] > -1 && f[1] < W + 1 && f[2] < H + 1);
 }
 function unpack(d) {
     if (!fits(d)) return false;
     reset(d.seed);
-    for (const k of KEEP) G[k] = Array.isArray(d[k]) ? [...d[k]] : d[k];
+    for (const k of KEEP) G[k] = Array.isArray(d[k]) ? [...d[k]] : d[k] ?? 0;
     for (const [l, x, y, a, vx, vy, w, o] of d.f) Object.assign(add(l, x, y), { a, vx, vy, w, o, t: 1 });
     return true;
 }

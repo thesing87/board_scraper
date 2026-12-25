@@ -202,6 +202,7 @@ const num = n => Math.round(n).toLocaleString('ko-KR');
 const each = (...list) => list.map(t => `<i class="one">${t}</i>`).join(' ');     // 줄이 넘치면 문장 사이에서 바뀌게
 const pic = (l, size, mood) => `<img src="${icon(l, size, mood)}" alt="">`;
 let shown = 0, was = {};     // 올라가는 중인 점수, 지금 써 둔 글자
+let shineT = 0;              // 흔들기를 받아 고리가 이때까지 빛남
 const text = (id, v) => { if (was[id] !== v) { was[id] = v; $(id).textContent = v; } };
 function hud() {
     if (demo) return;
@@ -209,7 +210,9 @@ function hud() {
     text('score', num(shown));
     text('best', `최고 ${num(Math.max(was.top, G.score))}`);
     if (was.next !== G.next) { was.next = G.next; $('next').src = icon(G.next, 120); $('next').alt = FRUIT[G.next].n; }
-    if (was.shakes !== G.shakes) { was.shakes = G.shakes; $('shake').disabled = !G.shakes; $('shakes').textContent = G.shakes; $('shake').setAttribute('aria-label', G.shakes ? `병 흔들기, ${G.shakes}번 남음` : '병 흔들기를 다 썼어요'); }
+    if (was.shakes !== G.shakes || was.gauge !== G.gauge) { was.shakes = G.shakes; was.gauge = G.gauge; $('shake').disabled = !G.shakes; $('shakes').textContent = G.shakes; $('shake').setAttribute('aria-label', `${G.shakes ? `병 흔들기, ${G.shakes}번 남음` : '병 흔들기를 다 썼어요'}. 게이지 ${GAUGE}칸 가운데 ${G.gauge}칸`); }
+    const ring = clockT < shineT ? 1 : Math.max(0, G.gauge - drips.length) / GAUGE;     // 단추 둘레의 꿀 고리: 날아가는 방울이 닿아야 참
+    if (was.ring !== ring) { was.ring = ring; $('shake').style.setProperty('--p', ring); $('shake').classList.toggle('full', ring >= 1); }
     if (was.big !== G.big) { was.big = G.big; [...$('order').children].forEach((li, l) => li.classList.toggle('got', l < ODDS.length || l <= G.big)); }
 }
 let hintT = 0;
@@ -233,6 +236,11 @@ function happen(e) {
         splash(x, y, l, 9 + l * 2, r * .86);
         pop(x, y - r * .2, `+${num(e.gain)}`, 20 + Math.min(l, 10) * 2.6, '#fff', 1);
         if (chain > 1) pop(W / 2, 40, `${chain}번 연달아!`, 26 + Math.min(chain, 8) * 3, '#ffd83d', 1.1, 'chain');
+        if (e.drip && !demo) {
+            const b = $('shake').getBoundingClientRect(), at = cv.getBoundingClientRect();
+            drizzle(x, y, e.drip, b.x + b.width / 2 - at.x, b.y + b.height / 2 - at.y);
+            if (!store.get('honey')) { store.set('honey', true); hint('연달아 합치면 꿀이 차요. 가득 차면 흔들기를 한 번 더!', 5); }
+        }
         if (f) { f.joy = clockT + 1; f.woke = clockT; f.px = f.x; f.py = f.y; f.pa = f.a; }
         sound('merge', l, chain, side(x));
         buzz(l > 6 ? 30 : 9);
@@ -240,6 +248,13 @@ function happen(e) {
         if (l === TOP) { sound('big'); sound('call'); pop(W / 2, 110, '수박이다!', 50, '#ff6a5c', 1.7); slow = .7; }
         if (l > TOP) { sound('punch'); splash(W / 2, y, 5, 60, 90); splash(W / 2, y, 8, 40, 60); pop(W / 2, 110, '화채 완성!', 54, '#ff6a5c', 2); slow = .8; }
         if (!demo && G.merges === 1 && !store.get('knew')) { store.set('knew', true); hint('합쳐졌어요! 수박까지 키워 보세요'); }
+    } else if (e.e === 'earn') {
+        if (demo) return;
+        shineT = clockT + 1.3;
+        pop(W / 2, 165, '흔들기 +1!', 46, '#ffb21a', 1.6);
+        sound('earn');
+        buzz(40);
+        feel('joy', 1.1);
     } else if (e.e === 'over') {
         if (demo) showcase();
         else finish();
@@ -279,6 +294,8 @@ function fresh() {
     bits = [];
     rings = [];
     pops = [];
+    drips = [];
+    shineT = 0;
     falling = plan = null;
     queued = false;
     was = { top: best() };

@@ -65,12 +65,13 @@ const run = {
     game({ seed, kind, slip, gap, shakes }) {
         reset(seed);
         const rnd = rng(seed * 31 + 7);
-        let out = 0, sink = 0, most = 0, hold = 0, n = 0;
+        let out = 0, sink = 0, most = 0, hold = 0, n = 0, won = 0;
         for (; n < 60 * 60 * 40 && G.mode === 'play'; n++) {
             hold += DT;
             if (G.wait <= 0 && hold > gap) { drop(kind === 'any' ? rnd() * W : kind === 'deep' ? ponder(rnd) + (rnd() - .5) * 2 * slip : choose(rnd, slip)); hold = 0; }
             if (shakes && G.danger > 1 && G.shakes) shake();
             step();
+            won += events.filter(e => e.e === 'earn').length;
             most = Math.max(most, fs.length);
             for (const f of fs) {
                 if (!isFinite(f.x + f.y + f.vx + f.vy + f.w)) throw new Error('이상한 값');
@@ -78,7 +79,7 @@ const run = {
             }
             if (n % 30 === 0) for (const c of cs) if (c.a && c.a.r === c.a.R && c.b.r === c.b.R && c.a.t > .5 && c.b.t > .5) sink = Math.max(sink, -c.s);
         }
-        return { over: G.mode === 'over', t: Math.round(G.t), out, sink, most, left: fs.length, merges: G.merges, shaken: SHAKES - G.shakes, result: result() };
+        return { over: G.mode === 'over', t: Math.round(G.t), out, sink, most, left: fs.length, merges: G.merges, won, shaken: SHAKES + won - G.shakes, result: result() };
     },
     /* 쏟아부은 더미를 8초 둔 뒤 2초 동안 움직인 거리 */
     calm({ seed }) {
@@ -94,8 +95,10 @@ const run = {
     same({ seed }) {
         const play = () => { reset(seed); const rnd = rng(seed); for (let n = 0; n < 60 * 60; n++) { if (G.wait <= 0) drop(choose(rnd, 8)); step(); } return JSON.stringify(pack()); };
         const a = play(), b = play(), d = JSON.parse(b), ok = unpack(d), c = JSON.stringify(pack());
-        const odd = [null, {}, { ...d, v: 2 }, { ...d, now: 9 }, { ...d, next: 'x' }, { ...d, made: [1] }, { ...d, score: undefined }, { ...d, f: null }, { ...d, f: [[1, 2, 3]] }, { ...d, f: [[99, 9, 9, 0, 0, 0, 0, 0]] }, { ...d, f: [[1, 9999, 9, 0, 0, 0, 0, 0]] }, { ...d, f: Array(121).fill(d.f[0]) }].filter(x => fits(x));
-        return { same: a === b, ok, back: b === c, size: b.length, odd: odd.length };
+        const old = { ...d }; delete old.gauge;     // 게이지가 생기기 전에 담던 병
+        const past = unpack(old) && G.gauge === 0;
+        const odd = [null, {}, { ...d, gauge: 'x' }, { ...d, v: 2 }, { ...d, now: 9 }, { ...d, next: 'x' }, { ...d, made: [1] }, { ...d, score: undefined }, { ...d, f: null }, { ...d, f: [[1, 2, 3]] }, { ...d, f: [[99, 9, 9, 0, 0, 0, 0, 0]] }, { ...d, f: [[1, 9999, 9, 0, 0, 0, 0, 0]] }, { ...d, f: Array(121).fill(d.f[0]) }].filter(x => fits(x));
+        return { same: a === b, ok, back: b === c, past, size: b.length, odd: odd.length };
     },
     rules() {
         const out = {};
@@ -107,6 +110,11 @@ const run = {
         /* 크기 차례로 놓인 병에 앵두 하나: 열 번 이어져 수박 */
         put(CHAIN); G.now = 0; until(() => false, 1); const before = G.merges; drop(226); until(() => fs.some(f => f.l === TOP) || G.mode !== 'play');
         out.chain = [before, G.merges, G.long, G.score, G.bonus, G.made.slice(1).join()];
+        /* 게이지: 열 번 이어지면 0+1+…+9 = 45칸. 스무 칸에 흔들기 하나를 받아 셋이 되고, 셋이면 가득 찬 채로 기다렸다가 하나를 쓰면 바로 채워 줌 */
+        out.gauge = [G.shakes, G.gauge]; shake(); out.gauge.push(G.shakes); step(); out.gauge.push(G.shakes, G.gauge, events.filter(e => e.e === 'earn').length);
+        /* 흔든 뒤 2.5초 동안은 합쳐져도 차지 않음 */
+        put(CHAIN); G.now = 0; until(() => false, 1); G.stir = G.t + 99; drop(226); until(() => fs.some(f => f.l === TOP) || G.mode !== 'play');
+        out.stir = [G.merges, G.shakes, G.gauge];
         /* 수박 둘이 만나면 화채: 병에서 사라지고 100점 */
         put([[TOP, 105, H - 97], [TOP, 296, H - 97]]); until(() => G.punch, 3);
         out.punch = [G.punch, G.score, fs.length];
@@ -168,6 +176,8 @@ assert not bad, bad[0]
 r = next(r for r in out if r['do'] == 'rules')
 assert r['pair'] == [1, 1, 1, 1, False, 2], r['pair']
 assert r['chain'] == [0, 10, 10, 445, 225, ','.join(['1'] * 10)], r['chain']      # 1+3+6+…+55 = 220점, 이어진 덤 0+5+…+45 = 225점
+assert r['gauge'] == [3, 20, 2, 3, 0, 1], r['gauge']
+assert r['stir'] == [10, 2, 0], r['stir']
 assert r['punch'] == [1, 100, 0], r['punch']
 assert 1.4 < r['keep'] < 1.7 and 1.3 < r['over'] < 1.6, (r['keep'], r['over'])
 assert r['shake'] == [[True, False, True, False], 0, True], r['shake']
@@ -199,14 +209,17 @@ for k, (name, _, n) in KINDS.items():
     mid[k] = median(scores)
     big = Counter(kkachi.FRUITS[r['result']['big']] for r in rs)
     print(f"{name}: 점수 가운데 {mid[k]:.0f} ({scores[0]}~{scores[-1]}) · {median(r['t'] for r in rs) / 60:.1f}분 · {median(r['result']['drops'] for r in rs):.0f}알 · 수박 {sum(r['result']['made'][10] > 0 for r in rs)}/{n} · 가장 큰 과일 {dict(big.most_common(3))}")
+    if k == 'shaker':
+        print(f"   게이지로 받은 흔들기 평균 {sum(r['won'] for r in rs) / n:.1f}번 ({min(r['won'] for r in rs)}~{max(r['won'] for r in rs)})")
+        assert all(r['won'] <= 20 for r in rs) and median(r['won'] for r in rs) >= 1, [r['won'] for r in rs]
     if SHOW:
         for r in rs:
-            print('  ', r['result']['score'], '점 ·', r['t'], '초 ·', r['result']['drops'], '알 · 가장 길게', r['result']['long'], '· 흔들기', r['shaken'], '·', r['result']['made'][1:])
+            print('  ', r['result']['score'], '점 ·', r['t'], '초 ·', r['result']['drops'], '알 · 가장 길게', r['result']['long'], '· 흔들기', r['shaken'], '(받은 것', r['won'], ')', '·', r['result']['made'][1:])
 assert mid['any'] * 2 < min(mid['clumsy'], mid['plain'], mid['deep']) and 2000 < mid['plain'] < mid['shaker'] < 6000, mid
 melon = sum(r['result']['made'][10] > 0 for r in games if r['kind'] in ('plain', 'shaker', 'deep'))
 assert 1 <= melon <= 12, melon      # 스물다섯 병 가운데
 
 # 5) 담았다가 되살리기
 for r in (r for r in out if r['do'] == 'same'):
-    assert r['same'] and r['ok'] and r['back'] and r['odd'] == 0 and r['size'] < 4000, r
+    assert r['same'] and r['ok'] and r['back'] and r['past'] and r['odd'] == 0 and r['size'] < 4000, r
 print(f'OK sim_kkachi ({took:.0f}초, 수박 {melon}/25)')

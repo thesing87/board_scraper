@@ -520,6 +520,8 @@ const PLAY = {
     punch() { duck(2.8); shot('splash', { rate: .85 }); shot('ice', { at: .12 }); [60, 67, 72, 76, 79, 84, 88, 91].forEach((m, i) => pluck('harp', m, .95, ac.currentTime + i * .05, 1.6)); [[72, 76, 81], [74, 79, 83], [76, 79, 84, 88]].forEach((c, k) => c.forEach((m, i) => bell(m, k > 1 ? .55 : .42, .5 + k * .24 + i * .012, k > 1 ? 1.6 : .3))); },
     call() { shot('call', { i: some(2), rate: near1(.05) }); },
     shake() { shot('shake'); },
+    /* 게이지가 차서 흔들기를 받음: 꿀방울이 또르르 올라가 맑게 맺힘 */
+    earn() { [67, 72, 76, 79].forEach((m, i) => pluck('harp', m, .8, ac.currentTime + .1 + i * .06, .9)); [84, 88].forEach((m, i) => bell(m, .5 - i * .14, .36 + i * .07, 1)); },
     /* d 넘친 채 지난 시간: 끝이 가까울수록 높고 크게 */
     warn(d) { shot('warn', { v: .55 + .15 * d, rate: .92 + .07 * d }); },
     over() { duck(9); [81, 79, 76, 72].forEach((m, i) => bell(m, .8 - i * .06, .1 + i * .2, .7)); [[65, 69], [64, 67], [60, 64], [57, 60]].forEach((c, k) => c.forEach(m => pluck('harp', m, .55, ac.currentTime + .1 + k * .2, 1))); },

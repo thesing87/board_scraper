@@ -164,7 +164,22 @@ function splash(x, y, l, n, r) {
     rings.push({ x, y, r, t: 0, c: L.base });
 }
 const pop = (x, y, text, size, color, hold = .9, tag = '') => { if (tag) pops = pops.filter(p => p.tag !== tag); pops.push({ x, y: Math.max(18, y), text, size, color, t: 0, hold, tag }); };     // tag가 같으면 앞의 말을 지우고 새로 띄움
+/* 연달아 합치면 그 자리에서 흔들기 단추로 날아가는 꿀방울. 하나가 게이지 한 칸. (x, y)는 병 안, (tx, ty)는 화면 */
+let drips = [];
+function drizzle(x, y, n, tx, ty) {
+    if (calm.matches) return;
+    const sx = view.x + x * view.s, sy = view.y + y * view.s;
+    for (let i = 0; i < n; i++) drips.push({ sx, sy, tx, ty, mx: (sx + tx) / 2 + (Math.random() - .5) * 90, my: Math.min(sy, ty) - 50 - Math.random() * 50, t: -i * .05, f: .5 + Math.random() * .1 });
+}
+function dripping(c) {
+    for (const p of drips) if (p.t > 0) {
+        const k = (p.t / p.f) ** 1.5, q = 1 - k, x = q * q * p.sx + 2 * q * k * p.mx + k * k * p.tx, y = q * q * p.sy + 2 * q * k * p.my + k * k * p.ty;
+        oval(c, x, y, 7.5, 7.5, '#c96a08'); oval(c, x, y, 6, 6, '#ffb21a'); oval(c, x - 1.8, y - 2, 1.9, 1.9, '#fff4c8');
+    }
+}
 function flow(dt) {
+    for (const p of drips) p.t += dt;
+    drips = drips.filter(p => p.t < p.f);
     for (const b of bits) { b.t += dt; b.vy += 900 * dt; b.x += b.vx * dt; b.y += b.vy * dt; }
     for (const r of rings) r.t += dt;
     for (const p of pops) p.t += dt;
@@ -319,4 +334,5 @@ function draw(part, dt) {
     }
     fly(c, dt);
     for (const p of pops) word(c, p);
+    if (drips.length) { c.setTransform(d, 0, 0, d, 0, 0); dripping(c); }
 }
