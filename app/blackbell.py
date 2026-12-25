@@ -1,17 +1,20 @@
-"""게임 '검은 종'(/games/blackbell/)의 저장: 기사(레벨·장비·기술·금화·창고)와 하던 층.
-기기가 아니라 계정에 두어 휴대폰에서 하던 것을 PC에서 이어서 해요. 표는 storage.py(blackbell_saves)
+"""게임 '검은 종'(/games/blackbell/)의 저장: 기사(레벨·장비·기술·금화·창고)와 하던 층, 끝없는 나락의 이번 주 가족 순위.
+기기가 아니라 계정에 두어 휴대폰에서 하던 것을 PC에서 이어서 해요. 표는 storage.py(blackbell_saves, blackbell_pit)
 
 - 저장은 한 사람에 하나. 저장할 때마다 순번(seq)이 커지고, 어느 화면(dev)이 저장했는지도 함께 적어요
 - 같은 화면이 이어서 보내면 순번이 큰 것을 받고, 다른 화면이면 그 화면이 마지막으로 본 순번(was)이 지금 것과 같을 때만 받아요.
   그래서 뒤늦게 온 옛 저장이나, 다른 기기에서 더 진행한 것을 모르는 저장이 덮어쓰지 못해요
-- 싸움은 화면에서 셈하므로 서버는 있을 수 있는 값인지만 봐요 (레벨, 기술 점수, 칸 수, 크기)"""
+- 싸움은 화면에서 셈하므로 서버는 있을 수 있는 값인지만 봐요 (레벨, 기술 점수, 칸 수, 크기)
+- 나락의 순위는 저장에 담긴 이번 주 기록(week)을 받아 적어요. 지난주에 끊긴 채 하고 늦게 올린 것도 그 주의 기록으로 넣어요"""
 import json
+from datetime import date, timedelta
 
-from games import RUN_ID, GameError, _json
+from accounts import has_feature_sql
+from games import RUN_ID, GameError, _json, week_start
 from storage import _db, _now
 
 # 아래 값은 blackbell-rules.js와 같아야 함 (tests/test_games_blackbell.py가 견줌)
-FLOORS = ('납골당 1층', '납골당 2층', '납골당 3층', '지하 수로 1층', '지하 수로 2층', '지하 수로 3층', '성채 1층', '성채 2층', '성채 3층')
+FLOORS = ('납골당 1층', '납골당 2층', '납골당 3층', '지하 수로 1층', '지하 수로 2층', '지하 수로 3층', '성채 1층', '성채 2층', '성채 3층', '주조소 1층', '주조소 2층', '주조소 3층')
 MAX_LV, BAG, STASH, SHOP, MAX_UP = 60, 18, 36, 6, 5
 SLOTS = 8
 RANKS = (5, 3, 5, 3, 1, 5, 3, 3, 3, 1, 5, 3, 5, 3, 1)          # 기술 열다섯이 오를 수 있는 단계
@@ -19,6 +22,9 @@ FREE = 3                                                         # 처음부터 
 FLASKS = 3                                                       # 물약 주머니를 늘릴 수 있는 횟수
 MAX_GOLD = 10 ** 8
 SAVE_BYTES = 24000
+MAX_DEEP = 999                                                   # 끝없는 나락의 깊이
+BLESS = ('haste', 'husk', 'breath', 'edge', 'might', 'ward', 'well', 'wind', 'flask', 'flame')
+BLESS_MOST = 3                                                   # 같은 축복이 겹치는 횟수
 
 
 def _int(value, lo, hi):
@@ -35,6 +41,20 @@ def _items(rows, most):
     return isinstance(rows, list) and len(rows) <= most and all(_item(a) for a in rows)
 
 
+def _pit(a, deep):
+    """하던 나락의 층: n 깊이, r 지역, q 다음 지역, f 시작한 깊이, b 축복, o 고르지 않은 축복"""
+    return (isinstance(a, dict) and _int(a.get('n'), 1, max(1, deep)) and _int(a.get('f'), 1, a['n']) and _int(a.get('r'), 0, 3) and _int(a.get('q'), 0, 3) and _int(a.get('o'), 0, MAX_DEEP)
+            and isinstance(a.get('b'), dict) and all(k in BLESS and _int(n, 1, BLESS_MOST) for k, n in a['b'].items()))
+
+
+def _week(w, h):
+    """이번 주 나락의 기록 [월요일, 깊이, 레벨]"""
+    try:
+        return isinstance(w, list) and len(w) == 3 and isinstance(w[0], str) and len(w[0]) == 10 and date.fromisoformat(w[0]).weekday() == 0 and _int(w[1], 1, h['deep']) and _int(w[2], 1, h['lv'])
+    except ValueError:
+        return False
+
+
 def fits(data):
     """있을 수 있는 저장인지"""
     h, run = data.get('h'), data.get('run')
@@ -49,7 +69,13 @@ def fits(data):
         return False
     if not _int(h.get('far'), 1, len(FLOORS) + 1) or not _int(h.get('flask'), 0, FLASKS) or not _int(h.get('kills'), 0, 10 ** 8) or not _int(h.get('wins'), 0, 10 ** 6):
         return False
-    return run is None or isinstance(run, dict) and _int(run.get('d'), 1, min(h['far'], len(FLOORS)))
+    # 나락은 마지막 층을 지나야 열림. 셋째 묶음 전에 저장한 기사에는 deep과 week가 없음
+    h = {'deep': 0, 'week': None, **h}
+    if not _int(h['deep'], 0, MAX_DEEP if h['far'] > len(FLOORS) else 0) or h['week'] is not None and not _week(h['week'], h):
+        return False
+    if run is None:
+        return True
+    return isinstance(run, dict) and (_pit(run['a'], h['deep']) if 'a' in run else _int(run.get('d'), 1, min(h['far'], len(FLOORS))))
 
 
 def _row(conn, user_id):
@@ -60,21 +86,37 @@ def _state(row, user_id):
     return {'me': user_id, 'dev': row['dev'] if row else '', 'seq': row['seq'] if row else 0, 'data': _json(row['data']) if row else None}
 
 
+def _ranking(conn, week):
+    """[{id, name, depth, level}] 그 주에 나락에서 가장 깊이 간 사람부터. 같으면 먼저 닿은 사람이 위"""
+    return [dict(r) for r in conn.execute(f"""
+        SELECT u.id, u.name, p.depth, p.level FROM blackbell_pit p JOIN ledger_users u ON u.id = p.user_id
+        WHERE p.week = ? AND {has_feature_sql('u', 'games')} ORDER BY p.depth DESC, p.reached_at, u.id
+    """, (week,))]
+
+
+def _pit_week(conn, user_id):
+    start = week_start().date()
+    last = _ranking(conn, (start - timedelta(days=7)).isoformat())[:1]
+    return {'week': start.isoformat(), 'rows': [{'name': r['name'], 'depth': r['depth'], 'level': r['level'], 'me': r['id'] == user_id} for r in _ranking(conn, start.isoformat())],
+            'last': {'name': last[0]['name'], 'depth': last[0]['depth']} if last else None}
+
+
 def state(user_id):
     """게임 화면이 여는 데 필요한 모두"""
     with _db() as conn:
-        return _state(_row(conn, user_id), user_id)
+        return {**_state(_row(conn, user_id), user_id), 'pit': _pit_week(conn, user_id)}
 
 
 def brief(user_id):
     """게임 목록·대시보드 카드에 쓰는 한 줄 요약: 하던 층, 레벨, 어디까지 갔는지"""
     with _db() as conn:
-        row = _row(conn, user_id)
+        row, ranks = _row(conn, user_id), _pit_week(conn, user_id)['rows']
     d = _json(row['data']) if row else {}
     h, run = d.get('h') or {}, d.get('run')
-    far = min(h.get('far', 1), len(FLOORS))
-    return {'run': {'place': FLOORS[run['d'] - 1], 'level': h['lv'], 'floor': run['d'], 'floors': len(FLOORS)} if run else None,
-            'rank': None, 'players': 0, 'best': h.get('lv', 0), 'plays': 1 if row else 0, 'where_to': FLOORS[far - 1], 'cleared': h.get('far', 1) > len(FLOORS)}
+    far, pit = min(h.get('far', 1), len(FLOORS)), run and run.get('a')
+    where = pit and {'place': f"나락 깊이 {pit['n']}", 'level': h['lv'], 'floor': pit['n'], 'floors': max(pit['n'], h['deep'])} or run and {'place': FLOORS[run['d'] - 1], 'level': h['lv'], 'floor': run['d'], 'floors': len(FLOORS)}
+    return {'run': where or None, 'rank': next((i + 1 for i, r in enumerate(ranks) if r['me']), None), 'players': len(ranks), 'deep': h.get('deep', 0),
+             'best': h.get('lv', 0), 'plays': 1 if row else 0, 'where_to': FLOORS[far - 1], 'cleared': h.get('far', 1) > len(FLOORS)}
 
 
 def save(user_id, dev, seq, was, data):
@@ -90,4 +132,8 @@ def save(user_id, dev, seq, was, data):
             return {'stale': True, 'state': _state(row, user_id)}
         conn.execute("INSERT INTO blackbell_saves(user_id, seq, dev, data, updated_at) VALUES(?, ?, ?, ?, ?) "
                      "ON CONFLICT(user_id) DO UPDATE SET seq = excluded.seq, dev = excluded.dev, data = excluded.data, updated_at = excluded.updated_at", (user_id, seq, dev, text, _now()))
+        week, start = data['h'].get('week'), week_start().date()
+        if week and week[0] in (start.isoformat(), (start - timedelta(days=7)).isoformat()):
+            conn.execute("INSERT INTO blackbell_pit(user_id, week, depth, level, reached_at) VALUES(?, ?, ?, ?, ?) "
+                         "ON CONFLICT(user_id, week) DO UPDATE SET depth = excluded.depth, level = excluded.level, reached_at = excluded.reached_at WHERE excluded.depth > depth", (user_id, *week, _now()))
     return {'stale': False, 'me': user_id}

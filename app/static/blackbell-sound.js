@@ -4,6 +4,7 @@ const FX = {
     swing: [.34], hit: [.5], crit: [.62], bones: [.5], growl: [.4], die: [.45], fire: [.5], spin: [.5], slam: [.75], roll: [.45], hurt: [.5], gold: [.4], drop: [.5], legend: [.8], equip: [.55], potion: [.6], level: [.7], roar: [.85],
     chest: [.6], gate: [.7], bell: [.7], clang: [.42], arrow: [.45], frost: [.6], seal: [.7], tick: [.22, 'equip', 1.7],
     splash: [.5], jet: [.42], surf: [.5], toll: [.85], valve: [.7], bowl: [.7], iced: [.7], ice1: [.5], crack: [.5], howl: [.45], snarl: [.42], shell: [.4], click: [.35], gurgle: [.42],
+    chime: [.7], snap: [.65], fall: [.85], sizzle: [.4], imp: [.42], golem: [.5], boom: [.55], hand: [.5], bless: [.6],
 };
 const V = 1, url = n => `/blackbell/${n}.mp3?v=${V}`;
 

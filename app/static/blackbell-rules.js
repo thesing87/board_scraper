@@ -8,13 +8,13 @@ export const pick = (r, a) => a[r() * a.length | 0], clamp = (v, a, b) => v < a 
 
 /* ───────── 여정 ─────────
    end: 층의 끝. stairs는 계단지기(guard)를 쓰러뜨리고 내려감, boss는 대장
-   way: 문을 여는 법. key 열쇠지기(keeper)에게서 열쇠, seal 봉인석 부수기, valve 수문 돌려 물 빼기, bowl 꺼진 화로에 불 붙이기 (need개)
+   way: 문을 여는 법. key 열쇠지기(keeper)에게서 열쇠, seal 봉인석 부수기, valve 수문 돌려 물 빼기, bowl 꺼진 화로에 불 붙이기, sbell 작은 종 울리기, chain 큰 종을 매단 사슬 끊기 (need개). hunt는 나락에서만: 괴물을 need마리
    하던 층은 씨앗만 저장하므로, 이미 배포한 층은 rooms·way를 바꾸지 말 것 */
 export const REGIONS = [
     { k: 'crypt', n: '납골당', boss: '뿔 달린 도살자', say: '해골과 구울, 이단 사제가 잠들지 못하는 곳' },
     { k: 'water', n: '잠긴 지하 수로', boss: '수로의 어미 게', say: '물속에서는 느려지고 불이 약해져요' },
     { k: 'ice', n: '얼어붙은 성채', boss: '서리 성주', say: '찬 기운이 쌓이면 얼어붙어요. 화로 곁에서 녹이세요' },
-    { k: 'forge', n: '검은 종 주조소', boss: '검은 종의 주인', say: '종이 울릴 때마다 용암 줄기가 바뀌어요', soon: 1 },
+    { k: 'forge', n: '검은 종 주조소', boss: '검은 종의 주인', say: '용암 줄기가 뜨거워졌다 식었다 해요. 식은 길로 건너세요' },
 ];
 export const FLOORS = [
     { r: 0, n: '납골당 1층', way: 'key', end: 'stairs', rooms: 7, guard: ['무덤 파는 고르단', 'ghoul'], keeper: ['종지기 그렘', 'skel'] },
@@ -26,7 +26,40 @@ export const FLOORS = [
     { r: 2, n: '성채 1층', way: 'bowl', need: 3, end: 'stairs', rooms: 7, guard: ['흰 이빨 스카르', 'wolf'] },
     { r: 2, n: '성채 2층', way: 'key', end: 'stairs', rooms: 7, guard: ['서리 대장 하르곤', 'fknight'], keeper: ['성문지기 발드', 'fknight'] },
     { r: 2, n: '성채 3층', way: 'bowl', need: 3, end: 'boss', rooms: 8 },
+    { r: 3, n: '주조소 1층', way: 'sbell', need: 3, end: 'stairs', rooms: 7, guard: ['쇳물 붓는 브루노', 'golem'] },
+    { r: 3, n: '주조소 2층', way: 'key', end: 'stairs', rooms: 7, guard: ['두 뿔 카즈란', 'imp'], keeper: ['종지기 사제장 에드몬', 'ringer'] },
+    { r: 3, n: '주조소 3층', way: 'chain', need: 3, end: 'boss', rooms: 8 },
 ];
+
+/* ───────── 끝없는 나락 ─────────
+   작은 층을 쓰러질 때까지 계속 내려감. 층마다 네 지역 가운데 하나(r)가 나오고, 다섯 층마다 그 지역의 대장이 지킴
+   판의 모양 ab: { n 깊이, r 지역, q 다음 층의 지역, f 시작한 깊이, b 받은 축복, o 아직 고르지 않은 축복, k 쓰러뜨린 괴물, t 걸린 시간, hp·mp·pot 가지고 내려온 것, z 불새를 썼는지 } */
+const WARDEN = [['ghoul', 'skel', 'cult'], ['drown', 'hag'], ['wolf', 'fknight'], ['golem', 'imp']];
+export const isDeep = n => n % 5 === 0;                                                                              // 대장이 지키는 깊이
+export const pitFloor = ab => ({ r: ab.r, n: `나락 깊이 ${ab.n}`, way: 'hunt', need: 0, end: isDeep(ab.n) ? 'boss' : 'stairs', rooms: isDeep(ab.n) ? 3 : 4, size: 32, pit: ab.n, guard: ['깊이지기', WARDEN[ab.r][ab.n % WARDEN[ab.r].length]] });
+/* 다음 층의 지역: 지금과 다른 곳 */
+export const nextLand = (r, now) => { const q = r() * 3 | 0; return q < now ? q : q + 1; };
+/* 깊이 10부터 층마다 하나, 25부터 둘씩 붙는 규칙 */
+export const TWIST = { snow: ['눈보라', '눈보라가 불어 찬 기운이 쌓여요'], blaze: ['솟는 불길', '발밑에서 불길이 솟아요. 바닥을 보세요'], swift: ['재빠른 괴물', '괴물이 모두 재빨라요'] };
+export const twistsOf = (seed, n, r) => { if (n < 10) return []; const g = rng(seed ^ 0x3c6e), L = Object.keys(TWIST).filter(k => !(k === 'snow' && r === 2)), out = []; for (let i = n < 25 ? 1 : 2; i > 0; i--) out.push(L.splice(g() * L.length | 0, 1)[0]); return out; };
+/* 대장을 쓰러뜨릴 때마다 셋 가운데 하나를 고르는 축복. 이번 판에만 쓰고, 같은 것은 세 번까지 겹침 */
+export const BLESS_MOST = 3;
+export const BLESS = {
+    haste: { n: '서두르는 피', say: '칼이 20% 빨라져요' }, husk: { n: '종소리 껍질', say: '맞으면 셋에 한 번 둘레를 밀쳐 내요' }, breath: { n: '깊은 숨', say: '층을 내려갈 때 잃은 생명력을 절반 되찾아요' },
+    edge: { n: '매서운 눈', say: '치명타 확률이 12% 늘어요' }, might: { n: '거센 주먹', say: '피해가 20% 늘어요' }, ward: { n: '돌탑의 가호', say: '받는 피해가 15% 줄어요' },
+    well: { n: '마르지 않는 샘', say: '마나가 두 배로 빨리 차요' }, wind: { n: '바람 걸음', say: '걸음이 15% 빨라져요' }, flask: { n: '넉넉한 병', say: '물약을 하나 더 지니고, 더 자주 생겨요' }, flame: { n: '불붙은 칼', say: '칼로 때리면 넷에 한 번 적이 불타요' },
+};
+/* 고를 셋 */
+export const offer = (r, b) => { const L = Object.keys(BLESS).filter(k => (b[k] || 0) < BLESS_MOST), out = []; while (out.length < 3 && L.length) out.push(L.splice(r() * L.length | 0, 1)[0]); return out; };
+/* 축복을 능력에 더함 */
+export function blessed(s, b) {
+    const n = k => b[k] || 0;
+    s.as *= 1 + .2 * n('haste'); s.cc = Math.min(.9, s.cc + .12 * n('edge')); s.min *= 1 + .2 * n('might'); s.max *= 1 + .2 * n('might');
+    s.cut = 1 - (1 - s.cut) * .85 ** n('ward'); s.mpr *= 1 + n('well'); s.ms *= 1 + .15 * n('wind');
+    return s;
+}
+/* 이번 주 월요일 (한국 시각). 서버의 주간 순위와 같은 날 */
+export const monday = (t = Date.now()) => { const d = new Date(t + 9 * 3600e3); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); };
 
 /* ───────── 장비 ───────── */
 export const SLOTS = { weapon: '무기', shield: '방패', helm: '투구', armor: '갑옷', glove: '장갑', boots: '장화', ring: '반지', amulet: '목걸이' };
@@ -84,6 +117,9 @@ export const UNIQ = {
     rime: { r: 2, slot: 'weapon', n: '성주의 얼음 대검', i: 'rime', look: 'icesw', kind: 'axe', d: [20, 31], sp: .76, reach: 3.1, aff: ['ed', 's2', 'cd'], say: '도약 강타를 내리찍으면 앞으로 얼음 가시가 줄지어 솟아요' },
     wolf: { r: 2, slot: 'boots', n: '흰 늑대 장화', i: 'wolf', a: 15, aff: ['ms', 'hp', 'arm'], say: '구른 뒤 3초 동안 걸음과 칼이 20% 빨라져요' },
     hearth: { r: 2, slot: 'amulet', n: '꺼지지 않는 불씨', i: 'hearth', aff: ['bd', 'hp', 's1'], say: '찬 기운이 쌓이지 않고, 가까이 온 적이 조금씩 불타요' },
+    clap: { r: 3, slot: 'weapon', n: '주인의 종추', i: 'clap', look: 'clap', kind: 'hammer', d: [23, 34], sp: .78, reach: 2.7, aff: ['cc', 'cd', 'ed'], say: '치명타가 나면 종이 울려 둘레의 적이 잠시 멎어요' },
+    step: { r: 3, slot: 'boots', n: '잿불 걸음', i: 'step', a: 16, aff: ['ms', 'arm', 'hp'], say: '용암과 바닥의 불에 다치지 않고, 그 위에 서 있으면 피해가 30% 늘어요' },
+    molten: { r: 3, slot: 'armor', n: '쇳물 심장', i: 'molten', a: 38, aff: ['hp', 'arm', 'th'], say: '열 번 맞을 때마다 쇳물이 터져 둘레를 태우고 생명력을 8% 되찾아요' },
 };
 let nextId = 1;
 const fresh = () => nextId++;
@@ -183,7 +219,7 @@ export function canRank(h, i) {
 export const xpNeed = lv => Math.round(lv < 12 ? 60 * Math.pow(1.38, lv - 1) : 60 * Math.pow(1.38, 11) * Math.pow(1.2, lv - 12));
 
 /* ───────── 주인공 ───────── */
-export const freshHero = () => ({ lv: 1, xp: 0, gold: 0, rank: newRank(), gear: startGear(), bag: [], stash: [], far: 1, flask: 0, shop: [], tips: {}, kills: 0, wins: 0 });
+export const freshHero = () => ({ lv: 1, xp: 0, gold: 0, rank: newRank(), gear: startGear(), bag: [], stash: [], far: 1, flask: 0, shop: [], tips: {}, kills: 0, wins: 0, deep: 0, week: null });
 export function statsOf(h) {
     const s = { ed: 0, as: 0, cc: 5, cd: 50, fire: 0, hp: 0, hpr: .6, arm: 8, mp: 0, mpr: 0, ms: 0, loh: 0, gf: 0, s0: 0, s1: 0, s2: 0, bd: 0, th: 0 }, u = new Set(), w = h.gear.weapon, R = h.rank;
     for (const it of Object.values(h.gear)) if (it) { for (const [k, v] of it.aff) s[k] += v; if (it.arm) s.arm += upped(it.arm, it); if (it.u) u.add(it.u); }
@@ -208,11 +244,12 @@ export function statsOf(h) {
 /* 이 장비로 바꾸면 전투력이 얼마나 달라지는지 */
 export const gain = (h, it) => statsOf({ ...h, gear: { ...h.gear, [it.slot]: it } }).power - statsOf(h).power;
 
-/* ───────── 저장하는 모양 (서버 blackbell.py가 같은 이름을 봄) ───────── */
-export const packHero = h => ({ v: 1, lv: h.lv, xp: Math.round(h.xp), gold: h.gold, rank: h.rank, gear: Object.fromEntries(Object.entries(h.gear).filter(([, it]) => it).map(([k, it]) => [k, pack(it)])), bag: h.bag.map(pack), stash: h.stash.map(pack), shop: h.shop.map(pack), far: h.far, flask: h.flask, tips: h.tips, kills: h.kills, wins: h.wins });
+/* ───────── 저장하는 모양 (서버 blackbell.py가 같은 이름을 봄) ─────────
+   deep: 나락에서 내려가 본 가장 깊은 곳, week: [그 주의 월요일, 그 주에 가장 깊이 간 곳, 그때 레벨] */
+export const packHero = h => ({ v: 1, lv: h.lv, xp: Math.round(h.xp), gold: h.gold, rank: h.rank, gear: Object.fromEntries(Object.entries(h.gear).filter(([, it]) => it).map(([k, it]) => [k, pack(it)])), bag: h.bag.map(pack), stash: h.stash.map(pack), shop: h.shop.map(pack), far: h.far, flask: h.flask, tips: h.tips, kills: h.kills, wins: h.wins, deep: h.deep, week: h.week });
 export function unpackHero(d) {
     if (!d || d.v !== 1 || !Array.isArray(d.rank)) return null;
     const list = a => (Array.isArray(a) ? a : []).map(unpack).filter(Boolean), gear = {};
     for (const [k, a] of Object.entries(d.gear || {})) { const it = unpack(a); if (it && it.slot === k) gear[k] = it; }
-    return { ...freshHero(), lv: d.lv, xp: d.xp, gold: d.gold, rank: SKILLS.map((_, i) => d.rank[i] || 0), gear, bag: list(d.bag), stash: list(d.stash), shop: list(d.shop), far: d.far || 1, flask: d.flask || 0, tips: d.tips || {}, kills: d.kills || 0, wins: d.wins || 0 };
+    return { ...freshHero(), lv: d.lv, xp: d.xp, gold: d.gold, rank: SKILLS.map((_, i) => d.rank[i] || 0), gear, bag: list(d.bag), stash: list(d.stash), shop: list(d.shop), far: d.far || 1, flask: d.flask || 0, tips: d.tips || {}, kills: d.kills || 0, wins: d.wins || 0, deep: d.deep || 0, week: Array.isArray(d.week) ? d.week : null };
 }

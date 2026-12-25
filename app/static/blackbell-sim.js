@@ -1,33 +1,74 @@
 // 게임 '검은 종'의 싸움: 주인공·날아가는 것·떨어진 것, 물과 찬 기운. 괴물은 blackbell-foes.js. 화면을 모르고, 일어난 일은 ev에 쌓아 화면과 소리가 가져감
 // 마을도 같은 틀에서 걷기만 함 (new Sim(h, { town: true }))
-import { CELL, SKILLS, SK, ACTIVE, POW, FLOORS, BAG, MAX_LV, makeItem, statsOf, xpNeed, rng, priceOf, breakOf, clamp, pick, pack, unpack } from './blackbell-rules.js';
+import { CELL, SKILLS, SK, ACTIVE, POW, FLOORS, BAG, MAX_LV, pitFloor, isDeep, twistsOf, blessed, nextLand, makeItem, statsOf, xpNeed, rng, priceOf, breakOf, clamp, pick, pack, unpack } from './blackbell-rules.js';
 import { makeFloor, makeTown, closed } from './blackbell-map.js';
-import { FOES, brain, growth, turn } from './blackbell-foes.js';
-export { FOES, MODS, TUNE, turn } from './blackbell-foes.js';
+import { FOES, brain, growth, turn, PIT, pitTier } from './blackbell-foes.js';
+export { FOES, MODS, TUNE, PIT, turn } from './blackbell-foes.js';
 const { PI, hypot, atan2, sin, cos, abs, max, min, round, random } = Math, TAU = PI * 2;
 const b64 = a => btoa(String.fromCharCode(...a)), un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
 export class Sim {
-    /* o: { depth, seed } 새 층, { run } 하던 층 이어서, { town } 마을 */
+    /* o: { depth, seed } 새 층, { run } 하던 층 이어서, { town } 마을, { pit } 나락의 층 (blackbell-rules.js의 판의 모양) */
     constructor(h, o = {}) {
-        const run = o.run, depth = o.town ? 0 : run ? run.d : o.depth || 1, seed = run ? run.s : o.seed ?? (random() * 1e9 | 0);
-        Object.assign(this, { h, depth, seed, town: !!o.town, F: o.town ? makeTown() : makeFloor(seed, depth), r: rng(run ? random() * 1e9 | 0 : seed ^ 0x51ed), ev: [], t: 0, kills: 0, found: [], over: null, key: false, open: false, goal: 0, exitAt: null, seals: 0, rage: 0, risen: false, knell: 6 });
-        this.K = FLOORS[depth - 1] || null;
+        const run = o.run, pit = o.pit || run && run.a || null, depth = o.town || pit ? 0 : run ? run.d : o.depth || 1, seed = run ? run.s : o.seed ?? (random() * 1e9 | 0);
+        Object.assign(this, { h, depth, seed, town: !!o.town, ab: pit && { ...pit, b: { ...pit.b } }, twist: pit ? twistsOf(seed, pit.n, pit.r) : [], F: o.town ? makeTown(h.far > FLOORS.length) : pit ? makeFloor(seed, 0, pitFloor(pit)) : makeFloor(seed, depth), r: rng(run ? random() * 1e9 | 0 : seed ^ 0x51ed), ev: [], t: 0, kills: 0, found: [], over: null, key: false, open: false, goal: 0, exitAt: null, seals: 0, rage: 0, risen: !!(pit && pit.z), knell: 6, side: 0, heat: [0, 0, 0, 0, 0], clapAt: -9, blows: 0 });
+        this.K = pit ? pitFloor(pit) : FLOORS[depth - 1] || null;
+        this.tier = pit ? pitTier(pit.n) : depth;
+        const g = growth(this.tier);
+        this.grow = pit ? [g[0] * PIT.hp ** (pit.n - 1), g[1] * PIT.dmg ** (pit.n - 1)] : g;
         this.shots = []; this.fires = []; this.blaze = []; this.storms = []; this.wets = []; this.surges = []; this.spikes = []; this.loot = []; this.marks = []; this.later = [];
         this.in = { x: 0, z: 0, atk: false };
         this.flow = new Int16Array(this.F.W * this.F.H); this.flowAt = -1; this.seen = new Uint8Array(this.F.W * this.F.H);
         const [x, z] = this.F.start;
-        this.p = { x: this.town ? x : x + 1, z: this.town ? z : z + 1, a: PI * 1.25, st: 'idle', t: 0, dur: 1, cd: [0, 0, 0], roll: 0, rolls: 1, safe: 0, pot: this.most, potCd: 0, hurt: 0, claw: 0, clawT: 0, r: .45, giant: 0, rich: 0, dark: 0, hits: 0, chill: 0, bitten: 9, numb: 0, fleet: 0, tide: 0 };
+        this.p = { x: this.town ? x : x + 1, z: this.town ? z : z + 1, a: PI * 1.25, st: 'idle', t: 0, dur: 1, cd: [0, 0, 0], roll: 0, rolls: 1, safe: 0, pot: this.most, potCd: 0, hurt: 0, claw: 0, clawT: 0, r: .45, giant: 0, rich: 0, dark: 0, hits: 0, chill: 0, bitten: 9, numb: 0, fleet: 0, tide: 0, sear: .15 };
         this.stat();
         this.p.hp = this.s.hp; this.p.mp = this.s.mp;
-        this.foes = this.F.foes.map((f, i) => this.made(f, i, ...growth(depth)));
+        if (o.pit && pit.hp) Object.assign(this.p, { hp: clamp(pit.hp, 1, this.s.hp), mp: clamp(pit.mp, 0, this.s.mp), pot: pit.pot });
+        this.foes = this.F.foes.map((f, i) => this.made(f, i, ...this.grow));
+        if (this.K && this.K.way === 'hunt') this.K.need = Math.ceil(this.foes.filter(f => f.room !== 9).length * .7);
         this.boss = this.foes.find(f => f.big) || null;
         this.total = this.foes.length;
         if (run) this.resume(run);
+        this.lava(9);
     }
-    get most() { return 3 + (this.h.flask || 0); }      // 층에 들어설 때의 물약
-    get lvl() { return max(1, this.depth * 2 - 1 + (this.h.lv >> 1)); }      // 떨어지는 장비의 레벨
+    get most() { return 3 + (this.h.flask || 0) + this.bl('flask'); }      // 층에 들어설 때의 물약
+    get lvl() { return clamp(round(this.tier * 2 - 1) + (this.h.lv >> 1), 1, 199); }      // 떨어지는 장비의 레벨
     get deep() { return this.K ? this.K.r : 0; }        // 지금 있는 지역
+    /* 나락에서 받은 축복의 수 */
+    bl(k) { return this.ab ? this.ab.b[k] || 0 : 0; }
+    get icy() { return this.deep === 2 || this.twist.includes('snow'); }      // 가만히 있어도 찬 기운이 쌓이는 곳
+    /* 나락의 다음 층. 생명력과 물약은 그대로 가지고 내려감. 대장을 쓰러뜨렸으면 축복을 하나 더 고름 */
+    down() {
+        const a = this.ab, p = this.p, s = this.s, big = isDeep(a.n), hp = p.hp + (s.hp - p.hp) * (1 - .5 ** this.bl('breath'));
+        return { n: a.n + 1, r: a.q, q: nextLand(random, a.q), f: a.f, b: a.b, o: a.o + (big ? 1 : 0), k: a.k + this.kills, t: a.t + round(this.t), hp: max(1, round(hp)), mp: round(p.mp), pot: big ? max(p.pot, this.most) : p.pot, z: big ? 0 : +this.risen };
+    }
+
+    /* ───────── 용암 ─────────
+       줄기마다 뜨거운 정도(0~1). 작은 종의 층은 종을 울릴 때마다 하나씩 식고, 다른 층은 두 줄기가 번갈아 뜨거워짐. 대장의 방은 대장이 종을 내리칠 때마다 바뀜 */
+    lava(dt) {
+        const F = this.F, H = this.heat;
+        if (!F.lava) return;
+        const last = this.K.end === 'boss', swap = this.t % 15 < 7.5 ? 1 : 2, done = this.goal >= 3;
+        if (this.K.way !== 'sbell' && this.swap && this.swap !== swap && !done) this.say('flow');
+        this.swap = swap;
+        for (let v = 1; v < 5; v++) {
+            const on = v > 2 && last ? !done && v === 3 + this.side : v === 4 ? true : done ? false : this.K.way === 'sbell' ? v > this.seals : v === swap;
+            H[v] = clamp(H[v] + (on ? dt / 1.2 : -dt / 1.5), 0, 1);
+        }
+    }
+    turnLava() { this.side ^= 1; }
+    /* 밟으면 다치는 뜨거운 용암인지 */
+    molten(x, z) { const F = this.F; if (!F.lava) return false; const c = (z / CELL | 0) * F.W + (x / CELL | 0), v = F.lava[c]; return !!v && !F.span[c] && this.heat[v] > .75; }
+    /* 불 위에 서 있는지 (잿불 걸음) */
+    onFire() { const p = this.p; return this.molten(p.x, p.z) || [...this.blaze, ...this.fires].some(q => hypot(p.x - q.x, p.z - q.z) < q.r); }
+    sear(dt) {
+        const p = this.p;
+        if (p.safe > 0 || p.st === 'leap' || !this.molten(p.x, p.z) || this.s.u.has('step')) { p.sear = .15; return; }
+        if ((p.sear -= dt) > 0) return;
+        p.sear = .5;
+        this.say('sear', { x: p.x, z: p.z });
+        this.hurt(this.s.hp * .07, p.a + PI, { raw: 1 });
+    }
     /* 물을 다 뺐는지. 대장의 방에 고인 물은 그대로 */
     get dry() { return this.open && !!this.K && this.K.way === 'valve'; }
     wet(x, z) {
@@ -38,8 +79,8 @@ export class Sim {
     /* 불이 타고 있는 화로 곁인지 */
     warm(x, z) { const F = this.F; return (this.hot ||= F.lights.filter(l => l.k === 'coal')).some(l => hypot(x - l.x, z - l.z) < 3.4) || F.props.some(q => q.k === 'bowl' && q.used && hypot(x - q.x, z - q.z) < 3.8); }
     /* 지금 걷는 빠르기에 곱하는 값 */
-    get pace() { const p = this.p; return (this.town ? 1 : this.wet(p.x, p.z) ? .7 : 1) * (p.numb > 0 ? .65 : 1) * (p.fleet > 0 ? 1.2 : 1) * (p.chill > 60 ? .9 : 1); }
-    stat() { const old = this.s; this.s = statsOf(this.h); if (old && this.p) { this.p.hp = min(this.s.hp, this.p.hp + max(0, this.s.hp - old.hp)); this.p.mp = min(this.s.mp, this.p.mp); } }
+    get pace() { const p = this.p; return (this.town ? 1 : this.wet(p.x, p.z) ? .7 : this.molten(p.x, p.z) && !this.s.u.has('step') ? .85 : 1) * (p.numb > 0 ? .65 : 1) * (p.fleet > 0 ? 1.2 : 1) * (p.chill > 60 ? .9 : 1); }
+    stat() { const old = this.s; this.s = statsOf(this.h); if (this.ab) blessed(this.s, this.ab.b); if (old && this.p) { this.p.hp = min(this.s.hp, this.p.hp + max(0, this.s.hp - old.hp)); this.p.mp = min(this.s.mp, this.p.mp); } }
     say(e, o) { this.ev.push({ e, ...o }); }
     rk(k) { return this.h.rank[SK[k]]; }
 
@@ -47,7 +88,7 @@ export class Sim {
     data() {
         const p = this.p, F = this.F, R = v => round(v * 10) / 10, bits = new Uint8Array(this.seen.length + 7 >> 3);
         this.seen.forEach((v, i) => { if (v) bits[i >> 3] |= 1 << (i & 7); });
-        return { d: this.depth, s: this.seed, t: round(this.t), k: this.kills, x: R(p.x), z: R(p.z), hp: round(p.hp), mp: round(p.mp), pot: p.pot, key: +this.key, open: +this.open, goal: this.goal, seals: this.seals, rage: this.rage, risen: +this.risen,
+        return { d: this.depth, ...(this.ab ? { a: this.ab } : {}), s: this.seed, t: round(this.t), k: this.kills, x: R(p.x), z: R(p.z), hp: round(p.hp), mp: round(p.mp), pot: p.pot, key: +this.key, open: +this.open, goal: this.goal, seals: this.seals, rage: this.rage, risen: +this.risen,
             dead: this.foes.filter(f => f.hp <= 0 && f.id < this.F.foes.length).map(f => f.id), weak: this.foes.filter(f => f.hp > 0 && f.elite && f.hp < f.max).map(f => [f.id, round(f.hp / f.max * 100)]),
             gone: F.props.map((q, i) => q.gone || q.used ? i : -1).filter(i => i >= 0), seen: b64(bits), loot: this.loot.filter(l => l.it || l.key || l.pot).slice(0, 24).map(l => [R(l.tx), R(l.tz), l.it ? pack(l.it) : l.key ? 'key' : 'pot']) };
     }
@@ -57,7 +98,7 @@ export class Sim {
         Object.assign(p, { x: d.x, z: d.z, lx: d.x, lz: d.z, hp: clamp(d.hp, 1, this.s.hp), mp: clamp(d.mp, 0, this.s.mp), pot: d.pot });
         for (const i of d.dead) if (this.foes[i]) Object.assign(this.foes[i], { hp: 0, st: 'dead', t: 99 });
         for (const [i, v] of d.weak || []) if (this.foes[i]) this.foes[i].hp = max(1, this.foes[i].max * v / 100);
-        for (const i of d.gone) { const q = F.props[i]; if (q) { if (q.hp) q.gone = true; else q.used = true; } }
+        for (const i of d.gone) { const q = F.props[i]; if (q) { if (q.k === 'sbell') { q.hp = 0; q.used = true; } else if (q.hp) q.gone = true; else q.used = true; } }
         const bits = un64(d.seen || '');
         for (let i = 0; i < this.seen.length; i++) this.seen[i] = bits[i >> 3] >> (i & 7) & 1;
         for (const [x, z, v] of d.loot || []) { const it = Array.isArray(v) ? unpack(v) : null; if (it || v === 'key' || v === 'pot') this.loot.push({ x, z, tx: x, tz: z, fx: x, fz: z, r: .3, t: 1, id: random(), ...(it ? { it } : { [v]: 1 }) }); }
@@ -170,6 +211,8 @@ export class Sim {
         if (f.burn > 0) mul *= s.bd * (s.u.has('forge') ? 1.3 : 1);
         if (f.weak > 0) mul *= 1 + f.weakBy;
         if (s.u.has('antler') && p.mp > s.mp / 2) mul *= 1.2;
+        if (s.u.has('step') && this.onFire()) mul *= 1.3;
+        if (f.rage > 0) mul *= .65;
         if (p.rich > 0) mul *= 1.25;
         if (p.giant > 0) mul *= 1.4;
         if (f.mods.includes('tough')) mul *= .62;
@@ -187,6 +230,7 @@ export class Sim {
         if (o.slow) f.slow = max(f.slow, o.slow);
         this.say(o.soft ? 'burn' : 'hit', { x: f.x, z: f.z, y: FOES[f.k].h * f.size, n, crit, k: f.k, a, hard });
         if (crit && s.u.has('butcher') && !o.echo) for (const g of this.foes) if (g !== f && g.hp > 0 && hypot(g.x - f.x, g.z - f.z) < 2.6) this.hitFoe(g, mul * .5, { echo: 1, knock: .6 });
+        if (crit && s.u.has('clap') && !o.soft && this.t - this.clapAt > .9) { this.clapAt = this.t; this.say('bell', { x: f.x, z: f.z, r: 3.4 }); for (const g of this.foes) if (g.hp > 0 && !g.big && g.st !== 'sleep' && hypot(g.x - f.x, g.z - f.z) < 3.4 + g.r) { g.stun = max(g.stun, g.elite ? .5 : 1); if (g.st === 'wind') { g.st = 'chase'; this.drop(g); } } }
         if (f.mods.includes('volt') && !o.soft && (f.voltAt || -9) < this.t - 1.3 && f.hp > 0) { f.voltAt = this.t; const at = random() * TAU; for (let i = 0; i < 6; i++) this.shots.push({ k: 'bolt', x: f.x, z: f.z, a: at + i / 6 * TAU, sp: 5, r: .28, t: 0, life: 1.5, dmg: f.dmg * .5 }); this.say('bolt', { x: f.x, z: f.z }); }
         if (f.hp <= 0) this.kill(f, a);
     }
@@ -194,7 +238,7 @@ export class Sim {
     light(f) { f.burn = this.wet(f.x, f.z) ? 1 : 3; f.burnBy = (this.s.min + this.s.max) / 2 * .32 * (1 + .2 * this.rk('spread')) * this.s.bd; }
     /* 되돌려 주는 피해: 치명타와 밀침이 없음 */
     bite(f, n) { if (f.hp <= 0) return; f.hp -= n = max(1, round(n)); f.flash = .6; this.say('burn', { x: f.x, z: f.z, y: FOES[f.k].h * f.size, n, k: f.k }); if (f.hp <= 0) this.kill(f, f.a + PI); }
-    drop(f) { this.marks = this.marks.filter(m => m.f !== f); }
+    drop(f) { this.marks = this.marks.filter(m => m.f !== f && m.by !== f); }
     kill(f, a) {
         const s = this.s, p = this.p, r = this.r, h = this.h;
         f.hp = 0; f.st = 'dead'; f.t = 0; f.da = a;
@@ -202,23 +246,28 @@ export class Sim {
         this.kills++; h.kills++;
         this.say('die', { x: f.x, z: f.z, k: f.k, elite: f.elite, id: f.id });
         if (p.st !== 'dead') p.hp = min(s.hp, p.hp + s.loh + (s.u.has('skull') ? s.hp * .04 : 0));
-        if (this.kills % 12 === 0 && p.pot < this.most + 1) { p.pot++; this.say('pot'); }
+        if (this.kills % (12 - 3 * this.bl('flask')) === 0 && p.pot < this.most + 1) { p.pot++; this.say('pot'); }
         if (this.rk('giant') && p.giant <= 0 && ++this.rage >= 25) { this.rage = 0; p.giant = 8; this.say('giant', { x: p.x, z: p.z }); }
         // 번지는 불
         const sp = this.rk('spread');
         if (sp && f.burn > -.3 && f.burnBy) for (const g of this.foes) if (g !== f && g.hp > 0 && hypot(g.x - f.x, g.z - f.z) < 2.4 + .6 * sp + g.r) { if (g.burn <= 0) this.say('catch', { x: g.x, z: g.z, fx: f.x, fz: f.z }); this.light(g); if (g.st === 'sleep') this.wake(g); }
         // 부푼 구울은 잠깐 뒤에 터짐
         if (f.k === 'bloat') { this.marks.push({ k: 'ring', x: f.x, z: f.z, a: 0, r: 2.8, t: 0, dur: .95, gas: 1 }); this.later.push([.95, () => { this.say('gas', { x: f.x, z: f.z, r: 2.8 }); if (hypot(p.x - f.x, p.z - f.z) < 2.8 + p.r) this.hurt(f.dmg * 1.5, atan2(p.x - f.x, p.z - f.z), { push: 1 }); for (const g of this.foes) if (g.hp > 0 && hypot(g.x - f.x, g.z - f.z) < 2.8 + g.r) this.bite(g, f.max * .45); }]); }
+        // 잿불 악마도 쓰러지면 잠깐 뒤에 불길로 터짐
+        if (f.k === 'imp') { this.marks.push({ k: 'ring', x: f.x, z: f.z, a: 0, r: 2, t: 0, dur: .8 }); this.later.push([.8, () => { this.say('boom', { x: f.x, z: f.z, r: 2 }); if (hypot(p.x - f.x, p.z - f.z) < 2 + p.r * .7) this.hurt(f.dmg * .9, atan2(p.x - f.x, p.z - f.z), { push: .8 }); for (const g of this.foes) if (g.hp > 0 && g.k !== 'golem' && hypot(g.x - f.x, g.z - f.z) < 2 + g.r) this.bite(g, min(f.max, g.max) * .3); }]); }
+        // 나락: 웬만큼 쓰러뜨리면 다음 층으로 가는 문이 열림
+        if (this.K.way === 'hunt' && !this.open && f.room !== 9 && f.st === 'dead' && ++this.seals >= this.K.need) { this.goal = max(this.goal, 2); this.open = true; this.flowAt = -1; this.later.push([.5, () => this.say('gate')]); }
         this.xp(f.xp);
-        const lv = this.lvl, it = o => this.toss(f.x, f.z, { it: makeItem(r, lv, { deep: this.deep, ...o }) }), gold = n => this.toss(f.x, f.z, { gold: round(n * (1 + .3 * (this.depth - 1)) * s.gf * (.7 + r() * .6)) });
+        // 나락에서는 네 지역의 전설이 모두 나오고, 깊을수록 잘 나옴
+        const lv = this.lvl, ab = this.ab, it = o => this.toss(f.x, f.z, { it: makeItem(r, lv, { deep: ab ? 3 : this.deep, ...(ab && r() < min(.12, .004 * ab.n) ? { rar: 3 } : {}), ...o }) }), gold = n => this.toss(f.x, f.z, { gold: round(n * (1 + .3 * (this.tier - 1)) * s.gf * (.7 + r() * .6)) });
         if (f.big) {
             const boss = !!FOES[f.k].boss;
-            it({ rar: boss || r() < .4 ? 3 : 2, own: boss }); it({ rar: 2 }); if (boss) it({ rar: 2 }); it({ rar: 1 });
+            it({ rar: boss || r() < (ab ? min(.4, .12 + .006 * ab.n) : .4) ? 3 : 2, own: boss, ...(boss ? { deep: this.deep } : {}) }); it({ rar: 2 }); if (boss) it({ rar: 2 }); it({ rar: 1 });
             for (let i = 0; i < 6; i++) gold(boss ? 26 : 16);
             for (const g of this.foes) if (g !== f && g.hp > 0 && g.room === 9) { g.hp = 0; g.st = 'dead'; g.t = 0; g.da = random() * TAU; this.kills++; this.say('die', { x: g.x, z: g.z, k: g.k, id: g.id }); }
             this.goal = 3;
             if (boss) h.wins++;
-            h.far = max(h.far, this.depth + 1);
+            if (!ab) h.far = max(h.far, this.depth + 1);
             this.later.push([1.4, () => { this.way(); this.say('way', { boss }); }]);
             return;
         }
@@ -239,6 +288,7 @@ export class Sim {
     free(x, z, own) {
         const r = this.p.r, cx = x / CELL | 0, cz = z / CELL | 0;
         for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) if (this.solid(i, j) && hypot(x - clamp(x, i * CELL, (i + 1) * CELL), z - clamp(z, j * CELL, (j + 1) * CELL)) < r) return false;
+        if (this.F.lava && this.F.lava[cz * this.F.W + cx]) return false;      // 물건이 용암에 떨어지지 않게
         return !this.F.props.some(p => !p.flat && !p.gone && !p.hp && p !== own && hypot(x - p.x, z - p.z) < p.r + r * .8);
     }
     /* 물건이 떨어질 자리: 관과 벽 사이처럼 걸어서 닿지 못하는 틈은 피하고, 마땅한 곳이 없으면 주인공 발밑 */
@@ -263,7 +313,7 @@ export class Sim {
     hurt(n, a, o = {}) {
         const p = this.p, s = this.s, f = o.from;
         if (p.safe > 0 || p.st === 'dead' || this.over) return false;
-        n *= (.88 + random() * .24) * (1 - s.cut);
+        n *= (.88 + random() * .24) * (o.raw ? 1 : 1 - s.cut);
         if (s.u.has('shell') && hypot(this.in.x, this.in.z) < .12) n *= .7;
         if (s.u.has('black') && p.hp < s.hp / 3) n *= .5;
         if (p.giant > 0) n *= .7;
@@ -273,7 +323,10 @@ export class Sim {
         p.hp -= n;
         p.hurt = 1;
         this.say('hurt', { n, x: p.x, z: p.z, a, big: n > s.hp * .16 });
-        if (s.u.has('crack') && random() < .2) this.later.push([0, () => { this.say('burst', { x: p.x, z: p.z, r: 3 }); this.around(p.x, p.z, 3, 1.2, { burn: 1 }); }]);
+        // 쇳물 심장: 열 번 맞으면 터짐
+        if (s.u.has('molten') && !o.raw && p.hp > 0 && ++this.blows >= 10) { this.blows = 0; p.hp = min(s.hp, p.hp + s.hp * .08); this.later.push([0, () => { this.say('melted', { x: p.x, z: p.z }); this.around(p.x, p.z, 3.4, 2, { burn: 1, knock: 1.6 }); }]); }
+        if (this.bl('husk') && !o.raw && random() < .33) this.later.push([0, () => { this.say('husk', { x: p.x, z: p.z }); this.around(p.x, p.z, 3.2, .7 * this.bl('husk'), { knock: 3.4, stun: .35 }); }]);
+        if (s.u.has('crack') && !o.raw && random() < .2) this.later.push([0, () => { this.say('burst', { x: p.x, z: p.z, r: 3 }); this.around(p.x, p.z, 3, 1.2, { burn: 1 }); }]);
         if (f && f.hp > 0) {
             const back = s.th + (s.u.has('thorn') ? s.arm : 0);
             if (back) this.later.push([0, () => this.bite(f, back)]);
@@ -320,7 +373,9 @@ export class Sim {
     around(x, z, r, mul, o) { let n = 0; for (const f of this.foes) if (f.hp > 0 && hypot(f.x - x, f.z - z) < r + f.r) { this.hitFoe(f, mul, { a: atan2(f.x - x, f.z - z), ...o }); n++; } this.smash(x, z, r); return n; }
     smash(x, z, r) {
         for (const q of this.F.props) if (q.hp && !q.gone && hypot(q.x - x, q.z - z) < r + q.r) {
-            if (q.k === 'seal') { if ((q.hitAt || -9) > this.t - .3) continue; q.hitAt = this.t; if (--q.hp > 0) { this.say('chip', { p: q, x: q.x, z: q.z }); continue; } q.gone = true; this.sealed(q); continue; }
+            if (q.k === 'sbell') { q.hp = 0; q.used = true; this.seals++; this.say('chime', { p: q, x: q.x, z: q.z, n: this.seals }); this.one(q, .8); continue; }
+            if (q.k === 'seal' || q.k === 'chain') { if ((q.hitAt || -9) > this.t - .3) continue; q.hitAt = this.t; if (--q.hp > 0) { this.say('chip', { p: q, x: q.x, z: q.z }); continue; } q.gone = true; this.sealed(q); continue; }
+            if (q.k !== 'urn') continue;
             q.gone = true;
             this.say('urn', { p: q });
             if (this.r() < .4) this.toss(q.x, q.z, { gold: round(5 + this.r() * 8) }); else if (this.r() < .08) this.toss(q.x, q.z, { pot: 1 });
@@ -329,13 +384,14 @@ export class Sim {
     /* 봉인석이 깨짐: 해골이 일어나고, 셋째면 문이 열림 */
     sealed(q) {
         this.seals++;
-        this.say('seal', { p: q, x: q.x, z: q.z, n: this.seals });
+        this.say(q.k, { p: q, x: q.x, z: q.z, n: this.seals });
         this.one(q, .5);
     }
     /* 문을 여는 일을 하나 함: 남았으면 괴물이 몰려오고, 마지막이면 문이 열림 */
     one(q, wait) {
         if (this.seals < this.K.need) { this.later.push([wait, () => this.call({ x: q.x, z: q.z, room: 0 }, 3)]); return; }
         this.goal = max(this.goal, 2); this.open = true; this.flowAt = -1;
+        if (this.K.way === 'chain') { const [x, y] = this.F.gate[0]; this.later.push([.5, () => this.say('fall', { x: (x + .5) * CELL, z: (y + .5) * CELL })]); }      // 큰 종이 떨어지며 문을 부숨
         this.later.push([.9, () => this.say('gate')]);
     }
     /* 수문 바퀴와 꺼진 화로: 곁에 서 있으면 차오르고, 다 되면 돌아가거나 불이 붙음 */
@@ -363,9 +419,10 @@ export class Sim {
             if ((p.aura = (p.aura || 0) - dt) <= 0) { p.aura = .5; for (const f of this.foes) if (f.hp > 0 && f.st !== 'sleep' && f.burn < .6 && hypot(f.x - p.x, f.z - p.z) < 2.6 + f.r) { this.light(f); f.burn = 1; f.burnBy *= .45; } }
             return;
         }
-        if (this.deep !== 2 && p.chill <= 0) return;
+        const icy = this.icy, most = this.twist.includes('snow') ? 78 : 50;
+        if (!icy && p.chill <= 0) return;
         if (this.warm(p.x, p.z)) p.chill = max(0, p.chill - 40 * dt);
-        else if (this.deep === 2 && p.chill < 50) p.chill += 1.4 * dt;
+        else if (icy && p.chill < most) p.chill += (most > 50 ? 3 : 1.4) * dt;
         else if (p.bitten > 3 && p.chill > 50) p.chill = max(50, p.chill - 5 * dt);
     }
 
@@ -381,7 +438,10 @@ export class Sim {
         for (const k of ['safe', 'potCd', 'giant', 'rich', 'dark', 'numb', 'fleet']) p[k] = max(0, p[k] - dt);
         p.hurt = max(0, p.hurt - dt * 4);
         if ((p.clawT -= dt) <= 0) p.claw = 0;
-        if (p.st !== 'dead') { p.hp = min(s.hp, p.hp + s.hpr * dt); p.mp = min(s.mp, p.mp + s.mpr * dt); this.act(dt); this.cold(dt); this.hold(dt); }
+        if (p.st !== 'dead') { p.hp = min(s.hp, p.hp + s.hpr * dt); p.mp = min(s.mp, p.mp + s.mpr * dt); this.act(dt); this.cold(dt); this.hold(dt); this.sear(dt); }
+        this.lava(dt);
+        // 솟는 불길: 싸우는 동안 발밑에서 불이 솟음
+        if (this.twist.includes('blaze') && p.st !== 'dead' && (this.vent = (this.vent ?? 3) - dt) <= 0) { this.vent = 1; if (this.danger) { this.vent = 2.6; for (let i = 0; i < 2; i++) { const w = random() * TAU, o = i * (2 + random() * 2.4), x = p.x + sin(w) * o, z = p.z + cos(w) * o; if (!this.block(x, z)) this.erupt(x, z, 9 * this.grow[1] * 1.9, 1.5); } } }
         this.things(dt);
         for (const f of this.foes) this.foe(f, dt);
         this.apart();
@@ -413,7 +473,7 @@ export class Sim {
         if (p.st === 'idle' || p.st === 'run') {
             let go = false;
             if (I.atk && !town) {
-                const n = this.nearest(len > .2 ? s.reach + .3 : 6.5), urn = !n && this.F.props.find(q => q.hp && !q.gone && hypot(q.x - p.x, q.z - p.z) < s.reach + (q.k === 'seal' ? .3 : 0));
+                const n = this.nearest(len > .2 ? s.reach + .3 : 6.5), urn = !n && this.F.props.find(q => q.hp && !q.gone && hypot(q.x - p.x, q.z - p.z) < s.reach + (q.k === 'urn' ? 0 : .3));
                 if (n && n.d <= s.reach - .25 || urn || !n) {
                     if (n) p.a = atan2(n.f.x - p.x, n.f.z - p.z); else if (urn) p.a = atan2(urn.x - p.x, urn.z - p.z); else if (len > .2) p.a = atan2(I.x, I.z);
                     this.set('cut', .56 / (s.as * fleet * (s.u.has('claw') ? 1 + p.claw * .03 : 1)));
@@ -431,8 +491,8 @@ export class Sim {
                 let n = 0;
                 if (s.u.has('trident') && ++p.tide % 3 === 0) { this.shots.push({ k: 'wave', tide: 1, mine: 1, x: p.x + sin(p.a) * .9, z: p.z + cos(p.a) * .9, a: p.a, sp: 11, r: 1.1, t: 0, life: .6, mul: .9, knock: 3, hit: new Set() }); this.say('surf', { x: p.x, z: p.z }); }
                 const wide = s.kind === 'axe' ? 1.45 : 1.15, dark = p.dark > 0 ? 1.5 + .5 * this.rk('shadow') : 1;
-                for (const f of this.foes) if (f.hp > 0) { const d = hypot(f.x - p.x, f.z - p.z) - f.r; if (d < s.reach && (d < .5 || abs(turn(p.a, atan2(f.x - p.x, f.z - p.z))) < wide)) { this.hitFoe(f, dark, { stun: s.kind === 'hammer' && random() < .25 ? .7 : 0, slow: s.u.has('frost') ? 2 : 0, burn: s.u.has('forge') && random() < .25 }); n++; } }
-                for (const q of this.F.props) if (q.hp && !q.gone && hypot(q.x - p.x, q.z - p.z) < s.reach + (q.k === 'seal' ? .4 : 0) && abs(turn(p.a, atan2(q.x - p.x, q.z - p.z))) < 1.3) this.smash(q.x, q.z, .1);
+                for (const f of this.foes) if (f.hp > 0) { const d = hypot(f.x - p.x, f.z - p.z) - f.r; if (d < s.reach && (d < .5 || abs(turn(p.a, atan2(f.x - p.x, f.z - p.z))) < wide)) { this.hitFoe(f, dark, { stun: s.kind === 'hammer' && random() < .25 ? .7 : 0, slow: s.u.has('frost') ? 2 : 0, burn: s.u.has('forge') && random() < .25 || random() < .25 * this.bl('flame') }); n++; } }
+                for (const q of this.F.props) if (q.hp && !q.gone && hypot(q.x - p.x, q.z - p.z) < s.reach + (q.k === 'urn' ? 0 : .4) && abs(turn(p.a, atan2(q.x - p.x, q.z - p.z))) < 1.3) this.smash(q.x, q.z, .1);
                 if (n) {
                     p.mp = min(s.mp, p.mp + 4 + n);
                     p.dark = 0;
@@ -503,7 +563,7 @@ export class Sim {
         this.shots = this.shots.filter(q => !q.end);
         for (const q of this.fires) { q.t += dt; if ((q.tick -= dt) <= 0) { q.tick = .5; for (const f of this.foes) if (f.hp > 0 && hypot(f.x - q.x, f.z - q.z) < q.r + f.r * .5) this.hitFoe(f, q.mul, { soft: 1, knock: 0, slow: q.k === 'crack' ? .7 : 0 }); } }
         this.fires = this.fires.filter(q => q.t < q.dur);
-        for (const q of this.blaze) { q.t += dt; if (q.t > .4 && (q.tick -= dt) <= 0 && hypot(p.x - q.x, p.z - q.z) < q.r + .2) { q.tick = .6; this.hurt(q.dmg, 0); } }
+        for (const q of this.blaze) { q.t += dt; if (q.t > .4 && (q.tick -= dt) <= 0 && hypot(p.x - q.x, p.z - q.z) < q.r + .2) { q.tick = .6; if (!this.s.u.has('step')) this.hurt(q.dmg, 0); } }
         this.blaze = this.blaze.filter(q => q.t < q.dur);
         for (const q of this.wets) q.t += dt;
         this.wets = this.wets.filter(q => q.t < q.dur);
@@ -546,7 +606,7 @@ export class Sim {
                 q.used = true;
                 this.say('chest', { p: q });
                 const lv = this.lvl, R = this.r;
-                this.later.push([.5, () => { for (const rar of [2, R() < .28 ? 3 : 2, 1]) this.toss(q.x, q.z, { it: makeItem(R, lv, { rar, deep: this.deep }) }); for (let i = 0; i < 5; i++) this.toss(q.x, q.z, { gold: 14 + (R() * 12 | 0) }); }]);
+                this.later.push([.5, () => { for (const rar of [2, R() < .28 ? 3 : 2, 1]) this.toss(q.x, q.z, { it: makeItem(R, lv, { rar, deep: this.ab ? 3 : this.deep }) }); for (let i = 0; i < 5; i++) this.toss(q.x, q.z, { gold: 14 + (R() * 12 | 0) }); }]);
             }
             if (q.k === 'altar' && near < 2.3 && (p.hp < this.s.hp * .7 || p.pot < 2)) { q.used = true; p.hp = this.s.hp; p.mp = this.s.mp; p.pot = max(p.pot, this.most); this.say('altar', { p: q }); }
         }

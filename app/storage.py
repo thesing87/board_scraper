@@ -557,6 +557,16 @@ def _create_schema(conn):
             updated_at TEXT NOT NULL
         );
 
+        -- '검은 종'의 끝없는 나락에서 한 주에 가장 깊이 간 곳. week는 그 주의 월요일, level은 그때 기사의 레벨
+        CREATE TABLE IF NOT EXISTS blackbell_pit (
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            week       TEXT NOT NULL,
+            depth      INTEGER NOT NULL,
+            level      INTEGER NOT NULL,
+            reached_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, week)
+        );
+
         -- 만화 뷰어(/comics/)의 읽던 위치. path는 만화 폴더(COMICS_DIR) 기준 상대 경로, page는 0부터
         -- 동영상 이어 보기 위치 (초)
         CREATE TABLE IF NOT EXISTS video_progress (

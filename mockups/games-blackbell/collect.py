@@ -59,8 +59,9 @@ fit(pic(f'{PIC}/card1.png'), 1600, 914).save(f'{OUT}/title-w.webp', quality=78, 
 fit(pic(f'{PIC}/card1.png'), 1120, 546, y=.4).save(f'{OUT}/card.webp', quality=82, method=6)
 i = pic(f'{PIC}/icon0.png')
 i.crop((38, 38, 474, 474)).resize((240, 240), Image.LANCZOS).save(f'{OUT}/icon.webp', quality=86, method=6)
-for n, k, y in (('crypt', 'a_play', .42), ('water', 'f_water', .5), ('ice', 'f_ice', .5), ('forge', 'f_fire', .5)):
+for n, k, y in (('crypt', 'a_play', .42), ('water', 'f_water', .5), ('ice', 'f_ice', .5), ('forge', 'f_fire', .5), ('abyss', 'r_abyss_a2', .5)):
     fit(pic(f'{MOCK}/{k}.png'), 360, 360, y=y).save(f'{OUT}/r-{n}.webp', quality=80, method=6)
+fit(pic(f'{PIC}/dawn2.png'), 1008, 567, y=.5).save(f'{OUT}/dawn.webp', quality=80, method=6)
 im = fit(pic(f'{PIC}/card1.png'), 1200, 630, y=.4)
 F = ImageFont.truetype(BOLD, 150)
 g = Image.new('L', im.size, 0)

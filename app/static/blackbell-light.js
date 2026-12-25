@@ -4,12 +4,14 @@ import { CELL } from './blackbell-rules.js';
 export const TX = 4;                                            // 한 칸을 4x4로 나눔 (0.5m)
 const KIND = { torch: [[1, .47, .17], 2.5, 8.5], coal: [[1, .38, .12], 2.7, 8.5], altar: [[.3, .62, 1], 2.1, 8], candle: [[1, .58, .26], .95, 4.4],
   deep: [[.3, .55, 1], 1.9, 6.5], fire: [[1, .5, .2], 3.6, 12], lamp: [[1, .62, .3], 1.9, 7.5],
-  pool: [[.1, .85, .72], .8, 5.4], shroom: [[.22, .9, .7], 1.15, 4.6], moon: [[.42, .6, 1], 1.25, 11], bowl: [[1, .42, .14], 3.3, 10.5] };      // 봉인석(seal)은 부서지면 꺼져야 해서 움직이는 불빛으로 (blackbell-fx.js)
+  pool: [[.1, .85, .72], .8, 5.4], shroom: [[.22, .9, .7], 1.15, 4.6], moon: [[.42, .6, 1], 1.25, 11], bowl: [[1, .42, .14], 3.3, 10.5], kiln: [[1, .42, .13], 2.6, 8], abyss: [[.5, .34, 1], 2, 6.5] };      // 봉인석(seal)은 부서지면 꺼져야 해서 움직이는 불빛으로 (blackbell-fx.js)
 const { hypot, min, max, sqrt, ceil } = Math;
 
-// 재질들이 함께 읽는 값
+const none = new T.DataTexture(new Uint8Array(4), 1, 1); none.needsUpdate = true;
+// 재질들이 함께 읽는 값. uLava: 용암 줄기 넷의 빛이 닿는 곳(rgba), uHeat: 줄기마다 뜨거운 정도, uFog: 먼 곳의 빛깔(새벽 마을)
 export const U = {
   uGrid: { value: null }, uDir: { value: null }, uVis: { value: null }, uMap: { value: new T.Vector2(92, 92) }, uT: { value: 0 }, uEye: { value: new T.Vector3() }, uCam: { value: new T.Vector3(0, 1, 0) },
+  uLava: { value: none }, uHeat: { value: new T.Vector4() }, uFog: { value: new T.Vector3() },
   uLp: { value: [0, 1, 2, 3].map(() => new T.Vector4()) }, uLc: { value: [0, 1, 2, 3].map(() => new T.Vector3()) },
 };
 
@@ -28,7 +30,18 @@ export class Light {
     this.grid = tex(this.g8, T.RGBAFormat); this.dirs = tex(this.d8, T.RGBAFormat); this.now = new Float32Array(W * H); this.aim = new Float32Array(W * H); this.mem = new Float32Array(W * H); this.v8 = new Uint8Array(W * H); this.vis = tex(this.v8, T.RedFormat);
     // 마을은 하늘 아래라 다 보임. 먼 곳만 어둠에 잠김
     if (F.town) { for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = (i + .5) * S, z = (j + .5) * S, d = hypot(max(0, x - 30), max(0, z - 30)), k = j * W + i, q = max(0, min(1, (15 - d) / 13)); if (solid[k]) continue; now0(this, k, q * q * (3 - 2 * q)); } this.vis.needsUpdate = true; }
+    this.lava = F.lava ? tex(this.flow(), T.RGBAFormat) : null; U.uLava.value = this.lava || none;
     this.phase = 0; this.wasOpen = false; U.uGrid.value = this.grid; U.uDir.value = this.dirs; U.uVis.value = this.vis; U.uMap.value.set(F.W * CELL, F.H * CELL);
+  }
+  /* 용암 줄기의 빛: 줄기마다 가까운 칸에서 멀어질수록 어둡게. 벽 너머로는 새지 않게 칸을 따라 퍼뜨림 */
+  flow() {
+    const { W, H, S, F, wall } = this, out = new Uint8Array(W * H * 4), R = 4.2 / S;
+    for (let v = 1; v < 5; v++) {
+      const d = new Float32Array(W * H).fill(99); let q = []; for (let k = 0; k < W * H; k++) if (F.lava[(k / W / TX | 0) * F.W + (k % W / TX | 0)] === v) { d[k] = 0; q.push(k); }
+      while (q.length) { const n = []; for (const k of q) for (const [o, w] of [[1, 1], [-1, 1], [W, 1], [-W, 1], [W + 1, 1.41], [W - 1, 1.41], [1 - W, 1.41], [-W - 1, 1.41]]) { const c = k + o; if (c >= 0 && c < W * H && !wall[c] && d[k] + w < d[c] - .01 && d[k] + w < R) { d[c] = d[k] + w; n.push(c); } } q = n; }
+      for (let k = 0; k < W * H; k++) if (d[k] < R) { const a = 1 - d[k] / R; out[k * 4 + v - 1] = 255 * a * a; }
+    }
+    return out;
   }
   /* 등불 하나의 빛을 칸에 더함 */
   cast(l) {
@@ -71,15 +84,17 @@ export class Light {
     this.vis.needsUpdate = true;
   }
   at(x, z) { const i = x / this.S | 0, j = z / this.S | 0; return i < 0 || j < 0 || i >= this.W || j >= this.H ? 0 : this.now[j * this.W + i]; }
-  free() { this.grid.dispose(); this.dirs.dispose(); this.vis.dispose(); }
+  free() { this.grid.dispose(); this.dirs.dispose(); this.vis.dispose(); if (this.lava) this.lava.dispose(); }
 }
 
-// 이끼(land 1)와 눈(land 2): 바닥은 벽 가까이와 얼룩진 곳에, 벽은 윗면과 아래쪽에
+// 이끼(land 1)와 눈(land 2), 그을음(land 3): 바닥은 벽 가까이와 얼룩진 곳에, 벽은 윗면과 아래쪽에
 const LAND = {
   floor: ['', `{ float nr = 1. - texture2D(uGrid, vWp.xz / uMap).a, k = smoothstep(.5, .8, vnoise(vWp * vec3(.9, 1., .9)) * .58 + gB * .3 + nr * .6); vec3 mo = mix(vec3(.04, .06, .022), vec3(.115, .15, .05), vnoise(vWp * 7.)); diffuseColor.rgb = mix(diffuseColor.rgb, mo, k * .72); gL = k * .8; }`,
-    `{ float nr = 1. - texture2D(uGrid, vWp.xz / uMap).a, k = smoothstep(.5, .7, vnoise(vWp * vec3(.55, 1., .55) + 3.) * .64 + gB * .16 + nr * .7); vec3 sn = vec3(.3, .345, .43) * (.82 + .3 * vnoise(vWp * 5.)); diffuseColor.rgb = mix(diffuseColor.rgb, sn, k * .92); gL = k; }`],
+    `{ float nr = 1. - texture2D(uGrid, vWp.xz / uMap).a, k = smoothstep(.5, .7, vnoise(vWp * vec3(.55, 1., .55) + 3.) * .64 + gB * .16 + nr * .7); vec3 sn = vec3(.3, .345, .43) * (.82 + .3 * vnoise(vWp * 5.)); diffuseColor.rgb = mix(diffuseColor.rgb, sn, k * .92); gL = k; }`,
+    `{ float nr = 1. - texture2D(uGrid, vWp.xz / uMap).a, k = smoothstep(.45, .85, vnoise(vWp * vec3(.7, 1., .7) + 9.) * .6 + gB * .2 + nr * .5); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.022, .019, .018), k * .62); gL = k * .5; }`],
   wall: ['', `{ vec3 fn = inverseTransformDirection(normalize(vNormal), viewMatrix); float n = vnoise(vWp * 1.25) * .7 + vnoise(vWp * 5.) * .3, k = smoothstep(.52, .72, n + .3 * smoothstep(1.2, .1, vWp.y) - .1); k = max(k, smoothstep(.5, .9, fn.y) * smoothstep(.35, .62, n) * .8); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.035, .055, .02), vec3(.1, .14, .045), vnoise(vWp * 8.)), k * .75); }`,
-    `{ vec3 fn = inverseTransformDirection(normalize(vNormal), viewMatrix); float n = vnoise(vWp * 1.7) * .6 + vnoise(vWp * 6.) * .4, k = smoothstep(.45, .8, fn.y) * smoothstep(.12, .4, n + .15); k = max(k, smoothstep(.42, .05, vWp.y - n * .55) * .9); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.32, .37, .46) * (vWp.y > 2. ? .5 : 1.) * (.82 + .3 * n), k); }`],
+    `{ vec3 fn = inverseTransformDirection(normalize(vNormal), viewMatrix); float n = vnoise(vWp * 1.7) * .6 + vnoise(vWp * 6.) * .4, k = smoothstep(.45, .8, fn.y) * smoothstep(.12, .4, n + .15); k = max(k, smoothstep(.42, .05, vWp.y - n * .55) * .9); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.32, .37, .46) * (vWp.y > 2. ? .5 : 1.) * (.82 + .3 * n), k); }`,
+    `{ float n = vnoise(vWp * 1.4) * .65 + vnoise(vWp * 5.) * .35, k = smoothstep(.42, .8, n * .7 + .4 * smoothstep(1.6, .1, vWp.y)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03, .024, .021), k * .6); }`],
 };
 // 재질에 격자 빛·시야·움직이는 불빛을 더함. own은 이 재질만의 값(맞은 번쩍임, 사라짐)
 export function lit(m, { wall = false, cut = false, off = .3, own = null, spec = 1, grain = 0, land = 0, fill = 0 } = {}) {
@@ -93,7 +108,7 @@ wq = instanceMatrix * wq;
 #endif
 vWp = (modelMatrix * wq).xyz; ${wall ? 'vS = aS;' : ''} }`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-uniform sampler2D uGrid, uDir, uVis; uniform vec2 uMap; uniform float uT, uOff, uSp; uniform vec3 uEye, uCam; uniform vec4 uLp[4]; uniform vec3 uLc[4]; varying vec3 vWp; ${wall ? 'varying vec2 vS;' : ''} ${own ? 'uniform float uFlash, uGone; uniform vec3 uTint;' : ''}
+uniform sampler2D uGrid, uDir, uVis, uLava; uniform vec4 uHeat; uniform vec3 uFog; uniform vec2 uMap; uniform float uT, uOff, uSp; uniform vec3 uEye, uCam; uniform vec4 uLp[4]; uniform vec3 uLc[4]; varying vec3 vWp; ${wall ? 'varying vec2 vS;' : ''} ${own ? 'uniform float uFlash, uGone; uniform vec3 uTint;' : ''}
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
 float hash3(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vnoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y), mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x), mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
@@ -109,11 +124,12 @@ ${grain === 1 ? 'roughnessFactor = mix(roughnessFactor, .24, smoothstep(.52, .8,
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix)); vec2 guv = (vWp.xz + ${wall ? 'vS' : 'wn.xz * uOff'}) / uMap; ${fill ? 'vec3 irr0 = vec3(0.);' : ''}
 { vec4 g = texture2D(uGrid, guv); vec3 irr = g.rgb * g.rgb * 4. * (.93 + .07 * sin(uT * 9. + vWp.x * .7 + vWp.z * .9) * sin(uT * 6.3 + vWp.z * .6)); vec3 L = texture2D(uDir, guv).xyz * 2. - 1.; ${fill ? 'irr0 = irr;' : ''}
+float lv = dot(texture2D(uLava, guv), uHeat); if (lv > .002) { vec3 lc = vec3(2.6, .86, .2) * lv * (.92 + .08 * sin(uT * 2.3 + vWp.x * .8 + vWp.z * .6)); reflectedLight.indirectDiffuse += lc * material.diffuseColor * (.34 + .66 * max(0., 1. - wn.y)) * (1. - .75 * smoothstep(.2, 3.2, vWp.y)); ${fill ? 'irr0 += lc * .4;' : ''} }
 float ao = mix(g.a, 1., clamp(vWp.y * .8, 0., 1.)); irr *= 1. - .8 * smoothstep(1.9, 3.5, vWp.y);
 reflectedLight.indirectDiffuse += irr * (.3 + .95 * max(dot(wn, L), 0.)) * material.diffuseColor * ao; reflectedLight.indirectDiffuse *= .35 + .65 * ao;
 vec3 V = normalize(cameraPosition - vWp), hv = normalize(normalize(L + vec3(0., 1e-3, 0.)) + V); float sh = 1. - material.roughness; reflectedLight.indirectSpecular += irr * pow(max(dot(wn, hv), 0.), 6. + 90. * sh * sh) * (.12 + sh * 1.1) * mix(vec3(.5), material.diffuseColor + material.specularColor, .5) * uSp * ao;
 for (int i = 0; i < 4; i++) { vec3 d = uLp[i].xyz - vWp; float q = length(d), a = max(0., 1. - q / max(uLp[i].w, .01)); if (a > 0.) reflectedLight.directDiffuse += uLc[i] * a * a * (.25 + .75 * max(dot(wn, d / max(q, .01)), 0.)) * material.diffuseColor; } }`)
-      .replace('#include <opaque_fragment>', `{ float vs = texture2D(uVis, guv).r; ${fill ? 'outgoingLight += diffuseColor.rgb * (irr0 * .55 + vec3(.05, .06, .075)) * max(normal.z, 0.);' : ''} ${own ? 'outgoingLight += diffuseColor.rgb * vec3(.8, .86, 1.) * (.1 + .42 * max(normal.z, 0.)); outgoingLight = outgoingLight * uTint * (1. + uFlash * 1.8) + vec3(.06, .035, .02) * uFlash; if (uGone > 0.) outgoingLight += vec3(2.2, .7, .15) * smoothstep(.12, 0., goneN);' : ''} outgoingLight = mix(vec3(dot(outgoingLight, vec3(.3, .59, .11))) * vec3(.72, .84, 1.1), outgoingLight, smoothstep(.28, .6, vs)) * vs; }
+      .replace('#include <opaque_fragment>', `{ float vs = texture2D(uVis, guv).r; ${fill ? 'outgoingLight += diffuseColor.rgb * (irr0 * .55 + vec3(.05, .06, .075)) * max(normal.z, 0.);' : ''} ${own ? 'outgoingLight += diffuseColor.rgb * vec3(.8, .86, 1.) * (.1 + .42 * max(normal.z, 0.)); outgoingLight = outgoingLight * uTint * (1. + uFlash * 1.8) + vec3(.06, .035, .02) * uFlash; if (uGone > 0.) outgoingLight += vec3(2.2, .7, .15) * smoothstep(.12, 0., goneN);' : ''} outgoingLight = mix(vec3(dot(outgoingLight, vec3(.3, .59, .11))) * vec3(.72, .84, 1.1), outgoingLight, smoothstep(.28, .6, vs)) * vs + uFog * (1. - vs); }
 #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => `blackbell${+wall}${+cut}${+!!own}${grain}${land}${+!!fill}`; return m;

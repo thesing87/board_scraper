@@ -1,9 +1,10 @@
 """게임 '검은 종'의 저장 (blackbell.py, /api/games/blackbell): 기사와 하던 층을 계정에 두기, 뒤늦게 온 옛 저장과 다른 기기의 저장이 덮어쓰지 못하기,
-있을 수 없는 기사 받지 않기, 목록에 보일 한 줄, 게임 기능이 없는 사람 막기. 그리고 화면(blackbell-rules.js 등)과 같은 숫자를 쓰는지, 화면이 쓰는 그림과 글자가 모두 있는지"""
+있을 수 없는 기사 받지 않기, 끝없는 나락의 이번 주 가족 순위, 목록에 보일 한 줄, 게임 기능이 없는 사람 막기. 그리고 화면(blackbell-rules.js 등)과 같은 숫자를 쓰는지, 화면이 쓰는 그림과 글자가 모두 있는지"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT
 import re, json, copy, tempfile, threading, socket, urllib.request, urllib.error
+from datetime import timedelta
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
@@ -105,8 +106,33 @@ for bad in (body('x', 20, 11, knight()), body(PC, 0, 11, knight()), body(PC, '20
 assert call(mom_key)[1] == now
 full = knight(60, {'d': 3, 's': 1}, far=4, rank=[5, 3, 5, 3, 1, 5, 3, 3, 3, 1, 5, 3, 5, 3, 1], bag=[SWORD] * 18, stash=[SWORD] * 36, shop=[SWORD] * 6)
 assert save(mom_key, PC, 21, 11, full)[1]['stale'] is False                          # 꽉 찬 기사도 들어감
+
+# 5-2) 끝없는 나락: 마지막 층을 지나야 하고, 그 주의 기록만 순위에 들어감. 깊이가 같으면 먼저 닿은 사람이 위
+from games import week_start
+END, now, old, older = len(blackbell.FLOORS) + 1, *((week_start().date() - timedelta(days=n)).isoformat() for n in (0, 7, 14))
+pit = lambda n, **k: {'d': 0, 's': 9, 'a': {'n': n, 'r': 1, 'q': 3, 'f': 1, 'b': {'haste': 1}, 'o': 0, 'k': 5, 't': 90, **k}}
+assert call(mom_key)[1]['pit'] == {'week': now, 'rows': [], 'last': None}
+assert save(mom_key, PC, 30, 21, knight(30, pit(7), far=END, deep=7, week=[now, 7, 30]))[1]['stale'] is False
+b = call(mom_key, query='?brief=1')[1]
+assert (b['run'], b['rank'], b['players'], b['deep']) == ({'place': '나락 깊이 7', 'level': 30, 'floor': 7, 'floors': 7}, 1, 1, 7), b
+assert save(dad_key, PHONE, 1, 0, knight(22, far=END, deep=9, week=[old, 9, 22]))[1]['stale'] is False      # 지난주에 끊긴 채 한 것을 이제 올림
+s = call(dad_key)[1]['pit']
+assert s == {'week': now, 'rows': [{'name': '엄마', 'depth': 7, 'level': 30, 'me': False}], 'last': {'name': '아빠', 'depth': 9}}, s
+assert save(dad_key, PHONE, 2, 1, knight(23, far=END, deep=9, week=[now, 7, 23]))[1]['stale'] is False
+assert [(r['name'], r['me']) for r in call(dad_key)[1]['pit']['rows']] == [('엄마', False), ('아빠', True)]
+assert save(dad_key, PHONE, 3, 2, knight(24, far=END, deep=11, week=[now, 11, 24]))[1]['stale'] is False
+assert [(r['name'], r['depth']) for r in call(mom_key)[1]['pit']['rows']] == [('아빠', 11), ('엄마', 7)] and call(mom_key, query='?brief=1')[1]['rank'] == 2
+assert save(dad_key, PHONE, 4, 3, knight(1, week=None, deep=0))[1]['stale'] is False                           # 처음부터 새로 해도 이번 주에 간 깊이는 남음
+assert call(mom_key)[1]['pit']['rows'][0]['depth'] == 11
+assert save(dad_key, PHONE, 5, 4, knight(24, far=END, deep=11, week=[older, 11, 24]))[1]['stale'] is False     # 더 오래된 주는 순위에 넣지 않음
+with _db() as conn:
+    assert conn.execute("SELECT COUNT(*) FROM blackbell_pit WHERE week = ?", (older,)).fetchone()[0] == 0
+for bad in (knight(30, far=END - 1, deep=3), knight(30, pit(7), far=END, deep=6), knight(30, pit(0), far=END, deep=6), knight(30, pit(3, r=4), far=END, deep=6), knight(30, pit(3, b={'haste': 4}), far=END, deep=6), knight(30, pit(3, b={'wings': 1}), far=END, deep=6), knight(30, pit(3, f=4), far=END, deep=6),
+            knight(30, far=END, deep=6, week=[now, 7, 30]), knight(30, far=END, deep=6, week=[now, 5, 31]), knight(30, far=END, deep=6, week=['2026-12-22', 5, 30]), knight(30, far=END, deep=6, week=['지난주 월요일요일', 5, 30]), knight(30, far=END, deep=6, week=[now, 5]), knight(30, far=END, deep=blackbell.MAX_DEEP + 1)):
+    assert call(mom_key, body(PC, 40, 30, bad))[0] == 400, bad
 accounts.set_features(dad, ['yeye'])
 assert call(dad_key)[0] == 403
+assert [r['name'] for r in call(mom_key)[1]['pit']['rows']] == ['엄마']                                       # 게임 기능이 없어진 사람은 순위에서 빠짐
 
 # 6) 화면과 같은 숫자, 화면이 쓰는 그림·소리·글자가 모두 있음
 static = os.path.join(ROOT, 'app', 'static')
@@ -119,12 +145,16 @@ assert tuple(re.findall(r"n: '([^']+)'", floors[:floors.index('];')])) == blackb
 skills = rules[rules.index('export const SKILLS'):]
 skills = skills[:skills.index('\n];')]
 assert tuple(int(m) for m in re.findall(r'\bmax: (\d)', skills)) == blackbell.RANKS, re.findall(r'\bmax: (\d)', skills)
+bless = rules[rules.index('export const BLESS = {'):]
+assert tuple(re.findall(r"(\w+): \{ n: '", bless[:bless.index('\n};')])) == blackbell.BLESS and const('BLESS_MOST') == blackbell.BLESS_MOST
 have = set(os.listdir(os.path.join(static, 'blackbell')))
+for k in blackbell.BLESS:
+    assert f'b-{k}.webp' in have, k
 for k in re.findall(r"\{ k: '(\w+)'", skills):
     assert f'k-{k}.webp' in have, k
 for name in re.findall(r'/blackbell/([a-z0-9.-]+)', page + read('blackbell.css') + read('games.html') + read('dashboard.js')):
     assert name in have, name
-for name in ('card.webp', 'icon.webp', 'share.jpg', 'serif.woff2', 'props.json', 'town.mp3', 'crypt.mp3', 'boss.mp3'):
+for name in ('card.webp', 'icon.webp', 'share.jpg', 'serif.woff2', 'props.json', 'props1.json', 'props2.json', 'props3.json', 'dawn.webp', 'r-abyss.webp', 'town.mp3', 'crypt.mp3', 'water.mp3', 'ice.mp3', 'forge.mp3', 'abyss.mp3', 'dawn.mp3', 'boss.mp3'):
     assert os.path.getsize(os.path.join(static, 'blackbell', name)) > 5000, name
 assert not [n for n in have if not n.endswith('.txt') and not web_server.KeywordAPIServer.GAME_ART_RE.fullmatch('/blackbell/' + n)]      # 주소로 줄 수 없는 이름
 letters = set(read('blackbell/serif.txt'))      # 글꼴에 넣은 글자. 없는 글자가 있으면 그 글자만 다른 글꼴로 나옴

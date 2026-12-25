@@ -73,7 +73,7 @@
     window.minicarSummary = kept('minicar', null, d => d.races ? `${d.where_to}까지 열었어요, 모은 차 ${d.cars}/8` : '거실에서 첫 경주를 해 보세요', best => `메달 ${best}/4`);
     window.skyisleSummary = kept('skyisle', run => ({ status: `${run.place}, ${run.wave}번째 무리`, progress: Math.min(1, (run.wave - 1) / run.waves) }), d => d.plays ? `${d.where_to}까지 열었어요` : '첫 바람 언덕에서 샘을 지켜 보세요', (best, d) => `별 ${best}/${d.most}${d.sky ? `, 끝없는 하늘 ${d.sky}무리` : ''}`);
     window.holeSummary = kept('hole', null, d => d.plays ? `${d.where_to} ${d.pct}%까지 삼켰어요` : '거실에서 딸기부터 삼켜 보세요', (best, d) => `별 ${best}/${d.most}`);
-    window.blackbellSummary = kept('blackbell', run => ({ status: `레벨 ${run.level}, ${run.place}`, progress: (run.floor - .5) / run.floors }), d => d.plays ? d.cleared ? '서리 성주를 쓰러뜨렸어요' : `${d.where_to}까지 열었어요` : '종소리를 따라 지하로 내려가 보세요', best => `레벨 ${best}`);
+    window.blackbellSummary = kept('blackbell', run => ({ status: `레벨 ${run.level}, ${run.place}`, progress: (run.floor - .5) / run.floors }), d => d.plays ? d.cleared ? d.deep ? `나락 깊이 ${d.deep}까지 내려갔어요` : '검은 종을 부쉈어요. 끝없는 나락이 열렸어요' : `${d.where_to}까지 열었어요` : '종소리를 따라 지하로 내려가 보세요', best => `레벨 ${best}`);
 
     if (!document.getElementById('games-tools')) return;
     const here = game => !!document.getElementById(`game-${game}`);      // 전체 주소로 온 손님(game-share.js)의 목록에는 꺼 둔 게임이 없음

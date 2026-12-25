@@ -2,8 +2,8 @@
 import * as T from '/vendor/three/three.module.min.js';
 import { CELL } from './blackbell-rules.js';
 import { lit, U } from './blackbell-light.js';
-const { PI, max, min, abs, sin, cos, sqrt } = Math, TALL = 3.3, LOW = .55, BED = .5, TOP = -.13;      // BED: 물길의 깊이, TOP: 물낯의 높이
-const COLUMN = ['pillar', 'mossp', 'icep'], DARK = ['seal', 'pool', 'shroom', 'moon'];      // DARK: 불꽃이 없는 빛
+const { PI, max, min, abs, sin, cos, sqrt } = Math, TALL = 3.3, LOW = .55, BED = .5, TOP = -.13, SINK = .16;      // BED: 물길의 깊이, TOP: 물낯과 용암의 높이, SINK: 용암에 발이 빠지는 깊이
+const COLUMN = ['pillar', 'mossp', 'icep', 'ironp'], DARK = ['seal', 'pool', 'shroom', 'moon', 'abyss'];      // DARK: 불꽃이 없는 빛
 const NOISE = 'float h2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); } float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1,0)), f.x), mix(h2(i + vec2(0,1)), h2(i + vec2(1,1)), f.x), f.y); }';
 
 class Mesher {
@@ -22,13 +22,13 @@ class Mesher {
 }
 
 export class Stage {
-  /* r: 지역 (0 납골당, 1 지하 수로, 2 성채) */
-  constructor(F, A, r = 0) {
+  /* r: 지역 (0 납골당, 1 지하 수로, 2 성채, 3 주조소), sky: 떠도는 것 (snow 눈, ash 불티, mote 새벽 빛먼지) */
+  constructor(F, A, r = 0, sky = '') {
     this.F = F; this.A = A; this.r = r; const mat = k => A.mat[k + (r || '')] || A.mat[k], pool = (x, y) => F.pool && x >= 0 && y >= 0 && x < F.W && y < F.H && F.pool[y * F.W + x]; this.root = new T.Group(); this.junk = []; this.gone = [];
     const open = (x, y) => x >= 0 && y >= 0 && x < F.W && y < F.H && F.g[y * F.W + x] > 0;
     // 바닥
     const fl = new Mesher(), bo = new Mesher(), out = new Mesher(), br = F.end === 'boss' && F.rooms.find(q => q.boss);
-    for (let y = 0; y < F.H; y++) for (let x = 0; x < F.W; x++) if (open(x, y) && F.g[y * F.W + x] !== 201) { const v = F.g[y * F.W + x], boss = br && v === 9, x0 = x * CELL, z0 = y * CELL, x1 = x0 + CELL, z1 = z0 + CELL, k = boss ? .1 : F.town ? (v === 200 ? .13 : .17) : .235, ox = boss ? br.x * CELL : 0, oz = boss ? br.y * CELL : 0, q = (a, b) => [(a - ox) * k, -(b - oz) * k]; const h = pool(x, y) ? -BED : 0; (boss ? bo : v === 200 ? out : fl).quad([[x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0]], [0, 1, 0], [q(x0, z1), q(x1, z1), q(x1, z0), q(x0, z0)], h ? .62 : 1, [0, 0]); }
+    for (let y = 0; y < F.H; y++) for (let x = 0; x < F.W; x++) if (open(x, y) && F.g[y * F.W + x] !== 201) { const v = F.g[y * F.W + x], boss = br && v === 9, x0 = x * CELL, z0 = y * CELL, x1 = x0 + CELL, z1 = z0 + CELL, k = boss ? .1 : F.town ? (v === 200 ? .13 : .17) : .235, ox = boss ? br.x * CELL : 0, oz = boss ? br.y * CELL : 0, q = (a, b) => [(a - ox) * k, -(b - oz) * k]; if (F.lava && F.lava[y * F.W + x]) continue; const h = pool(x, y) ? -BED : 0; (boss ? bo : v === 200 ? out : fl).quad([[x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0]], [0, 1, 0], [q(x0, z1), q(x1, z1), q(x1, z0), q(x0, z0)], h ? .62 : 1, [0, 0]); }
     const wall = new Mesher(), trim = new Mesher();
     const tallAt = (x, y) => !open(x, y) && (open(x, y + 1) || open(x + 1, y) || open(x + 1, y + 1)), high = (x, y) => tallAt(x, y) ? TALL : LOW;
     for (let y = 0; y < F.H; y++) for (let x = 0; x < F.W; x++) {
@@ -51,7 +51,7 @@ export class Stage {
     }
     function nearOpen(x, y) { for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (open(x + a, y + b)) return true; return false; }
     const add = (geo, m, cast, get = true) => { const o = new T.Mesh(geo, m); o.castShadow = cast; o.receiveShadow = get; o.frustumCulled = false; this.root.add(o); this.junk.push(geo); return o; };
-    this.pit(F, wall, trim); if (F.pool) this.water(F, wall, pool);
+    this.pit(F, wall, trim); if (F.pool) this.water(F, wall, pool); if (F.lava) this.magma(F, A, wall, add);
     for (const [x0, z0, x1, z1] of F.rails || []) { const s = [0, 0]; trim.box(x0, 0, z0, x1, .72, z1, s, .82, 'xyzXZ'); trim.box(x0 - .07, .72, z0 - .07, x1 + .07, .86, z1 + .07, s, 1, 'xyzXZ'); for (const [x, z] of [[x0, z0], [x1 - .5, z1 - .5]]) { trim.box(x - .08, 0, z - .08, x + .58, 1.12, z + .58, s, .9, 'xyzXZ'); trim.box(x - .15, 1.12, z - .15, x + .65, 1.26, z + .65, s, 1, 'xyzXZ'); } }
     if (fl.i.length) add(fl.geo(), F.town ? A.mat.yard : mat('floor'), false); if (bo.i.length) add(bo.geo(), mat('boss'), false); if (out.i.length) add(out.geo(), A.mat.earth, false); add(wall.geo(), mat('wall'), false); add(trim.geo(), mat('trim'), false);
     // 소품: 종류마다 한 번에 그림
@@ -64,9 +64,9 @@ export class Stage {
     const caps = new Mesher(); for (const p of F.props) if (p.k === 'mossp' || p.k === 'icep') { const s = p.r / .62, w = (p.k === 'icep' ? .33 : .54) * s, h = 3.44 * s; caps.box(p.x - w, h - .3, p.z - w, p.x + w, h, p.z + w, [.9, .9], .8, 'y'); } if (caps.i.length) add(caps.geo(), mat('cap'), false);
     if (F.gate.length) this.bars(F, A, add);
     // 불꽃과 빛무리
-    const cold = l => l.k === 'altar' || l.k === 'deep' ? 1 : 0, fire = F.lights.filter(l => !DARK.includes(l.k)).map((l, i) => l.k === 'torch' ? [l.x + sin(l.a) * .16, l.y + .06, l.z + cos(l.a) * .16, .62, i, 0] : l.k === 'coal' ? [l.x, l.flat ? .72 : 1.0, l.z, l.flat ? .55 : 1.0, i, 0] : l.k === 'altar' ? [l.x, 1.05, l.z, .85, i, 1] : l.k === 'fire' ? [l.x, .3, l.z, 1.55, i, 0] : l.k === 'lamp' ? [l.x, l.y - .1, l.z, .26, i, 0] : l.k === 'deep' ? [l.x, -1.4, l.z, .9, i, 1] : [l.x, .42, l.z, .3, i, cold(l)]);
-    for (const l of F.lights) if (l.k === 'shroom') fire.push([l.x, .5, l.z, .55, fire.length, 2]);
-    this.root.add(this.flame = flames(fire, this.junk)); if (r === 2) this.root.add(this.snow = snowfall(this.junk));
+    const cold = l => l.k === 'altar' || l.k === 'deep' ? 1 : 0, fire = F.lights.filter(l => !DARK.includes(l.k)).map((l, i) => l.k === 'torch' ? [l.x + sin(l.a) * .16, l.y + .06, l.z + cos(l.a) * .16, .62, i, 0] : l.k === 'coal' ? [l.x, l.flat ? .72 : 1.0, l.z, l.flat ? .55 : 1.0, i, 0] : l.k === 'altar' ? [l.x, 1.05, l.z, .85, i, 1] : l.k === 'fire' ? [l.x, .3, l.z, 1.55, i, 0] : l.k === 'lamp' ? [l.x, l.y - .1, l.z, .26, i, 0] : l.k === 'deep' ? [l.x, -1.4, l.z, .9, i, 1] : l.k === 'kiln' ? [l.x, .3, l.z, .6, i, 0] : [l.x, .42, l.z, .3, i, cold(l)]);
+    for (const l of F.lights) if (l.k === 'shroom') fire.push([l.x, .5, l.z, .55, fire.length, 2]); else if (l.k === 'abyss') fire.push([l.x, .5, l.z, 1.5, fire.length, 3]);
+    this.root.add(this.flame = flames(fire, this.junk)); if (sky) this.root.add(this.snow = snowfall(this.junk, sky));
     // 계단을 막은 푸른 불: 계단지기가 쓰러지면 꺼짐
     if (F.pit && !F.town) { this.root.add(this.ward = flames(Array.from({ length: 7 }, (_, i) => [F.pit.x + .35 + i * .55, .02, F.pit.z + F.pit.l + .1, .8 + (i % 2) * .16, i + 60, 1]), this.junk)); }
   }
@@ -100,9 +100,26 @@ export class Stage {
     }
     for (const [n, [p, e, ix]] of Object.entries(P)) if (ix.length) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('aE', new T.Float32BufferAttribute(e, 1)); g.setIndex(ix); this.junk.push(g); const m = this[n] = new T.Mesh(g, pondMat()); m.position.y = TOP; m.frustumCulled = false; m.renderOrder = 1; this.root.add(m); }
   }
-  /* 발밑의 높이: 물길 안은 낮음 */
+  /* 용암 줄기: 바닥보다 조금 낮게 흐르고, 드나드는 곳에는 쇠살 다리가 놓임 */
+  magma(F, A, wall, add) {
+    const on = (x, y) => x >= 0 && y >= 0 && x < F.W && y < F.H && F.lava[y * F.W + x], p = [], e = [], v = [], ix = [], k = .235, br = new Mesher(), D = .34;
+    for (let y = 0; y < F.H; y++) for (let x = 0; x < F.W; x++) { const n = on(x, y); if (!n) continue;
+      const x0 = x * CELL, z0 = y * CELL, b = p.length / 3, off = (a, c) => on(x + a, y + c) ? 0 : 1;
+      if (off(0, -1)) wall.quad([[x0, -D, z0], [x0 + CELL, -D, z0], [x0 + CELL, 0, z0], [x0, 0, z0]], [0, 0, 1], [[x0 * k, -D * k], [(x0 + CELL) * k, -D * k], [(x0 + CELL) * k, 0], [x0 * k, 0]], .8, [0, .3]);
+      if (off(-1, 0)) wall.quad([[x0, -D, z0 + CELL], [x0, -D, z0], [x0, 0, z0], [x0, 0, z0 + CELL]], [1, 0, 0], [[-(z0 + CELL) * k, -D * k], [-z0 * k, -D * k], [-z0 * k, 0], [-(z0 + CELL) * k, 0]], .8, [.3, 0]);
+      for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { p.push(x0 + i, 0, z0 + j); v.push(n - 1); e.push(max(i === 0 ? off(-1, 0) : i === 2 ? off(1, 0) : 0, j === 0 ? off(0, -1) : j === 2 ? off(0, 1) : 0, i !== 1 && j !== 1 ? off(i - 1, j - 1) : 0)); }
+      for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const a = b + j * 3 + i; ix.push(a, a + 3, a + 4, a, a + 4, a + 1); }
+      const w = F.span[y * F.W + x]; if (!w) continue;      // 다리: 건너는 쪽으로 긴 테 둘, 가로 살 일곱
+      const B = (u0, y0, t0, u1, y1, t1, f = 'xyzXZ') => w === 2 ? br.box(x0 + u0, y0, z0 + t0, x0 + u1, y1, z0 + t1, [0, 0], 1, f) : br.box(x0 + t0, y0, z0 + u0, x0 + t1, y1, z0 + u1, [0, 0], 1, f);
+      for (const u of [.06, .93, 1.8]) B(u, -.1, -.12, u + .14, .035, CELL + .12); for (let i = 0; i < 8; i++) B(.04, -.02, i * .26 + .02, 1.96, .045, i * .26 + .16);
+    }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('aE', new T.Float32BufferAttribute(e, 1)); g.setAttribute('aV', new T.Float32BufferAttribute(v, 1)); g.setIndex(ix); this.junk.push(g);
+    const m = new T.Mesh(g, magmaMat(A.crust)); m.position.y = TOP; m.frustumCulled = false; this.root.add(m); if (br.i.length) add(br.geo(), A.mat.iron, true); this.hotCells = []; F.lava.forEach((n, c) => { if (n && !F.span[c]) this.hotCells.push([(c % F.W + .5) * CELL, ((c / F.W | 0) + .5) * CELL, n]); });
+  }
+  /* 발밑의 높이: 물길과 용암 안은 낮음 */
   low(x, z) {
-    const F = this.F, a = x / CELL | 0, b = z / CELL | 0; if (!F.pool || !F.pool[b * F.W + a]) return 0;
+    const F = this.F, a = x / CELL | 0, b = z / CELL | 0; if (F.lava) { const c = b * F.W + a; if (!F.lava[c] || F.span[c]) return 0; const u = x - a * CELL, v = z - b * CELL; return -SINK * min(1, min(u, v, CELL - u, CELL - v) / .3); }
+    if (!F.pool || !F.pool[b * F.W + a]) return 0;
     const u = x - a * CELL, v = z - b * CELL, on = (i, j) => F.pool[(b + j) * F.W + a + i], d = min(on(-1, 0) ? 9 : u, on(1, 0) ? 9 : CELL - u, on(0, -1) ? 9 : v, on(0, 1) ? 9 : CELL - v); return -BED * min(1, d / .4);
   }
   /* 손으로 돌리는 것: 수문의 바퀴와 화로의 불 */
@@ -114,9 +131,11 @@ export class Stage {
   }
   /* 솟아오른 얼음 가시 */
   ice(L) { const s = this.thorns; if (!s) return; const { M, Q, Y, P, S } = this.tmp; let n = 0; for (const q of L) if (n < 72) { const k = min(1, q.t / .09) * min(1, (q.dur - q.t) / .3), w = q.s * .62 * (.7 + .3 * k); s.setMatrixAt(n++, M.compose(P.set(q.x, -.12, q.z), Q.setFromAxisAngle(Y, q.a), S.set(w, max(.01, q.s * 1.15 * k), w))); } s.count = n; if (n) s.instanceMatrix.needsUpdate = true; }
+  /* 큰 종이 떨어져 문이 부서짐 */
+  crush() { if (this.gate) this.gate.visible = false; }
   smash(p) { const [o, i] = p.at || []; if (!o) return; o.setMatrixAt(i, this.tmp.M.makeScale(0, 0, 0)); o.instanceMatrix.needsUpdate = true; }
   /* 물건 위에서 살짝 떨림 (봉인석이 맞았을 때) */
-  jolt(p, t) { const [o, i] = p.at || []; if (!o) return; const { M, Q, Y, P, S } = this.tmp, s = p.s || 1; o.setMatrixAt(i, M.compose(P.set(p.x + sin(t * 90) * .05 * t, 0, p.z + sin(t * 70) * .05 * t), Q.setFromAxisAngle(Y, p.a), S.set(s, s, s))); o.instanceMatrix.needsUpdate = true; }
+  jolt(p, t) { const [o, i] = p.at || []; if (!o) return; const { M, Q, Y, P, S } = this.tmp, s = p.s || 1; o.setMatrixAt(i, M.compose(P.set(p.x + sin(t * 90) * .05 * min(1, t), 0, p.z + sin(t * 70) * .05 * min(1, t)), Q.setFromAxisAngle(Y, p.a), S.set(s, s, s))); o.instanceMatrix.needsUpdate = true; }
   // 상자 뚜껑이 열린 것처럼 살짝 튀어오르게
   bump(p, t) { const [o, i] = p.at || []; if (!o) return; const { M, Q, Y, P, S } = this.tmp, s = 1 + .16 * sin(min(1, t) * PI); o.setMatrixAt(i, M.compose(P.set(p.x, 0, p.z), Q.setFromAxisAngle(Y, p.a), S.set(2 - s, s, 2 - s))); o.instanceMatrix.needsUpdate = true; }
   step(dt, open, way, sim) {
@@ -124,7 +143,7 @@ export class Stage {
     for (const { p, m } of this.bowls) m.visible = !!p.used;
     if (sim.dry && this.pond && this.pond.visible) { const y = this.pond.position.y -= dt * .16; if (y < -BED + .02) this.pond.visible = false; }
     this.ice(sim.spikes); if (this.snow) { const m = this.snow.material.uniforms; m.uAt.value.set(sim.p.x, 0, sim.p.z); }
-    if (this.ward) { this.ward.visible = !way; } if (open && this.gate && this.gateY < 2.7) { this.gateY = min(2.7, this.gateY + dt * 1.9); this.gate.position.y = this.gateY; this.gate.visible = this.gateY < 2.6; } }
+    if (this.ward) { this.ward.visible = !way; } if (open && this.gate && !this.heavy && this.gateY < 2.7) { this.gateY = min(2.7, this.gateY + dt * 1.9); this.gate.position.y = this.gateY; this.gate.visible = this.gateY < 2.6; } }
   free() { this.junk.forEach(g => g.dispose()); for (const o of Object.values(this.inst)) o.dispose(); if (this.thorns) this.thorns.dispose(); }
 }
 
@@ -144,14 +163,32 @@ col = mix(vec3(dot(col, vec3(.3, .59, .11))) * vec3(.72, .84, 1.1), col, smooths
 #include <colorspace_fragment>
 }` });
 
-// 내리는 눈: 주인공 둘레를 따라다니는 상자 안에서 돌고 돎
-function snowfall(junk) {
-  const n = 420, a = new Float32Array(n * 4), g = new T.BufferGeometry(); for (let i = 0; i < n * 4; i++) a[i] = Math.random(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('aR', new T.BufferAttribute(a, 4)); junk.push(g);
-  const m = new T.Points(g, new T.ShaderMaterial({ uniforms: { uT: U.uT, uVis: U.uVis, uMap: U.uMap, uAt: { value: new T.Vector3() }, uPx: { value: 900 } }, transparent: true, depthWrite: false,
+// 용암: 줄기가 뜨거우면 껍질 사이로 쇳물이 흐르고, 식으면 검은 껍질로 덮임. 뜨거워지는 동안에는 틈이 번쩍임
+let magmaM = null;
+const magmaMat = crust => magmaM ||= new T.ShaderMaterial({ uniforms: { ...U, uCrust: { value: crust } },
+  vertexShader: 'attribute float aE, aV; varying float vE, vH; varying vec3 vW; uniform vec4 uHeat; void main() { vE = aE; vH = aV < .5 ? uHeat.x : aV < 1.5 ? uHeat.y : aV < 2.5 ? uHeat.z : uHeat.w; vW = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }',
+  fragmentShader: `varying float vE, vH; varying vec3 vW; uniform sampler2D uGrid, uVis, uCrust; uniform vec2 uMap; uniform float uT; uniform vec4 uLp[4]; uniform vec3 uLc[4]; ${NOISE}
+void main() { vec2 p = vW.xz, u = p / uMap; float vs = texture2D(uVis, u).r; if (vs < .015) { gl_FragColor = vec4(0., 0., 0., 1.); return; }
+float a = n2(p * .55 + vec2(uT * .05, -uT * .035)), b = n2(p * 1.5 - vec2(uT * .1, uT * .06) + a * 2.), c = n2(p * 4.2 + vec2(-uT * .16, uT * .2) + b * 1.6), hot = smoothstep(.0, 1., vH);
+vec3 k = texture2D(uCrust, p * .19 + (vec2(a, b) - .5) * .06 * hot).rgb; float crack = smoothstep(.05, .34, k.r - k.g);
+float cover = smoothstep(-.09, .1, a * .5 + b * .5 + (vE * .2) - .02 - hot * .62 + (1. - hot) * .6);
+vec3 melt = mix(vec3(.42, .026, .001), vec3(1.05, .16, .006), smoothstep(.3, .75, b * .6 + c * .5)); melt = mix(melt, vec3(1.9, .72, .09), smoothstep(.6, .92, c * .65 + a * .45) * .85) * (.35 + .75 * hot);
+vec3 g = texture2D(uGrid, u).rgb, irr = g * g * 4.; for (int i = 0; i < 4; i++) { vec3 d = uLp[i].xyz - vW; float q = length(d), z = max(0., 1. - q / max(uLp[i].w, .01)); irr += uLc[i] * z * z * .4; }
+float warn = vH > .02 && vH < .75 ? .55 + .45 * sin(uT * 16.) : 0.; vec3 skin = k * k * (irr * .9 + .16) + vec3(1.5, .34, .03) * crack * (.05 + 1.3 * hot + 1.6 * warn);
+vec3 col = mix(melt, skin, cover); col = mix(vec3(dot(col, vec3(.3, .59, .11))) * vec3(.72, .84, 1.1), col, smoothstep(.28, .6, vs)) * vs; gl_FragColor = vec4(col, 1.);
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+}` });
+
+// 떠도는 것: 주인공 둘레를 따라다니는 상자 안에서 돌고 돎. snow 내리는 눈, ash 떠오르는 불티, mote 새벽 빛에 뜬 먼지
+const SKY = { snow: [420, '-.55 + aR.w * .35, -(.7 + aR.w * .7), -.3', '.78, .86, 1.', .035], ash: [210, '.16 - aR.w * .3, .45 + aR.w * .8, .12', '1., .42, .1', .028], mote: [170, '.1, .06 - aR.w * .12, .05', '1., .82, .5', .03] };
+function snowfall(junk, sky) {
+  const [n, wind, tint, size] = SKY[sky], a = new Float32Array(n * 4), g = new T.BufferGeometry(); for (let i = 0; i < n * 4; i++) a[i] = Math.random(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('aR', new T.BufferAttribute(a, 4)); junk.push(g);
+  const m = new T.Points(g, new T.ShaderMaterial({ uniforms: { uT: U.uT, uVis: U.uVis, uMap: U.uMap, uAt: { value: new T.Vector3() }, uPx: { value: 900 } }, transparent: true, depthWrite: false, blending: sky === 'snow' ? T.NormalBlending : T.AdditiveBlending,
     vertexShader: `attribute vec4 aR; varying float vA; uniform float uT, uPx; uniform vec3 uAt; uniform sampler2D uVis; uniform vec2 uMap;
-void main() { vec3 B = vec3(22., 6., 22.), v = vec3(-.55 + aR.w * .35, -(.7 + aR.w * .7), -.3), p = aR.xyz * B + v * uT; p.xz += .25 * sin(uT * (.8 + aR.w) + aR.zx * 40.); vec3 o = uAt + vec3(0., 3., 0.) - B * .5; p = mod(p - o, B) + o;
-vA = texture2D(uVis, p.xz / uMap).r * smoothstep(0., .5, p.y) * smoothstep(6., 5., p.y) * (.35 + .5 * aR.w); vec4 q = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * q; gl_PointSize = (.035 + .045 * aR.w) * uPx / -q.z; }`,
-    fragmentShader: 'varying float vA; void main() { float r = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(.78, .86, 1., vA * smoothstep(1., .3, r)); }' })); m.frustumCulled = false; m.renderOrder = 6; return m;
+void main() { vec3 B = vec3(22., 6., 22.), v = vec3(${wind}), p = aR.xyz * B + v * uT; p.xz += .25 * sin(uT * (.8 + aR.w) + aR.zx * 40.); vec3 o = uAt + vec3(0., 3., 0.) - B * .5; p = mod(p - o, B) + o;
+vA = texture2D(uVis, p.xz / uMap).r * smoothstep(0., .5, p.y) * smoothstep(6., 5., p.y) * (.35 + .5 * aR.w); vec4 q = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * q; gl_PointSize = (${size} + .045 * aR.w) * uPx / -q.z; }`,
+    fragmentShader: 'varying float vA; void main() { float r = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(' + tint + ', vA * smoothstep(1., .3, r)); }' })); m.frustumCulled = false; m.renderOrder = 6; return m;
 }
 
 // 불꽃: 카메라를 보는 네모에 셰이더로 그린 불. 못 보는 곳의 불은 어둡게
@@ -166,7 +203,7 @@ export function flames(list, junk) {
 void main() { vK = iK; vec4 m = viewMatrix * vec4(iP.xyz, 1.); if (iK.z > .5) { vU = vec2(position.x, position.y); m.xy += vec2(position.x * .62, position.y * 1.5 - .16) * iP.w; m.z += .25; } else { vU = vec2(position.x, position.y * 2. - 1.); m.xy += vU * iP.w * 2.6 + vec2(0., iP.w * .35); m.z += .6; }
 vA = texture2D(uVis, iP.xz / uMap).r; vA *= vA; gl_Position = projectionMatrix * m; }`,
     fragmentShader: `varying vec2 vU; varying vec3 vK; varying float vA; uniform float uT; ${NOISE}
-void main() { if (vA < .02 || vK.y > 1.5 && vK.z > .5) discard; vec3 col; if (vK.z < .5) { float r = length(vU), f = pow(max(0., 1. - r), 2.4) * (.34 + .05 * sin(uT * 8. + vK.x * 5.)); col = (vK.y > 1.5 ? vec3(.12, .85, .62) : mix(vec3(1., .46, .14), vec3(.25, .55, 1.), vK.y)) * f; }
+void main() { if (vA < .02 || vK.y > 1.5 && vK.z > .5) discard; vec3 col; if (vK.z < .5) { float r = length(vU), f = pow(max(0., 1. - r), 2.4) * (.34 + .05 * sin(uT * 8. + vK.x * 5.)); col = (vK.y > 2.5 ? vec3(.42, .26, 1.) : vK.y > 1.5 ? vec3(.12, .85, .62) : mix(vec3(1., .46, .14), vec3(.25, .55, 1.), vK.y)) * f; }
 else { float y = vU.y, t = uT * 1.9 + vK.x * 7., w = n2(vec2(vU.x * 1.6 + vK.x * 9., y * 2.2 - t)) - .5, w2 = n2(vec2(vU.x * 4. + vK.x * 3., y * 4.6 - t * 1.9)) - .5; float x = vU.x + (w * 1.1 + w2 * .5) * y; float wide = .62 * pow(max(0., 1. - y), .75) * smoothstep(-.06, .2, y) + .02, d = 1. - abs(x) / wide; d += w2 * .5 * y; float f = smoothstep(0., .55, d), core = smoothstep(.35, 1., d - y * .35);
 vec3 warm = mix(vec3(.85, .16, .02), vec3(1., .55, .12), f) * f + vec3(1., .85, .45) * core, cold = mix(vec3(.05, .2, .8), vec3(.25, .6, 1.), f) * f + vec3(.7, .92, 1.) * core; col = mix(warm, cold, vK.y) * smoothstep(1., .55, y); }
 gl_FragColor = vec4(col * vA, 1.); }` });

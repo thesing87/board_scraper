@@ -1,7 +1,7 @@
-// 게임 '검은 종': 조작, 화면 위 글자, 마을과 층 오가기, 창(가방·기술 나무·대장장이·상인·창고·여정), 저장
+// 게임 '검은 종': 조작, 화면 위 글자, 마을과 층 오가기, 창(가방·기술 나무·대장장이·상인·창고·여정·끝없는 나락), 저장
 // - 규칙은 blackbell-rules.js, 지도는 blackbell-map.js, 싸움은 blackbell-sim.js, 그리기는 blackbell-view.js와 그 짝들, 소리는 blackbell-sound.js
 // - 기사와 하던 층은 계정에 둠 (/api/games/blackbell, 서버 blackbell.py). 이 기기에도 사본을 두어 연결이 끊겨도 잃지 않음
-import { CELL, SLOTS, RAR, AFF, UNIQ, SKILLS, SK, ACTIVE, BRANCH, NEED, REGIONS, FLOORS, BAG, STASH, MAX_UP, FLASK, freshHero, packHero, unpackHero, xpNeed, statsOf, gain, canRank, leftOf, spent, newRank, inBranch, makeShop, makeLuck, luckCost, costOf, priceOf, breakOf, forgeCost, carveCost, carve, resetCost, upped } from './blackbell-rules.js';
+import { CELL, SLOTS, RAR, AFF, UNIQ, SKILLS, SK, ACTIVE, BRANCH, NEED, REGIONS, FLOORS, BAG, STASH, MAX_UP, FLASK, TWIST, BLESS, isDeep, nextLand, offer, monday, freshHero, packHero, unpackHero, xpNeed, statsOf, gain, canRank, leftOf, spent, newRank, inBranch, makeShop, makeLuck, luckCost, costOf, priceOf, breakOf, forgeCost, carveCost, carve, resetCost, upped } from './blackbell-rules.js';
 import { closed } from './blackbell-map.js';
 import { Sim, FOES } from './blackbell-sim.js';
 import { View, loadArt, art, RC } from './blackbell-view.js';
@@ -9,9 +9,11 @@ import { Sound } from './blackbell-sound.js';
 
 const $ = id => document.getElementById(id), { min, max, abs, hypot, round, floor, ceil, sin, cos, random, PI } = Math;
 const root = document.documentElement, stage = $('stage'), cv = $('cv'), hud = $('hud'), hc = hud.getContext('2d');
-const num = n => n.toLocaleString('ko-KR'), tail = w => (w.charCodeAt(w.length - 1) - 0xAC00) % 28, eul = w => w + (tail(w) ? '을' : '를'), iga = w => w + (tail(w) ? '이' : '가');
+const num = n => n.toLocaleString('ko-KR'), tail = w => (w.charCodeAt(w.length - 1) - 0xAC00) % 28, eul = w => w + (tail(w) ? '을' : '를'), iga = w => w + (tail(w) ? '이' : '가'), eun = w => w + ((/\d$/.test(w) ? '013678'.includes(w.at(-1)) : tail(w)) ? '은' : '는');
 const icon = n => art(`i_${n}.webp`), sign = i => art(`k_${SKILLS[i].k}.webp`), pause_ = s => new Promise(r => setTimeout(r, s * 1000));
-const TOUCH = matchMedia('(pointer: coarse)').matches, LAST = FLOORS.length, land = d => FLOORS[d - 1].r, SONG = ['crypt', 'water', 'ice'];
+const TOUCH = matchMedia('(pointer: coarse)').matches, LAST = FLOORS.length, land = d => FLOORS[d - 1].r, SONG = ['crypt', 'water', 'ice', 'forge'];
+// 하던 곳 r: 여정의 층이면 d(1부터), 나락이면 d는 0이고 a가 판의 모양
+const fine = r => !!r && (!!r.a || !!FLOORS[r.d - 1]), spot = r => r.a ? `나락 깊이 ${r.a.n}` : FLOORS[r.d - 1].n, soil = r => r.a ? r.a.r : land(r.d);
 stage.classList.toggle('touch', TOUCH);
 const store = {
     get(k, d) { try { return JSON.parse(localStorage.getItem('blackbell-' + k)) ?? d; } catch { return d; } },
@@ -40,7 +42,7 @@ const fresh = me => ({ me, seq: 0, sent: 0, data: null, by: TAB }), dirty = () =
 const take = s => { doc = { me: s.me, seq: s.seq, sent: s.seq, data: s.data, by: TAB }; store.set('v1', doc); };
 /* 지금 모습을 사본에 적음. send면 서버에도 */
 function put(send) {
-    if (mode !== 'play' || lent || clash) return;
+    if (mode !== 'play' || lent || clash || S && S.ab && S.over === 'win') return;            // 나락의 다음 층으로 가는 사이에는 적지 않음 (끊기면 앞 층의 끝에서 이어짐)
     const live = S && !S.town && !S.over ? S.data() : S && S.town ? run : null;
     doc ||= fresh(0);
     doc.seq++;
@@ -75,7 +77,7 @@ async function connect() {
 }
 /* 다른 기기에서 더 진행한 것이 있음: 어느 것으로 할지 물음 */
 function differ(s) { if (!s || !s.data) return; clash = s; if (mode === 'play') { if (S) S.in.atk = false; choose(); } else home(); }
-const brief = d => { const h = d && d.h || {}, r = d && d.run; return `레벨 ${h.lv || 1}, ${r ? FLOORS[r.d - 1].n + ' 하던 중' : `${FLOORS[min(h.far || 1, LAST) - 1].n}까지`}`; };
+const brief = d => { const h = d && d.h || {}, r = d && d.run; return `레벨 ${h.lv || 1}, ${fine(r) ? spot(r) + ' 하던 중' : h.deep ? `나락 깊이 ${h.deep}까지` : `${FLOORS[min(h.far || 1, LAST) - 1].n}까지`}`; };
 function choose() {
     const s = clash;
     // 창을 닫을 때 지금 것을 저장하므로(shut), 고른 다음에는 닫기부터 하고 clash를 풀어야 덮어쓰지 않음
@@ -109,11 +111,11 @@ function home() {
 function begin() {
     const d = doc && doc.data;
     hero = unpackHero(d && d.h) || freshHero();
-    run = d && d.run && FLOORS[d.run.d - 1] ? d.run : null;
+    run = d && fine(d.run) ? d.run : null;
     clash = null;
     show('play');
     S = null;
-    if (d && d.at === 'floor' && run) { if (V.A.has[land(run.d)]) enter({ run }); else fade(() => enter({ run }), run.d); } else town();
+    if (d && d.at === 'floor' && run) { if (V.A.has[soil(run)]) enter({ run }); else fade(() => enter({ run }), soil(run)); } else town();
 }
 $('go').onclick = () => { snd.wake(); begin(); };
 $('fresh').onclick = () => ask('처음부터 새로 할까요?', `${brief(doc.data)}인 기사가 사라져요. 되돌릴 수 없어요.`, [['지우고 새로 하기', () => { snd.wake(); shut(); doc.data = null; begin(); put(true); }, 'hot'], ['그만두기', shut, 'dim']]);
@@ -129,6 +131,7 @@ function set(sim) {
     over = false; acc = 0; pop = []; exAt = -1; sel = null; met = null; goalT = '';
     $('boss').hidden = true;
     stage.classList.toggle('town', S.town);
+    stage.classList.toggle('dawn', !!S.F.dawn);
     for (const t of [...$('toast').children]) t.remove();
     refresh();
 }
@@ -137,35 +140,63 @@ function town(back) {
     set(new Sim(hero, { town: true }));
     if (run) S.door = { x: 23.4, z: 28 };
     if (back) { S.p.x = 24.6; S.p.z = 27; S.p.a = PI * .8; V.at.set(S.p.x, 0, S.p.z); }
-    snd.song('town');
-    say('마을', run ? '푸른 문으로 들어가면 하던 층으로 돌아가요' : '모닥불 곁에서 숨을 돌려요', 2.2);
+    tune();
+    say('마을', run ? '푸른 문으로 들어가면 하던 층으로 돌아가요' : S.F.dawn ? '긴 밤이 지나고 새벽이 왔어요' : '모닥불 곁에서 숨을 돌려요', 2.2);
     hint('town', TOUCH ? '왼쪽을 끌어 걸어 다녀요. 사람 곁에 서면 창이 열려요' : '바닥을 눌러 걸어 다녀요. 사람을 누르면 다가가 말을 걸어요', 2.6);
     put(true);
     // 다음에 갈 지역의 자료를 미리 받아 둠
-    setTimeout(() => ahead(min(hero.far, LAST)), 2500);
+    setTimeout(() => ahead(land(min(hero.far, LAST))), 2500);
 }
-const ahead = d => { if (!V.A.has[land(d)]) V.A.need(land(d)).catch(() => { /* 갈 때 다시 받음 */ }); };
-/* o: { depth } 새 층, { run } 하던 층 */
+const ahead = r => { if (!V.A.has[r]) V.A.need(r).catch(() => { /* 갈 때 다시 받음 */ }); };
+const tune = () => snd.song(S.town ? S.F.dawn ? 'dawn' : 'town' : S.ab ? 'abyss' : SONG[S.deep]);
+/* o: { depth } 새 층, { run } 하던 층, { pit } 나락의 층 */
 function enter(o) {
     set(new Sim(hero, o));
     run = null;
     if (o.run && o.run.back) S.door = null;
-    snd.song(SONG[S.deep]);
-    const f = FLOORS[S.depth - 1];
-    say(f.n, o.run ? '하던 곳에서 이어서 해요' : f.end === 'boss' ? ['가장 깊은 방에서 쇠사슬 소리가 나요', '깊은 물속에서 종소리가 울려요', '왕좌의 방에서 얼음 갈라지는 소리가 나요'][f.r] : { seal: '봉인석 셋이 문을 붙들고 있어요', valve: '수문을 열어 물을 빼면 문이 열려요', bowl: '화로에 불을 붙이면 얼어붙은 문이 녹아요' }[f.way] || '종소리를 따라 내려왔어요', 2.6);
+    tune();
+    const f = S.K, a = S.ab;
+    if (a) say(f.n, o.run ? '하던 곳에서 이어서 해요' : S.twist.map(k => TWIST[k][1]).join('<br>') || (isDeep(a.n) ? `${iga(REGIONS[a.r].boss)} 기다리고 있어요` : '괴물을 쓰러뜨리면 아래로 내려가는 문이 열려요'), 2.6);
+    else say(f.n, o.run ? '하던 곳에서 이어서 해요' : f.end === 'boss' ? ['가장 깊은 방에서 쇠사슬 소리가 나요', '깊은 물속에서 종소리가 울려요', '왕좌의 방에서 얼음 갈라지는 소리가 나요', '커다란 종이 문 위에 매달려 있어요. 사슬 셋을 끊으세요'][f.r] : { seal: '봉인석 셋이 문을 붙들고 있어요', valve: '수문을 열어 물을 빼면 문이 열려요', bowl: '화로에 불을 붙이면 얼어붙은 문이 녹아요', sbell: '작은 종을 울릴 때마다 용암 줄기가 하나씩 식어요' }[f.way] || '종소리를 따라 내려왔어요', 2.6);
     hint('move', TOUCH ? '왼쪽을 끌어 움직이고, 칼 단추를 누르고 있으면 베어요' : '왼쪽 단추로 가리킨 곳으로 가요. 괴물을 누르면 베어요', 3.2);
     if (f.r === 1) hint('water', '물속에서는 걸음이 느려지고 불이 약해져요', 3.2);
-    if (f.r === 2) hint('cold', '찬 기운이 가득 차면 얼어붙어요. 불 곁에서 녹이세요', 3.2);
+    if (S.icy) hint('cold', '찬 기운이 가득 차면 얼어붙어요. 불 곁에서 녹이세요', 3.2);
+    if (f.r === 3) hint('lava', f.way === 'sbell' ? '붉게 흐르는 용암을 밟으면 다쳐요. 쇠다리로 건너세요' : '용암 줄기는 번갈아 뜨거워져요. 검게 식은 쪽으로 건너세요', 3.2);
+    if (f.way === 'sbell') hint('sbell', '작은 종은 칼로 쳐서 울려요', 9);
     if (f.way === 'valve') hint('valve', '수문 곁에 서 있으면 바퀴가 돌아가요', 9);
     if (f.way === 'bowl') hint('bowl', '꺼진 화로 곁에 서 있으면 불이 붙어요', 9);
-    if (S.depth < LAST && f.end === 'boss') setTimeout(ahead, 6000, S.depth + 1);
+    if (a) setTimeout(ahead, 3000, a.q); else if (S.depth < LAST && f.end === 'boss') setTimeout(ahead, 6000, land(S.depth + 1));
     put(true);
+    if (a && a.o > 0) blessing();
 }
-/* 어두워졌다가 다음 곳으로. d는 가는 층: 처음 가는 지역이면 그 자료를 다 받을 때까지 기다림 */
-async function fade(f, d) {
+/* 나락에서 깊이 n에 닿음: 내 최고 기록과 이번 주 기록 */
+function reach(n) {
+    const w = monday(), h = hero;
+    h.deep = max(h.deep, n);
+    if (!h.week || h.week[0] < w || h.week[0] === w && h.week[1] < n) h.week = [w, n, h.lv];
+}
+/* 깊이 n부터 나락을 새로 시작함. 이미 쓰러뜨린 대장만큼 축복을 고르고 들어감 */
+function plunge(n) {
+    const r = random() * 4 | 0, a = { n, r, q: nextLand(random, r), f: n, b: {}, o: (n - 1) / 5 | 0, k: 0, t: 0 };
+    run = null;
+    if (n === 1) reach(1);
+    snd.play('fall', .5, .8);
+    fade(() => enter({ pit: a }), r);
+}
+/* 나락의 층을 끝냄: 바로 다음 층으로 */
+function deeper() {
+    const a = S.down();
+    S.over = 'win';
+    over = true;
+    reach(a.n);
+    snd.play('bell', .7, .8);
+    fade(() => enter({ pit: a }), a.r);
+}
+/* 어두워졌다가 다음 곳으로. r은 가는 지역: 처음 가는 곳이면 그 자료를 다 받을 때까지 기다림 */
+async function fade(f, r = 0) {
     if (moving) return;
     moving = true;
-    const E = $('fade'), b = E.firstElementChild, r = d ? land(d) : 0, name = `${REGIONS[r].n}로 내려가고 있어요`;
+    const E = $('fade'), b = E.firstElementChild, name = `${REGIONS[r].n}로 내려가고 있어요`;
     let ok = true;
     E.classList.add('on');
     b.textContent = V.A.has[r] ? '' : name;
@@ -298,7 +329,7 @@ function input() {
 
 /* ───────── 마을 사람 ───────── */
 let met = null, still = 0;
-const TALK = { smith: () => smith(), trader: () => trader(), trunk: () => trunk(), down: () => journey() };
+const TALK = { smith: () => smith(), trader: () => trader(), trunk: () => trunk(), down: () => journey(), abyss: () => pit() };
 function talk() { if (busy() || !S.town || !S.who) return; met = S.who; let_go(); snd.play('tick'); TALK[S.who.k](); }
 /* 곁에 멈춰 서면 창이 저절로 열림. 창을 닫은 뒤에는 멀어졌다가 다시 와야 */
 function visit(dt) {
@@ -307,7 +338,7 @@ function visit(dt) {
     if (!w) met = null;
     still = w && w !== met && !I.x && !I.z ? still + dt : 0;
     if (still > .16) { still = 0; talk(); return; }
-    if (S.door && hypot(S.door.x - S.p.x, S.door.z - S.p.z) < 1 && run) { const r = run; snd.play('bell', .5, 1.3); fade(() => enter({ run: r }), r.d); }
+    if (S.door && hypot(S.door.x - S.p.x, S.door.z - S.p.z) < 1 && run) { const r = run; snd.play('bell', .5, 1.3); fade(() => enter({ run: r }), soil(r)); }
 }
 
 /* ───────── 한 장마다 ───────── */
@@ -352,12 +383,12 @@ fit();
 
 const near = v => v.x == null ? 1 : max(.15, 1 - hypot(v.x - S.p.x, v.z - S.p.z) / 16);
 // 괴물마다 [소리, 빠르기]: 깨어날 때, 쓰러질 때, 할퀼 때
-const WOKE = { skel: ['growl', 1.3], arch: ['growl', 1.3], cult: ['growl', .8], bloat: ['growl', .7], drown: ['gurgle', 1], crab: ['click', 1], hag: ['gurgle', 1.5], fknight: ['clang', .6], farch: ['growl', 1.15], wolf: ['snarl', 1] };
-const FELL = { skel: ['bones', 1], arch: ['bones', 1], drown: ['gurgle', .7], crab: ['shell', .6], hag: ['die', 1.35], fknight: ['clang', .5], farch: ['die', 1.15], wolf: ['snarl', .6] };
-const CLAW = { crab: ['click', 1.1], wolf: ['snarl', 1.2], drown: ['swing', .75], fknight: ['swing', .7] };
-const DOOR = { key: '', seal: '봉인이 풀려 잠긴 문이 열렸어요', valve: '물이 빠지면서 잠긴 문이 열렸어요', bowl: '불기운에 얼어붙은 문이 녹았어요' };
-const SHUT = { key: () => `잠긴 문이에요. ${iga(S.foes.find(f => f.elite === 'key').n)} 열쇠를 가지고 있어요`, seal: n => `봉인된 문이에요. 봉인석을 ${n}개 더 부수세요`, valve: n => `물에 잠긴 문이에요. 수문을 ${n}개 더 여세요`, bowl: n => `얼어붙은 문이에요. 화로를 ${n}개 더 켜세요` };
-const WARN = { boss: '바닥이 붉어지면 구르기로 피하세요', mother: '종이 울리면 물결이 퍼져요. 구르기로 넘으세요', lord: '내려찍은 쪽으로 얼음 가시가 솟아요. 옆으로 피하세요', wolf: '떼로 번갈아 덤벼요. 벽을 등지고 싸우세요' };
+const WOKE = { skel: ['growl', 1.3], arch: ['growl', 1.3], cult: ['growl', .8], bloat: ['growl', .7], drown: ['gurgle', 1], crab: ['click', 1], hag: ['gurgle', 1.5], fknight: ['clang', .6], farch: ['growl', 1.15], wolf: ['snarl', 1], imp: ['imp', 1], ringer: ['hand', .8], golem: ['golem', 1] };
+const FELL = { skel: ['bones', 1], arch: ['bones', 1], drown: ['gurgle', .7], crab: ['shell', .6], hag: ['die', 1.35], fknight: ['clang', .5], farch: ['die', 1.15], wolf: ['snarl', .6], imp: ['imp', .7], ringer: ['die', .85], golem: ['golem', .7] };
+const CLAW = { crab: ['click', 1.1], wolf: ['snarl', 1.2], drown: ['swing', .75], fknight: ['swing', .7], golem: ['slam', 1.2], imp: ['swing', 1.25] };
+const DOOR = { key: '', seal: '봉인이 풀려 잠긴 문이 열렸어요', valve: '물이 빠지면서 잠긴 문이 열렸어요', bowl: '불기운에 얼어붙은 문이 녹았어요', sbell: '용암이 식고 잠긴 문이 열렸어요', chain: '큰 종이 떨어져 문을 부쉈어요', hunt: '아래로 내려가는 문이 열렸어요' };
+const SHUT = { key: () => `잠긴 문이에요. ${iga(S.foes.find(f => f.elite === 'key').n)} 열쇠를 가지고 있어요`, seal: n => `봉인된 문이에요. 봉인석을 ${n}개 더 부수세요`, valve: n => `물에 잠긴 문이에요. 수문을 ${n}개 더 여세요`, bowl: n => `얼어붙은 문이에요. 화로를 ${n}개 더 켜세요`, sbell: n => `잠긴 문이에요. 작은 종을 ${n}개 더 울리세요`, chain: n => `닫힌 문이에요. 큰 종을 매단 사슬을 ${n}개 더 끊으세요`, hunt: n => `닫힌 문이에요. 괴물을 ${n}마리 더 쓰러뜨리세요` };
+const WARN = { boss: '바닥이 붉어지면 구르기로 피하세요', mother: '종이 울리면 물결이 퍼져요. 구르기로 넘으세요', lord: '내려찍은 쪽으로 얼음 가시가 솟아요. 옆으로 피하세요', wolf: '떼로 번갈아 덤벼요. 벽을 등지고 싸우세요', master: '종을 내리치면 물결이 퍼지고 용암 줄기가 바뀌어요', golem: '몸을 돌리는 것이 느려요. 뒤로 돌아가서 베세요', imp: '표시한 자리로 뛰어 덮쳐요. 옆으로 피하세요' };
 const left = (n, a, b) => toast(S.K.need > n ? `${a}. ${S.K.need - n}개 남았어요` : b), cry = (t, v, d, k = 1) => { const [n, r] = t[v.k] || d; snd.play(n, k * near(v), r); };
 /* 일어난 일 → 소리와 글자 */
 const HEAR = {
@@ -365,7 +396,7 @@ const HEAR = {
     burn: v => number(v.x, v.y + .1, v.z, v.n, 0), catch: () => snd.play('fire', .4, 1.4, .12), storm: () => snd.play('spin', .7, 1.2), shout: () => snd.play('roar', .5, 1.5), dawn: () => snd.play('level', .4, 1.5), frost: () => snd.play('frost'), ting: () => snd.play('clang', .8, 1.5),
     giant: () => { snd.play('roar', .6, 1.2); toast('거인의 힘이 깨어났어요'); }, phoenix: () => { snd.play('level', .8, .8); snd.play('fire'); toast('불새가 되어 되살아났어요'); }, gas: v => snd.play('slam', .6 * near(v), 1.4), chip: () => snd.play('clang', .7, .6),
     hit(v) { if (v.hard) { snd.play('shell'); hint('shell', '게의 앞껍데기는 단단해요. 옆이나 뒤에서 베세요', .1); } else snd.play(v.crit ? 'crit' : 'hit', 1, v.k === 'skel' || v.k === 'arch' ? 1.1 : .85); if (V.light.at(v.x, v.z) > .1) number(v.x, v.y + .3, v.z, v.n, v.hard ? 6 : v.crit ? 2 : 1); if (v.crit) freeze = max(freeze, .045); },
-    die(v) { const bossy = FOES[v.k].boss || v.elite === 'stairs'; cry(FELL, v, ['die', 1]); if (bossy) { snd.play('die', 1, .55); slowmo = .8; snd.song(SONG[S.deep]); $('boss').hidden = true; } },
+    die(v) { const bossy = FOES[v.k].boss || v.elite === 'stairs'; cry(FELL, v, ['die', 1]); if (bossy) { snd.play('die', 1, .55); slowmo = .8; tune(); $('boss').hidden = true; } },
     hurt(v) { snd.play('hurt'); number(S.p.x, 2, S.p.z, v.n, 3); flash = 1; if (v.big && TOUCH && navigator.vibrate) try { navigator.vibrate(30); } catch { /* 떨림이 없는 기기 */ } },
     urn: () => snd.play('bones', .5, 1.5), chest: () => snd.play('chest'), altar() { snd.play('level', .7, .8); toast('푸른 불의 제단이 생명력과 마나를 채워 줬어요'); },
     toss: v => { if (v.rar === 3) snd.play('legend'); else if (v.rar >= 0 || v.key) snd.play('drop', .7); }, gold(v) { snd.play('gold', .8); number(S.p.x, 2.1, S.p.z, '+' + v.n, 4); },
@@ -374,15 +405,18 @@ const HEAR = {
     level(v) { snd.play('level'); say(`레벨 ${v.lv}`, '기술 점수를 하나 얻었어요', 1.8); refresh(); put(true); },
     key() { snd.play('legend', .7, 1.2); say('뿔 달린 열쇠', '잠긴 문을 열 수 있어요', 2.2); }, gate() { snd.play('gate'); if (DOOR[S.K.way]) toast(DOOR[S.K.way]); }, locked: () => toast(SHUT[S.K.way](S.K.need - S.seals)),
     wake(v) { if (!FOES[v.k].boss) { const [n, r] = WOKE[v.k] || ['growl', 1]; snd.play(n, .7, r, .5); if (v.k === 'wolf') snd.play('howl', .7, 1, 6); } if (v.elite === 'guard') toast('상자지기가 상자를 지키고 있어요'); else if (v.elite === 'key' || v.elite === 'champ') toast(`${iga(v.n)} 나타났어요${v.elite === 'key' ? '. 열쇠를 가지고 있어요' : ''}`); },
-    boss(v) { snd.play('roar', 1, { boss: 1, mother: .75, lord: .9 }[v.k] || 1.2); if (v.k === 'mother') snd.play('toll', .8); if (v.k === 'wolf') snd.play('howl', 1, .8); snd.song('boss'); $('boss').hidden = false; $('boss').firstElementChild.textContent = v.n; say(v.n, WARN[v.k] || WARN.boss, 2.6); },
+    boss(v) { snd.play('roar', 1, { boss: 1, mother: .75, lord: .9, master: .65 }[v.k] || 1.2); if (v.k === 'mother') snd.play('toll', .8); if (v.k === 'wolf') snd.play('howl', 1, .8); snd.song('boss'); $('boss').hidden = false; $('boss').firstElementChild.textContent = v.n; say(v.n, WARN[v.k] || WARN.boss, 2.6); },
     roar: () => snd.play('roar', .8, 1.1), wind: v => { if (v.act !== 'dash') snd.play('growl', .8, .55, .3); }, crash: () => snd.play('slam', .8, 1.15), quake: v => snd.play('slam', v.soft ? .5 : 1, v.soft ? 1.3 : .85), dash: () => snd.play('growl', 1, .6, .1),
     splash: v => snd.play('splash', near(v)), jet: v => snd.play('jet', near(v)), surf: () => snd.play('surf'), toll: v => snd.play('toll', near(v), 1, .3), hold: v => snd.play('clang', .3, v.p.k === 'bowl' ? .9 : .45, .5),
     iced() { snd.play('iced'); hint('iced', TOUCH ? '얼어붙었어요! 구르기 단추를 두드리면 빨리 풀려요' : '얼어붙었어요! 띄어쓰기를 두드리면 빨리 풀려요', .05); }, crack: () => snd.play('crack'), ice: v => snd.play('ice1', near(v), 1, .07),
     valve(v) { snd.play('valve'); left(v.n, '수문을 열었어요', '마지막 수문을 열었어요'); put(true); }, bowl(v) { snd.play('bowl'); left(v.n, '화로에 불이 붙었어요', '화로가 모두 타올랐어요'); put(true); },
     chant: v => v.k === 'hag' ? snd.play('gurgle', .5 * near(v), 1.5, .2) : snd.play('fire', .3 * near(v), .6, .2), bolt: v => snd.play('fire', .5 * near(v), 1.3), claw: v => cry(CLAW, v, ['swing', .9], .6), arrow: v => snd.play('arrow', near(v)), rise: () => snd.play('bones', .5, .8, .2), burst: () => snd.play('fire', .8, .8),
-    call: () => { if (S.deep === 2) snd.play('howl', .9, 1.1); say(['일어나라, 내 종들아', '물에서 무리가 기어 올라와요', '늑대 떼가 몰려와요'][S.deep], '', 1.4); }, seal(v) { snd.play('seal'); left(v.n, '봉인석을 부쉈어요', '마지막 봉인석을 부쉈어요'); },
-    way(v) { snd.play('legend', .6, .8); toast(v.boss ? '푸른 문이 열렸어요. 들어가면 이 층이 끝나요' : '계단을 막던 불이 꺼졌어요. 내려갈 수 있어요', 5000); put(true); },
-    exit() { done('win'); snd.play('bell', .8); endCard(); },
+    call: () => { if (S.deep === 2) snd.play('howl', .9, 1.1); say(['일어나라, 내 종들아', '물에서 무리가 기어 올라와요', '늑대 떼가 몰려와요', '쇳물에서 악마들이 튀어나와요'][S.deep], '', 1.4); }, seal(v) { snd.play('seal'); left(v.n, '봉인석을 부쉈어요', '마지막 봉인석을 부쉈어요'); },
+    chime(v) { snd.play('chime'); hero.tips.sbell = 1; left(v.n, '작은 종이 울려 용암 줄기 하나가 식었어요', '마지막 종이 울렸어요'); put(true); }, chain(v) { snd.play('snap'); left(v.n, '사슬을 끊었어요', '마지막 사슬을 끊었어요'); put(true); }, fall: () => V.later(.38, () => snd.play('fall')),
+    flow: () => snd.play('sizzle', .5, .7), sear() { snd.play('sizzle'); hint('sear', '뜨거운 용암이에요. 쇠다리나 검게 식은 쪽으로 건너세요', .05); }, leapt: v => snd.play('imp', near(v), 1.1), pounce: v => snd.play('slam', .45 * near(v), 1.5), boom: v => snd.play('boom', near(v)), erupt: v => snd.play('boom', .55 * near(v), 1.35, .08),
+    hand(v) { snd.play('hand', near(v)); hint('ringer', '종지기 사제가 종을 울리면 다른 괴물이 세져요. 먼저 쓰러뜨리세요', .4); }, knoll() { snd.play('toll', 1, .8); snd.play('slam'); }, helm() { snd.play('fall', .9, 1.3); say('머리에 쓴 종이 깨졌어요', '더 빠르고 사나워져요', 2); }, melted: () => snd.play('boom', .9, .8), husk: () => snd.play('bell', .5, 1.5),
+    way(v) { snd.play('legend', .6, .8); if (S.ab) toast(v.boss ? '푸른 문이 열렸어요. 들어가면 축복을 고르고 더 깊이 내려가요' : '계단을 막던 불이 꺼졌어요. 더 깊이 내려갈 수 있어요', 5000); else toast(v.boss ? '푸른 문이 열렸어요. 들어가면 이 층이 끝나요' : '계단을 막던 불이 꺼졌어요. 내려갈 수 있어요', 5000); put(true); },
+    exit() { if (S.ab) return deeper(); done('win'); snd.play('bell', .8); endCard(); },
 };
 function events() { for (const v of S.ev.splice(0)) { V.on(v); const f = HEAR[v.e]; if (f) f(v); } }
 
@@ -405,7 +439,7 @@ function draw(dt) {
     if (S.town) {
         c.font = '600 13.5px system-ui';
         for (const q of S.F.people) { V.xy(q.x, q.h || 2.25, q.z, at); const n = q.k === 'down' ? '던전으로' : q.n, w = c.measureText(n).width / 2 + 10; if (at.x > -90 && at.x < V.w + 90 && at.y > 60 && at.y < V.h - 90) plate(c, n, max(w, min(V.w - w, at.x)), at.y, S.who === q ? '#ffe2a6' : '#e6d2a4', S.who === q ? '#ffd98a' : '#7a6238', undefined, 24); }
-        if (S.door) { V.xy(S.door.x, 3.1, S.door.z, at); if (at.on) plate(c, run ? place(run.d) : '', at.x, at.y, '#bcd8ff', '#5a84c0', undefined, 24); }
+        if (S.door) { V.xy(S.door.x, 3.1, S.door.z, at); if (at.on) plate(c, run ? spot(run) : '', at.x, at.y, '#bcd8ff', '#5a84c0', undefined, 24); }
     }
     for (const f of S.foes) if (f.hp > 0 && !f.big && f.st !== 'sleep' && (f.hp < f.max || f.elite) && V.light.at(f.x, f.z) > .3) {
         V.xy(f.x, FOES[f.k].h * f.size + .35, f.z, at);
@@ -476,11 +510,11 @@ function orb(cv, k, C, ph) {
     c.fillStyle = h; c.fillRect(0, 0, 152, 152); c.restore();
 }
 function goal() {
-    const k = S.K, b = S.boss, t = S.town ? ['마을', run ? '푸른 문으로 들어가면 하던 층으로 돌아가요' : '계단으로 내려가 종소리를 찾으세요']
-        : [k.n, [k.way !== 'key' ? `${{ seal: '봉인석을 모두 부수세요', valve: '수문을 모두 여세요', bowl: '꺼진 화로를 모두 켜세요' }[k.way]} (${S.seals}/${k.need})` : `${eul((S.foes.find(f => f.elite === 'key') || {}).n || '열쇠지기')} 찾아 열쇠를 되찾으세요`, '열쇠로 잠긴 문을 여세요', b && `${eul(b.n)} 쓰러뜨리세요`, k.end === 'boss' ? '푸른 문으로 나가세요' : '계단으로 내려가세요'][S.goal]];
-    if (goalT === t.join()) return;
-    goalT = t.join();
-    $('goal').innerHTML = `<b>${t[0]}</b>${t[1]}`;
+    const k = S.K, b = S.boss, t = S.town ? ['마을', run ? '푸른 문으로 들어가면 하던 층으로 돌아가요' : S.F.dawn ? '끝없는 나락이 열렸어요. 계단 아래로도 언제든 갈 수 있어요' : '계단으로 내려가 종소리를 찾으세요']
+        : [k.n + S.twist.map(q => ', ' + TWIST[q][0]).join(''), [k.way !== 'key' ? `${{ seal: '봉인석을 모두 부수세요', valve: '수문을 모두 여세요', bowl: '꺼진 화로를 모두 켜세요', sbell: '작은 종을 모두 울리세요', chain: '큰 종을 매단 사슬을 모두 끊으세요', hunt: '괴물을 쓰러뜨리세요' }[k.way]} (${S.seals}/${k.need})` : `${eul((S.foes.find(f => f.elite === 'key') || {}).n || '열쇠지기')} 찾아 열쇠를 되찾으세요`, '열쇠로 잠긴 문을 여세요', b && `${eul(b.n)} 쓰러뜨리세요`, k.end === 'boss' ? '푸른 문으로 나가세요' : '계단으로 내려가세요'][S.goal]], B = S.ab ? Object.entries(S.ab.b) : [];
+    if (goalT === t.join() + B) return;
+    goalT = t.join() + B;
+    $('goal').innerHTML = `<b>${t[0]}</b>${t[1]}${B.length ? `<span class="got">${B.map(([q, n]) => `<i><img src="${art(`b_${q}.webp`)}" alt="${BLESS[q].n}">${n > 1 ? `<u>${n}</u>` : ''}</i>`).join('')}</span>` : ''}`;
 }
 function say(a, b, t) { $('say').innerHTML = `<b>${a}</b><span>${b}</span>`; $('say').classList.add('on'); sayT = t; }
 /* 처음 한 번만 보이는 도움말 */
@@ -513,7 +547,7 @@ function wear(it) { S.wear(it); V.dress(); snd.play('equip'); refresh(); put(); 
 /* ───────── 지도 ───────── */
 const mc = $('map').getContext('2d');
 function map() {
-    const p = S.p, F = S.F, B = $('mapb').classList.contains('big'), key = `${p.x * 2 | 0},${p.z * 2 | 0},${S.exAt},${S.open},${B},${S.goal},${S.seals},${V.t * 2 | 0}`, wet = (x, y) => F.pool && F.pool[y * F.W + x] && !(S.dry && F.g[y * F.W + x] !== 9), [dirt, den, edge] = [['#54493a', '#5c3424', '#cdb584'], ['#4a4b3a', '#37483a', '#bcc596'], ['#47505e', '#34405c', '#c3d4ea']][S.deep];
+    const p = S.p, F = S.F, B = $('mapb').classList.contains('big'), key = `${p.x * 2 | 0},${p.z * 2 | 0},${S.exAt},${S.open},${B},${S.goal},${S.seals},${V.t * 2 | 0}`, wet = (x, y) => F.pool && F.pool[y * F.W + x] && !(S.dry && F.g[y * F.W + x] !== 9), [dirt, den, edge] = [['#54493a', '#5c3424', '#cdb584'], ['#4a4b3a', '#37483a', '#bcc596'], ['#47505e', '#34405c', '#c3d4ea'], ['#4d423d', '#59352a', '#d9b093']][S.deep], hot = (x, y) => { const v = F.lava && F.lava[y * F.W + x]; return v ? F.span[y * F.W + x] ? '#9a8a7c' : S.heat[v] > .4 ? '#e8581c' : '#2c2321' : ''; };
     if (key === exAt) return;
     exAt = key;
     const W = B ? 640 : 300, c = mc, k = B ? 9.6 : 11.5, cx = B ? F.W / 2 : p.x / CELL, cy = B ? F.H / 2 : p.z / CELL, open = (x, y) => !closed(F.g[y * F.W + x]), sn = (x, z) => S.seen[(z / CELL | 0) * F.W + (x / CELL | 0)];
@@ -522,12 +556,12 @@ function map() {
     c.clearRect(0, 0, W, W);
     c.translate(W / 2, W / 2); c.rotate(PI / 4); c.scale(k, k); c.translate(-cx, -cy);
     const each = f => { for (let y = 0; y < F.H; y++) for (let x = 0; x < F.W; x++) if (S.seen[y * F.W + x]) f(x, y); };
-    each((x, y) => { c.fillStyle = wet(x, y) ? '#1f7f78' : F.g[y * F.W + x] === 9 ? den : dirt; c.fillRect(x, y, 1.04, 1.04); });
+    each((x, y) => { c.fillStyle = hot(x, y) || (wet(x, y) ? '#1f7f78' : F.g[y * F.W + x] === 9 ? den : dirt); c.fillRect(x, y, 1.04, 1.04); });
     c.strokeStyle = edge; c.lineWidth = .2; c.beginPath();
     const line = (a, b, d, e) => { c.moveTo(a, b); c.lineTo(d, e); };
     each((x, y) => { if (!open(x, y - 1)) line(x, y, x + 1, y); if (!open(x - 1, y)) line(x, y, x, y + 1); if (!open(x + 1, y)) line(x + 1, y, x + 1, y + 1); if (!open(x, y + 1)) line(x, y + 1, x + 1, y + 1); });
     c.stroke();
-    const dot = (x, z, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(x / CELL, z / CELL, r, 0, 7); c.fill(); }, MARK = { chest: '#ffcf4a', altar: '#5ab0ff', seal: '#b06aff', valve: '#4df0d0', bowl: '#ffa040' };
+    const dot = (x, z, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(x / CELL, z / CELL, r, 0, 7); c.fill(); }, MARK = { chest: '#ffcf4a', altar: '#5ab0ff', seal: '#b06aff', valve: '#4df0d0', bowl: '#ffa040', sbell: '#ffe08a', chain: '#ffe08a' };
     for (const q of F.props) if (MARK[q.k] && !q.used && !q.gone && sn(q.x, q.z)) dot(q.x, q.z, .75, MARK[q.k]);
     if (!S.open) for (const [x, y] of F.gate) if (S.seen[y * F.W + x]) { c.fillStyle = '#ff7a3a'; c.fillRect(x, y, 1, 1); }
     if (S.exitAt) dot(S.exitAt.x, S.exitAt.z, 1, '#8fc4ff');
@@ -656,36 +690,79 @@ function trunk() {
 
 /* 여정: 어느 층으로 갈지 */
 function journey() {
-    const open_ = d => d <= hero.far;
+    const open_ = d => d <= hero.far, at = run && !run.a ? run.d : 0, free = hero.far > LAST;
     open('journey', `${top_('여정')}<div class="lands">${REGIONS.map((r, i) => {
         const L = FLOORS.map((f, d) => [f, d + 1]).filter(([f]) => f.r === i);
-        return `<div class="land ${r.soon ? 'shut' : ''}"><img src="${art(`r_${r.k}.webp`)}" alt=""><div><h3>${i + 1}. ${r.n}</h3><p>${r.say}. 대장은 <b>${r.boss}</b></p>${r.soon ? '<p>아직 닫혀 있어요. 다음에 열려요</p>' : `<div class="floors">${L.map(([, d], n) => button(`d="${d}"`, `${n + 1}층${run && run.d === d ? '<small>하던 층</small>' : d < hero.far ? '<small>지나감</small>' : open_(d) ? '<small>새로</small>' : '<small>잠김</small>'}`, run && run.d === d || !run && d === min(hero.far, LAST) ? '' : 'dim', !open_(d))).join('')}</div>`}</div></div>`;
-    }).join('')}</div>`);
-    const go = o => { shut(); fade(() => enter(o), o.run ? o.run.d : o.depth); snd.play('gate', .8); };
+        return `<div class="land ${r.soon ? 'shut' : ''}"><img src="${art(`r_${r.k}.webp`)}" alt=""><div><h3>${i + 1}. ${r.n}</h3><p>${r.say}. 대장은 <b>${r.boss}</b></p>${r.soon ? '<p>아직 닫혀 있어요. 다음에 열려요</p>' : `<div class="floors">${L.map(([, d], n) => button(`d="${d}"`, `${n + 1}층${at === d ? '<small>하던 층</small>' : d < hero.far ? '<small>지나감</small>' : open_(d) ? '<small>새로</small>' : '<small>잠김</small>'}`, at === d || !at && d === min(hero.far, LAST) ? '' : 'dim', !open_(d))).join('')}</div>`}</div></div>`;
+    }).join('')}<div class="land ${free ? '' : 'shut'}"><img src="${art('r_abyss.webp')}" alt=""><div><h3>끝없는 나락</h3><p>${free ? '쓰러질 때까지 계속 내려가요. 이번 주에 누가 가장 깊이 가는지 겨뤄요' : '검은 종의 주인을 쓰러뜨리면 마을에 구멍이 열려요'}</p>${free ? `<div class="floors one">${button('p', run && run.a ? `${spot(run)}<small>하던 층</small>` : '나락으로', 'dim')}</div>` : ''}</div></div></div>`);
+    const go = o => { shut(); fade(() => enter(o), o.run ? soil(o.run) : land(o.depth)); snd.play('gate', .8); };
+    on('[data-p]', () => pit());
     on('[data-d]', d => {
         const n = +d.d, r = run;
         if (r && r.d === n) ask(place(n), '하던 층이 남아 있어요.', [['이어 하기', () => go({ run: r })], ['새로 들어가기', () => go({ depth: n }), 'dim']]);
-        else if (r) ask(`${place(n)}으로 갈까요?`, `하던 ${place(r.d)}은 사라져요.`, [['새로 들어가기', () => go({ depth: n })], ['그만두기', () => journey(), 'dim']]);
+        else if (r) ask(`${place(n)}으로 갈까요?`, `하던 ${eun(spot(r))} 사라져요.`, [['새로 들어가기', () => go({ depth: n })], ['그만두기', () => journey(), 'dim']]);
         else go({ depth: n });
+    });
+}
+
+/* 끝없는 나락: 이번 주 가족 순위와, 어디서부터 내려갈지 */
+let ranks = null;
+const safe = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+function pit() {
+    const h = hero, w = h.week && h.week[0] === monday() ? h.week[1] : 0, top = max(0, floor((h.deep - 1) / 5)) * 5 + 1, from = [...new Set([1, max(1, top - 5), top])], r = run && run.a ? run : null, R = ranks && ranks.week === monday() ? ranks : null;
+    const rows = R ? R.rows.length ? `<div class="rk">${R.rows.slice(0, 6).map((q, i) => `<div class="${q.me ? 'me' : ''}"><i>${i + 1}</i><span>${safe(q.name)}<small>레벨 ${q.level}</small></span><em>깊이 ${q.depth}</em></div>`).join('')}</div>` : '<p class="note">이번 주에는 아직 아무도 내려가지 않았어요</p>' : `<p class="note">${w ? `이번 주 내 기록은 깊이 ${w}예요` : '이번 주에는 아직 내려가지 않았어요'}</p>`;
+    open('pit', `${top_('끝없는 나락')}<div class="hole" style="background-image:url(${art('r_abyss.webp')})"><span>${h.deep ? `내 가장 깊은 곳 <b>깊이 ${h.deep}</b>` : '쓰러질 때까지 계속 내려가요. 다섯 층마다 대장이 기다려요'}</span></div>
+${R ? '<div class="cap"><span>이번 주 가족 순위</span><span>월요일마다 새로</span></div>' : ''}${rows}${R && R.last ? `<p class="note">지난주 1등은 ${safe(R.last.name)}, 깊이 ${R.last.depth}</p>` : ''}
+<div class="go gap">${r ? button('r', `${spot(r)}<small>이어 하기</small>`) : ''}${from.map(n => button(`f="${n}"`, `깊이 ${n}부터${n > 1 ? `<small>축복 ${(n - 1) / 5}개</small>` : ''}`, r || n < top ? 'dim' : '')).join('')}</div><p class="note gap">쓰러져도 레벨과 주운 장비는 그대로예요. 축복은 이번 한 번만 이어져요</p>`);
+    on('[data-r]', () => { shut(); fade(() => enter({ run: r }), soil(r)); snd.play('gate', .8); });
+    on('[data-f]', d => { const go = () => { shut(); plunge(+d.f); }; if (run) ask(`깊이 ${d.f}부터 내려갈까요?`, `하던 ${eun(spot(run))} 사라져요.`, [['새로 내려가기', go], ['그만두기', () => pit(), 'dim']]); else go(); });
+    if (!window.GUEST && performance.now() - rankAt > 4000) { rankAt = performance.now(); (dirty() ? push() : Promise.resolve()).then(() => call()).then(s => { online = true; ranks = s.pit || null; if (tab === 'pit') pit(); }).catch(lost); }
+}
+let rankAt = -9e9;
+/* 축복 고르기: 나락의 대장을 쓰러뜨릴 때마다 하나 */
+function blessing() {
+    const a = S.ab, s = S, L = S.offer ||= offer(random, a.b);
+    if (!L.length) { a.o = 0; return; }
+    open('bless', `<div class="hd"><h2>축복 하나를 고르세요</h2>${a.o > 1 ? `<span class="gold">남은 축복 <b>${a.o}</b></span>` : ''}</div><div class="pick">${L.map(k => `<button type="button" data-k="${k}"><img src="${art(`b_${k}.webp`)}" alt=""><p><b>${BLESS[k].n}</b><span>${BLESS[k].say}${a.b[k] ? `. 지금 ${a.b[k]}겹` : ''}</span></p></button>`).join('')}</div>`);
+    fixed = true;
+    on('[data-k]', d => {
+        if (S !== s || !s.offer) return;
+        a.b[d.k] = (a.b[d.k] || 0) + 1; a.o--; s.offer = null;
+        s.stat();
+        if (d.k === 'flask') s.p.pot = min(s.most, s.p.pot + 1);
+        snd.play('bless');
+        if (a.o > 0) { put(); blessing(); } else { shut(); put(true); }
     });
 }
 
 function pause() {
     if (mode !== 'play' || tab || over || moving || !S) return;
-    open('pause', `${top_('잠깐 멈춤')}<div class="opts"><label>효과음<input type="checkbox" data-o="snd" ${opt.snd ? 'checked' : ''}></label><label>음악<input type="checkbox" data-o="mus" ${opt.mus ? 'checked' : ''}></label><label>가벼운 그림 (느릴 때)<input type="checkbox" data-o="q" ${opt.q ? 'checked' : ''}></label></div>${TOUCH ? '' : '<p class="keys"><b>왼쪽 단추</b> 가기·베기, <b>오른쪽 단추</b> 불꽃 가르기, <b>W A S D</b> 움직이기, <b>J</b> 베기, <b>1 2 3</b> 기술, <b>띄어쓰기</b> 구르기, <b>Q</b> 물약, <b>I</b> 가방, <b>K</b> 기술, <b>M</b> 지도, <b>T</b> 마을로, <b>E</b> 말 걸기</p>'}${online ? '' : '<p class="note gap">지금은 이 기기에만 저장하고 있어요. 연결되면 계정에도 올려요.</p>'}<div class="go gap">${button('x', '이어 하기')}</div><div class="go gap">${S.town ? '' : button('t', '마을로', 'dim') + button('n', '이 층 새로', 'dim')}${button('q', '처음 화면으로', 'dim')}</div>`);
+    open('pause', `${top_('잠깐 멈춤')}<div class="opts"><label>효과음<input type="checkbox" data-o="snd" ${opt.snd ? 'checked' : ''}></label><label>음악<input type="checkbox" data-o="mus" ${opt.mus ? 'checked' : ''}></label><label>가벼운 그림 (느릴 때)<input type="checkbox" data-o="q" ${opt.q ? 'checked' : ''}></label></div>${TOUCH ? '' : '<p class="keys"><b>왼쪽 단추</b> 가기·베기, <b>오른쪽 단추</b> 불꽃 가르기, <b>W A S D</b> 움직이기, <b>J</b> 베기, <b>1 2 3</b> 기술, <b>띄어쓰기</b> 구르기, <b>Q</b> 물약, <b>I</b> 가방, <b>K</b> 기술, <b>M</b> 지도, <b>T</b> 마을로, <b>E</b> 말 걸기</p>'}${online ? '' : '<p class="note gap">지금은 이 기기에만 저장하고 있어요. 연결되면 계정에도 올려요.</p>'}<div class="go gap">${button('x', '이어 하기')}</div><div class="go gap">${S.town ? '' : button('t', '마을로', 'dim') + (S.ab ? '' : button('n', '이 층 새로', 'dim'))}${button('q', '처음 화면으로', 'dim')}</div>`);
     for (const b of card.querySelectorAll('[data-o]')) b.onchange = () => { const k = b.dataset.o; if (k === 'q') light(b.checked ? 1 : 0); else { opt[k] = b.checked; snd.set(); } keep(); muted(); };
     on('[data-t]', () => { shut(); goTown(); });
-    on('[data-n]', () => { const d = S.depth; ask('이 층을 새로 할까요?', '층의 모양과 괴물이 새로 바뀌어요. 레벨과 장비는 그대로예요.', [['새로 하기', () => { shut(); fade(() => enter({ depth: d }), d); }], ['그만두기', shut, 'dim']]); });
+    on('[data-n]', () => { const d = S.depth; ask('이 층을 새로 할까요?', '층의 모양과 괴물이 새로 바뀌어요. 레벨과 장비는 그대로예요.', [['새로 하기', () => { shut(); fade(() => enter({ depth: d }), land(d)); }], ['그만두기', shut, 'dim']]); });
     on('[data-q]', () => { shut(); home(); });
 }
 function endCard() {
+    if (S.ab) return fallen();
     const win = S.over === 'win', t = S.t, d = S.depth, more = win && d < LAST, best = [...S.found].sort((a, b) => b.rar - a.rar).slice(0, 8);
-    const beat = win && S.K.end === 'boss', next = win && !more ? '성 아래에서 뜨거운 쇳소리가 올라와요. 검은 종 주조소는 다음에 열려요' : beat ? `${iga(REGIONS[S.deep + 1].n)} 열렸어요. 마을의 여정에서 언제든 다시 갈 수 있어요` : win ? '종소리가 더 깊은 곳에서 들려와요' : '레벨과 장비는 그대로예요. 층은 새로 바뀌어요';
-    open('end', `<div class="end"><h2>${win ? beat ? `${eul(REGIONS[S.deep].boss)} 쓰러뜨렸어요` : `${place(d)}을 지나왔어요` : '쓰러졌어요'}</h2><p>${next}</p><div class="tally"><div><b>${floor(t / 60)}:${String(floor(t % 60)).padStart(2, '0')}</b>걸린 시간</div><div><b>${S.kills}</b>쓰러뜨린 괴물</div><div><b>${num(S.s.power)}</b>전투력</div></div>${best.length ? `<div class="finds">${best.map(it => `<div class="slot r${it.rar}"><img src="${icon(it.i)}" alt="${it.n}"></div>`).join('')}</div>` : ''}<div class="go">${more ? button('n', `${place(d + 1)}으로`) : win ? '' : button('n', '이 층 다시')}${button('m', win ? '마을로' : '마을에서 일어나기', win && !more ? '' : 'dim')}</div><div class="go gap">${button('b', '가방 보기', 'dim')}${leftOf(hero) > 0 ? button('k', `기술 찍기 (${leftOf(hero)})`, 'dim') : ''}</div></div>`);
+    const beat = win && S.K.end === 'boss', next = win && !more ? '검은 종이 깨지고 마을에 새벽이 밝았어요. 종이 있던 자리에 끝없는 나락으로 가는 구멍이 열렸어요' : beat ? `${iga(REGIONS[S.deep + 1].n)} 열렸어요. 마을의 여정에서 언제든 다시 갈 수 있어요` : win ? '종소리가 더 깊은 곳에서 들려와요' : '레벨과 장비는 그대로예요. 층은 새로 바뀌어요';
+    open('end', `<div class="end">${win && !more ? `<img class="dawn" src="${art('dawn.webp')}" alt="부서진 종 사이로 해가 떠오르는 성당">` : ''}<h2>${win ? beat ? `${eul(REGIONS[S.deep].boss)} 쓰러뜨렸어요` : `${place(d)}을 지나왔어요` : '쓰러졌어요'}</h2><p>${next}</p><div class="tally"><div><b>${floor(t / 60)}:${String(floor(t % 60)).padStart(2, '0')}</b>걸린 시간</div><div><b>${S.kills}</b>쓰러뜨린 괴물</div><div><b>${num(S.s.power)}</b>전투력</div></div>${best.length ? `<div class="finds">${best.map(it => `<div class="slot r${it.rar}"><img src="${icon(it.i)}" alt="${it.n}"></div>`).join('')}</div>` : ''}<div class="go">${more ? button('n', `${place(d + 1)}으로`) : win ? '' : button('n', '이 층 다시')}${button('m', win ? '마을로' : '마을에서 일어나기', win && !more ? '' : 'dim')}</div><div class="go gap">${button('b', '가방 보기', 'dim')}${leftOf(hero) > 0 ? button('k', `기술 찍기 (${leftOf(hero)})`, 'dim') : ''}</div></div>`);
     fixed = true;
-    const leave = (f, to) => { over = false; P.hidden = true; tab = ''; stop = false; sel = null; fade(f, to); }, to = win ? d + 1 : d;
-    on('[data-n]', () => leave(() => enter({ depth: to }), to));
-    on('[data-m]', () => leave(() => town()));
+    const to = win ? d + 1 : d;
+    on('[data-n]', () => quit(() => enter({ depth: to }), land(to)));
+    on('[data-m]', () => quit(() => town()));
+    on('[data-b]', () => bag());
+    on('[data-k]', () => skills());
+}
+const quit = (f, r) => { over = false; P.hidden = true; tab = ''; stop = false; sel = null; fade(f, r); };
+/* 나락에서 쓰러짐 */
+function fallen() {
+    const a = S.ab, t = a.t + S.t, best = [...S.found].sort((x, y) => y.rar - x.rar).slice(0, 8);
+    open('end', `<div class="end"><h2>나락 깊이 ${a.n}에서 쓰러졌어요</h2><p>${a.n >= hero.deep && a.n > 1 ? '지금까지 가장 깊이 내려왔어요. ' : ''}레벨과 주운 장비는 그대로예요</p><div class="tally"><div><b>${floor(t / 60)}:${String(floor(t % 60)).padStart(2, '0')}</b>걸린 시간</div><div><b>${a.k + S.kills}</b>쓰러뜨린 괴물</div><div><b>${hero.deep}</b>내 가장 깊은 곳</div></div>${best.length ? `<div class="finds">${best.map(it => `<div class="slot r${it.rar}"><img src="${icon(it.i)}" alt="${it.n}"></div>`).join('')}</div>` : ''}<div class="go">${button('p', '다시 내려가기')}${button('m', '마을에서 일어나기', 'dim')}</div><div class="go gap">${button('b', '가방 보기', 'dim')}${leftOf(hero) > 0 ? button('k', `기술 찍기 (${leftOf(hero)})`, 'dim') : ''}</div></div>`);
+    fixed = true;
+    on('[data-p]', () => quit(() => { town(); pit(); }));
+    on('[data-m]', () => quit(() => town()));
     on('[data-b]', () => bag());
     on('[data-k]', () => skills());
 }
@@ -744,6 +821,6 @@ load();
 
 // 시험(tests/)에서 씀
 window.blackbell = {
-    snd, step, begin, home, town, enter, goTown, bag, skills, smith, trader, trunk, journey, pause, put, push, connect, statsOf,
+    snd, step, begin, home, town, enter, goTown, bag, skills, smith, trader, trunk, journey, pit, plunge, pause, put, push, connect, statsOf,
     get S() { return S; }, get V() { return V; }, get hero() { return hero; }, get run() { return run; }, get mode() { return mode; }, get tab() { return tab; }, get doc() { return doc; }, get ready() { return ready; }, get stop() { return stop; }, get ms() { return ms; }, get online() { return online; }, SK,
 };
