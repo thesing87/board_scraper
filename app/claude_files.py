@@ -18,7 +18,7 @@ import localai
 from localai import LocalAIError
 
 SEND_SECONDS = 600
-MAX_BOXES = 40                             # 하루 안에 열어 둘 수 있는 상자
+MAX_BOXES = 80                             # 하루 안에 열어 둘 수 있는 상자
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 MAX_PHOTOS_BYTES = 12 * 1024 * 1024        # 사진을 모두 더한 크기: PC로 보낼 때 base64와 JSON으로 다섯 배쯤 메모리를 쓰는데 웹서버 한도가 384MB (docker-compose.yml)
 MAX_FILE_BYTES = localai.MAX_DOC_BYTES
