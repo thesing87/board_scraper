@@ -19,7 +19,7 @@ const play = {
         Object.assign(this, { seed: d.seed, who: d.who, depth: d.depth, prize: d.prize, wares: d.loot, gem: d.gem, kills: d.kills, time: d.secs, rooms: d.rooms, bosses: d.bosses, deep: deep(d.depth), power, stick: null, moved: 0, arms: [], pets: [], tolls: 0, beat: 0, ended: false, before: null, relics: (d.relics || []).filter(k => RELIC[k]), offer: d.offer || null, trail: d.trail || null, more: d.more || 0, stock: d.stock || null });
         pack.load(d.items, home, power);
         const base = W.hp + power.hp + this.more;
-        this.hero = { x: 0, y: 0, hp: d.hp, max: base, base, inv: 0, roll: 0, rcd: 0, kx: 0, ky: 0, walk: 0, swing: 0, T: .3, face: 0, side: 1, guard: 1, gcd: 0, fury: d.fury || 0, ult: null, sore: 0, lean: 0, turn: 0, land: 0 };
+        this.hero = { x: 0, y: 0, hp: d.hp, max: base, base, inv: 0, roll: 0, rcd: 0, kx: 0, ky: 0, walk: 0, swing: 0, T: .3, face: 0, side: 1, guard: 1, gcd: 0, fury: d.fury || 0, ult: null, sore: 0, land: 0 };
         this.equip();
         hud.skill(this.who, this.hero.fury);
         this.enter(d.n, d.ph);
@@ -76,6 +76,7 @@ const play = {
         h.roll = 0;
         h.ult = null;
         this.call();
+        if (this.wear) this.wear();      // 나올 괴물의 그림 (bagknight-scene.js)
         hud.way();
         if (!plan.calm) toast(plan.elite ? `${REGION[plan.region].rival}이 나타나요!` : placeOf(n), 1500);
         tune(plan.boss ? 'boss' : plan.calm ? 'home' : REGION[this.plan.region].mood);

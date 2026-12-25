@@ -1,20 +1,16 @@
 // 배낭 기사: 싸움 장면 그리기. 규칙(bagknight-play.js)의 지금 모습을 그대로 그림
 'use strict';
-const FALL = { slime: 0, bat: 1, goblin: 1, beetle: .4, shroom: .5, imp: 1, bones: .3 };      // 쓰러지는 괴물이 날아가며 도는 정도
 const POW = ['#ffb52e', '#fff8d8'];
 Object.assign(play, {
     /* ───────── 보이는 움직임 ───────── 싸움의 셈에는 들지 않고 그리는 데만 쓰는 값 (play.step이 한 장면마다 부름) */
     sway(dt) {
-        const h = this.hero, [mx, my] = this.dir(), go = h.hp > 0 && h.roll <= 0 ? Math.min(1, Math.hypot(mx, my)) : 0, dim = k => { h[k] = Math.max(0, h[k] - dt); };
-        h.lean += (go * .13 - h.lean) * .16;
-        dim('turn');
+        const h = this.hero, dim = k => { h[k] = Math.max(0, h[k] - dt); };
         dim('land');
-        if (h.was && h.was !== h.side) h.turn = .12;
-        h.was = h.side;
+        h.look = facing(h.look, h.roll > 0 ? Math.atan2(h.ry, h.rx) : h.face);
         if (h.rolled && h.roll <= 0) h.land = .16;
         h.rolled = h.roll > 0;
         if (h.hp <= 0) h.gone = (h.gone || 0) + dt;
-        if (h.roll > 0 && (this.tock = !this.tock)) this.ghosts.push({ x: h.x, y: h.y, f: clamp((.32 - h.roll) / .32, 0, 1), side: h.side, t: .2 });
+        if (h.roll > 0 && (this.tock = !this.tock)) this.ghosts.push({ x: h.x, y: h.y, f: clamp((.32 - h.roll) / .32, 0, 1), face: h.look, t: .2 });
         for (const o of this.pows) o.t -= dt;
         for (const o of this.ghosts) o.t -= dt;
         for (const o of this.fell) {
@@ -26,8 +22,23 @@ Object.assign(play, {
         this.pows = this.pows.filter(o => o.t > 0);
         this.ghosts = this.ghosts.filter(o => o.t > 0);
         this.fell = this.fell.filter(o => o.t < (o.boss ? 2 : 1.05));
-        for (const e of this.foes) { e.kt = Math.max(0, (e.kt || 0) - dt); if (e.st !== 'in') e.born = Math.min(1, (e.born || 0) + dt / .32); }
+        for (const e of this.foes) {
+            e.look = facing(e.look, ['set', 'aim', 'run', 'dash', 'raise', 'smash'].includes(e.st) && e.an !== undefined ? e.an : Math.atan2(h.y - e.y, h.x - e.x));
+            if (e.z > 0) e.sky = true; else if (e.sky) { e.sky = false; e.thud = .2; }
+            e.thud = Math.max(0, (e.thud || 0) - dt);
+            e.kt = Math.max(0, (e.kt || 0) - dt); 
+            if (e.st !== 'in') e.born = Math.min(1, (e.born || 0) + dt / .32);
+        }
     },
+    /* 이 방(대장 방이 아니면 이 지역의 다른 방도)에 나오는 괴물의 그림을 풀어 두고, 대장과 다음 지역 것은 받아만 둠. 이 방에 쓸 것이 다 와야 싸움을 시작함(ready) */
+    wear() {
+        const kin = { king: 'slime', dragon: 'bat' }, of = l => [...new Set(l.flatMap(s => [...s]).map(q => LETTER[q.toLowerCase()]).filter(Boolean).flatMap(k => kin[k] ? [k, kin[k]] : [k]))], { region, boss, waves } = this.plan;
+        const mobs = r => REGION[r] ? of([...REGION[r].waves.flat(2), REGION[r].elite]) : [];
+        this.crew = [this.who, ...of(waves || [])];
+        cast.only([...new Set([...this.crew, ...(boss ? [] : mobs(region))])]);
+        cast.warm(boss ? mobs(region + 1) : of([REGION[region].boss]));
+    },
+    ready() { return this.crew.every(cast.ok); },
     draw(c) {
         const h = this.hero, a = this.a, t = clock, M = MOOD[this.plan.mood], shake = fx.shake;
         const X = this.W <= VW ? (this.W - VW) / 2 : clamp(h.x - VW / 2, 0, this.W - VW), Y = this.H <= VH ? 0 : clamp(h.y - VH * .52, 0, this.H - VH);
@@ -47,7 +58,7 @@ Object.assign(play, {
         }
         for (const m of this.mark) this.warn(c, m, t);
         for (const w of this.arms) if (w.fog && h.hp > 0) this.mist(c, w, t);
-        for (const o of this.ghosts) tumble(c, this.who, o.x, o.y, o.f, o.side, o.t * 1.5);
+        for (const o of this.ghosts) tumble(c, this.who, o.x, o.y, o.f, o.face, o.t * 1.5);
         for (const e of this.foes) this.aim(c, e);
         if (M.halo) {      // 어두운 곳에서는 저마다 둘레가 밝음
             for (const e of this.foes) if (e.st !== 'in') halo(c, e.x, e.y - e.z - e.F.ch * e.zoom, e.boss ? 110 : 40 * e.zoom, M.halo, .3);
@@ -401,44 +412,35 @@ Object.assign(play, {
         const up = e.z + (e.F.up ? e.F.up + Math.sin(e.ph * 5) * 3 : 0), big = (e.boss ? 54 : 1.35 * e.r) * (1 - e.z / 260);
         disc(c, e.x, e.y + 1, Math.max(5, big), 'rgba(8, 10, 28, .36)', Math.max(2, big * .32));
         const jig = ['set', 'aim', 'raise'].includes(e.st) && !(e.held > 0) ? (Math.floor(e.ph * 30) % 2 ? 1 : -1) : 0;
-        const pose = {
-            dragon: { up: 'f', air: 'f', fall: 'f', aim: 'm', breath: 'm', rain: 'm', dizzy: 'd' },
-            golem: { raise: 'm', rain: 'm', smash: 's', aim: 's', dash: 's', dizzy: 'd' },
-            king: { set: 'm', fly: 'j', dizzy: 'm' },
-        }[e.k]?.[e.st] || '';
-        const act = ['fly', 'run', 'dash'].includes(e.st) || e.k === 'bones' && e.st === 'rest' && e.t > .4 || e.k === 'imp' && e.st === 'rest' || e.k === 'shroom' && e.st === 'go' && e.t > 1.85;
         const b = this.bend(e);
         c.save();
         c.translate(e.x, e.y);
         c.rotate(b.rot);
         c.scale(b.sx, b.sy);
-        mob(c, e.k, 0, 2 - up, e.ph, { jig, right: e.right, pose, m: e.st === 'set', act, still: e.st === 'rest', z: e.zoom, white: e.hit > .06 || e.st === 'set' && e.t < .1 ? (e.boss ? .4 : 1) : 0 });
+        mob(c, e, jig, 2 - up, { z: e.zoom, white: e.hit > .06 || e.st === 'set' && e.t < .1 ? (e.boss ? .4 : 1) : 0 });
         c.restore();
         if (e.k === 'dragon' && e.st === 'breath') { const [x, y] = this.mouth(e); glow(c, x, y, 34, '#ff8a1f', .8); }
         if (e.slow > 0) for (let i = 0; i < 4; i++) { const q = e.ph * 2 + i * 1.57; disc(c, e.x + Math.cos(q) * e.r * 1.2, e.y - 12 + Math.sin(q) * 6 - i * 3, 2, i % 2 ? '#bdf3ff' : '#fff'); }
         if (e.held > 0 && e.iced) { c.globalAlpha = .82 * Math.min(1, e.held / .15); put(c, 'cluster', e.x, e.y + 5, { z: .62 * e.r / 11, sy: 1.15 }); c.globalAlpha = 1; }
-        else if (e.st === 'dizzy' || e.held > 0) for (let i = 0, n = e.boss ? 4 : 3; i < n; i++) { const q = t * 5 + i * TAU / n; star(c, e.x + (e.k === 'dragon' ? (e.right ? 34 : -34) : 0) + Math.cos(q) * (e.boss ? 22 : 12), e.y - (e.boss ? e.F.top * .84 : tall(e.k) * e.zoom + 4) + Math.sin(q) * (e.boss ? 6 : 3.5), e.boss ? 5.5 : 3.8, '#ffd23e', q); }
+        else if (e.st === 'dizzy' || e.held > 0) for (let i = 0, n = e.boss ? 4 : 3; i < n; i++) { const q = t * 5 + i * TAU / n; star(c, e.x + (e.k === 'dragon' ? (e.right ? 34 : -34) : 0) + Math.cos(q) * (e.boss ? 22 : 12), e.y - (e.k === 'dragon' ? 66 : e.boss ? e.F.top * .92 : highOf(e.k) * e.zoom + 4) + Math.sin(q) * (e.boss ? 6 : 3.5), e.boss ? 5.5 : 3.8, '#ffd23e', q); }
         if (!e.boss && e.big < 2 && e.hp < e.max) {
-            const y = e.y - tall(e.k) * e.zoom - up - 6, q = Math.max(0, e.hp) / e.max, w = 13 * e.zoom;
+            const y = e.y - highOf(e.k) * e.zoom - up - 6, q = Math.max(0, e.hp) / e.max, w = 13 * e.zoom;
             box(c, e.x - w - 2, y, w * 2 + 4, 7, INK, 3.5);
             box(c, e.x - w, y + 2, w * 2 * q, 3, '#ff5a4a', 1.5);
         }
     },
-    /* 괴물의 몸짓: 나타날 때 통통, 걸을 때 뒤뚱, 힘을 모을 때 웅크림, 달려들 때 쭉, 맞으면 휘청. 발을 축으로 { sx, sy, rot } */
+    /* 괴물의 몸짓: 나타날 때 통통, 힘을 모을 때 웅크림, 맞으면 휘청. 발을 축으로 { sx, sy, rot } */
     bend(e) {
         const b = e.born ?? 1, k = (e.kt || 0) / .3, wob = k * Math.sin((1 - k) * 11 + 1.2), s = e.right ? 1 : -1, soft = e.boss ? .22 : 1;
         const pop = b < 1 ? 1 + Math.sin(b * Math.PI * 1.6) * .28 * (1 - b) : 1, grow = Math.min(1, b / .3 + .01);
         let sx = pop * grow * (1 + .16 * k * soft), sy = (2 - pop) * grow * (1 - .13 * k * soft), rot = (e.kd || 0) * .34 * wob * soft;
         if (e.boss) return { sx, sy, rot };
-        if (e.st === 'set') { const q = Math.sin(clamp(1 - e.t / .5, 0, 1) * Math.PI / 2); sx *= 1 + .13 * q; sy *= 1 - .17 * q; rot -= s * .1 * q; }
-        else if (e.st === 'run') { sx *= 1.12; sy *= .94; rot += s * .16; }
-        else if (e.st === 'fly' && e.k === 'slime') { const q = Math.cos((1 - e.t / .5) * Math.PI) ** 2; sy *= 1 + .26 * q; sx *= 1 - .16 * q; }
-        else if (e.st === 'go' && e.F.v && e.k !== 'bat' && !(e.held > 0)) { const w = Math.sin(e.ph * 9); rot += w * .07; sy *= 1 + Math.abs(w) * .05; }
+        if (e.st === 'set') { const q = Math.sin(clamp(1 - e.t / .5, 0, 1) * Math.PI / 2); sx *= 1 + .05 * q; sy *= 1 - .06 * q; }
+        else if (e.st === 'run') rot += s * .05;
         return { sx, sy, rot };
     },
     /* 쓰러지는 괴물: 맞은 쪽으로 날아가 떨어지고, 납작해졌다가 사라짐. 대장은 그 자리에서 부르르 떨다가 주저앉음 */
     corpse(c, o) {
-        const n = o.k + 'd';
         c.save();
         if (o.boss) {
             const q = clamp((o.t - 1.1) / .3, 0, 1), end = clamp((o.t - 1.5) / .5, 0, 1), jig = o.t < 1.1 ? (Math.floor(o.t * 40) % 2 ? 2 : -2) : 0;
@@ -446,7 +448,7 @@ Object.assign(play, {
             c.globalAlpha = 1 - end;
             c.translate(o.x + jig, o.y - o.up * Math.max(0, 1 - o.t * 5));
             c.scale(1 + .06 * q, 1 - .16 * q);
-            put(c, n, 0, 2, { flip: o.right, white: o.t < 1.1 && Math.floor(o.t * 9) % 3 === 0 ? .5 : 0 });
+            dying(c, o.k, 0, 2, clamp((o.t - .75) / .6, 0, 1), o.right, { white: o.t < 1.1 && Math.floor(o.t * 9) % 3 === 0 ? .5 : 0 });
             c.restore();
             return;
         }
@@ -454,32 +456,25 @@ Object.assign(play, {
         disc(c, x, o.y + 1, 13 * o.z * (1 - end), 'rgba(8, 10, 28, .3)', 4 * o.z * (1 - end));
         c.globalAlpha = 1 - end;
         c.translate(x, o.y - up);
-        if (q < 1) {      // 날아가는 동안: 쭉 늘어나며 돎
-            const w = o.t < .07 ? 1 : 0, m = Math.sin(q * Math.PI);
-            c.rotate(o.d * FALL[o.k] * lerp(0, .8, q));
-            c.scale(1 - .14 * m, 1 + .16 * m);
-            if (o.t < .1 || o.k === 'slime') mob(c, o.k, 0, 2, 0, { right: o.right, white: w, z: o.z, still: true }); else put(c, n, 0, 2, { flip: o.d < 0, z: o.z });
-        } else { c.scale(1 + .12 * j, 1 - .2 * j); put(c, n, 0, 3, { flip: o.d < 0, z: o.z }); }
+        c.scale(1 + .1 * j, 1 - .16 * j);
+        dying(c, o.k, 0, 2, q * .85 + land * .14, o.d < 0, { z: o.z, white: o.t < .07 ? 1 : 0 });
         c.restore();
     },
     me(c, h, t) {
-        const w = this.who, s = h.side, away = this.shots.some(q => q.k === 'rang'), arm = k => away && THING[k].do === 'rang' ? null : k, o = { lean: h.lean, turn: h.turn / .12, land: h.land / .16 }, shade = (r = 13) => disc(c, h.x, h.y + 1, r, 'rgba(8, 10, 28, .36)', r * .34);
+        const w = this.who, s = h.side, an = h.look ?? Math.PI / 4, away = this.shots.some(q => q.k === 'rang'), arm = k => away && THING[k].do === 'rang' ? null : k, step = h.walk * h.v / 8.8, o = { land: h.land / .16, go: step, aim: h.face }, shade = (r = 13) => disc(c, h.x, h.y + 1, r, 'rgba(8, 10, 28, .36)', r * .34);
         if (h.hp <= 0) {      // 뒤로 날아가 쓰러짐
-            const q = clamp((h.gone || 0) / .3, 0, 1), j = Math.sin(clamp(((h.gone || 0) - .3) / .22, 0, 1) * Math.PI);
-            disc(c, h.x, h.y, 22, 'rgba(8, 10, 28, .36)', 6);
-            c.save();
-            c.translate(h.x - s * 16 * ease(q), h.y - Math.sin(q * Math.PI) * 22);
-            if (q < .8) { c.rotate(-s * .9 * q); hero(c, w, 0, 0, 'hurt', 0, s); } else { c.scale(s * (1 + .1 * j), 1 - .2 * j); put(c, w + '-down', 0, 0); }
-            c.restore();
+            const q = clamp((h.gone || 0) / .3, 0, 1);
+            disc(c, h.x - s * 16 * ease(q), h.y, 22, 'rgba(8, 10, 28, .36)', 6);
+            hero(c, w, h.x - s * 16 * ease(q), h.y - Math.sin(q * Math.PI) * 12, 'down', (h.gone || 0) / .6, s > 0 ? 0 : Math.PI);
             return;
         }
-        if (h.ult) { this.trick(c, h, s, o); return; }
-        if (h.roll > 0) { const f = clamp((.32 - h.roll) / .32, 0, 1); shade(13 - 3 * Math.sin(f * Math.PI)); tumble(c, w, h.x, h.y, f, s); return; }
+        if (h.ult) { this.trick(c, h, s, an); return; }
+        if (h.roll > 0) { const f = clamp((.32 - h.roll) / .32, 0, 1); shade(13 - 3 * Math.sin(f * Math.PI)); tumble(c, w, h.x, h.y, f, an); return; }
         shade();
         if (h.sore > 0 && h.sore < 1 && Math.floor(h.sore * 14) % 2) return;      // 맞은 뒤 깜빡임
-        if (h.sore > RULE.inv - .2) hero(c, w, h.x, h.y, 'hurt', clamp((RULE.inv - h.sore) / .2, 0, 1), s, h.hold, { white: h.sore > RULE.inv - .09 });
-        else if (h.swing > 0) hero(c, w, h.x, h.y, h.act, 1 - h.swing / h.T, s, arm(h.with), o);
-        else hero(c, w, h.x, h.y, h.walk ? 'walk' : 'idle', h.walk ? h.walk * h.v / 8.8 : t, s, arm(h.hold), o);
+        if (h.sore > RULE.inv - .2) hero(c, w, h.x, h.y, 'hurt', clamp((RULE.inv - h.sore) / .2, 0, 1), an, h.hold, { white: h.sore > RULE.inv - .09 });
+        else if (h.swing > 0) hero(c, w, h.x, h.y, h.act, 1 - h.swing / h.T, an, arm(h.with), o);
+        else hero(c, w, h.x, h.y, h.walk ? 'walk' : 'idle', h.walk ? step : t, an, arm(h.hold), o);
         if (!h.guard) return;
         c.globalAlpha = .1 + Math.sin(t * 4) * .04;
         disc(c, h.x, h.y - 21, 27, '#59b8ff', 28);
@@ -488,7 +483,7 @@ Object.assign(play, {
         c.globalAlpha = 1;
     },
     /* 필살기를 쓰는 모습 */
-    trick(c, h, s, o) {
+    trick(c, h, s, an) {
         const U = ULT[this.who], u = h.ult, w = this.who, cy = h.y - 12;
         if (w === 'boy') {
             const a = u.t * 17, k = Math.min(1, u.t / .15, (U.t - u.t) / .2), R = U.r * (.5 + .5 * k);
@@ -498,20 +493,19 @@ Object.assign(play, {
             c.globalAlpha = 1;
             const back = i => this.moon(c, h.x, cy + 6 - i * 13, R * (1 - i * .2), a + i * 2.1 - 3.6, a + i * 2.1, ['#fff', '#dff2ff', '#8fc4ff'], .56, 17);
             back(0);
-            const x = Math.cos(a);
-            hero(c, w, h.x, h.y - 5 * k, 'spin', .5, s * (Math.sign(x) || 1), h.hold, { turn: 0 });
+            hero(c, w, h.x, h.y - 5 * k, 'whirl', 0, a, h.hold);
             back(1);
             back(2);
             if (Math.random() < .8) { const q = rnd(TAU); fx.spark(h.x + Math.cos(q) * R, h.y + Math.sin(q) * R * .7, pickOne(['#fff', '#bfe6ff'])); }
         } else if (w === 'helm') {
             const up = u.t < .5 ? Math.sin(clamp(u.t / .36, 0, 1) * 1.9) * (u.t < .36 ? 1 : (.5 - u.t) / .14) : 0;
             disc(c, h.x, h.y + 1, 13 - 5 * up, 'rgba(8, 10, 28, .36)', 4.4 - 1.6 * up);
-            if (u.t < .36) hero(c, w, h.x, h.y, 'jump', u.t / .36, s, h.hold);
-            else if (u.t < .5) hero(c, w, h.x, h.y - 51 * (.5 - u.t) / .14, 'slam', 1, s, h.hold);
-            else hero(c, w, h.x, h.y, 'slam', (u.t - .5) / .3, s, h.hold);
+            if (u.t < .36) hero(c, w, h.x, h.y, 'jump', u.t / .36, an, h.hold);
+            else if (u.t < .5) hero(c, w, h.x, h.y - 51 * (.5 - u.t) / .14, 'slam', 0, an, h.hold);
+            else hero(c, w, h.x, h.y, 'slam', (u.t - .5) / .3, an, h.hold);
         } else {
             disc(c, h.x, h.y + 1, 13, 'rgba(8, 10, 28, .36)', 4.4);
-            hero(c, w, h.x, h.y, 'cast', u.t / U.t, s, h.hold, o);
+            hero(c, w, h.x, h.y, 'cast', u.t / U.t, an, h.hold);
             if (u.t < .3) glow(c, h.x + s * 8, h.y - 62, 20 + u.t * 60, '#ffd23e', .7);
             else for (let i = 0; i < 5; i++) { const y = h.y - 60 - (u.t - .3) * 900 - i * 16, x = h.x + s * 8 + (i - 2) * 9; line(c, x, y - 22, x, y, INK, 5); line(c, x, y - 21, x, y - 2, '#ffd23e', 2.6); }
         }

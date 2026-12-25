@@ -1,9 +1,10 @@
-// 배낭 기사: 그리기 도구. 그림 불러오기, 주인공과 손에 든 무기, 괴물, 방, 빛과 불꽃. 그림 자리표(ART)는 bagknight-art.js
+// 배낭 기사: 그리기 도구. 그림 불러오기, 손에 든 무기, 방, 빛과 불꽃. 그림 자리표(ART)는 bagknight-art.js, 주인공과 괴물은 bagknight-cast.js
 // - 길이는 모두 '그림판 한 칸'(휴대폰 화면 점 하나쯤). 실제 점 수(RS)만큼 키워 그림
 'use strict';
 const $ = id => document.getElementById(id);
 const INK = '#131936', TAU = Math.PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t;
+const ease = q => 1 - (1 - q) ** 3, glide = q => q < .5 ? 4 * q ** 3 : 1 - (2 - 2 * q) ** 3 / 2;
 
 /* ───────── 도형 ───────── */
 function sheetOf(w, h) {
@@ -149,100 +150,6 @@ function icon(c, k, x, y, h) {
     const w = h * m.naturalWidth / m.naturalHeight;
     c.imageSmoothingQuality = 'high';
     c.drawImage(m, x - w / 2, y - h / 2, w, h);
-}
-
-/* ───────── 주인공 ───────── 손은 빈주먹으로 그려 두고, 무기를 얹은 다음 주먹만 다시 덧그려 쥔 것처럼 보임.
-   ART.hand: 발에서 손까지 [x, y, 칼의 각도]. 자세 그림 몇 장 사이를 기울기·늘임·무기의 각도로 이어서 부드럽게 보이게 함 */
-const RUN = ['go1', 'go2', 'go3', 'go4', 'run3'];
-const ease = q => 1 - (1 - q) ** 3, glide = q => q < .5 ? 4 * q ** 3 : 1 - (2 - 2 * q) ** 3 / 2;
-/* 한 순간의 자세. act: idle walk swing spin aim thrust hurt cast jump slam, f는 동작의 진행(0~1)이나 걸음 수(walk)·지난 시간(idle), lean 앞으로 기운 만큼
-   → { k 그림, an 무기의 각도, tail 무기가 지나온 각도, sx·sy 늘임, rot 기울기, up 뜬 높이, dx 앞으로 나간 만큼, turn 옆으로 돌아선 정도(1 앞, -1 뒤) } */
-function pose(H, act, f, lean = 0) {
-    if (act === 'walk') {
-        const k = RUN[Math.floor(f) % 5], u = f / 5 * TAU, q = Math.cos(u) * .028;
-        return { k, an: H[k][2] + Math.sin(u) * .14, up: Math.max(0, Math.sin(u - 2.4)) * 4, sx: 1 + q, sy: 1 - q, rot: lean * .75 + Math.sin(u) * .025 };
-    }
-    if (act === 'swing') {      // 뒤로 젖혔다가 크게 베고 몸이 따라 나감
-        if (f < .15) { const q = ease(f / .15); return { k: 'coil', an: lerp(-.5, -1.25, q), sx: 1 - .05 * q, sy: 1 - .02 * q, rot: -.13 * q, dx: -3 * q }; }
-        if (f < .5) { const q = ease((f - .15) / .35), an = lerp(-.55, 1.75, q); return { k: q > .8 ? 'lunge' : 'slash', an, tail: [.2, .42, .66, .9].map(v => an - v * (1.15 - q)), sx: 1 + .1 * (1 - q), sy: 1 - .06 * (1 - q), rot: lerp(-.02, .15, q), dx: 9 * q }; }
-        const q = ease((f - .5) / .5), low = q < .45;
-        return { k: low ? 'lunge' : 'after', an: low ? 1.72 : lerp(1.95, 2.35, q), sx: 1 + .03 * (1 - q), sy: 1 - .05 * (1 - q), rot: .12 * (1 - q), dx: 9 * (1 - q) };
-    }
-    if (act === 'spin') {       // 몸이 한 바퀴 돌며 휩쓺
-        if (f < .16) return { k: 'coil', an: -1.1, sy: .93, rot: -.1 };
-        const x = Math.cos(glide(clamp((f - .16) / .66, 0, 1)) * TAU);
-        return { k: f > .84 ? 'after' : 'slash', an: f > .84 ? 2.3 : 1.55, sy: 1.03, rot: .06, up: Math.sin(clamp((f - .1) / .75, 0, 1) * Math.PI) * 9, turn: Math.abs(x) < .18 ? .18 * (Math.sign(x) || 1) : x };
-    }
-    if (act === 'thrust') { const q = f < .18 ? -ease(f / .18) * .55 : f < .45 ? ease((f - .18) / .27) * 1.55 - .55 : 1 - ease((f - .45) / .55); return { k: 'slash', an: Math.PI / 2, push: q * 11, dx: q * 6, sx: 1 + Math.max(0, q) * .07, sy: 1 - Math.max(0, q) * .04, rot: q * .08 }; }
-    if (act === 'aim') { const q = 1 - ease(f); return { k: 'slash', aim: true, sx: 1 - q * .06, sy: 1 + q * .02, rot: -q * .07, dx: -q * 3.5 }; }
-    if (act === 'cast') { const q = Math.sin(clamp(f, 0, 1) * Math.PI); return { k: 'cast', an: -.15, sx: 1 - q * .04, sy: 1 + q * .06 }; }
-    if (act === 'jump') { const q = clamp(f, 0, 1); return { k: 'cast', an: lerp(-.9, -.2, q), up: Math.sin(q * 1.9) * 54, sx: 1 - .06 * Math.sin(q * Math.PI), sy: 1 + .1 * Math.sin(q * Math.PI) }; }
-    if (act === 'slam') { const q = ease(clamp(f, 0, 1)); return { k: 'lunge', an: 1.8, sx: 1 + .16 * (1 - q), sy: 1 - .18 * (1 - q), rot: .1 }; }
-    if (act === 'hurt') return { k: 'hurt', an: H.hurt[2], rot: -.16 * (1 - f), dx: -4 * (1 - f), sx: 1 - .06 * (1 - f), sy: 1 + .05 * (1 - f) };
-    const q = Math.sin(f * 3.4) * .02;
-    return { k: 'idle', an: H.idle[2] + Math.sin(f * 3.4 - .5) * .05, sx: 1 - q, sy: 1 + q, rot: lean };
-}
-/* o: lean 기울기, turn 방향을 바꾸는 중(1 → 0), land 막 구르고 난 뒤(1 → 0), white 흰빛, rs 실제 점 수 */
-function hero(c, who, x, y, act = 'idle', f = 0, side = 1, hold = null, o = {}) {
-    const HAND = ART.hand[who], land = o.land || 0, p = pose(HAND, land > .4 && act === 'idle' ? 'slam' : act, land > .4 && act === 'idle' ? 1 - land : f, o.lean), H = HAND[p.k];
-    const sx = (p.sx || 1) + land * .1, sy = (p.sy || 1) - land * .13, n = `${who}-${p.k}`, look = { sx, sy, white: o.white, rs: o.rs };
-    c.save();
-    c.translate(x + (p.dx || 0) * side, y - (p.up || 0));
-    c.scale(side * (p.turn ?? (o.turn ? .25 + .75 * Math.abs(1 - 2 * o.turn) : 1)), 1);
-    if (p.rot) { c.translate(0, -18); c.rotate(p.rot); c.translate(0, 18); }
-    if (!hold || !H) put(c, n, 0, 0, look);
-    else {
-        const X = H[0] * sx, Y = H[1] * sy, bow = isBow(hold), calmly = act === 'idle' || act === 'walk' || act === 'hurt';
-        const an = p.aim ? (bow ? 0 : lerp(-.1, .55, ease(f))) : isLong(hold) && calmly ? (bow ? H[2] * .25 : .16) + (p.an - H[2]) * .5 : p.an;
-        const arm = () => {
-            (p.tail || []).forEach((q, i) => { c.save(); c.globalAlpha *= .42 - i * .09; wield(c, hold, X, Y, q, o.rs); c.restore(); });
-            wield(c, hold, X + (p.push || 0), Y, an, o.rs);
-        };
-        if (H[0] < 0) arm();      // 등 뒤로 젖힌 무기는 몸에 가림
-        put(c, n, 0, 0, look);
-        if (H[0] >= 0) {
-            arm();
-            c.save();
-            c.beginPath();
-            c.arc(X, Y, 3.5, 0, TAU);
-            c.clip();
-            put(c, n, 0, 0, look);
-            c.restore();
-        }
-    }
-    c.restore();
-}
-/* 구르기: 한 바퀴 돌며 조금 뜸. ghost면 지나간 자리에 남는 그림자 */
-function tumble(c, who, x, y, f, side, ghost) {
-    const q = Math.sin(f * Math.PI), k = ghost ? 1 : 1 + .16 * q;
-    c.save();
-    if (ghost) c.globalAlpha *= ghost;
-    c.translate(x, y - q * 9);
-    c.scale(side * k, 2 - k);
-    put(c, `${who}-roll`, 0, 0, { rot: glide(f) * TAU, white: ghost ? .55 : 0 });
-    c.restore();
-}
-
-/* ───────── 괴물 ───────── t는 도는 시간. o.m 공격 준비, o.act 공격 중, o.still 멈춤, o.pose 정해진 자세, o.right 오른쪽 보기 */
-function mob(c, k, x, y, t = 0, o = {}) {
-    const q = { flip: o.right, white: o.white, rs: o.rs, z: o.z, sx: 1, sy: 1, rot: 0 }, s = o.right ? -1 : 1;
-    let n = k, up = 0;
-    if (o.pose && ART.spr[k + o.pose]) n = k + o.pose;
-    if (k === 'slime') { const j = o.m ? .17 : o.act ? -.16 : Math.sin(t * 5) * .035; q.sx = 1 + j; q.sy = 1 - j; }
-    else if (k === 'king') { const j = o.pose ? Math.sin(t * 9) * .012 : Math.sin(t * 4) * .03; q.sx = 1 + j; q.sy = 1 - j; }
-    else if (k === 'bat') { const w = Math.sin(t * 20); if (w > 0) n = 'bat2'; up = w * 2; q.rot = Math.sin(t * 3) * .08; }
-    else if (k === 'imp') { const w = Math.sin(t * 12); if (o.act) n = 'imp2'; else if (w > 0) n = 'impw'; up = Math.sin(t * 4) * 2.5; if (o.m) { q.rot = s * -.16; q.sy = 1.05; } }
-    else if (k === 'shroom') { const w = Math.sin(t * 5); if (o.act) n = 'shroom2'; else if (o.m) { q.sx = 1.1; q.sy = .88; } else { if (w > 0) n = 'shroomw'; q.sy = 1 + Math.abs(w) * .03; } }
-    else if (k === 'dragon' || k === 'golem') {
-        const w = Math.sin(t * 2.4) * .014;
-        q.sy = 1 + w;
-        q.sx = 1 - w * .6;
-        if (o.pose === 'f') { q.sy = 1 + Math.sin(t * 13) * .05; q.sx = 1 - Math.sin(t * 13) * .035; }
-        if (k === 'golem' && !o.pose && !o.still) { q.rot = Math.sin(t * 5) * .035; up = Math.abs(Math.cos(t * 5)) * 3; }
-    } else if (o.act) { n = k + '2'; if (k === 'beetle') q.rot = Math.sin(t * 40) * .03; }
-    else if (o.m) { q.rot = s * .13; q.sy = .96; }
-    else if (!o.still) { const w = Math.sin(t * 9); if (w > 0) n = k + 'w'; up = Math.abs(Math.cos(t * 9)) * 2; q.rot = w * .03; }
-    put(c, n, x + (o.jig || 0), y - up, q);
 }
 
 /* ───────── 빛과 불꽃 ───────── */

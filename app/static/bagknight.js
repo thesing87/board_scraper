@@ -488,6 +488,7 @@ const town = {
         return ROOMPIC[f];
     },
     draw(c) {
+        cast.need(chosen());
         const { T, W, z, s } = this, t = clock, m = this.pic(), at = ([x, y]) => [this.x + T.w * s * x, this.y + T.h * s * (.5 + (y - .5) * this.squash)];
         c.setTransform(RS, 0, 0, RS, 0, 0);
         const sky = c.createLinearGradient(0, 0, 0, VH);
@@ -510,7 +511,7 @@ const town = {
         const P = T.path.map(at), n = P.length - 1, p = t * .16, u = (.5 - Math.cos(p) / 2) * n, i = Math.min(n - 1, Math.floor(u)), rest = Math.abs(Math.sin(p)) < .16;
         const x = lerp(P[i][0], P[i + 1][0], u - i), y = lerp(P[i][1], P[i + 1][1], u - i), k = lerp(.62, 1.4, clamp(u / n, 0, 1)) * z;
         if (!rest) this.side = (P[i + 1][0] - P[i][0]) * Math.sin(p) >= 0 ? 1 : -1;
-        l.push([y, () => { c.save(); c.translate(x, y); c.scale(k, k); disc(c, 0, 1, 13, 'rgba(12, 40, 24, .34)', 4.4); hero(c, chosen(), 0, 0, rest ? 'idle' : 'walk', rest ? t : t * 9.5, this.side || 1, HERO[chosen()].arm, { rs: RS * k, lean: rest ? 0 : .07 }); c.restore(); }]);
+        l.push([y, () => { c.save(); c.translate(x, y); c.scale(k, k); disc(c, 0, 1, 13, 'rgba(12, 40, 24, .34)', 4.4); hero(c, chosen(), 0, 0, rest ? 'idle' : 'walk', rest ? t : t * 9.5, sideAn(this.side !== -1), HERO[chosen()].arm, { rs: RS * k }); c.restore(); }]);
         l.sort((a, b) => a[0] - b[0]);
         for (const o of l) o[1]();
         for (let i = 0; i < 9; i++) {      // 반딧불
@@ -654,6 +655,7 @@ window.ledgerBack = () => { if (page === 'pause') { DO.later(); return true; } r
 
 /* ───────── 돌리기 ───────── */
 let last = 0;
+let late = 0;      // 이 방의 그림을 기다린 시간
 function frame(now) {
     requestAnimationFrame(frame);
     if (document.hidden || asleep) return;
@@ -661,8 +663,11 @@ function frame(now) {
     last = now;
     clock += dt;
     if (live) {
-        if (!busy()) { play.step(dt); fx.step(dt); if (gap < .5) adapt(gap); }
+        const ok = play.ready();
+        if (!busy()) { if (ok) play.step(dt); fx.step(dt); if (ok && gap < .5) adapt(gap); }
         if (!pack.open) play.draw(g);
+        late = ok ? 0 : late + dt;
+        if (late > .35) { g.setTransform(RS, 0, 0, RS, 0, 0); say(g, '그림을 받는 중…', VW / 2, VH / 2, 15, '#fff'); }      // 느린 길에서만 보임
     } else town.draw(g);
     music();
 }

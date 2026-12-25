@@ -141,7 +141,7 @@ assert re.search(r'const HOME = \{(.*?)\n\};', rules, re.S).group(1).count('n: '
 assert 'rooms * 100 + bosses * 400 + kills * 5 + (win ? 1000 + Math.max(0, 900 - secs) : 0)) * (1 + (depth - 1) * .5)' in rules
 
 # 10) 화면에 쓰는 파일과 그림이 모두 열리고, 그림은 오래 보관하게 줌. 폴더 밖은 열리지 않음
-for path in ('/bagknight.js', '/bagknight-rules.js', '/bagknight-art.js', '/bagknight-draw.js', '/bagknight-bag.js', '/bagknight-play.js', '/bagknight-skill.js', '/bagknight-arms.js', '/bagknight-map.js', '/bagknight-scene.js', '/bagknight.css', '/bagknight/icon.webp', '/bagknight/jua.woff2'):
+for path in ('/bagknight.js', '/bagknight-rules.js', '/bagknight-art.js', '/bagknight-reel.js', '/bagknight-draw.js', '/bagknight-cast.js', '/bagknight-bag.js', '/bagknight-play.js', '/bagknight-skill.js', '/bagknight-arms.js', '/bagknight-map.js', '/bagknight-scene.js', '/bagknight.css', '/bagknight/icon.webp', '/bagknight/jua.woff2'):
     res = fetch(path)
     assert res.status == 200 and len(res.read()) > 1000, path
 art = json.loads(re.search(r'const ART = (\{.*\});', read('bagknight-art.js'), re.S).group(1))
@@ -150,6 +150,19 @@ files = [*art['sheet'].values(), *(f'i-{k}' for k in art['item']), *(m[0] for d 
 for f in files:
     res = fetch(f'/bagknight/{f}.webp?v={art["v"]}')
     assert res.status == 200 and 'max-age=2592000' in res.headers['Cache-Control'] and res.headers['Content-Type'] == 'image/webp', f
+# 움직이는 그림: 주인공 셋과 괴물 열이 모두 있고, 자리표의 한 장 한 장이 그림 안에 있음
+cast = json.loads(re.search(r'const CAST = (\{.*\});', read('bagknight-reel.js')).group(1))
+assert set(cast) == {*bagknight.HEROES, *re.findall(r'^    (\w+): \{', re.search(r'const FOE = \{(.*?)\n\};', rules, re.S).group(1), re.M)}
+for k, a in cast.items():
+    size = []
+    for f in a['f']:
+        res = fetch(f'/bagknight/{f}.webp')
+        assert res.status == 200 and res.headers['Content-Type'] == 'image/webp', f
+        head = res.read()[:30]
+        assert head[12:16] == b'VP8X', f      # 너비와 높이는 머리말 24·27째 자리에 (하나 뺀 값, 세 바이트씩)
+        size.append([int.from_bytes(head[i:i + 3], 'little') + 1 for i in (24, 27)])
+    assert all(x + w <= size[n][0] and y + h <= size[n][1] for n, x, y, w, h, *_ in a['t']), k
+    assert len(a['t']) == sum(n * len(dirs) for n, _, dirs, _ in a['a'].values()), k
 used = re.search(r'const THING = \{(.*?)\n\};', rules, re.S).group(1)
 assert set(re.findall(r'^    (\w+): \{ n:', used, re.M)) <= set(art['item'])
 kept = dict(re.findall(r"^    (\w+): \{ n: '[^\n]*?(?:was: '(\w+)' )?\},$", re.search(r'const RELIC = \{(.*?)\n\};', rules, re.S).group(1), re.M))
