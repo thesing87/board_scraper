@@ -94,6 +94,7 @@ import user_prefs
 import games
 import kkachi
 import bagknight
+import blackbell
 import hole
 import minicar
 import skyisle
@@ -133,7 +134,7 @@ from ev_store import ev_presets, add_ev_preset, delete_ev_preset
 
 MAX_BODY_BYTES = 10 * 1024
 # 주소마다 더 큰 본문을 받는 곳: FM키워드 줄이 찾은 새 글 제목(found)을 보내는 바로가기 요청, 보고 있던 글 화면을 보내는 보관
-MAX_BODY_BYTES_BY_PATH = {'/api/ai': 9 * 1024 * 1024, '/api/games/seogo': 64 * 1024, '/api/games/kkachi': 32 * 1024, '/api/games/bagknight': 32 * 1024, '/api/games/submarine': 16 * 1024, '/api/games/minicar': 64 * 1024, '/api/games/minicar/live': 1024, '/api/games/skyisle': 16 * 1024, '/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
+MAX_BODY_BYTES_BY_PATH = {'/api/ai': 9 * 1024 * 1024, '/api/games/seogo': 64 * 1024, '/api/games/kkachi': 32 * 1024, '/api/games/bagknight': 32 * 1024, '/api/games/submarine': 16 * 1024, '/api/games/minicar': 64 * 1024, '/api/games/minicar/live': 1024, '/api/games/skyisle': 16 * 1024, '/api/games/blackbell': 32 * 1024, '/api/fm-link': 64 * 1024, '/api/ledger/memo': 64 * 1024, '/api/ledger/cards': 64 * 1024, '/api/ledger/karaoke': 64 * 1024, '/api/ledger/interior': 4 * 1024 * 1024, '/api/fm-archive': 4 * 1024 * 1024}
 # Claude 연결 (/mcp·/oauth/)이 보내는 본문
 MAX_CLAUDE_BODY = 256 * 1024
 MAX_READ_IDS = 500
@@ -234,7 +235,7 @@ STATIC_FILES = {
     '/apt.js': ('apt.js', 'application/javascript; charset=utf-8'),
     '/apt-regions.js': ('apt-regions.js', 'application/javascript; charset=utf-8'),
     '/apt.css': ('apt.css', 'text/css; charset=utf-8'),
-    # 게임 (목록 /games/, 스도쿠 /games/sudoku/, 서고의 밤 /games/seogo/, 까치네 과일청 /games/kkachi/, 배낭 기사 /games/bagknight/, 심해 잠수정 /games/submarine/, 거실 그랑프리 /games/minicar/, 구름섬 날씨지기 /games/skyisle/, 꿀꺽 구멍 /games/hole/)
+    # 게임 (목록 /games/, 스도쿠 /games/sudoku/, 서고의 밤 /games/seogo/, 까치네 과일청 /games/kkachi/, 배낭 기사 /games/bagknight/, 심해 잠수정 /games/submarine/, 거실 그랑프리 /games/minicar/, 구름섬 날씨지기 /games/skyisle/, 꿀꺽 구멍 /games/hole/, 검은 종 /games/blackbell/)
     '/games/': ('games.html', 'text/html; charset=utf-8'),
     '/games.js': ('games.js', 'application/javascript; charset=utf-8'),
     '/games.css': ('games.css', 'text/css; charset=utf-8'),
@@ -282,6 +283,18 @@ STATIC_FILES = {
     '/hole.css': ('hole.css', 'text/css; charset=utf-8'),
     '/hole-stages.js': ('hole-stages.js', 'application/javascript; charset=utf-8'),
     '/hole.js': ('hole.js', 'application/javascript; charset=utf-8'),
+    '/games/blackbell/': ('blackbell.html', 'text/html; charset=utf-8'),
+    '/blackbell.css': ('blackbell.css', 'text/css; charset=utf-8'),
+    '/blackbell-rules.js': ('blackbell-rules.js', 'application/javascript; charset=utf-8'),
+    '/blackbell-map.js': ('blackbell-map.js', 'application/javascript; charset=utf-8'),
+    '/blackbell-sim.js': ('blackbell-sim.js', 'application/javascript; charset=utf-8'),
+    '/blackbell-light.js': ('blackbell-light.js', 'application/javascript; charset=utf-8'),
+    '/blackbell-actor.js': ('blackbell-actor.js', 'application/javascript; charset=utf-8'),
+    '/blackbell-stage.js': ('blackbell-stage.js', 'application/javascript; charset=utf-8'),
+    '/blackbell-fx.js': ('blackbell-fx.js', 'application/javascript; charset=utf-8'),
+    '/blackbell-view.js': ('blackbell-view.js', 'application/javascript; charset=utf-8'),
+    '/blackbell-sound.js': ('blackbell-sound.js', 'application/javascript; charset=utf-8'),
+    '/blackbell.js': ('blackbell.js', 'application/javascript; charset=utf-8'),
     # 만화 뷰어 (NAS 만화 폴더, 로그인 필요)
     '/videos/': ('videos.html', 'text/html; charset=utf-8'),
     '/videos.js': ('videos.js', 'application/javascript; charset=utf-8'),
@@ -821,7 +834,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     # 로그인해야 들어오는 화면과 필요한 기능 (None은 로그인만). 로그인 전이면 로그인 창(/board/?next=화면)으로 보내고
     # 로그인하면 그 화면으로 돌아감 (app-admin.js gateNext). 기능이 없으면 403 안내 화면
     SITE_LOCKED_PAGES = {'/': None, '/memes/': 'memes', '/apt/': 'apt', '/ev/': 'ev', '/stats/': 'stats',
-                         '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games', '/games/bagknight/': 'games', '/games/submarine/': 'games', '/games/minicar/': 'games', '/games/skyisle/': 'games', '/games/hole/': 'games'}
+                         '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games', '/games/bagknight/': 'games', '/games/submarine/': 'games', '/games/minicar/': 'games', '/games/skyisle/': 'games', '/games/hole/': 'games', '/games/blackbell/': 'games'}
     # 관리자만 들어오는 화면
     SITE_ADMIN_PAGES = ('/ai/',)
     # 그 화면들이 쓰는 데이터와 필요한 기능 (로그인 전이면 401, 기능이 없으면 403)
@@ -879,7 +892,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path in ('/card', '/card/'):
                 # 예전 '카드 혜택 한도' 화면 → 카드 실적
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
-            elif pure_path in ('/ai', '/admin', '/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/games/seogo', '/games/kkachi', '/games/bagknight', '/games/submarine', '/games/minicar', '/games/skyisle', '/games/hole', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
+            elif pure_path in ('/ai', '/admin', '/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/games/seogo', '/games/kkachi', '/games/bagknight', '/games/submarine', '/games/minicar', '/games/skyisle', '/games/hole', '/games/blackbell', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
             elif pure_path.startswith('/api/ai/file/'):
@@ -1172,7 +1185,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                         cache_control='public, max-age=2592000')
 
     # 게임의 그림과 글꼴, 3D 모양과 소리 (app/static/게임이름/). 화면이 주소에 판 번호(?v=)를 붙이니 오래 보관
-    GAME_ART_RE = re.compile(r'/(sudoku|seogo|kkachi|bagknight|submarine|minicar|skyisle|hole)/([a-z0-9-]{1,40})\.(webp|jpg|woff2|json|mp3)')
+    GAME_ART_RE = re.compile(r'/(sudoku|seogo|kkachi|bagknight|submarine|minicar|skyisle|hole|blackbell)/([a-z0-9-]{1,40})\.(webp|jpg|woff2|json|mp3)')
     GAME_ART_TYPES = {'webp': 'image/webp', 'jpg': 'image/jpeg', 'woff2': 'font/woff2', 'json': 'application/json', 'mp3': 'audio/mpeg'}
 
     def _serve_game_art(self, match):
@@ -1282,6 +1295,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/games/minicar': ('_handle_game', '거실 그랑프리 저장'),
         '/api/games/skyisle': ('_handle_game', '구름섬 날씨지기 저장'),
         '/api/games/hole': ('_handle_game', '꿀꺽 구멍 저장'),
+        '/api/games/blackbell': ('_handle_game', '검은 종 저장'),
         '/api/games/minicar/live': ('_handle_minicar_live', '거실 그랑프리 함께 달리기'),
         '/api/ev-charger': ('_handle_ev_charger', '충전기 알림 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
@@ -3687,6 +3701,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         'minicar': (minicar, '거실 그랑프리', {'finish': ('run', 'result'), 'choose': ('key',)}),
         'skyisle': (skyisle, '구름섬 날씨지기', {'save': ('run', 'seq', 'data'), 'finish': ('run', 'result'), 'grow': ('key', 'level')}),
         'hole': (hole, '꿀꺽 구멍', {'finish': ('run', 'result')}),
+        'blackbell': (blackbell, '검은 종', {'save': ('dev', 'seq', 'was', 'data')}),
     }
     PLAY_RE = re.compile(rf'/play/({"|".join(guests.GAMES)})/([A-Za-z0-9]{{1,40}})/?')
 

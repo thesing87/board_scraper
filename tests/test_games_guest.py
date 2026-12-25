@@ -59,7 +59,7 @@ def visit(game, cookie=''):
 
 
 mom, friend = make_user('mom1', '엄마', ['yeye', 'games']), make_user('friend1', '친구', ['board'])
-SAVED = [g for g in guests.GAMES if g != 'sudoku']
+SAVED = [g for g in guests.GAMES if g not in ('sudoku', 'blackbell')]      # 끝낸 판을 올리는 게임. 검은 종은 기사를 통째로 두므로 4-1에서 따로
 RUN = {'seogo': {'v': 1, 't': 341.5, 'lv': 14, 'w': [['quill', 5, 1]], 'tl': {}, 'power': {}},
        'kkachi': {'v': 1, 'seed': 7, 't': 41.5, 'score': 1240, 'big': 6, 'now': 2, 'next': 0, 'f': [[7, 63.2, 457.9, -1.41, 0, 0, 0, 0]]},
        'bagknight': {'v': 1, 'seed': 77, 'who': 'boy', 'depth': 1, 'n': 5, 'ph': 'fight', 'prize': 'arm', 'hp': 3, 'items': [['sword', 0, 0, 0, 0]], 'loot': None, 'doors': None, 'gem': 31.5, 'kills': 33, 'secs': 150, 'rooms': 5, 'bosses': 1},
@@ -90,7 +90,7 @@ def rows(week):
 assert ask('/api/games/links')[0] == 401 and ask('/api/games/links', friend)[0] == 403
 links = json.loads(ask('/api/games/links', mom)[1])['links']
 assert set(links) == set(guests.GAMES) and all(re.fullmatch(rf'{BASE}/play/{g}/[A-Za-z0-9]{{12}}', u) for g, u in links.items()), links
-assert json.loads(ask('/api/games/links', mom)[1])['links'] == links and len({u.rsplit('/', 1)[1] for u in links.values()}) == 8
+assert json.loads(ask('/api/games/links', mom)[1])['links'] == links and len({u.rsplit('/', 1)[1] for u in links.values()}) == 9
 
 # 2) 손님 화면: 메뉴·링크·가족 이야기가 없고, 대화방에 보일 그림과 말이 있음. 그림은 로그인 없이도 받음
 for g, u in links.items():
@@ -151,6 +151,17 @@ raw = sqlite3.connect(guests.GUEST_DB_FILE)
 assert raw.execute("SELECT COUNT(*) FROM ledger_users").fetchone()[0] == len(SAVED) * 2 and not any(me[g].split('.')[1] in str(r) for r in raw.execute("SELECT * FROM ledger_users") for g in SAVED)      # 열쇠는 그대로 두지 않음
 raw.close()
 assert not getattr(storage._borrowed, 'opener', None)
+
+# 4-1) 검은 종: 기사와 하던 층을 손님 쪽에. 가족과도 다른 손님과도 섞이지 않음
+KNIGHT = {'v': 1, 'at': 'town', 'run': None, 'h': {'lv': 3, 'xp': 5, 'gold': 70, 'rank': [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0], 'gear': {'weapon': [0, 5, 0, 1, 100, 0, 0, 0]}, 'bag': [], 'stash': [], 'shop': [], 'far': 1, 'flask': 0, 'tips': {}, 'kills': 9, 'wins': 0}}
+put = lambda cookie, seq=1, was=0: call('blackbell', cookie, {'action': 'save', 'dev': 'guest-phone', 'seq': seq, 'was': was, 'data': KNIGHT})
+assert call('blackbell')[0] == 401 and call('blackbell', me['sudoku'])[0] == 401 and put('')[0] == 401
+assert call('blackbell', me['blackbell'])[1]['data'] is None and guests.counts()['blackbell'] == {'guests': 0, 'last': None}
+assert put(me['blackbell'])[1]['stale'] is False and call('blackbell', me['blackbell'])[1]['data'] == KNIGHT and call('blackbell', mom)[1]['data'] is None
+assert call('blackbell', me['blackbell'], query='?brief=1')[1]['best'] == 3 and call('blackbell', visit('blackbell'))[1]['data'] is None and guests.counts()['blackbell']['guests'] == 1
+assert put(mom)[1]['stale'] is False and put(me['blackbell'], 2, 1)[1]['stale'] is False
+with _db() as conn:
+    assert conn.execute("SELECT COUNT(*) FROM blackbell_saves WHERE user_id >= ?", (guests.FIRST_ID,)).fetchone()[0] == 0
 
 # 5) 다시 들어와도 같은 손님. 쿠키가 이상하면 새 손님, 망가진 쿠키도 오류 없이
 again = visit('kkachi', me['kkachi'])

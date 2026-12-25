@@ -1,0 +1,312 @@
+"""게임 '검은 종'(/games/blackbell/) 화면: 게임 목록에서 열기 → 마을을 걸어 상인에게 가면 창이 열림 → 사고 끼고 벼리고 새기고 맡기고 기술을 찍음 → 여정에서 납골당으로 → 싸우고 줍고
+→ 문을 열어 마을에 다녀와도 하던 층이 그대로 → 쓰러지기와 층 끝내기 → 저장: 새로고침해도 하던 곳에서, 연결이 끊겨도, 다른 기기에서 더 했으면 물어보기, 두 창 → 앱의 뒤로가기·PC 자판
+→ 화면 크기마다 넘치거나 겹치지 않음 → 층마다 한 장면을 그리는 시간
+나눠 돌리려면 python tests/e2e_blackbell.py play · save · look · tall · speed"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common
+import json, tempfile, threading, time, socket
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
+for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
+    os.environ[name] = ''
+import storage, web_server, accounts, blackbell
+from selenium.webdriver import Chrome, ActionChains
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.chrome.options import Options
+
+storage.init_db()
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+BASE = f'http://127.0.0.1:{port}'
+threading.Thread(target=web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer).serve_forever, daemon=True).start()
+
+o = Options()
+for a in ['--headless=new', '--window-size=390,844', '--mute-audio', '--screen-info={1600x1200}', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-direct-composition']:
+    o.add_argument(a)
+o.set_capability('goog:loggingPrefs', {'browser': 'ALL'})
+d = Chrome(options=o)
+d.set_script_timeout(60)
+me = accounts.user_for_token(common.member_login(d, BASE, 'namu1', ['yeye', 'games']))['id']
+js, cdp = d.execute_script, d.execute_cdp_cmd
+started = time.time()
+READY = 'window.blackbell && blackbell.ready'
+SHOTS = common.shot_dir('blackbell')
+shot = lambda name: d.save_screenshot(os.path.join(SHOTS, name + '.png'))
+OK_NOISE = ('AudioContext', 'navigator.vibrate')
+
+
+def wait(cond, sec=10):
+    end = time.time() + sec
+    while time.time() < end:
+        if js('return ' + cond):
+            return
+        time.sleep(.03)
+    raise AssertionError(f'기다려도 안 됨: {cond} · 지금 {js("return window.blackbell ? [blackbell.mode, blackbell.tab, blackbell.S && blackbell.S.depth] : location.href")} {[l["message"][:300] for l in d.get_log("browser")]}')
+
+
+def touch(kind, *points):
+    cdp('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': p[0], 'y': p[1], 'id': p[2] if len(p) > 2 else i} for i, p in enumerate(points)]})
+
+
+def tap(sel):
+    """그 단추를 화면에서 실제로 누름 (다른 것에 가려 있으면 눌리지 않음)"""
+    p = js("const e = document.querySelector(arguments[0]); e.scrollIntoView({block: 'nearest'}); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]", sel)
+    touch('touchStart', p); touch('touchEnd'); time.sleep(.08)
+
+
+def load(path='/games/blackbell/', ready=READY):
+    for _ in range(4):      # 크롬이 막 떴을 때 첫 연결이 끊겨 오류 화면이 뜨는 일이 가끔 있음
+        d.get(BASE + path)
+        if js('return location.protocol') == 'http:':
+            break
+        time.sleep(.5)
+    wait(ready, 40)
+
+
+def device(phone):
+    cdp('Emulation.setTouchEmulationEnabled', {'enabled': phone, 'maxTouchPoints': 5})
+    cdp('Emulation.setUserAgentOverride', {'userAgent': 'Mozilla/5.0 (%s) AppleWebKit/537.36 Chrome/159.0 Safari/537.36' % ('Linux; Android 15' if phone else 'Windows NT 10.0; Win64; x64')})
+
+
+def calm():
+    """화면의 오류. 소리와 떨림 경고는 스크립트가 시작해서 나는 것"""
+    bad = [l['message'][:300] for l in d.get_log('browser') if l['level'] == 'SEVERE' and not any(n in l['message'] for n in OK_NOISE)]
+    assert not bad, bad
+
+
+text = lambda sel: js('const e = document.querySelector(arguments[0]); return e ? e.textContent : null', sel)
+hero = lambda key: js(f'return blackbell.hero.{key}')
+stored = lambda: blackbell.state(me)
+FULL = """const R = await import('/blackbell-rules.js'), h = blackbell.hero, r = R.rng(5); Object.assign(h, { lv: 9, gold: 1850, far: 3 }); h.rank[0] = 3; h.rank[1] = 2; h.rank[5] = 2;
+for (const k of Object.keys(R.SLOTS)) h.gear[k] = R.makeItem(r, 6, k === 'weapon' ? { slot: k, rar: 3 } : { slot: k, rar: 1 + (r() * 2 | 0) });
+h.bag = []; h.stash = []; for (let i = 0; i < 11; i++) h.bag.push(R.makeItem(r, 7, {})); for (let i = 0; i < 7; i++) h.stash.push(R.makeItem(r, 5, {})); h.gear.weapon.up = 2; h.shop = R.makeShop(r, 6); blackbell.S.stat(); blackbell.V.dress();"""
+
+
+def full():
+    """레벨 9에 장비를 갖춘 기사로"""
+    js('window.OK = 0; (async () => {' + FULL + '})().then(() => { window.OK = 1 }, e => { window.OK = String(e) })'); wait('window.OK'); assert js('return window.OK') == 1, js('return window.OK')
+
+
+def walk(who):
+    """마을 사람 곁까지 걸어감: 왼쪽을 끌어 그쪽으로"""
+    touch('touchStart', (110, 560))
+    for _ in range(160):
+        x, y, dist = js("const p = blackbell.S.p, q = blackbell.S.F.people.find(q => q.k === arguments[0]), dx = q.at[0] - p.x, dz = q.at[1] - p.z, l = Math.hypot(dx, dz); return [(dx - dz) / l * Math.SQRT1_2, (dx + dz) / l * Math.SQRT1_2, l]", who)
+        if dist < .5 or js('return blackbell.tab') or js("return !!blackbell.S.who && blackbell.S.who.k === arguments[0]", who):
+            break
+        r = js("const k = document.getElementById('stick').getBoundingClientRect(); return [k.x + k.width / 2, k.y + k.height / 2]")
+        touch('touchMove', (r[0] + x * 44, r[1] + y * 44)); time.sleep(.03)
+    touch('touchEnd')
+
+
+def play():
+    device(True)
+    # ---- 게임 목록에서 열기
+    load('/games/', "document.getElementById('blackbell-status').textContent.includes('종소리를 따라')")
+    assert js("const i = document.querySelector('#game-blackbell img'); i.scrollIntoView(); return i.complete")
+    tap('#game-blackbell'); wait(READY, 40)
+    assert text('#go') == '시작하기' and js("return document.getElementById('fresh').hidden && document.querySelector('.stage').getBoundingClientRect().top === document.getElementById('site-top').offsetHeight")
+    tap('#go'); wait("blackbell.mode === 'play' && blackbell.S.town")
+    assert js("return document.getElementById('site-top').offsetHeight === 0")
+    # ---- 마을: 상인 곁에 서면 창이 저절로 열리고, 닫으면 멀어졌다 올 때까지 다시 열리지 않음
+    js('blackbell.hero.gold = 1500')
+    walk('trader'); wait("blackbell.tab === 'trader'", 3); shot('1-trader')
+    price = js("return +document.querySelector('.goods span').textContent.replace(',', '')")
+    n = js("return blackbell.hero.shop.length"); tap('[data-b]')
+    assert (hero('gold'), hero('bag.length'), hero('shop.length')) == (1500 - price, 1, n - 1)
+    gold = hero('gold'); tap('[data-luck]'); assert hero('bag.length') == 2 and hero('gold') < gold and js('return document.querySelector(".info h3").textContent') == js('return blackbell.hero.bag[1].n')
+    tap('[data-flask]'); assert hero('flask') == 1 and text('#b-pot b') == '4' or time.sleep(.2) or text('#b-pot b') == '4'
+    tap('[data-t=sell]'); assert js("return document.querySelectorAll('.bag .slot:not([disabled])').length") == 2
+    tap('[data-i="0"]'); worth = js("return +document.querySelector('[data-s]').textContent.replace(/[^0-9]/g, '')"); gold = hero('gold'); tap('[data-s]')
+    if js("return !!document.querySelector('[data-s].hot')"): tap('[data-s]')      # 희귀한 것은 한 번 더 물어봄
+    assert hero('gold') == gold + worth and hero('bag.length') == 1
+    tap('.x'); assert not js('return blackbell.tab'); time.sleep(.5); assert not js('return blackbell.tab')
+    # ---- 대장장이: 벼리기와 다시 새기기
+    walk('smith'); wait("blackbell.tab === 'smith'", 3)
+    js('blackbell.hero.gold = 3000; blackbell.smith()'); power = js('return blackbell.S.s.power'); tap('[data-f]')
+    assert hero('gear.weapon.up') == 1 and js('return blackbell.S.s.power') > power and hero('gold') < 3000
+    tap('[data-i="0"]')
+    if js("return !!document.querySelector('[data-c]')"):
+        aff, gold = js('return JSON.stringify(blackbell.hero.bag[0].aff)'), hero('gold'); tap('[data-c="0"]'); assert js('return JSON.stringify(blackbell.hero.bag[0].aff)') != aff and hero('gold') < gold
+    shot('2-smith'); tap('.x')
+    # ---- 창고: 누르면 고르고 한 번 더 누르면 옮김
+    walk('trunk'); wait("blackbell.tab === 'trunk'", 3)
+    tap('[data-i="0"]'); tap('[data-i="0"]'); assert (hero('stash.length'), hero('bag.length')) == (1, 0)
+    tap('[data-o="0"]'); tap('[data-m]'); assert (hero('stash.length'), hero('bag.length')) == (0, 1); tap('.x')
+    # ---- 가방에서 끼기, 기술 찍기
+    tap('#b-bag'); slot_ = js('return blackbell.hero.bag[0].slot'); name = js('return blackbell.hero.bag[0].n'); tap('[data-i="0"]'); tap('[data-w]'); assert js('return blackbell.hero.gear[arguments[0]].n', slot_) == name; tap('.x')
+    js('blackbell.hero.lv = 4'); tap('#b-skill'); tap('[data-k="5"]'); tap('[data-up]'); assert hero('rank[5]') == 2
+    tap('[data-k="9"]'); assert js("return document.querySelector('[data-up]').disabled") and '점을 찍으면 열려요' in text('.about'); shot('3-skill')
+    js('blackbell.hero.gold = 5000; blackbell.skills()'); tap('[data-reset]'); tap('[data-a="0"]'); assert hero('rank[5]') == 1; tap('.x')
+    # ---- 여정: 1층만 열려 있음. 골라서 내려감
+    walk('down'); wait("blackbell.tab === 'journey'", 3); shot('4-journey')
+    assert js("return [...document.querySelectorAll('[data-d]')].map(b => b.disabled)") == [False] + [True] * (len(blackbell.FLOORS) - 1) and js("return document.querySelectorAll('.land.shut').length") == 3
+    tap('[data-d="1"]'); wait("!blackbell.S.town && blackbell.S.depth === 1"); time.sleep(.5)
+    # ---- 던전: 왼쪽을 끌어 걷고, 단추를 누르고 있으면 벰
+    x, z = js('return [blackbell.S.p.x, blackbell.S.p.z]')
+    touch('touchStart', (100, 560)); touch('touchMove', (140, 560)); touch('touchMove', (146, 520)); time.sleep(.6)
+    assert js("return !document.getElementById('stick').hidden")
+    touch('touchEnd'); time.sleep(.1)
+    assert js('return Math.hypot(blackbell.S.p.x - arguments[0], blackbell.S.p.z - arguments[1])', x, z) > .8 and js("return document.getElementById('stick').hidden")
+    js("""const S = blackbell.S, f = S.foes.find(f => !f.elite && f.k === 'skel'); window.F0 = f; f.st = 'chase'; f.x = S.p.x + 1.2; f.z = S.p.z; f.hp = f.max = 40; S.p.safe = 5""")
+    r = js("const r = document.getElementById('b-atk').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]")
+    touch('touchStart', r); wait('F0.hp <= 0', 6); touch('touchEnd'); assert js('return blackbell.S.kills') == 1; shot('5-fight')
+    mp = js('blackbell.S.p.mp = 60; return blackbell.S.p.mp'); tap('#b-1'); time.sleep(.3); assert js('return blackbell.S.p.mp') < mp
+    wait("blackbell.S.p.st === 'idle' || blackbell.S.p.st === 'run'"); tap('#b-roll'); assert js("return blackbell.S.p.st") == 'roll'
+    js('blackbell.S.p.hp = 20; blackbell.S.p.potCd = 0'); time.sleep(.4); tap('#b-pot'); assert js('return blackbell.S.p.hp') > 40
+    tap('#mapb'); assert js("return document.getElementById('mapb').offsetWidth") > 300; tap('#mapb')
+    # ---- 마을에 다녀와도 하던 층은 그대로. 괴물이 가까우면 문이 열리지 않음
+    js("F0 = blackbell.S.foes.find(f => f.hp > 0 && !f.elite && f.k === 'skel'); F0.st = 'chase'; F0.x = blackbell.S.p.x + 3; F0.z = blackbell.S.p.z; blackbell.S.p.safe = 9; blackbell.S.p.hp = 100"); time.sleep(.1)
+    tap('#home'); time.sleep(.2); assert not js('return blackbell.S.town') and '문을 열 수 없어요' in text('#toast')
+    away = js('const S = blackbell.S, n = S.foes.filter(f => f.hp > 0).length; S.foes = S.foes.filter(f => f.hp <= 0 || f !== F0 && Math.hypot(f.x - S.p.x, f.z - S.p.z) > 14); return n - S.foes.filter(f => f.hp > 0).length'); time.sleep(.1)      # 시험에서 잠깐 치움 (F0의 소리에 깬 이웃까지)
+    kills, seed, left = js('return [blackbell.S.kills, blackbell.S.seed, blackbell.S.foes.filter(f => f.hp > 0).length]')
+    tap('#home'); wait('blackbell.S.town', 5); time.sleep(.4); shot('6-back')
+    assert js("return document.getElementById('goal').textContent.includes('푸른 문') && blackbell.run.d") == 1
+    js("const S = blackbell.S; S.p.x = S.door.x; S.p.z = S.door.z"); wait('!blackbell.S.town', 5)
+    back = js('return [blackbell.S.kills, blackbell.S.seed, blackbell.S.foes.filter(f => f.hp > 0).length]'); assert back == [kills, seed, left + away], (back, kills, seed, left, away)      # 쓰러뜨리지 않은 것은 그대로 있음
+    # ---- 쓰러지면 레벨과 장비는 그대로, 층만 새로
+    time.sleep(.6); lv, gold = hero('lv'), hero('gold')
+    js("const S = blackbell.S; S.p.safe = 0; S.p.hp = 0; S.over = 'lose'; S.p.st = 'dead'; S.p.t = 0"); wait("blackbell.tab === 'end'", 5)
+    assert text('.end h2') == '쓰러졌어요' and (hero('lv'), hero('gold')) == (lv, gold) and js('return blackbell.run') is None; shot('7-dead')
+    tap('[data-b]'); assert js('return blackbell.tab') == 'bag'; tap('.x'); assert js('return blackbell.tab') == 'end'      # 가방을 보고 닫으면 끝 창으로
+    tap('[data-n]'); wait("!blackbell.tab && blackbell.S.depth === 1 && blackbell.S.p.hp > 0"); time.sleep(.5); assert js('return blackbell.S.seed') != seed
+    # ---- 층을 끝내면 다음 층이 열림
+    js("const S = blackbell.S, f = S.boss = S.foes.find(f => f.elite === 'stairs'); f.st = 'chase'; f.hp = 1; S.p.safe = 60; S.p.x = f.x + 1.6; S.p.z = f.z; S.p.a = -Math.PI / 2; S.in.atk = true")
+    touch('touchStart', r); wait('blackbell.S.exitAt', 8); touch('touchEnd'); assert hero('far') == 2      # 계단지기를 쓰러뜨리면 다음 층이 열림
+    js("const S = blackbell.S; S.p.st = 'idle'; S.p.x = S.exitAt.x; S.p.z = S.exitAt.z + 5"); time.sleep(.3); js("const S = blackbell.S; S.p.x = S.exitAt.x; S.p.z = S.exitAt.z + .5")
+    wait("blackbell.tab === 'end'", 5); shot('8-win')
+    assert '지나왔어요' in text('.end h2') and hero('far') == 2 and hero('wins') == 0
+    tap('[data-n]'); wait("!blackbell.tab && blackbell.S.depth === 2")
+    time.sleep(.3); calm()
+    print(f'PLAY OK ({time.time() - started:.0f}초)')
+
+
+def save():
+    device(True); load(); tap('#go'); wait("blackbell.mode === 'play'"); time.sleep(.3)
+    # ---- 하던 층에서 새로고침: 첫 화면에 하던 곳이 적히고, 그 자리에서 이어짐
+    js("blackbell.hero.lv = 5; blackbell.hero.far = 2; blackbell.enter({ depth: 2, seed: 11 })"); time.sleep(.3)
+    js("const S = blackbell.S; S.kills = 7; S.p.x += 1.5; blackbell.put(true)"); wait('blackbell.doc.sent === blackbell.doc.seq')
+    a = js('return [blackbell.S.p.x, blackbell.S.seed, blackbell.S.kills]'); s = stored(); assert s['data']['at'] == 'floor' and s['data']['h']['lv'] == 5 and s['data']['run']['d'] == 2
+    load(); assert '레벨 5, 납골당 2층 하던 중' in text('#go'); tap('#go'); wait("blackbell.mode === 'play' && blackbell.S.depth === 2")
+    b = js('return [blackbell.S.p.x, blackbell.S.seed, blackbell.S.kills]'); assert abs(a[0] - b[0]) < .3 and a[1:] == b[1:], (a, b)
+    # ---- 게임 목록에도
+    load('/games/', "document.getElementById('blackbell-status').textContent.includes('레벨 5, 납골당 2층')")
+    assert '하던 층' in text('#game-blackbell') or '이어' in text('#blackbell-play')
+    # ---- 연결이 끊김: 이 기기에 두었다가 다음에 열 때 올림
+    load(); tap('#go'); wait("blackbell.mode === 'play'"); time.sleep(.3)
+    js("window.realFetch = fetch; window.fetch = (u, o) => String(u).includes('/api/') ? Promise.reject(new TypeError('x')) : realFetch(u, o); blackbell.hero.gold = 777; blackbell.put(true)"); time.sleep(.2)
+    assert stored()['data']['h']['gold'] != 777 and js('return blackbell.doc.seq > blackbell.doc.sent && !blackbell.online')
+    js('blackbell.pause()'); assert '이 기기에만 저장' in text('.card'); js('window.fetch = realFetch')
+    load(); wait('blackbell.doc.sent === blackbell.doc.seq'); assert stored()['data']['h']['gold'] == 777
+    # ---- 다른 기기에서 더 함: 이 기기에 못 보낸 것이 없으면 말없이 그것으로
+    s = stored(); more = json.loads(json.dumps(s['data'])); more['h']['lv'] = 8
+    assert blackbell.save(me, 'other-device', s['seq'] + 5, s['seq'], more)['stale'] is False
+    load(); assert '레벨 8' in text('#go') and not js('return blackbell.tab')
+    # ---- 양쪽에서 따로 더 함: 어느 것으로 할지 물음
+    tap('#go'); wait("blackbell.mode === 'play'"); time.sleep(.3); wait('blackbell.doc.sent === blackbell.doc.seq'); s = stored(); more['h']['lv'] = 10      # 막 올리던 저장이 끝난 뒤에
+    assert blackbell.save(me, 'other-device', s['seq'] + 5, s['seq'], more)['stale'] is False
+    js('blackbell.hero.gold = 888; blackbell.put(true)'); wait("blackbell.tab === 'ask'"); shot('s1-choose')
+    assert '레벨 10' in text('.card') and '레벨 8' in text('.card') and js("window.ledgerBack(); return blackbell.tab") == 'ask'      # 고를 때까지 닫히지 않음
+    tap('[data-a="0"]'); wait("!blackbell.tab && blackbell.hero.lv === 10"); assert hero('gold') != 888
+    wait('blackbell.doc.sent === blackbell.doc.seq'); s = stored(); more['h']['lv'] = 11; assert blackbell.save(me, 'other-device', s['seq'] + 5, s['seq'], more)['stale'] is False; js('blackbell.hero.gold = 999; blackbell.put(true)'); wait("blackbell.tab === 'ask'")
+    tap('[data-a="1"]'); wait('blackbell.doc.sent === blackbell.doc.seq'); s = stored(); assert (s['data']['h']['lv'], s['data']['h']['gold']) == (10, 999)
+    # ---- 같은 브라우저의 다른 창에서 하기 시작하면 여기는 멈춤
+    first = d.current_window_handle; d.switch_to.new_window('tab'); load(); js("document.getElementById('go').click()"); wait("blackbell.mode === 'play'"); time.sleep(.3)
+    second = d.current_window_handle; d.switch_to.window(first); time.sleep(.3); assert '다른 창에서' in text('.card'); seq = stored()['seq']; js('blackbell.put(true)'); time.sleep(.3); assert stored()['seq'] == seq
+    d.switch_to.window(second); d.close(); d.switch_to.window(first)
+    # ---- 처음부터 새로: 한 번 물어보고
+    load(); tap('#fresh'); assert '되돌릴 수 없어요' in text('.card'); tap('[data-a="1"]'); assert not js('return blackbell.tab') and js('return blackbell.mode') == 'title'
+    tap('#fresh'); tap('[data-a="0"]'); wait("blackbell.mode === 'play' && blackbell.S.town"); wait('blackbell.doc.sent === blackbell.doc.seq'); assert (stored()['data']['h']['lv'], stored()['data']['run']) == (1, None)
+    calm(); print(f'SAVE OK ({time.time() - started:.0f}초)')
+
+    # ---- 앱: 위쪽 바가 없고 '‹ 게임'이 보임. 뒤로가기는 한 겹씩, 다른 탭으로 옮기면 멈춤
+    added = cdp('Page.addScriptToEvaluateOnNewDocument', {'source': "window.LedgerApp = {version: () => '1.74'}"})['identifier']
+    load()
+    assert js("return document.getElementById('site-top').offsetHeight === 0 && document.querySelector('.to-list').offsetHeight > 0 && window.appGesture() === ''") and js('return window.ledgerBack()') is False
+    tap('#go'); wait("blackbell.mode === 'play'"); js('blackbell.enter({ depth: 1, seed: 3 })'); time.sleep(.2)
+    assert js('return ledgerBack() && blackbell.tab') == 'pause' and js('return ledgerBack() && blackbell.tab') == ''
+    js('appTabHidden()'); assert js('return blackbell.tab') == 'pause'; t = js('return blackbell.S.t'); time.sleep(.3); assert js('return blackbell.S.t') == t
+    tap('[data-x]:not(.x)'); time.sleep(.3); assert js('return blackbell.S.t') > t
+    tap('#hold'); tap('[data-q]'); assert js('return blackbell.mode') == 'title'
+    tap('.to-list'); wait("location.pathname === '/games/'")
+    cdp('Page.removeScriptToEvaluateOnNewDocument', {'identifier': added}); print('APP OK')
+
+    # ---- PC: W A S D로 걷고 마우스로 베고 Esc로 멈춤
+    device(False); d.set_window_size(1280, 800); load(); d.find_element('css selector', '#go').click(); wait("blackbell.mode === 'play'"); js('blackbell.enter({ depth: 1, seed: 7 })'); time.sleep(.5)
+    x = js('return blackbell.S.p.x'); ActionChains(d).key_down('d').pause(.5).key_up('d').perform(); assert js('return blackbell.S.p.x') > x + .5
+    js("const S = blackbell.S, f = S.foes.find(f => !f.elite && f.k === 'skel'); window.F0 = f; f.st = 'chase'; f.x = S.p.x + 1.2; f.z = S.p.z; f.hp = f.max = 30; S.p.safe = 9"); time.sleep(.1)
+    x, y = js("const o = {}; blackbell.V.xy(F0.x, .6, F0.z, o); return [o.x, o.y]")
+    ActionChains(d).move_by_offset(0, 0).perform(); a = ActionChains(d); a.w3c_actions.pointer_action.move_to_location(int(x), int(y)); a.click_and_hold().perform(); wait('F0.hp <= 0', 6); ActionChains(d).release().perform()
+    ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert js('return blackbell.tab') == 'pause'; ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert not js('return blackbell.tab')
+    ActionChains(d).send_keys('i').perform(); assert js('return blackbell.tab') == 'bag'; ActionChains(d).send_keys('i').perform(); ActionChains(d).send_keys('k').perform(); assert js('return blackbell.tab') == 'skill'
+    d.set_window_size(390, 844); calm(); print(f'KEYS OK ({time.time() - started:.0f}초)')
+
+
+# 보이는 글자와 단추가 화면 밖으로 나가거나 서로 겹치는지. 창 안은 위아래로 넘기는 곳이라 옆으로만 봄
+CHECK = """const card = document.querySelector('.card'), inside = !document.getElementById('panel').hidden, box = (inside ? card : document.getElementById('stage')).getBoundingClientRect(), out = [], see = [];
+for (const e of document.querySelectorAll(arguments[0])) { const r = e.getBoundingClientRect(); if (!r.width || getComputedStyle(e).visibility === 'hidden') continue; const id = e.id || e.className + ' ' + e.textContent.slice(0, 20);
+  if (r.left < box.left - 1 || r.right > box.right + 1 || !inside && (r.top < box.top - 1 || r.bottom > box.bottom + 1)) out.push('밖 ' + id);
+  if (e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline' && !e.closest('#btns')) out.push('잘림 ' + id); see.push([e, r, id]); }
+if (inside && (box.left < 0 || box.right > innerWidth || box.top < 0 || box.bottom > innerHeight + 1 || card.scrollWidth > card.clientWidth + 1)) out.push('창이 화면보다 큼');
+for (const [a, p, n] of see) for (const [b, q, m] of see) if (a !== b && !a.contains(b) && !b.contains(a) && !a.closest('.about') && !b.closest('.about') && a.compareDocumentPosition(b) & 4) { const w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top); const c = Math.hypot(p.x + p.width / 2 - q.x - q.width / 2, p.y + p.height / 2 - q.y - q.height / 2); if (w > 2 && h > 2 && !(a.matches('.act') && b.matches('.act') && c > (p.width + q.width) / 2)) out.push('겹침 ' + n + ' / ' + m); }
+return [see.length, out]"""
+INSIDE = '.card h2, .card .x, .gold, .card .btn, .card .slot, .info h3, .info li, .info .sub, .node, .limb h3, .about h3, .about p, .land h3, .land p, .land img, .tally div, .tabs button, .extra p, .extra img, .carve button, .cap span, .opts label'
+
+
+def look(sizes=((844, 390), (740, 360), (1280, 800))):
+    n, bad = 0, []
+    for app in (False, True):
+        added = app and cdp('Page.addScriptToEvaluateOnNewDocument', {'source': "window.LedgerApp = {version: () => '1.74'}"})['identifier']
+        for w, h in sizes:
+            d.set_window_size(w, h); device(w < 1000); load()
+
+            def check(name, sel=INSIDE):
+                nonlocal n
+                time.sleep(.05); count, out = js(CHECK, sel)
+                shot(f'look-{"app" if app else "web"}-{w}-{name}')
+                assert count, name
+                if out:
+                    bad.append((app, w, h, name, out[:4]))
+                n += 1
+            check('title', '#title h1, #title .in > p, .to-list, #ear, .side > button, #start .btn, #how')
+            js("document.getElementById('go').click()"); time.sleep(.2); full()
+            check('town', '#goal, #tools button:not([hidden]), #b-atk, #b-roll, .orb, #btns button, #xp')
+            for k in ('bag', 'skills', 'smith', 'trader', 'trunk', 'journey', 'pause'):
+                js(f'blackbell.{k}()'); check(k); js("document.querySelector('.x').click()")
+            js("blackbell.trader(); document.querySelector('[data-t=sell]').click()"); check('sell'); js("document.querySelector('.x').click()")
+            js("blackbell.enter({ depth: 3, seed: 5 }); blackbell.S.goal = 2; blackbell.S.boss.hp = 1; document.getElementById('boss').hidden = false; document.querySelector('#boss b').textContent = blackbell.S.boss.n"); time.sleep(.25)
+            check('floor', '#goal, #boss b, #boss i, #mapb, #tools button, .act, .orb, #btns button, #xp')
+            js("blackbell.pause()"); check('hold'); js("document.querySelector('.x').click()")
+            js("const S = blackbell.S; S.found = blackbell.hero.bag.slice(0, 8); S.over = 'lose'; S.p.hp = 0; S.p.st = 'dead'"); wait("blackbell.tab === 'end'", 4); check('end')
+        if app:
+            cdp('Page.removeScriptToEvaluateOnNewDocument', {'identifier': added})
+    assert not bad, '\n'.join(map(str, bad))
+    calm()
+    print(f'LOOK OK ({n}장, {time.time() - started:.0f}초)')
+
+
+def tall():
+    look(((320, 568), (360, 740), (412, 915), (768, 1024)))
+
+
+def speed():
+    """네 배 느린 휴대폰 흉내: 마을과 층마다 한 장면이 늦지 않고, 층을 만드는 데 오래 걸리지 않음"""
+    device(True); load(); tap('#go'); wait("blackbell.mode === 'play'"); full(); cdp('Emulation.setCPUThrottlingRate', {'rate': 4}); rows = []
+    for depth in range(len(blackbell.FLOORS) + 1):
+        t = js("const t = performance.now(); if (arguments[0]) blackbell.enter({ depth: arguments[0], seed: 21 }); else blackbell.town(); blackbell.step(1 / 60); return performance.now() - t", depth); time.sleep(.6)
+        if depth:      # 괴물 여섯을 깨워 둘레에 세움
+            js("const S = blackbell.S; let n = 0; for (const f of S.foes) if (!f.elite && n < 6) { f.st = 'chase'; f.x = S.p.x + Math.cos(n) * 2.5; f.z = S.p.z + Math.sin(n) * 2.5; n++; } S.p.safe = 60; S.in.atk = true")
+        fps = js("const f = []; const t0 = performance.now(); return new Promise(ok => { const go = t => { f.push(t); if (t - t0 < 2500) requestAnimationFrame(go); else ok((f.length - 1) / (t - f[0]) * 1000); }; requestAnimationFrame(go); })")
+        rows.append((depth, round(t), round(fps)))
+    cdp('Emulation.setCPUThrottlingRate', {'rate': 1}); print('  (층, 만드는 시간 ms, 1초에 그린 장)', rows)
+    assert all(t < 2500 and f > 40 for _, t, f in rows), rows
+    calm(); print(f'SPEED OK ({time.time() - started:.0f}초)')
+
+
+try:
+    for name in sys.argv[1:] or ('play', 'save', 'look', 'tall', 'speed'):
+        {'play': play, 'save': save, 'look': look, 'tall': tall, 'speed': speed}[name]()
+    print('ALL OK')
+finally:
+    d.quit()

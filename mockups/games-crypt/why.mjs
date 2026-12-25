@@ -1,0 +1,4 @@
+import { Sim, freshHero } from './sim.js'; import { Bot } from './bot.js';
+const [dep, sd] = process.argv.slice(2).map(Number), h = freshHero(); h.depth = dep; const S = new Sim(h, sd), b = new Bot(S, .8); let last = 0, k = 0, tr = [];
+for (let i = 0; i < 60 * 300 && !S.over; i++) { b.step(1 / 60); S.step(1 / 60); S.ev.length = 0; if (S.kills !== k || S.goal > 1) { k = S.kills; last = S.t; } if (S.t - last > 56 && i % 30 === 0) tr.push(`${S.p.x.toFixed(1)},${S.p.z.toFixed(1)}/${S.p.st}`); if (S.t - last > 60) break; }
+console.log(`깊이 ${dep} 씨앗 ${sd}: 끝 ${S.over} 열쇠 ${S.key} 단계 ${S.goal} 문 ${S.open} 바닥에 남은 것 ${S.loot.map(l => (l.key ? '열쇠' : l.pot ? '물약' : l.it ? l.it.n : '금화') + '@' + l.x.toFixed(1) + ',' + l.z.toFixed(1)).join(' ') || '없음'} 열쇠 괴물 ${S.foes.filter(f => f.elite === 'key').map(f => f.hp > 0 ? '살아 있음' : '죽음')}\n   지난 4초 자리 ${tr.join('  ')}`);

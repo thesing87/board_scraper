@@ -1094,7 +1094,7 @@ narrowScreen.addEventListener('change', applyLayout);
 // ==========================================
 // 게임 카드: 게임마다 한 줄 (요약은 games.js). 스도쿠는 이 기기에, 나머지는 계정에 저장한 값
 // ==========================================
-let seogo = null, kkachi = null, bagknight = null, submarine = null, minicar = null, skyisle = null, hole = null;     // 계정에 저장한 게임의 요약 (서버에서 받기 전이나 닿지 않으면 null)
+let seogo = null, kkachi = null, bagknight = null, submarine = null, minicar = null, skyisle = null, hole = null, blackbell = null;     // 계정에 저장한 게임의 요약 (서버에서 받기 전이나 닿지 않으면 null)
 const gameRow = (href, name, art, s) => `
         <a class="game-row" href="${href}">
             ${art}
@@ -1117,13 +1117,14 @@ function renderGames() {
         minicar: gameRow('/games/minicar/', '거실 그랑프리', '<img class="game-pic" src="/minicar/icon.webp?v=1" alt="">', minicar || { status: '장난감 자동차로 우리 집 세 바퀴' }),
         skyisle: gameRow('/games/skyisle/', '구름섬 날씨지기', '<img class="game-pic" src="/skyisle/icon.webp?v=b99d2651" alt="">', skyisle || { status: '날씨 친구들과 무지개 샘 지키기' }),
         hole: gameRow('/games/hole/', '꿀꺽 구멍', '<img class="game-pic" src="/hole/icon.webp?v=1" alt="">', hole || { status: '딸기부터 집까지 통째로 삼키기' }),
+        blackbell: gameRow('/games/blackbell/', '검은 종', '<img class="game-pic" src="/blackbell/icon.webp?v=1" alt="">', blackbell || { status: '종소리를 따라 지하로 내려가기' }),
     };
     $('games-body').innerHTML = window.gamesOrder().map(game => rows[game]).join('');      // 게임 목록에서 바꾼 순서
 }
 async function loadGames() {
     renderGames();
     if (!window.seogoSummary || !(await canSee('games'))) return;
-    const [s, k, b, u, m, w, h] = await Promise.all([window.seogoSummary(), window.kkachiSummary(), window.bagknightSummary(), window.submarineSummary(), window.minicarSummary(), window.skyisleSummary(), window.holeSummary()]);
+    const [s, k, b, u, m, w, h, l] = await Promise.all([window.seogoSummary(), window.kkachiSummary(), window.bagknightSummary(), window.submarineSummary(), window.minicarSummary(), window.skyisleSummary(), window.holeSummary(), window.blackbellSummary()]);
     seogo = s || seogo;
     kkachi = k || kkachi;
     bagknight = b || bagknight;
@@ -1131,6 +1132,7 @@ async function loadGames() {
     minicar = m || minicar;
     skyisle = w || skyisle;
     hole = h || hole;
+    blackbell = l || blackbell;
     renderGames();
 }
 

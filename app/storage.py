@@ -548,6 +548,15 @@ def _create_schema(conn):
         );
         CREATE INDEX IF NOT EXISTS idx_hole_scores_week ON hole_scores(created_at);
 
+        -- 게임 '검은 종' (blackbell.py)의 저장, 한 사람에 하나. seq: 저장 순번, dev: 저장한 화면, data: 기사와 하던 층(json)
+        CREATE TABLE IF NOT EXISTS blackbell_saves (
+            user_id    INTEGER PRIMARY KEY REFERENCES ledger_users(id) ON DELETE CASCADE,
+            seq        INTEGER NOT NULL,
+            dev        TEXT NOT NULL,
+            data       TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
         -- 만화 뷰어(/comics/)의 읽던 위치. path는 만화 폴더(COMICS_DIR) 기준 상대 경로, page는 0부터
         -- 동영상 이어 보기 위치 (초)
         CREATE TABLE IF NOT EXISTS video_progress (

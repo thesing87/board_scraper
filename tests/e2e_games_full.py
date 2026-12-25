@@ -28,10 +28,11 @@ READY = {'seogo': "typeof page !== 'undefined' && page === 'home' && ready", 'kk
          'submarine': "document.getElementById('app').classList.contains('ready') && submarine.S.mode === 'port'",
          'minicar': "document.getElementById('app').classList.contains('ready') && minicar.S.mode === 'title'",
          'skyisle': "typeof ready !== 'undefined' && ready && document.body.classList.contains('ready')",
-         'hole': "!!window.hole && hole.S.mode === 'title' && document.getElementById('stage').parentElement.classList.contains('ready')"}
-START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go', 'minicar': '#go', 'skyisle': '#leave .hot', 'hole': '#go'}
-PAUSE = {'seogo': '#pause', 'kkachi': '#pause', 'bagknight': '#stop', 'submarine': '#hud [data-do=pause]', 'minicar': '#hud [data-do=pause]', 'skyisle': '#stop', 'hole': '#hold'}
-LIVE = {'seogo': "page === 'play'", 'kkachi': "page === 'play'", 'bagknight': 'live', 'submarine': "submarine.S.mode === 'play'", 'minicar': "minicar.S.mode === 'play'", 'skyisle': 'live', 'hole': "hole.S.mode === 'play'"}
+         'hole': "!!window.hole && hole.S.mode === 'title' && document.getElementById('stage').parentElement.classList.contains('ready')",
+         'blackbell': "!!window.blackbell && blackbell.ready && blackbell.mode === 'title'"}
+START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go', 'minicar': '#go', 'skyisle': '#leave .hot', 'hole': '#go', 'blackbell': '#go'}
+PAUSE = {'seogo': '#pause', 'kkachi': '#pause', 'bagknight': '#stop', 'submarine': '#hud [data-do=pause]', 'minicar': '#hud [data-do=pause]', 'skyisle': '#stop', 'hole': '#hold', 'blackbell': '#hold'}
+LIVE = {'seogo': "page === 'play'", 'kkachi': "page === 'play'", 'bagknight': 'live', 'submarine': "submarine.S.mode === 'play'", 'minicar': "minicar.S.mode === 'play'", 'skyisle': 'live', 'hole': "hole.S.mode === 'play'", 'blackbell': "(blackbell.mode === 'play' && !blackbell.stop)"}
 FULL = "document.fullscreenElement === document.documentElement && document.documentElement.classList.contains('in-app')"
 
 
@@ -57,9 +58,11 @@ def tap(sel):
 
 
 FLICK = {'seogo': (90, 750)}     # 스틱이 왼쪽 아래에 고정된 게임은 그 위에서
+AWAY = {'blackbell': 'blackbell.S.p.x = 25; blackbell.S.p.z = 30'}     # 마을 사람 곁까지 걸어가 창이 열리지 않게 빈 마당에서
 def flick_then_tap(g, times=4):
     """게임판에서 손가락을 휙 떼고 바로 멈춤 단추를 누르기를 되풀이해 단추가 눌린 횟수 (멈추지는 않게 여기서 가로챔)"""
     wait(LIVE[g], 30)
+    js(AWAY.get(g, ''))
     js("window.CK = 0; const q = arguments[0]; window.addEventListener('click', e => { if (e.target.closest(q)) { CK++; e.stopImmediatePropagation(); } }, true)", PAUSE[g])
     for k in range(times):
         x, y = FLICK.get(g, (200, 540))
@@ -158,7 +161,7 @@ try:
             time.sleep(.8)
             assert not js('return !!document.fullscreenElement'), g
             # 하는 동안의 단추와 글자
-            for sel in {'seogo': ['#lv', '#time', '#pause'], 'kkachi': ['#score', '#pause'], 'bagknight': ['#stop', '#hp'], 'sudoku': ['#board', '#timer'], 'submarine': ['#airn', '#hud [data-do=pause]'], 'minicar': ['#rank', '#time', '#hud [data-do=pause]', '#drift'], 'skyisle': ['#stop', '#spring', '#gold', '#next', '#cards'], 'hole': ['#hold', '#time', '#xp', '#goals']}[g]:
+            for sel in {'seogo': ['#lv', '#time', '#pause'], 'kkachi': ['#score', '#pause'], 'bagknight': ['#stop', '#hp'], 'sudoku': ['#board', '#timer'], 'submarine': ['#airn', '#hud [data-do=pause]'], 'minicar': ['#rank', '#time', '#hud [data-do=pause]', '#drift'], 'skyisle': ['#stop', '#spring', '#gold', '#next', '#cards'], 'hole': ['#hold', '#time', '#xp', '#goals'], 'blackbell': ['#hold', '#goal', '#bar', '#b-atk']}[g]:
                 r = js("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.left, r.top, r.width]", sel)
                 assert r[2] > 0 and r[0] >= left and r[1] >= top, (g, sel, w, r)
             assert js("return document.documentElement.scrollWidth <= innerWidth"), (g, w)

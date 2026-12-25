@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>검은 종</title>
+    <link rel="icon" href="/blackbell/icon.webp?v=1" type="image/webp">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#F4F5F7">
+    <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/blackbell.css">
+    <link rel="stylesheet" href="/nav.css">
+    <link rel="stylesheet" href="/game-share.css">
+    <link rel="modulepreload" href="/vendor/three/three.module.min.js">
+    <link rel="modulepreload" href="/blackbell-rules.js">
+    <link rel="modulepreload" href="/blackbell-map.js">
+    <link rel="modulepreload" href="/blackbell-sim.js">
+    <link rel="modulepreload" href="/blackbell-view.js">
+    <link rel="modulepreload" href="/blackbell-stage.js">
+    <link rel="modulepreload" href="/blackbell-actor.js">
+    <link rel="modulepreload" href="/blackbell-light.js">
+    <link rel="modulepreload" href="/blackbell-fx.js">
+    <link rel="modulepreload" href="/blackbell-sound.js">
+    <script src="/nav.js" defer></script>
+    <script src="/game-full.js" defer></script>
+    <script src="/game-share.js" defer></script>
+    <script type="module" src="/blackbell.js"></script>
+</head>
+<body>
+    <!-- 공통 상단 바 (nav.css·nav.js). 하는 동안에는 숨김 -->
+    <header class="site-top" id="site-top">
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <a class="back-link" href="/games/" aria-label="게임 목록으로"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></a>
+                <span class="site-top-mark" style="background:#5A4128" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M6 17c1.6-1.6 1.6-4 1.6-6a4.4 4.4 0 0 1 8.8 0c0 2 0 4.4 1.6 6zM10.5 20.5h3"></path></svg></span>
+                <p>검은 종</p>
+            </div>
+            <div class="site-top-tools"></div>
+        </div>
+        <nav class="site-nav" data-current="games"></nav>
+    </header>
+
+    <main class="stage" id="stage" data-mode="title">
+        <canvas id="cv" aria-label="기사가 걸어 다니며 싸우는 3D 던전"></canvas>
+        <canvas id="hud" aria-hidden="true"></canvas>
+        <div id="hurt"></div>
+        <div id="veil"></div>
+
+        <!-- 하는 동안 보이는 것 -->
+        <section id="ui" hidden>
+            <div id="top">
+                <div id="goal"></div>
+                <div id="boss" hidden><b></b><i><u></u><s></s></i></div>
+            </div>
+            <button type="button" id="mapb" aria-label="지도 크게 보기"><canvas id="map" width="300" height="300"></canvas></button>
+            <div id="tools">
+                <button type="button" id="hold" aria-label="잠깐 멈추기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg></button>
+                <button type="button" id="home" aria-label="마을로 가는 문 열기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8 7h-2.4v8h-4v-5h-3.2v5h-4v-8H4z"></path></svg></button>
+            </div>
+            <div id="pad">
+                <button type="button" class="act" id="b-atk" aria-label="공격"><img src="/blackbell/k-attack.webp?v=1" alt=""><em>공격</em></button>
+                <button type="button" class="act sk" id="b-0" aria-label="회오리 베기"><img src="/blackbell/k-spin.webp?v=1" alt=""><i></i><em>1</em><b></b></button>
+                <button type="button" class="act sk" id="b-1" aria-label="불꽃 가르기"><img src="/blackbell/k-wave.webp?v=1" alt=""><i></i><em>2</em><b></b></button>
+                <button type="button" class="act sk" id="b-2" aria-label="도약 강타"><img src="/blackbell/k-leap.webp?v=1" alt=""><i></i><em>3</em><b></b></button>
+                <button type="button" class="act sk" id="b-roll" aria-label="구르기"><img src="/blackbell/k-roll.webp?v=1" alt=""><i></i><em>띄어쓰기</em><b></b></button>
+            </div>
+            <div id="stick" hidden><i></i></div>
+            <div id="bar">
+                <div class="orb hp"><canvas width="152" height="152"></canvas><b id="hpn"></b></div>
+                <div id="mid">
+                    <div id="btns">
+                        <button type="button" id="b-pot" aria-label="물약 마시기"><img src="/blackbell/i-potion.webp?v=1" alt=""><i></i><b></b></button>
+                        <button type="button" id="b-bag" aria-label="가방 열기"><img src="/blackbell/i-armor.webp?v=1" alt=""><em>가방</em><b hidden></b></button>
+                        <button type="button" id="b-skill" aria-label="기술 창 열기"><img src="/blackbell/k-heat.webp?v=1" alt=""><em>기술</em><b hidden></b></button>
+                    </div>
+                    <div id="xp"><i></i><span></span></div>
+                </div>
+                <div class="orb mp"><canvas width="152" height="152"></canvas><b id="mpn"></b></div>
+            </div>
+            <div id="say" role="status"></div>
+            <div id="toast" role="status"></div>
+        </section>
+        <div id="fade"></div>
+
+        <!-- 첫 화면 -->
+        <section id="title">
+            <div class="pic"></div>
+            <div class="head">
+                <a class="to-list" href="/games/">‹ 게임</a>
+                <div class="side"><button type="button" class="round" id="ear" aria-pressed="false" aria-label="소리 끄기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"></path><path class="wave" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"></path><path class="cut" d="M17 9.5l5 5M22 9.5l-5 5"></path></svg></button></div>
+            </div>
+            <div class="in">
+                <h1>검은 종</h1>
+                <p>종소리를 따라 무너진 대성당 아래로 내려가요</p>
+                <div id="load" role="status" aria-label="불러오는 중"><i></i></div>
+                <div id="start" hidden><button type="button" class="btn" id="go"></button><button type="button" class="btn dim" id="fresh" hidden>처음부터 새로</button><small id="how"></small></div>
+            </div>
+        </section>
+
+        <!-- 가방·기술·대장간·상점·창고·여정·멈춤·끝 (blackbell.js가 채움) -->
+        <div id="panel" hidden><div class="card" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+        <div id="err" hidden><p>게임을 불러오지 못했어요.</p><button type="button" class="btn" id="retry">다시 불러오기</button></div>
+    </main>
+</body>
+</html>
