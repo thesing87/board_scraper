@@ -29,7 +29,7 @@ a { color: inherit; text-decoration: none; }
 .game-play { height: 42px; padding: 0 22px; border-radius: 999px; background: #FFD43B; color: #111111; font-size: 15px; font-weight: 800; display: inline-flex; align-items: center; white-space: nowrap; box-shadow: 0 3px 0 #B97A12; }
 .game:active .game-play { transform: translateY(2px); box-shadow: 0 1px 0 #B97A12; }
 /* 목록 위의 단추들: 크게·작게, 순서 바꾸기 */
-.games-tools { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; margin-bottom: -4px; color: var(--band-ink); }
+.games-tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; margin-bottom: -4px; color: var(--band-ink); }
 .games-tools[hidden], .game-rows[hidden], .games.ordering .game-slot { display: none; }
 .games-tools b { font-size: 17px; font-weight: 800; }
 #order-bar { width: 100%; max-width: 560px; margin-inline: auto; }      /* 넓은 화면에서도 아래 줄들과 같은 너비로 */
@@ -58,6 +58,7 @@ a { color: inherit; text-decoration: none; }
 .small .game-title { font-size: 18px; }
 .small .game-status { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .small :is(.game-desc, .game-records, .game-play), .games.small button.game-share.on-card { display: none; }
+@media (max-width: 380px) { .tool-chip { padding: 0 10px; gap: 5px; } .tool-two { gap: 6px; } .size-seg button { width: 40px; } }      /* 좁은 휴대폰에서도 한 줄에 */
 @media (max-width: 820px) {
     .games { padding: 14px 14px 28px; grid-template-columns: minmax(0, 1fr); gap: 14px; }
     .game { min-height: 48.8vw; padding: 64px 14px 13px; }

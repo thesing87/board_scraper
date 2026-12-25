@@ -20,7 +20,8 @@ button.game-share.on-card { top: 12px; right: 12px; }
 .game.ybox + button.game-share.on-card { right: 16px; }
 @media (hover: hover) { button.game-share:is(.on-card, .on-top):hover { background: rgba(14, 10, 28, .85); } }
 
-/* 손님 주소로 들어온 화면의 위쪽 바 */
+/* 손님 주소로 들어온 화면의 위쪽 바. 전체 주소로 온 손님의 목록에는 순서 바꾸기와 공유가 없음 */
+.guest #games-tools .tool-two { display: none; }
 .guest-tag { flex: none; padding: 3px 9px; border-radius: 999px; background: #FFD43B; color: #111; font-size: 12px; font-weight: 700; white-space: nowrap; }
 
 /* 창: 휴대폰은 아래에서, 넓은 화면은 가운데 */

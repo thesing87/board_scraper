@@ -332,7 +332,7 @@ def _create_schema(conn):
             last_used    TEXT NOT NULL
         );
 
-        -- 게임을 외부인에게 공유하는 손님 주소 (guests.py): 게임마다 하나. is_on: 관리자가 끄면 0. 손님의 기록은 여기가 아니라 guests.db에
+        -- 게임을 외부인에게 공유하는 손님 주소 (guests.py): 게임마다 하나와 게임 전부(all). is_on: 관리자가 끄면 0. 손님의 기록은 여기가 아니라 guests.db에
         CREATE TABLE IF NOT EXISTS game_links (
             game    TEXT PRIMARY KEY,
             key     TEXT NOT NULL,

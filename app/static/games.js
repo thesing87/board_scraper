@@ -63,7 +63,7 @@
             status: idle(d),
             progress: 0,
             ...run && playing(run),
-            records: [rank ? `이번 주 ${where || '가족'} ${rank}위` : '', best ? score(best, d) : ''].filter(Boolean).join(' · '),
+            records: [rank && !window.GUEST ? `이번 주 ${where || '가족'} ${rank}위` : '', best ? score(best, d) : ''].filter(Boolean).join(' · '),
         };
     };
     window.seogoSummary = kept('seogo', run => ({ status: `레벨 ${run.level}, 새벽까지 ${Math.floor(run.left / 60)}:${String(run.left % 60).padStart(2, '0')}`, progress: 1 - run.left / 600 }));
@@ -75,7 +75,8 @@
     window.holeSummary = kept('hole', null, d => d.plays ? `${d.where_to} ${d.pct}%까지 삼켰어요` : '거실에서 딸기부터 삼켜 보세요', (best, d) => `별 ${best}/${d.most}`);
     window.blackbellSummary = kept('blackbell', run => ({ status: `레벨 ${run.level}, ${run.place}`, progress: (run.floor - .5) / run.floors }), d => d.plays ? d.cleared ? '서리 성주를 쓰러뜨렸어요' : `${d.where_to}까지 열었어요` : '종소리를 따라 지하로 내려가 보세요', best => `레벨 ${best}`);
 
-    if (!document.getElementById('game-sudoku')) return;
+    if (!document.getElementById('games-tools')) return;
+    const here = game => !!document.getElementById(`game-${game}`);      // 전체 주소로 온 손님(game-share.js)의 목록에는 꺼 둔 게임이 없음
     if (window.LedgerApp) document.documentElement.classList.add('in-app');
     // 하던 게임 가운데 맨 위 하나만 굵은 테두리
     const ring = () => {
@@ -91,9 +92,9 @@
     };
     function render() {
         const s = window.sudokuSummary();
-        fill('sudoku', s.status, [s.records, s.won ? `완성 ${s.won}판` : ''].filter(Boolean).join(' · '), s.playing);
+        if (here('sudoku')) fill('sudoku', s.status, [s.records, s.won ? `완성 ${s.won}판` : ''].filter(Boolean).join(' · '), s.playing);
         for (const [game, ask, name] of [['seogo', window.seogoSummary, '하던 판'], ['kkachi', window.kkachiSummary, '담던 병'], ['bagknight', window.bagknightSummary, '하던 모험'], ['submarine', window.submarineSummary], ['minicar', window.minicarSummary], ['skyisle', window.skyisleSummary, '하던 판'], ['hole', window.holeSummary], ['blackbell', window.blackbellSummary, '하던 층']])
-            ask().then(g => { if (g) fill(game, (g.playing ? `${name}: ` : '') + g.status, g.records, g.playing); });
+            if (here(game)) ask().then(g => { if (g) fill(game, (g.playing ? `${name}: ` : '') + g.status, g.records, g.playing); });
     }
 
     /* ───────── 순서와 크기 ───────── */
@@ -101,7 +102,7 @@
     const list = document.querySelector('.games'), rows = $('game-rows');
     const slot = game => $(`game-${game}`).closest('.game-slot') || $(`game-${game}`);      // 공유 버튼과 함께 묶인 칸 (game-share.js)
     const order = () => [...rows.children].map(r => r.dataset.game);
-    const arrange = () => window.gamesOrder().forEach(game => list.appendChild(slot(game)));
+    const arrange = () => window.gamesOrder().filter(here).forEach(game => list.appendChild(slot(game)));
     const GRIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.9"/><circle cx="15" cy="6" r="1.9"/><circle cx="9" cy="12" r="1.9"/><circle cx="15" cy="12" r="1.9"/><circle cx="9" cy="18" r="1.9"/><circle cx="15" cy="18" r="1.9"/></svg>';
     let ordering = false, touched = false, dirty = false, drag = null, back;      // touched: 이 화면에서 순서 바꾸기를 연 적이 있음, dirty: 계정에 보낼 것이 있음
 
@@ -224,7 +225,7 @@
 
     setSize(read('games_size') === 'small' ? 'small' : 'big');
     arrange();
-    prefs({ action: 'get', keys: ['games_order'] }).then(d => {
+    if (!window.GUEST) prefs({ action: 'get', keys: ['games_order'] }).then(d => {
         if (touched) return;      // 답을 기다리는 사이에 바꾼 순서를 옛 순서로 덮지 않게
         window.gamesOrderTake((d.prefs || {}).games_order);
         arrange();

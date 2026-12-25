@@ -1,5 +1,5 @@
 """게임을 외부인에게 공유하는 손님 주소 (guests.py, /play/게임/비밀글자, /api/games/links, /api/admin/games): 로그인 없이 그 게임만, 가족의 기록과 섞이지 않기,
-손님끼리도 섞이지 않기, 끄거나 바꾸면 예전 주소와 쿠키가 바로 막히기, 하던 기록은 새 주소에서도 이어지기, 너무 많이 보내면 막기, 손님 화면에 가족 이야기와 링크가 없는지"""
+손님끼리도 섞이지 않기, 전체 주소(/play/all/비밀글자)로 목록과 켜 둔 게임 모두, 끄거나 바꾸면 예전 주소와 쿠키가 바로 막히기, 하던 기록은 새 주소에서도 이어지기, 너무 많이 보내면 막기, 손님 화면에 가족 이야기와 링크가 없는지"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, owner_login
@@ -89,8 +89,9 @@ def rows(week):
 # 1) 주소: 게임을 볼 수 있는 가족만 받음. 부를 때마다 같은 주소
 assert ask('/api/games/links')[0] == 401 and ask('/api/games/links', friend)[0] == 403
 links = json.loads(ask('/api/games/links', mom)[1])['links']
-assert set(links) == set(guests.GAMES) and all(re.fullmatch(rf'{BASE}/play/{g}/[A-Za-z0-9]{{12}}', u) for g, u in links.items()), links
-assert json.loads(ask('/api/games/links', mom)[1])['links'] == links and len({u.rsplit('/', 1)[1] for u in links.values()}) == 9
+assert set(links) == {'all', *guests.GAMES} and all(re.fullmatch(rf'{BASE}/play/{g}/[A-Za-z0-9]{{12}}', u) for g, u in links.items()), links
+assert json.loads(ask('/api/games/links', mom)[1])['links'] == links and len({u.rsplit('/', 1)[1] for u in links.values()}) == 10
+whole = links.pop('all')
 
 # 2) 손님 화면: 메뉴·링크·가족 이야기가 없고, 대화방에 보일 그림과 말이 있음. 그림은 로그인 없이도 받음
 for g, u in links.items():
@@ -177,7 +178,7 @@ def admin(**body):
 assert ask('/api/admin/games', mom, {'action': 'off', 'game': 'seogo'})[0] == 401 and guests.links()['seogo']['on']
 code, a = admin(action='list')
 row = {x['game']: x for x in a['games']}
-assert code == 200 and list(row) == list(guests.GAMES) and row['seogo']['guests'] == 2 and row['seogo']['last'] and row['sudoku']['saves'] is False and row['sudoku']['guests'] == 0, a
+assert code == 200 and list(row) == ['all', *guests.GAMES] and row['all']['name'] == '모든 게임' and row['all']['on'] and row['seogo']['guests'] == 2 and row['seogo']['last'] and row['sudoku']['saves'] is False and row['sudoku']['guests'] == 0, a
 assert 'key' not in row['seogo'] and all(admin(**b)[0] == 400 for b in ({'action': 'off'}, {'action': 'off', 'game': 'chess'}, {'action': 'off', 'game': ['seogo']}, {'action': 'drop', 'game': 'seogo'}, {}))
 assert not next(x for x in admin(action='off', game='seogo')[1]['games'] if x['game'] == 'seogo')['on']
 assert ask(links['seogo'][len(BASE):])[0] == 404 and call('seogo', me['seogo'])[0] == 401 and end('seogo', me['seogo'], 'run-late1')[0] == 401
@@ -190,6 +191,60 @@ fresh = json.loads(ask('/api/games/links', mom)[1])['links']['seogo']
 assert fresh and fresh != links['seogo'] and ask(links['seogo'][len(BASE):])[0] == 404 and call('seogo', me['seogo'])[0] == 401
 moved = visit('seogo', me['seogo'])
 assert moved != me['seogo'] and moved.split('.')[1] == me['seogo'].split('.')[1] and call('seogo', moved)[1]['plays'] == 1
+
+# 6-1) 전체 주소: 로그인 없이 목록이 열리고, 켜 둔 게임을 모두 함. 목록과 게임에 가족 이야기와 다른 화면으로 가는 길이 없음
+home = whole[len(BASE):] + '/'
+code, html, head = ask(whole[len(BASE):])
+assert code == 200 and ask(home)[0] == 200 and f'class="guest" data-home="{home}"' in html and 'data-no-share' in html and '<h1>게임</h1><span class="guest-tag">' in html
+body = re.sub(r'<!--.*?-->', '', html.split('<body>')[1], flags=re.S)
+assert not re.search(r'site-nav|가족|우리 집|href="/games/', body) and re.findall(r'<a [^>]*href="([^"]+)"', body) == [f'{home}{g}/' for g in guests.GAMES], body
+assert all(f'<span class="game-desc">{about}</span>' in body for _, about in guests.GAMES.values()) and 'rel="manifest"' not in html and 'content="noindex"' in html and 'no-store' in head['Cache-Control']
+pic = urllib.request.urlopen(re.search(r'og:image" content="([^"]+)"', html).group(1))
+assert pic.headers['Content-Type'] == 'image/jpeg' and 20000 < len(pic.read()) < 300000 and f'og:url" content="{BASE}{home}"' in html
+for file in re.findall(r'(?:src|href)="(/[^"]+)"', html):
+    assert ask(file)[0] == 200, file
+jar = lambda head: {c.split('=')[0][6:]: c.split(';')[0] for c in head.get_all('Set-Cookie')}
+mine = jar(head)
+assert set(mine) == set(guests.GAMES) and len({c.split('.')[1] for c in mine.values()}) == 9 and all(c.endswith('; Path=/; Max-Age=15552000; HttpOnly; SameSite=Lax') for c in head.get_all('Set-Cookie'))
+before = guests.counts()
+for g in guests.GAMES:
+    code, html, head = ask(f'{home}{g}/', '; '.join(mine.values()))
+    body = re.sub(r'<!--.*?-->', '', html.split('<body>')[1], flags=re.S)
+    assert code == 200 and jar(head) == {g: mine[g]} and '손님으로 하는 중' in html and not re.search(r'site-nav|가족|순위</', body) and set(re.findall(r'<a [^>]*href="([^"]+)"', body)) == {home}, g
+    if g != 'sudoku':
+        assert call(g, mine[g], query='?brief=1')[0] == 200, g
+assert guests.counts() == before       # 둘러보기만 해서는 손님이 생기지 않음
+for g in SAVED:
+    assert end(g, mine[g], 'run-whole1')[0] == 200 and {(x['name'], x['me']) for x in rows(call(g, mine[g])[1]['week'])} == {('나', True)} and 'run-whole1' not in json.dumps(call(g, mom)[1]), g
+# 게임 하나짜리 주소로 하던 사람이 전체 주소로 와도 그 기록 그대로. 거꾸로도
+old = visit('hole', me['hole'])
+came = jar(ask(home, old)[2])
+assert came['hole'].split('.')[1] == old.split('.')[1] and came['hole'] != old and call('hole', came['hole'])[1]['week'] == call('hole', old)[1]['week'] and visit('hole', came['hole']) == old
+# 가족은 원래 화면으로, 게임 기능이 없는 회원은 손님으로. 다른 글자나 게임 하나짜리 주소의 글자로는 목록이 열리지 않음
+assert ask(home, mom)[2]['Location'] == '/games/' and ask(f'{home}hole/', mom)[2]['Location'] == '/games/hole/' and ask(home, friend)[0] == 200
+assert all(ask(p)[0] == 404 for p in ('/play/all/', f'/play/all/{"a" * 12}/', f"/play/all/{links['hole'].rsplit('/', 1)[1]}/", f'{home}chess/', f'{home}all/', f"{links['hole'][len(BASE):]}/kkachi/"))
+assert ask('/games/', '; '.join(mine.values()))[0] == 302 and ask('/api/games/links', '; '.join(mine.values()))[0] == 401
+# 꺼 둔 게임은 목록에서도 빠지고 저장도 막힘. 나머지는 그대로
+admin(action='off', game='sudoku'); admin(action='off', game='minicar')
+html = ask(home)[1]
+assert 'minicar' not in html and '/sudoku/' not in html and html.count('class="game"') == 7 and set(jar(ask(home)[2])) == set(guests.GAMES) - {'sudoku', 'minicar'}
+assert ask(f'{home}minicar/')[0] == 404 and call('minicar', mine['minicar'])[0] == 401 and call('hole', mine['hole'])[0] == 200
+admin(action='on', game='sudoku'); admin(action='on', game='minicar')
+assert call('minicar', mine['minicar'])[1]['week']
+# 전체 주소를 끄면 그 주소와 그리로 받은 쿠키만 막히고, 게임 하나짜리 주소는 그대로. 새 주소로 바꾸면 하던 기록을 이어 감
+admin(action='off', game='all')
+assert ask(home)[0] == 404 and '닫혔어요' in ask(home)[1] and ask(f'{home}hole/')[0] == 404 and call('hole', mine['hole'])[0] == 401 and call('hole', old)[0] == 200 and ask(links['hole'][len(BASE):])[0] == 200
+assert json.loads(ask('/api/games/links', mom)[1])['links']['all'] is None
+assert next(x for x in admin(action='renew', game='all')[1]['games'] if x['game'] == 'all')['on']
+fresh = json.loads(ask('/api/games/links', mom)[1])['links']['all']
+assert fresh != whole and ask(home)[0] == 404 and call('hole', mine['hole'])[0] == 401
+moved = jar(ask(fresh[len(BASE):], '; '.join(mine.values()))[2])
+assert all(moved[g].split('.')[1] == mine[g].split('.')[1] and moved[g] != mine[g] for g in guests.GAMES) and rows(call('hole', moved['hole'])[1]['week'])
+for g in guests.GAMES:
+    guests.set_on(g, False)
+assert ask(fresh[len(BASE):])[0] == 404       # 켜 둔 게임이 하나도 없으면 닫힌 것과 같음
+for g in guests.GAMES:
+    guests.set_on(g, True)
 
 # 7) 너무 많이 보내면 429 (읽기는 그대로). 오래 오지 않은 손님의 기록은 지워짐
 guests.NEW_PER_IP = len(guests._seen[('new', '127.0.0.1')]) + 1

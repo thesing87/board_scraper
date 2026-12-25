@@ -1,8 +1,9 @@
-"""게임을 외부인에게 공유하기: 손님 주소(/play/게임/비밀글자)와 손님의 기록.
+"""게임을 외부인에게 공유하기: 손님 주소(/play/게임/비밀글자, 게임 전부는 /play/all/비밀글자)와 손님의 기록.
 주소를 받은 사람은 로그인 없이 그 게임만 해요. 다른 화면과 가족의 기록에는 닿지 못해요
 
-- 손님 주소: 게임마다 하나 (board.db의 game_links). 관리자가 끄거나 새 주소로 바꾸면 예전 주소로 들어온 사람도 바로 막힘
-- 손님인지는 쿠키 guest_게임이름 = 비밀글자.손님열쇠 로 봄. 열쇠는 sha256만 저장
+- 손님 주소: 게임마다 하나와 게임 전부의 것 하나 (board.db의 game_links). 관리자가 끄거나 새 주소로 바꾸면 예전 주소로 들어온 사람도 바로 막힘
+- 전체 주소는 게임 목록을 열고, 거기서 켜 둔 게임을 모두 함. 따로 꺼 둔 게임은 목록에서 빠짐. 새로 생긴 게임은 저절로 들어감
+- 손님인지는 쿠키 guest_게임이름 = 비밀글자.손님열쇠 로 봄 (전체 주소로 와도 게임마다 하나씩이라, 게임 하나짜리 주소로 하던 기록이 이어짐). 열쇠는 sha256만 저장
 - 손님의 기록은 가족의 것과 다른 파일(guests.db)에 둠. 게임의 셈은 games.py·kkachi.py 등을 그대로 쓰고,
   그동안만 storage._db()가 이 파일을 엶 (storage.borrow_db). 표의 모양은 board.db의 게임 표를 따라감
 - 게임을 볼 수 있는 사람(user_features)을 그 손님 하나로 해 두어, 순위·유령 차·온 가족의 성에는 자기 것만 보임"""
@@ -32,6 +33,8 @@ GAMES = {
     'hole': ('꿀꺽 구멍', '구멍을 움직여 딸기부터 집까지 통째로 삼키는 3D 게임'),
     'blackbell': ('검은 종', '무너진 대성당 아래로 내려가 괴물을 베고 장비를 모으는 3D 던전 게임'),
 }
+ALL = 'all'                           # 게임 전부의 주소
+NAMES = {ALL: '모든 게임', **{g: name for g, (name, _) in GAMES.items()}}      # 손님 주소가 있는 것들
 LETTERS = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'      # 헷갈리는 l·o·I·O·0·1은 뺌
 KEY_LEN = 12
 KEEP_DAYS = 180                       # 이만큼 오지 않은 손님의 기록은 지움 (쿠키도 이만큼)
@@ -55,15 +58,15 @@ def _new_key():
 
 
 def links():
-    """{게임: {'key', 'on', 'made_at'}}. 아직 없는 게임의 주소는 만들어서"""
+    """{게임이나 ALL: {'key', 'on', 'made_at'}}. 아직 없는 주소는 만들어서"""
     with _db() as conn:
         rows = {r['game']: r for r in conn.execute("SELECT * FROM game_links")}
-        if any(g not in rows for g in GAMES):
+        if any(g not in rows for g in NAMES):
             with conn:
                 conn.executemany("INSERT OR IGNORE INTO game_links(game, key, made_at) VALUES(?, ?, ?)",
-                                 [(g, _new_key(), _now()) for g in GAMES if g not in rows])
+                                 [(g, _new_key(), _now()) for g in NAMES if g not in rows])
             rows = {r['game']: r for r in conn.execute("SELECT * FROM game_links")}
-    return {g: {'key': rows[g]['key'], 'on': bool(rows[g]['is_on']), 'made_at': rows[g]['made_at']} for g in GAMES}
+    return {g: {'key': rows[g]['key'], 'on': bool(rows[g]['is_on']), 'made_at': rows[g]['made_at']} for g in NAMES}
 
 
 def set_on(game, on):
@@ -80,9 +83,16 @@ def renew(game):
 
 
 def key_ok(game, key):
+    """그 게임을 지금 할 수 있는 비밀글자인지: 그 게임의 것이나 전체 주소의 것. 꺼 둔 게임은 전체 주소로도 못 함"""
     with _db() as conn:
-        row = conn.execute("SELECT key FROM game_links WHERE game = ? AND is_on = 1", (game,)).fetchone()
-    return bool(row) and isinstance(key, str) and secrets.compare_digest(row['key'].encode(), key.encode())
+        on = {r['game']: r['key'] for r in conn.execute("SELECT game, key FROM game_links WHERE game IN (?, ?) AND is_on = 1", (game, ALL))}
+    return game in on and isinstance(key, str) and any(secrets.compare_digest(k.encode(), key.encode()) for k in on.values())
+
+
+def open_games(key):
+    """전체 주소의 비밀글자로 할 수 있는 게임들. 꺼 두었거나 예전 주소면 빈 목록"""
+    now = links()
+    return [g for g in GAMES if now[g]['on']] if key_ok(ALL, key) else []
 
 
 # ==========================================
@@ -211,20 +221,38 @@ def counts():
 # ==========================================
 # 손님이 보는 화면
 # ==========================================
-def page(game, html, base, path):
-    """게임 화면을 손님에게 맞춤: 메뉴와 목록으로 가는 링크를 빼고, 대화방에 붙였을 때 보일 그림과 말을 넣음"""
+NOTE = '손님으로 하는 중'
+
+
+def page(game, html, base, path, home=''):
+    """게임 화면을 손님에게 맞춤: 메뉴와 목록으로 가는 링크를 빼고, 대화방에 붙였을 때 보일 그림과 말을 넣음.
+    전체 주소로 왔으면 home(손님의 게임 목록)으로 돌아가는 링크는 남김"""
     name, about = GAMES[game]
-    note = '손님으로 하는 중'
-    html = html.replace('<html lang="ko">', '<html lang="ko" class="guest">', 1)
+    if home:
+        html = html.replace('href="/games/"', f'href="{home}"')
+    else:
+        html = re.sub(r'\s*<a class="back-link".*?</a>', '', html, flags=re.S)
+        html = re.sub(r'<a class="(to-list|app-back-btn)"[^>]*>.*?</a>', rf'<span class="\1">{NOTE}</span>', html)
+    html = re.sub(r'>(?:가족 )?순위</button>', '>내 기록</button>', html)
+    return _for_guest(html, name, name, about, base, path, game, home)
+
+
+def list_page(html, base, home, games):
+    """전체 주소로 온 손님의 게임 목록: 할 수 있는 게임만, 카드는 손님 화면으로 (순서 바꾸기와 공유는 game-share.css가 숨김)"""
+    for g, (_, about) in GAMES.items():
+        card = re.compile(rf'\s*<a class="game" href="/games/{g}/".*?</a>', re.S)
+        html = card.sub(lambda m: re.sub(r'(<span class="game-desc">).*?(</span>)', rf'\g<1>{about}\2', m[0]).replace(f'/games/{g}/', f'{home}{g}/') if g in games else '', html)
+    return _for_guest(html, '게임', '게임 모음', '로그인 없이 바로 하는 게임들. 퍼즐부터 3D 모험까지 골라서 해 보세요', base, home, 'games', home)
+
+
+def _for_guest(html, heading, title, about, base, path, art, home):
+    html = html.replace('<html lang="ko">', '<html lang="ko" class="guest"' + (f' data-home="{home}"' if home else '') + '>', 1)
     html = html.replace('<header class="site-top"', '<header class="site-top" data-no-share', 1)
     html = re.sub(r'\s*<nav class="site-nav"[^>]*></nav>', '', html)
-    html = re.sub(r'\s*<a class="back-link".*?</a>', '', html, flags=re.S)
     html = re.sub(r'\s*<link rel="manifest"[^>]*>', '', html)
-    html = re.sub(r'<a class="(to-list|app-back-btn)"[^>]*>.*?</a>', rf'<span class="\1">{note}</span>', html)
-    html = re.sub(rf'(<(h1|p)>{name}</\2>)', rf'\1<span class="guest-tag">{note}</span>', html, count=1)
-    html = re.sub(r'>(?:가족 )?순위</button>', '>내 기록</button>', html)
+    html = re.sub(rf'(<(h1|p)>{heading}</\2>)', rf'\1<span class="guest-tag">{NOTE}</span>', html, count=1)
     meta = ''.join(f'\n    <meta property="og:{k}" content="{v}">' for k, v in (
-        ('type', 'website'), ('title', name), ('description', about), ('url', base + path), ('image', f'{base}/{game}/share.jpg?v=1'),
+        ('type', 'website'), ('title', title), ('description', about), ('url', base + path), ('image', f'{base}/{art}/share.jpg?v=1'),
         ('image:width', '1200'), ('image:height', '630'), ('locale', 'ko_KR')))
     return html.replace('</title>', f'</title>\n    <meta name="robots" content="noindex">\n    <meta name="description" content="{about}">{meta}', 1)
 

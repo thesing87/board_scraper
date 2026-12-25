@@ -890,6 +890,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._serve_static(*STATIC_FILES[pure_path])
             elif self.PLAY_RE.fullmatch(pure_path):
                 self._serve_play(*self.PLAY_RE.fullmatch(pure_path).groups())
+            elif self.PLAY_ALL_RE.fullmatch(pure_path):
+                self._serve_play_all(*self.PLAY_ALL_RE.fullmatch(pure_path).groups())
             elif pure_path in ('/card', '/card/'):
                 # 예전 '카드 혜택 한도' 화면 → 카드 실적
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
@@ -960,7 +962,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 # 등록 없이 찾아보기 (누구나): lawd_cd만 있으면 그 지역의 단지 목록, apt_seq도 있으면 그 단지의 모든 거래
                 self._handle_apt_lookup(query.get('lawd_cd', [''])[0].strip(), query.get('apt_seq', [''])[0])
             elif pure_path == '/api/games/links':
-                # 게임을 외부인에게 공유하는 손님 주소 (guests.py). 게임을 볼 수 있는 가족만
+                # 게임을 외부인에게 공유하는 손님 주소 (guests.py, all은 게임 전부). 게임을 볼 수 있는 가족만
                 if self._feature_user(None, 'games', '게임 공유'):
                     base = self._claude_base()
                     self._send_data(200, {'success': True, 'links': {g: f"{base}/play/{g}/{v['key']}" if v['on'] else None for g, v in guests.links().items()}})
@@ -1185,8 +1187,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_body(200, content, {'webp': 'image/webp', 'glb': 'model/gltf-binary', 'json': 'application/json'}[match.group(2)],
                         cache_control='public, max-age=2592000')
 
-    # 게임의 그림과 글꼴, 3D 모양과 소리 (app/static/게임이름/). 화면이 주소에 판 번호(?v=)를 붙이니 오래 보관
-    GAME_ART_RE = re.compile(r'/(sudoku|seogo|kkachi|bagknight|submarine|minicar|skyisle|hole|blackbell)/([a-z0-9-]{1,40})\.(webp|jpg|woff2|json|mp3)')
+    # 게임의 그림과 글꼴, 3D 모양과 소리 (app/static/게임이름/, games/는 전체 주소를 대화방에 붙였을 때의 그림). 화면이 주소에 판 번호(?v=)를 붙이니 오래 보관
+    GAME_ART_RE = re.compile(r'/(games|sudoku|seogo|kkachi|bagknight|submarine|minicar|skyisle|hole|blackbell)/([a-z0-9-]{1,40})\.(webp|jpg|woff2|json|mp3)')
     GAME_ART_TYPES = {'webp': 'image/webp', 'jpg': 'image/jpeg', 'woff2': 'font/woff2', 'json': 'application/json', 'mp3': 'audio/mpeg'}
 
     def _serve_game_art(self, match):
@@ -3705,6 +3707,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         'blackbell': (blackbell, '검은 종', {'save': ('dev', 'seq', 'was', 'data')}),
     }
     PLAY_RE = re.compile(rf'/play/({"|".join(guests.GAMES)})/([A-Za-z0-9]{{1,40}})/?')
+    PLAY_ALL_RE = re.compile(rf'/play/{guests.ALL}/([A-Za-z0-9]{{1,40}})(?:/({"|".join(guests.GAMES)}))?/?')
 
     def _guest_token(self, game, key=None):
         """손님 쿠키(비밀글자.손님열쇠)의 열쇠. key를 주지 않으면 그 비밀글자가 지금 쓰는 주소의 것일 때만. 없으면 빈 글"""
@@ -3723,13 +3726,32 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         if not guests.key_ok(game, key):
             self._send_body(404, guests.CLOSED_PAGE.encode('utf-8'), 'text/html; charset=utf-8')
             return
-        content = load_static(os.path.join(STATIC_DIR, f'{game}.html'))[0].decode('utf-8')
-        html = guests.page(game, content, self._claude_base(), f'/play/{game}/{key}').encode('utf-8')
-        # 주소를 새로 바꿔도 하던 기록은 이어지게 열쇠는 그대로 둠
-        token = self._guest_token(game, key) or guests.new_token()
-        self._send_body(200, html, 'text/html; charset=utf-8', {
-            'Content-Security-Policy': CONTENT_SECURITY_POLICY, 'X-Robots-Tag': 'noindex',
-            'Set-Cookie': f'guest_{game}={key}.{token}; Path=/; Max-Age={guests.KEEP_DAYS * 24 * 3600}; HttpOnly; SameSite=Lax'}, cache_control='private, no-store')
+        self._send_play(guests.page(game, self._game_html(game), self._claude_base(), f'/play/{game}/{key}'), key, [game])
+
+    def _serve_play_all(self, key, game):
+        """전체 주소: 손님의 게임 목록(/play/all/비밀글자/)과 거기서 고른 게임(…/게임/). 가족이 열면 원래 화면으로"""
+        if self._member_has('games'):
+            self._send_body(302, b'', 'text/plain; charset=utf-8', {'Location': f'/games/{game}/' if game else '/games/'})
+            return
+        on = guests.open_games(key)
+        if not on or game and game not in on:
+            self._send_body(404, guests.CLOSED_PAGE.encode('utf-8'), 'text/html; charset=utf-8')
+            return
+        home = f'/play/{guests.ALL}/{key}/'
+        if game:
+            self._send_play(guests.page(game, self._game_html(game), self._claude_base(), f'{home}{game}/', home), key, [game])
+        else:
+            self._send_play(guests.list_page(self._game_html('games'), self._claude_base(), home, on), key, on)
+
+    @staticmethod
+    def _game_html(name):
+        return load_static(os.path.join(STATIC_DIR, f'{name}.html'))[0].decode('utf-8')
+
+    def _send_play(self, html, key, on):
+        """손님 화면과, 거기서 할 수 있는 게임마다의 손님 쿠키. 주소가 바뀌어도 하던 기록은 이어지게 열쇠는 그대로 둠"""
+        cookies = [f'guest_{g}={key}.{self._guest_token(g, key) or guests.new_token()}; Path=/; Max-Age={guests.KEEP_DAYS * 24 * 3600}; HttpOnly; SameSite=Lax' for g in on]
+        self._send_body(200, html.encode('utf-8'), 'text/html; charset=utf-8', {
+            'Content-Security-Policy': CONTENT_SECURITY_POLICY, 'X-Robots-Tag': 'noindex', 'Set-Cookie': cookies}, cache_control='private, no-store')
 
     def _game_call(self, game, work, write=False):
         """work(그 사람의 번호)의 결과를 보냄. 게임을 볼 수 있는 가족이 아니면 손님 쿠키를 보고, 손님이면 손님의 기록에서"""
@@ -3778,22 +3800,22 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         raise games.GameError('잘못된 요청입니다.')
 
     def _handle_admin_games(self):
-        """관리자 페이지의 '게임 손님 주소' {action: list|on|off|renew, game}. 답은 늘 바뀐 뒤의 목록"""
+        """관리자 페이지의 '게임 손님 주소' {action: list|on|off|renew, game(all이면 전체 주소)}. 답은 늘 바뀐 뒤의 목록"""
         if not self._authorize(self._body.get('password', ''), '게임 손님 주소'):
             return
         action, game = self._body.get('action'), self._body.get('game')
         if action != 'list':
-            if action not in ('on', 'off', 'renew') or not isinstance(game, str) or game not in guests.GAMES:
+            if action not in ('on', 'off', 'renew') or not isinstance(game, str) or game not in guests.NAMES:
                 self._send_json(400, False, '❌ 잘못된 요청입니다.')
                 return
             if action == 'renew':
                 guests.renew(game)
             else:
                 guests.set_on(game, action == 'on')
-            log_msg(f"[게임] 손님 주소 {action}: {guests.GAMES[game][0]}")
+            log_msg(f"[게임] 손님 주소 {action}: {guests.NAMES[game]}")
         links, counts = guests.links(), guests.counts()
         self._send_data(200, {'success': True, 'games': [
-            {'game': g, 'name': guests.GAMES[g][0], 'on': v['on'], 'made_at': v['made_at'], 'saves': g in self.GAME_API, **counts[g]} for g, v in links.items()]})
+            {'game': g, 'name': guests.NAMES[g], 'on': v['on'], 'made_at': v['made_at'], 'saves': g in self.GAME_API, **counts.get(g, {})} for g, v in links.items()]})
 
     def _handle_minicar_live(self):
         """함께 달리기 (minicar_live.py): {action: gather, room, track}이면 달릴 방을 찾거나 엶 (로그인 쿠키로).

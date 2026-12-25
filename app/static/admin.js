@@ -196,7 +196,7 @@
                 <div class="person-head">
                     <div class="person-who">
                         <span class="person-name">${esc(g.name)}<span class="tag ${g.on ? 'is-admin' : 'is-none'}">${g.on ? '열림' : '꺼 둠'}</span></span>
-                        <span class="person-sub">${!g.saves ? '기록은 손님 기기에만 남아요' : g.guests ? `손님 ${g.guests}명 · 마지막 ${day(g.last)}` : '아직 기록을 남긴 손님이 없어요'}</span>
+                        <span class="person-sub">${g.game === 'all' ? '주소 하나로 켜 둔 게임을 모두 할 수 있어요' : !g.saves ? '기록은 손님 기기에만 남아요' : g.guests ? `손님 ${g.guests}명 · 마지막 ${day(g.last)}` : '아직 기록을 남긴 손님이 없어요'}</span>
                     </div>
                     <div class="person-actions">
                         ${g.on ? `<button type="button" class="btn is-small" data-op="link-renew" data-game="${esc(g.game)}">새 주소로 바꾸기</button>` : ''}

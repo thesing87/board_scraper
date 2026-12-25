@@ -1,6 +1,7 @@
 """게임을 외부인에게 공유하기 (game-share.js, 서버 guests.py): 목록의 카드마다 단추 → '주소 복사 / 공유하기' 창 → 복사·보내기·꺼 둔 게임·주소를 못 받을 때
 → 게임에서는 위쪽 바의 '공유', 앱과 전체화면에서는 첫 화면 오른쪽 위의 단추 (하는 동안에는 없음) → 앱의 공유 창과 뒤로가기
-→ 받은 사람은 로그인 없이 아홉 게임을 시작하고 기록이 남음, 가족 이야기와 다른 화면으로 가는 길이 없음 → 관리자 페이지에서 끄고 켜고 바꾸기"""
+→ 받은 사람은 로그인 없이 아홉 게임을 시작하고 기록이 남음, 가족 이야기와 다른 화면으로 가는 길이 없음 → 관리자 페이지에서 끄고 켜고 바꾸기.
+'전체 공유'로 보낸 주소를 받은 사람은 e2e_games_share_all.py에서"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -128,6 +129,28 @@ try:
     js("window.fetch = REAL; document.querySelector('[data-share=copy]').click()")
     wait('COPIED.length === 2')
     assert js('return COPIED[1]') == url['minicar']
+    # 전체 공유: 목록 위의 단추와 위쪽 바의 '공유'가 같은 창을 엶
+    for sel in ('#share-all', '.site-share-btn'):
+        n = js('return COPIED.length')
+        click(sel)
+        wait(SHOWN)
+        assert js("return document.querySelector('.share-sheet').innerText").split('\n')[0] == '모든 게임' and note() == '받은 사람은 로그인 없이 모든 게임을 할 수 있어요', sel
+        wait("document.querySelector('.share-head img').naturalWidth === 1200")
+        click('[data-share=copy]')
+        wait(f'COPIED.length === {n + 1}')
+        assert js('return COPIED.at(-1)') == url['all'], sel
+        wait('!' + OPEN)
+    click('#share-all')
+    wait(SHOWN)
+    click('[data-share=share]')
+    wait('SENT.length === 2')
+    assert js('return SENT[1]') == {'title': '게임', 'text': '게임 같이 해요!', 'url': url['all']}
+    wait('!' + OPEN)
+    guests.set_on('all', False)
+    click('#share-all')
+    wait("document.querySelector('.share-sheet [data-part=note]').textContent.includes('모든 게임의 손님 주소를 꺼 두었어요')")
+    js("document.querySelector('.share-x').click()")
+    guests.set_on('all', True)
     print('LIST OK')
 
     # ---- 게임 (PC): 위쪽 바의 '공유'가 같은 창을 엶. 첫 화면의 단추는 없음. 창에서 누른 글쇠가 게임을 시작하지 않음
@@ -187,6 +210,20 @@ try:
             if g != 'sudoku' and w == 412:
                 js("document.querySelector(arguments[0]).click()", START[g])
                 wait(SEEN + ' === 0', 10)
+        # 목록 위의 '전체 공유': 좁은 휴대폰에서도 크게·작게, 순서 바꾸기와 한 줄에
+        d.get(BASE + '/games/')
+        wait("document.querySelectorAll('.game-slot').length === 9")
+        r = js("return ['.size-seg', '#order-btn', '#share-all'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right, r.top + r.height / 2] })")
+        assert r[0][0] >= 0 and r[0][1] < r[1][0] and r[1][1] < r[2][0] and r[2][1] <= w and max(x[2] for x in r) - min(x[2] for x in r) < 2 and js('return document.documentElement.scrollWidth') <= w, (w, r)
+        tap('#share-all')
+        wait(SHOWN)
+        assert js('return ledgerBack()') is True and not js('return ' + OPEN)
+        tap('#share-all')
+        wait(SHOWN)
+        tap('[data-share=share]')
+        wait('SENT.length === 1')
+        assert js('return SENT[0]') == ['게임', f"게임 같이 해요!\n{url['all']}"]
+        wait('!' + OPEN)
     off_every_page(app)
     off_every_page(none)
     print('APP OK')
@@ -253,7 +290,8 @@ try:
     js("localStorage.admin_token = arguments[0]", key)
     d.get(BASE + '/admin/')
     row = lambda g: js("return document.querySelector(`[data-link=${arguments[0]}]`).innerText", g)
-    wait("document.querySelectorAll('[data-link]').length === 9")
+    wait("document.querySelectorAll('[data-link]').length === 10")
+    assert js("return document.querySelector('[data-link]').dataset.link") == 'all' and '모든 게임' in row('all') and '켜 둔 게임을 모두' in row('all') and '열림' in row('all'), row('all')
     assert '손님 1명' in row('kkachi') and '기기에만' in row('sudoku') and all('열림' in row(g) for g in READY), [row(g) for g in READY]
     d.find_element('css selector', '[data-link=seogo] [data-op=link-off]').click()
     d.switch_to.alert.dismiss()
