@@ -69,6 +69,7 @@ import java.io.File;
  * 1.61부터: 로그인해야 여는 화면(게임 등)이 사이트 로그인 창(/board/?next=탭 페이지)으로 보내면 막지 않고 그 탭 안에서 엶 (loginFor).
  * 로그인하면 로그인 창이 원래 화면으로 돌려보냄
  * 1.73부터: 게임 탭에서 게임을 여는 동안 전체화면 (applyFull). 게임 목록·다른 탭으로 가면 원래대로
+ * 1.75부터: 게임을 여는 동안에는 화면 옆을 밀어 뒤로 가지 않음 (holdEdges). 아래 단추 줄의 뒤로 단추는 그대로
  * 1.71부터: 앱 아이콘을 길게 누르면 '노래 녹음 시작' (SongShortcut) → 노래 탭을 열고 바로 녹음
  */
 public class MainActivity extends Activity implements Updater.Host {
@@ -590,7 +591,8 @@ public class MainActivity extends Activity implements Updater.Host {
     /**
      * 뒤로가기: 페이지에 열린 것(설정·고치기·색 고르기·메모 목록 등)이 있으면 그것부터 닫고,
      * 게임 탭에서 스도쿠를 보고 있으면 게임 목록으로, 가계부·근무표·게임 탭이면 홈 탭으로 (앱이 탭에 새 페이지를 열면 그 탭의 이전 기록은 지우므로 예전 페이지로 돌아가지 않음), 홈 탭이면 '한 번 더 누르면 종료' 안내
-     * → 2초 안에 한 번 더 누르면 앱을 뒤로 보냄 (다시 열면 보던 화면 그대로)
+     * → 2초 안에 한 번 더 누르면 앱을 뒤로 보냄 (다시 열면 보던 화면 그대로).
+     * 게임을 여는 동안 화면 옆을 민 것이면 아무것도 하지 않음 (1.75부터). 페이지를 다 읽기 전(gameHold가 아직 없음)에는 갇히지 않게 그대로 뒤로
      */
     private long backAt;
 
@@ -600,7 +602,12 @@ public class MainActivity extends Activity implements Updater.Host {
             closeMore();
             return;
         }
-        web.evaluateJavascript("(window.ledgerBack && window.ledgerBack()) ? 'closed' : ''", r -> {
+        String held = full && backBySwipe() ? "window.gameHold ? 'held' : " : "";
+        web.evaluateJavascript(held + "(window.ledgerBack && window.ledgerBack()) ? 'closed' : ''", r -> {
+            if (r != null && r.contains("held")) {
+                toast("밀어서 뒤로 가기는 꺼 두었어요. 나가려면 게임 첫 화면의 '‹ 게임'을 눌러 주세요");
+                return;
+            }
             if (r != null && r.contains("closed")) return;
             if (web.canGoBack()) {
                 web.goBack();
@@ -767,6 +774,7 @@ public class MainActivity extends Activity implements Updater.Host {
         pages.addView(moreWrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web = webs[TAB_HOME];
         root.addView(pages, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (full) holdEdges(); });   // 전체화면이 되며 커지거나 돌렸을 때
         paintLook();
         return root;
     }
@@ -1288,6 +1296,29 @@ public class MainActivity extends Activity implements Updater.Host {
             w.setAttributes(p);
         }
         hideSystemBars();
+        holdEdges();
+    }
+
+    /**
+     * 게임을 여는 동안 화면 양옆을 밀어도 뒤로 가지 않고 아래 단추 줄도 나오지 않게 함 (1.75부터, 안드로이드 10 이상).
+     * 보통은 한쪽에 200dp까지만 받아 주지만, 단추 줄을 숨긴 전체화면에서는 화면 높이 전체를 받아 줌.
+     * 위·아래를 밀어 단추 줄이 잠깐 나온 동안은 안드로이드가 이것을 보지 않으므로 onBackPressed에서도 막음
+     */
+    private void holdEdges() {
+        if (android.os.Build.VERSION.SDK_INT < 29) return;
+        root.setSystemGestureExclusionRects(full
+                ? java.util.Collections.singletonList(new android.graphics.Rect(0, 0, root.getWidth(), root.getHeight()))
+                : java.util.Collections.emptyList());
+    }
+
+    /** 화면 옆을 밀어 뒤로 가는 휴대폰인지 (아래 단추로 뒤로 가는 휴대폰은 양옆에 미는 자리가 없음) */
+    private boolean backBySwipe() {
+        if (android.os.Build.VERSION.SDK_INT < 29) return false;
+        android.view.WindowInsets in = getWindow().getDecorView().getRootWindowInsets();
+        if (in == null) return false;
+        android.graphics.Insets side = android.os.Build.VERSION.SDK_INT >= 30
+                ? in.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemGestures()) : in.getSystemGestureInsets();
+        return side.left > 0 && side.right > 0;
     }
 
     /** 상태 표시줄과 아래 단추 줄을 full에 맞게 숨기거나 보임 */

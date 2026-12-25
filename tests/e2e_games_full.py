@@ -1,6 +1,7 @@
 """게임 전체화면 (game-full.js): PC는 위쪽 바의 단추 → 켜지면 앱과 같은 모양, 나가면 원래대로 → 휴대폰은 게임을 누르면 저절로,
 나간 뒤에는 저절로 켜지 않음, 링크를 누를 때는 켜지 않음 → YeYe홈 앱에서는 앱이 하므로 아무것도 하지 않음
-→ 카메라 구멍(안전 영역)을 비킴 (세움·눕힘) → 게임마다 앱에서 '‹ 게임'으로 목록에 돌아감. 앱 쪽은 MainActivity의 applyFull"""
+→ 카메라 구멍(안전 영역)을 비킴 (세움·눕힘) → 게임마다 앱에서 '‹ 게임'으로 목록에 돌아감. 앱 쪽은 MainActivity의 applyFull.
+게임을 골라 나눠 돌릴 수 있음: python tests/e2e_games_full.py seogo kkachi"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -31,6 +32,7 @@ READY = {'seogo': "typeof page !== 'undefined' && page === 'home' && ready", 'kk
          'hole': "!!window.hole && hole.S.mode === 'title' && document.getElementById('stage').parentElement.classList.contains('ready')",
          'blackbell': "!!window.blackbell && blackbell.ready && blackbell.mode === 'title'"}
 START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go', 'minicar': '#go', 'skyisle': '#leave .hot', 'hole': '#go', 'blackbell': '#go'}
+START = {g: sel for g, sel in START.items() if g in (sys.argv[1:] or START)}
 PAUSE = {'seogo': '#pause', 'kkachi': '#pause', 'bagknight': '#stop', 'submarine': '#hud [data-do=pause]', 'minicar': '#hud [data-do=pause]', 'skyisle': '#stop', 'hole': '#hold', 'blackbell': '#hold'}
 LIVE = {'seogo': "page === 'play'", 'kkachi': "page === 'play'", 'bagknight': 'live', 'submarine': "submarine.S.mode === 'play'", 'minicar': "minicar.S.mode === 'play'", 'skyisle': 'live', 'hole': "hole.S.mode === 'play'", 'blackbell': "(blackbell.mode === 'play' && !blackbell.stop)"}
 FULL = "document.fullscreenElement === document.documentElement && document.documentElement.classList.contains('in-app')"
@@ -109,7 +111,7 @@ try:
         if g == 'sudoku':
             assert js("return document.getElementById('diffs').previousElementSibling.id") == 'sizes'
     open_game('seogo')
-    ActionChains(d).click(d.find_element('css selector', START['seogo'])).perform()
+    ActionChains(d).click(d.find_element('css selector', '.go .btn.main')).perform()
     wait("page === 'play'")
     time.sleep(.3)
     assert not js('return !!document.fullscreenElement')      # PC는 시작을 눌러도 저절로 켜지지 않음
