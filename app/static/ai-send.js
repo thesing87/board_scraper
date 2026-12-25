@@ -1,6 +1,6 @@
 // Claude에게 파일 보내기 (/ai/send/{주소}, claude_files.py): 사진과 문서, 3D 파일을 모아 하나씩 올리고(PUT), 다 올리면 닫음(POST)
 const $ = id => document.getElementById(id);
-const MAX = { photo: 3, doc: 3, model: 3 }, WORDS = { photo: '사진은 3장', doc: '문서는 3개', model: '3D 파일은 3개' }, MODEL = /\.(blend|glb|fbx|obj|stl)$/i, MAX_MB = 20, PHOTO_SIDE = 1536;       // claude_files.py·localai.py와 같게. 사진은 ai.js처럼 줄여서 보냄
+const MAX = { photo: 3, doc: 3, model: 3 }, WORDS = { photo: '사진은 3장', doc: '문서는 3개', model: '3D 파일은 3개' }, MODEL = /\.(blend|glb|fbx|obj|stl)$/i, MAX_MB = { doc: 20, model: 90 }, PHOTO_SIDE = 1536;       // claude_files.py·localai.py와 같게. 사진은 ai.js처럼 줄여서 보냄
 const start = JSON.parse($('send').dataset.state), address = location.pathname.replace(/\/+$/, ''), closing = Date.now() + start.left * 1000;
 const items = start.files.map(f => ({ ...f, state: 'sent' }));          // {kind: photo|doc|model, name, size, body, thumb, state: ready|busy|sent|bad, note}
 let sending = false, adding = 0, ended = false;
@@ -74,7 +74,7 @@ async function add(files) {
         try {
             if (items.filter(f => f.kind === kind).length >= MAX[kind]) throw new Error(`${WORDS[kind]}까지 보낼 수 있어요.`);
             if (!file.size) throw new Error(`${file.name}: 빈 파일이에요.`);
-            if (kind !== 'photo' && file.size > MAX_MB * 1024 * 1024) throw new Error(`${file.name}: ${kind === 'doc' ? '문서는' : '3D 파일은'} 한 개에 ${MAX_MB}MB까지 보낼 수 있어요.`);
+            if (kind !== 'photo' && file.size > MAX_MB[kind] * 1024 * 1024) throw new Error(`${file.name}: ${kind === 'doc' ? '문서는' : '3D 파일은'} 한 개에 ${MAX_MB[kind]}MB까지 보낼 수 있어요.`);
             const f = { kind, name: file.name, size: file.size, body: file, state: 'ready' };
             items.push(f);
             show();

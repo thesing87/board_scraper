@@ -465,6 +465,17 @@ TOOLS = [
           title={'type': 'string', 'maxLength': localai_blender.MAX_TITLE, 'description': "Shown to the user on the dashboard, a few words in the user's language. First call: the name of the thing, such as 나무 의자. Later calls: what changes, such as 다리 8cm 늘림"},
           job_id={'type': 'integer', 'description': 'job_id of the scene to change. With the job_id of a failed run_in_blender it starts again from the scene that one started from'},
           upload_id={'type': 'string', 'description': "upload_id from get_upload_link: puts the user's own .blend, .glb, .fbx, .obj or .stl files into the scene before the script runs"}),
+    _tool('repair_3d_model', '3D 모델 고치기', "Finds and repairs defects of one GLB model on the home PC with a ready-made tool: small holes, floating bits and inside-out parts. Prefer it to writing a repair script for run_in_blender: it needs no code. "
+          "With the high-detail original (source) it also rebuilds the shape and its textures from that, which removes dark blotches, torn surfaces and lost detail; without source it cannot do that. With faces and no source it makes the model lighter. "
+          'It measures before and after and keeps the old model unless the new one is clearly better. The original file is never changed. The picture shows before (top) and after (bottom): look at it before you tell the user that it is fixed. '
+          'Usually takes 1 to 4 minutes. Models with bones or animation, and textures in separate files, are not supported.',
+          job_id={'type': 'integer', 'description': 'job_id of the 3D model to repair, from generate_3d_model, run_in_blender or repair_3d_model'},
+          upload_id={'type': 'string', 'description': 'upload_id from get_upload_link, with the .glb to repair and, if there is one, its high-detail original'},
+          source={'type': 'string', 'description': 'File name of the high-detail original among the uploaded files. Needed when two files were sent'},
+          faces={'type': 'integer', 'description': 'Number of faces to aim for. Without it: a little more than the model has now', 'minimum': localai_blender.FIX_FACES[0], 'maximum': localai_blender.FIX_FACES[1]},
+          kind={'type': 'string', 'enum': list(localai_blender.FIX_KINDS), 'description': 'cloth for thin layers such as clothes, solid for the rest. Found out by itself when left out'},
+          check={'type': 'boolean', 'default': False, 'description': 'Only measure, change nothing'},
+          title={'type': 'string', 'maxLength': localai_blender.MAX_TITLE, 'description': "Shown to the user on the dashboard, a few words in the user's language"}),
     _tool('render_blender_scene', '블렌더 그림 뽑기', 'Renders one picture of a 3D scene on the home PC (Blender Cycles) without changing the scene: from run_in_blender or generate_3d_model. Use it to check a detail, or for a finished picture. Takes 10 to 60 seconds. '
           'The result is a picture that edit_image and generate_video accept.', required=('job_id',), job_id=_JOB,
           view={'type': 'string', 'enum': list(localai_blender.VIEWS), 'default': 'corner', 'description': "Where to look from. corner is the front, a little from the right and above. left and right are the viewer's. camera uses the active camera of the scene"},
@@ -515,6 +526,8 @@ def _result(user, job_id, base):
         return _text(f"Still running (job_id {job_id}): {got['step']}. Call get_result with this job_id to keep waiting.")
     if got['state'] == 'cancelled':
         return _text(f'Job {job_id} was cancelled.', True)
+    if (got['made'] or {}).get('repair') and got['state'] == 'error':
+        return _text(f"Repair job {job_id} failed: {got['error']}" + (f"\n\n{got['text']}" if got['text'] else '') + '\n\nThe original is unchanged.', True)
     if got['mode'] == 'blender' and got['state'] == 'error':
         return _text(f"Blender job {job_id} failed: {got['error']}" + (f"\n\n{got['text']}" if got['text'] else '')
                      + (f"\n\nNo scene was saved; earlier results are unchanged. To try again, call run_in_blender with the whole corrected script and job_id {job_id}: it starts from the same scene as this one did. Files from upload_id have to be given again."
@@ -549,6 +562,8 @@ def _result(user, job_id, base):
                     f"{TILTED.format(round(got['made']['tilt'])) if got['made'].get('tilt', 0) >= 1 else ''}"
                     f"{'Built from separate pieces: body, ' + ', '.join(built) + (', attached to a skeleton. ' if got['made'].get('bones') else '. ') if built else ''}"
                     f"The user can turn it and download it as GLB, {'.blend ' if 'model.blend' in got['files'] else ''}or STL (longest side {PRINT_CM} cm) on the dashboard (login needed): {link}")
+    elif got['made'].get('fix'):
+        out = _text(_fix_text(got, job_id, link))
     elif got['made']['kind'] == 'blender':
         out = _text(_scene_text(got, job_id, link))
     else:
@@ -559,6 +574,18 @@ def _result(user, job_id, base):
         with open(found[0], 'rb') as f:
             out['content'].append({'type': 'image', 'data': base64.b64encode(f.read()).decode(), 'mimeType': 'image/jpeg'})
     return out
+
+
+def _fix_text(got, job_id, link):
+    """3D 고치기: 바꿨는지, 흠 점수, 도구가 한 말"""
+    fix = got['made']['fix']
+    head = (f"Checked only, nothing was changed (job_id {job_id}). Defect score {fix['before']:g} (lower is better, 0 is clean)." if fix['check'] else
+            f"Repaired (job_id {job_id}). Defect score {fix['before']:g} -> {fix['after']:g} (lower is better), {got['made']['faces']:,} faces (before {fix['faces']:,}). The picture shows before (top) and after (bottom)." if fix['changed'] else
+            f"No version was clearly better, so the model was left as it is (job_id {job_id}). Defect score {fix['before']:g} (lower is better).")
+    source = {'none': ' No high-detail original was given, so only holes, floating bits and inside-out parts could be repaired.', 'used': '',
+              'unusable': ' The file given as source is a different model or could not be aligned, so it was not used.'}[fix['source']]
+    return (head + source + f"\n\nReport of the tool (Korean):\n{got['text']}\n\nget_files gives {'the repaired' if fix['changed'] else 'the unchanged'} model.glb. run_in_blender with this job_id changes it further. "
+            f"The user can turn it and download it on the dashboard (login needed): {link}")
 
 
 def _scene_text(got, job_id, link):
@@ -617,7 +644,7 @@ def _upload_text(user, base):
     link = f"{base}/ai/send/{_ticket('send', user['link_id'], box_id)}"
     mb = lambda n: n // 1024 // 1024
     return _text(f'upload_id: {box_id}\nThe address takes up to {localai.MAX_PICTURES} photos (JPG, PNG or WEBP, {mb(claude_files.MAX_PHOTO_BYTES)} MB each, {mb(claude_files.MAX_PHOTOS_BYTES)} MB together) and {localai.MAX_DOCS} documents '
-                 f'({mb(claude_files.MAX_FILE_BYTES)} MB each; PDF, Word, Excel, PowerPoint, HWP, text) and {claude_files.MAX_MODELS} 3D files for run_in_blender ({mb(claude_files.MAX_FILE_BYTES)} MB each; .blend, .glb, .fbx, .obj, .stl) for {claude_files.SEND_SECONDS // 60} minutes.\n'
+                 f'({mb(claude_files.MAX_FILE_BYTES)} MB each; PDF, Word, Excel, PowerPoint, HWP, text) and {claude_files.MAX_MODELS} 3D files for run_in_blender and repair_3d_model ({mb(claude_files.MAX_MODEL_BYTES)} MB each; .blend, .glb, .fbx, .obj, .stl) for {claude_files.SEND_SECONDS // 60} minutes.\n'
                  f'If you can run commands where the files are, send each file with this command (keep the slash at the end of the address; curl.exe in Windows PowerShell):\ncurl -sS --fail-with-body -T "FILE" "{link}/"\n'
                  f'Otherwise give the user this link to choose the files, and wait until they say that they sent them: {link}\nThen call check_upload, or pass upload_id to another tool.')
 
@@ -628,7 +655,7 @@ def _arrived(user, box_id):
         return _text('Nothing has arrived yet.' + ('' if got['state'] == 'open' else ' The address no longer works: call get_upload_link for a new one.'))
     out = _text('\n'.join([f"Photo {i}: {p['name']} ({_size(p['size'])})" for i, p in enumerate(got['photos'], 1)]
                           + [f"Document: {d['name']} ({_size(d['size'])}{'' if d['read']['all'] else '; long, so the local model reads the parts that match the question'})" for d in got['docs']]
-                          + [f"3D file: {f['name']} ({_size(f['size'])}), for run_in_blender" for f in got['models']]
+                          + [f"3D file: {f['name']} ({_size(f['size'])}), for run_in_blender or repair_3d_model" for f in got['models']]
                           + (['The address is still open, so more files may come.'] if got['state'] == 'open' else [])))
     room = SHOW_BYTES
     for i, (p, path) in enumerate(zip(got['photos'], got['paths']), 1):
@@ -723,6 +750,10 @@ def _call(user, name, args, base):
     if name == 'run_in_blender':
         files = claude_files.models(user['id'], args['upload_id']) if 'upload_id' in args else ()
         return _result(user, localai_blender.make(user['id'], args['script'], args['title'], args.get('job_id'), files)['message_id'], base)
+    if name == 'repair_3d_model':
+        files = claude_files.models(user['id'], args['upload_id']) if 'upload_id' in args else ()
+        options = {k: args[k] for k in ('title', 'source', 'faces', 'kind', 'check') if k in args}
+        return _result(user, localai_blender.fix(user['id'], from_id=args.get('job_id'), files=files, **options)['message_id'], base)
     if name == 'render_blender_scene':
         look = {k: args[k] for k in ('turn', 'up', 'zoom', 'focus', 'light', 'shape', 'quality', 'transparent') if k in args}
         return _result(user, localai_blender.picture(user['id'], args['job_id'], args.get('view', 'corner'), **look)['message_id'], base)

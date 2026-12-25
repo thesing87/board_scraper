@@ -14,6 +14,10 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
+# 상자(box.py) 안에서는 '나만 쓰기'(0o700)로 만든 임시 폴더에 들어가지 못해 무늬가 든 GLB를 저장하다 멈춤: 보통 폴더로 만듦
+_mkdir = os.mkdir
+os.mkdir = lambda path, mode=0o777, **more: _mkdir(path, **more)
+
 with open(sys.argv[-1], encoding='utf-8') as f:
     O = json.load(f)
 OUT, T0 = O['out'], time.time()
@@ -736,8 +740,13 @@ SHOWN = {'비스듬히': 1, '뒤 비스듬히': 1, '뒤': 1.7, '아래': 1.2}   
 def shoot():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
-    scene.render.engine = 'BLENDER_EEVEE'
-    scene.eevee.taa_render_samples = 16
+    slow = O.get('engine') == 'CYCLES'                     # 상자 안이나 로그인 화면이 없는 곳에서는 그래픽카드 없이
+    scene.render.engine = 'CYCLES' if slow else 'BLENDER_EEVEE'
+    if slow:
+        scene.cycles.device, scene.cycles.use_adaptive_sampling, scene.cycles.max_bounces = 'CPU', False, 2
+        scene.render.use_persistent_data = True
+    else:
+        scene.eevee.taa_render_samples = 16
     scene.view_settings.view_transform = 'Standard'
     scene.world = world = bpy.data.worlds.new('w')
     world.use_nodes = True
@@ -777,6 +786,7 @@ def shoot():
             image.file_format, image.color_mode = 'PNG', 'RGBA'
             image.compression = 10
             scene.render.resolution_x = scene.render.resolution_y = 420
+            scene.cycles.samples, scene.cycles.use_denoising = 8, False
             for what in ('color', 'side', 'normal'):
                 turn(what)
                 scene.view_settings.view_transform = 'Standard' if what == 'color' else 'Raw'
@@ -784,6 +794,7 @@ def shoot():
                 bpy.ops.render.render(write_still=True)
             if view in SHOWN and one.get('show', True):
                 turn('whole')
+                scene.cycles.samples, scene.cycles.use_denoising = 24, True
                 scene.view_settings.view_transform = 'Standard'
                 scene.render.film_transparent = False
                 image.file_format, image.color_mode, image.quality = 'JPEG', 'RGB', 93

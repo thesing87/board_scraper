@@ -102,10 +102,10 @@ window.aiBlender = (function () {
         const body = $('code-body');
         const add = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; el.textContent = text; body.appendChild(el); };
         body.textContent = '';
-        add('p', '', `‘${label(m)}’ 때 Claude가 보낸 코드예요.${m.made.seconds ? ` ${m.made.seconds >= 60 ? `${Math.floor(m.made.seconds / 60)}분 ` : ''}${m.made.seconds % 60}초 걸렸어요.` : ''}`);
+        add('p', '', `${m.made.repair ? 'PC에 있는 3D 수정 도구가 고쳤어요.' : `‘${label(m)}’ 때 Claude가 보낸 코드예요.`}${m.made.seconds ? ` ${m.made.seconds >= 60 ? `${Math.floor(m.made.seconds / 60)}분 ` : ''}${m.made.seconds % 60}초 걸렸어요.` : ''}`);
         if (m.state === 'error') add('p', 'msg-error', m.error);
         add('pre', 'code', script);
-        if (m.text) { add('h3', '', '코드가 한 말'); add('pre', 'code', m.text); }
+        if (m.text) { add('h3', '', m.made.repair ? '도구가 잰 것' : '코드가 한 말'); add('pre', 'code', m.text); }
         body.scrollTop = 0;
         return true;
     }

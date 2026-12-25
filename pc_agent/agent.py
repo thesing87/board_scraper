@@ -49,7 +49,7 @@ from logging.handlers import RotatingFileHandler
 
 import box
 
-VERSION = 12                  # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7, 3D 색 다시 칠하기 8, 외출 모드 10, 노래 음정 11은 app/karaoke_pc.py가 status의 pitch로 앎, 블렌더 맡기기 12)
+VERSION = 13                  # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7, 3D 색 다시 칠하기 8, 외출 모드 10, 노래 음정 11은 app/karaoke_pc.py가 status의 pitch로 앎, 블렌더 맡기기 12, 3D 고치기 13)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\LocalAI
 SCRIPTS = os.path.join(ROOT, 'scripts')
@@ -60,6 +60,8 @@ AWAY_FILE = os.path.join(HERE, 'away.json')       # 외출 모드와 켜기 전�
 TIDY = os.path.join(HERE, 'tidy.py')              # Blender 안에서 도는 것 (install.ps1이 agent.py와 함께 복사)
 ASSEMBLE = os.path.join(HERE, 'assemble.py')      # 이것도 Blender 안에서: 나눠 만든 부품 조립
 BLEND = os.path.join(HERE, 'blend.py')            # 맡긴 코드를 돌리는 것. 상자 안의 Blender에서
+MESH_FIX = next((p for p in (os.path.join(HERE, 'mesh_fix', 'fix.py'), os.path.join(ROOT, 'tools', 'mesh_fix', 'fix.py')) if os.path.isfile(p)), '')      # 3D 수정 도구 (저장소에서는 tools/mesh_fix)
+IMAGING_PYTHON = os.path.join(ROOT, 'open-webui', 'venv', 'Scripts', 'python.exe')      # numpy·scipy·Pillow가 있는 파이썬: 3D 수정 도구가 씀
 SKELETON = os.path.join(HERE, 'skeleton.py')      # SkinTokens의 파이썬에서 도는 것: 뼈대 만들기
 SKIN_PYTHON = os.path.join(ROOT, 'skintokens', '.venv', 'Scripts', 'python.exe')
 LOCAL = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Local')
@@ -1426,9 +1428,69 @@ def blend_outputs(folder):
     return {name: path for name, path in out.items() if box.own(folder, path) and 0 < os.path.getsize(path) <= BLEND_FILE}
 
 
+def fix_model(job, engines, spec):
+    """받은 GLB(1번, 있으면 2번은 줄이기 전의 원본)를 3D 수정 도구로 고침. 블렌더는 도구가 상자에 가둬 돌림.
+    → (도구가 남긴 말, 결과 요약, 전후 그림). 고른 모델은 1번 자리에 놓음"""
+    want, count = spec['fix'], len(spec.get('files') or [])
+    faces, kind = want.get('faces'), want.get('kind')
+    if not 1 <= count <= 2 or any(f.get('ext') != '.glb' for f in spec['files']) or kind not in (None, 'cloth', 'solid') or faces is not None and not (type(faces) is int and 200 <= faces <= 200_000):
+        raise Refused('잘못된 요청이에요.')
+    if not MESH_FIX or not os.path.isfile(IMAGING_PYTHON):
+        raise Refused('PC에 3D 수정 도구가 준비돼 있지 않아요.')
+    work = os.path.join(job.dir, 'fix')
+    out, model = os.path.join(work, 'out'), inbox(job.id, 1)
+    os.makedirs(work)
+    command = [IMAGING_PYTHON, '-X', 'utf8', MESH_FIX, model, '--no-ai', '--box', HERE, '--out', out]
+    command += (['--src', inbox(job.id, 2)] if count == 2 else []) + (['--faces', str(faces)] if faces else []) + (['--kind', kind] if kind else []) + (['--check'] if want.get('check') is True else [])
+    job.note('3D 모델의 흠을 재는 중' if want.get('check') is True else '3D 모델의 흠을 찾아 고치는 중 (2분쯤 걸려요)')
+    try:
+        try:
+            run_program(job, engines, command, work, BLEND_SECONDS)
+        except TimeoutError:
+            raise Refused(f'{BLEND_SECONDS // 60}분이 넘어 멈췄어요.') from None
+        except RuntimeError as e:
+            log.warning('mesh fix failed: %s', e)
+            why = str(e).strip().splitlines()[-1].partition(' ended with 1: ')[2]      # 도구가 스스로 그만둔 까닭은 한 줄 (뼈대가 든 모델 등)
+            raise Refused('이 모델은 고치지 못했어요.' + (f' ({why})' if why and '블렌더에서 멈춤' not in why else '')) from None
+        with open(os.path.join(out, 'report.json'), encoding='utf-8') as f:
+            report = json.load(f)
+        with open(os.path.join(work, 'log.txt'), encoding='utf-8', errors='replace') as f:
+            said = '\n'.join(line.strip().replace(out.replace('\\', '/') + '/', '') for line in f if not line.strip().startswith('그림 ')).strip().removeprefix('1: ')
+        with open(os.path.join(out, 'look.jpg'), 'rb') as f:
+            look = f.read()
+        best, table = report['best'], report['table']
+        if report['files']:
+            os.replace(os.path.join(out, report['files'][0]), model)
+        return said, {'changed': bool(report['files']), 'check': want.get('check') is True, 'before': table['지금']['bad'], 'after': table[best]['bad'],
+                      'faces': report['facts']['faces'], 'source': 'none' if count < 2 else 'unusable' if report['facts'].get('stranger') else 'used'}, look
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        box.sweep()                                        # 취소해서 도구가 치우지 못한 상자
+
+
+def fixed(job, engines, spec):
+    """고친 뒤, 이어서 고칠 수 있는 장면과 그림들을 blend가 만들게 함. model.glb는 다시 내보낸 것이 아니라 도구가 만든 그대로"""
+    said, about, look = fix_model(job, engines, spec)
+    with open(inbox(job.id, 1), 'rb') as f:
+        whole = f.read()
+    blend(job, engines, {**spec, 'base': False, 'script': 'pass', 'view': None, 'files': spec['files'][:1]})
+    sizes = {f['name']: f for f in job.files}
+    for name, data in (('model.glb', whole), ('out1-before-after.jpg', look), ('small.jpg', look)):
+        with open(os.path.join(job.dir, name), 'wb') as f:
+            f.write(data)
+        if name in sizes:
+            sizes[name]['size'] = len(data)
+        else:
+            job.files.append({'name': name, 'size': len(data)})
+    job.text, job.made['fix'], job.made['sizes']['glb'] = said, about, len(whole)
+
+
 def make_blender(job, engines, spec):
     try:
-        blend(job, engines, spec)
+        if isinstance(spec.get('fix'), dict):
+            fixed(job, engines, spec)
+        else:
+            blend(job, engines, spec)
     finally:
         shutil.rmtree(inbox(job.id), ignore_errors=True)
 

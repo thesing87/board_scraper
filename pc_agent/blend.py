@@ -19,6 +19,10 @@ import mathutils
 import numpy as np
 from mathutils import Vector
 
+# 상자(box.py) 안에서는 '나만 쓰기'(0o700)로 만든 임시 폴더에 들어가지 못해 무늬가 든 GLB를 저장하다 멈춤: 보통 폴더로 만듦
+_mkdir = os.mkdir
+os.mkdir = lambda path, mode=0o777, **more: _mkdir(path, **more)
+
 HERE = sys.argv[sys.argv.index('--') + 1]
 at = lambda name: os.path.join(HERE, name)
 SHAPES = {'square': (1, 1), 'landscape': (16, 9), 'portrait': (9, 16)}

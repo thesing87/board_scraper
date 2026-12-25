@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 SITE = 'https://home.example.test'
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', DDNS_URL=SITE + '/index.html')
 import accounts, claude_files, claude_link, localai, storage, web_server
-from fake_pc import FakePC, KEY, JPG, PNG, agent
+from fake_pc import FakePC, KEY, JPG, PNG, agent, box_glb
 
 storage.init_db()
 OWNER = common.owner_login()
@@ -401,6 +401,23 @@ assert put(path6, 'a.blend', b'\x28\xb5\x2f\xfd1')[0] == 200 and put(path6, 'b.o
 assert '3D file: 등불 v2.glb' in use('check_upload', upload_id=up6)['content'][0]['text'] and '등불 v2.glb' in http('GET', path6)[1].decode()
 assert not use('run_in_blender', script=BOX, title='모으기', upload_id=up6)['isError']
 assert pc.specs[-1]['files'] == [{'name': '등불 v2', 'ext': '.glb'}, {'name': 'a', 'ext': '.blend'}, {'name': 'b', 'ext': '.obj'}] and pc.came == [GLB, b'\x28\xb5\x2f\xfd1', b'v 0 0 0'] and put(path6, 'd.md', b'# hi')[0] == 400
+# 3D 고치기: 받은 GLB와 큰 원본, 앞의 결과에서 이어서, 재기만, 틀린 부탁
+up8, path8 = box()
+assert put(path8, 'car.glb', GLB)[0] == 200 and put(path8, 'car big.GLB', GLB + b'big')[0] == 200
+assert 'source' in use('repair_3d_model', upload_id=up8)['content'][0]['text'] and use('repair_3d_model', upload_id=up8, source='nope.glb')['isError'] and use('repair_3d_model')['isError']
+got = use('repair_3d_model', upload_id=up8, source='car big.glb', faces=4000)
+text = got['content'][0]['text']
+assert not got['isError'] and all(p in text for p in ('Repaired', '5.76 -> 1.07', '4,190 faces (before 3,502)', '지금 5.76', 'job_id')) and 'No high-detail' not in text, text
+assert got['content'][1]['mimeType'] == 'image/jpeg' and pc.came == [GLB, GLB + b'big'] and pc.specs[-1]['fix'] == {'faces': 4000, 'kind': None, 'check': False} and pc.specs[-1]['label'] == 'car'
+repaired = int(re.search(r'job_id (\d+)', text)[1])
+assert 'before (top)' in use('get_files', job_id=repaired)['content'][0]['text'] and 'Blender scene ready' in use('run_in_blender', script=BOX, title='바퀴', job_id=repaired)['content'][0]['text'] and pc.came == [b'BLENDER']
+got = use('repair_3d_model', job_id=repaired, check=True)['content'][0]['text']
+assert 'Checked only' in got and 'No high-detail' in got and pc.came == [box_glb()], got
+assert use('repair_3d_model', job_id=job)['isError'] and use('repair_3d_model', job_id=repaired, faces=5)['isError'] and use('repair_3d_model', upload_id=up6)['isError']
+up9, path9 = box()
+assert put(path9, 'man.glb', b'glTF bones')[0] == 200
+got = use('repair_3d_model', upload_id=up9)
+assert got['isError'] and '뼈대' in got['content'][0]['text'] and 'original is unchanged' in got['content'][0]['text'], got
 up7, path7 = box()
 assert put(path7, 'b.obj', b'v 0 0 0')[0] == 200 and json.loads(http('POST', path7)[1])['count'] == 1
 assert '3D 파일은 run_in_blender' in use('chat', prompt='x', upload_id=up7)['content'][0]['text'] and '3D 파일은 run_in_blender' in use('edit_image', prompt='x', upload_id=up7)['content'][0]['text'] and use('run_in_blender', script=BOX, title='x', upload_id=up5)['isError']

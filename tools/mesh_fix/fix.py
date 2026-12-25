@@ -31,6 +31,8 @@ except ImportError:      # 이 라이브러리들이 있는 가상환경으로 �
 VIEWS = ('앞', '뒤', '왼쪽', '오른쪽', '비스듬히', '뒤 비스듬히', '아래', '위')
 SHOWN = ('비스듬히', '뒤 비스듬히', '뒤', '아래')
 AI, AI_PORT = 'gemma4:12b', 11535
+BOX = None              # 있으면 블렌더를 가둘 상자 (pc_agent/box.py). 다른 PC에서 보낸 파일을 열 때
+BOX_MEMORY = 12 << 30
 ASK = '''You inspect 3D assets. The picture shows one model on a plain background. List only real defects of the model itself: dark stains or blotches that do not belong, holes or torn surface, thin black cracks, jagged broken edges, floating bits, crumpled surface. Ignore normal shading, shadows, folds, decoration and the background.
 Answer as JSON: {"defects":[{"what":"...","where":"..."}]}'''
 
@@ -40,12 +42,34 @@ def blender():
     return next((p for p in found if p and os.path.exists(p)), None) or sys.exit('블렌더를 찾지 못함 (BLENDER 환경 변수에 실행 파일 자리를 적으면 됨)')
 
 
+def boxed(out, name):
+    """상자 안에서: out 폴더 말고는 개인 파일과 인터넷에 닿지 못함. 가두지 못하면 OSError로 멈춤"""
+    shutil.copy(f'{HERE}/mesh_blender.py', out)
+    folder = os.path.normpath(out)
+    it = BOX.Box([blender(), '-b', '--factory-startup', '--offline-mode', '--disable-autoexec', '--python-exit-code', '3', '-P', os.path.join(folder, 'mesh_blender.py'),
+                  '--', os.path.join(folder, name + '.json')], folder, os.path.join(os.path.dirname(folder), name + '.log'), BOX_MEMORY)
+    try:
+        while it.poll() is None:
+            time.sleep(.2)
+        code = it.poll()
+    finally:
+        it.close()
+    for top, folders, names in os.walk(folder):            # 안에서 바로가기를 심었으면 따라가지 않음
+        if any(os.path.isjunction(os.path.join(top, n)) or os.path.islink(os.path.join(top, n)) for n in folders) or not all(BOX.own(folder, os.path.join(top, n)) for n in names):
+            sys.exit('만든 파일을 믿을 수 없어 멈춤')
+    shutil.copyfile(os.path.join(os.path.dirname(folder), name + '.log'), f'{out}/{name}.log')
+    return code
+
+
 def run(out, **job):
     with open(f'{out}/{job["job"]}.json', 'w', encoding='utf-8') as f:
         json.dump(dict(job, out=out), f, ensure_ascii=False)
-    with open(f'{out}/{job["job"]}.log', 'wb') as log:
-        code = subprocess.run([blender(), '-b', '--factory-startup', '--python-exit-code', '3', '-P', f'{HERE}/mesh_blender.py', '--', f'{out}/{job["job"]}.json'],
-                              stdout=log, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0)).returncode
+    if BOX:
+        code = boxed(out, job['job'])
+    else:
+        with open(f'{out}/{job["job"]}.log', 'wb') as log:
+            code = subprocess.run([blender(), '-b', '--factory-startup', '--python-exit-code', '3', '-P', f'{HERE}/mesh_blender.py', '--', f'{out}/{job["job"]}.json'],
+                                  stdout=log, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0)).returncode
     if code:
         text = open(f'{out}/{job["job"]}.log', encoding='utf-8', errors='replace').read()
         sys.exit(f'블렌더에서 멈춤 ({job["job"]}): ' + text[-1200:])
@@ -193,6 +217,7 @@ def main():
     a.add_argument('--kind', choices=('cloth', 'solid'), help='얇은 겹(옷)인지 속이 찬 것인지 (없으면 스스로 정함)')
     a.add_argument('--check', action='store_true', help='고치지 않고 재기만')
     a.add_argument('--no-ai', action='store_true', help='로컬 AI에게 보이지 않음')
+    a.add_argument('--box', help='box.py가 있는 폴더. 블렌더를 가둬서 돌리고 그래픽카드 없이 찍음 (pc_agent/agent.py가 씀)')
     a.add_argument('--out')
     a = a.parse_args()
     t0, model = time.time(), os.path.abspath(a.model).replace('\\', '/')
@@ -210,6 +235,13 @@ def main():
     maps = {k: model[:-4] + f'_{k}.webp' for k in 'cmn' if os.path.exists(model[:-4] + f'_{k}.webp')}
     maps = dict(maps, down=True) if 'c' in maps else None
     webp = any('webp' in (i.get('mimeType') or '') for i in info.get('images', []))
+    if a.box:                                              # 상자 안에서는 out만 보이므로 그 안에 베껴 둠
+        global BOX
+        sys.path.insert(0, os.path.abspath(a.box))
+        import box as BOX
+        os.makedirs(out + '/in', exist_ok=True)
+        given = {k: shutil.copyfile(p, f'{out}/in/{k}.glb') for k, p in (('model', model), ('src', a.src)) if p}
+        model, a.src = given['model'], given.get('src')
     eye = None if a.no_ai else Eye()
     try:
         run(out, job='mend', model=model, src=a.src and os.path.abspath(a.src), faces=a.faces, kind=a.kind, check=a.check, maps=maps, pictures='WEBP' if webp else 'AUTO')
@@ -227,7 +259,7 @@ def main():
         ref = '원본' if os.path.exists(out + '/원본.glb') and any(v['kind'] == 'rebuild' for v in made.values()) else None
         if ref:
             shots[ref] = dict(glb=f'{out}/원본.glb', show=False)
-        run(out, job='shoot', models=shots, pictures='WEBP' if webp else 'JPEG')
+        run(out, job='shoot', models=shots, pictures='WEBP' if webp else 'JPEG', engine='CYCLES' if BOX else None)
         table = {k: score(out, k, ref) for k in shots if k != ref}
         if ref and table['지금']['shape'] > 12:              # 자세가 어긋났거나 다른 모델: 다시 줄인 것은 믿지 않음
             facts['stranger'] = True

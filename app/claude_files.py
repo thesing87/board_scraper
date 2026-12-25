@@ -22,6 +22,7 @@ MAX_BOXES = 40                             # 하루 안에 열어 둘 수 있는
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 MAX_PHOTOS_BYTES = 12 * 1024 * 1024        # 사진을 모두 더한 크기: PC로 보낼 때 base64와 JSON으로 다섯 배쯤 메모리를 쓰는데 웹서버 한도가 384MB (docker-compose.yml)
 MAX_FILE_BYTES = localai.MAX_DOC_BYTES
+MAX_MODEL_BYTES = 90 * 1024 * 1024         # 3D 파일: 줄이기 전의 원본은 50MB쯤. 파일에 바로 적으므로 메모리를 쓰지 않음 (PC가 받는 MAX_INBOX와 앞단의 100MB 안쪽)
 PHOTO_EXTS = ('jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif', 'avif', 'bmp', 'tif', 'tiff')
 MODEL_EXTS = ('blend', 'glb', 'fbx', 'obj', 'stl')      # 블렌더로 고칠 3D 파일 (pc_agent/agent.py의 BLEND_IN과 같게)
 MAX_MODELS = 3
@@ -54,7 +55,7 @@ def listing(user_id, message_id):
 def _about(name, made):
     if made.get('kind') == 'blender':
         return {'model.blend': 'the whole scene for Blender, with textures inside', 'model.glb': '3D model with colours', 'model.stl': 'shape only, in millimetres at real size, for 3D printing',
-                'hero.jpg': 'picture from the front corner'}.get(name, 'saved by the script')
+                'hero.jpg': 'picture from the front corner', **({'out1-before-after.jpg': 'before (top) and after (bottom) from four sides'} if made.get('fix') else {})}.get(name, 'saved by the script')
     dot = re.fullmatch(r'dot(\d)_(\d+)\.png', name)
     if dot:
         return f'version {dot[1]}, {dot[2]}x{dot[2]} pixels, transparent'
@@ -155,8 +156,9 @@ def add(box_id, name, size, save):
     """파일 하나를 상자에 넣음. save(path)가 본문을 파일로 적음. → {kind, name, size}"""
     box = _still_open(box_id)
     name, ext = localai.clean_name(name)
-    if not 0 < size <= MAX_FILE_BYTES:
-        raise LocalAIError(f'파일은 한 개에 {MAX_FILE_BYTES // 1024 // 1024}MB까지 보낼 수 있어요.' if size else '빈 파일이에요.')
+    most = MAX_MODEL_BYTES if ext in MODEL_EXTS else MAX_FILE_BYTES
+    if not 0 < size <= most:
+        raise LocalAIError(f'파일은 한 개에 {most // 1024 // 1024}MB까지 보낼 수 있어요.' if size else '빈 파일이에요.')
     if all(len(box.get(kind + 's', ())) >= most for kind, (_, most) in KINDS.items()):
         raise LocalAIError('더 보낼 수 없어요.')
     came = os.path.join(_folder(box_id), 'in-' + secrets.token_hex(8))

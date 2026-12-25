@@ -3,6 +3,7 @@
 - 스위치(localai.set_blender)는 대시보드에만 있고 처음에는 꺼져 있어요. 끄면 하던 일도 멈춰요. Claude가 스스로 켤 수는 없어요
 - PC는 코드를 상자에 가두고 돌려요: 개인 파일과 인터넷에 닿지 못함 (pc_agent/box.py)
 - 이어 고치기: 앞 결과의 model.blend를 PC에 먼저 보내고 그 위에서 코드를 돌려요. 이어진 것끼리 한 작품(work)이고, 화면은 한 카드에 모아 보여요
+- 3D 고치기(fix): 코드를 보내지 않고 PC에 있는 3D 수정 도구(tools/mesh_fix)로 GLB의 흠을 고쳐요. 원본은 그대로 두고, 결과는 같은 작품 카드로 보여요
 - 보낸 코드는 결과 폴더의 script.txt에 남겨, 실패해도 화면에서 볼 수 있어요
 """
 import json
@@ -16,6 +17,7 @@ from storage import _db
 MAX_SCRIPT = 60_000           # 코드의 글자 수 (pc_agent/agent.py의 BLEND_SCRIPT와 같게)
 MAX_TITLE, MAX_FOCUS = 60, 60
 SCRIPT = 'script.txt'
+FIX_KINDS, FIX_FACES = ('cloth', 'solid'), (200, 200_000)      # 3D 고치기 (pc_agent/agent.py의 fix_model과 같게)
 # 그림으로 뽑을 때 보는 쪽: (앞에서 오른쪽으로 돈 각도, 위에서 내려다보는 각도). camera는 장면에 있는 카메라
 VIEWS = {'corner': (32, 20), 'front': (0, 5), 'right': (90, 5), 'back': (180, 5), 'left': (-90, 5), 'top': (0, 89), 'camera': None}
 LIGHTS, QUALITIES = ('studio', 'scene'), ('fast', 'fine')
@@ -77,6 +79,38 @@ def make(user_id, script, title, from_id=None, files=()):
     job, out = _enter(user_id, title, planned, script)
     spec = {'id': job, 'kind': 'blender', 'label': planned['name'], 'script': script, 'base': start is not None, 'files': [{'name': f['name'], 'ext': f['ext']} for f in files]}
     localai._watch(out['message_id'], job, spec, _sending(start, files))
+    return out
+
+
+def fix(user_id, title='', from_id=None, files=(), source=None, faces=None, kind=None, check=False):
+    """GLB의 흠을 PC의 3D 수정 도구로 고침. 고칠 것은 앞의 결과(from_id)나 받은 파일, source는 받은 파일 가운데 줄이기 전의 큰 원본의 이름"""
+    _ready()
+    if any(f['ext'] != '.glb' for f in files):
+        raise LocalAIError('GLB만 고칠 수 있어요. 다른 형식은 run_in_blender로 먼저 GLB로 바꿔 주세요.')
+    if kind not in (None, *FIX_KINDS) or faces is not None and not (type(faces) is int and FIX_FACES[0] <= faces <= FIX_FACES[1]):
+        raise LocalAIError(f'faces는 {FIX_FACES[0]}부터 {FIX_FACES[1]}까지, kind는 cloth나 solid예요.')
+    names, wanted = [f['name'] for f in files], re.sub(r'\.glb$', '', str(source or '').strip(), flags=re.I)[:60]
+    if wanted and names.count(wanted) != 1:
+        raise LocalAIError(f"source에는 받은 파일 가운데 하나의 이름을 적어 주세요: {', '.join(names) or '받은 파일이 없어요'}")
+    big = [f for f in files if wanted and f['name'] == wanted]
+    small, before = [f for f in files if f not in big], None
+    if from_id is not None:
+        before = localai.message(user_id, from_id)
+        found = localai.file_path(user_id, from_id, 'model.glb')
+        if before['state'] != 'done' or not found:
+            raise LocalAIError('이 job_id에는 고칠 GLB가 없어요.')
+        small.insert(0, {'name': _title((before['made'] or {}).get('name') or (before['made'] or {}).get('prompt'), MAX_TITLE) or '3D 모델', 'ext': '.glb', 'path': found[0]})
+    if len(small) != 1:
+        raise LocalAIError('고칠 GLB를 하나만 주세요. 줄이기 전의 큰 원본을 함께 보냈으면 그 이름을 source에 적어 주세요. (Give one model to repair; name the high-detail original in source.)')
+    old = (before['made'] or {}) if before and before['mode'] == 'blender' and (before['made'] or {}).get('kind') == 'blender' else {}
+    title = _title(title, MAX_TITLE) or _title(small[0]['name'], MAX_TITLE - 7) + (' 살펴보기' if check else ' 고치기')
+    want = {'faces': faces, 'kind': kind, 'check': bool(check)}
+    planned = {'kind': 'blender', 'prompt': title, 'from': from_id if old else None, 'work': (old.get('work') or before['id']) if old else 0, 'name': old.get('name') or _title(small[0]['name'], MAX_TITLE) or title, 'repair': True}
+    said = ['3D 수정 도구(tools/mesh_fix)로 했어요. 받은 코드는 없어요.', f"고칠 모델: {small[0]['name']}", *([f"줄이기 전의 원본: {big[0]['name']}"] if big else []),
+            *([f'면 수: {faces}'] if faces else []), *([f"종류: {'옷처럼 얇은 것' if kind == 'cloth' else '속이 찬 것'}"] if kind else []), *(['재기만 함'] if check else [])]
+    job, out = _enter(user_id, title, planned, '\n'.join(said))
+    both = [small[0], *big]
+    localai._watch(out['message_id'], job, {'id': job, 'kind': 'blender', 'label': planned['name'], 'base': False, 'fix': want, 'files': [{'name': f['name'], 'ext': f['ext']} for f in both]}, _sending(None, both))
     return out
 
 

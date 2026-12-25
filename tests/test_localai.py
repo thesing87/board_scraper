@@ -628,7 +628,8 @@ localai.set_away(False)
 
 # ---- 블렌더 맡기기: 처음에는 꺼져 있고, 켜야 맡길 수 있음. 켜고 끄기는 다시 짝지어도 남음
 SCRIPT = "bpy.ops.mesh.primitive_cube_add()\nprint('다리')\n"
-assert localai_blender.MAX_SCRIPT == agent.BLEND_SCRIPT and tuple('.' + e for e in claude_files.MODEL_EXTS) == agent.BLEND_IN and localai.NEEDS['blender'][0] == agent.VERSION
+assert localai_blender.MAX_SCRIPT == agent.BLEND_SCRIPT and tuple('.' + e for e in claude_files.MODEL_EXTS) == agent.BLEND_IN and localai.NEEDS['fix'][0] == agent.VERSION and localai_blender.FIX_KINDS == ('cloth', 'solid')
+assert claude_files.MAX_MODEL_BYTES < agent.MAX_INBOX
 assert localai.status()['blender'] == {'on': False, 'problem': ''}
 refused(lambda: localai_blender.make(ME, SCRIPT, '나무 의자'), '꺼져 있어요')
 for bad in (None, 1, 'on'):

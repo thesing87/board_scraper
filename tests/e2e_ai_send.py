@@ -51,7 +51,8 @@ NOTE = file('겨울 여행 회의록.txt', '강릉으로 정함\n'.encode() * 90
 LONG = file('아주 길어서 한 줄에 다 들어가지 않는 이름을 가진 삼사분기 가족 여행 예산과 준비물 정리 최종본.csv', '항목,값\n숙소,2\n'.encode())
 BROKEN = file('깨진 문서.pdf', b'not a pdf')
 FAKE = file('사진 아닌 것.jpg', b'hello')
-MODEL, FAKE_MODEL = file('등불.glb', b'glTF' + bytes(3_000)), file('이름만 3D.glb', b'hello')
+# 3D는 문서 한도보다 커도 됨 (줄이기 전의 원본)
+MODEL, FAKE_MODEL = file('등불.glb', b'glTF' + bytes(claude_files.MAX_FILE_BYTES)), file('이름만 3D.glb', b'hello')
 
 o = Options()
 for a in ['--headless=new', '--window-size=1280,900', '--force-device-scale-factor=1']:

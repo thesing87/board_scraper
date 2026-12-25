@@ -3,7 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File pc_agent\install.ps1 -Nas <NAS의 집 안 주소>
 #
 # 하는 일 (관리자 승인이 필요해서 승인 창이 뜸):
-# 1. agent.py와 tidy.py·assemble.py(3D 다듬기와 부품 조립, Blender가 깔려 있으면 씀), parts.py·skeleton.py·bones.py(3D 부품 나누기, 뼈대는 SkinTokens가 깔려 있으면 넣음), dots.py(도트), box.py·blend.py(블렌더 맡기기: 가두는 상자와 그 안에서 도는 것)를 LocalAI\agent로 복사하고 서명 키를 만듦 (config.json, 이 사용자와 관리자만 읽음).
+# 1. agent.py와 tidy.py·assemble.py(3D 다듬기와 부품 조립, Blender가 깔려 있으면 씀), parts.py·skeleton.py·bones.py(3D 부품 나누기, 뼈대는 SkinTokens가 깔려 있으면 넣음), dots.py(도트), box.py·blend.py(블렌더 맡기기: 가두는 상자와 그 안에서 도는 것), tools\mesh_fix(3D 고치기)를 LocalAI\agent로 복사하고 서명 키를 만듦 (config.json, 이 사용자와 관리자만 읽음).
 #    이 저장소의 자리도 적어 둠: 노래 음정 정밀 분석은 저장소의 tools\pitch_hq와 .venv-pitch를 그대로 씀 (없으면 그 일만 하지 않음)
 # 2. Windows가 켜질 때(로그인 전에도) 도는 예약 작업 \LocalAI\Agent 등록. 관리자 권한 없이 돎
 # 3. 방화벽: NAS에서 오는 TCP 8799만 허용
@@ -37,6 +37,8 @@ try {
     if (Get-NetTCPConnection -LocalPort 8799 -State Listen -ErrorAction SilentlyContinue) { throw '8799 포트를 다른 프로그램이 쓰고 있음' }
 
     Copy-Item ('agent.py', 'tidy.py', 'assemble.py', 'parts.py', 'skeleton.py', 'bones.py', 'dots.py', 'box.py', 'blend.py' | ForEach-Object { "$PSScriptRoot\$_" }) "$Root\agent" -Force
+    New-Item -ItemType Directory -Force "$Root\agent\mesh_fix" | Out-Null
+    Copy-Item ('fix.py', 'mesh_blender.py' | ForEach-Object { "$(Split-Path $PSScriptRoot)\tools\mesh_fix\$_" }) "$Root\agent\mesh_fix" -Force
     $file = "$Root\agent\config.json"
     $key = $null
     if (Test-Path $file) {

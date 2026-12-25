@@ -59,7 +59,7 @@ DETAILS = ('fine', 'fast')    # 3D(model)의 세밀함 (pc_agent/agent.py의 DET
 SOUNDS = {'music': (15, 240), 'sfx': (1, 60)}      # 소리 길이(초)의 범위 (pc_agent/agent.py의 SOUNDS와 같게)
 MAX_SOUND_TEXT, MAX_LYRICS = 1000, 3000
 DOT_KINDS = ('item', 'hero')  # 도트(dots)로 만드는 것: 아이템·캐릭터. 걷기(walk)는 캐릭터만 (pc_agent/agent.py의 DOT_KINDS와 같게)
-NEEDS = {'dots': (5, '도트를 만들'), 'walk': (5, '도트를 만들'), 'parts': (6, '3D 부품을 나눌'), 'again': (7, '걷기를 다시 만들'), 'repaint': (8, '3D 색을 다시 칠할'), 'away': (10, '외출 모드를 쓸'), 'blender': (12, '블렌더에 맡길')}      # 할 수 있는 관리 프로그램의 첫 버전 (pc_agent/agent.py의 VERSION)
+NEEDS = {'dots': (5, '도트를 만들'), 'walk': (5, '도트를 만들'), 'parts': (6, '3D 부품을 나눌'), 'again': (7, '걷기를 다시 만들'), 'repaint': (8, '3D 색을 다시 칠할'), 'away': (10, '외출 모드를 쓸'), 'blender': (12, '블렌더에 맡길'), 'fix': (13, '3D를 고칠')}      # 할 수 있는 관리 프로그램의 첫 버전 (pc_agent/agent.py의 VERSION)
 WALK_AGAIN = {'right': '오른쪽·왼쪽', 'front': '아래쪽', 'back': '위쪽', 'front-right': '아래 대각선', 'back-right': '위 대각선'}      # 걷기를 다시 만드는 단위 (왼쪽은 오른쪽을 뒤집은 것이라 함께, pc_agent/dots.py의 TURN)
 MAX_CHANGE = 300              # 3D 부품을 다시 그릴 때 고칠 말의 길이
 SHAPES = ('square', 'landscape', 'portrait')
@@ -1044,7 +1044,7 @@ def _watch(message_id, job, spec, sending=None):
         got = {}
         try:
             if spec is not None:
-                first, what = max(NEEDS.get(k, (0, '')) for k in (spec['kind'], *(k for k in ('parts', 'again', 'repaint') if spec.get(k))))
+                first, what = max(NEEDS.get(k, (0, '')) for k in (spec['kind'], *(k for k in ('parts', 'again', 'repaint', 'fix') if spec.get(k))))
             for last in (False, True) if spec is not None else ():
                 wake(note, lambda: live['cancel'])
                 if live['cancel']:
