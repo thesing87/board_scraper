@@ -7,6 +7,8 @@ export { FOES, MODS, TUNE, PIT, turn } from './blackbell-foes.js';
 const { PI, hypot, atan2, sin, cos, abs, max, min, round, random } = Math, TAU = PI * 2;
 const b64 = a => btoa(String.fromCharCode(...a)), un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
+const dear = l => l.key ? 9 : l.it ? l.it.rar + 1 : 0;      // 하던 층을 둘 때 먼저 챙길 것
+
 export class Sim {
     /* o: { depth, seed } 새 층, { run } 하던 층 이어서, { town } 마을, { pit } 나락의 층 (blackbell-rules.js의 판의 모양) */
     constructor(h, o = {}) {
@@ -90,7 +92,7 @@ export class Sim {
         this.seen.forEach((v, i) => { if (v) bits[i >> 3] |= 1 << (i & 7); });
         return { d: this.depth, ...(this.ab ? { a: this.ab } : {}), s: this.seed, t: round(this.t), k: this.kills, x: R(p.x), z: R(p.z), hp: round(p.hp), mp: round(p.mp), pot: p.pot, key: +this.key, open: +this.open, goal: this.goal, seals: this.seals, rage: this.rage, risen: +this.risen,
             dead: this.foes.filter(f => f.hp <= 0 && f.id < this.F.foes.length).map(f => f.id), weak: this.foes.filter(f => f.hp > 0 && f.elite && f.hp < f.max).map(f => [f.id, round(f.hp / f.max * 100)]),
-            gone: F.props.map((q, i) => q.gone || q.used ? i : -1).filter(i => i >= 0), seen: b64(bits), loot: this.loot.filter(l => l.it || l.key || l.pot).slice(0, 24).map(l => [R(l.tx), R(l.tz), l.it ? pack(l.it) : l.key ? 'key' : 'pot']) };
+            gone: F.props.map((q, i) => q.gone || q.used ? i : -1).filter(i => i >= 0), seen: b64(bits), loot: this.loot.filter(l => !l.gold).sort((a, b) => dear(b) - dear(a)).slice(0, 40).map(l => [R(l.tx), R(l.tz), l.it ? pack(l.it) : l.key ? 'key' : 'pot']) };
     }
     resume(d) {
         const p = this.p, F = this.F;
@@ -625,6 +627,21 @@ export class Sim {
         this.storms = this.storms.filter(q => q.t < q.dur);
         this.marks = this.marks.filter(m => (m.t += dt) < m.dur);
     }
+    /* 손이 닿는 곳에 떨어진 장비·물약·열쇠: 가까운 차례로. 자리가 없어 못 줍는 것은 뒤로 */
+    spoils() {
+        const p = this.p, far = l => hypot(l.x - p.x, l.z - p.z), no = l => l.it ? this.h.bag.length >= BAG : !!l.pot && p.pot > this.most;
+        return this.loot.filter(l => !l.gold && l.t > .6 && far(l) < 2.4 && this.clear(p.x, p.z, l.x, l.z)).sort((a, b) => no(a) - no(b) || far(a) - far(b));
+    }
+    /* 그 가운데 첫 번째를 주움 */
+    grab() {
+        const p = this.p, h = this.h, l = !this.town && !this.over && p.st !== 'dead' && this.spoils()[0];
+        if (!l) return false;
+        if (l.it) { if (h.bag.length >= BAG) { this.say('full'); return false; } h.bag.push(l.it); this.found.push(l.it); this.say('take', { it: l.it }); }
+        else if (l.pot) { if (p.pot > this.most) { this.say('brim'); return false; } p.pot++; this.say('pot'); }
+        else { this.key = true; this.goal = max(1, this.goal); this.say('key'); }
+        this.loot = this.loot.filter(q => q !== l);
+        return true;
+    }
     pickup(dt) {
         const p = this.p, h = this.h, F = this.F;
         if (p.st === 'dead') return;
@@ -632,13 +649,10 @@ export class Sim {
             l.t += dt;
             if (l.t < .55) { const q = l.t / .55; l.x = l.fx + (l.tx - l.fx) * q; l.z = l.fz + (l.tz - l.fz) * q; l.y = sin(q * PI) * 1.3; continue; }
             l.y = 0;
+            if (!l.gold) continue;      // 금화만 저절로 끌려옴. 나머지는 grab()
             const d = hypot(l.x - p.x, l.z - p.z);
-            if (l.gold || l.pot || l.key) {
-                if (l.t > .7 && d < 3.2) { const v = min(1, dt * (11 - d * 2)); l.x += (p.x - l.x) * v; l.z += (p.z - l.z) * v; }
-                if (d < .8) { if (l.pot && p.pot > this.most) continue; l.end = true; if (l.gold) { h.gold += l.gold; if (this.s.u.has('greed')) p.rich = 4; this.say('gold', { n: l.gold }); } if (l.pot) { p.pot++; this.say('pot'); } if (l.key) { this.key = true; this.goal = max(1, this.goal); this.say('key'); } }
-                continue;
-            }
-            if (d < 1.05 && l.t > .8) { if (h.bag.length < BAG) { l.end = true; h.bag.push(l.it); this.found.push(l.it); this.say('take', { it: l.it }); } else if (!l.full) { l.full = true; this.say('full'); } } else if (d > 2) l.full = false;
+            if (l.t > .7 && d < 3.2) { const v = min(1, dt * (11 - d * 2)); l.x += (p.x - l.x) * v; l.z += (p.z - l.z) * v; }
+            if (d < .8) { l.end = true; h.gold += l.gold; if (this.s.u.has('greed')) p.rich = 4; this.say('gold', { n: l.gold }); }
         }
         this.loot = this.loot.filter(l => !l.end);
         for (const q of F.props) {

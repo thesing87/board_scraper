@@ -29,6 +29,7 @@ export class Bot {
     // 기둥에 정면으로 붙어 제자리면 잠깐 옆으로 비켜 감
     if (this.side > 0) { this.side -= dt; I.atk = false; I.x = this.sx; I.z = this.sz; return; }
     if ((this.wt = (this.wt || 0) + dt) > .7) { if (p.st === 'run' && hypot(p.x - this.last[0], p.z - this.last[1]) < .35) { const a = atan2(I.x, I.z) + (Math.random() < .5 ? 1.5 : -1.5); this.sx = sin(a); this.sz = cos(a); this.side = .55; } this.last = [p.x, p.z]; this.wt = 0; }
+    s.grab();      // 곁에 떨어진 것은 바로 주움
     if ((this.think -= dt) > 0) return; this.think = .24 - .16 * this.k;
     const h = s.h; for (const it of h.bag.slice()) { if (gain(h, it) > 0) s.wear(it); else s.sell(it); }
     const order = { blade: ['spin', 'spin', 'pull', 'spin', 'heat', 'heat', 'shadow', 'heat', 'storm', 'spin'], fire: ['wave', 'spread', 'wave', 'tri', 'tri', 'cinder', 'wave', 'tri', 'phoenix'], steel: ['leap', 'quake', 'leap', 'skin', 'skin', 'shout', 'skin', 'quake', 'giant'] }[this.build];

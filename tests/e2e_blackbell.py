@@ -1,8 +1,8 @@
 """게임 '검은 종'(/games/blackbell/) 화면: 게임 목록에서 열기 → 마을을 걸어 상인에게 가면 창이 열림 → 사고 끼고 벼리고 새기고 맡기고 기술을 찍음 → 여정에서 납골당으로 → 싸우고 줍고
 → 문을 열어 마을에 다녀와도 하던 층이 그대로 → 쓰러지기와 층 끝내기 → 저장: 새로고침해도 하던 곳에서, 연결이 끊겨도, 다른 기기에서 더 했으면 물어보기, 두 창 → 앱의 뒤로가기·PC 자판
 → 지하 수로와 성채: 자료를 처음 갈 때 받기, 물길과 수문, 화로와 찬 기운, 두 대장, 그림이 끊겼을 때 → 주조소와 나락: 용암과 쇠다리, 작은 종과 사슬, 마지막 대장과 새벽 마을, 나락 창과 축복·이어 하기·순위 → 화면 크기마다 넘치거나 겹치지 않음 → 층마다 한 장면을 그리는 시간
-→ 컴퓨터 조작: 누른 곳까지 걷기, 누른 괴물을 끝까지 베기, W A S D로 걸으며 커서 쪽 베기, 커서 쪽으로 나가는 기술과 구르기, 두 단추 함께, 가방에서 두 번 눌러 끼기
-나눠 돌리려면 python tests/e2e_blackbell.py play · save · desk · equip · deep · forge · look · tall · speed"""
+→ 컴퓨터 조작: 누른 곳까지 걷기, 누른 괴물을 끝까지 베기, W A S D로 걸으며 커서 쪽 베기, 커서 쪽으로 나가는 기술과 구르기, 두 단추 함께, 가방에서 두 번 눌러 끼기 → 줍기: 금화만 저절로, 나머지는 곁에서 단추나 E로 하나씩
+나눠 돌리려면 python tests/e2e_blackbell.py play · save · desk · equip · pick · deep · forge · look · tall · speed"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -343,6 +343,46 @@ return [see.length, out]"""
 INSIDE = '.card h2, .card .x, .gold, .card .btn, .card .slot, .info h3, .info li, .info .sub, .node, .limb h3, .about h3, .about p, .land h3, .land p, .land img, .tally div, .tabs button, .extra p, .extra img, .carve button, .cap span, .opts label, .hole span, .rk div, .rk em, .pick b, .pick img, .note'
 
 
+DROP = """window.R = await import('/blackbell-rules.js'); window.lay = (dx, dz, o) => { const S = blackbell.S, x = S.p.x + dx, z = S.p.z + dz; S.loot.push({ x, z, tx: x, tz: z, fx: x, fz: z, r: .3, t: 1, id: Math.random(), ...o }); }; window.thing = (rar, slot) => R.makeItem(R.rng(rar * 7 + 3), 6, { rar, slot });
+blackbell.enter({ depth: 1, seed: 7 }); blackbell.S.foes = blackbell.S.foes.filter(f => f.elite === 'stairs'); blackbell.hero.bag = [];"""
+
+
+def drop():
+    js('window.OK = 0; (async () => {' + DROP + '})().then(() => { window.OK = 1 }, e => { window.OK = String(e) })'); wait('window.OK'); assert js('return window.OK') == 1, js('return window.OK'); time.sleep(.6)
+
+
+def pick_up():
+    """떨어진 것 줍기"""
+    shown = "document.getElementById('grab').offsetHeight > 0"
+    # ---- 휴대폰: 밟고 서 있어도 금화만 저절로. 곁에 있으면 단추가 나오고, 누를 때마다 가까운 것부터 하나씩
+    device(True); d.set_window_size(390, 844); load(); tap('#go'); wait("blackbell.mode === 'play'"); full(); drop(); assert not js('return ' + shown)
+    gold = hero('gold'); js("blackbell.S.p.pot = 1; lay(.1, 0, { it: thing(3, 'weapon') }); lay(.9, .3, { it: thing(1, 'shield') }); lay(-.6, .9, { pot: 1 }); lay(.4, .4, { gold: 30 })"); wait(f'blackbell.hero.gold === {gold} + 30', 3); time.sleep(.5)
+    names = js('return blackbell.S.spoils().map(l => l.it ? l.it.n : "물약")'); assert hero('bag.length') == 0 and js('return blackbell.S.p.pot') == 1 and len(names) == 3 and js('return ' + shown) and text('#grab b') == '줍기' and text('#grab small') == f'{names[0]} 외 2개', (names, text('#grab small'))
+    assert js("return getComputedStyle(document.querySelector('#grab kbd')).display") == 'none'; shot('10-pick-phone')
+    left = 3
+    while left:      # 하나씩
+        first = js('const l = blackbell.S.spoils()[0]; return l.it ? l.it.n : "물약"'); assert text('#grab small span') == first; tap('#grab'); left -= 1; assert js('return blackbell.S.loot.length') == left, left
+    time.sleep(.1); assert not js('return ' + shown) and hero('bag').__len__() == 2 and js('return blackbell.S.p.pot') == 2 and names[0] in text('#toast')
+    # ---- 멀거나 벽 너머면 나오지 않음
+    js('lay(3, 0, { pot: 1 })'); time.sleep(.2); assert not js('return ' + shown); js('blackbell.S.loot = []')
+    # ---- 가방이나 물약이 꽉 찼으면 알려 주고 그대로 둠. 주울 수 있는 것이 먼저
+    js("const h = blackbell.hero; while (h.bag.length < R.BAG) h.bag.push(thing(0, 'boots')); lay(.2, 0, { it: thing(2, 'ring') }); lay(1.2, 0, { pot: 1 })"); time.sleep(.2); assert text('#grab small span') == '물약'; tap('#grab'); time.sleep(.1); tap('#grab'); assert '가방이 꽉 찼어요' in text('#toast') and js('return blackbell.S.loot.length') == 1
+    js("blackbell.S.p.pot = blackbell.S.most + 1; blackbell.S.loot = []; lay(.2, 0, { pot: 1 })"); time.sleep(.2); tap('#grab'); assert '물약을 더 들 수 없어요' in text('#toast') and js('return blackbell.S.loot.length') == 1
+    # ---- 열쇠: 줍기 전에는 문이 열리지 않고, 어디 있는지 알려 줌. 물건이 많이 쌓여도 하던 층을 두었다가 이으면 열쇠와 좋은 것이 남음
+    js("const S = blackbell.S; S.loot = []; for (let i = 0; i < 60; i++) lay(8, 0, { it: thing(0, 'boots') }); lay(8, 0, { it: thing(3, 'weapon') }); lay(.5, 0, { key: 1 })"); time.sleep(.3); assert '바닥에 떨어진 열쇠' in text('#goal') and text('#grab small span') == '뿔 달린 열쇠' and js('return blackbell.S.key') is False
+    kept = js("const L = blackbell.S.data().loot; return [L.length, L.filter(l => l[2] === 'key').length, L.filter(l => Array.isArray(l[2]) && l[2][2] === 3).length]"); assert kept == [40, 1, 1], kept
+    tap('#grab'); time.sleep(.2); assert js('return blackbell.S.key') is True and '열쇠로 잠긴 문' in text('#goal'); calm()
+
+    # ---- PC: 아래 가운데에 E와 함께. 단추를 눌러도, E를 눌러도 줍고, 멀리 있는 물건을 누르면 그리로 걸어감
+    device(False); d.set_window_size(1280, 800); load(); d.find_element('css selector', '#go').click(); wait("blackbell.mode === 'play'"); drop()
+    js("lay(.3, 0, { it: thing(3, 'weapon') }); lay(.9, .3, { it: thing(2, 'ring') }); lay(-.6, .9, { pot: 1 })"); time.sleep(.3); r = js("const r = document.getElementById('grab').getBoundingClientRect(); return [r.x + r.width / 2, r.bottom, document.getElementById('bar').getBoundingClientRect().top]"); assert abs(r[0] - 640) < 2 and r[1] < r[2] and js("return document.querySelector('#grab kbd').offsetHeight > 0"), r; shot('10-pick-pc')
+    a = js('return [blackbell.S.p.x, blackbell.S.p.z]'); click(*center('#grab')); time.sleep(.3); assert js('return blackbell.S.loot.length') == 2 and js('return Math.hypot(blackbell.S.p.x - arguments[0], blackbell.S.p.z - arguments[1])', *a) < .05      # 단추를 눌렀을 때 걸어가지 않음
+    ActionChains(d).send_keys('e').perform(); ActionChains(d).send_keys('e').perform(); time.sleep(.1); assert js('return blackbell.S.loot.length') == 0 and not js('return ' + shown)
+    spot = js("const S = blackbell.S, p = S.p; for (let i = 0; i < 64; i++) { const a = i / 64 * 6.283, x = Math.sin(a) * 4.5, z = Math.cos(a) * 4.5, o = blackbell.V.xy(p.x + x, .5, p.z + z); if (S.straight(p.x, p.z, p.x + x, p.z + z) && o.y > 150 && o.y < 600) { lay(x, z, { it: thing(2, 'ring') }); return [o.x, o.y]; } } return null"); assert spot; time.sleep(.2); assert not js('return ' + shown)
+    n = hero('bag.length'); click(*spot); wait(shown, 4); time.sleep(.8); assert hero('bag.length') == n; ActionChains(d).send_keys('e').perform(); assert hero('bag.length') == n + 1
+    d.set_window_size(390, 844); calm(); print(f'PICK OK ({time.time() - started:.0f}초)')
+
+
 def look(sizes=((844, 390), (740, 360), (1280, 800))):
     n, bad = 0, []
     for app in (False, True):
@@ -364,8 +404,8 @@ def look(sizes=((844, 390), (740, 360), (1280, 800))):
             for k in ('bag', 'skills', 'smith', 'trader', 'trunk', 'journey', 'pause', 'pit'):
                 js(f'blackbell.{k}()'); check(k); js("document.querySelector('.x').click()")
             js("blackbell.trader(); document.querySelector('[data-t=sell]').click()"); check('sell'); js("document.querySelector('.x').click()")
-            js("blackbell.hero.far = Math.max(blackbell.hero.far, 3); blackbell.enter({ depth: 3, seed: 5 }); blackbell.S.goal = 2; blackbell.S.boss.hp = 1; document.getElementById('boss').hidden = false; document.querySelector('#boss b').textContent = blackbell.S.boss.n"); time.sleep(.25)
-            check('floor', '#goal, #boss b, #boss i, #mapb, #tools button, .act, .orb, #btns button, #xp')
+            js("blackbell.hero.far = Math.max(blackbell.hero.far, 3); blackbell.enter({ depth: 3, seed: 5 }); blackbell.S.goal = 2; blackbell.S.boss.hp = 1; document.getElementById('boss').hidden = false; document.querySelector('#boss b').textContent = blackbell.S.boss.n; const S = blackbell.S; for (let i = 0; i < 12; i++) S.loot.push({ x: S.p.x, z: S.p.z, tx: S.p.x, tz: S.p.z, fx: S.p.x, fz: S.p.z, r: .3, t: 1, id: i, it: { ...blackbell.hero.bag[0], n: '가시 돋친 늑대 가죽 장화', rar: 2 } })"); time.sleep(.25)
+            assert js("return document.getElementById('grab').offsetHeight > 0"); check('floor', '#goal, #boss b, #boss i, #mapb, #tools button, .act, .orb, #btns button, #xp, #grab')
             js("blackbell.pause()"); check('hold'); js("document.querySelector('.x').click()")
             js("const S = blackbell.S; S.found = blackbell.hero.bag.slice(0, 8); S.over = 'lose'; S.p.hp = 0; S.p.st = 'dead'"); wait("blackbell.tab === 'end'", 4); check('end')
             js("document.querySelector('[data-m]').click()"); wait('blackbell.S.town && !blackbell.tab', 5); js("Object.assign(blackbell.hero, { far: 13, deep: 26 }); blackbell.pit()"); wait("document.querySelectorAll('[data-f]').length === 3"); time.sleep(.15); check('pit2'); js("document.querySelector('.x').click()")
@@ -450,7 +490,7 @@ def forge():
     hot, bridge = js("const F = blackbell.S.F, at = i => [i % F.W * 2 + 1, (i / F.W | 0) * 2 + 1]; let a, b; F.lava.forEach((v, i) => { if (v === 1 && F.g[i] !== 9) { if (F.span[i]) b ||= at(i); else a ||= at(i); } }); return [a, b]")
     stand(*bridge); js('blackbell.S.p.safe = 0'); hp = js('return blackbell.S.p.hp'); time.sleep(.8); assert js('return blackbell.S.p.hp') >= hp and js('return blackbell.V.stage.low(blackbell.S.p.x, blackbell.S.p.z)') == 0; shot('f1-bridge')
     stand(*hot); js('blackbell.S.p.safe = 0'); time.sleep(.8); assert js('return blackbell.S.p.hp') < hp and js('return blackbell.V.stage.low(blackbell.S.p.x, blackbell.S.p.z)') < -.1; shot('f2-lava')
-    js('blackbell.S.p.hp = blackbell.S.s.hp'); strike('sbell', 3); stand(*hot); js('blackbell.S.p.safe = 0'); time.sleep(1.6); hp = js('return blackbell.S.p.hp'); time.sleep(.8); assert js('return blackbell.S.p.hp') >= hp; shot('f3-cold')
+    js('blackbell.S.p.hp = blackbell.S.s.hp'); strike('sbell', 3); stand(*hot); js('blackbell.S.p.safe = 0'); time.sleep(1.6); js(alone + ' blackbell.S.shots = []'); hp = js('return blackbell.S.p.hp'); time.sleep(.8); assert js('return blackbell.S.p.hp') >= hp; shot('f3-cold')      # 마지막 종소리에 나온 괴물은 치움
     # ---- 3층: 사슬을 다 끊으면 큰 종이 떨어지며 문이 부서짐. 하던 층을 이어도 그대로
     js("blackbell.hero.far = 12; blackbell.enter({ depth: 12, seed: 5 })"); time.sleep(.4); strike('chain', 3); time.sleep(1.2); assert js('return blackbell.V.stage.gate.visible') is False; shot('f4-fall')
     js('blackbell.put(true)'); wait('blackbell.doc.sent === blackbell.doc.seq'); load(); assert '주조소 3층' in text('#go'); tap('#go'); wait("blackbell.mode === 'play' && blackbell.S && blackbell.S.depth === 12", 25); assert js('return [blackbell.S.seals, blackbell.S.open]') == [3, True]
@@ -501,8 +541,8 @@ def speed():
 
 
 try:
-    for name in sys.argv[1:] or ('play', 'save', 'desk', 'equip', 'deep', 'forge', 'look', 'tall', 'speed'):
-        {'play': play, 'save': save, 'desk': desk, 'equip': equip, 'deep': deep, 'forge': forge, 'look': look, 'tall': tall, 'speed': speed}[name]()
+    for name in sys.argv[1:] or ('play', 'save', 'desk', 'equip', 'pick', 'deep', 'forge', 'look', 'tall', 'speed'):
+        {'play': play, 'save': save, 'desk': desk, 'equip': equip, 'pick': pick_up, 'deep': deep, 'forge': forge, 'look': look, 'tall': tall, 'speed': speed}[name]()
     print('ALL OK')
 finally:
     d.quit()

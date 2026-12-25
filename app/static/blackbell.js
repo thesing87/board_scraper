@@ -258,7 +258,7 @@ addEventListener('keydown', e => {
     if (e.code === 'KeyJ' || e.code.startsWith('Arrow')) mouse.on = false;      // 자판만 쓰는 사람: 커서가 아니라 가까운 적에게
     if (e.code === 'KeyM' || e.code === 'Tab') big();
     if (e.code === 'KeyT') goTown();
-    if (e.code === 'KeyE' || e.code === 'KeyF') talk();
+    if (e.code === 'KeyE' || e.code === 'KeyF') { if (S.town) talk(); else grab(); }
     if (/^Digit[123]$/.test(e.code)) ask_(+e.code[5] - 1);
     if (e.code === 'Space') ask_(3);
     if (e.code === 'KeyQ') drink();
@@ -308,6 +308,8 @@ hold($('b-atk'), () => { if (S && S.town) talk(); else atk = true; }, () => { at
 hold($('b-roll'), () => cast(3));
 [0, 1, 2].forEach(i => hold($('b-' + i), () => cast(i)));
 hold($('b-pot'), drink);
+const grab = () => { if (!busy()) S.grab(); };
+hold($('grab'), grab);
 $('b-bag').onclick = () => { if (!busy()) bag(); };
 $('b-skill').onclick = () => { if (!busy()) skills(); };
 $('hold').onclick = () => pause();
@@ -336,7 +338,7 @@ function point() {
     if (f) return { f };
     const q = S.F.props.find(q => q.hp && !q.gone && gap(q.x, q.z, q.k === 'urn' ? .6 : 1.3) < q.r + .15);
     if (q) return { q };
-    const l = S.loot.find(l => (l.it || l.key) && gap(l.x, l.z, 1.1) < .6) || S.exitAt && hypot(S.exitAt.x - x, S.exitAt.z - z) < 1.8 && S.exitAt;
+    const l = S.loot.find(l => !l.gold && gap(l.x, l.z, 1.1) < .6) || S.exitAt && hypot(S.exitAt.x - x, S.exitAt.z - z) < 1.8 && S.exitAt;
     return l ? { x: l.x, z: l.z, near: .3 } : { x, z, near: .3 };
 }
 function press() {
@@ -485,7 +487,7 @@ const WOKE = { skel: ['growl', 1.3], arch: ['growl', 1.3], cult: ['growl', .8], 
 const FELL = { skel: ['bones', 1], arch: ['bones', 1], drown: ['gurgle', .7], crab: ['shell', .6], hag: ['die', 1.35], fknight: ['clang', .5], farch: ['die', 1.15], wolf: ['snarl', .6], imp: ['imp', .7], ringer: ['die', .85], golem: ['golem', .7] };
 const CLAW = { crab: ['click', 1.1], wolf: ['snarl', 1.2], drown: ['swing', .75], fknight: ['swing', .7], golem: ['slam', 1.2], imp: ['swing', 1.25] };
 const DOOR = { key: '', seal: '봉인이 풀려 잠긴 문이 열렸어요', valve: '물이 빠지면서 잠긴 문이 열렸어요', bowl: '불기운에 얼어붙은 문이 녹았어요', sbell: '용암이 식고 잠긴 문이 열렸어요', chain: '큰 종이 떨어져 문을 부쉈어요', hunt: '아래로 내려가는 문이 열렸어요' };
-const SHUT = { key: () => `잠긴 문이에요. ${iga(S.foes.find(f => f.elite === 'key').n)} 열쇠를 가지고 있어요`, seal: n => `봉인된 문이에요. 봉인석을 ${n}개 더 부수세요`, valve: n => `물에 잠긴 문이에요. 수문을 ${n}개 더 여세요`, bowl: n => `얼어붙은 문이에요. 화로를 ${n}개 더 켜세요`, sbell: n => `잠긴 문이에요. 작은 종을 ${n}개 더 울리세요`, chain: n => `닫힌 문이에요. 큰 종을 매단 사슬을 ${n}개 더 끊으세요`, hunt: n => `닫힌 문이에요. 괴물을 ${n}마리 더 쓰러뜨리세요` };
+const SHUT = { key: () => S.loot.some(l => l.key) ? '잠긴 문이에요. 바닥에 떨어진 열쇠를 주워 오세요' : `잠긴 문이에요. ${iga(S.foes.find(f => f.elite === 'key').n)} 열쇠를 가지고 있어요`, seal: n => `봉인된 문이에요. 봉인석을 ${n}개 더 부수세요`, valve: n => `물에 잠긴 문이에요. 수문을 ${n}개 더 여세요`, bowl: n => `얼어붙은 문이에요. 화로를 ${n}개 더 켜세요`, sbell: n => `잠긴 문이에요. 작은 종을 ${n}개 더 울리세요`, chain: n => `닫힌 문이에요. 큰 종을 매단 사슬을 ${n}개 더 끊으세요`, hunt: n => `닫힌 문이에요. 괴물을 ${n}마리 더 쓰러뜨리세요` };
 const WARN = { boss: '바닥이 붉어지면 구르기로 피하세요', mother: '종이 울리면 물결이 퍼져요. 구르기로 넘으세요', lord: '내려찍은 쪽으로 얼음 가시가 솟아요. 옆으로 피하세요', wolf: '떼로 번갈아 덤벼요. 벽을 등지고 싸우세요', master: '종을 내리치면 물결이 퍼지고 용암 줄기가 바뀌어요', golem: '몸을 돌리는 것이 느려요. 뒤로 돌아가서 베세요', imp: '표시한 자리로 뛰어 덮쳐요. 옆으로 피하세요' };
 const left = (n, a, b) => toast(S.K.need > n ? `${a}. ${S.K.need - n}개 남았어요` : b), cry = (t, v, d, k = 1) => { const [n, r] = t[v.k] || d; snd.play(n, k * near(v), r); };
 /* 일어난 일 → 소리와 글자 */
@@ -498,7 +500,7 @@ const HEAR = {
     hurt(v) { snd.play('hurt'); number(S.p.x, 2, S.p.z, v.n, 3); flash = 1; if (v.big && TOUCH && navigator.vibrate) try { navigator.vibrate(30); } catch { /* 떨림이 없는 기기 */ } },
     urn: () => snd.play('bones', .5, 1.5), chest: () => snd.play('chest'), altar() { snd.play('level', .7, .8); toast('푸른 불의 제단이 생명력과 마나를 채워 줬어요'); },
     toss: v => { if (v.rar === 3) snd.play('legend'); else if (v.rar >= 0 || v.key) snd.play('drop', .7); }, gold(v) { snd.play('gold', .8); number(S.p.x, 2.1, S.p.z, '+' + v.n, 4); },
-    take: v => took(v.it), full: () => toast('가방이 꽉 찼어요. 가방에서 부수거나 마을에서 팔 수 있어요'), pot: () => snd.play('potion', .6, 1.3), potion(v) { snd.play('potion'); number(S.p.x, 2, S.p.z, '+' + v.n, 5); },
+    take: v => took(v.it), full: () => toast('가방이 꽉 찼어요. 가방에서 부수거나 마을에서 팔 수 있어요'), brim: () => toast('물약을 더 들 수 없어요'), pot: () => snd.play('potion', .6, 1.3), potion(v) { snd.play('potion'); number(S.p.x, 2, S.p.z, '+' + v.n, 5); },
     nomana() { if (nag <= 0) { nag = 1.4; toast('마나가 모자라요. 칼로 베면 마나가 차요'); } },
     level(v) { snd.play('level'); say(`레벨 ${v.lv}`, '기술 점수를 하나 얻었어요', 1.8); refresh(); put(true); },
     key() { snd.play('legend', .7, 1.2); say('뿔 달린 열쇠', '잠긴 문을 열 수 있어요', 2.2); }, gate() { snd.play('gate'); if (DOOR[S.K.way]) toast(DOOR[S.K.way]); }, locked: () => toast(SHUT[S.K.way](S.K.need - S.seals)),
@@ -552,14 +554,14 @@ function draw(dt) {
     // 떨어진 물건 이름: 겹치면 위로 올림
     const box = [];
     c.font = '600 12.5px system-ui';
-    for (const l of S.loot) if ((l.it || l.key) && l.t > .5 && V.light.at(l.x, l.z) > .2) {
+    for (const l of S.loot) if (!l.gold && l.t > .5 && V.light.at(l.x, l.z) > .2) {
         V.xy(l.x, 1.05, l.z, at);
         if (!at.on) continue;
-        const n = l.key ? '뿔 달린 열쇠' : l.it.n, w = c.measureText(n).width + 12, col = RC[l.key ? 3 : l.it.rar];
+        const n = called(l), w = c.measureText(n).width + 12, col = tint(l);
         let y = at.y;
         for (let k = 0; k < 8 && box.some(b => abs(b.x - at.x) < (b.w + w) / 2 && abs(b.y - y) < 19); k++) y -= 19;
         box.push({ x: at.x, y, w });
-        plate(c, n, at.x, y, col, l.key || l.it.rar > 1 ? col : '', w, 18);
+        plate(c, n, at.x, y, col, !l.it || l.it.rar > 1 ? col : '', w, 18);
     }
     for (const q of pop) {
         q.t += dt;
@@ -590,6 +592,7 @@ function draw(dt) {
     const B = S.boss;
     if (B && !$('boss').hidden) { const k = max(0, B.hp / B.max), [u, q] = $('boss').lastElementChild.children; B.lag = max(k, (B.lag ?? 1) - dt * .25); q.style.transform = `scaleX(${k})`; u.style.transform = `scaleX(${B.lag})`; }
     goal();
+    handy();
     if (!S.town) map();
     if (sayT > 0 && (sayT -= dt) <= 0) $('say').classList.remove('on');
 }
@@ -609,10 +612,26 @@ function orb(cv, k, C, ph) {
 }
 function goal() {
     const k = S.K, b = S.boss, t = S.town ? ['마을', run ? '푸른 문으로 들어가면 하던 층으로 돌아가요' : S.F.dawn ? '끝없는 나락이 열렸어요. 계단 아래로도 언제든 갈 수 있어요' : '계단으로 내려가 종소리를 찾으세요']
-        : [k.n + S.twist.map(q => ', ' + TWIST[q][0]).join(''), [k.way !== 'key' ? `${{ seal: '봉인석을 모두 부수세요', valve: '수문을 모두 여세요', bowl: '꺼진 화로를 모두 켜세요', sbell: '작은 종을 모두 울리세요', chain: '큰 종을 매단 사슬을 모두 끊으세요', hunt: '괴물을 쓰러뜨리세요' }[k.way]} (${S.seals}/${k.need})` : `${eul((S.foes.find(f => f.elite === 'key') || {}).n || '열쇠지기')} 찾아 열쇠를 되찾으세요`, '열쇠로 잠긴 문을 여세요', b && `${eul(b.n)} 쓰러뜨리세요`, k.end === 'boss' ? '푸른 문으로 나가세요' : '계단으로 내려가세요'][S.goal]], B = S.ab ? Object.entries(S.ab.b) : [];
+        : [k.n + S.twist.map(q => ', ' + TWIST[q][0]).join(''), [k.way !== 'key' ? `${{ seal: '봉인석을 모두 부수세요', valve: '수문을 모두 여세요', bowl: '꺼진 화로를 모두 켜세요', sbell: '작은 종을 모두 울리세요', chain: '큰 종을 매단 사슬을 모두 끊으세요', hunt: '괴물을 쓰러뜨리세요' }[k.way]} (${S.seals}/${k.need})` : S.loot.some(l => l.key) ? '바닥에 떨어진 열쇠를 주우세요' : `${eul((S.foes.find(f => f.elite === 'key') || {}).n || '열쇠지기')} 찾아 열쇠를 되찾으세요`, '열쇠로 잠긴 문을 여세요', b && `${eul(b.n)} 쓰러뜨리세요`, k.end === 'boss' ? '푸른 문으로 나가세요' : '계단으로 내려가세요'][S.goal]], B = S.ab ? Object.entries(S.ab.b) : [];
     if (goalT === t.join() + B) return;
     goalT = t.join() + B;
     $('goal').innerHTML = `<b>${t[0]}</b>${t[1]}${B.length ? `<span class="got">${B.map(([q, n]) => `<i><img src="${art(`b_${q}.webp`)}" alt="${BLESS[q].n}">${n > 1 ? `<u>${n}</u>` : ''}</i>`).join('')}</span>` : ''}`;
+}
+/* 떨어진 물건의 이름과 색 */
+const called = l => l.key ? '뿔 달린 열쇠' : l.pot ? '물약' : l.it.n, tint = l => l.pot ? '#e08a72' : RC[l.key ? 3 : l.it.rar];
+/* '줍기' 단추: 손이 닿는 곳에 장비·물약·열쇠가 있을 때만. 누를 때마다 하나씩 */
+let handyT = '';
+function handy() {
+    const L = S.town || S.over || S.p.hp <= 0 ? [] : S.spoils(), l = L[0], t = l ? `${l.id},${L.length}` : '', b = $('grab');
+    if (t === handyT) return;
+    handyT = t;
+    b.hidden = !l;
+    if (!l) { b.classList.remove('on'); return; }
+    b.style.setProperty('--c', tint(l));
+    b.querySelector('img').src = icon(l.key ? 'key' : l.pot ? 'potion' : l.it.i);
+    const [n, more] = b.querySelectorAll('small span');
+    n.textContent = called(l); more.textContent = L.length > 1 ? `외 ${L.length - 1}개` : '';
+    hint('grab', TOUCH ? '장비와 물약은 가까이 가서 줍기 단추를 누르면 주워요. 금화는 저절로 주워요' : '장비와 물약은 가까이 가서 E를 누르면 주워요. 금화는 저절로 주워요', .1);
 }
 function say(a, b, t) { $('say').innerHTML = `<b>${a}</b><span>${b}</span>`; $('say').classList.add('on'); sayT = t; }
 /* 처음 한 번만 보이는 도움말 */
@@ -848,7 +867,7 @@ function blessing() {
 
 function pause() {
     if (mode !== 'play' || tab || over || moving || !S) return;
-    open('pause', `${top_('잠깐 멈춤')}<div class="opts"><label>효과음<input type="checkbox" data-o="snd" ${opt.snd ? 'checked' : ''}></label><label>음악<input type="checkbox" data-o="mus" ${opt.mus ? 'checked' : ''}></label><label>가벼운 그림 (느릴 때)<input type="checkbox" data-o="q" ${opt.q ? 'checked' : ''}></label></div>${TOUCH ? '' : '<p class="keys"><b>왼쪽 단추</b> 바닥은 걷기, 괴물은 베기. <b>오른쪽 단추</b> 불꽃 가르기. <b>W A S D</b> 걷기, 걸으면서 왼쪽 단추로 커서 쪽을 베기. <b>Shift</b>를 누른 채 왼쪽 단추는 제자리에서 베기. <b>1 2 3</b> 기술, <b>띄어쓰기</b> 구르기, <b>Q</b> 물약, <b>I</b> 가방 (장비를 두 번 누르면 바로 끼기), <b>K</b> 기술 나무, <b>Tab</b> 지도, <b>T</b> 마을로, <b>E</b> 말 걸기</p>'}${online ? '' : '<p class="note gap">지금은 이 기기에만 저장하고 있어요. 연결되면 계정에도 올려요.</p>'}<div class="go gap">${button('x', '이어 하기')}</div><div class="go gap">${S.town ? '' : button('t', '마을로', 'dim') + (S.ab ? '' : button('n', '이 층 새로', 'dim'))}${button('q', '처음 화면으로', 'dim')}</div>`);
+    open('pause', `${top_('잠깐 멈춤')}<div class="opts"><label>효과음<input type="checkbox" data-o="snd" ${opt.snd ? 'checked' : ''}></label><label>음악<input type="checkbox" data-o="mus" ${opt.mus ? 'checked' : ''}></label><label>가벼운 그림 (느릴 때)<input type="checkbox" data-o="q" ${opt.q ? 'checked' : ''}></label></div>${TOUCH ? '' : '<p class="keys"><b>왼쪽 단추</b> 바닥은 걷기, 괴물은 베기. <b>오른쪽 단추</b> 불꽃 가르기. <b>W A S D</b> 걷기, 걸으면서 왼쪽 단추로 커서 쪽을 베기. <b>Shift</b>를 누른 채 왼쪽 단추는 제자리에서 베기. <b>1 2 3</b> 기술, <b>띄어쓰기</b> 구르기, <b>Q</b> 물약, <b>I</b> 가방 (장비를 두 번 누르면 바로 끼기), <b>K</b> 기술 나무, <b>Tab</b> 지도, <b>T</b> 마을로, <b>E</b> 줍기·말 걸기</p>'}${online ? '' : '<p class="note gap">지금은 이 기기에만 저장하고 있어요. 연결되면 계정에도 올려요.</p>'}<div class="go gap">${button('x', '이어 하기')}</div><div class="go gap">${S.town ? '' : button('t', '마을로', 'dim') + (S.ab ? '' : button('n', '이 층 새로', 'dim'))}${button('q', '처음 화면으로', 'dim')}</div>`);
     for (const b of card.querySelectorAll('[data-o]')) b.onchange = () => { const k = b.dataset.o; if (k === 'q') light(b.checked ? 1 : 0); else { opt[k] = b.checked; snd.set(); } keep(); muted(); };
     on('[data-t]', () => { shut(); goTown(); });
     on('[data-n]', () => { const d = S.depth; ask('이 층을 새로 할까요?', '층의 모양과 괴물이 새로 바뀌어요. 레벨과 장비는 그대로예요.', [['새로 하기', () => { shut(); fade(() => enter({ depth: d }), land(d)); }], ['그만두기', shut, 'dim']]); });
