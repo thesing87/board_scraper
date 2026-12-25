@@ -6,7 +6,7 @@
     <meta name="robots" content="noindex, nofollow">
     <title>Claude에게 파일 보내기</title>
     <style>
-        /* Claude가 만든 주소로 사진과 문서를 보내는 화면 (claude_files.py, ai-send.js). 로그인하지 않은 기기에서도 열리므로 사이트의 메뉴와 색 파일을 쓰지 않음 */
+        /* Claude가 만든 주소로 사진과 문서, 3D 파일을 보내는 화면 (claude_files.py, ai-send.js). 로그인하지 않은 기기에서도 열리므로 사이트의 메뉴와 색 파일을 쓰지 않음 */
         :root { color-scheme: light dark; --bg: #F4F5F7; --card: #FFFFFF; --text: #111827; --muted: #525A66; --line: #E5E7EB; --dash: #9AA3AF; --go: #2563EB; --ink: #1D4ED8; --weak: #EEF3FE; --ok: #0B7A5E; --bad: #DC2626; }
         @media (prefers-color-scheme: dark) { :root { --bg: #0F1115; --card: #181B21; --text: #E8EAED; --muted: #9BA3B0; --line: #2C313A; --dash: #5B636F; --go: #2563EB; --ink: #93B8FF; --weak: #1C2740; --ok: #34D399; --bad: #F87171; } }
         * { box-sizing: border-box; }
@@ -49,10 +49,10 @@
             <h1>Claude에게 파일 보내기</h1>
             <p class="note">이 주소는 한 번만 쓸 수 있어요. <span id="left"></span></p>
             <label class="drop" id="drop">
-                <input type="file" id="file" multiple aria-label="보낼 사진과 문서 고르기">
+                <input type="file" id="file" multiple aria-label="보낼 사진과 문서, 3D 파일 고르기">
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3M12 4v12M7 9l5-5 5 5"></path></svg>
                 <b>여기에 끌어다 놓거나 눌러서 고르기</b>
-                <span class="note">사진 3장, 문서 3개까지</span>
+                <span class="note">사진 3장, 문서 3개, 3D 파일 3개까지</span>
             </label>
             <ul id="list"></ul>
             <p class="wrong" id="wrong" role="alert"></p>

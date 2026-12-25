@@ -1,4 +1,4 @@
-// 로컬 AI 화면 (/ai/): 전원, 대화·그림·영상·소리·3D·도트 맡기기 (돌려 보기는 ai-model.js, 도트 창은 ai-dots.js), 지난 대화, Claude 연결. 서버는 localai.py·claude_link.py (/api/ai)
+// 로컬 AI 화면 (/ai/): 전원, 대화·그림·영상·소리·3D·도트 맡기기 (돌려 보기는 ai-model.js, 도트 창은 ai-dots.js, 블렌더 작품은 ai-blender.js), 지난 대화, Claude 연결. 서버는 localai.py·claude_link.py (/api/ai)
 'use strict';
 
 const $ = id => document.getElementById(id);
@@ -27,8 +27,10 @@ function renderStatus() {
     const html = window.aiPower.buttons(s);
     if ($('ai-acts').innerHTML !== html) $('ai-acts').innerHTML = html;
     drawAway(s);
+    drawBlender(s);
 }
 const drawAway = window.aiPower.awayBox($('ai-away'), next => { fail(); status = next; renderStatus(); }, fail);
+const drawBlender = window.aiBlender.box($('ai-blender'), next => { fail(); status = next; renderStatus(); }, fail);
 async function loadStatus() {
     clearTimeout(statusTimer);
     try {
@@ -84,7 +86,7 @@ function messageHtml(m) {
         const papers = m.docs.map(d => docHtml(d, `data-doc="${d.file}"`)).join('');
         return (papers ? `<div class="ai-files">${papers}</div>` : '') + (pics ? `<div class="msg-pics">${pics}</div>` : '') + esc(m.text);
     }
-    let html = m.text ? `<div class="msg-text">${pretty(m.text)}</div>` : '';
+    let html = m.text && m.mode !== 'blender' ? `<div class="msg-text">${pretty(m.text)}</div>` : '';
     if (m.state === 'waiting') html += `<div class="msg-step"><span>${esc(m.step || '기다리는 중')}</span><button type="button" class="ai-act" data-cancel>취소</button></div>`;
     if (m.state === 'error') html += `<div class="msg-error">${esc(m.error || '하지 못했어요.')}</div>`;
     if (m.state === 'cancelled') html += '<div class="msg-step" style="--ai:var(--border-strong)">취소했어요</div>';
@@ -115,7 +117,8 @@ const SAVES = [['glb', 'GLB', '게임, 웹, 3D 보기'], ['blend', '블렌더 (.
 const saveFile = ext => ext === 'zip' ? 'parts.zip' : 'model.' + ext;
 const modelSizes = m => m.made.sizes || { glb: m.made.size, stl: m.made.faces && 84 + 50 * m.made.faces };      // 크기를 적지 않던 때의 결과도 있음
 const modelSaves = m => `<div class="model-saves" hidden>${SAVES.filter(([ext]) => m.files.includes(saveFile(ext))).map(([ext, name, use]) =>
-    `<a href="${fileUrl(m, saveFile(ext))}" download="local-ai-${m.id}.${ext}"><span><b>${name}</b><small>${use}</small></span><em>${modelSizes(m)[ext] ? sizeText(modelSizes(m)[ext]) : ''}</em></a>`).join('')}</div>`;
+    `<a href="${fileUrl(m, saveFile(ext))}" download="local-ai-${m.id}.${ext}"><span><b>${name}</b><small>${ext === 'stl' && m.made.kind === 'blender' ? '3D 프린트 · 실제 크기' : use}</small></span><em>${modelSizes(m)[ext] ? sizeText(modelSizes(m)[ext]) : ''}</em></a>`).join('')}${
+    m.files.filter(f => /^out\d+-/.test(f)).map(f => `<a href="${fileUrl(m, f)}" download="local-ai-${m.id}-${f}"><span><b>${esc(f.replace(/^out\d+-/, ''))}</b><small>코드가 따로 저장한 파일</small></span></a>`).join('')}</div>`;
 const modelActs = m => `<button type="button" class="ai-act" data-save aria-expanded="false">받기</button>${
     m.files.includes('source.jpg') ? '<button type="button" class="ai-act" data-again>다시 만들기</button>' : ''}`;
 function toggleSaves(button) {
@@ -168,23 +171,29 @@ function renderTalk() {
         return;
     }
     if (!shown.size) talk.innerHTML = '';
-    const ids = new Set(list.map(m => m.id));
+    const rows = window.aiBlender.rows(list), nameOf = r => r.work ? 'work' + r.work : r.id;
+    const ids = new Set(rows.map(nameOf));
     for (const [id, item] of shown) if (!ids.has(id)) { item.el.remove(); shown.delete(id); }
     let added = false;
-    list.forEach(m => {
-        const key = JSON.stringify([m.text, m.state, m.step, m.error, m.files]);
-        let item = shown.get(m.id);
-        if (item && item.key === key) return;
+    rows.forEach((r, i) => {
+        const m = r.m, now = r.work && window.aiBlender.shown(list, r.work);
+        const key = JSON.stringify(m ? [m.text, m.state, m.step, m.error, m.files] : [now && now.id, r.steps.map(s => [s.id, s.state, s.step, s.error])]);
+        let item = shown.get(nameOf(r));
         if (!item) {
             item = { el: document.createElement('div') };
-            item.el.className = `msg is-${m.role}`;
-            item.el.id = 'm' + m.id;
-            talk.appendChild(item.el);
-            shown.set(m.id, item);
+            item.el.className = `msg is-${m ? m.role : 'assistant'}`;
+            shown.set(nameOf(r), item);
             added = true;
         }
+        if (talk.children[i] !== item.el) talk.insertBefore(item.el, talk.children[i] || null);      // 새로 고친 작품은 카드가 그 자리로 내려옴
+        if (item.key === key) return;
         item.key = key;
-        item.el.innerHTML = messageHtml(m);
+        item.el.id = 'm' + r.id;
+        if (m) { item.el.innerHTML = messageHtml(m); return; }
+        item.el.dataset.work = r.work;
+        const line = item.el.querySelector('.work-steps'), left = line ? line.scrollLeft : 0;
+        item.el.innerHTML = window.aiBlender.html(r, list, modelSaves);
+        window.aiBlender.settle(item.el, left);
     });
     if (added || stick) window.scrollTo({ top: document.documentElement.scrollHeight });
     window.aiDots.refresh();
@@ -197,6 +206,7 @@ async function openThread(id, focus) {
         if (mine !== ticket) return;
         if (!current || current.id !== got.id) { shown.clear(); $('talk').innerHTML = ''; }
         current = got;
+        if (focus) focus = window.aiBlender.focus(got.messages, focus);
         renderTalk();
         if (focus && $('m' + focus)) $('m' + focus).scrollIntoView({ block: 'center' });
         if (got.messages.some(m => m.state === 'waiting') && !document.hidden) talkTimer = setTimeout(() => openThread(id), 800);
@@ -214,12 +224,20 @@ function newThread() {
 }
 $('talk').addEventListener('click', async e => {
     const el = e.target.closest('.msg');
-    const m = el && current && current.messages.find(x => 'm' + x.id === el.id);
-    if (!m) return;
-    if (e.target.closest('[data-cancel]')) {
-        e.target.closest('[data-cancel]').disabled = true;
-        request({ action: 'cancel', id: m.id }).catch(fail);
+    const work = el && current && Number(el.dataset.work);
+    const m = work ? window.aiBlender.shown(current.messages, work) : el && current && current.messages.find(x => 'm' + x.id === el.id);
+    const stop = e.target.closest('[data-cancel]'), step = e.target.closest('[data-step]');
+    if (stop) {
+        stop.disabled = true;
+        request({ action: 'cancel', id: Number(stop.dataset.cancel) || m.id }).catch(fail);
     }
+    if (step) {                                            // 작품의 그때 모습. 누른 단추가 새로 그려지므로 다시 고름
+        window.aiBlender.pick(current.messages, work, Number(step.dataset.step));
+        renderTalk();
+        el.querySelector(`[data-step="${step.dataset.step}"]`).focus({ preventScroll: true });
+    }
+    if (e.target.closest('[data-code]')) { fail(); window.aiBlender.openCode(current.messages, work, fail); }
+    if (!m) return;
     const paper = e.target.closest('[data-doc]');
     if (paper) {
         const d = m.docs.find(x => x.file === paper.dataset.doc);
@@ -593,6 +611,7 @@ document.addEventListener('visibilitychange', () => {
     if (current && current.messages.some(m => m.state === 'waiting')) openThread(current.id);
 });
 window.addEventListener('hashchange', openHash);
+window.aiBlender.start(fail);
 renderTalk();
 setSound(sound);
 loadStatus();

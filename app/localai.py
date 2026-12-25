@@ -4,6 +4,7 @@
 - PC가 꺼져 있으면 랜으로 켜기 신호(WoL)를 보내요 (웹서버 컨테이너가 NAS 네트워크를 직접 써서 집 안 전체로 보낼 수 있음)
 - 외출 모드: 켜 두면 PC와 AI를 안 쓸 때 PC가 스스로 절전하고, 맡기면 위처럼 깨워요. 바라는 값은 여기(localai.json)에 두고 PC의 값이 다르면 다시 보내요
 - 대화에 붙인 문서는 NAS가 글자를 꺼내(localai_docs.py) 함께 보내요. AI가 한 번에 못 읽는 긴 문서는 질문에 맞는 부분을 골라 보내요
+- 블렌더 맡기기(Claude 연결만, 스위치가 켜져 있을 때만)는 localai_blender.py
 - 맡긴 일은 스레드가 지켜보다가 결과 파일을 NAS(output/localai/)로 가져와요. 그래서 PC를 꺼도 지난 결과가 보여요
 - PC의 주소·MAC·서명 키는 git에 두지 않고 output/localai.json에 (PC에서 pc_agent/install.ps1이 아래 pair로 넣음)
 
@@ -58,13 +59,13 @@ DETAILS = ('fine', 'fast')    # 3D(model)의 세밀함 (pc_agent/agent.py의 DET
 SOUNDS = {'music': (15, 240), 'sfx': (1, 60)}      # 소리 길이(초)의 범위 (pc_agent/agent.py의 SOUNDS와 같게)
 MAX_SOUND_TEXT, MAX_LYRICS = 1000, 3000
 DOT_KINDS = ('item', 'hero')  # 도트(dots)로 만드는 것: 아이템·캐릭터. 걷기(walk)는 캐릭터만 (pc_agent/agent.py의 DOT_KINDS와 같게)
-NEEDS = {'dots': (5, '도트를 만들'), 'walk': (5, '도트를 만들'), 'parts': (6, '3D 부품을 나눌'), 'again': (7, '걷기를 다시 만들'), 'repaint': (8, '3D 색을 다시 칠할'), 'away': (10, '외출 모드를 쓸')}      # 할 수 있는 관리 프로그램의 첫 버전 (pc_agent/agent.py의 VERSION)
+NEEDS = {'dots': (5, '도트를 만들'), 'walk': (5, '도트를 만들'), 'parts': (6, '3D 부품을 나눌'), 'again': (7, '걷기를 다시 만들'), 'repaint': (8, '3D 색을 다시 칠할'), 'away': (10, '외출 모드를 쓸'), 'blender': (12, '블렌더에 맡길')}      # 할 수 있는 관리 프로그램의 첫 버전 (pc_agent/agent.py의 VERSION)
 WALK_AGAIN = {'right': '오른쪽·왼쪽', 'front': '아래쪽', 'back': '위쪽', 'front-right': '아래 대각선', 'back-right': '위 대각선'}      # 걷기를 다시 만드는 단위 (왼쪽은 오른쪽을 뒤집은 것이라 함께, pc_agent/dots.py의 TURN)
 MAX_CHANGE = 300              # 3D 부품을 다시 그릴 때 고칠 말의 길이
 SHAPES = ('square', 'landscape', 'portrait')
 FILE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm',
-              '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.glb': 'model/gltf-binary', '.stl': 'model/stl', '.blend': 'application/x-blender', '.zip': 'application/zip', '.txt': 'text/plain; charset=utf-8', '.bin': 'application/octet-stream'}
-FILE_NAME = re.compile(r'[a-z0-9_-]{1,30}\.(?:png|jpg|webp|gif|mp4|webm|mp3|flac|glb|stl|blend|zip)')
+              '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.glb': 'model/gltf-binary', '.stl': 'model/stl', '.blend': 'application/x-blender', '.fbx': 'application/octet-stream', '.obj': 'application/octet-stream', '.zip': 'application/zip', '.txt': 'text/plain; charset=utf-8', '.bin': 'application/octet-stream'}
+FILE_NAME = re.compile(r'[a-z0-9_-]{1,30}\.(?:png|jpg|webp|gif|mp4|webm|mp3|flac|glb|stl|blend|fbx|obj|zip)')
 DOC_NAME = re.compile(r'doc-[1-9]\.(?:txt|bin)')      # 붙인 문서: 꺼낸 글(txt)과 받은 그대로(bin, 늘 내려받기로만)
 CLAUDE_TITLE = 'Claude가 부른 작업'
 
@@ -119,26 +120,33 @@ def pair(conf):
     host, key = str(conf.get('host', '')), str(conf.get('key', ''))
     if len(mac) != 12 or not re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}', host) or len(key) < 32:
         raise LocalAIError('짝짓기 정보가 올바르지 않아요.')
-    kept = {k: v for k, v in (config() or {}).items() if k == 'away'}
+    kept = {k: v for k, v in (config() or {}).items() if k in ('away', 'blender')}
     _save_config({'host': host, 'port': int(conf.get('port', 8799)), 'mac': mac, 'key': key, **kept})
 
 
 def signature(key, method, path, when, nonce, body):
-    """pc_agent/agent.py의 signature와 같아야 함 (test_localai.py가 견줌)"""
-    text = '\n'.join((method, path, when, nonce, hashlib.sha256(body).hexdigest()))
+    """pc_agent/agent.py의 signature와 같아야 함 (test_localai.py가 견줌). body가 글이면 본문의 sha256을 미리 셈한 것"""
+    text = '\n'.join((method, path, when, nonce, body if isinstance(body, str) else hashlib.sha256(body).hexdigest()))
     return hmac.new(key.encode(), text.encode(), hashlib.sha256).hexdigest()
 
 
-def call(method, path, data=None, timeout=15, save_to=None):
-    """관리 프로그램에 서명한 요청. PC에 닿지 않으면 PCDown, PC가 거절하면 LocalAIError"""
+def _sha256(path):
+    with open(path, 'rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def call(method, path, data=None, timeout=15, save_to=None, file=None):
+    """관리 프로그램에 서명한 요청. PC에 닿지 않으면 PCDown, PC가 거절하면 LocalAIError.
+    file: 본문으로 보낼 파일의 경로. 큰 파일을 메모리에 올리지 않음 (웹서버 한도가 384MB)"""
     conf = config()
     if not conf:
         raise LocalAIError('아직 PC와 연결하지 않았어요.')
     body = b'' if data is None else json.dumps(data).encode()
     when, nonce = str(int(time.time())), secrets.token_hex(16)
-    headers = {'X-Time': when, 'X-Nonce': nonce, 'X-Sign': signature(conf['key'], method, path, when, nonce, body)}
+    headers = {'X-Time': when, 'X-Nonce': nonce, 'X-Sign': signature(conf['key'], method, path, when, nonce, _sha256(file) if file else body)}
     try:
-        with requests.request(method, f"http://{conf['host']}:{conf['port']}{path}", data=body, headers=headers,
+        with contextlib.ExitStack() if not file else open(file, 'rb') as sending, \
+                requests.request(method, f"http://{conf['host']}:{conf['port']}{path}", data=sending if file else body, headers=headers,
                               timeout=(CONNECT_TIMEOUT, timeout), stream=save_to is not None) as r:
             if r.status_code == 200 and save_to:
                 with open(save_to, 'wb') as f:
@@ -275,8 +283,38 @@ def _away_later():
     threading.Thread(target=work, daemon=True).start()
 
 
+# ---- 블렌더 맡기기 스위치 (하는 일은 localai_blender.py). 대시보드에서만 켤 수 있고 처음에는 꺼져 있음
+def blender_on():
+    return (config() or {}).get('blender') is True
+
+
+def set_blender(on):
+    """켜고 끄기. 끄면 기다리거나 하는 중인 블렌더 일도 취소"""
+    if not config():
+        raise LocalAIError('아직 PC와 연결하지 않았어요.')
+    if type(on) is not bool:
+        raise LocalAIError('잘못된 요청이에요.')
+    _change_config(blender=on)
+    if not on:
+        with _db() as conn:
+            rows = conn.execute("SELECT id FROM localai_messages WHERE mode = 'blender' AND state = 'waiting'").fetchall()
+        for row in rows:
+            live = _live.get(row['id'])
+            if live:
+                live['cancel'] = True
+    log_msg(f"[로컬 AI] 블렌더 맡기기 {'켬' if on else '끔'}")
+
+
+def _blender_view(got):
+    """화면용 {on, problem: 켰지만 아직 못 쓰는 까닭}. got: 지금 PC의 상태"""
+    problem = ''
+    if blender_on() and got['pc'] == 'on' and 'version' in got:
+        problem = _too_old(NEEDS['blender'][1]) if got['version'] < NEEDS['blender'][0] else '' if got.get('blender') else 'PC에 Blender가 깔려 있지 않아요.'
+    return {'on': blender_on(), 'problem': problem}
+
+
 def status(fresh=False):
-    """화면용 상태: {paired, pc: on|off|waking|leaving, power(끈 방법), away: {on, minutes, problem}, ai, gpu, user_active, …}"""
+    """화면용 상태: {paired, pc: on|off|waking|leaving, power(끈 방법), away: {on, minutes, problem}, blender: {on, problem}, ai, gpu, user_active, …}"""
     if not config():
         return {'paired': False, 'pc': 'off'}
     with _lock:
@@ -298,7 +336,7 @@ def status(fresh=False):
         shown = {'on': want['on'], 'minutes': want['minutes'], 'problem': _state['away_problem'] if want['on'] and got['pc'] == 'on' else ''}
         # 외출 모드에서 PC가 안 보이면 스스로 잠든 것 (종료를 시켰을 때만 빼고)
         power = 'sleep' if got['pc'] == 'off' and want['on'] and _state['power'] != 'shutdown' else _state['power']
-        return {'paired': True, 'power': power, **got, 'away': shown}
+        return {'paired': True, 'power': power, **got, 'away': shown, 'blender': _blender_view(got)}
 
 
 def wake(note=lambda text: None, stopped=lambda: False):
@@ -785,6 +823,29 @@ def _parts_from(user_id, message_id, picks=None):
     return thread_of(user_id, message_id), made, raw, picks
 
 
+def _add_messages(conn, user_id, mode, text, job, source='web', thread_id=None, title='', files=(), docs=()):
+    """내 말과 기다리는 답을 적음. Claude가 맡긴 것은 한 대화에 모음. → (대화, 내 말, 답의 번호)"""
+    now = _now()
+    waiting = conn.execute("""SELECT COUNT(*) FROM localai_messages m JOIN localai_threads t ON t.id = m.thread_id
+                              WHERE t.user_id = ? AND m.state = 'waiting'""", (user_id,)).fetchone()[0]
+    if waiting >= MAX_WAITING:
+        raise LocalAIError('기다리는 작업이 많아요. 끝난 뒤에 다시 해 주세요.')
+    if source == 'claude':
+        row = conn.execute("SELECT id FROM localai_threads WHERE user_id = ? AND source = 'claude' ORDER BY id DESC LIMIT 1", (user_id,)).fetchone()
+        thread_id = row['id'] if row else None
+    elif thread_id is not None:
+        _own_thread(conn, user_id, thread_id)
+    if thread_id is None:
+        thread_id = conn.execute("INSERT INTO localai_threads(user_id, title, source, created_at, updated_at) VALUES(?, ?, ?, ?, ?)",
+                                 (user_id, CLAUDE_TITLE if source == 'claude' else title, source, now, now)).lastrowid
+    add = """INSERT INTO localai_messages(thread_id, role, mode, text, state, job, files_json, docs_json, created_at, updated_at)
+             VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+    mine = conn.execute(add, (thread_id, 'user', mode, text, 'done', None, json.dumps(list(files)), json.dumps(list(docs), ensure_ascii=False), now, now)).lastrowid
+    answer = conn.execute(add, (thread_id, 'assistant', mode, '', 'waiting', job, '[]', '[]', now, now)).lastrowid
+    conn.execute("UPDATE localai_threads SET updated_at = ? WHERE id = ?", (now, thread_id))
+    return thread_id, mine, answer
+
+
 def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='web', system=None, alone=False,
         lyrics=None, seconds=None, docs=(), detail=None, upright=True, what=None, from_id=None, pick=None, picks=None, view=None, repaint=False):
     """맡기기: 내 말과 기다리는 답을 적고 스레드를 띄움. {thread_id, message_id(답)}를 돌려줌.
@@ -858,29 +919,13 @@ def ask(user_id, mode, text, thread_id=None, pictures=(), shape=None, source='we
     used, reads = _choose_all(papers, [body for _, _, body in staged], DOC_TOKENS, [(text, 1)])
     for paper, read in zip(papers, reads):
         paper['read'] = read
-    now, job = _now(), secrets.token_hex(16)
+    job = secrets.token_hex(16)
+    names = [f'photo-{i + 1}' + ('.png' if p.startswith(b'\x89') else '.webp' if p.startswith(b'RIFF') else '.jpg') for i, p in enumerate(raw)]
     with _db() as conn, conn:
-        waiting = conn.execute("""SELECT COUNT(*) FROM localai_messages m JOIN localai_threads t ON t.id = m.thread_id
-                                  WHERE t.user_id = ? AND m.state = 'waiting'""", (user_id,)).fetchone()[0]
-        if waiting >= MAX_WAITING:
-            raise LocalAIError('기다리는 작업이 많아요. 끝난 뒤에 다시 해 주세요.')
-        if source == 'claude':
-            row = conn.execute("SELECT id FROM localai_threads WHERE user_id = ? AND source = 'claude' ORDER BY id DESC LIMIT 1", (user_id,)).fetchone()
-            thread_id = row['id'] if row else None
-        elif thread_id is not None:
-            _own_thread(conn, user_id, thread_id)
-        if thread_id is None:
-            title = CLAUDE_TITLE if source == 'claude' else ' '.join(text.split())[:40] or ('사진으로 만든 도트' if mode == 'dots' else '사진으로 만든 3D')
-            thread_id = conn.execute("INSERT INTO localai_threads(user_id, title, source, created_at, updated_at) VALUES(?, ?, ?, ?, ?)",
-                                     (user_id, title, source, now, now)).lastrowid
-        add = """INSERT INTO localai_messages(thread_id, role, mode, text, state, job, files_json, docs_json, created_at, updated_at)
-                 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
-        names = [f'photo-{i + 1}' + ('.png' if p.startswith(b'\x89') else '.webp' if p.startswith(b'RIFF') else '.jpg') for i, p in enumerate(raw)]
-        mine = conn.execute(add, (thread_id, 'user', mode, text, 'done', None, json.dumps(names), json.dumps(papers, ensure_ascii=False), now, now)).lastrowid
-        answer = conn.execute(add, (thread_id, 'assistant', mode, '', 'waiting', job, '[]', '[]', now, now)).lastrowid
+        thread_id, mine, answer = _add_messages(conn, user_id, mode, text, job, source, thread_id,
+                                                ' '.join(text.split())[:40] or ('사진으로 만든 도트' if mode == 'dots' else '사진으로 만든 3D'), names, papers)
         if planned:                        # 기다리는 동안에도 어느 캐릭터의 걷기인지 화면이 알게
             conn.execute("UPDATE localai_messages SET made_json = ? WHERE id = ?", (json.dumps(planned), answer))
-        conn.execute("UPDATE localai_threads SET updated_at = ? WHERE id = ?", (now, thread_id))
         if raw:
             os.makedirs(_folder(mine), exist_ok=True)
             for name, data in zip(names, raw):
@@ -953,14 +998,14 @@ def _chat_spec(thread_id, mine, question, text, raw, alone, room):
                 break
             made = json.loads(r['made_json']) if r['made_json'] else None
             if made and r['state'] == 'done':
-                if last_image is None and made['kind'] in ('image', 'edit', 'model'):      # 3D는 그것을 만든 그림
-                    path = os.path.join(_folder(r['id']), 'source.jpg' if made['kind'] == 'model' else 'preview.jpg')
+                if last_image is None and made['kind'] in ('image', 'edit', 'model', 'blender'):      # 3D는 그것을 만든 그림
+                    path = os.path.join(_folder(r['id']), {'model': 'source.jpg', 'blender': 'hero.jpg'}.get(made['kind'], 'preview.jpg'))
                     if os.path.isfile(path):
                         with open(path, 'rb') as f:
                             last_image = base64.b64encode(f.read()).decode()
                 name = {'image': 'make_picture', 'edit': 'edit_picture', 'video': 'make_video', 'music': 'make_music', 'sfx': 'make_sound', 'model': 'make_3d_model'}.get(made['kind'])
                 if name is None:           # 도트와 걷기, 부품 찾기는 대화 모델이 부르는 도구가 아님
-                    what = {'dots': 'pixel art: ' + (made['prompt'] or 'from a photo'), 'walk': 'a walking animation of the character'}.get(made['kind'], 'the separate parts of a character for a 3D model')
+                    what = {'dots': 'pixel art: ' + (made['prompt'] or 'from a photo'), 'walk': 'a walking animation of the character', 'blender': '3D scene made in Blender: ' + made.get('prompt', '')}.get(made['kind'], 'the separate parts of a character for a 3D model')
                     history.append({'role': 'assistant', 'content': f'[Showed the user {what}]'})
                     continue
                 history.append({'role': 'tool', 'tool_name': name, 'content': 'Done. The result was shown to the user.'})
@@ -969,7 +1014,7 @@ def _chat_spec(thread_id, mine, question, text, raw, alone, room):
                 said, spent, read = _old_docs(r, room, asks)
                 room, seen = room - spent, seen + read
                 history.append({'role': r['role'], 'content': said})
-            elif r['text']:
+            elif r['text'] and not (r['mode'] == 'blender' and r['role'] == 'assistant'):      # 실패한 블렌더 일의 글은 코드가 한 말
                 history.append({'role': r['role'], 'content': r['text']})
     now = {'role': 'user', 'content': text}
     if raw:
@@ -988,8 +1033,8 @@ def _finish(message_id, state, text='', error='', made=None, files=()):
         conn.execute("UPDATE localai_threads SET updated_at = ? WHERE id = (SELECT thread_id FROM localai_messages WHERE id = ?)", (now, message_id))
 
 
-def _watch(message_id, job, spec):
-    """맡긴 일을 끝까지 지켜보는 스레드. spec이 None이면 이미 PC에 맡긴 일을 이어서 봄 (웹서버를 다시 시작했을 때)"""
+def _watch(message_id, job, spec, sending=None):
+    """맡긴 일을 끝까지 지켜보는 스레드. sending {번호: 경로}: 맡기기 전에 PC에 보낼 파일들 (블렌더). spec이 None이면 이미 PC에 맡긴 일을 이어서 봄 (웹서버를 다시 시작했을 때)"""
     live = _live[message_id] = {'step': '맡기는 중', 'text': '', 'cancel': False}
 
     def note(step):
@@ -1009,6 +1054,9 @@ def _watch(message_id, job, spec):
                 try:
                     if first and call('GET', '/status').get('version', 0) < first:
                         raise LocalAIError(_too_old(what))
+                    for n, path in (sending or {}).items():
+                        note('PC에 파일을 보내는 중')
+                        call('POST', f'/inbox/{job}/{n}', file=path, timeout=300)
                     call('POST', '/jobs', spec, timeout=60)
                     break
                 except PCDown:                 # 하필 그때 잠듦: 한 번 더 깨워서 보냄 (같은 번호라 두 번 하지 않음)

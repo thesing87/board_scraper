@@ -51,6 +51,7 @@ NOTE = file('겨울 여행 회의록.txt', '강릉으로 정함\n'.encode() * 90
 LONG = file('아주 길어서 한 줄에 다 들어가지 않는 이름을 가진 삼사분기 가족 여행 예산과 준비물 정리 최종본.csv', '항목,값\n숙소,2\n'.encode())
 BROKEN = file('깨진 문서.pdf', b'not a pdf')
 FAKE = file('사진 아닌 것.jpg', b'hello')
+MODEL, FAKE_MODEL = file('등불.glb', b'glTF' + bytes(3_000)), file('이름만 3D.glb', b'hello')
 
 o = Options()
 for a in ['--headless=new', '--window-size=1280,900', '--force-device-scale-factor=1']:
@@ -113,6 +114,20 @@ try:
     assert raw[:3] == b'\xff\xd8\xff' and struct.unpack('>HH', raw[at + 5:at + 9]) == (256, 1536)
     d.refresh()
     until("document.querySelector('#end h1') && document.querySelector('#end h1').textContent.includes('이미 보낸')")
+
+    # 3D 파일: 문서와 자리가 따로이고, 이름만 3D인 것은 그 줄에 까닭
+    up, url = box()
+    d.get(url)
+    pick(MODEL, NOTE, FAKE_MODEL)
+    assert [r[2] for r in rows()][0].endswith('B') and js(f"return {go}.textContent") == '3개 보내기'
+    js(go + ".click()")
+    until("document.querySelector('#list .is-bad') && !document.getElementById('go').disabled")
+    assert [r[0] for r in rows()] == ['is-sent', 'is-sent', 'is-bad'] and 'GLB 파일이 아니에요' in rows()[2][2], rows()
+    shot('5b_model')
+    js("document.querySelector('.drop-one').click()")
+    js(go + ".click()")
+    until("!document.getElementById('end').hidden")
+    assert [f['name'] for f in claude_files.models(ME, up)] == ['등불'] and claude_files.state(up)['files'][1]['kind'] == 'model'
 
     # 자리를 넘기면 알려 주고 나머지만. 못 보낸 것이 있으면 그 줄에 이유가 나오고, 빼면 마칠 수 있음
     d.execute_cdp_cmd('Emulation.clearDeviceMetricsOverride', {})

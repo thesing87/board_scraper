@@ -15,6 +15,7 @@
     <script src="/nav.js" defer></script>
     <script src="/ai-power.js" defer></script>
     <script src="/ai-dots.js" defer></script>
+    <script src="/ai-blender.js" defer></script>
     <script src="/ai.js" defer></script>
 </head>
 <body>
@@ -37,6 +38,7 @@
             </div>
             <div class="ai-acts" id="ai-acts"></div>
             <div class="ai-away" id="ai-away"></div>
+            <div class="ai-away" id="ai-blender" hidden></div>
         </section>
 
         <div class="ai-bar">
@@ -132,6 +134,13 @@
             <button type="button" class="ai-act" id="model-close" autofocus>닫기</button></div>
         <div class="ai-model-stage" id="model-stage" role="img"></div>
         <div class="ai-model-end"><span class="ai-model-tip" id="model-tip" role="status"></span><p id="model-info"></p><div class="msg-acts" id="model-acts"></div><div id="model-saves"></div></div>
+    </dialog>
+
+    <!-- 블렌더: Claude가 보내 이 PC에서 돌린 코드 (ai-blender.js) -->
+    <dialog class="ai-doc" id="code" aria-labelledby="code-name">
+        <div class="ai-doc-top"><b id="code-name">실행한 코드</b><select id="code-run" aria-label="어느 때의 코드"></select>
+            <button type="button" class="ai-act ai-right" id="code-copy">복사</button><button type="button" class="ai-act" id="code-close" autofocus>닫기</button></div>
+        <div class="ai-doc-body" id="code-body" tabindex="0"></div>
     </dialog>
 
     <!-- 도트 창: 크게 보면서 크기를 바꾸고, 걷기를 만들고, 받기 (ai-dots.js) -->

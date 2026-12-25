@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
 import base64, json, socket, tempfile, time, urllib.error, urllib.request
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='')
-import accounts, localai, storage
+import accounts, claude_files, localai, localai_blender, storage
 import fake_pc
 from fake_pc import FakePC, KEY, JPG, PNG, SLEEP, agent
 
@@ -626,6 +626,78 @@ localai.pair({'host': '127.0.0.1', 'port': PORT, 'mac': 'AA-BB-CC-00-11-22', 'ke
 assert localai.away() == {'on': True, 'minutes': 10, 'sent': True}
 localai.set_away(False)
 
+# ---- 블렌더 맡기기: 처음에는 꺼져 있고, 켜야 맡길 수 있음. 켜고 끄기는 다시 짝지어도 남음
+SCRIPT = "bpy.ops.mesh.primitive_cube_add()\nprint('다리')\n"
+assert localai_blender.MAX_SCRIPT == agent.BLEND_SCRIPT and tuple('.' + e for e in claude_files.MODEL_EXTS) == agent.BLEND_IN and localai.NEEDS['blender'][0] == agent.VERSION
+assert localai.status()['blender'] == {'on': False, 'problem': ''}
+refused(lambda: localai_blender.make(ME, SCRIPT, '나무 의자'), '꺼져 있어요')
+for bad in (None, 1, 'on'):
+    refused(lambda: localai.set_blender(bad), '잘못된')
+localai.set_blender(True)
+localai.pair({'host': '127.0.0.1', 'port': PORT, 'mac': 'AA-BB-CC-00-11-22', 'key': KEY})
+assert localai.status()['blender'] == {'on': True, 'problem': ''}
+for args, why in ((('', '의자'), '코드를'), (('x' * 60_001, '의자'), '60,000자'), ((SCRIPT, ' \n'), 'title')):
+    refused(lambda: localai_blender.make(ME, *args), why)
+stool = localai_blender.make(ME, SCRIPT.replace('\n', '\r\n'), ' 나무\n의자 ')
+one, spec = done(stool), pc.specs[-1]
+assert spec['script'] == SCRIPT and spec['base'] is False and spec['files'] == [] and pc.came == [] and 'view' not in spec, spec
+assert one['mode'] == 'blender' and {k: one['made'][k] for k in ('kind', 'prompt', 'from', 'work', 'name', 'seconds', 'count')} == {'kind': 'blender', 'prompt': '나무 의자', 'from': None, 'work': 0, 'name': '나무 의자', 'seconds': 22, 'count': 2}
+assert 'model.blend' in one['files'] and 'out1-turn.gif' in one['files'] and localai_blender.script_of(ME, one['id']) == SCRIPT
+refused(lambda: localai_blender.script_of(ME + 1, one['id']), '없는')
+# 이어 고치기: 앞 장면이 PC에 먼저 감. 실패한 일에 이으면 그 일이 시작한 장면으로
+two = done(localai_blender.make(ME, SCRIPT + '#둘', '다리 늘림', one['id']))
+assert pc.specs[-1]['base'] is True and pc.came == [b'BLENDER' + SCRIPT.encode()] and (two['made']['from'], two['made']['work'], two['made']['name']) == (one['id'], one['id'], '나무 의자')
+bad = done(localai_blender.make(ME, '틀림', '방석', two['id']), 'error')
+assert '코드에 오류' in bad['error'] and 'line 2' in bad['text'] and bad['made']['work'] == one['id'] and not bad['files'] and localai_blender.script_of(ME, bad['id']) == '틀림'
+three = done(localai_blender.make(ME, SCRIPT, '방석', bad['id']))
+assert pc.came == [b'BLENDER' + SCRIPT.encode() + '#둘'.encode()] and three['made']['from'] == two['id'] and three['made']['work'] == one['id']
+lost = done(localai_blender.make(ME, '틀림', '탁자'), 'error')                       # 처음부터 실패: 다시 하면 빈 장면에서, 같은 작품으로
+again = done(localai_blender.make(ME, SCRIPT, '탁자', lost['id']))
+assert pc.specs[-1]['base'] is False and again['made']['from'] is None and again['made']['work'] == lost['id']
+refused(lambda: localai_blender.picture(ME, lost['id']), '장면이 없어요')
+# 받은 3D 파일, 그림 뽑기
+given = os.path.join(tempfile.mkdtemp(), 'x.glb')
+open(given, 'wb').write(b'glTF' + bytes(300_000))
+done(localai_blender.make(ME, SCRIPT, '등불 달기', one['id'], [{'name': '등불', 'ext': '.glb', 'path': given}]))
+assert pc.specs[-1]['files'] == [{'name': '등불', 'ext': '.glb'}] and pc.came == [b'BLENDER' + SCRIPT.encode(), open(given, 'rb').read()]
+shot = done(localai_blender.picture(ME, two['id'], 'left', focus='seat', zoom=150))
+assert pc.specs[-1]['view'] == {'camera': 'angle', 'light': 'studio', 'turn': -90, 'up': 5, 'zoom': 150, 'focus': 'seat', 'shape': 'square', 'quality': 'fast', 'transparent': False} and 'script' not in pc.specs[-1]
+assert shot['made']['kind'] == 'image' and shot['made']['prompt'] == '나무 의자 그림 뽑기' and 'image.png' in shot['files']
+done(localai_blender.picture(ME, shot['id'], 'camera', light='scene'))                 # 뽑은 그림의 번호로도 그 장면
+assert pc.specs[-1]['view']['camera'] == 'scene' and pc.came == [b'BLENDER' + SCRIPT.encode() + '#둘'.encode()]
+done(localai_blender.picture(ME, two['id'], 'camera', turn=10))
+assert (pc.specs[-1]['view']['camera'], pc.specs[-1]['view']['turn']) == ('angle', 10)
+for wrong in ({'side': 'x'}, {'light': 'x'}, {'quality': 'x'}, {'shape': 'x'}, {'turn': 361}, {'up': 90}, {'zoom': 0}):
+    refused(lambda: localai_blender.picture(ME, two['id'], **wrong), '')
+talk = done(localai.ask(ME, 'chat', '안녕'))
+refused(lambda: localai_blender.make(ME, SCRIPT, 'x', talk['id']), '장면이 없어요')
+# 끄면 하던 일도 멈추고, 더 맡길 수 없음
+pc.hold.clear()
+busy = localai_blender.make(ME, SCRIPT, '긴 일')
+until(lambda: localai.message(ME, busy['message_id'])['step'] == '블렌더로 만드는 중')
+refused(lambda: localai_blender.make(ME, SCRIPT, 'x', busy['message_id']), '끝나지 않았어요')
+localai.set_blender(False)
+assert done(busy, 'cancelled')['made']['name'] == '긴 일' and localai_blender.script_of(ME, busy['message_id']) == SCRIPT
+pc.hold.set()
+refused(lambda: localai_blender.picture(ME, two['id']), '꺼져 있어요')
+# Blender가 없거나 예전 관리 프로그램이면 까닭이 보임
+localai.set_blender(True)
+pc.blender = False
+assert '깔려 있지' in localai.status(True)['blender']['problem']
+pc.blender = True
+with pc.old():
+    assert '예전 것이라 블렌더에 맡길' in localai.status(True)['blender']['problem'] and '예전 것이라' in done(localai_blender.make(ME, SCRIPT, '예전'), 'error')['error']
+localai.set_blender(False)
+# 서명하지 않았거나 이상한 자리로는 파일을 받지 않음
+import requests                                                       # noqa: E402
+for path in ('/inbox/' + 'a' * 32 + '/0', '/inbox/' + 'a' * 32 + '/9', '/inbox/..%2f..%2fx/0'):
+    assert requests.post(f'http://127.0.0.1:{PORT}{path}', data=b'x', timeout=5).status_code in (401, 403, 404), path
+try:
+    localai.call('POST', '/inbox/' + 'a' * 32 + '/7', file=given)
+    raise AssertionError('받으면 안 됨')
+except (KeyError, localai.LocalAIError):
+    pass
+
 # ---- 쓰는 중인지: 대화 모델이 올라가 있기만 한 것은 아님 (답을 마쳐 내릴 시각이 밀렸거나, 그래픽 카드가 바쁘거나, ComfyUI가 일할 때)
 seen = {'models': [{'name': 'm', 'expires_at': 't1'}], 'queue_running': [], 'busy': False}
 kept = agent.port_open, agent.call, agent.gpu_busy
@@ -693,4 +765,4 @@ assert os.path.isdir(folder)
 localai.delete_thread(ME, first['thread_id'])
 assert not os.path.exists(folder)
 refused(lambda: localai.thread(ME, first['thread_id']), '없는 대화')
-print('로컬 AI: 서명·켜기·대화·그림·소리·3D·취소·이어 보기·전원·외출 모드 모두 통과')
+print('로컬 AI: 서명·켜기·대화·그림·소리·3D·취소·이어 보기·전원·외출 모드·블렌더 모두 통과')

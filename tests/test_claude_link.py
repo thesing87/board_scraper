@@ -363,6 +363,48 @@ assert use('check_upload', upload_id=up)['isError'] and not [n for n in os.listd
 up5, path5 = box()
 assert put(path5, 'mine.jpg', JPG)[0] == 200
 
+# ---- 블렌더: 스위치는 대시보드(관리자)에서만. 켜면 코드로 만들고, 이어 고치고, 그림으로 뽑음
+BOX = "bpy.ops.mesh.primitive_cube_add()"
+assert 'switched off' in use('get_status')['content'][0]['text']
+off = use('run_in_blender', script=BOX, title='나무 의자')
+assert off['isError'] and '꺼져 있어요' in off['content'][0]['text'] and 'Only the user' in off['content'][0]['text']
+assert http('POST', '/api/ai', {'action': 'blender', 'on': True}, cookie=MEMBER, **J)[0].status == 403 and http('POST', '/api/ai', {'action': 'blender'}, cookie=OWNER, **J)[0].status == 400
+r, data = http('POST', '/api/ai', {'action': 'blender', 'on': True}, cookie=OWNER, **J)
+assert r.status == 200 and json.loads(data)['status']['blender'] == {'on': True, 'problem': ''} and 'Blender jobs: on' in use('get_status')['content'][0]['text']
+assert use('run_in_blender', script=BOX)['isError'] and use('run_in_blender', script=BOX, title='x', job_id=job)['isError']      # 제목 없음, 장면이 아닌 결과
+got = use('run_in_blender', script=BOX, title='나무 의자')
+text = got['content'][0]['text']
+scene = int(re.search(r'job_id (\d+)', text)[1])
+assert not got['isError'] and all(part in text for part in ('0.44 x 0.42 x 0.9 m', '1,234 faces', '- seat: 0.44 x 0.42 x 0.04 at (0, 0, 0.44)', '- leg: 0.04 x 0.04 x 0.42 at (0.2, -0.19, 0.21) (x4)', 'printed:\n다리 4 개', '.blend, .glb, .stl', f'{SITE}/ai/#m{scene}')), text
+assert got['content'][1]['mimeType'] == 'image/jpeg'
+listed = use('get_files', job_id=scene)['content'][0]['text']
+assert re.findall(r'^- (\S+) ', listed, re.M) == ['model.blend', 'model.glb', 'model.stl', 'hero.jpg', 'out1-turn.gif'] and 'saved by the script' in listed, listed
+wrong = use('run_in_blender', script='틀림', title='방석', job_id=scene)
+failed = int(re.search(r'job (\d+) failed', wrong['content'][0]['text'])[1])
+assert wrong['isError'] and 'line 2: 틀림' in wrong['content'][0]['text'] and f'job_id {failed}: it starts from the same scene' in wrong['content'][0]['text'], wrong
+r, data = http('POST', '/api/ai', {'action': 'script', 'id': failed}, cookie=OWNER, **J)
+assert r.status == 200 and json.loads(data)['script'] == '틀림'
+assert http('POST', '/api/ai', {'action': 'script', 'id': failed}, cookie=MEMBER, **J)[0].status == 403 and http('POST', '/api/ai', {'action': 'script', 'id': job}, cookie=OWNER, **J)[0].status == 400
+assert 'Picture ready' in use('render_blender_scene', job_id=scene, view='left', focus='seat')['content'][0]['text'] and pc.specs[-1]['view']['turn'] == -90
+assert use('render_blender_scene', job_id=scene, view='under')['isError'] and use('render_blender_scene', job_id=scene, zoom=1)['isError'] and use('render_blender_scene', job_id=job)['isError']
+assert not use('edit_image', job_id=scene, prompt='paint it')['isError'] and sent() == [JPG]              # 비스듬히 본 모습을 그림으로
+model = int(re.search(r'job_id (\d+)', use('generate_3d_model', job_id=job)['content'][0]['text'])[1])
+assert not use('run_in_blender', script=BOX, title='받침대', job_id=model)['isError'] and pc.came == [b'BLENDER']      # AI가 만든 3D를 이어서
+# 3D 파일 보내기: 이름만 3D인 것은 거절. 사진·문서와 자리가 따로
+up6, path6 = box()
+GLB = b'glTF' + bytes(100)
+assert put(path6, '등불 v2.glb', GLB) == (200, {'success': True, 'file': {'kind': 'model', 'name': '등불 v2.glb', 'size': 104}})
+for name, body, why in (('x.glb', b'nope', 'GLB 파일이'), ('x.blend', b'nope', 'BLEND 파일이'), ('x.fbx', b'; FBX 7.4', '바이너리'), ('x.stl', b'  ', 'STL 파일이')):
+    status, told = put(path6, name, body)
+    assert status == 400 and why in told['message'], (name, told)
+assert put(path6, 'a.blend', b'\x28\xb5\x2f\xfd1')[0] == 200 and put(path6, 'b.obj', b'v 0 0 0')[0] == 200 and '3D 파일은 3개까지' in put(path6, 'c.stl', b'solid')[1]['message'] and put(path6, 'a.jpg', JPG)[0] == 200
+assert '3D file: 등불 v2.glb' in use('check_upload', upload_id=up6)['content'][0]['text'] and '등불 v2.glb' in http('GET', path6)[1].decode()
+assert not use('run_in_blender', script=BOX, title='모으기', upload_id=up6)['isError']
+assert pc.specs[-1]['files'] == [{'name': '등불 v2', 'ext': '.glb'}, {'name': 'a', 'ext': '.blend'}, {'name': 'b', 'ext': '.obj'}] and pc.came == [GLB, b'\x28\xb5\x2f\xfd1', b'v 0 0 0'] and put(path6, 'd.md', b'# hi')[0] == 400
+up7, path7 = box()
+assert put(path7, 'b.obj', b'v 0 0 0')[0] == 200 and json.loads(http('POST', path7)[1])['count'] == 1
+assert '3D 파일은 run_in_blender' in use('chat', prompt='x', upload_id=up7)['content'][0]['text'] and '3D 파일은 run_in_blender' in use('edit_image', prompt='x', upload_id=up7)['content'][0]['text'] and use('run_in_blender', script=BOX, title='x', upload_id=up5)['isError']
+
 # 오래 걸리면 번호를 주고, get_result로 이어서 받음
 claude_link.WAIT_SECONDS = 0.3
 pc.hold.clear()
@@ -469,4 +511,4 @@ status, keys = redeem(*consent(cookie=MEMBER))
 assert mcp('ping')[0] == 200 and use('get_result', job_id=job)['isError'] and use('get_files', job_id=job)['isError'] and use('check_upload', upload_id=up5)['isError']     # 다른 관리자의 결과와 파일은 못 봄
 accounts.set_manager(uid, False)
 assert mcp('ping')[0] == 401 and refresh(keys['refresh_token'])[0] == 400
-print('Claude 연결: 등록·허락·키·도구·도트·파일 주고받기·끊기 모두 통과')
+print('Claude 연결: 등록·허락·키·도구·도트·블렌더·파일 주고받기·끊기 모두 통과')

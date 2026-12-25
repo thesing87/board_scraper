@@ -29,6 +29,7 @@ from urllib.parse import quote, urlencode, urlparse
 import accounts
 import claude_files
 import localai
+import localai_blender
 from config import log_msg, short_err
 from storage import _db, _get_meta, _now
 
@@ -386,11 +387,11 @@ INSTRUCTIONS = (
     "switch on whatever they need by themselves, so do not call turn_on_pc or start_ai first. Waking the PC can take up to "
     "3 minutes. Each call returns within about 45 seconds: when the result says the job is still running, call get_result with its job_id "
     "until it is done. The AI switches itself off after 30 idle minutes (sooner in away mode, and the PC then goes to sleep too). Every result is also kept on the user's dashboard; give them the link. "
-    "Results come back as small previews: get_files gives the original files, to save where you work or for the user to download. To use the user's own photo or document, "
+    "Results come back as small previews: get_files gives the original files, to save where you work or for the user to download. To use the user's own photo, document or 3D file, "
     "call get_upload_link and pass its upload_id on.")
 
 
-def _tool(name, title, description, read=False, destructive=False, required=(), **props):
+def _tool(name, title, description, /, read=False, destructive=False, required=(), **props):
     return {'name': name, 'title': title, 'description': description,
             'inputSchema': {'type': 'object', 'properties': props, 'required': list(required), 'additionalProperties': False},
             'annotations': {'title': title, 'readOnlyHint': read, 'destructiveHint': destructive, 'openWorldHint': False}}
@@ -453,11 +454,32 @@ TOOLS = [
           'that makes right and left in about 3 minutes. Then, with the job_id of that walk: without redo it adds the other six directions (about 10 minutes), with redo it makes only that direction again (about 3 minutes).',
           required=('job_id',), job_id=_JOB, pick={'type': 'integer', 'description': 'With the job_id of the pixel art: which version, 1 to 4'},
           redo={'type': 'string', 'enum': list(localai.WALK_AGAIN), 'description': 'With the job_id of a walk: the direction to make again. Its mirrored side changes with it'}),
+    _tool('run_in_blender', '블렌더로 만들기·고치기', "Runs your Python script in Blender 5.3 on the home PC, to build a 3D scene or change one. Without job_id it starts from an empty scene (metres, Z up). With the job_id of an earlier "
+          "result, also one of generate_3d_model, it opens that scene and the script changes it. Use this for exact shapes and sizes; use generate_3d_model for organic things such as creatures. When the script ends, the scene is "
+          "saved for you as .blend, .glb and .stl and shown from the front corner and four sides in neutral light, usually within 20 to 60 seconds. So do not save, export or render in the script. "
+          "What the script prints comes back, and so do the visible objects with their sizes, or the error with its line number. "
+          "Tips: the front faces -Y; name objects clearly, so that later scripts can find them; name a ground plane 'floor' to keep it out of the framing; put each change in a new call instead of building everything again. "
+          'The script is locked in: no internet, no access to the files of the PC, 10 minutes and 12 GB of memory at most.', required=('script', 'title'),
+          script={'type': 'string', 'maxLength': localai_blender.MAX_SCRIPT, 'description': 'Python for Blender 5.3 (bpy), as one complete script. Already defined: bpy, mathutils, Vector, math, np (numpy), FILES (paths of the 3D files from upload_id, '
+                  'which are already in the scene, each in a collection with the name of its file) and OUT (a folder: up to 6 png, jpg, webp, gif, mp4, glb, stl, blend, fbx or obj files that the script saves there are returned too)'},
+          title={'type': 'string', 'maxLength': localai_blender.MAX_TITLE, 'description': "Shown to the user on the dashboard, a few words in the user's language. First call: the name of the thing, such as 나무 의자. Later calls: what changes, such as 다리 8cm 늘림"},
+          job_id={'type': 'integer', 'description': 'job_id of the scene to change. With the job_id of a failed run_in_blender it starts again from the scene that one started from'},
+          upload_id={'type': 'string', 'description': "upload_id from get_upload_link: puts the user's own .blend, .glb, .fbx, .obj or .stl files into the scene before the script runs"}),
+    _tool('render_blender_scene', '블렌더 그림 뽑기', 'Renders one picture of a 3D scene on the home PC (Blender Cycles) without changing the scene: from run_in_blender or generate_3d_model. Use it to check a detail, or for a finished picture. Takes 10 to 60 seconds. '
+          'The result is a picture that edit_image and generate_video accept.', required=('job_id',), job_id=_JOB,
+          view={'type': 'string', 'enum': list(localai_blender.VIEWS), 'default': 'corner', 'description': "Where to look from. corner is the front, a little from the right and above. left and right are the viewer's. camera uses the active camera of the scene"},
+          turn={'type': 'integer', 'description': 'Instead of view: degrees around the scene, 0 for the front, 90 for the right (+X), 180 for the back', 'minimum': -360, 'maximum': 360},
+          up={'type': 'integer', 'description': 'Instead of view: degrees above the horizon', 'minimum': -89, 'maximum': 89},
+          focus={'type': 'string', 'maxLength': localai_blender.MAX_FOCUS, 'description': 'Frame only the objects with this in their name'},
+          zoom={'type': 'integer', 'description': 'Percent. 200 shows the middle twice as large', 'minimum': 20, 'maximum': 2000, 'default': 100},
+          light={'type': 'string', 'enum': list(localai_blender.LIGHTS), 'default': 'studio', 'description': 'studio: neutral light that shows the colours as they are. scene: the lights and the world of the scene'},
+          shape=_SHAPE, quality={'type': 'string', 'enum': list(localai_blender.QUALITIES), 'default': 'fast', 'description': 'fast: 1024 pixels, to check. fine: 1920 pixels with little noise, for a finished picture'},
+          transparent={'type': 'boolean', 'default': False, 'description': 'Transparent background'}),
     _tool('get_files', '원본 파일 받기', 'Lists the original files of a finished job with a download link for each. The links work for 15 minutes without a login. If you can run commands, use them to save the files where the user '
           'wants them; otherwise give the user the links. Anyone who has a link can download the file, so put them nowhere else.', read=True, required=('job_id',), job_id=_JOB),
-    _tool('get_upload_link', '파일 보낼 주소 만들기', "Makes a one-time address for sending the user's own photos and documents to the home PC, and an upload_id for the other tools. If the files are on a computer where you can run "
+    _tool('get_upload_link', '파일 보낼 주소 만들기', "Makes a one-time address for sending the user's own photos, documents and 3D files to the home PC, and an upload_id for the other tools. If the files are on a computer where you can run "
           'commands, send them yourself; otherwise the user opens the address and chooses them. It works for 10 minutes and closes as soon as the files are used.'),
-    _tool('check_upload', '보낸 파일 확인하기', 'Shows which photos and documents have arrived for an upload_id. Photos are numbered for the photo argument, and shown when they are small enough.', read=True,
+    _tool('check_upload', '보낸 파일 확인하기', 'Shows which photos, documents and 3D files have arrived for an upload_id. Photos are numbered for the photo argument, and shown when they are small enough.', read=True,
           required=('upload_id',), upload_id={'type': 'string', 'description': 'upload_id from get_upload_link'}),
     _tool('get_result', '맡긴 일 결과 보기', 'Waits up to 45 seconds for a job and returns its result, or says that it is still running.', read=True, required=('job_id',), job_id=_JOB),
     _tool('cancel_job', '맡긴 일 취소', 'Cancels a job that is still running.', destructive=True, required=('job_id',), job_id=_JOB),
@@ -493,6 +515,10 @@ def _result(user, job_id, base):
         return _text(f"Still running (job_id {job_id}): {got['step']}. Call get_result with this job_id to keep waiting.")
     if got['state'] == 'cancelled':
         return _text(f'Job {job_id} was cancelled.', True)
+    if got['mode'] == 'blender' and got['state'] == 'error':
+        return _text(f"Blender job {job_id} failed: {got['error']}" + (f"\n\n{got['text']}" if got['text'] else '')
+                     + (f"\n\nNo scene was saved; earlier results are unchanged. To try again, call run_in_blender with the whole corrected script and job_id {job_id}: it starts from the same scene as this one did. Files from upload_id have to be given again."
+                        if (got['made'] or {}).get('kind') == 'blender' else ''), True)
     if got['state'] == 'error':
         return _text(f"Job {job_id} failed: {got['error']}", True)
     if not got['made']:
@@ -523,6 +549,8 @@ def _result(user, job_id, base):
                     f"{TILTED.format(round(got['made']['tilt'])) if got['made'].get('tilt', 0) >= 1 else ''}"
                     f"{'Built from separate pieces: body, ' + ', '.join(built) + (', attached to a skeleton. ' if got['made'].get('bones') else '. ') if built else ''}"
                     f"The user can turn it and download it as GLB, {'.blend ' if 'model.blend' in got['files'] else ''}or STL (longest side {PRINT_CM} cm) on the dashboard (login needed): {link}")
+    elif got['made']['kind'] == 'blender':
+        out = _text(_scene_text(got, job_id, link))
     else:
         out = _text(f"{'Video' if video else 'Picture'} ready (job_id {job_id}). "
                     f"{'This is its first frame. ' if video else ''}get_files gives the original. It is also on the user's dashboard (login needed): {link}")
@@ -533,9 +561,24 @@ def _result(user, job_id, base):
     return out
 
 
+def _scene_text(got, job_id, link):
+    """블렌더로 만든 장면: 크기, 물체들, 코드가 한 말"""
+    made = got['made']
+    shape = lambda v: ' x '.join(f'{n:g}' for n in v)
+    things = [f"- {o['name']}: {shape(o['size'])} at ({', '.join(f'{n:g}' for n in o['at'])})" + (f" (x{o['count']})" if o['count'] > 1 else '') for o in made.get('objects', ())]
+    more = made.get('count', 0) - len(things)
+    kinds = [k for k in ('blend', 'glb', 'stl') if f'model.{k}' in got['files']]
+    return (f"Blender scene ready (job_id {job_id}). The picture shows it from the front corner (large), then from the front and the left (top row), the back and the right (bottom row).\n"
+            f"Size {shape(made.get('size', ()))} m (X x Y x Z), {made.get('faces', 0):,} faces.\nVisible objects, size and centre in metres:\n" + '\n'.join(things) + (f'\n- and {more} more' if more > 0 else '')
+            + (f"\n\nThe script printed:\n{got['text']}" if got['text'] else '')
+            + f"\n\nTo change it, call run_in_blender with this job_id. render_blender_scene shows it from any angle. get_files gives {', '.join('.' + k for k in kinds)}."
+            + ('' if 'glb' in kinds else ' It has too many faces or a problem that kept .glb from being made.')
+            + f" The user can turn it and download it on the dashboard (login needed): {link}")
+
+
 def _source_picture(user, job_id):
-    """앞서 만든 그림 (원본이 붙일 수 있는 크기를 넘으면 미리보기). 3D는 그것을 만든 그림"""
-    for name in ('image.png', 'preview.jpg', 'source.jpg'):
+    """앞서 만든 그림 (원본이 붙일 수 있는 크기를 넘으면 미리보기). 3D는 그것을 만든 그림, 블렌더는 비스듬히 본 모습"""
+    for name in ('image.png', 'preview.jpg', 'source.jpg', 'hero.jpg'):
         found = localai.file_path(user['id'], job_id, name)
         if found and os.path.getsize(found[0]) <= localai.MAX_PICTURE_BYTES:
             with open(found[0], 'rb') as f:
@@ -574,7 +617,7 @@ def _upload_text(user, base):
     link = f"{base}/ai/send/{_ticket('send', user['link_id'], box_id)}"
     mb = lambda n: n // 1024 // 1024
     return _text(f'upload_id: {box_id}\nThe address takes up to {localai.MAX_PICTURES} photos (JPG, PNG or WEBP, {mb(claude_files.MAX_PHOTO_BYTES)} MB each, {mb(claude_files.MAX_PHOTOS_BYTES)} MB together) and {localai.MAX_DOCS} documents '
-                 f'({mb(claude_files.MAX_FILE_BYTES)} MB each; PDF, Word, Excel, PowerPoint, HWP, text) for {claude_files.SEND_SECONDS // 60} minutes.\n'
+                 f'({mb(claude_files.MAX_FILE_BYTES)} MB each; PDF, Word, Excel, PowerPoint, HWP, text) and {claude_files.MAX_MODELS} 3D files for run_in_blender ({mb(claude_files.MAX_FILE_BYTES)} MB each; .blend, .glb, .fbx, .obj, .stl) for {claude_files.SEND_SECONDS // 60} minutes.\n'
                  f'If you can run commands where the files are, send each file with this command (keep the slash at the end of the address; curl.exe in Windows PowerShell):\ncurl -sS --fail-with-body -T "FILE" "{link}/"\n'
                  f'Otherwise give the user this link to choose the files, and wait until they say that they sent them: {link}\nThen call check_upload, or pass upload_id to another tool.')
 
@@ -585,6 +628,7 @@ def _arrived(user, box_id):
         return _text('Nothing has arrived yet.' + ('' if got['state'] == 'open' else ' The address no longer works: call get_upload_link for a new one.'))
     out = _text('\n'.join([f"Photo {i}: {p['name']} ({_size(p['size'])})" for i, p in enumerate(got['photos'], 1)]
                           + [f"Document: {d['name']} ({_size(d['size'])}{'' if d['read']['all'] else '; long, so the local model reads the parts that match the question'})" for d in got['docs']]
+                          + [f"3D file: {f['name']} ({_size(f['size'])}), for run_in_blender" for f in got['models']]
                           + (['The address is still open, so more files may come.'] if got['state'] == 'open' else [])))
     room = SHOW_BYTES
     for i, (p, path) in enumerate(zip(got['photos'], got['paths']), 1):
@@ -609,6 +653,7 @@ def _status_text():
     left = s['ai'].get('off_in')
     return '\n'.join(filter(None, (
         'PC: on', f"AI: {s['ai']['state']}" + (f', switches off in {left // 60 + 1} min if unused' if left is not None else ''), mode,
+        f"Blender jobs: {'on' if s['blender']['on'] else 'switched off (only the user can turn them on, on the dashboard)'}" + (f", but not working yet ({s['blender']['problem']})" if s['blender']['problem'] else ''),
         'A job is running.' if s['busy'] else '', f"GPU memory: {gpu['used'] / 1024:.1f} of {gpu['total'] / 1024:.1f} GB" if gpu['total'] else '',
         'Someone is signed in and using the PC screen right now.' if s['user_active'] else 'Nobody is using the PC screen.')))
 
@@ -675,6 +720,12 @@ def _call(user, name, args, base):
         if made.get('kind') == 'walk' and 'redo' not in args and len(made.get('views', ())) == 8:
             return _text('All eight directions are already there. Use redo to make one of them again, or the job_id of the pixel art and pick for another version.', True)
         return ask('walk', from_id=args['job_id'], pick=args.get('pick'), view=args.get('redo'))
+    if name == 'run_in_blender':
+        files = claude_files.models(user['id'], args['upload_id']) if 'upload_id' in args else ()
+        return _result(user, localai_blender.make(user['id'], args['script'], args['title'], args.get('job_id'), files)['message_id'], base)
+    if name == 'render_blender_scene':
+        look = {k: args[k] for k in ('turn', 'up', 'zoom', 'focus', 'light', 'shape', 'quality', 'transparent') if k in args}
+        return _result(user, localai_blender.picture(user['id'], args['job_id'], args.get('view', 'corner'), **look)['message_id'], base)
     if name == 'cancel_job':
         localai.cancel(user['id'], args['job_id'])
         return _text('Cancelled.')

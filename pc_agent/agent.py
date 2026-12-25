@@ -8,6 +8,8 @@
 - 3D 색 다시 칠하기: 다듬은 모델의 색을 원본 그림을 보고 UltraTex로 새로 칠해 갈아 끼움 (paint_model). 하지 못하면 원래 색 그대로
 - 3D 부품 나누기: 캐릭터가 든 물건을 찾아 따로 그려 보여 주고(plan_parts), 확인하면 몸과 물건을 하나씩 만들어 뼈대를 넣고 조립함
   (make_split. 규칙은 parts.py, 뼈대는 SkinTokens로 skeleton.py, 조립은 Blender로 assemble.py)
+- 블렌더 맡기기: 다른 PC의 Claude가 보낸 코드를 상자(box.py) 안의 Blender로 돌림 (make_blender, 안에서 도는 것은 blend.py).
+  가두지 못하면 돌리지 않음. AI를 켜지 않고도 함
 - 도트는 그림 네 장을 세 크기의 투명 PNG로, 걷기는 영상에서 여덟 장을 골라 시트로 (dots.py)
 - 노래 음정 정밀 분석 (make_pitch): 저장소의 tools/pitch_hq를 불러 녹음 하나씩. 녹음을 받고 결과를 올리는 것도 그 프로그램이 함.
   AI를 켜지 않고도 하고, 게임처럼 다른 프로그램이 그래픽 카드를 쓰는 중이면 status의 pitch.free가 false라 NAS가 맡기지 않음
@@ -45,7 +47,9 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 
-VERSION = 11                  # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7, 3D 색 다시 칠하기 8, 외출 모드 10, 노래 음정 11은 app/karaoke_pc.py가 status의 pitch로 앎)
+import box
+
+VERSION = 12                  # app/localai.py의 NEEDS: 새 기능마다 그것을 할 수 있는 첫 버전 (도트 5, 3D 부품 나누기 6, 걷기 한 방향 다시 7, 3D 색 다시 칠하기 8, 외출 모드 10, 노래 음정 11은 app/karaoke_pc.py가 status의 pitch로 앎, 블렌더 맡기기 12)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\LocalAI
 SCRIPTS = os.path.join(ROOT, 'scripts')
@@ -55,6 +59,7 @@ STATE_FILE = os.path.join(HERE, 'state.json')
 AWAY_FILE = os.path.join(HERE, 'away.json')       # 외출 모드와 켜기 전의 절전 시간 (uninstall.ps1도 읽음)
 TIDY = os.path.join(HERE, 'tidy.py')              # Blender 안에서 도는 것 (install.ps1이 agent.py와 함께 복사)
 ASSEMBLE = os.path.join(HERE, 'assemble.py')      # 이것도 Blender 안에서: 나눠 만든 부품 조립
+BLEND = os.path.join(HERE, 'blend.py')            # 맡긴 코드를 돌리는 것. 상자 안의 Blender에서
 SKELETON = os.path.join(HERE, 'skeleton.py')      # SkinTokens의 파이썬에서 도는 것: 뼈대 만들기
 SKIN_PYTHON = os.path.join(ROOT, 'skintokens', '.venv', 'Scripts', 'python.exe')
 LOCAL = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Local')
@@ -72,6 +77,7 @@ AWAY_MINUTES = (3, 5, 10, 30)  # 외출 모드에서 고를 수 있는 시간. �
 START_TIMEOUT = 240
 MAKE_TIMEOUT = 30 * 60
 MAX_BODY = 40 * 1024 * 1024
+MAX_INBOX = 130 * 1024 * 1024     # NAS가 먼저 보내 두는 파일 하나 (블렌더로 이어 고칠 장면과 받은 3D 파일)
 CLOCK_SKEW = 120
 KEEP_JOBS_SECONDS = 24 * 3600
 NO_WINDOW = 0x08000000
@@ -114,6 +120,15 @@ FIND_MEMORY = 9000            # 대화 모델이 그림을 볼 때 비워 둘 �
 VIEW_BACK = (236, 238, 242)   # workflows/model.json이 네 방향 그림에 칠하는 바탕 (#eceef2)
 MODEL_PICTURE = (' Show one single subject, complete and centered with space around it, seen straight from the front at eye level, on a plain white background '
                  'with soft even light and no shadow on the ground.')
+
+# 블렌더 맡기기: 코드에 주는 시간, 그 뒤 그리고 내보내는 시간, 상자의 한도. 보내는 파일은 이 이름들과 코드가 out에 남긴 것
+BLEND_SECONDS, BLEND_FINISH = 10 * 60, 4 * 60
+BLEND_MEMORY, BLEND_DISK = 12 << 30, 4 << 30
+BLEND_SCRIPT = 60_000         # 코드의 글자 수 (app/localai_blender.py와 같게)
+BLEND_FILES = ('model.blend', 'model.glb', 'model.stl', 'light.glb', 'hero.jpg', 'small.jpg', 'image.png', 'preview.jpg')
+BLEND_FILE = 120 * 1024 * 1024
+BLEND_EXTRA, BLEND_KINDS = 6, ('png', 'jpg', 'webp', 'gif', 'mp4', 'glb', 'stl', 'blend', 'fbx', 'obj')
+BLEND_IN = ('.blend', '.glb', '.fbx', '.obj', '.stl')
 
 # 도트: 한 번에 그리는 장 수. 말로 부탁하면 대화 모델이 조금씩 다르게 풀어 적음 (같은 글로는 비슷한 그림만 나옴)
 DOTS = 4
@@ -1333,6 +1348,148 @@ def make_pitch(job, engines, repo, item):
     log.info('pitch: %s', item)
 
 
+# ==========================================
+# 블렌더 맡기기: 다른 PC의 Claude가 보낸 코드를 상자 안에서
+# ==========================================
+def inbox(job_id, number=None):
+    """NAS가 일을 맡기기 전에 보내 둔 파일: 0은 이어 고칠 장면, 1부터는 받은 3D 파일"""
+    folder = os.path.join(WORK, 'inbox-' + job_id)
+    return folder if number is None else os.path.join(folder, str(number))
+
+
+def folder_size(folder):
+    total = 0
+    for top, _, names in os.walk(folder):                  # 바로가기(junction)는 따라가지 않음
+        for name in names:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(top, name)).st_size
+    return total
+
+
+def run_boxed(job, engines, blender, folder, log_path):
+    """상자 안에서 blend.py를 끝까지. 가두지 못하면 Refused (가두지 않고는 절대 돌리지 않음)"""
+    command = [blender, '-b', '--factory-startup', '--offline-mode', '--disable-autoexec', '-P', os.path.join(folder, 'blend.py'), '--', folder]
+    try:
+        boxed = box.Box(command, folder, log_path, BLEND_MEMORY)
+    except (OSError, subprocess.SubprocessError):
+        log.exception('box failed')
+        raise Refused('블렌더를 안전하게 가두지 못해 시작하지 않았어요.') from None
+    try:
+        until, finishing, looked = time.time() + BLEND_SECONDS, False, time.time()
+        while boxed.poll() is None:
+            job.check()
+            engines.touch()
+            if not finishing and os.path.lexists(os.path.join(folder, 'ran')):
+                finishing, until = True, time.time() + BLEND_FINISH
+                job.note('모습을 그리고 파일을 만드는 중')
+            if time.time() > until:
+                raise Refused('마무리가 너무 오래 걸려 멈췄어요. 물체나 면의 수를 줄여 주세요.' if finishing else f'{BLEND_SECONDS // 60}분이 넘어 멈췄어요.')
+            if time.time() - looked > 3:
+                looked = time.time()
+                if folder_size(folder) > BLEND_DISK:
+                    raise Refused('파일을 너무 많이 만들어 멈췄어요.')
+            time.sleep(0.3)
+        return boxed.poll()
+    finally:
+        boxed.close()
+
+
+def read_result(folder):
+    """blend.py가 적은 result.json에서 쓸 것만. 맡긴 코드가 고쳐 적었을 수 있어 모양과 길이를 다시 봄"""
+    path = os.path.join(folder, 'result.json')
+    if not box.own(folder, path) or os.path.getsize(path) > 1_000_000:
+        return None
+    try:
+        with open(path, encoding='utf-8') as f:
+            got = json.load(f)
+        number = lambda v: round(float(v), 3) if abs(float(v)) < 1e9 else 0
+        words = lambda v, most: re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', '', str(v or ''))[:most]
+        out = {'error': words(got.get('error'), 60), 'why': words(got.get('why'), 3000), 'said': words(got.get('said'), 6000), 'size': [number(v) for v in (got.get('size') or [])[:3]],
+               'faces': int(number(got.get('faces') or 0)), 'count': int(number(got.get('count') or 0)),
+               'objects': [{'name': words(o['name'], 63), 'size': [number(v) for v in o['size'][:3]], 'at': [number(v) for v in o['at'][:3]], 'count': int(number(o['count']))}
+                           for o in (got.get('objects') or [])[:40]]}
+        return out
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def blend_outputs(folder):
+    """보낼 파일들 {이름: 경로}: 정해진 이름과, 코드가 out 폴더에 남긴 것 가운데 정한 종류 (이름은 새로 지음)"""
+    out = {name: os.path.join(folder, name) for name in BLEND_FILES}
+    extra = os.path.join(folder, 'out')
+    with contextlib.suppress(OSError):
+        for name in sorted(os.listdir(extra)) if not os.path.isjunction(extra) else ():
+            stem, ext = os.path.splitext(name.lower())
+            if ext[1:] in BLEND_KINDS and len(out) < len(BLEND_FILES) + BLEND_EXTRA:
+                stem = re.sub(r'[^a-z0-9_-]+', '-', stem).strip('-')[:20] or 'file'
+                out.setdefault(f'out{len(out) - len(BLEND_FILES) + 1}-{stem}{ext}', os.path.join(extra, name))
+    return {name: path for name, path in out.items() if box.own(folder, path) and 0 < os.path.getsize(path) <= BLEND_FILE}
+
+
+def make_blender(job, engines, spec):
+    try:
+        blend(job, engines, spec)
+    finally:
+        shutil.rmtree(inbox(job.id), ignore_errors=True)
+
+
+def blend(job, engines, spec):
+    """맡긴 코드(script)로 만들거나 앞의 장면(base)을 고침. view가 있으면 장면을 바꾸지 않고 그림 한 장으로.
+    코드가 틀렸거나 멈췄으면 까닭을 job.text에 적고 Refused"""
+    blender, script, view = find_blender(), spec.get('script'), spec.get('view')
+    if not blender:
+        raise Refused('PC에 Blender가 깔려 있지 않아요.')
+    kinds = spec.get('files') or []
+    if not isinstance(kinds, list) or len(kinds) > 3 or not all(isinstance(f, dict) and f.get('ext') in BLEND_IN for f in kinds) or not (
+            isinstance(view, dict) if view else isinstance(script, str) and 0 < len(script) <= BLEND_SCRIPT):
+        raise Refused('잘못된 요청이에요.')
+    label, folder = str(spec.get('label') or '')[:60], os.path.join(job.dir, 'box')
+    job.note('블렌더를 준비하는 중')
+    os.makedirs(os.path.join(folder, 'out'))
+    try:
+        shutil.copy(BLEND, folder)
+        try:
+            if spec.get('base'):
+                os.replace(inbox(job.id, 0), os.path.join(folder, 'base.blend'))
+            for i, f in enumerate(kinds, 1):
+                os.replace(inbox(job.id, i), os.path.join(folder, f"in-{i}{f['ext']}"))
+        except OSError:
+            raise Refused('PC가 파일을 받지 못했어요. 다시 해 주세요.') from None
+        with open(os.path.join(folder, 'plan.json'), 'w', encoding='utf-8') as f:
+            json.dump({'base': bool(spec.get('base')), 'view': view or None, 'files': [{'file': f"in-{i}{f['ext']}", 'name': str(f.get('name') or i)[:60]} for i, f in enumerate(kinds, 1)]}, f)
+        if script and not view:
+            with open(os.path.join(folder, 'script.py'), 'w', encoding='utf-8', newline='\n') as f:
+                f.write(script)
+        make_room(job)
+        job.note('그림으로 뽑는 중' if view else '블렌더로 만드는 중')
+        began, log_path = time.time(), os.path.join(job.dir, 'blender.log')
+        code = run_boxed(job, engines, blender, folder, log_path)
+        got, seconds = read_result(folder), round(time.time() - began)
+        if not got:
+            with contextlib.suppress(OSError), open(log_path, 'rb') as f:
+                f.seek(max(0, os.path.getsize(log_path) - 1500))
+                job.text = f.read().decode('utf-8', 'replace')
+            log.warning('blender ended with %s and no result', code)
+            raise Refused('블렌더가 도중에 꺼졌어요. 메모리를 너무 많이 썼을 수 있어요.')
+        job.text = got['said'].strip()
+        if got['error']:
+            job.text = (job.text + '\n\n' + got['why']).strip()
+            log.info('blender script failed: %s', got['error'])
+            raise Refused({'Empty': '장면에 보이는 물체가 없어요.', 'Focus': '그 이름의 물체를 찾지 못했어요.', 'Files': '장면이나 받은 파일을 열지 못했어요.',
+                           'Finish': '만든 것을 저장하지 못했어요.'}.get(got['error'], f"코드에 오류가 있어 만들지 못했어요. ({got['error']})"))
+        files = blend_outputs(folder)
+        if not ('image.png' in files if view else 'model.blend' in files):
+            raise Refused('만든 파일이 없거나 너무 커요.')
+        for name, path in files.items():
+            os.replace(path, os.path.join(job.dir, name))
+            job.files.append({'name': name, 'size': os.path.getsize(os.path.join(job.dir, name))})
+        sizes = {f['name'].partition('.')[2]: f['size'] for f in job.files if f['name'].startswith('model.')}
+        job.made = {'kind': 'image', 'prompt': label} if view else {'kind': 'blender', 'prompt': label, 'seconds': seconds, 'sizes': sizes, **{k: got[k] for k in ('faces', 'count', 'size', 'objects')}}
+        log.info('blender: %s, %s files, %ss', 'picture' if view else 'made', len(files), seconds)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def run_workflow(job, engines, flow, label):
     """ComfyUI에 맡기고 끝날 때까지 기다려 결과 파일을 모두 [(만든 노드의 번호, 내용, 확장자)]로 돌려줌"""
     try:
@@ -1466,13 +1623,14 @@ class Jobs:
         self.engines, self.repo, self.all, self.line = engines, repo, {}, queue.Queue()
         self.lock, self.current = threading.Lock(), None
         shutil.rmtree(WORK, ignore_errors=True)
+        box.sweep()
         threading.Thread(target=self._work, daemon=True).start()
 
     def busy(self):
         return self.current is not None or not self.line.empty()
 
     def add(self, spec):
-        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video', 'model', 'parts', 'dots', 'walk', 'pitch', *SOUNDS):
+        if not re.fullmatch(r'[0-9a-f]{32}', str(spec.get('id'))) or spec.get('kind') not in ('chat', 'image', 'edit', 'video', 'model', 'parts', 'dots', 'walk', 'pitch', 'blender', *SOUNDS):
             raise Refused('잘못된 요청이에요.')
         with self.lock:
             if spec['id'] in self.all:                     # 같은 요청을 다시 보냄: 하던 것을 그대로
@@ -1495,6 +1653,8 @@ class Jobs:
                 elif spec['kind'] in SOUNDS:
                     lyrics = spec.get('lyrics')
                     make_sound(job, self.engines, spec['kind'], str(spec.get('prompt') or ''), None if lyrics is None else str(lyrics), spec.get('seconds'))
+                elif spec['kind'] == 'blender':
+                    make_blender(job, self.engines, spec)
                 elif spec['kind'] == 'pitch':
                     make_pitch(job, self.engines, self.repo, spec.get('item'))
                 else:
@@ -1539,6 +1699,10 @@ class Jobs:
         for job in list(self.all.values()):
             if job.state not in ('queued', 'running') and time.time() - job.finished > KEEP_JOBS_SECONDS:
                 self.drop(job.id)
+        for left in glob.glob(os.path.join(WORK, 'inbox-*')):      # 보내기만 하고 맡기지 않은 파일
+            with contextlib.suppress(OSError):
+                if time.time() - os.path.getmtime(left) > 3600 and os.path.basename(left)[6:] not in self.all:
+                    shutil.rmtree(left, ignore_errors=True)
 
 
 # ==========================================
@@ -1648,7 +1812,7 @@ class Agent:
     def status(self):
         busy = self.jobs.busy()
         return {'version': VERSION, 'ai': self.engines.status(), 'gpu': gpu_memory(), 'user_active': someone_active(),
-                'busy': busy, 'pitch': {'free': not busy and pitch_command(self.jobs.repo) is not None and pitch_free(self.engines)}, 'idle_minutes': self.engines.idle_minutes, 'away': self.away.view(), 'up_seconds': int(time.time() - boot_time())}
+                'busy': busy, 'pitch': {'free': not busy and pitch_command(self.jobs.repo) is not None and pitch_free(self.engines)}, 'blender': find_blender() is not None, 'idle_minutes': self.engines.idle_minutes, 'away': self.away.view(), 'up_seconds': int(time.time() - boot_time())}
 
     def power(self, mode):
         if mode not in ('sleep', 'shutdown'):
@@ -1703,8 +1867,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_any(self):
         a = self.agent
-        size = self.headers.get('Content-Length') or '0'
-        if self.client_address[0] not in a.allow or not size.isdigit() or int(size) > MAX_BODY:
+        size, parts = self.headers.get('Content-Length') or '0', self.path.strip('/').split('/')
+        sent = self.command == 'POST' and re.fullmatch(r'/inbox/[0-9a-f]{32}/[0-3]', self.path)      # 파일은 JSON이 아니라 그대로 받음
+        if self.client_address[0] not in a.allow or not size.isdigit() or int(size) > (MAX_INBOX if sent else MAX_BODY):
             self.close_connection = True
             self.reply(403, {'error': 'forbidden'})
             return
@@ -1715,8 +1880,13 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(401, {'error': 'unauthorized'})
             return
         try:
-            data = json.loads(body) if body else {}
-            self.route(a, self.command, self.path.strip('/').split('/'), data)
+            if sent:
+                os.makedirs(inbox(parts[1]), exist_ok=True)
+                with open(inbox(parts[1], parts[2]), 'wb') as f:
+                    f.write(body)
+                self.reply(200, {})
+                return
+            self.route(a, self.command, parts, json.loads(body) if body else {})
         except Refused as e:
             self.reply(400, {'error': str(e)})
         except (ConnectionError, TimeoutError):

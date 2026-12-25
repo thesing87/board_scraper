@@ -4,6 +4,8 @@ import base64
 import contextlib
 import json
 import os
+import secrets
+import shutil
 import struct
 import sys
 import tempfile
@@ -79,6 +81,26 @@ def dot_png(wide, tall, color):
     return b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', wide, tall, 8, 6, 0, 0, 0)) + part(b'IDAT', zlib.compress(rows)) + part(b'IEND', b'')
 
 
+def boxed_work(script=None, base=None, files=(), cancel_after=None, **spec):
+    """진짜 make_blender로 일 하나를 끝까지 → (job, 까닭 또는 ''). base: 이어 고칠 .blend, files: [(경로, 이름)]"""
+    job = agent.Job({'id': secrets.token_hex(16)})
+    os.makedirs(agent.inbox(job.id))
+    for i, path in enumerate([base, *(p for p, _ in files)]):
+        if path:
+            shutil.copy(path, agent.inbox(job.id, i))
+    if cancel_after:
+        threading.Timer(cancel_after, lambda: setattr(job, 'cancelled', True)).start()
+    try:
+        agent.make_blender(job, FakeEngines(), {'label': '의자', 'script': script, 'base': bool(base), 'files': [{'ext': os.path.splitext(p)[1], 'name': n} for p, n in files], **spec})
+        why = ''
+    except agent.Refused as e:
+        why = str(e)
+    except agent.Stop:
+        why = '취소'
+    assert not os.path.exists(os.path.join(job.dir, 'box')) and not os.path.exists(agent.inbox(job.id)), '상자를 치우지 않음'
+    return job, why
+
+
 class FakeEngines:
     def __init__(self):
         self.state, self.on, self.starting, self.stopping, self.last_used = 'off', False, False, False, time.time()
@@ -118,6 +140,8 @@ class FakePC:
         agent.chat, agent.make, agent.make_sound, agent.make_model = self._chat, self._make, self._make_sound, self._make_model
         agent.make_dots, agent.make_walk = self._make_dots, self._make_walk
         agent.plan_parts, agent.make_split = self._plan_parts, self._make_split
+        self.blender, self.came = True, []              # blender: Blender가 깔린 PC인지, came: 블렌더 일을 맡기기 전에 받은 파일들
+        agent.make_blender, agent.find_blender = self._make_blender, lambda: 'blender.exe' if self.blender else None
         self.pitch, self.gpu_free = None, True          # pitch(item): 노래 음정 정밀 분석 대신 부를 것. None이면 준비가 안 된 PC
         agent.pitch_command = lambda repo: ['fake'] if self.pitch else None
         agent.pitch_free, agent.make_pitch = lambda engines: self.gpu_free, self._make_pitch
@@ -136,7 +160,7 @@ class FakePC:
     def old(self):
         """외출 모드를 모르는 버전 9의 관리 프로그램인 동안"""
         status, route = agent.Agent.status, agent.Handler.route
-        agent.Agent.status = lambda a: {**{k: v for k, v in status(a).items() if k != 'away'}, 'version': 9}
+        agent.Agent.status = lambda a: {**{k: v for k, v in status(a).items() if k not in ('away', 'blender')}, 'version': 9}
         agent.Handler.route = lambda h, a, method, parts, data: h.reply(404, {'error': 'not found'}) if parts == ['away'] else route(h, a, method, parts, data)
         try:
             yield
@@ -224,6 +248,29 @@ class FakePC:
             job.add_file(name, data)
         job.made = {'kind': 'model', 'prompt': prompt, 'detail': detail, 'upright': upright, 'faces': 60042, 'bones': 52, 'pieces': [p['name'] for p in chosen], **({'repaint': True} if repaint else {}),
                     'sizes': {'glb': 9_000_000, 'blend': 10_400_000, 'stl': 34_200_000, 'zip': 9_300_000}}
+
+    def _make_blender(self, job, engines, spec):
+        """코드에 '틀림'이 있으면 오류. 물체는 코드에 적힌 줄 수만큼"""
+        self.specs.append(spec)
+        self.came = []
+        for i in range(0 if spec.get('base') else 1, len(spec.get('files', ())) + 1):
+            with open(agent.inbox(job.id, i), 'rb') as f:
+                self.came.append(f.read())
+        job.note('블렌더로 만드는 중')
+        self._wait(job)
+        if spec.get('view'):
+            for name, data in (('image.png', PNG), ('preview.jpg', JPG), ('small.jpg', JPG)):
+                job.add_file(name, data)
+            job.made = {'kind': 'image', 'prompt': spec['label']}
+            return
+        if '틀림' in spec['script']:
+            job.text = "앞\n\n  line 2: 틀림\nNameError: name '틀림' is not defined"
+            raise agent.Refused('코드에 오류가 있어 만들지 못했어요. (NameError)')
+        job.text = '다리 4 개'
+        for name, data in (('model.blend', b'BLENDER' + spec['script'].encode()), ('model.glb', box_glb()), ('light.glb', box_glb()), ('model.stl', b'solid'), ('hero.jpg', JPG), ('small.jpg', JPG), ('out1-turn.gif', b'GIF89a')):
+            job.add_file(name, data)
+        job.made = {'kind': 'blender', 'prompt': spec['label'], 'seconds': 22, 'faces': 1234, 'count': 2, 'size': [.44, .42, .9], 'sizes': {'blend': 90_000, 'glb': 11_000, 'stl': 4_300},
+                    'objects': [{'name': 'seat', 'size': [.44, .42, .04], 'at': [0, 0, .44], 'count': 1}, {'name': 'leg', 'size': [.04, .04, .42], 'at': [.2, -.19, .21], 'count': 4}]}
 
     def _make_dots(self, job, engines, prompt, what, pictures):
         """그림마다 색이 다른 동그라미"""

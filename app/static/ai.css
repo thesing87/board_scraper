@@ -150,6 +150,32 @@ button, select, textarea { font: inherit; color: inherit; }
 #detail-box { flex-wrap: wrap; gap: 6px 14px; }
 @media (max-width: 480px) { #detail-box { gap: 2px 9px; } #detail-box .ai-checks { margin-left: 2px; } }
 
+/* 블렌더 작품: 이어 고친 것을 한 카드에 (ai-blender.js) */
+.msg:has(> .work) { width: 100%; max-width: 460px; }
+.work { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.work-top { display: flex; align-items: baseline; gap: 10px; padding: 12px 14px 10px; }
+.work-top b { min-width: 0; font-size: 15px; line-height: 1.4; }
+.work-top small { flex: 0 0 auto; margin-left: auto; color: var(--muted); font-size: 12.5px; }
+.work-big { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1 / .9; padding: 0; border: 0; background: #ECEEF2; color: #525A66; font-size: 13px; }
+button.work-big { cursor: pointer; }
+.work-big:focus-visible, .work-step:focus-visible { outline-offset: -2px; }
+.work-big img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.work-steps { display: flex; gap: 8px; padding: 12px 14px 2px; overflow-x: auto; }
+.work-step { flex: 0 0 104px; padding: 0; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer; }
+.work-step img, .work-step i { display: block; width: 104px; height: 92px; object-fit: contain; border: 2px solid transparent; border-radius: 10px; background: #ECEEF2; }
+.work-step span { display: block; padding: 4px 1px 3px; color: var(--muted); font-size: 12.5px; line-height: 1.35; word-break: keep-all; }
+.work-step:hover span { color: var(--text); }
+.work-step[aria-pressed="true"] img, .work-step[aria-pressed="true"] i { border-color: var(--ai); }
+.work-step[aria-pressed="true"] span { color: var(--text); font-weight: 700; }
+.work .msg-step, .work .msg-error, .work-note { padding: 10px 14px 0; }
+.work .msg-step span { flex: 1 1 auto; min-width: 0; }
+.work-note { color: var(--muted); font-size: 13.5px; }
+.work .msg-acts { margin: 0; padding: 11px 14px 14px; }
+.work .model-saves { margin: 0 14px 14px; }
+#code-run { min-width: 0; max-width: 46%; height: 36px; margin-left: 4px; padding: 0 5px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); font-size: 13px; text-overflow: ellipsis; }
+#code-name { flex: 0 0 auto; }
+#code-body .code { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); overflow-x: auto; font: 12.5px/1.6 ui-monospace, Consolas, monospace; white-space: pre; overflow-wrap: normal; }
+
 /* 도트: 바탕은 어두운 화면에서도 밝게 (3D와 같은 까닭), 점은 번지지 않게 */
 :root { --dot-back: #DDE1E8; --dot-line: #B9C0CC; }
 .dot { display: block; image-rendering: pixelated; }

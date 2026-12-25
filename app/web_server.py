@@ -130,6 +130,7 @@ import community
 import community_read
 import ev_charger
 import localai
+import localai_blender
 import claude_files
 import claude_link
 from fm_archive import parse_archive
@@ -222,12 +223,13 @@ STATIC_FILES = {
     '/charger/': ('charger.html', 'text/html; charset=utf-8'),
     '/charger.js': ('charger.js', 'application/javascript; charset=utf-8'),
     '/charger.css': ('charger.css', 'text/css; charset=utf-8'),
-    # 로컬 AI (관리자만, localai.py): 집 PC 전원, 대화·그림·영상·소리·3D·도트 (도트 창 ai-dots.js, 돌려 보는 화면 ai-model.js는 three.js를 씀: /vendor/three/)
+    # 로컬 AI (관리자만, localai.py): 집 PC 전원, 대화·그림·영상·소리·3D·도트 (도트 창 ai-dots.js, 블렌더 작품 ai-blender.js, 돌려 보는 화면 ai-model.js는 three.js를 씀: /vendor/three/)
     '/ai/': ('ai.html', 'text/html; charset=utf-8'),
     '/ai.js': ('ai.js', 'application/javascript; charset=utf-8'),
     '/ai-power.js': ('ai-power.js', 'application/javascript; charset=utf-8'),
     '/ai-model.js': ('ai-model.js', 'application/javascript; charset=utf-8'),
     '/ai-dots.js': ('ai-dots.js', 'application/javascript; charset=utf-8'),
+    '/ai-blender.js': ('ai-blender.js', 'application/javascript; charset=utf-8'),
     '/ai.css': ('ai.css', 'text/css; charset=utf-8'),
     '/ai-send.js': ('ai-send.js', 'application/javascript; charset=utf-8'),
     # 수집 통계
@@ -3280,14 +3282,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         return viewer
 
     def _handle_ai(self):
-        """{action: status | power_on {ai} | ai_off | power_off {mode} | away {on, minutes} | threads | thread {id} | locate {id} | delete {id}
+        """{action: status | power_on {ai} | ai_off | power_off {mode} | away {on, minutes} | blender {on} | script {id} | threads | thread {id} | locate {id} | delete {id}
         | send {mode, text, thread_id, pictures, docs, shape, lyrics, seconds, detail, upright, repaint, what, from, pick, view} | cancel {id} | links | unlink {id}}"""
         viewer = self._ai_user()
         if not viewer:
             return
         b, me = self._body, viewer['user_id']
         action, target = b.get('action'), b.get('id')
-        if action in ('thread', 'locate', 'delete', 'cancel', 'unlink') and type(target) is not int:
+        if action in ('thread', 'locate', 'delete', 'cancel', 'unlink', 'script') and type(target) is not int:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
             return
         try:
@@ -3305,6 +3307,11 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif action == 'away':
                 localai.set_away(b.get('on'), b.get('minutes'))
                 out['status'] = localai.status()
+            elif action == 'blender':
+                localai.set_blender(b.get('on'))
+                out['status'] = localai.status()
+            elif action == 'script':
+                out['script'] = localai_blender.script_of(me, target)
             elif action == 'threads':
                 out['threads'] = localai.threads(me)
             elif action == 'thread':
