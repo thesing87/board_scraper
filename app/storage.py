@@ -533,6 +533,21 @@ def _create_schema(conn):
         );
         CREATE INDEX IF NOT EXISTS idx_skyisle_endless_week ON skyisle_endless(week);
 
+        -- 게임 '꿀꺽 구멍' (hole.py)의 끝난 판. stage: 몇째 판 (0부터), stars: 채운 목표 (0~3), eaten: 삼킨 물건, secs: 걸린 시간 (다 삼켰을 때만 120보다 작음)
+        CREATE TABLE IF NOT EXISTS hole_scores (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            run_id     TEXT NOT NULL,
+            stage      INTEGER NOT NULL,
+            score      INTEGER NOT NULL,
+            stars      INTEGER NOT NULL,
+            eaten      INTEGER NOT NULL,
+            secs       INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (user_id, run_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_hole_scores_week ON hole_scores(created_at);
+
         -- 만화 뷰어(/comics/)의 읽던 위치. path는 만화 폴더(COMICS_DIR) 기준 상대 경로, page는 0부터
         -- 동영상 이어 보기 위치 (초)
         CREATE TABLE IF NOT EXISTS video_progress (

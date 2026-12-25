@@ -94,6 +94,7 @@ import user_prefs
 import games
 import kkachi
 import bagknight
+import hole
 import minicar
 import skyisle
 import minicar_live
@@ -233,7 +234,7 @@ STATIC_FILES = {
     '/apt.js': ('apt.js', 'application/javascript; charset=utf-8'),
     '/apt-regions.js': ('apt-regions.js', 'application/javascript; charset=utf-8'),
     '/apt.css': ('apt.css', 'text/css; charset=utf-8'),
-    # 게임 (목록 /games/, 스도쿠 /games/sudoku/, 서고의 밤 /games/seogo/, 까치네 과일청 /games/kkachi/, 배낭 기사 /games/bagknight/, 심해 잠수정 /games/submarine/, 거실 그랑프리 /games/minicar/, 구름섬 날씨지기 /games/skyisle/)
+    # 게임 (목록 /games/, 스도쿠 /games/sudoku/, 서고의 밤 /games/seogo/, 까치네 과일청 /games/kkachi/, 배낭 기사 /games/bagknight/, 심해 잠수정 /games/submarine/, 거실 그랑프리 /games/minicar/, 구름섬 날씨지기 /games/skyisle/, 꿀꺽 구멍 /games/hole/)
     '/games/': ('games.html', 'text/html; charset=utf-8'),
     '/games.js': ('games.js', 'application/javascript; charset=utf-8'),
     '/games.css': ('games.css', 'text/css; charset=utf-8'),
@@ -277,6 +278,10 @@ STATIC_FILES = {
     '/skyisle.css': ('skyisle.css', 'text/css; charset=utf-8'),
     **{f'/{name}.js': (f'{name}.js', 'application/javascript; charset=utf-8')
        for name in ('skyisle-rules', 'skyisle-roads', 'skyisle-sim', 'skyisle-draw', 'skyisle-sound', 'skyisle')},
+    '/games/hole/': ('hole.html', 'text/html; charset=utf-8'),
+    '/hole.css': ('hole.css', 'text/css; charset=utf-8'),
+    '/hole-stages.js': ('hole-stages.js', 'application/javascript; charset=utf-8'),
+    '/hole.js': ('hole.js', 'application/javascript; charset=utf-8'),
     # 만화 뷰어 (NAS 만화 폴더, 로그인 필요)
     '/videos/': ('videos.html', 'text/html; charset=utf-8'),
     '/videos.js': ('videos.js', 'application/javascript; charset=utf-8'),
@@ -816,7 +821,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     # 로그인해야 들어오는 화면과 필요한 기능 (None은 로그인만). 로그인 전이면 로그인 창(/board/?next=화면)으로 보내고
     # 로그인하면 그 화면으로 돌아감 (app-admin.js gateNext). 기능이 없으면 403 안내 화면
     SITE_LOCKED_PAGES = {'/': None, '/memes/': 'memes', '/apt/': 'apt', '/ev/': 'ev', '/stats/': 'stats',
-                         '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games', '/games/bagknight/': 'games', '/games/submarine/': 'games', '/games/minicar/': 'games', '/games/skyisle/': 'games'}
+                         '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games', '/games/bagknight/': 'games', '/games/submarine/': 'games', '/games/minicar/': 'games', '/games/skyisle/': 'games', '/games/hole/': 'games'}
     # 관리자만 들어오는 화면
     SITE_ADMIN_PAGES = ('/ai/',)
     # 그 화면들이 쓰는 데이터와 필요한 기능 (로그인 전이면 401, 기능이 없으면 403)
@@ -874,7 +879,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path in ('/card', '/card/'):
                 # 예전 '카드 혜택 한도' 화면 → 카드 실적
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
-            elif pure_path in ('/ai', '/admin', '/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/games/seogo', '/games/kkachi', '/games/bagknight', '/games/submarine', '/games/minicar', '/games/skyisle', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
+            elif pure_path in ('/ai', '/admin', '/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/games/seogo', '/games/kkachi', '/games/bagknight', '/games/submarine', '/games/minicar', '/games/skyisle', '/games/hole', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
             elif pure_path.startswith('/api/ai/file/'):
@@ -1167,7 +1172,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                         cache_control='public, max-age=2592000')
 
     # 게임의 그림과 글꼴, 3D 모양과 소리 (app/static/게임이름/). 화면이 주소에 판 번호(?v=)를 붙이니 오래 보관
-    GAME_ART_RE = re.compile(r'/(sudoku|seogo|kkachi|bagknight|submarine|minicar|skyisle)/([a-z0-9-]{1,40})\.(webp|jpg|woff2|json|mp3)')
+    GAME_ART_RE = re.compile(r'/(sudoku|seogo|kkachi|bagknight|submarine|minicar|skyisle|hole)/([a-z0-9-]{1,40})\.(webp|jpg|woff2|json|mp3)')
     GAME_ART_TYPES = {'webp': 'image/webp', 'jpg': 'image/jpeg', 'woff2': 'font/woff2', 'json': 'application/json', 'mp3': 'audio/mpeg'}
 
     def _serve_game_art(self, match):
@@ -1276,6 +1281,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/games/submarine': ('_handle_game', '심해 잠수정 저장'),
         '/api/games/minicar': ('_handle_game', '거실 그랑프리 저장'),
         '/api/games/skyisle': ('_handle_game', '구름섬 날씨지기 저장'),
+        '/api/games/hole': ('_handle_game', '꿀꺽 구멍 저장'),
         '/api/games/minicar/live': ('_handle_minicar_live', '거실 그랑프리 함께 달리기'),
         '/api/ev-charger': ('_handle_ev_charger', '충전기 알림 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
@@ -3680,6 +3686,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         'submarine': (submarine, '심해 잠수정', {'finish': ('run', 'result'), 'upgrade': ('key', 'level'), 'choose': ('key',)}),
         'minicar': (minicar, '거실 그랑프리', {'finish': ('run', 'result'), 'choose': ('key',)}),
         'skyisle': (skyisle, '구름섬 날씨지기', {'save': ('run', 'seq', 'data'), 'finish': ('run', 'result'), 'grow': ('key', 'level')}),
+        'hole': (hole, '꿀꺽 구멍', {'finish': ('run', 'result')}),
     }
     PLAY_RE = re.compile(rf'/play/({"|".join(guests.GAMES)})/([A-Za-z0-9]{{1,40}})/?')
 

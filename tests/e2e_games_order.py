@@ -23,7 +23,7 @@ for a in ['--headless=new', '--window-size=390,800', '--hide-scrollbars', '--dis
 o.set_capability('goog:loggingPrefs', {'browser': 'ALL'})
 d = Chrome(options=o)
 js, cdp = d.execute_script, d.execute_cdp_cmd
-FIRST = ['sudoku', 'seogo', 'kkachi', 'bagknight', 'submarine', 'minicar', 'skyisle']
+FIRST = ['sudoku', 'seogo', 'kkachi', 'bagknight', 'submarine', 'minicar', 'skyisle', 'hole']
 CARDS = "[...document.querySelectorAll('.games .game')].map(e => e.id.slice(5))"
 ROWS = "[...document.querySelectorAll('.game-row')].map(e => e.dataset.game)"
 SHOTS = common.shot_dir('games_order')
@@ -40,7 +40,7 @@ def wait(cond, sec=8):
 
 def opened(path='/games/'):
     d.get(BASE + path)
-    wait("!!document.querySelector('.game-slot') && !!document.querySelector('[data-size][aria-pressed=true]')" if path == '/games/' else "document.querySelectorAll('#games-body .game-row').length === 7")
+    wait("!!document.querySelector('.game-slot') && !!document.querySelector('[data-size][aria-pressed=true]')" if path == '/games/' else "document.querySelectorAll('#games-body .game-row').length === 8")
 
 
 def settled():
@@ -97,13 +97,13 @@ try:
     assert js("return !appBusy()")
     shot('1-big')
 
-    # ---- 손가락: 맨 아래 게임을 둘째 자리로. 끄는 동안 줄이 손가락을 따라감
+    # ---- 손가락: 아래쪽 게임을 둘째 자리로. 끄는 동안 줄이 손가락을 따라감
     click('#order-btn')
     assert js('return ' + ROWS) == FIRST and js("return appBusy()")
     assert js("return [...document.querySelectorAll('.game-slot')].every(e => !e.offsetHeight) && document.getElementById('order-reset').disabled")
-    assert js("return document.querySelector('.game-rows').getBoundingClientRect().bottom <= innerHeight")      # 일곱 줄이 한 화면에
+    assert js("return document.querySelector('.game-rows').getBoundingClientRect().bottom <= innerHeight")      # 여덟 줄이 한 화면에
     up = finger('skyisle', 'seogo', hold=.25)
-    want = ['sudoku', 'skyisle', 'seogo', 'kkachi', 'bagknight', 'submarine', 'minicar']
+    want = ['sudoku', 'skyisle', 'seogo', 'kkachi', 'bagknight', 'submarine', 'minicar', 'hole']
     assert js('return ' + ROWS) == want
     assert js("return document.querySelectorAll('.lifted').length") == 1
     shot('2-drag')
@@ -133,11 +133,11 @@ try:
     opened(); settled(); click('#order-btn')
     a = d.find_element('css selector', '.game-row[data-game=sudoku] span')
     ActionChains(d, duration=60).move_to_element(a).click_and_hold().move_by_offset(0, 80).move_by_offset(0, 75).release().perform()
-    want = ['skyisle', 'seogo', 'sudoku', 'kkachi', 'bagknight', 'submarine', 'minicar']
+    want = ['skyisle', 'seogo', 'sudoku', 'kkachi', 'bagknight', 'submarine', 'minicar', 'hole']
     assert js('return ' + ROWS) == want, js('return ' + ROWS)
     js("document.querySelector(arguments[0]).focus()", grip('minicar'))
     ActionChains(d).send_keys(Keys.ARROW_UP, Keys.ARROW_UP, Keys.ARROW_DOWN).perform()
-    want = ['skyisle', 'seogo', 'sudoku', 'kkachi', 'bagknight', 'minicar', 'submarine']
+    want = ['skyisle', 'seogo', 'sudoku', 'kkachi', 'bagknight', 'minicar', 'submarine', 'hole']
     assert js('return ' + ROWS) == want and js("return document.activeElement.closest('.game-row').dataset.game") == 'minicar'
     js("document.querySelector(arguments[0]).focus()", grip('skyisle'))
     ActionChains(d).send_keys(Keys.ARROW_UP).perform()      # 맨 위에서 더 위로는 그대로
@@ -163,28 +163,28 @@ try:
     # ---- 연결이 끊기면 이 기기에 두고 알리고, 다음에 열 때 계정에 (계정의 옛 순서로 덮지 않음)
     js("window.realFetch = fetch; window.fetch = (u, o) => String(u).includes('/api/prefs') ? Promise.reject(new Error('x')) : realFetch(u, o)")
     click('#order-btn'); finger('submarine', 'sudoku')(); click('#order-done')
-    want = ['submarine', 'sudoku', 'seogo', 'kkachi', 'bagknight', 'minicar', 'skyisle']
+    want = ['submarine', 'sudoku', 'seogo', 'kkachi', 'bagknight', 'minicar', 'skyisle', 'hole']
     wait("(document.querySelector('.nav-toast') || {textContent: ''}).textContent.includes('이 기기에만')")
     assert saved() == FIRST and js('return ' + CARDS) == want
     opened(); settled()
     assert js('return ' + CARDS) == want and saved() == want
     # '완료'를 누르지 않고 떠나도 남음
     click('#order-btn'); finger('skyisle', 'submarine')()
-    want = ['skyisle'] + want[:-1]
+    want = ['skyisle'] + [g for g in want if g != 'skyisle']
     opened('/')
     wait("!JSON.parse(localStorage.getItem('games_order_v1')).unsent")
     assert saved() == want and js("return document.querySelector('#games-body .game-row').getAttribute('href')") == '/games/skyisle/'
     # 순서를 저장한 뒤에 생긴 게임은 맨 뒤에, 없어진 게임과 겹친 이름은 뺌
     user_prefs.put(uid, 'games_order', ['minicar', 'gone', 'seogo', 'minicar'])
     opened(); wait(CARDS + "[0] === 'minicar'")
-    assert js('return ' + CARDS) == ['minicar', 'seogo', 'sudoku', 'kkachi', 'bagknight', 'submarine', 'skyisle']
+    assert js('return ' + CARDS) == ['minicar', 'seogo', 'sudoku', 'kkachi', 'bagknight', 'submarine', 'skyisle', 'hole']
     print('OFFLINE LEAVE NEW OK')
 
     # ---- 낮은 화면(가로로 든 휴대폰): 끝으로 끌고 있으면 화면이 따라 넘어가 맨 아래까지
     d.set_window_size(740, 360); opened(); settled(); click('#order-btn')
     x, y = mid(grip('minicar'))
     touch('touchStart', x, y); touch('touchMove', x, y + 60); touch('touchMove', x, 352)
-    wait(ROWS + "[6] === 'minicar'")
+    wait(ROWS + "[7] === 'minicar'")
     assert js("return scrollY > 0")
     touch('touchEnd'); click('#order-done'); settled()
     assert saved()[-1] == 'minicar'

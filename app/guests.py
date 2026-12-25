@@ -29,6 +29,7 @@ GAMES = {
     'submarine': ('심해 잠수정', '산소가 떨어지기 전에 보물을 건져 더 깊은 바다로 가는 3D 게임'),
     'minicar': ('거실 그랑프리', '장난감 자동차로 집 안을 세 바퀴 도는 3D 경주'),
     'skyisle': ('구름섬 날씨지기', '날씨 친구들을 키워 하늘섬의 무지개 샘 지키기'),
+    'hole': ('꿀꺽 구멍', '구멍을 움직여 딸기부터 집까지 통째로 삼키는 3D 게임'),
 }
 LETTERS = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'      # 헷갈리는 l·o·I·O·0·1은 뺌
 KEY_LEN = 12

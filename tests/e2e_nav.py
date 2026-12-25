@@ -21,7 +21,7 @@ BASE = f'http://127.0.0.1:{port}'
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-PAGES = {'/': 'home', '/cards/': 'card', '/apt/': 'apt', '/stats/': 'stats', '/ev/': 'ev', '/charger/': 'charger', '/board/': 'board', '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games', '/games/bagknight/': 'games', '/games/submarine/': 'games', '/games/minicar/': 'games', '/games/skyisle/': 'games', '/comics/': 'comics', '/yeye/': 'yeye', '/ledger/': 'ledger', '/duty/': 'duty', '/memo/': 'memo', '/stocks/': 'stocks', '/karaoke/': 'karaoke', '/memes/': 'memes', '/interior/': 'interior'}
+PAGES = {'/': 'home', '/cards/': 'card', '/apt/': 'apt', '/stats/': 'stats', '/ev/': 'ev', '/charger/': 'charger', '/board/': 'board', '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games', '/games/bagknight/': 'games', '/games/submarine/': 'games', '/games/minicar/': 'games', '/games/skyisle/': 'games', '/games/hole/': 'games', '/comics/': 'comics', '/yeye/': 'yeye', '/ledger/': 'ledger', '/duty/': 'duty', '/memo/': 'memo', '/stocks/': 'stocks', '/karaoke/': 'karaoke', '/memes/': 'memes', '/interior/': 'interior'}
 ADMIN_ONLY = ('ai', 'charger', 'interior', 'card', 'yeye', 'ledger', 'duty', 'memo', 'stocks', 'karaoke', 'comics', 'videos')
 KEYS = ['home', 'board', 'popular', 'memes', 'apt', 'ev', 'charger', 'comics', 'videos', 'ai', 'yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'interior', 'karaoke', 'games']
 # 한 칸으로 묶이는 화면들: 그 안의 화면에 있으면 칸이 묶음 이름 대신 지금 화면이 됨. 하나만 쓸 수 있으면 묶지 않음

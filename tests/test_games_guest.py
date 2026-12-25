@@ -69,7 +69,8 @@ END = {'seogo': {'secs': 300, 'kills': 200, 'level': 10, 'bosses': 1, 'win': Fal
        'bagknight': {'depth': 1, 'rooms': 5, 'bosses': 1, 'kills': 40, 'secs': 200, 'win': False, 'gems': 60, 'who': 'boy'},
        'submarine': {'sea': 0, 'sub': 'yellow', 'items': [['clown', 50], ['vase', 50]], 'safe': True, 'met': False, 'depth': 30, 'secs': 70},
        'minicar': {'track': 0, 'ms': 50000, 'lap': 16000, 'car': 'red', 'tape': [v for i in range(500) for v in (i, -i, 0, 100)]},
-       'skyisle': {'stage': 0, 'waves': 6, 'hp': 18, 'win': True, 'kills': 40, 'secs': 200}}
+       'skyisle': {'stage': 0, 'waves': 6, 'hp': 18, 'win': True, 'kills': 40, 'secs': 200},
+       'hole': {'stage': 0, 'score': 9000, 'stars': 2, 'eaten': 90, 'secs': 120}}
 end = lambda game, cookie, run='run-aaaa1': call(game, cookie, {'action': 'finish', 'run': run, 'result': END[game]})
 
 
@@ -89,7 +90,7 @@ def rows(week):
 assert ask('/api/games/links')[0] == 401 and ask('/api/games/links', friend)[0] == 403
 links = json.loads(ask('/api/games/links', mom)[1])['links']
 assert set(links) == set(guests.GAMES) and all(re.fullmatch(rf'{BASE}/play/{g}/[A-Za-z0-9]{{12}}', u) for g, u in links.items()), links
-assert json.loads(ask('/api/games/links', mom)[1])['links'] == links and len({u.rsplit('/', 1)[1] for u in links.values()}) == 7
+assert json.loads(ask('/api/games/links', mom)[1])['links'] == links and len({u.rsplit('/', 1)[1] for u in links.values()}) == 8
 
 # 2) 손님 화면: 메뉴·링크·가족 이야기가 없고, 대화방에 보일 그림과 말이 있음. 그림은 로그인 없이도 받음
 for g, u in links.items():
@@ -118,7 +119,7 @@ for path in ('/api/games/links', '/api/ledger/session', '/api/prefs'):
 assert ask('/games/', everything)[0] == 302 and ask('/games/seogo/', everything)[0] == 302
 assert ask('/api/admin/games', everything, {'action': 'list', 'password': ''})[0] == 401
 
-# 4) 여섯 게임: 읽기만 해서는 손님이 생기지 않음. 끝낸 판이 남고, 순위에는 자기 것만. 가족 쪽에는 아무것도 없음
+# 4) 일곱 게임: 읽기만 해서는 손님이 생기지 않음. 끝낸 판이 남고, 순위에는 자기 것만. 가족 쪽에는 아무것도 없음
 for g in SAVED:
     assert call(g)[0] == 401 and call(g, me['sudoku'])[0] == 401 and call(g, body={'action': 'finish', 'run': 'run-aaaa1', 'result': END[g]})[0] == 401
     assert end(g, mom, 'run-mom-1')[0] == 200

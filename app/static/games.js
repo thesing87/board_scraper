@@ -9,7 +9,7 @@
 
     // 게임 순서: 계정에 두고(/api/prefs 'games_order') 이 기기에도 둠(답이 오기 전의 첫 화면). 목록과 대시보드의 게임 카드가 같은 순서.
     // unsent는 아직 계정에 닿지 않은 순서: 연결이 끊겼거나 보내자마자 떠났을 때. 다음에 열면 계정 값으로 덮지 않고 다시 보냄
-    const GAMES = ['sudoku', 'seogo', 'kkachi', 'bagknight', 'submarine', 'minicar', 'skyisle'];      // 처음 순서
+    const GAMES = ['sudoku', 'seogo', 'kkachi', 'bagknight', 'submarine', 'minicar', 'skyisle', 'hole'];      // 처음 순서
     const ORDER_KEY = 'games_order_v1';
     const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* 저장할 수 없는 기기 */ } };
     // 아는 게임만 한 번씩, 순서를 저장한 뒤에 새로 생긴 게임은 맨 뒤에
@@ -48,7 +48,7 @@
         };
     };
 
-    // 계정에 저장한 게임 (서버 games.py·kkachi.py·bagknight.py·submarine.py·minicar.py·skyisle.py의 brief). 닿지 않거나 볼 수 없으면 null.
+    // 계정에 저장한 게임 (서버 games.py·kkachi.py·bagknight.py·submarine.py·minicar.py·skyisle.py·hole.py의 brief). 닿지 않거나 볼 수 없으면 null.
     // playing(run)은 하던 판의 한 줄과 진행 정도, idle(d)는 하던 판이 없을 때의 한 줄, score(best, d)는 최고 기록을 적는 법
     const kept = (game, playing, idle = () => '새 게임을 시작해 보세요', score = best => `최고 ${best.toLocaleString('ko-KR')}점`) => async () => {
         let d = null;
@@ -72,6 +72,7 @@
     window.submarineSummary = kept('submarine', null, d => d.dives ? `${d.where_to}까지 열었어요, 전설의 보물 ${d.legends}/4` : '산호 바다에서 첫 잠수를 해 보세요', best => `한 번에 최고 ${best.toLocaleString('ko-KR')}`);
     window.minicarSummary = kept('minicar', null, d => d.races ? `${d.where_to}까지 열었어요, 모은 차 ${d.cars}/8` : '거실에서 첫 경주를 해 보세요', best => `메달 ${best}/4`);
     window.skyisleSummary = kept('skyisle', run => ({ status: `${run.place}, ${run.wave}번째 무리`, progress: Math.min(1, (run.wave - 1) / run.waves) }), d => d.plays ? `${d.where_to}까지 열었어요` : '첫 바람 언덕에서 샘을 지켜 보세요', (best, d) => `별 ${best}/${d.most}${d.sky ? `, 끝없는 하늘 ${d.sky}무리` : ''}`);
+    window.holeSummary = kept('hole', null, d => d.plays ? `${d.where_to} ${d.pct}%까지 삼켰어요` : '거실에서 딸기부터 삼켜 보세요', (best, d) => `별 ${best}/${d.most}`);
 
     if (!document.getElementById('game-sudoku')) return;
     if (window.LedgerApp) document.documentElement.classList.add('in-app');
@@ -90,7 +91,7 @@
     function render() {
         const s = window.sudokuSummary();
         fill('sudoku', s.status, [s.records, s.won ? `완성 ${s.won}판` : ''].filter(Boolean).join(' · '), s.playing);
-        for (const [game, ask, name] of [['seogo', window.seogoSummary, '하던 판'], ['kkachi', window.kkachiSummary, '담던 병'], ['bagknight', window.bagknightSummary, '하던 모험'], ['submarine', window.submarineSummary], ['minicar', window.minicarSummary], ['skyisle', window.skyisleSummary, '하던 판']])
+        for (const [game, ask, name] of [['seogo', window.seogoSummary, '하던 판'], ['kkachi', window.kkachiSummary, '담던 병'], ['bagknight', window.bagknightSummary, '하던 모험'], ['submarine', window.submarineSummary], ['minicar', window.minicarSummary], ['skyisle', window.skyisleSummary, '하던 판'], ['hole', window.holeSummary]])
             ask().then(g => { if (g) fill(game, (g.playing ? `${name}: ` : '') + g.status, g.records, g.playing); });
     }
 

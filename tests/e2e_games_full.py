@@ -27,10 +27,11 @@ READY = {'seogo': "typeof page !== 'undefined' && page === 'home' && ready", 'kk
          'bagknight': "document.documentElement.classList.contains('ready') || !!document.querySelector('.ready')", 'sudoku': "typeof game !== 'undefined' && !!game",
          'submarine': "document.getElementById('app').classList.contains('ready') && submarine.S.mode === 'port'",
          'minicar': "document.getElementById('app').classList.contains('ready') && minicar.S.mode === 'title'",
-         'skyisle': "typeof ready !== 'undefined' && ready && document.body.classList.contains('ready')"}
-START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go', 'minicar': '#go', 'skyisle': '#leave .hot'}
-PAUSE = {'seogo': '#pause', 'kkachi': '#pause', 'bagknight': '#stop', 'submarine': '#hud [data-do=pause]', 'minicar': '#hud [data-do=pause]', 'skyisle': '#stop'}
-LIVE = {'seogo': "page === 'play'", 'kkachi': "page === 'play'", 'bagknight': 'live', 'submarine': "submarine.S.mode === 'play'", 'minicar': "minicar.S.mode === 'play'", 'skyisle': 'live'}
+         'skyisle': "typeof ready !== 'undefined' && ready && document.body.classList.contains('ready')",
+         'hole': "!!window.hole && hole.S.mode === 'title' && document.getElementById('stage').parentElement.classList.contains('ready')"}
+START = {'seogo': '.go .btn.main', 'kkachi': '#ov .main', 'bagknight': '#leave .hot', 'sudoku': '#board .cell', 'submarine': '#go', 'minicar': '#go', 'skyisle': '#leave .hot', 'hole': '#go'}
+PAUSE = {'seogo': '#pause', 'kkachi': '#pause', 'bagknight': '#stop', 'submarine': '#hud [data-do=pause]', 'minicar': '#hud [data-do=pause]', 'skyisle': '#stop', 'hole': '#hold'}
+LIVE = {'seogo': "page === 'play'", 'kkachi': "page === 'play'", 'bagknight': 'live', 'submarine': "submarine.S.mode === 'play'", 'minicar': "minicar.S.mode === 'play'", 'skyisle': 'live', 'hole': "hole.S.mode === 'play'"}
 FULL = "document.fullscreenElement === document.documentElement && document.documentElement.classList.contains('in-app')"
 
 
@@ -155,7 +156,7 @@ try:
             time.sleep(.8)
             assert not js('return !!document.fullscreenElement'), g
             # 하는 동안의 단추와 글자
-            for sel in {'seogo': ['#lv', '#time', '#pause'], 'kkachi': ['#score', '#pause'], 'bagknight': ['#stop', '#hp'], 'sudoku': ['#board', '#timer'], 'submarine': ['#airn', '#hud [data-do=pause]'], 'minicar': ['#rank', '#time', '#hud [data-do=pause]', '#drift'], 'skyisle': ['#stop', '#spring', '#gold', '#next', '#cards']}[g]:
+            for sel in {'seogo': ['#lv', '#time', '#pause'], 'kkachi': ['#score', '#pause'], 'bagknight': ['#stop', '#hp'], 'sudoku': ['#board', '#timer'], 'submarine': ['#airn', '#hud [data-do=pause]'], 'minicar': ['#rank', '#time', '#hud [data-do=pause]', '#drift'], 'skyisle': ['#stop', '#spring', '#gold', '#next', '#cards'], 'hole': ['#hold', '#time', '#xp', '#goals']}[g]:
                 r = js("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.left, r.top, r.width]", sel)
                 assert r[2] > 0 and r[0] >= left and r[1] >= top, (g, sel, w, r)
             assert js("return document.documentElement.scrollWidth <= innerWidth"), (g, w)

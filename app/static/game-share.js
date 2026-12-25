@@ -9,7 +9,7 @@
     window.GAME_BACK = window.GUEST ? '<span class="to-list">손님으로 하는 중</span>' : '<a class="to-list" href="/games/">‹ 게임</a>';      // 첫 화면 왼쪽 위
     if (window.GUEST) return;
 
-    const GAMES = { sudoku: '스도쿠', seogo: '서고의 밤', kkachi: '까치네 과일청', bagknight: '배낭 기사', submarine: '심해 잠수정', minicar: '거실 그랑프리', skyisle: '구름섬 날씨지기' };
+    const GAMES = { sudoku: '스도쿠', seogo: '서고의 밤', kkachi: '까치네 과일청', bagknight: '배낭 기사', submarine: '심해 잠수정', minicar: '거실 그랑프리', skyisle: '구름섬 날씨지기', hole: '꿀꺽 구멍' };
     const svg = body => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
     const SHARE = svg('<circle cx="18" cy="5" r="2.5"></circle><circle cx="6" cy="12" r="2.5"></circle><circle cx="18" cy="19" r="2.5"></circle><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"></path>');
     const COPY = svg('<rect x="8.5" y="8.5" width="11" height="11.5" rx="2.5"></rect><path d="M15.5 8.5V6A2.5 2.5 0 0 0 13 3.5H7A2.5 2.5 0 0 0 4.5 6v7A2.5 2.5 0 0 0 7 15.5h1.5"></path>');

@@ -14,3 +14,9 @@
 
 그림체: 까치네 과일청만 말랑한 3D(clay), 나머지는 또렷한 만화(toon).
 카드·아이콘·책상 그림을 바꾸면 쓰는 곳의 `?v=1`을 올려야 새 그림이 보임 (30일 보관). 게임 안 그림은 묶는 도구가 판 번호를 저절로 바꿈.
+
+## 꿀꺽 구멍 (hole/)
+
+- 그림 → 3D → 겉면을 굽고 묶는 도구는 이 PC의 `output/art_hole/`에 있음 (git에는 없음). 결과가 `app/static/hole/`의 `*.webp`(겉면·바닥·아이콘)와 `m-<판>.json`(모양)
+- 화면 글이나 그림·모양을 고치면 `hole/stamp.py`를 돌려 글꼴과 판 번호를 새로 적음
+- 물건 크기나 배치(`hole-stages.js`)를 바꾸면 서버 `app/hole.py`의 `TOTAL`·`THINGS`도 고침 (`tests/e2e_hole.py stages`가 견줌)
