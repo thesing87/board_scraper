@@ -1,8 +1,9 @@
 // 게임 '검은 종'의 괴물: 세기 표, 정예, 움직임과 공격. Sim에 붙여 씀 (blackbell-sim.js의 Object.assign). 화면을 모름
+import { rng } from './blackbell-rules.js';
 const { PI, hypot, atan2, sin, cos, abs, max, min, round, random } = Math, TAU = PI * 2;
 export const turn = (a, b) => { const d = (b - a) % TAU; return d > PI ? d - TAU : d < -PI ? d + TAU : d; };
 // 괴물 세기: near는 첫 방에서 가장 가까운 방, far는 가장 먼 방에서 곱하는 값. up·hit는 한 층 내려갈 때마다 느는 생명력과 피해, up2·hit2는 넷째 층부터 거기에 더 곱해지는 만큼 (장비가 좋아지는 빠르기를 따라가게)
-export const TUNE = { hp: 2.3, dmg: 1.9, boss: 2.1, near: .62, far: 1.12, up: .75, hit: .7, up2: .16, hit2: .2 };
+export const TUNE = { hp: 2.65, dmg: 2.25, boss: 2.1, near: .62, far: 1.12, up: .75, hit: .7, up2: .16, hit2: .2 };
 export const growth = depth => { const n = depth - 1, m = max(0, depth - 3); return [(1 + TUNE.up * n) * (1 + TUNE.up2 * m), (1 + TUNE.hit * n) * (1 + TUNE.hit2 * m)]; };
 /* 나락의 깊이 n이 여정의 몇째 층과 같은 세기인지, 거기에 더 곱하는 값 */
 export const PIT = { from: 10, step: .4, hp: 1.03, dmg: 1.022, warden: .42, boss: .7 };
@@ -36,14 +37,22 @@ const KIN = ['skel', 'drown', 'wolf', 'imp'];                                   
 
 export const brain = {
     made(f, i, up, hit) {
-        const k = FOES[f.k], e = f.elite && ELITE[f.elite], M = f.mods || [], way = k.boss ? 1 : TUNE.near + (TUNE.far - TUNE.near) * (f.hard ?? 1);
+        const k = FOES[f.k], e = f.elite && ELITE[f.elite], M = this.extra(f, i), way = k.boss ? 1 : TUNE.near + (TUNE.far - TUNE.near) * (f.hard ?? 1);
         const n = !e ? k.n : f.elite === 'key' ? this.K.keeper[0] : f.elite === 'guard' ? '상자지기' : f.elite === 'stairs' ? this.K.guard[0] : `${M.map(m => MODS[m]).join(' ')} ${k.n}`;
         const q = { id: i, k: f.k, x: f.x, z: f.z, a: random() * TAU, st: 'sleep', t: 0, r: k.r * (e ? 1.25 : 1), size: (e ? e[1] : .94 + random() * .12) * (k.size || 1), elite: f.elite || '', mods: M, n, room: f.room, sp: k.sp * (.92 + random() * .16) * (M.includes('fast') ? 1.32 : 1) * (this.twist.includes('swift') ? 1.25 : 1), wait: random() * .4, rage: 0, stun: 0, burn: 0, slow: 0, weak: 0, kx: 0, kz: 0, flash: 0, side: random() < .5 ? 1 : -1, act: '', next: 0, call: 0 };
         q.big = !!k.boss || f.elite === 'stairs';
         q.max = q.hp = round(k.hp * up * way * TUNE.hp * (e ? e[0] : k.boss ? TUNE.boss : 1) * (this.ab && q.big ? k.boss ? PIT.boss : PIT.warden : 1));
         q.dmg = k.dmg * hit * way * TUNE.dmg * (e ? e[2] : 1);
-        q.xp = k.xp * (1 + .3 * (this.tier - 1)) * (e ? e[3] : 1);
+        q.xp = k.xp * (1 + .3 * (this.tier - 1)) * (e ? e[3] : 1) * this.gain;
         return q;
+    },
+    /* 특징. 시련에서는 정예에게 더 붙음 (모두의 기기에서 같도록 씨앗으로 정함) */
+    extra(f, i) {
+        const M = [...f.mods || []];
+        if (!this.T || !f.elite || f.elite === 'stairs') return M;
+        const r = rng(this.seed ^ Math.imul(i + 1, 7919)), L = Object.keys(MODS).filter(k => !M.includes(k));
+        for (let n = this.T.more; n > 0; n--) M.push(L.splice(r() * L.length | 0, 1)[0]);
+        return M;
     },
     wake(f) {
         if (f.st !== 'sleep') return;
@@ -58,7 +67,7 @@ export const brain = {
         const p = this.prey(f), me = this.p, K = FOES[f.k], dx = p.x - f.x, dz = p.z - f.z, d = hypot(dx, dz), a = atan2(dx, dz), wet = this.wet(f.x, f.z), slow = (f.slow > 0 ? .5 : 1) * (wet ? K.swim || .75 : 1) * (f.rage > 0 ? 1.28 : 1);
         f.flash = max(0, f.flash - dt * 6); f.t += dt; f.v = 0; f.slow = max(0, f.slow - dt); f.weak = max(0, f.weak - dt); f.rage = max(0, f.rage - dt); f.ice = max(0, (f.ice || 0) - dt);
         if (abs(f.kx) + abs(f.kz) > .05) { this.push(f, f.kx * dt, f.kz * dt); const q = Math.exp(-9 * dt); f.kx *= q; f.kz *= q; }
-        if (f.burn > -1) { f.burn -= dt * (wet ? 3 : 1); if (f.burn > 0 && (f.bt = (f.bt || 0) - dt) <= 0) { f.bt = .5; const n = max(1, round(f.burnBy)); f.hp -= n; this.say('burn', { x: f.x, z: f.z, y: K.h * f.size, n, k: f.k }); if (f.hp <= 0) return this.kill(f, f.a + PI); } }
+        if (f.burn > -1) { f.burn -= dt * (wet ? 3 : 1); if (f.burn > 0 && (f.bt = (f.bt || 0) - dt) <= 0) { f.bt = .5; const n = max(1, round(f.burnBy)); f.hp -= n; this.say('burn', { x: f.x, z: f.z, y: K.h * f.size, n, k: f.k, id: f.id }); if (f.hp <= 0) return this.kill(f, f.a + PI); } }
         if (f.st === 'sleep') { if (p.st !== 'dead' && d < (f.big ? 10 : 9.5) && this.clear(f.x, f.z, p.x, p.z)) this.wake(f); return; }
         if (f.st === 'rise') { if (f.t > .9) { f.st = 'chase'; f.wait = .1; f.stun = 0; } return; }
         if (f.stun > 0) { f.stun -= dt; return; }

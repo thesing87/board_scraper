@@ -44,13 +44,13 @@ class Member:
 
 
 class Crew:
-    """함께 있는 층 하나. d: 층(1~12), a: 나락이면 {n 깊이, r 지역, q 다음 지역, f 시작한 깊이}, s: 씨앗 (층의 모습은 씨앗으로 저마다 만듦)"""
-    def __init__(self, d, a, s, shut):
-        self.id, self.d, self.a, self.s, self.shut = secrets.token_hex(4), d, a, s, shut
+    """함께 있는 층 하나. d: 층(1~12), tr: 시련 단계(0은 보통), a: 나락이면 {n 깊이, r 지역, q 다음 지역, f 시작한 깊이}, s: 씨앗 (층의 모습은 씨앗으로 저마다 만듦)"""
+    def __init__(self, d, a, s, shut, tr=0):
+        self.id, self.d, self.a, self.s, self.shut, self.tr = secrets.token_hex(4), d, a, s, shut, tr
         self.members, self.host, self.next, self.made = [], None, None, time.monotonic()
 
     def view(self):
-        return {'id': self.id, 'd': self.d, 'a': self.a, 's': self.s, 'shut': self.shut, 'host': self.host.id if self.host else 0, 'who': [m.id for m in self.members]}
+        return {'id': self.id, 'd': self.d, 'tr': self.tr, 'a': self.a, 's': self.s, 'shut': self.shut, 'host': self.host.id if self.host else 0, 'who': [m.id for m in self.members]}
 
 
 class Hub:
@@ -251,12 +251,15 @@ class Hub:
         if not isinstance(b, dict):
             raise GameError('내려갈 수 없는 곳이에요.')
         d, a, s = self._place(b)
+        tr = b.get('tr', 0)
+        if not _int(tr, 0, 0 if a else blackbell.MAX_TRIAL):
+            raise GameError('내려갈 수 없는 곳이에요.')
         was = b.get('from') if isinstance(b.get('from'), str) else ''
         same = self.crews.get(self.old.get(was, '')) if was else None
-        if same and me not in same.members and not same.shut and len(same.members) < SEATS and same.d == d and bool(same.a) == bool(a):
+        if same and me not in same.members and not same.shut and len(same.members) < SEATS and same.d == d and same.tr == tr and bool(same.a) == bool(a):
             return self._join(me, same.id)
         self._leave(me)
-        crew = Crew(d, a, s, b.get('shut') is True)
+        crew = Crew(d, a, s, b.get('shut') is True, tr)
         self.crews[crew.id] = crew
         crew.members.append(me)
         crew.host, me.crew, me.last = me, crew, None
@@ -268,7 +271,7 @@ class Hub:
         if b.get('ask') is True and not crew.shut:
             for m in self.folk:
                 if m is not me and m.conn and not m.away and not m.crew:
-                    m.conn.put('call', {'crew': crew.id, 'id': me.id, 'name': me.name, 'd': d, 'n': a['n'] if a else 0})
+                    m.conn.put('call', {'crew': crew.id, 'id': me.id, 'name': me.name, 'd': d, 'tr': tr, 'n': a['n'] if a else 0})
         return {'crew': crew.view(), 'host': True}
 
     def _join(self, me, crew_id):

@@ -130,6 +130,24 @@ with _db() as conn:
 for bad in (knight(30, far=END - 1, deep=3), knight(30, pit(7), far=END, deep=6), knight(30, pit(0), far=END, deep=6), knight(30, pit(3, r=4), far=END, deep=6), knight(30, pit(3, b={'haste': 4}), far=END, deep=6), knight(30, pit(3, b={'wings': 1}), far=END, deep=6), knight(30, pit(3, f=4), far=END, deep=6),
             knight(30, far=END, deep=6, week=[now, 7, 30]), knight(30, far=END, deep=6, week=[now, 5, 31]), knight(30, far=END, deep=6, week=['2026-12-22', 5, 30]), knight(30, far=END, deep=6, week=['지난주 월요일요일', 5, 30]), knight(30, far=END, deep=6, week=[now, 5]), knight(30, far=END, deep=blackbell.MAX_DEEP + 1)):
     assert call(mom_key, body(PC, 40, 30, bad))[0] == 400, bad
+
+# 5-3) 기술 갈래, 종이 찬 만큼, 전설 도감, 시련, 오늘의 의뢰. 이것들이 없던 때의 저장도 그대로 들어감 (위의 knight에는 없음)
+job = lambda *n: ['2026-12-26', [['kill', 0, n[0], 0], ['dry', 0, n[1], 0], ['ring', 0, n[2], 1]], 0]
+more = dict(far=END, deep=6, form=[1, 2, 3], bell=100, codex=['mace', 'moon'], top=2, tfar=4, quest=job(80, 1, 5))
+assert save(mom_key, PC, 41, 30, knight(20, {'d': 4, 's': 3, 'tr': 2}, **more))[1]['stale'] is False
+assert call(mom_key)[1]['data']['h']['codex'] == ['mace', 'moon']
+b = call(mom_key, query='?brief=1')[1]
+assert b['run']['place'] == f'{blackbell.FLOORS[3]}, 시련 2', b
+assert save(mom_key, PC, 42, 41, knight(20, {'d': 12, 's': 3, 'tr': 1}, **more))[1]['stale'] is False                 # 지나간 단계는 모든 층이 열려 있음
+for run, k in (({'d': 5, 's': 3, 'tr': 2}, {}), ({'d': 1, 's': 3, 'tr': 3}, {}), ({'d': 1, 's': 3, 'tr': -1}, {}), ({'d': 1, 's': 3, 'tr': True}, {}),      # 아직 열리지 않은 층과 단계
+               (None, {'far': END - 1, 'deep': 0}), (None, {'top': blackbell.MAX_TRIAL + 1}), (None, {'tfar': 0}), (None, {'tfar': END + 1}),
+               (None, {'form': [4, 0, 0]}), (None, {'form': [1, 0]}), (None, {'form': None}), (None, {'bell': 101}), (None, {'bell': .5}),
+               (None, {'codex': ['mace', 'mace']}), (None, {'codex': [1]}), (None, {'codex': ['이름이 열두 글자를 넘는 전설']}), (None, {'codex': [str(i) for i in range(blackbell.LEGENDS + 1)]}),
+               (None, {'quest': job(-1, 0, 0)}), (None, {'quest': ['오늘은언제인가요요', job(0, 0, 0)[1], 0]}), (None, {'quest': ['2026-12-26', [], 0]}), (None, {'quest': [*job(0, 0, 0)[:2], 2]}), (None, {'quest': {}})):
+    assert call(mom_key, body(PC, 50, 42, knight(20, run, **{**more, **k})))[0] == 400, (run, k)
+assert call(mom_key, body(PC, 50, 42, knight(9, **{**more, 'form': [0, 2, 0]})))[0] == 400                                # 갈래는 레벨 5·10·15에 열림
+assert save(mom_key, PC, 50, 42, knight(9, **{**more, 'form': [1, 0, 0]}))[1]['stale'] is False
+
 accounts.set_features(dad, ['yeye'])
 assert call(dad_key)[0] == 403
 assert [r['name'] for r in call(mom_key)[1]['pit']['rows']] == ['엄마']                                       # 게임 기능이 없어진 사람은 순위에서 빠짐
@@ -142,6 +160,10 @@ const = lambda n: int(re.search(rf'\b{n} = (\d+)', rules).group(1))
 assert (const('MAX_LV'), const('BAG'), const('STASH'), const('MAX_UP')) == (blackbell.MAX_LV, blackbell.BAG, blackbell.STASH, blackbell.MAX_UP)
 floors = rules[rules.index('export const FLOORS'):]
 assert tuple(re.findall(r"n: '([^']+)'", floors[:floors.index('];')])) == blackbell.FLOORS
+assert const('MAX_TRIAL') == blackbell.MAX_TRIAL and tuple(int(n) for n in re.search(r'FORM_LV = \[([\d, ]+)\]', rules).group(1).split(',')) == blackbell.FORM_LV
+uniq = rules[rules.index('export const UNIQ'):]
+uniq = re.findall(r"(?m)^\s+(\w+): \{", uniq[:uniq.index('\n};')])
+assert 0 < len(uniq) == len(set(uniq)) <= blackbell.LEGENDS and all(len(k) <= 12 for k in uniq), uniq
 skills = rules[rules.index('export const SKILLS'):]
 skills = skills[:skills.index('\n];')]
 assert tuple(int(m) for m in re.findall(r'\bmax: (\d)', skills)) == blackbell.RANKS, re.findall(r'\bmax: (\d)', skills)

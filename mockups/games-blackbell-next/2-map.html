@@ -1,0 +1,23 @@
+<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>2. 큰 지도</title><link rel="stylesheet" href="kit.css"><script src="kit.js"></script><script src="bg/map.js"></script>
+<body><div class="sheet"><h1>2. 큰 지도와 걷기</h1><p class="lead">시험 삼아 로봇에게 시켜 보니 한 층에서 절반 넘는 시간을 적 없이 걷기만 했어요. 헤매는 시간을 줄여요.</p>
+<div class="shot pc"><img class="bg" src="bg/pc-bare.jpg" style="filter:brightness(.34) blur(2px)"><canvas id="m" class="a" width="1600" height="830" style="left:0;top:20px"></canvas><div id="o"></div></div>
+<div class="row" id="n" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:36px"></div></div>
+<script>
+const at0 = chart('m', { cell: 25, seen: (v, a, b) => [2, 3, 5, 6, 7, 8].includes(v) || v === 250 && b < 33 && !(a < 20 && b > 27), room: '#5e503a' }), at = (a, b) => { const p = at0(a, b); return [p[0], p[1] + 20]; }, M = MAP;
+/* 걸어갈 길 */
+const S = [36, 18], G = [24, 32], W = M.W, from = {}, q = [S[1] * W + S[0]]; from[q[0]] = -1; for (const c of q) { const a = c % W, b = c / W | 0; for (const [d, e] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = (b + e) * W + a + d; if (M.g[n] && M.g[n] !== 9 && !(n in from)) { from[n] = c; q.push(n); } } }
+const way = []; for (let c = G[1] * W + G[0]; c !== -1 && c != null; c = from[c]) way.push([c % W + .5, (c / W | 0) + .5]);
+const X = m.getContext('2d'); X.setLineDash([3, 11]); X.lineCap = 'round'; X.lineWidth = 5; X.strokeStyle = '#ffe9a8'; X.beginPath(); way.forEach(p => X.lineTo(...at0(...p))); X.stroke();
+const tag = (a, b, icon, t, sub = '', col = '#f3e2b8', dy = -62) => { const [x, y] = at(a, b); return `<div class="a" style="left:${x}px;top:${y}px;transform:translate(-50%,-50%);width:46px;height:46px;border-radius:50%;background:#0c0907;border:2px solid ${col};display:grid;place-items:center;overflow:hidden">${icon}</div><div class="a" style="left:${x}px;top:${y + dy}px;transform:translate(-50%,-50%);text-align:center;font-size:19px;font-weight:800;color:${col};text-shadow:0 0 5px #000,0 0 5px #000,0 0 5px #000;white-space:nowrap;line-height:1.25">${t}${sub ? `<div style="font-size:15px;color:#cbbfa9">${sub}</div>` : ''}</div>`; };
+const pic = n => img(n).replace('<img', '<img style="width:38px;height:38px;object-fit:cover"'), glyph = (t, c) => `<b style="font-size:23px;color:${c}">${t}</b>`, [px, py] = at(S[0] + .5, S[1] + .5);
+o.innerHTML = `${tag(14, 17.4, '<svg width="24" height="24" viewBox="0 0 24 24" fill="#ff9a5c"><path d="M6 10V8a6 6 0 0112 0v2h1.500v11h-15V10zm3 0h6V8a3 3 0 00-6 0z"/></svg>', '잠긴 문', '열쇠가 있어야 열려요', '#ff9a5c')}
+${tag(40.5, 7, pic('i-key'), '문지기 오스릭', '열쇠를 지님', '#ffd23f')}${tag(24.5, 32, '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ffcf4a" stroke-width="2" stroke-linejoin="round"><path d="M3 11V8a4 4 0 014-4h10a4 4 0 014 4v3zM3 11h18v9H3zM10 9.500h4V14h-4z"/></svg>', '안 연 상자', '', '#ffcf4a', 40)}
+${tag(19.5, 22, pic('i-sword2'), '두고 온 장비', '전설 1, 희귀 2', '#ff9240', 48)}
+<svg class="a" style="left:${px - 20}px;top:${py - 22}px;filter:drop-shadow(0 0 6px #000)" width="40" height="44" viewBox="0 0 40 44"><path d="M20 2l15 38-15-9-15 9z" fill="#fff" stroke="#241a0c" stroke-width="2"/></svg>
+<div class="a" style="left:36px;top:30px"><div class="serif" style="font-size:40px;color:#f3d99b">납골당 3층</div><div style="font-size:20px;color:#cbbfa9;margin-top:4px">방 여섯 곳을 둘러봤어요</div></div>
+<div class="a panel" style="right:26px;top:26px;width:280px;padding:16px 18px">${goal('아직 못 봄')}</div>
+<div class="a panel" style="right:26px;bottom:34px;padding:14px 20px;display:flex;gap:12px;align-items:center;font-size:19px;font-weight:700"><span class="btn" style="height:44px">상자까지 걸어가기</span>본 곳을 누르면 거기까지 걸어가요. 적을 만나면 멈춰요 <span class="key" style="margin-left:14px;height:28px;font-size:15px">Tab</span>닫기</div>
+<div class="a chip" style="left:${px + 26}px;top:${py - 34}px;padding-left:12px;border-color:#9fe8a0;color:#c9f5c4">빠른 걸음 +35%</div>
+${no(1, at(28, 29)[0] - 6, at(28, 29)[1] + 6)}${no(2, at(19.5, 22)[0] - 74, at(19.5, 22)[1] - 18)}${no(3, px + 178, py - 36)}`;
+n.innerHTML = notes([[1, '눌러서 걸어가기', '큰 지도에서 본 곳을 누르면 알아서 걸어가요. 휴대폰도 같아요.']]) + notes([[2, '놓친 것이 보여요', '안 연 상자, 쓰지 않은 제단, 두고 온 좋은 장비를 적어 둬요. 아직 못 본 방은 그대로 비밀이에요.']]) + notes([[3, '빠른 걸음', '둘레에 적이 없으면 3초 뒤부터 35% 빨리 걸어요. 적이 깨면 바로 원래대로 돌아와요.']]);
+</script></body></html>

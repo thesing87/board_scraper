@@ -1,12 +1,13 @@
 // 자동으로 노는 로봇: 난이도를 재고, 층이 끝까지 이어지는지 확인함. skill 0 서툰 ~ 1 잘하는
-import { CELL, gain, SK, canRank, leftOf, forgeCost, makeShop, costOf } from '../../app/static/blackbell-rules.js';
+import { CELL, BAG, FORM_LV, gain, SK, canRank, leftOf, forgeCost, makeShop, costOf } from '../../app/static/blackbell-rules.js';
 import { closed } from '../../app/static/blackbell-map.js';
 const { hypot, atan2, sin, cos } = Math;
 export class Bot {
   /* path: 기술을 찍는 차례 (blade 칼바람, fire 불꽃, steel 강철) */
-  constructor(s, skill = .5, build = 'blade') { this.build = build; this.s = s; this.k = skill; this.think = 0; this.path = null; this.stuck = 0; this.last = [0, 0]; }
+  /* form: 기술 갈래 셋 [회오리, 불꽃, 도약]. 레벨이 되면 고름 */
+  constructor(s, skill = .5, build = 'blade', form = null) { this.build = build; this.form = form; this.s = s; this.k = skill; this.think = 0; this.path = null; this.stuck = 0; this.last = [0, 0]; }
   goal() {
-    const s = this.s, F = s.F, l = s.loot.find(q => q.t > 1 && (q.it || q.key) && s.h.bag.length < 18); if (l) return [l.x, l.z];
+    const s = this.s, F = s.F, l = s.loot.find(q => q.t > 1 && (q.it || q.key) && s.h.bag.length < BAG); if (l) return [l.x, l.z];
     const hurt = s.p.hp < s.s.hp * .5, al = F.props.find(p => p.k === 'altar' && !p.used); if (hurt && al && s.p.pot < 1) return [al.x, al.z, 2];
     if (s.exitAt) { if (hypot(s.p.x - s.exitAt.x, s.p.z - s.exitAt.z) < 2 && !s.away && s.t % 6 < 3 && !(s.crew && s.t % 30 > 8)) return [s.exitAt.x + 3, s.exitAt.z + 4]; return [s.exitAt.x, s.exitAt.z]; }
     const near = (a, b) => hypot(a.x - s.p.x, a.z - s.p.z) - hypot(b.x - s.p.x, b.z - s.p.z), live = s.foes.filter(f => f.hp > 0 && f.room !== 9), ch = F.props.find(p => p.k === 'chest' && !p.used), seal = F.props.filter(p => ['seal', 'chain', 'sbell'].includes(p.k) && !p.gone && !p.used).sort(near)[0], work = !s.open && F.props.filter(p => ['valve', 'bowl'].includes(p.k) && !p.used).sort(near)[0];
@@ -36,7 +37,9 @@ export class Bot {
     while (leftOf(h) > 0) { const i = [...order, ...Object.keys(SK)].map(k => SK[k]).find(j => !canRank(h, j) && (h.rank[j] < order.filter(k => SK[k] === j).length + 1 || !order.some(k => !canRank(h, SK[k])))); if (i == null) break; h.rank[i]++; s.stat(); }
     // 뜨거운 용암 위면 가장 가까운 식은 곳으로
     if (s.molten(p.x, p.z) && !s.s.u.has('step')) { let best = null; for (let i = 0; i < 16; i++) for (const d of [.8, 1.6, 2.4]) { const x = p.x + sin(i / 16 * 6.283) * d, z = p.z + cos(i / 16 * 6.283) * d; if (!s.block(x, z) && !s.molten(x, z) && (!best || d < best[2])) best = [x, z, d]; } if (best) { I.atk = false; I.x = (best[0] - p.x) / best[2]; I.z = (best[1] - p.z) / best[2]; return; } }
-    const near = s.foes.filter(f => f.hp > 0 && f.st !== 'sleep' && hypot(f.x - p.x, f.z - p.z) < 9 && s.clear(p.x, p.z, f.x, f.z)), close = near.filter(f => hypot(f.x - p.x, f.z - p.z) < 3.6 + f.r); I.atk = false;
+    if (this.form) this.form.forEach((f, i) => { if (f && h.lv >= FORM_LV[f - 1]) h.form[i] = f; });
+    const near = s.foes.filter(f => f.hp > 0 && f.st !== 'sleep' && hypot(f.x - p.x, f.z - p.z) < 9 && s.clear(p.x, p.z, f.x, f.z)), close = near.filter(f => hypot(f.x - p.x, f.z - p.z) < 3.6 + f.r); I.atk = false; I.spin = close.length > 0 && p.mp > 8;
+    if (h.bell >= 1 && !this.nobell && (near.length >= 4 || near.some(f => f.big || f.elite) || p.hp < s.s.hp * .4 && near.length) && Math.random() < .3 + .5 * this.k) s.ring();
     if (p.hp < s.s.hp * (.3 + .2 * this.k)) s.potion();
     if (p.st === 'ice') { if (Math.random() < .3 + this.k * .6) s.roll(); return; }
     // 위험하면 구르기: 잘할수록 자주 알아챔

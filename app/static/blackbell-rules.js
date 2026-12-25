@@ -1,7 +1,7 @@
 // 게임 '검은 종'의 규칙: 장비, 전설의 힘, 기술 나무, 능력 셈, 값. 화면을 모르는 순수한 코드
-// 지도는 blackbell-map.js, 싸움은 blackbell-sim.js, 괴물은 blackbell-foes.js, 화면은 blackbell-view.js, 창과 조작은 blackbell.js. 서버(blackbell.py)도 아래의 큰 수(MAX_LV, BAG, STASH, 단계)를 함께 봄
+// 지도는 blackbell-map.js, 싸움은 blackbell-sim.js, 괴물은 blackbell-foes.js, 오늘의 의뢰는 blackbell-daily.js, 화면은 blackbell-view.js, 창과 조작은 blackbell.js. 서버(blackbell.py)도 아래의 큰 수(MAX_LV, BAG, STASH, 단계)를 함께 봄
 export const CELL = 2;                                   // 한 칸 2m
-export const MAX_LV = 60, BAG = 18, STASH = 36, MAX_UP = 5;
+export const MAX_LV = 60, BAG = 25, STASH = 36, MAX_UP = 5;
 export const RAR = ['일반', '마법', '희귀', '전설'];
 export const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 export const pick = (r, a) => a[r() * a.length | 0], clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -31,6 +31,22 @@ export const FLOORS = [
     { r: 3, n: '주조소 3층', way: 'chain', need: 3, end: 'boss', rooms: 8 },
 ];
 
+/* ───────── 시련 ─────────
+   마지막 층을 지나면 여정을 더 센 괴물로 다시 내려감. h.top은 열린 가장 높은 단계, h.tfar는 그 단계에서 열린 층 (그 아래 단계는 모든 층이 열려 있음)
+   tier: 첫 층부터 여정의 끝자락만큼 셈. 거기에 hp·dmg를 곱함. gain 경험치와 금화, luck 전설이 나올 확률, more 정예에게 더 붙는 특징, swift 모두 재빠름 */
+export const MAX_TRIAL = 9, TRIAL = { from: 12.5, step: .2 };
+export const trialOf = t => ({ tier: d => TRIAL.from + TRIAL.step * (d - 1), hp: 1 + .3 * t, dmg: 1 + .2 * t, gain: 1 + .3 * t, luck: 1 + t / 3, more: t >= 6 ? 2 : t >= 2 ? 1 : 0, swift: t >= 4 });
+/* 그 단계에서 열린 층 (0이면 단계가 잠김) */
+export const openTo = (h, t) => t ? t < h.top ? FLOORS.length : t === h.top ? Math.min(h.tfar, FLOORS.length) : 0 : Math.min(h.far, FLOORS.length);
+/* 층을 지남: 다음 층이나 다음 단계를 엶. 아직 안 열린 층을 동료와 깨면 한 층만 더 열림 */
+export function passed(h, d, t) {
+    const end = FLOORS.length + 1;
+    if (!t) { h.far = Math.max(h.far, Math.min(h.far, d) + 1); if (h.far >= end) h.top = Math.max(h.top, 1); return; }
+    if (t !== h.top) return;
+    h.tfar = Math.max(h.tfar, Math.min(h.tfar, d) + 1);
+    if (h.tfar >= end && h.top < MAX_TRIAL) { h.top++; h.tfar = 1; }
+}
+
 /* ───────── 끝없는 나락 ─────────
    작은 층을 쓰러질 때까지 계속 내려감. 층마다 네 지역 가운데 하나(r)가 나오고, 다섯 층마다 그 지역의 대장이 지킴
    판의 모양 ab: { n 깊이, r 지역, q 다음 층의 지역, f 시작한 깊이, b 받은 축복, o 아직 고르지 않은 축복, k 쓰러뜨린 괴물, t 걸린 시간, hp·mp·pot 가지고 내려온 것, z 불새를 썼는지 } */
@@ -58,6 +74,8 @@ export function blessed(s, b) {
     s.cut = 1 - (1 - s.cut) * .85 ** n('ward'); s.mpr *= 1 + n('well'); s.ms *= 1 + .15 * n('wind');
     return s;
 }
+/* 오늘 (한국 시각) */
+export const today = (t = Date.now()) => new Date(t + 9 * 3600e3).toISOString().slice(0, 10);
 /* 이번 주 월요일 (한국 시각). 서버의 주간 순위와 같은 날 */
 export const monday = (t = Date.now()) => { const d = new Date(t + 9 * 3600e3); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); };
 
@@ -134,9 +152,9 @@ function dress(it) {
     if (b.a) it.arm = Math.round(b.a * g);
     return it;
 }
-/* deep: 지금 있는 지역. 그 지역의 전설이 더 자주 나옴. own: 꼭 그 지역의 전설로 */
-export function makeItem(r, lv, { rar, slot, uniq, most = 3, deep = 0, own = 0 } = {}) {
-    if (rar == null) { const q = r(); rar = Math.min(most, q < .02 ? 3 : q < .17 ? 2 : q < .62 ? 1 : 0); }
+/* deep: 지금 있는 지역. 그 지역의 전설이 더 자주 나옴. own: 꼭 그 지역의 전설로. luck: 전설이 나올 확률에 곱하는 값 */
+export function makeItem(r, lv, { rar, slot, uniq, most = 3, deep = 0, own = 0, luck = 1 } = {}) {
+    if (rar == null) { const q = r(); rar = Math.min(most, q < .02 * luck ? 3 : q < .17 ? 2 : q < .62 ? 1 : 0); }
     if (rar === 3 && !uniq) {
         const all = Object.keys(UNIQ).filter(k => (!slot || UNIQ[k].slot === slot) && (UNIQ[k].r || 0) <= deep), here = deep ? all.filter(k => UNIQ[k].r === deep) : [];
         uniq = pick(r, here.length && (own || r() < .35) ? here : all);
@@ -203,6 +221,16 @@ export const SKILLS = [
     { k: 'shout', n: '싸움 함성', max: 3, say: '뛰어내리며 지르는 소리에 둘레의 적이 움츠러들어요', at: r => `5초 동안 주는 피해 -${8 + r * 7}%, 받는 피해 +${8 + r * 7}%` },
     { k: 'giant', n: '거인의 힘', max: 1, top: 1, say: '적 스물다섯을 쓰러뜨릴 때마다 거인이 돼요', at: () => '8초 동안 피해 +40%, 받는 피해 -30%' },
 ];
+/* 싸우는 기술 셋의 갈래 (ACTIVE의 차례). 레벨이 되면 하나씩 열리고, 싸우지 않을 때 언제든 바꿈. 고르지 않으면 본디 모습. 셈은 blackbell-sim.js
+   i·f: 그림과 그 빛깔(css filter) */
+export const FORM_LV = [5, 10, 15];
+export const FORMS = [
+    [{ n: '강철 회오리', i: 'spin', f: 'grayscale(.9) brightness(1.25) contrast(1.1)', say: '도는 동안 받는 피해가 40% 줄고 날아온 화살을 튕겨 내요' }, { n: '불 회오리', i: 'spin', f: 'saturate(1.7) hue-rotate(-14deg)', say: '베인 적이 3초 동안 불타요. 번지는 불과 이어져요' }, { n: '멈추지 않는 회오리', i: 'storm', f: '', say: '누르고 있는 동안 계속 돌아요. 걸음은 조금 느려지고 마나가 줄어들어요' }],
+    [{ n: '큰 불덩이', i: 'wave', f: 'saturate(1.5)', say: '느리게 날아가 크게 터져요' }, { n: '불기둥', i: 'phoenix', f: '', say: '고른 자리에 불기둥이 솟아요' }, { n: '불꽃 걸음', i: 'tri', f: '', say: '구르면 지나온 자리가 타올라요' }],
+    [{ n: '지진', i: 'quake', f: '', say: '앞으로 땅이 길게 갈라져요' }, { n: '세 번 뛰기', i: 'leap', f: 'hue-rotate(160deg)', say: '2초 안에 두 번 더 뛸 수 있어요' }, { n: '사슬 낚아채기', i: 'pull', f: 'grayscale(.8) brightness(1.2)', say: '멀리 있는 적을 끌어와 내리쳐요' }],
+];
+/* 지금 쓰는 갈래: 0이면 본디 모습, 1~3 */
+export const formOf = (h, i) => { const f = h.form[i]; return f && h.lv >= FORM_LV[f - 1] ? f : 0; };
 export const BRANCH = ['칼바람', '불꽃', '강철'], NEED = [0, 2, 4, 6, 9];
 export const SK = Object.fromEntries(SKILLS.map((s, i) => [s.k, i])), ACTIVE = [SK.spin, SK.wave, SK.leap];
 export const POW = { spin: r => .75 * (1 + .2 * (r - 1)), wave: r => 1.7 * (1 + .2 * (r - 1)), leap: r => 2.6 * (1 + .2 * (r - 1)) };
@@ -219,18 +247,22 @@ export function canRank(h, i) {
 export const xpNeed = lv => Math.round(lv < 12 ? 60 * Math.pow(1.38, lv - 1) : 60 * Math.pow(1.38, 11) * Math.pow(1.2, lv - 12));
 
 /* ───────── 주인공 ───────── */
-export const freshHero = () => ({ lv: 1, xp: 0, gold: 0, rank: newRank(), gear: startGear(), bag: [], stash: [], far: 1, flask: 0, shop: [], tips: {}, kills: 0, wins: 0, deep: 0, week: null });
+export const freshHero = () => ({ lv: 1, xp: 0, gold: 0, rank: newRank(), gear: startGear(), bag: [], stash: [], far: 1, flask: 0, shop: [], tips: {}, kills: 0, wins: 0, deep: 0, week: null, form: [0, 0, 0], bell: 0, codex: [], top: 0, tfar: 1, quest: null });
+/* ───────── 전설 도감 ─────────
+   한 번이라도 손에 넣은 전설 h.codex. 다섯 가지마다 생명력과 공격력이 2%씩 늘어남 */
+export const SET = 5, SET_UP = .02, setsOf = h => Math.floor(h.codex.length / SET);
+export const note = (h, it) => { if (!it.u || h.codex.includes(it.u)) return false; h.codex.push(it.u); return true; };
 export function statsOf(h) {
     const s = { ed: 0, as: 0, cc: 5, cd: 50, fire: 0, hp: 0, hpr: .6, arm: 8, mp: 0, mpr: 0, ms: 0, loh: 0, gf: 0, s0: 0, s1: 0, s2: 0, bd: 0, th: 0 }, u = new Set(), w = h.gear.weapon, R = h.rank;
     for (const it of Object.values(h.gear)) if (it) { for (const [k, v] of it.aff) s[k] += v; if (it.arm) s.arm += upped(it.arm, it); if (it.u) u.add(it.u); }
-    const lv = h.lv, st = R[SK.skin] * .06, heat = R[SK.heat], grow = 1 + .07 * (lv - 1);
+    const lv = h.lv, st = R[SK.skin] * .06, heat = R[SK.heat], book = 1 + SET_UP * setsOf(h), grow = (1 + .07 * (lv - 1)) * book;
     const o = { u, look: w ? w.look : 'sword', kind: w ? w.kind : 'sword', reach: w ? w.reach : 2.2 };
     o.min = (w ? upped(w.min, w) : 3) * grow * (1 + s.ed / 100) + s.fire;
     o.max = (w ? upped(w.max, w) : 5) * grow * (1 + s.ed / 100) + s.fire;
     o.as = (w ? w.sp : 1) * (1 + (s.as + heat * 4) / 100);
     o.cc = Math.min(75, s.cc + heat * 3) / 100;
     o.cd = 1 + s.cd / 100;
-    o.hp = Math.round((120 + 12 * (lv - 1) + s.hp) * (1 + st));
+    o.hp = Math.round((120 + 12 * (lv - 1) + s.hp) * (1 + st) * book);
     o.arm = Math.round(s.arm * (1 + st));
     o.hpr = s.hpr; o.mp = 60 + 4 * (lv - 1) + s.mp; o.mpr = 3.2 * (1 + s.mpr / 100);
     o.ms = 4.7 * (1 + Math.min(40, s.ms) / 100); o.loh = s.loh; o.gf = 1 + s.gf / 100; o.bd = 1 + s.bd / 100; o.th = s.th;
@@ -238,6 +270,7 @@ export function statsOf(h) {
     o.sk = [0, 1, 2].map(i => 1 + s['s' + i] / 100);
     // 전투력: 때리는 힘과 버티는 힘을 하나로 (장비를 견줄 때 씀)
     const dps = (o.min + o.max) / 2 * o.as * (1 + o.cc * (o.cd - 1)) * (1 + (s.s0 + s.s1 + s.s2) / 100 * .25) * (1 + s.bd / 100 * .3) * (1 + u.size * .06), ehp = o.hp / (1 - o.cut) * (1 + (s.loh + s.hpr * 3) / 100) * (1 + s.ms / 220) * (1 + s.th / 260);
+    o.dps = dps;
     o.power = Math.round(Math.sqrt(dps * ehp) * 1.4 + s.mp * .15 + s.mpr * .12);
     return o;
 }
@@ -245,11 +278,15 @@ export function statsOf(h) {
 export const gain = (h, it) => statsOf({ ...h, gear: { ...h.gear, [it.slot]: it } }).power - statsOf(h).power;
 
 /* ───────── 저장하는 모양 (서버 blackbell.py가 같은 이름을 봄) ─────────
-   deep: 나락에서 내려가 본 가장 깊은 곳, week: [그 주의 월요일, 그 주에 가장 깊이 간 곳, 그때 레벨] */
-export const packHero = h => ({ v: 1, lv: h.lv, xp: Math.round(h.xp), gold: h.gold, rank: h.rank, gear: Object.fromEntries(Object.entries(h.gear).filter(([, it]) => it).map(([k, it]) => [k, pack(it)])), bag: h.bag.map(pack), stash: h.stash.map(pack), shop: h.shop.map(pack), far: h.far, flask: h.flask, tips: h.tips, kills: h.kills, wins: h.wins, deep: h.deep, week: h.week });
+   deep: 나락에서 내려가 본 가장 깊은 곳, week: [그 주의 월요일, 그 주에 가장 깊이 간 곳, 그때 레벨]
+   form: 기술 갈래, bell: 종이 찬 만큼(저장은 0~100), codex: 전설 도감, top·tfar: 시련, quest: [날, [[의뢰, 지역, 한 만큼, 받았는지]…], 상자를 받았는지] */
+export const packHero = h => ({ v: 1, lv: h.lv, xp: Math.round(h.xp), gold: h.gold, rank: h.rank, gear: Object.fromEntries(Object.entries(h.gear).filter(([, it]) => it).map(([k, it]) => [k, pack(it)])), bag: h.bag.map(pack), stash: h.stash.map(pack), shop: h.shop.map(pack), far: h.far, flask: h.flask, tips: h.tips, kills: h.kills, wins: h.wins, deep: h.deep, week: h.week, form: h.form, bell: Math.round(h.bell * 100), codex: h.codex, top: h.top, tfar: h.tfar, quest: h.quest && [h.quest.d, h.quest.q, h.quest.box] });
 export function unpackHero(d) {
     if (!d || d.v !== 1 || !Array.isArray(d.rank)) return null;
     const list = a => (Array.isArray(a) ? a : []).map(unpack).filter(Boolean), gear = {};
     for (const [k, a] of Object.entries(d.gear || {})) { const it = unpack(a); if (it && it.slot === k) gear[k] = it; }
-    return { ...freshHero(), lv: d.lv, xp: d.xp, gold: d.gold, rank: SKILLS.map((_, i) => d.rank[i] || 0), gear, bag: list(d.bag), stash: list(d.stash), shop: list(d.shop), far: d.far || 1, flask: d.flask || 0, tips: d.tips || {}, kills: d.kills || 0, wins: d.wins || 0, deep: d.deep || 0, week: Array.isArray(d.week) ? d.week : null };
+    const far = d.far || 1, h = { ...freshHero(), lv: d.lv, xp: d.xp, gold: d.gold, rank: SKILLS.map((_, i) => d.rank[i] || 0), gear, bag: list(d.bag), stash: list(d.stash), shop: list(d.shop), far, flask: d.flask || 0, tips: d.tips || {}, kills: d.kills || 0, wins: d.wins || 0, deep: d.deep || 0, week: Array.isArray(d.week) ? d.week : null,
+        form: [0, 1, 2].map(i => Array.isArray(d.form) && FORMS[i][d.form[i] - 1] ? d.form[i] : 0), bell: (d.bell || 0) / 100, codex: (Array.isArray(d.codex) ? d.codex : []).filter(k => UNIQ[k]), top: Math.max(d.top || 0, far > FLOORS.length ? 1 : 0), tfar: d.tfar || 1, quest: Array.isArray(d.quest) ? { d: d.quest[0], q: d.quest[1], box: d.quest[2] } : null };
+    for (const it of [...Object.values(gear), ...h.bag, ...h.stash]) note(h, it);      // 도감이 생기기 전에 얻은 것
+    return h;
 }

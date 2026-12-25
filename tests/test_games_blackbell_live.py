@@ -103,7 +103,7 @@ for c in ({'lv': 0, 'look': 'a', 'shield': '', 'far': 1}, {'lv': 1, 'look': '<b>
 
 # 3) 내려가며 묻기 → 함께 가기 → 주인에게 층의 모습을 달라고 함 → 온 사람에게만 감
 out = mom.ok(go={'d': 4, 's': 77, 'ask': True}); assert out['host'] and out['crew']['who'] == [mom.id]; C = out['crew']['id']
-assert dad.wait('call') == {'crew': C, 'id': mom.id, 'name': mom.name, 'd': 4, 'n': 0} and mom.count('call') == 0
+assert dad.wait('call') == {'crew': C, 'id': mom.id, 'name': mom.name, 'd': 4, 'tr': 0, 'n': 0} and mom.count('call') == 0
 out = dad.ok(join=C); assert not out['host'] and out['crew']['who'] == [mom.id, dad.id] and out['crew']['host'] == mom.id and out['crew']['s'] == 77
 assert mom.wait('need') == {'id': dad.id}
 mom.ok(full={'g': 0, 'hello': 1}, to=dad.id); assert dad.wait('full') == {'crew': C, 'full': {'g': 0, 'hello': 1}}
@@ -130,7 +130,8 @@ kid.ok(out=1); dad.ok(out=1); mom.town(lambda v: v['crews'] == [])
 out = mom.ok(go={'d': 5, 's': 1}); A = out['crew']['id']; dad.ok(join=A); mom.ok(out=1); dad.ok(out=1)
 B = dad.ok(go={'d': 6, 's': 2, 'from': A})['crew']['id']; out = mom.ok(go={'d': 6, 's': 3, 'from': A}); assert out['crew']['id'] == B and out['crew']['s'] == 2 and not out['host']
 assert kid.ok(go={'d': 7, 's': 3, 'from': A})['crew']['id'] != B; kid.ok(out=1)
-for g in ({'d': 0, 's': 1}, {'d': 13, 's': 1}, {'d': 1}, {'d': 1, 's': -1}, {'a': {'n': 0, 'r': 0, 'q': 1, 'f': 1}, 's': 1}, {'a': {'n': 3, 'r': 4, 'q': 1, 'f': 1}, 's': 1}, {'a': {'n': 3, 'r': 1, 'q': 1, 'f': 4}, 's': 1}, 5): kid.bad('없는 곳', go=g)
+assert kid.ok(go={'d': 6, 's': 3, 'tr': 1, 'from': A})['crew']['id'] != B; kid.ok(out=1)      # 같은 층이라도 시련의 단계가 다르면 따로
+for g in ({'d': 0, 's': 1}, {'d': 13, 's': 1}, {'d': 1, 's': 1, 'tr': 10}, {'d': 1, 's': 1, 'tr': -1}, {'d': 1, 's': 1, 'tr': '1'}, {'a': {'n': 3, 'r': 1, 'q': 1, 'f': 1}, 's': 1, 'tr': 1}, {'d': 1}, {'d': 1, 's': -1}, {'a': {'n': 0, 'r': 0, 'q': 1, 'f': 1}, 's': 1}, {'a': {'n': 3, 'r': 4, 'q': 1, 'f': 1}, 's': 1}, {'a': {'n': 3, 'r': 1, 'q': 1, 'f': 4}, 's': 1}, 5): kid.bad('없는 곳', go=g)
 mom.ok(out=1); dad.ok(out=1)
 
 # 8) 나락: 혼자 간 곳에는 못 들어가고 묻지도 않음. 함께 가면 다음 깊이마다 순위에 남음 (혼자는 안 남음)

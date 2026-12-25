@@ -34,6 +34,7 @@ class Phone:
         self.screen(w, h, phone)
 
     def screen(self, w, h, phone=True):
+        self.phone = phone
         self.cdp('Emulation.setTouchEmulationEnabled', {'enabled': phone, 'maxTouchPoints': 5})
         self.cdp('Emulation.setUserAgentOverride', {'userAgent': 'Mozilla/5.0 (%s) AppleWebKit/537.36 Chrome/159.0 Safari/537.36' % ('Linux; Android 15' if phone else 'Windows NT 10.0; Win64; x64')})
         self.cdp('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 2 if phone else 1, 'mobile': phone})
@@ -61,6 +62,9 @@ class Phone:
     def tap(self, sel):
         """그 단추를 화면에서 실제로 누름 (다른 것에 가려 있으면 눌리지 않음)"""
         p = self.js("const e = document.querySelector(arguments[0]); e.scrollIntoView({block: 'nearest'}); const r = e.getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2, id: 0}", sel)
+        if not self.phone:
+            for t in ('mouseMoved', 'mousePressed', 'mouseReleased'): self.cdp('Input.dispatchMouseEvent', {'type': t, 'x': p['x'], 'y': p['y'], 'button': 'none' if t == 'mouseMoved' else 'left', 'clickCount': t != 'mouseMoved' and 1 or 0})
+            time.sleep(.08); return
         self.cdp('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [p]}); self.cdp('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); time.sleep(.08)
 
     def text(self, sel):
@@ -237,32 +241,45 @@ def lost():
     a.close(); b.close()
 
 
-def look():
-    a, b = two('dad1', 'gran1'); strong(a); strong(b)
+def look(pc=False):
+    if pc:      # 한 사람은 컴퓨터에서
+        with ThreadPoolExecutor(2) as ex: a, b = ex.map(lambda q: Phone(*q), (('dad1', 1366, 768, False), ('gran1',))); list(ex.map(Phone.begin, (a, b)))
+        a.wait('blackbell.S.mates.size === 1'); assert not a.js('return blackbell.arc')
+    else: a, b = two('dad1', 'gran1')
+    strong(a); strong(b)
     BOX = """const out = [], vis = e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' ? r : null; }, W = innerWidth, H = innerHeight, all = {};
-    for (const s of ['#goal', '#pty', '#mapb', '#tools button', '#btns', '#pad .act', '.orb', '#call', '#talk', '#toast', '#boss', '#grab']) for (const e of document.querySelectorAll(s)) { const r = vis(e); if (r) (all[s] ||= []).push(r); }
+    for (const s of ['#goal', '#pty', '#mapb', '#tools button', '#ways button', '#today', '#find button', '#pad .act', '.orb', '#call', '#talk', '#toast', '#boss', '#grab']) for (const e of document.querySelectorAll(s)) { const r = vis(e); if (r) (all[s] ||= []).push(r); }
     for (const [s, L] of Object.entries(all)) for (const r of L) if (r.left < -1 || r.top < -1 || r.right > W + 1 || r.bottom > H + 1) out.push([s, '밖으로', r.left | 0, r.top | 0, r.right | 0, r.bottom | 0]);
     const hit = (p, q) => p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1;
     for (const [p, q] of arguments[0]) for (const x of all[p] || []) for (const y of all[q] || []) if (hit(x, y)) out.push([p, q]);
     for (const e of document.querySelectorAll('#pty *, #call *, #talk *')) if (e.scrollWidth > e.clientWidth + 2 && e.clientWidth && getComputedStyle(e).display !== 'inline') out.push([e.className || e.tagName, '넘침']);
-    for (const e of document.querySelectorAll('#pty button, #call button, #talk button, #b-say')) { const r = vis(e); if (r && (r.height < 42 || r.width < 42)) out.push([e.textContent, '작음', r.width | 0, r.height | 0]); } return out"""
-    PAIRS = [['#pty', '#mapb'], ['#pty', '#tools button'], ['#pty', '#pad .act'], ['#pty', '#btns'], ['#pty', '.orb'], ['#pty', '#toast'], ['#goal', '#pty'], ['#talk', '#tools button'], ['#talk', '#pad .act'], ['#tools button', '#pad .act'], ['#tools button', '#mapb'], ['#pty', '#boss'], ['#boss', '#tools button'], ['#boss', '#mapb'], ['#talk', '#boss'], ['#call', '.orb'], ['#call', '#btns'], ['#grab', '#talk'], ['#grab', '#pty'], ['#grab', '#pad .act'], ['#grab', '#tools button'], ['#grab', '.orb'], ['#grab', '#btns'], ['#grab', '#boss']]
+    for (const e of document.querySelectorAll('#pty button, #call button, #talk button, #b-say')) { const r = vis(e); if (r && blackbell.arc && (r.height < 42 || r.width < 42)) out.push([e.textContent, '작음', r.width | 0, r.height | 0]); } return out"""
+    PAIRS = [['#pty', '#mapb'], ['#pty', '#tools button'], ['#pty', '#pad .act'], ['#pty', '#ways button'], ['#pty', '.orb'], ['#pty', '#toast'], ['#goal', '#pty'], ['#talk', '#tools button'], ['#talk', '#pad .act'], ['#tools button', '#pad .act'], ['#tools button', '#mapb'], ['#pty', '#boss'], ['#boss', '#tools button'], ['#boss', '#mapb'], ['#talk', '#boss'], ['#call', '.orb'], ['#call', '#ways button'], ['#grab', '#talk'], ['#grab', '#pty'], ['#grab', '#pad .act'], ['#grab', '#tools button'], ['#grab', '.orb'], ['#grab', '#ways button'], ['#grab', '#boss'], ['#grab', '#mapb'], ['#pty', '#today'], ['#pty', '#find button'], ['#call', '#today'], ['#call', '#mapb'], ['#talk', '#today'], ['#talk', '#ways button'], ['#find button', '#pad .act'], ['#find button', '.orb'], ['#find button', '#tools button'], ['#find button', '#mapb'], ['#find button', '#grab'], ['#find button', '#boss']]
     # 이름이 긴 사람 셋이 더 있는 마을
     crowd = "const L = blackbell.live, me = L.folk.find(q => q.id === L.me); L.folk = [...L.folk.filter(q => q.id < 900), ...[901, 902].map((id, i) => ({ id, name: '이름이아주긴우리가족' + i, hue: 2 + i, lv: 30, look: 'axe', shield: '', far: 3, away: false, crew: L.at }))]; blackbell.band(); blackbell.mates.panel()"
     sizes = [(360, 640, True), (390, 844, True), (844, 390, True), (740, 360, True), (768, 1024, True), (1366, 768, False)]
+    if pc: sizes = [(1366, 768, False), (1600, 900, False), (1000, 660, False), (1280, 600, False)]
     bad = []
     def check(p, w, name):
-        time.sleep(.25); p.shot(f'l-{w}-{name}'); out = p.js(BOX, PAIRS)
+        time.sleep(.25); p.shot(f'{"pc" if pc else "l"}-{w}-{name}'); out = p.js(BOX, PAIRS)
         if out: bad.append((w, name, out))
     for w, h, phone in sizes:
         a.screen(w, h, phone); time.sleep(.4); a.js(crowd); a.js("const t = document.getElementById('toast'); t.innerHTML = '<div><span>시험 글</span></div>'"); check(a, w, 'town'); a.js('blackbell.mates.talk(true)'); check(a, w, 'talk'); a.js('blackbell.mates.talk(false)')
         a.js("const L = blackbell.live; L.crews = [{ id: 'zz', d: 9, a: null, s: 1, shut: false, host: 901, who: [901] }]; L.folk.find(q => q.id === 901).crew = 'zz'; blackbell.band(); blackbell.mates.panel(); blackbell.mates.call({ crew: 'zz', id: 901, name: '', d: 9, n: 0 })"); assert a.js("return !document.getElementById('call').hidden"); check(a, w, 'call'); a.js("blackbell.mates.quiet(); document.getElementById('toast').innerHTML = ''")
-    a.screen(390, 844); b.js('blackbell.live.tell({ card: { lv: 21, look: "axe", shield: "", far: 6 } })'); a.wait('blackbell.live.folk.length === 2', 4); together(a, b, 3)
+    a.screen(*sizes[1]); b.js('blackbell.live.tell({ card: { lv: 21, look: "axe", shield: "", far: 6 } })'); a.wait('blackbell.live.folk.length === 2', 4); together(a, b, 3)
     a.still(); lay = "const S = blackbell.S, p = S.p; S.loot = S.loot.filter(l => l.gold); for (const n of ['피를 머금은 검은 종의 부서진 전투 도끼', '사자 방패']) { const it = { ...blackbell.hero.gear.weapon, n }; S.loot.push({ x: p.x + .5, z: p.z, tx: p.x + .5, tz: p.z, fx: p.x, fz: p.z, r: .3, t: 1, id: Math.random(), it }); }"
     for w, h, phone in sizes:
-        a.screen(w, h, phone); time.sleep(.4); a.js(crowd); a.js(lay); a.wait("!document.getElementById('grab').hidden", 4); a.js("const t = document.getElementById('toast'); t.innerHTML = '<div><span>시험 글</span></div>'"); check(a, w, 'floor')
+        a.screen(w, h, phone); time.sleep(.4); a.js(crowd); a.js(lay); a.js("window.R0 ||= blackbell.hero.bag.length; blackbell.hero.bag.length = 0; const it = { ...blackbell.hero.gear.weapon, n: '피를 머금은 검은 종의 부서진 전투 도끼', min: 999, max: 1999 }; blackbell.hero.bag.push(it); blackbell.S.say('take', { it })"); a.wait("!document.getElementById('grab').hidden || document.getElementById('b-atk').classList.contains('take')", 4); a.js("const t = document.getElementById('toast'); t.innerHTML = '<div><span>시험 글</span></div>'"); check(a, w, 'floor')
+        if phone:      # 싸우는 동안에는 줍기가 따로 작게 나옴
+            a.js("const S = blackbell.S; window.F9 = Object.assign({ ...S.foes[0] }, { id: 9999, big: false, elite: '', st: 'chase', hp: 999, max: 999, dmg: 0, sp: 0, stun: 1e9, x: S.p.x + 3, z: S.p.z }); S.foes.push(F9)"); a.wait("!document.getElementById('grab').hidden", 4); check(a, w, 'fight'); a.js('blackbell.S.foes = blackbell.S.foes.filter(f => f !== F9)')
         a.js("document.getElementById('boss').hidden = false; document.querySelector('#boss b').textContent = '계단지기'"); check(a, w, 'boss'); a.js('blackbell.mates.talk(true)'); check(a, w, 'words'); a.js("blackbell.mates.talk(false); document.getElementById('toast').innerHTML = ''; document.getElementById('boss').hidden = true")
+    # 종소리는 동료에게도 보이고, 큰 지도에는 동료의 자리가 나옴
+    a.js("blackbell.hero.bell = 1"); a.js('blackbell.S.ring()'); b.wait("blackbell.V.fx.rings.length > 0", 4); time.sleep(.2); b.shot('l-rung'); a.js("document.getElementById(blackbell.arc ? 'mapb' : 'b-map').click()"); a.wait("blackbell.tab === 'map'"); time.sleep(.3); a.shot(f'{"pc" if pc else "l"}-atlas'); assert 'gran1' in a.js("return document.querySelector('#atlas .pins').textContent") or '할머니' in a.js("return document.querySelector('#atlas .pins').textContent"), a.js("return document.querySelector('#atlas .pins').textContent")
     a.close(); b.close(); assert not bad, '\n'.join(map(str, bad))
+
+
+def desk():
+    look(True)
 
 
 def speed():
@@ -281,6 +298,6 @@ def speed():
     a.cdp('Emulation.setCPUThrottlingRate', {'rate': 1}); print('  (층, 1초에 그린 장, 보이는 동료)', rows); a.close(); assert all(f > 40 and n == 3 for _, f, n in rows), rows
 
 
-PARTS = {f.__name__: f for f in (town, floor, pit, lost, look, speed)}
+PARTS = {f.__name__: f for f in (town, floor, pit, lost, look, desk, speed)}
 for part in sys.argv[1:] or PARTS:
     PARTS[part](); print(f'{part} 통과 ({time.time() - started:.0f}초)')

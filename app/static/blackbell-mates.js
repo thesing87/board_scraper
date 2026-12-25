@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id), { min, max, abs, atan2, cos, sin, P
 export const WORDS = ['안녕!', '같이 가자!', '여기야!', '도와줘!', '고마워!', '잘했어!', '잠깐만!', '조심해!'];
 export const safe = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const tint = q => HUES[(q.hue | 0) % HUES.length][2];
-export const place = c => c.a ? `나락 깊이 ${c.a.n}` : (FLOORS[c.d - 1] || {}).n || '던전';
+export const place = c => c.a ? `나락 깊이 ${c.a.n}` : ((FLOORS[c.d - 1] || {}).n || '던전') + (c.tr ? `, 시련 ${c.tr}` : '');
 const name = q => { const n = String(q.name); return n.length > 8 ? n.slice(0, 7) + '…' : n; };
 
 let act = null, box = '', asked = null, askT = 0, told = new Map(), bars = [];
@@ -44,7 +44,7 @@ export const mates = {
         const S = act.S(), who = live.who(d.id), c = live.crew(d.crew);
         if (!S || !who || !c || !act.free()) return;
         asked = d.crew; askT = performance.now() + 25000;
-        const far = c.a ? 99 : act.far();
+        const far = c.a ? 99 : act.far(c);
         $('call').innerHTML = `<b style="color:${tint(who)}">${safe(who.name)}님이 내려가요</b><span>${place(c)}. ${!c.a && c.d > far ? '아직 안 가 본 곳이라 괴물이 셀 수 있어요' : '함께 가면 괴물도 더 튼튼해져요'}</span><div class="go"><button type="button" class="btn">함께 가기</button><button type="button" class="btn dim">${S.town ? '마을에 있기' : '여기 있기'}</button></div>`;
         const [yes, no] = $('call').querySelectorAll('button');
         yes.onclick = () => { const id = asked; mates.quiet(); act.go(id); };

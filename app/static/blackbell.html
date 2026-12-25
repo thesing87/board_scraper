@@ -15,6 +15,10 @@
     <link rel="modulepreload" href="/vendor/three/three.module.min.js">
     <link rel="modulepreload" href="/blackbell-rules.js">
     <link rel="modulepreload" href="/blackbell-map.js">
+    <link rel="modulepreload" href="/blackbell-daily.js">
+    <link rel="modulepreload" href="/blackbell-hud.js">
+    <link rel="modulepreload" href="/blackbell-panels.js">
+    <link rel="modulepreload" href="/blackbell-foes.js">
     <link rel="modulepreload" href="/blackbell-sim.js">
     <link rel="modulepreload" href="/blackbell-crew.js">
     <link rel="modulepreload" href="/blackbell-live.js">
@@ -49,47 +53,62 @@
         <canvas id="hud" aria-hidden="true"></canvas>
         <div id="hurt"></div>
         <div id="cold"></div>
+        <div id="slow"></div>
         <div id="veil"></div>
 
-        <!-- 하는 동안 보이는 것 -->
+        <!-- 하는 동안 보이는 것 (blackbell-hud.js). 휴대폰(.arc)은 엄지로 누르는 자리에, PC(.row)는 아래 가운데 한 줄에 모음 -->
         <section id="ui" hidden>
             <div id="top">
                 <div id="goal"></div>
-                <div id="boss" hidden><b></b><i><u></u><s></s></i></div>
+                <div id="boss" hidden><b></b><em></em><i><u></u><s></s></i><p></p></div>
                 <div id="pty" aria-label="함께하는 사람"></div>
             </div>
-            <button type="button" id="mapb" aria-label="지도 크게 보기"><canvas id="map" width="300" height="300"></canvas></button>
+            <div id="side"><button type="button" id="mapb" aria-label="큰 지도 열기"><canvas id="map" width="188" height="188"></canvas></button></div>
             <div id="tools">
-                <button type="button" id="hold" aria-label="잠깐 멈추기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg></button>
-                <button type="button" id="home" aria-label="마을로 가는 문 열기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8 7h-2.4v8h-4v-5h-3.2v5h-4v-8H4z"></path></svg></button>
-                <button type="button" id="b-say" aria-label="동료에게 말하기" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11h-8.5L7 20v-4H4z"></path></svg></button>
+                <button type="button" id="b-map" aria-label="지도 열기"><svg viewBox="0 0 24 24" fill="none" stroke="#e8d5a4" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"></path></svg><span>지도</span><kbd>Tab</kbd></button>
+                <button type="button" id="b-bag" aria-label="가방 열기"><img src="/blackbell/i-armor.webp?v=1" alt=""><span>가방</span><kbd>I</kbd><b hidden></b></button>
+                <button type="button" id="b-skill" aria-label="기술 창 열기"><img src="/blackbell/k-heat.webp?v=1" alt=""><span>기술</span><kbd>K</kbd><b hidden></b></button>
+                <button type="button" id="b-quest" aria-label="오늘의 의뢰"><svg viewBox="0 0 24 24" fill="none" stroke="#ffcf77" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h3"></path></svg><span>의뢰</span><b hidden></b></button>
+                <button type="button" id="home" aria-label="마을로 가는 문 열기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 8h-2.600v9h-4.600v-6h-3.600v6H5.600v-9H3z"></path></svg><span>마을</span><kbd>T</kbd></button>
+                <button type="button" id="hold" aria-label="잠깐 멈추기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"></path></svg><span>멈춤</span><kbd>Esc</kbd></button>
+                <button type="button" id="b-say" aria-label="동료에게 말하기" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11h-8.500L7 20v-4H4z"></path></svg></button>
             </div>
-            <div id="pad">
-                <button type="button" class="act" id="b-atk" aria-label="공격"><img src="/blackbell/k-attack.webp?v=1" alt=""><em>공격</em></button>
-                <button type="button" class="act sk" id="b-0" aria-label="회오리 베기"><img src="/blackbell/k-spin.webp?v=1" alt=""><i></i><em>1</em><b></b></button>
-                <button type="button" class="act sk" id="b-1" aria-label="불꽃 가르기"><img src="/blackbell/k-wave.webp?v=1" alt=""><i></i><em>2</em><b></b></button>
-                <button type="button" class="act sk" id="b-2" aria-label="도약 강타"><img src="/blackbell/k-leap.webp?v=1" alt=""><i></i><em>3</em><b></b></button>
-                <button type="button" class="act sk" id="b-roll" aria-label="구르기"><img src="/blackbell/k-roll.webp?v=2" alt=""><i></i><em>띄어쓰기</em><b></b></button>
-            </div>
-            <button type="button" id="grab" hidden><img alt=""><span><b>줍기</b><small><span></span> <span></span></small></span><kbd>E</kbd></button>
-            <div id="stick" hidden><i></i></div>
-            <div id="bar">
-                <div class="orb hp"><canvas width="152" height="152"></canvas><b id="hpn"></b></div>
+            <div id="dock">
+                <div class="orb hp"><canvas width="200" height="200"></canvas><b id="hpn"></b></div>
                 <div id="mid">
-                    <div id="btns">
-                        <button type="button" id="b-pot" aria-label="물약 마시기"><img src="/blackbell/i-potion.webp?v=1" alt=""><i></i><b></b></button>
-                        <button type="button" id="b-bag" aria-label="가방 열기"><img src="/blackbell/i-armor.webp?v=1" alt=""><em>가방</em><b hidden></b></button>
-                        <button type="button" id="b-skill" aria-label="기술 창 열기"><img src="/blackbell/k-heat.webp?v=1" alt=""><em>기술</em><b hidden></b></button>
+                    <div id="buffs" aria-label="걸려 있는 효과"></div>
+                    <div id="pad">
+                        <button type="button" class="act" id="b-atk" aria-label="공격"><img src="/blackbell/k-attack.webp?v=1" alt=""><em>공격</em><span class="take"><b>줍기</b><small></small></span></button>
+                        <button type="button" class="act sk" id="b-0" aria-label="회오리 베기"><img src="/blackbell/k-spin.webp?v=1" alt=""><i></i><em>1</em><b></b></button>
+                        <button type="button" class="act sk" id="b-1" aria-label="불꽃 가르기"><img src="/blackbell/k-wave.webp?v=1" alt=""><i></i><em>2</em><b></b></button>
+                        <button type="button" class="act sk" id="b-2" aria-label="도약 강타"><img src="/blackbell/k-leap.webp?v=1" alt=""><i></i><em>3</em><b></b></button>
+                        <hr>
+                        <button type="button" class="act" id="b-pot" aria-label="물약 마시기"><img src="/blackbell/i-potion.webp?v=1" alt=""><i></i><em>Q</em><b></b></button>
+                        <button type="button" class="act sk" id="b-roll" aria-label="구르기"><img src="/blackbell/k-roll.webp?v=2" alt=""><i></i><em>띄어쓰기</em><b></b></button>
+                        <hr>
+                        <button type="button" class="act" id="b-bell" aria-label="종 울리기"><svg class="bell" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="bell-g" x1="0" x2="1"><stop offset="0" stop-color="#2a2521"></stop><stop offset=".32" stop-color="#8b7a62"></stop><stop offset=".5" stop-color="#3a322b"></stop><stop offset="1" stop-color="#14110f"></stop></linearGradient></defs><path d="M27 9a5 5 0 0 1 10 0" fill="none" stroke="#c9a35a" stroke-width="3"></path><path d="M32 9c10 0 14 8 15 18 1 12 3 16 8 21H9c5-5 7-9 8-21 1-10 5-18 15-18z" fill="url(#bell-g)" stroke="#d9b56a" stroke-width="1.6"></path><path d="M15.500 39h33M9 48h46" stroke="#d9b56a" stroke-width="2.400" stroke-linecap="round"></path><path d="M28 49a4 5 0 0 0 8 0" fill="#d9b56a"></path><path d="M32 15l-3 7 5 5-4 8" fill="none" stroke="#ff9240" stroke-width="1.600"></path></svg><em>R</em></button>
+                    </div>
+                    <div id="ways" aria-label="마을에서 바로 가기">
+                        <button type="button" data-go="smith"><span><img src="/blackbell/i-hammer1.webp?v=1" alt=""><em>1</em></span>대장장이</button>
+                        <button type="button" data-go="trader"><span><img src="/blackbell/i-potion.webp?v=1" alt=""><em>2</em></span>상인</button>
+                        <button type="button" data-go="trunk"><span><svg viewBox="0 0 24 24" fill="none" stroke="#ffcf4a" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 11V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v3zM3 11h18v9H3zM10 9.500h4V14h-4z"></path></svg><em>3</em></span>창고</button>
+                        <button type="button" data-go="down"><span><img class="pic" src="/blackbell/r-crypt.webp?v=1" alt=""><em>4</em></span>던전으로</button>
                     </div>
                     <div id="xp"><i></i><span></span></div>
                 </div>
-                <div class="orb mp"><canvas width="152" height="152"></canvas><b id="mpn"></b></div>
+                <div class="orb mp"><canvas width="200" height="200"></canvas><b id="mpn"></b></div>
             </div>
+            <div id="today"></div>
+            <button type="button" id="grab" hidden><img alt=""><span><b>줍기</b><small><span></span> <span></span></small></span><kbd>E</kbd></button>
+            <div id="stick" hidden><i></i></div>
             <div id="talk" role="group" aria-label="동료에게 말하기" hidden></div>
             <div id="call" role="status" hidden></div>
             <div id="say" role="status"></div>
             <div id="toast" role="status"></div>
+            <div id="find" role="status"></div>
         </section>
+        <!-- 큰 지도 (blackbell-panels.js가 채움) -->
+        <section id="atlas" hidden></section>
         <div id="fade"><b></b></div>
 
         <!-- 첫 화면 -->

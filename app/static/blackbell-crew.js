@@ -17,7 +17,7 @@ const STS = ['idle', 'run', 'cut', 'spin', 'wave', 'leap', 'land', 'roll', 'ice'
 const FST = ['chase', 'wind', 'hit', 'rest', 'idle', 'rise'];
 const ACTS = ['', 'slash', 'cast', 'shoot', 'jet', 'pour', 'ring', 'pounce', 'bite', 'cleave', 'quake', 'nova', 'dash', 'toll', 'spit', 'melt', 'knoll', 'hail', 'spikes'];
 /* 내 기사에게 일어난 일 가운데 다른 사람 화면에도 보일 것 */
-const SHOW = new Set(['wave', 'leap', 'slam', 'bell', 'roll', 'storm', 'shout', 'dawn', 'frost', 'phoenix', 'level', 'potion', 'burst', 'husk', 'melted', 'surf', 'iced', 'ting', 'altar', 'downed', 'risen']);
+const SHOW = new Set(['wave', 'leap', 'slam', 'bell', 'roll', 'storm', 'shout', 'dawn', 'frost', 'phoenix', 'level', 'potion', 'burst', 'husk', 'melted', 'surf', 'iced', 'ting', 'altar', 'downed', 'risen', 'ring', 'perfect', 'pillar', 'blast', 'rift', 'hook']);
 /* 주인이 알리는 일 가운데 다른 기기가 그대로 부르는 것 */
 const CASTS = new Set(['area', 'fling', 'gush', 'erupt', 'surge', 'row', 'pour', 'puddle', 'flame']);
 const lite = v => typeof v === 'number' ? r2(v) : Array.isArray(v) ? v.map(lite) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, q]) => q !== undefined && !(q instanceof Set)).map(([k, q]) => [k, lite(q)])) : v;
@@ -119,7 +119,9 @@ export const crew = {
     /* ───────── 괴물의 공격: 기기마다 자기 기사로 봄 ───────── */
     /* 휘두른 자리: R 닿는 거리(몸의 가운데까지), w 너비(0이면 둥글게), out이면 바깥으로 밀림 */
     area(id, x, z, a, R, w, dmg, push, out) {
-        const p = this.p, d = hypot(p.x - x, p.z - z), q = atan2(p.x - x, p.z - z);
+        const p = this.p, d = hypot(p.x - x, p.z - z), q = atan2(p.x - x, p.z - z), at = (X, Z) => hypot(X - x, Z - z) < R && (!w || abs(turn(a, atan2(X - x, Z - z))) < w);
+        // 구르지 않았으면 맞았을 자리: 딱 맞춰 구름
+        if (p.st === 'roll' && !p.fine && at(p.rx, p.rz)) { this.hush(() => this.perfect()); return; }
         if (d < R && (!w || abs(turn(a, q)) < w)) this.hurt(dmg, out ? q : a, { from: this.foes[id], ...(push ? { push } : {}) });
     },
     fling(q) { this.shots.push({ t: 0, ...q }); },
@@ -327,7 +329,7 @@ export const crew = {
         if (this.over || this.gone) return;
         this.gone = true;
         const p = this.p;
-        for (const l of this.loot) { if (l.gold) { this.h.gold += l.gold; l.end = true; } else if (l.it && this.h.bag.length < this.room) { this.h.bag.push(l.it); this.found.push(l.it); l.end = true; } else if (l.pot && p.pot < this.most) { p.pot++; l.end = true; } }
+        for (const l of this.loot) { if (l.gold) { this.h.gold += l.gold; l.end = true; } else if (l.it && this.h.bag.length < this.room) { this.hush(() => this.keep(l.it)); l.end = true; } else if (l.pot && p.pot < this.most) { p.pot++; l.end = true; } }
         this.loot = this.loot.filter(l => !l.end);
         if (p.st === 'dead') { p.hp = round(this.s.hp * .5); p.st = 'idle'; p.up = 0; }
         this.say('exit', { next });

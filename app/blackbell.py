@@ -16,7 +16,7 @@ from storage import _db, _now
 
 # 아래 값은 blackbell-rules.js와 같아야 함 (tests/test_games_blackbell.py가 견줌)
 FLOORS = ('납골당 1층', '납골당 2층', '납골당 3층', '지하 수로 1층', '지하 수로 2층', '지하 수로 3층', '성채 1층', '성채 2층', '성채 3층', '주조소 1층', '주조소 2층', '주조소 3층')
-MAX_LV, BAG, STASH, SHOP, MAX_UP = 60, 18, 36, 6, 5
+MAX_LV, BAG, STASH, SHOP, MAX_UP = 60, 25, 36, 6, 5
 SLOTS = 8
 RANKS = (5, 3, 5, 3, 1, 5, 3, 3, 3, 1, 5, 3, 5, 3, 1)          # 기술 열다섯이 오를 수 있는 단계
 FREE = 3                                                         # 처음부터 배운 기술 셋 (점수를 쓰지 않음)
@@ -26,6 +26,11 @@ SAVE_BYTES = 24000
 MAX_DEEP = 999                                                   # 끝없는 나락의 깊이
 BLESS = ('haste', 'husk', 'breath', 'edge', 'might', 'ward', 'well', 'wind', 'flask', 'flame')
 BLESS_MOST = 3                                                   # 같은 축복이 겹치는 횟수
+MAX_TRIAL = 9                                                    # 시련의 단계
+FORM_LV = (5, 10, 15)                                            # 기술 갈래가 열리는 레벨
+LEGENDS = 60                                                     # 전설 도감에 적힐 수 있는 가짓수 (지금은 31)
+# 뒤에 더한 것. 그 전에 저장한 기사에는 없음
+LATER = {'deep': 0, 'week': None, 'form': [0, 0, 0], 'bell': 0, 'codex': [], 'top': 0, 'tfar': 1, 'quest': None}
 
 
 def _int(value, lo, hi):
@@ -56,6 +61,29 @@ def _week(w, h):
         return False
 
 
+def _quest(q):
+    """오늘의 의뢰 [날, [[의뢰, 지역, 한 만큼, 받았는지] 셋], 상자를 받았는지]"""
+    try:
+        return (isinstance(q, list) and len(q) == 3 and isinstance(q[0], str) and len(q[0]) == 10 and bool(date.fromisoformat(q[0])) and _int(q[2], 0, 1) and isinstance(q[1], list) and len(q[1]) == 3
+                and all(isinstance(a, list) and len(a) == 4 and isinstance(a[0], str) and 0 < len(a[0]) <= 12 and _int(a[1], 0, 3) and _int(a[2], 0, 1000) and _int(a[3], 0, 1) for a in q[1]))
+    except ValueError:
+        return False
+
+
+def _more(h):
+    """기술 갈래, 종이 찬 만큼, 전설 도감, 시련, 의뢰"""
+    form, codex = h['form'], h['codex']
+    return (isinstance(form, list) and len(form) == 3 and all(_int(f, 0, 3) and (not f or h['lv'] >= FORM_LV[f - 1]) for f in form) and _int(h['bell'], 0, 100)
+            and isinstance(codex, list) and len(codex) <= LEGENDS and all(isinstance(k, str) and 0 < len(k) <= 12 for k in codex) and len(set(codex)) == len(codex)
+            and _int(h['top'], 0, MAX_TRIAL if h['far'] > len(FLOORS) else 0) and _int(h['tfar'], 1, len(FLOORS) + 1) and (h['quest'] is None or _quest(h['quest'])))
+
+
+def _floor(run, h):
+    """하던 여정의 층: 열린 곳인지 (tr은 시련 단계)"""
+    t = run.get('tr', 0)
+    return _int(t, 0, h['top']) and _int(run.get('d'), 1, min(h['tfar'] if t and t == h['top'] else h['far'], len(FLOORS)))
+
+
 def fits(data):
     """있을 수 있는 저장인지"""
     h, run = data.get('h'), data.get('run')
@@ -70,13 +98,13 @@ def fits(data):
         return False
     if not _int(h.get('far'), 1, len(FLOORS) + 1) or not _int(h.get('flask'), 0, FLASKS) or not _int(h.get('kills'), 0, 10 ** 8) or not _int(h.get('wins'), 0, 10 ** 6):
         return False
-    # 나락은 마지막 층을 지나야 열림. 셋째 묶음 전에 저장한 기사에는 deep과 week가 없음
-    h = {'deep': 0, 'week': None, **h}
-    if not _int(h['deep'], 0, MAX_DEEP if h['far'] > len(FLOORS) else 0) or h['week'] is not None and not _week(h['week'], h):
+    # 나락과 시련은 마지막 층을 지나야 열림
+    h = {**LATER, **h}
+    if not _int(h['deep'], 0, MAX_DEEP if h['far'] > len(FLOORS) else 0) or h['week'] is not None and not _week(h['week'], h) or not _more(h):
         return False
     if run is None:
         return True
-    return isinstance(run, dict) and (_pit(run['a'], h['deep']) if 'a' in run else _int(run.get('d'), 1, min(h['far'], len(FLOORS))))
+    return isinstance(run, dict) and (_pit(run['a'], h['deep']) if 'a' in run else _floor(run, h))
 
 
 def _row(conn, user_id):
@@ -136,7 +164,7 @@ def brief(user_id):
     d = _json(row['data']) if row else {}
     h, run = d.get('h') or {}, d.get('run')
     far, pit = min(h.get('far', 1), len(FLOORS)), run and run.get('a')
-    where = pit and {'place': f"나락 깊이 {pit['n']}", 'level': h['lv'], 'floor': pit['n'], 'floors': max(pit['n'], h['deep'])} or run and {'place': FLOORS[run['d'] - 1], 'level': h['lv'], 'floor': run['d'], 'floors': len(FLOORS)}
+    where = pit and {'place': f"나락 깊이 {pit['n']}", 'level': h['lv'], 'floor': pit['n'], 'floors': max(pit['n'], h['deep'])} or run and {'place': FLOORS[run['d'] - 1] + (f", 시련 {run['tr']}" if run.get('tr') else ''), 'level': h['lv'], 'floor': run['d'], 'floors': len(FLOORS)}
     return {'run': where or None, 'rank': next((i + 1 for i, r in enumerate(ranks) if r['me']), None), 'players': len(ranks), 'deep': h.get('deep', 0),
              'best': h.get('lv', 0), 'plays': 1 if row else 0, 'where_to': FLOORS[far - 1], 'cleared': h.get('far', 1) > len(FLOORS)}
 
