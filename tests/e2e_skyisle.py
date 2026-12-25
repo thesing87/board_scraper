@@ -138,7 +138,7 @@ def play():
     assert js("const i = document.querySelector('#game-skyisle img'); return i.getAttribute('src').startsWith('/skyisle/card.webp')")
     js("document.getElementById('game-skyisle').click()")
     wait(OPEN, 15)
-    assert js('return location.pathname') == '/games/skyisle/' and text('#leave') == '시작하기 첫 바람 언덕, 무리 6개' and text('#row').startswith('섬 가꾸기 0')
+    assert js('return location.pathname') == '/games/skyisle/' and text('#leave') == '시작하기 첫 바람 언덕, 무리 6개' and text('#row').startswith('0 섬 가꾸기')
     tap('[data-stage="1"]')
     assert '먼저 지켜 주세요' in text('#toast')
     tap('[data-do=rank]')
@@ -216,7 +216,7 @@ def play():
     tap('#kite')
     assert js('return war.hero.skill') > 24, js('return war.hero.skill')
     tap('#speed')
-    assert text('#speed') == 'x2 빠르기'
+    assert text('#speed') == 'x2' and js('return speed') == 2
     tap('#speed')
     js(WIN)
     wait("war.phase === 'ready' && war.w === 1")
@@ -363,7 +363,16 @@ def more():
     for i in range(11):
         skyisle.finish(me, f'run-more-{i}', won(i))
     open_game()
-    assert js("return document.querySelectorAll('#tabs button').length") == 6 and js('return me.open') == 12
+    assert js("return document.querySelectorAll('#land i').length") == 6 and js('return me.open') == 12
+    # 지역은 화살표로 넘기거나 판을 옆으로 밀어서 넘김. 끝에서 더 가면 반대쪽 끝. 위아래로 민 것은 넘기지 않음
+    x, y = middle('#land')
+    assert text('#land') == '비 오는 숲'
+    for go, want in ((lambda: tap('#land-next'), '번개 봉우리'), (lambda: drag([x + 80, y], [x - 80, y + 8]), '눈꽃 고원'), (lambda: drag([x - 80, y], [x + 80, y]), '번개 봉우리'), (lambda: drag([x, y], [x + 30, y + 90]), '번개 봉우리'),
+                     (lambda: tap('#land-prev'), '비 오는 숲'), (lambda: tap('#land-prev'), '구름 들판'), (lambda: tap('#land-prev'), '끝없는 하늘'), (lambda: tap('#land-next'), '구름 들판')):
+        go()
+        assert text('#land') == want, (text('#land'), want)
+    assert js("return document.querySelectorAll('#land .on').length") == 1 and js("return document.getElementById('land-next').getAttribute('aria-label')") == '비 오는 숲 보기'
+    tap('#land-next')
     js("DO.begin()")      # 아직 고를 것이 없으면 바로 시작
     wait('live && war && war.stage === 11')
     assert js('return [war.five.length, war.who]') == [5, 'hani']
@@ -527,7 +536,7 @@ def last():
     wait("page === 'team'")
     tap('[data-do=depart]')
     wait('live && war && war.S.endless')
-    assert js('return war.stage') == week and text('#way') == '끝없는 하늘 무리 1'
+    assert js('return war.stage') == week and text('#way') == '무리 1'
     until(lambda: kept() and kept()['data']['stage'] == week)
     js("war.stand('sun', 0, null, war.pads.find(p => !p.vine)); war.w = 4; war.secs = 200; war.keep()")
     tap('#next')
@@ -612,19 +621,27 @@ def look(part):
     hid = """const out = [], seen = e => { for (let p = e; p; p = p.parentElement) if (getComputedStyle(p).display === 'none' || getComputedStyle(p).visibility === 'hidden') return false; return true; };
         for (const b of document.querySelectorAll(arguments[0])) { if (arguments[1]) b.scrollIntoView({block: 'nearest'}); const r = b.getBoundingClientRect(); if (!r.width || !seen(b)) continue;
             const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-            if (r.left < -.5 || r.top < -.5 || r.right > innerWidth + .5 || r.bottom > innerHeight + .5 || !e || !b.contains(e) && b !== e) out.push(['가림', b.id || b.innerText.slice(0, 20), Math.round(r.x), Math.round(r.y), Math.round(r.right), Math.round(r.bottom), e && (e.id || e.className)]);
+            if (r.left < -.5 || r.top < -.5 || r.right > innerWidth + .5 || r.bottom > innerHeight + .5 || !e || getComputedStyle(b).pointerEvents !== 'none' && !b.contains(e) && b !== e) out.push(['가림', b.id || b.innerText.slice(0, 20), Math.round(r.x), Math.round(r.y), Math.round(r.right), Math.round(r.bottom), e && (e.id || e.className)]);
             for (const t of b.querySelectorAll('*')) { const q = t.getBoundingClientRect(); if (q.width && !t.closest('svg') && (q.left < r.left - 1 || q.right > r.right + 1 || q.bottom > r.bottom + 2)) { out.push(['글이 넘침', b.id || b.innerText.slice(0, 20), t.className || t.tagName, Math.round(q.right - r.right), Math.round(q.bottom - r.bottom)]); break; } }
+            const line = parseFloat(getComputedStyle(b).borderLeftWidth), w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);      // 글자 자체가 테두리에 닿거나 잘리지 않음 (칸은 안에 있어도 글이 삐져나올 수 있음)
+            for (let t; t = w.nextNode();) { if (!t.data.trim() || !seen(t.parentElement) || t.parentElement.tagName === 'EM') continue; const g = document.createRange(); g.selectNodeContents(t); const q = g.getBoundingClientRect(); if (q.left < r.left + line - .5 || q.right > r.right - line + .5 || q.top < r.top - 1 || q.bottom > r.bottom + 1) out.push(['글이 잘림', t.data.slice(0, 20), Math.round(q.left - r.left), Math.round(q.right - r.right), Math.round(q.bottom - r.bottom)]); }
             if (r.height < 34 || r.width < 40) out.push(['작음', b.id || b.innerText, r.width, r.height]); }
         if (document.documentElement.scrollWidth > innerWidth) out.push('가로로 넘침'); return out"""
+    # 앱(WebView)이 휴대폰의 글자 크기 설정만큼 글자를 키우는 것을 흉내: 모든 규칙의 글자 크기를 그만큼 곱함
+    BIG = "const z = arguments[0]; for (const s of document.styleSheets) (function walk(l) { for (const r of l) { if (r.style && /px/.test(r.style.fontSize)) r.style.setProperty('font-size', `calc((${r.style.fontSize}) * ${z})`, r.style.getPropertyPriority('font-size')); if (r.cssRules) walk(r.cssRules); } })(s.cssRules); fit()"
     FULL = "war.w = 11; war.gold = 1888; war.pads.slice(0, 8).forEach((p, i) => { p.vine = false; war.stand(['sun', 'rain', 'wind', 'bolt', 'snow'][i % 5], 2, i % 2, p); }); war.pick = null; war.lone()"
-    LOOK = {'첫 화면': ('', '#home button'), '고르기': ("begin(11)", '#bar button, #dock button'), '싸움': (FULL + '; war.begin()', '#bar button, #dock button'), '친구': ('hand.pick = war.pads[1].mate; hud()', '#dock button'),
+    LOOK = {'첫 화면': ('', '#home button'), '고르기': ("begin(11)", '#bar button, #dock button'), '싸움': (FULL + "; war.cards = ['fly', 'glide', 'duck']; war.gold = 12345; war.begin(); hud()", '#bar button, #bar .pill, #way, #dock button'), '친구': ('hand.pick = war.pads[1].mate; hud()', '#dock button'),
             '갈래': ("bare(); hud(); bloom(war.stand('bolt', 2, null, war.pads[2]))", '#ov button'), '날씨': ('war.choose(0); shut(); skyCard()', '#ov button'), '멈춤': ('shut(); pause()', '#ov button')}
     for query in {'sizes': [''], 'rest': ['?web']}.get(part, ['', '?web']):      # 앱, 브라우저(위쪽 바가 있음)
-        for w, h in ((360, 640), (390, 844), (667, 375), (844, 390), (820, 1180), (1280, 760)):
+        for w, h, big in ((360, 640, 1), (390, 844, 1), (667, 375, 1), (844, 390, 1), (820, 1180, 1), (1280, 760, 1), *([(360, 560, 1)] if query else [(320, 568, 1), (360, 740, 1.3), (740, 360, 1.3)])):      # big: 휴대폰의 글자 크기를 키운 배율
             cdp('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 1, 'mobile': False})
             js('try { localStorage.clear() } catch (e) {}')
             open_game(query)
             wait(f'innerWidth === {w} && seen.w === {w}')
+            if big > 1:
+                js(BIG, big)
+                sizes = js("return [$('land').firstChild, $('kite')].map(e => Math.round(parseFloat(getComputedStyle(e).fontSize) * 10) / 10)")
+                assert sizes == [23.1, 14 if w < 380 else 13], sizes      # 보통 글은 1할만 커지고, 좁은 단추의 글은 그대로
             for name, (go, sel) in LOOK.items():
                 js(go)
                 if name == '고르기':

@@ -42,6 +42,7 @@
         <!-- 싸우는 동안 보이는 것 (skyisle.js의 hud) -->
         <div id="bar">
             <button type="button" class="ico" id="stop" aria-label="멈추기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.5 6v12"/></svg></button>
+            <button type="button" class="ico" id="speed"></button>
             <span id="way"></span>
             <span class="pill" id="spring"></span>
             <span class="pill" id="gold"></span>
@@ -49,21 +50,24 @@
         <div id="fore"></div>
         <div id="say" role="status"></div>
         <div id="dock">
+            <div id="cards"></div>
+            <div id="mate"></div>
             <div id="acts">
                 <button type="button" class="act" id="kite"></button>
                 <button type="button" class="act" id="call"></button>
-                <button type="button" class="act" id="speed"></button>
                 <button type="button" class="btn hot" id="next"></button>
             </div>
-            <div id="cards"></div>
-            <div id="mate"></div>
         </div>
 
         <!-- 첫 화면: 지역·판 고르기, 섬 가꾸기 (skyisle.js의 panel) -->
         <div id="home">
             <div class="name"><a class="to-list" href="/games/">‹ 게임</a><h1><img src="/skyisle/logo.webp?v=162724a5" alt="구름섬 날씨지기"></h1></div>
             <div id="panel">
-                <div id="tabs" role="group" aria-label="지역 고르기"></div>
+                <div id="tabs" role="group" aria-label="지역 고르기">
+                    <button type="button" class="ico" id="land-prev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button>
+                    <p id="land" aria-live="polite"></p>
+                    <button type="button" class="ico" id="land-next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg></button>
+                </div>
                 <div id="map" role="group" aria-label="판 고르기"></div>
                 <div id="leave"></div>
                 <div id="row"></div>
