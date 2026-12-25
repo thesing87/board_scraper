@@ -147,14 +147,55 @@ export class Sim {
         return best && [best[1] - f.x, best[2] - f.z];
     }
 
-    /* ───────── 주인공이 하는 일 ───────── */
-    nearest(far, wide) {
-        const p = this.p, a = this.in.x || this.in.z ? atan2(this.in.x, this.in.z) : p.a;
+    /* ───────── 걸어갈 길 (마우스로 누른 곳까지) ───────── */
+    /* 주인공의 몸이 지나갈 수 있는 자리인지. hot이면 뜨거운 용암도 가리지 않음 */
+    pass(x, z, hot) {
+        const cx = x / CELL | 0, cz = z / CELL | 0;
+        for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) if (this.solid(i, j) && hypot(x - clamp(x, i * CELL, (i + 1) * CELL), z - clamp(z, j * CELL, (j + 1) * CELL)) < .44) return false;
+        return (hot || !this.molten(x, z)) && !this.F.props.some(q => !q.flat && !q.gone && hypot(x - q.x, z - q.z) < q.r + .35);
+    }
+    straight(x0, z0, x1, z1, hot) { const n = Math.ceil(hypot(x1 - x0, z1 - z0) / .25); for (let i = 1; i <= n; i++) if (!this.pass(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, hot)) return false; return true; }
+    /* 그 자리까지 벽·관·용암을 돌아가는 길 [[x, z]…]. 갈 수 없는 자리면 가장 가까운 곳까지. 아직 못 본 곳으로는 돌아가지 않음. most: 이보다 멀리 돌아가야 하면 가지 않음(m) */
+    trail(x, z, most = 60) {
+        const p = this.p, F = this.F, hot = this.molten(p.x, p.z) || this.s.u.has('step');
+        if (this.straight(p.x, p.z, x, z, hot)) return [[x, z]];
+        const G = .25, N = 200, x0 = (p.x / G | 0) - N / 2, z0 = (p.z / G | 0) - N / 2, know = new Uint8Array(N * N), from = new Int32Array(N * N).fill(-1), far = new Uint16Array(N * N), X = c => (x0 + c % N + .5) * G, Z = c => (z0 + (c / N | 0) + .5) * G;
+        for (const q of F.props) if (!q.flat && !q.gone) { const m = q.r + .35, k = Math.ceil(m / G), cx = (q.x / G | 0) - x0, cz = (q.z / G | 0) - z0; for (let j = max(0, cz - k); j <= min(N - 1, cz + k); j++) for (let i = max(0, cx - k); i <= min(N - 1, cx + k); i++) if (hypot(X(i) - q.x, Z(j * N) - q.z) < m) know[j * N + i] = 2; }
+        const shut = (u, v) => this.solid(Math.floor(u / CELL), Math.floor(v / CELL)), ok = c => {
+            if (!know[c]) { const u = X(c), v = Z(c); know[c] = shut(u, v) || shut(u + .44, v) || shut(u - .44, v) || shut(u, v + .44) || shut(u, v - .44) || !this.town && !this.seen[(v / CELL | 0) * F.W + (u / CELL | 0)] || !hot && this.molten(u, v) ? 2 : 1; }
+            return know[c] === 1;
+        };
+        const q = [], tx = Math.floor(x / G) - x0, tz = Math.floor(z / G) - z0, T = tx >= 0 && tz >= 0 && tx < N && tz < N ? tz * N + tx : -1;
+        for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const c = (N / 2 + j) * N + N / 2 + i; if (hypot(i, j) < 3.2 && ok(c)) { from[c] = c; q.push(c); } }
         let best = null;
-        for (const f of this.foes) if (f.hp > 0) { const d = hypot(f.x - p.x, f.z - p.z) - f.r; if (d > far || !this.clear(p.x, p.z, f.x, f.z)) continue; const s = d + abs(turn(a, atan2(f.x - p.x, f.z - p.z))) * (wide ? .5 : 1.1); if (!best || s < best[0]) best = [s, f, d]; }
+        for (let i = 0; i < q.length; i++) {
+            const c = q[i], cx = c % N, cz = c / N | 0, v = hypot(X(c) - x, Z(c) - z) + far[c] * G * .25;
+            if (c === T) { best = [0, c]; break; }
+            if (!best || v < best[0]) best = [v, c];
+            if (far[c] * G > most) continue;
+            for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) { if (cx + a < 0 || cz + b < 0 || cx + a >= N || cz + b >= N) continue; const n = c + a + b * N; if (from[n] < 0 && ok(n) && (!a || !b || ok(c + a) && ok(c + b * N))) { from[n] = c; far[n] = far[c] + 1; q.push(n); } }
+        }
+        if (!best) return [[x, z]];
+        // 칸을 따라간 길을 곧게 폄
+        const path = [];
+        for (let c = best[1]; ; c = from[c]) { path.unshift([X(c), Z(c)]); if (from[c] === c) break; }
+        if (best[1] === T && this.pass(x, z, hot)) path[path.length - 1] = [x, z];
+        const see = (a, b) => { const n = Math.ceil(hypot(b[0] - a[0], b[1] - a[1]) / .12); for (let i = 1; i < n; i++) if (!ok((Math.floor((a[1] + (b[1] - a[1]) * i / n) / G) - z0) * N + Math.floor((a[0] + (b[0] - a[0]) * i / n) / G) - x0)) return false; return true; }, way = [];
+        for (let i = 0; i < path.length - 1;) { let j = path.length - 1; while (j > i + 1 && !see(path[i], path[j])) j--; way.push(path[i = j]); }
+        return way;      // 이미 갈 수 있는 가장 가까운 곳이면 빈 길
+    }
+
+    /* ───────── 주인공이 하는 일 ─────────
+       in.aim: 마우스로 가리킨 곳 { x, z, f 그 자리의 괴물 }. 있으면 베기와 기술이 그쪽으로 나가고, 없으면(휴대폰·자판만) 걷는 쪽의 가까운 적에게 */
+    toward(o) { return atan2(o.x - this.p.x, o.z - this.p.z); }
+    nearest(far, wide) {
+        const p = this.p, A = this.in.aim, a = A ? this.toward(A) : this.in.x || this.in.z ? atan2(this.in.x, this.in.z) : p.a, off = f => hypot(f.x - p.x, f.z - p.z) - f.r;
+        if (A && A.f && A.f.hp > 0 && off(A.f) <= far && this.clear(p.x, p.z, A.f.x, A.f.z)) return { f: A.f, d: off(A.f) };
+        let best = null;
+        for (const f of this.foes) if (f.hp > 0) { const d = off(f); if (d > far || !this.clear(p.x, p.z, f.x, f.z)) continue; const w = abs(turn(a, this.toward(f))); if (A && w > .7) continue; const s = d + w * (A ? 5 : wide ? .5 : 1.1); if (!best || s < best[0]) best = [s, f, d]; }
         return best && { f: best[1], d: best[2] };
     }
-    face(far) { const n = this.nearest(far); if (n) this.p.a = atan2(n.f.x - this.p.x, n.f.z - this.p.z); else if (this.in.x || this.in.z) this.p.a = atan2(this.in.x, this.in.z); return n; }
+    face(far) { const n = this.nearest(far); if (n) this.p.a = this.toward(n.f); else if (this.in.aim) this.p.a = this.toward(this.in.aim); else if (this.in.x || this.in.z) this.p.a = atan2(this.in.x, this.in.z); return n; }
     set(st, dur) { const p = this.p; p.st = st; p.t = 0; p.dur = dur; p.done = 0; }
     /* 가까이에 깨어 있는 적이 있는지 (마을 문을 여는 데 씀) */
     get danger() { const p = this.p; return this.foes.some(f => f.hp > 0 && f.st !== 'sleep' && hypot(f.x - p.x, f.z - p.z) < 14); }
@@ -168,7 +209,8 @@ export class Sim {
         if (i === 0) { this.set('spin', this.rk('spin') >= 3 ? 1.45 : 1.05); this.say('spin'); }
         if (i === 1) { this.face(11); this.set('wave', .46 / s.as ** .5); }
         if (i === 2) {
-            const n = this.face(8), d = n ? clamp(n.d + .2, .5, 6.5) : 5;
+            const n = this.face(8), A = this.in.aim, spot = A && !(n && n.f === A.f), d = spot ? clamp(hypot(A.x - p.x, A.z - p.z), .5, 6.5) : n ? clamp(n.d + .2, .5, 6.5) : 5;
+            if (spot) p.a = this.toward(A);
             this.set('leap', .56);
             let q = d;
             while (q > .6 && (this.block(p.x + sin(p.a) * q, p.z + cos(p.a) * q) || !this.clear(p.x, p.z, p.x + sin(p.a) * q, p.z + cos(p.a) * q))) q -= .4;
@@ -473,9 +515,9 @@ export class Sim {
         if (p.st === 'idle' || p.st === 'run') {
             let go = false;
             if (I.atk && !town) {
-                const n = this.nearest(len > .2 ? s.reach + .3 : 6.5), urn = !n && this.F.props.find(q => q.hp && !q.gone && hypot(q.x - p.x, q.z - p.z) < s.reach + (q.k === 'urn' ? 0 : .3));
-                if (n && n.d <= s.reach - .25 || urn || !n) {
-                    if (n) p.a = atan2(n.f.x - p.x, n.f.z - p.z); else if (urn) p.a = atan2(urn.x - p.x, urn.z - p.z); else if (len > .2) p.a = atan2(I.x, I.z);
+                const A = I.aim, n = this.nearest(A || len > .2 ? s.reach + .3 : 6.5), urn = !n && this.F.props.find(q => q.hp && !q.gone && hypot(q.x - p.x, q.z - p.z) < s.reach + (q.k === 'urn' ? 0 : .3) && (!A || abs(turn(this.toward(A), this.toward(q))) < .9));
+                if (A || n && n.d <= s.reach - .25 || urn || !n) {
+                    if (n) p.a = this.toward(n.f); else if (urn) p.a = this.toward(urn); else if (A) p.a = this.toward(A); else if (len > .2) p.a = atan2(I.x, I.z);
                     this.set('cut', .56 / (s.as * fleet * (s.u.has('claw') ? 1 + p.claw * .03 : 1)));
                     p.flip = !p.flip;
                     this.say('swing', { dark: p.dark > 0 });

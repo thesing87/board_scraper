@@ -1,7 +1,8 @@
 """게임 '검은 종'(/games/blackbell/) 화면: 게임 목록에서 열기 → 마을을 걸어 상인에게 가면 창이 열림 → 사고 끼고 벼리고 새기고 맡기고 기술을 찍음 → 여정에서 납골당으로 → 싸우고 줍고
 → 문을 열어 마을에 다녀와도 하던 층이 그대로 → 쓰러지기와 층 끝내기 → 저장: 새로고침해도 하던 곳에서, 연결이 끊겨도, 다른 기기에서 더 했으면 물어보기, 두 창 → 앱의 뒤로가기·PC 자판
 → 지하 수로와 성채: 자료를 처음 갈 때 받기, 물길과 수문, 화로와 찬 기운, 두 대장, 그림이 끊겼을 때 → 주조소와 나락: 용암과 쇠다리, 작은 종과 사슬, 마지막 대장과 새벽 마을, 나락 창과 축복·이어 하기·순위 → 화면 크기마다 넘치거나 겹치지 않음 → 층마다 한 장면을 그리는 시간
-나눠 돌리려면 python tests/e2e_blackbell.py play · save · deep · forge · look · tall · speed"""
+→ 컴퓨터 조작: 누른 곳까지 걷기, 누른 괴물을 끝까지 베기, W A S D로 걸으며 커서 쪽 베기, 커서 쪽으로 나가는 기술과 구르기, 두 단추 함께, 가방에서 두 번 눌러 끼기
+나눠 돌리려면 python tests/e2e_blackbell.py play · save · desk · equip · deep · forge · look · tall · speed"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -243,6 +244,94 @@ def save():
     d.set_window_size(390, 844); calm(); print(f'KEYS OK ({time.time() - started:.0f}초)')
 
 
+def mouse(kind, x, y, button='none', buttons=0):
+    cdp('Input.dispatchMouseEvent', {'type': kind, 'x': x, 'y': y, 'button': button, 'buttons': buttons, 'clickCount': 1 if button != 'none' else 0, 'pointerType': 'mouse'})
+
+
+def click(x, y, button='left', hold=.05):
+    n = 1 if button == 'left' else 2
+    mouse('mouseMoved', x, y); mouse('mousePressed', x, y, button, n); time.sleep(hold); mouse('mouseReleased', x, y, button, 0)
+
+
+key = lambda kind, code, k: cdp('Input.dispatchKeyEvent', {'type': kind, 'code': code, 'key': k, 'windowsVirtualKeyCode': {'Space': 32, 'Tab': 9, 'ShiftLeft': 16}.get(code, ord(code[-1]))})
+center = lambda sel: js('const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]', sel)
+
+
+def desk():
+    """컴퓨터 조작. 마우스는 진짜 입력으로 넣음 (buttons: 1 왼쪽, 2 오른쪽)"""
+    device(False); d.set_window_size(1280, 800); load(); d.find_element('css selector', '#go').click(); wait("blackbell.mode === 'play'"); full()
+    at = lambda x, z, y=0: js('const o = blackbell.V.xy(arguments[0], arguments[1], arguments[2]); return [o.x, o.y]', x, y, z)
+    pos = lambda: js('return [blackbell.S.p.x, blackbell.S.p.z]')
+    far = lambda x, z: js('return Math.hypot(blackbell.S.p.x - arguments[0], blackbell.S.p.z - arguments[1])', x, z)
+
+    # ---- 마을: 사람을 한 번 누르면 모닥불을 돌아 다가가 창이 열림. 닫고 곁에서 다시 누르면 또 열림
+    for who, tab in (('smith', 'smith'), ('trader', 'trader')):
+        x, z = js('const q = blackbell.S.F.people.find(q => q.k === arguments[0]); return [q.x, q.z]', who); click(*at(x, z, 1)); wait(f"blackbell.tab === '{tab}'", 8)
+        ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert not js('return blackbell.tab'); time.sleep(.3); click(*at(x, z, 1)); wait(f"blackbell.tab === '{tab}'", 2); ActionChains(d).send_keys(Keys.ESCAPE).perform()
+
+    # ---- 바닥을 한 번 누르면 손을 떼도 그곳까지. 벽 너머는 돌아서, 누르고 있다가 떼면 멈춤
+    js("blackbell.enter({ depth: 1, seed: 7 }); const S = blackbell.S; S.foes = S.foes.filter(f => f.elite === 'stairs'); S.seen.fill(1)"); time.sleep(.6)
+    away = """const S = blackbell.S, p = S.p, [lo, hi, straight] = arguments; for (let i = 0; i < 4000; i++) { const a = Math.random() * 7, r = lo + Math.random() * (hi - lo), x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r, o = blackbell.V.xy(x, 0, z);
+      if (!S.pass(x, z) || !S.F.on(x, z) || S.straight(p.x, p.z, x, z) !== straight || o.x < 300 || o.x > innerWidth - 330 || o.y < 90 || o.y > innerHeight - 130 || S.F.props.some(q => q.hp && Math.hypot(q.x - x, q.z - z) < 1.6)) continue; const w = S.trail(x, z); if (!straight && (w.length < 2 || w.at(-1)[0] !== x)) continue; return [x, z]; } return null"""
+    x, z = js(away, 4, 6, True); click(*at(x, z)); wait(f'Math.hypot(blackbell.S.p.x - {x}, blackbell.S.p.z - {z}) < .4', 5); time.sleep(.3); assert far(x, z) < .5
+    spot = None
+    for depth, seed in ((1, 7), (1, 8), (2, 3), (2, 5), (3, 4)):      # 가까운데 벽이나 관을 돌아가야 하는 자리
+        js('blackbell.enter({ depth: arguments[0], seed: arguments[1] }); const S = blackbell.S; S.foes = S.foes.filter(f => f.elite === "stairs"); S.seen.fill(1)', depth, seed); time.sleep(.5); spot = js(away, 3, 8, False)
+        if spot:
+            break
+    assert spot; x, z = spot; click(*at(x, z)); wait(f'Math.hypot(blackbell.S.p.x - {x}, blackbell.S.p.z - {z}) < .4', 14)
+    x, z = js(away, 5, 7, True); mouse('mouseMoved', *at(x, z)); mouse('mousePressed', *at(x, z), 'left', 1); time.sleep(.5); mouse('mouseReleased', *at(x, z), 'left', 0); time.sleep(.15); a = pos(); time.sleep(.3); assert far(*a) < .1      # 누르고 있다가 떼면 멈춤
+
+    # ---- 괴물을 한 번 누르면 다가가 쓰러질 때까지 벰. 머리를 눌러도 됨
+    fresh = """blackbell.enter({ depth: 1, seed: 7 }); const S = blackbell.S; window.POOL = S.foes.filter(f => !f.elite && f.k === 'skel'); S.foes = S.foes.filter(f => f.elite === 'stairs'); S.p.safe = 1e9;
+      window.put = (dx, dz, hp) => { const f = POOL.pop(), S = blackbell.S; Object.assign(f, { st: 'chase', x: S.p.x + dx, z: S.p.z + dz, hp, max: hp, stun: 1e9, sp: 0 }); S.foes.push(f); return f; }"""
+    js(fresh); time.sleep(.6)
+    way = js("const S = blackbell.S, p = S.p; for (let i = 0; i < 64; i++) { const a = i / 64 * 6.283, x = p.x + Math.sin(a) * 5, z = p.z + Math.cos(a) * 5; if (S.straight(p.x, p.z, x, z) && S.straight(p.x, p.z, p.x - Math.sin(a) * 2.5, p.z - Math.cos(a) * 2.5)) return [Math.sin(a), Math.cos(a)]; } return null"); assert way; sx, sz = way
+    js('window.F1 = put(arguments[0] * 4.5, arguments[1] * 4.5, 400)', sx, sz); time.sleep(.1); click(*at(*js('return [F1.x, F1.z]'), 1.6)); wait('F1.hp <= 0', 12); time.sleep(.5); assert js("return blackbell.S.in.atk") is False
+
+    # ---- W A S D로 걸으면서 왼쪽 단추: 누른 쪽으로 가지 않고 커서 쪽을 벰. Shift는 제자리에서 벰
+    js(fresh); time.sleep(.6); js('window.F2 = put(arguments[0] * 1.6, arguments[1] * 1.6, 9999); window.F3 = put(-arguments[0] * 1.6, -arguments[1] * 1.6, 9999)', sx, sz); time.sleep(.1)
+    x, y = at(*js('return [F2.x + arguments[0], F2.z + arguments[1]]', sx, sz), .6); key('keyDown', 'ShiftLeft', 'Shift'); a = pos(); mouse('mouseMoved', x, y); mouse('mousePressed', x, y, 'left', 1); time.sleep(1.2); assert far(*a) < .3; mouse('mouseReleased', x, y, 'left', 0); key('keyUp', 'ShiftLeft', 'Shift')
+    assert js('return [F2.hp < F2.max, F3.hp === F3.max]') == [True, True]
+    js('F2.hp = F2.max; F3.hp = F3.max'); time.sleep(.5); x, y = at(*js('return [F3.x - arguments[0], F3.z - arguments[1]]', sx, sz), .6)      # 이제 반대쪽
+    code = js("const [x, z] = arguments, dx = (x - z), dy = (x + z); return Math.abs(dx) > Math.abs(dy) ? dx > 0 ? 'KeyD' : 'KeyA' : dy > 0 ? 'KeyS' : 'KeyW'", sx, sz); a = pos(); key('keyDown', code, code[-1].lower()); mouse('mouseMoved', x, y); mouse('mousePressed', x, y, 'left', 1); time.sleep(.45); b = pos(); time.sleep(.2); mouse('mouseReleased', x, y, 'left', 0); key('keyUp', code, code[-1].lower())
+    assert js('return F3.hp < F3.max') and (b[0] - a[0]) * sx + (b[1] - a[1]) * sz > 0, (a, b, code)      # 뒤쪽을 베면서 앞으로 걸었음
+
+    # ---- 기술과 구르기는 커서 쪽으로. 왼쪽 단추를 누른 채 오른쪽 단추도 됨. 칼을 휘두르는 중에 눌러도 이어서 나감
+    js(fresh); time.sleep(.6); toward = lambda: js('const p = blackbell.S.p; return Math.sin(p.a) * arguments[0] + Math.cos(p.a) * arguments[1]', sx, sz)
+    front, back = [at(*js('const p = blackbell.S.p; return [p.x + arguments[0], p.z + arguments[1]]', sx * n, sz * n)) for n in (4, -2.2)]
+    for (px, py), sign in ((front, 1), (back, -1)):
+        js("Object.assign(blackbell.S.p, { mp: 60, cd: [0, 0, 0], st: 'idle' })"); click(px, py, 'right'); wait("blackbell.S.p.st === 'wave'", 1); assert toward() * sign > .9; time.sleep(.7)
+    js("Object.assign(blackbell.S.p, { mp: 60, cd: [0, 0, 0], rolls: 1 })"); a = pos(); mouse('mouseMoved', *front); key('keyDown', 'Space', ' '); wait("blackbell.S.p.st === 'roll'", 1); key('keyUp', 'Space', ' '); assert toward() > .9; time.sleep(.6); assert far(*a) > 1.5
+    js(fresh); time.sleep(.6); js("Object.assign(blackbell.S.p, { mp: 60, cd: [0, 0, 0] })"); goal = js('const p = blackbell.S.p; return [p.x + arguments[0] * 3.5, p.z + arguments[1] * 3.5]', sx, sz); mouse('mouseMoved', *at(*goal)); key('keyDown', 'Digit3', '3'); key('keyUp', 'Digit3', '3'); wait("blackbell.S.p.st === 'land'", 2); assert far(*goal) < .6      # 도약은 커서가 가리킨 자리로
+    js(fresh); time.sleep(.6); js('window.F4 = put(arguments[0] * 1.6, arguments[1] * 1.6, 99999); Object.assign(blackbell.S.p, { mp: 60, cd: [0, 0, 0] })', sx, sz); time.sleep(.1); x, y = at(*js('return [F4.x, F4.z]'), .8)
+    mouse('mouseMoved', x, y); mouse('mousePressed', x, y, 'left', 1); wait("blackbell.S.p.st === 'cut'", 2); mouse('mousePressed', x, y, 'right', 3); wait("blackbell.S.p.st === 'wave'", 1); mouse('mouseReleased', x, y, 'right', 1); wait("blackbell.S.p.st === 'cut'", 2); time.sleep(.4); mouse('mouseReleased', x, y, 'left', 0); time.sleep(.7); assert js("return blackbell.S.p.st !== 'cut' && blackbell.S.in.atk === false")
+    js("Object.assign(blackbell.S.p, { mp: 60, cd: [0, 0, 0], rolls: 1 })"); key('keyDown', 'Space', ' '); key('keyUp', 'Space', ' '); wait("blackbell.S.p.st === 'roll'", 1); key('keyDown', 'Digit1', '1'); key('keyUp', 'Digit1', '1'); time.sleep(.05); assert js('return blackbell.S.p.st') == 'roll'
+    js("blackbell.S.p.st = 'roll'; blackbell.S.p.t = blackbell.S.p.dur - .15"); key('keyDown', 'Digit1', '1'); key('keyUp', 'Digit1', '1'); wait("blackbell.S.p.st === 'spin'", 1)      # 구르는 끝에 눌러 둔 기술
+
+    calm(); print(f'DESK OK ({time.time() - started:.0f}초)')
+
+
+def equip():
+    """자판으로 창 열기와, 가방에서 두 번 눌러 끼기"""
+    device(False); d.set_window_size(1280, 800); load(); d.find_element('css selector', '#go').click(); wait("blackbell.mode === 'play'"); full(); js('blackbell.enter({ depth: 1, seed: 7 })'); time.sleep(.5)
+    # ---- 자판: Tab은 지도, 가방과 기술은 바로 바꿔 엶
+    key('keyDown', 'Tab', 'Tab'); key('keyUp', 'Tab', 'Tab'); assert js("return document.getElementById('mapb').classList.contains('big')"); key('keyDown', 'Tab', 'Tab'); key('keyUp', 'Tab', 'Tab')
+    for k, tab in (('i', 'bag'), ('k', 'skill'), ('i', 'bag')): ActionChains(d).send_keys(k).perform(); assert js('return blackbell.tab') == tab
+
+    # ---- 가방: 두 번 누르면 끼고, 끼던 것은 그 칸으로. 한 번씩 천천히 누르거나 서로 다른 것을 누르면 끼지 않음
+    pick = "const h = blackbell.hero; return h.bag.findIndex((q, i) => i >= arguments[0] && h.gear[q.slot] !== q)"; i = js(pick, 3); name, slot_, old = js('const h = blackbell.hero, q = h.bag[arguments[0]]; return [q.n, q.slot, h.gear[q.slot].n]', i); n = hero('bag.length')
+    x, y = center(f'[data-i="{i}"]'); click(x, y); time.sleep(.8); click(*center(f'[data-i="{i}"]')); assert js('return blackbell.hero.gear[arguments[0]].n', slot_) == old and text('.info h3').startswith(name)
+    time.sleep(.6); x, y = center(f'[data-i="{i}"]'); click(x, y, hold=.03); time.sleep(.06); click(x, y, hold=.03); time.sleep(.1); shot('9-equip');
+    assert js('const h = blackbell.hero; return [h.gear[arguments[0]].n, h.bag[arguments[1]].n, h.bag.length]', slot_, i) == [name, old, n] and '끼고 있어요' in text('.info .sub')
+    # 어느 장비를 골라도 창이 밀리지 않아 두 번째 누름이 빗나가지 않음 (화면 크기마다)
+    for size in ((1280, 800), (1920, 1080), (844, 390), (390, 844)):
+        d.set_window_size(*size); time.sleep(.3); moved = js("const at = () => document.querySelector('[data-i=\"0\"]').getBoundingClientRect(), n = blackbell.hero.bag.length, y = []; for (let i = 0; i < n; i++) { document.querySelector(`[data-i=\"${i}\"]`).click(); y.push(at().y); } return [Math.max(...y) - Math.min(...y), at().height]"); assert moved[0] < moved[1] * .3, (size, moved)
+    d.set_window_size(1280, 800); time.sleep(.6); gear = js('return JSON.stringify(blackbell.hero.gear)'); click(*center('[data-i="0"]'), hold=.02); click(*center('[data-i="5"]'), hold=.02); time.sleep(.1); assert js('return JSON.stringify(blackbell.hero.gear)') == gear
+    ActionChains(d).send_keys(Keys.ESCAPE).perform(); ActionChains(d).send_keys(Keys.ESCAPE).perform(); assert '두 번 누르면' in text('.keys'); shot('9-keys')
+    d.set_window_size(390, 844); calm(); print(f'EQUIP OK ({time.time() - started:.0f}초)')
+
+
 # 보이는 글자와 단추가 화면 밖으로 나가거나 서로 겹치는지. 창 안은 위아래로 넘기는 곳이라 옆으로만 봄
 CHECK = """const card = document.querySelector('.card'), inside = !document.getElementById('panel').hidden, box = (inside ? card : document.getElementById('stage')).getBoundingClientRect(), out = [], see = [];
 for (const e of document.querySelectorAll(arguments[0])) { const r = e.getBoundingClientRect(); if (!r.width || getComputedStyle(e).visibility === 'hidden') continue; const id = e.id || e.className + ' ' + e.textContent.slice(0, 20);
@@ -412,8 +501,8 @@ def speed():
 
 
 try:
-    for name in sys.argv[1:] or ('play', 'save', 'deep', 'forge', 'look', 'tall', 'speed'):
-        {'play': play, 'save': save, 'deep': deep, 'forge': forge, 'look': look, 'tall': tall, 'speed': speed}[name]()
+    for name in sys.argv[1:] or ('play', 'save', 'desk', 'equip', 'deep', 'forge', 'look', 'tall', 'speed'):
+        {'play': play, 'save': save, 'desk': desk, 'equip': equip, 'deep': deep, 'forge': forge, 'look': look, 'tall': tall, 'speed': speed}[name]()
     print('ALL OK')
 finally:
     d.quit()
