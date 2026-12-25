@@ -29,7 +29,7 @@ function stick(c, k, f = 0) {
 
 const app = $('app'), stage = $('stage');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const joy = { on: false, id: 0, x0: 0, y0: 0, x: 0, y: 0 };     // 손가락을 댄 곳과 지금 있는 곳
+const joy = { on: false, id: 0, x0: 0, y0: 0, x: 0, y: 0 };     // 막대의 가운데와 손가락이 지금 있는 곳
 
 /* ───────── 그림 굽기 ───────── */
 const sheet = (w, h) => {
@@ -163,7 +163,7 @@ function bakeAll() {
         c.fillStyle = g;
         c.fillRect(-50, -50, 100, 100);
     });
-    PAPER.pointer = panel(60, 60, z, c => { oval(c, 0, 0, 17, 17, CREAM); fill(c, 'M26 0L13.6 8.4V-8.4Z', CREAM); });     // 화면 밖의 물건을 가리키는 것
+    PAPER.pointer = panel(60 * FAR, 60 * FAR, z, c => { c.scale(FAR, FAR); oval(c, 0, 0, 17, 17, CREAM); fill(c, 'M26 0L13.6 8.4V-8.4Z', CREAM); });     // 화면 밖의 물건을 가리키는 것
     PAPER.white = panel(4 / z, 4 / z, z, c => { c.fillStyle = '#fff'; c.fillRect(-4, -4, 8, 8); });     // 붓이 도형을 칠할 때 쓰는 흰 점
     DIGIT = [['#ffffff', 12], ['#ffd86e', 17]].map(([color, px]) => Array.from({ length: 10 }, (_, i) => panel(px * .62 + 5, px + 6, z, c => {
         c.font = `800 ${px}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
@@ -195,12 +195,13 @@ function packAtlas(all) {
 }
 
 /* ───────── 화면 크기와 화질 ───────── */
+const FAR = 1.5;             // 얼마나 멀리서 보는지: 클수록 넓게 보이고 캐릭터가 작아짐 (바꾸면 tests/sim_seogo.py의 view도)
 let quality = 1;             // 느린 기기에서는 해상도를 낮춤 (seogo.js의 adapt)
 let full = 0, baked = 0, bakedAt = '';     // 화질을 낮추지 않았을 때의 배율, 그림을 구운 배율과 스테이지
 function resize(force = false) {
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h || !SHEET) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1), want = clamp(Math.sqrt(w * h) / 545, .82, 1.7) * dpr;     // 어느 기기에서나 비슷한 넓이가 보이게
+    const dpr = Math.min(2, window.devicePixelRatio || 1), want = clamp(Math.sqrt(w * h) / 545, .82, 1.7) / FAR * dpr;     // 어느 기기에서나 비슷한 넓이가 보이게
     if (force || bakedAt !== G.stage || Math.abs(want / full - 1) > .06) {
         full = want;
         baked = Math.min(full, pen.limit / 1500);     // 그림 한 장의 크기에 한도가 있는 기기에서는 조금 작게 구워 늘려 그림
@@ -413,11 +414,12 @@ function drawPointers(hw, hh) {
     for (const o of items) {
         const dx = o.x - G.x, dy = o.y - G.y;
         if (Math.abs(dx) < hw - 10 && Math.abs(dy) < hh - 10) continue;
-        const k = Math.min((hw - 30) / Math.max(1, Math.abs(dx)), (hh - 74) / Math.max(1, Math.abs(dy))), x = G.x + dx * k, y = G.y + dy * k, a = Math.atan2(dy, dx);
+        const k = Math.min((hw - 30 * FAR) / Math.max(1, Math.abs(dx)), (hh - 74 * FAR) / Math.max(1, Math.abs(dy))), x = G.x + dx * k, y = G.y + dy * k, a = Math.atan2(dy, dx);
         put(PAPER.pointer, x, y, 1, 1, a);
-        put(SPR[o.k][0].r, x, y, .58, .58);
+        put(SPR[o.k][0].r, x, y, .58 * FAR, .58 * FAR);
     }
 }
+/* 마우스로 끌 때의 막대. 휴대폰의 고정한 막대는 seogo.html의 #pad */
 function drawStick() {
     const k = view.w / stage.clientWidth, x0 = ox + joy.x0 * k, y0 = oy + joy.y0 * k;     // 손가락 자리는 화면의 길이라 게임 안의 길이로 바꿈
     disc(x0, y0, 52 * k, CREAM, .1);
@@ -444,7 +446,7 @@ function draw() {
     if (G.mode === 'play' || G.mode === 'level' || G.mode === 'pause') bar(G.x, G.y + 34, 40, G.hp / G.m.max, G.hp / G.m.max < .3 ? '#ff5d52' : '#6fdc5a');
     drawNumbers();
     if (G.wipe > 0) slab(ox + view.w * ((1 - G.wipe / .5) * 1.9 - .33) - view.h * .175, oy + hh, view.w * .17, 0, -view.h * .175, hh, '#fff0f6', .45);     // 지우개가 화면을 비스듬히 쓸고 지나감
-    if (playing) { drawPointers(hw, hh); if (joy.on) drawStick(); }
+    if (playing) { drawPointers(hw, hh); if (joy.on && !TOUCH) drawStick(); }
     pen.done();
 }
 

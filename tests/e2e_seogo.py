@@ -102,26 +102,36 @@ def play():
     assert js("return document.querySelector('#game-seogo img').naturalWidth > 0")
     tap('#game-seogo')
     wait("location.pathname === '/games/seogo/' && typeof ready !== 'undefined' && ready")
-    assert text('.go') == '스테이지 큰 서고 캐릭터 견습 사서 재주 아직 없어요 시작하기 화면을 누른 채 끌면 움직이고, 공격은 저절로 나가요.', text('.go')
+    assert text('.go') == '스테이지 큰 서고 캐릭터 견습 사서 재주 아직 없어요 시작하기 왼쪽 아래 스틱으로 움직이고, 공격은 저절로 나가요.', text('.go')
     assert text('.rank').startswith('이번 주 가족 순위') and 'mama1 6:40 12,250' in text('.rank'), text('.rank')
     assert js("return document.getElementById('site-top').offsetHeight > 0")
     assert js("const l = ov.querySelector('.logo'); return l.naturalWidth > 0 && l.alt") == '서고의 밤' and '해금 0/19' in text('.three')
     step('처음 화면')
 
-    # ---- 시작: 위쪽 바가 사라지고, 누른 채 끌면 움직이고, 1초 움직이면 안내가 사라지고, 떼면 멈춤
+    # ---- 시작: 위쪽 바가 사라지고, 왼쪽 아래에 고정한 스틱으로 움직이고, 1초 움직이면 안내가 사라지고, 떼면 멈춤
     tap('[data-do=begin]')
     wait("G.mode === 'play' && !G.bot && page === 'play'")
     assert js("return document.getElementById('site-top').offsetHeight") == 0 and text('#time') in ('10:00', '9:59')
-    assert text('#hint') == '화면을 누른 채 끌어 보세요' and js("return document.getElementById('hint').classList.contains('on')")
-    touch('touchStart', (200, 600)); touch('touchMove', (240, 600)); touch('touchMove', (262, 600))
+    assert text('#hint') == '왼쪽 아래 스틱을 움직여 보세요' and js("return document.getElementById('hint').classList.contains('on')")
+    PAD = "(r => [r.x + r.width / 2, r.y + r.height / 2])(document.getElementById('pad').getBoundingClientRect())"
+    px, py = js('return ' + PAD)
+    assert px < 120 and py > 844 - 120 and js("return getComputedStyle(document.getElementById('pad')).visibility") == 'visible', (px, py)
+    # 스틱에서 먼 곳(오른쪽 아래, 위쪽)은 끌어도 움직이지 않음
+    for x, y in ((300, 700), (100, 400)):
+        touch('touchStart', (x, y)); touch('touchMove', (x + 40, y)); time.sleep(.2); touch('touchEnd')
+        assert js('return [G.x, G.y, joy.on]') == [0, 0, False], (x, y)
+    # 가운데가 아닌 곳을 눌러도 스틱 가운데에서 그쪽으로 가고, 멀리 끌어도 스틱은 제자리. 손잡이는 스틱 안에 머묾
+    touch('touchStart', (px + 30, py)); touch('touchMove', (px + 80, py)); touch('touchMove', (px + 190, py))
     wait("!document.getElementById('hint').classList.contains('on')")      # PC가 바쁘면 게임 안의 1초가 더 걸림
     x, y = js('return [G.x, G.y]')
     assert x > 100 and abs(y) < 5, (x, y)
-    touch('touchMove', (262, 520)); touch('touchMove', (210, 480)); time.sleep(.4)
+    knob = "(r => r.x + r.width / 2)(document.querySelector('#pad i').getBoundingClientRect())"
+    assert js('return ' + PAD) == [px, py] and 30 < js('return ' + knob) - px < 40, js('return ' + knob)
+    touch('touchMove', (px + 60, py - 80)); touch('touchMove', (px, py - 80)); time.sleep(.4)
     assert js('return G.y') < y - 20
     touch('touchEnd'); time.sleep(.12)
     a = js('return [G.x, G.y]'); time.sleep(.25)
-    assert a == js('return [G.x, G.y]')
+    assert a == js('return [G.x, G.y]') and abs(js('return ' + knob) - px) < 1
     step('손가락으로 움직이기')
 
     # ---- 레벨업: 셋 중 하나, 고르는 동안 시간이 멈춤, 다시 뽑기, 누른 것이 들어옴
@@ -233,10 +243,10 @@ def play():
     # 재주 단추: 한 손가락으로 끌면서 다른 손가락으로 누름. 쓰고 나면 남은 시간이 보이고 바로 또 누르면 아무 일도 없음
     tap('[data-do=begin]'); wait("page === 'play'")
     assert js('return [G.stage, G.hero, G.skill, G.w[0].k, G.m.max]') == ['yard', 'post', 'clock', 'mail', 85] and js("return G.open.slice().sort()") == ['needle']
-    assert text('#hint') == '화면을 누른 채 끌어 보세요. 재주는 오른쪽 아래 단추예요.', text('#hint')
+    assert text('#hint') == '왼쪽 아래 스틱을 움직여 보세요. 재주는 오른쪽 아래 단추예요.', text('#hint')
     ux, uy = js("const r = document.getElementById('use').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]")
-    touch('touchStart', (150, 500)); touch('touchMove', (90, 500)); time.sleep(.2)
-    touch('touchStart', (90, 500), (ux, uy)); time.sleep(.15)
+    touch('touchStart', (82, 760)); touch('touchMove', (30, 760)); time.sleep(.2)
+    touch('touchStart', (30, 760), (ux, uy)); time.sleep(.15)
     assert js('return G.freeze > 0 && G.scd > 5'), js('return [G.freeze, G.scd]')
     x = js('return G.x'); touch('touchEnd'); assert x < -20
     assert text('#use-left').isdigit() and js("return document.getElementById('use').classList.contains('wait')")

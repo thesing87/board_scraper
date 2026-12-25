@@ -56,13 +56,15 @@ def tap(sel):
     cdp('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
 
 
+FLICK = {'seogo': (90, 750)}     # 스틱이 왼쪽 아래에 고정된 게임은 그 위에서
 def flick_then_tap(g, times=4):
     """게임판에서 손가락을 휙 떼고 바로 멈춤 단추를 누르기를 되풀이해 단추가 눌린 횟수 (멈추지는 않게 여기서 가로챔)"""
     wait(LIVE[g], 30)
     js("window.CK = 0; const q = arguments[0]; window.addEventListener('click', e => { if (e.target.closest(q)) { CK++; e.stopImmediatePropagation(); } }, true)", PAUSE[g])
     for k in range(times):
-        x, y, dx, dy = (200, 540, 0, -26) if k % 2 else (200, 540, 24, 0)
-        assert js('return ' + LIVE[g] + ' && document.elementFromPoint(200, 540) === cv'), (g, k)
+        x, y = FLICK.get(g, (200, 540))
+        dx, dy = (0, -26) if k % 2 else (24, 0)
+        assert js('return ' + LIVE[g] + ' && document.elementFromPoint(arguments[0], arguments[1]) === cv', x, y), (g, k)
         cdp('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
         for i in range(1, 6):
             cdp('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x + dx * i, 'y': y + dy * i}]})

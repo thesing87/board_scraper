@@ -334,6 +334,7 @@ function happen([, what, n]) {
             const g = Math.atan2(G.y - e.y, G.x - e.x) + rnd(-.12, .12);
             e.vx = Math.cos(g) * e.v;
             e.vy = Math.sin(g) * e.v;
+            e.life = Math.max(9, 2 * R / e.v + 1);     // 화면을 다 가로지를 때까지
         }
         say.toast('먼지 박쥐 떼가 날아와요');
     } else if (what === 'ring') {
@@ -586,7 +587,7 @@ function march(n, x, y) {
     const x0 = x ?? G.x - c * R, y0 = y ?? G.y - s * R;
     for (let i = 0; i < n; i++) for (const side of [-1, 1]) {
         const e = spawn('soldier', x0 - c * i * 34 - s * side * 20, y0 - s * i * 34 + c * side * 20);
-        if (e) { e.vx = c * 92; e.vy = s * 92; e.life = 7; }
+        if (e) { e.vx = c * 92; e.vy = s * 92; e.life = Math.max(7, (R + 200) / 92); }     // 나를 지나 조금 더 갈 때까지
     }
 }
 

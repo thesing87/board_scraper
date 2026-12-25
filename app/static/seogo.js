@@ -282,6 +282,7 @@ function hud() {
     flag(stage, 'dawning', G.mode === 'dawn');
     const S = page === 'play' && !G.bot && SKILL[G.skill];     // 재주 단추: 다시 쓸 수 있을 때까지 어둡게 돌아감
     flag($('skill-box'), 'on', !!S);
+    flag($('pad'), 'on', TOUCH && page === 'play' && !G.bot);
     if (S) {
         if (was.use !== G.skill) { was.use = G.skill; $('use-pic').src = icon(S.ic); $('use').setAttribute('aria-label', `재주: ${S.n}`); }
         const left = Math.max(0, G.scd);
@@ -373,7 +374,7 @@ function home() {
         : d ? `<button type="button" class="btn main" data-do="resume">이어서 하기<small>${d.stage && d.stage !== 'lib' && STAGES[d.stage] ? `${STAGES[d.stage].n}, ` : ''}레벨 ${num(d.lv)}, 새벽까지 ${clock(RUN - d.t)}</small></button>${choices}<button type="button" class="btn" data-do="again">새로 시작</button>`
             : `${choices}<button type="button" class="btn main" data-do="begin">시작하기</button>`}
             ${grown() ? `<button type="button" class="switch" role="switch" aria-checked="${powered()}" data-do="power"><b>${d ? '새 판에 ' : ''}키운 힘 쓰기</b><small>${powered() ? `이 판은 ${OURS}에 안 올라가요` : `끄고 한 판은 ${OURS}에 올라가요`}</small><i></i></button>` : ''}
-            ${!me || !me.plays ? `<p class="how">${each(TOUCH ? '화면을 누른 채 끌면 움직이고,' : '방향키나 W A S D로, 또는 누른 채 끌어서 움직여요.', '공격은 저절로 나가요.')}</p>` : ''}
+            ${!me || !me.plays ? `<p class="how">${each(TOUCH ? '왼쪽 아래 스틱으로 움직이고,' : '방향키나 W A S D로, 또는 누른 채 끌어서 움직여요.', '공격은 저절로 나가요.')}</p>` : ''}
         </div>
         <div class="side">${rank()}<div class="pair three">
             <button type="button" class="btn" data-do="shop" ${me ? '' : 'disabled'}>힘 키우기</button><button type="button" class="btn" data-do="pick" ${me ? '' : 'disabled'}>해금 ${fresh ? `<span class="count">새로 ${fresh}</span>` : me ? `<span class="count">${opens().length}/${Object.keys(LOCKS).length}</span>` : ''}</button><button type="button" class="btn" data-do="book">도감</button></div></div>
@@ -490,7 +491,7 @@ function begin() {
     reset(false, powered() ? me.power : {}, { ...chosen(), open: opens().filter(id => /^(weapon|item)\./.test(id)).map(id => id.split('.')[1]) });
     enter();
     keep(true);
-    $('hint').innerHTML = each(...[TOUCH ? '화면을 누른 채 끌어 보세요' : '방향키나 W A S D로, 또는 누른 채 끌어서 움직여요', G.skill && (TOUCH ? '재주는 오른쪽 아래 단추예요' : '재주는 스페이스 키예요')].filter(Boolean).map(s => s + (G.skill ? '.' : '')));
+    $('hint').innerHTML = each(...[TOUCH ? '왼쪽 아래 스틱을 움직여 보세요' : '방향키나 W A S D로, 또는 누른 채 끌어서 움직여요', G.skill && (TOUCH ? '재주는 오른쪽 아래 단추예요' : '재주는 스페이스 키예요')].filter(Boolean).map(s => s + (G.skill ? '.' : '')));
     $('hint').classList.add('on');
 }
 function resume() {
@@ -761,14 +762,22 @@ function voice() {
 }
 $('mute').addEventListener('click', () => { muted = !muted; store.set('mute', muted); audio(); voice(); });
 
-/* 손가락·마우스: 누른 곳이 막대의 가운데가 되고, 멀리 끌면 가운데가 따라옴 */
-const STICK = 52;
+/* 휴대폰·태블릿: 막대가 왼쪽 아래(#pad)에 고정되어, 그 둘레를 누르면 막대 가운데에서 손가락 쪽으로 감. 다른 곳은 눌러도 움직이지 않음
+   PC의 마우스: 누른 곳이 막대의 가운데가 되고, 멀리 끌면 가운데가 따라옴 */
+const STICK = 52, NEAR = 140, KNOB = 36;     // 마우스 막대의 반지름, 고정한 막대의 가운데에서 위·오른쪽으로 눌러도 되는 데까지, 손잡이가 움직이는 데까지
 const spot = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 cv.addEventListener('pointerdown', e => {
     if (G.mode !== 'play' || G.bot || joy.on) return;
     e.preventDefault();
     audio();
-    [joy.x0, joy.y0] = [joy.x, joy.y] = spot(e);
+    const [x, y] = spot(e);
+    [joy.x0, joy.y0] = [x, y];
+    if (TOUCH) {
+        const r = $('pad').getBoundingClientRect();
+        [joy.x0, joy.y0] = spot({ clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 });
+        if (x > joy.x0 + NEAR || y < joy.y0 - NEAR) return;
+    }
+    [joy.x, joy.y] = [x, y];
     joy.on = true;
     joy.id = e.pointerId;
     try { cv.setPointerCapture(e.pointerId); } catch (err) { /* 이미 뗀 손가락 */ }
@@ -776,11 +785,21 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => {
     if (!joy.on || e.pointerId !== joy.id) return;
     [joy.x, joy.y] = spot(e);
+    if (TOUCH) return;
     const dx = joy.x - joy.x0, dy = joy.y - joy.y0, d = hyp(dx, dy);
     if (d > STICK) { joy.x0 = joy.x - dx / d * STICK; joy.y0 = joy.y - dy / d * STICK; }
 });
 for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) cv.addEventListener(name, e => { if (e.pointerId === joy.id) joy.on = false; });
 cv.addEventListener('contextmenu', e => e.preventDefault());
+/* 고정한 막대의 손잡이를 손가락 쪽으로 */
+let knobAt = '';
+function knob() {
+    const dx = joy.on ? joy.x - joy.x0 : 0, dy = joy.on ? joy.y - joy.y0 : 0, k = Math.min(1, KNOB / (hyp(dx, dy) || 1)), at = `translate(${(dx * k).toFixed(1)}px, ${(dy * k).toFixed(1)}px)`;
+    if (at + joy.on === knobAt) return;
+    knobAt = at + joy.on;
+    $('pad').firstElementChild.style.transform = at;
+    flag($('pad'), 'held', joy.on);
+}
 cv.addEventListener('touchstart', e => e.preventDefault(), { passive: false });     // 손가락을 휙 뗀 것을 크롬이 던지기로 여기면 바로 다음 단추 누름을 삼킴
 
 const keys = new Set();
@@ -911,6 +930,7 @@ function frame(now) {
     }
     draw();
     hud();
+    if (TOUCH) knob();
     dirty = false;
 }
 

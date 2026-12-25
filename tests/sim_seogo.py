@@ -37,7 +37,7 @@ const run = {
         const win = G.t >= RUN;
         return { over: G.mode === 'over', win, t: Math.round(G.t), lv: G.lv, kills: G.kills, most, boss, down: G.down, score: score(win), gold: purse(win), by: G.by, beat: G.beat, boxes: G.boxes, seen: [...seen], found: [...found], tl: Object.keys(G.tl), wk: G.w.map(w => w.k), w: G.w.map(w => w.k + (w.e ? '*' : w.l)).join(' '), ms: Date.now() - t0 };
     },
-    /* 무기 하나만 들고 12초 동안 준 피해 (1초마다) */
+    /* 무기 하나만 들고 12초 동안 준 피해 (1초마다). 적이 화면 밖에서 다가오는 처음 6초는 빼고 잼 (넣으면 멀리 닿는 무기만 세게 나옴) */
     weapon({ k, l, e, t }) {
         reset('show');
         G.t = t;
@@ -45,7 +45,7 @@ const run = {
         G.w.length = 0;
         arm(k);
         Object.assign(G.w[0], { l, e });
-        for (let i = 0; i < 60 * 12; i++) { G.need = 1e9; step(1 / 60); }
+        for (let i = 0; i < 60 * 18; i++) { if (i === 60 * 6) G.dmg = {}; G.need = 1e9; step(1 / 60); }
         return { dps: G.dmg[k] / 12 || 0, kills: G.kills };
     },
     /* t초까지 한 뒤 담고 되살려 견줌 */
@@ -95,6 +95,17 @@ const run = {
         // 줍는 물건
         out.item = {};
         for (const k of ['charm', 'scroll', 'pouch']) { fresh(); empty(); gift(k, G.x, G.y); const was = [G.buff, G.pend + G.lv, G.gold]; step(1 / 60); let coin = 0; for (const g of gems.a) if (g.coin) coin += g.v; out.item[k] = { left: items.length, buff: G.buff, up: G.pend + G.lv - was[1], coin: coin + G.gold }; }
+        // 박쥐 떼는 보이는 곳에서 사라지지 않고, 병정 줄은 나를 지나감 (넓은 화면에서도)
+        out.cross = { inside: 0, bats: 0, past: 1e9 };
+        for (let n = 0; n < 12; n++) {
+            fresh(); empty(); happen([0, 'bats', 9]);
+            const herd = new Set(foes.a);
+            for (let i = 0; i < 60 * 25 && herd.size; i++) { G.inv = 1; tick(1); for (const e of herd) if (e.dead) { herd.delete(e); out.cross.bats++; if (Math.abs(e.x - G.x) < view.w / 2 && Math.abs(e.y - G.y) < view.h / 2) out.cross.inside++; } }
+            fresh({ stage: 'press' }); empty(); march(5);
+            const e = foes.a[0], c = Math.sign(Math.round(e.vx)), s = Math.sign(Math.round(e.vy));
+            for (let i = 0; i < 60 * 25 && (e.vx || e.vy); i++) { G.inv = 1; tick(1); }
+            out.cross.past = Math.min(out.cross.past, (e.x - G.x) * c + (e.y - G.y) * s);
+        }
         // 달토끼: 한 번은 피하고, 바로 또 맞으면 다침
         fresh({ hero: 'rabbit' }); empty(); hurt(20, 'x'); const first = G.hp; G.inv = 0; hurt(20, 'x'); out.dodge = [first === G.m.max, G.hp < G.m.max];
         return { out, names: { open: WK.filter(k => WEAP[k].shut), tools: WK.filter(k => WEAP[k].shut).map(k => WEAP[k].pair), stages: Object.fromEntries(Object.entries(STAGES).map(([k, s]) => [k, { boss: s.boss, foes: s.foes }])) } };
@@ -102,8 +113,8 @@ const run = {
 };
 onmessage = ({ data }) => {
     seed(data.seed * 7919 + 13);
-    view.w = 371;
-    view.h = 803;
+    view.w = 556;     // 휴대폰(412×892)에서 보이는 넓이. seogo-draw.js의 FAR를 바꾸면 함께
+    view.h = 1204;
     try { postMessage({ ...data, ...run[data.do](data) }); } catch (e) { postMessage({ ...data, err: e.stack }); }
 };
 """
@@ -125,7 +136,7 @@ OPEN = ['scissors', 'needle', 'bell', 'club', 'charm', 'scroll', 'pouch']
 PICKS = [('lib', ''), ('post', 'roll'), ('guard', 'wind'), ('imp', 'clock'), ('printer', 'twin'), ('rabbit', '')]     # 새 스테이지마다 이 여섯으로 한 판씩, 다시 견습 사서로 네 판
 
 jobs = [dict(do='game', cards=c, power=p, seed=100 + i) for c, p, n in GAMES for i in range(n)]
-jobs += [dict(do='weapon', k=k, l=l, e=e, t=t, seed=i) for k in WEAPONS for l, e, t in LEVELS for i in range(2)]
+jobs += [dict(do='weapon', k=k, l=l, e=e, t=t, seed=i) for k in WEAPONS for l, e, t in LEVELS for i in range(8)]     # 적이 멀리서 와서 두 번으로는 들쭉날쭉함
 jobs += [dict(do='game', cards='smart', power={}, set=dict(stage=s, hero=h, skill=k, open=OPEN), seed=200 + i) for s in ('yard', 'press', 'sky') for i, (h, k) in enumerate(PICKS + [('lib', '')] * 4)]
 jobs += [dict(do='parts', seed=1)]
 jobs += [dict(do='keep', t=t, seed=7, set=s) for t, s in ((30, {}), (186, dict(stage='yard', hero='post', skill='roll', open=OPEN)), (370, dict(stage='press', hero='printer', skill='clock', open=OPEN)), (530, dict(stage='sky', hero='rabbit', skill='twin', open=OPEN)))]     # 186초는 책벌레 여왕, 370초는 촛대 도깨비, 530초는 그믐달 여우가 있을 때
@@ -201,6 +212,7 @@ assert s['wind']['blots'] == s['clock']['blots'] == 0 and s['roll']['blots'] == 
 assert 1.6 < p['twin'] < 2.4 and 1.8 < p['buff'] < 2.2, p
 assert all(i['left'] == 0 for i in p['item'].values()) and p['item']['charm']['buff'] > 7 and p['item']['scroll']['up'] == 1 and p['item']['pouch']['coin'] > 20, p['item']
 assert p['dodge'] == [True, True], p['dodge']
+assert p['cross']['bats'] == 108 and p['cross']['inside'] == 0 and p['cross']['past'] > 120, p['cross']
 
 # 3) 무기 세기: 단계마다 열네 가지의 평균과 견줘 너무 약하거나 세지 않음
 table = {}
