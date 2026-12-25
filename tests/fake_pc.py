@@ -270,7 +270,7 @@ class FakePC:
             for name, data in (('model.blend', b'BLENDER'), ('model.glb', box_glb()), ('light.glb', box_glb()), ('model.stl', b'solid'), ('hero.jpg', JPG), ('small.jpg', JPG), ('out1-before-after.jpg', JPG)):
                 job.add_file(name, data)
             job.made = {'kind': 'blender', 'prompt': spec['label'], 'seconds': 70, 'faces': 4190, 'count': 1, 'size': [1, .4, .3], 'sizes': {'blend': 9, 'glb': 9, 'stl': 9}, 'objects': [],
-                        'fix': {'changed': not spec['fix']['check'], 'check': spec['fix']['check'], 'before': 5.76, 'after': 1.07, 'faces': 3502, 'source': 'used' if len(self.came) > 1 else 'none'}}
+                        'fix': {'changed': not spec['fix']['check'], 'check': spec['fix']['check'], 'before': 5.76, 'after': 1.07, 'faces': 3502, 'source': 'used' if len(self.came) > 1 else 'none', 'eye': len(self.came) > 1}}
             return
         if '틀림' in spec['script']:
             job.text = "앞\n\n  line 2: 틀림\nNameError: name '틀림' is not defined"

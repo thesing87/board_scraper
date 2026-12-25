@@ -14,6 +14,7 @@ python tools/mesh_fix/fix.py 모델.glb --src 큰원본.glb
 | `--kind cloth\|solid` | 얇은 겹(옷)인지 속이 찬 것인지. 없으면 스스로 정함 |
 | `--check` | 고치지 않고 재기만 |
 | `--no-ai` | 로컬 AI(`gemma4:12b`)에게 보이지 않음 |
+| `--ai 주소` | 켜 둔 로컬 AI의 주소. 있으면 따로 켜지 않고 이것만 쓰고, 다 보면 모델을 내림. 관리 프로그램이 씀 |
 | `--box 폴더` | `box.py`가 있는 폴더. 블렌더를 상자에 가둬 돌리고 그래픽카드 없이 찍음. 관리 프로그램(`pc_agent/agent.py`)이 씀 |
 | `--out 폴더` | 없으면 `output/mesh_fix/<이름>/` |
 
@@ -22,6 +23,7 @@ python tools/mesh_fix/fix.py 모델.glb --src 큰원본.glb
 ## 다른 PC에서 쓰기
 
 '내 PC의 로컬 AI'를 연결한 Claude에게 "내 PC의 로컬 AI로 이 GLB 고쳐줘"라고 하면 됨(연결 도구 `repair_3d_model`). 대시보드의 '블렌더 맡기기' 스위치가 켜져 있어야 함. 색 그림이 따로인 모델(`_c·_m·_n.webp`)은 이 길로 안 됨.
+로컬 AI도 관리 프로그램이 켜서 전후 그림을 보고 찾은 흠을 결과 글에 적음(`AI가 본 흠`). 켜지지 않거나 그래픽 메모리가 9GB보다 적게 비어 있으면 AI만 건너뛰고 고치기는 끝까지 함.
 관리 프로그램은 `LocalAI\agent\mesh_fix`의 사본을 쓰므로, `fix.py`나 `mesh_blender.py`를 고쳤으면 거기에도 베낄 것(`pc_agent/install.ps1`이 하는 일).
 
 ## 나오는 것

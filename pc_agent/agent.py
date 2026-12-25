@@ -1428,6 +1428,21 @@ def blend_outputs(folder):
     return {name: path for name, path in out.items() if box.own(folder, path) and 0 < os.path.getsize(path) <= BLEND_FILE}
 
 
+def eye_ready(job, engines):
+    """3D 수정 도구가 전후 그림을 보여 줄 대화 모델을 켜 둠. → 볼 수 있는지 (안 되면 보는 것만 건너뛰고 고치기는 함)"""
+    try:
+        engines.need('ollama', job)
+        make_room(job, FIND_MEMORY)
+        if any(m.get('name') == MODEL for m in call(OLLAMA + '/api/ps', timeout=3).get('models') or []):
+            return True                                    # 이미 올라가 있음
+    except (Refused, OSError, ValueError) as e:
+        log.warning('mesh fix without the eye: %s', e)
+        return False
+    _gpu['at'] = 0
+    got = gpu_memory()
+    return got['total'] is not None and got['total'] - got['used'] > FIND_MEMORY
+
+
 def fix_model(job, engines, spec):
     """받은 GLB(1번, 있으면 2번은 줄이기 전의 원본)를 3D 수정 도구로 고침. 블렌더는 도구가 상자에 가둬 돌림.
     → (도구가 남긴 말, 결과 요약, 전후 그림). 고른 모델은 1번 자리에 놓음"""
@@ -1437,10 +1452,11 @@ def fix_model(job, engines, spec):
         raise Refused('잘못된 요청이에요.')
     if not MESH_FIX or not os.path.isfile(IMAGING_PYTHON):
         raise Refused('PC에 3D 수정 도구가 준비돼 있지 않아요.')
+    eye = eye_ready(job, engines)
     work = os.path.join(job.dir, 'fix')
     out, model = os.path.join(work, 'out'), inbox(job.id, 1)
     os.makedirs(work)
-    command = [IMAGING_PYTHON, '-X', 'utf8', MESH_FIX, model, '--no-ai', '--box', HERE, '--out', out]
+    command = [IMAGING_PYTHON, '-X', 'utf8', MESH_FIX, model, *(['--ai', OLLAMA] if eye else ['--no-ai']), '--box', HERE, '--out', out]
     command += (['--src', inbox(job.id, 2)] if count == 2 else []) + (['--faces', str(faces)] if faces else []) + (['--kind', kind] if kind else []) + (['--check'] if want.get('check') is True else [])
     job.note('3D 모델의 흠을 재는 중' if want.get('check') is True else '3D 모델의 흠을 찾아 고치는 중 (2분쯤 걸려요)')
     try:
@@ -1456,13 +1472,16 @@ def fix_model(job, engines, spec):
             report = json.load(f)
         with open(os.path.join(work, 'log.txt'), encoding='utf-8', errors='replace') as f:
             said = '\n'.join(line.strip().replace(out.replace('\\', '/') + '/', '') for line in f if not line.strip().startswith('그림 ')).strip().removeprefix('1: ')
+        if not eye:
+            said += '\n로컬 AI는 건너뜀 (AI가 켜지지 않았거나 그래픽 메모리가 모자람)'
         with open(os.path.join(out, 'look.jpg'), 'rb') as f:
             look = f.read()
         best, table = report['best'], report['table']
         if report['files']:
             os.replace(os.path.join(out, report['files'][0]), model)
         return said, {'changed': bool(report['files']), 'check': want.get('check') is True, 'before': table['지금']['bad'], 'after': table[best]['bad'],
-                      'faces': report['facts']['faces'], 'source': 'none' if count < 2 else 'unusable' if report['facts'].get('stranger') else 'used'}, look
+                      'faces': report['facts']['faces'], 'source': 'none' if count < 2 else 'unusable' if report['facts'].get('stranger') else 'used',
+                      'eye': bool(report.get('ai')) and '건너뜀' not in report['ai']}, look
     finally:
         shutil.rmtree(work, ignore_errors=True)
         box.sweep()                                        # 취소해서 도구가 치우지 못한 상자

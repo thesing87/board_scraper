@@ -1,9 +1,10 @@
 """3D 모델(GLB)의 흠을 찾아 고치는 명령 하나. 쓰는 법과 읽는 법은 README.md
-python tools/mesh_fix/fix.py <모델.glb> [--src 큰원본.glb] [--faces N] [--kind cloth|solid] [--check] [--no-ai] [--out 폴더]
+python tools/mesh_fix/fix.py <모델.glb> [--src 큰원본.glb] [--faces N] [--kind cloth|solid] [--check] [--no-ai | --ai 주소] [--out 폴더]
 원본은 건드리지 않고 새 폴더(output/mesh_fix/<이름>/)에 고친 파일·전후 그림(look.jpg)·report.json을 둠"""
 import argparse
 import base64
 import glob
+import http.client
 import io
 import json
 import os
@@ -31,6 +32,7 @@ except ImportError:      # 이 라이브러리들이 있는 가상환경으로 �
 VIEWS = ('앞', '뒤', '왼쪽', '오른쪽', '비스듬히', '뒤 비스듬히', '아래', '위')
 SHOWN = ('비스듬히', '뒤 비스듬히', '뒤', '아래')
 AI, AI_PORT = 'gemma4:12b', 11535
+AI_SECONDS = 100        # 그림을 모두 보는 데 이보다 오래 걸리면 (그래픽 메모리가 모자라 프로세서로 돌 때) 그만 봄
 BOX = None              # 있으면 블렌더를 가둘 상자 (pc_agent/box.py). 다른 PC에서 보낸 파일을 열 때
 BOX_MEMORY = 12 << 30
 ASK = '''You inspect 3D assets. The picture shows one model on a plain background. List only real defects of the model itself: dark stains or blotches that do not belong, holes or torn surface, thin black cracks, jagged broken edges, floating bits, crumpled surface. Ignore normal shading, shadows, folds, decoration and the background.
@@ -161,11 +163,12 @@ def score(out, name, ref):
 
 
 class Eye:
-    """로컬 AI의 눈. 꺼져 있으면 따로 켜고, 켠 것만 끔. 그래픽 메모리가 모자라거나 없으면 건너뜀"""
+    """로컬 AI의 눈. 꺼져 있으면 따로 켜고, 켠 것만 끔. 그래픽 메모리가 모자라거나 없으면 건너뜀.
+    주소(url)를 받으면 부른 쪽(pc_agent/agent.py)이 켜 둔 것만 쓰고, 다 보면 모델을 내려 그래픽 메모리를 돌려줌"""
 
-    def __init__(self):
-        self.url, self.mine = 'http://127.0.0.1:11434', None
-        if self.up():
+    def __init__(self, url=None):
+        self.url, self.mine, self.lent, self.used = url or 'http://127.0.0.1:11434', None, bool(url), False
+        if self.lent or self.up():
             return
         exe = shutil.which('ollama') or os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Programs', 'Ollama', 'ollama.exe')
         try:
@@ -183,28 +186,47 @@ class Eye:
         except OSError:
             return False
 
-    def look(self, path):
+    def ask(self, path, q, timeout):
+        return urllib.request.urlopen(urllib.request.Request(self.url + path, json.dumps(q).encode(), {'Content-Type': 'application/json'}), timeout=timeout)
+
+    def look(self, path, timeout=120):
         b = io.BytesIO()
         Image.open(path).convert('RGB').save(b, 'JPEG', quality=92)
-        q = dict(model=AI, stream=False, think=False, format='json', options=dict(temperature=0, num_ctx=8192, num_predict=600),
+        q = dict(model=AI, stream=False, think=False, format='json', options=dict(temperature=0, num_ctx=16384 if self.lent else 8192, num_predict=600),      # 빌린 것은 관리 프로그램과 같은 크기로 (다르면 모델을 다시 올림)
                  messages=[dict(role='user', content=ASK, images=[base64.b64encode(b.getvalue()).decode()])])
-        r = urllib.request.urlopen(urllib.request.Request(self.url + '/api/chat', json.dumps(q).encode(), {'Content-Type': 'application/json'}), timeout=120)
-        found = json.loads(json.load(r)['message']['content']).get('defects', [])
-        return [f"{d.get('what')} @ {d.get('where')}" for d in found if isinstance(d, dict)]
+        with self.ask('/api/chat', q, timeout) as r:
+            found = json.loads(json.load(r)['message']['content'])['defects']
+        plain = lambda s: ' '.join(str(s or '').split())[:80]
+        return [f"{plain(d.get('what'))} @ {plain(d.get('where'))}" for d in found if isinstance(d, dict)][:6]
 
     def see(self, out, names):
+        """→ {이름: {방향: [흠]}} (답을 읽지 못한 방향은 None), 볼 수 없었으면 {'건너뜀': 까닭}. 앞의 이름부터 봄"""
         for _ in range(20):
             if self.up():
                 break
             if not self.mine:
-                return None
+                return {'건너뜀': 'AI가 답하지 않음' if self.lent else '그래픽카드를 다른 일이 쓰는 중이거나 AI가 없음'}
             time.sleep(.5)
-        try:
-            return {n: {v: self.look(f'{out}/pic/{n}_{v}.jpg') for v in SHOWN} for n in names}
-        except (OSError, ValueError, KeyError) as e:
-            return {'건너뜀': str(e)[:200]}
+        self.used, until, got = True, time.time() + AI_SECONDS, {}
+        for n in names:
+            one = {}
+            for v in SHOWN:
+                try:
+                    one[v] = self.look(f'{out}/pic/{n}_{v}.jpg', max(5, until - time.time()))
+                except (OSError, http.client.HTTPException) as e:      # 꺼졌거나 너무 느림: 다 본 것만
+                    return got or {'건너뜀': '너무 오래 걸림' if time.time() >= until - 1 else f'AI가 답하다 멈춤 ({type(e).__name__})'}
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    one[v] = None
+            if any(w is not None for w in one.values()):
+                got[n] = one
+        return got or {'건너뜀': 'AI의 답을 읽지 못함'}
 
     def close(self):
+        if self.lent and self.used:
+            try:
+                self.ask('/api/generate', dict(model=AI, keep_alive=0), 10).close()
+            except (OSError, http.client.HTTPException):
+                pass
         if self.mine:
             subprocess.run(['taskkill', '/PID', str(self.mine.pid), '/T', '/F'], capture_output=True)
 
@@ -217,6 +239,7 @@ def main():
     a.add_argument('--kind', choices=('cloth', 'solid'), help='얇은 겹(옷)인지 속이 찬 것인지 (없으면 스스로 정함)')
     a.add_argument('--check', action='store_true', help='고치지 않고 재기만')
     a.add_argument('--no-ai', action='store_true', help='로컬 AI에게 보이지 않음')
+    a.add_argument('--ai', help='켜 둔 로컬 AI(Ollama)의 주소. 있으면 따로 켜지 않고 이것만 씀 (pc_agent/agent.py가 씀)')
     a.add_argument('--box', help='box.py가 있는 폴더. 블렌더를 가둬서 돌리고 그래픽카드 없이 찍음 (pc_agent/agent.py가 씀)')
     a.add_argument('--out')
     a = a.parse_args()
@@ -242,7 +265,7 @@ def main():
         os.makedirs(out + '/in', exist_ok=True)
         given = {k: shutil.copyfile(p, f'{out}/in/{k}.glb') for k, p in (('model', model), ('src', a.src)) if p}
         model, a.src = given['model'], given.get('src')
-    eye = None if a.no_ai else Eye()
+    eye = None if a.no_ai else Eye(a.ai)
     try:
         run(out, job='mend', model=model, src=a.src and os.path.abspath(a.src), faces=a.faces, kind=a.kind, check=a.check, maps=maps, pictures='WEBP' if webp else 'AUTO')
         facts = json.load(open(out + '/facts.json', encoding='utf-8'))
@@ -269,7 +292,7 @@ def main():
         for k in sorted((k for k in table if k != '지금' and made[k]['kind'] == 'rebuild'), key=lambda k: made[k]['faces']):
             if table[k]['bad'] < .7 * table[best]['bad'] or (not a.src and best == '지금' and table[k]['bad'] < 3 and made[k]['faces'] < facts['faces']):
                 best = k                                   # 원본 없이 가볍게 하는 것이면 모습이 거의 같으면 됨
-        said = eye.see(out, dict.fromkeys(['지금', best])) if eye else None
+        said = eye.see(out, dict.fromkeys([best, '지금'])) if eye else None
     finally:
         if eye:
             eye.close()
@@ -299,10 +322,13 @@ def main():
     for k, v in table.items():
         print(f"  {k}: {made[k]['faces'] if k in made else facts['faces']}면 뚫림 {v['hole']} 얼룩 {v['stain']} 윤곽 {v['shape']} 방향 {v['bend']} → 나쁨 {v['bad']}" + (' ★' if k == best and k != '지금' else ''))
     print('  결론:', '지금 것이 가장 나음 (바꾸지 않아도 됨)' if best == '지금' else f'{best} → {out}/{files[0]}' + (f" (+그림 {len(files) - 1}개, ref {report.get('ref')})" if len(files) > 1 else ''))
-    if said:
-        print('  AI가 본 흠:', {k: (sum(map(len, v.values())) if k == '지금' and best != '지금' else {q: w for q, w in v.items() if w}) if isinstance(v, dict) else v for k, v in said.items()})
-    elif eye:
-        print('  로컬 AI는 건너뜀 (그래픽카드를 다른 일이 쓰는 중이거나 AI가 없음)')
+    if said and '건너뜀' in said:
+        print(f"  로컬 AI는 건너뜀 ({said['건너뜀']})")
+    elif said:
+        print('  AI가 본 흠 (틀릴 수 있음):', ' → '.join(f"{'고친 것' if k != '지금' else k} {sum(len(w or []) for w in said[k].values())}곳" for k in rows if k in said))
+        for v, w in said.get(best, {}).items():
+            if w or w is None:
+                print(f'    {v}:', ' / '.join(w) if w else '답을 읽지 못함')
     print(f'  그림 {out}/look.jpg, {time.time() - t0:.0f}초')
 
 

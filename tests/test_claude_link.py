@@ -408,11 +408,12 @@ assert 'source' in use('repair_3d_model', upload_id=up8)['content'][0]['text'] a
 got = use('repair_3d_model', upload_id=up8, source='car big.glb', faces=4000)
 text = got['content'][0]['text']
 assert not got['isError'] and all(p in text for p in ('Repaired', '5.76 -> 1.07', '4,190 faces (before 3,502)', '지금 5.76', 'job_id')) and 'No high-detail' not in text, text
+assert 'AI가 본 흠' in text and 'could not look' not in text
 assert got['content'][1]['mimeType'] == 'image/jpeg' and pc.came == [GLB, GLB + b'big'] and pc.specs[-1]['fix'] == {'faces': 4000, 'kind': None, 'check': False} and pc.specs[-1]['label'] == 'car'
 repaired = int(re.search(r'job_id (\d+)', text)[1])
 assert 'before (top)' in use('get_files', job_id=repaired)['content'][0]['text'] and 'Blender scene ready' in use('run_in_blender', script=BOX, title='바퀴', job_id=repaired)['content'][0]['text'] and pc.came == [b'BLENDER']
 got = use('repair_3d_model', job_id=repaired, check=True)['content'][0]['text']
-assert 'Checked only' in got and 'No high-detail' in got and pc.came == [box_glb()], got
+assert 'could not look' in got and 'Checked only' in got and 'No high-detail' in got and pc.came == [box_glb()], got
 assert use('repair_3d_model', job_id=job)['isError'] and use('repair_3d_model', job_id=repaired, faces=5)['isError'] and use('repair_3d_model', upload_id=up6)['isError']
 up9, path9 = box()
 assert put(path9, 'man.glb', b'glTF bones')[0] == 200

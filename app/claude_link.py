@@ -467,7 +467,7 @@ TOOLS = [
           upload_id={'type': 'string', 'description': "upload_id from get_upload_link: puts the user's own .blend, .glb, .fbx, .obj or .stl files into the scene before the script runs"}),
     _tool('repair_3d_model', '3D 모델 고치기', "Finds and repairs defects of one GLB model on the home PC with a ready-made tool: small holes, floating bits and inside-out parts. Prefer it to writing a repair script for run_in_blender: it needs no code. "
           "With the high-detail original (source) it also rebuilds the shape and its textures from that, which removes dark blotches, torn surfaces and lost detail; without source it cannot do that. With faces and no source it makes the model lighter. "
-          'It measures before and after and keeps the old model unless the new one is clearly better. The original file is never changed. The picture shows before (top) and after (bottom): look at it before you tell the user that it is fixed. '
+          'It measures before and after and keeps the old model unless the new one is clearly better. The original file is never changed. The local vision model also looks at the pictures and lists the defects it sees, but it can be wrong. The picture shows before (top) and after (bottom): look at it before you tell the user that it is fixed. '
           'Usually takes 1 to 4 minutes. Models with bones or animation, and textures in separate files, are not supported.',
           job_id={'type': 'integer', 'description': 'job_id of the 3D model to repair, from generate_3d_model, run_in_blender or repair_3d_model'},
           upload_id={'type': 'string', 'description': 'upload_id from get_upload_link, with the .glb to repair and, if there is one, its high-detail original'},
@@ -584,7 +584,9 @@ def _fix_text(got, job_id, link):
             f"No version was clearly better, so the model was left as it is (job_id {job_id}). Defect score {fix['before']:g} (lower is better).")
     source = {'none': ' No high-detail original was given, so only holes, floating bits and inside-out parts could be repaired.', 'used': '',
               'unusable': ' The file given as source is a different model or could not be aligned, so it was not used.'}[fix['source']]
-    return (head + source + f"\n\nReport of the tool (Korean):\n{got['text']}\n\nget_files gives {'the repaired' if fix['changed'] else 'the unchanged'} model.glb. run_in_blender with this job_id changes it further. "
+    eye = {None: '', True: " The local vision model looked at the pictures; what it saw is in the report under 'AI가 본 흠'. It misses thin cracks and sometimes names defects that are not there, so check them in the picture.",
+           False: ' The local vision model could not look this time (reason in the report), so check the picture yourself.'}[fix.get('eye')]
+    return (head + source + eye + f"\n\nReport of the tool (Korean):\n{got['text']}\n\nget_files gives {'the repaired' if fix['changed'] else 'the unchanged'} model.glb. run_in_blender with this job_id changes it further. "
             f"The user can turn it and download it on the dashboard (login needed): {link}")
 
 
