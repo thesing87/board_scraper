@@ -24,6 +24,15 @@ const store = {
 };
 const opt = { snd: true, mus: true, q: 0, co: true, ...store.get('opt', {}) }, keep = () => store.set('opt', opt), snd = new Sound(opt);
 
+/* 단축키: 기술 셋·구르기·물약(DEEDS)의 자판 단추 opt.keys(e.code)와, 마우스 오른쪽 단추로 할 일 opt.right(DEEDS의 순번, -1이면 없음). 효과음처럼 이 기기에만 둠.
+   TAKEN: 다른 일에 쓰고 있어 고를 수 없는 단추. keyName이 빈 글이면 쓸 수 없는 단추 (F5처럼 브라우저가 쓰는 것) */
+const DEEDS = [...ACTIVE.map(i => SKILLS[i].n), '구르기', '물약'], KEYS = ['Digit1', 'Digit2', 'Digit3', 'Space', 'KeyQ'];
+const TAKEN = Object.fromEntries(Object.entries({ 걷기: 'KeyW KeyA KeyS KeyD ArrowUp ArrowDown ArrowLeft ArrowRight', 베기: 'KeyJ', '제자리에서 베기': 'ShiftLeft ShiftRight', '줍기와 말 걸기': 'KeyE KeyF', 가방: 'KeyI KeyB KeyC', '기술 나무': 'KeyK', 지도: 'KeyM Tab', '마을로 가기': 'KeyT', '동료에게 말하기': 'Enter' }).flatMap(([n, l]) => l.split(' ').map(c => [c, n])));
+const SIGNS = { Space: '띄어쓰기', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Backquote: '`' };
+const keyName = c => SIGNS[c] || (/^(Key[A-Z]|Digit\d)$/.test(c) ? c.at(-1) : /^Numpad\d$/.test(c) ? `숫자판 ${c.at(-1)}` : ''), keysOf = i => keyName(opt.keys[i]) + (opt.right === i ? ', 우클릭' : '');
+if (!Array.isArray(opt.keys) || opt.keys.length !== KEYS.length || new Set(opt.keys).size !== KEYS.length || !opt.keys.every(c => keyName(c) && !TAKEN[c])) opt.keys = [...KEYS];
+if (!Number.isInteger(opt.right) || opt.right < -1 || opt.right >= DEEDS.length) opt.right = 1;
+
 // S: 지금 층(또는 마을)의 싸움, V: 화면, hero: 내 기사, run: 마을에 있는 동안 멈춰 둔 층
 let S = null, V = null, hero = freshHero(), run = null, mode = 'title', tab = '', stop = false, over = false, moving = false;
 
@@ -351,17 +360,18 @@ function done(how) {
 /* ───────── 조작 ─────────
    컴퓨터에서는 마우스만으로도, 자판과 함께로도 함. 마우스만: 바닥을 누르면 그곳까지 걸어가고(벽은 돌아서) 괴물을 누르면 다가가 쓰러질 때까지 벰.
    자판과 함께: W A S D로 걸으면서 왼쪽 단추로 커서 쪽을 벰. 기술과 구르기도 커서 쪽으로 나감. 다른 동작을 하는 중에 누른 기술은 want에 잠깐 두었다가 이어서 함
-   mouse: on 마우스를 쓰는 중, over 커서가 게임 그림 위에 있음, left·right 지금 눌린 단추, down 왼쪽 단추로 게임을 누르는 중, foe 괴물을 눌러 시작함, cast 오른쪽 단추로 기술을 쓰는 중, t 누른 때, tap 짧게 눌러도 이때까지는 벰
+   mouse: on 마우스를 쓰는 중, over 커서가 게임 그림 위에 있음, left·right 지금 눌린 단추, down 왼쪽 단추로 게임을 누르는 중, foe 괴물을 눌러 시작함, cast 오른쪽 단추로 opt.right를 하는 중, t 누른 때, tap 짧게 눌러도 이때까지는 벰
    dest: 갈 곳 { x, z, near, who } 또는 { f 괴물 } 또는 { q 부술 물건 }, wasd: 마지막으로 자판으로 걸었음 */
 const keys = {}, stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, mouse = { on: false, over: false, left: false, right: false, down: false, foe: false, cast: false, x: 0, y: 0, t: 0, tap: 0 };
 let atk = false, dest = null, want = null, wasd = false;
 const K = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 const busy = () => mode !== 'play' || stop || !S || over || moving;
-const cast = i => { if (!busy()) { if (i === 3) S.roll(); else S.skill(i); } }, ask_ = i => { if (!busy()) want = { i, t: S.t + .35 }; };
+const cast = i => { if (!busy()) { if (i === 3) S.roll(); else S.skill(i); } }, ask_ = i => { if (!busy()) want = { i, t: S.t + .35 }; }, act = i => { if (i === 4) drink(); else if (i >= 0) ask_(i); };      // i: DEEDS의 순번
 cv.addEventListener('touchstart', e => e.preventDefault(), { passive: false });               // 휙 뗀 뒤 크롬이 다음 단추 누름을 삼키지 않게
-stage.addEventListener('contextmenu', e => e.preventDefault());
+stage.addEventListener('contextmenu', e => { e.preventDefault(); if (tab === 'keys' && catching >= 0) setRight(catching); });
 document.addEventListener('gesturestart', e => e.preventDefault());
 addEventListener('keydown', e => {
+    if (tab === 'keys' && (catching >= 0 || e.repeat) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (!e.repeat) caught(e.code); return; }      // 단축키 창에서 단추를 고르는 중. 꾹 누른 것이 고른 칸을 다시 누르지 않게 함
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat && !K[e.code] || e.target.tagName === 'INPUT' && e.target.type === 'text') return;
     if (e.code === 'Enter' && mode === 'play' && !tab && S && S.crew && $('talk').hidden) { e.preventDefault(); mates.talk(true); let_go(); if (S.town) $('talk').querySelector('input').focus(); return; }
     if (e.code === 'Escape') { if (tab) { if (mode === 'title' || !fixed) close(); } else if (mode === 'play') pause(); return; }
@@ -370,15 +380,14 @@ addEventListener('keydown', e => {
     if (e.code === 'KeyI' || e.code === 'KeyB' || e.code === 'KeyC') return tab === 'bag' ? close() : !tab || tab === 'skill' ? bag() : 0;
     if (e.code === 'KeyK') return tab === 'skill' ? close() : !tab || tab === 'bag' ? skills() : 0;
     if (stop) return;
-    if (K[e.code] || e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+    const deed = opt.keys.indexOf(e.code);
+    if (K[e.code] || deed >= 0 || e.code === 'Space' || e.code === 'Tab') e.preventDefault();
     if (K[e.code]) wasd = true;
     if (e.code === 'KeyJ' || e.code.startsWith('Arrow')) mouse.on = false;      // 자판만 쓰는 사람: 커서가 아니라 가까운 적에게
     if (e.code === 'KeyM' || e.code === 'Tab') big();
     if (e.code === 'KeyT') goTown();
     if (e.code === 'KeyE' || e.code === 'KeyF') { if (S.town) talk(); else grab(); }
-    if (/^Digit[123]$/.test(e.code)) ask_(+e.code[5] - 1);
-    if (e.code === 'Space') ask_(3);
-    if (e.code === 'KeyQ') drink();
+    if (deed >= 0) act(deed);
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 const drop = () => { stick.id = null; stick.dx = stick.dy = 0; $('stick').hidden = true; }, let_go = () => { for (const k in keys) keys[k] = false; mouse.down = mouse.cast = atk = false; dest = want = null; drop(); };
@@ -403,7 +412,7 @@ function buttons(e) {
     mouse.x = e.clientX; mouse.y = e.clientY; mouse.over = e.target === cv;
     if (l || r || e.movementX || e.movementY) mouse.on = true;
     if (l !== mouse.left) { mouse.left = l; if (!l) release(); else if (mouse.over && !busy()) press(); }
-    if (r !== mouse.right) { mouse.right = r; mouse.cast = r && mouse.over && !busy(); if (mouse.cast) ask_(1); }
+    if (r !== mouse.right) { mouse.right = r; mouse.cast = r && mouse.over && !busy(); if (mouse.cast) act(opt.right); }
 }
 for (const n of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(n, buttons, true);
 addEventListener('pointermove', e => {
@@ -535,11 +544,12 @@ function input() {
     if (dest && follow()) a = true;
     I.atk = !!a;
     // 기술은 쫓던 괴물이 아니라 커서가 가리키는 쪽으로
-    if (want || mouse.cast || keys.Digit1 || keys.Digit2 || keys.Digit3) {
+    const held = [0, 1, 2].filter(i => keys[opt.keys[i]] || mouse.cast && opt.right === i);
+    if (want || held.length) {
         const was = I.aim;
         I.aim = aim;
         if (want) { if (perform(want.i, !go) || S.t > want.t) want = null; }
-        else for (const i of [0, 1, 2]) if ((keys['Digit' + (i + 1)] || i === 1 && mouse.cast) && p.cd[i] <= 0 && p.mp >= SKILLS[ACTIVE[i]].mp) perform(i);
+        else for (const i of held) if (p.cd[i] <= 0 && p.mp >= SKILLS[ACTIVE[i]].mp) perform(i);
         I.aim = was;
     }
 }
@@ -629,7 +639,7 @@ const HEAR = {
     boss(v) { snd.play('roar', 1, { boss: 1, mother: .75, lord: .9, master: .65 }[v.k] || 1.2); if (v.k === 'mother') snd.play('toll', .8); if (v.k === 'wolf') snd.play('howl', 1, .8); snd.song('boss'); $('boss').hidden = false; $('boss').firstElementChild.textContent = v.n; say(v.n, WARN[v.k] || WARN.boss, 2.6); },
     roar: () => snd.play('roar', .8, 1.1), wind: v => { if (v.act !== 'dash') snd.play('growl', .8, .55, .3); }, crash: () => snd.play('slam', .8, 1.15), quake: v => snd.play('slam', v.soft ? .5 : 1, v.soft ? 1.3 : .85), dash: () => snd.play('growl', 1, .6, .1),
     splash: v => snd.play('splash', near(v)), jet: v => snd.play('jet', near(v)), surf: () => snd.play('surf'), toll: v => snd.play('toll', near(v), 1, .3), hold: v => snd.play('clang', .3, v.p.k === 'bowl' ? .9 : .45, .5),
-    iced() { snd.play('iced'); hint('iced', TOUCH ? '얼어붙었어요! 구르기 단추를 두드리면 빨리 풀려요' : '얼어붙었어요! 띄어쓰기를 두드리면 빨리 풀려요', .05); }, crack: () => snd.play('crack'), ice: v => snd.play('ice1', near(v), 1, .07),
+    iced() { snd.play('iced'); hint('iced', TOUCH ? '얼어붙었어요! 구르기 단추를 두드리면 빨리 풀려요' : `얼어붙었어요! ${keyName(opt.keys[3])} 단추를 두드리면 빨리 풀려요`, .05); }, crack: () => snd.play('crack'), ice: v => snd.play('ice1', near(v), 1, .07),
     valve(v) { snd.play('valve'); left(v.n, '수문을 열었어요', '마지막 수문을 열었어요'); put(true); }, bowl(v) { snd.play('bowl'); left(v.n, '화로에 불이 붙었어요', '화로가 모두 타올랐어요'); put(true); },
     chant: v => v.k === 'hag' ? snd.play('gurgle', .5 * near(v), 1.5, .2) : snd.play('fire', .3 * near(v), .6, .2), bolt: v => snd.play('fire', .5 * near(v), 1.3), claw: v => cry(CLAW, v, ['swing', .9], .6), arrow: v => snd.play('arrow', near(v)), rise: () => snd.play('bones', .5, .8, .2), burst: () => snd.play('fire', .8, .8),
     call: () => { if (S.deep === 2) snd.play('howl', .9, 1.1); say(['일어나라, 내 종들아', '물에서 무리가 기어 올라와요', '늑대 떼가 몰려와요', '쇳물에서 악마들이 튀어나와요'][S.deep], '', 1.4); }, seal(v) { snd.play('seal'); left(v.n, '봉인석을 부쉈어요', '마지막 봉인석을 부쉈어요'); },
@@ -843,7 +853,7 @@ function open(t, html) {
 }
 function shut() { P.hidden = true; tab = ''; stop = false; sel = sure = null; fixed = false; if (mode === 'play') put(); }
 /* 층이 끝난 뒤에 연 창을 닫으면 끝 창으로 돌아감 (갈 길이 사라지지 않게) */
-function close() { if (mode === 'play' && over) { sel = null; put(); endCard(); } else shut(); }
+function close() { if (tab === 'keys') { if (from === 'skill') skills(); else { shut(); pause(); } } else if (mode === 'play' && over) { sel = null; put(); endCard(); } else shut(); }
 P.addEventListener('pointerdown', e => { if (e.target === P && tab && !fixed) close(); });
 addEventListener('resize', () => { card.style.transform = ''; });
 const on = (q, f) => { for (const b of card.querySelectorAll(q)) b.onclick = e => f(b.dataset, b, e); };
@@ -903,11 +913,46 @@ function skills() {
     const node = (q, i) => { const r = h.rank[i], c = canRank(h, i); return `<button type="button" class="node ${q.top ? 'top' : ''} ${r ? 'has' : ''} ${!c ? 'can' : ''} ${i === pickAt ? 'on' : ''}" data-k="${i}" aria-label="${q.n} ${r}단계"><span class="ic"><img src="${sign(i)}" alt=""></span><b>${q.n}</b><span class="pips">${Array.from({ length: q.max }, (_, n) => `<i class="${n < r ? 'f' : ''}"></i>`).join('')}</span></button>`; };
     const reset = spent(h.rank) > 0 && resetCost(h.lv);
     open('skill', `${top_('기술 나무', S.town)}<div class="stats"><span class="pw">남은 점수 <b>${l}</b></span><span>레벨이 오를 때마다 하나씩 생겨요</span></div><div class="tree">${BRANCH.map((n, a) => `<div class="limb"><h3>${n}<small>${inBranch(h.rank, a)}점</small></h3>${SKILLS.slice(a * 5, a * 5 + 5).map((q, j) => node(q, a * 5 + j)).join('')}</div>`).join('')}</div>
-<div class="about"><div><h3>${k.n}${k.max > 1 ? ` ${r}/${k.max}` : ''}</h3><p>${k.say}${k.mp ? ` (마나 ${k.mp}${k.cd ? `, ${k.cd}초마다` : ''})` : ''}</p>${r ? `<p>지금: ${k.at(r)}</p>` : ''}${r < k.max ? `<p>${r ? '다음' : '배우면'}: <b>${k.at(r + 1)}</b></p>` : ''}${why === 'need' ? `<p>${BRANCH[b]} 갈래에 ${NEED[i % 5]}점을 찍으면 열려요</p>` : ''}</div><div class="go">${button('up', why === 'max' ? '다 배웠어요' : r ? '한 단계 올리기' : '배우기', '', why)}${S.town && reset ? button('reset', `다시 찍기<small>금화 ${num(reset)}</small>`, 'dim', h.gold < reset) : ''}</div></div>`);
+<div class="about"><div><h3>${k.n}${k.max > 1 ? ` ${r}/${k.max}` : ''}</h3><p>${k.say}${k.mp ? ` (마나 ${k.mp}${k.cd ? `, ${k.cd}초마다` : ''})` : ''}</p>${r ? `<p>지금: ${k.at(r)}</p>` : ''}${r < k.max ? `<p>${r ? '다음' : '배우면'}: <b>${k.at(r + 1)}</b></p>` : ''}${why === 'need' ? `<p>${BRANCH[b]} 갈래에 ${NEED[i % 5]}점을 찍으면 열려요</p>` : ''}${!TOUCH && ACTIVE.includes(i) ? `<p class="bind">단축키 <b>${keysOf(ACTIVE.indexOf(i))}</b><button type="button" data-bind>바꾸기</button></p>` : ''}</div><div class="go">${button('up', why === 'max' ? '다 배웠어요' : r ? '한 단계 올리기' : '배우기', '', why)}${S.town && reset ? button('reset', `다시 찍기<small>금화 ${num(reset)}</small>`, 'dim', h.gold < reset) : ''}</div></div>`);
     on('[data-k]', d => { pickAt = +d.k; skills(); });
+    on('[data-bind]', () => { binds('skill'); listen(ACTIVE.indexOf(i)); });
     on('[data-up]', () => { h.rank[i]++; S.stat(); snd.play('equip', 1, .8); refresh(); put(); skills(); });
     on('[data-reset]', () => ask('기술을 다시 찍을까요?', `찍은 점수 ${spent(h.rank)}점을 모두 돌려받아요. 금화 ${num(reset)}이 들어요.`, [['다시 찍기', () => { h.gold -= reset; h.rank = newRank(); S.stat(); snd.play('level', .6); refresh(); put(true); skills(); }], ['그만두기', () => skills(), 'dim']]));
 }
+
+/* 단축키 창 (컴퓨터에서만). back: 닫으면 돌아갈 창, catching: 단추를 누르기를 기다리는 칸 (-1이면 없음) */
+const MOUSE = '<svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 1v6h5V6a5 5 0 0 0-5-5z" fill="currentColor"></path><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.4"></rect></svg>';
+let catching = -1, from = '';
+function binds(back = '') {
+    from = back; catching = -1;
+    open('keys', `${top_('단축키')}<p class="note">칸을 누른 뒤, 쓰고 싶은 단추를 누르세요</p><div class="two"><div class="binds">${DEEDS.map((n, i) => `<div><img src="${i < 3 ? sign(ACTIVE[i]) : i === 3 ? art('k_roll.webp') : icon('potion')}" alt=""><span>${n}</span><button type="button" data-b="${i}"></button></div>`).join('')}</div>
+<div><p class="rb">${MOUSE} 마우스 오른쪽 단추</p><div class="picks">${[...DEEDS, '쓰지 않음'].map((n, i) => `<button type="button" data-r="${i < DEEDS.length ? i : -1}">${n}</button>`).join('')}</div><p class="tell" aria-live="polite"></p><div class="go">${button('w', '처음대로 되돌리기', 'dim')}</div></div></div>`);
+    on('[data-b]', d => listen(+d.b));
+    on('[data-r]', d => setRight(+d.r));
+    on('[data-w]', () => { opt.keys = [...KEYS]; opt.right = 1; bound('처음 단축키로 되돌렸어요'); });
+    drawBinds('');
+}
+function drawBinds(t) {
+    fixed = catching >= 0;      // 고르는 중에는 창 밖을 눌러도 닫히지 않게
+    for (const b of card.querySelectorAll('[data-b]')) { const i = +b.dataset.b, me = i === catching; b.classList.toggle('on', me); b.textContent = me ? '누르세요' : keyName(opt.keys[i]); b.setAttribute('aria-label', `${DEEDS[i]} 단축키, ${b.textContent}`); }
+    for (const b of card.querySelectorAll('[data-r]')) b.setAttribute('aria-pressed', +b.dataset.r === opt.right);
+    card.querySelector('.tell').textContent = t;
+}
+const listen = i => { catching = i; drawBinds(`${DEEDS[i]}에 쓸 단추를 누르세요. Esc를 누르면 그만둬요`); };
+const bound = t => { catching = -1; keep(); tags(); snd.play('tick'); drawBinds(t); };
+const setRight = i => { opt.right = i; bound(i < 0 ? '우클릭에는 아무것도 나가지 않아요' : i === 4 ? '우클릭하면 물약을 마셔요' : i === 3 ? '우클릭하면 굴러요' : `우클릭하면 ${iga(DEEDS[i])} 나가요`); };
+/* 고르는 중에 누른 단추. 다른 칸에서 쓰던 것이면 서로 바꿈 */
+function caught(c) {
+    const i = catching, n = keyName(c), j = opt.keys.indexOf(c);
+    if (c === 'Escape') { catching = -1; return drawBinds(''); }
+    if (TAKEN[c]) return drawBinds(`${n || (c.startsWith('Arrow') ? '화살표' : c.replace(/(Left|Right)$/, ''))} 단추는 ${TAKEN[c]}에 쓰고 있어요. 다른 단추를 눌러 주세요`);
+    if (!n) return drawBinds('이 단추는 쓸 수 없어요. 글자나 숫자 단추를 눌러 주세요');
+    if (j >= 0) opt.keys[j] = opt.keys[i];
+    opt.keys[i] = c;
+    bound(j >= 0 && j !== i ? `${DEEDS[i]}에 ${n}, ${DEEDS[j]}에 ${keyName(opt.keys[j])}. 서로 바꿨어요` : `${DEEDS[i]}에 ${n} 단추를 정했어요`);
+}
+/* 게임 화면의 기술 단추에 지금 단축키를 적음 */
+function tags() { [...E.sk, $('b-roll')].forEach((b, i) => { b.querySelector('em').innerHTML = keyName(opt.keys[i]) + (opt.right === i ? MOUSE : ''); }); }
 
 /* 대장장이: 벼리기와 능력 다시 새기기 */
 function smith() {
@@ -1011,8 +1056,9 @@ function blessing() {
 
 function pause() {
     if (mode !== 'play' || tab || over || moving || !S) return;
-    open('pause', `${top_('잠깐 멈춤')}<div class="opts"><label>효과음<input type="checkbox" data-o="snd" ${opt.snd ? 'checked' : ''}></label><label>음악<input type="checkbox" data-o="mus" ${opt.mus ? 'checked' : ''}></label><label>가벼운 그림 (느릴 때)<input type="checkbox" data-o="q" ${opt.q ? 'checked' : ''}></label>${window.GUEST ? '' : `<label>가족과 함께 하기<input type="checkbox" data-o="co" ${opt.co ? 'checked' : ''}></label>`}</div>${TOUCH ? '' : '<p class="keys"><b>왼쪽 단추</b> 바닥은 걷기, 괴물은 베기. <b>오른쪽 단추</b> 불꽃 가르기. <b>W A S D</b> 걷기, 걸으면서 왼쪽 단추로 커서 쪽을 베기. <b>Shift</b>를 누른 채 왼쪽 단추는 제자리에서 베기. <b>1 2 3</b> 기술, <b>띄어쓰기</b> 구르기, <b>Q</b> 물약, <b>I</b> 가방 (장비를 두 번 누르면 바로 끼기), <b>K</b> 기술 나무, <b>Tab</b> 지도, <b>T</b> 마을로, <b>E</b> 줍기·말 걸기, <b>Enter</b> 동료에게 말하기</p>'}${S.crew && !S.town ? '<p class="note gap">함께 하는 동안에는 창을 열어도 싸움이 멈추지 않아요</p>' : ''}${online ? '' : '<p class="note gap">지금은 이 기기에만 저장하고 있어요. 연결되면 계정에도 올려요.</p>'}<div class="go gap">${button('x', '이어 하기')}</div><div class="go gap">${S.town ? '' : button('t', '마을로', 'dim') + (S.ab || S.crew || S.visit ? '' : button('n', '이 층 새로', 'dim'))}${button('q', '처음 화면으로', 'dim')}</div>`);
+    open('pause', `${top_('잠깐 멈춤')}<div class="opts"><label>효과음<input type="checkbox" data-o="snd" ${opt.snd ? 'checked' : ''}></label><label>음악<input type="checkbox" data-o="mus" ${opt.mus ? 'checked' : ''}></label><label>가벼운 그림 (느릴 때)<input type="checkbox" data-o="q" ${opt.q ? 'checked' : ''}></label>${window.GUEST ? '' : `<label>가족과 함께 하기<input type="checkbox" data-o="co" ${opt.co ? 'checked' : ''}></label>`}</div>${TOUCH ? '' : `<p class="keys"><b>왼쪽 단추</b> 바닥은 걷기, 괴물은 베기. ${opt.right < 0 ? '' : `<b>오른쪽 단추</b> ${DEEDS[opt.right]}. `}<b>W A S D</b> 걷기, 걸으면서 왼쪽 단추로 커서 쪽을 베기. <b>Shift</b>를 누른 채 왼쪽 단추는 제자리에서 베기. <b>${opt.keys.slice(0, 3).map(keyName).join(' ')}</b> 기술, <b>${keyName(opt.keys[3])}</b> 구르기, <b>${keyName(opt.keys[4])}</b> 물약, <b>I</b> 가방 (장비를 두 번 누르면 바로 끼기), <b>K</b> 기술 나무, <b>Tab</b> 지도, <b>T</b> 마을로, <b>E</b> 줍기·말 걸기, <b>Enter</b> 동료에게 말하기</p><div class="go">${button('bind', '단축키 바꾸기', 'dim')}</div>`}${S.crew && !S.town ? '<p class="note gap">함께 하는 동안에는 창을 열어도 싸움이 멈추지 않아요</p>' : ''}${online ? '' : '<p class="note gap">지금은 이 기기에만 저장하고 있어요. 연결되면 계정에도 올려요.</p>'}<div class="go gap">${button('x', '이어 하기')}</div><div class="go gap">${S.town ? '' : button('t', '마을로', 'dim') + (S.ab || S.crew || S.visit ? '' : button('n', '이 층 새로', 'dim'))}${button('q', '처음 화면으로', 'dim')}</div>`);
     for (const b of card.querySelectorAll('[data-o]')) b.onchange = () => { const k = b.dataset.o; if (k === 'q') light(b.checked ? 1 : 0); else if (k === 'co') { opt.co = b.checked; if (opt.co) live.open(); else { live.close(true); live.me = 0; band(); gateway(); mates.panel(); } } else { opt[k] = b.checked; snd.set(); } keep(); muted(); };
+    on('[data-bind]', () => binds());
     on('[data-t]', () => { shut(); goTown(); });
     on('[data-n]', () => { const d = S.depth; ask('이 층을 새로 할까요?', '층의 모양과 괴물이 새로 바뀌어요. 레벨과 장비는 그대로예요.', [['새로 하기', () => { shut(); dive({ depth: d }); }], ['그만두기', shut, 'dim']]); });
     on('[data-q]', () => { shut(); home(); });
@@ -1098,10 +1144,11 @@ async function load() {
     requestAnimationFrame(loop);
 }
 $('retry').onclick = load;
+tags();
 load();
 
 // 시험(tests/)에서 씀
 window.blackbell = {
-    live, mates, meet, dive, band, deeper, snd, step, begin, home, town, enter, goTown, bag, skills, smith, trader, trunk, journey, pit, plunge, pause, put, push, connect, statsOf,
-    get S() { return S; }, get V() { return V; }, get hero() { return hero; }, get run() { return run; }, get mode() { return mode; }, get tab() { return tab; }, get doc() { return doc; }, get ready() { return ready; }, get stop() { return stop; }, get ms() { return ms; }, get online() { return online; }, SK,
+    live, mates, meet, dive, band, deeper, snd, step, begin, home, town, enter, goTown, bag, skills, binds, smith, trader, trunk, journey, pit, plunge, pause, put, push, connect, statsOf,
+    get S() { return S; }, get V() { return V; }, get hero() { return hero; }, get run() { return run; }, get mode() { return mode; }, get tab() { return tab; }, get doc() { return doc; }, get ready() { return ready; }, get stop() { return stop; }, get opt() { return opt; }, get ms() { return ms; }, get online() { return online; }, SK,
 };
