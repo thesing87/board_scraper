@@ -9,9 +9,10 @@ export class Bot {
     const s = this.s, F = s.F, l = s.loot.find(q => q.t > 1 && (q.it || q.key) && s.h.bag.length < 18); if (l) return [l.x, l.z];
     const hurt = s.p.hp < s.s.hp * .5, al = F.props.find(p => p.k === 'altar' && !p.used); if (hurt && al && s.p.pot < 1) return [al.x, al.z, 2];
     if (s.exitAt) { if (hypot(s.p.x - s.exitAt.x, s.p.z - s.exitAt.z) < 2 && !s.away && s.t % 6 < 3) return [s.exitAt.x + 3, s.exitAt.z + 4]; return [s.exitAt.x, s.exitAt.z]; }
-    const near = (a, b) => hypot(a.x - s.p.x, a.z - s.p.z) - hypot(b.x - s.p.x, b.z - s.p.z), live = s.foes.filter(f => f.hp > 0 && f.room !== 9), ch = F.props.find(p => p.k === 'chest' && !p.used), seal = F.props.filter(p => p.k === 'seal' && !p.gone).sort(near)[0];
+    const near = (a, b) => hypot(a.x - s.p.x, a.z - s.p.z) - hypot(b.x - s.p.x, b.z - s.p.z), live = s.foes.filter(f => f.hp > 0 && f.room !== 9), ch = F.props.find(p => p.k === 'chest' && !p.used), seal = F.props.filter(p => p.k === 'seal' && !p.gone).sort(near)[0], work = !s.open && F.props.filter(p => ['valve', 'bowl'].includes(p.k) && !p.used).sort(near)[0];
+    if (work && work.turn > 0 && work.on) return [work.x, work.z, 1.2]; if (s.p.chill > 70) { const f = F.lights.filter(l => l.k === 'coal' && s.seen[(l.z / CELL | 0) * F.W + (l.x / CELL | 0)]).sort(near)[0]; if (f && hypot(f.x - s.p.x, f.z - s.p.z) < 14) return [f.x, f.z, 1.5]; }
     if (live.length && !((s.key || s.open) && this.k > .9)) { live.sort(near); return [live[0].x, live[0].z]; }
-    if (ch) return [ch.x, ch.z, 1.8]; if (seal) { this.hit = seal; return [seal.x, seal.z]; } const g = s.open && s.boss.hp > 0 ? s.boss : { x: (F.gate[0][0] + .5) * CELL, z: (F.gate[0][1] + .5) * CELL }; return [g.x, g.z];
+    if (ch) return [ch.x, ch.z, 1.8]; if (work) return [work.x, work.z, 1.2]; if (seal) { this.hit = seal; return [seal.x, seal.z]; } const g = s.open && s.boss.hp > 0 ? s.boss : { x: (F.gate[0][0] + .5) * CELL, z: (F.gate[0][1] + .5) * CELL }; return [g.x, g.z];
   }
   walk([x, z]) {
     const s = this.s, F = s.F, a = (s.p.z / CELL | 0) * F.W + (s.p.x / CELL | 0), b = (z / CELL | 0) * F.W + (x / CELL | 0); if (s.clear(s.p.x, s.p.z, x, z)) return [x - s.p.x, z - s.p.z];
@@ -31,14 +32,16 @@ export class Bot {
     while (leftOf(h) > 0) { const i = [...order, ...Object.keys(SK)].map(k => SK[k]).find(j => !canRank(h, j) && (h.rank[j] < order.filter(k => SK[k] === j).length + 1 || !order.some(k => !canRank(h, SK[k])))); if (i == null) break; h.rank[i]++; s.stat(); }
     const near = s.foes.filter(f => f.hp > 0 && f.st !== 'sleep' && hypot(f.x - p.x, f.z - p.z) < 9 && s.clear(p.x, p.z, f.x, f.z)), close = near.filter(f => hypot(f.x - p.x, f.z - p.z) < 3.6 + f.r); I.atk = false;
     if (p.hp < s.s.hp * (.3 + .2 * this.k)) s.potion();
+    if (p.st === 'ice') { if (Math.random() < .3 + this.k * .6) s.roll(); return; }
     // 위험하면 구르기: 잘할수록 자주 알아챔
+    const w0 = s.surges.find(q => !q.hit && hypot(p.x - q.x, p.z - q.z) - q.r > 0 && hypot(p.x - q.x, p.z - q.z) - q.r < 1.6); if (w0 && Math.random() < .25 + .6 * this.k) { I.x = w0.x - p.x; I.z = w0.z - p.z; if (s.roll()) return; }
     const m = s.marks.find(m => m.t > m.dur * .45 && hypot(p.x - (m.f || m).x, p.z - (m.f || m).z) < 5), b = s.shots.find(q => q.k !== 'wave' && !q.mine && hypot(q.x - p.x, q.z - p.z) < 2.2);
     if ((m || b) && Math.random() < .12 + .7 * this.k) { const q = m ? m.f || m : b, a = atan2(p.x - q.x, p.z - q.z) + (m && m.k !== 'line' ? 0 : 1.4); I.x = sin(a); I.z = cos(a); if (s.roll()) return; }
     if (near.length) {
       if (close.length >= 2 - (this.k > .3 ? 0 : 0) && Math.random() < .5 + this.k * .5 && s.skill(0)) return; if ((near.length >= 2 || this.build === 'steel') && Math.random() < .2 + this.k * .5 && s.skill(2)) return; if (near.length && Math.random() < (this.build === 'fire' ? .6 : .1 + .25 * this.k) && s.skill(1)) return;
       const f = near.sort((a, b) => hypot(a.x - p.x, a.z - p.z) - hypot(b.x - p.x, b.z - p.z))[0], d = hypot(f.x - p.x, f.z - p.z) - f.r; I.atk = d < s.s.reach; if (d > s.s.reach - .3) { I.x = f.x - p.x; I.z = f.z - p.z; const l = hypot(I.x, I.z); I.x /= l; I.z /= l; } else I.x = I.z = 0; return;
     }
-    this.hit = null; const g = this.goal(), w = this.walk(g); if (this.hit && hypot(this.hit.x - p.x, this.hit.z - p.z) < s.s.reach + .2) { I.x = I.z = 0; I.atk = true; return; } if (!w) { I.x = I.z = 0; this.lost = true; return; } const l = hypot(...w) || 1; I.x = w[0] / l; I.z = w[1] / l;
+    this.hit = null; const g = this.goal(), w = this.walk(g); if (g[2] && hypot(g[0] - p.x, g[1] - p.z) < g[2] + .6) { I.x = I.z = 0; this.wait = (this.wait || 0) + 1; if (this.wait < 60) return; this.wait = 0; } if (this.hit && hypot(this.hit.x - p.x, this.hit.z - p.z) < s.s.reach + .2) { I.x = I.z = 0; I.atk = true; return; } if (!w) { I.x = I.z = 0; this.lost = true; return; } const l = hypot(...w) || 1; I.x = w[0] / l; I.z = w[1] / l;
     if (hypot(p.x - this.last[0], p.z - this.last[1]) < .05) { if (++this.stuck > 4) { const a = Math.random() * 6.3; I.x = sin(a); I.z = cos(a); this.think = .4; if (this.stuck > 40) this.jam = true; I.atk = Math.random() < .5; } } else this.stuck = 0; this.last = [p.x, p.z];
   }
 }

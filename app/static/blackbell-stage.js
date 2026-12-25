@@ -1,8 +1,10 @@
-// 층의 모양: 바닥, 벽(먼 벽은 높고 앞을 가리는 가까운 벽은 낮음), 소품, 횃불 불꽃, 쇠창살 문
+// 층의 모양: 바닥, 벽(먼 벽은 높고 앞을 가리는 가까운 벽은 낮음), 소품, 횃불 불꽃, 쇠창살 문, 물길과 눈
 import * as T from '/vendor/three/three.module.min.js';
 import { CELL } from './blackbell-rules.js';
 import { lit, U } from './blackbell-light.js';
-const { PI, max, min, abs, sin, cos, sqrt } = Math, TALL = 3.3, LOW = .55;
+const { PI, max, min, abs, sin, cos, sqrt } = Math, TALL = 3.3, LOW = .55, BED = .5, TOP = -.13;      // BED: 물길의 깊이, TOP: 물낯의 높이
+const COLUMN = ['pillar', 'mossp', 'icep'], DARK = ['seal', 'pool', 'shroom', 'moon'];      // DARK: 불꽃이 없는 빛
+const NOISE = 'float h2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); } float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1,0)), f.x), mix(h2(i + vec2(0,1)), h2(i + vec2(1,1)), f.x), f.y); }';
 
 class Mesher {
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.s = []; this.i = []; }
@@ -20,12 +22,13 @@ class Mesher {
 }
 
 export class Stage {
-  constructor(F, A) {
-    this.F = F; this.A = A; this.root = new T.Group(); this.junk = []; this.gone = [];
+  /* r: 지역 (0 납골당, 1 지하 수로, 2 성채) */
+  constructor(F, A, r = 0) {
+    this.F = F; this.A = A; this.r = r; const mat = k => A.mat[k + (r || '')] || A.mat[k], pool = (x, y) => F.pool && x >= 0 && y >= 0 && x < F.W && y < F.H && F.pool[y * F.W + x]; this.root = new T.Group(); this.junk = []; this.gone = [];
     const open = (x, y) => x >= 0 && y >= 0 && x < F.W && y < F.H && F.g[y * F.W + x] > 0;
     // 바닥
     const fl = new Mesher(), bo = new Mesher(), out = new Mesher(), br = F.end === 'boss' && F.rooms.find(q => q.boss);
-    for (let y = 0; y < F.H; y++) for (let x = 0; x < F.W; x++) if (open(x, y) && F.g[y * F.W + x] !== 201) { const v = F.g[y * F.W + x], boss = br && v === 9, x0 = x * CELL, z0 = y * CELL, x1 = x0 + CELL, z1 = z0 + CELL, k = boss ? .1 : F.town ? (v === 200 ? .13 : .17) : .235, ox = boss ? br.x * CELL : 0, oz = boss ? br.y * CELL : 0, q = (a, b) => [(a - ox) * k, -(b - oz) * k]; (boss ? bo : v === 200 ? out : fl).quad([[x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0]], [0, 1, 0], [q(x0, z1), q(x1, z1), q(x1, z0), q(x0, z0)], 1, [0, 0]); }
+    for (let y = 0; y < F.H; y++) for (let x = 0; x < F.W; x++) if (open(x, y) && F.g[y * F.W + x] !== 201) { const v = F.g[y * F.W + x], boss = br && v === 9, x0 = x * CELL, z0 = y * CELL, x1 = x0 + CELL, z1 = z0 + CELL, k = boss ? .1 : F.town ? (v === 200 ? .13 : .17) : .235, ox = boss ? br.x * CELL : 0, oz = boss ? br.y * CELL : 0, q = (a, b) => [(a - ox) * k, -(b - oz) * k]; const h = pool(x, y) ? -BED : 0; (boss ? bo : v === 200 ? out : fl).quad([[x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0]], [0, 1, 0], [q(x0, z1), q(x1, z1), q(x1, z0), q(x0, z0)], h ? .62 : 1, [0, 0]); }
     const wall = new Mesher(), trim = new Mesher();
     const tallAt = (x, y) => !open(x, y) && (open(x, y + 1) || open(x + 1, y) || open(x + 1, y + 1)), high = (x, y) => tallAt(x, y) ? TALL : LOW;
     for (let y = 0; y < F.H; y++) for (let x = 0; x < F.W; x++) {
@@ -48,18 +51,22 @@ export class Stage {
     }
     function nearOpen(x, y) { for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (open(x + a, y + b)) return true; return false; }
     const add = (geo, m, cast, get = true) => { const o = new T.Mesh(geo, m); o.castShadow = cast; o.receiveShadow = get; o.frustumCulled = false; this.root.add(o); this.junk.push(geo); return o; };
-    this.pit(F, wall, trim);
+    this.pit(F, wall, trim); if (F.pool) this.water(F, wall, pool);
     for (const [x0, z0, x1, z1] of F.rails || []) { const s = [0, 0]; trim.box(x0, 0, z0, x1, .72, z1, s, .82, 'xyzXZ'); trim.box(x0 - .07, .72, z0 - .07, x1 + .07, .86, z1 + .07, s, 1, 'xyzXZ'); for (const [x, z] of [[x0, z0], [x1 - .5, z1 - .5]]) { trim.box(x - .08, 0, z - .08, x + .58, 1.12, z + .58, s, .9, 'xyzXZ'); trim.box(x - .15, 1.12, z - .15, x + .65, 1.26, z + .65, s, 1, 'xyzXZ'); } }
-    if (fl.i.length) add(fl.geo(), F.town ? A.mat.yard : A.mat.floor, false); if (bo.i.length) add(bo.geo(), A.mat.boss, false); if (out.i.length) add(out.geo(), A.mat.earth, false); add(wall.geo(), A.mat.wall, false); add(trim.geo(), A.mat.trim, false);
+    if (fl.i.length) add(fl.geo(), F.town ? A.mat.yard : mat('floor'), false); if (bo.i.length) add(bo.geo(), mat('boss'), false); if (out.i.length) add(out.geo(), A.mat.earth, false); add(wall.geo(), mat('wall'), false); add(trim.geo(), mat('trim'), false);
     // 소품: 종류마다 한 번에 그림
     this.inst = {}; const by = {}; for (const p of F.props) if (!p.gone) (by[p.k] ||= []).push(p); // 하던 층을 이을 때 이미 부서진 것은 빼고
     by.torch = F.lights.filter(l => l.k === 'torch').map(l => ({ k: 'torch', x: l.x, z: l.z, y: l.y - .62, a: l.a }));
     const M = new T.Matrix4(), Q = new T.Quaternion(), Y = new T.Vector3(0, 1, 0), P = new T.Vector3(), S = new T.Vector3(); this.tmp = { M, Q, Y, P, S };
-    for (const [k, L] of Object.entries(by)) { const g = A.prop[k]; if (!g) continue; const o = new T.InstancedMesh(g.geo, g.mat, L.length); o.castShadow = !['candles', 'torch'].includes(k); o.receiveShadow = true; o.frustumCulled = false; L.forEach((p, i) => { p.at = [o, i]; const s = k === 'pillar' ? p.r / .62 : k === 'statue' ? (p.r > .7 ? 1.35 : 1) : k === 'urn' ? .85 + (i * 7 % 5) * .08 : p.s || 1; o.setMatrixAt(i, M.compose(P.set(p.x, p.y || 0, p.z), Q.setFromAxisAngle(Y, p.a), S.set(s, s, s))); }); this.root.add(o); this.inst[k] = o; }
+    for (const [k, L] of Object.entries(by)) { const g = A.prop[k]; if (!g) continue; const o = new T.InstancedMesh(g.geo, g.mat, L.length); o.castShadow = !['candles', 'torch'].includes(k); o.receiveShadow = true; o.frustumCulled = false; L.forEach((p, i) => { p.at = [o, i]; const s = COLUMN.includes(k) ? p.r / .62 : k === 'statue' ? (p.r > .7 ? 1.35 : 1) : k === 'urn' ? .85 + (i * 7 % 5) * .08 : p.s || 1; o.setMatrixAt(i, M.compose(P.set(p.x, p.y || (k === 'boat' ? -.42 : 0), p.z), Q.setFromAxisAngle(Y, p.a), S.set(s, s, s))); }); this.root.add(o); this.inst[k] = o; }
+    this.works(F, A);
+    // 새 기둥은 속이 비어 있어 돌로 덮음
+    const caps = new Mesher(); for (const p of F.props) if (p.k === 'mossp' || p.k === 'icep') { const s = p.r / .62, w = (p.k === 'icep' ? .33 : .54) * s, h = 3.44 * s; caps.box(p.x - w, h - .3, p.z - w, p.x + w, h, p.z + w, [.9, .9], .8, 'y'); } if (caps.i.length) add(caps.geo(), mat('cap'), false);
     if (F.gate.length) this.bars(F, A, add);
     // 불꽃과 빛무리
-    const cold = l => l.k === 'altar' || l.k === 'deep' ? 1 : 0, fire = F.lights.filter(l => l.k !== 'seal').map((l, i) => l.k === 'torch' ? [l.x + sin(l.a) * .16, l.y + .06, l.z + cos(l.a) * .16, .62, i, 0] : l.k === 'coal' ? [l.x, l.flat ? .72 : 1.0, l.z, l.flat ? .55 : 1.0, i, 0] : l.k === 'altar' ? [l.x, 1.05, l.z, .85, i, 1] : l.k === 'fire' ? [l.x, .3, l.z, 1.55, i, 0] : l.k === 'lamp' ? [l.x, l.y - .1, l.z, .26, i, 0] : l.k === 'deep' ? [l.x, -1.4, l.z, .9, i, 1] : [l.x, .42, l.z, .3, i, cold(l)]);
-    this.root.add(this.flame = flames(fire, this.junk));
+    const cold = l => l.k === 'altar' || l.k === 'deep' ? 1 : 0, fire = F.lights.filter(l => !DARK.includes(l.k)).map((l, i) => l.k === 'torch' ? [l.x + sin(l.a) * .16, l.y + .06, l.z + cos(l.a) * .16, .62, i, 0] : l.k === 'coal' ? [l.x, l.flat ? .72 : 1.0, l.z, l.flat ? .55 : 1.0, i, 0] : l.k === 'altar' ? [l.x, 1.05, l.z, .85, i, 1] : l.k === 'fire' ? [l.x, .3, l.z, 1.55, i, 0] : l.k === 'lamp' ? [l.x, l.y - .1, l.z, .26, i, 0] : l.k === 'deep' ? [l.x, -1.4, l.z, .9, i, 1] : [l.x, .42, l.z, .3, i, cold(l)]);
+    for (const l of F.lights) if (l.k === 'shroom') fire.push([l.x, .5, l.z, .55, fire.length, 2]);
+    this.root.add(this.flame = flames(fire, this.junk)); if (r === 2) this.root.add(this.snow = snowfall(this.junk));
     // 계단을 막은 푸른 불: 계단지기가 쓰러지면 꺼짐
     if (F.pit && !F.town) { this.root.add(this.ward = flames(Array.from({ length: 7 }, (_, i) => [F.pit.x + .35 + i * .55, .02, F.pit.z + F.pit.l + .1, .8 + (i % 2) * .16, i + 60, 1]), this.junk)); }
   }
@@ -79,19 +86,75 @@ export class Stage {
     this.gate = add(gm.geo(), A.mat.iron, true); this.gate.position.set(mx, 0, mz); if (turn) this.gate.rotation.y = PI / 2; this.gateY = 0;
     // 문 양옆 돌기둥과 상인방
     const jm = new Mesher(); for (const s of [-1, 1]) { jm.box(s * 2 - .28, 0, -.4, s * 2 + .28, 3.1, .4, [0, 0], 1, 'xyzXZ'); jm.box(s * 2 - .38, 0, -.5, s * 2 + .38, .4, .5, [0, 0], .9, 'xyzXZ'); } jm.box(-2.3, 2.75, -.34, 2.3, 3.25, .34, [0, 0], .9, 'xyzXZ');
-    const j = add(jm.geo(), A.mat.trim, true); j.position.copy(this.gate.position); j.rotation.y = this.gate.rotation.y;
+    const j = add(jm.geo(), A.mat['trim' + (this.r || '')], true); j.position.copy(this.gate.position); j.rotation.y = this.gate.rotation.y;
   }
+  /* 물길: 바닥을 낮추고 물낯을 얹음. pond는 수문을 다 열면 빠지고, moat(대장의 방)는 그대로 */
+  water(F, wall, pool) {
+    const P = { pond: [[], [], []], moat: [[], [], []] }, k = .235;
+    for (let y = 0; y < F.H; y++) for (let x = 0; x < F.W; x++) if (pool(x, y)) {
+      const x0 = x * CELL, z0 = y * CELL, [p, e, ix] = P[F.g[y * F.W + x] === 9 ? 'moat' : 'pond'], b = p.length / 3, off = (a, c) => pool(x + a, y + c) ? 0 : 1;
+      if (off(0, -1)) wall.quad([[x0, -BED, z0], [x0 + CELL, -BED, z0], [x0 + CELL, 0, z0], [x0, 0, z0]], [0, 0, 1], [[x0 * k, -BED * k], [(x0 + CELL) * k, -BED * k], [(x0 + CELL) * k, 0], [x0 * k, 0]], .8, [0, .3]);
+      if (off(-1, 0)) wall.quad([[x0, -BED, z0 + CELL], [x0, -BED, z0], [x0, 0, z0], [x0, 0, z0 + CELL]], [1, 0, 0], [[-(z0 + CELL) * k, -BED * k], [-z0 * k, -BED * k], [-z0 * k, 0], [-(z0 + CELL) * k, 0]], .8, [.3, 0]);
+      for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { p.push(x0 + i, 0, z0 + j); e.push(max(i === 0 ? off(-1, 0) : i === 2 ? off(1, 0) : 0, j === 0 ? off(0, -1) : j === 2 ? off(0, 1) : 0, i !== 1 && j !== 1 ? off(i - 1, j - 1) : 0)); }
+      for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const a = b + j * 3 + i; ix.push(a, a + 3, a + 4, a, a + 4, a + 1); }
+    }
+    for (const [n, [p, e, ix]] of Object.entries(P)) if (ix.length) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('aE', new T.Float32BufferAttribute(e, 1)); g.setIndex(ix); this.junk.push(g); const m = this[n] = new T.Mesh(g, pondMat()); m.position.y = TOP; m.frustumCulled = false; m.renderOrder = 1; this.root.add(m); }
+  }
+  /* 발밑의 높이: 물길 안은 낮음 */
+  low(x, z) {
+    const F = this.F, a = x / CELL | 0, b = z / CELL | 0; if (!F.pool || !F.pool[b * F.W + a]) return 0;
+    const u = x - a * CELL, v = z - b * CELL, on = (i, j) => F.pool[(b + j) * F.W + a + i], d = min(on(-1, 0) ? 9 : u, on(1, 0) ? 9 : CELL - u, on(0, -1) ? 9 : v, on(0, 1) ? 9 : CELL - v); return -BED * min(1, d / .4);
+  }
+  /* 손으로 돌리는 것: 수문의 바퀴와 화로의 불 */
+  works(F, A) {
+    this.wheels = []; this.bowls = [];
+    for (const p of F.props) if (p.k === 'valve' && A.prop.wheel) { const g = new T.Group(), w = new T.Mesh(A.prop.wheel.geo, A.prop.wheel.mat); g.position.set(p.x, 0, p.z); g.rotation.y = p.a; w.position.set(0, .87, -.035); w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; g.add(w); this.root.add(g); this.wheels.push({ p, w }); }
+      else if (p.k === 'bowl') { const m = flames([[p.x, 1.02, p.z, 1.25, p.x, 0]], this.junk); m.visible = false; this.root.add(m); this.bowls.push({ p, m }); }
+    if (A.prop.spike) { const s = this.thorns = new T.InstancedMesh(A.prop.spike.geo, A.prop.spike.mat, 72); s.count = 0; s.castShadow = true; s.frustumCulled = false; this.root.add(s); }
+  }
+  /* 솟아오른 얼음 가시 */
+  ice(L) { const s = this.thorns; if (!s) return; const { M, Q, Y, P, S } = this.tmp; let n = 0; for (const q of L) if (n < 72) { const k = min(1, q.t / .09) * min(1, (q.dur - q.t) / .3), w = q.s * .62 * (.7 + .3 * k); s.setMatrixAt(n++, M.compose(P.set(q.x, -.12, q.z), Q.setFromAxisAngle(Y, q.a), S.set(w, max(.01, q.s * 1.15 * k), w))); } s.count = n; if (n) s.instanceMatrix.needsUpdate = true; }
   smash(p) { const [o, i] = p.at || []; if (!o) return; o.setMatrixAt(i, this.tmp.M.makeScale(0, 0, 0)); o.instanceMatrix.needsUpdate = true; }
   /* 물건 위에서 살짝 떨림 (봉인석이 맞았을 때) */
   jolt(p, t) { const [o, i] = p.at || []; if (!o) return; const { M, Q, Y, P, S } = this.tmp, s = p.s || 1; o.setMatrixAt(i, M.compose(P.set(p.x + sin(t * 90) * .05 * t, 0, p.z + sin(t * 70) * .05 * t), Q.setFromAxisAngle(Y, p.a), S.set(s, s, s))); o.instanceMatrix.needsUpdate = true; }
   // 상자 뚜껑이 열린 것처럼 살짝 튀어오르게
   bump(p, t) { const [o, i] = p.at || []; if (!o) return; const { M, Q, Y, P, S } = this.tmp, s = 1 + .16 * sin(min(1, t) * PI); o.setMatrixAt(i, M.compose(P.set(p.x, 0, p.z), Q.setFromAxisAngle(Y, p.a), S.set(2 - s, s, 2 - s))); o.instanceMatrix.needsUpdate = true; }
-  step(dt, open, way) { if (this.ward) { this.ward.visible = !way; } if (open && this.gate && this.gateY < 2.7) { this.gateY = min(2.7, this.gateY + dt * 1.9); this.gate.position.y = this.gateY; this.gate.visible = this.gateY < 2.6; } }
-  free() { this.junk.forEach(g => g.dispose()); for (const o of Object.values(this.inst)) o.dispose(); }
+  step(dt, open, way, sim) {
+    for (const { p, w } of this.wheels) { w.rotation.z = -(p.used ? 1 : p.turn || 0) * PI * 3; }
+    for (const { p, m } of this.bowls) m.visible = !!p.used;
+    if (sim.dry && this.pond && this.pond.visible) { const y = this.pond.position.y -= dt * .16; if (y < -BED + .02) this.pond.visible = false; }
+    this.ice(sim.spikes); if (this.snow) { const m = this.snow.material.uniforms; m.uAt.value.set(sim.p.x, 0, sim.p.z); }
+    if (this.ward) { this.ward.visible = !way; } if (open && this.gate && this.gateY < 2.7) { this.gateY = min(2.7, this.gateY + dt * 1.9); this.gate.position.y = this.gateY; this.gate.visible = this.gateY < 2.6; } }
+  free() { this.junk.forEach(g => g.dispose()); for (const o of Object.values(this.inst)) o.dispose(); if (this.thorns) this.thorns.dispose(); }
+}
+
+// 물낯: 격자 빛과 움직이는 불빛을 받고, 물그림자가 일렁이며, 가장자리에 물거품이 낌
+let pondM = null;
+export const pondMat = () => pondM ||= new T.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false,
+  vertexShader: 'attribute float aE; varying float vE; varying vec3 vW; void main() { vE = aE; vW = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }',
+  fragmentShader: `varying float vE; varying vec3 vW; uniform sampler2D uGrid, uVis; uniform vec2 uMap; uniform float uT; uniform vec4 uLp[4]; uniform vec3 uLc[4]; ${NOISE}
+void main() { vec2 p = vW.xz, u = p / uMap; float vs = texture2D(uVis, u).r; if (vs < .015) { gl_FragColor = vec4(0., 0., 0., 1.); return; }
+float a = n2(p * 1.15 + vec2(uT * .22, -uT * .16)), b = n2(p * 2.1 - vec2(uT * .3, uT * .11) + a * 1.3), c = pow(1. - abs(a + b - 1.), 13.) + .6 * pow(1. - abs(n2(p * 1.7 - uT * .2) + n2(p * 3.3 + uT * .27) - 1.), 16.), rip = n2(p * 5. + vec2(-uT * .5, uT * .4) + b * 2.);
+vec3 g = texture2D(uGrid, u).rgb, irr = g * g * 4.; for (int i = 0; i < 4; i++) { vec3 d = uLp[i].xyz - vW; float q = length(d), k = max(0., 1. - q / max(uLp[i].w, .01)); irr += uLc[i] * k * k * .5; } irr = irr / (1. + irr * .55);
+vec3 V = normalize(cameraPosition - vW), n = normalize(vec3((a - .5) * .5 + (rip - .5) * .35, 1., (b - .5) * .5)); float gl = pow(max(0., dot(reflect(-V, n), normalize(vec3(-.35, .75, -.35)))), 90.);
+float foam = smoothstep(.72, 1., vE + (rip - .5) * .5 + (b - .5) * .3);
+vec3 col = vec3(.003, .042, .046) + vec3(.02, .26, .23) * c * .5 + irr * (vec3(.012, .1, .092) + vec3(.06, .42, .37) * c + vec3(.5, .7, .62) * gl) + foam * (vec3(.012, .07, .064) + irr * vec3(.09, .2, .18));
+col = mix(vec3(dot(col, vec3(.3, .59, .11))) * vec3(.72, .84, 1.1), col, smoothstep(.28, .6, vs)) * vs; gl_FragColor = vec4(col, mix(1., .74 + foam * .2, smoothstep(.05, .4, vs)));
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+}` });
+
+// 내리는 눈: 주인공 둘레를 따라다니는 상자 안에서 돌고 돎
+function snowfall(junk) {
+  const n = 420, a = new Float32Array(n * 4), g = new T.BufferGeometry(); for (let i = 0; i < n * 4; i++) a[i] = Math.random(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('aR', new T.BufferAttribute(a, 4)); junk.push(g);
+  const m = new T.Points(g, new T.ShaderMaterial({ uniforms: { uT: U.uT, uVis: U.uVis, uMap: U.uMap, uAt: { value: new T.Vector3() }, uPx: { value: 900 } }, transparent: true, depthWrite: false,
+    vertexShader: `attribute vec4 aR; varying float vA; uniform float uT, uPx; uniform vec3 uAt; uniform sampler2D uVis; uniform vec2 uMap;
+void main() { vec3 B = vec3(22., 6., 22.), v = vec3(-.55 + aR.w * .35, -(.7 + aR.w * .7), -.3), p = aR.xyz * B + v * uT; p.xz += .25 * sin(uT * (.8 + aR.w) + aR.zx * 40.); vec3 o = uAt + vec3(0., 3., 0.) - B * .5; p = mod(p - o, B) + o;
+vA = texture2D(uVis, p.xz / uMap).r * smoothstep(0., .5, p.y) * smoothstep(6., 5., p.y) * (.35 + .5 * aR.w); vec4 q = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * q; gl_PointSize = (.035 + .045 * aR.w) * uPx / -q.z; }`,
+    fragmentShader: 'varying float vA; void main() { float r = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(.78, .86, 1., vA * smoothstep(1., .3, r)); }' })); m.frustumCulled = false; m.renderOrder = 6; return m;
 }
 
 // 불꽃: 카메라를 보는 네모에 셰이더로 그린 불. 못 보는 곳의 불은 어둡게
-const NOISE = 'float h2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); } float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1,0)), f.x), mix(h2(i + vec2(0,1)), h2(i + vec2(1,1)), f.x), f.y); }';
 let flameMat = null;
 export function flames(list, junk) {
   const g = new T.InstancedBufferGeometry(), n = list.length; g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = n * 2;
@@ -103,7 +166,7 @@ export function flames(list, junk) {
 void main() { vK = iK; vec4 m = viewMatrix * vec4(iP.xyz, 1.); if (iK.z > .5) { vU = vec2(position.x, position.y); m.xy += vec2(position.x * .62, position.y * 1.5 - .16) * iP.w; m.z += .25; } else { vU = vec2(position.x, position.y * 2. - 1.); m.xy += vU * iP.w * 2.6 + vec2(0., iP.w * .35); m.z += .6; }
 vA = texture2D(uVis, iP.xz / uMap).r; vA *= vA; gl_Position = projectionMatrix * m; }`,
     fragmentShader: `varying vec2 vU; varying vec3 vK; varying float vA; uniform float uT; ${NOISE}
-void main() { if (vA < .02) discard; vec3 col; if (vK.z < .5) { float r = length(vU), f = pow(max(0., 1. - r), 2.4) * (.34 + .05 * sin(uT * 8. + vK.x * 5.)); col = mix(vec3(1., .46, .14), vec3(.25, .55, 1.), vK.y) * f; }
+void main() { if (vA < .02 || vK.y > 1.5 && vK.z > .5) discard; vec3 col; if (vK.z < .5) { float r = length(vU), f = pow(max(0., 1. - r), 2.4) * (.34 + .05 * sin(uT * 8. + vK.x * 5.)); col = (vK.y > 1.5 ? vec3(.12, .85, .62) : mix(vec3(1., .46, .14), vec3(.25, .55, 1.), vK.y)) * f; }
 else { float y = vU.y, t = uT * 1.9 + vK.x * 7., w = n2(vec2(vU.x * 1.6 + vK.x * 9., y * 2.2 - t)) - .5, w2 = n2(vec2(vU.x * 4. + vK.x * 3., y * 4.6 - t * 1.9)) - .5; float x = vU.x + (w * 1.1 + w2 * .5) * y; float wide = .62 * pow(max(0., 1. - y), .75) * smoothstep(-.06, .2, y) + .02, d = 1. - abs(x) / wide; d += w2 * .5 * y; float f = smoothstep(0., .55, d), core = smoothstep(.35, 1., d - y * .35);
 vec3 warm = mix(vec3(.85, .16, .02), vec3(1., .55, .12), f) * f + vec3(1., .85, .45) * core, cold = mix(vec3(.05, .2, .8), vec3(.25, .6, 1.), f) * f + vec3(.7, .92, 1.) * core; col = mix(warm, cold, vK.y) * smoothstep(1., .55, y); }
 gl_FragColor = vec4(col * vA, 1.); }` });

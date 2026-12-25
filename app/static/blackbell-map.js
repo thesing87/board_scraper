@@ -1,6 +1,7 @@
 // 게임 '검은 종'의 지도: 던전의 층(씨앗마다 다름)과 마을. 화면을 모르는 순수한 코드
 // 칸의 값: 0 벽, 1~8 방, 9 끝 방(대장·계단), 250 복도, 200 보이기만 하는 땅, 201 아래로 내려가는 구덩이
 // 카메라는 +x·+z 쪽에서 내려다봄. 그래서 바닥의 -x·-z 쪽 벽(먼 벽)은 높고, 앞을 가리는 가까운 벽은 낮음
+// 물길이 있는 층은 F.pool(칸마다 1)에 물이 든 칸을 적음
 import { CELL, FLOORS, rng, pick } from './blackbell-rules.js';
 
 export const closed = v => !v || v === 200 || v === 201;
@@ -18,8 +19,8 @@ function whole(F) {
   for (let i = 0; i < q.length; i++) for (const v of [1, -1, W, -W]) { const c = q[i] + v; if (!seen[c] && !no[c]) { seen[c] = 1; q.push(c); } }
   const can = (x, z, d) => { const k = Math.ceil(d / G), cx = x / G | 0, cy = z / G | 0; for (let y = cy - k; y <= cy + k; y++) for (let a = cx - k; a <= cx + k; a++) if (seen[y * W + a] && hyp((a + .5) * G - x, (y + .5) * G - z) <= d) return true; return false; };
   F.on = (x, z) => can(x, z, .45);      // 걸어서 닿는 자리인지 (끼인 주인공과 떨어진 물건이 봄)
-  F.foes = F.foes.filter(f => f.elite && f.elite !== 'champ' || f.k === 'boss' || can(f.x, f.z, .6)); F.total = F.foes.length;
-  return F.foes.every(f => can(f.x, f.z, .8)) && F.props.every(p => !['chest', 'altar', 'seal'].includes(p.k) || can(p.x, p.z, p.r + .8)) && F.gate.every(([x, y]) => can((x + .5) * CELL, (y + .5) * CELL, .6)) && (!F.down || can(F.down.x, F.down.z, .9));
+  F.foes = F.foes.filter(f => f.elite && f.elite !== 'champ' || f.k === 'boss' || f.boss || can(f.x, f.z, .6)); F.total = F.foes.length;
+  return F.foes.every(f => can(f.x, f.z, .8)) && F.props.every(p => !['chest', 'altar', 'seal', 'valve', 'bowl'].includes(p.k) || can(p.x, p.z, p.r + .8)) && F.gate.every(([x, y]) => can((x + .5) * CELL, (y + .5) * CELL, .6)) && (!F.down || can(F.down.x, F.down.z, .9));
 }
 function tryFloor(r, depth, kind) {
   const last = kind.end === 'boss', BIG = last ? 10 : 7;
@@ -54,11 +55,12 @@ function tryFloor(r, depth, kind) {
   // 첫 방은 대장에게서 가장 먼 방, 열쇠지기는 첫 방에서 먼 방
   const byBoss = rooms.slice().sort((a, b) => far(b, boss) - far(a, boss)), start = byBoss[0], rest = rooms.filter(q => q !== start).sort((a, b) => far(b, start) - far(a, start));
   rest.forEach((q, i) => { q.hard = 1 - i / (rest.length - 1); }); start.role = 'start'; if (kind.way === 'key') rest[r() * 2 | 0].role = 'key';
-  const free = () => rest.filter(q => !q.role); pick(r, free()).role = 'chest'; pick(r, free()).role = 'altar'; if (kind.way === 'seal') for (let i = 0; i < 3; i++) pick(r, free()).role = 'seal'; rooms.push(boss); boss.role = kind.end;
+  const free = () => rest.filter(q => !q.role); pick(r, free()).role = 'chest'; pick(r, free()).role = 'altar'; if (kind.need) for (let i = 0; i < kind.need; i++) pick(r, free()).role = kind.way; rooms.push(boss); boss.role = kind.end;
   const F = { W, H, g, rooms, gate, way: kind.way, end: kind.end, start: mid(start).map(v => v * CELL), props: [], lights: [], foes: [] }, open = (x, y) => x >= 0 && y >= 0 && x < W && y < H && g[at(x, y)] > 0;
   const inHall = (x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].some(([a, b]) => open(x + a, y + b) && g[at(x + a, y + b)] === 250);
   const taken = new Set(), put = (k, x, z, rad, o = {}) => { F.props.push({ k, x, z, r: rad, a: 0, ...o }); };
   const C = v => (v + .5) * CELL;
+  if (kind.r) { deep({ F, r, R, rooms, rest, kind, depth, boss, last, mid, inHall, put, C }); return F; }
   // 벽에 거는 횃불: 먼 벽(-z, -x 쪽)에만. 화면에 보이는 벽이라서
   for (const q of rooms) {
     const n = q.boss ? 4 : 3;
@@ -108,6 +110,65 @@ function tryFloor(r, depth, kind) {
   else { F.foes.push({ k: kind.guard[1], x: F.down.x + 1, z: F.down.z + 3, room: 9, elite: 'stairs', hard: 1 }); for (const [a, b] of [[-2.6, 4], [4, 4.4], [1.4, 5.4]]) { const x = F.down.x + a, z = F.down.z + b; if (clear(x, z, .5)) F.foes.push({ k: kind.guard[1] === 'cult' ? 'skel' : 'ghoul', x, z, room: 9, hard: 1 }); } }
   F.rooms.forEach(q => { q.id = q.id || 9; }); F.total = F.foes.length;
   return F;
+}
+
+/* ───────── 지하 수로(1)와 성채(2)의 층: 물길·버섯·수문 / 눈·얼음·화로와 그곳의 괴물 ───────── */
+function deep({ F, r, R, rooms, rest, kind, depth, boss, last, mid, inHall, put, C }) {
+  const ice = kind.r === 2, { W, H, g } = F, at = (x, y) => y * W + x, open = (x, y) => x >= 0 && y >= 0 && x < W && y < H && g[at(x, y)] > 0, lamp = (k, x, z, y, o) => F.lights.push({ k, x, z, y, c: 0, ...o });
+  const [PILLAR, STATUE, SIDE] = ice ? ['icep', 'frozen', 'spike'] : ['mossp', 'coral', 'coral'], pool = F.pool = new Uint8Array(W * H), byGate = (x, y) => F.gate.some(([a, b]) => Math.abs(a - x) + Math.abs(b - y) < 3), fire = (x, z) => { put('brazier', x, z, .5); lamp('coal', x, z, 1.1, { c: 1 }); };
+  for (const q of rooms) {
+    const x1 = q.x + q.w - 1, y1 = q.y + q.h - 1, m = mid(q), taken = new Set(), busy = (x, y) => taken.has(x + ',' + y), hold = (x, y) => taken.add(x + ',' + y), cells = [];
+    for (let y = q.y; y <= y1; y++) for (let x = q.x; x <= x1; x++) if (!inHall(x, y)) cells.push([x, y]);
+    const use = l => { for (let i = 0; i < 12 && l.length; i++) { const s = pick(r, l); if (!busy(...s) && !pool[at(...s)]) { hold(...s); return s; } } return null; };
+    const n = ice || q.boss ? 4 : 5; for (let x = q.x + 1; x < x1; x += n) if (!open(x, q.y - 1)) lamp('torch', C(x), q.y * CELL + .28, 1.9, { a: 0 }); for (let y = q.y + 1; y < y1; y += n) if (!open(q.x - 1, y)) lamp('torch', q.x * CELL + .28, C(y), 1.9, { a: Math.PI / 2 });
+    if (ice) lamp('moon', C(m[0]) - .5, C(m[1]) - .5, 4.4);
+    // 꼭 있어야 하는 것
+    if (q.boss && !last) {
+      const x = q.x + 2, y = q.y; for (let b = 0; b < 3; b++) for (let a = 0; a < 2; a++) g[at(x + a, y + b)] = 201; F.pit = { x: x * CELL, z: y * CELL, w: 2 * CELL, l: 3 * CELL }; F.down = { x: (x + 1) * CELL, z: (y + 3) * CELL + .5 };
+      F.lights = F.lights.filter(l => !(l.k === 'torch' && Math.abs(l.x - F.down.x) < 2.2 && Math.abs(l.z - y * CELL) < 1)); lamp('deep', F.down.x, (y + 1.2) * CELL, -.6);
+      for (const [a, b] of [[1, 5], [5, 5], [5, 1]]) { put(PILLAR, C(q.x + a), C(q.y + b), .62); hold(q.x + a, q.y + b); } fire(C(q.x + 1), C(q.y + 3)); fire(C(q.x + 4.6), C(q.y + 3)); put(STATUE, C(q.x + 5) + .3, C(q.y) - .3, .6);
+      for (let b = 0; b < 6; b++) for (let a = 0; a < 7; a++) if (a < 6 && a > 0 && b < 5) hold(q.x + a, q.y + b);
+    } else if (q.boss) {
+      for (const [a, b] of [[2, 2], [7, 2], [2, 7], [7, 7]]) { put(PILLAR, C(q.x + a), C(q.y + b), .72); hold(q.x + a, q.y + b); }
+      for (const [a, b] of ice ? [[1, 1], [8, 1], [1, 8], [8, 8]] : [[1, 1], [8, 1], [1, 8]]) { fire(C(q.x + a), C(q.y + b)); hold(q.x + a, q.y + b); }
+      if (ice) { for (const [a, b] of [[3.6, .1], [5.4, .1]]) put('banner', C(q.x + a), C(q.y + b), .45); for (const [a, b] of [[.1, 3.6], [.1, 5.4]]) put('banner', C(q.x + a), C(q.y + b), .45, { a: Math.PI / 2 }); }
+    } else {
+      if (q.w >= 6 && q.h >= 6) for (const [a, b] of [[1, 1], [q.w - 2, 1], [1, q.h - 2], [q.w - 2, q.h - 2]]) if (!inHall(q.x + a, q.y + b)) { put(PILLAR, C(q.x + a), C(q.y + b), .62); hold(q.x + a, q.y + b); }
+      const x = C(m[0]) - 1, z = C(m[1]) - 1, o = { a: Math.PI / 4 }; if (['chest', 'altar', 'valve', 'bowl'].includes(q.role)) { put(q.role, x, z, { chest: .75, altar: .85, valve: .8, bowl: .75 }[q.role], o); if (q.role === 'altar') lamp('altar', x, z, 1.2); }
+      if (q.role || q === rooms[0]) for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) hold(m[0] + a, m[1] + b);
+      if (q.role === 'start') for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) hold(m[0] + a, m[1] + b);
+    }
+    // 물길: 방의 가장자리를 따라 한두 칸 너비로. 드나드는 곳은 다리처럼 비움
+    if (!ice) {
+      const sides = q.boss ? [0, 1, 2, 3] : [0, 1, 2, 3].sort(() => r() - .5).slice(0, q.w * q.h > 29 || r() < .45 ? 2 : 1);
+      for (const s of sides) { const wide = !q.boss && (s & 1 ? q.w : q.h) > 5 && r() < .55 ? 2 : 1, long = s & 1 ? q.h : q.w, a0 = q.boss ? 2 : r() * 2 | 0, a1 = long - 1 - (q.boss ? 2 : r() * 2 | 0); for (let i = a0; i <= a1; i++) for (let k = 0; k < wide; k++) { const [x, y] = [[q.x + i, q.y + k], [q.x + k, q.y + i], [q.x + i, y1 - k], [x1 - k, q.y + i]][s]; if (!busy(x, y) && !inHall(x, y) && !byGate(x, y) && g[at(x, y)] === q.id) pool[at(x, y)] = 1; } }
+      for (const [x, y] of cells) if (pool[at(x, y)] && ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => pool[at(x + a, y + b)])) pool[at(x, y)] = 0;
+      const wet = cells.filter(([x, y]) => pool[at(x, y)]); for (const [x, y] of wet) if (!((x + y) % 2)) lamp('pool', C(x), C(y), .5);
+      if (!q.boss && wet.length > 3 && r() < .4) { const [x, y] = pick(r, wet); put('boat', C(x), C(y), .9, { a: r() * 6 }); }
+      const bank = cells.filter(([x, y]) => !pool[at(x, y)] && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => pool[at(x + a, y + b)] || !open(x + a, y + b)));
+      for (let i = q.boss ? 4 : R(1, 3); i > 0; i--) { const s = use(bank); if (s) { const x = C(s[0]) + (r() - .5) * .9, z = C(s[1]) + (r() - .5) * .9; put('shroom', x, z, .42, { a: r() * 6, s: .75 + r() * .5 }); lamp('shroom', x, z, .8); } }
+    }
+    if (q.boss) continue;
+    const edge = cells.filter(([x, y]) => x === q.x || y === q.y || x === x1 || y === y1), far = edge.filter(([x, y]) => x === q.x || y === q.y);
+    if (ice) for (let i = R(1, 2); i > 0; i--) { const s = use(far); if (s) { const w = s[0] === q.x && s[1] !== q.y; put('banner', C(s[0]) - (w ? .55 : 0), C(s[1]) - (w ? 0 : .55), .4, { a: w ? Math.PI / 2 : 0 }); } }
+    if (r() < .5) { const s = use(far); if (s) put(STATUE, C(s[0]) - .3, C(s[1]) - .3, .6, { a: ice ? s[0] === q.x ? Math.PI / 2 : 0 : r() * 6 }); }
+    if (ice) for (let i = R(1, 2); i > 0; i--) { const s = use(edge); if (s) put(r() < .5 ? SIDE : 'snow', C(s[0]), C(s[1]), .7, { a: r() * 6, s: .8 + r() * .4 }); }
+    for (let i = R(1, 3); i > 0; i--) { const s = use(edge); if (s) for (let j = R(1, 3); j > 0; j--) put('urn', C(s[0]) + (r() - .5) * 1.2, C(s[1]) + (r() - .5) * 1.2, .34, { a: r() * 6, hp: 1 }); }
+    if (r() < .4) { const s = use(edge); if (s) put('rubble', C(s[0]), C(s[1]), .7, { a: r() * 6 }); }
+    if (q.role !== 'bowl' && r() < (ice ? .75 : .25)) { const s = use(cells); if (s) fire(C(s[0]), C(s[1])); }
+  }
+  // 괴물 무리: 방마다 어울리는 떼
+  const clear = (x, z, m) => F.props.every(p => p.flat || Math.hypot(p.x - x, p.z - z) > p.r + m), spawn = (q, k, o) => { for (let i = 0; i < 40; i++) { const x = (q.x + .7 + r() * (q.w - 1.4)) * CELL, z = (q.y + .7 + r() * (q.h - 1.4)) * CELL; if (clear(x, z, .7) && F.foes.every(f => Math.hypot(f.x - x, f.z - z) > 1.1)) { F.foes.push({ k, x, z, room: q.id, hard: q.hard, ...o }); return; } } };
+  const PACK = ice ? { mix: ['fknight', 'wolf', 'farch', 'wolf', 'fknight', 'farch', 'wolf'], one: ['wolf', 'wolf', 'wolf', 'wolf', 'wolf', 'farch'], two: ['fknight', 'farch', 'fknight', 'farch', 'fknight'] } : { mix: ['drown', 'crab', 'hag', 'drown', 'crab', 'drown', 'hag'], one: ['crab', 'crab', 'crab', 'crab', 'hag', 'crab'], two: ['drown', 'drown', 'hag', 'drown', 'drown', 'drown'] };
+  for (const q of rest) {
+    const L = PACK[pick(r, ['mix', 'one', 'two', 'mix'])], big = Math.min(L.length, 4 + (q.w * q.h > 30 ? 1 : 0) + (r() * 2 | 0)) - (q.role ? 1 : 0); for (let i = 0; i < big; i++) spawn(q, L[i]);
+    if (q.role === 'key') spawn(q, kind.keeper[1], { elite: 'key' }); if (q.role === 'chest') spawn(q, pick(r, ice ? ['fknight', 'farch'] : ['drown', 'crab']), { elite: 'guard' });
+  }
+  const plain = rest.filter(q => !['key', 'chest'].includes(q.role)).sort((a, b) => b.hard - a.hard);
+  for (let i = 0; i < 2 && plain[i]; i++) { const m = ['fast', ice ? 'cold' : 'wet', 'tough', 'volt'], mods = []; for (let k = 0; k < 2 - i; k++) mods.push(m.splice(r() * m.length | 0, 1)[0]); spawn(plain[i], pick(r, ice ? ['fknight', 'wolf', 'farch'] : ['drown', 'crab', 'hag']), { elite: 'champ', mods }); }
+  if (last) F.foes.push({ k: ice ? 'lord' : 'mother', boss: 1, x: (boss.x + 5) * CELL, z: (boss.y + 5) * CELL, room: 9 });
+  else { F.foes.push({ k: kind.guard[1], x: F.down.x + 1, z: F.down.z + 3, room: 9, elite: 'stairs', hard: 1 }); for (const [a, b] of [[-2.6, 4], [4, 4.4], [1.4, 5.4]]) { const x = F.down.x + a, z = F.down.z + b; if (clear(x, z, .5)) F.foes.push({ k: ice ? 'wolf' : 'crab', x, z, room: 9, hard: 1 }); } }
+  F.rooms.forEach(q => { q.id = q.id || 9; }); F.total = F.foes.length;
 }
 
 /* ───────── 마을: 무너진 대성당의 마당. 가운데 모닥불, 왼쪽 대장장이, 오른쪽 상인, 뒤로 납골당으로 내려가는 계단 ───────── */

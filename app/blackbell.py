@@ -11,7 +11,7 @@ from games import RUN_ID, GameError, _json
 from storage import _db, _now
 
 # 아래 값은 blackbell-rules.js와 같아야 함 (tests/test_games_blackbell.py가 견줌)
-FLOORS = ('납골당 1층', '납골당 2층', '납골당 3층')
+FLOORS = ('납골당 1층', '납골당 2층', '납골당 3층', '지하 수로 1층', '지하 수로 2층', '지하 수로 3층', '성채 1층', '성채 2층', '성채 3층')
 MAX_LV, BAG, STASH, SHOP, MAX_UP = 60, 18, 36, 6, 5
 SLOTS = 8
 RANKS = (5, 3, 5, 3, 1, 5, 3, 3, 3, 1, 5, 3, 5, 3, 1)          # 기술 열다섯이 오를 수 있는 단계

@@ -287,6 +287,7 @@ STATIC_FILES = {
     '/blackbell.css': ('blackbell.css', 'text/css; charset=utf-8'),
     '/blackbell-rules.js': ('blackbell-rules.js', 'application/javascript; charset=utf-8'),
     '/blackbell-map.js': ('blackbell-map.js', 'application/javascript; charset=utf-8'),
+    '/blackbell-foes.js': ('blackbell-foes.js', 'application/javascript; charset=utf-8'),
     '/blackbell-sim.js': ('blackbell-sim.js', 'application/javascript; charset=utf-8'),
     '/blackbell-light.js': ('blackbell-light.js', 'application/javascript; charset=utf-8'),
     '/blackbell-actor.js': ('blackbell-actor.js', 'application/javascript; charset=utf-8'),

@@ -1,7 +1,7 @@
 """게임 '검은 종'(/games/blackbell/) 화면: 게임 목록에서 열기 → 마을을 걸어 상인에게 가면 창이 열림 → 사고 끼고 벼리고 새기고 맡기고 기술을 찍음 → 여정에서 납골당으로 → 싸우고 줍고
 → 문을 열어 마을에 다녀와도 하던 층이 그대로 → 쓰러지기와 층 끝내기 → 저장: 새로고침해도 하던 곳에서, 연결이 끊겨도, 다른 기기에서 더 했으면 물어보기, 두 창 → 앱의 뒤로가기·PC 자판
-→ 화면 크기마다 넘치거나 겹치지 않음 → 층마다 한 장면을 그리는 시간
-나눠 돌리려면 python tests/e2e_blackbell.py play · save · look · tall · speed"""
+→ 지하 수로와 성채: 자료를 처음 갈 때 받기, 물길과 수문, 화로와 찬 기운, 두 대장, 그림이 끊겼을 때 → 화면 크기마다 넘치거나 겹치지 않음 → 층마다 한 장면을 그리는 시간
+나눠 돌리려면 python tests/e2e_blackbell.py play · save · deep · look · tall · speed"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -141,7 +141,7 @@ def play():
     js('blackbell.hero.gold = 5000; blackbell.skills()'); tap('[data-reset]'); tap('[data-a="0"]'); assert hero('rank[5]') == 1; tap('.x')
     # ---- 여정: 1층만 열려 있음. 골라서 내려감
     walk('down'); wait("blackbell.tab === 'journey'", 3); shot('4-journey')
-    assert js("return [...document.querySelectorAll('[data-d]')].map(b => b.disabled)") == [False] + [True] * (len(blackbell.FLOORS) - 1) and js("return document.querySelectorAll('.land.shut').length") == 3
+    assert js("return [...document.querySelectorAll('[data-d]')].map(b => b.disabled)") == [False] + [True] * (len(blackbell.FLOORS) - 1) and js("return document.querySelectorAll('.land.shut').length") == 1
     tap('[data-d="1"]'); wait("!blackbell.S.town && blackbell.S.depth === 1"); time.sleep(.5)
     # ---- 던전: 왼쪽을 끌어 걷고, 단추를 누르고 있으면 벰
     x, z = js('return [blackbell.S.p.x, blackbell.S.p.z]')
@@ -290,9 +290,59 @@ def tall():
     look(((320, 568), (360, 740), (412, 915), (768, 1024)))
 
 
+def deep():
+    """지하 수로와 성채"""
+    device(True); load(); tap('#go'); wait("blackbell.mode === 'play'"); full(); time.sleep(.2)
+    js("const h = blackbell.hero; h.lv = 18; h.far = 4; blackbell.S.stat(); for (const k of ['water', 'cold', 'valve', 'bowl', 'shell', 'iced']) h.tips[k] = 1")
+    has = lambda r: js('return !!blackbell.V.A.has[arguments[0]]', r)
+    stand = lambda x, z: js("const S = blackbell.S; S.p.x = arguments[0]; S.p.z = arguments[1]; S.p.st = 'idle'; S.p.safe = 60; S.fit(S.p); blackbell.V.at.set(S.p.x, 0, S.p.z)", x, z)
+    alone = "blackbell.S.foes = blackbell.S.foes.filter(f => f === blackbell.S.boss);"
+
+    def work(kind, n):
+        """수문이나 화로 곁에 서서 모두 켬"""
+        for i in range(n):
+            js(alone); x, z = js('const q = blackbell.S.F.props.filter(q => q.k === arguments[0])[arguments[1]]; return [q.x, q.z]', kind, i); assert not js('return blackbell.S.open')
+            stand(x + 1.5, z + 1.5); wait(f'blackbell.S.seals === {i + 1}', 8)
+        wait('blackbell.S.open', 3)
+    # ---- 자료를 받지 못하면 마을에 남고, 다시 가면 받음
+    js("blackbell.town(); window.realFetch = fetch; window.fetch = (u, o) => String(u).includes('props1') ? Promise.reject(new TypeError('x')) : realFetch(u, o); blackbell.journey()")
+    assert not has(1); tap('[data-d="4"]'); time.sleep(1.5); assert js('return blackbell.S.town') and '그림을 받지 못했어요' in text('#toast') and not has(1)
+    d.get_log('browser'); js('window.fetch = realFetch; blackbell.journey()'); tap('[data-d="4"]'); wait('blackbell.S.depth === 4', 20); assert has(1) and not has(2); time.sleep(.6)
+    # ---- 물길: 발밑이 낮고 걸음이 느림. 수문을 다 열면 물이 빠지고 문이 열림
+    x, z = js("const F = blackbell.S.F; for (let i = 0; i < F.pool.length; i++) if (F.pool[i] && F.g[i] !== 9) return [i % F.W * 2 + 1, (i / F.W | 0) * 2 + 1]"); js(alone); stand(x, z); time.sleep(.4)
+    slow = js('return [blackbell.S.pace, blackbell.V.stage.low(blackbell.S.p.x, blackbell.S.p.z)]'); assert slow[0] < .8 and slow[1] < -.2, slow
+    shot('d1-water'); assert text('#goal').endswith('(0/2)'); work('valve', 2); stand(x, z); time.sleep(.3); assert js('return blackbell.S.pace') > .8; shot('d2-dry')
+    # ---- 하던 층을 이어도 연 수문은 그대로
+    js('blackbell.put(true)'); wait('blackbell.doc.sent === blackbell.doc.seq'); load(); assert '지하 수로 1층' in text('#go'); tap('#go'); wait("blackbell.mode === 'play' && blackbell.S && blackbell.S.depth === 4", 20)
+    assert js("return [blackbell.S.seals, blackbell.S.open, blackbell.S.F.props.filter(q => q.k === 'valve' && q.used).length]") == [2, True, 2]
+    # ---- 두 대장: 쓰러뜨리면 다음 지역이 열리고, 그 지역의 자료를 미리 받음
+    for depth, foe, name, after, img in ((6, 'mother', '수로의 어미 게', '얼어붙은 성채가 열렸어요', 'd3-mother'), (9, 'lord', '서리 성주', '주조소는 다음에', 'd6-lord')):
+        js("blackbell.hero.far = Math.max(blackbell.hero.far, arguments[0]); blackbell.enter({ depth: arguments[0], seed: 5 })", depth); time.sleep(.3)
+        js(alone + "const S = blackbell.S, f = S.boss; S.p.x = f.x; S.p.z = f.z + 4; S.p.safe = 60; blackbell.V.at.set(S.p.x, 0, S.p.z)"); assert js('return blackbell.S.boss.k') == foe
+        wait("!document.getElementById('boss').hidden", 5); assert text('#boss b') == name; time.sleep(2.2); shot(img)
+        js("const S = blackbell.S, f = S.boss; f.hp = 1; S.p.safe = 60; S.p.st = 'idle'; S.p.x = f.x; S.p.z = f.z + 1.8; S.bite(f, 5)"); wait('blackbell.S.exitAt', 8); assert hero('far') == depth + 1
+        if depth == 6: wait('blackbell.V.A.has[2]', 25)
+        js("const S = blackbell.S; S.p.st = 'idle'; S.p.x = S.exitAt.x; S.p.z = S.exitAt.z + 5"); time.sleep(.3); js("const S = blackbell.S; S.p.x = S.exitAt.x; S.p.z = S.exitAt.z + .5"); wait("blackbell.tab === 'end'", 6)
+        assert name in text('.end h2') and after in text('.end'), text('.end')
+        if depth == 9: assert js("return document.querySelector('[data-n]')") is None or '다음' not in text('[data-n]')
+        else:      # 다음 지역으로 바로. 화로를 켜면 얼어붙은 문이 녹고, 곁에서는 찬 기운이 녹음
+            tap('[data-n]'); wait('blackbell.S.depth === 7 && !blackbell.tab', 10); time.sleep(.4); work('bowl', 3); js('blackbell.S.p.chill = 80'); time.sleep(.6); assert js('return blackbell.S.p.chill') < 65; shot('d4-bowl')
+            x, z = js("const S = blackbell.S, F = S.F; for (const q of F.rooms) { const x = q.x * 2 + q.w, z = q.y * 2 + q.h; if (!q.boss && !S.warm(x, z)) return [x, z]; }"); js(alone); stand(x, z); js('blackbell.S.p.chill = 95; blackbell.S.freeze(20)'); assert js('return blackbell.S.p.st') == 'ice'; time.sleep(.12)
+            assert js('return blackbell.V.fx.block.visible'); shot('d5-ice')
+            for _ in range(4): tap('#b-roll')
+            wait("blackbell.S.p.st !== 'ice'", 1.2); time.sleep(.1); assert not js('return blackbell.V.fx.block.visible')
+    calm()
+    # ---- 그림이 끊김: 저장해 두고, 다시 열면 이어짐
+    js("blackbell.enter({ depth: 8, seed: 11 })"); time.sleep(.3); js("blackbell.S.p.safe = 60; blackbell.V.r.getContext().getExtension('WEBGL_lose_context').loseContext()"); wait("blackbell.tab === 'ask'", 5)
+    assert '그림이 멈췄어요' in text('.card') and js('ledgerBack(); return blackbell.tab') == 'ask'; wait('blackbell.doc.sent === blackbell.doc.seq'); d.get_log('browser'); tap('[data-a]'); time.sleep(.5); wait(READY, 40); assert '성채 2층' in text('#go')
+    calm(); print(f'DEEP OK ({time.time() - started:.0f}초)')
+
+
 def speed():
     """네 배 느린 휴대폰 흉내: 마을과 층마다 한 장면이 늦지 않고, 층을 만드는 데 오래 걸리지 않음"""
     device(True); load(); tap('#go'); wait("blackbell.mode === 'play'"); full(); cdp('Emulation.setCPUThrottlingRate', {'rate': 4}); rows = []
+    js('blackbell.hero.far = arguments[0]', len(blackbell.FLOORS) + 1)
+    d.execute_async_script("const ok = arguments[0], A = blackbell.V.A; A.need(1).then(() => A.need(2)).then(() => ok(1), e => ok(String(e)))")
     for depth in range(len(blackbell.FLOORS) + 1):
         t = js("const t = performance.now(); if (arguments[0]) blackbell.enter({ depth: arguments[0], seed: 21 }); else blackbell.town(); blackbell.step(1 / 60); return performance.now() - t", depth); time.sleep(.6)
         if depth:      # 괴물 여섯을 깨워 둘레에 세움
@@ -305,8 +355,8 @@ def speed():
 
 
 try:
-    for name in sys.argv[1:] or ('play', 'save', 'look', 'tall', 'speed'):
-        {'play': play, 'save': save, 'look': look, 'tall': tall, 'speed': speed}[name]()
+    for name in sys.argv[1:] or ('play', 'save', 'deep', 'look', 'tall', 'speed'):
+        {'play': play, 'save': save, 'deep': deep, 'look': look, 'tall': tall, 'speed': speed}[name]()
     print('ALL OK')
 finally:
     d.quit()

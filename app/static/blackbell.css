@@ -1,5 +1,5 @@
 /* 검은 종. 색과 모양은 게임 화면(.stage) 안에서만 씀. 늘 어두운 지하라 밝은 화면·어두운 화면이 같음. 위쪽 바는 다른 화면과 같은 tokens.css·nav.css */
-@font-face { font-family: "Black Bell"; src: url("/blackbell/serif.woff2?v=2f7b3903") format("woff2"); font-display: swap; }      /* Noto Serif KR 굵게 (OFL), 게임에 나오는 글자만. 글을 고치면 mockups/games-blackbell/collect.py font를 다시 돌릴 것 */
+@font-face { font-family: "Black Bell"; src: url("/blackbell/serif.woff2?v=2b407388") format("woff2"); font-display: swap; }      /* Noto Serif KR 굵게 (OFL), 게임에 나오는 글자만. 글을 고치면 mockups/games-blackbell/collect.py font를 다시 돌릴 것 */
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { overflow: hidden; background: #040406; font-family: var(--font); font-size: 16px; -webkit-text-size-adjust: 100%; }
@@ -24,12 +24,15 @@ html:not(.in-app):not(.playing) .stage { top: var(--bar, 0px); }     /* 위쪽 �
 .stage .card:focus { outline: none; }
 :where(.stage) :is(h1, h2, h3), #say, #boss b { font-family: var(--bb-serif); font-weight: 800; letter-spacing: -.01em; }
 #cv, #hud { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-#hud, #veil, #hurt, #fade { pointer-events: none; }
-#veil, #hurt, #fade { position: absolute; inset: 0; }
+#hud, #veil, #hurt, #cold, #fade { pointer-events: none; }
+#veil, #hurt, #cold, #fade { position: absolute; inset: 0; }
 #veil { background: radial-gradient(ellipse 78% 72% at 50% 47%, transparent 45%, rgba(2, 2, 5, .72) 100%); }
 #hurt { opacity: 0; background: radial-gradient(ellipse at 50% 50%, transparent 46%, rgba(150, 12, 4, .75) 100%); }
+#cold { opacity: 0; background: radial-gradient(ellipse at 50% 50%, transparent 48%, rgba(120, 185, 255, .28) 74%, rgba(205, 232, 255, .72) 100%); }
 #fade { z-index: 6; opacity: 0; background: #020204; transition: opacity .3s; }
 #fade.on { opacity: 1; }
+.stage.lost > canvas { visibility: hidden; }
+#fade b { position: absolute; inset: auto 20px 46%; text-align: center; font: 800 18px/1.5 var(--bb-serif, inherit); color: #d8c49a; }
 
 /* ───────── 하는 동안 ───────── */
 #ui { position: absolute; inset: 0 var(--sr) 0 var(--sl); pointer-events: none; }

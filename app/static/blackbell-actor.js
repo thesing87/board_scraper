@@ -25,9 +25,11 @@ export class Actor {
     this.K = K; const nb = K.nb; this.mat = K.mat(o); this.u = this.mat.userData.u; this.root = new T.Group(); this.mesh = new T.SkinnedMesh(K.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.bones = K.bones.map(() => new T.Bone()); K.bones.forEach(([n, p, x, y, z], i) => { const b = this.bones[i]; b.name = n; if (p < 0) { b.position.set(x, y, z); this.root.add(b); } else { const q = K.bones[p]; b.position.set(x - q[2], y - q[3], z - q[4]); this.bones[p].add(b); } });
     const inv = K.bones.map(([, , x, y, z]) => new T.Matrix4().makeTranslation(-x, -y, -z)); this.root.add(this.mesh); this.mesh.bind(new T.Skeleton(this.bones, inv), new T.Matrix4());
-    this.hold = new T.Bone(); this.hold.position.set(...K.grip); this.bones[K.names.indexOf('hand.R')].add(this.hold); this.arm = new T.Group(); this.arm.position.set(...K.sh.p); this.arm.quaternion.set(...K.sh.q); this.bones[K.names.indexOf('forearm.L')].add(this.arm);
+    // 손이 없는 몸(게·늑대)은 쥐는 자리도 없음
+    this.hold = new T.Bone(); this.arm = new T.Group(); this.left = new T.Group(); const at = n => this.bones[K.names.indexOf(n)];
+    if (K.sh) { this.arm.position.set(...K.sh.p); this.arm.quaternion.set(...K.sh.q); at('forearm.L').add(this.arm); }
     // 왼손에 드는 것(활): 팔을 앞으로 뻗으면 곧게 섬
-    this.left = new T.Group(); this.left.position.set(-K.grip[0], K.grip[1], K.grip[2]); this.left.rotation.y = Math.PI / 2; this.bones[K.names.indexOf('hand.L')].add(this.left);
+    if (K.grip) { this.hold.position.set(...K.grip); at('hand.R').add(this.hold); this.left.position.set(-K.grip[0], K.grip[1], K.grip[2]); this.left.rotation.y = Math.PI / 2; at('hand.L').add(this.left); }
     this.all = [...this.bones, this.hold]; this.q = new Float32Array(nb * 4); this.from = new Float32Array(nb * 4); this.p = new Float32Array(3); this.pf = new Float32Array(3); this.w = 1; this.clip = ''; this.span = .1; this.root.scale.setScalar(K.h); this.first = true;
     this.c1 = K.names.indexOf('cape1'); this.c2 = K.names.indexOf('cape2'); this.cape = { a: .12, b: .16, va: 0, vb: 0, s: 0, vs: 0 }; this.chest = K.names.indexOf('chest');
   }

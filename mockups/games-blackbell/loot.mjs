@@ -1,5 +1,5 @@
 // 떨어진 장비를 사람이 모두 주울 수 있는지, 주인공이 틈에 끼어 갇히는 일이 있는지: 로봇이 40초 동안 여러 층을 놀며 잼. node loot.mjs <씨앗 시작>
-import { Sim } from '../../app/static/blackbell-sim.js'; import { freshHero, rng, CELL } from '../../app/static/blackbell-rules.js'; import { closed } from '../../app/static/blackbell-map.js'; import { Bot, shop } from './bot.js';
+import { Sim } from '../../app/static/blackbell-sim.js'; import { freshHero, rng, CELL, FLOORS } from '../../app/static/blackbell-rules.js'; import { closed } from '../../app/static/blackbell-map.js'; import { Bot, shop } from './bot.js';
 const base = +process.argv[2], G = .2, LIMIT = 40000, t0 = Date.now();
 function grid(S) {
   const F = S.F, r = S.p.r || .45, W = Math.ceil(F.W * CELL / G), H = Math.ceil(F.H * CELL / G), no = new Uint8Array(W * H);
@@ -16,7 +16,7 @@ function fill(S, x0, z0) {
 }
 let floors = 0, items = 0, far = 0, jam = 0, real = 0, trap = 0, freed = 0;
 for (let g = base; Date.now() - t0 < LIMIT; g++) { const h = freshHero(), r = rng(g);
-  for (let d = 1; d <= 3 && Date.now() - t0 < LIMIT; d++) { const s = new Sim(h, { depth: d, seed: g * 31 + d }), b = new Bot(s, .5, ['blade', 'fire', 'steel'][g % 3]); let out = ''; floors++;
+  for (let d = 1; d <= FLOORS.length && Date.now() - t0 < LIMIT; d++) { const s = new Sim(h, { depth: d, seed: g * 31 + d }), b = new Bot(s, .5, ['blade', 'fire', 'steel'][g % 3]); let out = ''; floors++;
     const got = [], raw = s.toss.bind(s); s.toss = (x, z, o) => { raw(x, z, o); const q = s.loot.at(-1); if (o.it || o.key) got.push([q.tx, q.tz, o.it ? o.it.rar : 'key']); };
     while (!out) { b.step(1 / 30); s.step(1 / 30); for (const v of s.ev) if (v.e === 'exit' || v.e === 'lose') out = v.e; s.ev.length = 0; if (s.t > 420) out = 'jam'; }
     freed += s.freed || 0; if (s.freed) console.log('되돌림', '층', d, '씨앗', s.seed, s.freed, '번, 옮긴 거리', s.jump.toFixed(2));

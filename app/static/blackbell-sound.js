@@ -1,8 +1,9 @@
-// 게임 '검은 종'의 소리: 효과음은 받아 두고 겹쳐 냄, 음악(마을·납골당·대장)은 부드럽게 바꿈
+// 게임 '검은 종'의 소리: 효과음은 받아 두고 겹쳐 냄, 음악(마을·지역마다 하나·대장)은 부드럽게 바꿈
 // 효과음: 이름 → 크기. 뒤에 [쓰는 파일, 빠르기]가 있으면 있는 소리를 바꿔 씀
 const FX = {
     swing: [.34], hit: [.5], crit: [.62], bones: [.5], growl: [.4], die: [.45], fire: [.5], spin: [.5], slam: [.75], roll: [.45], hurt: [.5], gold: [.4], drop: [.5], legend: [.8], equip: [.55], potion: [.6], level: [.7], roar: [.85],
     chest: [.6], gate: [.7], bell: [.7], clang: [.42], arrow: [.45], frost: [.6], seal: [.7], tick: [.22, 'equip', 1.7],
+    splash: [.5], jet: [.42], surf: [.5], toll: [.85], valve: [.7], bowl: [.7], iced: [.7], ice1: [.5], crack: [.5], howl: [.45], snarl: [.42], shell: [.4], click: [.35], gurgle: [.42],
 };
 const V = 1, url = n => `/blackbell/${n}.mp3?v=${V}`;
 

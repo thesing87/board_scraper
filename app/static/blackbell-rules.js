@@ -1,5 +1,5 @@
 // 게임 '검은 종'의 규칙: 장비, 전설의 힘, 기술 나무, 능력 셈, 값. 화면을 모르는 순수한 코드
-// 지도는 blackbell-map.js, 싸움은 blackbell-sim.js, 화면은 blackbell-view.js, 창과 조작은 blackbell.js. 서버(blackbell.py)도 아래의 큰 수(MAX_LV, BAG, STASH, 단계)를 함께 봄
+// 지도는 blackbell-map.js, 싸움은 blackbell-sim.js, 괴물은 blackbell-foes.js, 화면은 blackbell-view.js, 창과 조작은 blackbell.js. 서버(blackbell.py)도 아래의 큰 수(MAX_LV, BAG, STASH, 단계)를 함께 봄
 export const CELL = 2;                                   // 한 칸 2m
 export const MAX_LV = 60, BAG = 18, STASH = 36, MAX_UP = 5;
 export const RAR = ['일반', '마법', '희귀', '전설'];
@@ -7,17 +7,25 @@ export const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.im
 export const pick = (r, a) => a[r() * a.length | 0], clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 /* ───────── 여정 ─────────
-   end: 층의 끝. stairs는 계단지기를 쓰러뜨리고 내려감, boss는 대장. way: 문을 여는 법 (key 열쇠지기에게서 열쇠, seal 봉인석 셋 부수기) */
+   end: 층의 끝. stairs는 계단지기(guard)를 쓰러뜨리고 내려감, boss는 대장
+   way: 문을 여는 법. key 열쇠지기(keeper)에게서 열쇠, seal 봉인석 부수기, valve 수문 돌려 물 빼기, bowl 꺼진 화로에 불 붙이기 (need개)
+   하던 층은 씨앗만 저장하므로, 이미 배포한 층은 rooms·way를 바꾸지 말 것 */
 export const REGIONS = [
     { k: 'crypt', n: '납골당', boss: '뿔 달린 도살자', say: '해골과 구울, 이단 사제가 잠들지 못하는 곳' },
-    { k: 'water', n: '잠긴 지하 수로', boss: '수로의 어미 게', say: '물웅덩이에서는 느려지고 불은 약해져요', soon: 1 },
-    { k: 'ice', n: '얼어붙은 성채', boss: '서리 성주', say: '찬 기운이 쌓이면 얼어붙어요. 화로 곁에서 녹이세요', soon: 1 },
+    { k: 'water', n: '잠긴 지하 수로', boss: '수로의 어미 게', say: '물속에서는 느려지고 불이 약해져요' },
+    { k: 'ice', n: '얼어붙은 성채', boss: '서리 성주', say: '찬 기운이 쌓이면 얼어붙어요. 화로 곁에서 녹이세요' },
     { k: 'forge', n: '검은 종 주조소', boss: '검은 종의 주인', say: '종이 울릴 때마다 용암 줄기가 바뀌어요', soon: 1 },
 ];
 export const FLOORS = [
-    { r: 0, n: '납골당 1층', way: 'key', end: 'stairs', rooms: 7, guard: ['무덤 파는 고르단', 'ghoul'] },
-    { r: 0, n: '납골당 2층', way: 'seal', end: 'stairs', rooms: 7, guard: ['사제장 모르간', 'cult'] },
-    { r: 0, n: '납골당 3층', way: 'key', end: 'boss', rooms: 8 },
+    { r: 0, n: '납골당 1층', way: 'key', end: 'stairs', rooms: 7, guard: ['무덤 파는 고르단', 'ghoul'], keeper: ['종지기 그렘', 'skel'] },
+    { r: 0, n: '납골당 2층', way: 'seal', need: 3, end: 'stairs', rooms: 7, guard: ['사제장 모르간', 'cult'] },
+    { r: 0, n: '납골당 3층', way: 'key', end: 'boss', rooms: 8, keeper: ['문지기 오스릭', 'skel'] },
+    { r: 1, n: '지하 수로 1층', way: 'valve', need: 2, end: 'stairs', rooms: 7, guard: ['물지기 두르간', 'drown'] },
+    { r: 1, n: '지하 수로 2층', way: 'key', end: 'stairs', rooms: 7, guard: ['늪 할멈 이르마', 'hag'], keeper: ['사슬지기 볼렌', 'drown'] },
+    { r: 1, n: '지하 수로 3층', way: 'valve', need: 3, end: 'boss', rooms: 8 },
+    { r: 2, n: '성채 1층', way: 'bowl', need: 3, end: 'stairs', rooms: 7, guard: ['흰 이빨 스카르', 'wolf'] },
+    { r: 2, n: '성채 2층', way: 'key', end: 'stairs', rooms: 7, guard: ['서리 대장 하르곤', 'fknight'], keeper: ['성문지기 발드', 'fknight'] },
+    { r: 2, n: '성채 3층', way: 'bowl', need: 3, end: 'boss', rooms: 8 },
 ];
 
 /* ───────── 장비 ───────── */
@@ -46,7 +54,7 @@ export const AFF = {
 const POOL = {
     weapon: 'ed as cc cd fire loh s0 s1 s2 bd', shield: 'hp arm hpr mp s2 th', helm: 'hp arm cc mpr s0', armor: 'hp arm hpr loh mp th', glove: 'ed as cc cd arm', boots: 'ms hp arm mpr', ring: 'ed cc cd fire loh gf mpr bd', amulet: 's0 s1 s2 cd mp hp ed bd',
 };
-// 전설: 싸우는 법이 달라지는 힘. 셈은 blackbell-sim.js
+// 전설: 싸우는 법이 달라지는 힘. 셈은 blackbell-sim.js. r은 그 지역부터 나옴 (REGIONS의 차례)
 export const UNIQ = {
     ember: { slot: 'weapon', n: '잿불의 장검', i: 'sword', look: 'ember', kind: 'sword', d: [13, 19], sp: 1.04, reach: 2.6, aff: ['fire', 's0', 'as'], say: '회오리 베기가 지나간 자리에 불길이 남아요' },
     bell: { slot: 'weapon', n: '종탑의 망치', i: 'hammer2', look: 'hammer', kind: 'hammer', d: [18, 26], sp: .78, reach: 2.6, aff: ['s2', 'cd', 'ed'], say: '도약 강타 뒤에 종소리가 한 번 더 내리쳐요' },
@@ -70,6 +78,12 @@ export const UNIQ = {
     forge: { slot: 'glove', n: '용광로 장갑', i: 'forge', a: 14, aff: ['ed', 'cd', 'as'], say: '칼로 때리면 넷에 한 번 적이 불타요. 불타는 적에게 피해가 30% 늘어요' },
     black: { slot: 'armor', n: '검은 맹세 갑옷', i: 'armor2', a: 36, aff: ['hp', 'arm', 'loh'], say: '생명력이 셋에 하나 아래면 받는 피해가 절반이에요' },
     thorn: { slot: 'armor', n: '가시나무 갑옷', i: 'thorn', a: 33, aff: ['hp', 'th', 'arm'], say: '때린 적이 방어도만큼 되돌려 받아요' },
+    trident: { r: 1, slot: 'weapon', n: '밀물의 삼지창', i: 'trident', look: 'trident', kind: 'sword', d: [15, 22], sp: .98, reach: 3.1, aff: ['as', 's1', 'ed'], say: '세 번째 칼마다 물결이 밀려 나가 적을 꿰뚫고 밀쳐요' },
+    shell: { r: 1, slot: 'shield', n: '게딱지 방패', i: 'shell', a: 29, aff: ['arm', 'hp', 'th'], say: '걷지 않고 버티는 동안 받는 피해가 30% 줄어요' },
+    pearl: { r: 1, slot: 'ring', n: '깊은 물의 진주', i: 'pearl', aff: ['mpr', 'ed', 'cc'], say: '기술을 쓸 때마다 둘레에 물결이 터져 적이 느려져요' },
+    rime: { r: 2, slot: 'weapon', n: '성주의 얼음 대검', i: 'rime', look: 'icesw', kind: 'axe', d: [20, 31], sp: .76, reach: 3.1, aff: ['ed', 's2', 'cd'], say: '도약 강타를 내리찍으면 앞으로 얼음 가시가 줄지어 솟아요' },
+    wolf: { r: 2, slot: 'boots', n: '흰 늑대 장화', i: 'wolf', a: 15, aff: ['ms', 'hp', 'arm'], say: '구른 뒤 3초 동안 걸음과 칼이 20% 빨라져요' },
+    hearth: { r: 2, slot: 'amulet', n: '꺼지지 않는 불씨', i: 'hearth', aff: ['bd', 'hp', 's1'], say: '찬 기운이 쌓이지 않고, 가까이 온 적이 조금씩 불타요' },
 };
 let nextId = 1;
 const fresh = () => nextId++;
@@ -84,9 +98,13 @@ function dress(it) {
     if (b.a) it.arm = Math.round(b.a * g);
     return it;
 }
-export function makeItem(r, lv, { rar, slot, uniq, most = 3 } = {}) {
+/* deep: 지금 있는 지역. 그 지역의 전설이 더 자주 나옴. own: 꼭 그 지역의 전설로 */
+export function makeItem(r, lv, { rar, slot, uniq, most = 3, deep = 0, own = 0 } = {}) {
     if (rar == null) { const q = r(); rar = Math.min(most, q < .02 ? 3 : q < .17 ? 2 : q < .62 ? 1 : 0); }
-    if (rar === 3 && !uniq) uniq = pick(r, Object.keys(UNIQ).filter(k => !slot || UNIQ[k].slot === slot));
+    if (rar === 3 && !uniq) {
+        const all = Object.keys(UNIQ).filter(k => (!slot || UNIQ[k].slot === slot) && (UNIQ[k].r || 0) <= deep), here = deep ? all.filter(k => UNIQ[k].r === deep) : [];
+        uniq = pick(r, here.length && (own || r() < .35) ? here : all);
+    }
     if (uniq) return dress({ id: fresh(), slot: UNIQ[uniq].slot, u: uniq, b: 0, rar: 3, lv, q: 100, up: 0, re: 0, aff: UNIQ[uniq].aff.map(k => [k, roll(r, k, lv, .5)]) });
     slot = slot || pick(r, ['weapon', 'weapon', 'weapon', 'shield', 'helm', 'armor', 'glove', 'boots', 'ring', 'amulet']);
     if (!rar && (slot === 'ring' || slot === 'amulet')) rar = 1;                    // 장신구는 능력이 없으면 쓸모가 없음
@@ -127,7 +145,7 @@ export function carve(r, it, i) {
 /* 상인의 물건 여섯. 층을 나설 때마다 새로 */
 export const makeShop = (r, lv) => ['weapon', 'armor', ...Array.from({ length: 4 }, () => undefined)].map((slot, i) => makeItem(r, lv, { slot, rar: r() < (i === 5 ? .7 : .22) ? 2 : 1 }));
 /* 수수께끼 장비: 무엇이 나올지 모름 */
-export const makeLuck = (r, lv) => { const q = r(); return makeItem(r, lv, { rar: q < .06 ? 3 : q < .4 ? 2 : 1 }); };
+export const makeLuck = (r, lv, deep = 0) => { const q = r(); return makeItem(r, lv, { rar: q < .06 ? 3 : q < .4 ? 2 : 1, deep }); };
 
 /* ───────── 기술 나무 ─────────
    세 갈래에 다섯씩. need는 그 갈래에 찍은 점수가 이만큼일 때 열림. at(단계)는 그 단계의 힘을 적은 글 */

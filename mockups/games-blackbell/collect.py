@@ -36,7 +36,7 @@ print('글꼴', len(use), '자', os.path.getsize(f'{OUT}/serif.woff2') // 1024, 
 if sys.argv[1:] == ['font']:
     sys.exit()
 
-SKIP = {'title0.webp', 'c_smith_e.webp', 'c_trader_e.webp', 'c_skel_e.webp', 'c_ghoul_e.webp', 'c_knight_e.webp', 'title2.webp', 'k_ember.webp'}
+SKIP = {'c_drown_e.webp', 'c_fknight_e.webp', 'c_farch_e.webp', 'title0.webp', 'c_smith_e.webp', 'c_trader_e.webp', 'c_skel_e.webp', 'c_ghoul_e.webp', 'c_knight_e.webp', 'title2.webp', 'k_ember.webp'}
 for f in os.listdir(f'{SRC}/a'):
     if f not in SKIP:
         shutil.copyfile(f'{SRC}/a/{f}', f"{OUT}/{f.replace('_', '-')}")

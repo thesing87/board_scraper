@@ -1,4 +1,4 @@
-// 처음부터 셋째 층까지 이어서 놀아 봄: node play.mjs <실력 0~1> <길 blade|fire|steel> <판 수>. T='{"hp":2.4}'로 세기를 바꿔 봄
+// 처음부터 마지막 층까지 이어서 놀아 봄: node play.mjs <실력 0~1> <길 blade|fire|steel> <판 수>. T='{"hp":2.4}'로 세기를 바꿔 봄
 import { TUNE, Sim } from '../../app/static/blackbell-sim.js'; import { FLOORS, freshHero, rng, packHero, unpackHero, statsOf } from '../../app/static/blackbell-rules.js'; import { Bot, shop } from './bot.js';
 if (process.env.T) Object.assign(TUNE, JSON.parse(process.env.T));
 const [sk, build, n, from = 1] = process.argv.slice(2), rows = FLOORS.map(() => ({ t: [], lv: [], die: 0, pw: [], odd: [], hp: [], big: [] })), gold = []; let bytes = 0;
