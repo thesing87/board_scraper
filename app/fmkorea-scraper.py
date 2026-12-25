@@ -26,6 +26,7 @@ from config import (
 import dcinside
 from storage import (
     init_db,
+    keep_open,
     load_keywords,
     category_names,
     pending_categories,
@@ -182,7 +183,13 @@ def sync_existing_posts(driver, target, list_posts, board_data, stats, verified_
               (item['list_views'] and item['list_views'] != old.get('views')) or
               (item['list_votes'] and item['list_votes'] != old.get('votes'))):
             # 댓글 변화가 없으면 조회·추천 수만 목록 값으로 반영 (상세 페이지 요청 없음)
-            update_list_stats(item['id'], item['list_views'], item['list_votes'], item['list_comment_count'])
+            try:
+                update_list_stats(item['id'], item['list_views'], item['list_votes'], item['list_comment_count'])
+            except Exception as stats_ex:
+                # DB가 잠겨 있으면(database is locked) 남은 글도 하나씩 오래 기다리게 되므로 이 키워드는 다음 주기에 다시
+                stats['errors'] += 1
+                log_msg(f"[오류] {target} #{old['id']} 조회·추천 수 저장 실패, 다음 주기에 다시: {short_err(stats_ex)}", "WARN")
+                return
 
     # 목록에 있어야 할 범위(목록의 가장 오래된 글보다 최신)인데 목록에서 사라진 글은 삭제됐을 가능성이 있어 확인
     if not list_posts:
@@ -476,6 +483,8 @@ def main():
 
     # DB 초기화(최초 1회 기존 JSON 데이터 이전 포함). 대시보드는 웹서버가 DB에서 직접 조회하여 제공
     init_db()
+    # 웹서버를 같은 프로세스에서 돌리면(PC 개발용) 가계부 등도 여기서 저장하므로 웹서버처럼 저장마다 확정
+    keep_open(collector=not RUN_WEB_SERVER)
     try:
         fix_stored_x_embeds()
         replace_stored_x_cards()

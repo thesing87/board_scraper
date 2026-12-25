@@ -31,6 +31,7 @@ from sites import is_post_id, board_site, site_enabled, SITE_NAMES, DC_BOARD_PRE
 from images import image_file, IMAGE_URL_PREFIX
 from storage import (
     init_db,
+    keep_open,
     add_fm_link,
     fm_links_by_group,
     fm_group_found,
@@ -4208,4 +4209,5 @@ if __name__ == '__main__':
     # 웹서버만 따로 실행 (NAS에서는 수집기와 다른 컨테이너, docker-compose.yml의 fmkorea-web).
     # 수집기가 무거운 작업을 해도 같은 프로세스가 아니므로 응답이 붙잡히지 않음
     init_db()
+    keep_open()
     run_api_server()

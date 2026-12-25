@@ -30,16 +30,24 @@ SCHEMA_VERSION = 1
 CACHE_KIB = 16 * 1024
 _init_lock = threading.Lock()
 _initialized = False
+# 다른 연결이 쓰는 중일 때 기다리는 초. 넘기면 'database is locked' 오류.
+# 수집기는 화면 앞에서 기다리는 사람이 없으므로 더 오래 (NAS 디스크가 50초 멈춘 적이 있음)
+BUSY_SECONDS = 30
+COLLECTOR_BUSY_SECONDS = 120
+_busy_seconds = BUSY_SECONDS
+_synchronous = 'FULL'
+_kept = None
 
 # ==========================================
 # SQLite 연결 및 스키마
 # ==========================================
 def _connect():
     """스레드마다 독립된 연결을 쓰도록 호출 시점마다 새 연결을 생성"""
-    conn = sqlite3.connect(DB_FILE, timeout=30)
+    conn = sqlite3.connect(DB_FILE, timeout=_busy_seconds)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA busy_timeout = 30000")
+    conn.execute(f"PRAGMA busy_timeout = {_busy_seconds * 1000}")
+    conn.execute(f"PRAGMA synchronous = {_synchronous}")
     # 연결마다의 페이지 캐시(기본 2MB)가 글 표의 작은 칸 페이지보다 작으면 한 조회 안에서도 같은 페이지를 거듭 읽음
     conn.execute(f"PRAGMA cache_size = -{CACHE_KIB}")
     return conn
@@ -1905,6 +1913,22 @@ def borrow_db(opener):
         yield
     finally:
         _borrowed.opener = None
+
+def keep_open(collector=False):
+    """계속 도는 프로세스(수집기·웹서버)가 시작할 때 한 번: 쓰지 않는 연결 하나를 프로세스가 끝날 때까지 열어 둠.
+    연결은 조회마다 새로 열고 닫는데, SQLite는 마지막 연결이 닫힐 때마다 WAL을 본 파일로 옮겨 디스크에 확정하고 지움.
+    저장 한 번마다 이 정리를 잠금을 쥔 채로 해서 NAS에서 1.5초쯤 걸렸고, 디스크가 느려지면 30초를 넘겨 'database is locked'가 났음.
+    collector: 디스크 확정을 저장마다 하지 않고 WAL을 옮길 때 모아서 함 (synchronous NORMAL). 전원이 갑자기 나가면 마지막 저장이
+    빠질 수 있지만(DB는 깨지지 않음) 다시 모으면 되는 글뿐임. 가계부·메모를 받는 웹서버는 저장마다 확정(FULL)"""
+    global _kept, _busy_seconds, _synchronous
+    init_db()
+    if collector:
+        _busy_seconds, _synchronous = COLLECTOR_BUSY_SECONDS, 'NORMAL'
+    if _kept is None:
+        conn = sqlite3.connect(DB_FILE, timeout=BUSY_SECONDS, check_same_thread=False)
+        # 한 번 읽어야 WAL을 실제로 엶. 끝까지 읽어 읽는 중으로 남지 않게 함 (남으면 WAL을 비우지 못해 계속 커짐)
+        conn.execute("SELECT COUNT(*) FROM meta").fetchall()
+        _kept = conn
 
 def _db():
     opener = getattr(_borrowed, 'opener', None)
