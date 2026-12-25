@@ -650,11 +650,16 @@ def clean_staged(older=STAGED_SECONDS):
             pass
 
 
-def stage(user_id, name, size, save):
-    """고른 문서를 받아 글자를 꺼내 둠. save(path)가 본문을 파일로 적음. → {id, name, ext, size, unit, count, cut, read, text}"""
+def clean_name(name):
+    """받은 파일의 (보여 줄 이름, 확장자). 경로에 쓰는 글자와 글자 방향을 바꾸는 글자는 뺌"""
     name = ' '.join(re.sub(r'[\x00-\x1f\x7f/\\<>:"|?*\u202a-\u202e\u2066-\u2069]', ' ', str(name or '')).split()).strip('. ')
     stem, ext = os.path.splitext(name)
-    name, ext = stem.strip()[:100] + ext[:12], ext[1:].lower()
+    return stem.strip()[:100] + ext[:12], ext[1:].lower()
+
+
+def stage(user_id, name, size, save):
+    """고른 문서를 받아 글자를 꺼내 둠. save(path)가 본문을 파일로 적음. → {id, name, ext, size, unit, count, cut, read, text}"""
+    name, ext = clean_name(name)
     if not 0 < size <= MAX_DOC_BYTES:
         raise LocalAIError(f'문서는 한 개에 {MAX_DOC_BYTES // 1024 // 1024}MB까지 붙일 수 있어요.' if size else '빈 파일이에요.')
     clean_staged()
@@ -678,6 +683,18 @@ def stage(user_id, name, size, save):
         shutil.rmtree(folder, ignore_errors=True)
         raise
     return {'id': token, **doc, 'read': {'all': tokens(text) <= DOC_TOKENS and not doc['cut']}, 'text': text}
+
+
+def unstage(token):
+    shutil.rmtree(_staged(token), ignore_errors=True)
+
+
+def copy_staged(user_id, token):
+    """올려 둔 문서를 하나 더 (보낸 문서는 그 말의 폴더로 옮겨 가므로, 여러 번 쓸 것은 베껴서 보냄). → 새 id"""
+    _open_staged(user_id, [token])
+    new = secrets.token_hex(16)
+    shutil.copytree(_staged(token), _staged(new))
+    return new
 
 
 def _open_staged(user_id, ids):

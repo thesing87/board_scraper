@@ -9,6 +9,8 @@ Claude의 '커스텀 커넥터' 규격(MCP Streamable HTTP + OAuth 2.1)을 따�
 - 코드를 돌려보내는 곳은 Claude의 주소와 이 기기(Claude Code)만 (CALLBACKS·_loopback). 다른 사이트로는 보내지 않음
 - 키는 DB에 sha256만. 관리자 권한을 빼거나 비밀번호를 바꾸거나 /ai/에서 '연결 끊기'를 누르면 바로 못 씀
 - 접근 키로는 /mcp만 쓸 수 있음 (사이트의 다른 기능은 로그인 쿠키만 받음)
+- 파일은 로그인 대신 서명한 주소로 주고받음 (claude_files.py): 만든 것 하나를 15분 동안 받는 주소(/ai/get/), 사진과 문서를 10분 동안 한 번 보내는
+  주소(/ai/send/). 그 연결을 끊거나 비밀번호를 바꾸면 남은 주소도 바로 못 씀
 """
 import base64
 import binascii
@@ -25,6 +27,7 @@ from html import escape
 from urllib.parse import quote, urlencode, urlparse
 
 import accounts
+import claude_files
 import localai
 from config import log_msg, short_err
 from storage import _db, _get_meta, _now
@@ -38,6 +41,8 @@ IDLE_DAYS = 180
 CODE_SECONDS = 300
 PENDING_SECONDS = 900
 PENDING_MAX = 200
+GET_SECONDS = 900             # 만든 파일을 받는 주소를 쓸 수 있는 시간
+SHOW_BYTES = 700 * 1024       # check_upload가 Claude에게 보여 주는 사진을 모두 더한 크기
 RETRY_SECONDS = 120           # 갱신 답을 못 받은 Claude가 바로 앞 갱신 키로 다시 물어도 되는 시간
 WAIT_SECONDS = 45             # NAS의 역방향 프록시가 60초에 끊으므로 그 전에 답하고, 덜 됐으면 get_result로 이어서
 PRINT_CM = 10                 # STL의 가장 긴 쪽 (pc_agent/agent.py의 PRINT_MM)
@@ -52,6 +57,10 @@ class OAuthError(Exception):
     def __init__(self, code, why, status=400):
         super().__init__(why)
         self.code, self.why, self.status = code, why, status
+
+
+class Gone(Exception):
+    """더 쓸 수 없는 파일 주소. 글은 사용자에게 그대로 보여 줌"""
 
 
 def _sha(text):
@@ -193,7 +202,7 @@ button{{flex:1;height:46px;border-radius:10px;border:1px solid var(--line);backg
 button.go{{background:var(--go);border-color:var(--go);color:#fff}}</style></head>
 <body><main><h1>Claude가 내 PC의 로컬 AI를 쓰도록 허락할까요?</h1>
 <p>허락하면 이 Claude가 할 수 있는 일:</p>
-<ul><li>집 PC 켜기 · 절전 · 종료</li><li>로컬 AI 켜기 · 끄기</li><li>대화 · 그림 · 영상 만들기</li></ul>
+<ul><li>집 PC 켜기 · 절전 · 종료</li><li>로컬 AI 켜기 · 끄기</li><li>대화 · 그림 · 영상 · 소리 · 3D · 도트 만들기</li><li>만든 파일을 받는 주소와, 사진 · 문서를 보내는 주소 만들기</li></ul>
 <dl><dt>돌아갈 곳</dt><dd>{escape(where)}</dd><dt>로그인한 사람</dt><dd>{escape(name)}</dd></dl>
 <p class="note">방금 직접 Claude에서 '연결'을 누른 것이 아니면 거절해 주세요. 허락한 뒤에도 대시보드의 로컬 AI 화면에서 끊을 수 있어요.</p>
 <form method="post" action="/oauth/go/{number}"><input type="hidden" name="check" value="{_sign('consent', number, session)}">
@@ -302,7 +311,7 @@ def _link_user(conn, link):
 
 
 def user_for(header):
-    """'Bearer 키' → 그 사람 (accounts.public_user), 못 쓰는 키면 None"""
+    """'Bearer 키' → 그 사람 (accounts.public_user에 이 연결의 번호 link_id를 더함), 못 쓰는 키면 None"""
     kind, _, key = (header or '').partition(' ')
     if kind.lower() != 'bearer' or not key.startswith('lai_') or len(key) > 200:
         return None
@@ -316,7 +325,7 @@ def user_for(header):
         if link['last_used'][:16] != _now()[:16]:
             with conn:
                 conn.execute("UPDATE claude_links SET last_used = ? WHERE id = ?", (_now(), link['id']))
-        return accounts.public_user(conn, row)
+        return {**accounts.public_user(conn, row), 'link_id': link['id']}
 
 
 def links(user_id):
@@ -332,13 +341,53 @@ def unlink(user_id, link_id):
 
 
 # ==========================================
+# 파일을 주고받는 주소: 번호들과 서명만 담고 서버에 따로 적어 두지 않음
+# ==========================================
+def _ticket(kind, *numbers):
+    body = '-'.join(str(n) for n in numbers)
+    return f'{body}-{_sign(kind, body)}'
+
+
+def _open_ticket(kind, ticket):
+    """서명이 맞고 그 연결이 아직 살아 있으면 (허락한 사람 id, 나머지 번호들). 첫 번호는 늘 연결 번호"""
+    body, _, sign = ticket.rpartition('-')
+    if not hmac.compare_digest(sign.encode(), _sign(kind, body).encode()):
+        raise Gone('주소가 올바르지 않아요. Claude에게 주소를 다시 만들어 달라고 해 주세요.')
+    link_id, *numbers = body.split('-')
+    with _db() as conn:
+        link = conn.execute("SELECT * FROM claude_links WHERE id = ?", (int(link_id),)).fetchone()
+        row = _link_user(conn, link) if link else None
+    if not row:
+        raise Gone('Claude 연결을 끊어서 더 쓸 수 없는 주소예요.')
+    return row['id'], numbers
+
+
+def download(ticket, name):
+    """받기 주소 → (경로, 형식, 받을 때의 이름)"""
+    user_id, (until, message_id) = _open_ticket('get', ticket)
+    if int(until) < time.time():
+        raise Gone('시간이 지난 주소예요. Claude에게 주소를 다시 만들어 달라고 해 주세요.')
+    found = localai.file_path(user_id, int(message_id), name)
+    if not found:
+        raise Gone('지워졌거나 없는 파일이에요.')
+    return found[0], found[1], f'local-ai-{message_id}-{name}'
+
+
+def send_box(ticket):
+    """보내기 주소 → 상자 번호 (claude_files)"""
+    return _open_ticket('send', ticket)[1][0]
+
+
+# ==========================================
 # MCP: 도구 목록과 부르기
 # ==========================================
 INSTRUCTIONS = (
-    "These tools run on the user's own home PC. The PC and its AI are normally off to save power. chat, generate_image, edit_image, "
-    "generate_video, generate_music, generate_sound_effect and generate_3d_model switch on whatever they need by themselves, so do not call turn_on_pc or start_ai first. Waking the PC can take up to "
+    "These tools run on the user's own home PC. The PC and its AI are normally off to save power. chat and the tools that make something "
+    "switch on whatever they need by themselves, so do not call turn_on_pc or start_ai first. Waking the PC can take up to "
     "3 minutes. Each call returns within about 45 seconds: when the result says the job is still running, call get_result with its job_id "
-    "until it is done. The AI switches itself off after 30 idle minutes (sooner in away mode, and the PC then goes to sleep too). Every result is also kept on the user's dashboard; give them the link.")
+    "until it is done. The AI switches itself off after 30 idle minutes (sooner in away mode, and the PC then goes to sleep too). Every result is also kept on the user's dashboard; give them the link. "
+    "Results come back as small previews: get_files gives the original files, to save where you work or for the user to download. To use the user's own photo or document, "
+    "call get_upload_link and pass its upload_id on.")
 
 
 def _tool(name, title, description, read=False, destructive=False, required=(), **props):
@@ -348,6 +397,8 @@ def _tool(name, title, description, read=False, destructive=False, required=(), 
 
 
 _JOB = {'type': 'integer', 'description': 'job_id from an earlier result'}
+_UPLOAD = {'type': 'string', 'description': "upload_id from get_upload_link: use the user's own photo"}
+_PHOTO = {'type': 'integer', 'description': 'With upload_id: which photo, counted from 1. Leave out when only one was sent'}
 _SHAPE = {'type': 'string', 'enum': list(localai.SHAPES), 'default': 'square'}
 TOOLS = [
     _tool('get_status', 'PC와 AI 상태 보기', "Whether the home PC and its local AI are on, GPU memory in use, and whether someone is using the PC now.", read=True),
@@ -358,13 +409,15 @@ TOOLS = [
           'PC, tell the user and ask before going on. Prefer sleep, which keeps open windows and wakes quickly.', destructive=True, required=('mode',),
           mode={'type': 'string', 'enum': ['sleep', 'shutdown']}),
     _tool('chat', '로컬 AI에게 묻기', 'Asks the local language model (Gemma, 12B) one question and returns its answer. It does not see this conversation, so put everything it needs in the prompt.',
-          required=('prompt',), prompt={'type': 'string', 'maxLength': localai.MAX_TEXT}, system={'type': 'string', 'description': 'Optional instructions for the model'}),
+          required=('prompt',), prompt={'type': 'string', 'maxLength': localai.MAX_TEXT}, system={'type': 'string', 'description': 'Optional instructions for the model'},
+          upload_id={'type': 'string', 'description': 'upload_id from get_upload_link: the model reads all photos and documents that were sent. Of a very long document it reads the parts that match the prompt'}),
     _tool('generate_image', '그림 만들기', 'Draws a picture on the home PC (FLUX). Returns a preview and a job_id that edit_image and generate_video accept.', required=('prompt',),
           prompt={'type': 'string', 'description': 'Detailed description, best in English', 'maxLength': localai.MAX_TEXT}, shape=_SHAPE),
-    _tool('edit_image', '그림 고치기', 'Changes a picture made earlier with these tools.', required=('job_id', 'prompt'), job_id=_JOB,
+    _tool('edit_image', '그림 고치기', "Changes a picture made earlier with these tools (job_id) or the user's own photo (upload_id). Up to 3 pictures can be combined: the one from job_id "
+          'comes first, then the photos in the order they were sent.', required=('prompt',), job_id=_JOB, upload_id=_UPLOAD, photo=_PHOTO,
           prompt={'type': 'string', 'description': 'What to change, best in English', 'maxLength': localai.MAX_TEXT}),
-    _tool('generate_video', '영상 만들기', 'Makes a 5 second video on the home PC (Wan). Takes a few minutes. Give job_id to start from a picture made earlier.', required=('prompt',),
-          prompt={'type': 'string', 'description': 'Detailed description of the scene and motion, best in English', 'maxLength': localai.MAX_TEXT}, job_id=_JOB),
+    _tool('generate_video', '영상 만들기', 'Makes a 5 second video on the home PC (Wan). Takes a few minutes. Give job_id to start from a picture made earlier, or upload_id to start from the user\'s own photo.', required=('prompt',),
+          prompt={'type': 'string', 'description': 'Detailed description of the scene and motion, best in English', 'maxLength': localai.MAX_TEXT}, job_id=_JOB, upload_id=_UPLOAD, photo=_PHOTO),
     _tool('generate_music', '음악 만들기', 'Makes a song with singing or instrumental music on the home PC (ACE Music). Takes about a minute. You cannot hear the result; the user '
           'plays it on the dashboard.', required=('prompt',),
           prompt={'type': 'string', 'description': 'Genre, mood, tempo, key, instruments and, for a song, the voice and its language. Best in English. No lyrics here.',
@@ -378,10 +431,10 @@ TOOLS = [
           prompt={'type': 'string', 'description': 'What is heard, where and how close, best in English', 'maxLength': localai.MAX_SOUND_TEXT},
           seconds={'type': 'integer', 'description': 'Longest length in seconds. Silence at the end is cut.', 'minimum': localai.SOUNDS['sfx'][0],
                    'maximum': localai.SOUNDS['sfx'][1], 'default': 10}),
-    _tool('generate_3d_model', '3D 모델 만들기', 'Makes a 3D model of one object or character on the home PC (Pixal3D). Give job_id to turn a picture made earlier into 3D, or a '
+    _tool('generate_3d_model', '3D 모델 만들기', 'Makes a 3D model of one object or character on the home PC (Pixal3D). Give job_id to turn a picture made earlier into 3D, upload_id for the user\'s own photo, or a '
           'prompt to draw a picture first and turn that into 3D. Takes 2 to 4 minutes. Returns four views; the user can turn the model and download it (GLB, .blend for '
           'Blender, and STL for 3D printing) on the dashboard. The shape is a plausible guess, not exact dimensions. To try again, call it with the job_id of the 3D result.',
-          prompt={'type': 'string', 'description': 'What to make, best in English: the subject, pose, materials and colours. Ignored when job_id is given.', 'maxLength': localai.MAX_TEXT}, job_id=_JOB,
+          prompt={'type': 'string', 'description': 'What to make, best in English: the subject, pose, materials and colours. Ignored when a picture is given.', 'maxLength': localai.MAX_TEXT}, job_id=_JOB, upload_id=_UPLOAD, photo=_PHOTO,
           detail={'type': 'string', 'enum': list(localai.DETAILS), 'default': localai.DETAILS[0], 'description': 'fine takes about 3 minutes, fast about 2'},
           upright={'type': 'boolean', 'default': True, 'description': 'Stands a model that came out tilted (from a photo taken from above) on its flat base. false keeps the pose, for a subject that leans on purpose'},
           parts={'type': 'string', 'maxLength': 20, 'description': 'Only with the job_id of find_3d_parts: the numbers of the objects to build separately, such as "1,3". The body and each object are built on their own, '
@@ -389,9 +442,23 @@ TOOLS = [
     _tool('find_3d_parts', '3D 부품 나누기', 'First step for a 3D character whose backpack, weapon, shield, lantern or hat should be separate pieces that can be moved or taken off. Finds the objects the character '
           'carries in a picture and draws each one alone. Takes about a minute. Returns the numbered list and the drawings, in the same order. Show them to the user, then call generate_3d_model with this job_id and parts. '
           'To change the list or a drawing, call this again with the job_id of its result and the change in prompt, such as "make the backpack brown leather" or "leave out the goggles".',
-          prompt={'type': 'string', 'description': 'What character to draw first, best in English. With the job_id of an earlier find_3d_parts: the change, at most %d characters.' % localai.MAX_CHANGE, 'maxLength': localai.MAX_TEXT}, job_id=_JOB,
+          prompt={'type': 'string', 'description': 'What character to draw first, best in English. With the job_id of an earlier find_3d_parts: the change, at most %d characters.' % localai.MAX_CHANGE, 'maxLength': localai.MAX_TEXT}, job_id=_JOB, upload_id=_UPLOAD, photo=_PHOTO,
           detail={'type': 'string', 'enum': list(localai.DETAILS), 'default': localai.DETAILS[0], 'description': 'How fine the body will be built'},
           upright={'type': 'boolean', 'default': True, 'description': 'Stands a body that came out tilted on its feet'}),
+    _tool('generate_pixel_art', '도트 만들기', 'Makes pixel art on the home PC: four versions of one item or character, each as a transparent PNG at 32, 48 and 64 pixels, all in the same fixed palette. Takes about '
+          'a minute. Give a prompt, or job_id or upload_id to redraw a picture as pixel art. Show the four to the user and let them choose; get_files gives the PNG files.', required=('what',),
+          what={'type': 'string', 'enum': list(localai.DOT_KINDS), 'description': 'item: one object. hero: a character standing and facing the viewer, which animate_pixel_walk can make walk'},
+          prompt={'type': 'string', 'description': 'What to draw, best in English. No style words are needed. With a picture: optional, what to change', 'maxLength': localai.MAX_TEXT}, job_id=_JOB, upload_id=_UPLOAD, photo=_PHOTO),
+    _tool('animate_pixel_walk', '도트 걷게 하기', 'Makes a pixel art character walk: 8 frames of 64x64 pixels per direction, as a sprite sheet and GIFs. First call it with the job_id of a generate_pixel_art hero and pick: '
+          'that makes right and left in about 3 minutes. Then, with the job_id of that walk: without redo it adds the other six directions (about 10 minutes), with redo it makes only that direction again (about 3 minutes).',
+          required=('job_id',), job_id=_JOB, pick={'type': 'integer', 'description': 'With the job_id of the pixel art: which version, 1 to 4'},
+          redo={'type': 'string', 'enum': list(localai.WALK_AGAIN), 'description': 'With the job_id of a walk: the direction to make again. Its mirrored side changes with it'}),
+    _tool('get_files', '원본 파일 받기', 'Lists the original files of a finished job with a download link for each. The links work for 15 minutes without a login. If you can run commands, use them to save the files where the user '
+          'wants them; otherwise give the user the links. Anyone who has a link can download the file, so put them nowhere else.', read=True, required=('job_id',), job_id=_JOB),
+    _tool('get_upload_link', '파일 보낼 주소 만들기', "Makes a one-time address for sending the user's own photos and documents to the home PC, and an upload_id for the other tools. If the files are on a computer where you can run "
+          'commands, send them yourself; otherwise the user opens the address and chooses them. It works for 10 minutes and closes as soon as the files are used.'),
+    _tool('check_upload', '보낸 파일 확인하기', 'Shows which photos and documents have arrived for an upload_id. Photos are numbered for the photo argument, and shown when they are small enough.', read=True,
+          required=('upload_id',), upload_id={'type': 'string', 'description': 'upload_id from get_upload_link'}),
     _tool('get_result', '맡긴 일 결과 보기', 'Waits up to 45 seconds for a job and returns its result, or says that it is still running.', read=True, required=('job_id',), job_id=_JOB),
     _tool('cancel_job', '맡긴 일 취소', 'Cancels a job that is still running.', destructive=True, required=('job_id',), job_id=_JOB),
 ]
@@ -435,7 +502,16 @@ def _result(user, job_id, base):
         return _text(f"{'Music' if got['made']['kind'] == 'music' else 'Sound effect'} ready (job_id {job_id}). The user can play and download it on the dashboard (login needed): {link}"
                      + (f'\n\nLyrics:\n{lyrics}' if lyrics else ''))
     video = got['made']['kind'] == 'video'
-    if got['made']['kind'] == 'parts':
+    if got['made']['kind'] == 'dots':
+        out = _text(f"Pixel art ready (job_id {job_id}). The picture shows {got['made']['count']} versions, enlarged: 1 and 2 in the top row, 3 and 4 below. "
+                    f"{'After the user chooses one, animate_pixel_walk with this job_id and pick makes it walk. ' if got['made']['what'] == 'hero' else ''}"
+                    f"get_files gives the transparent PNG files. The user can also compare the sizes on the dashboard (login needed): {link}")
+    elif got['made']['kind'] == 'walk':
+        views = got['made']['views']
+        out = _text(f"Walk ready (job_id {job_id}): {', '.join(views)}. The picture shows one direction per row, in this order. get_files gives the sprite sheet and a GIF per direction. "
+                    f"{'' if len(views) == 8 else 'Call animate_pixel_walk with this job_id for the other directions. '}"
+                    f"The user can watch it on the dashboard (login needed): {link}")
+    elif got['made']['kind'] == 'parts':
         found = got['made']['parts']
         if not found:
             return _text(f'No separate objects were found (job_id {job_id}). Call find_3d_parts again with this job_id and name the object in prompt, or use generate_3d_model with this job_id to build it in one piece.')
@@ -449,7 +525,7 @@ def _result(user, job_id, base):
                     f"The user can turn it and download it as GLB, {'.blend ' if 'model.blend' in got['files'] else ''}or STL (longest side {PRINT_CM} cm) on the dashboard (login needed): {link}")
     else:
         out = _text(f"{'Video' if video else 'Picture'} ready (job_id {job_id}). "
-                    f"{'This is its first frame. ' if video else ''}Full quality on the user's dashboard (login needed): {link}")
+                    f"{'This is its first frame. ' if video else ''}get_files gives the original. It is also on the user's dashboard (login needed): {link}")
     found = localai.file_path(user['id'], job_id, 'small.jpg')
     if found:
         with open(found[0], 'rb') as f:
@@ -465,6 +541,58 @@ def _source_picture(user, job_id):
             with open(found[0], 'rb') as f:
                 return f.read()
     raise localai.LocalAIError('이 job_id에는 그림이 없어요.')
+
+
+def _pictures(user, args, one=False):
+    """그 도구에 쓸 그림들: 앞서 만든 그림(job_id), 받은 사진(upload_id, photo). one: 한 장만 쓰는 도구"""
+    out = [_source_picture(user, args['job_id'])] if 'job_id' in args else []
+    if 'upload_id' in args:
+        out += claude_files.photos(user['id'], args['upload_id'], args.get('photo'))
+    if one and len(out) > 1:
+        raise localai.LocalAIError('그림 한 장만 쓸 수 있어요. job_id와 upload_id 가운데 하나만 주고, 받은 사진이 여러 장이면 photo로 번호를 골라 주세요.')
+    return out
+
+
+def _size(n):
+    return f'{n / 1024 / 1024:.1f} MB' if n >= 1024 * 1024 else f'{max(1, round(n / 1024))} KB'
+
+
+def _files_text(user, job_id, base):
+    got = localai.message(user['id'], job_id)
+    if got['state'] == 'waiting':
+        return _text(f'Job {job_id} is still running. Call get_result first.')
+    files = claude_files.listing(user['id'], job_id)
+    if not files:
+        return _text(f'Job {job_id} has no files.', True)
+    where = f"{base}/ai/get/{_ticket('get', user['link_id'], int(time.time()) + GET_SECONDS, job_id)}"
+    return _text(f'Files of job {job_id}. The links work for {GET_SECONDS // 60} minutes; call get_files again for new ones. To save one: curl -f -o NAME "LINK" (curl.exe in Windows PowerShell).\n'
+                 + '\n'.join(f'- {name} ({about}, {_size(size)}): {where}/{name}' for name, about, size in files))
+
+
+def _upload_text(user, base):
+    box_id = claude_files.open_box(user['id'])
+    link = f"{base}/ai/send/{_ticket('send', user['link_id'], box_id)}"
+    mb = lambda n: n // 1024 // 1024
+    return _text(f'upload_id: {box_id}\nThe address takes up to {localai.MAX_PICTURES} photos (JPG, PNG or WEBP, {mb(claude_files.MAX_PHOTO_BYTES)} MB each, {mb(claude_files.MAX_PHOTOS_BYTES)} MB together) and {localai.MAX_DOCS} documents '
+                 f'({mb(claude_files.MAX_FILE_BYTES)} MB each; PDF, Word, Excel, PowerPoint, HWP, text) for {claude_files.SEND_SECONDS // 60} minutes.\n'
+                 f'If you can run commands where the files are, send each file with this command (keep the slash at the end of the address; curl.exe in Windows PowerShell):\ncurl -sS --fail-with-body -T "FILE" "{link}/"\n'
+                 f'Otherwise give the user this link to choose the files, and wait until they say that they sent them: {link}\nThen call check_upload, or pass upload_id to another tool.')
+
+
+def _arrived(user, box_id):
+    got = claude_files.look(user['id'], box_id)
+    if not got['files']:
+        return _text('Nothing has arrived yet.' + ('' if got['state'] == 'open' else ' The address no longer works: call get_upload_link for a new one.'))
+    out = _text('\n'.join([f"Photo {i}: {p['name']} ({_size(p['size'])})" for i, p in enumerate(got['photos'], 1)]
+                          + [f"Document: {d['name']} ({_size(d['size'])}{'' if d['read']['all'] else '; long, so the local model reads the parts that match the question'})" for d in got['docs']]
+                          + (['The address is still open, so more files may come.'] if got['state'] == 'open' else [])))
+    room = SHOW_BYTES
+    for i, (p, path) in enumerate(zip(got['photos'], got['paths']), 1):
+        if p['size'] <= room:
+            room -= p['size']
+            with open(path, 'rb') as f:
+                out['content'] += [{'type': 'text', 'text': f'Photo {i}:'}, {'type': 'image', 'data': base64.b64encode(f.read()).decode(), 'mimeType': localai.FILE_TYPES[os.path.splitext(path)[1]]}]
+    return out
 
 
 def _status_text():
@@ -505,14 +633,23 @@ def _call(user, name, args, base):
     if name == 'turn_off_pc':
         localai.power_off(args['mode'])
         return _text('The PC is going to sleep.' if args['mode'] == 'sleep' else 'The PC is shutting down. Unsaved windows can hold it up.')
+    if name == 'get_files':
+        return _files_text(user, args['job_id'], base)
+    if name == 'get_upload_link':
+        return _upload_text(user, base)
+    if name == 'check_upload':
+        return _arrived(user, args['upload_id'])
     if name == 'chat':
-        return ask('chat', system=args.get('system'))
+        pictures, docs = claude_files.for_chat(user['id'], args['upload_id']) if 'upload_id' in args else ((), ())
+        return ask('chat', system=args.get('system'), pictures=pictures, docs=docs)
     if name == 'generate_image':
         return ask('image', shape=args.get('shape'))
     if name == 'edit_image':
-        return ask('edit', pictures=[_source_picture(user, args['job_id'])])
+        if 'job_id' not in args and 'upload_id' not in args:
+            return _text('Give job_id or upload_id.', True)
+        return ask('edit', pictures=_pictures(user, args))
     if name == 'generate_video':
-        return ask('video', pictures=[_source_picture(user, args['job_id'])] if 'job_id' in args else [])
+        return ask('video', pictures=_pictures(user, args, True))
     if name == 'generate_music':
         return ask('music', lyrics=args.get('lyrics'), seconds=args.get('seconds'))
     if name == 'generate_sound_effect':
@@ -520,17 +657,24 @@ def _call(user, name, args, base):
     if name == 'find_3d_parts':
         options = {'detail': args.get('detail'), 'upright': args.get('upright', True)}
         if 'job_id' not in args:
-            return ask('parts', **options)
+            return ask('parts', pictures=_pictures(user, args, True), **options)
         if (localai.message(user['id'], args['job_id'])['made'] or {}).get('kind') == 'parts':
             return ask('parts', from_id=args['job_id'])
         args.pop('prompt', None)
-        return ask('parts', pictures=[_source_picture(user, args['job_id'])], **options)
+        return ask('parts', pictures=_pictures(user, args, True), **options)
     if name == 'generate_3d_model' and 'parts' in args:
         if 'job_id' not in args or not re.fullmatch(r'\s*\d\s*(,\s*\d\s*)*', args['parts']):
             raise localai.LocalAIError('parts에는 find_3d_parts의 job_id와 "1,3" 같은 번호가 필요해요.')
         return ask('model', from_id=args['job_id'], picks=[int(n) for n in args['parts'].split(',')])
     if name == 'generate_3d_model':
-        return ask('model', pictures=[_source_picture(user, args['job_id'])] if 'job_id' in args else [], detail=args.get('detail'), upright=args.get('upright', True))
+        return ask('model', pictures=_pictures(user, args, True), detail=args.get('detail'), upright=args.get('upright', True))
+    if name == 'generate_pixel_art':
+        return ask('dots', what=args['what'], pictures=_pictures(user, args, True))
+    if name == 'animate_pixel_walk':
+        made = localai.message(user['id'], args['job_id'])['made'] or {}
+        if made.get('kind') == 'walk' and 'redo' not in args and len(made.get('views', ())) == 8:
+            return _text('All eight directions are already there. Use redo to make one of them again, or the job_id of the pixel art and pick for another version.', True)
+        return ask('walk', from_id=args['job_id'], pick=args.get('pick'), view=args.get('redo'))
     if name == 'cancel_job':
         localai.cancel(user['id'], args['job_id'])
         return _text('Cancelled.')
@@ -590,10 +734,10 @@ def origin_ok(origin, base):
     return host in LOOPBACK_HOSTS or u.scheme == 'https' and (host in ('claude.ai', 'claude.com') or host.endswith(('.claude.ai', '.claude.com', '.anthropic.com')))
 
 
-def error_page(why):
+def error_page(why, title='연결하지 못했어요'):
     return ('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<title>연결하지 못했어요</title></head><body style="font-family:system-ui,sans-serif;padding:40px 20px;text-align:center">'
-            f'<h1 style="font-size:19px">연결하지 못했어요</h1><p>{escape(why)}</p></body></html>')
+            f'<title>{title}</title></head><body style="font-family:system-ui,sans-serif;padding:40px 20px;text-align:center">'
+            f'<h1 style="font-size:19px">{title}</h1><p>{escape(why)}</p></body></html>')
 
 
 def login_path(number):

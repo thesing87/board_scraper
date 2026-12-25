@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Claude에게 파일 보내기</title>
+    <style>
+        /* Claude가 만든 주소로 사진과 문서를 보내는 화면 (claude_files.py, ai-send.js). 로그인하지 않은 기기에서도 열리므로 사이트의 메뉴와 색 파일을 쓰지 않음 */
+        :root { color-scheme: light dark; --bg: #F4F5F7; --card: #FFFFFF; --text: #111827; --muted: #525A66; --line: #E5E7EB; --dash: #9AA3AF; --go: #2563EB; --ink: #1D4ED8; --weak: #EEF3FE; --ok: #0B7A5E; --bad: #DC2626; }
+        @media (prefers-color-scheme: dark) { :root { --bg: #0F1115; --card: #181B21; --text: #E8EAED; --muted: #9BA3B0; --line: #2C313A; --dash: #5B636F; --go: #2563EB; --ink: #93B8FF; --weak: #1C2740; --ok: #34D399; --bad: #F87171; } }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 20px; background: var(--bg); color: var(--text); font: 15px/1.6 'Noto Sans KR', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; word-break: keep-all; -webkit-text-size-adjust: 100%; }
+        main { width: 100%; max-width: 440px; padding: 26px 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+        h1 { margin: 0 0 4px; font-size: 19px; }
+        p { margin: 0; }
+        .note { color: var(--muted); font-size: 13.5px; }
+        .drop { position: relative; display: block; margin-top: 16px; padding: 24px 14px; border: 1.5px dashed var(--dash); border-radius: 12px; text-align: center; cursor: pointer; }
+        .drop:hover, .drop.is-over { border-color: var(--ink); background: var(--weak); }
+        .drop:focus-within { outline: 2px solid var(--go); outline-offset: 2px; }
+        .drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+        .drop svg { display: block; margin: 0 auto 6px; color: var(--ink); }
+        .drop b { display: block; font-weight: 700; }
+        ul { margin: 14px 0 0; padding: 0; list-style: none; }
+        li { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 7px 0; border-top: 1px solid var(--line); }
+        li:first-child { border-top: 0; }
+        .thumb { flex: 0 0 auto; width: 38px; height: 38px; border-radius: 8px; background: var(--weak); color: var(--ink); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; object-fit: cover; }
+        .name { flex: 1 1 auto; min-width: 0; line-height: 1.4; }
+        .name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+        .name small { color: var(--muted); font-size: 12.5px; }
+        .is-sent small { color: var(--ok); }
+        .is-bad small { color: var(--bad); }
+        .drop-one { flex: 0 0 auto; width: 40px; height: 40px; margin-right: -8px; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+        .drop-one:hover { background: var(--weak); }
+        .drop-one svg { display: block; margin: auto; }
+        .wrong { margin-top: 12px; color: var(--bad); font-size: 13.5px; }
+        .go { width: 100%; min-height: 48px; margin-top: 16px; border: 0; border-radius: 11px; background: var(--go); color: #FFFFFF; font: inherit; font-weight: 700; cursor: pointer; }
+        .go:disabled { opacity: .55; cursor: default; }
+        :focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
+        .end { text-align: center; padding: 10px 0; }
+        .end svg { display: block; margin: 0 auto 10px; color: var(--ok); }
+        .end h1 { margin-bottom: 6px; }
+    </style>
+</head>
+<body>
+    <main id="send" data-state="__STATE__">
+        <section id="pick" hidden>
+            <h1>Claude에게 파일 보내기</h1>
+            <p class="note">이 주소는 한 번만 쓸 수 있어요. <span id="left"></span></p>
+            <label class="drop" id="drop">
+                <input type="file" id="file" multiple aria-label="보낼 사진과 문서 고르기">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3M12 4v12M7 9l5-5 5 5"></path></svg>
+                <b>여기에 끌어다 놓거나 눌러서 고르기</b>
+                <span class="note">사진 3장, 문서 3개까지</span>
+            </label>
+            <ul id="list"></ul>
+            <p class="wrong" id="wrong" role="alert"></p>
+            <button type="button" class="go" id="go" hidden></button>
+        </section>
+        <section class="end" id="end" aria-live="polite" hidden></section>
+        <noscript><p>파일을 보내려면 브라우저에서 자바스크립트를 켜 주세요.</p></noscript>
+    </main>
+    <script src="/ai-send.js"></script>
+</body>
+</html>

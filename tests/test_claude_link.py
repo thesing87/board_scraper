@@ -4,11 +4,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
 import base64, hashlib, json, re, secrets, socket, tempfile, threading, time
 from http.client import HTTPConnection
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 SITE = 'https://home.example.test'
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', DDNS_URL=SITE + '/index.html')
-import accounts, claude_link, localai, storage, web_server
-from fake_pc import FakePC, KEY, JPG, agent
+import accounts, claude_files, claude_link, localai, storage, web_server
+from fake_pc import FakePC, KEY, JPG, PNG, agent
 
 storage.init_db()
 OWNER = common.owner_login()
@@ -181,7 +181,7 @@ tools = mcp('tools/list')[1]['result']['tools']
 for t in tools:
     a = t['annotations']
     assert len(t['name']) <= 64 and t['title'] and (a['readOnlyHint'] or 'destructiveHint' in a) and t['inputSchema']['type'] == 'object', t
-assert {t['name'] for t in tools if t['annotations']['readOnlyHint']} == {'get_status', 'get_result'}
+assert {t['name'] for t in tools if t['annotations']['readOnlyHint']} == {'get_status', 'get_result', 'get_files', 'check_upload'}
 assert mcp('nope')[1]['error']['code'] == -32601 and mcp('tools/call', {'name': 'nope'})[1]['error']['code'] == -32602
 assert http('POST', '/mcp', '{bad', Authorization='Bearer ' + keys['access_token'], **J)[0].status == 400
 
@@ -227,6 +227,142 @@ for args in (dict(job_id=number(found), parts='3'), dict(job_id=number(found), p
     assert use('generate_3d_model', **args)['isError'], args
 assert use('find_3d_parts')['isError'] and use('find_3d_parts', job_id=999999)['isError']
 assert use('generate_3d_model')['isError'] and use('generate_3d_model', prompt='x', detail='max')['isError'] and use('generate_3d_model', job_id=999999)['isError']
+# 도트: 네 장 → 고른 캐릭터의 오른쪽·왼쪽 → 나머지 방향 → 한 방향만 다시
+hero = use('generate_pixel_art', what='hero', prompt='a tiny knight')
+assert not hero['isError'] and '4 versions' in hero['content'][0]['text'] and 'animate_pixel_walk' in hero['content'][0]['text'] and hero['content'][1]['type'] == 'image', hero
+assert (pc.specs[-1]['kind'], pc.specs[-1]['what'], pc.specs[-1]['images']) == ('dots', 'hero', [])
+thing = use('generate_pixel_art', what='item', job_id=job)              # 앞서 만든 그림을 도트로 (글은 없어도 됨)
+assert not thing['isError'] and 'animate' not in thing['content'][0]['text'] and len(pc.specs[-1]['images']) == 1 and pc.specs[-1]['prompt'] == ''
+for args in ({}, {'what': 'dragon', 'prompt': 'x'}, {'what': 'item'}, {'what': 'item', 'job_id': 999999}):
+    assert use('generate_pixel_art', **args)['isError'], args
+walk = use('animate_pixel_walk', job_id=number(hero), pick=2)
+assert not walk['isError'] and ': right, left.' in walk['content'][0]['text'] and 'other directions' in walk['content'][0]['text'] and walk['content'][1]['type'] == 'image', walk
+assert pc.specs[-1]['kind'] == 'walk' and pc.specs[-1]['rest'] is False and base64.b64decode(pc.specs[-1]['images'][0]) == JPG + bytes([2])
+full = use('animate_pixel_walk', job_id=number(walk))
+assert not full['isError'] and pc.specs[-1]['rest'] is True and 'back-left' in full['content'][0]['text'] and 'other directions' not in full['content'][0]['text']
+assert use('animate_pixel_walk', job_id=number(full))['isError'] and 'All eight' in use('animate_pixel_walk', job_id=number(full))['content'][0]['text']
+assert not use('animate_pixel_walk', job_id=number(full), redo='back')['isError'] and pc.specs[-1]['again']['view'] == 'back'
+for args in ({'job_id': number(hero)}, {'job_id': number(hero), 'pick': 5}, {'job_id': number(thing), 'pick': 1}, {'job_id': job, 'pick': 1}, {'job_id': number(full), 'redo': 'up'}, {'job_id': number(hero), 'pick': 1, 'redo': 'back'}):
+    assert use('animate_pixel_walk', **args)['isError'], args
+
+
+# ---- 원본 받기: 로그인 없이 받는 15분짜리 주소
+def files(job_id):
+    """get_files → {이름: 사이트 안 주소}"""
+    got = use('get_files', job_id=job_id)
+    assert not got['isError'], got
+    return {re.match(r'- (\S+)', line)[1]: line.rsplit(SITE, 1)[1] for line in got['content'][0]['text'].split('\n')[1:]}
+
+
+gone = lambda path: http('GET', path)[0].status == 410
+made = files(job)
+assert list(made) == ['image.png'] and 'curl -f' in use('get_files', job_id=job)['content'][0]['text'], made
+r, data = http('GET', made['image.png'])
+assert r.status == 200 and data == PNG and r.getheader('Content-Type') == 'image/png' and f"local-ai-{job}-image.png" in r.getheader('Content-Disposition')
+assert list(files(number(heard))) == ['sound.mp3'] and list(files(number(solid))) == ['model.glb', 'model.blend', 'model.stl', 'views.jpg']
+assert set(files(number(whole))) == {'model.glb', 'model.blend', 'model.stl', 'parts.zip', 'views.jpg'} and set(files(number(found))) == {'part1.jpg', 'part2.jpg'}
+assert len(files(number(hero))) == 12 and 'dot2_48.png' in files(number(hero)) and not any(n.startswith('raw') for n in files(number(hero)))
+sheet = [x for x in use('get_files', job_id=number(full))['content'][0]['text'].split('\n') if x.startswith('- sheet.png')][0]
+assert 'rows from the top: front, front-right, right' in sheet and len(files(number(full))) == 17
+said = number({'content': [{'text': f"job_id {[m for m in localai.thread(accounts.user_for_token(OWNER)['id'], localai.threads(accounts.user_for_token(OWNER)['id'])[0]['id'])['messages'] if m['mode'] == 'chat' and m['role'] == 'assistant'][0]['id']}"}]})
+assert use('get_files', job_id=said)['isError'] and use('get_files', job_id=999999)['isError']
+# 다른 이름·다른 작업·고친 시각·고친 서명은 안 됨
+link = made['image.png']
+ticket = link.split('/')[3]
+parts = ticket.split('-')
+for bad in (link.replace('image.png', 'nope.png'), link.replace('image.png', '..%2Fbox.json'), '/ai/get/x/image.png', '/ai/get/', '/ai/get/' + ticket, link.replace(ticket, ticket[:-1] + ('0' if ticket[-1] != '0' else '1')),
+            link.replace(ticket, '-'.join([parts[0], parts[1], str(number(hero)), parts[3]])), link.replace(ticket, '-'.join([parts[0], str(int(parts[1]) + 9), *parts[2:]])), link.replace('/ai/get/', '/ai/send/')):
+    assert gone(bad), bad
+late = claude_link._ticket('get', int(parts[0]), int(time.time()) - 1, job)
+assert gone(f'/ai/get/{late}/image.png') and '시간이 지난' in http('GET', f'/ai/get/{late}/image.png')[1].decode()
+
+
+# ---- 내 파일 보내기: 로그인 없이 쓰는 10분짜리 주소로 사진과 문서를 모아 보내고, 도구에 upload_id로 넘김
+def box():
+    got = use('get_upload_link')
+    text = got['content'][0]['text']
+    path = re.search('sent them: ' + re.escape(SITE) + r'(/ai/send/\S+)$', text, re.M)[1]
+    assert not got['isError'] and f'{SITE}{path}/"' in text, text
+    return re.search(r'upload_id: (\w+)', text)[1], path
+
+
+def put(path, name, body, **headers):
+    r, data = http('PUT', f'{path}/{quote(name) if isinstance(name, str) else quote(name)}', body, **headers)
+    return r.status, json.loads(data)
+
+
+up, path = box()
+assert 'Nothing has arrived' in use('check_upload', upload_id=up)['content'][0]['text'] and use('edit_image', upload_id=up, prompt='x')['isError']
+r, page = http('GET', path)
+assert r.status == 200 and '&quot;state&quot;: &quot;open&quot;' in page.decode() and "script-src 'self'" in r.getheader('Content-Security-Policy')
+assert http('GET', '/ai-send.js')[0].status == 200 and http('POST', path)[0].status == 400       # 아무것도 안 보내고 닫기
+photo_a, photo_b = JPG + b'A', PNG + b'B'
+assert put(path, '고양이 사진.jpg', photo_a) == (200, {'success': True, 'file': {'kind': 'photo', 'name': '고양이 사진.jpg', 'size': len(photo_a)}})
+assert put(path, '둘째.png'.encode('cp949'), photo_b)[1]['file']['name'] == '둘째.png'            # 한글 Windows의 curl
+assert put(path, '../회의록.txt', '겨울 여행은 강릉으로 정했다.'.encode())[1]['file'] == {'kind': 'doc', 'name': '회의록.txt', 'size': len('겨울 여행은 강릉으로 정했다.'.encode())}
+for name, body, why in (('x.heic', b'\0\0\0\x18ftypheic', 'JPG·PNG·WEBP'), ('x.exe', b'MZ\0\0', ''), ('x.txt', b'', '빈 파일'), ('x.pdf', b'not a pdf', 'x.pdf')):
+    status, got = put(path, name, body)
+    assert status == 400 and why in got['message'], (name, got)
+seen = use('check_upload', upload_id=up)
+assert 'Photo 1: 고양이 사진.jpg' in seen['content'][0]['text'] and 'Photo 2: 둘째.png' in seen['content'][0]['text'] and 'Document: 회의록.txt' in seen['content'][0]['text'] and 'still open' in seen['content'][0]['text']
+assert [c['mimeType'] for c in seen['content'] if c['type'] == 'image'] == ['image/jpeg', 'image/png']
+# 닫기 전에 새로 고친 화면은 이미 보낸 것을 앎. 닫으면 더 받지 않음
+assert '고양이 사진.jpg' in http('GET', path)[1].decode()
+r, data = http('POST', path)
+assert r.status == 200 and json.loads(data)['count'] == 3 and '&quot;state&quot;: &quot;sent&quot;' in http('GET', path)[1].decode()
+assert put(path, 'c.jpg', JPG)[0] == 400 and http('POST', path)[0].status == 400 and 'still open' not in use('check_upload', upload_id=up)['content'][0]['text']
+sent = lambda: [base64.b64decode(p) for p in pc.specs[-1]['images']]
+assert not use('edit_image', upload_id=up, prompt='night')['isError'] and sent() == [photo_a, photo_b]
+assert not use('edit_image', upload_id=up, photo=2, job_id=job, prompt='put it here')['isError'] and sent() == [PNG, photo_b]
+assert not use('generate_3d_model', upload_id=up, photo=1)['isError'] and sent() == [photo_a]
+assert not use('generate_video', upload_id=up, photo=2, prompt='snow')['isError'] and sent() == [photo_b]
+assert not use('find_3d_parts', upload_id=up, photo=1)['isError'] and sent() == [photo_a]
+assert not use('generate_pixel_art', upload_id=up, photo=1, what='hero')['isError'] and sent() == [photo_a]
+for tool, args in (('generate_video', {'prompt': 'x'}), ('generate_3d_model', {}), ('generate_pixel_art', {'what': 'item'}), ('edit_image', {'prompt': 'x', 'photo': 3}), ('edit_image', {'prompt': 'x', 'photo': 0}), ('generate_3d_model', {'photo': 1, 'job_id': job})):
+    assert use(tool, upload_id=up, **args)['isError'], (tool, args)
+assert use('edit_image', prompt='x')['isError'] and use('edit_image', prompt='x', upload_id='0' * 12)['isError'] and use('check_upload', upload_id='../../etc')['isError']
+for _ in range(2):                                                    # 같은 문서를 여러 번 물어도 됨
+    told = use('chat', prompt='어디로 가?', upload_id=up)
+    assert not told['isError'] and '겨울 여행은 강릉으로' in pc.specs[-1]['messages'][-1]['content'] and len(pc.specs[-1]['messages'][-1]['images']) == 2, told
+# 도구가 쓰면 화면에서 닫지 않아도 닫힘. 자리와 크기
+up2, path2 = box()
+for i in range(3):
+    assert put(path2, f'{i}.jpg', JPG)[0] == 200
+assert '3장까지' in put(path2, '4.jpg', JPG)[1]['message'] and put(path2, 'a.md', b'# hi')[0] == 200
+assert '사진이 없어요' not in use('edit_image', upload_id=up2, prompt='x')['content'][0]['text'] and put(path2, 'b.md', b'# hi')[0] == 400
+up3, path3 = box()
+claude_files.MAX_PHOTO_BYTES, claude_files.MAX_PHOTOS_BYTES, kept = 3000, 4000, (claude_files.MAX_PHOTO_BYTES, claude_files.MAX_PHOTOS_BYTES)
+assert '한 장에' in put(path3, 'big.jpg', JPG + bytes(3000))[1]['message'] and put(path3, 'a.jpg', JPG + bytes(2000))[0] == 200 and '모두 더해' in put(path3, 'b.jpg', JPG + bytes(2300))[1]['message']
+claude_files.MAX_PHOTO_BYTES, claude_files.MAX_PHOTOS_BYTES = kept
+assert (kept[1] + 2) // 3 * 4 < agent.MAX_BODY - 1024 * 1024           # base64로 바꿔도 PC가 한 번에 받는 크기
+conn = HTTPConnection('127.0.0.1', PORT, timeout=20)                   # 너무 큰 파일은 받지 않고 거절
+conn.putrequest('PUT', path3 + '/huge.pdf'); conn.putheader('Content-Length', str(200 * 1024 * 1024)); conn.endheaders()
+assert conn.getresponse().status == 400
+conn.close()
+# 한꺼번에 보내도 자리를 넘지 않음
+up4, path4 = box()
+came = []
+crowd = [threading.Thread(target=lambda i=i: came.append(put(path4, f'{i}.jpg', JPG)[0])) for i in range(8)]
+[t.start() for t in crowd]; [t.join() for t in crowd]
+assert sorted(came) == [200] * 3 + [400] * 5, came
+leftover = [n for _, _, names in os.walk(localai.FILES_DIR) for n in names if n.startswith('in-') or n.endswith('.new')]
+assert not leftover, leftover
+# 시간이 지난 주소, 서명을 고친 주소, 다른 방식
+late_box = claude_files._read(up4)
+claude_files._write(up4, {**late_box, 'closed': False, 'until': int(time.time()) - 1, 'photos': []})
+assert put(path4, 'a.jpg', JPG) == (400, {'success': False, 'message': '시간이 지난 주소예요.'}) and '&quot;state&quot;: &quot;late&quot;' in http('GET', path4)[1].decode()
+flip = lambda p: p[:-1] + ('0' if p[-1] != '0' else '1')
+assert http('GET', flip(path3))[0].status == 410 and put(flip(path3), 'a.jpg', JPG)[0] == 410 and http('POST', flip(path3))[0].status == 410
+assert http('PUT', '/api/ai', 'x')[0].status == 404 and http('PUT', '/ai/get/' + ticket + '/image.png', 'x')[0].status == 404
+# 하루가 지나면 상자와 문서를 지움. 한꺼번에 너무 많이 만들지 못함
+claude_files.MAX_BOXES, most = 4, claude_files.MAX_BOXES
+assert use('get_upload_link')['isError']
+claude_files.MAX_BOXES = most
+localai.clean_staged(older=-1)
+assert use('check_upload', upload_id=up)['isError'] and not [n for n in os.listdir(localai.FILES_DIR) if n.startswith('up-')]
+up5, path5 = box()
+assert put(path5, 'mine.jpg', JPG)[0] == 200
+
 # 오래 걸리면 번호를 주고, get_result로 이어서 받음
 claude_link.WAIT_SECONDS = 0.3
 pc.hold.clear()
@@ -284,6 +420,14 @@ for cookie, code in ((None, 401), (MEMBER, 403), (OWNER, 200)):
     assert http('GET', '/ai/', cookie=cookie)[0].status == {401: 302, 403: 403, 200: 200}[code] or cookie is None
 assert http('GET', f'/api/ai/file/{job}/..%2Fx.png', cookie=OWNER)[0].status == 404
 
+
+
+def files_of(key):
+    """그 연결로 받은 그림의 주소"""
+    text = mcp('tools/call', {'name': 'get_files', 'arguments': {'job_id': job}}, key=key)[1]['result']['content'][0]['text']
+    return text.rsplit(SITE, 1)[1]
+
+
 # ---- 갱신: 새 키로 바뀌고 옛 접근 키는 못 씀. 바로 앞 갱신 키는 잠깐 동안만, 오래된 것을 쓰면 연결을 끊음
 refresh = lambda key, client=CLIENT: token(grant_type='refresh_token', refresh_token=key, client_id=client)
 assert refresh(keys['refresh_token'], CODE_CLIENT)[0] == 400 and refresh('lar_x')[0] == 400
@@ -307,7 +451,11 @@ assert status == 200
 r, data = http('POST', '/api/ai', {'action': 'links'}, cookie=OWNER, **J)
 listed = json.loads(data)
 assert listed['url'] == SITE + '/mcp' and [(x['name'], x['host']) for x in listed['links']] == [('Claude Code', '이 기기')], listed
+own_files = files_of(code_keys['access_token'])
+assert http('GET', own_files)[0].status == 200 and gone(made['image.png'])      # 끊긴 연결(위에서 옛 갱신 키를 쓴 것)의 주소는 못 씀
+assert http('GET', path5)[0].status == 410 and put(path5, 'a.jpg', JPG)[0] == 410
 http('POST', '/api/ai', {'action': 'unlink', 'id': listed['links'][0]['id']}, cookie=OWNER, **J)
+assert gone(own_files)
 assert mcp('ping', key=code_keys['access_token'])[0] == 401 and refresh(code_keys['refresh_token'], CODE_CLIENT)[0] == 400
 status, keys = redeem(*consent())
 assert mcp('ping')[0] == 200
@@ -318,7 +466,7 @@ assert mcp('ping')[0] == 401 and refresh(keys['refresh_token'])[0] == 400
 uid = accounts.user_for_token(MEMBER)['id']
 accounts.set_manager(uid, True)
 status, keys = redeem(*consent(cookie=MEMBER))
-assert mcp('ping')[0] == 200 and use('get_result', job_id=job)['isError']     # 다른 관리자의 결과는 못 봄
+assert mcp('ping')[0] == 200 and use('get_result', job_id=job)['isError'] and use('get_files', job_id=job)['isError'] and use('check_upload', upload_id=up5)['isError']     # 다른 관리자의 결과와 파일은 못 봄
 accounts.set_manager(uid, False)
 assert mcp('ping')[0] == 401 and refresh(keys['refresh_token'])[0] == 400
-print('Claude 연결: 등록·허락·키·도구·끊기 모두 통과')
+print('Claude 연결: 등록·허락·키·도구·도트·파일 주고받기·끊기 모두 통과')

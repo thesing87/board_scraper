@@ -9,10 +9,11 @@ import threading
 import ipaddress
 import requests
 from datetime import datetime, timedelta
+from html import escape
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
-from urllib.parse import urlparse, parse_qs, quote, unquote
+from urllib.parse import urlparse, parse_qs, quote, unquote, unquote_to_bytes
 
 from config import (
     log_msg,
@@ -128,6 +129,7 @@ import community
 import community_read
 import ev_charger
 import localai
+import claude_files
 import claude_link
 from fm_archive import parse_archive
 from ev_store import ev_presets, add_ev_preset, delete_ev_preset
@@ -226,6 +228,7 @@ STATIC_FILES = {
     '/ai-model.js': ('ai-model.js', 'application/javascript; charset=utf-8'),
     '/ai-dots.js': ('ai-dots.js', 'application/javascript; charset=utf-8'),
     '/ai.css': ('ai.css', 'text/css; charset=utf-8'),
+    '/ai-send.js': ('ai-send.js', 'application/javascript; charset=utf-8'),
     # 수집 통계
     '/stats/': ('stats.html', 'text/html; charset=utf-8'),
     '/stats.js': ('stats.js', 'application/javascript; charset=utf-8'),
@@ -1330,6 +1333,17 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/ledger/interior': ('_handle_interior', '3D 인테리어 도면 처리'),
     }
 
+    def do_PUT(self):
+        """Claude에게 보내는 파일만 (/ai/send/{주소}/{이름})"""
+        self._refill_cookie = None
+        pure_path = self.path.split('?')[0]
+        if pure_path.startswith('/ai/send/'):
+            self._claude_send(pure_path)
+            return
+        self.close_connection = True           # 읽지 않은 본문이 다음 요청으로 섞이지 않게
+        self.send_response(404)
+        self.end_headers()
+
     def do_POST(self):
         self._refill_cookie = None
         pure_path = self.path.split('?')[0]
@@ -1390,6 +1404,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         if pure_path == '/mcp' or pure_path.startswith('/oauth/'):
             self._claude_post(pure_path)
+            return
+        if pure_path.startswith('/ai/send/'):
+            self._claude_send(pure_path)
             return
         handler, label = self.POST_HANDLERS.get(pure_path, (None, None))
         if handler is None:
@@ -3378,9 +3395,84 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             else:
                 self._claude_page(200, claude_link.consent_page(number, waiting, self._board_cookie_value(), viewer['name']),
                                   claude_link.consent_csp(waiting))
+        elif pure_path.startswith('/ai/get/'):
+            # 만든 파일 받기: 로그인 대신 서명한 주소 (15분)
+            ticket, _, name = pure_path[len('/ai/get/'):].partition('/')
+            try:
+                path, kind, filename = claude_link.download(ticket, name)
+            except claude_link.Gone as e:
+                self._claude_page(410, claude_link.error_page(str(e), '받을 수 없어요'))
+                return True
+            self._stream_file(path, kind, download=True, filename=filename)
+        elif pure_path.startswith('/ai/send/'):
+            self._claude_send_page(pure_path[len('/ai/send/'):])
         else:
             return False
         return True
+
+    # ---- 사진과 문서 보내기 (claude_files.py). 로그인 대신 서명한 주소를 씀: 화면(GET), 파일 하나(PUT), 다 보냄(POST)
+    SEND_CSP = ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src blob:; connect-src 'self'; "
+                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+    def _claude_send_page(self, ticket):
+        try:
+            now = claude_files.state(claude_link.send_box(ticket))
+        except claude_link.Gone as e:
+            self._claude_page(410, claude_link.error_page(str(e), '보낼 수 없어요'))
+            return
+        page = load_static(os.path.join(STATIC_DIR, 'ai-send.html'))[0].decode('utf-8')
+        self._claude_page(200, page.replace('__STATE__', escape(json.dumps(now, ensure_ascii=False))), self.SEND_CSP)
+
+    def _claude_send(self, pure_path):
+        ticket, _, raw = pure_path[len('/ai/send/'):].partition('/')
+        length = self.headers.get('Content-Length') or '0'
+        left = [int(length) if length.isdigit() else 0]
+
+        def take(out=None):
+            while left[0] > 0:
+                chunk = self.rfile.read(min(self.STREAM_CHUNK, left[0]))
+                if not chunk:
+                    left[0] = 0
+                    raise localai.LocalAIError('파일을 끝까지 받지 못했어요. 다시 보내 주세요.')
+                left[0] -= len(chunk)
+                if out:
+                    out.write(chunk)
+
+        def save(path):
+            with open(path, 'wb') as f:
+                take(f)
+
+        def answer(status, data):
+            # 읽지 않은 본문이 남으면 답이 사라지거나 다음 요청에 섞임: 조금이면 마저 읽고, 많으면 연결을 끊음
+            if left[0] > claude_files.MAX_FILE_BYTES * 2:
+                self.close_connection = True
+            else:
+                take()
+            self._send_data(status, data)
+        try:
+            try:
+                box = claude_link.send_box(ticket)
+                if self.command == 'POST':
+                    answer(200, {'success': True, 'count': claude_files.close(box)})
+                    return
+                if self.headers.get('Content-Length') is None:
+                    self.close_connection = True
+                    self._send_json(411, False, '파일 크기(Content-Length)를 함께 보내 주세요.')
+                    return
+                raw = unquote_to_bytes(raw)
+                try:
+                    name = raw.decode('utf-8')
+                except UnicodeDecodeError:
+                    name = raw.decode('cp949', 'replace')          # 한글 Windows의 curl
+                answer(200, {'success': True, 'file': claude_files.add(box, name, left[0], save)})
+            except (claude_link.Gone, localai.LocalAIError) as e:
+                answer(410 if isinstance(e, claude_link.Gone) else 400, {'success': False, 'message': str(e)})
+        except CLIENT_GONE:
+            log_msg("[API] 파일을 받는 중 연결 끊김", "DEBUG")
+        except Exception as e:
+            log_msg(f"[Claude 연결] 파일 받기 오류: {short_err(e)}", "ERROR")
+            self.close_connection = True
+            self._send_json(500, False, '처리하지 못했어요. 다시 보내 주세요.')
 
     def _claude_post(self, pure_path):
         base = self._claude_base()
