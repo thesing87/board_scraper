@@ -323,3 +323,47 @@ r._dc_comments = lambda link, data: (cm, 150)
 assert r.comments(L + '1') == {'cm': cm, 'total': 150} and seen.count(L + '1') == 1
 assert '원문' in r.comments('https://www.inven.co.kr/board/webzine/2097/1')['error'] and '원문' in r.comments('https://evil.test/x')['error']
 print('글 읽기 통과')
+
+# ---- 다시 켜졌을 때(배포): 마지막으로 모은 때를 이어 가 곧바로 모두 다시 모으지 않음
+ran = []
+memes._collect = lambda source, func, *a: ran.append(source)
+memes.prune = lambda today=None: ran.append('prune')
+memes.YOUTUBE_API_KEY, memes.gemini.configured, memes.send_if_due, c.collect_extra, c.refill_counts = '', lambda: False, lambda: None, lambda: ran.append('extra'), lambda: None
+for key in memes.DC_SOURCES:
+    memes.set_meta(f"{memes.BACKFILL_META}:{key['key']}", 'x')
+memes.set_meta(memes.BACKFILL_META, 'x'); memes.set_meta(f'{memes.BACKFILL_META}:{memes.OU_SOURCE}', 'x')
+regular = [x['key'] for x in memes.DC_SOURCES if c.enabled(x['key'])] + ([memes.OU_SOURCE] if c.enabled(memes.OU_SOURCE) else [])
+ago = lambda minutes: {'at': (datetime.now() - timedelta(minutes=minutes)).strftime('%Y-%m-%d %H:%M:%S'), 'added': 0, 'error': ''}
+
+
+def restart(**seen):
+    """켜진 직후 첫 바퀴에 한 일. 기다리는 시간은 세기만 함"""
+    memes.set_meta(memes.STATUS_META, __import__('json').dumps(seen))
+    memes._last_run.update({k: 0.0 for k in memes._last_run})
+    ran.clear()
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 2:
+            raise KeyboardInterrupt
+        assert not ran, '기다리기 전에 모음'
+    memes.time = type('T', (), {'sleep': staticmethod(sleep), 'time': staticmethod(time.time)})
+    try:
+        memes._run()
+    except KeyboardInterrupt:
+        pass
+    memes.time = time
+    assert waits == [memes.START_WAIT_SECONDS, memes.LOOP_SECONDS], waits
+    return list(ran)
+
+
+memes.MEMES_FMKOREA = False
+fresh = {k: ago(10) for k in regular}
+assert restart(**fresh, gtrend=ago(100)) == ['prune']                                         # 10분 전에 모았음: 아무것도 다시 모으지 않음
+assert restart(**fresh, gtrend=ago(200)) == [memes.TREND_SOURCE, 'prune']                     # 저마다 제때가 된 것만
+assert set(regular) | {'extra'} <= set(restart(**{**fresh, regular[-1]: ago(45)}, gtrend=ago(1)))     # 모으다 만 곳이 있으면 다시
+assert set(regular) <= set(restart()) and set(regular) <= set(restart(**{**fresh, regular[0]: {'at': '?'}}))   # 처음이거나 못 읽으면 모두
+memes.MEMES_FMKOREA = True
+assert restart(**fresh, fmkorea=ago(5), gtrend=ago(1)) == ['prune'] and memes.FM_SOURCE in restart(**fresh, gtrend=ago(1))
+print('다시 켜져도 이어 모으기 통과')

@@ -107,6 +107,7 @@ DC_EVERY_SECONDS = 30 * 60
 TREND_EVERY_SECONDS = 3 * 60 * 60
 EXPLAIN_EVERY_SECONDS = 3 * 60 * 60
 LOOP_SECONDS = 60
+START_WAIT_SECONDS = 120   # 켜진 직후에는 다른 작업과 컨테이너가 함께 켜지며 디스크가 가장 바빠, 조금 뒤에 시작
 # 평소에 한 번에 넘겨 보는 최대 쪽 수 (한 쪽 50개, 실베는 하루 300개 안팎)
 DC_MAX_PAGES = 5
 # 처음 한 번 거슬러 모으는 날 수와 최대 쪽 수
@@ -1231,8 +1232,34 @@ def run_once(now_ts=None):
         send_if_due()
 
 
+def _resume():
+    """다시 켜졌을 때 마지막으로 모은 때를 상태(STATUS_META)에서 되살림. 메모리에만 두면 배포할 때마다 모든 곳을 처음부터
+    다시 모아, 디스크가 가장 바쁠 때 저장이 몰리고 사이트에도 필요 없는 요청을 보냄"""
+    import community
+    now, seen = time.time(), status()
+
+    def last(keys):
+        """이 가운데 가장 오래전에 모은 때 (모으다 만 곳이나 처음인 곳이 있으면 다시 모으게)"""
+        times = []
+        for key in keys:
+            try:
+                times.append(datetime.strptime(seen[key]['at'], '%Y-%m-%d %H:%M:%S').timestamp())
+            except (KeyError, TypeError, ValueError):
+                return 0.0
+        return min(times + [now])
+
+    regular = [s['key'] for s in DC_SOURCES if community.enabled(s['key'])] + ([OU_SOURCE] if community.enabled(OU_SOURCE) else [])
+    _last_run.update({'dc': last(regular + ([FM_SOURCE] if MEMES_FMKOREA else [])) if regular else 0.0,
+                      TREND_SOURCE: last([TREND_SOURCE]), YT_SOURCE: last([YT_SOURCE]), 'explain': last(['gemini'])})
+
+
 def _run():
     last_prune = None
+    time.sleep(START_WAIT_SECONDS)
+    try:
+        _resume()
+    except Exception as e:
+        log_msg(f"[밈] 마지막으로 모은 때를 읽지 못해 모두 다시 모음: {short_err(e)}", "WARN")
     while True:
         try:
             run_once()
