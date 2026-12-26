@@ -21,6 +21,7 @@ def here(name, job):
         if os.path.exists(made): break
     pick = [f for f in (made, f'{out}/다시 나_묶음.glb', f'{out}/다시 나.glb', f'{W}/glb/{name}.glb') if os.path.exists(f)][0]      # 원본이 낫다고 하면(잎이 촘촘한 것) 그래도 가벼운 '다시 나'를 쓰고 눈으로 확인: 6만 면은 휴대폰에 무거움
     shutil.copy(pick, f'{to}/{name}.glb'); shutil.copy(f'{out}/look.jpg', f'{to}/look.jpg'); open(f'{to}/said.txt', 'w', encoding='utf-8').write(said.stdout)
+    [os.remove(os.path.join(out, f)) for f in os.listdir(out) if f.endswith(('.npz', '.glb'))]      # 하나에 200MB쯤 되는 중간 파일
     json.dump({'from': job, 'seconds': round(time.time() - t)}, open(f'{out}/done.json', 'w')); print(name, f'{time.time() - t:.0f}초', os.path.getsize(f'{to}/{name}.glb') >> 10, 'KB', '' if pick == made else f'({os.path.basename(pick)}을 씀: 눈으로 볼 것)', flush=True)
 
 
