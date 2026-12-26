@@ -1,5 +1,6 @@
 import os
 import re
+import sys
 import json
 import time
 import html
@@ -37,13 +38,46 @@ COLLECTOR_BUSY_SECONDS = 120
 _busy_seconds = BUSY_SECONDS
 _synchronous = 'FULL'
 _kept = None
+SLOW_WRITE_SECONDS = 5    # 쓰기가 이보다 오래 걸리면 어디서 그랬는지 로그에 남김
 
 # ==========================================
 # SQLite 연결 및 스키마
 # ==========================================
+class _Connection(sqlite3.Connection):
+    """오래 걸린 쓰기(with conn 한 번)를 부른 곳과 함께 로그에 남기는 연결. 쓰기는 한 번에 하나뿐이라 누가 오래 붙잡으면
+    다른 저장이 'database is locked'로 실패하는데, 로그에는 실패한 쪽만 남아 붙잡은 쪽을 알 수 없었음"""
+    _write_began = 0.0
+
+    def _run(self, run, args):
+        if self.in_transaction:
+            return run(*args)
+        began = time.time()
+        result = run(*args)
+        if self.in_transaction:
+            self._write_began = began
+        return result
+
+    def execute(self, *args):
+        return self._run(super().execute, args)
+
+    def executemany(self, *args):
+        return self._run(super().executemany, args)
+
+    def __exit__(self, *exc):
+        began = self._write_began if self.in_transaction else 0.0
+        self._write_began = 0.0
+        try:
+            return super().__exit__(*exc)
+        finally:
+            took = time.time() - began
+            if began and took >= SLOW_WRITE_SECONDS:
+                code = sys._getframe(1).f_code
+                log_msg(f"[DB] 쓰기가 오래 걸림: {os.path.basename(code.co_filename)} {code.co_name} {took:.0f}초 "
+                        f"({datetime.fromtimestamp(began):%H:%M:%S}부터, 앞선 쓰기를 기다린 시간 포함)")
+
 def _connect():
     """스레드마다 독립된 연결을 쓰도록 호출 시점마다 새 연결을 생성"""
-    conn = sqlite3.connect(DB_FILE, timeout=_busy_seconds)
+    conn = sqlite3.connect(DB_FILE, timeout=_busy_seconds, factory=_Connection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute(f"PRAGMA busy_timeout = {_busy_seconds * 1000}")
@@ -3650,25 +3684,43 @@ def backup_db(backup_dir, keep):
         os.remove(os.path.join(backup_dir, old))
     return path
 
+# 오래된 글을 한 번에 지우는 수와, 그 사이 쉬는 초 (기다리던 다른 저장이 끼어들 틈. SQLite는 최대 0.1초마다 잠금을 다시 확인함)
+PRUNE_CHUNK, PRUNE_PAUSE = 20, 0.2
+
+def _delete_in_chunks(conn, sql, ids):
+    """ids를 조금씩 나눠 지우고 지운 수를 반환. sql의 {}에 물음표가 들어감"""
+    deleted = 0
+    for start in range(0, len(ids), PRUNE_CHUNK):
+        if start:
+            time.sleep(PRUNE_PAUSE)
+        chunk = ids[start:start + PRUNE_CHUNK]
+        with conn:
+            deleted += conn.execute(sql.format(','.join('?' * len(chunk))), chunk).rowcount
+    return deleted
+
 def prune_old_posts(days, keep_per_keyword):
     """수집한 지 days일이 지난 글을 삭제하고 삭제한 글 수를 반환 (days가 0 이하면 안 함).
     보관함에 담은 글과, 각 키워드의 최근 keep_per_keyword개(새 글 판별 기준)는 남김
-    (지우면 검색 1페이지에 아직 있는 오래된 글이 새 글로 다시 잡혀 알림이 감)"""
+    (지우면 검색 1페이지에 아직 있는 오래된 글이 새 글로 다시 잡혀 알림이 감).
+    지울 글은 잠그지 않고 먼저 찾음: 글 표를 통째로 읽는데, 지우는 문장 안에서 찾으면 지울 글이 없어도 다 읽을 때까지
+    쓰기 잠금을 쥠 (배포 직후 NAS 디스크가 느릴 때 30초를 넘겨 다른 저장이 'database is locked'로 실패했음)"""
     if days <= 0:
         return 0
     cutoff = (datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d %H:%M:%S')
-    with _db() as conn, conn:
-        deleted = conn.execute("""
-            DELETE FROM posts WHERE created_at < ? AND id NOT IN (SELECT post_id FROM saved_posts) AND id NOT IN (
+    with _db() as conn:
+        old = [r['id'] for r in conn.execute("""
+            SELECT id FROM posts WHERE created_at < ? AND id NOT IN (SELECT post_id FROM saved_posts) AND id NOT IN (
                 SELECT post_id FROM (
                     SELECT post_id, ROW_NUMBER() OVER (PARTITION BY board, keyword ORDER BY rowid DESC) AS rn
                     FROM keyword_posts
                 ) WHERE rn <= ?
             )
-        """, (cutoff, keep_per_keyword)).rowcount
+        """, (cutoff, keep_per_keyword))]
+        # 글과 키워드 연결은 외래 키(ON DELETE CASCADE)로 함께 지워짐. 찾은 뒤에 보관함에 담은 글은 남김
+        deleted = _delete_in_chunks(conn, "DELETE FROM posts WHERE id IN ({}) AND id NOT IN (SELECT post_id FROM saved_posts)", old)
         if deleted:
-            # 글과 키워드 연결은 외래 키(ON DELETE CASCADE)로 함께 지워짐
-            conn.execute("DELETE FROM read_posts WHERE post_id NOT IN (SELECT id FROM posts)")
+            unread = [r['post_id'] for r in conn.execute("SELECT post_id FROM read_posts WHERE post_id NOT IN (SELECT id FROM posts)")]
+            _delete_in_chunks(conn, "DELETE FROM read_posts WHERE post_id IN ({}) AND NOT EXISTS (SELECT 1 FROM posts WHERE id = read_posts.post_id)", unread)
     return deleted
 
 def load_rejected_posts():

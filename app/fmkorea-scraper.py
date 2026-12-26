@@ -346,8 +346,13 @@ def refetch_dc_loading_image_posts(driver):
     if posts:
         log_msg(f"[DB] '불러오는 중' 그림으로 저장된 디시 글 다시 수집: {fixed}/{len(posts)}건")
 
+# 유지 관리를 마친 날 ('2026-12-26'). 배포로 하루에 여러 번 다시 켜져도 하루 한 번만 하게 (켜진 직후는 디스크가 가장 바쁨)
+MAINTENANCE_META = 'maintenance_date'
+
 def run_daily_maintenance():
-    """하루 한 번 DB 백업과 오래된 글 정리. 실패해도 수집은 계속 (단계마다 진행 시각을 남겨 멈춤 감시가 오해하지 않게)"""
+    """하루 한 번 DB 백업과 오래된 글 정리. 실패해도 수집은 계속 (단계마다 진행 시각을 남겨 멈춤 감시가 오해하지 않게).
+    모두 마치면 그날을 적어 둠. 하나라도 실패했으면 적지 않아 다음에 켜질 때 다시 함"""
+    today, failed = date.today().isoformat(), False
     runtime_status.update(progress_at=runtime_status.now())
     try:
         path = backup_db(BACKUP_DIR, BACKUP_KEEP)
@@ -355,6 +360,7 @@ def run_daily_maintenance():
             runtime_status.update(last_backup={'at': runtime_status.now(), 'file': os.path.basename(path)}, progress_at=runtime_status.now())
             log_msg(f"[DB] 백업 완료: {path} (최근 {BACKUP_KEEP}개 보관)")
     except Exception as e:
+        failed = True
         log_msg(f"[DB] 백업 실패: {short_err(e)}", "ERROR")
     try:
         deleted = prune_old_posts(RETENTION_DAYS, MAX_DATA_PER_KEYWORD)
@@ -362,17 +368,25 @@ def run_daily_maintenance():
         if deleted:
             log_msg(f"[DB] {RETENTION_DAYS}일 지난 글 {deleted}건 정리")
     except Exception as e:
+        failed = True
         log_msg(f"[DB] 오래된 글 정리 실패: {short_err(e)}", "ERROR")
     try:
         prune_rejected_posts(REJECTED_KEEP_PER_KEYWORD)
         prune_unalerted_posts(UNALERTED_KEEP_HOURS)
     except Exception as e:
+        failed = True
         log_msg(f"[DB] 거른 글·알림 안 보낸 글 기록 정리 실패: {short_err(e)}", "ERROR")
     try:
         # 정리됐거나 키워드와 함께 지워진 글의 저장 이미지 폴더 삭제
         remove_orphan_image_dirs(existing_post_ids)
     except Exception as e:
+        failed = True
         log_msg(f"[DB] 이미지 정리 실패: {short_err(e)}", "ERROR")
+    if not failed:
+        try:
+            set_meta(MAINTENANCE_META, today)
+        except Exception as e:
+            log_msg(f"[DB] 유지 관리 날짜 기록 실패: {short_err(e)}", "WARN")
 
 def verify_pending_categories(driver, skip_sites=()):
     """관리 화면에서 추가한 카테고리를 열어 보고 수집 가능(ok)·불가(invalid)를 기록. 수집은 다음 주기부터.
@@ -523,7 +537,7 @@ def main():
         next_wait = CHECK_INTERVAL
         # 수집 연결을 마지막으로 새로 만든 뒤 지난 주기 수, 유지 관리(백업·정리)를 마지막으로 한 날짜
         cycles_since_chrome = 0
-        maintenance_date = None
+        maintenance_date = get_meta(MAINTENANCE_META)
         # 지난 주기의 수집 대상 키워드 (기동 후 첫 주기는 비교할 기록이 없어 None)와, 일시정지를 풀어 다시 수집하는 키워드.
         # 다시 켠 키워드는 멈춘 동안 올라온 글을 한꺼번에 알리지 않음. 켠 주기에 바로 확인하지 못해도(에펨코리아는 검색할
         # 차례가 올 때, 차단 의심으로 쉬는 사이트는 풀린 뒤) 실제로 한 번 확인할 때까지 기억함
@@ -742,8 +756,8 @@ def main():
                 block_retry_at=(datetime.fromtimestamp(time.time() + max(0, min(block_wait.values()))).strftime('%Y-%m-%d %H:%M:%S')
                                 if block_wait else None),
                 next_check_at=datetime.fromtimestamp(time.time() + next_wait).strftime('%Y-%m-%d %H:%M:%S'))
-            if maintenance_date != date.today():
-                maintenance_date = date.today()
+            if maintenance_date != date.today().isoformat():
+                maintenance_date = date.today().isoformat()
                 run_daily_maintenance()
             try:
                 send_popular_alerts()

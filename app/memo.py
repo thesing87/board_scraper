@@ -714,9 +714,11 @@ def due(now=None):
                         'body': (_summary(conn, row['id'], row) if row['kind'] == 'check' or row['title'] else '') + (f"\n{who}님 메모" if who else ''),
                         'kind': 'alarm'})
             conn.execute("DELETE FROM memo_snoozes WHERE memo_id = ? AND user_id = ?", (s['memo_id'], s['user_id']))
-        for r in conn.execute("SELECT * FROM memo_outbox ORDER BY id").fetchall():
+        outbox = conn.execute("SELECT * FROM memo_outbox ORDER BY id").fetchall()
+        for r in outbox:
             out.append({'memo_id': r['memo_id'], 'user_ids': json.loads(r['user_ids']), 'title': r['title'], 'body': r['body'], 'kind': r['kind']})
-        conn.execute("DELETE FROM memo_outbox")
+        if outbox:      # 15초마다 도는데, 지울 것이 없어도 지우면 그때마다 쓰기 잠금을 잡음. 읽은 뒤에 들어온 것은 다음에 보냄
+            conn.execute("DELETE FROM memo_outbox WHERE id <= ?", (outbox[-1]['id'],))
     for m in out:
         m['body'] = m['body'].strip()
     return out
