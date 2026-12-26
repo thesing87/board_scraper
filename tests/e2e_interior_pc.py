@@ -163,6 +163,23 @@ try:
     click('#planMore'); assert not form()
     click('#planRen'); assert form() and js("return document.getElementById('planName').value") == '우리 집 2안'   # 닫힌 뒤 한 번 눌러 바로 열림
     click('#planMore')
+
+    # ---- 조작 안내 글: 좁은 창에서는 다음 줄로 넘어가 잘리지 않고, 아래쪽 단추·채팅·조이스틱과 겹치지 않음. 넓으면 예전처럼 한 줄
+    HINT = """const q=s=>{const e=document.querySelector(s); if(!e) return null; const r=e.getBoundingClientRect(); return r.width&&r.height?r:null}, v=q('#view'), h=q('#hint'), hit=[];
+      for(const s of ['#camBtns','#joy','#walkPad','#chatBox']){const r=q(s); if(r&&r.left<h.right&&r.right>h.left&&r.top<h.bottom&&r.bottom>h.top) hit.push(s)}
+      const c=q('#chatBox'), j=q('#joy'); if(c&&j&&c.bottom>j.top) hit.push('채팅·조이스틱');
+      return {in:h.left>=v.left&&h.right<=v.right&&h.bottom<=v.bottom, page:document.documentElement.scrollWidth<=innerWidth, h:Math.round(h.height), up:Math.round(v.bottom-h.bottom), hit}"""
+    for v in ('top', '3d', 'walk'):
+        click(f'[data-view="{v}"]')
+        for w in (2100, 1280, 1024, 800):
+            d.set_window_size(w, 900)
+            good = lambda r: r['in'] and r['page'] and ((r['h'] <= 33 and r['up'] == 14) if w == 2100 else not r['hit'])
+            assert until(lambda: good(js(HINT)), 6), (v, w, js(HINT))
+            time.sleep(0.3); r = js(HINT); assert good(r), (v, w, r)   # 자리 잡은 뒤에도 그대로
+        assert r['h'] > 40 and r['up'] == 6, (v, r)
+    # 한 묶음은 줄 사이에서 끊기지 않음 (줄은 '·'나 '→' 뒤에서만 바뀜)
+    assert ' 돌리기' not in js("return document.getElementById('hint').textContent") and '오른쪽\u00a0끌기' in js("return document.getElementById('hint').textContent")
+    click('[data-view="3d"]'); d.set_window_size(1280, 900)
     errs = [x for x in d.get_log('browser') if x['level'] == 'SEVERE' and 'favicon.ico' not in x['message']]
     assert not errs, errs
 finally:

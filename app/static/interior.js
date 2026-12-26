@@ -4012,7 +4012,11 @@ function setHint() {
     : view === '3d'
     ? '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 이동 · 두 손가락 끌기 = 돌리기</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>'
     : '<b>클릭</b> 고르기 · <b>✥ 끌기</b> 옮기기 · <b>↻ 고리 끌기</b> 돌리기 · <b>R</b> 90° · <b>H</b> 숨기기 · <b>오른쪽 클릭</b> 메뉴<span class="touch-only"> · 끌기 = 화면 이동</span><span class="kbd-only"> · 빈 곳 끌기 = 화면 이동 · <b>오른쪽 끌기</b> 돌리기 · <b>WASD</b> 이동 <b>QE</b> 돌리기 <b>+−</b> 확대</span>';
+  // 줄은 '·'나 '→' 뒤에서만 바뀌게: '오른쪽 끌기 돌리기'가 두 줄로 끊기지 않음
+  for (const w = document.createTreeWalker($('hint'), NodeFilter.SHOW_TEXT); w.nextNode();) w.currentNode.data = w.currentNode.data.replace(/([·→] )| (?!\()/g, (m, end) => end || '\u00a0');
 }
+// 안내가 두 줄 이상이면 아래쪽 단추들이 비키게 (interior.css .hint-wrap). 한 줄은 32px
+new ResizeObserver(() => { const h = $('hint').offsetHeight, v = $('view'); v.classList.toggle('hint-wrap', h > 40); v.style.setProperty('--hint-h', h + 'px'); }).observe($('hint'));
 
 // ───────── 휴대폰: 화면 아래 막대 (고른 가구 단추 · 놓는 중 · 하는 중 안내) ─────────
 const BAR_ICO = {
