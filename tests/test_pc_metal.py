@@ -63,18 +63,24 @@ wiped = lambda share, material, gone=True: {'share': share, 'material': material
 assert metal.soft([wiped(.3, 'cloth, velvet, wool or thread'), wiped(.1, 'metal', False)]) and metal.soft([wiped(.03, 'leather'), wiped(.03, 'fur, hair or feathers')])
 assert not metal.soft([wiped(.04, 'leather')]) and not metal.soft([wiped(.5, 'plastic, rubber or paint'), wiped(.5, 'metal', False), {'share': .5, 'wiped': False}]) and not metal.soft([])
 
-# ---- 넓은 옷을 가운데 있는 걸쇠의 이름으로 부름: 그곳만 보이게 바짝 다가가 다시 물은 답을 씀. 다시 물은 것에 답하지 못하면 처음 답대로
-for second, left in (('cloth, velvet, wool or thread', 0), ('metal', 250), (None, 250)):
+# ---- 넓은 옷을 가운데 있는 걸쇠의 이름으로 부름: 그곳만 보이게 바짝 다가가 다시 물은 답을 씀. 또 금속이라면 다른 두 자리에서도 물어 많은 쪽으로. 답하지 못하면 앞의 답대로
+CLOTH = 'cloth, velvet, wool or thread'
+for later, left in (((CLOTH,), 0), (('metal', CLOTH, 'leather'), 0), (('metal', 'metal', CLOTH), 250), (('metal',) * 3, 250), (('metal', None), 250), ((None,), 250)):
     looks = []
     def misled(rules, text, form, pictures):
-        looks.append(np.asarray(pictures[2], 'i4').reshape(-1, 3).min(1))
-        if len(looks) == 1:
-            return {'thing': 'clasp', 'material': 'metal'}
-        return second and {'thing': 'robe', 'material': second}
+        looks.append((np.asarray(pictures[2], 'i4').reshape(-1, 3).min(1) < 150).mean())
+        said = ('metal', *later)[len(looks) - 1]
+        return said and {'thing': 'clasp', 'material': said}
     robe, shiny = picture([(BODY, VELVET), (HEAD, CREAM)], (255, 255, 255)), picture([(BODY, (255, 215, 250)), (HEAD, (255, 240, 4))], (255, 255, 255))
     c, w, f, _ = metal.judge([robe] * 6, [shiny] * 6, [mask] * 6, misled)
-    assert len(looks) == 2 and (looks[1] < 150).all() and not (looks[0] < 150).all(), [(v < 150).mean() for v in looks]
-    assert at(metal.clean(robe, shiny, c, w), 128, 120)[2] == left, (second, f)
+    assert len(looks) == 1 + len(later) and looks[0] < .999 < min(looks[1:]), looks
+    assert at(metal.clean(robe, shiny, c, w), 128, 120)[2] == left, (later, f)
+# 바짝 다가가도 화면을 채우지 못하는 띠는 한 번만 더 물음 (둘레의 나무 이름을 대기 쉬움). 볼 자리는 서로 다름
+who = np.full((6, SIDE, SIDE), 255, 'u1')
+who[:, 100:125, 20:236] = 0
+who[:2, 130:250, 20:236] = 1
+band, wide = ([np.asarray(metal.shown([np.zeros((SIDE, SIDE, 3), 'f4')] * 6, who, k, [np.ones((SIDE, SIDE), bool)] * 6, metal.NEAR, s)[2]) for s in metal.spots(who, k)] for k in (0, 1))
+assert len(band) == len(wide) == 3 and max(band) < metal.FULL < min(wide) and len(set(metal.spots(who, 1))) == 3, (band, wide)
 
 # ---- 가는 선과 작은 조각은 그것이 붙은 물건이 아니라 조각 이름을 물음. 넓은 곳이나, 둘레보다 어두운 선(그늘·주름)은 그대로 물음
 lines = [((60, y, 195, y + 5), GOLD) for y in range(110, 220, 20)]

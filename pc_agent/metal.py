@@ -18,6 +18,7 @@ RULES = ('You name the materials of a 3D model. Picture 1 is the whole model. Pi
          'thing: which part of the model it is, in a few words. material: what that part is really made of, judged from what it is, not from how shiny or dark it looks. '
          'Metal is only for bare metal such as steel, iron, brass or gold. Painted or enamelled surfaces count as paint. If the area covers several parts, answer for the part that fills most of it.')
 HALF, NEAR = .5, .2           # 그림에서 가까이 보일 자리의 크기. NEAR는 거의 그곳만 보임
+FULL = .7                     # 바짝 다가간 화면을 이만큼 채우는 자리면 넓은 옷이나 몸. 쇠 띠·갑옷 조각은 많아야 .6이라 둘레의 나무나 천 이름을 대기 쉬움
 THIN, DARK = .35, -5          # 살이 두꺼운 자리가 이 몫도 안 되면 가는 선이나 작은 조각으로 보고, 둘레보다 이만큼 어두우면(0~255) 그늘이나 주름일 수 있다고 봄
 QUESTION = 'What is the area that is not faded in picture 3? Its color is {color}.'      # 색을 알려 주지 않으면 눈에 띄는 칼이나 버클 이름을 대기 쉬움
 # 버클·안경테·금장식처럼 가는 곳에 QUESTION을 물으면 그것이 붙은 가죽이나 털의 이름을 댐. 가는지는 모델에게 맡기지 않고 재서 정함 (맡기면 넓은 옷까지 금장식이라고 함)
@@ -72,23 +73,45 @@ def areas(x):
     return c
 
 
-def shown(color, who, k, seen, part=HALF):
-    """k번째 곳을 물을 때 보일 그림 셋(전체, 그곳이 가장 촘촘한 자리를 화면의 part만큼 가까이, 거기서 그곳만 남기고 바랜 것)과 그곳의 색 이름.
+def crowded(here, part):
+    """그곳이 얼마나 촘촘한지 64×64칸으로 (part만큼의 네모 안에서 차지하는 몫, 0~255)"""
+    return np.asarray(Image.fromarray(here.astype('u1') * 255).filter(ImageFilter.BoxBlur(int(min(here.shape) * part) // 2)).resize((64, 64)), 'f4').copy()
+
+
+def spots(who, k):
+    """바짝 다가가 볼 자리 셋까지 (방향, 가로·세로 어디쯤인지 0~1). 방향마다 가장 촘촘한 자리 하나씩, 촘촘한 차례로. 방향이 모자라면 같은 방향의 다른 자리"""
+    out = []
+    for v, w in enumerate(who):
+        here = w == k
+        if here.sum() < 400:
+            continue
+        crowd, r = crowded(here, NEAR), int(64 * NEAR)
+        for turn in range(3):
+            y, x = np.unravel_index(crowd.argmax(), crowd.shape)
+            out.append((turn, -round(float(crowd[y, x]) / 255 * (1 if v < 4 else .4), 1), -int(here.sum()), v, x / 64, y / 64))
+            crowd[max(y - r, 0):y + r + 1, max(x - r, 0):x + r + 1] = 0
+    return [s[3:] for s in sorted(out)[:3]]
+
+
+def shown(color, who, k, seen, part=HALF, spot=None):
+    """k번째 곳을 물을 때 보일 그림 셋(전체, 그곳이 가장 촘촘한 자리나 spot을 화면의 part만큼 가까이, 거기서 그곳만 남기고 바랜 것), 그곳의 색 이름, 그곳이 가까운 그림을 채우는 몫.
     위나 아래에서 본 모습은 알아보기 어려워 덜 고름. 나머지를 회색으로 덮으면 회색 갑옷이 묻히고, 다른 색으로 덮으면 그 색에 이끌려 틀림"""
-    side = max(range(len(who)), key=lambda v: (who[v] == k).sum() * (1 if v < 4 else .4))
+    side = spot[0] if spot else max(range(len(who)), key=lambda v: (who[v] == k).sum() * (1 if v < 4 else .4))
     here, plain = who[side] == k, np.where(seen[side][..., None], color[side], 235)
     faded = np.where(here[..., None], plain, plain * .22 + 235 * .78)
     high, wide = here.shape
-    size, grid = int(min(high, wide) * part), 64
-    crowd = np.asarray(Image.fromarray(here.astype('u1') * 255).filter(ImageFilter.BoxBlur(size // 2)).resize((grid, grid)), 'f4')
-    y, x = np.unravel_index(crowd.argmax(), crowd.shape)
-    x, y = (int(min(max(at * long / grid - size / 2, 0), long - size)) for at, long in ((x, wide), (y, high)))
+    size = int(min(high, wide) * part)
+    if not spot:
+        crowd = crowded(here, part)
+        y, x = np.unravel_index(crowd.argmax(), crowd.shape)
+        spot = side, x / 64, y / 64
+    x, y = (int(min(max(at * long - size / 2, 0), long - size)) for at, long in ((spot[1], wide), (spot[2], high)))
     ys, xs = np.nonzero(seen[side])
     draw = lambda p, box: Image.fromarray(p.astype('u1')).crop(box)
     near = [draw(p, (x, y, x + size, y + size)).resize((768, 768), Image.BICUBIC) for p in (plain, faded)]
     apart = lambda rgb: lab(np.asarray(rgb, 'f4').reshape(-1, 3) / 255) * np.array([1, 2, 2], 'f4')
     name = list(COLORS)[((apart(list(COLORS.values())) - apart(np.median(color[side][here], 0))) ** 2).sum(-1).argmin()]
-    return [draw(plain, (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)), *near], name
+    return [draw(plain, (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)), *near], name, float(here[y:y + size, x:x + size].mean())
 
 
 def small_pieces(color, who, k, seen):
@@ -105,6 +128,23 @@ def small_pieces(color, who, k, seen):
         if n > 50 and ring.sum() > 50:
             weight, lighter = weight + n, lighter + n * float(rgb[here].mean() - rgb[ring].mean())
     return thick < THIN * count and lighter > DARK * weight
+
+
+def closer(color, who, k, seen, ask):
+    """금속이라고 한 넓은 곳을 바짝 다가가 다시 물은 답. 옷 한가운데에 걸쇠가 있으면 그 이름을 대고, 옷만 꽉 차게 보여도 가끔 "작은 단추, 금속"이라고 함:
+    또 금속이라고 하면 그곳이 화면을 채우는 다른 두 자리에서도 물어 많은 쪽으로 정함"""
+    votes = []
+    for spot in spots(who, k):
+        three, name, full = shown(color, who, k, seen, NEAR, spot)
+        if votes and full < FULL:
+            continue
+        said = ask(RULES, QUESTION.format(color=name), FORM, three)
+        if said:
+            votes.append(said)
+        if not said or said.get('material') not in KEEP and len(votes) == 1:
+            break
+    other = [s for s in votes if s.get('material') not in KEEP]
+    return (other[0] if len(other) * 2 >= len(votes) else votes[0]) if votes else None
 
 
 def judge(color, metal, masks, ask):
@@ -127,10 +167,10 @@ def judge(color, metal, masks, ask):
         about = {'share': round(float(len(here) / count), 3), 'metal': round(float(here.mean()), 2) if len(here) else 0}
         if len(here):
             small = small_pieces(pictures, who, k, seen)
-            three, name = shown(pictures, who, k, seen)
+            three, name, _ = shown(pictures, who, k, seen)
             said = ask(RULES, (PIECES if small else QUESTION).format(color=name), FORM, three) or {}
-            if said.get('material') == 'metal' and not small:      # 넓은 옷 한가운데에 걸쇠가 있으면 그 이름을 댐: 그곳만 보이게 바짝 다가가 한 번 더 묻고, 그 답을 씀
-                said = ask(RULES, QUESTION.format(color=name), FORM, shown(pictures, who, k, seen, NEAR)[0]) or said
+            if said.get('material') == 'metal' and not small:
+                said = closer(pictures, who, k, seen, ask) or said
             about.update(said)
         found.append({**about, 'wiped': about.get('material', 'cannot tell') not in KEEP})
     return c, np.array([a['wiped'] for a in found]), found, who
