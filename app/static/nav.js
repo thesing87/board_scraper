@@ -363,6 +363,18 @@
             document.querySelectorAll('.site-nav[data-current]').forEach(render);
         },
         features,
+        // 로그인하면서 손님의 게임 기록이 계정으로 옮겨졌으면(guests.py move), 이 기기에 남은 사본(하던 판, 아직 못 보낸 결과)의 주인도 그 계정으로
+        takeGuest({ moved, user_id }) {
+            for (const [game, guest] of Object.entries(moved || {})) for (const name of ['who', 'me', 'run', 'unsent', 'v1']) {
+                const key = `${game}-${name}`, own = x => { for (const k of ['who', 'me']) if (x && x[k] === guest) x[k] = user_id; };
+                try {
+                    let kept = JSON.parse(localStorage.getItem(key));
+                    if (kept === null) continue;
+                    if (kept === guest) kept = user_id; else [].concat(kept).forEach(own);
+                    localStorage.setItem(key, JSON.stringify(kept));
+                } catch (e) { /* 저장이 막혔거나 망가진 사본 */ }
+            }
+        },
         denied() {
             if (document.querySelector('.feature-denied')) return;
             const box = document.createElement('div');

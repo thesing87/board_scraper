@@ -942,7 +942,7 @@ async function submitBoardLogin() {
             if (!data.success) { showGateError('board-gate-error', data.message); return; }
             // 관리자 아이디로 들어왔으면 관리 화면이 쓰는 로그인 키도 기억. 메뉴(nav.js)는 받은 기능으로
             if (data.token) storageSet(localStorage, ADMIN_TOKEN_KEY, data.token);
-            if (window.siteNav) window.siteNav.saveFeatures(data.role === 'admin' ? ['*'] : data.features || []);
+            if (window.siteNav) { window.siteNav.saveFeatures(data.role === 'admin' ? ['*'] : data.features || []); window.siteNav.takeGuest(data); }
             afterGateLogin();
         } catch (e) {
             showGateError('board-gate-error', '요청 중 오류가 발생했어요.');

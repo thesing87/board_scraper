@@ -74,7 +74,7 @@ def answer(path, p):
         far = {uid: ((place(uid)[0] - x) ** 2 + (place(uid)[1] - y) ** 2) ** .5 for uid in STATIONS}
         return [{**row(uid, p['prodcd']), 'DISTANCE': round(d, 1)} for uid, d in far.items() if d <= p['radius'] and (uid, p['prodcd']) in PRICE]
     if path == 'lowTop10.do':
-        got = [uid for uid in STATIONS if (uid, p['prodcd']) in PRICE] if p['area'] == '0204' else []
+        got = [uid for uid in {'0204': STATIONS, '0113': ['A0000002', 'A0000006']}.get(p['area'], []) if (uid, p['prodcd']) in PRICE]
         return [{**row(uid, p['prodcd']), 'NEW_ADR': STATIONS[uid][2], 'VAN_ADR': ''} for uid in got]
     if path == 'detailById.do':
         if p['id'] not in STATIONS:

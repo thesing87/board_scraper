@@ -140,7 +140,7 @@ try:
     # 등록 창: 지금 여기로, 알림
     click('#add-open')
     wait(lambda: js("return document.getElementById('add').open"), '등록 창')
-    assert js("return [...document.querySelectorAll('#add [aria-pressed=true]')].map(b => b.textContent)") == ['둘레에서 가장 싼 곳', '🏠 집', '3km']
+    assert js("return [...document.querySelectorAll('#add [aria-pressed=true]')].map(b => b.textContent)") == ['둘레에서가장 싼 곳', '🏠 집', '3km']
     click('#add-here')
     wait(lambda: abs(js("return addMap.at.lat") - fake.HOME[0]) < .0002, '지금 여기로')
     js("document.getElementById('add-alert').click()")
@@ -199,6 +199,86 @@ try:
     shot('6-region')
     d.refresh()
     wait(lambda: text('#look-title') == '수원시 영통구 전체', '새로 열어도 보던 지역')
+    # 지역 등록: 제목 옆의 '☆ 등록' → 위쪽 칸과 목록에 생기고, 지역 고르는 칸은 닫힘
+    assert text('#look-fav') == '☆ 등록' and shown('#region')
+    shot('6-region-star')
+    click('#look-fav')
+    wait(lambda: '🗺️ 영통구' in texts('.chip') and text('#look-fav') == '★ 등록됨', '지역 등록')
+    wait(lambda: text('#look-title') == '수원시 영통구 전체' and len(texts('.st')) == 5, '등록한 지역의 순위')
+    assert not shown('#region') and texts('.chip')[-1] == '지역 고르기 ▾' and len(texts('.spot')) == 4
+    assert texts('.spot')[3].startswith('🗺️ 수원시 영통구지역') and '1,589원' in texts('.spot')[3] and '가나주유소' in texts('.spot')[3], texts('.spot')[3]
+    js("window.scrollTo(0, 0)")
+    shot('6-region-added')
+    # 다른 곳을 보다가 칸을 누르면 바로, 집에서는 등록 단추가 없음
+    click('.chip[data-spot]')
+    wait(lambda: text('#look-title') == '집 둘레 3km' and not shown('#look-fav'), '집')
+    js("[...document.querySelectorAll('.chip')].find(c => c.textContent.includes('영통구')).click()")
+    wait(lambda: text('#look-title') == '수원시 영통구 전체' and text('#look-fav') == '★ 등록됨', '한 번에 지역')
+    d.refresh()
+    wait(lambda: text('#look-title') == '수원시 영통구 전체' and len(texts('.st')) == 5, '새로 열어도 등록한 지역')
+    # 다른 지역 고르기: 시군구는 비어 있고, 이미 등록한 지역을 고르면 그 칸으로
+    click('[data-region]')
+    wait(lambda: shown('#region') and js("return [document.getElementById('sido').value, document.getElementById('sigun').value]") == ['02', ''], '지역 고르기')
+    assert not shown('#look-fav')
+    put('#sigun', '0204')
+    wait(lambda: not shown('#region') and text('#look-fav') == '★ 등록됨', '등록한 지역으로')
+    # 등록 창에서 지역 고르기
+    opened = lambda: js("return document.getElementById('add').open")
+    click('#add-open')
+    wait(opened, '등록 창')
+    click('[data-name=kind] [data-v=region]')
+    wait(lambda: shown('#add-region') and js("return document.getElementById('add-sigun').options.length") == 3, '지역 칸')
+    assert not shown('#add-map') and not shown('#add-place') and not shown('#add-radius') and js("return document.getElementById('add-sido').value") == '02'
+    click('#add-save')
+    wait(lambda: '골라 주세요' in text('#add-msg'), '고르지 않음')
+    put('#add-sigun', '0204')
+    click('#add-save')
+    wait(lambda: '이미 등록한 지역' in text('#add-msg'), '이미 있음')
+    put('#add-sido', '01')
+    wait(lambda: js("return [...document.getElementById('add-sigun').options].map(o => o.text)") == ['시·군·구', '강남구'], '시도를 바꿈')
+    put('#add-sigun', '0113')
+    wait(lambda: text('#add-msg') == '', '다시 고르면 안내가 지워짐')
+    shot('6-region-add')
+    # 둘레로 바꾸면 지도가 다시 나옴
+    click('[data-name=kind] [data-v=place]')
+    wait(lambda: shown('#add-map') and not shown('#add-region') and js("return addMap.el.clientWidth > 0 && addMap.z > 8"), '지도로 돌아옴')
+    click('[data-name=kind] [data-v=region]')
+    click('#add-save')
+    wait(lambda: not opened() and text('#look-title') == '서울 강남구 전체' and len(texts('.st')) == 2, '강남구 등록')
+    assert '🗺️ 강남구' in texts('.chip') and len(texts('.spot')) == 5 and fits()
+    # 고치기: ★ 등록됨을 누르면 창, 지역을 바꾸면 이름도 따라감. 기록을 지운다고 묻지 않음
+    click('#look-fav')
+    wait(lambda: opened() and js("return document.getElementById('add-sigun').value") == '0113', '지역 고치기')
+    assert shown('#add-region') and shown('#add-name') and not shown('#add-note') and not shown('#add-now') and not shown('#add-pick')
+    put('#add-sido', '02')
+    wait(lambda: js("return document.getElementById('add-sigun').options.length") == 3, '경기')
+    put('#add-sigun', '0201')
+    wait(lambda: js("return document.getElementById('add-name').value") == '수원시 장안구', '이름이 따라 바뀜')
+    shot('6-region-edit')
+    put('#add-name', '처가 동네')
+    put('#add-sido', '01')
+    wait(lambda: js("return document.getElementById('add-sigun').options.length") == 2, '서울')
+    put('#add-sigun', '0113')
+    time.sleep(.2)
+    assert js("return document.getElementById('add-name').value") == '처가 동네', '지은 이름은 그대로'
+    click('#add-save')
+    wait(lambda: not opened() and '🗺️ 처가 동네' in texts('.chip') and text('#look-title') == '처가 동네', '이름 저장')
+    # 변동 기록, 지우기
+    click('.spot:nth-child(4)')
+    wait(lambda: shown('#hist') and text('#hist-name') == '수원시 영통구 전체 · 휘발유' and text('#hist-price') == '1,589원', '지역의 기록')
+    js("window.confirm = () => true")
+    for left in (4, 3):
+        if left == 4:
+            click('#hist-edit')
+        else:
+            js("[...document.querySelectorAll('.chip')].find(c => c.textContent.includes('처가')).click()")
+            wait(lambda: text('#look-fav') == '★ 등록됨' and text('#look-title') == '처가 동네', '처가')
+            click('#look-fav')
+        wait(opened, '지울 지역')
+        click('#add-delete')
+        wait(lambda: not opened() and shown('#home') and len(texts('.spot')) == left, '지역 지우기')
+    click('[data-region]')
+    wait(lambda: text('#look-title') == '수원시 영통구 전체' and text('#look-fav') == '☆ 등록', '지운 뒤에는 다시 등록할 수 있음')
     # 기름을 바꾸면 모두 바뀌고 기억함
     click('[data-prod=D047]')
     wait(lambda: '1,489원' in (texts('.st') or [''])[0] and '1,489원' in texts('.spot')[0], '경유')

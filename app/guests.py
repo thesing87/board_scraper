@@ -6,7 +6,8 @@
 - 손님인지는 쿠키 guest_게임이름 = 비밀글자.손님열쇠 로 봄 (전체 주소로 와도 게임마다 하나씩이라, 게임 하나짜리 주소로 하던 기록이 이어짐). 열쇠는 sha256만 저장
 - 손님의 기록은 가족의 것과 다른 파일(guests.db)에 둠. 게임의 셈은 games.py·kkachi.py 등을 그대로 쓰고,
   그동안만 storage._db()가 이 파일을 엶 (storage.borrow_db). 표의 모양은 board.db의 게임 표를 따라감
-- 게임을 볼 수 있는 사람(user_features)을 그 손님 하나로 해 두어, 순위·유령 차·온 가족의 성에는 자기 것만 보임"""
+- 게임을 볼 수 있는 사람(user_features)을 그 손님 하나로 해 두어, 순위·유령 차·온 가족의 성에는 자기 것만 보임
+- 손님 화면에서 바로 회원가입·로그인을 함 (game-join.js). 하던 기기에서 로그인하면 손님의 기록을 그 계정으로 옮김 (move)"""
 import hashlib
 import os
 import re
@@ -210,6 +211,30 @@ def records(guest):
     return storage.borrow_db(opener)
 
 
+def move(game, token, user):
+    """손님의 기록을 회원(user) 계정으로 옮기고 그 손님을 지움. 옮긴 손님의 번호를, 옮길 것이 없거나 회원에게 이미 그 게임의 기록이 있으면 0을 돌려줌"""
+    guest = find(game, token)
+    if not guest:
+        return 0
+    with _db() as main, closing(_connect()) as conn:
+        tables = {}      # {표: 옮길 칸}. 줄 번호(id)는 새로 매겨짐
+        for name in [r['name'] for r in main.execute("SELECT name FROM sqlite_master WHERE type = 'table'") if r['name'].split('_')[0] == game]:
+            columns = [r['name'] for r in main.execute(f"PRAGMA table_info({name})")]
+            if 'user_id' in columns:
+                tables[name] = [c for c in columns if c not in ('id', 'user_id')]
+        rows = {t: [tuple(r) for r in conn.execute(f"SELECT {', '.join(cols)} FROM {t} WHERE user_id = ? ORDER BY rowid", (guest,))] for t, cols in tables.items()}
+        if not any(rows.values()):
+            return 0
+        with main:
+            if any(main.execute(f"SELECT 1 FROM {t} WHERE user_id = ? LIMIT 1", (user,)).fetchone() for t in tables):
+                return 0
+            for t, cols in tables.items():
+                main.executemany(f"INSERT INTO {t}(user_id, {', '.join(cols)}) VALUES(?{', ?' * len(cols)})", [(user, *r) for r in rows[t]])
+        with conn:      # 계정에 다 들어간 뒤에 지움. 그 사이에 끊겨도 기록이 사라지지 않고, 다시 로그인해도 두 번 옮기지 않음
+            conn.execute("DELETE FROM ledger_users WHERE id = ?", (guest,))
+    return guest
+
+
 def counts():
     """{게임: {'guests': 기록을 남긴 손님 수, 'last': 마지막으로 온 때}} 관리자 화면에"""
     _prepare()
@@ -224,9 +249,9 @@ def counts():
 NOTE = '손님으로 하는 중'
 
 
-def page(game, html, base, path, home=''):
+def page(game, html, base, path, home='', join=True):
     """게임 화면을 손님에게 맞춤: 메뉴와 목록으로 가는 링크를 빼고, 대화방에 붙였을 때 보일 그림과 말을 넣음.
-    전체 주소로 왔으면 home(손님의 게임 목록)으로 돌아가는 링크는 남김"""
+    전체 주소로 왔으면 home(손님의 게임 목록)으로 돌아가는 링크는 남김. join: 회원가입·로그인을 둘지 (이미 로그인한 회원이면 뺌)"""
     name, about = GAMES[game]
     if home:
         html = html.replace('href="/games/"', f'href="{home}"')
@@ -234,18 +259,24 @@ def page(game, html, base, path, home=''):
         html = re.sub(r'\s*<a class="back-link".*?</a>', '', html, flags=re.S)
         html = re.sub(r'<a class="(to-list|app-back-btn)"[^>]*>.*?</a>', rf'<span class="\1">{NOTE}</span>', html)
     html = re.sub(r'>(?:가족 )?순위</button>', '>내 기록</button>', html)
-    return _for_guest(html, name, name, about, base, path, game, home)
+    return _for_guest(html, name, name, about, base, path, game, home, join)
 
 
-def list_page(html, base, home, games):
+def list_page(html, base, home, games, join=True):
     """전체 주소로 온 손님의 게임 목록: 할 수 있는 게임만, 카드는 손님 화면으로 (순서 바꾸기와 공유는 game-share.css가 숨김)"""
     for g, (_, about) in GAMES.items():
         card = re.compile(rf'\s*<a class="game" href="/games/{g}/".*?</a>', re.S)
         html = card.sub(lambda m: re.sub(r'(<span class="game-desc">).*?(</span>)', rf'\g<1>{about}\2', m[0]).replace(f'/games/{g}/', f'{home}{g}/') if g in games else '', html)
-    return _for_guest(html, '게임', '게임 모음', '로그인 없이 바로 하는 게임들. 퍼즐부터 3D 모험까지 골라서 해 보세요', base, home, 'games', home)
+    return _for_guest(html, '게임', '게임 모음', '로그인 없이 바로 하는 게임들. 퍼즐부터 3D 모험까지 골라서 해 보세요', base, home, 'games', home, join)
 
 
-def _for_guest(html, heading, title, about, base, path, art, home):
+JOIN = '<link rel="stylesheet" href="/game-join.css">', '<script src="/game-join.js" defer></script>'
+
+
+def _for_guest(html, heading, title, about, base, path, art, home, join):
+    if join:
+        share = '<script src="/game-share.js" defer></script>'      # 이 바로 뒤, 게임의 스크립트보다 먼저
+        html = html.replace(share, f'{JOIN[0]}\n    {share}\n    {JOIN[1]}', 1)
     html = html.replace('<html lang="ko">', '<html lang="ko" class="guest"' + (f' data-home="{home}"' if home else '') + '>', 1)
     html = html.replace('<header class="site-top"', '<header class="site-top" data-no-share', 1)
     html = re.sub(r'\s*<nav class="site-nav"[^>]*></nav>', '', html)

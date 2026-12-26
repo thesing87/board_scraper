@@ -81,6 +81,9 @@ html.theme-dark .ring { border-color: rgba(147, 184, 255, .7); background: rgba(
 .aim { position: absolute; left: 50%; top: 50%; z-index: 3; width: 18px; height: 18px; margin: -9px; border-radius: 50%; background: var(--fuel); border: 3px solid #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .4); pointer-events: none; }
 
 /* 순위 */
+.star { flex: 0 0 auto; border: 1px solid var(--fuel); color: var(--fuel); border-radius: 9px; padding: 6px 11px; margin: -4px 0; font-size: 12.5px; font-weight: 700; }
+.star.on { background: var(--fuel-weak); }
+.star:disabled { opacity: .5; }
 .sort { display: flex; font-size: 12.5px; color: var(--faint); }
 .sort button { font-weight: 600; padding: 5px 0 5px 12px; }
 .sort button[aria-pressed=true] { color: var(--text); font-weight: 800; }
@@ -167,6 +170,8 @@ html.theme-dark .ring { border-color: rgba(147, 184, 255, .7); background: rgba(
 .opts button { border: 1px solid var(--border-strong); border-radius: 10px; text-align: center; padding: 10px 4px; font-size: 13px; font-weight: 600; }
 .opts button[aria-pressed=true] { border-color: var(--fuel); box-shadow: inset 0 0 0 1px var(--fuel); color: var(--fuel); background: var(--fuel-weak); font-weight: 800; }
 .opts:not([hidden]) + #add-name { margin-top: 8px; }
+.opts[data-name=kind] button { padding: 8px 4px; line-height: 1.35; }
+#add-region .two { margin: 0; }
 .now { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; }
 .now .b { flex: 0 0 auto; }
 .note { background: var(--fuel-weak); color: var(--fuel); border-radius: 10px; padding: 9px 12px; font-size: 12.5px; font-weight: 600; line-height: 1.5; margin: 9px 0 0; word-break: keep-all; }

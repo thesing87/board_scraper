@@ -58,7 +58,7 @@
     }
 
     document.addEventListener('click', e => {
-        if (auto && !isFull() && !e.target.closest('.site-top, a')) enter();     // 다른 화면으로 가는 링크를 누를 때는 켜지 않음
+        if (auto && !isFull() && !e.target.closest('.site-top, a, dialog')) enter();     // 다른 화면으로 가는 링크나 위에 뜬 창(공유·회원가입)을 누를 때는 켜지 않음
     }, true);
 
     const btn = document.createElement('button');

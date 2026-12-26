@@ -58,6 +58,7 @@ function say(id, text, bad = true) {
 
 const press = (box, test) => box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', test(b)));
 const spotOf = id => st.home && st.home.spots.find(s => s.id === id);
+const regionOf = code => st.home && st.home.spots.find(s => s.kind === 'region' && s.sigun === code);
 const oil = () => (st.home && st.home.prods[st.prod]) || '';
 const mapLink = s => `https://map.kakao.com/link/to/${encodeURIComponent(String(s.name).replace(/[,/]/g, ' '))},${s.lat},${s.lon}`;
 
@@ -99,11 +100,19 @@ function renderHome() {
     $('no-phone').hidden = !!h.channel || !h.spots.some(s => s.alert);
 }
 
+// 지역은 좁은 칸에서 짧게: '수원시 영통구' → '영통구' (같은 이름이 또 있으면 그대로)
+const shortArea = name => name.replace(/^\S+ (\S+[구군])$/, '$1');
+function chipName(s) {
+    const name = shortArea(s.name);
+    return s.kind === 'region' && st.home.spots.filter(x => shortArea(x.name) === name).length === 1 ? name : s.name;
+}
+
 function renderChips() {
-    const p = st.pick || {}, region = store('fuel_region');
+    // 등록한 지역은 자기 칸이 있으니 맨 끝 칸은 다른 지역을 고르는 칸으로
+    const p = st.pick || {}, last = store('fuel_region'), region = last && !regionOf(last.sigun) ? last : null;
     const chip = (on, data, text) => `<button type="button" class="chip" ${data} aria-pressed="${!!on}">${esc(text)}</button>`;
-    $('chips').innerHTML = st.home.spots.map(s => chip(p.spot === s.id, `data-spot="${s.id}"`, `${s.icon} ${s.name}`)).join('')
-        + chip(p.here, 'data-here="1"', '📍 지금 여기') + chip(p.sigun || p.region, 'data-region="1"', `${region ? region.name : '지역'} 전체 ▾`);
+    $('chips').innerHTML = st.home.spots.map(s => chip(p.spot === s.id, `data-spot="${s.id}"`, `${s.icon} ${chipName(s)}`)).join('')
+        + chip(p.here, 'data-here="1"', '📍 지금 여기') + chip(p.sigun || p.region, 'data-region="1"', region ? `${region.name} 전체 ▾` : '지역 고르기 ▾');
     $('region').hidden = !(p.sigun || p.region);
     // 고른 칸이 보이게 줄을 옆으로 밀어 둠
     const box = $('chips'), on = box.querySelector('[aria-pressed=true]');
@@ -124,12 +133,15 @@ function spark(values) {
         <circle cx="${p[n][0]}" cy="${p[n][1]}" r="3.6" style="fill:var(--fuel);stroke:var(--surface)" stroke-width="1.2"/></svg>`;
 }
 
-const spotHead = s => `<span class="ic" aria-hidden="true">${esc(s.icon)}</span><div class="t">${esc(s.name)}<small>${s.kind === 'place' ? km(s.radius) : '단골'}${s.alert ? ' 🔔' : ''}</small></div>`;
+const KINDS = { place: '둘레에서 가장 싼 곳', region: '지역에서 가장 싼 곳', station: '주유소 한 곳' };
+// 제목에 쓰는 이름: 집 둘레 3km · 수원시 영통구 전체 · 가나주유소
+const spotTitle = s => s.kind === 'place' ? `${s.name} 둘레 ${km(s.radius)}` : s.kind === 'region' && /[시군구]$/.test(s.name) ? `${s.name} 전체` : s.name;
+const spotHead = s => `<span class="ic" aria-hidden="true">${esc(s.icon)}</span><div class="t">${esc(s.name)}<small>${s.kind === 'place' ? km(s.radius) : s.kind === 'region' ? '지역' : '단골'}${s.alert ? ' 🔔' : ''}</small></div>`;
 
 // '편집'을 눌렀을 때의 줄: 순서(▲▼)와 고치기
 function editHtml(s, i, all) {
     const move = (d, mark, word) => `<button type="button" class="b ud" data-move="${d}" aria-label="${esc(s.name)} ${word}" ${all[i + d] ? '' : 'disabled'}>${mark}</button>`;
-    return `<div class="spot edit" data-id="${s.id}">${spotHead(s)}<div class="s">${s.kind === 'place' ? '둘레에서 가장 싼 곳' : '주유소 한 곳'}</div>
+    return `<div class="spot edit" data-id="${s.id}">${spotHead(s)}<div class="s">${KINDS[s.kind]}</div>
         <div class="tools">${all.length > 1 ? move(-1, '▲', '위로') + move(1, '▼', '아래로') : ''}<button type="button" class="b" data-edit aria-label="${esc(s.name)} 고치기">고치기</button></div></div>`;
 }
 
@@ -149,14 +161,18 @@ function moveSpot(id, d) {
 function spotHtml(s) {
     const head = spotHead(s);
     if (!s.price) return `<button type="button" class="spot off" data-spot="${s.id}">${head}<div class="s">${esc(s.error)}</div></button>`;
-    const sub = s.kind === 'place' ? [s.station, distText(s.dist)].filter(Boolean).join(' · ') : shortAddr(s.addr || '');
+    const addr = shortAddr(s.addr || ''), sub = (s.kind === 'place' ? [s.station, distText(s.dist)] : s.kind === 'region' ? [s.station, addr] : [addr]).filter(Boolean).join(' · ');
     return `<button type="button" class="spot" data-spot="${s.id}">${head}${spark(s.spark)}<div class="won">${wonHtml(s.price)}</div><div class="s">${esc(sub)}</div>${diffHtml(s)}</button>`;
 }
 
 // ---- 지도와 순위
 async function look() {
+    // 등록해 둔 지역을 고르면 그 칸으로
+    const own = st.pick && st.pick.sigun && regionOf(st.pick.sigun);
+    if (own) st.pick = { spot: own.id };
     const p = st.pick, seq = ++st.seq;
     renderChips();
+    renderFav();
     if (!p || p.region) {
         st.look = null;
         $('map').hidden = $('avg').hidden = $('sort').hidden = $('more').hidden = true;
@@ -184,9 +200,32 @@ async function look() {
     }
 }
 
+// 지역을 볼 때 제목 옆의 '☆ 등록'. 등록한 지역이면 '★ 등록됨' (누르면 고치기 창)
+function renderFav() {
+    const p = st.pick || {}, s = p.spot && spotOf(p.spot), on = !!s && s.kind === 'region';
+    $('look-fav').hidden = !(p.sigun || on);
+    $('look-fav').classList.toggle('on', on);
+    $('look-fav').textContent = on ? '★ 등록됨' : '☆ 등록';
+    $('look-fav').setAttribute('aria-label', on ? '등록한 지역 고치기' : '이 지역을 자주 가는 곳에 등록');
+}
+
+async function addRegion() {
+    const p = st.pick, s = p.spot && spotOf(p.spot);
+    if (s) { go(`e${s.id}`); return; }
+    $('look-fav').disabled = true;
+    try {
+        const data = await api('add', { kind: 'region', sigun: p.sigun, prod: st.prod });
+        if (st.pick === p) st.pick = { spot: data.added };
+        setHome(data);
+        look();
+        toast('자주 가는 곳에 등록했어요');
+    } catch (err) { toast(err.message); }
+    $('look-fav').disabled = false;
+}
+
 function lookTitle() {
     const p = st.pick, s = p.spot && spotOf(p.spot), region = store('fuel_region');
-    if (s) return s.kind === 'place' ? `${s.name} 둘레 ${km(s.radius)}` : `${s.name} 둘레 ${km(st.look.radius)}`;
+    if (s) return s.kind === 'station' ? `${s.name} 둘레 ${km(st.look.radius)}` : spotTitle(s);
     return p.sigun ? `${region ? region.name : '지역'} 전체` : `지금 여기 둘레 ${km(st.look.radius)}`;
 }
 
@@ -268,23 +307,30 @@ async function choose(id, fromMap) {
 // ---- 지역 고르기
 async function loadRegions() {
     const now = store('fuel_region') || {};
-    try {
-        if (!$('sido').options.length) options($('sido'), (await api('areas')).areas, '시·도');
-        if (now.sido && $('sido').value !== now.sido) $('sido').value = now.sido;
-        await loadSigun(now.sigun);
-    } catch (e) { say('look-msg', e.message); }
+    try { await fillAreas('sido', 'sigun', now.sido, st.pick.sigun && now.sigun); } catch (e) { say('look-msg', e.message); }
 }
 function options(box, list, first) {
-    box.innerHTML = `<option value="">${first}</option>` + list.map(a => `<option value="${esc(a.code)}">${esc(a.name)}</option>`).join('');
+    box.innerHTML = `<option value="">${first}</option>` + list.map(a => `<option value="${esc(a.code)}" data-title="${esc(a.title || a.name)}">${esc(a.name)}</option>`).join('');
 }
-async function loadSigun(sigun) {
-    const sido = $('sido').value, box = $('sigun');
-    if (box.dataset.sido !== sido) {
-        box.dataset.sido = sido;
-        options(box, sido ? (await api('areas', { sido })).areas : [], '시·군·구');
+// 시·도와 시·군·구 목록을 채우고, 준 것을 골라 둠 (sido가 없으면 지금 고른 시·도의 시·군·구를 새로)
+async function fillAreas(sidoId, sigunId, sido, sigun) {
+    const a = $(sidoId), b = $(sigunId);
+    if (!a.options.length) {
+        const list = (await api('areas')).areas;
+        if (!a.options.length) options(a, list, '시·도');
     }
-    if (sigun && [...box.options].some(o => o.value === sigun)) box.value = sigun;
+    if (sido) a.value = sido;
+    const at = a.value;
+    if (b.dataset.sido !== at) {
+        const list = at ? (await api('areas', { sido: at })).areas : [];
+        if (a.value !== at) return;     // 받는 사이 다른 시·도를 고름
+        b.dataset.sido = at;
+        options(b, list, '시·군·구');
+    }
+    b.value = sigun || '';
+    if (b.selectedIndex < 0) b.value = '';
 }
+const areaTitle = id => { const o = $(id).selectedOptions[0]; return o && o.value ? o.dataset.title : ''; };
 
 function here() {
     if (!navigator.geolocation || !isSecureContext) return Promise.reject(new Error('이 주소에서는 위치를 쓸 수 없어요. https 주소로 열어 주세요.'));
@@ -305,7 +351,7 @@ async function showHist(id) {
     if (!s) { location.replace('#'); return; }
     $('home').hidden = true;
     $('hist').hidden = false;
-    $('hist-name').textContent = `${s.name}${s.kind === 'place' ? ` 둘레 ${km(s.radius)}` : ''} · ${oil()}`;
+    $('hist-name').textContent = `${spotTitle(s)} · ${oil()}`;
     st.histId = id;
     st.logAll = false;
     window.scrollTo(0, 0);
@@ -339,7 +385,7 @@ function renderHist(s) {
     }
     const d = last.price - pts[0].price;
     $('hist-diff').innerHTML = pts.length < 2 ? '' : `${short ? `${md(pts[0].day)}보다` : `${word} 전보다`}<b class="${d < 0 ? 'down' : d ? 'up' : 'same'}">${d ? `${d < 0 ? '▼' : '▲'} ${num(Math.abs(d))}원` : '같아요'}</b>`;
-    $('leg').innerHTML = `<span><i style="background:var(--fuel)"></i>${esc(s.kind === 'place' ? `${s.name} 둘레 최저가` : s.name)}</span>`
+    $('leg').innerHTML = `<span><i style="background:var(--fuel)"></i>${esc(s.kind === 'place' ? `${s.name} 둘레 최저가` : s.kind === 'region' ? `${s.name} 최저가` : s.name)}</span>`
         + (h.avg.length ? `<span><i style="background:var(--avg-line)"></i>${esc(h.avg_name || '지역')} 평균</span>` : '');
     drawChart();
     // 한 줄 요약
@@ -431,9 +477,9 @@ function uncross() {
 // ==========================================
 // 자주 가는 곳 등록·고치기 창
 // ==========================================
-// spot: 고치는 곳 (등록할 때는 null), now: 단골로 고른 주유소 {name, brand, addr}, find: 주유소를 찾는 칸을 보일지
+// spot: 고치는 곳 (등록할 때는 null), now: 단골로 고른 주유소 {name, brand, addr}, find: 주유소를 찾는 칸을 보일지, area: 고른 지역의 이름
 const LABELS = { 집: '🏠', 회사: '🏢' };
-const add = { spot: null, kind: 'place', label: '집', radius: '3000', uni: null, now: null, find: true, prod: '' };
+const add = { spot: null, kind: 'place', label: '집', radius: '3000', uni: null, now: null, find: true, prod: '', area: '' };
 
 function openAdd(s = null) {
     const names = st.home.spots.map(x => x.name), place = !s || s.kind === 'place';
@@ -446,7 +492,7 @@ function openAdd(s = null) {
     $('add-q').value = '';
     $('add-target').value = s ? s.target || suggest(s.price) : '';
     $('add-alert').checked = !!(s && s.alert);
-    $('add-found').innerHTML = '';
+    $('add-found').innerHTML = $('add-sigun').value = '';
     say('add-msg', '');
     if (!$('add').open) $('add').showModal();
     $('add').scrollTop = 0;
@@ -456,6 +502,16 @@ function openAdd(s = null) {
     const l = st.look, from = s ? s.lat && s : l && l.center ? { lat: l.center[0], lon: l.center[1] } : l && l.stations.length ? map.at : null;
     if (from && add.find) addMap.show(from.lat, from.lon, s ? ring() : 3000);
     aim();
+    add.area = '';
+    if (s && s.kind === 'region') pickArea(s.sigun.slice(0, 2), s.sigun);
+}
+// 창의 지역 고르기. 이름을 따로 짓지 않았으면 이름도 새 지역으로
+async function pickArea(sido, sigun) {
+    say('add-msg', '');
+    try { await fillAreas('add-sido', 'add-sigun', sido, sigun); } catch (e) { say('add-msg', e.message); }
+    const was = add.area, now = areaTitle('add-sigun');
+    if (now && was && $('add-name').value.trim() === was) $('add-name').value = now;
+    add.area = now || was;
 }
 // 고른 둘레의 원을 가운데에 맞춰 보임. 단골 주유소는 찾을 둘레(서버 fuel.find의 5km)
 const FIND_M = 5000;
@@ -466,7 +522,7 @@ function aim() {
 }
 function paintAdd() {
     document.querySelectorAll('#add .opts').forEach(box => press(box, b => b.dataset.v === add[box.dataset.name]));
-    const place = add.kind === 'place', s = add.spot;
+    const place = add.kind === 'place', region = add.kind === 'region', s = add.spot;
     $('add-kind').hidden = !!s;
     $('add-delete').hidden = !s;
     $('add-place').hidden = !place && !s;
@@ -474,13 +530,14 @@ function paintAdd() {
     $('add-name').hidden = place && add.label !== '';
     $('add-radius').hidden = !place;
     $('add-note').hidden = !s;
-    $('add-now').hidden = place || !s;
+    $('add-region').hidden = !region;
+    $('add-now').hidden = place || region || !s;
     $('add-other').hidden = add.find;
     if (add.now) {
         $('add-now-name').innerHTML = esc(add.now.name) + (add.now.brand ? `<span class="brand">${esc(add.now.brand)}</span>` : '');
         $('add-now-addr').textContent = shortAddr(add.now.addr || '');
     }
-    $('add-pick').hidden = !add.find;
+    $('add-pick').hidden = region || !add.find;
     $('add-find-lab').innerHTML = place ? '주유소 이름으로 위치 찾기 <small>고르면 지도가 옮겨져요</small>' : '주유소 찾기 <small>원 안(5km)에서 찾아요</small>';
     $('add-where').innerHTML = place ? '위치 <small>지도를 끌어 가운데에 맞춰 주세요</small>' : '어디쯤인가요? <small>지도를 그 근처로 옮겨 주세요</small>';
     $('add-q').placeholder = place ? '예: 가나주유소' : '이름 (비우면 모두)';
@@ -527,6 +584,9 @@ async function submitAdd(e) {
     if (add.kind === 'station') {
         if (!add.uni) { say('add-msg', '주유소를 찾아 하나 골라 주세요.'); return; }
         body.uni_id = add.uni;
+    } else if (add.kind === 'region') {
+        body.sigun = $('add-sigun').value;
+        if (!body.sigun) { say('add-msg', '시·도와 시·군·구를 골라 주세요.'); return; }
     } else Object.assign(body, addMap.at, { icon: LABELS[name] || '📍', radius: +add.radius });
     if (add.kind === 'place' || s) {
         if (!name) { say('add-msg', '이름을 넣어 주세요.'); $('add-name').focus(); return; }
@@ -598,7 +658,7 @@ function bind() {
     $('chips').addEventListener('click', async e => {
         const b = e.target.closest('.chip');
         if (!b) return;
-        const region = store('fuel_region');
+        const last = store('fuel_region'), region = last && !regionOf(last.sigun) ? last : null;
         st.fromMap = false;
         if (b.dataset.spot) st.pick = { spot: +b.dataset.spot };
         else if (b.dataset.region) st.pick = region ? { sigun: region.sigun } : { region: true };
@@ -608,11 +668,12 @@ function bind() {
         }
         look();
     });
-    $('sido').addEventListener('change', () => loadSigun().catch(err => say('look-msg', err.message)));
+    $('look-fav').addEventListener('click', addRegion);
+    $('sido').addEventListener('change', () => fillAreas('sido', 'sigun').catch(err => say('look-msg', err.message)));
     $('sigun').addEventListener('change', () => {
         const box = $('sigun');
         if (!box.value) return;
-        store('fuel_region', { sido: $('sido').value, sigun: box.value, name: box.selectedOptions[0].textContent });
+        store('fuel_region', { sido: $('sido').value, sigun: box.value, name: areaTitle('sigun') });
         st.pick = { sigun: box.value };
         look();
     });
@@ -673,10 +734,13 @@ function bind() {
             if (add.kind !== was) { const p = addMap.at; addMap.show(p.lat, p.lon, ring()); }
             aim();
             paintAdd();
+            if (opt.dataset.v === 'region' && !$('add-sido').value) pickArea((store('fuel_region') || {}).sido);
             if (opt.dataset.v === '') $('add-name').focus();
         }
         if (found) pickFound(found.dataset.id);
     });
+    $('add-sido').addEventListener('change', () => pickArea());
+    $('add-sigun').addEventListener('change', () => pickArea('', $('add-sigun').value));
     $('add-other').addEventListener('click', () => {
         add.find = true;
         paintAdd();

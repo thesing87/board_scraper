@@ -5,6 +5,7 @@ import gzip
 import hmac
 import hashlib
 import time
+import sqlite3
 import threading
 import ipaddress
 import requests
@@ -254,6 +255,8 @@ STATIC_FILES = {
     '/game-full.js': ('game-full.js', 'application/javascript; charset=utf-8'),
     '/game-share.js': ('game-share.js', 'application/javascript; charset=utf-8'),
     '/game-share.css': ('game-share.css', 'text/css; charset=utf-8'),
+    '/game-join.js': ('game-join.js', 'application/javascript; charset=utf-8'),
+    '/game-join.css': ('game-join.css', 'text/css; charset=utf-8'),
     '/games/sudoku/': ('sudoku.html', 'text/html; charset=utf-8'),
     '/sudoku.js': ('sudoku.js', 'application/javascript; charset=utf-8'),
     '/sudoku-engine.js': ('sudoku-engine.js', 'application/javascript; charset=utf-8'),
@@ -1919,10 +1922,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             reply['token'] = token
             reply['manager'] = user['manager']
             reply['owner'] = user['owner']
+        moved = self._move_guest(user)
+        if moved:
+            reply.update(moved=moved, user_id=user['id'])      # 이 기기에 남은 사본의 주인도 바꾸게 (nav.js takeGuest)
         body = json.dumps(reply, ensure_ascii=False).encode('utf-8')
         # '로그인 유지'를 끄면 브라우저를 닫을 때 로그아웃 (켜면 180일)
         age = self.BOARD_COOKIE_AGE if b.get('remember', True) is not False else None
-        self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies(token, age)})
+        self._send_body(200, body, 'application/json; charset=utf-8', {
+            'Set-Cookie': self._session_cookies(token, age) + [f'guest_{g}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax' for g in moved]})
 
     def _account_signup(self, login_id, name, password, note='', page=''):
         """회원가입 = 가입 요청 (게시판·가계부 화면 모두). 관리자가 허락하면 가입한 페이지(page)의 기능만 켜져요"""
@@ -3859,17 +3866,19 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _serve_play(self, game, key):
         """손님 주소: 로그인 없이 그 게임만. 게임을 볼 수 있는 가족이 열면 자기 기록으로 하게 원래 화면으로"""
-        if self._member_has('games'):
+        viewer = self._board_viewer()
+        if viewer and 'games' in viewer['features']:
             self._send_body(302, b'', 'text/plain; charset=utf-8', {'Location': f'/games/{game}/'})
             return
         if not guests.key_ok(game, key):
             self._send_body(404, guests.CLOSED_PAGE.encode('utf-8'), 'text/html; charset=utf-8')
             return
-        self._send_play(guests.page(game, self._game_html(game), self._claude_base(), f'/play/{game}/{key}'), key, [game])
+        self._send_play(guests.page(game, self._game_html(game), self._claude_base(), f'/play/{game}/{key}', join=not viewer), key, [game])
 
     def _serve_play_all(self, key, game):
         """전체 주소: 손님의 게임 목록(/play/all/비밀글자/)과 거기서 고른 게임(…/게임/). 가족이 열면 원래 화면으로"""
-        if self._member_has('games'):
+        viewer = self._board_viewer()
+        if viewer and 'games' in viewer['features']:
             self._send_body(302, b'', 'text/plain; charset=utf-8', {'Location': f'/games/{game}/' if game else '/games/'})
             return
         on = guests.open_games(key)
@@ -3878,9 +3887,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return
         home = f'/play/{guests.ALL}/{key}/'
         if game:
-            self._send_play(guests.page(game, self._game_html(game), self._claude_base(), f'{home}{game}/', home), key, [game])
+            self._send_play(guests.page(game, self._game_html(game), self._claude_base(), f'{home}{game}/', home, not viewer), key, [game])
         else:
-            self._send_play(guests.list_page(self._game_html('games'), self._claude_base(), home, on), key, on)
+            self._send_play(guests.list_page(self._game_html('games'), self._claude_base(), home, on, not viewer), key, on)
 
     @staticmethod
     def _game_html(name):
@@ -3891,6 +3900,23 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         cookies = [f'guest_{g}={key}.{self._guest_token(g, key) or guests.new_token()}; Path=/; Max-Age={guests.KEEP_DAYS * 24 * 3600}; HttpOnly; SameSite=Lax' for g in on]
         self._send_body(200, html.encode('utf-8'), 'text/html; charset=utf-8', {
             'Content-Security-Policy': CONTENT_SECURITY_POLICY, 'X-Robots-Tag': 'noindex', 'Set-Cookie': cookies}, cache_control='private, no-store')
+
+    def _move_guest(self, user):
+        """이 기기에서 손님으로 하던 기록을 방금 로그인한 계정으로 옮김: {게임: 옮긴 손님의 번호}.
+        손님 주소가 그사이 닫혔거나 바뀌었어도 옮김. 옮기지 못해도 로그인은 됨"""
+        moved = {}
+        for g in guests.GAMES if 'games' in user['features'] else ():
+            token = self._guest_token(g, key=True)
+            try:
+                guest = token and guests.move(g, token, user['id'])
+            except sqlite3.Error as e:
+                log_msg(f"[게임] 손님 기록을 옮기지 못함: {guests.GAMES[g][0]} ({e})", "WARN")
+                continue
+            if guest:
+                moved[g] = guest
+        if moved:
+            log_msg(f"[게임] 손님 기록을 계정으로 옮김: {user['login_id']} ({', '.join(guests.GAMES[g][0] for g in moved)})")
+        return moved
 
     def _game_call(self, game, work, write=False):
         """work(그 사람의 번호)의 결과를 보냄. 게임을 볼 수 있는 가족이 아니면 손님 쿠키를 보고, 손님이면 손님의 기록에서"""
@@ -4041,7 +4067,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     def _handle_fuel(self):
         """주유비 (fuel.py). '주유비' 기능을 받은 회원마다 자기 자주 가는 곳만: {action: home {prod?} · look {prod, spot | sigun | lat, lon, radius}
         · areas {sido?} · find {q, prod, lat, lon} · station {id} · add {...} · delete {id}
-        · set {id, name?, icon?, lat?, lon?, radius?, uni_id?, alert?, prod?, target?} · order {ids}
+        · set {id, name?, icon?, lat?, lon?, radius?, uni_id?, sigun?, alert?, prod?, target?} · order {ids}
         · history {spot | sigun, prod, days}}"""
         params = self._body
         user = self._feature_user(params.get('password', ''), 'fuel', '주유비')

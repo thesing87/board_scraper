@@ -239,7 +239,7 @@ try:
         d.get(url[g])
         wait(READY[g])
         text = js('return document.body.innerText')
-        assert '손님으로 하는 중' in text and '가족' not in text and js("return document.querySelectorAll('a[href], button.game-share, .site-nav').length") == 0 and js('return GUEST'), (g, text)
+        assert '회원가입' in text and '가족' not in text and js("return document.querySelectorAll('a[href], button.game-share, .site-nav').length") == 0 and js('return GUEST'), (g, text)
         assert js("return document.documentElement.scrollWidth <= innerWidth"), g
         js("document.querySelector(arguments[0]).click()", START[g])
         time.sleep(.6)

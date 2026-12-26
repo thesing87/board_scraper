@@ -1,5 +1,5 @@
 """게임을 외부인에게 공유하는 손님 주소 (guests.py, /play/게임/비밀글자, /api/games/links, /api/admin/games): 로그인 없이 그 게임만, 가족의 기록과 섞이지 않기,
-손님끼리도 섞이지 않기, 전체 주소(/play/all/비밀글자)로 목록과 켜 둔 게임 모두, 끄거나 바꾸면 예전 주소와 쿠키가 바로 막히기, 하던 기록은 새 주소에서도 이어지기, 너무 많이 보내면 막기, 손님 화면에 가족 이야기와 링크가 없는지"""
+손님끼리도 섞이지 않기, 전체 주소(/play/all/비밀글자)로 목록과 켜 둔 게임 모두, 끄거나 바꾸면 예전 주소와 쿠키가 바로 막히기, 하던 기록은 새 주소에서도 이어지기, 손님 화면의 회원가입과 로그인하면 기록 옮기기(guests.move), 너무 많이 보내면 막기, 손님 화면에 가족 이야기와 링크가 없는지"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, owner_login
@@ -109,6 +109,9 @@ for g, u in links.items():
     for file in re.findall(r'(?:src|href)="(/[^"]+)"', html):
         assert ask(file)[0] == 200, (g, file)       # 화면이 쓰는 파일이 모두 로그인 없이 열림
     assert ask(path, mom)[2]['Location'] == f'/games/{g}/' and ask(path, friend)[0] == 200      # 가족은 자기 기록으로 하는 원래 화면으로
+    # 회원가입은 로그인하지 않은 손님에게만. 게임의 스크립트보다 먼저 읽음
+    scripts = re.findall(r'<script[^>]* src="([^"]+)"', html)
+    assert scripts.index('/game-join.js') == scripts.index('/game-share.js') + 1 < len(scripts) - 1 and '/game-join.css' in html and 'game-join' not in ask(path, friend)[1], (g, scripts)
     assert ask(f'/play/{g}/{"a" * 12}')[0] == 404 and '닫혔어요' in ask(f'/play/{g}/x')[1]
 assert ask('/play/seogo/')[0] == 404 and ask('/play/nothing/abc')[0] == 404 and ask(links['seogo'][len(BASE):].replace('seogo', 'kkachi'))[0] == 404      # 다른 게임의 글자로는 안 됨
 
@@ -245,6 +248,66 @@ for g in guests.GAMES:
 assert ask(fresh[len(BASE):])[0] == 404       # 켜 둔 게임이 하나도 없으면 닫힌 것과 같음
 for g in guests.GAMES:
     guests.set_on(g, True)
+
+# 6-2) 손님 화면에서 회원가입 → 관리자가 허락하면 게임만 켜짐 → 하던 기기에서 로그인하면 기록이 계정으로 옮겨지고 손님은 사라짐
+def login(login_id, cookie=''):
+    """(답, 로그인 쿠키, 지워진 손님 쿠키의 게임들)"""
+    code, text, head = ask('/api/board/session', cookie, {'action': 'login', 'login_id': login_id, 'password': 'pw123456'})
+    assert code == 200, text
+    cookies = head.get_all('Set-Cookie')
+    return json.loads(text), next(c for c in cookies if c.startswith('board_session=')).split(';')[0], {c.split('=')[0][6:] for c in cookies if c.startswith('guest_') and '=; ' in c and 'Max-Age=0' in c}
+
+
+assert 'game-join.js' in ask(fresh[len(BASE):])[1] and 'game-join' not in ask(fresh[len(BASE):], friend)[1]
+hand = jar(ask(fresh[len(BASE):])[2])
+for g in SAVED:
+    if g in RUN:
+        assert call(g, hand[g], {'action': 'save', 'run': 'run-hand2', 'seq': 5, 'data': RUN[g]})[0] == 200
+    assert end(g, hand[g], 'run-hand1')[0] == 200
+assert put(hand['blackbell'])[0] == 200
+was = {g: call(g, hand[g])[1] for g in guests.GAMES if g != 'sudoku'}
+stranger = {g: call(g, moved[g])[1] for g in SAVED}
+code, text, _ = ask('/api/board/session', '; '.join(hand.values()), {'action': 'signup', 'login_id': 'newbie1', 'name': '민수', 'password': 'pw123456', 'page': '/games/'})
+assert code == 200 and json.loads(text)['label'] == '게임', text
+code, text, _ = ask('/api/board/session', '; '.join(hand.values()), {'action': 'login', 'login_id': 'newbie1', 'password': 'pw123456'})
+assert code == 403 and '허락하지 않았어요' in text and call('hole', hand['hole'])[1] == was['hole']      # 기다리는 동안은 손님으로 그대로
+newbie = next(p for p in accounts.people()['pending'] if p['login_id'] == 'newbie1')['id']
+accounts.approve(newbie)
+reply, cookie, gone = login('newbie1', '; '.join(hand.values()))
+assert reply['features'] == ['games'] and reply['user_id'] == newbie and gone == set(reply['moved']) == set(guests.GAMES) - {'sudoku'}, (reply, gone)
+for g, old_state in was.items():
+    now = call(g, cookie)[1]
+    assert old_state['me'] == reply['moved'][g] and now['me'] == newbie, g
+    same = lambda s: {k: v for k, v in s.items() if k not in ('me', 'week', 'castle', 'sky', 'pit', 'pals')}
+    assert same(now) == same(old_state), (g, now, old_state)
+    assert call(g, hand[g])[1]['me'] == 0, g       # 예전 손님 쿠키로는 처음부터
+    if g in SAVED:
+        assert {'엄마', '민수'} <= {x['name'] for x in rows(call(g, mom)[1]['week'])}, g       # 이번 주 가족 순위에도
+        assert end(g, cookie, 'run-hand1')[1].get('again', True) and call(g, cookie)[1].get('plays') == now.get('plays'), g      # 같은 판을 다시 보내도 한 번만
+assert {g: call(g, moved[g])[1] for g in SAVED} == stranger       # 다른 손님의 것은 그대로
+assert login('newbie1', '; '.join(hand.values()))[0].get('moved') is None and call('hole', cookie)[1]['me'] == newbie
+# 이미 기록이 있는 게임은 회원의 것도 손님의 것도 그대로. 게임을 못 쓰는 회원에게는 옮기지 않음. 닫힌 주소로 하던 것은 옮겨짐
+more = jar(ask(fresh[len(BASE):])[2])
+assert end('hole', more['hole'], 'run-more1')[0] == 200 and end('kkachi', more['kkachi'], 'run-more1')[0] == 200
+mine_now, theirs = call('hole', cookie)[1], call('hole', more['hole'])[1]
+reply, _, gone = login('newbie1', more['hole'])
+assert 'moved' not in reply and not gone and call('hole', cookie)[1] == mine_now and call('hole', more['hole'])[1] == theirs
+assert 'moved' not in login('friend1', more['kkachi'])[0] and call('kkachi', more['kkachi'])[1]['plays'] == 1
+late = make_user('late1', '늦이', ['games'])
+admin(action='off', game='kkachi')
+reply, cookie, gone = login('late1', more['kkachi'] + '; guest_seogo=x; guest_hole=abc.short')
+assert gone == {'kkachi'} == set(reply['moved']), reply
+admin(action='on', game='kkachi')
+assert call('kkachi', cookie)[1]['plays'] == 1
+# 옮기다 잘못되어도 로그인은 되고, 손님의 기록은 그대로 남음
+more = jar(ask(fresh[len(BASE):])[2])
+assert end('minicar', more['minicar'], 'run-more2')[0] == 200
+real, guests.move = guests.move, lambda *a: (_ for _ in ()).throw(sqlite3.OperationalError('database is locked'))
+reply, cookie, gone = login('late1', more['minicar'])
+guests.move = real
+assert reply['success'] and 'moved' not in reply and not gone and call('minicar', more['minicar'])[1]['races'] == 1
+with _db() as conn:
+    assert conn.execute("SELECT COUNT(*) FROM ledger_users WHERE name = '나'").fetchone()[0] == 0
 
 # 7) 너무 많이 보내면 429 (읽기는 그대로). 오래 오지 않은 손님의 기록은 지워짐
 guests.NEW_PER_IP = len(guests._seen[('new', '127.0.0.1')]) + 1

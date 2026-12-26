@@ -79,7 +79,7 @@ try:
         wait(f"location.pathname === '{home}{g}/'")
         wait(READY[g])
         text = js('return document.body.innerText')
-        assert '손님으로 하는 중' in text and '가족' not in text and js('return GUEST') and js("return document.querySelectorAll('button.game-share, .site-nav').length") == 0, (g, text)
+        assert '회원가입' in text and '가족' not in text and js('return GUEST') and js("return document.querySelectorAll('button.game-share, .site-nav').length") == 0, (g, text)
         assert set(js("return [...document.querySelectorAll('a[href]')].map(a => a.getAttribute('href'))")) == {home}, g
         # 전체화면에서는 위쪽 바가 없고 첫 화면 왼쪽 위의 '‹ 게임'으로
         js("document.documentElement.classList.add('in-app')")

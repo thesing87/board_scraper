@@ -1,0 +1,43 @@
+/* 손님으로 게임하는 화면의 회원가입·로그인 (game-join.js). 창의 바탕은 game-share.css의 .share-sheet */
+
+/* 단추: 위쪽 바의 오른쪽 끝, 목록의 안내 상자, 전체화면에서 게임 첫 화면의 왼쪽 위 */
+.join-btn { flex: none; height: 36px; padding: 0 15px; border: 2px solid var(--edge, #111); border-radius: 999px; background: #FFD43B; color: #111; font: 800 13.5px/1 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; white-space: nowrap; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.site-top .join-btn { margin-left: 2px; }
+html.theme-dark .join-btn { border-color: transparent; }
+.join-open:focus-visible { outline: 3px solid #2563EB; outline-offset: 2px; }
+html.can-join :is(.to-list, .app-back-btn).join-open { min-height: 36px; padding: 0 14px; align-items: center; border: 0; border-radius: 10px; background: #FFD43B; color: #111; font: 800 14px/36px 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; cursor: pointer; pointer-events: auto; touch-action: manipulation; }
+html.can-join .to-list.join-open { margin-bottom: 6px; }
+@media (max-width: 560px) { .join-game .guest-tag { display: none; } }      /* 좁은 화면의 게임에서는 제목이 잘리지 않게. 회원가입 단추가 손님임을 알림 */
+
+/* 게임 목록 맨 위의 안내 상자 */
+.join-band { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; margin-right: 4px; padding: 14px 14px 14px 16px; border: 2.5px solid var(--edge); border-radius: 18px; background: var(--surface); box-shadow: var(--drop); color: var(--text); word-break: keep-all; }
+.join-band div { flex: 1; min-width: 0; }
+.join-band b { display: block; font-size: 16px; font-weight: 800; line-height: 1.35; }
+.join-band span { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; line-height: 1.45; text-wrap: pretty; }
+.join-band .join-btn { height: 42px; font-size: 14.5px; }
+html.theme-dark .join-band { margin-right: 0; }
+
+/* 창: 화면이 낮으면 창 안에서 밀어 봄 */
+.join-sheet { --line: #C9C5B8; --bad: #B42318; --ok: #1B7F4B; max-height: 100dvh; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; }
+html.theme-dark .join-sheet { --line: #3A404B; --bad: #FF9C92; --ok: #7BD8A4; }
+.join-sheet .share-box { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); }
+.join-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.join-head h2 { margin: 0; color: inherit; font: inherit; font-size: 19px; font-weight: 800; line-height: 1.35; }
+.join-say { margin: 4px 0 14px; color: var(--dim); font-size: 13.5px; }
+.join-sheet form { display: grid; gap: 11px; margin: 0; }
+.join-sheet :is(form, .join-go)[hidden], .join-error[hidden] { display: none; }
+.join-sheet label { display: grid; gap: 5px; font-size: 13px; font-weight: 700; }
+.join-sheet label i { color: var(--dim); font-style: normal; font-weight: 400; }
+.join-sheet input { box-sizing: border-box; width: 100%; height: 46px; margin: 0; padding: 0 13px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--sheet); color: var(--ink); font: 400 16px/1.2 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; -webkit-user-select: text; user-select: text; }      /* 16px보다 작으면 아이폰이 화면을 키움 */
+.join-sheet input::placeholder { color: var(--dim); opacity: 1; }
+.join-sheet input:focus { border-color: #2563EB; outline: 2px solid #2563EB; outline-offset: -1px; }
+.join-sheet small { font-size: 12.5px; font-weight: 400; }
+.join-sheet small:empty { display: none; }
+.join-sheet small.bad, .join-error { color: var(--bad); }
+.join-sheet small.ok { color: var(--ok); }
+.join-error { margin: 0; font-size: 13.5px; font-weight: 700; }
+.join-sheet .join-go { width: calc(100% - 3px); min-height: 52px; margin-top: 3px; border: 2.5px solid var(--edge); border-radius: 16px; background: #FFD43B; color: #111; font: inherit; font-size: 16px; font-weight: 800; box-shadow: 3px 3px 0 var(--drop); cursor: pointer; touch-action: manipulation; }
+.join-sheet .join-go:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--drop); }
+.join-sheet .join-go:disabled { opacity: .5; cursor: default; }
+.join-turn { margin: 3px 0 0; color: var(--dim); text-align: center; }
+.join-turn button { padding: 6px 4px; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
