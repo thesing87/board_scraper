@@ -16,6 +16,7 @@ FORM = {'type': 'object', 'required': ['thing', 'material'], 'properties': {'thi
 RULES = ('You name the materials of a 3D model. Picture 1 is the whole model. Picture 2 is a close-up of it. Picture 3 is the same close-up, but everything except one area is faded to a pale ghost. Name the area that is not faded in picture 3. '
          'thing: which part of the model it is, in a few words. material: what that part is really made of, judged from what it is, not from how shiny or dark it looks. '
          'Metal is only for bare metal such as steel, iron, brass or gold. Painted or enamelled surfaces count as paint. If the area covers several parts, answer for the part that fills most of it.')
+HALF, NEAR = .5, .2           # 그림에서 가까이 보일 자리의 크기. NEAR는 거의 그곳만 보임
 THIN, DARK = .35, -5          # 살이 두꺼운 자리가 이 몫도 안 되면 가는 선이나 작은 조각으로 보고, 둘레보다 이만큼 어두우면(0~255) 그늘이나 주름일 수 있다고 봄
 QUESTION = 'What is the area that is not faded in picture 3? Its color is {color}.'      # 색을 알려 주지 않으면 눈에 띄는 칼이나 버클 이름을 대기 쉬움
 # 버클·안경테·금장식처럼 가는 곳에 QUESTION을 물으면 그것이 붙은 가죽이나 털의 이름을 댐. 가는지는 모델에게 맡기지 않고 재서 정함 (맡기면 넓은 옷까지 금장식이라고 함)
@@ -70,14 +71,14 @@ def areas(x):
     return c
 
 
-def shown(color, who, k, seen):
-    """k번째 곳을 물을 때 보일 그림 셋(전체, 그곳이 가장 촘촘한 자리를 가까이, 거기서 그곳만 남기고 바랜 것)과 그곳의 색 이름.
+def shown(color, who, k, seen, part=HALF):
+    """k번째 곳을 물을 때 보일 그림 셋(전체, 그곳이 가장 촘촘한 자리를 화면의 part만큼 가까이, 거기서 그곳만 남기고 바랜 것)과 그곳의 색 이름.
     위나 아래에서 본 모습은 알아보기 어려워 덜 고름. 나머지를 회색으로 덮으면 회색 갑옷이 묻히고, 다른 색으로 덮으면 그 색에 이끌려 틀림"""
     side = max(range(len(who)), key=lambda v: (who[v] == k).sum() * (1 if v < 4 else .4))
     here, plain = who[side] == k, np.where(seen[side][..., None], color[side], 235)
     faded = np.where(here[..., None], plain, plain * .22 + 235 * .78)
     high, wide = here.shape
-    size, grid = min(high, wide) // 2, 64
+    size, grid = int(min(high, wide) * part), 64
     crowd = np.asarray(Image.fromarray(here.astype('u1') * 255).filter(ImageFilter.BoxBlur(size // 2)).resize((grid, grid)), 'f4')
     y, x = np.unravel_index(crowd.argmax(), crowd.shape)
     x, y = (int(min(max(at * long / grid - size / 2, 0), long - size)) for at, long in ((x, wide), (y, high)))
@@ -124,8 +125,12 @@ def judge(color, metal, masks, ask):
         here = np.concatenate([r[w == k] for r, w in zip(raw, who)])
         about = {'share': round(float(len(here) / count), 3), 'metal': round(float(here.mean()), 2) if len(here) else 0}
         if len(here):
+            small = small_pieces(pictures, who, k, seen)
             three, name = shown(pictures, who, k, seen)
-            about.update(ask(RULES, (PIECES if small_pieces(pictures, who, k, seen) else QUESTION).format(color=name), FORM, three) or {})
+            said = ask(RULES, (PIECES if small else QUESTION).format(color=name), FORM, three) or {}
+            if said.get('material') == 'metal' and not small:      # 넓은 옷 한가운데에 걸쇠가 있으면 그 이름을 댐: 그곳만 보이게 바짝 다가가 한 번 더 묻고, 그 답을 씀
+                said = ask(RULES, QUESTION.format(color=name), FORM, shown(pictures, who, k, seen, NEAR)[0]) or said
+            about.update(said)
         found.append({**about, 'wiped': about.get('material', 'cannot tell') not in KEEP})
     return c, np.array([a['wiped'] for a in found]), found, who
 

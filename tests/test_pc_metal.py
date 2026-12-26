@@ -44,9 +44,9 @@ def eye(rules, text, form, pictures):
     return {'thing': 'x', 'material': 'metal' if abs(asked[-1][0] - GOLD[0]) < 20 else 'cloth, velvet, wool or thread'}
 
 
-# ---- 금속으로 칠한 곳만 묻고, 금속이 아니라는 곳만 지움. 거칠기는 그대로
+# ---- 금속으로 칠한 곳만 묻고, 금속이 아니라는 곳만 지움. 넓은 곳이 금속이라면 한 번 더 물음. 거칠기는 그대로
 centers, wipe, found, who = metal.judge(*views, eye)
-assert sorted(asked) == sorted([VELVET, GOLD]) and list(wipe) == [a['material'] != 'metal' for a in found] and sum(wipe) == 1, (asked, found)
+assert sorted(asked) == sorted([VELVET, GOLD, GOLD]) and list(wipe) == [a['material'] != 'metal' for a in found] and sum(wipe) == 1, (asked, found)
 assert who[0][60, 128] == 255 and who[0][5, 5] == 255 and json.dumps(found), who[0][60, 128]
 fixed = metal.clean(color, rough, centers, wipe)
 at = lambda p, x, y: p.getpixel((x, y))
@@ -58,6 +58,19 @@ for answer in (None, {'thing': 'x', 'material': 'cannot tell'}):
     assert not w.any() and at(metal.clean(color, rough, c, w), 128, 120) == (255, 215, 250)
 none = picture([(BODY, (255, 215, 10)), (HEAD, (255, 240, 4))], (255, 255, 255))
 assert metal.judge([color] * 6, [none] * 6, [mask] * 6, lambda *a: 1 / 0)[0] is None
+
+# ---- 넓은 옷을 가운데 있는 걸쇠의 이름으로 부름: 그곳만 보이게 바짝 다가가 다시 물은 답을 씀. 다시 물은 것에 답하지 못하면 처음 답대로
+for second, left in (('cloth, velvet, wool or thread', 0), ('metal', 250), (None, 250)):
+    looks = []
+    def misled(rules, text, form, pictures):
+        looks.append(np.asarray(pictures[2], 'i4').reshape(-1, 3).min(1))
+        if len(looks) == 1:
+            return {'thing': 'clasp', 'material': 'metal'}
+        return second and {'thing': 'robe', 'material': second}
+    robe, shiny = picture([(BODY, VELVET), (HEAD, CREAM)], (255, 255, 255)), picture([(BODY, (255, 215, 250)), (HEAD, (255, 240, 4))], (255, 255, 255))
+    c, w, f, _ = metal.judge([robe] * 6, [shiny] * 6, [mask] * 6, misled)
+    assert len(looks) == 2 and (looks[1] < 150).all() and not (looks[0] < 150).all(), [(v < 150).mean() for v in looks]
+    assert at(metal.clean(robe, shiny, c, w), 128, 120)[2] == left, (second, f)
 
 # ---- 가는 선과 작은 조각은 그것이 붙은 물건이 아니라 조각 이름을 물음. 넓은 곳이나, 둘레보다 어두운 선(그늘·주름)은 그대로 물음
 lines = [((60, y, 195, y + 5), GOLD) for y in range(110, 220, 20)]
@@ -98,7 +111,7 @@ agent.log.disabled = True
 job = agent.Job({'id': 'metal'})
 made = [('color', png(color), '.png')] + [(k, png(p), '.png') for k, row in zip(('color_look', 'metal_look', 'shape_look'), views) for p in row]
 got = agent.true_metal(job, Quiet(), made, color, rough)
-assert at(got, 128, 120)[2] == 0 and at(got, 128, 162)[2] == 235 and [s[0] for s in sent] == ['chat', 'chat', 'generate'] and sent[-1][1]['keep_alive'] == 0, [s[0] for s in sent]
+assert at(got, 128, 120)[2] == 0 and at(got, 128, 162)[2] == 235 and [s[0] for s in sent] == ['chat', 'chat', 'chat', 'generate'] and sent[-1][1]['keep_alive'] == 0, [s[0] for s in sent]
 broken[0] = True
 assert at(agent.true_metal(job, Quiet(), made, color, rough), 128, 120)[2] == 250 and sent[-1][0] == 'generate'
 broken[0], ready[0] = False, False
