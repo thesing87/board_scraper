@@ -451,6 +451,9 @@ localai._state['leaving_until'] = 0
 assert use('get_status')['content'][0]['text'] == 'PC: asleep' and use('stop_ai')['isError']
 localai.send_wake = pc.on
 assert 'PC: on' in use('turn_on_pc')['content'][0]['text']
+# 답은 PC가 보이자마자 오고 켜는 일은 뒤에서 조금 더 돎: 끝나기 전에 PC를 끄면 그 일이 다시 켜 버리므로 기다림
+for t in [t for t in threading.enumerate() if '(go)' in t.name]:
+    t.join(20)
 # 외출 모드: 켜면 상태에 한 줄, 자는 중에도. 예전 관리 프로그램이면 아직 안 된다고
 localai.set_away(True, 5)
 assert 'Away mode: on. The PC goes to sleep after 5 min' in use('get_status')['content'][0]['text']
