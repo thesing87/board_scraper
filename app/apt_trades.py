@@ -38,6 +38,7 @@ class AptApiError(Exception):
     """API가 오류를 돌려줌 (인증키 미등록·한도 초과 등)"""
 
 _wake = threading.Event()
+START_WAIT_SECONDS = 120   # 켜진 직후에는 컨테이너가 함께 켜지며 디스크가 가장 바빠, 조금 뒤에 시작
 
 def configured():
     return bool(APT_API_KEY)
@@ -286,7 +287,21 @@ def request_sync():
     """관심 단지를 새로 등록했을 때 기다리지 않고 바로 받아 오게 함"""
     _wake.set()
 
+def _first_wait():
+    """켜진 뒤 처음 받을 때까지 기다릴 초. 앞서 잘 받았으면 그때부터 APT_SYNC_HOURS가 지날 때까지:
+    배포할 때마다 켜지자마자 다시 받으면 디스크가 가장 바쁠 때 저장이 몰림. 실패했거나 아직 못 채운 단지가 있으면 곧"""
+    try:
+        last = apt_store.sync_status()
+        if last and last['ok'] and all(w['synced_at'] for w in apt_store.list_watches()):
+            passed = time.time() - datetime.strptime(last['at'], '%Y-%m-%d %H:%M:%S').timestamp()
+            return max(START_WAIT_SECONDS, APT_SYNC_HOURS * 3600 - max(0, passed))
+    except Exception as e:
+        log_msg(f"[실거래] 마지막으로 받은 때를 읽지 못함: {short_err(e)}", "WARN")
+    return START_WAIT_SECONDS
+
 def _run():
+    _wake.wait(_first_wait())
+    _wake.clear()
     while True:
         try:
             added, sent = sync_once()

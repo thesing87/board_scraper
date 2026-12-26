@@ -4,7 +4,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, board_admin
 import tempfile, threading, json, socket, urllib.request, urllib.error
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', ADMIN_PASSWORD='Secr3t!', TELEGRAM_TOKEN='',
                   APT_API_KEY='abc%2Bdef%3D%3D', APT_BACKFILL_MONTHS='6')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
@@ -210,4 +210,16 @@ assert [w['alert'] for w in apt_store.watch_summaries()] == [True, False]
 assert post({'action': 'delete', 'id': w1, **P})[1]['success'] and post({'action': 'delete', 'id': w1, **P})[0] == 400
 with storage._db() as conn:
     assert conn.execute("SELECT COUNT(*) FROM apt_trades WHERE apt_seq = '11680-1'").fetchone()[0] == 0   # 단지를 지우면 거래도
+
+# 다시 켜졌을 때(배포): 앞서 받은 때부터 APT_SYNC_HOURS가 지나야 다시 받음. 실패했거나 못 채운 단지가 있으면 곧 (켜진 직후는 피함)
+def first_wait(hours, ok=True):
+    at = (datetime.now() - timedelta(hours=hours)).strftime('%Y-%m-%d %H:%M:%S')
+    storage.set_meta(apt_store.SYNC_STATUS_META, json.dumps({'at': at, 'ok': ok, 'message': ''}))
+    return apt_trades._first_wait()
+soon, period = apt_trades.START_WAIT_SECONDS, apt_trades.APT_SYNC_HOURS * 3600
+assert not all(w['synced_at'] for w in apt_store.list_watches()) and first_wait(1) == soon        # 방금 등록해 아직 못 채운 단지
+apt_store.mark_watches_synced([w['id'] for w in apt_store.list_watches()])
+assert abs(first_wait(1) - (period - 3600)) < 5 and first_wait(1000) == soon and first_wait(1, ok=False) == soon
+assert first_wait(-5) == period                                                                  # 시계가 뒤로 가도 더 오래 쉬지 않음
+storage.set_meta(apt_store.SYNC_STATUS_META, '깨진 값'); assert apt_trades._first_wait() == soon
 print('APT OK')
