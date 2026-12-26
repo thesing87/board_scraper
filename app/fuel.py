@@ -4,7 +4,8 @@
   사람이 보다가 부르는 것은 PEOPLE_LIMIT번까지, 나머지는 정한 시각의 기록·알림 몫. 넘거나 못 받으면 마지막에 받은 값을 그대로 보임
 - 오피넷은 키가 틀려도 오류 대신 빈 목록을 줌 → 한 번도 값을 받은 적이 없으면 화면에 키를 확인하라고 함
 - 오피넷 좌표는 KATEC라 위도·경도로 바꿔 씀 (from_katec·to_katec)
-- 자주 가는 곳(fuel_spots): 회원마다 MAX_SPOTS개. place는 둘레(1·3·5km)에서 가장 싼 곳, station은 주유소 한 곳
+- 자주 가는 곳(fuel_spots): 회원마다 MAX_SPOTS개. place는 둘레(1·3·5km)에서 가장 싼 곳, station은 주유소 한 곳.
+  고치기(update)로 이름·위치·둘레·주유소·알림을, arrange로 순서를 바꿈. place의 자리가 MOVE_M 넘게 옮겨지거나 둘레가 바뀌면 그곳의 변동 기록은 새로 쌓음
 - 변동 기록(fuel_history): 하루에 한 줄, 그날 마지막으로 받은 값. scope는 s{자주 가는 곳 id}(둘레 최저가)·u{주유소 id}·g{시군구 코드}(평균).
   주유소 한 곳의 지난 값을 주는 무료 API가 없어 켠 날부터 쌓임. 둘레·지역에서 본 주유소는 모두 적어 두어 나중에 등록해도 그때부터 있음
 - 알림은 정한 시각(SLOTS)에 값을 받은 뒤. 한 번 알리면 값이 다시 정한 값 위로 올라갔다 내려와야 또 알림.
@@ -42,6 +43,7 @@ KEEP_DAYS = 400
 MAX_SPOTS = 5
 MAX_NAME = 20
 RADII = (1000, 3000, 5000)
+MOVE_M = 100                # 자리를 이만큼(m)까지 옮긴 것은 같은 곳으로 봄 (기록을 이어 감). 화면 fuel.js의 MOVE_M과 같게
 RANGES = (7, 30, 90, 365)
 SPARK_DAYS = 30
 PRODS = {'B027': '휘발유', 'D047': '경유', 'B034': '고급휘발유', 'K015': 'LPG'}
@@ -493,7 +495,7 @@ def _prod(prod):
 
 def spots(user_id):
     with _db() as conn:
-        return [dict(r) for r in conn.execute("SELECT * FROM fuel_spots WHERE user_id = ? ORDER BY id", (user_id,))]
+        return [dict(r) for r in conn.execute("SELECT * FROM fuel_spots WHERE user_id = ? ORDER BY pos, id", (user_id,))]
 
 
 def _spot(user, spot_id):
@@ -525,6 +527,17 @@ def _target(v):
     return n
 
 
+def _pick(user, uid, but=None):
+    """단골로 고른 주유소. but: 고치는 중인 자주 가는 곳 id (그것 말고 이미 있으면 오류)"""
+    uid = _uid(uid)
+    if not uid:
+        raise FuelError('주유소를 다시 골라 주세요.')
+    if any(s['uni_id'] == uid and s['id'] != but for s in spots(user['id'])):
+        raise FuelError('이미 등록한 주유소예요.')
+    s = _known([uid]).get(uid)
+    return s if s and s['sigun'] else detail(uid)[0]
+
+
 def add(user, p):
     kind = p.get('kind')
     alert = p.get('alert') is True
@@ -532,15 +545,8 @@ def add(user, p):
     if len(spots(user['id'])) >= MAX_SPOTS:
         raise FuelError(f'자주 가는 곳은 {MAX_SPOTS}개까지 등록할 수 있어요.')
     if kind == 'station':
-        uid = _uid(p.get('uni_id'))
-        if not uid:
-            raise FuelError('주유소를 다시 골라 주세요.')
-        if any(s['uni_id'] == uid for s in spots(user['id'])):
-            raise FuelError('이미 등록한 주유소예요.')
-        s = _known([uid]).get(uid)
-        if not s or not s['sigun']:
-            s = detail(uid)[0]
-        row = (user['id'], 'station', s['name'][:40], '⭐', s['lat'], s['lon'], None, uid, s['sigun'])
+        s = _pick(user, p.get('uni_id'))
+        row = (user['id'], 'station', s['name'][:40], '⭐', s['lat'], s['lon'], None, s['id'], s['sigun'])
     elif kind == 'place':
         lat, lon = _point(p.get('lat'), p.get('lon'))
         radius = p.get('radius') if p.get('radius') in RADII else 3000
@@ -550,8 +556,9 @@ def add(user, p):
     with _db() as conn, conn:
         if conn.execute("SELECT COUNT(*) FROM fuel_spots WHERE user_id = ?", (user['id'],)).fetchone()[0] >= MAX_SPOTS:
             raise FuelError(f'자주 가는 곳은 {MAX_SPOTS}개까지 등록할 수 있어요.')
-        spot_id = conn.execute("INSERT INTO fuel_spots(user_id, kind, name, icon, lat, lon, radius, uni_id, sigun, alert, prod, target, created_at) "
-                               "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (*row, int(alert), prod, target, _now())).lastrowid
+        spot_id = conn.execute("INSERT INTO fuel_spots(user_id, kind, name, icon, lat, lon, radius, uni_id, sigun, alert, prod, target, created_at, pos) "
+                               "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(pos), 0) + 1 FROM fuel_spots WHERE user_id = ?))",
+                               (*row, int(alert), prod, target, _now(), user['id'])).lastrowid
     return {**overview(user), 'added': spot_id}
 
 
@@ -564,20 +571,51 @@ def remove(user, spot_id):
 
 
 def update(user, spot_id, p):
-    """이름, 알림 켜기·끄기와 그 값(기름 종류도 함께)"""
+    """준 것만 고침: 이름, 알림 켜기·끄기와 그 값(기름 종류도 함께), 둘레로 등록한 곳의 위치·둘레·그림, 단골 주유소를 다른 곳으로"""
     spot = _spot(user, spot_id)
-    name = _name(p['name']) if 'name' in p else spot['name']
+    new, moved = dict(spot), False
+    if spot['kind'] == 'station':
+        if 'uni_id' in p and p['uni_id'] != spot['uni_id']:
+            s = _pick(user, p['uni_id'], spot['id'])
+            new.update(uni_id=s['id'], lat=s['lat'], lon=s['lon'], sigun=s['sigun'], name=s['name'][:40])
+            moved = True        # 기록은 주유소마다(u) 있어 지울 것이 없음
+    else:
+        if 'lat' in p or 'lon' in p:
+            new['lat'], new['lon'] = _point(p.get('lat'), p.get('lon'))
+        if 'radius' in p:
+            if p['radius'] not in RADII:
+                raise FuelError('둘레를 다시 골라 주세요.')
+            new['radius'] = p['radius']
+        if p.get('icon') in ICONS:
+            new['icon'] = p['icon']
+        moved = new['radius'] != spot['radius'] or _meters(spot['lat'], spot['lon'], new['lat'], new['lon']) > MOVE_M
+        if moved:
+            new['sigun'] = None
+    if 'name' in p and p['name'] != new['name']:        # 상호 그대로면 MAX_NAME보다 길어도 둠
+        new['name'] = _name(p['name'])
     alert, prod, target = spot['alert'], spot['prod'], spot['target']
     if 'alert' in p:
         alert = int(p['alert'] is True)
         if alert:
             prod, target = _prod(p.get('prod')), _target(p.get('target'))
-    # 정한 값이 바뀌면 새로 알릴 수 있게
-    alerted = spot['alerted'] if (alert, prod, target) == (spot['alert'], spot['prod'], spot['target']) else None
+    # 정한 값이나 자리가 바뀌면 새로 알릴 수 있게
+    same = not moved and (alert, prod, target) == (spot['alert'], spot['prod'], spot['target'])
+    new.update(alert=alert, prod=prod, target=target, alerted=spot['alerted'] if same else None)
     with _db() as conn, conn:
-        conn.execute("UPDATE fuel_spots SET name = ?, alert = ?, prod = ?, target = ?, alerted = ? WHERE id = ?",
-                     (name, alert, prod, target, alerted, spot['id']))
+        conn.execute("UPDATE fuel_spots SET name = :name, icon = :icon, lat = :lat, lon = :lon, radius = :radius, uni_id = :uni_id, sigun = :sigun, "
+                     "alert = :alert, prod = :prod, target = :target, alerted = :alerted WHERE id = :id", new)
+        if moved and spot['kind'] == 'place':
+            conn.execute("DELETE FROM fuel_history WHERE scope = ?", (_scope(spot),))      # 예전 자리의 최저가와 섞이지 않게
     return overview(user)
+
+
+def arrange(user, ids):
+    """순서 바꾸기. ids는 이 사람의 자주 가는 곳 모두"""
+    if not isinstance(ids, list) or not all(type(i) is int for i in ids) or sorted(ids) != sorted(s['id'] for s in spots(user['id'])):
+        raise FuelError('자주 가는 곳이 바뀌었어요. 화면을 새로 열어 주세요.')
+    with _db() as conn, conn:
+        conn.executemany("UPDATE fuel_spots SET pos = ? WHERE id = ? AND user_id = ?", [(n, i, user['id']) for n, i in enumerate(ids, 1)])
+    return {'order': ids}
 
 
 def _region(near):
@@ -593,7 +631,7 @@ def _now_price(spot, prod):
         if spot['kind'] == 'station':
             s, at = detail(spot['uni_id'])
             price = s['prices'].get(prod)
-            return {'price': price, 'station': s['name'], 'addr': s['addr'], 'at': at,
+            return {'price': price, 'station': s['name'], 'brand': s['brand'], 'addr': s['addr'], 'at': at,
                     'error': None if price else f'{PRODS[prod]}는 팔지 않거나 값이 없어요.'}
         near, at = around(spot['lat'], spot['lon'], spot['radius'], prod)
         if not near:
@@ -602,7 +640,8 @@ def _now_price(spot, prod):
             spot['sigun'] = _region(near)
             if spot['sigun']:
                 with _db() as conn, conn:
-                    conn.execute("UPDATE fuel_spots SET sigun = ? WHERE id = ?", (spot['sigun'], spot['id']))
+                    # 받는 사이 위치를 고쳤으면 건드리지 않음
+                    conn.execute("UPDATE fuel_spots SET sigun = ? WHERE id = ? AND lat = ? AND lon = ?", (spot['sigun'], spot['id'], spot['lat'], spot['lon']))
         best = near[0]
         _remember([(_scope(spot), prod, best['price'], best['id'])], at)
         return {'price': best['price'], 'station': best['name'], 'dist': best['dist'], 'uni_id': best['id'], 'at': at, 'error': None}
@@ -627,7 +666,7 @@ def overview(user, prod=None):
             now = _now_price(s, prod)
             with _db() as conn:
                 row = {**{k: s[k] for k in ('id', 'kind', 'name', 'icon', 'lat', 'lon', 'radius', 'uni_id', 'sigun', 'alert', 'target')}, 'alert_prod': s['prod'],
-                       **{k: now.get(k) for k in ('price', 'station', 'addr', 'dist', 'at', 'error')}}
+                       **{k: now.get(k) for k in ('price', 'station', 'brand', 'addr', 'dist', 'at', 'error')}}
                 row['diff'], row['diff_day'] = _diff(conn, _scope(s), prod, now['price'])
                 row['spark'] = [p for _, p, _ in _points(conn, _scope(s), prod, since)]
             out.append(row)

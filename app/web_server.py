@@ -4040,7 +4040,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
 
     def _handle_fuel(self):
         """주유비 (fuel.py). '주유비' 기능을 받은 회원마다 자기 자주 가는 곳만: {action: home {prod?} · look {prod, spot | sigun | lat, lon, radius}
-        · areas {sido?} · find {q, prod, lat, lon} · station {id} · add {...} · set {id, name?, alert?, prod?, target?} · delete {id}
+        · areas {sido?} · find {q, prod, lat, lon} · station {id} · add {...} · delete {id}
+        · set {id, name?, icon?, lat?, lon?, radius?, uni_id?, alert?, prod?, target?} · order {ids}
         · history {spot | sigun, prod, days}}"""
         params = self._body
         user = self._feature_user(params.get('password', ''), 'fuel', '주유비')
@@ -4054,6 +4055,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             'station': lambda: fuel.station(params.get('id')),
             'add': lambda: fuel.add(user, params),
             'set': lambda: fuel.update(user, params.get('id'), params),
+            'order': lambda: fuel.arrange(user, params.get('ids')),
             'delete': lambda: fuel.remove(user, params.get('id')),
             'history': lambda: fuel.history(user, params.get('prod'), params.get('days'), params.get('spot'), params.get('sigun')),
         }

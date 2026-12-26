@@ -61,7 +61,7 @@
             </section>
 
             <section class="panel">
-                <div class="panel-head"><h2>자주 가는 곳</h2><button type="button" class="link" id="add-open">+ 등록</button></div>
+                <div class="panel-head"><h2>자주 가는 곳</h2><span><button type="button" class="link" id="spots-edit" hidden>편집</button><button type="button" class="link" id="add-open">+ 등록</button></span></div>
                 <div id="spots"></div>
                 <p class="small warn" id="no-phone" hidden>알림을 받을 휴대폰이 없어요. YeYe홈 앱에 로그인하면 거기로 보내 드려요.</p>
             </section>
@@ -70,7 +70,8 @@
 
         <!-- 변동 기록 (#h{자주 가는 곳 id}) -->
         <div id="hist" hidden>
-            <button type="button" class="goback" id="hist-back"><span aria-hidden="true">‹</span> 변동 기록 <small id="hist-name"></small></button>
+            <div class="panel-head"><button type="button" class="goback" id="hist-back"><span aria-hidden="true">‹</span> 변동 기록 <small id="hist-name"></small></button>
+                <button type="button" class="link" id="hist-edit">고치기</button></div>
             <section class="panel">
                 <div class="hd"><div class="won" id="hist-price"></div><div class="r" id="hist-diff"></div></div>
                 <div class="pick4 sm" id="ranges" role="group" aria-label="기간"></div>
@@ -84,45 +85,43 @@
                 <div id="log"></div>
                 <button type="button" class="more" id="log-more" hidden>더 보기</button>
             </section>
-            <section class="panel">
-                <h2>이곳 설정</h2>
-                <form id="set-form" class="form">
-                    <label class="sw"><span>정한 값보다 싸지면 알림</span><input type="checkbox" id="set-alert"></label>
-                    <div class="target" id="set-target-row" hidden><span id="set-prod"></span><input id="set-target" inputmode="numeric" maxlength="5" aria-label="알림 받을 값"><span>원보다 싸지면</span></div>
-                    <label class="lab" for="set-name">이름</label>
-                    <input id="set-name" maxlength="20">
-                    <p class="msg" id="set-msg" role="status"></p>
-                    <div class="row-actions"><button type="submit" class="btn is-primary">저장</button><button type="button" class="btn is-danger" id="set-delete">등록 지우기</button></div>
-                </form>
-            </section>
         </div>
     </main>
 
-    <!-- 자주 가는 곳 등록 (#add) -->
+    <!-- 자주 가는 곳 등록 (#add)·고치기 (#e{자주 가는 곳 id}) -->
     <dialog class="sheet" id="add" aria-labelledby="add-title">
         <form id="add-form" class="form">
             <div class="panel-head"><h2 id="add-title">자주 가는 곳 등록</h2><button type="button" class="x" id="add-close" aria-label="닫기">✕</button></div>
-            <div class="lab">무엇을 볼까요?</div>
-            <div class="opts" data-name="kind"><button type="button" data-v="place">둘레에서 가장 싼 곳</button><button type="button" data-v="station">단골 주유소 한 곳</button></div>
+            <div id="add-kind">
+                <div class="lab">무엇을 볼까요?</div>
+                <div class="opts" data-name="kind"><button type="button" data-v="place">둘레에서 가장 싼 곳</button><button type="button" data-v="station">단골 주유소 한 곳</button></div>
+            </div>
             <div id="add-place">
                 <div class="lab">이름</div>
                 <div class="opts" data-name="label"><button type="button" data-v="집">🏠 집</button><button type="button" data-v="회사">🏢 회사</button><button type="button" data-v="">직접 쓰기</button></div>
                 <input id="add-name" maxlength="20" placeholder="예: 할머니 댁" aria-label="이름" hidden>
             </div>
-            <div class="lab" id="add-where"></div>
-            <div class="map mini" id="add-map"></div>
-            <button type="button" class="btn wide" id="add-here">📍 지금 여기로</button>
-            <div class="lab" id="add-find-lab">주유소 이름으로 찾기</div>
-            <div class="find"><input id="add-q" type="search" maxlength="30" aria-label="주유소 이름"><button type="button" class="btn" id="add-find">찾기</button></div>
-            <div class="found" id="add-found"></div>
+            <div id="add-now" hidden>
+                <div class="lab">주유소</div>
+                <div class="now"><div><div class="t" id="add-now-name"></div><div class="s" id="add-now-addr"></div></div><button type="button" class="b" id="add-other">다른 곳으로</button></div>
+            </div>
+            <div id="add-pick">
+                <div class="lab" id="add-where"></div>
+                <div class="map mini" id="add-map"></div>
+                <button type="button" class="btn wide" id="add-here">📍 지금 여기로</button>
+                <div class="lab" id="add-find-lab">주유소 이름으로 찾기</div>
+                <div class="find"><input id="add-q" type="search" maxlength="30" aria-label="주유소 이름"><button type="button" class="btn" id="add-find">찾기</button></div>
+                <div class="found" id="add-found"></div>
+            </div>
             <div id="add-radius">
                 <div class="lab">둘레</div>
                 <div class="opts" data-name="radius"><button type="button" data-v="1000">1km</button><button type="button" data-v="3000">3km</button><button type="button" data-v="5000">5km</button></div>
+                <p class="note" id="add-note" hidden>위치나 둘레를 바꾸면 변동 기록은 오늘부터 새로 쌓여요.</p>
             </div>
             <label class="sw"><span>정한 값보다 싸지면 알림</span><input type="checkbox" id="add-alert"></label>
             <div class="target" id="add-target-row" hidden><span id="add-prod"></span><input id="add-target" inputmode="numeric" maxlength="5" aria-label="알림 받을 값"><span>원보다 싸지면</span></div>
             <p class="msg" id="add-msg" role="status"></p>
-            <button type="submit" class="btn is-primary wide">등록</button>
+            <div class="row-actions"><button type="submit" class="btn is-primary grow" id="add-save">등록</button><button type="button" class="btn is-danger" id="add-delete" hidden>등록 지우기</button></div>
         </form>
     </dialog>
 </body>

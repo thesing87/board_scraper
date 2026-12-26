@@ -242,15 +242,101 @@ try:
     wait(lambda: shown('#since') and '기록하고 있어요' in text('#since') and '기록한 뒤로' in text('#ins'), '일 년은 아직 모자람')
     click('[data-range="7"]')
     wait(lambda: '한 주 전보다' in text('#hist-diff'), '한 주')
-    # 설정: 이름과 알림
-    put('#set-name', '우리집'); put('#set-target', '1590')
-    click('#set-form [type=submit]')
-    wait(lambda: '우리집' in text('#hist-name'), '이름 바꾸기')
-    js("document.getElementById('set-alert').click()")
-    click('#set-form [type=submit]')
-    wait(lambda: js("return st.home.spots[0].alert") == 0, '알림 끄기')
+    # 변동 기록에서 고치기: 지금 값이 채워져 있고, 이름과 알림만 바꾸면 기록은 그대로
+    opened = lambda: js("return document.getElementById('add').open")
+    js("window.asked = []; window.confirm = t => { asked.push(t); return true }")
+    click('#hist-edit')
+    wait(opened, '고치기 창')
+    assert text('#add-title') == "'집' 고치기" and shown('#hist') and not shown('#add-kind') and shown('#add-delete') and shown('#add-note') and text('#add-save') == '저장'
+    assert js("return [...document.querySelectorAll('#add [aria-pressed=true]')].filter(b => b.getClientRects().length).map(b => b.textContent)") == ['🏠 집', '3km']
+    assert js("return [document.getElementById('add-alert').checked, document.getElementById('add-target').value]") == [True, '1580']
+    wait(lambda: abs(js("return addMap.at.lat") - fake.HOME[0]) < .0002, '등록한 자리')
+    shot('7-edit-place')
+    click('[data-name=label] [data-v=""]')
+    put('#add-name', '우리집'); put('#add-target', '12')
+    click('#add-save')
+    wait(lambda: '300' in text('#add-msg'), '잘못된 값')
+    put('#add-target', '1590')
+    click('#add-save')
+    wait(lambda: not opened() and '우리집' in text('#hist-name') and shown('#hist'), '이름 바꾸기')
+    wait(lambda: len(texts('.log')) == 1 or '한 주 전보다' in text('#hist-diff'), '기록이 그대로')
+    assert js("return [st.home.spots[0].target, st.home.spots[0].icon, asked.length]") == [1590, '📍', 0]
+    click('#hist-edit')
+    wait(opened, '다시 고치기')
+    assert js("return document.getElementById('add-name').value") == '우리집' and shown('#add-name')
+    js("document.getElementById('add-alert').click()")
+    click('#add-save')
+    wait(lambda: not opened() and js("return st.home.spots[0].alert") == 0, '알림 끄기')
+    wait(lambda: js("return location.hash") == f'#h{sid}', '기록으로 돌아옴')
     d.back()
     wait(lambda: shown('#home') and not shown('#hist'), '뒤로 가기')
+
+    # 첫 화면의 '편집': 순서와 고치기
+    click('#spots-edit')
+    wait(lambda: text('#spots-edit') == '완료' and not shown('#add-open') and len(texts('.spot.edit')) == 3, '편집')
+    names = lambda sel='.spot .t': js("return [...document.querySelectorAll(arguments[0])].map(e => e.firstChild.textContent)", sel)
+    assert names() == ['우리집', '회사', '다라셀프주유소'] and fits()
+    assert js("return [...document.querySelectorAll('.ud')].map(b => b.disabled)") == [True, False, False, False, False, True]
+    shot('7-edit-mode')
+    click(f'[data-id="{sid + 2}"] [data-move="-1"]'); click(f'[data-id="{sid + 2}"] [data-move="-1"]')
+    assert names() == ['다라셀프주유소', '우리집', '회사'] and '다라셀프' in texts('.chip')[0]
+    with storage._db() as conn:
+        me = conn.execute("SELECT id FROM ledger_users WHERE login_id = 'driver1'").fetchone()[0]
+    ids = lambda: [x['id'] for x in fuel.spots(me)]
+    wait(lambda: ids() == [sid + 2, sid, sid + 1], '순서 저장')
+    click(f'[data-id="{sid + 2}"] [data-move="1"]'); click(f'[data-id="{sid + 2}"] [data-move="1"]')
+    wait(lambda: ids() == [sid, sid + 1, sid + 2], '되돌린 순서 저장')
+    # 단골을 다른 주유소로: 이름도 따라 바뀜, 이미 지은 이름은 그대로
+    click(f'[data-id="{sid + 2}"] [data-edit]')
+    wait(opened, '단골 고치기')
+    assert '다라셀프주유소' in text('#add-now') and 'GS' in text('#add-now') and '예시로 12' in text('#add-now') and not shown('#add-map') and not shown('#add-radius') and not shown('#add-note')
+    assert js("return document.getElementById('add-name').value") == '다라셀프주유소'
+    shot('7-edit-station')
+    click('#add-other')
+    lat, lon = fuel.from_katec(*fake.place('A0000003'))
+    wait(lambda: shown('#add-map') and not shown('#add-other') and abs(js("return addMap.at.lat") - lat) < .0002, '그 주유소 둘레의 지도')
+    click('#add-find')
+    wait(lambda: len(texts('#add-found button')) > 2, '둘레의 주유소')
+    click('#add-found [data-id=A0000002]')
+    assert '마바주유소' in text('#add-now') and js("return document.getElementById('add-name').value") == '마바주유소'
+    put('#add-name', '회사 앞')
+    click('#add-found [data-id=A0000004]')
+    assert '사아주유소' in text('#add-now') and js("return document.getElementById('add-name').value") == '회사 앞'
+    shot('7-edit-station-find')
+    click('#add-save')
+    wait(lambda: not opened() and names()[2] == '회사 앞' and js("return st.home.spots[2].uni_id") == 'A0000004', '단골 바꾸기')
+    assert text('#spots-edit') == '완료', '고친 뒤에도 편집 중'
+    # 둘레를 바꾸면 기록을 지운다고 묻고, 아니라고 하면 그대로
+
+    def rows():
+        with storage._db() as conn:
+            return conn.execute("SELECT COUNT(*) FROM fuel_history WHERE scope = ?", (f's{sid}',)).fetchone()[0]
+
+    before = rows()
+    assert before > 5 and js("return asked.length") == 0
+    click(f'[data-id="{sid}"] [data-edit]')
+    wait(opened, '집 고치기')
+    js("window.confirm = t => { asked.push(t); return false }")
+    click('[data-name=radius] [data-v="5000"]')
+    click('#add-save')
+    assert opened() and '변동 기록을 지우고' in js("return asked[0]") and rows() == before
+    # 지도를 끌어 옮긴 것도 물음
+    click('[data-name=radius] [data-v="3000"]')
+    drag('#add-map .pane', 60, -40)
+    wait(lambda: abs(js("return addMap.at.lat") - fake.HOME[0]) > .001, '지도 끌기')
+    click('#add-save')
+    assert opened() and js("return asked.length") == 2
+    js("window.confirm = t => { asked.push(t); return true }")
+    click('#add-save')
+    wait(lambda: not opened() and rows() == 1 and abs(js("return st.home.spots[0].lat") - fake.HOME[0]) > .001, '옮기고 기록은 오늘부터')
+    click('#spots-edit')
+    wait(lambda: text('#spots-edit') == '편집' and shown('#add-open') and len(js("return document.querySelectorAll('.spot.edit')")) == 0, '편집 끝')
+    with storage._db() as conn, conn:       # 뒤의 그래프를 위해 다시 넣음
+        for n, price, k in CHANGE:
+            conn.execute("INSERT INTO fuel_history VALUES(?, 'B027', ?, ?, ?)", (f's{sid}', ago(n), price, f'A000000{k}'))
+    # 없는 곳의 주소로 열면 첫 화면
+    d.get(BASE + '/fuel/#e9999'); d.refresh()
+    wait(lambda: shown('#home') and js("return location.hash") == '' and not opened(), '없는 곳')
     # 기록이 하루뿐인 곳은 켠 날부터라고 알려 줌, 주소로 바로 열기
     with storage._db() as conn, conn:
         conn.execute("DELETE FROM fuel_history WHERE scope = ?", (f's{sid + 1}',))
@@ -264,8 +350,10 @@ try:
     wait(lambda: '내일부터 선이' in (text('#chart') or ''), '첫날에는 그래프 대신 안내')
     shot('8-hist-new')
     js("window.confirm = () => true")
-    click('#set-delete')
-    wait(lambda: shown('#home') and len(texts('.spot')) == 2, '지우기')
+    click('#hist-edit')
+    wait(lambda: js("return document.getElementById('add').open"), '지울 곳 고치기')
+    click('#add-delete')
+    wait(lambda: shown('#home') and not shown('#hist') and len(texts('.spot')) == 2, '지우기')
     print('HISTORY OK')
 
     # 어두운 화면·좁은 화면·넓은 화면

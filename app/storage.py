@@ -325,7 +325,8 @@ def _create_schema(conn):
             prod       TEXT NOT NULL,
             target     INTEGER,
             alerted    INTEGER,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            pos        INTEGER NOT NULL DEFAULT 0       -- 보이는 순서 (같으면 등록한 순)
         );
         -- 하루에 한 줄, 그날 마지막으로 받은 값. scope: s{자주 가는 곳 id} 둘레 최저가 · u{주유소 id} · g{시군구 코드} 평균
         CREATE TABLE IF NOT EXISTS fuel_history (
@@ -1653,6 +1654,10 @@ def _add_missing_columns(conn):
         with conn:   # 바로 끝냄 (쓰기 잠금을 뒤의 일까지 쥐고 있지 않게)
             conn.execute("UPDATE ledger_recurring SET skip_off = 1 WHERE category_id IN (SELECT id FROM ledger_categories WHERE kind = 'expense')")
         log_msg("[DB] ledger_recurring.skip_off 컬럼 추가")
+    if 'pos' not in {row['name'] for row in conn.execute("PRAGMA table_info(fuel_spots)")}:
+        # 주유비 자주 가는 곳의 순서 (fuel.arrange)
+        conn.execute("ALTER TABLE fuel_spots ADD COLUMN pos INTEGER NOT NULL DEFAULT 0")
+        log_msg("[DB] fuel_spots.pos 컬럼 추가")
     push_columns = {row['name'] for row in conn.execute("PRAGMA table_info(duty_push_tokens)")}
     # memo: 0 끔, 1 켬(앱 1.37부터, 데이터 알림을 앱이 띄움), 2 예전 앱(1.36까지, 시스템이 띄우는 알림으로 보냄)
     # bar: 메모 알림바 고정을 새로 읽으라는 데이터 알림을 받을지 (앱 1.48부터 1, 예전 앱은 빈 알림을 띄워 0)

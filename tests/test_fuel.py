@@ -143,6 +143,55 @@ for i in range(3):
 raises(lambda: fuel.add(A, place), '5개')
 for x in fuel.spots(A['id'])[2:]:
     fuel.remove(A, x['id'])
+# 고치기: 준 것만 바뀜. 가까이 옮긴 것은 기록을 이어 가고, 멀리 옮기거나 둘레를 바꾸면 그곳의 기록은 오늘부터
+def seen(spot_id):
+    with storage._db() as conn:
+        return [r[0] for r in conn.execute("SELECT day FROM fuel_history WHERE scope = ? ORDER BY day", (f's{spot_id}',))]
+
+
+yesterday, now = (date.today() - timedelta(days=1)).isoformat(), date.today().isoformat()
+def past():
+    with storage._db() as conn, conn:
+        conn.execute("INSERT OR REPLACE INTO fuel_history VALUES(?, 'B027', ?, 1500, NULL)", (f"s{s['id']}", yesterday))
+        conn.execute("UPDATE fuel_spots SET alerted = 1500 WHERE id = ?", (s['id'],))
+
+
+past()
+got = fuel.update(A, s['id'], {'name': '우리집', 'icon': '📍', 'lat': fake.HOME[0] + .0005, 'lon': fake.HOME[1], 'radius': 3000})['spots'][0]
+assert (got['name'], got['icon'], got['lat'], got['alert'], got['target']) == ('우리집', '📍', round(fake.HOME[0] + .0005, 5), 1, 1580), got
+assert seen(s['id']) == [yesterday, now] and got['diff'] is not None and fuel.spots(A['id'])[0]['alerted'] == 1500, '55m는 같은 곳'
+got = fuel.update(A, s['id'], {'radius': 1000})['spots'][0]
+assert got['radius'] == 1000 and seen(s['id']) == [now] and got['diff'] is None and fuel.spots(A['id'])[0]['alerted'] is None, '둘레가 바뀜'
+past()
+far_lat, far_lon = fuel.from_katec(*fake.place('A0000005'))
+got = fuel.update(A, s['id'], {'lat': far_lat, 'lon': far_lon})['spots'][0]
+assert (got['station'], got['price'], got['sigun']) == ('자차주유소', 1635, '0204') and seen(s['id']) == [now], got
+for bad, word in (({'radius': 2000}, '둘레'), ({'lat': 48.8, 'lon': 2.3}, '우리나라'), ({'lat': 37.2}, '우리나라'), ({'name': ' '}, '이름')):
+    raises(lambda: fuel.update(A, s['id'], bad), word)
+assert fuel.update(A, s['id'], {'uni_id': 'A0000002', 'kind': 'station'})['spots'][0]['kind'] == 'place', '둘레로 등록한 곳은 주유소로 바뀌지 않음'
+fuel.update(A, s['id'], {'name': '집', 'icon': '🏠', 'lat': fake.HOME[0], 'lon': fake.HOME[1], 'radius': 3000})
+# 단골을 다른 주유소로: 이름을 주지 않으면 그 주유소 이름, 주면 그 이름. 이미 있는 곳으로는 안 됨. 주유소마다의 기록은 남음
+got = fuel.update(A, fav['id'], {'uni_id': 'A0000004'})['spots'][1]
+assert (got['name'], got['uni_id'], got['price'], got['brand']) == ('사아주유소', 'A0000004', 1619, 'SK'), got
+got = fuel.update(A, fav['id'], {'uni_id': 'A0000002', 'name': '회사 앞', 'lat': 33.5, 'radius': 9})['spots'][1]
+assert (got['name'], got['station'], got['radius']) == ('회사 앞', '마바주유소', None) and got['lat'] > 37, got
+other = fuel.add(A, {'kind': 'station', 'uni_id': 'A0000003', 'prod': 'B027'})['added']
+raises(lambda: fuel.update(A, fav['id'], {'uni_id': 'A0000003'}), '이미')
+raises(lambda: fuel.update(A, fav['id'], {'uni_id': '??'}), '다시 골라')
+with storage._db() as conn:
+    assert conn.execute("SELECT COUNT(DISTINCT scope) FROM fuel_history WHERE scope IN ('uA0000003', 'uA0000004')").fetchone()[0] == 2
+# 순서: 바꾼 대로 나오고, 새로 등록한 곳은 맨 뒤. 모자라거나 남의 것이 섞이면 안 됨
+ids = [other, s['id'], fav['id']]
+assert fuel.arrange(A, ids) == {'order': ids} and [x['id'] for x in fuel.overview(A)['spots']] == ids
+last = fuel.add(A, {**place, 'name': '끝'})['added']
+assert [x['id'] for x in fuel.spots(A['id'])] == [*ids, last]
+for bad in (ids, [*ids, ids[0]], [*ids, last, 999], [*ids, str(last)], [*ids[1:], last, True], None, 'x'):
+    raises(lambda: fuel.arrange(A, bad), '새로 열어')
+raises(lambda: fuel.arrange(B, [*ids, last]), '새로 열어')
+fuel.remove(A, last); fuel.remove(A, other)
+fuel.arrange(A, [s['id'], fav['id']])
+fuel.update(A, fav['id'], {'uni_id': 'A0000003', 'name': '다라셀프주유소'})
+print('EDIT OK')
 # 고른 기름을 기억함
 assert fuel.overview(A, 'D047')['spots'][0]['price'] == 1489 and fuel.overview(A)['prod'] == 'D047'
 lpg = fuel.overview(A, 'K015')['spots']
