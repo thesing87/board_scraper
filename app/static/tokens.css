@@ -163,13 +163,12 @@ html.theme-dark .spend.ex { color: #F87171; }
 html.theme-dark .sums .in,
 html.theme-dark .sub b.in,
 html.theme-dark .spend.in { color: #60A5FA; }
-html.theme-dark .cal .day.hol { background: #2A1C19; }
+html.theme-dark .cal .day.hol:not(.duty) { background: #2A1C19; }
 html.theme-dark .cal .day.sun .n,
 html.theme-dark .cal .wd.sun,
 html.theme-dark .cal .day.hol .n,
 html.theme-dark .cal .day .hn,
-html.theme-dark .hols b,
-html.theme-dark .today .next .hol { color: #FB923C; }
+html.theme-dark .hols b { color: #FB923C; }
 html.theme-dark .cal .wd.sat,
 html.theme-dark .cal .day.sat .n { color: #60A5FA; }
 html.theme-dark .day-sec .day-head .hl { background: #3A2118; color: #FDBA74; }

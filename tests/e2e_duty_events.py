@@ -11,7 +11,7 @@ from datetime import date
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
-import storage, web_server
+import storage, web_server, duty, ledger
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
@@ -133,7 +133,7 @@ try:
     # 근무를 고치는 중·고친 기록에서는 ＋ 없음 (고치는 중엔 날짜를 눌러도 일정 창 없음). 고치는 중에는 일정 이름 대신 점만, 칸은 모두 낮게
     click('#dnav [data-dv="edit"]'); time.sleep(.2)
     assert not vis('ev-fab') and not vis('ev-fab-tag')
-    assert not vis('today') and js("return [...document.querySelectorAll('#cal .evs, #cal .evbar')].every(e => !e.offsetHeight)") and max(h for h, _ in rows()) <= 62, rows()
+    assert js("return [...document.querySelectorAll('#cal .evs, #cal .evbar')].every(e => !e.offsetHeight)") and max(h for h, _ in rows()) <= 62, rows()
     assert js(f"return getComputedStyle(document.querySelector('#cal [data-day=\"{T}\"]'), '::after').width") == '5px'
     click(f'#cal [data-day="{T}"]'); time.sleep(.2)
     assert not vis('ev-wrap')
@@ -141,7 +141,15 @@ try:
     assert not vis('ev-fab')
     click('#dnav [data-dv="cal"]'); time.sleep(.3)
     assert vis('ev-fab') and day_rows() == ['치과', '운동· 반복'], day_rows()
-    assert vis('today') and rows() == weeks, rows()
+    assert vis('cal-sec') and rows() == weeks, rows()
+    # 근무와 일정이 함께 있는 날: 칸 위는 근무 색, 근무 글자 아래부터 칸 끝까지 일정 자리는 흰색
+    state = duty.state(T[:7])
+    duty.set_days(ledger.people()['members'][0], state['person_id'], {T: next(t['id'] for t in state['types'] if t['code'] == 'N')})
+    js("document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(1)
+    split = js("""const c = document.querySelector(`#cal [data-day="${arguments[0]}"]`), e = c.querySelector('.evs'), b = c.querySelector('.badge');
+        const [rc, re, rb] = [c, e, b].map(x => x.getBoundingClientRect());
+        return [b.textContent, getComputedStyle(c).backgroundColor !== 'rgb(255, 255, 255)', getComputedStyle(e).backgroundColor, re.top >= rb.bottom, rc.bottom - re.bottom <= 2.5, re.left - rc.left <= 2.5, rc.right - re.right <= 2.5]""", T)
+    assert split == ['N', True, 'rgb(255, 255, 255)', True, True, True, True], split
 
     # ---- ＋ 일정: 오늘로 새 일정 창, 쓸 수 있고 달력에 보이는 캘린더만 (기본은 계정 이름 캘린더)
     click('#ev-add'); time.sleep(.3)

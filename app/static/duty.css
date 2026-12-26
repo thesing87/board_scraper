@@ -54,18 +54,8 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .add-person input { flex: 1 1 180px; height: 34px; }
 .add-person .msg { flex-basis: 100%; margin: 0; }
 
-/* 오늘: 맨 위 굵은 테두리 상자, 뒤로 노란 머리 (yellow.css). 근무를 넣는 동안에는 상자를 숨겨 노랑도 좁게 */
+/* 노란 머리 (yellow.css): 사람 칩 뒤부터 달력 위쪽까지 */
 #roster { --pt: 12px; --band-h: 74px; }
-#roster:has(> .today[hidden]) { --band-h: 34px; }
-.sec.today { display: flex; gap: 10px; align-items: flex-end; border: 2.5px solid var(--edge); padding: 12px 14px 13px; margin-bottom: 14px; }
-.today .main { flex: 1; min-width: 0; }
-.today .lbl { font-size: 13px; color: var(--muted); }
-.today .big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 38px; font-weight: 900; line-height: 1.15; letter-spacing: -.05em; overflow-wrap: anywhere; }
-.today .big .time { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
-.today .none { color: var(--faint); font-weight: 400; font-size: 15px; }
-.today .next { display: flex; gap: 6px; }
-.today .next div { text-align: center; font-size: 11px; color: var(--muted); min-width: 38px; }
-.today .next .badge { display: block; margin-top: 3px; }
 .badge { display: inline-block; min-width: 26px; padding: 2px 6px; border-radius: 7px; font-size: 12px; font-weight: 800; text-align: center; white-space: nowrap;
     line-height: 1.45; }   /* 줄 높이를 정해 둠: 휴대폰은 한글·영어 글꼴이 달라 'D'가 '휴'보다 낮았음 (한글 글꼴 높이 1.45em에 맞춤) */
 .badge.blank { color: var(--faint); background: var(--soft); font-weight: 400; }
@@ -75,7 +65,7 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 /* 고치는 중 테두리는 안쪽 그림자 선으로: 진짜 테두리·여백을 바꾸면 달력 폭이 줄어 여러 날 일정 띠가 잠깐 길어 보였음 */
 .cal-sec.editing { box-shadow: inset 0 0 0 2px var(--brand); }
 .cal-sec:not(.editing) .cal .day { cursor: default; }
-.cal-sec:not(.editing) .cal .day:hover { border-color: var(--divider); }
+.cal-sec.editing .cal .day:not(.today):hover { border-color: #CBD0D8; }
 /* 달력 */
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .nav-btn { width: 36px; padding: 0; font-size: 18px; }
@@ -87,39 +77,42 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .cal { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .cal .wd { text-align: center; font-size: 12px; color: var(--faint); padding-bottom: 2px; }
 .cal .wd.sun { color: #C2410C; } .cal .wd.sat { color: #1D4ED8; }
-.cal .day { height: 58px; padding: 4px 2px 0; border: 1px solid var(--divider); border-radius: 8px; background: var(--surface);
-    display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; -webkit-user-select: none; }
-.cal .day:hover { border-color: #CBD0D8; }
+.cal .day { height: 74px; padding: 4px 2px 0; border: 1px solid var(--divider); border-radius: 8px; background: var(--surface);
+    display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 12px; line-height: 16px; color: var(--muted); cursor: pointer; user-select: none; -webkit-user-select: none; }
 .cal .day.sun .n { color: #C2410C; } .cal .day.sat .n { color: #1D4ED8; }
+/* 근무가 있는 날: 칸 전체를 근무 색(--d-bg)으로 칠하고 근무 글자를 크게. 칸보다 넓은 글자는 --fit으로 줄임 (duty.js fitCodes) */
+.cal .day.duty { background: var(--d-bg); border-color: var(--d-bg); }
+.cal .day.duty.sun .n, .cal .day.duty.hol .n, .cal .day.duty .hn { color: #A8360A; }   /* 색 바탕 위에서도 또렷하게 */
 .cal .day.today { border: 2px solid var(--brand); padding-top: 3px; }
-/* 공휴일 (holidays.py): 빨간 숫자 + 근무 배지 아래 작은 이름(위젯과 같은 순서), 바탕은 아주 옅게. 칸 높이는 그대로라 사이를 좁힘 */
-.cal .day.hol { background: #FFF7F4; gap: 1px; }
+/* 공휴일 (holidays.py): 빨간 숫자 + 근무 배지 아래 작은 이름(위젯과 같은 순서), 바탕은 아주 옅게 (근무가 있으면 근무 색) */
+.cal .day.hol:not(.duty) { background: #FFF7F4; }
 .cal .day.hol .n { color: #C2410C; font-weight: 700; }
 .cal .day .hn { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10px; line-height: 12px; color: #C2410C; }
 .cal.has-ev .day .hn { font-size: 10px; line-height: 12px; }
 .hols { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--divider); font-size: 12px; color: var(--muted); }
 .hols b { color: #C2410C; }
-.today .next .hol { color: #C2410C; font-weight: 700; }
 .day-sec .day-head .hl { padding: 1px 6px; border-radius: 5px; background: #FDECE6; color: #C2410C; font-size: 11px; font-weight: 700; }
 .cal .day.today .n { color: var(--brand); font-weight: 700; }
-.cal .day .badge { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.cal .pad { height: 58px; }
+.cal .day .badge { --size: 30px; flex: none; align-self: stretch; min-width: 0; padding: 0; overflow: hidden; color: var(--d-ink);
+    font-size: calc(var(--size) * var(--fit, 1)); line-height: 38px; font-weight: 900; letter-spacing: -.03em; }
+.cal .pad { height: 74px; }
 .cal .day.sel:not(.today) { border-color: var(--text); }
-/* 휴대폰 캘린더 일정: 날짜·근무는 크게, 일정은 작게. 근무 배지 아래 일정 이름 세 개(휴대폰)·네 개까지 (왼쪽 캘린더 색 띠),
+/* 휴대폰 캘린더 일정: 날짜·근무는 크게, 일정은 작게. 근무 글자 아래 칸 끝까지는 흰 자리, 거기에 일정 이름 세 개(휴대폰)·네 개까지 (왼쪽 캘린더 색 띠),
    여러 날 일정은 칸을 가로지르는 띠(.evbar, 줄 자리는 칸 안의 빈 줄 .sp), 넘치면 아래 오른쪽에 +n */
 /* 칸 높이는 주마다: 일정이 없는 주는 낮게, 있는 주는 그 주에서 일정 줄이 가장 많은 날만큼 (그래도 넘치면 +n) */
-.cal.has-ev .day, .cal.has-ev .pad { height: auto; min-height: 58px; max-height: 120px; }
-.cal.has-ev .day { gap: 2px; padding-bottom: 3px; overflow: hidden; }
+.cal.has-ev .day, .cal.has-ev .pad { height: auto; min-height: 74px; max-height: 142px; }
+.cal.has-ev .day { padding: 4px 0 0; overflow: hidden; }
+.cal.has-ev .day.today { padding-top: 3px; }
+.cal.has-ev .day .badge { margin: 0 2px; }
 .cal.has-ev .day > * { flex: none; }
 .cal.has-ev .day .n { font-size: 12px; line-height: 16px; font-weight: 600; }
-.cal.has-ev .day .badge { font-size: 11px; }
 .cal .day .badge.ph { visibility: hidden; }   /* 근무가 없는 날도 띠가 같은 높이에 오게 자리만 */
-.cal .day .evs { align-self: stretch; display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 0 1px; }
+.cal.has-ev .day .evs { flex: 1 0 auto; align-self: stretch; display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 2px 2px 3px; background: var(--surface); }
 .cal .day .evc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding: 0 3px;
-    border-left: 3px solid var(--c); background: color-mix(in srgb, var(--c) 14%, transparent);
+    border-left: 3px solid var(--c);
     font-size: 10px; line-height: 12px; color: var(--text); overflow: hidden; word-break: break-all; }   /* 잘리면 두 줄까지 (높이는 줄 수로만 — px로 막으면 휴대폰 글자 크기에 따라 둘째 줄 아래가 잘림) */
 .cal .day .evc[hidden] { display: none; }
-.cal .day .evc.sp { display: block; height: 12px; height: 1lh; border-left-color: transparent; background: none; }
+.cal .day .evc.sp { display: block; height: 12px; height: 1lh; border-left-color: transparent; }
 .cal .day .evc.sp.two { height: 25px; height: calc(2lh + 1px); }   /* 이름이 두 줄인 띠 자리 (두 줄 + 줄 사이). 글자 크기를 키운 휴대폰에서도 줄 높이를 따라가게 lh */
 .cal .day .evc .tm { margin-right: 3px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* 더 있는 일정 수는 일정 줄 아래 오른쪽 */
@@ -130,9 +123,10 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
 .cal .evbar.head { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
 .cal .evbar.tail { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
 /* 근무를 넣는 동안: 일정 이름·띠를 숨기고 칸을 낮춰 한 달이 한 화면에. 일정이 있는 날은 점만 */
-.cal-sec.editing .evs, .cal-sec.editing .evbar { display: none; }
+.cal-sec.editing .cal .day .evs, .cal-sec.editing .evbar { display: none; }
 .cal-sec.editing .cal .day, .cal-sec.editing .cal .pad { height: auto; min-height: 58px; max-height: none; padding-bottom: 0; }
-.cal-sec.editing .cal .day { position: relative; }
+.cal-sec.editing .cal .day .badge { --size: 24px; line-height: 28px; }
+.cal-sec.editing .cal .day { position: relative; gap: 0; }
 .cal-sec.editing .cal .day.evd::after { content: ''; position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: #D85A30; }
 .day-sec .day-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 14px; }
 .day-sec .day-head .tn { font-size: 12px; color: var(--muted); }
@@ -263,18 +257,16 @@ a.tool-link { display: inline-flex; align-items: center; padding: 0 12px; border
     .page { padding: 10px 10px calc(env(safe-area-inset-bottom) + 30px); }
     .sec { padding: 10px 11px; }
     .cal { gap: 3px; }
-    .cal .day, .cal .pad { height: 52px; }
-    .cal.has-ev .day, .cal.has-ev .pad { min-height: 52px; max-height: 104px; }
+    .cal .day, .cal .pad { height: 68px; }
+    .cal.has-ev .day, .cal.has-ev .pad { min-height: 68px; max-height: 126px; }
     .cal-sec.editing .cal .day, .cal-sec.editing .cal .pad { min-height: 56px; }
     .cal.has-ev .day .n { font-size: 11px; line-height: 15px; }
-    .cal.has-ev .day .badge { font-size: 10px; }
     .cal .day .evc { font-size: 10px; line-height: 12px; padding: 0 2px; border-left-width: 2px; }
     .cal .day .evc.sp { height: 11px; height: 1lh; }
     .cal .day .evc.sp.two { height: 23px; height: calc(2lh + 1px); }
     .cal .evbar { font-size: 10px; line-height: 12px; padding: 0 3px; }
     .cal .day .evc .tm { display: none; }   /* 칸이 좁아 시각을 넣으면 이름이 안 보임 (아래 목록에 있음) */
-    .cal .day .badge { font-size: 11px; padding: 2px 4px; }
-    .today .big { font-size: 24px; }
+    .cal .day .badge { --size: 26px; line-height: 34px; }
 }
 
 /* 터치 화면: 작은 버튼 누르기 편하게 */

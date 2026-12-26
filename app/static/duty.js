@@ -40,7 +40,7 @@
         undo: [],             // [{person, day, prev}]
         saveTimer: null, adding: false,
         typeDraft: null,      // 설정에서 고치는 중인 근무 종류 (모두 저장 전)
-        dview: 'cal',         // 아래 메뉴: cal(오늘·달력) · history(고친 기록)
+        dview: 'cal',         // 아래 메뉴: cal(달력) · history(고친 기록)
         cal: null,            // 휴대폰 캘린더 일정 {날짜: [일정]} (YeYe홈 앱 1.16부터, 근무표 설정에서 켰을 때만. 아니면 null)
         sel: null,            // 달력에서 누른 날 (아래 일정 칸, 없으면 오늘)
     };
@@ -120,7 +120,6 @@
         // 저장 전 칠한 것은 화면에 그대로
         for (const [d, t] of Object.entries(st.pending[data.person_id] || {})) {
             if (d.startsWith(st.month)) { if (t == null) delete data.days[d]; else data.days[d] = t; }
-            if (d >= data.today && d <= addDays(data.today, 3)) { if (t == null) delete data.near[d]; else data.near[d] = t; }
         }
         if (st.brush && st.brush !== 'clear' && !data.types.some(t => t.id === st.brush)) st.brush = null;
         // 저장하지 못하고 남은 것이 있으면 (다시 로그인한 뒤 등) 곧 다시 보냄
@@ -153,7 +152,6 @@
         $('no-person').hidden = !!people.length || st.adding;
         $('roster').hidden = !people.length;
         if (!people.length) return;
-        renderToday();
         renderCal();
         renderBrush();
         renderChanges();
@@ -169,9 +167,9 @@
         // 사람이 없으면 '근무 입력' 없음
         document.querySelector('#dnav [data-dv="edit"]').hidden = !st.data || !(st.data.people || []).length;
         $('cal-sec').hidden = !cal;
-        $('today').hidden = !cal || st.editing;   // 근무를 넣는 동안에는 한 달이 다 보이게 자리를 내줌
         $('changes-sec').hidden = cal;
         if (!cal) $('brush-sec').hidden = true;
+        if (cal) fitCodes();
         if (st.data) renderDay(); else renderEvFab();
     }
     $('dnav').addEventListener('click', async e => {
@@ -189,17 +187,18 @@
         if (st.data) { renderBrush(); renderDView(); }
     });
 
-    function renderToday() {
-        const d = st.data, person = d.people.find(p => p.id === st.personId);
-        const t = typeOf(d.near[d.today]);
-        const big = t ? `${esc(t.name)}${timeOf(t) ? `<span class="time">${timeOf(t)}</span>` : ''}` : '<span class="none">아직 안 넣었어요</span>';
-        const next = [1, 2, 3].map(n => {
-            const day = addDays(d.today, n);
-            const h = holOf(day);
-            return `<div${h ? ` class="hol" title="${esc(h.name)}"` : ''}>${n === 1 ? '내일' : WD[parse(day).getDay()]}${badge(d.near[day])}</div>`;
-        }).join('');
-        $('today').innerHTML = `<div class="main"><div class="lbl">${esc(person ? person.name : '')} · 오늘 ${short(d.today)}</div>
-            <div class="big">${big}</div></div><div class="next">${next}</div>`;
+    // 달력의 큰 근무 글자: 칸보다 넓은 글자(OFF·한글 등)만 칸에 맞게 줄임 (--fit). 휴대폰의 글자 크기 설정에 따라 달라져 그린 뒤에 잼
+    function fitCodes() {
+        const same = {};
+        for (const b of $('cal').querySelectorAll('.day.duty .badge')) (same[b.textContent] = same[b.textContent] || []).push(b);
+        const list = Object.values(same);
+        list.forEach(bs => bs.forEach(b => b.style.removeProperty('--fit')));
+        const fits = list.map(bs => {
+            const cut = bs.filter(b => b.scrollWidth > b.clientWidth);   // 안 보이는 중이면 둘 다 0
+            // 가장 좁은 칸에 맞춤 (오늘 칸은 테두리가 굵어 조금 좁음)
+            return cut.length ? Math.min(...bs.map(b => b.clientWidth)) / Math.max(...cut.map(b => b.scrollWidth)) * 0.98 : 1;
+        });
+        list.forEach((bs, i) => { if (fits[i] < 1) bs.forEach(b => b.style.setProperty('--fit', fits[i].toFixed(3))); });
     }
 
     function renderCal() {
@@ -223,11 +222,14 @@
             if (tid != null) counts[tid] = (counts[tid] || 0) + 1;
             const t = typeOf(tid);
             const evs = (st.cal && st.cal[key]) || [], h = holOf(key);
-            html += `<div class="day${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}${h ? ' hol' : ''}${key === d.today ? ' today' : ''}${st.cal && key === selDay() ? ' sel' : ''}${evs.length ? ' evd' : ''}" data-day="${key}" role="button" aria-label="${m}월 ${day}일${h ? ' ' + esc(h.name) : ''}${t ? ' ' + esc(t.name) : ''}${evs.length ? ` 일정 ${evs.length}개` : ''}">
-                <span class="n">${day}</span>${t ? `<span class="badge" style="${badgeStyle(t.color)}">${esc(t.code)}</span>` : st.cal ? '<span class="badge ph">&nbsp;</span>' : ''}${h ? `<span class="hn" title="${esc(h.name)}">${esc(h.short)}</span>` : ''}${st.cal ? evCell(key, day, max, Math.floor((first + day - 1) / 7)) : ''}</div>`;
+            // 근무가 있는 날은 칸 전체를 근무 색으로, 그 위에 큰 글자 (일정 자리는 흰색, duty.css)
+            const duty = t ? ` style="--d-bg:${tint.bg(t.color, mix(t.color, true, 0.8))};--d-ink:${tint.ink(t.color, mix(t.color, false, 0.5))}"` : '';
+            html += `<div class="day${t ? ' duty' : ''}${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}${h ? ' hol' : ''}${key === d.today ? ' today' : ''}${st.cal && key === selDay() ? ' sel' : ''}${evs.length ? ' evd' : ''}" data-day="${key}"${duty} role="button" aria-label="${m}월 ${day}일${h ? ' ' + esc(h.name) : ''}${t ? ' ' + esc(t.name) : ''}${evs.length ? ` 일정 ${evs.length}개` : ''}">
+                <span class="n">${day}</span>${t ? `<span class="badge">${esc(t.code)}</span>` : st.cal ? '<span class="badge ph">&nbsp;</span>' : ''}${h ? `<span class="hn" title="${esc(h.name)}">${esc(h.short)}</span>` : ''}${st.cal ? evCell(key, day, max, Math.floor((first + day - 1) / 7)) : ''}</div>`;
         }
         $('cal').innerHTML = html;
         $('cal').classList.toggle('has-ev', !!st.cal);   // 일정이 있는 주는 일정 줄 수만큼 칸이 높아짐
+        fitCodes();
         fitEvents();
         $('counts').innerHTML = d.types.filter(t => counts[t.id]).map(t => `<span>${esc(t.name)}<b>${counts[t.id]}</b></span>`).join('')
             || '<span>이 달은 아직 넣은 근무가 없어요</span>';
@@ -368,13 +370,14 @@
     }
     let resizeWait = 0;
     if (window.ResizeObserver) new ResizeObserver(() => {
-        if (!st.cal || !st.data) return;
+        if (!st.data) return;
         // 크기가 다 바뀐 뒤에 한 번 (바뀌는 도중의 폭으로 두 줄 띠를 정하지 않게).
         // 휴대폰↔넓은 화면이 바뀌거나 폭이 바뀌면 줄 수·두 줄 띠부터 다시
         clearTimeout(resizeWait);
         resizeWait = setTimeout(() => {
-            if (evMax() !== st.segMax || `${st.month}|${Math.round($('cal').clientWidth)}` !== st.twoKey) renderCal();
-            else fitEvents();
+            if (!st.cal) fitCodes();
+            else if (evMax() !== st.segMax || `${st.month}|${Math.round($('cal').clientWidth)}` !== st.twoKey) renderCal();
+            else { fitCodes(); fitEvents(); }
         }, 150);
     }).observe($('cal'));
     function evTime(e, day) {
@@ -747,11 +750,10 @@
         if (prev === tid) return;
         if (recordUndo) st.undo.push({ person: st.personId, day, prev });
         if (tid == null) delete d.days[day]; else d.days[day] = tid;
-        if (day >= d.today && day <= addDays(d.today, 3)) { if (tid == null) delete d.near[day]; else d.near[day] = tid; }
         (st.pending[st.personId] = st.pending[st.personId] || {})[day] = tid;
         clearTimeout(st.saveTimer);
         st.saveTimer = setTimeout(flush, SAVE_DELAY);
-        renderToday(); renderCal(); renderBrush();
+        renderCal(); renderBrush();
     }
     // 사람마다 모아 둔 것을 보냄. 연결이 끊겼거나 서버가 잠깐 안 되면(응답 없음·5xx·429) 칠한 것을 그대로 남겨 두고
     // 잠시 뒤·온라인이 되면·화면에 돌아오면 다시 보냄 (예전에는 보내기 전에 비워서 실패하면 조용히 사라졌음).

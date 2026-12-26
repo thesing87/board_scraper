@@ -1,5 +1,5 @@
 """근무표 화면(/duty/): 가계부 계정으로 로그인 → 사람 더하기 → 근무 골라 날짜 누르기(바로 저장, 다시 누르면 지움, 되돌리기)
-→ 오늘·내일 카드, 달별 개수 → 다른 멤버도 고치고 '최근 고친 것'에 이름 → 설정에서 근무 종류 더하기·바꾸기, 사람 이름 바꾸기
+→ 칸 전체 근무 색과 큰 글자(긴 글자는 칸에 맞게 줄임), 달별 개수 → 다른 멤버도 고치고 '최근 고친 것'에 이름 → 설정에서 근무 종류 더하기·바꾸기, 사람 이름 바꾸기
 → 뒤로가기(window.ledgerBack) → 휴대폰 폭에서 넘침 없음"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -69,11 +69,11 @@ try:
     click('#ap-save'); time.sleep(.3)
     assert '이름을' in txt('ap-msg')
     typ('ap-name', '예예'); click('#ap-save'); time.sleep(1)
-    assert vis('roster') and txt('people').startswith('예예') and '아직 안 넣었어요' in txt('today')
-    # 보여줄 사람 칩은 오늘 아래·달력 바로 위, '＋ 사람'의 이름 칸은 칩 바로 아래
-    assert js("return document.getElementById('today').nextElementSibling.id") == 'people'
+    assert vis('roster') and txt('people').startswith('예예')
+    # 맨 위 오늘 근무 상자는 없음 (2026-12-26). 보여줄 사람 칩이 맨 위·달력 바로 위, '＋ 사람'의 이름 칸은 칩 바로 아래
+    assert not js("return !!document.getElementById('today')") and js("return document.getElementById('roster').firstElementChild.id") == 'people'
     assert js("return document.getElementById('people').nextElementSibling.id") == 'add-person'
-    assert js("const p = document.getElementById('people').getBoundingClientRect(), t = document.getElementById('today').getBoundingClientRect(), c = document.getElementById('cal-sec').getBoundingClientRect(); return t.bottom <= p.top && p.bottom <= c.top")
+    assert js("const p = document.getElementById('people').getBoundingClientRect(), c = document.getElementById('cal-sec').getBoundingClientRect(); return p.bottom <= c.top")
     click('[data-add-person]'); time.sleep(.2)
     assert vis('add-person') and js("return document.getElementById('people').nextElementSibling.id") == 'add-person'
     click('#ap-cancel'); time.sleep(.2)
@@ -88,12 +88,12 @@ try:
     click('#dnav [data-dv="edit"]'); time.sleep(.2)
     assert vis('brush-sec') and on() == 'edit' and vis('edit-done') and txt('brush-hint').startswith('예예 · 근무를 고르고')
     assert js("return document.getElementById('cal-sec').classList.contains('editing')")
-    # 넣는 동안에는 오늘 칸을 치우고 칸을 낮춰 한 달이 한 화면에. '완료'는 고르는 판에 하나만
-    assert not vis('today') and vis('cal-sec') and js("return Math.max(...[...document.querySelectorAll('#cal .day')].map(e => e.offsetHeight))") <= 62
+    # 넣는 동안에는 칸을 낮춰 한 달이 한 화면에. '완료'는 고르는 판에 하나만
+    assert vis('cal-sec') and js("return Math.max(...[...document.querySelectorAll('#cal .day')].map(e => e.offsetHeight))") <= 62
     assert js("return [...document.querySelectorAll('button')].filter(b => b.offsetHeight && b.textContent.trim() === '완료').length") == 1
     # 완료(칠하기 칸)로 끝 → 다시 '근무 입력'
     click('#edit-done'); time.sleep(.2)
-    assert not vis('brush-sec') and vis('today') and on() == 'cal'
+    assert not vis('brush-sec') and vis('cal-sec') and on() == 'cal'
     click('#dnav [data-dv="edit"]'); time.sleep(.2)
     # 근무를 안 고르고 날짜를 누르면 안내, 고르면 바로 들어가고 잠깐 뒤 저장
     click(cell(T)); time.sleep(.2)
@@ -101,7 +101,12 @@ try:
     brush('E'); time.sleep(.1)
     assert '이브닝' in txt('brush-hint')
     click(cell(T)); time.sleep(.1)
-    assert js(f"return document.querySelector('{cell(T)} .badge').textContent") == 'E' and '이브닝' in txt('today')
+    assert js(f"return document.querySelector('{cell(T)} .badge').textContent") == 'E' and '이브닝' in js(f"return document.querySelector('{cell(T)}').getAttribute('aria-label')")
+    # 근무가 있는 날은 칸 전체가 근무 색 (글자 바탕은 따로 없음), 넣는 중에도 칸 높이는 그대로 낮게
+    look = lambda day: js("const c = document.querySelector(arguments[0]), b = c.querySelector('.badge'), s = getComputedStyle(b);"
+                          "return [getComputedStyle(c).backgroundColor, s.backgroundColor, parseFloat(s.fontSize), b.scrollWidth <= b.clientWidth, c.offsetHeight]", cell(day))
+    bg, own, size, fits, high = look(T)
+    assert bg != 'rgb(255, 255, 255)' and own == 'rgba(0, 0, 0, 0)' and size == 24 and fits and high <= 62, look(T)
     if TM.startswith(T[:7]):
         brush('N'); click(cell(TM))
     time.sleep(1.5)
@@ -114,6 +119,7 @@ try:
     assert vis('changes-sec') and '지은' in txt('changes') and not vis('cal-sec') and not vis('brush-sec') and on() == 'history'
     click('#dnav [data-dv="cal"]'); time.sleep(.3)
     assert vis('cal-sec') and not vis('changes-sec') and not vis('brush-sec')
+    assert look(T)[2] == 30 and look(T)[3], look(T)                      # 볼 때는 더 크게 (PC 30px, 휴대폰 26px)
     click('#dnav [data-dv="edit"]'); time.sleep(.2)
     # 같은 근무로 다시 누르면 지움, 되돌리기로 되살림
     brush('E'); click(cell(T)); time.sleep(1.2)
@@ -145,6 +151,7 @@ try:
     # ---- 휴대폰 폭: 넘침 없음, 스크린샷
     d.set_window_size(400, 900); time.sleep(.5)
     assert js("return document.documentElement.scrollWidth <= window.innerWidth")
+    assert 18 <= look(T)[2] < 26 and look(T)[3], look(T)                 # 휴대폰의 OFF: 칸에 맞게 줄어 다 보임
     os.makedirs(SHOTS, exist_ok=True)
     assert js("const r = document.getElementById('logout').getBoundingClientRect(); return r.right <= window.innerWidth")   # 머리줄 버튼이 화면 안에
     d.save_screenshot(os.path.join(SHOTS, 'duty_mobile.png'))
