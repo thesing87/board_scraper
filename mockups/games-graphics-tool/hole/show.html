@@ -1,0 +1,15 @@
+<!DOCTYPE html><meta charset="utf-8"><style>body{margin:0;background:#fff;font:700 21px "Malgun Gothic";color:#1c2733;padding:18px 20px 22px;box-sizing:border-box;width:1500px}h1{font-size:34px;margin:0 0 14px}h1 small{font-size:21px;font-weight:400;color:#5b6875;margin-left:12px}#g{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}#g>div{background:#eaf3f6;border-radius:14px;overflow:hidden;text-align:center;padding-bottom:9px}canvas{display:block;width:100%}</style><h1 id="h"></h1><div id="g"></div>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+<script type="module">
+// ?t=제목&s=설명&k=이름:한글:fix|glb,…   로컬 AI 그림을 찍은 방향 그대로, 게임과 같은 조명으로
+import * as THREE from '/vendor/three/three.module.min.js'; import { RoomEnvironment } from '/vendor/three/addons/environments/RoomEnvironment.js'; import { GLTFLoader } from '/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search), px = 330, gl = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); gl.setPixelRatio(1); gl.setSize(px, px); gl.toneMapping = THREE.NeutralToneMapping;
+document.getElementById('h').innerHTML = q.get('t') + `<small>${q.get('s')}</small>`;
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#eaf3f6'); { const p = new THREE.PMREMGenerator(gl); scene.environment = p.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .8; }
+const sun = new THREE.DirectionalLight('#fff3dc', 2.7); sun.position.set(-3.2, 5.4, 6.4); scene.add(sun, new THREE.HemisphereLight('#ffffff', '#ffc4a8', 1.15)); const cam = new THREE.PerspectiveCamera(20, 1, .1, 30);
+for (const it of q.get('k').split(',')) { const [k, ko, dir] = it.split(':'), e = document.createElement('div'); document.getElementById('g').append(e); try {
+  const g = (await new GLTFLoader().loadAsync(dir === 'fix' ? `/ai/fix/${k}/${k}.glb` : `/ai/glb/${k}.glb`)).scene, w = new THREE.Group(); w.add(g); const b = new THREE.Box3().setFromObject(g, true), s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()); g.position.sub(c); w.scale.setScalar(1 / Math.max(s.x, s.y)); scene.add(w);
+  cam.position.set(0, 0, 3.55); cam.lookAt(0, 0, 0); gl.render(scene, cam); const v = document.createElement('canvas'); v.width = v.height = px; v.getContext('2d').drawImage(gl.domElement, 0, 0); e.append(v); e.insertAdjacentHTML('beforeend', ko); scene.remove(w);
+  g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const n of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) { const t = o.material[n]; if (t) { t.source.data?.close?.(); t.dispose(); } } o.material.dispose(); } }); } catch (x) { e.textContent = ko + ' ' + x; console.error(k, x.message); } }
+document.title = 'ok';
+</script>

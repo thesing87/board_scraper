@@ -1,0 +1,3 @@
+import { Kit, Skin, cut, FRONT, BACK, LEFT, RIGHT, TOP, TAU, V, lerp, clamp, step, col, mix, rng, noise, golden, mat, metal, cloth, wood, glass, fillet, rrect, circle, star, heart, soft, outside, sheet, lathe, ball, box, slab, tube, pill, torus, leaf } from './kit.js';
+import { X90, UPR, shrub, flower, quilt, word, bow, eye, wheel, stitches, tiles, face, sprinkle, swoosh, loop } from './parts.js';
+const { sin, cos, PI, hypot, min, max, abs, sqrt, atan2, round, floor } = Math;

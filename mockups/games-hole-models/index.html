@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>꿀꺽 구멍 새 모델</title>
+<meta name="claude:search" content="꿀꺽 구멍 게임에 나오는 물건 열두 개의 지금 3D 모델과 새 3D 모델을 나란히 놓고 돌려 보는 비교 페이지. 물건을 고르고 끌어서 돌리며, 아래에서 실제 게임 화면의 전과 후를 밀어서 견줌. 3D 모델 뷰어, 전후 비교 시안.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffd63f,#241546);--ink:light-dark(#2a1758,#fff3c9);--card:light-dark(#fff8e2,#33205f);--hole:#5b3fc4;--on:#fff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Jua","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip}
+.in{max-width:1180px;margin:auto;padding-inline:max(16px,3vw)}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;margin:22px 0 6px;font-weight:400}
+h2{font-size:clamp(24px,4vw,32px);line-height:1.15;margin:40px 0 6px;font-weight:400}
+p{margin:0 0 14px;max-width:62ch}
+#view{position:relative;height:clamp(300px,52vw,560px);border-radius:26px;overflow:hidden;background:#8fd6ef;touch-action:pan-y;cursor:grab}
+#view:active{cursor:grabbing}#view canvas{display:block;width:100%;height:100%}
+#view b{position:absolute;top:14px;padding:5px 14px;border-radius:99px;font-weight:400;background:#fff;color:#2a1758;transform:translateX(-50%);white-space:nowrap}
+#view b:nth-of-type(1){left:25%}#view b:nth-of-type(2){left:75%;background:var(--hole);color:#fff}
+#wait{position:absolute;inset:auto 0 16px;text-align:center;color:#17324a}
+#list{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:14px 0}@media(max-width:560px){#list{grid-template-columns:repeat(3,1fr)}#view{height:270px}}
+button{font:inherit;color:var(--ink);background:var(--card);border:0;border-radius:14px;min-height:46px;padding:6px 8px;cursor:pointer}
+button[aria-pressed=true]{background:var(--hole);color:var(--on)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#what{min-height:3.2em;font-size:18px}
+.games{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px;padding-bottom:48px}
+figure{margin:0}.cmp{position:relative;border-radius:22px;overflow:hidden;aspect-ratio:420/620;background:#0003}
+.cmp img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.cmp img+img{clip-path:inset(0 0 0 var(--at,50%))}
+.cmp::after{content:"";position:absolute;inset:0 auto 0 var(--at,50%);width:4px;margin-left:-2px;background:#fff;pointer-events:none}
+.cmp input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}
+.cmp:focus-within{outline:3px solid var(--ink)}
+figcaption{padding-top:8px}
+</style></head><body><div class="in">
+<h1>꿀꺽 구멍 새 모델</h1>
+<p>화면을 끌면 둘이 함께 돌아가요. 아래에서 다른 물건을 골라 보세요.</p>
+<div id="view"><b>지금</b><b>새 모델</b><div id="wait" role="status">모델을 만들고 있어요</div></div>
+<div id="list" role="group" aria-label="물건 고르기"></div>
+<p id="what" aria-live="polite"></p>
+<h2>실제 게임 화면</h2>
+<p>가운데 선을 좌우로 밀면 왼쪽은 지금, 오른쪽은 새 모델이에요. 바꾼 열두 개 말고는 그대로 두었어요.</p>
+<div class="games" id="games"></div>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { toy } from './kit.js';
+import { MODELS } from './models.js';
+const $ = id => document.getElementById(id), ITEMS = [
+  ['house', '집', '기와를 한 장씩 얹고 굴뚝 벽돌, 지붕창, 현관, 꽃 상자, 울타리까지 따로 만들었어요.'], ['car', '자동차', '크롬 전조등과 범퍼, 그릴, 와이퍼, 문틈, 홈이 파인 바퀴가 생겼어요.'], ['vend', '자판기', '안에 캔과 병이 진짜로 서 있고 버튼, 동전 구멍, 꺼내는 곳, 윗면 환풍기가 있어요.'], ['tree', '나무', '각진 덩어리 대신 잎을 한 장씩 붙이고 꼭지 달린 사과를 달았어요.'],
+  ['sofa', '소파', '방석마다 흰 테두리와 단추가 있고, 팔걸이에 줄무늬 담요를 걸쳤어요.'], ['fridge', '냉장고', '문 두 짝이 나뉘고 크롬 손잡이, 경첩, 쪽지와 자석이 붙었어요.'], ['toaster', '토스터', '금속 윗판과 받침, 손잡이, 다이얼이 생기고 식빵은 속과 껍질이 달라요.'], ['camera', '카메라', '렌즈 유리와 톱니 고리, 플래시, 셔터, 필름 구멍, 손목 끈을 나눠 만들었어요.'],
+  ['berry', '딸기', '씨가 하나씩 박혀 있고 표면이 씨 자리마다 살짝 들어가요.'], ['donut', '도넛', '크림이 도톰하게 흘러내리고 뿌린 과자도 따로 얹혀 있어요.'], ['pine', '파인애플', '돌기를 나선으로 하나씩 박고 잎을 다섯 겹으로 세웠어요.'], ['acorn', '도토리', '비늘 덮인 깍정이와 매끈한 알맹이가 나뉘어요.']];
+const SHOTS = [['town', '동네', '집, 자동차, 자판기, 나무', 50], ['room', '거실', '소파, 카메라', 21], ['yard', '마당', '나무, 도토리, 딸기', 24]];
+$('games').innerHTML = SHOTS.map(([k, n, t, at]) => `<figure><div class="cmp" style="--at:${at}%"><img src="data/${k}-now.webp" alt="${n}, 지금"><img src="data/${k}-new.webp" alt="${n}, 새 모델"><input type="range" id="cmp-${k}" min="0" max="100" value="${at}" aria-label="${n} 전후 견주기"></div><figcaption>${n}: ${t}</figcaption></figure>`).join('');
+$('games').oninput = e => e.target.parentNode.style.setProperty('--at', e.target.value + '%');
+$('list').innerHTML = ITEMS.map(([k, n], i) => `<button type="button" id="pick-${k}" data-i="${i}" aria-pressed="false">${n}</button>`).join('');
+
+const box = $('view'), gl = new THREE.WebGLRenderer({ antialias: true }); gl.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); box.prepend(gl.domElement); gl.toneMapping = THREE.NeutralToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.setScissorTest(true);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#8fd6ef'); { const p = new THREE.PMREMGenerator(gl); scene.environment = p.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .8; p.dispose(); }
+const sun = new THREE.DirectionalLight('#fff3dc', 2.7); sun.position.set(-3.2, 7.4, 4.4); sun.castShadow = true; Object.assign(sun.shadow.camera, { left: -1.1, right: 1.1, top: 1.1, bottom: -1.1, near: 1, far: 16 }); sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalBias = .01; sun.shadow.radius = 4; scene.add(sun, new THREE.HemisphereLight('#ffffff', '#ffc4a8', 1.15));
+const disc = new THREE.Mesh(new THREE.CylinderGeometry(.86, .9, .06, 72).translate(0, -.031, 0), new THREE.MeshStandardMaterial({ color: '#f0c98f', roughness: .8 })); disc.receiveShadow = true; scene.add(disc);
+const cam = new THREE.PerspectiveCamera(26, 1, .1, 30), get = f => fetch('data/' + f).then(r => { if (!r.ok) throw Error(r.status); return r.json(); }), bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), REAL = { fridge: [.86, 1.7, .72] };
+const [old, ao] = await Promise.all([get('old.json'), get('ao.json')]), made = {}, tl = new THREE.TextureLoader();
+async function pair(k) {
+  if (made[k]) return made[k]; const d = old[k], g = new THREE.BufferGeometry(), at = (q, T, w) => new THREE.BufferAttribute(new T(bytes(d[q]).buffer), w, true); g.setAttribute('position', at('p', Int16Array, 3)); g.setAttribute('normal', at('n', Int8Array, 3)); g.setAttribute('uv', at('u', Uint16Array, 2)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(d.i).buffer), 1));
+  const t = await tl.loadAsync(`data/${k}.webp`); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; const K = MODELS[k]().fit(d.size), b = bytes(ao[k]); if (b.length === K.P.length / 3) K.tint(b);      // 그늘은 미리 구워 둔 것. 꼭짓점 수가 다르면 그늘 없이
+  const r = [new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: .26 })), new THREE.Mesh(K.done(), toy())], q = REAL[k]; for (const o of r) { o.castShadow = o.receiveShadow = true; o.visible = false; if (q) o.scale.set(...q.map((v, i) => v / Math.max(...q) / d.size[i])); scene.add(o); } r.h = q ? 1 : d.size[1]; r.far = k === 'house' ? 1.16 : 1; return made[k] = r;
+}
+let now = null, spin = .5, tilt = .62, drag = null, idle = !matchMedia('(prefers-reduced-motion: reduce)').matches, last = 0, want = 0;
+async function pick(i) { const no = ++want, [k, , t] = ITEMS[i]; document.querySelectorAll('#list button').forEach((b, j) => b.setAttribute('aria-pressed', j === i)); $('what').textContent = t; $('wait').hidden = false; await new Promise(r => setTimeout(r, 30)); try { const p = await pair(k); if (no !== want) return; now = p; $('wait').hidden = true; } catch (e) { $('wait').textContent = '모델을 불러오지 못했어요. 새로고침해 주세요.'; console.error(e); } }
+$('list').onclick = e => { const b = e.target.closest('button'); if (b) pick(+b.dataset.i); };
+box.onpointerdown = e => { drag = [e.clientX, e.clientY]; idle = false; box.setPointerCapture(e.pointerId); }; box.onpointermove = e => { if (!drag) return; spin -= (e.clientX - drag[0]) * .01; tilt = Math.min(1.35, Math.max(.08, tilt + (e.clientY - drag[1]) * .007)); drag = [e.clientX, e.clientY]; }; box.onpointerup = box.onpointercancel = () => { drag = null; };
+function frame(t) {
+  requestAnimationFrame(frame); const dt = Math.min(.05, (t - last) / 1000 || 0); last = t; const W = box.clientWidth, H = box.clientHeight, s = gl.getSize(new THREE.Vector2()); if (s.x !== W || s.y !== H) gl.setSize(W, H, false); if (!now) { gl.setViewport(0, 0, W, H); gl.setScissor(0, 0, W, H); gl.render(scene, cam); return; } if (idle) spin += dt * .35;
+  const half = W / 2, R = 3.05 * now.far * Math.max(1, .92 / (half / H)); cam.aspect = half / H; cam.updateProjectionMatrix(); cam.position.set(Math.sin(spin) * Math.cos(tilt) * R, now.h / 2 + Math.sin(tilt) * R, Math.cos(spin) * Math.cos(tilt) * R); cam.lookAt(0, now.h / 2 - .03, 0); const a = spin - .5; sun.position.set(-3.2 * Math.cos(a) + 4.4 * Math.sin(a), 7.4, 4.4 * Math.cos(a) + 3.2 * Math.sin(a));      // 해는 늘 보는 사람의 왼쪽 위
+  for (const p of Object.values(made)) for (const o of p) o.visible = false; now.forEach((o, i) => { o.visible = true; gl.setViewport(i * half, 0, half, H); gl.setScissor(i * half, 0, half, H); gl.render(scene, cam); o.visible = false; });
+}
+requestAnimationFrame(frame); await pick(0); document.documentElement.dataset.ready = 1;
+</script></body></html>

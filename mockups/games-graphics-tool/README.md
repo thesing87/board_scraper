@@ -17,6 +17,22 @@
 
 ## 꿀꺽 구멍 (hole/)
 
-- 그림 → 3D → 겉면을 굽고 묶는 도구는 이 PC의 `output/art_hole/`에 있음 (git에는 없음). 결과가 `app/static/hole/`의 `*.webp`(겉면·바닥·아이콘)와 `m-<판>.json`(모양)
-- 화면 글이나 그림·모양을 고치면 `hole/stamp.py`를 돌려 글꼴과 판 번호를 새로 적음
+**2026-12-26에 멈춰 둠.** 어디까지 했고 어떻게 이어 하는지는 `hole/이어하기.md`, 남은 일을 차례로 하는 명령은 `hole/go.py`.
+
+물건 112종은 집 PC의 로컬 AI가 만듦. 이 폴더의 도구는 맡기고, 받고, 게임용으로 묶는 일만 함 (만드는 중의 것은 `output/art_hole_ai/`, git에는 없음).
+
+1. `pc.py login` : 사이트의 Claude 연결(`/mcp`)에 관리자로 한 번 허락. 그 뒤로 `pc.py call <도구> '{…}'`
+2. 밑그림: `models/`(코드로 깎은 모양) → `node build.mjs --out ../../../output/art_hole_ai/bin` → `draft.py`. 찍는 각도는 `order.py`의 `VIEW`
+3. `make.py <이름>…` : 밑그림을 로컬 AI가 다시 그리고(주문은 `order.py`) 그 그림을 3D로 만듦. 끊겨도 다시 돌리면 이어서 함
+   - 밑그림을 보내는 주소는 하루 80개까지라 한 주소에 세 장씩 담음 (`app/claude_files.py`의 `MAX_BOXES`)
+   - `--redraw`는 있는 그림을 새 주문으로 고쳐 그림. 밑그림의 잔잎처럼 없애야 할 것이 있으면 `generate_image`로 글만 주고 그리는 편이 나음 (나무)
+   - 그림에 안 보이는 뒷면은 로컬 AI가 지어냄. 뒤가 지저분하면 `--again glb`로 다시 만들거나 밑그림 각도를 바꿈
+4. `mend.py` : 3D 수정 도구(`repair_3d_model`, `tools/mesh_fix`)로 6만 면을 5천~1만 면으로. 대시보드의 '블렌더 맡기기'가 켜져 있어야 함. 전후 그림은 `fix/<이름>/look.jpg`
+5. `node points.mjs` → `turn.py` : 그림의 비스듬한 자세로 나온 모델을 밑그림 모델에 겹쳐 바로 세울 각도를 찾음 (`output/art_tool/venv`의 numpy·scipy). 어긋남이 .1을 넘으면 눈으로 볼 것
+6. `node pack.mjs` : 게임 상자(`BOX`)에 맞추고 가벼운 모양 두 단계를 더해 `app/static/hole/m-<이름>.bin`으로. 읽는 쪽은 `app/static/hole-model.js` (짐작하는 식 `guess`·`near`·`side`·`open`이 두 파일에서 같아야 함)
+7. `draft.py --icon ../../../app/static/hole` : 목표와 판 고르기에 쓰는 아이콘(`i-*.webp`)
+
+바닥과 깔개 그림(`t-*.webp`)을 만들던 도구는 다른 PC의 `output/art_hole/`에 있음 (git에는 없음).
+
+- 화면 글이나 그림·모양을 고치면 `hole/stamp.py`를 돌려 글꼴과 판 번호를 새로 적음 (그림·모양만이면 `--art`)
 - 물건 크기나 배치(`hole-stages.js`)를 바꾸면 서버 `app/hole.py`의 `TOTAL`·`THINGS`도 고침 (`tests/e2e_hole.py stages`가 견줌)

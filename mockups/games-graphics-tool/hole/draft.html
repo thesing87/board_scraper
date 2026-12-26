@@ -1,0 +1,14 @@
+<!DOCTYPE html><meta charset="utf-8"><body style="margin:0;background:#fff"><script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from '/vendor/three/three.module.min.js'; import { RoomEnvironment } from '/vendor/three/addons/environments/RoomEnvironment.js'; import { readModel, surf, UNIT } from '/draft-model.js'; import { SIZE } from '/models/sizes.js';
+const gl = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); gl.setSize(1024, 1024); gl.toneMapping = THREE.NeutralToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; document.body.append(gl.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#ffffff'); { const p = new THREE.PMREMGenerator(gl); scene.environment = p.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .9; }
+const sun = new THREE.DirectionalLight('#fff6e6', 2.0); sun.position.set(-3.2, 7.4, 5.4); sun.castShadow = true; Object.assign(sun.shadow.camera, { left: -1.1, right: 1.1, top: 1.1, bottom: -1.1, near: 1, far: 16 }); sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalBias = .01; sun.shadow.radius = 5; scene.add(sun, new THREE.HemisphereLight('#ffffff', '#ffe4d4', 1.3));
+const cam = new THREE.PerspectiveCamera(20, 1, .1, 30), M = new THREE.MeshStandardMaterial(); M.onBeforeCompile = surf;
+window.shot = async (k, a = -.58, p = .40) => {
+  const L = await readModel(await fetch(`/bin/m-${k}.bin`)), o = new THREE.Mesh(L[0], M); o.scale.setScalar(UNIT); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; scene.add(o);
+  const box = new THREE.Box3().setFromObject(o), c = box.getCenter(new THREE.Vector3()), d = new THREE.Vector3(Math.sin(a) * Math.cos(p), Math.sin(p), Math.cos(a) * Math.cos(p)); let far = 4;
+  for (let i = 0; i < 6; i++) { cam.position.copy(c).addScaledVector(d, far); cam.lookAt(c); cam.updateMatrixWorld(); let m = 0; const P = L[0].attributes.position, v = new THREE.Vector3(); for (let j = 0; j < P.count; j += 7) { v.fromBufferAttribute(P, j).applyMatrix4(o.matrixWorld).project(cam); m = Math.max(m, Math.abs(v.x), Math.abs(v.y)); } far *= m / .80; }
+  cam.position.copy(c).addScaledVector(d, far); cam.lookAt(c); gl.render(scene, cam); const u = gl.domElement.toDataURL('image/png'); scene.remove(o); L.forEach(g => g.dispose()); return u; };
+document.title = 'ok';
+</script>
