@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>주유비</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23B4540A'/%3E%3Cpath d='M9 25V9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M7 25h14M12 11h4v4h-4zM19 16h1.5a2 2 0 0 1 2 2v2.5a1.7 1.7 0 0 0 3.4 0V13l-3.5-3.5' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#F4F5F7">
+    <link rel="stylesheet" href="/tokens.css">
+    <link rel="stylesheet" href="/fuel.css">
+    <link rel="stylesheet" href="/nav.css">
+    <script src="/nav.js" defer></script>
+    <script src="/fuel-map.js" defer></script>
+    <script src="/fuel.js" defer></script>
+</head>
+<body>
+    <!-- 공통 상단 바 (nav.css·nav.js) -->
+    <header class="site-top">
+        <div class="site-top-row">
+            <div class="site-top-brand">
+                <span class="site-top-mark" style="background:#B4540A" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h6A1.5 1.5 0 0 1 14 5.5V20"></path><path d="M3.5 20h12M7.5 7.5h4v3.5h-4z"></path><path d="M14 12h1.5a1.5 1.5 0 0 1 1.5 1.5V16a1.5 1.5 0 0 0 3 0V9l-3-3"></path></svg></span>
+                <h1>주유비</h1>
+            </div>
+        </div>
+        <nav class="site-nav" data-current="fuel"></nav>
+    </header>
+
+    <main class="wrap">
+        <!-- 로그인 안 된 기기·'주유비' 기능이 꺼진 회원 -->
+        <section class="panel" id="need-login" hidden>
+            <h2 id="need-login-title">로그인이 필요해요</h2>
+            <p class="muted" id="need-login-text">처음이면 로그인 창에서 회원가입을 해 주세요.</p>
+            <a class="btn is-primary" id="need-login-link" href="/board/?next=/fuel/">아이디로 로그인</a>
+        </section>
+
+        <!-- 서버 설정 안내 -->
+        <section class="panel notice" id="need-key" hidden>
+            <h2>오피넷 인증키가 필요해요</h2>
+            <p class="muted">주유소 값은 한국석유공사 오피넷에서 받아요. <a class="link" href="https://www.opinet.co.kr/user/custapi/openApiNew.do" target="_blank" rel="noopener noreferrer">오피넷 무료 API</a>에
+                가입해 신청한 뒤, 서버 .env에 <code>OPINET_API_KEY</code>를 넣고 웹서버를 다시 시작해 주세요.</p>
+        </section>
+
+        <!-- 첫 화면 -->
+        <div id="home" hidden>
+            <div class="pick4" id="prods" role="group" aria-label="기름 종류"></div>
+            <div class="chips" id="chips"></div>
+            <div class="two" id="region" hidden>
+                <select id="sido" aria-label="시·도"></select>
+                <select id="sigun" aria-label="시·군·구"></select>
+            </div>
+            <div class="map" id="map" hidden></div>
+
+            <section class="panel" id="look">
+                <div class="sum"><h2 id="look-title">주유소 찾기</h2><span class="sort" id="sort" hidden><button type="button" data-sort="price">싼 순</button><button type="button" data-sort="dist">가까운 순</button></span></div>
+                <div class="avg" id="avg" hidden><span id="avg-name"></span><b id="avg-price"></b></div>
+                <p class="msg" id="look-msg" role="status"></p>
+                <div id="stations"></div>
+                <button type="button" class="more" id="more" hidden></button>
+            </section>
+
+            <section class="panel">
+                <div class="panel-head"><h2>자주 가는 곳</h2><button type="button" class="link" id="add-open">+ 등록</button></div>
+                <div id="spots"></div>
+                <p class="small warn" id="no-phone" hidden>알림을 받을 휴대폰이 없어요. YeYe홈 앱에 로그인하면 거기로 보내 드려요.</p>
+            </section>
+            <p class="src" id="src"></p>
+        </div>
+
+        <!-- 변동 기록 (#h{자주 가는 곳 id}) -->
+        <div id="hist" hidden>
+            <button type="button" class="goback" id="hist-back"><span aria-hidden="true">‹</span> 변동 기록 <small id="hist-name"></small></button>
+            <section class="panel">
+                <div class="hd"><div class="won" id="hist-price"></div><div class="r" id="hist-diff"></div></div>
+                <div class="pick4 sm" id="ranges" role="group" aria-label="기간"></div>
+                <div class="leg" id="leg"></div>
+                <div class="chart" id="chart"></div>
+                <div class="ins" id="ins" hidden></div>
+                <p class="small muted" id="since" hidden></p>
+            </section>
+            <section class="panel">
+                <div class="panel-head"><h2>바뀐 날</h2></div>
+                <div id="log"></div>
+                <button type="button" class="more" id="log-more" hidden>더 보기</button>
+            </section>
+            <section class="panel">
+                <h2>이곳 설정</h2>
+                <form id="set-form" class="form">
+                    <label class="sw"><span>정한 값보다 싸지면 알림</span><input type="checkbox" id="set-alert"></label>
+                    <div class="target" id="set-target-row" hidden><span id="set-prod"></span><input id="set-target" inputmode="numeric" maxlength="5" aria-label="알림 받을 값"><span>원보다 싸지면</span></div>
+                    <label class="lab" for="set-name">이름</label>
+                    <input id="set-name" maxlength="20">
+                    <p class="msg" id="set-msg" role="status"></p>
+                    <div class="row-actions"><button type="submit" class="btn is-primary">저장</button><button type="button" class="btn is-danger" id="set-delete">등록 지우기</button></div>
+                </form>
+            </section>
+        </div>
+    </main>
+
+    <!-- 자주 가는 곳 등록 (#add) -->
+    <dialog class="sheet" id="add" aria-labelledby="add-title">
+        <form id="add-form" class="form">
+            <div class="panel-head"><h2 id="add-title">자주 가는 곳 등록</h2><button type="button" class="x" id="add-close" aria-label="닫기">✕</button></div>
+            <div class="lab">무엇을 볼까요?</div>
+            <div class="opts" data-name="kind"><button type="button" data-v="place">둘레에서 가장 싼 곳</button><button type="button" data-v="station">단골 주유소 한 곳</button></div>
+            <div id="add-place">
+                <div class="lab">이름</div>
+                <div class="opts" data-name="label"><button type="button" data-v="집">🏠 집</button><button type="button" data-v="회사">🏢 회사</button><button type="button" data-v="">직접 쓰기</button></div>
+                <input id="add-name" maxlength="20" placeholder="예: 할머니 댁" aria-label="이름" hidden>
+                <div class="lab">위치 <small>지도를 끌어 가운데에 맞춰 주세요</small></div>
+                <div class="map mini" id="add-map"></div>
+                <button type="button" class="btn wide" id="add-here">📍 지금 여기로</button>
+            </div>
+            <div class="lab" id="add-find-lab">주유소 이름으로 찾기</div>
+            <div class="find"><input id="add-q" type="search" maxlength="30" placeholder="예: 가나주유소" aria-label="주유소 이름"><button type="button" class="btn" id="add-find">찾기</button></div>
+            <div class="found" id="add-found"></div>
+            <div id="add-radius">
+                <div class="lab">둘레</div>
+                <div class="opts" data-name="radius"><button type="button" data-v="1000">1km</button><button type="button" data-v="3000">3km</button><button type="button" data-v="5000">5km</button></div>
+            </div>
+            <label class="sw"><span>정한 값보다 싸지면 알림</span><input type="checkbox" id="add-alert"></label>
+            <div class="target" id="add-target-row" hidden><span id="add-prod"></span><input id="add-target" inputmode="numeric" maxlength="5" aria-label="알림 받을 값"><span>원보다 싸지면</span></div>
+            <p class="msg" id="add-msg" role="status"></p>
+            <button type="submit" class="btn is-primary wide">등록</button>
+        </form>
+    </dialog>
+</body>
+</html>

@@ -308,6 +308,53 @@ def _create_schema(conn):
             created_at  TEXT NOT NULL
         );
 
+        -- 주유비 (fuel.py, /fuel/): 회원마다 자주 가는 곳. place는 둘레(radius m)에서 가장 싼 곳, station은 주유소 한 곳(uni_id).
+        -- alert를 켜면 prod(기름)가 target원보다 싸질 때 알림. alerted는 이미 알린 값 (다시 비싸지면 비움)
+        CREATE TABLE IF NOT EXISTS fuel_spots (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            kind       TEXT NOT NULL,
+            name       TEXT NOT NULL,
+            icon       TEXT NOT NULL,
+            lat        REAL,
+            lon        REAL,
+            radius     INTEGER,
+            uni_id     TEXT,
+            sigun      TEXT,
+            alert      INTEGER NOT NULL DEFAULT 0,
+            prod       TEXT NOT NULL,
+            target     INTEGER,
+            alerted    INTEGER,
+            created_at TEXT NOT NULL
+        );
+        -- 하루에 한 줄, 그날 마지막으로 받은 값. scope: s{자주 가는 곳 id} 둘레 최저가 · u{주유소 id} · g{시군구 코드} 평균
+        CREATE TABLE IF NOT EXISTS fuel_history (
+            scope  TEXT NOT NULL,
+            prod   TEXT NOT NULL,
+            day    TEXT NOT NULL,
+            price  INTEGER NOT NULL,
+            uni_id TEXT,
+            PRIMARY KEY (scope, prod, day)
+        );
+        -- 전에 본 주유소의 이름·주소·위치 (둘레 검색은 주소를 주지 않아 한 번 알면 다시 묻지 않게)
+        CREATE TABLE IF NOT EXISTS fuel_stations (
+            id    TEXT PRIMARY KEY,
+            name  TEXT,
+            brand TEXT,
+            addr  TEXT,
+            tel   TEXT,
+            sigun TEXT,
+            lat   REAL,
+            lon   REAL
+        );
+        -- 오피넷에서 받은 답 (하루 300번뿐이라 모두 함께 씀). at 받은 때, tried 마지막으로 해 본 때
+        CREATE TABLE IF NOT EXISTS fuel_cache (
+            key   TEXT PRIMARY KEY,
+            at    REAL NOT NULL,
+            tried REAL NOT NULL,
+            body  TEXT NOT NULL
+        );
+
         -- 회원마다 서버에 두는 화면 설정 (user_prefs.py): 대시보드 카드 배치·유지비 입력값 (value는 JSON)
         CREATE TABLE IF NOT EXISTS user_prefs (
             user_id    INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,

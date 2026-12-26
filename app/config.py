@@ -104,6 +104,9 @@ HOLIDAY_API_KEY = (os.environ.get('HOLIDAY_API_KEY') or '').strip() or APT_API_K
 # 충전기 빈자리 알림 (app/ev_charger.py, /charger/): 공공데이터포털 '한국환경공단_전기자동차 충전소 정보' 인증키.
 # 따로 없으면 APT_API_KEY를 씀 (활용 신청은 따로 해야 함). 없으면 충전기 화면이 설정 안내만 보여 줌
 EV_CHARGER_API_KEY = (os.environ.get('EV_CHARGER_API_KEY') or '').strip() or APT_API_KEY
+# 주유비 (app/fuel.py, /fuel/): 한국석유공사 오피넷 무료 API 인증키 (opinet.co.kr에 가입해 신청, 하루 300번).
+# 없으면 주유비 화면이 설정 안내만 보여 줌
+OPINET_API_KEY = (os.environ.get('OPINET_API_KEY') or '').strip()
 # 주식 (app/stocks.py, /stocks/): 토스증권 Open API 키 (토스증권 PC 웹 → 설정 → Open API에서 발급, NAS 공인 IP를 허용 IP에 등록).
 # 없으면 주식 화면이 설정 안내만 보여 줌. 조회만 하고 주문 API는 부르지 않음
 TOSS_CLIENT_ID = (os.environ.get('TOSS_CLIENT_ID') or '').strip()

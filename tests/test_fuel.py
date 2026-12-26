@@ -1,0 +1,204 @@
+"""주유비 (fuel.py): 좌표 변환, 하루 횟수·보관, 둘레·지역 순위, 자주 가는 곳, 변동 기록, 알림. 인터넷 없이 (fake_opinet)"""
+import os, pathlib, sys, tempfile, time
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.stdout.reconfigure(encoding='utf-8')
+import common
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', OPINET_API_KEY='')
+from datetime import date, datetime, timedelta
+import storage
+storage.init_db()
+import accounts, fuel, user_push
+import fake_opinet as fake
+
+
+def raises(fn, part):
+    try:
+        fn()
+    except fuel.FuelError as e:
+        assert part in str(e), e
+        return str(e)
+    raise AssertionError(f'오류가 나야 함: {part}')
+
+
+def called(path=None):
+    return [c for c in fake.calls if isinstance(c, tuple) and (path is None or c[0] == path)]
+
+
+def age(seconds):
+    """받아 둔 답을 그만큼 오래된 것으로"""
+    with storage._db() as conn, conn:
+        conn.execute("UPDATE fuel_cache SET at = at - ?, tried = tried - ?", (seconds, seconds))
+
+
+def member(name, features=('fuel',)):
+    common.member_login(login_id=name, features=list(features))
+    with storage._db() as conn:
+        return {'id': conn.execute("SELECT id FROM ledger_users WHERE login_id = ?", (name,)).fetchone()[0], 'owner': False}
+
+
+# 좌표: 지도(OpenStreetMap)에 있는 실제 주유소 자리와 30m 안, 되돌리면 그대로
+for x, y, lat, lon in [(314996.159, 544938.50758, 37.5027, 127.03629), (314681.8, 545833.6, 37.51073, 127.03264)]:
+    assert fuel._meters(*fuel.from_katec(x, y), lat, lon) < 30
+for lat in (33.2, 35.9, 38.5):
+    for lon in (125.1, 128.0, 130.9):
+        assert fuel._meters(lat, lon, *fuel.from_katec(*fuel.to_katec(lat, lon))) < .1
+print('COORD OK')
+
+# 키가 없으면 안내만, 부르지 않음
+A = member('driver1')
+assert not fuel.configured() and fuel.overview(A)['configured'] is False and fuel.tick() is None
+raises(lambda: fuel.areas(), 'OPINET_API_KEY')
+
+fake.install()
+# 키가 틀리면 빈 목록만 옴 → 키를 보라고 함
+fake.state['empty'] = True
+raises(lambda: fuel.areas(), '인증키')
+assert '인증키' in fuel.look(A, {'lat': 37.25, 'lon': 127.07, 'prod': 'B027'})['empty']
+fake.reset()
+with storage._db() as conn, conn:
+    conn.execute("DELETE FROM fuel_cache")
+print('KEY OK')
+
+# 지역: 싼 순, 평균, 주소
+assert fuel.areas()[1] == {'code': '02', 'name': '경기'} and fuel.areas('02')[1]['name'] == '수원시 영통구'
+got = fuel.look(A, {'sigun': '0204', 'prod': 'B027'})
+assert [s['price'] for s in got['stations']] == sorted(fake.BASE_PRICE['B027']) and got['center'] is None
+assert got['avg'] == {'sigun': '0204', 'name': '수원시 영통구', 'price': 1648}
+first = got['stations'][0]
+assert (first['name'], first['brand'], first['addr']) == ('가나주유소', '알뜰', '경기 수원시 영통구 예시로 101 (예시동)'), first
+raises(lambda: fuel.look(A, {'sigun': "02' OR", 'prod': 'B027'}), '지역')
+raises(lambda: fuel.look(A, {'lat': 48.8, 'lon': 2.3}), '우리나라')
+
+# 둘레: 거리, 반경 밖은 없음, 같은 것을 다시 보면 부르지 않음
+got = fuel.look(A, {'lat': fake.HOME[0], 'lon': fake.HOME[1], 'radius': 1000, 'prod': 'B027'})
+assert [s['name'] for s in got['stations']] == ['가나주유소', '파하주유소'] and abs(got['stations'][0]['dist'] - 716) < 5, got['stations']
+n = len(called())
+fuel.look(A, {'lat': fake.HOME[0], 'lon': fake.HOME[1], 'radius': 1000, 'prod': 'B027'})
+assert len(called()) == n and fuel.calls_today() == n + 2     # 키가 틀렸을 때의 두 번
+print('LOOK OK')
+
+# 받지 못하면 마지막 값을 그대로, 조금 뒤에 다시. 오류 글에 키가 없음
+age(4000)
+fake.state['down'] = True
+old = fuel.cheapest('0204', 'B027')
+assert old[0][0]['price'] == 1589 and time.time() - old[1] > 3900
+n = len(called())
+fuel.cheapest('0204', 'B027')
+assert len(called()) == n, '실패한 뒤 바로 또 부르지 않음'
+assert 'test-key' not in raises(lambda: fuel.cheapest('0113', 'B027'), '연결하지 못했어요')
+fake.state['down'] = False
+age(700)
+assert time.time() - fuel.cheapest('0204', 'B027')[1] < 5
+# 하루 횟수를 다 쓰면 부르지 않음 (정한 시각의 몫은 남김)
+with storage._db() as conn, conn:
+    storage._set_meta(conn, 'fuel_calls', f'{date.today().isoformat()}:{fuel.PEOPLE_LIMIT}')
+n = len(called())
+raises(lambda: fuel.cheapest('0113', 'D047'), '횟수')
+age(4000)
+assert fuel.cheapest('0204', 'B027')[0] and len(called()) == n
+fuel._mode.auto = True
+fuel.cheapest('0204', 'B027')
+fuel._mode.auto = False
+assert len(called()) == n + 1
+with storage._db() as conn, conn:
+    storage._set_meta(conn, 'fuel_calls', '2020-01-01:290')
+assert fuel.calls_today() == 0
+print('LIMIT OK')
+
+# 자주 가는 곳
+place = {'kind': 'place', 'name': '집', 'icon': '🏠', 'lat': fake.HOME[0], 'lon': fake.HOME[1], 'radius': 3000, 'prod': 'B027'}
+raises(lambda: fuel.add(A, {**place, 'name': '  '}), '이름')
+raises(lambda: fuel.add(A, {**place, 'alert': True, 'target': '12'}), '300')
+home = fuel.add(A, {**place, 'alert': True, 'target': '1,580'})
+s = home['spots'][0]
+assert home['added'] == s['id'] and (s['price'], s['station'], s['sigun'], s['target']) == (1589, '가나주유소', '0204', 1580), s
+assert s['diff'] is None and s['spark'] == [1589]
+fav = fuel.add(A, {'kind': 'station', 'uni_id': 'A0000003', 'prod': 'B027'})['spots'][1]
+assert (fav['name'], fav['price'], fav['kind']) == ('다라셀프주유소', 1612, 'station')
+raises(lambda: fuel.add(A, {'kind': 'station', 'uni_id': 'A0000003'}), '이미')
+raises(lambda: fuel.add(A, {'kind': 'station', 'uni_id': 'ZZZZ9999'}), '찾지 못했어요')
+assert [x['name'] for x in fuel.find('셀프')] == ['다라셀프주유소']
+raises(lambda: fuel.find('가'), '두 글자')
+# 남의 것은 보이지도, 고치지도 못함
+B = member('driver2')
+assert fuel.overview(B)['spots'] == []
+for fn in (lambda: fuel.remove(B, s['id']), lambda: fuel.update(B, s['id'], {'name': 'x'}), lambda: fuel.history(B, 'B027', 30, s['id']), lambda: fuel.look(B, {'spot': s['id']})):
+    raises(fn, '없는 곳')
+for i in range(3):
+    fuel.add(A, {**place, 'name': f'곳{i}'})
+raises(lambda: fuel.add(A, place), '5개')
+for x in fuel.spots(A['id'])[2:]:
+    fuel.remove(A, x['id'])
+# 고른 기름을 기억함
+assert fuel.overview(A, 'D047')['spots'][0]['price'] == 1489 and fuel.overview(A)['prod'] == 'D047'
+lpg = fuel.overview(A, 'K015')['spots']
+assert lpg[0]['price'] is None and 'LPG' in lpg[0]['error'] and 'LPG' in lpg[1]['error']
+fuel.overview(A, 'B027')
+print('SPOTS OK')
+
+# 변동 기록: 지난 값을 넣고 그날들이 나오는지, 기간 앞의 마지막 값이 첫 점이 됨
+today = date.today()
+ago = lambda n: (today - timedelta(days=n)).isoformat()
+with storage._db() as conn, conn:
+    for n, price, uid in [(45, 1640, 'A0000002'), (20, 1601, 'A0000002'), (1, 1593, 'A0000001')]:
+        conn.execute("INSERT INTO fuel_history VALUES(?, 'B027', ?, ?, ?)", (f"s{s['id']}", ago(n), price, uid))
+    conn.execute("INSERT INTO fuel_history VALUES('g0204', 'B027', ?, 1660, NULL)", (ago(10),))
+h = fuel.history(A, 'B027', 30, s['id'])
+assert [(p['day'], p['price']) for p in h['points']] == [(ago(30), 1640), (ago(20), 1601), (ago(1), 1593), (ago(0), 1589)], h['points']
+assert h['points'][-1]['name'] == '가나주유소' and h['first'] == ago(45) and [p['price'] for p in h['avg']] == [1660, 1648] and h['avg_name'] == '수원시 영통구'
+assert len(fuel.history(A, 'B027', 7, s['id'])['points']) == 3 and fuel.history(A, 'B027', '12', s['id'])['days'] == 30
+row = fuel.overview(A)['spots'][0]
+assert (row['diff'], row['diff_day'], row['spark']) == (-4, ago(1), [1640, 1601, 1593, 1589]), row
+print('HISTORY OK')
+
+# 알림: 정한 값보다 싸지면 한 번, 다시 비싸졌다 싸지면 또. 정한 시각에만
+sent = []
+send = lambda user, text, key: sent.append((user['id'], text)) or True
+at = lambda t: datetime.fromisoformat(f'{ago(0)} {t}')
+assert fuel._slot(at('09:19')) is None and fuel._slot(at('09:20')) == f'{ago(0)} 09:20' and fuel._slot(at('23:10')) is None
+assert fuel.tick(at('09:20'), send) == [] and fuel.tick(at('09:40'), send) is None, '아직 비쌈 / 같은 시각은 한 번만'
+fake.PRICE['A0000001', 'B027'] = 1575
+age(1300)
+got = fuel.tick(at('12:21'), send)
+assert len(got) == 1 and sent[0][0] == A['id'], got
+title, body = user_push.plain(got[0])
+assert title == '⛽ 집 둘레 휘발유가 1,575원이에요' and '가나주유소' in body and '어제보다 18원 내렸어요' in body and '1,580원보다 싸요' in body, (title, body)
+age(1300)
+assert fuel.tick(at('16:21'), send) == []
+fake.PRICE['A0000001', 'B027'] = 1580
+age(1300)
+assert fuel.tick(at('19:21'), send) == [], '정한 값과 같으면 싼 것이 아님'
+fake.PRICE['A0000001', 'B027'] = 1570
+age(1300)
+assert len(fuel.refresh(send)) == 1
+# 보내지 못했으면 다음에 다시, 기능이 꺼지면 보내지 않음
+fuel.update(A, s['id'], {'alert': True, 'prod': 'B027', 'target': 1590})
+assert fuel.refresh(lambda *a: False) == [] and len(fuel.refresh(send)) == 1
+fuel.update(A, s['id'], {'alert': True, 'prod': 'B027', 'target': 1591})
+accounts.set_features(A['id'], ['ev'])
+assert fuel.refresh(send) == []
+accounts.set_features(A['id'], ['fuel'])
+fuel.update(A, s['id'], {'alert': False})
+assert fuel.refresh(send) == [] and fuel.spots(A['id'])[0]['alert'] == 0
+# 받을 휴대폰이 없는 회원에게는 보낼 곳이 없음
+assert fuel._channel(A) is None and fuel._send(A, 'x') is False
+print('ALERT OK')
+
+# 지우면 그곳의 기록도 지워짐 (주유소 한 곳의 기록은 남음), 오래된 것 정리
+fuel.remove(A, s['id'])
+with storage._db() as conn, conn:
+    assert not conn.execute("SELECT 1 FROM fuel_history WHERE scope = ?", (f"s{s['id']}",)).fetchone()
+    assert conn.execute("SELECT 1 FROM fuel_history WHERE scope = 'uA0000001'").fetchone()
+    conn.execute("INSERT INTO fuel_history VALUES('uA0000001', 'B027', ?, 1500, NULL)", (ago(fuel.KEEP_DAYS + 1),))
+# 지도 그림: 우리나라 둘레만, 한 번 받으면 다시 받지 않음
+fake.calls.clear()
+assert fuel.tile(12, 3493, 1590)[:4] == b'\x89PNG' and fuel.tile(12, 3493, 1590) and len(fake.calls) == 1, fake.calls
+assert fuel.tile(12, 0, 0) is None and fuel.tile(3, 6, 3) is None and fuel.tile(19, 1, 1) is None and fuel.tile(12, 99999, 1) is None and len(fake.calls) == 1
+f = next(pathlib.Path(fuel.TILE_DIR).rglob('*.png'))
+os.utime(f, (1, 1))
+fuel.prune()
+assert not f.exists()
+with storage._db() as conn:
+    assert not conn.execute("SELECT 1 FROM fuel_history WHERE day < ?", (ago(fuel.KEEP_DAYS),)).fetchone()
+print('CLEAN OK')
+print('ALL OK')

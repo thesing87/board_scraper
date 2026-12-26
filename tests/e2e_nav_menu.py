@@ -70,7 +70,7 @@ try:
         assert js("return [...document.querySelectorAll('.site-nav-menu a')].every(a => { const r=a.getBoundingClientRect();"
                   " return r.height >= 40 && a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })"), width
         press(CAR)                                 # 다른 묶음을 누르면 앞의 것은 닫힘
-        assert menu() == ['car', 'ev,charger', ''], (width, menu())
+        assert menu() == ['car', 'ev,charger,fuel', ''], (width, menu())
         assert js("const m=document.querySelector('.site-nav-menu').getBoundingClientRect(); return m.left >= 0 && m.right <= innerWidth"), width
         press(CAR)                                 # 다시 누르면 접힘
         assert menu() is None

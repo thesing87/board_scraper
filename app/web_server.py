@@ -129,6 +129,7 @@ import memes
 import community
 import community_read
 import ev_charger
+import fuel
 import localai
 import localai_blender
 import claude_files
@@ -223,6 +224,11 @@ STATIC_FILES = {
     '/charger/': ('charger.html', 'text/html; charset=utf-8'),
     '/charger.js': ('charger.js', 'application/javascript; charset=utf-8'),
     '/charger.css': ('charger.css', 'text/css; charset=utf-8'),
+    # 주유비 (지역·둘레의 싼 주유소, 자주 가는 곳, 변동 기록, fuel.py). 지도는 fuel-map.js, 지도 그림은 /api/fuel/tile/
+    '/fuel/': ('fuel.html', 'text/html; charset=utf-8'),
+    '/fuel.js': ('fuel.js', 'application/javascript; charset=utf-8'),
+    '/fuel-map.js': ('fuel-map.js', 'application/javascript; charset=utf-8'),
+    '/fuel.css': ('fuel.css', 'text/css; charset=utf-8'),
     # 로컬 AI (관리자만, localai.py): 집 PC 전원, 대화·그림·영상·소리·3D·도트 (도트 창 ai-dots.js, 블렌더 작품 ai-blender.js, 돌려 보는 화면 ai-model.js는 three.js를 씀: /vendor/three/)
     '/ai/': ('ai.html', 'text/html; charset=utf-8'),
     '/ai.js': ('ai.js', 'application/javascript; charset=utf-8'),
@@ -912,11 +918,13 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             elif pure_path in ('/card', '/card/'):
                 # 예전 '카드 혜택 한도' 화면 → 카드 실적
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': '/cards/'})
-            elif pure_path in ('/ai', '/admin', '/board', '/ev', '/charger', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/games/seogo', '/games/kkachi', '/games/bagknight', '/games/submarine', '/games/minicar', '/games/skyisle', '/games/hole', '/games/blackbell', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
+            elif pure_path in ('/ai', '/admin', '/board', '/ev', '/charger', '/fuel', '/cards', '/stats', '/apt', '/games', '/games/sudoku', '/games/seogo', '/games/kkachi', '/games/bagknight', '/games/submarine', '/games/minicar', '/games/skyisle', '/games/hole', '/games/blackbell', '/comics', '/videos', '/stocks', '/karaoke', '/memes', '/interior'):
                 # 끝 슬래시 없이 들어오면 붙여서 (페이지 안의 상대 주소가 맞도록)
                 self._send_body(301, b'', 'text/plain; charset=utf-8', {'Location': pure_path + '/'})
             elif pure_path.startswith('/api/ai/file/'):
                 self._send_ai_file(pure_path)
+            elif self.FUEL_TILE_RE.fullmatch(pure_path):
+                self._send_fuel_tile(*map(int, self.FUEL_TILE_RE.fullmatch(pure_path).groups()))
             elif self.VENDOR_RE.fullmatch(pure_path):
                 self._serve_vendor(pure_path)
             elif self.AVATAR_RE.fullmatch(pure_path):
@@ -1333,6 +1341,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         '/api/games/minicar/live': ('_handle_minicar_live', '거실 그랑프리 함께 달리기'),
         '/api/games/blackbell/live': ('_handle_blackbell_live', '검은 종 함께 하기'),
         '/api/ev-charger': ('_handle_ev_charger', '충전기 알림 처리'),
+        '/api/fuel': ('_handle_fuel', '주유비 처리'),
         '/api/apt': ('_handle_apt', '실거래가 처리'),
         '/api/comics/session': ('_handle_comics_session', '만화 로그인 처리'),
         '/api/comics/progress': ('_handle_comics_progress', '만화 읽은 위치 저장'),
@@ -4025,6 +4034,46 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         except ev_charger.ChargerError as e:
             self._send_json(400, False, f'❌ {e}')
 
+    def _handle_fuel(self):
+        """주유비 (fuel.py). '주유비' 기능을 받은 회원마다 자기 자주 가는 곳만: {action: home {prod?} · look {prod, spot | sigun | lat, lon, radius}
+        · areas {sido?} · find {q, sido?} · station {id} · add {...} · set {id, name?, alert?, prod?, target?} · delete {id}
+        · history {spot | sigun, prod, days}}"""
+        params = self._body
+        user = self._feature_user(params.get('password', ''), 'fuel', '주유비')
+        if not user:
+            return
+        actions = {
+            'home': lambda: fuel.overview(user, params.get('prod')),
+            'look': lambda: fuel.look(user, params),
+            'areas': lambda: {'areas': fuel.areas(params.get('sido'))},
+            'find': lambda: {'stations': fuel.find(params.get('q'), params.get('sido'))},
+            'station': lambda: fuel.station(params.get('id')),
+            'add': lambda: fuel.add(user, params),
+            'set': lambda: fuel.update(user, params.get('id'), params),
+            'delete': lambda: fuel.remove(user, params.get('id')),
+            'history': lambda: fuel.history(user, params.get('prod'), params.get('days'), params.get('spot'), params.get('sigun')),
+        }
+        fn = actions.get(params.get('action'))
+        if fn is None:
+            self._send_json(400, False, '❌ 지원하지 않는 작업입니다.')
+            return
+        try:
+            self._send_data(200, {'success': True, **fn()})
+        except fuel.FuelError as e:
+            self._send_json(400, False, f'❌ {e}')
+
+    FUEL_TILE_RE = re.compile(r'/api/fuel/tile/(\d{1,2})/(\d{1,6})/(\d{1,6})\.png')
+
+    def _send_fuel_tile(self, z, x, y):
+        """주유비 지도 그림 (fuel.tile): 로그인한, 주유비 기능을 받은 사람만"""
+        if not self._board_access(feature='fuel'):
+            return
+        body = fuel.tile(z, x, y)
+        if body is None:
+            self._send_json(404, False, '❌ 지도 그림이 없어요.')
+            return
+        self._send_body(200, body, 'image/png', cache_control='private, max-age=604800')
+
     def _handle_apt_lookup(self, lawd_cd, apt_seq):
         """실거래가 찾아보기 (로그인 없이): 지역 거래는 apt_trades가 하루 동안 보관해 두고 씀.
         새 지역을 받는 것은 실거래가 API를 수십 번 부르므로 접속자마다 APT_LOOKUP_WINDOW초에 APT_LOOKUP_LIMIT곳까지"""
@@ -4374,6 +4423,7 @@ def run_api_server():
     karaoke.start()
     stock_alerts.start()
     ev_charger.start()
+    fuel.start()
     localai.start()
     karaoke_pc.start()
     cards.start()

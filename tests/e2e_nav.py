@@ -21,11 +21,11 @@ BASE = f'http://127.0.0.1:{port}'
 srv = web_server.ThreadedHTTPServer(('127.0.0.1', port), web_server.KeywordAPIServer)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-PAGES = {'/': 'home', '/cards/': 'card', '/apt/': 'apt', '/stats/': 'stats', '/ev/': 'ev', '/charger/': 'charger', '/board/': 'board', '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games', '/games/bagknight/': 'games', '/games/submarine/': 'games', '/games/minicar/': 'games', '/games/skyisle/': 'games', '/games/hole/': 'games', '/games/blackbell/': 'games', '/comics/': 'comics', '/yeye/': 'yeye', '/ledger/': 'ledger', '/duty/': 'duty', '/memo/': 'memo', '/stocks/': 'stocks', '/karaoke/': 'karaoke', '/memes/': 'memes', '/interior/': 'interior'}
-ADMIN_ONLY = ('ai', 'charger', 'interior', 'card', 'yeye', 'ledger', 'duty', 'memo', 'stocks', 'karaoke', 'comics', 'videos')
-KEYS = ['home', 'board', 'popular', 'memes', 'apt', 'ev', 'charger', 'comics', 'videos', 'ai', 'yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'interior', 'karaoke', 'games']
+PAGES = {'/': 'home', '/cards/': 'card', '/apt/': 'apt', '/stats/': 'stats', '/ev/': 'ev', '/charger/': 'charger', '/fuel/': 'fuel', '/board/': 'board', '/games/': 'games', '/games/sudoku/': 'games', '/games/seogo/': 'games', '/games/kkachi/': 'games', '/games/bagknight/': 'games', '/games/submarine/': 'games', '/games/minicar/': 'games', '/games/skyisle/': 'games', '/games/hole/': 'games', '/games/blackbell/': 'games', '/comics/': 'comics', '/yeye/': 'yeye', '/ledger/': 'ledger', '/duty/': 'duty', '/memo/': 'memo', '/stocks/': 'stocks', '/karaoke/': 'karaoke', '/memes/': 'memes', '/interior/': 'interior'}
+ADMIN_ONLY = ('ai', 'charger', 'fuel', 'interior', 'card', 'yeye', 'ledger', 'duty', 'memo', 'stocks', 'karaoke', 'comics', 'videos')
+KEYS = ['home', 'board', 'popular', 'memes', 'apt', 'ev', 'charger', 'fuel', 'comics', 'videos', 'ai', 'yeye', 'stocks', 'ledger', 'card', 'duty', 'memo', 'interior', 'karaoke', 'games']
 # 한 칸으로 묶이는 화면들: 그 안의 화면에 있으면 칸이 묶음 이름 대신 지금 화면이 됨. 하나만 쓸 수 있으면 묶지 않음
-GROUPS = {'community': ['board', 'popular', 'memes'], 'car': ['ev', 'charger']}
+GROUPS = {'community': ['board', 'popular', 'memes'], 'car': ['ev', 'charger', 'fuel']}
 def folded(keys, current):
     out = []
     for k in keys:
@@ -61,8 +61,8 @@ try:
             assert js("return [...document.querySelectorAll('.site-nav [data-nav]')].map(a => a.dataset.nav)") == expected, path
             # 수집 통계는 메뉴에 없음 (관리자 페이지의 탭, 회원은 대시보드 카드로)
             assert js("return [...document.querySelectorAll('.site-nav [aria-current=page]')].map(a => a.dataset.nav)") == ([] if key == 'stats' else [key]), path
-            # 묶음 안의 화면: 묶음 이름 대신 지금 화면 이름이 진한 칸으로 (게시판·밈·충전기. 유지비는 이 회원이 자동차에서 하나만 쓸 수 있어 묶이지 않음)
-            here = {'board': ['게시판', '커뮤니티: 게시판 · 인기글 · 밈'], 'memes': ['밈', '커뮤니티: 게시판 · 인기글 · 밈'], 'charger': ['충전기', '자동차: 유지비 · 충전기']}.get(key)
+            # 묶음 안의 화면: 묶음 이름 대신 지금 화면 이름이 진한 칸으로 (게시판·밈·충전기·주유비. 유지비는 이 회원이 자동차에서 하나만 쓸 수 있어 묶이지 않음)
+            here = {'board': ['게시판', '커뮤니티: 게시판 · 인기글 · 밈'], 'memes': ['밈', '커뮤니티: 게시판 · 인기글 · 밈'], 'charger': ['충전기', '자동차: 유지비 · 충전기'], 'fuel': ['주유비', '자동차: 유지비 · 주유비']}.get(key)
             assert js("const b=document.querySelector('.site-nav button.is-current[aria-current=page]'); return b && [b.querySelector('.site-nav-short').textContent, b.title]") == here, path
             assert js("return document.documentElement.scrollWidth <= innerWidth"), (path, width)
             compact = js("return document.querySelector('.site-nav').classList.contains('is-compact')")

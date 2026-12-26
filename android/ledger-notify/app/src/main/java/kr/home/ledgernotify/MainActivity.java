@@ -71,20 +71,21 @@ import java.io.File;
  * 1.73부터: 게임 탭에서 게임을 여는 동안 전체화면 (applyFull). 게임 목록·다른 탭으로 가면 원래대로
  * 1.75부터: 게임을 여는 동안에는 화면 옆을 밀어 뒤로 가지 않음 (holdEdges). 아래 단추 줄의 뒤로 단추는 그대로
  * 1.71부터: 앱 아이콘을 길게 누르면 '노래 녹음 시작' (SongShortcut) → 노래 탭을 열고 바로 녹음
+ * 1.77부터: '주유비' 탭(/fuel/, 처음에는 더보기에). 페이지가 지금 위치를 물으면 앱의 위치 권한을 물음 (onGeolocationPermissionsShowPrompt)
  */
 public class MainActivity extends Activity implements Updater.Host {
     private static final int PICK_FILE = 1, PICK_PHOTO = 2;
-    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3, TAB_MEMO = 4, TAB_STOCK = 5, TAB_SONG = 6, TAB_CARD = 7, TAB_ROOM = 8;
-    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/", "/memo/", "/stocks/", "/karaoke/", "/cards/", "/interior/"};
+    static final int TAB_LEDGER = 0, TAB_DUTY = 1, TAB_HOME = 2, TAB_GAME = 3, TAB_MEMO = 4, TAB_STOCK = 5, TAB_SONG = 6, TAB_CARD = 7, TAB_ROOM = 8, TAB_FUEL = 9;
+    private static final String[] PATHS = {"/ledger/", "/duty/", "/yeye/", "/games/", "/memo/", "/stocks/", "/karaoke/", "/cards/", "/interior/", "/fuel/"};
     /** 탭 이름·아이콘 (TAB_* 순서) */
-    static final String[] TAB_NAMES = {"가계부", "근무표", "홈", "게임", "메모", "주식", "노래", "카드", "인테리어"};
+    static final String[] TAB_NAMES = {"가계부", "근무표", "홈", "게임", "메모", "주식", "노래", "카드", "인테리어", "주유비"};
     static final int[] TAB_ICONS = {R.drawable.ic_tab_ledger, R.drawable.ic_tab_duty, R.drawable.ic_tab_home, R.drawable.ic_tab_game,
-            R.drawable.ic_tab_memo, R.drawable.ic_tab_stock, R.drawable.ic_tab_song, R.drawable.ic_tab_card, R.drawable.ic_tab_room};
+            R.drawable.ic_tab_memo, R.drawable.ic_tab_stock, R.drawable.ic_tab_song, R.drawable.ic_tab_card, R.drawable.ic_tab_room, R.drawable.ic_tab_fuel};
     /** 고른 탭의 안쪽을 희게 채운 아이콘 (밝은 화면, 1.72부터). 선만 있는 주식은 없음(0) */
     private static final int[] TAB_ICONS_ON = {R.drawable.ic_tab_ledger_on, R.drawable.ic_tab_duty_on, R.drawable.ic_tab_home_on, R.drawable.ic_tab_game_on,
-            R.drawable.ic_tab_memo_on, 0, R.drawable.ic_tab_song_on, R.drawable.ic_tab_card_on, R.drawable.ic_tab_room_on};
+            R.drawable.ic_tab_memo_on, 0, R.drawable.ic_tab_song_on, R.drawable.ic_tab_card_on, R.drawable.ic_tab_room_on, R.drawable.ic_tab_fuel_on};
     /** 홈 말고 고를 수 있는 탭, 더보기 판·편집 화면에 놓는 순서 (1.58부터) */
-    static final int[] TAB_ORDER = {TAB_STOCK, TAB_LEDGER, TAB_CARD, TAB_DUTY, TAB_MEMO, TAB_ROOM, TAB_SONG, TAB_GAME};
+    static final int[] TAB_ORDER = {TAB_STOCK, TAB_LEDGER, TAB_CARD, TAB_DUTY, TAB_MEMO, TAB_ROOM, TAB_FUEL, TAB_SONG, TAB_GAME};
     /** 위쪽 줄에 홈 말고 둘 수 있는 탭 수 (홈 + 이만큼 + 더보기) */
     static final int TOP_MAX = 4;
     /** 이 탭으로 열기 (근무표 위젯을 누름) */
@@ -98,7 +99,7 @@ public class MainActivity extends Activity implements Updater.Host {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;                     // 지금 보이는 탭의 웹 화면
     private final WebView[] webs = new WebView[PATHS.length];
-    private final String[] loaded = {"", "", "", "", "", "", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
+    private final String[] loaded = {"", "", "", "", "", "", "", "", "", ""};   // 탭마다 띄운 주소 (가계부 외에는 그 탭을 처음 볼 때 엶)
     // 앱이 탭에 새 페이지를 엶(홈 카드 → 가계부 그 기록 등): 다 읽으면 그 탭의 이전 기록을 지워, 뒤로가기가
     // 예전 가계부 페이지 전체로 돌아가지 않고 페이지 안의 열린 것을 닫은 뒤 홈 탭으로 감
     private final boolean[] freshLoad = new boolean[PATHS.length];
@@ -158,7 +159,7 @@ public class MainActivity extends Activity implements Updater.Host {
         boolean shared = takeShare(getIntent());
         // 홈부터 (금액 인식 알림·가계부 변경 알림을 눌러 열면 가계부, 근무표 위젯·근무표 변경 알림을 눌러 열면 근무표, 메모 알림이면 메모)
         selectTab(openInbox || isLedgerPush(getIntent()) ? TAB_LEDGER : isDutyPush(getIntent()) ? TAB_DUTY
-                : isMemoPush(getIntent()) || shared ? TAB_MEMO : getIntent().getIntExtra(EXTRA_TAB, TAB_HOME));
+                : isMemoPush(getIntent()) || shared ? TAB_MEMO : isFuelPush(getIntent()) ? TAB_FUEL : getIntent().getIntExtra(EXTRA_TAB, TAB_HOME));
         recordWanted = SongShortcut.take(this, getIntent()) && store.stocksTab();
         SongShortcut.show(this, store.stocksTab());
         DutyPush.ensureChannel(this);
@@ -188,6 +189,11 @@ public class MainActivity extends Activity implements Updater.Host {
     /** 메모 알림을 누름 (1.37부터) */
     private static boolean isMemoPush(Intent i) {
         return DutyPush.KIND_MEMO.equals(i.getStringExtra(DutyPush.EXTRA_KIND));
+    }
+
+    /** 주유비 알림을 누름 (1.77부터) */
+    private static boolean isFuelPush(Intent i) {
+        return DutyPush.KIND_FUEL.equals(i.getStringExtra(DutyPush.EXTRA_KIND));
     }
 
     /** 알림에서 누른 메모 (메모 페이지가 준비되면 그 메모를 엶) */
@@ -314,6 +320,10 @@ public class MainActivity extends Activity implements Updater.Host {
         } else if (isLedgerPush(intent) && !loadedSite.isEmpty()) {
             selectTab(TAB_LEDGER);
             webs[TAB_LEDGER].reload();
+        } else if (isFuelPush(intent) && !loadedSite.isEmpty()) {
+            boolean seen = !loaded[TAB_FUEL].isEmpty();
+            selectTab(TAB_FUEL);
+            if (seen) webs[TAB_FUEL].reload();
         } else if (intent.hasExtra(EXTRA_TAB)) {
             selectTab(intent.getIntExtra(EXTRA_TAB, TAB_HOME));
             recordWanted = SongShortcut.take(this, intent) && store.stocksTab();
@@ -370,6 +380,15 @@ public class MainActivity extends Activity implements Updater.Host {
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
             }
         }
+        if (code == ASK_LOCATION) {
+            // 정확한 위치 대신 '대략적인 위치'만 허락해도 됨
+            answerLocation(hasLocation());
+            if (!hasLocation() && System.currentTimeMillis() - askedLocationAt < 500
+                    && !shouldShowRequestPermissionRationale(android.Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                toast("권한 → 위치에서 허용해 주세요");
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            }
+        }
         if (code == ASK_PRACTICE_MIC) {
             boolean ok = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
             if (ok) PracticeMic.start(this);   // 페이지는 practiceRead로 켜진 것을 봄
@@ -409,7 +428,23 @@ public class MainActivity extends Activity implements Updater.Host {
         }
     }
 
-    private static final int ASK_CALENDAR = 4, ASK_MIC = 6, ASK_CALENDAR_WRITE = 7, ASK_STORAGE = 8, ASK_WEB_MIC = 9, ASK_PRACTICE_MIC = 10;
+    private static final int ASK_CALENDAR = 4, ASK_MIC = 6, ASK_CALENDAR_WRITE = 7, ASK_STORAGE = 8, ASK_WEB_MIC = 9, ASK_PRACTICE_MIC = 10, ASK_LOCATION = 11;
+    // 주유비의 '지금 여기'가 위치를 달라고 했는데 앱 권한을 묻는 중 (1.77부터)
+    private android.webkit.GeolocationPermissions.Callback pendingLocation;
+    private String pendingLocationOrigin;
+    private long askedLocationAt;
+
+    private boolean hasLocation() {
+        return checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** 기다리던 페이지에 답함. 기억하지 않게(retain false) 해서 앱 권한을 끄면 다음에는 다시 물음 */
+    private void answerLocation(boolean ok) {
+        android.webkit.GeolocationPermissions.Callback cb = pendingLocation;
+        pendingLocation = null;
+        if (cb != null) cb.invoke(pendingLocationOrigin, ok, false);
+    }
+
     private android.webkit.PermissionRequest pendingWebMic;   // 노래 음정 연습이 마이크를 달라고 했는데 앱 권한을 묻는 중
     private String pendingPhotoUrl;   // 8.x·9에서 저장소 권한을 물은 뒤 이어서 받을 사진
     private volatile boolean inFront;   // 앱 화면이 앞에 있음 (음정 연습 마이크는 이때만 켬)
@@ -1415,8 +1450,8 @@ public class MainActivity extends Activity implements Updater.Host {
                 if ((u.getPath() == null ? "" : u.getPath()).startsWith("/api/ledger/")) return false;
                 // 로그인해야 여는 화면(게임 등)이 보낸 로그인 창 (/board/?next=그 화면): 그 탭 안에서 열고, 로그인하면 원래 화면으로
                 if (loginFor(u)) return false;
-                // 앱에서는 홈·가계부·카드·근무표·메모·인테리어·주식·노래·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
-                toast("앱에서는 가계부·카드·근무표·메모·인테리어·주식·노래·게임만 볼 수 있어요");
+                // 앱에서는 홈·가계부·카드·근무표·메모·인테리어·주유비·주식·노래·게임만: 같은 사이트라도 그 밖(대시보드·동영상 등)으로는 가지 않음
+                toast("앱에서는 가계부·카드·근무표·메모·인테리어·주유비·주식·노래·게임만 볼 수 있어요");
                 return true;
             }
             if (view == webs[target]) return false;
@@ -1513,6 +1548,24 @@ public class MainActivity extends Activity implements Updater.Host {
         @Override
         public void onPermissionRequestCanceled(android.webkit.PermissionRequest req) {
             if (pendingWebMic == req) pendingWebMic = null;
+        }
+
+        /** 주유비의 '지금 여기'(페이지의 navigator.geolocation, 1.77부터): 우리 사이트가 물을 때만.
+         *  앱에 위치 권한이 없으면 먼저 물어보고, 답을 받으면 onRequestPermissionsResult(ASK_LOCATION)에서 이어서 */
+        @Override
+        public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback cb) {
+            if (!sameSite(Uri.parse(origin))) { cb.invoke(origin, false, false); return; }
+            if (hasLocation()) { cb.invoke(origin, true, false); return; }
+            answerLocation(false);
+            pendingLocation = cb;
+            pendingLocationOrigin = origin;
+            askedLocationAt = System.currentTimeMillis();
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION, android.Manifest.permission.ACCESS_FINE_LOCATION}, ASK_LOCATION);
+        }
+
+        @Override
+        public void onGeolocationPermissionsHidePrompt() {
+            pendingLocation = null;
         }
 
         /** 관리자 칸의 앱 파일 올리기, 가계부 사진 붙이기(사진은 PhotoPick이 JPEG로 바꿔 넘김) 등 <input type=file> */

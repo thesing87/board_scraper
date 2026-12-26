@@ -1,6 +1,6 @@
 // 모든 페이지 공통 바로가기 메뉴 + 통합 다크 모드(auto/light/dark) + 공유 버튼.
 //  - 두 줄 메뉴(B안): 윗줄 사이트 기능, 아랫줄 'YeYe홈' 기능 (YeYe홈 기능이 둘 이상 보일 때). 묶음 칸 말고는 모두 한 번 탭으로 이동
-//  - 묶음(GROUPS): 게시판·인기글·밈은 '커뮤니티', 유지비·충전기는 '자동차' 한 칸 (연한 파란 바탕에 이름 뒤 ›). 누르면 이동하지 않고 아래로 목록만 펼쳐지고, 고르면 그 화면으로.
+//  - 묶음(GROUPS): 게시판·인기글·밈은 '커뮤니티', 유지비·충전기·주유비는 '자동차' 한 칸 (연한 파란 바탕에 이름 뒤 ›). 누르면 이동하지 않고 아래로 목록만 펼쳐지고, 고르면 그 화면으로.
 //    묶음 안의 화면에서는 칸 이름이 지금 화면 이름으로 바뀌고('커뮤니티' 자리에 '밈'), 다른 화면으로 가면 돌아옴. 쓸 수 있는 것이 하나뿐이면 묶지 않고 그 이름 그대로
 //  - 넓은 화면: 조용한 고스트 탭 + 현재 페이지 강조 알약 (폭이 모자라면 줄 안에서 줄바꿈)
 //  - 휴대폰(<=820px): 줄마다 슬림 가로 스크롤 칩, 지금 페이지 칩이 보이게 자동 스크롤
@@ -106,6 +106,7 @@
         { key: 'apt', feature: 'apt', href: '/apt/', label: '실거래가', short: '실거래', color: '#993556', icon: '<rect x="5" y="3" width="14" height="18" rx="1.5"></rect><path d="M9 7h1.5M13.5 7H15M9 11h1.5M13.5 11H15M9 15h1.5M13.5 15H15"></path>' },
         { key: 'ev', group: 'car', feature: 'ev', href: '/ev/', label: '유지비', short: '유지비', color: '#0B7A5E', icon: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"></path>' },
         { key: 'charger', group: 'car', feature: 'charger', href: '/charger/', label: '충전기', short: '충전기', color: '#0E9F6E', icon: '<path d="M7 3v5M13 3v5M5 8h10v4a5 5 0 0 1-10 0z"></path><path d="M10 17v2a2 2 0 0 0 2 2h3a3 3 0 0 0 3-3v-6"></path>' },
+        { key: 'fuel', group: 'car', feature: 'fuel', href: '/fuel/', label: '주유비', short: '주유비', color: '#B4540A', icon: '<path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h6A1.5 1.5 0 0 1 14 5.5V20"></path><path d="M3.5 20h12M7.5 7.5h4v3.5h-4z"></path><path d="M14 12h1.5a1.5 1.5 0 0 1 1.5 1.5V16a1.5 1.5 0 0 0 3 0V9l-3-3"></path>' },
         { key: 'comics', feature: 'comics', href: '/comics/', label: '만화', short: '만화', color: '#BE185D', icon: '<path d="M3 5.5C5.5 4.5 8.5 4.5 12 6c3.5-1.5 6.5-1.5 9-.5v13c-2.5-1-5.5-1-9 .5-3.5-1.5-6.5-1.5-9-.5z"></path><path d="M12 6v13.5"></path>' },
         { key: 'videos', feature: 'videos', secret: true, href: '/videos/', label: '동영상', short: '동영상', color: '#7C3AED', icon: '<rect x="3" y="5" width="18" height="14" rx="2.5"></rect><path d="M10 9.5v5l4.5-2.5z"></path>' },
         // 수집 통계(/stats/)는 메뉴에 없음: 관리자 페이지의 탭 (아래 .site-subnav), 허락받은 회원은 대시보드 카드로

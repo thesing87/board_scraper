@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 고른 탭(밝은 화면, 1.72부터): ic_tab_fuel과 같은 선에 안쪽만 흰색 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,20V5.5A1.5,1.5 0,0 1,6.5 4h6A1.5,1.5 0,0 1,14 5.5V20z" />
+    <path
+        android:strokeColor="#FF111111"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5,20V5.5A1.5,1.5 0,0 1,6.5 4h6A1.5,1.5 0,0 1,14 5.5V20M3.5,20h12M7.5,7.5h4v3.5h-4zM14,12h1.5a1.5,1.5 0,0 1,1.5 1.5V16a1.5,1.5 0,0 0,3 0V9l-3,-3" />
+</vector>
