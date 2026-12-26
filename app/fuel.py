@@ -249,6 +249,12 @@ def _text(v):
     return ' '.join(str(v or '').split())
 
 
+def _shop(v):
+    """상호에서 회사 표시를 뺌: 'HD현대오일뱅크㈜직영 가나주유소' → 'HD현대오일뱅크 직영 가나주유소'"""
+    v = _text(v)
+    return _text(re.sub(r'\(\s*[주유]\s*\)|㈜|주식회사|유한회사', ' ', v)) or v
+
+
 def _uid(v):
     v = _text(v)
     return v if re.fullmatch(r'[A-Za-z0-9]{4,20}', v) else ''
@@ -258,7 +264,7 @@ def _station(r):
     x, y = _num(r.get('GIS_X_COOR')), _num(r.get('GIS_Y_COOR'))
     lat, lon = from_katec(x, y) if x and y else (None, None)
     code = _text(r.get('POLL_DIV_CO') or r.get('POLL_DIV_CD'))      # 안내에는 CD, 실제 답은 CO
-    return {'id': _uid(r.get('UNI_ID')), 'name': _text(r.get('OS_NM')), 'brand': BRANDS.get(code, ''),
+    return {'id': _uid(r.get('UNI_ID')), 'name': _shop(r.get('OS_NM')), 'brand': BRANDS.get(code, ''),
             'addr': _text(r.get('NEW_ADR')) or _text(r.get('VAN_ADR')), 'tel': _text(r.get('TEL')), 'sigun': _text(r.get('SIGUNCD')),
             'lat': round(lat, 6) if lat else None, 'lon': round(lon, 6) if lon else None}
 
@@ -385,25 +391,34 @@ def areas(sido=None):
     return out
 
 
-def find(query, sido=None):
-    """이름으로 주유소 찾기: 오피넷 상호 검색 + 전에 본 주유소"""
-    q = _text(query)
-    if len(q) < 2:
+def _plain(name):
+    return re.sub(r'\s', '', name or '').lower()
+
+
+def find(query, prod=None, lat=None, lon=None):
+    """등록할 주유소 찾기: 지도 둘레 5km에서 이름으로 (이름을 비우면 모두), 그리고 전에 본 주유소. 가까운 순.
+    오피넷의 상호 검색(searchByName)은 일반 API 키로는 늘 빈 답이라 쓰지 않음 (2026-12-26에 실제 키로 확인)"""
+    q, near, err = _plain(_text(query)), [], None
+    here = _point(lat, lon) if lat is not None else None
+    if len(q) == 1 or not (q or here):
         raise FuelError('주유소 이름을 두 글자 이상 넣어 주세요.')
-    err = None
-    try:
-        rows, _ = _rows('searchByName.do', ttl=86400, osnm=q[:30], **({'area': sido} if re.fullmatch(r'\d{2}', str(sido or '')) else {}))
-        out = _merge([s for s in map(_station, rows) if s['id']])
-    except FuelError as e:
-        out, err = [], e
-    have = {s['id'] for s in out}
-    like = '%' + re.sub(r'([\\%_])', r'\\\1', q) + '%'
-    with _db() as conn:
-        out += [dict(r) for r in conn.execute(f"SELECT id, {', '.join(INFO)} FROM fuel_stations WHERE name LIKE ? ESCAPE '\\' ORDER BY name LIMIT 30", (like,))
-                if r['id'] not in have]
+    if here:
+        try:
+            near = around(*here, RADII[-1], _prod(prod))[0]
+        except FuelError as e:
+            err = e
+    out = [s for s in near if q in _plain(s['name'])]
+    if q:
+        have = {s['id'] for s in out}
+        with _db() as conn:
+            seen = [dict(r) for r in conn.execute(f"SELECT id, {', '.join(INFO)} FROM fuel_stations") if r['id'] not in have and q in _plain(r['name'])]
+        for s in seen:
+            s['dist'] = round(_meters(*here, s['lat'], s['lon'])) if here and s['lat'] else None
+        out += seen
     if err and not out:
         raise err
-    return out[:30]
+    out.sort(key=lambda s: (s['dist'] is None, s['dist'] or 0, s['name'] or ''))
+    return [{k: s.get(k) for k in ('id', 'name', 'brand', 'addr', 'lat', 'lon', 'dist')} for s in out[:30]]
 
 
 # ==========================================

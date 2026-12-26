@@ -66,7 +66,7 @@ def answer(path, p):
     def row(uid, prod=None):
         name, brand, addr, *_ = STATIONS[uid]
         x, y = place(uid)
-        return {'UNI_ID': uid, 'POLL_DIV_CO': brand, 'OS_NM': name, 'GIS_X_COOR': x, 'GIS_Y_COOR': y, **({'PRICE': PRICE.get((uid, prod))} if prod else {})}
+        return {'UNI_ID': uid, 'POLL_DIV_CO': brand, 'OS_NM': '(주) ' + name if uid == 'A0000005' else name, 'GIS_X_COOR': x, 'GIS_Y_COOR': y, **({'PRICE': PRICE.get((uid, prod))} if prod else {})}
     if path == 'areaCode.do':
         return [{'AREA_CD': c, 'AREA_NM': n} for c, n in AREAS.get(p.get('area'), [])]
     if path == 'aroundAll.do':
@@ -83,8 +83,6 @@ def answer(path, p):
                  'OIL_PRICE': [{'PRODCD': prod, 'PRICE': price} for (uid, prod), price in PRICE.items() if uid == p['id']]}]
     if path == 'avgSigunPrice.do':
         return [{'SIGUNCD': '0204', 'SIGUNNM': '수원시 영통구', 'PRODCD': p['prodcd'], 'PRICE': AVERAGE[p['prodcd']]}] if p['prodcd'] in AVERAGE else []
-    if path == 'searchByName.do':
-        return [{**row(uid), 'NEW_ADR': STATIONS[uid][2]} for uid in STATIONS if p['osnm'] in STATIONS[uid][0]]
     raise AssertionError(path)
 
 

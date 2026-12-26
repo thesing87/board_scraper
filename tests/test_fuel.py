@@ -119,6 +119,20 @@ raises(lambda: fuel.add(A, {'kind': 'station', 'uni_id': 'A0000003'}), '이미')
 raises(lambda: fuel.add(A, {'kind': 'station', 'uni_id': 'ZZZZ9999'}), '찾지 못했어요')
 assert [x['name'] for x in fuel.find('셀프')] == ['다라셀프주유소']
 raises(lambda: fuel.find('가'), '두 글자')
+raises(lambda: fuel.find(''), '두 글자')
+# 지도 둘레에서 찾기: 띄어쓰기는 상관없음, 이름을 비우면 모두 가까운 순, 상호의 (주)는 뺌
+at = dict(prod='B027', lat=fake.HOME[0], lon=fake.HOME[1])
+assert [x['name'] for x in fuel.find('다라 셀프', **at)] == ['다라셀프주유소']
+near = fuel.find('', **at)
+assert len(near) == 7 and [x['dist'] for x in near] == sorted(x['dist'] for x in near) and '자차주유소' in [x['name'] for x in near], near
+# 먼 곳을 보고 있으면 둘레에는 없어도 전에 본 곳은 이름으로 나옴, 이름이 없으면 빈 목록
+far = dict(at, lat=35.1, lon=129.0)
+assert fuel.find('', **far) == [] and [x['name'] for x in fuel.find('자차', **far)] == ['자차주유소'] and fuel.find('자차', **far)[0]['dist'] > 200000
+# 오피넷이 안 되면 전에 본 곳만, 그것도 없으면 오류
+fake.state['down'] = True
+assert [x['name'] for x in fuel.find('자차', 'D047', 36.0, 128.0)] == ['자차주유소']
+raises(lambda: fuel.find('없는이름', 'D047', 36.0, 128.0), '연결하지 못했어요')
+fake.state['down'] = False
 # 남의 것은 보이지도, 고치지도 못함
 B = member('driver2')
 assert fuel.overview(B)['spots'] == []

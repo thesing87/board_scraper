@@ -430,17 +430,21 @@ function openAdd() {
     aim();
     paintAdd();
 }
-// 고른 둘레의 원을 가운데에 맞춰 보임
+// 고른 둘레의 원을 가운데에 맞춰 보임. 단골 주유소는 찾을 둘레(서버 fuel.find의 5km)
+const FIND_M = 5000;
+const ring = () => add.kind === 'place' ? +add.radius : FIND_M;
 function aim() {
     const p = addMap.at;
-    addMap.setCircle([p.lat, p.lon], add.kind === 'place' ? +add.radius : 0, undefined);
+    addMap.setCircle([p.lat, p.lon], ring(), undefined);
 }
 function paintAdd() {
     document.querySelectorAll('#add .opts').forEach(box => press(box, b => b.dataset.v === add[box.dataset.name]));
     const place = add.kind === 'place';
     $('add-place').hidden = $('add-radius').hidden = !place;
     $('add-name').hidden = add.label !== '';
-    $('add-find-lab').innerHTML = place ? '주유소 이름으로 위치 찾기 <small>고르면 지도가 옮겨져요</small>' : '주유소 이름으로 찾기';
+    $('add-find-lab').innerHTML = place ? '주유소 이름으로 위치 찾기 <small>고르면 지도가 옮겨져요</small>' : '주유소 찾기 <small>원 안(5km)에서 찾아요</small>';
+    $('add-where').innerHTML = place ? '위치 <small>지도를 끌어 가운데에 맞춰 주세요</small>' : '어디쯤인가요? <small>지도를 그 근처로 옮겨 주세요</small>';
+    $('add-q').placeholder = place ? '예: 가나주유소' : '이름 (비우면 모두)';
     $('add-target-row').hidden = !$('add-alert').checked;
     $('add-prod').textContent = `${oil()}가`;
     press($('add-found'), b => b.dataset.id === add.uni);
@@ -451,10 +455,10 @@ async function findStation() {
     say('add-msg', '');
     $('add-find').disabled = true;
     try {
-        const { stations } = await api('find', { q });
+        const { stations } = await api('find', { q, prod: st.prod, ...addMap.at });
         add.uni = null;
-        $('add-found').innerHTML = stations.map(s => `<button type="button" data-id="${esc(s.id)}" data-lat="${s.lat ?? ''}" data-lon="${s.lon ?? ''}"><div class="t">${esc(s.name)}</div><div class="s">${esc(s.addr || '')}</div></button>`).join('')
-            || '<p class="empty">찾은 주유소가 없어요. 이름을 짧게 넣어 보세요.</p>';
+        $('add-found').innerHTML = stations.map(s => `<button type="button" data-id="${esc(s.id)}" data-lat="${s.lat ?? ''}" data-lon="${s.lon ?? ''}"><div class="t">${esc(s.name)}</div><div class="s">${[s.dist == null ? '' : distText(s.dist), esc(s.brand || ''), esc(shortAddr(s.addr || ''))].filter(Boolean).join(' · ')}</div></button>`).join('')
+            || '<p class="empty">이 지도 둘레 5km에는 없어요. 지도를 그 근처로 옮겨 다시 찾아 보세요.</p>';
     } catch (e) { say('add-msg', e.message); }
     $('add-find').disabled = false;
 }
@@ -463,7 +467,7 @@ async function submitAdd(e) {
     e.preventDefault();
     const alert = $('add-alert').checked, body = { kind: add.kind, prod: st.prod, alert, ...(alert ? { target: $('add-target').value } : {}) };
     if (add.kind === 'station') {
-        if (!add.uni) { say('add-msg', '주유소를 이름으로 찾아 하나 골라 주세요.'); return; }
+        if (!add.uni) { say('add-msg', '주유소를 찾아 하나 골라 주세요.'); return; }
         body.uni_id = add.uni;
     } else {
         const name = add.label || $('add-name').value.trim();
@@ -601,7 +605,14 @@ function bind() {
     $('add-form').addEventListener('submit', submitAdd);
     $('add-form').addEventListener('click', async e => {
         const opt = e.target.closest('.opts button'), found = e.target.closest('#add-found button');
-        if (opt) { add[opt.parentElement.dataset.name] = opt.dataset.v; aim(); paintAdd(); if (opt.dataset.v === '') $('add-name').focus(); }
+        if (opt) {
+            const was = add.kind;
+            add[opt.parentElement.dataset.name] = opt.dataset.v;
+            if (add.kind !== was) { const p = addMap.at; addMap.show(p.lat, p.lon, ring()); }
+            aim();
+            paintAdd();
+            if (opt.dataset.v === '') $('add-name').focus();
+        }
         if (found) {
             add.uni = found.dataset.id;
             if (add.kind === 'place' && found.dataset.lat) { addMap.show(+found.dataset.lat, +found.dataset.lon, +add.radius); requestAnimationFrame(aim); }
@@ -610,7 +621,7 @@ function bind() {
     });
     $('add-here').addEventListener('click', async () => {
         say('add-msg', '지금 위치를 찾는 중…', false);
-        try { const p = await here(); addMap.show(p.lat, p.lon, +add.radius); requestAnimationFrame(aim); say('add-msg', ''); } catch (err) { say('add-msg', err.message); }
+        try { const p = await here(); addMap.show(p.lat, p.lon, ring()); requestAnimationFrame(aim); say('add-msg', ''); } catch (err) { say('add-msg', err.message); }
     });
     $('add-find').addEventListener('click', findStation);
     $('add-q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); findStation(); } });

@@ -108,12 +108,12 @@
                 <div class="lab">이름</div>
                 <div class="opts" data-name="label"><button type="button" data-v="집">🏠 집</button><button type="button" data-v="회사">🏢 회사</button><button type="button" data-v="">직접 쓰기</button></div>
                 <input id="add-name" maxlength="20" placeholder="예: 할머니 댁" aria-label="이름" hidden>
-                <div class="lab">위치 <small>지도를 끌어 가운데에 맞춰 주세요</small></div>
-                <div class="map mini" id="add-map"></div>
-                <button type="button" class="btn wide" id="add-here">📍 지금 여기로</button>
             </div>
+            <div class="lab" id="add-where"></div>
+            <div class="map mini" id="add-map"></div>
+            <button type="button" class="btn wide" id="add-here">📍 지금 여기로</button>
             <div class="lab" id="add-find-lab">주유소 이름으로 찾기</div>
-            <div class="find"><input id="add-q" type="search" maxlength="30" placeholder="예: 가나주유소" aria-label="주유소 이름"><button type="button" class="btn" id="add-find">찾기</button></div>
+            <div class="find"><input id="add-q" type="search" maxlength="30" aria-label="주유소 이름"><button type="button" class="btn" id="add-find">찾기</button></div>
             <div class="found" id="add-found"></div>
             <div id="add-radius">
                 <div class="lab">둘레</div>
