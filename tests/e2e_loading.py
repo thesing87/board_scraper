@@ -1,10 +1,10 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import DATA_DIR, shot_dir, board_admin
+import legacy_data
 import shutil, tempfile, threading, time
 tmp = tempfile.mkdtemp()
-for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
-    shutil.copy(os.path.join(DATA_DIR, f), tmp)
+legacy_data.write(tmp)   # 가짜 글과 키워드
 os.environ.update(OUTPUT_DIR=tmp, LOG_LEVEL='WARN')
 import storage, web_server
 from selenium.webdriver import Chrome
@@ -16,7 +16,7 @@ storage.init_db()
 calls = []
 real_state, real_page = web_server.build_state, web_server.build_posts_page
 web_server.WARMUP_INTERVAL_SECONDS = 0.3
-web_server.build_state = lambda: (calls.append('state'), real_state())[1]
+web_server.build_state = lambda *a: (calls.append('state'), real_state(*a))[1]
 web_server.build_posts_page = lambda *a, **k: (calls.append('posts'), real_page(*a, **k))[1]
 threading.Thread(target=web_server._keep_warm, daemon=True).start()
 time.sleep(1.2)
@@ -25,9 +25,9 @@ web_server.WARMUP_INTERVAL_SECONDS = 3600
 
 # 2) 서버를 일부러 느리게: 첫 화면은 뼈대 + 진행 막대, 다 오면 한 번에 표시
 delay = {'state': 0, 'posts': 0}
-def slow_state():
+def slow_state(*a):
     time.sleep(delay['state'])
-    return real_state()
+    return real_state(*a)
 def slow_page(*a, **k):
     time.sleep(delay['posts'])
     return real_page(*a, **k)
@@ -78,7 +78,7 @@ try:
     assert js("return document.getElementById('top-progress').hidden")
 
     # 4) 상태 요청이 실패하면 오류 안내 (뼈대·진행 막대가 계속 남지 않음)
-    def broken_state():
+    def broken_state(*a):
         raise RuntimeError('state down')
     web_server.build_state = broken_state
     js("sessionStorage.clear()")

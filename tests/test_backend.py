@@ -1,11 +1,10 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, DATA_DIR, LIVE_URL, shot_dir
+import legacy_data
 import os, sys, shutil, tempfile, json, time
-src = DATA_DIR
 tmp = tempfile.mkdtemp()
-for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
-    shutil.copy(os.path.join(src, f), tmp)
+legacy_data.write(tmp)   # 가짜 글과 키워드
 os.environ.update(OUTPUT_DIR=tmp, ADMIN_PASSWORD='Secr3t!', LOG_LEVEL='WARN')
 import storage, web_server
 

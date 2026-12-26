@@ -1,7 +1,6 @@
 """테스트 공용 경로.
 
-- 대부분의 테스트는 로컬 output/ 폴더의 예전 JSON 데이터(board_data_backup.json, keywords_config.json,
-  board_config.json; git에는 올리지 않음)를 임시 폴더로 복사해 새 DB를 만든 뒤 시험함
+- 키워드 게시판 테스트는 legacy_data.py가 만든 가짜 글(예전 JSON 모양)을 임시 폴더에 쓰고, 그것으로 새 DB를 만든 뒤 시험함
 - 일부 테스트는 실제 사이트(LIVE_URL)의 글을 받아 사용 (인터넷·NAS 필요)
 - 화면 테스트는 셀레늄 + 로컬 크롬, 스크린샷은 tests/_shots/ 아래에 저장 (git 제외)
 """

@@ -1,12 +1,11 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, DATA_DIR, LIVE_URL, shot_dir, board_admin
+import legacy_data
 import common
 import os, sys, shutil, tempfile, threading, time, json, sqlite3
-src = DATA_DIR
 tmp = tempfile.mkdtemp()
-for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
-    shutil.copy(os.path.join(src, f), tmp)
+legacy_data.write(tmp)   # 가짜 글과 키워드
 os.environ.update(OUTPUT_DIR=tmp, LOG_LEVEL='WARN')
 import storage, web_server, config
 from selenium.webdriver import Chrome
@@ -39,6 +38,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 board_admin()   # 키워드 게시판은 관리자로 봄 (accounts.py)
 BASE = 'http://127.0.0.1:18094/board/'
 SHOTS = shot_dir('alert_shots')
+storage_alert = lambda name: next(x for x in storage.list_groups() if x['name'] == name)['alert']
 o = Options()
 for a in ['--headless=new', '--window-size=1440,900', '--force-device-scale-factor=1']:
     o.add_argument(a)
@@ -60,11 +60,12 @@ try:
     d.save_screenshot(os.path.join(SHOTS, 'settings.png'))
     after = {x['name']: x for x in storage.list_groups()}
     assert after['싼타페']['alert'] is True and after['캐스퍼']['alert'] is False
-    # 암호 없이 바꾸면 거부되고 스위치가 원래대로
-    js("window.alert = () => {}; localStorage.removeItem('admin_token');"
+    # 로그인 키 없이 바꾸면 거부되고(다시 로그인할지 묻는 창은 '취소') 스위치가 원래대로
+    js("window.alert = () => {}; window._asked = []; window.confirm = m => (window._asked.push(m), false); localStorage.removeItem('admin_token');"
        f"document.querySelector('[data-action=\"toggle-alert\"][data-group-id=\"{g['캐스퍼']['id']}\"][data-type=\"alert\"]').click();")
     time.sleep(0.5)
     assert js(f"return document.querySelector('[data-action=\"toggle-alert\"][data-group-id=\"{g['캐스퍼']['id']}\"][data-type=\"alert\"]').checked") is False
+    assert '다시 로그인' in js("return window._asked.join()") and storage_alert('캐스퍼') is False
     errs = [l for l in d.get_log('browser') if l['level'] == 'SEVERE']
     assert not errs, errs
     print('ALERTS E2E PASSED')

@@ -1,0 +1,47 @@
+# main에 올릴 때마다 시험을 저절로 돌림. 실패하면 GitHub가 올린 사람에게 메일을 보냄
+# 배포를 막지는 않음: NAS는 5분마다 main을 받아 배포하고, 안 켜지는 버전은 deploy/update.sh가 되돌림
+# 저장소가 공개라 기록도 공개됨: 시험은 모두 지어낸 자료만 쓰고 비밀값은 주지 않음
+name: 시험
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TZ: Asia/Seoul
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 서버 1, args: '--part=1/4 test_ sim_logs sim_sync' }
+          - { name: 서버 2, args: '--part=2/4 test_ sim_logs sim_sync' }
+          - { name: 서버 3, args: '--part=3/4 test_ sim_logs sim_sync' }
+          - { name: 서버 4, args: '--part=4/4 test_ sim_logs sim_sync' }
+          - { name: 키워드 게시판 화면, args: 'e2e_alerts e2e_boards e2e_feed e2e_home e2e_loading e2e_status e2e_unread' }
+    steps:
+      - uses: actions/checkout@v4
+
+      # NAS 컨테이너(Dockerfile)와 같은 파이썬
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: 영상 도구와 한글 글꼴
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg fonts-nanum
+
+      - run: python tests/run_tests.py --offline ${{ matrix.args }}

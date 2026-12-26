@@ -1,12 +1,11 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, DATA_DIR, LIVE_URL, shot_dir, board_admin
+import legacy_data
 import common
 import os, sys, shutil, tempfile, threading, time, json, sqlite3, urllib.request, urllib.error
-src = DATA_DIR
 tmp = tempfile.mkdtemp()
-for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
-    shutil.copy(os.path.join(src, f), tmp)
+legacy_data.write(tmp)   # 가짜 글과 키워드
 os.environ.update(OUTPUT_DIR=tmp, LOG_LEVEL='WARN')
 import storage, web_server, config
 from selenium.webdriver import Chrome
@@ -63,8 +62,8 @@ try:
     heads = js("return [...document.querySelectorAll('.kw-group-name')].map(e => e.textContent)")
     in_topbar = js("return !!document.querySelector('.topbar #view-bar-tabs')")
     print('sidebar', side, views, in_topbar, heads)
-    # 사이드바는 맨 위 'FM키워드'와 게시판(전체 + 사용자 게시판)만, 보기 탭 6개(모든 글·안 읽은 글·새 댓글·인기글·동영상·이미지)와 더보기(보관함·삭제됨)는 상단 바 가운데
-    assert len(side) == len(kws) + 2 and side[0] == 'FM키워드' and side[1].startswith('전체') and len(views) == 7 and views[3] == '인기글' and views[-1] == '더보기' and heads == []
+    # 사이드바는 맨 위 'FM키워드', 게시판(전체 + 사용자 게시판), 맨 아래 '에펨 보관함'만, 보기 탭 6개(모든 글·안 읽은 글·새 댓글·인기글·동영상·이미지)와 더보기(보관함·삭제됨)는 상단 바 가운데
+    assert len(side) == len(kws) + 3 and side[0] == 'FM키워드' and side[-1].startswith('에펨 보관함') and side[1].startswith('전체') and len(views) == 7 and views[3] == '인기글' and views[-1] == '더보기' and heads == []
     assert in_topbar and js("return document.querySelectorAll('#keyword-groups [data-action=\"set-view\"]').length") == 0
     d.save_screenshot(os.path.join(SHOTS, '1_sidebar.png'))
 
@@ -131,12 +130,12 @@ try:
     print('anchor', v)
     assert '싼타페 모음' in v['title'] and v['found']   # 제목 앞에 사이트 표시 (FM·DC)
 
-    # 7) 모바일: 위는 보기 탭 5개와 더보기, 아래 칩은 FM키워드 + 전체 + 게시판
+    # 7) 모바일: 위는 보기 탭 5개와 더보기, 아래 칩은 FM키워드 + 전체 + 게시판 + 에펨 보관함
     d.set_window_size(390, 844); d.get(BASE); wait(2.5)
     chips = js("return [...document.querySelectorAll('#chip-row .chip')].map(c => c.textContent.replace(/\\s+/g, ' ').trim())")
     tabs = js("return document.querySelectorAll('#view-tabs .view-tab').length")
     print('chips', chips, 'tabs', tabs)
-    assert len(chips) == len(storage.list_groups()) + 2 and chips[0] == 'FM키워드' and tabs == 6   # 모바일은 인기글이 더보기 목록에
+    assert len(chips) == len(storage.list_groups()) + 3 and chips[0] == 'FM키워드' and chips[-1].startswith('에펨 보관함') and tabs == 6   # 모바일은 인기글이 더보기 목록에
     d.save_screenshot(os.path.join(SHOTS, '4_mobile.png'))
     errs = [l for l in d.get_log('browser') if l['level'] == 'SEVERE']
     assert not errs, errs

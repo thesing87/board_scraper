@@ -1,7 +1,7 @@
 """커뮤니티 베스트 자료 (community.py, community_read.py): 예전 DB 이전, 추천·댓글 수 새로 고침, 한 줄기로 모으기(인기·지금 뜨는),
 더할 수 있는 사이트의 목록 읽기, 거절하면 저절로 끄기, 디시 갤러리 더하기·빼기, 읽음·보관, 글·댓글 읽기.
 사이트 화면 조각은 실제 모양을 줄인 것 (별명·제목은 지어낸 것). 인터넷에 나가지 않음"""
-import os, sys, sqlite3, tempfile
+import os, sys, sqlite3, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
 from datetime import date, datetime, timedelta
@@ -45,6 +45,29 @@ p = c.best(now=NOW)['posts'][0]
 assert (p['votes'], p['comments'], p['tag'], p['time']) == (300, 90, '중갤', '07:00'), p
 memes._save([row('dcbest', '1', '실베 큰 글', '중갤', H(5))])   # 수를 못 읽은 날은 앞의 수를 그대로
 assert c.best(now=NOW)['posts'][0]['votes'] == 300
+
+# ---- 그대로인 글은 쓰지 않음: 다른 저장이 잠그고 있어도 기다리지 않고 끝남. 여럿이면 수가 바뀐 글만 고침
+side = sqlite3.connect(os.path.join(OUT, 'board.db'), isolation_level=None)
+side.execute("BEGIN IMMEDIATE")
+began = time.time()
+assert memes._save([row('dcbest', '1', '실베 큰 글', '중갤', H(5), 300, 90), row('dcbest', '1', '실베 큰 글', '중갤', H(5))]) == 0
+assert time.time() - began < 2, '바뀐 것이 없는데 잠금을 기다림'
+side.execute("ROLLBACK")
+memes._save([row('dcbest', f'w{i}', f'쓰기 확인 {i}', '중갤', H(5), 10, 1) for i in range(3)])
+side.executescript("CREATE TABLE t_upd(k TEXT); CREATE TRIGGER t_upd_on AFTER UPDATE ON meme_titles BEGIN INSERT INTO t_upd VALUES(new.post_key); END;")
+counts = lambda key: side.execute("SELECT votes, comments FROM meme_titles WHERE source = 'dcbest' AND post_key = ?", (key,)).fetchone()
+assert memes._save([row('dcbest', 'w0', '쓰기 확인 0', '중갤', H(5), 10, 1), row('dcbest', 'w1', '쓰기 확인 1', '중갤', H(5), 11, None),
+                    row('dcbest', 'w2', '쓰기 확인 2', '중갤', H(5), 12, 1), row('dcbest', 'w2', '쓰기 확인 2', '중갤', H(5), 13, 2),
+                    row('dcbest', 'w3', '새 글', '중갤', H(5), 5, 5)]) == 1
+assert [r[0] for r in side.execute("SELECT k FROM t_upd ORDER BY k")] == ['w1', 'w2']
+assert [counts(f'w{i}') for i in range(4)] == [(10, 1), (11, 1), (13, 2), (5, 5)]
+# 읽은 뒤 다른 곳이 먼저 저장한 글: 새 글로 세지 않고 수만 고침
+real_known, memes._known_counts = memes._known_counts, lambda rows: {}
+assert memes._save([row('dcbest', 'w3', '새 글', '중갤', H(5), 6, None)]) == 0 and counts('w3') == (6, 5)
+memes._known_counts = real_known
+side.executescript("DROP TRIGGER t_upd_on; DROP TABLE t_upd; DELETE FROM meme_titles WHERE post_key IN ('w0', 'w1', 'w2', 'w3');")
+side.close()
+print('바뀐 것만 저장 통과')
 
 # ---- 한 줄기: 사이트 규모를 맞춰 견줌, 같은 글은 하나로, '지금 뜨는'은 어젯밤 글도
 memes._save([row('dcbest', f'n{i}', f'실베 보통 글 {i}', '중갤', H(6), 90, 20) for i in range(5)]

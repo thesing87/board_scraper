@@ -1,11 +1,11 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import DATA_DIR, shot_dir, board_admin
+import legacy_data
 import common
 import shutil, tempfile, threading, time
 tmp = tempfile.mkdtemp()
-for f in ['board_data_backup.json', 'keywords_config.json', 'board_config.json']:
-    shutil.copy(os.path.join(DATA_DIR, f), tmp)
+legacy_data.write(tmp)   # 가짜 글과 키워드
 os.environ.update(OUTPUT_DIR=tmp, LOG_LEVEL='WARN')
 import storage, web_server, runtime_status, config
 from selenium.webdriver import Chrome

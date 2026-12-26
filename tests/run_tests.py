@@ -3,6 +3,7 @@
     python tests/run_tests.py              전체
     python tests/run_tests.py e2e_ sim_    이름이 이 접두어로 시작하는 테스트만
     python tests/run_tests.py --offline    실제 사이트(LIVE_URL)가 필요한 테스트 제외
+    python tests/run_tests.py --part=2/4   고른 테스트를 넷으로 나눈 것 중 둘째 묶음만 (GitHub에서 나눠 돌릴 때)
 
 테스트 파일은 각각 독립 실행되는 스크립트이며, assert 실패나 예외가 나면 0이 아닌 종료 코드로 끝남.
 """
@@ -20,6 +21,9 @@ def main():
     names = sorted(n for n in os.listdir(TESTS_DIR)
                    if n.endswith('.py') and n.startswith(('test_', 'sim_', 'e2e_'))
                    and (not prefixes or n.startswith(tuple(prefixes))))
+    part = next((a.split('=', 1)[1] for a in args if a.startswith('--part=')), '1/1')
+    index, total = (int(n) for n in part.split('/'))
+    names = names[index - 1::total]
     env = dict(os.environ, PYTHONIOENCODING='utf-8')
     results = []
     for name in names:
