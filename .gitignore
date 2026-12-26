@@ -5,11 +5,15 @@
 output/
 # deploy_remote.sh가 이미지 재빌드 여부를 판단하려고 남기는 파일
 .build_hash
+.build_hash_prev
 # 자동 배포(deploy/auto_update.sh)의 기록·잠금, 마지막으로 배포가 끝난 커밋(update.sh)
 auto_update.log*
 .auto_update.lock/
 .auto_update_failed
 .deployed_commit
+# 배포했다가 되돌린 커밋(update.sh), 다른 디스크 백업의 실패 기록(auto_update.sh)
+.bad_commit
+.nas_backup_failed
 # GitHub이 빌드한 앱을 받는 토큰(비밀값)과 받기 실패 기록 (auto_update.sh)
 .apk_token
 .auto_update_apk

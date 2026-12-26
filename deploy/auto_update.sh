@@ -12,6 +12,10 @@
 # - 앞 실행이나 PC에서 한 배포(update.sh)가 아직 도는 중(재빌드는 10분 이상)이면 이번 실행은 건너뜀
 # - 배포가 실패하면 같은 커밋은 1시간 뒤에 다시 시도 (깨진 배포·재빌드를 5분마다 되풀이하지 않게).
 #   실패하면 종료 코드 1이라, 작업 스케줄러의 '비정상 종료 시에만 메일 보내기'를 켜 두면 메일로 알 수 있음
+# - 배포한 뒤 웹이 열리지 않거나 컨테이너가 자꾸 꺼지면 update.sh가 이전 버전으로 되돌리고 텔레그램으로 알림.
+#   그 커밋(.bad_commit)은 다시 받지 않고, 고친 커밋이 main에 오면 이어서 배포함
+# - 하루 한 번 DB·사진·노래를 다른 디스크에 복사 (backup_nas.sh, compose.env에 NAS_BACKUP_DIR이 있을 때만).
+#   실패하면 1시간 뒤 다시 하고, 하루에 한 번만 기록하고 텔레그램으로 알림
 # - 작업 스케줄러에서는 root가 아니라 PC가 ssh로 접속하는 그 계정으로 실행해야 함
 #   (GitHub 키가 그 계정 홈에 있고, 비밀번호 없는 sudo도 그 계정에 등록됨: setup_nas_sudo.ps1)
 # - YeYe홈 앱(APK): GitHub이 main의 앱 코드로 빌드해 둔 결과물(.github/workflows/android-apk.yml)이 서버 것보다
@@ -83,7 +87,13 @@ main() {
     fi
     if [ "$remote" = "$head" ] && [ "$remote" = "$deployed" ]; then
         rm -f "$FAILED"
-        apk_check
+        chores
+        exit 0
+    fi
+
+    # 배포했다가 되돌린 커밋이면 새 커밋이 올 때까지 다시 받지 않음
+    if [ "$(cat .bad_commit 2>/dev/null)" = "$remote" ]; then
+        chores
         exit 0
     fi
 
@@ -92,7 +102,7 @@ main() {
         read -r failed_commit failed_at < "$FAILED"
         now=$(date +%s)
         if [ "$failed_commit" = "$remote" ] && [ $((now - ${failed_at:-0})) -lt "$RETRY_AFTER" ]; then
-            apk_check
+            chores
             exit 0
         fi
     fi
@@ -115,16 +125,61 @@ main() {
     fi
 
     # 재빌드는 10분 이상 걸리므로 넉넉히 2시간까지 기다림 (그 이상 멈춰 있으면 끊고 실패로 기록)
-    if limit 7200 sh deploy/update.sh $arg >> "$LOG" 2>&1; then
+    code=0
+    limit 7200 sh deploy/update.sh $arg >> "$LOG" 2>&1 || code=$?
+    if [ "$code" = 0 ]; then
         git rev-parse HEAD > .deployed_commit
         rm -f "$FAILED"
         log "[자동 배포] 끝 ($(git log -1 --format='%h'))"
-        apk_check
+        chores
+    elif [ "$code" = 9 ]; then
+        # 알림은 update.sh가 보냄
+        rm -f "$FAILED"
+        log "[자동 배포] 새 버전이 정상이 아니어서 $(git log -1 --format='%h')로 되돌렸습니다. 새 커밋이 오면 다시 배포합니다."
+        exit 1
     else
+        # 같은 커밋이 1시간마다 다시 실패해도 알림은 처음 한 번만
+        if [ "$(cut -d' ' -f1 "$FAILED" 2>/dev/null)" != "$remote" ]; then
+            said='배포하지 못했어요'
+            [ "$code" != 8 ] || said='배포한 뒤 사이트가 정상이 아닌데 되돌릴 버전이 없어 그대로 뒀어요'
+            sh deploy/notify.sh "⚠️ $said: $what
+
+$((RETRY_AFTER / 60))분 뒤에 다시 해 봐요. NAS의 auto_update.log에 이유가 있어요."
+        fi
         echo "$remote $(date +%s)" > "$FAILED"
         log "[자동 배포] 실패. 위 기록을 확인해 주세요. 같은 커밋은 $((RETRY_AFTER / 60))분 뒤에 다시 시도합니다."
         exit 1
     fi
+}
+
+# 배포와 관계없이 매번 하는 일. 배포 결과(종료 코드)에는 영향 없음
+chores() {
+    apk_check
+    backup_check
+}
+
+# 하루 한 번 다른 디스크에 백업 (이미 했거나 꺼 두었으면 backup_nas.sh가 아무 말 없이 끝남)
+backup_check() {
+    state="$PROJECT/.nas_backup_failed"
+    day=''
+    if [ -f "$state" ]; then
+        read -r day at < "$state"
+        [ $(($(date +%s) - ${at:-0})) -ge "$RETRY_AFTER" ] || return 0
+    fi
+    if out=$(limit 3600 nice -n 19 sh deploy/backup_nas.sh 2>&1); then
+        rm -f "$state"
+        [ -z "$out" ] || log "[백업] $out"
+        return 0
+    fi
+    today=$(date +%Y%m%d)
+    if [ "$day" != "$today" ]; then
+        log "[백업] 실패: ${out:-이유를 알 수 없음}"
+        sh deploy/notify.sh "⚠️ 다른 디스크에 백업하지 못했어요. $((RETRY_AFTER / 60))분마다 다시 해 봐요.
+
+이유: $(echo "$out" | tail -n 1)"
+    fi
+    echo "$today $(date +%s)" > "$state"
+    return 0
 }
 
 # YeYe홈 앱: GitHub이 빌드한 새 버전이 있으면 웹 컨테이너 안에서 받아 올림. 배포 결과(종료 코드)에는 영향 없음

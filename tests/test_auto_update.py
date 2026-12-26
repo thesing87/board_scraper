@@ -28,6 +28,7 @@ os.makedirs(stubs)
 
 env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t',
            HOME=tmp, PATH=stubs + os.pathsep + os.environ.get('PATH', ''), CALLS=calls, DEPLOY_FAIL='', DEPLOY_SLEEP='0',
+           UP_WAIT='4', UP_STEADY='1', UP_EVERY='1',   # 배포 뒤 확인은 test_deploy_undo.py가 봄. 여기서는 늘 정상
            LOCK_WAIT='20',  # 잠금을 잘못 기다려도 시험이 오래 멈추지 않게
            FAKE_APK='{"skip": "서버에 이미 1.68(69)"}')
 env.pop('GIT_SSH_COMMAND', None)
@@ -44,6 +45,7 @@ def stub(name, body):
 # 앱 확인(docker exec ... app_apk.py fetch)은 받은 토큰을 기록하고 FAKE_APK 답을 돌려줌
 stub('id', 'case "$1" in -u) echo 1026 ;; -un) echo tester ;; *) echo tester ;; esac\n')
 stub('sudo', 'case "$*" in *"app_apk.py fetch"*) echo "fetch token=$(cat)" >> "$CALLS"; echo "$FAKE_APK" ;; esac\nexit 0\n')
+stub('curl', 'echo \'{"success": true}\'\n')
 # 임시 폴더에서 실행이 막혀 있으면(NAS의 /tmp 등) 가짜 대신 진짜 sudo가 불리므로, 그때는 아무것도 하지 않고 멈춤
 if shutil.which('sudo', path=env['PATH']) != os.path.join(stubs, 'sudo'):
     shutil.rmtree(tmp, ignore_errors=True)
@@ -69,7 +71,7 @@ git(tmp, 'clone', '-q', origin, seed)
 git(seed, 'checkout', '-q', '-b', 'main')
 os.makedirs(os.path.join(seed, 'deploy'))
 os.makedirs(os.path.join(seed, 'app'))
-for name in ('auto_update.sh', 'update.sh'):
+for name in ('auto_update.sh', 'update.sh', 'backup_nas.sh', 'notify.sh'):
     shutil.copy(os.path.join(ROOT, 'deploy', name), os.path.join(seed, 'deploy', name))
 shutil.copy(os.path.join(ROOT, '.gitignore'), os.path.join(seed, '.gitignore'))
 with open(os.path.join(seed, 'deploy', 'deploy_remote.sh'), 'w', newline='\n') as f:

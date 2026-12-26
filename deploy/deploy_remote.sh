@@ -41,7 +41,20 @@ else
     REASON=''
 fi
 
+# 새 이미지로 켜지지 않아 되돌리는 경우(update.sh): 남겨 둔 직전 이미지가 이 코드의 것이면 다시 빌드하지 않고 그대로 씀
+PREV=fmkorea-scraper:prev
+if [ -n "$REASON" ] && [ "$1" != "rebuild" ] && [ "$(cat .build_hash_prev 2>/dev/null)" = "$BUILD_HASH" ] \
+        && dk image inspect "$PREV" >/dev/null 2>&1; then
+    dk tag "$PREV" "$IMAGE"
+    echo '[빌드] 남겨 둔 직전 이미지로 돌아감 (재빌드 없음)'
+    REASON=''
+fi
+
 if [ -n "$REASON" ]; then
+    if [ -n "$OLD_HASH" ] && dk image inspect "$IMAGE" >/dev/null 2>&1; then
+        dk tag "$IMAGE" "$PREV"
+        echo "$OLD_HASH" > .build_hash_prev
+    fi
     echo "[빌드] 이미지 재빌드: $REASON (NAS에서 10분 이상 걸릴 수 있음)"
     dc up -d --build
     # 재빌드마다 남는 이름 없는 옛 이미지 정리 (디스크 확보)
