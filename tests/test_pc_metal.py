@@ -58,6 +58,10 @@ for answer in (None, {'thing': 'x', 'material': 'cannot tell'}):
     assert not w.any() and at(metal.clean(color, rough, c, w), 128, 120) == (255, 215, 250)
 none = picture([(BODY, (255, 215, 10)), (HEAD, (255, 240, 4))], (255, 255, 255))
 assert metal.judge([color] * 6, [none] * 6, [mask] * 6, lambda *a: 1 / 0)[0] is None
+# ---- 반사를 낮추는 것은 천·가죽·털을 넉넉히 지웠을 때만
+wiped = lambda share, material, gone=True: {'share': share, 'material': material, 'wiped': gone}
+assert metal.soft([wiped(.3, 'cloth, velvet, wool or thread'), wiped(.1, 'metal', False)]) and metal.soft([wiped(.03, 'leather'), wiped(.03, 'fur, hair or feathers')])
+assert not metal.soft([wiped(.04, 'leather')]) and not metal.soft([wiped(.5, 'plastic, rubber or paint'), wiped(.5, 'metal', False), {'share': .5, 'wiped': False}]) and not metal.soft([])
 
 # ---- 넓은 옷을 가운데 있는 걸쇠의 이름으로 부름: 그곳만 보이게 바짝 다가가 다시 물은 답을 씀. 다시 물은 것에 답하지 못하면 처음 답대로
 for second, left in (('cloth, velvet, wool or thread', 0), ('metal', 250), (None, 250)):
@@ -110,13 +114,14 @@ agent.call, agent.eye_ready = call, lambda job, engines: ready[0]
 agent.log.disabled = True
 job = agent.Job({'id': 'metal'})
 made = [('color', png(color), '.png')] + [(k, png(p), '.png') for k, row in zip(('color_look', 'metal_look', 'shape_look'), views) for p in row]
-got = agent.true_metal(job, Quiet(), made, color, rough)
-assert at(got, 128, 120)[2] == 0 and at(got, 128, 162)[2] == 235 and [s[0] for s in sent] == ['chat', 'chat', 'chat', 'generate'] and sent[-1][1]['keep_alive'] == 0, [s[0] for s in sent]
+got, soft = agent.true_metal(job, Quiet(), made, color, rough)
+assert soft is True and at(got, 128, 120)[2] == 0 and at(got, 128, 162)[2] == 235 and [s[0] for s in sent] == ['chat', 'chat', 'chat', 'generate'] and sent[-1][1]['keep_alive'] == 0, [s[0] for s in sent]
 broken[0] = True
-assert at(agent.true_metal(job, Quiet(), made, color, rough), 128, 120)[2] == 250 and sent[-1][0] == 'generate'
+got, soft = agent.true_metal(job, Quiet(), made, color, rough)
+assert soft is False and at(got, 128, 120)[2] == 250 and sent[-1][0] == 'generate'
 broken[0], ready[0] = False, False
 sent.clear()
-assert agent.true_metal(job, Quiet(), made, color, rough) is rough and agent.true_metal(job, Quiet(), made[:1], color, rough) is rough and not sent
+assert agent.true_metal(job, Quiet(), made, color, rough) == (rough, False) == agent.true_metal(job, Quiet(), made[:1], color, rough) and not sent
 job.cancelled, ready[0] = True, True
 try:
     agent.true_metal(job, Quiet(), made, color, rough)

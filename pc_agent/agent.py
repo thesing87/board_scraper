@@ -887,12 +887,12 @@ def run_blender(job, engines, blender, script, folder, options):
 
 def true_metal(job, engines, made, color, metal):
     """새로 칠한 금속 그림에서 벨벳·깃털처럼 금속이 아닌 곳의 금속을 지움 (metal.py, 30초쯤). 무엇으로 되어 있는지는 대화 모델이 봄.
-    보지 못하면 받은 그림 그대로"""
+    → (금속 그림, 반사를 낮출지). 보지 못하면 받은 그림 그대로"""
     import metal as rules
     from PIL import Image
     looks = {k: [Image.open(io.BytesIO(d)).convert('RGB') for node, d, _ in made if node == k] for k in ('color_look', 'metal_look', 'shape_look')}
     if not looks['color_look'] or len({len(v) for v in looks.values()}) > 1:
-        return metal
+        return metal, False
     until = time.time() + METAL_SECONDS
 
     def ask(system, text, form, pictures):
@@ -909,11 +909,11 @@ def true_metal(job, engines, made, color, metal):
             log.warning('looking at the material failed: %s', e)
     job.note('진짜 금속인 곳을 가리는 중 (30초쯤 걸려요)')
     if not eye_ready(job, engines):
-        return metal
+        return metal, False
     try:
         centers, wipe, found, _ = rules.judge(looks['color_look'], looks['metal_look'], looks['shape_look'], ask)
         log.info('metal: %s', found)
-        return metal if centers is None else rules.clean(color, metal, centers, wipe)
+        return (metal, False) if centers is None else (rules.clean(color, metal, centers, wipe), rules.soft(found))
     finally:
         with contextlib.suppress(OSError):                 # 이어서 Blender가 그래픽 메모리를 씀
             call(OLLAMA + '/api/generate', {'model': MODEL, 'keep_alive': 0}, 10)
@@ -941,8 +941,9 @@ def paint_model(job, engines, blender, picture, folder, side, label):
                 flow[name] = {'class_type': 'SaveImage', 'inputs': {'images': [source, 0], 'filename_prefix': 'yeye/repaint'}}
         made = run_workflow(job, engines, flow, label)
         maps = {node: Image.open(io.BytesIO(data)).convert('RGB') for node, data, _ in made if node in ('color', 'metal')}
+        soft = False
         try:
-            maps['metal'] = true_metal(job, engines, made, maps['color'], maps['metal'])
+            maps['metal'], soft = true_metal(job, engines, made, maps['color'], maps['metal'])
         except Stop:
             raise
         except Exception:                                  # 가리지 못해도 새로 칠한 색은 씀
@@ -956,7 +957,7 @@ def paint_model(job, engines, blender, picture, folder, side, label):
             shutil.copy(os.path.join(folder, name), inside)
         job.note('새 색을 입히는 중')
         make_room(job)
-        run_blender(job, engines, blender, TIDY, inside, {'paint': True, 'part': not os.path.isfile(os.path.join(folder, 'view_0.png'))})
+        run_blender(job, engines, blender, TIDY, inside, {'paint': True, 'soft': soft, 'part': not os.path.isfile(os.path.join(folder, 'view_0.png'))})
         for name in os.listdir(inside):
             if name in ('model.glb', 'model.blend', 'result.json') or name.startswith('view_'):
                 os.replace(os.path.join(inside, name), os.path.join(folder, name))

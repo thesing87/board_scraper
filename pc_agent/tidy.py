@@ -358,6 +358,8 @@ def paint():
         node.image.name = title
         node.image.colorspace_settings.name = space
         node.image.pack()
+    if OPTIONS.get('soft'):                                # 천·털·가죽: 금속이 아닌 곳의 반사를 0.3배로 (금속의 반사는 그대로)
+        shader(obj.data.materials[0]).inputs['Specular IOR Level'].default_value = 0.15
     only(obj)
     bpy.ops.export_scene.gltf(filepath=path('model.glb'), use_selection=True, export_image_format='AUTO')
     say('painted glb saved')

@@ -12,6 +12,7 @@ COLORS = {'black': (22, 22, 22), 'dark gray': (70, 70, 70), 'gray': (128, 128, 1
           'dark brown': (62, 36, 18), 'brown': (120, 75, 40), 'light brown': (175, 130, 85), 'beige': (215, 195, 160), 'orange': (225, 120, 30), 'golden yellow': (200, 155, 60), 'yellow': (245, 205, 30), 'olive': (110, 105, 35),
           'dark green': (30, 70, 25), 'green': (60, 160, 60), 'teal': (25, 90, 100), 'light blue': (140, 195, 235), 'blue': (45, 90, 190), 'dark blue': (25, 35, 85), 'dark purple': (50, 22, 60), 'purple': (130, 60, 170)}
 KEEP = ('metal', 'cannot tell')
+SOFT, SOFT_SHARE = MATERIALS[1:4], .05      # 천·가죽·털. 금속을 지운 이런 곳이 겉면의 이만큼이면 반사를 낮춤
 FORM = {'type': 'object', 'required': ['thing', 'material'], 'properties': {'thing': {'type': 'string'}, 'material': {'type': 'string', 'enum': list(MATERIALS)}}}
 RULES = ('You name the materials of a 3D model. Picture 1 is the whole model. Picture 2 is a close-up of it. Picture 3 is the same close-up, but everything except one area is faded to a pale ghost. Name the area that is not faded in picture 3. '
          'thing: which part of the model it is, in a few words. material: what that part is really made of, judged from what it is, not from how shiny or dark it looks. '
@@ -133,6 +134,11 @@ def judge(color, metal, masks, ask):
             about.update(said)
         found.append({**about, 'wiped': about.get('material', 'cannot tell') not in KEEP})
     return c, np.array([a['wiped'] for a in found]), found, who
+
+
+def soft(found):
+    """반사를 낮출지. 금속이 아닌 것에는 흰 반사가 4%쯤 얹혀, 금속만 지우면 어두운 벨벳이 회색으로 뜸"""
+    return sum(a['share'] for a in found if a['wiped'] and a.get('material') in SOFT) > SOFT_SHARE
 
 
 def clean(color, metal, c, wipe):

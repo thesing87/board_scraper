@@ -107,7 +107,7 @@ if blender:
 
     def judged(job, engines, made, color, metal):          # 금속 가리기: 파란 칸(금속)을 지운 그림을 돌려줌 (진짜는 test_pc_metal.py)
         assert (len(made), color.getpixel((0, 0)), metal.getpixel((0, 0))) == (2, (10, 200, 30), (255, 230, 240))
-        return Image.new('RGB', metal.size, (255, 230, 0))
+        return Image.new('RGB', metal.size, (255, 230, 0)), True
     real_judge, agent.true_metal = agent.true_metal, judged
     agent.run_workflow, agent.upload, agent.upload_picture = painter, upload, lambda data, job, i: 'photo.png'
     pictures = {}
@@ -121,6 +121,11 @@ if blender:
         assert (about['repaint'], abs(about['tilt'] - 12) < .2, len(views), 'normalTexture' in info['materials'][0]) == (name == 'bright', True, 4, True), about
         assert (middle[1] > 2 * middle[0]) == (name == 'bright') and not os.listdir(os.path.join(agent.COMFY_INPUT, '3d')), middle
         assert len(files['model.blend']) > 1000
+        # 천의 금속을 지웠으면 반사를 0.3배로. 화면에서 돌려 보는 가벼운 것에도 남아야 함
+        for packed in (files['model.glb'], agent.slim_glb(files['model.glb'], 64)):
+            head, _ = agent.read_glb(packed)
+            less = head['materials'][0].get('extensions', {}).get('KHR_materials_specular', {}).get('specularFactor')
+            assert (less is not None and abs(less - .3) < .01 and 'KHR_materials_specular' in head['extensionsUsed']) if name == 'bright' else less is None, head['materials'][0]
     assert np.abs(np.array(pictures['bright']) - [(10, 200, 30), (255, 230, 0)]).max() < 6 and pictures['dull'][0][1] < 120, pictures
     assert (sent[0][0]['file']['inputs']['model_file'], sent[0][0]['p']['inputs']['image'], sent[0][0]['b']['inputs']['resolution'], sent[0][1]) == ('3d/yeye-bright.glb', 'photo.png', 256, ['yeye-bright.glb'])
     assert [sent[0][0][k]['inputs'] for k in ('color_look', 'metal_look', 'shape_look', 'shape_mask')] == [{'images': [v, 0], 'filename_prefix': 'yeye/repaint'} for v in ('color_views', 'metal_views', 'shape_mask')] + [{'mask': ['shape', 1]}]
