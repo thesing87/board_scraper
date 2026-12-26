@@ -1,0 +1,8 @@
+glb dog
+glb plate
+pic pool
+pic hydrant
+pic parasol
+pic tomato
+glb tv
+glb soccer

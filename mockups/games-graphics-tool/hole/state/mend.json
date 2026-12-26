@@ -1,0 +1,187 @@
+{
+ "car": {
+  "from": 788,
+  "job": 946,
+  "seconds": 119
+ },
+ "cat": {
+  "from": 846,
+  "job": 948,
+  "seconds": 92
+ },
+ "house": {
+  "from": 798,
+  "job": 950,
+  "seconds": 206
+ },
+ "donut": {
+  "from": 814,
+  "job": 952,
+  "seconds": 197
+ },
+ "plant": {
+  "from": 1020,
+  "job": 1026,
+  "seconds": 175
+ },
+ "sofa": {
+  "from": 848,
+  "job": 956,
+  "seconds": 167
+ },
+ "berry": {
+  "from": 850,
+  "job": 958,
+  "seconds": 173
+ },
+ "tree": {
+  "from": 1048,
+  "job": 1050,
+  "seconds": 102
+ },
+ "teddy": {
+  "from": 860,
+  "job": 962,
+  "seconds": 183
+ },
+ "chair": {
+  "from": 866,
+  "job": 964,
+  "seconds": 163
+ },
+ "bus": {
+  "from": 868,
+  "job": 966,
+  "seconds": 161
+ },
+ "lamp": {
+  "from": 874,
+  "job": 968,
+  "seconds": 163
+ },
+ "garland": {
+  "from": 876,
+  "job": 970,
+  "seconds": 145
+ },
+ "broccoli": {
+  "from": 1034,
+  "job": 1042,
+  "seconds": 395
+ },
+ "fridge": {
+  "from": 884,
+  "job": 974,
+  "seconds": 177
+ },
+ "bakery": {
+  "from": 890,
+  "job": 976,
+  "seconds": 177
+ },
+ "tower": {
+  "from": 892,
+  "job": 978,
+  "seconds": 176
+ },
+ "guitar": {
+  "from": 898,
+  "job": 980,
+  "seconds": 159
+ },
+ "scooter": {
+  "from": 900,
+  "job": 1016,
+  "seconds": 180
+ },
+ "shelf": {
+  "from": 906,
+  "job": 984,
+  "seconds": 176
+ },
+ "acorn": {
+  "from": 908,
+  "job": 986,
+  "seconds": 176
+ },
+ "apple": {
+  "from": 914,
+  "job": 988,
+  "seconds": 168
+ },
+ "armchair": {
+  "from": 916,
+  "job": 990,
+  "seconds": 173
+ },
+ "ball": {
+  "from": 1056,
+  "job": 1390,
+  "seconds": 118
+ },
+ "banana": {
+  "from": 924,
+  "job": 994,
+  "seconds": 176
+ },
+ "basket": {
+  "from": 930,
+  "job": 996,
+  "seconds": 178
+ },
+ "bin": {
+  "from": 932,
+  "job": 998,
+  "seconds": 177
+ },
+ "books": {
+  "from": 938,
+  "job": 1000,
+  "seconds": 173
+ },
+ "boot": {
+  "from": 940,
+  "job": 1002,
+  "seconds": 171
+ },
+ "bread": {
+  "from": 944,
+  "job": 1004,
+  "seconds": 171
+ },
+ "bucket": {
+  "from": 1058,
+  "job": 1388,
+  "seconds": 208
+ },
+ "bush": {
+  "from": 1064,
+  "job": 1404,
+  "seconds": 739
+ },
+ "busstop": {
+  "from": 1066,
+  "job": 1406,
+  "seconds": 769
+ },
+ "cafe": {
+  "from": 1072,
+  "job": 1412,
+  "seconds": 320
+ },
+ "camera": {
+  "from": 1074,
+  "job": 1414,
+  "seconds": 291
+ },
+ "can": {
+  "from": 1080,
+  "job": 1420,
+  "seconds": 437
+ },
+ "candy": {
+  "from": 1082,
+  "job": 1422,
+  "seconds": 427
+ }
+}

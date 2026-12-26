@@ -12,9 +12,12 @@ _lock = threading.Lock()
 
 
 def site():
-    with open(os.path.join(ROOT, '.env'), encoding='utf-8') as f:
-        u = urllib.parse.urlparse(re.search(r'^DDNS_URL=\s*"?([^"\s]+)', f.read(), re.M)[1])
-    return f'https://{u.netloc}'
+    """사이트 주소. 공개 저장소이니 여기 적지 않음: LOCALAI_SITE 환경 변수나 .env의 DDNS_URL"""
+    text, env = os.environ.get('LOCALAI_SITE', ''), os.path.join(ROOT, '.env')
+    if not text and os.path.exists(env):
+        with open(env, encoding='utf-8') as f: text = (re.search(r'^DDNS_URL=\s*"?([^"\s]+)', f.read(), re.M) or [0, ''])[1]
+    if not text: sys.exit('사이트 주소를 모름: 저장소 맨 위 폴더의 .env에 DDNS_URL=https://사이트주소 한 줄을 적을 것')
+    return f'https://{urllib.parse.urlparse(text).netloc}'
 
 
 def post(path, data, form=False, headers=None, timeout=90):
@@ -33,6 +36,7 @@ def keep(reply, client):
 
 
 def login():
+    os.makedirs(os.path.dirname(KEY), exist_ok=True)
     back = f'http://127.0.0.1:{PORT}/callback'
     client = post('/oauth/register', {'client_name': 'Claude Code (꿀꺽 구멍 모델)', 'redirect_uris': [back], 'grant_types': ['authorization_code', 'refresh_token'], 'response_types': ['code'], 'token_endpoint_auth_method': 'none'})['client_id']
     tries, done = {}, threading.Event()
@@ -74,6 +78,13 @@ def access():
             keep(post('/oauth/token', {'grant_type': 'refresh_token', 'refresh_token': k['refresh'], 'client_id': k['client']}, True), k['client'])
             with open(KEY, encoding='utf-8') as f: k = json.load(f)
         return k['access']
+
+
+def ready():
+    """맡기기 전에 주소와 허락이 있는지 봄: 없으면 기다리지 않고 바로 알림"""
+    where = site()
+    if not os.path.exists(KEY): sys.exit(f'이 PC는 아직 연결되지 않음: python -X utf8 pc.py login 을 돌리고 http://127.0.0.1:{PORT}/ 를 열어 사이트 관리자로 허락할 것')
+    return where
 
 
 class Cut(Exception):

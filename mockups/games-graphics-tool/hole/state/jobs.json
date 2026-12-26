@@ -1,0 +1,670 @@
+{
+ "cat": {
+  "pic": 842,
+  "glb": 846,
+  "detail": "fast",
+  "seconds": 110
+ },
+ "car": {
+  "pic": 784,
+  "glb": 788
+ },
+ "house": {
+  "pic": 790,
+  "glb": 798
+ },
+ "donut": {
+  "pic": 808,
+  "glb": 814,
+  "detail": "fast",
+  "seconds": 196
+ },
+ "plant": {
+  "pic": 840,
+  "glb": 1020,
+  "detail": "fast",
+  "seconds": 88
+ },
+ "sofa": {
+  "pic": 838,
+  "glb": 848,
+  "detail": "fast",
+  "seconds": 205
+ },
+ "berry": {
+  "pic": 844,
+  "glb": 850,
+  "detail": "fast",
+  "seconds": 203
+ },
+ "tree": {
+  "pic": 1046,
+  "glb": 1048,
+  "detail": "fast",
+  "seconds": 127
+ },
+ "teddy": {
+  "pic": 856,
+  "glb": 860,
+  "detail": "fast",
+  "seconds": 302
+ },
+ "chair": {
+  "pic": 862,
+  "glb": 866,
+  "detail": "fast",
+  "seconds": 87
+ },
+ "bus": {
+  "pic": 864,
+  "glb": 868,
+  "detail": "fast",
+  "seconds": 185
+ },
+ "lamp": {
+  "pic": 870,
+  "glb": 874,
+  "detail": "fast",
+  "seconds": 85
+ },
+ "garland": {
+  "pic": 872,
+  "glb": 876,
+  "detail": "fast",
+  "seconds": 133
+ },
+ "broccoli": {
+  "pic": 1030,
+  "glb": 1034,
+  "detail": "fast",
+  "seconds": 348
+ },
+ "fridge": {
+  "pic": 880,
+  "glb": 884,
+  "detail": "fast",
+  "seconds": 263
+ },
+ "bakery": {
+  "pic": 886,
+  "glb": 890,
+  "detail": "fast",
+  "seconds": 153
+ },
+ "tower": {
+  "pic": 888,
+  "glb": 892,
+  "detail": "fast",
+  "seconds": 243
+ },
+ "guitar": {
+  "pic": 894,
+  "glb": 898,
+  "detail": "fast",
+  "seconds": 86
+ },
+ "scooter": {
+  "pic": 896,
+  "glb": 900,
+  "detail": "fast",
+  "seconds": 159
+ },
+ "shelf": {
+  "pic": 902,
+  "glb": 906,
+  "detail": "fast",
+  "seconds": 130
+ },
+ "acorn": {
+  "pic": 904,
+  "glb": 908,
+  "detail": "fast",
+  "seconds": 221
+ },
+ "apple": {
+  "pic": 910,
+  "glb": 914,
+  "detail": "fast",
+  "seconds": 105
+ },
+ "armchair": {
+  "pic": 912,
+  "glb": 916,
+  "detail": "fast",
+  "seconds": 199
+ },
+ "ball": {
+  "pic": 1052,
+  "glb": 1056,
+  "detail": "fast",
+  "seconds": 131
+ },
+ "banana": {
+  "pic": 920,
+  "glb": 924,
+  "detail": "fast",
+  "seconds": 208
+ },
+ "basket": {
+  "pic": 926,
+  "glb": 930,
+  "detail": "fast",
+  "seconds": 187
+ },
+ "bin": {
+  "pic": 928,
+  "glb": 932,
+  "detail": "fast",
+  "seconds": 292
+ },
+ "books": {
+  "pic": 934,
+  "glb": 938,
+  "detail": "fast",
+  "seconds": 229
+ },
+ "boot": {
+  "pic": 936,
+  "glb": 940,
+  "detail": "fast",
+  "seconds": 332
+ },
+ "bread": {
+  "pic": 942,
+  "glb": 944,
+  "detail": "fast",
+  "seconds": 125
+ },
+ "bucket": {
+  "pic": 1054,
+  "glb": 1058,
+  "detail": "fast",
+  "seconds": 217
+ },
+ "bush": {
+  "pic": 1060,
+  "glb": 1064,
+  "detail": "fast",
+  "seconds": 198
+ },
+ "busstop": {
+  "pic": 1062,
+  "glb": 1066,
+  "detail": "fast",
+  "seconds": 291
+ },
+ "cafe": {
+  "pic": 1068,
+  "glb": 1072,
+  "detail": "fast",
+  "seconds": 157
+ },
+ "camera": {
+  "pic": 1070,
+  "glb": 1074,
+  "detail": "fast",
+  "seconds": 263
+ },
+ "can": {
+  "pic": 1076,
+  "glb": 1080,
+  "detail": "fast",
+  "seconds": 101
+ },
+ "candy": {
+  "pic": 1078,
+  "glb": 1082,
+  "detail": "fast",
+  "seconds": 168
+ },
+ "carrot": {
+  "pic": 1084,
+  "glb": 1088,
+  "detail": "fast",
+  "seconds": 97
+ },
+ "cheese": {
+  "pic": 1086,
+  "glb": 1090,
+  "detail": "fast",
+  "seconds": 175
+ },
+ "clock": {
+  "pic": 1092,
+  "glb": 1096,
+  "detail": "fast",
+  "seconds": 113
+ },
+ "coffee": {
+  "pic": 1094,
+  "glb": 1098,
+  "detail": "fast",
+  "seconds": 177
+ },
+ "cone": {
+  "pic": 1100,
+  "glb": 1104,
+  "detail": "fast",
+  "seconds": 104
+ },
+ "cooker": {
+  "pic": 1102,
+  "glb": 1106,
+  "detail": "fast",
+  "seconds": 192
+ },
+ "cookie": {
+  "pic": 1108,
+  "glb": 1110,
+  "detail": "fast",
+  "seconds": 91
+ },
+ "cupboard": {
+  "pic": 1112,
+  "glb": 1118,
+  "detail": "fast",
+  "seconds": 222
+ },
+ "cupcake": {
+  "pic": 1114,
+  "glb": 1116,
+  "detail": "fast",
+  "seconds": 114
+ },
+ "cushion": {
+  "pic": 1120,
+  "glb": 1124,
+  "detail": "fast",
+  "seconds": 86
+ },
+ "dino": {
+  "pic": 1122,
+  "glb": 1126,
+  "detail": "fast",
+  "seconds": 161
+ },
+ "dog": {
+  "pic": 1424,
+  "glb": 1132,
+  "detail": "fast",
+  "seconds": 112
+ },
+ "dresser": {
+  "pic": 1130,
+  "glb": 1134,
+  "detail": "fast",
+  "seconds": 195
+ },
+ "drum": {
+  "pic": 1408,
+  "glb": 1416,
+  "detail": "fast",
+  "seconds": 391
+ },
+ "duck": {
+  "pic": 1394,
+  "glb": 1402,
+  "detail": "fast",
+  "seconds": 508
+ },
+ "egg": {
+  "pic": 1392,
+  "glb": 1400,
+  "detail": "fast",
+  "seconds": 415
+ },
+ "engine": {
+  "pic": 1146,
+  "glb": 1150,
+  "detail": "fast",
+  "seconds": 191
+ },
+ "fire": {
+  "pic": 1152,
+  "glb": 1156,
+  "detail": "fast",
+  "seconds": 158
+ },
+ "flower": {
+  "pic": 1154,
+  "glb": 1158,
+  "detail": "fast",
+  "seconds": 235
+ },
+ "fountain": {
+  "pic": 1410,
+  "glb": 1418,
+  "detail": "fast",
+  "seconds": 536
+ },
+ "frame": {
+  "pic": 1162,
+  "glb": 1166,
+  "detail": "fast",
+  "seconds": 239
+ },
+ "gbench": {
+  "pic": 1168,
+  "glb": 1172,
+  "detail": "fast",
+  "seconds": 97
+ },
+ "gift": {
+  "pic": 1170,
+  "glb": 1174,
+  "detail": "fast",
+  "seconds": 198
+ },
+ "gnome": {
+  "pic": 1176,
+  "glb": 1180,
+  "detail": "fast",
+  "seconds": 99
+ },
+ "grill": {
+  "pic": 1178,
+  "glb": 1182,
+  "detail": "fast",
+  "seconds": 183
+ },
+ "house2": {
+  "pic": 1184,
+  "glb": 1188,
+  "detail": "fast",
+  "seconds": 143
+ },
+ "hydrant": {
+  "pic": 1186,
+  "glb": 1190,
+  "detail": "fast",
+  "seconds": 276
+ },
+ "icecart": {
+  "pic": 1192,
+  "glb": 1196,
+  "detail": "fast",
+  "seconds": 117
+ },
+ "jam": {
+  "pic": 1194,
+  "glb": 1198,
+  "detail": "fast",
+  "seconds": 246
+ },
+ "kennel": {
+  "pic": 1200,
+  "glb": 1204,
+  "detail": "fast",
+  "seconds": 152
+ },
+ "ketchup": {
+  "pic": 1202,
+  "glb": 1206,
+  "detail": "fast",
+  "seconds": 225
+ },
+ "kettle": {
+  "pic": 1208,
+  "glb": 1212,
+  "detail": "fast",
+  "seconds": 102
+ },
+ "lemon": {
+  "pic": 1210,
+  "glb": 1214,
+  "detail": "fast",
+  "seconds": 175
+ },
+ "light": {
+  "pic": 1216,
+  "glb": 1220,
+  "detail": "fast",
+  "seconds": 86
+ },
+ "melon": {
+  "pic": 1218,
+  "glb": 1222,
+  "detail": "fast",
+  "seconds": 168
+ },
+ "milk": {
+  "pic": 1224,
+  "glb": 1228,
+  "detail": "fast",
+  "seconds": 111
+ },
+ "mixer": {
+  "pic": 1226,
+  "glb": 1230,
+  "detail": "fast",
+  "seconds": 204
+ },
+ "mower": {
+  "pic": 1232,
+  "glb": 1236,
+  "detail": "fast",
+  "seconds": 114
+ },
+ "mug": {
+  "pic": 1234,
+  "glb": 1238,
+  "detail": "fast",
+  "seconds": 218
+ },
+ "mushroom": {
+  "pic": 1240,
+  "glb": 1244,
+  "detail": "fast",
+  "seconds": 127
+ },
+ "pan": {
+  "pic": 1242,
+  "glb": 1246,
+  "detail": "fast",
+  "seconds": 196
+ },
+ "parasol": {
+  "pic": 1248,
+  "glb": 1252,
+  "detail": "fast",
+  "seconds": 110
+ },
+ "picnic": {
+  "pic": 1250,
+  "glb": 1254,
+  "detail": "fast",
+  "seconds": 242
+ },
+ "pig": {
+  "pic": 1256,
+  "glb": 1260,
+  "detail": "fast",
+  "seconds": 105
+ },
+ "pine": {
+  "pic": 1258,
+  "glb": 1262,
+  "detail": "fast",
+  "seconds": 213
+ },
+ "plate": {
+  "pic": 1426,
+  "glb": 1268,
+  "detail": "fast",
+  "seconds": 171
+ },
+ "pool": {
+  "pic": 1266,
+  "glb": 1270,
+  "detail": "fast",
+  "seconds": 262
+ },
+ "post": {
+  "pic": 1272,
+  "glb": 1276,
+  "detail": "fast",
+  "seconds": 122
+ },
+ "pot": {
+  "pic": 1274,
+  "glb": 1278,
+  "detail": "fast",
+  "seconds": 233
+ },
+ "pots": {
+  "pic": 1280,
+  "glb": 1284,
+  "detail": "fast",
+  "seconds": 169
+ },
+ "pudding": {
+  "pic": 1282,
+  "glb": 1286,
+  "detail": "fast",
+  "seconds": 301
+ },
+ "robot": {
+  "pic": 1288,
+  "glb": 1292,
+  "detail": "fast",
+  "seconds": 251
+ },
+ "rocket": {
+  "pic": 1290,
+  "glb": 1294,
+  "detail": "fast",
+  "seconds": 410
+ },
+ "sign": {
+  "pic": 1296,
+  "glb": 1300,
+  "detail": "fast",
+  "seconds": 130
+ },
+ "sink": {
+  "pic": 1298,
+  "glb": 1302,
+  "detail": "fast",
+  "seconds": 241
+ },
+ "slamp": {
+  "pic": 1306,
+  "glb": 1312,
+  "detail": "fast",
+  "seconds": 159
+ },
+ "slide": {
+  "pic": 1310,
+  "glb": 1314,
+  "detail": "fast",
+  "seconds": 374
+ },
+ "slipper": {
+  "pic": 1316,
+  "glb": 1320,
+  "detail": "fast",
+  "seconds": 103
+ },
+ "snail": {
+  "pic": 1318,
+  "glb": 1322,
+  "detail": "fast",
+  "seconds": 337
+ },
+ "soccer": {
+  "pic": 1324,
+  "glb": 1328,
+  "detail": "fast",
+  "seconds": 130
+ },
+ "stool": {
+  "pic": 1326,
+  "glb": 1330,
+  "detail": "fast",
+  "seconds": 249
+ },
+ "stove": {
+  "pic": 1332,
+  "glb": 1336,
+  "detail": "fast",
+  "seconds": 112
+ },
+ "table": {
+  "pic": 1334,
+  "glb": 1338,
+  "detail": "fast",
+  "seconds": 183
+ },
+ "taxi": {
+  "pic": 1340,
+  "glb": 1344,
+  "detail": "fast",
+  "seconds": 117
+ },
+ "tent": {
+  "pic": 1342,
+  "glb": 1346,
+  "detail": "fast",
+  "seconds": 210
+ },
+ "toaster": {
+  "pic": 1348,
+  "glb": 1352,
+  "detail": "fast",
+  "seconds": 137
+ },
+ "tomato": {
+  "pic": 1350,
+  "glb": 1354,
+  "detail": "fast",
+  "seconds": 235
+ },
+ "trash": {
+  "pic": 1356,
+  "glb": 1360,
+  "detail": "fast",
+  "seconds": 125
+ },
+ "trike": {
+  "pic": 1358,
+  "glb": 1362,
+  "detail": "fast",
+  "seconds": 222
+ },
+ "tv": {
+  "pic": 1364,
+  "glb": 1368,
+  "detail": "fast",
+  "seconds": 123
+ },
+ "tvstand": {
+  "pic": 1366,
+  "glb": 1370,
+  "detail": "fast",
+  "seconds": 210
+ },
+ "van": {
+  "pic": 1372,
+  "glb": 1376,
+  "detail": "fast",
+  "seconds": 144
+ },
+ "vend": {
+  "pic": 1374,
+  "glb": 1378,
+  "detail": "fast",
+  "seconds": 269
+ },
+ "wagon": {
+  "pic": 1380,
+  "glb": 1384,
+  "detail": "fast",
+  "seconds": 466
+ },
+ "window": {
+  "pic": 1382,
+  "glb": 1386,
+  "detail": "fast",
+  "seconds": 521
+ }
+}
