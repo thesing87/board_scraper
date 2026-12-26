@@ -5,7 +5,8 @@
 - 외출 모드 (Away): 켜 두면 Windows의 절전 시간을 고른 분으로 줄여, PC와 AI를 안 쓰면 Windows가 PC를 재움. AI를 맡기면 NAS가 깨움
 - 대화·그림·영상·소리·3D·도트 작업을 하나씩 차례로 (그래픽 카드가 하나라). 필요하면 AI를 먼저 켬
 - 3D는 Blender가 깔려 있으면 바로 세우고 면을 줄여 .blend까지 만듦 (tidy.py). 없거나 실패하면 만든 모델 그대로 보냄
-- 3D 색 다시 칠하기: 다듬은 모델의 색을 원본 그림을 보고 UltraTex로 새로 칠해 갈아 끼움 (paint_model). 하지 못하면 원래 색 그대로
+- 3D 색 다시 칠하기: 다듬은 모델의 색을 원본 그림을 보고 UltraTex로 새로 칠해 갈아 끼움 (paint_model). 하지 못하면 원래 색 그대로.
+  천이나 깃털까지 금속으로 칠하는 일이 잦아, 무엇으로 된 곳인지 대화 모델이 보고 바로잡음 (metal.py)
 - 3D 부품 나누기: 캐릭터가 든 물건을 찾아 따로 그려 보여 주고(plan_parts), 확인하면 몸과 물건을 하나씩 만들어 뼈대를 넣고 조립함
   (make_split. 규칙은 parts.py, 뼈대는 SkinTokens로 skeleton.py, 조립은 Blender로 assemble.py)
 - 블렌더 맡기기: 다른 PC의 Claude가 보낸 코드를 상자(box.py) 안의 Blender로 돌림 (make_blender, 안에서 도는 것은 blend.py).
@@ -119,6 +120,7 @@ BODY_FACES, PART_FACES, THIN_FACES = 42000, 20000, 40000      # 몸, 부품 하�
 PART_PRINT_FACES = 200000     # 부품 하나의 프린트용 STL. 몸은 줄이지 않음 (70만 면쯤)
 SKELETON_TIMEOUT = 4 * 60
 FIND_MEMORY = 9000            # 대화 모델이 그림을 볼 때 비워 둘 그래픽 메모리 (MB). 모자라면 프로세서로 돌아 1분 가까이 걸림
+METAL_SECONDS = 90            # 다시 칠한 색에서 진짜 금속을 가리는 데 쓸 시간. 넘으면 아직 보지 못한 곳은 칠한 그대로
 VIEW_BACK = (236, 238, 242)   # workflows/model.json이 네 방향 그림에 칠하는 바탕 (#eceef2)
 MODEL_PICTURE = (' Show one single subject, complete and centered with space around it, seen straight from the front at eye level, on a plain white background '
                  'with soft even light and no shadow on the ground.')
@@ -883,8 +885,43 @@ def run_blender(job, engines, blender, script, folder, options):
     run_program(job, engines, [blender, '-b', '--factory-startup', '--python-exit-code', '3', '-P', script, '--', folder, json.dumps(options)], folder, TIDY_TIMEOUT)
 
 
+def true_metal(job, engines, made, color, metal):
+    """새로 칠한 금속 그림에서 벨벳·깃털처럼 금속이 아닌 곳의 금속을 지움 (metal.py, 30초쯤). 무엇으로 되어 있는지는 대화 모델이 봄.
+    보지 못하면 받은 그림 그대로"""
+    import metal as rules
+    from PIL import Image
+    looks = {k: [Image.open(io.BytesIO(d)).convert('RGB') for node, d, _ in made if node == k] for k in ('color_look', 'metal_look', 'shape_look')}
+    if not looks['color_look'] or len({len(v) for v in looks.values()}) > 1:
+        return metal
+    until = time.time() + METAL_SECONDS
+
+    def ask(system, text, form, pictures):
+        job.check()
+        engines.touch()
+        if time.time() > until:
+            return None
+        try:
+            got = call(OLLAMA + '/api/chat', {'model': MODEL, 'stream': False, 'think': False, 'keep_alive': 60, 'options': {'num_ctx': CONTEXT, 'temperature': 0}, 'format': form,
+                                              'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': text, 'images': [base64.b64encode(jpeg(p, 1024, 90)).decode() for p in pictures]}]}, 60)
+            answer = json.loads(got['message']['content'])
+            return answer if isinstance(answer, dict) else None
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log.warning('looking at the material failed: %s', e)
+    job.note('진짜 금속인 곳을 가리는 중 (30초쯤 걸려요)')
+    if not eye_ready(job, engines):
+        return metal
+    try:
+        centers, wipe, found, _ = rules.judge(looks['color_look'], looks['metal_look'], looks['shape_look'], ask)
+        log.info('metal: %s', found)
+        return metal if centers is None else rules.clean(color, metal, centers, wipe)
+    finally:
+        with contextlib.suppress(OSError):                 # 이어서 Blender가 그래픽 메모리를 씀
+            call(OLLAMA + '/api/generate', {'model': MODEL, 'keep_alive': 0}, 10)
+
+
 def paint_model(job, engines, blender, picture, folder, side, label):
-    """다듬은 모델의 색과 금속·거칠기를 정면 그림 picture를 보고 UltraTex로 새로 칠함 (1분 반쯤. 모양과 요철은 그대로).
+    """다듬은 모델의 색과 금속·거칠기를 정면 그림 picture를 보고 UltraTex로 새로 칠함 (2분쯤. 모양과 요철은 그대로).
+    UltraTex가 금속으로 잘못 칠한 천·깃털은 바로잡음 (true_metal).
     folder에 있는 tidy.py의 결과를 새 색으로 바꾸고 True를, 하지 못하면 folder를 그대로 두고 False를 돌려줌"""
     model, inside = None, os.path.join(folder, 'paint')
     try:
@@ -898,11 +935,23 @@ def paint_model(job, engines, blender, picture, folder, side, label):
                 node['inputs']['model_file'] = model
             if node['class_type'] == 'BakeTextureFromViews':
                 node['inputs']['resolution'] = side
-        maps = {node: data for node, data, _ in run_workflow(job, engines, flow, label)}
+        if {'color_views', 'metal_views', 'shape'} <= set(flow):                # 펼치기 전 여섯 방향의 색·금속·모델 자리도 받아 true_metal이 봄
+            flow['shape_mask'] = {'class_type': 'MaskToImage', 'inputs': {'mask': ['shape', 1]}}
+            for name, source in (('color_look', 'color_views'), ('metal_look', 'metal_views'), ('shape_look', 'shape_mask')):
+                flow[name] = {'class_type': 'SaveImage', 'inputs': {'images': [source, 0], 'filename_prefix': 'yeye/repaint'}}
+        made = run_workflow(job, engines, flow, label)
+        maps = {node: Image.open(io.BytesIO(data)).convert('RGB') for node, data, _ in made if node in ('color', 'metal')}
+        try:
+            maps['metal'] = true_metal(job, engines, made, maps['color'], maps['metal'])
+        except Stop:
+            raise
+        except Exception:                                  # 가리지 못해도 새로 칠한 색은 씀
+            job.check()
+            log.exception('metal check failed')
         os.makedirs(inside, exist_ok=True)
         for name in ('color', 'metal'):                    # 다듬을 때처럼 JPEG로
             with open(os.path.join(inside, name + '.jpg'), 'wb') as f:
-                f.write(jpeg(Image.open(io.BytesIO(maps[name])).convert('RGB'), side, 93))
+                f.write(jpeg(maps[name], side, 93))
         for name in ('model.blend', 'result.json'):
             shutil.copy(os.path.join(folder, name), inside)
         job.note('새 색을 입히는 중')
@@ -941,7 +990,7 @@ def refine_model(job, engines, blender, data, detail, upright, picture=None):
             f.write(data)
         make_room(job)
         run_blender(job, engines, blender, TIDY, folder, options)
-        painted = picture is not None and paint_model(job, engines, blender, picture, folder, TIDY_SIDES[detail], '색을 다시 칠하는 중 (1분 반쯤 걸려요)')
+        painted = picture is not None and paint_model(job, engines, blender, picture, folder, TIDY_SIDES[detail], '색을 다시 칠하는 중 (2분쯤 걸려요)')
         got = {n: read(n) for n in ('model.glb', 'model.blend', 'model.stl')}, [read(f'view_{i}.png') for i in range(4)], json.loads(read('result.json'))
         got[2]['repaint'] = painted
         log.info('model refined: %s', got[2])
@@ -1429,14 +1478,14 @@ def blend_outputs(folder):
 
 
 def eye_ready(job, engines):
-    """3D 수정 도구가 전후 그림을 보여 줄 대화 모델을 켜 둠. → 볼 수 있는지 (안 되면 보는 것만 건너뛰고 고치기는 함)"""
+    """3D 수정 도구와 true_metal이 그림을 보여 줄 대화 모델을 켜 둠. → 볼 수 있는지 (안 되면 보는 것만 건너뛰고 나머지는 함)"""
     try:
         engines.need('ollama', job)
         make_room(job, FIND_MEMORY)
         if any(m.get('name') == MODEL for m in call(OLLAMA + '/api/ps', timeout=3).get('models') or []):
             return True                                    # 이미 올라가 있음
     except (Refused, OSError, ValueError) as e:
-        log.warning('mesh fix without the eye: %s', e)
+        log.warning('going on without the eye: %s', e)
         return False
     _gpu['at'] = 0
     got = gpu_memory()

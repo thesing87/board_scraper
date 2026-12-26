@@ -90,7 +90,7 @@ if blender:
     # 색 다시 칠하기: 칠한 그림(가짜)이 GLB·.blend·네 방향 그림에 들어가고 모양과 기울기 기록은 그대로. 올린 모델은 지움. 실패하면 원래 색
     with open(os.path.join(agent.WORKFLOWS, 'repaint.json'), 'w') as f:
         json.dump({'file': {'class_type': 'Load3DAdvanced', 'inputs': {'model_file': 'x'}}, 'p': {'class_type': 'LoadImage', 'inputs': {'image': 'x'}}, 'b': {'class_type': 'BakeTextureFromViews', 'inputs': {'resolution': 1}},
-                   'color': {'class_type': 'SaveImage', 'inputs': {'filename_prefix': 'x'}}}, f)
+                   **{k: {'class_type': 'x', 'inputs': {}} for k in ('color_views', 'metal_views', 'shape')}, 'color': {'class_type': 'SaveImage', 'inputs': {'filename_prefix': 'x'}}}, f)
     real, agent.COMFY_INPUT, sent = (agent.run_workflow, agent.upload, agent.upload_picture), tempfile.mkdtemp(), []
     flat = lambda c: (lambda out: (Image.new('RGB', (256, 256), c).save(out, 'PNG'), out.getvalue())[1])(io.BytesIO())
 
@@ -103,7 +103,12 @@ if blender:
         sent.append((flow, os.listdir(os.path.join(agent.COMFY_INPUT, '3d'))))
         if job.id == 'dull':
             raise agent.Refused('x')
-        return [('color', flat((10, 200, 30)), '.png'), ('metal', flat((255, 230, 0)), '.png')]
+        return [('color', flat((10, 200, 30)), '.png'), ('metal', flat((255, 230, 240)), '.png')]
+
+    def judged(job, engines, made, color, metal):          # 금속 가리기: 파란 칸(금속)을 지운 그림을 돌려줌 (진짜는 test_pc_metal.py)
+        assert (len(made), color.getpixel((0, 0)), metal.getpixel((0, 0))) == (2, (10, 200, 30), (255, 230, 240))
+        return Image.new('RGB', metal.size, (255, 230, 0))
+    real_judge, agent.true_metal = agent.true_metal, judged
     agent.run_workflow, agent.upload, agent.upload_picture = painter, upload, lambda data, job, i: 'photo.png'
     pictures = {}
     agent.log.disabled = True
@@ -118,6 +123,13 @@ if blender:
         assert len(files['model.blend']) > 1000
     assert np.abs(np.array(pictures['bright']) - [(10, 200, 30), (255, 230, 0)]).max() < 6 and pictures['dull'][0][1] < 120, pictures
     assert (sent[0][0]['file']['inputs']['model_file'], sent[0][0]['p']['inputs']['image'], sent[0][0]['b']['inputs']['resolution'], sent[0][1]) == ('3d/yeye-bright.glb', 'photo.png', 256, ['yeye-bright.glb'])
+    assert [sent[0][0][k]['inputs'] for k in ('color_look', 'metal_look', 'shape_look', 'shape_mask')] == [{'images': [v, 0], 'filename_prefix': 'yeye/repaint'} for v in ('color_views', 'metal_views', 'shape_mask')] + [{'mask': ['shape', 1]}]
+    agent.true_metal = lambda *a: 1 / 0                    # 가리지 못해도 새로 칠한 색은 씀
+    kept = agent.refine_model(agent.Job({'id': 'blind'}), Quiet(), blender, leaning, 'fast', True, PNG)
+    info, body = agent.read_glb(kept[0]['model.glb'])
+    image = info['images'][info['textures'][info['materials'][0]['pbrMetallicRoughness']['metallicRoughnessTexture']['index']]['source']]
+    assert kept[2]['repaint'] is True and Image.open(io.BytesIO(part(info, body, image['bufferView']))).convert('RGB').getpixel((128, 128))[2] > 230
+    agent.true_metal = real_judge
     agent.run_workflow, agent.upload, agent.upload_picture = real
     assert agent.refine_model(agent.Job({'id': 'bad'}), Quiet(), blender, b'not a model', 'fast', True) is None
     stopped = agent.Job({'id': 'stop'})
