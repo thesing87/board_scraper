@@ -7,7 +7,7 @@
 import json
 from datetime import timedelta
 
-from accounts import has_feature_sql
+from accounts import has_game_sql
 from games import RUN_ID, GameError, _json, _number, week_start
 from storage import _db, _now
 
@@ -49,7 +49,7 @@ def _ranking(conn, start):
     rows = conn.execute(f"""
         SELECT u.id, u.name, MAX(d.pay) AS pay, d.sea, d.depth, d.sub
         FROM submarine_dives d JOIN ledger_users u ON u.id = d.user_id
-        WHERE d.pay > 0 AND d.created_at >= ? AND d.created_at < ? AND {has_feature_sql('u', 'games')}
+        WHERE d.pay > 0 AND d.created_at >= ? AND d.created_at < ? AND {has_game_sql('u', 'submarine')}
         GROUP BY u.id ORDER BY pay DESC, d.created_at, u.id
     """, (start.strftime('%Y-%m-%d %H:%M:%S'), (start + timedelta(days=7)).strftime('%Y-%m-%d %H:%M:%S'))).fetchall()
     return [dict(r) for r in rows]

@@ -10,7 +10,7 @@
 import json
 from datetime import date, timedelta
 
-from accounts import has_feature_sql
+from accounts import has_game_sql
 from games import RUN_ID, GameError, _json, week_start
 from storage import _db, _now
 
@@ -119,13 +119,13 @@ def _ranking(conn, week):
     """[{id, name, depth, level}] 그 주에 나락에서 가장 깊이 간 사람부터. 같으면 먼저 닿은 사람이 위"""
     return [dict(r) for r in conn.execute(f"""
         SELECT u.id, u.name, p.depth, p.level FROM blackbell_pit p JOIN ledger_users u ON u.id = p.user_id
-        WHERE p.week = ? AND {has_feature_sql('u', 'games')} ORDER BY p.depth DESC, p.reached_at, u.id
+        WHERE p.week = ? AND {has_game_sql('u', 'blackbell')} ORDER BY p.depth DESC, p.reached_at, u.id
     """, (week,))]
 
 
 def _pals(conn, week, user_id):
     """[{names, depth, me}] 그 주에 함께 간 나락에서 가장 깊이 간 사람들부터. 탈퇴하거나 게임 기능이 없어진 사람이 낀 줄은 뺌"""
-    names = {r['id']: r['name'] for r in conn.execute(f"SELECT u.id, u.name FROM ledger_users u WHERE {has_feature_sql('u', 'games')}")}
+    names = {r['id']: r['name'] for r in conn.execute(f"SELECT u.id, u.name FROM ledger_users u WHERE {has_game_sql('u', 'blackbell')}")}
     rows = []
     for r in conn.execute("SELECT who, depth FROM blackbell_pals WHERE week = ? ORDER BY depth DESC, reached_at, who", (week,)):
         who = [int(i) for i in r['who'].split(',')]

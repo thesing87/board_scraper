@@ -9,7 +9,7 @@
 import json
 from datetime import timedelta
 
-from accounts import has_feature_sql
+from accounts import has_game_sql
 from games import RUN_ID, GameError, _json, _number, week_start
 from storage import _db, _now
 
@@ -41,7 +41,7 @@ def _ranking(conn, start):
     rows = conn.execute(f"""
         SELECT u.id, u.name, r.track, MIN(r.ms) AS ms, r.car, r.id AS run
         FROM minicar_runs r JOIN ledger_users u ON u.id = r.user_id
-        WHERE r.created_at >= ? AND r.created_at < ? AND {has_feature_sql('u', 'games')}
+        WHERE r.created_at >= ? AND r.created_at < ? AND {has_game_sql('u', 'minicar')}
         GROUP BY u.id, r.track ORDER BY r.track, ms, run
     """, (start.strftime('%Y-%m-%d %H:%M:%S'), (start + timedelta(days=7)).strftime('%Y-%m-%d %H:%M:%S'))).fetchall()
     tracks = [[dict(r) for r in rows if r['track'] == i] for i in range(len(TRACKS))]
@@ -138,7 +138,7 @@ def ghosts(user_id, track):
     with _db() as conn:
         rows = conn.execute(f"""
             SELECT u.id, u.name, t.ms, t.car, t.tape FROM minicar_tapes t JOIN ledger_users u ON u.id = t.user_id
-            WHERE t.track = ? AND {has_feature_sql('u', 'games')} ORDER BY t.ms, t.created_at
+            WHERE t.track = ? AND {has_game_sql('u', 'minicar')} ORDER BY t.ms, t.created_at
         """, (track,)).fetchall()
     return {'track': track, 'ghosts': [{'name': r['name'], 'ms': r['ms'], 'car': r['car'], 'tape': json.loads(r['tape']), 'me': r['id'] == user_id} for r in rows]}
 

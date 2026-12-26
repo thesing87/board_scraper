@@ -6,7 +6,7 @@
 - 순위는 점수가 높은 차례, 같으면 일찍 끝낸 차례. 합계는 네 판의 이번 주 최고 점수를 더한 것"""
 from datetime import timedelta
 
-from accounts import has_feature_sql
+from accounts import has_game_sql
 from games import RUN_ID, GameError, _number, week_start
 from storage import _db, _now
 
@@ -48,7 +48,7 @@ def _ranking(conn, start):
         FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY user_id, stage ORDER BY score DESC, secs, id) AS nth
               FROM hole_scores WHERE score > 0 AND created_at >= ? AND created_at < ?) s
         JOIN ledger_users u ON u.id = s.user_id
-        WHERE s.nth = 1 AND {has_feature_sql('u', 'games')}
+        WHERE s.nth = 1 AND {has_game_sql('u', 'hole')}
         ORDER BY s.score DESC, s.secs, s.id
     """, (start.strftime('%Y-%m-%d %H:%M:%S'), (start + timedelta(days=7)).strftime('%Y-%m-%d %H:%M:%S'))).fetchall()
     stages, total = [[] for _ in STAGES], {}

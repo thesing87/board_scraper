@@ -12,6 +12,7 @@
 - 회원은 관리자가 켜 준 기능(user_features)만 써요. 게시판을 켜 주면 관리자가 고른 게시판(user_groups)만 봐요.
   새 회원은 가입한 페이지의 기능만 켜진 채로 시작해요: 가입 요청에 그 기능(signup_feature)을 적어 두고 관리자가 허락하면 켜요.
   대시보드처럼 딱 맞는 기능이 없는 곳에서 가입했으면 모두 꺼진 채로 시작해요.
+- '게임'을 켜 준 회원은 모든 게임을 해요. 관리자가 게임을 하나씩 고르면(user_games) 고른 게임만 하고, 새로 생긴 게임도 켜 줘야 해요.
 - 로그인하면 쿠키 값(무작위)을 주고 DB에는 그 sha256만 둬요 (ledger_sessions). 허락을 취소하면 로그인도 모두 끊어요.
 """
 import hashlib
@@ -117,6 +118,41 @@ def has_feature_sql(alias, feature):
             f"WHERE uf.user_id = {alias}.id AND uf.feature = '{feature}'))")
 
 
+def game_keys():
+    """게임들의 이름 (guests.GAMES)"""
+    from guests import GAMES
+    return tuple(GAMES)
+
+
+def has_game_sql(alias, game):
+    """SQL 조건: 그 사람이 이 게임을 할 수 있어요 ('게임' 기능을 받았고, 게임을 고른 회원이면 이 게임이 들어 있음)"""
+    if game not in game_keys():
+        raise ValueError(game)
+    pick = f"SELECT 1 FROM user_games ug WHERE ug.user_id = {alias}.id"
+    return (f"({has_feature_sql(alias, 'games')} AND ({alias}.is_admin = 1 OR {alias}.is_manager = 1 "
+            f"OR NOT EXISTS ({pick}) OR EXISTS ({pick} AND ug.game = '{game}')))")
+
+
+def picked_games(conn, user_id):
+    """관리자가 골라 준 게임들. 고르지 않았으면(모든 게임) None"""
+    got = {r[0] for r in conn.execute("SELECT game FROM user_games WHERE user_id = ?", (user_id,))}
+    return [g for g in game_keys() if g in got] if got else None
+
+
+def _save_games(conn, user_id, games):
+    conn.execute("DELETE FROM user_games WHERE user_id = ?", (user_id,))
+    if games is not None:
+        conn.executemany("INSERT INTO user_games(user_id, game) VALUES(?, ?)", [(user_id, g) for g in ('', *games)])
+
+
+def games_of(conn, user_id, features, is_admin=False):
+    """할 수 있는 게임들 ('게임' 기능이 없으면 없음)"""
+    if 'games' not in features:
+        return []
+    picked = None if is_admin else picked_games(conn, user_id)
+    return list(game_keys()) if picked is None else picked
+
+
 def features_of(conn, user_id, is_admin=False):
     if is_admin:
         return list(FEATURE_KEYS)
@@ -136,9 +172,10 @@ def public_user(conn, row):
     admin: 관리자로 쓰는지 (원래 관리자 owner 또는 관리자 권한을 받은 회원 manager)"""
     owner, manager = bool(row['is_admin']), bool(row['is_manager'])
     admin = owner or manager
+    features = features_of(conn, row['id'], admin)
     return {'id': row['id'], 'name': row['name'], 'admin': admin, 'owner': owner, 'manager': manager,
             'login_id': row['login_id'] or '',
-            'features': features_of(conn, row['id'], admin), 'groups': group_ids(conn, row['id'])}
+            'features': features, 'groups': group_ids(conn, row['id']), 'games': games_of(conn, row['id'], features, admin)}
 
 
 def _ensure_admin(conn):
@@ -268,7 +305,7 @@ def change_password(user_id, old_password, new_password, keep_token=None):
 # 관리자 페이지: 가입 요청 허락·거절, 기능 켜고 끄기, 볼 게시판, 비밀번호 초기화, 허락 취소, 지우기
 # ==========================================
 def people():
-    """{'pending', 'members', 'groups', 'features'} (관리자 페이지용)"""
+    """{'pending', 'members', 'groups', 'features', 'games'} (관리자 페이지용)"""
     with _db() as conn, conn:
         _ensure_admin(conn)
         rows = conn.execute("SELECT * FROM ledger_users ORDER BY is_admin DESC, id").fetchall()
@@ -282,6 +319,7 @@ def people():
                     'last_seen': last_seen.get(r['id']),
                     'features': features_of(conn, r['id'], bool(r['is_admin'] or r['is_manager'])),
                     'groups': group_ids(conn, r['id']),
+                    'games': picked_games(conn, r['id']),      # 고르지 않았으면(모든 게임) None
                     # 가입한 페이지의 기능 (허락을 기다리는 동안만, 허락하면 켜짐)
                     'signup': {'key': r['signup_feature'], 'label': FEATURE_LABELS[r['signup_feature']]}
                     if r['signup_feature'] in FEATURE_LABELS else None,
@@ -289,6 +327,8 @@ def people():
             out['pending' if r['status'] == 'pending' else 'members'].append(item)
         out['groups'] = [dict(g) for g in conn.execute("SELECT id, name, site FROM keyword_groups ORDER BY position, id")]
     out['features'] = [{'key': k, 'label': label, 'group': group} for k, label, group in FEATURES]
+    from guests import GAMES
+    out['games'] = [{'key': k, 'label': label} for k, (label, _) in GAMES.items()]
     return out
 
 
@@ -332,6 +372,15 @@ def set_groups(user_id, ids):
         conn.executemany("INSERT INTO user_groups(user_id, group_id) VALUES(?, ?)", [(user_id, g) for g in ids])
 
 
+def set_games(user_id, games):
+    """할 게임 고르기. None이면 모든 게임(새로 생길 게임도), 목록이면 그 게임만"""
+    if games is not None and (not isinstance(games, list) or any(not isinstance(g, str) or g not in game_keys() for g in games)):
+        raise AccountError('게임을 다시 골라 주세요.')
+    with _db() as conn, conn:
+        _target(conn, user_id)
+        _save_games(conn, user_id, None if games is None else sorted(set(games)))
+
+
 def approve(user_id):
     """가입 요청 허락: 가입한 페이지의 기능만 켜요 (다른 기능은 따로 켜 줘요).
     한 번 켜면 가입한 페이지는 비워요: 관리자가 그 기능을 끈 뒤 허락을 취소했다 다시 허락해도 되살아나지 않게"""
@@ -370,6 +419,7 @@ def _delete(conn, user_id):
     """사람 줄을 지워요. 가계부·메모 같은 기록이 남아 있으면 지우지 못해요"""
     conn.execute("DELETE FROM user_features WHERE user_id = ?", (user_id,))
     conn.execute("DELETE FROM user_groups WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM user_games WHERE user_id = ?", (user_id,))
     conn.execute("DELETE FROM ledger_sessions WHERE user_id = ?", (user_id,))
     conn.execute("UPDATE ledger_users SET same_as = NULL WHERE same_as = ?", (user_id,))
     conn.execute("DELETE FROM ledger_users WHERE id = ?", (user_id,))
@@ -391,6 +441,10 @@ def merge(source_id, target_id):
         src = _target(conn, source_id)
         if src['same_as'] != target_id:
             raise AccountError('합칠 수 있는 사람이 아니에요. 화면을 새로 고쳐 주세요.')
+        # 할 게임도 더함: '게임'을 받은 쪽의 것만 보고, 한쪽이라도 모든 게임이면 모든 게임
+        picks = [picked_games(conn, u) for u in (target_id, source_id) if 'games' in features_of(conn, u)]
+        if picks:
+            _save_games(conn, target_id, None if None in picks else sorted({g for p in picks for g in p}))
         conn.execute("INSERT OR IGNORE INTO user_features(user_id, feature) SELECT ?, feature FROM user_features WHERE user_id = ?",
                      (target_id, source_id))
         conn.execute("INSERT OR IGNORE INTO user_groups(user_id, group_id) SELECT ?, group_id FROM user_groups WHERE user_id = ?",

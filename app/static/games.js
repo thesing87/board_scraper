@@ -76,7 +76,7 @@
     window.blackbellSummary = kept('blackbell', run => ({ status: `레벨 ${run.level}, ${run.place}`, progress: (run.floor - .5) / run.floors }), d => d.plays ? d.cleared ? d.deep ? `나락 깊이 ${d.deep}까지 내려갔어요` : '검은 종을 부쉈어요. 끝없는 나락이 열렸어요' : `${d.where_to}까지 열었어요` : '종소리를 따라 지하로 내려가 보세요', best => `레벨 ${best}`);
 
     if (!document.getElementById('games-tools')) return;
-    const here = game => !!document.getElementById(`game-${game}`);      // 전체 주소로 온 손님(game-share.js)의 목록에는 꺼 둔 게임이 없음
+    const here = game => !!document.getElementById(`game-${game}`);      // 전체 주소로 온 손님(game-share.js)과 할 게임을 골라 준 회원의 목록에는 없는 게임이 있음
     if (window.LedgerApp) document.documentElement.classList.add('in-app');
     // 하던 게임 가운데 맨 위 하나만 굵은 테두리
     const ring = () => {
@@ -101,7 +101,9 @@
     const $ = id => document.getElementById(id);
     const list = document.querySelector('.games'), rows = $('game-rows');
     const slot = game => $(`game-${game}`).closest('.game-slot') || $(`game-${game}`);      // 공유 버튼과 함께 묶인 칸 (game-share.js)
-    const order = () => [...rows.children].map(r => r.dataset.game);
+    // 바꾼 순서. 이 목록에 없는 게임은 제자리에 둠 (나중에 켜 주면 그 자리에)
+    const order = () => { const seen = [...rows.children].map(r => r.dataset.game); return window.gamesOrder().map(game => here(game) ? seen.shift() : game); };
+    const FIRST = GAMES.filter(here), untouched = () => String(order().filter(here)) === String(FIRST);
     const arrange = () => window.gamesOrder().filter(here).forEach(game => list.appendChild(slot(game)));
     const GRIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.9"/><circle cx="15" cy="6" r="1.9"/><circle cx="9" cy="12" r="1.9"/><circle cx="15" cy="12" r="1.9"/><circle cx="9" cy="18" r="1.9"/><circle cx="15" cy="18" r="1.9"/></svg>';
     let ordering = false, touched = false, dirty = false, drag = null, back;      // touched: 이 화면에서 순서 바꾸기를 연 적이 있음, dirty: 계정에 보낼 것이 있음
@@ -118,15 +120,15 @@
     });
 
     function drawRows() {
-        rows.innerHTML = window.gamesOrder().map(game => {
+        rows.innerHTML = window.gamesOrder().filter(here).map(game => {
             const card = $(`game-${game}`), name = card.querySelector('.game-title').textContent;
             return `<li class="game-row" data-game="${game}"><img src="${card.querySelector('.game-art').getAttribute('src')}" alt=""><span>${name}</span><button type="button" class="row-grip" aria-label="${name} 옮기기 (위·아래 화살표)">${GRIP}</button></li>`;
         }).join('');
-        $('order-reset').disabled = String(order()) === String(GAMES);
+        $('order-reset').disabled = untouched();
     }
     function changed() {
         const now = order();
-        $('order-reset').disabled = String(now) === String(GAMES);
+        $('order-reset').disabled = untouched();
         if (String(now) === String(window.gamesOrder())) return;
         dirty = true;
         keep(ORDER_KEY, { order: now, unsent: true });
@@ -160,9 +162,10 @@
     const busy = window.appBusy;
     window.appBusy = () => ordering || !!(busy && busy());      // 앱의 좌우 밀기와 당겨서 새로고침을 막음
     $('order-btn').addEventListener('click', () => setOrdering(true));
+    if (FIRST.length < 2) $('order-btn').style.display = 'none';      // 바꿀 순서가 없음
     $('order-done').addEventListener('click', () => setOrdering(false));
     $('order-reset').addEventListener('click', () => {
-        slide(() => GAMES.forEach(game => rows.appendChild(rows.querySelector(`[data-game=${game}]`))));
+        slide(() => FIRST.forEach(game => rows.appendChild(rows.querySelector(`[data-game=${game}]`))));
         changed();
     });
     window.addEventListener('pagehide', send);      // '완료'를 누르지 않고 떠남

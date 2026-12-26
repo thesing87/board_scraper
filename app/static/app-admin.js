@@ -855,7 +855,7 @@ async function ensureBoardSession() {
     return true;
 }
 
-// 게시판 기능이 없는 회원: 로그인 창 자리에 안내 (로그아웃·대시보드로)
+// 게시판 기능이 없는 회원: 로그인 창 자리에 안내 (대시보드로·아이디 바꾸기)
 function showBoardDenied() {
     const gate = document.getElementById('board-gate');
     gate.hidden = false;
@@ -868,7 +868,8 @@ function showBoardDenied() {
         note.className = 'login-card board-denied';
         note.innerHTML = '<span class="settings-label">관리자가 이 기능을 허락하지 않았어요</span>'
             + '<span class="settings-hint">관리자가 허락하면 보여요.</span>'
-            + '<a class="btn btn-primary" href="/">대시보드로</a>';
+            + '<a class="btn btn-primary" href="/">대시보드로</a><button type="button" class="btn btn-outline">아이디 바꾸기</button>';
+        note.querySelector('button').addEventListener('click', () => window.siteNav.openAccounts());
         document.getElementById('board-gate-form').after(note);
     }
 }
@@ -884,7 +885,6 @@ function applyViewer(me) {
             if (i >= 0) FILTERS.splice(i, 1);
         }
         const button = document.getElementById('member-account');
-        button.innerHTML = `<span class="desktop-only">${esc(me.name)}</span><span class="mobile-only">내 계정</span>`;
         button.title = `${me.name} (${me.login_id}) · 내 계정`;
     }
 }
@@ -940,6 +940,8 @@ async function submitBoardLogin() {
                 remember: document.getElementById('board-gate-remember').checked
             });
             if (!data.success) { showGateError('board-gate-error', data.message); return; }
+            // '로그인 유지'를 끄면 이 기기의 아이디 목록(nav.js accounts_here)에도 남기지 않음
+            if (document.getElementById('board-gate-remember').checked) storageRemove(localStorage, 'account_short'); else storageSet(localStorage, 'account_short', '1');
             // 관리자 아이디로 들어왔으면 관리 화면이 쓰는 로그인 키도 기억. 메뉴(nav.js)는 받은 기능으로
             if (data.token) storageSet(localStorage, ADMIN_TOKEN_KEY, data.token);
             if (window.siteNav) { window.siteNav.saveFeatures(data.role === 'admin' ? ['*'] : data.features || []); window.siteNav.takeGuest(data); }

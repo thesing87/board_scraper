@@ -119,7 +119,7 @@ function boardViewer() {
             const post = (url, body) => fetch(url, { method: 'POST', credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(body) });
             const me = await (await post('/api/board/session', { action: 'me' })).json();
-            const viewer = { role: me.role, features: me.role === 'admin' ? null : me.features || [] };
+            const viewer = { role: me.role, features: me.role === 'admin' ? null : me.features || [], games: me.role === 'admin' ? null : me.games || [] };
             if (window.siteNav && me.role) window.siteNav.saveFeatures(me.role === 'admin' ? ['*'] : viewer.features);
             applyFeatureCards(viewer);
             return viewer;
@@ -1106,8 +1106,10 @@ const gameRow = (href, name, art, s) => `
             </span>
             <span class="game-go">${s.playing ? '이어서' : '시작'}</span>
         </a>`;
+let myGames;      // 할 수 있는 게임 (관리자가 골라 준 회원, null이면 모두). 누구인지 알기 전에는 undefined이고 그리지 않음
+const plays = game => !myGames || myGames.includes(game);
 function renderGames() {
-    if (!window.sudokuSummary) return;
+    if (!window.sudokuSummary || myGames === undefined) return;
     const rows = {
         sudoku: gameRow('/games/sudoku/', '스도쿠', '<span class="game-mini" aria-hidden="true"></span>', window.sudokuSummary()),
         seogo: gameRow('/games/seogo/', '서고의 밤', '<img class="game-pic" src="/seogo/icon.webp?v=1" alt="">', seogo || { status: '새벽까지 10분 버티기' }),
@@ -1119,12 +1121,13 @@ function renderGames() {
         hole: gameRow('/games/hole/', '꿀꺽 구멍', '<img class="game-pic" src="/hole/icon.webp?v=1" alt="">', hole || { status: '딸기부터 집까지 통째로 삼키기' }),
         blackbell: gameRow('/games/blackbell/', '검은 종', '<img class="game-pic" src="/blackbell/icon.webp?v=1" alt="">', blackbell || { status: '종소리를 따라 지하로 내려가기' }),
     };
-    $('games-body').innerHTML = window.gamesOrder().map(game => rows[game]).join('');      // 게임 목록에서 바꾼 순서
+    $('games-body').innerHTML = window.gamesOrder().filter(plays).map(game => rows[game]).join('') || '<span class="empty">아직 할 수 있는 게임이 없어요. 관리자가 켜 주면 보여요.</span>';      // 게임 목록에서 바꾼 순서
 }
 async function loadGames() {
+    myGames = (await boardViewer()).games || null;
     renderGames();
     if (!window.seogoSummary || !(await canSee('games'))) return;
-    const [s, k, b, u, m, w, h, l] = await Promise.all([window.seogoSummary(), window.kkachiSummary(), window.bagknightSummary(), window.submarineSummary(), window.minicarSummary(), window.skyisleSummary(), window.holeSummary(), window.blackbellSummary()]);
+    const [s, k, b, u, m, w, h, l] = await Promise.all(['seogo', 'kkachi', 'bagknight', 'submarine', 'minicar', 'skyisle', 'hole', 'blackbell'].map(game => plays(game) ? window[`${game}Summary`]() : null));
     seogo = s || seogo;
     kkachi = k || kkachi;
     bagknight = b || bagknight;

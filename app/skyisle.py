@@ -8,7 +8,7 @@
 import json
 from datetime import date, timedelta
 
-from accounts import has_feature_sql
+from accounts import has_game_sql
 from games import RUN_ID, GameError, _json, _number, week_start
 from storage import _db, _now
 
@@ -54,7 +54,7 @@ def _ranking(conn, start):
         SELECT id, name, SUM(score) AS score, MAX(far) AS far, SUM(stars) AS stars, MAX(at) AS at FROM (
             SELECT u.id, u.name, s.stage, MAX(s.score) AS score, MAX(s.stars) AS stars, MAX(CASE WHEN s.win = 1 THEN s.stage ELSE -1 END) AS far, MAX(s.created_at) AS at
             FROM skyisle_scores s JOIN ledger_users u ON u.id = s.user_id
-            WHERE s.score > 0 AND s.created_at >= ? AND s.created_at < ? AND {has_feature_sql('u', 'games')}
+            WHERE s.score > 0 AND s.created_at >= ? AND s.created_at < ? AND {has_game_sql('u', 'skyisle')}
             GROUP BY u.id, s.stage)
         GROUP BY id ORDER BY score DESC, at, id
     """, (start.strftime('%Y-%m-%d %H:%M:%S'), (start + timedelta(days=7)).strftime('%Y-%m-%d %H:%M:%S'))).fetchall()
@@ -82,7 +82,7 @@ def _sky_ranking(conn, week):
     rows, seen = [], set()
     for r in conn.execute(f"""
         SELECT u.id, u.name, s.waves, s.kills FROM skyisle_endless s JOIN ledger_users u ON u.id = s.user_id
-        WHERE s.week = ? AND s.waves > 0 AND {has_feature_sql('u', 'games')} ORDER BY s.waves DESC, s.kills DESC, s.id
+        WHERE s.week = ? AND s.waves > 0 AND {has_game_sql('u', 'skyisle')} ORDER BY s.waves DESC, s.kills DESC, s.id
     """, (week,)):
         if r['id'] not in seen:
             seen.add(r['id'])

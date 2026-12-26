@@ -12,7 +12,7 @@ import json
 import re
 from datetime import datetime, timedelta
 
-from accounts import has_feature_sql
+from accounts import has_game_sql
 from storage import _db, _now
 
 RUN_SECS = 600                # 한 판 10분 (seogo-sim.js의 RUN)
@@ -148,7 +148,7 @@ def _ranking(conn, start, by='score'):
     rows = conn.execute(f"""
         SELECT s.stage, u.id, u.name, MAX(s.{by}) AS top, s.score, s.secs, s.win, s.deep, s.over
         FROM seogo_scores s JOIN ledger_users u ON u.id = s.user_id
-        WHERE s.ranked = 1 AND s.{by} > 0 AND s.created_at >= ? AND s.created_at < ? AND {has_feature_sql('u', 'games')}
+        WHERE s.ranked = 1 AND s.{by} > 0 AND s.created_at >= ? AND s.created_at < ? AND {has_game_sql('u', 'seogo')}
         GROUP BY s.stage, u.id ORDER BY top DESC, s.created_at, u.id
     """, (start.strftime('%Y-%m-%d %H:%M:%S'), end.strftime('%Y-%m-%d %H:%M:%S'))).fetchall()
     return {stage: [dict(r) for r in rows if r['stage'] == stage] for stage in STAGES}

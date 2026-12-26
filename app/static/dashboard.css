@@ -32,6 +32,8 @@ a { color: inherit; text-decoration: none; }
 .dash-logo h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.3px; }
 .dash-mark { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); display: flex; align-items: center; justify-content: center; }
 .dash-clock { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) { .is-editing .site-who { display: none; } }      /* 위젯을 편집하는 동안은 '기본값' 자리를 위해 이름 단추(nav.js)를 뺌 */
+@media (max-width: 360px) { .dash-clock { display: none; } }      /* 관리자는 단추가 하나 더 있어 넘침 */
 
 /* 넓은 화면: 게시판 카드를 조금 넓게 2열, 좁으면 한 줄로 쌓음 */
 .dash-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 14px; align-items: start; }

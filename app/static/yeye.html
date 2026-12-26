@@ -22,7 +22,7 @@
 </head>
 <body class="has-tabbar">
     <!-- YeYe홈 앱의 홈 탭: 메모 · 오늘 근무 · 이번 달 총합 · 확인할 결제 · 최근 내역 · 스도쿠와 서고의 밤(하던 판이 있을 때) 카드 (순서는 이 기기에서 바꿈, 가계부 로그인). 카드를 누르면 그 탭으로.
-         아래 메뉴 '설정'(#settings): 알림(모든 탭의 스위치) · 결제 자동 기록 · 이 휴대폰 앱(위쪽 탭·버전) · 계정(로그아웃, 관리자는 앱 파일 올리기) -->
+         아래 메뉴 '설정'(#settings): 알림(모든 탭의 스위치) · 결제 자동 기록 · 이 휴대폰 앱(위쪽 탭·버전) · 계정(로그아웃, 아이디 바꾸기, 관리자는 앱 파일 올리기) -->
     <!-- 브라우저(PC 등)에서 열면 다른 페이지처럼 제목 줄과 사이트 메뉴. YeYe홈 앱 안에서는 숨김 (앱의 위쪽 탭) -->
     <header class="site-top" data-no-share>
         <div class="site-top-row">
@@ -46,7 +46,7 @@
         </section>
 
         <div id="app" class="yhome yband" hidden>
-            <div class="greet"><span id="greet-date"></span><b id="greet-name"></b></div>
+            <div class="greet"><div class="greet-top"><span id="greet-date"></span><button type="button" class="greet-who" id="acc-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5h15M15.5 5 19 8.5 15.5 12M20 15.5H5M8.5 12 5 15.5 8.5 19"/></svg>아이디 바꾸기</button></div><b id="greet-name"></b></div>
             <!-- 불러오지 못했을 때: 마지막으로 받은 내용을 흐리게 보이고 '다시 시도' (인터넷이 다시 되면 저절로) -->
             <div class="stale" id="stale" hidden role="status"><span id="stale-msg"></span><button type="button" id="stale-retry">다시 시도</button></div>
             <!-- 순서 바꾸는 중: 카드마다 ⋮⋮, 끌어서 옮기고 '완료' (이 기기에 저장) -->
@@ -165,6 +165,8 @@
                 <p class="set-cap">계정</p>
                 <div class="set-grp">
                     <div class="set-row"><span class="sico" style="background:var(--lt, #FAECE7) var(--dk, hsl(16, 45%, 19%))">👤</span><span class="n" id="who"></span><button type="button" class="small" id="logout">로그아웃</button></div>
+                    <!-- 이 기기에서 로그인했던 다른 아이디들과 '다른 아이디 더하기' (account.js) -->
+                    <div id="acc-rows"></div>
                     <button type="button" class="set-row" data-set-go="file" id="row-file" hidden><span class="sico" style="background:var(--lt, #F1EFE8) var(--dk, hsl(47, 17%, 19%))">📦</span><span class="n">앱 파일 올리기<small>관리자만 보여요</small></span><span class="chev">›</span></button>
                 </div>
             </div>

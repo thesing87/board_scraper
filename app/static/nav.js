@@ -15,6 +15,25 @@
         light: svg('<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>'),
         dark: svg('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>'),
     };
+    // 다른 탭이나 창에서 아이디를 바꿨으면(account.js) 이 화면은 앞사람의 것: 하던 판·적던 글이 새 아이디로 저장되지 않게 더 보내지 않고 다시 읽음
+    const TURN_KEY = 'account_turn';
+    const lookUp = key => { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } };
+    const turn = lookUp(TURN_KEY);
+    const stale = () => lookUp(TURN_KEY) !== turn;
+    const realFetch = window.fetch, realBeacon = navigator.sendBeacon;
+    window.fetch = (...args) => {
+        if (stale()) return new Promise(() => {});
+        const answer = realFetch.apply(window, args);
+        // YeYe홈 화면들의 로그인·로그아웃은 화면을 다시 읽지 않으므로, 끝나면 위쪽 바의 이름 단추도 새로
+        if (args[0] === '/api/ledger/session' && /"action":"log(in|out)"/.test((args[1] || {}).body)) answer.then(askWho).catch(() => { /* 연결 끊김 */ });
+        return answer;
+    };
+    const askWho = () => realFetch.call(window, '/api/board/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ action: 'me' }) }).then(res => res.ok ? res.json() : null).then(data => { if (data) sawAccount(data); });
+    if (realBeacon) navigator.sendBeacon = (...args) => stale() || realBeacon.apply(navigator, args);
+    window.addEventListener('storage', e => { if (e.key === TURN_KEY && stale()) location.reload(); });
+    window.addEventListener('pageshow', e => { if (e.persisted && stale()) location.reload(); });
+
     const THEME_LABELS = { auto: '자동', light: '밝게', dark: '어둡게' };
     const THEME_ORDER = ['auto', 'light', 'dark'];
     const THEME_KEY = 'theme';
@@ -338,6 +357,51 @@
         });
     }
 
+    // ---- 이 기기의 아이디들 (바꾸는 창은 account.js, 처음 열 때 읽음). 아이디와 이름만 기억하고 지금 쓰는 아이디가 맨 앞
+    const HERE_KEY = 'accounts_here';
+    const accountsHere = () => { try { return JSON.parse(lookUp(HERE_KEY) || '[]').filter(a => a && a.id && a.name); } catch (e) { return []; } };
+    let me = isAdmin() || features() ? accountsHere()[0] || null : null, kit = null;      // 서버가 누구인지 답하기 전에는 마지막으로 알던 사람
+    const FACES = ['#FFD43B', '#BFE3FF', '#FFD0DC', '#CDEBC5', '#E3D4FF', '#FFD9B0'];
+    function face({ id, name }) {
+        const color = FACES[[...String(id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) % FACES.length];
+        const first = ([...String(name)][0] || '?').replace(/[&<>"']/g, '?');
+        return `<span class="acc-face" style="background:${color}" aria-hidden="true">${first}</span>`;
+    }
+    function paintWho() {
+        document.querySelectorAll('.site-who').forEach(button => {
+            button.hidden = !me;
+            if (!me) return;
+            button.innerHTML = face(me) + '<span></span>';
+            button.lastChild.textContent = me.name;
+            button.title = `${me.name}(${me.id}) · 아이디 바꾸기`;
+            button.setAttribute('aria-label', `지금 ${me.name}. 아이디 바꾸기`);
+        });
+    }
+    // 서버가 알려 준 지금 로그인한 사람 (세션 답의 role·login_id·name)
+    function sawAccount(data) {
+        me = data.role && data.login_id ? { id: data.login_id, name: data.name, admin: data.role === 'admin' } : null;
+        if (me && !lookUp('account_short')) {
+            try { localStorage.setItem(HERE_KEY, JSON.stringify([me, ...accountsHere().filter(a => a.id !== me.id)].slice(0, 8))); } catch (e) { /* 저장 불가 */ }
+        }
+        paintWho();
+    }
+    function accountKit() {
+        kit = kit || new Promise((done, failed) => {
+            const css = document.createElement('link'), js = document.createElement('script');
+            css.rel = 'stylesheet';
+            css.href = '/account.css';
+            css.onload = () => document.head.appendChild(js);      // 모양을 읽은 뒤에 (맨 글자가 먼저 보이지 않게)
+            js.src = '/account.js';
+            js.onload = () => done(window.siteAccounts);
+            css.onerror = js.onerror = () => { kit = null; failed(new Error('account')); };
+            document.head.appendChild(css);
+        });
+        return kit;
+    }
+    function openAccounts(anchor) {
+        return accountKit().then(accounts => accounts.open(me, anchor)).catch(() => navToast('지금은 열 수 없어요. 연결을 확인해 주세요', 2600));
+    }
+
     window.siteNav = {
         onSamePage: null,
         toast: navToast,   // 화면 아래에 잠깐 뜨는 안내 (글, 보일 시간 ms)
@@ -375,13 +439,26 @@
                 } catch (e) { /* 저장이 막혔거나 망가진 사본 */ }
             }
         },
+        stale,
+        face,
+        sawAccount,
+        openAccounts,
+        accountKit,
+        // 아이디를 바꾼 뒤에 갈 곳: 새 아이디로도 볼 수 있으면 이 화면, 아니면 대시보드(앱은 홈)
+        afterSwitch({ role, features: got }) {
+            const nav = document.querySelector('.site-nav[data-current]'), key = nav && nav.dataset.current;
+            const item = ITEMS.find(i => i.key === key);
+            if (role === 'admin' || key === 'home' || (item && item.feature && (got || []).includes(item.feature))) return location.pathname;
+            return window.LedgerApp ? '/yeye/' : '/';
+        },
         denied() {
             if (document.querySelector('.feature-denied')) return;
             const box = document.createElement('div');
             box.className = 'feature-denied';
             box.setAttribute('role', 'alert');
             box.innerHTML = '<div class="feature-denied-card"><b>관리자가 이 기능을 허락하지 않았어요</b>'
-                + '<span>관리자가 허락하면 보여요.</span><a href="/">대시보드로</a></div>';
+                + '<span>관리자가 허락하면 보여요.</span><a href="/">대시보드로</a><button type="button">아이디 바꾸기</button></div>';
+            box.querySelector('button').addEventListener('click', () => openAccounts());
             document.body.appendChild(box);
         },
         setBadge(key, count) {
@@ -402,6 +479,7 @@
             .then(res => res.ok ? res.json() : null)
             .then(data => {
                 if (!data) return;
+                sawAccount(data);
                 let dropped = false;
                 if (!token && data.token) {
                     try { localStorage.setItem('admin_token', data.token); } catch (e) { /* 저장 불가 */ }
@@ -538,6 +616,17 @@
         button.addEventListener('click', sharePage);
         tools.appendChild(button);
     });
+    // 지금 쓰는 아이디: 누르면 아이디 바꾸기. 손님 화면과 게임을 하는 화면에는 없음 (게임은 목록에서 바꿈)
+    if (document.querySelector('.site-nav[data-current]') && !/^\/games\/[a-z]/.test(location.pathname)) {
+        document.querySelectorAll('.site-top .site-top-tools, .topbar .topbar-actions').forEach(tools => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'site-who';
+            button.addEventListener('click', () => openAccounts(button));
+            tools.appendChild(button);
+        });
+        paintWho();
+    }
     applyTheme();
 
     const top = document.querySelector('.site-top');

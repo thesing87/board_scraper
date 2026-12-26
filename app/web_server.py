@@ -197,6 +197,8 @@ h1{font-size:18px;margin:0 0 10px}p{margin:0 0 18px;color:#57606a;line-height:1.
 @media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}.box{background:#161b22}p{color:#9198a1}}</style></head>
 <body><div class="box"><h1>관리자가 이 기능을 허락하지 않았어요</h1><p>관리자에게 켜 달라고 하면 보여요.</p><a href="__BACK_HREF__">__BACK_LABEL__</a></div></body></html>
 """
+GAME_DENIED = '❌ 관리자가 이 게임을 허락하지 않았어요.'
+GAME_DENIED_PAGE = FEATURE_DENIED_PAGE.replace('이 기능을', '이 게임을')
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 STATIC_FILES = {
@@ -204,6 +206,9 @@ STATIC_FILES = {
     '/': ('dashboard.html', 'text/html; charset=utf-8'),
     '/dashboard.js': ('dashboard.js', 'application/javascript; charset=utf-8'),
     '/dashboard.css': ('dashboard.css', 'text/css; charset=utf-8'),
+    # 아이디 바꾸기 창 (nav.js가 처음 열 때 읽음)
+    '/account.js': ('account.js', 'application/javascript; charset=utf-8'),
+    '/account.css': ('account.css', 'text/css; charset=utf-8'),
     # 관리자 페이지: 가입 요청 허락, 회원마다 쓸 기능·볼 게시판 (accounts.py)
     '/admin/': ('admin.html', 'text/html; charset=utf-8'),
     '/admin.js': ('admin.js', 'application/javascript; charset=utf-8'),
@@ -773,6 +778,14 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return None
         return user
 
+    def _game_user(self, game, action_name):
+        """로그인 쿠키의 사람이 그 게임을 할 수 있으면 그 사람, 아니면 응답을 보낸 뒤 None"""
+        user = self._feature_user(None, 'games', action_name)
+        if user and game not in user['games']:
+            self._send_json(403, False, GAME_DENIED)
+            return None
+        return user
+
     @staticmethod
     def _admin_session(value):
         """로그인 키(세션 값)가 관리자로 쓰는 사람(원래 관리자 계정 또는 관리자 권한을 받은 회원)의 것이면 그 사람, 아니면 None"""
@@ -817,12 +830,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             if not _is_locked_out(ip):
                 if accounts.script_key_ok(header):
                     _clear_auth_failures(ip)
-                    return {'role': 'admin', 'allowed': None, 'name': '', 'features': list(accounts.FEATURE_KEYS)}
+                    return {'role': 'admin', 'allowed': None, 'name': '', 'features': list(accounts.FEATURE_KEYS), 'games': list(guests.GAMES)}
                 manager = self._admin_session(header)
                 if manager:
                     _clear_auth_failures(ip)
                     return {'role': 'admin', 'allowed': None, 'name': manager['name'], 'login_id': manager['login_id'],
-                            'user_id': manager['id'], 'features': list(accounts.FEATURE_KEYS)}
+                            'user_id': manager['id'], 'features': list(accounts.FEATURE_KEYS), 'games': manager['games']}
                 _record_auth_failure(ip)
                 log_msg(f"[API] 게시판 관리자 머리글 불일치: {ip}", "WARN")
         user = accounts.user_for_token(cookie)
@@ -830,9 +843,9 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             return None
         if user['admin']:
             return {'role': 'admin', 'allowed': None, 'name': user['name'], 'login_id': user['login_id'],
-                    'user_id': user['id'], 'features': list(accounts.FEATURE_KEYS)}
+                    'user_id': user['id'], 'features': list(accounts.FEATURE_KEYS), 'games': user['games']}
         return {'role': 'member', 'allowed': frozenset(user['groups']) if 'board' in user['features'] else frozenset(),
-                'name': user['name'], 'login_id': user['login_id'], 'user_id': user['id'], 'features': user['features']}
+                'name': user['name'], 'login_id': user['login_id'], 'user_id': user['id'], 'features': user['features'], 'games': user['games']}
 
     def _board_access(self, admin_only=False, feature=None):
         """게시판 API를 쓸 수 있는 사람. 로그인 전이면 401, 관리자만 쓰는 것을 회원이 부르거나
@@ -869,8 +882,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
     SITE_GET_PATHS = {'/api/memes': 'memes', '/api/community-best': 'board', '/api/community-read': 'board',
                       '/api/community-comments': 'board', '/api/community-saved': 'board', '/api/community-image': 'board', '/api/apt': 'apt', '/api/apt/detail': 'apt', '/api/apt/lookup': 'apt'}
 
-    def _send_denied_page(self):
-        """기능을 받지 못한 화면: 대시보드로 돌아가는 안내"""
+    def _send_denied_page(self, game=False):
+        """기능을 받지 못한 화면: 대시보드로 돌아가는 안내. game이면 다른 게임은 할 수 있는 회원이라 게임 목록으로"""
+        if game:
+            body = GAME_DENIED_PAGE.replace('__BACK_HREF__', '/games/').replace('__BACK_LABEL__', '게임 목록으로').encode('utf-8')
+            self._send_body(403, body, 'text/html; charset=utf-8')
+            return
         # 휴대폰 앱(웹뷰 이름에 LedgerNotifyApp/)은 대시보드를 열지 않으므로 홈 탭으로
         in_app = 'LedgerNotifyApp/' in (self.headers.get('User-Agent') or '')
         href, label = ('/yeye/', '홈으로') if in_app else ('/', '대시보드로')
@@ -895,6 +912,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             if (feature and feature not in viewer['features']) or (pure_path in self.SITE_ADMIN_PAGES and viewer['role'] != 'admin'):
                 self._send_denied_page()
                 return
+            if pure_path.startswith('/games/'):
+                game = pure_path[len('/games/'):].strip('/')
+                if game and game not in viewer['games']:
+                    self._send_denied_page(game=True)
+                    return
+                if not game and len(viewer['games']) < len(guests.GAMES):
+                    # 게임을 골라 준 회원의 목록: 할 수 있는 게임만 (사람마다 달라서 보관하지 않게)
+                    self._send_body(200, guests.only_games(self._game_html('games'), viewer['games']).encode('utf-8'), 'text/html; charset=utf-8',
+                                    {'Content-Security-Policy': CONTENT_SECURITY_POLICY}, cache_control='private, no-store')
+                    return
         if pure_path in self.SITE_GET_PATHS and not self._board_access(feature=self.SITE_GET_PATHS[pure_path]):
             return
 
@@ -991,20 +1018,21 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 # 등록 없이 찾아보기 (누구나): lawd_cd만 있으면 그 지역의 단지 목록, apt_seq도 있으면 그 단지의 모든 거래
                 self._handle_apt_lookup(query.get('lawd_cd', [''])[0].strip(), query.get('apt_seq', [''])[0])
             elif pure_path == '/api/games/links':
-                # 게임을 외부인에게 공유하는 손님 주소 (guests.py, all은 게임 전부). 게임을 볼 수 있는 가족만
-                if self._feature_user(None, 'games', '게임 공유'):
-                    base = self._claude_base()
-                    self._send_data(200, {'success': True, 'links': {g: f"{base}/play/{g}/{v['key']}" if v['on'] else None for g, v in guests.links().items()}})
+                # 게임을 외부인에게 공유하는 손님 주소 (guests.py, all은 게임 전부). 자기가 할 수 있는 게임의 것만, all은 모든 게임을 할 수 있을 때만
+                user = self._feature_user(None, 'games', '게임 공유')
+                if user:
+                    base, mine = self._claude_base(), {*user['games'], *([guests.ALL] if len(user['games']) == len(guests.GAMES) else [])}
+                    self._send_data(200, {'success': True, 'links': {g: f"{base}/play/{g}/{v['key']}" if v['on'] else None for g, v in guests.links().items() if g in mine}})
             elif pure_path == '/api/games/minicar/live' or pure_path == '/api/games/minicar' and 'rooms' in query:
                 # 거실 그랑프리 함께 달리기 (minicar_live.py): 방의 소식 (SSE), rooms=1이면 함께 달릴 사람을 기다리는 방들. 가족만 (손님은 혼자 달림)
-                user = self._feature_user(None, 'games', '거실 그랑프리')
+                user = self._game_user('minicar', '거실 그랑프리')
                 if user and 'rooms' in query:
                     self._send_data(200, {'success': True, 'rooms': minicar_live.HUB.waiting()})
                 elif user:
                     self._minicar_live(user, query)
             elif pure_path == '/api/games/blackbell/live':
                 # 검은 종 함께 하기 (blackbell_live.py): 마을의 소식 (SSE). 가족만 (손님은 혼자 함)
-                user = self._feature_user(None, 'games', '검은 종')
+                user = self._game_user('blackbell', '검은 종')
                 if user:
                     self._blackbell_live(user, query)
             elif pure_path.startswith('/api/games/') and pure_path[len('/api/games/'):] in self.GAME_API:
@@ -1821,11 +1849,12 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         """로그인한 사람을 화면에 알려 주는 모양 (게시판 session me·login)"""
         return {'role': viewer['role'] if viewer else None, 'name': viewer['name'] if viewer else '',
                 'login_id': (viewer or {}).get('login_id', ''), 'open': bool(viewer and viewer.get('open')),
-                'features': list(viewer['features']) if viewer else [],
+                'features': list(viewer['features']) if viewer else [], 'games': list(viewer['games']) if viewer else [],
                 'groups': sorted(viewer['allowed']) if viewer and viewer['allowed'] is not None else None}
 
     def _handle_board_session(self):
-        """하나로 합친 계정 로그인 (키워드 게시판 로그인 창) {action: me|check|signup-page|login|signup|password|logout, login_id, name, password, note, page, remember}.
+        """하나로 합친 계정 로그인 (키워드 게시판 로그인 창) {action: me|check|signup-page|login|signup|password|logout, login_id, name, password, note, page, remember, switch}.
+        login에 switch=true면 아이디 바꾸기(account.js): 로그인이 되면 이 기기에서 쓰던 앞사람의 로그인을 끊음 (틀리면 앞사람 그대로).
         me: 지금 누구인지 {role: admin|member|null, name, login_id, features, groups}. check: 아이디를 이미 쓰는지 {taken}.
         signup-page: 그 페이지(page)에서 가입하면 켜질 기능 {feature, label} (없으면 둘 다 ''). signup도 page를 함께 보냄.
         password: 로그인한 회원이 비밀번호 바꾸기 {password(지금), new_password}"""
@@ -1843,7 +1872,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                     # 로그인 값은 기억하는데 쿠키가 없거나 다른 사람 것 (쿠키를 지운 기기 등): 그 로그인 값으로 쿠키를 다시 줌
                     reply.update(self._viewer_reply({'role': 'admin', 'allowed': None, 'name': admin['name'],
                                                      'login_id': admin['login_id'], 'user_id': admin['id'],
-                                                     'features': list(accounts.FEATURE_KEYS)}))
+                                                     'features': list(accounts.FEATURE_KEYS), 'games': admin['games']}))
                     body = json.dumps(reply, ensure_ascii=False).encode('utf-8')
                     self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies(token, self.BOARD_COOKIE_AGE)})
                     return
@@ -1914,10 +1943,13 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(401, False, '❌ 아이디 또는 비밀번호가 맞지 않아요.')
             return
         _clear_auth_failures(ip)
-        log_msg(f"[계정] 로그인: {user['login_id']} ({ip})")
+        if b.get('switch') is True:
+            for value in {self._board_cookie_value(), self._ledger_token()} - {'', token}:
+                accounts.logout(value)
+        log_msg(f"[계정] {'아이디 바꿈' if b.get('switch') is True else '로그인'}: {user['login_id']} ({ip})")
         admin = user['admin']
         reply = {'success': True, 'role': 'admin' if admin else 'member', 'name': user['name'], 'login_id': user['login_id'],
-                 'features': user['features'], 'groups': None if admin else (user['groups'] if 'board' in user['features'] else [])}
+                 'features': user['features'], 'games': user['games'], 'groups': None if admin else (user['groups'] if 'board' in user['features'] else [])}
         if admin:
             # 관리자 화면(관리 버튼·관리자 페이지)이 쓰는 로그인 키 = 자기 로그인(세션) 값: 권한을 빼거나 로그아웃하면 바로 못 써요
             reply['token'] = token
@@ -1956,8 +1988,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                               'message': f'가입 요청을 보냈어요. 관리자가 허락하면 아이디 {login_id}로 {then}'})
 
     def _handle_admin_users(self):
-        """관리자 페이지 (관리자로 로그인): {action: list|approve|remove|revoke|reset|features|groups|merge|apart|manager|script-key,
-        user_id, features: [기능 키], groups: [게시판 id], target_id(merge: 합칠 가계부 계정), on(manager: 관리자 권한 주기·빼기)}.
+        """관리자 페이지 (관리자로 로그인): {action: list|approve|remove|revoke|reset|features|groups|games|merge|apart|manager|script-key,
+        user_id, features: [기능 키], groups: [게시판 id], games: [게임] 또는 null(모든 게임), target_id(merge: 합칠 가계부 계정), on(manager: 관리자 권한 주기·빼기)}.
         관리자 권한을 주고 빼는 일과 권한 받은 사람을 바꾸는 일은 원래 관리자만 (권한 받은 회원끼리 서로 바꾸지 못하게).
         답은 늘 바뀐 뒤의 사람 목록 (accounts.people). reset(비밀번호 초기화)은 임시 비밀번호(temp_password)도 함께"""
         if not self._authorize(self._body.get('password', ''), '사용자 관리'):
@@ -1990,6 +2022,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 accounts.set_features(target, b.get('features'))
             elif action == 'groups':
                 accounts.set_groups(target, b.get('groups'))
+            elif action == 'games' and 'games' in b:
+                accounts.set_games(target, b['games'])
             elif action == 'merge' and type(b.get('target_id')) is int:
                 accounts.merge(target, b['target_id'])
             elif action == 'apart':
@@ -3917,7 +3951,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         """이 기기에서 손님으로 하던 기록을 방금 로그인한 계정으로 옮김: {게임: 옮긴 손님의 번호}.
         손님 주소가 그사이 닫혔거나 바뀌었어도 옮김. 옮기지 못해도 로그인은 됨"""
         moved = {}
-        for g in guests.GAMES if 'games' in user['features'] else ():
+        for g in user['games']:
             token = self._guest_token(g, key=True)
             try:
                 guest = token and guests.move(g, token, user['id'])
@@ -3939,7 +3973,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 with guests.records(guest):
                     out = work(guest)
             else:
-                user = self._feature_user(None, 'games', self.GAME_API[game][1])
+                user = self._game_user(game, self.GAME_API[game][1])
                 if not user:
                     return
                 out = work(user['id'])
@@ -4000,7 +4034,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         out = {}
         try:
             if self._body.get('action') == 'gather':
-                user = self._feature_user(None, 'games', '거실 그랑프리')
+                user = self._game_user('minicar', '거실 그랑프리')
                 if not user:
                     return
                 out = {'room': minicar_live.HUB.gather(user, self._body.get('room'), self._body.get('track'))}

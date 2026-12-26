@@ -110,7 +110,8 @@
         window.siteNav.onShare = () => open(here);
         return;
     }
-    document.getElementById('share-all').addEventListener('click', () => open(ALL));
+    const all = document.getElementById('share-all');
+    if (all) all.addEventListener('click', () => open(ALL));      // 할 게임을 골라 준 회원에게는 없음 (guests.only_games)
     window.siteNav.onShare = () => open(ALL);
     for (const card of document.querySelectorAll('.games > .game')) {
         const slot = document.createElement('div');

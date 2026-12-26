@@ -83,7 +83,7 @@
         const { status, data } = await req('/api/ledger/session', { action: 'login', name, password });
         if (status !== 200) { $('auth-msg').textContent = String(data.message || '로그인하지 못했어요.').replace(/^❌\s*/, ''); return; }
         $('login-pw').value = '';
-        try { localStorage.setItem('ledger_user', data.user.name); } catch (err) { /* 저장 불가 */ }
+        try { localStorage.setItem('ledger_user', data.user.name); localStorage.removeItem('account_short'); } catch (err) { /* 저장 불가 */ }
         try { if (window.LedgerApp && window.LedgerApp.loggedIn) window.LedgerApp.loggedIn(); } catch (err) { /* 예전 앱 */ }
         load();
     });
@@ -315,17 +315,18 @@
     function renderGame() {
         let s = null;
         try { s = window.sudokuSummary ? window.sudokuSummary() : null; } catch (e) { s = null; }
-        st.gamePlaying = !!(s && s.playing);
+        st.gamePlaying = plays('sudoku') && !!(s && s.playing);
         if (!st.gamePlaying) return;
         $('game-status').textContent = s.status.replace(/^이어서 하기 · /, '');
         $('game-bar').style.width = `${Math.round(s.progress * 100)}%`;
         $('game-rec').textContent = s.records;
     }
     // 하던 '서고의 밤' 판, 담던 '까치네 과일청' 병, 하던 '배낭 기사' 모험 (계정에 저장된 것). 없거나 '게임' 기능을 받지 않았으면 카드를 숨김
+    const plays = game => has('games') && (!st.me.games || st.me.games.includes(game));      // 관리자가 할 게임을 골라 주었으면 그 게임만 (accounts.games_of)
     const KEPT = { seogo: 'seogoSummary', kkachi: 'kkachiSummary', bagknight: 'bagknightSummary' };
     async function loadKept() {
         await Promise.all(Object.entries(KEPT).map(async ([game, ask]) => {
-            const s = has('games') && window[ask] ? await window[ask]() : null;
+            const s = plays(game) && window[ask] ? await window[ask]() : null;
             st[game] = !!(s && s.playing);
             if (!st[game]) return;
             $(`${game}-status`).textContent = s.status;
@@ -339,8 +340,8 @@
         $('order-bar').hidden = !st.ordering;
         $('order-btn').hidden = st.ordering;
         $('inbox-card').hidden = st.ordering || !st.inboxN || !!st.noLedger;   // 확인할 결제가 있을 때만. 늘 맨 위라 순서 바꿀 때는 숨김
-        $('game-card').hidden = !st.ordering && !st.gamePlaying;   // 하던 스도쿠 판이 없으면 숨김 (순서 바꿀 때는 보임)
-        for (const game in KEPT) $(`${game}-card`).hidden = !has('games') || (!st.ordering && !st[game]);
+        $('game-card').hidden = !plays('sudoku') || (!st.ordering && !st.gamePlaying);   // 하던 스도쿠 판이 없으면 숨김 (순서 바꿀 때는 보임)
+        for (const game in KEPT) $(`${game}-card`).hidden = !plays(game) || (!st.ordering && !st[game]);
         $('perf-card').hidden = !st.ordering && !st.perfShown;   // 카드 탭에 카드가 없으면 숨김 (순서 바꿀 때는 보임)
         // 메모가 없으면 숨김 (순서 바꿀 때는 보임), 메모 설정에서 끈 기기는 늘 숨김
         $('memo-card').hidden = storageGet('home_memo_hidden', '') === '1' || (!st.ordering && !st.memoShown);
@@ -462,6 +463,9 @@
         return false;
     };
 
+    const meNow = () => ({ id: st.me.login_id, name: st.me.name, admin: !!st.me.admin });
+    $('acc-open').addEventListener('click', () => window.siteNav.openAccounts());
+
     function renderSettings() {
         if (!st.me) return;
         const admin = !!st.me.admin, app = st.app;
@@ -472,6 +476,8 @@
         $('app-get-box').hidden = !app || inApp;
         $('app-get-s').textContent = app ? `${app.versionName} · ${kb(app.size)} · ${date}` : '';
         $('who').textContent = `${st.me.name}${admin ? ' (관리자)' : ''}`;
+        // 이 기기의 다른 아이디들 (account.js). 읽지 못하면 로그아웃 단추만
+        window.siteNav.accountKit().then(kit => kit.fill($('acc-rows'), meNow())).catch(() => {});
         // 알림 스위치: 서버에 저장하는 것은 홈 답의 alerts에 있음 (앱이 아는 것은 settings.js가 앱에 물음)
         window.siteAlerts.set({ ...(st.alerts || {}), has });
         renderAlertCount();

@@ -112,7 +112,7 @@ try:
     assert not visible('#board-gate')
     assert titles() == ['캐스퍼 글'], titles()
     assert js("return document.body.classList.contains('is-member')")
-    assert '손님' in js("return document.getElementById('member-account').textContent")
+    assert '손님' in js("return document.getElementById('member-account').title")
     tabs = js("return [...document.querySelectorAll('#view-bar-tabs [data-filter]')].map(b => b.dataset.filter)")
     assert 'unread' not in tabs and 'saved' not in tabs and 'comments' not in tabs, tabs
     assert not js("return [...document.querySelectorAll('.star-btn')].some(b => b.offsetHeight > 0)")

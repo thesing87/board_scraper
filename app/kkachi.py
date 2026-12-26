@@ -8,7 +8,7 @@
 import json
 from datetime import timedelta
 
-from accounts import has_feature_sql
+from accounts import has_game_sql
 from games import RUN_ID, GameError, _json, _number, week_start
 from storage import _db, _now
 
@@ -68,7 +68,7 @@ def _ranking(conn, start):
     rows = conn.execute(f"""
         SELECT u.id, u.name, MAX(s.score) AS score, s.big, s.jar
         FROM kkachi_scores s JOIN ledger_users u ON u.id = s.user_id
-        WHERE s.score > 0 AND s.created_at >= ? AND s.created_at < ? AND {has_feature_sql('u', 'games')}
+        WHERE s.score > 0 AND s.created_at >= ? AND s.created_at < ? AND {has_game_sql('u', 'kkachi')}
         GROUP BY u.id ORDER BY score DESC, s.created_at, u.id
     """, (start.strftime('%Y-%m-%d %H:%M:%S'), (start + timedelta(days=7)).strftime('%Y-%m-%d %H:%M:%S'))).fetchall()
     return [dict(r) for r in rows]

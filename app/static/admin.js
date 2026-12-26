@@ -1,4 +1,4 @@
-// 관리자 페이지 (/admin/): 가입 요청 허락·거절, 회원마다 쓸 기능 켜고 끄기, 게시판을 켜면 볼 게시판 고르기,
+// 관리자 페이지 (/admin/): 가입 요청 허락·거절, 회원마다 쓸 기능 켜고 끄기, 게시판을 켜면 볼 게시판, 게임을 켜면 할 게임 고르기,
 // '같은 사람?' 합치기·따로 두기, 비밀번호 초기화·허락 취소·지우기, 관리자 권한 주기·빼기 (서버 /api/admin/users, accounts.py),
 // 게임을 외부인에게 공유하는 손님 주소 끄기·켜기·바꾸기 (서버 /api/admin/games, guests.py).
 // 관리자 인증은 관리자 아이디로 로그인한 쿠키, 또는 다른 화면과 같은 로그인 키(localStorage admin_token). 관리자 암호는 없어요.
@@ -13,7 +13,7 @@
     const token = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } };
     const setToken = value => { try { if (value) localStorage.setItem(TOKEN_KEY, value); else localStorage.removeItem(TOKEN_KEY); } catch (e) { /* 저장 불가 */ } };
 
-    const st = { data: null, temp: null, busy: false, links: null };
+    const st = { data: null, temp: null, busy: false, links: null, picks: {} };      // picks: {회원: 방금 고른 게임들} (서버에 닿을 때까지)
 
     async function postJson(url, body) {
         const res = await fetch(url, { method: 'POST', credentials: 'same-origin',
@@ -87,6 +87,7 @@
                 <label class="chip"><input type="checkbox" data-feature="${esc(f.key)}" data-user="${user.id}"${user.features.includes(f.key) ? ' checked' : ''}>${esc(f.label)}</label>`).join('')}
             </div></div>`).join('')}
             ${user.features.includes('board') ? boardChips(user) : ''}
+            ${user.features.includes('games') ? gameTiles(user) : ''}
         </div>`;
     }
 
@@ -97,6 +98,33 @@
                 <label class="chip"><input type="checkbox" data-group="${g.id}" data-user="${user.id}"${user.groups.includes(g.id) ? ' checked' : ''}>${esc(g.name)}</label>`).join('')}</div>`
                 : '<span class="empty">만든 게시판이 없어요.</span>'}
         </div>`;
+    }
+
+    // 할 게임: 그림을 눌러 켜고 끔. '모든 게임'이면(null) 새로 생길 게임도 저절로 켜지고, 하나라도 끄면 고른 게임만
+    const pickedGames = user => user.id in st.picks ? st.picks[user.id] : user.games;
+    function gameTiles(user) {
+        const games = st.data.games, picked = pickedGames(user), on = key => !picked || picked.includes(key), none = picked && !picked.length;
+        return `<div class="groups user-games${none ? ' is-empty-pick' : ''}"><div class="games-head">
+                <span class="groups-title">할 게임 · ${none ? '아직 고르지 않아 아무 게임도 안 보여요' : picked ? `${games.length}개 중 ${picked.length}개` : '모두'}</span>
+                <label class="chip"><input type="checkbox" data-games-all data-user="${user.id}"${picked ? '' : ' checked'}>모든 게임 (새 게임도)</label></div>
+            <div class="tiles">${games.map(g => `
+                <label class="tile"><input type="checkbox" data-game="${esc(g.key)}" data-user="${user.id}"${on(g.key) ? ' checked' : ''}><img src="/${esc(g.key)}/${g.key === 'sudoku' ? 'card' : 'icon'}.webp" alt="" decoding="sync"><span>${esc(g.label)}</span></label>`).join('')}
+            </div></div>`;
+    }
+    // 빨리 여러 개를 눌러도 빠지지 않게: 화면은 바로 바꾸고, 보내는 중이면 끝난 뒤에 마지막에 고른 것을 보냄
+    async function saveGames(id, games) {
+        const sending = id in st.picks;
+        st.picks[id] = games;
+        render();
+        if (sending) return;
+        let sent, ok;
+        do {
+            sent = st.picks[id];
+            ok = await request({ action: 'games', user_id: id, games: sent });
+        } while (ok && st.picks[id] !== sent);
+        delete st.picks[id];
+        render();
+        if (ok) say('저장했어요.');
     }
 
     function who(user) {
@@ -217,6 +245,12 @@
 
     function render() {
         if (!st.data) return;
+        const at = document.activeElement, spot = at && at.matches('.user-games input') ? `.user-games input[data-user="${at.dataset.user}"]${at.dataset.game ? `[data-game="${at.dataset.game}"]` : '[data-games-all]'}` : '';
+        draw();
+        const again = spot && document.querySelector(spot);
+        if (again) again.focus({ preventScroll: true });      // 자판으로 고르던 자리
+    }
+    function draw() {
         renderScriptKey();
         renderSame();
         renderPending();
@@ -293,6 +327,10 @@
             const features = [...person.querySelectorAll('input[data-feature]')].filter(b => b.checked).map(b => b.dataset.feature);
             const data = await request({ action: 'features', user_id: userId, features });
             if (data) say('저장했어요.');
+        } else if (box.dataset.game) {
+            saveGames(userId, [...person.querySelectorAll('input[data-game]')].filter(b => b.checked).map(b => b.dataset.game));
+        } else if ('gamesAll' in box.dataset) {
+            saveGames(userId, box.checked ? null : st.data.games.map(g => g.key));
         } else if (box.dataset.group) {
             const groups = [...person.querySelectorAll('input[data-group]')].filter(b => b.checked).map(b => Number(b.dataset.group));
             const data = await request({ action: 'groups', user_id: userId, groups });

@@ -6,7 +6,7 @@
 - 손님인지는 쿠키 guest_게임이름 = 비밀글자.손님열쇠 로 봄 (전체 주소로 와도 게임마다 하나씩이라, 게임 하나짜리 주소로 하던 기록이 이어짐). 열쇠는 sha256만 저장
 - 손님의 기록은 가족의 것과 다른 파일(guests.db)에 둠. 게임의 셈은 games.py·kkachi.py 등을 그대로 쓰고,
   그동안만 storage._db()가 이 파일을 엶 (storage.borrow_db). 표의 모양은 board.db의 게임 표를 따라감
-- 게임을 볼 수 있는 사람(user_features)을 그 손님 하나로 해 두어, 순위·유령 차·온 가족의 성에는 자기 것만 보임
+- 게임을 볼 수 있는 사람(user_features·user_games)을 그 손님 하나로 해 두어, 순위·유령 차·온 가족의 성에는 자기 것만 보임
 - 손님 화면에서 바로 회원가입·로그인을 함 (game-join.js). 하던 기기에서 로그인하면 손님의 기록을 그 계정으로 옮김 (move)"""
 import hashlib
 import os
@@ -205,6 +205,7 @@ def records(guest):
         conn = _connect()
         conn.execute("CREATE TEMP TABLE user_features (user_id INTEGER, feature TEXT)")      # 게임을 볼 수 있는 사람은 이 손님뿐
         conn.execute("INSERT INTO user_features VALUES(?, 'games')", (guest,))
+        conn.execute("CREATE TEMP TABLE user_games (user_id INTEGER, game TEXT)")      # 비어 있으면 모든 게임 (accounts.has_game_sql)
         conn.commit()
         return conn
     _prepare()
@@ -260,6 +261,16 @@ def page(game, html, base, path, home='', join=True):
         html = re.sub(r'<a class="(to-list|app-back-btn)"[^>]*>.*?</a>', rf'<span class="\1">{NOTE}</span>', html)
     html = re.sub(r'>(?:가족 )?순위</button>', '>내 기록</button>', html)
     return _for_guest(html, name, name, about, base, path, game, home, join)
+
+
+def only_games(html, games):
+    """게임 목록에서 할 수 있는 게임의 카드만 남김 (관리자가 게임을 골라 준 회원). 하나도 없으면 안내"""
+    for g in GAMES:
+        if g not in games:
+            html = re.sub(rf'\s*<a class="game" href="/games/{g}/".*?</a>', '', html, flags=re.S)
+    # 모든 게임을 할 수 없으니 '전체 공유'도 뺌
+    html = re.sub(r'<button [^>]*id="share-all".*?</button>', '', html, flags=re.S).replace('<header class="site-top"', '<header class="site-top" data-no-share', 1)
+    return html if games else html.replace('</main>', '    <p class="games-none">아직 할 수 있는 게임이 없어요. 관리자가 게임을 켜 주면 여기에 보여요.</p>\n    </main>', 1)
 
 
 def list_page(html, base, home, games, join=True):

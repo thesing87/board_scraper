@@ -53,7 +53,7 @@ function restart() {
     render();
 }
 
-function save() { if (game) store.set(STATE_KEYS[E.n], game); }
+function save() { if (game && !(window.siteNav && window.siteNav.stale())) store.set(STATE_KEYS[E.n], game); }      // 다른 탭에서 아이디를 바꿨으면 앞사람의 판을 새 사람 것에 덮지 않음
 
 function load() {
     const s = store.get(STATE_KEYS[E.n], null);

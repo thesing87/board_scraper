@@ -1,0 +1,54 @@
+/* 아이디 바꾸기 (account.js): 아이디 목록과 비밀번호를 넣는 창. 휴대폰은 아래에서, 넓은 화면에서 이름 단추로 열면 단추 아래에.
+   이름의 동그라미(.acc-face)와 위쪽 바의 이름 단추(.site-who)는 늘 보여서 nav.css에 있음 */
+.acc-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 6px 0 14px; border-radius: 14px; }
+.acc-row.on { padding-right: 14px; background: var(--acc-on, #FFF6CC); }
+.acc-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 60px; margin: 0 -12px 0 -14px; padding: 6px 0 6px 14px; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.acc-t { flex: 1; min-width: 0; color: var(--text, #111827); font-size: 16px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.acc-t small { display: block; color: var(--muted, #525A66); font-size: 13px; font-weight: 400; }
+.acc-now { flex: none; color: var(--muted, #525A66); font-size: 13px; }
+.acc-plus { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 2px dashed var(--faint, #69717E); border-radius: 50%; color: var(--muted, #525A66); font-size: 20px; line-height: 1; }
+.acc-x { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--faint, #69717E); cursor: pointer; }
+.acc-x svg { width: 18px; height: 18px; }
+.acc-x[hidden] { display: none; }
+@media (hover: hover) { .acc-go:hover, .acc-x:hover { background: var(--soft, #F3F4F6); } }
+.acc-go:focus-visible, .acc-x:focus-visible, .acc-out:focus-visible, .acc-main:focus-visible { outline: 3px solid var(--accent, #2563EB); outline-offset: -2px; }
+
+/* YeYe홈 설정의 계정 묶음 안에서: 다른 줄과 같은 여백과 줄 */
+.set-grp .acc-row { border-top: 1px solid var(--divider, #F1F2F4); border-radius: 0; }
+.set-grp .acc-go { border-radius: 0; }
+
+/* ---- 창 */
+.acc-sheet { width: 100%; max-width: none; max-height: 100dvh; margin: auto 0 0; padding: 0; border: 0; background: none; color: var(--text, #111827); overflow: visible;
+    font: 400 14px/1.45 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; word-break: keep-all; }
+.acc-sheet::backdrop { background: rgba(10, 8, 20, .55); }
+.acc-box { max-height: calc(100dvh - 24px); padding: 14px 14px calc(env(safe-area-inset-bottom, 0px) + 18px); border-radius: 24px 24px 0 0; background: var(--surface, #FFF); overflow-y: auto; outline: none; }
+.acc-head { display: flex; align-items: center; gap: 2px; min-height: 44px; margin-bottom: 4px; }
+.acc-head b { flex: 1; min-width: 0; padding-left: 8px; font-size: 19px; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; }
+.acc-head .acc-x:not([hidden]) + b { padding-left: 0; }
+.acc-out { display: block; width: 100%; min-height: 48px; margin-top: 8px; padding: 0; border: 0; border-top: 1px solid var(--divider, #F1F2F4); background: none; color: var(--warn, #C2410C); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+.acc-sheet form { display: grid; gap: 12px; padding: 0 8px 4px; }
+.acc-sheet form[hidden], .acc-sheet label[hidden] { display: none; }
+.acc-sheet form p { margin: 0; color: var(--muted, #525A66); font-size: 14px; line-height: 1.5; }
+.acc-sheet form .acc-error { color: var(--bad, #DC2626); }
+.acc-sheet form .acc-error:empty { display: none; }
+.acc-sheet label { display: grid; gap: 5px; font-size: 13px; font-weight: 700; }
+/* 16px보다 작으면 아이폰이 누를 때 화면을 키움 */
+.acc-sheet input { width: 100%; height: 50px; box-sizing: border-box; padding: 0 13px; border: 1.5px solid var(--border-strong, #CBD0D8); border-radius: 12px; background: var(--surface, #FFF); color: inherit; font: inherit; font-size: 16px; font-weight: 400; }
+.acc-sheet input:focus { border-color: var(--text, #111827); outline: 2px solid #FFD43B; }
+.acc-main { height: 54px; margin: 2px 3px 3px 0; border: 2.5px solid #111; border-radius: 16px; background: #FFD43B; color: #111; box-shadow: 3px 3px 0 #111; font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; }
+.acc-main:disabled { opacity: .6; }
+html.theme-dark .acc-sheet, html.theme-dark .set-grp { --acc-on: #2F2A14; }
+html.theme-dark .acc-main { border-color: transparent; box-shadow: none; }
+
+@media (min-width: 560px) {
+    .acc-sheet { width: 380px; margin: auto; }
+    .acc-box { padding-bottom: 16px; border: 2px solid #111; border-radius: 20px; box-shadow: 4px 4px 0 #111; }
+    html.theme-dark .acc-box { border-color: var(--border-strong, #3A404A); box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
+    .acc-sheet.is-drop { width: 340px; margin: 0; inset: auto; }
+    .acc-sheet.is-drop::backdrop { background: rgba(10, 8, 20, .18); }
+    .acc-sheet.is-drop .acc-box { max-height: calc(100dvh - 90px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .acc-sheet[open] { animation: acc-up .18s ease-out; }
+    @keyframes acc-up { from { opacity: 0; transform: translateY(16px); } }
+}

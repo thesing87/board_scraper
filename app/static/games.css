@@ -9,6 +9,7 @@ a { color: inherit; text-decoration: none; }
 /* YeYe홈 앱 안(게임 탭): 사이트 제목 줄·바로가기 숨김 (다른 탭과 같음) */
 .in-app .site-top { display: none !important; }
 
+.games-none { grid-column: 1 / -1; margin: 0; padding: 40px 20px; border-radius: 18px; background: var(--surface); color: var(--muted); font-size: 15px; line-height: 1.6; text-align: center; word-break: keep-all; }
 .games { max-width: 1120px; margin: 0 auto; padding: 20px 24px 40px; display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 18px; }
 /* 노란 머리 (yellow.css): 첫 그림 뒤로. 하던 게임 하나에는 굵은 테두리 (.ybox, games.js가 붙임) */
 #games-band { --pt: 0px; --band-h: 118px; }

@@ -776,6 +776,13 @@ def _create_schema(conn):
             group_id INTEGER NOT NULL,
             PRIMARY KEY (user_id, group_id)
         );
+        -- 할 수 있는 게임 (guests.GAMES의 이름). 줄이 하나도 없으면 모든 게임(새로 생길 게임도),
+        -- 관리자가 고른 회원은 게임이 빈 줄 하나와 고른 게임들 (accounts.set_games). '게임' 기능을 받은 회원에게만 뜻이 있음
+        CREATE TABLE IF NOT EXISTS user_games (
+            user_id INTEGER NOT NULL REFERENCES ledger_users(id) ON DELETE CASCADE,
+            game    TEXT NOT NULL,
+            PRIMARY KEY (user_id, game)
+        );
         -- 로그인한 기기 (쿠키 값의 sha256만 저장)
         CREATE TABLE IF NOT EXISTS ledger_sessions (
             token_hash TEXT PRIMARY KEY,

@@ -8,7 +8,7 @@
 import json
 from datetime import timedelta
 
-from accounts import has_feature_sql
+from accounts import has_game_sql
 from games import RUN_ID, GameError, _json, _number, week_start
 from storage import _db, _now
 
@@ -51,7 +51,7 @@ def _ranking(conn, start):
     rows = conn.execute(f"""
         SELECT u.id, u.name, MAX(s.score) AS score, s.depth, s.rooms, s.win, s.who
         FROM bagknight_scores s JOIN ledger_users u ON u.id = s.user_id
-        WHERE s.score > 0 AND s.created_at >= ? AND s.created_at < ? AND {has_feature_sql('u', 'games')}
+        WHERE s.score > 0 AND s.created_at >= ? AND s.created_at < ? AND {has_game_sql('u', 'bagknight')}
         GROUP BY u.id ORDER BY score DESC, s.created_at, u.id
     """, (start.strftime('%Y-%m-%d %H:%M:%S'), (start + timedelta(days=7)).strftime('%Y-%m-%d %H:%M:%S'))).fetchall()
     return [dict(r) for r in rows]
@@ -69,7 +69,7 @@ def _castle(conn, user_id):
     """온 가족이 지금까지 가져온 보석 (마을을 고치느라 쓴 것도 셈)"""
     row = conn.execute(f"""
         SELECT COALESCE(SUM(s.gems), 0) AS total, COALESCE(SUM(CASE WHEN s.user_id = ? THEN s.gems END), 0) AS mine
-        FROM bagknight_scores s JOIN ledger_users u ON u.id = s.user_id WHERE {has_feature_sql('u', 'games')}
+        FROM bagknight_scores s JOIN ledger_users u ON u.id = s.user_id WHERE {has_game_sql('u', 'bagknight')}
     """, (user_id,)).fetchone()
     return {'sum': row['total'], 'mine': row['mine']}
 

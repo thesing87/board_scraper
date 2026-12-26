@@ -97,6 +97,22 @@ button.site-nav-item { margin: 0; appearance: none; font-family: inherit; letter
 .site-full-btn:hover,
 .site-theme-btn:hover { border-color: var(--accent, #2563EB); color: var(--accent, #2563EB); }
 
+/* 이름의 첫 글자가 든 동그라미와, 지금 쓰는 아이디 단추 (nav.js). 누르면 아이디 바꾸기 (account.css) */
+.acc-face { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; box-sizing: border-box; border: 2px solid #111111; border-radius: 50%; color: #111111; font-size: 16px; font-weight: 800; line-height: 1; }
+.site-who { display: inline-flex; align-items: center; gap: 6px; height: 32px; max-width: 150px; padding: 0 11px 0 3px; border: 1px solid var(--border, #E5E7EB); border-radius: 999px; background: var(--surface, #FFFFFF); color: var(--text-2, #374151); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.site-who[hidden] { display: none; }
+.site-who > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-who .acc-face { width: 26px; height: 26px; border-width: 1.5px; font-size: 12px; }
+.site-who:hover { border-color: var(--accent, #2563EB); color: var(--accent, #2563EB); }
+@media (max-width: 820px) {
+    .site-who { flex: none; width: 34px; height: 34px; padding: 0; justify-content: center; border: 0; background: none; }
+    .site-who > span:last-child { display: none; }
+    .site-who .acc-face { width: 32px; height: 32px; font-size: 14px; }
+}
+/* 이름 단추가 있으면 가계부·근무표의 이름 글자는 겹치므로 빼고, 좁은 화면에서는 그 창에도 있는 로그아웃도 뺌 (창의 로그아웃이 이 단추를 대신 누름) */
+.site-top-tools:has(.site-who:not([hidden])) .who-me { display: none; }
+@media (max-width: 480px) { .site-top-tools:has(.site-who:not([hidden])) :is(#admin-btn, #logout) { display: none; } }
+
 /* YeYe홈 페이지들의 로그인 칸 아래 '처음이면 회원가입' (사이트 로그인 창으로) */
 .auth-join { align-self: center; justify-self: center; padding: 8px 10px; color: #1D4ED8; font-size: 13.5px; text-decoration: none; }
 html.theme-dark .auth-join { color: #93B8FF; }
@@ -137,6 +153,7 @@ html.theme-dark .auth-join { color: #93B8FF; }
     background: #fff; color: #1f2328; text-align: center; box-shadow: 0 2px 12px rgba(0, 0, 0, .08); }
 .feature-denied-card b { font-size: 17px; }
 .feature-denied-card span { color: #57606a; }
+.feature-denied-card button { padding: 9px 16px; border: 1px solid var(--border-strong, #CBD0D8); border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .feature-denied-card a { margin-top: 6px; padding: 9px 16px; border-radius: 8px; background: #2563eb; color: #fff; text-decoration: none; }
 
 /* 통합 다크 모드 스타일 (html.theme-dark / body.theme-dark) */
