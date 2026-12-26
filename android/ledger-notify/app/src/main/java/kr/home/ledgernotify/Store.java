@@ -199,43 +199,83 @@ final class Store {
         return s == null ? "" : s.replaceAll("\\s+", "").toLowerCase(java.util.Locale.ROOT);
     }
 
-    List<String> ignores() {
+    /** 무시할 표현 하나. app: 이 이름의 앱이 보낸 알림에서만 (1.76부터), 비었으면 모든 앱 */
+    static final class Ignore {
+        final String word, app;
+        Ignore(String word, String app) { this.word = word; this.app = app == null ? "" : app.trim(); }
+        boolean same(Ignore o) { return norm(word).equals(norm(o.word)) && norm(app).equals(norm(o.app)); }
+        @Override public String toString() { return word + "\n" + app; }
+    }
+
+    /** 저장 모양: 모든 앱이면 글 그대로 (1.75까지와 같음), 앱을 골랐으면 {w: 표현, app: 앱 이름} */
+    List<Ignore> ignores() {
         synchronized (LOCK) {
             JSONArray a = arr("ignores");
-            List<String> out = new ArrayList<>();
-            for (int i = 0; i < a.length(); i++) if (!a.optString(i).isEmpty()) out.add(a.optString(i));
+            List<Ignore> out = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                Ignore g = o == null ? new Ignore(a.optString(i), "") : new Ignore(o.optString("w"), o.optString("app"));
+                if (!norm(g.word).isEmpty()) out.add(g);
+            }
             return out;
         }
     }
 
-    /** 표현 추가. 결과 글 (비었음·김·이미 있음·가득 참이면 그 이유, 넣었으면 null) */
-    String addIgnore(String word) {
+    private void putIgnores(List<Ignore> list) {
+        JSONArray a = new JSONArray();
+        for (Ignore g : list) {
+            try {
+                if (g.app.isEmpty()) a.put(g.word); else a.put(new JSONObject().put("w", g.word).put("app", g.app));
+            } catch (JSONException ignored) { }
+        }
+        put("ignores", a);
+    }
+
+    /** 표현 추가 (app이 비었으면 모든 앱). 결과 글 (비었음·김·이미 있음·가득 참이면 그 이유, 넣었으면 null).
+     *  모든 앱으로 넣으면 같은 표현의 앱별 줄은 필요 없어 하나로 합침 */
+    String addIgnore(String word, String app) {
         String w = word == null ? "" : word.trim().replaceAll("\\s+", " ");
         if (norm(w).isEmpty()) return "표현을 넣어 주세요";
         if (w.length() > IGNORE_LEN) return IGNORE_LEN + "자까지 넣을 수 있어요";
+        Ignore add = new Ignore(w, app);
         synchronized (LOCK) {
-            List<String> list = ignores();
-            for (String old : list) if (norm(old).equals(norm(w))) return "이미 있는 표현이에요";
+            List<Ignore> list = ignores();
+            for (Ignore old : list) {
+                if (old.same(add)) return "이미 있는 표현이에요";
+                if (old.app.isEmpty() && norm(old.word).equals(norm(w))) return "이미 모든 앱에서 거르는 표현이에요";
+            }
+            if (add.app.isEmpty()) list.removeIf(old -> norm(old.word).equals(norm(w)));
             if (list.size() >= IGNORE_MAX) return IGNORE_MAX + "개까지 넣을 수 있어요";
-            list.add(w);
-            put("ignores", new JSONArray(list));
+            list.add(add);
+            putIgnores(list);
             return null;
         }
     }
 
-    void removeIgnore(String word) {
+    void removeIgnore(Ignore g) {
         synchronized (LOCK) {
-            List<String> list = ignores();
-            list.removeIf(w -> w.equals(word));
-            put("ignores", new JSONArray(list));
+            List<Ignore> list = ignores();
+            list.removeIf(g::same);
+            putIgnores(list);
         }
     }
 
-    /** 이 글을 거르는 표현 (없으면 null) */
-    String ignoredBy(String text) {
-        String t = norm(text);
-        for (String w : ignores()) if (!norm(w).isEmpty() && t.contains(norm(w))) return w;
+    /** 이 앱이 보낸 이 글을 거르는 표현 (없으면 null) */
+    Ignore ignoredBy(String app, String text) {
+        String t = norm(text), from = norm(app);
+        for (Ignore g : ignores()) if ((g.app.isEmpty() || norm(g.app).equals(from)) && t.contains(norm(g.word))) return g;
         return null;
+    }
+
+    /** 이 글을 보낸 앱 이름을 '최근 알림'에서 찾음 (가계부의 버린 알림처럼 글만 알 때, 없으면 빈 글). 기록·서버 모두 글이 잘려 있을 수 있어 앞부분으로 */
+    String appOf(String text) {
+        String t = norm(text);
+        if (t.isEmpty()) return "";
+        for (JSONObject l : logs()) {
+            String f = norm(l.optString("full"));
+            if (!f.isEmpty() && (f.startsWith(t) || t.startsWith(f))) return l.optString("app");
+        }
+        return "";
     }
 
     // ---------- 같은 알림 다시 오면 넘김 (글이 같고 10분 안)

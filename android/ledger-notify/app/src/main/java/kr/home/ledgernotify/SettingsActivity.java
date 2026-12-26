@@ -63,6 +63,8 @@ public class SettingsActivity extends Activity implements Updater.Host {
     private TextView alertState;
     private LinearLayout appsBox, logBox, ignoreBox;
     private EditText ignoreInput;
+    private Button ignoreAppBtn;
+    private String ignoreApp = "";   // 직접 넣을 때 고른 앱 (비었으면 모든 앱)
     private String shownLogs = "", shownApps = "", shownIgnores = "";
     // '최근 알림' (1.62부터 한 달치): 검색 칸, 펼친 날짜 (오늘·어제는 처음부터 펼침, 지난 날짜는 눌러서)
     private EditText logSearch;
@@ -94,7 +96,7 @@ public class SettingsActivity extends Activity implements Updater.Host {
         if (SECTION_APP.equals(sec) || SECTION_PHONE.equals(sec) || ONE_SECTIONS.contains(sec)) section = sec;
         setContentView(build());
         String ignoreText = getIntent().getStringExtra(EXTRA_IGNORE_TEXT);
-        if (b == null && ignoreText != null && !ignoreText.trim().isEmpty()) ui.post(() -> pickIgnore(ignoreText));
+        if (b == null && ignoreText != null && !ignoreText.trim().isEmpty()) ui.post(() -> pickIgnore(ignoreText, store.appOf(ignoreText)));
     }
 
     @Override
@@ -286,19 +288,26 @@ public class SettingsActivity extends Activity implements Updater.Host {
 
         // ---- 무시할 알림 (이 휴대폰에만)
         LinearLayout ign = card(root, "무시할 알림");
-        ign.addView(text("알림 글에 이 표현이 있으면 가계부로 보내지 않아요 (이 휴대폰에만, 띄어쓰기는 무시). '최근 알림'의 '이런 알림 안 받기'로도 넣을 수 있어요.", 12, R.color.muted));
+        ign.addView(text("알림 글에 이 표현이 있으면 가계부로 보내지 않아요 (이 휴대폰에만, 띄어쓰기는 무시). 고른 앱이 보낸 알림에서만 거를 수도 있어요. '최근 알림'의 '이런 알림 안 받기'로도 넣을 수 있어요.", 12, R.color.muted));
         ignoreBox = new LinearLayout(this);
         ignoreBox.setOrientation(LinearLayout.VERTICAL);
         ign.addView(ignoreBox, gap(6));
         LinearLayout irow = new LinearLayout(this);
         irow.setGravity(Gravity.CENTER_VERTICAL);
+        ignoreAppBtn = button("모든 앱 ▾", v -> chooseIgnoreApp());
+        ignoreAppBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        ignoreAppBtn.setSingleLine(true);
+        ignoreAppBtn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        ignoreAppBtn.setMaxWidth(dp(120));
+        ignoreAppBtn.setContentDescription("보낸 앱 고르기, 지금 모든 앱");
+        irow.addView(ignoreAppBtn);
         ignoreInput = new EditText(this);
         ignoreInput.setHint("표현 넣기 (예: 결제예정)");
         ignoreInput.setSingleLine(true);
         ignoreInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         irow.addView(ignoreInput, weight());
         irow.addView(button("추가", v -> {
-            if (addIgnore(ignoreInput.getText().toString())) ignoreInput.setText("");
+            if (addIgnore(ignoreInput.getText().toString(), ignoreApp)) ignoreInput.setText("");
         }));
         ign.addView(irow, gap(4));
 
@@ -376,7 +385,7 @@ public class SettingsActivity extends Activity implements Updater.Host {
 
         String appsNow = store.apps().toString();
         if (!appsNow.equals(shownApps)) { shownApps = appsNow; drawApps(); }
-        List<String> ignores = store.ignores();
+        List<Store.Ignore> ignores = store.ignores();
         if (!ignores.toString().equals(shownIgnores)) { shownIgnores = ignores.toString(); drawIgnores(ignores); }
         // 기록이 바뀌었거나 날짜가 바뀌었을 때만 ('오늘'·'어제' 글이 바뀜) — 한 달치라 글을 비교하지 않음
         String logsNow = store.logStamp() + "@" + dayKey(System.currentTimeMillis());
@@ -480,7 +489,7 @@ public class SettingsActivity extends Activity implements Updater.Host {
         String full0 = l.optString("full", "");
         final String full = full0.isEmpty() ? l.optString("text", "") : full0;
         if (!l.optBoolean("filtered") && !"시험".equals(l.optString("app")) && !full.isEmpty()) {
-            Button no = button("이런 알림 안 받기", v -> pickIgnore(full));
+            Button no = button("이런 알림 안 받기", v -> pickIgnore(full, l.optString("app")));
             no.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = dp(4);
@@ -499,35 +508,61 @@ public class SettingsActivity extends Activity implements Updater.Host {
         return item;
     }
 
-    private void drawIgnores(List<String> ignores) {
+    private void drawIgnores(List<Store.Ignore> ignores) {
         ignoreBox.removeAllViews();
         if (ignores.isEmpty()) {
             ignoreBox.addView(text("아직 없어요.", 13, R.color.muted));
             return;
         }
-        for (String w : ignores) {
+        for (Store.Ignore g : ignores) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(text(w, 14, R.color.bad), weight());
-            Button del = button("빼기", v -> { store.removeIgnore(w); refresh(); });
+            LinearLayout what = new LinearLayout(this);
+            what.setOrientation(LinearLayout.VERTICAL);
+            what.addView(text(g.word, 14, R.color.bad));
+            what.addView(text(g.app.isEmpty() ? "모든 앱" : g.app + "만", 12, R.color.muted));
+            row.addView(what, weight());
+            Button del = button("빼기", v -> { store.removeIgnore(g); refresh(); });
             del.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             row.addView(del);
             ignoreBox.addView(row);
         }
     }
 
-    /** 무시할 표현 넣기. 넣었으면 true (아니면 그 이유를 알려 줌) */
-    private boolean addIgnore(String word) {
-        String err = store.addIgnore(word);
+    /** 직접 넣을 때 보낸 앱 고르기: 모든 앱 또는 결제 알림을 보낸 적 있는 앱 (최근 것부터) */
+    private void chooseIgnoreApp() {
+        JSONObject apps = store.apps();
+        List<JSONObject> seen = new ArrayList<>();
+        for (Iterator<String> it = apps.keys(); it.hasNext(); ) seen.add(apps.optJSONObject(it.next()));
+        seen.sort((a, b) -> Long.compare(b.optLong("last"), a.optLong("last")));
+        List<String> names = new ArrayList<>();
+        names.add("모든 앱");
+        for (JSONObject a : seen) if (!a.optString("label").isEmpty() && !names.contains(a.optString("label"))) names.add(a.optString("label"));
+        new AlertDialog.Builder(this)
+                .setTitle("어느 앱이 보낸 알림에서 거를까요?")
+                .setSingleChoiceItems(names.toArray(new String[0]), ignoreApp.isEmpty() ? 0 : names.indexOf(ignoreApp), (d, i) -> {
+                    ignoreApp = i == 0 ? "" : names.get(i);
+                    ignoreAppBtn.setText(names.get(i) + " ▾");
+                    ignoreAppBtn.setContentDescription("보낸 앱 고르기, 지금 " + names.get(i));
+                    d.dismiss();
+                })
+                .setNegativeButton("취소", null)
+                .show();
+    }
+
+    /** 무시할 표현 넣기 (app이 비었으면 모든 앱). 넣었으면 true (아니면 그 이유를 알려 줌) */
+    private boolean addIgnore(String word, String app) {
+        String err = store.addIgnore(word, app);
         if (err != null) { toast(err); return false; }
-        toast("'" + word.trim() + "'이(가) 들어간 알림은 이제 보내지 않아요");
+        toast((app.isEmpty() ? "" : app + "에서 온 알림 중 ") + "'" + word.trim() + "'이(가) 들어간 " + (app.isEmpty() ? "알림은" : "것은") + " 이제 보내지 않아요");
         refresh();
         return true;
     }
 
     /** '이런 알림 안 받기' (1.27부터): 위에 알림 원문(끌어서 고르면 아래 칸에), 가운데 낱말 칩(두 개를 차례로 누르면
-     *  원문에서 그 사이를 통째로, 예: hi → pass = "hi-pass"), 아래 입력칸에서 고쳐 '거르기에 추가' */
-    private void pickIgnore(String full) {
+     *  원문에서 그 사이를 통째로, 예: hi → pass = "hi-pass"), 아래 입력칸에서 고쳐 '거르기에 추가'.
+     *  1.76부터 맨 위에서 보낸 앱(app)만 거를지 모든 앱에서 거를지 고름 (처음엔 그 앱만, 어느 앱인지 모르면 모든 앱) */
+    private void pickIgnore(String full, String app) {
         // 낱말: 두 글자 이상, 숫자로 시작하는 것(금액·시각) 빼고, 원문에서의 자리와 함께
         List<int[]> spans = new ArrayList<>();
         List<String> seen = new ArrayList<>();
@@ -545,6 +580,27 @@ public class SettingsActivity extends Activity implements Updater.Host {
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint("거를 표현");
+
+        boolean[] only = {!app.isEmpty()};   // 이 앱이 보낸 알림에서만
+        TextView note = text("", 12, R.color.muted);
+        if (!app.isEmpty()) {
+            box.addView(text("보낸 앱", 12, R.color.muted));
+            WrapLayout from = new WrapLayout(this, dp(6));
+            TextView one = chip(app + "만"), all = chip("모든 앱");
+            Runnable show = () -> {
+                paintChip(one, only[0], false);
+                paintChip(all, !only[0], false);
+                note.setText(only[0] ? app + "에서 온 알림에 이 표현이 있으면 걸러요" : "어느 앱에서 왔든 이 표현이 있으면 걸러요");
+            };
+            one.setOnClickListener(v -> { only[0] = true; show.run(); });
+            all.setOnClickListener(v -> { only[0] = false; show.run(); });
+            from.addView(one);
+            from.addView(all);
+            show.run();
+            LinearLayout.LayoutParams fromLp = gap(4);
+            fromLp.bottomMargin = dp(12);
+            box.addView(from, fromLp);
+        }
 
         box.addView(text("원문 (끌어서 고르면 아래 칸에 들어가요)", 12, R.color.muted));
         // 원문: 고칠 수 없고 고르기만 (고른 부분이 바뀔 때마다 입력칸으로)
@@ -576,19 +632,13 @@ public class SettingsActivity extends Activity implements Updater.Host {
                 int lo = pick[1] < 0 ? pick[0] : Math.min(pick[0], pick[1]), hi = pick[1] < 0 ? pick[0] : Math.max(pick[0], pick[1]);
                 for (int i = 0; i < chipViews.size(); i++) {
                     boolean end = i == pick[0] || i == pick[1], mid = !end && lo >= 0 && i > lo && i < hi;
-                    GradientDrawable bg = new GradientDrawable();
-                    bg.setCornerRadius(dp(14));
-                    bg.setColor(getColor(end ? R.color.brand_soft : mid ? R.color.bg : R.color.card));
-                    bg.setStroke(dp(1), end ? getColor(R.color.ink) : getColor(R.color.chip_line));
-                    chipViews.get(i).setBackground(bg);
-                    chipViews.get(i).setTextColor(getColor(end ? R.color.ink : R.color.text));
+                    paintChip(chipViews.get(i), end, mid);
                 }
             };
             for (int i = 0; i < spans.size(); i++) {
                 final int idx = i;
                 int[] sp = spans.get(i);
-                TextView c = text(full.substring(sp[0], sp[1]), 13, R.color.text);
-                c.setPadding(dp(10), dp(5), dp(10), dp(5));
+                TextView c = chip(full.substring(sp[0], sp[1]));
                 c.setOnClickListener(v -> {
                     if (pick[0] < 0 || pick[1] >= 0) { pick[0] = idx; pick[1] = -1; }
                     else pick[1] = idx;
@@ -605,20 +655,38 @@ public class SettingsActivity extends Activity implements Updater.Host {
             box.addView(chips, gap(4));
         }
         box.addView(input, gap(12));
+        if (!app.isEmpty()) box.addView(note, gap(2));
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
         AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("어떤 표현이 있으면 거를까요?")
+                .setTitle("어떤 알림을 거를까요?")
                 .setView(scroll)
                 .setPositiveButton("거르기에 추가", null)
                 .setNegativeButton("취소", null)
                 .create();
         // 넣지 못하면(빈 칸·이미 있음 등) 창을 닫지 않음
         dlg.setOnShowListener(x -> dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (addIgnore(input.getText().toString())) dlg.dismiss();
+            if (addIgnore(input.getText().toString(), only[0] ? app : "")) dlg.dismiss();
         }));
         dlg.show();
+    }
+
+    private TextView chip(String s) {
+        TextView c = text(s, 13, R.color.text);
+        c.setPadding(dp(10), dp(5), dp(10), dp(5));
+        return c;
+    }
+
+    /** on: 고른 칩, mid: 고른 두 칩 사이 */
+    private void paintChip(TextView c, boolean on, boolean mid) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        bg.setColor(getColor(on ? R.color.brand_soft : mid ? R.color.bg : R.color.card));
+        bg.setStroke(dp(1), getColor(on ? R.color.ink : R.color.chip_line));
+        c.setBackground(bg);
+        c.setTextColor(getColor(on ? R.color.ink : R.color.text));
+        c.setSelected(on);
     }
 
     /** 칩을 줄이 넘치면 다음 줄로 늘어놓는 칸 */

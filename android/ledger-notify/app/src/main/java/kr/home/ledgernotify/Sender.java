@@ -27,13 +27,16 @@ final class Sender {
     static void offer(Context c, String pkg, String app, String text) {
         Store s = new Store(c);
         if (!s.enabled() || s.url().isEmpty() || !PayFilter.looksLikePayment(text)) return;
-        if (!s.appAllowed(pkg, app) || s.seenRecently(text)) return;
-        // 무시할 표현이 있으면 보내지 않음 (휴대폰 밖으로 나가지 않음), 기록에만 남김
-        String hit = s.ignoredBy(text);
+        if (!s.appAllowed(pkg, app)) return;
+        // 무시할 표현이 있으면 보내지 않음 (휴대폰 밖으로 나가지 않음), 기록에만 남김.
+        // 같은 글 넘기기보다 먼저, 앱 이름을 붙여 따로 셈: 한 앱에서 거른 글이 거르지 않는 앱으로 또 오면 그것은 보내야 함
+        Store.Ignore hit = s.ignoredBy(app, text);
         if (hit != null) {
-            s.log(app, text, "거름 ('" + hit + "') — 휴대폰 밖으로 안 나감", false, true);
+            if (s.seenRecently("거름\n" + app + "\n" + text)) return;
+            s.log(app, text, "거름 ('" + hit.word + "'" + (hit.app.isEmpty() ? "" : " · " + hit.app + "만") + ") — 휴대폰 밖으로 안 나감", false, true);
             return;
         }
+        if (s.seenRecently(text)) return;
         s.enqueue(app, text);
         flushAsync(c, null);
     }
