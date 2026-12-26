@@ -42,7 +42,7 @@ print('LOGIN OK')
 # 2) 관리 요청은 로그인 키로 받고, 비밀번호·틀린 키는 거부
 assert post('/api/site', {'site': 'fmkorea', 'name': '에펨', 'short': 'FM', 'password': token})[1]['success']
 assert post('/api/site', {'site': 'fmkorea', 'name': '에펨코리아', 'short': 'FM', 'password': 'Secr3t!'})[0] == 401
-assert post('/api/site', {'site': 'fmkorea', 'name': '에펨', 'short': 'FM', 'password': token[:-1] + '0'})[0] == 401
+assert post('/api/site', {'site': 'fmkorea', 'name': '에펨', 'short': 'FM', 'password': token[:-1] + ('0' if token[-1] != '0' else '4')})[0] == 401
 assert post('/api/site', {'site': 'fmkorea', 'name': '에펨', 'short': 'FM'})[0] == 401     # 로그인 안 한 요청
 print('TOKEN OK')
 
