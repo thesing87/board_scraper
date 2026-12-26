@@ -60,8 +60,8 @@ with storage._db() as conn, conn:
 print('KEY OK')
 
 # 지역: 싼 순, 평균, 주소
-assert [a['title'] for a in fuel.areas('02') + fuel.areas('01')] == ['수원시 장안구', '수원시 영통구', '서울 강남구']
-assert fuel.areas()[1] == {'code': '02', 'name': '경기'} and fuel.areas('02')[1]['name'] == '수원시 영통구'
+assert [a['title'] for a in fuel.areas('02') + fuel.areas('01')] == ['경기 전체', '수원시 장안구', '수원시 영통구', '서울 전체', '서울 강남구']
+assert fuel.areas()[1] == {'code': '02', 'name': '경기'} and fuel.areas('02')[2]['name'] == '수원시 영통구'
 got = fuel.look(A, {'sigun': '0204', 'prod': 'B027'})
 assert [s['price'] for s in got['stations']] == sorted(fake.BASE_PRICE['B027']) and got['center'] is None
 assert got['avg'] == {'sigun': '0204', 'name': '수원시 영통구', 'price': 1648}
@@ -201,7 +201,7 @@ rid, got = region['added'], region['spots'][-1]
 assert (got['kind'], got['name'], got['icon'], got['price'], got['station'], got['addr'], got['spark']) == \
        ('region', '수원시 영통구', '🗺️', 1589, '가나주유소', '경기 수원시 영통구 예시로 101 (예시동)', [1589]), got
 raises(lambda: fuel.add(A, {'kind': 'region', 'sigun': '0204'}), '이미 등록한 지역')
-for bad in ('0299', '9901', '', None, "02' OR", 204, ['0204']):
+for bad in ('0299', '9901', '99', '2', '020',  '', None, "02' OR", 204, ['0204']):
     raises(lambda: fuel.add(A, {'kind': 'region', 'sigun': bad}), '지역')
 seen_by = fuel.look(A, {'spot': rid, 'prod': 'B027'})
 assert (seen_by['center'], seen_by['title'], len(seen_by['stations']), seen_by['avg']['price']) == (None, '수원시 영통구', 7, 1648)
@@ -230,6 +230,18 @@ fuel.overview(A, 'B027')
 fuel.remove(A, second); fuel.remove(A, rid)
 with storage._db() as conn:
     assert conn.execute("SELECT COUNT(*) FROM fuel_history WHERE scope = 'r0204' AND prod = 'B027'").fetchone()[0] == 2
+# 시도 전체: 코드가 두 자리. 최저가·평균·기록이 모두 그 시도 것이고, 그 안의 시군구와 따로 등록됨
+got = fuel.look(A, {'sigun': '02', 'prod': 'B027'})
+assert len(got['stations']) == 7 and got['avg'] == {'sigun': '02', 'name': '경기', 'price': 1668} and got['center'] is None, got['avg']
+sido = fuel.add(A, {'kind': 'region', 'sigun': '02', 'prod': 'B027'})['added']
+both = fuel.add(A, {'kind': 'region', 'sigun': '0204', 'prod': 'B027'})
+assert [(x['name'], x['sigun'], x['price']) for x in both['spots'][-2:]] == [('경기 전체', '02', 1589), ('수원시 영통구', '0204', 1589)]
+raises(lambda: fuel.add(A, {'kind': 'region', 'sigun': '02'}), '이미 등록한 지역')
+h = fuel.history(A, 'B027', 30, sido)
+assert [p['price'] for p in h['points']] == [1589] and h['avg_name'] == '경기' and [p['price'] for p in h['avg']] == [1668], h
+assert fuel.history(A, 'B027', 30, None, '02')['points'][0]['price'] == 1668
+assert fuel.update(A, sido, {'sigun': '01'})['spots'][-2]['name'] == '서울 전체'
+fuel.remove(A, sido); fuel.remove(A, both['added'])
 print('REGION OK')
 # 고른 기름을 기억함
 assert fuel.overview(A, 'D047')['spots'][0]['price'] == 1489 and fuel.overview(A)['prod'] == 'D047'

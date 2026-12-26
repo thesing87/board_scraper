@@ -5,8 +5,8 @@
 - 오피넷은 키가 틀려도 오류 대신 빈 목록을 줌 → 한 번도 값을 받은 적이 없으면 화면에 키를 확인하라고 함
 - 오피넷 좌표는 KATEC라 위도·경도로 바꿔 씀 (from_katec·to_katec)
 - 자주 가는 곳(fuel_spots): 회원마다 MAX_SPOTS개. place는 둘레(1·3·5km)에서 가장 싼 곳, station은 주유소 한 곳,
-  region은 시군구(sigun) 전체에서 가장 싼 곳. 고치기(update)로 이름·위치·둘레·지역·주유소·알림을, arrange로 순서를 바꿈. place의 자리가 MOVE_M 넘게 옮겨지거나 둘레가 바뀌면 그곳의 변동 기록은 새로 쌓음
-- 변동 기록(fuel_history): 하루에 한 줄, 그날 마지막으로 받은 값. scope는 s{자주 가는 곳 id}(둘레 최저가)·u{주유소 id}·r{시군구 코드}(지역 최저가)·g{시군구 코드}(평균).
+  region은 시군구나 시도 전체(sigun, 시도는 두 자리)에서 가장 싼 곳. 고치기(update)로 이름·위치·둘레·지역·주유소·알림을, arrange로 순서를 바꿈. place의 자리가 MOVE_M 넘게 옮겨지거나 둘레가 바뀌면 그곳의 변동 기록은 새로 쌓음
+- 변동 기록(fuel_history): 하루에 한 줄, 그날 마지막으로 받은 값. scope는 s{자주 가는 곳 id}(둘레 최저가)·u{주유소 id}·r{지역 코드}(지역 최저가)·g{지역 코드}(평균).
   주유소 한 곳의 지난 값을 주는 무료 API가 없어 켠 날부터 쌓임. 둘레·지역에서 본 주유소는 모두 적어 두어 나중에 등록해도 그때부터 있음
 - 알림은 정한 시각(SLOTS)에 값을 받은 뒤. 한 번 알리면 값이 다시 정한 값 위로 올라갔다 내려와야 또 알림.
   YeYe홈 앱 알림으로 보내고(user_push.py), 원래 관리자는 앱에 로그인한 휴대폰이 없으면 텔레그램으로
@@ -47,6 +47,7 @@ MOVE_M = 100                # 자리를 이만큼(m)까지 옮긴 것은 같은 
 RANGES = (7, 30, 90, 365)
 SPARK_DAYS = 30
 PRODS = {'B027': '휘발유', 'D047': '경유', 'B034': '고급휘발유', 'K015': 'LPG'}
+AREA = r'\d{2}(?:\d{2})?'     # 지역 코드: 시도 두 자리, 시군구 네 자리 (앞 두 자리가 시도)
 ICONS = ('🏠', '🏢', '📍', '⭐')
 BRANDS = {'SKE': 'SK', 'GSC': 'GS', 'HDO': 'HD현대', 'SOL': 'S-OIL', 'RTE': '알뜰', 'RTO': '알뜰', 'RTX': '알뜰', 'NHO': '농협알뜰',
           'E1G': 'E1', 'SKG': 'SK가스', 'ETC': '자가상표'}
@@ -325,7 +326,7 @@ def around(lat, lon, radius, prod):
 
 
 def cheapest(sigun, prod):
-    """시군구에서 싼 주유소 20곳까지"""
+    """시군구나 시도에서 싼 주유소 20곳까지"""
     rows, at = _rows('lowTop10.do', area=sigun, prodcd=prod, cnt=20)
     out = _priced(rows)
     _remember([(f"u{s['id']}", prod, s['price'], s['id']) for s in out] + [(f'r{sigun}', prod, s['price'], s['id']) for s in out[:1]], at)
@@ -367,23 +368,25 @@ def _fill(stations, count=3):
 
 
 def average(sigun, prod):
-    """시군구 평균 {sigun, name, price} (없으면 None)"""
-    if not re.fullmatch(r'\d{4}', sigun or ''):
+    """시군구나 시도의 평균 {sigun, name, price} (없으면 None)"""
+    if not re.fullmatch(AREA, sigun or ''):
         return None
+    path, key = ('avgSidoPrice.do', 'SIDO') if len(sigun) == 2 else ('avgSigunPrice.do', 'SIGUN')
     try:
-        rows, at = _rows('avgSigunPrice.do', sido=sigun[:2], prodcd=prod)
+        rows, at = _rows(path, sido=sigun[:2], prodcd=prod)
     except FuelError:
         return None
     for r in rows:
-        if _text(r.get('SIGUNCD')) == sigun and _price(r.get('PRICE')):
+        if _text(r.get(f'{key}CD')) == sigun and _price(r.get('PRICE')):
             p = _price(r['PRICE'])
             _remember([(f'g{sigun}', prod, p, None)], at)
-            return {'sigun': sigun, 'name': _text(r.get('SIGUNNM')), 'price': p}
+            return {'sigun': sigun, 'name': _text(r.get(f'{key}NM')), 'price': p}
     return None
 
 
 def areas(sido=None):
-    """시도 목록 [{code, name}], sido를 주면 그 시도의 시군구 목록 [{code, name, title}]. title은 그것만 봐도 어디인지 아는 이름 (중구 → 서울 중구)"""
+    """시도 목록 [{code, name}], sido를 주면 그 시도의 시군구 목록 [{code, name, title}]. title은 그것만 봐도 어디인지 아는 이름 (중구 → 서울 중구).
+    시군구 목록의 맨 앞은 시도 전체 (code가 시도의 두 자리)"""
     if sido is not None and not re.fullmatch(r'\d{2}', str(sido)):
         raise FuelError('지역을 다시 골라 주세요.')
     rows, _ = _rows('areaCode.do', ttl=AREA_TTL, **({'area': sido} if sido else {}))
@@ -394,6 +397,8 @@ def areas(sido=None):
         big = next((a['name'] for a in areas() if a['code'] == sido), '')
         for a in out:
             a['title'] = f"{big} {a['name']}".strip() if re.fullmatch(r'\S+[구군]', a['name']) else a['name']
+        if big:
+            out.insert(0, {'code': sido, 'name': f'{big} 전체', 'title': f'{big} 전체'})
     return out
 
 
@@ -477,7 +482,7 @@ def history(user, prod, days, spot_id=None, sigun=None):
         spot = _spot(user, spot_id)
         _now_price(spot, prod)      # 오늘 값이 기록에 있게
         scope, sigun = _scope(spot), spot['sigun']
-    elif re.fullmatch(r'\d{4}', str(sigun or '')):
+    elif re.fullmatch(AREA, str(sigun or '')):
         spot, scope = None, f'g{sigun}'
     else:
         raise FuelError('없는 곳이에요.')
@@ -543,9 +548,9 @@ def _pick(user, uid, but=None):
 
 
 def _area(user, sigun, but=None):
-    """등록하려고 고른 시군구 (코드, 이름)"""
+    """등록하려고 고른 지역 (코드, 이름)"""
     sigun = str(sigun or '')
-    area = next((a for a in areas(sigun[:2]) if a['code'] == sigun), None) if re.fullmatch(r'\d{4}', sigun) else None
+    area = next((a for a in areas(sigun[:2]) if a['code'] == sigun), None) if re.fullmatch(AREA, sigun) else None
     if not area:
         raise FuelError('지역을 다시 골라 주세요.')
     if any(s['kind'] == 'region' and s['sigun'] == sigun and s['id'] != but for s in spots(user['id'])):
@@ -707,7 +712,7 @@ def look(user, p):
     s = _spot(user, p['spot']) if p.get('spot') is not None else None
     if p.get('sigun') or (s and s['kind'] == 'region'):
         sigun, title = (s['sigun'], s['name']) if s else (str(p['sigun']), '')
-        if not re.fullmatch(r'\d{4}', sigun):
+        if not re.fullmatch(AREA, sigun):
             raise FuelError('지역을 다시 골라 주세요.')
         found, at = cheapest(sigun, prod)
     else:

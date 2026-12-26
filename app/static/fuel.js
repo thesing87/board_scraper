@@ -100,8 +100,9 @@ function renderHome() {
     $('no-phone').hidden = !!h.channel || !h.spots.some(s => s.alert);
 }
 
-// 지역은 좁은 칸에서 짧게: '수원시 영통구' → '영통구' (같은 이름이 또 있으면 그대로)
-const shortArea = name => name.replace(/^\S+ (\S+[구군])$/, '$1');
+// 지역은 좁은 칸에서 짧게: '수원시 영통구' → '영통구', '대구 전체' → '대구' (같은 이름이 또 있으면 그대로)
+const shortArea = name => name.replace(/^\S+ (\S+[구군])$/, '$1').replace(/ 전체$/, '');
+const wholeArea = name => / 전체$/.test(name) ? name : `${name} 전체`;
 function chipName(s) {
     const name = shortArea(s.name);
     return s.kind === 'region' && st.home.spots.filter(x => shortArea(x.name) === name).length === 1 ? name : s.name;
@@ -112,7 +113,7 @@ function renderChips() {
     const p = st.pick || {}, last = store('fuel_region'), region = last && !regionOf(last.sigun) ? last : null;
     const chip = (on, data, text) => `<button type="button" class="chip" ${data} aria-pressed="${!!on}">${esc(text)}</button>`;
     $('chips').innerHTML = st.home.spots.map(s => chip(p.spot === s.id, `data-spot="${s.id}"`, `${s.icon} ${chipName(s)}`)).join('')
-        + chip(p.here, 'data-here="1"', '📍 지금 여기') + chip(p.sigun || p.region, 'data-region="1"', region ? `${region.name} 전체 ▾` : '지역 고르기 ▾');
+        + chip(p.here, 'data-here="1"', '📍 지금 여기') + chip(p.sigun || p.region, 'data-region="1"', region ? `${wholeArea(region.name)} ▾` : '지역 고르기 ▾');
     $('region').hidden = !(p.sigun || p.region);
     // 고른 칸이 보이게 줄을 옆으로 밀어 둠
     const box = $('chips'), on = box.querySelector('[aria-pressed=true]');
@@ -161,7 +162,7 @@ function moveSpot(id, d) {
 function spotHtml(s) {
     const head = spotHead(s);
     if (!s.price) return `<button type="button" class="spot off" data-spot="${s.id}">${head}<div class="s">${esc(s.error)}</div></button>`;
-    const addr = shortAddr(s.addr || ''), sub = (s.kind === 'place' ? [s.station, distText(s.dist)] : s.kind === 'region' ? [s.station, addr] : [addr]).filter(Boolean).join(' · ');
+    const addr = shortAddr(s.addr || '', s.kind === 'region' && isSido(s.sigun)), sub = (s.kind === 'place' ? [s.station, distText(s.dist)] : s.kind === 'region' ? [s.station, addr] : [addr]).filter(Boolean).join(' · ');
     return `<button type="button" class="spot" data-spot="${s.id}">${head}${spark(s.spark)}<div class="won">${wonHtml(s.price)}</div><div class="s">${esc(sub)}</div>${diffHtml(s)}</button>`;
 }
 
@@ -226,7 +227,7 @@ async function addRegion() {
 function lookTitle() {
     const p = st.pick, s = p.spot && spotOf(p.spot), region = store('fuel_region');
     if (s) return s.kind === 'station' ? `${s.name} 둘레 ${km(st.look.radius)}` : spotTitle(s);
-    return p.sigun ? `${region ? region.name : '지역'} 전체` : `지금 여기 둘레 ${km(st.look.radius)}`;
+    return p.sigun ? wholeArea(region ? region.name : '지역') : `지금 여기 둘레 ${km(st.look.radius)}`;
 }
 
 const sorted = () => [...st.look.stations].sort((a, b) => st.sort === 'dist' ? a.dist - b.dist : a.price - b.price || (a.dist || 0) - (b.dist || 0));
@@ -266,7 +267,7 @@ const clock = at => {
 
 function stationHtml(s, i, best) {
     const gap = st.look.avg ? st.look.avg.price - s.price : 0, open = st.open ? s.id === st.open : i === 0;
-    const parts = [s.addr && esc(shortAddr(s.addr)), distText(s.dist), gap > 0 ? `<span class="save">평균보다 ${num(gap)}원 싸요</span>` : gap < 0 ? `평균보다 ${num(-gap)}원 비싸요` : ''].filter(Boolean);
+    const parts = [s.addr && esc(shortAddr(s.addr, wide())), distText(s.dist), gap > 0 ? `<span class="save">평균보다 ${num(gap)}원 싸요</span>` : gap < 0 ? `평균보다 ${num(-gap)}원 비싸요` : ''].filter(Boolean);
     const fav = st.home.spots.some(x => x.uni_id === s.id);
     return `<div class="st${best ? ' best' : ''}" data-id="${esc(s.id)}"><span class="no">${i + 1}</span>
         <div class="t"><button type="button" class="open" aria-expanded="${open}">${esc(s.name)}</button>${s.brand ? `<span class="brand">${esc(s.brand)}</span>` : ''}</div><div class="won">${wonHtml(s.price)}</div>
@@ -274,8 +275,14 @@ function stationHtml(s, i, best) {
         <button type="button" class="b" data-fav ${fav ? 'disabled' : ''}>${fav ? '★ 자주 가는 곳' : '☆ 자주 가는 곳'}</button>${s.tel ? `<a class="b" href="tel:${esc(s.tel.replace(/[^\d+]/g, ''))}">전화</a>` : ''}</div>` : ''}</div>`;
 }
 
-// '경기 수원시 영통구 예시로 101 (매탄동)' → '예시로 101': 지역은 제목에 있음
-const shortAddr = a => a.replace(/\s*\(.*\)\s*$/, '').replace(/^\S+\s+(\S+[시군구]\s+){1,2}/, '');
+// '경기 수원시 영통구 예시로 101 (매탄동)' → '예시로 101': 지역은 제목에 있음. 시·도 전체를 볼 때는(gu) 어느 시·군·구인지 남김
+const shortAddr = (a, gu) => a.replace(/\s*\(.*\)\s*$/, '').replace(gu ? /^\S+\s+(?=\S+[시군구]\s)/ : /^\S+\s+(\S+[시군구]\s+){1,2}/, '');
+const isSido = code => !!code && code.length === 2;
+// 지금 시·도 전체를 보고 있는지
+function wide() {
+    const p = st.pick || {}, s = p.spot && spotOf(p.spot);
+    return isSido(p.sigun || (s && s.kind === 'region' && s.sigun));
+}
 
 function renderCard() {
     const old = $('map').querySelector('.card');
@@ -284,7 +291,7 @@ function renderCard() {
     if (!s || !st.fromMap) return;
     const card = document.createElement('div');
     card.className = 'card';
-    card.innerHTML = `<div class="t">${esc(s.name)}</div><div class="s">${[s.brand, distText(s.dist), s.addr && shortAddr(s.addr)].filter(Boolean).map(esc).join(' · ')}</div>
+    card.innerHTML = `<div class="t">${esc(s.name)}</div><div class="s">${[s.brand, distText(s.dist), s.addr && shortAddr(s.addr, wide())].filter(Boolean).map(esc).join(' · ')}</div>
         <div class="won">${wonHtml(s.price)}</div>${s.lat ? `<a class="b go" href="${esc(mapLink(s))}" target="_blank" rel="noopener noreferrer">길찾기</a>` : ''}`;
     $('map').append(card);
 }

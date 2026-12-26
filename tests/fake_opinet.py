@@ -74,7 +74,7 @@ def answer(path, p):
         far = {uid: ((place(uid)[0] - x) ** 2 + (place(uid)[1] - y) ** 2) ** .5 for uid in STATIONS}
         return [{**row(uid, p['prodcd']), 'DISTANCE': round(d, 1)} for uid, d in far.items() if d <= p['radius'] and (uid, p['prodcd']) in PRICE]
     if path == 'lowTop10.do':
-        got = [uid for uid in {'0204': STATIONS, '0113': ['A0000002', 'A0000006']}.get(p['area'], []) if (uid, p['prodcd']) in PRICE]
+        got = [uid for uid in {'0204': STATIONS, '02': STATIONS, '0113': ['A0000002', 'A0000006']}.get(p['area'], []) if (uid, p['prodcd']) in PRICE]
         return [{**row(uid, p['prodcd']), 'NEW_ADR': STATIONS[uid][2], 'VAN_ADR': ''} for uid in got]
     if path == 'detailById.do':
         if p['id'] not in STATIONS:
@@ -83,6 +83,8 @@ def answer(path, p):
                  'OIL_PRICE': [{'PRODCD': prod, 'PRICE': price} for (uid, prod), price in PRICE.items() if uid == p['id']]}]
     if path == 'avgSigunPrice.do':
         return [{'SIGUNCD': '0204', 'SIGUNNM': '수원시 영통구', 'PRODCD': p['prodcd'], 'PRICE': AVERAGE[p['prodcd']]}] if p['prodcd'] in AVERAGE else []
+    if path == 'avgSidoPrice.do':
+        return [{'SIDOCD': '02', 'SIDONM': '경기', 'PRODCD': p['prodcd'], 'PRICE': AVERAGE[p['prodcd']] + 20, 'DIFF': -0.9}] if p['sido'] == '02' and p['prodcd'] in AVERAGE else []
     raise AssertionError(path)
 
 

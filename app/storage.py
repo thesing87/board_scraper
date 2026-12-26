@@ -309,7 +309,7 @@ def _create_schema(conn):
         );
 
         -- 주유비 (fuel.py, /fuel/): 회원마다 자주 가는 곳. place는 둘레(radius m)에서 가장 싼 곳, station은 주유소 한 곳(uni_id),
-        -- region은 시군구(sigun) 전체에서 가장 싼 곳.
+        -- region은 시군구나 시도 전체(sigun, 시도는 두 자리)에서 가장 싼 곳.
         -- alert를 켜면 prod(기름)가 target원보다 싸질 때 알림. alerted는 이미 알린 값 (다시 비싸지면 비움)
         CREATE TABLE IF NOT EXISTS fuel_spots (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -329,7 +329,7 @@ def _create_schema(conn):
             created_at TEXT NOT NULL,
             pos        INTEGER NOT NULL DEFAULT 0       -- 보이는 순서 (같으면 등록한 순)
         );
-        -- 하루에 한 줄, 그날 마지막으로 받은 값. scope: s{자주 가는 곳 id} 둘레 최저가 · u{주유소 id} · r{시군구 코드} 지역 최저가 · g{시군구 코드} 평균
+        -- 하루에 한 줄, 그날 마지막으로 받은 값. scope: s{자주 가는 곳 id} 둘레 최저가 · u{주유소 id} · r{지역 코드} 지역 최저가 · g{지역 코드} 평균
         CREATE TABLE IF NOT EXISTS fuel_history (
             scope  TEXT NOT NULL,
             prod   TEXT NOT NULL,
