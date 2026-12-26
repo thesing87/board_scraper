@@ -13,14 +13,13 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  TZ: Asia/Seoul
-
 jobs:
   test:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      TZ: Asia/Seoul
     strategy:
       fail-fast: false
       matrix:
@@ -51,7 +50,11 @@ jobs:
     name: PC 프로그램
     runs-on: windows-latest
     timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'   # 한글을 찍을 수 있게
     steps:
+      - run: tzutil /s "Korea Standard Time"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
