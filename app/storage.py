@@ -1662,7 +1662,8 @@ def _add_missing_columns(conn):
     push_columns = {row['name'] for row in conn.execute("PRAGMA table_info(duty_push_tokens)")}
     # memo: 0 끔, 1 켬(앱 1.37부터, 데이터 알림을 앱이 띄움), 2 예전 앱(1.36까지, 시스템이 띄우는 알림으로 보냄)
     # bar: 메모 알림바 고정을 새로 읽으라는 데이터 알림을 받을지 (앱 1.48부터 1, 예전 앱은 빈 알림을 띄워 0)
-    for name, default in (('duty', 1), ('ledger', 0), ('memo', 2), ('bar', 0)):
+    # signup: 회원가입 알림을 앱이 '허락' 단추를 붙여 띄울 수 있는지 (앱 1.78부터 1, signup_push.py)
+    for name, default in (('duty', 1), ('ledger', 0), ('memo', 2), ('bar', 0), ('signup', 0)):
         if name not in push_columns:
             # 휴대폰 알림 종류 (앱 1.14부터 고름). 그전 앱은 근무표만
             conn.execute(f"ALTER TABLE duty_push_tokens ADD COLUMN {name} INTEGER NOT NULL DEFAULT {default}")

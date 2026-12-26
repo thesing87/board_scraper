@@ -115,6 +115,7 @@ import stocks
 import stock_alerts
 import stock_market
 import ledger_push
+import signup_push
 import memo
 import interior
 import interior_live
@@ -1949,6 +1950,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         _record_signup(ip)
         label = accounts.FEATURE_LABELS.get(accounts.page_feature(page), '')
         log_msg(f"[계정] 가입 요청: {login_id}" + (f' ({label})' if label else ''))
+        signup_push.asked(login_id)      # 원래 관리자의 휴대폰에 알림
         then = f'로그인해서 {label}만 쓸 수 있어요.' if label else '로그인할 수 있어요.'
         self._send_data(200, {'success': True, 'login_id': login_id, 'label': label,
                               'message': f'가입 요청을 보냈어요. 관리자가 허락하면 아이디 {login_id}로 {then}'})
@@ -2545,6 +2547,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 self._send_json(400, False, f'❌ {e}')
                 return
             log_msg(f"[가계부] 가입 요청: {' '.join(str(name).split())}")
+            signup_push.asked(' '.join(str(name).split()))
             self._send_json(200, True, '가입 요청을 보냈어요. 관리자가 허락하면 로그인할 수 있어요.')
             return
         try:
@@ -2990,9 +2993,10 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             # duty·ledger(앱 1.14부터): 근무표·가계부 변경 알림을 받을지. 없으면(예전 앱) 근무표만
             # memo(앱 1.37부터): 메모 알림을 받을지. 없으면(예전 앱) 시스템 알림으로 받음
             # bar(앱 1.48부터): 알림바 고정 메모를 새로 읽으라는 데이터 알림을 받을 수 있음
+            # signup(앱 1.78부터): 회원가입 알림에 '허락' 단추를 붙여 띄울 수 있음
             'push-token': (isinstance(b.get('token'), str), lambda: {'registered': duty_push.register(
                 self._ledger_token(), b['token'], b.get('duty', True) is not False, b.get('ledger') is True,
-                (b.get('memo') is True) if 'memo' in b else None, b.get('bar') is True)}),
+                (b.get('memo') is True) if 'memo' in b else None, b.get('bar') is True, b.get('signup') is True)}),
             'push-token-delete': (isinstance(b.get('token'), str), lambda: duty_push.unregister(b['token'])),
         }
         ok, fn = handlers.get(action, (False, None))
@@ -3272,7 +3276,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_data(200, {'success': True, 'id': photo_id})
 
     def _handle_ledger_admin(self):
-        """관리자만: {action: approve|reject|revoke, user_id}"""
+        """관리자만: {action: approve|reject|revoke, user_id}.
+        signup {user_id}: 휴대폰의 회원가입 알림을 누르면 뜨는 창에 보일 것 {title, body}, signup-approve: 거기서 허락 {message} (signup_push.py, 가입한 기능만 켬)"""
         user = self._ledger_user()
         if not user:
             return
@@ -3280,9 +3285,16 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(403, False, '❌ 관리자만 할 수 있어요.')
             return
         action, target = self._body.get('action'), self._body.get('user_id')
-        fn = {'approve': ledger.approve, 'reject': ledger.reject, 'revoke': ledger.revoke}.get(action)
+        fn = {'approve': ledger.approve, 'reject': ledger.reject, 'revoke': ledger.revoke,
+              'signup': signup_push.show, 'signup-approve': signup_push.approve}.get(action)
         if not fn or type(target) is not int:
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
+            return
+        if action.startswith('signup'):
+            try:
+                self._send_data(200, {'success': True, **fn(target)})
+            except accounts.AccountError as e:
+                self._send_json(400, False, str(e))
             return
         def run():
             fn(target)

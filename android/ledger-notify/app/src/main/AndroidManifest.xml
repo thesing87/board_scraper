@@ -139,6 +139,11 @@
             android:name=".MemoAction"
             android:exported="false" />
 
+        <!-- 회원가입 알림의 '허락' 단추 (1.78부터) -->
+        <receiver
+            android:name=".SignupAction"
+            android:exported="false" />
+
         <!-- 휴대폰을 켰거나 앱이 새 버전으로 바뀜: 알림바 고정 메모를 다시 띄움 (1.38부터) -->
         <receiver
             android:name=".BootReceiver"

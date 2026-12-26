@@ -34,6 +34,8 @@ public class DutyPush extends FirebaseMessagingService {
     static final String KIND_INBOX = "inbox";
     /** 1.61부터: 회원 한 사람에게 오는 주식·충전기 알림 (서버 user_push.py, 원래 관리자 말고 텔레그램이 없는 회원). 누르면 주식 탭·홈 */
     static final String USER_CHANNEL = "user_alert", KIND_STOCKS = "stocks", KIND_CHARGER = "charger", KIND_FUEL = "fuel";   // fuel(주유비)은 1.77부터
+    /** 1.78부터: 회원가입 요청 (서버 signup_push.py, 원래 관리자에게만). '허락' 단추를 붙여 띄움 (SignupAction) */
+    static final String KIND_SIGNUP = "signup";
     /** 메모 알림의 메모 id (알림을 누르면 MainActivity에 extras로 옴) */
     static final String EXTRA_MEMO = "memo_id";
     /** 알림 데이터 (시스템이 띄운 알림을 누르면 MainActivity에 그대로 extras로 옴) */
@@ -60,6 +62,12 @@ public class DutyPush extends FirebaseMessagingService {
             return;
         }
         String kind = m.getData().get(EXTRA_KIND);
+        if (KIND_SIGNUP.equals(kind)) {
+            RemoteMessage.Notification n = m.getNotification();     // 앱을 막 올려 서버가 아직 예전 앱으로 알 때
+            SignupAction.show(this, m.getData().get(SignupAction.EXTRA_USER), n != null ? n.getTitle() : m.getData().get("title"),
+                    n != null ? n.getBody() : m.getData().get("body"));
+            return;
+        }
         if (KIND_STOCKS.equals(kind) || KIND_CHARGER.equals(kind) || KIND_FUEL.equals(kind)) {
             showUserAlert(this, m, kind);
             return;
@@ -195,7 +203,7 @@ public class DutyPush extends FirebaseMessagingService {
         if (!s.anyPushOn() || DutyWidgets.cookie(app) == null || !available(app)) return;
         FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> {
             String key = token + "|" + Integer.toHexString(String.valueOf(DutyWidgets.cookie(app)).hashCode())
-                    + "|" + s.dutyPushOn() + "|" + s.ledgerPushOn() + "|" + s.memoPushOn() + "|bar";
+                    + "|" + s.dutyPushOn() + "|" + s.ledgerPushOn() + "|" + s.memoPushOn() + "|bar|signup";
             if (key.equals(s.pushSent()) && System.currentTimeMillis() - s.pushSentAt() < RESYNC_MS) return;
             new Thread(() -> {
                 if (post(app, "push-token", token)) s.setPushSent(key);
@@ -218,7 +226,7 @@ public class DutyPush extends FirebaseMessagingService {
                 new Thread(() -> post(app, "push-token-delete", token)).start());
     }
 
-    /** /api/ledger/duty {action, token, duty, ledger, memo, bar}. 서버가 받았으면 true */
+    /** /api/ledger/duty {action, token, duty, ledger, memo, bar, signup}. 서버가 받았으면 true */
     private static boolean post(Context c, String action, String token) {
         String origin = Store.origin(new Store(c).site());
         String cookie = DutyWidgets.cookie(c);
@@ -236,6 +244,7 @@ public class DutyPush extends FirebaseMessagingService {
             byte[] body = new JSONObject().put("action", action).put("token", token)
                     .put("duty", s.dutyPushOn()).put("ledger", s.ledgerPushOn()).put("memo", s.memoPushOn())
                     .put("bar", true)     // 1.48부터 알림바 새로 읽기 알림(type bar)을 받을 수 있음
+                    .put("signup", true)  // 1.78부터 회원가입 알림에 '허락' 단추를 붙여 띄울 수 있음
                     .toString().getBytes(StandardCharsets.UTF_8);
             con.setFixedLengthStreamingMode(body.length);
             con.getOutputStream().write(body);

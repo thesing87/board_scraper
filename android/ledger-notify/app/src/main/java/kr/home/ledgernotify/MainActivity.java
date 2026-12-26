@@ -160,6 +160,7 @@ public class MainActivity extends Activity implements Updater.Host {
         // 홈부터 (금액 인식 알림·가계부 변경 알림을 눌러 열면 가계부, 근무표 위젯·근무표 변경 알림을 눌러 열면 근무표, 메모 알림이면 메모)
         selectTab(openInbox || isLedgerPush(getIntent()) ? TAB_LEDGER : isDutyPush(getIntent()) ? TAB_DUTY
                 : isMemoPush(getIntent()) || shared ? TAB_MEMO : isFuelPush(getIntent()) ? TAB_FUEL : getIntent().getIntExtra(EXTRA_TAB, TAB_HOME));
+        openSignup(getIntent());
         recordWanted = SongShortcut.take(this, getIntent()) && store.stocksTab();
         SongShortcut.show(this, store.stocksTab());
         DutyPush.ensureChannel(this);
@@ -194,6 +195,32 @@ public class MainActivity extends Activity implements Updater.Host {
     /** 주유비 알림을 누름 (1.77부터) */
     private static boolean isFuelPush(Intent i) {
         return DutyPush.KIND_FUEL.equals(i.getStringExtra(DutyPush.EXTRA_KIND));
+    }
+
+    /** 회원가입 알림을 누름 (1.78부터): 누가 가입했는지 서버에 물어 보여 주고 허락함. 이미 끝난 요청이면 알려 주기만 */
+    private void openSignup(Intent i) {
+        int user = DutyPush.KIND_SIGNUP.equals(i.getStringExtra(DutyPush.EXTRA_KIND)) ? SignupAction.userOf(i) : 0;
+        i.removeExtra(SignupAction.EXTRA_USER);     // 화면을 돌려 다시 만들어도 또 묻지 않게
+        if (user == 0) return;
+        askSignup(SignupAction.SHOW, user, r -> new android.app.AlertDialog.Builder(this,
+                dark ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle(r.data.optString("title"))
+                .setMessage(r.data.optString("body"))
+                .setPositiveButton("허락", (d, w) -> askSignup(SignupAction.APPROVE, user, done -> toast(done.message())))
+                .setNegativeButton("나중에", null)
+                .show());
+    }
+
+    private void askSignup(String action, int user, java.util.function.Consumer<SignupAction.Reply> then) {
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            SignupAction.Reply r = SignupAction.ask(app, action, user);
+            if (r.code == 400 || r.code == 200 && SignupAction.APPROVE.equals(action)) SignupAction.clear(app, user);
+            ui.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (r.code == 200) then.accept(r); else toast(r.message());
+            });
+        }, "signup").start();
     }
 
     /** 알림에서 누른 메모 (메모 페이지가 준비되면 그 메모를 엶) */
@@ -303,6 +330,7 @@ public class MainActivity extends Activity implements Updater.Host {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        openSignup(intent);
         if (intent.getBooleanExtra(Notifier.EXTRA_INBOX, false) && !loadedSite.isEmpty()) {
             openInbox = true;
             selectTab(TAB_LEDGER);
