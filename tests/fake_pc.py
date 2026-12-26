@@ -16,6 +16,9 @@ from http.server import ThreadingHTTPServer
 
 from common import ROOT
 
+if os.name != 'nt':   # PC 관리 프로그램은 Windows의 기능(kernel32 등)을 바로 부름
+    print('건너뜀: Windows가 아님')
+    sys.exit(0)
 sys.path.insert(0, os.path.join(ROOT, 'pc_agent'))
 import agent  # noqa: E402
 

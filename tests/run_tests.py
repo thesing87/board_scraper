@@ -36,7 +36,8 @@ def main():
                               encoding='utf-8', errors='replace', env=env, cwd=TESTS_DIR)
         output = (proc.stdout + proc.stderr).strip().splitlines()
         last = next((line for line in reversed(output) if line.strip()), '')
-        status = 'PASS' if proc.returncode == 0 else 'FAIL'
+        # 이 PC에 없는 것(Blender, sh 등)이 필요해 스스로 건너뛴 시험은 통과로 세지 않음
+        status = 'FAIL' if proc.returncode else 'SKIP' if last.startswith(('건너뜀', 'SKIP')) else 'PASS'
         results.append((name, status, time.time() - started, last[:120]))
         print(f"{status}  {name:24s} {time.time() - started:5.1f}s  {last[:100]}", flush=True)
         if status == 'FAIL':

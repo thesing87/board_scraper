@@ -1,8 +1,10 @@
-"""3D 수정 도구(tools/mesh_fix) 시험: 일부러 망가뜨린 공을 고치게 해 봄. 블렌더가 있어야 함 (1분쯤)
+"""3D 수정 도구(tools/mesh_fix) 시험: 일부러 망가뜨린 공을 고치게 해 봄. 블렌더가 없는 PC면 건너뜀 (1분쯤)
 output/art_tool/venv/Scripts/python.exe tests/test_mesh_fix.py"""
+import glob
 import hashlib
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -105,4 +107,7 @@ def main():
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
-    main()
+    if os.environ.get('BLENDER') or glob.glob(r'C:\Program Files\Blender Foundation\Blender *\blender.exe') or shutil.which('blender'):
+        main()
+    else:
+        print('건너뜀: Blender가 없음')

@@ -45,3 +45,21 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg fonts-nanum
 
       - run: python tests/run_tests.py --offline ${{ matrix.args }}
+
+  # PC에서 도는 프로그램(pc_agent)은 Windows 기능을 바로 불러 리눅스에서는 건너뜀. Blender가 필요한 것은 여기서도 건너뜀
+  windows:
+    name: PC 프로그램
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          cache: pip
+
+      # 앱은 쓰지 않지만 PC의 그림 도구가 쓰는 것
+      - run: pip install -r requirements.txt pillow scipy
+
+      - run: python tests/run_tests.py --offline test_pc_ test_claude_link test_localai test_karaoke_pc

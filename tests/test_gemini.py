@@ -3,8 +3,8 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
-import json
-os.environ.update(LOG_LEVEL='CRITICAL', GEMINI_API_KEY='test-key', GEMINI_MODEL='')
+import json, tempfile
+os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', GEMINI_API_KEY='test-key', GEMINI_MODEL='')
 import requests
 import gemini
 
