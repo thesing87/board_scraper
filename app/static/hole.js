@@ -4,7 +4,8 @@
 // - YeYe홈 앱: 다른 탭으로 옮기면 window.appTabHidden, 뒤로가기는 window.ledgerBack이 불림. 끌어내려 새로고침은 window.appGesture로 막음
 import * as THREE from '/vendor/three/three.module.min.js';
 import { RoomEnvironment } from '/vendor/three/addons/environments/RoomEnvironment.js';
-import { ART, STAGES, KIND, NEED, RX, RZ } from '/hole-stages.js';
+import { ART, STAGES, KIND, BOX, NEED, RX, RZ } from '/hole-stages.js';
+import { readModel, Crowd, sortAll } from '/hole-model.js';
 
 const $ = id => document.getElementById(id), { sin, cos, min, max, abs, PI, hypot, exp, sqrt } = Math, TAU = PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, ease = (r, dt) => 1 - exp(-r * dt);
@@ -66,20 +67,14 @@ function patch(m, cut) {
 }
 
 // ───────── 모델 받기 ─────────
-const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), tl = new THREE.TextureLoader();
-function geometry(d) {
-  const g = new THREE.BufferGeometry(), at = (k, T, w) => new THREE.BufferAttribute(new T(bytes(d[k]).buffer), w, true);
-  g.setAttribute('position', at('p', Int16Array, 3)); g.setAttribute('normal', at('n', Int8Array, 3)); g.setAttribute('uv', at('u', Uint16Array, 2)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(d.i).buffer), 1)); g.scale(32767 / 32000, 32767 / 32000, 32767 / 32000); return g;
-}
+const tl = new THREE.TextureLoader();
 const pic = async (n, more) => { const t = await tl.loadAsync(ART(n)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; if (more) t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; return t; };
-async function kit(id) {
-  const m = await fetch(ART('m-' + id, 'json')).then(r => { if (!r.ok) throw Error(r.status); return r.json(); }), k = {};
-  await Promise.all(Object.keys(m).map(async n => { const t = await pic(n); t.flipY = false; t.anisotropy = 4; k[n] = { geo: geometry(m[n]), size: m[n].size, map: t }; })); return k;
-}
+const used = st => { const { list, decos } = layout(st); return [...new Set([...list, ...decos].map(o => o.k))]; }, model = k => ART('m-' + k, 'bin');
+async function kit(st) { const k = {}; await Promise.all(used(st).map(async n => { k[n] = await readModel(await fetch(model(n))); })); return k; }
 
 // ───────── 판에 놓기 ─────────
-function layout(K, st) {
-  const out = [], decos = [], R = rng(20261225), long = k => st.size?.[k] ?? KIND[k][1], dim = k => { const v = KIND[k]; return v.length > 2 ? [v[1], v[3], v[2]] : (K[k]?.size || [1, 1, 1]).map(q => q * long(k)); };
+function layout(st) {
+  const out = [], decos = [], R = rng(20261225), long = k => st.size?.[k] ?? KIND[k][1], dim = k => { const v = KIND[k]; return v.length > 2 ? [v[1], v[3], v[2]] : BOX[k].map(q => q * long(k)); };
   const put = (k, x, z, a = 0, y = 0, on = null) => { const [w, h, d] = dim(k), o = { k, x, y, z, a, w, h, d, on: on ? [].concat(on) : null, f: min(w, d) / 2, need: st.need?.[k] ?? (st.size?.[k] ? 0 : NEED[k]) ?? 0 }; o.need ||= .56 * sqrt(w * d); o.pts = 5 * max(1, Math.round((o.need * 100) ** 1.5 / 3)); out.push(o); return o; };
   const deco = (k, x, z, a = 0, y = 0, s = 1) => decos.push({ k, x, y, z, a, s });
   const free = (x, z, f) => abs(x) < RX - .12 && abs(z) < RZ - .12 && out.every(o => o.y > .01 || hypot(o.x - x, o.z - z) > max(o.w, o.d) / 2 + f + .025) && hypot(x, z - 2.72) > .17;
@@ -89,9 +84,8 @@ function layout(K, st) {
 }
 
 const shadeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,.62)'); g.addColorStop(.45, 'rgba(255,255,255,.34)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
-const MATTE = new Set(['teddy', 'cat', 'dog', 'cushion', 'plant', 'cookie', 'books', 'basket', 'bread', 'picnic', 'bush', 'tree', 'tent', 'broccoli']);
 async function build(st) {
-  const g = new THREE.Group(), [K, floorT, wallT, outT, ...rugT] = await Promise.all([kit(st.id), pic(st.floor[0], true), st.wall ? pic(st.wall[0], true) : null, st.out ? pic(st.out, true) : null, ...st.rugs.map(r => pic(r.tex, !!r.ty))]);
+  const g = new THREE.Group(), [K, floorT, wallT, outT, ...rugT] = await Promise.all([kit(st), pic(st.floor[0], true), st.wall ? pic(st.wall[0], true) : null, st.out ? pic(st.out, true) : null, ...st.rugs.map(r => pic(r.tex, !!r.ty))]);
   const plain = (c, r) => new THREE.MeshStandardMaterial({ color: c, roughness: r }), cloth = (map, r = 1) => new THREE.MeshStandardMaterial({ map, roughness: r, envMapIntensity: .5 });
   const ground = (map, w, d, tile, y, r) => { const q = new THREE.PlaneGeometry(w, d).rotateX(-PI / 2), u = q.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * w / tile, u.getY(i) * d / tile); const m = new THREE.Mesh(q, patch(cloth(map, r), true)); m.position.y = y; m.receiveShadow = true; g.add(m); return m; };
   { const m = ground(floorT, RX * 2, RZ * 2, st.floor[1], 0, st.wall ? min(1, L.rough + .16) : .95).material; if (st.floor[2]) m.color.set(st.floor[2]); } if (outT) ground(outT, 34, 34, 2.4, -.012, 1).material.color.set('#cfe3c0');
@@ -109,14 +103,14 @@ async function build(st) {
     for (const [geo, ms] of [[new THREE.CapsuleGeometry(.075, .32, 3, 10).scale(1, 1, .42), post], [new THREE.BoxGeometry(1, .055, .1), rail]]) { const m = new THREE.InstancedMesh(geo, patch(new THREE.MeshStandardMaterial({ color: st.fence, roughness: L.rough + .15 }), false), ms.length); ms.forEach((v, i) => m.setMatrixAt(i, v)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m); }
   }
   // 물건: 같은 것끼리 한 번에 그림
-  const { list, decos } = layout(K, st), miss = new Set(), skin = {}, mesh = (k, n) => { const M = K[k]; if (!M) { miss.add(k); return null; } const m = new THREE.InstancedMesh(M.geo, skin[k] ||= patch(new THREE.MeshStandardMaterial({ map: M.map, roughness: L.rough + (MATTE.has(k) ? (1 - L.rough) * .7 : 0) }), false), n); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m); return m; };
-  const scale = k => { const v = KIND[k], z = K[k].size, l = st.size?.[k] ?? v[1]; return v.length > 2 ? [v[1] / z[0], v[3] / z[1], v[2] / z[2]] : [l, l, l]; }, by = l => { const o = {}; for (const i of l) (o[i.k] ||= []).push(i); return Object.entries(o); };
-  for (const [k, l] of by(list)) { const m = mesh(k, l.length); if (m) { const sc = scale(k); l.forEach((it, i) => { it.mesh = m; it.i = i; it.sc = sc; }); } }
-  for (const [k, l] of by(decos)) { const m = mesh(k, l.length); if (m) { const v = KIND[k], sc = v.length > 2 ? scale(k) : [v[1], v[1], v[1]]; l.forEach((o, i) => m.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(o.x, o.y, o.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), o.a), new THREE.Vector3(...sc.map(v => v * o.s))))); } }
-  const all = list.filter(i => i.mesh), bl = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-PI / 2), patch(new THREE.MeshBasicMaterial({ map: shadeTex, color: L.shade, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), true), all.length); bl.frustumCulled = false; bl.renderOrder = 2; g.add(bl);
-  if (miss.size) console.warn('모델 없음', st.id, [...miss].join(' ')); let total = 0; all.forEach((it, i) => { it.id = i; total += it.pts; it.home = [it.x, it.y, it.z, it.a]; }); return { g, items: all, bl, st, total };
+  const { list, decos } = layout(st), crowds = [], skin = {}, mesh = (k, n) => { const M = K[k], big = max(...KIND[k].slice(1)) >= .8, m = new Crowd(M.geo, skin[k] ||= patch(new THREE.MeshStandardMaterial({ map: M.map, normalMap: M.bumps, roughnessMap: M.rough, metalnessMap: M.rough, metalness: 1 }), false), n, BOX[k], big ? 1 : 2); g.add(...m.all); crowds.push(m); return m; };
+  const scale = k => { const v = KIND[k], z = BOX[k], l = st.size?.[k] ?? v[1]; return v.length > 2 ? [v[1] / z[0], v[3] / z[1], v[2] / z[2]] : [l, l, l]; }, by = l => { const o = {}; for (const i of l) (o[i.k] ||= []).push(i); return Object.entries(o); };
+  for (const [k, l] of by(list)) { const m = mesh(k, l.length), sc = scale(k); l.forEach((it, i) => { it.mesh = m; it.i = i; it.sc = sc; }); }
+  for (const [k, l] of by(decos)) { const m = mesh(k, l.length), v = KIND[k], sc = v.length > 2 ? scale(k) : [v[1], v[1], v[1]]; l.forEach((o, i) => m.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(o.x, o.y, o.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), o.a), new THREE.Vector3(...sc.map(v => v * o.s))))); }
+  const all = list, bl = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-PI / 2), patch(new THREE.MeshBasicMaterial({ map: shadeTex, color: L.shade, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), true), all.length); bl.frustumCulled = false; bl.renderOrder = 2; g.add(bl);
+  let total = 0; all.forEach((it, i) => { it.id = i; total += it.pts; it.home = [it.x, it.y, it.z, it.a]; }); return { g, items: all, bl, st, total, crowds };
 }
-function toss(w) { w.g.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); if (o.material.map && o.material.map !== shadeTex) o.material.map.dispose(); o.material.dispose(); o.dispose?.(); }); }
+function toss(w) { w.g.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const t of [o.material.map, o.material.normalMap, o.material.roughnessMap]) if (t && t !== shadeTex) t.dispose(); o.material.dispose(); o.dispose?.(); }); }
 
 // ───────── 구멍 ─────────
 const pit = new THREE.Mesh(new THREE.CylinderGeometry(1, .9, 2.4, 56, 1, true).translate(0, -1.2, 0), new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { a: { value: new THREE.Color() }, b: { value: new THREE.Color() } }, vertexShader: 'varying float y; void main(){ y = -position.y / 2.4; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying float y; uniform vec3 a, b; void main(){ gl_FragColor = vec4(mix(a, b, smoothstep(0.0, 0.62, y)) * (1.0 - 0.10 * step(0.5, fract(y * 9.0))), 1.0);\n#include <colorspace_fragment>\n}' }));
@@ -139,10 +133,10 @@ const REST = 0, TIP = 1, LOOSE = 2, HOP = 3, GONE = 4;
 let world = null, items = [], mode = 'load', demo = true, goals = [], G = {}, dirty = 0;
 const M4 = new THREE.Matrix4(), M5 = new THREE.Matrix4(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), AX = new THREE.Vector3(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 function pose(it) {                                                                    // 가운데를 축으로 기울임
-  if (it.st === GONE) { it.mesh.setMatrixAt(it.i, ZERO); it.mesh.instanceMatrix.needsUpdate = true; return; }
+  if (it.st === GONE) { it.mesh.setMatrixAt(it.i, ZERO); return; }
   Q.setFromAxisAngle(UP, it.a); if (it.tilt) Q.premultiply(Q2.setFromAxisAngle(AX.set(it.ax, 0, it.az), it.tilt));
   const s = it.sc, h = it.h / 2; M4.compose(P.set(it.x, it.y + h + (it.up || 0), it.z), Q, S.set(1, 1, 1)); M4.multiply(M5.makeTranslation(0, -h, 0)); M4.scale(S.set(s[0], s[1], s[2]));
-  it.mesh.setMatrixAt(it.i, M4); it.mesh.instanceMatrix.needsUpdate = true;
+  it.mesh.setMatrixAt(it.i, M4);
 }
 const lift = (x, z) => { let y = 0; for (const r of world.st.rugs) if (abs(x - r.x) < r.w / 2 && abs(z - r.z) < r.d / 2) y = max(y, r.y); return y; };       // 깔개·길 위의 높이
 function foot(it) {                                                                    // 바닥에 닿은 그늘
@@ -242,7 +236,7 @@ function finish() {
   $('place').textContent = ''; flush().then(() => { if (mode === 'done') place(at); }).catch(lost);
   $('where').textContent = stage.name; $('pct').textContent = p; $('sum').textContent = `${won(G.score)}점`; $('head').textContent = p >= 100 ? `${josa(stage.name, '이', '가')} 텅 비었어요` : G.stars === 3 ? '목표를 모두 채웠어요' : '시간이 다 됐어요'; $('stars').innerHTML = [0, 1, 2].map(i => `<i class="${i < G.stars ? 'on' : ''}"></i>`).join(''); $('stars').setAttribute('aria-label', `별 셋 가운데 ${G.stars}개`);
   $('note').textContent = (G.big ? `물건 ${G.eaten}개를 삼켰고, 가장 큰 것은 ${josa(KIND[G.big.k][0], '이에요', '예요')}.` : '이번에는 아무것도 삼키지 않았어요.') + (best && old ? ' 새 기록!' : '');
-  $('next').textContent = nx ? `다음 판: ${nx.name}` : '다른 목표로 한 판 더'; $('again').hidden = !nx; if (nx) { fetch(ART('m-' + nx.id, 'json')).then(r => r.json()).then(m => { for (const k in m) new Image().src = ART(k); }).catch(() => { /* 미리 받기일 뿐 */ }); }
+  $('next').textContent = nx ? `다음 판: ${nx.name}` : '다른 목표로 한 판 더'; $('again').hidden = !nx; if (nx) for (const k of used(nx)) fetch(model(k)).catch(() => { /* 미리 받기일 뿐 */ });
 }
 function place(at) { const i = me.week.stages[at].findIndex(r => r.me); if (i >= 0 && !window.GUEST) $('place').textContent = `이번 주 ${STAGES[at].name} 가족 ${i + 1}위예요`; }      // 손님(game-share.js)에게는 자기 것만 있음
 // 이번 주 순위 창. tab은 몇째 판, 4는 합계
@@ -305,7 +299,7 @@ function frame(now) {
   requestAnimationFrame(frame); const raw = min(.25, (now - last) / 1000 || 0), dt = min(.05, raw); last = now; if (!world || document.hidden || away) return;
   if (raw > 0 && mode === 'play') { fps.v += (1 / raw - fps.v) * .03; if (fps.v < 40 && dpr > 1) { fps.slow += raw; if (fps.slow > 2.5) { fps.slow = 0; dpr = max(1, dpr - .35); resize(); } } else fps.slow = 0; }
   if (mode === 'title' || mode === 'board') { steer(dt); step(dt); if (done() > .9 || G.lv > 8) reset(0); } else if (mode === 'play') { step(dt); clock(); } bits(dt);
-  if (sayT > 0 && (sayT -= dt) <= 0) $('say').className = 'off'; hintT -= dt; look(dt); if (mode === 'play') xp(dt); shadowT -= dt; if (dirty && shadowT <= 0) { gl.shadowMap.needsUpdate = true; dirty--; shadowT = .12; } gl.render(scene, cam);
+  if (sayT > 0 && (sayT -= dt) <= 0) $('say').className = 'off'; hintT -= dt; look(dt); if (mode === 'play') xp(dt); shadowT -= dt; if (dirty && shadowT <= 0) { gl.shadowMap.needsUpdate = true; dirty--; shadowT = .12; } sortAll(world.crowds, cam, H * dpr); gl.render(scene, cam);
 }
 new ResizeObserver(resize).observe($('stage')); resize(); requestAnimationFrame(frame); $('retry').onclick = () => load();
 load(); connect();

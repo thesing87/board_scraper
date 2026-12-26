@@ -290,6 +290,7 @@ STATIC_FILES = {
     **{f'/{name}.js': (f'{name}.js', 'application/javascript; charset=utf-8')
        for name in ('skyisle-rules', 'skyisle-roads', 'skyisle-sim', 'skyisle-draw', 'skyisle-sound', 'skyisle')},
     '/games/hole/': ('hole.html', 'text/html; charset=utf-8'),
+    '/hole-model.js': ('hole-model.js', 'application/javascript; charset=utf-8'),
     '/hole.css': ('hole.css', 'text/css; charset=utf-8'),
     '/hole-stages.js': ('hole-stages.js', 'application/javascript; charset=utf-8'),
     '/hole.js': ('hole.js', 'application/javascript; charset=utf-8'),
@@ -1209,8 +1210,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                         cache_control='public, max-age=2592000')
 
     # 게임의 그림과 글꼴, 3D 모양과 소리 (app/static/게임이름/, games/는 전체 주소를 대화방에 붙였을 때의 그림). 화면이 주소에 판 번호(?v=)를 붙이니 오래 보관
-    GAME_ART_RE = re.compile(r'/(games|sudoku|seogo|kkachi|bagknight|submarine|minicar|skyisle|hole|blackbell)/([a-z0-9-]{1,40})\.(webp|jpg|woff2|json|mp3)')
-    GAME_ART_TYPES = {'webp': 'image/webp', 'jpg': 'image/jpeg', 'woff2': 'font/woff2', 'json': 'application/json', 'mp3': 'audio/mpeg'}
+    GAME_ART_RE = re.compile(r'/(games|sudoku|seogo|kkachi|bagknight|submarine|minicar|skyisle|hole|blackbell)/([a-z0-9-]{1,40})\.(webp|jpg|woff2|json|mp3|bin)')
+    GAME_ART_TYPES = {'webp': 'image/webp', 'jpg': 'image/jpeg', 'woff2': 'font/woff2', 'json': 'application/json', 'mp3': 'audio/mpeg', 'bin': 'application/octet-stream'}
 
     def _serve_game_art(self, match):
         path = os.path.join(STATIC_DIR, match.group(1), f'{match.group(2)}.{match.group(3)}')

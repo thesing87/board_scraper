@@ -1,13 +1,13 @@
 {
- "car": {
-  "from": 788,
-  "job": 946,
-  "seconds": 119
- },
  "cat": {
   "from": 846,
   "job": 948,
   "seconds": 92
+ },
+ "car": {
+  "from": 788,
+  "job": 946,
+  "seconds": 119
  },
  "house": {
   "from": 798,
@@ -154,11 +154,6 @@
   "job": 1388,
   "seconds": 208
  },
- "bush": {
-  "from": 1064,
-  "job": 1404,
-  "seconds": 739
- },
  "busstop": {
   "from": 1066,
   "job": 1406,
@@ -183,5 +178,15 @@
   "from": 1082,
   "job": 1422,
   "seconds": 427
+ },
+ "cheese": {
+  "from": 1090,
+  "job": 1470,
+  "seconds": 92
+ },
+ "clock": {
+  "from": 1096,
+  "job": 1474,
+  "seconds": 186
  }
 }

@@ -59,11 +59,11 @@ function shape(L) {
   return { nv, ni: I.length, parts: [lo, hi, ...wide(pick(P, 3), 3), ...wide(pick(N, 2), 2), ...wide(pick(U, 2), 2), turn] };
 }
 
-Simp.useExperimentalFeatures = true; await Simp.ready; await Enc.ready; fs.mkdirSync(out, { recursive: true }); const names = arg[0] ? arg[0].split(',') : Object.keys(SIZE).filter(k => fs.existsSync(path.join(from, k, k + '.glb'))); let sum = 0, bad = 0;
+Simp.useExperimentalFeatures = true; await Simp.ready; await Enc.ready; fs.mkdirSync(out, { recursive: true }); const names = arg[0] ? arg[0].split(',') : Object.keys(SIZE).filter(k => fs.existsSync(path.join(from, k, k + '.glb'))); let sum = 0, bad = 0; const MOST = 13000;      // 잎이나 사다리처럼 촘촘해 다듬은 뒤에도 면이 많은 것은 여기까지만
 for (const k of names) try {
-  const G = read(path.join(from, k, k + '.glb')), long = LONG[k], side = long >= .4 ? 1024 : 512, M0 = place(G.mesh, TURN[k].R, SIZE[k]), full = M0.i.length / 3, S = [M0, thin(M0, min(2800, full * .33), [.01, .02, .035]), thin(M0, min(900, full * .12), [.03, .05, .08, .12, .2])].map(lean).map(shape);
+  const G = read(path.join(from, k, k + '.glb')), long = LONG[k], side = long >= .4 ? 1024 : 512, M1 = place(G.mesh, TURN[k].R, SIZE[k]), M0 = M1.i.length > MOST * 3 ? thin(M1, MOST, [.002, .004, .008]) : M1, full = M0.i.length / 3, S = [M0, thin(M0, min(2800, full * .33), [.01, .02, .035]), thin(M0, min(900, full * .12), [.03, .05, .08, .12, .2])].map(lean).map(shape);
   const geo = gzipSync(Buffer.concat([Buffer.from(new Uint32Array(S.flatMap(s => [s.nv, s.ni])).buffer), ...S.flatMap(s => s.parts)]), { level: 9 });
-  const pics = await Promise.all([sharp(G.color).resize(side).webp({ quality: 74, effort: 6, smartSubsample: true }).toBuffer(), sharp(G.bumps).resize(side / 2).webp({ quality: 72, effort: 6, smartSubsample: true }).toBuffer(), sharp(G.metal).resize(side / 4).webp({ quality: 70, effort: 6 }).toBuffer()]);
+  const pics = await Promise.all([sharp(G.color).resize(side).webp({ quality: 70, effort: 6, smartSubsample: true }).toBuffer(), sharp(G.bumps).resize(side / 2).webp({ quality: 64, effort: 6, smartSubsample: true }).toBuffer(), sharp(G.metal).resize(side / 4).webp({ quality: 70, effort: 6 }).toBuffer()]);
   const all = [geo, ...pics], file = Buffer.concat([Buffer.from(new Uint32Array([3, ...all.map(b => b.length)]).buffer), ...all]); fs.writeFileSync(path.join(out, `m-${k}.bin`), file); sum += file.length;
   console.log(k.padEnd(9), S.map(s => s.ni / 3).join('·'), side + 'px', all.map(b => round(b.length / 1024)).join('+') + 'KB', M0.stretch > 1.25 ? '많이 늘림 ' + M0.stretch.toFixed(2) : '');
 } catch (e) { bad++; console.error('✗', k, e.message); }

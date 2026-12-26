@@ -17,7 +17,6 @@ class H(http.server.SimpleHTTPRequestHandler):
 
 web = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H); threading.Thread(target=web.serve_forever, daemon=True).start()
 b = json.load(open(A + r'\jobs.json', encoding='utf-8')); made = {k for k, v in b.items() if 'glb' in v and os.path.isfile(f'{A}/glb/{k}.glb')}; fixed = {k for k in made if os.path.isfile(f'{A}/fix/{k}/{k}.glb')}
-if not b['ball'].get('fixed') and os.path.getmtime(f'{A}/glb/ball.glb') > (os.path.getmtime(f'{A}/fix/ball/ball.glb') if 'ball' in fixed else 0): fixed.discard('ball')
 src = open(R + r'\app\static\hole-stages.js', encoding='utf-8').read(); part = re.split(r"\n  \{ id: '", src)[1:5]; seen, page = set(), []; ONLY = sys.argv[2].split(',') if len(sys.argv) > 2 else None
 for name, t in zip(('거실', '부엌', '마당', '동네'), part):
     ks = [k for k in KO if k not in seen and (re.search(rf"'{k}'", t))]; seen |= set(ks); page.append((name, ks))

@@ -17,9 +17,9 @@
 
 ## 꿀꺽 구멍 (hole/)
 
-**2026-12-26에 멈춰 둠.** 어디까지 했고 이 PC나 다른 PC에서 어떻게 이어 하는지는 `hole/이어하기.md`, 남은 일을 차례로 하는 명령은 `hole/go.py`.
+물건을 고치거나 더할 때, 다른 PC에서 할 때는 `hole/이어하기.md`부터. 남은 일을 차례로 하는 명령은 `hole/go.py`.
 
-물건 112종은 집 PC의 로컬 AI가 만듦. 이 폴더의 도구는 맡기고, 받고, 게임용으로 묶는 일만 함 (만드는 중의 것은 `output/art_hole_ai/`, git에는 없음).
+물건 112종 가운데 109종은 집 PC의 로컬 AI가 만들고, 접시·물놀이장·텔레비전은 형태를 코드로 짓고 겉면 그림만 로컬 AI가 그림 (만드는 중의 것은 `output/art_hole_ai/`, git에는 없음).
 
 1. `pc.py login` : 사이트의 Claude 연결(`/mcp`)에 관리자로 한 번 허락. 그 뒤로 `pc.py call <도구> '{…}'`
 2. 밑그림: `models/`(코드로 깎은 모양) → `node build.mjs --out ../../../output/art_hole_ai/bin` → `draft.py`. 찍는 각도는 `order.py`의 `VIEW`
@@ -27,7 +27,10 @@
    - 밑그림을 보내는 주소는 하루 80개까지라 한 주소에 세 장씩 담음 (`app/claude_files.py`의 `MAX_BOXES`)
    - `--redraw`는 있는 그림을 새 주문으로 고쳐 그림. 밑그림의 잔잎처럼 없애야 할 것이 있으면 `generate_image`로 글만 주고 그리는 편이 나음 (나무)
    - 그림에 안 보이는 뒷면은 로컬 AI가 지어냄. 뒤가 지저분하면 `--again glb`로 다시 만들거나 밑그림 각도를 바꿈
-4. `mend.py` : 3D 수정 도구(`repair_3d_model`, `tools/mesh_fix`)로 6만 면을 5천~1만 면으로. 대시보드의 '블렌더 맡기기'가 켜져 있어야 함. 전후 그림은 `fix/<이름>/look.jpg`
+4. `mend.py` : 3D 수정 도구(`repair_3d_model`, `tools/mesh_fix`)로 6만 면을 5천~1만 면으로. 대시보드의 '블렌더 맡기기'가 켜져 있어야 함. 전후 그림은 `fix/<이름>/look.jpg`. 블렌더가 있는 PC에서는 `--here --both 2`가 훨씬 빠름 (하나에 1분 안쪽, 대시보드에 대화가 쌓이지 않음)
+   - 다듬은 뒤에: 바닥 밑으로 삐져나온 기둥은 `flat.py <이름>`, 색만 틀린 것은 `tint.py <이름>`. 다시 다듬으면 지워지니 또 돌림
+   - 로컬 AI가 끝내 못 만드는 단순한 물건은 `node hand.mjs <이름,…>` → 블렌더로 `hand.py` (겉면 그림은 `hand/`)
+   - 눈으로 보기: 네 방향 `look.py`, 전후 `compare.py`, 판별로 모두 `show.py`
 5. `node points.mjs` → `turn.py` : 그림의 비스듬한 자세로 나온 모델을 밑그림 모델에 겹쳐 바로 세울 각도를 찾음 (`output/art_tool/venv`의 numpy·scipy). 어긋남이 .1을 넘으면 눈으로 볼 것
 6. `node pack.mjs` : 게임 상자(`BOX`)에 맞추고 가벼운 모양 두 단계를 더해 `app/static/hole/m-<이름>.bin`으로. 읽는 쪽은 `app/static/hole-model.js` (짐작하는 식 `guess`·`near`·`side`·`open`이 두 파일에서 같아야 함)
 7. `draft.py --icon ../../../app/static/hole` : 목표와 판 고르기에 쓰는 아이콘(`i-*.webp`)

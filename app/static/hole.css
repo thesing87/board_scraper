@@ -1,5 +1,5 @@
 /* 꿀꺽 구멍. 색과 모양은 게임 화면(.stage) 안에서만 씀. 밝은 장난감 방이라 밝은 화면·어두운 화면이 같음. 위쪽 바는 다른 화면과 같은 tokens.css·nav.css */
-@font-face { font-family: "Hole Jua"; src: url("/hole/jua.woff2?v=97a718fb") format("woff2"); font-display: swap; }      /* 게임에 나오는 글자만 담음 (OFL). 글을 고치면 mockups/games-graphics-tool/hole/stamp.py를 다시 돌릴 것 */
+@font-face { font-family: "Hole Jua"; src: url("/hole/jua.woff2?v=14d2ca5e") format("woff2"); font-display: swap; }      /* 게임에 나오는 글자만 담음 (OFL). 글을 고치면 mockups/games-graphics-tool/hole/stamp.py를 다시 돌릴 것 */
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { overflow: hidden; background: #7fd0f0; font-family: var(--font); font-size: 16px; -webkit-text-size-adjust: 100%; }

@@ -104,15 +104,17 @@ static = os.path.join(ROOT, 'app', 'static')
 read = lambda name: open(os.path.join(static, name), encoding='utf-8').read()
 stages, code, page = read('hole-stages.js'), read('hole.js'), read('hole.html')
 assert tuple(re.findall(r"\{ id: '\w+', name: '([^']+)'", stages)) == hole.STAGES and int(re.search(r'const TIME = (\d+);', code).group(1)) == hole.TIME
-have = {f.rsplit('.', 1)[0] for f in os.listdir(os.path.join(static, 'hole')) if f.endswith(('.webp', '.json'))}
-kits = [json.loads(read(f'hole/m-{k}.json')) for k in re.findall(r"\{ id: '(\w+)', name", stages)]
-used = {k for kit in kits for k in kit}
+have = {f.rsplit('.', 1)[0] for f in os.listdir(os.path.join(static, 'hole')) if f.endswith(('.webp', '.bin'))}
+table = lambda name: set(re.findall(r"\b(\w+): \[", re.search(rf"export const {name} = \{{(.*?)\n\}};", stages, re.S).group(1)))
+used = {f'm-{k}' for k in table('KIND')}      # 물건마다 모양 파일 하나, 크기 상자도 빠짐없이
+assert table('KIND') == table('BOX'), table('KIND') ^ table('BOX')
 assert len(used) > 80 and not used - have, sorted(used - have)
 assert not set(re.findall(r"'(t-[a-z0-9-]+)'", stages)) - have and not {f'i-{k}' for k in re.findall(r"icon: '(\w+)'", stages)} - have
 for name in ('card.webp', 'icon.webp', 'share.jpg', 'jua.woff2'):
     assert os.path.getsize(os.path.join(static, 'hole', name)) > 5000, name
 letters = set(read('hole/jua.txt'))
 assert not {c for t in (stages, code, page) for c in t if '가' <= c <= '힣'} - letters, '글을 고친 뒤 mockups/games-graphics-tool/hole/stamp.py를 돌리지 않음'
-res = fetch('/hole/m-room.json')
-assert res.status == 200 and 'max-age' in res.headers['Cache-Control'] and fetch('/hole/no-such.webp').status == 404 and fetch('/hole/OFL.txt').status == 404
+assert not [f for f in os.listdir(os.path.join(static, 'hole')) if f.endswith('.json')]
+res = fetch('/hole/m-apple.bin')
+assert res.status == 200 and res.headers['Content-Type'] == 'application/octet-stream' and 'max-age' in res.headers['Cache-Control'] and fetch('/hole-model.js').status == 200 and fetch('/hole/no-such.webp').status == 404 and fetch('/hole/OFL.txt').status == 404
 print('ALL OK')

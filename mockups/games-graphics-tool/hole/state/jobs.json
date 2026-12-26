@@ -285,9 +285,9 @@
  },
  "dog": {
   "pic": 1424,
-  "glb": 1132,
+  "glb": 1438,
   "detail": "fast",
-  "seconds": 112
+  "seconds": 270
  },
  "dresser": {
   "pic": 1130,
@@ -302,10 +302,10 @@
   "seconds": 391
  },
  "duck": {
-  "pic": 1394,
-  "glb": 1402,
+  "pic": 1464,
+  "glb": 1466,
   "detail": "fast",
-  "seconds": 508
+  "seconds": 104
  },
  "egg": {
   "pic": 1392,
@@ -374,10 +374,10 @@
   "seconds": 143
  },
  "hydrant": {
-  "pic": 1186,
-  "glb": 1190,
+  "pic": 1442,
+  "glb": 1446,
   "detail": "fast",
-  "seconds": 276
+  "seconds": 233
  },
  "icecart": {
   "pic": 1192,
@@ -464,10 +464,10 @@
   "seconds": 196
  },
  "parasol": {
-  "pic": 1248,
-  "glb": 1252,
+  "pic": 1448,
+  "glb": 1452,
   "detail": "fast",
-  "seconds": 110
+  "seconds": 100
  },
  "picnic": {
   "pic": 1250,
@@ -489,15 +489,15 @@
  },
  "plate": {
   "pic": 1426,
-  "glb": 1268,
+  "glb": 1436,
   "detail": "fast",
-  "seconds": 171
+  "seconds": 168
  },
  "pool": {
-  "pic": 1266,
-  "glb": 1270,
+  "pic": 1440,
+  "glb": 1444,
   "detail": "fast",
-  "seconds": 262
+  "seconds": 120
  },
  "post": {
   "pic": 1272,
@@ -573,9 +573,9 @@
  },
  "soccer": {
   "pic": 1324,
-  "glb": 1328,
+  "glb": 1458,
   "detail": "fast",
-  "seconds": 130
+  "seconds": 199
  },
  "stool": {
   "pic": 1326,
@@ -614,10 +614,10 @@
   "seconds": 137
  },
  "tomato": {
-  "pic": 1350,
-  "glb": 1354,
+  "pic": 1450,
+  "glb": 1454,
   "detail": "fast",
-  "seconds": 235
+  "seconds": 181
  },
  "trash": {
   "pic": 1356,
@@ -633,9 +633,9 @@
  },
  "tv": {
   "pic": 1364,
-  "glb": 1368,
+  "glb": 1456,
   "detail": "fast",
-  "seconds": 123
+  "seconds": 90
  },
  "tvstand": {
   "pic": 1366,

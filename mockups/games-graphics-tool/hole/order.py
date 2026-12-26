@@ -45,7 +45,7 @@ MORE = {
  'donut': 'A glazed donut: golden baked dough with a pale ring around the middle, thick glossy pink icing with soft drips, colourful sugar sprinkles.',
  'dresser': 'A lavender chest of drawers: painted wood with panelled cream drawer fronts, brass knobs, moulded top and little feet, lace runner on top.',
  'drum': 'A red and cream toy drum: glossy shell, chrome hoops, yellow zigzag cords, tension lugs, taut drum skin, two wooden drumsticks on top.',
- 'duck': 'A yellow rubber duck: smooth soft vinyl, orange bill, glossy round eyes, sculpted wings and a small upturned tail, tiny blue bow.',
+ 'duck': 'A pale lemon yellow rubber duck: head, body, wings, tail and belly are all one flat light lemon yellow (#FFEE58), slightly greenish rather than orange, no gradient and no orange or brown shading anywhere on the body, smooth soft satin vinyl, only the bill is orange, glossy round eyes, sculpted wings and a small upturned tail, tiny blue bow.',
  'egg': 'A chicken egg: light brown shell with fine pores and small darker speckles, soft satin sheen.',
  'engine': 'A toy steam locomotive, blue boiler, red frame, yellow details: painted wood and metal, brass dome and funnel, spoked blue wheels with connecting rods, cab with a blue roof, red cowcatcher.',
  'fire': 'A red fire engine: glossy enamel paint, white ladder on the roof, blue and red beacon lights, chrome bumper and grille, side shutters, coiled hoses, dark opaque blue glass, detailed wheels.',
@@ -129,6 +129,9 @@ def picture(name):
 # 만들게 한 뒤 이 각도만큼 되돌림: 저절로 세우게 하면 바닥이 평평하지 않은 것(고양이)이 엉뚱하게 넘어지고 발끝이 잘림
 VIEW = {k: (-.3, 1.15) for k in 'ball soccer'.split()} | {k: (-.4, .22) for k in 'window frame garland guitar'.split()} | {k: (-.45, .42) for k in 'lamp sign light slamp flower tv tvstand post fridge cupboard shelf vend tower'.split()} | {k: (-.45, .36) for k in 'drum fountain pool plate hydrant parasol duck tomato'.split()} | {'egg': (-1.35, .4), 'dog': (-.75, .45)}      # 낮게: 위에서만 보이면 AI가 바닥 밑에 기둥이나 발을 지어냄. 달걀은 긴 쪽이 보이게 옆에서
 STOOD = {'car': (-.58, 0), 'house': (-.58, 0), 'tree': (0, -.15)}      # 먼저 세워서 만든 둘은 도는 각만. 나무는 밑그림을 고쳐서는 잔잎이 없어지지 않아 글로만 그림 (generate_image에 주문 + STYLE)
+
+
+HAND = 'plate pool tv'.split()      # 로컬 AI가 끝내 못 만들어 형태를 직접 만든 것 (hand.mjs → hand.py). 다듬기도 필요 없음
 
 
 def look(name):

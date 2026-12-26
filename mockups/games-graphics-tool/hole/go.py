@@ -11,7 +11,7 @@ def redo(): return [l.split() for l in open(REDO, encoding='utf-8').read().split
 
 
 def rough():
-    done = read(W + '/mend.json'); return [n for n in order.MORE if done.get(n, {}).get('from') != make.book.get(n, {}).get('glb') or 'glb' not in make.book.get(n, {})]
+    done = read(W + '/mend.json'); return [n for n in order.MORE if n not in order.HAND and (make.book.get(n, {}).get('glb') not in (done.get(n, {}).get('from'), read(f'{W}/local/{n}/done.json').get('from')) or 'glb' not in make.book.get(n, {}))]
 
 
 def read(path): return json.load(open(path, encoding='utf-8')) if os.path.exists(path) else {}

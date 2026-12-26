@@ -1,0 +1,14 @@
+<!DOCTYPE html><meta charset="utf-8"><style>body{margin:0;background:#fff;font:700 20px "Malgun Gothic";color:#1c2733;padding:16px;width:max-content}.r{display:flex;align-items:center;gap:8px;margin-bottom:8px}.r b{width:150px}canvas{border-radius:10px;display:block}</style><div id="g"></div>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+<script type="module">
+// ?k=글:파일,…&px=   한 줄에 하나씩 앞·옆·뒤·아래에서 (그림을 찍은 방향이 앞)
+import * as THREE from '/vendor/three/three.module.min.js'; import { RoomEnvironment } from '/vendor/three/addons/environments/RoomEnvironment.js'; import { GLTFLoader } from '/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search), px = +q.get('px') || 300, gl = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); gl.setPixelRatio(1); gl.setSize(px, px); gl.toneMapping = THREE.NeutralToneMapping;
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#eaf3f6'); { const p = new THREE.PMREMGenerator(gl); scene.environment = p.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .8; }
+const sun = new THREE.DirectionalLight('#fff3dc', 2.7); sun.position.set(-3.2, 5.4, 6.4); scene.add(sun, new THREE.HemisphereLight('#ffffff', '#ffc4a8', 1.15)); const cam = new THREE.PerspectiveCamera(20, 1, .1, 30);
+for (const it of q.get('k').split(',')) { const [ko, file, tip] = it.split(':'), e = document.createElement('div'); e.className = 'r'; e.innerHTML = `<b>${ko}</b>`; document.getElementById('g').append(e); try {
+  const g = (await new GLTFLoader().loadAsync('/ai/' + file)).scene, w = new THREE.Group(); w.add(g); const b = new THREE.Box3().setFromObject(g, true), s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()); g.position.sub(c); w.scale.setScalar(1.72 / s.length()); scene.add(w); const t = +tip || .6, up = new THREE.Vector3(0, Math.cos(t), Math.sin(t));      // 물건의 위쪽
+  for (const [a, h] of [[0, 0], [1.57, 0], [Math.PI, 0], [.4, -1.45 - t]]) { const Q = new THREE.Quaternion().setFromAxisAngle(up, a), d = new THREE.Vector3(0, 0, 3.55).applyAxisAngle(new THREE.Vector3(1, 0, 0), h ? -h - .0 : 0).applyQuaternion(Q); cam.up.copy(h ? new THREE.Vector3(0, 0, 1) : up); cam.position.copy(d); cam.lookAt(0, 0, 0); gl.render(scene, cam); const v = document.createElement('canvas'); v.width = v.height = px; v.getContext('2d').drawImage(gl.domElement, 0, 0); e.append(v); }
+  scene.remove(w); } catch (x) { e.append(ko + ' ' + x); console.error(file, x.message); } }
+document.title = 'ok';
+</script>
