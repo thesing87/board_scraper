@@ -219,21 +219,54 @@ _last_run = {'dc': 0.0, TREND_SOURCE: 0.0, YT_SOURCE: 0.0, 'explain': 0.0}
 # 저장
 # ==========================================
 def _save(rows):
-    """제목 저장. 이미 모은 글이면 추천·댓글 수만 새로 고침. 새로 저장한 개수"""
+    """제목 저장. 이미 모은 글이면 추천·댓글 수만 새로 고침. 새로 저장한 개수.
+    이미 있는 글과 그 수는 잠그지 않고 먼저 읽어 견주고, 새 글과 수가 바뀐 글만 씀: 30분마다 같은 목록을 다시 읽어
+    대부분 그대로인데, 모두 다시 쓰면 디스크가 바쁠 때 그동안 다른 저장(회원이 누른 것 포함)이 줄을 서서 기다림"""
+    known = _known_counts(rows)
+    new, changed = [], {}
+    for r in rows:
+        key, votes, comments = (r['source'], str(r['post_key'])), r.get('votes'), r.get('comments')
+        if key not in known:
+            new.append(r)
+            known[key] = (votes, comments)
+            continue
+        old = known[key]
+        counts = (old[0] if votes is None else votes, old[1] if comments is None else comments)
+        if counts != old:
+            known[key] = changed[key] = counts
+    if not new and not changed:
+        return 0
     added = 0
     now = _now()
     with _db() as conn, conn:
-        for r in rows:
+        for r in new:
             cur = conn.execute("""
                 INSERT OR IGNORE INTO meme_titles(source, post_key, title, board, author, link, day, posted_at, collected_at, category, votes, comments)
                 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (r['source'], r['post_key'], r['title'], r.get('board', ''), r.get('author', ''), r.get('link', ''),
                   r['day'], r['posted_at'], now, r.get('category', ''), r.get('votes'), r.get('comments')))
             added += cur.rowcount
-            if not cur.rowcount and (r.get('votes') is not None or r.get('comments') is not None):
-                conn.execute("UPDATE meme_titles SET votes = COALESCE(?, votes), comments = COALESCE(?, comments) WHERE source = ? AND post_key = ?",
-                             (r.get('votes'), r.get('comments'), r['source'], r['post_key']))
+            if not cur.rowcount:   # 읽은 뒤에 다른 곳이 먼저 저장함
+                changed.setdefault((r['source'], str(r['post_key'])), (r.get('votes'), r.get('comments')))
+        conn.executemany("UPDATE meme_titles SET votes = COALESCE(?, votes), comments = COALESCE(?, comments) WHERE source = ? AND post_key = ?",
+                         [(*counts, *key) for key, counts in changed.items()])
     return added
+
+
+def _known_counts(rows):
+    """이미 모은 글의 {(source, post_key): (추천, 댓글)}. 읽기만 하므로 다른 저장을 막지 않음"""
+    keys = {}
+    for r in rows:
+        keys.setdefault(r['source'], []).append(str(r['post_key']))
+    found = {}
+    with _db() as conn:
+        for source, posts in keys.items():
+            for i in range(0, len(posts), 500):
+                part = posts[i:i + 500]
+                found.update({(source, r[0]): (r[1], r[2]) for r in conn.execute(
+                    f"SELECT post_key, votes, comments FROM meme_titles WHERE source = ? AND post_key IN ({','.join('?' * len(part))})",
+                    (source, *part))})
+    return found
 
 
 def _known_keys(source, keys):
