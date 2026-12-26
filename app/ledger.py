@@ -10,8 +10,9 @@
   휴대폰에 알림 (ledger_push.py), 고치기 창의 '수정 이력' (history)
 - 기록마다 사진 PHOTO_MAX장까지 (photo_add·photo_delete). 화면이 휴대폰에서 줄인 JPEG(보기용·썸네일)와 원본 파일을 올리고
   OUTPUT_DIR/ledger_photos/{id}.jpg·{id}_t.jpg·{id}_o(원본, photo_store.py)에 둠. 사진도 쓴 사람과 관리자만 붙이거나 뺄 수 있음
-- 매달 반복 결제(자동이체·월급 등, ledger_recurring): 매월 그날(그 달에 없으면 말일) 같은 금액·분류·메모로 기록을 바로 넣음
-  (run_recurring: 화면을 열 때와 웹서버가 10분마다, 서버가 꺼져 있던 달도 채움, 한 달에 한 번만). 만든 기록은 recurring_id로 이어지고
+- 매달 반복 결제(자동이체·월급 등, ledger_recurring): 매월 그날(그 달에 없으면 말일) 정한 시각(at)에 같은 금액·분류·메모로 기록을 넣음
+  (run_recurring: 화면을 열 때와 웹서버가 1분마다, 서버가 꺼져 있던 달도 채움, 한 달에 한 번만). skip_off면 그날이 주말·공휴일
+  (holidays.py)일 때 그 뒤 처음 오는 평일에, 그 평일 날짜로 넣음 (_pay_day, 말일이면 다음 달로 넘어가기도 함). 만든 기록은 recurring_id로 이어지고
   반복을 만든 사람의 기록으로 들어감. 고치기·멈추기·지우기는 만든 사람과 관리자만, 지워도 이미 넣은 기록은 그대로
 - 할부 (ledger_entries.installments, 1 = 일시불): 지출만 2~INSTALLMENTS_MAX개월. 금액은 전체 금액 한 건으로 두고, 화면의
   '할부 나눠 보기'(state·year_totals의 split)일 때만 결제한 달부터 달마다 한 몫씩 (나머지는 첫 달, 이자·수수료는 셈하지 않음).
@@ -34,6 +35,7 @@ from storage import _db, _now, _get_meta, _set_meta
 import photo_store
 import cards
 import accounts
+import holidays
 
 NAME_MAX = 20
 PASSWORD_MIN = 4
@@ -303,11 +305,15 @@ def state(month, start=None, end=None, split=False):
             conn, f'{prev}-01', f'{prev}-99', split, 'id, user_id, category_id, used_on, amount, installments')]
         entries = _with_photos(conn, entries)
         recurring = _recurring_list(conn)
+        # 반복 결제 고치기 창이 '다음에 나갈 날'을 미리 보여 줄 때 (날을 바꿔 보는 동안은 화면에서 셈)
+        first_on = min([r['next_on'] for r in recurring if not r['paused']] + [date.today().isoformat()])
+        off_days = {d: holidays.short_name(n) for d, n in holidays.since(conn, first_on).items()}
     return {'month': month,
             'range': {'from': rng[0], 'to': rng[1]} if rng else None,
             'split': bool(split),
             'has_installments': has_installments,
             'recurring': recurring,
+            'holidays': off_days,
             'entries': entries,
             'prev': {'month': prev, 'entries': [dict(r) for r in prev_rows]},
             'categories': [dict(r) for r in cats],
@@ -427,8 +433,8 @@ def _log_change(conn, entry_id, actor_id, before, after):
                  (entry_id, actor_id, before, after, _now()))
 
 
-def add_entry(user, amount, used_on, category_id, memo, repeat_day=None, installments=None):
-    """기록 넣기. repeat_day(1~31)를 주면 이 기록으로 매달 반복 결제도 만듦 (다음 달 그날부터).
+def add_entry(user, amount, used_on, category_id, memo, repeat_day=None, installments=None, repeat_at=None, repeat_skip=None):
+    """기록 넣기. repeat_day(1~31)를 주면 이 기록으로 매달 반복 결제도 만듦 (다음 달 그날부터, repeat_at·repeat_skip은 _start_recurring).
     installments(2~INSTALLMENTS_MAX)를 주면 할부 (금액은 전체 금액)"""
     with _db() as conn, conn:
         values = _entry_values(amount, used_on, category_id, memo, conn, installments)
@@ -436,7 +442,7 @@ def add_entry(user, amount, used_on, category_id, memo, repeat_day=None, install
         entry_id = conn.execute("""INSERT INTO ledger_entries(user_id, amount, used_on, category_id, memo, installments, created_at, updated_at)
                                    VALUES(?, ?, ?, ?, ?, ?, ?, ?)""", (user['id'], *values, now, now)).lastrowid
         if repeat_day is not None:
-            _start_recurring(conn, entry_id, repeat_day)
+            _start_recurring(conn, entry_id, repeat_day, repeat_at, repeat_skip)
         _log_change(conn, entry_id, user['id'], None, _snapshot(conn, entry_id))
         return entry_id
 
@@ -449,7 +455,8 @@ def _own_entry(conn, user, entry_id):
         raise LedgerError('내가 쓴 기록만 고칠 수 있어요.')
 
 
-def edit_entry(user, entry_id, amount, used_on, category_id, memo, repeat_day=None, apply_future=False, installments=None):
+def edit_entry(user, entry_id, amount, used_on, category_id, memo, repeat_day=None, apply_future=False, installments=None,
+               repeat_at=None, repeat_skip=None):
     """기록 고치기. 반복 결제가 넣은 기록이면 apply_future로 그 반복의 금액·분류·메모도 같이 (다음 달부터),
     반복이 아닌 기록에 repeat_day를 주면 이 기록으로 매달 반복 결제를 만듦. installments를 안 주면(None) 할부는 그대로
     (할부를 모르는 예전 화면·앱이 고쳐도 풀리지 않게, 일시불로 바꾸려면 1)"""
@@ -467,7 +474,7 @@ def edit_entry(user, entry_id, amount, used_on, category_id, memo, repeat_day=No
             conn.execute("UPDATE ledger_recurring SET amount = ?, category_id = ?, memo = ?, updated_at = ? WHERE id = ?",
                          (values[0], values[2], values[3], _now(), rec['id']))
         elif not rec and repeat_day is not None:
-            _start_recurring(conn, entry_id, repeat_day)
+            _start_recurring(conn, entry_id, repeat_day, repeat_at, repeat_skip)
         after = _snapshot(conn, entry_id)
         if after != before:   # 바꾼 것 없이 저장만 누른 것은 남기지 않음
             _log_change(conn, entry_id, user['id'], before, after)
@@ -698,6 +705,7 @@ RECURRING_CATCHUP = 24       # 서버가 오래 꺼져 있었어도 반복마다
 RECURRING_MATCH_DAYS = 3     # 결제 알림이 반복일 앞뒤 이만큼 안이고 금액이 비슷하면 '반복 결제로 이미 기록됨'
 RECURRING_MATCH_RATE = 0.1   # 금액이 반복 금액의 이만큼 안이면 비슷함 (요금이 조금 바뀐 달)
 RECURRING_MATCH_WON = 1000   # 단, 적어도 이만큼(원)까지는
+RECURRING_AT_RE = re.compile(r'([01]\d|2[0-3]):[0-5]\d')
 _recurring_lock = threading.Lock()
 
 
@@ -724,26 +732,61 @@ def _repeat_day(day):
     return day
 
 
-def _start_recurring(conn, entry_id, day):
-    """이 기록으로 매달 반복 결제를 만들고 기록을 이어 둠. 처음 넣을 날은 기록한 날·오늘 다음의 그날 (지난 달을 거슬러 넣지 않음)"""
-    day = _repeat_day(day)
+def _repeat_at(at, default='00:00'):
+    """넣을 시각 'HH:MM'. 안 주면(이 칸을 모르는 예전 화면) default"""
+    if at is None:
+        return default
+    if not isinstance(at, str) or not RECURRING_AT_RE.fullmatch(at):
+        raise LedgerError('나가는 시간을 골라 주세요.')
+    return at
+
+
+def _repeat_skip(skip, default=0):
+    """그날이 쉬는 날이면 다음 평일에 넣을지 (1·0). 안 주면 default"""
+    if skip is None:
+        return default
+    if type(skip) is not bool:
+        raise LedgerError('쉬는 날이면 어떻게 할지 골라 주세요.')
+    return int(skip)
+
+
+def _pay_day(d, skip_off, off_days):
+    """매월 그날 d에 실제로 넣을 날: skip_off면 주말·공휴일(off_days, {날짜: 이름})을 건너 처음 오는 평일"""
+    while skip_off and (d.weekday() >= 5 or d.isoformat() in off_days):
+        d += timedelta(days=1)
+    return d
+
+
+def _clock():
+    return datetime.now().strftime('%H:%M')
+
+
+def _start_recurring(conn, entry_id, day, at=None, skip_off=None):
+    """이 기록으로 매달 반복 결제를 만들고 기록을 이어 둠. 처음 넣을 날은 기록한 날·오늘 다음의 그날 (지난 달을 거슬러 넣지 않음).
+    at: 넣을 시각, skip_off: 쉬는 날이면 다음 평일에"""
+    day, at, skip_off = _repeat_day(day), _repeat_at(at), _repeat_skip(skip_off)
     if conn.execute("SELECT COUNT(*) FROM ledger_recurring").fetchone()[0] >= RECURRING_MAX:
         raise LedgerError(f'반복 결제는 {RECURRING_MAX}개까지 만들 수 있어요.')
     e = conn.execute("SELECT user_id, amount, used_on, category_id, memo FROM ledger_entries WHERE id = ?", (entry_id,)).fetchone()
     nxt = _next_after(day, max(date.fromisoformat(e['used_on']), date.today()))
     now = _now()
-    rec_id = conn.execute("""INSERT INTO ledger_recurring(user_id, amount, category_id, memo, day, next_on, created_at, updated_at)
-                             VALUES(?, ?, ?, ?, ?, ?, ?, ?)""",
-                          (e['user_id'], e['amount'], e['category_id'], e['memo'], day, nxt.isoformat(), now, now)).lastrowid
+    rec_id = conn.execute("""INSERT INTO ledger_recurring(user_id, amount, category_id, memo, day, at, skip_off, next_on, created_at, updated_at)
+                             VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                          (e['user_id'], e['amount'], e['category_id'], e['memo'], day, at, skip_off, nxt.isoformat(), now, now)).lastrowid
     conn.execute("UPDATE ledger_entries SET recurring_id = ? WHERE id = ?", (rec_id, entry_id))
     return rec_id
 
 
 def _recurring_list(conn):
-    """entries: 그 반복으로 이어진 기록 수 (화면이 기록을 지울 때 반복도 지울지 기본값을 정함)"""
-    return [dict(r) for r in conn.execute("""SELECT r.id, r.user_id, r.amount, r.category_id, r.memo, r.day, r.next_on, r.paused,
+    """entries: 그 반복으로 이어진 기록 수 (화면이 기록을 지울 때 반복도 지울지 기본값을 정함),
+    pay_on: 다음에 실제로 넣을 날 (next_on이 쉬는 날이면 다음 평일)"""
+    rows = [dict(r) for r in conn.execute("""SELECT r.id, r.user_id, r.amount, r.category_id, r.memo, r.day, r.at, r.skip_off, r.next_on, r.paused,
                                                     (SELECT COUNT(*) FROM ledger_entries e WHERE e.recurring_id = r.id) AS entries
                                              FROM ledger_recurring r ORDER BY r.paused, r.day, r.id""")]
+    off_days = holidays.since(conn, min((r['next_on'] for r in rows), default='9'))
+    for r in rows:
+        r['pay_on'] = _pay_day(date.fromisoformat(r['next_on']), r['skip_off'], off_days).isoformat()
+    return rows
 
 
 def recurring_list():
@@ -751,21 +794,28 @@ def recurring_list():
         return _recurring_list(conn)
 
 
-def run_recurring(today=None):
-    """반복일이 된(지난) 반복 결제의 기록을 넣음 (서버가 꺼져 있던 달도, 한 달에 한 번만). 넣은 수"""
-    today = today or date.today()
+def run_recurring():
+    """넣을 날·시각이 된(지난) 반복 결제의 기록을 넣음 (서버가 꺼져 있던 달도, 한 달에 한 번만). 넣은 수.
+    next_on은 늘 매월 그날로 두고, 쉬는 날을 건너는 것은 넣을 때마다 셈함 (임시공휴일이 새로 정해져도 따라감)"""
+    today, clock = date.today(), _clock()   # 이 순서로: 자정에 걸려도 하루 일찍 넣지 않음
     made = 0
     with _recurring_lock, _db() as conn, conn:
-        for r in conn.execute("SELECT * FROM ledger_recurring WHERE paused = 0 AND next_on <= ?", (today.isoformat(),)).fetchall():
+        rows = conn.execute("SELECT * FROM ledger_recurring WHERE paused = 0 AND next_on <= ?", (today.isoformat(),)).fetchall()
+        off_days = holidays.since(conn, min(r['next_on'] for r in rows)) if rows else {}
+        for r in rows:
             nxt, n = date.fromisoformat(r['next_on']), 0
-            while nxt <= today and n < RECURRING_CATCHUP:
+            pay = lambda: _pay_day(nxt, r['skip_off'], off_days)
+            due = lambda: pay() < today or (pay() == today and r['at'] <= clock)
+            if not due():   # 다음 평일이나 정한 시각을 기다리는 중
+                continue
+            while due() and n < RECURRING_CATCHUP:
                 now = _now()
                 entry_id = conn.execute("""INSERT INTO ledger_entries(user_id, amount, used_on, category_id, memo, created_at, updated_at, recurring_id)
                                            VALUES(?, ?, ?, ?, ?, ?, ?, ?)""",
-                                        (r['user_id'], r['amount'], nxt.isoformat(), r['category_id'], r['memo'], now, now, r['id'])).lastrowid
+                                        (r['user_id'], r['amount'], pay().isoformat(), r['category_id'], r['memo'], now, now, r['id'])).lastrowid
                 _log_change(conn, entry_id, r['user_id'], None, _snapshot(conn, entry_id))
                 nxt, n, made = _month_after(nxt, r['day']), n + 1, made + 1
-            if nxt <= today:
+            if due():
                 nxt = _next_after(r['day'], today)
             conn.execute("UPDATE ledger_recurring SET next_on = ? WHERE id = ?", (nxt.isoformat(), r['id']))
     return made
@@ -780,27 +830,29 @@ def _own_recurring(conn, user, rec_id):
     return row
 
 
-def edit_recurring(user, rec_id, amount, day, category_id, memo):
-    """반복 결제 고치기 (다음에 넣을 것부터). 날을 바꾸면 다음에 넣을 달은 그대로 두고 그 달의 새 날로"""
+def edit_recurring(user, rec_id, amount, day, category_id, memo, at=None, skip_off=None):
+    """반복 결제 고치기 (다음에 넣을 것부터). 날을 바꾸면 다음에 넣을 달은 그대로 두고 그 달의 새 날로. at·skip_off를 안 주면 그대로"""
     with _db() as conn, conn:
         row = _own_recurring(conn, user, rec_id)
-        day = _repeat_day(day)
+        day, at, skip_off = _repeat_day(day), _repeat_at(at, row['at']), _repeat_skip(skip_off, row['skip_off'])
         amount, _, category_id, memo, _ = _entry_values(amount, row['next_on'], category_id, memo, conn)
         nxt = date.fromisoformat(row['next_on'])
         if day != row['day']:
             nxt = _on_day(nxt.year, nxt.month, day)
-        conn.execute("UPDATE ledger_recurring SET amount = ?, day = ?, category_id = ?, memo = ?, next_on = ?, updated_at = ? WHERE id = ?",
-                     (amount, day, category_id, memo, nxt.isoformat(), _now(), rec_id))
-    run_recurring()   # 새 날이 이미 지났으면 그 달 것을 바로
+        conn.execute("""UPDATE ledger_recurring SET amount = ?, day = ?, at = ?, skip_off = ?, category_id = ?, memo = ?, next_on = ?, updated_at = ?
+                        WHERE id = ?""", (amount, day, at, skip_off, category_id, memo, nxt.isoformat(), _now(), rec_id))
+    run_recurring()   # 새 날·시각이 이미 지났으면 그 달 것을 바로
 
 
 def pause_recurring(user, rec_id, paused):
-    """멈추기·다시 시작. 다시 시작할 때 멈춘 동안 지난 달은 채우지 않음 (오늘부터 처음 오는 그날)"""
+    """멈추기·다시 시작. 다시 시작할 때 멈춘 동안 지난 달은 채우지 않음 (넣을 날이 오늘이거나 뒤인 첫 달부터)"""
     with _db() as conn, conn:
         row = _own_recurring(conn, user, rec_id)
         nxt = date.fromisoformat(row['next_on'])
-        if not paused and nxt < date.today():
-            nxt = _next_after(row['day'], date.today() - timedelta(days=1))
+        if not paused:
+            off_days = holidays.since(conn, row['next_on'])
+            while _pay_day(nxt, row['skip_off'], off_days) < date.today():
+                nxt = _month_after(nxt, row['day'])
         conn.execute("UPDATE ledger_recurring SET paused = ?, next_on = ?, updated_at = ? WHERE id = ?",
                      (1 if paused else 0, nxt.isoformat(), _now(), rec_id))
     run_recurring()
@@ -816,7 +868,7 @@ def delete_recurring(user, rec_id):
 
 def _recurring_match(conn, item):
     """결제 알림과 같은 반복 결제: 금액이 비슷하고(반복 금액의 RECURRING_MATCH_RATE 안, 적어도 RECURRING_MATCH_WON원까지),
-    반복이 넣은 기록이 알림 날 앞뒤 RECURRING_MATCH_DAYS일 안에 있거나 곧 넣을 날(next_on)이 그 안이면
+    반복이 넣은 기록이 알림 날 앞뒤 RECURRING_MATCH_DAYS일 안에 있거나 곧 넣을 날(쉬는 날이면 다음 평일)이 그 안이면
     {memo, used_on, done(이미 넣었는지), diff(알림 금액 − 반복 금액)}. 여럿이면 금액이 가장 가까운 것.
     알림 이름이 반복의 메모와 달라도 (예: '신한은행 자동이체' → 'XX 보험')"""
     lo, hi = f'-{RECURRING_MATCH_DAYS} days', f'+{RECURRING_MATCH_DAYS} days'
@@ -828,10 +880,16 @@ def _recurring_match(conn, item):
                      (*args, item['used_on'], lo, item['used_on'], hi, item['amount'], item['used_on'])).fetchone()
     if e:
         return {'memo': e['memo'], 'used_on': e['used_on'], 'done': True, 'diff': item['amount'] - e['amount']}
-    r = conn.execute(f"""SELECT memo, next_on, amount FROM ledger_recurring WHERE paused = 0 AND {near}
-                         AND next_on BETWEEN date(?, ?) AND date(?, ?) ORDER BY ABS(? - amount) LIMIT 1""",
-                     (*args, item['used_on'], lo, item['used_on'], hi, item['amount'])).fetchone()
-    return {'memo': r['memo'], 'used_on': r['next_on'], 'done': False, 'diff': item['amount'] - r['amount']} if r else None
+    # 그날은 앞뒤 3일 밖이어도 연휴를 건너 넣을 날이 그 안일 수 있어, 넣을 날을 셈해서 견줌
+    rows = conn.execute(f"SELECT memo, next_on, skip_off, amount FROM ledger_recurring WHERE paused = 0 AND {near} ORDER BY ABS(? - amount), id",
+                        (*args, item['amount'])).fetchall()
+    off_days = holidays.since(conn, min(r['next_on'] for r in rows)) if rows else {}
+    used = date.fromisoformat(item['used_on'])
+    for r in rows:
+        pay = _pay_day(date.fromisoformat(r['next_on']), r['skip_off'], off_days)
+        if abs((pay - used).days) <= RECURRING_MATCH_DAYS:
+            return {'memo': r['memo'], 'used_on': pay.isoformat(), 'done': False, 'diff': item['amount'] - r['amount']}
+    return None
 
 
 # ==========================================

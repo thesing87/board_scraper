@@ -758,7 +758,7 @@
         const body = { amount, used_on: $('used-on').value || ymd(new Date()), category_id: selected(), memo: $('memo').value.trim(),
             installments: st.kind === 'expense' ? Number($('inst').value) || 1 : 1 };
         const editing = st.editId != null;
-        if (!$('rp-new').hidden && $('rp-check').checked) body.repeat_day = Number($('rp-day').value);
+        if (!$('rp-new').hidden && $('rp-check').checked) Object.assign(body, { repeat_day: Number($('rp-day').value), repeat_at: $('rp-at').value, repeat_skip: $('rp-skip').checked });
         // 금액·날(매월 N일)·메모가 같은 반복 결제가 이미 있으면 새로 만들기 전에 물음 (같은 기록을 두 번 넣어 반복이 둘 생기는 것을 막음)
         if (body.repeat_day != null) {
             const dup = ((st.data && st.data.recurring) || []).find(r => r.amount === body.amount && r.day === body.repeat_day && (r.memo || '') === body.memo);
@@ -766,7 +766,7 @@
                 const r = await ask({
                     title: '같은 반복 결제가 이미 있어요',
                     entry: `<b>${esc(dup.memo || catOf(dup.category_id).name)} · 매달 ${dup.day}일</b><span class="rp">🔁</span>`
-                        + `<br><span class="sub">${esc(catOf(dup.category_id).name)} · ${won(dup.amount)} · ${dup.paused ? '멈춤' : `다음 ${md(dup.next_on)}`}</span>`,
+                        + `<br><span class="sub">${esc(catOf(dup.category_id).name)} · ${won(dup.amount)} · ${dup.paused ? '멈춤' : `다음 ${md(dup.pay_on)}`}</span>`,
                     hint: '기록만 넣고 반복은 새로 만들지 않을까요?', note: true, no: '반복도 만들기', yes: '기록만 넣기',
                 });
                 if (!r) return;
@@ -830,27 +830,32 @@
         if (st.yearData) loadYear();
     });
 
-    // ---------- 매달 반복: 새 기록·반복이 아닌 기록은 '🔁 매달 반복' + 매월 며칠(처음엔 날짜 칸의 날),
-    // 반복 결제가 넣은 기록은 '매월 25일 반복 · 반복 결제 고치기 ›'와 '다음 달부터도 이 금액·분류·메모로'
+    // ---------- 매달 반복: 새 기록·반복이 아닌 기록은 '🔁 매달 반복' + 매월 며칠(처음엔 날짜 칸의 날) 몇 시 + '쉬는 날이면 다음 평일에'
+    // (직접 고르기 전까지 지출은 켜고 수입은 끔), 반복 결제가 넣은 기록은 '매월 25일 09:00 반복 · 반복 결제 고치기 ›'와 '다음 달부터도 이 금액·분류·메모로'
+    const RP_AT = '09:00';
     $('rp-day').innerHTML = Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
     const usedDay = () => +(($('used-on').value || ymd(new Date())).slice(8)) || 1;
     function resetRepeat(entry) {
         const rec = entry && entry.recurring_id ? recOf(entry.recurring_id) : null;
-        st.rpDayTouched = false;
+        st.rpDayTouched = st.rpSkipTouched = false;
+        $('rp-at').value = RP_AT;
         st.rpFor = rec ? rec.id : null;
         st.rpOrig = entry ? { amount: entry.amount, category_id: entry.category_id, memo: entry.memo || '' } : null;
         $('rp-check').checked = false;
-        $('rp-day-wrap').hidden = true;
+        $('rp-day-wrap').hidden = $('rp-skip-row').hidden = true;
         $('rp-new').hidden = !!rec;
         $('rp-linked').hidden = !rec;
         $('rp-future').checked = true;
-        if (rec) $('rp-linked-text').textContent = `🔁 매월 ${rec.day}일 반복${rec.paused ? ' (멈춤)' : ''}`;
+        if (rec) $('rp-linked-text').textContent = `🔁 매월 ${rec.day}일 ${rec.at} 반복${rec.paused ? ' (멈춤)' : ''}`;
     }
     function setRepeat(on) {
         $('rp-check').checked = on;
-        $('rp-day-wrap').hidden = !on;
+        $('rp-day-wrap').hidden = $('rp-skip-row').hidden = !on;
         if (on && !st.rpDayTouched) $('rp-day').value = String(usedDay());
+        syncRepeatSkip();
     }
+    function syncRepeatSkip() { if (!st.rpSkipTouched) $('rp-skip').checked = st.kind !== 'income'; }
+    $('rp-skip').addEventListener('change', () => { st.rpSkipTouched = true; });
     $('rp-check').addEventListener('change', () => setRepeat($('rp-check').checked));
     $('rp-day').addEventListener('change', () => { st.rpDayTouched = true; });
     for (const ev of ['input', 'change']) $('used-on').addEventListener(ev, () => { if ($('rp-check').checked && !st.rpDayTouched) $('rp-day').value = String(usedDay()); });
@@ -862,8 +867,9 @@
         renderRecurring();
     });
 
-    // 설정 > 반복 결제: 한 줄씩 (아이콘 · 메모 · '매월 25일 · 분류 · 사람 · 다음 12/25'(멈춘 것은 '멈춤') · 금액).
-    // 만든 사람·관리자는 줄을 누르면 금액·날·분류·메모 고치기 · 멈추기/다시 시작 · 지우기
+    // 설정 > 반복 결제: 한 줄씩 (아이콘 · 메모 · '매월 1일 09:00 · 분류 · 사람(남의 것만) · 다음 1/4(월)'(쉬는 날을 건너 옮겨졌으면 진하게, 멈춘 것은 '멈춤') · 금액).
+    // 만든 사람·관리자는 줄을 누르면 금액·날·시간·쉬는 날이면·분류·메모 고치기 · 멈추기/다시 시작 · 지우기
+    const dayW = v => `${md(v)}(${'일월화수목금토'[parseYmd(v).getDay()]})`;
     function renderRecurring() {
         if (!st.data) return;
         const list = st.data.recurring || [];
@@ -872,12 +878,34 @@
         if (!list.length) { $('rec-list').innerHTML = `<p class="none">아직 없어요. 입력 창에서 '🔁 매달 반복'을 켜거나 아래 버튼으로 만들어요.</p>`; return; }
         $('rec-list').innerHTML = list.map(r => {
             const c = catOf(r.category_id), income = c.kind === 'income', mine = canEdit(r);
-            const next = r.paused ? '<span class="rec-paused">멈춤</span>' : `다음 ${md(r.next_on)}`;
+            const next = r.paused ? '<span class="rec-paused">멈춤</span>' : `<span class="rec-next${r.pay_on !== r.next_on ? ' moved' : ''}">다음 ${dayW(r.pay_on)}</span>`;
+            const who = st.me && r.user_id === st.me.id ? '' : `${esc(nameOf(r.user_id))} · `;
             return `<div class="rec-row${r.paused ? ' paused' : ''}${st.recOpen === r.id ? ' open' : ''}" data-rec="${r.id}"${mine ? ' role="button" tabindex="0"' : ''}>
-                ${catIcon(c)}<span class="n"><b>${esc(r.memo || c.name)}</b><small>매월 ${r.day}일 · ${esc(c.name)} · ${esc(nameOf(r.user_id))} · ${next}</small></span>
+                ${catIcon(c)}<span class="n"><b>${esc(r.memo || c.name)}</b><small>매월 ${r.day}일 ${r.at} · ${esc(c.name)} · ${who}${next}</small></span>
                 <span class="amt ${income ? 'plus' : 'minus'}">${income ? '+' : ''}${won(r.amount)}</span></div>`
                 + (st.recOpen === r.id && mine ? recEditHtml(r) : '');
         }).join('');
+        renderRecNext();
+    }
+    // 고치는 칸 그대로면 다음에 언제 나갈지: 다음에 넣을 달의 그날(그 달에 없으면 말일)이 쉬는 날이고 '다음 평일에'면 그 뒤 첫 평일 (서버 ledger._pay_day와 같게)
+    function renderRecNext() {
+        const box = $('rec-next'), r = recOf(st.recOpen), at = box && $('rec-at').value;
+        if (!box) return;
+        box.hidden = !r || !!r.paused || !at;
+        if (box.hidden) return;
+        const day = Number($('rec-day').value), skip = $('rec-skip').checked, hol = st.data.holidays || {};
+        const [y, m, d] = r.next_on.split('-').map(Number);
+        const on = new Date(y, m - 1, day === r.day ? d : Math.min(day, new Date(y, m, 0).getDate())), first = ymd(on);
+        const off = () => on.getDay() % 6 === 0 || !!hol[ymd(on)];
+        const why = skip && off() ? hol[first] || '주말' : '';
+        while (skip && off()) on.setDate(on.getDate() + 1);
+        const pay = ymd(on), now = new Date(), today = ymd(now);
+        if (pay < today || (pay === today && at <= `${pad(now.getHours())}:${pad(now.getMinutes())}`)) {
+            box.innerHTML = `저장하면 <b>${dayW(pay)}</b> 날짜로 바로 들어가요`;
+            return;
+        }
+        const code = why.charCodeAt(why.length - 1) - 0xAC00, vowel = code >= 0 && code < 11172 && code % 28 === 0;
+        box.innerHTML = `다음 <b>${dayW(pay)} ${at}</b>` + (why ? ` · ${dayW(first)}은 ${esc(why)}${vowel ? '라' : '이라'} 미뤄요` : '');
     }
     function recEditHtml(r) {
         const kind = catOf(r.category_id).kind || 'expense';
@@ -886,7 +914,10 @@
         const days = Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}"${i + 1 === r.day ? ' selected' : ''}>${i + 1}</option>`).join('');
         return `<div class="ced rec-ed">
             <div class="rec-f"><input id="rec-amount" inputmode="numeric" value="${r.amount.toLocaleString('ko-KR')}" aria-label="금액" autocomplete="off"><span>원</span></div>
-            <div class="rec-f"><span>매월</span><select id="rec-day" aria-label="반복할 날">${days}</select><span>일</span><select id="rec-cat" aria-label="분류">${cats}</select></div>
+            <div class="rec-f"><span>매월</span><select id="rec-day" aria-label="반복할 날">${days}</select><span>일</span><input type="time" id="rec-at" value="${r.at}" aria-label="나가는 시간"></div>
+            <label class="rec-skip"><input type="checkbox" id="rec-skip"${r.skip_off ? ' checked' : ''}><span>쉬는 날이면 다음 평일에 <small>주말·공휴일</small></span></label>
+            <p class="rec-nextbox" id="rec-next" hidden></p>
+            <div class="rec-f"><select id="rec-cat" aria-label="분류">${cats}</select></div>
             <input id="rec-memo" value="${esc(r.memo)}" maxlength="60" placeholder="메모" aria-label="메모" autocomplete="off">
             <div class="ced-act"><button type="button" class="primary" data-rec-save>저장</button><button type="button" data-rec-pause>${r.paused ? '다시 시작' : '멈추기'}</button><button type="button" class="danger" data-rec-del>지우기</button></div>
             <p class="msg" id="rec-msg"></p></div>`;
@@ -903,7 +934,7 @@
         if (e.target.closest('[data-rec-save]')) {
             const amount = parseInt($('rec-amount').value.replace(/[^0-9]/g, ''), 10) || 0;
             if (!amount) { $('rec-msg').textContent = '금액을 넣어 주세요.'; return; }
-            const body = { action: 'edit', id, amount, day: Number($('rec-day').value), category_id: Number($('rec-cat').value), memo: $('rec-memo').value.trim() };
+            const body = { action: 'edit', id, amount, day: Number($('rec-day').value), at: $('rec-at').value, skip_off: $('rec-skip').checked, category_id: Number($('rec-cat').value), memo: $('rec-memo').value.trim() };
             if (await recPost(body)) { st.recOpen = null; renderRecurring(); }
             return;
         }
@@ -918,6 +949,7 @@
     });
     $('rec-list').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.rec-row[role="button"]')) { e.preventDefault(); e.target.click(); } });
     $('rec-list').addEventListener('input', e => {
+        if (['rec-day', 'rec-at', 'rec-skip'].includes(e.target.id)) renderRecNext();
         if (e.target.id !== 'rec-amount') return;
         const v = e.target.value.replace(/[^0-9]/g, '').slice(0, 10);
         e.target.value = v ? Number(v).toLocaleString('ko-KR') : '';
@@ -1176,7 +1208,7 @@
         let withRec = false;
         if (rec) {
             // 반복 결제와 이어진 기록: 반복도 지울지 고름. 그 반복의 기록이 이것 하나뿐이면(막 만들고 지우는 것) 반복도 지우기가 기본
-            const only = (rec.entries || 0) <= 1, nx = md(rec.next_on);
+            const only = (rec.entries || 0) <= 1, nx = md(rec.pay_on);
             const r = await ask({
                 title: '이 기록을 지울까요?', entry: entryCard(e, rec),
                 opts: [
@@ -1670,6 +1702,7 @@ ${+e.used_on.slice(5, 7)}월 ${+e.used_on.slice(8)}일 · ${e.memo || c.name}
         st.kind = kind;
         $('addbox').hidden = true;
         $('memo-dd').hidden = true;
+        syncRepeatSkip();
         render();
         if (!touch) $('amount').focus();
     }

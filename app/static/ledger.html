@@ -163,10 +163,11 @@
                         <input id="memo" placeholder="메모" maxlength="60" autocomplete="off" aria-label="메모">
                         <div class="dd" id="memo-dd" hidden></div>
                     </div>
-                    <!-- 매달 반복 (자동이체·월급 등): 새 기록·반복이 아닌 기록은 켜기 + 매월 며칠, 반복이 넣은 기록은 '다음 달부터도' -->
+                    <!-- 매달 반복 (자동이체·월급 등): 새 기록·반복이 아닌 기록은 켜기 + 매월 며칠 몇 시 + 쉬는 날이면 다음 평일에, 반복이 넣은 기록은 '다음 달부터도' -->
                     <div class="rp" id="rp-new">
                         <label class="rp-on"><input type="checkbox" id="rp-check"> 🔁 매달 반복</label>
-                        <span class="rp-day" id="rp-day-wrap" hidden>매월 <select id="rp-day" aria-label="반복할 날"></select>일</span>
+                        <span class="rp-day" id="rp-day-wrap" hidden>매월 <select id="rp-day" aria-label="반복할 날"></select>일 <input type="time" id="rp-at" value="09:00" aria-label="나가는 시간"></span>
+                        <label class="rp-on rp-skip" id="rp-skip-row" hidden><input type="checkbox" id="rp-skip" checked> <span>쉬는 날이면 다음 평일에 <small>주말·공휴일</small></span></label>
                     </div>
                     <div class="rp linked" id="rp-linked" hidden>
                         <div class="rp-top"><span id="rp-linked-text"></span><button type="button" class="link-btn" id="rp-open">반복 결제 고치기 ›</button></div>
@@ -417,7 +418,7 @@
                 <section class="set-pane" data-pane="repeat" hidden>
                     <div class="set-grp rec-list" id="rec-list"></div>
                     <button type="button" class="primary wide" id="rec-add">＋ 반복 결제 추가</button>
-                    <p class="hint">매월 그날(그 달에 없으면 말일) 같은 금액·분류·메모로 내역에 바로 들어가요. 멈추거나 지워도 이미 들어간 기록은 그대로예요.</p>
+                    <p class="hint">매월 그날(그 달에 없으면 말일) 정한 시간에 같은 금액·분류·메모로 내역에 들어가요. '쉬는 날이면 다음 평일에'를 켜면 주말·공휴일을 건너뛰고 그 뒤 첫 평일에 들어가요. 멈추거나 지워도 이미 들어간 기록은 그대로예요.</p>
                 </section>
                 <!-- 분류: 지출·수입 목록 (아이콘·이름), 줄을 누르면 이름·아이콘·색 고치기·지우기, ⋮⋮를 끌어 순서 바꾸기 -->
                 <section class="set-pane" data-pane="cats" hidden>

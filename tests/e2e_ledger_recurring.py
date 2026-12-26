@@ -5,7 +5,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: F401  (경로)
 import tempfile, threading, socket, time
-from datetime import date
+from datetime import date, timedelta
 os.environ.update(OUTPUT_DIR=tempfile.mkdtemp(), LOG_LEVEL='CRITICAL', TELEGRAM_TOKEN='', LEDGER_ADMIN_NAME='임기범')
 for name in [k for k in os.environ if k.startswith('KEYWORDS_')]:
     os.environ[name] = ''
@@ -76,6 +76,14 @@ try:
     assert vis('rp-new') and not vis('rp-linked') and not vis('rp-day-wrap')
     click('#rp-check'); time.sleep(.1)
     assert vis('rp-day-wrap') and js("return document.getElementById('rp-day').value") == str(T.day)
+    # 시간은 09:00, '쉬는 날이면 다음 평일에'는 지출이면 켜고 수입이면 끔 (직접 누르기 전까지)
+    skip_on = lambda: js("return document.getElementById('rp-skip').checked")
+    assert vis('rp-at') and vis('rp-skip-row') and js("return document.getElementById('rp-at').value") == '09:00' and skip_on()
+    click('#kind-income'); time.sleep(.1); assert not skip_on()
+    click('#kind-expense'); time.sleep(.1); assert skip_on()
+    click('#rp-check'); time.sleep(.1); assert not vis('rp-skip-row') and not vis('rp-at')
+    click('#rp-check'); time.sleep(.1); assert vis('rp-skip-row')
+    click('#cat-pick'); time.sleep(.2); click('#cats [data-cat]:nth-child(4)'); time.sleep(.2)   # 다시 생활
     # 날짜를 바꾸면 따라감 (직접 고르기 전까지)
     other = T.replace(day=15 if T.day != 15 else 16)
     js("const e = document.getElementById('used-on'); e.value = arguments[0]; e.dispatchEvent(new Event('change', {bubbles: true}))", other.isoformat())
@@ -87,6 +95,7 @@ try:
     save()
     assert not vis('sheet-wrap')
     r = recs()
+    assert (r[0]['at'], r[0]['skip_off']) == ('09:00', 1), r
     assert len(r) == 1 and (r[0]['day'], r[0]['amount'], r[0]['memo']) == (25, 55000, '신한은행 자동이체'), r
     first = entries()[-1]
     assert first['recurring_id'] == r[0]['id']
@@ -95,7 +104,7 @@ try:
 
     # ---- 반복이 넣은 기록 고치기: '매월 25일 반복 · 반복 결제 고치기 ›', 이름을 바꾸면 다음 달부터도
     click(f'[data-entry="{first["id"]}"]'); time.sleep(.5)
-    assert vis('rp-linked') and not vis('rp-new') and '매월 25일 반복' in txt('rp-linked-text')
+    assert vis('rp-linked') and not vis('rp-new') and '매월 25일 09:00 반복' in txt('rp-linked-text')
     assert js("return document.getElementById('rp-future').checked")
     typ('memo', 'XX 보험')
     shot('2_edit_linked')
@@ -119,6 +128,36 @@ try:
     click('[data-rec-save]'); until(lambda: not js("return !!document.getElementById('rec-amount')"))
     assert (recs()[0]['amount'], recs()[0]['day']) == (57000, 28) and not js("return !!document.getElementById('rec-amount')")
     assert '57,000원' in txt('rec-list') and '매월 28일' in txt('rec-list')
+    # ---- 쉬는 날이면 다음 평일에: 다음에 나갈 날을 고치는 칸에 맞춰 바로 보여 줌. 그날을 공휴일로 만들어 두고 봄
+    nxt = date.fromisoformat(recs()[0]['next_on'])
+    with storage._db() as conn, conn:
+        conn.execute("INSERT OR REPLACE INTO holidays(day, name) VALUES(?, '1월1일')", (nxt.isoformat(),))
+        hol = {r[0] for r in conn.execute("SELECT day FROM holidays")}
+    pay = nxt
+    while pay.weekday() >= 5 or pay.isoformat() in hol:
+        pay += timedelta(days=1)
+    dw = lambda x: f"{x.month}/{x.day}({'월화수목금토일'[x.weekday()]})"
+    def put(i, v):
+        js("const e = document.getElementById(arguments[0]); if (e.type === 'checkbox') e.checked = arguments[1]; else e.value = arguments[1];"
+           " e.dispatchEvent(new Event('input', {bubbles: true}))", i, v)
+    d.get(BASE + '/ledger/'); time.sleep(1.5)
+    click('#set-open'); time.sleep(.4); click('[data-tab="repeat"]'); time.sleep(.4)
+    assert f'매월 28일 09:00 · 생활 · 다음 {dw(pay)}' in txt('rec-list'), txt('rec-list')   # 내 것이라 이름은 없음
+    assert js("return !!document.querySelector('.rec-next.moved')")
+    click('.rec-row'); time.sleep(.3)
+    assert txt('rec-next') == f'다음 {dw(pay)} 09:00 · {dw(nxt)}은 신정이라 미뤄요', txt('rec-next')
+    shot('3b_offday')
+    put('rec-at', '18:30'); assert f'다음 {dw(pay)} 18:30' in txt('rec-next')
+    put('rec-skip', False); assert txt('rec-next') == f'다음 {dw(nxt)} 18:30', txt('rec-next')
+    put('rec-at', ''); assert not vis('rec-next')
+    click('[data-rec-save]'); until(lambda: txt('rec-msg')); assert '시간' in txt('rec-msg'), txt('rec-msg')
+    put('rec-at', '18:30')
+    click('[data-rec-save]'); until(lambda: not js("return !!document.getElementById('rec-amount')"))
+    assert (recs()[0]['at'], recs()[0]['skip_off']) == ('18:30', 0) and f'매월 28일 18:30 · 생활 · 다음 {dw(nxt)}' in txt('rec-list'), txt('rec-list')
+    assert not js("return !!document.querySelector('.rec-next.moved')")
+    click('.rec-row'); time.sleep(.3); put('rec-skip', True)
+    click('[data-rec-save]'); until(lambda: not js("return !!document.getElementById('rec-amount')"))
+    assert recs()[0]['skip_off'] == 1 and dw(pay) in txt('rec-list')
     # 멈추기 → '멈춤', 다시 시작
     click('.rec-row'); time.sleep(.3)
     click('[data-rec-pause]'); until(lambda: '멈춤' in txt('rec-list'))
@@ -138,7 +177,7 @@ try:
     click('#kind-income'); time.sleep(.2)
     typ('amount', '3000000'); typ('memo', '월급')
     save()
-    assert len(recs()) == 2 and recs()[1]['memo'] == '월급'
+    assert len(recs()) == 2 and recs()[1]['memo'] == '월급' and (recs()[1]['at'], recs()[1]['skip_off']) == ('09:00', 0)
 
     # ---- 확인할 결제: 같은 금액·앞뒤 3일 안이면 '이미 기록됨 · 버려도 돼요'
     with storage._db() as conn, conn:
@@ -276,6 +315,11 @@ try:
     assert js("return document.documentElement.scrollWidth <= innerWidth")
     assert js("const e = document.querySelector('.rec-ed'); return e.scrollWidth <= e.clientWidth + 1")
     shot('7_mobile_settings')
+    d.set_window_size(360, 740); time.sleep(.3)   # 좁은 휴대폰: 날·시간이 한 줄에, 넘침 없음
+    assert js("return document.documentElement.scrollWidth <= innerWidth") and js("const e = document.querySelector('.rec-ed'); return e.scrollWidth <= e.clientWidth + 1")
+    assert js("const a = document.getElementById('rec-day').getBoundingClientRect(), b = document.getElementById('rec-at').getBoundingClientRect(); return Math.abs(a.top - b.top) < 3 && b.right <= innerWidth && b.width >= 110")
+    shot('7b_mobile_360')
+    d.set_window_size(390, 844); time.sleep(.3)
     # 지우기: 기록은 그대로
     n, before = len(entries()), {r['id'] for r in recs()}
     js("window.confirm = () => true")

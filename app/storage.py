@@ -804,7 +804,8 @@ def _create_schema(conn):
         );
         CREATE INDEX IF NOT EXISTS idx_ledger_entries_used_on ON ledger_entries(used_on);
         -- 매달 반복 결제 (자동이체·월급 등): 매월 day일(그 달에 없으면 말일)에 같은 금액·분류·메모로 기록을 넣음 (ledger.run_recurring).
-        -- next_on: 다음에 넣을 날 (YYYY-MM-DD), paused: 멈춤. 만든 기록은 ledger_entries.recurring_id로 이어짐
+        -- next_on: 다음에 넣을 달의 그날 (YYYY-MM-DD), paused: 멈춤. 만든 기록은 ledger_entries.recurring_id로 이어짐
+        -- at: 넣을 시각 (HH:MM), skip_off: 그날이 주말·공휴일이면 다음 평일에 넣음 (next_on은 그대로 두고 넣을 때 셈함). 둘은 아래에서 더함
         CREATE TABLE IF NOT EXISTS ledger_recurring (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id     INTEGER NOT NULL REFERENCES ledger_users(id),
@@ -1642,6 +1643,16 @@ def _add_missing_columns(conn):
         # 가계부 수입: 그전까지의 분류는 모두 지출
         conn.execute("ALTER TABLE ledger_categories ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense'")
         log_msg("[DB] ledger_categories.kind 컬럼 추가")
+    recurring_cols = {row['name'] for row in conn.execute("PRAGMA table_info(ledger_recurring)")}
+    if 'at' not in recurring_cols:
+        conn.execute("ALTER TABLE ledger_recurring ADD COLUMN at TEXT NOT NULL DEFAULT '00:00'")
+        log_msg("[DB] ledger_recurring.at 컬럼 추가")
+    if 'skip_off' not in recurring_cols:
+        # 이미 있던 반복은 지출만 켬 (월급 같은 수입은 그날 그대로). 분류의 kind를 읽으므로 그 칸을 더한 뒤에
+        conn.execute("ALTER TABLE ledger_recurring ADD COLUMN skip_off INTEGER NOT NULL DEFAULT 0")
+        with conn:   # 바로 끝냄 (쓰기 잠금을 뒤의 일까지 쥐고 있지 않게)
+            conn.execute("UPDATE ledger_recurring SET skip_off = 1 WHERE category_id IN (SELECT id FROM ledger_categories WHERE kind = 'expense')")
+        log_msg("[DB] ledger_recurring.skip_off 컬럼 추가")
     push_columns = {row['name'] for row in conn.execute("PRAGMA table_info(duty_push_tokens)")}
     # memo: 0 끔, 1 켬(앱 1.37부터, 데이터 알림을 앱이 띄움), 2 예전 앱(1.36까지, 시스템이 띄우는 알림으로 보냄)
     # bar: 메모 알림바 고정을 새로 읽으라는 데이터 알림을 받을지 (앱 1.48부터 1, 예전 앱은 빈 알림을 띄워 0)

@@ -2556,19 +2556,22 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
         self._send_body(200, body, 'application/json; charset=utf-8', {'Set-Cookie': self._session_cookies(token, self.LEDGER_COOKIE_AGE)[::-1]})
 
     def _handle_ledger_entry(self):
-        """{action: add|edit|delete|use_notice, id, amount, used_on, category_id, memo, repeat_day, apply_future, installments, notice}.
+        """{action: add|edit|delete|use_notice, id, amount, used_on, category_id, memo, repeat_day, repeat_at, repeat_skip, apply_future,
+        installments, notice}.
         installments: 할부 개월 (1 = 일시불, 고칠 때 빼면 그대로)
-        repeat_day(1~31): 이 기록으로 매달 반복 결제 만들기, with_recurring: 지울 때 이어진 반복 결제도, apply_future: 반복이 넣은 기록을 고칠 때 반복도 같이"""
+        repeat_day(1~31): 이 기록으로 매달 반복 결제 만들기 (repeat_at 'HH:MM' 넣을 시각, repeat_skip 쉬는 날이면 다음 평일에), with_recurring: 지울 때 이어진 반복 결제도, apply_future: 반복이 넣은 기록을 고칠 때 반복도 같이"""
         user = self._ledger_user()
         if not user:
             return
         b, action = self._body, self._body.get('action')
         if action == 'add':
             self._ledger_reply(lambda: {'id': ledger.add_entry(user, b.get('amount'), b.get('used_on'), b.get('category_id'), b.get('memo'),
-                                                               b.get('repeat_day'), b.get('installments'))})
+                                                               b.get('repeat_day'), b.get('installments'), b.get('repeat_at'),
+                                                               b.get('repeat_skip'))})
         elif action == 'edit' and type(b.get('id')) is int:
             self._ledger_reply(lambda: ledger.edit_entry(user, b['id'], b.get('amount'), b.get('used_on'), b.get('category_id'), b.get('memo'),
-                                                         b.get('repeat_day'), b.get('apply_future') is True, b.get('installments')))
+                                                         b.get('repeat_day'), b.get('apply_future') is True, b.get('installments'),
+                                                         b.get('repeat_at'), b.get('repeat_skip')))
         elif action == 'delete' and type(b.get('id')) is int:
             self._ledger_reply(lambda: ledger.delete_entry(user, b['id'], b.get('with_recurring') is True))
         elif action == 'use_notice' and type(b.get('id')) is int and type(b.get('notice')) is int:
@@ -2578,7 +2581,7 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
             self._send_json(400, False, '❌ 잘못된 요청입니다.')
 
     def _handle_ledger_recurring(self):
-        """매달 반복 결제 {action: edit|pause|resume|delete, id, amount, day, category_id, memo}. 답은 바뀐 반복 목록"""
+        """매달 반복 결제 {action: edit|pause|resume|delete, id, amount, day, at, skip_off, category_id, memo}. 답은 바뀐 반복 목록"""
         user = self._ledger_user()
         if not user:
             return
@@ -2592,7 +2595,8 @@ class KeywordAPIServer(BaseHTTPRequestHandler):
                 return {'recurring': ledger.recurring_list()}
             self._ledger_reply(go)
         if action == 'edit':
-            run(lambda: ledger.edit_recurring(user, rec, b.get('amount'), b.get('day'), b.get('category_id'), b.get('memo')))
+            run(lambda: ledger.edit_recurring(user, rec, b.get('amount'), b.get('day'), b.get('category_id'), b.get('memo'),
+                                              b.get('at'), b.get('skip_off')))
         elif action in ('pause', 'resume'):
             run(lambda: ledger.pause_recurring(user, rec, action == 'pause'))
         elif action == 'delete':
@@ -4388,7 +4392,7 @@ def _watch_collector():
             log_msg(f"[감시] 수집기 상태 확인 실패: {short_err(e)}", "DEBUG")
 
 def _ledger_recurring_loop():
-    """매달 반복 결제: 아무도 가계부를 열지 않아도 그날 기록이 들어가고 휴대폰 알림이 가게 10분마다"""
+    """매달 반복 결제: 아무도 가계부를 열지 않아도 정한 시각에 기록이 들어가고 휴대폰 알림이 가게 1분마다 (매 분 0초 바로 뒤)"""
     pruned_on = None
     while True:
         try:
@@ -4407,7 +4411,7 @@ def _ledger_recurring_loop():
                 pruned_on = today
             except Exception as e:
                 log_msg(f"[계정] 오래된 로그인 지우기 실패: {short_err(e)}", "WARN")
-        time.sleep(600)
+        time.sleep(61 - time.time() % 60)
 
 def run_api_server():
     server_address = ('', WEB_PORT)

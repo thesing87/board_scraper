@@ -1,4 +1,5 @@
-"""공휴일: 공공데이터포털 '한국천문연구원_특일 정보'(getRestDeInfo)에서 받아 DB(holidays 표)에 저장. 근무표 달력이 읽음 (duty.py).
+"""공휴일: 공공데이터포털 '한국천문연구원_특일 정보'(getRestDeInfo)에서 받아 DB(holidays 표)에 저장. 근무표 달력(duty.py)과
+가계부 반복 결제의 '쉬는 날이면 다음 평일에'(ledger.py)가 읽음.
 
 - 웹서버 안에서 하루에 한 번 지난해·올해·내년을 다시 받음 (임시공휴일이 새로 정해지면 따라옴)
 - 화면은 DB만 읽으므로 API가 멈춰도 마지막으로 받은 것은 그대로. 아직 안 올라온 해는 비어 있음
@@ -90,8 +91,12 @@ def sync_once(today=None):
 def between(first, last):
     """first~last(포함, 'YYYY-MM-DD') 사이 공휴일 {날짜: 이름}"""
     with _db() as conn:
-        return {r['day']: r['name'] for r in conn.execute(
-            "SELECT day, name FROM holidays WHERE day >= ? AND day <= ? ORDER BY day", (first, last))}
+        return {d: n for d, n in since(conn, first).items() if d <= last}
+
+
+def since(conn, first):
+    """first('YYYY-MM-DD')부터 받아 둔 끝까지의 공휴일 {날짜: 이름} (이미 연 DB로)"""
+    return {r['day']: r['name'] for r in conn.execute("SELECT day, name FROM holidays WHERE day >= ? ORDER BY day", (first,))}
 
 
 def short_name(name):
